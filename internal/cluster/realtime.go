@@ -237,10 +237,16 @@ func (m *Manager) RealtimeConnector() *RealtimeConnector {
 	return c
 }
 
+// API returns the link's refusal while the cluster takes no calls: the
+// Source shows it, and Changed closes when calls pass again (a recovery). A
+// watch that still runs meanwhile is left alone, like every call in flight.
 func (c *RealtimeConnector) API(key realtime.SourceKey) (source.API, error) {
 	conn, err := c.m.GetConnection(key.Context)
 	if err != nil {
 		return nil, source.ErrDisconnected
+	}
+	if err := conn.link.refusing(); err != nil {
+		return nil, err
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -259,7 +265,7 @@ func (c *RealtimeConnector) API(key realtime.SourceKey) (source.API, error) {
 			break
 		}
 	}
-	api, err := source.NewRESTAPI(conn.Config, key, kind)
+	api, err := source.NewRESTAPI(conn.markedConfig(FailFast), key, kind)
 	if err != nil {
 		return nil, err
 	}

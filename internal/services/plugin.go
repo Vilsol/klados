@@ -321,7 +321,21 @@ func k8sAPI(e *resource.ResourceEngine) plugin.K8sAPI {
 	if e == nil {
 		return nil
 	}
-	return e
+	return pluginEngine{e}
+}
+
+// pluginEngine is the engine for guest calls. A read is refused at once
+// while its cluster is down: a guest runs one call at a time, for every
+// cluster. A write may be a step of a command and waits, within the time the
+// host gives the command.
+type pluginEngine struct{ *resource.ResourceEngine }
+
+func (e pluginEngine) ListRaw(ctx context.Context, contextName, gvr, namespace string) ([]map[string]any, error) {
+	return e.ResourceEngine.ListRaw(cluster.FailFast(ctx), contextName, gvr, namespace)
+}
+
+func (e pluginEngine) GetRaw(ctx context.Context, contextName, gvr, namespace, name string) (map[string]any, error) {
+	return e.ResourceEngine.GetRaw(cluster.FailFast(ctx), contextName, gvr, namespace, name)
 }
 
 // failPlugin auto-disables a plugin whose Wasm module cannot run: it keeps

@@ -4,15 +4,19 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/MarvinJWendt/testza"
 	"github.com/Vilsol/slox"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/cluster/clustertest"
 	"github.com/Vilsol/klados/internal/config"
 )
 
@@ -253,4 +257,91 @@ func TestManager_Stop_TransientConnectionErrorKeepsEntry(t *testing.T) {
 	err = mgr.Stop(context.Background(), pod.ID)
 	testza.AssertNoError(t, err)
 	testza.AssertLen(t, mgr.ListManaged("ctx1"), 0)
+}
+
+// Browser pods on two clusters, one of them down: stopping one of the dead
+// cluster's is refused at once (no RPC of it names a context, so nothing
+// else bounds it), and closing klados still deletes the live cluster's.
+func TestManager_DeadClusterKeepsNoBrowserPodAlive(t *testing.T) {
+	var mu sync.Mutex
+	var hold atomic.Bool
+	deleted := map[string]bool{}
+	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodDelete {
+			if hold.Load() && strings.Contains(r.URL.Path, "/dead") {
+				<-r.Context().Done()
+				return
+			}
+			mu.Lock()
+			deleted[r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]] = true
+			mu.Unlock()
+		}
+		_, _ = w.Write([]byte(`{"kind":"Status","apiVersion":"v1","status":"Success","gitVersion":"v1"}`))
+	})
+	dead, live := clustertest.Serve(t, api), clustertest.Serve(t, api)
+	dead.Refuse()
+	t.Setenv("KUBECONFIG", clustertest.Kubeconfig(t, "{}", map[string]string{"dead": dead.URL(), "live": live.URL()}))
+	mgr := cluster.NewManager(func(string, any) {}, nil, context.Background())
+	mgr.QuickMonitorForTest()
+	testza.AssertNoError(t, mgr.LoadKubeconfigs(nil))
+	defer func() { _ = mgr.DisconnectAll() }()
+	vb := NewManager(context.Background(), mgr, "session")
+	ids := map[string]string{}
+	for _, kc := range mgr.ListContexts() {
+		id := string(kc.ID)
+		ids[kc.Name] = id
+		testza.AssertNoError(t, mgr.Connect(context.Background(), id))
+		for _, n := range []string{"1", "2", "3"} {
+			testza.AssertNoError(t, vb.tracker.Add(&ManagedPod{ID: kc.Name + n, ContextName: id, Namespace: "default", PodName: kc.Name + n, PVCName: n}))
+		}
+	}
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		a, _ := mgr.ConnectionState(ids["dead"])
+		b, _ := mgr.ConnectionState(ids["live"])
+		if a == cluster.StatusError && b == cluster.StatusConnected {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("dead is %s, live is %s", a, b)
+		}
+	}
+
+	// Neither waits for the cluster to come back.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	_, refused := cluster.Unavailable(vb.Stop(ctx, "dead1"))
+	testza.AssertTrue(t, refused)
+	_, refused = cluster.Unavailable(vb.StopAll(ctx))
+	testza.AssertTrue(t, refused)
+	testza.AssertNoError(t, ctx.Err())
+	mu.Lock()
+	testza.AssertEqual(t, map[string]bool{"live1": true, "live2": true, "live3": true}, deleted)
+	mu.Unlock()
+	testza.AssertLen(t, vb.ListManaged(""), 3)
+
+	// One that nobody knows to be gone holds up only itself.
+	for _, n := range []string{"4", "5"} {
+		testza.AssertNoError(t, vb.tracker.Add(&ManagedPod{ID: "live" + n, ContextName: ids["live"], Namespace: "default", PodName: "live" + n, PVCName: n}))
+	}
+	hold.Store(true)
+	dead.Restore()
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if s, _ := mgr.ConnectionState(ids["dead"]); s == cluster.StatusConnected {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("dead did not come back")
+		}
+	}
+	ended := make(chan struct{})
+	stopping, stop := context.WithCancel(context.Background())
+	go func() { defer close(ended); _ = vb.StopAll(stopping) }()
+	for deadline := time.Now().Add(20 * time.Second); len(vb.ListManaged(ids["live"])) > 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the live cluster's pods are still there")
+		}
+	}
+	stop()
+	<-ended
 }

@@ -283,6 +283,9 @@ func unsupported(err error) bool {
 }
 
 func message(err error) string {
+	if m, ok := errors.AsType[UserMessager](err); ok {
+		return m.UserMessage()
+	}
 	if status, ok := err.(apierrors.APIStatus); ok && status.Status().Message != "" {
 		return status.Status().Message
 	}

@@ -5,7 +5,7 @@ import "github.com/Vilsol/klados/gen/klados/v1/kladosv1connect"
 // The read-only guard on the server (docs/KUBECONFIG_IDENTITY.md, "Read-only
 // on the server"). Every RPC is classified here: clusterWrites change a
 // cluster and are refused on a read-only one, readOnlySafe do not.
-// contextInterceptor refuses a write whose request names a read-only
+// clusterInterceptor refuses a write whose request names a read-only
 // context in its "context" field, before the handler runs; an RPC in
 // neither table is treated as a write, and TestReadOnly_EveryProcedureIsClassified
 // fails until it is classified. A write whose context travels elsewhere
@@ -120,6 +120,7 @@ var readOnlySafe = map[string]bool{
 	kladosv1connect.DrainServiceCancelDrainProcedure:                  true,
 	kladosv1connect.DrainServiceIsActiveProcedure:                     true,
 	kladosv1connect.DrainServiceListActiveProcedure:                   true,
+	kladosv1connect.DrainServiceGetReportProcedure:                    true,
 	kladosv1connect.EventServiceSubscribeProcedure:                    true,
 	kladosv1connect.EventServicePublishProcedure:                      true,
 	kladosv1connect.ExecServiceCloseExecSessionProcedure:              true,

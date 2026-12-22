@@ -211,7 +211,7 @@ func (s *Server) registerConnect(mux *http.ServeMux) {
 func (s *Server) connectServer() *connect.Server {
 	var interceptors []connect.ServerInterceptor
 	if s.deps.App != nil {
-		interceptors = append(interceptors, contextInterceptor(s.deps.App))
+		interceptors = append(interceptors, clusterInterceptor(s.deps.App))
 	}
 	server := connect.NewServer(interceptors...)
 	kladosv1connect.RegisterEventServiceHandler(server, NewEventHandler(s.hub))
@@ -224,7 +224,7 @@ func (s *Server) connectServer() *connect.Server {
 	kladosv1connect.RegisterLogServiceHandler(server, NewLogHandler(s.deps.Log))
 	kladosv1connect.RegisterExecServiceHandler(server, NewExecHandler(s.deps.Exec))
 	kladosv1connect.RegisterPortForwardServiceHandler(server, NewPortForwardHandler(s.deps.PortForward, s.opts.Capabilities.PortForwarding))
-	kladosv1connect.RegisterVolumeBrowserServiceHandler(server, NewVolumeBrowserHandler(s.deps.VolumeBrowser, s.contextIDs()))
+	kladosv1connect.RegisterVolumeBrowserServiceHandler(server, NewVolumeBrowserHandler(s.deps.VolumeBrowser))
 	kladosv1connect.RegisterDrainServiceHandler(server, NewDrainHandler(s.deps.Drain))
 	kladosv1connect.RegisterMetricsServiceHandler(server, NewMetricsHandler(s.deps.Metrics))
 	kladosv1connect.RegisterPluginServiceHandler(server, NewPluginHandler(s.deps.Plugin))

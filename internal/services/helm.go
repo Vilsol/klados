@@ -227,7 +227,7 @@ func (s *HelmService) GetHooks(ctx context.Context, contextName, namespace, rele
 }
 
 func (s *HelmService) GetOwnedResources(ctx context.Context, contextName, namespace, releaseName string, scanAll bool) ([]helm.OwnedRef, error) {
-	getter := &engineResourceGetter{engine: s.engine, cluster: s.cluster, ctx: s.ctx}
+	getter := &engineResourceGetter{engine: s.engine, cluster: s.cluster, ctx: ctx}
 	return s.backend.GetOwnedResources(ctx, contextName, namespace, releaseName, scanAll, getter)
 }
 
@@ -312,13 +312,13 @@ func (s *HelmService) requireAccess(ctx context.Context, contextName, namespace,
 // getterFor returns a Helm RESTClientGetter over the connection's resolved
 // configuration: the same server, credentials, impersonation, exec plugin,
 // proxy and TLS settings, and the context's namespace when namespace is
-// empty. The *action.Configuration built from it is cached by ClientCache
-// until the context disconnects.
-func (s *HelmService) getterFor(contextName, namespace string) (genericclioptions.RESTClientGetter, error) {
+// empty. Helm's calls bring no context of ours, so the configuration carries
+// ctx's marks to them (cluster.Manager.ResolvedClient).
+func (s *HelmService) getterFor(ctx context.Context, contextName, namespace string) (genericclioptions.RESTClientGetter, error) {
 	if s.cluster == nil {
 		return nil, fmt.Errorf("helm: cluster manager not configured")
 	}
-	cfg, loader, err := s.cluster.ResolvedClient(contextName, namespace)
+	cfg, loader, err := s.cluster.ResolvedClient(ctx, contextName, namespace)
 	if err != nil {
 		return nil, err
 	}

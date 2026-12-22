@@ -330,6 +330,7 @@ All Wails events use a strict namespacing scheme to prevent cross-cluster leaks:
 
 ```
 status:{clusterID}:connection            — connection state changes
+status:{clusterID}:problem               — what is wrong with the connection, null for nothing
 portforward:{clusterID}:{forwardID}      — port-forward state changes
 ```
 

@@ -2,10 +2,12 @@ package cluster
 
 import (
 	"context"
+	"maps"
 	"time"
 
 	"github.com/Vilsol/slox"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/watch"
@@ -30,20 +32,43 @@ func (m *Manager) watchCRDs(ctx context.Context, conn *Connection) {
 		}
 	}()
 
-	for {
+	// The CRDs as last seen, by uid, to notice a change made between a watch
+	// that ended and the list that follows it; nil before the first list.
+	var seen map[string]string
+	changed := func() {
+		if debounce != nil {
+			debounce.Stop()
+		}
+		debounce = time.AfterFunc(crdRediscoverDebounce, func() { m.emitDiscovery(ctx, conn) })
+	}
+	pause := func(d time.Duration) {
+		select {
+		case <-ctx.Done():
+		case <-time.After(d):
+		}
+	}
+
+	for conn.link.awaitReady(ctx) == nil {
 		list, err := conn.Dynamic.Resource(crdGVR).List(ctx, metav1.ListOptions{})
 		if err != nil {
 			if k8serrors.IsForbidden(err) {
 				slox.Info(m.ctx, "no permission to watch CRDs, runtime CRD changes won't auto-refresh", "context", conn.Name, "id", conn.ID)
 				return
 			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(time.Minute):
+			if !conn.link.ready() {
+				continue
 			}
+			pause(time.Minute)
 			continue
 		}
+		now := make(map[string]string, len(list.Items))
+		for i := range list.Items {
+			now[string(list.Items[i].GetUID())] = list.Items[i].GetResourceVersion()
+		}
+		if seen != nil && !maps.Equal(seen, now) {
+			changed()
+		}
+		seen = now
 
 		wi, err := conn.Dynamic.Resource(crdGVR).Watch(ctx, metav1.ListOptions{
 			ResourceVersion:     list.GetResourceVersion(),
@@ -54,11 +79,7 @@ func (m *Manager) watchCRDs(ctx context.Context, conn *Connection) {
 				slox.Info(m.ctx, "no permission to watch CRDs, runtime CRD changes won't auto-refresh", "context", conn.Name, "id", conn.ID)
 				return
 			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(5 * time.Second):
-			}
+			pause(5 * time.Second)
 			continue
 		}
 
@@ -66,19 +87,16 @@ func (m *Manager) watchCRDs(ctx context.Context, conn *Connection) {
 			if event.Type == watch.Bookmark || event.Type == watch.Error {
 				continue
 			}
-			if debounce != nil {
-				debounce.Stop()
+			if obj, err := meta.Accessor(event.Object); err == nil {
+				if event.Type == watch.Deleted {
+					delete(seen, string(obj.GetUID()))
+				} else {
+					seen[string(obj.GetUID())] = obj.GetResourceVersion()
+				}
 			}
-			debounce = time.AfterFunc(crdRediscoverDebounce, func() {
-				m.emitDiscovery(ctx, conn.ID)
-			})
+			changed()
 		}
+		// The channel closes on a server timeout: list and watch again.
 		wi.Stop()
-
-		select {
-		case <-ctx.Done():
-			return
-		default: // channel closed by server timeout — re-list and re-watch
-		}
 	}
 }

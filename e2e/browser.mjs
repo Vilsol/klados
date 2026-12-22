@@ -3,7 +3,7 @@
 // in and sandboxes the run (see the task in mise.toml).
 //
 // Usage: node e2e/browser.mjs --bin <headless klados> --wasm <guest.wasm>
-//   [--group big|config|plugins|slow|drawer|plans|yaml|list|helm|identity|held] [--only <check name regexp>] [--keep] [--artifacts <dir>]
+//   [--group big|config|plugins|slow|drawer|plans|yaml|list|helm|identity|held|outage] [--only <check name regexp>] [--keep] [--artifacts <dir>]
 // --artifacts saves a screenshot of the page for every failed check.
 
 import {spawn} from "node:child_process";
@@ -232,13 +232,13 @@ async function until(label, fn, timeout = 20_000) {
 // Page helpers
 
 /**
- * A TCP proxy to addr whose connections can be cut, as a network outage
+ * A TCP proxy to addr (or to what the function addr returns) whose connections can be cut, as a network outage
  * would, or muted: new connections then get the server's first reply (a
  * WebSocket upgrade goes through) and nothing after it, like a stuck
- * middlebox.
+ * middlebox. Or silenced: it keeps every connection, accepts new ones, and
+ * passes nothing on, like a host that dropped off the network.
  */
 async function cuttableProxy(addr) {
-  const [host, port] = addr.split(":");
   let mode = "up";
   const open = new Set();
   const proxy = net.createServer((client) => {
@@ -246,6 +246,12 @@ async function cuttableProxy(addr) {
       client.destroy();
       return;
     }
+    if (mode === "silent") {
+      open.add([client, client]);
+      client.on("error", () => undefined).resume();
+      return;
+    }
+    const [host, port] = (typeof addr === "function" ? addr() : addr).split(":");
     const upstream = net.connect(Number(port), host);
     const pair = [client, upstream];
     open.add(pair);
@@ -256,11 +262,11 @@ async function cuttableProxy(addr) {
     };
     client.on("error", end).on("close", end);
     upstream.on("error", end).on("close", end);
-    client.pipe(upstream);
+    client.on("data", (chunk) => mode !== "silent" && upstream.write(chunk));
     if (mode === "muted") {
       upstream.once("data", (chunk) => client.write(chunk));
     } else {
-      upstream.pipe(client);
+      upstream.on("data", (chunk) => mode !== "silent" && client.write(chunk));
     }
   });
   await new Promise((r) => proxy.listen(0, "127.0.0.1", r));
@@ -282,7 +288,14 @@ async function cuttableProxy(addr) {
       mode = "muted";
       drop();
     },
+    /** Keeps every connection without passing a byte on. */
+    silence() {
+      mode = "silent";
+    },
     restore() {
+      if (mode === "silent") {
+        drop();
+      }
       mode = "up";
     },
     close() {
@@ -459,7 +472,7 @@ const browser = await chromium.launch({
 });
 
 try {
-  for (const [name, run] of [["big", bigClusterChecks], ["config", configChecks], ["plugins", pluginChecks], ["slow", slowChecks], ["drawer", drawerChecks], ["plans", planChecks], ["yaml", yamlChecks], ["list", listChecks], ["helm", helmChecks], ["identity", identityChecks], ["held", heldChecks]]) {
+  for (const [name, run] of [["big", bigClusterChecks], ["config", configChecks], ["plugins", pluginChecks], ["slow", slowChecks], ["drawer", drawerChecks], ["plans", planChecks], ["yaml", yamlChecks], ["list", listChecks], ["helm", helmChecks], ["identity", identityChecks], ["held", heldChecks], ["outage", outageChecks]]) {
     if (!args.group || args.group === name) {
       await run(browser);
     }
@@ -2572,5 +2585,97 @@ async function helmChecks(browser) {
   } finally {
     await page.context().close();
     await server.stop();
+  }
+}
+
+// Clusters that are down beside one that is not. The browser has six
+// connections to the app: while calls to a dead cluster waited for it, a few
+// visits used them all and no page of any cluster loaded for minutes.
+async function outageChecks(browser) {
+  const state = join(root, "state-outage");
+  mkdirSync(state, {recursive: true});
+  // Leads to the fake cluster, once that has an address.
+  let api = "";
+  const refusing = await cuttableProxy(() => api);
+  await refusing.close();
+  const silent = await cuttableProxy(() => api);
+  silent.silence();
+  const flaky = await cuttableProxy(() => api);
+  const addrs = {refusing: refusing.addr, silent: silent.addr, flaky: flaky.addr};
+  const kubeconfig = join(state, "outage.yaml");
+  writeFileSync(kubeconfig, `apiVersion: v1\nkind: Config\nusers:\n- name: u\n  user: {}\nclusters:\n${Object.entries(addrs)
+    .map(([n, a]) => `- name: ${n}\n  cluster: {server: "http://${a}"}\n`)
+    .join("")}contexts:\n${Object.keys(addrs)
+    .map((n) => `- name: ${n}\n  context: {cluster: ${n}, user: u}\n`)
+    .join("")}`);
+  writeConfig(state, {kubeconfigPaths: [kubeconfig]});
+  const server = await startServer({spec: "pods=200,churn=0", state});
+  api = new URL(server.api).host;
+  const id = Object.fromEntries(server.contexts.map((c) => [c.name, c.id]));
+  const page = await newPage(browser, server);
+  const go = (hash) => page.evaluate((h) => {
+    location.hash = h;
+  }, hash);
+  const status = (name) => page.locator(`[data-context-id="${id[name]}"]`).getAttribute("data-context-status");
+  const problem = () => page.locator("[data-connection-problem]");
+  const liveListLoads = async () => {
+    await go(`/c/${server.ctx}/${PODS}`);
+    await page.waitForSelector(ENGINE);
+    await waitTotal(page, 200, 20_000);
+  };
+  // What the owner did: into the cluster, around in it, and back.
+  const visit = async (name) => {
+    await go(`/c/${id[name]}/${PODS}`);
+    await page.waitForTimeout(300);
+    await go(`/c/${id[name]}`);
+    await page.waitForTimeout(300);
+  };
+  const connectTo = async (name) => {
+    await go("/clusters");
+    await page.locator(`[data-context-id="${id[name]}"]`).click();
+    await until(`the ${name} cluster's page`, () => page.evaluate((h) => location.hash === h, `#/c/${id[name]}`));
+  };
+
+  try {
+    for (const [name, cause] of [["refusing", "connection refused"], ["silent", "no answer"]]) {
+      await check(`a ${name} cluster is shown unreachable with its cause, and the live one beside it loads`, async () => {
+        await connectTo(name);
+        await until("the problem bar", async () => {
+          const text = await problem().textContent({timeout: 1000});
+          return text.includes(`${name}: unreachable.`) && text.includes(`${addrs[name]}: ${cause}`);
+        });
+        for (let i = 0; i < 4; i++) {
+          await visit(name);
+        }
+        await liveListLoads();
+        assert((await problem().count()) === 0, "the live cluster shows the dead one's problem");
+        await go("/clusters");
+        await until("the list's status", async () => (await status(name)) === "error" && (await status(CTX)) === "connected");
+      });
+    }
+
+    await check("a cluster that goes silent while viewed holds up nothing else, and comes back by itself with its lists", async () => {
+      await connectTo("flaky");
+      await go(`/c/${id.flaky}/${PODS}`);
+      await waitTotal(page, 200);
+      flaky.silence();
+      for (let i = 0; i < 4; i++) {
+        await visit("flaky");
+      }
+      await until("the problem bar", async () => (await problem().textContent({timeout: 1000})).includes("flaky: unreachable."), 40_000);
+      await liveListLoads();
+      await go(`/c/${id.flaky}/${PODS}`);
+      await until("the problem of the cluster on screen", async () => (await problem().count()) === 1);
+      await source(server, "delete", 3);
+      flaky.restore();
+      await until("the problem to go away", async () => (await problem().count()) === 0, 60_000);
+      await waitTotal(page, 199);
+      await until("live", async () => (await phase(page)) === "live", 60_000);
+    });
+  } finally {
+    await page.context().close();
+    await server.stop();
+    await silent.close();
+    await flaky.close();
   }
 }

@@ -902,7 +902,7 @@ own, by name is `CodeNotFound`), `internal/services/contextrefs_test.go`,
 **The boundary.** Every context reference a client sends is checked before
 a service sees it:
 
-- Unary RPCs: `contextInterceptor`, a Connect server interceptor that
+- Unary RPCs: `clusterInterceptor`, a Connect server interceptor that
   `Server.connectServer` installs, resolves the top-level string field
   `context` of every unary request that has one (found from the method's
   descriptor, so a new RPC is covered without a handler change) with
@@ -991,7 +991,7 @@ terminal.
 
 - Every RPC is classified in `internal/server/readonly.go`:
   `clusterWrites` (procedure to action) or `readOnlySafe`.
-  `contextInterceptor` refuses a write whose `context` names a read-only
+  `clusterInterceptor` refuses a write whose `context` names a read-only
   cluster, after resolving it and before the handler runs. An RPC in
   neither table counts as a write, and
   `TestReadOnly_EveryProcedureIsClassified` fails until it is classified
@@ -1033,14 +1033,14 @@ terminal.
     goroutine, so a stop cannot hold back evictions already sent; it
     prevents those not sent yet and every retry of one a disruption budget
     refused. Checked as each eviction (and each retry) is about to be sent,
-    and every 500 ms; the drain stops there; the node stays cordoned. The
-    report (review N5) says what became of each pod: `Evicted and gone`
-    (kubectl saw it go, it is not there any more, or another pod has its
-    name), `Eviction accepted, still terminating` (the API server accepted
-    its eviction, recorded by the drain's client, or the pod is marked for
-    deletion), `Not evicted` (never sent before the stop, or refused). On a
-    real node with ordinary grace periods nearly every pod is in the second
-    list. A drain on a cluster without the eviction API deletes pods
+    and every 500 ms; the drain stops there; the node stays cordoned. Its
+    result (`DrainReadOnly`, `internal/services/drain.go`) lists the pods
+    left (review N5): `Evicted, still terminating` (the API server accepted
+    the eviction, or the pod is marked for deletion) or `Not evicted` (never
+    sent before the stop, or refused, with the refusal); a pod is gone when
+    kubectl saw it go, it is not there any more, or another pod has its name.
+    On a real node with ordinary grace periods nearly every pod is still
+    terminating. A drain on a cluster without the eviction API deletes pods
     directly, all at once: the pods' state sorts them the same way. Bulk
     actions were checked for the same mistake and have none: an item is
     reported as the API server answered it (a delete accepted is `ok`, the
@@ -1268,7 +1268,7 @@ removed or kept, with the reason. All in `internal/cluster` unless noted.
 1. **Removed.** The name branch of `Manager.resolveLocked`, and
    `resolveLocked` with it: every `contextRef` method takes an id, and
    `Resolve` says whether a string is a loaded or connected context's id.
-   So `contextInterceptor`, `contextIDs` and the bulk, download and volume
+   So `clusterInterceptor`, `contextIDs` and the bulk, download and volume
    browser routes refuse a name as `CodeNotFound` with no change of their
    own; the realtime wrappers that resolved views, watches and plugin
    streams (`contextViews`, `contextObjects`, `Realtime.ContextViews`,

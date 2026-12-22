@@ -4,6 +4,8 @@ package cluster
 
 import (
 	"context"
+	"net/http"
+	"time"
 
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/dynamic"
@@ -49,4 +51,43 @@ func (m *Manager) SetDiscoveredResourcesForTest(contextRef string, resources []A
 		m.discoveryFailed = map[ContextID]map[string]bool{}
 	}
 	m.discoveryFailed[id] = map[string]bool{}
+}
+
+// QuickMonitorForTest shortens every wait of the monitors of connections made
+// from now on, for tests on real sockets, which wait for states and not for
+// times. A failed credential plugin is not tried again by itself.
+func (m *Manager) QuickMonitorForTest() {
+	m.timing = monitorTiming{
+		first: 200 * time.Millisecond, silence: 300 * time.Millisecond, confirm: 10 * time.Millisecond,
+		attempt: 300 * time.Millisecond, patient: 600 * time.Millisecond,
+		interval: 100 * time.Millisecond, retryMin: 10 * time.Millisecond, retryMax: 100 * time.Millisecond,
+		quiet: 50 * time.Millisecond, outage: time.Minute, spacing: 10 * time.Millisecond,
+		credentials: 200 * time.Millisecond, pluginMin: time.Hour, pluginMax: time.Hour,
+	}
+}
+
+// ObserveCallsForTest passes every call that the clients of a connected
+// context send from now on to fn, and whether it carries the mark of a write
+// that Serve runs. (An upgrade, a shell say, has a transport of its own.)
+func (m *Manager) ObserveCallsForTest(id string, fn func(req *http.Request, served bool)) error {
+	conn, err := m.GetConnection(id)
+	if err != nil {
+		return err
+	}
+	p := *conn.link.currentPool()
+	p.rt = observer{p.rt, fn}
+	conn.link.adopt(&p)
+	return nil
+}
+
+type observer struct {
+	http.RoundTripper
+	fn func(req *http.Request, served bool)
+}
+
+func (o observer) RoundTrip(req *http.Request) (*http.Response, error) {
+	if probeOf(req.Context()) == nil {
+		o.fn(req, mannerOf(req.Context()).op != nil)
+	}
+	return o.RoundTripper.RoundTrip(req)
 }

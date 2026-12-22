@@ -294,7 +294,7 @@ func (m *Manager) HandleConn(sessionID string, conn Conn) {
 		return
 	}
 
-	ctx, cancel := context.WithCancel(session.ctx)
+	ctx, cancel := context.WithCancel(cluster.FailFast(session.ctx))
 	defer cancel()
 
 	sq := newSizeQueue(ctx.Done())
@@ -302,6 +302,7 @@ func (m *Manager) HandleConn(sessionID string, conn Conn) {
 	defer stdin.Close()
 
 	out := newWSWriter(ctx, cancel, conn, m.writeTimeout)
+	heard := heardWriter{out, kconn}
 
 	// Read WS messages: binary = stdin, text = control. A client that goes
 	// away ends the session; nothing would read its output.
@@ -357,8 +358,8 @@ func (m *Manager) HandleConn(sessionID string, conn Conn) {
 
 	err = executor.StreamWithContext(ctx, remotecommand.StreamOptions{
 		Stdin:             stdin,
-		Stdout:            out,
-		Stderr:            out,
+		Stdout:            heard,
+		Stderr:            heard,
 		Tty:               true,
 		TerminalSizeQueue: sq,
 	})
@@ -370,6 +371,18 @@ func (m *Manager) HandleConn(sessionID string, conn Conn) {
 		slox.Info(m.ctx, "exec session ended by its guard", "id", sessionID, "reason", reason)
 		closeWithReason(conn, reason)
 	}
+}
+
+// heardWriter tells the connection that its cluster is alive: a shell has a
+// TCP connection of its own that nothing else watches.
+type heardWriter struct {
+	io.Writer
+	conn *cluster.Connection
+}
+
+func (w heardWriter) Write(p []byte) (int, error) {
+	w.conn.Heard()
+	return w.Writer.Write(p)
 }
 
 // closeWithReason sends a websocket close frame carrying reason (the
