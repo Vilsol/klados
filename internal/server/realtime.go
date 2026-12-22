@@ -112,8 +112,7 @@ func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *
 	})
 
 	deps.Plugin.SetRealtime(eng.Stores, eng.Projector.Invalidate)
-	mgr.OnDisconnect(enrichment.ForgetContext)
-	mgr.OnConnect(enrichment.RememberContext)
+	rememberConnected(mgr, enrichment)
 	deps.Drain.OnChange(func(contextName, node string) {
 		eng.Projector.Reproject(contextName, "core.v1.nodes", []realtime.ObjectKey{{Name: node}})
 	})
@@ -151,6 +150,31 @@ func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *
 		wg.Wait()
 	})
 	return &Realtime{Engine: eng, Plans: plans, Info: info, Descriptor: descriptor, stop: stop}
+}
+
+// outputMemory is what rememberConnected needs of plugin.Enrichment.
+type outputMemory interface {
+	ForgetContext(id string)
+	RememberContext(id string)
+}
+
+// rememberConnected has outputs retain what plugins computed for a context
+// while its cluster is connected. The hooks of a connect and a disconnect at
+// the same moment run in either order, so each goes by the connection there
+// is now, one after the other: the last one sees the outcome.
+func rememberConnected(mgr *cluster.Manager, outputs outputMemory) {
+	var mu sync.Mutex
+	follow := func(id string) {
+		mu.Lock()
+		defer mu.Unlock()
+		if _, err := mgr.GetConnection(id); err != nil {
+			outputs.ForgetContext(id)
+			return
+		}
+		outputs.RememberContext(id)
+	}
+	mgr.OnDisconnect(follow)
+	mgr.OnConnect(follow)
 }
 
 func userColumns(cols []config.UserColumn) []resource.Column {

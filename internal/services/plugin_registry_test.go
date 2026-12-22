@@ -1,6 +1,7 @@
 package services
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"sync"
@@ -96,4 +97,61 @@ func TestPluginsWithOneKeyAreNotLoadedTogether(t *testing.T) {
 	testza.AssertNoError(t, svc.UninstallPlugin("flux-2"))
 	testza.AssertNoError(t, svc.ReloadPlugin("flux2"))
 	testza.AssertEqual(t, string(plugin.StatusActive), info("flux2").Status)
+}
+
+// A plugin that is being reloaded is listed as what it was, and marked, until
+// it is known what the reload came to; that is what the last announcement
+// finds. One that is removed is just gone.
+func TestListPluginsTellsAReloadFromARemoval(t *testing.T) {
+	svc, _ := newTestPluginService(t)
+	src := filepath.Join(svc.pluginsDir, "kept")
+	writePlugin(t, src, baseManifest("kept", nil))
+	_, err := svc.registerDir(src) // not Startup: its watcher reloads too
+	testza.AssertNoError(t, err)
+
+	type seen struct {
+		Name, Status string
+		Reloading    bool
+	}
+	list := func() (out []seen) {
+		for _, i := range svc.ListPlugins() {
+			out = append(out, seen{i.Name, i.Status, i.Reloading})
+		}
+		return out
+	}
+	active, errored := string(plugin.StatusActive), string(plugin.StatusErrored)
+	var during, announced []seen
+	svc.appService.emit = func(topic string, _ any) {
+		if topic == "plugins:loaded" || topic == "plugin:error" {
+			announced = list()
+		}
+	}
+	reload := func(outcome func() (*plugin.LoadedPlugin, error)) error {
+		svc.loadFn = func(string) (*plugin.LoadedPlugin, error) {
+			during = list()
+			return outcome()
+		}
+		return svc.ReloadPlugin("kept")
+	}
+	before := svc.ListPlugins()[0].Load
+
+	testza.AssertNoError(t, reload(func() (*plugin.LoadedPlugin, error) { return svc.loader.LoadPlugin(src) }))
+	testza.AssertEqual(t, []seen{{"kept", active, true}}, during)
+	testza.AssertEqual(t, []seen{{"kept", active, false}}, announced)
+	testza.AssertTrue(t, svc.ListPlugins()[0].Load > before)
+
+	testza.AssertNotNil(t, reload(func() (*plugin.LoadedPlugin, error) { return nil, errors.New("bad files") }))
+	testza.AssertEqual(t, []seen{{"kept", active, true}}, during)
+	testza.AssertEqual(t, 1, len(announced))
+	testza.AssertEqual(t, errored, announced[0].Status)
+	testza.AssertFalse(t, announced[0].Reloading)
+
+	// Its files are another plugin's now.
+	svc.loadFn = nil
+	writePlugin(t, src, baseManifest("renamed", nil))
+	testza.AssertNoError(t, svc.ReloadPlugin(announced[0].Name))
+	testza.AssertEqual(t, []seen{{"renamed", active, false}}, announced)
+
+	testza.AssertNoError(t, svc.UninstallPlugin("renamed"))
+	testza.AssertEqual(t, 0, len(announced))
 }

@@ -49,6 +49,8 @@ mise run generate:plugin-types
 
 # Type-check frontend:
 cd frontend && pnpm check
+# ...and with the type errors it misses in .ts files (1 min; ci runs both):
+cd frontend && pnpm check:types
 ```
 
 ## Test
@@ -216,6 +218,8 @@ A read-only preview of a native desktop UI on go-gui (`docs/NATIVE_PORT_PLAN.md`
 Screens and state reach klados only through `internal/ui/backend` (its package comment has the rules; `backend/inproc` is the adapter): call it on the UI goroutine, callbacks run there too, and what a call starts ends with its `ctx`, after which no late result arrives. Reads go through `inproc`'s `read`, under `cluster.ReadsOnly`: the connection's gate refuses a write there on every cluster, so one that is not named as a write never works. `internal/ui/state` is what screens share: take one `Store.Snapshot()` per frame, and make a screen's ctx from its `Scope`, which ends when the active context changes. The sidebar's groups are copied from `Sidebar.svelte` (`TestSidebar_IsTheWebApps`): change both. Test against clusters with `internal/ui/uitest`.
 
 The resource list is `internal/ui/list` (rows, columns, scroll position, selection, all by object and not by row number; sorting and filtering stay the View's) drawn by `internal/native/widgets/list` on canvases, with an empty shape behind each row that carries its ID, role and label for tests and screen readers. It draws only when something on screen changed or an age turned.
+
+The window is `internal/ui/shell` (places with back and forward, the lists that stay open, the open object, sidebar rows, pickers, what to say about a connection; no toolkit) drawn by `internal/native/app`, whose `commandList` has the keys. Rules there: an ID that code addresses has a ":" (go-gui scopes the others by what they lie in); the keyboard is always somewhere, `homeID` says where on each screen, so a new screen or overlay adds a case; colours, themes, scroll bar and buttons come from `internal/native/look`, whose test checks contrast. klados' own patches of go-gui are in `internal/native/patches`, beside those of the spikes. The last cluster, the kind of each cluster (`openTabs`) and the window's size are in `session-native.json`.
 
 Tests render headless in go-gui's test window (`gui.NewTestWindow`). Never open the client's window on the session's display from a test or an agent.
 

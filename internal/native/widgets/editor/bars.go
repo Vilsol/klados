@@ -108,7 +108,7 @@ func (e *Editor) findBar() gui.View {
 		}}.View(e.c)
 	}
 	return look.Strip(e.id("bar"), e.c,
-		e.input("find", "Find", s.Query.Text, 320, func(t string, w *gui.Window) {
+		e.input("find", "Find", s.Query.Text, max(min(e.width-390, 320), 90), func(t string, w *gui.Window) {
 			s.Query.Text = t
 			e.search(w)
 		}, func(ctx gui.EventCtx) { e.next(ctx.Window, ctx.Event.Modifiers.Has(gui.ModShift)) }),

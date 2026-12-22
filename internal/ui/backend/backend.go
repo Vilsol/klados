@@ -47,6 +47,7 @@ import (
 	"context"
 
 	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/resource"
 )
@@ -62,6 +63,9 @@ type Backend interface {
 	// WatchContexts gives every context of the kubeconfigs in load order, with
 	// the state of its connection and what is wrong with it (Status, Problem).
 	WatchContexts(ctx context.Context, fn func([]cluster.KubeContext))
+
+	// WatchKubeconfigErrors gives what in the kubeconfigs could not be loaded.
+	WatchKubeconfigErrors(ctx context.Context, fn func([]cluster.SourceError))
 
 	// Connect connects the context, or, if it has a connection, asks its
 	// cluster again now ("Retry now"). Disconnect ends the connection. What
@@ -105,12 +109,17 @@ type Backend interface {
 	// that no other method gives.
 	OnTopics(ctx context.Context, topics []string, fn func(realtime.TopicEvent))
 
-	// Saved is what SaveActive and SaveNamespaces kept in the last run of the
-	// client. klados connects the active context by itself at the start if it
-	// was connected.
+	// Saved is what SaveActive, SaveNamespaces and SaveKind kept in the last
+	// run of the client. klados connects the active context by itself at the
+	// start if it was connected.
 	Saved() Saved
 	SaveActive(id cluster.ContextID)
 	SaveNamespaces(id cluster.ContextID, namespaces []string)
+	SaveKind(id cluster.ContextID, gvr string)
+
+	// Settings are those of the user for the context, "" for the ones that
+	// hold for all, as config.json had them at the start.
+	Settings(id cluster.ContextID) config.ResolvedPrefs
 }
 
 // ProblemKubeconfig is the Problem of a context whose kubeconfig entry cannot
@@ -200,4 +209,6 @@ type Saved struct {
 	Active cluster.ContextID
 	// Namespaces has the selected ones of every context that had not all.
 	Namespaces map[cluster.ContextID][]string
+	// Kinds has the GVR of the list looked at last, by context.
+	Kinds map[cluster.ContextID]string
 }
