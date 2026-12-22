@@ -45,6 +45,7 @@
     {"input": "ann:\"note=two words\"", "terms": ["annotation note=two words"], "sent": ["ANNOTATION note=two words"]},
     {"input": "-ann:'note=two words' a", "terms": ["-annotation note=two words", "text a"], "sent": ["-ANNOTATION note=two words", "NAME a"]},
     {"input": "ann:'note={\"a\":1,\"b\":[2, 3]}'", "terms": ["annotation note={\"a\":1,\"b\":[2, 3]}"], "sent": ["ANNOTATION note={\"a\":1,\"b\":[2, 3]}"]},
+    {"input": "ann:\"note=two w", "terms": ["annotation \"note=two w"], "sent": ["ANNOTATION \"note=two w"], "native": {"terms": [], "why": "the value is on its way"}},
     {"input": "ann:note=\"two words\"", "terms": ["annotation note=", "phrase two words"], "sent": ["ANNOTATION note=", "NAME two words"]},
     {"input": "ann:\"note=a\\\"b\"", "terms": ["annotation note=a\\\"b"], "sent": ["ANNOTATION note=a\\\"b"]},
     {"input": "-\"ns:web\"", "terms": ["-namespace web"], "sent": ["-NAMESPACE web"]},
