@@ -4,13 +4,16 @@ import (
 	"bytes"
 	"io"
 	"net/http"
+	"os"
 	"sync"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
 	"github.com/go-gui-org/go-gui/gui"
+	"github.com/go-gui-org/go-gui/gui/backend/soft"
 
 	"github.com/Vilsol/klados/internal/config"
+	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/ui/uitest"
 )
 
@@ -245,5 +248,41 @@ func TestEditWhereNothingMayBeWritten(t *testing.T) {
 		testza.AssertEqual(t, before, u.yaml())
 		testza.AssertFalse(t, u.client.yaml.Model.Editing())
 		testza.AssertLen(t, u.client.m.Clusters["prod"].Writes(), 0)
+	}
+}
+
+// TestScreensOfAnEdit keeps pictures of an edit in every state of its banner,
+// for a person to look at.
+func TestScreensOfAnEdit(t *testing.T) {
+	if os.Getenv("NATIVE_SCREENSHOTS") == "" {
+		t.Skip("NATIVE_SCREENSHOTS names no directory")
+	}
+	for theme, th := range map[string]gui.Theme{"dark": look.ThemeDark, "light": look.ThemeLight} {
+		for _, size := range []struct {
+			name          string
+			width, height int
+			scale         float32
+		}{{"1280", 1280, 800, 1}, {"4k", 1920, 1080, 2}} {
+			u, prod, _ := editor(t)
+			r := u.client
+			r.w.SetTheme(th)
+			r.resize(size.width, size.height)
+			_, err := soft.NewRenderer(r.w, size.scale)
+			testza.AssertNoError(t, err)
+			shot := func(name string) { r.shot("edit-"+name+"-"+theme+"-"+size.name, size.scale) }
+			u.settle()
+			shot("typed")
+			u.press("Ctrl+Q")
+			shot("question")
+			u.press("Escape")
+			testza.AssertNoError(t, prod.API.Update(pods, edited))
+			u.sees("text", "Changed in the cluster while you edited it: …")
+			shot("changed")
+			u.click("button", "What changed in the cluster")
+			shot("theirs")
+			u.press("Alt+Enter")
+			u.click("button", "Put your changes on top of the version in the cluster")
+			shot("mine-full")
+		}
 	}
 }

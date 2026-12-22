@@ -237,3 +237,16 @@ func TestEdit_FindAndReplace(t *testing.T) {
 	r.typeIn("ed:it", "x")
 	testza.AssertEqual(t, strings.Replace(object, "containerPort: 8080", "x", 1), r.text())
 }
+
+// What opens beside the text does not hide the line that is typed.
+func TestEdit_CaretStaysInView(t *testing.T) {
+	r := newEdit(t, strings.Repeat("a: 1\n", 100))
+	v := &r.e.S.View
+	r.e.S.Doc.SetCursor(r.e.S.Doc.Text().LineEnd(int(v.Height/v.LineHeight)-1), false)
+	r.e.S.RevealPrimary()
+	r.w.EventFn(&gui.Event{Type: gui.EventResized, WindowWidth: 700, WindowHeight: 400})
+	r.w.FrameFn()
+	r.w.TestRender(nil)
+	row, _ := r.e.S.Caret(r.e.S.Doc.Primary().Head)
+	testza.AssertTrue(t, v.LineY(row) >= 0 && v.LineY(row)+v.LineHeight <= v.Height+0.5, "%v of %v", v.LineY(row), v.Height)
+}

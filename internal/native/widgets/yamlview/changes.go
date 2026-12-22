@@ -57,6 +57,12 @@ func (v *View) banner(c *look.Colors, n core.Notice) gui.View {
 		A11YRole: gui.AccessRoleStaticText, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: n.Text},
 		Content: []gui.View{gui.Text(gui.TextCfg{Text: cut(n.Text), TextStyle: style, Mode: gui.TextModeWrap, Sizing: gui.FillFit})},
 	})
+	if v.narrow() && len(do) > 0 {
+		return gui.Column(gui.ContainerCfg{
+			Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder,
+			Content: []gui.View{look.Strip(v.id("banner-bar"), c, text), look.Strip(v.id("banner-do"), c, do...)},
+		})
+	}
 	return look.Strip(v.id("banner-bar"), c, append([]gui.View{text}, do...)...)
 }
 

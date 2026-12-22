@@ -303,9 +303,14 @@ func (e *Editor) placed(ctx gui.EventCtx) {
 	s := rows[0].Children[1].Shape
 	e.x, e.y = s.X, s.Y
 	if s.Width != e.width || s.Height != e.height {
+		row, _ := e.S.Caret(e.S.Doc.Primary().Head)
+		y, line := e.S.View.LineY(row), e.S.View.LineHeight
+		inView := y > -line && y < e.height
 		e.width, e.height = s.Width, s.Height
 		e.version++
-		e.layout()
+		if e.layout(); e.editable && inView {
+			e.S.RevealPrimary() // a bar above or below took its place
+		}
 	}
 	if ctx.Window.IMEComposing() && e.focused {
 		row, x := e.S.Caret(e.S.Doc.Primary().Head)

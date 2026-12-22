@@ -157,3 +157,18 @@ func TestFields(t *testing.T) {
 		testza.AssertEqual(t, c.want, got)
 	}
 }
+
+// What a new version of an object of 1 MB costs an edit, on the UI goroutine.
+func BenchmarkMerge1MB(b *testing.B) {
+	var base strings.Builder
+	base.WriteString("data:\n")
+	for i := 0; base.Len() < 1<<20; i++ {
+		fmt.Fprintf(&base, "  key-%05d: some value or other %d\n", i, i)
+	}
+	newer := strings.Replace(base.String(), "key-00100:", "key-other:", 1)
+	mine := strings.Replace(base.String(), "key-20000:", "key-mine:", 1)
+	for b.Loop() {
+		Fields(base.String(), newer)
+		Merge(base.String(), newer, mine)
+	}
+}

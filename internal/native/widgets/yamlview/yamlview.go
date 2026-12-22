@@ -203,6 +203,9 @@ func (v *View) View(w *gui.Window) gui.View {
 	})
 }
 
+// narrow says whether a bar takes two lines.
+func (v *View) narrow() bool { return v.Width > 0 && v.Width < twoLines }
+
 func toneColor(c *look.Colors, t core.Tone) gui.Color {
 	return [...]gui.Color{core.Quiet: c.Muted, core.Info: c.Info, core.Warn: c.Warn, core.Bad: c.Bad}[t]
 }
@@ -268,7 +271,7 @@ func (v *View) toolbar(c *look.Colors) gui.View {
 		A11YRole: gui.AccessRoleStaticText, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: n.Text},
 		Content: []gui.View{look.Small(n.Text, toneColor(c, n.Tone))},
 	}))
-	if v.Width == 0 || v.Width >= twoLines {
+	if !v.narrow() {
 		return look.Strip(v.id("bar"), c, append(append(first, toggles...), copyText.View(c))...)
 	}
 	return gui.Column(gui.ContainerCfg{
