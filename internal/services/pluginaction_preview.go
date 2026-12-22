@@ -78,7 +78,8 @@ type PreviewChange struct {
 	Hidden bool `json:"hidden,omitzero"`
 }
 
-// heldValue is what a preview told of, as it was before.
+// heldValue is a value as it was: of what a preview told of, before the change,
+// or of what a patch left.
 type heldValue struct {
 	path []string
 	was  string
@@ -264,6 +265,11 @@ func compared(gvr, subresource string, obj map[string]any) any {
 		for _, k := range []string{"managedFields", "resourceVersion", "generation", "uid", "creationTimestamp", "selfLink"} {
 			delete(m, k)
 		}
+		for _, k := range []string{"labels", "annotations"} {
+			if v, ok := m[k].(map[string]any); ok && len(v) == 0 {
+				delete(m, k)
+			}
+		}
 		if ann, ok := m["annotations"].(map[string]any); ok && ann[lastApplied] != nil && slices.Contains(ui.Blanked(gvr), "data") {
 			// It has the values of the Secret.
 			ann = maps.Clone(ann)
@@ -367,9 +373,9 @@ func shownText(s string, n int) string {
 	return b.String()
 }
 
-// holds: the target still is as the preview of the question showed it.
-func (o *actionOffer) holds(target map[string]any) bool {
-	return !slices.ContainsFunc(o.held, func(h heldValue) bool { return digestOf(valueAt(target, h.path)) != h.was })
+// holds: obj has the held values still.
+func holds(held []heldValue, obj map[string]any) bool {
+	return !slices.ContainsFunc(held, func(h heldValue) bool { return digestOf(valueAt(obj, h.path)) != h.was })
 }
 
 func digestOf(v any) string {

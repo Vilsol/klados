@@ -151,6 +151,23 @@ func TestWriteTarget_SendsWhatWasSaid(t *testing.T) {
 	}
 }
 
+// The toast of what changed the cluster begins with klados' own words, whatever
+// the plugin says of it.
+func TestWriteTarget_ToastSaysWhatWasDone(t *testing.T) {
+	const cm = "{'apiVersion': 'v1', 'kind': 'ConfigMap', 'metadata': {'name': 'cm', 'namespace': 'default'}}"
+	for action, want := range map[string]string{
+		`patch: {body: "{'spec': {'a': 1}}"}`: "Changed web (pods)",
+		`delete: {}`:                          "Deleted web (pods)",
+		`apply: {object: "` + cm + `"}`:       "Created cm (configmaps)",
+		`onSuccess: {toast: "Refreshed\n${self.metadata.name}"}, patch: {body: "{'spec': {'a': 1}}"}`: "Changed web (pods). The plugin says: Refreshed web",
+	} {
+		d := newWriter(t, "pods:"+allVerbs+" configmaps:"+allVerbs, "- {label: Refresh, "+action+"}")
+		res := d.click("0:refresh", pod("web", "u1", nil))
+		testza.AssertEqual(t, ActionDone, res.Status, res.Message)
+		testza.AssertEqual(t, want, res.Success.Toast)
+	}
+}
+
 // What a plugin may not write is refused before anybody is asked, and nothing
 // is sent. The undo of a patch is held to the same.
 func TestWriteTarget_WhatAPluginMayNotWrite(t *testing.T) {

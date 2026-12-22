@@ -447,7 +447,7 @@ func (s *PluginService) runAction(ctx context.Context, req *ActionRequest, inv *
 		res := inv.result
 		res.Status, res.Refusal, res.Message = ActionRefused, RefusedTyped, "what you typed does not match"
 		return res, inv.offer
-	case inv.offer != nil && !inv.offer.holds(c.current):
+	case inv.offer != nil && !holds(inv.offer.held, c.current):
 		return *refused(RefusedChanged, called(c.act.Target.Name)+" is not as the preview showed it any more; nothing was done"), nil
 	}
 
@@ -521,15 +521,34 @@ func (s *PluginService) succeeded(ctx context.Context, c *checkedAction, out Act
 	if len(res.Success.Refresh) > 0 {
 		c.shown.Live.Refresh(res.Success.Refresh)
 	}
-	if res.Success.Toast == "" {
-		switch {
-		case c.act.Kind == "copy":
-			res.Success.Toast = "Copied"
-		case c.effect.acts:
-			res.Success.Toast = c.act.Label + ": done"
+	switch toast := res.Success.Toast; {
+	case c.effect.verbs != nil:
+		// The plugin's words may say anything of what was done.
+		res.Success.Toast = c.did()
+		if toast = plainLine(toast, 300); toast != "" {
+			res.Success.Toast += ". The plugin says: " + toast
 		}
+	case toast != "":
+	case c.act.Kind == "copy":
+		res.Success.Toast = "Copied"
+	case c.effect.acts:
+		res.Success.Toast = c.act.Label + ": done"
 	}
 	return res
+}
+
+// did says what an action changed on the cluster, in the host's words.
+func (c *checkedAction) did() string {
+	what, back := "Changed", ""
+	switch {
+	case c.act.Kind == "delete":
+		what = "Deleted"
+	case c.creates:
+		what = "Created"
+	case c.undoOf != nil && c.undoOf.restores:
+		back = " back"
+	}
+	return fmt.Sprintf("%s %s (%s)%s", what, called(c.act.Target.Name), c.kind().Resource, back)
 }
 
 // result is what the template sees of the answer: of an object no more than
@@ -586,7 +605,9 @@ func hidden(r rune) bool { return unicode.In(r, unicode.C, unicode.Zl, unicode.Z
 // token stands for all that a confirmation is about.
 func (c *checkedAction) token() string {
 	version := ""
-	if p := c.act.Effect.Patch; p != nil && p.IfUnchanged {
+	// An undo is held to the values it writes over (checkUndo), and to a version
+	// only in its call.
+	if p := c.act.Effect.Patch; p != nil && p.IfUnchanged && c.undoOf == nil {
 		version = c.targetVersion
 	}
 	b, _ := json.Marshal([]any{c.act.Does(), c.act.Confirm, c.targetUID, version, c.creates})

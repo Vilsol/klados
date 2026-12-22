@@ -438,7 +438,7 @@ func TestRunAction_UnrelatedChangesPass(t *testing.T) {
 	d.api.put(podPath("web"), pod("web", "u1", map[string]any{"suspend": false, "x": "y"}))
 	res := d.run(req)
 	testza.AssertEqual(t, ActionDone, res.Status, res.Message)
-	testza.AssertEqual(t, "Suspend: done", res.Success.Toast)
+	testza.AssertEqual(t, "Changed web (pods)", res.Success.Toast)
 	testza.AssertEqual(t, map[string]any{"spec": map[string]any{"suspend": true}}, d.did[0].act.Effect.Patch.Body)
 	testza.AssertEqual(t, podsGVR, d.did[0].act.Target.GVR)
 }

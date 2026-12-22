@@ -12,7 +12,7 @@ import (
 )
 
 // A patch that declares an undo can be reverted for a moment, by an action of
-// its own (docs/PLUGIN_UI.md, 4.10.6): only while the object is just as the
+// its own (docs/PLUGIN_UI.md, 4.10.6): only while what the two write is as the
 // patch left it.
 
 const (
@@ -31,13 +31,18 @@ type ActionUndo struct {
 // patchUndo is what reverts a patch that was done.
 type patchUndo struct {
 	// of names the action, as its request did.
-	of           ActionRequest
-	template     *ui.Template
-	act          *ui.ResolvedAction
-	uid, version string
-	// ask: it changes more than the user was told of the patch, or another
-	// object than the view's.
-	ask       bool
+	of       ActionRequest
+	template *ui.Template
+	act      *ui.ResolvedAction
+	uid      string
+	// left are the values where the patch and the undo write, as the patch left
+	// them.
+	left []heldValue
+	// restores: it brings back what was there before the patch, and changes
+	// nothing else. klados computed it: the plugin only calls it undo.
+	restores bool
+	// foreign: the patch was of another object than the view's.
+	foreign   bool
 	submitted []string
 	until     time.Time
 }
@@ -45,17 +50,29 @@ type patchUndo struct {
 // undo is what reverts c, whose answer was obj; nil when nothing does.
 func (c *checkedAction) undo(req *ActionRequest, obj map[string]any, now time.Time) *patchUndo {
 	p := c.act.Effect.Patch
-	if p == nil || p.Undo == nil || c.undoOf != nil || meta(obj, "uid") != c.targetUID || meta(obj, "resourceVersion") == "" {
+	if p == nil || p.Undo == nil || c.undoOf != nil || meta(obj, "uid") != c.targetUID {
 		return nil
 	}
-	did, _, _ := patchPaths(p.Type, p.Body)
+	reverted, err := applied(obj, p.Type, p.Undo)
+	if err != nil {
+		return nil
+	}
+	writes, _, _ := patchPaths(p.Type, p.Body)
 	reverts, _, _ := patchPaths(p.Type, p.Undo)
-	more := slices.ContainsFunc(reverts, func(path []string) bool {
-		return !slices.ContainsFunc(did, func(d []string) bool { return len(d) <= len(path) && slices.Equal(d, path[:len(d)]) })
+	writes = append(writes, reverts...)
+	var left []heldValue
+	for i, path := range writes {
+		writes[i] = outsideLists(path, c.current, obj)
+		left = append(left, heldValue{writes[i], digestOf(valueAt(obj, writes[i]))})
+	}
+	restores, gvr := true, c.act.Target.GVR
+	differences(compared(gvr, p.Subresource, c.current), compared(gvr, p.Subresource, reverted), nil, func(path []string, _, _ any) {
+		// What else differs, the cluster changed by itself.
+		restores = restores && !overlap([][]string{path}, writes)
 	})
 	u := &patchUndo{
-		of: *req, template: c.shown.Template, uid: c.targetUID, version: meta(obj, "resourceVersion"),
-		ask: c.foreign || more, submitted: c.submitted, until: now.Add(undoTime + undoGrace),
+		of: *req, template: c.shown.Template, uid: c.targetUID, left: left, restores: restores,
+		foreign: c.foreign, submitted: c.submitted, until: now.Add(undoTime + undoGrace),
 		act: &ui.ResolvedAction{
 			Action: &ui.Action{T: c.act.T, ID: c.act.ID, Label: "Undo: " + c.act.Label, Kind: "patch", Mutates: true, Target: c.act.Target},
 			Effect: ui.Effect{Perform: ui.Perform{Kind: "patch"}, Patch: &ui.PatchEffect{Body: p.Undo, Type: p.Type, Subresource: p.Subresource, IfUnchanged: true}},
@@ -65,9 +82,24 @@ func (c *checkedAction) undo(req *ActionRequest, obj map[string]any, now time.Ti
 	return u
 }
 
+// outsideLists is path up to the first list on it: a patch that inserts or
+// removes an item moves the others.
+func outsideLists(path []string, objs ...map[string]any) []string {
+	for _, obj := range objs {
+		for i := range path {
+			if _, ok := valueAt(obj, path[:i]).([]any); ok {
+				path = path[:i]
+				break
+			}
+		}
+	}
+	return path
+}
+
 // checkUndo is checkAction for the undo of an action. There is no panel to look
-// at again: what the undo does was evaluated with the action, and the object
-// must be as the action left it.
+// at again: what the undo does was evaluated with the action, and what it writes
+// must be as the action left it. The rest may have changed: a controller answers
+// most changes with one of the status.
 func (s *PluginService) checkUndo(ctx context.Context, req *ActionRequest, asked *actionOffer) (*checkedAction, error) {
 	var u *patchUndo
 	if asked != nil {
@@ -90,7 +122,7 @@ func (s *PluginService) checkUndo(ctx context.Context, req *ActionRequest, asked
 	}
 	c := &checkedAction{
 		at: s.actions.now(), act: u.act, effect: actionEffects["patch"], mutates: true, plugin: req.Plugin,
-		allowed: ui.ManifestPermissions(lp.Manifest), foreign: u.ask, undoOf: u, submitted: u.submitted,
+		allowed: ui.ManifestPermissions(lp.Manifest), foreign: u.foreign || !u.restores, undoOf: u, submitted: u.submitted,
 	}
 	if err := s.connected(req.Context); err != nil {
 		return c, err
@@ -112,7 +144,7 @@ func (s *PluginService) checkUndo(ctx context.Context, req *ActionRequest, asked
 		switch {
 		case c.targetUID != u.uid:
 			return &c, sameNameRefusal(t.Name)
-		case c.targetVersion != u.version:
+		case !holds(u.left, obj):
 			return &c, refusal(RefusedChanged, "%s was changed since, so this cannot be undone", called(t.Name))
 		}
 		return &c, c.effect.cannot(&c)

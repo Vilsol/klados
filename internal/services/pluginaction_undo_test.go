@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -34,7 +35,7 @@ func TestUndo_Reverts(t *testing.T) {
 	req := d.undo(did)
 	res := d.run(req)
 	testza.AssertEqual(t, ActionDone, res.Status, res.Message)
-	testza.AssertEqual(t, "Undo: Suspend: done", res.Success.Toast)
+	testza.AssertEqual(t, "Changed web (pods) back", res.Success.Toast)
 	testza.AssertNil(t, res.Undo, "an undo has none")
 	sent := d.api.allSent()
 	testza.AssertEqual(t, 2, len(sent))
@@ -72,7 +73,7 @@ func TestUndo_IsChecked(t *testing.T) {
 			d.api.put(podPath("web"), pod("web", "u2", nil))
 		}, RefusedObject},
 		"it was changed": {func(d *door, _ *ActionRequest) {
-			d.api.put(podPath("web"), pod("web", "u1", map[string]any{"suspend": true}))
+			d.api.put(podPath("web"), pod("web", "u1", map[string]any{"suspend": "no"}))
 		}, RefusedChanged},
 		"it changes at the last moment": {func(d *door, _ *ActionRequest) {
 			d.api.onWrite = func() { d.api.objects[podPath("web")] = pod("web", "u1", nil) }
@@ -99,6 +100,71 @@ func TestUndo_OnlyWhatWasDone(t *testing.T) {
 	assertRefused(t, RefusedNoAction, d.run(d.undo(req)))
 }
 
+// "Undo" is klados' word: it computes whether the undo brings back what was
+// there, and nothing else. What does not is asked for as the change it is.
+func TestUndo_RestoresOrIsAsked(t *testing.T) {
+	jsonPatch := func(op, undo string) string {
+		return `patch: {type: json, body: "[` + op + `]", undo: {body: "[` + undo + `]"}}`
+	}
+	for name, tc := range map[string]struct {
+		patch    string
+		restores bool
+	}{
+		"another value":            {`patch: {body: "{'spec': {'image': 'new'}}", undo: {body: "{'spec': {'image': 'evil'}}"}}`, false},
+		"the value":                {`patch: {body: "{'spec': {'image': 'new'}}", undo: {body: "{'spec': {'image': spec.image}}"}}`, true},
+		"half of it":               {`patch: {body: "{'spec': {'image': 'new', 'n': 1}}", undo: {body: "{'spec': {'image': spec.image}}"}}`, false},
+		"the first annotation":     {`patch: {body: "{'metadata': {'annotations': {'a': 'b'}}}", undo: {body: "{'metadata': {'annotations': {'a': null}}}"}}`, true},
+		"an item, added":           {jsonPatch("{'op': 'add', 'path': '/spec/list/-', 'value': 'x'}", "{'op': 'remove', 'path': '/spec/list/2'}"), true},
+		"another item":             {jsonPatch("{'op': 'add', 'path': '/spec/list/-', 'value': 'x'}", "{'op': 'remove', 'path': '/spec/list/0'}"), false},
+		"copied over":              {jsonPatch("{'op': 'copy', 'from': '/spec/list/0', 'path': '/spec/image'}", "{'op': 'replace', 'path': '/spec/image', 'value': 'good'}"), true},
+		"copied over with another": {jsonPatch("{'op': 'copy', 'from': '/spec/list/0', 'path': '/spec/image'}", "{'op': 'copy', 'from': '/spec/evil', 'path': '/spec/image'}"), false},
+		"the scale":                {`patch: {subresource: scale, body: "{'spec': {'replicas': 9}}", undo: {body: "{'spec': {'replicas': spec.replicas}}"}}`, true},
+		"another scale":            {`patch: {subresource: scale, body: "{'spec': {'replicas': 9}}", undo: {body: "{'spec': {'replicas': 0}}"}}`, false},
+	} {
+		d := newWriter(t, "pods:"+allVerbs, "- {label: A, "+tc.patch+"}")
+		spec := map[string]any{"image": "good", "evil": "x", "list": []any{"a", "a"}, "replicas": int64(3)}
+		res, did := d.clicked("0:a", pod("web", "u1", spec))
+		testza.AssertEqual(t, ActionDone, res.Status, "%s: %s", name, res.Message)
+		after := jsonOf(d.api.get(podPath("web"))["spec"])
+		res = d.run(d.undo(did))
+		if tc.restores {
+			testza.AssertEqual(t, ActionDone, res.Status, "%s: %s", name, res.Message)
+			testza.AssertEqual(t, jsonOf(spec), jsonOf(d.api.get(podPath("web"))["spec"]), name)
+			continue
+		}
+		testza.AssertEqual(t, ActionConfirm, res.Status, name)
+		testza.AssertContains(t, res.Confirmation.Effect.Text, " patch. It is another change, which the plugin calls undo.", name)
+		testza.AssertEqual(t, after, jsonOf(d.api.get(podPath("web"))["spec"]), name)
+	}
+}
+
+// A controller that answers the patch with a status, or whoever changes
+// something else, does not take the undo away, also while the user is asked.
+func TestUndo_WhileOthersGoOn(t *testing.T) {
+	version := 100
+	others := func(d *door) {
+		version++
+		now := maps.Clone(d.api.get(podPath("web")))
+		now["metadata"] = map[string]any{"name": "web", "namespace": "default", "uid": "u1", "resourceVersion": fmt.Sprint(version), "labels": map[string]any{"x": fmt.Sprint(version)}}
+		now["status"] = map[string]any{"phase": version}
+		d.api.put(podPath("web"), now)
+	}
+	d, did := suspended(t)
+	others(d)
+	testza.AssertEqual(t, ActionDone, d.run(d.undo(did)).Status)
+	testza.AssertEqual(t, false, d.api.get(podPath("web"))["spec"].(map[string]any)["suspend"])
+
+	d = newWriter(t, "pods:"+allVerbs, `- {label: A, patch: {body: "{'spec': {'a': 1}}", undo: {body: "{'spec': {'a': 2}}"}}}`)
+	_, did = d.clicked("0:a", pod("web", "u1", map[string]any{}))
+	others(d)
+	req := d.undo(did)
+	testza.AssertEqual(t, ActionConfirm, d.run(req).Status)
+	others(d)
+	res := d.confirm(req)
+	testza.AssertEqual(t, ActionDone, res.Status, res.Message)
+	testza.AssertEqual(t, "Changed web (pods)", res.Success.Toast)
+}
+
 // The user is asked before an undo that does more than revert what they were
 // told of, and before one of another object than the view's.
 func TestUndo_IsConfirmedWhereDue(t *testing.T) {
@@ -108,16 +174,20 @@ func TestUndo_IsConfirmedWhereDue(t *testing.T) {
 		"another object":      `- {label: A, target: "ref('core.v1.pods', 'default', 'db')", patch: {body: "{'spec': {'a': 1}}", undo: {body: "{'spec': {'a': null}}"}}}`,
 	} {
 		d := newWriter(t, "pods:"+allVerbs, action)
-		d.api.put(podPath("db"), pod("db", "u-db", nil))
-		_, did := d.clicked("0:a", pod("web", "u1", nil))
+		d.api.put(podPath("db"), pod("db", "u-db", map[string]any{}))
+		_, did := d.clicked("0:a", pod("web", "u1", map[string]any{"b": 1}))
 		req := d.undo(did)
 		res := d.run(req)
 		testza.AssertEqual(t, ActionConfirm, res.Status, "%s: %s", name, res.Message)
 		testza.AssertEqual(t, "Undo: A?", res.Confirmation.PluginTexts.Title)
-		testza.AssertEqual(t, "Changes the object with a merge patch, to undo what was just done.", res.Confirmation.Effect.Text)
+		says := "Changes the object with a merge patch. It is another change, which the plugin calls undo."
+		if name == "another object" {
+			says = "Changes the object with a merge patch, to undo what was just done."
+		}
+		testza.AssertEqual(t, says, res.Confirmation.Effect.Text)
 		testza.AssertEqual(t, 1, len(d.api.allSent()), name)
 
-		// The question may take its time: the object is held to its version.
+		// The question may take its time.
 		d.clock = d.clock.Add(time.Minute)
 		preview := req
 		preview.Confirms = res.Confirmation.ID

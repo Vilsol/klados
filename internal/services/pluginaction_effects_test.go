@@ -545,6 +545,6 @@ func TestRunAction_ResultIsWhatThePluginMayRead(t *testing.T) {
 			return ActionOutcome{Data: answer}, nil
 		})
 		res := d.run(d.open("detailTab", "tab", "0:a", obj))
-		testza.AssertEqual(t, "Got "+tc.want, res.Success.Toast, "%+v: %s", tc, res.Message)
+		testza.AssertEqual(t, strings.TrimSpace("Changed s ("+tc.kind+"). The plugin says: Got "+tc.want), res.Success.Toast, "%+v: %s", tc, res.Message)
 	}
 }
