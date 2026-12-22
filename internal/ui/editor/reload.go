@@ -10,7 +10,14 @@ import (
 // Reload replaces the text by a newer version of it, and keeps what the reader
 // had: the line they look at in its place on screen, the folds, and the
 // selection, each where the lines it is about are still there.
-func (s *Session) Reload(newer string) {
+func (s *Session) Reload(newer string) { s.renew(newer, s.Doc.Load) }
+
+// Rebase is Reload as a step that can be undone.
+func (s *Session) Rebase(newer string) {
+	s.renew(newer, func(t string) { s.Doc.SetText(t, "rebase") })
+}
+
+func (s *Session) renew(newer string, set func(string)) {
 	old := s.Doc.Text().String()
 	if old == newer {
 		return
@@ -46,7 +53,7 @@ func (s *Session) Reload(newer string) {
 	}
 	folds, primary := s.Rows.folds, s.Doc.primary
 
-	s.Doc.Load(newer)
+	set(newer)
 	for _, f := range folds {
 		if line, same := to(f.line); same {
 			if last := s.HL.Body(line); last > line {

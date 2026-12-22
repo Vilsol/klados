@@ -77,6 +77,8 @@ type Set struct {
 	Problems []Problem    `json:"problems"`
 	// Vocabulary is the ui/1.N this host knows.
 	Vocabulary string `json:"vocabulary"`
+	// Slots says of each template what a frontend shows before a panel is open.
+	Slots []Slot `json:"slots,omitempty"`
 }
 
 // FileStatus is one template file on the plugin page.
@@ -251,6 +253,7 @@ func load(in Input) (*Set, loadStats) {
 		set.Files = append(set.Files, FileStatus{File: rel, Slot: f.slot, ID: f.id, Loaded: t != nil, Errors: f.errors, Warnings: f.warnings})
 		if t != nil {
 			set.Templates = append(set.Templates, t)
+			set.Slots = append(set.Slots, t.slot())
 		}
 	}
 	for _, dir := range sortedKeys(p.frags) {
@@ -831,6 +834,16 @@ func (p *pluginLoad) walkTemplate(f *tfile) *Template {
 			if root.has(k) {
 				w.keyProblem(root, k, nil, 4, SeverityError, fmt.Sprintf("a listColumn computes its cell for each object when it is listed, so it cannot declare %s", k), "read the object's fields and plugins."+p.ownKey+"; compute more in the plugin's enricher")
 			}
+		}
+		// The columns are those of the kind, for every cluster and object.
+		if root.has("when") {
+			w.keyProblem(root, "when", nil, 4, SeverityError, "a listColumn has no when: a list has the same columns for every object", "give its value a when, which leaves the cell empty")
+		}
+		if l, _ := root.get("label").str(); strings.Contains(l, "${") {
+			w.keyProblem(root, "label", nil, 4, SeverityError, "the label of a listColumn is plain text", "write a word; values go into the cells")
+		}
+		if f.gvr == "*" {
+			w.keyProblem(root, "gvr", nil, 4, SeverityError, "a listColumn is for one kind", "write its GVR")
 		}
 	}
 	if f.gvr == "*" && root.has("views") {

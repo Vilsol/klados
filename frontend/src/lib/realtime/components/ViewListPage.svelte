@@ -236,6 +236,7 @@
           selectedUid={selected?.gvr === gvr ? (objectStore.uid || null) : null}
           onselect={(_row, _fetchObject, preview) => choose(gvr, preview, "row")}
           onopenowner={openOwnerDrawer}
+          onopenresource={openResourceDrawer}
           {sparklineGvrs}
           {sparklineData}
           {sparklineColumns}

@@ -14,7 +14,8 @@
   import CheckBox from "./CheckBox.svelte";
   import ColumnsMenu from "./ColumnsMenu.svelte";
   import {cellAfter} from "./grid";
-  import {columnWidth, missingRows, rowIdentity, searched, sortable, sorted, tableSort, valueText} from "./rows";
+  import {columnWidth} from "./column-width";
+  import {missingRows, rowIdentity, searched, sortable, sorted, tableSort, valueText} from "./rows";
   import SearchBox from "./SearchBox.svelte";
   import {TableState} from "./table-state.svelte";
 

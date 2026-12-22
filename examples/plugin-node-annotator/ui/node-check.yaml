@@ -1,0 +1,11 @@
+# A button of the detail page: it sets an annotation, which the tab shows.
+schema: ui/1.0
+slot: objectAction
+id: node-check
+gvr: core.v1.nodes
+action:
+  label: Mark checked
+  icon: check
+  patch: {body: "{'metadata': {'annotations': {'klados.io/checked-at': string(host.now)}}}"}
+  confirm: {title: "Mark ${metadata.name} as checked?", body: "Its annotation klados.io/checked-at gets the present time.", confirmLabel: Mark checked}
+  onSuccess: {toast: "Marked ${metadata.name} as checked"}

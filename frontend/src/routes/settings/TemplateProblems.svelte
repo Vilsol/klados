@@ -24,14 +24,33 @@
     problems: TemplateProblem[] | null;
     vocabulary: string;
   }
+
+  /** An expression that failed in open panels (internal/plugin/ui.Failure). */
+  export interface TemplateFailure {
+    file: string;
+    line: number;
+    column: number;
+    expr: string;
+    kind: string;
+    count: number;
+  }
+
+  const WHY: Record<string, string> = {
+    cost: "costs too much to evaluate",
+    budget: "was left out: the view had used up its budget",
+    input: "reads something that is not there",
+    type: "gave a value of the wrong type",
+    limit: "gave more than fits",
+  };
 </script>
 
 <script lang="ts">
   interface Props {
     ui: TemplateLoad;
+    failures?: TemplateFailure[];
   }
 
-  let {ui}: Props = $props();
+  let {ui, failures = []}: Props = $props();
 
   let files = $derived(ui.files ?? []);
   let problems = $derived(ui.problems ?? []);
@@ -93,5 +112,20 @@
         </ul>
       </div>
     {/each}
+  {/if}
+
+  {#if failures.length > 0}
+    <p class="text-sm text-fg">Failed while shown, since the plugin was loaded:</p>
+    <ul class="border border-border rounded divide-y divide-border" aria-label="Failed while shown">
+      {#each failures as f, i (i)}
+        <li class="px-3 py-2 text-xs space-y-0.5">
+          <div class="flex justify-between gap-3">
+            <span class="font-mono text-fg break-all">{f.file}:{f.line}:{f.column}</span>
+            <span class="text-muted-foreground shrink-0">{f.count} {f.count === 1 ? "time" : "times"}</span>
+          </div>
+          <div class="break-words"><code class="font-mono text-fg">{f.expr}</code> <span class="text-destructive">{WHY[f.kind] ?? "failed for the object"}</span></div>
+        </li>
+      {/each}
+    </ul>
   {/if}
 </section>

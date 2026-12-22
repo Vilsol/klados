@@ -50,8 +50,14 @@ type Options struct {
 	// the rows or the status of a List did.
 	Changed func()
 	News    func(*List)
+	// Stay is asked before the user leaves the object on screen: true if they
+	// may not want to, because it has something unsaved. Then nothing happens
+	// yet, and again tries once more. Nil is never.
+	Stay func(again func()) bool
 	// RowHeight and CompactRowHeight of the lists, by the user's settings.
 	RowHeight, CompactRowHeight float32
+	// Gutter of the lists (list.Options).
+	Gutter float32
 }
 
 // Shell is the state of the window.
@@ -72,6 +78,7 @@ type Shell struct {
 	lists  []*List
 	object *Object
 	notice string
+	said   string
 	// down: the cluster on screen is unreachable.
 	down bool
 }
@@ -107,11 +114,17 @@ func (s *Shell) Place() Place { return s.places[s.at] }
 // for nothing. It ends when they go somewhere.
 func (s *Shell) Notice() string { return s.notice }
 
+// stays reports whether the user stays where they are, and not go to p now.
+func (s *Shell) stays(p Place, again func()) bool {
+	at := s.Place()
+	return s.object != nil && s.opt.Stay != nil && (p.Context != at.Context || p.Object != at.Object) && s.opt.Stay(again)
+}
+
 // Go goes to p, and remembers where the user was.
 func (s *Shell) Go(p Place) {
-	s.notice = ""
+	s.notice, s.said = "", ""
 	p = s.complete(p)
-	if p == s.Place() {
+	if p == s.Place() || s.stays(p, func() { s.Go(p) }) {
 		return
 	}
 	s.places = append(s.places[:s.at+1], p)
@@ -137,6 +150,9 @@ func (s *Shell) complete(p Place) Place {
 
 // replace changes the place the user is in without a step in the history.
 func (s *Shell) replace(p Place) {
+	if s.stays(p, func() { s.replace(p) }) {
+		return
+	}
 	s.notice = ""
 	s.places[s.at] = s.complete(p)
 	s.arrive()
@@ -161,7 +177,7 @@ func (s *Shell) Back()    { s.step(-1) }
 func (s *Shell) Forward() { s.step(1) }
 
 func (s *Shell) step(by int) {
-	if to := s.next(by); to >= 0 {
+	if to := s.next(by); to >= 0 && !s.stays(s.places[to], func() { s.step(by) }) {
 		s.notice, s.at = "", to
 		s.arrive()
 	}

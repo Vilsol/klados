@@ -57,6 +57,9 @@ type scope struct {
 	// rowObject: row is an object (a view table), so actions on row know
 	// its kind.
 	rowObject bool
+	// column names the table whose column's value the engine computes, "a view
+	// table" or "a list column": what an expression gives is all there is.
+	column string
 	// items are the names bound to the current element: item, or the `as`
 	// of a repeat.
 	items []string

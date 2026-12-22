@@ -2,6 +2,7 @@ package plugin_test
 
 import (
 	"encoding/json"
+	"maps"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"github.com/MarvinJWendt/testza"
 
 	"github.com/Vilsol/klados/internal/plugin"
+	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/realtime/projection"
 	"github.com/Vilsol/klados/internal/realtime/realtimetest"
 	"github.com/Vilsol/klados/internal/resource"
@@ -35,10 +37,16 @@ func TestExampleNodeAnnotator(t *testing.T) {
 	for _, c := range merged.Columns {
 		ids = append(ids, c.ColumnID())
 	}
-	testza.AssertEqual(t, []string{"Name", "Status", "Age", "node-annotator/taints"}, ids)
-	col := merged.Columns[3]
-	testza.AssertEqual(t, "plugins.nodeAnnotator.taintCount", col.Expr)
-	testza.AssertEqual(t, map[string]string{"readiness": "plugins.nodeAnnotator.readinessSummary"}, col.Inputs)
+	testza.AssertEqual(t, []string{"Name", "Status", "Age"}, ids[:3])
+	// Its templates load clean and take the place of its components; the list
+	// column's cells are in the kind's set.
+	testza.AssertEqual(t, 0, len(p.UI.Problems), ui.Format(p.UI.Problems))
+	testza.AssertEqual(t, 0, len(reg.GetListColumns("core.v1.nodes"))+len(reg.GetDetailTabs())+len(reg.GetOverviewFields("core.v1.nodes"))+len(reg.GetContextMenuItems("core.v1.nodes")))
+	col := p.UI.Slots[slices.IndexFunc(p.UI.Slots, func(s ui.Slot) bool { return s.Slot == "listColumn" })].Column
+	testza.AssertEqual(t, "cel:plugins.nodeAnnotator.taintCount", col.Sort)
+	for _, id := range append(slices.Collect(maps.Values(col.Cell.Parts)), col.Sort) {
+		testza.AssertTrue(t, slices.Contains(ids, id), id)
+	}
 	// The plugin descriptor's overview field joins the built-in ones, so the
 	// drawer shows the enricher output for the open node.
 	testza.AssertEqual(t, len(builtin.OverviewFields)+1, len(merged.OverviewFields))
@@ -70,8 +78,10 @@ func TestExampleNodeAnnotator(t *testing.T) {
 	cols := proj.Columns("core.v1.nodes")
 	node.Object[plugin.PluginsField] = map[string]any{"nodeAnnotator": map[string]any{"taintCount": int64(1), "readinessSummary": got["readinessSummary"]}}
 	cells := proj.Project("test", "core.v1.nodes", cols, node, nil)
-	i, _ = cols.Index("node-annotator/taints")
+	i, _ = cols.Index(col.Sort)
 	testza.AssertEqual(t, int64(1), cells[i].Int())
+	i, _ = cols.Index(col.Cell.Parts["badge"])
+	testza.AssertEqual(t, "1 taint", cells[i].Str())
 	i, _ = cols.Index("Status")
 	testza.AssertEqual(t, "NotReady:KubeletDown", cells[i].Str())
 	i, ok := cols.Index("overview:Readiness")

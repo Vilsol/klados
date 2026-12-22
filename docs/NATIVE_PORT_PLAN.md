@@ -561,7 +561,7 @@ internal/ui/                 toolkit-free: no go-gui import (a test enforces it)
   list/                      list core: from spikes/nativeui/core + the port of E02
   editor/ (text, yamlsyn,    the editor core, moved unchanged from spikes/nativeui/editor
            schema, diff)
-  yamledit/                  editing one object: raw read, replace, conflict flow (the spike's objedit)
+  yamledit/                  a text that is edited: reading it as an object, merging, comparing, lines of what a cluster refuses
   term/ (vtparse), logview/  the terminal and log-view cores, moved unchanged
   search/                    the smart search language (Go port of E06)
 internal/native/             go-gui; built only with the `native` tag
@@ -919,8 +919,8 @@ in the filter box. **The owner's go or no-go for the full port is here**
 | N2.3 | **Done** (7.5.1). List state port: anchored windows, scroll mapping, status chip (all in stage 1), diagnostics counters (resorts, disturbed rows) | `internal/ui/list/` | 1 |
 | N2.4 | **Done** (7.5.1). Column prefs: width, order, pin, hide, persistence per kind and cluster | `internal/ui/list/`, `internal/ui/shell/`, `internal/ui/backend/` | N2.3 |
 | N2.5 | **Done** (7.5.1). Widget: column resize, reorder, pinned columns, sticky header, horizontal scroll | `internal/native/widgets/list/` | N2.4 |
-| N2.6 | Selection, bulk bar, bulk delete dialog with typed confirmation and delete impact, Delete key | widgets, app | N2.1, N2.3 |
-| N2.7 | Row context menu, with declarative plugin items, kept inside the window; "View YAML" into a bottom-panel stub | widgets, app | N2.6 |
+| N2.6 | **Done** (7.5.2). Selection, bulk bar, bulk delete dialog with typed confirmation and delete impact, Delete key | `internal/ui/list/picks.go`, `internal/ui/shell/change.go`, `internal/native/app/change.go`, `internal/services/` | N2.1, N2.3 |
+| N2.7 | **Done** (7.5.2), but for plugin items, of which there are none yet. Row context menu, with declarative plugin items, kept inside the window; YAML beside the list | `internal/native/widgets/list/picks.go`, `internal/native/app/change.go` | N2.6 |
 | N2.8 | **Done** ("As built in N2.8" below). Smart search in Go with a shared table of golden cases, also run by Vitest; autocomplete | `internal/ui/search/`, `internal/native/widgets/list/filter.go`, `testdata/search/`, `frontend/src/lib/search/__tests__/` | 1 |
 | N2.9 | Saved filters; namespace selector and favourites | app, state | N2.8 |
 | N2.10 | Load plans: details chip, "Load details", metadata-first shimmer | widgets, list core | N2.3 |
@@ -973,6 +973,66 @@ Parallel: {N2.1, N2.3, N2.8}, then {N2.2, N2.4, N2.9}, {N2.5, N2.10, N2.12},
   wider window, as those of the web do. A menu opened with the keyboard still
   goes by the pointer if that lies over it (go-gui).
 
+#### 7.5.2 Selection, changes and the row menu, as built (N2.6, N2.7)
+
+- **`--allow-writes`.** Without it the client is read-only on every cluster as
+  before: `boot.Options.AllowWrites` is what sets `Capabilities.ReadOnly`, so
+  the services refuse by name and the gates refuse the rest. Whatever writes
+  is there all the same, out of use and with the reason. With it a cluster
+  that `config.json` has as read-only stays so; the file is read at the start
+  only, so a cluster made read-only in the desktop app since then is not. The
+  badge at the top, in red, says that this client changes clusters. The scan
+  for orphaned volume browser pods is left out either way
+  (`Capabilities.NoOrphanScan`): "auto" would delete those of the desktop app.
+- **Selection.** Ctrl and a click, a click on the box, or Space picks a row;
+  Shift with a click or the arrows picks up to there; Ctrl+A or the box in the
+  header picks all that the filter finds, or nothing if something is picked.
+  Escape picks nothing. A click still opens, and picks nothing. Picks are
+  objects (`list.Table`, `picks.go`). `Picks()` reads the keys of the whole
+  View at the moment it is asked.
+- **The bar** stands in place of the title of the list, so no row moves and none
+  is covered: how many, Delete, and what else the kind allows (`shell.Ops`:
+  labels and annotations; scale for Deployments and StatefulSets; restart for
+  those and DaemonSets). In a narrow list the rest is in the row menu, which
+  "More…" opens.
+- **A change** (`shell.Change`) is frozen when it is asked about: the dialog
+  counts and names its objects, and each request carries the UID. It runs
+  through `backend.Change` on `services.Bulk`, eight at a time, under the ctx
+  of the window. The dialog says what became of the objects as it goes: done,
+  already gone, replaced, refused, uncertain (sent, and the cluster went away),
+  failed, not begun. Stop, or Escape, begins with no more, and waits for those
+  under way, at most 10 seconds. If all went well the dialog closes and the
+  status bar says so; otherwise it stays, with the reasons and whom they
+  concern.
+- **Delete** asks for the name or the count to be typed by the rules and in the
+  words of the web app (`delete-impact.ts`; `TestChange_WhatHasToBeTypedFirst`
+  has them). Kinds that own others have the choice of the propagation. What
+  goes with it is counted meanwhile (`services.Bulk.Dependents`): ReplicaSets,
+  Jobs and Pods by owner, what is in a namespace, the Pods of a node, the
+  objects of a custom kind. Nobody has to wait for it.
+- **The row menu** opens with the right button, the Menu key and Shift+F10, for
+  the row, or for all picked ones if the row is one of them. go-gui keeps it
+  inside the window.
+- **The dialog** is go-gui's modal one with content of the client's own. The
+  keyboard starts on Cancel, or in the field to fill in, stays inside, and goes
+  back to where it was. `patches/0002-dialog-name.patch` gives it a name.
+- **Otherwise than in the web app, on purpose:** an object that leaves the list,
+  deleted or not matching the filter any more, leaves the selection, so nothing
+  is done to what the user cannot see (the web keeps it, also across another
+  filter); Shift again picks another range from the same row instead of adding
+  one; Delete works on the row with the keyboard when nothing is picked; the
+  row menu acts on the selection (that of the web acts on its row only); a
+  single delete carries the UID, and has Force and the propagation; restart is
+  offered for many; the counts of what goes along are new; a scale has no
+  number to begin with.
+- **Missing:** items of plugins in the row menu. A kind's descriptor has none (they
+  are in the plugins' manifests), and this client loads no plugins; stage 6 or
+  the plugin plan brings them. Logs and terminal come with stage 5, and the
+  reference that kubectl takes is not in the web app either. A kind that cannot
+  be deleted or patched is found out by the API server's answer: the discovery
+  does not keep the verbs. An outcome that comes after the window was closed is
+  in the log only.
+
 **Gate.** Every write refuses on a read-only cluster through both paths (Go
 tests). The list checks green. The owner's 4K scroll test within the budget
 of 8.5.
@@ -1021,19 +1081,67 @@ family (`member.Facets`), so a frame may wait for it once. Saved filters
 
 | Task | What | Files | Depends on |
 |---|---|---|---|
-| N3.1 | Editable YAML tab: save, conflict banner, Refresh, Apply (the spike's `objedit`), unsaved-edit guard on navigation | `internal/ui/yamledit/`, app | N2.1 |
-| N3.2 | **Done in N1.6.** Left: folds carried through an edit (`Rows` drops them). Folding and indent guides | `internal/ui/editor/`, widget | 1 |
+| N3.1 | **Done** (7.6.1). Editable YAML tab: save, conflict banner, Refresh, Apply (the spike's `objedit`), unsaved-edit guard on navigation | `internal/ui/yamlview/edit.go`, `internal/ui/yamledit/`, app | N2.1 |
+| N3.2 | **Done** in N1.6, folds carried through an edit in N3.1. Folding and indent guides | `internal/ui/editor/`, widget | 1 |
 | N3.3 | **Done in N1.6** (`internal/ui/editor/rows.go`). Word wrap | editor core, widget | N3.2 |
-| N3.4 | Unified diff; the Drift tab; copy and export buttons | editor, app | N3.1 |
-| N3.5 | Context menu, autoscroll while selecting, caret blink, links in hover | widget | 1 |
+| N3.4 | Unified diff (N3.1 has one of the lines that changed, `yamledit.Compare` and `editor.Mark`); the Drift tab; copy and export buttons | editor, app | N3.1 |
+| N3.5 | **Done** with N3.1, but for links in hover, which need the schema (N3.8). Context menu, autoscroll while selecting, caret blink, links in hover | widget | 1 |
 | N3.6 | Lint: recovery after the first syntax error | `internal/ui/editor/schema/` | 1 |
 | N3.7 | Apply manifest dialog (file through the portal, paste) | app | N3.1, N2.12 |
 | N3.8 | Create resource dialog (templates, schema completion) | app | N3.1 |
-| N3.9 | Native checks 29, 31, 53, 59; the editor's golden and fuzz tests in CI | checks | N3.1 to N3.8 |
+| N3.9 | Native checks 29, 31, 53 (**done**, `internal/native/app/edit_test.go`), 59; the editor's golden and fuzz tests in CI | checks | N3.1 to N3.8 |
 
 Parallel: {N3.1, N3.2, N3.5}, {N3.3, N3.4, N3.6}, {N3.7, N3.8}, N3.9.
 
 **Gate.** Checks green; the owner edits real objects for a day.
+
+#### 7.6.1 Editing the YAML of an object, as built (N3.1, N3.5)
+
+- **Where.** `internal/ui/yamlview` is the state of an edit, `yamledit` what it
+  takes to read, merge and compare texts, `Backend.SaveYAML` the write. The
+  widget is `internal/native/widgets/yamlview` over `widgets/editor`, which
+  can change its text after `SetEditable`. Without `--allow-writes`, or on a
+  read-only cluster, the Edit button is out of use and the bar says why.
+- **Edit** (button or Ctrl+E) begins with the newest version: if there is one,
+  it is read first. Ctrl+S saves, Cancel or Ctrl+E ends it. The keys of the
+  text are those of CodeMirror (package comment of `widgets/editor`); Tab
+  indents, and leaves the text right after an Escape that had nothing else to
+  do.
+- **A save** replaces the object (`UpdateResourceRaw`), as the web app does:
+  hidden `managedFields` are left out, and the cluster keeps its own. The
+  version sent is always the one that the edit was made from, whatever the text
+  says. A text with another name or namespace is refused before it is sent.
+  One save at a time; what is typed meanwhile is an edit of what was saved.
+  With nothing changed, nothing is sent.
+- **Changed meanwhile.** The banner says so while the user types, and names the
+  fields. They can look at what changed, put their edit on top, or take the new
+  version, which undo takes back. Undo past either is an edit of the old
+  version again, and cannot be saved over the new one.
+- **Nothing typed is lost.** Deleted, the cluster down, read-only by now, a save
+  refused or without an answer: the text stays, and the banner says what is the
+  matter. After a save without an answer the object is read again once the
+  cluster answers: either it has all that was typed, which ends the edit, or it
+  did not get it, and the user can save again. klados never sends it twice.
+  Another row, kind or cluster, Escape, the cross, Disconnect, Quit and closing
+  the window ask first (`shell.Options.Stay`); if the cluster leaves the
+  kubeconfigs, the text can still be copied. A save goes on when its screen is
+  left, and the status bar says what became of it.
+- **Problems.** The YAML is checked 300 ms after the last key, off the UI
+  goroutine; the line and the message show below the text, F8 goes to the next.
+  A field that the API server names is marked in the same way. All else that it
+  says is in the banner.
+- **Otherwise than in the web app, on purpose:** "Put mine on top" merges by
+  line, so that what others changed stays; the web's Refresh only moves the
+  version, and a save then takes their changes back. Where both changed the
+  same lines the user's stay, and the banner says so. The banner comes while
+  typing, not at the save. Cancel asks. `0644` is 420, as for kubectl, where the
+  web sends 644; long integers keep their digits.
+- **Missing:** completion, hover and checks against the schema, which are still
+  in the spike (N3.8), more than the first syntax error (N3.6), Format and
+  Export (N3.4), and drafts: an edit does not survive the end of the client.
+- **What it costs** at 4K, from the key to the frame, p95: 0.6 ms in 1 MB, 2 ms
+  with folds and wrapped lines, 0.6 ms in 20 MB (`BenchmarkEditor/…/type`). A new
+  version of an object of 1 MB takes 2 ms to compare and merge.
 
 ### 7.7 Stage 4: detail pages through templates
 
@@ -1043,7 +1151,7 @@ renderer tasks that make the conformance suite real (T21 to T24, T36).
 
 | Task | What | Files | Depends on |
 |---|---|---|---|
-| N4.1 to N4.12 | go-gui template renderer for the `ui/1.0` vocabulary, from `spikes/pluginui/gogui/render`, joining the conformance suite as its third runner (12 tasks, the plugin UI plan's figure) | `internal/native/widgets/tmpl/`, `testdata/ui-conformance/` | plugin UI T7, T8, T11, T36 |
+| N4.1 to N4.12 (cut into tasks, and what is done: 7.7.1) | go-gui template renderer for the `ui/1.0` vocabulary, from `spikes/pluginui/gogui/render`, joining the conformance suite as its third runner (12 tasks, the plugin UI plan's figure) | `internal/native/widgets/tmpl/`, `testdata/ui-conformance/` | plugin UI T7, T8, T11, T36 |
 | N4.13 | Detail frame: page and drawer, tab bar from `detailPanels`, template tabs and host blocks, the deleted-object banner | app | N4.1 |
 | N4.14 | Object actions toolbar and dialogs (scale, rollback, drain, expand, the four deletes, cordon, cron); `objectAction` templates where an action is a patch | app | N2.1, plugin UI T15, T16 |
 | N4.15 | Host blocks in the renderer: events and related on the list widget, yaml and diff on the editor; logs and terminal placeholders until stage 5 | tmpl, widgets | N4.13 |
@@ -1055,6 +1163,82 @@ Parallel: three renderer tasks at a time with one template-authoring task.
 **Gate.** The conformance suite passes on the native renderer for every
 element it advertises; the web app shows the built-in templates in place of
 the old panels with its browser checks green; detail checks green.
+
+#### 7.7.1 The template renderer, as built (N4.1 to N4.5), and the rest
+
+| Task | What | State |
+|---|---|---|
+| N4.1 | The model without drawing (`internal/ui/panelview`) and the frame of a panel (`widgets/tmpl/panel.go`, `place.go`): states, IDs, tooltips, focus, panics, ticking | done |
+| N4.2 | The 17 value types (`values.go`) and the 123 icons | done |
+| N4.3 | Containers and display blocks: section, group, tabs, columns, grid, card, repeat, text, markdown, callout, emptyState, fields, stats (`blocks.go`, `text.go`) | done |
+| N4.4 | code with a text, and diff (`code.go`) | done |
+| N4.5 | The third runner of the conformance suite, the native gallery, the benchmark | done |
+| N4.6 | `actions`: buttons and menu, confirmation, progress, result and undo over RunAction, and the `Action` handler behind every `onClick` | open |
+| N4.7 | `table` with rows (sort, filter, windows, expanded rows, `paged`) and `conditions`, which is one | open |
+| N4.8 | `table` over a view, on `widgets/list` | open, after N4.7 |
+| N4.9 | `list`, `steps`, `timeline`, `tree` | open |
+| N4.10 | `form` with the 15 inputs, and the `dialog` of a model | open, after N4.6 |
+| N4.11 | Host blocks: `metadata`, `related`, `events`, code with a `source`, `yaml`; `logs` and `terminal` say that they come in stage 5. This is N4.15 | open; the last three need N3.1 |
+| N4.12 | `chart` (this is N6.5) | open, stage 6 |
+
+N4.6, N4.7, N4.9 and N4.11 can run at the same time: each adds a file of its
+own to `widgets/tmpl` and registers its blocks there. N4.13 needs none of them.
+
+**How to add a block.** In a new file:
+
+```go
+func init() {
+	Register("steps", func(at Place, b *panelview.Block) gui.View { return at.steps(b.Key, b.V.(*model.BlockSteps)) })
+}
+```
+
+- Nothing else is to be registered: `Missing()`, which the host is told so that
+  it puts fallbacks in place, is what has no `Register`. In the suite a type
+  that is registered may no longer be drawn as missing, and whatever is around
+  it has to go on being right.
+- `at.Width` is the room there is, and every part works out that of its parts:
+  the toolkit knows widths only after the views are built. A part that is
+  wider than it was given fails `TestGallery`.
+- IDs come from `at.ID(b.Key)` once per block, parts of it append `:name`. An
+  ID is what focus, scroll positions and hovering survive an update by, so
+  derive it from a key or a label, not from a number.
+- What the user chose goes to `at.Memory()` (add a kind there), with
+  `Window.InvalidateLayout` after it.
+- Controls are a `Press`: name, description that is also the tooltip, why it is
+  off, focus outline. A text that repeats the name of what it is in is
+  `Silent`; go-gui would have a screen reader say it twice.
+- What is costly is worked out in `memo(at, d, …)`, by the pointer of a part of
+  the model: `panelview.Share` keeps that for all that an update leaves alone.
+- A text that changes by itself calls `at.Until(when)`.
+- Texts of a model go through `Line`, `Text` or `Silent`, or through
+  `panelview.Plain` where klados' own words are in the same string.
+
+**What the toolkit forces** (the comment above `TestConformance` is the list the
+test applies): fewer roles, no heading levels, no separators, no state that is
+"not expanded"; a paragraph is one text with its links after it; removed and
+added lines have "−" and "+" in the text; a tile reads value first.
+
+**The suite has no model** with an `icon`, `image`, `labels` or `secret` value
+(only `values.svelte.test.ts` and the tests of `widgets/tmpl` check them). Both
+renderers need one; its `a11y.json` is the web renderer's to write.
+
+**Different from the web on purpose.** Skeletons do not pulse, since that would
+have the window drawn all the time. Code has the colours of the native YAML
+editor. Only code and diffs can be selected with the mouse; the rest has its
+copy buttons. Code past 3,000 lines is not drawn (the web draws all): that much
+takes 3 ms of every frame, and the YAML tab is made for it. Times read
+"20 Dec 2026, 14:00:00", as there is no locale. Characters that turn the
+direction of a text are dropped where klados' words follow in the same line.
+
+**Cost of an update** that changes one value, at 4K, view, layout and render
+list, without what a GPU does (`-bench Panel`; load average 10 on 12 threads):
+40 fields 0.3 ms (p95 0.4), 500 labels 1.7 ms (p95 2.7), 3,000 lines of code
+2.8 ms (p95 3.5). A model that says the same draws no frame, and costs its
+reading: 0.1 to 0.5 ms.
+
+**Pictures**: `NATIVE_SCREENSHOTS=<dir>` with `TestGallery` in the shell with
+fonts, every model at 280 and 1,280 px in both themes and at 3,840 px dark, to
+hold against those of `mise run ui:gallery`.
 
 ### 7.8 Stage 5: terminal, logs, bottom panel, pop-outs
 
@@ -1206,7 +1390,8 @@ shell spike should confirm.
   native dialogs, IME, or a window's place on the screen. The client has to
   use `gui.App` before it can have a second window.
 - `rig.close` asserts that no cluster saw more than reads and access reviews
-  (`uitest.Cluster.Writes`). Stage 2 has to make that a choice of the test.
+  (`uitest.Cluster.Writes`), unless the test set `Machine.AllowWrites`, which
+  starts the client with `--allow-writes`.
 - With the race detector the big cluster of checks 1 to 5 has 5,000 pods;
   `native:test` runs them again without it over 100,000.
 - A failure leaves `bin/native-checks/<test>.png` and `.txt` (the
@@ -1263,7 +1448,7 @@ Ranked by how likely they are times how much they would cost.
 | 3 | **Coupling to the plugin UI plan.** Stage 4 waits on about 12 plugin UI tasks; the panel manager may be built Session-only | Ask now for an in-process panel API in T11; schedule stage 4 after T11, T16, T29 merge |
 | 4 | **IME** on Wayland is untested (no surrounding text) | The owner's 15-minute fcitx5 test before stage 2 |
 | 5 | **Untested platforms and hardware:** macOS (arm64 only), Windows, AMD and Intel GPUs, X11, fractional scale, mixed-scale monitors | N8.7 runs on each; ask for testers; the webview build stays the release until then |
-| 6 | **Read-only bypass** by an in-process client | Closed by N2.1 and N2.2: the services guard themselves, and the gate refuses a write that nobody named (3.2). The client stays read-only as a whole until its first write ships |
+| 6 | **Read-only bypass** by an in-process client | Closed by N2.1 and N2.2: the services guard themselves, and the gate refuses a write that nobody named (3.2). The client is read-only as a whole unless started with `--allow-writes` (7.5.2) |
 | 7 | **Two frontends grow apart** if serve keeps being developed | Decision 2 (1b) |
 | 8 | **Fonts**: no fontconfig, so missing glyphs or no text on systems without fonts in scanned directories | N8.5 |
 | 9 | **The native check harness** may not cope with dialogs, overlays and several windows in go-gui's test window | **Retired by N1.8**: it does (8.4, with what it cannot show) |

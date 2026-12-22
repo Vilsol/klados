@@ -8,11 +8,13 @@
 // inputs come from only pokes it, naming the kind of input that changed. It then
 // reads that input again, and evaluates only if what the template can see of it
 // (ui.Template.Deps) differs. The windows share the evaluation too, but for one
-// that adds something of its own (SetInput): it has its own evaluation, with its
-// state and strikes, over the shared inputs and on the same goroutine.
+// that adds something of its own (SetInput, a chosen tab): it has its own
+// evaluation, with its state and strikes, over the shared inputs and on the same
+// goroutine.
 package panel
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -128,8 +130,9 @@ type pluginState struct {
 	// holds up itself.
 	turn chan struct{}
 	// Why its templates that were switched off are, by templateKey.
-	off    map[string]string
-	logged map[string]bool
+	off map[string]string
+	// The expressions that failed, by file, kind and source.
+	failed map[string]*ui.Failure
 }
 
 var _ realtime.Panels = (*Manager)(nil)
@@ -182,6 +185,9 @@ func (m *Manager) Open(_ context.Context, req realtime.PanelRequest, notify func
 		in = made
 	}
 	h := &handle{m: m, req: req, notify: notify}
+	if len(req.Host.Tabs) > 0 {
+		h.own = &own{tabs: req.Host.Tabs}
+	}
 	if err := h.joinLocked(in); err != nil {
 		return nil, err
 	}
@@ -278,8 +284,21 @@ func (h *handle) Update(host realtime.PanelHost) {
 		return
 	}
 	was := h.ev.in
+	chose := !maps.Equal(h.req.Host.Tabs, host.Tabs)
 	h.req.Host = host
 	key := h.req.ShareKey()
+	if chose {
+		var o own
+		if h.own != nil {
+			o = *h.own
+		}
+		o.tabs = host.Tabs
+		if key == was.key {
+			h.addLocked(&o)
+		} else {
+			h.own = &o
+		}
+	}
 	if key == was.key {
 		h.ev.showLocked()
 		return
@@ -300,15 +319,22 @@ func (h *handle) Update(host realtime.PanelHost) {
 func (h *handle) SetInput(in realtime.PanelInput) {
 	h.m.mu.Lock()
 	defer h.m.mu.Unlock()
-	was := h.ev
-	if was == nil {
+	if h.ev == nil {
 		return
 	}
-	first := h.own == nil
-	forms := map[string]ui.FormValues{}
-	maps.Copy(forms, h.own.values())
-	forms[in.Form] = ui.FormValues{Rev: in.Rev, Values: in.Values}
-	h.own = &own{forms: forms}
+	o := own{forms: map[string]ui.FormValues{}}
+	if h.own != nil {
+		maps.Copy(o.forms, h.own.forms)
+		o.tabs = h.own.tabs
+	}
+	o.forms[in.Form] = ui.FormValues{Rev: in.Rev, Values: in.Values}
+	h.addLocked(&o)
+}
+
+// addLocked makes o what the window adds. m.mu held.
+func (h *handle) addLocked(o *own) {
+	was, first := h.ev, h.own == nil
+	h.own = o
 	if !first {
 		was.own.Store(h.own)
 		was.in.poke(changedWindow)
@@ -356,7 +382,7 @@ func (m *Manager) newInputs(key string, req realtime.PanelRequest) (*inputs, err
 func (m *Manager) pluginLocked(req realtime.PanelRequest) *pluginState {
 	p := m.plugins[req.Plugin]
 	if p == nil || p.load < req.PluginLoad {
-		p = &pluginState{load: req.PluginLoad, turn: make(chan struct{}, 1), off: map[string]string{}, logged: map[string]bool{}}
+		p = &pluginState{load: req.PluginLoad, turn: make(chan struct{}, 1), off: map[string]string{}, failed: map[string]*ui.Failure{}}
 		m.plugins[req.Plugin] = p
 	}
 	return p
@@ -427,21 +453,44 @@ func (m *Manager) switchOff(req realtime.PanelRequest, file string) {
 	}
 }
 
-// logFailures logs each failure of a template once. The message stays out: it
-// may quote the object.
+// logFailures logs each failure of a template once, and counts it for the
+// plugin's page. The message stays out: it may quote the object.
 func (m *Manager) logFailures(req realtime.PanelRequest, diags []ui.Diagnostic) {
 	m.mu.Lock()
 	p := m.pluginLocked(req)
 	diags = slices.DeleteFunc(slices.Clone(diags), func(d ui.Diagnostic) bool {
 		key := d.File + "\x00" + d.Kind + "\x00" + d.Expr
-		seen := p.logged[key]
-		p.logged[key] = true
-		return seen
+		f := p.failed[key]
+		if f == nil {
+			f = &ui.Failure{File: d.File, Line: d.Line, Column: d.Column, Expr: d.Expr, Kind: d.Kind}
+			p.failed[key] = f
+		}
+		f.Count++
+		return f.Count > 1
 	})
 	m.mu.Unlock()
 	for _, d := range diags {
 		slox.Warn(m.ctx, "plugin template expression failed", "plugin", req.Plugin, "file", d.File, "line", d.Line, "column", d.Column, "kind", d.Kind, "expr", d.Expr)
 	}
+}
+
+// Failures are the expressions that failed in panels of that load of a plugin,
+// for its page.
+func (m *Manager) Failures(name string, load uint64) []ui.Failure {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p := m.plugins[name]
+	if p == nil || p.load != load {
+		return nil
+	}
+	out := make([]ui.Failure, 0, len(p.failed))
+	for _, f := range p.failed {
+		out = append(out, *f)
+	}
+	slices.SortFunc(out, func(a, b ui.Failure) int {
+		return cmp.Or(cmp.Compare(a.File, b.File), cmp.Compare(a.Line, b.Line), cmp.Compare(a.Column, b.Column), cmp.Compare(a.Kind, b.Kind))
+	})
+	return out
 }
 
 var errPanicked = realtime.Errorf(realtime.CodeInternal, "klados hit a bug while evaluating the panel; the log has the details")

@@ -165,6 +165,13 @@ func (l *list) Window(req realtime.WindowRequest) realtime.WindowResult {
 	return realtime.WindowResult{}
 }
 
+func (l *list) Keys(offset, limit int) ([]realtime.ObjectKey, int, uint64) {
+	if v := l.current(); v != nil {
+		return v.Keys(offset, limit)
+	}
+	return nil, 0, 0
+}
+
 func (l *list) Status() realtime.Status {
 	if v := l.current(); v != nil {
 		return v.Status()

@@ -1,0 +1,9 @@
+# Takes the place of the manifest's contextMenu entry of the same id.
+schema: ui/1.0
+slot: contextMenu
+id: node-copy-name
+gvr: core.v1.nodes
+action:
+  label: Copy Node Name
+  icon: copy
+  copy: metadata.name

@@ -24,16 +24,18 @@ const (
 )
 
 // own is what one window adds to the inputs: the values of its forms, by form
-// id (the window, sort and search of a paged table are T14's).
+// id, and its chosen tabs (the window, sort and search of a paged table are
+// T14's).
 type own struct {
 	forms map[string]ui.FormValues
+	tabs  map[string]string
 }
 
-func (o *own) values() map[string]ui.FormValues {
-	if o == nil {
-		return nil
+// bind puts what the window adds into b.
+func (o *own) bind(b *ui.Bindings) {
+	if o != nil {
+		b.Forms, b.Tabs = o.forms, o.tabs
 	}
-	return o.forms
 }
 
 // evaluation is the template drawn over a panel's inputs, for all windows that
@@ -148,7 +150,7 @@ func (e *evaluation) step() (retry time.Time) {
 			}
 			in.trim()
 			// What one window typed must not take the template from the others.
-			if e.strikes >= maxStrikes && o == nil {
+			if e.strikes >= maxStrikes && (o == nil || len(o.forms) == 0) {
 				in.m.switchOff(in.req, in.tmpl.File)
 			}
 		}
@@ -171,7 +173,8 @@ func (e *evaluation) evaluate(o *own) bool {
 	e.saw, e.sawOwn = in.rev, o
 	shared, ok := in.bind(e)
 	b := *shared.b
-	b.Host.Now, b.Forms = in.last, o.values()
+	b.Host.Now = in.last
+	o.bind(&b)
 	var res *ui.Result
 	switch {
 	case shared.failed != nil:

@@ -151,13 +151,13 @@ func (w *tw) check(elem string, n *node, path []string, sc scope, parentOwner, k
 			}
 		}
 	}
-	if strings.HasPrefix(elem, "Value") && sc.cell && sc.rowObject {
+	if strings.HasPrefix(elem, "Value") && sc.column != "" {
 		// The engine computes one cell for an expression, and nothing else.
 		if n.has("item") {
-			w.keyProblem(n, "item", path, 4, SeverityWarning, "a view table does not compute item: the chips show the list's items as text", "map the list itself, as chips: x.map(i, i.name), or use a rows table")
+			w.keyProblem(n, "item", path, 4, SeverityWarning, sc.column+" does not compute item: the chips show the list's items as text", "map the list itself, as chips: x.map(i, i.name), or use a rows table")
 		}
 		if n.has("onClick") {
-			w.keyProblem(n, "onClick", path, 4, SeverityWarning, "a value in a view table has no onClick", "use onRowClick or rowActions")
+			w.keyProblem(n, "onClick", path, 4, SeverityWarning, "a value in "+sc.column+" has no onClick", clickFix(sc))
 		}
 	}
 	if strings.HasPrefix(elem, "Block") || elem == "Include" {
@@ -525,7 +525,9 @@ func (w *tw) needVerbs(n *node, path []string, gvr, what string, verbs ...string
 		return
 	}
 	parsed, err := resource.ParseGVR(gvr)
-	if err != nil {
+	if err != nil || !w.s.gvr.MatchString(gvr) {
+		msg, fix := patternMessage("Gvr", "", gvr)
+		w.problem(n, -1, path, 5, SeverityError, msg, fix)
 		return
 	}
 	have := w.p.verbs(parsed)
@@ -786,4 +788,11 @@ func (w *tw) slotValue(elem string, n *node, path []string) {
 	if !slices.Contains(allowed, k) {
 		w.problem(n, -1, path, 4, SeverityError, fmt.Sprintf("a %s value does not belong in %s", k, describeSlot(w.slot)), "it takes "+strings.Join(allowed, ", "))
 	}
+}
+
+func clickFix(sc scope) string {
+	if sc.rowObject {
+		return "use onRowClick or rowActions"
+	}
+	return "a click on the row opens the object; a contextMenu template can do more"
 }

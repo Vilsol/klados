@@ -1,4 +1,4 @@
-import {stringify} from "yaml";
+import {toYaml} from "@klados/ui/kube-yaml";
 
 export function itemToYaml(item: Record<string, unknown>): string {
   const clone = structuredClone(item) as Record<string, unknown>;
@@ -6,5 +6,5 @@ export function itemToYaml(item: Record<string, unknown>): string {
   if (meta && "managedFields" in meta) {
     delete meta.managedFields;
   }
-  return stringify(clone);
+  return toYaml(clone);
 }

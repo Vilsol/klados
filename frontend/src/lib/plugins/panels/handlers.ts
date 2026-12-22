@@ -1,0 +1,131 @@
+import {push} from "svelte-spa-router";
+import {copyText} from "@klados/ui";
+import {GetResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
+import {paths} from "$lib/paths";
+import {handSearch} from "$lib/realtime/list-search";
+import {bottomPanelStore} from "$lib/stores/bottom-panel.svelte";
+import {clusterStore} from "$lib/stores/cluster.svelte";
+import {notificationStore} from "$lib/stores/notification.svelte";
+import {serverMessage} from "$lib/utils/errors";
+import {openLink} from "$lib/utils/links";
+import type {Action, Ref} from "../ui/model";
+import type {ValueHandlers} from "../ui/values";
+
+/** Where the app shows a template: its object, and how that page opens others. */
+export interface PanelAt {
+  /** Context id. */
+  context: string;
+  gvr: string;
+  namespace: string;
+  name: string;
+  /** Opens an object beside this one (the drawer); else the detail page. */
+  onopenresource?: (gvr: string, namespace: string, name: string) => void;
+  /** Shows another tab of the same page; in a list there is none, and the object is opened. */
+  ontab?: (tab: string) => void;
+}
+
+/** A label selector as a search of the list, which knows no sets. */
+function searchOf(selector: string | undefined): string[] {
+  return (selector ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s) => s && !/[\s()]/.test(s))
+    .map((s) => (s.includes("!=") ? `-label:${s.replace("!=", "=")}` : `label:${s.replace("==", "=")}`));
+}
+
+function toList(context: string, gvr: string, search: string): void {
+  if (search) {
+    handSearch(context, gvr, search);
+  }
+  push(paths.list(context, gvr));
+}
+
+function open(at: PanelAt, {gvr = "", namespace = "", name = ""}: Ref, page = false): void {
+  if (page || !at.onopenresource) {
+    push(paths.detail(at.context, gvr, namespace, name));
+  } else {
+    at.onopenresource(gvr, namespace, name);
+  }
+}
+
+function navigate(at: PanelAt, to: NonNullable<Action["navigate"]>): void {
+  if (to.namespaces) {
+    clusterStore.setNamespaces(at.context, to.namespaces);
+  }
+  switch (to.to) {
+    case "list":
+      toList(at.context, to.gvr ?? at.gvr, [...searchOf(to.labelSelector), to.search ?? ""].join(" ").trim());
+      return;
+    case "events":
+      push(paths.events(at.context));
+      return;
+    case "overview":
+      push(paths.cluster(at.context));
+      return;
+    case "tab":
+      if (at.ontab) {
+        at.ontab(to.tab ?? "");
+      } else {
+        open(at, at);
+      }
+      return;
+    default:
+      notYet("pages of plugins");
+  }
+}
+
+const notYet = (what: string) => notificationStore.push(`This klados does not show ${what} yet`, "warning");
+
+async function openPanel(at: PanelAt, action: Action): Promise<void> {
+  const {panel, container} = action;
+  const ref = action.target ?? action.ref ?? at;
+  const [gvr, namespace, name] = [ref.gvr ?? at.gvr, ref.namespace ?? "", ref.name ?? ""];
+  if (panel === "portForward" || !panel) {
+    notYet("port-forwards from a template");
+    return;
+  }
+  const logs = gvr === "core.v1.pods" ? "logs" : "aggregate-logs";
+  const kind = panel === "logs" ? logs : panel === "edit" ? "yaml" : panel;
+  try {
+    // The YAML editor reads the object itself.
+    const obj = kind === "yaml" ? {metadata: {name, namespace}} : ((await GetResource(at.context, gvr, namespace, name)) as Record<string, unknown>);
+    const resourceKind = "kind" in ref && ref.kind ? ref.kind : (gvr.split(".").at(-1) ?? "");
+    bottomPanelStore.addTab({kind, container, resourceKind, resourceName: name, ctxName: at.context, gvr, namespace, name, obj});
+  } catch (e) {
+    notificationStore.error(`Could not open ${name}`, serverMessage(e));
+  }
+}
+
+/** What the app does for the values and actions of a template shown at at. */
+export function handlersAt(at: () => PanelAt): ValueHandlers {
+  return {
+    oncopy: copyText,
+    onexternal: (url) => void openLink(url),
+    onopen: (ref, event) => open(at(), ref, event.ctrlKey || event.metaKey),
+    onfilter: (gvr, key, value) => toList(at().context, gvr, `label:${key}=${value}`),
+    onaction: (action) => {
+      switch (action.kind) {
+        case "open":
+          if (action.ref) {
+            open(at(), action.ref, action.in === "page");
+          }
+          return;
+        case "navigate":
+          if (action.navigate) {
+            navigate(at(), action.navigate);
+          }
+          return;
+        case "external":
+          void openLink(action.url ?? "");
+          return;
+        case "openPanel":
+          void openPanel(at(), action);
+          return;
+        case "dialog":
+          notYet("dialogs of plugins");
+          return;
+        default:
+      }
+    },
+  };
+}

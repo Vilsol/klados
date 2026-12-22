@@ -54,21 +54,21 @@ type rig struct {
 
 func newRig(t testing.TB, src string, width, height int) *rig {
 	t.Helper()
-	r := &rig{TB: t, e: New(core.NewSession(src), Options{ID: "ed", Label: "YAML"})}
+	r := &rig{TB: t, e: New(core.NewSession(src), Options{ID: "ed:it", Label: "YAML"})}
 	r.w = gui.NewTestWindow(t, gui.WindowCfg{Width: width, Height: height, Timings: true, OnInit: func(w *gui.Window) {
 		w.SetView(r.e.View)
 	}})
 	r.w.SetClipboardFn(func(s string) { r.clip = s })
 	r.w.SetClipboardGetFn(func() string { return "pasted" })
 	r.w.TestRender(nil)
-	testza.AssertNoError(t, r.w.TestFocus("ed"))
+	testza.AssertNoError(t, r.w.TestFocus("ed:it"))
 	r.w.TestRender(nil)
 	return r
 }
 
 func (r *rig) key(k gui.KeyCode, m gui.Modifier) {
 	r.Helper()
-	testza.AssertNoError(r, r.w.TestKey("ed", k, m))
+	testza.AssertNoError(r, r.w.TestKey("ed:it", k, m))
 	r.w.TestRender(nil)
 }
 
@@ -167,10 +167,10 @@ func TestReadOnly(t *testing.T) {
 	r := newRig(t, object, 900, 700)
 	r.e.S.Doc.SelectRange(0, 10)
 	version := r.e.S.Doc.TextVersion()
-	r.typeIn("ed", "x")
+	r.typeIn("ed:it", "x")
 	for _, k := range []gui.KeyCode{gui.KeyBackspace, gui.KeyDelete, gui.KeyEnter, gui.KeyTab, gui.KeySpace} {
 		r.key(k, gui.ModNone)
-		testza.AssertNoError(t, r.w.TestFocus("ed"))
+		testza.AssertNoError(t, r.w.TestFocus("ed:it"))
 	}
 	for _, k := range []gui.KeyCode{gui.KeyX, gui.KeyV, gui.KeyZ, gui.KeyY, gui.KeyK, gui.KeySlash, gui.KeyS} {
 		r.key(k, gui.ModCtrl)
@@ -266,26 +266,26 @@ func TestFind(t *testing.T) {
 	r := newRig(t, object, 900, 700)
 	r.key(gui.KeyLeftBracket, gui.ModCtrl|gui.ModAlt)
 	r.key(gui.KeyF, gui.ModCtrl)
-	testza.AssertTrue(t, r.w.IsFocus("ed:find"))
+	testza.AssertTrue(t, r.w.IsFocus("ed:it:find"))
 	// Enter before the matches are known waits for them.
-	r.typeIn("ed:find", "IMAGE")
-	testza.AssertNoError(t, r.w.TestKey("ed:find", gui.KeyEnter, gui.ModNone))
+	r.typeIn("ed:it:find", "IMAGE")
+	testza.AssertNoError(t, r.w.TestKey("ed:it:find", gui.KeyEnter, gui.ModNone))
 	r.until("the first match", func() bool { return r.e.S.Doc.SelectedText() == "image" })
 	testza.AssertContains(t, r.rows(), "    - image: web:1", "unfolded")
 	label := func() string { return r.e.S.Search.CountLabel(r.e.S.Doc.Primary(), r.e.S.Doc.TextVersion()) }
 	testza.AssertEqual(t, "1 of 2", label())
-	testza.AssertNoError(t, r.w.TestKey("ed:find", gui.KeyF3, gui.ModNone))
+	testza.AssertNoError(t, r.w.TestKey("ed:it:find", gui.KeyF3, gui.ModNone))
 	testza.AssertEqual(t, "2 of 2", label())
-	testza.AssertNoError(t, r.w.TestKey("ed:find", gui.KeyG, gui.ModCtrl|gui.ModShift))
+	testza.AssertNoError(t, r.w.TestKey("ed:it:find", gui.KeyG, gui.ModCtrl|gui.ModShift))
 	testza.AssertEqual(t, "1 of 2", label())
-	testza.AssertNoError(t, r.w.TestClick("ed:previous"))
+	testza.AssertNoError(t, r.w.TestClick("ed:it:previous"))
 	testza.AssertEqual(t, "2 of 2", label())
-	testza.AssertNoError(t, r.w.TestClick("ed:case"))
+	testza.AssertNoError(t, r.w.TestClick("ed:it:case"))
 	r.until("no match", func() bool { return label() == "no matches" })
 
-	testza.AssertNoError(t, r.w.TestKey("ed:find", gui.KeyEscape, gui.ModNone))
+	testza.AssertNoError(t, r.w.TestKey("ed:it:find", gui.KeyEscape, gui.ModNone))
 	r.w.TestRender(nil)
-	testza.AssertTrue(t, r.w.IsFocus("ed"))
+	testza.AssertTrue(t, r.w.IsFocus("ed:it"))
 	testza.AssertEqual(t, noBar, r.e.bar)
 
 	// What is selected is what one looks for.
@@ -294,14 +294,26 @@ func TestFind(t *testing.T) {
 	testza.AssertEqual(t, "web", r.e.S.Search.Query.Text)
 }
 
+// The empty query that a search opens with cannot be looked for. That is not
+// said of what is typed next.
+func TestFind_EnterRightAfterOpening(t *testing.T) {
+	r := newRig(t, object, 900, 700)
+	r.key(gui.KeyF, gui.ModCtrl)
+	r.until("the empty search", func() bool { return r.e.S.Search.Err != nil })
+	r.e.S.Search.Query.Text = "image"
+	r.e.search(r.w)
+	r.e.next(r.w, false)
+	r.until("the match", func() bool { return r.e.S.Doc.SelectedText() == "image" })
+}
+
 func TestGoTo(t *testing.T) {
 	r := newRig(t, strings.Repeat("a: 1\n", 500), 600, 300)
 	r.key(gui.KeyG, gui.ModCtrl|gui.ModAlt)
-	testza.AssertTrue(t, r.w.IsFocus("ed:line"))
-	r.typeIn("ed:line", "250:4")
-	testza.AssertNoError(t, r.w.TestKey("ed:line", gui.KeyEnter, gui.ModNone))
+	testza.AssertTrue(t, r.w.IsFocus("ed:it:line"))
+	r.typeIn("ed:it:line", "250:4")
+	testza.AssertNoError(t, r.w.TestKey("ed:it:line", gui.KeyEnter, gui.ModNone))
 	r.w.TestRender(nil)
-	testza.AssertTrue(t, r.w.IsFocus("ed"))
+	testza.AssertTrue(t, r.w.IsFocus("ed:it"))
 	testza.AssertEqual(t, 249*5+3, r.e.S.Doc.Primary().Head)
 	first, last := r.e.S.View.VisibleLines(r.e.S.Rows.Count())
 	testza.AssertTrue(t, first < 245 && last > 253, "%d to %d", first, last)
@@ -349,9 +361,9 @@ func TestWrap(t *testing.T) {
 func TestRest(t *testing.T) {
 	r := newRig(t, strings.Repeat(object+"---\n", 200), 900, 300)
 	r.key(gui.KeyF, gui.ModCtrl)
-	r.typeIn("ed:find", "web")
+	r.typeIn("ed:it:find", "web")
 	r.until("the matches", func() bool { return r.e.S.Search.Ready(r.e.S.Doc.TextVersion()) })
-	for _, focus := range []string{"ed", "ed:find"} {
+	for _, focus := range []string{"ed:it", "ed:it:find"} {
 		testza.AssertNoError(t, r.w.TestFocus(focus))
 		r.w.TestRender(nil)
 		r.w.FrameFn()
@@ -364,7 +376,7 @@ func TestRest(t *testing.T) {
 			time.Sleep(5 * time.Millisecond)
 		}
 		testza.AssertEqual(t, draws, r.e.Draws)
-		if focus == "ed" {
+		if focus == "ed:it" {
 			testza.AssertEqual(t, 0, frames)
 		}
 	}

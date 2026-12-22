@@ -18,6 +18,7 @@ import (
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/testenv"
 	"github.com/Vilsol/klados/internal/ui/backend"
+	"github.com/Vilsol/klados/internal/ui/yamledit"
 )
 
 func TestMain(m *testing.M) { testenv.Main(m) }
@@ -105,6 +106,7 @@ type script struct {
 	backend.Backend
 	reads   []func(backend.YAML, error)
 	managed []bool
+	saves   []save
 	follow  func(backend.Object)
 	status  func(cluster.ConnectionStatus)
 }
@@ -116,6 +118,16 @@ func (s *script) ReadYAML(ctx context.Context, _ realtime.ObjectRef, managed boo
 			fn(y, err)
 		}
 	})
+}
+
+func (s *script) SaveYAML(_ context.Context, _ realtime.ObjectRef, base backend.YAML, text string, _ bool, fn func(backend.YAML, error)) {
+	s.saves = append(s.saves, save{base, text, fn})
+}
+
+type save struct {
+	base   backend.YAML
+	text   string
+	answer func(backend.YAML, error)
 }
 
 func (s *script) WatchObject(_ context.Context, _ realtime.ObjectRef, fn func(backend.Object)) {
@@ -142,6 +154,10 @@ type rig struct {
 	v    *View
 	b    *script
 	clip string
+	// locked is what Options.Locked says; discard has what a yes to the
+	// question runs.
+	locked  string
+	discard func()
 }
 
 func newRig(t testing.TB, width, height int) *rig {
@@ -149,7 +165,10 @@ func newRig(t testing.TB, width, height int) *rig {
 	ctx, end := context.WithCancel(context.Background())
 	t.Cleanup(end)
 	r.w = gui.NewTestWindow(t, gui.WindowCfg{Width: width, Height: height, Timings: true, OnInit: func(w *gui.Window) {
-		r.v = Open(ctx, w, r.b, realtime.ObjectRef{Context: "k1", GVR: "apps.v1.deployments", Namespace: "shop", Name: "checkout"}, Options{ID: "yaml", Kind: "Deployment"})
+		r.v = Open(ctx, w, r.b, realtime.ObjectRef{Context: "k1", GVR: "apps.v1.deployments", Namespace: "shop", Name: "checkout"}, Options{
+			ID: "yaml:", Kind: "Deployment", Window: ctx, Locked: func() string { return r.locked },
+			Discard: func(_ *gui.Window, then func()) { r.discard = then },
+		})
 		w.SetView(r.v.View)
 	}})
 	r.w.SetClipboardFn(func(s string) { r.clip = s })
@@ -180,18 +199,18 @@ func TestStates(t *testing.T) {
 	r.v.Focus(r.w)
 	r.b.answer("", "", &cluster.UnavailableError{Cluster: "prod", Problem: cluster.Problem{Message: "timeout"}})
 	testza.AssertTrue(t, r.shows("Cluster unreachable"))
-	r.click("yaml:retry")
+	r.click("yaml::retry")
 	testza.AssertTrue(t, r.shows("Reading checkout from the cluster"))
 	r.b.answer("", "", apierrors.NewNotFound(schema.GroupResource{}, "checkout"))
 	testza.AssertTrue(t, r.shows("checkout is not in the cluster."))
-	r.click("yaml:retry")
+	r.click("yaml::retry")
 	r.b.answer(deployment, "10", nil)
 	testza.AssertTrue(t, r.shows("Deployment"))
-	testza.AssertTrue(t, r.w.IsFocus("yaml:text"), "asked for before it was there")
+	testza.AssertTrue(t, r.w.IsFocus("yaml::text"), "asked for before it was there")
 
 	r.b.sees("11")
 	testza.AssertTrue(t, r.shows("Changed since it was read at "))
-	r.click("yaml:refresh")
+	r.click("yaml::refresh")
 	testza.AssertTrue(t, r.shows("Reading…"))
 	r.b.answer(strings.Replace(deployment, "replicas: 3", "replicas: 5", 1), "11", nil)
 	testza.AssertFalse(t, r.shows("Changed since"))
@@ -212,16 +231,16 @@ func TestToolbar(t *testing.T) {
 	r := newRig(t, 1000, 600)
 	r.b.answer(deployment, "10", nil)
 	r.w.TestRender(nil)
-	r.click("yaml:copy")
+	r.click("yaml::copy")
 	testza.AssertEqual(t, deployment, r.clip)
 	testza.AssertTrue(t, r.shows("Copied"))
-	r.click("yaml:managed")
+	r.click("yaml::managed")
 	testza.AssertEqual(t, []bool{false, true}, r.b.managed)
 	r.b.answer(deployment, "10", nil)
 	r.w.TestRender(nil)
-	r.click("yaml:guides")
+	r.click("yaml::guides")
 	testza.AssertFalse(t, r.v.text.Guides())
-	r.click("yaml:wrap")
+	r.click("yaml::wrap")
 	testza.AssertTrue(t, r.v.text.Wrap())
 }
 
@@ -232,7 +251,7 @@ func TestRefresh_KeepsTheSearch(t *testing.T) {
 	r.w.TestRender(nil)
 	testza.AssertTrue(t, r.v.Shortcut(&gui.Event{Type: gui.EventKeyDown, KeyCode: gui.KeyF, Modifiers: gui.ModCtrl}, r.w))
 	r.w.FrameFn()
-	testza.AssertNoError(t, r.w.TestType("yaml:text:find", "replicas:"))
+	testza.AssertNoError(t, r.w.TestType("yaml::text:find", "replicas:"))
 	s := r.v.Model.Session
 	ready := func(n int) {
 		t.Helper()
@@ -282,7 +301,7 @@ func TestScreenshots(t *testing.T) {
 				r.b.sees("10")
 				r.w.FrameFn()
 				r.w.TestRender(nil)
-				testza.AssertNoError(t, r.w.TestFocus("yaml:text"))
+				testza.AssertNoError(t, r.w.TestFocus("yaml::text"))
 				r.w.TestRender(nil)
 			}
 			s := func(r *rig) string { return r.v.Model.Session.Doc.Text().String() }
@@ -313,17 +332,68 @@ func TestScreenshots(t *testing.T) {
 				r.v.text.SetWrap(r.w, true)
 				r.b.follow(backend.Object{Status: realtime.Status{State: realtime.StateLive}})
 			})
+			edit := func(r *rig) {
+				read(r)
+				r.click("yaml::edit")
+				m := r.v.Model.Session
+				i := strings.Index(s(r), "replicas: 3")
+				m.Doc.SelectRange(i+10, i+11)
+				testza.AssertNoError(t, r.w.TestType("yaml::text", "5"))
+			}
+			newer := strings.NewReplacer("readyReplicas: 3", "readyReplicas: 2", "maxSurge: 25%", "maxSurge: 50%").Replace(deployment)
+			changed := func(r *rig) {
+				edit(r)
+				r.b.sees("11")
+				r.b.answer(newer, "11", nil)
+				r.w.TestRender(nil)
+			}
+			shoot("edit", 700, func(r *rig) {
+				edit(r)
+				testza.AssertNoError(t, r.w.TestType("yaml::text", "\n  bad: x: y"))
+				for r.v.Model.Session.Diags == nil {
+					r.w.FrameFn()
+				}
+			})
+			shoot("edit-menu", 500, func(r *rig) {
+				edit(r)
+				testza.AssertNoError(t, r.w.TestKey("yaml::text", gui.KeyF10, gui.ModShift))
+			})
+			shoot("edit-changed", 700, func(r *rig) {
+				changed(r)
+			})
+			shoot("edit-theirs", 700, func(r *rig) {
+				changed(r)
+				r.click("yaml::theirs")
+			})
+			shoot("edit-rebased", 700, func(r *rig) {
+				changed(r)
+				r.click("yaml::rebase")
+			})
+			shoot("edit-refused", 700, func(r *rig) {
+				edit(r)
+				r.v.Model.Save()
+				r.b.saves[0].answer(backend.YAML{}, &yamledit.Refused{Err: errors.New("invalid"), At: []yamledit.Error{{Line: 1 + strings.Count(s(r)[:strings.Index(s(r), "replicas: 5")], "\n"), Text: "spec.replicas: Invalid value: 5: at most 4 in this namespace, says the policy of the platform team (see the handbook), and it is a long story why"}}})
+			})
+			shoot("edit-deleted", 700, func(r *rig) {
+				edit(r)
+				r.b.follow(backend.Object{Status: realtime.Status{State: realtime.StateLive}})
+			})
+			shoot("edit-uncertain", 700, func(r *rig) {
+				edit(r)
+				r.v.Model.Save()
+				r.b.saves[0].answer(backend.YAML{}, &cluster.UncertainWriteError{Action: "saving YAML", Sent: true, Err: &cluster.UnavailableError{Cluster: "prod-eu-1", Problem: cluster.Problem{Message: "10.0.4.17:6443: connection refused"}}})
+			})
 			shoot("search", 900, func(r *rig) {
 				read(r)
 				r.b.status(cluster.StatusError)
-				testza.AssertNoError(t, r.w.TestKey("yaml:text", gui.KeyF, gui.ModCtrl))
+				testza.AssertNoError(t, r.w.TestKey("yaml::text", gui.KeyF, gui.ModCtrl))
 				r.w.TestRender(nil)
-				testza.AssertNoError(t, r.w.TestType("yaml:text:find", "name"))
-				testza.AssertNoError(t, r.w.TestKey("yaml:text:find", gui.KeyEnter, gui.ModNone))
+				testza.AssertNoError(t, r.w.TestType("yaml::text:find", "name"))
+				testza.AssertNoError(t, r.w.TestKey("yaml::text:find", gui.KeyEnter, gui.ModNone))
 				for !r.v.Model.Session.Search.Ready(r.v.Model.Session.Doc.TextVersion()) {
 					r.w.FrameFn()
 				}
-				testza.AssertNoError(t, r.w.TestKey("yaml:text:find", gui.KeyEnter, gui.ModNone))
+				testza.AssertNoError(t, r.w.TestKey("yaml::text:find", gui.KeyEnter, gui.ModNone))
 			})
 		}
 	}

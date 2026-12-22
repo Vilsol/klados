@@ -1,0 +1,12 @@
+# Takes the place of the manifest's listColumns entry of the same id.
+schema: ui/1.0
+slot: listColumn
+id: taints
+label: Taints
+gvr: core.v1.nodes
+width: s
+value:
+  badge: "plural(plugins.nodeAnnotator.taintCount, 'taint')"
+  tone: "plugins.nodeAnnotator.taintCount > 0 ? 'error' : 'neutral'"
+  tooltip: plugins.nodeAnnotator.readinessSummary
+sortBy: plugins.nodeAnnotator.taintCount

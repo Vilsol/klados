@@ -561,7 +561,7 @@ over 3.6), `internal/realtime/panels.go`, `internal/realtime/session/panels.go`,
 - **The window's own inputs.** Expressions read `host.namespaces` and
   `host.locale`, and `tick` runs only while a panel is visible. None of that
   is the plugin's, the cluster's or the target's, so `OpenPanel.host`
-  (`PanelHost {namespaces, locale, hidden}`) carries it and
+  (`PanelHost {namespaces, locale, hidden, tabs}`) carries it and
   `UpdatePanelHost` (client 22) replaces the whole of it. The gate (below)
   checks it and brings it into one form (namespaces sorted without repeats,
   `en` for no locale), so windows with equal inputs share. After an update the
@@ -573,6 +573,9 @@ over 3.6), `internal/realtime/panels.go`, `internal/realtime/session/panels.go`,
   it: a panel is hidden while every window showing it hides it. A test walks
   the request's fields, so a new one must be decided on. While every window
   hides a panel it is not evaluated at all; it is as soon as one shows it.
+  `tabs`, the chosen tab of each `tabs` block, is not part of it either: it is
+  what one window adds to what it shares (14.2.4), so another choice loads
+  nothing again.
 - **Status** is `LOADING`, `LIVE`, `STALE` or `ERROR` and covers what
   recovers by itself. What can never be served as asked is a `SubError`
   (kind `PANEL`), after which the server holds nothing: unknown context,
@@ -2337,8 +2340,9 @@ with a form 19 ms of CPU and 14 ms p50, 10 of them 3.2 and 2.3.
 | `onSuccess` | `{toast?: text, refresh?: [data names], navigate?: action, close?: bool, stay?: bool}`; `result` bound. `navigate` takes `open` or `navigate`: a link opens on a click only | a toast `"<label>: done"` |
 
 - **`preview: true`.** The confirm dialog shows what will change. A patch
-  shows a changed-paths diff, `spec.suspend: false → true`, computed by the
-  host against the current object. An apply shows the YAML.
+  shows a changed-paths diff, `spec.suspend: false → true`, from a dry run of
+  the cluster. An apply shows the YAML of an object it would make, and the diff
+  of one that exists. Without `preview` the user can ask for it (4.10.6).
 - **Bulk.** Bulk actions run once per selected row, at most 100 rows a run.
   Progress reads "3 of 12". The run continues past failures and ends with a
   summary of what succeeded and what failed, refusals included. Cancel
@@ -2378,8 +2382,8 @@ an annotation or a field patch [source]:
 
 None of these needs Wasm. The host performs them, so it knows exactly what
 changes. It can preview the change, check read-only, refuse a stale write
-(`ifUnchanged` adds a `test` of `metadata.resourceVersion`), audit, and
-offer undo.
+(`ifUnchanged` holds the call to the `metadata.resourceVersion` that the user
+saw), audit, and offer undo. What a plugin may not write is in 4.10.6.
 
 ```yaml
 - label: Suspend
@@ -2400,7 +2404,7 @@ offer undo.
 
   | Status | Shown as |
   |---|---|
-  | `ok` | `onSuccess` |
+  | `ok` | `onSuccess`. Of what changed the cluster the toast begins with klados' words: "Changed web (pods). The plugin says: Refreshed" |
   | `error` | An error toast, or field errors on a form |
   | `sent` | "<label>: sent": a command was started, and nothing will tell how it ended |
   | `refused` | A warning toast that names the refusal ("Read-only mode is on for prod"; "Not permitted: patch on kustomizations"). Nothing happened. The refusals `object`, `changed`, `gone`, `disabled`, `revision` and `reloaded` mean that the view is out of date: it is already updating. `evaluation` means that the template failed or took too long, which nothing will change by itself |
@@ -2416,9 +2420,9 @@ offer undo.
     degrades the plugin (`PLUGIN_ARCHITECTURE.md`, "Breaker").
 - **Undo** is offered only for a `patch` with a declared `undo`. The toast
   shows Undo for 10 s. Undo is itself a mutating action: it checks
-  read-only again and uses `ifUnchanged` against the version the first
-  patch produced. If anything else changed the object since, undo is
-  refused with that reason. Delete and apply have no undo. A command has
+  read-only again, and is refused when what it writes over is not as the
+  patch left it. klados computes whether it restores what was there, and asks
+  the user when it does not (4.10.6). Delete and apply have no undo. A command has
   undo only when it declares an `undo` command, which is subject to the
   same rules.
 
@@ -2469,8 +2473,8 @@ model.
 6. the cluster is writable (`readOnly`), if the effect changes something: patch,
    apply and delete always do, a command when it says so, and one that says
    it does not has every write refused by the plugin host;
-7. the manifest declares the verb on the kind of the resolved target
-   (`permission`);
+7. the kind of the resolved target is written as kinds are, whatever the loader
+   let through, and the manifest declares the verb on it (`permission`);
 8. the object is the one shown, by UID (`object`), and the action is offered,
    can be evaluated (`evaluation`), is enabled (`disabled`) and the same
    (`changed`). For an action that changes something the object is read from
@@ -2480,7 +2484,8 @@ model.
 9. klados can do it (`unsupported`);
 10. the user confirmed it (`confirm`, `typed`).
 
-Just before it runs, `AppService.Serve` checks 5 and 6 again. No check can write:
+9 also refuses what a plugin may not write (`permission`, 4.10.6). Just before it
+runs, `AppService.Serve` checks 5 and 6 again. No check can write:
 they run under `cluster.ReadsOnly`.
 
 **The same action.** It is evaluated with the inputs of the revision shown and
@@ -2509,7 +2514,7 @@ user's own.
   another plugin, whatever its files say.
 - Not compared: the confirmation's text, which is asked with its newest
   words, the icon, the intent, the resource version, and data the action does
-  not read. `ifUnchanged` is for those who want more (T16).
+  not read. `ifUnchanged` is for those who want more.
 
 **Confirmation** is asked by the host, not by the renderer from the model:
 the model's `confirm` only tells that a question will come. The first request
@@ -2538,6 +2543,7 @@ The question (`services.ActionConfirmation`):
 | `effect.text` | host | all that happens, in one sentence: "Deletes the object, and then everything that it owns." |
 | `effect.kind`, `count`, `creates`, `mode`, `subresource`, `propagation`, `command` | host | the same as fields; `count` is missing when klados cannot know it (a command) |
 | `danger` | host | `true` for every `delete`, and for an `intent: danger` |
+| `preview` | host | `show`: ask for the preview at once, the template wants it; `offer`: when the user wants it; missing: there is none (4.10.6) |
 | `pluginTexts`: `label`, `title`, `body`, `confirmLabel`, `typeToConfirm` | plugin | may say anything; without control characters, bidi overrides and other invisible ones, and cut |
 
 A renderer must draw all of the host's words, above the plugin's texts and
@@ -2561,14 +2567,18 @@ began.
 that an answer is `uncertain`, and the id never runs it again, when:
 
 - its answer was lost, as `cluster.Manager.Serve` finds, or its caller left;
-- a write timed out: 502, 504, or the API server gave up waiting;
+- a write got a server error (5xx): etcd may still commit what the API server
+  gave up on, and a proxy may have lost the answer. Not so when the error says
+  that an admission webhook failed or refused: they are asked before the write;
 - the cluster turned unavailable while it ran, unless the effect is `oneWrite`:
   the last call it makes is its only write, so if the gate kept a call back,
   nothing was sent. A plugin's command is not: its code goes on, whatever became
   of the cluster, so an early answer never says that nothing happened.
 
 An effect says that it did nothing with an `*ActionRefusal`. Everything else is
-`error`: the cluster or the plugin refused it.
+`error`: the cluster or the plugin refused it. No write is sent twice, not even by
+client-go, which repeats what is answered with a `Retry-After`: the connection
+lets it do so only after a 429, which comes before the work.
 
 **Commands** run through `plugin_command`, which tells the guest its cluster and
 nothing else. So a command with a target, arguments or form values is
@@ -2579,7 +2589,9 @@ The answer is `sent`, and `onSuccess` is not used.
 **The log** has one line at INFO for each action that the server does, refused
 ones and questions included (DEBUG for those the frontend performs): client,
 invocation, plugin, slot, template, action id, kind, `mutates`, context, target
-with its UID, confirmed, result, refusal. Never the label, the texts, the
+with its UID, the paths a patch changes, what it undoes, confirmed, result,
+refusal. So has a click that was turned away as `busy` or for an id that was used,
+and a preview, as `plugin action preview` with its outcome. Never the label, the texts, the
 reason, the arguments or the error, which may quote an object or a form. Nor the
 name of a target that is not on the cluster, which may be a form's value: only of
 one that was read from there or sent there. The line is written also when the
@@ -2621,18 +2633,151 @@ their preconditions:
 - every call goes through the `ctx` it is given;
 - its last call is its only write;
 - it changes only the object with the call's `targetUID`, and where the call
-  `creates`, none that got the name meanwhile. `writeTarget` beside the test does
-  so for each kind.
+  `creates`, none that got the name meanwhile.
 
-**Where the rest goes.** T16 gives patch, apply and delete a `run`, and adds the
-preview to the question and to what is compared (`checkedAction.token`). T18
-replaces `runCommand` and drops `commandLimits`; `mutates` goes on to the plugin
+**Where the rest goes.** T18 replaces `runCommand` and drops `commandLimits`; `mutates` goes on to the plugin
 host, which refuses the writes. T29 gives dialog a `run`. T24, T26
 and T32 have openPanel, download and saveSettings. A form's values are checked by
 the evaluation that resolves the action: `ResolvedAction.Form` (4.8.5) has what is
 wrong, and belongs between 8 and 9. Bulk
 actions are `unsupported`: they need a list of rows in the request (field 5 is
 kept for it) and one question for all of them.
+
+#### 4.10.6 Host mutations (T16, as built)
+
+Code: `internal/services/pluginaction_{writes,preview,undo,recent}.go`.
+
+**The kind** of a target is a constant in the one spelling of a GVR (the schema's
+`Gvr`), inside an expression as in a `gvr` field. `ref('.v1.secrets', …)` and a
+kind with a slash would lead the URL to something else than what is checked and
+shown; the loader refuses them, RunAction does so again, and a manifest cannot
+declare one (its `group`, `version` and `resource` have patterns). So a manifest
+names no subresource either: the verb `patch` covers `status` and `scale`, the only
+two that a template can name. What klados decides by a kind (a Secret's
+protections) it decides by the parsed one, in any version.
+
+**One call each.** Its last call is its only write, sent once, under the field
+manager `klados-plugin-<name>`:
+
+| Action | Call | Holds it to the object the user saw |
+|---|---|---|
+| `patch`, merge | PATCH merge-patch, on the subresource if it names one | `metadata.uid` in the body; on `status` and `scale` the `resourceVersion` too |
+| `patch`, json | PATCH json-patch | a `test` of `/metadata/uid` before the plugin's operations |
+| `delete` | DELETE with the propagation | `preconditions.uid` |
+| `apply`, create | POST | the API server refuses a name that exists |
+| `apply`, serverSide, exists | PATCH apply, never with `force` | `metadata.uid` |
+| `apply`, serverSide, does not exist | PATCH apply with `resourceVersion: "1"` | no object has that version, so it creates or conflicts |
+
+- *Status and scale.* A custom resource's status is stored with the old metadata,
+  so a wrong UID in a merge patch of it goes unnoticed. The version read a moment
+  before stands for it. So a status that changes in that moment refuses the
+  action (`changed`); the user clicks again.
+- *Version 1.* A POST would leave the fields with a manager `Update`, and the
+  plugin's next apply of another value would conflict with itself.
+- **`ifUnchanged`** compares the version in the state shown (of a row, in the
+  view as the window had it) with the one on the cluster, refuses (`changed`)
+  when they differ, and sends it with the call. For another target than the
+  view's it is the version at the time of the question.
+- *After a preview* the call has the version that was read just before it, so
+  nothing that the preview told of changes in between.
+
+**What a plugin may not write**, refused as `permission` before anybody is asked,
+an `undo` included:
+
+- of `metadata`, anything but `labels` and `annotations` (an `apply` also has
+  `name` and `namespace`): so no finalizers, owners, managed fields,
+  `generateName`, or a UID or version of its own;
+- `kubectl.kubernetes.io/last-applied-configuration`, however it would get there
+  (named, in a map of all annotations, copied): the next `kubectl apply` deletes
+  the fields that only it has. A patch that replaces all annotations may lose it,
+  and the preview says so;
+- `status`, but through `subresource: status`, which writes nothing else;
+  through `scale`, anything but `spec.replicas`. A custom resource without a
+  status subresource cannot have its status changed;
+- `apiVersion` and `kind` of an object that exists, or a list of objects;
+- a JSON pointer that does not start with `/`: API servers read it as another
+  one;
+- `copy`, `move` and `test` of a JSON patch on a Secret, on any kind the
+  plugin may not `get`, and of what templates see blank or not at all (a
+  ConfigMap's `binaryData`, managed fields, kubectl's annotation): they would
+  copy a value to where it can be read, or guess it;
+- an empty value in a Secret's `data` or `stringData`, or a ConfigMap's
+  `binaryData`. Templates see these values as `""`, so an action that writes back
+  what it reads would wipe them.
+
+Not checked is what else an object says: a plugin that may create pods may create
+a privileged one, as far as the cluster lets the user. The question names the kind;
+the preview shows the object.
+
+**What the cluster answers** is told in words, without a value that was sent. That
+the object is gone, replaced or changed is a refusal, for nothing was done; so is
+what the user's own account may not do. A quota, a policy, fields of other
+managers, and values it does not accept (named by field, with the reason) are an
+`error`. A policy's own text is shown, but not for a Secret. A JSON patch that does
+not fit is one answer (`changed`), the UID and version that klados tests included:
+the API server does not say which operation it was. Names and field paths that
+hold more than letters, digits and `._:/$[]-` are quoted: a name is the plugin's
+text, and must not read as klados' own.
+
+**Preview.** `PreviewAction` takes the request that would confirm a question, and
+runs every check of the confirmation. There is none without a question, which only
+a user's click brings up: a template that says `preview: true` gets it once the
+question is open, not before. A client has at most 4 made at a time (`busy`). The
+question never waits for it, and stays open. It sends the same call with
+`dryRun=All`, for 5 s at most, and answers:
+
+- `outcome`: `checked`; `refused`, the cluster would not do it, and `why`; or
+  `unchecked`, when it did not tell: a webhook without dry runs, an error, no
+  answer in time, a kind that gets no dry run. Then the change is what klados
+  computes with the API server's own patch library, or the object to apply;
+- `changes`: `path`, `op` (`add`, `remove`, `change`), `before` and `after` as JSON
+  of at most 300 bytes, for at most 100 changes; `more` counts the others. Compared
+  is the object read from the cluster just now, never the state shown, which has
+  blanks. Left out: the status (unless it is what is patched), the UID, versions,
+  timestamps and managed fields;
+- `object` instead: YAML of what an apply would make, at most 16 KiB (`cut`).
+
+Values of a Secret are `hidden`; invisible characters are spelled out. The plugin
+never sees a preview. Whoever confirms after a preview agrees to all it told:
+when a value it listed is another by then, or one that the action writes or reads
+and that it did not list because it stays, the action is refused (`changed`). A
+cluster refuses a dry run as it would the write, and a read-only cluster gets none.
+
+*Who gets a dry run.* Only the cluster's own API server is known to keep one: the
+option is honoured by its storage, not by the endpoint, so an aggregated server
+with a storage of its own may write, and neither its answer nor its schema tells.
+So a kind outside the built-in groups gets one only when the APIService of its
+group and version has no `service`, which is read once for a connection; when the
+user may not read that, only when there is a CustomResourceDefinition for it.
+
+**Undo.** A `patch` with an `undo` that was done answers with `undo_seconds`, 10. A
+request with a new invocation and `undoes`, from the same client and within 15 s,
+reverts it as an action of its own: the plugin runs, in the same load; the
+cluster is connected and writable; the verb is declared; the object has the UID,
+and at every path that the patch or the undo writes, or the undo copies or tests,
+the value that the patch left (a list as a whole). What else changed, as a controller's status, does not matter;
+the call has the version that was read just before it. Its body was evaluated with
+the action, from the object on the cluster.
+
+"Undo" is the plugin's claim, and klados checks it: it applies the undo to what the
+patch left, and compares those paths with the object as it was. When that does not
+bring it back the user is asked, and `effect.text` says "It is another change, which
+the plugin calls undo". The user is also asked when the target is not the view's
+object or row. It has no undo of its own. A custom resource whose scale is not its
+`spec.replicas` cannot have a scale undone: klados does not find the value.
+
+**Recent actions.** `ListRecentActions` gives the newest 100 of a plugin that change
+a cluster, refused, failed and uncertain ones too, with what the log has: no value
+and no text. A key in a path that holds something the form submitted is `*`. They
+are kept in memory, until klados ends. Not in them: questions, requests refused
+before their action was known, and commands from the palette.
+
+**What a renderer draws:** beside the question, its preview, with a state for
+"still asking", its outcome and `why`, the count of `more`, "hidden" for hidden
+values, and for no change "this changes nothing" when the outcome is `checked`, and
+for `unchecked` that klados only computed it; the toast as it comes, klados' words
+first; an Undo in it for
+`undo_seconds`, whose answer may be a question; and the plugin page's list.
 
 ### 4.11 Slots
 
@@ -2750,9 +2895,8 @@ Code: `frontend/src/lib/plugins/ui/blocks/`. Where the spec left a choice:
     11.2 and 11.3 have nothing to follow. `picture` is not in the schema.
 15. **Schema gaps.** An error block does not say whether a data source
     failed, so Retry (4.2) cannot be offered. `repeat` says how many more
-    there are, but no message asks for them: "N more not shown" is text. No
-    message carries the chosen tab to the host either. `fields` and `stats`
-    items have no `k`; the label stands in for it.
+    there are, but no message asks for them: "N more not shown" is text.
+    `fields` and `stats` items have no `k`; the label stands in for it.
 
 ### 4.15 Renderer notes (web host blocks, T24)
 
@@ -2878,6 +3022,69 @@ spec left a choice, or the renderer differs:
    the preview have no message. No message tells the host which rows are open
    (`onexpandrows`) or a view table's `total`.
 
+### 4.17 Slots in the web app (T30)
+
+Code: `frontend/src/lib/plugins/panels/` (its `index.ts` is the renderer's
+chunk) and `template-entry.ts`; what a frontend knows of a template before a
+panel is open is `ui.Slot` (`internal/plugin/ui/slots.go`), in `ListPlugins`.
+The browser checks of the `plugins` group run all five slots with
+`examples/plugin-node-annotator`.
+
+**All five**
+
+1. **A template takes the place of the component** of the same slot, id and kind
+   (9.4), decided when the plugin registers. One that does not load leaves the
+   component where it was.
+2. **`depends`.** A template with a `when`, or with a `label` that has a `${}`,
+   shows itself only once its panel says so. The others stand there from the
+   start, by their constant label.
+3. **Order.** The app's own tabs and overview fields have the orders 100, 200 and
+   so on, as 3.2 says, and come first at the same order. So the default of 100
+   is the place after the first one. Actions and menu entries are a group of
+   their own and ordered among themselves.
+4. **Plugins that change.** Entries follow `plugins:loaded`, `plugin:loaded` and
+   `plugin:error`. While a plugin is loaded anew they stay, as the gate keeps
+   their panels: a tab keeps what was chosen in it. Those of a plugin that is
+   disabled, uninstalled or broken go.
+5. **Cost.** Nothing is asked of the server beyond what was. The renderer is a
+   chunk of its own, 240 KB before compression, loaded with the first template
+   that is shown. What the window loads at start stays one chunk (`startChunk`
+   in `vite.config.ts`): left to itself the bundler makes nineteen files of it,
+   one for each set of modules that the renderer shares. It grew by 2.5%, most
+   of it the parts of menus and dialogs that both use. A minimised window hides
+   its panels.
+6. **What klados does** for `open`, `navigate`, `external` and `openPanel` is in
+   `handlers.ts`. `dialog` (T29), pages (T31) and port-forwards say that they are
+   not there yet. A list opened with a `labelSelector` gets it as a search, which
+   has `=` and `!=` but no sets.
+
+**One by one**
+
+1. **`detailTab`** opens when it is first shown and stays, hidden, until the page
+   closes. One that `depends` is evaluated all that time, also behind another
+   tab: nothing else could tell when its tab has to come or go.
+2. **`overviewField`** is a panel of its own for each field, opened together. Its
+   cell stands there with its label from the start; only one whose `when` is
+   false gives it up, once.
+3. **`listColumn`** is not a panel. Its cells are `cel:` cells of the kind, from
+   the plugin's load on (14.2.3), and count towards the 24. The column's id is
+   `<plugin>/<id>`, under which order, width, visibility and sort are saved, so
+   they outlast a change of the expression. It needs no permission: like a tab
+   it reads the objects that the user looks at. It is of one kind and has
+   neither a `when` nor a `${}` in its label, because a list has the same columns for
+   every object and cluster: the loader refuses them, and warns of `onClick`,
+   `item` and texts with `${}` in the value, as in a view table. The search bar
+   filters by name, namespace, labels and annotations, and by no column, the
+   app's or a plugin's, until T13; a click on a `labels` value searches for it.
+   A `sparkline` needs T25 and reads "not available".
+4. **`contextMenu`** opens its panels with the menu, for the row under the
+   pointer, also when others are selected: `RunAction` has no field for several.
+   The entries are the last ones, below Delete, under their `group`, so that
+   one that turns out not to apply moves none of the app's own. `actions` open in
+   place rather than beside the menu. The question and the toast outlive the
+   menu.
+5. **`objectAction`** stands after the app's own actions that destroy nothing.
+
 ---
 
 ## 5. The expression language
@@ -2970,15 +3177,16 @@ their arguments.
 | `truncate(string, int) -> string` | `truncate(msg, 80)` | ends in "…" |
 | `humanize(number) -> string` | `humanize(12345)` | `"12.3k"` |
 
-`toneOf` (case-insensitive), the one table that replaces `badgeClass`,
-`StatusBadge` and the others:
+`toneOf` (case-insensitive, without the `Init:` before what an init container
+is at), the one table that replaces `badgeClass`, `StatusBadge` and the others.
+Its code is `internal/tone`, which the native client's list and panels use too:
 
 | Tone | Words |
 |---|---|
 | ok | running, ready, true, bound, active, available, succeeded, completed, healthy, synced, normal, established |
-| info | pending, progressing, reconciling, issuing, containercreating, updating, scaling, inprogress |
+| info | pending, progressing, reconciling, issuing, containercreating, podinitializing, updating, scaling, inprogress |
 | warn | warning, degraded, suspended, paused, terminating, unknown, partiallyfailed, outofsync |
-| error | false, failed, error, crashloopbackoff, oomkilled, imagepullbackoff, errimagepull, stalled, evicted, missing |
+| error | false, failed, error, crashloopbackoff, oomkilled, imagepullbackoff, errimagepull, stalled, evicted, missing, notready |
 | neutral | anything else |
 
 **Kubernetes**
@@ -3335,7 +3543,7 @@ is logged at INFO with:
 - for patches, the changed paths;
 - the outcome.
 
-The plugin page keeps the last 100 entries as "Recent actions".
+The plugin page keeps the last 100 entries as "Recent actions" (4.10.6).
 
 **New host method `k8s.patch`** `{context?, gvr, namespace, name, type, body, subresource?}`.
 It needs the `patch` verb and is refused on a read-only cluster. Plugins
@@ -3390,7 +3598,9 @@ ends the operation as `refused`.
   objects hold no plugin output, in panels and in cells, so `toJson(self)`
   or `self[x]` finds none; a Secret is blanked by the kind that was read,
   whatever the object says it is.
-- Change anything without a declared verb. It cannot write to a read-only
+- Change anything without a declared verb, or an object's owners, finalizers and
+  other metadata than labels and annotations, or what kubectl applied last
+  (4.10.6). It cannot write to a read-only
   cluster in any way. It cannot write through a command that declared
   `mutates: false`.
 - Load anything from the network: no remote images, fonts or scripts. A
@@ -3426,7 +3636,9 @@ ends the operation as `refused`.
   constant in the expression) are checked statically. So the permission
   summary is complete before the plugin runs. A constant kind is `self`,
   `ref('<gvr>', …)`, or a map literal whose keys are constants, each written
-  once: for a ref only `gvr`, `namespace`, `name` and `text`. The kind that
+  once: for a ref only `gvr`, `namespace`, `name` and `text`. It has the one
+  spelling of a GVR: any other is an error at load, and to whatever takes a kind
+  from a plugin (`realtime.ParseGVR`). The kind that
   was checked stays with the expression (`Expr.Target`), and the evaluator
   refuses a ref to any other.
 - **RunAction checks again** (4.10.5): it resolves the action, holds its target
@@ -3472,6 +3684,7 @@ On top of the expression limits in 5.6:
 | `lookupAll` items | 500 per source |
 | Data function calls per plugin | 10 per second (beyond that, calls are coalesced) |
 | Action invocations per plugin per window | 5 per second (not enforced yet; the same action again within 0.5 s is refused, 4.10.5) |
+| Previews of an action | 4 at a time for a client, 5 s each |
 | Bulk action targets | 100 per run |
 | Operations per plugin | 4 running |
 | Start of klados | waits at most 5 s for plugins; one that takes over 2 s to load is listed as loading and starts when it is done |
@@ -4630,8 +4843,8 @@ the realtime Projector already reads, appends them to the kind's columns as
 kinds. The plugin service already invalidates those kinds on load, reload,
 upgrade, disable and unload, so nothing else changed there. Not cells:
 `rows` tables, expressions that read `item` or `index` (a list inside a
-value), a `listColumn` template (T30), and per-object panel expressions
-(T11 evaluates them).
+value), and per-object panel expressions (T11 evaluates them). The cells of a
+`listColumn` template are collected the same way (T30, 4.17).
 
 - **Ids.** A cell's id is `cel:` + `Expr.Source`, exactly as written. A panel
   puts that among a view's `column_ids`. Its sort key is `cel:` + the
@@ -4783,6 +4996,8 @@ over a synthetic cluster, a Session and a client in process at once:
   and an answer to an input always is one, because the form in it has the input's
   `inputRev` (4.8.5). An evaluation that was late answers nothing until it was
   made.
+  - *Chosen tabs* (T30) come in `PanelHost.tabs` and are such an addition: the
+    state there is stays until the one for them.
   - *What T14 adds:* the window, sort and search of each paged table in `own`,
     bound as `Bindings.Tables` in `evaluate`. Scrolling need not evaluate: the
     evaluation keeps the list it evaluated and counts it in `shownState.size`,
@@ -4813,6 +5028,9 @@ over a synthetic cluster, a Session and a client in process at once:
   panel and the plugin's page say so, and nothing of it stays open. One that was
   only late is tried again less and less often, which bounds a template that is
   always late to 20 ms a minute. An action has the newest inputs all the same.
+- **Failures** of expressions are logged once each, without the message, which
+  may quote the object, and counted per load. `ListPlugins` gives them to the
+  plugin page (`Manager.Failures`, 5.7).
 - **At most 1,000 evaluations** in all, asked when a panel is opened. A window
   that has its panel keeps it, whatever it contributes. The limits per window
   are the Session's.
@@ -4831,13 +5049,7 @@ until T13.
 
 Not there yet:
 
-- **The selected tab.** The evaluator takes `Bindings.Tabs`, but no message
-  carries it, so only the first tab of a `tabs` block has content. It is what a
-  window adds (`own`), as its input is, or belongs in `PanelHost` and so in the
-  `ShareKey`.
 - `fn` and `metric` sources are `unavailable` and say so (T17, T25).
-- Failures of expressions are logged once each, without the message, which may
-  quote the object. The plugin page does not list them with a count (5.7).
 - A plugin's value follows its object's change 50 ms later when both come at
   once, because the object's own change was just evaluated (3.7).
 
@@ -4886,7 +5098,7 @@ Wave 1 is `ui/1.0`; wave 2 is `ui/1.1`.
 | T13 | Facets on cells (`KIND_CELL`); `views.<v>.count` and `facets` | `proto`, `internal/realtime/view/` | T12 |
 | T14 | Paged rows: windows, sort and search on the server | `internal/plugin/ui/`, session | T11 |
 | T15 | `RunAction`: re-resolution, read-only and disabled checks, handler and `$api` facade (4.10.5) | `proto/klados/v1/plugin.proto`, `internal/server/plugin_handler.go`, `internal/services/pluginaction*.go`, `internal/plugin/ui/resolve.go`, `frontend/src/api/…` | T8 |
-| T16 | Host mutations: `patch`, `apply`, `delete`, `ifUnchanged`, preview diff, undo, audit, recent actions | `internal/services/pluginaction_effects.go` | T15 |
+| T16 | Host mutations: `patch`, `apply`, `delete`, `ifUnchanged`, preview diff, undo, audit, recent actions. **Done** (4.10.6) | `internal/services/pluginaction_effects.go` | T15 |
 | T17 | Wasm data functions: `plugin_data`, cache, invalidation, `ui.invalidate` | `internal/plugin/wasm_runtime.go`, `host_api.go`, new `datafn.go` | T2 |
 | T18 | Wasm actions: `plugin_action`, targets, results, write tracking, `mutates` enforcement, `k8s.patch` | `internal/plugin/wasm_runtime.go`, `host_api.go`, `contexts.go` | T2 |
 | T19 | Operations (6.3) | `internal/plugin/`, frontend toast | T18, T15 |
@@ -4900,7 +5112,7 @@ Wave 1 is `ui/1.0`; wave 2 is `ui/1.1`.
 | T27 | Server form evaluation: `UpdatePanelInput`, `validate`, dependent `options`, `when`. **Done** (4.8.5): RunAction has still to ask `ResolvedAction.Form` | `internal/plugin/ui/eval_forms.go`, `eval_inputs.go`, `internal/server/panels.go`, `internal/realtime/session/`, `frontend/src/lib/plugins/ui/inputs/panel-host.ts` | T11 |
 | T28 | Web inputs (15) | `frontend/src/lib/plugins/ui/inputs/` | T21 |
 | T29 | Dialogs and multi-step flows, server and web | both | T27, T28 |
-| T30 | Slots: detailTab, overviewField, listColumn (Projector columns), contextMenu, objectAction | `internal/plugin/columns.go`, `frontend/src/lib/plugins/slots…`, `ResourceDetail.svelte` | T11, T23 |
+| T30 | Slots: detailTab, overviewField, listColumn (Projector columns), contextMenu, objectAction. **Done** (4.17) | `internal/plugin/columns.go`, `internal/plugin/ui/slots.go`, `frontend/src/lib/plugins/panels/`, `ResourceDetail.svelte` | T11, T23 |
 | T31 | Slots: command, statusBar, headerWidget, sidebarEntry, page route, overviewCard, listBanner | frontend routes and layout | T30 |
 | T32 | Slots: settings form, createForm with YAML preview | `PluginSettings.svelte`, `CreateResourceDialog` | T29 |
 | T33 | `secret` value: reveal flow and audit | `internal/plugin/ui/`, frontend | T21, T15 |
@@ -4968,10 +5180,11 @@ testdata/ui-conformance/
    `-invalid`, `-busy`) and child order into the projection, which must
    match `a11y.json`. Keyboard scripts (`Tab`, `ArrowDown`,
    `Enter` …) must reach the named element.
-3. **Native renderer**, once one exists. The same model is drawn headless
-   in go-gui. The same projection comes from go-gui's accessibility tree
-   (`gui/a11y_tree.go`), and the same keyboard scripts run through its
-   event API.
+3. **Native renderer.** The same model is drawn headless in go-gui, and what
+   its accessibility tree says must match the same `a11y.json`
+   (`internal/native/widgets/tmpl/conformance_test.go`, whose comment lists
+   what go-gui cannot say). Elements that it does not draw yet stand for
+   anything; what is around them has to be right.
 4. **Until then**, a Go test in the spike module compiles one call per
    element to the go-gui widget section 4 names. That is criterion (d) of
    the parity rule, and it costs seconds to run.

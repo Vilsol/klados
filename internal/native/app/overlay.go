@@ -110,6 +110,15 @@ func (a *App) overlays(w *gui.Window, c *look.Colors) []gui.View {
 	})}
 }
 
+// scrim dims the window behind a dialog, which go-gui keeps out of reach.
+func (a *App) scrim(w *gui.Window, c *look.Colors) gui.View {
+	width, height := w.WindowSize()
+	return gui.Row(gui.ContainerCfg{
+		ID: "change:scrim", Float: true, FloatZIndex: 100, Sizing: gui.FixedFixed, Width: float32(width), Height: float32(height), Color: c.Scrim,
+		Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
+	})
+}
+
 func overBox(id, says string, width float32, c *look.Colors, content ...gui.View) gui.View {
 	return gui.Column(gui.ContainerCfg{
 		ID: id, Sizing: gui.FixedFit, Width: width, Color: c.Surface, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(8),
@@ -342,6 +351,12 @@ var keysOfWidgets = [][2]string{
 	{"Up, Down, Page Up, Page Down, Home, End", "Go through the rows"},
 	{"Enter", "Open the row; again, go to its YAML"},
 	{"Left, Right", "Scroll the columns; close and open in the sidebar"},
+	{"Space, Ctrl and a click, or its box", "Select the row, or no longer"},
+	{"Shift+Up, Shift+Down, Shift and a click", "Select all rows up to there"},
+	{"Ctrl+A", "Select all that the filter finds, or nothing"},
+	{"Delete", "Delete what is selected; disconnect the selected cluster"},
+	{"Menu, Shift+F10 or the right button", "What can be done with the row"},
+	{"Ctrl+Shift+C", "Copy the names of what is selected"},
 	{"Tab from the rows", "Go to the titles of the columns; there:"},
 	{"Left, Right, Home, End", "Go through the titles"},
 	{"Enter", "Sort by the column; again, the other way"},
@@ -352,7 +367,9 @@ var keysOfWidgets = [][2]string{
 	{"F5 or Ctrl+R", "Read the YAML again"},
 	{"F3, Shift+F3", "The next and previous match in the YAML"},
 	{"Ctrl+Alt+G", "Go to a line of the YAML"},
-	{"Delete", "Disconnect the selected cluster"},
+	{"Ctrl+S", "Save the YAML that is edited"},
+	{"F8, Shift+F8", "The next and previous problem in it"},
+	{"Escape, then Tab", "Leave the YAML that is edited; Tab alone indents"},
 	{"Mouse back, forward", "Go back, go forward"},
 }
 

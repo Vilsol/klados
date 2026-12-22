@@ -1,0 +1,50 @@
+package inproc
+
+import (
+	"context"
+	"slices"
+	"sync"
+
+	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/services"
+)
+
+func (b *Backend) AllowsWrites() bool { return b.writes }
+
+func (b *Backend) ReadOnly(id cluster.ContextID) bool { return b.app.ReadOnly(string(id)) }
+
+func (b *Backend) Dependents(ctx context.Context, id cluster.ContextID, gvr string, targets []services.BulkTarget, fn func([]services.Dependents, error)) {
+	targets = slices.Clone(targets)
+	read(ctx, b, string(id), func(ctx context.Context, id string) ([]services.Dependents, error) {
+		return b.bulk.Dependents(ctx, id, gvr, targets)
+	}, fn)
+}
+
+func (b *Backend) Change(ctx context.Context, op services.BulkOp, req services.BulkRequest, progress func([]services.BulkResult), done func([]services.BulkResult, error)) (stop func()) {
+	req.Targets = slices.Clone(req.Targets)
+	stopped, stop := context.WithCancel(context.Background())
+	soFar := newest[[]services.BulkResult]{b: b, ctx: ctx, fn: progress}
+	var mu sync.Mutex
+	var ended []services.BulkResult
+	req.Each = func(r services.BulkResult) {
+		mu.Lock()
+		defer mu.Unlock()
+		ended = append(ended, r)
+		soFar.give(ended[:len(ended):len(ended)])
+	}
+	type answer struct {
+		results []services.BulkResult
+		err     error
+	}
+	once(ctx, b, func(ctx context.Context) answer {
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		defer context.AfterFunc(stopped, cancel)()
+		results, err := b.bulk.Run(ctx, op, req)
+		return answer{results, err}
+	}, func(a answer) {
+		stop()
+		done(a.results, a.err)
+	})
+	return stop
+}

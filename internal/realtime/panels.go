@@ -61,8 +61,8 @@ type PanelRequest struct {
 
 // ShareKey identifies the evaluation r needs: requests with equal keys may
 // share one. It covers every input of the request but Host.Hidden, which the
-// provider combines over the windows sharing a panel: it is hidden while all
-// of them are. The gate passes requests in canonical form (namespaces and
+// provider combines over the windows sharing a panel (it is hidden while all
+// of them are), and Host.Tabs, which a window adds to what it shares. The gate passes requests in canonical form (namespaces and
 // Caps.Missing sorted without repeats, a locale always set).
 func (r PanelRequest) ShareKey() string {
 	var b strings.Builder
@@ -84,6 +84,9 @@ type PanelHost struct {
 	// The window does not show the panel now. One that every window hides need
 	// not be evaluated.
 	Hidden bool
+	// Tabs is the chosen tab of each tabs block, by the block's key in the
+	// model. Another choice keeps the state there is until the one for it.
+	Tabs map[string]string
 }
 
 // PanelInput is an update of a form.
@@ -107,6 +110,8 @@ const (
 	MaxPanelNamespaces = 5000
 	MaxPanelMissing    = 256
 	MaxPanelMissingLen = 128
+	MaxPanelTabs       = 64
+	MaxPanelTabLen     = 512
 )
 
 type PanelTarget struct {

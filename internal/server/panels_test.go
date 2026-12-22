@@ -188,6 +188,15 @@ func TestPanelGateRefusesWhatIsNotInstalledEnabledOrLoaded(t *testing.T) {
 		"too many namespaces":    {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Host.Namespaces = make([]string, realtime.MaxPanelNamespaces+1) }), realtime.CodeInvalidArgument, "5000 namespaces"},
 		"undeclared dialog":      {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Slot, r.TemplateID = "contextMenu", "menu#other" }), realtime.CodeNotFound, `no contextMenu template "menu#other"`},
 		"dialog without dialogs": {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.TemplateID = "tab#edit" }), realtime.CodeNotFound, `no detailTab template "tab#edit"`},
+		"too many tabs": {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) {
+			r.Host.Tabs = map[string]string{}
+			for i := range realtime.MaxPanelTabs + 1 {
+				r.Host.Tabs[fmt.Sprint(i)] = "a"
+			}
+		}), realtime.CodeInvalidArgument, "64 tabs"},
+		"long tab": {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) {
+			r.Host.Tabs = map[string]string{"b0": strings.Repeat("x", realtime.MaxPanelTabLen+1)}
+		}), realtime.CodeInvalidArgument, "512 bytes"},
 	} {
 		_, err := g.Open(context.Background(), tc.req, func() {})
 		testza.AssertEqual(t, tc.code, realtime.CodeOf(err), name)

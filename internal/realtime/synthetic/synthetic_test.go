@@ -1,6 +1,7 @@
 package synthetic_test
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"io"
@@ -278,8 +279,52 @@ func TestHandlerPutReplacesTheObject(t *testing.T) {
 	testza.AssertEqual(t, map[string]any{"edited": "yes"}, again["metadata"].(map[string]any)["labels"])
 	testza.AssertEqual(t, o["data"], again["data"])
 
+	// Lists and watches have it too.
+	for _, query := range []string{"", "?watch=true&resourceVersion=" + rv.(string)} {
+		res, err := http.Get(srv.URL + "/api/v1/namespaces/ns-000/secrets" + query)
+		testza.AssertNoError(t, err)
+		line, _ := bufio.NewReader(res.Body).ReadString('\n')
+		testza.AssertContains(t, line, `"labels":{"edited":"yes"}`)
+		_ = res.Body.Close()
+	}
+
 	code, _ = put(o)
 	testza.AssertEqual(t, http.StatusConflict, code)
+}
+
+// A merge patch changes what it names of the object with the UID and version
+// it brings, and with dryRun only tells.
+func TestHandlerMergePatch(t *testing.T) {
+	c := synthetic.New(synthetic.Config{Count: map[string]int{synthetic.GVRPods: 1}, Namespaces: 1})
+	srv := httptest.NewServer(c.Handler())
+	defer srv.Close()
+	path := srv.URL + "/api/v1/namespaces/ns-000/pods/" + c.Name(synthetic.GVRPods, 0)
+	patch := func(query, body string) (int, map[string]any) {
+		req, err := http.NewRequest(http.MethodPatch, path+query, strings.NewReader(body))
+		testza.AssertNoError(t, err)
+		req.Header.Set("Content-Type", "application/merge-patch+json")
+		res, err := http.DefaultClient.Do(req)
+		testza.AssertNoError(t, err)
+		defer func() { _ = res.Body.Close() }()
+		var out map[string]any
+		testza.AssertNoError(t, json.NewDecoder(res.Body).Decode(&out))
+		spec, _ := out["spec"].(map[string]any)
+		return res.StatusCode, spec
+	}
+	uid := c.UID(synthetic.GVRPods, 0)
+	code, spec := patch("?dryRun=All", `{"spec":{"paused":true}}`)
+	testza.AssertEqual(t, http.StatusOK, code)
+	testza.AssertEqual(t, true, spec["paused"])
+	code, spec = patch("", `{"metadata":{"uid":"`+uid+`"},"spec":{"other":{"a":1}}}`)
+	testza.AssertEqual(t, http.StatusOK, code)
+	testza.AssertNil(t, spec["paused"], "the dry run changed nothing")
+	testza.AssertNotNil(t, spec["containers"])
+	_, spec = patch("", `{"spec":{"other":null}}`)
+	testza.AssertNil(t, spec["other"])
+	for _, meta := range []string{`{"uid":"x"}`, `{"resourceVersion":"1"}`} {
+		code, _ = patch("", `{"metadata":`+meta+`}`)
+		testza.AssertEqual(t, http.StatusConflict, code, meta)
+	}
 }
 
 func mustConn(t *testing.T, m *cluster.Manager) *cluster.Connection {
