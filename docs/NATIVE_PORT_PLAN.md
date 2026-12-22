@@ -1151,7 +1151,7 @@ renderer tasks that make the conformance suite real (T21 to T24, T36).
 
 | Task | What | Files | Depends on |
 |---|---|---|---|
-| N4.1 to N4.12 | go-gui template renderer for the `ui/1.0` vocabulary, from `spikes/pluginui/gogui/render`, joining the conformance suite as its third runner (12 tasks, the plugin UI plan's figure) | `internal/native/widgets/tmpl/`, `testdata/ui-conformance/` | plugin UI T7, T8, T11, T36 |
+| N4.1 to N4.12 (cut into tasks, and what is done: 7.7.1) | go-gui template renderer for the `ui/1.0` vocabulary, from `spikes/pluginui/gogui/render`, joining the conformance suite as its third runner (12 tasks, the plugin UI plan's figure) | `internal/native/widgets/tmpl/`, `testdata/ui-conformance/` | plugin UI T7, T8, T11, T36 |
 | N4.13 | Detail frame: page and drawer, tab bar from `detailPanels`, template tabs and host blocks, the deleted-object banner | app | N4.1 |
 | N4.14 | Object actions toolbar and dialogs (scale, rollback, drain, expand, the four deletes, cordon, cron); `objectAction` templates where an action is a patch | app | N2.1, plugin UI T15, T16 |
 | N4.15 | Host blocks in the renderer: events and related on the list widget, yaml and diff on the editor; logs and terminal placeholders until stage 5 | tmpl, widgets | N4.13 |
@@ -1163,6 +1163,82 @@ Parallel: three renderer tasks at a time with one template-authoring task.
 **Gate.** The conformance suite passes on the native renderer for every
 element it advertises; the web app shows the built-in templates in place of
 the old panels with its browser checks green; detail checks green.
+
+#### 7.7.1 The template renderer, as built (N4.1 to N4.5), and the rest
+
+| Task | What | State |
+|---|---|---|
+| N4.1 | The model without drawing (`internal/ui/panelview`) and the frame of a panel (`widgets/tmpl/panel.go`, `place.go`): states, IDs, tooltips, focus, panics, ticking | done |
+| N4.2 | The 17 value types (`values.go`) and the 123 icons | done |
+| N4.3 | Containers and display blocks: section, group, tabs, columns, grid, card, repeat, text, markdown, callout, emptyState, fields, stats (`blocks.go`, `text.go`) | done |
+| N4.4 | code with a text, and diff (`code.go`) | done |
+| N4.5 | The third runner of the conformance suite, the native gallery, the benchmark | done |
+| N4.6 | `actions`: buttons and menu, confirmation, progress, result and undo over RunAction, and the `Action` handler behind every `onClick` | open |
+| N4.7 | `table` with rows (sort, filter, windows, expanded rows, `paged`) and `conditions`, which is one | open |
+| N4.8 | `table` over a view, on `widgets/list` | open, after N4.7 |
+| N4.9 | `list`, `steps`, `timeline`, `tree` | open |
+| N4.10 | `form` with the 15 inputs, and the `dialog` of a model | open, after N4.6 |
+| N4.11 | Host blocks: `metadata`, `related`, `events`, code with a `source`, `yaml`; `logs` and `terminal` say that they come in stage 5. This is N4.15 | open; the last three need N3.1 |
+| N4.12 | `chart` (this is N6.5) | open, stage 6 |
+
+N4.6, N4.7, N4.9 and N4.11 can run at the same time: each adds a file of its
+own to `widgets/tmpl` and registers its blocks there. N4.13 needs none of them.
+
+**How to add a block.** In a new file:
+
+```go
+func init() {
+	Register("steps", func(at Place, b *panelview.Block) gui.View { return at.steps(b.Key, b.V.(*model.BlockSteps)) })
+}
+```
+
+- Nothing else is to be registered: `Missing()`, which the host is told so that
+  it puts fallbacks in place, is what has no `Register`. In the suite a type
+  that is registered may no longer be drawn as missing, and whatever is around
+  it has to go on being right.
+- `at.Width` is the room there is, and every part works out that of its parts:
+  the toolkit knows widths only after the views are built. A part that is
+  wider than it was given fails `TestGallery`.
+- IDs come from `at.ID(b.Key)` once per block, parts of it append `:name`. An
+  ID is what focus, scroll positions and hovering survive an update by, so
+  derive it from a key or a label, not from a number.
+- What the user chose goes to `at.Memory()` (add a kind there), with
+  `Window.InvalidateLayout` after it.
+- Controls are a `Press`: name, description that is also the tooltip, why it is
+  off, focus outline. A text that repeats the name of what it is in is
+  `Silent`; go-gui would have a screen reader say it twice.
+- What is costly is worked out in `memo(at, d, …)`, by the pointer of a part of
+  the model: `panelview.Share` keeps that for all that an update leaves alone.
+- A text that changes by itself calls `at.Until(when)`.
+- Texts of a model go through `Line`, `Text` or `Silent`, or through
+  `panelview.Plain` where klados' own words are in the same string.
+
+**What the toolkit forces** (the comment above `TestConformance` is the list the
+test applies): fewer roles, no heading levels, no separators, no state that is
+"not expanded"; a paragraph is one text with its links after it; removed and
+added lines have "−" and "+" in the text; a tile reads value first.
+
+**The suite has no model** with an `icon`, `image`, `labels` or `secret` value
+(only `values.svelte.test.ts` and the tests of `widgets/tmpl` check them). Both
+renderers need one; its `a11y.json` is the web renderer's to write.
+
+**Different from the web on purpose.** Skeletons do not pulse, since that would
+have the window drawn all the time. Code has the colours of the native YAML
+editor. Only code and diffs can be selected with the mouse; the rest has its
+copy buttons. Code past 3,000 lines is not drawn (the web draws all): that much
+takes 3 ms of every frame, and the YAML tab is made for it. Times read
+"20 Dec 2026, 14:00:00", as there is no locale. Characters that turn the
+direction of a text are dropped where klados' words follow in the same line.
+
+**Cost of an update** that changes one value, at 4K, view, layout and render
+list, without what a GPU does (`-bench Panel`; load average 10 on 12 threads):
+40 fields 0.3 ms (p95 0.4), 500 labels 1.7 ms (p95 2.7), 3,000 lines of code
+2.8 ms (p95 3.5). A model that says the same draws no frame, and costs its
+reading: 0.1 to 0.5 ms.
+
+**Pictures**: `NATIVE_SCREENSHOTS=<dir>` with `TestGallery` in the shell with
+fonts, every model at 280 and 1,280 px in both themes and at 3,840 px dark, to
+hold against those of `mise run ui:gallery`.
 
 ### 7.8 Stage 5: terminal, logs, bottom panel, pop-outs
 

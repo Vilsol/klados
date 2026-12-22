@@ -1,0 +1,42 @@
+// Package tone is the one rule for what a status word says about health
+// (docs/PLUGIN_UI.md 5.3), and so for its colour: CEL's toneOf, the native
+// client's list and its panels read it.
+package tone
+
+import "strings"
+
+// Tone of a word, by its name in the vocabulary.
+const (
+	OK    = "ok"
+	Info  = "info"
+	Warn  = "warn"
+	Error = "error"
+)
+
+var words = func() map[string]string {
+	out := map[string]string{}
+	for tone, list := range map[string]string{
+		OK:    "running ready true bound active available succeeded completed healthy synced normal established",
+		Info:  "pending progressing reconciling issuing containercreating podinitializing updating scaling inprogress",
+		Warn:  "warning degraded suspended paused terminating unknown partiallyfailed outofsync",
+		Error: "false failed error crashloopbackoff oomkilled imagepullbackoff errimagepull stalled evicted missing notready",
+	} {
+		for _, w := range strings.Fields(list) {
+			out[w] = tone
+		}
+	}
+	return out
+}()
+
+// longest is more than any word of the table has.
+const longest = 64
+
+// Of is the tone of a word such as "Running", whatever its case, or of what an
+// init container is at ("Init:Error"); "" for one that says nothing about
+// health.
+func Of(word string) string {
+	if len(word) > longest {
+		return ""
+	}
+	return words[strings.TrimPrefix(strings.ToLower(word), "init:")]
+}
