@@ -301,9 +301,7 @@ func (a *agreeable) run(t *testing.T, procedure string) ([]clusterCall, error) {
 // looked at.
 func TestWrites_EveryCallCarriesTheRequestsContext(t *testing.T) {
 	notHere := map[string]string{
-		// T16, which gives it writes, must check their context in
-		// internal/services.
-		kladosv1connect.PluginServiceRunActionProcedure:     "it needs a panel, and writes nothing by itself yet",
+		kladosv1connect.PluginServiceRunActionProcedure:     "it needs a panel; TestActionEffects_KeepTheirPromises checks its writes",
 		kladosv1connect.DrainServiceStartDrainProcedure:     "the drain is an operation of its own (cluster.ThroughOutages)",
 		kladosv1connect.ExecServiceOpenExecSessionProcedure: "the shell opens with its WebSocket",
 	}

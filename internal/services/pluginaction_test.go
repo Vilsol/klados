@@ -697,6 +697,16 @@ func TestRunAction_ChecksTheVerbAgain(t *testing.T) {
 	req := d.open("detailTab", "tab", "0:suspend", pod("web", "u1", map[string]any{"off": false}))
 	d.update(func(b *ui.Bindings) { b.Object = pod("web", "u1", map[string]any{"off": true}) })
 	assertRefused(t, RefusedPermission, d.run(req))
+
+	// Which verbs an apply needs is known once it is resolved.
+	d = newDoorWith(t, []any{
+		map[string]any{"group": "", "version": "v1", "resource": "pods", "verbs": []any{"get"}},
+		map[string]any{"group": "", "version": "v1", "resource": "configmaps", "verbs": []any{"create", "patch"}},
+	}, tabWith("- {label: Save, disabledWhen: spec.off, disabledReason: Switched off, apply: {mode: serverSide, object: \"{'apiVersion': 'v1', 'kind': 'ConfigMap', 'metadata': {'name': 'cm', 'namespace': 'default'}}\"}}"))
+	d.svc.registry.GetLoadedPlugin("pp").Manifest.Permissions.Resources[1].Verbs = []types.ResourcePermissionVerbsElem{"create"}
+	req = d.open("detailTab", "tab", "0:save", pod("web", "u1", map[string]any{"off": false}))
+	d.update(func(b *ui.Bindings) { b.Object = pod("web", "u1", map[string]any{"off": true}) })
+	assertRefused(t, RefusedPermission, d.run(req))
 }
 
 // The kinds the frontend performs: the answer has what to do.
@@ -1053,4 +1063,59 @@ func TestRunAction_OneClientDoesNotUseUpTheMemory(t *testing.T) {
 	}
 	testza.AssertNil(t, begin("a", maxPerClient))
 	testza.AssertNotNil(t, begin("b", 0))
+}
+
+// A dialog's actions are found in that dialog, and only there.
+func TestRunAction_InADialog(t *testing.T) {
+	d := newDoor(t, map[string]string{"tab": tab + `dialogs:
+  a: {title: A, blocks: [{actions: [{label: Go, copy: "'from a'"}]}]}
+  b: {title: B, blocks: [{actions: [{label: Go, copy: "'from b'"}]}]}
+blocks:
+  - actions: [{label: Go, copy: "'from the tab'"}, {label: Open, dialog: a}, {label: Other, dialog: b}]
+`})
+	for template, want := range map[string]string{"tab": "from the tab", "tab#a": "from a", "tab#b": "from b"} {
+		key := "0:go"
+		if template != "tab" {
+			key = "dialog:" + strings.TrimPrefix(template, "tab#") + ".0:go"
+		}
+		res := d.run(d.open("detailTab", template, key, pod("web", "u1", nil)))
+		if testza.AssertNotNil(t, res.Perform, "%s: %s", template, res.Message); res.Perform != nil {
+			testza.AssertEqual(t, want, res.Perform.Text)
+		}
+	}
+	assertRefused(t, RefusedNoAction, d.run(d.open("detailTab", "tab#a", "0:open", pod("web", "u1", nil))))
+}
+
+// Of a row's Secret a template sees no value either, also after the Secret was
+// read from the cluster.
+func TestRunAction_RowHasNoSecretValue(t *testing.T) {
+	d := newDoorWith(t, []any{map[string]any{"group": "", "version": "v1", "resource": "secrets", "verbs": []any{"get", "list", "watch", "patch"}}}, map[string]string{
+		"tab": strings.ReplaceAll(tab, podsGVR, "core.v1.secrets") + `views:
+  all: {gvr: core.v1.secrets}
+blocks:
+  - table:
+      view: all
+      columns: [{label: Name, value: metadata.name}]
+      rowActions:
+        - {label: Rotate, patch: {body: "{'metadata': {'labels': {'a': row.?data.?password.orValue('')}}}"}, confirm: "Replace ${row.metadata.uid} ${row.data.password}?"}
+`})
+	req := d.open("detailTab", "tab", "0:row:rotate", secret("web", "u1"))
+	d.panels.rows["0 s"] = ui.Row{Object: ui.StripObject("core.v1.secrets", secret("s", "u-s")), Version: 7}
+	d.api.put(secretPath("s"), secret("s", "u-s"))
+	req.Row = &ActionRow{Namespace: "default", Name: "s", UID: "u-s", Version: 7}
+	res := d.run(req)
+	testza.AssertEqual(t, ActionConfirm, res.Status, res.Message)
+	testza.AssertContains(t, res.Confirmation.PluginTexts.Title, "u-s")
+	testza.AssertFalse(t, strings.Contains(res.Confirmation.PluginTexts.Title, secretValue), res.Confirmation.PluginTexts.Title)
+	testza.AssertEqual(t, ActionDone, d.confirm(req).Status)
+	testza.AssertFalse(t, strings.Contains(fmt.Sprint(d.did[0].act.Effect.Patch.Body), secretValue))
+}
+
+// What a template says of the cluster's read-only mode is compared with the
+// mode as it is.
+func TestRunAction_ReadOnlyModeIsData(t *testing.T) {
+	d := newDoor(t, tabWith("- {id: go, label: \"${host.cluster.readOnly ? 'Look' : 'Edit'}\", copy: metadata.name}"))
+	req := d.open("detailTab", "tab", "0:go", pod("web", "u1", nil))
+	testza.AssertNoError(t, d.cfg.Update(func(c *config.Config) { c.ReadOnly = true }))
+	assertRefused(t, RefusedChanged, d.run(req))
 }

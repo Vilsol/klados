@@ -336,3 +336,14 @@ func TestRunAction_ApplyKnowsWhatItReplaces(t *testing.T) {
 	}
 	testza.AssertEqual(t, "", d.did[1].targetVersion)
 }
+
+// The words the user agreed to are part of what they agreed to: the same patch
+// under another text is another question.
+func TestRunAction_ConfirmedTextIsHeldTo(t *testing.T) {
+	d := newDoor(t, tabWith("- label: Drain\n  patch: {body: \"{'spec': {'off': true}}\"}\n  confirm: {title: \"Drain it?\", body: \"${spec.n} users are on it\"}"))
+	req := d.open("detailTab", "tab", "0:drain", pod("web", "u1", map[string]any{"n": int64(0)}))
+	testza.AssertEqual(t, "0 users are on it", d.run(req).Confirmation.PluginTexts.Body)
+	d.api.put(podPath("web"), pod("web", "u1", map[string]any{"n": int64(9000)}))
+	assertRefused(t, RefusedChanged, d.confirm(req))
+	testza.AssertEqual(t, 0, len(d.did))
+}

@@ -209,3 +209,21 @@ func TestResolvedAction_ReadsRow(t *testing.T) {
 	}
 	testza.AssertFalse(t, resolveIt(t, resolveTemplate(t, "blocks:\n  - actions:\n      - {label: A, patch: {body: \"{'a': let.x}\"}}\nlet: {x: metadata.name}\n"), podInputs(nil), "0:a", nil).ReadsRow(), "it has no row")
 }
+
+// The kind of an object to apply is the one the loader checked the plugin's
+// verbs for, whatever the expression makes.
+func TestResolveAction_ApplyIsOfTheCheckedKind(t *testing.T) {
+	tmpl := resolveTemplate(t, "blocks:\n  - actions:\n      - {label: A, apply: {object: \"{'apiVersion': 'v1', 'kind': 'ConfigMap', 'metadata': {'name': 'x', 'namespace': 'default'}}\"}}\n")
+	testza.AssertEqual(t, "core.v1.configmaps", resolveIt(t, tmpl, podInputs(nil), "0:a", nil).Target.GVR)
+	tmpl.getPlan().root.list("blocks")[0].list("actions")[0].child("apply").get("object").expr.Target = "core.v1.secrets"
+	_, err := ResolveAction(context.Background(), tmpl, "", podInputs(nil), "0:a", nil)
+	testza.AssertNotNil(t, err)
+}
+
+// A row shows no plugin's output but this one's, under its own name.
+func TestResolveAction_RowHidesOtherPlugins(t *testing.T) {
+	tmpl := resolveTemplate(t, "views:\n  pods: {gvr: core.v1.pods}\nblocks:\n  - table:\n      view: pods\n      columns: [{label: Name, value: metadata.name}]\n      rowActions:\n        - {label: A, copy: \"has(row.plugins) ? 'seen' : 'hidden'\"}\n")
+	row := podInputs(nil).Object
+	row["plugins"] = map[string]any{"other": map[string]any{"token": "x"}}
+	testza.AssertEqual(t, "hidden", resolveIt(t, tmpl, podInputs(nil), "0:row:a", &Row{Object: row}).Effect.Text)
+}
