@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"strings"
 	"unicode/utf8"
 
 	"github.com/Vilsol/klados/internal/ui/editor/text"
@@ -97,6 +98,7 @@ func (v *Viewport) XUnscrolled(s string, i, tab int) float32 {
 // one for each cluster.
 func (v *Viewport) runs(s string, tab int, fn func(from, to int, x, w float32) bool) {
 	x, col := float32(0), 0
+	tabs := strings.IndexByte(s, '\t') >= 0 || v.Measure == nil // else no column counts
 	for from := 0; from < len(s); {
 		to := from
 		for to < len(s) && s[to] < utf8.RuneSelf && s[to] != '\t' {
@@ -111,9 +113,11 @@ func (v *Viewport) runs(s string, tab int, fn func(from, to int, x, w float32) b
 			col += to - from
 		} else {
 			to = text.NextGrapheme(s, from)
-			cells := text.DisplayCol(s[from:to], to-from, tab)
+			cells := 0
 			if s[from] == '\t' {
 				cells = tab - col%tab
+			} else if tabs {
+				cells = text.DisplayCol(s[from:to], to-from, tab)
 			}
 			if w = float32(cells) * v.CharWidth; v.Measure != nil && s[from] != '\t' {
 				w = v.Measure.Width(s[from:to])

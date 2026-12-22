@@ -22,6 +22,9 @@ const (
 	// longLine is how long a line is whose tokens are kept.
 	longLine = 2048
 	indent   = 2
+	// lookahead is how many lines after a line may have to be known to tell
+	// what is under it (yamlsyn.Highlighter.HasBody).
+	lookahead = 200
 )
 
 // draw draws the rows in view, and touches no others.
@@ -33,7 +36,7 @@ func (e *Editor) draw(dc *gui.DrawContext) {
 	if first > last {
 		return
 	}
-	if !s.HL.Ensure(s.Rows.At(last).Line, lexing) {
+	if !s.HL.Ensure(s.Rows.At(last).Line+lookahead, lexing) {
 		e.window.QueueCommand(e.again)
 	}
 	rows := make([]core.Row, 0, last-first+1)
@@ -89,7 +92,8 @@ func (e *Editor) draw(dc *gui.DrawContext) {
 			style.Color = e.c.Muted
 			dc.Text(x+v.CharWidth/2, look.Snap(dc, y+(v.LineHeight-e.fontH)/2), hidden(r), style)
 		}
-		if !e.wrap {
+		if of := e.see(r.Line); !e.wrap && !of.measured {
+			of.measured = true
 			v.ContentWidth = max(v.ContentWidth, v.LineWidth(r.Text, s.Doc.Tab))
 		}
 	}
@@ -109,16 +113,34 @@ func (e *Editor) tokensOf(r core.Row) []yamlsyn.Token {
 		e.scratch = e.S.HL.TokensOf(r.Line, r.Text, e.scratch[:0])
 		return e.scratch
 	}
-	if ver := e.S.Doc.TextVersion(); ver != e.tokensFor || len(e.tokens) > 256 || e.tokens == nil {
-		e.tokens, e.tokensFor = map[int]lexed{}, ver
+	of := e.see(r.Line)
+	if state, _ := e.S.HL.StateAt(r.Line); of.toks == nil || of.from != state {
+		of.from, of.toks = state, e.S.HL.TokensOf(r.Line, r.Text, nil)
 	}
-	state, _ := e.S.HL.StateAt(r.Line)
-	l, ok := e.tokens[r.Line]
-	if !ok || l.from != state {
-		l = lexed{from: state, toks: e.S.HL.TokensOf(r.Line, r.Text, nil)}
-		e.tokens[r.Line] = l
+	return of.toks
+}
+
+// see is what is known of a line.
+func (e *Editor) see(line int) *seen {
+	if ver := e.S.Doc.TextVersion(); e.seen == nil || ver != e.seenIn || len(e.seen) > 4096 {
+		e.seen, e.seenIn = map[int]*seen{}, ver
 	}
-	return l.toks
+	of := e.seen[line]
+	if of == nil {
+		of = &seen{}
+		e.seen[line] = of
+	}
+	return of
+}
+
+// hasBody reports whether a line can be folded.
+func (e *Editor) hasBody(line int) bool {
+	of := e.see(line)
+	if !of.bodyKnown {
+		of.body = e.S.HL.HasBody(line)
+		of.bodyKnown = e.S.HL.Frontier() > min(line+lookahead, e.S.Doc.Text().Lines()-1)
+	}
+	return of.body
 }
 
 // drawText draws the tokens of a row, those of one colour together, and of a
@@ -295,7 +317,7 @@ func (e *Editor) drawGutter(dc *gui.DrawContext) {
 		switch {
 		case r.Hides > 0:
 			dc.Polyline([]float32{x - 2, middle - 4, x + 2, middle, x - 2, middle + 4}, e.c.Fg, 1.5)
-		case s.HL.HasBody(r.Line):
+		case e.hasBody(r.Line):
 			dc.Polyline([]float32{x - 4, middle - 2, x, middle + 2, x + 4, middle - 2}, e.c.Muted, 1.5)
 		}
 	})

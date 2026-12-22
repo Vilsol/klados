@@ -84,18 +84,23 @@ type Editor struct {
 		count int
 	}
 
-	// tokens of long lines, which are not cut into them for every frame.
-	tokens    map[int]lexed
-	tokensFor uint64
-	scratch   []yamlsyn.Token
+	// seen is what is known of the lines drawn lately, in text version seenIn.
+	seen    map[int]*seen
+	seenIn  uint64
+	scratch []yamlsyn.Token
 
 	// Draws counts the frames the text was drawn for, for tests.
 	Draws int
 }
 
-type lexed struct {
+// seen is what of a line does not have to be found out for every frame.
+type seen struct {
+	measured bool
+	// The tokens of a long one, which starts in state from.
 	from yamlsyn.State
 	toks []yamlsyn.Token
+	// body is whether there is something under it, once that is certain.
+	body, bodyKnown bool
 }
 
 // New is the widget for a session.
@@ -204,6 +209,7 @@ func (e *Editor) setStyles(w *gui.Window) {
 		})
 	}
 	v.LineHeight = float32(int(e.fontH*1.35 + 0.5))
+	e.seen = nil
 }
 
 type measurer func(string) float32
