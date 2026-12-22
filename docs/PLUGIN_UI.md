@@ -1912,8 +1912,8 @@ the owner chain, finalizers. Only `self` is allowed.
 **How values flow:**
 
 1. **In the renderer.** It checks the declarative constraints (`required`,
-   `min`, `max`, `minLength`, `maxLength`, `pattern`, `format`) on every
-   change, with no round trip.
+   `min`, `max`, `minLength`, `maxLength`, `format`; not `pattern`, see
+   4.8.4) on every change, with no round trip.
 2. **On the server.** On change, the renderer sends `UpdatePanelInput`:
    after 300 ms for typing, at once for selects and toggles. The host
    re-evaluates `when`, `options`, `disabledWhen` and `validate`, and
@@ -1997,6 +1997,111 @@ blocks:
              'spec': {'includedNamespaces': input.scope == 'ns' ? input.namespaces : ['*'],
                       'ttl': input.ttl, 'snapshotVolumes': input.snapshots}}
 ```
+
+#### 4.8.4 Renderer notes (web inputs, T28)
+
+Code: `frontend/src/lib/plugins/ui/inputs/`. `Form.svelte` draws a `form`
+block; `FormState` (`form.svelte.ts`) and `Fields.svelte` are what a dialog or
+a flow (T29) builds on. What 4.8.1 and 4.8.2 left open is decided here, for
+every renderer unless it says web.
+
+**The values are the user's.** A new model changes what a field looks like and
+what is wrong with it, never what is in it, nor the caret, the focus or an
+open menu.
+
+1. **First value.** A field takes its value from the first model that resolves
+   it and never again. An untouched value goes back to the host exactly as it
+   came (`"1e3"` stays `"1e3"`). If the object changes underneath, the form
+   still shows, and submits, what the user saw.
+2. **Hidden.** A field that `when` hides leaves the submitted values. Its text
+   is kept while the form is open and is there again when the field returns.
+   If it had the focus, the focus moves to the wrapper of the next field, which
+   takes no keystrokes; Tab goes on from there.
+3. **A choice that disappeared** stays chosen, is marked "no longer
+   available", and is an error at once that stops the submit, unless
+   `allowCustom` is set. The form never chooses another value. If the option
+   comes back, the error goes. A namespace that is not in the list is only
+   marked: the list may be incomplete.
+4. **Pending options.** The field keeps its last options and an open menu, is
+   busy, and takes no change. Nothing is judged against options that are
+   loading. A field that was never resolved draws a skeleton and stops the
+   submit.
+5. **Closed.** All values are dropped. Leaving nothing behind is what a
+   `sensitive` input needs; it holds for all.
+
+**Telling the host.** One function, `FormHost.send({form, rev, values})`,
+which T27 maps to `UpdatePanelInput`. It is called 300 ms after the last
+keystroke and at once for a choice, a toggle or a row; one call carries all
+values.
+
+- `rev` counts up from the model's `inputRev`. A model with a lower `inputRev`
+  than the last update answers older values: the renderer takes only
+  `readOnly` from it. **So the host must answer every update with a model that
+  carries its `inputRev`, also when nothing else changed.**
+- `values` holds every input the form has shown, hidden ones too: the host
+  decides which count, so it must treat a hidden input as null for the other
+  expressions. (Leaving them out would make `when: "input.a == ''"` on `a`
+  itself flip for ever.) The submit carries only the fields shown.
+- An empty number, quantity, duration, datetime, file or single object has no
+  value and is `null`, and so is text that does not read as its type; empty
+  text and an empty single choice are `""`, then `[]`, `{}` and `false`. The
+  host must not put the `default` in place of a `null`.
+- After the panel was opened again (a reconnect), the host calls `resend`,
+  registered through `FormHost.onreopen`.
+- `send` may throw when the values are too large for a message. The form goes
+  on with the renderer's checks, and the submit checks everything.
+
+**Checks.** The renderer reports only what the host would refuse too, and only
+its own findings stop a submit; the host's last errors do not, because the
+submit asks it again.
+
+- `pattern` is checked by the host alone. It is RE2, which cannot blow up; the
+  browser's engine backtracks, and a pattern from an untrusted plugin could
+  freeze the window.
+- Lengths count code points. A length limit never cuts what is typed.
+- An error shows once the user has left the field they changed, and on all
+  fields after a submit was tried; then it follows every keystroke. An error of
+  the host shows only on the value it judged and goes with the next change.
+- After a refused submit the focus goes to the first wrong control and one
+  alert names all of them.
+
+**Types.**
+
+- `quantity`: a unit typed with the number wins and moves to the unit control
+  when the focus leaves. `cpu` and `bytes` refuse negative values, `cpu`
+  anything finer than `1m`, `bytes` the suffixes `m`, `u` and `n` (`512m` is
+  half a byte, never what was meant). Bounds compare exactly.
+- `duration`: Go's syntax. `1d` is refused with "Write 24h".
+- `datetime`: entered in the user's time zone, which is shown, and sent in UTC.
+  A `dateOnly` date is midnight UTC, so that `timestamp()` reads both. A local
+  time that the clock skips is an error.
+- `number`: text, not the browser's number control, which hides what it cannot
+  read and changes with the mouse wheel. Whole numbers past 2^53 are refused.
+- `select`: `radio`, `segmented` and `checkboxes` become a searchable menu
+  above 20 options or with `allowCustom`.
+- `namespacePicker`: a user who may not list namespaces types the name.
+- `keyValue`, `stringList`: an empty row is nothing. Enter goes to the next
+  control or a new row; pasted lines become rows. Ctrl+Enter submits from
+  anywhere.
+- `code`: Tab indents; Escape, then Tab leaves the editor.
+- `file`: `maxSize` counts the file's bytes, not its base64. A file that is
+  refused leaves the one chosen before.
+- An unknown type draws a placeholder with its label; its value goes back
+  unchanged.
+
+**Sensitive.** Text is masked, with a button that shows it for at most 60 s. A
+choice, a toggle, a date and a file have nothing to mask. No error quotes the
+value and no control has a `name`. The value is in `send` and in the submit,
+as `validate` needs it: **the host must not log it, echo it or keep it after
+the panel closes.**
+
+**Disabled** controls stay in the tab order (`aria-disabled`), so that their
+reason can be read. A read-only form shows its reason once, above the fields,
+and as each control's description.
+
+**Colours.** `destructive` as text, and white on `accent` and `destructive`,
+are below 4.5:1 in the app's theme. Inputs mix them darker or lighter; the
+tokens themselves are the owner's call (4.13, 4).
 
 ### 4.9 Dialogs and flows
 
