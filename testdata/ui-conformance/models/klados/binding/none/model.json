@@ -1,0 +1,45 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "binding",
+  "label": "Binding",
+  "blocks": [
+    {
+      "t": "section",
+      "k": "1",
+      "title": "Subjects",
+      "blocks": [
+        {
+          "t": "table",
+          "k": "1.0",
+          "source": "rows",
+          "total": 0,
+          "columns": [
+            {
+              "id": "kind",
+              "label": "Kind",
+              "align": "start",
+              "width": "auto"
+            },
+            {
+              "id": "name",
+              "label": "Name",
+              "align": "start",
+              "width": "auto"
+            },
+            {
+              "id": "namespace",
+              "label": "Namespace",
+              "align": "start",
+              "width": "auto"
+            }
+          ],
+          "rows": [],
+          "search": false,
+          "select": "none",
+          "empty": "No subjects"
+        }
+      ]
+    }
+  ]
+}

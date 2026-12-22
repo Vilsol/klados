@@ -31,7 +31,6 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/pluginservice.js", () =
 
 import Sidebar from "$lib/components/Sidebar.svelte";
 import CRDTreeNode from "$lib/components/CRDTreeNode.svelte";
-import BindingPanel from "$lib/components/panels/BindingPanel.svelte";
 import {clusterStore} from "$lib/stores/cluster.svelte";
 import {sessionStore} from "$lib/stores/session.svelte";
 
@@ -84,20 +83,5 @@ describe("navigation encodes route parameters", () => {
     const link = screen.getByText("Certificate").closest("a");
     expect(link?.getAttribute("href")).toBe(`#${paths.list(ARN, gvr)}`);
     expect(link?.className).toContain("text-accent");
-  });
-
-  it("ClusterRole references open a cluster-scoped detail path", async () => {
-    render(BindingPanel, {
-      props: {
-        ctxName: ARN,
-        obj: {metadata: {name: "b", namespace: "ns"}, roleRef: {kind: "ClusterRole", name: "admin"}, subjects: []},
-      },
-    });
-
-    await fireEvent.click(screen.getByText("admin"));
-
-    await waitFor(() =>
-      expect(window.location.hash).toBe(`#${paths.detail(ARN, "rbac.authorization.k8s.io.v1.clusterroles", "", "admin")}`),
-    );
   });
 });

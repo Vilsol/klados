@@ -69,6 +69,9 @@ func TestBuiltinModels_ManyEntries(t *testing.T) {
 		"hpa": {"spec": map[string]any{"metrics": list(100, metric("target", map[string]any{"type": "AverageValue", "averageValue": "1"}))},
 			"status": map[string]any{"currentMetrics": list(100, metric("current", map[string]any{"averageValue": "1"})), "conditions": conditions}},
 		"node": {"spec": map[string]any{"taints": list(n, func(i int) map[string]any { return map[string]any{"key": names[i], "effect": "NoSchedule"} })}, "status": map[string]any{"conditions": conditions}},
+		"binding": {"roleRef": map[string]any{"kind": "ClusterRole", "name": "view"}, "subjects": list(n, func(i int) map[string]any {
+			return map[string]any{"kind": "ServiceAccount", "name": names[i], "namespace": "shop"}
+		})},
 		"webhooks": {"webhooks": list(n, func(i int) map[string]any {
 			return map[string]any{"name": names[i], "failurePolicy": "Fail", "rules": []any{map[string]any{"operations": []any{"CREATE"}, "apiGroups": []any{"*"}, "resources": names[:3]}}}
 		})},

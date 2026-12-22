@@ -1,0 +1,6 @@
+object: klados/rolebinding.json
+patch:
+  kind: ClusterRoleBinding
+  metadata: {name: masters, namespace: null}
+  roleRef: {kind: ClusterRole, name: cluster-admin}
+  subjects: [{kind: Group, apiGroup: rbac.authorization.k8s.io, name: "system:masters"}]

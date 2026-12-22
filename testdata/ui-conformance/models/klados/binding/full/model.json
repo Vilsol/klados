@@ -1,0 +1,149 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "binding",
+  "label": "Binding",
+  "blocks": [
+    {
+      "t": "fields",
+      "k": "0",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "Role Reference",
+          "value": {
+            "t": "ref",
+            "text": "Role/deployer",
+            "ref": {
+              "group": "rbac.authorization.k8s.io",
+              "kind": "Role",
+              "namespace": "shop",
+              "name": "deployer",
+              "text": "Role/deployer"
+            },
+            "copy": "Role/deployer"
+          }
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "1",
+      "title": "Subjects",
+      "blocks": [
+        {
+          "t": "table",
+          "k": "1.0",
+          "source": "rows",
+          "total": 3,
+          "columns": [
+            {
+              "id": "kind",
+              "label": "Kind",
+              "align": "start",
+              "width": "auto"
+            },
+            {
+              "id": "name",
+              "label": "Name",
+              "align": "start",
+              "width": "auto"
+            },
+            {
+              "id": "namespace",
+              "label": "Namespace",
+              "align": "start",
+              "width": "auto"
+            }
+          ],
+          "rows": [
+            {
+              "k": "0",
+              "cells": [
+                {
+                  "t": "text",
+                  "text": "ServiceAccount",
+                  "sort": "ServiceAccount"
+                },
+                {
+                  "t": "ref",
+                  "text": "ci",
+                  "ref": {
+                    "kind": "ServiceAccount",
+                    "namespace": "build",
+                    "name": "ci",
+                    "text": "ci"
+                  },
+                  "sort": "ci"
+                },
+                {
+                  "t": "text",
+                  "text": "build",
+                  "maxLines": 0,
+                  "sort": "build"
+                }
+              ]
+            },
+            {
+              "k": "1",
+              "cells": [
+                {
+                  "t": "text",
+                  "text": "User",
+                  "sort": "User"
+                },
+                {
+                  "t": "ref",
+                  "text": "jane@example.com",
+                  "ref": {
+                    "group": "rbac.authorization.k8s.io",
+                    "kind": "User",
+                    "name": "jane@example.com",
+                    "text": "jane@example.com"
+                  },
+                  "sort": "jane@example.com"
+                },
+                {
+                  "t": "text",
+                  "state": "empty",
+                  "maxLines": 0,
+                  "empty": "—"
+                }
+              ]
+            },
+            {
+              "k": "2",
+              "cells": [
+                {
+                  "t": "text",
+                  "text": "Group",
+                  "sort": "Group"
+                },
+                {
+                  "t": "ref",
+                  "text": "system:serviceaccounts:build",
+                  "ref": {
+                    "group": "rbac.authorization.k8s.io",
+                    "kind": "Group",
+                    "name": "system:serviceaccounts:build",
+                    "text": "system:serviceaccounts:build"
+                  },
+                  "sort": "system:serviceaccounts:build"
+                },
+                {
+                  "t": "text",
+                  "state": "empty",
+                  "maxLines": 0,
+                  "empty": "—"
+                }
+              ]
+            }
+          ],
+          "search": false,
+          "select": "none",
+          "empty": "No subjects"
+        }
+      ]
+    }
+  ]
+}

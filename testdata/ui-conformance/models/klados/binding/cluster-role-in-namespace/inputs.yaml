@@ -1,0 +1,3 @@
+object: klados/rolebinding.json
+patch:
+  roleRef: {kind: ClusterRole, name: view}

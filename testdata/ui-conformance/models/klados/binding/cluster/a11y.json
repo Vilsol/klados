@@ -1,0 +1,33 @@
+[
+  {"role":"field","name":"Role Reference","children":[
+    {"role":"link","name":"ClusterRole/cluster-admin"},
+    {"role":"button","name":"Copy ClusterRole/cluster-admin"}
+  ]},
+  {"role":"region","name":"Subjects","children":[
+    {"role":"heading","name":"Subjects","level":3},
+    {"role":"grid","name":"Table","children":[
+      {"role":"row","children":[
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Kind"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Name"}
+        ]},
+        {"role":"columnheader","children":[
+          "Namespace"
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "Group"
+        ]},
+        {"role":"gridcell","children":[
+          {"role":"link","name":"system:masters","description":"Group"}
+        ]},
+        {"role":"gridcell","children":[
+          "—"
+        ]}
+      ]}
+    ]}
+  ]}
+]
