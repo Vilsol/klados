@@ -230,7 +230,8 @@ func parseAnswer(out []byte) (ActionAnswer, error) {
 	case "error":
 		ans.Failed = true
 	case "running":
-		return ans, errors.New("plugin_action began an operation, which this klados does not run yet")
+		// Operations are T19's (docs/PLUGIN_UI.md, 6.3).
+		ans.Failed, ans.Message = true, "it began an operation, which this klados does not run yet"
 	default:
 		return ans, fmt.Errorf("plugin_action answered with the status %.40q", a.Status)
 	}

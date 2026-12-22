@@ -715,8 +715,14 @@ func (r *dataResult) retarget(t *Target) {
 func (w *DataWatch) Close() {
 	w.with(func(r *dataResult) {
 		delete(r.watches, w)
-		if len(r.watches) == 0 {
-			r.left = time.Now()
+		if len(r.watches) > 0 {
+			return
+		}
+		r.left = time.Now()
+		if t := r.call.Target; t != nil && len(ui.Blanked(t.GVR)) > 0 {
+			// It may hold what the plugin read in the Secret, which is not kept
+			// longer than it is shown (output_cache.go).
+			w.p.drop(r.key)
 		}
 	})
 }

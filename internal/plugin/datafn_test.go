@@ -17,6 +17,7 @@ import (
 	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/plugin/types"
 	"github.com/Vilsol/klados/internal/plugin/ui"
+	"github.com/Vilsol/klados/internal/resource"
 )
 
 // fakeRunner is a module whose data functions are scripted.
@@ -176,6 +177,31 @@ func TestDataIsComputedAnewWhenItMustBe(t *testing.T) {
 		testza.AssertEqual(t, again2, r.run.count(), "nobody looks")
 		w.Want(true)
 		again("somebody looks", true)
+	})
+}
+
+// What a plugin may have read in a Secret is not kept.
+func TestDataAboutASecretIsNotKept(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newFunctions(t)
+		c := call("f", "")
+		c.Target = &plugin.Target{GVR: "core.v1.secrets", Namespace: "default", Name: "s", UID: "u1", ResourceVersion: "1"}
+		w := r.watch(c)
+		testza.AssertEqual(t, int64(1), value(w))
+		w.Close()
+		time.Sleep(time.Second)
+		testza.AssertEqual(t, int64(2), value(r.watch(c)))
+	})
+}
+
+func TestDataOfAModuleWithout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newFunctions(t)
+		r.run.script(func(context.Context, int, plugin.DataCall) (string, error) { return "", plugin.ErrNoData })
+		w := r.watch(call("f", ""))
+		time.Sleep(time.Hour)
+		testza.AssertContains(t, w.Result().Unavailable, "rebuild it with the current klados plugin SDK")
+		testza.AssertEqual(t, 1, r.run.count())
 	})
 }
 
@@ -428,6 +454,25 @@ func TestDataFunctionThatHangs(t *testing.T) {
 	_, err := r.Data(t.Context(), plugin.DataCall{Context: kindA, Fn: types.DataFunction{Name: "loop", Timeout: "100ms"}, Args: json.RawMessage("{}")}, "")
 	testza.AssertErrorIs(t, err, plugin.ErrDegraded)
 	testza.AssertContains(t, err.Error(), "timed out after 100ms")
+}
+
+// Data functions that are always out of date leave the plugin's enricher its
+// share.
+func TestDataFunctionsLeaveTheEnricherItsShare(t *testing.T) {
+	r := newRig(t, map[string][]resource.Column{"core.v1.pods": {nameColumn(), pluginColumn("guest-slow", "uid")}})
+	rt := r.plugin(t, "slow", podGet, []string{"core.v1.pods"}, plugin.Limits{})
+	f := plugin.NewDataFunctions(t.Context())
+	defer f.Close()
+	f.SetPlugin("p", rt, func() string { return "" })
+	for i := range 20 {
+		w := f.Watch(call("echo", fmt.Sprintf(`{"n":%d}`, i)), func() {})
+		defer w.Close()
+	}
+	st := r.load(t, "core.v1.pods", 100)
+	waitFor(t, time.Minute, "every pod's cell", func() bool {
+		_ = f.Invalidate("p", "", nil)
+		return count(st, 100, "guest-slow/out", isUID) == 100
+	})
 }
 
 // A module from before them loads and runs, and says what it lacks.

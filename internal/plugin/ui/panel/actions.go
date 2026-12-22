@@ -58,8 +58,9 @@ type shownState struct {
 	revision uint64
 	panel    services.ShownPanel
 	size     int
-	// A Secret's output may hold what the plugin read in it. It is not kept
-	// longer than the panel shows it, as plugin.Enrichment does not either.
+	// A Secret's output, or a data function's result, may hold what the plugin
+	// read in it. It is not kept longer than the panel shows it, as
+	// plugin.Enrichment does not either.
 	secret bool
 	until  time.Time
 }
@@ -131,7 +132,7 @@ func (e *evaluation) remember(s realtime.PanelState) {
 	e.remembered = nil
 	if in := e.in; (s.Status == realtime.PanelLive || s.Status == realtime.PanelStale) && e.drawn != nil {
 		e.remembered = &shownState{
-			revision: s.Revision, size: in.size() + valueSize(e.drawn.Input), secret: in.deps.Output && in.req.Target != nil && in.req.Target.GVR == "core.v1.secrets",
+			revision: s.Revision, size: in.size() + valueSize(e.drawn.Input), secret: (in.deps.Output || len(in.fns) > 0) && in.req.Target != nil && in.req.Target.GVR == "core.v1.secrets",
 			panel: services.ShownPanel{Request: in.req, TargetUID: s.TargetUID, Template: in.tmpl, Then: given(e.drawn), Live: e},
 		}
 		in.m.shown.add(e.remembered)
