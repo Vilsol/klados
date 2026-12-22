@@ -56,21 +56,25 @@ func (ev *ev) table(t *pnode, s *bind, k string) *Block {
 	b.Search = &search
 	var total int
 	totalKnown := true
+	rowGVR := ""
 	switch {
 	case isView:
 		b.Source = "view"
 		ev.viewTable(b, t, columns, s, &e)
+		if b.View != nil {
+			rowGVR, _ = b.View.Query["gvr"].(string)
+		}
 		if ts, ok := ev.in.Tables[k]; ok && ts.Total != nil {
 			total = *ts.Total
 		} else {
 			totalKnown = false
 		}
 		if oc := t.child("onRowClick"); oc != nil {
-			b.OnRowClick = ev.action(oc, s, k+":onRowClick", actionCtx{noTarget: true, deferWhen: true})
+			b.OnRowClick = ev.action(oc, s, k+":onRowClick", actionCtx{noTarget: true, deferWhen: true, table: k, rowGVR: rowGVR})
 		} else {
 			b.OnRowClick = &Action{T: "action", K: k + ":onRowClick", ID: "open", Label: "Open", Kind: "open"}
 		}
-		b.RowActions = ev.actions(t.list("rowActions"), s, k+":row", actionCtx{noTarget: true, deferWhen: true})
+		b.RowActions = ev.actions(t.list("rowActions"), s, k+":row", actionCtx{noTarget: true, deferWhen: true, table: k, rowGVR: rowGVR})
 	default:
 		b.Source = "rows"
 		if paged {
