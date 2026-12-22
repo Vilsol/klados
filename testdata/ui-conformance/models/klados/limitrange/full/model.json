@@ -149,9 +149,6 @@
                       ]
                     }
                   ],
-                  "defaultSort": {
-                    "column": "resource"
-                  },
                   "search": false,
                   "select": "none",
                   "empty": "Nothing to show"
@@ -259,9 +256,6 @@
                       ]
                     }
                   ],
-                  "defaultSort": {
-                    "column": "resource"
-                  },
                   "search": false,
                   "select": "none",
                   "empty": "Nothing to show"
@@ -369,9 +363,6 @@
                       ]
                     }
                   ],
-                  "defaultSort": {
-                    "column": "resource"
-                  },
                   "search": false,
                   "select": "none",
                   "empty": "Nothing to show"

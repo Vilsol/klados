@@ -32,7 +32,6 @@
   import CSICapabilitiesPanel from "./panels/CSICapabilitiesPanel.svelte";
   import CRDPanel from "./panels/CRDPanel.svelte";
   import CRDSchemaPanel from "./panels/CRDSchemaPanel.svelte";
-  import LimitRangePanel from "./panels/LimitRangePanel.svelte";
   import PDBPanel from "./panels/PDBPanel.svelte";
   import EndpointSlicePanel from "./panels/EndpointSlicePanel.svelte";
   import NetworkPolicyPanel from "./panels/NetworkPolicyPanel.svelte";
@@ -79,7 +78,6 @@
     ["metrics", MetricsTab as PanelComponent],
     ["netpol", NetworkPolicyPanel as PanelComponent],
     ["endpointslice", EndpointSlicePanel as PanelComponent],
-    ["limitrange", LimitRangePanel as PanelComponent],
     ["hpa", HPAPanel as PanelComponent],
     ["pdb", PDBPanel as PanelComponent],
     ["webhooks", WebhookConfigPanel as PanelComponent],
@@ -411,7 +409,7 @@
           <div class="h-full"><PanelCmp {obj} /></div>
         {:else if panel === 'metrics'}
           <PanelCmp {obj} {ctxName} {gvr} {namespace} {name} />
-        {:else if panel === 'limitrange' || panel === 'pdb'}
+        {:else if panel === 'pdb'}
           <div class="overflow-auto h-full"><PanelCmp {obj} /></div>
         {:else if panel === 'endpointslice'}
           <div class="overflow-auto h-full"><PanelCmp {obj} {ctxName} /></div>

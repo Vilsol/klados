@@ -108,9 +108,6 @@
                       ]
                     }
                   ],
-                  "defaultSort": {
-                    "column": "resource"
-                  },
                   "search": false,
                   "select": "none",
                   "empty": "Nothing to show"
@@ -176,9 +173,6 @@
                     }
                   ],
                   "rows": [],
-                  "defaultSort": {
-                    "column": "resource"
-                  },
                   "search": false,
                   "select": "none",
                   "empty": "Nothing to show"
@@ -244,9 +238,6 @@
                     }
                   ],
                   "rows": [],
-                  "defaultSort": {
-                    "column": "resource"
-                  },
                   "search": false,
                   "select": "none",
                   "empty": "Nothing to show"
