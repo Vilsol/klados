@@ -3,7 +3,6 @@ package resource
 import (
 	"context"
 	"fmt"
-	"strings"
 	"sync"
 	"time"
 
@@ -16,6 +15,7 @@ import (
 	"k8s.io/client-go/dynamic"
 
 	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/slox"
 )
 
@@ -67,31 +67,8 @@ func (e *ResourceEngine) lookupVirtual(gvr string) (VirtualBackend, bool) {
 	return b, ok
 }
 
-func ParseGVR(gvr string) (schema.GroupVersionResource, error) {
-	lastDot := strings.LastIndex(gvr, ".")
-	if lastDot == -1 {
-		return schema.GroupVersionResource{}, fmt.Errorf("invalid GVR %q", gvr)
-	}
-	resource := gvr[lastDot+1:]
-	rest := gvr[:lastDot]
-
-	secondLastDot := strings.LastIndex(rest, ".")
-	if secondLastDot == -1 {
-		return schema.GroupVersionResource{}, fmt.Errorf("invalid GVR %q", gvr)
-	}
-	version := rest[secondLastDot+1:]
-	group := rest[:secondLastDot]
-
-	if group == "core" {
-		group = ""
-	}
-
-	return schema.GroupVersionResource{
-		Group:    group,
-		Version:  version,
-		Resource: resource,
-	}, nil
-}
+// ParseGVR is realtime.ParseGVR.
+func ParseGVR(gvr string) (schema.GroupVersionResource, error) { return realtime.ParseGVR(gvr) }
 
 func (e *ResourceEngine) client(ctx context.Context, contextName, gvr, namespace string) (dynamic.ResourceInterface, error) {
 	conn, err := e.clusterMgr.GetConnection(contextName)

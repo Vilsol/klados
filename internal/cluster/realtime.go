@@ -80,7 +80,7 @@ func (ri *RealtimeInfo) Discovered(context, gvr string) bool {
 	if _, ok := ri.virtual[gvr]; ok {
 		return true
 	}
-	gv, err := source.ParseGVR(gvr)
+	gv, err := realtime.ParseGVR(gvr)
 	if err != nil {
 		return true
 	}
@@ -133,7 +133,7 @@ func (ri *RealtimeInfo) ListAccess(context, gvr string) realtime.ListAccess {
 
 // allows reports whether rules grant verb on every object of gvr.
 func allows(rules []authv1.ResourceRule, gvr, verb string) bool {
-	gv, err := source.ParseGVR(gvr)
+	gv, err := realtime.ParseGVR(gvr)
 	if err != nil {
 		return false
 	}

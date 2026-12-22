@@ -8,6 +8,7 @@ package realtimetest
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -32,17 +33,19 @@ func Rec(uid, name string, n int64, version uint64) *realtime.Record {
 	}
 }
 
-// Views hands out one View per GVR; tests script it through View(gvr).
+// Views hands out one View per GVR, but to queries that have their own; tests
+// script them through View(gvr) and ViewFor(query).
 type Views struct {
 	mu       sync.Mutex
-	views    map[string]*View
+	views    map[string]*View // by GVR, or by query
 	acquired map[string]int
+	held     map[string][]realtime.Query // by query
 	// Err, when set, fails every Acquire.
 	Err error
 }
 
 func NewViews() *Views {
-	return &Views{views: map[string]*View{}, acquired: map[string]int{}}
+	return &Views{views: map[string]*View{}, acquired: map[string]int{}, held: map[string][]realtime.Query{}}
 }
 
 func (v *Views) View(gvr string) *View {
@@ -56,6 +59,22 @@ func (v *Views) View(gvr string) *View {
 	return view
 }
 
+// ViewFor is the View of exactly that query from now on.
+func (v *Views) ViewFor(q realtime.Query) *View { return v.View(queryKey(q)) }
+
+func queryKey(q realtime.Query) string { return fmt.Sprintf("%#v", q) }
+
+// Queries are the queries somebody holds, each once.
+func (v *Views) Queries() []realtime.Query {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	var out []realtime.Query
+	for _, key := range slices.Sorted(maps.Keys(v.held)) {
+		out = append(out, v.held[key][0])
+	}
+	return out
+}
+
 // Acquired is the number of unreleased Acquire calls for gvr.
 func (v *Views) Acquired(gvr string) int {
 	v.mu.Lock()
@@ -67,15 +86,23 @@ func (v *Views) Acquire(_ context.Context, q realtime.Query) (realtime.View, fun
 	if v.Err != nil {
 		return nil, nil, v.Err
 	}
-	view := v.View(q.GVR)
+	key := queryKey(q)
 	v.mu.Lock()
+	view := v.views[key]
 	v.acquired[q.GVR]++
+	v.held[key] = append(v.held[key], q)
 	v.mu.Unlock()
+	if view == nil {
+		view = v.View(q.GVR)
+	}
 	var once sync.Once
 	return view, func() {
 		once.Do(func() {
 			v.mu.Lock()
 			v.acquired[q.GVR]--
+			if v.held[key] = v.held[key][1:]; len(v.held[key]) == 0 {
+				delete(v.held, key)
+			}
 			v.mu.Unlock()
 		})
 	}, nil

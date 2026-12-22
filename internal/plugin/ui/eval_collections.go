@@ -63,6 +63,10 @@ func (ev *ev) table(t *pnode, s *bind, k string) *Block {
 		ev.viewTable(b, t, columns, s, &e)
 		if b.View != nil {
 			rowGVR, _ = b.View.Query["gvr"].(string)
+			if ev.tables == nil {
+				ev.tables = map[string]ViewTable{}
+			}
+			ev.tables[k] = ViewTable{Query: b.View.Query, Total: textReads(t.get("title"), nTotal) || textReads(t.get("footer"), nTotal)}
 		}
 		if ts, ok := ev.in.Tables[k]; ok && ts.Total != nil {
 			total = *ts.Total
@@ -113,6 +117,9 @@ func (ev *ev) table(t *pnode, s *bind, k string) *Block {
 
 // textReads reports whether a text field's expressions read name.
 func textReads(f *field, name string) bool {
+	if f == nil {
+		return false
+	}
 	if f.expr != nil {
 		return reads(f.expr, name)
 	}

@@ -71,28 +71,10 @@ func (a *RESTAPI) ForStep(step realtime.LoadStep) API {
 	return v.(*RESTAPI)
 }
 
-// ParseGVR splits a dot-separated GVR ("core.v1.pods",
-// "networking.k8s.io.v1.ingresses") from the right.
-func ParseGVR(gvr string) (schema.GroupVersionResource, error) {
-	i := strings.LastIndexByte(gvr, '.')
-	if i <= 0 || i == len(gvr)-1 {
-		return schema.GroupVersionResource{}, fmt.Errorf("malformed GVR %q", gvr)
-	}
-	j := strings.LastIndexByte(gvr[:i], '.')
-	if j <= 0 || j == i-1 {
-		return schema.GroupVersionResource{}, fmt.Errorf("malformed GVR %q", gvr)
-	}
-	group := gvr[:j]
-	if group == "core" {
-		group = ""
-	}
-	return schema.GroupVersionResource{Group: group, Version: gvr[j+1 : i], Resource: gvr[i+1:]}, nil
-}
-
 // NewRESTAPI builds the API for key. kind is the resource's kind from
 // discovery, stamped on list items when the list does not name it.
 func NewRESTAPI(cfg *rest.Config, key realtime.SourceKey, kind string) (*RESTAPI, error) {
-	gvr, err := ParseGVR(key.GVR)
+	gvr, err := realtime.ParseGVR(key.GVR)
 	if err != nil {
 		return nil, err
 	}

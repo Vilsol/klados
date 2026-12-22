@@ -17,6 +17,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
+	"github.com/Vilsol/klados/internal/realtime"
 )
 
 type TargetKind string
@@ -861,7 +862,7 @@ func validate(spec ForwardSpec) error {
 	switch spec.TargetKind {
 	case TargetKindPod, TargetKindStatefulPod:
 	case TargetKindSelector:
-		if _, err := parseGVR(spec.TargetGVR); err != nil {
+		if _, err := realtime.ParseGVR(spec.TargetGVR); err != nil {
 			return err
 		}
 	default:

@@ -200,7 +200,7 @@ var (
 		"HelmService":    "Startup Shutdown Backend HasReleases",
 		"LogService":     "Startup Shutdown StopLogStream",
 		"MetricsService": "Startup Shutdown SetPluginService GetCapabilities SetPrometheusEndpoint",
-		"PluginService": "Startup Shutdown Disable Enrichment SetRealtime MergeDescriptor ReloadPlugin ReloadPluginManual EnablePlugin DisablePlugin " +
+		"PluginService": "Startup Shutdown ActivePlugin WarnPlugin Disable Enrichment SetRealtime MergeDescriptor ReloadPlugin ReloadPluginManual EnablePlugin DisablePlugin " +
 			"UninstallPlugin InstallPlugin PackPlugin EmitClusterEvent SaveRegistryCredentials AddInsecureRegistry GetPluginStorageKey " +
 			"SetPluginStorageKey DeletePluginStorageKey ListPluginStorageKeys ListPlugins GetPluginDescriptors GetPluginSidebarEntries " +
 			"GetPluginDetailTabs GetPluginCommands SetActionPanels GetPluginOverviewFields GetPluginListColumns GetPluginContextMenuItems GetPluginHeaderWidgets " +

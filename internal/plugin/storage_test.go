@@ -124,3 +124,14 @@ func TestPluginStorage_SeparatePerPlugin(t *testing.T) {
 	_, found := st2.Get("shared_key")
 	testza.AssertFalse(t, found)
 }
+
+// Panels follow the plugin's settings (host.settings), also when the plugin or
+// the user deletes them.
+func TestPluginStorage_DeletesAreAnnounced(t *testing.T) {
+	st := newTestStorage(t)
+	var told []string
+	st.OnSet(func(key string) { told = append(told, key) })
+	st.Set("settings", `{"unit":"GiB"}`)
+	st.Delete("settings")
+	testza.AssertEqual(t, []string{"settings", "settings"}, told)
+}

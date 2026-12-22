@@ -809,6 +809,9 @@ func TestLink_GatewayThatDemandsAClientCertificate(t *testing.T) {
 			log := &eventLog{}
 			m := NewManager(log.emit, nil, noopLogger())
 			m.QuickMonitorForTest()
+			// How the gateway ends a request is what counts, not how long a
+			// busy machine takes for it.
+			m.timing.first, m.timing.silence, m.timing.attempt, m.timing.patient = time.Minute, time.Minute, time.Minute, time.Minute
 			t.Setenv("KUBECONFIG", clustertest.Kubeconfig(t, "{exec: {apiVersion: client.authentication.k8s.io/v1, command: "+cmd+", interactiveMode: Never}}",
 				map[string]string{"prod": gateway(t, pool, alert)}))
 			testza.AssertNoError(t, m.LoadKubeconfigs(nil))

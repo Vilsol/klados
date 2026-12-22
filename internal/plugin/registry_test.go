@@ -2,7 +2,10 @@ package plugin
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/MarvinJWendt/testza"
 
@@ -282,4 +285,33 @@ func TestRegistrySidebarEntries(t *testing.T) {
 	testza.AssertEqual(t, "cert-manager.io.v1.certificates", entries[0].GVR)
 	testza.AssertEqual(t, "shield", entries[0].Icon)
 	testza.AssertEqual(t, "myplugin", entries[0].Plugin)
+}
+
+// The panel gate and the panel manager ask the registry for a plugin on the
+// goroutine of a window, in process the UI goroutine. A plugin that is being
+// registered, whose descriptors take seconds to parse, must not hold them up.
+func TestRegisteringHoldsUpNoReader(t *testing.T) {
+	d := &resource.Descriptor{}
+	for i := range 10 { // 125 KiB; a descriptor file may have eight times that
+		d.Columns = append(d.Columns, resource.Column{Name: fmt.Sprint(i), Expr: "[" + strings.TrimSuffix(strings.Repeat("[1],", 3_300), ",") + "].size()"})
+	}
+	reg, descReg := NewRegistry(context.Background()), newDescReg(t)
+	testza.AssertNoError(t, reg.Register(makePlugin("good", nil, nil), descReg))
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = reg.Register(makePlugin("hostile", []*resource.Descriptor{d}, nil), descReg)
+	}()
+	answers := 0
+	for running := true; running; {
+		select {
+		case <-done:
+			running = false
+		case <-time.After(time.Millisecond):
+			_, _, ok := reg.Active("good")
+			testza.AssertTrue(t, ok)
+			answers++
+		}
+	}
+	testza.AssertTrue(t, answers > 20, fmt.Sprintf("the registry answered %d times until the plugin was registered", answers))
 }
