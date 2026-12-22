@@ -98,6 +98,11 @@ the next.
 - **`when`, `let` and values** have a tenth of the budget of `rows`, `repeat` and
   `chips`: a `filter` over 1,000 rules is too expensive in a `let` and is not in
   `rows`. So is work for each item: map the list first, then write the item.
+- **A link to a cluster-scoped object** (a ClusterRole, a Node) has to come
+  without a namespace: nothing drops it, and the drawer finds nothing.
+- **A link in a table** is a `ref`: a kind that the cluster does not serve, as the
+  User of a binding, is plain text. A text with `onClick` looks like any other
+  text on the web, and reads as another role in the native client.
 - **A long word** (a URL) in `fields` wraps only without its copy button:
   `maxLines: 0, copy: false`.
 - **One block that holds everything**, as a `repeat` at the top, is dropped whole
@@ -110,7 +115,7 @@ the next.
 | ConfigMap data (A05) | (a) More than 200 keys: `repeat` ends at 200, says "N more not shown", and nothing asks for them. (b) More than 512 KiB of values, of the 1 MiB that a ConfigMap may hold: the model is cut. (c) A value's language is found by looking at it, and `language` takes a constant only | (a) The message behind "Show N more" (4.5.7), as T14's window for tables. (b) `code.source` with a `path` for long texts, which the web draws already, or a text that the renderer fetches as it does a `source`. (c) `language: auto`, with the rules of `ConfigMapPanel.svelte` |
 | ServiceAccount tokens and secrets (A11) | The role bindings of an account are found among all of them. `lookupAll` reads 500 at most, unfiltered, so in a big cluster "No bindings" could be false. A view's `filter` cannot read the panel's object | A `filter` on `lookupAll` that reads `self`, applied before `max` |
 | CRD summary (A14) | "View Instances" leads to the list of a kind that the object names; the `gvr` of `navigate` is a constant | An expression for it. The rest of the panel is a table |
-| Role binding (A10), RBAC rules (A09), Ingress rules (A04), EndpointSlice addresses (A17) | More than 200 subjects, rules, hosts or addresses. All four are real: aggregated ClusterRoles, a binding with a subject for each namespace, an Ingress for the domains of customers, a mirrored slice of 1,000. The templates are written, `NATIVE_PORT_PLAN.md` 7.7.2 says where | T14, for tables and for `repeat` |
+| Role binding (A10), RBAC rules (A09), Ingress rules (A04), EndpointSlice addresses (A17) | More than 200 subjects, rules, hosts or addresses, which are real: aggregated ClusterRoles, a binding with a subject for each namespace, an Ingress for the domains of customers, a mirrored slice of 1,000 | T14, for tables and for `repeat` |
 | NetworkPolicy rules (A16) | More than 200 peers in one rule, as a list of CIDRs, show as "+N more". It is a template all the same: what the old panel said of a default deny was the opposite | A larger `max` for `chips`, or T14 for them |
 | Webhook configurations (A22) | A card does not fold, as the old ones did | `collapsible` for `card` |
 | Node conditions (A07), any `conditions` | In the drawer the message has the width of its longest word, beside a reason that does not break | A least width for the message in both renderers |
