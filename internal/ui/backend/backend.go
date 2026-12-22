@@ -64,6 +64,9 @@ type Backend interface {
 	// the state of its connection and what is wrong with it (Status, Problem).
 	WatchContexts(ctx context.Context, fn func([]cluster.KubeContext))
 
+	// WatchKubeconfigErrors gives what in the kubeconfigs could not be loaded.
+	WatchKubeconfigErrors(ctx context.Context, fn func([]cluster.SourceError))
+
 	// Connect connects the context, or, if it has a connection, asks its
 	// cluster again now ("Retry now"). Disconnect ends the connection. What
 	// comes of them shows in WatchContexts; a connection that could not even

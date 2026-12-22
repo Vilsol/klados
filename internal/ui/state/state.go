@@ -22,6 +22,8 @@ type Snapshot struct {
 	// Contexts of the kubeconfigs in load order, each with the state of its
 	// connection (Status, Problem) and its DisplayName.
 	Contexts []cluster.KubeContext
+	// KubeconfigErrors is what in the kubeconfigs could not be loaded.
+	KubeconfigErrors []cluster.SourceError
 
 	// Active is the context on screen, "" for none. It is always one of
 	// Contexts, connected or not.
@@ -92,6 +94,9 @@ func New(ctx context.Context, b backend.Backend, post backend.Post, changed func
 	s.endScope = end
 	s.snapshot.Store(&Snapshot{Scope: scope, Groups: groups(nil)})
 	b.WatchContexts(ctx, s.setContexts)
+	b.WatchKubeconfigErrors(ctx, func(errs []cluster.SourceError) {
+		s.update(func(n *Snapshot) { n.KubeconfigErrors = errs })
+	})
 	return s
 }
 

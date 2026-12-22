@@ -545,6 +545,20 @@ func TestSaved_SurvivesARestart(t *testing.T) {
 		Kinds: map[cluster.ContextID]string{a: "apps.v1.deployments", b: "core.v1.nodes"}}, again.Saved())
 }
 
+func TestWatchKubeconfigErrors(t *testing.T) {
+	m := uitest.New(t, two())
+	good, err := os.ReadFile(m.Kubeconfig)
+	testza.AssertNoError(t, err)
+	c := start(t, m)
+	var errs []cluster.SourceError
+	c.WatchKubeconfigErrors(t.Context(), func(e []cluster.SourceError) { errs = e })
+	testza.AssertNoError(t, os.WriteFile(m.Kubeconfig, []byte("contexts: ["), 0o600))
+	c.Until(t, "the broken file", func() bool { return len(errs) == 1 })
+	testza.AssertEqual(t, m.Kubeconfig, errs[0].Path)
+	testza.AssertNoError(t, os.WriteFile(m.Kubeconfig, good, 0o600))
+	c.Until(t, "the repaired one", func() bool { return len(errs) == 0 })
+}
+
 func TestSettings_OfAContextComeBeforeTheOthers(t *testing.T) {
 	m := uitest.New(t, two())
 	c := start(t, m)

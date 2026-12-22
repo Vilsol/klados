@@ -355,6 +355,14 @@ func (b *Backend) WatchContexts(ctx context.Context, fn func([]cluster.KubeConte
 	})
 }
 
+func (b *Backend) WatchKubeconfigErrors(ctx context.Context, fn func([]cluster.SourceError)) {
+	b.watch(ctx, func(ctx context.Context) {
+		p := newPoker()
+		defer b.connections.subscribe(p)()
+		follow(ctx, b, p, func() []cluster.SourceError { return b.app.ClusterManager().Issues().Errors }, deepEqual, fn)
+	})
+}
+
 func (b *Backend) Connect(id cluster.ContextID)    { b.connections.ask(id, true) }
 func (b *Backend) Disconnect(id cluster.ContextID) { b.connections.ask(id, false) }
 func (b *Backend) Activate(id cluster.ContextID)   { b.connections.activate(id) }
