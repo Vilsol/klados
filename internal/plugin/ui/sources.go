@@ -233,9 +233,22 @@ type SourceRequest struct {
 	Failed *DataResult
 }
 
+// Identity is Key for what the request reads now: the object of a lookup, the
+// query of a lookupAll.
+func (r SourceRequest) Identity() string {
+	switch r.Kind {
+	case "lookup":
+		return "lookup|" + strings.Join([]string{r.Lookup.Context, r.Lookup.GVR, r.Lookup.Namespace, r.Lookup.Name}, "|")
+	case "lookupAll":
+		q := r.List
+		return fmt.Sprintf("lookupAll|%s|%s|%s|%s|%s|%d", q.Context, q.GVR, q.Namespace, q.OwnerUID, q.LabelSelector, q.Max)
+	}
+	return ""
+}
+
 // Sources evaluates the arguments of t's data sources for b: their when,
 // and a lookup's namespace and name or a lookupAll's scope. It reads b's
-// object, host and params only.
+// object, host and params only, and adds what it costs to b.Spent.
 func Sources(ctx context.Context, t *Template, b *Bindings) []SourceRequest {
 	if b == nil {
 		b = &Bindings{}
@@ -248,13 +261,7 @@ func Sources(ctx context.Context, t *Template, b *Bindings) []SourceRequest {
 	if decl == nil {
 		return nil
 	}
-	s := &bind{ev: ev, self: ev.self}
-	if b.Params != nil || t.Slot == "page" {
-		s.params, s.has = b.Params, s.has|hasParams
-		if s.params == nil {
-			s.params = map[string]any{}
-		}
-	}
+	s := ev.sourceScope()
 	names := make([]string, 0, len(decl.f))
 	for name := range decl.f {
 		names = append(names, name)
@@ -298,7 +305,7 @@ func Sources(ctx context.Context, t *Template, b *Bindings) []SourceRequest {
 		case "lookup":
 			l := src.child("lookup")
 			req.Lookup = ObjectRef{Context: b.Host.ClusterID, GVR: l.litString("gvr"), Namespace: str(l, "namespace"), Name: str(l, "name")}
-			req.Key = "lookup|" + strings.Join([]string{req.Lookup.Context, req.Lookup.GVR, req.Lookup.Namespace, req.Lookup.Name}, "|")
+			req.Key = req.Identity()
 		case "lookupAll":
 			l := src.child("lookupAll")
 			q := ListQuery{Context: b.Host.ClusterID, GVR: l.litString("gvr"), Namespace: str(l, "namespace"), OwnerUID: str(l, "ownerUid"),
@@ -315,10 +322,53 @@ func Sources(ctx context.Context, t *Template, b *Bindings) []SourceRequest {
 				}
 			}
 			req.List = q
-			req.Key = fmt.Sprintf("lookupAll|%s|%s|%s|%s|%s|%d", q.Context, q.GVR, q.Namespace, q.OwnerUID, q.LabelSelector, q.Max)
+			req.Key = req.Identity()
 		}
 		out = append(out, req)
 	}
+	b.Spent = ev.cost
+	return out
+}
+
+// sourceScope is what the arguments of data sources and views read: the
+// object, host and params.
+func (ev *ev) sourceScope() *bind {
+	s := &bind{ev: ev, self: ev.self}
+	if ev.in.Params != nil || ev.t.Slot == "page" {
+		s.params, s.has = ev.in.Params, s.has|hasParams
+		if s.params == nil {
+			s.params = map[string]any{}
+		}
+	}
+	return s
+}
+
+// ViewRequest is a declared view that expressions read (views.<name>): the
+// panel manager opens it and gives its summary back as Bindings.Views.
+type ViewRequest struct {
+	Name string
+	// Query is a realtime ViewQuery in protobuf JSON, as a view table's; nil
+	// when its arguments did not resolve.
+	Query map[string]any
+}
+
+// Views evaluates the scope of the declared views that t's expressions read,
+// for b's object, host and params. It adds what that costs to b.Spent.
+func Views(ctx context.Context, t *Template, b *Bindings, names []string) []ViewRequest {
+	if len(names) == 0 {
+		return nil
+	}
+	ev := newEv(ctx, t, b)
+	s := ev.sourceScope()
+	out := make([]ViewRequest, 0, len(names))
+	for _, name := range names {
+		req := ViewRequest{Name: name}
+		if vn := ev.p.root.child("views").child(name); vn != nil {
+			req.Query, _ = ev.viewQuery(vn, s, &el{})
+		}
+		out = append(out, req)
+	}
+	b.Spent = ev.cost
 	return out
 }
 
@@ -388,9 +438,15 @@ type Resolver interface {
 	List(ctx context.Context, q ListQuery) ([]map[string]any, error)
 }
 
-// ErrForbidden is what a Resolver returns when the user may not read a
-// kind (a Kubernetes Forbidden status works too).
-var ErrForbidden = errors.New("forbidden")
+var (
+	// ErrForbidden is what a Resolver returns when the user may not read a
+	// kind (a Kubernetes Forbidden status works too).
+	ErrForbidden = errors.New("forbidden")
+	// ErrPending is its answer while it has not read what was asked, and
+	// ErrUnserved for a kind the cluster does not serve.
+	ErrPending  = errors.New("not read yet")
+	ErrUnserved = errors.New("the cluster does not serve this kind")
+)
 
 // Permissions reports whether the plugin declared verb on gvr (decision 5).
 type Permissions func(gvr, verb string) bool
@@ -502,8 +558,10 @@ func failedRead(err error, verb, gvr string) DataResult {
 		}
 	case errors.Is(err, ErrForbidden) || apierrors.IsForbidden(err) || apierrors.IsUnauthorized(err):
 		return DataResult{State: DataError, Error: fmt.Sprintf("Not permitted: %s on %s", verb, gvr)}
-	case errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded):
+	case errors.Is(err, ErrPending) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded):
 		return DataResult{State: DataPending}
+	case errors.Is(err, ErrUnserved):
+		return DataResult{State: DataUnavailable, Error: err.Error()}
 	}
 	return DataResult{State: DataError, Error: err.Error()}
 }
@@ -577,12 +635,27 @@ type Deps struct {
 	Input bool
 	// Data and Views name the sources and declared views it reads.
 	Data, Views []string
+	// Host names the fields of host it reads (Expr.Host). Whatever it reads,
+	// an evaluation depends on ReadOnly too (Model.ReadOnly, its actions).
+	Host []string
+}
+
+// ReadsHost tells whether the template reads field ("cluster.name",
+// "settings") of host, or a part of it.
+func (d Deps) ReadsHost(field string) bool {
+	group, _, _ := strings.Cut(field, ".")
+	for _, h := range d.Host {
+		if h == "" || h == field || h == group || strings.HasPrefix(h, field+".") {
+			return true
+		}
+	}
+	return false
 }
 
 // Deps lists what t reads.
 func (t *Template) Deps() Deps {
 	var d Deps
-	data, views := map[string]bool{}, map[string]bool{}
+	data, views, host := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, e := range t.Exprs {
 		for _, r := range e.Reads {
 			switch r {
@@ -598,13 +671,18 @@ func (t *Template) Deps() Deps {
 		for _, n := range e.Views {
 			views[n] = true
 		}
+		for _, n := range e.Host {
+			host[n] = true
+		}
 	}
 	if tick, ok := t.Raw["tick"].(string); ok {
 		d.Tick, _ = time.ParseDuration(tick)
 	}
-	if decl, ok := t.Raw["data"].(map[string]any); ok && data[""] {
-		for n := range decl {
-			data[n] = true
+	for kind, names := range map[string]map[string]bool{"data": data, "views": views} {
+		if decl, ok := t.Raw[kind].(map[string]any); ok && names[""] {
+			for n := range decl {
+				names[n] = true
+			}
 		}
 	}
 	delete(data, "")
@@ -615,7 +693,11 @@ func (t *Template) Deps() Deps {
 	for n := range views {
 		d.Views = append(d.Views, n)
 	}
+	for n := range host {
+		d.Host = append(d.Host, n)
+	}
 	sort.Strings(d.Data)
 	sort.Strings(d.Views)
+	sort.Strings(d.Host)
 	return d
 }

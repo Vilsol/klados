@@ -1,0 +1,327 @@
+package panel
+
+import (
+	"bytes"
+	"context"
+	"maps"
+	"reflect"
+	"sync/atomic"
+	"time"
+
+	"github.com/Vilsol/klados/internal/plugin/ui"
+	"github.com/Vilsol/klados/internal/realtime"
+)
+
+// An evaluation that ran out of time is tried again after lateRetry, then after
+// twice as long each time, whatever changes meanwhile. So a template that is
+// always late costs next to nothing, and one that a busy machine held up is
+// back soon.
+const (
+	lateRetry    = time.Second
+	maxLateRetry = time.Minute
+	// slowAfter such evaluations in a row the panel says that it is slow.
+	slowAfter = 3
+)
+
+// own is what one window adds to the inputs: the values of its form (task T27
+// sends them; the window, sort and search of a paged table are T14's).
+type own struct {
+	rev   uint32
+	input map[string]any
+}
+
+func (o *own) values() map[string]any {
+	if o == nil {
+		return nil
+	}
+	return o.input
+}
+
+// evaluation is the template drawn over a panel's inputs, for all windows that
+// add nothing to them, or for one with what it adds. It lives as long as they
+// do, so that what it keeps of the last one, strikes above all, outlives every
+// change. The goroutine of the inputs owns the fields below tablesOf.
+type evaluation struct {
+	in     *inputs
+	ctx    context.Context
+	cancel context.CancelFunc
+	// Under m.mu.
+	holders map[*handle]struct{}
+
+	own      atomic.Pointer[own] // nil for the windows that add nothing
+	state    atomic.Pointer[realtime.PanelState]
+	shown    atomic.Bool
+	tablesOf atomic.Pointer[map[string]ui.ViewTable]
+
+	// The evaluation its window had before, until it is adopted.
+	from *evaluation
+	// Which inputs it was last made with, rev 0 for none.
+	saw     uint64
+	sawOwn  *own
+	answers uint32            // the rev of the window's input that the state is for
+	tables  map[string]string // the views of its tables that it counts
+	uid     string
+	// The newest inputs; the last result for the object with uid, and what it
+	// was drawn from.
+	bindings *ui.Bindings
+	result   *ui.Result
+	drawn    *ui.Bindings
+	// The last model that could be drawn, and of which object it is.
+	model    []byte
+	modelUID string
+	strikes  int
+	late     int       // evaluations in a row that ran out of time
+	retry    time.Time // set after such a one
+	// What the manager keeps of the state now shown.
+	remembered *shownState
+}
+
+// newEvaluationLocked adds an evaluation to in. m.mu held.
+func (in *inputs) newEvaluationLocked(o *own) *evaluation {
+	e := &evaluation{in: in, holders: map[*handle]struct{}{}}
+	e.ctx, e.cancel = context.WithCancel(in.ctx)
+	e.own.Store(o)
+	e.state.Store(&realtime.PanelState{Revision: realtime.NextVersion(), Status: realtime.PanelLoading})
+	in.evals[e] = struct{}{}
+	in.m.panels++
+	return e
+}
+
+// showLocked follows whether some holder shows the panel. m.mu held.
+func (e *evaluation) showLocked() {
+	shown := false
+	for h := range e.holders {
+		shown = shown || !h.req.Host.Hidden
+	}
+	if e.shown.Swap(shown) != shown {
+		e.in.poke(changedWindow)
+	}
+}
+
+// adopt goes on from the evaluation that e's window had before.
+func (e *evaluation) adopt() {
+	if from := e.from; from != nil {
+		e.uid, e.model, e.modelUID, e.result, e.drawn = from.uid, from.model, from.modelUID, from.result, from.drawn
+		e.strikes, e.late, e.retry, e.tables = from.strikes, from.late, from.retry, from.tables
+		e.from = nil
+	}
+}
+
+// retire lets go of what e keeps, once no window has it: a state that is
+// remembered a while longer keeps e, to ask it whether it is open.
+func (e *evaluation) retire() {
+	e.in.m.shown.replace(e.remembered)
+	e.bindings, e.drawn, e.result, e.model, e.remembered, e.from, e.tables = nil, nil, nil, nil, nil, nil, nil
+	e.sawOwn = nil
+	e.own.Store(nil)
+	e.tablesOf.Store(nil)
+	last := *e.state.Load()
+	last.Model = nil
+	e.state.Store(&last)
+}
+
+// turnTo drops the result for another object than that with uid, "" for none.
+func (e *evaluation) turnTo(uid string) {
+	if e.uid == uid {
+		return
+	}
+	e.uid, e.result, e.drawn = uid, nil, nil
+	if uid != "" && uid != e.modelUID {
+		e.model = nil
+	}
+}
+
+// none makes s the state of a panel that has nothing to evaluate over.
+func (e *evaluation) none(s realtime.PanelState) {
+	e.bindings, e.result, e.drawn, e.saw = nil, nil, nil, 0
+	if o := e.own.Load(); o != nil {
+		s.InputRev = o.rev
+	}
+	e.publish(s)
+}
+
+// step evaluates the template if the inputs are others than the last time, and
+// returns when to try again after an evaluation that was late.
+func (e *evaluation) step() (retry time.Time) {
+	in, o := e.in, e.own.Load()
+	e.turnTo(in.uid)
+	if e.saw != in.rev || e.sawOwn != o || !e.retry.IsZero() {
+		// What changes does not hurry a template that was late.
+		if !time.Now().Before(e.retry) || in.askedFor(e) {
+			if !e.evaluate(o) {
+				return time.Time{}
+			}
+			in.trim()
+			if e.strikes >= maxStrikes {
+				in.m.switchOff(in.req, in.tmpl.File)
+			}
+		}
+	}
+	e.publish(e.show())
+	return e.retry
+}
+
+// evaluate evaluates the template over the inputs and what the window adds;
+// false when it was closed meanwhile.
+func (e *evaluation) evaluate(o *own) bool {
+	in, m := e.in, e.in.m
+	done, ok := m.takeTurn(e.ctx, in.req)
+	if !ok {
+		return false
+	}
+	defer done()
+	m.evaluations.Add(1)
+	in.last = time.Now()
+	e.saw, e.sawOwn = in.rev, o
+	shared, ok := in.bind(e)
+	b := *shared.b
+	b.Host.Now, b.Input = in.last, o.values()
+	var res *ui.Result
+	switch {
+	case shared.failed != nil:
+		res = &ui.Result{Status: ui.StatusError, Message: shared.failed.Error()}
+	case ok:
+		left := shared.left
+		m.compute(e.ctx, &left, func(ctx context.Context) { res = e.draw(ctx, &b, shared.declared) })
+	}
+	if e.ctx.Err() != nil {
+		return false
+	}
+	e.bindings = &b
+	if res == nil || res.Late {
+		e.wasLate()
+		return true
+	}
+	e.late, e.retry = 0, time.Time{}
+	if res.TooExpensive {
+		e.strikes++
+	} else {
+		e.strikes = 0
+	}
+	m.logFailures(in.req, res.Diagnostics)
+	e.result, e.drawn, e.answers = res, &b, 0
+	if o != nil {
+		e.answers = o.rev
+	}
+	e.tablesOf.Store(&res.Tables)
+	return true
+}
+
+func (e *evaluation) wasLate() {
+	now := time.Now()
+	if now.Before(e.retry) {
+		return // an action asked for the inputs meanwhile
+	}
+	e.retry = now.Add(min(lateRetry<<min(e.late, 10), maxLateRetry))
+	e.late++
+}
+
+// draw evaluates the template, with the sizes of the view tables it shows.
+func (e *evaluation) draw(ctx context.Context, b *ui.Bindings, declared map[string]bool) *ui.Result {
+	in := e.in
+	evaluate := func() *ui.Result {
+		if in.dialog != "" {
+			return ui.EvaluateDialog(ctx, in.tmpl, in.dialog, b)
+		}
+		return ui.Evaluate(ctx, in.tmpl, b)
+	}
+	b.Tables = in.counts.totals(e.tables)
+	res := evaluate()
+	if res.Late {
+		return res
+	}
+	now := maps.Clone(declared)
+	e.tables = map[string]string{}
+	for table, v := range res.Tables {
+		if v.Total {
+			if key := in.count(v.Query, now); key != "" {
+				e.tables[table] = key
+			}
+		}
+	}
+	// The model names the views; one that is open elsewhere has a size already.
+	if t := in.counts.totals(e.tables); res.Model != nil && !reflect.DeepEqual(t, b.Tables) {
+		b.Tables = t
+		res = evaluate()
+	}
+	return res
+}
+
+// show is the state for the last result.
+func (e *evaluation) show() realtime.PanelState {
+	s := realtime.PanelState{Status: realtime.PanelError, TargetUID: e.uid, InputRev: e.answers, Model: e.model}
+	switch r := e.result; {
+	case r == nil && e.late < slowAfter:
+		s.Status = realtime.PanelLoading
+	case r == nil:
+		s.Message = e.slow()
+	case r.Status == ui.StatusOK:
+		e.model, e.modelUID = r.JSON, e.uid
+		s.Status, s.Message, s.Model = realtime.PanelLive, e.behind(), e.model
+		if s.Message != "" {
+			s.Status = realtime.PanelStale
+		}
+	case r.Status == ui.StatusPending:
+		s.Status = realtime.PanelLoading
+	default:
+		s.Message = r.Message
+	}
+	return s
+}
+
+// slow is why the last evaluation came to nothing: it ran out of time.
+func (e *evaluation) slow() string {
+	if e.late < slowAfter {
+		return "klados is busy: this view is not up to date"
+	}
+	return "This view takes too long to draw (plugin " + e.in.req.Plugin + "). klados goes on trying, but not often."
+}
+
+// behind is why the model is of inputs older than they should be, or "".
+func (e *evaluation) behind() string {
+	if e.late > 0 {
+		return e.slow()
+	}
+	if e.in.trouble != "" && (e.in.object != nil || len(e.in.data) > 0 || len(e.in.counts.views) > 0) {
+		return e.in.trouble
+	}
+	if e.in.object != nil {
+		if st := e.in.object.st; st.State == realtime.StateError || st.State == realtime.StateDisconnected {
+			return "The cluster does not tell about changes of the object: " + st.Message
+		}
+	}
+	if since := e.in.output.StaleSince; e.in.output.State == ui.OutputStale && e.drawn.Host.Now.Sub(since) >= ui.StaleAfter {
+		return "The plugin is still computing its values for this object"
+	}
+	for _, r := range e.in.data {
+		if since := r.outdatedSince(); !since.IsZero() && e.drawn.Host.Now.Sub(since) >= ui.StaleAfter {
+			return "Some of the data is being read again"
+		}
+	}
+	return ""
+}
+
+// publish makes s the panel's state and tells the windows, if it is another.
+// An answer to a window's input is another, also when it changed nothing.
+func (e *evaluation) publish(s realtime.PanelState) {
+	old := e.state.Load()
+	same := bytes.Equal(old.Model, s.Model)
+	if same && s.Ended == nil && old.Status == s.Status && old.Message == s.Message && old.TargetUID == s.TargetUID && old.InputRev == s.InputRev {
+		return
+	}
+	if same {
+		s.Model = old.Model
+	}
+	s.Revision = realtime.NextVersion()
+	e.remember(s)
+	e.state.Store(&s)
+	e.in.m.mu.Lock()
+	notify := make([]func(), 0, len(e.holders))
+	for h := range e.holders {
+		notify = append(notify, h.notify)
+	}
+	e.in.m.mu.Unlock()
+	for _, fn := range notify {
+		fn()
+	}
+}

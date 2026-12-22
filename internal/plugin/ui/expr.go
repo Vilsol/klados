@@ -52,6 +52,9 @@ type Expr struct {
 	Data  []string `json:"data,omitempty"`
 	Lets  []string `json:"lets,omitempty"`
 	Views []string `json:"views,omitempty"`
+	// Host names the fields of host it reads, two levels deep ("now",
+	// "cluster.name"); "" means all of it.
+	Host []string `json:"host,omitempty"`
 }
 
 // envs is the template environment (celenv with the template limits).
