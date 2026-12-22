@@ -138,7 +138,7 @@ func (c *overlapConn) WriteMessage(_ int, _ []byte) error {
 
 func TestHandleConn_SerializesWrites(t *testing.T) {
 	s := newTestStreamer(&fakeProvider{conn: fakeConn()})
-	stream := &logStream{ctxName: "ctx1", ns: "ns", podName: "pod", cancel: func() {}, buf: make(chan frame, logBufSize)}
+	stream := &Stream{pod: Pod{"ctx1", "ns", "pod"}, opts: LogOptions{Container: "app"}, cancel: func() {}, buf: make(chan Piece, logBufSize)}
 	s.streams["id"] = stream
 
 	conn := &overlapConn{reads: make(chan []byte)}
@@ -151,7 +151,7 @@ func TestHandleConn_SerializesWrites(t *testing.T) {
 	go func() {
 		defer close(stream.buf)
 		for range 500 {
-			stream.buf <- frame{binaryMessage, []byte("line\n")}
+			stream.buf <- Piece{Data: []byte("line\n")}
 		}
 	}()
 
@@ -374,7 +374,7 @@ func (c *failingConn) WriteMessage(int, []byte) error {
 
 // assertStreamReleased waits until the stream's log requests are closed, its
 // readers have closed its buffer and it is gone from the streamer.
-func assertStreamReleased(t *testing.T, s *Streamer, id string, stream *logStream, open *atomic.Int32) {
+func assertStreamReleased(t *testing.T, s *Streamer, id string, stream *Stream, open *atomic.Int32) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for open.Load() != 0 {
@@ -402,7 +402,7 @@ func assertStreamReleased(t *testing.T, s *Streamer, id string, stream *logStrea
 	testza.AssertFalse(t, exists, "stream still registered")
 }
 
-func startEndless(t *testing.T, container string) (*Streamer, string, *logStream, *atomic.Int32) {
+func startEndless(t *testing.T, container string) (*Streamer, string, *Stream, *atomic.Int32) {
 	t.Helper()
 	open := &atomic.Int32{}
 	endless := logstest.Container{Chunks: [][]byte{[]byte("start\n")}, Endless: true, Open: open}
