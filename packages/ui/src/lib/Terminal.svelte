@@ -64,10 +64,20 @@
     // Shift+Insert. Those are left to the webview so its paste event reaches
     // xterm (which applies bracketed paste); when a webview does not paste on
     // them, the clipboard is read and pasted through xterm instead.
+    // Tab is the shell's too. After Ctrl+Shift+M it moves the focus, so that
+    // the keyboard can leave.
+    let tabLeaves = false
+    container.addEventListener('focusout', () => { tabLeaves = false })
     let pasted = false
     container.addEventListener('paste', () => { pasted = true }, { capture: true })
 
     term.attachCustomKeyEventHandler((e) => {
+      if (e.type === 'keydown' && e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'm') {
+        tabLeaves = !tabLeaves
+        e.preventDefault()
+        return false
+      }
+      if (tabLeaves && e.key === 'Tab') return false
       const isPaste = e.type === 'keydown' && !e.altKey && !e.metaKey && e.shiftKey &&
         ((e.ctrlKey && e.key.toLowerCase() === 'v') || (!e.ctrlKey && e.key === 'Insert'))
       if (isPaste) {

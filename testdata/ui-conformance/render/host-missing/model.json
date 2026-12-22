@@ -1,0 +1,43 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "host-missing",
+  "blocks": [
+    {
+      "t": "events",
+      "for": {
+        "gvr": "core.v1.pods",
+        "namespace": "shop",
+        "name": "gone"
+      },
+      "k": "0"
+    },
+    {
+      "t": "logs",
+      "pod": {
+        "gvr": "core.v1.pods",
+        "namespace": "shop",
+        "name": "gone"
+      },
+      "k": "1"
+    },
+    {
+      "t": "terminal",
+      "pod": {
+        "gvr": "core.v1.pods",
+        "namespace": "shop",
+        "name": "gone"
+      },
+      "k": "2"
+    },
+    {
+      "t": "yaml",
+      "for": {
+        "gvr": "core.v1.pods",
+        "namespace": "shop",
+        "name": "gone"
+      },
+      "k": "3"
+    }
+  ]
+}

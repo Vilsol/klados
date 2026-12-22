@@ -4,7 +4,7 @@
   import BlockView from "./Block.svelte";
   import Blocks from "./Blocks.svelte";
   import BlockValue from "./BlockValue.svelte";
-  import {type PanelHandlers, setPanel, setPlacement} from "./context";
+  import {type PanelHandlers, type PanelPlace, setPanel, setPlacement} from "./context";
   import FocusTooltip from "./FocusTooltip.svelte";
   import {type PanelScope, panelMemory} from "./memory";
   import {actionsBlock} from "./registry";
@@ -21,8 +21,9 @@
     now,
     level = 3,
     scope,
+    place,
     ...handlers
-  }: {model: PanelModel; plugin?: string; now?: number; level?: number; scope?: PanelScope} & PanelHandlers = $props();
+  }: {model: PanelModel; plugin?: string; now?: number; level?: number; scope?: PanelScope; place?: PanelPlace} & PanelHandlers = $props();
 
   let last: PanelModel | undefined;
   const shown = $derived.by(() => {
@@ -38,6 +39,9 @@
     },
     get now() {
       return now;
+    },
+    get place() {
+      return place;
     },
     get memory() {
       return memory;
@@ -72,7 +76,7 @@
   });
 </script>
 
-<div bind:this={root} class="plugin-ui @container/panel flex flex-col gap-4 min-w-0 w-full text-fg" data-plugin-ui>
+<div bind:this={root} class="plugin-ui @container/panel flex flex-col gap-4 min-w-0 min-h-full w-full text-fg" data-plugin-ui>
   {#if shown.blocks}
     <Blocks blocks={shown.blocks} />
   {:else if shown.value}

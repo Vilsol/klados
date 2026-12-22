@@ -1,0 +1,50 @@
+{
+  "place": {
+    "context": "host-yaml",
+    "access": "app",
+    "object": {
+      "gvr": "core.v1.configmaps",
+      "namespace": "shop",
+      "name": "app"
+    }
+  },
+  "objects": {
+    "core.v1.configmaps": [
+      {
+        "apiVersion": "v1",
+        "kind": "ConfigMap",
+        "metadata": {
+          "uid": "u-cm",
+          "name": "app",
+          "namespace": "shop",
+          "resourceVersion": "1",
+          "managedFields": [
+            {
+              "manager": "kubectl"
+            }
+          ]
+        },
+        "data": {
+          "app.yaml": "port: 8080\nhost: example.com\n",
+          "debug": "true"
+        }
+      }
+    ],
+    "core.v1.secrets": [
+      {
+        "apiVersion": "v1",
+        "kind": "Secret",
+        "metadata": {
+          "uid": "u-s",
+          "name": "db",
+          "namespace": "shop",
+          "resourceVersion": "1"
+        },
+        "type": "Opaque",
+        "data": {
+          "password": "aHVudGVyMg=="
+        }
+      }
+    ]
+  }
+}

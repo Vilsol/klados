@@ -164,6 +164,7 @@
       </button>
     {/if}
     <Combobox.Trigger
+      aria-label="Show the options"
       class="absolute end-1.5 top-1/2 -translate-y-1/2 text-muted"
       {disabled}
     >

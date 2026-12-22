@@ -1,2 +1,5 @@
 @import "../src/app.css";
 @source "../src/lib/plugins/ui";
+@source "../src/lib/components";
+@source "../src/lib/event";
+@source "../src/lib/realtime/components";

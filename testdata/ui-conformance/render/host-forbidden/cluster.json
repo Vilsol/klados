@@ -1,0 +1,13 @@
+{
+  "place": {
+    "context": "host-forbidden",
+    "access": "app",
+    "object": {
+      "gvr": "core.v1.pods",
+      "namespace": "shop",
+      "name": "web-1"
+    }
+  },
+  "state": "forbidden",
+  "objects": {}
+}

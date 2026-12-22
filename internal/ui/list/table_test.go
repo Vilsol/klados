@@ -286,6 +286,35 @@ func TestQueryChange(t *testing.T) {
 	testza.AssertEqual(t, 4, len(r.asked))
 }
 
+// Until a new filter is answered, an empty list still is what the one before
+// left: not "nothing there at all" for the moment after clearing a filter.
+func TestAnEmptyListIsDescribedByTheFilterItAnswers(t *testing.T) {
+	r := newRig(t, 100)
+	answer := func(recs []*realtime.Record) {
+		next := realtimetest.NewView()
+		r.table.SetSource(next)
+		r.view = next
+		r.set(recs)
+	}
+	all := r.recs
+	testza.AssertFalse(t, r.table.Filtered())
+
+	r.table.SetFilter("nothing")
+	r.poll()
+	testza.AssertFalse(t, r.table.Filtered())
+	answer(nil)
+	testza.AssertEqual(t, 0, r.table.Total())
+	testza.AssertTrue(t, r.table.Filtered())
+
+	r.table.SetFilter("")
+	r.poll()
+	testza.AssertEqual(t, 0, r.table.Total())
+	testza.AssertTrue(t, r.table.Filtered())
+	answer(all)
+	testza.AssertEqual(t, 100, r.table.Total())
+	testza.AssertFalse(t, r.table.Filtered())
+}
+
 // pendingSource answers for the old query for as long as it is pending.
 type pendingSource struct {
 	*realtimetest.View

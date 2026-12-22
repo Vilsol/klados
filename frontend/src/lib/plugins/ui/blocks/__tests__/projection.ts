@@ -17,6 +17,7 @@ export interface ProjectedNode {
   selected?: boolean;
   disabled?: boolean;
   busy?: boolean;
+  pressed?: boolean;
   /** Nothing draws this element yet. */
   missing?: string;
   children?: Projected[];
@@ -44,6 +45,7 @@ const ROLES = [
   "link",
   "list",
   "listitem",
+  "log",
   "meter",
   "note",
   "progressbar",
@@ -106,7 +108,7 @@ function compute(root: HTMLElement): Map<Element, Computed> {
   return found;
 }
 
-const STATES = ["checked", "expanded", "selected", "disabled", "busy"] as const;
+const STATES = ["checked", "expanded", "selected", "disabled", "busy", "pressed"] as const;
 
 function states(el: Element): Partial<ProjectedNode> {
   const out: Partial<ProjectedNode> = {};
@@ -177,6 +179,9 @@ export function project(root: HTMLElement): Projected[] {
 
   function nodes(el: Element): Projected[] {
     if (hidden(el)) {
+      return [];
+    }
+    if (el.hasAttribute("data-host-own")) {
       return [];
     }
     const missing = el.getAttribute("data-missing-element");

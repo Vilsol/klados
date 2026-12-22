@@ -1,8 +1,9 @@
 // Marks a block of readable text: clicking it gives it focus, app shortcuts
 // treat that focus as editor mode (data-focus-mode), and Ctrl/Cmd+A selects
 // the block's text rather than the whole page.
-export function textRegion(node: HTMLElement) {
-  if (!node.hasAttribute('tabindex')) node.tabIndex = -1
+// stop: Tab reaches the block, for one that scrolls.
+export function textRegion(node: HTMLElement, stop = false) {
+  if (!node.hasAttribute('tabindex')) node.tabIndex = stop ? 0 : -1
   node.dataset.focusMode = 'editor'
 
   const onKeydown = (e: KeyboardEvent) => {

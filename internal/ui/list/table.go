@@ -80,6 +80,7 @@ type Table struct {
 	swapped  bool // the source is a new one
 	answered bool // the source has answered the query
 	complete bool // it had all rows of the query once
+	filtered bool // the query it answered has a filter
 
 	shown, coming Status
 	comingAt      time.Time
@@ -174,8 +175,9 @@ func (t *Table) SetFilter(text string) {
 	}
 }
 
-// Filtered reports whether the filter leaves anything out.
-func (t *Table) Filtered() bool { return len(t.filter.Terms) > 0 }
+// Filtered reports whether the rows are what a filter left. Until the source
+// answers a new filter that is the one before.
+func (t *Table) Filtered() bool { return t.filtered }
 
 func (t *Table) ask() {
 	t.version++
@@ -360,6 +362,7 @@ func (t *Table) read() {
 			return
 		}
 		t.waiting, t.swapped, t.answered, t.complete = false, false, true, false
+		t.filtered = len(t.filter.Terms) > 0
 		t.top, t.easing = 0, false
 		t.sel.fromTop = true
 		t.setStatusNoted(status)

@@ -1,0 +1,25 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "host-owned",
+  "blocks": [
+    {
+      "t": "related",
+      "for": {
+        "gvr": "apps.v1.deployments",
+        "namespace": "shop",
+        "name": "web"
+      },
+      "k": "0"
+    },
+    {
+      "t": "metadata",
+      "for": {
+        "gvr": "apps.v1.deployments",
+        "namespace": "shop",
+        "name": "web"
+      },
+      "k": "1"
+    }
+  ]
+}

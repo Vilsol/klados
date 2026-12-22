@@ -1,0 +1,32 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "host-logs",
+  "blocks": [
+    {
+      "t": "logs",
+      "pod": {
+        "gvr": "core.v1.pods",
+        "namespace": "shop",
+        "name": "web-1"
+      },
+      "container": "app",
+      "follow": true,
+      "timestamps": true,
+      "tail": 500,
+      "k": "0"
+    },
+    {
+      "t": "logs",
+      "selector": {
+        "namespace": "shop",
+        "labels": {
+          "app": "web"
+        }
+      },
+      "follow": true,
+      "tail": 100,
+      "k": "1"
+    }
+  ]
+}

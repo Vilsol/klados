@@ -360,12 +360,12 @@ in-process client. Count: **55 H, 6 B, 4 X.**
 
 | # | Check (shortened) | Native |
 |---|---|---|
-| 1 | Pod list renders 100,000 pods | H |
-| 2 | Scrolling to the middle and the end shows real rows | H |
-| 3 | Sorting by name descending and by restarts | H |
-| 4 | Typing a filter narrows the rows | H |
-| 5 | Pods deleted and added at the source change the window | H |
-| 6 | The drawer follows its pod live and shows it gone | H |
+| 1 | Pod list renders 100,000 pods | H, **done** |
+| 2 | Scrolling to the middle and the end shows real rows | H, **done**: by the scroll bar, and by Home and End, which also select the row they go to |
+| 3 | Sorting by name descending and by restarts | H, **done** |
+| 4 | Typing a filter narrows the rows | H, **done** |
+| 5 | Pods deleted and added at the source change the window | H, **done** |
+| 6 | The drawer follows its pod live and shows it gone | H, **done**, otherwise on purpose: stage 1 has the YAML and no drawer, and text never changes under its reader. The row follows live; the YAML says "Changed since it was read" or "Deleted from the cluster", and is read again when asked |
 | 7 | The events tab and the namespace dropdown populate | H |
 | 8 | Select all, then bulk delete removes exactly the filtered pods | H |
 | 9 | Export downloads the filtered view | H (save path injected) |
@@ -862,7 +862,7 @@ safe on real clusters before the read-only guard moves (3.2).
 | N1.5 | **Done** (package comment of `widgets/list`; the shell of N1.7 wires it): rows on canvases instead of a tree of cells, anchored rows, column resize. `mise run native:bench` measures it. List widget into the product from the spike: sort, filter, keyboard, live rows | `internal/native/widgets/list/` | N1.4 |
 | N1.6 | **Done**, with folding, indent guides and word wrap, which stage 3 had (N3.2, N3.3), autoscroll while selecting (N3.5) and the copy button (N3.4). Editor core moved, widget in read-only mode, viewer of one object. Not moved yet: `completion.go`, `schema` and the demo's `objedit`; `diff` moved, because a refresh finds the reader's place with it | `internal/ui/editor/…`, `internal/ui/yamlview/`, `internal/native/widgets/editor/`, `internal/native/widgets/yamlview/`, `internal/native/look/` | N1.1 |
 | N1.7 | **Done.** Shell v0: cluster list, sidebar of kinds, list screen, object view with YAML, status bar; also a command palette, cluster and namespace pickers, back and forward, links to the owner and the namespace. `mise run native:bench` measures the whole window too. The mouse's back and forward buttons need a go-gui patch (`internal/native/patches`) | `internal/ui/shell/`, `internal/native/app/` | N1.3, N1.5, N1.6 |
-| N1.8 | Native check harness (8.4) and checks 1 to 6 | `internal/native/app/checks_test.go` | N1.7 |
+| N1.8 | **Done** (8.4). Native check harness and checks 1 to 6; also one session that uses everything the client has, writes to no cluster and leaves the files of the desktop app byte for byte as they were | `internal/native/app/user_test.go`, `checks_test.go`, `session_test.go` | N1.7 |
 | N1.9 | Nix `packages.native` with the library wrapper and fonts; start-up time measured | `flake.nix` | N1.7 |
 
 Parallel: N1.1 first; then N1.2 with N1.3, N1.4 with N1.5, and N1.6 (three
@@ -1043,7 +1043,7 @@ host substitutes its fallback.
 
 ### 8.4 Native checks, the equivalent of the browser checks
 
-A Go test harness, built in N1.8 [proposed]:
+A Go test harness [proposed; what N1.8 built is below]:
 
 - boots the services in process against the synthetic cluster, with the
   same specs the browser checks use (`pods=…,churn=…,ttfb_ms=…`), the twin
@@ -1057,6 +1057,45 @@ A Go test harness, built in N1.8 [proposed]:
 It runs in `mise run ci`, unlike the browser checks today. Its feasibility
 for a whole app (dialogs, overlays, several windows) is an assumption the
 shell spike should confirm.
+
+**As built in N1.8**, for whoever writes the next check:
+
+- A check is the steps of a `user` (`internal/native/app/user_test.go`):
+  `u.click("item", "prod")`, `u.types("/web")`, `u.press("Ctrl+K")`,
+  `u.reads("grid", "Pods", "10 items, Live")`. `start` opens the client over
+  `uitest.New`; what happens in a cluster is done to `uitest.Cluster`. Numbered
+  checks go to `checks_test.go`. The tests on `rig` stay for what is about the
+  app's own state.
+- A step with the mouse waits for its thing to be there once, in view, enabled
+  and with nothing over it; keys go to whatever has the keyboard (`u.isAt`
+  asks). Both go through the window's own dispatch. No step waits for time:
+  the clock of the window goes on 100 ms with each frame, so a toast is gone
+  after some frames. What uses `time.Now` or `time.AfterFunc` itself does not
+  follow that clock.
+- What the client draws on a canvas is not in the tree. A row of a list says
+  its cells in its description, and its place comes from the shape behind it;
+  YAML is read by copying it. A new canvas (terminal, logs) needs the like.
+- A step fails if anything on the way can be used and has no name. go-gui gives
+  none to a `gui.Button` with a `Label` (set `A11YLabel`; `look.Button` does),
+  to the buttons of its built-in confirm dialog and to the cross of a toast, so
+  dialogs and toasts are the client's own content, or go-gui is patched. The
+  options of its `Select` are plain text, without a role.
+- `user_window_test.go` tries what later stages need: modal dialogs (what is
+  behind one is out of reach), context menus with submenus, dropdowns, toasts,
+  a native save dialog (`desk` answers it) and a second window, each with a
+  `user` of its own. The window that `App.OpenWindow` asks for is taken from
+  `App.PendingOpen` and opened by the test: the loop of the toolkit that does
+  it in the product is not under test, nor are focus between windows, real
+  native dialogs, IME, or a window's place on the screen. The client has to
+  use `gui.App` before it can have a second window.
+- `rig.close` asserts that no cluster saw more than reads and access reviews
+  (`uitest.Cluster.Writes`). Stage 2 has to make that a choice of the test.
+- With the race detector the big cluster of checks 1 to 5 has 5,000 pods;
+  `native:test` runs them again without it over 100,000.
+- A failure leaves `bin/native-checks/<test>.png` and `.txt` (the
+  accessibility tree). The picture has text only where fonts are found: run
+  the test in `nix develop "path:$PWD/spikes/nativeui#gogui"`.
+- They run in `native:check`, a part of `mise run gate`, not in `ci`.
 
 ### 8.5 Performance budgets [proposed, from measured numbers]
 
@@ -1090,7 +1129,7 @@ Ranked by how likely they are times how much they would cost.
 | 6 | **Read-only bypass** by an in-process client | N2.1 and N2.2 before any native write; stage 1 is read-only |
 | 7 | **Two frontends grow apart** if serve keeps being developed | Decision 2 (1b) |
 | 8 | **Fonts**: no fontconfig, so missing glyphs or no text on systems without fonts in scanned directories | N8.5 |
-| 9 | **The native check harness** may not cope with dialogs, overlays and several windows in go-gui's test window | The shell spike; N1.8 early |
+| 9 | **The native check harness** may not cope with dialogs, overlays and several windows in go-gui's test window | **Retired by N1.8**: it does (8.4, with what it cannot show) |
 | 10 | **Two processes** (webview and native) sharing state files during the port | A separate session file (7.3); no simultaneous writes to `config.json` from two UIs [inferred: config writes are user actions, rare] |
 
 ---

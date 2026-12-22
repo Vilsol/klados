@@ -15,7 +15,7 @@ vi.mock("$lib/stores/capabilities.svelte.js", () => ({
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/appservice.js", () => ({
   BrowseManifestFile: vi.fn().mockResolvedValue("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: file-cm\n"),
-  LogFrontend: vi.fn(),
+  LogFrontend: vi.fn().mockResolvedValue(undefined),
   GetCapabilities: vi.fn().mockResolvedValue({nativeDialogs: true, osWindows: true, portForwarding: true, mode: "desktop"}),
 }));
 

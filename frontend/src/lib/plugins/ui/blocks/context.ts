@@ -8,10 +8,24 @@ export interface PanelHandlers extends ValueHandlers {
   onselecttab?: (k: string, id: string) => void;
 }
 
+/**
+ * Where the app opened the panel. Host blocks read this cluster and no other,
+ * whatever a model says; without a place they show nothing.
+ */
+export interface PanelPlace {
+  /** Context id. */
+  context: string;
+  /** The panel's own object; none on a page or in a widget. */
+  object?: {gvr: string; namespace?: string; name?: string};
+  /** The plugin's permissions, or "app" for klados' own templates. Without them only the panel's own object is shown. */
+  access?: "app" | {logs?: boolean; exec?: boolean; resources?: {group: string; version: string; resource: string; verbs: string[]}[]};
+}
+
 /** What every block of a panel can read besides its own model. */
 export interface PanelContext {
   /** The plugin's name, shown where one of its blocks failed. */
   readonly plugin: string | undefined;
+  readonly place: PanelPlace | undefined;
   /** A clock for the values; undefined for the shared one. */
   readonly now: number | undefined;
   readonly on: PanelHandlers;

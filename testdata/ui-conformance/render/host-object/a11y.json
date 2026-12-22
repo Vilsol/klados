@@ -1,0 +1,57 @@
+[
+  {"role":"region","name":"Pod","children":[
+    {"role":"heading","name":"Pod","level":3},
+    {"role":"region","name":"Metadata of web-1","children":[
+      "Owners",
+      {"role":"button","name":"ReplicaSet web-7c9","description":"ReplicaSet/shop/web-7c9"},
+      {"role":"button","name":"Deployment web","description":"Deployment/shop/web"},
+      {"role":"heading","name":"Labels","level":4},
+      {"role":"list","children":[
+        {"role":"listitem","children":[
+          "app=web"
+        ]},
+        {"role":"listitem","children":[
+          "app.kubernetes.io/part-of=a-shop-with-a-long-name-that-does-not-fit-everywhere"
+        ]}
+      ]},
+      {"role":"heading","name":"Annotations","level":4},
+      {"role":"table","children":[
+        {"role":"row","children":[
+          {"role":"cell","children":[
+            "example.com/note"
+          ]},
+          {"role":"cell","children":[
+            "short"
+          ]}
+        ]},
+        {"role":"row","children":[
+          {"role":"cell","children":[
+            "example.com/long"
+          ]},
+          {"role":"cell","children":[
+            "word word word word word word word word word word word word word word word word word word word word word word word word …",
+            {"role":"button","name":"expand","expanded":false}
+          ]}
+        ]}
+      ]},
+      {"role":"heading","name":"Finalizers","level":4},
+      {"role":"list","children":[
+        {"role":"listitem","children":[
+          "example.com/drain"
+        ]}
+      ]}
+    ]},
+    {"role":"region","name":"Related to web-1","children":[
+      "Owners",
+      {"role":"button","name":"ReplicaSet web-7c9","description":"ReplicaSet/shop/web-7c9"},
+      {"role":"button","name":"Deployment web","description":"Deployment/shop/web"},
+      "No known child kinds for this resource."
+    ]}
+  ]},
+  {"role":"region","name":"YAML of web-1","children":[
+    {"role":"group","name":"Code (yaml)","children":[
+      {"role":"code","name":"apiVersion: v1\nkind: Pod\nmetadata:\n  annotations:\n    example.com/long: \"word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word \"\n    example.com/note: short\n  finalizers:\n    - example.com/drain\n  labels:\n    app: web\n    app.kubernetes.io/part-of: a-shop-with-a-long-name-that-does-not-fit-everywhere\n  name: web-1\n  namespace: shop\n  ownerReferences:\n    - apiVersion: apps/v1\n      controller: true\n      kind: ReplicaSet\n      name: web-7c9\n      uid: u-rs\n  resourceVersion: \"1\"\n  uid: u-web-1\nspec:\n  containers:\n    - image: shop/web:1.4\n      name: app\n    - image: envoy:1.32\n      name: proxy\n  nodeName: worker-1\nstatus:\n  containerStatuses:"}
+    ]},
+    {"role":"button","name":"Show all 41 lines"}
+  ]}
+]

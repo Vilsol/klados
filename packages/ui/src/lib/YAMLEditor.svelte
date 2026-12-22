@@ -87,12 +87,21 @@
   // yamlContent tracks both obj (live updates) and hideManagedFields (toggle)
   const yamlContent = $derived(makeYaml(current))
 
+  /** Only what differs, so that the scroll place and a selection elsewhere stay. */
+  function changed(from: string, to: string) {
+    let head = 0
+    while (head < from.length && head < to.length && from[head] === to[head]) head++
+    let tail = 0
+    while (tail < Math.min(from.length, to.length) - head && from[from.length - 1 - tail] === to[to.length - 1 - tail]) tail++
+    return { from: head, to: from.length - tail, insert: to.slice(head, to.length - tail) }
+  }
+
   // Sync editor document whenever yamlContent changes.
   // yamlContent is read unconditionally so it's always tracked — the dispatch
   // only fires after onMount has set view.
   $effect(() => {
     const content = yamlContent
-    if (!editing && view) view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: content } })
+    if (!editing && view) view.dispatch({ changes: changed(view.state.doc.toString(), content) })
   })
 
   $effect(() => {
@@ -136,7 +145,10 @@
     const extensions = [
       ...baseExtensions(schema ?? null),
       EditorView.editable.of(!readonly),
-      ...(readonly ? [EditorView.contentAttributes.of({ tabindex: '-1' })] : []),
+      EditorView.contentAttributes.of({
+        'aria-label': `YAML of ${name}`,
+        ...(readonly ? { tabindex: '0', 'aria-readonly': 'true' } : { 'aria-description': 'Escape, then Tab, leaves the editor' }),
+      }),
     ]
     // Create new editor before destroying old one so a failed init leaves content intact
     try {

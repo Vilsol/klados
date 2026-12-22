@@ -16,6 +16,7 @@
     ctxName,
     namespace,
     clusterGone = false,
+    options = new LogOptions({follow: true, tailLines: 200, timestamps: false}),
   }: {
     obj: Record<string, KubernetesResource>;
     ctxName: string;
@@ -23,6 +24,7 @@
     name: string;
     /** The context left the list: no stream is started on it. */
     clusterGone?: boolean;
+    options?: LogOptions;
   } = $props();
 
   const store = new AggregateLogStore();
@@ -86,6 +88,9 @@
     try {
       const pods = await ListResources(ctxName, "core.v1.pods", namespace);
       const selector: Record<string, string> = obj.spec?.selector?.matchLabels ?? {};
+      if (closed) {
+        return;
+      }
       const matched = (pods ?? []).filter((pod: KubernetesResource) =>
         Object.entries(selector).every(([k, v]) => pod.metadata?.labels?.[k] === v),
       );
@@ -104,16 +109,11 @@
         }
 
         // biome-ignore lint/performance/noAwaitInLoops: streams must start sequentially to track IDs per pod
-        const id = await StartLogStream(
-          ctxName,
-          namespace,
-          podName,
-          new LogOptions({
-            follow: true,
-            tailLines: 200,
-            timestamps: false,
-          }),
-        );
+        const id = await StartLogStream(ctxName, namespace, podName, options);
+        if (closed) {
+          StopLogStream(id);
+          return;
+        }
         streamIds.push(id);
 
         const ws = new WebSocket(streamingStore.logStreamUrl(id));
@@ -160,6 +160,7 @@
   }
 
   let started = false;
+  let closed = false;
   $effect(() => {
     if (streamingStore.config && !clusterGone && !started) {
       started = true;
@@ -168,6 +169,7 @@
   });
 
   onDestroy(() => {
+    closed = true;
     for (const id of streamIds) {
       StopLogStream(id);
     }

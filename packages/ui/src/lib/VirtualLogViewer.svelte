@@ -475,7 +475,8 @@
       bind:value={searchQuery}
       onkeydown={onSearchKey}
       placeholder="Search…"
-      class="flex-1 min-w-0 text-xs bg-surface-hover border rounded px-2 py-1 focus:outline-none {regexInvalid ? 'border-destructive focus:border-destructive' : 'border-border focus:border-accent'}"
+      aria-label="Search the log"
+      class="flex-1 min-w-32 text-xs bg-surface-hover border rounded px-2 py-1 focus:outline-none {regexInvalid ? 'border-destructive focus:border-destructive' : 'border-border focus:border-accent'}"
     />
     <button
       onclick={() => (caseSensitive = !caseSensitive)}
@@ -524,8 +525,11 @@
     onscroll={onScroll}
     onwheel={onWheel}
     oncopy={onCopy}
-    use:textRegion
-    class="flex-1 overflow-y-auto overflow-x-auto bg-[#1a1a1a] font-mono relative scrollbar-on-dark focus:outline-none"
+    use:textRegion={true}
+    role="log"
+    aria-live="off"
+    aria-label="Log lines"
+    class="dark text-fg flex-1 overflow-y-auto overflow-x-auto bg-[#1a1a1a] font-mono relative scrollbar-on-dark focus:outline-none"
     style:font-size="{fontSize}px"
     class:overflow-x-hidden={wrap}
   >
@@ -658,6 +662,6 @@
   :global(.hl-num) { color: #d19a66; }
   :global(.hl-b)   { color: #c678dd; }
   :global(.hl-n)   { color: #c678dd; }
-  :global(.hl-p)   { color: #5c6370; }
+  :global(.hl-p)   { color: #8b93a1; }
 
 </style>

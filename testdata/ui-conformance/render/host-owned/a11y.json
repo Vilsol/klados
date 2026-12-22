@@ -1,0 +1,20 @@
+[
+  {"role":"region","name":"Related to web","children":[
+    {"role":"heading","name":"apps.v1.replicasets (1)","level":3},
+    {"role":"list","children":[
+      {"role":"listitem","children":[
+        {"role":"button","name":"shop/web-7c9"}
+      ]}
+    ]}
+  ]},
+  {"role":"region","name":"Metadata of web","children":[
+    {"role":"heading","name":"Labels","level":3},
+    {"role":"list","children":[
+      {"role":"listitem","children":[
+        "app=web"
+      ]}
+    ]},
+    {"role":"heading","name":"Annotations","level":3},
+    "No annotations."
+  ]}
+]

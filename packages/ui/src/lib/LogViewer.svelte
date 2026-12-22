@@ -5,13 +5,15 @@
 
   interface StreamingConfig { port: number; token: string; origin?: string }
 
-  let { streamID, streamingConfig, showTimestamps = false, scrollToTopOnLoad = false, fontSize = 13, maxLines = MAX_LOG_LINES }: {
+  let { streamID, streamingConfig, showTimestamps = false, scrollToTopOnLoad = false, fontSize = 13, maxLines = MAX_LOG_LINES, onended }: {
     streamID: string
     streamingConfig: StreamingConfig
     showTimestamps?: boolean
     scrollToTopOnLoad?: boolean
     fontSize?: number
     maxLines?: number
+    /** The stream is over: its end, or its socket was lost. */
+    onended?: () => void
   } = $props()
 
   let lines: string[] = $state([])
@@ -120,6 +122,7 @@
         if (rest) ingestChunk(rest)
         eofReached = true
         setReady()
+        onended?.()
         return
       }
       if (msg.type === 'error') { lines.push(`[error: ${msg.message}]`); setReady(); return }
@@ -131,7 +134,7 @@
         if (!msg.has_more) eofHistory = true
       }
     }
-    socket.onerror = () => { lines.push('[connection error]'); setReady() }
+    socket.onerror = () => { lines.push('[connection error]'); setReady(); onended?.() }
 
     return () => {
       ws = null
