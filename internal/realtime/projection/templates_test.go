@@ -244,3 +244,26 @@ func TestGovernorSwitchesOffCostlyTemplateCells(t *testing.T) {
 	realtimetest.Eventually(t, "costliest switched off", func() bool { return !p.Columns(gvr).Has(realtime.CELCellID(costly)) })
 	testza.AssertTrue(t, p.Columns(gvr).Has("cel:spec.n + 1"))
 }
+
+// A plugin that spends the budget of a whole window on a few objects is
+// switched off then: what its calls handle counts, not only their steps.
+func TestGovernorDoesNotWaitForAFullWindow(t *testing.T) {
+	p, tm := newTemplated()
+	costly := "metadata.annotations.big.lowerAscii().size() + spec.n"
+	tm.set("costly#1", costly)
+	tm.set("cheap#1", "spec.n + 1")
+	p.Invalidate(gvr)
+	objects := 0
+	for ; objects < 256 && !p.SwitchedOff(gvr, "costly"); objects++ {
+		o := pod(fmt.Sprint(objects), 1)
+		o.SetAnnotations(map[string]string{"big": strings.Repeat("a", 60_000)})
+		cols := p.Columns(gvr)
+		cells := p.Project("c", gvr, cols, o, nil)
+		if cols.Has(realtime.CELCellID(costly)) {
+			testza.AssertEqual(t, int64(60_001), cellOf(cols, cells, "cel:"+costly).Int())
+		}
+	}
+	realtimetest.Eventually(t, "costly switched off", func() bool { return !p.Columns(gvr).Has(realtime.CELCellID(costly)) })
+	testza.AssertTrue(t, p.Columns(gvr).Has("cel:spec.n + 1"))
+	testza.AssertTrue(t, objects < 256, objects)
+}

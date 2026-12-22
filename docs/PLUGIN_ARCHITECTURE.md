@@ -487,9 +487,10 @@ There is no fallback: if the Session does not offer "object_stream" (an older se
 ```
 1. Scan $XDG_DATA_HOME/klados/plugins for manifest.json files
 2. Validate the manifest against manifest.v1.json; check minHostVersion
-3. Load and validate descriptors and list column expressions
-4. Register sidebar entries, tabs, commands, columns and the other slots
-5. Skip the rest for plugins the user disabled: no guest code runs for them
+3. List a plugin the user disabled, and stop there: none of its other files
+   is read, no template is compiled and no guest code runs
+4. Load and validate descriptors, list column expressions and UI templates
+5. Register sidebar entries, tabs, commands, columns and the other slots
 6. If extensions.enrichers is declared: compile and instantiate the Wasm module
    a. Configure WASI from permissions.wasi
    b. Register the host API methods the permissions grant
@@ -498,6 +499,8 @@ There is no fallback: if the Session does not offer "object_stream" (an older se
 7. Register the enricher for each listed GVR the plugin may get
 8. Invalidate the realtime column sets of the plugin's GVRs; notify the frontend
 ```
+
+When klados starts, the plugins load side by side, and the start waits at most 5 s for them. They are registered one after the other, in the order of their directories, and their Wasm modules (step 6) start beside each other, so one that compiles slowly or hangs in `plugin_init` holds up no other. A plugin whose files take more than 2 s (step 4) is listed as "still loading" and is registered when it is done. One that was disabled, reloaded or uninstalled while it loaded or started stays that way: what its load comes to is dropped, and the module's initialisation is stopped. Every plugin that becomes active, or fails, after the start is announced (`plugins:loaded`). Quitting waits for none of this, nor for a reload, install or enable in progress: those end with "klados is quitting".
 
 ### Compilation Cache
 
@@ -517,7 +520,7 @@ Quitting the app does not wait on guests: storage is flushed, every call in prog
 
 ### Hot Reload
 
-File system changes in a plugin's directory trigger a debounced (200ms) reload. Reloading is always the full unload then load above, never a partial swap; lifecycle operations of all plugins are serialised. A manual reload from the plugin management page does the same.
+File system changes in a plugin's directory trigger a debounced (200ms) reload. Reloading is always the full unload then load above, never a partial swap; lifecycle operations of all plugins are serialised. A manual reload from the plugin management page does the same. A disabled plugin is neither watched nor reloaded; enabling it loads it.
 
 ### Lifecycle Events
 

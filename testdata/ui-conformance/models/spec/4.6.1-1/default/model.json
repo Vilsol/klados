@@ -14,19 +14,58 @@
           "id": "name",
           "label": "Name",
           "align": "start",
-          "width": "auto"
+          "width": "auto",
+          "sortable": true,
+          "cell": {
+            "t": "text",
+            "main": "text",
+            "parts": {
+              "text": "cel:metadata.name"
+            },
+            "options": {
+              "empty": "—",
+              "maxLines": 1
+            }
+          },
+          "sort": "cel:metadata.name"
         },
         {
           "id": "ready",
           "label": "Ready",
           "align": "start",
-          "width": "auto"
+          "width": "auto",
+          "sortable": true,
+          "cell": {
+            "t": "badge",
+            "main": "badge",
+            "parts": {
+              "badge": "cel:conditionStatus(self, 'Ready')",
+              "tone": "cel:toneOf(conditionStatus(self, 'Ready'))"
+            },
+            "options": {
+              "empty": "—",
+              "variant": "pill"
+            }
+          },
+          "sort": "cel:conditionStatus(self, 'Ready')"
         },
         {
           "id": "taints",
           "label": "Taints",
           "align": "end",
-          "width": "auto"
+          "width": "auto",
+          "sortable": true,
+          "cell": {
+            "t": "number",
+            "main": "number",
+            "parts": {
+              "number": "cel:size(spec.?taints.orValue([]))"
+            },
+            "options": {
+              "empty": "—"
+            }
+          },
+          "sort": "cel:size(spec.?taints.orValue([]))"
         }
       ],
       "view": {
@@ -34,6 +73,7 @@
           "columnIds": [
             "cel:metadata.name",
             "cel:conditionStatus(self, 'Ready')",
+            "cel:toneOf(conditionStatus(self, 'Ready'))",
             "cel:size(spec.?taints.orValue([]))"
           ],
           "context": "k0a1b2c3d4e",
@@ -42,6 +82,7 @@
         "columnIds": [
           "cel:metadata.name",
           "cel:conditionStatus(self, 'Ready')",
+          "cel:toneOf(conditionStatus(self, 'Ready'))",
           "cel:size(spec.?taints.orValue([]))"
         ]
       },

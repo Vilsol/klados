@@ -64,6 +64,41 @@ func sortProblems(ps []Problem) {
 	})
 }
 
+// maxProblemText bounds the message and the fix of a problem, which may
+// quote the author's text.
+const maxProblemText = 500
+
+// capProblems keeps the first MaxFileProblems of each file, which one
+// mistake or a hostile file can exceed without end: they are logged and sent
+// to the plugin page. ps is sorted.
+func capProblems(ps []Problem) []Problem {
+	out := ps[:0:0]
+	for i := 0; i < len(ps); {
+		if len(out) >= MaxProblems {
+			return append(out, Problem{File: ps[i].File, Message: fmt.Sprintf("%d more problems, here and in the files after it, are not listed", len(ps)-i), Fix: "fix the first ones and load the plugin again", Severity: SeverityWarning, Pass: ps[i].Pass})
+		}
+		j := i
+		for j < len(ps) && ps[j].File == ps[i].File {
+			j++
+		}
+		for _, p := range ps[i:min(j, i+MaxFileProblems)] {
+			p.Message, p.Fix, p.Path = cutString(p.Message, maxProblemText), cutString(p.Fix, maxProblemText), cutString(p.Path, maxProblemText)
+			out = append(out, p)
+		}
+		if more := j - i - MaxFileProblems; more > 0 {
+			sev := SeverityWarning
+			for _, p := range ps[i+MaxFileProblems : j] {
+				if p.Severity == SeverityError {
+					sev = SeverityError
+				}
+			}
+			out = append(out, Problem{File: ps[i].File, Message: fmt.Sprintf("%d more problems are not listed", more), Fix: "fix the first ones and load the plugin again", Severity: sev, Pass: ps[j-1].Pass})
+		}
+		i = j
+	}
+	return out
+}
+
 // Format lists problems grouped by file, as section 5.8 of
 // docs/PLUGIN_UI.md shows them.
 func Format(ps []Problem) string {

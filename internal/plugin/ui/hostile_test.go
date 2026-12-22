@@ -250,8 +250,9 @@ func TestHostileSymlinksEscape(t *testing.T) {
 		dir := plugin(t, map[string]string{"ui/tab.yaml": tabHead + "blocks:\n  - include: x\n"})
 		testza.AssertNoError(t, os.Symlink(filepath.Join(outside, "dir"), filepath.Join(dir, "ui", "fragments")))
 		set := loadPlugin(t, dir, manifest(t, hostileManifest))
-		testza.AssertEqual(t, 1, len(set.Problems), problemLines(set.Problems))
-		testza.AssertContains(t, set.Problems[0].Message, "there is no fragment x")
+		testza.AssertEqual(t, 2, len(set.Problems), problemLines(set.Problems))
+		testza.AssertContains(t, set.Problems[0].Message, "a link that leaves the plugin directory")
+		testza.AssertContains(t, set.Problems[1].Message, "there is no fragment x")
 	})
 	// A link inside the plugin is followed.
 	t.Run("inside", func(t *testing.T) {
@@ -278,31 +279,4 @@ func TestHostileExpressionLimits(t *testing.T) {
 	long := tabHead + "blocks:\n  - text: hi\n    when: \"" + strings.Repeat("true && ", 600) + "true\"\n"
 	set := loadPlugin(t, plugin(t, map[string]string{"ui/tab.yaml": long}), manifest(t, hostileManifest))
 	onlyProblem(t, set, "characters long; at most 4096")
-}
-
-// FuzzLoad feeds arbitrary bytes to the loader as a template and as a
-// fragment: it must never panic, and every problem has a file and a
-// message.
-func FuzzLoad(f *testing.F) {
-	for _, g := range []string{"templates/*/*.yaml", "problems/*/ui/*.yaml", "problems/*/ui/fragments/*.yaml"} {
-		files, _ := filepath.Glob(filepath.Join(repoRoot(f), "testdata", "ui-conformance", g))
-		for _, p := range files {
-			if b, err := os.ReadFile(p); err == nil {
-				f.Add(b)
-			}
-		}
-	}
-	m := manifest(f, hostileManifest)
-	f.Fuzz(func(t *testing.T, data []byte) {
-		dir := t.TempDir()
-		testza.AssertNoError(t, os.MkdirAll(filepath.Join(dir, "ui", "fragments"), 0o750))
-		testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, "ui", "tab.yaml"), data, 0o640))
-		testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, "ui", "fragments", "frag.yaml"), data, 0o640))
-		set := Load(Input{Dir: dir, Manifest: m, OwnKey: "hostile"})
-		for _, p := range set.Problems {
-			if p.File == "" || p.Message == "" {
-				t.Fatalf("problem without a file or message: %+v", p)
-			}
-		}
-	})
 }

@@ -41,6 +41,16 @@ type evalLog struct {
 	once  *logOnce
 	stats *realtime.ProjectStats
 	obj   *unstructured.Unstructured
+	// whole is the object without plugin output, once a cell asked for it.
+	whole map[string]any
+}
+
+// self is obj, which one evalLog sees one of, without plugin output.
+func (l *evalLog) self(obj map[string]any) map[string]any {
+	if l.whole == nil {
+		l.whole = withoutPlugins(obj)
+	}
+	return l.whole
 }
 
 func (l *evalLog) log(e *evaluator, kind uint32, msg string) {

@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
@@ -202,4 +205,29 @@ func TestLoaderAcceptsPluginUIManifest(t *testing.T) {
 	testza.AssertEqual(t, StatusActive, p.Status)
 	testza.AssertLen(t, reg.GetDetailTabs(), 0)
 	testza.AssertLen(t, reg.GetSidebarEntries(), 0)
+}
+
+// Checking the types of an expression takes time in the square of its
+// length, and the Projector compiles list columns while other lists wait.
+func TestColumnsThatTakeLongToCompileAreRefused(t *testing.T) {
+	loader, dir := makeLoader(t)
+	load := func(name string, exprs ...string) error {
+		m := validManifest()
+		m["name"] = name
+		var cols []any
+		for i, e := range exprs {
+			cols = append(cols, map[string]any{"gvr": "core.v1.pods", "id": fmt.Sprintf("c%d", i), "label": "C", "component": "C", "expr": e})
+		}
+		m["extensions"] = map[string]any{"listColumns": cols}
+		_, err := loader.LoadPlugin(writeManifest(t, dir, name, m))
+		return err
+	}
+	comparisons := func(n int) string {
+		return "[" + strings.TrimSuffix(strings.Repeat("spec.a == 'x',", n), ",") + "].size()"
+	}
+	testza.AssertNoError(t, load("honest", slices.Repeat([]string{"has(spec.a) && spec.a == 'x' ? 'yes' : 'no'"}, 200)...))
+	testza.AssertNoError(t, load("long", comparisons(2_000)))
+	err := load("hostile", slices.Repeat([]string{comparisons(2_000)}, 20)...)
+	testza.AssertNotNil(t, err)
+	testza.AssertContains(t, err.Error(), "too long to compile")
 }

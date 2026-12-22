@@ -54,19 +54,13 @@ func newTestPluginService(t *testing.T) (*PluginService, *config.Config) {
 
 	appSvc := NewAppService(cfg, nil, context.Background(), nil, nil)
 
-	svc := &PluginService{
-		appService:  appSvc,
-		resourceSvc: resourceSvc,
-		loader:      loader,
-		registry:    plugin.NewRegistry(context.Background()),
-		pluginDirs:  make(map[string]string),
-		pluginPerms: make(map[string]plugin.PermissionSet),
-		storages:    make(map[string]*plugin.PluginStorage),
-		runtimes:    make(map[string]*plugin.WasmRuntime),
-		enrichment:  plugin.NewEnrichment(context.Background()),
-		pluginsDir:  pluginsDir,
-		ctx:         context.Background(),
-	}
+	svc := NewPluginService(appSvc, resourceSvc)
+	svc.loader = loader
+	svc.registry = plugin.NewRegistry(context.Background())
+	svc.pluginsDir = pluginsDir
+	svc.ctx = context.Background()
+	// Startup returns with every plugin loaded, however slow the machine.
+	svc.startupWait, svc.loadWait = time.Hour, time.Hour
 	return svc, cfg
 }
 

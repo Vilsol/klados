@@ -1,6 +1,7 @@
 package celenv
 
 import (
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -11,11 +12,51 @@ import (
 	apiservercel "k8s.io/apiserver/pkg/cel"
 )
 
+const (
+	// maxQuantityExponent and maxQuantityLength bound what is handed to
+	// Kubernetes' parser: for 1e30000000 it works out a number of thirty
+	// million digits, and for some larger exponents it does not end.
+	maxQuantityExponent = 100
+	maxQuantityLength   = 256
+)
+
+func checkQuantity(s string) error {
+	s = strings.TrimSpace(s)
+	if len(s) > maxQuantityLength {
+		return fmt.Errorf("a quantity of %d characters is too long", len(s))
+	}
+	i := strings.IndexAny(s, "eE")
+	if i < 0 {
+		return nil
+	}
+	exp := strings.TrimLeft(strings.TrimLeft(s[i+1:], "+-"), "0")
+	if exp == "" || exp[0] < '0' || exp[0] > '9' {
+		return nil // E and Ei are suffixes
+	}
+	if n, err := strconv.Atoi(exp); err != nil || n > maxQuantityExponent {
+		return fmt.Errorf("the exponent of %s is out of range", strconv.Quote(truncateRunes(s, 40)))
+	}
+	return nil
+}
+
+// ParseQuantity reads a Kubernetes quantity ("250m", "1.5Gi"), surrounding
+// space allowed, in bounded time: plugin and cluster data is no trusted
+// input for resource.ParseQuantity.
+func ParseQuantity(s string) (resource.Quantity, error) {
+	if err := checkQuantity(s); err != nil {
+		return resource.Quantity{}, err
+	}
+	return resource.ParseQuantity(strings.TrimSpace(s))
+}
+
 // readQuantity reads a quantity string ("250m", "1.5Gi"), a number, or a
 // Kubernetes quantity value (quantity('1Gi')).
 func readQuantity(name string, v ref.Val) (resource.Quantity, ref.Val) {
 	switch v := unopt(v).(type) {
 	case types.String:
+		if err := checkQuantity(string(v)); err != nil {
+			return resource.Quantity{}, errorf("%s: %v", name, err)
+		}
 		q, err := resource.ParseQuantity(strings.TrimSpace(string(v)))
 		if err != nil {
 			return q, errorf("%s: %s is no quantity", name, describe(v))
