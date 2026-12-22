@@ -10,6 +10,7 @@ import (
 
 	"github.com/MarvinJWendt/testza"
 
+	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/realtimetest"
 )
@@ -147,5 +148,35 @@ func TestMoreAndTexts(t *testing.T) {
 		p, ok := w.m.Shown(one.Current().Revision)
 		testza.AssertTrue(t, ok)
 		testza.AssertEqual(t, map[string]string{"1": long}, p.Texts)
+	})
+}
+
+// BenchmarkSift is one pass over all bindings of a large cluster, and the next one
+// after one of them changed.
+func BenchmarkSift(b *testing.B) {
+	w := newWorld(b)
+	defer w.m.Close()
+	w.install("test-plugin", map[string]string{"t": filterTab})
+	p, _ := w.Plugin("test-plugin")
+	reqs := ui.Sources(b.Context(), p.UI.Template("detailTab", "t"), &ui.Bindings{Object: map[string]any{"metadata": map[string]any{"name": "web"}}})
+	sets := w.views.View("apps.v1.deployments")
+	many := make([]*realtime.Record, maxSifted)
+	for i := range many {
+		many[i] = ownedBy(fmt.Sprintf("d%05d", i), 1, "db", "cache")
+	}
+	sets.Set(many...)
+	fresh := func() *sift { return &sift{m: w.m, req: tab("t", "web"), view: sets, q: reqs[0].List} }
+	b.Run("all", func(b *testing.B) {
+		for b.Loop() {
+			fresh().pass(b.Context())
+		}
+	})
+	b.Run("one changed", func(b *testing.B) {
+		s := fresh()
+		s.pass(b.Context())
+		for b.Loop() {
+			s.known["uid-d00007"] = verdict{}
+			s.pass(b.Context())
+		}
 	})
 }
