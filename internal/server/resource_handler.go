@@ -82,7 +82,7 @@ func (h *ResourceHandler) DeleteResource(ctx context.Context, req *kladosv1.Reso
 
 func (h *ResourceHandler) ForceDeleteResource(ctx context.Context, req *kladosv1.ResourceRefRequest) (*kladosv1.EmptyResponse, error) {
 	m := req
-	return apiEmpty(h.svc.ForceDeleteResource(m.GetContext(), m.GetGvr(), m.GetNamespace(), m.GetName()))
+	return apiEmpty(h.svc.For(ctx).ForceDeleteResource(m.GetContext(), m.GetGvr(), m.GetNamespace(), m.GetName()))
 }
 
 func (h *ResourceHandler) CreateResource(ctx context.Context, req *kladosv1.MutateResourceRequest) (*kladosv1.JsonResponse, error) {

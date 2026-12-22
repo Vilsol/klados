@@ -45,13 +45,6 @@ var localProcedures = map[string]bool{
 	kladosv1connect.MetricsServiceSetPrometheusEndpointProcedure: true,
 }
 
-// unmarkedWrites do not use their RPC's context for their calls, so what
-// became of those is not known (cluster.Request.Unmarked).
-var unmarkedWrites = map[string]bool{
-	kladosv1connect.DrainServiceCordonNodeProcedure:   true,
-	kladosv1connect.DrainServiceUncordonNodeProcedure: true,
-}
-
 // availabilityInterceptor serves the RPCs that name a context through
 // cluster.Manager.Serve, so that a cluster that is down never holds up the
 // browser. A browser opens six connections to an HTTP/1.1 origin, and each
@@ -78,10 +71,9 @@ func availabilityInterceptor(app *services.AppService) connect.ServerInterceptor
 			}
 			call := &servedStream{ServerStream: stream, request: msg}
 			return unavailableError(app.ClusterManager().Serve(ctx, cluster.Request{
-				Context:  msg.ProtoReflect().Get(field).String(),
-				Write:    writeAction(spec.Procedure),
-				Unmarked: unmarkedWrites[spec.Procedure],
-				Local:    localProcedures[spec.Procedure],
+				Context: msg.ProtoReflect().Get(field).String(),
+				Write:   writeAction(spec.Procedure),
+				Local:   localProcedures[spec.Procedure],
 				// Its answer follows as an event.
 				NoWait: spec.Procedure == kladosv1connect.AppServiceGetClusterHealthProcedure,
 				Detach: call.detach,

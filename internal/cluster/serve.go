@@ -196,9 +196,6 @@ type Request struct {
 	// Write is what it changes on the cluster, for its messages ("deleting a
 	// resource"); empty for a read.
 	Write string
-	// Unmarked: the write's calls do not use the context Serve hands out, so
-	// what became of them is not known.
-	Unmarked bool
 	// Local: klados answers it by itself, with the cluster's help at most, so
 	// it is not refused beforehand.
 	Local bool
@@ -303,9 +300,6 @@ func (m *Manager) Serve(ctx context.Context, r Request, fn func(context.Context)
 func (r Request) interrupted(op *operation, refusal error) error {
 	if op == nil {
 		return refusal
-	}
-	if r.Unmarked {
-		return &UncertainWriteError{Action: r.Write, Err: refusal}
 	}
 	if op.abandon(refusal) {
 		return refusal

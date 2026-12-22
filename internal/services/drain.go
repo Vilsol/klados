@@ -731,30 +731,25 @@ func (w *drainWriter) Write(p []byte) (n int, err error) {
 	return len(p), nil
 }
 
-// Cordon marks the node as unschedulable.
-func (s *DrainService) CordonNode(contextName, nodeName string) error {
-	conn, err := s.appService.ClusterManager().GetConnection(contextName)
-	if err != nil {
-		return err
-	}
-	node, err := conn.Clientset.CoreV1().Nodes().Get(s.ctx, nodeName, metav1.GetOptions{})
-	if err != nil {
-		return err
-	}
-	helper := &drain.Helper{Ctx: s.ctx, Client: conn.Clientset, Out: &bytes.Buffer{}, ErrOut: &bytes.Buffer{}}
-	return drain.RunCordonOrUncordon(helper, node, true)
+// CordonNode marks the node as unschedulable.
+func (s *DrainService) CordonNode(ctx context.Context, contextName, nodeName string) error {
+	return s.setSchedulable(ctx, contextName, nodeName, false)
 }
 
-// Uncordon marks the node as schedulable.
-func (s *DrainService) UncordonNode(contextName, nodeName string) error {
+// UncordonNode marks the node as schedulable.
+func (s *DrainService) UncordonNode(ctx context.Context, contextName, nodeName string) error {
+	return s.setSchedulable(ctx, contextName, nodeName, true)
+}
+
+func (s *DrainService) setSchedulable(ctx context.Context, contextName, nodeName string, schedulable bool) error {
 	conn, err := s.appService.ClusterManager().GetConnection(contextName)
 	if err != nil {
 		return err
 	}
-	node, err := conn.Clientset.CoreV1().Nodes().Get(s.ctx, nodeName, metav1.GetOptions{})
+	node, err := conn.Clientset.CoreV1().Nodes().Get(ctx, nodeName, metav1.GetOptions{})
 	if err != nil {
 		return err
 	}
-	helper := &drain.Helper{Ctx: s.ctx, Client: conn.Clientset, Out: &bytes.Buffer{}, ErrOut: &bytes.Buffer{}}
-	return drain.RunCordonOrUncordon(helper, node, false)
+	helper := &drain.Helper{Ctx: ctx, Client: conn.Clientset, Out: &bytes.Buffer{}, ErrOut: &bytes.Buffer{}}
+	return drain.RunCordonOrUncordon(helper, node, !schedulable)
 }

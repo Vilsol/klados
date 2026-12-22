@@ -60,9 +60,9 @@ func (h *DrainHandler) GetReport(ctx context.Context, req *kladosv1.DrainNodeReq
 }
 
 func (h *DrainHandler) CordonNode(ctx context.Context, req *kladosv1.DrainNodeRequest) (*kladosv1.EmptyResponse, error) {
-	return emptyResponse(h.svc.CordonNode(req.GetContext(), req.GetNodeName()))
+	return emptyResponse(h.svc.CordonNode(ctx, req.GetContext(), req.GetNodeName()))
 }
 
 func (h *DrainHandler) UncordonNode(ctx context.Context, req *kladosv1.DrainNodeRequest) (*kladosv1.EmptyResponse, error) {
-	return emptyResponse(h.svc.UncordonNode(req.GetContext(), req.GetNodeName()))
+	return emptyResponse(h.svc.UncordonNode(ctx, req.GetContext(), req.GetNodeName()))
 }

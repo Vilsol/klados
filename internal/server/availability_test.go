@@ -177,6 +177,47 @@ func TestAvailability_WriteNeverSentIsNotCalledSent(t *testing.T) {
 	testza.AssertEqual(t, int32(0), writes.Load())
 }
 
+// Writes whose cluster goes silent after it got them: each answer says so.
+func TestAvailability_WriteUnderWayIsCalledSent(t *testing.T) {
+	ref := func(id string) *kladosv1.ResourceRefRequest {
+		return &kladosv1.ResourceRefRequest{Context: id, Gvr: synthetic.GVRPods, Namespace: "default", Name: "x"}
+	}
+	for action, write := range map[string]func(c rpcClients, id string) error{
+		"deleting a resource": func(c rpcClients, id string) error {
+			_, err := c.resource.DeleteResource(context.Background(), ref(id))
+			return err
+		},
+		"force-deleting a resource": func(c rpcClients, id string) error {
+			_, err := c.resource.ForceDeleteResource(context.Background(), ref(id))
+			return err
+		},
+		"cordoning a node": func(c rpcClients, id string) error {
+			_, err := c.drain.CordonNode(context.Background(), &kladosv1.DrainNodeRequest{Context: id, NodeName: "x"})
+			return err
+		},
+	} {
+		t.Run(action, func(t *testing.T) {
+			api := &agreeableAPI{}
+			arrived, release := make(chan struct{}, 1), make(chan struct{})
+			c, _, outage, id := oneCluster(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodDelete || r.Method == http.MethodPatch {
+					arrived <- struct{}{}
+					<-release
+				}
+				api.ServeHTTP(w, r)
+			}), nil)
+			defer close(release)
+			_, err := c.cluster.Connect(context.Background(), &kladosv1.ContextRequest{Context: id})
+			testza.AssertNoError(t, err)
+			answered := make(chan error, 1)
+			go func() { answered <- write(c, id) }()
+			<-arrived
+			outage.Silence()
+			assertUnavailable(t, <-answered, `cluster "prod" is unreachable: `+outage.URL()[len("https://"):]+": no answer; "+action+" was already sent and may still take effect")
+		})
+	}
+}
+
 // The connection breaks after the server took a write: the answer says that
 // it may have taken effect.
 func TestAvailability_LostAnswerOfAWrite(t *testing.T) {
