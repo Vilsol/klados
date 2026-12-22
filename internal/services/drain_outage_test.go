@@ -187,3 +187,156 @@ func TestDrain_StopsDuringAnOutage(t *testing.T) {
 		})
 	}
 }
+
+// phaseAPI is node1 with one pod. at runs once, before the answer to the
+// first request that phase names, after the request took effect.
+type phaseAPI struct {
+	mu          sync.Mutex
+	phase       string
+	at          func()
+	evictions   int
+	terminating bool
+	// looked: somebody read the pod while it was terminating.
+	looked   bool
+	gone     bool
+	cordoned bool
+	// hold, when set, keeps an eviction from its effect until it is closed,
+	// like an admission webhook; arrived says that it is there.
+	arrived, hold chan struct{}
+}
+
+func (a *phaseAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	reply := func(code int, body map[string]any) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(code)
+		_ = json.NewEncoder(w).Encode(body)
+	}
+	const podPath = "/api/v1/namespaces/default/pods/a"
+	phase := ""
+	switch {
+	case r.URL.Path == "/api/v1/nodes/node1" && r.Method == http.MethodGet:
+		phase = "node"
+	case r.URL.Path == "/api/v1/nodes/node1":
+		phase = "cordon"
+	case r.URL.Path == "/api/v1/pods":
+		phase = "list"
+	case r.URL.Path == podPath+"/eviction":
+		phase = "evict"
+	case r.URL.Path == podPath:
+		phase = "wait"
+	}
+	if phase == "evict" && a.hold != nil {
+		close(a.arrived)
+		<-a.hold
+	}
+	a.mu.Lock()
+	switch phase {
+	case "cordon":
+		a.cordoned = true
+	case "evict":
+		a.evictions++
+		a.terminating = true
+	}
+	var at func()
+	if phase == a.phase && phase != "" {
+		at, a.at = a.at, nil
+	}
+	pod := map[string]any{"kind": "Pod", "apiVersion": "v1", "metadata": map[string]any{"name": "a", "namespace": "default", "uid": "uid-a",
+		"ownerReferences": []any{map[string]any{"apiVersion": "apps/v1", "kind": "ReplicaSet", "name": "rs", "uid": "rs", "controller": true}}},
+		"spec": map[string]any{"nodeName": "node1"}}
+	if a.terminating {
+		pod["metadata"].(map[string]any)["deletionTimestamp"] = "2026-01-01T00:00:00Z"
+	}
+	a.looked = a.looked || phase == "wait" && a.terminating
+	gone := a.gone
+	a.mu.Unlock()
+	if at != nil {
+		at()
+	}
+	switch {
+	case r.URL.Path == "/version":
+		reply(200, map[string]any{"gitVersion": "v1.35.0"})
+	case r.URL.Path == "/api/v1":
+		reply(200, map[string]any{"kind": "APIResourceList", "groupVersion": "v1", "resources": []any{
+			map[string]any{"name": "pods/eviction", "kind": "Eviction", "group": "policy", "version": "v1", "namespaced": true, "verbs": []string{"create"}}}})
+	case phase == "node" || phase == "cordon":
+		reply(200, map[string]any{"kind": "Node", "apiVersion": "v1", "metadata": map[string]any{"name": "node1"}})
+	case phase == "list" && gone:
+		reply(200, map[string]any{"kind": "PodList", "apiVersion": "v1", "metadata": map[string]any{}, "items": []any{}})
+	case phase == "list":
+		reply(200, map[string]any{"kind": "PodList", "apiVersion": "v1", "metadata": map[string]any{}, "items": []any{pod}})
+	case phase == "evict":
+		reply(201, map[string]any{"kind": "Status", "apiVersion": "v1", "status": "Success"})
+	case phase == "wait" && !gone:
+		reply(200, pod)
+	default:
+		reply(404, map[string]any{"kind": "Status", "apiVersion": "v1", "status": "Failure", "reason": "NotFound", "code": 404})
+	}
+}
+
+func (a *phaseAPI) read(fn func()) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	fn()
+}
+
+type phaseFixture struct {
+	svc    *DrainService
+	mgr    *cluster.Manager
+	outage *clustertest.Outage
+	id     string
+}
+
+func phaseDrain(t *testing.T, api *phaseAPI) phaseFixture {
+	t.Helper()
+	outage := clustertest.Serve(t, api)
+	t.Setenv("KUBECONFIG", clustertest.Kubeconfig(t, "{}", map[string]string{"prod": outage.URL()}))
+	cfg := config.DefaultConfig()
+	mgr := cluster.NewManager(func(string, any) {}, cfg, context.Background())
+	mgr.QuickMonitorForTest()
+	testza.AssertNoError(t, mgr.LoadKubeconfigs(nil))
+	id := string(mgr.ListContexts()[0].ID)
+	testza.AssertNoError(t, mgr.Connect(context.Background(), id))
+	t.Cleanup(func() { _ = mgr.DisconnectAll() })
+	svc := NewDrainService(&AppService{clusterMgr: mgr, config: cfg})
+	testza.AssertNoError(t, svc.Startup(context.Background()))
+	return phaseFixture{svc, mgr, outage, id}
+}
+
+// The connections break in the middle of one request of each phase of a
+// drain, with the request done and its answer lost. Once pods are evicted the
+// drain goes on when the cluster is back; before that it may fail, and says
+// what it may have done.
+func TestDrain_MeetsAnOutageInEachPhase(t *testing.T) {
+	for phase, want := range map[string]struct {
+		outcome DrainOutcome
+		message string
+	}{
+		"node":   {DrainFailed, "unreachable: "},
+		"cordon": {DrainFailed, "Nothing was evicted. The node may be cordoned."},
+		"list":   {DrainSucceeded, "Every pod to evict left the node (1)."},
+		"evict":  {DrainSucceeded, "Every pod to evict left the node (1)."},
+		"wait":   {DrainSucceeded, "Every pod to evict left the node (1)."},
+	} {
+		t.Run(phase, func(t *testing.T) {
+			api := &phaseAPI{phase: phase}
+			f := phaseDrain(t, api)
+			hit := make(chan struct{})
+			api.at = func() { f.outage.Refuse(); close(hit) }
+			testza.AssertNoError(t, f.svc.StartDrain(f.id, "node1"))
+			<-hit
+			drainEventually(t, "the outage to be known", func() bool {
+				s, _ := f.mgr.ConnectionState(f.id)
+				return s == cluster.StatusError
+			})
+			f.outage.Restore()
+			drainEventually(t, "the drain to end", func() bool {
+				api.read(func() { api.gone = api.terminating && api.looked })
+				return !f.svc.IsActive(f.id, "node1")
+			})
+			r, _ := f.svc.Report(f.id, "node1")
+			testza.AssertEqual(t, want.outcome, r.Outcome, "%+v", r)
+			testza.AssertContains(t, r.Message, want.message)
+		})
+	}
+}

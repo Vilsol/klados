@@ -370,7 +370,7 @@ func TestDrainGuard_PodsLeftReadsTheNodesPodsOnce(t *testing.T) {
 		{"ns", "untouched", unread},
 	}, left)
 
-	got := g.result(DrainReadOnly, errors.New("read-only"), true, pods, refused)
+	got := g.result(DrainReadOnly, errors.New("read-only"), "The node stays cordoned.", pods, refused)
 	testza.AssertEqual(t, "Read-only. Up to 6 of 7 pods are still on the node, which could not be read (connection refused). The node stays cordoned.", got.Message)
-	testza.AssertEqual(t, DrainResult{Outcome: DrainReadOnly, Message: "Read-only. Nothing was evicted."}, g.result(DrainReadOnly, errors.New("read-only"), false, nil, listNode))
+	testza.AssertEqual(t, DrainResult{Outcome: DrainReadOnly, Message: "Read-only. Nothing was evicted."}, g.result(DrainReadOnly, errors.New("read-only"), "", nil, listNode))
 }

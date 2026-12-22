@@ -5,8 +5,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptrace"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/sasha-s/go-deadlock"
@@ -280,7 +283,8 @@ func (s *DrainService) drain(ctx context.Context, sess *DrainSession) DrainResul
 		return list.Items, nil
 	}
 	// failed is the result of a drain that err ended, or what cancelled ctx.
-	failed := func(err error, cordoned bool, pods []corev1.Pod) DrainResult {
+	// cordon says what is known of the node's.
+	failed := func(err error, cordon string, pods []corev1.Pod) DrainResult {
 		stop, stopped := errors.AsType[drainStop](context.Cause(ctx))
 		// A closed connection refuses calls a moment before its context ends.
 		if now, gone := mgr.GetConnection(contextName); !stopped && (gone != nil || now != conn) {
@@ -296,12 +300,12 @@ func (s *DrainService) drain(ctx context.Context, sess *DrainSession) DrainResul
 			stop.outcome = DrainFailed
 			log("ERROR: " + err.Error())
 		}
-		return guard.result(stop.outcome, err, cordoned, pods, listNode)
+		return guard.result(stop.outcome, err, cordon, pods, listNode)
 	}
 
 	node, err := conn.Clientset.CoreV1().Nodes().Get(ctx, nodeName, metav1.GetOptions{})
 	if err != nil {
-		return failed(err, false, nil)
+		return failed(err, "", nil)
 	}
 	writer := &drainWriter{emit: log}
 	helper := &drain.Helper{
@@ -328,16 +332,23 @@ func (s *DrainService) drain(ctx context.Context, sess *DrainSession) DrainResul
 	}
 
 	if guard.stopIfRefused() {
-		return failed(ctx.Err(), false, nil)
+		return failed(ctx.Err(), "", nil)
 	}
-	if err := drain.RunCordonOrUncordon(helper, node, true); err != nil {
-		return failed(err, false, nil)
+	var sent atomic.Bool
+	cordon := *helper
+	cordon.Ctx = whenSent(ctx, func() { sent.Store(true) })
+	if err := drain.RunCordonOrUncordon(&cordon, node, true); err != nil {
+		if sent.Load() && !answered(err) {
+			return failed(err, "The node may be cordoned.", nil)
+		}
+		return failed(err, "", nil)
 	}
+	const cordoned = "The node stays cordoned."
 
 	// drain.RunNodeDrain, with the pod list kept for the result.
 	list, errs := helper.GetPodsForDeletion(nodeName)
 	if errs != nil {
-		return failed(utilerrors.NewAggregate(errs), true, nil)
+		return failed(utilerrors.NewAggregate(errs), cordoned, nil)
 	}
 	if warnings := list.Warnings(); warnings != "" {
 		_, _ = fmt.Fprintf(writer, "WARNING: %s\n", warnings)
@@ -345,7 +356,7 @@ func (s *DrainService) drain(ctx context.Context, sess *DrainSession) DrainResul
 	pods := list.Pods()
 	guard.expect(pods)
 	if err := helper.DeleteOrEvictPods(pods); err != nil {
-		return failed(err, true, pods)
+		return failed(err, cordoned, pods)
 	}
 	return succeeded(len(pods))
 }
@@ -453,15 +464,11 @@ func (g *drainGuard) refuse(pod, why string) {
 
 // result says how the drain ended and which pods are left. pods are those it
 // had to evict, nil when it ended before sending an eviction.
-func (g *drainGuard) result(outcome DrainOutcome, cause error, cordoned bool, pods []corev1.Pod, listNode func() ([]corev1.Pod, error)) DrainResult {
+func (g *drainGuard) result(outcome DrainOutcome, cause error, cordon string, pods []corev1.Pod, listNode func() ([]corev1.Pod, error)) DrainResult {
 	var agg utilerrors.Aggregate
 	message := sentence(cause.Error())
 	if pods == nil {
-		message += " Nothing was evicted."
-		if cordoned {
-			message += " The node stays cordoned."
-		}
-		return DrainResult{Outcome: outcome, Message: message}
+		return DrainResult{Outcome: outcome, Message: strings.TrimSpace(message + " Nothing was evicted. " + cordon)}
 	}
 	left, unread := g.podsLeft(pods, listNode)
 	if len(left) == 0 && outcome == DrainFailed {
@@ -476,7 +483,7 @@ func (g *drainGuard) result(outcome DrainOutcome, cause error, cordoned bool, po
 	} else {
 		message += fmt.Sprintf(" %d of %d pods are still on the node.", len(left), len(pods))
 	}
-	return DrainResult{Outcome: outcome, Message: strings.TrimSpace(message + " The node stays cordoned."), PodsLeft: left}
+	return DrainResult{Outcome: outcome, Message: strings.TrimSpace(message + " " + cordon), PodsLeft: left}
 }
 
 // podsLeft says which pods did not leave and why. A pod is gone when kubectl
@@ -572,13 +579,26 @@ func refusalText(err error) string {
 	return text
 }
 
+// whenSent is the context of a write that calls fn as soon as the write has a
+// connection to go out on. If it fails later without an answer, it may have
+// taken effect.
+func whenSent(ctx context.Context, fn func()) context.Context {
+	return httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { fn() }})
+}
+
+// answered reports whether err is the API server's answer to a call, and not
+// a failure on the way there or back, a gateway's included.
+func answered(err error) bool {
+	status, ok := errors.AsType[*apierrors.StatusError](err)
+	return ok && status.ErrStatus.Code != http.StatusBadGateway && status.ErrStatus.Code != http.StatusGatewayTimeout
+}
+
 // unanswered reports whether a call failed on its way, so that it can be made
 // again: the outage it met may not be known yet, and then the gate lets calls
 // through (cluster.ThroughOutages holds back only later ones).
 func unanswered(ctx context.Context, err error) bool {
-	_, answered := errors.AsType[*apierrors.StatusError](err)
 	_, gaveUp := cluster.Unavailable(err)
-	return !answered && !gaveUp && ctx.Err() == nil
+	return !answered(err) && !gaveUp && ctx.Err() == nil
 }
 
 // sleep waits for d; false when ctx ended first.
