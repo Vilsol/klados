@@ -2836,15 +2836,16 @@ their arguments.
 | `truncate(string, int) -> string` | `truncate(msg, 80)` | ends in "…" |
 | `humanize(number) -> string` | `humanize(12345)` | `"12.3k"` |
 
-`toneOf` (case-insensitive), the one table that replaces `badgeClass`,
-`StatusBadge` and the others:
+`toneOf` (case-insensitive, without the `Init:` before what an init container
+is at), the one table that replaces `badgeClass`, `StatusBadge` and the others.
+Its code is `internal/tone`, which the native client's list and panels use too:
 
 | Tone | Words |
 |---|---|
 | ok | running, ready, true, bound, active, available, succeeded, completed, healthy, synced, normal, established |
-| info | pending, progressing, reconciling, issuing, containercreating, updating, scaling, inprogress |
+| info | pending, progressing, reconciling, issuing, containercreating, podinitializing, updating, scaling, inprogress |
 | warn | warning, degraded, suspended, paused, terminating, unknown, partiallyfailed, outofsync |
-| error | false, failed, error, crashloopbackoff, oomkilled, imagepullbackoff, errimagepull, stalled, evicted, missing |
+| error | false, failed, error, crashloopbackoff, oomkilled, imagepullbackoff, errimagepull, stalled, evicted, missing, notready |
 | neutral | anything else |
 
 **Kubernetes**

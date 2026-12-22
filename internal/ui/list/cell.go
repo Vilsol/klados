@@ -9,6 +9,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/resource"
+	"github.com/Vilsol/klados/internal/tone"
 )
 
 // Kind is how a cell is drawn.
@@ -44,27 +45,25 @@ const (
 	Bad
 )
 
-// tones is internal/celenv's toneWords, the table that is to replace the web
-// list's own.
-var tones = func() map[string]Tone {
-	out := map[string]Tone{}
-	for tone, words := range map[Tone]string{
-		OK:   "running ready true bound active available succeeded completed healthy synced normal established",
-		Info: "pending progressing reconciling issuing containercreating podinitializing updating scaling inprogress",
-		Warn: "warning degraded suspended paused terminating unknown partiallyfailed outofsync",
-		Bad:  "false failed error crashloopbackoff oomkilled imagepullbackoff errimagepull stalled evicted missing notready",
-	} {
-		for _, w := range strings.Fields(words) {
-			out[w] = tone
-		}
-	}
-	return out
-}()
-
 // ToneOf is the tone of a word such as "Running"; NoTone for one that says
 // nothing about health.
-func ToneOf(s string) Tone {
-	return tones[strings.TrimPrefix(strings.ToLower(s), "init:")]
+func ToneOf(s string) Tone { return ToneNamed(tone.Of(s)) }
+
+// ToneNamed is the tone that the vocabulary of panels calls name, NoTone for "".
+func ToneNamed(name string) Tone {
+	switch name {
+	case "neutral":
+		return Neutral
+	case tone.OK:
+		return OK
+	case tone.Info:
+		return Info
+	case tone.Warn:
+		return Warn
+	case tone.Error:
+		return Bad
+	}
+	return NoTone
 }
 
 // Container is one square of a Containers cell.
