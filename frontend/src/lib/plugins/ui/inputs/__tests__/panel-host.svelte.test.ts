@@ -243,6 +243,16 @@ describe("panelForms", () => {
     expect(box("name").value).toBe("a");
   });
 
+  it("says so when there is nobody to submit to, and keeps what was typed", async () => {
+    const w = await setup({name: NAME});
+    await type("name", "mine");
+    w.store.state = undefined;
+    await fireEvent.click(screen.getByRole("button", {name: "Go"}));
+    await waitFor(() => expect(screen.getAllByText("There is no connection to klados now. Nothing was sent.")).not.toHaveLength(0));
+    expect(RunAction).not.toHaveBeenCalled();
+    expect(box("name").value).toBe("mine");
+  });
+
   it("submits through the panel's actions, and puts the host's errors at their fields", async () => {
     vi.useRealTimers();
     await setup({name: {...NAME, value: "web"}});

@@ -69,6 +69,10 @@ export class ActionRunner {
 
   /** Submits a form's values. What the server has against them is the form's to show, not a toast's. */
   async submit(action: Action, input: Record<string, unknown>): Promise<FormRefusal | undefined> {
+    const why = whyOff(action) ?? (this.#on().actionHost?.shown() ? undefined : "There is no connection to klados now. Nothing was sent.");
+    if (why) {
+      return {message: why};
+    }
     let refusal: FormRefusal | undefined;
     await this.#run(action, {input}, (of, answer, again) => {
       if (answer?.status === "refused" || answer?.status === "error") {
