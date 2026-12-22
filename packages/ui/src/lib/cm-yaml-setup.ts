@@ -11,7 +11,7 @@ import { yaml as yamlLang } from '@codemirror/lang-yaml'
 import { searchKeymap, search } from '@codemirror/search'
 import { defaultHighlightStyle, HighlightStyle, syntaxHighlighting, foldGutter, foldKeymap } from '@codemirror/language'
 import { oneDarkHighlightStyle } from '@codemirror/theme-one-dark'
-import { autocompletion, completionKeymap, closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
+import { autocompletion, completionKeymap, completionStatus, closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
 import { type Extension, Prec } from '@codemirror/state'
 import { ViewPlugin } from '@codemirror/view'
 import { rainbowIndent, rainbowIndentTheme } from './cm-rainbow-indent'
@@ -73,12 +73,13 @@ export function cmYamlExtensions(opts?: {
     search({ top: true }),
     keymap.of([...closeBracketsKeymap, ...completionKeymap, ...defaultKeymap, ...historyKeymap, ...searchKeymap, ...foldKeymap]),
     ViewPlugin.define((view) => {
-      // Tab indents while editing; after Escape the next one leaves the editor.
+      // Tab indents while editing; after Escape the next one leaves the editor,
+      // unless that Escape closed the completions or dropped a selection.
       let leaves = false
       const handler = (e: KeyboardEvent) => {
         if (!view.hasFocus || !view.state.facet(EditorView.editable)) return
         if (e.key === 'Escape') {
-          leaves = true
+          leaves = completionStatus(view.state) === null
         } else if (e.key !== 'Tab' && !['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) {
           leaves = false
         }
@@ -96,6 +97,9 @@ export function cmYamlExtensions(opts?: {
       }
       view.dom.ownerDocument.addEventListener('keydown', handler, true)
       return {
+        update(u) {
+          if (u.docChanged || u.selectionSet) leaves = false
+        },
         destroy() {
           view.dom.ownerDocument.removeEventListener('keydown', handler, true)
         },

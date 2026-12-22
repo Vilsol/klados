@@ -8,7 +8,7 @@ import {tick} from "svelte";
 const api = vi.hoisted(() => ({
   GetSession: vi.fn(),
   SaveUIState: vi.fn(),
-  LogFrontend: vi.fn(),
+  LogFrontend: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/appservice.js", async (importOriginal) => ({
