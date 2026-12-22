@@ -44,7 +44,9 @@ type inputs struct {
 	tmpl   *ui.Template
 	dialog string
 	deps   ui.Deps
-	params map[string]any
+	// What the template reads of its declared views, beside their size.
+	tallies map[string]ui.Tallies
+	params  map[string]any
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -108,7 +110,7 @@ type ask struct {
 func newInputs(m *Manager, key string, req realtime.PanelRequest, p Plugin, tmpl *ui.Template, params map[string]any) *inputs {
 	_, dialog, _ := strings.Cut(req.TemplateID, "#")
 	return &inputs{
-		m: m, key: key, req: req, plugin: p, tmpl: tmpl, dialog: dialog, deps: tmpl.Deps(), params: params,
+		m: m, key: key, req: req, plugin: p, tmpl: tmpl, dialog: dialog, deps: tmpl.Deps(), tallies: tmpl.Tallies(), params: params,
 		evals: map[*evaluation]struct{}{}, wake: make(chan struct{}, 1), asks: make(chan ask), rev: 1, wants: true,
 	}
 }
@@ -476,9 +478,10 @@ func (in *inputs) bind(e *evaluation) (bound, bool) {
 		for _, v := range views {
 			if key := in.count(v.Query, out.declared); key != "" {
 				keys[v.Name] = key
+				in.counts.views[key].tally(in.tallies[v.Name])
 			}
 		}
-		b.Views = in.counts.summaries(in.deps.Views, keys)
+		b.Views = in.counts.summaries(in.deps.Views, keys, in.tallies)
 	}
 	in.bound = out
 	return out, true

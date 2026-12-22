@@ -43,7 +43,7 @@ slot: detailTab
 id: t
 gvr: apps.v1.deployments
 views:
-  pods: {gvr: core.v1.pods, filter: "status.phase == 'Running'", facets: {phase: status.phase}}
+  pods: {gvr: core.v1.pods, filter: "status.phase == 'Running'", facets: {phase: status.phase}, sums: {cpu: "quantity('100m')"}}
 blocks:
   - text: "${metadata.name}"
   - fields:
@@ -87,7 +87,7 @@ func cellExprs(t *testing.T, r *Registry, gvr string) []string {
 	return out
 }
 
-// The cells of view tables (columns, rowKey) and views (filter, facets),
+// The cells of view tables (columns, rowKey) and views (filter, facets, sums),
 // fragments included, join their kind's set; panel expressions, rows-table
 // columns and list items do not.
 func TestTemplateCellsOfViewTables(t *testing.T) {
@@ -97,7 +97,7 @@ func TestTemplateCellsOfViewTables(t *testing.T) {
 	testza.AssertNoError(t, reg.Register(p, newDescReg(t)))
 	got := cellExprs(t, reg, "core.v1.pods")
 	want := []string{"status.phase == 'Running'", "status.phase", "metadata.uid", "metadata.name", "self.metadata.namespace",
-		"size(metadata.name)", "self.spec.containers", "has(status.podIP)", "size(spec.containers)"}
+		"size(metadata.name)", "self.spec.containers", "has(status.podIP)", "size(spec.containers)", "quantity('100m')"}
 	slices.Sort(got)
 	slices.Sort(want)
 	testza.AssertEqual(t, want, got)

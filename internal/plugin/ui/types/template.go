@@ -4751,8 +4751,8 @@ type UiV1Json struct {
 	// The content of overviewField, listColumn, statusBar and headerWidget.
 	Value Value `json:"value,omitempty"`
 
-	// Live lists of other objects, readable as views.<name> ({count, facets, state})
-	// and usable as table and list sources (section 4.6.1).
+	// Live lists of other objects, readable as views.<name> ({count, facets, sums,
+	// missing, state}) and usable as table and list sources (section 4.6.1).
 	Views *map[string]View `json:"views,omitempty"`
 
 	// Whether the contribution appears at all, for this object or page.
@@ -5089,10 +5089,11 @@ func (j *ValueShared) UnmarshalJSON(value []byte) error {
 }
 
 // A host realtime View (section 4.6.1). Scope fields may read the panel's object
-// and become constant filter terms; filter and facets read only the row and are
-// cells.
+// and become constant filter terms; filter, facets and sums read only the row and
+// are cells.
 type View struct {
-	// Counts by value: views.<v>.facets.<name> is a map of value to count (top 50).
+	// Counts by value: views.<v>.facets.<name> is a map of value to count (top 50);
+	// views.<v>.missing.<name> is how many rows it leaves out.
 	Facets *map[string]Cel `json:"facets,omitempty"`
 
 	// Only selectors the engine allow-lists, such as
@@ -5116,6 +5117,11 @@ type View struct {
 
 	// Only objects this UID owns.
 	OwnerUid *CelString `json:"ownerUid,omitempty"`
+
+	// Sums over the rows of a number or a quantity: views.<v>.sums.<name>, exact, a
+	// quantity when one of them is; views.<v>.missing.<name> is how many rows it
+	// leaves out.
+	Sums *map[string]CelQuantity `json:"sums,omitempty"`
 }
 
 // UnmarshalJSON implements json.Unmarshaler.

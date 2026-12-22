@@ -1,0 +1,12 @@
+schema: ui/1.0
+slot: page
+id: tab
+label: Tab
+views:
+  pods:
+    gvr: core.v1.pods
+    facets: {phase: status.phase}
+    sums: {restarts: "status.?restartCount.orValue(0)"}
+blocks:
+  - text: "${views.pods.facets.phse['Running']}"
+  - text: "${views.pods.missing.restarts} ${views.pods.sums.restarts} ${views.pods.facets.phase}"

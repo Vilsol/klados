@@ -23,11 +23,13 @@ type tstate struct {
 	count, nodes int
 	data         map[string]*node
 	views        map[string]string
-	dialogs      map[string]bool
-	tmpl         *Template
-	problems     []Problem
-	seen         map[string]bool
-	errors       int
+	// tallies are the facets and sums of each view ("facets.ready").
+	tallies  map[string][]string
+	dialogs  map[string]bool
+	tmpl     *Template
+	problems []Problem
+	seen     map[string]bool
+	errors   int
 	// overCompiles: the plugin's compile limit refused an expression of
 	// this template (reported once).
 	overCompiles bool
@@ -208,8 +210,8 @@ func (w *tw) childScope(owner, key string, parent *node, sc scope, path []string
 		}
 		return sc, false
 	case "View":
-		if key == "filter" || key == "facets" {
-			return cellScope("a view's filter and facets", w.viewGVR(parent)), false
+		if key == "filter" || key == "facets" || key == "sums" {
+			return cellScope("a view's filter, facets and sums", w.viewGVR(parent)), false
 		}
 	case "TableSpec":
 		return w.tableScope(key, parent, sc)

@@ -3,6 +3,7 @@ package view
 import (
 	"math"
 	"math/big"
+	"strings"
 
 	"k8s.io/apimachinery/pkg/api/resource"
 
@@ -52,11 +53,15 @@ func (s *exactSum) add(c realtime.Cell, d int) bool {
 		}
 		into = &s.doubles
 		s.nDouble += d
-	case realtime.CellString:
-		if c.Str() == "" {
+	case realtime.CellString, realtime.CellJSON:
+		text := c.Str()
+		if c.Kind() == realtime.CellJSON {
+			text = strings.Trim(text, `"`) // of quantity('1Gi')
+		}
+		if text == "" {
 			return true
 		}
-		q, err := celenv.ParseQuantity(c.Str())
+		q, err := celenv.ParseQuantity(text)
 		if err != nil {
 			return false
 		}

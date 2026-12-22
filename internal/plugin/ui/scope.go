@@ -19,6 +19,7 @@ const (
 	nLet     = "let"
 	nData    = "data"
 	nViews   = "views"
+	nTallies = "views.tallies" // no name of a template's: Expr.Tallies
 	nHost    = "host"
 	nInput   = "input"
 	nParams  = "params"
