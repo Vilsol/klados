@@ -281,10 +281,9 @@ func (s *Session) Problems() []Diagnostic {
 	return out
 }
 
-// LineProblem is a Diagnostic about a line, counted from 1, or about the text if
-// there is no such line.
-func (s *Session) LineProblem(line int, says string) Diagnostic {
-	r := s.Doc.Text()
+// LineProblem is a Diagnostic about a line of r, counted from 1, or about all of
+// it if there is no such line.
+func LineProblem(r text.Rope, line int, says string) Diagnostic {
 	if line < 1 || line > r.Lines() {
 		return Diagnostic{Message: says}
 	}

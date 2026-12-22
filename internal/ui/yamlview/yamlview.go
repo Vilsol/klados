@@ -1,8 +1,14 @@
-// Package yamlview is the YAML of one object as a reader sees it, without the
-// drawing: read from the cluster, all values in it, and compared with the
-// object's watch, so that it can say that there is a newer version. It never
-// replaces the text by itself: the reader asks for that (Refresh), and keeps
-// their place.
+// Package yamlview is the YAML of one object as a user sees and edits it,
+// without the drawing: read from the cluster, all values in it, and compared
+// with the object's watch, so that it can say that there is a newer version. It
+// never replaces the text by itself: the user asks for that (Refresh, and while
+// they edit Rebase and Take), and keeps their place.
+//
+// An edit is made from one version of the object, and saved as that one: when
+// there is a newer one by then, the cluster refuses the save, and the user is
+// asked what to do. What they typed stays, whatever becomes of the object, the
+// cluster or a save, until they give it up (Cancel, or the end of the ctx: ask
+// Unsaved first).
 //
 // The text holds what the object holds, the values of Secrets too. It is not
 // for logs.
@@ -68,7 +74,7 @@ type View struct {
 	ctx     context.Context
 	backend backend.Backend
 	ref     realtime.ObjectRef
-	changed func()
+	opt     Options
 
 	managed bool
 	reading context.CancelFunc // nil while no read is under way
@@ -81,12 +87,30 @@ type View struct {
 	unwatched bool
 	// cut: the context has no connection that works.
 	cut bool
+
+	edit *edit // nil while the text is only read
+	// begin: the edit starts with what is being read.
+	begin bool
+	// saved: what there is was read by saving it.
+	saved bool
 }
 
-// Open reads the object and follows it, until ctx ends. changed runs whenever
-// something the View returns has changed.
-func Open(ctx context.Context, b backend.Backend, ref realtime.ObjectRef, changed func()) *View {
-	v := &View{ctx: ctx, backend: b, ref: ref, changed: changed}
+// Options of a View.
+type Options struct {
+	// Changed runs whenever something the View returns has changed.
+	Changed func()
+	// Locked is why the object cannot be changed, "" if it can. Without it, it
+	// cannot.
+	Locked func() string
+	// Window is the ctx of the window: a save goes on when the View ends. Late
+	// is then given what became of it, nil for saved.
+	Window context.Context
+	Late   func(error)
+}
+
+// Open reads the object and follows it, until ctx ends.
+func Open(ctx context.Context, b backend.Backend, ref realtime.ObjectRef, opt Options) *View {
+	v := &View{ctx: ctx, backend: b, ref: ref, opt: opt}
 	v.load()
 	b.WatchObject(ctx, ref, v.follow)
 	b.WatchContexts(ctx, func(contexts []cluster.KubeContext) {
@@ -97,6 +121,7 @@ func Open(ctx context.Context, b backend.Backend, ref realtime.ObjectRef, change
 		}
 		if cut != v.cut {
 			v.cut = cut
+			v.catchUp()
 			v.changed()
 		}
 	})
@@ -115,19 +140,40 @@ func (v *View) load() {
 	v.backend.ReadYAML(ctx, v.ref, v.managed, func(y backend.YAML, err error) {
 		cancel()
 		v.reading, v.err = nil, err
-		if err == nil {
+		switch {
+		case err != nil:
+			v.begin = false
+		case v.edit != nil:
 			v.readAt = time.Now()
-			if v.Session == nil {
-				v.Session = editor.NewSession(y.Text)
-			} else {
-				v.Session.Reload(y.Text)
+			v.edit.found(y, v.text())
+			v.catchUp()
+		default:
+			v.show(y)
+			v.saved = false
+			if v.begin {
+				v.start()
 			}
-			v.read = y
-			v.read.Text = ""
 		}
 		v.changed()
 	})
 }
+
+// show makes y the text.
+func (v *View) show(y backend.YAML) {
+	v.readAt = time.Now()
+	if v.Session == nil {
+		v.Session = editor.NewSession(y.Text)
+		v.Session.Doc.Observe(v.typed)
+	} else {
+		v.Session.Reload(y.Text)
+	}
+	v.read = y
+	v.read.Text = ""
+}
+
+func (v *View) changed() { v.opt.Changed() }
+
+func (v *View) text() string { return v.Session.Doc.Text().String() }
 
 func (v *View) follow(o backend.Object) {
 	was := v.there()
@@ -144,6 +190,7 @@ func (v *View) follow(o backend.Object) {
 			v.load()
 		}
 	}
+	v.catchUp()
 	v.changed()
 }
 
@@ -165,9 +212,10 @@ func (v *View) Reading() bool { return v.reading != nil }
 // not at first. SetManagedFields reads the object again.
 func (v *View) ManagedFields() bool { return v.managed }
 
-// SetManagedFields shows or hides metadata.managedFields.
+// SetManagedFields shows or hides metadata.managedFields. While the text is
+// edited they stay as they are.
 func (v *View) SetManagedFields(show bool) {
-	if v.managed != show {
+	if v.managed != show && v.edit == nil {
 		v.managed = show
 		v.Refresh()
 	}
@@ -200,25 +248,37 @@ func (v *View) Problem() Problem {
 // Notice says how good the text is.
 func (v *View) Notice() Notice {
 	at := v.readAt.Format("15:04:05")
-	rec, state := v.object.Record, v.object.Status.State
-	newer := rec != nil && later(rec.ResourceVersion, v.read.ResourceVersion)
 	switch {
 	case v.Session == nil:
 		return Notice{}
+	case v.edit != nil:
+		return v.editNotice(at)
 	case v.down():
 		return Notice{Warn, "Cluster unreachable. Read at " + at}
-	case apierrors.IsNotFound(v.err), v.err == nil && rec == nil && state == realtime.StateLive:
+	case v.gone():
 		return Notice{Bad, "Deleted from the cluster. Read at " + at}
 	case v.err != nil:
 		return Notice{Bad, "Could not read it again: " + v.err.Error()}
-	case newer && rec.UID != v.read.UID:
+	case v.outdated(v.read) && v.object.Record.UID != v.read.UID:
 		return Notice{Info, "Deleted and created again since it was read at " + at}
-	case newer:
+	case v.outdated(v.read):
 		return Notice{Info, "Changed since it was read at " + at}
 	case v.unwatched:
 		return Notice{Quiet, "Read at " + at + ". Changes are not watched"}
+	case v.saved:
+		return Notice{Quiet, "Saved at " + at}
 	}
 	return Notice{Quiet, "Read at " + at}
+}
+
+// gone reports whether the object is not in the cluster.
+func (v *View) gone() bool {
+	return apierrors.IsNotFound(v.err) || v.err == nil && v.object.Record == nil && v.object.Status.State == realtime.StateLive
+}
+
+// outdated reports whether the watch has a later version than y.
+func (v *View) outdated(y backend.YAML) bool {
+	return v.object.Record != nil && later(v.object.Record.ResourceVersion, y.ResourceVersion)
 }
 
 // down reports whether the cluster does not answer, as the last read or the

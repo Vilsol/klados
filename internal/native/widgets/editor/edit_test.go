@@ -168,7 +168,7 @@ func TestEdit_Problems(t *testing.T) {
 	r.until("the check", func() bool { return len(r.e.S.Diags) == 1 })
 	r.w.TestRender(nil)
 	says("Line 2: an x")
-	r.e.S.Refused = []core.Diagnostic{r.e.S.LineProblem(3, "refused"), r.e.S.LineProblem(0, "all of it")}
+	r.e.S.Refused = []core.Diagnostic{core.LineProblem(r.e.S.Doc.Text(), 3, "refused"), core.LineProblem(r.e.S.Doc.Text(), 0, "all of it")}
 	r.e.Changed(r.w)
 	r.key(gui.KeyF8, 0)
 	testza.AssertEqual(t, r.at("c: 3"), r.e.S.Doc.Primary().Head)
