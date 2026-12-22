@@ -1,0 +1,95 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "stats",
+  "blocks": [
+    {
+      "t": "section",
+      "k": "0",
+      "title": "Replicas",
+      "blocks": [
+        {
+          "t": "stats",
+          "k": "0.0",
+          "items": [
+            {
+              "label": "Ready",
+              "value": {
+                "t": "number",
+                "value": 2,
+                "text": "2"
+              },
+              "sub": "of 4",
+              "tone": "warn"
+            },
+            {
+              "label": "Failed",
+              "value": {
+                "t": "number",
+                "value": 1,
+                "text": "1"
+              },
+              "tone": "error",
+              "onClick": {
+                "t": "action",
+                "k": "0.0:failed",
+                "id": "failed",
+                "label": "Show failed",
+                "kind": "navigate",
+                "mutates": false,
+                "navigate": {
+                  "to": "list",
+                  "gvr": "core.v1.pods"
+                }
+              }
+            },
+            {
+              "label": "Paused",
+              "value": {
+                "t": "text",
+                "text": "No"
+              },
+              "onClick": {
+                "t": "action",
+                "k": "0.0:pause",
+                "id": "pause",
+                "label": "Pause",
+                "kind": "dialog",
+                "mutates": false,
+                "dialog": "pause",
+                "disabled": true,
+                "disabledReason": "Nothing to pause"
+              }
+            },
+            {
+              "label": "CPU",
+              "value": {
+                "t": "quantity",
+                "value": 0.12,
+                "text": "120m",
+                "raw": "120m"
+              },
+              "sparkline": {
+                "t": "sparkline",
+                "points": [
+                  0.08,
+                  0.1,
+                  0.24,
+                  0.12
+                ],
+                "unit": "cpu"
+              }
+            },
+            {
+              "label": "Memory",
+              "value": {
+                "t": "quantity",
+                "state": "pending"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

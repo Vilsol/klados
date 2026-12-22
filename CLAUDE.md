@@ -49,6 +49,8 @@ mise run generate:plugin-types
 
 # Type-check frontend:
 cd frontend && pnpm check
+# ...and with the type errors it misses in .ts files (1 min; ci runs both):
+cd frontend && pnpm check:types
 ```
 
 ## Test

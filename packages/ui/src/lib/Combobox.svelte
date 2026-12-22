@@ -119,7 +119,7 @@
   {type}
   bind:value={value as any}
   bind:open
-  bind:inputValue
+  {inputValue}
   onValueChange={onValueChange as any}
   onOpenChange={(o) => { if (!o) inputValue = '' }}
   onOpenChangeComplete={(o) => { if (!o) inputValue = '' }}

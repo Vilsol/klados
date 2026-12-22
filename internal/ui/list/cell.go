@@ -351,7 +351,8 @@ type Row struct {
 	// Label says the row in words, without ages: for a screen reader.
 	Label string
 
-	rec *realtime.Record
+	rec  *realtime.Record
+	cols *realtime.ColumnSet // the newest one, which rec's cells depend on
 }
 
 func (f *formatter) row(rec *realtime.Record, cols []Column) *Row {
@@ -359,6 +360,7 @@ func (f *formatter) row(rec *realtime.Record, cols []Column) *Row {
 		Key:   realtime.ObjectKey{UID: rec.UID, Namespace: rec.Namespace, Name: rec.Name},
 		Cells: make([]Cell, len(cols)),
 		rec:   rec,
+		cols:  rec.Columns.Latest(), // before the cells: a later set formats them again
 	}
 	if c, ok := rec.Cell(NameID + ":health"); ok && c.Kind() == realtime.CellJSON {
 		h := decoded(&f.health, c.Str(), healthOf)

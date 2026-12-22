@@ -1,0 +1,31 @@
+[
+  {"role":"note","name":"Note","children":[
+    "Note",
+    "Runs on every node."
+  ]},
+  {"role":"note","name":"Paused","children":[
+    "Paused",
+    "The secret web-tls was not found in namespace shop."
+  ]},
+  {"role":"note","name":"Healthy","children":[
+    {"role":"img","name":"Success"},
+    "Healthy",
+    "The secret web-tls was not found in namespace shop."
+  ]},
+  {"role":"note","name":"Expires soon","children":[
+    {"role":"img","name":"Warning"},
+    "Expires soon",
+    "The secret web-tls was not found in namespace shop."
+  ]},
+  {"role":"note","name":"Not ready","children":[
+    {"role":"img","name":"Error"},
+    "Not ready",
+    "The secret web-tls was not found in namespace shop.",
+    {"role":"missing","missing":"actions"}
+  ]},
+  {"role":"status","name":"Rolling out","children":[
+    {"role":"img","name":"Information"},
+    "Rolling out",
+    "The secret web-tls was not found in namespace shop."
+  ]}
+]

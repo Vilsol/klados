@@ -1,0 +1,24 @@
+[
+  "Before After",
+  {"role":"group","name":"Before After","children":[
+    {"role":"code","children":[
+      "18 unchanged lines",
+      "key17: 17",
+      "key18: 18",
+      "key19: 19",
+      {"role":"deletion","name":"  image: app:1"},
+      {"role":"insertion","name":"  image: app:2"},
+      {"role":"insertion","name":"  extra: true"},
+      "end: 1"
+    ]}
+  ]},
+  {"role":"button","name":"Show unchanged lines"},
+  "Last applied Live",
+  {"role":"group","name":"Last applied Live","children":[
+    {"role":"code","children":[
+      "a: 1",
+      {"role":"deletion","name":"b: 2"}
+    ]}
+  ]},
+  "No differences between “Before” and “After”."
+]

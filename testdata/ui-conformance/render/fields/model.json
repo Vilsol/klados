@@ -1,0 +1,258 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "fields",
+  "blocks": [
+    {
+      "t": "section",
+      "k": "0",
+      "title": "Details",
+      "blocks": [
+        {
+          "t": "fields",
+          "k": "0.0",
+          "layout": "grid",
+          "items": [
+            {
+              "label": "Status",
+              "value": {
+                "t": "badge",
+                "text": "Running",
+                "tone": "ok",
+                "copy": "Running"
+              }
+            },
+            {
+              "label": "Node",
+              "value": {
+                "t": "ref",
+                "text": "worker-a",
+                "ref": {
+                  "gvr": "core.v1.nodes",
+                  "kind": "Node",
+                  "name": "worker-a"
+                },
+                "copy": "worker-a"
+              },
+              "help": "Where the pod runs"
+            },
+            {
+              "label": "Pod IP",
+              "value": {
+                "t": "text",
+                "text": "10.0.0.12",
+                "mono": true,
+                "copy": "10.0.0.12",
+                "tooltip": "IPv4"
+              }
+            },
+            {
+              "label": "Started",
+              "value": {
+                "t": "time",
+                "at": "2026-12-17T12:00:00Z",
+                "format": "relative",
+                "copy": "2026-12-17T12:00:00Z"
+              }
+            },
+            {
+              "label": "QoS",
+              "value": {
+                "t": "text",
+                "state": "empty",
+                "empty": "—"
+              }
+            },
+            {
+              "label": "Usage",
+              "value": {
+                "t": "text",
+                "state": "pending"
+              }
+            },
+            {
+              "label": "Owner",
+              "value": {
+                "t": "text",
+                "state": "error",
+                "error": "ui/tab.yaml:12:9: no such key"
+              }
+            },
+            {
+              "label": "Score",
+              "value": {
+                "t": "number",
+                "state": "unavailable",
+                "error": "plugin scorer is disabled"
+              }
+            },
+            {
+              "label": "Phase",
+              "value": {
+                "t": "badge",
+                "text": "Issuing",
+                "tone": "info",
+                "state": "stale"
+              }
+            },
+            {
+              "label": "Status",
+              "value": {
+                "t": "text",
+                "text": "a second field of that name"
+              }
+            },
+            {
+              "label": "Image",
+              "value": {
+                "t": "text",
+                "text": "registry.example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb@sha256:0f3c",
+                "mono": true,
+                "copy": "x"
+              }
+            },
+            {
+              "label": "Docs",
+              "value": {
+                "t": "link",
+                "url": "https://example.com/docs/pods",
+                "safe": true
+              }
+            },
+            {
+              "label": "Bad link",
+              "value": {
+                "t": "link",
+                "url": "javascript:alert(1)",
+                "text": "click me",
+                "safe": false
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "1",
+      "title": "Update strategy",
+      "blocks": [
+        {
+          "t": "fields",
+          "k": "1.0",
+          "layout": "stack",
+          "items": [
+            {
+              "label": "Status",
+              "value": {
+                "t": "badge",
+                "text": "Running",
+                "tone": "ok",
+                "copy": "Running"
+              }
+            },
+            {
+              "label": "Node",
+              "value": {
+                "t": "ref",
+                "text": "worker-a",
+                "ref": {
+                  "gvr": "core.v1.nodes",
+                  "kind": "Node",
+                  "name": "worker-a"
+                },
+                "copy": "worker-a"
+              },
+              "help": "Where the pod runs"
+            },
+            {
+              "label": "Pod IP",
+              "value": {
+                "t": "text",
+                "text": "10.0.0.12",
+                "mono": true,
+                "copy": "10.0.0.12",
+                "tooltip": "IPv4"
+              }
+            },
+            {
+              "label": "Started",
+              "value": {
+                "t": "time",
+                "at": "2026-12-17T12:00:00Z",
+                "format": "relative",
+                "copy": "2026-12-17T12:00:00Z"
+              }
+            },
+            {
+              "label": "QoS",
+              "value": {
+                "t": "text",
+                "state": "empty",
+                "empty": "—"
+              }
+            },
+            {
+              "label": "Image",
+              "value": {
+                "t": "text",
+                "text": "registry.example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb@sha256:0f3c",
+                "mono": true,
+                "copy": "x"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": "fields",
+      "k": "2",
+      "layout": "inline",
+      "items": [
+        {
+          "label": "Status",
+          "value": {
+            "t": "badge",
+            "text": "Running",
+            "tone": "ok",
+            "copy": "Running"
+          }
+        },
+        {
+          "label": "Node",
+          "value": {
+            "t": "ref",
+            "text": "worker-a",
+            "ref": {
+              "gvr": "core.v1.nodes",
+              "kind": "Node",
+              "name": "worker-a"
+            },
+            "copy": "worker-a"
+          },
+          "help": "Where the pod runs"
+        },
+        {
+          "label": "Pod IP",
+          "value": {
+            "t": "text",
+            "text": "10.0.0.12",
+            "mono": true,
+            "copy": "10.0.0.12",
+            "tooltip": "IPv4"
+          }
+        },
+        {
+          "label": "Started",
+          "value": {
+            "t": "time",
+            "at": "2026-12-17T12:00:00Z",
+            "format": "relative",
+            "copy": "2026-12-17T12:00:00Z"
+          }
+        }
+      ]
+    }
+  ]
+}

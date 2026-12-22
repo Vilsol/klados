@@ -493,10 +493,10 @@ func (t *Table) take(w realtime.WindowResult) {
 	rows := make([]*Row, len(w.Records))
 	for i, rec := range w.Records {
 		r := t.old[rec.UID]
-		if r == nil || r.rec != rec {
+		if r == nil || r.rec != rec || r.cols != rec.Columns.Latest() {
 			n := t.format.row(rec, t.cols)
 			if r != nil && r.looksLike(n) {
-				r.rec = rec
+				r.rec, r.cols = n.rec, n.cols
 			} else {
 				r = n
 			}

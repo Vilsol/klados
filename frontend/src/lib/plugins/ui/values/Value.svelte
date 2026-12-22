@@ -88,24 +88,35 @@
   {/if}
 {/snippet}
 
-{#snippet clickable()}
+{#snippet pressable()}
   {#if click && onaction}<button
       type="button"
-      class="text-start cursor-pointer hover:underline rounded-sm focus-visible:outline-2 focus-visible:outline-accent"
+      class="text-start min-w-0 rounded-sm focus-visible:outline-2 focus-visible:outline-accent {click.disabled ? 'cursor-not-allowed' : 'cursor-pointer hover:underline'}"
+      aria-disabled={click.disabled ? "true" : undefined}
+      title={click.disabled ? click.disabledReason : undefined}
       onclick={(e) => {
         e.stopPropagation();
-        onaction(click);
+        if (!click.disabled) {
+          onaction(click);
+        }
       }}>{@render body()}</button
-    >{:else}{@render body()}{/if}{#if value.copy !== undefined && oncopy && value.t !== "secret"}{@const text = value.copy}<button
-      type="button"
-      class="inline-flex items-center justify-center min-w-6 min-h-6 align-middle rounded text-muted hover:text-fg hover:bg-surface-hover cursor-pointer focus-visible:outline-2 focus-visible:outline-accent"
-      aria-label="Copy {text}"
-      title="Copy"
-      onclick={(e) => {
-        e.stopPropagation();
-        oncopy(text);
-      }}><Icon name="copy" size="xs" /></button
-    >{/if}
+    >{:else}{@render body()}{/if}
+{/snippet}
+
+{#snippet clickable()}
+  {#if value.copy !== undefined && oncopy && value.t !== "secret"}{@const text = value.copy}<span class="inline-flex max-w-full items-start align-top"
+      >{@render pressable()}<button
+        type="button"
+        class="shrink-0 inline-flex items-center justify-center min-w-6 min-h-6 -my-0.5 rounded text-muted hover:text-fg hover:bg-surface-hover cursor-pointer focus-visible:outline-2 focus-visible:outline-accent"
+        aria-label="Copy {text}"
+        title="Copy"
+        data-copy
+        onclick={(e) => {
+          e.stopPropagation();
+          oncopy(text);
+        }}><Icon name="copy" size="xs" /></button
+      ></span
+    >{:else}{@render pressable()}{/if}
 {/snippet}
 
 {#if value.state && value.state !== "stale"}

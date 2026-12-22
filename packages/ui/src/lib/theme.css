@@ -59,6 +59,31 @@
   }
 }
 
+/* Plugin UI panels: the text colours raised until they are AA (4.5:1) on the
+   page, on a surface and on their own 20% tint (PLUGIN_UI.md 11.1). Moving
+   these values into the blocks above would raise them for the whole app. */
+.plugin-ui {
+  --color-accent: #1d4ed8;
+  --color-destructive: #ab1a1a;
+  --color-muted: #52607a;
+}
+
+.dark .plugin-ui {
+  --color-accent: #7db4fc;
+  --color-accent-fg: #0f172a;
+  --color-destructive: #fb9a9a;
+  --color-muted: #a9b7c9;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(.light) .plugin-ui {
+    --color-accent: #7db4fc;
+    --color-accent-fg: #0f172a;
+    --color-destructive: #fb9a9a;
+    --color-muted: #a9b7c9;
+  }
+}
+
 /* Cross-platform scrollbar styling.
    Windows WebView2 otherwise renders thick opaque OS scrollbars;
    this gives Linux/macOS/Windows a uniform thin, themed look.

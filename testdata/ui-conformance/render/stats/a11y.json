@@ -1,0 +1,28 @@
+[
+  {"role":"region","name":"Replicas","children":[
+    {"role":"heading","name":"Replicas","level":3},
+    {"role":"group","children":[
+      {"role":"group","name":"Ready 2 of 4","children":[
+        "Ready",
+        "2 of 4"
+      ]},
+      {"role":"group","name":"Failed 1","children":[
+        {"role":"link","name":"Failed","description":"Show failed"},
+        "1"
+      ]},
+      {"role":"group","name":"Paused No","children":[
+        {"role":"link","name":"Paused","description":"Nothing to pause","disabled":true},
+        "No"
+      ]},
+      {"role":"group","name":"CPU 120m","children":[
+        "CPU",
+        "120m",
+        {"role":"img","name":"CPU, min 80m, max 240m, latest 120m"}
+      ]},
+      {"role":"group","name":"Memory Loading","children":[
+        "Memory",
+        {"role":"img","name":"Loading","busy":true}
+      ]}
+    ]}
+  ]}
+]

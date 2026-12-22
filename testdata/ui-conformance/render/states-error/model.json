@@ -1,0 +1,97 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "states-error",
+  "blocks": [
+    {
+      "t": "text",
+      "k": "0",
+      "state": "error",
+      "error": "ui/tab.yaml:3:5: no such overload"
+    },
+    {
+      "t": "markdown",
+      "k": "1",
+      "state": "error",
+      "error": "ui/tab.yaml:4:5: no such overload"
+    },
+    {
+      "t": "callout",
+      "k": "2",
+      "state": "error",
+      "error": "ui/tab.yaml:5:5: no such overload"
+    },
+    {
+      "t": "emptyState",
+      "k": "3",
+      "state": "error",
+      "error": "ui/tab.yaml:6:5: no such overload"
+    },
+    {
+      "t": "fields",
+      "k": "4",
+      "state": "error",
+      "error": "ui/tab.yaml:7:5: no such overload"
+    },
+    {
+      "t": "stats",
+      "k": "5",
+      "state": "error",
+      "error": "ui/tab.yaml:8:5: no such overload"
+    },
+    {
+      "t": "code",
+      "k": "6",
+      "state": "error",
+      "error": "ui/tab.yaml:9:5: no such overload"
+    },
+    {
+      "t": "diff",
+      "k": "7",
+      "state": "error",
+      "error": "ui/tab.yaml:10:5: no such overload"
+    },
+    {
+      "t": "section",
+      "k": "8",
+      "state": "error",
+      "error": "ui/tab.yaml:11:5: no such overload"
+    },
+    {
+      "t": "group",
+      "k": "9",
+      "state": "error",
+      "error": "ui/tab.yaml:12:5: no such overload"
+    },
+    {
+      "t": "tabs",
+      "k": "10",
+      "state": "error",
+      "error": "ui/tab.yaml:13:5: no such overload"
+    },
+    {
+      "t": "columns",
+      "k": "11",
+      "state": "error",
+      "error": "ui/tab.yaml:14:5: no such overload"
+    },
+    {
+      "t": "grid",
+      "k": "12",
+      "state": "error",
+      "error": "ui/tab.yaml:15:5: no such overload"
+    },
+    {
+      "t": "card",
+      "k": "13",
+      "state": "error",
+      "error": "ui/tab.yaml:16:5: no such overload"
+    },
+    {
+      "t": "repeat",
+      "k": "14",
+      "state": "error",
+      "error": "ui/tab.yaml:17:5: no such overload"
+    }
+  ]
+}

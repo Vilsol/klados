@@ -1,0 +1,39 @@
+import {getContext, setContext} from "svelte";
+import type {ValueHandlers} from "../values";
+import type {PanelMemory} from "./memory";
+
+/** What a panel's blocks report to whoever draws the panel; see ValueHandlers. */
+export interface PanelHandlers extends ValueHandlers {
+  /** The chosen tab of tabs block k has no blocks yet: the host evaluates only the selected one. */
+  onselecttab?: (k: string, id: string) => void;
+}
+
+/** What every block of a panel can read besides its own model. */
+export interface PanelContext {
+  /** The plugin's name, shown where one of its blocks failed. */
+  readonly plugin: string | undefined;
+  /** A clock for the values; undefined for the shared one. */
+  readonly now: number | undefined;
+  readonly on: PanelHandlers;
+  readonly memory: PanelMemory;
+}
+
+/** Where a block stands: Section and Card set it for what they hold. */
+export interface Placement {
+  /** The level of the next heading. */
+  readonly level: number;
+  /** On the surface colour rather than the page's: boxes inside take the other one. */
+  readonly raised: boolean;
+  /** Inside no section or card. */
+  readonly top: boolean;
+}
+
+const PANEL = Symbol("plugin-ui-panel");
+const PLACEMENT = Symbol("plugin-ui-placement");
+
+export const setPanel = (panel: PanelContext): PanelContext => setContext(PANEL, panel);
+export const getPanel = (): PanelContext => getContext<PanelContext>(PANEL);
+export const setPlacement = (placement: Placement): Placement => setContext(PLACEMENT, placement);
+export const getPlacement = (): Placement => getContext<Placement>(PLACEMENT);
+
+export const headingTag = (level: number): "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => `h${Math.min(6, Math.max(1, level)) as 1 | 2 | 3 | 4 | 5 | 6}`;

@@ -189,6 +189,9 @@ func (e *Enrichment) SetPlugin(name string, rt *WasmRuntime, gvrs []string, perm
 		}
 	}
 	e.mu.Unlock()
+	// Cells computed before p was there are blank; the plugin's columns may
+	// be in the set long before its module runs.
+	e.announceAll(p)
 	for _, a := range targets {
 		a.queueAll(p)
 	}
