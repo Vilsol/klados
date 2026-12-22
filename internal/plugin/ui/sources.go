@@ -248,13 +248,7 @@ func Sources(ctx context.Context, t *Template, b *Bindings) []SourceRequest {
 	if decl == nil {
 		return nil
 	}
-	s := &bind{ev: ev, self: ev.self}
-	if b.Params != nil || t.Slot == "page" {
-		s.params, s.has = b.Params, s.has|hasParams
-		if s.params == nil {
-			s.params = map[string]any{}
-		}
-	}
+	s := ev.sourceScope()
 	names := make([]string, 0, len(decl.f))
 	for name := range decl.f {
 		names = append(names, name)
@@ -316,6 +310,44 @@ func Sources(ctx context.Context, t *Template, b *Bindings) []SourceRequest {
 			}
 			req.List = q
 			req.Key = fmt.Sprintf("lookupAll|%s|%s|%s|%s|%s|%d", q.Context, q.GVR, q.Namespace, q.OwnerUID, q.LabelSelector, q.Max)
+		}
+		out = append(out, req)
+	}
+	return out
+}
+
+// sourceScope is what the arguments of data sources and views read: the
+// object, host and params.
+func (ev *ev) sourceScope() *bind {
+	s := &bind{ev: ev, self: ev.self}
+	if ev.in.Params != nil || ev.t.Slot == "page" {
+		s.params, s.has = ev.in.Params, s.has|hasParams
+		if s.params == nil {
+			s.params = map[string]any{}
+		}
+	}
+	return s
+}
+
+// ViewRequest is a declared view that expressions read (views.<name>): the
+// panel manager opens it and gives its summary back as Bindings.Views.
+type ViewRequest struct {
+	Name string
+	// Query is a realtime ViewQuery in protobuf JSON, as a view table's; nil
+	// when its arguments did not resolve.
+	Query map[string]any
+}
+
+// Views evaluates the scope of the declared views that t's expressions read,
+// for b's object, host and params.
+func Views(ctx context.Context, t *Template, b *Bindings, names []string) []ViewRequest {
+	ev := newEv(ctx, t, b)
+	s := ev.sourceScope()
+	out := make([]ViewRequest, 0, len(names))
+	for _, name := range names {
+		req := ViewRequest{Name: name}
+		if vn := ev.p.root.child("views").child(name); vn != nil {
+			req.Query, _ = ev.viewQuery(vn, s, &el{})
 		}
 		out = append(out, req)
 	}
@@ -574,12 +606,27 @@ type Deps struct {
 	Input bool
 	// Data and Views name the sources and declared views it reads.
 	Data, Views []string
+	// Host names the fields of host it reads (Expr.Host). Whatever it reads,
+	// an evaluation depends on ReadOnly too (Model.ReadOnly, its actions).
+	Host []string
+}
+
+// ReadsHost tells whether the template reads field ("cluster.name",
+// "settings") of host, or a part of it.
+func (d Deps) ReadsHost(field string) bool {
+	group, _, _ := strings.Cut(field, ".")
+	for _, h := range d.Host {
+		if h == "" || h == field || h == group || strings.HasPrefix(h, field+".") {
+			return true
+		}
+	}
+	return false
 }
 
 // Deps lists what t reads.
 func (t *Template) Deps() Deps {
 	var d Deps
-	data, views := map[string]bool{}, map[string]bool{}
+	data, views, host := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, e := range t.Exprs {
 		for _, r := range e.Reads {
 			switch r {
@@ -595,13 +642,18 @@ func (t *Template) Deps() Deps {
 		for _, n := range e.Views {
 			views[n] = true
 		}
+		for _, n := range e.Host {
+			host[n] = true
+		}
 	}
 	if tick, ok := t.Raw["tick"].(string); ok {
 		d.Tick, _ = time.ParseDuration(tick)
 	}
-	if decl, ok := t.Raw["data"].(map[string]any); ok && data[""] {
-		for n := range decl {
-			data[n] = true
+	for kind, names := range map[string]map[string]bool{"data": data, "views": views} {
+		if decl, ok := t.Raw[kind].(map[string]any); ok && names[""] {
+			for n := range decl {
+				names[n] = true
+			}
 		}
 	}
 	delete(data, "")
@@ -612,7 +664,11 @@ func (t *Template) Deps() Deps {
 	for n := range views {
 		d.Views = append(d.Views, n)
 	}
+	for n := range host {
+		d.Host = append(d.Host, n)
+	}
 	sort.Strings(d.Data)
 	sort.Strings(d.Views)
+	sort.Strings(d.Host)
 	return d
 }

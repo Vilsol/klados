@@ -220,6 +220,38 @@ func TestLookupLimits(t *testing.T) {
 
 // What the panel manager watches for a template.
 func TestTemplateDeps(t *testing.T) {
-	tm := tmpl(t, "detailTab", "core.v1.pods", "tick: 1m\ndata:\n  s: {fn: stats}\nblocks:\n  - text: \"${data.s.n} ${plugins.testPlugin.n} ${host.now}\"\n")
-	testza.AssertEqual(t, Deps{Output: true, Tick: time.Minute, Data: []string{"s"}}, tm.Deps())
+	tm := tmpl(t, "detailTab", "core.v1.pods", "tick: 1m\ndata:\n  s: {fn: stats}\nblocks:\n  - text: \"${data.s.n} ${plugins.testPlugin.n} ${host.now} ${host.cluster.name}\"\n")
+	d := tm.Deps()
+	testza.AssertEqual(t, Deps{Output: true, Tick: time.Minute, Data: []string{"s"}, Host: []string{"cluster.name", "now"}}, d)
+	testza.AssertTrue(t, d.ReadsHost("cluster.name"))
+	testza.AssertFalse(t, d.ReadsHost("cluster.version"))
+
+	d = tmpl(t, "detailTab", "core.v1.pods", "blocks:\n  - text: \"${host.cluster.map(k, k).size()} ${host['settings'].x}\"\n").Deps()
+	testza.AssertEqual(t, []string{"cluster", "settings.x"}, d.Host)
+	testza.AssertTrue(t, d.ReadsHost("cluster.version"))
+	testza.AssertTrue(t, d.ReadsHost("settings"))
+	testza.AssertFalse(t, d.ReadsHost("now"))
+}
+
+// The views whose size the panel manager must count: the declared ones that
+// expressions read, and the tables whose title says how many rows there are.
+func TestViewCountsATemplateNeeds(t *testing.T) {
+	tm := tmpl(t, "detailTab", "core.v1.pods", `views:
+  own: {gvr: apps.v1.deployments, namespaces: "[metadata.namespace]", ownerUid: metadata.uid}
+  unread: {gvr: apps.v1.deployments}
+blocks:
+  - text: "${views.own.count} owned"
+  - table: {view: unread, title: "All (${total})", columns: [{label: Name, value: {text: metadata.name}}]}
+  - table: {view: unread, title: "All", columns: [{label: Name, value: {text: metadata.name}}]}
+`)
+	b := baseBindings()
+	testza.AssertEqual(t, []string{"own"}, tm.Deps().Views)
+	testza.AssertEqual(t, []ViewRequest{{Name: "own", Query: map[string]any{
+		"context": "k1111111111", "gvr": "apps.v1.deployments", "namespaces": []string{"shop"},
+		"filter": map[string]any{"terms": []any{map[string]any{"field": "FIELD_OWNER_UID", "value": "u1"}}},
+	}}}, Views(context.Background(), tm, b, tm.Deps().Views))
+
+	res := Evaluate(context.Background(), tm, b)
+	testza.AssertEqual(t, 1, len(res.Totals))
+	testza.AssertEqual(t, "apps.v1.deployments", res.Totals["1"]["gvr"])
 }
