@@ -61,7 +61,7 @@ func inks(c *look.Colors) [5]gui.Color {
 
 // maxCode bounds the lines on the page: laying out more would hold the window
 // up, and the YAML editor is there for them.
-const maxCode = 5000
+const maxCode = 3000
 
 // sheet is lines of code as one text, which can be selected and copied.
 type sheet struct {

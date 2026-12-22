@@ -4836,10 +4836,11 @@ testdata/ui-conformance/
    `-invalid`, `-busy`) and child order into the projection, which must
    match `a11y.json`. Keyboard scripts (`Tab`, `ArrowDown`,
    `Enter` …) must reach the named element.
-3. **Native renderer**, once one exists. The same model is drawn headless
-   in go-gui. The same projection comes from go-gui's accessibility tree
-   (`gui/a11y_tree.go`), and the same keyboard scripts run through its
-   event API.
+3. **Native renderer.** The same model is drawn headless in go-gui, and what
+   its accessibility tree says must match the same `a11y.json`
+   (`internal/native/widgets/tmpl/conformance_test.go`, whose comment lists
+   what go-gui cannot say). Elements that it does not draw yet stand for
+   anything; what is around them has to be right.
 4. **Until then**, a Go test in the spike module compiles one call per
    element to the go-gui widget section 4 names. That is criterion (d) of
    the parity rule, and it costs seconds to run.

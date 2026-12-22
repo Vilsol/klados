@@ -297,7 +297,8 @@ type Draw func(Place, *panelview.Block) gui.View
 
 var drawn = map[string]Draw{}
 
-// Register makes draw the way to draw blocks of a type. Call it from init.
+// Register makes draw the way to draw blocks of a type, or "codeSource": code
+// that names an object to read and has no text of its own. Call it from init.
 func Register(kind string, draw Draw) { drawn[kind] = draw }
 
 // Missing are the types of the vocabulary that this renderer has no way to draw,

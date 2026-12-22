@@ -2,7 +2,10 @@ package tmpl
 
 import (
 	"fmt"
+	"image"
+	_ "image/png" // for image.DecodeConfig; the toolkit brings WebP
 	"math"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -665,6 +668,24 @@ func (at Place) labels(id string, d *model.ValueLabels, says string) gui.View {
 	return at.items(id, says, 6, out, panelview.Or(d.More, 0)+max(len(d.Items)-maxItems, 0))
 }
 
+// maxPixels is how wide and how high an image may be: a small file can unpack
+// to more than there is memory for.
+const maxPixels = 4096
+
+// sizeOf is the size of an image, the zero one if it is not to be drawn.
+func sizeOf(file string) image.Config {
+	f, err := os.Open(file)
+	if err != nil {
+		return image.Config{}
+	}
+	defer f.Close()
+	size, _, err := image.DecodeConfig(f)
+	if err != nil || min(size.Width, size.Height) < 1 || max(size.Width, size.Height) > maxPixels {
+		return image.Config{}
+	}
+	return size
+}
+
 func (at Place) image(d *model.ValueImage, more string) gui.View {
 	src, alt := panelview.Or(d.Src, ""), panelview.Clean(panelview.Or(d.Alt, ""))
 	file := ""
@@ -682,7 +703,12 @@ func (at Place) image(d *model.ValueImage, more string) gui.View {
 	if strings.EqualFold(filepath.Ext(file), ".svg") {
 		return gui.Svg(gui.SvgCfg{FileName: file, Width: height, Height: height, Sizing: gui.FixedFixed, NoAnimate: true, Padding: gui.PaddingNone, A11YCfg: info})
 	}
-	return gui.Image(gui.ImageCfg{Src: file, Height: height, MaxWidth: at.Width, A11YCfg: info})
+	shape := memo(at, d, "size", func() image.Config { return sizeOf(file) })
+	if shape.Width == 0 {
+		return at.Line(alt, Ink{Size: at.Ink.Size, Color: at.Colors.Muted}, "This image cannot be shown")
+	}
+	width := min(height*float32(shape.Width)/float32(shape.Height), at.Width)
+	return gui.Image(gui.ImageCfg{Src: file, Width: width, Height: width * float32(shape.Height) / float32(shape.Width), A11YCfg: info})
 }
 
 // points of a line are as many as it has pixels, at most.

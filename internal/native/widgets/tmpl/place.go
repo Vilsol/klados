@@ -389,7 +389,7 @@ func (at Place) Tip(id, text string, view gui.View) gui.View {
 		return view
 	}
 	return gui.Column(bare(gui.ContainerCfg{Sizing: gui.FitFit, Content: []gui.View{view, gui.Tooltip(gui.TooltipCfg{
-		ID: id + ":tip", Anchor: gui.Some(gui.FloatBottomLeft), TieOff: gui.Some(gui.FloatTopLeft), FloatZIndex: 10,
+		ID: id + ":tip", Anchor: gui.Some(gui.FloatBottomLeft), TieOff: gui.Some(gui.FloatTopLeft), FloatZIndex: 10, OffsetY: gui.SomeF(4),
 		Content: []gui.View{gui.Text(gui.TextCfg{Text: panelview.Head(panelview.Clean(text), 2000), TextStyle: at.style(Ink{Size: small}), Mode: gui.TextModeWrap})},
 	})}}))
 }

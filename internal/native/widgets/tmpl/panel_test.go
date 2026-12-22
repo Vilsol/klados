@@ -1,10 +1,14 @@
 package tmpl
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	"image/png"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -175,6 +179,9 @@ func TestCopyAndLinks(t *testing.T) {
 	r.click("panel:0:f-Labels:app:copy")
 	r.click("panel:1:p1:link0")
 	testza.AssertEqual(t, []string{"copy web-0", "open n1", "external https://example.com/a", "action Open", "filter core.v1.pods app=web", "copy app=web", "external https://evil.net/x"}, r.done)
+	testza.AssertNoError(t, r.w.TestFocus("panel:1:p1:link0"))
+	r.frames(3)
+	r.shoot("focus-link")
 	// The target of a link is there to read, whatever its text says.
 	testza.AssertTrue(t, r.reads("See https://bank.com (evil.net)this (javascript:x())"))
 	for _, n := range r.desk.nodes {
@@ -215,6 +222,46 @@ func TestSecret(t *testing.T) {
 	r.frames(2)
 	r.reveal("aHVudGVyMg==", nil)
 	testza.AssertLen(t, r.p.secrets, 0)
+}
+
+// Icons, images, labels and Secrets are in no model of the conformance suite.
+func TestIconsAndImages(t *testing.T) {
+	dir := t.TempDir()
+	for name, width := range map[string]int{"logo.png": 16, "bomb.png": maxPixels + 1} {
+		var data bytes.Buffer
+		testza.AssertNoError(t, png.Encode(&data, image.NewGray(image.Rect(0, 0, width, 8))))
+		testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, name), data.Bytes(), 0o600))
+	}
+	model := page(fieldsOf("0",
+		"Icon", `{"t":"icon","icon":"box","label":"Rolling out","tone":"info"}`,
+		"New", `{"t":"icon","icon":"hologram","label":"Later"}`,
+		"Logo", `{"t":"image","src":"/plugins/x/assets/logo.png","alt":"Logo","size":"l"}`,
+		"Bomb", `{"t":"image","src":"/plugins/x/assets/bomb.png","alt":"Bomb"}`,
+		"Remote", `{"t":"image","src":"https://evil.net/a.png","alt":"Remote"}`,
+		"Outside", `{"t":"image","src":"/plugins/../../etc/a.png","alt":"Outside"}`,
+		"Secret", `{"t":"secret","key":"tls.crt"}`,
+		"Labels", `{"t":"labels","gvr":"core.v1.pods","items":[{"key":"app","value":"web"},{"key":"app.kubernetes.io/managed-by","value":"Helm"}],"more":3}`))
+	r := newRig(t, 700, 300, model)
+	var asked []string
+	r.p.opt.Handlers.Asset = func(src string) string {
+		asked = append(asked, src)
+		return filepath.Join(dir, filepath.Base(src))
+	}
+	r.w.InvalidateLayout()
+	r.frames(3)
+	r.shoot("own-values")
+	for _, src := range asked {
+		testza.AssertTrue(t, strings.HasPrefix(src, "/plugins/x/assets/"), src)
+	}
+	logo := r.hears(gui.AccessRoleImage, "Logo")
+	testza.AssertEqual(t, []float32{128, 64}, []float32{logo.W, logo.H})
+	for _, name := range []string{"Rolling out", "Later", "Logo"} {
+		testza.AssertNotNil(t, r.hears(gui.AccessRoleImage, name), name)
+	}
+	for _, text := range []string{"Bomb", "Remote", "Outside", "••••••", "+3 more"} {
+		testza.AssertTrue(t, r.reads(text), text)
+	}
+	testza.AssertEqual(t, "List core.v1.pods with app=web", r.hears(gui.AccessRoleButton, "app=web").Description)
 }
 
 func TestTabs(t *testing.T) {
