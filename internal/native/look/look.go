@@ -42,6 +42,19 @@ type Colors struct {
 	Violet      Tone
 	// States of containers.
 	Creating, Starting, Healthy, Failed gui.Color
+	// ANSI are the colours that programs ask for by number: readable on Bg, but
+	// for black.
+	ANSI [16]gui.Color
+	// Behind text of a terminal or a log: what is selected, what a search
+	// found, and the match it is at.
+	TextSelected, Match, MatchNow gui.Color
+}
+
+func hexes(hex ...int) (out [16]gui.Color) {
+	for i, h := range hex {
+		out[i] = gui.Hex(h)
+	}
+	return out
 }
 
 // White is the text on Fill and Danger.
@@ -73,6 +86,11 @@ var (
 		},
 		Violet:   tone(0xd8b4fe, 0xa855f7),
 		Creating: gui.Hex(0xf59e0b), Starting: gui.Hex(0x9575cd), Healthy: gui.Hex(0x22c55e), Failed: gui.Hex(0xef4444),
+		ANSI: hexes(
+			0x1e293b, 0xf26161, 0x22c55e, 0xeab308, 0x5b9bf8, 0xb873f9, 0x06b6d4, 0xcbd5e1,
+			0x8593a8, 0xf87171, 0x4ade80, 0xfacc15, 0x60a5fa, 0xc084fc, 0x22d3ee, 0xf8fafc,
+		),
+		TextSelected: gui.Hex(0x254a8f), Match: gui.Hex(0x57471a), MatchNow: gui.Hex(0x8a5a00),
 	}
 	Light = Colors{
 		Bg: gui.Hex(0xffffff), Surface: gui.Hex(0xf8fafc), Hover: gui.Hex(0xf1f5f9),
@@ -93,6 +111,11 @@ var (
 		},
 		Violet:   tone(0x7e22ce, 0xa855f7),
 		Creating: gui.Hex(0xf59e0b), Starting: gui.Hex(0x9575cd), Healthy: gui.Hex(0x22c55e), Failed: gui.Hex(0xef4444),
+		ANSI: hexes(
+			0x0f172a, 0xb91c1c, 0x166534, 0x854d0e, 0x1d4ed8, 0x7e22ce, 0x0e6f8a, 0x526074,
+			0x64707f, 0xc81e1e, 0x15803d, 0x92580a, 0x2563eb, 0x9333ea, 0x0b7285, 0x334155,
+		),
+		TextSelected: gui.Hex(0xbfdbfe), Match: gui.Hex(0xfdeeb0), MatchNow: gui.Hex(0xfcc94f),
 	}
 )
 

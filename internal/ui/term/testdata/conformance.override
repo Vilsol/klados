@@ -1,0 +1,114 @@
+# Cases where the emulator follows xterm (ctlseqs, and xterm's source for
+# the pending-wrap cases) and tmux 3.6a shows something else. Each note
+# says why. The input comes from conformance.txt.
+
+=== pending-wrap-lf
+note xterm: LF cancels the pending wrap and keeps the column; tmux wraps first
+size 5x3
+cursor 4,1
+screen
+|abcde|
+|    X|
+||
+
+=== pending-wrap-bs
+note xterm CursorBack: without reverse-wrap, BS from the pending position moves to the column before the last; tmux counts from one past it
+size 5x2
+cursor 4,0
+screen
+|abcXe|
+||
+
+=== tabs-default
+note tmux capture-pane prints the tab character it remembers; the cells are blank
+size 20x2
+cursor 17,0
+screen
+|a       b       c|
+||
+
+=== tab-past-last-stop
+note tmux capture-pane prints tabs
+size 20x2
+cursor 19,0
+screen
+|                   X|
+||
+
+=== tab-set-clear
+note tmux capture-pane prints tabs
+size 20x2
+cursor 5,0
+screen
+|    X|
+||
+
+=== cht-cbt
+note tmux does not implement CHT (CSI I); xterm does
+size 30x2
+cursor 17,0
+screen
+|                Y|
+||
+
+=== cuu-cud-cuf-cub
+note xterm: CUB from the pending-wrap position counts from the last column; tmux from one past it
+size 10x5
+cursor 4,3
+screen
+||
+|    A|
+||
+|   D B   C|
+||
+
+=== hpr-vpr
+note tmux does not implement HPR (CSI a) and VPR (CSI e); xterm does
+size 10x4
+cursor 4,2
+screen
+|  A|
+||
+|   B|
+||
+
+=== el-at-pending-wrap
+note xterm: the cursor is on the last column, so EL erases it; tmux's cursor is one past it
+size 5x2
+cursor 4,0
+screen
+|abcd|
+||
+
+=== dec-graphics
+note tmux capture-pane prints the ASCII bytes of DEC line drawing; the screen shows the glyphs
+size 8x2
+cursor 6,1
+screen
+|┌──┐|
+|│  │ q|
+
+=== so-si
+note tmux capture-pane prints the ASCII bytes of DEC line drawing
+size 8x2
+cursor 3,0
+screen
+|a─q|
+||
+
+=== lnm
+note tmux ignores LNM (mode 20); xterm makes LF a CR LF while it is set
+size 6x3
+cursor 4,2
+screen
+|ab|
+|cd|
+|  ef|
+
+=== ich-past-end
+note xterm: ICH with a count past the margin clears to the margin; tmux ignores it
+size 6x2
+cursor 4,0
+screen
+|abcd|
+||

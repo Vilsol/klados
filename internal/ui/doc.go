@@ -25,6 +25,8 @@
 //	                       watch, edited and saved
 //	internal/ui/yamledit   texts of objects: parse, merge, compare, and the
 //	                       lines of what a cluster refuses
+//	internal/ui/term       the terminal core: escape sequences, screen,
+//	                       scrollback, selection, search, keys for the program
 //	internal/native        a Go module of its own: the go-gui half and the
 //	                       binary (app/ has the window and screens, widgets/ the
 //	                       widgets, look/ what those share)
