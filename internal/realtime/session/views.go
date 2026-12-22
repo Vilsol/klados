@@ -18,9 +18,12 @@ type window struct {
 	anchorPos     int
 }
 
+// heldRow is a row as it was last sent: its Record, and the newest column
+// set then.
 type heldRow struct {
 	uid     string
 	version uint64
+	cols    *realtime.ColumnSet
 }
 
 // viewSub is one OpenView of this Session: the Session-side window, row ids
@@ -293,10 +296,8 @@ func clampCount(n int64) uint32 { return uint32(min(max(n, 0), math.MaxUint32)) 
 // flushViews sends a WindowState for every dirty view whose visible state
 // changed. blocked is true when the credit ran out.
 func (s *session) flushViews() (blocked bool, err error) {
-	ids := slices.Sorted(maps.Keys(s.views))
-	start, _ := slices.BinarySearch(ids, s.viewCursor+1)
-	for i := range ids {
-		v := s.views[ids[(start+i)%len(ids)]]
+	for _, id := range s.turn.order(classViews, keys(s.views)) {
+		v := s.views[id]
 		if !v.dirty {
 			continue
 		}
@@ -307,7 +308,6 @@ func (s *session) flushViews() (blocked bool, err error) {
 		if !sent {
 			return true, nil
 		}
-		s.viewCursor = v.id
 	}
 	return false, nil
 }
@@ -358,6 +358,8 @@ func (s *session) sendWindow(v *viewSub) (sent bool, err error) {
 	uids := make([]string, len(res.Records))
 	var rows []*kladosv1.Row
 	var anchorRow uint32
+	// The newest set each of rows is sent by.
+	var sets []*realtime.ColumnSet
 	for i, rec := range res.Records {
 		id, ok := v.rowOf[rec.UID]
 		if !ok || reset {
@@ -365,8 +367,10 @@ func (s *session) sendWindow(v *viewSub) (sent bool, err error) {
 			id = nextRow
 		}
 		ids[i], uids[i] = id, rec.UID
-		if h, ok := v.held[id]; reset || !ok || h.version != rec.Version {
-			rows = append(rows, toRow(id, rec, v.columns))
+		latest := rec.Columns.Latest()
+		if h, ok := v.held[id]; reset || !ok || h.version != rec.Version || outdated(rec, h.cols, latest, v.columns) {
+			rows = append(rows, toRow(id, rec, latest, v.columns))
+			sets = append(sets, latest)
 		}
 		if rec.UID == res.AnchorUID {
 			anchorRow = id
@@ -410,6 +414,7 @@ func (s *session) sendWindow(v *viewSub) (sent bool, err error) {
 	if !sent || err != nil {
 		return sent, err
 	}
+	s.turn.sent(classViews, v.id)
 	s.queueRowStatus(v, st)
 
 	v.dirty = false
@@ -420,10 +425,17 @@ func (s *session) sendWindow(v *viewSub) (sent bool, err error) {
 	v.cacheRev = v.rev
 	v.sentAny = true
 	clear(v.rowOf)
-	clear(v.held)
 	for i, rec := range res.Records {
 		v.rowOf[rec.UID] = ids[i]
-		v.held[ids[i]] = heldRow{uid: rec.UID, version: rec.Version}
+	}
+	if reset {
+		clear(v.held)
+	}
+	for _, id := range forget {
+		delete(v.held, id)
+	}
+	for i, row := range rows {
+		v.held[row.GetRowId()] = heldRow{uid: row.GetUid(), version: row.GetVersion(), cols: sets[i]}
 	}
 	v.lastIDs, v.lastUIDs, v.lastOffset, v.lastTotal, v.lastAnchor = ids, uids, res.Offset, res.Total, anchorRow
 	v.lastProvisional = res.Provisional

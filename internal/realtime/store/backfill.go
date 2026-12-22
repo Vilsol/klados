@@ -1,6 +1,7 @@
 package store
 
 import (
+	"maps"
 	"sync/atomic"
 	"time"
 
@@ -9,17 +10,39 @@ import (
 	"github.com/Vilsol/klados/internal/realtime"
 )
 
-// The backfill (docs/REALTIME_REDESIGN.md, section 6.3): after a column-set
-// change a Store brings every Record to the new set. It is incremental: a
-// Record gets only the cells its set lacks (or holds with another
-// definition), computed from its stored object with one Project call over
-// just those ids, and keeps every other cell. It runs in chunks: each chunk
-// is queued behind the ingest already queued, and the next one waits until
-// it is committed, so live updates wait at most one chunk and at most one
-// chunk's objects are decoded at a time. Rows a View shows (FocusBackfill)
-// go into the next chunk. A Record that only has cells the set dropped is
-// remapped after ShrinkDelay, so a set that shrinks and grows back (a plugin
-// reloaded) costs nothing when the Projector hands the earlier set back.
+// The backfill (docs/REALTIME_REDESIGN.md, section 6.3) keeps this true
+// whatever interleaves with it:
+//
+//	Once a column set or the state outside the objects (a plugin's output or
+//	load, drain state) has changed and the Store has settled, every entry
+//	was projected against the newest set and after the last such change.
+//
+// Whether an entry is behind can be read off it (behind): its ColumnSet, its
+// Epoch, and its step's redo set. A Record computed before a change can
+// still be in the ingest pipeline when the change arrives, so the loop first
+// queues a barrier: what was queued before it is committed, and visible to
+// the scan, once it runs, and what is queued after it is projected after the
+// change. After its last chunk a pass scans again, until nothing is behind;
+// that catches entries replaced by copies while a chunk was on its way.
+// Every entry brought up to date gets a new Record.Version, so Views and
+// Sessions send it again.
+//
+// One loop serves every kind of change, in chunks. A chunk is queued behind
+// the ingest already queued, and the next one waits until it is committed,
+// so live updates wait at most one chunk and at most one chunk's objects are
+// decoded at a time (pace.go bounds the garbage). Between chunks the loop
+// takes new requests, and each chunk takes the rows a View shows
+// (FocusBackfill) first, then the objects whose outside state changed by
+// key, then the rest. An entry only behind on columns gets the cells its set
+// lacks (or holds with another definition) and keeps the others; any other
+// entry gets all its cells again. An entry that only has cells the set
+// dropped is remapped after ShrinkDelay, so a set that shrinks and grows
+// back (a plugin reloaded) costs nothing when the Projector hands the
+// earlier set back.
+//
+// An entry without a stored object (a rows-only Store) that needs cells makes
+// its step relist instead. A change during that relist leaves entries
+// already delivered behind, so the end of the relist asks for another scan.
 
 const (
 	DefaultBackfillChunk = 512
@@ -34,10 +57,10 @@ type backfillCounters struct {
 
 // BackfillStats counts what the Store's backfills did since it started.
 type BackfillStats struct {
-	// Column-set passes and chunks queued.
+	// Scans that found entries to compute or remap, and chunks queued.
 	Passes, Chunks int64
 	// Records whose new cells were computed from the stored object; Records
-	// only remapped (no new cell); Records reprojected whole (OnReproject).
+	// only remapped (no new cell); Records computed whole (OnReproject).
 	Computed, Remapped, Full int64
 	// Records a View's focus moved ahead.
 	Focused int64
@@ -94,14 +117,31 @@ func (ps carryPlans) get(from, to *realtime.ColumnSet) *carryPlan {
 	return p
 }
 
-// requestBackfill schedules reprojection: of every Record whose column set
-// is not current (columns), of every Record (all), or of keys.
-func (st *Store) requestBackfill(columns, all bool, keys []realtime.ObjectKey) {
+// behind reports whether rec, s's entry, is not current: its cells are of an
+// older set (proj.Columns gives cols), or were projected before the state
+// outside the objects last changed. whole says a carried-over cell may be
+// out of date, so all of them are computed again. mu held.
+func (st *Store) behind(s *step, rec *realtime.Record, cols *realtime.ColumnSet) (behind, whole bool) {
+	whole = rec.Epoch != st.epoch.Load()
+	if !whole && len(s.redo) > 0 {
+		_, whole = s.redo[rec.UID]
+	}
+	return whole || rec.Columns != cols, whole
+}
+
+// requestBackfill asks for the Records that a change left behind to be
+// brought up to date: a new column set, or, with outside, a change of state
+// the enrichers read outside the objects, of every object or of keys. The
+// change must be visible to Projector calls that begin after this.
+func (st *Store) requestBackfill(outside bool, keys []realtime.ObjectKey) {
 	st.bfMu.Lock()
-	st.bfColumns = st.bfColumns || columns
-	st.bfAll = st.bfAll || all
-	if !all {
+	if outside && keys != nil {
 		st.bfKeys = append(st.bfKeys, keys...)
+	} else {
+		st.bfScan = true
+		if outside {
+			st.epoch.Add(1)
+		}
 	}
 	if st.bfRunning {
 		st.bfMu.Unlock()
@@ -130,50 +170,141 @@ func (st *Store) FocusBackfill(uids []string) {
 	st.bfMu.Unlock()
 }
 
-// requested reports whether a column-set change, or a reprojection of
-// everything, arrived since the pass began, which ends it: the loop scans
-// again against the newest set.
-func (st *Store) requested() bool {
-	st.bfMu.Lock()
-	defer st.bfMu.Unlock()
-	return st.bfColumns || st.bfAll
+// target is one entry to bring up to date.
+type target struct {
+	step *step
+	uid  string
 }
 
-// keysBetween reprojects the keys requested meanwhile (plugin output,
-// drain state), between two chunks of a pass. False at shutdown.
-func (st *Store) keysBetween() bool {
-	st.bfMu.Lock()
-	keys := st.bfKeys
-	st.bfKeys = nil
-	st.bfMu.Unlock()
-	return len(keys) == 0 || st.reprojectWhole(false, keys)
+// pass is what one scan found behind and is not handled yet.
+type pass struct {
+	// Entries that need cells computed, and those that only drop cells.
+	grow, shrink []target
+	// When shrink may be remapped.
+	shrinkAt time.Time
+	// The last of grow or shrink was handled: scan again.
+	verify bool
+
+	// For the debug log.
+	start          time.Time
+	before         BackfillStats
+	nGrow, nShrink int
 }
 
 func (st *Store) backfillLoop() {
+	p := &pass{}
+	defer func() { st.passDone(p) }()
 	for {
-		st.bfMu.Lock()
-		columns, all, keys := st.bfColumns, st.bfAll, st.bfKeys
-		st.bfColumns, st.bfAll, st.bfKeys = false, false, nil
-		if !columns && !all && len(keys) == 0 {
-			st.bfRunning = false
-			st.bfFocus = nil
-			st.bfMu.Unlock()
+		scan, ok := st.takeRequests()
+		if !ok {
 			return
 		}
-		st.bfMu.Unlock()
-		if (all || len(keys) > 0) && !st.reprojectWhole(all, keys) {
-			return
+		if scan || p.verify {
+			at := p.shrinkAt
+			if scan {
+				at = time.Now().Add(st.parent.cfg.ShrinkDelay)
+			}
+			st.passDone(p)
+			p = st.scan(at)
 		}
-		if columns && !st.columnPass() {
+		batch, wait := st.nextChunk(p)
+		switch {
+		case len(batch) > 0:
+			if !st.process(batch) {
+				return
+			}
+			paceBackfill(st.parent.cfg.Budget)
+		case p.verify:
+		case wait > 0:
+			if !st.waitRequest(wait) {
+				return
+			}
+		case st.backfillIdle():
 			return
 		}
 	}
 }
 
-// target is one entry to bring to the current set.
-type target struct {
-	step *step
-	uid  string
+// takeRequests takes what was requested since the last call and waits until
+// everything queued before is committed. scan reports whether any entry may
+// be behind; ok is false at shutdown.
+func (st *Store) takeRequests() (scan, ok bool) {
+	st.bfMu.Lock()
+	scan, keys := st.bfScan, st.bfKeys
+	st.bfScan, st.bfKeys = false, nil
+	st.bfMu.Unlock()
+	if !scan && len(keys) == 0 {
+		return false, true
+	}
+	return scan, st.settle(func(*tx) { st.markRedo(keys) })
+}
+
+// settle runs op behind everything queued and waits for it. False at
+// shutdown.
+func (st *Store) settle(op func(*tx)) bool {
+	done := st.barrier(op)
+	if done == nil {
+		return false
+	}
+	select {
+	case <-done:
+		return true
+	case <-st.quit:
+		return false
+	}
+}
+
+// markRedo marks the entries of keys as projected before the state outside
+// them changed. Later entries of the same objects are projected after it.
+// Committer only.
+func (st *Store) markRedo(keys []realtime.ObjectKey) {
+	steps, entriesOf := st.sets()
+	for _, s := range steps {
+		entries := entriesOf(s)
+		maps.DeleteFunc(s.redo, func(uid string, _ struct{}) bool { return entries[uid] == nil })
+		for _, k := range keys {
+			uid := k.UID
+			if uid == "" {
+				if v := st.byName[nsName{k.Namespace, k.Name}]; v != nil {
+					uid = v.UID
+				}
+			}
+			if entries[uid] == nil {
+				continue
+			}
+			if s.redo == nil {
+				s.redo = map[string]struct{}{}
+			}
+			s.redo[uid] = struct{}{}
+		}
+	}
+}
+
+// backfillIdle ends the loop unless something was requested meanwhile.
+func (st *Store) backfillIdle() bool {
+	st.bfMu.Lock()
+	defer st.bfMu.Unlock()
+	if st.bfScan || len(st.bfKeys) > 0 {
+		return false
+	}
+	st.bfRunning = false
+	st.bfFocus = nil
+	return true
+}
+
+// waitRequest waits until d passed or something was requested. False at
+// shutdown.
+func (st *Store) waitRequest(d time.Duration) bool {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return true
+	case <-st.bfWake:
+		return true
+	case <-st.quit:
+		return false
+	}
 }
 
 // sets lists the steps whose entries a backfill visits, with the map that
@@ -189,175 +320,148 @@ func (st *Store) sets() ([]*step, func(*step) map[string]*realtime.Record) {
 	return nil, nil
 }
 
-// reprojectWhole reprojects every Record (all) or those of keys from their
-// stored objects, in chunks. False at shutdown.
-func (st *Store) reprojectWhole(all bool, keys []realtime.ObjectKey) bool {
-	var targets []target
-	st.mu.RLock()
-	steps, entriesOf := st.sets()
-	for _, s := range steps {
-		entries := entriesOf(s)
-		if all {
-			for uid := range entries {
-				targets = append(targets, target{s, uid})
-			}
-			continue
-		}
-		for _, k := range keys {
-			uid := k.UID
-			if uid == "" {
-				if v := st.byName[nsName{k.Namespace, k.Name}]; v != nil {
-					uid = v.UID
-				}
-			}
-			if entries[uid] != nil {
-				targets = append(targets, target{s, uid})
-			}
-		}
-	}
-	st.mu.RUnlock()
-	chunk := st.parent.cfg.BackfillChunk
-	for len(targets) > 0 {
-		n := min(chunk, len(targets))
-		ok, stop := st.process(targets[:n], true)
-		if !ok {
-			return false
-		}
-		if stop {
-			return true
-		}
-		targets = targets[n:]
-	}
-	return true
-}
-
-// columnPass brings every entry to the current set: first those that need
-// cells computed, rows a View shows ahead of the rest, then, after
-// ShrinkDelay, those that only drop cells. It ends early, true, when a newer
-// request arrives (the loop starts over against it). False at shutdown.
-func (st *Store) columnPass() bool {
+// scan finds every entry that is behind. Steps with entries that need cells
+// and have no stored object relist.
+func (st *Store) scan(shrinkAt time.Time) *pass {
+	p := &pass{shrinkAt: shrinkAt, start: time.Now(), before: st.BackfillStats()}
 	cols := st.parent.cfg.Projector.Columns(st.key.GVR)
 	plans := carryPlans{}
-	var grow, shrink []target
+	var relist []*step
 	st.mu.RLock()
 	steps, entriesOf := st.sets()
 	for _, s := range steps {
+		bare := false
 		for uid, rec := range entriesOf(s) {
-			if rec.Columns == cols {
-				continue
+			behind, whole := st.behind(s, rec, cols)
+			switch {
+			case !behind:
+			case !whole && plans.get(rec.Columns, cols).missing == nil:
+				p.shrink = append(p.shrink, target{s, uid})
+			case rec.Object == nil:
+				bare = true
+			default:
+				p.grow = append(p.grow, target{s, uid})
 			}
-			if plans.get(rec.Columns, cols).missing != nil {
-				grow = append(grow, target{s, uid})
-			} else {
-				shrink = append(shrink, target{s, uid})
-			}
+		}
+		if bare {
+			relist = append(relist, s)
 		}
 	}
 	st.mu.RUnlock()
-	if len(grow) == 0 && len(shrink) == 0 {
-		return true
+	st.relist(relist)
+	p.nGrow, p.nShrink = len(p.grow), len(p.shrink)
+	if p.nGrow+p.nShrink > 0 {
+		st.bfStats.passes.Add(1)
 	}
-	st.bfStats.passes.Add(1)
-	start := time.Now()
-	before := st.BackfillStats()
-	defer func() {
-		if d := st.d; d != nil {
-			after := st.BackfillStats()
-			slox.Debug(d.ctx, "rt.store.backfill", "store", d.store, "grow", len(grow), "shrink", len(shrink),
-				"computed", after.Computed-before.Computed, "remapped", after.Remapped-before.Remapped,
-				"chunks", after.Chunks-before.Chunks, "focused", after.Focused-before.Focused, "ms", realtime.Ms(time.Since(start)))
-		}
-	}()
-
-	chunk := st.parent.cfg.BackfillChunk
-	for len(grow) > 0 {
-		if st.requested() {
-			return true
-		}
-		if !st.keysBetween() {
-			return false
-		}
-		batch := st.focused(cols, chunk)
-		n := min(chunk-len(batch), len(grow))
-		batch = append(batch, grow[:n]...)
-		grow = grow[n:]
-		ok, stop := st.process(batch, false)
-		if !ok {
-			return false
-		}
-		if stop {
-			return true
-		}
-		paceBackfill(st.parent.cfg.Budget)
-	}
-	if len(shrink) == 0 {
-		return true
-	}
-	if ok, again := st.waitShrink(); !ok || again {
-		return ok
-	}
-	for len(shrink) > 0 {
-		if st.requested() {
-			return true
-		}
-		if !st.keysBetween() {
-			return false
-		}
-		n := min(chunk, len(shrink))
-		ok, stop := st.process(shrink[:n], false)
-		if !ok {
-			return false
-		}
-		if stop {
-			return true
-		}
-		shrink = shrink[n:]
-	}
-	return true
+	return p
 }
 
-// focused takes the waiting focus: the entries of those UIDs not on cols,
-// at most limit.
-func (st *Store) focused(cols *realtime.ColumnSet, limit int) []target {
+// passDone writes the debug log's line of a pass that had work.
+func (st *Store) passDone(p *pass) {
+	d := st.d
+	if d == nil || p.nGrow+p.nShrink == 0 {
+		return
+	}
+	after := st.BackfillStats()
+	slox.Debug(d.ctx, "rt.store.backfill", "store", d.store, "grow", p.nGrow, "shrink", p.nShrink,
+		"computed", after.Computed-p.before.Computed, "whole", after.Full-p.before.Full, "remapped", after.Remapped-p.before.Remapped,
+		"chunks", after.Chunks-p.before.Chunks, "focused", after.Focused-p.before.Focused, "ms", realtime.Ms(time.Since(p.start)))
+}
+
+// nextChunk takes the next chunk of work; with none to do yet, wait is how
+// long until there is, 0 when there is none at all.
+func (st *Store) nextChunk(p *pass) (batch []target, wait time.Duration) {
+	chunk := st.parent.cfg.BackfillChunk
+	batch = st.urgent(chunk, len(p.grow) > 0)
+	if n := min(chunk-len(batch), len(p.grow)); n > 0 {
+		batch = append(batch, p.grow[:n]...)
+		p.grow = p.grow[n:]
+		p.verify = len(p.grow) == 0
+	}
+	if len(batch) > 0 || p.verify || len(p.shrink) == 0 {
+		return batch, 0
+	}
+	if wait := time.Until(p.shrinkAt); wait > 0 {
+		return nil, wait
+	}
+	n := min(chunk, len(p.shrink))
+	batch, p.shrink = p.shrink[:n], p.shrink[n:]
+	p.verify = len(p.shrink) == 0
+	return batch, 0
+}
+
+// urgent takes the entries to do before the rest, at most limit: the
+// waiting focus, then the objects whose outside state changed. With more,
+// the latter leave half the chunk to the pass, so a plugin whose output
+// keeps coming does not hold it up.
+func (st *Store) urgent(limit int, more bool) []target {
 	st.bfMu.Lock()
 	uids := st.bfFocus
 	st.bfFocus = nil
 	st.bfMu.Unlock()
-	if len(uids) == 0 {
-		return nil
-	}
+	cols := st.parent.cfg.Projector.Columns(st.key.GVR)
+	plans := carryPlans{}
 	var out []target
-	seen := map[string]bool{}
+	var relist []*step
 	st.mu.RLock()
 	steps, entriesOf := st.sets()
-	for _, uid := range uids {
-		if seen[uid] || len(out) >= limit {
-			continue
-		}
-		seen[uid] = true
+	for len(uids) > 0 && len(out) < limit {
+		uid := uids[0]
+		uids = uids[1:]
 		for _, s := range steps {
-			if rec := entriesOf(s)[uid]; rec != nil && rec.Columns != cols {
+			rec := entriesOf(s)[uid]
+			if rec == nil || rec.Object == nil {
+				continue
+			}
+			if behind, whole := st.behind(s, rec, cols); whole || (behind && plans.get(rec.Columns, cols).missing != nil) {
 				out = append(out, target{s, uid})
 			}
 		}
 	}
+	focused := len(out)
+	if more {
+		limit = max(limit/2, 1)
+	}
+	for _, s := range steps {
+		if len(s.redo) == 0 {
+			continue
+		}
+		entries := entriesOf(s)
+		bare := false
+		for uid := range s.redo {
+			if len(out) >= limit {
+				break
+			}
+			switch rec := entries[uid]; {
+			case rec == nil:
+			case rec.Object == nil:
+				bare = true
+			default:
+				out = append(out, target{s, uid})
+			}
+		}
+		if bare {
+			relist = append(relist, s)
+		}
+	}
 	st.mu.RUnlock()
-	st.bfStats.focused.Add(int64(len(out)))
+	if len(uids) > 0 {
+		// More than a chunk of rows on screen: the next one goes on.
+		st.bfMu.Lock()
+		st.bfFocus = append(uids, st.bfFocus...)
+		st.bfMu.Unlock()
+	}
+	st.bfStats.focused.Add(int64(focused))
+	st.relist(relist)
 	return out
 }
 
-// process queues one chunk: the current entry of each target that is not on
-// the current set (whole: every one), and waits until the chunk is
-// committed. ok is false at shutdown; stop when a Record needs its stored
-// object and the Store is rows-only (it relists instead).
-func (st *Store) process(batch []target, whole bool) (ok, stop bool) {
+// process queues one chunk, the targets whose current entry is still
+// behind, and waits until it is committed. False at shutdown.
+func (st *Store) process(batch []target) bool {
 	cols := st.parent.cfg.Projector.Columns(st.key.GVR)
 	plans := carryPlans{}
-	type queued struct {
-		step *step
-		rec  *realtime.Record
-	}
-	jobs := make([]queued, 0, len(batch))
+	jobs := make([]job, 0, len(batch))
 	seen := make(map[*realtime.Record]bool, len(batch))
 	st.mu.RLock()
 	_, entriesOf := st.sets()
@@ -366,61 +470,26 @@ func (st *Store) process(batch []target, whole bool) (ok, stop bool) {
 			break
 		}
 		rec := entriesOf(tg.step)[tg.uid]
-		if rec == nil || seen[rec] || (!whole && rec.Columns == cols) {
+		if rec == nil || seen[rec] {
 			continue
 		}
 		seen[rec] = true
-		if rec.Object == nil && (whole || plans.get(rec.Columns, cols).missing != nil) {
-			stop = true
-			break
+		behind, whole := st.behind(tg.step, rec, cols)
+		if !behind || (rec.Object == nil && (whole || plans.get(rec.Columns, cols).missing != nil)) {
+			// Without its object since the scan: the next one relists.
+			continue
 		}
-		jobs = append(jobs, queued{tg.step, rec})
+		jobs = append(jobs, job{kind: jobReproject, step: tg.step, base: rec, full: whole})
 	}
 	st.mu.RUnlock()
-	if stop {
-		st.requestRelist()
-		return true, true
-	}
 	if len(jobs) == 0 {
-		return true, false
+		return true
 	}
 	for _, j := range jobs {
-		if !st.enqueue(st.shardOf(j.rec.UID), job{kind: jobReproject, step: j.step, base: j.rec, full: whole}) {
-			return false, false
+		if !st.enqueue(st.shardOf(j.base.UID), j) {
+			return false
 		}
 	}
 	st.bfStats.chunks.Add(1)
-	done := st.barrier(nil)
-	if done == nil {
-		return false, false
-	}
-	select {
-	case <-done:
-		return true, false
-	case <-st.quit:
-		return false, false
-	}
-}
-
-// waitShrink waits ShrinkDelay before a pass remaps Records that only drop
-// cells. again is true when a request arrived meanwhile; ok is false at
-// shutdown.
-func (st *Store) waitShrink() (ok, again bool) {
-	timer := time.NewTimer(st.parent.cfg.ShrinkDelay)
-	defer timer.Stop()
-	for {
-		select {
-		case <-timer.C:
-			return true, false
-		case <-st.quit:
-			return false, false
-		case <-st.bfWake:
-			if st.requested() {
-				return true, true
-			}
-			if !st.keysBetween() {
-				return false, false
-			}
-		}
-	}
+	return st.settle(nil)
 }

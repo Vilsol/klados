@@ -1,6 +1,10 @@
 package realtime
 
-import "context"
+import (
+	"context"
+	"fmt"
+	"strings"
+)
 
 // Panels serves plugin UI panels on the Session (Welcome feature "panels",
 // docs/PLUGIN_UI.md 3.6 and 3.11). The panel manager implements it (task
@@ -23,7 +27,9 @@ type Panels interface {
 	// waits for an evaluation (package rule 7): Current may say
 	// PanelLoading until the first model. notify runs whenever Current has
 	// changed, under the callback rules (2 to 5); a notify after Close is
-	// possible once.
+	// possible once. The Session calls Open and every method of the Panel it
+	// returns from one goroutine, and stops a panic in them at that panel.
+	// Goroutines of the provider's own must recover theirs: nothing else can.
 	Open(ctx context.Context, req PanelRequest, notify func()) (Panel, error)
 }
 
@@ -38,7 +44,46 @@ type PanelRequest struct {
 	// Pages and dialogs: a JSON object; nil otherwise.
 	Params []byte
 	Caps   RendererCaps
+	Host   PanelHost
+	// Which load of the plugin the request is for: it differs after every
+	// reload, upgrade or re-enabling, also when the template reads the same.
+	// The gate sets it, and opens the panel again with the new number, then
+	// closes the old one, when the plugin is loaded anew.
+	PluginLoad uint64
 }
+
+// ShareKey identifies the evaluation r needs: requests with equal keys may
+// share one. It covers every input of the request but Host.Hidden, which the
+// provider combines over the windows sharing a panel: it is hidden while all
+// of them are. The Session passes requests in canonical form (namespaces and
+// Caps.Missing sorted without repeats, a locale always set).
+func (r PanelRequest) ShareKey() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%q#%d %q %q %q", r.Plugin, r.PluginLoad, r.Slot, r.TemplateID, r.Context)
+	if t := r.Target; t != nil {
+		fmt.Fprintf(&b, " for %q %q %q", t.GVR, t.Namespace, t.Name)
+	}
+	fmt.Fprintf(&b, " params %q caps %q %q host %q %q", r.Params, r.Caps.Model, r.Caps.Missing, r.Host.Namespaces, r.Host.Locale)
+	return b.String()
+}
+
+// PanelHost is what the window showing a panel contributes (host.* in
+// expressions, docs/PLUGIN_UI.md 3.3).
+type PanelHost struct {
+	// Empty for all.
+	Namespaces []string
+	// BCP 47.
+	Locale string
+	// The window does not show the panel now: it need not tick.
+	Hidden bool
+}
+
+// Bounds the Session enforces on a window's part of a request.
+const (
+	MaxPanelNamespaces = 5000
+	MaxPanelMissing    = 256
+	MaxPanelMissingLen = 128
+)
 
 type PanelTarget struct {
 	GVR       string
@@ -58,12 +103,19 @@ type Panel interface {
 	// the Session calls it only when it may send, so a slow window holds
 	// nothing: only the newest model of a panel is kept, by the panel.
 	Current() PanelState
+	// Update replaces the window's PanelHost. It never waits: from when it
+	// returns, Current is the state for the new inputs, PanelLoading when
+	// they are not evaluated yet, and notify runs when it changes. A change
+	// of namespaces or locale changes the ShareKey, so the window may move to
+	// another evaluation.
+	Update(host PanelHost)
 	// Close ends this window's interest. Idempotent.
 	Close()
 }
 
 type PanelState struct {
-	// Increases with every change of Status, Message or Model. 0 before
+	// From NextVersion with every change of another field, so it names this
+	// state among those of every panel the process ever had. 0 before
 	// anything is known.
 	Revision uint64
 	Status   PanelStatus
@@ -71,6 +123,9 @@ type PanelState struct {
 	// The resolved model, a JSON document of schemas/ui-model.v1.json; nil
 	// before the first. Immutable once returned.
 	Model []byte
+	// The UID of the target object the state is about; empty while there is
+	// none.
+	TargetUID string
 	// Set when the panel can no longer be served (its context was
 	// disconnected or left the kubeconfig files, its plugin or template went
 	// away); an *Error says how. The Session then closes the panel and sends

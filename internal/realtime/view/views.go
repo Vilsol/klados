@@ -15,6 +15,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -323,7 +324,7 @@ type family struct {
 	covState  realtime.CoverageState
 	covFilter map[string]bool
 	qNS       map[string]bool
-	sortCheck bool
+	sortDef   cellDef
 	bound     bool
 	// The Stores' statuses as they delivered them with their batches, one
 	// per stores entry.
@@ -355,10 +356,13 @@ type family struct {
 	// for any goroutine; lastCols is the set the family goroutine saw last.
 	focusTo  atomic.Pointer[[]realtime.BackfillFocus]
 	lastCols *realtime.ColumnSet
+	// The column set changed, also when it is lastCols again: what a window
+	// shows of the same Records may have (realtime.Record.Cell).
+	colsChanged atomic.Bool
 
 	// mu guards what readers see. Only the family goroutine writes it, and
 	// it reads without the lock.
-	mu          sync.RWMutex
+	mu     sync.RWMutex
 	scoped map[string]*realtime.Record
 	base   *order
 	// Scoped Records whose sort cell is pending for a backfill, and for
@@ -404,6 +408,7 @@ func (f *family) start() {
 	})
 	f.cancelCols = f.views.proj.OnColumnsChanged(func(gvr string) {
 		if gvr == f.scope.GVR {
+			f.colsChanged.Store(true)
 			f.poke()
 		}
 	})
@@ -516,22 +521,58 @@ func (f *family) inScope(r *realtime.Record) bool {
 	return f.qNS == nil || f.qNS[r.Namespace]
 }
 
-// sortState says why r's sort cell is not known yet. Safe for concurrent use
-// while the family goroutine does not write sortCheck.
+// cellDef is a derived cell as the set a family saw last defines it. Counts
+// of Records held back by the cell are kept against one cellDef and redone
+// when it changes (recount).
+type cellDef struct {
+	has bool
+	// Generation of the definition; known is false when the set does not say.
+	gen   uint64
+	known bool
+}
+
+func defOf(cols *realtime.ColumnSet, id string) cellDef {
+	if id == "" {
+		return cellDef{}
+	}
+	i, ok := cols.Index(id)
+	if !ok {
+		return cellDef{}
+	}
+	gen, known := cols.Gen(i)
+	return cellDef{has: true, gen: gen, known: known}
+}
+
+// superseded reports whether cell i of cols is by another definition than d,
+// so a backfill is about to replace it.
+func (d cellDef) superseded(cols *realtime.ColumnSet, i int) bool {
+	if !d.known {
+		return false
+	}
+	gen, ok := cols.Gen(i)
+	return ok && gen != d.gen
+}
+
+// sortState says why r's sort cell is not known yet: it is missing, or
+// pending, or by a definition the set replaced (r then sorts by its old
+// value until the backfill reaches it). Safe for concurrent use while the
+// family goroutine does not write sortDef.
 func (f *family) sortState(r *realtime.Record) pendKind {
 	if f.sortID == "" {
 		return pendNone
 	}
-	c, ok := r.OwnCell(f.sortID)
+	i, ok := r.Columns.Index(f.sortID)
 	switch {
-	case !ok:
-		if f.sortCheck {
+	case !ok || i >= len(r.Cells):
+		if f.sortDef.has {
 			return pendBackfill
 		}
-	case c.Kind() == realtime.CellPending:
+	case r.Cells[i].Kind() == realtime.CellPending:
 		if r.MetadataOnly {
 			return pendDetails
 		}
+		return pendBackfill
+	case f.sortDef.superseded(r.Columns, i):
 		return pendBackfill
 	}
 	return pendNone
@@ -638,6 +679,7 @@ func (f *family) step() {
 	}
 
 	members := *f.list.Load()
+	colsChanged := f.colsChanged.Swap(false)
 	cols := f.views.proj.Columns(f.scope.GVR)
 	if cols != f.lastCols {
 		if f.lastCols != nil {
@@ -645,14 +687,14 @@ func (f *family) step() {
 		}
 		f.lastCols = cols
 	}
-	sortCheck := f.sortID != "" && cols.Has(f.sortID)
-	recount := sortCheck != f.sortCheck
-	f.sortCheck = sortCheck
+	sortDef := defOf(cols, f.sortID)
+	recount := sortDef != f.sortDef
+	f.sortDef = sortDef
 	for _, m := range members {
 		if m.celID != "" {
-			check := cols.Has(m.celID)
-			recount = recount || (m.built && check != m.celCheck)
-			m.celCheck = check
+			def := defOf(cols, m.celID)
+			recount = recount || (m.built && def != m.celDef)
+			m.celDef = def
 		}
 	}
 
@@ -717,7 +759,7 @@ func (f *family) step() {
 	if f.d != nil {
 		t = time.Now()
 	}
-	s.notified = f.publish(members)
+	s.notified = f.publish(members, colsChanged)
 	if f.d != nil {
 		s.publish = time.Since(t)
 		s.total = time.Since(t0)
@@ -747,16 +789,18 @@ func (f *family) focus(uids []string) {
 	}
 }
 
-// focusWindows asks the Stores to backfill first the rows the members served
-// last, after the column set changed.
+// focusWindows asks the Stores to backfill first the rows in the windows the
+// members served last, after the column set changed.
 func (f *family) focusWindows(members []*member) {
-	var uids []string
+	var recs []*realtime.Record
 	for _, m := range members {
-		if last := m.lastWindow.Load(); last != nil {
-			for _, r := range *last {
-				uids = append(uids, r.UID)
-			}
+		if at := m.lastWindow.Load(); at != 0 {
+			recs = m.order().appendRange(recs, int(at>>32), int(at&math.MaxUint32))
 		}
+	}
+	uids := make([]string, len(recs))
+	for i, r := range recs {
+		uids[i] = r.UID
 	}
 	f.focus(uids)
 }
@@ -1215,9 +1259,10 @@ func implies(a, b realtime.Filter) bool {
 }
 
 // publish brings statuses and versions up to date and notifies the members
-// whose result or status changed, after releasing the lock. It returns how
-// many it notified.
-func (f *family) publish(members []*member) int {
+// whose result or status changed, or all with cells (what their Records show
+// may have changed), after releasing the lock. It returns how many it
+// notified.
+func (f *family) publish(members []*member, cells bool) int {
 	worst := realtime.Status{State: realtime.StateLive}
 	for _, ss := range f.stStatus {
 		if realtime.Worst(worst.State, ss.State) != worst.State {
@@ -1241,7 +1286,7 @@ func (f *family) publish(members []*member) int {
 			}
 			m.status = st
 		}
-		if m.changed {
+		if m.changed || (cells && m.built) {
 			m.version++
 			m.changed = false
 			changed = true

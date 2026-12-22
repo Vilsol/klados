@@ -72,8 +72,7 @@ type Store struct {
 	// takes it.
 	relistMu sync.Mutex
 
-	rowsOnly      atomic.Bool
-	relistPending atomic.Bool
+	rowsOnly atomic.Bool
 	// Mirrors tooLarge for the committer, which must not take parent.mu.
 	refused           atomic.Bool
 	demanded          atomic.Bool
@@ -128,12 +127,15 @@ type Store struct {
 	listeners map[int]*listener
 	nextL     int
 
+	// Changes of the state outside the objects that concern every object;
+	// Record.Epoch says which of them a Record's cells follow.
+	epoch atomic.Uint32
+
 	// The backfill (backfill.go). bfMu guards the requests; bfWake wakes a
 	// loop that waits.
 	bfMu      sync.Mutex
 	bfRunning bool
-	bfColumns bool
-	bfAll     bool
+	bfScan    bool
 	bfKeys    []realtime.ObjectKey
 	bfFocus   []string
 	bfWake    chan struct{}
@@ -274,6 +276,17 @@ func (st *Store) complete(rec *realtime.Record) bool {
 	return rec.Object != nil || st.rowsOnly.Load()
 }
 
+// unchanged reports whether committing the object at rv again, projected
+// now on cols, would change nothing about cur, s's entry (nil for none). mu
+// held.
+func (st *Store) unchanged(s *step, cur *realtime.Record, rv string, cols *realtime.ColumnSet) bool {
+	if cur == nil || cur.ResourceVersion != rv || !st.complete(cur) {
+		return false
+	}
+	behind, _ := st.behind(s, cur, cols)
+	return !behind
+}
+
 func (st *Store) Subscribe(l realtime.StoreListener) ([]*realtime.Record, func()) {
 	st.mu.Lock()
 	// The snapshot needs a batch boundary: commits so far are in it, the
@@ -358,7 +371,9 @@ func (st *Store) worker(in chan job, ws *workerStats) {
 		}
 		switch j.kind {
 		case jobUpsert:
+			epoch := st.epoch.Load()
 			j.rec = build(st.key, gr, j.obj, proj.Columns(gvr), proj, j.step.partial, intern, ws)
+			j.rec.Epoch = epoch
 			j.obj = nil
 		case jobReproject:
 			// A nil Record still goes on: the committer waits for its number.
@@ -375,31 +390,45 @@ func (st *Store) worker(in chan job, ws *workerStats) {
 // reprojected recomputes base's cells against the current column set. With
 // full, every cell from the stored object (something outside the object
 // changed); otherwise only the cells base lacks, carrying the rest over
-// (st.recompute). Nil when that needs the stored object and the Store is
-// rows-only; the caller relists instead.
+// (st.recompute). Nil when that needs the stored object and base has none:
+// the entry stays behind, and the backfill relists.
 func (st *Store) reprojected(base *realtime.Record, full bool, partial *realtime.Partial, intern *interner, plans carryPlans) *realtime.Record {
 	proj := st.parent.cfg.Projector
+	// Read before the cells are computed: they are at least as new.
+	epoch := st.epoch.Load()
 	cols := proj.Columns(st.key.GVR)
 	if !full {
 		return st.recompute(base, cols, partial, intern, plans)
 	}
 	if base.Object == nil {
-		st.requestRelist()
 		return nil
 	}
+	var rec *realtime.Record
+	if obj := st.decoded(base); obj != nil {
+		st.bfStats.full.Add(1)
+		rec = withCells(base, cols, intern.cells(proj.Project(st.key.Context, st.key.GVR, cols, obj, partial)))
+	} else {
+		rec = st.recompute(base, cols, partial, intern, plans)
+	}
+	rec.Epoch = epoch
+	return rec
+}
+
+// decoded is base's stored object, or nil when it does not decode. Its cells
+// then stay what they are, and new ones are unavailable, until it changes.
+func (st *Store) decoded(base *realtime.Record) *unstructured.Unstructured {
 	obj, err := decode(base.Object)
 	if err != nil {
 		slox.Warn(st.ctx, "realtime store: stored object does not decode", "gvr", st.key.GVR, "uid", base.UID, "error", err)
 		return nil
 	}
-	st.bfStats.full.Add(1)
-	return withCells(base, cols, intern.cells(proj.Project(st.key.Context, st.key.GVR, cols, obj, partial)))
+	return obj
 }
 
 // recompute returns base on cols: the cells cols shares with base's set are
 // carried over, the others computed from the stored object with a Project
-// call over just those ids. Nil when base has no stored object and needs one
-// (rows-only: the Store relists) or it does not decode.
+// call over just those ids. Nil when base has no stored object and needs
+// one.
 func (st *Store) recompute(base *realtime.Record, cols *realtime.ColumnSet, partial *realtime.Partial, intern *interner, plans carryPlans) *realtime.Record {
 	plan := plans.get(base.Columns, cols)
 	cells := make([]realtime.Cell, len(cols.IDs))
@@ -413,18 +442,17 @@ func (st *Store) recompute(base *realtime.Record, cols *realtime.ColumnSet, part
 		return withCells(base, cols, cells)
 	}
 	if base.Object == nil {
-		st.requestRelist()
 		return nil
 	}
-	obj, err := decode(base.Object)
-	if err != nil {
-		slox.Warn(st.ctx, "realtime store: stored object does not decode", "gvr", st.key.GVR, "uid", base.UID, "error", err)
-		return nil
+	var sub []realtime.Cell
+	if obj := st.decoded(base); obj != nil {
+		sub = intern.cells(st.parent.cfg.Projector.Project(st.key.Context, st.key.GVR, plan.missing, obj, partial))
 	}
-	sub := intern.cells(st.parent.cfg.Projector.Project(st.key.Context, st.key.GVR, plan.missing, obj, partial))
 	for k, i := range plan.at {
 		if k < len(sub) {
 			cells[i] = sub[k]
+		} else {
+			cells[i] = realtime.StateCell(realtime.CellUnavailable)
 		}
 	}
 	st.bfStats.computed.Add(1)
@@ -691,11 +719,12 @@ func (st *Store) apply(t *tx, j *job) {
 		}
 		rec := j.rec
 		cur := st.byUID[rec.UID]
-		if cur != nil && rec.ResourceVersion != "" && cur.ResourceVersion == rec.ResourceVersion && cur.Columns == rec.Columns && st.complete(cur) {
+		if rec.ResourceVersion != "" && st.unchanged(j.step, cur, rec.ResourceVersion, rec.Columns) {
 			t.unchanged++
 			return
 		}
 		t.install(cur, rec)
+		delete(j.step.redo, rec.UID)
 	case jobReproject:
 		// The retired first sweep is stopped, but its kept entries are
 		// visible and follow column-set changes like any other.
@@ -709,6 +738,9 @@ func (st *Store) apply(t *tx, j *job) {
 			}
 			held := st.heldVisible(uid)
 			t.putEntry(j.step, j.base, j.rec)
+			if j.full {
+				delete(j.step.redo, uid)
+			}
 			t.settle(uid, held)
 			return
 		}
@@ -717,6 +749,9 @@ func (st *Store) apply(t *tx, j *job) {
 			return
 		}
 		t.install(cur, j.rec)
+		if j.full {
+			delete(j.step.redo, j.rec.UID)
+		}
 	case jobDelete:
 		if j.step.dead.Load() {
 			return
@@ -748,7 +783,7 @@ func (t *tx) upsert(s *step, rec *realtime.Record) {
 	}
 	s.advance(rec.ResourceVersion)
 	cur := s.entries[rec.UID]
-	if cur != nil && cur.ResourceVersion == rec.ResourceVersion && cur.Columns == rec.Columns && st.complete(cur) {
+	if st.unchanged(s, cur, rec.ResourceVersion, rec.Columns) {
 		t.unchanged++
 		return
 	}
@@ -760,6 +795,7 @@ func (t *tx) upsert(s *step, rec *realtime.Record) {
 	}
 	held := st.heldVisible(rec.UID)
 	t.putEntry(s, cur, rec)
+	delete(s.redo, rec.UID)
 	if f := st.first; s.role == realtime.RoleStep && f != nil && !st.hidden(rec) {
 		if old := f.entries[rec.UID]; old != nil {
 			delete(f.entries, rec.UID)
@@ -872,13 +908,20 @@ func (st *Store) sourceRunning() bool {
 
 // restartSource relists: every running step's Source is replaced, and each
 // step's next snapshot reconciles its entries.
-func (st *Store) restartSource() {
+func (st *Store) restartSource() { st.restartSteps(nil) }
+
+// restartSteps is restartSource for the running steps among only; nil for
+// all.
+func (st *Store) restartSteps(only []*step) {
 	st.relistMu.Lock()
 	defer st.relistMu.Unlock()
 	st.runMu.Lock()
 	var steps []*step
 	var dones []chan struct{}
 	for s := range st.active {
+		if only != nil && !slices.Contains(only, s) {
+			continue
+		}
 		steps = append(steps, s)
 		if s.cancel != nil {
 			s.cancel()
@@ -931,12 +974,29 @@ func (st *Store) sourcesOn() {
 	st.runMu.Unlock()
 }
 
-// requestRelist restarts the Source once for a reprojection that needs the
-// objects back (rows-only mode); the next EndReplace re-arms it.
-func (st *Store) requestRelist() {
-	if st.relistPending.CompareAndSwap(false, true) {
-		go st.restartSource()
+// relist lists steps again, because entries of theirs need the objects back.
+// A step already relisting for that reason is left alone: when its snapshot
+// ends, the backfill looks again (sink.EndReplace). So is a retired first
+// sweep, whose entries go soon.
+func (st *Store) relist(steps []*step) {
+	var todo []*step
+	for _, s := range steps {
+		if !s.dead.Load() && s.relistFrom.CompareAndSwap(0, s.gen.Load()+1) {
+			todo = append(todo, s)
+		}
 	}
+	if len(todo) > 0 {
+		go st.restartSteps(todo)
+	}
+}
+
+// relistAll is relist for every step: the Store keeps the objects from now
+// on.
+func (st *Store) relistAll() {
+	st.mu.RLock()
+	steps := st.allSteps()
+	st.mu.RUnlock()
+	st.relist(steps)
 }
 
 // shutdown stops the Sources, then the pipeline, and returns the Store's

@@ -129,6 +129,9 @@ type PluginInfo struct {
 	// UI is the outcome of loading the plugin's templates: each file and
 	// every problem with its place (docs/PLUGIN_UI.md, 10.6).
 	UI *ui.Set `json:"ui,omitempty"`
+	// Load counts the loads of every plugin up to this one's last, so it
+	// differs after each reload of it. 0 for one that never loaded.
+	Load uint64 `json:"-"`
 }
 
 type Registry struct {
@@ -144,7 +147,11 @@ type Registry struct {
 	statusBarWidgets []StatusBarEntry
 	metricQueries    []MetricQueryEntry
 	pluginNames      map[string]struct{}
-	ctx              context.Context
+	// Names held by RegisterFailed: they run nothing and take no key.
+	failed map[string]bool
+	// The load each registered plugin came from (PluginInfo.Load).
+	loadOf map[string]uint64
+	ctx    context.Context
 	// Template cells of active plugins (columns.go), and the loads so far.
 	templateCells []templateCell
 	loads         uint64
@@ -153,13 +160,15 @@ type Registry struct {
 }
 
 func NewRegistry(ctx context.Context) *Registry {
-	return &Registry{pluginNames: make(map[string]struct{}), ctx: ctx}
+	return &Registry{pluginNames: make(map[string]struct{}), failed: map[string]bool{}, loadOf: map[string]uint64{}, ctx: ctx}
 }
 
 // Register validates a plugin's descriptors and collects sidebar entries.
 // Descriptors are stored in the plugin registry only — the frontend is responsible
 // for merging them with builtins (via GetPluginDescriptors), which supports hot-reload.
-// Returns an error if the plugin name is already registered.
+// Returns an error if the plugin name is already registered, or if a
+// registered plugin, active or not, has the same PluginKey: expressions could
+// not tell the output of the two apart.
 func (r *Registry) Register(p *LoadedPlugin, descReg *resource.Registry) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -167,6 +176,12 @@ func (r *Registry) Register(p *LoadedPlugin, descReg *resource.Registry) error {
 	name := p.Manifest.Name
 	if _, exists := r.pluginNames[name]; exists {
 		return fmt.Errorf("plugin %q already registered", name)
+	}
+	key := PluginKey(name)
+	for other := range r.pluginNames {
+		if PluginKey(other) == key && !r.failed[other] {
+			return fmt.Errorf("plugin %q cannot be used together with plugin %q: expressions would read the output of both as plugins.%s; uninstall one of them", name, other, key)
+		}
 	}
 
 	for _, d := range p.Descriptors {
@@ -263,6 +278,7 @@ func (r *Registry) Register(p *LoadedPlugin, descReg *resource.Registry) error {
 	}
 
 	r.loads++
+	r.loadOf[name] = r.loads
 	r.templateCells = append(r.templateCells, collectTemplateCells(p, fmt.Sprintf("%s#%d", name, r.loads))...)
 
 	p.Status = StatusActive
@@ -310,6 +326,7 @@ func (r *Registry) RegisterFailed(p *LoadedPlugin) error {
 	}
 	p.Status = StatusErrored
 	r.pluginNames[name] = struct{}{}
+	r.failed[name] = true
 	r.plugins = append(r.plugins, p)
 	return nil
 }
@@ -346,6 +363,8 @@ func (r *Registry) Remove(name string) {
 	}
 	r.plugins = plugins
 	delete(r.pluginNames, name)
+	delete(r.failed, name)
+	delete(r.loadOf, name)
 
 	r.sidebarEntries = filterSidebarEntries(r.sidebarEntries, name)
 	r.detailTabs = filterDetailTabs(r.detailTabs, name)
@@ -372,6 +391,18 @@ func (r *Registry) SetStatus(name string, status PluginStatus, errMsg string) {
 	}
 }
 
+// AddConflictWarning adds a warning to a registered plugin's entry.
+func (r *Registry) AddConflictWarning(name, warning string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, p := range r.plugins {
+		if p.Manifest.Name == name {
+			p.ConflictWarnings = append(slices.Clone(p.ConflictWarnings), warning)
+			return
+		}
+	}
+}
+
 func (r *Registry) GetPlugins() []PluginInfo {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -379,6 +410,7 @@ func (r *Registry) GetPlugins() []PluginInfo {
 	out := make([]PluginInfo, len(r.plugins))
 	for i, p := range r.plugins {
 		out[i] = toPluginInfo(p)
+		out[i].Load = r.loadOf[p.Manifest.Name]
 	}
 	return out
 }

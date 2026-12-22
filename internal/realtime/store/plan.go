@@ -37,6 +37,9 @@ type step struct {
 	last      realtime.Status
 	started   bool
 	watermark uint64
+	// Entries projected before the state outside their object last changed
+	// (backfill.go); nil or empty almost always.
+	redo map[string]struct{}
 
 	// Set by the committer when the step stops (retired, restarted): its
 	// Sink drops further calls and its queued jobs are ignored.
@@ -47,6 +50,9 @@ type step struct {
 	listing atomic.Bool
 	// The run whose Sink may write; bumped by every run.
 	gen atomic.Uint64
+	// The run whose snapshot brings back the objects the backfill needs
+	// (Store.relist), or any later one; 0 when it waits for none.
+	relistFrom atomic.Uint64
 
 	// Guarded by the Store's runMu.
 	cancel context.CancelFunc

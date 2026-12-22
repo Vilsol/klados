@@ -6,7 +6,7 @@
 
 import {ErrorCode, type PanelState, PanelStatus, type SubError} from "../../gen/klados/v1/realtime_pb";
 import type {PanelModel} from "../plugins/ui/model";
-import {type ConnectionState, modelMajor, type PanelHandle, type RealtimeClient} from "./client";
+import {type ConnectionState, modelMajor, type PanelHandle, type PanelHostInit, type RealtimeClient} from "./client";
 
 /** The model version this frontend's renderer draws (section 9). */
 export const PANEL_MODEL_VERSION = "model/1.0";
@@ -24,6 +24,8 @@ export interface PanelTarget {
   params?: Record<string, unknown>;
   /** Elements and enum words the renderer lacks (section 9.2). */
   missing?: string[];
+  /** What the window contributes; change it with setHost. */
+  host?: PanelHostInit;
 }
 
 export type PanelPhase =
@@ -109,6 +111,7 @@ export class PanelStore {
         target: target.object && {gvr: target.object.gvr, namespace: target.object.namespace ?? "", name: target.object.name ?? ""},
         paramsJson: target.params ? encoder.encode(JSON.stringify(target.params)) : new Uint8Array(),
         caps: {model: PANEL_MODEL_VERSION, missing: target.missing ?? []},
+        host: target.host,
       },
       {
         reset: () => {
@@ -125,6 +128,11 @@ export class PanelStore {
         },
       },
     );
+  }
+
+  /** The window's namespaces, locale or visibility changed; replaces all three. */
+  setHost(host: PanelHostInit): void {
+    this.#handle?.setHost(host);
   }
 
   close(): void {

@@ -18,7 +18,7 @@ type ObjectID struct {
 }
 
 // OutputRef names one plugin's output for one object. Plugin is the
-// plugin's key (PluginKey), as templates read it: plugins.<key>.
+// plugin's name, not its key (PluginKey): the name says whose output it is.
 type OutputRef struct {
 	ObjectID
 	Plugin string
@@ -74,7 +74,9 @@ type Output struct {
 // Output reads ref's output now. It neither requires a column nor triggers
 // any projection: it reads what the enrichment keeps.
 func (e *Enrichment) Output(ref OutputRef) Output {
-	p := e.pluginByKey(ref.Plugin)
+	e.mu.RLock()
+	p := e.plugins[ref.Plugin]
+	e.mu.RUnlock()
 	if p == nil || !p.gvrs[ref.GVR] || p.degraded.Load() {
 		return Output{State: OutputUnavailable}
 	}
@@ -110,17 +112,6 @@ func (e *Enrichment) Output(ref OutputRef) Output {
 	return out
 }
 
-func (e *Enrichment) pluginByKey(key string) *enrichedPlugin {
-	e.mu.RLock()
-	defer e.mu.RUnlock()
-	for _, p := range e.plugins {
-		if p.key == key {
-			return p
-		}
-	}
-	return nil
-}
-
 // WatchOutput calls fn after ref's Output may have changed: a new output,
 // the object changing (the value turns stale), the object deleted, the
 // plugin loaded, removed or degraded, a Store holding the object attached or
@@ -130,7 +121,7 @@ func (e *Enrichment) pluginByKey(key string) *enrichedPlugin {
 // the queue (Focus). cancel is idempotent.
 func (e *Enrichment) WatchOutput(ref OutputRef, fn func()) (cancel func()) {
 	id := objectID{kindKey{ref.Context, ref.GVR}, ref.UID}
-	w := &outputWatcher{key: ref.Plugin, fn: fn}
+	w := &outputWatcher{plugin: ref.Plugin, fn: fn}
 	w.live.Store(true)
 	e.watchMu.Lock()
 	e.watchers[id] = append(e.watchers[id], w)
@@ -155,9 +146,9 @@ func (e *Enrichment) WatchOutput(ref OutputRef, fn func()) (cancel func()) {
 }
 
 type outputWatcher struct {
-	key  string
-	fn   func()
-	live atomic.Bool
+	plugin string
+	fn     func()
+	live   atomic.Bool
 }
 
 // notify calls the watchers of ids.
@@ -207,8 +198,8 @@ func (e *Enrichment) notifyKind(k kindKey) {
 	e.notifyWhere(func(id objectID, _ *outputWatcher) bool { return id.kind == k })
 }
 
-func (e *Enrichment) notifyPlugin(key string) {
-	e.notifyWhere(func(_ objectID, w *outputWatcher) bool { return w.key == key })
+func (e *Enrichment) notifyPlugin(name string) {
+	e.notifyWhere(func(_ objectID, w *outputWatcher) bool { return w.plugin == name })
 }
 
 func call(ws []*outputWatcher) {
@@ -271,10 +262,13 @@ func (e *Enrichment) prioritize(o objectID) {
 
 // ForgetContext drops the retained outputs of a context: its cluster
 // disconnected. Outputs of objects attached Stores still show stay, as the
-// Stores' Records do; reconnecting re-enriches what changed.
+// Stores' Records do, and go when those Stores are released, unless the
+// context connected again before that (RememberContext); reconnecting
+// re-enriches what changed.
 func (e *Enrichment) ForgetContext(contextID string) {
 	var dropped []*entry
 	e.cache.mu.Lock()
+	e.cache.forgotten[contextID] = true
 	for p := range e.cache.plugins {
 		po := &p.cache
 		for k, m := range po.out {
@@ -291,6 +285,14 @@ func (e *Enrichment) ForgetContext(contextID string) {
 	}
 	e.cache.mu.Unlock()
 	e.notifyEntries(dropped)
+}
+
+// RememberContext ends ForgetContext: the context's cluster connected, so
+// its outputs are retained again.
+func (e *Enrichment) RememberContext(contextID string) {
+	e.cache.mu.Lock()
+	defer e.cache.mu.Unlock()
+	delete(e.cache.forgotten, contextID)
 }
 
 // WrapObjects returns inner whose watches Focus their object, so a detail
