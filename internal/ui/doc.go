@@ -23,6 +23,8 @@
 //	                       wrapping, selection, search, line diff
 //	internal/ui/yamlview   the YAML of one object, read and compared with its
 //	                       watch
+//	internal/ui/panelview  a UI template's model for drawing: typed nodes, what an
+//	                       update changed, what the user chose, formats
 //	internal/native        a Go module of its own: the go-gui half and the
 //	                       binary (app/ has the window and screens, widgets/ the
 //	                       widgets, look/ what those share)
