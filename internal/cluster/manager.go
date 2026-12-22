@@ -1338,7 +1338,7 @@ func (m *Manager) GetConnection(contextRef string) (*Connection, error) {
 // connection's rest.Config, and a kubeconfig loader over the same cluster and
 // user definitions whose namespace is namespace, or the context's own when
 // empty. Nothing is read from kubeconfig files again. The configuration
-// carries ctx's mark (FailFast, ThroughOutages, a Request's write) to the
+// carries ctx's marks (FailFast, ThroughOutages, Writing, a Request's write) to the
 // calls of a library that brings its own contexts, so take one per operation.
 func (m *Manager) ResolvedClient(ctx context.Context, contextRef, namespace string) (*rest.Config, clientcmd.ClientConfig, error) {
 	conn, err := m.GetConnection(contextRef)
@@ -1355,13 +1355,7 @@ func (m *Manager) ResolvedClient(ctx context.Context, contextRef, namespace stri
 	} else {
 		loader = clientcmd.NewNonInteractiveClientConfig(*clientcmdapi.NewConfig(), conn.Name, overrides, nil)
 	}
-	how := mannerOf(ctx)
-	if how == (manner{}) {
-		return rest.CopyConfig(conn.Config), loader, nil
-	}
-	return conn.markedConfig(func(ctx context.Context) context.Context {
-		return context.WithValue(ctx, mannerKey{}, how)
-	}), loader, nil
+	return conn.markedConfig(mannerOf(ctx).mark), loader, nil
 }
 
 func (m *Manager) GetMetricsCapability(contextRef string) metrics.MetricsCapability {

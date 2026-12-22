@@ -25,12 +25,16 @@ import (
 //   - ThroughOutages: a call of an operation. Refused at once until one of
 //     the operation's calls was answered or sent a write; then it waits.
 //
-// Whatever its mark, no write is ever sent twice.
+// Whatever its mark, no write is ever sent twice, and none is sent that was
+// not named as one: by Request.Write, or by Writing.
 type manner struct {
 	failFast bool
 	op       *operation
 	// reads: see ReadsOnly.
 	reads bool
+	// writes and allowed: see Writing.
+	writes  bool
+	allowed func() error
 }
 
 type mannerKey struct{}
@@ -40,6 +44,10 @@ func mannerOf(ctx context.Context) manner {
 	return m
 }
 
+func (m manner) mark(ctx context.Context) context.Context {
+	return context.WithValue(ctx, mannerKey{}, m)
+}
+
 // FailFast returns the context of calls whose answer someone waits for and
 // can ask for again, a poll or a page: they are refused at once while the
 // cluster is down. Work that spans several calls must not use it, unless
@@ -47,18 +55,31 @@ func mannerOf(ctx context.Context) manner {
 func FailFast(ctx context.Context) context.Context {
 	m := mannerOf(ctx)
 	m.failFast = true
-	return context.WithValue(ctx, mannerKey{}, m)
+	return m.mark(ctx)
 }
 
-// ReadsOnly returns the context of calls that must not change the cluster: the
-// gate refuses any that is not a read (WriteRefusedError), whether or not the
-// cluster is read-only. A frontend in process asks for its reads with it, so
-// that a write it forgot to name (Request.Write) never works anywhere,
-// instead of slipping past the read-only check.
+// Writing returns the context of calls that change the cluster. The gate
+// refuses the write of any other (WriteRefusedError), on every cluster, so
+// that one that forgot to say so fails where it is tried first instead of
+// slipping past the read-only check. allowed, if any, is asked again right
+// before each write goes out, and its error is the answer.
+//
+// The gate knows nothing of read-only clusters: who calls this has asked, or
+// is on the list of what is exempt (services/readonly.go). Most writes come
+// through services.AppService.Serve instead, which does it for them.
+func Writing(ctx context.Context, allowed func() error) context.Context {
+	m := mannerOf(ctx)
+	m.writes, m.allowed = true, allowed
+	return m.mark(ctx)
+}
+
+// ReadsOnly returns the context of calls that must not change the cluster,
+// not even with a write that is named inside them (Writing, Request.Write):
+// what a frontend in process asks for as a read.
 func ReadsOnly(ctx context.Context) context.Context {
 	m := mannerOf(ctx)
 	m.reads = true
-	return context.WithValue(ctx, mannerKey{}, m)
+	return m.mark(ctx)
 }
 
 // ThroughOutages returns the context of an operation of several calls on one
@@ -67,12 +88,17 @@ func ReadsOnly(ctx context.Context) context.Context {
 // disconnecting ends a wait at once; monitorTiming.outage ends it with the
 // cause. Give each operation its own.
 func ThroughOutages(ctx context.Context) context.Context {
-	return context.WithValue(ctx, mannerKey{}, manner{op: &operation{}, reads: mannerOf(ctx).reads})
+	m := mannerOf(ctx)
+	m.failFast, m.op = false, &operation{}
+	return m.mark(ctx)
 }
 
 // operation is what is known of the calls made with one ThroughOutages
 // context.
 type operation struct {
+	// link is the one of a Request that writes.
+	link *link
+
 	mu sync.Mutex
 	// answered: a call was.
 	answered bool
@@ -142,10 +168,10 @@ func opensTunnel(req *http.Request) bool {
 	return s[n-1] == "exec" || s[n-1] == "attach" || s[n-1] == "portforward"
 }
 
-// WriteRefusedError is the gate's refusal after Manager.RefuseWrites or under
-// ReadsOnly. A user sees services.ReadOnlyError, which comes earlier; this one
-// means that something went past AppService.Serve, or did not tell it that it
-// writes.
+// WriteRefusedError is the gate's refusal of a write that nobody named, or
+// that came after Manager.RefuseWrites or under ReadsOnly. A user sees
+// services.ReadOnlyError, which comes earlier; this one means that something
+// went past AppService.Serve, or did not tell it that it writes.
 type WriteRefusedError struct{ Method, Path string }
 
 func (e *WriteRefusedError) Error() string {
@@ -230,7 +256,7 @@ type Request struct {
 	// Context is the id of the context it is for.
 	Context string
 	// Write is what it changes on the cluster, for its messages ("deleting a
-	// resource"); empty for a read.
+	// resource"); empty for a read, whose writes the gate refuses.
 	Write string
 	// Local: klados answers it by itself, with the cluster's help at most, so
 	// it is not refused beforehand.
@@ -251,13 +277,17 @@ type Request struct {
 // to them (see manner), and an early answer cancels it for a read. A write
 // that has not sent anything yet is abandoned instead; one that has goes on
 // to its end, even when ctx ends with the answer, and its answer says that
-// it may take effect. So fn may still run when Serve returns.
+// it may take effect. So fn may still run when Serve returns. A write inside
+// another one on the same cluster is part of it.
 func (m *Manager) Serve(ctx context.Context, r Request, fn func(context.Context) error) error {
 	conn, err := m.GetConnection(r.Context)
 	if err != nil || conn.link == nil {
 		return fn(ctx)
 	}
 	l := conn.link
+	if op := mannerOf(ctx).op; r.Write != "" && op != nil && op.link == l {
+		return fn(ctx) // a step of a write that is being served
+	}
 	watching := true
 	switch {
 	case r.Local:
@@ -266,6 +296,9 @@ func (m *Manager) Serve(ctx context.Context, r Request, fn func(context.Context)
 		err = conn.Usable()
 	default:
 		err = l.admit(FailFast(ctx))
+	}
+	if err == nil && r.Write != "" {
+		err = ctx.Err() // fn's own context outlives ctx
 	}
 	if err != nil {
 		return err
@@ -277,8 +310,9 @@ func (m *Manager) Serve(ctx context.Context, r Request, fn func(context.Context)
 	if r.Write == "" {
 		callCtx, cancel = context.WithCancel(FailFast(ctx))
 	} else {
-		op = &operation{}
-		callCtx, cancel = context.WithCancel(context.WithValue(context.WithoutCancel(ctx), mannerKey{}, manner{op: op, reads: mannerOf(ctx).reads}))
+		op = &operation{link: l}
+		how := manner{op: op, reads: mannerOf(ctx).reads, writes: true}
+		callCtx, cancel = context.WithCancel(how.mark(context.WithoutCancel(ctx)))
 		// The caller leaving ends a write; an early answer does not.
 		defer context.AfterFunc(ctx, cancel)()
 	}

@@ -170,6 +170,29 @@ func TestServe_LostAnswerOfAWrite(t *testing.T) {
 	testza.AssertNotContains(t, del().Error(), "may still take effect")
 }
 
+// A write that is a step of another, one service method calling a second, is
+// part of the other's answer.
+func TestServe_AWriteInsideAnotherIsAStepOfIt(t *testing.T) {
+	api, arrived, release := heldAPI()
+	f := connectThrough(t, api, "{}", nil)
+	defer close(release)
+	answered := make(chan error, 1)
+	go func() {
+		answered <- f.m.Serve(context.Background(), Request{Context: f.id, Write: "running an action"}, func(ctx context.Context) error {
+			return f.m.Serve(ctx, Request{Context: f.id, Write: "deleting a resource"}, func(ctx context.Context) error {
+				conn, err := f.m.GetConnection(f.id)
+				if err != nil {
+					return err
+				}
+				return conn.Clientset.CoreV1().Pods("ns").Delete(ctx, "x", metav1.DeleteOptions{})
+			})
+		})
+	}()
+	<-arrived
+	f.outage.Refuse()
+	testza.AssertContains(t, (<-answered).Error(), "running an action was already sent and may still take effect")
+}
+
 // The cluster goes down at the moment a request is done: it was done, and its
 // result is the answer.
 func TestAsk_SuccessStaysASuccess(t *testing.T) {
@@ -238,7 +261,7 @@ func TestLink_SlowServerLosesNoConnection(t *testing.T) {
 	first := conn.link.currentPool()
 	write := make(chan error, 1)
 	go func() {
-		write <- conn.Clientset.CoreV1().Pods("ns").Delete(context.Background(), "x", metav1.DeleteOptions{})
+		write <- conn.Clientset.CoreV1().Pods("ns").Delete(Writing(context.Background(), nil), "x", metav1.DeleteOptions{})
 	}()
 	<-arrived
 	close(slow)
@@ -275,7 +298,7 @@ func TestRefuseWrites_OnlyReadsReachTheCluster(t *testing.T) {
 	id := string(onlyID(t, m, "prod"))
 	testza.AssertNoError(t, m.Connect(context.Background(), id))
 	t.Cleanup(func() { _ = m.DisconnectAll() })
-	ctx := context.Background()
+	ctx := Writing(context.Background(), nil)
 
 	conn, err := m.GetConnection(id)
 	testza.AssertNoError(t, err)
@@ -336,7 +359,7 @@ func TestReadsOnly_RefusesTheWritesOfItsCallsAlone(t *testing.T) {
 	}
 
 	marked := ReadsOnly(context.Background())
-	for name, ctx := range map[string]context.Context{"plain": marked, "FailFast": FailFast(marked), "ThroughOutages": ThroughOutages(marked)} {
+	for name, ctx := range map[string]context.Context{"plain": marked, "FailFast": FailFast(marked), "ThroughOutages": ThroughOutages(marked), "Writing": Writing(marked, nil)} {
 		_, refused := errors.AsType[*WriteRefusedError](remove(ctx))
 		testza.AssertTrue(t, refused, name)
 		testza.AssertNoError(t, read(ctx), name)
@@ -346,4 +369,41 @@ func TestReadsOnly_RefusesTheWritesOfItsCallsAlone(t *testing.T) {
 		testza.AssertTrue(t, refused, "write %q", write)
 	}
 	testza.AssertNoError(t, m.Serve(context.Background(), Request{Context: id, Write: "deleting a resource"}, remove))
+}
+
+// What allows a write is asked right before each goes out, also after it
+// waited for the cluster.
+func TestGate_AsksAgainBeforeEachWrite(t *testing.T) {
+	outage := clustertest.Serve(t, syntheticAPI())
+	m := NewManager(func(string, any) {}, nil, noopLogger())
+	m.QuickMonitorForTest()
+	t.Setenv("KUBECONFIG", clustertest.Kubeconfig(t, "{}", map[string]string{"prod": outage.URL()}))
+	testza.AssertNoError(t, m.LoadKubeconfigs(nil))
+	id := string(onlyID(t, m, "prod"))
+	bg := context.Background()
+	testza.AssertNoError(t, m.Connect(bg, id))
+	t.Cleanup(func() { _ = m.DisconnectAll() })
+	conn, err := m.GetConnection(id)
+	testza.AssertNoError(t, err)
+
+	var denied atomic.Bool
+	no := errors.New("no more")
+	ctx := Writing(bg, func() error {
+		if denied.Load() {
+			return no
+		}
+		return nil
+	})
+	pods := conn.Clientset.CoreV1().Pods("ns-000")
+	testza.AssertNoError(t, pods.Delete(ctx, "pod-0000000", metav1.DeleteOptions{}))
+
+	outage.Refuse()
+	eventually(t, "the outage to be known", func() bool { return conn.Usable() != nil })
+	waited := make(chan error, 1)
+	go func() { waited <- pods.Delete(ctx, "pod-0000001", metav1.DeleteOptions{}) }()
+	denied.Store(true)
+	outage.Restore()
+	testza.AssertErrorIs(t, <-waited, no)
+	_, err = pods.Get(ctx, "pod-0000001", metav1.GetOptions{})
+	testza.AssertNoError(t, err, "a read asks nobody, and the pod is there")
 }

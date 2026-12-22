@@ -294,7 +294,7 @@ func (m *Manager) HandleConn(sessionID string, conn Conn) {
 		return
 	}
 
-	ctx, cancel := context.WithCancel(cluster.FailFast(session.ctx))
+	ctx, cancel := context.WithCancel(cluster.Writing(cluster.FailFast(session.ctx), nil))
 	defer cancel()
 
 	sq := newSizeQueue(ctx.Done())
