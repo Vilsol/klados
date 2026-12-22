@@ -66,7 +66,7 @@ func (w *window) until(what string, done func() bool) {
 		if l := w.List(); l != nil && l.Table != nil {
 			l.Table.Frame(800, 600)
 			if !l.Table.Wake().IsZero() {
-				defer w.Post(func() {})
+				defer w.Post(func() { l.Table.Poll() })
 			}
 		}
 		return done()
