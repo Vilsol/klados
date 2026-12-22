@@ -3,7 +3,7 @@
 // in and sandboxes the run (see the task in mise.toml).
 //
 // Usage: node e2e/browser.mjs --bin <headless klados> --wasm <guest.wasm> --annotator <built node-annotator example>
-//   [--group big|config|plugins|slow|drawer|plans|yaml|list|helm|identity|held|outage] [--only <check name regexp>] [--keep] [--artifacts <dir>]
+//   [--group big|config|plugins|slow|drawer|panels|plans|yaml|list|helm|identity|held|outage] [--only <check name regexp>] [--keep] [--artifacts <dir>]
 // --artifacts saves a screenshot of the page for every failed check.
 
 import {spawn} from "node:child_process";
@@ -472,7 +472,7 @@ const browser = await chromium.launch({
 });
 
 try {
-  for (const [name, run] of [["big", bigClusterChecks], ["config", configChecks], ["plugins", pluginChecks], ["slow", slowChecks], ["drawer", drawerChecks], ["plans", planChecks], ["yaml", yamlChecks], ["list", listChecks], ["helm", helmChecks], ["identity", identityChecks], ["held", heldChecks], ["outage", outageChecks]]) {
+  for (const [name, run] of [["big", bigClusterChecks], ["config", configChecks], ["plugins", pluginChecks], ["slow", slowChecks], ["drawer", drawerChecks], ["panels", panelChecks], ["plans", planChecks], ["yaml", yamlChecks], ["list", listChecks], ["helm", helmChecks], ["identity", identityChecks], ["held", heldChecks], ["outage", outageChecks]]) {
     if (!args.group || args.group === name) {
       await run(browser);
     }
@@ -1220,6 +1220,70 @@ async function drawerChecks(browser) {
       await source(server, "update", index);
       await until("the drawer follows the change", async () => (await drawerText()).includes(image(1)), 180_000);
       assert((await drawerText()).includes(pod), "the drawer no longer shows the clicked pod");
+    });
+  } finally {
+    await page.context().close();
+    await server.stop();
+  }
+}
+
+// klados' own panels that are templates (docs/BUILTIN_PANELS.md), with the
+// objects of the conformance suite: at once, live, and after a delete.
+async function panelChecks(browser) {
+  const server = await startServer({spec: "pods=1,churn=0,namespaces=1,bare_kinds=1"});
+  const page = await newPage(browser, server);
+  const patch = async (path, body) => {
+    const res = await fetch(`${server.api}${path}`, {method: "PATCH", headers: {"Content-Type": "application/merge-patch+json"}, body: JSON.stringify(body)});
+    assert(res.ok, `PATCH ${path}: ${res.status} ${await res.text()}`);
+  };
+  const fixture = (name) => {
+    const {metadata: _, ...body} = JSON.parse(readFileSync(join(repo, "testdata/ui-conformance/fixtures/klados", `${name}.json`), "utf8"));
+    return body;
+  };
+  const QUOTA = "/api/v1/namespaces/ns-000/resourcequotas/quota-0000000";
+  const WIDGET = "/apis/example.com/v1/namespaces/ns-000/widgets/widget-0000000";
+  const tab = (name) => page.getByRole("button", {name, exact: true});
+  const row = (first) => page.evaluate((text) => {
+    const cells = [...document.querySelectorAll("[data-template-tab] tbody tr")].map((r) => [...r.querySelectorAll("td")].map((c) => c.innerText.trim()));
+    return cells.find((c) => c[0] === text)?.join("|");
+  }, first);
+  /** What the panel holds in the task of the click on its tab, before the page has asked anybody. */
+  const atClick = (name) => page.evaluate((label) => {
+    [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === label && b.offsetParent).click();
+    return new Promise((ok) => queueMicrotask(() => ok([...document.querySelectorAll("[data-template-tab]")].find((t) => t.offsetParent)?.innerText ?? "")));
+  }, name);
+
+  try {
+    await patch(QUOTA, fixture("resourcequota"));
+    await patch(WIDGET, fixture("widget"));
+
+    await check("a quota's Usage tab in the drawer has its content with the click, and follows the quota", async () => {
+      await openList(page, "core.v1.resourcequotas");
+      await page.locator('[role=grid] [data-row-index="0"] [data-col="Name"]').click();
+      await tab("Usage").waitFor();
+      // The content came ahead of the click; nothing on the page says so.
+      await page.waitForTimeout(500);
+      const text = await atClick("Usage");
+      assert(text.includes("requests.cpu") && text.includes("95%"), `with the click: ${JSON.stringify(text)}`);
+      assert((await row("requests.cpu"))?.startsWith("requests.cpu|3800m|4"), await row("requests.cpu"));
+      await patch(QUOTA, {status: {used: {"requests.cpu": "1"}}});
+      await until("the new usage", async () => (await row("requests.cpu"))?.replace(/\s+/g, "") === "requests.cpu|1|4|25%");
+      await page.keyboard.press("Escape");
+    });
+
+    await check("the Conditions tab of a custom resource follows it, and keeps what it shows once the resource is deleted", async () => {
+      await page.evaluate((hash) => {
+        location.hash = hash;
+      }, `/c/${server.ctx}/example.com.v1.widgets/ns-000/widget-0000000`);
+      await tab("Conditions").click();
+      await until("the conditions", async () => (await row("Ready"))?.startsWith("Ready|True|AllGood|every part is in place"));
+      await patch(WIDGET, {status: {conditions: [{type: "Ready", status: "False", reason: "OutOfPaint"}]}});
+      await until("the change", async () => (await row("Ready"))?.startsWith("Ready|False|OutOfPaint") && (await row("Synced")) === undefined);
+      const res = await fetch(`${server.api}${WIDGET}`, {method: "DELETE"});
+      assert(res.ok, `DELETE: ${res.status}`);
+      await page.getByText("This object no longer exists in the cluster.").waitFor();
+      assert((await row("Ready"))?.startsWith("Ready|False|OutOfPaint"), "the panel lost what it showed");
+      assert((await page.locator("[data-panel-note]").count()) === 0, "the panel says it a second time");
     });
   } finally {
     await page.context().close();
