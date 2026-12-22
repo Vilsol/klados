@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 
@@ -14,6 +15,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/native/look"
+	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/ui/uitest"
 )
 
@@ -285,4 +287,50 @@ func TestScreensOfAnEdit(t *testing.T) {
 			shot("mine-full")
 		}
 	}
+}
+
+// Check 29: a label of a Secret is edited, and its data is sent as it is in the
+// cluster: the list and the watch only have it blanked.
+func TestEditOfASecret(t *testing.T) {
+	const secrets = "core.v1.secrets"
+	cfg := uitest.Pods(3)
+	cfg.Count[secrets] = 3
+	u, prod := writer(t, map[string]synthetic.Config{"prod": cfg})
+	sent := keepPuts(prod)
+	name := prod.API.Name(secrets, 1)
+	u.press("Ctrl+K")
+	u.types("Secrets")
+	u.press("Enter")
+	u.click("item", name)
+	u.sees("textarea", "YAML of Secret "+name)
+	_, data, ok := strings.Cut(u.yaml(), "\ndata:\n")
+	testza.AssertTrue(t, ok)
+	line, _, _ := strings.Cut(data, "\n")
+	key, value, _ := strings.Cut(strings.TrimSpace(line), ": ")
+	testza.AssertTrue(t, len(value) > 4)
+	u.click("button", "Edit")
+	doc := u.client.yaml.Model.Session.Doc
+	const labels = "\n  labels:"
+	doc.SetCursor(strings.Index(u.yaml(), labels)+len(labels), false)
+	u.press("Enter")
+	u.types("edited: yes")
+	u.press("Ctrl+S")
+	u.sees("text", "Saved at…")
+	testza.AssertLen(t, sent.all(), 1)
+	testza.AssertContains(t, sent.all()[0], `"edited":"yes"`)
+	testza.AssertContains(t, sent.all()[0], `"`+key+`":"`+value+`"`)
+}
+
+// Check 53: the cluster becomes read-only in the middle of an edit.
+func TestEditOfAClusterThatBecomesReadOnly(t *testing.T) {
+	u, prod, _ := editor(t)
+	testza.AssertNoError(t, u.client.svc.Settings.Update(func(c *config.Config) {
+		yes := true
+		c.Clusters = map[string]*config.ClusterPrefs{string(prod.ID): {ReadOnly: &yes}}
+	}))
+	u.press("Ctrl+S")
+	u.sees("text", "It cannot be saved: cluster prod is read-only in your settings")
+	u.off("button", "Save")
+	testza.AssertContains(t, u.yaml(), sixty)
+	testza.AssertLen(t, prod.Writes(), 0)
 }

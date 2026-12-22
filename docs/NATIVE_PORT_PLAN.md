@@ -561,7 +561,7 @@ internal/ui/                 toolkit-free: no go-gui import (a test enforces it)
   list/                      list core: from spikes/nativeui/core + the port of E02
   editor/ (text, yamlsyn,    the editor core, moved unchanged from spikes/nativeui/editor
            schema, diff)
-  yamledit/                  editing one object: raw read, replace, conflict flow (the spike's objedit)
+  yamledit/                  a text that is edited: reading it as an object, merging, comparing, lines of what a cluster refuses
   term/ (vtparse), logview/  the terminal and log-view cores, moved unchanged
   search/                    the smart search language (Go port of E06)
 internal/native/             go-gui; built only with the `native` tag
@@ -1081,19 +1081,67 @@ family (`member.Facets`), so a frame may wait for it once. Saved filters
 
 | Task | What | Files | Depends on |
 |---|---|---|---|
-| N3.1 | Editable YAML tab: save, conflict banner, Refresh, Apply (the spike's `objedit`), unsaved-edit guard on navigation | `internal/ui/yamledit/`, app | N2.1 |
-| N3.2 | **Done in N1.6.** Left: folds carried through an edit (`Rows` drops them). Folding and indent guides | `internal/ui/editor/`, widget | 1 |
+| N3.1 | **Done** (7.6.1). Editable YAML tab: save, conflict banner, Refresh, Apply (the spike's `objedit`), unsaved-edit guard on navigation | `internal/ui/yamlview/edit.go`, `internal/ui/yamledit/`, app | N2.1 |
+| N3.2 | **Done** in N1.6, folds carried through an edit in N3.1. Folding and indent guides | `internal/ui/editor/`, widget | 1 |
 | N3.3 | **Done in N1.6** (`internal/ui/editor/rows.go`). Word wrap | editor core, widget | N3.2 |
-| N3.4 | Unified diff; the Drift tab; copy and export buttons | editor, app | N3.1 |
-| N3.5 | Context menu, autoscroll while selecting, caret blink, links in hover | widget | 1 |
+| N3.4 | Unified diff (N3.1 has one of the lines that changed, `yamledit.Compare` and `editor.Mark`); the Drift tab; copy and export buttons | editor, app | N3.1 |
+| N3.5 | **Done** with N3.1, but for links in hover, which need the schema (N3.8). Context menu, autoscroll while selecting, caret blink, links in hover | widget | 1 |
 | N3.6 | Lint: recovery after the first syntax error | `internal/ui/editor/schema/` | 1 |
 | N3.7 | Apply manifest dialog (file through the portal, paste) | app | N3.1, N2.12 |
 | N3.8 | Create resource dialog (templates, schema completion) | app | N3.1 |
-| N3.9 | Native checks 29, 31, 53, 59; the editor's golden and fuzz tests in CI | checks | N3.1 to N3.8 |
+| N3.9 | Native checks 29, 31, 53 (**done**, `internal/native/app/edit_test.go`), 59; the editor's golden and fuzz tests in CI | checks | N3.1 to N3.8 |
 
 Parallel: {N3.1, N3.2, N3.5}, {N3.3, N3.4, N3.6}, {N3.7, N3.8}, N3.9.
 
 **Gate.** Checks green; the owner edits real objects for a day.
+
+#### 7.6.1 Editing the YAML of an object, as built (N3.1, N3.5)
+
+- **Where.** `internal/ui/yamlview` is the state of an edit, `yamledit` what it
+  takes to read, merge and compare texts, `Backend.SaveYAML` the write. The
+  widget is `internal/native/widgets/yamlview` over `widgets/editor`, which
+  can change its text after `SetEditable`. Without `--allow-writes`, or on a
+  read-only cluster, the Edit button is out of use and the bar says why.
+- **Edit** (button or Ctrl+E) begins with the newest version: if there is one,
+  it is read first. Ctrl+S saves, Cancel or Ctrl+E ends it. The keys of the
+  text are those of CodeMirror (package comment of `widgets/editor`); Tab
+  indents, and leaves the text right after an Escape that had nothing else to
+  do.
+- **A save** replaces the object (`UpdateResourceRaw`), as the web app does:
+  hidden `managedFields` are left out, and the cluster keeps its own. The
+  version sent is always the one that the edit was made from, whatever the text
+  says. A text with another name or namespace is refused before it is sent.
+  One save at a time; what is typed meanwhile is an edit of what was saved.
+  With nothing changed, nothing is sent.
+- **Changed meanwhile.** The banner says so while the user types, and names the
+  fields. They can look at what changed, put their edit on top, or take the new
+  version, which undo takes back. Undo past either is an edit of the old
+  version again, and cannot be saved over the new one.
+- **Nothing typed is lost.** Deleted, the cluster down, read-only by now, a save
+  refused or without an answer: the text stays, and the banner says what is the
+  matter. After a save without an answer the object is read again once the
+  cluster answers: either it has all that was typed, which ends the edit, or it
+  did not get it, and the user can save again. klados never sends it twice.
+  Another row, kind or cluster, Escape, the cross, Disconnect, Quit and closing
+  the window ask first (`shell.Options.Stay`); if the cluster leaves the
+  kubeconfigs, the text can still be copied. A save goes on when its screen is
+  left, and the status bar says what became of it.
+- **Problems.** The YAML is checked 300 ms after the last key, off the UI
+  goroutine; the line and the message show below the text, F8 goes to the next.
+  A field that the API server names is marked in the same way. All else that it
+  says is in the banner.
+- **Otherwise than in the web app, on purpose:** "Put mine on top" merges by
+  line, so that what others changed stays; the web's Refresh only moves the
+  version, and a save then takes their changes back. Where both changed the
+  same lines the user's stay, and the banner says so. The banner comes while
+  typing, not at the save. Cancel asks. `0644` is 420, as for kubectl, where the
+  web sends 644; long integers keep their digits.
+- **Missing:** completion, hover and checks against the schema, which are still
+  in the spike (N3.8), more than the first syntax error (N3.6), Format and
+  Export (N3.4), and drafts: an edit does not survive the end of the client.
+- **What it costs** at 4K, from the key to the frame, p95: 0.6 ms in 1 MB, 2 ms
+  with folds and wrapped lines, 0.6 ms in 20 MB (`BenchmarkEditor/…/type`). A new
+  version of an object of 1 MB takes 2 ms to compare and merge.
 
 ### 7.7 Stage 4: detail pages through templates
 
