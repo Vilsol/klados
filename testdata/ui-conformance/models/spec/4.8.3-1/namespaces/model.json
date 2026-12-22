@@ -77,7 +77,8 @@
         "kind": "apply",
         "intent": "default",
         "mutates": true
-      }
+      },
+      "inputRev": 0
     }
   ]
 }

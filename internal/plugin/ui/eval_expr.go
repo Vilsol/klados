@@ -400,6 +400,10 @@ func (ev *ev) fail(e *Expr, st status, msg, kind string) res {
 		msg = msg[:i]
 	}
 	msg = cutString(msg, maxErrorText)
+	if e.Secret {
+		// It may quote what the expression read.
+		msg = "an expression that reads a sensitive input failed"
+	}
 	full := pos + ": " + msg
 	if st == stError {
 		k := pos + "\x00" + kind

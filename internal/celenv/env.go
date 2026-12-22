@@ -37,7 +37,8 @@ const (
 	// ListCostLimit bounds an expression that builds a list: rows, repeat,
 	// chips, options, nodes.
 	ListCostLimit = 100_000
-	// PagedRowsCostLimit bounds the rows expression of a paged table.
+	// PagedRowsCostLimit bounds the rows expression of a paged table, and a rule
+	// of a form, which may look through a whole file.
 	PagedRowsCostLimit = 1_000_000
 	// PanelCostBudget bounds one whole panel evaluation.
 	PanelCostBudget = 2_000_000

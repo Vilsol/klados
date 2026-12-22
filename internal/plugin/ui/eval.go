@@ -31,8 +31,11 @@ type Bindings struct {
 	Host   Host
 	// Params are a page's route params or a dialog's params.
 	Params map[string]any
-	// Input holds the current form values, by input id, as the renderer
-	// sent them (UpdatePanelInput).
+	// Forms holds what the window has put into its forms, by form id; "" for
+	// the inputs of a dialog or a flow. A form with no entry is as it opens.
+	Forms map[string]FormValues
+	// Input holds the values the user submits with the action that is resolved
+	// (ResolveAction), by input id. Forms does not count for its form then.
 	Input map[string]any
 	// Data holds the results of the template's fn and metric sources and of
 	// its lookups (ResolveSources), by source name. A source with no entry
@@ -240,10 +243,13 @@ type ev struct {
 	diagSeen map[string]bool
 	printer  *message.Printer
 	missing  map[string]bool
+	live     map[*pnode]*formRun // the live forms, evaluated before the rest
+	drawn    []string            // the ids of the forms drawn
 
 	// For ResolveAction: the action looked for, and the view table row it
 	// runs on, whose metadata tells it from other objects.
 	want    *wanted
+	check   *FormCheck // of the form whose submit is wanted
 	rowRef  *Ref
 	rowMeta map[string]any
 }
@@ -410,10 +416,6 @@ func (ev *ev) template(dialog string) *Result {
 		}
 		base.has |= hasParams
 	}
-	if in.Input != nil {
-		base.input = in.Input
-		base.has |= hasInput
-	}
 	if f := root.get("when"); f != nil && f.expr != nil {
 		r := ev.eval(f.expr, base)
 		switch {
@@ -428,7 +430,7 @@ func (ev *ev) template(dialog string) *Result {
 		}
 	}
 	ev.bindData(root, base)
-	sc := ev.lets(root.child("let"), base)
+	sc := ev.bindLive(ev.p.live[dialog], root.child("let"), base)
 	m := &Model{Model: ModelVersion, Slot: ev.t.Slot, Template: ev.t.ID}
 	if r := ev.text(root.get("label"), base); r.ok() {
 		m.Label = ev.out(r.str())

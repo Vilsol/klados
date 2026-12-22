@@ -194,181 +194,6 @@ func (ev *ev) chart(b *Block, spec *pnode, s *bind, e *el) {
 	}
 }
 
-// form resolves a form (4.8.1): its inputs with their current values, and
-// its submit. A form whose submit mutates is read-only on a read-only
-// cluster.
-func (ev *ev) form(f *pnode, s *bind, k string) *Block {
-	b := &Block{T: "form", K: k, ID: f.litString("id"), Layout: orText(f.litString("layout"), "stack"), Live: f.litBool("live", false)}
-	is := ev.withInputs(f.list("inputs"), s)
-	if sub := f.child("submit"); sub != nil {
-		b.Submit = ev.action(sub, is, k+":submit", actionCtx{})
-		if b.Submit != nil {
-			if sl := f.get("submitLabel"); sl != nil {
-				if r := ev.text(sl, is); r.ok() {
-					b.Submit.Label = ev.out(r.str())
-				}
-			}
-			if b.Submit.ReadOnly {
-				b.ReadOnly = ev.readOnly()
-			}
-		}
-	}
-	b.Inputs = ev.inputs(f.list("inputs"), is, k, b.ReadOnly != nil)
-	return b
-}
-
-// withInputs binds input: the values the renderer sent, and for the inputs
-// it did not send, their defaults (evaluated when the form opens).
-func (ev *ev) withInputs(list []*pnode, s *bind) *bind {
-	vals := map[string]any{}
-	for k, v := range ev.in.Input {
-		vals[k] = v
-	}
-	c := *s
-	c.input, c.has = vals, s.has|hasInput
-	for _, n := range list {
-		id := n.litString("id")
-		if _, given := vals[id]; given {
-			continue
-		}
-		if d := n.get("default"); d != nil && d.expr != nil {
-			if r := ev.eval(d.expr, &c); r.ok() {
-				vals[id] = r.v
-			}
-		}
-	}
-	return &c
-}
-
-var inputDefaults = map[string]map[string]int{
-	"text":       {"maxLength": 1024},
-	"textarea":   {"maxLength": 65536, "rows": 4},
-	"keyValue":   {"maxEntries": 64},
-	"stringList": {"maxItems": 64},
-	"code":       {"maxLength": 1 << 20},
-	"file":       {"maxSize": 1 << 20},
-}
-
-func (ev *ev) inputs(list []*pnode, s *bind, k string, readOnly bool) []*FormInput {
-	out := []*FormInput{}
-	for _, n := range list {
-		if ev.cut || !ev.node() {
-			break
-		}
-		if w := n.get("when"); w != nil && w.expr != nil {
-			if r := ev.eval(w.expr, s); r.ok() && r.v != true {
-				continue
-			}
-		}
-		out = append(out, ev.input(n, s, k, readOnly))
-	}
-	return out
-}
-
-func (ev *ev) input(n *pnode, s *bind, k string, readOnly bool) *FormInput {
-	id := n.litString("id")
-	typ := n.litString("type")
-	in := &FormInput{T: "input", K: ev.out(k + ":" + id), ID: id, Type: typ, Sensitive: n.litBool("sensitive", false)}
-	var e el
-	text := func(key string) string {
-		f := n.get(key)
-		if f == nil {
-			return ""
-		}
-		r := ev.text(f, s)
-		if !e.take(r) {
-			return ""
-		}
-		return ev.out(r.str())
-	}
-	in.Label, in.Help, in.Placeholder = text("label"), text("help"), text("placeholder")
-	if v, ok := s.input[id]; ok && !in.Sensitive {
-		in.Value, _ = ev.jsonValue(v)
-	}
-	if rf := n.get("required"); rf != nil {
-		if b, ok := rf.lit.(bool); ok {
-			in.Required = b
-		} else if rf.expr != nil {
-			if r := ev.eval(rf.expr, s); e.take(r) {
-				in.Required = r.v == true
-			}
-		}
-	}
-	if readOnly {
-		in.Disabled, in.DisabledReason = true, ev.readOnly().Reason
-	} else if f := n.get("disabledWhen"); f != nil && f.expr != nil {
-		if r := ev.eval(f.expr, s); e.take(r) && r.v == true {
-			in.Disabled = true
-			in.DisabledReason = text("disabledReason")
-		}
-	}
-	intp := func(key string) *int {
-		if n.has(key) {
-			v := n.litInt(key, 0)
-			return &v
-		}
-		if d, ok := inputDefaults[typ][key]; ok {
-			return &d
-		}
-		return nil
-	}
-	in.MinLength, in.MaxLength, in.Rows = intp("minLength"), intp("maxLength"), intp("rows")
-	in.MaxEntries, in.MaxSize, in.MinItems = intp("maxEntries"), intp("maxSize"), intp("minItems")
-	in.MaxItems = intp("maxItems")
-	in.Pattern, in.Format, in.Unit = n.litString("pattern"), n.litString("format"), n.litString("unit")
-	in.Style, in.GVR = n.litString("style"), n.litString("gvr")
-	in.KeyFormat, in.ValueFormat, in.ItemFormat = n.litString("keyFormat"), n.litString("valueFormat"), n.litString("itemFormat")
-	in.Language, in.As = n.litString("language"), n.litString("as")
-	in.DateOnly, in.AllowCustom, in.Multi = n.litBool("dateOnly", false), n.litBool("allowCustom", false), n.litBool("multi", false)
-	if f := n.get("accept"); f != nil {
-		in.Accept = f.strs
-	}
-	if f := n.get("schema"); f != nil {
-		in.Schema, _ = ev.jsonValue(normalise(f.raw))
-	}
-	if typ == "number" {
-		step, _ := n.litFloat("step")
-		if !n.has("step") {
-			step = 1
-		}
-		integer := n.litBool("integer", true)
-		in.Step, in.Integer = &step, &integer
-	}
-	for _, key := range []string{"min", "max"} {
-		f := n.get(key)
-		if f == nil {
-			continue
-		}
-		var v any
-		if f.expr != nil {
-			r := ev.eval(f.expr, s)
-			if !e.take(r) {
-				continue
-			}
-			v, _ = ev.jsonValue(r.v)
-		} else {
-			v = normalise(f.lit)
-		}
-		if key == "min" {
-			in.Min = v
-		} else {
-			in.Max = v
-		}
-	}
-	if f := n.get("options"); f != nil {
-		in.Options = ev.options(f, s, &e)
-	}
-	if typ == "resourcePicker" {
-		if q, ok := ev.viewQuery(n, s, &e); ok {
-			in.View = q
-		}
-	}
-	if e.failed() {
-		return &FormInput{T: "input", K: in.K, ID: id, Type: typ, Label: orText(in.Label, id), State: e.st.state(), Error: ev.out(e.msg), Disabled: true}
-	}
-	return in
-}
-
 // options resolves a select's options: a list as written, or CEL giving
 // strings or {value, label, description}; at most 1,000.
 func (ev *ev) options(f *field, s *bind, e *el) []Option {
@@ -414,14 +239,11 @@ func (ev *ev) dialog(d *pnode, s *bind, k string, submit *field) *Dialog {
 	if r := ev.text(d.get("title"), s); r.ok() {
 		out.Title = ev.out(r.str())
 	}
-	var inputs []*pnode
-	if f := d.child("form"); f != nil {
-		inputs = f.list("inputs")
+	r := ev.runForm(ownInputs(d), "", k+":submit", s)
+	is := r.s
+	if len(r.fields) > 0 {
+		out.InputRev = &r.rev
 	}
-	for _, st := range d.list("steps") {
-		inputs = append(inputs, st.list("inputs")...)
-	}
-	is := ev.withInputs(inputs, s)
 	if submit == nil {
 		submit = d.get("submit")
 	}
@@ -445,7 +267,7 @@ func (ev *ev) dialog(d *pnode, s *bind, k string, submit *field) *Dialog {
 	}
 	out.Blocks = ev.blocks(d.list("blocks"), is, k)
 	if f := d.child("form"); f != nil {
-		out.Inputs = ev.inputs(f.list("inputs"), is, k, readOnly)
+		out.Inputs = r.inputs(f.list("inputs"), k, readOnly)
 	}
 	if steps := d.list("steps"); len(steps) > 0 {
 		step := 0
@@ -461,10 +283,11 @@ func (ev *ev) dialog(d *pnode, s *bind, k string, submit *field) *Dialog {
 				ds.Title = ev.out(r.str())
 			}
 			sk := fmt.Sprintf("%s.s%d", k, i)
-			ds.Inputs = ev.inputs(st.list("inputs"), is, sk, readOnly)
+			ds.Inputs = r.inputs(st.list("inputs"), sk, readOnly)
 			ds.Blocks = ev.blocks(st.list("blocks"), is, sk)
 			out.Steps = append(out.Steps, ds)
 		}
 	}
+	r.finish(nil)
 	return out
 }

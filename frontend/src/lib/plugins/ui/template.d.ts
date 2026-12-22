@@ -7570,6 +7570,10 @@ export interface FormSpec {
    */
   submitLabel?: string;
   /**
+   * Rules over several inputs, checked by the host once each input is valid.
+   */
+  validate?: ValidateRule[];
+  /**
    * No submit; values are bound as input.<id> for the panel.
    */
   live?: boolean;

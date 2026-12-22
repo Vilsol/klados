@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -126,8 +127,8 @@ func (w *tw) dataScope(where string) scope {
 	return scope{where: where, object: objectSlots[w.slot], gvr: w.gvr, host: true, params: w.slot == "page"}
 }
 
-// liveInputs lists the input ids of the live forms among blocks (and the
-// blocks they contain).
+// liveInputs lists the inputs of the live forms among blocks (and the blocks
+// they contain), as inputIDs does.
 func liveInputs(blocks *node) map[string]bool {
 	ids := map[string]bool{}
 	var walk func(n *node, depth int)
@@ -142,9 +143,7 @@ func liveInputs(blocks *node) map[string]bool {
 			}
 		case mapNode:
 			if f := n.get("form"); f != nil && f.get("live").boolean() {
-				for id := range inputIDs(f.get("inputs")) {
-					ids[id] = true
-				}
+				maps.Copy(ids, inputIDs(f.get("inputs")))
 			}
 			for i, k := range n.keys {
 				if k.raw != "form" {
@@ -157,6 +156,7 @@ func liveInputs(blocks *node) map[string]bool {
 	return ids
 }
 
+// inputIDs lists inputs by id, and whether each is sensitive.
 func inputIDs(inputs *node) map[string]bool {
 	ids := map[string]bool{}
 	if inputs == nil || inputs.kind != seqNode {
@@ -164,10 +164,18 @@ func inputIDs(inputs *node) map[string]bool {
 	}
 	for _, in := range inputs.items {
 		if id, ok := in.get("id").str(); ok {
-			ids[id] = true
+			ids[id] = in.get("sensitive").boolean()
 		}
 	}
 	return ids
+}
+
+// readsSecrets are the fields whose expressions may read sensitive inputs: none
+// of them is drawn. A yes or a no is, and what goes to the cluster or to the
+// plugin's own code when the user submits.
+var readsSecrets = map[string]bool{
+	"when": true, "disabledWhen": true, "required": true, "rule": true,
+	"args": true, "patch": true, "apply": true,
 }
 
 // childScope is the scope of key (declared by owner) inside map parent.
@@ -264,9 +272,7 @@ func stepInputs(steps *node) map[string]bool {
 		return ids
 	}
 	for _, st := range steps.items {
-		for id := range inputIDs(st.get("inputs")) {
-			ids[id] = true
-		}
+		maps.Copy(ids, inputIDs(st.get("inputs")))
 	}
 	return ids
 }

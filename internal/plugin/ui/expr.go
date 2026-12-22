@@ -55,6 +55,10 @@ type Expr struct {
 	// Host names the fields of host it reads, two levels deep ("now",
 	// "cluster.name"); "" means all of it.
 	Host []string `json:"host,omitempty"`
+	// Inputs names the inputs of the form it reads, "" one chosen at run time.
+	// Secret: one of them may be sensitive.
+	Inputs []string `json:"inputs,omitempty"`
+	Secret bool     `json:"secret,omitempty"`
 }
 
 // envs is the template environment (celenv with the template limits).

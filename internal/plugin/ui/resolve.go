@@ -118,6 +118,10 @@ type ResolvedAction struct {
 	// objects are of RowGVR.
 	ForRow        bool
 	Table, RowGVR string
+	// Form is the check of the form that the action submits, with the values it
+	// is resolved with; nil for every other action. Nothing may run unless
+	// Form.OK. The Effect is made of Form.Values.
+	Form *FormCheck
 
 	ev *ev
 	n  *pnode
@@ -159,7 +163,7 @@ func ResolveAction(ctx context.Context, t *Template, dialog string, in *Bindings
 	}
 	f := ev.want.found[0]
 	ev.want = nil
-	r := &ResolvedAction{Action: f.a, ForRow: f.ac.deferWhen, Table: f.ac.table, RowGVR: f.ac.rowGVR, ev: ev, n: f.n, s: f.s}
+	r := &ResolvedAction{Action: f.a, ForRow: f.ac.deferWhen, Table: f.ac.table, RowGVR: f.ac.rowGVR, Form: ev.check, ev: ev, n: f.n, s: f.s}
 	switch {
 	case f.ac.noConfirm:
 		return nil, ErrBulkAction

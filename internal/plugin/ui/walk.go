@@ -260,6 +260,7 @@ func (w *tw) mapNode(n *node, m map[string]any, def string, path []string, sc sc
 		if skip {
 			continue
 		}
+		csc.secrets = csc.secrets || readsSecrets[k.raw]
 		if isLetSchema(p.schema) {
 			w.letMap(child, cpath, csc)
 			continue
@@ -513,7 +514,7 @@ func (w *tw) compileSite(n *node, path []string, src, want string, sc scope, o s
 	}
 	limit := uint64(celenv.PanelScalarCostLimit)
 	switch {
-	case o.paged:
+	case o.paged, path[len(path)-1] == "rule":
 		limit = celenv.PagedRowsCostLimit
 	case o.list:
 		limit = celenv.ListCostLimit
@@ -579,7 +580,8 @@ func (w *tw) compileSite(n *node, path []string, src, want string, sc scope, o s
 	}
 	line, col := w.pos(n, offsetPlus(0, o.offset))
 	e := &Expr{Source: src, Type: want, Line: line, Col: col, Program: c.prg, CostLimit: limit, Reads: c.free, Cell: cell, Invocation: sc.invocation, Guards: sc.guards,
-		Data: rd[nData], Lets: rd[nLet], Views: rd[nViews], Host: rd[nHost]}
+		Data: rd[nData], Lets: rd[nLet], Views: rd[nViews], Host: rd[nHost],
+		Inputs: rd[nInput], Secret: slices.ContainsFunc(rd[nInput], sc.secret)}
 	key := w.ptr(path)
 	e.Target = w.targets[key]
 	if o.text {
@@ -606,7 +608,7 @@ func offsetPlus(off, base int) int {
 // template declares: let and data names, views and their fields, input ids,
 // fragment params, host fields, and plugins.<own>.
 //
-// It also returns, for data, let and views, the names the expression reads
+// It also returns, for data, let, views and input, the names the expression reads
 // ("" for a name chosen at run time), and for host the fields (Expr.Host).
 func (w *tw) chains(n *node, path []string, src string, c *compiled, sc scope, o siteOpts) (map[string][]string, bool) {
 	ok := true
@@ -628,7 +630,7 @@ func (w *tw) chains(n *node, path []string, src string, c *compiled, sc scope, o
 		if len(chain) > 1 {
 			next = chain[1]
 		}
-		if (root == nData || root == nLet || root == nViews) && !slices.Contains(reads[root], next) {
+		if (root == nData || root == nLet || root == nViews || root == nInput) && !slices.Contains(reads[root], next) {
 			reads[root] = append(reads[root], next)
 		}
 		if root == nHost {
@@ -674,8 +676,10 @@ func (w *tw) chains(n *node, path []string, src string, c *compiled, sc scope, o
 				}
 			}
 		case nInput:
-			if next != "" && !sc.inputs[next] {
+			if _, known := sc.inputs[next]; next != "" && !known {
 				report(root, fmt.Sprintf("input.%s is not an input of this form", next), orHint(didYouMean(next, sortedKeys(sc.inputs)), "the form's inputs are: "+strings.Join(sortedKeys(sc.inputs), ", ")))
+			} else if sc.secret(next) && !sc.secrets {
+				report(root, "a sensitive input is read where its value could be shown", "read it in when, disabledWhen, required, validate, or in what the submit sends; name the other inputs one by one")
 			}
 		case nParams:
 			if sc.fragParams != nil && next != "" {

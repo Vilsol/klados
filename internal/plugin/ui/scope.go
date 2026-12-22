@@ -64,7 +64,10 @@ type scope struct {
 	// fragParams holds the declared parameters inside a fragment; nil means
 	// params are free-form (pages, dialogs).
 	fragParams map[string]string
-	inputs     map[string]bool
+	// inputs by id, and whether each is sensitive; secrets: they may be read
+	// here.
+	inputs  map[string]bool
+	secrets bool
 	// invocation: evaluated when an action runs or a form opens, not on
 	// every update, so reading host.now needs no tick.
 	invocation  bool
@@ -105,6 +108,14 @@ func (s scope) withInputs(ids map[string]bool) scope {
 	maps.Copy(m, ids)
 	s.inputs = m
 	return s
+}
+
+// secret tells whether input.<id> is sensitive; "" is any of them.
+func (s scope) secret(id string) bool {
+	if id != "" {
+		return s.inputs[id]
+	}
+	return slices.Contains(slices.Collect(maps.Values(s.inputs)), true)
 }
 
 // cellScope is the scope of a cell over objects of gvr.

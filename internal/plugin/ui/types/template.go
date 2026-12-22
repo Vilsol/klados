@@ -1998,6 +1998,9 @@ type FormSpec struct {
 
 	// The submit button's text, when submit has no label of its own.
 	SubmitLabel Text `json:"submitLabel,omitempty"`
+
+	// Rules over several inputs, checked by the host once each input is valid.
+	Validate []ValidateRule `json:"validate,omitempty"`
 }
 
 type FormSpecLayout string

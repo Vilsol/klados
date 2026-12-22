@@ -507,8 +507,7 @@ type Navigate struct {
 	Tab           string         `json:"tab,omitzero"`
 }
 
-// FormInput is a resolved form input (4.8), described for a renderer: T27
-// evaluates validate and returns field errors.
+// FormInput is a resolved form input (4.8), described for a renderer.
 type FormInput struct {
 	T              string         `json:"t"`
 	K              string         `json:"k"`
@@ -576,6 +575,7 @@ type Dialog struct {
 	SubmitLabel string        `json:"submitLabel,omitzero"`
 	CancelLabel string        `json:"cancelLabel,omitzero"`
 	ReadOnly    *ReadOnly     `json:"readOnly,omitzero"`
+	InputRev    *int          `json:"inputRev,omitzero"`
 }
 
 type DialogStep struct {

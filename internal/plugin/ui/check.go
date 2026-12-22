@@ -2,6 +2,8 @@ package ui
 
 import (
 	"fmt"
+	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -10,6 +12,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
+	"github.com/Vilsol/klados/internal/celenv"
 	"github.com/Vilsol/klados/internal/resource"
 )
 
@@ -30,9 +33,7 @@ func (w *tw) check(elem string, n *node, path []string, sc scope, parentOwner, k
 	switch elem {
 	case "Dialog":
 		ids := inputIDs(n.get("form").get("inputs"))
-		for id := range stepInputs(n.get("steps")) {
-			ids[id] = true
-		}
+		maps.Copy(ids, stepInputs(n.get("steps")))
 		d := w.panelBase()
 		d.params = true
 		d.where = "a dialog"
@@ -128,7 +129,23 @@ func (w *tw) check(elem string, n *node, path []string, sc scope, parentOwner, k
 	case "Include":
 		w.include(n, path, sc)
 	case "Input":
-		if typ, _ := n.get("type").str(); typ == "resourcePicker" {
+		if n.get("sensitive").boolean() && n.has("default") {
+			w.keyProblem(n, "default", path, 4, SeverityWarning, "the default of a sensitive input is not used: it is never sent to the window", "leave it out")
+		}
+		if p, ok := n.get("pattern").str(); ok {
+			if _, err := regexp.Compile(p); err != nil {
+				w.keyProblem(n, "pattern", path, 4, SeverityError, "the pattern is no RE2 expression: "+err.Error(), "see https://github.com/google/re2/wiki/Syntax")
+			}
+		}
+		typ, _ := n.get("type").str()
+		for _, key := range []string{"min", "max"} {
+			if b, ok := n.get(key).str(); ok && typ == "quantity" {
+				if _, err := celenv.ParseQuantity(b); err != nil {
+					w.keyProblem(n, key, path, 4, SeverityError, quoteWord(b)+" is not a quantity", "write it like 512Mi or 100m")
+				}
+			}
+		}
+		if typ == "resourcePicker" {
 			if g, ok := n.get("gvr").str(); ok {
 				w.needVerbs(n.get("gvr"), append(slices.Clone(path), "gvr"), g, "a resourcePicker", "list", "watch")
 			}
