@@ -584,7 +584,7 @@ func shortDuration(d time.Duration) string {
 // The action kinds each on* place allows (sections 4.2, 4.6.1, 4.11).
 var (
 	valueClickKinds = []string{"open", "navigate", "external", "copy", "dialog", "openPanel"}
-	navigateKinds   = []string{"open", "navigate", "external"}
+	navigateKinds   = []string{"open", "navigate"} // a link opens on a click only (7.2)
 	submitKinds     = []string{"patch", "apply", "command", "saveSettings"}
 	mutatingKinds   = []string{"patch", "apply", "delete"}
 )

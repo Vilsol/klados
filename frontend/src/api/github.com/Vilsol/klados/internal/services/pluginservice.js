@@ -7,6 +7,63 @@ export function InvokeCommand(context, pluginName, commandID) {
     return plugin.invokeCommand({ context, pluginName, commandId: commandID }).then(() => undefined);
 }
 
+const actionStatuses = ["", "ok", "sent", "confirm", "refused", "error", "uncertain"];
+const actionRefusals = [
+    "", "invalid", "plugin", "reloaded", "template", "revision", "gone", "ambiguous", "context", "unavailable",
+    "readOnly", "permission", "object", "disabled", "changed", "typed", "unsupported", "busy", "evaluation",
+];
+
+/** An id for one click: the same for a retry of it and for its confirmation. */
+export function newInvocation() {
+    // crypto.randomUUID exists in secure contexts only, and serve mode is often plain HTTP.
+    return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * The question of a plugin's action. All but pluginTexts is the host's word and
+ * must be drawn, above the plugin's texts and apart from them.
+ * @typedef {{
+ *   id: string,
+ *   plugin: string,
+ *   cluster: string,
+ *   target?: {gvr: string, kind?: string, namespace?: string, name: string},
+ *   targetUid?: string,
+ *   danger?: boolean,
+ *   effect: {kind: string, text: string, count?: number, creates?: boolean, mode?: string, subresource?: string, propagation?: string, command?: string},
+ *   pluginTexts: {label: string, title: string, body?: string, confirmLabel?: string, typeToConfirm?: string},
+ * }} ActionConfirmation
+ */
+
+/**
+ * Does what the user chose in a plugin's panel (docs/PLUGIN_UI.md, 4.10.5).
+ * With status "confirm" nothing happened yet: show `confirmation`, then call
+ * again with the same request, `confirms: confirmation.id` and, where asked for,
+ * `typed`. The answer may be another question, with an id of its own. If the
+ * call itself fails, the action may have run: the same request again tells.
+ * @param {{
+ *   invocation: string,
+ *   panel: {pluginName: string, slot: string, templateId: string, context: string, revision: bigint, targetUid?: string},
+ *   action: string,
+ *   row?: {namespace?: string, name: string, uid: string, version: bigint},
+ *   input?: Record<string, unknown>,
+ *   confirms?: string,
+ *   typed?: string,
+ * }} request
+ * @returns {Promise<{status: string, refusal: string, message: string, confirmation: ActionConfirmation | null, perform: any, success: any}>}
+ */
+export function RunAction({ invocation, panel, action, row, input, confirms = "", typed = "" }) {
+    return plugin
+        .runAction({ invocationId: invocation, panel, action, row, inputJson: toJsonBytes(input), confirms, typed })
+        .then((r) => ({
+            status: actionStatuses[r.status] || "uncertain",
+            refusal: actionRefusals[r.refusal] ?? "",
+            message: r.message,
+            confirmation: fromJsonBytes(r.confirmationJson),
+            perform: fromJsonBytes(r.performJson),
+            success: fromJsonBytes(r.successJson),
+        }));
+}
+
 export function ReloadPlugin(name) {
     return plugin.reloadPluginManual({ name }).then(() => undefined);
 }
