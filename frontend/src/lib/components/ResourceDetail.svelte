@@ -29,7 +29,6 @@
   import RulesPanel from "./panels/RulesPanel.svelte";
   import BindingPanel from "./panels/BindingPanel.svelte";
   import ServiceAccountPanel from "./panels/ServiceAccountPanel.svelte";
-  import StorageClassParametersPanel from "./panels/StorageClassParametersPanel.svelte";
   import CSICapabilitiesPanel from "./panels/CSICapabilitiesPanel.svelte";
   import CRDPanel from "./panels/CRDPanel.svelte";
   import CRDSchemaPanel from "./panels/CRDSchemaPanel.svelte";
@@ -75,7 +74,6 @@
     ["rules", RulesPanel as PanelComponent],
     ["binding", BindingPanel as PanelComponent],
     ["serviceaccount", ServiceAccountPanel as PanelComponent],
-    ["sc-parameters", StorageClassParametersPanel as PanelComponent],
     ["csi-capabilities", CSICapabilitiesPanel as PanelComponent],
     ["crd", CRDPanel as PanelComponent],
     ["crd-schema", CRDSchemaPanel as PanelComponent],
@@ -407,8 +405,6 @@
           <div class="overflow-auto h-full"><PanelCmp {obj} /></div>
         {:else if panel === 'serviceaccount' || panel === 'binding'}
           <div class="overflow-auto h-full"><PanelCmp {obj} {ctxName} /></div>
-        {:else if panel === 'sc-parameters'}
-          <div class="overflow-auto h-full"><PanelCmp {obj} /></div>
         {:else if panel === 'csi-capabilities'}
           <div class="overflow-auto h-full"><PanelCmp {obj} {ctxName} /></div>
         {:else if panel === 'crd'}

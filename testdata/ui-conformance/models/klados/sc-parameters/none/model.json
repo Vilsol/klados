@@ -24,9 +24,6 @@
         }
       ],
       "rows": [],
-      "defaultSort": {
-        "column": "parameter"
-      },
       "search": false,
       "select": "none",
       "empty": "No parameters"
