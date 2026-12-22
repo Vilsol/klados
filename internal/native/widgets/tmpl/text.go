@@ -136,7 +136,7 @@ func (at Place) paragraph(id string, inlines *[]model.RichInline) gui.View {
 			if link {
 				k.Color = c.Link
 			}
-			style := at.style(k)
+			style := leaded(at.style(k))
 			if style.Underline = link; piece.Code {
 				style.BgColor = c.Hover
 			}

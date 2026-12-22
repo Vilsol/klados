@@ -171,8 +171,8 @@ func TestCopyAndLinks(t *testing.T) {
 	r.click("panel:0:f-Node:open")
 	r.key("panel:0:f-Docs:open", gui.KeyEnter)
 	r.click("panel:0:f-Do:do")
-	r.click("panel:0:f-Labels:label0:filter")
-	r.click("panel:0:f-Labels:label0:copy")
+	r.click("panel:0:f-Labels:app:filter")
+	r.click("panel:0:f-Labels:app:copy")
 	r.click("panel:1:p1:link0")
 	testza.AssertEqual(t, []string{"copy web-0", "open n1", "external https://example.com/a", "action Open", "filter core.v1.pods app=web", "copy app=web", "external https://evil.net/x"}, r.done)
 	// The target of a link is there to read, whatever its text says.

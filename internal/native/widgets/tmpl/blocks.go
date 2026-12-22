@@ -138,7 +138,12 @@ func (at Place) repeat(d *model.BlockRepeat) []gui.View {
 		out = at.empty(d.Empty)
 	}
 	if n := panelview.Or(d.More, 0); n > 0 {
-		out = append(out, at.Text(strconv.Itoa(n)+" more not shown", Ink{Color: at.Colors.Muted}))
+		note := at.Text(strconv.Itoa(n)+" more not shown", Ink{Color: at.Colors.Muted})
+		if at.notes != nil {
+			*at.notes = append(*at.notes, note)
+		} else {
+			out = append(out, note)
+		}
 	}
 	return out
 }
@@ -196,7 +201,7 @@ func (at Place) fields(id string, d *model.BlockFields) gui.View {
 		for i := range d.Items {
 			parts[i] = gui.Column(bare(gui.ContainerCfg{Sizing: gui.FitFit, MaxWidth: at.Width, Content: []gui.View{item(i, at, 0)}}))
 		}
-		return at.flow(32, parts...)
+		return gui.Wrap(bare(gui.ContainerCfg{Spacing: gui.SpacingPx(32), Content: parts}))
 	}
 	columns := 1
 	if at.Width >= 384 {
@@ -245,8 +250,15 @@ func (at Place) stats(id string, d *model.BlockStats) gui.View {
 		content := []gui.View{in.Value(part, value, label)}
 		says := label + " " + in.spoken(value)
 		if s.Sub != nil {
-			sub := panelview.Head(*s.Sub, maxTitle)
-			content = append(content, in.sized(in.Width, in.wrapped(sub, Ink{Color: at.Colors.Muted}, gui.TextAlignCenter, "")))
+			sub, ink := panelview.Head(*s.Sub, maxTitle), Ink{Color: at.Colors.Muted}
+			text := in.spoken(value)
+			if used := in.width(text, in.style(in.Ink)) + 6; used+in.width(sub, in.style(ink)) <= in.Width && value != nil && value.State == "" {
+				content[0] = gui.Row(bare(gui.ContainerCfg{Sizing: gui.FitFit, Spacing: gui.SpacingPx(6), VAlign: gui.VAlignBottom, Content: []gui.View{
+					content[0], gui.Row(bare(gui.ContainerCfg{Sizing: gui.FitFit, Padding: gui.NewPadding(0, 0, 4, 0), Content: []gui.View{in.In(in.Width-used).Line(sub, ink, "")}})),
+				}}))
+			} else {
+				content = append(content, in.sized(in.Width, in.wrapped(sub, ink, gui.TextAlignCenter, "")))
+			}
 			says += " " + sub
 		}
 		name := in.wrapped(label, Ink{Color: at.Colors.Muted}, gui.TextAlignCenter, "")
@@ -341,7 +353,11 @@ func (at Place) section(k string, d *model.BlockSection) gui.View {
 	if actions := actionsBlock(k, d.Actions...); actions != nil {
 		end := model.BlockActionsAlignEnd
 		actions.V.(*model.BlockActions).Align = &end
-		head = append(head, in.Block(actions))
+		if headed && in.Width >= 400 {
+			head[0] = gui.Row(bare(gui.ContainerCfg{Spacing: gui.SpacingPx(16), VAlign: gui.VAlignMiddle, Content: []gui.View{head[0], in.In(in.Width / 2).Block(actions)}}))
+		} else {
+			head = append(head, in.Block(actions))
+		}
 	}
 	if text := panelview.Or(d.Description, ""); text != "" {
 		head = append(head, in.Text(panelview.Head(text, maxText), Ink{Color: c.Muted}))
@@ -464,8 +480,10 @@ func (at Place) grid(d *model.BlockGrid) gui.View {
 	}
 	columns := columnsFor(at.Width, wide, 12, 1<<10)
 	cell := at.In((at.Width - float32(columns-1)*12) / float32(columns))
+	var notes []gui.View
+	cell.notes = &notes
 	parts := cell.Blocks(d.Blocks)
-	return at.cells(columns, 12, 12, func(i int, _ Place) []gui.View { return parts[i : i+1] }, len(parts))
+	return at.column(12, append([]gui.View{at.cells(columns, 12, 12, func(i int, _ Place) []gui.View { return parts[i : i+1] }, len(parts))}, notes...)...)
 }
 
 func (at Place) card(k string, d *model.BlockCard) gui.View {

@@ -82,6 +82,12 @@ func (at Place) solid(tone string) gui.Color {
 	return c.Accent
 }
 
+// leaded is a style for a text of several lines, with some room between them.
+func leaded(s gui.TextStyle) gui.TextStyle {
+	s.LineSpacing = max(float32(math.Round(float64(s.Size)*0.2)), 1)
+	return s
+}
+
 func (at Place) width(s string, style gui.TextStyle) float32 {
 	if tm := at.Window.TextMeasurer(); tm != nil {
 		return tm.TextWidth(s, style)
@@ -112,7 +118,7 @@ func (at Place) cutShort(text string, k Ink) bool {
 func (at Place) Text(text string, k Ink) gui.View { return at.wrapped(text, k, gui.TextAlignLeft, "") }
 
 func (at Place) wrapped(text string, k Ink, align gui.TextAlignment, says string) gui.View {
-	style := at.style(k)
+	style := leaded(at.style(k))
 	style.Align = align
 	text = panelview.Clean(text)
 	return gui.Text(gui.TextCfg{
@@ -171,6 +177,7 @@ func (at Place) Silent(text string, k Ink, wraps bool) gui.View {
 	text = panelview.Clean(text)
 	if wraps {
 		cfg.Mode = gui.TextModeWrap
+		style = leaded(style)
 		text = at.breakable(text, style)
 	} else {
 		text = at.cut(text, style)
@@ -224,11 +231,6 @@ func (at Place) fit(gap float32, content ...gui.View) gui.View {
 	return gui.Row(bare(gui.ContainerCfg{Sizing: gui.FitFit, Spacing: gui.SpacingPx(gap), VAlign: gui.VAlignMiddle, Content: content}))
 }
 
-// flow is content beside each other, in as many lines as it takes.
-func (at Place) flow(gap float32, content ...gui.View) gui.View {
-	return gui.Wrap(bare(gui.ContainerCfg{Spacing: gui.SpacingPx(gap), VAlign: gui.VAlignMiddle, Content: content}))
-}
-
 // sized is content in a room of a fixed width.
 func (at Place) sized(width float32, content ...gui.View) gui.View {
 	return gui.Column(bare(gui.ContainerCfg{Sizing: gui.FixedFit, Width: width, Content: content}))
@@ -245,7 +247,7 @@ func (at Place) boxFill(tone list.Tone) gui.Color {
 	if tone == list.NoTone || tone == list.Neutral {
 		return at.Colors.Surface
 	}
-	return at.Colors.Tones[tone].Fill.WithOpacity(0.10)
+	return at.Colors.Tones[tone].Fill.WithOpacity(0.6)
 }
 
 // box is a banner in the colours of a tone.

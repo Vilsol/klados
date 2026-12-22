@@ -45,7 +45,7 @@ func init() {
 }
 
 func (at Place) showAll(id, k, says string, all bool) gui.View {
-	return Press{ID: id + ":all", Role: gui.AccessRoleButton, Says: says, Padding: gui.NewPadding(3, 3, 3, 3), Do: func(w *gui.Window) {
+	return Press{ID: id + ":all", Role: gui.AccessRoleButton, Says: says, Padding: gui.NewPadding(3, 0, 3, 0), Do: func(w *gui.Window) {
 		at.Memory().SetShowAll(k, !all)
 		w.InvalidateLayout()
 	}}.View(at, at.Silent(says, Ink{Color: at.Colors.Link}, false))
@@ -75,7 +75,8 @@ func (at Place) sheet(lines []panelview.Row, wrap bool) sheet {
 	colors := inks(at.Colors)
 	var styles [5]gui.TextStyle
 	for i := range styles {
-		styles[i] = at.style(Ink{Mono: true, Color: colors[i]})
+		styles[i] = leaded(at.style(Ink{Mono: true, Color: colors[i]}))
+		styles[i].LineSpacing += 2
 	}
 	var s sheet
 	var b strings.Builder
@@ -261,9 +262,9 @@ func (at Place) side(rows []panelview.Row) side {
 func band(c *look.Colors, kind panelview.RowKind) gui.Color {
 	switch kind {
 	case panelview.Removed:
-		return c.Tones[list.Bad].Fill.WithOpacity(0.10)
+		return c.Tones[list.Bad].Fill.WithOpacity(0.7)
 	case panelview.Added:
-		return c.Tones[list.OK].Fill.WithOpacity(0.10)
+		return c.Tones[list.OK].Fill.WithOpacity(0.7)
 	}
 	return c.Surface
 }

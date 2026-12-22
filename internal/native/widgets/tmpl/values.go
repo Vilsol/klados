@@ -628,9 +628,7 @@ func (at Place) labels(id string, d *model.ValueLabels, says string) gui.View {
 	key, value := at.style(Ink{Size: small, Color: c.Link, Mono: true}), at.style(Ink{Size: small, Mono: true})
 	equals := key
 	equals.Color = c.Muted
-	out := make([]gui.View, 0, len(d.Items))
-	for i, item := range d.Items[:min(len(d.Items), maxItems)] {
-		part := id + ":label" + strconv.Itoa(i)
+	build := func(part string, item model.ValueLabelsItemsElem) gui.View {
 		text := item.Key + "=" + item.Value
 		// Cut from the end of the value; a key is hardly ever wider.
 		room := at.In(at.Width - copyWidth - 20)
@@ -641,17 +639,28 @@ func (at Place) labels(id string, d *model.ValueLabels, says string) gui.View {
 			RichText: gui.RichText{Runs: []gui.RichTextRun{gui.RichRun(name, key), gui.RichRun("=", equals), gui.RichRun(rest, value)}},
 			A11YCfg:  gui.A11YCfg{A11YLabel: panelview.Clean(text)},
 		})
-		content := []gui.View{gui.Row(bare(gui.ContainerCfg{Sizing: gui.FitFit, Padding: gui.NewPadding(2, 8, 2, 8), Content: []gui.View{line}}))}
+		label := gui.Row(bare(gui.ContainerCfg{Sizing: gui.FitFit, Padding: gui.NewPadding(2, 8, 2, 8), Content: []gui.View{line}}))
 		if filters {
-			content[0] = Press{
-				ID: part + ":filter", Role: gui.AccessRoleButton, Says: panelview.Clean(text), More: "List " + panelview.Plain(gvr) + " with " + panelview.Plain(text), Padding: gui.NewPadding(1, 7, 1, 7),
+			label = Press{
+				ID: part + ":filter", Role: gui.AccessRoleButton, Says: panelview.Clean(text), More: "List " + panelview.Plain(gvr) + " with " + panelview.Plain(text), Padding: gui.NewPadding(2, 8, 2, 8),
 				Do: func(w *gui.Window) { h.Filter(w, gvr, item.Key, item.Value) },
 			}.View(at, line)
 		}
-		content = append(content, at.sign(part+":copy", "copy", "Copy "+panelview.Plain(text), true, gui.AccessStateNone, func(w *gui.Window) { h.copy(w, text) }))
-		out = append(out, gui.Row(bare(gui.ContainerCfg{
-			Sizing: gui.FitFit, Color: c.Bg, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4), VAlign: gui.VAlignMiddle, A11YRole: gui.AccessRoleListItem, Content: content,
-		})))
+		return gui.Row(bare(gui.ContainerCfg{
+			ID: part, Sizing: gui.FitFit, Color: c.Bg, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4), VAlign: gui.VAlignMiddle, A11YRole: gui.AccessRoleListItem,
+			Content: []gui.View{label, at.sign(part+":copy", "copy", "Copy "+panelview.Plain(text), true, gui.AccessStateNone, func(w *gui.Window) { h.copy(w, text) })},
+		}))
+	}
+	focus := at.Window.FocusID()
+	out := make([]gui.View, 0, len(d.Items))
+	for _, item := range d.Items[:min(len(d.Items), maxItems)] {
+		part := id + ":" + strings.ReplaceAll(panelview.Head(panelview.Plain(item.Key), maxID), ":", ".")
+		if at.Window.IsHovered(part) || strings.HasPrefix(focus, part) {
+			out = append(out, build(part, item))
+			continue
+		}
+		// There can be hundreds, and only the ones above ever look different.
+		out = append(out, memo(at, [2]string{part, item.Value}, gvr, func() gui.View { return build(part, item) }))
 	}
 	return at.items(id, says, 6, out, panelview.Or(d.More, 0)+max(len(d.Items)-maxItems, 0))
 }

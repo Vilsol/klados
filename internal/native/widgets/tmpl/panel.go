@@ -329,6 +329,8 @@ type Place struct {
 	// Ink of the values.
 	Ink   Ink
 	Panel *Panel
+	// notes takes what a repeat says below its items, where those are cells.
+	notes *[]gui.View
 }
 
 // In is a place of another width.
@@ -396,6 +398,7 @@ func (at Place) Blocks(blocks []model.Block) []gui.View {
 // Block draws one block: its state, or what its type says.
 func (at Place) Block(b *panelview.Block) (view gui.View) {
 	p := at.Panel
+	at.notes = nil
 	broken := memoKey{b, "broken"}
 	if m := p.memo[broken]; m != nil { // until it is another block
 		m.frame = p.frame
