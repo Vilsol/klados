@@ -72,6 +72,7 @@ type App struct {
 	yamlOf *shell.Object
 	yaml   *yamlview.View
 	logs   logsTab
+	term   terminalTab
 
 	overlay overlay
 	// change is asked about, or being done, in a dialog; nil for none.
@@ -155,6 +156,7 @@ func (a *App) init(w *gui.Window) {
 			}
 		},
 	})
+	a.newShells(w)
 	a.commands(w)
 	w.SetView(a.view)
 }
@@ -185,7 +187,7 @@ func (a *App) changed(w *gui.Window) {
 		if a.yamlOf = o; o != nil {
 			a.yaml = a.openYAML(w, o)
 		}
-		a.logs.view = nil
+		a.logs.view, a.term.view = nil, nil
 	}
 	a.openLogs(w)
 	if a.listOf != nil && a.listOf.Table != nil && a.yamlOf == nil {
@@ -195,6 +197,7 @@ func (a *App) changed(w *gui.Window) {
 		a.arrived(w, a.seen, p)
 		a.seen = p
 	}
+	a.openTerminal()
 	w.InvalidateLayout()
 }
 

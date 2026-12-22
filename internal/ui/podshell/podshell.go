@@ -86,7 +86,9 @@ type Session struct {
 	Shell string
 	Term  *term.Terminal
 
-	all     *Shells
+	all *Shells
+	// nr tells it from others of that name in that container.
+	nr      int
 	sh      backend.Shell
 	ready   chan struct{} // closed once sh is set
 	shown   int
@@ -135,6 +137,10 @@ func (s *Shells) Close(x *Session) {
 
 func (s *Shells) open(in backend.Container, pod pods.Pod) *Session {
 	x := &Session{In: in, Shell: s.Name, all: s, ready: make(chan struct{}), pod: pod, before: pod}
+	for taken := true; taken; {
+		x.nr++
+		taken = slices.ContainsFunc(s.all, func(y *Session) bool { return y.In == in && y.Shell == x.Shell && y.nr == x.nr })
+	}
 	x.Term = term.New(term.Options{Cols: 80, Rows: 24, ScrollbackBytes: scrollback, Reply: func(p []byte) { x.sh.Answer(p) }})
 	var ctx, watched context.Context
 	ctx, x.cancel = context.WithCancel(s.ctx)
@@ -191,7 +197,13 @@ func (x *Session) code() (int, bool) {
 }
 
 // Title names the shell in its pod, and Where the pod.
-func (x *Session) Title() string { return x.Shell + " in " + x.In.Name }
+func (x *Session) Title() string {
+	title := x.Shell + " in " + x.In.Name
+	if x.nr > 1 {
+		title += ", " + strconv.Itoa(x.nr)
+	}
+	return title
+}
 
 func (x *Session) Where() string {
 	where := x.In.Pod
@@ -312,6 +324,9 @@ func (t *Tab) Choose(container string) {
 	t.container = container
 	t.opt.Changed()
 }
+
+// Gone says whether there is no such pod.
+func (t *Tab) Gone() bool { return t.pod.Gone }
 
 // Waits says why the container has no process to be beside, "" if it has one.
 func (t *Tab) Waits() string {

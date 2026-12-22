@@ -51,6 +51,8 @@ type desk struct {
 	clipboard string
 	// saveTo answers the next save dialog, which asked for saveName.
 	saveTo, saveName string
+	// opened are the pages that were opened in the browser.
+	opened chan string
 	// pictured: the failure has its picture.
 	pictured bool
 }
@@ -71,6 +73,11 @@ func (d *desk) A11ySync(nodes []gui.A11yNode, count, focused int) {
 	d.nodes, d.focus = append(d.nodes[:0], nodes[:count]...), focused
 }
 
+func (d *desk) OpenURI(uri string) error {
+	d.opened <- uri
+	return nil
+}
+
 func (d *desk) ShowSaveDialog(_, _, name, _ string, _ []string, _ bool) gui.PlatformDialogResult {
 	d.saveName = name
 	return gui.PlatformDialogResult{Status: gui.DialogOK, Paths: []gui.PlatformPath{{Path: d.saveTo}}}
@@ -87,7 +94,7 @@ func start(t testing.TB, m *uitest.Machine) *user {
 
 // sit is a user at w.
 func sit(t testing.TB, w *gui.Window) *user {
-	u := &user{TB: t, w: w, desk: &desk{}, patience: patience}
+	u := &user{TB: t, w: w, desk: &desk{opened: make(chan string, 1)}, patience: patience}
 	w.SetNativePlatform(u.desk)
 	w.SetClipboardFn(func(s string) { u.desk.clipboard = s })
 	w.SetClipboardGetFn(func() string { return u.desk.clipboard })

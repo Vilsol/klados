@@ -1,0 +1,394 @@
+// Package podshell is the Terminal tab of a pod: the terminal widget over the
+// shells of internal/ui/podshell, with what there is to choose and to say about
+// them.
+//
+//	shells := podshell.New(ctx, w, backend, podshell.Options{ID: "terminal"}) // one for a window
+//	tab := shells.Tab(ctx, ref)  // for the pod on screen, until ctx ends
+//	…
+//	shells.Hide()                // before a frame is built
+//	tab.View(w)                  // in the view function
+//
+// A program in a shell can write what it wants into its terminal and nowhere
+// else: klados takes no title and no clipboard from it (OSC 0, 2 and 52), answers
+// what it asks about the terminal and nothing of what is on it, and opens a link
+// of the web only when the user clicks it with Ctrl.
+package podshell
+
+import (
+	"context"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/go-gui-org/go-gui/gui"
+
+	"github.com/Vilsol/klados/internal/native/look"
+	"github.com/Vilsol/klados/internal/native/widgets/term"
+	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/ui/backend"
+	"github.com/Vilsol/klados/internal/ui/list"
+	model "github.com/Vilsol/klados/internal/ui/podshell"
+)
+
+const smallest, largest = 8, 24 // sizes of the font, as in the web app
+
+// Options of Shells.
+type Options struct {
+	// ID is unique in the window, and the start of the IDs in it.
+	ID string
+	// Refused is why no shell may be opened in the cluster on screen, "" for
+	// nothing.
+	Refused func() string
+	// FontSize is the one to begin with, 0 for the usual one; OnFontSize is
+	// told another one that the user wants.
+	FontSize   int
+	OnFontSize func(int)
+	// OnLink opens a page of the web that the user has clicked with Ctrl.
+	OnLink func(w *gui.Window, uri string)
+	// Changed runs after something changed, to draw again.
+	Changed func()
+}
+
+// Shells are those of a window. It belongs to the UI goroutine.
+type Shells struct {
+	Model *model.Shells
+	opt   Options
+	size  int
+	// terms has the *term.Terminal of each *model.Session. What a shell writes
+	// is told on a goroutine of its own.
+	terms sync.Map
+	last  int
+}
+
+// New has no shell yet. All that will be opened end with ctx.
+func New(ctx context.Context, w *gui.Window, b backend.Backend, opt Options) *Shells {
+	s := &Shells{opt: opt, size: opt.FontSize}
+	if s.size == 0 {
+		s.size = term.FontSize
+	}
+	s.Model = model.New(ctx, b, model.Options{
+		Changed: opt.Changed,
+		Written: func(x *model.Session) {
+			if t, ok := s.terms.Load(x); ok {
+				t.(*term.Terminal).Wake()
+			}
+		},
+		After: func(d time.Duration, fn func()) {
+			time.AfterFunc(d, func() { w.QueueCommand(func(*gui.Window) { fn() }) })
+		},
+	})
+	return s
+}
+
+// Hide has all terminals out of sight, until one is drawn.
+func (s *Shells) Hide() {
+	s.terms.Range(func(_, t any) bool {
+		t.(*term.Terminal).Hide()
+		return true
+	})
+}
+
+func (s *Shells) term(x *model.Session) *term.Terminal {
+	if t, ok := s.terms.Load(x); ok {
+		return t.(*term.Terminal)
+	}
+	s.last++
+	t := term.New(x.Term, term.Options{
+		ID: s.opt.ID + ":" + strconv.Itoa(s.last), Label: x.Title() + " of pod " + x.In.Pod, CursorBlink: true,
+		Says:  func() string { says, _ := x.Says(); return says },
+		Input: x.Input, OnResize: x.Resize,
+		OnOpenLink: s.opt.OnLink,
+	})
+	s.terms.Store(x, t)
+	return t
+}
+
+func (s *Shells) close(x *model.Session) {
+	s.terms.Delete(x)
+	s.Model.Close(x)
+}
+
+func (s *Shells) setSize(px int) {
+	s.size = min(max(px, smallest), largest)
+	s.opt.OnFontSize(s.size)
+	s.opt.Changed()
+}
+
+// Tab is that of one pod.
+type Tab struct {
+	Model *model.Tab
+	// Width is the room there will be.
+	Width float32
+	s     *Shells
+	menu  look.Menu // of the containers
+}
+
+// Tab shows the shells of a pod, until ctx ends. They stay after that.
+func (s *Shells) Tab(ctx context.Context, ref realtime.ObjectRef) *Tab {
+	return &Tab{Model: s.Model.Tab(ctx, ref), s: s}
+}
+
+func (t *Tab) id(part string) string { return t.s.opt.ID + ":" + part }
+
+// term is the terminal on screen, nil for none.
+func (t *Tab) term() *term.Terminal {
+	if x := t.Model.Shown(); x != nil {
+		return t.s.term(x)
+	}
+	return nil
+}
+
+// Grabs says whether all keys are those of the shell on screen.
+func (t *Tab) Grabs(w *gui.Window) bool {
+	on := t.term()
+	return on != nil && on.Grabs(w)
+}
+
+// HasText says whether there is something to give the keyboard to: a terminal, or
+// the button that opens one.
+func (t *Tab) HasText() bool { return t.term() != nil || t.canBegin() }
+
+// FocusID is what has the keyboard then.
+func (t *Tab) FocusID() string {
+	if on := t.term(); on != nil {
+		return on.ID()
+	}
+	return t.id("begin")
+}
+
+func (t *Tab) Focus(w *gui.Window) { w.SetFocus(t.FocusID()) }
+
+// Types reports whether keys without Ctrl go into the terminal or a field of it.
+func (t *Tab) Types(w *gui.Window) bool {
+	on := t.term()
+	return on != nil && (w.IsFocus(on.ID()) || w.IsFocus(on.ID()+":find"))
+}
+
+// Escape and Shortcut are for what the terminal did not take.
+func (t *Tab) Escape(*gui.Window) bool               { return false }
+func (t *Tab) Shortcut(*gui.Event, *gui.Window) bool { return false }
+
+func (t *Tab) canBegin() bool {
+	return t.s.opt.Refused() == "" && t.Model.Container() != "" && !t.Model.Gone()
+}
+
+func (t *Tab) begin(w *gui.Window) {
+	t.s.term(t.Model.Begin())
+	t.Focus(w)
+}
+
+// View is the tab, as large as there is room.
+func (t *Tab) View(w *gui.Window) gui.View {
+	c := look.Current()
+	content := []gui.View{t.choice(w, c), look.Rule(c)}
+	if x := t.Model.Shown(); x != nil {
+		on := t.s.term(x)
+		on.Over = x.Ended()
+		on.SetFontSize(float32(t.s.size))
+		content = append(content, t.sessions(w, c), look.Rule(c))
+		if x.Ended() {
+			content = append(content, t.over(x, c), look.Rule(c))
+		}
+		content = append(content, gui.Row(gui.ContainerCfg{
+			Sizing: gui.FillFill, Color: c.Bg, Padding: gui.NewPadding(4, 0, 0, 8), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Content: []gui.View{on.View(w)},
+		}), look.Rule(c), t.foot(w, c, x, on))
+	} else {
+		content = append(content, t.none(c))
+	}
+	return gui.Column(gui.ContainerCfg{
+		ID: t.s.opt.ID, Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing,
+		SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true, Content: content,
+	})
+}
+
+// choice is where a shell is opened: its container and its name.
+func (t *Tab) choice(w *gui.Window, c *look.Colors) gui.View {
+	all, label := t.Model.Containers(), "No container"
+	items := make([]gui.MenuItemCfg, len(all))
+	for i, k := range all {
+		if items[i] = gui.MenuItemText(k.Name, k.Label()); k.Name == t.Model.Container() {
+			label = k.Label()
+		}
+	}
+	content := []gui.View{t.menu.View(w, c, look.Button{
+		ID: t.id("container"), Label: look.Cut(w, label, 12, false, 160) + "  ▾", Says: "Container: " + label, Disabled: len(all) < 2,
+	}, items, func(_ *gui.Window, name string) { t.Model.Choose(name) })}
+	for _, name := range model.Names {
+		content = append(content, look.Button{ID: t.id("shell-" + name), Label: name, Says: "Shell: " + name, On: name == t.Model.Name, Do: func(*gui.Window) {
+			t.Model.Name = name
+		}}.View(c))
+	}
+	content = append(content, look.Gap())
+	if t.Model.Shown() != nil {
+		says := "Open another shell: " + t.next()
+		if why := t.s.opt.Refused(); why != "" {
+			says = "No shell can be opened: " + why
+		}
+		content = append(content, look.Button{ID: t.id("begin"), Icon: gui.IconPlus, Label: "New shell", Says: says, Disabled: !t.canBegin(), Do: t.begin}.View(c))
+	}
+	return look.Strip(t.id("bar"), c, content...)
+}
+
+func (t *Tab) next() string { return t.Model.Name + " in " + t.Model.Container() }
+
+// sessions are the shells of the pod.
+func (t *Tab) sessions(w *gui.Window, c *look.Colors) gui.View {
+	shown := t.Model.Shown()
+	var chips []gui.View
+	for i, x := range t.Model.Sessions() {
+		state, line, ink, says := gui.AccessStateNone, c.Border, c.Muted, x.Title()
+		if x == shown {
+			state, line, ink = gui.AccessStateSelected, c.Accent, c.Fg
+		}
+		if x.Ended() {
+			says += ", ended"
+		}
+		clear := c.Surface.WithOpacity(0)
+		id := t.id("session-" + strconv.Itoa(i))
+		chips = append(chips, gui.Row(gui.ContainerCfg{
+			Sizing: gui.FitFit, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, ColorBorder: line, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4), VAlign: gui.VAlignMiddle,
+			Content: []gui.View{
+				gui.Button(gui.ButtonCfg{
+					ID: id, Padding: gui.NewPadding(3, 2, 3, 8), SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(3), A11YRole: gui.AccessRoleTabItem, A11YState: state,
+					Colors:  gui.ColorSet{Base: clear, Hover: c.Hover, Click: c.Hover, Focus: clear, Border: clear, BorderFocus: c.Accent},
+					A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: []gui.View{look.Dot(dot(c, x), 7), look.Small(look.Cut(w, x.Title(), 12, false, 180), ink)},
+					OnClick: func(ctx gui.EventCtx) {
+						t.Model.Show(x)
+						t.Focus(ctx.Window)
+						ctx.Consume()
+					},
+				}),
+				gui.Button(gui.ButtonCfg{
+					ID: id + "-close", Padding: gui.NewPadding(3, 5, 3, 5), SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(3),
+					Colors:  gui.ColorSet{Base: clear, Hover: c.Hover, Click: c.Hover, Focus: clear, Border: clear, BorderFocus: c.Accent},
+					A11YCfg: gui.A11YCfg{A11YLabel: "Close " + x.Title()}, Content: []gui.View{look.Icon(gui.IconClose, c.Muted, 11)},
+					OnClick: func(ctx gui.EventCtx) {
+						t.s.close(x)
+						if t.HasText() {
+							t.Focus(ctx.Window)
+						}
+						ctx.Consume()
+					},
+				}),
+			},
+		}))
+	}
+	tools := []gui.View{
+		look.Button{ID: t.id("clear"), Label: "Clear", Says: "Clear the terminal", Bare: true, Do: func(w *gui.Window) {
+			shown.Term.Clear()
+			t.Focus(w)
+		}}.View(c),
+		look.Button{ID: t.id("smaller"), Icon: gui.IconMinus, Says: "Smaller text", Bare: true, Disabled: t.s.size <= smallest, Do: func(*gui.Window) { t.s.setSize(t.s.size - 1) }}.View(c),
+		look.Small(strconv.Itoa(t.s.size), c.Muted),
+		look.Button{ID: t.id("larger"), Icon: gui.IconPlus, Says: "Larger text", Bare: true, Disabled: t.s.size >= largest, Do: func(*gui.Window) { t.s.setSize(t.s.size + 1) }}.View(c),
+	}
+	return gui.Row(gui.ContainerCfg{
+		ID: t.id("sessions"), Sizing: gui.FillFit, Color: c.Surface, Padding: gui.NewPadding(4, 6, 4, 10), Spacing: gui.SpacingPx(6), SizeBorder: gui.NoBorder,
+		Radius: gui.RadiusPx(0), VAlign: gui.VAlignMiddle, A11YRole: gui.AccessRoleTab, A11YCfg: gui.A11YCfg{A11YLabel: "Shells of the pod"},
+		Content: append([]gui.View{gui.Row(gui.ContainerCfg{
+			Sizing: gui.FillFit, Wrap: true, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(4), SizeBorder: gui.NoBorder, Content: chips,
+		})}, tools...),
+	})
+}
+
+func dot(c *look.Colors, x *model.Session) gui.Color {
+	if x.Ended() {
+		return c.Thumb
+	}
+	if _, tone := x.Says(); tone == list.Warn {
+		return c.Creating
+	}
+	return c.Healthy
+}
+
+func inkOf(c *look.Colors, tone list.Tone) gui.Color {
+	switch tone {
+	case list.Bad:
+		return c.Bad
+	case list.Warn:
+		return c.Warn
+	}
+	return c.Muted
+}
+
+// over is why a shell has ended, with another one to open in its place.
+func (t *Tab) over(x *model.Session, c *look.Colors) gui.View {
+	says, tone := x.Says()
+	again, name := "Open it again", x.Shell
+	if x.Missing() {
+		name = other(x.Shell)
+		again = "Open " + name + " instead"
+	}
+	return gui.Row(gui.ContainerCfg{
+		ID: t.id("over"), Sizing: gui.FillFit, Color: c.Surface, Padding: gui.NewPadding(5, 10, 5, 10), Spacing: gui.SpacingPx(8), VAlign: gui.VAlignMiddle,
+		SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: says},
+		Content: []gui.View{
+			wrapped(says, inkOf(c, tone), 12, 0, gui.TextAlignLeft),
+			look.Button{ID: t.id("again"), Label: again, Disabled: !t.canBegin(), Do: func(w *gui.Window) {
+				t.Model.Name = name
+				t.Model.Choose(x.In.Name)
+				t.begin(w)
+			}}.View(c),
+		},
+	})
+}
+
+// other is a shell that a container without the named one may have.
+func other(shell string) string {
+	if shell == "sh" {
+		return "bash"
+	}
+	return "sh"
+}
+
+// foot says what there is to know about a shell that runs, and how the keyboard
+// gets out of it.
+func (t *Tab) foot(w *gui.Window, c *look.Colors, x *model.Session, on *term.Terminal) gui.View {
+	says, tone := x.Says()
+	ink := inkOf(c, tone)
+	switch {
+	case x.Ended():
+		says, ink = "What it wrote stays until you close it", c.Muted
+	case says != "":
+	case !w.IsFocus(on.ID()):
+		says = "Click the terminal to type in it"
+	case on.Leaves():
+		says, ink = "Tab leaves the terminal now, and Klados has its keys. Ctrl+Shift+M: back to the shell", c.Fg
+	default:
+		says = "The shell gets all keys. Ctrl+Shift+M, then Tab: leave it"
+	}
+	return gui.Row(gui.ContainerCfg{
+		ID: t.id("foot"), Sizing: gui.FillFit, Color: c.Surface, Padding: gui.NewPadding(3, 10, 3, 10), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true,
+		A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: []gui.View{look.Text(look.Cut(w, says, 11, false, t.Width-20), ink, 11)},
+	})
+}
+
+// none is the tab of a pod without a shell.
+func (t *Tab) none(c *look.Colors) gui.View {
+	says, note, tone := "Nothing runs in the pod until you open a shell. What you do there changes the container.", "", list.Info
+	if why := t.s.opt.Refused(); why != "" {
+		says = "No shell can be opened: " + why
+	} else if note = t.Model.Waits(); note != "" {
+		tone = list.Warn
+	}
+	content := []gui.View{wrapped(says, c.Muted, 14, 460, gui.TextAlignCenter)}
+	if note != "" {
+		content = append(content, wrapped(note, inkOf(c, tone), 12, 460, gui.TextAlignCenter))
+	}
+	if t.s.opt.Refused() == "" {
+		content = append(content, look.Button{ID: t.id("begin"), Label: "Open " + t.next(), On: true, Disabled: !t.canBegin(), Do: t.begin}.View(c))
+	}
+	return gui.Column(gui.ContainerCfg{
+		ID: t.id("none"), Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PadAll(24), Spacing: gui.SpacingPx(12), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
+		HAlign: gui.HAlignCenter, VAlign: gui.VAlignMiddle, A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: says, A11YDescription: note}, Content: content,
+	})
+}
+
+func wrapped(text string, color gui.Color, size, width float32, align gui.TextAlignment) gui.View {
+	style := gui.CurrentTheme().TextStyleBody
+	style.Color, style.Size, style.Align = color, size, align
+	return gui.Column(gui.ContainerCfg{
+		Sizing: gui.FillFit, MaxWidth: width, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder,
+		Content: []gui.View{gui.Text(gui.TextCfg{Text: text, TextStyle: style, Mode: gui.TextModeWrap, Sizing: gui.FillFit})},
+	})
+}

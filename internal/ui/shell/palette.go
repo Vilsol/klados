@@ -30,6 +30,8 @@ type Palette struct {
 	Cursor
 	// ClustersOnly makes it the cluster switcher.
 	ClustersOnly bool
+	// Only: it has the commands it was opened with, and nothing else.
+	Only bool
 
 	query    string
 	commands []Command
@@ -43,6 +45,11 @@ func (s *Shell) OpenPalette(commands []Command) *Palette { return &Palette{comma
 
 // OpenSwitcher is a palette of the clusters.
 func (s *Shell) OpenSwitcher() *Palette { return &Palette{ClustersOnly: true} }
+
+// OpenChoice opens a palette of these commands only.
+func (s *Shell) OpenChoice(commands []Command) *Palette {
+	return &Palette{Only: true, commands: commands}
+}
 
 func (p *Palette) Query() string { return p.query }
 
@@ -59,6 +66,10 @@ func (s *Shell) Found(p *Palette) []Command {
 		return p.found
 	}
 	p.snap = snap
+	if p.Only {
+		p.found = search(p.commands, p.query)
+		return p.found
+	}
 	var all []Command
 	if !p.ClustersOnly && snap.Active != "" {
 		all = append(all, s.kindCommands(snap)...)
