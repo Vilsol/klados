@@ -217,6 +217,8 @@ message PluginRunActionResponse {
     // The template could not be evaluated: it failed, or took too long. Nothing
     // tells that it is about to change.
     REFUSAL_EVALUATION = 18;
+    // The form that was submitted is not in order: see field_errors.
+    REFUSAL_INPUT = 19;
   }
   Status status = 1;
   Refusal refusal = 2;
@@ -231,8 +233,8 @@ message PluginRunActionResponse {
   // "show" (ask PreviewAction at once), "offer" (when the user wants it), or
   // missing (there is none).
   bytes confirmation_json = 4;
-  // {kind, ref?, in?, navigate?, text?, url?}: what the frontend does now, with
-  // the fields the model's Action has for it.
+  // {kind, ref?, in?, navigate?, text?, url?, dialog?, params?}: what the
+  // frontend does now, with the fields the model's Action has for it.
   bytes perform_json = 5;
   // {toast?, refresh?, then?, close?, stay?}: what follows. The server has
   // refreshed the data sources; then is a perform. The toast of what changed the
@@ -245,4 +247,8 @@ message PluginRunActionResponse {
   //  more?, object?, cut?} (services.ActionPreview). before and after are JSON;
   // object is YAML of what would be made, instead of changes.
   bytes preview_json = 8;
+  // What is wrong with the form's values, by the id of the input: with
+  // REFUSAL_INPUT what klados' checks found, and message has what is wrong with
+  // the form as a whole; with STATUS_ERROR what the plugin says.
+  map<string, string> field_errors = 9;
 }

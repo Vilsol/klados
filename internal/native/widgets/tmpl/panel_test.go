@@ -168,7 +168,7 @@ func TestCopyAndLinks(t *testing.T) {
 		"Docs", `{"t":"link","url":"https://example.com/a","text":"docs"}`,
 		"Bad", `{"t":"link","url":"javascript:alert(1)","text":"docs"}`,
 		"Lies", `{"t":"link","url":"file:///etc/passwd","safe":true}`,
-		"Do", `{"t":"text","text":"open it","onClick":{"t":"action","id":"1","k":"1","kind":"open","label":"Open","mutates":false}}`,
+		"Do", `{"t":"text","text":"open it","onClick":{"t":"action","id":"1","k":"1","kind":"open","ref":{"name":"n2"},"label":"Open","mutates":false}}`,
 		"Labels", `{"t":"labels","gvr":"core.v1.pods","items":[{"key":"app","value":"web"}]}`)+`,
 		{"t":"markdown","k":"1","doc":{"blocks":[{"kind":"paragraph","inlines":[{"kind":"text","text":"See "},{"kind":"link","href":"https://evil.net/x","inlines":[{"kind":"text","text":"https://bank.com"}]},{"kind":"link","href":"javascript:x()","inlines":[{"kind":"text","text":"this"}]}]}]}}`))
 	r.click("panel:0:f-Name:copy")
@@ -178,7 +178,7 @@ func TestCopyAndLinks(t *testing.T) {
 	r.click("panel:0:f-Labels:app:filter")
 	r.click("panel:0:f-Labels:app:copy")
 	r.click("panel:1:p1:link0")
-	testza.AssertEqual(t, []string{"copy web-0", "open n1", "external https://example.com/a", "action Open", "filter core.v1.pods app=web", "copy app=web", "external https://evil.net/x"}, r.done)
+	testza.AssertEqual(t, []string{"copy web-0", "open n1", "external https://example.com/a", "open Open", "filter core.v1.pods app=web", "copy app=web", "external https://evil.net/x"}, r.done)
 	testza.AssertNoError(t, r.w.TestFocus("panel:1:p1:link0"))
 	r.frames(3)
 	r.shoot("focus-link")

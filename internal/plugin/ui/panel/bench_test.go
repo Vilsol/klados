@@ -44,6 +44,24 @@ blocks:
         - {label: Image, value: {text: "row.image.split(':')[0]"}}
 `
 
+// editForm is a form of ten inputs, with what a form asks of the host.
+const editForm = `  - form:
+      id: f
+      inputs:
+        - {id: q, type: text, label: Name, required: true, format: dns1123Label, validate: [{rule: "input.q != metadata.name", message: Taken}]}
+        - {id: replicas, type: number, label: Replicas, default: size(spec.containers), min: 0, max: 100}
+        - {id: container, type: select, label: Container, options: "spec.containers.map(c, c.name)"}
+        - {id: image, type: text, label: Image, default: "spec.containers[0].image", validate: [{rule: "input.image.contains(':')", message: Name a tag}]}
+        - {id: memory, type: quantity, label: Memory, unit: bytes, max: 4Gi}
+        - {id: ttl, type: duration, label: Keep for, default: "'720h'"}
+        - {id: labels, type: keyValue, label: Labels, default: metadata.labels, keyFormat: labelKey}
+        - {id: why, type: textarea, label: Why, when: input.force}
+        - {id: force, type: toggle, label: Force}
+        - {id: token, type: text, label: Token, sensitive: true}
+      validate: [{rule: "input.replicas > 0 || input.force", message: Nothing would run}]
+      submit: {label: Send, command: stats, mutates: false}
+`
+
 func processCPU(b *testing.B) time.Duration {
 	var u syscall.Rusage
 	testza.AssertNoError(b, syscall.Getrusage(syscall.RUSAGE_SELF, &u))
@@ -82,7 +100,11 @@ func benchObjectChange(b *testing.B, panels int, kind string) {
 	})
 	defer eng.Close()
 	w := newWorld(b)
-	w.install("test-plugin", map[string]string{"t": podTab})
+	template := podTab
+	if kind == "typing" {
+		template += editForm
+	}
+	w.install("test-plugin", map[string]string{"t": template})
 	w.m = New(context.Background(), Config{Plugins: w, Clusters: w, Outputs: w, Objects: eng.Objects, Views: eng.Views})
 	defer w.m.Close()
 
@@ -143,7 +165,7 @@ func benchObjectChange(b *testing.B, panels int, kind string) {
 		testza.AssertNoError(b, err)
 		p.Store(&opened)
 		if kind == "typing" {
-			opened.(*handle).SetInput(1, map[string]any{"q": i})
+			opened.SetInput(realtime.PanelInput{Form: "f", Rev: 1, Values: map[string]any{"q": fmt.Sprint(i)}})
 		}
 	}
 	time.Sleep(200 * time.Millisecond)
@@ -170,4 +192,57 @@ func benchObjectChange(b *testing.B, panels int, kind string) {
 	b.ReportMetric(float64(took[len(took)/2].Microseconds()), "p50-us")
 	b.ReportMetric(float64(took[len(took)*95/100].Microseconds()), "p95-us")
 	b.ReportMetric(0, "ns/op")
+}
+
+// BenchmarkTyping has every window of one panel send a keystroke of its form at
+// once, and waits until each has its answer. Reported: the process's CPU for one
+// keystroke, and the time to the last answer.
+func BenchmarkTyping(b *testing.B) {
+	for _, windows := range []int{1, 10, 100} {
+		b.Run(fmt.Sprintf("windows=%d", windows), func(b *testing.B) {
+			w := newWorld(b)
+			w.install("test-plugin", map[string]string{"t": podTab + editForm})
+			defer w.m.Close()
+			containers := []any{map[string]any{"name": "app", "image": "registry.example.com/shop/app:1.27.0"}, map[string]any{"name": "sidecar", "image": "registry.example.com/proxy:2.4.1"}}
+			w.put(pod("web"), "u1", map[string]any{
+				"spec":   map[string]any{"nodeName": "worker-a", "containers": containers},
+				"status": map[string]any{"phase": "Running", "conditions": []any{map[string]any{"type": "Ready", "status": "True"}, map[string]any{"type": "Initialized", "status": "True"}}},
+			})
+			var rev atomic.Uint32
+			var open atomic.Int64
+			done := make(chan struct{}, 1)
+			var panels []realtime.Panel
+			for range windows {
+				answered := uint32(0)
+				var p atomic.Pointer[realtime.Panel]
+				panel, err := w.m.Open(context.Background(), tab("t", "web"), func() {
+					if at := p.Load(); at != nil && rev.Load() > answered && strings.Contains(string((*at).Current().Model), fmt.Sprintf(`"inputRev":%d`, rev.Load())) {
+						answered = rev.Load()
+						if open.Add(-1) == 0 {
+							done <- struct{}{}
+						}
+					}
+				})
+				testza.AssertNoError(b, err)
+				p.Store(&panel)
+				panels = append(panels, panel)
+			}
+			var took, cpu time.Duration
+			for b.Loop() {
+				time.Sleep(Interval + 10*time.Millisecond)
+				n := rev.Add(1)
+				open.Store(int64(windows))
+				was, start := processCPU(b), time.Now()
+				for i, p := range panels {
+					p.SetInput(realtime.PanelInput{Form: "f", Rev: n, Values: map[string]any{"q": fmt.Sprintf("n-%d-%d", i, n), "force": n%2 == 0, "token": "x"}})
+				}
+				<-done
+				took += time.Since(start)
+				cpu += processCPU(b) - was
+			}
+			b.ReportMetric(float64(cpu.Microseconds())/float64(b.N)/float64(windows), "cpu-us/key")
+			b.ReportMetric(float64(took.Microseconds())/float64(b.N), "answer-us")
+			b.ReportMetric(0, "ns/op")
+		})
+	}
 }

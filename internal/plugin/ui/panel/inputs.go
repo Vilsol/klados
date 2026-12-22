@@ -53,6 +53,8 @@ type inputs struct {
 	evals map[*evaluation]struct{}
 	plain *evaluation
 	gone  []*evaluation
+	// The sources to run again, by name; "" for all.
+	again map[string]bool
 
 	changed atomic.Uint32
 	wake    chan struct{}
@@ -67,8 +69,13 @@ type inputs struct {
 	output  ui.Output
 	unwatch func()              // the output of uid
 	data    map[string]*reading // by request key
-	counts  counts
-	asked   []ask
+	// The results of data functions by request key, and those keys by the name of
+	// the source; whether some window shows the panel.
+	fns    map[string]*function
+	fnKeys map[string]string
+	wants  bool
+	counts counts
+	asked  []ask
 
 	// What may have changed while no window showed the panel.
 	noted uint32
@@ -102,7 +109,7 @@ func newInputs(m *Manager, key string, req realtime.PanelRequest, p Plugin, tmpl
 	_, dialog, _ := strings.Cut(req.TemplateID, "#")
 	return &inputs{
 		m: m, key: key, req: req, plugin: p, tmpl: tmpl, dialog: dialog, deps: tmpl.Deps(), params: params,
-		evals: map[*evaluation]struct{}{}, wake: make(chan struct{}, 1), asks: make(chan ask), rev: 1,
+		evals: map[*evaluation]struct{}{}, wake: make(chan struct{}, 1), asks: make(chan ask), rev: 1, wants: true,
 	}
 }
 
@@ -206,7 +213,10 @@ func (in *inputs) release() {
 	for _, r := range in.data {
 		in.m.sources.stop(r)
 	}
-	in.data = nil
+	for _, f := range in.fns {
+		f.watch.Close()
+	}
+	in.data, in.fns, in.fnKeys = nil, nil, nil
 	in.counts.keep(nil)
 }
 
@@ -228,6 +238,7 @@ func (in *inputs) step(what uint32) (next time.Time) {
 	}
 	in.noted |= what
 	evals = slices.DeleteFunc(evals, func(e *evaluation) bool { return !e.shown.Load() && !in.askedFor(e) })
+	in.wantFunctions(len(evals) > 0)
 	if len(evals) == 0 {
 		in.asked = nil
 		return time.Time{}
@@ -310,6 +321,11 @@ func (in *inputs) outdated() []time.Time {
 			out = append(out, t)
 		}
 	}
+	for _, f := range in.fns {
+		if t := f.outdatedSince(); !t.IsZero() {
+			out = append(out, t)
+		}
+	}
 	return out
 }
 
@@ -356,6 +372,12 @@ func (in *inputs) refresh(what uint32) bool {
 		for _, r := range in.data {
 			differs = r.look() || differs
 		}
+		for _, f := range in.fns {
+			differs = f.look() || differs
+		}
+	}
+	if what&changedRefresh != 0 {
+		in.refreshFunctions()
 	}
 	if what&changedViews != 0 {
 		differs = in.counts.look() || differs
@@ -509,10 +531,20 @@ func (in *inputs) readData(ctx context.Context, b *ui.Bindings, left *time.Durat
 			in.m.sources.stop(r)
 		}
 	}
+	in.followFunctions(reqs)
 	out := ui.ResolveSources(ctx, reqs, readings(in.data), in.plugin.Allows)
 	for _, r := range reqs {
 		if r.Kind == "fn" || r.Kind == "metric" {
-			out[r.Name] = ui.DataResult{State: ui.DataUnavailable, Error: "this klados has no " + r.Kind + " sources yet"}
+			switch f := in.fns[r.Key]; {
+			case r.Failed != nil:
+				out[r.Name] = *r.Failed
+			case r.Skip:
+				out[r.Name] = ui.DataResult{State: ui.DataReady}
+			case r.Kind == "fn" && f != nil:
+				out[r.Name] = f.result(in.req.Plugin)
+			default:
+				out[r.Name] = ui.DataResult{State: ui.DataUnavailable, Error: "this klados has no " + r.Kind + " sources yet"}
+			}
 		} else if from := in.data[r.Key]; from != nil {
 			res := out[r.Name]
 			res.Since = from.outdatedSince()

@@ -1,0 +1,58 @@
+[
+  {"role":"article","name":"Limit 1","children":[
+    {"role":"heading","name":"Limit 1","level":3},
+    "Unknown",
+    {"role":"grid","name":"Table","children":[
+      {"role":"row","children":[
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Resource"}
+        ]},
+        {"role":"columnheader","children":[
+          "Default"
+        ]},
+        {"role":"columnheader","children":[
+          "Default Request"
+        ]},
+        {"role":"columnheader","children":[
+          "Min"
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Max"}
+        ]},
+        {"role":"columnheader","children":[
+          "Max L/R Ratio"
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "cpu"
+        ]},
+        {"role":"gridcell","children":[
+          "—"
+        ]},
+        {"role":"gridcell","children":[
+          "—"
+        ]},
+        {"role":"gridcell","children":[
+          "—"
+        ]},
+        {"role":"gridcell","children":[
+          "1"
+        ]},
+        {"role":"gridcell","children":[
+          "—"
+        ]}
+      ]}
+    ]}
+  ]},
+  {"role":"article","name":"Limit 2","children":[
+    {"role":"heading","name":"Limit 2","level":3},
+    "Pod",
+    "Nothing to show"
+  ]},
+  {"role":"article","name":"Limit 3","children":[
+    {"role":"heading","name":"Limit 3","level":3},
+    "PersistentVolumeClaim",
+    "Nothing to show"
+  ]}
+]

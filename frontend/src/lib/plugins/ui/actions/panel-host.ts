@@ -1,23 +1,36 @@
-import {RunAction} from "$api/github.com/Vilsol/klados/internal/services/pluginservice.js";
+import {PreviewAction, RunAction, UndoAction} from "$api/github.com/Vilsol/klados/internal/services/pluginservice.js";
 import type {PanelStore, PanelTarget} from "$lib/realtime/panel-store.svelte";
-import type {ActionAnswer, ActionHost, ActionQuestion, QuestionFacts} from "./host";
+import type {ActionAnswer, ActionHost, ActionQuestion, ActionRequest, QuestionFacts} from "./host";
 
 /** RunAction's question (ActionConfirmation in internal/services/pluginaction.go). */
-interface Confirmation extends Omit<QuestionFacts, "effect" | "count"> {
+interface Confirmation extends Omit<QuestionFacts, "effect" | "count" | "kind" | "creates"> {
   id: string;
-  effect: {text: string; count?: number};
-  pluginTexts: Omit<ActionQuestion, "id" | "facts">;
+  effect: {kind?: string; text: string; count?: number; creates?: boolean};
+  preview?: ActionQuestion["preview"];
+  pluginTexts: Omit<ActionQuestion, "id" | "facts" | "preview">;
 }
 
-function question({id, plugin, cluster, target, danger, effect, pluginTexts}: Confirmation): ActionQuestion {
-  return {id, facts: {plugin, cluster, target, danger, effect: effect.text, count: effect.count}, ...pluginTexts};
+function question({id, plugin, cluster, target, danger, effect, preview, pluginTexts}: Confirmation): ActionQuestion {
+  return {id, facts: {plugin, cluster, target, danger, kind: effect.kind, effect: effect.text, count: effect.count, creates: effect.creates}, ...pluginTexts, preview};
 }
+
+const click = ({invocation, panel, action, row, input, agreed}: ActionRequest) => ({
+  invocation,
+  panel,
+  action,
+  row,
+  input,
+  confirms: agreed?.question,
+  typed: agreed?.typed,
+});
+const undo = ({invocation, undoes = "", agreed}: ActionRequest) => ({invocation, undoes, confirms: agreed?.question});
 
 /**
  * The actions of the panel that store shows, over RunAction. The only place
- * that knows how its messages look.
+ * that knows how its messages look. What runs is of the object with uid, when
+ * given, whatever object the panel is about by then.
  */
-export function panelActions(store: Pick<PanelStore, "state">, target: PanelTarget): ActionHost {
+export function panelActions(store: Pick<PanelStore, "state">, target: PanelTarget, uid?: string): ActionHost {
   return {
     shown: () =>
       store.state && {
@@ -26,13 +39,20 @@ export function panelActions(store: Pick<PanelStore, "state">, target: PanelTarg
         templateId: target.templateId,
         context: target.context,
         revision: store.state.revision,
-        targetUid: store.state.targetUid,
+        targetUid: uid ?? store.state.targetUid,
       },
-    run: async ({invocation, panel, action, row, input, agreed}) => {
-      const answer = await RunAction({invocation, panel, action, row, input, confirms: agreed?.question, typed: agreed?.typed});
-      const {status, refusal, message, perform, success} = answer as unknown as ActionAnswer;
+    run: async (request) => {
+      const answer = await (request.undoes ? UndoAction(undo(request)) : RunAction(click(request)));
+      const {status, refusal, message, fieldErrors, perform, success, undoSeconds} = answer as unknown as ActionAnswer;
       const asked = answer.confirmation as Confirmation | null;
-      return {status, refusal, message, perform, success, question: asked ? question(asked) : undefined};
+      return {status, refusal, message, fieldErrors, perform, success, undoSeconds, question: asked ? question(asked) : undefined};
+    },
+    preview: async (request) => {
+      const {preview, message} = await PreviewAction(request.undoes ? undo(request) : click(request));
+      if (!preview) {
+        throw new Error(message || "There is no preview");
+      }
+      return preview;
     },
   };
 }

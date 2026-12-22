@@ -73,11 +73,11 @@ func TestPreview_DoesNotWaitForever(t *testing.T) {
 	d := newWriter(t, "pods:"+allVerbs, confirmed+`patch: {body: "{'spec': {'a': 1}}"}}`)
 	req := d.asks(pod("web", "u1", map[string]any{}))
 	release := make(chan struct{})
-	d.api.before = func(r *http.Request) {
+	d.api.hook(func(r *http.Request) {
 		if r.Method == http.MethodPatch {
 			<-release
 		}
-	}
+	})
 	p := d.preview(req)
 	close(release)
 	testza.AssertEqual(t, PreviewUnchecked, p.Outcome)
@@ -90,11 +90,11 @@ func TestPreview_ReadOnlyInTheMiddle(t *testing.T) {
 	d.api.put("/apis/x.io/v1/namespaces/default/widgets/w", map[string]any{"apiVersion": "x.io/v1", "kind": "Widget", "metadata": map[string]any{"name": "w", "uid": "u-w"}})
 	d.api.put("/apis/apiregistration.k8s.io/v1/apiservices/v1.x.io", map[string]any{"apiVersion": "apiregistration.k8s.io/v1", "kind": "APIService"})
 	req := d.asks(pod("web", "u1", nil))
-	d.api.before = func(r *http.Request) {
+	d.api.hook(func(r *http.Request) {
 		if strings.Contains(r.URL.Path, "apiservices") {
 			_ = d.cfg.Update(func(c *config.Config) { c.ReadOnly = true })
 		}
-	}
+	})
 	assertRefused(t, RefusedReadOnly, d.svc.PreviewAction(context.Background(), req))
 	testza.AssertEqual(t, 0, len(d.api.allSent()))
 }
@@ -406,12 +406,12 @@ func TestPreview_FewAtATime(t *testing.T) {
 	d := newWriter(t, "pods:"+allVerbs, confirmed+`patch: {body: "{'spec': {'a': 1}}"}}`)
 	req := d.asks(pod("web", "u1", nil))
 	got, release := make(chan struct{}, maxPreviews+1), make(chan struct{})
-	d.api.before = func(r *http.Request) {
+	d.api.hook(func(r *http.Request) {
 		if r.Method == http.MethodPatch {
 			got <- struct{}{}
 			<-release
 		}
-	}
+	})
 	answers := make(chan ActionResult, maxPreviews)
 	for range maxPreviews {
 		go func() { answers <- d.svc.PreviewAction(context.Background(), req) }()

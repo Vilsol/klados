@@ -20,6 +20,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
+	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/plugin/ui"
 )
 
@@ -34,13 +35,10 @@ func TestRunAction_EveryKindIsDecided(t *testing.T) {
   d: {title: D, blocks: [{text: hi}]}
 blocks:
   - actions:
-      - {label: Dialog, dialog: d}
       - {label: Yaml, openPanel: yaml}
       - {label: Save, download: {content: metadata.name, filename: x.txt}}
-      - {label: Args, command: c, mutates: false, args: {a: metadata.name}}
-      - {label: Object, command: c, mutates: true, confirm: "Sure?"}
 `})
-	for _, id := range []string{"dialog", "yaml", "save", "args", "object"} {
+	for _, id := range []string{"yaml", "save"} {
 		assertRefused(t, RefusedUnsupported, run2(d, id), id)
 	}
 	for _, kind := range []string{"patch", "delete", "apply"} {
@@ -158,8 +156,8 @@ func (p hookedPanel) Now() (*ui.Bindings, bool) {
 	return p.LivePanel.Now()
 }
 
-// An effect that does not change the cluster through its context (a Wasm
-// command) and was begun is never "nothing happened".
+// A command that was begun is no refusal, which could be tried again, also when
+// it changed nothing.
 func TestRunAction_OutageUnderACommandIsNotARefusal(t *testing.T) {
 	d := newDoor(t, map[string]string{"bar": pageWith("- {label: Write, command: write, mutates: true}")})
 	started, release, ran := make(chan struct{}, 4), make(chan struct{}), make(chan struct{}, 4)
@@ -169,7 +167,7 @@ func TestRunAction_OutageUnderACommandIsNotARefusal(t *testing.T) {
 		ran <- struct{}{}
 		return ActionOutcome{Sent: true}, nil
 	})
-	req := d.open("page", "bar", "0:write", nil)
+	req := d.yes(d.open("page", "bar", "0:write", nil))
 	got := make(chan ActionResult, 1)
 	go func() { got <- d.svc.RunAction(context.Background(), req) }()
 	<-started
@@ -177,7 +175,8 @@ func TestRunAction_OutageUnderACommandIsNotARefusal(t *testing.T) {
 	res := <-got
 	close(release)
 	<-ran
-	testza.AssertEqual(t, ActionUncertain, res.Status, "%s %s: %s", res.Status, res.Refusal, res.Message)
+	testza.AssertEqual(t, ActionFailed, res.Status, "%s %s: %s", res.Status, res.Refusal, res.Message)
+	testza.AssertContains(t, res.Message, "nothing was changed")
 
 	d.outage.Restore()
 	drainEventually(t, "the cluster to be back", func() bool {
@@ -246,7 +245,7 @@ func TestRunAction_WhatAnErrorMeans(t *testing.T) {
 		"the API server refused it":      {"patch", status(422), ActionFailed},
 		"the API server is overloaded":   {"patch", status(429), ActionFailed},
 		"the gate kept the only write":   {"patch", down, ActionRefused},
-		"the gate kept one of a command": {"command", down, ActionUncertain},
+		"the gate kept one of a command": {"command", down, ActionFailed},
 		"the effect did nothing":         {"command", refusal(RefusedPlugin, "no module"), ActionRefused},
 		"the command failed":             {"command", errors.New("boom"), ActionFailed},
 	} {
@@ -311,6 +310,8 @@ func TestRunAction_ClusterDownBeforeTheEffect(t *testing.T) {
 	// The clock is read next when the effect is about to begin.
 	checked := false
 	d.svc.SetActionPanels(hookedPanels{fakePanels: d.panels, now: func() { checked = true }})
+	req := d.yes(d.open("page", "bar", "0:write", nil))
+	checked = false
 	d.svc.actions.now = func() time.Time {
 		if checked {
 			checked = false
@@ -322,7 +323,7 @@ func TestRunAction_ClusterDownBeforeTheEffect(t *testing.T) {
 		}
 		return d.clock
 	}
-	assertRefused(t, RefusedUnavailable, d.run(d.open("page", "bar", "0:write", nil)))
+	assertRefused(t, RefusedUnavailable, d.run(req))
 	testza.AssertFalse(t, ran)
 }
 
@@ -351,6 +352,8 @@ func TestActionEffects_MustSayWhatTheyAre(t *testing.T) {
 func TestRunAction_CommandWithWhatItWouldNotGet(t *testing.T) {
 	d := newDoor(t, map[string]string{"bar": "schema: ui/1.0\nslot: page\nid: bar\nlabel: Bar\nblocks:\n  - actions: [{label: Args, command: c, mutates: true, args: {n: \"1\"}}]\n" +
 		"  - form: {id: f, inputs: [{id: who, type: text, label: Who}], submit: {label: Send, command: c, mutates: true}}\n"})
+	d.svc.runtimes["pp"] = &plugin.WasmRuntime{} // of an SDK without plugin_action
+	defer delete(d.svc.runtimes, "pp")
 	assertRefused(t, RefusedUnsupported, d.run(d.open("page", "bar", "0:args", nil)))
 	req := d.open("page", "bar", "1:submit:send", nil)
 	req.Input = []byte(`{"who": "x"}`)

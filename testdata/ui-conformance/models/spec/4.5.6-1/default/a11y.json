@@ -3,7 +3,7 @@
     {"role":"heading","name":"shop.example.com","level":3},
     {"role":"grid","name":"Table","children":[
       {"role":"row","children":[
-        {"role":"columnheader","sort":"ascending","children":[
+        {"role":"columnheader","sort":"none","children":[
           {"role":"button","name":"Path"}
         ]},
         {"role":"columnheader","sort":"none","children":[
@@ -33,7 +33,7 @@
     {"role":"heading","name":"*","level":3},
     {"role":"grid","name":"Table","children":[
       {"role":"row","children":[
-        {"role":"columnheader","sort":"ascending","children":[
+        {"role":"columnheader","sort":"none","children":[
           {"role":"button","name":"Path"}
         ]},
         {"role":"columnheader","sort":"none","children":[

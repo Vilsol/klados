@@ -1,0 +1,252 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "limitrange",
+  "label": "Limits",
+  "blocks": [
+    {
+      "t": "repeat",
+      "k": "0",
+      "total": 3,
+      "items": [
+        {
+          "k": "0",
+          "blocks": [
+            {
+              "t": "card",
+              "k": "0[0].0",
+              "title": "Limit 1",
+              "badge": {
+                "t": "badge",
+                "text": "Unknown",
+                "tone": "neutral"
+              },
+              "blocks": [
+                {
+                  "t": "table",
+                  "k": "0[0].0.0",
+                  "source": "rows",
+                  "total": 1,
+                  "columns": [
+                    {
+                      "id": "resource",
+                      "label": "Resource",
+                      "align": "start",
+                      "width": "auto"
+                    },
+                    {
+                      "id": "default",
+                      "label": "Default",
+                      "align": "start",
+                      "width": "auto"
+                    },
+                    {
+                      "id": "default-request",
+                      "label": "Default Request",
+                      "align": "start",
+                      "width": "auto"
+                    },
+                    {
+                      "id": "min",
+                      "label": "Min",
+                      "align": "start",
+                      "width": "auto"
+                    },
+                    {
+                      "id": "max",
+                      "label": "Max",
+                      "align": "start",
+                      "width": "auto"
+                    },
+                    {
+                      "id": "max-l-r-ratio",
+                      "label": "Max L/R Ratio",
+                      "align": "start",
+                      "width": "auto"
+                    }
+                  ],
+                  "rows": [
+                    {
+                      "k": "0",
+                      "cells": [
+                        {
+                          "t": "text",
+                          "text": "cpu",
+                          "mono": true,
+                          "sort": "cpu"
+                        },
+                        {
+                          "t": "text",
+                          "state": "empty",
+                          "mono": true,
+                          "empty": "—"
+                        },
+                        {
+                          "t": "text",
+                          "state": "empty",
+                          "mono": true,
+                          "empty": "—"
+                        },
+                        {
+                          "t": "text",
+                          "state": "empty",
+                          "mono": true,
+                          "empty": "—"
+                        },
+                        {
+                          "t": "text",
+                          "text": "1",
+                          "mono": true,
+                          "sort": "1"
+                        },
+                        {
+                          "t": "text",
+                          "state": "empty",
+                          "mono": true,
+                          "empty": "—"
+                        }
+                      ]
+                    }
+                  ],
+                  "search": false,
+                  "select": "none",
+                  "empty": "Nothing to show"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "k": "1",
+          "blocks": [
+            {
+              "t": "card",
+              "k": "0[1].0",
+              "title": "Limit 2",
+              "badge": {
+                "t": "badge",
+                "text": "Pod",
+                "tone": "neutral"
+              },
+              "blocks": [
+                {
+                  "t": "table",
+                  "k": "0[1].0.0",
+                  "source": "rows",
+                  "total": 0,
+                  "columns": [
+                    {
+                      "id": "resource",
+                      "label": "Resource",
+                      "align": "start",
+                      "width": "auto"
+                    },
+                    {
+                      "id": "default",
+                      "label": "Default",
+                      "align": "start",
+                      "width": "auto"
+                    },
+                    {
+                      "id": "default-request",
+                      "label": "Default Request",
+                      "align": "start",
+                      "width": "auto"
+                    },
+                    {
+                      "id": "min",
+                      "label": "Min",
+                      "align": "start",
+                      "width": "auto"
+                    },
+                    {
+                      "id": "max",
+                      "label": "Max",
+                      "align": "start",
+                      "width": "auto"
+                    },
+                    {
+                      "id": "max-l-r-ratio",
+                      "label": "Max L/R Ratio",
+                      "align": "start",
+                      "width": "auto"
+                    }
+                  ],
+                  "rows": [],
+                  "search": false,
+                  "select": "none",
+                  "empty": "Nothing to show"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "k": "2",
+          "blocks": [
+            {
+              "t": "card",
+              "k": "0[2].0",
+              "title": "Limit 3",
+              "badge": {
+                "t": "badge",
+                "text": "PersistentVolumeClaim",
+                "tone": "neutral"
+              },
+              "blocks": [
+                {
+                  "t": "table",
+                  "k": "0[2].0.0",
+                  "source": "rows",
+                  "total": 0,
+                  "columns": [
+                    {
+                      "id": "resource",
+                      "label": "Resource",
+                      "align": "start",
+                      "width": "auto"
+                    },
+                    {
+                      "id": "default",
+                      "label": "Default",
+                      "align": "start",
+                      "width": "auto"
+                    },
+                    {
+                      "id": "default-request",
+                      "label": "Default Request",
+                      "align": "start",
+                      "width": "auto"
+                    },
+                    {
+                      "id": "min",
+                      "label": "Min",
+                      "align": "start",
+                      "width": "auto"
+                    },
+                    {
+                      "id": "max",
+                      "label": "Max",
+                      "align": "start",
+                      "width": "auto"
+                    },
+                    {
+                      "id": "max-l-r-ratio",
+                      "label": "Max L/R Ratio",
+                      "align": "start",
+                      "width": "auto"
+                    }
+                  ],
+                  "rows": [],
+                  "search": false,
+                  "select": "none",
+                  "empty": "Nothing to show"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

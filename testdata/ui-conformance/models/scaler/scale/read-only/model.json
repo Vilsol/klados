@@ -1,0 +1,134 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "scale",
+  "label": "Scale",
+  "readOnly": {
+    "cluster": "prod",
+    "reason": "Read-only mode is on for prod"
+  },
+  "blocks": [
+    {
+      "t": "form",
+      "k": "0",
+      "id": "scale",
+      "layout": "stack",
+      "inputs": [
+        {
+          "t": "input",
+          "k": "0:auto",
+          "id": "auto",
+          "type": "toggle",
+          "label": "Autoscale",
+          "disabled": true,
+          "disabledReason": "Read-only mode is on for prod"
+        },
+        {
+          "t": "input",
+          "k": "0:replicas",
+          "id": "replicas",
+          "type": "number",
+          "label": "Replicas",
+          "value": 7,
+          "required": true,
+          "disabled": true,
+          "disabledReason": "Read-only mode is on for prod",
+          "min": 0,
+          "max": 10,
+          "step": 1,
+          "integer": true
+        },
+        {
+          "t": "input",
+          "k": "0:pool",
+          "id": "pool",
+          "type": "select",
+          "label": "Node pool",
+          "disabled": true,
+          "disabledReason": "Read-only mode is on for prod",
+          "options": [
+            {
+              "value": "big",
+              "label": "Big nodes"
+            },
+            {
+              "value": "spot",
+              "label": "Spot nodes"
+            }
+          ]
+        },
+        {
+          "t": "input",
+          "k": "0:memory",
+          "id": "memory",
+          "type": "quantity",
+          "label": "Memory",
+          "disabled": true,
+          "disabledReason": "Read-only mode is on for prod",
+          "max": "4Gi",
+          "unit": "bytes"
+        },
+        {
+          "t": "input",
+          "k": "0:labels",
+          "id": "labels",
+          "type": "keyValue",
+          "label": "Labels",
+          "disabled": true,
+          "disabledReason": "Read-only mode is on for prod",
+          "keyFormat": "labelKey",
+          "maxEntries": 64
+        },
+        {
+          "t": "input",
+          "k": "0:reason",
+          "id": "reason",
+          "type": "textarea",
+          "label": "Reason",
+          "value": "",
+          "disabled": true,
+          "disabledReason": "Read-only mode is on for prod",
+          "maxLength": 65536,
+          "rows": 4
+        },
+        {
+          "t": "input",
+          "k": "0:token",
+          "id": "token",
+          "type": "text",
+          "label": "Approval token",
+          "disabled": true,
+          "disabledReason": "Read-only mode is on for prod",
+          "sensitive": true,
+          "maxLength": 1024
+        }
+      ],
+      "submit": {
+        "t": "action",
+        "k": "0:submit:scale",
+        "id": "scale",
+        "label": "Scale",
+        "kind": "patch",
+        "intent": "default",
+        "mutates": true,
+        "disabled": true,
+        "disabledReason": "Read-only mode is on for prod",
+        "readOnly": true,
+        "target": {
+          "gvr": "apps.v1.deployments",
+          "kind": "Deployment",
+          "namespace": "shop",
+          "name": "checkout"
+        }
+      },
+      "inputRev": 1,
+      "errors": [
+        "7 replicas need a reason."
+      ],
+      "readOnly": {
+        "cluster": "prod",
+        "reason": "Read-only mode is on for prod"
+      }
+    }
+  ]
+}

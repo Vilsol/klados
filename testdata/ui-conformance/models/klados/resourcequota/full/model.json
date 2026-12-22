@@ -1,0 +1,325 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "resourcequota",
+  "label": "Usage",
+  "blocks": [
+    {
+      "t": "fields",
+      "k": "0",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "Scopes",
+          "value": {
+            "t": "chips",
+            "items": [
+              {
+                "text": "NotTerminating"
+              },
+              {
+                "text": "PriorityClass"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "t": "table",
+      "k": "2",
+      "source": "rows",
+      "title": "Usage",
+      "total": 6,
+      "columns": [
+        {
+          "id": "resource",
+          "label": "Resource",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "used",
+          "label": "Used",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "hard",
+          "label": "Hard",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "usage",
+          "label": "Usage",
+          "align": "start",
+          "width": "auto"
+        }
+      ],
+      "rows": [
+        {
+          "k": "0",
+          "cells": [
+            {
+              "t": "text",
+              "text": "limits.cpu",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "limits.cpu"
+            },
+            {
+              "t": "text",
+              "text": "2",
+              "mono": true,
+              "sort": 2
+            },
+            {
+              "t": "text",
+              "text": "8",
+              "mono": true,
+              "sort": 8
+            },
+            {
+              "t": "meter",
+              "value": 2,
+              "fraction": 0.25,
+              "max": 8,
+              "label": "25%",
+              "thresholds": [
+                {
+                  "at": 0.7,
+                  "tone": "warn"
+                },
+                {
+                  "at": 0.9,
+                  "tone": "error"
+                }
+              ],
+              "tone": "ok",
+              "sort": 0.25
+            }
+          ]
+        },
+        {
+          "k": "1",
+          "cells": [
+            {
+              "t": "text",
+              "text": "persistentvolumeclaims",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "persistentvolumeclaims"
+            },
+            {
+              "t": "text",
+              "text": "0",
+              "mono": true,
+              "sort": 0
+            },
+            {
+              "t": "text",
+              "text": "10",
+              "mono": true,
+              "sort": 10
+            },
+            {
+              "t": "meter",
+              "value": 0,
+              "fraction": 0,
+              "max": 10,
+              "label": "0%",
+              "thresholds": [
+                {
+                  "at": 0.7,
+                  "tone": "warn"
+                },
+                {
+                  "at": 0.9,
+                  "tone": "error"
+                }
+              ],
+              "tone": "ok",
+              "sort": 0
+            }
+          ]
+        },
+        {
+          "k": "2",
+          "cells": [
+            {
+              "t": "text",
+              "text": "pods",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "pods"
+            },
+            {
+              "t": "text",
+              "text": "12",
+              "mono": true,
+              "sort": 12
+            },
+            {
+              "t": "text",
+              "text": "50",
+              "mono": true,
+              "sort": 50
+            },
+            {
+              "t": "meter",
+              "value": 12,
+              "fraction": 0.24,
+              "max": 50,
+              "label": "24%",
+              "thresholds": [
+                {
+                  "at": 0.7,
+                  "tone": "warn"
+                },
+                {
+                  "at": 0.9,
+                  "tone": "error"
+                }
+              ],
+              "tone": "ok",
+              "sort": 0.24
+            }
+          ]
+        },
+        {
+          "k": "3",
+          "cells": [
+            {
+              "t": "text",
+              "text": "requests.cpu",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "requests.cpu"
+            },
+            {
+              "t": "text",
+              "text": "3800m",
+              "mono": true,
+              "sort": 3.8000000000000003
+            },
+            {
+              "t": "text",
+              "text": "4",
+              "mono": true,
+              "sort": 4
+            },
+            {
+              "t": "meter",
+              "value": 3.8000000000000003,
+              "fraction": 0.9500000000000001,
+              "max": 4,
+              "label": "95%",
+              "thresholds": [
+                {
+                  "at": 0.7,
+                  "tone": "warn"
+                },
+                {
+                  "at": 0.9,
+                  "tone": "error"
+                }
+              ],
+              "tone": "ok",
+              "sort": 0.9500000000000001
+            }
+          ]
+        },
+        {
+          "k": "4",
+          "cells": [
+            {
+              "t": "text",
+              "text": "requests.memory",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "requests.memory"
+            },
+            {
+              "t": "text",
+              "text": "12Gi",
+              "mono": true,
+              "sort": 12884901888
+            },
+            {
+              "t": "text",
+              "text": "16Gi",
+              "mono": true,
+              "sort": 17179869184
+            },
+            {
+              "t": "meter",
+              "value": 12884901888,
+              "fraction": 0.75,
+              "max": 17179869184,
+              "label": "75%",
+              "thresholds": [
+                {
+                  "at": 0.7,
+                  "tone": "warn"
+                },
+                {
+                  "at": 0.9,
+                  "tone": "error"
+                }
+              ],
+              "tone": "ok",
+              "sort": 0.75
+            }
+          ]
+        },
+        {
+          "k": "5",
+          "cells": [
+            {
+              "t": "text",
+              "text": "services.loadbalancers",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "services.loadbalancers"
+            },
+            {
+              "t": "text",
+              "text": "0",
+              "mono": true,
+              "sort": 0
+            },
+            {
+              "t": "text",
+              "text": "0",
+              "mono": true,
+              "sort": 0
+            },
+            {
+              "t": "meter",
+              "value": 0,
+              "fraction": 0,
+              "max": 0,
+              "label": "—",
+              "thresholds": [
+                {
+                  "at": 0.7,
+                  "tone": "warn"
+                },
+                {
+                  "at": 0.9,
+                  "tone": "error"
+                }
+              ],
+              "tone": "ok",
+              "sort": 0
+            }
+          ]
+        }
+      ],
+      "search": false,
+      "select": "none",
+      "empty": "Nothing to show"
+    }
+  ]
+}

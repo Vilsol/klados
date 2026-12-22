@@ -70,7 +70,7 @@ export class PanelStore {
   connection = $state<ConnectionState>("connecting");
   /** The latest PanelState on this Session; undefined until the first. */
   state = $state.raw<PanelState | undefined>(undefined);
-  /** The model of the latest state that had one; kept through a reconnect until the new Session says otherwise. */
+  /** The model of the latest state that had one; kept while there is none yet (a reconnect, a plugin loaded anew), so that a form keeps what was typed. */
   model = $state.raw<PanelModel | undefined>(undefined);
   /** The server refused or ended the panel. */
   error = $state.raw<SubError | undefined>(undefined);
@@ -82,6 +82,7 @@ export class PanelStore {
   readonly #client: RealtimeClient;
   #handle: PanelHandle | undefined;
   #unsubscribeState: (() => void) | undefined;
+  readonly #reopened = new Set<() => void>();
 
   constructor(client: RealtimeClient) {
     this.#client = client;
@@ -118,6 +119,11 @@ export class PanelStore {
           this.state = undefined;
           this.unavailable = undefined;
         },
+        opened: () => {
+          for (const fn of this.#reopened) {
+            fn();
+          }
+        },
         state: (s) => this.#apply(s),
         error: (e) => {
           this.#handle = undefined;
@@ -135,6 +141,21 @@ export class PanelStore {
     this.#handle?.setHost(host);
   }
 
+  /** What the user has put into a form; see PanelHandle.setInput. */
+  setInput(form: string, rev: number, values: Record<string, unknown>): void {
+    this.#handle?.setInput(form, rev, values);
+  }
+
+  closeInput(form: string): void {
+    this.#handle?.closeInput(form);
+  }
+
+  /** Calls fn when the server has nothing of the forms any more: it was reached again. Returns the unregister function. */
+  onReopened(fn: () => void): () => void {
+    this.#reopened.add(fn);
+    return () => this.#reopened.delete(fn);
+  }
+
   close(): void {
     this.#handle?.close();
     this.#handle = undefined;
@@ -146,7 +167,9 @@ export class PanelStore {
     this.state = s;
     this.unavailable = undefined;
     if (s.modelJson.length === 0) {
-      this.model = undefined;
+      if (s.status !== PanelStatus.LOADING) {
+        this.model = undefined;
+      }
       this.invalid = undefined;
       return;
     }

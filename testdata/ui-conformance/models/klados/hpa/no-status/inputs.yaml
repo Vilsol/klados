@@ -1,0 +1,3 @@
+# An HPA the controller has not seen: defaults, and no metric is known.
+object: klados/hpa.json
+patch: {spec: {minReplicas: null, behavior: null}, status: null}

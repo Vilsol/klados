@@ -175,14 +175,14 @@ describe("template entries of the row menu", () => {
     await fireEvent.click(off);
     expect(RunAction).not.toHaveBeenCalled();
 
-    RunAction.mockResolvedValueOnce({status: "confirm", confirmation: {id: "q", plugin: "P", cluster: "prod", effect: {text: "Patches."}, pluginTexts: {label: "Mark", title: "Mark it?"}}});
+    RunAction.mockResolvedValueOnce({status: "confirm", confirmation: {id: "q", plugin: "P", cluster: "prod", effect: {kind: "patch", text: "Patches."}, pluginTexts: {label: "Mark", title: "Mark it?"}}});
     await fireEvent.click(screen.getAllByRole("menuitem", {name: "Mark"})[0]);
     await waitFor(() => expect(screen.queryAllByRole("menuitem")).toHaveLength(0));
     await screen.findByText("Mark it?");
     const panel = session.of("openPanel")[0].panelId;
     expect(session.of("closePanel").map((m) => m.panelId)).not.toContain(panel);
     RunAction.mockResolvedValueOnce({status: "ok", success: {toast: "Marked"}});
-    await fireEvent.click(screen.getByRole("button", {name: "Mark"}));
+    await fireEvent.click(screen.getByRole("button", {name: "Change"}));
     await waitFor(() => expect(session.of("closePanel").map((m) => m.panelId)).toContain(panel));
     expect(RunAction.mock.lastCall?.[0]).toMatchObject({confirms: "q", action: "action", panel: {targetUid: "u"}});
     expect(screen.queryByText("Mark it?")).toBeNull();

@@ -2751,7 +2751,7 @@ export type TableSpec = {
         [k: string]: unknown;
       };
   /**
-   * The initial sort. Default: the first column.
+   * The initial sort. Default: the first column of a view; rows stand in the order of their list.
    */
   defaultSort?: {
     /**
@@ -7570,6 +7570,10 @@ export interface FormSpec {
    */
   submitLabel?: string;
   /**
+   * Rules over several inputs, checked by the host once each input is valid.
+   */
+  validate?: ValidateRule[];
+  /**
    * No submit; values are bound as input.<id> for the panel.
    */
   live?: boolean;
@@ -7821,6 +7825,10 @@ export interface DialogForm {
    * Input layout.
    */
   layout?: "stack" | "grid";
+  /**
+   * Rules over several inputs, checked by the host.
+   */
+  validate?: ValidateRule[];
   /**
    * This interface was referenced by `DialogForm`'s JSON-Schema definition
    * via the `patternProperty` "^x-".

@@ -36,9 +36,9 @@ type user struct {
 // roles are the names of roles in a check, most of them ARIA's.
 var roles = map[string]gui.AccessRole{
 	"button": gui.AccessRoleButton, "checkbox": gui.AccessRoleCheckbox, "combobox": gui.AccessRoleComboBox, "dialog": gui.AccessRoleDialog,
-	"grid": gui.AccessRoleGrid, "group": gui.AccessRoleGroup, "image": gui.AccessRoleImage, "item": gui.AccessRoleListItem,
+	"grid": gui.AccessRoleGrid, "gridcell": gui.AccessRoleGridCell, "group": gui.AccessRoleGroup, "image": gui.AccessRoleImage, "item": gui.AccessRoleListItem,
 	"link": gui.AccessRoleLink, "list": gui.AccessRoleList, "menu": gui.AccessRoleMenu, "menuitem": gui.AccessRoleMenuItem,
-	"scrollbar": gui.AccessRoleScrollBar, "splitter": gui.AccessRoleSplitter, "text": gui.AccessRoleStaticText, "textarea": gui.AccessRoleTextArea,
+	"scrollbar": gui.AccessRoleScrollBar, "splitter": gui.AccessRoleSplitter, "tab": gui.AccessRoleTabItem, "text": gui.AccessRoleStaticText, "textarea": gui.AccessRoleTextArea,
 	"textbox": gui.AccessRoleTextField, "toolbar": gui.AccessRoleToolbar, "tree": gui.AccessRoleTree, "treeitem": gui.AccessRoleTreeItem,
 }
 

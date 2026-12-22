@@ -1,0 +1,11 @@
+schema: ui/1.0
+slot: detailTab
+id: conditions
+gvr: "*"
+label: Conditions
+let:
+  conditions: "self.?status.?conditions.orValue([])"
+blocks:
+  - conditions: let.conditions
+  - when: size(let.conditions) == 0
+    text: No conditions reported on this resource.

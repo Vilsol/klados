@@ -1,0 +1,32 @@
+[
+  {"role":"region","name":"Budget","children":[
+    {"role":"heading","name":"Budget","level":3},
+    {"role":"field","name":"Min Available","children":[
+      "—"
+    ]}
+  ]},
+  {"role":"region","name":"Health","children":[
+    {"role":"heading","name":"Health","level":3},
+    {"role":"field","name":"Healthy pods","children":[
+      {"role":"meter","name":"Healthy pods","value":0}
+    ]},
+    {"role":"group","children":[
+      {"role":"group","name":"Expected 0","children":[
+        "Expected",
+        "0"
+      ]},
+      {"role":"group","name":"Healthy 0","children":[
+        "Healthy",
+        "0"
+      ]},
+      {"role":"group","name":"Desired 0","children":[
+        "Desired",
+        "0"
+      ]},
+      {"role":"group","name":"Disruptions Allowed 0","children":[
+        "Disruptions Allowed",
+        "0"
+      ]}
+    ]}
+  ]}
+]

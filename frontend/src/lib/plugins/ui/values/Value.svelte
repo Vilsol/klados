@@ -68,7 +68,7 @@
   {:else if value.t === "progress"}
     <ProgressValue {value} {now} {name} />
   {:else if value.t === "meter"}
-    <MeterValue {value} {name} />
+    <MeterValue {value} {name} {table} />
   {:else if value.t === "ref"}
     <RefValue {value} {onopen} />
   {:else if value.t === "link"}

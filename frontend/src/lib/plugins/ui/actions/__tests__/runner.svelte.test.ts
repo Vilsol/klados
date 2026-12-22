@@ -190,6 +190,7 @@ describe("ActionRunner", () => {
       {status: "refused", refusal: "readOnly", message: "Read-only mode is on for prod"},
       {status: "error", message: "field is immutable"},
       {status: "sent"},
+      {status: "sent", success: {toast: "Deleted db (pods). The plugin does not say how it went"}},
       {status: "uncertain", message: "the patch was interrupted"},
     ] as ActionAnswer[]) {
       runner.run(patch());
@@ -199,6 +200,7 @@ describe("ActionRunner", () => {
       ["warning", "Sync: Read-only mode is on for prod"],
       ["error", "Sync: field is immutable"],
       ["info", "Sync: sent. The plugin does not say how it ends."],
+      ["info", "Deleted db (pods). The plugin does not say how it went"],
       ["warning", "Sync may have taken effect"],
     ]);
   });
@@ -228,5 +230,72 @@ describe("ActionRunner", () => {
     await settle();
     vi.advanceTimersByTime(15_000);
     expect(toasts()).toEqual([["info", `Sync is still running (${requests[0].invocation})`]]);
+  });
+
+  it("offers an undo while it lasts, which is a click of its own and may be asked about apart from the panel", async () => {
+    const {runner, requests, answer} = setup();
+    runner.run(patch());
+    await answer({status: "ok", success: {toast: "Changed apps (kustomizations)"}, undoSeconds: 10});
+    const [toast] = notificationStore.notifications;
+    expect(toast.actions?.map((a) => a.label)).toEqual(["Undo"]);
+    toast.actions?.[0].onClick();
+    await settle();
+    expect(notificationStore.notifications).toEqual([]);
+    expect(requests[1]).toMatchObject({undoes: requests[0].invocation});
+    expect(requests[1].invocation).not.toBe(requests[0].invocation);
+
+    vi.useRealTimers();
+    await answer({status: "confirm", question: {...question, id: "q9", facts: {...question.facts, kind: "patch", target: {gvr: "x", kind: "Kustomization", name: "apps"}}}});
+    expect(runner.asking).toBeUndefined();
+    const yes = await vi.waitFor(
+      () => {
+        const button = [...document.querySelectorAll<HTMLButtonElement>("[role=alertdialog] button")].find((b) => b.textContent === "Change");
+        expect(button).toBeDefined();
+        return button;
+      },
+      {timeout: 20_000},
+    );
+    yes?.click();
+    await settle();
+    expect(requests[2]).toMatchObject({undoes: requests[0].invocation, invocation: requests[1].invocation, agreed: {question: "q9"}});
+    await answer({status: "ok", success: {toast: "Changed apps (kustomizations) back"}});
+    expect(toasts()).toEqual([["success", "Changed apps (kustomizations) back"]]);
+  }, 30_000);
+
+  it("tells the form how its submit ended", async () => {
+    const {runner, answer, requests} = setup();
+    const ends = async (...answers: ActionAnswer[]) => {
+      const end = runner.submit(patch(), {a: 1});
+      await settle();
+      for (const a of answers) {
+        await answer(a);
+        if (a.status === "confirm") {
+          runner.answer(undefined);
+          await settle();
+        }
+      }
+      return end;
+    };
+    expect(await ends({status: "ok", success: {toast: "Done", stay: true}})).toEqual({done: {toast: "Done", stay: true}});
+    expect(requests[0].input).toEqual({a: 1});
+    expect(await ends({status: "refused", message: "No.", fieldErrors: {a: "Taken."}})).toEqual({refusal: {message: "No.", fieldErrors: {a: "Taken."}}});
+    expect(await ends({status: "confirm", question})).toEqual({});
+    expect(await ends({status: "uncertain", message: "The answer was lost."})).toEqual({uncertain: "The answer was lost."});
+    expect(toasts()).toEqual([
+      ["success", "Done"],
+      ["warning", "Sync may have taken effect"],
+    ]);
+  });
+
+  it("asks the server for the params of a dialog that a view table's row opens", async () => {
+    const {runner, on, answer} = setup();
+    const dialog = patch({kind: "dialog", dialog: "d", mutates: false});
+    runner.run({...dialog, params: {of: "web"}});
+    expect(on.onaction).toHaveBeenLastCalledWith(expect.objectContaining({dialog: "d", params: {of: "web"}}));
+    runner.run(dialog, {row: {name: "db", uid: "u2", version: 3n}});
+    expect(on.onaction).toHaveBeenCalledTimes(1);
+    await answer({status: "ok", perform: {kind: "dialog", dialog: "d", params: {of: "db"}}});
+    expect(on.onaction).toHaveBeenLastCalledWith(expect.objectContaining({kind: "dialog", dialog: "d", params: {of: "db"}}));
+    expect(toasts()).toEqual([]);
   });
 });

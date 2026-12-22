@@ -39,6 +39,8 @@ export interface ActionRequest {
   input?: Record<string, unknown>;
   /** The user's yes to one question, and what they typed. It is good for that question only. */
   agreed?: {question: string; typed: string};
+  /** Reverts the click of that invocation instead; only this one's own id and agreed count besides. */
+  undoes?: string;
 }
 
 /** What the host knows will happen. The dialog draws all of it, apart from the plugin's words. */
@@ -46,8 +48,11 @@ export interface QuestionFacts {
   plugin: string;
   cluster: string;
   target?: Ref;
-  /** What happens to it, in the host's words. */
+  /** The kind of the action that happens to it, and all of it in the host's words. */
+  kind?: string;
   effect: string;
+  /** The object does not exist yet. */
+  creates?: boolean;
   /** How many objects, when more than one. */
   count?: number;
   danger?: boolean;
@@ -63,19 +68,37 @@ export interface ActionQuestion {
   body?: string;
   confirmLabel?: string;
   typeToConfirm?: string;
+  /** ActionHost.preview tells what would change: at once, as the template wants it, or when the user asks. */
+  preview?: "show" | "offer";
+}
+
+/** What an action would change (PLUGIN_UI.md 4.10.6), or why nobody can tell. */
+export interface ActionPreview {
+  outcome: "checked" | "refused" | "unchecked";
+  why?: string;
+  /** To an object that exists; none: nothing changes. */
+  changes?: {path: string; op: "add" | "remove" | "change"; before?: string; after?: string; hidden?: boolean}[];
+  more?: number;
+  /** YAML of an object that would be made. */
+  object?: string;
+  cut?: boolean;
 }
 
 /** What the frontend does now: a model's action, with what it does and nothing else. */
-export type ActionPerform = Pick<Action, "kind" | "ref" | "in" | "navigate" | "text" | "url">;
+export type ActionPerform = Pick<Action, "kind" | "ref" | "in" | "navigate" | "text" | "url" | "dialog" | "params">;
 
 /** What the server answers (PLUGIN_UI.md 4.10.5). */
 export interface ActionAnswer {
   status: "ok" | "sent" | "confirm" | "refused" | "error" | "uncertain";
   refusal?: string;
   message?: string;
+  /** What is wrong with a form's values, by input id. */
+  fieldErrors?: Record<string, string> | null;
   question?: ActionQuestion;
   perform?: ActionPerform | null;
-  success?: {toast?: string; then?: ActionPerform} | null;
+  success?: {toast?: string; then?: ActionPerform; close?: boolean; stay?: boolean} | null;
+  /** For how long it can be reverted. */
+  undoSeconds?: number;
 }
 
 /** What a panel's actions need of the server; panelActions makes one from a PanelStore. */
@@ -89,4 +112,6 @@ export interface ActionHost {
    * request is sent again.
    */
   run: (request: ActionRequest) => Promise<ActionAnswer>;
+  /** What the request, with the question it agrees to, would change. Rejects with the reason when nobody can tell. */
+  preview?: (request: ActionRequest) => Promise<ActionPreview>;
 }

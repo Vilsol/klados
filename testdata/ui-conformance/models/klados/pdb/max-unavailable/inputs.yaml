@@ -1,0 +1,6 @@
+object: klados/pdb.json
+patch:
+  spec: {minAvailable: null, maxUnavailable: 25%}
+  status:
+    disruptionsAllowed: 0
+    conditions: [{type: DisruptionAllowed, status: "False", reason: InsufficientPods, lastTransitionTime: "2026-12-20T11:00:00Z"}]

@@ -13,6 +13,7 @@ import (
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/cluster/clustertest"
 	"github.com/Vilsol/klados/internal/config"
+	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/resource"
 	"github.com/Vilsol/klados/internal/session/sessiontest"
 )
@@ -115,14 +116,18 @@ func TestPluginWrites_ReadOnlyTurnedOnWhileTheyWait(t *testing.T) {
 			writes.Add(1)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"x"}}`))
+		_, _ = w.Write([]byte(`{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"x","uid":"u1"}}`))
 	}))
-	api := k8sAPI(resource.NewResourceEngine(app.clusterMgr, resource.NewEnricherRegistry()), app)
+	api := pluginEngine{resource.NewResourceEngine(app.clusterMgr, resource.NewEnricherRegistry()), &PluginService{appService: app}, "pp"}
 	ctx, obj := context.Background(), map[string]any{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]any{"name": "x"}}
 	calls := map[string]func() error{
 		"create": func() error { _, err := api.Create(ctx, id, "core.v1.configmaps", "ns", obj); return err },
 		"update": func() error { _, err := api.Update(ctx, id, "core.v1.configmaps", "ns", obj); return err },
-		"delete": func() error { return api.Delete(ctx, id, "core.v1.configmaps", "ns", "x") },
+		"delete": func() error { return api.Delete(ctx, id, "core.v1.configmaps", "ns", "x", "") },
+		"patch": func() error {
+			_, err := api.Patch(ctx, id, plugin.PatchRequest{GVR: "core.v1.configmaps", Namespace: "ns", Name: "x", Type: "merge", Body: map[string]any{"data": map[string]any{"a": "b"}}, Allows: func(string, string) bool { return true }})
+			return err
+		},
 	}
 	for name, call := range calls {
 		testza.AssertNoError(t, call(), name)

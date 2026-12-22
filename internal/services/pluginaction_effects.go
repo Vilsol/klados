@@ -2,9 +2,16 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
+	"k8s.io/apimachinery/pkg/runtime/schema"
+
+	"github.com/Vilsol/klados/internal/plugin"
+	"github.com/Vilsol/klados/internal/plugin/types"
 	"github.com/Vilsol/klados/internal/plugin/ui"
 )
 
@@ -59,8 +66,11 @@ type ActionOutcome struct {
 	Perform *ui.Perform
 	// Data is bound as result in onSuccess. Of an effect with verbs it is the
 	// target as the API server answered; the template gets of it what it may
-	// see of any object (PluginService.result).
+	// see of any object (checkedAction.result).
 	Data map[string]any
+	// Did says in klados' words what a command changed, Message in the plugin's
+	// how it went.
+	Did, Message string
 }
 
 // check says what is wrong with an effect, "" for nothing.
@@ -95,26 +105,25 @@ func verbs(v ...string) func(*ui.ResolvedAction) []string {
 
 // actionEffects is the one place that says what an action of each kind does.
 // Those without run are refused as not supported yet, after every check:
-// dialog is T29's (docs/PLUGIN_UI.md, 14.3), openPanel T24's, download T26's and
-// saveSettings T32's. A Wasm command with a target, arguments or form values is
-// T18's (commandLimits).
+// openPanel is T24's (docs/PLUGIN_UI.md, 14.3), download T26's and saveSettings
+// T32's.
 var actionEffects = effectTable(map[string]actionEffect{
 	"open":      {what: "opening an object", run: perform},
 	"navigate":  {what: "navigating", run: perform},
 	"copy":      {what: "copying", run: perform},
 	"external":  {what: "opening a link", run: perform},
 	"refresh":   {what: "refreshing", run: refreshSources},
-	"dialog":    {what: "opening a dialog"},
+	"dialog":    {what: "opening a dialog", run: perform},
 	"openPanel": {what: "opening a panel"},
 	"download":  {what: "downloading"},
 	"command": {
 		what: "running a plugin command", acts: true, cannot: commandLimits, run: runCommand,
 		mutates: func(a *ui.ResolvedAction) bool { return a.Mutates }, says: saysCommand,
 	},
-	"patch":  {what: "patching an object", acts: true, mutates: always, oneWrite: true, says: saysPatch, verbs: verbs("patch"), cannot: patchLimits, run: writeTarget},
-	"delete": {what: "deleting an object", acts: true, mutates: always, oneWrite: true, says: saysDelete, verbs: verbs("delete"), run: writeTarget},
+	"patch":  {what: "patching an object", acts: true, mutates: always, oneWrite: true, says: saysPatch, verbs: verbs("patch"), cannot: limits, run: writeTarget},
+	"delete": {what: "deleting an object", acts: true, mutates: always, oneWrite: true, says: saysDelete, verbs: verbs("delete"), cannot: limits, run: writeTarget},
 	"apply": {
-		what: "applying an object", acts: true, mutates: always, oneWrite: true, says: saysApply, cannot: applyLimits, run: writeTarget,
+		what: "applying an object", acts: true, mutates: always, oneWrite: true, says: saysApply, cannot: limits, run: writeTarget,
 		verbs: func(a *ui.ResolvedAction) []string {
 			if a.Effect.Apply != nil && a.Effect.Apply.Mode == "serverSide" {
 				return []string{"create", "patch"}
@@ -173,11 +182,55 @@ func saysApply(c *checkedAction) ConfirmEffect {
 }
 
 func saysCommand(c *checkedAction) ConfirmEffect {
-	text := "Runs the plugin's own code, which cannot change the cluster."
+	text := "Runs the plugin's own code. While it runs, klados refuses every change that it tries."
 	if c.mutates {
-		text = "Runs the plugin's own code, which may change whatever the plugin has permission for."
+		text = "Runs the plugin's own code. The plugin has no permission to change anything."
+		if what := mayChange(c.manifest.Permissions); what != "" {
+			text = "Runs the plugin's own code, which may change all that the plugin has permission for: " + what + "."
+		}
 	}
 	return ConfirmEffect{Text: text, Command: c.act.Effect.Command}
+}
+
+// mayChange says what a plugin has permission to change, "" for nothing, and what
+// it may delete first: "pods (create, delete), deployments.apps (patch)".
+func mayChange(p *types.Permissions) string {
+	const most = 12
+	if p == nil {
+		p = &types.Permissions{}
+	}
+	all := []string{"create", "update", "patch", "delete"}
+	by := map[string][]string{}
+	for _, r := range p.Resources {
+		kind := schema.GroupResource{Group: strings.TrimSuffix(r.Group, "core"), Resource: r.Resource}.String()
+		for _, v := range r.Verbs {
+			if slices.Contains(all, string(v)) {
+				by[kind] = appendNew(by[kind], string(v))
+			}
+		}
+	}
+	kinds := slices.Sorted(maps.Keys(by))
+	trueFirst(kinds, func(k string) bool { return slices.Contains(by[k], "delete") })
+	in := func(verbs []string) string {
+		return " (" + strings.Join(slices.DeleteFunc(slices.Clone(all), func(v string) bool { return !slices.Contains(verbs, v) }), ", ") + ")"
+	}
+	var out, others []string
+	for i, k := range kinds {
+		if i < most {
+			out = append(out, called(k)+in(by[k]))
+			continue
+		}
+		for _, v := range by[k] {
+			others = appendNew(others, v)
+		}
+	}
+	if n := len(kinds) - most; n > 0 {
+		out = append(out, fmt.Sprintf("%d other kinds%s", n, in(others)))
+	}
+	if p.Exec != nil && *p.Exec {
+		out = append(out, "what a shell in any pod can")
+	}
+	return strings.Join(out, ", ")
 }
 
 func perform(_ context.Context, _ *PluginService, c *actionCall) (ActionOutcome, error) {
@@ -190,26 +243,42 @@ func refreshSources(_ context.Context, _ *PluginService, c *actionCall) (ActionO
 	return ActionOutcome{}, nil
 }
 
-// commandLimits: a Wasm command runs the way the command palette runs it. That
-// call tells the guest its cluster and nothing else, so a command that was
-// shown for an object, or with values, does not run: it would act on
+// commandLimits: a module without plugin_action runs a command as the command
+// palette does. That tells the guest its cluster and nothing else, so a command
+// that was shown for an object, or with values, does not run: it would act on
 // something the user was not shown.
 func commandLimits(c *checkedAction) error {
-	switch {
-	case c.act.Target != nil:
-		return refusal(RefusedUnsupported, "this klados cannot tell a plugin command which object it is for yet")
-	case len(c.act.Effect.Args) > 0 || c.act.Effect.HasInput:
-		return refusal(RefusedUnsupported, "this klados cannot give a plugin command its arguments yet")
+	if e := c.act.Effect; c.runtime == nil || c.runtime.HasAction() || c.act.Target == nil && len(e.Args) == 0 && !e.HasInput {
+		return nil
 	}
-	return nil
+	return refusal(RefusedUnsupported, "plugin %q cannot be told which object, arguments or form values a command is for: it was built with an older klados plugin SDK (no plugin_action)", c.plugin)
 }
 
-func runCommand(_ context.Context, _ *PluginService, c *actionCall) (ActionOutcome, error) {
+func runCommand(ctx context.Context, s *PluginService, c *actionCall) (ActionOutcome, error) {
 	if c.runtime == nil {
 		return ActionOutcome{}, refusal(RefusedPlugin, "plugin %q has no running module", c.plugin)
 	}
-	if err := c.runtime.RunCommand(c.Context, c.act.Effect.Command, c.mutates); err != nil {
-		return ActionOutcome{}, refusal(RefusedPlugin, "%s", err)
+	e := c.act.Effect
+	if !c.runtime.HasAction() {
+		if err := c.runtime.RunCommand(c.Context, e.Command, c.mutates, s.saysBusy(c.plugin, e.Command)); err != nil {
+			return ActionOutcome{}, refusal(RefusedPlugin, "%s", err)
+		}
+		return ActionOutcome{Sent: true}, nil
 	}
-	return ActionOutcome{Sent: true}, nil
+	call := plugin.ActionCall{ID: e.Command, Invocation: c.Invocation, Context: c.Context, Mutates: c.mutates, Args: e.Args, Input: e.Input, Writes: c.writes}
+	if t := c.act.Target; t != nil {
+		call.Target = &plugin.Target{GVR: t.GVR, Namespace: t.Namespace, Name: t.Name, UID: c.targetUID, ResourceVersion: c.targetVersion}
+	}
+	call.Settings, _ = s.GetPluginSettings(c.plugin)
+	ans, err := c.runtime.Action(ctx, call)
+	switch {
+	case plugin.NotRun(err) && errors.Is(err, context.DeadlineExceeded):
+		return ActionOutcome{}, refusal(RefusedBusy, "plugin %q is busy; nothing was done", c.plugin)
+	case plugin.NotRun(err):
+		return ActionOutcome{}, refusal(RefusedPlugin, "plugin %q did not run it: %s", c.plugin, err)
+	}
+	for _, fn := range ans.Refresh {
+		_ = s.functions.Invalidate(c.plugin, fn, nil)
+	}
+	return commandOutcome(fatesOf(c.writes.Close()), c.mutates, ans, err)
 }

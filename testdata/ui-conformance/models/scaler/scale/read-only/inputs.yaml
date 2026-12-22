@@ -1,0 +1,4 @@
+object: deployment.json
+data: {pools: {value: {data: {big: Big nodes, spot: Spot nodes}}}}
+host: {readOnly: true, clusterName: prod}
+forms: {scale: {rev: 1, values: {replicas: 7, reason: ""}}}

@@ -30,6 +30,12 @@ func TestContrast(t *testing.T) {
 				check(fmt.Sprint("tone ", i, " on ", on), tone.Text, Over(tone.Fill, under))
 			}
 		}
+		for i, color := range c.ANSI[1:] {
+			check(fmt.Sprint("ANSI ", i+1, " on bg"), color, c.Bg)
+		}
+		for what, under := range map[string]gui.Color{"selected text": c.TextSelected, "match": c.Match, "match now": c.MatchNow} {
+			check("fg on "+what, c.Fg, under)
+		}
 		check("white on fill", White, c.Fill)
 		check("white on hot fill", White, c.FillHot)
 	}

@@ -705,7 +705,7 @@
         "id": { "type": "string" },
         "type": { "enum": ["text", "textarea", "number", "quantity", "duration", "datetime", "select", "multiSelect", "toggle", "resourcePicker", "namespacePicker", "keyValue", "stringList", "code", "file"] },
         "label": { "type": "string" }, "help": { "type": "string" }, "placeholder": { "type": "string" },
-        "value": { "description": "The current value; absent for sensitive inputs the host does not echo." },
+        "value": { "description": "The current value; absent for a sensitive input, and for a long text that the window sent." },
         "required": { "type": "boolean" }, "disabled": { "type": "boolean" }, "disabledReason": { "type": "string" },
         "error": { "type": "string", "description": "The field error from validate or the action." },
         "sensitive": { "type": "boolean" },
@@ -723,14 +723,15 @@
       "examples": [{ "t": "input", "k": "i0", "id": "name", "type": "text", "label": "Name", "value": "manual-2026-12-20", "required": true, "format": "dns1123Subdomain", "maxLength": 1024 }]
     },
     "Dialog": {
-      "type": "object", "description": "A resolved dialog or flow; step is the current step's index.", "required": ["t", "k", "title"], "additionalProperties": false,
+      "type": "object", "description": "A resolved dialog or flow. Which step is shown is the renderer's; a step that is not here is skipped.", "required": ["t", "k", "title"], "additionalProperties": false,
       "properties": {
         "t": { "type": "string", "const": "dialog" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
         "title": { "type": "string" }, "size": { "enum": ["s", "m", "l"] },
         "blocks": { "type": "array", "items": { "$ref": "#/$defs/Block" } },
         "inputs": { "type": "array", "items": { "$ref": "#/$defs/Input" }, "description": "A single-form dialog's inputs." },
         "steps": { "type": "array", "items": { "type": "object", "required": ["id", "title"], "additionalProperties": false, "properties": { "id": { "type": "string" }, "title": { "type": "string" }, "inputs": { "type": "array", "items": { "$ref": "#/$defs/Input" } }, "blocks": { "type": "array", "items": { "$ref": "#/$defs/Block" } }, "errors": { "type": "array", "items": { "type": "string" } } } } },
-        "step": { "type": "integer", "minimum": 0 },
+        "layout": { "enum": ["stack", "grid"], "description": "Of inputs." },
+        "errors": { "type": "array", "items": { "type": "string" }, "description": "Rules over several inputs that do not hold." },
         "submit": { "$ref": "#/$defs/Action" }, "submitLabel": { "type": "string" }, "cancelLabel": { "type": "string" },
         "readOnly": { "$ref": "#/$defs/ReadOnly" }, "inputRev": { "type": "integer", "minimum": 0 }
       }

@@ -109,6 +109,8 @@ export type PanelHostInit = Omit<MessageInitShape<typeof PanelHostSchema>, "$typ
 export interface PanelHandlers {
   /** A new Session opens the panel again; its next state is a full one. */
   reset?(): void;
+  /** The panel was opened on a Session that has nothing of its forms. */
+  opened?(): void;
   /** The panel's whole current state; latest wins. */
   state?(state: PanelState): void;
   /** The server refused the panel or ended it (context, plugin or template gone); the handle is dead. */
@@ -162,6 +164,8 @@ interface Subscription {
   readonly id: number;
   open(): ClientMessage;
   reset(): void;
+  /** open() was sent on a new Session. */
+  opened?(): void;
   dispatch(msg: Msg): void;
   fail(error: SubError): void;
   /** Why a server with these Welcome.features cannot serve it; undefined when it can. */
@@ -455,6 +459,16 @@ export class RealtimeClient {
     }
   }
 
+  /** @internal Whether the server of the live Session has the feature. */
+  supports(feature: string): boolean {
+    return this.conn?.live === true && this.welcome?.features.includes(feature) === true;
+  }
+
+  /** @internal The most bytes one message can carry beside its few other fields. */
+  get maxPartBytes(): number {
+    return this.maxMessageBytes - 1024;
+  }
+
   /** @internal Throws when msg exceeds the server's message size limit. */
   checkSize(msg: ClientMessage): void {
     const size = toBinary(ClientMessageSchema, msg).byteLength;
@@ -704,6 +718,7 @@ export class RealtimeClient {
           sub.reset();
           if (!this.refuses(sub)) {
             conn.outbox.push(sub.open());
+            sub.opened?.();
           }
         }
         return;
@@ -1005,9 +1020,23 @@ export function modelMajor(version: string): number | undefined {
   return m ? Number(m[1]) : undefined;
 }
 
+interface SentValue {
+  value: unknown;
+  size: number;
+}
+
+/** What the forms of a panel may hold. The server takes 8 MiB, and counts a little more for each value. */
+const MAX_PANEL_INPUT_BYTES = 7 << 20;
+
+const encoder = new TextEncoder();
+
+const sameValue = (a: unknown, b: unknown): boolean => a === b || (typeof a === "object" && JSON.stringify(a) === JSON.stringify(b));
+
 export class PanelHandle implements Subscription {
   readonly kind = SubKind.PANEL;
   private closed = false;
+  /** What the server has of each form, on this Session. */
+  private readonly sent = new Map<string, {rev: number; values: Map<string, SentValue>}>();
 
   constructor(
     private readonly client: RealtimeClient,
@@ -1027,13 +1056,65 @@ export class PanelHandle implements Subscription {
     this.client.send(msg);
   }
 
+  /**
+   * What the user has put into a form ("" for a dialog's own): all of it, of
+   * which only what changed since the last update is sent. The answer is a model
+   * whose form has rev as inputRev. Throws a RangeError when the values are more
+   * than a panel may hold; then nothing of it was sent.
+   */
+  setInput(form: string, rev: number, values: Record<string, unknown>): void {
+    if (this.closed || !this.client.supports("panel_input")) {
+      return;
+    }
+    const was = this.sent.get(form)?.values;
+    const now = new Map<string, SentValue>();
+    const changed: string[] = [];
+    for (const [id, value] of Object.entries(values)) {
+      let v = was?.get(id);
+      if (!v || !sameValue(v.value, value)) {
+        const json = `${JSON.stringify(id)}:${JSON.stringify(value ?? null)}`;
+        v = {value, size: encoder.encode(json).length};
+        changed.push(json);
+      }
+      now.set(id, v);
+    }
+    const all = [now, ...[...this.sent].filter(([id]) => id !== form).map(([, f]) => f.values)];
+    if (all.flatMap((f) => [...f.values()]).reduce((sum, v) => sum + v.size, 0) > MAX_PANEL_INPUT_BYTES) {
+      throw new RangeError("the form's values are too large to be checked while typing");
+    }
+    this.sent.set(form, {rev, values: now});
+    this.sendInput(form, rev, encoder.encode(`{${changed.join(",")}}`));
+  }
+
+  /** The form is not drawn any more: the server forgets its sensitive values. */
+  closeInput(form: string): void {
+    const was = this.sent.get(form);
+    if (was) {
+      this.sent.delete(form);
+      this.sendInput(form, was.rev + 1, new Uint8Array());
+    }
+  }
+
+  private sendInput(form: string, inputRev: number, values: Uint8Array): void {
+    const part = this.client.maxPartBytes;
+    for (let at = 0; at === 0 || at < values.length; at += part) {
+      const value = {panelId: this.id, form, inputRev, valuesJson: values.subarray(at, at + part), more: at + part < values.length};
+      this.client.send(clientMessage({case: "updatePanelInput", value}));
+    }
+  }
+
   close(): void {
     if (this.closed) {
       return;
     }
     this.closed = true;
+    this.sent.clear();
     this.client.remove(this.kind, this.id);
     this.client.send(clientMessage({case: "closePanel", value: {panelId: this.id}}));
+  }
+
+  opened(): void {
+    safely(this.handlers.opened);
   }
 
   open(): ClientMessage {
@@ -1058,6 +1139,7 @@ export class PanelHandle implements Subscription {
   }
 
   reset(): void {
+    this.sent.clear();
     safely(this.handlers.reset);
   }
 
@@ -1069,6 +1151,7 @@ export class PanelHandle implements Subscription {
 
   fail(error: SubError): void {
     this.closed = true;
+    this.sent.clear();
     safely(this.handlers.error, error);
   }
 }

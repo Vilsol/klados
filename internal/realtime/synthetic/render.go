@@ -211,3 +211,17 @@ func (c *Cluster) renderNode(b []byte, o object, meta bool) []byte {
 func (c *Cluster) renderNamespace(b []byte, o object, meta bool) []byte {
 	return namespaceTemplate.render(b, c.values(o), meta)
 }
+
+var (
+	bareTemplate        = newForm(`{"apiVersion":"{{apiVersion}}","kind":"{{kind}}","metadata":{"name":"{{name}}","namespace":"{{namespace}}","uid":"{{uid}}","resourceVersion":"{{rv}}","creationTimestamp":"{{created}}"}}`)
+	bareClusterTemplate = newForm(`{"apiVersion":"{{apiVersion}}","kind":"{{kind}}","metadata":{"name":"{{name}}","uid":"{{uid}}","resourceVersion":"{{rv}}","creationTimestamp":"{{created}}"}}`)
+)
+
+func (c *Cluster) renderBare(b []byte, o object, meta bool) []byte {
+	k, v := kinds[o.kind], c.values(o)
+	v["apiVersion"], v["kind"] = k.apiVersion(), k.kind
+	if k.namespaced {
+		return bareTemplate.render(b, v, meta)
+	}
+	return bareClusterTemplate.render(b, v, meta)
+}

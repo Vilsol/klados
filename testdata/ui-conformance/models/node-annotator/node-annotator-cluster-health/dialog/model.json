@@ -235,9 +235,6 @@
                 ]
               }
             ],
-            "defaultSort": {
-              "column": "key"
-            },
             "search": false,
             "select": "none",
             "empty": "Nothing to show"
@@ -246,6 +243,6 @@
       }
     ],
     "submitLabel": "Apply",
-    "cancelLabel": "Cancel"
+    "cancelLabel": "Close"
   }
 }

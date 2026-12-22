@@ -1,0 +1,7 @@
+# A selector without a scope name, over the quota, quantities of every form.
+object: klados/resourcequota.json
+patch:
+  spec: {scopes: null, scopeSelector: {matchExpressions: [{operator: Exists}]}}
+  status:
+    hard: {count/widgets.example.com: "5k", requests.storage: 1e3, pods: "10", limits.cpu: null, limits.memory: null, persistentvolumeclaims: null, requests.cpu: null, requests.memory: null, services.loadbalancers: null}
+    used: {pods: "12", requests.storage: 250M, requests.cpu: null, requests.memory: null, limits.cpu: null, persistentvolumeclaims: null}

@@ -1,0 +1,49 @@
+[
+  {"role":"group","name":"Autoscale","children":[
+    {"role":"switch","name":"Autoscale","checked":false},
+    "Autoscale"
+  ]},
+  {"role":"group","name":"Replicas","children":[
+    "Replicas",
+    {"role":"spinbutton","name":"Replicas","required":true,"value":"3"}
+  ]},
+  {"role":"group","name":"Node pool","children":[
+    "Node pool",
+    {"role":"combobox","name":"Node pool","expanded":false,"children":[
+      "Choose…"
+    ]}
+  ]},
+  {"role":"group","name":"Memory","children":[
+    "Memory",
+    {"role":"textbox","name":"Memory"},
+    {"role":"combobox","name":"Unit of Memory","children":[
+      "Ki (1024)",
+      "Mi (1024²)",
+      "Gi (1024³)",
+      "Ti (1024⁴)",
+      "Pi (1024⁵)",
+      "bytes",
+      "k (1000)",
+      "M (1000²)",
+      "G (1000³)",
+      "T (1000⁴)",
+      "P (1000⁵)"
+    ]}
+  ]},
+  {"role":"group","name":"Labels","children":[
+    "Labels",
+    {"role":"group","name":"Labels","children":[
+      {"role":"button","name":"Add entry to Labels"}
+    ]}
+  ]},
+  {"role":"group","name":"Reason","children":[
+    "Reason",
+    {"role":"textbox","name":"Reason"}
+  ]},
+  {"role":"group","name":"Approval token","children":[
+    "Approval token",
+    {"role":"textbox","name":"Approval token"},
+    {"role":"button","name":"Show Approval token","pressed":false}
+  ]},
+  {"role":"button","name":"Scale"}
+]

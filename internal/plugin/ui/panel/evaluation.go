@@ -5,6 +5,7 @@ import (
 	"context"
 	"maps"
 	"reflect"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -23,19 +24,18 @@ const (
 	slowAfter = 3
 )
 
-// own is what one window adds to the inputs: the values of its form (task T27
-// sends them; the window, sort and search of a paged table are T14's), and its
-// chosen tabs.
+// own is what one window adds to the inputs: the values of its forms, by form
+// id, and its chosen tabs (the window, sort and search of a paged table are
+// T14's).
 type own struct {
-	rev   uint32
-	input map[string]any
+	forms map[string]ui.FormValues
 	tabs  map[string]string
 }
 
 // bind puts what the window adds into b.
 func (o *own) bind(b *ui.Bindings) {
 	if o != nil {
-		b.Input, b.Tabs = o.input, o.tabs
+		b.Forms, b.Tabs = o.forms, o.tabs
 	}
 }
 
@@ -58,11 +58,10 @@ type evaluation struct {
 	// The evaluation its window had before, until it is adopted.
 	from *evaluation
 	// Which inputs it was last made with, rev 0 for none.
-	saw     uint64
-	sawOwn  *own
-	answers uint32            // the rev of the window's input that the state is for
-	tables  map[string]string // the views of its tables that it counts
-	uid     string
+	saw    uint64
+	sawOwn *own
+	tables map[string]string // the views of its tables that it counts
+	uid    string
 	// The newest inputs; the last result for the object with uid, and what it
 	// was drawn from.
 	bindings *ui.Bindings
@@ -136,9 +135,6 @@ func (e *evaluation) turnTo(uid string) {
 // none makes s the state of a panel that has nothing to evaluate over.
 func (e *evaluation) none(s realtime.PanelState) {
 	e.bindings, e.result, e.drawn, e.saw = nil, nil, nil, 0
-	if o := e.own.Load(); o != nil {
-		s.InputRev = o.rev
-	}
 	e.publish(s)
 }
 
@@ -154,7 +150,8 @@ func (e *evaluation) step() (retry time.Time) {
 				return time.Time{}
 			}
 			in.trim()
-			if e.strikes >= maxStrikes {
+			// What one window typed must not take the template from the others.
+			if e.strikes >= maxStrikes && (o == nil || len(o.forms) == 0) {
 				in.m.switchOff(in.req, in.tmpl.File)
 			}
 		}
@@ -202,10 +199,7 @@ func (e *evaluation) evaluate(o *own) bool {
 		e.strikes = 0
 	}
 	m.logFailures(in.req, res.Diagnostics)
-	e.result, e.drawn, e.answers = res, &b, 0
-	if o != nil {
-		e.answers = o.rev
-	}
+	e.result, e.drawn = res, &b
 	e.tablesOf.Store(&res.Tables)
 	return true
 }
@@ -252,7 +246,7 @@ func (e *evaluation) draw(ctx context.Context, b *ui.Bindings, declared map[stri
 
 // show is the state for the last result.
 func (e *evaluation) show() realtime.PanelState {
-	s := realtime.PanelState{Status: realtime.PanelError, TargetUID: e.uid, InputRev: e.answers, Model: e.model}
+	s := realtime.PanelState{Status: realtime.PanelError, TargetUID: e.uid, Model: e.model}
 	switch r := e.result; {
 	case r == nil && e.late < slowAfter:
 		s.Status = realtime.PanelLoading
@@ -277,7 +271,7 @@ func (e *evaluation) slow() string {
 	if e.late < slowAfter {
 		return "klados is busy: this view is not up to date"
 	}
-	return "This view takes too long to draw (plugin " + e.in.req.Plugin + "). klados goes on trying, but not often."
+	return "This view takes too long to draw" + ui.OfPlugin(e.in.req.Plugin) + ". klados goes on trying, but not often."
 }
 
 // behind is why the model is of inputs older than they should be, or "".
@@ -285,7 +279,7 @@ func (e *evaluation) behind() string {
 	if e.late > 0 {
 		return e.slow()
 	}
-	if e.in.trouble != "" && (e.in.object != nil || len(e.in.data) > 0 || len(e.in.counts.views) > 0) {
+	if e.in.trouble != "" && (e.in.object != nil || len(e.in.data) > 0 || len(e.in.fns) > 0 || len(e.in.counts.views) > 0) {
 		return e.in.trouble
 	}
 	if e.in.object != nil {
@@ -301,15 +295,20 @@ func (e *evaluation) behind() string {
 			return "Some of the data is being read again"
 		}
 	}
+	for _, key := range slices.Sorted(maps.Keys(e.in.fns)) {
+		if since := e.in.fns[key].outdatedSince(); !since.IsZero() && e.drawn.Host.Now.Sub(since) >= ui.StaleAfter {
+			return e.in.fns[key].trouble()
+		}
+	}
 	return ""
 }
 
 // publish makes s the panel's state and tells the windows, if it is another.
-// An answer to a window's input is another, also when it changed nothing.
+// An answer to a window's input is, by the inputRev in its model.
 func (e *evaluation) publish(s realtime.PanelState) {
 	old := e.state.Load()
 	same := bytes.Equal(old.Model, s.Model)
-	if same && s.Ended == nil && old.Status == s.Status && old.Message == s.Message && old.TargetUID == s.TargetUID && old.InputRev == s.InputRev {
+	if same && s.Ended == nil && old.Status == s.Status && old.Message == s.Message && old.TargetUID == s.TargetUID {
 		return
 	}
 	if same {

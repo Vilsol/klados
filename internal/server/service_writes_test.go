@@ -119,6 +119,13 @@ var serviceWrites = map[string]serviceWrite{
 	"DrainService.UncordonNode": {action: "uncordoning a node", call: func(ctx context.Context, d Deps, id string) error {
 		return d.Drain.UncordonNode(ctx, id, "x")
 	}},
+	"ExecService.OpenShell": {action: "opening a shell", later: true, call: func(ctx context.Context, d Deps, id string) error {
+		sh, err := d.Exec.OpenShell(ctx, id, "default", "x", "c", "sh")
+		if err == nil {
+			sh.Close()
+		}
+		return err
+	}},
 	"ExecService.OpenExecSession": {action: "opening a shell", later: true, call: func(_ context.Context, d Deps, id string) error {
 		_, err := d.Exec.OpenExecSession(id, "default", "x", "c", "sh")
 		return err
@@ -200,7 +207,7 @@ var (
 		"HelmService":    "Startup Shutdown Backend HasReleases",
 		"LogService":     "Startup Shutdown StopLogStream",
 		"MetricsService": "Startup Shutdown SetPluginService GetCapabilities SetPrometheusEndpoint",
-		"PluginService": "Startup Shutdown ActivePlugin WarnPlugin Disable Enrichment SetRealtime MergeDescriptor ReloadPlugin ReloadPluginManual EnablePlugin DisablePlugin " +
+		"PluginService": "Startup Shutdown ActivePlugin WarnPlugin Disable Enrichment Functions SetRealtime MergeDescriptor ReloadPlugin ReloadPluginManual EnablePlugin DisablePlugin " +
 			"UninstallPlugin InstallPlugin PackPlugin EmitClusterEvent SaveRegistryCredentials AddInsecureRegistry GetPluginStorageKey " +
 			"SetPluginStorageKey DeletePluginStorageKey ListPluginStorageKeys ListPlugins GetPluginDescriptors GetPluginSidebarEntries " +
 			"GetPluginDetailTabs GetPluginCommands SetActionPanels RecentActions GetPluginOverviewFields GetPluginListColumns GetPluginContextMenuItems GetPluginHeaderWidgets " +
@@ -269,7 +276,7 @@ func TestServiceMethods_EveryOneIsClassified(t *testing.T) {
 	// The RPC of a write has the name of its service method.
 	served := map[string]bool{}
 	for method := range serviceWrites {
-		if method != "Bulk.Run" { // POST /bulk/{op}
+		if method != "Bulk.Run" && method != "ExecService.OpenShell" { // no RPCs // POST /bulk/{op}
 			served[procedureOf(method)] = true
 		}
 	}
@@ -320,7 +327,7 @@ func TestReadOnly_EveryServiceWriteIsRefusedOnBothPaths(t *testing.T) {
 				if ok {
 					testza.AssertEqual(t, w.action+` refused: cluster "prod" is read-only`, refused.Error())
 				}
-				if method != "Bulk.Run" {
+				if method != "Bulk.Run" && method != "ExecService.OpenShell" { // no RPCs
 					_, err = a.run(t, procedureOf(method))
 					assertReadOnlyRefusal(t, err, w.action, "prod")
 				}
@@ -408,6 +415,12 @@ func TestReadOnly_ExemptWritesReachTheCluster(t *testing.T) {
 		t.Helper()
 		testza.AssertNoError(t, waitFor(30*time.Second, func() bool { return slices.Contains(a.api.writes(), what) }), "%s: %v", what, a.api.writes())
 	}
+	inProcess, err := d.Exec.OpenShell(t.Context(), a.id, "default", "x", "c", "sh")
+	testza.AssertNoError(t, err)
+	arrives("POST /api/v1/namespaces/default/pods/x/exec")
+	inProcess.Close()
+	a.api.forget()
+
 	shell, err := d.Exec.OpenExecSession(a.id, "default", "x", "c", "sh")
 	testza.AssertNoError(t, err)
 	done := make(chan struct{})

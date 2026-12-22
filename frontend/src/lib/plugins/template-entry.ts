@@ -1,5 +1,8 @@
 import type {TableColumn} from "./ui/model";
 
+/** The plugin of klados' own templates, a name that no plugin can have (ui.App in internal/plugin/ui/load.go). */
+export const APP = "@klados";
+
 /** A slot of docs/PLUGIN_UI.md 4.11 that is drawn from templates. */
 export type TemplateSlot = "detailTab" | "overviewField" | "listColumn" | "contextMenu" | "objectAction";
 
@@ -19,8 +22,15 @@ export interface TemplateEntry {
   group?: string;
   /** Only an open panel says whether it appears, or under which label. */
   depends: boolean;
+  /** Opened with the page, for its content to be there at the first click. */
+  ahead?: boolean;
   /** listColumn: how it draws, as a view table's column. */
   column?: TableColumn;
+}
+
+/** klados' own template for the panel of that name in a descriptor's detailPanels (docs/BUILTIN_PANELS.md). */
+export function ownTab(panel: string, gvr: string, label: string): TemplateEntry {
+  return {key: panel, plugin: APP, slot: "detailTab", id: panel, gvr, label, order: 0, depends: false, ahead: true};
 }
 
 type WireSlot = Omit<Partial<TemplateEntry>, "key" | "plugin">;

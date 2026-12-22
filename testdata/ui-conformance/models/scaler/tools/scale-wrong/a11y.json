@@ -1,0 +1,20 @@
+[
+  {"role":"dialog","name":"Scale checkout","children":[
+    {"role":"heading","name":"Scale checkout","level":2},
+    {"role":"group","name":"At least","children":[
+      "At least",
+      {"role":"spinbutton","name":"At least","required":true,"value":"5"}
+    ]},
+    {"role":"group","name":"At most","children":[
+      "At most",
+      {"role":"spinbutton","name":"At most","required":true,"value":"4"}
+    ]},
+    {"role":"list","children":[
+      {"role":"listitem","children":[
+        "5 at least cannot be more than 4 at most."
+      ]}
+    ]},
+    {"role":"button","name":"Cancel"},
+    {"role":"button","name":"Scale"}
+  ]}
+]

@@ -182,6 +182,47 @@ describe("template tabs", () => {
   });
 });
 
+describe("klados' own templates", () => {
+  const panels = ["overview", "conditions", "crd"];
+
+  it("stand where the descriptor has them, open with the page, and are drawn in the frame of the first click", async () => {
+    render(DetailHarness, {client, node: node("a"), panels});
+    expect(tabNames()).toEqual(["Overview", "Conditions", "CRD"]);
+    await show("conditions", text("hello"));
+    expect(opened("conditions")).toMatchObject([{plugin: "@klados", slot: "detailTab", target: {gvr: NODES, name: "a"}, host: {hidden: false}}]);
+    expect(screen.queryByText("hello")).toBeNull();
+    await fireEvent.click(tab("Conditions"));
+    expect(screen.getByText("hello")).toBeTruthy();
+    expect(screen.queryByLabelText("Loading")).toBeNull();
+    expect(opened("conditions")).toHaveLength(1);
+  });
+
+  it("keep what they show of an object that is gone, and leave it to the page to say so", async () => {
+    const page = render(DetailHarness, {client, node: node("a"), panels});
+    await fireEvent.click(tab("Conditions"));
+    await show("conditions", text("hello"));
+    await page.rerender({deleted: true});
+    const modelJson = new TextEncoder().encode(JSON.stringify({model: "model/1.0", slot: "detailTab", template: "conditions", ...text("hello")}));
+    session.send({case: "panelState", value: {panelId: opened("conditions")[0].panelId, revision: ++revision, status: PanelStatus.ERROR, message: "a does not exist", targetUid: "u1", modelJson}});
+    await tick();
+    expect(screen.getByText("hello")).toBeTruthy();
+    expect(screen.queryByText("a does not exist")).toBeNull();
+    expect(screen.getByText(/no longer exists in the cluster/)).toBeTruthy();
+  });
+
+  // The tab bar is there before anything is asked of the server.
+  it("have the label of the tab bar", async () => {
+    const files = import.meta.glob<string>("../../../../../../internal/plugin/ui/builtin/*.yaml", {query: "?raw", import: "default", eager: true});
+    const all = Object.values(files).map((f) => ({id: /^id: (.*)$/m.exec(f)?.[1] ?? "", label: /^label: (.*)$/m.exec(f)?.[1] ?? ""}));
+    expect(all.length).toBeGreaterThan(0);
+    render(DetailHarness, {client, node: node("a"), panels: all.map((t) => t.id)});
+    for (const {id, label} of all) {
+      await waitFor(() => expect(opened(id), id).toHaveLength(1));
+      expect(screen.getAllByRole("button", {name: label}).length, label).toBeGreaterThan(0);
+    }
+  });
+});
+
 describe("template fields", () => {
   it("keep their place in the overview from the start, and leave it when they do not apply", async () => {
     slotRegistry.templates = [entry("overviewField", "one", {order: 150}), entry("overviewField", "two", {order: 150, depends: true})];
@@ -210,14 +251,14 @@ describe("template actions", () => {
 
     RunAction.mockResolvedValueOnce({
       status: "confirm",
-      confirmation: {id: "q1", plugin: "P", cluster: "prod", effect: {text: "Patches the node."}, pluginTexts: {label: "Cordon", title: "Cordon a?"}},
+      confirmation: {id: "q1", plugin: "P", cluster: "prod", effect: {kind: "patch", text: "Patches the node."}, pluginTexts: {label: "Cordon", title: "Cordon a?"}},
     });
     await fireEvent.click(screen.getByRole("button", {name: "Cordon"}));
     await screen.findByText("Cordon a?");
     screen.getByText("Patches the node.");
     expect(RunAction.mock.lastCall?.[0]).toMatchObject({panel: {pluginName: "p", slot: "objectAction", templateId: "one", context: "k1", revision, targetUid: "u1"}, action: "action"});
     RunAction.mockResolvedValueOnce({status: "ok", success: {toast: "Cordoned"}});
-    await fireEvent.click(screen.getAllByRole("button", {name: "Cordon"}).at(-1) as HTMLElement);
+    await fireEvent.click(screen.getByRole("button", {name: "Change"}));
     await waitFor(() => expect(RunAction.mock.lastCall?.[0]).toMatchObject({confirms: "q1"}));
   });
 

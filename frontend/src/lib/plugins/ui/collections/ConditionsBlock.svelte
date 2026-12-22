@@ -24,7 +24,8 @@
     }
     return column === "lastTransitionTime" || column === "lastUpdateTime"
       ? {t: "time", at: String(text), format: "relative", sort: text}
-      : {t: "text", text: String(text), sort: text};
+      : // The message is what one reads conditions for: it wraps.
+        {t: "text", text: String(text), sort: text, maxLines: column === "message" ? 0 : undefined};
   }
 
   /** Conditions are a table, in the order the object has them. */

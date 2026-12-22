@@ -15,6 +15,7 @@ import (
 const (
 	listID     = "list:kind"
 	yamlID     = "object:yaml"
+	logsID     = "object:logs"
 	sideID     = "side:rows"
 	sideFilter = "side:filter"
 	clusterID  = "clusters:rows"
@@ -53,7 +54,8 @@ func (a *App) commandList() []command {
 		{title: "Go forward", keys: "Alt+Right", key: alt(gui.KeyRight), when: func() bool { return a.sh.CanGoForward() }, do: func(*gui.Window) { a.sh.Forward() }},
 		{title: "Show or hide the sidebar", keys: "Ctrl+B", key: ctrl(gui.KeyB), when: inCluster, do: a.toggleSidebar},
 		{title: "Give the object the whole page, or put it beside the list", keys: "Alt+Enter", key: alt(gui.KeyEnter), when: func() bool { return a.sh.Object() != nil }, do: func(*gui.Window) { a.sh.SetFull(!a.sh.Place().Full) }},
-		{title: "Edit the YAML of the object, or stop editing it", keys: "Ctrl+E", key: ctrl(gui.KeyE), when: a.canEdit, do: func(w *gui.Window) { a.yaml.Edit(w) }},
+		{title: "Edit the YAML of the object, or stop editing it", keys: "Ctrl+E", key: ctrl(gui.KeyE), when: a.canEdit, do: a.editYAML},
+		{title: "Show the logs of the pod, or its YAML", keys: "Alt+L", key: alt(gui.KeyL), when: a.hasLogs, do: func(w *gui.Window) { a.showLogs(w, !a.logsShown()) }},
 		{title: "Go to the next part of the window", keys: "F6", key: gui.Shortcut{Key: gui.KeyF6}, do: func(w *gui.Window) { a.nextPane(w, 1) }},
 		{title: "Go to the part of the window before", keys: "Shift+F6", key: gui.Shortcut{Key: gui.KeyF6, Modifiers: gui.ModShift}, do: func(w *gui.Window) { a.nextPane(w, -1) }},
 		{title: "Take the last word out of the filter", keys: "Backspace", key: gui.Shortcut{Key: gui.KeyBackspace}, when: func() bool { return a.listShown() && a.list.WordBefore() }, do: func(w *gui.Window) { a.list.DropWord(w) }},
@@ -199,7 +201,7 @@ func (a *App) onKey(e *gui.Event, w *gui.Window) bool {
 		return true
 	}
 	inYAML := a.yaml != nil && (a.sh.Place().Full || !a.beside() || strings.HasPrefix(w.FocusID(), "object:"))
-	if inYAML && a.yaml.Shortcut(e, w) {
+	if inYAML && a.tab().Shortcut(e, w) {
 		return true
 	}
 	if e.KeyCode == gui.KeyF && e.Modifiers == gui.ModCtrl {
@@ -207,7 +209,7 @@ func (a *App) onKey(e *gui.Event, w *gui.Window) bool {
 		return true
 	}
 	// Read the object again also from beside it.
-	return a.yaml != nil && a.yaml.Shortcut(e, w)
+	return a.yaml != nil && a.tab().Shortcut(e, w)
 }
 
 // escape closes what is on top: the sidebar over a narrow window, a filter,
@@ -216,7 +218,7 @@ func (a *App) escape(w *gui.Window) bool {
 	switch id := w.FocusID(); {
 	case a.overThere:
 		a.overThere, a.home = false, true
-	case strings.HasPrefix(id, "object:") && a.yaml != nil && a.yaml.Escape(w):
+	case strings.HasPrefix(id, "object:") && a.yaml != nil && a.tab().Escape(w):
 	case id == sideID && a.sh.Sidebar.Filter != "":
 		a.sh.Sidebar.Filter = ""
 	case id == sideID:
@@ -235,7 +237,7 @@ func (a *App) escape(w *gui.Window) bool {
 }
 
 func (a *App) inText(w *gui.Window) bool {
-	if a.yaml != nil && a.yaml.Types(w) {
+	if a.yaml != nil && a.tab().Types(w) {
 		return true
 	}
 	switch id := w.FocusID(); id {
@@ -264,7 +266,7 @@ func (a *App) openRow(w *gui.Window, key realtime.ObjectKey) {
 	}
 	id := shell.ObjectID{GVR: l.GVR, Namespace: key.Namespace, Name: key.Name}
 	if o := a.sh.Object(); o != nil && o.ID == id && a.yaml != nil {
-		a.yaml.Focus(w)
+		a.tab().Focus(w)
 		return
 	}
 	a.sh.OpenObject(id)
@@ -292,8 +294,8 @@ func (a *App) homeID() string {
 	case p.Context == "":
 		return clusterID
 	case a.yaml != nil && (!a.beside() || !a.listShown() || p.Object.GVR != p.GVR):
-		if a.yaml.HasText() {
-			return a.yaml.FocusID()
+		if t := a.tab(); t.HasText() {
+			return t.FocusID()
 		}
 		return objectPane
 	case a.listShown():
@@ -347,8 +349,8 @@ func (a *App) nextPane(w *gui.Window, by int) {
 		if a.listShown() && (a.yaml == nil || a.beside()) {
 			panes = append(panes, listID+":rows")
 		}
-		if a.yaml != nil && a.yaml.HasText() {
-			panes = append(panes, a.yaml.FocusID())
+		if a.yaml != nil && a.tab().HasText() {
+			panes = append(panes, a.tab().FocusID())
 		}
 	}
 	if len(panes) == 0 {

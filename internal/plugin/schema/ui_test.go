@@ -126,8 +126,8 @@ func TestExpressionMarkers(t *testing.T) {
 	}
 }
 
-// TestConformanceTemplatesValidate checks the experiment's ten templates,
-// ported to ui/1.0.
+// TestConformanceTemplatesValidate checks the templates: the experiment's ten,
+// ported to ui/1.0, and those since.
 func TestConformanceTemplatesValidate(t *testing.T) {
 	dir := filepath.Join(repoRoot(t), "testdata", "ui-conformance", "templates")
 	var files []string
@@ -138,7 +138,7 @@ func TestConformanceTemplatesValidate(t *testing.T) {
 		return err
 	})
 	testza.AssertNoError(t, err)
-	testza.AssertEqual(t, 10, len(files), "the experiment had ten templates")
+	testza.AssertTrue(t, len(files) >= 10, "the experiment had ten templates, found %d", len(files))
 	for _, f := range files {
 		rel, _ := filepath.Rel(dir, f)
 		t.Run(rel, func(t *testing.T) {

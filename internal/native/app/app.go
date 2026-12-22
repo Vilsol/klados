@@ -71,6 +71,7 @@ type App struct {
 	list   *list.List
 	yamlOf *shell.Object
 	yaml   *yamlview.View
+	logs   logsTab
 
 	overlay overlay
 	// change is asked about, or being done, in a dialog; nil for none.
@@ -184,7 +185,9 @@ func (a *App) changed(w *gui.Window) {
 		if a.yamlOf = o; o != nil {
 			a.yaml = a.openYAML(w, o)
 		}
+		a.logs.view = nil
 	}
+	a.openLogs(w)
 	if a.listOf != nil && a.listOf.Table != nil && a.yamlOf == nil {
 		a.listOf.Table.SetOpened("")
 	}

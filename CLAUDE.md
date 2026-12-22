@@ -153,8 +153,8 @@ API same-origin.
 | `resource/` | `Registry` (CEL-validated descriptors), `ResourceEngine` (List/Get/Delete), `EnricherRegistry` + per-resource enrichers that inject display fields into unstructured objects |
 | `realtime/` | The list engine: `source/`, `store/`, `projection/` (Projector, cel-go), `view/`, `session/`, `transport/`, `engine/` (wiring, load plans); `api.go` is the contract |
 | `server/` | The transport: `Hub` (coalescing event bus), ConnectRPC handlers adapting `services/`, WebSocket routes for logs/exec, plugin static serving, SPA serving, `Bootstrap()` service wiring shared by `serve` and desktop |
-| `logs/` | `LogStreamer`: per-container log streaming over WebSocket (log bytes in binary frames, JSON control in text frames), 1024-item buffered channel for backpressure; `OpenLogs` backs downloads (`GET /download/logs`, desktop `POST /save/logs` via a native save dialog) |
-| `exec/` | `ExecManager`: interactive shell sessions via WebSocket, resize via text JSON frames |
+| `logs/` | `LogStreamer`: per-container log streaming over WebSocket (log bytes in binary frames, JSON control in text frames), 1024-item buffered channel for backpressure; `Open`, `Lines` and `ReadPage` are the same streams as a Go API, for the native client; `OpenLogs` backs downloads (`GET /download/logs`, desktop `POST /save/logs` via a native save dialog) |
+| `exec/` | `ExecManager`: interactive shell sessions via WebSocket, resize via text JSON frames; `Open` gives the same `Shell` in process |
 | `portforward/` | `Manager`: port-forward lifecycle, emits `portforward:{ctx}:{id}` (per-forward) and `portforward:{ctx}:updated` (aggregate) events |
 | `metrics/` | Metrics collection and aggregation |
 | `services/` | Transport-agnostic service layer (`Startup(ctx)`/`Shutdown()` lifecycle, injected `emit`/`on`) — `AppService` owns `cluster.Manager`; `ResourceService` owns `ResourceEngine` |
@@ -171,6 +171,8 @@ Dot-separated: `apps.v1.deployments`, `core.v1.pods`, `networking.k8s.io.v1.ingr
 1. **Go enricher** — injects computed fields into `unstructured.Unstructured` (e.g. `status.readyDisplay`, `status.restartCount`)
 2. **CEL extraction** — the Projector evaluates column `expr` strings with cel-go once per object change, on the server
 3. **Frontend renderer** — renders each cell by `renderType` (`text`, `badge`, `age`, `progress`, ...)
+
+A detail tab of `detailPanels` is a Svelte panel (`panelComponents` in `ResourceDetail.svelte`) or, for the simple ones, a template of klados' own in `internal/plugin/ui/builtin`, which the web app and the native client share; `docs/BUILTIN_PANELS.md` says how to write one.
 
 Adding a new resource type requires: a `Descriptor` in `internal/resource/builtin.go` (optional enricher), and the descriptor is automatically serialized to the frontend via `GetDescriptors()`. Unknown GVRs get a fallback descriptor (Name, Namespace, Age).
 

@@ -124,6 +124,7 @@ func (b *brokenPanels) Open(_ context.Context, _ realtime.PanelRequest, notify f
 
 func (b *brokenPanels) Current() realtime.PanelState { return b.current() }
 func (b *brokenPanels) Update(realtime.PanelHost)    { b.update() }
+func (b *brokenPanels) SetInput(realtime.PanelInput) { b.update() }
 func (b *brokenPanels) Close()                       { b.closed++ }
 
 // A panel that is refused, ends or breaks says so once, and is closed.

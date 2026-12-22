@@ -262,8 +262,8 @@ func TestRunAction_QuestionSaysWhatHappens(t *testing.T) {
 		testza.AssertEqual(t, "A", res.Confirmation.PluginTexts.Label)
 	}
 	for mutates, text := range map[string]string{
-		"true":  "Runs the plugin's own code, which may change whatever the plugin has permission for.",
-		"false": "Runs the plugin's own code, which cannot change the cluster.",
+		"true":  "Runs the plugin's own code, which may change all that the plugin has permission for: pods (patch, delete), configmaps (create).",
+		"false": "Runs the plugin's own code. While it runs, klados refuses every change that it tries.",
 	} {
 		d := newDoor(t, map[string]string{"bar": pageWith("- {label: Report, command: c, mutates: " + mutates + ", confirm: \"Sure?\"}")})
 		res := d.run(d.open("page", "bar", "0:report", nil))

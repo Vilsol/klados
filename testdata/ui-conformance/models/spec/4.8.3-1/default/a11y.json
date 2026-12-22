@@ -1,3 +1,24 @@
 [
-  {"role":"missing","missing":"form"}
+  {"role":"group","name":"Name","children":[
+    "Name",
+    {"role":"textbox","name":"Name","required":true,"value":"manual-2026-12-20"}
+  ]},
+  {"role":"group","name":"What to back up","children":[
+    "What to back up",
+    {"role":"radiogroup","name":"What to back up","children":[
+      {"role":"radio","name":"What to back up Whole cluster","checked":false},
+      "Whole cluster",
+      {"role":"radio","name":"Some namespaces","checked":false},
+      "Some namespaces"
+    ]}
+  ]},
+  {"role":"group","name":"Keep for","children":[
+    "Keep for",
+    {"role":"textbox","name":"Keep for","value":"720h"}
+  ]},
+  {"role":"group","name":"Snapshot volumes","children":[
+    {"role":"switch","name":"Snapshot volumes","checked":true},
+    "Snapshot volumes"
+  ]},
+  {"role":"button","name":"Create backup"}
 ]

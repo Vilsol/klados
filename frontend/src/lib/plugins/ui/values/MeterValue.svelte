@@ -6,7 +6,8 @@
   // A level against a capacity. The bar takes the tone of the highest
   // threshold reached, else the value's own; the label carries the numbers.
   // Markers are ticks on the bar, listed in the description.
-  let {value, name}: {value: ValueMeter; name?: string} = $props();
+  // In a table the bar is half as long, so that a drawer has room for the label.
+  let {value, name, table = false}: {value: ValueMeter; name?: string; table?: boolean} = $props();
 
   const DEFAULT_THRESHOLDS = [
     {at: 0.7, tone: "warn"},
@@ -31,9 +32,9 @@
   );
 </script>
 
-<span class="inline-flex items-center gap-2">
+<span class="inline-flex max-w-full items-center gap-2">
   <span
-    class="relative inline-block h-1.5 w-32 rounded-full bg-surface-hover"
+    class="relative inline-block h-1.5 {table ? 'w-16' : 'w-32'} min-w-8 rounded-full bg-surface-hover"
     role="meter"
     aria-label={name ?? label}
     aria-valuemin={value.min ?? 0}
@@ -47,5 +48,5 @@
       <span class="absolute -top-0.5 -bottom-0.5 w-0.5 bg-fg" style="left: {percent(m.at)}%" aria-hidden="true" data-marker={m.label}></span>
     {/each}
   </span>
-  <span class="text-xs text-muted tabular-nums" aria-hidden="true">{label}</span>
+  <span class="min-w-0 text-xs text-muted tabular-nums" aria-hidden="true">{label}</span>
 </span>

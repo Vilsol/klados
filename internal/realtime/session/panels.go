@@ -5,13 +5,18 @@ import (
 	"slices"
 	"sync/atomic"
 
+	"k8s.io/apimachinery/pkg/util/json"
+
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
 	"github.com/Vilsol/klados/internal/realtime"
 )
 
-// FeaturePanels in Welcome.features: OpenPanel, UpdatePanelHost, ClosePanel and PanelState,
-// with the versions of realtime.Panels.Versions next to it.
+// FeaturePanels in Welcome.features: OpenPanel, UpdatePanelHost, ClosePanel and
+// PanelState, with the versions of realtime.Panels.Versions next to it.
 const FeaturePanels = "panels"
+
+// FeaturePanelInput in Welcome.features: UpdatePanelInput.
+const FeaturePanelInput = "panel_input"
 
 // panelSub is one OpenPanel of this Session. The Session keeps no model:
 // it reads the panel's newest state when it may send, so a window out of
@@ -29,6 +34,13 @@ type panelSub struct {
 	fresh   atomic.Bool
 	sentAny bool
 	lastRev uint64
+}
+
+// partInput is an input whose values are not all here yet. The client sends the
+// parts one after another, so a Session has one at most.
+type partInput struct {
+	panel uint32
+	data  []byte
 }
 
 func (s *session) openPanel(m *kladosv1.OpenPanel) {
@@ -113,9 +125,43 @@ func (s *session) updatePanelHost(m *kladosv1.UpdatePanelHost) {
 	p.panel.Update(panelHost(m.GetHost()))
 }
 
+func (s *session) updatePanelInput(m *kladosv1.UpdatePanelInput) {
+	id := m.GetPanelId()
+	p := s.panels[id]
+	data := m.GetValuesJson()
+	if part := s.part; part.panel == id {
+		data = append(part.data, data...)
+	}
+	s.part = partInput{}
+	switch {
+	case p == nil:
+		return
+	case len(data) > realtime.MaxPanelInputBytes:
+		s.endPanel(id, realtime.Errorf(realtime.CodeInvalidArgument, "a form's values are larger than %d MiB", realtime.MaxPanelInputBytes>>20))
+		return
+	case m.GetMore():
+		s.part = partInput{panel: id, data: data}
+		return
+	}
+	in := realtime.PanelInput{Form: m.GetForm(), Rev: m.GetInputRev()}
+	if len(data) > 0 {
+		// Not the decoder's error: it may quote a value.
+		if err := json.Unmarshal(data, &in.Values); err != nil || in.Values == nil {
+			s.endPanel(id, realtime.Errorf(realtime.CodeInvalidArgument, "a form's values are not a JSON object"))
+			return
+		}
+	}
+	p.dirty = true
+	defer s.h.contain("panel input", func(error) { s.endPanel(id, errPanelPanicked) })
+	p.panel.SetInput(in)
+}
+
 func (s *session) closePanel(id uint32) {
 	if p := s.panels[id]; p != nil {
 		delete(s.panels, id)
+		if s.part.panel == id {
+			s.part = partInput{}
+		}
 		defer s.h.contain("panel close", nil)
 		p.panel.Close()
 	}

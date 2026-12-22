@@ -1,0 +1,2 @@
+object: klados/hpa.json
+patch: {spec: null, status: null}

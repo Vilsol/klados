@@ -20,6 +20,7 @@ require (
 	github.com/go-gui-org/go-glyph v1.31.0
 	github.com/go-gui-org/go-gui v0.101.0
 	github.com/sasha-s/go-deadlock v0.3.9
+	k8s.io/api v0.36.1
 	k8s.io/apimachinery v0.36.1
 )
 
@@ -168,7 +169,6 @@ require (
 	gopkg.in/inf.v0 v0.9.1 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 	helm.sh/helm/v4 v4.2.0 // indirect
-	k8s.io/api v0.36.1 // indirect
 	k8s.io/apiextensions-apiserver v0.36.1 // indirect
 	k8s.io/apiserver v0.36.1 // indirect
 	k8s.io/cli-runtime v0.36.1 // indirect

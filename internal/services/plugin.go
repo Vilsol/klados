@@ -36,6 +36,7 @@ type PluginService struct {
 	loader      *plugin.Loader
 	registry    *plugin.Registry
 	enrichment  *plugin.Enrichment
+	functions   *plugin.DataFunctions
 	watcher     *plugin.PluginWatcher
 	pluginsDir  string
 	off         bool
@@ -80,13 +81,14 @@ type PluginService struct {
 
 func NewPluginService(appSvc *AppService, resourceSvc *ResourceService) *PluginService {
 	quitting, quit := context.WithCancel(context.Background())
-	return &PluginService{
+	s := &PluginService{
 		quitting:    quitting,
 		quit:        quit,
 		starts:      map[string]*pluginStart{},
 		appService:  appSvc,
 		resourceSvc: resourceSvc,
 		enrichment:  plugin.NewEnrichment(context.Background()),
+		functions:   plugin.NewDataFunctions(context.Background()),
 		startupWait: startupWait,
 		loadWait:    loadWait,
 		runtimes:    map[string]*plugin.WasmRuntime{},
@@ -95,6 +97,8 @@ func NewPluginService(appSvc *AppService, resourceSvc *ResourceService) *PluginS
 		pluginDirs:  map[string]string{},
 		actions:     newInvocations(time.Now),
 	}
+	s.functions.Warn = s.WarnPlugin
+	return s
 }
 
 // Disable must be called before Startup: no plugin is loaded, and nothing in
@@ -107,6 +111,9 @@ func (s *PluginService) Disable() { s.off = true }
 // realtime engine wraps its Projector and Stores with it (WrapProjector,
 // WrapStores) and then calls SetRealtime.
 func (s *PluginService) Enrichment() *plugin.Enrichment { return s.enrichment }
+
+// Functions has the results of the plugins' data functions, for the panels.
+func (s *PluginService) Functions() *plugin.DataFunctions { return s.functions }
 
 // SetRealtime connects plugins to the realtime engine: stores (the wrapped
 // ones) serve Wasm k8s.watch, and invalidate (Projector.Invalidate) is called
@@ -586,6 +593,7 @@ func (s *PluginService) startRuntime(p *plugin.LoadedPlugin) *pluginStart {
 			// The user's change, and the plugin's own.
 			st.OnSet(func(key string) {
 				if key == "settings" {
+					s.functions.SettingsChanged(name)
 					s.appService.Emit("plugin:settings", map[string]string{"name": name})
 				}
 			})
@@ -601,12 +609,15 @@ func (s *PluginService) startRuntime(p *plugin.LoadedPlugin) *pluginStart {
 		return nil
 	}
 	deps := plugin.HostAPIDeps{
-		K8s:              k8sAPI(s.resourceSvc.Engine(), s.appService),
+		K8s:              s.k8sAPI(name),
 		LogStreamer:      s.appService.LogStreamer(),
 		ExecManager:      s.appService.ExecManager(),
 		TemplateRegistry: s.resourceSvc.TemplateRegistry(),
 		Stores:           stores,
 		Contexts:         s.contexts(),
+		Invalidate: func(fn string, args json.RawMessage) error {
+			return s.functions.Invalidate(name, fn, args)
+		},
 	}
 	ctx, cancel := context.WithCancel(s.ctx)
 	start := &pluginStart{cancel: cancel, done: make(chan startResult, 1)}
@@ -660,50 +671,13 @@ func (s *PluginService) runtimeStarted(p *plugin.LoadedPlugin, res startResult) 
 		s.appService.Emit("plugin:error", map[string]string{"name": name, "error": reason})
 	})
 
+	s.functions.SetPlugin(name, rt, func() string {
+		settings, _ := s.GetPluginSettings(name)
+		return settings
+	})
 	for _, gvr := range s.enrichment.SetPlugin(name, rt, ec.Gvrs, perms) {
 		s.registry.AddConflictWarning(name, fmt.Sprintf("enricher for %s refused: the plugin lacks get permission on it", gvr))
 	}
-}
-
-// k8sAPI keeps a missing engine a nil interface, so the host API leaves the
-// k8s methods out instead of calling a nil engine.
-func k8sAPI(e *resource.ResourceEngine, app *AppService) plugin.K8sAPI {
-	if e == nil {
-		return nil
-	}
-	return pluginEngine{e, app}
-}
-
-// pluginEngine is the engine for guest calls. A read is refused at once
-// while its cluster is down: a guest runs one call at a time, for every
-// cluster. A write may be a step of a command and waits, within the time the
-// host gives the command; the host has checked that the cluster is writable,
-// and the gate asks again after the wait.
-type pluginEngine struct {
-	*resource.ResourceEngine
-	app *AppService
-}
-
-func (e pluginEngine) ListRaw(ctx context.Context, contextName, gvr, namespace string) ([]map[string]any, error) {
-	return e.ResourceEngine.ListRaw(cluster.FailFast(ctx), contextName, gvr, namespace)
-}
-
-func (e pluginEngine) GetRaw(ctx context.Context, contextName, gvr, namespace, name string) (map[string]any, error) {
-	return e.ResourceEngine.GetRaw(cluster.FailFast(ctx), contextName, gvr, namespace, name)
-}
-
-func (e pluginEngine) Create(ctx context.Context, contextName, gvr, namespace string, obj map[string]any) (map[string]any, error) {
-	created, err := e.ResourceEngine.Create(e.app.writing(ctx, contextName, "k8s.create"), contextName, gvr, namespace, obj)
-	return created, plainRefusal(err)
-}
-
-func (e pluginEngine) Update(ctx context.Context, contextName, gvr, namespace string, obj map[string]any) (map[string]any, error) {
-	updated, err := e.ResourceEngine.Update(e.app.writing(ctx, contextName, "k8s.update"), contextName, gvr, namespace, obj)
-	return updated, plainRefusal(err)
-}
-
-func (e pluginEngine) Delete(ctx context.Context, contextName, gvr, namespace, name string) error {
-	return plainRefusal(e.ResourceEngine.Delete(e.app.writing(ctx, contextName, "k8s.delete"), contextName, gvr, namespace, name))
 }
 
 // failPlugin auto-disables a plugin whose Wasm module cannot run: it keeps
@@ -780,7 +754,14 @@ func (s *PluginService) InvokeCommand(contextID, pluginName, commandID string) e
 	if !ok {
 		return fmt.Errorf("no runtime for plugin %q", pluginName)
 	}
-	return rt.Command(contextID, commandID)
+	return rt.RunCommand(contextID, commandID, true, s.saysBusy(pluginName, commandID))
+}
+
+// saysBusy tells the user of a command that did not run, which nobody waits for.
+func (s *PluginService) saysBusy(pluginName, commandID string) func() {
+	return func() {
+		s.appService.Emit("plugin:error", map[string]string{"name": pluginName, "error": fmt.Sprintf("the plugin was busy, so the command %q did not run", plainLine(commandID, 100))})
+	}
 }
 
 // contexts is the plugin host's view of the kubeconfig contexts.
@@ -873,6 +854,7 @@ func (s *PluginService) Shutdown() error {
 		}
 	}
 	s.enrichment.Close()
+	s.functions.Close()
 	return nil
 }
 
@@ -927,6 +909,7 @@ func (s *PluginService) reloadLocked(name string) error {
 func (s *PluginService) unloadPlugin(name string, keepEntry bool) error {
 	columnGVRs := s.registry.ColumnGVRs(name)
 	s.enrichment.RemovePlugin(name)
+	s.functions.RemovePlugin(name)
 	if start := s.starts[name]; start != nil {
 		// Whoever waits for it finds that it is no longer wanted.
 		start.cancel()

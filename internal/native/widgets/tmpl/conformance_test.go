@@ -30,8 +30,12 @@ import (
 //     column header its GridCell; meter is its ProgressBar; text, code and time
 //     are its StaticText.
 //   - no level of a heading, and no separator: it has neither.
-//   - expanded, selected and disabled only when true: its states are flags, and
-//     one that is not set says nothing.
+//   - expanded, selected, checked and disabled only when true: its states are
+//     flags, and one that is not set says nothing. The current step is selected.
+//   - the order of a column is in the description of its button: it has no state
+//     for it.
+//   - a cell of a grid has the name of what is in it, because the keyboard stops
+//     at it and the toolkit names nothing by its content.
 //   - a paragraph with links or code in it is one text, and its links follow:
 //     a text of several styles is one shape.
 //   - a removed or added line has its sign in the text, "− " or "+ ": there is
@@ -46,12 +50,14 @@ var toolkit = map[string]string{
 	"region": "Group", "article": "Group", "note": "Group", "status": "Group", "tabpanel": "Group", "field": "Group", "blockquote": "Group", "row": "Group", "group": "Group",
 	"text": "StaticText", "code": "StaticText", "tablist": "Tab", "tab": "TabItem", "meter": "ProgressBar", "progressbar": "ProgressBar", "table": "Grid",
 	"cell": "GridCell", "columnheader": "GridCell", "button": "Button", "link": "Link", "img": "Image", "heading": "Heading", "list": "List", "listitem": "ListItem",
+	"grid": "Grid", "gridcell": "GridCell", "checkbox": "Checkbox", "searchbox": "TextField",
 }
 
 var roleNames = map[gui.AccessRole]string{
 	gui.AccessRoleGroup: "Group", gui.AccessRoleStaticText: "StaticText", gui.AccessRoleTab: "Tab", gui.AccessRoleTabItem: "TabItem", gui.AccessRoleProgressBar: "ProgressBar",
 	gui.AccessRoleGrid: "Grid", gui.AccessRoleGridCell: "GridCell", gui.AccessRoleButton: "Button", gui.AccessRoleLink: "Link", gui.AccessRoleImage: "Image",
 	gui.AccessRoleHeading: "Heading", gui.AccessRoleList: "List", gui.AccessRoleListItem: "ListItem",
+	gui.AccessRoleCheckbox: "Checkbox", gui.AccessRoleTextField: "TextField",
 }
 
 // item is a word of the page, or a node as one line with what it holds.
@@ -94,7 +100,7 @@ func when(yes any, state string) string {
 }
 
 // leaves have a name and nothing else to say.
-var leaves = []string{"Button", "Link", "Image", "TabItem", "ProgressBar"}
+var leaves = []string{"Button", "Link", "Image", "TabItem", "ProgressBar", "Checkbox", "TextField"}
 
 // expected is what a11y.json says, for this toolkit.
 func expected(nodes []any, tile bool) (out []item) {
@@ -142,6 +148,9 @@ func expected(nodes []any, tile bool) (out []item) {
 			out = append(out, words("+ "+str("name"))...)
 			continue
 		}
+		if sort := str("sort"); (sort == "ascending" || sort == "descending") && len(children) > 0 {
+			children[0].(map[string]any)["description"] = "sorted " + sort
+		}
 		kind, ok := toolkit[role]
 		if !ok {
 			kind = "?" + role
@@ -150,7 +159,7 @@ func expected(nodes []any, tile bool) (out []item) {
 		if v, ok := m["value"].(float64); ok {
 			value = &v
 		}
-		i := item{word: line(kind, str("name"), str("description"), value, when(m["expanded"], "expanded"), when(m["selected"], "selected"), when(m["disabled"], "disabled"), when(m["busy"], "busy"))}
+		i := item{word: line(kind, str("name"), str("description"), value, when(m["expanded"], "expanded"), when(m["selected"] == true || m["current"] == true, "selected"), when(m["checked"], "checked"), when(m["disabled"], "disabled"), when(m["busy"], "busy"))}
 		if !slices.Contains(leaves, kind) {
 			i.children = expected(children, role == "group" && tiles(nodes))
 		}
@@ -179,7 +188,9 @@ func paragraphs(nodes []any) (out []any) {
 		}
 		m := n.(map[string]any)
 		text, _ = m["name"].(string)
-		return text, m["role"] == "link", m["role"] == "link" || m["role"] == "code"
+		where, _ := m["description"].(string) // any other link is no part of a text
+		link = m["role"] == "link" && strings.Contains(where, "://")
+		return text, link, link || m["role"] == "code"
 	}
 	for i := 0; i < len(nodes); {
 		from, texts, plain := i, []string{}, 0
@@ -251,8 +262,13 @@ func heard(nodes []gui.A11yNode, parent int, tile bool) (out []item) {
 			v := float64(n.ValueNum)
 			value = &v
 		}
-		it := item{word: line(role, n.Label, n.Description, value, has(gui.AccessStateExpanded, "expanded"), has(gui.AccessStateSelected, "selected"), has(gui.AccessStateDisabled, "disabled"), has(gui.AccessStateBusy, "busy"))}
+		it := item{word: line(role, n.Label, n.Description, value, has(gui.AccessStateExpanded, "expanded"), has(gui.AccessStateSelected, "selected"), has(gui.AccessStateChecked, "checked"), has(gui.AccessStateDisabled, "disabled"), has(gui.AccessStateBusy, "busy"))}
 		switch {
+		case role == "GridCell":
+			it.word = line(role, "", "", nil)
+			if it.children = heard(nodes, i, false); len(it.children) == 0 && n.Label != nothingHere {
+				it.children = words(n.Label)
+			}
 		case role == "Heading":
 			it.children = heard(nodes, i, true)
 		case !slices.Contains(leaves, role):
@@ -357,7 +373,7 @@ func TestConformance(t *testing.T) {
 			}
 			missing := missingIn(b)
 			for _, kind := range missing {
-				testza.AssertContains(t, append(Missing(), "dialog", "codeSource"), kind)
+				testza.AssertContains(t, append(Missing(), "dialog", "codeSource", "viewTable"), kind)
 			}
 			if len(missing) == 0 {
 				whole++

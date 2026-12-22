@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/plugin"
+	"github.com/Vilsol/klados/internal/plugin/types"
 	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/resource"
@@ -147,12 +149,15 @@ const (
 	RefusedUnsupported RefusalCode = "unsupported"
 	RefusedBusy        RefusalCode = "busy"
 	RefusedEvaluation  RefusalCode = "evaluation" // the template failed, or took too long
+	RefusedInput       RefusalCode = "input"      // the form is not in order (FieldErrors)
 )
 
 // ActionRefusal is why nothing happened.
 type ActionRefusal struct {
 	Code    RefusalCode
 	Message string
+	// Fields: see ActionResult.FieldErrors.
+	Fields map[string]string
 }
 
 func (e *ActionRefusal) Error() string { return e.Message }
@@ -171,6 +176,9 @@ type ActionResult struct {
 	Refusal RefusalCode
 	// Message explains anything but success.
 	Message string
+	// FieldErrors say what is wrong with the form that was submitted, by the id
+	// of the input: klados' checks with RefusedInput, else the plugin's own.
+	FieldErrors map[string]string
 	// Confirmation is set with ActionConfirm.
 	Confirmation *ActionConfirmation
 	// Perform is what the frontend must do now.
@@ -258,7 +266,8 @@ type checkedAction struct {
 	plugin  string
 	shown   ShownPanel
 	// runtime is the module of the load the template came with; nil without.
-	runtime *plugin.WasmRuntime
+	runtime  *plugin.WasmRuntime
+	manifest *types.ManifestV1Json
 	// allowed: the plugin's manifest declares the verb on the kind.
 	allowed func(gvr, verb string) bool
 	// current is the target of an action that changes the cluster, read just
@@ -279,6 +288,8 @@ type checkedAction struct {
 	undoOf *patchUndo
 	// submitted has the strings of the form.
 	submitted []string
+	// writes are what a command changes while it runs.
+	writes *plugin.Writes
 }
 
 const (
@@ -434,7 +445,9 @@ func checkFailure(err error) ActionResult {
 func (s *PluginService) runAction(ctx context.Context, req *ActionRequest, inv *invocation, c *checkedAction) (ActionResult, *actionOffer) {
 	// Whoever confirms gets no more than what they were asked: without that
 	// question, even what needs none is asked.
-	needs := c.act.Confirm != nil || c.asked || c.foreign || req.Confirms != ""
+	// The plugin's code may change more than its template says.
+	runsCode := c.mutates && c.act.Kind == "command"
+	needs := c.act.Confirm != nil || c.asked || c.foreign || runsCode || req.Confirms != ""
 	token := c.token()
 	switch {
 	case needs && inv.offer == nil:
@@ -455,6 +468,7 @@ func (s *PluginService) runAction(ctx context.Context, req *ActionRequest, inv *
 	if c.effect.acts && !s.actions.start(inv, req.subject()) {
 		return *refused(RefusedBusy, "this action was just started"), nil
 	}
+	c.writes = &plugin.Writes{}
 	r := cluster.Request{Context: req.Context}
 	if c.mutates {
 		r.Write = c.effect.what
@@ -470,6 +484,8 @@ func (s *PluginService) runAction(ctx context.Context, req *ActionRequest, inv *
 		}
 		return c.effect.run(ctx, s, &actionCall{checkedAction: c, Context: id, Invocation: req.Invocation})
 	})
+	// The guest may still run. What it has not sent by now it never does.
+	c.writes.Close()
 	switch {
 	case err == nil:
 		res := s.succeeded(ctx, c, out)
@@ -492,12 +508,31 @@ func (s *PluginService) runAction(ctx context.Context, req *ActionRequest, inv *
 func (c *checkedAction) uncertain(err error) error {
 	_, down := cluster.Unavailable(err)
 	lost := errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || down && !c.effect.oneWrite || c.mutates && lost(err)
+	if c.act.Kind == "command" {
+		return c.interrupted(err)
+	}
 	_, known := errors.AsType[*cluster.UncertainWriteError](err)
 	_, nothing := errors.AsType[*ActionRefusal](err)
 	if !c.effect.acts || !lost || known || nothing {
 		return err
 	}
 	return &cluster.UncertainWriteError{Action: c.effect.what, Err: err}
+}
+
+// interrupted is the error of a command: what runCommand made of it, or else, for
+// one that was answered before its end, what klados saw of it until then.
+func (c *checkedAction) interrupted(err error) error {
+	if e, ok := errors.AsType[*commandError](err); ok {
+		return e
+	}
+	if e, ok := errors.AsType[*ActionRefusal](err); ok {
+		return e
+	}
+	if e, ok := errors.AsType[*cluster.UncertainWriteError](err); ok {
+		err = e.Err
+	}
+	_, err = commandOutcome(fatesOf(c.writes.List()), c.mutates, plugin.ActionAnswer{}, err)
+	return err
 }
 
 // timedOut: the API server, or a proxy before it, gave up waiting.
@@ -512,28 +547,36 @@ func timedOut(err error) bool {
 // succeeded says what follows. Of a command that was only started, it claims
 // no more than that, whatever the template would have it say.
 func (s *PluginService) succeeded(ctx context.Context, c *checkedAction, out ActionOutcome) ActionResult {
+	label := strconv.Quote(plainLine(c.act.Label, 100))
 	if out.Sent {
-		return ActionResult{Status: ActionSent, Success: ui.Success{Toast: c.act.Label + ": sent"}}
+		return ActionResult{Status: ActionSent, Success: ui.Success{Toast: orWords(out.Did, label+" was sent") + ". The plugin does not say how it went"}}
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), resolveTime)
 	defer cancel()
 	res := ActionResult{Status: ActionDone, Perform: out.Perform, Success: c.act.Succeeded(ctx, c.result(out.Data))}
+	did := out.Did
+	if c.effect.verbs != nil {
+		did = c.did()
+	}
+	says := plainLine(orWords(res.Success.Toast, out.Message), 300)
 	if len(res.Success.Refresh) > 0 {
 		c.shown.Live.Refresh(res.Success.Refresh)
 	}
-	switch toast := res.Success.Toast; {
-	case c.effect.verbs != nil:
-		// The plugin's words may say anything of what was done.
-		res.Success.Toast = c.did()
-		if toast = plainLine(toast, 300); toast != "" {
-			res.Success.Toast += ". The plugin says: " + toast
-		}
-	case toast != "":
+	switch {
+	case did != "":
 	case c.act.Kind == "copy":
-		res.Success.Toast = "Copied"
-	case c.effect.acts:
-		res.Success.Toast = c.act.Label + ": done"
+		did = "Copied"
+	case c.effect.acts && says == "":
+		did = label + " is done"
 	}
+	if says != "" {
+		// It may say anything of what was done.
+		says = "The plugin says: " + says
+		if did != "" {
+			did += ". "
+		}
+	}
+	res.Success.Toast = did + says
 	return res
 }
 
@@ -552,13 +595,15 @@ func (c *checkedAction) did() string {
 }
 
 // result is what the template sees of the answer: of an object no more than
-// where it reads one, and nothing when the plugin may not read its kind.
+// where it reads one, and nothing when the plugin may not read its kind. What a
+// command answers is bounded by plugin.WasmRuntime.Action.
 func (c *checkedAction) result(data map[string]any) map[string]any {
 	if c.effect.verbs == nil {
-		return data
+		return ui.StripObject("", data)
 	}
 	if gvr := c.act.Target.GVR; c.allowed(gvr, "get") {
-		return ui.StripObject(gvr, data)
+		out, _ := concealed(ui.StripObject(gvr, data), c.secrets()).(map[string]any)
+		return out
 	}
 	return nil
 }
@@ -637,8 +682,8 @@ func (s *PluginService) clusterName(id string) string {
 //  5. the context is loaded and connected
 //  6. the cluster is writable, if the action's effect changes something
 //  7. the plugin declared the verb on the kind of the resolved target
-//  8. the object is still the one shown, and the action still offered and
-//     the same
+//  8. the object is still the one shown, the form that the action submits is in
+//     order, and the action is still offered and the same
 //
 // Confirmation comes after them (runAction).
 func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, asked *actionOffer) (*checkedAction, error) {
@@ -744,7 +789,7 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 		return c.checkVerbs()
 	}
 
-	c := &checkedAction{act: act, at: at, plugin: req.Plugin, shown: shown, runtime: rt, allowed: ui.ManifestPermissions(lp.Manifest), asked: drawn.Confirm != nil, submitted: submitted}
+	c := &checkedAction{act: act, at: at, plugin: req.Plugin, shown: shown, runtime: rt, manifest: lp.Manifest, allowed: ui.ManifestPermissions(lp.Manifest), asked: drawn.Confirm != nil, submitted: submitted}
 	if c.effect, ok = actionEffects[act.Kind]; !ok {
 		return c, refusal(RefusedUnsupported, "%s actions are not supported", act.Kind)
 	}
@@ -824,6 +869,9 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 			if meta(obj, "uid") != subject.uid {
 				return &c, sameNameRefusal(subject.Name)
 			}
+			if c.act.Kind == "command" {
+				c.targetUID, c.targetVersion = subject.uid, meta(obj, "resourceVersion")
+			}
 		}
 
 		for _, a := range []*ui.ResolvedAction{drawn, c.act} {
@@ -834,6 +882,9 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 				return &c, refusal(RefusedDisabled, "%s", orWords(a.DisabledReason, "the action is not ready yet"))
 			}
 		}
+		if !c.act.Form.OK() {
+			return &c, formRefusal(c.act.Form)
+		}
 		then, err := resolve(bindings(shown.Then, at), seen)
 		if err != nil {
 			return &c, err
@@ -843,8 +894,12 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 		}
 
 		// The object it acts on, when that is not the one the view is about.
-		if t := c.act.Target; c.mutates && t != nil && !subject.is(t) {
-			c.foreign = true
+		if t := c.act.Target; (c.mutates || c.act.Kind == "command") && t != nil && !subject.is(t) {
+			if c.act.Kind == "command" && !c.allowed(t.GVR, "get") {
+				// The command is told that it exists, and which one it is.
+				return &c, refusal(RefusedPermission, "plugin %q did not declare get on %s", c.plugin, t.GVR)
+			}
+			c.foreign = c.mutates
 			c.found(nil)
 			obj, err := s.resourceSvc.engine.GetRaw(ctx, cid, t.GVR, t.Namespace, t.Name)
 			c.creates = c.act.Effect.Apply != nil && apierrors.IsNotFound(err)
@@ -923,7 +978,7 @@ func (s *PluginService) runningPlugin(name string) (*plugin.LoadedPlugin, error)
 // kind of the target it resolved to, whatever the loader concluded.
 func (c *checkedAction) checkVerbs() error {
 	t := c.act.Target
-	if c.effect.verbs == nil || t == nil && c.act.Disabled {
+	if c.effect.verbs == nil || t == nil && (c.act.Disabled || !c.act.Form.OK()) {
 		return nil
 	}
 	if t == nil {
@@ -991,6 +1046,18 @@ func objectError(err error, name string) error {
 	return refusal(RefusedUnavailable, "%s could not be checked: %s", name, err)
 }
 
+// formRefusal says what is wrong with a form, in the template's words.
+func formRefusal(f *ui.FormCheck) error {
+	e := &ActionRefusal{Code: RefusedInput, Message: "Some fields are not in order. Nothing was done.", Fields: map[string]string{}}
+	if len(f.Errors) > 0 {
+		e.Message = plainText(strings.Join(f.Errors, "\n"), 2000)
+	}
+	for id, why := range f.Fields {
+		e.Fields[id] = plainText(why, 500)
+	}
+	return e
+}
+
 func resolveRefusal(err error) error {
 	switch {
 	case err == nil:
@@ -1017,7 +1084,9 @@ func failure(err error) ActionResult {
 		return ActionResult{Status: ActionUncertain, Message: e.Error()}
 	}
 	if e, ok := errors.AsType[*ActionRefusal](err); ok {
-		return *refused(e.Code, e.Message)
+		res := refused(e.Code, e.Message)
+		res.FieldErrors = e.Fields
+		return *res
 	}
 	if e, ok := errors.AsType[*UnknownContextError](err); ok {
 		return *refused(RefusedContext, e.Error())
@@ -1028,7 +1097,14 @@ func failure(err error) ActionResult {
 	if e, ok := cluster.Unavailable(err); ok {
 		return *refused(RefusedUnavailable, e.Error())
 	}
-	return ActionResult{Status: ActionFailed, Message: err.Error()}
+	res := ActionResult{Status: ActionFailed, Message: err.Error()}
+	if e, ok := errors.AsType[*commandError](err); ok {
+		res.FieldErrors = e.fields
+		if e.uncertain {
+			res.Status = ActionUncertain
+		}
+	}
+	return res
 }
 
 // logAction writes who did what, to what, and how it ended. It names no

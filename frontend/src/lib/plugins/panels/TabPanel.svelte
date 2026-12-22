@@ -1,6 +1,6 @@
 <script lang="ts">
   import {untrack} from "svelte";
-  import type {TemplateEntry} from "../template-entry";
+  import {APP, type TemplateEntry} from "../template-entry";
   import {Panel} from "../ui";
   import BlockState from "../ui/blocks/BlockState.svelte";
   import type {PanelAt} from "./handlers";
@@ -13,13 +13,19 @@
     entry,
     at,
     active,
+    deleted = false,
     onheader,
-  }: {entry: TemplateEntry; at: PanelAt; active: boolean; onheader: (header: {present: boolean; label?: string}) => void} = $props();
+  }: {entry: TemplateEntry; at: PanelAt; active: boolean; /** The page says already that the object is gone. */ deleted?: boolean; onheader: (header: {present: boolean; label?: string}) => void} = $props();
 
   // One whose tab may come and go is evaluated behind the others too.
-  const panel = usePanel(() => ({entry, at, shown: active || entry.depends}));
+  const panel = usePanel(() => ({entry, at, shown: active || entry.depends || entry.ahead === true}));
   const {store} = panel;
   const model = $derived(store.model);
+  // Drawn when it is first looked at: a big one would hold up the page.
+  let seen = $state(false);
+  $effect.pre(() => {
+    seen ||= active;
+  });
 
   $effect(() => {
     const phase = store.status.phase;
@@ -38,14 +44,14 @@
 </script>
 
 <div class="h-full flex flex-col overflow-hidden" data-template-tab={entry.key}>
-  <PanelNote {panel} />
+  {#if !deleted}<PanelNote {panel} />{/if}
   <div class="flex-1 min-h-0 overflow-auto p-4">
-    {#if model?.blocks}
+    {#if model?.blocks && seen}
       <svelte:boundary>
         <Panel {model} plugin={entry.plugin} scope={panel.scope} place={panel.place} {...panel.handlers} />
         {#snippet failed(_error, reset)}
           <p role="alert" class="text-sm text-destructive">
-            This view of the plugin {entry.plugin} could not be drawn.
+            {entry.plugin === APP ? "This view" : `This view of the plugin ${entry.plugin}`} could not be drawn.
             <button type="button" class="underline" onclick={reset}>Try again</button>
           </p>
         {/snippet}

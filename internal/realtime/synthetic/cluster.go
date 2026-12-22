@@ -9,6 +9,7 @@
 package synthetic
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -64,6 +65,8 @@ const (
 	kindNodes
 	kindNamespaces
 	kindSecrets
+	// The first of the bare kinds (Config.BareKinds).
+	kindBare
 )
 
 var kinds = []kindInfo{
@@ -74,6 +77,20 @@ var kinds = []kindInfo{
 	kindNodes:       {gvr: GVRNodes, version: "v1", resource: "nodes", kind: "Node", prefix: "node"},
 	kindNamespaces:  {gvr: GVRNamespaces, version: "v1", resource: "namespaces", kind: "Namespace"},
 	kindSecrets:     {gvr: GVRSecrets, version: "v1", resource: "secrets", kind: "Secret", prefix: "secret", namespaced: true},
+
+	kindBare: bare("", "v1", "resourcequotas", "ResourceQuota", "quota", true),
+	bare("", "v1", "limitranges", "LimitRange", "limits", true),
+	bare("", "v1", "serviceaccounts", "ServiceAccount", "account", true),
+	bare("policy", "v1", "poddisruptionbudgets", "PodDisruptionBudget", "budget", true),
+	bare("autoscaling", "v2", "horizontalpodautoscalers", "HorizontalPodAutoscaler", "scaler", true),
+	bare("storage.k8s.io", "v1", "storageclasses", "StorageClass", "class", false),
+	bare("rbac.authorization.k8s.io", "v1", "rolebindings", "RoleBinding", "binding", true),
+	bare("rbac.authorization.k8s.io", "v1", "clusterrolebindings", "ClusterRoleBinding", "clusterbinding", false),
+	bare("example.com", "v1", "widgets", "Widget", "widget", true),
+}
+
+func bare(group, version, resource, kind, prefix string, namespaced bool) kindInfo {
+	return kindInfo{gvr: cmp.Or(group, "core") + "." + version + "." + resource, group: group, version: version, resource: resource, kind: kind, prefix: prefix, namespaced: namespaced}
 }
 
 func kindOf(gvr string) (int, bool) {
@@ -136,6 +153,11 @@ type Config struct {
 	// requests are answered at once: a metadata-first list's details stay
 	// loading for as long as a test needs.
 	HoldFull string
+	// BareKinds is how many objects there are of each kind from kindBare on,
+	// which klados has a detail panel for. They are nothing but metadata until
+	// a PUT or a merge patch gives them a body. With 0 the cluster does not
+	// serve these kinds.
+	BareKinds int
 }
 
 // ParseSpec reads "pods=100000,churn=1000" style specs. Keys: pods,
@@ -145,8 +167,8 @@ type Config struct {
 // ignore metadata requests), fail_full (a resource whose full lists and
 // watches fail), hold_full (a resource whose full lists and watches wait for
 // ReleaseFull), twin_kubeconfig (true: a second kubeconfig, see
-// TwinKubeconfig), churn, history, ttfb_ms, bytes_per_s,
-// link_bytes_per_s. Kinds not named default to sizes derived from pods;
+// TwinKubeconfig), bare_kinds (objects of each kind of BareKinds), churn,
+// history, ttfb_ms, bytes_per_s, link_bytes_per_s. Kinds not named default to sizes derived from pods;
 // Secrets default to none. Lists are gzip-compressed.
 func ParseSpec(spec string) (Config, error) {
 	cfg := Config{Count: map[string]int{}, Gzip: true}
@@ -176,7 +198,7 @@ func ParseSpec(spec string) (Config, error) {
 			continue
 		}
 		if key == "fail_full" || key == "hold_full" {
-			if !ok || !slices.ContainsFunc(kinds, func(k kindInfo) bool { return k.resource == val }) {
+			if !ok || !slices.ContainsFunc(kinds[:kindBare], func(k kindInfo) bool { return k.resource == val }) {
 				return Config{}, fmt.Errorf("fake cluster spec %q: want %s=<resource>", part, key)
 			}
 			if key == "fail_full" {
@@ -196,6 +218,8 @@ func ParseSpec(spec string) (Config, error) {
 			cfg.Namespaces = n
 		case "churn":
 			cfg.Churn = n
+		case "bare_kinds":
+			cfg.BareKinds = n
 		case "history":
 			cfg.History = n
 		case "ttfb_ms":
@@ -254,7 +278,7 @@ func (c Config) Twin() Config {
 
 func (c Config) String() string {
 	var parts []string
-	for _, k := range kinds {
+	for _, k := range kinds[:kindBare] {
 		parts = append(parts, fmt.Sprintf("%s=%d", k.resource, c.count(k.gvr)))
 	}
 	if c.HelmSecrets > 0 {
@@ -272,6 +296,9 @@ func (c Config) String() string {
 	if c.HoldFull != "" {
 		parts = append(parts, "hold_full="+c.HoldFull)
 	}
+	if c.BareKinds > 0 {
+		parts = append(parts, fmt.Sprintf("bare_kinds=%d", c.BareKinds))
+	}
 	parts = append(parts, fmt.Sprintf("churn=%d/s", c.Churn))
 	if c.TTFB > 0 {
 		parts = append(parts, fmt.Sprintf("ttfb_ms=%d", c.TTFB.Milliseconds()))
@@ -288,6 +315,9 @@ func (c Config) String() string {
 func (c Config) count(gvr string) int {
 	if gvr == GVRNamespaces {
 		return c.Namespaces
+	}
+	if k, ok := kindOf(gvr); ok && k >= kindBare {
+		return c.BareKinds
 	}
 	return c.Count[gvr]
 }
@@ -339,6 +369,8 @@ type Cluster struct {
 	stats sync.Map
 	// Bodies written with PUT, by kind and index (replace).
 	replaced map[[2]int]replacedObject
+	// made are the objects that a POST made, by madeKey.
+	made map[string][]byte
 	// Whether replaced holds anything, without mu.
 	replacing atomic.Bool
 	// Closed by ReleaseFull: the end of Config.HoldFull.
@@ -369,6 +401,7 @@ func New(cfg Config) *Cluster {
 		wake:       make(chan struct{}),
 		forbidden:  map[int]bool{},
 		replaced:   map[[2]int]replacedObject{},
+		made:       map[string][]byte{},
 		released:   make(chan struct{}),
 	}
 	c.rv = 1000
@@ -436,7 +469,7 @@ func (c *Cluster) objectAt(kind, i int) object {
 
 func (c *Cluster) mutate(gvr string, i int, fn func(k int, e *entry) watch.EventType) error {
 	k, ok := kindOf(gvr)
-	if !ok {
+	if !ok || !c.serves(k) {
 		return fmt.Errorf("synthetic: unknown kind %s", gvr)
 	}
 	c.mu.Lock()
@@ -516,6 +549,38 @@ func (c *Cluster) replacement(o object) ([]byte, bool) {
 	defer c.mu.Unlock()
 	r, ok := c.replaced[[2]int{o.kind, o.index}]
 	return r.body, ok && r.rv == o.rv
+}
+
+// create stores body as an object of its own, as a POST does: GET by name returns
+// it. Lists and watches have the generated objects only.
+func (c *Cluster) create(kind int, namespace string, body map[string]any, dryRun bool) (map[string]any, error) {
+	meta, _ := body["metadata"].(map[string]any)
+	name, _ := meta["name"].(string)
+	if name == "" {
+		return nil, apierrors.NewBadRequest("metadata.name is missing")
+	}
+	key := madeKey(kind, namespace, name)
+	if _, exists := c.get(kind, namespace, name); exists || c.madeObject(key) != nil {
+		return nil, apierrors.NewAlreadyExists(schemaGR(kinds[kind].resource), name)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	meta["uid"] = "made-" + key
+	meta["resourceVersion"] = strconv.FormatUint(c.rv, 10)
+	if !dryRun {
+		c.made[key], _ = json.Marshal(body)
+	}
+	return body, nil
+}
+
+func madeKey(kind int, namespace, name string) string {
+	return strconv.Itoa(kind) + "/" + namespace + "/" + name
+}
+
+func (c *Cluster) madeObject(key string) []byte {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.made[key]
 }
 
 // Delete deletes object i of gvr; watches see it.
@@ -704,7 +769,7 @@ type query struct {
 
 func (c *Cluster) newQuery(gvr, namespace, fieldSelector string) (query, error) {
 	k, ok := kindOf(gvr)
-	if !ok {
+	if !ok || !c.serves(k) {
 		return query{}, fmt.Errorf("synthetic: unknown kind %s", gvr)
 	}
 	sel, err := parseSelector(k, fieldSelector)
@@ -873,8 +938,10 @@ func (c *Cluster) render(b []byte, o object, meta bool, ct *counter) []byte {
 		return c.renderNode(b, o, meta)
 	case kindSecrets:
 		return c.renderSecret(b, o, meta, ct)
-	default:
+	case kindNamespaces:
 		return c.renderNamespace(b, o, meta)
+	default:
+		return c.renderBare(b, o, meta)
 	}
 }
 
@@ -948,10 +1015,10 @@ func (c *Cluster) churn(ctx context.Context) {
 	}
 }
 
-// GVRs lists the kinds a Cluster serves.
+// GVRs lists the kinds a Cluster serves, but for the bare ones.
 func GVRs() []string {
-	out := make([]string, len(kinds))
-	for i, k := range kinds {
+	out := make([]string, kindBare)
+	for i, k := range kinds[:kindBare] {
 		out[i] = k.gvr
 	}
 	return slices.Clip(out)

@@ -689,11 +689,16 @@ over 3.6), `internal/realtime/panels.go`, `internal/realtime/session/panels.go`,
   `realtimetest.Panels`, a scripted provider that shares panels as the
   manager does.
 - **Client.** `PanelHandle.setHost` and `PanelStore.setHost` send
-  `UpdatePanelHost`; a reconnect opens the panel with the newest inputs.
+  `UpdatePanelHost`; a reconnect opens the panel with the newest inputs. A
+  state that is `LOADING` without a model leaves the store's model as it is, so
+  a form is not thrown away with what was typed.
+- **Forms** (T27, feature `panel_input`): `UpdatePanelInput` (client 21)
+  `{panel_id, form, input_rev, values_json, more}`, described in 4.8.5. The
+  answer's revision is `inputRev` in the form of the model and not a field of
+  `PanelState`, because a panel may hold several forms; so field 6 of it and
+  field 9 of `OpenPanel` are not used.
 - **Reserved.** Client 20 `SetPanelWindow` and server 16 `PanelRows` (T14),
-  client 21 `UpdatePanelInput`, `OpenPanel` field 9 (a dialog's input
-  across a reconnect) and `PanelState` field 6 `input_rev` (T27), server 17
-  `PanelActionResult`, only if an action's outcome must reach the window
+  server 17 `PanelActionResult`, only if an action's outcome must reach the window
   rather than RunAction's caller (T15, T19).
 - **Trust.** The frontend store parses `model_json` with `JSON.parse` into
   plain data and checks it names its model version, slot and template; a
@@ -783,7 +788,8 @@ and spec example are goldens in `testdata/ui-conformance/models/`
   out until it is known. Its row and bulk actions and its `onRowClick` come
   without the `when`, `disabledWhen`, effect and confirmation that read the
   row or `total`: RunAction resolves those. Column defaults: id from the label, align by value type,
-  width `auto`; `defaultSort` is the first column.
+  width `auto`; `defaultSort` is the first column of a view table, and none for
+  `rows`, which stand in the order of their list.
 - **Containers.** Only the selected tab (`Bindings.Tabs[k]`, else the first
   visible) is evaluated; the others are `pending` without blocks. An
   `include` is a `group` node holding the fragment's blocks, with `params`
@@ -798,9 +804,9 @@ and spec example are goldens in `testdata/ui-conformance/models/`
   until T25. Host blocks carry their target (default the panel's object)
   and options; their data is T24's. Forms carry inputs with their values
   (given values, else `default` evaluated), `when`, `required`,
-  `disabledWhen`, options, constraints with the defaults of 4.8.2 and a
-  resource picker's query; `validate` and field errors are T27's, flows
-  (the step index) T29's. Actions carry what the renderer performs (open,
+  `disabledWhen`, options, constraints with the defaults of 4.8.2, a
+  resource picker's query and what is wrong with them (4.8.5); flows
+  carry every step that is shown (4.9.1). Actions carry what the renderer performs (open,
   navigate, copy, external, refresh, dialog, openPanel) and never an
   effect; read-only mode disables a mutating action before `disabledWhen`;
   `delete` confirms with "Delete <name>?" by default.
@@ -1188,7 +1194,7 @@ hard, NodePool usage against limits, HPA replicas.
 | Field | Type | Default |
 |---|---|---|
 | `meter` | `{value: CEL, max: CEL, min?: CEL}`; numbers or quantities | required |
-| `thresholds` | list of `{at: fraction, tone}` | `[{at: 0.7, tone: warn}, {at: 0.9, tone: error}]`, as `ResourceQuotaPanel` |
+| `thresholds` | list of `{at: fraction, tone}` | `[{at: 0.7, tone: warn}, {at: 0.9, tone: error}]`; with `[]` the bar keeps its own `tone` |
 | `markers` | list of `{at: CEL value, label: text}` | none; for requests, desired replicas |
 | `label` | text | `"<value> / <max>"` formatted by `unit` |
 | `unit` | as `quantity.unit` | `auto` |
@@ -1612,7 +1618,7 @@ A table has exactly one source:
 | `title` | text; `total` bound | none |
 | `footer` | text; `total` bound | none |
 | `empty` | text or `emptyState` | "Nothing to show" |
-| `defaultSort` | `{column: id, desc: bool}` | the first column |
+| `defaultSort` | `{column: id, desc: bool}` | views: the first column. `rows`: none, the order of the list |
 | `search` | bool | `true` for view and paged sources |
 | `select` | `none`, `single`, `multi` | `none` |
 | `rowKey` | `CEL` | `metadata.uid` for views, else `index` |
@@ -1963,6 +1969,7 @@ the owner chain, finalizers. Only `self` is allowed.
 | `submit` | action (`patch`, `apply`, `command` or `saveSettings`) | required unless `live` |
 | `submitLabel` | text | "Apply" |
 | `live` | bool | `false`. A live form has no submit; its values are bound as `input.<id>` for the other blocks of the panel. Use it for a "Warnings only" toggle or a version selector |
+| `validate` | list of `{rule: CEL<bool>, message: text}` over several inputs; asked once every input is in order | none |
 | `layout` | `stack`, `grid` | `stack` |
 
 **How values flow:**
@@ -1978,8 +1985,8 @@ the owner chain, finalizers. Only `self` is allowed.
 3. **On submit.** The host validates everything again (it does not trust
    the client) and runs the action. The action's `fieldErrors` map back to
    the inputs.
-4. **Hidden inputs.** An input that becomes hidden is dropped from the
-   submitted values.
+4. **Hidden and disabled inputs.** An input that becomes hidden is dropped from
+   the submitted values. A disabled one counts as its `default`.
 
 **Fields on every input:**
 
@@ -1994,7 +2001,7 @@ the owner chain, finalizers. Only `self` is allowed.
 | `when` | `CEL<bool>` | `true` |
 | `disabledWhen`, `disabledReason` | `CEL<bool>`, text | none |
 | `validate` | list of `{rule: CEL<bool>, message: text}` reading `input` and `self` | none |
-| `sensitive` | bool | `false`; masked, and never logged or kept in session state |
+| `sensitive` | bool | `false`; masked, never logged, never sent back and shown nowhere (4.8.5). Its `default` is not used |
 
 **Accessibility, for every input:** a visible label tied to the control,
 `help` as its description, and `aria-invalid` plus the error text when
@@ -2066,7 +2073,9 @@ what is wrong with it, never what is in it, nor the caret, the focus or an
 open menu.
 
 1. **First value.** A field takes its value from the first model that resolves
-   it and never again. An untouched value goes back to the host exactly as it
+   it and never again. A field that the host disables shows the value of the
+   model instead, its default, because that is what counts; the user's is back
+   when it is enabled again. On a read-only cluster what was typed stays in view. An untouched value goes back to the host exactly as it
    came (`"1e3"` stays `"1e3"`). If the object changes underneath, the form
    still shows, and submits, what the user saw.
 2. **Hidden.** A field that `when` hides leaves the submitted values. Its text
@@ -2086,7 +2095,8 @@ open menu.
    `sensitive` input needs; it holds for all.
 
 **Telling the host.** One function, `FormHost.send({form, rev, values})`,
-which T27 maps to `UpdatePanelInput`. It is called 300 ms after the last
+which `panelForms(store)` (`panel-host.ts`) maps to `UpdatePanelInput`. It is
+called 300 ms after the last
 keystroke and at once for a choice, a toggle or a row; one call carries all
 values.
 
@@ -2103,7 +2113,8 @@ values.
   text and an empty single choice are `""`, then `[]`, `{}` and `false`. The
   host must not put the `default` in place of a `null`.
 - After the panel was opened again (a reconnect), the host calls `resend`,
-  registered through `FormHost.onreopen`.
+  registered through `FormHost.onreopen`. `FormHost.closed` tells that the form is
+  not drawn any more.
 - `send` may throw when the values are too large for a message. The form goes
   on with the renderer's checks, and the submit checks everything.
 
@@ -2159,6 +2170,122 @@ and as each control's description.
 are below 4.5:1 in the app's theme. Inputs mix them darker or lighter; the
 tokens themselves are the owner's call (4.13, 4).
 
+#### 4.8.5 Host evaluation (T27, as built)
+
+Code: `internal/plugin/ui/eval_forms.go` (which values count, the rules) and
+`eval_inputs.go` (the types and their checks), `gatedPanel.SetInput`
+(`internal/server/panels.go`), `handle.SetInput` (`panel/manager.go`),
+`PanelHandle.setInput` (`client.ts`), `panelForms` and `FormBlock.svelte`
+(`inputs/`). End to end over a Session and in process: `TestFormEndToEnd`; the
+web's half: `panel-host.svelte.test.ts`. Models: the `scaler` set (14.5).
+
+**The way of a value.**
+
+- An update holds what changed since the last one, by input id. The window
+  counts updates per form; the form of the model that answers one has its count
+  as `inputRev`, 0 before any. Every update is answered so, also when nothing
+  else changed, unless a later one overtakes it. While there is nothing to
+  evaluate over (no object yet, a switched-off template) there is no answer; it
+  comes with the next model.
+- The gate reads each value by the declared type (below), completes the update
+  with what it has, and gives the manager the whole form. It keeps that for as
+  long as the panel is open: a plugin that is loaded anew gets it again, as far as
+  its new form has the input with that type.
+- **Large values travel in parts** on the same Session (`more`), and only when they
+  changed: a file goes up once, not with every keystroke beside it. A bound under
+  the message size (1 MiB) would refuse a file that the vocabulary allows (1 MiB,
+  1.4 as base64), or leave `when` and `validate` without it. An upload beside the
+  socket would need its own order against the keystrokes, its own authorisation
+  and an end of its own for a secret file, and a client in process has none. All
+  forms of a panel hold at most 8 MiB, which is what a submit takes, and those of
+  all panels 64 MiB; the panel that asks for more ends. The web stops at 7 MiB
+  before it sends, and the form goes on without answers.
+- The model gives the values back, for a form that is drawn anew, but no
+  sensitive one, none over 64 KiB, and none once half of the model is full: what
+  was typed never costs the form its fields. A `default` that does not fit is an
+  error of its field, not an empty field that would be submitted.
+- When the window closes the form (an update without values), the gate forgets
+  what the model does not give back.
+
+**Which values count.** The same for a keystroke and for the submit, a function
+of the values alone:
+
+1. Each value is read by its input's type. Text stays text, a whole number is an
+   int only where `integer` is, a list and a map hold only text (at most 10,000
+   entries), a picked object has the declared `gvr` and nothing but a name and a
+   namespace. A value of another type, or of no input, is as if it had not been
+   sent.
+2. An input with no value has its `default`; `null` is a value. Nothing at all is
+   `""`, `[]`, `{}`, `false`, or null for the types that have no empty value.
+3. `when` and `disabledWhen` are asked after those of the inputs they read. An input
+   that is hidden is null for everything else, a disabled one has its default. In
+   a circle the input written first sees what was sent, so nothing flips.
+
+**Checks**, the first that fails: `required`; the type's own constraints, `pattern`
+and `format`; the rules of `validate` in order. Then, if every input is in order,
+the form's own `validate`, whose messages are the form's `errors`.
+
+- `pattern` is not anchored, as `matches()` is not: write `^…$`.
+- Rules are not asked of a value that is null. They are asked of empty text and
+  empty lists: write `input.a == '' || …` for an optional one.
+- A rule that fails to run is a no, with the reason. One that reads something still
+  loading says nothing while the user types, and stops the submit.
+- A disabled input is not checked. A field in state pending or error stops the
+  submit.
+- YAML or JSON in a `code` input is not parsed, and its `schema` only helps the
+  editor. A picked object is not looked up.
+- All of it is paid for from the panel's budget; a rule may cost 1,000,000, so that
+  it can look through a file. A form that is too expensive for what one window typed
+  says so there, and does not switch the template off for the others (5.6).
+- Two forms of one id in a panel (a form in a `repeat`, a fragment included twice)
+  are refused: the second is an error.
+
+**The submit.** `ui.ResolveAction`, with the submitted values as `Bindings.Input`,
+gives `ResolvedAction.Form`: `Fields` and `Errors`, which RunAction must answer
+with instead of running anything unless `Form.OK()`, and `Values`, those that count,
+for `saveSettings` and a command's arguments. RunAction refuses it as `input`, with
+`field_errors` by input id and the form's own errors as its message, and checks it
+again when the user confirms. It is checked over the newest inputs, so a value that
+was wrong when the form was drawn may be right by now, and the other way round. It is the evaluation that made the
+`Effect`, so nothing can be sent that was not checked. A value of another type is an
+error there, and so is a field that the user was not shown. `Form` is nil for
+every other action.
+
+**Sensitive inputs.** The value is in the memory of the gate and the manager while
+the form is open, and nowhere else.
+
+- The model does not have it, nor do the states that are remembered for actions.
+- What a template shows cannot either: every expression reads `•••` in its place,
+  but for `when`, `disabledWhen`, `required` and the `rule` of a `validate`, which
+  give a yes or a no, and the `patch`, `apply` and `args` that are sent.
+- klados shows nothing of what is sent. It finds where the value went by evaluating
+  the body once more over `•••`: what differs is hidden in the preview, the undo's
+  included, and in the `result` that `onSuccess` reads, and is `*` in the log's
+  paths. Then a policy's own text is not shown either. The name or namespace of an
+  object to apply may not come from a sensitive input: names are shown everywhere.
+- An error of an expression that reads one does not quote it. Refusals of the
+  Session and the gate name no value, and no log line has one.
+
+**Live forms.** Their values, defaults included, are bound before the rest of the
+panel is evaluated. Where `let` reads them and they read `let`, a form sees what
+`let` makes of the values as they were sent.
+
+**What happens meanwhile.** Typing needs no cluster: during an outage the panel is
+`STALE` and still answers. When the object changes, the options and checks follow
+and the values stay; when it is gone the last model stays, with the error; another
+object of the name gets what was typed too, and RunAction refuses a click that was
+meant for the first. When the cluster turns read-only the form is, with
+everything in it. Two things take the form off the screen until there is a model
+again: a refusal (403), and a plugin that is loaded anew while the object is gone.
+Then it comes back with what the model gives back.
+
+**Cost** (`BenchmarkTyping`: a pod tab as in 14.2.4 and a form of ten inputs with
+three rules, `GOMAXPROCS=3`, load average 13 to 22): a keystroke costs 0.16 to 0.18
+ms of CPU, 0.48 with one window alone; the answer is there after 0.4 ms, and after
+17 ms when 100 windows send one at the same moment. 100 people who never stop
+typing send 330 a second, so 5% of a core. An object's change costs 100 windows
+with a form 19 ms of CPU and 14 ms p50, 10 of them 3.2 and 2.3.
+
 ### 4.9 Dialogs and flows
 
 `dialogs` in a template defines named dialogs that actions open.
@@ -2168,10 +2295,10 @@ tokens themselves are the owner's call (4.13, 4).
 | `title` | text | required |
 | `size` | `s`, `m`, `l` | `m` |
 | `blocks` | blocks | none |
-| `form` | a form (4.8.1) | none |
+| `form` | a form (4.8.1) of `inputs`, `layout` and `validate` | none |
 | `steps` | list of `{id, title: text, inputs, blocks?, when?, validate?}`, at most 8 | none; a multi-step flow |
 | `submit` | action | required with `form` or `steps` |
-| `submitLabel`, `cancelLabel` | text | "Apply", "Cancel" |
+| `submitLabel`, `cancelLabel` | text | "Apply"; "Cancel", or "Close" without a `submit` |
 
 - **Steps.** Values persist across steps. Next validates the current step
   on the host. Back never loses values. Cancel discards everything, after a
@@ -2188,6 +2315,86 @@ tokens themselves are the owner's call (4.13, 4).
   a translucent backdrop. The spike used `Float` and said go-gui has no
   stacking layout, but v0.101.0 ships `gui.Stack` (`gui/view_stack.go`).
   Whether a translucent layer dims the page is not checked.
+
+#### 4.9.1 Dialogs as built (T29)
+
+Code: `ev.dialog` and `formRun.shows` (`internal/plugin/ui`), `dialog/` in
+`frontend/src/lib/plugins/ui` (`DialogState` is what an open dialog knows,
+`DialogView.svelte` draws it) and `PluginDialog.svelte`, `open-dialog.ts` in
+`frontend/src/lib/plugins/panels`. In a browser: the last checks of the `plugins`
+group.
+
+**A panel of its own**, `<template>#<dialog>`, with its own inputs and the action's
+`params`, for the object of the panel it was opened from. That panel goes on below it.
+The `dialog` action is the window's to perform (`perform` has `dialog` and `params`
+when the server is asked: when the action has a `confirm`, or belongs to a view
+table's row, whose `params` read the row). From a row the dialog is still about the
+panel's object; the row comes in `params`, and a `target` made of them is confirmed.
+
+**Evaluation.**
+
+- All steps are one form. The inputs of a step whose `when` is false count as hidden
+  ones: null for everything else, and not checked. The model leaves such a step out. A
+  step's `when` is asked after those of the inputs it reads; in a circle what was sent
+  decides, as for inputs. Input ids are unique across the steps.
+- `validate` of a step or of the dialog's form is asked once the inputs beside it are in
+  order, and gives `steps[].errors` or `errors`. The submit asks all of it (`input`,
+  4.8.5); a rule about several steps belongs in the last.
+- A summary is a step with `inputs: []` and blocks that read `input`. A sensitive value
+  reads `•••` in it.
+- Every model has all steps that are not skipped. **Which one is shown only the renderer
+  knows**: the host has no use for it.
+
+**Next** shows what the renderer finds wrong in the step, sends what was typed, and waits
+for the model that answers it (`inputRev`). It goes on when that has no error of the
+step's inputs and no `errors`. A form too large to be sent goes on without an answer:
+the submit checks it. Back stops the waiting, and keeps everything. When the step shown
+goes away, the one in its place is shown.
+
+**Submit** sends the values of the steps shown. `refused` with `field_errors` shows them at
+the fields and goes to the first step that has one; any other refusal stands above the
+buttons. A question comes on top, and a no leads back to the dialog as it was. `ok` and
+`sent` close it, `onSuccess.stay` keeps it open with the toast's words in it, and
+nothing to lose. `uncertain` stays, says so, and does not offer to repeat it. An action
+in the dialog's blocks closes it only with `onSuccess.close`.
+
+**Closing** asks when something was typed since it was opened or saved. While the submit
+runs, closing hides it: the panel stays open until the answer, and a refusal is told in a
+toast. One dialog is open at a time: an action in it that opens another, and anything that
+leads elsewhere (an object, a list, a log), closes it first.
+
+**An open dialog** belongs to no part of the page, so it outlives the panel, menu or plugin
+it came from:
+
+| Meanwhile | What was typed | Can be sent |
+|---|---|---|
+| Another object gets the name | stays, with the dialog as it was drawn for the first | never: the request has the UID that the action was clicked for, and RunAction refuses any other (`object`) |
+| The object is deleted | stays | no, with the reason; nor when another takes its name |
+| The cluster is down | stays, and Next works | RunAction refuses it (`unavailable`) |
+| Read-only comes on | stays, read-only | no; again when it goes off |
+| The plugin is loaded anew | stays, also in the server's gate, as far as the new form has the inputs | yes |
+| The plugin, its template or the dialog goes | stays to be read and copied | no; "Try again" opens it anew |
+| The template's `when` turns false | stays | no, until it is true |
+| The user may not read the object any more | is kept but not shown | no |
+| The connection to klados breaks | stays, and is sent again | when it is back |
+| The page is left | stays if something was typed, else the dialog closes | yes |
+
+**What a renderer has to do** (the native client: N4.10):
+
+1. Open the panel `<template>#<dialog>` with `params` and the target of the panel that the
+   action was in, and note that panel's `target_uid`. Every request of the dialog has
+   this UID, never that of its newest state; a state with another one is not drawn.
+2. Send its inputs as those of form `""`, and keep the drafts itself, over a state
+   without a model as well.
+3. Keep which step is shown by its id, and Next as above.
+4. Draw the model's `dialog`: title, the steps with the one shown (`aria-current="step"`),
+   `blocks`, the step's `blocks`, its inputs, the errors, Cancel, Back, and Next or the
+   submit. The step stands in a group named "Step 2 of 3: Settings". The focus goes to its
+   first input, or to the group.
+5. Keep the panel open until the submit is answered, and ask before typed values are lost.
+6. The window is over the app's panels and under the question of 4.10.5. Above the title
+   it says "Plugin <name>" in klados' words: the rest of it is the plugin's, which may
+   call it anything.
 
 ### 4.10 Actions
 
@@ -2271,9 +2478,9 @@ saw), audit, and offer undo. What a plugin may not write is in 4.10.6.
 
   | Status | Shown as |
   |---|---|
-  | `ok` | `onSuccess`. Of what changed the cluster the toast begins with klados' words: "Changed web (pods). The plugin says: Refreshed" |
+  | `ok` | `onSuccess`. The toast begins with what klados saw, in its own words, and the plugin's stand apart: "Changed web (pods). The plugin says: Refreshed"; also after `copy`, or with nothing before them |
   | `error` | An error toast, or field errors on a form |
-  | `sent` | "<label>: sent": a command was started, and nothing will tell how it ended |
+  | `sent` | A command that does not say how it went. The toast has what klados saw it change, if anything: "Deleted db (pods). The plugin does not say how it went" |
   | `refused` | A warning toast that names the refusal ("Read-only mode is on for prod"; "Not permitted: patch on kustomizations"). Nothing happened. The refusals `object`, `changed`, `gone`, `disabled`, `revision` and `reloaded` mean that the view is out of date: it is already updating. `evaluation` means that the template failed or took too long, which nothing will change by itself |
   | `uncertain` | An error toast that says it may still take effect; never offered as "try again" |
 
@@ -2344,7 +2551,8 @@ model.
    let through, and the manifest declares the verb on it (`permission`);
 8. the object is the one shown, by UID (`object`), and the action is offered,
    can be evaluated (`evaluation`), is enabled (`disabled`) and the same
-   (`changed`). For an action that changes something the object is read from
+   (`changed`), and the form it submits is in order (`input`, before `changed`).
+   For an action that changes something the object is read from
    the cluster first, and the effect is computed from that; so is another
    target, and the object of an `apply`, which may not exist yet (`create` is
    refused when it does);
@@ -2440,18 +2648,28 @@ that an answer is `uncertain`, and the id never runs it again, when:
 - the cluster turned unavailable while it ran, unless the effect is `oneWrite`:
   the last call it makes is its only write, so if the gate kept a call back,
   nothing was sent. A plugin's command is not: its code goes on, whatever became
-  of the cluster, so an early answer never says that nothing happened.
+  of the cluster. klados knows what it sent (6.2), so an early answer is `uncertain`
+  if the answer to a write is missing, and else an `error`, which does not run again
+  either. What it has not sent by then it never does.
 
 An effect says that it did nothing with an `*ActionRefusal`. Everything else is
 `error`: the cluster or the plugin refused it. No write is sent twice, not even by
 client-go, which repeats what is answered with a `Retry-After`: the connection
 lets it do so only after a 429, which comes before the work.
 
-**Commands** run through `plugin_command`, which tells the guest its cluster and
-nothing else. So a command with a target, arguments or form values is
-refused as `unsupported` until T18: dropping them would do something else
+**Commands** run through `plugin_action`, with their target, arguments and form
+values; 6.2 has what their answers mean. A module that has only `plugin_command` can
+be told its cluster and nothing else. So a command of it with a target, arguments
+or form values is refused as `unsupported`: dropping them would do something else
 than was shown. In a slot that is about an object every command has a target.
-The answer is `sent`, and `onSuccess` is not used.
+A command with `mutates: true` always asks (check 10), whatever the template says, for
+its code may change more than the object it is shown for: "Runs the plugin's own code,
+which may change all that the plugin has permission for: pods (create, patch, delete),
+deployments.apps (patch)." The kinds and verbs are the manifest's, what it may delete
+first, at most 12 kinds and the number of the others. With `mutates: false` the text,
+of a template that asks, is "Runs the plugin's own code. While it runs, klados refuses
+every change that it tries."
+Without them its answer is `sent`, and `onSuccess` is not used.
 
 **The log** has one line at INFO for each action that the server does, refused
 ones and questions included (DEBUG for those the frontend performs): client,
@@ -2502,10 +2720,8 @@ their preconditions:
 - it changes only the object with the call's `targetUID`, and where the call
   `creates`, none that got the name meanwhile.
 
-**Where the rest goes.** T18 replaces `runCommand` and drops `commandLimits`; `mutates` goes on to the plugin
-host, which refuses the writes. T29 gives dialog a `run`. T24, T26
-and T32 have openPanel, download and saveSettings. A form's constraints are
-checked by its renderer only until T27, which belongs between 8 and 9. Bulk
+**Where the rest goes.** T24, T26 and T32 have openPanel, download and
+saveSettings. Bulk
 actions are `unsupported`: they need a list of rows in the request (field 5 is
 kept for it) and one question for all of them.
 
@@ -2866,11 +3082,19 @@ spec left a choice, or the renderer differs:
 3. **Questions** come from the server only; the model's `confirm` just sends an
    action to it that would otherwise need no server.
    A question has an id, and a yes is good for that id: when the server asks
-   another, the user is asked again. The dialog has the plugin's words as its
-   title and text, and in a box of its own what klados will do, from the
-   host's fields. The danger style follows the host, not the template's
-   `intent`. The focus starts in the field to type in, else on Cancel for a
+   another, the user is asked again. The danger style follows the host, not the
+   template's `intent`. The focus starts in the field to type in, else on Cancel for a
    danger and on the button otherwise.
+   What stands in it, in this order, with the same words as in the native client:
+   - the title in klados' words, "Delete Kustomization flux-system/apps?" (Create,
+     Change, or "Let the plugin x do this?" for a command);
+   - "What klados will do": change, object, cluster, plugin;
+   - the preview (4.10.6), at once for `show`, behind a button for `offer`: what it is
+     worth ("The cluster checked this. What changes:"), then each path with what goes
+     (−) and what comes (+), "(hidden)" for values that are not shown, and how many
+     changes are left out; or the new object. Nothing waits for it;
+   - "The plugin says": its title, its text, and what it calls the action;
+   - the field to type in, and the buttons Cancel and klados' word for a yes.
 4. **Once.** A control that runs is busy, keeps its focus and takes no click;
    the same action of another row does. When no answer comes, the same request
    is sent again after 1 and 3 seconds, which runs nothing twice; then the
@@ -2883,9 +3107,11 @@ spec left a choice, or the renderer differs:
    where its reason stands under its label.
 7. When an update removes the focused button or row, what stands in its place
    gets the focus.
-8. **Not there yet:** bulk actions are sent with their `rows`, which the
-   protocol has no field for, so there is no progress and no cancel; undo and
-   the preview have no message. No message tells the host which rows are open
+8. **Undo** is in the toast for as long as the answer says. It is a click of its own,
+   and its question stands beside every panel, because the one it came from may be
+   closed by then.
+9. **Not there yet:** bulk actions are sent with their `rows`, which the
+   protocol has no field for, so there is no progress and no cancel. No message tells the host which rows are open
    (`onexpandrows`) or a view table's `total`.
 
 ### 4.17 Slots in the web app (T30)
@@ -2920,15 +3146,16 @@ The browser checks of the `plugins` group run all five slots with
    of it the parts of menus and dialogs that both use. A minimised window hides
    its panels.
 6. **What klados does** for `open`, `navigate`, `external` and `openPanel` is in
-   `handlers.ts`. `dialog` (T29), pages (T31) and port-forwards say that they are
-   not there yet. A list opened with a `labelSelector` gets it as a search, which
+   `handlers.ts`, a dialog's window in `PluginDialog.svelte` (4.9.1). Pages (T31) and
+   port-forwards say that they are not there yet. A list opened with a `labelSelector` gets it as a search, which
    has `=` and `!=` but no sets.
 
 **One by one**
 
 1. **`detailTab`** opens when it is first shown and stays, hidden, until the page
    closes. One that `depends` is evaluated all that time, also behind another
-   tab: nothing else could tell when its tab has to come or go.
+   tab: nothing else could tell when its tab has to come or go. klados' own
+   (`docs/BUILTIN_PANELS.md`) open with the page, to be there at the first click.
 2. **`overviewField`** is a panel of its own for each field, opened together. Its
    cell stands there with its label from the start; only one whose `when` is
    false gives it up, once.
@@ -3299,7 +3526,7 @@ The Wasm side computes data and performs commands. It never draws.
 |---|---|---|
 | `name` | identifier | required |
 | `timeout` | duration, at most 2 s | 250 ms, like enrich |
-| `dependsOn` | `none`, `object` | `none`. With `object`, a change to the target object makes the result stale |
+| `dependsOn` | `none`, `object` | `none`. With `object`, the function is told the target object, and a change to it makes the result stale |
 | `refresh` | duration ≥ 10 s | none |
 
 **ABI.** This adds one optional export, `plugin_data(ptr, len) -> u64`,
@@ -3308,16 +3535,18 @@ stays 2.
 
 ```
 request:  {"fn": "clusterHealth", "context": "<id>", "contextName": "prod",
-           "target": {"gvr": …, "namespace": …, "name": …, "uid": …, "resourceVersion": …},   // per-object slots
+           "target": {"gvr": …, "namespace": …, "name": …, "uid": …, "resourceVersion": …},   // dependsOn: object, else null
            "args": {...}, "settings": {...}}
 response: {"data": <any JSON>}  or  {"error": "message"}
 ```
 
 - **Result size:** at most 256 KiB. Larger results are a soft failure
   (breaker rules as for enrich).
-- **Cache key:** (plugin, fn, context, target `uid@resourceVersion` when
+- **Cache key:** (plugin, fn, context, target `uid` when
   `dependsOn: object`, canonical args). The result is shared by every
-  panel, window and serve client with that key.
+  panel, window and serve client with that key. All that the function is told is
+  in it, so no panel gets what was computed for another object: a function
+  without `dependsOn: object` is told no target.
 - **Computed only while a panel needs it.** Evaluation is lazy, and the
   cache entry is dropped 60 s after the last panel using it closes.
 - **Invalidation:**
@@ -3334,14 +3563,54 @@ response: {"data": <any JSON>}  or  {"error": "message"}
 - **Failure:** the blocks that read it show their error state with the
   message and the plugin's name. The last good result stays, marked stale.
   Timeouts and traps degrade the plugin as today.
-- **Permissions:** a data function calls the host API under the plugin's
-  permissions, as enrichers do. Showing its result needs no permission.
+- **Permissions:** a data function reads through the host API under the plugin's
+  permissions, as enrichers do. It writes nothing: nobody clicked. Showing its
+  result needs no permission.
+
+**As built (T17).** `internal/plugin/datafn.go` (`DataFunctions`), one for all
+plugins; the panel manager follows it (`ui/panel/functions.go`) as it follows an
+object: a change only pokes the panel, and no panel waits for a guest.
+
+| Bound, for one plugin | | Past it |
+|---|---|---|
+| Time of a call | `timeout`, at most 2 s; its calls of the cluster end at three quarters of it | the guest is stopped, which degrades the plugin; a slow cluster is only an error of the function |
+| Calls at a time | 1 | the others wait; the one that is due the longest is next |
+| Calls | 10 a second, and it rests after each for as long as that took | they wait. When one has waited 15 s, the plugin's page says so |
+| Result | 256 KiB of JSON | the function's error; five within a minute degrade the plugin, as malformed answers do |
+| Arguments | 64 KiB of JSON | the source's error; it is not called |
+| Results | 512, and 32 MiB in memory | what nobody reads makes room, the oldest first; then the new one is an error |
+| `ui.invalidate` | applied 250 ms after the first; 64 different ones until then | everything of the plugin counts as out of date |
+
+- **Computed while a window shows a panel that reads it.** Hidden panels cost
+  nothing, also with `refresh`. A result is kept for 60 s after the last panel, but
+  not one that a panel of a Secret or a ConfigMap read, also when the function was not
+  told of the object but given something of it as an argument.
+- **Computed anew** also when the cluster is back after an outage, and after a
+  failure: after 10 s, then after twice as long each time, 5 minutes at most.
+  What a function read with `k8s.list` is not followed: a plugin that wants
+  its result to follow the cluster watches it, and calls `ui.invalidate`.
+- **`ui.invalidate` within a data function is refused**, and so is a change of the
+  plugin's settings (`settings.set`, or the storage key `settings`), or it would run for
+  good.
+- **While there is no newer result** the last one stays. After 2 s its values are
+  marked stale and the panel is `STALE` with the reason: that it is being computed, or
+  the function's message. Without any result the block is pending, or an error that
+  names the plugin. Equal results change nothing on a panel.
+- **A plugin that was stopped** ends its panels with the reason, like any plugin
+  that does not run. A reload begins with no results; the panels go on pending
+  until the new module has computed them.
+- **The first failure** of each function, and that a plugin wants more calls than it
+  gets, are on its page and in the log, without what the function said, which may quote
+  an object. The time and size of every call are in the
+  log at DEBUG.
+- **A module without `plugin_data`** loads as before. Its sources are unavailable,
+  and say that it must be rebuilt.
 
 **Go SDK:**
 
 ```go
 sdk.RegisterData("clusterHealth", func(req sdk.DataRequest) (any, error) {
-    nodes, err := sdk.K8s.List(req.Context, "core.v1.nodes", "")
+    nodes, err := sdk.K8s.List("core.v1.nodes", "")   // of the panel's cluster
     if err != nil { return nil, err }
     return summarise(nodes), nil       // {ready, total, taintKeys: [{key, effects, count}]}
 })
@@ -3359,7 +3628,7 @@ request:  {"id": "renew", "invocationId": "a1b2…", "context": "<id>", "context
            "target": {"gvr", "namespace", "name", "uid", "resourceVersion"},
            "args": {...}, "input": {...form values...}, "settings": {...},
            "operation": {"id": "...", "step": 3, "cancel": false}}           // operations only, 6.3
-response: {"status": "ok" | "error" | "running",
+response: {"status": "ok" | "error" | "sent" | "running",
            "message": "...", "fieldErrors": {"inputId": "..."},
            "data": <≤ 64 KiB, bound as `result` in onSuccess>,
            "refresh": ["clusterHealth"],
@@ -3402,12 +3671,90 @@ sets the final status itself:
 
 **Deadline:** 10 s per call, as today.
 
+**As built (T18).** `internal/plugin/action.go` runs the command,
+`internal/services/plugin_writes.go` has its writes and what they come to. RunAction
+does all the rest, as for any effect (4.10.5).
+
+- **The target** is resolved, checked and held as that of any action: its UID is
+  the one the user saw. Every `k8s.update`, `k8s.delete` and `k8s.patch` that names
+  it, in whatever version of its kind, goes out with that UID, so it never changes
+  another object of the name. A shell cannot be held to a UID: the pod is looked at
+  just before. A target that is not the view's object or row needs `get` on its kind,
+  because the command is told that it exists.
+- **Every write is noted before it is sent**, whatever became of it: done, refused,
+  failed, or its answer lost. The result goes by that and not by what the guest says:
+
+  | What klados saw | Result |
+  |---|---|
+  | An answer was lost | `uncertain`: "Changed web (pods). No answer came to this, which may still take effect: deleting db (pods)" |
+  | The guest was stopped, or its answer is malformed or too large | `error`: "Changed web (pods). It ended early: …", or "…; nothing was changed" |
+  | Something was refused, nothing was changed | `refused` (`readOnly` or `permission`) |
+  | Something was refused, something was changed | `error`: "Changed web (pods). But this was refused: …" |
+  | The guest says `error` | `error`, "The plugin says: …", and its field errors |
+  | The guest says `ok` | `ok`. The toast begins with what klados saw: "Deleted db (pods); changed 5 deployments: a, b, c and 2 more. But this failed: … The plugin says: …", or "Nothing was changed. The plugin says: …" |
+  | The guest says `sent`, as the SDK does for a command of the palette (`OnCommand`) | `sent`, with what klados saw until then |
+
+  The verb, kind and name are those of the call that klados makes, not of anything else
+  in the guest's request. A label or a message is never in klados' own words, and a
+  label among them is quoted.
+
+- **`refused` only when nothing was changed**, unlike the table above: RunAction
+  promises that of it, and lets the same click run again.
+- **An outage or a caller who leaves** ends the calls of the guest, not the guest,
+  which would degrade the plugin. No write goes out after the answer, also not one that
+  was waiting for the cluster when the answer was given (`plugin.Writes.Close`, which
+  the cluster's gate asks last). With nothing
+  sent the result is `error`, "nothing was changed", and not `refused`: the guest did
+  run, and the same click must not run it twice. A call that gets no answer ends at
+  three quarters of the 10 s, so that the guest can still say so.
+- **A command that waited 10 s for its plugin** is `refused` (`busy`), and does not
+  run later.
+- **`mutates: false`** is refused by the host API and again by the cluster's gate
+  (`cluster.ReadsOnly`). It holds for the watches it starts and for the data
+  functions that it has called again. Nothing can tell what of the guest's memory
+  or which of its goroutines it left behind. So what comes by itself, an enricher or a
+  data function, only reads, and so do the watches that it starts ("k8s.delete refused:
+  an enricher only reads"; the log names the plugin and the call). What is left is a
+  handler of a lifecycle event, or of a watch from `plugin_init` or a mutating command:
+  it acts on what was left behind as it always could, held to read-only mode. That is
+  why the question says what klados refuses while the command runs, and no more.
+- **`data`** is an object of at most 64 KiB. In `onSuccess` it is `result`, as any
+  object is seen: without managed fields, a Secret's values or a `plugins` field.
+- **At most 1,000 writes** for one command; the next ones are refused.
+- **The names of `refresh`** are data functions, as in `ui.invalidate`: the plugin
+  does not know what a template calls its sources.
+- **`k8s.create`, `k8s.update`, `k8s.patch` and `k8s.delete`** send what a template's
+  action may send, the same way (4.10.6; one function, `limits`), under the field manager
+  `klados-plugin-<name>`. All but a create read the object just before, and change only
+  that one.
+  - *An update* is compared with the object as it is, and has the limits of the merge
+    patch between the two: what stays as it is may be sent back. It goes out with the
+    version it was compared with; with another `resourceVersion` it is refused, as by the
+    cluster. What it leaves out of the metadata stays, and so does the status, but labels,
+    annotations, finalizers and owners that are missing are removed, as by the API
+    server, so the last two must be there.
+  - *A create* sets no metadata but name, namespace, labels and annotations, and no
+    status.
+  - *A patch and an update* answer with the object only when the plugin may `get` it.
+- **A module without `plugin_action`** loads as before. Its commands run as those of
+  the palette, and one that has a target, arguments or form values is `unsupported`.
+- `running` is an `error` until T19.
+- `field_errors` is in the RPC's answer (`PluginRunActionResponse`); the `$api` facade does
+  not pass it on yet, which belongs with the forms (T29).
+
 **Audit.** Every invocation of a mutating action, host-performed or Wasm,
 is logged at INFO with:
 
 - plugin, action, target and context;
-- for patches, the changed paths;
+- for patches, the changed paths; for commands, what they sent, each with verb, kind,
+  namespace and name, and the number of each verb beyond the first 20;
 - the outcome.
+
+Besides, the host logs every write of a plugin (`plugin write`), also of the
+palette's commands and of watches.
+
+A command of the palette asks nothing. One that got no turn in 10 s did not run, and
+the user is told so.
 
 The plugin page keeps the last 100 entries as "Recent actions" (4.10.6).
 
@@ -3466,9 +3813,10 @@ ends the operation as `refused`.
   whatever the object says it is.
 - Change anything without a declared verb, or an object's owners, finalizers and
   other metadata than labels and annotations, or what kubectl applied last
-  (4.10.6). It cannot write to a read-only
+  (4.10.6). A plugin's Wasm code has the same limits, by whatever method (6.2). It cannot write to a read-only
   cluster in any way. It cannot write through a command that declared
-  `mutates: false`.
+  `mutates: false`, and not through one that declared `mutates: true` without a question
+  in klados' words (4.10.5).
 - Load anything from the network: no remote images, fonts or scripts. A
   link opens only on a click on it, never as what follows an action
   (`onSuccess.navigate`).
@@ -3546,6 +3894,7 @@ On top of the expression limits in 5.6:
 | Open panels per window | 32 (the oldest hidden ones are closed first) |
 | Views opened by templates, per window | 16 |
 | Lookups per panel | 32 objects |
+| Values in forms | 8 MiB per panel, 64 MiB for all windows; 10,000 entries of a list or map |
 | `lookupAll` items | 500 per source |
 | Data function calls per plugin | 10 per second (beyond that, calls are coalesced) |
 | Action invocations per plugin per window | 5 per second (not enforced yet; the same action again within 0.5 s is refused, 4.10.5) |
@@ -4858,14 +5207,11 @@ over a synthetic cluster, a Session and a client in process at once:
   costs one evaluation of the template, and nothing else: the arguments of the
   sources are evaluated once per change of the inputs, for all windows, and
   nothing is opened or closed. A model equal to the last one is no new state,
-  unless it answers another input: `PanelState.InputRev` names the input a state
-  is for, so every input gets one, or a later one's. An evaluation that was late
-  answers nothing until it was made.
+  and an answer to an input always is one, because the form in it has the input's
+  `inputRev` (4.8.5). An evaluation that was late answers nothing until it was
+  made.
   - *Chosen tabs* (T30) come in `PanelHost.tabs` and are such an addition: the
     state there is stays until the one for them.
-  - *What T27 adds:* the message and the fields that 3.11 reserves, a method of
-    `realtime.Panel` for `SetInput` with the bounds of the gate, `InputRev` in
-    the Session's `PanelState` and the model's `inputRev`, and `validate`.
   - *What T14 adds:* the window, sort and search of each paged table in `own`,
     bound as `Bindings.Tables` in `evaluate`. Scrolling need not evaluate: the
     evaluation keeps the list it evaluated and counts it in `shownState.size`,
@@ -4891,7 +5237,8 @@ over a synthetic cluster, a Session and a client in process at once:
   resolves the plugin first, `Update` takes it from the panel the window has,
   and `Registry.Register` parses a plugin's expressions before it locks.
 - **Too expensive** is a matter of cost (5.6), never of time. Three in a row of
-  one evaluation switch the template of that load off for every window; the
+  one evaluation switch the template of that load off for every window, unless it
+  was made with what one window typed; the
   panel and the plugin's page say so, and nothing of it stays open. One that was
   only late is tried again less and less often, which bounds a template that is
   always late to 20 ms a minute. An action has the newest inputs all the same.
@@ -4916,7 +5263,7 @@ until T13.
 
 Not there yet:
 
-- `fn` and `metric` sources are `unavailable` and say so (T17, T25).
+- `metric` sources are `unavailable` and say so (T25).
 - A plugin's value follows its object's change 50 ms later when both come at
   once, because the object's own change was just evaluated (3.7).
 
@@ -4966,8 +5313,8 @@ Wave 1 is `ui/1.0`; wave 2 is `ui/1.1`.
 | T14 | Paged rows: windows, sort and search on the server | `internal/plugin/ui/`, session | T11 |
 | T15 | `RunAction`: re-resolution, read-only and disabled checks, handler and `$api` facade (4.10.5) | `proto/klados/v1/plugin.proto`, `internal/server/plugin_handler.go`, `internal/services/pluginaction*.go`, `internal/plugin/ui/resolve.go`, `frontend/src/api/…` | T8 |
 | T16 | Host mutations: `patch`, `apply`, `delete`, `ifUnchanged`, preview diff, undo, audit, recent actions. **Done** (4.10.6) | `internal/services/pluginaction_effects.go` | T15 |
-| T17 | Wasm data functions: `plugin_data`, cache, invalidation, `ui.invalidate` | `internal/plugin/wasm_runtime.go`, `host_api.go`, new `datafn.go` | T2 |
-| T18 | Wasm actions: `plugin_action`, targets, results, write tracking, `mutates` enforcement, `k8s.patch` | `internal/plugin/wasm_runtime.go`, `host_api.go`, `contexts.go` | T2 |
+| T17 | Wasm data functions: `plugin_data`, cache, invalidation, `ui.invalidate`. **Done** (6.1) | `internal/plugin/datafn.go`, `host_api.go`, `ui/panel/functions.go` | T2 |
+| T18 | Wasm actions: `plugin_action`, targets, results, write tracking, `mutates` enforcement, `k8s.patch`. **Done** (6.2) | `internal/plugin/action.go`, `host_api.go`, `internal/services/plugin_writes.go` | T2 |
 | T19 | Operations (6.3) | `internal/plugin/`, frontend toast | T18, T15 |
 | T20 | Go SDK and `host_api.v1.json` for T17 to T19 | `sdk/go`, `schemas/host_api.v1.json` | T17, T18 |
 | T21 | Web values as leaf components (no imports from `plugins/` or `realtime/`); `ViewCell` uses them; `formatAge` for the future; icon set | `frontend/src/lib/plugins/ui/values/`, `ViewCell.svelte`, `utils/age.ts` | T2 |
@@ -4976,9 +5323,9 @@ Wave 1 is `ui/1.0`; wave 2 is `ui/1.1`.
 | T24 | Web host blocks: events, logs, terminal, related, metadata, yaml, code, diff. **Done** (4.15) | `frontend/src/lib/plugins/ui/host/` | T22 |
 | T25 | `metric` data source; PromQL interpolation and escaping; `chart` (web) | `internal/plugin/ui/`, `internal/metrics/`, frontend | T8, T22 |
 | T26 | Markdown: host parse (goldmark) to rich text; `RichText` renderer | `internal/plugin/ui/markdown.go`, frontend | T7, T22 |
-| T27 | Server form evaluation: `UpdatePanelInput`, `validate`, dependent `options`, `when` | `internal/plugin/ui/` | T11 |
+| T27 | Server form evaluation: `UpdatePanelInput`, `validate`, dependent `options`, `when`. **Done** (4.8.5) | `internal/plugin/ui/eval_forms.go`, `eval_inputs.go`, `internal/server/panels.go`, `internal/realtime/session/`, `frontend/src/lib/plugins/ui/inputs/panel-host.ts` | T11 |
 | T28 | Web inputs (15) | `frontend/src/lib/plugins/ui/inputs/` | T21 |
-| T29 | Dialogs and multi-step flows, server and web | both | T27, T28 |
+| T29 | Dialogs and multi-step flows, server and web. **Done** (4.9.1) | `internal/plugin/ui/eval_host.go`, `eval_forms.go`, `frontend/src/lib/plugins/ui/dialog/`, `panels/PluginDialog.svelte`, `open-dialog.ts` | T27, T28 |
 | T30 | Slots: detailTab, overviewField, listColumn (Projector columns), contextMenu, objectAction. **Done** (4.17) | `internal/plugin/columns.go`, `internal/plugin/ui/slots.go`, `frontend/src/lib/plugins/panels/`, `ResourceDetail.svelte` | T11, T23 |
 | T31 | Slots: command, statusBar, headerWidget, sidebarEntry, page route, overviewCard, listBanner | frontend routes and layout | T30 |
 | T32 | Slots: settings form, createForm with YAML preview | `PluginSettings.svelte`, `CreateResourceDialog` | T29 |
@@ -5071,7 +5418,7 @@ text a user reads, or a node:
 | `role` | An ARIA role, or one of three of the suite's own: `field` (a label and its value; `name` is the label), `text` (a text with a description) and `missing` |
 | `name` | The accessible name. For `code`, `insertion` and `deletion`, the text with its line breaks |
 | `description` | The accessible description (tooltip, error, why disabled), left out when the name already says it |
-| `level`, `value`, `sort`, `checked`, `expanded`, `selected`, `current`, `disabled`, `busy`, `pressed` | Level of a heading, number of a bar, order of a column, states; only where they apply |
+| `level`, `value`, `sort`, `checked`, `expanded`, `selected`, `current`, `disabled`, `busy`, `pressed`, `required`, `invalid` | Level of a heading, number of a bar or what a text box holds (never a masked one), order of a column, states; only where they apply |
 | `at` | A `time` has the moment and no words: those are the locale's, and each renderer's own tests check them |
 | `missing` | The type of an element this suite has no renderer for yet; the task that draws it replaces the node |
 | `children` | What it holds |

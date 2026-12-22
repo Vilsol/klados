@@ -58,8 +58,9 @@ type shownState struct {
 	revision uint64
 	panel    services.ShownPanel
 	size     int
-	// A Secret's output may hold what the plugin read in it. It is not kept
-	// longer than the panel shows it, as plugin.Enrichment does not either.
+	// A Secret's output, or a data function's result, may hold what the plugin
+	// read in it. It is not kept longer than the panel shows it, as
+	// plugin.Enrichment does not either.
 	secret bool
 	until  time.Time
 }
@@ -131,8 +132,8 @@ func (e *evaluation) remember(s realtime.PanelState) {
 	e.remembered = nil
 	if in := e.in; (s.Status == realtime.PanelLive || s.Status == realtime.PanelStale) && e.drawn != nil {
 		e.remembered = &shownState{
-			revision: s.Revision, size: in.size() + valueSize(e.drawn.Input) + tabsSize(e.drawn.Tabs), secret: in.deps.Output && in.req.Target != nil && in.req.Target.GVR == "core.v1.secrets",
-			panel: services.ShownPanel{Request: in.req, TargetUID: s.TargetUID, Template: in.tmpl, Then: given(e.drawn), Live: e},
+			revision: s.Revision, size: in.size() + formsSize(e.drawn.Forms) + tabsSize(e.drawn.Tabs), secret: (in.deps.Output || len(in.fns) > 0) && in.req.Target != nil && in.req.Target.GVR == "core.v1.secrets",
+			panel: services.ShownPanel{Request: in.req, TargetUID: s.TargetUID, Template: in.tmpl, Then: withoutSecrets(in, given(e.drawn)), Live: e},
 		}
 		in.m.shown.add(e.remembered)
 	}
@@ -148,6 +149,24 @@ func given(b *ui.Bindings) *ui.Bindings {
 		out.Kinds = k.Kinds
 	}
 	return &out
+}
+
+// withoutSecrets takes the values of sensitive inputs out of b, which is kept a
+// while: a submit brings its values itself.
+func withoutSecrets(in *inputs, b *ui.Bindings) *ui.Bindings {
+	forms := make(map[string]ui.FormValues, len(b.Forms))
+	for id, f := range b.Forms {
+		forms[id] = ui.FormValues{Rev: f.Rev, Values: in.tmpl.WithoutSecrets(in.dialog, id, f.Values)}
+	}
+	b.Forms = forms
+	return b
+}
+
+func formsSize(forms map[string]ui.FormValues) (n int) {
+	for _, f := range forms {
+		n += valueSize(f.Values)
+	}
+	return n
 }
 
 // size is about how much memory the inputs take. States share most of
@@ -167,6 +186,9 @@ func (in *inputs) size() int {
 	}
 	for _, r := range in.data {
 		add(r)
+	}
+	for _, f := range in.fns {
+		n += f.got.Bytes
 	}
 	return n
 }
@@ -215,8 +237,20 @@ func (e *evaluation) Now() (*ui.Bindings, bool) {
 }
 
 // Refresh implements services.LivePanel. Lookups follow the cluster and have
-// nothing to run again; the sources that do come with T17 and T25.
-func (e *evaluation) Refresh([]string) { e.in.poke(changedRefresh) }
+// nothing to run again, data functions do; metrics come with T25.
+func (e *evaluation) Refresh(sources []string) {
+	in := e.in
+	in.m.mu.Lock()
+	if in.again == nil {
+		in.again = map[string]bool{}
+	}
+	for _, name := range sources {
+		in.again[name] = true
+	}
+	in.again[""] = in.again[""] || len(sources) == 0
+	in.m.mu.Unlock()
+	in.poke(changedRefresh)
+}
 
 var (
 	errNoTable = errors.New("the view has no such table")

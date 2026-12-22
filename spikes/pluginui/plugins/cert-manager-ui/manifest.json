@@ -7,7 +7,7 @@
   "minHostVersion": "0.1.0",
   "permissions": {
     "resources": [
-      {"group": "cert-manager.io", "version": "v1", "resource": "certificates", "verbs": ["list", "get", "watch", "update"]}
+      {"group": "cert-manager.io", "version": "v1", "resource": "certificates", "verbs": ["list", "get", "watch", "patch"]}
     ],
     "storage": true
   },

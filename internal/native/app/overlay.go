@@ -370,6 +370,11 @@ var keysOfWidgets = [][2]string{
 	{"Ctrl+S", "Save the YAML that is edited"},
 	{"F8, Shift+F8", "The next and previous problem in it"},
 	{"Escape, then Tab", "Leave the YAML that is edited; Tab alone indents"},
+	{"Up, Page Up, Home in a log", "Go up; at its first line, read older ones"},
+	{"End", "Go to the end of the log, and follow it"},
+	{"/ or Ctrl+F, F3, Shift+F3", "Search the log; the next and previous line found"},
+	{"Shift+Up, Shift+Down, Ctrl+A, Ctrl+C", "Select lines of the log, or all of them; copy"},
+	{"W, T", "Wrap the lines of the log; show their times"},
 	{"Mouse back, forward", "Go back, go forward"},
 }
 

@@ -1,0 +1,32 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "sc-parameters",
+  "label": "Parameters",
+  "blocks": [
+    {
+      "t": "table",
+      "k": "0",
+      "source": "rows",
+      "total": 0,
+      "columns": [
+        {
+          "id": "parameter",
+          "label": "Parameter",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "value",
+          "label": "Value",
+          "align": "start",
+          "width": "auto"
+        }
+      ],
+      "rows": [],
+      "search": false,
+      "select": "none",
+      "empty": "No parameters"
+    }
+  ]
+}

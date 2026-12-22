@@ -39,6 +39,7 @@ var actionRefusals = map[services.RefusalCode]kladosv1.PluginRunActionResponse_R
 	services.RefusedUnsupported: kladosv1.PluginRunActionResponse_REFUSAL_UNSUPPORTED,
 	services.RefusedBusy:        kladosv1.PluginRunActionResponse_REFUSAL_BUSY,
 	services.RefusedEvaluation:  kladosv1.PluginRunActionResponse_REFUSAL_EVALUATION,
+	services.RefusedInput:       kladosv1.PluginRunActionResponse_REFUSAL_INPUT,
 }
 
 // RunAction only translates: PluginService.RunAction, which a frontend in the
@@ -80,7 +81,7 @@ func actionRequest(ctx context.Context, req *kladosv1.PluginRunActionRequest) se
 }
 
 func actionResponse(res services.ActionResult) (*kladosv1.PluginRunActionResponse, error) {
-	out := &kladosv1.PluginRunActionResponse{Status: actionStatuses[res.Status], Refusal: actionRefusals[res.Refusal], Message: res.Message}
+	out := &kladosv1.PluginRunActionResponse{Status: actionStatuses[res.Status], Refusal: actionRefusals[res.Refusal], Message: res.Message, FieldErrors: res.FieldErrors}
 	if res.Undo != nil {
 		out.UndoSeconds = uint32(res.Undo.Seconds)
 	}

@@ -1,0 +1,84 @@
+[
+  {"role":"region","name":"Budget","children":[
+    {"role":"heading","name":"Budget","level":3},
+    {"role":"field","name":"Selector","children":[
+      {"role":"list","children":[
+        {"role":"listitem","children":[
+          "app=web",
+          {"role":"button","name":"Copy app=web"}
+        ]},
+        {"role":"listitem","children":[
+          "tier=frontend",
+          {"role":"button","name":"Copy tier=frontend"}
+        ]}
+      ]}
+    ]},
+    {"role":"field","name":"Max Unavailable","children":[
+      "25%",
+      {"role":"button","name":"Copy 25%"}
+    ]}
+  ]},
+  {"role":"region","name":"Health","children":[
+    {"role":"heading","name":"Health","level":3},
+    {"role":"field","name":"Healthy pods","children":[
+      {"role":"meter","name":"Healthy pods","value":3}
+    ]},
+    {"role":"group","children":[
+      {"role":"group","name":"Expected 4","children":[
+        "Expected",
+        "4"
+      ]},
+      {"role":"group","name":"Healthy 3","children":[
+        "Healthy",
+        "3"
+      ]},
+      {"role":"group","name":"Desired 2","children":[
+        "Desired",
+        "2"
+      ]},
+      {"role":"group","name":"Disruptions Allowed 0","children":[
+        "Disruptions Allowed",
+        "0"
+      ]}
+    ]}
+  ]},
+  {"role":"region","name":"Conditions","children":[
+    {"role":"heading","name":"Conditions","level":3},
+    {"role":"grid","name":"Conditions","children":[
+      {"role":"row","children":[
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Type"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Status"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Reason"}
+        ]},
+        {"role":"columnheader","children":[
+          "Message"
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Last transition"}
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "DisruptionAllowed"
+        ]},
+        {"role":"gridcell","children":[
+          "False"
+        ]},
+        {"role":"gridcell","children":[
+          "InsufficientPods"
+        ]},
+        {"role":"gridcell","children":[
+          "—"
+        ]},
+        {"role":"gridcell","children":[
+          {"role":"time","at":"2026-12-20T11:00:00Z"}
+        ]}
+      ]}
+    ]}
+  ]}
+]

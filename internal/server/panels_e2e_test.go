@@ -132,6 +132,8 @@ type panelView struct {
 	name string
 	next func() realtime.PanelState
 	last realtime.PanelState
+	// input puts values into a form in this window.
+	input func(in realtime.PanelInput)
 }
 
 // until takes states until one is as wanted: its status, and its model holds
@@ -164,12 +166,28 @@ func sessionPanel(ctx context.Context, t *testing.T, srv *Server, req realtime.P
 		{Msg: &kladosv1.ClientMessage_Hello{Hello: &kladosv1.Hello{ProtocolVersion: 1}}},
 		{Msg: &kladosv1.ClientMessage_OpenPanel{OpenPanel: &kladosv1.OpenPanel{
 			PanelId: 1, Plugin: req.Plugin, Slot: req.Slot, TemplateId: req.TemplateID, Context: req.Context,
-			Target: &kladosv1.PanelTarget{Gvr: req.Target.GVR, Name: req.Target.Name}, Caps: &kladosv1.RendererCaps{Model: req.Caps.Model},
+			Target: &kladosv1.PanelTarget{Gvr: req.Target.GVR, Namespace: req.Target.Namespace, Name: req.Target.Name}, Caps: &kladosv1.RendererCaps{Model: req.Caps.Model},
 		}}},
 	} {
 		testza.AssertNoError(t, stream.Send(m))
 	}
-	return &panelView{t: t, name: "session", next: func() realtime.PanelState {
+	input := func(in realtime.PanelInput) {
+		var values []byte
+		if in.Values != nil {
+			var err error
+			values, err = json.Marshal(in.Values)
+			testza.AssertNoError(t, err)
+		}
+		for more := true; more; {
+			part := values[:min(len(values), 1<<19)]
+			values = values[len(part):]
+			more = len(values) > 0
+			testza.AssertNoError(t, stream.Send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_UpdatePanelInput{UpdatePanelInput: &kladosv1.UpdatePanelInput{
+				PanelId: 1, Form: in.Form, InputRev: in.Rev, ValuesJson: part, More: more,
+			}}}))
+		}
+	}
+	return &panelView{t: t, name: "session", input: input, next: func() realtime.PanelState {
 		for {
 			msg, err := stream.Receive()
 			if err != nil {
@@ -182,6 +200,7 @@ func sessionPanel(ctx context.Context, t *testing.T, srv *Server, req realtime.P
 				return realtime.PanelState{Ended: realtime.Errorf(realtime.ErrorCode(e.GetCode()), "%s", e.GetMessage())}
 			}
 			if s := msg.GetPanelState(); s != nil {
+				testza.AssertNoError(t, stream.Send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_Ack{Ack: &kladosv1.Ack{AppliedSeq: msg.GetSeq()}}}))
 				return realtime.PanelState{Revision: s.GetRevision(), Status: realtime.PanelStatus(s.GetStatus()), Message: s.GetMessage(), Model: s.GetModelJson(), TargetUID: s.GetTargetUid()}
 			}
 		}
@@ -196,8 +215,8 @@ func localPanel(ctx context.Context, t *testing.T, panels realtime.Panels, req r
 	local := panel.NewLocal(ctx, panels, func(fn func()) { ui <- fn })
 	t.Cleanup(local.Close)
 	var got []realtime.PanelState
-	local.Open(ctx, req, func(st realtime.PanelState) { got = append(got, st) })
-	return &panelView{t: t, name: "in process", next: func() realtime.PanelState {
+	p := local.Open(ctx, req, func(st realtime.PanelState) { got = append(got, st) })
+	return &panelView{t: t, name: "in process", input: p.SetInput, next: func() realtime.PanelState {
 		for len(got) == 0 {
 			select {
 			case fn := <-ui:

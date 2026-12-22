@@ -1,0 +1,147 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "sc-parameters",
+  "label": "Parameters",
+  "blocks": [
+    {
+      "t": "table",
+      "k": "0",
+      "source": "rows",
+      "total": 6,
+      "columns": [
+        {
+          "id": "parameter",
+          "label": "Parameter",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "value",
+          "label": "Value",
+          "align": "start",
+          "width": "auto"
+        }
+      ],
+      "rows": [
+        {
+          "k": "0",
+          "cells": [
+            {
+              "t": "text",
+              "text": "csi.storage.k8s.io/fstype",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "csi.storage.k8s.io/fstype"
+            },
+            {
+              "t": "text",
+              "text": "ext4",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "ext4"
+            }
+          ]
+        },
+        {
+          "k": "1",
+          "cells": [
+            {
+              "t": "text",
+              "text": "encrypted",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "encrypted"
+            },
+            {
+              "t": "text",
+              "text": "true",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "true"
+            }
+          ]
+        },
+        {
+          "k": "2",
+          "cells": [
+            {
+              "t": "text",
+              "text": "iops",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "iops"
+            },
+            {
+              "t": "text",
+              "text": "3000",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "3000"
+            }
+          ]
+        },
+        {
+          "k": "3",
+          "cells": [
+            {
+              "t": "text",
+              "text": "kmsKeyId",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "kmsKeyId"
+            },
+            {
+              "t": "text",
+              "text": "arn:aws:kms:eu-west-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "arn:aws:kms:eu-west-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab"
+            }
+          ]
+        },
+        {
+          "k": "4",
+          "cells": [
+            {
+              "t": "text",
+              "text": "throughput",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "throughput"
+            },
+            {
+              "t": "text",
+              "text": "125",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "125"
+            }
+          ]
+        },
+        {
+          "k": "5",
+          "cells": [
+            {
+              "t": "text",
+              "text": "type",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "type"
+            },
+            {
+              "t": "text",
+              "text": "gp3",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "gp3"
+            }
+          ]
+        }
+      ],
+      "search": false,
+      "select": "none",
+      "empty": "No parameters"
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "apiVersion": "v1",
+  "kind": "ConfigMap",
+  "metadata": {
+    "name": "web-config",
+    "uid": "6b1f0c52-0000-4000-8000-000000000001",
+    "resourceVersion": "1000",
+    "creationTimestamp": "2026-12-19T09:00:00Z",
+    "namespace": "shop"
+  },
+  "data": {
+    "app.yaml": "replicas: 3\nlogLevel: info\nfeatures:\n  search: true\n",
+    "settings.json": "{\"theme\": \"dark\", \"beta\": false}\n",
+    "server.toml": "[server]\nport = 8080\n",
+    "start.sh": "#!/bin/sh\nset -e\nexec /app --port \"$PORT\"\n",
+    "greeting": "hello world",
+    "empty": ""
+  },
+  "binaryData": {
+    "favicon.ico": "AAABAAEAEBA=",
+    "logo.png": "iVBORw0KGgo="
+  }
+}

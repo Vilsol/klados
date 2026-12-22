@@ -1,6 +1,7 @@
 package services
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,7 +17,6 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/validation"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	k8stypes "k8s.io/apimachinery/pkg/types"
 	utiljson "k8s.io/apimachinery/pkg/util/json"
@@ -34,6 +34,10 @@ import (
 // neverVersion is a resourceVersion that no object has: etcd's first write gives
 // 2. A server-side apply with it can only create.
 const neverVersion = "1"
+
+// applyUpdate is the mode of an apply that replaces the whole object: a plugin's
+// k8s.update. No template has it.
+const applyUpdate = "update"
 
 // lastApplied is what kubectl applied last. The next kubectl apply deletes the
 // fields that only it has.
@@ -60,8 +64,7 @@ func (c *checkedAction) write(ctx context.Context, s *PluginService, id string, 
 	if t.Namespace != "" {
 		objects = conn.Dynamic.Resource(c.kind()).Namespace(t.Namespace)
 	}
-	manager := "klados-plugin-" + c.plugin
-	manager = manager[:min(len(manager), validation.FieldManagerMaxLength)]
+	manager := pluginManager(c.plugin)
 
 	var out *unstructured.Unstructured
 	switch e := c.act.Effect; {
@@ -98,7 +101,11 @@ func (c *checkedAction) write(ctx context.Context, s *PluginService, id string, 
 			break
 		}
 		var obj unstructured.Unstructured
-		if err = obj.UnmarshalJSON(b); err == nil {
+		switch err = obj.UnmarshalJSON(b); {
+		case err != nil:
+		case e.Apply.Mode == applyUpdate:
+			out, err = objects.Update(ctx, &obj, metav1.UpdateOptions{DryRun: dryRun, FieldManager: manager})
+		default:
 			out, err = objects.Create(ctx, &obj, metav1.CreateOptions{DryRun: dryRun, FieldManager: manager})
 		}
 	}
@@ -142,6 +149,55 @@ func withMetadata(obj map[string]any, uid, version string) map[string]any {
 		m["resourceVersion"] = version
 	}
 	out["metadata"] = m
+	return out
+}
+
+// limits says why klados does not send what a plugin asks for, a template's
+// action and its code's host call alike.
+func limits(c *checkedAction) error {
+	switch a := c.act.Effect.Apply; {
+	case c.act.Effect.Patch != nil:
+		return patchLimits(c)
+	case a != nil && a.Mode == applyUpdate:
+		return updateLimits(c)
+	case a != nil:
+		return applyLimits(c)
+	}
+	return nil
+}
+
+// updateLimits are those of the merge patch that does the same: what stays as it
+// is may be sent back.
+func updateLimits(c *checkedAction) error {
+	before, errBefore := json.Marshal(c.current)
+	after, errAfter := json.Marshal(c.act.Effect.Apply.Object)
+	diff, err := jsonpatch.CreateMergePatch(before, after)
+	var body map[string]any
+	if err = cmp.Or(errBefore, errAfter, err); err == nil {
+		err = utiljson.Unmarshal(diff, &body)
+	}
+	if err != nil {
+		return c.misfit()
+	}
+	patch := *c
+	patch.act = &ui.ResolvedAction{Action: c.act.Action, Effect: ui.Effect{Patch: &ui.PatchEffect{Type: "merge", Body: body}}}
+	return patchLimits(&patch)
+}
+
+// kept is obj with what an update of current may leave out: the API server keeps
+// it, or sets it by itself. The version holds the update to what current is. What
+// else is missing the update removes.
+func kept(obj, current map[string]any) map[string]any {
+	out := withMetadata(obj, "", "")
+	m, was := out["metadata"].(map[string]any), current["metadata"].(map[string]any)
+	for k, v := range was {
+		if m[k] == nil && !slices.Contains([]string{"labels", "annotations", "finalizers", "ownerReferences"}, k) {
+			m[k] = v
+		}
+	}
+	if status, ok := current["status"]; ok && out["status"] == nil {
+		out["status"] = status
+	}
 	return out
 }
 
@@ -434,7 +490,14 @@ func (c *checkedAction) explain(err error) error {
 		return err
 	}
 	t, status := c.act.Target, st.ErrStatus
-	secret, kind := c.secret(), c.kind().Resource
+	secret, kind := c.secret() || len(c.secrets()) > 0, c.kind().Resource
+	// place is a field of the object, whose name may be what the user typed.
+	place := func(field string) string {
+		if field == "" || secret && c.quotes(field) {
+			return "the object"
+		}
+		return called(strings.TrimPrefix(field, "."))
+	}
 	say := func(format string, args ...any) error {
 		return &writeError{msg: fmt.Sprintf(format, args...), err: err}
 	}
@@ -470,7 +533,7 @@ func (c *checkedAction) explain(err error) error {
 		for _, x := range conflicts[:min(len(conflicts), 10)] {
 			_, by, _ := strings.Cut(x.Message, "conflict with ")
 			by, _ = strconv.QuotedPrefix(by)
-			list = append(list, called(strings.TrimPrefix(x.Field, "."))+" ("+called(strings.Trim(by, `"`))+")")
+			list = append(list, place(x.Field)+" ("+called(strings.Trim(by, `"`))+")")
 		}
 		return say("others manage what this would change, and klados does not take it from them: %s", strings.Join(list, ", "))
 	case apierrors.IsAlreadyExists(err), conflict && c.creates:
@@ -510,10 +573,7 @@ func (c *checkedAction) explain(err error) error {
 		var list []string
 		all := causes("")
 		for _, x := range all[:min(len(all), 10)] {
-			line := "the object"
-			if x.Field != "" {
-				line = called(x.Field)
-			}
+			line := place(x.Field)
 			if why := withoutValue(x); why != "" && !secret {
 				line += ": " + why
 			}

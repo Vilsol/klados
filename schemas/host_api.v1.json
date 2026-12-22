@@ -77,6 +77,30 @@
         "object": { "type": "object" }
       }
     },
+    "K8sPatchRequest": {
+      "type": "object",
+      "description": "Sends what a template's patch action may send (docs/PLUGIN_UI.md, 4.10.6). The answer has the object only when the plugin may get its kind",
+      "required": ["gvr", "name", "body"],
+      "additionalProperties": false,
+      "properties": {
+        "context": { "type": "string", "description": "Context id, as for K8sListRequest" },
+        "gvr": { "type": "string" },
+        "namespace": { "type": "string" },
+        "name": { "type": "string" },
+        "type": { "type": "string", "enum": ["", "merge", "json"], "description": "merge when empty" },
+        "subresource": { "type": "string", "enum": ["", "status", "scale"] },
+        "body": { "type": ["object", "array"], "description": "A merge patch, or the operations of a JSON patch" }
+      }
+    },
+    "UiInvalidateRequest": {
+      "type": "object",
+      "description": "Results of the plugin's data functions are out of date. Applied 250 ms after the first; refused within a data function",
+      "additionalProperties": false,
+      "properties": {
+        "fn": { "type": "string", "description": "The data function; empty for all" },
+        "args": { "type": ["object", "null"], "description": "Only the result with exactly these arguments; null for all" }
+      }
+    },
     "K8sDeleteRequest": {
       "type": "object",
       "required": ["gvr", "namespace", "name"],
@@ -251,6 +275,69 @@
         "id": { "type": "string" },
         "context": { "type": "string", "description": "Context id the command acts on; empty when no cluster is connected" },
         "contextName": { "type": "string", "description": "Its kubeconfig context name, for display" }
+      }
+    },
+    "Target": {
+      "type": "object",
+      "description": "The object that an action or a data function is about",
+      "required": ["gvr", "name", "uid"],
+      "additionalProperties": false,
+      "properties": {
+        "gvr": { "type": "string" },
+        "namespace": { "type": "string" },
+        "name": { "type": "string" },
+        "uid": { "type": "string" },
+        "resourceVersion": { "type": "string" }
+      }
+    },
+    "DataRequest": {
+      "type": "object",
+      "description": "The input of plugin_data(ptr, len) -> (ptr << 32 | len), since host 2.1.0. The result is a DataResponse",
+      "required": ["fn", "context", "contextName", "target", "args", "settings"],
+      "additionalProperties": false,
+      "properties": {
+        "fn": { "type": "string", "description": "The function's name in extensions.data" },
+        "context": { "type": "string", "description": "Context id of the panel's cluster" },
+        "contextName": { "type": "string", "description": "Its kubeconfig context name, for display" },
+        "target": { "oneOf": [{ "$ref": "#/$defs/Target" }, { "type": "null" }], "description": "The panel's object, for a function with dependsOn: object" },
+        "args": { "type": "object" },
+        "settings": { "type": "object", "description": "The plugin's settings" }
+      }
+    },
+    "DataResponse": {
+      "type": "object",
+      "description": "At most 256 KiB",
+      "properties": {
+        "data": { "description": "Any JSON, bound as data.<source>" },
+        "error": { "type": "string", "description": "Why there is none" }
+      }
+    },
+    "ActionRequest": {
+      "type": "object",
+      "description": "The input of plugin_action(ptr, len) -> (ptr << 32 | len), since host 2.1.0. The result is an ActionResponse",
+      "required": ["id", "invocationId", "context", "contextName", "target", "args", "input", "settings"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "description": "The command" },
+        "invocationId": { "type": "string", "description": "The click; each runs once" },
+        "context": { "type": "string", "description": "Context id the command acts on; it changes no other cluster" },
+        "contextName": { "type": "string", "description": "Its kubeconfig context name, for display" },
+        "target": { "oneOf": [{ "$ref": "#/$defs/Target" }, { "type": "null" }], "description": "A write to it that finds another object of its name is refused" },
+        "args": { "type": "object" },
+        "input": { "type": "object", "description": "The form's values" },
+        "settings": { "type": "object", "description": "The plugin's settings" }
+      }
+    },
+    "ActionResponse": {
+      "type": "object",
+      "description": "What the command says. What the user is told goes first by the writes that the host saw",
+      "required": ["status"],
+      "properties": {
+        "status": { "type": "string", "enum": ["ok", "error", "sent"], "description": "sent: it ran, and has nothing to tell about how it went" },
+        "message": { "type": "string" },
+        "fieldErrors": { "type": "object", "additionalProperties": { "type": "string" }, "description": "With error, by the id of the form's input" },
+        "data": { "type": "object", "description": "At most 64 KiB; bound as result in onSuccess" },
+        "refresh": { "type": "array", "items": { "type": "string" }, "description": "Data functions whose results are out of date" }
       }
     },
     "ClusterEvent": {

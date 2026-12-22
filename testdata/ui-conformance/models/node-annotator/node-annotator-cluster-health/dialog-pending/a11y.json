@@ -1,3 +1,34 @@
 [
-  {"role":"missing","missing":"dialog"}
+  {"role":"dialog","name":"Cluster Node Health","children":[
+    {"role":"heading","name":"Cluster Node Health","level":2},
+    {"role":"field","name":"Nodes Ready","children":[
+      {"role":"img","name":"Loading","busy":true}
+    ]},
+    {"role":"field","name":"Unique Taint Keys","children":[
+      {"role":"img","name":"Loading","busy":true}
+    ]},
+    {"role":"field","name":"Cluster","children":[
+      "test",
+      {"role":"button","name":"Copy test"}
+    ]},
+    {"role":"region","name":"Nodes","children":[
+      {"role":"heading","name":"Nodes","level":3},
+      {"role":"searchbox","name":"Search Table"},
+      {"role":"grid","name":"Table","busy":true,"children":[
+        {"role":"row","children":[
+          {"role":"columnheader","sort":"ascending","children":[
+            {"role":"button","name":"Name"}
+          ]},
+          {"role":"columnheader","sort":"none","children":[
+            {"role":"button","name":"Readiness"}
+          ]},
+          {"role":"columnheader","sort":"none","children":[
+            {"role":"button","name":"Taints"}
+          ]}
+        ]}
+      ]}
+    ]},
+    {"role":"img","name":"Loading","busy":true},
+    {"role":"button","name":"Close"}
+  ]}
 ]

@@ -221,6 +221,7 @@ type session struct {
 	watches       map[uint32]*watchSub
 	streams       map[uint32]*streamSub
 	panels        map[uint32]*panelSub
+	part          partInput
 	topics        *topicQueue
 	requests      map[uint32]*request
 	control       []*kladosv1.ServerMessage
@@ -410,7 +411,7 @@ func (s *session) features() []string {
 		out = append(out, "object_stream")
 	}
 	if s.h.backend.Panels != nil {
-		out = append(out, FeaturePanels)
+		out = append(out, FeaturePanels, FeaturePanelInput)
 		out = append(out, s.h.backend.Panels.Versions()...)
 	}
 	if s.h.dbg {
@@ -472,6 +473,8 @@ func (s *session) handle(msg *kladosv1.ClientMessage) error {
 		s.closePanel(m.ClosePanel.GetPanelId())
 	case *kladosv1.ClientMessage_UpdatePanelHost:
 		s.updatePanelHost(m.UpdatePanelHost)
+	case *kladosv1.ClientMessage_UpdatePanelInput:
+		s.updatePanelInput(m.UpdatePanelInput)
 	default:
 		if !s.unknownLogged {
 			s.unknownLogged = true

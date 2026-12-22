@@ -64,11 +64,15 @@ type caseInputs struct {
 		Count    int      `json:"count"`
 		Expanded []string `json:"expanded"`
 	} `json:"tables"`
-	Tabs    map[string]string `json:"tabs"`
-	Input   map[string]any    `json:"input"`
-	Params  map[string]any    `json:"params"`
-	Dialog  string            `json:"dialog"`
-	Missing []string          `json:"missing"`
+	Tabs  map[string]string `json:"tabs"`
+	Input map[string]any    `json:"input"`
+	Forms map[string]struct {
+		Rev    uint32         `json:"rev"`
+		Values map[string]any `json:"values"`
+	} `json:"forms"`
+	Params  map[string]any `json:"params"`
+	Dialog  string         `json:"dialog"`
+	Missing []string       `json:"missing"`
 }
 
 // fixedNow is the host's clock in every case that does not set one.
@@ -120,6 +124,14 @@ func mergePatch(dst map[string]any, patch map[string]any) map[string]any {
 func caseBindings(t testing.TB, tmpl *Template, plugin, version string, in caseInputs) (*Bindings, string) {
 	t.Helper()
 	b := &Bindings{Params: in.Params, Input: in.Input, Tabs: in.Tabs, Missing: in.Missing}
+	for id, f := range in.Forms {
+		if b.Forms == nil {
+			b.Forms = map[string]FormValues{}
+		}
+		values, ok := tmpl.UpdateForm(in.Dialog, id, FormValues{}, f.Rev, normalise(f.Values).(map[string]any))
+		testza.AssertTrue(t, ok, id)
+		b.Forms[id] = values
+	}
 	h := in.Host
 	b.Host = Host{ClusterID: orText(h.ClusterID, "k0a1b2c3d4e"), ClusterName: orText(h.ClusterName, "test"), ReadOnly: h.ReadOnly,
 		Namespaces: h.Namespaces, Now: fixedNow, Plugin: plugin, PluginVersion: version, Settings: h.Settings, Locale: h.Locale,
@@ -134,7 +146,10 @@ func caseBindings(t testing.TB, tmpl *Template, plugin, version string, in caseI
 		testza.AssertNoError(t, err)
 		obj := readValue(t, src).(map[string]any)
 		if in.Patch != nil {
-			obj = mergePatch(obj, normalise(in.Patch).(map[string]any))
+			// Back through JSON, for whole numbers to be int64 as in the cache.
+			js, err := json.Marshal(in.Patch)
+			testza.AssertNoError(t, err)
+			obj = mergePatch(obj, readValue(t, js).(map[string]any))
 		}
 		var out any
 		if p, ok := obj["plugins"].(map[string]any); ok {

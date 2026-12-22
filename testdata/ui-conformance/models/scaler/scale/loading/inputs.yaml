@@ -1,0 +1,2 @@
+object: deployment.json
+forms: {scale: {rev: 1, values: {replicas: 7, reason: ""}}}

@@ -75,22 +75,18 @@ func renew(req sdk.CommandRequest) {
 		_ = sdk.Storage.Set("renew:result", "error: "+err.Error())
 		return
 	}
-	st, _ := obj["status"].(map[string]any)
-	if st == nil {
-		st = map[string]any{}
-		obj["status"] = st
-	}
 	var kept []any
 	for _, c := range conditions(obj) {
 		if c["type"] != "Issuing" {
 			kept = append(kept, c)
 		}
 	}
-	st["conditions"] = append(kept, map[string]any{
+	// As cmctl renew does it: a condition, through the status subresource.
+	status := map[string]any{"conditions": append(kept, map[string]any{
 		"type": "Issuing", "status": "True", "reason": "ManuallyTriggered",
 		"message": "Certificate re-issuance manually triggered", "lastTransitionTime": t.Now,
-	})
-	if _, err := sdk.K8s.Update(gvr, t.Namespace, obj); err != nil {
+	})}
+	if _, err := sdk.K8s.Patch(gvr, t.Namespace, t.Name, sdk.Patch{Subresource: "status", Body: map[string]any{"status": status}}); err != nil {
 		sdk.Log.Error("renew: " + err.Error())
 		_ = sdk.Storage.Set("renew:result", "error: "+err.Error())
 		return

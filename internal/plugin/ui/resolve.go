@@ -8,10 +8,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"net/url"
+	"reflect"
 	"slices"
 	"sort"
+	"strconv"
 	"time"
 
 	"github.com/Vilsol/klados/internal/celenv"
@@ -62,15 +65,14 @@ type Row struct {
 // never leaves the server.
 type Effect struct {
 	Perform
-	Dialog    string         `json:"dialog,omitzero"`
-	Params    map[string]any `json:"params,omitzero"`
-	Panel     string         `json:"panel,omitzero"`
-	Container string         `json:"container,omitzero"`
+	Panel     string `json:"panel,omitzero"`
+	Container string `json:"container,omitzero"`
 
 	Command string         `json:"command,omitzero"`
 	Args    map[string]any `json:"args,omitzero"`
 	// HasInput: the action submits form values.
 	HasInput bool           `json:"hasInput,omitzero"`
+	Input    map[string]any `json:"input,omitzero"`
 	Patch    *PatchEffect   `json:"patch,omitzero"`
 	Apply    *ApplyEffect   `json:"apply,omitzero"`
 	Delete   *DeleteEffect  `json:"delete,omitzero"`
@@ -88,6 +90,9 @@ type Perform struct {
 	URL      string    `json:"url,omitzero"`
 	// Refresh names data sources; empty for every one.
 	Refresh []string `json:"refresh,omitzero"`
+	// Dialog is one of the template's, a panel of its own with Params.
+	Dialog string         `json:"dialog,omitzero"`
+	Params map[string]any `json:"params,omitzero"`
 }
 
 type PatchEffect struct {
@@ -118,6 +123,15 @@ type ResolvedAction struct {
 	// objects are of RowGVR.
 	ForRow        bool
 	Table, RowGVR string
+	// Form is the check of the form that the action submits, with the values it
+	// is resolved with; nil for every other action. Nothing may run unless
+	// Form.OK. The Effect is made of Form.Values; of those that are not in order
+	// there may be none.
+	Form *FormCheck
+	// Secret are the places in the patch's body, or in the object to apply, that
+	// hold something of a sensitive input, and SecretUndo those in the undo's body.
+	// What is at and below them must be shown nowhere.
+	Secret, SecretUndo [][]string
 
 	ev *ev
 	n  *pnode
@@ -159,7 +173,7 @@ func ResolveAction(ctx context.Context, t *Template, dialog string, in *Bindings
 	}
 	f := ev.want.found[0]
 	ev.want = nil
-	r := &ResolvedAction{Action: f.a, ForRow: f.ac.deferWhen, Table: f.ac.table, RowGVR: f.ac.rowGVR, ev: ev, n: f.n, s: f.s}
+	r := &ResolvedAction{Action: f.a, ForRow: f.ac.deferWhen, Table: f.ac.table, RowGVR: f.ac.rowGVR, Form: ev.check, ev: ev, n: f.n, s: f.s}
 	switch {
 	case f.ac.noConfirm:
 		return nil, ErrBulkAction
@@ -189,7 +203,7 @@ func ResolveAction(ctx context.Context, t *Template, dialog string, in *Bindings
 	if r.State != "" || r.Disabled {
 		return r, nil
 	}
-	if err := r.resolveEffect(); err != nil {
+	if err := r.resolveEffect(); err != nil && r.Form.OK() {
 		return nil, err
 	}
 	return r, nil
@@ -245,6 +259,9 @@ func (r *ResolvedAction) resolveEffect() error {
 		return v
 	}
 	eff := Effect{Perform: Perform{Kind: r.Kind}, HasInput: r.s.has&hasInput != 0 && len(r.s.input) > 0}
+	if eff.HasInput {
+		eff.Input = r.s.input
+	}
 	switch r.Kind {
 	case "open", "navigate", "external", "refresh", "dialog", "openPanel":
 		b := &Action{Kind: r.Kind}
@@ -271,8 +288,10 @@ func (r *ResolvedAction) resolveEffect() error {
 	case "patch":
 		p := n.child("patch")
 		eff.Patch = &PatchEffect{Body: raw(p.get("body")), Type: orText(p.litString("type"), "merge"), Subresource: p.litString("subresource"), IfUnchanged: p.litBool("ifUnchanged", false)}
+		r.Secret = r.secretIn(p.get("body"), eff.Patch.Body)
 		if u := p.child("undo"); u != nil {
 			eff.Patch.Undo = raw(u.get("body"))
+			r.SecretUndo = r.secretIn(u.get("body"), eff.Patch.Undo)
 		}
 	case "apply":
 		f := n.child("apply").get("object")
@@ -285,6 +304,12 @@ func (r *ResolvedAction) resolveEffect() error {
 			if err := f.expr.CheckObject(obj); err != nil {
 				return err
 			}
+			r.Secret = r.secretIn(f, obj)
+			for _, at := range r.Secret {
+				if len(at) == 0 || at[0] == "metadata" && (len(at) == 1 || at[1] == "name" || at[1] == "namespace") {
+					return errors.New("the name of the object to apply may not come from a sensitive field")
+				}
+			}
 			meta, _ := obj["metadata"].(map[string]any)
 			name, _ := meta["name"].(string)
 			ns, _ := meta["namespace"].(string)
@@ -294,7 +319,8 @@ func (r *ResolvedAction) resolveEffect() error {
 			if err := checkNames("apply", ns, name); err != nil {
 				return err
 			}
-			r.Target = &Ref{GVR: f.expr.Target, Namespace: ns, Name: name}
+			kind, _ := obj["kind"].(string)
+			r.Target = &Ref{GVR: f.expr.Target, Kind: kind, Namespace: ns, Name: name}
 			eff.Apply = &ApplyEffect{Object: obj, Mode: orText(n.child("apply").litString("mode"), "create")}
 		}
 	case "delete":
@@ -315,6 +341,42 @@ func (r *ResolvedAction) resolveEffect() error {
 	}
 	r.Effect = eff
 	return nil
+}
+
+// secretIn finds where v, the value of f, depends on a sensitive input: where it
+// is another one when that reads as templates show it.
+func (r *ResolvedAction) secretIn(f *field, v any) [][]string {
+	if f == nil || f.expr == nil || !f.expr.Secret {
+		return nil
+	}
+	x := r.ev.eval(f.expr, r.s.blind())
+	if !x.ok() {
+		return [][]string{{}}
+	}
+	return unequal(v, x.v, nil)
+}
+
+func unequal(a, b any, at []string) (out [][]string) {
+	switch x := a.(type) {
+	case map[string]any:
+		if y, ok := b.(map[string]any); ok && maps.EqualFunc(x, y, func(any, any) bool { return true }) {
+			for _, k := range slices.Sorted(maps.Keys(x)) {
+				out = append(out, unequal(x[k], y[k], append(slices.Clone(at), k))...)
+			}
+			return out
+		}
+	case []any:
+		if y, ok := b.([]any); ok && len(x) == len(y) {
+			for i := range x {
+				out = append(out, unequal(x[i], y[i], append(slices.Clone(at), strconv.Itoa(i)))...)
+			}
+			return out
+		}
+	}
+	if !reflect.DeepEqual(a, b) {
+		out = [][]string{append([]string{}, at...)}
+	}
+	return out
 }
 
 func (n *pnode) keys() []string {

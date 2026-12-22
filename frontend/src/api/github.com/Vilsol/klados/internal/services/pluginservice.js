@@ -10,7 +10,7 @@ export function InvokeCommand(context, pluginName, commandID) {
 const actionStatuses = ["", "ok", "sent", "confirm", "refused", "error", "uncertain"];
 const actionRefusals = [
     "", "invalid", "plugin", "reloaded", "template", "revision", "gone", "ambiguous", "context", "unavailable",
-    "readOnly", "permission", "object", "disabled", "changed", "typed", "unsupported", "busy", "evaluation",
+    "readOnly", "permission", "object", "disabled", "changed", "typed", "unsupported", "busy", "evaluation", "input",
 ];
 
 /** An id for one click: the same for a retry of it and for its confirmation. */
@@ -59,7 +59,7 @@ export function newInvocation() {
  * }} RecentAction
  */
 
-/** @typedef {{status: string, refusal: string, message: string, confirmation: ActionConfirmation | null, perform: any, success: any, undoSeconds: number}} ActionAnswer */
+/** @typedef {{status: string, refusal: string, message: string, confirmation: ActionConfirmation | null, perform: any, success: any, undoSeconds: number, fieldErrors: Record<string, string>}} ActionAnswer */
 
 function actionAnswer(r) {
     return {
@@ -70,6 +70,7 @@ function actionAnswer(r) {
         perform: fromJsonBytes(r.performJson),
         success: fromJsonBytes(r.successJson),
         undoSeconds: r.undoSeconds,
+        fieldErrors: r.fieldErrors,
     };
 }
 

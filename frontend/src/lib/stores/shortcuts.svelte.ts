@@ -95,6 +95,11 @@ export class ShortcutStore {
       return;
     }
 
+    // A dialog or menu closed with it.
+    if (e.key === "Escape" && e.defaultPrevented) {
+      return;
+    }
+
     if (this.focusMode === "terminal") {
       // Only the escape chord exits terminal capture mode
       if (combo === "Control+Shift+Escape") {

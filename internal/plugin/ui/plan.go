@@ -3,6 +3,7 @@ package ui
 import (
 	"encoding/json"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -21,6 +22,9 @@ type plan struct {
 	// let.p), by expression: the evaluator walks those without CEL, as the
 	// Projector does (projection.simplePath).
 	paths map[*Expr][]string
+	// live holds the live forms among the panel's blocks, and among those of
+	// each dialog, by its id: what else is there may read their values.
+	live map[string][]*pnode
 }
 
 var simplePath = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$`)
@@ -89,6 +93,12 @@ func (t *Template) getPlan() *plan {
 			}
 		}
 		p.root = p.compile(t, t.Raw, "", 0, nil)
+		p.live = map[string][]*pnode{"": liveForms(p.root.get("blocks"))}
+		if d := p.root.child("dialogs"); d != nil {
+			for id, f := range d.f {
+				p.live[id] = liveForms(f.node.get("blocks"))
+			}
+		}
 		t.plan = p
 	})
 	return t.plan
@@ -110,6 +120,29 @@ func (p *plan) compile(t *Template, m map[string]any, ptr string, depth int, inc
 	}
 	n.lets = letOrder(n)
 	return n
+}
+
+// liveForms finds them where the loader's liveInputs does.
+func liveForms(f *field) []*pnode {
+	if f == nil {
+		return nil
+	}
+	var out []*pnode
+	nodes := f.list
+	if f.node != nil {
+		nodes = append(slices.Clone(nodes), f.node)
+	}
+	for _, n := range nodes {
+		if form := n.child("form"); form.litBool("live", false) {
+			out = append(out, form)
+		}
+		for _, k := range n.keys() {
+			if k != "form" {
+				out = append(out, liveForms(n.f[k])...)
+			}
+		}
+	}
+	return out
 }
 
 // letOrder orders a node's expression fields by their place in the file,

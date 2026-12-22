@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"strconv"
 	"strings"
@@ -136,7 +137,7 @@ func (s *CRDServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == prefix && r.Method == http.MethodGet {
 			writeJSON(w, http.StatusOK, map[string]any{"kind": "APIResourceList", "apiVersion": "v1", "groupVersion": k.Group + "/" + k.Version,
 				"resources": []any{map[string]any{"name": k.Resource, "singularName": strings.ToLower(k.Kind), "kind": k.Kind, "namespaced": true,
-					"verbs": []string{"get", "list", "watch", "update"}}}})
+					"verbs": []string{"get", "list", "watch", "update", "patch"}}}})
 			return
 		}
 		if rest, ok := strings.CutPrefix(r.URL.Path, prefix+"/"); ok {
@@ -169,19 +170,59 @@ func status(w http.ResponseWriter, code int, reason, msg string) {
 	writeJSON(w, code, map[string]any{"kind": "Status", "apiVersion": "v1", "status": "Failure", "reason": reason, "message": msg, "code": code})
 }
 
-// serveResource handles [namespaces/<ns>/]<resource>[/<name>].
+// patchStatus is a merge patch that names whole fields of the status.
+func (s *CRDServer) patchStatus(w http.ResponseWriter, r *http.Request, k CRDKind, ns, name string) {
+	var body struct {
+		Metadata struct {
+			ResourceVersion string `json:"resourceVersion"`
+		} `json:"metadata"`
+		Status map[string]any `json:"status"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		status(w, http.StatusBadRequest, "BadRequest", err.Error())
+		return
+	}
+	s.mu.Lock()
+	old, exists := s.objects[k.Resource][ns+"/"+name]
+	var out map[string]any
+	var err error
+	if exists {
+		obj := clone(old.(map[string]any))
+		if v := body.Metadata.ResourceVersion; v != "" {
+			obj["metadata"].(map[string]any)["resourceVersion"] = v
+		}
+		st, _ := obj["status"].(map[string]any)
+		if st == nil {
+			st = map[string]any{}
+			obj["status"] = st
+		}
+		maps.Copy(st, body.Status)
+		out, err = s.putLocked(k.Resource, obj, true)
+	}
+	s.mu.Unlock()
+	switch {
+	case !exists:
+		status(w, http.StatusNotFound, "NotFound", fmt.Sprintf("%s %q not found", k.Resource, name))
+	case err != nil:
+		status(w, http.StatusConflict, "Conflict", err.Error())
+	default:
+		writeJSON(w, http.StatusOK, out)
+	}
+}
+
+// serveResource handles [namespaces/<ns>/]<resource>[/<name>[/status]].
 func (s *CRDServer) serveResource(w http.ResponseWriter, r *http.Request, k CRDKind, rest string) {
 	parts := strings.Split(strings.Trim(rest, "/"), "/")
 	ns := ""
 	if len(parts) >= 3 && parts[0] == "namespaces" {
 		ns, parts = parts[1], parts[2:]
 	}
-	if len(parts) == 0 || parts[0] != k.Resource || len(parts) > 2 {
+	if len(parts) == 0 || parts[0] != k.Resource || len(parts) > 3 || len(parts) == 3 && (parts[2] != "status" || r.Method != http.MethodPatch) {
 		status(w, http.StatusNotFound, "NotFound", "not found")
 		return
 	}
 	name := ""
-	if len(parts) == 2 {
+	if len(parts) >= 2 {
 		name = parts[1]
 	}
 	q := r.URL.Query()
@@ -217,6 +258,8 @@ func (s *CRDServer) serveResource(w http.ResponseWriter, r *http.Request, k CRDK
 		default:
 			writeJSON(w, http.StatusOK, out)
 		}
+	case r.Method == http.MethodPatch && len(parts) == 3:
+		s.patchStatus(w, r, k, ns, name)
 	case r.Method == http.MethodGet && (q.Get("watch") == "true" || q.Get("watch") == "1"):
 		s.serveWatch(w, r, k, ns)
 	case r.Method == http.MethodGet:

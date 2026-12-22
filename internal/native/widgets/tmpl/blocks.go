@@ -111,7 +111,7 @@ func (at Place) emptyState(b *panelview.Block, d *model.BlockEmptyState) gui.Vie
 		body = append(body, in.sized(in.Width, in.wrapped(panelview.Head(text, maxText), Ink{Color: at.Colors.Muted}, gui.TextAlignCenter, "")))
 	}
 	if d.Action != nil {
-		body = append(body, in.Block(actionsBlock(b.Key, *d.Action)))
+		body = append(body, gui.Row(bare(gui.ContainerCfg{Sizing: gui.FitFit, Padding: gui.NewPadding(8, 0, 0, 0), Content: []gui.View{in.Block(actionsBlock(b.Key, *d.Action))}})))
 	}
 	return at.group(gui.ContainerCfg{Padding: gui.NewPadding(24, 16, 24, 16), Spacing: gui.SpacingPx(4), HAlign: gui.HAlignCenter}, body...)
 }
@@ -262,9 +262,9 @@ func (at Place) stats(id string, d *model.BlockStats) gui.View {
 			says += " " + sub
 		}
 		name := in.wrapped(label, Ink{Color: at.Colors.Muted}, gui.TextAlignCenter, "")
-		if s.OnClick != nil && at.Handlers().Action != nil {
+		if s.OnClick != nil && at.Panel.actions.Can(s.OnClick) {
 			ink := Ink{Color: at.Colors.Link}
-			if whyOff(s.OnClick) != "" {
+			if at.Panel.actions.Off(s.OnClick) != "" {
 				ink.Color = at.Colors.Muted
 			}
 			content = append(content, at.action(part+":label", s.OnClick, panelview.Clean(label), "", in.sized(min(in.Width, at.width(label, at.style(ink))+1), in.wrapped(label, ink, gui.TextAlignCenter, ""))))
@@ -505,9 +505,9 @@ func (at Place) card(k string, d *model.BlockCard) gui.View {
 	}
 	ink := Ink{Size: medium, Bold: true}
 	text := room.Silent(name, ink, true)
-	if d.OnClick != nil && at.Handlers().Action != nil {
+	if d.OnClick != nil && at.Panel.actions.Can(d.OnClick) {
 		ink.Color = c.Link
-		if whyOff(d.OnClick) != "" {
+		if at.Panel.actions.Off(d.OnClick) != "" {
 			ink.Color = c.Muted
 		}
 		text = at.action(id+":title", d.OnClick, panelview.Clean(name), "", room.sized(min(room.Width, at.width(name, at.style(ink))+1), room.Silent(name, ink, true)))

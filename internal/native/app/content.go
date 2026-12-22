@@ -98,7 +98,7 @@ func message(id, says string, busy bool, c *look.Colors, content ...gui.View) gu
 	})
 }
 
-// object is the open one: its name, where it belongs, and its YAML.
+// object is the open one: its name, where it belongs, and its YAML or logs.
 func (a *App) object(w *gui.Window, c *look.Colors, width float32) gui.View {
 	o := a.sh.Object()
 	full, says := "Full page", "Give the object the whole page"
@@ -132,7 +132,6 @@ func (a *App) object(w *gui.Window, c *look.Colors, width float32) gui.View {
 		where = append(where, look.Small("of", c.Muted))
 		link("owner-"+own.Kind+"-"+own.Name, look.Cut(w, own.Kind+" "+own.Name, 12, false, width/2), "Owner "+own.Kind+" "+own.Name, own.ID)
 	}
-	a.yaml.Width = width
 	line := func(height float32, content []gui.View) gui.View {
 		return gui.Row(gui.ContainerCfg{
 			Sizing: gui.FillFixed, Height: height, Padding: gui.NewPadding(0, 8, 0, 12), Spacing: gui.SpacingPx(6), SizeBorder: gui.NoBorder,
@@ -142,7 +141,7 @@ func (a *App) object(w *gui.Window, c *look.Colors, width float32) gui.View {
 	return gui.Column(gui.ContainerCfg{
 		ID: objectPane, Focusable: true, FocusSkip: true, Sizing: gui.FixedFill, Width: width, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder,
 		Radius: gui.RadiusPx(0), Clip: true, A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: o.Kind + " " + o.ID.Name},
-		Content: []gui.View{line(34, head), line(24, where), look.Rule(c), a.yaml.View(w)},
+		Content: append(append([]gui.View{line(34, head), line(24, where)}, a.tabs(c)...), look.Rule(c), a.tabView(w, width)),
 	})
 }
 

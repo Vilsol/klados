@@ -42,6 +42,15 @@ describe("ShortcutStore", () => {
     expect(e.preventDefault).toHaveBeenCalledOnce();
   });
 
+  it("leaves the page alone when Escape closed a dialog on it", () => {
+    const action = vi.fn();
+    store.register({id: "escape", keys: "Escape", action, description: "Back"});
+    store.dispatch(makeKeyEvent({key: "Escape", defaultPrevented: true}));
+    expect(action).not.toHaveBeenCalled();
+    store.dispatch(makeKeyEvent({key: "Escape", defaultPrevented: false}));
+    expect(action).toHaveBeenCalledOnce();
+  });
+
   it("does not fire shortcut in terminal mode", () => {
     const action = vi.fn();
     store.register({id: "test", keys: "Control+k", action, description: "Test"});

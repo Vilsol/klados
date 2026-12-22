@@ -3,7 +3,7 @@
 // in and sandboxes the run (see the task in mise.toml).
 //
 // Usage: node e2e/browser.mjs --bin <headless klados> --wasm <guest.wasm> --annotator <built node-annotator example>
-//   [--group big|config|plugins|slow|drawer|plans|yaml|list|helm|identity|held|outage] [--only <check name regexp>] [--keep] [--artifacts <dir>]
+//   [--group big|config|plugins|slow|drawer|panels|plans|yaml|list|helm|identity|held|outage] [--only <check name regexp>] [--keep] [--artifacts <dir>]
 // --artifacts saves a screenshot of the page for every failed check.
 
 import {spawn} from "node:child_process";
@@ -472,7 +472,7 @@ const browser = await chromium.launch({
 });
 
 try {
-  for (const [name, run] of [["big", bigClusterChecks], ["config", configChecks], ["plugins", pluginChecks], ["slow", slowChecks], ["drawer", drawerChecks], ["plans", planChecks], ["yaml", yamlChecks], ["list", listChecks], ["helm", helmChecks], ["identity", identityChecks], ["held", heldChecks], ["outage", outageChecks]]) {
+  for (const [name, run] of [["big", bigClusterChecks], ["config", configChecks], ["plugins", pluginChecks], ["slow", slowChecks], ["drawer", drawerChecks], ["panels", panelChecks], ["plans", planChecks], ["yaml", yamlChecks], ["list", listChecks], ["helm", helmChecks], ["identity", identityChecks], ["held", heldChecks], ["outage", outageChecks]]) {
     if (!args.group || args.group === name) {
       await run(browser);
     }
@@ -921,6 +921,7 @@ async function pluginChecks(browser) {
     await server.stop();
   }
   await templateChecks(browser);
+  await dialogChecks(browser);
 }
 
 /**
@@ -1030,7 +1031,7 @@ async function templateChecks(browser) {
       await dialog.getByRole("button", {name: "Cancel"}).click();
       assert(!(await node(first)).metadata.annotations?.["klados.io/checked-at"], "cancelled, and done all the same");
       await button.click();
-      await dialog.getByRole("button", {name: "Mark checked"}).click();
+      await dialog.getByRole("button", {name: "Change", exact: true}).click();
       await page.getByText(`Marked ${first} as checked`).waitFor();
       assert((await node(first)).metadata.annotations["klados.io/checked-at"], "the node has no annotation");
       await until("the tab shows it", async () => !(await tab.textContent()).includes("never"));
@@ -1075,6 +1076,213 @@ async function templateChecks(browser) {
       await tabButton.waitFor({timeout: 60_000});
       await column.waitFor();
       assert(await page.evaluate(() => window.__sameWindow), "the page was loaded anew");
+    });
+  } finally {
+    await page.context().close();
+    await server.stop();
+  }
+}
+
+/** The plugin of dialogChecks: a dialog in a template of each slot of a node. */
+function dialogPlugin() {
+  const manifest = {
+    schemaVersion: 1, name: "tools", version: "1.0.0", displayName: "Tools", minHostVersion: "0.1.0",
+    permissions: {resources: [
+      {group: "", version: "v1", resource: "nodes", verbs: ["get", "patch"]},
+      {group: "", version: "v1", resource: "configmaps", verbs: ["get", "create"]},
+    ]},
+    extensions: {ui: ["ui/"]},
+  };
+  // A template of a node whose action opens the dialog "d".
+  const template = (slot, id, content, dialog) => `schema: ui/1.0
+slot: ${slot}
+id: ${id}
+gvr: core.v1.nodes
+${content}
+dialogs:
+  d:
+${dialog.trimEnd().replace(/^/gm, "    ")}
+`;
+  const NOTES = `title: Notes on \${metadata.name}
+form:
+  inputs: [{id: note, label: Note, type: textarea}]
+submit: {label: Write, patch: {body: "{'metadata': {'annotations': {'tools/note': input.note}}}", undo: {body: "{'metadata': {'annotations': {'tools/note': null}}}"}}}
+submitLabel: Write
+`;
+  const files = {
+    "make.yaml": template("objectAction", "make", `action: {label: Make config…, icon: plus, dialog: d, params: {name: "metadata.name + '-Config'"}}`, `title: Make a config for \${metadata.name}
+blocks: [{text: The new ConfigMap stands beside the node's own.}]
+steps:
+  - id: name
+    title: Name
+    inputs:
+      - {id: name, label: Name, type: text, default: params.name, required: true, validate: [{rule: "input.name.matches('^[a-z0-9-]+$')", message: "“\${input.name}” has more than small letters, digits and dashes."}]}
+  - id: content
+    title: Content
+    inputs:
+      - {id: mode, label: Mode, type: select, style: radio, options: [fast, safe], default: "'safe'"}
+      - {id: note, label: Note, type: text}
+    blocks:
+      - fields: {items: [{label: Name, value: {text: input.name}}, {label: Namespace, value: {text: "'default'"}}]}
+submit:
+  label: Make config
+  apply: {object: "{'apiVersion': 'v1', 'kind': 'ConfigMap', 'metadata': {'name': input.name, 'namespace': 'default'}, 'data': {'mode': input.mode, 'note': input.note, 'node': metadata.name}}"}
+  confirm: {title: "Make \${input.name}?", body: "It has the mode \${input.mode}.", preview: true}
+submitLabel: Create`),
+    "tab.yaml": template("detailTab", "tools", "label: Tools\nblocks:\n  - fields: {items: [{label: Note, value: {text: \"metadata.?annotations['tools/note'].orValue('')\", empty: none}}]}\n  - actions: [{label: Write a note…, dialog: d}]", NOTES),
+    "menu.yaml": template("contextMenu", "note", "action: {label: Note from the menu…, dialog: d}", NOTES),
+    "field.yaml": template("overviewField", "note", "label: Notes\nvalue: {text: \"'Edit notes'\", onClick: {label: Note, dialog: d}}", NOTES),
+  };
+  return {manifest, files};
+}
+
+/** Dialogs of templates (docs/PLUGIN_UI.md, 4.9): from each place that offers them, by keyboard, and what happens to an open one. */
+async function dialogChecks(browser) {
+  const NODES = "core.v1.nodes";
+  const state = join(root, "state-dialogs");
+  const plugin = join(state, "data", "klados", "plugins", "tools");
+  mkdirSync(join(plugin, "ui"), {recursive: true});
+  const {manifest, files} = dialogPlugin();
+  writeFileSync(join(plugin, "manifest.json"), JSON.stringify(manifest));
+  for (const [file, text] of Object.entries(files)) {
+    writeFileSync(join(plugin, "ui", file), text);
+  }
+  const server = await startServer({spec: "pods=5,nodes=3,churn=0", state});
+  const page = await newPage(browser, server);
+  const get = async (path) => (await fetch(`${server.api}/api/v1/${path}`)).json();
+  const dlg = page.locator("[data-plugin-dialog]");
+  const box = (name) => dlg.getByRole("textbox", {name});
+  const focused = (locator) => until("the focus", () => locator.evaluate((el) => el === document.activeElement));
+  const toolbar = page.getByRole("button", {name: "Make config…"});
+  let node;
+
+  /** Tab, until the focus is on it. */
+  const tabTo = async (locator) => {
+    for (let i = 0; i < 80; i++) {
+      if (await locator.evaluate((el) => el === document.activeElement)) {
+        return;
+      }
+      await page.keyboard.press("Tab");
+    }
+    throw new Error("Tab does not reach it");
+  };
+
+  try {
+    await check("a dialog with two steps creates an object, by keyboard alone, with a mistake on the way", async () => {
+      await openList(page, NODES);
+      await waitTotal(page, 3);
+      node = await page.locator('[role=grid] [data-row-index="0"] [data-col="Name"]').textContent();
+      node = node.trim();
+      await openList(page, `${NODES}/_/${node}`);
+      await until("the action is on", async () => (await toolbar.count()) === 1 && (await toolbar.isEnabled()));
+      await tabTo(toolbar);
+      await page.keyboard.press("Enter");
+      await dlg.getByRole("heading", {name: `Make a config for ${node}`}).waitFor();
+      await focused(box("Name"));
+      await page.keyboard.press("Enter");
+      await dlg.getByText(`“${node}-Config” has more than small letters`).first().waitFor();
+      await focused(box("Name"));
+      assert((await dlg.locator("[aria-current=step]").textContent()).includes("Name"), "it went on with a wrong name");
+      await page.keyboard.press("Control+a");
+      await page.keyboard.type("made-by-keys");
+      await page.keyboard.press("Enter");
+      await dlg.getByRole("group", {name: "Step 2 of 2: Content"}).waitFor();
+      await dlg.getByText("made-by-keys").waitFor();
+      await focused(dlg.getByRole("radio", {name: "safe"}));
+      await page.keyboard.press("ArrowUp");
+      await page.keyboard.press("Tab");
+      await focused(box("Note"));
+      await page.keyboard.type("by hand");
+      await page.keyboard.press("Enter");
+      const question = page.getByRole("alertdialog", {name: "Create ConfigMap default/made-by-keys?"});
+      await question.waitFor();
+      await question.getByText("The cluster checked this. The new object:").waitFor();
+      const yes = question.getByRole("button", {name: "Create"});
+      await focused(yes);
+      assert((await get("namespaces/default/configmaps/made-by-keys")).kind === "Status", "made before the user said yes");
+      await page.keyboard.press("Enter");
+      await dlg.waitFor({state: "detached"});
+      await page.getByText("Created made-by-keys (configmaps)").waitFor();
+      const made = await get("namespaces/default/configmaps/made-by-keys");
+      assert(JSON.stringify(made.data) === JSON.stringify({mode: "fast", node, note: "by hand"}), JSON.stringify(made));
+      await focused(toolbar);
+    });
+
+    await check("Escape asks before what was typed is lost, and leaves the page where it is", async () => {
+      await page.keyboard.press("Enter");
+      await focused(box("Name"));
+      await page.keyboard.press("Escape");
+      await dlg.waitFor({state: "detached"});
+      await focused(toolbar);
+      await page.keyboard.press("Enter");
+      await focused(box("Name"));
+      await page.keyboard.press("Control+a");
+      await page.keyboard.type("x");
+      await page.keyboard.press("Escape");
+      await focused(page.getByRole("button", {name: "Keep editing"}));
+      await page.keyboard.press("Enter");
+      await focused(box("Name"));
+      assert((await box("Name").inputValue()) === "x", "it lost what was typed");
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Tab");
+      await focused(page.getByRole("button", {name: "Discard"}));
+      await page.keyboard.press("Enter");
+      await dlg.waitFor({state: "detached"});
+      assert((await page.evaluate(() => location.hash)).endsWith(node), "it left the page");
+    });
+
+    await check("a tab, a field, a row's menu and the drawer open dialogs, over panels that stay live", async () => {
+      const noted = (text) => until(`the note ${text}`, async () => (await get(`nodes/${node}`)).metadata.annotations?.["tools/note"] === text);
+      const write = async (text) => {
+        await box("Note").fill(text);
+        await dlg.getByRole("button", {name: "Write"}).click();
+        await dlg.waitFor({state: "detached"});
+        await noted(text);
+      };
+      const undo = page.getByRole("button", {name: "Undo"});
+      await page.locator('[data-template-field]').getByText("Edit notes").click();
+      await write("from the field");
+      await undo.click();
+      await noted(undefined);
+      await page.getByRole("button", {name: "Tools", exact: true}).click();
+      const tab = page.locator("[data-template-tab]");
+      await tab.getByText("none", {exact: true}).waitFor();
+      await tab.getByRole("button", {name: "Write a note…"}).click();
+      await box("Note").waitFor();
+      const object = await get(`nodes/${node}`);
+      object.metadata.annotations["tools/note"] = "from another";
+      await fetch(`${server.api}/api/v1/nodes/${node}`, {method: "PUT", body: JSON.stringify(object)});
+      await tab.getByText("from another").waitFor();
+      await write("from the tab");
+      await openList(page, NODES);
+      await waitTotal(page, 3);
+      await (await rowByName(page, node)).click({button: "right"});
+      await page.getByRole("menuitem", {name: "Note from the menu…"}).click();
+      await write("from the menu");
+      await (await rowByName(page, node)).click();
+      await page.getByRole("button", {name: "Tools", exact: true}).click();
+      await tab.getByText("from the menu").waitFor();
+      await tab.getByRole("button", {name: "Write a note…"}).click();
+      await write("from the drawer");
+      // It takes the note away, and there was one before: klados asks, beside every panel.
+      await undo.last().click();
+      await page.getByRole("alertdialog", {name: `Change Node ${node}?`}).getByRole("button", {name: "Change", exact: true}).click();
+      await noted(undefined);
+    });
+
+    await check("an open dialog keeps what was typed when its plugin is loaded anew, and sends nothing for another object", async () => {
+      await openList(page, `${NODES}/_/${node}`);
+      await toolbar.click();
+      await box("Name").fill("kept");
+      const file = join(plugin, "ui", "make.yaml");
+      writeFileSync(file, readFileSync(file, "utf8").replace("Make a config for", "Make some config for"));
+      await dlg.getByRole("heading", {name: `Make some config for ${node}`}).waitFor({timeout: 60_000});
+      assert((await box("Name").inputValue()) === "kept", "the reload took what was typed");
+
+      await fetch(`${server.api}/api/v1/nodes/${node}`, {method: "DELETE", body: "{}"});
+      await until("it says so", async () => /exist|deleted|gone/.test(await dlg.textContent()));
+      assert((await box("Name").inputValue()) === "kept", "the deletion took what was typed");
+      assert((await dlg.getByRole("button", {name: "Next"}).getAttribute("aria-disabled")) === "true", "Next is on for an object that is gone");
     });
   } finally {
     await page.context().close();
@@ -1220,6 +1428,70 @@ async function drawerChecks(browser) {
       await source(server, "update", index);
       await until("the drawer follows the change", async () => (await drawerText()).includes(image(1)), 180_000);
       assert((await drawerText()).includes(pod), "the drawer no longer shows the clicked pod");
+    });
+  } finally {
+    await page.context().close();
+    await server.stop();
+  }
+}
+
+// klados' own panels that are templates (docs/BUILTIN_PANELS.md), with the
+// objects of the conformance suite: at once, live, and after a delete.
+async function panelChecks(browser) {
+  const server = await startServer({spec: "pods=1,churn=0,namespaces=1,bare_kinds=1"});
+  const page = await newPage(browser, server);
+  const patch = async (path, body) => {
+    const res = await fetch(`${server.api}${path}`, {method: "PATCH", headers: {"Content-Type": "application/merge-patch+json"}, body: JSON.stringify(body)});
+    assert(res.ok, `PATCH ${path}: ${res.status} ${await res.text()}`);
+  };
+  const fixture = (name) => {
+    const {metadata: _, ...body} = JSON.parse(readFileSync(join(repo, "testdata/ui-conformance/fixtures/klados", `${name}.json`), "utf8"));
+    return body;
+  };
+  const QUOTA = "/api/v1/namespaces/ns-000/resourcequotas/quota-0000000";
+  const WIDGET = "/apis/example.com/v1/namespaces/ns-000/widgets/widget-0000000";
+  const tab = (name) => page.getByRole("button", {name, exact: true});
+  const row = (first) => page.evaluate((text) => {
+    const cells = [...document.querySelectorAll("[data-template-tab] tbody tr")].map((r) => [...r.querySelectorAll("td")].map((c) => c.innerText.trim()));
+    return cells.find((c) => c[0] === text)?.join("|");
+  }, first);
+  /** What the panel holds in the task of the click on its tab, before the page has asked anybody. */
+  const atClick = (name) => page.evaluate((label) => {
+    [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === label && b.offsetParent).click();
+    return new Promise((ok) => queueMicrotask(() => ok([...document.querySelectorAll("[data-template-tab]")].find((t) => t.offsetParent)?.innerText ?? "")));
+  }, name);
+
+  try {
+    await patch(QUOTA, fixture("resourcequota"));
+    await patch(WIDGET, fixture("widget"));
+
+    await check("a quota's Usage tab in the drawer has its content with the click, and follows the quota", async () => {
+      await openList(page, "core.v1.resourcequotas");
+      await page.locator('[role=grid] [data-row-index="0"] [data-col="Name"]').click();
+      await tab("Usage").waitFor();
+      // The content came ahead of the click; nothing on the page says so.
+      await page.waitForTimeout(500);
+      const text = await atClick("Usage");
+      assert(text.includes("requests.cpu") && text.includes("95%"), `with the click: ${JSON.stringify(text)}`);
+      assert((await row("requests.cpu"))?.startsWith("requests.cpu|3800m|4"), await row("requests.cpu"));
+      await patch(QUOTA, {status: {used: {"requests.cpu": "1"}}});
+      await until("the new usage", async () => (await row("requests.cpu"))?.replace(/\s+/g, "") === "requests.cpu|1|4|25%");
+      await page.keyboard.press("Escape");
+    });
+
+    await check("the Conditions tab of a custom resource follows it, and keeps what it shows once the resource is deleted", async () => {
+      await page.evaluate((hash) => {
+        location.hash = hash;
+      }, `/c/${server.ctx}/example.com.v1.widgets/ns-000/widget-0000000`);
+      await tab("Conditions").click();
+      await until("the conditions", async () => (await row("Ready"))?.startsWith("Ready|True|AllGood|every part is in place"));
+      await patch(WIDGET, {status: {conditions: [{type: "Ready", status: "False", reason: "OutOfPaint"}]}});
+      await until("the change", async () => (await row("Ready"))?.startsWith("Ready|False|OutOfPaint") && (await row("Synced")) === undefined);
+      const res = await fetch(`${server.api}${WIDGET}`, {method: "DELETE"});
+      assert(res.ok, `DELETE: ${res.status}`);
+      await page.getByText("This object no longer exists in the cluster.").waitFor();
+      assert((await row("Ready"))?.startsWith("Ready|False|OutOfPaint"), "the panel lost what it showed");
+      assert((await page.locator("[data-panel-note]").count()) === 0, "the panel says it a second time");
     });
   } finally {
     await page.context().close();

@@ -242,9 +242,6 @@
         "offset": 2,
         "count": 2
       },
-      "defaultSort": {
-        "column": "kind"
-      },
       "search": true,
       "select": "none",
       "empty": "Nothing applied yet"

@@ -79,7 +79,7 @@ func TestFetchHistory_LongLinePassesThrough(t *testing.T) {
 	s := newTestStreamer(logstest.Provider{Conn: logstest.Connection(t, map[string]logstest.Container{
 		"app": {Chunks: chunked("first\n" + long + "\nlast\n")},
 	})})
-	stream := &logStream{ctxName: "ctx", ns: logstest.Namespace, podName: logstest.Pod, opts: LogOptions{Container: "app"}, cancel: func() {}}
+	stream := &Stream{pod: Pod{"ctx", logstest.Namespace, logstest.Pod}, opts: LogOptions{Container: "app"}, cancel: func() {}}
 
 	lines, _, err := s.fetchHistory(stream, 100, 0)
 

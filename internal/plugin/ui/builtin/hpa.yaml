@@ -1,0 +1,80 @@
+schema: ui/1.0
+slot: detailTab
+id: hpa
+gvr: autoscaling.v2.horizontalpodautoscalers
+label: Scaling
+let:
+  min: "self.?spec.?minReplicas.orValue(1)"
+  max: "self.?spec.?maxReplicas.orValue(1)"
+  replicas: "self.?status.?currentReplicas.orValue(0)"
+  desired: "self.?status.?desiredReplicas.orValue(0)"
+  # Where a metric keeps what it is about, by its type.
+  fields: "{'Resource': 'resource', 'ContainerResource': 'containerResource', 'Pods': 'pods', 'Object': 'object', 'External': 'external'}"
+blocks:
+  - when: "self.?spec.?scaleTargetRef.?name.hasValue()"
+    fields:
+      items:
+        - {label: Scale Target, value: {ref: "refOf(spec.scaleTargetRef, metadata.namespace)"}}
+  - section:
+      title: Replicas
+      blocks:
+        - fields:
+            layout: stack
+            items:
+              - label: "current: ${let.replicas}${let.desired == let.replicas ? '' : ' (desired: ' + string(let.desired) + ')'}"
+                value:
+                  # With no range to scale in it is full.
+                  meter: {value: let.replicas, min: "let.min < let.max ? let.min : 0", max: let.max}
+                  markers: [{at: let.desired, label: desired}]
+                  label: "min: ${let.min}, max: ${let.max}"
+                  thresholds: []
+                  tone: info
+  - when: "size(self.?spec.?metrics.orValue([])) > 0"
+    section:
+      title: Metrics
+      blocks:
+        - table:
+            rows: spec.metrics
+            let:
+              type: "row.?type.orValue('')"
+              field: "let.fields[?let.type].orValue('')"
+              about: "row[?let.field].orValue({})"
+              target: "let.about.?target.orValue({})"
+              current: >-
+                self.?status.?currentMetrics.orValue([]).filter(c, c.?type.orValue('') == let.type
+                && c[?let.field].?name == let.about.?name && c[?let.field].?container == let.about.?container
+                && c[?let.field].?metric.?name == let.about.?metric.?name)[?0][?let.field].?current.orValue({})
+            columns:
+              - {label: Type, value: {badge: let.type, tone: neutral}}
+              - {label: Name, value: {text: "let.about.?name.or(let.about.?metric.?name).orValue('')", mono: true}}
+              - label: Target
+                align: start
+                value: {text: "has(let.target.averageUtilization) ? string(let.target.averageUtilization) + '%' : string(let.target.?averageValue.or(let.target.?value).orValue(''))", mono: true}
+              - label: Current
+                align: start
+                value: {text: "has(let.current.averageUtilization) ? string(let.current.averageUtilization) + '%' : string(let.current.?value.or(let.current.?averageValue).orValue('<unknown>'))", mono: true}
+  - when: "size(self.?spec.?behavior.orValue({})) > 0"
+    section:
+      title: Scaling Behavior
+      blocks:
+        - grid:
+            minWidth: m
+            blocks:
+              - repeat: "[{'label': 'Scale Up', 'rules': spec.behavior.?scaleUp}, {'label': 'Scale Down', 'rules': spec.behavior.?scaleDown}].filter(d, d.rules.hasValue()).map(d, {'label': d.label, 'rules': d.rules.value()})"
+                as: dir
+                blocks:
+                  - card:
+                      title: "${dir.label}"
+                      blocks:
+                        - fields:
+                            layout: stack
+                            items:
+                              - {label: Stabilization, value: {text: "string(dir.rules.stabilizationWindowSeconds) + 's'", mono: true}, when: has(dir.rules.stabilizationWindowSeconds)}
+                              - {label: Select Policy, value: {text: dir.rules.selectPolicy, mono: true}, when: has(dir.rules.selectPolicy)}
+                              - {label: Policies, value: {chips: "dir.rules.policies.map(p, string(p.value) + ' ' + p.type + ' per ' + string(p.periodSeconds) + 's')"}, when: "size(dir.rules.?policies.orValue([])) > 0"}
+  - when: "size(self.?status.?conditions.orValue([])) > 0"
+    section:
+      title: Conditions
+      blocks:
+        - conditions: status.conditions
+          polarity: {ScalingLimited: negative}

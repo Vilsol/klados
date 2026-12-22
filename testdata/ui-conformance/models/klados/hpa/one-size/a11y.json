@@ -1,0 +1,83 @@
+[
+  {"role":"field","name":"Scale Target","children":[
+    {"role":"link","name":"Deployment/web"},
+    {"role":"button","name":"Copy Deployment/web"}
+  ]},
+  {"role":"region","name":"Replicas","children":[
+    {"role":"heading","name":"Replicas","level":3},
+    {"role":"field","name":"current: 3","children":[
+      {"role":"meter","name":"current: 3","description":"desired at 100%","value":3}
+    ]}
+  ]},
+  {"role":"region","name":"Metrics","children":[
+    {"role":"heading","name":"Metrics","level":3},
+    {"role":"grid","name":"Table","children":[
+      {"role":"row","children":[
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Type"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Name"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Target"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Current"}
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "ContainerResource"
+        ]},
+        {"role":"gridcell","children":[
+          "cpu"
+        ]},
+        {"role":"gridcell","children":[
+          "60%"
+        ]},
+        {"role":"gridcell","children":[
+          "41%"
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "Resource"
+        ]},
+        {"role":"gridcell","children":[
+          "—"
+        ]},
+        {"role":"gridcell","children":[
+          "—"
+        ]},
+        {"role":"gridcell","children":[
+          "<unknown>"
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "—"
+        ]},
+        {"role":"gridcell","children":[
+          "—"
+        ]},
+        {"role":"gridcell","children":[
+          "—"
+        ]},
+        {"role":"gridcell","children":[
+          "<unknown>"
+        ]}
+      ]}
+    ]}
+  ]},
+  {"role":"region","name":"Scaling Behavior","children":[
+    {"role":"heading","name":"Scaling Behavior","level":3},
+    {"role":"article","name":"Scale Down","children":[
+      {"role":"heading","name":"Scale Down","level":4},
+      {"role":"field","name":"Select Policy","children":[
+        "Disabled",
+        {"role":"button","name":"Copy Disabled"}
+      ]}
+    ]}
+  ]}
+]

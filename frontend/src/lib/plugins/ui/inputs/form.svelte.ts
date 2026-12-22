@@ -53,6 +53,8 @@ export class Field {
   #left = $state(false);
   #hostError = $state<string>();
   #seeded = false;
+  /** What the user had put in, while the host has the field disabled. */
+  #own: {draft: Draft} | undefined;
   #initial: unknown;
   readonly #form: FormState;
   readonly #local = $derived.by(() => (this.known && !this.broken ? draftProblem(this.input, this.draft) : undefined));
@@ -104,7 +106,7 @@ export class Field {
 
   /** The value for the host: what came, as it came, until the user changes it; null when the draft does not read. */
   get value(): unknown {
-    return this.edited ? (toValue(this.input, this.draft) ?? null) : this.#initial;
+    return this.edited ? (toValue(this.input, this.#own?.draft ?? this.draft) ?? null) : this.#initial;
   }
 
   /** The user changed the draft. Refused while disabled. */
@@ -128,6 +130,11 @@ export class Field {
     }
   }
 
+  /** The user wants to go on: its problem shows. */
+  check(): void {
+    this.#left = true;
+  }
+
   /** @internal */
   apply(input: Input, judged: boolean): void {
     this.pending = input.state === "pending";
@@ -145,6 +152,14 @@ export class Field {
       this.draft = toDraft(input, input.value);
       this.#initial = input.value ?? (this.known ? (toValue(input, this.draft) ?? null) : null);
     }
+    // A disabled field counts as its default, so that is what the user sees.
+    if (input.disabled && !this.formReadOnly) {
+      this.#own ??= {draft: this.draft};
+      this.draft = toDraft(input, input.value);
+    } else if (this.#own) {
+      this.draft = this.#own.draft;
+      this.#own = undefined;
+    }
     if (judged) {
       this.#hostError = input.error;
     }
@@ -158,6 +173,7 @@ export class Field {
   /** @internal */
   forget(): void {
     this.#initial = null;
+    this.#own = undefined;
     this.draft = toDraft(this.input, undefined);
     this.#hostError = undefined;
   }
@@ -172,6 +188,8 @@ export class FormState {
   attempted = $state(false);
   /** The host has answered the newest values. */
   settled = $state(true);
+  /** How often the user changed something. */
+  edits = $state(0);
   #hostErrors = $state.raw<string[]>([]);
   #refusal = $state.raw<string[]>([]);
 
@@ -180,6 +198,7 @@ export class FormState {
   #rev: number;
   /** The fields changed since the last update, which its answer does not judge. */
   readonly #unsent = new Set<Field>();
+  #waiting: ((answered: boolean) => void)[] = [];
   #timer: ReturnType<typeof setTimeout> | undefined;
   #closed = false;
 
@@ -201,12 +220,12 @@ export class FormState {
     return this.fields.length > 0 && [...this.#all.values()].some((f) => f.edited);
   }
 
-  /** Takes a new model. One computed from older values than the last sent changes nothing but read-only. */
-  apply(model: FormModel): void {
-    untrack(() => {
+  /** Takes a new model, or returns false: one computed from older values than the last sent changes nothing but read-only. */
+  apply(model: FormModel): boolean {
+    return untrack(() => {
       this.readOnly = model.readOnly;
       if (this.#closed || (model.inputRev !== undefined && model.inputRev < this.#rev)) {
-        return;
+        return false;
       }
       this.settled = this.#unsent.size === 0;
       this.#hostErrors = model.errors ?? [];
@@ -222,13 +241,33 @@ export class FormState {
       if (fields.length !== this.fields.length || fields.some((f, i) => f !== this.fields[i])) {
         this.fields = fields;
       }
+      if (this.settled) {
+        this.#answered(true);
+      }
+      return true;
     });
+  }
+
+  #answered(answered: boolean): void {
+    for (const done of this.#waiting.splice(0)) {
+      done(answered);
+    }
+  }
+
+  /** Waits until the host has answered the newest values; false when it will not. */
+  answer(): Promise<boolean> {
+    this.flush();
+    if (this.settled || this.#closed || this.#unsent.size > 0) {
+      return Promise.resolve(this.settled);
+    }
+    return new Promise((done) => this.#waiting.push(done));
   }
 
   /** @internal */
   changed(field: Field, kind: EditKind): void {
     this.#unsent.add(field);
     this.settled = false;
+    this.edits++;
     clearTimeout(this.#timer);
     if (kind === "now") {
       this.flush();
@@ -258,10 +297,10 @@ export class FormState {
     this.#unsent.clear();
   }
 
-  /** Sends the values again after the server lost them. A form nobody changed has nothing to say. */
+  /** Sends the values again after the server lost them. A form that never sent any has nothing to say. */
   resend(): void {
     for (const f of this.#all.values()) {
-      if (f.edited) {
+      if (f.edited || this.#rev > 0) {
         this.#unsent.add(f);
       }
     }
@@ -310,6 +349,7 @@ export class FormState {
   close(): void {
     this.#closed = true;
     clearTimeout(this.#timer);
+    this.#answered(false);
     for (const f of this.#all.values()) {
       f.forget();
     }

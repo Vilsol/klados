@@ -1512,7 +1512,7 @@ type Dialog struct {
 	// Content above the form.
 	Blocks Blocks `json:"blocks,omitempty"`
 
-	// The cancel button's text.
+	// The cancel button's text; "Close" by default without a submit.
 	CancelLabel Text `json:"cancelLabel,omitempty"`
 
 	// The inputs; the dialog's submit runs them.
@@ -1544,6 +1544,9 @@ type DialogForm struct {
 
 	// Input layout.
 	Layout DialogFormLayout `json:"layout,omitempty"`
+
+	// Rules over several inputs, checked by the host.
+	Validate []ValidateRule `json:"validate,omitempty"`
 }
 
 type DialogFormLayout string
@@ -1998,6 +2001,9 @@ type FormSpec struct {
 
 	// The submit button's text, when submit has no label of its own.
 	SubmitLabel Text `json:"submitLabel,omitempty"`
+
+	// Rules over several inputs, checked by the host once each input is valid.
+	Validate []ValidateRule `json:"validate,omitempty"`
 }
 
 type FormSpecLayout string
@@ -4082,7 +4088,8 @@ type TableSpec struct {
 	// At most 16.
 	Columns []Column `json:"columns"`
 
-	// The initial sort. Default: the first column.
+	// The initial sort. Default: the first column of a view; rows stand in the order
+	// of their list.
 	DefaultSort *TableSpecDefaultSort `json:"defaultSort,omitempty"`
 
 	// Shown with no rows.
@@ -4125,7 +4132,8 @@ type TableSpec struct {
 	View interface{} `json:"view,omitempty"`
 }
 
-// The initial sort. Default: the first column.
+// The initial sort. Default: the first column of a view; rows stand in the order
+// of their list.
 type TableSpecDefaultSort struct {
 	// A column id.
 	Column Id `json:"column"`

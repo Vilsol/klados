@@ -3,7 +3,9 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -44,6 +46,7 @@ type patchUndo struct {
 	// foreign: the patch was of another object than the view's.
 	foreign   bool
 	submitted []string
+	secrets   [][]string
 	until     time.Time
 }
 
@@ -81,6 +84,7 @@ func (c *checkedAction) undo(req *ActionRequest, obj map[string]any, now time.Ti
 		},
 	}
 	u.of.Input = nil
+	u.secrets = append(secretPaths(p.Type, p.Body, c.act.Secret), secretPaths(p.Type, p.Undo, c.act.SecretUndo)...)
 	return u
 }
 
@@ -176,19 +180,26 @@ func submittedText(v any) (out []string) {
 // changes names what a patch changes, for the log: the paths, never a value,
 // and "*" for a key that has something the form submitted.
 func (c *checkedAction) changes() []string {
+	const most = 20
+	if c.writes != nil && c.act.Kind == "command" {
+		return fatesOf(c.writes.List()).sent(most)
+	}
 	p := c.act.Effect.Patch
 	if p == nil {
 		return nil
 	}
-	const most = 20
 	paths, _, _ := patchPaths(p.Type, p.Body)
 	out := []string{}
-	for _, path := range paths[:min(len(paths), most)] {
+	for _, full := range paths[:min(len(paths), most)] {
+		path, _ := c.open(full)
 		path = slices.Clone(path)
 		for i, key := range path {
-			if slices.ContainsFunc(c.submitted, func(s string) bool { return strings.Contains(key, s) }) {
+			if c.quotes(key) {
 				path[i] = "*"
 			}
+		}
+		if len(path) < len(full) {
+			path = append(path, "*")
 		}
 		out = append(out, plainLine(pathName(path), 200))
 	}
@@ -196,6 +207,84 @@ func (c *checkedAction) changes() []string {
 		out = append(out, "…")
 	}
 	return out
+}
+
+// quotes: s has something the form submitted.
+func (c *checkedAction) quotes(s string) bool {
+	return slices.ContainsFunc(c.submitted, func(x string) bool { return strings.Contains(s, x) })
+}
+
+// secrets are the places of the target that hold something of a sensitive
+// input: nothing at or below them is shown.
+func (c *checkedAction) secrets() [][]string {
+	if c.undoOf != nil {
+		return c.undoOf.secrets
+	}
+	if p := c.act.Effect.Patch; p != nil {
+		return secretPaths(p.Type, p.Body, c.act.Secret)
+	}
+	return c.act.Secret
+}
+
+// secretPaths are places in the body of a patch as those of the object.
+func secretPaths(kind string, body any, in [][]string) [][]string {
+	if kind != "json" {
+		return in
+	}
+	out := [][]string{}
+	for _, at := range in {
+		path := []string{}
+		if len(at) >= 2 && at[1] == "value" {
+			if p, ok := valueAt(body, []string{at[0], "path"}).(string); ok {
+				path = pointer(p)
+			}
+			if path = append(path, at[2:]...); slices.Contains(path, "-") {
+				path = path[:slices.Index(path, "-")]
+			}
+		}
+		out = append(out, path)
+	}
+	return out
+}
+
+// open is as much of path as may be shown, and whether the value there may not.
+func (c *checkedAction) open(path []string) ([]string, bool) {
+	secret := false
+	for _, at := range c.secrets() {
+		if n := min(len(at), len(path)); slices.Equal(at[:n], path[:n]) {
+			path, secret = path[:n], true
+		}
+	}
+	return path, secret
+}
+
+// concealed is v without what is at the paths.
+func concealed(v any, paths [][]string) any {
+	for _, path := range paths {
+		v = conceal(v, path)
+	}
+	return v
+}
+
+func conceal(v any, path []string) any {
+	if len(path) == 0 {
+		return "(hidden)"
+	}
+	switch t := v.(type) {
+	case map[string]any:
+		if x, ok := t[path[0]]; ok {
+			t = maps.Clone(t)
+			t[path[0]] = conceal(x, path[1:])
+			return t
+		}
+	case []any:
+		if i, err := strconv.Atoi(path[0]); err == nil && i >= 0 && i < len(t) {
+			t = slices.Clone(t)
+			t[i] = conceal(t[i], path[1:])
+			return t
+		}
+	}
+	return v
 }
 
 // jsonText is v as compact JSON.

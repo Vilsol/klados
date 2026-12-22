@@ -9,8 +9,9 @@ const LOCAL = new Set<Action["kind"]>(["open", "navigate", "copy", "external", "
  * when it asks first (the server asks, not the model), and when the model
  * lacks where it leads, as with what an action reads of a view table's row.
  */
-export const needsHost = (action: Action): boolean =>
+export const needsHost = (action: Action, ofRow = false): boolean =>
   !LOCAL.has(action.kind) ||
+  (action.kind === "dialog" && ofRow) ||
   action.confirm !== undefined ||
   (action.kind === "open" && !action.ref) ||
   (action.kind === "navigate" && !action.navigate) ||

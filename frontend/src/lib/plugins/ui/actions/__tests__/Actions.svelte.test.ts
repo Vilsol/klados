@@ -3,7 +3,7 @@ import {beforeEach, describe, expect, it, vi} from "vitest";
 import {notificationStore} from "$lib/stores/notification.svelte";
 import {Panel} from "../../index";
 import type {Action, PanelModel} from "../../model";
-import type {ActionAnswer, ActionHost} from "../host";
+import type {ActionAnswer, ActionHost, ActionPreview} from "../host";
 
 const action = (id: string, over: Partial<Action> = {}): Action => ({t: "action", k: `0:${id}`, id, label: id, kind: "patch", mutates: true, ...over});
 const model = (actions: Action[]): PanelModel => ({model: "model/1.0", slot: "detailTab", template: "t", blocks: [{t: "actions", k: "0", actions}]});
@@ -65,7 +65,7 @@ describe("actions", () => {
       status: "confirm",
       question: {
         id: "q1",
-        facts: {plugin: "example", cluster: "prod", target: {kind: "Database", namespace: "shop", name: "db"}, effect: "Deletes the object, and then everything that it owns.", danger: true},
+        facts: {plugin: "example", cluster: "prod", target: {kind: "Database", namespace: "shop", name: "db"}, kind: "delete", effect: "Deletes the object, and then everything that it owns.", danger: true},
         label: "Delete",
         title: "Delete db?",
         body: "Its data is lost.",
@@ -75,7 +75,8 @@ describe("actions", () => {
     });
     render(Panel, {model: model([action("Delete", {kind: "delete", intent: "danger", confirm: {title: "Not this"}})]), actionHost: h});
     await fireEvent.click(screen.getByRole("button", {name: "Delete"}));
-    const dialog = await screen.findByRole("alertdialog", {name: "Delete db?", description: /Its data is lost\./});
+    const dialog = await screen.findByRole("alertdialog", {name: "Delete Database shop/db?", description: /Deletes the object, and then/});
+    expect(text(within(dialog).getByRole("group", {name: "The plugin says"}))).toBe("The plugin says Delete db? Its data is lost. It calls this “Delete it”.");
     const facts = within(dialog).getByRole("group", {name: "What klados will do"});
     expect([...facts.querySelectorAll("dt")].map((dt) => `${text(dt)}: ${text(dt.nextElementSibling as Element)}`)).toEqual([
       "Change: Deletes the object, and then everything that it owns.",
@@ -85,13 +86,65 @@ describe("actions", () => {
     ]);
     const input = within(dialog).getByRole("textbox", {name: "Type db to confirm"});
     await waitFor(() => expect(document.activeElement).toBe(input));
-    await fireEvent.click(within(dialog).getByRole("button", {name: "Delete it"}));
+    await fireEvent.click(within(dialog).getByRole("button", {name: "Delete", description: /has to be typed first/}));
     expect(h.run).toHaveBeenCalledTimes(1);
     await fireEvent.input(input, {target: {value: "db"}});
     await fireEvent.keyDown(input, {key: "Enter"});
     await waitFor(() => expect(h.run).toHaveBeenCalledTimes(2));
     expect(h.run.mock.calls[1][0]).toEqual({...h.run.mock.calls[0][0], agreed: {question: "q1", typed: "db"}});
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  });
+
+  it("shows what the cluster says would change, once the question is open, and does not wait for it", async () => {
+    const question = {id: "q1", facts: {plugin: "example", cluster: "prod", target: {gvr: "v1.pods", name: "db"}, kind: "patch", effect: "Changes the object."}, label: "Sync", title: "Sync?", preview: "show" as const};
+    const h = {...host({status: "confirm", question}), preview: vi.fn()};
+    let told: (p: ActionPreview) => void = () => undefined;
+    h.preview.mockReturnValueOnce(new Promise((ok) => (told = ok)));
+    render(Panel, {model: model([action("Sync")]), actionHost: h});
+    await fireEvent.click(screen.getByRole("button", {name: "Sync"}));
+    const dialog = await screen.findByRole("alertdialog", {name: "Change v1.pods db?"});
+    expect(h.preview).toHaveBeenCalledTimes(1);
+    expect(h.preview.mock.calls[0][0]).toEqual({...h.run.mock.calls[0][0], agreed: {question: "q1", typed: ""}});
+    within(dialog).getByText("Asking the cluster what would change…");
+    expect(within(dialog).getByRole("button", {name: "Change"}).getAttribute("aria-disabled")).toBeNull();
+    told({
+      outcome: "checked",
+      changes: [
+        {path: "metadata.labels.mark", op: "add", after: '"yes"'},
+        {path: "spec.suspend", op: "change", before: "false", after: "true"},
+        {path: "data.password", op: "remove", hidden: true},
+      ],
+      more: 3,
+    });
+    const changes = await within(dialog).findByRole("group", {name: "Changes"});
+    within(dialog).getByText("The cluster checked this. What changes:");
+    expect([...changes.querySelectorAll("p")].map((p) => text(p))).toEqual([
+      "metadata.labels.mark",
+      '+ after: "yes"',
+      "spec.suspend",
+      "− before: false",
+      "+ after: true",
+      "data.password",
+      "− before: (hidden)",
+      "3 more changes",
+    ]);
+  });
+
+  it.each([
+    [{outcome: "checked"}, "The cluster checked this: it changes nothing."],
+    [{outcome: "unchecked", why: "no answer in time"}, "The cluster did not check this (no answer in time); klados finds nothing that changes."],
+    [{outcome: "unchecked", why: "no answer in time", changes: [{path: "a", op: "remove", before: "1"}]}, "The cluster did not check this (no answer in time). What klados works out that changes:"],
+    [{outcome: "refused", why: "a policy does not allow it"}, "The cluster would refuse this: a policy does not allow it"],
+    [{outcome: "checked", object: "kind: Pod"}, "The cluster checked this. The new object:"],
+  ] as [ActionPreview, string][])("says how much a preview is worth: %j", async (preview, says) => {
+    const question = {id: "q1", facts: {plugin: "example", cluster: "prod", effect: "Changes the object."}, label: "Sync", title: "Sync?", preview: "offer" as const};
+    const h = {...host({status: "confirm", question}), preview: vi.fn().mockResolvedValue(preview)};
+    render(Panel, {model: model([action("Sync")]), actionHost: h});
+    await fireEvent.click(screen.getByRole("button", {name: "Sync"}));
+    const show = await screen.findByRole("button", {name: "Show what would change"});
+    expect(h.preview).not.toHaveBeenCalled();
+    await fireEvent.click(show);
+    await screen.findByText(says);
   });
 
   it("puts the focus on Cancel when the answer destroys something, and Escape is a no", async () => {

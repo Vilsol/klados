@@ -25,7 +25,8 @@ const onopenresource = vi.fn();
 const ontab = vi.fn();
 const at = {context: "k1", gvr: "core.v1.nodes", namespace: "", name: "n1", onopenresource, ontab};
 const action = (over: Partial<Action>) => ({t: "action", k: "a", id: "a", label: "A", mutates: false, ...over}) as Action;
-const run = (over: Partial<Action>, where = at) => handlersAt(() => where).onaction?.(action(over));
+const ondialog = vi.fn();
+const run = (over: Partial<Action>, where = at) => handlersAt(() => where, ondialog).onaction?.(action(over));
 const web = {gvr: PODS, namespace: "shop", name: "web"};
 
 beforeEach(() => {
@@ -38,7 +39,7 @@ describe("what a template's values and actions do in the app", () => {
     expect(onopenresource).toHaveBeenCalledWith(PODS, "shop", "web");
     run({kind: "open", ref: web, in: "page"});
     expect(push).toHaveBeenLastCalledWith("/c/k1/core.v1.pods/shop/web");
-    handlersAt(() => at).onopen?.(web, new MouseEvent("click", {ctrlKey: true}));
+    handlersAt(() => at, ondialog).onopen?.(web, new MouseEvent("click", {ctrlKey: true}));
     expect(push).toHaveBeenCalledTimes(2);
     run({kind: "open", ref: web}, {...at, onopenresource: undefined as never});
     expect(push).toHaveBeenCalledTimes(3);
@@ -50,7 +51,7 @@ describe("what a template's values and actions do in the app", () => {
     expect(push).toHaveBeenLastCalledWith("/c/k1/core.v1.pods");
     expect(takeSearch("k1", PODS)).toBe("label:app=web -label:tier=db x");
     expect(takeSearch("k1", PODS)).toBe("");
-    handlersAt(() => at).onfilter?.(PODS, "app", "web");
+    handlersAt(() => at, ondialog).onfilter?.(PODS, "app", "web");
     expect(takeSearch("k1", "core.v1.nodes")).toBe("");
   });
 
@@ -77,11 +78,15 @@ describe("what a template's values and actions do in the app", () => {
     expect(GetResource).not.toHaveBeenCalled();
   });
 
-  it("say what klados does not show yet", () => {
+  it("open a dialog of the template", () => {
     run({kind: "dialog", dialog: "d"});
+    expect(ondialog).toHaveBeenCalledWith(expect.objectContaining({dialog: "d"}));
+  });
+
+  it("say what klados does not show yet", () => {
     run({kind: "navigate", navigate: {to: "page", page: "p"}});
     run({kind: "openPanel", panel: "portForward"});
-    expect(notify).toHaveBeenCalledTimes(3);
+    expect(notify).toHaveBeenCalledTimes(2);
     expect(push).not.toHaveBeenCalled();
   });
 });

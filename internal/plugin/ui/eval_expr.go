@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"strings"
 
@@ -94,11 +95,13 @@ type bind struct {
 	letSt  map[string]res // let names that did not resolve
 	params map[string]any
 	input  map[string]any
-	items  []binding
-	row    any
-	total  any
-	index  any
-	has    uint8
+	// secrets are the sensitive ones of input.
+	secrets map[string]bool
+	items   []binding
+	row     any
+	total   any
+	index   any
+	has     uint8
 }
 
 const (
@@ -133,6 +136,20 @@ func (s *bind) withTotal(n int) *bind {
 	c := *s
 	c.total = int64(n)
 	c.has |= hasTotal
+	return &c
+}
+
+// blind is s with nothing of the sensitive inputs but whether they are empty.
+func (s *bind) blind() *bind {
+	c := *s
+	c.input = maps.Clone(s.input)
+	for id := range s.secrets {
+		if t, ok := c.input[id].(string); !ok {
+			c.input[id] = nil
+		} else if t != "" {
+			c.input[id] = "•••"
+		}
+	}
 	return &c
 }
 
@@ -190,6 +207,9 @@ func (ev *ev) evalVal(e *Expr, s *bind, raw bool) res {
 	}
 	if ev.stopped() {
 		return ev.fail(e, stError, ev.stopMsg, "budget")
+	}
+	if e.Secret && e.Blind {
+		s = s.blind()
 	}
 	if segs, ok := ev.p.paths[e]; ok {
 		return ev.walk(e, segs, s, raw)
@@ -400,6 +420,10 @@ func (ev *ev) fail(e *Expr, st status, msg, kind string) res {
 		msg = msg[:i]
 	}
 	msg = cutString(msg, maxErrorText)
+	if e.Secret {
+		// It may quote what the expression read.
+		msg = "an expression that reads a sensitive input failed"
+	}
 	full := pos + ": " + msg
 	if st == stError {
 		k := pos + "\x00" + kind

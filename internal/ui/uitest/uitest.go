@@ -21,6 +21,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/cluster/clustertest"
+	"github.com/Vilsol/klados/internal/fakecluster/podlogs"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/ui/boot"
 )
@@ -78,7 +79,10 @@ type Cluster struct {
 	Name string
 	ID   cluster.ContextID
 	API  *synthetic.Cluster
+	Logs *podlogs.Logs
 	Net  *clustertest.Outage
+
+	pods kubelet
 
 	mu   sync.Mutex
 	wrap http.Handler
@@ -149,8 +153,10 @@ func (c *Cluster) serve(next http.Handler) http.Handler {
 func (c *Cluster) Wrap(wrap func(api http.Handler) http.Handler) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.wrap = wrap(c.API.Handler())
+	c.wrap = wrap(c.handler())
 }
+
+func (c *Cluster) handler() http.Handler { return c.Logs.Handler(c.pods.handler(c.API.Handler())) }
 
 // Machine is a user's machine: directories of its own, a kubeconfig, the
 // clusters it names.
@@ -171,8 +177,8 @@ func New(t testing.TB, clusters map[string]synthetic.Config) *Machine {
 		if cfg.History == 0 {
 			cfg.History = 1024
 		}
-		c := &Cluster{Name: name, API: synthetic.New(cfg)}
-		c.Net = clustertest.Serve(t, c.serve(c.API.Handler()))
+		c := &Cluster{Name: name, API: synthetic.New(cfg), Logs: podlogs.New()}
+		c.Net = clustertest.Serve(t, c.serve(c.handler()))
 		m.Clusters[name] = c
 	}
 	for _, k := range []string{"CONFIG", "STATE", "DATA", "CACHE"} {

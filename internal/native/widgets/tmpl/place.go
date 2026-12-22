@@ -290,8 +290,10 @@ type Press struct {
 	// Says is its name, More its description and tooltip, which is why it is
 	// off for one that has Off.
 	Says, More string
-	Off        bool
-	State      gui.AccessState
+	// Tells is a description that can be seen already, so it is no tooltip.
+	Tells string
+	Off   bool
+	State gui.AccessState
 	// Skip: Tab does not stop here, an arrow key of a sibling gets here.
 	Skip    bool
 	Keys    func(gui.EventCtx)
@@ -303,6 +305,14 @@ type Press struct {
 	Height  float32
 	Do      func(*gui.Window)
 	Sizing  gui.Sizing
+	// Hot is the colour under the pointer.
+	Hot gui.Color
+	Gap float32 // 0: 4
+	// Left and Top: the content starts there, and is not in the middle.
+	Left, Top bool
+	// Line of a menu: Hot is also its look with the keyboard, without a line
+	// around it.
+	Line bool
 }
 
 // outline draws a line around what has the keyboard, for which nothing makes
@@ -326,10 +336,24 @@ func (b Press) View(at Place, content ...gui.View) gui.View {
 		ID: b.ID, Sizing: b.Sizing, Focusable: true, FocusSkip: b.Skip, ClickOnEnter: true, ClickOnSpace: b.Role != gui.AccessRoleLink,
 		Color: b.Color, Radius: gui.RadiusPx(max(b.Radius, 2)), Padding: b.Padding, AmendLayout: at.outline(b.ID),
 		VAlign: gui.VAlignMiddle, HAlign: gui.HAlignCenter, Spacing: gui.SpacingPx(4), Width: b.Width, Height: b.Height,
-		A11YRole: b.Role, A11YState: b.State, A11YCfg: gui.A11YCfg{A11YLabel: b.Says, A11YDescription: b.More}, OnKeyDown: b.Keys, Content: content,
+		A11YRole: b.Role, A11YState: b.State, A11YCfg: gui.A11YCfg{A11YLabel: b.Says, A11YDescription: or(b.More, b.Tells)}, OnKeyDown: b.Keys, Content: content,
 	})
 	if b.Sizing == (gui.Sizing{}) {
 		cfg.Sizing = gui.FitFit
+	}
+	if b.Line {
+		if cfg.AmendLayout = nil; at.Window.IsFocus(b.ID) {
+			cfg.Color = b.Hot
+		}
+	}
+	if b.Gap > 0 {
+		cfg.Spacing = gui.SpacingPx(b.Gap)
+	}
+	if b.Left {
+		cfg.HAlign = gui.HAlignLeft
+	}
+	if b.Top {
+		cfg.VAlign = gui.VAlignTop
 	}
 	if b.Border.IsSet() {
 		cfg.ColorBorder, cfg.SizeBorder = b.Border, gui.BorderPx(1)
@@ -337,7 +361,7 @@ func (b Press) View(at Place, content ...gui.View) gui.View {
 	if b.Off {
 		cfg.A11YState |= gui.AccessStateDisabled
 	} else {
-		cfg.Hover = gui.HoverStyle{Cursor: gui.CursorPointingHand}
+		cfg.Hover = gui.HoverStyle{Color: b.Hot, Cursor: gui.CursorPointingHand}
 	}
 	cfg.OnClick = func(ctx gui.EventCtx) {
 		if ctx.Consume(); !b.Off {
@@ -405,6 +429,10 @@ func (at Place) Icon(name, says string, size float32, color gui.Color) gui.View 
 			A11YRole: gui.AccessRoleImage, A11YCfg: gui.A11YCfg{A11YLabel: says, A11YDescription: "This version has no icon of that name"},
 		})
 	}
+	return at.svg(body, says, size, color)
+}
+
+func (at Place) svg(body, says string, size float32, color gui.Color) gui.View {
 	return gui.Svg(gui.SvgCfg{
 		SvgData: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` + body + `</svg>`,
 		Width:   size, Height: size, Sizing: gui.FixedFixed, Color: color, NoAnimate: true, Padding: gui.PaddingNone, A11YCfg: gui.A11YCfg{A11YLabel: says},

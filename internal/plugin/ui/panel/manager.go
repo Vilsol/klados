@@ -28,6 +28,7 @@ import (
 	"github.com/Vilsol/slox"
 
 	"github.com/Vilsol/klados/internal/plugin"
+	"github.com/Vilsol/klados/internal/plugin/types"
 	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/realtime"
 )
@@ -52,6 +53,8 @@ type Config struct {
 	Outputs  Outputs
 	Objects  realtime.Objects
 	Views    realtime.Views
+	// Functions has the results of data functions; nil for none.
+	Functions *plugin.DataFunctions
 }
 
 // Plugins is the plugin service as the manager needs it.
@@ -74,6 +77,14 @@ type Plugin struct {
 	// Enriches tells whether its module has output for objects of a kind, once
 	// it runs.
 	Enriches func(gvr string) bool
+	// Functions are the data functions that the manifest declares, by name.
+	Functions map[string]types.DataFunction
+}
+
+func (p Plugin) function(name string) types.DataFunction {
+	f := p.Functions[name]
+	f.Name = name
+	return f
 }
 
 // Clusters is what is known of a context's cluster, from memory.
@@ -313,20 +324,21 @@ func (h *handle) Update(host realtime.PanelHost) {
 	h.refused = h.joinLocked(in)
 }
 
-// SetInput replaces the values of the form in h's window. Nobody else sees
-// them: from the first on the window has an evaluation of its own, over the
-// inputs it goes on sharing. The state for them has rev as its InputRev, also
-// when they change nothing; of several in a row only the last may get one.
-func (h *handle) SetInput(rev uint32, values map[string]any) {
+// SetInput replaces the values of a form in h's window, which the gate has
+// checked against the template. From the first on the window has an evaluation of
+// its own, over the inputs it goes on sharing.
+func (h *handle) SetInput(in realtime.PanelInput) {
 	h.m.mu.Lock()
 	defer h.m.mu.Unlock()
 	if h.ev == nil {
 		return
 	}
-	o := own{rev: rev, input: values}
+	o := own{forms: map[string]ui.FormValues{}}
 	if h.own != nil {
+		maps.Copy(o.forms, h.own.forms)
 		o.tabs = h.own.tabs
 	}
+	o.forms[in.Form] = ui.FormValues{Rev: in.Rev, Values: in.Values}
 	h.addLocked(&o)
 }
 
@@ -350,6 +362,7 @@ func (h *handle) Close() {
 	h.m.mu.Lock()
 	defer h.m.mu.Unlock()
 	h.leaveLocked()
+	h.own = nil
 }
 
 func (m *Manager) dropLocked(in *inputs) {
@@ -434,7 +447,11 @@ func (m *Manager) switchedOff(req realtime.PanelRequest) string {
 // switchOff ends the evaluation of req's template until its plugin is loaded
 // anew.
 func (m *Manager) switchOff(req realtime.PanelRequest, file string) {
-	why := "This view is switched off: it was too expensive to draw three times in a row (plugin " + req.Plugin + "). Reload the plugin to try again."
+	again := "Reload the plugin to try again."
+	if req.Plugin == ui.App {
+		again = "Restart klados to try again."
+	}
+	why := "This view is switched off: it was too expensive to draw three times in a row" + ui.OfPlugin(req.Plugin) + ". " + again
 	m.mu.Lock()
 	p, key := m.pluginLocked(req), templateKey(req)
 	_, known := p.off[key]

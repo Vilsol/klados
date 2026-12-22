@@ -12,7 +12,7 @@ import {toJsonBytes} from "$lib/transport/clients";
 
 const none = new Uint8Array();
 const panel = {pluginName: "p", slot: "detailTab", templateId: "t", context: "k1", revision: 7n, targetUid: "u1"};
-const answer = (over: object) => ({status: 1, refusal: 0, message: "", confirmationJson: none, performJson: none, successJson: none, undoSeconds: 0, previewJson: none, ...over});
+const answer = (over: object) => ({status: 1, refusal: 0, message: "", confirmationJson: none, performJson: none, successJson: none, undoSeconds: 0, previewJson: none, fieldErrors: {}, ...over});
 
 describe("RunAction", () => {
   beforeEach(() => runAction.mockReset());
@@ -20,8 +20,13 @@ describe("RunAction", () => {
   it("sends the click and reads the answer", async () => {
     runAction.mockResolvedValue(answer({performJson: toJsonBytes({kind: "copy", text: "web"}), successJson: toJsonBytes({toast: "Copied"})}));
     const res = await RunAction({invocation: "i", panel, action: "0:name", input: {n: 1}});
-    expect(res).toEqual({status: "ok", refusal: "", message: "", confirmation: null, perform: {kind: "copy", text: "web"}, success: {toast: "Copied"}, undoSeconds: 0});
+    expect(res).toEqual({status: "ok", refusal: "", message: "", confirmation: null, perform: {kind: "copy", text: "web"}, success: {toast: "Copied"}, undoSeconds: 0, fieldErrors: {}});
     expect(runAction).toHaveBeenCalledWith({invocationId: "i", panel, action: "0:name", row: undefined, inputJson: toJsonBytes({n: 1}), confirms: "", typed: ""});
+  });
+
+  it("says what is wrong with a form, field by field", async () => {
+    runAction.mockResolvedValue(answer({status: 4, refusal: PluginRunActionResponse_Refusal.INPUT, message: "No.", fieldErrors: {n: "Too many."}}));
+    expect(await RunAction({invocation: "i", panel, action: "a"})).toMatchObject({status: "refused", refusal: "input", message: "No.", fieldErrors: {n: "Too many."}});
   });
 
   it("answers the question it was asked, by its id", async () => {
@@ -51,7 +56,7 @@ describe("RunAction", () => {
     for (const [name, word] of Object.entries(refusals)) {
       expect(word).toBe(name.toLowerCase().replace(/_(.)/g, (_, c: string) => c.toUpperCase()));
     }
-    expect(Object.keys(refusals)).toHaveLength(18);
+    expect(Object.keys(refusals)).toHaveLength(19);
   });
 
   it("does not take an answer it does not know for a success", async () => {

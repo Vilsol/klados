@@ -24,9 +24,9 @@ type Contexts interface {
 	ReadOnly(id string) bool
 }
 
-// nameWarnInterval spaces the deprecation warnings for one context name
-// passed by one plugin.
-const nameWarnInterval = 10 * time.Minute
+// warnInterval spaces a plugin's warnings about one thing that it goes on
+// doing, such as a context name that it passes.
+const warnInterval = 10 * time.Minute
 
 // pluginContext resolves a context reference the plugin passed: an id, or
 // for one release a name that exactly one loaded context has (decision 5).
@@ -51,17 +51,21 @@ func (h *hostAPI) pluginContext(ref string) (string, error) {
 }
 
 func (h *hostAPI) warnName(name, id string) {
+	h.warnRarely(name, "plugin passed a cluster context name; pass the context id instead, names stop working in a later release",
+		"contextName", name, "contextId", id)
+}
+
+func (h *hostAPI) warnRarely(key, msg string, args ...any) {
 	now := time.Now()
 	h.mu.Lock()
-	last, seen := h.namesWarned[name]
-	if seen && now.Sub(last) < nameWarnInterval {
+	last, seen := h.warned[key]
+	if seen && now.Sub(last) < warnInterval {
 		h.mu.Unlock()
 		return
 	}
-	h.namesWarned[name] = now
+	h.warned[key] = now
 	h.mu.Unlock()
-	slox.Warn(h.ctx, "plugin passed a cluster context name; pass the context id instead, names stop working in a later release",
-		"plugin", h.rt.name, "contextName", name, "contextId", id)
+	slox.Warn(h.ctx, msg, append([]any{"plugin", h.rt.name}, args...)...)
 }
 
 func (h *hostAPI) contextName(id string) string {
@@ -95,17 +99,26 @@ func (h *hostAPI) refuseWrite(method, id string) error {
 // command that started the watch whose event it handles. watch is the
 // watched cluster of a k8s.watch handler. A command the user ran on one
 // cluster changes no other, also through the watches it starts, and a
-// watch handler changes only the cluster it watches (review N6). readOnly: the
-// command was shown to the user as one that changes nothing.
+// watch handler changes only the cluster it watches (review N6). readOnly is
+// why the call changes nothing at all, "" when it may.
 type writeBinding struct {
 	command, watch string
-	readOnly       bool
+	readOnly       string
 }
+
+const (
+	// The user was told so.
+	commandReads = "the command was declared to change nothing (mutates: false)"
+	// Nobody asked for more than to look, and both run by themselves: what an
+	// action left behind in the guest finds no way to write in them.
+	dataReads   = "a data function only reads"
+	enrichReads = "an enricher only reads"
+)
 
 func (b writeBinding) refuse(c Contexts, method, id string) error {
 	switch {
-	case b.readOnly:
-		return fmt.Errorf("%s refused: the command was declared to change nothing (mutates: false)", method)
+	case b.readOnly != "":
+		return fmt.Errorf("%s refused: %s", method, b.readOnly)
 	case b.watch != "" && b.command != "" && b.command != b.watch:
 		return fmt.Errorf("%s refused: a handler of a watch on cluster %s that a command run on cluster %s started changes no cluster", method, labelOf(c, b.watch), labelOf(c, b.command))
 	case b.watch != "" && id != b.watch:

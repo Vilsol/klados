@@ -1,0 +1,41 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "hpa",
+  "label": "Scaling",
+  "blocks": [
+    {
+      "t": "section",
+      "k": "1",
+      "title": "Replicas",
+      "blocks": [
+        {
+          "t": "fields",
+          "k": "1.0",
+          "layout": "stack",
+          "items": [
+            {
+              "label": "current: 0",
+              "value": {
+                "t": "meter",
+                "value": 0,
+                "fraction": 0,
+                "min": 0,
+                "max": 1,
+                "label": "min: 1, max: 1",
+                "thresholds": [],
+                "markers": [
+                  {
+                    "at": 0,
+                    "label": "desired"
+                  }
+                ],
+                "tone": "info"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

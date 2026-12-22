@@ -2,6 +2,7 @@ package logs
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -10,6 +11,7 @@ import (
 	"github.com/sasha-s/go-deadlock"
 	"io"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/Vilsol/slox"
@@ -19,7 +21,15 @@ import (
 	"github.com/Vilsol/klados/internal/cluster"
 )
 
-const logBufSize = 1024
+const (
+	// logBufSize is how many pieces of at most readSize a stream holds for a
+	// slow reader, and lineBufSize how many when they are whole lines, which
+	// may be of maxLineBytes: some megabytes either way. Beyond that the
+	// container's log waits where it is.
+	logBufSize  = 1024
+	lineBufSize = 64
+	readSize    = 4096
+)
 
 // maxLineBytes bounds the memory one log line can take where logs are read
 // line by line (multi-container streams, history). A longer line is cut into
@@ -67,30 +77,62 @@ const (
 	binaryMessage = 2
 )
 
-// frame is one websocket message. Log bytes ride binary frames because a read
-// can end inside a multi-byte rune and browsers fail the connection on a text
-// frame that is not valid UTF-8; text frames carry only JSON control messages.
-type frame struct {
-	messageType int
-	data        []byte
-}
-
 type LogOptions struct {
 	Follow     bool   `json:"follow"`
 	TailLines  *int64 `json:"tailLines"`
 	Timestamps bool   `json:"timestamps"`
 	Previous   bool   `json:"previous"`
 	Container  string `json:"container"`
+	// After begins behind the lines up to a Mark, and not at TailLines. It
+	// takes Timestamps and a Container.
+	After *Mark `json:"-"`
 }
 
-type logStream struct {
-	ctxName string
-	ns      string
-	podName string
-	opts    LogOptions
-	cancel  context.CancelFunc
-	buf     chan frame
+// Pod names the pod whose logs are read. Context is a context id.
+type Pod struct{ Context, Namespace, Name string }
+
+// Piece is a part of the log of one container.
+type Piece struct {
+	Container string
+	// Data is what was there to read, which may end inside a line, even
+	// inside a rune; of all containers at once it is one whole line.
+	Data []byte
+	// Gap: lines may be missing before Data, which may be none
+	// (LogOptions.After).
+	Gap bool
+	// Err ends the log of the container: it could not be opened, or, if
+	// Broke, broke off. A log that has come to its end just ends.
+	Err   error
+	Broke bool
 }
+
+// Stream is a log as it arrives. It ends with the ctx it was opened with.
+type Stream struct {
+	pod    Pod
+	opts   LogOptions
+	ctx    context.Context
+	cancel context.CancelFunc
+	buf    chan Piece
+
+	// attached: somebody reads one of StartStream, or did. Streamer.mu held.
+	attached bool
+
+	// Of Lines.
+	parent  context.Context
+	partial []byte
+	err     error
+}
+
+// Next waits for the next Piece; false is the end. What nobody takes waits in
+// the container's log, but for a few megabytes.
+func (st *Stream) Next() (Piece, bool) {
+	p, ok := <-st.buf
+	return p, ok
+}
+
+// attachTime is how long a stream that nobody reads is kept: it holds a request
+// to the cluster, and a plugin can open any number.
+const attachTime = time.Minute
 
 type ConnectionProvider interface {
 	GetConnection(contextName string) (*cluster.Connection, error)
@@ -98,146 +140,175 @@ type ConnectionProvider interface {
 
 type Streamer struct {
 	mu      deadlock.Mutex
-	streams map[string]*logStream
+	streams map[string]*Stream
 	connMgr ConnectionProvider
 	ctx     context.Context
 }
 
 func NewStreamer(connMgr ConnectionProvider, ctx context.Context) *Streamer {
 	return &Streamer{
-		streams: make(map[string]*logStream),
+		streams: make(map[string]*Stream),
 		connMgr: connMgr,
 		ctx:     ctx,
 	}
 }
 
+// StartStream opens a stream that HandleConn gives to a websocket. It lasts until
+// StopStream, or the end of that.
 func (s *Streamer) StartStream(ctxName, ns, podName string, opts LogOptions) (string, error) {
-	if _, err := s.connMgr.GetConnection(ctxName); err != nil {
-		return "", fmt.Errorf("getting connection: %w", err)
-	}
-
 	id, err := newID()
 	if err != nil {
 		return "", err
 	}
-
-	streamCtx, cancel := context.WithCancel(cluster.FailFast(context.Background()))
-	stream := &logStream{
-		ctxName: ctxName,
-		ns:      ns,
-		podName: podName,
-		opts:    opts,
-		cancel:  cancel,
-		buf:     make(chan frame, logBufSize),
+	stream, err := s.Open(cluster.FailFast(context.Background()), Pod{ctxName, ns, podName}, opts)
+	if err != nil {
+		return "", err
 	}
 
 	s.mu.Lock()
 	s.streams[id] = stream
 	s.mu.Unlock()
+	time.AfterFunc(attachTime, func() {
+		s.mu.Lock()
+		attached := stream.attached
+		s.mu.Unlock()
+		if !attached {
+			s.StopStream(id)
+		}
+	})
 
 	slox.Debug(s.ctx, "log stream started", "id", id, "pod", podName, "container", opts.Container, "ns", ns)
-
-	if opts.Container == "" {
-		go s.readAllContainers(streamCtx, stream, id)
-	} else {
-		go s.readLogs(streamCtx, stream, id)
-	}
 	return id, nil
 }
 
-func (s *Streamer) readLogs(ctx context.Context, stream *logStream, id string) {
-	defer close(stream.buf)
-	s.readLogsForContainer(ctx, stream, stream.opts, "")
+// Open streams the log of a container, or of all if none is named, until it
+// ends or ctx does. What becomes of it while the cluster is down is up to the
+// ctx (see cluster.Manager.Serve).
+func (s *Streamer) Open(ctx context.Context, pod Pod, opts LogOptions) (*Stream, error) {
+	if _, err := s.connMgr.GetConnection(pod.Context); err != nil {
+		return nil, fmt.Errorf("getting connection: %w", err)
+	}
+	size := logBufSize
+	if opts.Container == "" {
+		size = lineBufSize
+	}
+	st := &Stream{pod: pod, opts: opts, parent: ctx, buf: make(chan Piece, size)}
+	st.ctx, st.cancel = context.WithCancel(ctx)
+	go func() {
+		defer st.cancel()
+		defer close(st.buf)
+		if opts.Container == "" {
+			s.readAllContainers(st)
+		} else {
+			s.readContainer(st, opts.Container)
+		}
+	}()
+	return st, nil
 }
 
-func (s *Streamer) readAllContainers(ctx context.Context, stream *logStream, id string) {
-	defer close(stream.buf)
+// give waits until there is room for a piece; false if the stream ended.
+func (st *Stream) give(p Piece) bool {
+	select {
+	case st.buf <- p:
+		return true
+	case <-st.ctx.Done():
+		return false
+	}
+}
 
-	conn, err := s.connMgr.GetConnection(stream.ctxName)
+func (s *Streamer) readAllContainers(st *Stream) {
+	conn, err := s.connMgr.GetConnection(st.pod.Context)
 	if err != nil {
-		slox.Warn(s.ctx, "log stream lost connection", "id", id, "error", err)
+		slox.Warn(s.ctx, "log stream lost connection", "pod", st.pod.Name, "error", err)
+		st.give(Piece{Err: err})
 		return
 	}
 
-	pod, err := conn.Clientset.CoreV1().Pods(stream.ns).Get(ctx, stream.podName, metav1.GetOptions{})
+	pod, err := conn.Clientset.CoreV1().Pods(st.pod.Namespace).Get(st.ctx, st.pod.Name, metav1.GetOptions{})
 	if err != nil {
-		slox.Warn(s.ctx, "log stream failed to get pod", "id", id, "error", err)
+		slox.Warn(s.ctx, "log stream failed to get pod", "pod", st.pod.Name, "error", err)
+		st.give(Piece{Err: err})
 		return
 	}
 
 	var wg sync.WaitGroup
 	for _, c := range pod.Spec.Containers {
-		wg.Add(1)
-		containerName := c.Name
-		go func() {
-			defer wg.Done()
-			containerOpts := stream.opts
-			containerOpts.Container = containerName
-			s.readLogsForContainer(ctx, stream, containerOpts, "["+containerName+"] ")
-		}()
+		wg.Go(func() { s.readContainer(st, c.Name) })
 	}
 	wg.Wait()
 }
 
-func (s *Streamer) readLogsForContainer(ctx context.Context, stream *logStream, opts LogOptions, prefix string) {
-	conn, err := s.connMgr.GetConnection(stream.ctxName)
+func (s *Streamer) readContainer(st *Stream, container string) {
+	conn, err := s.connMgr.GetConnection(st.pod.Context)
 	if err != nil {
-		slox.Warn(s.ctx, "log stream lost connection", "container", opts.Container, "error", err)
+		slox.Warn(s.ctx, "log stream lost connection", "container", container, "error", err)
+		st.give(Piece{Err: err})
 		return
 	}
 
-	logOpts := &corev1.PodLogOptions{
-		Container:  opts.Container,
-		Follow:     opts.Follow,
-		Timestamps: opts.Timestamps,
-		Previous:   opts.Previous,
-		TailLines:  opts.TailLines,
+	opts := &corev1.PodLogOptions{
+		Container:  container,
+		Follow:     st.opts.Follow,
+		Timestamps: st.opts.Timestamps,
+		Previous:   st.opts.Previous,
+		TailLines:  st.opts.TailLines,
+	}
+	if st.opts.After != nil {
+		opts.TailLines, opts.SinceTime = nil, &metav1.Time{Time: st.opts.After.Time}
 	}
 
-	rc, err := conn.Clientset.CoreV1().Pods(stream.ns).GetLogs(stream.podName, logOpts).Stream(ctx)
+	rc, err := conn.Clientset.CoreV1().Pods(st.pod.Namespace).GetLogs(st.pod.Name, opts).Stream(st.ctx)
 	if err != nil {
-		slox.Warn(s.ctx, "log stream open failed", "container", opts.Container, "error", err)
-		msg, _ := json.Marshal(map[string]any{"type": "error", "message": err.Error()})
-		select {
-		case stream.buf <- frame{textMessage, msg}:
-		case <-ctx.Done():
-		}
+		slox.Warn(s.ctx, "log stream open failed", "container", container, "error", err)
+		st.give(Piece{Container: container, Err: err})
 		return
 	}
 	defer rc.Close()
 
-	if prefix == "" {
-		buf := make([]byte, 4096)
-		for {
-			n, err := rc.Read(buf)
-			if n > 0 {
-				chunk := make([]byte, n)
-				copy(chunk, buf[:n])
-				select {
-				case stream.buf <- frame{binaryMessage, chunk}:
-				case <-ctx.Done():
-					return
-				}
-			}
-			if err != nil {
-				if err != io.EOF {
-					slox.Warn(s.ctx, "log stream read error", "container", opts.Container, "error", err)
-				}
-				return
-			}
-		}
+	if st.opts.Container != "" {
+		err = st.readRaw(rc)
 	} else {
 		scanner := newLineScanner(rc)
 		for scanner.Scan() {
-			if ctx.Err() != nil {
+			if !st.give(Piece{Container: container, Data: []byte(scanner.Text() + "\n")}) {
 				return
 			}
-			line := []byte(prefix + scanner.Text() + "\n")
-			select {
-			case stream.buf <- frame{binaryMessage, line}:
-			case <-ctx.Done():
-				return
-			}
+		}
+		err = scanner.Err()
+	}
+	if err != nil && st.ctx.Err() == nil {
+		slox.Warn(s.ctx, "log stream read error", "container", container, "error", err)
+		st.give(Piece{Container: container, Err: err, Broke: true})
+	}
+}
+
+// readRaw passes on the log of the stream's one container; nil at its end.
+func (st *Stream) readRaw(rc io.Reader) error {
+	if st.opts.After != nil {
+		br := bufio.NewReaderSize(rc, maxStamp+readSize)
+		first, gap, err := st.opts.After.pass(br)
+		if (len(first) > 0 || gap) && !st.give(Piece{Container: st.opts.Container, Data: first, Gap: gap}) {
+			return nil
+		}
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		rc = br
+	}
+	buf := make([]byte, readSize)
+	for {
+		n, err := rc.Read(buf)
+		if n > 0 && !st.give(Piece{Container: st.opts.Container, Data: bytes.Clone(buf[:n])}) {
+			return nil
+		}
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return err
 		}
 	}
 }
@@ -336,11 +407,32 @@ func (c *lockedConn) WriteMessage(messageType int, data []byte) error {
 	return c.Conn.WriteMessage(messageType, data)
 }
 
+// frame is a Piece as a websocket message, nil for none. Log bytes ride binary
+// frames because a read can end inside a multi-byte rune and browsers fail the
+// connection on a text frame that is not valid UTF-8; text frames carry only
+// JSON control messages. The client hears of a container whose log could not be
+// opened; for one that broke off, the end of the stream has to do.
+func (st *Stream) frame(p Piece) (messageType int, data []byte) {
+	switch {
+	case p.Err != nil && !p.Broke && p.Container != "":
+		data, _ = json.Marshal(map[string]any{"type": "error", "message": p.Err.Error()})
+		return textMessage, data
+	case p.Err != nil:
+		return 0, nil
+	case st.opts.Container == "":
+		return binaryMessage, append([]byte("["+p.Container+"] "), p.Data...)
+	}
+	return binaryMessage, p.Data
+}
+
 func (s *Streamer) HandleConn(streamID string, rawConn Conn) {
 	conn := &lockedConn{Conn: rawConn}
 
 	s.mu.Lock()
 	stream, ok := s.streams[streamID]
+	if ok {
+		stream.attached = true
+	}
 	s.mu.Unlock()
 
 	if !ok {
@@ -383,8 +475,12 @@ func (s *Streamer) HandleConn(streamID string, rawConn Conn) {
 		}
 	}()
 
-	for f := range stream.buf {
-		if err := conn.WriteMessage(f.messageType, f.data); err != nil {
+	for p, ok := stream.Next(); ok; p, ok = stream.Next() {
+		messageType, data := stream.frame(p)
+		if data == nil {
+			continue
+		}
+		if err := conn.WriteMessage(messageType, data); err != nil {
 			slox.Warn(s.ctx, "log ws write error", "id", streamID, "error", err)
 			return
 		}
@@ -394,8 +490,8 @@ func (s *Streamer) HandleConn(streamID string, rawConn Conn) {
 	slox.Debug(s.ctx, "log stream closed", "id", streamID)
 }
 
-func (s *Streamer) fetchHistory(stream *logStream, count, alreadyHave int) ([]string, bool, error) {
-	conn, err := s.connMgr.GetConnection(stream.ctxName)
+func (s *Streamer) fetchHistory(stream *Stream, count, alreadyHave int) ([]string, bool, error) {
+	conn, err := s.connMgr.GetConnection(stream.pod.Context)
 	if err != nil {
 		return nil, false, err
 	}
@@ -407,7 +503,7 @@ func (s *Streamer) fetchHistory(stream *logStream, count, alreadyHave int) ([]st
 		Timestamps: true,
 	}
 
-	rc, err := conn.Clientset.CoreV1().Pods(stream.ns).GetLogs(stream.podName, logOpts).Stream(cluster.FailFast(context.Background()))
+	rc, err := conn.Clientset.CoreV1().Pods(stream.pod.Namespace).GetLogs(stream.pod.Name, logOpts).Stream(cluster.FailFast(context.Background()))
 	if err != nil {
 		return nil, false, err
 	}

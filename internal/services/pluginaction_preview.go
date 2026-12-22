@@ -224,17 +224,22 @@ func (c *checkedAction) preview(after map[string]any, err error) (*ActionPreview
 		if err != nil {
 			after = e.Apply.Object
 		}
-		p.Object, p.Cut = objectText(gvr, after)
+		p.Object, p.Cut = objectText(gvr, after, c.secrets())
 		return p, held
 	}
 
 	differences(compared(gvr, sub, c.current), compared(gvr, sub, after), nil, func(path []string, before, after any) {
 		hold(path)
+		blank := slices.Contains(ui.Blanked(gvr), path[0])
+		shown, secret := c.open(path)
+		ch := PreviewChange{Path: plainLine(pathName(shown), maxChangeText), Op: "change", Hidden: secret || blank}
+		if len(shown) < len(path) && len(p.Changes) > 0 && p.Changes[len(p.Changes)-1].Path == ch.Path {
+			return
+		}
 		if len(p.Changes) == maxChanges {
 			p.More++
 			return
 		}
-		ch := PreviewChange{Path: plainLine(pathName(path), maxChangeText), Op: "change", Hidden: slices.Contains(ui.Blanked(gvr), path[0])}
 		if before == (absent{}) {
 			ch.Op = "add"
 		} else if !ch.Hidden {
@@ -333,9 +338,10 @@ func valueAt(v any, path []string) any {
 	return v
 }
 
-// objectText is an object as YAML, without the values klados hides.
-func objectText(gvr string, obj map[string]any) (text string, cut bool) {
-	out, _ := compared(gvr, "", obj).(map[string]any)
+// objectText is an object as YAML, without the values klados hides, and those at
+// secrets.
+func objectText(gvr string, obj map[string]any, secrets [][]string) (text string, cut bool) {
+	out, _ := concealed(compared(gvr, "", obj), secrets).(map[string]any)
 	for _, f := range ui.Blanked(gvr) {
 		if out[f] == nil {
 			continue

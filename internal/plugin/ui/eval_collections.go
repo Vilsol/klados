@@ -43,13 +43,12 @@ func (ev *ev) table(t *pnode, s *bind, k string) *Block {
 		return ev.failed(b, &e)
 	}
 	b.Columns = columns
-	if len(columns) > 0 {
-		b.DefaultSort = &DefaultSort{Column: columns[0].ID}
-	}
+	isView := t.has("view")
 	if ds := t.child("defaultSort"); ds != nil {
 		b.DefaultSort = &DefaultSort{Column: ds.litString("column"), Desc: ds.litBool("desc", false)}
+	} else if isView && len(columns) > 0 {
+		b.DefaultSort = &DefaultSort{Column: columns[0].ID}
 	}
-	isView := t.has("view")
 	paged := t.litBool("paged", false)
 	search := isView || paged
 	search = t.litBool("search", search)

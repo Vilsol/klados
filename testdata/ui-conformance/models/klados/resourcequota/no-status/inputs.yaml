@@ -1,0 +1,3 @@
+# A quota the controller has not counted yet.
+object: klados/resourcequota.json
+patch: {spec: {scopes: null, scopeSelector: null}, status: null}

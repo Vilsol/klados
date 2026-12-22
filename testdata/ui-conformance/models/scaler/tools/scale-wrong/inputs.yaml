@@ -1,0 +1,3 @@
+object: deployment.json
+dialog: scale
+forms: {"": {rev: 2, values: {least: 5, most: 4}}}

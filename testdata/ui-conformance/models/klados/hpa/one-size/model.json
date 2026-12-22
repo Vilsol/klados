@@ -1,0 +1,242 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "hpa",
+  "label": "Scaling",
+  "blocks": [
+    {
+      "t": "fields",
+      "k": "0",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "Scale Target",
+          "value": {
+            "t": "ref",
+            "text": "Deployment/web",
+            "ref": {
+              "kind": "Deployment",
+              "namespace": "shop",
+              "name": "web",
+              "text": "Deployment/web"
+            },
+            "copy": "Deployment/web"
+          }
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "1",
+      "title": "Replicas",
+      "blocks": [
+        {
+          "t": "fields",
+          "k": "1.0",
+          "layout": "stack",
+          "items": [
+            {
+              "label": "current: 3",
+              "value": {
+                "t": "meter",
+                "value": 3,
+                "fraction": 1,
+                "min": 0,
+                "max": 3,
+                "label": "min: 3, max: 3",
+                "thresholds": [],
+                "markers": [
+                  {
+                    "at": 1,
+                    "label": "desired"
+                  }
+                ],
+                "tone": "info"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "2",
+      "title": "Metrics",
+      "blocks": [
+        {
+          "t": "table",
+          "k": "2.0",
+          "source": "rows",
+          "total": 3,
+          "columns": [
+            {
+              "id": "type",
+              "label": "Type",
+              "align": "start",
+              "width": "auto"
+            },
+            {
+              "id": "name",
+              "label": "Name",
+              "align": "start",
+              "width": "auto"
+            },
+            {
+              "id": "target",
+              "label": "Target",
+              "align": "start",
+              "width": "auto"
+            },
+            {
+              "id": "current",
+              "label": "Current",
+              "align": "start",
+              "width": "auto"
+            }
+          ],
+          "rows": [
+            {
+              "k": "0",
+              "cells": [
+                {
+                  "t": "badge",
+                  "text": "ContainerResource",
+                  "tone": "neutral",
+                  "sort": "ContainerResource"
+                },
+                {
+                  "t": "text",
+                  "text": "cpu",
+                  "mono": true,
+                  "sort": "cpu"
+                },
+                {
+                  "t": "text",
+                  "text": "60%",
+                  "mono": true,
+                  "sort": "60%"
+                },
+                {
+                  "t": "text",
+                  "text": "41%",
+                  "mono": true,
+                  "sort": "41%"
+                }
+              ]
+            },
+            {
+              "k": "1",
+              "cells": [
+                {
+                  "t": "badge",
+                  "text": "Resource",
+                  "tone": "neutral",
+                  "sort": "Resource"
+                },
+                {
+                  "t": "text",
+                  "state": "empty",
+                  "mono": true,
+                  "empty": "—"
+                },
+                {
+                  "t": "text",
+                  "state": "empty",
+                  "mono": true,
+                  "empty": "—"
+                },
+                {
+                  "t": "text",
+                  "text": "\u003cunknown\u003e",
+                  "mono": true,
+                  "sort": "\u003cunknown\u003e"
+                }
+              ]
+            },
+            {
+              "k": "2",
+              "cells": [
+                {
+                  "t": "badge",
+                  "state": "empty",
+                  "tone": "neutral",
+                  "empty": "—"
+                },
+                {
+                  "t": "text",
+                  "state": "empty",
+                  "mono": true,
+                  "empty": "—"
+                },
+                {
+                  "t": "text",
+                  "state": "empty",
+                  "mono": true,
+                  "empty": "—"
+                },
+                {
+                  "t": "text",
+                  "text": "\u003cunknown\u003e",
+                  "mono": true,
+                  "sort": "\u003cunknown\u003e"
+                }
+              ]
+            }
+          ],
+          "search": false,
+          "select": "none",
+          "empty": "Nothing to show"
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "3",
+      "title": "Scaling Behavior",
+      "blocks": [
+        {
+          "t": "grid",
+          "k": "3.0",
+          "minWidth": "m",
+          "blocks": [
+            {
+              "t": "repeat",
+              "k": "3.0.0",
+              "total": 1,
+              "items": [
+                {
+                  "k": "0",
+                  "blocks": [
+                    {
+                      "t": "card",
+                      "k": "3.0.0[0].0",
+                      "title": "Scale Down",
+                      "blocks": [
+                        {
+                          "t": "fields",
+                          "k": "3.0.0[0].0.0",
+                          "layout": "stack",
+                          "items": [
+                            {
+                              "label": "Select Policy",
+                              "value": {
+                                "t": "text",
+                                "text": "Disabled",
+                                "mono": true,
+                                "copy": "Disabled"
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

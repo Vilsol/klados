@@ -1,0 +1,180 @@
+{
+  "apiVersion": "autoscaling/v2",
+  "kind": "HorizontalPodAutoscaler",
+  "metadata": {
+    "name": "web-scaler",
+    "uid": "6b1f0c52-0000-4000-8000-000000000005",
+    "resourceVersion": "1000",
+    "creationTimestamp": "2026-12-19T09:00:00Z",
+    "namespace": "shop"
+  },
+  "spec": {
+    "scaleTargetRef": {
+      "apiVersion": "apps/v1",
+      "kind": "Deployment",
+      "name": "web"
+    },
+    "minReplicas": 2,
+    "maxReplicas": 10,
+    "metrics": [
+      {
+        "type": "Resource",
+        "resource": {
+          "name": "cpu",
+          "target": {
+            "type": "Utilization",
+            "averageUtilization": 80
+          }
+        }
+      },
+      {
+        "type": "Resource",
+        "resource": {
+          "name": "memory",
+          "target": {
+            "type": "AverageValue",
+            "averageValue": "500Mi"
+          }
+        }
+      },
+      {
+        "type": "Pods",
+        "pods": {
+          "metric": {
+            "name": "requests_per_second"
+          },
+          "target": {
+            "type": "AverageValue",
+            "averageValue": "1k"
+          }
+        }
+      },
+      {
+        "type": "Object",
+        "object": {
+          "metric": {
+            "name": "queue_depth"
+          },
+          "describedObject": {
+            "apiVersion": "v1",
+            "kind": "Service",
+            "name": "web"
+          },
+          "target": {
+            "type": "Value",
+            "value": "100"
+          }
+        }
+      },
+      {
+        "type": "External",
+        "external": {
+          "metric": {
+            "name": "sqs_messages"
+          },
+          "target": {
+            "type": "AverageValue",
+            "averageValue": "30"
+          }
+        }
+      }
+    ],
+    "behavior": {
+      "scaleUp": {
+        "stabilizationWindowSeconds": 0,
+        "selectPolicy": "Max",
+        "policies": [
+          {
+            "type": "Percent",
+            "value": 100,
+            "periodSeconds": 15
+          },
+          {
+            "type": "Pods",
+            "value": 4,
+            "periodSeconds": 15
+          }
+        ]
+      },
+      "scaleDown": {
+        "stabilizationWindowSeconds": 300,
+        "policies": [
+          {
+            "type": "Percent",
+            "value": 10,
+            "periodSeconds": 60
+          }
+        ]
+      }
+    }
+  },
+  "status": {
+    "currentReplicas": 4,
+    "desiredReplicas": 6,
+    "lastScaleTime": "2026-12-19T09:00:00Z",
+    "currentMetrics": [
+      {
+        "type": "Resource",
+        "resource": {
+          "name": "cpu",
+          "current": {
+            "averageUtilization": 120,
+            "averageValue": "240m"
+          }
+        }
+      },
+      {
+        "type": "Resource",
+        "resource": {
+          "name": "memory",
+          "current": {
+            "averageValue": "410Mi"
+          }
+        }
+      },
+      {
+        "type": "Pods",
+        "pods": {
+          "metric": {
+            "name": "requests_per_second"
+          },
+          "current": {
+            "averageValue": "870"
+          }
+        }
+      },
+      {
+        "type": "Object",
+        "object": {
+          "metric": {
+            "name": "queue_depth"
+          },
+          "describedObject": {
+            "apiVersion": "v1",
+            "kind": "Service",
+            "name": "web"
+          },
+          "current": {
+            "value": "42"
+          }
+        }
+      }
+    ],
+    "conditions": [
+      {
+        "type": "AbleToScale",
+        "status": "True",
+        "reason": "SucceededRescale",
+        "message": "the HPA controller was able to update the target scale to 6",
+        "lastTransitionTime": "2026-12-19T09:00:00Z"
+      },
+      {
+        "type": "ScalingLimited",
+        "status": "False",
+        "reason": "DesiredWithinRange",
+        "message": "the desired count is within the acceptable range",
+        "lastTransitionTime": "2026-12-19T09:00:00Z"
+      }
+    ]
+  }
+}

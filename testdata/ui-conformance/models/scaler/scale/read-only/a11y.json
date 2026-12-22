@@ -1,0 +1,64 @@
+[
+  {"role":"note","children":[
+    "Read-only mode is on for prod"
+  ]},
+  {"role":"group","name":"Autoscale","children":[
+    {"role":"switch","name":"Autoscale","description":"Read-only mode is on for prod","checked":false,"disabled":true},
+    "Autoscale",
+    "Read-only mode is on for prod"
+  ]},
+  {"role":"group","name":"Replicas","children":[
+    "Replicas",
+    {"role":"spinbutton","name":"Replicas","description":"Read-only mode is on for prod","disabled":true,"required":true,"value":"7"},
+    "Read-only mode is on for prod"
+  ]},
+  {"role":"group","name":"Node pool","children":[
+    "Node pool",
+    {"role":"combobox","name":"Node pool","description":"Read-only mode is on for prod","expanded":false,"disabled":true,"children":[
+      "Choose…"
+    ]},
+    "Read-only mode is on for prod"
+  ]},
+  {"role":"group","name":"Memory","children":[
+    "Memory",
+    {"role":"textbox","name":"Memory","description":"Read-only mode is on for prod","disabled":true},
+    {"role":"combobox","name":"Unit of Memory","description":"Read-only mode is on for prod","disabled":true,"children":[
+      "Ki (1024)",
+      "Mi (1024²)",
+      "Gi (1024³)",
+      "Ti (1024⁴)",
+      "Pi (1024⁵)",
+      "bytes",
+      "k (1000)",
+      "M (1000²)",
+      "G (1000³)",
+      "T (1000⁴)",
+      "P (1000⁵)"
+    ]},
+    "Read-only mode is on for prod"
+  ]},
+  {"role":"group","name":"Labels","children":[
+    "Labels",
+    {"role":"group","name":"Labels","children":[
+      {"role":"button","name":"Add entry to Labels","description":"Read-only mode is on for prod","disabled":true}
+    ]},
+    "Read-only mode is on for prod"
+  ]},
+  {"role":"group","name":"Reason","children":[
+    "Reason",
+    {"role":"textbox","name":"Reason","description":"Read-only mode is on for prod","disabled":true},
+    "Read-only mode is on for prod"
+  ]},
+  {"role":"group","name":"Approval token","children":[
+    "Approval token",
+    {"role":"textbox","name":"Approval token","disabled":true},
+    {"role":"button","name":"Show Approval token","pressed":false},
+    "Read-only mode is on for prod"
+  ]},
+  {"role":"list","children":[
+    {"role":"listitem","children":[
+      "7 replicas need a reason."
+    ]}
+  ]},
+  {"role":"button","name":"Scale","disabled":true}
+]

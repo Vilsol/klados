@@ -2,6 +2,9 @@ package ui
 
 import (
 	"fmt"
+	"io/fs"
+	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -10,6 +13,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
+	"github.com/Vilsol/klados/internal/celenv"
 	"github.com/Vilsol/klados/internal/resource"
 )
 
@@ -30,9 +34,7 @@ func (w *tw) check(elem string, n *node, path []string, sc scope, parentOwner, k
 	switch elem {
 	case "Dialog":
 		ids := inputIDs(n.get("form").get("inputs"))
-		for id := range stepInputs(n.get("steps")) {
-			ids[id] = true
-		}
+		maps.Copy(ids, stepInputs(n.get("steps")))
 		d := w.panelBase()
 		d.params = true
 		d.where = "a dialog"
@@ -43,6 +45,7 @@ func (w *tw) check(elem string, n *node, path []string, sc scope, parentOwner, k
 			d = d.withInputs(live)
 		}
 		w.uniqueIDs(n.get("steps"), append(slices.Clone(path), "steps"), "step")
+		w.uniqueStepInputs(n.get("steps"), append(slices.Clone(path), "steps"))
 		return d
 	case "FormSpec", "DialogForm":
 		w.uniqueIDs(n.get("inputs"), append(slices.Clone(path), "inputs"), "input")
@@ -128,7 +131,23 @@ func (w *tw) check(elem string, n *node, path []string, sc scope, parentOwner, k
 	case "Include":
 		w.include(n, path, sc)
 	case "Input":
-		if typ, _ := n.get("type").str(); typ == "resourcePicker" {
+		if n.get("sensitive").boolean() && n.has("default") {
+			w.keyProblem(n, "default", path, 4, SeverityWarning, "the default of a sensitive input is not used: it is never sent to the window", "leave it out")
+		}
+		if p, ok := n.get("pattern").str(); ok {
+			if _, err := regexp.Compile(p); err != nil {
+				w.keyProblem(n, "pattern", path, 4, SeverityError, "the pattern is no RE2 expression: "+err.Error(), "see https://github.com/google/re2/wiki/Syntax")
+			}
+		}
+		typ, _ := n.get("type").str()
+		for _, key := range []string{"min", "max"} {
+			if b, ok := n.get(key).str(); ok && typ == "quantity" {
+				if _, err := celenv.ParseQuantity(b); err != nil {
+					w.keyProblem(n, key, path, 4, SeverityError, quoteWord(b)+" is not a quantity", "write it like 512Mi or 100m")
+				}
+			}
+		}
+		if typ == "resourcePicker" {
 			if g, ok := n.get("gvr").str(); ok {
 				w.needVerbs(n.get("gvr"), append(slices.Clone(path), "gvr"), g, "a resourcePicker", "list", "watch")
 			}
@@ -183,6 +202,27 @@ func (w *tw) uniqueIDs(list *node, path []string, what string) {
 			w.problem(it.get("id"), -1, append(slices.Clone(path), fmt.Sprint(i), "id"), 4, SeverityError, fmt.Sprintf("two %ss have the id %s", what, id), "give each its own id")
 		}
 		seen[id] = true
+	}
+}
+
+// uniqueStepInputs: a flow submits the values of all its steps together.
+func (w *tw) uniqueStepInputs(steps *node, path []string) {
+	if steps == nil || steps.kind != seqNode {
+		return
+	}
+	seen := map[string]bool{}
+	for i, st := range steps.items {
+		inputs := st.get("inputs")
+		if inputs == nil || inputs.kind != seqNode {
+			continue
+		}
+		for j, in := range inputs.items {
+			id, ok := in.get("id").str()
+			if ok && seen[id] {
+				w.problem(in.get("id"), -1, append(slices.Clone(path), fmt.Sprint(i), "inputs", fmt.Sprint(j), "id"), 4, SeverityError, "two inputs have the id "+id, "give each its own id, in all steps")
+			}
+			seen[id] = true
+		}
 	}
 }
 
@@ -302,7 +342,7 @@ func (w *tw) checkImage(n *node, path []string) {
 	if !ok {
 		return
 	}
-	fi, err := w.p.root.Stat(p)
+	fi, err := fs.Stat(w.p.root, p)
 	switch {
 	case err != nil:
 		w.problem(n.get("image"), -1, append(slices.Clone(path), "image"), 4, SeverityError, fmt.Sprintf("%s does not exist in the plugin", p), "add the file under assets/, or fix the path")

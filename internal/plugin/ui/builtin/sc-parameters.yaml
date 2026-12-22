@@ -1,0 +1,12 @@
+schema: ui/1.0
+slot: detailTab
+id: sc-parameters
+gvr: storage.k8s.io.v1.storageclasses
+label: Parameters
+blocks:
+  - table:
+      rows: "self.?parameters.orValue({}).transformList(k, v, {'name': k, 'value': v})"
+      columns:
+        - {label: Parameter, value: {text: row.name, mono: true, maxLines: 0}}
+        - {label: Value, value: {text: row.value, mono: true, maxLines: 0}}
+      empty: No parameters

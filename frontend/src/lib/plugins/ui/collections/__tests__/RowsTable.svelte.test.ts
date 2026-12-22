@@ -186,6 +186,13 @@ describe("the other collections", () => {
     expect(cell("Healthy", 2).textContent).toBe("—");
   });
 
+  it("wraps a condition's message, which would be cut in the drawer", () => {
+    const message = "part 7 was refused by the admission webhook: the label owner is missing";
+    render(Panel, {model: model({t: "conditions", k: "0", rows: [{type: "Synced", status: "False", reason: "ApplyFailed", message}]})});
+    expect(screen.getByText(message).className).not.toContain("truncate");
+    expect(screen.getByText("ApplyFailed").className).toContain("truncate");
+  });
+
   it("moves through a list with the arrows", async () => {
     const onaction = vi.fn();
     render(Panel, {

@@ -1,0 +1,38 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "tools",
+  "label": "Tools",
+  "blocks": [
+    {
+      "t": "actions",
+      "k": "0",
+      "align": "start",
+      "actions": [
+        {
+          "t": "action",
+          "k": "0:scale",
+          "id": "scale",
+          "label": "Scale",
+          "kind": "dialog",
+          "intent": "primary",
+          "mutates": false,
+          "dialog": "scale"
+        },
+        {
+          "t": "action",
+          "k": "0:copy-settings",
+          "id": "copy-settings",
+          "label": "Copy settings",
+          "kind": "dialog",
+          "intent": "default",
+          "mutates": false,
+          "dialog": "copy",
+          "params": {
+            "name": "checkout-settings"
+          }
+        }
+      ]
+    }
+  ]
+}

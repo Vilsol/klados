@@ -71,7 +71,9 @@ func TestTabsAreTheWindowsOwn(t *testing.T) {
 		time.Sleep(Interval)
 		synctest.Wait()
 		testza.AssertContains(t, string(a.Current().Model), "second of web")
-		testza.AssertEqual(t, uint32(1), a.Current().InputRev)
+		shown, ok = w.m.Shown(a.Current().Revision)
+		testza.AssertTrue(t, ok)
+		testza.AssertEqual(t, uint32(1), shown.Then.Forms["f"].Rev)
 
 		// A window opened with a choice has it from the first state on.
 		req := tab("t", "web")

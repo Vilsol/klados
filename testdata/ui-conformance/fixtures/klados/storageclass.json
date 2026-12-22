@@ -1,0 +1,21 @@
+{
+  "apiVersion": "storage.k8s.io/v1",
+  "kind": "StorageClass",
+  "metadata": {
+    "name": "fast",
+    "uid": "6b1f0c52-0000-4000-8000-000000000007",
+    "resourceVersion": "1000",
+    "creationTimestamp": "2026-12-19T09:00:00Z"
+  },
+  "provisioner": "ebs.csi.aws.com",
+  "reclaimPolicy": "Delete",
+  "volumeBindingMode": "WaitForFirstConsumer",
+  "parameters": {
+    "csi.storage.k8s.io/fstype": "ext4",
+    "encrypted": "true",
+    "iops": "3000",
+    "kmsKeyId": "arn:aws:kms:eu-west-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab",
+    "throughput": "125",
+    "type": "gp3"
+  }
+}

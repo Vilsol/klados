@@ -4,7 +4,7 @@
   import {slotRegistry} from "$lib/plugins/slots.svelte.js";
   import {loadPluginComponent} from "$lib/plugins/loader.js";
   import {renderer} from "$lib/plugins/panels/renderer.svelte";
-  import {placed} from "$lib/plugins/template-entry";
+  import {ownTab, placed} from "$lib/plugins/template-entry";
   import {createPluginContext} from "$lib/plugins/context.js";
   import type {PluginManifest} from "$lib/plugins/types/manifest.js";
   import {clusterStore} from "$lib/stores/cluster.svelte.js";
@@ -29,18 +29,12 @@
   import RulesPanel from "./panels/RulesPanel.svelte";
   import BindingPanel from "./panels/BindingPanel.svelte";
   import ServiceAccountPanel from "./panels/ServiceAccountPanel.svelte";
-  import StorageClassParametersPanel from "./panels/StorageClassParametersPanel.svelte";
   import CSICapabilitiesPanel from "./panels/CSICapabilitiesPanel.svelte";
   import CRDPanel from "./panels/CRDPanel.svelte";
   import CRDSchemaPanel from "./panels/CRDSchemaPanel.svelte";
-  import ResourceQuotaPanel from "./panels/ResourceQuotaPanel.svelte";
-  import LimitRangePanel from "./panels/LimitRangePanel.svelte";
-  import PDBPanel from "./panels/PDBPanel.svelte";
   import EndpointSlicePanel from "./panels/EndpointSlicePanel.svelte";
   import NetworkPolicyPanel from "./panels/NetworkPolicyPanel.svelte";
-  import HPAPanel from "./panels/HPAPanel.svelte";
   import WebhookConfigPanel from "./panels/WebhookConfigPanel.svelte";
-  import ConditionsPanel from "./panels/ConditionsPanel.svelte";
   import MetadataPanel from "./panels/MetadataPanel.svelte";
   import DriftPanel from "./panels/DriftPanel.svelte";
   import ActionsToolbar from "./panels/ActionsToolbar.svelte";
@@ -76,24 +70,20 @@
     ["rules", RulesPanel as PanelComponent],
     ["binding", BindingPanel as PanelComponent],
     ["serviceaccount", ServiceAccountPanel as PanelComponent],
-    ["sc-parameters", StorageClassParametersPanel as PanelComponent],
     ["csi-capabilities", CSICapabilitiesPanel as PanelComponent],
     ["crd", CRDPanel as PanelComponent],
     ["crd-schema", CRDSchemaPanel as PanelComponent],
     ["metrics", MetricsTab as PanelComponent],
     ["netpol", NetworkPolicyPanel as PanelComponent],
     ["endpointslice", EndpointSlicePanel as PanelComponent],
-    ["resourcequota", ResourceQuotaPanel as PanelComponent],
-    ["limitrange", LimitRangePanel as PanelComponent],
-    ["hpa", HPAPanel as PanelComponent],
-    ["pdb", PDBPanel as PanelComponent],
     ["webhooks", WebhookConfigPanel as PanelComponent],
-    ["conditions", ConditionsPanel as PanelComponent],
     ["metadata", MetadataPanel as PanelComponent],
     ["drift", DriftPanel as PanelComponent],
     ["related", LiveRelatedPanel as PanelComponent],
   ]);
 
+  // A panel that is not among the components above is a template of klados' own
+  // (docs/BUILTIN_PANELS.md).
   const panelLabels: Record<string, string> = {
     overview: "Overview",
     yaml: "YAML",
@@ -172,12 +162,13 @@
 
   const foldedIntoOverview = new Set(["labels", "containers", "metadata"]);
   const visiblePanels = $derived.by(() => {
-    const all = descriptor.detailPanels.filter((p) => panelComponents.has(p) && !foldedIntoOverview.has(p));
+    const all = descriptor.detailPanels.filter((p) => p in panelLabels && !foldedIntoOverview.has(p));
     if (getLastAppliedConfig(obj)) return all;
     return all.filter((p) => p !== "drift");
   });
   const pluginTabs = $derived(slotRegistry.getDetailTabs(gvr));
   const templateTabs = $derived(slotRegistry.getTemplates("detailTab", gvr));
+  const ownTabs = $derived(visiblePanels.filter((p) => !panelComponents.has(p)).map((p) => ownTab(p, gvr, panelLabels[p])));
   // What the panel of a template tab says of its tab. One that depends on the
   // object appears once its panel says so.
   let tabHeaders = $state<Record<string, {present: boolean; label?: string}>>({});
@@ -325,9 +316,9 @@
 
   <!-- Active panel -->
   <div class="flex-1 overflow-hidden" bind:this={panelHost}>
-    {#each templateTabs as entry (entry.key)}
+    {#each [...ownTabs, ...templateTabs] as entry (entry.key)}
       {@const active = activePanel === entry.key}
-      {#if active || entry.depends || openedKeepAlive.includes(entry.key)}
+      {#if active || entry.depends || entry.ahead || openedKeepAlive.includes(entry.key)}
         {@const r = renderer.use()}
         <div class="h-full {active ? '' : 'hidden'}">
           {#if r}
@@ -335,6 +326,7 @@
               {entry}
               at={{context: ctxName, gvr, namespace, name, onopenresource, ontab: (tab) => showTab(entry.plugin, tab)}}
               {active}
+              {deleted}
               onheader={(header) => { tabHeaders[entry.key] = header }}
             />
           {:else if renderer.failed}
@@ -405,8 +397,6 @@
           <div class="overflow-auto h-full"><PanelCmp {obj} /></div>
         {:else if panel === 'serviceaccount' || panel === 'binding'}
           <div class="overflow-auto h-full"><PanelCmp {obj} {ctxName} /></div>
-        {:else if panel === 'sc-parameters'}
-          <div class="overflow-auto h-full"><PanelCmp {obj} /></div>
         {:else if panel === 'csi-capabilities'}
           <div class="overflow-auto h-full"><PanelCmp {obj} {ctxName} /></div>
         {:else if panel === 'crd'}
@@ -415,14 +405,10 @@
           <div class="h-full"><PanelCmp {obj} /></div>
         {:else if panel === 'metrics'}
           <PanelCmp {obj} {ctxName} {gvr} {namespace} {name} />
-        {:else if panel === 'resourcequota' || panel === 'limitrange' || panel === 'pdb'}
-          <div class="overflow-auto h-full"><PanelCmp {obj} /></div>
         {:else if panel === 'endpointslice'}
           <div class="overflow-auto h-full"><PanelCmp {obj} {ctxName} /></div>
-        {:else if panel === 'netpol' || panel === 'webhooks' || panel === 'conditions' || panel === 'metadata'}
+        {:else if panel === 'netpol' || panel === 'webhooks' || panel === 'metadata'}
           <div class="overflow-auto h-full"><PanelCmp {obj} /></div>
-        {:else if panel === 'hpa'}
-          <div class="overflow-auto h-full"><PanelCmp {obj} {ctxName} /></div>
         {:else if panel === 'related'}
           <div class="overflow-auto h-full"><PanelCmp {obj} contextName={ctxName} {onopenresource} /></div>
         {/if}

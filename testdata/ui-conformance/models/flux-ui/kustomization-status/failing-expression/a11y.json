@@ -98,7 +98,7 @@
   {"role":"searchbox","name":"Search Inventory (2 objects)"},
   {"role":"grid","name":"Inventory (2 objects)","children":[
     {"role":"row","children":[
-      {"role":"columnheader","sort":"ascending","children":[
+      {"role":"columnheader","sort":"none","children":[
         {"role":"button","name":"Kind"}
       ]},
       {"role":"columnheader","sort":"none","children":[
