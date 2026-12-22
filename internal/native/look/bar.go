@@ -58,10 +58,15 @@ func (b *Bar) View(c *Colors, version func() uint64) gui.View {
 		OnMouseLeave:  func(ctx gui.EventCtx) { b.hover(ctx.Window, false) },
 		OnMouseScroll: b.Wheel,
 	}
+	says := "Scroll up and down"
 	if b.Across {
-		cfg.Sizing, cfg.Width, cfg.Height = gui.FillFixed, 0, BarWidth
+		cfg.Sizing, cfg.Width, cfg.Height, says = gui.FillFixed, 0, BarWidth, "Scroll sideways"
 	}
-	return gui.DrawCanvas(cfg)
+	// A canvas is an image to assistive technology, whatever it is for.
+	return gui.Row(gui.ContainerCfg{
+		Sizing: cfg.Sizing, Width: cfg.Width, Height: cfg.Height, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
+		A11YRole: gui.AccessRoleScrollBar, A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: []gui.View{gui.DrawCanvas(cfg)},
+	})
 }
 
 func (b *Bar) track(width, height float32) float64 {
