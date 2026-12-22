@@ -865,11 +865,13 @@ func (s *PluginService) reloadLocked(name string) error {
 		return fmt.Errorf("plugin dir not found for %q", name)
 	}
 
+	reloaded := s.registry.Reloading(name)
 	if err := s.unloadPlugin(name, false); err != nil {
 		slox.Warn(s.ctx, "plugin unload failed during reload", "plugin", name, "error", err)
 	}
 
 	p, err := s.registerDir(dir)
+	reloaded()
 	if err != nil {
 		s.appService.Emit("plugin:error", map[string]string{"name": name, "error": err.Error()})
 		return err

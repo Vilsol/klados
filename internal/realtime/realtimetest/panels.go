@@ -23,6 +23,7 @@ type Panels struct {
 	panels   map[string]*scriptedPanel
 	refuse   map[string]error
 	versions []string
+	onOpen   func()
 	opens    int
 	closes   int
 }
@@ -100,9 +101,19 @@ func (p *Panels) Refuse(plugin string, err error) {
 	p.refuse[plugin] = err
 }
 
+// OnOpen has every Open call fn first, under the lock; nil clears it.
+func (p *Panels) OnOpen(fn func()) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.onOpen = fn
+}
+
 func (p *Panels) Open(_ context.Context, req realtime.PanelRequest, notify func()) (realtime.Panel, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.onOpen != nil {
+		p.onOpen()
+	}
 	if err := p.refuse[req.Plugin]; err != nil {
 		return nil, err
 	}

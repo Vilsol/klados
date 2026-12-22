@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -85,12 +86,28 @@ func (p *gatePlugins) setLoad(name string, load uint64) {
 	defer p.mu.Unlock()
 	for i := range p.list {
 		if p.list[i].Name == name {
-			p.list[i].Load = load
+			p.list[i].Load, p.list[i].Reloading = load, false
 		}
 	}
 }
 
-func gateFixture() (*panelGate, *realtimetest.Panels, *gateContexts, *gatePlugins) {
+func (p *gatePlugins) reloading(name string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for i := range p.list {
+		if p.list[i].Name == name {
+			p.list[i].Reloading = true
+		}
+	}
+}
+
+func (p *gatePlugins) remove(name string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.list = slices.DeleteFunc(p.list, func(i plugin.PluginInfo) bool { return i.Name == name })
+}
+
+func gateFixture() (*PanelGate, *realtimetest.Panels, *gateContexts, *gatePlugins) {
 	ctxs := &gateContexts{known: map[string]bool{}, connected: map[string]bool{}}
 	ctxs.set("k1", true, true)
 	ctxs.set("k2", true, true)
@@ -162,6 +179,13 @@ func TestPanelGateRefusesWhatIsNotInstalledEnabledOrLoaded(t *testing.T) {
 		"params not JSON":        {page(`{"a":`), realtime.CodeInvalidArgument, "not a JSON object"},
 		"params not an object":   {page(`null`), realtime.CodeInvalidArgument, "not a JSON object"},
 		"params too large":       {page(`{"a":"` + strings.Repeat("x", 64<<10) + `"}`), realtime.CodeInvalidArgument, "more than 65536 bytes"},
+		"no context":             {nodeTab("p", ""), realtime.CodeInvalidArgument, "needs a plugin, slot, template id and context"},
+		"no model":               {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Caps.Model = "" }), realtime.CodeInvalidArgument, "model/1.N"},
+		"newer model major":      {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Caps.Model = "model/2.0" }), realtime.CodeInvalidArgument, "this klados produces model/1.0"},
+		"too many missing":       {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Caps.Missing = make([]string, realtime.MaxPanelMissing+1) }), realtime.CodeInvalidArgument, "caps.missing"},
+		"malformed locale":       {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Host.Locale = "en_US; rm" }), realtime.CodeInvalidArgument, "language tag"},
+		"malformed scope":        {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Host.Namespaces = []string{"ok", "Not A Namespace"} }), realtime.CodeInvalidArgument, "malformed name"},
+		"too many namespaces":    {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Host.Namespaces = make([]string, realtime.MaxPanelNamespaces+1) }), realtime.CodeInvalidArgument, "5000 namespaces"},
 		"undeclared dialog":      {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Slot, r.TemplateID = "contextMenu", "menu#other" }), realtime.CodeNotFound, `no contextMenu template "menu#other"`},
 		"dialog without dialogs": {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.TemplateID = "tab#edit" }), realtime.CodeNotFound, `no detailTab template "tab#edit"`},
 	} {
@@ -267,11 +291,133 @@ func TestPanelsFollowTheirPluginsLoad(t *testing.T) {
 	testza.AssertEqual(t, uint64(9), reqs[0].PluginLoad)
 	testza.AssertEqual(t, realtime.PanelHost{Namespaces: []string{"a"}, Locale: "de"}, reqs[0].Host)
 
-	// Refused by the manager, the reopened panel ends.
+	// Refused by the manager, the reopened panel ends, for good.
 	fake.Refuse("p", realtime.Errorf(realtime.CodeUnavailable, "no"))
 	plugins.setLoad("p", 10)
 	g.recheck()
+	for range 2 {
+		testza.AssertEqual(t, realtime.CodeUnavailable, realtime.CodeOf(p.Current().Ended))
+	}
+	fake.Refuse("p", nil)
+	plugins.setLoad("p", 11)
+	g.recheck()
 	testza.AssertEqual(t, realtime.CodeUnavailable, realtime.CodeOf(p.Current().Ended))
+	p.Close()
+	testza.AssertEqual(t, 0, len(fake.Keys()))
+}
+
+// A client in process hands the gate what it has, as the Session hands it what
+// a window sent: equal inputs share an evaluation however they are spelled.
+func TestPanelGateBringsRequestsIntoOneForm(t *testing.T) {
+	g, fake, _, _ := gateFixture()
+	open := func(edit func(*realtime.PanelRequest)) realtime.Panel {
+		t.Helper()
+		req := nodeTab("p", "k1")
+		edit(&req)
+		p, err := g.Open(context.Background(), req, func() {})
+		testza.AssertNoError(t, err)
+		return p
+	}
+	key := realtimetest.PanelKey(nodeTab("p", "k1"))
+	namespaces := []string{"b", "a", "b"}
+	a := open(func(r *realtime.PanelRequest) {
+		r.Host.Namespaces, r.Caps.Missing = namespaces, []string{"graph", "chart", "graph"}
+	})
+	b := open(func(r *realtime.PanelRequest) {
+		r.Host = realtime.PanelHost{Namespaces: []string{"a", "b"}, Locale: "en"}
+		r.Caps.Missing = []string{"chart", "graph"}
+	})
+	reqs := fake.Requests(key)
+	testza.AssertEqual(t, 1, len(reqs))
+	testza.AssertEqual(t, realtime.PanelHost{Namespaces: []string{"a", "b"}, Locale: "en"}, reqs[0].Host)
+	testza.AssertEqual(t, []string{"chart", "graph"}, reqs[0].Caps.Missing)
+	testza.AssertEqual(t, []string{"b", "a", "b"}, namespaces, "the caller's own list")
+
+	a.Update(realtime.PanelHost{Namespaces: []string{"c", "a"}, Locale: "de-CH"})
+	testza.AssertEqual(t, 2, len(fake.Requests(key)))
+	b.Update(realtime.PanelHost{Namespaces: []string{"a", "c", "c"}, Locale: "de-CH"})
+	testza.AssertEqual(t, 1, len(fake.Requests(key)))
+
+	// A later minor is fine: the host substitutes what it lacks.
+	c := open(func(r *realtime.PanelRequest) { r.Caps.Model = "model/1.7" })
+
+	// A host that would be refused at Open ends the panel, for good.
+	a.Update(realtime.PanelHost{Locale: "?"})
+	testza.AssertEqual(t, realtime.CodeInvalidArgument, realtime.CodeOf(a.Current().Ended))
+	a.Update(realtime.PanelHost{Locale: "de"})
+	testza.AssertEqual(t, realtime.CodeInvalidArgument, realtime.CodeOf(a.Current().Ended))
+	testza.AssertNil(t, b.Current().Ended)
+	for _, p := range []realtime.Panel{a, b, c} {
+		p.Close()
+	}
+	testza.AssertEqual(t, 0, len(fake.Keys()))
+}
+
+// While a plugin is between two loads nothing is known of its templates: a
+// check that falls into that time, for whatever reason, leaves its panels
+// alone. What the reload came to decides.
+func TestPanelsOutliveACheckDuringAReload(t *testing.T) {
+	g, fake, _, plugins := gateFixture()
+	plugins.setLoad("p", 1)
+	req := nodeTab("p", "k1")
+	key := realtimetest.PanelKey(req)
+	open := func() realtime.Panel {
+		t.Helper()
+		p, err := g.Open(context.Background(), req, func() {})
+		testza.AssertNoError(t, err)
+		return p
+	}
+	p := open()
+	fake.Echo(key)
+	live := p.Current()
+
+	plugins.reloading("p")
+	g.recheck()
+	testza.AssertEqual(t, live, p.Current())
+	_, err := g.Open(context.Background(), req, func() {})
+	testza.AssertEqual(t, realtime.CodeUnavailable, realtime.CodeOf(err))
+	testza.AssertContains(t, err.Error(), "reloaded")
+
+	// The second of two reloads begins before the window looks.
+	plugins.setLoad("p", 2)
+	g.recheck()
+	plugins.reloading("p")
+	testza.AssertEqual(t, live, p.Current())
+	plugins.setLoad("p", 3)
+	g.recheck()
+	testza.AssertNil(t, p.Current().Ended)
+	testza.AssertEqual(t, uint64(3), fake.Requests(key)[0].PluginLoad)
+
+	// It begins while the manager is asked, which then refuses.
+	fake.Refuse("p", realtime.Errorf(realtime.CodeNotFound, "no such load"))
+	plugins.setLoad("p", 4)
+	g.recheck()
+	fake.OnOpen(func() { plugins.reloading("p") })
+	testza.AssertNil(t, p.Current().Ended)
+	plugins.setLoad("p", 5)
+	_, err = g.Open(context.Background(), req, func() {})
+	testza.AssertEqual(t, realtime.CodeUnavailable, realtime.CodeOf(err))
+	fake.OnOpen(nil)
+	fake.Refuse("p", nil)
+	plugins.setLoad("p", 6)
+	g.recheck()
+	testza.AssertNil(t, p.Current().Ended)
+	testza.AssertEqual(t, uint64(6), fake.Requests(key)[0].PluginLoad)
+
+	// A reload that fails ends the panel with the reason, as does a removal.
+	plugins.reloading("p")
+	g.recheck()
+	plugins.setLoad("p", 6)
+	plugins.setStatus("p", plugin.StatusErrored)
+	g.recheck()
+	testza.AssertEqual(t, realtime.CodeUnavailable, realtime.CodeOf(p.Current().Ended))
+	p.Close()
+
+	plugins.setStatus("p", plugin.StatusActive)
+	p = open()
+	plugins.remove("p")
+	g.recheck()
+	testza.AssertEqual(t, realtime.CodeNotFound, realtime.CodeOf(p.Current().Ended))
 	p.Close()
 	testza.AssertEqual(t, 0, len(fake.Keys()))
 }
@@ -328,8 +474,8 @@ func TestPanelsOverTheServer(t *testing.T) {
 	testza.AssertNotNil(t, info[0].UI.Template("detailTab", "node-info"), info[0].UI.Problems)
 
 	panels := realtimetest.NewPanels()
-	deps.Panels = panels
 	mgr := deps.App.ClusterManager()
+	deps.Panels = GatePanels(ctx, hub, panels, mgr, deps.Plugin.ListPlugins)
 	mgr.SetConnectionForTest("kpanel00001", cluster.NewTestConnection(nil, nil))
 	srv := New(ctx, hub, deps, Options{
 		Addr: "127.0.0.1:0", Capabilities: Capabilities{Mode: "server"}, Assets: testAssets,
@@ -371,6 +517,14 @@ func TestPanelsOverTheServer(t *testing.T) {
 	testza.AssertEqual(t, kladosv1.ErrorCode_ERROR_CODE_NOT_FOUND, next().GetSubError().GetCode())
 	open(2, "other", "kpanel00001")
 	testza.AssertEqual(t, kladosv1.ErrorCode_ERROR_CODE_NOT_FOUND, next().GetSubError().GetCode())
+
+	// Inputs of the window that would be refused at open end the panel.
+	open(2, "panel-test", "kpanel00001")
+	testza.AssertEqual(t, kladosv1.PanelStatus_PANEL_STATUS_LOADING, next().GetPanelState().GetStatus())
+	send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_UpdatePanelHost{UpdatePanelHost: &kladosv1.UpdatePanelHost{PanelId: 2, Host: &kladosv1.PanelHost{Locale: "?"}}}})
+	refused := next().GetSubError()
+	testza.AssertEqual(t, uint32(2), refused.GetId())
+	testza.AssertEqual(t, kladosv1.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, refused.GetCode())
 
 	open(3, "panel-test", "kpanel00001")
 	testza.AssertEqual(t, kladosv1.PanelStatus_PANEL_STATUS_LOADING, next().GetPanelState().GetStatus())
@@ -416,7 +570,7 @@ func TestADegradedPluginsPanelsEnd(t *testing.T) {
 	hub := NewHub(ctx)
 	mgr := cluster.NewManager(func(string, any) {}, &config.Config{}, ctx)
 	mgr.SetConnectionForTest("kpanel00001", cluster.NewTestConnection(nil, nil))
-	g := gatePanels(ctx, hub, fake, mgr, plugins.get)
+	g := GatePanels(ctx, hub, fake, mgr, plugins.get)
 	p, err := g.Open(ctx, nodeTab("p", "kpanel00001"), func() {})
 	testza.AssertNoError(t, err)
 	plugins.setStatus("p", plugin.StatusErrored)
@@ -425,6 +579,40 @@ func TestADegradedPluginsPanelsEnd(t *testing.T) {
 	testza.AssertEqual(t, realtime.CodeUnavailable, realtime.CodeOf(p.Current().Ended))
 	_, err = g.Open(ctx, nodeTab("p", "kpanel00001"), func() {})
 	testza.AssertEqual(t, realtime.CodeUnavailable, realtime.CodeOf(err))
+}
+
+// The plugin service reloading a plugin several times in a row, as saving its
+// files does: the check after one reload runs into the next.
+func TestPanelsSurviveReloadsInARow(t *testing.T) {
+	installPanelPlugin(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cfg, err := config.Load()
+	testza.AssertNoError(t, err)
+	hub := NewHub(ctx)
+	deps, err := Bootstrap(ctx, hub, cfg, sessiontest.Load(t), Capabilities{Mode: "server"})
+	testza.AssertNoError(t, err)
+	t.Cleanup(func() { cancel(); deps.Shutdown() })
+	mgr := deps.App.ClusterManager()
+	mgr.SetConnectionForTest("kpanel00001", cluster.NewTestConnection(nil, nil))
+	fake := realtimetest.NewPanels()
+	g := GatePanels(ctx, hub, fake, mgr, deps.Plugin.ListPlugins)
+	req := realtime.PanelRequest{Plugin: "panel-test", Slot: "detailTab", TemplateID: "node-info", Context: "kpanel00001",
+		Target: &realtime.PanelTarget{GVR: "core.v1.nodes", Name: "worker-a"}, Caps: realtime.RendererCaps{Model: "model/1.0"}}
+	for range 10 {
+		p, err := g.Open(ctx, req, func() {})
+		testza.AssertNoError(t, err)
+		for range 3 {
+			testza.AssertNoError(t, deps.Plugin.ReloadPlugin("panel-test"))
+		}
+		load := deps.Plugin.ListPlugins()[0].Load
+		realtimetest.Eventually(t, "the panel is of the newest load", func() bool {
+			if err := p.Current().Ended; err != nil {
+				t.Fatalf("the panel ended: %v", err)
+			}
+			return fake.Requests(realtimetest.PanelKey(req))[0].PluginLoad == load
+		})
+		p.Close()
+	}
 }
 
 // Panels opened while their plugin reloads, disables and enables: no data
@@ -441,7 +629,7 @@ func TestPanelsOpenedWhileThePluginReloads(t *testing.T) {
 	mgr := deps.App.ClusterManager()
 	mgr.SetConnectionForTest("kpanel00001", cluster.NewTestConnection(nil, nil))
 	fake := realtimetest.NewPanels()
-	g := gatePanels(ctx, hub, fake, mgr, deps.Plugin.ListPlugins)
+	g := GatePanels(ctx, hub, fake, mgr, deps.Plugin.ListPlugins)
 	req := realtime.PanelRequest{Plugin: "panel-test", Slot: "detailTab", TemplateID: "node-info", Context: "kpanel00001",
 		Target: &realtime.PanelTarget{GVR: "core.v1.nodes", Name: "worker-a"}, Caps: realtime.RendererCaps{Model: "model/1.0"}}
 	stop := make(chan struct{})
