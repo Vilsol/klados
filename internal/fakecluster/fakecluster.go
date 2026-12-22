@@ -16,6 +16,7 @@ import (
 	"github.com/Vilsol/slox"
 	"github.com/adrg/xdg"
 
+	"github.com/Vilsol/klados/internal/fakecluster/podexec"
 	"github.com/Vilsol/klados/internal/fakecluster/podlogs"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 )
@@ -123,7 +124,7 @@ func serve(ctx context.Context, spec synthetic.Config) (url string, stop func(),
 		return "", nil, err
 	}
 	c := synthetic.New(spec)
-	srv := &http.Server{Handler: podlogs.New().Handler(handler(c)), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Handler: podexec.New().Handler(podlogs.New().Handler(handler(c))), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			slox.Error(ctx, "fake cluster API server failed", "error", err)
