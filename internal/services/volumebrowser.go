@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/Vilsol/slox"
@@ -231,8 +232,16 @@ func (s *VolumeBrowserService) readOnly(contextName string) bool {
 	return s.appService.readOnlyIn(s.cfg, contextName)
 }
 
+// Stop deletes klados's own pod, on a read-only cluster too, so it goes to
+// cluster.Manager.Serve without AppService's check.
 func (s *VolumeBrowserService) Stop(id string) error {
-	return s.manager.Stop(s.ctx, id)
+	stop := func(ctx context.Context) error { return s.manager.Stop(ctx, id) }
+	pods := s.manager.ListManaged("")
+	i := slices.IndexFunc(pods, func(p *volumebrowser.ManagedPod) bool { return p.ID == id })
+	if i < 0 || s.appService == nil {
+		return stop(s.ctx)
+	}
+	return s.appService.ClusterManager().Serve(s.ctx, cluster.Request{Context: pods[i].ContextName, Write: "stopping a volume browser"}, stop)
 }
 
 // Replace stops the pod referenced by id (if any) and spawns a new one.

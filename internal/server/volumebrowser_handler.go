@@ -74,7 +74,7 @@ func (h *VolumeBrowserHandler) Spawn(ctx context.Context, req *kladosv1.VolumeBr
 }
 
 func (h *VolumeBrowserHandler) Stop(ctx context.Context, req *kladosv1.VolumeBrowserIDRequest) (*kladosv1.EmptyResponse, error) {
-	return emptyResponse(h.svc.Stop(req.GetId()))
+	return emptyResponse(h.svc.For(ctx).Stop(req.GetId()))
 }
 
 func (h *VolumeBrowserHandler) Replace(ctx context.Context, req *kladosv1.VolumeBrowserReplaceRequest) (*kladosv1.JsonResponse, error) {

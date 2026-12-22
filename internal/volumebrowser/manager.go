@@ -2,6 +2,7 @@ package volumebrowser
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -10,6 +11,7 @@ import (
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
 )
 
@@ -159,7 +161,10 @@ func (m *Manager) Stop(ctx context.Context, id string) error {
 	return m.stopPod(ctx, p)
 }
 
+// stopPod is refused at once while the cluster is down: the pod's own
+// deadline, a retry or the next orphan scan ends it then.
 func (m *Manager) stopPod(ctx context.Context, p *ManagedPod) error {
+	ctx = cluster.FailFast(ctx)
 	conn, err := m.connMgr.GetConnection(p.ContextName)
 	if err != nil {
 		// Keep the entry so a retry can succeed later — losing it leaves the pod
@@ -188,15 +193,22 @@ func (m *Manager) StopForContext(ctx context.Context, contextName string) error 
 	return lastErr
 }
 
-// StopAll deletes every managed pod across all contexts.
+// StopAll deletes every managed pod across all contexts, each context by
+// itself, so that one that does not answer keeps no other's pods alive.
 func (m *Manager) StopAll(ctx context.Context) error {
-	var lastErr error
+	contexts := map[string]bool{}
 	for _, p := range m.tracker.ListAll() {
-		if err := m.stopPod(ctx, p); err != nil {
-			lastErr = err
-		}
+		contexts[p.ContextName] = true
 	}
-	return lastErr
+	errs := make(chan error, len(contexts))
+	for name := range contexts {
+		go func() { errs <- m.StopForContext(ctx, name) }()
+	}
+	var failed []error
+	for range contexts {
+		failed = append(failed, <-errs)
+	}
+	return errors.Join(failed...)
 }
 
 // ListManaged returns managed pods for a given context, or all pods if contextName is "".

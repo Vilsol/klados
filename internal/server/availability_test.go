@@ -19,6 +19,7 @@ import (
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/cluster/clustertest"
+	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 )
 
@@ -216,6 +217,39 @@ func TestAvailability_WriteUnderWayIsCalledSent(t *testing.T) {
 			assertUnavailable(t, <-answered, `cluster "prod" is unreachable: `+outage.URL()[len("https://"):]+": no answer; "+action+" was already sent and may still take effect")
 		})
 	}
+}
+
+// Stopping a volume browser names a pod and no context, and is answered like
+// the rest: on a read-only cluster too, for the pod is klados's own.
+func TestAvailability_StoppingAVolumeBrowserIsNotHeldUp(t *testing.T) {
+	api := &agreeableAPI{}
+	arrived, release := make(chan struct{}, 1), make(chan struct{})
+	c, srv, outage, id := oneCluster(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			arrived <- struct{}{}
+			<-release
+		}
+		api.ServeHTTP(w, r)
+	}), nil)
+	ctx := context.Background()
+	_, err := c.cluster.Connect(ctx, &kladosv1.ContextRequest{Context: id})
+	testza.AssertNoError(t, err)
+	_, err = c.volumeBrowser.Spawn(ctx, &kladosv1.VolumeBrowserSpawnRequest{RequestJson: []byte(`{"contextName":"` + id + `","namespace":"default","pvcName":"x"}`)})
+	testza.AssertNoError(t, err)
+	srv.deps.App.Config().Read(func(c *config.Config) { c.ReadOnly = true })
+	pod := srv.deps.App.VolumeBrowserManager().ListManaged(id)[0].ID
+	answered := make(chan error, 1)
+	stop := func() error {
+		_, err := c.volumeBrowser.Stop(ctx, &kladosv1.VolumeBrowserIDRequest{Id: pod})
+		return err
+	}
+	go func() { answered <- stop() }()
+	<-arrived
+	outage.Silence()
+	refusal := `cluster "prod" is unreachable: ` + outage.URL()[len("https://"):] + ": no answer"
+	assertUnavailable(t, <-answered, refusal+"; stopping a volume browser was already sent and may still take effect")
+	assertUnavailable(t, stop(), refusal)
+	close(release)
 }
 
 // The connection breaks after the server took a write: the answer says that
