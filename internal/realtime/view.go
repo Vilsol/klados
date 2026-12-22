@@ -156,6 +156,10 @@ type FilterTerm struct {
 	Field   FilterField
 	Value   string
 	Negated bool
+	// FilterCell: a cell id, and the values (Cell.FacetValue) of which the
+	// cell is one.
+	Key    string
+	Values []string
 }
 
 // FilterField mirrors klados.v1.FilterTerm.Field; the values are equal.
@@ -168,6 +172,7 @@ const (
 	FilterLabel
 	FilterAnnotation
 	FilterOwnerUID
+	FilterCell
 )
 
 // Sort orders a View; ordering rules are those of klados.v1.Sort, applied to
@@ -254,6 +259,8 @@ type Views interface {
 // a Store reports Details.OnDemand, the View calls that Store's Upgrade (at
 // least once; Upgrade is idempotent). After View.Upgrade, or after such
 // demand, the View also upgrades every Store a later Coverage change binds.
+// A FilterCell term is as a CEL filter here and above; counting a cell
+// (Facets, Sums) is no demand: what waits for details is counted as pending.
 // Columns of any kind count, plugin columns too: "not demand" in section
 // 22.9 means rendering them, not sorting or filtering by them. The View
 // logs why it upgraded (rt.view.upgrade reason=sort|filter|button|export);
@@ -275,9 +282,19 @@ type View interface {
 	// nil.
 	Get(uid string) *Record
 	// Facets counts over the View's Coverage (including Coverage.Filter),
-	// ignoring its own filter. Results follow klados.v1.FacetResult
-	// ordering, one per request.
+	// ignoring its own filter; FacetCell over the rows that pass the filter,
+	// its FilterCell terms on that cell apart. Results follow
+	// klados.v1.FacetResult ordering, one per request.
+	//
+	// The first request of a facet or a sum scans the rows once. From then on
+	// the View keeps it current at a cost per change, until nobody has asked
+	// for it for a while; what nobody asked for costs nothing. Cells count as
+	// Record.OwnCell has them, those the Store is about to compute again as
+	// pending.
 	Facets(reqs []FacetRequest) []FacetResult
+	// Sums adds up the cells with these ids over the View's rows, one result
+	// per id.
+	Sums(ids []string) []SumResult
 	// Subscribe calls fn after Version or Status changes, and only then.
 	// Calls may be coalesced.
 	Subscribe(fn func()) (cancel func())
@@ -342,11 +359,13 @@ const (
 	FacetAnnotationKey
 	FacetAnnotationValue
 	FacetNamespace
+	FacetCell
 )
 
 type FacetRequest struct {
 	Kind FacetKind
-	// Label or annotation key, for the *Value kinds.
+	// Label or annotation key, for the *Value kinds; the cell id, for
+	// FacetCell.
 	Key string
 	// Case-insensitive prefix of the value.
 	Prefix string
@@ -359,6 +378,32 @@ type FacetResult struct {
 	Key       string
 	Values    []FacetValue
 	Truncated bool
+	// FacetCell: the rows counted, and those of them in no value's count.
+	Rows int
+	Rest FacetRest
+}
+
+// FacetRest is klados.v1.FacetRest.
+type FacetRest struct {
+	Pending, Unavailable, Error, Other int
+}
+
+// MaxFacetValues is how many distinct values of a cell a View counts; past
+// it the rows with a value are FacetRest.Other.
+const MaxFacetValues = 10_000
+
+// SumResult is the sum of a cell over the rows of a View. It is exact: it
+// depends on the rows alone and not on how they came to be, and only a sum
+// of doubles is rounded, once, at the end.
+type SumResult struct {
+	// CellInt; CellString, a quantity ("1500m", "3Gi"), when one of the
+	// cells was one, or for whole numbers past int64; CellDouble when one of
+	// them was a double.
+	Value Cell
+	Rows  int
+	// The rows left out. Other: the cell is no number. A null or empty cell
+	// is nothing to add, and not left out.
+	Rest FacetRest
 }
 
 type FacetValue struct {

@@ -5,11 +5,16 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"math"
+	"math/big"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"k8s.io/apimachinery/pkg/api/resource"
+
+	"github.com/Vilsol/klados/internal/celenv"
 	"github.com/Vilsol/klados/internal/realtime"
 )
 
@@ -522,14 +527,109 @@ func (v *refView) Get(uid string) *realtime.Record {
 func (v *refView) Facets(reqs []realtime.FacetRequest) []realtime.FacetResult {
 	v.mu.RLock()
 	defer v.mu.RUnlock()
-	return FacetsOf(v.scoped, reqs)
+	out := FacetsOf(v.scoped, reqs)
+	for i, req := range reqs {
+		if req.Kind == realtime.FacetCell {
+			out[i] = FacetsOf(slices.DeleteFunc(slices.Clone(v.scoped), func(r *realtime.Record) bool { return !PassesBut(v.q.Filter, r, req.Key) }), reqs[i:i+1])[0]
+		}
+	}
+	return out
 }
 
-// FacetsOf counts facets over records by klados.v1.FacetResult's rules.
+func (v *refView) Sums(ids []string) []realtime.SumResult {
+	v.mu.RLock()
+	defer v.mu.RUnlock()
+	return SumsOf(v.order, ids)
+}
+
+// PassesBut reports whether r passes f, the FilterCell terms on the cell but
+// apart ("" for none).
+func PassesBut(f realtime.Filter, r *realtime.Record, but string) bool {
+	for _, t := range f.Terms {
+		if (t.Field != realtime.FilterCell || t.Key != but || but == "") && !t.Matches(r) {
+			return false
+		}
+	}
+	if f.CEL == "" {
+		return true
+	}
+	c, _ := r.OwnCell(realtime.CELCellID(f.CEL))
+	return c.Kind() == realtime.CellBool && c.Bool()
+}
+
+// restOf counts c among the cells without a value.
+func restOf(rest *realtime.FacetRest, c realtime.Cell, ok bool) bool {
+	switch {
+	case !ok || c.Kind() == realtime.CellUnavailable:
+		rest.Unavailable++
+	case c.Kind() == realtime.CellPending:
+		rest.Pending++
+	case c.Kind() == realtime.CellError:
+		rest.Error++
+	default:
+		return false
+	}
+	return true
+}
+
+// SumsOf adds up cells over records by realtime.SumResult's rules, with
+// rational numbers.
+func SumsOf(records []*realtime.Record, ids []string) []realtime.SumResult {
+	out := make([]realtime.SumResult, len(ids))
+	for i, id := range ids {
+		res := &out[i]
+		res.Rows = len(records)
+		sum := new(big.Rat)
+		quantity, double, format := false, false, resource.DecimalSI
+		for _, r := range records {
+			c, ok := r.Cell(id)
+			if restOf(&res.Rest, c, ok) {
+				continue
+			}
+			x := new(big.Rat)
+			switch f := c.Double(); {
+			case c.Kind() == realtime.CellNull || (c.Kind() == realtime.CellString && c.Str() == ""):
+			case c.Kind() == realtime.CellInt:
+				x.SetInt64(c.Int())
+			case c.Kind() == realtime.CellDouble && !math.IsNaN(f) && !math.IsInf(f, 0):
+				x.SetFloat64(f)
+				double = true
+			default:
+				q, err := celenv.ParseQuantity(c.Str())
+				if err != nil || c.Kind() != realtime.CellString {
+					res.Rest.Other++
+					continue
+				}
+				x.SetString(q.AsDec().String())
+				quantity = true
+				if q.Format == resource.BinarySI {
+					format = resource.BinarySI
+				}
+			}
+			sum.Add(sum, x)
+		}
+		switch {
+		case double:
+			f, _ := sum.Float64()
+			res.Value = realtime.DoubleCell(f)
+		case !quantity && sum.IsInt() && sum.Num().IsInt64():
+			res.Value = realtime.IntCell(sum.Num().Int64())
+		default:
+			q := resource.MustParse(sum.FloatString(9))
+			q.Format = format
+			res.Value = realtime.StringCell(q.String())
+		}
+	}
+	return out
+}
+
+// FacetsOf counts facets over records by klados.v1.FacetResult's rules. For
+// FacetCell, records are the rows it is over.
 func FacetsOf(records []*realtime.Record, reqs []realtime.FacetRequest) []realtime.FacetResult {
 	out := make([]realtime.FacetResult, len(reqs))
 	for i, req := range reqs {
 		counts := map[string]int{}
+		res := realtime.FacetResult{Kind: req.Kind, Key: req.Key}
 		add := func(value string) {
 			if strings.HasPrefix(strings.ToLower(value), strings.ToLower(req.Prefix)) {
 				counts[value]++
@@ -555,6 +655,15 @@ func FacetsOf(records []*realtime.Record, reqs []realtime.FacetRequest) []realti
 				}
 			case realtime.FacetNamespace:
 				add(r.Namespace)
+			case realtime.FacetCell:
+				res.Rows++
+				if c, ok := r.Cell(req.Key); !restOf(&res.Rest, c, ok) {
+					if v, ok := c.FacetValue(); ok {
+						add(v)
+					} else {
+						res.Rest.Other++
+					}
+				}
 			}
 		}
 		values := make([]realtime.FacetValue, 0, len(counts))
@@ -562,7 +671,7 @@ func FacetsOf(records []*realtime.Record, reqs []realtime.FacetRequest) []realti
 			values = append(values, realtime.FacetValue{Value: k, Count: counts[k]})
 		}
 		slices.SortStableFunc(values, func(a, b realtime.FacetValue) int { return cmp.Compare(b.Count, a.Count) })
-		res := realtime.FacetResult{Kind: req.Kind, Key: req.Key, Values: values}
+		res.Values = values
 		if len(values) > req.Limit {
 			res.Values, res.Truncated = values[:req.Limit], true
 		}

@@ -254,6 +254,8 @@ func exportQuery(q *kladosv1.ViewQuery) realtime.Query {
 			Field:   realtime.FilterField(t.GetField()),
 			Value:   t.GetValue(),
 			Negated: t.GetNegated(),
+			Key:     t.GetKey(),
+			Values:  t.GetValues(),
 		})
 	}
 	return out

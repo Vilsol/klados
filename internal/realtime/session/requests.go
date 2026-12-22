@@ -142,7 +142,10 @@ func (s *session) getFacets(m *kladosv1.GetFacets) {
 	results := v.view.Facets(reqs)
 	out := &kladosv1.Facets{RequestId: id, Last: true, Results: make([]*kladosv1.FacetResult, len(results))}
 	for i, r := range results {
-		res := &kladosv1.FacetResult{Kind: kladosv1.FacetRequest_Kind(r.Kind), Key: r.Key, Truncated: r.Truncated}
+		res := &kladosv1.FacetResult{Kind: kladosv1.FacetRequest_Kind(r.Kind), Key: r.Key, Truncated: r.Truncated, Rows: uint32(r.Rows)}
+		if r.Rest != (realtime.FacetRest{}) {
+			res.Rest = &kladosv1.FacetRest{Pending: uint32(r.Rest.Pending), Unavailable: uint32(r.Rest.Unavailable), Error: uint32(r.Rest.Error), Other: uint32(r.Rest.Other)}
+		}
 		for _, fv := range r.Values {
 			res.Values = append(res.Values, &kladosv1.FacetValue{Value: fv.Value, Count: uint32(fv.Count)})
 		}

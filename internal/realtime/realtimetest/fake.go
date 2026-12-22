@@ -245,6 +245,9 @@ func (v *View) Facets(reqs []realtime.FacetRequest) []realtime.FacetResult {
 	out := make([]realtime.FacetResult, len(reqs))
 	for i, req := range reqs {
 		out[i] = realtime.FacetResult{Kind: req.Kind, Key: req.Key}
+		if req.Kind == realtime.FacetCell {
+			out[i] = FacetsOf(v.records, reqs[i:i+1])[0]
+		}
 		if req.Kind == realtime.FacetNamespace {
 			counts := map[string]int{}
 			for _, r := range v.records {
@@ -258,6 +261,12 @@ func (v *View) Facets(reqs []realtime.FacetRequest) []realtime.FacetResult {
 		}
 	}
 	return out
+}
+
+func (v *View) Sums(ids []string) []realtime.SumResult {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return SumsOf(v.records, ids)
 }
 
 func (v *View) Subscribe(fn func()) func() {

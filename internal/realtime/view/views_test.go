@@ -113,21 +113,21 @@ func TestWindowEdges(t *testing.T) {
 	testza.AssertLen(t, keys, 0)
 }
 
-func TestFacetTablesAreBounded(t *testing.T) {
+func TestTalliesAreBounded(t *testing.T) {
 	f := fixture(t)
 	f.Acquire(realtimetest.Key(""))
 	f.Live(realtimetest.Key(""), [4]string{"a", "ns", "a", "1"})
 	v, _ := f.View(realtime.Query{Scope: pods()})
 	realtimetest.Eventually(t, "rows", func() bool { return v.Window(realtime.WindowRequest{}).Total == 1 })
-	for i := range 3 * maxFacetTables {
+	for i := range 3 * maxTallies {
 		res := v.Facets([]realtime.FacetRequest{{Kind: realtime.FacetLabelValue, Key: fmt.Sprint("k", i), Limit: 3}, {Kind: realtime.FacetNamespace, Limit: 3}})
 		testza.AssertEqual(t, []realtime.FacetValue{{Value: "ns", Count: 1}}, res[1].Values)
 	}
 	fam := v.(*member).fam
 	fam.mu.RLock()
-	n := len(fam.facets.tables)
+	n := len(fam.tallies)
 	fam.mu.RUnlock()
-	testza.AssertTrue(t, n <= maxFacetTables, n)
+	testza.AssertTrue(t, n <= maxTallies, n)
 }
 
 // Each View in its grace holds a family, whose Coverage holds Stores and

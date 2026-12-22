@@ -474,6 +474,35 @@ func RunViewsConformanceWithStores(t *testing.T, newViews func(*testing.T, Views
 		})
 	})
 
+	t.Run("a cell is counted under the other filters, and added up over the rows", func(t *testing.T) {
+		f := NewViewsFixtureWith(t, newViews, newStores)
+		st, _ := f.Acquire(Key(""))
+		f.Live(Key(""), [4]string{"1", "a", "x1", "1"}, [4]string{"2", "a", "y1", "1"}, [4]string{"3", "b", "x2", "1"}, [4]string{"4", "b", "x3", "1"})
+		q := podQuery()
+		q.Filter.Terms = []realtime.FilterTerm{
+			{Field: realtime.FilterName, Value: "x"}, {Field: realtime.FilterCell, Key: "metadata.name", Values: []string{"x1", "x3"}},
+		}
+		v, _ := f.View(q)
+		check := func(names []string, sum int64, rows int) {
+			t.Helper()
+			Eventually(t, fmt.Sprint(names, sum), func() bool {
+				var got []string
+				for _, val := range v.Facets([]realtime.FacetRequest{{Kind: realtime.FacetCell, Key: "metadata.name", Limit: 10}})[0].Values {
+					got = append(got, val.Value)
+				}
+				return slices.Equal(got, names) && v.Sums([]string{"spec.n"})[0] == realtime.SumResult{Value: realtime.IntCell(sum), Rows: rows}
+			})
+		}
+		n := func(uid string) int64 { c, _ := st.Get(uid).Cell("spec.n"); return c.Int() }
+		check([]string{"x1", "x2", "x3"}, n("1")+n("4"), 2)
+		f.Push(Key(""), func(s realtime.Sink) {
+			s.Upsert(Obj("2", "a", "x9", "2", 40))
+			s.Upsert(Obj("1", "a", "x1", "2", 2))
+			s.Delete("4", "")
+		})
+		check([]string{"x1", "x2", "x9"}, 2, 1)
+	})
+
 	t.Run("facets count the scope, not the filter", func(t *testing.T) {
 		f := NewViewsFixtureWith(t, newViews, newStores)
 		f.Acquire(Key(""))
