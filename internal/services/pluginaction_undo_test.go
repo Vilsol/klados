@@ -1,0 +1,212 @@
+package services
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/MarvinJWendt/testza"
+
+	"github.com/Vilsol/klados/internal/config"
+)
+
+const undoable = `- {label: Suspend, patch: {body: "{'spec': {'suspend': true}}", undo: {body: "{'spec': {'suspend': spec.suspend}}"}}}`
+
+func (d *door) undo(of ActionRequest) ActionRequest {
+	return ActionRequest{Invocation: d.invocation(), Undoes: of.Invocation, Client: of.Client}
+}
+
+// suspended is a door where web was just suspended, and the request that did it.
+func suspended(t *testing.T) (*door, ActionRequest) {
+	t.Helper()
+	d := newWriter(t, "pods:"+allVerbs, undoable)
+	res, req := d.clicked("0:suspend", pod("web", "u1", map[string]any{"suspend": false, "n": int64(1)}))
+	testza.AssertEqual(t, ActionDone, res.Status, res.Message)
+	testza.AssertEqual(t, &ActionUndo{Seconds: 10}, res.Undo)
+	return d, req
+}
+
+func TestUndo_Reverts(t *testing.T) {
+	d, did := suspended(t)
+	version := meta(d.api.get(podPath("web")), "resourceVersion")
+	req := d.undo(did)
+	res := d.run(req)
+	testza.AssertEqual(t, ActionDone, res.Status, res.Message)
+	testza.AssertEqual(t, "Undo: Suspend: done", res.Success.Toast)
+	testza.AssertNil(t, res.Undo, "an undo has none")
+	sent := d.api.allSent()
+	testza.AssertEqual(t, 2, len(sent))
+	testza.AssertEqual(t, `{"metadata":{"resourceVersion":"`+version+`","uid":"u1"},"spec":{"suspend":false}}`, sent[1].json())
+	testza.AssertEqual(t, "klados-plugin-pp", sent[1].manager)
+	testza.AssertEqual(t, false, d.api.get(podPath("web"))["spec"].(map[string]any)["suspend"])
+
+	testza.AssertEqual(t, res, d.run(req), "a retry gets the first answer")
+	d.clock = d.clock.Add(time.Second)
+	assertRefused(t, RefusedChanged, d.run(d.undo(did)), "it was undone")
+	testza.AssertEqual(t, 2, len(d.api.allSent()))
+}
+
+// An undo is an action of its own: it passes every check, or does nothing.
+func TestUndo_IsChecked(t *testing.T) {
+	for name, tc := range map[string]struct {
+		change func(d *door, req *ActionRequest)
+		want   RefusalCode
+	}{
+		"too late":              {func(d *door, _ *ActionRequest) { d.clock = d.clock.Add(16 * time.Second) }, RefusedNoAction},
+		"another client":        {func(_ *door, r *ActionRequest) { r.Client = "other" }, RefusedNoAction},
+		"nothing of that name":  {func(_ *door, r *ActionRequest) { r.Undoes = "invocation-999999" }, RefusedNoAction},
+		"no invocation":         {func(_ *door, r *ActionRequest) { r.Invocation = "" }, RefusedInvalid},
+		"the plugin is off":     {func(d *door, _ *ActionRequest) { d.svc.registry.SetStatus("pp", "disabled", "") }, RefusedPlugin},
+		"the plugin is another": {func(d *door, _ *ActionRequest) { d.svc.registry.Remove("pp"); d.load() }, RefusedReloaded},
+		"no verb any more": {func(d *door, _ *ActionRequest) {
+			d.svc.registry.GetLoadedPlugin("pp").Manifest.Permissions.Resources[0].Verbs = nil
+		}, RefusedPermission},
+		"read-only": {func(d *door, _ *ActionRequest) {
+			testza.AssertNoError(d.t, d.cfg.Update(func(c *config.Config) { c.ReadOnly = true }))
+		}, RefusedReadOnly},
+		"disconnected":       {func(d *door, _ *ActionRequest) { testza.AssertNoError(d.t, d.mgr.Disconnect(d.id)) }, RefusedUnavailable},
+		"the object is gone": {func(d *door, _ *ActionRequest) { d.api.put(podPath("web"), nil) }, RefusedObject},
+		"it is another": {func(d *door, _ *ActionRequest) {
+			d.api.put(podPath("web"), pod("web", "u2", nil))
+		}, RefusedObject},
+		"it was changed": {func(d *door, _ *ActionRequest) {
+			d.api.put(podPath("web"), pod("web", "u1", map[string]any{"suspend": true}))
+		}, RefusedChanged},
+		"it changes at the last moment": {func(d *door, _ *ActionRequest) {
+			d.api.onWrite = func() { d.api.objects[podPath("web")] = pod("web", "u1", nil) }
+		}, RefusedChanged},
+	} {
+		d, did := suspended(t)
+		req := d.undo(did)
+		tc.change(d, &req)
+		assertRefused(t, tc.want, d.run(req), name)
+		testza.AssertEqual(t, 1, len(d.api.changed), name)
+	}
+}
+
+// Only a patch that says how is undone, and only one that was done.
+func TestUndo_OnlyWhatWasDone(t *testing.T) {
+	d := newWriter(t, "pods:"+allVerbs, `- {label: Plain, patch: {body: "{'spec': {'a': 1}}"}}`+"\n"+undoable)
+	res, req := d.clicked("0:plain", pod("web", "u1", map[string]any{"suspend": false}))
+	testza.AssertNil(t, res.Undo)
+	assertRefused(t, RefusedNoAction, d.run(d.undo(req)))
+
+	d.api.answer = func(sentWrite) map[string]any { return apiStatus(500, "InternalError", "x") }
+	res, req = d.clicked("0:suspend", pod("web", "u1", map[string]any{"suspend": false}))
+	testza.AssertEqual(t, ActionFailed, res.Status)
+	assertRefused(t, RefusedNoAction, d.run(d.undo(req)))
+}
+
+// The user is asked before an undo that does more than revert what they were
+// told of, and before one of another object than the view's.
+func TestUndo_IsConfirmedWhereDue(t *testing.T) {
+	for name, action := range map[string]string{
+		"more than the patch": `- {label: A, patch: {body: "{'spec': {'a': 1}}", undo: {body: "{'spec': {'a': null, 'replicas': 0}}"}}}`,
+		"all of the spec":     `- {label: A, patch: {body: "{'spec': {'a': 1}}", undo: {body: "{'spec': null}"}}}`,
+		"another object":      `- {label: A, target: "ref('core.v1.pods', 'default', 'db')", patch: {body: "{'spec': {'a': 1}}", undo: {body: "{'spec': {'a': null}}"}}}`,
+	} {
+		d := newWriter(t, "pods:"+allVerbs, action)
+		d.api.put(podPath("db"), pod("db", "u-db", nil))
+		_, did := d.clicked("0:a", pod("web", "u1", nil))
+		req := d.undo(did)
+		res := d.run(req)
+		testza.AssertEqual(t, ActionConfirm, res.Status, "%s: %s", name, res.Message)
+		testza.AssertEqual(t, "Undo: A?", res.Confirmation.PluginTexts.Title)
+		testza.AssertEqual(t, "Changes the object with a merge patch, to undo what was just done.", res.Confirmation.Effect.Text)
+		testza.AssertEqual(t, 1, len(d.api.allSent()), name)
+
+		// The question may take its time: the object is held to its version.
+		d.clock = d.clock.Add(time.Minute)
+		preview := req
+		preview.Confirms = res.Confirmation.ID
+		p := d.svc.PreviewAction(t.Context(), preview)
+		testza.AssertEqual(t, ActionDone, p.Status, p.Message)
+		testza.AssertTrue(t, len(p.Preview.Changes) > 0, name)
+		testza.AssertEqual(t, ActionDone, d.confirm(req).Status, name)
+	}
+}
+
+func TestRecentActions(t *testing.T) {
+	d, did := suspended(t)
+	d.run(d.undo(did))
+	testza.AssertNoError(t, d.cfg.Update(func(c *config.Config) { c.ReadOnly = true }))
+	d.click("0:suspend", pod("web", "u1", map[string]any{"suspend": false}))
+
+	got := d.svc.RecentActions("pp")
+	testza.AssertEqual(t, 3, len(got))
+	for i, want := range []string{"suspend refused readOnly undo=false", "suspend ok  undo=true", "suspend ok  undo=false"} {
+		a := got[i]
+		testza.AssertEqual(t, want, fmt.Sprintf("%s %s %s undo=%v", a.Action, a.Status, a.Refusal, a.Undo))
+		testza.AssertEqual(t, []string{"spec.suspend"}, a.Changes)
+		testza.AssertEqual(t, "core.v1.pods default web", a.GVR+" "+a.Namespace+" "+a.Name)
+	}
+	testza.AssertEqual(t, 0, len(d.svc.RecentActions("other")))
+
+	for range maxRecent + 5 {
+		d.svc.recent.add("pp", RecentAction{Action: "x"})
+	}
+	testza.AssertEqual(t, maxRecent, len(d.svc.RecentActions("pp")))
+}
+
+// Whatever became of it, an action leaves one line in the log and one among the
+// recent ones.
+func TestRecentActions_WhateverHappened(t *testing.T) {
+	for want, change := range map[string]func(d *door){
+		"ok ":                func(*door) {},
+		"error ":             func(d *door) { d.api.answer = func(sentWrite) map[string]any { return apiStatus(500, "", "x") } },
+		"uncertain ":         func(d *door) { d.api.answer = func(sentWrite) map[string]any { return apiStatus(504, "Timeout", "x") } },
+		"refused object":     func(d *door) { d.api.put(podPath("web"), nil) },
+		"refused permission": func(d *door) { d.svc.registry.GetLoadedPlugin("pp").Manifest.Permissions.Resources[0].Verbs = nil },
+		"uncertain , it panics": func(d *door) {
+			d.effect("delete", func(context.Context, *PluginService, *actionCall) (ActionOutcome, error) { panic("x") })
+		},
+	} {
+		t.Run(want, func(t *testing.T) {
+			d := newWriter(t, "pods:"+allVerbs, "- {label: A, delete: {}}")
+			req := d.open("detailTab", "tab", "0:a", pod("web", "u1", nil))
+			req.Confirms = d.run(req).Confirmation.ID
+			change(d)
+			h := &recordingHandler{}
+			func() {
+				defer func() { _ = recover() }()
+				d.svc.RunAction(logTo(h), req)
+			}()
+			status, _, _ := strings.Cut(want, ",")
+			line := h.action(t)
+			testza.AssertEqual(t, status, line.attrs["result"]+" "+line.attrs["refusal"])
+			got := d.svc.RecentActions("pp")
+			testza.AssertEqual(t, 1, len(got))
+			testza.AssertEqual(t, status, string(got[0].Status)+" "+string(got[0].Refusal))
+		})
+	}
+}
+
+// Neither the log nor the recent actions have a value, also when a plugin puts
+// one where a key belongs. A question is no action yet.
+func TestRecentActions_HaveNoValues(t *testing.T) {
+	files := map[string]string{"tab": tab + `blocks:
+  - form:
+      id: f
+      inputs: [{id: pw, type: text, label: Password}]
+      submit: {label: Save, confirm: Sure, patch: {body: "{'metadata': {'annotations': {'x/' + input.pw: 'y', 'z': input.pw}}}"}}
+`}
+	d := newWriterWith(t, "pods:"+allVerbs, files)
+	req := d.open("detailTab", "tab", "0:submit:save", pod("web", "u1", nil))
+	req.Input = []byte(`{"pw": "hunter2"}`)
+	testza.AssertEqual(t, ActionConfirm, d.run(req).Status)
+	testza.AssertEqual(t, 0, len(d.svc.RecentActions("pp")))
+
+	h := &recordingHandler{}
+	res := d.svc.RunAction(logTo(h), func() ActionRequest { req.Confirms = d.asked[req.Invocation]; return req }())
+	testza.AssertEqual(t, ActionDone, res.Status, res.Message)
+	got := d.svc.RecentActions("pp")
+	testza.AssertEqual(t, []string{`metadata.annotations["*"]`, "metadata.annotations.z"}, got[0].Changes)
+	testza.AssertTrue(t, got[0].Confirmed)
+	line := h.action(t)
+	testza.AssertEqual(t, `[metadata.annotations["*"] metadata.annotations.z]`, line.attrs["changes"])
+	for _, s := range []string{fmt.Sprint(line.attrs), jsonOf(got)} {
+		testza.AssertFalse(t, strings.Contains(s, "hunter2"), s)
+	}
+}
