@@ -535,16 +535,11 @@ func (e *evaluation) readData(b *ui.Bindings) bool {
 		return false
 	}
 	reqs = slices.DeleteFunc(reqs, func(r ui.SourceRequest) bool { return !slices.Contains(e.deps.Data, r.Name) })
-	was, lookups := e.data, 0
+	was := e.data
 	e.data = map[string]*reading{}
 	for _, r := range reqs {
 		if r.Key == "" || r.Failed != nil || r.Skip || e.data[r.Key] != nil || !e.mayRead(r) {
 			continue
-		}
-		if r.Kind == "lookup" {
-			if lookups++; lookups > ui.MaxLookups {
-				continue
-			}
 		}
 		switch old := was[r.Key]; {
 		case old != nil:

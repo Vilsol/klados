@@ -79,6 +79,30 @@ func TestLocalWindow(t *testing.T) {
 	})
 }
 
+// Nothing runs once the panel's ctx was cancelled, or its window closed: also
+// not a refusal that is on its way.
+func TestLocalRefusalOnItsWay(t *testing.T) {
+	gone := realtime.Errorf(realtime.CodeUnavailable, "cluster prod was disconnected")
+	for name, end := range map[string]func(local *Local, cancel func()){
+		"the panel":  func(_ *Local, cancel func()) { cancel() },
+		"the window": func(local *Local, _ func()) { local.Close() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				loop := make(uiLoop, 10)
+				local := NewLocal(t.Context(), &brokenPanels{open: gone}, loop.post)
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				local.Open(ctx, tab("t", "web"), func(realtime.PanelState) { t.Error("it was told") })
+				testza.AssertEqual(t, 1, len(loop))
+				end(local, cancel)
+				local.Open(ctx, tab("t", "web"), func(realtime.PanelState) { t.Error("it was told") })
+				loop.run()
+			})
+		})
+	}
+}
+
 // brokenPanels ends or breaks as a test says.
 type brokenPanels struct {
 	open    error

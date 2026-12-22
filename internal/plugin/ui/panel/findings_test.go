@@ -204,6 +204,33 @@ func TestViewsOfAnotherScopeReplaceTheOld(t *testing.T) {
 		w.put(pod("web"), "u1", map[string]any{"spec": map[string]any{"ns": "two"}})
 		time.Sleep(10 * time.Second)
 		win.expect(want)
+		held := w.views.Queries()
+		testza.AssertEqual(t, 10, len(held))
+		for _, q := range held {
+			testza.AssertEqual(t, "two", q.Namespaces[0])
+		}
+	})
+}
+
+// A panel counts at most 16 views, those of its expressions first.
+func TestCountedViewsAreBounded(t *testing.T) {
+	var tables strings.Builder
+	for i := range 10 {
+		fmt.Fprintf(&tables, "  - table: {view: {gvr: apps.v1.deployments, namespaces: \"['t%d']\"}, title: \"T (${total})\", columns: [{label: Name, value: {text: metadata.name}}]}\n", i)
+	}
+	scene(t, map[string]string{"t": ownViews() + tables.String()}, func(t *testing.T, w *world) {
+		w.put(pod("web"), "u1", map[string]any{"spec": map[string]any{"ns": "one"}})
+		win := w.open(tab("t", "web"))
+		synctest.Wait()
+		own := 0
+		for _, q := range w.views.Queries() {
+			if len(q.Namespaces) == 2 {
+				own++
+			}
+		}
+		testza.AssertEqual(t, 10, own)
+		testza.AssertEqual(t, maxViews, w.views.Acquired("apps.v1.deployments"))
+		testza.AssertEqual(t, maxViews-10, strings.Count(string(win.Current().Model), "T (0)"))
 	})
 }
 
@@ -229,20 +256,6 @@ func TestOldLoadDoesNotSwitchOffTheNew(t *testing.T) {
 		w.put(pod("small"), "u2", spec(false, 1))
 		time.Sleep(Interval)
 		win.expect("live: small")
-	})
-}
-
-// After Close nothing runs, also not a refusal that is on its way.
-func TestLocalCloseDropsARefusalOnItsWay(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		loop := make(uiLoop, 10)
-		gone := realtime.Errorf(realtime.CodeUnavailable, "cluster prod was disconnected")
-		local := NewLocal(t.Context(), &brokenPanels{open: gone}, loop.post)
-		ran := 0
-		local.Open(t.Context(), tab("t", "web"), func(realtime.PanelState) { ran++ })
-		local.Close()
-		loop.run()
-		testza.AssertEqual(t, 0, ran)
 	})
 }
 

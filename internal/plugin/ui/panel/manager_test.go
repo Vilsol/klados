@@ -447,6 +447,28 @@ func TestSlowPluginHoldsUpOnlyItself(t *testing.T) {
 	})
 }
 
+// All plugins together compute in so many turns, and a panel that waits for one
+// can be closed.
+func TestTurnsBoundWhatComputesAtOnce(t *testing.T) {
+	scene(t, map[string]string{"t": phaseTab["t"], "data": lookupTab}, func(t *testing.T, w *world) {
+		w.m.turns = make(chan struct{}, 1)
+		w.m.turns <- struct{}{}
+		w.install("other", phaseTab)
+		w.put(pod("web"), "u1", phase("Running"))
+		req := tab("t", "web")
+		req.Plugin = "other"
+		waits, closed := w.open(tab("data", "web")), w.open(req)
+		waits.expect("loading: (none)")
+		closed.expect("loading: (none)")
+		closed.Close()
+		synctest.Wait()
+		testza.AssertEqual(t, uint64(1), w.m.Stats().Panels)
+		<-w.m.turns
+		synctest.Wait()
+		testza.AssertEqual(t, realtime.PanelLive, waits.Current().Status)
+	})
+}
+
 func TestBugEndsOnlyItsPanel(t *testing.T) {
 	var log bytes.Buffer
 	scene(t, phaseTab, func(t *testing.T, w *world) {
@@ -498,6 +520,11 @@ func TestLookups(t *testing.T) {
 		// Followed once for both panels, and stripped of what it holds.
 		testza.AssertEqual(t, 1, w.object(secretRef("a")).holds)
 		testza.AssertEqual(t, 1, w.views.Acquired("apps.v1.deployments"))
+		testza.AssertEqual(t, []realtime.Query{{
+			Scope:  realtime.Scope{Context: "k1", GVR: "apps.v1.deployments", Namespaces: []string{"shop"}},
+			Filter: realtime.Filter{Terms: []realtime.FilterTerm{{Field: realtime.FilterOwnerUID, Value: "u1"}}},
+		}}, w.views.Queries())
+		testza.AssertEqual(t, int64(1), sets.Upgrades(), "a Store of metadata only must load whole objects")
 		w.put(secretRef("a"), "s1", map[string]any{"data": map[string]any{"tls.key": "aHVudGVyMg=="}})
 		sets.Set(realtimetest.Rec("d1", "one", 1, 1), realtimetest.Rec("d2", "two", 1, 2), realtimetest.Rec("d3", "three", 1, 3))
 		sets.SetStatus(realtime.Status{State: realtime.StateLive})
@@ -533,6 +560,19 @@ func TestLookups(t *testing.T) {
 	})
 }
 
+// What the manifest does not declare is not even followed.
+func TestUndeclaredKindsAreNotFollowed(t *testing.T) {
+	scene(t, map[string]string{"t": lookupTab}, func(t *testing.T, w *world) {
+		p := w.plugins["test-plugin"]
+		p.Allows = func(gvr, verb string) bool { return verb == "list" }
+		w.plugins["test-plugin"] = p
+		w.put(pod("web"), "u1", map[string]any{"spec": map[string]any{"secret": "a"}})
+		w.open(tab("t", "web")).expect("live: (error) | (error)")
+		testza.AssertEqual(t, 1, w.watched, "the pod's")
+		testza.AssertEqual(t, 0, len(w.views.Queries()))
+	})
+}
+
 func TestSizesOfViews(t *testing.T) {
 	scene(t, map[string]string{"t": `views:
   own: {gvr: apps.v1.deployments, namespaces: "[metadata.namespace]"}
@@ -551,6 +591,8 @@ blocks:
 		view.SetStatus(realtime.Status{State: realtime.StateLive})
 		time.Sleep(Interval)
 		win.expect("live: 1 live | Own (1)")
+
+		testza.AssertEqual(t, []realtime.Query{{Scope: realtime.Scope{Context: "k1", GVR: "apps.v1.deployments", Namespaces: []string{"shop"}}}}, w.views.Queries())
 
 		// A row changed, not their number.
 		testza.AssertEqual(t, 0, w.evaluations(func() {
