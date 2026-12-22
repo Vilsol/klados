@@ -9,6 +9,7 @@ package app
 import (
 	"context"
 
+	"github.com/Vilsol/slox"
 	"github.com/go-gui-org/go-gui/gui"
 	"github.com/go-gui-org/go-gui/gui/backend"
 
@@ -81,6 +82,7 @@ func Run(ctx context.Context, svc *boot.Services, title string) {
 	a := New(svc, title)
 	w := gui.NewWindow(a.WindowCfg())
 	defer context.AfterFunc(ctx, w.Close)()
+	a.logStart(ctx)
 	backend.Run(w)
 	a.Close(w)
 }
@@ -110,6 +112,7 @@ func (a *App) WindowCfg() gui.WindowCfg {
 }
 
 func (a *App) init(w *gui.Window) {
+	slox.Debug(a.svc.App.Ctx(), "startup", "at", "window")
 	gui.SetTheme(look.ThemeDark)
 	switch a.svc.Settings.ResolveForCluster("").Theme {
 	case "light":
