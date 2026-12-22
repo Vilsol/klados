@@ -1,0 +1,195 @@
+[
+  {"role":"field","name":"Scale Target","children":[
+    {"role":"link","name":"Deployment/web"},
+    {"role":"button","name":"Copy Deployment/web"}
+  ]},
+  {"role":"region","name":"Replicas","children":[
+    {"role":"heading","name":"Replicas","level":3},
+    {"role":"field","name":"current: 4 (desired: 6)","children":[
+      {"role":"meter","name":"current: 4 (desired: 6)","description":"desired at 50%","value":4}
+    ]}
+  ]},
+  {"role":"region","name":"Metrics","children":[
+    {"role":"heading","name":"Metrics","level":3},
+    {"role":"grid","name":"Table","children":[
+      {"role":"row","children":[
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Type"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Name"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Target"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Current"}
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "Resource"
+        ]},
+        {"role":"gridcell","children":[
+          "cpu"
+        ]},
+        {"role":"gridcell","children":[
+          "80%"
+        ]},
+        {"role":"gridcell","children":[
+          "120%"
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "Resource"
+        ]},
+        {"role":"gridcell","children":[
+          "memory"
+        ]},
+        {"role":"gridcell","children":[
+          "500Mi"
+        ]},
+        {"role":"gridcell","children":[
+          "410Mi"
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "Pods"
+        ]},
+        {"role":"gridcell","children":[
+          "requests_per_second"
+        ]},
+        {"role":"gridcell","children":[
+          "1k"
+        ]},
+        {"role":"gridcell","children":[
+          "870"
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "Object"
+        ]},
+        {"role":"gridcell","children":[
+          "queue_depth"
+        ]},
+        {"role":"gridcell","children":[
+          "100"
+        ]},
+        {"role":"gridcell","children":[
+          "42"
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "External"
+        ]},
+        {"role":"gridcell","children":[
+          "sqs_messages"
+        ]},
+        {"role":"gridcell","children":[
+          "30"
+        ]},
+        {"role":"gridcell","children":[
+          "<unknown>"
+        ]}
+      ]}
+    ]}
+  ]},
+  {"role":"region","name":"Scaling Behavior","children":[
+    {"role":"heading","name":"Scaling Behavior","level":3},
+    {"role":"article","name":"Scale Up","children":[
+      {"role":"heading","name":"Scale Up","level":4},
+      {"role":"field","name":"Stabilization","children":[
+        "0s",
+        {"role":"button","name":"Copy 0s"}
+      ]},
+      {"role":"field","name":"Select Policy","children":[
+        "Max",
+        {"role":"button","name":"Copy Max"}
+      ]},
+      {"role":"field","name":"Policies","children":[
+        {"role":"list","children":[
+          {"role":"listitem","children":[
+            "100 Percent per 15s"
+          ]},
+          {"role":"listitem","children":[
+            "4 Pods per 15s"
+          ]}
+        ]}
+      ]}
+    ]},
+    {"role":"article","name":"Scale Down","children":[
+      {"role":"heading","name":"Scale Down","level":4},
+      {"role":"field","name":"Stabilization","children":[
+        "300s",
+        {"role":"button","name":"Copy 300s"}
+      ]},
+      {"role":"field","name":"Policies","children":[
+        {"role":"list","children":[
+          {"role":"listitem","children":[
+            "10 Percent per 60s"
+          ]}
+        ]}
+      ]}
+    ]}
+  ]},
+  {"role":"region","name":"Conditions","children":[
+    {"role":"heading","name":"Conditions","level":3},
+    {"role":"grid","name":"Conditions","children":[
+      {"role":"row","children":[
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Type"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Status"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Reason"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Message"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Last transition"}
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "AbleToScale"
+        ]},
+        {"role":"gridcell","children":[
+          "True"
+        ]},
+        {"role":"gridcell","children":[
+          "SucceededRescale"
+        ]},
+        {"role":"gridcell","children":[
+          "the HPA controller was able to update the target scale to 6"
+        ]},
+        {"role":"gridcell","children":[
+          {"role":"time","at":"2026-12-19T09:00:00Z"}
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "ScalingLimited"
+        ]},
+        {"role":"gridcell","children":[
+          "False"
+        ]},
+        {"role":"gridcell","children":[
+          "DesiredWithinRange"
+        ]},
+        {"role":"gridcell","children":[
+          "the desired count is within the acceptable range"
+        ]},
+        {"role":"gridcell","children":[
+          {"role":"time","at":"2026-12-19T09:00:00Z"}
+        ]}
+      ]}
+    ]}
+  ]}
+]

@@ -1,0 +1,8 @@
+[
+  {"role":"region","name":"Replicas","children":[
+    {"role":"heading","name":"Replicas","level":3},
+    {"role":"field","name":"current: 0","children":[
+      {"role":"meter","name":"current: 0","description":"desired at 0%","value":0}
+    ]}
+  ]}
+]

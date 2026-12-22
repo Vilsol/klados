@@ -5,6 +5,27 @@
   "label": "Scaling",
   "blocks": [
     {
+      "t": "fields",
+      "k": "0",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "Scale Target",
+          "value": {
+            "t": "ref",
+            "text": "Deployment/web",
+            "ref": {
+              "kind": "Deployment",
+              "namespace": "shop",
+              "name": "web",
+              "text": "Deployment/web"
+            },
+            "copy": "Deployment/web"
+          }
+        }
+      ]
+    },
+    {
       "t": "section",
       "k": "1",
       "title": "Replicas",
@@ -23,16 +44,7 @@
                 "min": 0,
                 "max": 3,
                 "label": "min: 3, max: 3",
-                "thresholds": [
-                  {
-                    "at": 0.7,
-                    "tone": "warn"
-                  },
-                  {
-                    "at": 0.9,
-                    "tone": "error"
-                  }
-                ],
+                "thresholds": [],
                 "markers": [
                   {
                     "at": 1,
@@ -171,9 +183,6 @@
               ]
             }
           ],
-          "defaultSort": {
-            "column": "type"
-          },
           "search": false,
           "select": "none",
           "empty": "Nothing to show"

@@ -209,6 +209,18 @@ describe("klados' own templates", () => {
     expect(screen.queryByText("a does not exist")).toBeNull();
     expect(screen.getByText(/no longer exists in the cluster/)).toBeTruthy();
   });
+
+  // The tab bar is there before anything is asked of the server.
+  it("have the label of the tab bar", async () => {
+    const files = import.meta.glob<string>("../../../../../../internal/plugin/ui/builtin/*.yaml", {query: "?raw", import: "default", eager: true});
+    const all = Object.values(files).map((f) => ({id: /^id: (.*)$/m.exec(f)?.[1] ?? "", label: /^label: (.*)$/m.exec(f)?.[1] ?? ""}));
+    expect(all.length).toBeGreaterThan(0);
+    render(DetailHarness, {client, node: node("a"), panels: all.map((t) => t.id)});
+    for (const {id, label} of all) {
+      await waitFor(() => expect(opened(id), id).toHaveLength(1));
+      expect(screen.getAllByRole("button", {name: label}).length, label).toBeGreaterThan(0);
+    }
+  });
 });
 
 describe("template fields", () => {

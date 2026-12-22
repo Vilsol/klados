@@ -11,7 +11,7 @@ let:
   # Where a metric keeps what it is about, by its type.
   fields: "{'Resource': 'resource', 'ContainerResource': 'containerResource', 'Pods': 'pods', 'Object': 'object', 'External': 'external'}"
 blocks:
-  - when: "self.?self.?spec.?scaleTargetRef.?name.hasValue()"
+  - when: "self.?spec.?scaleTargetRef.?name.hasValue()"
     fields:
       items:
         - {label: Scale Target, value: {ref: "refOf(spec.scaleTargetRef, metadata.namespace)"}}
@@ -27,6 +27,7 @@ blocks:
                   meter: {value: let.replicas, min: "let.min < let.max ? let.min : 0", max: let.max}
                   markers: [{at: let.desired, label: desired}]
                   label: "min: ${let.min}, max: ${let.max}"
+                  thresholds: []
                   tone: info
   - when: "size(self.?spec.?metrics.orValue([])) > 0"
     section:
