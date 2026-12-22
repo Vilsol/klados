@@ -1,0 +1,12 @@
+# The palette asks which node first.
+schema: ui/1.0
+slot: command
+id: check-node
+gvr: core.v1.nodes
+target: picker
+keywords: [annotate]
+action:
+  label: "Node Annotator: Mark a node as checked"
+  icon: check
+  patch: {body: "{'metadata': {'annotations': {'klados.io/checked-at': string(host.now)}}}"}
+  onSuccess: {toast: "Marked ${metadata.name} as checked"}

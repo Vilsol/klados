@@ -218,6 +218,9 @@ func (r *Registry) Register(p *LoadedPlugin, descReg *resource.Registry) error {
 			})
 		}
 		for _, cmd := range p.Manifest.Extensions.Commands {
+			if p.UI.Template("command", cmd.Id) != nil {
+				continue
+			}
 			r.commands = append(r.commands, CommandEntry{
 				PluginName: name,
 				ID:         cmd.Id,
@@ -257,11 +260,17 @@ func (r *Registry) Register(p *LoadedPlugin, descReg *resource.Registry) error {
 			})
 		}
 		for _, hw := range p.Manifest.Extensions.HeaderWidgets {
+			if p.UI.Template("headerWidget", hw.Id) != nil {
+				continue
+			}
 			r.headerWidgets = append(r.headerWidgets, HeaderWidgetEntry{
 				PluginName: name, ID: hw.Id, Component: hw.Component,
 			})
 		}
 		for _, sb := range p.Manifest.Extensions.StatusBar {
+			if p.UI.Template("statusBar", sb.Id) != nil {
+				continue
+			}
 			r.statusBarWidgets = append(r.statusBarWidgets, StatusBarEntry{
 				PluginName: name, ID: sb.Id, Component: sb.Component,
 			})

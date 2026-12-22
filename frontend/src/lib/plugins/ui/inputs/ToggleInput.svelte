@@ -33,7 +33,7 @@
     onclick={() => field.edit(!on, "now")}
   >
     <span
-      class="inline-block w-4 h-4 rounded-full motion-safe:transition-transform {on ? 'translate-x-5 bg-accent-fg' : 'translate-x-1 bg-muted'}"
+      class="inline-block w-4 h-4 rounded-full motion-safe:transition-transform {on ? 'translate-x-5 rtl:-translate-x-5 bg-accent-fg' : 'translate-x-1 rtl:-translate-x-1 bg-muted'}"
     ></span>
   </button>
 {/if}

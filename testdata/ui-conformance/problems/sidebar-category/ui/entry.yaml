@@ -1,0 +1,7 @@
+schema: ui/1.0
+slot: sidebarEntry
+id: overview
+entry:
+  category: "GitOps ${host.cluster.name}"
+  label: Overview
+  to: {page: overview}

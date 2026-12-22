@@ -1,0 +1,11 @@
+schema: ui/1.0
+slot: sidebarEntry
+id: nodes
+views:
+  nodes: {gvr: core.v1.nodes}
+entry:
+  category: Fleet
+  label: Node overview
+  icon: server
+  to: {page: nodes}
+  badge: {number: views.nodes.count}

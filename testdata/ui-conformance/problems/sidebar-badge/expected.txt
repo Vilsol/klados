@@ -1,0 +1,1 @@
+ui/entry.yaml:8:10: /entry/badge: a text value does not belong in a sidebarEntry template; it takes number, badge

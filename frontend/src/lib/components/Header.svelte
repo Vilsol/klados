@@ -5,9 +5,7 @@
   import ConnectionIndicator from "./ConnectionIndicator.svelte";
   import {Combobox} from "@klados/ui";
   import {push} from "svelte-spa-router";
-  import {slotRegistry} from "$lib/plugins/slots.svelte.js";
-  import {loadPluginComponent} from "$lib/plugins/loader.js";
-  import {streamingStore} from "$lib/stores/streaming.svelte.js";
+  import PluginWidgets from "$lib/plugins/PluginWidgets.svelte";
   import {Events, System} from "@wailsio/runtime";
   import {ListActive} from "$api/github.com/Vilsol/klados/internal/services/drainservice.js";
 
@@ -52,8 +50,6 @@
     const unsub = Events.On(`drain:${currentCtx}:updated`, load);
     return unsub;
   });
-
-  const basePluginURL = $derived(streamingStore.config ? streamingStore.pluginsBaseUrl() : null);
 </script>
 
 <header class="flex items-center px-4 border-b border-border bg-surface shrink-0 gap-4 {isMac ? 'pl-24 h-[50px]' : 'h-12'}">
@@ -91,16 +87,6 @@
     </div>
   {/if}
 
-  {#if basePluginURL}
-    {#each slotRegistry.getHeaderWidgets() as widget (widget.id)}
-      {#await loadPluginComponent(widget.pluginName, widget.component, basePluginURL) then Cmp}
-        {#if Cmp}
-          <Cmp />
-        {/if}
-      {/await}
-    {/each}
-  {/if}
-
   {#if activeDrains.length > 0}
     <div class="flex items-center gap-1.5 text-xs px-2 py-1 rounded bg-amber-500/20 text-amber-400 border border-amber-500/30">
       <span class="inline-block w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span>
@@ -108,7 +94,9 @@
     </div>
   {/if}
 
-  <div class="ml-auto flex items-center gap-2">
+  <PluginWidgets slot="headerWidget" />
+
+  <div class="flex items-center gap-2 shrink-0">
     {#if ctx && preferencesStore.loadError && preferencesStore.forContext !== ctx}
       <span
         class="text-xs px-2 py-1 rounded bg-destructive/15 text-destructive"

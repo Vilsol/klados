@@ -11,7 +11,7 @@ import {openLink} from "$lib/utils/links";
 import type {Action, Ref} from "../ui/model";
 import type {ValueHandlers} from "../ui/values";
 
-/** Where the app shows a template: its object, and how that page opens others. */
+/** Where the app shows a template: its object, if it is about one, and how that page opens others. */
 export interface PanelAt {
   /** Context id. */
   context: string;
@@ -48,7 +48,7 @@ function open(at: PanelAt, {gvr = "", namespace = "", name = ""}: Ref, page = fa
   }
 }
 
-function navigate(at: PanelAt, to: NonNullable<Action["navigate"]>): void {
+function navigate(at: PanelAt, plugin: string, to: NonNullable<Action["navigate"]>): void {
   if (to.namespaces) {
     clusterStore.setNamespaces(at.context, to.namespaces);
   }
@@ -70,18 +70,16 @@ function navigate(at: PanelAt, to: NonNullable<Action["navigate"]>): void {
       }
       return;
     default:
-      notYet("pages of plugins");
+      push(paths.page(at.context, plugin, to.page ?? "", to.params));
   }
 }
-
-const notYet = (what: string) => notificationStore.push(`This klados does not show ${what} yet`, "warning");
 
 async function openPanel(at: PanelAt, action: Action): Promise<void> {
   const {panel, container} = action;
   const ref = action.target ?? action.ref ?? at;
   const [gvr, namespace, name] = [ref.gvr ?? at.gvr, ref.namespace ?? "", ref.name ?? ""];
   if (panel === "portForward" || !panel) {
-    notYet("port-forwards from a template");
+    notificationStore.push("This klados does not show port-forwards from a template yet", "warning");
     return;
   }
   const logs = gvr === "core.v1.pods" ? "logs" : "aggregate-logs";
@@ -96,8 +94,8 @@ async function openPanel(at: PanelAt, action: Action): Promise<void> {
   }
 }
 
-/** What the app does for the values and actions of a template shown at at, whose dialogs ondialog opens. */
-export function handlersAt(at: () => PanelAt, ondialog: (action: Action) => void): ValueHandlers {
+/** What the app does for the values and actions of a template of plugin shown at at, whose dialogs ondialog opens. */
+export function handlersAt(plugin: string, at: () => PanelAt, ondialog: (action: Action) => void): ValueHandlers {
   return {
     oncopy: copyText,
     onexternal: (url) => void openLink(url),
@@ -112,7 +110,7 @@ export function handlersAt(at: () => PanelAt, ondialog: (action: Action) => void
           return;
         case "navigate":
           if (action.navigate) {
-            navigate(at(), action.navigate);
+            navigate(at(), plugin, action.navigate);
           }
           return;
         case "external":

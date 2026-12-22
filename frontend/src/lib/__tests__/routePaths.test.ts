@@ -1,8 +1,8 @@
 import {describe, it, expect, afterEach} from "vitest";
 import {render, waitFor, cleanup} from "@testing-library/svelte";
-import Router, {push, type RouteDetailLoaded} from "svelte-spa-router";
+import Router, {push, router, type RouteDetailLoaded} from "svelte-spa-router";
 import RouteProbe from "./RouteProbe.svelte";
-import {paths, routePatterns, parseDetailPath, namespaceFromParam} from "$lib/paths";
+import {paths, routePatterns, pageParams, parseDetailPath, namespaceFromParam} from "$lib/paths";
 
 const NAMES = [
   "plain",
@@ -31,7 +31,7 @@ async function navigate(path: string): Promise<RouteDetailLoaded> {
       },
     },
   });
-  await waitFor(() => expect(loaded?.location).toBe(path));
+  await waitFor(() => expect(loaded?.location).toBe(path.split("?")[0]));
   return loaded!;
 }
 
@@ -80,5 +80,17 @@ describe("route paths", () => {
 
   it("does not parse non-detail paths", () => {
     expect(parseDetailPath(paths.list("a", NAMESPACED_GVR))).toBeNull();
+    expect(parseDetailPath(paths.page("a", "tools", "fleet"))).toBeNull();
+  });
+
+  it("round-trips a plugin's page and its params, as they were", async () => {
+    const params = {text: "a b&c=d", number: 3, digits: "3", yes: true, no: "false", list: ["x"], none: null, quoted: '"q"', empty: ""};
+    const path = paths.page("ü/1", "tools", "fleet", params);
+    const loaded = await navigate(path);
+    expect(loaded.route).toBe(routePatterns.page);
+    expect(loaded.params).toEqual({ctx: "ü/1", plugin: "tools", page: "fleet"});
+    expect(pageParams(router.querystring)).toEqual(params);
+    expect(pageParams("zone=eu&max=3")).toEqual({zone: "eu", max: 3});
+    expect(pageParams("")).toEqual({});
   });
 });

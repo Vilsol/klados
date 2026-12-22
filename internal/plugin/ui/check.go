@@ -68,6 +68,11 @@ func (w *tw) check(elem string, n *node, path []string, sc scope, parentOwner, k
 		if n.has("view") {
 			w.keyProblem(n, "view", path, 4, SeverityWarning, "this klados does not draw a list of a view yet; the block shows as unavailable", "use a table with view:, or a list of data: lookupAll items")
 		}
+	case "SidebarEntry":
+		if category, ok := n.get("category").str(); ok && strings.Contains(category, "${") {
+			w.keyProblem(n, "category", path, 4, SeverityError, "the category of a sidebar entry is plain text: it stands in the same group on every cluster", "write a word; what changes goes into the label or the badge")
+		}
+		w.knownPage(n.get("to").get("page"), append(slices.Clone(path), "to", "page"))
 	case "View":
 		w.checkView(n, path)
 	case "DataFn":
@@ -168,7 +173,7 @@ func (w *tw) check(elem string, n *node, path []string, sc scope, parentOwner, k
 	if strings.HasPrefix(elem, "Action") && elem != "Actions" {
 		w.checkAction(elem, n, path, sc, parentOwner, key)
 	}
-	if strings.HasPrefix(elem, "Value") && len(path) == 1 && path[0] == "value" && w.prefix == "" {
+	if strings.HasPrefix(elem, "Value") && w.prefix == "" && (pointer(path) == "/value" || pointer(path) == "/entry/badge") {
 		w.slotValue(elem, n, path)
 	}
 	return sc
@@ -698,9 +703,7 @@ func (w *tw) checkAction(elem string, n *node, path []string, sc scope, parentOw
 	case "navigate":
 		nav := n.get("navigate")
 		if to, _ := nav.get("to").str(); to == "page" {
-			if id, ok := nav.get("page").str(); ok && !w.p.pages[id] {
-				w.problem(nav.get("page"), -1, append(slices.Clone(path), "navigate", "page"), 4, SeverityError, fmt.Sprintf("this plugin has no page %s", id), orHint(didYouMean(id, sortedKeys(w.p.pages)), "add a template with slot: page and id: "+id))
-			}
+			w.knownPage(nav.get("page"), append(slices.Clone(path), "navigate", "page"))
 		}
 	case "openPanel":
 		switch p, _ := n.get("openPanel").str(); p {
@@ -770,6 +773,13 @@ func (w *tw) targetVerbs(n *node, path []string, sc scope, kind, parentOwner, ke
 	}
 }
 
+// knownPage reports the id n of a page that the plugin does not have.
+func (w *tw) knownPage(n *node, path []string) {
+	if id, ok := n.str(); ok && !w.p.pages[id] {
+		w.problem(n, -1, path, 4, SeverityError, fmt.Sprintf("this plugin has no page %s", id), orHint(didYouMean(id, sortedKeys(w.p.pages)), "add a template with slot: page and id: "+id))
+	}
+}
+
 // Content each slot allows (section 4.11), for its top-level blocks.
 var slotBlockKinds = map[string][]string{
 	"overviewCard": {"text", "callout", "fields", "stats", "chart", "list", "table", "actions"},
@@ -796,6 +806,7 @@ var slotValueKinds = map[string][]string{
 	"listColumn":   {"text", "badge", "time", "duration", "number", "quantity", "bool", "progress", "meter", "ref", "chips", "labels", "icon", "sparkline"},
 	"statusBar":    {"text", "badge", "number", "icon", "time"},
 	"headerWidget": {"text", "badge", "number", "icon", "time"},
+	"sidebarEntry": {"number", "badge"},
 }
 
 func (w *tw) slotValue(elem string, n *node, path []string) {

@@ -1,0 +1,42 @@
+# Takes the place of the manifest's command of the same id: an action of the
+# palette that opens a dialog.
+schema: ui/1.0
+slot: command
+id: node-annotator-cluster-health
+keywords: [ready, taint, node]
+data:
+  nodes: {lookupAll: {gvr: core.v1.nodes}}
+let:
+  ready: "size(data.nodes.filter(n, isTrue(n, 'Ready')))"
+  taints: "data.nodes.map(n, n.spec.?taints.orValue([])).flatten().countBy(t, t.key + ' ' + t.effect)"
+action:
+  label: "Node Annotator: Cluster Health"
+  icon: heart-pulse
+  dialog: health
+dialogs:
+  health:
+    title: Cluster Node Health
+    size: l
+    blocks:
+      - stats:
+          items:
+            - label: Nodes ready
+              value: {number: let.ready}
+              sub: "of ${size(data.nodes)}"
+              tone: "let.ready == size(data.nodes) ? 'ok' : 'error'"
+            - {label: Taints, value: {number: size(let.taints)}}
+      - table:
+          title: Nodes
+          view: {gvr: core.v1.nodes}
+          columns:
+            - {label: Name, value: {text: metadata.name}}
+            - {label: Readiness, value: {badge: plugins.nodeAnnotator.readinessSummary, tone: "plugins.nodeAnnotator.readinessSummary == 'Ready' ? 'ok' : 'error'"}}
+            - {label: Taints, value: {number: plugins.nodeAnnotator.taintCount}}
+      - when: size(let.taints) > 0
+        table:
+          title: Taints
+          rows: "let.taints.map(k, {'taint': k.split(' '), 'nodes': let.taints[k]})"
+          columns:
+            - {label: Key, value: {text: "row.taint[0]", mono: true}}
+            - {label: Effect, value: {badge: "row.taint[1]"}}
+            - {label: Nodes, value: {number: row.nodes}}

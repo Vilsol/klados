@@ -8,7 +8,7 @@
 
 import {spawn} from "node:child_process";
 import net from "node:net";
-import {cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} from "node:fs";
+import {cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync} from "node:fs";
 import {createRequire} from "node:module";
 import {tmpdir} from "node:os";
 import {dirname, join, resolve} from "node:path";
@@ -921,7 +921,28 @@ async function pluginChecks(browser) {
     await server.stop();
   }
   await templateChecks(browser);
+  await windowChecks(browser);
   await dialogChecks(browser);
+}
+
+/**
+ * The node-annotator example with those of its templates that keep names.
+ * Its components are not built here. Where a template has a component's place
+ * that is not missed; in the slots that are left without one they go.
+ */
+function installAnnotator(plugin, keep = () => true) {
+  cpSync(args.annotator, plugin, {recursive: true});
+  const templates = readdirSync(join(plugin, "ui"));
+  for (const file of templates.filter((f) => !keep(f))) {
+    rmSync(join(plugin, "ui", file));
+  }
+  const manifest = JSON.parse(readFileSync(join(plugin, "manifest.json"), "utf8"));
+  for (const [slot, file] of [["headerWidgets", "header.yaml"], ["statusBar", "status.yaml"], ["commands", "cluster-health.yaml"]]) {
+    if (!keep(file)) {
+      delete manifest.extensions[slot];
+    }
+  }
+  writeFileSync(join(plugin, "manifest.json"), JSON.stringify(manifest));
 }
 
 /**
@@ -935,14 +956,7 @@ async function templateChecks(browser) {
   const COLUMN = "node-annotator/taints";
   const state = join(root, "state-templates");
   const plugin = join(state, "data", "klados", "plugins", "node-annotator");
-  cpSync(args.annotator, plugin, {recursive: true});
-  // Its components are not built here. Where a template has a component's place,
-  // that is not missed; the slots that have no template yet go.
-  const manifest = JSON.parse(readFileSync(join(plugin, "manifest.json"), "utf8"));
-  for (const slot of ["headerWidgets", "statusBar", "commands"]) {
-    delete manifest.extensions[slot];
-  }
-  writeFileSync(join(plugin, "manifest.json"), JSON.stringify(manifest));
+  installAnnotator(plugin, (file) => file.startsWith("node-"));
   const server = await startServer({spec: "pods=20,nodes=3,churn=0", state});
   const page = await newPage(browser, server);
   const scripts = [];
@@ -1075,6 +1089,172 @@ async function templateChecks(browser) {
       await clusterRPC(page, "PluginService/EnablePlugin", {name: "node-annotator"});
       await tabButton.waitFor({timeout: 60_000});
       await column.waitFor();
+      assert(await page.evaluate(() => window.__sameWindow), "the page was loaded anew");
+    });
+  } finally {
+    await page.context().close();
+    await server.stop();
+  }
+}
+
+/**
+ * The templates that are about no object (docs/PLUGIN_UI.md 4.18), with the
+ * node-annotator example: the sidebar, a page, the header and the status bar,
+ * the cluster overview, the notice above a list, and the palette.
+ */
+async function windowChecks(browser) {
+  const NODES = "core.v1.nodes";
+  const state = join(root, "state-window");
+  installAnnotator(join(state, "data", "klados", "plugins", "node-annotator"));
+  const server = await startServer({spec: "pods=20,nodes=3,churn=0", state});
+  const page = await newPage(browser, server);
+  const markWindow = () => page.evaluate(() => {
+    window.__sameWindow = true;
+  });
+  await markWindow();
+
+  const node = async (name, change) => {
+    const url = `${server.api}/api/v1/nodes/${name}`;
+    const object = await (await fetch(url)).json();
+    if (change) {
+      change(object);
+      const res = await fetch(url, {method: "PUT", body: JSON.stringify(object)});
+      assert(res.ok, `PUT ${name}: ${res.status}`);
+    }
+    return object;
+  };
+  const checked = async (name) => (await node(name)).metadata.annotations?.["klados.io/checked-at"];
+  const plugin = (path) => page.locator(`[data-plugin-page="template:node-annotator/page/nodes"]${path ? ` ${path}` : ""}`);
+  const at = (path) => until(`at ${path}`, () => page.evaluate((p) => location.hash === `#${p}`, path));
+  const pagePath = `/c/${server.ctx}/p/node-annotator/nodes`;
+  const widget = (slot) => page.locator(`[data-plugin-widgets=${slot}] [data-plugin-widget]`);
+  const lock = page.getByRole("button", {name: "Toggle read-only mode"});
+  const places = async () => JSON.stringify([await lock.boundingBox(), await page.locator("[data-active-context]").boundingBox()]);
+  const palette = async (text) => {
+    await page.keyboard.press("Control+k");
+    await page.getByLabel("Command palette search").fill(text);
+  };
+  const option = page.getByRole("option");
+  const [first, second] = ["node-0000000", "node-0000001"];
+
+  try {
+    await check("a sidebar entry leads to the plugin's page, which reload, back and forward find again", async () => {
+      await page.locator('[data-plugin-group="Fleet"] > button').click({timeout: 60_000});
+      const entry = page.locator('[data-plugin-group="Fleet"]').getByRole("button", {name: "Node overview"});
+      await until("the badge", async () => /3$/.test((await entry.textContent()).trim()));
+      await entry.click();
+      await at(pagePath);
+      await plugin("h1").getByText("Node overview").waitFor();
+      assert((await plugin("header").textContent()).includes("Plugin node-annotator"), "the page does not say whose it is");
+      await plugin().getByText(second).waitFor();
+
+      await plugin().getByText("Never checked").click();
+      await at(`${pagePath}?checked=never`);
+      await plugin().getByText("Never checked (3)").waitFor();
+      await plugin().locator("[data-row-index]").filter({hasText: first}).getByRole("button", {name: "Mark checked"}).click();
+      await page.getByText(`Marked ${first} as checked`).waitFor();
+      assert(await checked(first), "the node has no annotation");
+      await plugin().getByText("Never checked (2)").waitFor();
+
+      await page.reload();
+      await markWindow();
+      await plugin().getByText("Never checked (2)").waitFor({timeout: 60_000});
+      await page.goBack();
+      await plugin().getByRole("tab", {name: "Capacity"}).waitFor();
+      await page.goForward();
+      await plugin().getByText("Never checked (2)").waitFor();
+    });
+
+    await check("the header and the status bar hold one marked line of the plugin, beside klados' own", async () => {
+      await widget("headerWidget").getByText("3 of 3 nodes ready").waitFor();
+      await widget("statusBar").getByText("Node Annotator v0.1.0").waitFor();
+      for (const slot of ["headerWidget", "statusBar"]) {
+        const box = await widget(slot).boundingBox();
+        assert(box.height === 24 && box.width <= 224, `${slot} is ${box.width}x${box.height}`);
+        assert((await widget(slot).textContent()).includes("Plugin node-annotator"), `${slot} does not say whose it is`);
+      }
+      await node(second, (o) => {
+        o.status.conditions = o.status.conditions.map((c) => (c.type === "Ready" ? {...c, status: "False"} : c));
+      });
+      await widget("headerWidget").getByText("2 of 3 nodes ready").click();
+      await at(pagePath);
+      await page.setViewportSize({width: 640, height: 700});
+      const [line, button] = [await page.locator("[data-plugin-widgets=headerWidget]").boundingBox(), await lock.boundingBox()];
+      assert(line.x + line.width <= button.x && button.x + button.width <= 640, `the line ends at ${line.x + line.width}, the lock is at ${button.x}`);
+      await page.setViewportSize({width: 1600, height: 1000});
+    });
+
+    await check("a plugin has a card on the overview, and a notice above its list that can be put away", async () => {
+      await page.goto(`http://${server.addr}/#/c/${server.ctx}`);
+      const card = page.locator("[data-plugin-card]");
+      await until("the card's counts", async () => /Checked\s*1\s*Never\s*2/.test(await card.innerText()));
+      await openList(page, NODES);
+      await waitTotal(page, 3);
+      const notice = page.locator("[data-plugin-banner]");
+      assert((await notice.count()) === 0, "a notice, and no node is cordoned");
+      await node(second, (o) => {
+        o.spec = {...o.spec, unschedulable: true};
+      });
+      await notice.getByText("1 node cordoned").waitFor();
+      await notice.getByRole("button", {name: /^Put away/}).click();
+      await notice.waitFor({state: "detached"});
+      await openPods(page);
+      await openList(page, NODES);
+      await waitTotal(page, 3);
+      assert((await notice.count()) === 0, "the notice is back");
+    });
+
+    await check("the palette finds a plugin's command by a word, and it opens its dialog", async () => {
+      await palette("ready");
+      await option.filter({hasText: "Cluster Health"}).waitFor();
+      await page.keyboard.press("Enter");
+      const dialog = page.locator("[data-plugin-dialog]");
+      await dialog.getByText("Cluster Node Health").waitFor();
+      await dialog.getByText(second).waitFor();
+      assert((await option.count()) === 0, "the palette is still open");
+      await until("the dialog has the focus", () => page.evaluate(() => document.activeElement?.closest("[data-plugin-dialog]") !== null));
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({state: "detached"});
+    });
+
+    await check("a command asks which object it is about, and says why a read-only cluster has it off", async () => {
+      await page.goto(`http://${server.addr}/#/c/${server.ctx}/${NODES}/_/${second}`);
+      await page.getByRole("button", {name: "Events", exact: true}).waitFor();
+      await palette("mark a node");
+      await option.first().waitFor();
+      await page.keyboard.press("Enter");
+      await until("three nodes, that in view first", async () => {
+        const nodes = await option.allTextContents();
+        return nodes.length === 3 && nodes[0].includes(second) && nodes[0].includes("in view");
+      });
+      await page.keyboard.press("Enter");
+      await page.getByText(`Marked ${second} as checked`).waitFor();
+      assert(await checked(second), "the node has no annotation");
+
+      await setReadOnly(page, server.ctx, true);
+      await palette("mark a node");
+      await option.first().waitFor();
+      await page.keyboard.press("Enter");
+      await option.nth(2).click();
+      await until("off, with the reason", async () => (await option.first().getAttribute("aria-disabled")) === "true" && /read-only/i.test(await option.first().textContent()));
+      await page.keyboard.press("Escape");
+      await setReadOnly(page, server.ctx, false);
+    });
+
+    await check("a disabled plugin leaves the window at once, and comes back, without a reload", async () => {
+      await page.goto(`http://${server.addr}/#${pagePath}`);
+      await plugin("h1").waitFor();
+      const before = await places();
+      await clusterRPC(page, "PluginService/DisablePlugin", {name: "node-annotator"});
+      await page.getByText("The plugin node-annotator is turned off.").waitFor();
+      await until("no trace of it", async () => (await page.locator("[data-plugin-widget], [data-plugin-group], [data-plugin-status-bar]").count()) === 0);
+      assert((await places()) === before, `klados' own moved: ${before} to ${await places()}`);
+      await palette("node annotator");
+      await page.getByText("No results").waitFor();
+      await page.keyboard.press("Escape");
+      await clusterRPC(page, "PluginService/EnablePlugin", {name: "node-annotator"});
+      await plugin("h1").waitFor({timeout: 60_000});
+      await widget("statusBar").getByText("Node Annotator v0.1.0").waitFor();
       assert(await page.evaluate(() => window.__sameWindow), "the page was loaded anew");
     });
   } finally {

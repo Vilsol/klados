@@ -1,0 +1,14 @@
+# Takes the place of the manifest's headerWidgets entry of the same id.
+schema: ui/1.0
+slot: headerWidget
+id: node-annotator-header
+label: Nodes ready
+views:
+  nodes: {gvr: core.v1.nodes}
+  ready: {gvr: core.v1.nodes, filter: "isTrue(self, 'Ready')"}
+value:
+  text: "string(views.ready.count) + ' of ' + string(views.nodes.count) + ' nodes ready'"
+  tone: "views.ready.count == views.nodes.count ? 'neutral' : 'error'"
+onClick:
+  label: Open the node overview
+  navigate: {to: page, page: nodes}
