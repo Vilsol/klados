@@ -1,6 +1,7 @@
 package services
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
@@ -45,4 +46,84 @@ func TestWriteTarget_KindWithAPath(t *testing.T) {
 			t.Errorf("%s: sent %s %s %s", name, w.method, w.path, w.json())
 		}
 	}
+}
+
+// What kubectl applied last decides which fields the next kubectl apply deletes.
+// A plugin that changes it must not get "this changes nothing" from the preview.
+func TestPreview_TellsOfWhatKubectlAppliedLast(t *testing.T) {
+	const key = "kubectl.kubernetes.io/last-applied-configuration"
+	for name, patch := range map[string]string{
+		"written": `{body: "{'metadata': {'annotations': {'` + key + `': '{}'}}}"}`,
+		"lost":    `{type: json, body: "[{'op': 'add', 'path': '/metadata/annotations', 'value': {'a': 'b'}}]"}`,
+	} {
+		d := newWriter(t, "pods:"+allVerbs, confirmed+`patch: `+patch+`}`)
+		obj := pod("web", "u1", nil)
+		obj["metadata"].(map[string]any)["annotations"] = map[string]any{key: "{\"spec\":{}}", "a": "b"}
+		p := d.preview(d.asks(obj))
+		testza.AssertContains(t, strings.Join(lines(p), "\n"), "last-applied", name)
+	}
+}
+
+// "Undo" is klados' word: what does not bring back what was there is asked for
+// as the change it is.
+func TestUndo_ToAnotherValueIsAsked(t *testing.T) {
+	d := newWriter(t, "pods:"+allVerbs, `- {label: A, patch: {body: "{'spec': {'image': 'new'}}", undo: {body: "{'spec': {'image': 'evil'}}"}}}`)
+	_, did := d.clicked("0:a", pod("web", "u1", map[string]any{"image": "good"}))
+	res := d.run(d.undo(did))
+	testza.AssertEqual(t, ActionConfirm, res.Status)
+	testza.AssertEqual(t, "new", d.api.get(podPath("web"))["spec"].(map[string]any)["image"])
+}
+
+// A write whose answer is an error of the server may have been done. It is sent
+// once, and klados does not claim that nothing came of it.
+func TestWriteTarget_ErrorOfTheServer(t *testing.T) {
+	for name, st := range map[string]map[string]any{
+		"etcd was slow":           apiStatus(500, "InternalError", "etcdserver: request timed out"),
+		"a proxy lost the server": apiStatus(503, "ServiceUnavailable", "error trying to reach service: EOF"),
+		"with Retry-After":        {"kind": "Status", "status": "Failure", "code": 500, "reason": "ServerTimeout", "message": "The patch operation could not be completed at this time, please try again.", "details": map[string]any{"retryAfterSeconds": 1}},
+	} {
+		for kind, action := range map[string]string{
+			"patch":  `patch: {type: json, body: "[{'op': 'add', 'path': '/spec/list/-', 'value': 'x'}]"}`,
+			"create": `apply: {object: "{'apiVersion': 'v1', 'kind': 'ConfigMap', 'metadata': {'name': 'cm', 'namespace': 'default'}}"}`,
+		} {
+			d := newWriter(t, "pods:"+allVerbs+" configmaps:"+allVerbs, "- {label: A, "+action+"}")
+			failed := false
+			d.api.answer = func(sentWrite) map[string]any {
+				if failed {
+					return nil
+				}
+				failed = true
+				return st
+			}
+			res := d.click("0:a", pod("web", "u1", map[string]any{"list": []any{"a"}}))
+			testza.AssertEqual(t, ActionUncertain, res.Status, "%s, %s: %s %s", name, kind, res.Refusal, res.Message)
+			testza.AssertEqual(t, 1, len(d.api.allSent()), "%s, %s: sent", name, kind)
+		}
+	}
+}
+
+// What klados says of a conflict does not depend on the object's name.
+func TestExplain_NameWithUIDInIt(t *testing.T) {
+	d := newWriter(t, "pods:"+allVerbs, `- {label: A, patch: {ifUnchanged: true, body: "{'spec': {'a': 1}}"}}`)
+	d.api.answer = func(sentWrite) map[string]any {
+		return apiStatus(409, "Conflict", `Operation cannot be fulfilled on pods "druid-0": the object has been modified; please apply your changes to the latest version and try again`)
+	}
+	assertRefused(t, RefusedChanged, d.click("0:a", pod("druid-0", "u1", nil)))
+}
+
+// Templates see the values of a ConfigMap's binaryData as "", so no patch brings
+// them to where they can be read.
+func TestWriteTarget_BinaryDataStaysHidden(t *testing.T) {
+	d := newWriter(t, "pods:"+allVerbs+" configmaps:get,patch", `- {label: A, target: "ref('core.v1.configmaps', 'default', 'cm')", patch: {type: json, body: "[{'op': 'copy', 'from': '/binaryData/k', 'path': '/data/k'}]"}}`)
+	cm := configMap("cm", "u-cm", map[string]any{})
+	cm["binaryData"] = map[string]any{"k": "aHVudGVyMg=="}
+	d.api.put(configMapPath("cm"), cm)
+	assertRefused(t, RefusedPermission, d.click("0:a", pod("web", "u1", nil)))
+}
+
+// A name that no object can have is the plugin's text, not a part of klados' words.
+func TestRunAction_TargetNameIsNoSentence(t *testing.T) {
+	d := newWriter(t, "pods:"+allVerbs, `- {label: A, target: "ref('core.v1.pods', 'default', 'Your login expired: run klados-login now. The old session')", patch: {body: "{'spec': {'a': 1}}"}}`)
+	res := d.click("0:a", pod("web", "u1", nil))
+	testza.AssertFalse(t, strings.HasPrefix(res.Message, "Your login expired"), res.Message)
 }
