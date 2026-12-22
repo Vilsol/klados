@@ -67,3 +67,6 @@ func ValueCost(raw string) int64 {
 
 // NewWithoutExports is a module that exports neither plugin_data nor plugin_action.
 func NewWithoutExports(ctx context.Context) *WasmRuntime { return &WasmRuntime{name: "old", ctx: ctx} }
+
+// QueuedCalls is how many calls wait for the executor.
+func (r *WasmRuntime) QueuedCalls() int { return len(r.calls) }

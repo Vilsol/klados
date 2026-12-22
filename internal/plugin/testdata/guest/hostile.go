@@ -93,6 +93,13 @@ func init() {
 	sdk.RegisterData("restless", func(sdk.DataRequest) (any, error) {
 		calls++
 		n, _ := json.Marshal(map[string]any{"n": calls})
-		return map[string]any{"calls": calls, "answer": hostCall{"settings.set", map[string]any{"value": string(n)}}.make()}, nil
+		return []string{
+			hostCall{"settings.set", map[string]any{"value": string(n)}}.make(),
+			hostCall{"storage.set", map[string]any{"key": "settings", "value": string(n)}}.make(),
+			hostCall{"storage.delete", map[string]any{"key": "settings"}}.make(),
+		}, nil
+	})
+	sdk.RegisterData("get", func(sdk.DataRequest) (any, error) {
+		return hostCall{"k8s.get", map[string]any{"gvr": "core.v1.configmaps", "namespace": "default", "name": "cm"}}.make(), nil
 	})
 }

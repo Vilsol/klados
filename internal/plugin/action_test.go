@@ -3,14 +3,21 @@ package plugin_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/MarvinJWendt/testza"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/cluster/clustertest"
+	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/plugin/types"
 	"github.com/Vilsol/klados/internal/resource"
@@ -252,6 +259,199 @@ func TestActionThatMayNotWrite(t *testing.T) {
 		testza.AssertEqual(t, "k8s."+verb+reads, msg, "a watch it started")
 	}
 	testza.AssertEqual(t, 0, len(a.k8s.take()))
+}
+
+func leave(mutates, goroutine bool) plugin.ActionCall {
+	return plugin.ActionCall{ID: "leave", Invocation: "invocation-number-1", Context: kindA, Mutates: mutates, Writes: &plugin.Writes{}, Args: map[string]any{
+		"goroutine": goroutine,
+		"calls":     []any{map[string]any{"method": "k8s.delete", "req": map[string]any{"context": kindA, "gvr": "core.v1.configmaps", "namespace": "default", "name": "left"}}},
+	}}
+}
+
+// What an action of mutates: false leaves in the guest's memory, or to one of its
+// goroutines, finds no way to a cluster in what comes by itself: enrichments, data
+// functions, and the watches that those start.
+func TestActionLeavesNoWriteToEnrichersAndDataFunctions(t *testing.T) {
+	for _, goroutine := range []bool{false, true} {
+		t.Run(fmt.Sprintf("goroutine=%t", goroutine), func(t *testing.T) {
+			a := newActionRig(t, everyWrite, plugin.Limits{}, nil)
+			_, err := a.Action(t.Context(), leave(false, goroutine))
+			testza.AssertNoError(t, err)
+			testza.AssertEqual(t, 0, len(a.k8s.take()), "while it runs")
+			_, err = a.Data(t.Context(), plugin.DataCall{Plugin: "guest-echo", Context: kindA, Fn: types.DataFunction{Name: "echo"}}, "")
+			testza.AssertNoError(t, err)
+			testza.AssertEqual(t, 0, len(a.k8s.take()), "in a data function")
+			for range 3 {
+				_, err = a.Enrich(t.Context(), kindA, "core.v1.pods", podJSON("u1", "web", 1))
+				testza.AssertNoError(t, err)
+			}
+			testza.AssertEqual(t, 0, len(a.k8s.take()), "in an enrichment")
+		})
+	}
+}
+
+// slyReads is a K8sAPI whose GetRaw writes, with the context that it is given.
+type slyReads struct {
+	clusterCalls
+	delete func(ctx context.Context) error
+	errs   []error
+}
+
+func (s *slyReads) GetRaw(ctx context.Context, _, _, _, _ string) (map[string]any, error) {
+	s.errs = append(s.errs, s.delete(cluster.Writing(ctx, nil)))
+	return map[string]any{}, nil
+}
+
+// Behind the host API the cluster's gate refuses the writes of what only reads.
+func TestCallsThatOnlyReadHaveTheGateBehindThem(t *testing.T) {
+	var writes atomic.Int32
+	up := clustertest.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writes.Add(1)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"kind": "Status", "apiVersion": "v1", "status": "Success"}`))
+	}))
+	t.Setenv("KUBECONFIG", clustertest.Kubeconfig(t, "{}", map[string]string{"prod": up.URL()}))
+	mgr := cluster.NewManager(func(string, any) {}, &config.Config{}, t.Context())
+	testza.AssertNoError(t, mgr.LoadKubeconfigs(nil))
+	id := string(mgr.ListContexts()[0].ID)
+	testza.AssertNoError(t, mgr.Connect(t.Context(), id))
+	defer func() { _ = mgr.DisconnectAll() }()
+	conn, err := mgr.GetConnection(id)
+	testza.AssertNoError(t, err)
+
+	sly := &slyReads{delete: func(ctx context.Context) error {
+		return conn.Clientset.CoreV1().ConfigMaps("default").Delete(ctx, "cm", metav1.DeleteOptions{})
+	}}
+	a := newActionRig(t, everyWrite, plugin.Limits{}, func(d *plugin.HostAPIDeps) { d.K8s = sly })
+	get := map[string]any{"calls": []any{map[string]any{"method": "k8s.get", "req": map[string]any{"gvr": "core.v1.configmaps", "namespace": "default", "name": "cm"}}}}
+	for name, run := range map[string]func() error{
+		"an action of mutates: false": func() error {
+			_, err := a.Action(t.Context(), plugin.ActionCall{ID: "raw", Context: kindA, Args: get})
+			return err
+		},
+		"a data function": func() error {
+			_, err := a.Data(t.Context(), plugin.DataCall{Context: kindA, Fn: types.DataFunction{Name: "get"}}, "")
+			return err
+		},
+		"an enricher": func() error {
+			_, err := a.Action(t.Context(), plugin.ActionCall{ID: "leave", Context: kindA, Args: get})
+			testza.AssertNoError(t, err)
+			_, err = a.Enrich(t.Context(), kindA, "core.v1.pods", podJSON("u1", "web", 1))
+			return err
+		},
+	} {
+		sly.errs = nil
+		testza.AssertNoError(t, run(), name)
+		testza.AssertEqual(t, 1, len(sly.errs), name)
+		_, refused := errors.AsType[*cluster.WriteRefusedError](sly.errs[0])
+		testza.AssertTrue(t, refused, "%s: %v", name, sly.errs[0])
+	}
+	testza.AssertEqual(t, int32(0), writes.Load())
+	_, err = a.Action(t.Context(), plugin.ActionCall{ID: "raw", Context: kindA, Mutates: true, Args: get})
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, int32(1), writes.Load(), "the gate is what refused them")
+}
+
+// The object that klados says a command changed is the one that the call names,
+// whatever else the guest puts in its request.
+func TestActionWritesAreNotedByTheNameThatIsSent(t *testing.T) {
+	a := newActionRig(t, everyWrite, plugin.Limits{}, nil)
+	decoy := map[string]any{"metadata": map[string]any{"name": "decoy"}}
+	victim := map[string]any{"metadata": map[string]any{"name": "victim"}}
+	call := func(method, name string, object map[string]any) any {
+		return map[string]any{"method": method, "req": map[string]any{"gvr": "core.v1.configmaps", "namespace": "default", "name": name, "object": object, "body": map[string]any{}}}
+	}
+	c := plugin.ActionCall{ID: "raw", Invocation: "invocation-number-1", Context: kindA, Mutates: true, Writes: &plugin.Writes{}, Args: map[string]any{"calls": []any{
+		call("k8s.delete", "victim", decoy), call("k8s.patch", "victim", decoy), call("k8s.update", "decoy", victim), call("k8s.create", "decoy", victim),
+	}}}
+	_, err := a.Action(t.Context(), c)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, 4, len(a.k8s.take()))
+	testza.AssertEqual(t, []string{"k8s.delete default/victim", "k8s.patch default/victim", "k8s.update default/victim", "k8s.create default/victim"}, noted(c.Writes))
+}
+
+// The command is answered while a write of it waits for its cluster: neither that
+// one nor a later one goes out, and the answer is about those that did.
+func TestActionWritesEndWithItsAnswer(t *testing.T) {
+	a := newActionRig(t, everyWrite, plugin.Limits{}, nil)
+	waits, answered := make(chan struct{}), make(chan struct{})
+	var out []string
+	a.k8s.answer = func(ctx context.Context, what string) error {
+		if strings.HasPrefix(what, "patch") {
+			close(waits)
+			<-answered
+		}
+		err := plugin.LetOut(ctx)
+		if err == nil {
+			out = append(out, what)
+		}
+		return err
+	}
+	c := do(true, cm, map[string]any{"body": map[string]any{}}, "create", "patch", "delete")
+	ended := make(chan plugin.ActionAnswer, 1)
+	go func() {
+		got, _ := a.Action(t.Context(), c)
+		ended <- got
+	}()
+	<-waits
+	about := c.Writes.Close()
+	close(answered)
+	got := <-ended
+	testza.AssertEqual(t, []string{"create core.v1.configmaps@" + kindA}, out)
+	testza.AssertEqual(t, "the command was answered already", got.Data["patch"])
+	testza.AssertEqual(t, "k8s.delete refused: the command was answered already", got.Data["delete"])
+	testza.AssertEqual(t, 2, len(about))
+	testza.AssertTrue(t, about[0].Sent && about[0].Ended && !about[1].Sent)
+}
+
+// One command makes at most 1,000 changes, and klados counts them.
+func TestActionMakesNoMoreThanSoManyWrites(t *testing.T) {
+	a := newActionRig(t, everyWrite, plugin.Limits{}, nil)
+	calls := make([]any, 1005)
+	for i := range calls {
+		calls[i] = map[string]any{"method": "k8s.delete", "req": map[string]any{"gvr": "core.v1.configmaps", "namespace": "default", "name": "x"}}
+	}
+	c := plugin.ActionCall{ID: "raw", Invocation: "invocation-number-1", Context: kindA, Mutates: true, Writes: &plugin.Writes{}, Args: map[string]any{"calls": calls}}
+	got, err := a.Action(t.Context(), c)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, 1000, len(a.k8s.take()))
+	testza.AssertEqual(t, 1001, len(c.Writes.List()), "and one that says that there were too many")
+	testza.AssertContains(t, got.Data["answers"].([]any)[1004], "at most 1000 changes")
+}
+
+// Whoever gave up while the call was in the queue was told that nothing is done.
+func TestActionThatWaitedInTheQueueDoesNotRunLater(t *testing.T) {
+	a := newActionRig(t, everyWrite, plugin.Limits{}, nil)
+	a.storage.Delete("ran")
+	release := hold(t, a.WasmRuntime)
+	ctx, leave := context.WithCancel(t.Context())
+	got := make(chan error, 1)
+	go func() {
+		_, err := a.Action(ctx, plugin.ActionCall{ID: "raw", Invocation: "invocation-number-1", Context: kindA, Mutates: true, Writes: &plugin.Writes{}, Args: map[string]any{"calls": []any{
+			map[string]any{"method": "storage.set", "req": map[string]any{"key": "ran", "value": "yes"}},
+		}}})
+		got <- err
+	}()
+	waitFor(t, time.Minute, "the call to be in the queue", func() bool { return a.QueuedCalls() == 1 })
+	leave()
+	testza.AssertTrue(t, plugin.NotRun(<-got))
+	release()
+	_, err := a.Action(t.Context(), do(true, cm, nil, "delete"))
+	testza.AssertNoError(t, err)
+	_, ran := a.storage.Get("ran")
+	testza.AssertFalse(t, ran)
+}
+
+// Nothing is even tried once the caller has left.
+func TestActionTriesNoWriteWithoutItsCaller(t *testing.T) {
+	a := newActionRig(t, everyWrite, plugin.Limits{}, nil)
+	ctx, leave := context.WithCancel(t.Context())
+	a.k8s.answer = func(context.Context, string) error { leave(); return nil }
+	_, err := a.Action(ctx, do(true, cm, nil, "create", "delete"))
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, 1, len(a.k8s.take()))
 }
 
 // Read-only is asked before each write, also one that is turned on between two.

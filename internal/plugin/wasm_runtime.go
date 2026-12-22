@@ -632,8 +632,8 @@ func (r *WasmRuntime) callEnrich(contextName, gvr string, object []byte) ([]byte
 		return nil, nil
 	}
 	req := enrichRequest(contextName, gvr, object)
-	r.hapi.setScope(contextName)
-	defer r.hapi.setScope("")
+	r.hapi.enterEnrich(contextName)
+	defer r.hapi.leaveEvent()
 	out, err := r.invoke(r.limits.CallTimeout, "plugin_enrich", r.enrich, req, true)
 	if err != nil {
 		return nil, err

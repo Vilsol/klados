@@ -83,21 +83,23 @@ type hostAPI struct {
 	waited      *waited
 	pendingResp []byte
 
-	mu          sync.Mutex
-	watches     map[int64]*pluginWatch
-	nextID      int64
-	closed      bool
-	namesWarned map[string]time.Time
+	mu      sync.Mutex
+	watches map[int64]*pluginWatch
+	nextID  int64
+	closed  bool
+	warned  map[string]time.Time
 }
 
 func newHostAPI(ctx context.Context, rt *WasmRuntime, perms PermissionSet, storage *PluginStorage, deps HostAPIDeps) *hostAPI {
-	h := &hostAPI{ctx: ctx, rt: rt, perms: perms, storage: storage, deps: deps, watches: map[int64]*pluginWatch{}, namesWarned: map[string]time.Time{}}
+	h := &hostAPI{ctx: ctx, rt: rt, perms: perms, storage: storage, deps: deps, watches: map[int64]*pluginWatch{}, warned: map[string]time.Time{}}
 	h.methods = h.buildMethods()
 	return h
 }
 
-// setScope sets the context id of the enricher or command call in progress.
-func (h *hostAPI) setScope(id string) { h.scope = id }
+// enterEnrich sets the scope of an enricher; leaveEvent ends it.
+func (h *hostAPI) enterEnrich(id string) {
+	h.scope, h.bound = id, writeBinding{command: id, readOnly: enrichReads}
+}
 
 // setCommand sets the scope of a command, which also bounds its writes to
 // that cluster (refuseWrite), or to none; "" ends it.
@@ -338,21 +340,25 @@ func (h *hostAPI) buildMethods() map[string]method {
 			return map[string]any{"object": obj}
 		})
 		k8s("k8s.create", "create", func(ctx context.Context, c string, req request) any {
-			return h.write("k8s.create", c, req, func() (map[string]any, error) {
+			return h.write(ctx, "k8s.create", c, req, func(ctx context.Context) (map[string]any, error) {
 				return h.deps.K8s.Create(ctx, c, req.GVR, req.Namespace, req.Object)
 			})
 		})
 		k8s("k8s.update", "update", func(ctx context.Context, c string, req request) any {
 			var err error
-			if req.Object, err = heldObject(req.Object, h.held(c, req.GVR, req.Namespace, req.name())); err != nil {
+			if req.Object, err = heldObject(req.Object, h.held(c, req.GVR, req.Namespace, req.name("k8s.update"))); err != nil {
 				return h.refused("k8s.update", c, req, err)
 			}
-			return h.write("k8s.update", c, req, func() (map[string]any, error) {
-				return h.deps.K8s.Update(ctx, c, req.GVR, req.Namespace, req.Object)
+			return h.write(ctx, "k8s.update", c, req, func(ctx context.Context) (map[string]any, error) {
+				obj, err := h.deps.K8s.Update(ctx, c, req.GVR, req.Namespace, req.Object)
+				if !h.perms.AllowsResource(req.GVR, "get") {
+					obj = nil
+				}
+				return obj, err
 			})
 		})
 		k8s("k8s.delete", "delete", func(ctx context.Context, c string, req request) any {
-			return h.write("k8s.delete", c, req, func() (map[string]any, error) {
+			return h.write(ctx, "k8s.delete", c, req, func(ctx context.Context) (map[string]any, error) {
 				return nil, h.deps.K8s.Delete(ctx, c, req.GVR, req.Namespace, req.Name, h.held(c, req.GVR, req.Namespace, req.Name))
 			})
 		})
@@ -365,7 +371,7 @@ func (h *hostAPI) buildMethods() map[string]method {
 				GVR: req.GVR, Namespace: req.Namespace, Name: req.Name, UID: h.held(c, req.GVR, req.Namespace, req.Name),
 				Type: cmp.Or(req.Type, "merge"), Subresource: req.Subresource, Body: body, Allows: h.perms.AllowsResource,
 			}
-			return h.write("k8s.patch", c, req, func() (map[string]any, error) { return h.deps.K8s.Patch(ctx, c, p) })
+			return h.write(ctx, "k8s.patch", c, req, func(ctx context.Context) (map[string]any, error) { return h.deps.K8s.Patch(ctx, c, p) })
 		})
 	}
 	k8s("k8s.watch", "watch", func(ctx context.Context, c string, req request) any {
@@ -424,7 +430,11 @@ func (h *hostAPI) buildMethods() map[string]method {
 			// An exec session can change the pod: the UI offers no terminal on
 			// a read-only cluster either.
 			id := ""
-			out := h.write("exec.open", c, req, func() (_ map[string]any, err error) {
+			out := h.write(ctx, "exec.open", c, req, func(ctx context.Context) (_ map[string]any, err error) {
+				// It passes no gate.
+				if err := LetOut(ctx); err != nil {
+					return nil, err
+				}
 				id, err = h.deps.ExecManager.OpenSession(c, req.Namespace, req.Pod, req.Container, shell)
 				return nil, err
 			})
@@ -464,10 +474,16 @@ func (h *hostAPI) buildMethods() map[string]method {
 			return map[string]any{"value": val, "found": true}
 		}
 		m["storage.set"] = func(_ context.Context, req request) any {
+			if err := h.keepsSettings("storage.set", req.Key); err != nil {
+				return errResp(err)
+			}
 			st.Set(req.Key, req.Value)
 			return map[string]any{"ok": true}
 		}
 		m["storage.delete"] = func(_ context.Context, req request) any {
+			if err := h.keepsSettings("storage.delete", req.Key); err != nil {
+				return errResp(err)
+			}
 			st.Delete(req.Key)
 			return map[string]any{"ok": true}
 		}
@@ -485,6 +501,9 @@ func (h *hostAPI) buildMethods() map[string]method {
 			if req.Value == "" {
 				return errResp(fmt.Errorf("missing 'value'"))
 			}
+			if err := h.keepsSettings("settings.set", "settings"); err != nil {
+				return errResp(err)
+			}
 			st.Set("settings", req.Value)
 			return map[string]any{"ok": true}
 		}
@@ -492,29 +511,37 @@ func (h *hostAPI) buildMethods() map[string]method {
 	return m
 }
 
+// keepsSettings refuses a data function to change the plugin's settings: it is
+// called again when they are others, for good.
+func (h *hostAPI) keepsSettings(method, key string) error {
+	if key == "settings" && h.waited != nil && h.waited.data {
+		return fmt.Errorf("%s refused: a data function does not change the plugin's settings", method)
+	}
+	return nil
+}
+
 // writeMethods change a cluster; the read-only setting refuses them.
 var writeMethods = map[string]bool{"k8s.create": true, "k8s.update": true, "k8s.delete": true, "k8s.patch": true, "exec.open": true}
 
 // write makes a call of the guest that changes the cluster id, unless something
 // forbids it, and notes what became of it.
-func (h *hostAPI) write(method, id string, req request, fn func() (map[string]any, error)) any {
+func (h *hostAPI) write(ctx context.Context, method, id string, req request, fn func(context.Context) (map[string]any, error)) any {
 	if err := h.refuseWrite(method, id); err != nil {
 		return h.refused(method, id, req, err)
 	}
 	what := req.write(method, id)
-	end, ok := h.writes().add(what)
-	if !ok {
-		return errResp(fmt.Errorf("%s refused: %w", method, errTooManyWrites))
+	writes := h.writes()
+	i, err := writes.add(what)
+	if err != nil {
+		return errResp(fmt.Errorf("%s refused: %w", method, err))
 	}
-	// Noted first: whoever was answered early finds it, or it finds that they
-	// were.
-	if h.waited != nil && h.waited.ctx.Err() != nil {
-		err := fmt.Errorf("%s refused: nobody waits for the command any more", method)
-		end(true, err)
-		return errResp(err)
+	if err := ctx.Err(); err != nil {
+		// Its caller left, or it has no time left.
+		writes.end(i, err)
+		return errResp(fmt.Errorf("%s was not sent: %w", method, err))
 	}
-	obj, err := fn()
-	end(false, err)
+	obj, err := fn(context.WithValue(ctx, letOutKey{}, func() error { return writes.letOut(i) }))
+	writes.end(i, err)
 	result := "ok"
 	if err != nil {
 		result = "error"
@@ -534,23 +561,28 @@ func (h *hostAPI) refused(method, id string, req request, err error) any {
 	what := req.write(method, id)
 	what.Refused, what.Ended, what.Err = true, true, err
 	_, _ = h.writes().add(what)
+	if h.bound.readOnly == enrichReads {
+		// Nobody else hears of it, and it was allowed once.
+		h.warnRarely("enricher\x00"+method, "plugin enricher tried to change a cluster", "method", method, "context", id, "error", plainMessage(err.Error()))
+	}
 	return errResp(err)
 }
 
 func (h *hostAPI) writes() *Writes {
-	if h.waited == nil {
-		return nil
+	if h.waited == nil || h.waited.writes == nil {
+		return &Writes{}
 	}
 	return h.waited.writes
 }
 
 func (r request) write(method, id string) HostWrite {
-	return HostWrite{Method: method, Context: id, GVR: r.GVR, Namespace: r.Namespace, Name: r.name()}
+	return HostWrite{Method: method, Context: id, GVR: r.GVR, Namespace: r.Namespace, Name: r.name(method)}
 }
 
-// name is that of the object a call is about, which may be in the object.
-func (r request) name() string {
-	if r.Object == nil {
+// name is that of the object that the method changes: the one in the object only
+// where the object is what is sent.
+func (r request) name(method string) string {
+	if method != "k8s.create" && method != "k8s.update" {
 		return r.Name
 	}
 	m, _ := r.Object["metadata"].(map[string]any)

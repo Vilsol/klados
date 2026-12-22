@@ -185,10 +185,12 @@ func TestDataAboutASecretIsNotKept(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newFunctions(t)
 		c := call("f", "")
-		c.Target = &plugin.Target{GVR: "core.v1.secrets", Namespace: "default", Name: "s", UID: "u1", ResourceVersion: "1"}
+		c.Shown = "core.v1.secrets"
+		other := r.watch(call("f", ""))
 		w := r.watch(c)
-		testza.AssertEqual(t, int64(1), value(w))
+		testza.AssertEqual(t, int64(1), value(w), "the same question")
 		w.Close()
+		other.Close()
 		time.Sleep(time.Second)
 		testza.AssertEqual(t, int64(2), value(r.watch(c)))
 	})
@@ -258,7 +260,7 @@ func TestDataThatFails(t *testing.T) {
 		time.Sleep(71 * time.Second) // after 10, 30 and 70 s
 		testza.AssertEqual(t, 4, r.run.count())
 		testza.AssertEqual(t, 1, len(r.warned), "the plugin's page says so once")
-		testza.AssertEqual(t, "data function f failed: no luck", r.warned[0])
+		testza.AssertEqual(t, "data function f failed: it answered with an error", r.warned[0], "its words may quote an object")
 		fails.Store(false)
 		time.Sleep(80 * time.Second)
 		testza.AssertEqual(t, int64(5), value(w))
@@ -483,4 +485,38 @@ func TestModuleWithoutDataAndActions(t *testing.T) {
 	testza.AssertFalse(t, r.HasAction())
 	_, err = r.Action(t.Context(), plugin.ActionCall{})
 	testza.AssertTrue(t, plugin.NotRun(err))
+}
+
+// What a function said of one object is not shown for another.
+func TestDataOfOneObjectIsNotThatOfAnother(t *testing.T) {
+	functions := plugin.NewDataFunctions(t.Context())
+	t.Cleanup(functions.Close)
+	a := newActionRig(t, everyWrite, plugin.Limits{}, nil)
+	functions.SetPlugin("guest-echo", a, func() string { return "" })
+	watches := map[string]*plugin.DataWatch{}
+	for _, uid := range []string{"u1", "u2"} {
+		target := *cm
+		target.UID = uid
+		w := functions.Watch(plugin.DataCall{Plugin: "guest-echo", Context: kindA, Fn: types.DataFunction{Name: "echo"}, Target: &target}, func() {})
+		defer w.Close()
+		watches[uid] = w
+	}
+	for uid, w := range watches {
+		waitFor(t, time.Minute, uid, func() bool { return w.Result().Known })
+		testza.AssertEqual(t, uid, w.Result().Value.(map[string]any)["target"].(map[string]any)["uid"])
+	}
+}
+
+// A data function that changes its plugin's settings, on which its result depends,
+// would be called again for good.
+func TestDataFunctionCannotChangeItsSettings(t *testing.T) {
+	a := newActionRig(t, everyWrite, plugin.Limits{}, nil)
+	a.storage.Set("settings", `{"n":0}`)
+	out, err := a.Data(t.Context(), plugin.DataCall{Context: kindA, Fn: types.DataFunction{Name: "restless"}}, "")
+	testza.AssertNoError(t, err)
+	for _, method := range []string{"settings.set", "storage.set", "storage.delete"} {
+		testza.AssertContains(t, string(out), method+" refused: a data function does not change the plugin's settings")
+	}
+	settings, _ := a.storage.Get("settings")
+	testza.AssertEqual(t, `{"n":0}`, settings)
 }

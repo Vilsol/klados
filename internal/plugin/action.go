@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/resource"
 )
 
@@ -72,14 +73,18 @@ type ActionAnswer struct {
 
 // Writes are the calls of a guest that change a cluster, as they come.
 type Writes struct {
-	mu   sync.Mutex
-	list []HostWrite
+	mu     sync.Mutex
+	list   []HostWrite
+	closed bool
 }
 
 // maxWrites is how many writes one action may try.
 const maxWrites = 1000
 
-var errTooManyWrites = fmt.Errorf("one command makes at most %d changes", maxWrites)
+var (
+	errTooManyWrites = fmt.Errorf("one command makes at most %d changes", maxWrites)
+	errAnswered      = errors.New("the command was answered already")
+)
 
 // HostWrite is a call of the guest that changes a cluster, or would.
 type HostWrite struct {
@@ -87,32 +92,63 @@ type HostWrite struct {
 	Method, Context, GVR, Namespace, Name string
 	// Refused by klados: it was not sent. Err says why.
 	Refused bool
-	// Ended: the answer is there; Err is the cluster's.
+	// Sent: it was let out to the cluster (LetOut).
+	Sent bool
+	// Ended: Err says how it went.
 	Ended bool
 	Err   error
 }
 
-// add notes what; false when there were too many already. end says how it went.
-func (w *Writes) add(what HostWrite) (end func(refused bool, err error), ok bool) {
-	if w == nil {
-		return func(bool, error) {}, true
-	}
+// add notes what, and returns its place in the list.
+func (w *Writes) add(what HostWrite) (i int, err error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	i := len(w.list)
-	if i >= maxWrites {
-		if i == maxWrites {
-			what.Refused, what.Ended, what.Err = true, true, errTooManyWrites
-			w.list = append(w.list, what)
-		}
-		return nil, false
+	switch i = len(w.list); {
+	case w.closed:
+		return i, errAnswered
+	case i > maxWrites:
+		return i, errTooManyWrites
+	case i == maxWrites:
+		what.Refused, what.Ended, what.Err, err = true, true, errTooManyWrites, errTooManyWrites
 	}
 	w.list = append(w.list, what)
-	return func(refused bool, err error) {
-		w.mu.Lock()
-		defer w.mu.Unlock()
-		w.list[i].Refused, w.list[i].Ended, w.list[i].Err = refused, true, err
-	}, true
+	return i, err
+}
+
+func (w *Writes) letOut(i int) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed {
+		return errAnswered
+	}
+	w.list[i].Sent = true
+	return nil
+}
+
+func (w *Writes) end(i int, err error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.list[i].Ended, w.list[i].Err = true, err
+}
+
+// Close is called for the answer to the command, and returns what that is about:
+// what was not let out by now never is, however long it waits for its cluster.
+func (w *Writes) Close() []HostWrite {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.closed = true
+	return slices.Clone(w.list)
+}
+
+type letOutKey struct{}
+
+// LetOut is asked right before a write of a guest goes out. An error says that
+// it must not.
+func LetOut(ctx context.Context) error {
+	if out, ok := ctx.Value(letOutKey{}).(func() error); ok {
+		return out()
+	}
+	return nil
 }
 
 // List is what was noted by now.
@@ -143,8 +179,17 @@ func (h *hostAPI) enterWaited(contextRef, readOnly string, w *waited) (leave fun
 }
 
 // callContext is the context of a call that the guest makes. guest ends when the
-// guest is stopped.
+// guest is stopped. The cluster's gate refuses the writes of one that only reads
+// too.
 func (h *hostAPI) callContext(guest context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := h.waitedContext(guest)
+	if h.bound.readOnly != "" {
+		ctx = cluster.ReadsOnly(ctx)
+	}
+	return ctx, cancel
+}
+
+func (h *hostAPI) waitedContext(guest context.Context) (context.Context, context.CancelFunc) {
 	w := h.waited
 	if w == nil {
 		return guest, func() {}

@@ -16,7 +16,6 @@ import (
 
 	"github.com/Vilsol/slox"
 
-	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/plugin/types"
 	"github.com/Vilsol/klados/internal/plugin/ui"
 )
@@ -53,6 +52,9 @@ type DataCall struct {
 	// Target is the panel's object, of a function that depends on it: only what
 	// the result is kept by is told to the guest.
 	Target *Target
+	// Shown is the kind that the panel is about, also when the function is not
+	// told. The result does not depend on it.
+	Shown string
 }
 
 func (c DataCall) key() string {
@@ -104,7 +106,7 @@ func (r *WasmRuntime) Data(ctx context.Context, c DataCall, settings string) (js
 	timeout := c.timeout(r.limits.CallTimeout)
 	var data json.RawMessage
 	err = r.await(ctx, func() error {
-		defer r.hapi.enterWaited(c.Context, dataReads, &waited{ctx: cluster.ReadsOnly(ctx), margin: timeout / 4, data: true})()
+		defer r.hapi.enterWaited(c.Context, dataReads, &waited{ctx: ctx, margin: timeout / 4, data: true})()
 		out, err := r.invoke(timeout, "plugin_data", r.data, payload, true)
 		if err != nil {
 			return err
@@ -346,6 +348,8 @@ type dataResult struct {
 	sum     [sha256.Size]byte
 	cost    int64
 	now     DataResult
+	// secret: a panel of a Secret read it, which may have given it some.
+	secret bool
 }
 
 // DataResult is what a panel reads of a data function.
@@ -560,8 +564,13 @@ func (p *dataPlugin) answered(r *dataResult, out json.RawMessage, err error, too
 	case err != nil:
 		r.now.Error = plainMessage(err.Error())
 		if r.fails == 0 {
-			slox.Warn(p.f.ctx, "plugin data function failed", "plugin", p.name, "function", fn, "error", r.now.Error)
-			p.warn("failed\x00"+fn, fmt.Sprintf("data function %s failed: %s", fn, r.now.Error))
+			why := r.now.Error
+			if _, says := errors.AsType[*DataError](err); says {
+				// Its words may quote an object. Its panel has them.
+				why = "it answered with an error"
+			}
+			slox.Warn(p.f.ctx, "plugin data function failed", "plugin", p.name, "function", fn, "error", why)
+			p.warn("failed\x00"+fn, fmt.Sprintf("data function %s failed: %s", fn, why))
 		}
 		r.outdate(now.Add(min(dataRetry<<min(r.fails, 10), maxDataRetry)))
 		r.fails++
@@ -653,6 +662,7 @@ func (f *DataFunctions) Watch(c DataCall, changed func()) *DataWatch {
 			p.results[key] = r
 		}
 		w.r = r
+		r.secret = r.secret || len(ui.Blanked(c.Shown)) > 0
 		if !r.wanted() {
 			r.asked = time.Now()
 		}
@@ -728,9 +738,8 @@ func (w *DataWatch) Close() {
 			return
 		}
 		r.left = time.Now()
-		if t := r.call.Target; t != nil && len(ui.Blanked(t.GVR)) > 0 {
-			// It may hold what the plugin read in the Secret, which is not kept
-			// longer than it is shown (output_cache.go).
+		if r.secret {
+			// It is not kept longer than it is shown (output_cache.go).
 			w.p.drop(r.key)
 		}
 	})

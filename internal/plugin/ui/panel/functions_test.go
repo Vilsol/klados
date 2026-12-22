@@ -217,6 +217,35 @@ func TestDataFunctionAboutTheObject(t *testing.T) {
 	})
 }
 
+// What a function said in a panel of a Secret goes with the panel, also when the
+// function was not told of the Secret but given something of it: the result, and
+// the state that was drawn from it.
+func TestDataFunctionOnAPanelOfASecret(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w, mod := newWorld(t), &module{}
+		w.install("test-plugin", map[string]string{"s": "slot: detailTab\nlabel: S\ngvr: core.v1.secrets\ndata:\n  s: {fn: stats, args: {name: metadata.name}}\nblocks:\n  - text: \"${string(data.s.n)}\"\n"})
+		f := w.withFunctions(mod)
+		defer f.Close()
+		defer w.m.Close()
+		w.put(secretRef("key"), "s1", nil)
+		req := tab("s", "key")
+		req.Target.GVR = "core.v1.secrets"
+		open := func(want string) {
+			sec := w.open(req)
+			time.Sleep(Interval)
+			sec.expect(want)
+			st := sec.Current()
+			testza.AssertTrue(t, w.knows(st))
+			sec.Close()
+			synctest.Wait()
+			testza.AssertFalse(t, w.knows(st))
+		}
+		open("live: 1")
+		time.Sleep(time.Second)
+		open("live: 2")
+	})
+}
+
 // The module is loaded anew under open panels: nothing of the old one stays.
 func TestDataFunctionReloaded(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

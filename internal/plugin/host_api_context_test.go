@@ -267,11 +267,11 @@ func TestAnAmbiguousOrUnknownReferenceIsAnError(t *testing.T) {
 // there is no cluster to guess.
 func TestHostReferencesResolveSilently(t *testing.T) {
 	f := newHostFixture(t)
-	f.h.setScope("kdev0000001")
+	f.h.scope = "kdev0000001"
 	f.call(t, "k8s.get", k8sReq(""))
 	testza.AssertEqual(t, []string{"get@kdev0000001"}, f.k8s.take())
 	testza.AssertEqual(t, 0, f.deprecationWarnings())
-	f.h.setScope("")
+	f.h.scope = ""
 	for _, m := range k8sMethods {
 		testza.AssertEqual(t, `no cluster context: pass "context"`, f.call(t, m, k8sReq(""))["error"], m)
 	}
@@ -283,7 +283,7 @@ func TestWritesToAReadOnlyClusterAreRefused(t *testing.T) {
 	f.contexts.setReadOnly("kprod000002", true)
 	for _, ref := range []string{"kprod000002", ""} {
 		if ref == "" {
-			f.h.setScope("kprod000002")
+			f.h.scope = "kprod000002"
 		}
 		for _, m := range []string{"k8s.create", "k8s.update", "k8s.delete", "exec.open"} {
 			out := f.call(t, m, map[string]any{"context": ref, "gvr": "core.v1.configmaps", "namespace": "default", "name": "cm", "pod": "p", "object": map[string]any{}})
@@ -297,7 +297,7 @@ func TestWritesToAReadOnlyClusterAreRefused(t *testing.T) {
 	testza.AssertEqual(t, []string{"list@kprod000002", "get@kprod000002", "list@kprod000002", "get@kprod000002"}, f.k8s.take())
 
 	// The other cluster, and the same one once read-only is off.
-	f.h.setScope("")
+	f.h.scope = ""
 	for _, m := range []string{"k8s.create", "k8s.update", "k8s.delete", "exec.open"} {
 		testza.AssertNil(t, f.call(t, m, map[string]any{"context": "kprod000001", "gvr": "core.v1.configmaps", "namespace": "default", "name": "cm", "pod": "p", "object": map[string]any{}})["error"], m)
 	}
@@ -449,4 +449,33 @@ func TestHostAPI_AKindHasOneSpelling(t *testing.T) {
 		testza.AssertEqual(t, gvr == "core.v1.secrets", reached == 6, gvr)
 		testza.AssertEqual(t, gvr != "core.v1.secrets", reached == 0, gvr)
 	}
+}
+
+// A shell of a command opens in the pod that the user saw, not in another one
+// that has its name by now.
+func TestActionOpensNoShellInAnotherPodOfTheName(t *testing.T) {
+	f := newHostFixture(t)
+	writes := &Writes{}
+	defer f.h.enterWaited("kdev0000001", "", &waited{ctx: t.Context(), target: &Target{GVR: "core.v1.pods", Namespace: "default", Name: "p", UID: "u1"}, writes: writes})()
+	out := f.call(t, "exec.open", map[string]any{"namespace": "default", "pod": "p"})
+	testza.AssertEqual(t, "exec.open refused: "+errOtherObject.Error(), out["error"])
+	testza.AssertTrue(t, writes.List()[0].Refused)
+	testza.AssertNil(t, f.call(t, "exec.open", map[string]any{"namespace": "default", "pod": "other"})["error"])
+}
+
+// An enricher that writes, as it could once, is told so, and so is the log: which
+// plugin it is, and what it tried, once in a while.
+func TestEnricherThatWritesIsNamedInTheLog(t *testing.T) {
+	f := newHostFixture(t)
+	f.h.enterEnrich("kdev0000001")
+	for range 3 {
+		for _, m := range []string{"k8s.create", "k8s.update", "k8s.delete", "exec.open"} {
+			out := f.call(t, m, map[string]any{"gvr": "core.v1.configmaps", "namespace": "default", "name": "cm", "pod": "p", "object": map[string]any{}})
+			testza.AssertEqual(t, m+" refused: an enricher only reads", out["error"])
+		}
+	}
+	f.logMu.Lock()
+	defer f.logMu.Unlock()
+	testza.AssertEqual(t, 4, strings.Count(f.log.String(), `"msg":"plugin enricher tried to change a cluster"`))
+	testza.AssertContains(t, f.log.String(), `"plugin":"test-plugin","method":"k8s.delete","context":"kdev0000001"`)
 }

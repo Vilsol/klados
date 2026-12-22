@@ -81,6 +81,9 @@ func (in *inputs) followFunctions(reqs []ui.SourceRequest) {
 			continue
 		}
 		call := plugin.DataCall{Plugin: in.req.Plugin, Context: in.req.Context, Fn: in.plugin.function(r.Fn), Args: r.Args}
+		if t := in.req.Target; t != nil {
+			call.Shown = t.GVR
+		}
 		if call.Fn.DependsOn == types.DataFunctionDependsOnObject && in.object != nil && len(in.object.recs) > 0 {
 			rec, t := in.object.recs[0], in.req.Target
 			call.Target = &plugin.Target{GVR: t.GVR, Namespace: rec.Namespace, Name: rec.Name, UID: rec.UID, ResourceVersion: rec.ResourceVersion}
