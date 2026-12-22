@@ -153,7 +153,10 @@ func (e *evaluation) given(b *ui.Bindings) *ui.Bindings {
 // inputSize is about how much memory the inputs take. States share most of
 // them, so together they take less.
 func (e *evaluation) inputSize() int {
-	n := valueSize(e.output.Value)
+	n := valueSize(e.output.Value) + valueSize(e.params) + len(e.req.Params) + valueSize(e.host.Settings)
+	for _, ns := range e.req.Host.Namespaces {
+		n += 2 * (16 + len(ns)) // here, and in the key
+	}
 	add := func(r *reading) {
 		for _, rec := range r.recs {
 			n += len(rec.Object) * decodedSize
@@ -227,12 +230,18 @@ func (e *evaluation) answer() {
 // nothing to run again; the sources that do come with T17 and T25.
 func (e *evaluation) Refresh([]string) { e.poke(changedRefresh) }
 
-var errNoTable = errors.New("the view has no such table")
+var (
+	errNoTable = errors.New("the view has no such table")
+	errClosed  = errors.New("the view was closed")
+)
 
 // Row implements services.LivePanel. It asks the table's View, which is warm
 // while a window shows the table.
 func (e *evaluation) Row(ctx context.Context, table string, row services.ActionRow) (ui.Row, bool, error) {
 	tables := e.tables.Load()
+	if e.ctx.Err() != nil {
+		return ui.Row{}, false, errClosed
+	}
 	if tables == nil || (*tables)[table].Query == nil {
 		return ui.Row{}, false, errNoTable
 	}

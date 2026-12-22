@@ -286,6 +286,36 @@ func TestKeptStatesAreBoundedInMemory(t *testing.T) {
 	testza.AssertTrue(t, kept < 2*maxReplacedBytes, "closed panels keep more than twice the bound")
 }
 
+// What a window contributes is counted too: the params, the namespaces and the
+// settings, which may be larger than the object.
+func TestKeptStatesCountWhatTheWindowContributes(t *testing.T) {
+	scene(t, phaseTab, func(t *testing.T, w *world) {
+		w.put(pod("web"), "u1", phase("Running"))
+		counted := func(req realtime.PanelRequest) int {
+			before := w.m.shown.bytes
+			win := w.open(req)
+			synctest.Wait()
+			testza.AssertEqual(t, realtime.PanelLive, win.Current().Status)
+			win.Close()
+			synctest.Wait()
+			return w.m.shown.bytes - before
+		}
+		plain := counted(tab("t", "web"))
+		big := strings.Repeat("x", 60<<10)
+		params := tab("t", "web")
+		params.Params = []byte(`{"p": "` + big + `"}`)
+		testza.AssertTrue(t, counted(params) >= plain+2*len(big))
+		names := tab("t", "web")
+		for i := range realtime.MaxPanelNamespaces {
+			names.Host.Namespaces = append(names.Host.Namespaces, fmt.Sprint("namespace-", i))
+		}
+		testza.AssertTrue(t, counted(names) >= plain+realtime.MaxPanelNamespaces*2*len("namespace-0000"))
+		w.locked(func() { w.settings = map[string]any{"s": big} })
+		w.install("test-plugin", map[string]string{"s": "blocks: [{text: \"${size(host.settings.s)}\"}]\n"})
+		testza.AssertTrue(t, counted(tab("s", "web")) >= plain+len(big))
+	})
+}
+
 // lateKinds holds an evaluation up in its middle, as a busy machine does.
 type lateKinds struct{ late *atomic.Bool }
 

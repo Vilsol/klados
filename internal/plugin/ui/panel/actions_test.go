@@ -256,6 +256,10 @@ func TestRowOfAViewTable(t *testing.T) {
 		start := time.Now()
 		testza.AssertEqual(t, context.DeadlineExceeded, (<-ask("1", one)).err)
 		testza.AssertEqual(t, rowTime, time.Since(start))
+
+		win.Close()
+		synctest.Wait()
+		testza.AssertEqual(t, errClosed, (<-ask("1", one)).err)
 	})
 }
 

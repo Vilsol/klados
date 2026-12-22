@@ -132,6 +132,7 @@ func (e *evaluation) run() {
 	defer func() {
 		e.release()
 		e.m.shown.replace(e.remembered)
+		e.forget()
 	}()
 	// A bug here must not end klados: it ends the panel. The panic's value
 	// may quote an object.
@@ -210,6 +211,16 @@ func (e *evaluation) release() {
 	}
 	e.data = nil
 	e.counts.keep(nil)
+}
+
+// forget lets go of what takes memory, once nobody shows the panel: a state
+// that is remembered a while longer keeps e, to ask it whether it is open.
+func (e *evaluation) forget() {
+	e.bindings, e.drawn, e.result, e.model, e.kinds, e.output, e.remembered = nil, nil, nil, nil, nil, ui.Output{}, nil
+	e.tables.Store(nil)
+	last := *e.state.Load()
+	last.Model = nil
+	e.state.Store(&last)
 }
 
 // step takes in what changed, evaluates if the template can see it, and
