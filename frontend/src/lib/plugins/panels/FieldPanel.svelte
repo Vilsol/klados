@@ -17,7 +17,7 @@
 {#if !absent}
   <div class="min-w-0" data-template-field={entry.key} aria-busy={model ? undefined : "true"}>
     <div dir="auto" class="text-xs text-muted mb-0.5">{model?.label || entry.label || " "}</div>
-    <div class="text-xs min-h-6">
+    <div class="text-xs min-h-6 flex items-center">
       {#if model}
         <svelte:boundary>
           <Panel {model} plugin={entry.plugin} scope={panel.scope} place={panel.place} {...panel.handlers} />

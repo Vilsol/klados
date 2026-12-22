@@ -1,7 +1,7 @@
 schema: ui/1.0
 slot: overviewField
 id: node-taint-overview
-label: Taints
+label: Taint Count
 gvr: core.v1.nodes
 order: 500
 value:

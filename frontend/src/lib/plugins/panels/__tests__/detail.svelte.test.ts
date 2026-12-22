@@ -154,6 +154,17 @@ describe("template tabs", () => {
     expect(screen.queryByText("the plugin is not running")).toBeNull();
   });
 
+  it("that cannot be drawn say so in their place, and leave the page alone", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    slotRegistry.templates = [entry("detailTab", "one")];
+    render(DetailHarness, {client, node: node("a")});
+    await fireEvent.click(tab("one"));
+    await show("one", {blocks: [null as never]});
+    await screen.findByText(/could not be drawn/);
+    await fireEvent.click(tab("Overview"));
+    expect(screen.getByText("Kernel")).toBeTruthy();
+  });
+
   it("stay while their plugin is loaded anew, and go with it", async () => {
     slotRegistry.templates = [entry("detailTab", "one")];
     render(DetailHarness, {client, node: node("a")});

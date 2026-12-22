@@ -3,7 +3,7 @@
   import ActionButton from "../ui/actions/ActionButton.svelte";
   import ActionScope from "./ActionScope.svelte";
   import type {PanelAt} from "./handlers";
-  import {TOOLBAR_BUTTON} from "./toolbar-button";
+  import {TOOLBAR_BUTTON, TOOLBAR_SIZE} from "./toolbar-button";
   import {usePanel} from "./use-panel.svelte";
 
   // An objectAction template, among the buttons of the detail page.
@@ -21,7 +21,7 @@
   <span class="plugin-ui inline-flex" data-template-action={entry.key}>
     {#if action}
       <ActionScope {panel} plugin={entry.plugin}>
-        {#snippet children(runner)}{#if runner.can(action)}<ActionButton {action} {blocked} small />{/if}{/snippet}
+        {#snippet children(runner)}{#if runner.can(action)}<ActionButton {action} {blocked} small size={TOOLBAR_SIZE} />{/if}{/snippet}
       </ActionScope>
     {:else}
       <button type="button" class={TOOLBAR_BUTTON} disabled title={store.status.message || undefined} aria-busy={phase === "loading" ? "true" : undefined}>{entry.label || entry.id}</button>
