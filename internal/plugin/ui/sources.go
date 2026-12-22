@@ -354,6 +354,9 @@ type ViewRequest struct {
 // Views evaluates the scope of the declared views that t's expressions read,
 // for b's object, host and params.
 func Views(ctx context.Context, t *Template, b *Bindings, names []string) []ViewRequest {
+	if len(names) == 0 {
+		return nil
+	}
 	ev := newEv(ctx, t, b)
 	s := ev.sourceScope()
 	out := make([]ViewRequest, 0, len(names))
