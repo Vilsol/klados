@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/sasha-s/go-deadlock"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -176,6 +177,10 @@ type Manager struct {
 	// reloadMu serializes reloadAfterFileChange (kubeconfig_watch.go) —
 	// separate from mu because it's held across slow reconnect callbacks.
 	reloadMu deadlock.Mutex
+	// interrupted has the contexts whose connection a load took out, with the
+	// entry it was made from. reloadLocked connects them again once they are
+	// defined by the same files; Connect and Disconnect settle it before.
+	interrupted map[ContextID]*contextEntry
 }
 
 func NewManager(emitEvent func(string, any), cfg *config.Config, ctx context.Context) *Manager {
@@ -191,6 +196,7 @@ func NewManager(emitEvent func(string, any), cfg *config.Config, ctx context.Con
 		discovering:         map[*Connection]*discoveryRun{},
 		timing:              defaultMonitorTiming,
 		connecting:          map[ContextID]*connectCall{},
+		interrupted:         map[ContextID]*contextEntry{},
 		qps:                 DefaultQPS,
 		burst:               DefaultBurst,
 	}
@@ -220,6 +226,7 @@ func (m *Manager) ForgetSource(path string) {
 			m.known[i].Retired = true
 		}
 	}
+	maps.DeleteFunc(m.interrupted, func(_ ContextID, e *contextEntry) bool { return e.canonical == src })
 	m.mu.Unlock()
 	m.saveKnown()
 }
@@ -540,8 +547,9 @@ type droppedConnection struct {
 // the new contexts in place, so that no lookup between the two reaches it:
 // its id is gone, it cannot resolve its cluster or user, or it takes its
 // context, cluster or user from another file. It returns the ids of the contexts whose
-// definitions changed in their same files, which a caller reconnects.
-func (m *Manager) load(extraPaths []string) []string {
+// definitions changed in their same files, which a caller reconnects, and
+// those that are again what an earlier load disconnected.
+func (m *Manager) load(extraPaths []string) (changed, restored []string) {
 	entries, errs, state := loadContextEntries(m.ctx, extraPaths)
 	for _, e := range errs {
 		slox.Warn(m.ctx, "kubeconfig not usable", "path", e.Path, "context", e.Context, "error", e.Error)
@@ -653,8 +661,12 @@ func (m *Manager) load(extraPaths []string) []string {
 			Status:      StatusDisconnected,
 		})
 	}
+	for id, was := range m.interrupted {
+		if e := m.byID[id]; e != nil && e.invalid == "" && e.sameFiles(was) {
+			restored = append(restored, string(id))
+		}
+	}
 	var dropped []droppedConnection
-	var changed []string
 	for _, prev := range old {
 		e, ok := m.byID[prev.id]
 		var reason string
@@ -665,11 +677,12 @@ func (m *Manager) load(extraPaths []string) []string {
 			reason = e.invalid
 		case !e.sameFiles(prev):
 			reason = "now defined by another file"
-		case e.hash() != prev.hash():
+		case e.hash() != prev.hash() && !slices.Contains(restored, string(prev.id)):
 			changed = append(changed, string(prev.id))
 		}
 		if conn := m.connections[prev.id]; conn != nil && reason != "" {
 			delete(m.connections, prev.id)
+			m.interrupted[prev.id] = prev
 			dropped = append(dropped, droppedConnection{prev.id, conn, reason})
 		}
 	}
@@ -695,7 +708,7 @@ func (m *Manager) load(extraPaths []string) []string {
 	for _, fn := range onLoad {
 		fn()
 	}
-	return changed
+	return changed, restored
 }
 
 // InClusterContextName is the synthetic context exposed when the server runs
@@ -803,6 +816,7 @@ func (m *Manager) Connect(ctx context.Context, contextRef string) error {
 		return err
 	}
 	m.connections[id] = conn
+	delete(m.interrupted, id)
 	hooks := slices.Clone(m.onConnect)
 	m.mu.Unlock()
 
@@ -1233,6 +1247,7 @@ func (m *Manager) discover(ctx context.Context, conn *Connection) {
 func (m *Manager) Disconnect(contextRef string) error {
 	m.mu.Lock()
 	id := ContextID(contextRef)
+	delete(m.interrupted, id)
 	conn, ok := m.connections[id]
 	if !ok {
 		m.mu.Unlock()
