@@ -35,6 +35,7 @@ type Diagnostic struct {
 type Session struct {
 	Doc    *Doc
 	HL     *yamlsyn.Highlighter
+	Rows   Rows
 	View   Viewport
 	Search Search
 	// Diags are sorted by From; edits shift them until the next
@@ -113,12 +114,15 @@ func (s *Session) PollLint() bool {
 func NewSession(s string) *Session {
 	ss := &Session{Doc: NewDoc(s)}
 	ss.HL = yamlsyn.NewHighlighter(ss.Doc.Text())
+	ss.Rows.reset(ss.Doc.Text(), ss.Doc.Tab)
 	ss.Doc.Observe(func(old, new text.Rope, c Change) {
 		if c.From == 0 && c.OldTo == old.Len() && c.NewTo == new.Len() && old.Len() > 0 {
 			ss.HL.Reset(new) // a whole new text: nothing to keep
 		} else {
 			ss.HL.Edit(old, new, c.From, c.OldTo, c.NewTo)
 		}
+		// Folds are not carried through an edit yet; Reload keeps them.
+		ss.Rows.reset(new, ss.Doc.Tab)
 		ss.Diags = shiftDiags(ss.Diags, c)
 	})
 	return ss
@@ -145,13 +149,110 @@ func shiftDiags(ds []Diagnostic, c Change) []Diagnostic {
 	return out
 }
 
-// RevealPrimary scrolls so the primary caret is visible.
+// RevealPrimary scrolls so the primary caret is visible, and opens what is
+// folded over it.
 func (s *Session) RevealPrimary() {
 	h := s.Doc.Primary().Head
+	s.Show(h)
+	row, r, i := s.locate(h)
+	s.View.Reveal(row, r.String(), i, s.Doc.Tab)
+}
+
+// locate is the row that shows off, and off's place in it.
+func (s *Session) locate(off int) (row int, r Row, i int) {
+	line, col := s.Doc.Text().Pos(off)
+	row = s.Rows.Of(line, col)
+	r = s.Rows.At(row)
+	if r.Line != line {
+		return row, r, r.To - r.From // hidden
+	}
+	return row, r, col - r.From
+}
+
+// Caret is where off is drawn: its row, and the x in the text area.
+func (s *Session) Caret(off int) (row int, x float32) {
+	row, r, i := s.locate(off)
+	return row, s.View.X(r.String(), i, s.Doc.Tab)
+}
+
+// OffsetAt is the offset nearest to a point of the text area.
+func (s *Session) OffsetAt(x, y float32) int {
+	r := s.Rows.At(s.View.LineAt(y, s.Rows.Count()))
+	return s.offsetIn(r, s.View.OffsetInLine(r.String(), x, s.Doc.Tab))
+}
+
+// offsetIn is byte i of a row in the text. The end of a row that is not the
+// last of its line is the start of the next one, so it counts as before the
+// row's last cluster.
+func (s *Session) offsetIn(r Row, i int) int {
+	if t := r.String(); i >= len(t) && !r.Last() {
+		i = text.PrevGrapheme(t, len(t))
+	}
+	return s.Doc.Text().LineStart(r.Line) + r.From + i
+}
+
+// Move moves the selections as Doc.Move does, but by rows, and over what is
+// folded.
+func (s *Session) Move(m Motion, extend bool) {
+	page := s.View.PageLines()
+	if m != Up && m != Down && m != PageUp && m != PageDown {
+		s.Doc.Move(m, extend, page)
+		s.skipFolds(m)
+		return
+	}
+	by := map[Motion]int{Up: -1, Down: 1, PageUp: -page, PageDown: page}[m]
+	sels := cloneSels(s.Doc.sels)
+	for i, sel := range sels {
+		row, r, at := s.locate(sel.Head)
+		goal := sel.Goal
+		if goal < 0 {
+			goal = text.DisplayCol(r.String(), at, s.Doc.Tab)
+		}
+		var head int
+		switch row += by; {
+		case row < 0:
+			head = 0
+		case row >= s.Rows.Count():
+			head = s.Doc.Text().Len()
+		default:
+			r = s.Rows.At(row)
+			head = s.offsetIn(r, text.OffsetOfCol(r.String(), goal, s.Doc.Tab))
+		}
+		sels[i] = Selection{Anchor: head, Head: head, Goal: goal}
+		if extend {
+			sels[i].Anchor = sel.Anchor
+		}
+	}
+	s.Doc.SetSelections(sels, s.Doc.primary)
+}
+
+// skipFolds takes a head that went into a fold out on the side it was going
+// to: a step does not open folds.
+func (s *Session) skipFolds(m Motion) {
 	r := s.Doc.Text()
-	line := r.LineOf(h)
-	start := r.LineStart(line)
-	s.View.Reveal(line, r.Line(line), h-start, s.Doc.Tab)
+	sels, moved := cloneSels(s.Doc.sels), false
+	for i, sel := range sels {
+		line := r.LineOf(sel.Head)
+		if !s.Rows.hidden(line) || m == DocEnd {
+			continue
+		}
+		head := s.heading(line)
+		if m == Right || m == WordRight {
+			for ; line < r.Lines()-1 && s.Rows.hidden(line); line++ {
+			}
+			if !s.Rows.hidden(line) {
+				head = r.LineStart(line)
+			}
+		}
+		moved = true
+		if sel.Empty() {
+			sels[i].Anchor = head
+		}
+		sels[i].Head = head
+	}
+	if moved {
+		s.Doc.SetSelections(sels, s.Doc.primary)
+	}
 }
 
 // DiagsOnLine returns the diagnostics touching line.

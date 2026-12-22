@@ -1,6 +1,9 @@
 package text
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestGraphemes(t *testing.T) {
 	cases := []struct {
@@ -87,5 +90,56 @@ func TestWords(t *testing.T) {
 	}
 	if Indent("    - x") != 4 || Indent("\t a") != 2 {
 		t.Fatal("Indent")
+	}
+}
+
+func TestRowEnd(t *testing.T) {
+	rows := func(s string, cols int) string {
+		var out []string
+		for i := 0; i < len(s); {
+			n := RowEnd(s, i, cols, 4)
+			if n <= i {
+				t.Fatalf("%q at %d: no progress", s, i)
+			}
+			out = append(out, s[i:n])
+			i = n
+		}
+		return strings.Join(out, "|")
+	}
+	for _, c := range []struct {
+		s    string
+		cols int
+		want string
+	}{
+		{"short", 10, "short"},
+		{"", 10, ""},
+		{"exactlyten", 10, "exactlyten"},
+		{"one two three four", 10, "one two |three four"},
+		{"key: aaaaaaaaaaaaaaaaaaaa", 10, "key: aaaaa|aaaaaaaaaa|aaaaa"}, // the word fits no row
+		{"    indented words here", 12, "    |indented |words here"},
+		{"aaaaa bbbb cccc", 10, "aaaaa |bbbb cccc"},
+		{"日本語日本語", 4, "日本|語日|本語"},
+		{"日本語", 1, "日|本|語"}, // too wide for any row, yet it goes on
+		{"\t\tx", 6, "\t|\tx"},
+		{"ab e\u0301e\u0301e\u0301 cd", 4, "ab |e\u0301e\u0301e\u0301 |cd"},
+	} {
+		if got := rows(c.s, c.cols); got != c.want {
+			t.Errorf("%q in %d: %q, want %q", c.s, c.cols, got, c.want)
+		}
+	}
+}
+
+// The quick way for ASCII breaks where the other does: an A that is wide in
+// bytes, but as wide on screen, makes the difference.
+func TestRowEnd_ASCIIIsNoException(t *testing.T) {
+	src := "some words, thenaverylongwordthatfitsnorow and  two  spaces, a b c d e f g h"
+	wide := strings.ReplaceAll(src, "a", "å")
+	for cols := 1; cols < 40; cols++ {
+		for i, j := 0, 0; i < len(src); {
+			i, j = RowEnd(src, i, cols, 4), RowEnd(wide, j, cols, 4)
+			if got := len(strings.ReplaceAll(wide[:j], "å", "a")); got != i {
+				t.Fatalf("%d columns: %q against %q", cols, src[:i], wide[:j])
+			}
+		}
 	}
 }

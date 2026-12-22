@@ -86,11 +86,7 @@ func (c *flatCache) getLower(r text.Rope) string {
 // matter): Go's regexp scans 20 MB case-insensitively at tens of MB/s,
 // strings.Index at GB/s.
 func findAll(c *flatCache, r text.Rope, q Query, limit int) ([]Match, bool, error) {
-	if !q.Regexp && !q.WholeWord && q.Text != "" && (q.CaseSensitive || asciiOnly(q.Text)) {
-		hay, needle := c.get(r), q.Text
-		if !q.CaseSensitive {
-			hay, needle = c.getLower(r), strings.ToLower(needle)
-		}
+	if hay, needle, ok := plain(c, r, q); ok {
 		var out []Match
 		for off := 0; ; {
 			i := strings.Index(hay[off:], needle)
@@ -110,6 +106,17 @@ func findAll(c *flatCache, r text.Rope, q Query, limit int) ([]Match, bool, erro
 	}
 	ms, capped := FindAll(c.get(r), re, limit)
 	return ms, capped, nil
+}
+
+// plain is what to look for and where, if q takes no regular expression.
+func plain(c *flatCache, r text.Rope, q Query) (hay, needle string, ok bool) {
+	switch {
+	case q.Regexp || q.WholeWord || q.Text == "" || (!q.CaseSensitive && !asciiOnly(q.Text)):
+		return "", "", false
+	case q.CaseSensitive:
+		return c.get(r), q.Text, true
+	}
+	return c.getLower(r), strings.ToLower(q.Text), true
 }
 
 func asciiOnly(s string) bool {
@@ -151,8 +158,9 @@ type Search struct {
 	Version uint64
 	Err     error
 
-	gen atomic.Uint64
-	mu  sync.Mutex
+	found Query // what Matches are of
+	gen   atomic.Uint64
+	mu    sync.Mutex
 	// pending result from the worker, picked up by Poll on the UI thread
 	result *searchResult
 }
@@ -160,6 +168,7 @@ type Search struct {
 type searchResult struct {
 	gen     uint64
 	version uint64
+	query   Query
 	matches []Match
 	capped  bool
 	err     error
@@ -173,7 +182,7 @@ func (s *Search) Start(d *Doc, notify func()) {
 	q := s.Query
 	r, version, flat := d.text, d.textVer, &d.flat
 	go func() {
-		res := &searchResult{gen: gen, version: version}
+		res := &searchResult{gen: gen, version: version, query: q}
 		res.matches, res.capped, res.err = findAll(flat, r, q, MaxMatches)
 		s.mu.Lock()
 		if gen == s.gen.Load() {
@@ -196,12 +205,17 @@ func (s *Search) Poll() bool {
 	if res == nil || res.gen != s.gen.Load() {
 		return false
 	}
+	s.found = res.query
 	s.Matches, s.Capped, s.Version, s.Err = res.matches, res.capped, res.version, res.err
 	return true
 }
 
 // Current reports whether the matches belong to text version v.
 func (s *Search) Current(v uint64) bool { return s.Version == v && s.Err == nil }
+
+// Ready reports whether the matches are those of the Query in text version v,
+// not of the one typed before it.
+func (s *Search) Ready(v uint64) bool { return s.Current(v) && s.found == s.Query }
 
 // CountLabel is what the search bar shows: "3 of 12", "10000+", "no
 // matches", or the regexp error.
@@ -250,41 +264,114 @@ func itoa(n int) string {
 
 // FindNext selects the next match after the primary selection (or the
 // previous one before it), wrapping around the end; false when nothing
-// matches. It searches the text directly, so it works before the
-// background count has finished.
+// matches. It is quick when s is Ready; before that it searches the text,
+// which a regular expression takes a second for in 20 MB.
 func (d *Doc) FindNext(s *Search, backward bool) bool {
-	re, err := s.Query.Compile()
-	if err != nil {
-		return false
+	p := d.Primary()
+	if s.Ready(d.textVer) && !s.Capped {
+		if len(s.Matches) == 0 {
+			return false
+		}
+		var i int
+		if backward {
+			i, _ = slices.BinarySearchFunc(s.Matches, p.From(), func(m Match, at int) int { return m.To - at - 1 })
+			i = (i - 1 + len(s.Matches)) % len(s.Matches)
+		} else {
+			i, _ = slices.BinarySearchFunc(s.Matches, p.To(), func(m Match, at int) int { return m.From - at })
+			i %= len(s.Matches)
+		}
+		d.SelectRange(s.Matches[i].From, s.Matches[i].To)
+		return true
 	}
 	flat := d.flat.get(d.text)
-	p := d.Primary()
-	var m []int
-	if !backward {
-		if m = re.FindStringIndex(flat[p.To():]); m != nil && m[1] == m[0] && p.To()+m[0] == p.To() {
-			m = nil
+	if backward {
+		m, ok := lastMatch(&d.flat, d.text, s.Query, p.From())
+		if !ok {
+			m, ok = lastMatch(&d.flat, d.text, s.Query, len(flat))
 		}
-		if m != nil {
-			m[0], m[1] = m[0]+p.To(), m[1]+p.To()
-		} else if m = re.FindStringIndex(flat); m == nil {
-			return false
+		if ok {
+			d.SelectRange(m.From, m.To)
 		}
-	} else {
-		all, _, _ := findAll(&d.flat, d.text, s.Query, 1<<30)
-		if len(all) == 0 {
-			return false
+		return ok
+	}
+	m, ok := firstMatch(&d.flat, d.text, s.Query, p.To())
+	if !ok {
+		m, ok = firstMatch(&d.flat, d.text, s.Query, 0)
+	}
+	if ok {
+		d.SelectRange(m.From, m.To)
+	}
+	return ok
+}
+
+// firstMatch is the first match from byte from on.
+func firstMatch(c *flatCache, r text.Rope, q Query, from int) (Match, bool) {
+	if hay, needle, ok := plain(c, r, q); ok {
+		i := strings.Index(hay[from:], needle)
+		return Match{From: from + i, To: from + i + len(needle)}, i >= 0
+	}
+	re, err := q.Compile()
+	if err != nil {
+		return Match{}, false
+	}
+	flat := c.get(r)
+	for from <= len(flat) {
+		m := re.FindStringIndex(flat[from:])
+		if m == nil {
+			break
 		}
-		last := all[len(all)-1]
-		m = []int{last.From, last.To}
-		for i := len(all) - 1; i >= 0; i-- {
-			if all[i].To <= p.From() {
-				m = []int{all[i].From, all[i].To}
-				break
-			}
+		if m[1] > m[0] {
+			return Match{From: from + m[0], To: from + m[1]}, true
+		}
+		from += m[1] + 1
+	}
+	return Match{}, false
+}
+
+// lastMatch is the last match that ends at byte to or before. A regular
+// expression is searched for in ever longer parts of the text before it.
+func lastMatch(c *flatCache, r text.Rope, q Query, to int) (Match, bool) {
+	if hay, needle, ok := plain(c, r, q); ok {
+		i := strings.LastIndex(hay[:to], needle)
+		return Match{From: i, To: i + len(needle)}, i >= 0
+	}
+	re, err := q.Compile()
+	if err != nil {
+		return Match{}, false
+	}
+	flat := c.get(r)
+	for size := 1 << 16; ; size *= 4 {
+		from := r.LineStart(r.LineOf(max(0, to-size)))
+		if ms, _ := FindAll(flat[from:to], re, len(flat)); len(ms) > 0 {
+			m := ms[len(ms)-1]
+			return Match{From: from + m.From, To: from + m.To}, true
+		}
+		if from == 0 {
+			return Match{}, false
 		}
 	}
-	d.SelectRange(m[0], m[1])
-	return true
+}
+
+// MatchesIn are the matches of s that show between two offsets, which are the
+// ends of lines. Where s stopped collecting, these are searched for there.
+func (d *Doc) MatchesIn(s *Search, from, to int) []Match {
+	if !s.Current(d.textVer) || len(s.Matches) == 0 {
+		return nil
+	}
+	if s.Capped && to > s.Matches[len(s.Matches)-1].From {
+		part := text.New(d.text.Slice(from, to))
+		ms, _, _ := findAll(&flatCache{}, part, s.found, MaxMatches)
+		for i := range ms {
+			ms[i].From, ms[i].To = ms[i].From+from, ms[i].To+from
+		}
+		return ms
+	}
+	i, _ := slices.BinarySearchFunc(s.Matches, from, func(m Match, off int) int { return m.To - off })
+	j := i
+	for j < len(s.Matches) && s.Matches[j].From <= to {
+		j++
+	}
+	return s.Matches[i:j]
 }
 
 // ReplaceCurrent replaces the primary selection when it is a match (with

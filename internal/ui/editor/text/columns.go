@@ -1,6 +1,7 @@
 package text
 
 import (
+	"strings"
 	"unicode"
 	"unicode/utf8"
 
@@ -292,4 +293,53 @@ func Indent(s string) int {
 		i++
 	}
 	return i
+}
+
+// RowEnd is where a row of the line s that begins at byte from ends when at
+// most cols columns fit: after the last space that fits, unless the word after
+// it is too wide for a row of its own and may as well begin here. It takes one
+// cluster at least.
+func RowEnd(s string, from, cols, tab int) int {
+	if rest := s[from:]; cols > 0 && isASCII(rest[:min(cols+1, len(rest))]) {
+		if len(rest) <= cols {
+			return len(s)
+		}
+		space := strings.LastIndexByte(rest[:cols], ' ') + 1
+		if space == 0 || space == cols || !fits(rest[space:], cols, tab) {
+			return from + cols
+		}
+		return from + space
+	}
+	end, space, col := from, from, 0
+	for end < len(s) {
+		n := NextGrapheme(s, end)
+		w := clusterWidth(s[end:n], col, tab)
+		if col+w > cols && end > from {
+			break
+		}
+		col += w
+		if s[end] == ' ' {
+			space = n
+		}
+		end = n
+	}
+	if end == len(s) || space == from || space == end || !fits(s[space:], cols, tab) {
+		return end
+	}
+	return space
+}
+
+// fits reports whether the first word of s is no wider than cols columns.
+func fits(s string, cols, tab int) bool {
+	if head := s[:min(cols+1, len(s))]; isASCII(head) {
+		return len(s) <= cols || strings.IndexByte(head, ' ') >= 0
+	}
+	for i, col := 0, 0; i < len(s) && s[i] != ' '; {
+		n := NextGrapheme(s, i)
+		if col += clusterWidth(s[i:n], col, tab); col > cols {
+			return false
+		}
+		i = n
+	}
+	return true
 }

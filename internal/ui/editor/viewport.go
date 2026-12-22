@@ -1,6 +1,8 @@
 package editor
 
 import (
+	"unicode/utf8"
+
 	"github.com/Vilsol/klados/internal/ui/editor/text"
 )
 
@@ -18,7 +20,10 @@ type Measurer interface {
 // fallback font for CJK or emoji with a different advance still lines up
 // with the caret.
 type Viewport struct {
-	ScrollX, ScrollY float32
+	ScrollX float32
+	// ScrollY is a float64: in a text of a million lines a float32 has no
+	// single pixels left.
+	ScrollY float64
 	// Width and Height are the text area's size (without gutter).
 	Width, Height float32
 	LineHeight    float32
@@ -37,8 +42,8 @@ func (v *Viewport) VisibleLines(lines int) (int, int) {
 	if !v.Ready() {
 		return 0, -1
 	}
-	first := max(0, int(v.ScrollY/v.LineHeight))
-	last := min(lines-1, int((v.ScrollY+v.Height)/v.LineHeight))
+	first := max(0, int(v.ScrollY/float64(v.LineHeight)))
+	last := min(lines-1, int((v.ScrollY+float64(v.Height))/float64(v.LineHeight)))
 	return first, last
 }
 
@@ -51,7 +56,9 @@ func (v *Viewport) PageLines() int {
 }
 
 // LineY is the y of line's top relative to the text area.
-func (v *Viewport) LineY(line int) float32 { return float32(line)*v.LineHeight - v.ScrollY }
+func (v *Viewport) LineY(line int) float32 {
+	return float32(float64(line)*float64(v.LineHeight) - v.ScrollY)
+}
 
 func plainASCII(s string) bool {
 	for i := 0; i < len(s); i++ {
@@ -72,10 +79,53 @@ func (v *Viewport) XUnscrolled(s string, i, tab int) float32 {
 	if plainASCII(s[:i]) {
 		return float32(i) * v.CharWidth
 	}
-	if v.Measure == nil {
-		return float32(text.DisplayCol(s, i, tab)) * v.CharWidth
+	at := float32(0)
+	v.runs(s, tab, func(from, to int, x, w float32) bool {
+		if i >= to {
+			at = x + w
+			return i > to
+		}
+		at = x + w*float32(i-from)/float32(to-from)
+		return false
+	})
+	return at
+}
+
+// runs calls fn for the parts of s whose bytes are all as wide as each other:
+// ASCII in one piece, and every other cluster by itself, until fn returns
+// false. Each is measured alone, so that a long line costs one pass and not
+// one for each cluster.
+func (v *Viewport) runs(s string, tab int, fn func(from, to int, x, w float32) bool) {
+	x, col := float32(0), 0
+	for from := 0; from < len(s); {
+		to := from
+		for to < len(s) && s[to] < utf8.RuneSelf && s[to] != '\t' {
+			to++
+		}
+		if to < len(s) && s[to] != '\t' && to > from {
+			to-- // what follows may combine with it
+		}
+		var w float32
+		if to > from {
+			w = float32(to-from) * v.CharWidth
+			col += to - from
+		} else {
+			to = text.NextGrapheme(s, from)
+			cells := text.DisplayCol(s[from:to], to-from, tab)
+			if s[from] == '\t' {
+				cells = tab - col%tab
+			}
+			if w = float32(cells) * v.CharWidth; v.Measure != nil && s[from] != '\t' {
+				w = v.Measure.Width(s[from:to])
+			}
+			col += cells
+		}
+		if !fn(from, to, x, w) {
+			return
+		}
+		x += w
+		from = to
 	}
-	return v.Measure.Width(text.ExpandTabs(s[:i], tab))
 }
 
 // LineWidth is the drawn width of s.
@@ -91,19 +141,19 @@ func (v *Viewport) OffsetInLine(s string, x float32, tab int) int {
 	if plainASCII(s) {
 		return min(len(s), int(x/v.CharWidth+0.5))
 	}
-	prevX, prev := float32(0), 0
-	for j := 0; j < len(s); {
-		n := text.NextGrapheme(s, j)
-		nx := v.XUnscrolled(s, n, tab)
-		if nx >= x {
-			if x-prevX < nx-x {
-				return prev
-			}
-			return n
+	at := len(s)
+	v.runs(s, tab, func(from, to int, start, w float32) bool {
+		if start+w < x {
+			return true
 		}
-		prevX, prev, j = nx, n, n
-	}
-	return len(s)
+		if n := to - from; w > 0 && plainASCII(s[from:to]) {
+			at = min(from+int((x-start)/w*float32(n)+0.5), to)
+		} else if at = to; x-start < start+w-x {
+			at = from
+		}
+		return false
+	})
+	return at
 }
 
 // LineAt is the line under y (clamped), relative to the text area.
@@ -111,13 +161,13 @@ func (v *Viewport) LineAt(y float32, lines int) int {
 	if !v.Ready() {
 		return 0
 	}
-	l := int((y + v.ScrollY) / v.LineHeight)
+	l := int((float64(y) + v.ScrollY) / float64(v.LineHeight))
 	return max(0, min(l, lines-1))
 }
 
 // Clamp keeps the scroll offsets in range for a document of lines lines.
 func (v *Viewport) Clamp(lines int) {
-	maxY := max(0, float32(lines)*v.LineHeight-v.Height+v.LineHeight)
+	maxY := max(0, float64(lines+1)*float64(v.LineHeight)-float64(v.Height))
 	v.ScrollY = max(0, min(v.ScrollY, maxY))
 	maxX := max(0, v.ContentWidth-v.Width+4*v.CharWidth)
 	v.ScrollX = max(0, min(v.ScrollX, maxX))
@@ -129,12 +179,13 @@ func (v *Viewport) Reveal(line int, s string, i, tab int) {
 	if !v.Ready() {
 		return
 	}
-	top := float32(line) * v.LineHeight
+	height := float64(v.LineHeight)
+	top := float64(line) * height
 	switch {
 	case top < v.ScrollY:
 		v.ScrollY = top
-	case top+v.LineHeight > v.ScrollY+v.Height:
-		v.ScrollY = top + v.LineHeight - v.Height
+	case top+height > v.ScrollY+float64(v.Height):
+		v.ScrollY = top + height - float64(v.Height)
 	}
 	x := v.XUnscrolled(s, i, tab)
 	margin := 4 * v.CharWidth

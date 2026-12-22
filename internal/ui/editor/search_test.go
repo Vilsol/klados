@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -122,5 +123,61 @@ func BenchmarkSearchCount20MB(b *testing.B) {
 				_, _, _ = findAll(&d.flat, d.Text(), q, MaxMatches)
 			}
 		})
+	}
+}
+
+// Next and previous go the same way whether the matches are counted, were too
+// many to collect, or are still being looked for.
+func TestFindNext_WithAndWithoutTheCount(t *testing.T) {
+	src := sample.Pods(400_000)
+	for _, q := range []Query{
+		{Text: "WEB-1"}, {Text: "name", CaseSensitive: true}, {Text: "name", WholeWord: true}, {Text: `team-\d+`, Regexp: true},
+	} {
+		ready, cold := NewDoc(src), NewDoc(src)
+		s := &Search{Query: q}
+		waitSearch(t, s, ready)
+		if !s.Ready(ready.TextVersion()) || s.Capped {
+			t.Fatalf("%+v: ready %v, capped %v", q, s.Ready(ready.TextVersion()), s.Capped)
+		}
+		for i := range 30 {
+			for _, d := range []*Doc{ready, cold} {
+				search := s
+				if d == cold {
+					search = &Search{Query: q}
+				}
+				if i == 15 {
+					d.SetCursor(d.Text().Len()/2, false)
+				}
+				if !d.FindNext(search, i < 5 || i > 20) {
+					t.Fatalf("%+v: nothing found", q)
+				}
+			}
+			if ready.Primary() != cold.Primary() {
+				t.Fatalf("%+v, step %d: %+v with the count, %+v without", q, i, ready.Primary(), cold.Primary())
+			}
+		}
+	}
+}
+
+func TestMatchesIn_PastTheCap(t *testing.T) {
+	d := NewDoc(strings.Repeat("ab ab\n", MaxMatches))
+	s := &Search{Query: Query{Text: "AB"}}
+	waitSearch(t, s, d)
+	if !s.Capped {
+		t.Fatal("the cap is not reached")
+	}
+	for _, line := range []int{0, 10, MaxMatches/2 - 1, MaxMatches / 2, MaxMatches - 2} {
+		from, to := d.Text().LineStart(line), d.Text().LineEnd(line+1)
+		got := d.MatchesIn(s, from, to)
+		want := []Match{{from, from + 2}, {from + 3, from + 5}, {from + 6, from + 8}, {from + 9, from + 11}}
+		if !slices.Equal(got, want) {
+			t.Fatalf("line %d: %v, want %v", line, got, want)
+		}
+	}
+	// Another query: the matches on screen are those of the old one until it
+	// has its own, but nothing is found by them.
+	s.Query.Text = "b"
+	if s.Ready(d.TextVersion()) {
+		t.Fatal("ready for a query that was not searched for")
 	}
 }
