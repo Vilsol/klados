@@ -78,6 +78,21 @@ func (s *ResourceService) For(ctx context.Context) *ResourceService {
 	return &c
 }
 
+// write runs fn, which changes the context's cluster, through
+// AppService.Serve; fn gets the service whose calls may write.
+func (s *ResourceService) write(ref, action string, fn func(s *ResourceService, id string) error) error {
+	return s.appService.Serve(s.ctx, cluster.Request{Context: ref, Write: action}, func(ctx context.Context, id string) error {
+		return fn(s.For(ctx), id)
+	})
+}
+
+// writeObject is write with a result.
+func writeObject[T any](s *ResourceService, ref, action string, fn func(s *ResourceService, id string) (T, error)) (T, error) {
+	return Ask(s.ctx, s.appService, cluster.Request{Context: ref, Write: action}, func(ctx context.Context, id string) (T, error) {
+		return fn(s.For(ctx), id)
+	})
+}
+
 func (s *ResourceService) Shutdown() error {
 	return nil
 }
@@ -116,8 +131,9 @@ func (s *ResourceService) GetResourceRaw(contextName, gvr, namespace, name strin
 }
 
 func (s *ResourceService) DeleteResource(contextName, gvr, namespace, name string) error {
-	namespace = s.sanitizeNamespace(gvr, namespace)
-	return s.engine.Delete(s.ctx, contextName, gvr, namespace, name)
+	return s.write(contextName, "deleting a resource", func(s *ResourceService, id string) error {
+		return s.engine.Delete(s.ctx, id, gvr, s.sanitizeNamespace(gvr, namespace), name)
+	})
 }
 
 // sanitizeNamespace strips the namespace for cluster-scoped resources to prevent
@@ -167,22 +183,36 @@ func (s *ResourceService) TemplateRegistry() *resource.TemplateRegistry {
 }
 
 func (s *ResourceService) CreateResource(contextName, gvr, namespace string, obj map[string]any) (map[string]any, error) {
-	return s.engine.Create(s.ctx, contextName, gvr, namespace, obj)
+	return writeObject(s, contextName, "creating a resource", func(s *ResourceService, id string) (map[string]any, error) {
+		return s.engine.Create(s.ctx, id, gvr, namespace, obj)
+	})
 }
 
 func (s *ResourceService) UpdateResource(contextName, gvr, namespace string, obj map[string]any) (map[string]any, error) {
-	return s.engine.Update(s.ctx, contextName, gvr, namespace, obj)
+	return writeObject(s, contextName, "updating a resource", func(s *ResourceService, id string) (map[string]any, error) {
+		return s.engine.Update(s.ctx, id, gvr, namespace, obj)
+	})
 }
 
 func (s *ResourceService) UpdateResourceRaw(contextName, gvr, namespace string, obj map[string]any) (map[string]any, error) {
-	return s.engine.UpdateRaw(s.ctx, contextName, gvr, namespace, obj)
+	return writeObject(s, contextName, "saving YAML", func(s *ResourceService, id string) (map[string]any, error) {
+		return s.engine.UpdateRaw(s.ctx, id, gvr, namespace, obj)
+	})
 }
 
 func (s *ResourceService) ForceDeleteResource(contextName, gvr, namespace, name string) error {
-	return s.engine.ForceDelete(s.ctx, contextName, gvr, namespace, name)
+	return s.write(contextName, "force-deleting a resource", func(s *ResourceService, id string) error {
+		return s.engine.ForceDelete(s.ctx, id, gvr, namespace, name)
+	})
 }
 
 func (s *ResourceService) ScaleResource(contextName, gvr, namespace, name string, replicas int32) error {
+	return s.write(contextName, "scaling", func(s *ResourceService, id string) error {
+		return s.scale(id, gvr, namespace, name, replicas)
+	})
+}
+
+func (s *ResourceService) scale(contextName, gvr, namespace, name string, replicas int32) error {
 	var mgr *cluster.Manager
 	if s.appService != nil {
 		mgr = s.appService.ClusterManager()
@@ -201,6 +231,12 @@ func (s *ResourceService) ScaleResource(contextName, gvr, namespace, name string
 }
 
 func (s *ResourceService) ExpandPVC(contextName, namespace, name, newSize string) error {
+	return s.write(contextName, "expanding a volume claim", func(s *ResourceService, id string) error {
+		return s.expandPVC(id, namespace, name, newSize)
+	})
+}
+
+func (s *ResourceService) expandPVC(contextName, namespace, name, newSize string) error {
 	obj, err := s.engine.Get(s.ctx, contextName, "core.v1.persistentvolumeclaims", namespace, name)
 	if err != nil {
 		return err
@@ -236,23 +272,29 @@ func (s *ResourceService) ExpandPVC(contextName, namespace, name, newSize string
 }
 
 func (s *ResourceService) RestartResource(contextName, gvr, namespace, name string) error {
-	ts := time.Now().UTC().Format(time.RFC3339)
-	patch := []byte(fmt.Sprintf(
-		`{"spec":{"template":{"metadata":{"annotations":{"kubectl.kubernetes.io/restartedAt":%q}}}}}`,
-		ts,
-	))
-	_, err := s.engine.Patch(s.ctx, contextName, gvr, namespace, name, types.MergePatchType, patch)
-	return err
+	return s.write(contextName, "restarting", func(s *ResourceService, id string) error {
+		ts := time.Now().UTC().Format(time.RFC3339)
+		patch := []byte(fmt.Sprintf(
+			`{"spec":{"template":{"metadata":{"annotations":{"kubectl.kubernetes.io/restartedAt":%q}}}}}`,
+			ts,
+		))
+		_, err := s.engine.Patch(s.ctx, id, gvr, namespace, name, types.MergePatchType, patch)
+		return err
+	})
 }
 
 func (s *ResourceService) PauseRollout(contextName, namespace, name string) error {
-	_, err := s.engine.Patch(s.ctx, contextName, "apps.v1.deployments", namespace, name, types.MergePatchType, []byte(`{"spec":{"paused":true}}`))
-	return err
+	return s.write(contextName, "pausing a rollout", func(s *ResourceService, id string) error {
+		_, err := s.engine.Patch(s.ctx, id, "apps.v1.deployments", namespace, name, types.MergePatchType, []byte(`{"spec":{"paused":true}}`))
+		return err
+	})
 }
 
 func (s *ResourceService) ResumeRollout(contextName, namespace, name string) error {
-	_, err := s.engine.Patch(s.ctx, contextName, "apps.v1.deployments", namespace, name, types.MergePatchType, []byte(`{"spec":{"paused":false}}`))
-	return err
+	return s.write(contextName, "resuming a rollout", func(s *ResourceService, id string) error {
+		_, err := s.engine.Patch(s.ctx, id, "apps.v1.deployments", namespace, name, types.MergePatchType, []byte(`{"spec":{"paused":false}}`))
+		return err
+	})
 }
 
 type RolloutRevision struct {
@@ -336,6 +378,12 @@ var rollbackPreservedAnnotations = map[string]bool{
 }
 
 func (s *ResourceService) RollbackToRevision(contextName, gvr, namespace, name string, revision int64) error {
+	return s.write(contextName, "rolling back", func(s *ResourceService, id string) error {
+		return s.rollbackToRevision(id, gvr, namespace, name, revision)
+	})
+}
+
+func (s *ResourceService) rollbackToRevision(contextName, gvr, namespace, name string, revision int64) error {
 	conn, err := s.appService.ClusterManager().GetConnection(contextName)
 	if err != nil {
 		return err
@@ -495,28 +543,38 @@ func revisionNotFound(revision int64) error {
 }
 
 func (s *ResourceService) DeleteJobCascade(contextName, namespace, name string) error {
-	conn, err := s.appService.ClusterManager().GetConnection(contextName)
-	if err != nil {
-		return err
-	}
-	policy := metav1.DeletePropagationForeground
-	return conn.Clientset.BatchV1().Jobs(namespace).Delete(s.ctx, name, metav1.DeleteOptions{
-		PropagationPolicy: &policy,
+	return s.write(contextName, "deleting a job", func(s *ResourceService, id string) error {
+		conn, err := s.appService.ClusterManager().GetConnection(id)
+		if err != nil {
+			return err
+		}
+		policy := metav1.DeletePropagationForeground
+		return conn.Clientset.BatchV1().Jobs(namespace).Delete(s.ctx, name, metav1.DeleteOptions{
+			PropagationPolicy: &policy,
+		})
 	})
 }
 
 func (s *ResourceService) DeleteJobOrphan(contextName, namespace, name string) error {
-	conn, err := s.appService.ClusterManager().GetConnection(contextName)
-	if err != nil {
-		return err
-	}
-	policy := metav1.DeletePropagationOrphan
-	return conn.Clientset.BatchV1().Jobs(namespace).Delete(s.ctx, name, metav1.DeleteOptions{
-		PropagationPolicy: &policy,
+	return s.write(contextName, "deleting a job", func(s *ResourceService, id string) error {
+		conn, err := s.appService.ClusterManager().GetConnection(id)
+		if err != nil {
+			return err
+		}
+		policy := metav1.DeletePropagationOrphan
+		return conn.Clientset.BatchV1().Jobs(namespace).Delete(s.ctx, name, metav1.DeleteOptions{
+			PropagationPolicy: &policy,
+		})
 	})
 }
 
 func (s *ResourceService) TriggerCronJob(contextName, namespace, name string) error {
+	return s.write(contextName, "triggering a cron job", func(s *ResourceService, id string) error {
+		return s.triggerCronJob(id, namespace, name)
+	})
+}
+
+func (s *ResourceService) triggerCronJob(contextName, namespace, name string) error {
 	conn, err := s.appService.ClusterManager().GetConnection(contextName)
 	if err != nil {
 		return err
@@ -553,17 +611,21 @@ func (s *ResourceService) TriggerCronJob(contextName, namespace, name string) er
 }
 
 func (s *ResourceService) SuspendCronJob(contextName, namespace, name string) error {
-	suspendTrue := true
-	patch, _ := json.Marshal(map[string]any{"spec": map[string]any{"suspend": suspendTrue}})
-	_, err := s.engine.Patch(s.ctx, contextName, "batch.v1.cronjobs", namespace, name, types.MergePatchType, patch)
-	return err
+	return s.write(contextName, "suspending a cron job", func(s *ResourceService, id string) error {
+		suspendTrue := true
+		patch, _ := json.Marshal(map[string]any{"spec": map[string]any{"suspend": suspendTrue}})
+		_, err := s.engine.Patch(s.ctx, id, "batch.v1.cronjobs", namespace, name, types.MergePatchType, patch)
+		return err
+	})
 }
 
 func (s *ResourceService) ResumeCronJob(contextName, namespace, name string) error {
-	suspendFalse := false
-	patch, _ := json.Marshal(map[string]any{"spec": map[string]any{"suspend": suspendFalse}})
-	_, err := s.engine.Patch(s.ctx, contextName, "batch.v1.cronjobs", namespace, name, types.MergePatchType, patch)
-	return err
+	return s.write(contextName, "resuming a cron job", func(s *ResourceService, id string) error {
+		suspendFalse := false
+		patch, _ := json.Marshal(map[string]any{"spec": map[string]any{"suspend": suspendFalse}})
+		_, err := s.engine.Patch(s.ctx, id, "batch.v1.cronjobs", namespace, name, types.MergePatchType, patch)
+		return err
+	})
 }
 
 func (s *ResourceService) GetTemplates(contextName, gvr string) ([]resource.Template, error) {
@@ -625,7 +687,15 @@ func bareSkeletonTemplate(gvr string) resource.Template {
 	}
 }
 
+const applyingManifest = "applying a manifest"
+
 func (s *ResourceService) ApplyManifest(contextName, yamlContent string) ([]resource.ApplyResult, error) {
+	return writeObject(s, contextName, applyingManifest, func(s *ResourceService, id string) ([]resource.ApplyResult, error) {
+		return s.applyManifest(id, yamlContent)
+	})
+}
+
+func (s *ResourceService) applyManifest(contextName, yamlContent string) ([]resource.ApplyResult, error) {
 	discovered, err := s.appService.ClusterManager().DiscoverResources(contextName)
 	if err != nil && len(discovered) == 0 {
 		return nil, fmt.Errorf("discover resources: %w", err)
@@ -663,6 +733,12 @@ func (s *ResourceService) ApplyManifest(contextName, yamlContent string) ([]reso
 		gvr, resolveErr := resolveGVR(discovered, apiVersion, kind)
 		if resolveErr != nil {
 			results = append(results, resource.ApplyResult{Error: resolveErr.Error()})
+			continue
+		}
+
+		// Read-only may have been turned on since the last object.
+		if refused := s.appService.CheckWritable(contextName, applyingManifest); refused != nil {
+			results = append(results, resource.ApplyResult{GVR: gvr, Error: refused.Error()})
 			continue
 		}
 

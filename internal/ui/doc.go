@@ -9,7 +9,8 @@
 //	internal/ui/backend    the interface screens and state use, with the rules
 //	                       for calling it; backend/inproc is its adapter over
 //	                       boot.Services. Every request to a cluster goes
-//	                       through services.AppService.Serve or services.Ask
+//	                       through services.AppService.Serve or services.Ask,
+//	                       a write's by its service method
 //	internal/ui/state      client state, fed by backend only
 //	internal/ui/shell      the window without its drawing: where the user is and
 //	                       was, the open lists and object, sidebar, pickers

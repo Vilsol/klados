@@ -122,7 +122,7 @@ func (m *Manager) Spawn(ctx context.Context, req SpawnRequest, resolvedCfg confi
 	if err := m.tracker.Add(pod); err != nil {
 		// Should be impossible under the spawn lock; belt-and-braces cleanup.
 		slox.Warn(m.ctx, "volumebrowser: tracker collision after create, deleting pod", "pod", pod.PodName)
-		cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		cleanupCtx, cancel := context.WithTimeout(cluster.Writing(context.Background(), nil), 5*time.Second)
 		defer cancel()
 		if delErr := conn.Dynamic.Resource(podGVR).Namespace(req.Namespace).Delete(cleanupCtx, pod.PodName, metav1.DeleteOptions{}); delErr != nil {
 			slox.Error(m.ctx, "volumebrowser: failed to clean up racy pod", "pod", pod.PodName, "namespace", req.Namespace, "error", delErr)
@@ -164,7 +164,7 @@ func (m *Manager) Stop(ctx context.Context, id string) error {
 // stopPod is refused at once while the cluster is down: the pod's own
 // deadline, a retry or the next orphan scan ends it then.
 func (m *Manager) stopPod(ctx context.Context, p *ManagedPod) error {
-	ctx = cluster.FailFast(ctx)
+	ctx = cluster.Writing(cluster.FailFast(ctx), nil)
 	conn, err := m.connMgr.GetConnection(p.ContextName)
 	if err != nil {
 		// Keep the entry so a retry can succeed later — losing it leaves the pod

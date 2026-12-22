@@ -593,7 +593,7 @@ func TestLink_LibraryWithoutAContextIsNotCutHalfWay(t *testing.T) {
 			done := make(chan error, 1)
 			go func() {
 				p := pods.Items[0]
-				done <- client.CoreV1().Pods(p.Namespace).Delete(context.TODO(), p.Name, metav1.DeleteOptions{})
+				done <- client.CoreV1().Pods(p.Namespace).Delete(Writing(context.TODO(), nil), p.Name, metav1.DeleteOptions{})
 			}()
 			assertRefused(t, f.listPods(context.Background()), ProblemUnreachable)
 			select {
@@ -627,7 +627,7 @@ func TestLink_OnlyReadsAreSentAgain(t *testing.T) {
 	read, write := make(chan error, 1), make(chan error, 1)
 	go func() { read <- f.listPodsAs(context.Background()) }()
 	go func() {
-		write <- conn.Clientset.CoreV1().Pods("ns").Delete(context.Background(), "x", metav1.DeleteOptions{})
+		write <- conn.Clientset.CoreV1().Pods("ns").Delete(Writing(context.Background(), nil), "x", metav1.DeleteOptions{})
 	}()
 	<-arrived
 	<-arrived
@@ -674,7 +674,7 @@ func TestLink_WriteThatNeverGotAConnectionIsSentLater(t *testing.T) {
 	f, conn := notNoticed(t, api)
 	done := make(chan error, 1)
 	go func() {
-		done <- conn.Clientset.CoreV1().Pods("ns").Delete(context.Background(), "x", metav1.DeleteOptions{})
+		done <- conn.Clientset.CoreV1().Pods("ns").Delete(Writing(context.Background(), nil), "x", metav1.DeleteOptions{})
 	}()
 	f.await(t, StatusError)
 	f.outage.Restore()

@@ -491,7 +491,7 @@ func TestActionEffects_BrokenPromisesAreFound(t *testing.T) {
 			return ActionOutcome{}, engine(s).Delete(ctx, c.Context, c.act.Target.GVR, c.act.Target.Namespace, c.act.Target.Name)
 		},
 		"writes without the context it is given": func(_ context.Context, s *PluginService, c *actionCall) (ActionOutcome, error) {
-			return writeTarget(context.Background(), s, c)
+			return writeTarget(cluster.Writing(context.Background(), nil), s, c) // unnamed, the gate refuses it
 		},
 		"its last call is not its only write": func(ctx context.Context, s *PluginService, c *actionCall) (ActionOutcome, error) {
 			out, err := writeTarget(ctx, s, c)

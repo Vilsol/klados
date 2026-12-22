@@ -174,11 +174,15 @@ func (c *ClusterService) GetStatus(contextName string) cluster.ConnectionStatus 
 }
 
 func (c *ClusterService) CreateNamespace(contextName, name string) error {
-	return c.manager().CreateNamespace(c.ctx, contextName, name)
+	return c.appService.Serve(c.ctx, cluster.Request{Context: contextName, Write: "creating a namespace"}, func(ctx context.Context, id string) error {
+		return c.manager().CreateNamespace(ctx, id, name)
+	})
 }
 
 func (c *ClusterService) DeleteNamespace(contextName, name string) error {
-	return c.manager().DeleteNamespace(c.ctx, contextName, name)
+	return c.appService.Serve(c.ctx, cluster.Request{Context: contextName, Write: "deleting a namespace"}, func(ctx context.Context, id string) error {
+		return c.manager().DeleteNamespace(ctx, id, name)
+	})
 }
 
 // InvalidKubeconfigError is a kubeconfig the user tried to add or import that

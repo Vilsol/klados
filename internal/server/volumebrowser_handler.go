@@ -20,14 +20,13 @@ func NewVolumeBrowserHandler(svc *services.VolumeBrowserService) *VolumeBrowserH
 	return &VolumeBrowserHandler{svc: svc}
 }
 
-// start runs a start of a volume browser: its context is in the JSON of its
-// request, which clusterInterceptor does not see.
+// start runs a start of a volume browser, whose request is JSON.
 func (h *VolumeBrowserHandler) start(ctx context.Context, data []byte, fn func(*services.VolumeBrowserService, services.SpawnRequestDTO) (services.SpawnResult, error)) (*kladosv1.JsonResponse, error) {
 	var req services.SpawnRequestDTO
 	if err := json.Unmarshal(data, &req); err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
-	result, err := h.svc.Serve(ctx, req, fn)
+	result, err := fn(h.svc.For(ctx), req)
 	if err != nil {
 		return nil, spawnError(err)
 	}

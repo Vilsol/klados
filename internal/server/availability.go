@@ -49,9 +49,10 @@ var localProcedures = map[string]bool{
 
 // clusterInterceptor serves the unary RPCs with a "context" field through
 // services.AppService.Serve, the entry point it shares with a frontend in the
-// same process: the context reference is resolved to its id, a cluster write
-// (writeAction) on a read-only cluster is refused, and a cluster that is down
-// never holds up the browser. A browser opens six connections to an HTTP/1.1
+// same process: the context reference is resolved to its id, and a cluster
+// that is down never holds up the browser. A cluster write (clusterWrites)
+// goes to its service, which does the same by itself and refuses it on a
+// read-only cluster. A browser opens six connections to an HTTP/1.1
 // origin, and each unary RPC occupies one until it is answered: five that
 // wait for a silent cluster would stall every request of the app, whatever
 // cluster it is for.
@@ -62,7 +63,7 @@ func clusterInterceptor(app *services.AppService) connect.ServerInterceptor {
 	return func(next connect.ServerFunc) connect.ServerFunc {
 		return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
 			field := contextField(spec)
-			if field == nil {
+			if field == nil || clusterWrites[spec.Procedure] {
 				return refusalError(next(ctx, spec, stream))
 			}
 			kind, err := protoregistry.GlobalTypes.FindMessageByName(field.ContainingMessage().FullName())
@@ -78,9 +79,9 @@ func clusterInterceptor(app *services.AppService) connect.ServerInterceptor {
 				msg.Set(field, protoreflect.ValueOfString(id))
 				return next(ctx, spec, call)
 			}
-			ref, write := msg.Get(field).String(), writeAction(spec.Procedure)
+			ref := msg.Get(field).String()
 			switch {
-			case stateProcedures[spec.Procedure] && write == "":
+			case stateProcedures[spec.Procedure]:
 				id, ok := contextIDs(app.StateContextID).resolve(ref)
 				if !ok {
 					return contextNotFound(ref)
@@ -88,13 +89,12 @@ func clusterInterceptor(app *services.AppService) connect.ServerInterceptor {
 				err = handle(ctx, id)
 			case connectionProcedures[spec.Procedure]:
 				var id string
-				if id, err = app.Admit(ref, write); err == nil {
+				if id, err = app.Admit(ref, ""); err == nil {
 					err = handle(ctx, id)
 				}
 			default:
 				err = app.Serve(ctx, cluster.Request{
 					Context: ref,
-					Write:   write,
 					Local:   localProcedures[spec.Procedure],
 					// Its answer follows as an event.
 					NoWait: spec.Procedure == kladosv1connect.AppServiceGetClusterHealthProcedure,
@@ -110,7 +110,7 @@ func clusterInterceptor(app *services.AppService) connect.ServerInterceptor {
 // a context that is not loaded, CodePermissionDenied for a write on a
 // read-only cluster, and unavailableError's.
 func refusalError(err error) error {
-	if _, ok := errors.AsType[*connect.Error](err); !ok {
+	if _, uncertain := errors.AsType[*cluster.UncertainWriteError](err); !uncertain {
 		if unknown, ok := errors.AsType[*services.UnknownContextError](err); ok {
 			return connect.NewError(connect.CodeNotFound, unknown.Error()).WithCause(err)
 		}
@@ -125,23 +125,15 @@ func refusalError(err error) error {
 // message for the user, without what client-go and the services wrapped
 // around it, and says of a failed write that it may have taken effect.
 func unavailableError(err error) error {
-	uncertain, isUncertain := errors.AsType[*cluster.UncertainWriteError](err)
-	refusal, isRefusal := cluster.Unavailable(err)
-	if !isUncertain && !isRefusal {
+	refusal, ok := cluster.Unavailable(err)
+	if !ok {
 		return err
 	}
-	code, msg := connect.CodeUnavailable, ""
-	if isRefusal {
-		msg = refusal.Error()
-	} else if failed, ok := errors.AsType[*connect.Error](uncertain.Err); ok {
-		code, msg = failed.Code(), failed.Message()
-	} else {
-		code, msg = connect.CodeUnknown, uncertain.Err.Error()
-	}
-	if isUncertain {
+	msg := refusal.Error()
+	if uncertain, ok := errors.AsType[*cluster.UncertainWriteError](err); ok {
 		msg += "; " + uncertain.Note()
 	}
-	return connect.NewError(code, msg).WithCause(err)
+	return connect.NewError(connect.CodeUnavailable, msg).WithCause(err)
 }
 
 var errDetached = errors.New("the RPC was already answered")

@@ -344,7 +344,7 @@ Each must exist natively; the row that carries it is named.
 | File dialogs (kubeconfig, manifest, plugin; save logs and exports) | `server.Desktop`: portal, then GTK, then downloads folder | klados' portal client moved out of `cmd/`; go-gui's zenity/kdialog as fallback | D10, D12, D14, B07 |
 | Open a URL in the system browser | `Desktop.OpenURL` | Portal `OpenURI` or `xdg-open` | E09 |
 | Pop-out windows | `Desktop.OpenPanelWindow`, `?panel=` | go-gui multi-window (shell spike) | D04 |
-| Read-only per cluster | Server-side Connect interceptor | **Must move into the service layer** (section 3.2) | all writes |
+| Read-only per cluster | In the service layer, for both frontends (section 3.2) | The same check | all writes |
 | Context ids and twin display names | `clusterStore.label(id)` | The same Go functions (`Manager.DisplayName`) | E04 |
 | Desktop versus server capabilities | `GetCapabilities` | Always desktop | E04 |
 | Unsaved-edit guard on navigation | `confirmDiscardEdits` | Editor session dirty state plus a navigation hook | B05, D01 |
@@ -447,7 +447,8 @@ never hears a late result. A list keeps its context and kind for life
 (`SetQuery` changes namespaces, filter and sort), and answers `Window` and
 `Status` at once from memory. Reads run under `cluster.ReadsOnly`, which has
 the connection's gate refuse any write, on every cluster: a write that is not
-named as one never works. Writes (N2.1 on) get a function of their own.
+named as one never works. A write (N2.1 on) calls the service method, which
+names and guards itself.
 
 What this means for each piece:
 
@@ -481,6 +482,22 @@ Read in `internal/server/` [code]:
   interceptor. **The guard must move into the service layer before the native
   client can write** (task N2.1). Stage 1 is read-only by design so it can
   ship before that.
+
+  **As built in N2.1 and N2.2** (`internal/services/readonly.go` has the rule
+  and the exemptions): every service method that changes a cluster runs
+  through `AppService.Serve` by itself and gives the name of what it does, so
+  a frontend cannot skip the check, names nothing, and gets the same
+  `*services.ReadOnlyError`, `*cluster.UnavailableError` and "may still take
+  effect" as the web app. The interceptor has no check of its own any more: it
+  leaves the 31 writes to their services and serves the rest as reads. Bulk
+  actions go the same way, item by item. Two things go further than the plan:
+  the connection's gate refuses every write that was not named, on every
+  cluster, so that a service method that forgets the guard cannot work; and it
+  asks again before each write, so that read-only turned on in the middle
+  also stops a manifest of several objects, a clean-up, and a write that was
+  waiting for its cluster. The classification of service methods and the test
+  of every write through both paths are in
+  `internal/server/service_writes_test.go`.
 - Error shaping (`connect.NewError` with the message): not needed; the native
   client shows Go error text.
 - The per-launch token and loopback-only checks: not needed in process.
@@ -878,8 +895,8 @@ in the filter box. **The owner's go or no-go for the full port is here**
 
 | Task | What | Files | Depends on |
 |---|---|---|---|
-| N2.1 | Read-only guard into the service layer: one guard used by the Connect handlers and the native client for all 33 writes; a test that every write method refuses on a read-only cluster | `internal/services/readonly.go`, services, `internal/server/readonly.go` | 1 |
-| N2.2 | Same guard for bulk, plugin command and exec paths; the existing `TestReadOnly_EveryProcedureIsClassified` extended to service methods | `internal/services/`, `internal/server/` | N2.1 |
+| N2.1 | **Done** (3.2). Read-only guard into the service layer: one guard used by the Connect handlers and the native client for all 33 writes; a test that every write method refuses on a read-only cluster | `internal/services/readonly.go`, services, `internal/server/readonly.go` | 1 |
+| N2.2 | **Done** (3.2). Same guard for bulk, plugin command and exec paths; the existing `TestReadOnly_EveryProcedureIsClassified` extended to service methods | `internal/services/`, `internal/server/` | N2.1 |
 | N2.3 | List state port: anchored windows, scroll mapping, status chip, diagnostics counters (resorts, disturbed rows) | `internal/ui/list/` | 1 |
 | N2.4 | Column prefs: width, order, pin, hide, persistence per kind and cluster | `internal/ui/list/`, `internal/ui/state/` | N2.3 |
 | N2.5 | Widget: column resize, reorder, pinned columns, sticky header, horizontal scroll | `internal/native/widgets/list/` | N2.4 |
@@ -1126,7 +1143,7 @@ Ranked by how likely they are times how much they would cost.
 | 3 | **Coupling to the plugin UI plan.** Stage 4 waits on about 12 plugin UI tasks; the panel manager may be built Session-only | Ask now for an in-process panel API in T11; schedule stage 4 after T11, T16, T29 merge |
 | 4 | **IME** on Wayland is untested (no surrounding text) | The owner's 15-minute fcitx5 test before stage 2 |
 | 5 | **Untested platforms and hardware:** macOS (arm64 only), Windows, AMD and Intel GPUs, X11, fractional scale, mixed-scale monitors | N8.7 runs on each; ask for testers; the webview build stays the release until then |
-| 6 | **Read-only bypass** by an in-process client | N2.1 and N2.2 before any native write; stage 1 is read-only |
+| 6 | **Read-only bypass** by an in-process client | Closed by N2.1 and N2.2: the services guard themselves, and the gate refuses a write that nobody named (3.2). The client stays read-only as a whole until its first write ships |
 | 7 | **Two frontends grow apart** if serve keeps being developed | Decision 2 (1b) |
 | 8 | **Fonts**: no fontconfig, so missing glyphs or no text on systems without fonts in scanned directories | N8.5 |
 | 9 | **The native check harness** may not cope with dialogs, overlays and several windows in go-gui's test window | **Retired by N1.8**: it does (8.4, with what it cannot show) |

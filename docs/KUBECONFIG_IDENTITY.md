@@ -535,7 +535,7 @@ nothing about it.
   that name is read-only, whichever file it comes from:
   `AppService.ReadOnly(id) = own(id) || HeldReadOnly(name(id))`, where own
   is the context's entry with the global setting as default. Every guard
-  reads it (the server's interceptor over every protocol, bulk, plugins,
+  reads it (every service method that writes, bulk, plugins,
   exec, the volume browser), and `GetResolvedPrefs` returns it with
   `heldReadOnly` saying when the held entry is the reason, which the
   cluster settings page shows (below). A same-named cluster is
@@ -989,20 +989,27 @@ request is refused on the server while the cluster is read-only (its own
 setting, else the global one, or a held entry of its name that says
 read-only), whatever the UI shows or hides. One check,
 `AppService.CheckWritable(id, action)` over `AppService.ReadOnly(id)`, which
-the bulk actions, the plugin host, exec and the volume browser read too.
+the plugin host reads too. It sits in the services (stage 2 of
+`docs/NATIVE_PORT_PLAN.md`): each method that writes runs through
+`AppService.Serve` by itself and names what it does, so that a frontend in
+the same process cannot skip it. The rule and what is exempt from it are at
+the top of `internal/services/readonly.go`.
 The refusal is `CodePermissionDenied` with `<action> refused: cluster
 "<display name>" is read-only` (`services.ReadOnlyError`); the frontend
 shows that text in its toasts, the YAML editor's save toast and the
 terminal.
 
+- A write that nobody named goes to no cluster: the gate of the connection
+  refuses it (`cluster.WriteRefusedError`), read-only or not.
+- Every exported service method is a write, exempt, a read or local in
+  `internal/server/service_writes_test.go`;
+  `TestServiceMethods_EveryOneIsClassified` fails for a new one until it is.
 - Every RPC is classified in `internal/server/readonly.go`:
-  `clusterWrites` (procedure to action) or `readOnlySafe`.
-  `clusterInterceptor` refuses a write whose `context` names a read-only
-  cluster, after resolving it and before the handler runs. An RPC in
-  neither table counts as a write, and
-  `TestReadOnly_EveryProcedureIsClassified` fails until it is classified
-  (it also fails for a write without a `context` field that is not in
-  `writesCheckedByService`).
+  `clusterWrites` or `readOnlySafe`.
+  `clusterInterceptor` leaves a write to its service and serves every other
+  RPC with a `context` as a read, whose writes the gate refuses. An RPC in
+  neither table is served as a read, and
+  `TestReadOnly_EveryProcedureIsClassified` fails until it is classified.
 - Refused: resource create, update, YAML save (`UpdateResourceRaw`),
   delete and force delete, scale, restart, PVC expansion, rollout pause,
   resume and rollback, job deletes, cron job trigger, suspend and resume,
@@ -1010,7 +1017,7 @@ terminal.
   `UpdateResource`); namespace create and delete; drain, cordon and
   uncordon; exec; Helm rollback, uninstall, test, release-secret delete and
   test-pod cleanup (klados has no Helm install or upgrade); volume browser
-  start and replace (their context is in JSON: the service checks it) and
+  start and replace and
   orphan cleanup; `POST /bulk/{op}` (403, naming the cluster like every
   other refusal). A volume browser's
   orphan auto-cleanup lists the orphans instead on a read-only cluster.
@@ -1022,8 +1029,13 @@ terminal.
 - Turning read-only on stops work in progress (review R2). "On" means the
   effective setting, whatever turned it on: the cluster settings, the
   header's lock, or a kubeconfig reload, an older build's write or a
-  migration that made a held name's read-only setting guard the context. Each long operation reads `AppService.ReadOnly`
-  again as it goes, so nothing has to be told:
+  migration that made a held name's read-only setting guard the context. Nothing
+  has to be told: the gate asks `AppService.ReadOnly` again before every
+  write that a service or a plugin sends, also after the write waited for
+  its cluster. So these stop:
+  - Every operation of several requests, before its next write: a manifest of
+    several objects (the ones left are listed with the refusal), a clean-up
+    of orphaned volume browser pods or Helm test pods.
   - Shells (the terminal, UI plugins' `ctx.exec.open`, Wasm plugins'
     `exec.open`): `exec.Manager`'s guard (`AppService.execGuard`) is asked
     when the websocket attaches, before every input frame reaches the shell,
@@ -1057,8 +1069,8 @@ terminal.
   - Not stopped, on purpose: Helm rollback, uninstall and test (one Helm
     action each; stopping one between its steps would leave the release
     half-changed, and each was allowed when it started), rollout restart,
-    pause, resume and rollback and every other single request (nothing is
-    left to stop), klados's volume browser pod (klados's own; its shell
+    pause, resume and rollback and every other single request once it is
+    sent (nothing is left to stop), klados's volume browser pod (klados's own; its shell
     ends like any other, the pod stays until closed), saved and running
     port-forwards (exempt, above).
   Tests: `internal/exec/guard_test.go`, `TestBulk_ReadOnlyTurnedOnMidRunStopsBeforeTheNextItem`,
@@ -1070,6 +1082,9 @@ terminal.
 - Tests: `TestReadOnly_EveryProcedureIsClassified`,
   `TestReadOnly_EveryClusterWriteIsRefused` (each write by the read-only
   twin's id, the writable twin's not refused, the global setting),
+  `TestReadOnly_EveryServiceWriteIsRefusedOnBothPaths` (in process and by
+  RPC, against an API that must see no write),
+  `TestReadOnly_TurnedOnMidwayStopsTheOperation`,
   `TestReadOnly_VolumeBrowserSpawnIsRefused`,
   `TestReadOnly_HeldNameRefusesWritesByID`,
   `TestVolumeBrowserService_ReadOnlyCluster`, and the browser check "a

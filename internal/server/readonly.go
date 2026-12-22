@@ -2,68 +2,52 @@ package server
 
 import "github.com/Vilsol/klados/gen/klados/v1/kladosv1connect"
 
-// The read-only guard on the server (docs/KUBECONFIG_IDENTITY.md, "Read-only
-// on the server"). Every RPC is classified here: clusterWrites change a
-// cluster and are refused on a read-only one, readOnlySafe do not.
-// clusterInterceptor refuses a write whose request names a read-only
-// context in its "context" field, before the handler runs; an RPC in
-// neither table is treated as a write, and TestReadOnly_EveryProcedureIsClassified
-// fails until it is classified. A write whose context travels elsewhere
-// (writesCheckedByService) is checked by its service with the same
-// AppService.CheckWritable.
+// Every RPC is classified here, and TestReadOnly_EveryProcedureIsClassified
+// fails until it is. The read-only check itself is the services'
+// (services/readonly.go), for every frontend alike: the service method of a
+// cluster write is refused on a read-only cluster by itself. What the server
+// needs to know is which RPCs those are, because clusterInterceptor serves all
+// others as reads, under which the gate of the connection refuses writes. So
+// one that is missing here, or whose service forgot the check, changes no
+// cluster.
 
-// clusterWrites maps each RPC that changes a cluster to what it does, for
-// the refusal: "<action> refused: cluster \"<display name>\" is read-only".
-var clusterWrites = map[string]string{
-	kladosv1connect.ResourceServiceDeleteResourceProcedure:       "deleting a resource",
-	kladosv1connect.ResourceServiceForceDeleteResourceProcedure:  "force-deleting a resource",
-	kladosv1connect.ResourceServiceCreateResourceProcedure:       "creating a resource",
-	kladosv1connect.ResourceServiceUpdateResourceProcedure:       "updating a resource",
-	kladosv1connect.ResourceServiceUpdateResourceRawProcedure:    "saving YAML",
-	kladosv1connect.ResourceServiceScaleResourceProcedure:        "scaling",
-	kladosv1connect.ResourceServiceExpandPVCProcedure:            "expanding a volume claim",
-	kladosv1connect.ResourceServiceRestartResourceProcedure:      "restarting",
-	kladosv1connect.ResourceServicePauseRolloutProcedure:         "pausing a rollout",
-	kladosv1connect.ResourceServiceResumeRolloutProcedure:        "resuming a rollout",
-	kladosv1connect.ResourceServiceRollbackToRevisionProcedure:   "rolling back",
-	kladosv1connect.ResourceServiceDeleteJobCascadeProcedure:     "deleting a job",
-	kladosv1connect.ResourceServiceDeleteJobOrphanProcedure:      "deleting a job",
-	kladosv1connect.ResourceServiceTriggerCronJobProcedure:       "triggering a cron job",
-	kladosv1connect.ResourceServiceSuspendCronJobProcedure:       "suspending a cron job",
-	kladosv1connect.ResourceServiceResumeCronJobProcedure:        "resuming a cron job",
-	kladosv1connect.ResourceServiceApplyManifestProcedure:        "applying a manifest",
-	kladosv1connect.ClusterServiceCreateNamespaceProcedure:       "creating a namespace",
-	kladosv1connect.ClusterServiceDeleteNamespaceProcedure:       "deleting a namespace",
-	kladosv1connect.DrainServiceStartDrainProcedure:              "draining a node",
-	kladosv1connect.DrainServiceCordonNodeProcedure:              "cordoning a node",
-	kladosv1connect.DrainServiceUncordonNodeProcedure:            "uncordoning a node",
-	kladosv1connect.ExecServiceOpenExecSessionProcedure:          "opening a shell",
-	kladosv1connect.HelmServiceRollbackProcedure:                 "rolling back a Helm release",
-	kladosv1connect.HelmServiceUninstallProcedure:                "uninstalling a Helm release",
-	kladosv1connect.HelmServiceTestProcedure:                     "running Helm tests",
-	kladosv1connect.HelmServiceForceDeleteReleaseSecretProcedure: "deleting a Helm release secret",
-	kladosv1connect.HelmServiceCleanupTestPodsProcedure:          "deleting Helm test pods",
-	kladosv1connect.PluginServiceRunActionProcedure:              "running a plugin's action",
-	kladosv1connect.VolumeBrowserServiceSpawnProcedure:           "starting a volume browser",
-	kladosv1connect.VolumeBrowserServiceReplaceProcedure:         "starting a volume browser",
-	kladosv1connect.VolumeBrowserServiceCleanupOrphansProcedure:  "deleting orphaned volume browser pods",
+// clusterWrites are the RPCs that change a cluster.
+var clusterWrites = map[string]bool{
+	kladosv1connect.ResourceServiceDeleteResourceProcedure:       true,
+	kladosv1connect.ResourceServiceForceDeleteResourceProcedure:  true,
+	kladosv1connect.ResourceServiceCreateResourceProcedure:       true,
+	kladosv1connect.ResourceServiceUpdateResourceProcedure:       true,
+	kladosv1connect.ResourceServiceUpdateResourceRawProcedure:    true,
+	kladosv1connect.ResourceServiceScaleResourceProcedure:        true,
+	kladosv1connect.ResourceServiceExpandPVCProcedure:            true,
+	kladosv1connect.ResourceServiceRestartResourceProcedure:      true,
+	kladosv1connect.ResourceServicePauseRolloutProcedure:         true,
+	kladosv1connect.ResourceServiceResumeRolloutProcedure:        true,
+	kladosv1connect.ResourceServiceRollbackToRevisionProcedure:   true,
+	kladosv1connect.ResourceServiceDeleteJobCascadeProcedure:     true,
+	kladosv1connect.ResourceServiceDeleteJobOrphanProcedure:      true,
+	kladosv1connect.ResourceServiceTriggerCronJobProcedure:       true,
+	kladosv1connect.ResourceServiceSuspendCronJobProcedure:       true,
+	kladosv1connect.ResourceServiceResumeCronJobProcedure:        true,
+	kladosv1connect.ResourceServiceApplyManifestProcedure:        true,
+	kladosv1connect.ClusterServiceCreateNamespaceProcedure:       true,
+	kladosv1connect.ClusterServiceDeleteNamespaceProcedure:       true,
+	kladosv1connect.DrainServiceStartDrainProcedure:              true,
+	kladosv1connect.DrainServiceCordonNodeProcedure:              true,
+	kladosv1connect.DrainServiceUncordonNodeProcedure:            true,
+	kladosv1connect.ExecServiceOpenExecSessionProcedure:          true,
+	kladosv1connect.HelmServiceRollbackProcedure:                 true,
+	kladosv1connect.HelmServiceUninstallProcedure:                true,
+	kladosv1connect.HelmServiceTestProcedure:                     true,
+	kladosv1connect.HelmServiceForceDeleteReleaseSecretProcedure: true,
+	kladosv1connect.HelmServiceCleanupTestPodsProcedure:          true,
+	kladosv1connect.VolumeBrowserServiceSpawnProcedure:           true,
+	kladosv1connect.VolumeBrowserServiceReplaceProcedure:         true,
+	kladosv1connect.VolumeBrowserServiceCleanupOrphansProcedure:  true,
 }
 
-// writesCheckedByService carry their context inside a payload. The volume
-// browser service checks it (VolumeBrowserService.Spawn, Replace), and
-// PluginService.RunAction, which only knows whether an action writes once it
-// has evaluated it.
-var writesCheckedByService = map[string]bool{
-	kladosv1connect.PluginServiceRunActionProcedure:      true,
-	kladosv1connect.VolumeBrowserServiceSpawnProcedure:   true,
-	kladosv1connect.VolumeBrowserServiceReplaceProcedure: true,
-}
-
-// readOnlySafe change no cluster: reads, klados's own settings and state,
-// and these, allowed on a read-only cluster on purpose: a port-forward (a
-// tunnel to a pod; it changes no object), a plugin command (the plugin host
-// refuses each of its writes), stopping klados's own volume browser pod, and
-// cancelling a drain.
+// readOnlySafe change no cluster: reads, klados's own settings and state, and
+// what services/readonly.go lists as allowed on a read-only cluster.
 var readOnlySafe = map[string]bool{
 	kladosv1connect.AppServiceGetSessionProcedure:                     true,
 	kladosv1connect.AppServiceSaveUIStateProcedure:                    true,
@@ -146,6 +130,7 @@ var readOnlySafe = map[string]bool{
 	kladosv1connect.MetricsServiceSetPrometheusEndpointProcedure:      true,
 	kladosv1connect.MetricsServiceRedetectSourcesProcedure:            true,
 	kladosv1connect.PluginServiceInvokeCommandProcedure:               true,
+	kladosv1connect.PluginServiceRunActionProcedure:                   true,
 	kladosv1connect.PluginServiceReloadPluginManualProcedure:          true,
 	kladosv1connect.PluginServiceEnablePluginProcedure:                true,
 	kladosv1connect.PluginServiceDisablePluginProcedure:               true,
@@ -198,16 +183,4 @@ var readOnlySafe = map[string]bool{
 	kladosv1connect.VolumeBrowserServiceTriggerOrphanScanProcedure:    true,
 	kladosv1connect.WindowServiceOpenPanelWindowProcedure:             true,
 	kladosv1connect.WindowServiceClosePanelWindowProcedure:            true,
-}
-
-// writeAction is what procedure does to a cluster, "" for a safe one. An
-// unclassified procedure counts as a write, named by its procedure.
-func writeAction(procedure string) string {
-	if action, ok := clusterWrites[procedure]; ok {
-		return action
-	}
-	if readOnlySafe[procedure] {
-		return ""
-	}
-	return procedure
 }
