@@ -129,6 +129,18 @@ export function PreviewAction(request) {
 }
 
 /**
+ * The whole of a text that a panel's model has the beginning of: a code block's
+ * with `size`, by its key `k`. Rejects when the state `panel` names is not known
+ * any more; ask with the revision that is shown by then.
+ * @param {Parameters<typeof RunAction>[0]["panel"]} panel
+ * @param {string} key
+ * @returns {Promise<string>}
+ */
+export function PanelText(panel, key) {
+    return plugin.panelText({ panel, key }).then((r) => r.text);
+}
+
+/**
  * A plugin's newest 100 actions that changed a cluster, or were to, the newest first.
  * @returns {Promise<RecentAction[]>}
  */
