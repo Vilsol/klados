@@ -6,8 +6,11 @@
 package uitest
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,9 +21,11 @@ import (
 
 	"github.com/MarvinJWendt/testza"
 	"github.com/adrg/xdg"
+	corev1 "k8s.io/api/core/v1"
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/cluster/clustertest"
+	"github.com/Vilsol/klados/internal/fakecluster/podlogs"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/ui/boot"
 )
@@ -78,6 +83,7 @@ type Cluster struct {
 	Name string
 	ID   cluster.ContextID
 	API  *synthetic.Cluster
+	Logs *podlogs.Logs
 	Net  *clustertest.Outage
 
 	mu   sync.Mutex
@@ -149,7 +155,30 @@ func (c *Cluster) serve(next http.Handler) http.Handler {
 func (c *Cluster) Wrap(wrap func(api http.Handler) http.Handler) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.wrap = wrap(c.API.Handler())
+	c.wrap = wrap(c.handler())
+}
+
+func (c *Cluster) handler() http.Handler { return c.Logs.Handler(c.API.Handler()) }
+
+// Pod names the i-th pod, and SetPod changes it as a kubelet would.
+func (c *Cluster) Pod(i int) (namespace, name string) {
+	return c.API.Namespace(synthetic.GVRPods, i), c.API.Name(synthetic.GVRPods, i)
+}
+
+func (c *Cluster) SetPod(t testing.TB, i int, change func(*corev1.Pod)) {
+	t.Helper()
+	namespace, name := c.Pod(i)
+	url := "/api/v1/namespaces/" + namespace + "/pods/" + name
+	got := httptest.NewRecorder()
+	c.API.Handler().ServeHTTP(got, httptest.NewRequest(http.MethodGet, url, nil))
+	var pod corev1.Pod
+	testza.AssertNoError(t, json.Unmarshal(got.Body.Bytes(), &pod))
+	change(&pod)
+	body, err := json.Marshal(pod)
+	testza.AssertNoError(t, err)
+	put := httptest.NewRecorder()
+	c.API.Handler().ServeHTTP(put, httptest.NewRequest(http.MethodPut, url, bytes.NewReader(body)))
+	testza.AssertEqual(t, http.StatusOK, put.Code, put.Body.String())
 }
 
 // Machine is a user's machine: directories of its own, a kubeconfig, the
@@ -171,8 +200,8 @@ func New(t testing.TB, clusters map[string]synthetic.Config) *Machine {
 		if cfg.History == 0 {
 			cfg.History = 1024
 		}
-		c := &Cluster{Name: name, API: synthetic.New(cfg)}
-		c.Net = clustertest.Serve(t, c.serve(c.API.Handler()))
+		c := &Cluster{Name: name, API: synthetic.New(cfg), Logs: podlogs.New()}
+		c.Net = clustertest.Serve(t, c.serve(c.handler()))
 		m.Clusters[name] = c
 	}
 	for _, k := range []string{"CONFIG", "STATE", "DATA", "CACHE"} {

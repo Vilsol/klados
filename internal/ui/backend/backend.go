@@ -53,6 +53,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
+	"github.com/Vilsol/klados/internal/logs"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/resource"
 	"github.com/Vilsol/klados/internal/services"
@@ -109,6 +110,18 @@ type Backend interface {
 	// YAML, or why not, once. managedFields says whether to keep
 	// metadata.managedFields.
 	ReadYAML(ctx context.Context, ref realtime.ObjectRef, managedFields bool, fn func(YAML, error))
+
+	// ReadLog reads the lines of a container's log before a place in it
+	// (logs.Streamer.ReadPage), and gives them, or why not, once.
+	ReadLog(ctx context.Context, pod logs.Pod, page logs.PageOptions, fn func(logs.Page, error))
+	// FollowLog gives what a container writes: all of it, or, after a mark,
+	// what comes behind that. fn gets every line, and the next ones only once
+	// it has taken those: what nobody takes waits in the container's log. ended
+	// runs once, when no more lines come: with nil at the end of the log, which
+	// is also what a container that was restarted has, or why not. A cluster
+	// that goes down ends it with a *cluster.UnavailableError, or, if its
+	// connection broke before that was known, with what that says.
+	FollowLog(ctx context.Context, pod logs.Pod, container string, after *logs.Mark, fn func(logs.Batch), ended func(error))
 
 	// AllowsWrites says whether the client was started to change clusters at
 	// all; without it every cluster is ReadOnly. ReadOnly says whether this one
