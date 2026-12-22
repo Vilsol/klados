@@ -340,3 +340,21 @@ func TestSensitiveInputIsNotKept(t *testing.T) {
 		}
 	})
 }
+
+// Another object under the name is the same form for the user, with what they
+// typed; so is one that changes while they type.
+func TestInputOutlivesTheObject(t *testing.T) {
+	scene(t, map[string]string{"t": "blocks:\n" + refTab + echoForm}, func(t *testing.T, w *world) {
+		w.put(pod("web"), "u1", phase("Running"))
+		win := w.open(tab("t", "web"))
+		win.input(1, typed("mine"))
+		testza.AssertEqual(t, "live 1: mine", win.echo())
+		w.set(pod("web"), nil, realtime.StateLive, "")
+		time.Sleep(Interval)
+		testza.AssertEqual(t, "error 1: mine", win.echo())
+		w.put(pod("web"), "u2", phase("Pending"))
+		time.Sleep(Interval)
+		testza.AssertEqual(t, "live 1: mine", win.echo())
+		testza.AssertEqual(t, "u2", win.Current().TargetUID)
+	})
+}
