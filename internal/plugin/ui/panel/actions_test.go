@@ -98,6 +98,12 @@ func TestNowIsTheNewest(t *testing.T) {
 		synctest.Wait()
 		now, _ = shown.Live.Now()
 		testza.AssertEqual(t, "3", at(now))
+		for range 3 {
+			synctest.Wait()
+			_, ok = shown.Live.Now()
+			testza.AssertTrue(t, ok)
+		}
+		testza.AssertEqual(t, time.Duration(0), time.Since(start))
 		testza.AssertEqual(t, "1", at(shown.Then), "what was given does not change")
 
 		// Refresh evaluates again, and the same model is no new state.
