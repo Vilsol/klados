@@ -8,7 +8,7 @@ export interface ToastAction {
 export interface Toast {
   id: string
   message: string
-  type: 'info' | 'success' | 'error'
+  type: 'info' | 'success' | 'warning' | 'error'
   details?: string
   actions?: ToastAction[]
 }
@@ -16,10 +16,11 @@ export interface Toast {
 class NotificationStore {
   notifications = $state<Toast[]>([])
 
-  push(message: string, type: Toast['type'] = 'info', opts?: Pick<Toast, 'details' | 'actions'>): string {
+  push(message: string, type: Toast['type'] = 'info', opts?: Pick<Toast, 'details' | 'actions'> & { duration?: number }): string {
+    const { duration = 5000, ...rest } = opts ?? {}
     const id = crypto.randomUUID()
-    this.notifications = [...this.notifications, { id, message, type, ...opts }]
-    setTimeout(() => this.dismiss(id), 5000)
+    this.notifications = [...this.notifications, { id, message, type, ...rest }]
+    setTimeout(() => this.dismiss(id), duration)
     return id
   }
 

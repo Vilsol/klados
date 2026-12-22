@@ -21,5 +21,18 @@
       ]}
     ]}
   ]},
-  {"role":"missing","missing":"table"}
+  {"role":"searchbox","name":"Search Table"},
+  {"role":"grid","name":"Table","busy":true,"children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"ascending","children":[
+        {"role":"button","name":"Name"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Readiness"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Taints"}
+      ]}
+    ]}
+  ]}
 ]

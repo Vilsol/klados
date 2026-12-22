@@ -6,4 +6,4 @@
   let {value}: {value: ValueQuantity} = $props();
 </script>
 
-<span class="tabular-nums {TONE_TEXT[value.tone ?? '']}" title={value.tooltip ?? (value.of ? `${value.raw} / ${value.of}` : value.raw)}>{value.text ?? value.raw}</span>
+<span dir="auto" class="tabular-nums {TONE_TEXT[value.tone ?? '']}" title={value.tooltip ?? (value.of ? `${value.raw} / ${value.of}` : value.raw)}>{value.text ?? value.raw}</span>

@@ -1,0 +1,59 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "steps",
+  "label": "Steps",
+  "blocks": [
+    {
+      "t": "steps",
+      "k": "0",
+      "orientation": "horizontal",
+      "steps": [
+        {
+          "label": "Pre-sync",
+          "detail": "2 hooks ran",
+          "state": "done"
+        },
+        {
+          "label": "Migrate the database",
+          "state": "skipped"
+        },
+        {
+          "label": "Sync",
+          "detail": "14 of 20 resources",
+          "state": "current"
+        },
+        {
+          "label": "Post-sync",
+          "state": "pending"
+        }
+      ]
+    },
+    {
+      "t": "steps",
+      "k": "1",
+      "orientation": "vertical",
+      "steps": [
+        {
+          "label": "Weight 20%",
+          "state": "done"
+        },
+        {
+          "label": "Analysis",
+          "detail": "error-rate is 7%, the limit is 5%",
+          "state": "failed"
+        },
+        {
+          "label": "Weight 100%",
+          "state": "pending"
+        }
+      ]
+    },
+    {
+      "t": "steps",
+      "k": "2",
+      "orientation": "horizontal",
+      "steps": []
+    }
+  ]
+}

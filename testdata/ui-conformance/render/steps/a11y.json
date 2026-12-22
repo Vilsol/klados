@@ -1,0 +1,38 @@
+[
+  {"role":"list","children":[
+    {"role":"listitem","children":[
+      {"role":"img","name":"Done"},
+      "Pre-sync",
+      "2 hooks ran"
+    ]},
+    {"role":"listitem","children":[
+      {"role":"img","name":"Skipped"},
+      "Migrate the database"
+    ]},
+    {"role":"listitem","current":true,"children":[
+      {"role":"img","name":"In progress"},
+      "Sync",
+      "14 of 20 resources"
+    ]},
+    {"role":"listitem","children":[
+      {"role":"img","name":"Not started"},
+      "Post-sync"
+    ]}
+  ]},
+  {"role":"list","children":[
+    {"role":"listitem","children":[
+      {"role":"img","name":"Done"},
+      "Weight 20%"
+    ]},
+    {"role":"listitem","current":true,"children":[
+      {"role":"img","name":"Failed"},
+      "Analysis",
+      "error-rate is 7%, the limit is 5%"
+    ]},
+    {"role":"listitem","children":[
+      {"role":"img","name":"Not started"},
+      "Weight 100%"
+    ]}
+  ]},
+  "No steps"
+]

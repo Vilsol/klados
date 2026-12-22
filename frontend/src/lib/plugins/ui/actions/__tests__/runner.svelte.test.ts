@@ -1,0 +1,232 @@
+import {beforeEach, describe, expect, it, vi} from "vitest";
+import {notificationStore} from "$lib/stores/notification.svelte";
+import type {Action} from "../../model";
+import type {ActionAnswer, ActionRequest} from "../host";
+import {ActionRunner} from "../runner.svelte";
+
+const patch = (over: Partial<Action> = {}): Action => ({t: "action", k: "0:sync", id: "sync", label: "Sync", kind: "patch", mutates: true, ...over});
+const question = {id: "q1", facts: {plugin: "flux-ui", cluster: "prod", effect: "Changes the object."}, label: "Sync", title: "Sync apps?"};
+
+/** A host whose answers the test gives one by one. */
+function setup() {
+  const requests: ActionRequest[] = [];
+  const answers: {ok: (a: ActionAnswer) => void; fail: (e: Error) => void}[] = [];
+  let revision = 5n;
+  const on = {
+    onaction: vi.fn(),
+    oncopy: vi.fn(),
+    actionHost: {
+      shown: () => ({pluginName: "flux-ui", slot: "detailTab", templateId: "t", context: "k1", revision, targetUid: "u1"}),
+      run: (r: ActionRequest) => {
+        requests.push(r);
+        return new Promise<ActionAnswer>((ok, fail) => answers.push({ok, fail}));
+      },
+    },
+  };
+  return {
+    requests,
+    on,
+    runner: new ActionRunner(() => on),
+    update: () => {
+      revision++;
+    },
+    answer: async (a: ActionAnswer | Error) => {
+      const next = answers.shift();
+      if (a instanceof Error) {
+        next?.fail(a);
+      } else {
+        next?.ok(a);
+      }
+      await settle();
+    },
+  };
+}
+const settle = async () => {
+  for (let i = 0; i < 20; i++) {
+    await Promise.resolve();
+  }
+};
+const toasts = () => notificationStore.notifications.map((n) => [n.type, n.message]);
+
+beforeEach(() => {
+  notificationStore.notifications = [];
+  vi.useFakeTimers();
+  return () => vi.useRealTimers();
+});
+
+describe("ActionRunner", () => {
+  it("sends what was clicked in which state, once while it runs", async () => {
+    const {runner, requests, answer, update} = setup();
+    runner.run(patch());
+    runner.run(patch());
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({action: "0:sync", panel: {revision: 5n, targetUid: "u1"}});
+    expect(requests[0].agreed).toBeUndefined();
+    expect(runner.running(patch())).toBe(true);
+    await answer({status: "ok"});
+    expect(runner.running(patch())).toBe(false);
+    expect(toasts()).toEqual([["success", "Sync: done"]]);
+    update();
+    runner.run(patch());
+    expect(requests[1].panel.revision).toBe(6n);
+    expect(requests[1].invocation).not.toBe(requests[0].invocation);
+  });
+
+  it("runs the same action of two rows side by side", () => {
+    const {runner, requests} = setup();
+    const row = (uid: string) => ({row: {name: uid, uid, version: 1n}});
+    runner.run(patch(), row("a"));
+    runner.run(patch(), row("b"));
+    runner.run(patch(), row("a"));
+    expect(requests.map((r) => r.row?.uid)).toEqual(["a", "b"]);
+    expect(runner.running(patch(), row("b"))).toBe(true);
+    expect(runner.running(patch(), row("c"))).toBe(false);
+  });
+
+  it("runs nothing that is off, unsafe or without a state on screen", async () => {
+    const {runner, requests, on} = setup();
+    await runner.run(patch({disabled: true}));
+    await runner.run(patch({kind: "external", url: "javascript:alert(1)"}));
+    on.actionHost.shown = () => undefined as never;
+    await runner.run(patch());
+    expect(requests).toHaveLength(0);
+    expect(on.onaction).not.toHaveBeenCalled();
+    expect(runner.running(patch())).toBe(false);
+  });
+
+  it("opens and copies what the model holds without the server", async () => {
+    const {runner, requests, on} = setup();
+    const open = patch({kind: "open", ref: {name: "web"}, mutates: false});
+    await runner.run(open);
+    expect(on.onaction).toHaveBeenCalledWith(open);
+    await runner.run(patch({kind: "copy", text: "abc"}));
+    expect(on.oncopy).toHaveBeenCalledWith("abc");
+    expect(toasts()).toEqual([["success", "Copied"]]);
+    expect(requests).toHaveLength(0);
+  });
+
+  it("does what the server says when the model does not hold it", async () => {
+    const {runner, requests, answer, on} = setup();
+    runner.run(patch({kind: "navigate"}), {row: {name: "a", uid: "a", version: 1n}});
+    expect(requests).toHaveLength(1);
+    await answer({status: "ok", perform: {kind: "navigate", navigate: {to: "events"}}});
+    expect(on.onaction.mock.calls[0][0]).toMatchObject({kind: "navigate", navigate: {to: "events"}});
+    expect(toasts()).toEqual([]);
+  });
+
+  it("does not follow the server to an unsafe address", async () => {
+    const {runner, answer, on} = setup();
+    runner.run(patch({kind: "external"}));
+    await answer({status: "ok", perform: {kind: "external", url: "file:///etc/passwd"}});
+    expect(on.onaction).not.toHaveBeenCalled();
+  });
+
+  it("asks what the server asks, not what the model says, and sends the same click again", async () => {
+    const {runner, requests, answer, update} = setup();
+    runner.run(patch({confirm: {title: "From the model"}}));
+    expect(runner.asking).toBeUndefined();
+    await answer({status: "confirm", question});
+    expect(runner.asking?.question.title).toBe("Sync apps?");
+    update();
+    runner.answer("");
+    await settle();
+    expect(requests).toEqual([requests[0], {...requests[0], agreed: {question: "q1", typed: ""}}]);
+    expect(runner.asking).toBeUndefined();
+    await answer({status: "ok", success: {toast: "Synced"}});
+    expect(toasts()).toEqual([["success", "Synced"]]);
+  });
+
+  it("does nothing when the user says no", async () => {
+    const {runner, requests, answer} = setup();
+    runner.run(patch());
+    await answer({status: "confirm", question});
+    runner.answer(undefined);
+    await settle();
+    expect(requests).toHaveLength(1);
+    expect(runner.running(patch())).toBe(false);
+    expect(toasts()).toEqual([]);
+  });
+
+  it("asks again when what was typed did not match, and never answers a new question with an old yes", async () => {
+    const {runner, requests, answer} = setup();
+    runner.run(patch());
+    await answer({status: "confirm", question});
+    runner.answer("ap");
+    await settle();
+    await answer({status: "refused", refusal: "typed", message: "That is not its name"});
+    expect(runner.asking).toEqual({question, problem: "That is not its name"});
+    runner.answer("apps");
+    await settle();
+    await answer({status: "confirm", question: {...question, id: "q2", title: "Sync 4 apps?"}});
+    expect(runner.asking).toEqual({question: {...question, id: "q2", title: "Sync 4 apps?"}, problem: undefined});
+    expect(requests).toHaveLength(3);
+    runner.answer("apps");
+    await settle();
+    expect(requests.map((r) => r.agreed)).toEqual([undefined, {question: "q1", typed: "ap"}, {question: "q1", typed: "apps"}, {question: "q2", typed: "apps"}]);
+  });
+
+  it("does not take a question without content for a yes", async () => {
+    const {runner, requests, answer} = setup();
+    runner.run(patch());
+    await answer({status: "confirm"});
+    expect(requests).toHaveLength(1);
+    expect(toasts()).toEqual([["warning", "Sync: the question about it cannot be shown. Nothing was done."]]);
+  });
+
+  it("asks one question at a time", async () => {
+    const {runner, answer} = setup();
+    runner.run(patch(), {row: {name: "a", uid: "a", version: 1n}});
+    runner.run(patch(), {row: {name: "b", uid: "b", version: 1n}});
+    await answer({status: "confirm", question: {...question, title: "a?"}});
+    await answer({status: "confirm", question: {...question, title: "b?"}});
+    expect(runner.asking?.question.title).toBe("a?");
+    runner.answer(undefined);
+    expect(runner.asking?.question.title).toBe("b?");
+  });
+
+  it("says how it ended", async () => {
+    const {runner, answer} = setup();
+    for (const a of [
+      {status: "refused", refusal: "readOnly", message: "Read-only mode is on for prod"},
+      {status: "error", message: "field is immutable"},
+      {status: "sent"},
+      {status: "uncertain", message: "the patch was interrupted"},
+    ] as ActionAnswer[]) {
+      runner.run(patch());
+      await answer(a);
+    }
+    expect(toasts()).toEqual([
+      ["warning", "Sync: Read-only mode is on for prod"],
+      ["error", "Sync: field is immutable"],
+      ["info", "Sync: sent. The plugin does not say how it ends."],
+      ["warning", "Sync may have taken effect"],
+    ]);
+  });
+
+  it("sends an unanswered click again, then says that it may have taken effect", async () => {
+    const {runner, requests, answer} = setup();
+    runner.run(patch());
+    for (const wait of [1000, 3000, 0]) {
+      await answer(new Error("connection lost"));
+      await vi.advanceTimersByTimeAsync(wait);
+    }
+    expect(requests).toEqual([requests[0], requests[0], requests[0]]);
+    expect(toasts()).toEqual([["warning", "Sync may have taken effect"]]);
+    notificationStore.notifications[0].actions?.[0].onClick();
+    expect(requests[3]).toEqual(requests[0]);
+    await answer({status: "ok"});
+    expect(toasts().at(-1)).toEqual(["success", "Sync: done"]);
+  });
+
+  it("says after 15 seconds that it still runs, but not while the user is asked", async () => {
+    const {runner, requests, answer} = setup();
+    runner.run(patch());
+    await answer({status: "confirm", question});
+    vi.advanceTimersByTime(60_000);
+    expect(toasts()).toEqual([]);
+    runner.answer("");
+    await settle();
+    vi.advanceTimersByTime(15_000);
+    expect(toasts()).toEqual([["info", `Sync is still running (${requests[0].invocation})`]]);
+  });
+});

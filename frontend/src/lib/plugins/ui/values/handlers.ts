@@ -8,8 +8,8 @@ import type {Action, Ref, ValueSecret} from "../model";
 export interface ValueHandlers {
   /** The value's onClick (open, navigate, external, copy, dialog, openPanel). */
   onaction?: (action: Action) => void;
-  /** Copy text to the clipboard. */
-  oncopy?: (text: string) => void;
+  /** Copy text to the clipboard; rejects when it could not. */
+  oncopy?: (text: string) => void | Promise<void>;
   /** Open an object: the drawer, or the page when the event asks for it. */
   onopen?: (ref: Ref, event: MouseEvent) => void;
   /** Open an http(s) URL outside the app. */

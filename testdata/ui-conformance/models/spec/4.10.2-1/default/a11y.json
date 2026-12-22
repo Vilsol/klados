@@ -1,3 +1,4 @@
 [
-  {"role":"missing","missing":"actions"}
+  {"role":"button","name":"Suspend"},
+  {"role":"button","name":"Reconcile now"}
 ]

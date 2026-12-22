@@ -1,0 +1,125 @@
+[
+  "Pods (340)",
+  {"role":"searchbox","name":"Search Pods (340)"},
+  {"role":"button","name":"Columns","expanded":false},
+  {"role":"grid","name":"Pods (340)","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","children":[
+        {"role":"checkbox","name":"Select all rows","checked":false}
+      ]},
+      {"role":"columnheader","children":[
+        "Details"
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Name"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Phase"}
+      ]},
+      {"role":"columnheader","sort":"descending","children":[
+        {"role":"button","name":"Restarts"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Memory"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Age"}
+      ]},
+      {"role":"columnheader","children":[
+        "Actions"
+      ]}
+    ]},
+    {"role":"row","selected":false,"children":[
+      {"role":"gridcell","children":[
+        {"role":"checkbox","name":"Select an-extraordinarily-long-pod-name-that-a-controller-made-up-7d9c5b6f8-x2x4z","checked":false}
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"button","name":"Details of an-extraordinarily-long-pod-name-that-a-controller-made-up-7d9c5b6f8-x2x4z","expanded":false}
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"link","name":"an-extraordinarily-long-pod-name-that-a-controller-made-up-7d9c5b6f8-x2x4z","description":"Pod"}
+      ]},
+      {"role":"gridcell","children":[
+        "CrashLoopBackOff"
+      ]},
+      {"role":"gridcell","children":[
+        "14"
+      ]},
+      {"role":"gridcell","children":[
+        "1.4 GiB"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"time","at":"2026-12-20T11:55:00Z"}
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"button","name":"Restart","description":"Read-only mode is on for prod","disabled":true}
+      ]}
+    ]},
+    {"role":"row","selected":false,"children":[
+      {"role":"gridcell","children":[
+        {"role":"checkbox","name":"Select checkout-6d5f","checked":false}
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"button","name":"Details of checkout-6d5f","expanded":true}
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"link","name":"checkout-6d5f","description":"Pod"}
+      ]},
+      {"role":"gridcell","children":[
+        "Running"
+      ]},
+      {"role":"gridcell","children":[
+        "0"
+      ]},
+      {"role":"gridcell","children":[
+        "120 MiB"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"time","at":"2026-12-20T09:00:00Z"}
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"button","name":"Restart"},
+        {"role":"button","name":"Logs"},
+        {"role":"button","name":"More actions for checkout-6d5f","expanded":false}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        {"role":"field","name":"Image","children":[
+          "shop/checkout:1.4"
+        ]},
+        {"role":"field","name":"IP","children":[
+          "10.0.3.7"
+        ]}
+      ]}
+    ]},
+    {"role":"row","selected":false,"children":[
+      {"role":"gridcell","children":[
+        {"role":"checkbox","name":"Select row 3","checked":false}
+      ]},
+      {"role":"gridcell"},
+      {"role":"gridcell","children":[
+        {"role":"img","name":"Loading","busy":true}
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"img","name":"Error","description":"ui/tab.yaml:12:9: no such key: phase"}
+      ]},
+      {"role":"gridcell","children":[
+        "—"
+      ]},
+      {"role":"gridcell","children":[
+        "Not available: plugin scorer is disabled"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"time","at":"2026-12-18T12:00:00Z"}
+      ]},
+      {"role":"gridcell"}
+    ]}
+  ]},
+  "337 more not shown. Sorting and search see only the 3 rows here.",
+  "Counted by the plugin a minute ago",
+  "Backups",
+  "No backup yet",
+  "Velero makes one every night.",
+  {"role":"button","name":"Back up now"}
+]

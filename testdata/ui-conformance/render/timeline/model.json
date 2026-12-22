@@ -1,0 +1,47 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "timeline",
+  "label": "Timeline",
+  "blocks": [
+    {
+      "t": "timeline",
+      "k": "0",
+      "order": "desc",
+      "more": 3,
+      "items": [
+        {
+          "k": "7",
+          "time": "2026-12-20T11:40:00Z",
+          "title": "Upgrade to 1.8.2 failed",
+          "body": "Timed out waiting for the condition\nThe release was rolled back.",
+          "tone": "error",
+          "icon": "circle-x"
+        },
+        {
+          "k": "6",
+          "time": "2026-12-19T12:00:00Z",
+          "title": "checkout-1.8.1",
+          "tone": "ok",
+          "ref": {
+            "gvr": "core.v1.secrets",
+            "kind": "Secret",
+            "namespace": "shop",
+            "name": "sh.helm.release.v1.checkout.v6"
+          }
+        },
+        {
+          "k": "5",
+          "time": "2026-11-20T12:00:00Z",
+          "title": "Installed"
+        }
+      ]
+    },
+    {
+      "t": "timeline",
+      "k": "1",
+      "order": "asc",
+      "items": []
+    }
+  ]
+}

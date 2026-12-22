@@ -46,6 +46,7 @@
       {"role":"button","name":"Copy 90d"}
     ]}
   ]},
-  {"role":"missing","missing":"conditions"},
-  {"role":"missing","missing":"actions"}
+  "No conditions",
+  {"role":"button","name":"Renew"},
+  {"role":"button","name":"Open Secret"}
 ]

@@ -6,7 +6,7 @@
   // A value inside a block: with the panel's clock and handlers, and, when it
   // is plain text with something more to say (a tooltip, why it failed), a
   // place for the keyboard to stop and read it (FocusTooltip).
-  let {value, name}: {value: ValueModel; name?: string} = $props();
+  let {value, name, table}: {value: ValueModel; name?: string; table?: boolean} = $props();
   const panel = getPanel();
   const control = $derived(
     !value.state && (value.onClick !== undefined || value.t === "ref" || value.t === "link" || value.t === "secret" || value.t === "labels"),
@@ -19,5 +19,5 @@
 <span
   {...stop}
   class={more && !control ? "inline-block max-w-full rounded-sm focus-visible:outline-2 focus-visible:outline-accent" : "contents"}
-  ><Value {value} {name} now={panel.now} {...panel.on} /></span
+  ><Value {...panel.on} {value} {name} {table} now={panel.now} /></span
 >

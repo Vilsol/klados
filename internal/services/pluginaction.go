@@ -168,7 +168,8 @@ type ActionResult struct {
 }
 
 // ActionConfirmation is the question the user must agree to. Everything but
-// PluginTexts is the host's word, and a renderer must draw all of it.
+// PluginTexts is the host's word, and a renderer must draw it: Effect by its
+// Text, TargetUID only where it helps.
 type ActionConfirmation struct {
 	// ID names this question; the request that confirms it brings it back.
 	ID      string  `json:"id"`

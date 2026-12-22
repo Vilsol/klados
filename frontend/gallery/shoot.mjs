@@ -41,8 +41,8 @@ function inspect() {
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   };
   const found = [];
-  for (const panel of document.querySelectorAll("[data-plugin-ui]")) {
-    const name = panel.closest("[data-case]").dataset.case;
+  for (const panel of document.querySelectorAll("[data-plugin-ui], [role=alertdialog], [role=menu]")) {
+    const name = panel.closest("[data-case]")?.dataset.case ?? panel.role;
     const box = panel.getBoundingClientRect();
     const walker = document.createTreeWalker(panel, NodeFilter.SHOW_TEXT);
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
@@ -90,6 +90,7 @@ try {
     await page.setViewportSize({width, height: 900});
     await page.goto(`${base}?${new URLSearchParams(query)}`, {waitUntil: "networkidle"});
     await page.waitForSelector("[data-gallery]");
+    await page.waitForFunction(() => !document.querySelector("[data-skeleton]"));
   };
 
   for (const theme of ["dark", "light"]) {
@@ -115,6 +116,48 @@ try {
   const align = await page.evaluate(() => getComputedStyle(document.querySelector('[data-plugin-ui] > p[dir="auto"]')).textAlign);
   if (align !== "right") {
     problems.push(`rtl: a text is aligned ${align}`);
+  }
+
+  // Menus and questions stand outside their panel.
+  for (const theme of ["dark", "light"]) {
+    for (const width of [1280, 280]) {
+      const at = `${theme}-${width}-ltr`;
+      await open({theme, case: "render/actions"}, width);
+      await page.getByRole("button", {name: "More actions"}).first().click();
+      await page.waitForSelector("[role=menu]");
+      problems.push(...(await page.evaluate(inspect)).map((p) => `${at}: ${p}`));
+      await page.screenshot({path: join(out, `menu-${at}.png`)});
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", {name: "Delete release"}).click();
+      await page.waitForSelector("[role=alertdialog]");
+      problems.push(...(await page.evaluate(inspect)).map((p) => `${at}: ${p}`));
+      await page.screenshot({path: join(out, `question-${at}.png`)});
+      await page.keyboard.press("Escape");
+      await page.waitForSelector("[role=alertdialog]", {state: "detached"});
+      const focused = await page.evaluate(() => document.activeElement?.textContent?.trim());
+      if (focused !== "Delete release") {
+        problems.push(`${at}: after a question the focus is on "${focused}"`);
+      }
+    }
+  }
+
+  // Every stop of the collections and the actions has a ring.
+  for (const name of ["render/table", "render/view-table", "render/actions", "render/list", "render/timeline", "render/conditions"]) {
+    await open({theme: "dark", case: name}, 1280);
+    for (let i = 0; i < 60; i++) {
+      await page.keyboard.press("Tab");
+      const at = await page.evaluate(() => {
+        const el = document.activeElement;
+        const css = getComputedStyle(el);
+        return el === document.body ? undefined : {what: el.ariaLabel ?? el.textContent.trim().slice(0, 40), ring: css.outlineStyle !== "none" || css.boxShadow !== "none"};
+      });
+      if (!at) {
+        break;
+      }
+      if (!at.ring) {
+        problems.push(`keyboard: "${at.what}" of ${name} has no focus ring`);
+      }
+    }
   }
 
   // The keyboard: every stop has a ring, and a value with more to say says it.

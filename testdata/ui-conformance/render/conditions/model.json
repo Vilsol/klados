@@ -1,0 +1,55 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "conditions",
+  "label": "Conditions",
+  "blocks": [
+    {
+      "t": "conditions",
+      "k": "0",
+      "columns": [
+        "type",
+        "status",
+        "reason",
+        "message",
+        "lastTransitionTime",
+        "lastUpdateTime",
+        "observedGeneration"
+      ],
+      "rows": [
+        {
+          "type": "Available",
+          "status": "True",
+          "reason": "MinimumReplicasAvailable",
+          "message": "Deployment has minimum availability.",
+          "lastTransitionTime": "2026-12-18T12:00:00Z",
+          "lastUpdateTime": "2026-12-20T11:00:00Z",
+          "observedGeneration": 12,
+          "tone": "ok"
+        },
+        {
+          "type": "Progressing",
+          "status": "False",
+          "reason": "ProgressDeadlineExceeded",
+          "message": "ReplicaSet \"web-7d9c5b6f8\" has timed out progressing.",
+          "lastTransitionTime": "2026-12-20T11:58:00Z",
+          "tone": "error"
+        },
+        {
+          "type": "Stalled",
+          "status": "Unknown",
+          "tone": "neutral"
+        }
+      ]
+    },
+    {
+      "t": "conditions",
+      "k": "1",
+      "columns": [
+        "type",
+        "status"
+      ],
+      "rows": []
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+[
+  "Nodes",
+  {"role":"searchbox","name":"Search Nodes"},
+  {"role":"grid","name":"Nodes","busy":true,"children":[
+    {"role":"row","children":[
+      {"role":"columnheader","children":[
+        {"role":"checkbox","name":"Select all rows","checked":false}
+      ]},
+      {"role":"columnheader","sort":"ascending","children":[
+        {"role":"button","name":"Name"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Ready"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Taints"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Memory"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Age"}
+      ]},
+      {"role":"columnheader","children":[
+        "Actions"
+      ]}
+    ]}
+  ]}
+]

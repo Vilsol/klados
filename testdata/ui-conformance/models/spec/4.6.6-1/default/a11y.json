@@ -1,3 +1,24 @@
 [
-  {"role":"missing","missing":"steps"}
+  {"role":"list","children":[
+    {"role":"listitem","children":[
+      {"role":"img","name":"Done"},
+      "Weight 20%"
+    ]},
+    {"role":"listitem","children":[
+      {"role":"img","name":"Done"},
+      "Pause"
+    ]},
+    {"role":"listitem","current":true,"children":[
+      {"role":"img","name":"In progress"},
+      "Weight 50%"
+    ]},
+    {"role":"listitem","children":[
+      {"role":"img","name":"Not started"},
+      "Analysis"
+    ]},
+    {"role":"listitem","children":[
+      {"role":"img","name":"Not started"},
+      "Weight 100%"
+    ]}
+  ]}
 ]
