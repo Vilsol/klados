@@ -4,11 +4,15 @@ package inproc
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 
-	"sigs.k8s.io/yaml"
+	"gopkg.in/yaml.v3"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/util/json"
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/realtime"
@@ -214,18 +218,38 @@ func read[T any](ctx context.Context, b *Backend, id string, fn func(ctx context
 	}, func(a answer) { then(a.v, a.err) })
 }
 
-func (b *Backend) ReadYAML(ctx context.Context, ref realtime.ObjectRef, managedFields bool, fn func(yaml string, err error)) {
-	read(ctx, b, ref.Context, func(ctx context.Context, id string) (string, error) {
+func (b *Backend) ReadYAML(ctx context.Context, ref realtime.ObjectRef, managedFields bool, fn func(backend.YAML, error)) {
+	read(ctx, b, ref.Context, func(ctx context.Context, id string) (backend.YAML, error) {
 		obj, err := b.resource.For(ctx).GetResourceRaw(id, ref.GVR, ref.Namespace, ref.Name)
 		if err != nil {
-			return "", err
+			return backend.YAML{}, err
 		}
-		if meta, ok := obj["metadata"].(map[string]any); ok && !managedFields {
-			delete(meta, "managedFields")
-		}
-		text, err := yaml.Marshal(obj)
-		return string(text), err
+		return toYAML(obj, managedFields)
 	}, fn)
+}
+
+// toYAML writes an object as the web app does: two spaces a level, also for
+// the items of a list, and no line folded.
+func toYAML(obj map[string]any, managedFields bool) (backend.YAML, error) {
+	// Objects that klados makes itself hold more than what JSON has.
+	data, err := json.Marshal(obj)
+	if err != nil {
+		return backend.YAML{}, err
+	}
+	u := unstructured.Unstructured{}
+	if err := json.Unmarshal(data, &u.Object); err != nil {
+		return backend.YAML{}, err
+	}
+	if !managedFields {
+		unstructured.RemoveNestedField(u.Object, "metadata", "managedFields")
+	}
+	var text strings.Builder
+	enc := yaml.NewEncoder(&text)
+	enc.SetIndent(2)
+	if err := errors.Join(enc.Encode(u.Object), enc.Close()); err != nil {
+		return backend.YAML{}, err
+	}
+	return backend.YAML{Text: text.String(), UID: string(u.GetUID()), ResourceVersion: u.GetResourceVersion()}, nil
 }
 
 func (b *Backend) WatchNamespaces(ctx context.Context, id cluster.ContextID, fn func(backend.Namespaces)) {

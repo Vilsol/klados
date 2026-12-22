@@ -98,7 +98,7 @@ type Backend interface {
 	// ReadYAML reads the object from the cluster as it is there, and gives its
 	// YAML, or why not, once. managedFields says whether to keep
 	// metadata.managedFields.
-	ReadYAML(ctx context.Context, ref realtime.ObjectRef, managedFields bool, fn func(yaml string, err error))
+	ReadYAML(ctx context.Context, ref realtime.ObjectRef, managedFields bool, fn func(YAML, error))
 
 	// OnTopics gives every event published from now on on the named topics
 	// (CLAUDE.md, "Events"), one after another, none skipped. It is for news
@@ -140,6 +140,14 @@ type Object struct {
 	// tells which.
 	Record *realtime.Record
 	Status realtime.Status
+}
+
+// YAML is an object as a user reads and edits it, all values in it.
+type YAML struct {
+	Text string
+	// UID and ResourceVersion of the object read, to tell whether a
+	// realtime.Record is a newer version, or another object of that name.
+	UID, ResourceVersion string
 }
 
 // Query is what a List shows and in which order.

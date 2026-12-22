@@ -10,8 +10,10 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/MarvinJWendt/testza"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/realtime"
@@ -254,7 +256,7 @@ func TestKubeconfigReload_RemovesAContext(t *testing.T) {
 	c.Until(t, "a's list to say so", func() bool { return l.Status().State != realtime.StateLive })
 
 	var got error
-	c.ReadYAML(context.Background(), pod(c, "a", 0), false, func(_ string, err error) { got = err })
+	c.ReadYAML(context.Background(), pod(c, "a", 0), false, func(_ backend.YAML, err error) { got = err })
 	c.Until(t, "the answer", func() bool { return got != nil })
 	_, unknown := errors.AsType[*services.UnknownContextError](got)
 	testza.AssertTrue(t, unknown, "%v", got)
@@ -408,25 +410,32 @@ func TestReadYAML(t *testing.T) {
 	c := start(t, uitest.New(t, two()))
 	c.connected("a")
 	type answer struct {
-		yaml string
-		err  error
+		backend.YAML
+		err error
 	}
 	ask := func(ref realtime.ObjectRef) answer {
 		t.Helper()
 		var got *answer
-		c.ReadYAML(context.Background(), ref, false, func(y string, err error) { got = &answer{y, err} })
+		c.ReadYAML(context.Background(), ref, false, func(y backend.YAML, err error) { got = &answer{y, err} })
 		c.Until(t, "the answer", func() bool { return got != nil })
 		return *got
 	}
 	ref := pod(c, "a", 3)
 	got := ask(ref)
 	testza.AssertNoError(t, got.err)
-	testza.AssertContains(t, got.yaml, "kind: Pod\n")
-	testza.AssertContains(t, got.yaml, "name: "+ref.Name+"\n")
+	testza.AssertContains(t, got.Text, "kind: Pod\n")
+	testza.AssertContains(t, got.Text, "name: "+ref.Name+"\n")
+
+	// It is told apart from the versions a watch gives.
+	var seen backend.Object
+	c.WatchObject(context.Background(), ref, func(o backend.Object) { seen = o })
+	c.Until(t, "the object", func() bool { return seen.Record != nil })
+	testza.AssertEqual(t, seen.Record.UID, got.UID)
+	testza.AssertEqual(t, seen.Record.ResourceVersion, got.ResourceVersion)
 
 	missing := ref
 	missing.Name = "none"
-	testza.AssertNotNil(t, ask(missing).err)
+	testza.AssertTrue(t, apierrors.IsNotFound(ask(missing).err), "a screen can tell that it is gone")
 	missing.Context = "a"
 	_, unknown := errors.AsType[*services.UnknownContextError](ask(missing).err)
 	testza.AssertTrue(t, unknown, "a context's name is no reference")
@@ -437,6 +446,44 @@ func TestReadYAML(t *testing.T) {
 	testza.AssertTrue(t, down)
 }
 
+func TestToYAML(t *testing.T) {
+	obj := map[string]any{
+		"kind": "Thing",
+		"metadata": map[string]any{
+			"uid": "u", "resourceVersion": "7", "managedFields": []any{map[string]any{"manager": "m"}},
+			"annotations": map[string]any{"long": strings.Repeat("many words ", 30), "script": "a\nb\n"},
+		},
+		"spec": map[string]any{
+			"items": []any{map[string]any{"port": int64(8080), "on": "yes"}}, "big": int64(1 << 40), "share": 0.5, "text": "1.0",
+			"at": time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), // not JSON's
+		},
+	}
+	want := `kind: Thing
+metadata:
+  annotations:
+    long: ` + "'" + strings.Repeat("many words ", 30) + "'" + `
+    script: |
+      a
+      b
+  resourceVersion: "7"
+  uid: u
+spec:
+  at: "2026-01-02T03:04:05Z"
+  big: 1099511627776
+  items:
+    - "on": "yes"
+      port: 8080
+  share: 0.5
+  text: "1.0"
+`
+	got, err := toYAML(obj, false)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, backend.YAML{Text: want, UID: "u", ResourceVersion: "7"}, got)
+	got, err = toYAML(obj, true)
+	testza.AssertNoError(t, err)
+	testza.AssertContains(t, got.Text, "  managedFields:\n    - manager: m\n")
+}
+
 // What was asked for one object does not arrive once the user went on, and the
 // request ends with it. (TestTopics has what was posted already.)
 func TestReadYAML_NotWhenLate(t *testing.T) {
@@ -445,7 +492,7 @@ func TestReadYAML_NotWhenLate(t *testing.T) {
 	held, release := c.m.Clusters["a"].Hold(func(r *http.Request) bool { return strings.HasSuffix(r.URL.Path, "/pod-0000001") })
 	defer release()
 	ctx, cancel := context.WithCancel(context.Background())
-	c.ReadYAML(ctx, pod(c, "a", 1), false, func(string, error) { t.Error("a late answer arrived") })
+	c.ReadYAML(ctx, pod(c, "a", 1), false, func(backend.YAML, error) { t.Error("a late answer arrived") })
 	<-held
 	cancel()
 	// Close waits for the request, which the cluster still holds.
@@ -514,7 +561,7 @@ func TestClose_WhileEverythingIsUnderWay(t *testing.T) {
 		l.SetQuery(backend.Query{Namespaces: []string{"ns-000"}})
 		l.Facets([]realtime.FacetRequest{{Kind: realtime.FacetNamespace, Limit: 5}}, func([]realtime.FacetResult) { calls++ })
 		c.WatchObject(bg, pod(c, name, 1), func(backend.Object) { calls++ })
-		c.ReadYAML(bg, pod(c, name, 1), false, func(string, error) { calls++ })
+		c.ReadYAML(bg, pod(c, name, 1), false, func(backend.YAML, error) { calls++ })
 		c.SaveNamespaces(id, []string{"ns-001"})
 	}
 	c.Disconnect(c.id("new"))
@@ -526,7 +573,7 @@ func TestClose_WhileEverythingIsUnderWay(t *testing.T) {
 
 	// Too late, and harmless.
 	c.Connect(c.id("a"))
-	c.ReadYAML(bg, pod(c, "a", 1), false, func(string, error) { calls++ })
+	c.ReadYAML(bg, pod(c, "a", 1), false, func(backend.YAML, error) { calls++ })
 	late := c.open(bg, "a", synthetic.GVRPods, backend.Query{})
 	c.Drain()
 	testza.AssertEqual(t, 0, late.Window(realtime.WindowRequest{Limit: 1}).Total)
