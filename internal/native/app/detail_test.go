@@ -59,10 +59,10 @@ func TestTabsOfKinds(t *testing.T) {
 		"core.v1.resourcequotas":                  "Overview Usage Events YAML",
 		"core.v1.limitranges":                     "Overview Limits Events YAML",
 		"autoscaling.v2.horizontalpodautoscalers": "Overview Scaling Events YAML",
-		gvrBudgets:                                "Overview Budget Events YAML",
-		"storage.k8s.io.v1.storageclasses":        "Overview Parameters Events YAML",
-		gvrWidgets:                                "Overview YAML Events Conditions Related",
-		synthetic.GVRDeployments:                  "Overview Events YAML",
+		gvrBudgets:                         "Overview Budget Events YAML",
+		"storage.k8s.io.v1.storageclasses": "Overview Parameters Events YAML",
+		gvrWidgets:                         "Overview YAML Events Conditions Related",
+		synthetic.GVRDeployments:           "Overview Events YAML",
 	} {
 		r.sh.OpenObject(r.nth(gvr, 0))
 		r.until(gvr, func() bool { return r.page.o.ID.GVR == gvr && len(r.page.tabs) > 0 && settled(r.tab()) })
