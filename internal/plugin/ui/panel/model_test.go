@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math/rand/v2"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -277,3 +278,78 @@ func TestNoChangeIsLost(t *testing.T) {
 	}
 }
 
+// Windows open, change what they contribute, hide and close in any order while
+// everything changes. Each shows its own inputs, never another's, and nothing
+// is left of those that closed.
+func TestChurnOfWindows(t *testing.T) {
+	own := map[string]string{
+		"a": "tick: 5s\nblocks:\n  - text: \"a ${metadata.name} ${host.namespaces} ${host.locale} ${host.cluster.id}\"\n  - text: \"${host.now}\"\n",
+		"b": everythingTab + "  - text: \"b ${metadata.name} ${host.namespaces} ${host.locale} ${host.cluster.id}\"\n",
+	}
+	for seed := range 12 {
+		synctest.Test(t, func(t *testing.T) {
+			w := newWorld(t)
+			w.install("test-plugin", own)
+			r := &restless{world: w, rng: rand.New(rand.NewPCG(uint64(seed), 3)), on: true}
+			w.m.Close()
+			w.m = New(context.Background(), Config{Plugins: r, Clusters: r, Outputs: r, Objects: restlessObjects{r}, Views: restlessViews{r}})
+			host := func(rng *rand.Rand) realtime.PanelHost {
+				return realtime.PanelHost{Namespaces: [][]string{nil, {"one"}, {"one", "two"}}[rng.IntN(3)], Locale: []string{"en", "de"}[rng.IntN(2)], Hidden: rng.IntN(3) == 0}
+			}
+			var wg sync.WaitGroup
+			for g := range 6 {
+				wg.Go(func() {
+					rng := rand.New(rand.NewPCG(uint64(seed), uint64(100+g)))
+					for range 8 {
+						req := tab([]string{"a", "b"}[rng.IntN(2)], []string{"web", "db"}[rng.IntN(2)])
+						req.Context, req.Host, req.PluginLoad = []string{"k1", "k2"}[rng.IntN(2)], host(rng), uint64(1+rng.IntN(2))
+						win := w.open(req)
+						for range rng.IntN(4) {
+							time.Sleep(time.Duration(rng.IntN(60)) * time.Millisecond)
+							req.Host = host(rng)
+							win.Update(req.Host)
+						}
+						// The world may take the object or the cluster away at any moment.
+						ref := pod(req.Target.Name)
+						ref.Context = req.Context
+						model := []byte(nil)
+						for try := 0; model == nil; try++ {
+							if try > 500 {
+								t.Errorf("seed %d: no model: %s", seed, describe(t, win.Current()))
+								break
+							}
+							if st := win.Current(); st.Status == realtime.PanelLive || st.Status == realtime.PanelStale {
+								model = st.Model
+								break
+							}
+							w.put(ref, ref.Name+"-"+ref.Context, map[string]any{"spec": map[string]any{"secret": "a"}})
+							time.Sleep(time.Duration(1+rng.IntN(120)) * time.Millisecond)
+						}
+						want := fmt.Sprintf("%s %s %s %s %s", req.TemplateID, req.Target.Name, strings.Join(req.Host.Namespaces, ", "), req.Host.Locale, req.Context)
+						if got := texts(t, model); !strings.Contains(got, want) {
+							t.Errorf("seed %d: want %q in %q", seed, want, got)
+						}
+						win.Close()
+						win.Close()
+						if st := win.Current(); st.Model != nil || st.Ended != nil {
+							t.Errorf("a closed panel has a state")
+						}
+					}
+				})
+			}
+			wg.Wait()
+			r.mu.Lock()
+			r.on = false
+			r.mu.Unlock()
+			testza.AssertEqual(t, "", w.held())
+			time.Sleep(remembered)
+			synctest.Wait()
+			testza.AssertEqual(t, 0, len(w.m.shown.states))
+			testza.AssertTrue(t, w.m.shown.timer == nil && w.m.shown.bytes == 0)
+			w.m.Close()
+		})
+		if t.Failed() {
+			return
+		}
+	}
+}
