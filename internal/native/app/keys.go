@@ -7,6 +7,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/ui/shell"
 )
 
@@ -66,7 +67,7 @@ func (a *App) commands(w *gui.Window) {
 		err := w.RegisterCommand(gui.Command{
 			ID: "app:" + c.title, Label: c.title, Shortcut: c.key, Global: true,
 			CanExecute: func(*gui.Window) bool {
-				return (c.anywhere || a.overlay.kind == noOverlay) && (c.when == nil || c.when())
+				return (c.anywhere || a.overlay.kind == noOverlay) && a.change == nil && (c.when == nil || c.when())
 			},
 			Execute: func(_ *gui.Event, w *gui.Window) {
 				c.do(w)
@@ -98,6 +99,15 @@ func (a *App) offered(w *gui.Window) []shell.Command {
 			add("Disconnect "+kc.DisplayName, "", func(*gui.Window) { a.sh.Store.Disconnect(kc.ID) })
 		}
 	}
+	if a.listShown() && a.sh.ReadOnly() == "" {
+		for _, op := range shell.Ops(a.sh.List().GVR) {
+			title := op.Label + " the selection"
+			if op.Do == services.BulkLabel || op.Do == services.BulkAnnotate {
+				title = "Edit the " + strings.ToLower(op.Label) + " of the selection"
+			}
+			add(title, "", func(w *gui.Window) { a.ask(w, op.Do, a.sh.List().Chosen()) })
+		}
+	}
 	if a.listShown() {
 		add("Reset the columns", "", func(*gui.Window) { a.sh.List().Table.ResetColumns() })
 		if a.sh.Compact() {
@@ -123,6 +133,13 @@ func (a *App) offered(w *gui.Window) []shell.Command {
 // onEvent has what nothing else took.
 func (a *App) onEvent(e *gui.Event, w *gui.Window) {
 	if e.IsHandled || a.sh == nil {
+		return
+	}
+	if a.change != nil {
+		if e.Type == gui.EventKeyDown && e.KeyCode == gui.KeyEscape {
+			a.leaveChange(w)
+			e.IsHandled = true
+		}
 		return
 	}
 	switch e.Type {
@@ -173,6 +190,9 @@ func (a *App) onKey(e *gui.Event, w *gui.Window) bool {
 	if e.KeyCode == gui.KeyEscape && e.Modifiers == 0 {
 		return a.escape(w)
 	}
+	if a.onListKey(e, w) {
+		return true
+	}
 	inYAML := a.yaml != nil && (a.sh.Place().Full || !a.beside() || strings.HasPrefix(w.FocusID(), "object:"))
 	if inYAML && a.yaml.Shortcut(e, w) {
 		return true
@@ -195,6 +215,8 @@ func (a *App) escape(w *gui.Window) bool {
 		a.sh.Sidebar.Filter = ""
 	case id == sideID:
 		a.home = true
+	case a.listShown() && a.sh.List().Table.PickedCount() > 0:
+		a.sh.List().Table.Unpick()
 	case a.sh.Object() != nil:
 		a.sh.CloseObject()
 	case a.sh.Place().Context == "" && a.clusters.filter != "":
@@ -277,7 +299,13 @@ func (a *App) homeID() string {
 // keepFocus has the keyboard somewhere: where the user came to, or, if what
 // had it is gone, there too.
 func (a *App) keepFocus(w *gui.Window) {
+	if a.change != nil {
+		return // the dialog keeps it
+	}
 	id, to := w.FocusID(), a.homeID()
+	if strings.HasPrefix(id, picksID) && (!a.listShown() || a.sh.List().Table.PickedCount() == 0) {
+		a.home = true // the bar is gone, with the button that had it
+	}
 	if to != a.lastHome && a.wasHome {
 		// What the user came to has changed: a list took the place of the
 		// button that connects.

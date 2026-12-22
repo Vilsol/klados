@@ -52,6 +52,8 @@ type Options struct {
 	News    func(*List)
 	// RowHeight and CompactRowHeight of the lists, by the user's settings.
 	RowHeight, CompactRowHeight float32
+	// Gutter of the lists (list.Options).
+	Gutter float32
 }
 
 // Shell is the state of the window.
@@ -72,6 +74,7 @@ type Shell struct {
 	lists  []*List
 	object *Object
 	notice string
+	said   string
 	// down: the cluster on screen is unreachable.
 	down bool
 }
@@ -109,7 +112,7 @@ func (s *Shell) Notice() string { return s.notice }
 
 // Go goes to p, and remembers where the user was.
 func (s *Shell) Go(p Place) {
-	s.notice = ""
+	s.notice, s.said = "", ""
 	p = s.complete(p)
 	if p == s.Place() {
 		return

@@ -44,7 +44,7 @@ func startEngine(t testing.TB, spec string) *engine {
 	kubeconfig := filepath.Join(t.TempDir(), "config")
 	testza.AssertNoError(t, synthetic.WriteKubeconfig(kubeconfig, "fake", srv.URL))
 	t.Setenv("KUBECONFIG", kubeconfig)
-	e.svc, err = boot.Start(ctx)
+	e.svc, err = boot.Start(ctx, boot.Options{})
 	testza.AssertNoError(t, err)
 	t.Cleanup(func() {
 		e.svc.Close()

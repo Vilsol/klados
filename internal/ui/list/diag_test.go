@@ -91,6 +91,8 @@ type loading struct {
 	details int64
 }
 
+func (*loading) Keys(int, int) ([]realtime.ObjectKey, int, uint64) { return nil, 0, 1 }
+
 func (l *loading) Window(realtime.WindowRequest) realtime.WindowResult {
 	w := realtime.WindowResult{Version: 1, Total: len(l.rows), Provisional: !l.done}
 	for _, uid := range l.rows {

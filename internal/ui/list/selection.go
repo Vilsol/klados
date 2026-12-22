@@ -27,6 +27,15 @@ type selection struct {
 // Selected is the selected object. It stays selected when it leaves the list.
 func (t *Table) Selected() (realtime.ObjectKey, bool) { return t.sel.key, t.sel.valid }
 
+// SelectedInList is the selected object while the list has it.
+func (t *Table) SelectedInList() (realtime.ObjectKey, bool) {
+	if t.src == nil || !t.sel.valid {
+		return realtime.ObjectKey{}, false
+	}
+	_, ok := t.find(t.sel.key.UID)
+	return t.sel.key, ok
+}
+
 // Select selects row i and returns its object; ok is false if there is none.
 func (t *Table) Select(i int) (key realtime.ObjectKey, ok bool) {
 	r := t.at(i)

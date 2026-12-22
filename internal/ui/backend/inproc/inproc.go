@@ -46,6 +46,8 @@ type Backend struct {
 	objects     realtime.Objects
 	session     *session.Session
 	settings    *config.Config
+	bulk        *services.Bulk
+	writes      bool
 	saved       backend.Saved
 	connections *connections
 	saves       saves
@@ -58,6 +60,7 @@ var _ backend.Backend = (*Backend)(nil)
 func New(svc *boot.Services, post backend.Post) *Backend {
 	b := &Backend{
 		post: post, app: svc.App, resource: svc.Resource, hub: svc.Hub, rt: svc.Realtime, session: svc.Session, settings: svc.Settings,
+		bulk: services.NewBulkForApp(svc.App), writes: svc.AllowsWrites,
 		views: svc.Realtime.Views, objects: svc.Realtime.Objects,
 		saves: saves{wake: newPoker()},
 	}

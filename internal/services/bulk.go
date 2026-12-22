@@ -1,11 +1,13 @@
 package services
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/Vilsol/slox"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -33,6 +35,7 @@ const (
 	BulkLabel    BulkOp = "label"
 	BulkAnnotate BulkOp = "annotate"
 	BulkScale    BulkOp = "scale"
+	BulkRestart  BulkOp = "restart"
 )
 
 const (
@@ -43,9 +46,13 @@ const (
 )
 
 // bulkActions names each operation in a refusal.
-var bulkActions = map[BulkOp]string{BulkDelete: "deleting", BulkLabel: "labelling", BulkAnnotate: "annotating", BulkScale: "scaling"}
+var bulkActions = map[BulkOp]string{BulkDelete: "deleting", BulkLabel: "labelling", BulkAnnotate: "annotating", BulkScale: "scaling", BulkRestart: "restarting"}
 
 const bulkWorkers = 8
+
+// bulkGrace is how long the calls under way may take to end once the caller
+// has left.
+const bulkGrace = 10 * time.Second
 
 var (
 	ErrReadOnly    = errors.New("the cluster is read-only")
@@ -64,11 +71,15 @@ type BulkRequest struct {
 	Targets []BulkTarget `json:"targets"`
 	// Delete: zero grace period.
 	Force bool `json:"force"`
+	// Delete: what becomes of the objects they own; empty is Background.
+	Propagation metav1.DeletionPropagation `json:"propagation"`
 	// Label / annotate: keys to set and keys to remove.
 	Set    map[string]string `json:"set"`
 	Remove []string          `json:"remove"`
 	// Scale: the new spec.replicas.
 	Replicas *int64 `json:"replicas"`
+	// Each is given every result as it comes, by any goroutine.
+	Each func(BulkResult) `json:"-"`
 }
 
 type BulkResult struct {
@@ -77,6 +88,10 @@ type BulkResult struct {
 	Name      string `json:"name"`
 	Status    string `json:"status"`
 	Error     string `json:"error,omitempty"`
+	// Err is what Error says, for a caller in this process: a *ReadOnlyError,
+	// a *cluster.UncertainWriteError, or the context's error for a target that
+	// was never begun.
+	Err error `json:"-"`
 }
 
 func NewBulk(ctx context.Context, app *AppService, dynamicFor func(contextName string) (dynamic.Interface, error)) *Bulk {
@@ -100,7 +115,7 @@ func NewBulkForApp(app *AppService) *Bulk {
 // the cluster. Every item goes through AppService.Serve on its own: once
 // read-only turns on or the cluster goes down, the ones not yet started are
 // refused (BulkError with the refusal), and the ones already sent are
-// reported as they ended.
+// reported as they ended. So are they when ctx ends, which begins no more.
 func (b *Bulk) Run(ctx context.Context, op BulkOp, req BulkRequest) ([]BulkResult, error) {
 	if err := req.validate(op); err != nil {
 		return nil, err
@@ -118,6 +133,12 @@ func (b *Bulk) Run(ctx context.Context, op BulkOp, req BulkRequest) ([]BulkResul
 	}
 	ri := dyn.Resource(gvr)
 
+	// A write that is cut off may take effect all the same, so those under way
+	// when ctx ends get a while to be answered.
+	calls, cut := context.WithCancel(context.WithoutCancel(ctx))
+	defer cut()
+	defer context.AfterFunc(ctx, func() { time.AfterFunc(bulkGrace, cut) })()
+
 	results := make([]BulkResult, len(req.Targets))
 	next := make(chan int)
 	var wg sync.WaitGroup
@@ -125,14 +146,20 @@ func (b *Bulk) Run(ctx context.Context, op BulkOp, req BulkRequest) ([]BulkResul
 		wg.Go(func() {
 			for i := range next {
 				t := req.Targets[i]
-				results[i] = bulkResult(t, b.app.Serve(ctx, cluster.Request{Context: req.Context, Write: bulkActions[op]}, func(ctx context.Context, _ string) error {
+				results[i] = bulkResult(t, b.app.Serve(calls, cluster.Request{Context: req.Context, Write: bulkActions[op]}, func(ctx context.Context, _ string) error {
 					return req.apply(ctx, ri.Namespace(t.Namespace), op, t)
 				}))
+				if req.Each != nil {
+					req.Each(results[i])
+				}
 			}
 		})
 	}
 feed:
 	for i := range req.Targets {
+		if ctx.Err() != nil {
+			break
+		}
 		select {
 		case next <- i:
 		case <-ctx.Done():
@@ -164,7 +191,13 @@ func (req BulkRequest) validate(op BulkOp) error {
 		}
 	}
 	switch op {
+	case BulkRestart:
 	case BulkDelete:
+		switch req.Propagation {
+		case "", metav1.DeletePropagationBackground, metav1.DeletePropagationForeground, metav1.DeletePropagationOrphan:
+		default:
+			return fmt.Errorf("%w: unknown propagation %q", ErrBulkInvalid, req.Propagation)
+		}
 	case BulkLabel, BulkAnnotate:
 		if len(req.Set) == 0 && len(req.Remove) == 0 {
 			return fmt.Errorf("%w: nothing to set or remove", ErrBulkInvalid)
@@ -183,7 +216,7 @@ func (req BulkRequest) apply(ctx context.Context, ri dynamic.ResourceInterface, 
 	if op == BulkDelete {
 		opts := metav1.DeleteOptions{
 			Preconditions:     &metav1.Preconditions{UID: new(types.UID(t.UID))},
-			PropagationPolicy: new(metav1.DeletePropagationBackground),
+			PropagationPolicy: new(cmp.Or(req.Propagation, metav1.DeletePropagationBackground)),
 		}
 		if req.Force {
 			opts.GracePeriodSeconds = new(int64(0))
@@ -215,6 +248,9 @@ func (req BulkRequest) patch(op BulkOp, uid string) []byte {
 		}
 	case BulkScale:
 		body["spec"] = map[string]any{"replicas": *req.Replicas}
+	case BulkRestart:
+		at := map[string]any{"kubectl.kubernetes.io/restartedAt": time.Now().UTC().Format(time.RFC3339)}
+		body["spec"] = map[string]any{"template": map[string]any{"metadata": map[string]any{"annotations": at}}}
 	}
 	raw, _ := json.Marshal(body)
 	return raw
@@ -229,7 +265,7 @@ func bulkResult(t BulkTarget, err error) BulkResult {
 	case apierrors.IsConflict(err), uidRejected(err):
 		r.Status = BulkReplaced
 	default:
-		r.Status, r.Error = BulkError, err.Error()
+		r.Status, r.Error, r.Err = BulkError, err.Error(), err
 	}
 	return r
 }

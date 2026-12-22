@@ -54,6 +54,11 @@ type Options struct {
 	// OnColumns has the user choose the columns (T.Layout, T.ShowColumn); nil
 	// is no button for it.
 	OnColumns func(*gui.Window)
+	// Menu has the items of the menu of a row, asked for while it is open, and
+	// OnMenu does what was chosen. The right button opens it, the Menu key and
+	// Shift+F10; nil is none.
+	Menu   func(realtime.ObjectKey) []gui.MenuItemCfg
+	OnMenu func(w *gui.Window, item string, row realtime.ObjectKey)
 	// Facets asks the source for the values that the filter box offers; nil
 	// offers none. A newer call may replace one that has no answer yet.
 	Facets func([]realtime.FacetRequest, func([]realtime.FacetResult))
@@ -103,6 +108,7 @@ type List struct {
 	focusedCol   string // whose title has the keyboard, "" for none
 	lastCol      string // whose had it last
 	menuCol      string // whose menu it is
+	menuRow      realtime.ObjectKey
 	moving       *moving
 	headX, headY float32 // of the header in the window
 
@@ -367,6 +373,7 @@ func (l *List) grid(w *gui.Window) gui.View {
 		Sizing:      gui.FillFill,
 		AmendLayout: l.placeRows,
 		Content: []gui.View{
+			l.rowMenu(w),
 			l.rows(),
 			halves("body", l.vbar.View(l.c, version), gui.DrawCanvasCfg{
 				OnClick: l.onPress, OnMouseMove: l.onMove, OnMouseLeave: l.onLeave, OnMouseScroll: l.onWheel,
@@ -412,15 +419,18 @@ func (l *List) rows() gui.View {
 			if r == nil {
 				return
 			}
-			state := gui.AccessStateNone
+			state, says := gui.AccessStateNone, r.Label
 			if r.Key.UID == selected.UID {
 				state = gui.AccessStateSelected
+			}
+			if l.T.IsPicked(r.Key.UID) {
+				says += ", in the selection"
 			}
 			out = append(out, gui.Row(gui.ContainerCfg{
 				ID: l.id("row:" + r.Key.UID), Sizing: gui.FixedFixed, Width: 1, Height: 1, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder,
 				A11YRole:  gui.AccessRoleListItem,
 				A11YState: state,
-				A11YCfg:   gui.A11YCfg{A11YLabel: r.Key.Name, A11YDescription: r.Label},
+				A11YCfg:   gui.A11YCfg{A11YLabel: r.Key.Name, A11YDescription: says},
 				OnClick:   l.onRowAction,
 			}))
 		})
@@ -478,7 +488,7 @@ func (l *List) message() gui.View {
 // and lays a shape behind each.
 func (l *List) placeRows(ctx gui.EventCtx) {
 	stack := ctx.Layout
-	if len(stack.Children) < 2 {
+	if len(stack.Children) < 3 {
 		return
 	}
 	s := stack.Shape
@@ -488,7 +498,7 @@ func (l *List) placeRows(ctx gui.EventCtx) {
 		l.T.Frame(w, h)
 		ctx.Window.InvalidateLayout() // the columns are placed by the width
 	}
-	rows := stack.Children[0].Children
+	rows := stack.Children[1].Children
 	i := 0
 	l.T.Rows(func(_ int, y float32, r *core.Row) {
 		if r == nil || i >= len(rows) {
@@ -507,6 +517,10 @@ func (l *List) placeTitles(ctx gui.EventCtx) {
 	}
 	titles := stack.Children[1].Children
 	l.headX, l.headY = stack.Shape.X, stack.Shape.Y
+	if all := len(l.T.Columns()); all < len(titles) {
+		sh := titles[all].Shape
+		sh.X, sh.Y, sh.Width, sh.Height = l.headX, l.headY, Gutter, stack.Shape.Height
+	}
 	for i := range min(len(titles), len(l.T.Columns())) {
 		sh := titles[i].Shape
 		from, to := l.titleSpan(i)
