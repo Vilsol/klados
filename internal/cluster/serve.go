@@ -29,6 +29,8 @@ import (
 type manner struct {
 	failFast bool
 	op       *operation
+	// reads: see ReadsOnly.
+	reads bool
 }
 
 type mannerKey struct{}
@@ -48,13 +50,24 @@ func FailFast(ctx context.Context) context.Context {
 	return context.WithValue(ctx, mannerKey{}, m)
 }
 
+// ReadsOnly returns the context of calls that must not change the cluster: the
+// gate refuses any that is not a read (WriteRefusedError), whether or not the
+// cluster is read-only. A frontend in process asks for its reads with it, so
+// that a write it forgot to name (Request.Write) never works anywhere,
+// instead of slipping past the read-only check.
+func ReadsOnly(ctx context.Context) context.Context {
+	m := mannerOf(ctx)
+	m.reads = true
+	return context.WithValue(ctx, mannerKey{}, m)
+}
+
 // ThroughOutages returns the context of an operation of several calls on one
 // cluster: the first is refused while the cluster is down, and once the
 // operation has begun, later ones wait for the cluster. Cancelling ctx or
 // disconnecting ends a wait at once; monitorTiming.outage ends it with the
 // cause. Give each operation its own.
 func ThroughOutages(ctx context.Context) context.Context {
-	return context.WithValue(ctx, mannerKey{}, manner{op: &operation{}})
+	return context.WithValue(ctx, mannerKey{}, manner{op: &operation{}, reads: mannerOf(ctx).reads})
 }
 
 // operation is what is known of the calls made with one ThroughOutages
@@ -129,13 +142,14 @@ func opensTunnel(req *http.Request) bool {
 	return s[n-1] == "exec" || s[n-1] == "attach" || s[n-1] == "portforward"
 }
 
-// WriteRefusedError is the gate's refusal after Manager.RefuseWrites. A user
-// sees services.ReadOnlyError, which comes earlier; this one means that
-// something went past AppService.Serve.
+// WriteRefusedError is the gate's refusal after Manager.RefuseWrites or under
+// ReadsOnly. A user sees services.ReadOnlyError, which comes earlier; this one
+// means that something went past AppService.Serve, or did not tell it that it
+// writes.
 type WriteRefusedError struct{ Method, Path string }
 
 func (e *WriteRefusedError) Error() string {
-	return fmt.Sprintf("%s %s refused: this klados only reads from clusters", e.Method, e.Path)
+	return fmt.Sprintf("%s %s refused: only reads are allowed here", e.Method, e.Path)
 }
 
 // wireTrace is how far one attempt of a write got. net/http reports the
@@ -264,7 +278,7 @@ func (m *Manager) Serve(ctx context.Context, r Request, fn func(context.Context)
 		callCtx, cancel = context.WithCancel(FailFast(ctx))
 	} else {
 		op = &operation{}
-		callCtx, cancel = context.WithCancel(context.WithValue(context.WithoutCancel(ctx), mannerKey{}, manner{op: op}))
+		callCtx, cancel = context.WithCancel(context.WithValue(context.WithoutCancel(ctx), mannerKey{}, manner{op: op, reads: mannerOf(ctx).reads}))
 		// The caller leaving ends a write; an early answer does not.
 		defer context.AfterFunc(ctx, cancel)()
 	}

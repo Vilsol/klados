@@ -36,8 +36,19 @@ const (
 	MaxIncludeDepth   = 4
 	MaxRepeatDepth    = 2
 	MaxImage          = 512 << 10
-	MaxTemplateFiles  = 256
-	MinTick           = 5 * time.Second
+	// MaxTemplateFiles bounds a plugin's template and fragment files, and
+	// maxDirEntries the files of any kind beside them.
+	MaxTemplateFiles = 256
+	maxDirEntries    = 10_000
+	// MaxTemplateNodes bounds the maps, lists and values of a template with
+	// its fragments expanded: four levels of includes can repeat a small
+	// fragment millions of times.
+	MaxTemplateNodes = 50_000
+	// MaxFileProblems bounds the problems listed for one file, and
+	// MaxProblems those of a plugin.
+	MaxFileProblems = 100
+	MaxProblems     = 1_000
+	MinTick         = 5 * time.Second
 	// Contributions per plugin (section 4.11).
 	MaxPerObjectPerKind = 16
 	MaxPages            = 8
@@ -149,6 +160,8 @@ type pluginLoad struct {
 	pages    map[string]bool
 	ownKey   string
 	total    int64
+	// nfiles counts the files read, for MaxTemplateFiles.
+	nfiles int
 }
 
 // tfile is a template file after passes 1 and 2.
@@ -188,9 +201,15 @@ type fragParam struct {
 
 // Load reads and checks a plugin's templates. A plugin without
 // extensions.ui gets nil. It never fails as a whole: what cannot load is a
-// problem in the result.
-func Load(in Input) *Set {
-	set, _ := load(in)
+// problem in the result, and so is a mistake of the loader itself, which
+// must not take klados down with it.
+func Load(in Input) (set *Set) {
+	defer func() {
+		if r := recover(); r != nil {
+			set = &Set{Problems: []Problem{{File: "manifest.json", Path: "/extensions/ui", Message: cutString(fmt.Sprintf("the templates cannot be loaded: %v", r), maxProblemText), Fix: "report this as a klados bug", Severity: SeverityError, Pass: 1}}}
+		}
+	}()
+	set, _ = load(in)
 	return set
 }
 
@@ -244,7 +263,7 @@ func load(in Input) (*Set, loadStats) {
 	}
 	p.locateManifest()
 	sortProblems(p.problems)
-	set.Problems = p.problems
+	set.Problems = capProblems(p.problems)
 	return set, loadStats{compiles: p.cache.compiles, bytes: p.total}
 }
 
@@ -257,6 +276,9 @@ func (p *pluginLoad) locateManifest() {
 			continue
 		}
 		if root == nil {
+			if fi, err := p.root.Stat("manifest.json"); err != nil || !fi.Mode().IsRegular() {
+				return
+			}
 			f, err := p.root.Open("manifest.json")
 			if err != nil {
 				return
@@ -343,6 +365,16 @@ func manifestVerbs(m *types.ManifestV1Json, g schema.GroupVersionResource) []str
 // fragments.
 func (p *pluginLoad) discover() {
 	seen := map[string]bool{}
+	add := func(rel, fragDir string) bool {
+		if len(p.order) >= MaxTemplateFiles {
+			p.add(Problem{File: rel, Message: fmt.Sprintf("the plugin has more than %d template files; this and the ones after it are ignored", MaxTemplateFiles), Fix: "remove templates the plugin does not need", Severity: SeverityError, Pass: 1})
+			return false
+		}
+		seen[rel] = true
+		p.order = append(p.order, rel)
+		p.files[rel] = &tfile{rel: rel, fragDir: fragDir}
+		return true
+	}
 	for i, entry := range p.in.Manifest.Extensions.Ui {
 		mpath := fmt.Sprintf("/extensions/ui/%d", i)
 		rel := path.Clean(filepath.ToSlash(entry))
@@ -355,42 +387,59 @@ func (p *pluginLoad) discover() {
 			p.add(Problem{File: "manifest.json", Path: mpath, Message: fmt.Sprintf("%s cannot be read: %s", entry, rootError(err)), Fix: "create it, or fix the path", Severity: SeverityError, Pass: 1})
 			continue
 		}
+		if seen[rel] {
+			continue
+		}
 		if !fi.IsDir() {
-			if !seen[rel] {
-				seen[rel] = true
-				p.order = append(p.order, rel)
-				p.files[rel] = &tfile{rel: rel, fragDir: path.Join(path.Dir(rel), "fragments")}
+			if !add(rel, path.Join(path.Dir(rel), "fragments")) {
+				return
 			}
 			p.loadFragments(path.Join(path.Dir(rel), "fragments"))
 			continue
 		}
-		dir, err := p.root.Open(rel)
+		seen[rel] = true
+		entries, err := p.list(rel)
 		if err != nil {
 			p.add(Problem{File: "manifest.json", Path: mpath, Message: fmt.Sprintf("%s cannot be read: %s", entry, rootError(err)), Severity: SeverityError, Pass: 1})
 			continue
 		}
-		entries, _ := dir.ReadDir(MaxTemplateFiles + 1)
-		dir.Close()
-		slices.SortFunc(entries, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
-		for _, e := range entries {
-			name := e.Name()
+		for _, name := range entries {
 			fr := path.Join(rel, name)
 			switch {
-			case e.IsDir() || strings.HasPrefix(name, "."):
 			case strings.HasSuffix(name, ".yml"):
 				p.add(Problem{File: fr, Message: "ignored: template files end in .yaml", Fix: "rename it to " + strings.TrimSuffix(name, ".yml") + ".yaml", Severity: SeverityWarning, Pass: 1})
 			case strings.HasSuffix(name, ".yaml") && !seen[fr]:
-				if len(p.order) >= MaxTemplateFiles {
-					p.add(Problem{File: fr, Message: fmt.Sprintf("the plugin has more than %d template files; the rest are ignored", MaxTemplateFiles), Severity: SeverityError, Pass: 1})
-					break
+				if !add(fr, path.Join(rel, "fragments")) {
+					return
 				}
-				seen[fr] = true
-				p.order = append(p.order, fr)
-				p.files[fr] = &tfile{rel: fr, fragDir: path.Join(rel, "fragments")}
 			}
 		}
 		p.loadFragments(path.Join(rel, "fragments"))
 	}
+}
+
+// list gives the names of the files of a directory, sorted.
+func (p *pluginLoad) list(rel string) ([]string, error) {
+	dir, err := p.root.Open(rel)
+	if err != nil {
+		return nil, err
+	}
+	defer dir.Close()
+	entries, err := dir.ReadDir(maxDirEntries + 1)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return nil, err
+	}
+	if len(entries) > maxDirEntries {
+		return nil, fmt.Errorf("it holds more than %d files", maxDirEntries)
+	}
+	var names []string
+	for _, e := range entries {
+		if !e.IsDir() && !strings.HasPrefix(e.Name(), ".") {
+			names = append(names, e.Name())
+		}
+	}
+	slices.Sort(names)
+	return names, nil
 }
 
 func rootError(err error) string {
@@ -406,15 +455,25 @@ func rootError(err error) string {
 
 // read reads one file through the plugin's root, within the size limits.
 func (p *pluginLoad) read(rel string) ([]byte, *Problem) {
-	f, err := p.root.Open(rel)
-	if err != nil {
-		return nil, &Problem{File: rel, Message: "cannot be read: " + rootError(err), Fix: "keep templates inside the plugin directory as plain files", Severity: SeverityError, Pass: 1}
+	if p.nfiles++; p.nfiles > MaxTemplateFiles {
+		return nil, &Problem{File: rel, Message: fmt.Sprintf("is ignored: the plugin has more than %d template and fragment files", MaxTemplateFiles), Fix: "remove templates the plugin does not need", Severity: SeverityError, Pass: 1}
 	}
-	defer f.Close()
-	fi, err := f.Stat()
-	if err != nil || !fi.Mode().IsRegular() {
+	unreadable := func(err error) *Problem {
+		return &Problem{File: rel, Message: "cannot be read: " + rootError(err), Fix: "keep templates inside the plugin directory as plain files", Severity: SeverityError, Pass: 1}
+	}
+	// Before it is opened: opening a named pipe waits for a writer.
+	fi, err := p.root.Stat(rel)
+	if err != nil {
+		return nil, unreadable(err)
+	}
+	if !fi.Mode().IsRegular() {
 		return nil, &Problem{File: rel, Message: "is not a regular file", Severity: SeverityError, Pass: 1}
 	}
+	f, err := p.root.Open(rel)
+	if err != nil {
+		return nil, unreadable(err)
+	}
+	defer f.Close()
 	if fi.Size() > MaxTemplateFile {
 		return nil, &Problem{File: rel, Message: fmt.Sprintf("is %d KiB; a template file is at most %d KiB", fi.Size()>>10, MaxTemplateFile>>10), Fix: "split it into several templates or fragments", Severity: SeverityError, Pass: 1}
 	}
@@ -438,19 +497,19 @@ func (p *pluginLoad) loadFragments(dir string) {
 	}
 	frags := map[string]*fragFile{}
 	p.frags[dir] = frags
-	d, err := p.root.Open(dir)
+	entries, err := p.list(dir)
 	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			p.add(Problem{File: dir, Message: "cannot be read: " + rootError(err), Severity: SeverityError, Pass: 1})
+		}
 		return
 	}
-	entries, _ := d.ReadDir(MaxTemplateFiles + 1)
-	d.Close()
-	slices.SortFunc(entries, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".yaml") {
+	for _, file := range entries {
+		name, ok := strings.CutSuffix(file, ".yaml")
+		if !ok {
 			continue
 		}
-		rel := path.Join(dir, e.Name())
-		name := strings.TrimSuffix(e.Name(), ".yaml")
+		rel := path.Join(dir, file)
 		fr := &fragFile{file: rel, params: map[string]fragParam{}}
 		frags[name] = fr
 		src, prob := p.read(rel)

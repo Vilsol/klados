@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -34,7 +35,7 @@ func (ev *ev) hostBlock(t string, n *pnode, s *bind, k string) *Block {
 			e.take(res{st: stUnavailable, msg: fmt.Sprintf("%s: %s is empty", ev.t.File, key)})
 			return nil
 		}
-		ref, err := ev.ref(r.v)
+		ref, err := ev.ref(f.expr, r.v)
 		if err != nil {
 			e.take(ev.fail(f.expr, stError, err.Error(), "type"))
 			return nil
@@ -72,8 +73,16 @@ func (ev *ev) hostBlock(t string, n *pnode, s *bind, k string) *Block {
 			}
 			if r := ev.eval(sel.get("labels").expr, s); e.take(r) {
 				m, _ := r.v.(map[string]any)
-				for key, v := range m {
-					sl.Labels[ev.out(key)] = ev.out(ev.textOf(v))
+				labels, err := labelTerms(m)
+				if err == nil {
+					err = checkNames("labels", labels...)
+				}
+				if err != nil {
+					e.take(ev.fail(sel.get("labels").expr, stError, err.Error(), "type"))
+				}
+				for _, l := range labels {
+					key, v, _ := strings.Cut(ev.ident(l), "=")
+					sl.Labels[key] = v
 				}
 			}
 			b.Selector = sl
@@ -105,7 +114,7 @@ func (ev *ev) hostBlock(t string, n *pnode, s *bind, k string) *Block {
 			b.ReadOnly = ev.readOnly()
 		}
 	}
-	return failed(b, &e)
+	return ev.failed(b, &e)
 }
 
 func (f *field) strsOrNil() []string {
@@ -143,7 +152,7 @@ func (ev *ev) chart(b *Block, spec *pnode, s *bind, e *el) {
 			if len(list) > MaxPagedRows {
 				list = list[len(list)-MaxPagedRows:]
 			}
-			for _, p := range list {
+			for _, p := range list[:ev.points(len(list), chartPointBytes)] {
 				m, _ := p.(map[string]any)
 				at, err := readTime(m["t"])
 				v, ok := toFloat(m["v"])
@@ -274,7 +283,7 @@ func (ev *ev) input(n *pnode, s *bind, k string, readOnly bool) *FormInput {
 	}
 	in.Label, in.Help, in.Placeholder = text("label"), text("help"), text("placeholder")
 	if v, ok := s.input[id]; ok && !in.Sensitive {
-		in.Value = jsonSafe(v, 0)
+		in.Value, _ = ev.jsonValue(v)
 	}
 	if rf := n.get("required"); rf != nil {
 		if b, ok := rf.lit.(bool); ok {
@@ -315,7 +324,7 @@ func (ev *ev) input(n *pnode, s *bind, k string, readOnly bool) *FormInput {
 		in.Accept = f.strs
 	}
 	if f := n.get("schema"); f != nil {
-		in.Schema = jsonSafe(normalise(f.raw), 0)
+		in.Schema, _ = ev.jsonValue(normalise(f.raw))
 	}
 	if typ == "number" {
 		step, _ := n.litFloat("step")
@@ -336,7 +345,7 @@ func (ev *ev) input(n *pnode, s *bind, k string, readOnly bool) *FormInput {
 			if !e.take(r) {
 				continue
 			}
-			v = jsonSafe(r.v, 0)
+			v, _ = ev.jsonValue(r.v)
 		} else {
 			v = normalise(f.lit)
 		}
@@ -355,7 +364,7 @@ func (ev *ev) input(n *pnode, s *bind, k string, readOnly bool) *FormInput {
 		}
 	}
 	if e.failed() {
-		return &FormInput{T: "input", K: in.K, ID: id, Type: typ, Label: orText(in.Label, id), State: e.st.state(), Error: e.msg, Disabled: true}
+		return &FormInput{T: "input", K: in.K, ID: id, Type: typ, Label: orText(in.Label, id), State: e.st.state(), Error: ev.out(e.msg), Disabled: true}
 	}
 	return in
 }
@@ -378,9 +387,10 @@ func (ev *ev) options(f *field, s *bind, e *el) []Option {
 	}
 	out := []Option{}
 	for i, it := range items {
-		if i >= 1000 {
+		if i >= 1000 || ev.cut {
 			break
 		}
+		ev.bytes += 16
 		switch x := it.(type) {
 		case map[string]any:
 			o := Option{Value: ev.textOf(x["value"])}

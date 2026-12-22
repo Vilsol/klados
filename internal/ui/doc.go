@@ -6,16 +6,21 @@
 //
 //	internal/ui/boot       starts klados' services in this process, and makes
 //	                       them harmless beside a running desktop app
-//	internal/ui/backend    N1.2: the interface screens and state use, and its
-//	                       adapter over boot.Services. Every request to a
-//	                       cluster goes through services.AppService.Serve or
-//	                       services.Ask
-//	internal/ui/state      N1.3: client state, fed by backend only
+//	internal/ui/backend    the interface screens and state use, with the rules
+//	                       for calling it; backend/inproc is its adapter over
+//	                       boot.Services. Every request to a cluster goes
+//	                       through services.AppService.Serve or services.Ask
+//	internal/ui/state      client state, fed by backend only
+//	internal/ui/uitest     for tests: the services on synthetic clusters whose
+//	                       network can fail, and a UI goroutine
 //	internal/ui/list       the list core: rows, columns, scroll, selection
 //	internal/ui/editor/…   N1.6: the editor core, from spikes/nativeui/editor
 //	internal/native        a Go module of its own: the go-gui half and the
 //	                       binary (app/ has the window and screens, widgets/ the
 //	                       widgets of N1.5 and N1.6)
+//
+// Started in the order boot, inproc, state, and ended in the other: cancel the
+// ctx of the state and screens, close the backend, then the services.
 //
 // Nothing under internal/ui may depend on go-gui, so that all of it can be
 // tested anywhere and outlives the toolkit (TestToolkitFree).

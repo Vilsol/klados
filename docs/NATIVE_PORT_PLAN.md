@@ -437,6 +437,18 @@ remote adapter would be asynchronous. Only the in-process adapter is
 built. A remote adapter is built only if decision 2 picks the WebAssembly
 route. Hand-written ports, no generic framework.
 
+**As built in N1.2** (the package comment of `internal/ui/backend` is the
+reference). Two rules cover everything. Every method is called on the UI
+goroutine and every callback runs on it, posted by a function the window
+supplies, so screens and state need no locks. And whatever a call starts ends
+with the `context.Context` it was given, with nothing else to close: the ctx is
+checked on the UI goroutine right before a callback runs, so a cancelled one
+never hears a late result. A list keeps its context and kind for life
+(`SetQuery` changes namespaces, filter and sort), and answers `Window` and
+`Status` at once from memory. Reads run under `cluster.ReadsOnly`, which has
+the connection's gate refuse any write, on every cluster: a write that is not
+named as one never works. Writes (N2.1 on) get a function of their own.
+
 What this means for each piece:
 
 - **Realtime.** In process the client acquires a `realtime.View`, reads
@@ -483,6 +495,16 @@ Read in `internal/server/` [code]:
 - It is fed by the backend interface (RPC-shaped calls and `Hub` topics).
 - It is tested headless with the fake cluster in process (the spikes' core
   tests show the pattern).
+
+**As built in N1.3**: one `state.Store` with an immutable `Snapshot`, which a
+view function takes once per frame, and one notification for all changes that
+came together. The Snapshot's `Scope` is a ctx that ends with the active
+context; a screen belongs to the Scope it was opened with. It differs from the
+web app in three ways: disconnecting the context on screen puts none on screen
+(the web app goes on to another connected cluster), the last context comes back
+at the start before its cluster answers, and a selection of several namespaces
+is kept (`selectedNamespaces` in the session file). The sidebar's groups are a
+table in Go that a test compares with `Sidebar.svelte`.
 
 Stores, from E04: contexts (with connection state, display names, held names),
 active context and selected namespaces, preferences, column prefs, session
@@ -829,8 +851,8 @@ safe on real clusters before the read-only guard moves (3.2).
 | Task | What | Files | Depends on |
 |---|---|---|---|
 | N1.1 | **Done**, with the differences 3.4 and 7.3 give. Scaffold: `native` build tag, `cmd/native.go` booting the services in process without the HTTP server, the package tree of 3.4, the toolkit-free test, mise tasks | `cmd/native.go`, `internal/ui/`, `internal/native/app/`, `mise.toml` | 7.1 |
-| N1.2 | Backend interface and in-process adapter v0: contexts, connect and activate, kinds from discovery, descriptors, Views, object watches, `GetResourceRaw`, Hub topics | `internal/ui/backend/` | N1.1 |
-| N1.3 | Client state v0: contexts with connection state and display names, active context, namespaces, kinds | `internal/ui/state/` | N1.2 |
+| N1.2 | **Done** (3.1). Backend interface and in-process adapter v0: contexts, connect and activate, kinds from discovery, descriptors, Views, object watches, `GetResourceRaw`, Hub topics | `internal/ui/backend/` | N1.1 |
+| N1.3 | **Done** (3.3). Client state v0: contexts with connection state and display names, active context, namespaces, kinds | `internal/ui/state/` | N1.2 |
 | N1.4 | **Done.** List core into the product from `spikes/nativeui/core` (`Table`, `Rows`, `Selection`, cell text) with its tests | `internal/ui/list/` | N1.1 |
 | N1.5 | **Done** (package comment of `widgets/list`; the shell of N1.7 wires it): rows on canvases instead of a tree of cells, anchored rows, column resize. `mise run native:bench` measures it. List widget into the product from the spike: sort, filter, keyboard, live rows | `internal/native/widgets/list/` | N1.4 |
 | N1.6 | Editor core moved unchanged; widget in read-only mode for YAML | `internal/ui/editor/…`, `internal/native/widgets/editor/` | N1.1 |

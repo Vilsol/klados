@@ -248,7 +248,7 @@ func Sources(ctx context.Context, t *Template, b *Bindings) []SourceRequest {
 	if decl == nil {
 		return nil
 	}
-	s := &bind{ev: ev, self: b.Object}
+	s := &bind{ev: ev, self: ev.self}
 	if b.Params != nil || t.Slot == "page" {
 		s.params, s.has = b.Params, s.has|hasParams
 		if s.params == nil {
@@ -366,7 +366,11 @@ func selectorText(v any) (string, error) {
 		sort.Strings(keys)
 		parts := make([]string, 0, len(keys))
 		for _, k := range keys {
-			parts = append(parts, k+"="+fmt.Sprint(t[k]))
+			v, err := labelValue(k, t[k])
+			if err != nil {
+				return "", err
+			}
+			parts = append(parts, k+"="+v)
 		}
 		return strings.Join(parts, ","), nil
 	}
@@ -466,7 +470,7 @@ func resolveLookup(ctx context.Context, ref ObjectRef, r Resolver, perms Permiss
 	if obj == nil {
 		return DataResult{State: DataReady}
 	}
-	return DataResult{State: DataReady, Value: strip(obj)}
+	return DataResult{State: DataReady, Value: strip(ref.GVR, obj)}
 }
 
 func resolveList(ctx context.Context, q ListQuery, r Resolver, perms Permissions) DataResult {
@@ -485,7 +489,7 @@ func resolveList(ctx context.Context, q ListQuery, r Resolver, perms Permissions
 	}
 	list := make([]any, len(objs))
 	for i, o := range objs {
-		list[i] = strip(o)
+		list[i] = strip(q.GVR, o)
 	}
 	return DataResult{State: DataReady, Value: list}
 }
@@ -504,12 +508,17 @@ func failedRead(err error, verb, gvr string) DataResult {
 	return DataResult{State: DataError, Error: err.Error()}
 }
 
-// strip removes what the cache never keeps (REALTIME_REDESIGN.md 5.3): an
-// object read another way must not show a template more.
-func strip(obj map[string]any) map[string]any {
+// strip removes from an object read as gvr what the cache never keeps
+// (REALTIME_REDESIGN.md 5.3): an object read another way must not show a
+// template more. What is secret goes by the kind that was asked for: an item
+// of a list, and what a Resolver made of it, may name no kind.
+func strip(gvr string, obj map[string]any) map[string]any {
 	out := make(map[string]any, len(obj))
 	for k, v := range obj {
-		out[k] = v
+		// Another plugin's output is not in what a template may read.
+		if k != nPlugins {
+			out[k] = v
+		}
 	}
 	if meta, ok := obj["metadata"].(map[string]any); ok {
 		m := make(map[string]any, len(meta))
@@ -543,10 +552,10 @@ func strip(obj map[string]any) map[string]any {
 		}
 	}
 	switch {
-	case apiVersion == "v1" && kind == "Secret":
+	case gvr == "core.v1.secrets" || apiVersion == "v1" && kind == "Secret":
 		blank("data")
 		blank("stringData")
-	case apiVersion == "v1" && kind == "ConfigMap":
+	case gvr == "core.v1.configmaps" || apiVersion == "v1" && kind == "ConfigMap":
 		blank("binaryData")
 	}
 	return out

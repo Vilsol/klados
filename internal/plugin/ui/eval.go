@@ -8,6 +8,8 @@ import (
 
 	"golang.org/x/text/language"
 	"golang.org/x/text/message"
+
+	"github.com/Vilsol/klados/internal/celenv"
 )
 
 // The evaluator (docs/PLUGIN_UI.md, sections 3, 4 and 5): a pure function
@@ -140,6 +142,8 @@ const (
 type Result struct {
 	// Model is nil when the template is hidden or failed as a whole.
 	Model *Model
+	// JSON is Model as PanelState carries it, at most MaxModelBytes.
+	JSON []byte
 	// Hidden: the template's when is false; the contribution is absent.
 	Hidden  bool
 	Status  Status
@@ -151,7 +155,7 @@ type Result struct {
 	// Diagnostics lists each failed expression once, for the log and the
 	// plugin page's problems.
 	Diagnostics []Diagnostic
-	// Cost is what the expressions cost, in cel-go's units.
+	// Cost is what the evaluation cost, in cost units (celenv.Usage.Total).
 	Cost uint64
 }
 
@@ -187,6 +191,9 @@ type ev struct {
 	t   *Template
 	p   *plan
 	in  *Bindings
+	// self is the panel's object without plugin output, whoever bound it: a
+	// template reads its own plugin's output as plugins.<own> only.
+	self map[string]any
 
 	host    map[string]any
 	plugins map[string]any
@@ -246,13 +253,27 @@ func evaluate(ctx context.Context, t *Template, in *Bindings, dialog string) (ou
 		return &Result{Status: StatusError, TooExpensive: true, Message: fmt.Sprintf("%s (plugin %s)", capitalize(ev.stopMsg), in.Host.Plugin), Diagnostics: ev.diags, Cost: ev.cost}
 	}
 	if res.Model != nil {
-		ev.fit(res.Model)
+		ev.fit(res)
 	}
 	return res
 }
 
+// withoutPlugins is an object as a template sees it whole.
+func withoutPlugins(obj map[string]any) map[string]any {
+	if _, ok := obj[nPlugins]; !ok {
+		return obj
+	}
+	out := make(map[string]any, len(obj))
+	for k, v := range obj {
+		if k != nPlugins {
+			out[k] = v
+		}
+	}
+	return out
+}
+
 func newEv(ctx context.Context, t *Template, in *Bindings) *ev {
-	ev := &ev{ctx: ctx, t: t, p: t.getPlan(), in: in}
+	ev := &ev{ctx: ctx, t: t, p: t.getPlan(), in: in, self: withoutPlugins(in.Object)}
 	h := in.Host
 	ns := make([]any, len(h.Namespaces))
 	for i, n := range h.Namespaces {
@@ -347,7 +368,7 @@ func capitalize(s string) string {
 func (ev *ev) template(dialog string) *Result {
 	root := ev.p.root
 	in := ev.in
-	base := &bind{ev: ev, self: in.Object}
+	base := &bind{ev: ev, self: ev.self}
 	if in.Params != nil || ev.t.Slot == "page" || dialog != "" {
 		base.params = in.Params
 		if base.params == nil {
@@ -548,30 +569,107 @@ func (ev *ev) notice(n string) {
 	ev.notices = append(ev.notices, n)
 }
 
-// fit adds the notices and makes sure the serialised model is within
+// ident accounts a string that names something (an object, a kind, a
+// filter): it is never cut, because a name cut short is another name. Its
+// length is checked where it is read (checkNames).
+func (ev *ev) ident(s string) string {
+	if ev.bytes += jsonLen(s); ev.bytes > MaxModelBytes-modelSlack {
+		ev.full()
+	}
+	return s
+}
+
+// maxName is longer than any name, namespace, label or kind of Kubernetes.
+const maxName = 512
+
+func checkNames(what string, names ...string) error {
+	for _, n := range names {
+		if len(n) > maxName {
+			return fmt.Errorf("%s: %s is no name: it has %d characters", what, describeValue(n), len(n))
+		}
+	}
+	return nil
+}
+
+// jsonValue is a value of an expression as the model carries it in JSON (dialog
+// params, a form's value); false when it does not fit.
+func (ev *ev) jsonValue(v any) (any, bool) {
+	left := int64(max(0, MaxModelBytes-modelSlack-ev.bytes))
+	n := celenv.SizeOf(v, left)
+	if n > left {
+		ev.full()
+		return nil, false
+	}
+	ev.bytes += int(n)
+	return jsonSafe(v, 0), true
+}
+
+// points is how many of n points of a series the model has room for, each
+// taking size bytes.
+func (ev *ev) points(n, size int) int {
+	room := max(0, MaxModelBytes-modelSlack-ev.bytes) / size
+	if n > room {
+		n = room
+		ev.full()
+	}
+	ev.bytes += n * size
+	return n
+}
+
+// fit adds the notices, serialises the model and makes sure it is within
 // MaxModelBytes: the running count is close, and blocks are dropped from
-// the end for what it missed (escapes).
-func (ev *ev) fit(m *Model) {
+// the end for what it missed.
+func (ev *ev) fit(r *Result) {
+	m := r.Model
 	m.Notices = ev.notices
-	if ev.bytes <= MaxModelBytes/2 {
+	if modelBytes(m, 2*MaxModelBytes) >= 2*MaxModelBytes {
+		// Not worth writing to find out where it could be cut.
+		ev.drop(m)
+	}
+	b, err := json.Marshal(m)
+	if err == nil && len(b) > MaxModelBytes {
+		if b, err = ev.trim(m); err == nil && len(b) > MaxModelBytes {
+			ev.drop(m)
+			b, err = json.Marshal(m)
+		}
+	}
+	if err != nil {
+		*r = Result{Status: StatusError, Message: fmt.Sprintf("%s: the view cannot be drawn: %v", ev.t.File, err), Diagnostics: r.Diagnostics, Cost: r.Cost}
 		return
 	}
-	for {
-		b, err := json.Marshal(m)
-		if err != nil || len(b) <= MaxModelBytes {
-			return
-		}
-		if len(m.Blocks) == 0 {
-			m.Blocks, m.Value, m.Dialog = nil, nil, nil
-			m.Notices = append(m.Notices, fmt.Sprintf("The content is larger than %d KiB and is not shown.", MaxModelBytes>>10))
-			continue
-		}
-		m.Blocks = m.Blocks[:len(m.Blocks)-1]
-		n := fmt.Sprintf("Content past %d KiB is not shown.", MaxModelBytes>>10)
-		if !containsString(m.Notices, n) {
-			m.Notices = append(m.Notices, n)
-		}
+	r.JSON = b
+}
+
+// trim keeps the blocks that fit, in order.
+func (ev *ev) trim(m *Model) ([]byte, error) {
+	blocks := m.Blocks
+	m.Blocks = nil
+	if n := fmt.Sprintf("Content past %d KiB is not shown.", MaxModelBytes>>10); !containsString(m.Notices, n) {
+		m.Notices = append(m.Notices, n)
 	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		return nil, err
+	}
+	size, keep := len(b)+len(`"blocks":[],`), 0
+	for _, bl := range blocks {
+		b, err := json.Marshal(bl)
+		if err != nil {
+			return nil, err
+		}
+		if size += len(b) + 1; size > MaxModelBytes {
+			break
+		}
+		keep++
+	}
+	m.Blocks = blocks[:keep]
+	return json.Marshal(m)
+}
+
+// drop leaves a model without its content.
+func (ev *ev) drop(m *Model) {
+	*m = Model{Model: m.Model, Slot: m.Slot, Template: m.Template, ReadOnly: m.ReadOnly,
+		Notices: []string{fmt.Sprintf("The content is larger than %d KiB and is not shown.", MaxModelBytes>>10)}}
 }
 
 func (ev *ev) print() *message.Printer {

@@ -76,6 +76,28 @@ func fraction(start, end, at ref.Val) ref.Val {
 	return types.Double(math.Max(0, math.Min(1, f)))
 }
 
+// seconds(dyn) -> double: a duration, a number of seconds, or a duration as
+// text ("90m", "1h30m").
+func seconds(v ref.Val) ref.Val {
+	switch v := unopt(v).(type) {
+	case types.Duration:
+		return types.Double(v.Seconds())
+	case types.Int:
+		return types.Double(v)
+	case types.Uint:
+		return types.Double(v)
+	case types.Double:
+		if !math.IsNaN(float64(v)) && !math.IsInf(float64(v), 0) {
+			return v
+		}
+	case types.String:
+		if d, err := time.ParseDuration(strings.TrimSpace(string(v))); err == nil {
+			return types.Double(d.Seconds())
+		}
+	}
+	return errorf("seconds: %s is no duration", describe(v))
+}
+
 var durationUnits = []struct {
 	d    time.Duration
 	name string

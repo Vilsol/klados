@@ -14,6 +14,7 @@ import (
 	"golang.org/x/text/message"
 	k8syaml "sigs.k8s.io/yaml"
 
+	"github.com/Vilsol/klados/internal/celenv"
 	"github.com/Vilsol/klados/internal/plugin/schema"
 	"github.com/Vilsol/klados/internal/plugin/types"
 	"github.com/Vilsol/klados/internal/plugin/ui"
@@ -69,7 +70,7 @@ func (e *LoadError) Unwrap() error { return e.Err }
 // is the directory's.
 func Failed(dir string, err error) *LoadedPlugin {
 	m := &types.ManifestV1Json{Name: filepath.Base(dir)}
-	if data, rerr := os.ReadFile(filepath.Join(dir, "manifest.json")); rerr == nil {
+	if data, rerr := ReadFile(filepath.Join(dir, "manifest.json"), maxManifest); rerr == nil {
 		var id struct {
 			Name        string  `json:"name"`
 			Version     string  `json:"version"`
@@ -90,23 +91,16 @@ func Failed(dir string, err error) *LoadedPlugin {
 // alongside any per-plugin errors (*LoadError) so callers can warn without
 // aborting.
 func (l *Loader) Load() ([]*LoadedPlugin, []error) {
-	entries, err := os.ReadDir(l.pluginsDir)
-	if os.IsNotExist(err) {
-		return nil, nil
-	}
+	dirs, err := l.Dirs()
 	if err != nil {
-		return nil, []error{fmt.Errorf("reading plugins dir: %w", err)}
+		return nil, []error{err}
 	}
 
 	var plugins []*LoadedPlugin
 	var errs []error
 
-	for _, entry := range entries {
-		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
-			continue
-		}
-		dir := filepath.Join(l.pluginsDir, entry.Name())
-		p, err := l.loadPlugin(dir)
+	for _, dir := range dirs {
+		p, err := l.LoadPlugin(dir)
 		if err != nil {
 			errs = append(errs, &LoadError{Dir: dir, Err: err})
 			continue
@@ -116,14 +110,51 @@ func (l *Loader) Load() ([]*LoadedPlugin, []error) {
 	return plugins, errs
 }
 
-// LoadPlugin loads and validates a single plugin from the given directory.
-func (l *Loader) LoadPlugin(dir string) (*LoadedPlugin, error) {
-	return l.loadPlugin(dir)
+// Dirs lists the directories of the installed plugins, by name.
+func (l *Loader) Dirs() ([]string, error) {
+	entries, err := os.ReadDir(l.pluginsDir)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reading plugins dir: %w", err)
+	}
+	var dirs []string
+	for _, entry := range entries {
+		if entry.IsDir() && !strings.HasPrefix(entry.Name(), ".") {
+			dirs = append(dirs, filepath.Join(l.pluginsDir, entry.Name()))
+		}
+	}
+	return dirs, nil
 }
 
-func (l *Loader) loadPlugin(dir string) (*LoadedPlugin, error) {
-	manifestPath := filepath.Join(dir, "manifest.json")
-	data, err := os.ReadFile(manifestPath)
+// Limits on the files of a plugin; a template's are the ui package's.
+const (
+	maxManifest   = 1 << 20
+	maxDescriptor = 1 << 20
+	// MaxWasm bounds a plugin's Wasm module.
+	MaxWasm = 256 << 20
+)
+
+// ReadFile reads a file of a plugin: a regular one (opening a named pipe
+// waits for a writer) of at most limit bytes.
+func ReadFile(path string, limit int64) ([]byte, error) {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", filepath.Base(path))
+	}
+	if fi.Size() > limit {
+		return nil, fmt.Errorf("%s is %d bytes; at most %d are read", filepath.Base(path), fi.Size(), limit)
+	}
+	return os.ReadFile(path)
+}
+
+// Manifest reads and checks the plugin's manifest.json, and nothing else.
+func (l *Loader) Manifest(dir string) (*types.ManifestV1Json, error) {
+	data, err := ReadFile(filepath.Join(dir, "manifest.json"), maxManifest)
 	if err != nil {
 		return nil, fmt.Errorf("reading manifest.json: %w", err)
 	}
@@ -139,6 +170,25 @@ func (l *Loader) loadPlugin(dir string) (*LoadedPlugin, error) {
 	var manifest types.ManifestV1Json
 	if err := json.Unmarshal(data, &manifest); err != nil {
 		return nil, fmt.Errorf("unmarshaling manifest: %w", err)
+	}
+	return &manifest, nil
+}
+
+// Disabled is the entry of a plugin that is not to be loaded: what its
+// manifest says it is. No other file of it is read.
+func (l *Loader) Disabled(dir string) *LoadedPlugin {
+	m, err := l.Manifest(dir)
+	if err != nil {
+		return Failed(dir, err)
+	}
+	return &LoadedPlugin{Dir: dir, Manifest: m, Status: StatusDisabled}
+}
+
+// LoadPlugin loads and validates a single plugin from the given directory.
+func (l *Loader) LoadPlugin(dir string) (*LoadedPlugin, error) {
+	manifest, err := l.Manifest(dir)
+	if err != nil {
+		return nil, err
 	}
 
 	hostSemver, err := semver.ParseTolerant(HostVersion)
@@ -164,16 +214,60 @@ func (l *Loader) loadPlugin(dir string) (*LoadedPlugin, error) {
 		}
 	}
 
+	if err := checkColumnWork(manifest, descriptors); err != nil {
+		return nil, err
+	}
+
 	// Templates load before any Wasm runs. A template with problems is left
 	// out of the set; the plugin loads either way.
-	uiSet := ui.Load(ui.Input{Dir: dir, Manifest: &manifest, OwnKey: PluginKey(manifest.Name)})
+	uiSet := ui.Load(ui.Input{Dir: dir, Manifest: manifest, OwnKey: PluginKey(manifest.Name)})
 
 	return &LoadedPlugin{
 		Dir:         dir,
-		Manifest:    &manifest,
+		Manifest:    manifest,
 		Descriptors: descriptors,
 		UI:          uiSet,
 	}, nil
+}
+
+// maxColumnCheckWork bounds what compiling the list columns and overview
+// fields of one plugin takes, in the units of celenv.Env.CheckWork: a few
+// seconds. The Projector compiles them, holding up every other list that
+// opens meanwhile. A hundred ordinary columns are a hundredth
+// of it.
+const maxColumnCheckWork = 2 * celenv.MaxCheckWork
+
+func checkColumnWork(m *types.ManifestV1Json, descriptors []*resource.Descriptor) error {
+	var cols []resource.Column
+	if m.Extensions != nil {
+		for _, lc := range m.Extensions.ListColumns {
+			cols = append(cols, toListColumnEntry(m.Name, lc).Column())
+		}
+	}
+	var exprs []string
+	for _, d := range descriptors {
+		cols = append(cols, d.Columns...)
+		for _, f := range d.OverviewFields {
+			exprs = append(exprs, f.Expr)
+		}
+		for _, a := range d.Actions {
+			exprs = append(exprs, a.DisabledWhen)
+		}
+	}
+	for _, c := range cols {
+		exprs = append(exprs, c.Expr, c.SortExpr)
+		for _, in := range c.Inputs {
+			exprs = append(exprs, in)
+		}
+	}
+	work := int64(0)
+	for _, expr := range exprs {
+		// The least an expression takes, however short, is 0.1 ms.
+		if work += 1_000 + celenv.Default().CheckWork(expr); work > maxColumnCheckWork {
+			return errors.New("the expressions of its list columns take too long to compile; shorten them")
+		}
+	}
+	return nil
 }
 
 var schemaPrinter = message.NewPrinter(language.English)
@@ -202,7 +296,7 @@ func schemaViolations(err error) string {
 }
 
 func loadDescriptor(path string) (*resource.Descriptor, error) {
-	data, err := os.ReadFile(path)
+	data, err := ReadFile(path, maxDescriptor)
 	if err != nil {
 		return nil, err
 	}

@@ -40,7 +40,7 @@ func (ev *ev) table(t *pnode, s *bind, k string) *Block {
 		columns = append(columns, col)
 	}
 	if e.failed() {
-		return failed(b, &e)
+		return ev.failed(b, &e)
 	}
 	b.Columns = columns
 	if len(columns) > 0 {
@@ -59,14 +59,14 @@ func (ev *ev) table(t *pnode, s *bind, k string) *Block {
 	switch {
 	case isView:
 		b.Source = "view"
-		ev.viewTable(b, t, s, &e)
+		ev.viewTable(b, t, columns, s, &e)
 		if ts, ok := ev.in.Tables[k]; ok && ts.Total != nil {
 			total = *ts.Total
 		} else {
 			totalKnown = false
 		}
 		if oc := t.child("onRowClick"); oc != nil {
-			b.OnRowClick = ev.action(oc, s, k+":onRowClick", actionCtx{noTarget: true})
+			b.OnRowClick = ev.action(oc, s, k+":onRowClick", actionCtx{noTarget: true, deferWhen: true})
 		} else {
 			b.OnRowClick = &Action{T: "action", K: k + ":onRowClick", ID: "open", Label: "Open", Kind: "open"}
 		}
@@ -79,7 +79,7 @@ func (ev *ev) table(t *pnode, s *bind, k string) *Block {
 		total = ev.rowsTable(b, t, s, k, paged, &e)
 	}
 	if e.failed() {
-		return failed(b, &e)
+		return ev.failed(b, &e)
 	}
 	ts := s
 	if totalKnown {
@@ -100,7 +100,7 @@ func (ev *ev) table(t *pnode, s *bind, k string) *Block {
 		}
 	}
 	if e.failed() {
-		return failed(b, &e)
+		return ev.failed(b, &e)
 	}
 	b.Empty = ev.empty(t.get("empty"), s, k, "Nothing to show")
 	b.BulkActions = ev.actions(t.list("bulkActions"), s, k+":bulk", actionCtx{noTarget: true, deferWhen: true, noConfirm: true})
@@ -163,7 +163,7 @@ func (ev *ev) rowsTable(b *Block, t *pnode, s *bind, k string, paged bool, e *el
 	cols := t.list("columns")
 	letN := t.child("let")
 	rows := make([]TableRow, 0, to-from)
-	seen := map[string]int{}
+	seen := map[string]bool{}
 	for i := from; i < to; i++ {
 		if ev.cut || ev.stopMsg != "" || !ev.node() {
 			break
@@ -179,12 +179,7 @@ func (ev *ev) rowsTable(b *Block, t *pnode, s *bind, k string, paged bool, e *el
 				key = ev.textOf(kr.v)
 			}
 		}
-		if c := seen[key]; c > 0 {
-			seen[key] = c + 1
-			key = fmt.Sprintf("%s~%d", key, c+1)
-		} else {
-			seen[key] = 1
-		}
+		key = uniqueKey(seen, key)
 		row := TableRow{K: ev.out(key), Cells: make([]*Value, 0, len(cols))}
 		for ci, c := range cols {
 			v := ev.value(c.get("value"), rs, valueCtx{sort: true, key: k, row: key, col: ci, inRow: true})
@@ -193,7 +188,7 @@ func (ev *ev) rowsTable(b *Block, t *pnode, s *bind, k string, paged bool, e *el
 			}
 			if sb := c.get("sortBy"); sb != nil && sb.expr != nil && v.State == "" {
 				if sr := ev.eval(sb.expr, rs); sr.ok() {
-					v.Sort = sortKey(sr.v)
+					v.Sort = ev.sortKey(sr.v)
 				}
 			}
 			row.Cells = append(row.Cells, v)
@@ -215,22 +210,27 @@ func (ev *ev) rowsTable(b *Block, t *pnode, s *bind, k string, paged bool, e *el
 }
 
 // sortKey is a typed sort key: a number, a string, a bool or null.
-func sortKey(v any) any {
+func (ev *ev) sortKey(v any) any {
 	switch t := v.(type) {
-	case nil, string, bool:
+	case nil, bool:
 		return t
+	case string:
+		return ev.out(cutString(t, maxSortKey))
 	case time.Time:
 		return t.UTC().Format(time.RFC3339)
 	}
 	if f, ok := toFloat(v); ok {
 		return f
 	}
-	return fmt.Sprint(v)
+	return ev.out(cutString(ev.textOf(v), maxSortKey))
 }
 
+// maxSortKey is how much of a text sorts a row.
+const maxSortKey = 256
+
 // viewTable builds the ViewQuery of a view table: its scope terms are
-// evaluated here to constants (4.6.1), its filter and columns are cells.
-func (ev *ev) viewTable(b *Block, t *pnode, s *bind, e *el) {
+// evaluated here to constants (4.6.1); its filter and columns are cells.
+func (ev *ev) viewTable(b *Block, t *pnode, columns []TableColumn, s *bind, e *el) {
 	vf := t.get("view")
 	vn := vf.node
 	if name, ok := vf.lit.(string); ok {
@@ -244,40 +244,16 @@ func (ev *ev) viewTable(b *Block, t *pnode, s *bind, e *el) {
 	if !ok {
 		return
 	}
-	var ids []string
-	for _, c := range t.list("columns") {
-		ids = append(ids, cellID(c.get("value")))
+	var ids cellIDs
+	for i, c := range t.list("columns") {
+		col := &columns[i]
+		col.Cell = ev.columnCell(c.get("value"), vn.litString("gvr"), &ids)
+		col.Sort = ev.sortCell(c, col.Cell, &ids)
+		sortable := col.Sort != ""
+		col.Sortable = &sortable
 	}
-	q["columnIds"] = ids
-	b.View = &ViewRef{Query: q, ColumnIDs: ids}
-}
-
-// cellID is the view column id of a column value: its main expression as
-// a cel: cell (the realtime engine's CELCellID).
-func cellID(f *field) string {
-	if f == nil {
-		return ""
-	}
-	if f.expr != nil {
-		return "cel:" + f.expr.Source
-	}
-	if n := f.node; n != nil {
-		if t := valueType(n); t != "" {
-			key := t
-			switch {
-			case n.has("since"):
-				key = "since"
-			case n.has("until"):
-				key = "until"
-			case n.has("timeRange"):
-				return ""
-			}
-			if m := n.get(key); m != nil && m.expr != nil {
-				return "cel:" + m.expr.Source
-			}
-		}
-	}
-	return ""
+	q["columnIds"] = ids.list
+	b.View = &ViewRef{Query: q, ColumnIDs: ids.list}
 }
 
 // viewQuery evaluates a view's scope (namespaces, labelSelector, ownerUid)
@@ -297,7 +273,14 @@ func (ev *ev) viewQuery(vn *pnode, s *bind, e *el) (map[string]any, bool) {
 		}
 		ns = nil
 		for _, x := range list {
-			ns = append(ns, ev.textOf(x))
+			if ev.cut {
+				break
+			}
+			ns = append(ns, ev.ident(ev.textOf(x)))
+		}
+		if err := checkNames("namespaces", ns...); err != nil {
+			e.take(ev.fail(f.expr, stError, err.Error(), "type"))
+			return nil, false
 		}
 	}
 	if len(ns) > 0 {
@@ -314,7 +297,12 @@ func (ev *ev) viewQuery(vn *pnode, s *bind, e *el) (map[string]any, bool) {
 			e.take(ev.fail(f.expr, stError, err.Error(), "type"))
 			return nil, false
 		}
+		if err := checkNames("labelSelector", labels...); err != nil {
+			e.take(ev.fail(f.expr, stError, err.Error(), "type"))
+			return nil, false
+		}
 		for _, l := range labels {
+			ev.ident(l)
 			terms = append(terms, map[string]any{"field": "FIELD_LABEL", "value": l})
 		}
 	}
@@ -323,7 +311,12 @@ func (ev *ev) viewQuery(vn *pnode, s *bind, e *el) (map[string]any, bool) {
 		if !e.take(r) {
 			return nil, false
 		}
-		terms = append(terms, map[string]any{"field": "FIELD_OWNER_UID", "value": ev.textOf(r.v)})
+		uid := ev.ident(ev.textOf(r.v))
+		if err := checkNames("ownerUid", uid); err != nil {
+			e.take(ev.fail(f.expr, stError, err.Error(), "type"))
+			return nil, false
+		}
+		terms = append(terms, map[string]any{"field": "FIELD_OWNER_UID", "value": uid})
 	}
 	if vn.has("names") {
 		e.take(res{st: stUnavailable, msg: "a view filtered by names needs the engine's exact-name term, which is not there yet"})
@@ -334,7 +327,7 @@ func (ev *ev) viewQuery(vn *pnode, s *bind, e *el) (map[string]any, bool) {
 		filter["terms"] = terms
 	}
 	if f := vn.get("filter"); f != nil && f.expr != nil {
-		filter["cel"] = f.expr.Source
+		filter["cel"] = ev.ident(f.expr.Source)
 	}
 	if len(filter) > 0 {
 		q["filter"] = filter
@@ -359,7 +352,11 @@ func labelTerms(v any) ([]string, error) {
 		sort.Strings(keys)
 		out := make([]string, 0, len(keys))
 		for _, key := range keys {
-			out = append(out, key+"="+fmt.Sprint(t[key]))
+			v, err := labelValue(key, t[key])
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, key+"="+v)
 		}
 		return out, nil
 	case string:
@@ -379,23 +376,34 @@ func labelTerms(v any) ([]string, error) {
 	return nil, fmt.Errorf("a label selector is a map or a string, not %s", describeValue(v))
 }
 
+// labelValue is the value of a label in a selector.
+func labelValue(key string, v any) (string, error) {
+	switch v := v.(type) {
+	case string:
+		return v, nil
+	case bool, int64, uint64, float64:
+		return fmt.Sprint(v), nil
+	}
+	return "", fmt.Errorf("the label %s is %s, not a string", describeValue(key), describeValue(v))
+}
+
 // list resolves a list (4.6.2): items with item bound, at most max (50).
 func (ev *ev) list(l *pnode, s *bind, k string) *Block {
 	b := &Block{T: "list", K: k}
 	var e el
 	if l.has("view") {
 		e.take(res{st: stUnavailable, msg: "a list of a view is not drawn yet; use a view table"})
-		return failed(b, &e)
+		return ev.failed(b, &e)
 	}
 	f := l.get("items")
 	r := ev.eval(f.expr, s)
 	if !e.take(r) {
-		return failed(b, &e)
+		return ev.failed(b, &e)
 	}
 	list, ok := r.v.([]any)
 	if !ok && r.v != nil {
 		e.take(ev.fail(f.expr, stError, fmt.Sprintf("items needs a list, not %s", describeValue(r.v)), "type"))
-		return failed(b, &e)
+		return ev.failed(b, &e)
 	}
 	total := len(list)
 	b.Total = &total
@@ -422,7 +430,7 @@ func (ev *ev) list(l *pnode, s *bind, k string) *Block {
 		}
 		if f := it.get("ref"); f != nil {
 			if r := ev.eval(f.expr, is); e.take(r) && !isEmpty(r.v) {
-				ref, err := ev.ref(r.v)
+				ref, err := ev.ref(f.expr, r.v)
 				if err != nil {
 					e.take(ev.fail(f.expr, stError, err.Error(), "type"))
 				} else {
@@ -431,7 +439,7 @@ func (ev *ev) list(l *pnode, s *bind, k string) *Block {
 			}
 		}
 		if e.failed() {
-			return failed(b, &e)
+			return ev.failed(b, &e)
 		}
 		for ai, a := range it.get("accessories").listOrNil() {
 			if v := ev.value(a, is, valueCtx{key: fmt.Sprintf("%s[%s].%d", k, li.K, ai)}); v != nil {
@@ -475,12 +483,12 @@ func (ev *ev) tree(t *pnode, s *bind, k string) *Block {
 	f := t.get("roots")
 	r := ev.eval(f.expr, s)
 	if !e.take(r) {
-		return failed(b, &e)
+		return ev.failed(b, &e)
 	}
 	roots, ok := r.v.([]any)
 	if !ok && r.v != nil {
 		e.take(ev.fail(f.expr, stError, fmt.Sprintf("roots needs a list, not %s", describeValue(r.v)), "type"))
-		return failed(b, &e)
+		return ev.failed(b, &e)
 	}
 	nodeN := t.child("node")
 	var build func(items []any, path string, depth int) []*TreeNode
@@ -502,7 +510,7 @@ func (ev *ev) tree(t *pnode, s *bind, k string) *Block {
 			}
 			if rf := nodeN.get("ref"); rf != nil {
 				if r := ev.eval(rf.expr, is); e.take(r) && !isEmpty(r.v) {
-					if ref, err := ev.ref(r.v); err != nil {
+					if ref, err := ev.ref(rf.expr, r.v); err != nil {
 						e.take(ev.fail(rf.expr, stError, err.Error(), "type"))
 					} else {
 						tn.Ref = ref
@@ -531,7 +539,7 @@ func (ev *ev) tree(t *pnode, s *bind, k string) *Block {
 	}
 	b.Nodes = build(roots, "", 0)
 	if e.failed() {
-		return failed(b, &e)
+		return ev.failed(b, &e)
 	}
 	if len(roots) == 0 {
 		b.Empty = ev.empty(t.get("empty"), s, k, "")
@@ -550,12 +558,12 @@ func (ev *ev) conditions(n *pnode, s *bind, k string) *Block {
 	if f != nil && f.expr != nil {
 		r := ev.eval(f.expr, s)
 		if !e.take(r) {
-			return failed(b, &e)
+			return ev.failed(b, &e)
 		}
 		l, ok := r.v.([]any)
 		if !ok && r.v != nil {
 			e.take(ev.fail(f.expr, stError, fmt.Sprintf("conditions needs a list, not %s", describeValue(r.v)), "type"))
-			return failed(b, &e)
+			return ev.failed(b, &e)
 		}
 		list = l
 	} else if st, ok := s.self["status"].(map[string]any); ok {
@@ -617,7 +625,7 @@ func (ev *ev) conditions(n *pnode, s *bind, k string) *Block {
 		rows = append(rows, row)
 	}
 	b.Rows = rows
-	return failed(b, &e)
+	return ev.failed(b, &e)
 }
 
 // timeline resolves ordered history (4.6.5), newest first by default.
@@ -627,12 +635,12 @@ func (ev *ev) timeline(t *pnode, s *bind, k string) *Block {
 	f := t.get("items")
 	r := ev.eval(f.expr, s)
 	if !e.take(r) {
-		return failed(b, &e)
+		return ev.failed(b, &e)
 	}
 	list, ok := r.v.([]any)
 	if !ok && r.v != nil {
 		e.take(ev.fail(f.expr, stError, fmt.Sprintf("items needs a list, not %s", describeValue(r.v)), "type"))
-		return failed(b, &e)
+		return ev.failed(b, &e)
 	}
 	if len(list) > MaxPagedRows {
 		list = list[:MaxPagedRows]
@@ -648,12 +656,12 @@ func (ev *ev) timeline(t *pnode, s *bind, k string) *Block {
 		tf := it.get("time")
 		tr := ev.eval(tf.expr, is)
 		if !e.take(tr) {
-			return failed(b, &e)
+			return ev.failed(b, &e)
 		}
 		at, err := readTime(tr.v)
 		if err != nil {
 			e.take(ev.fail(tf.expr, stError, err.Error(), "type"))
-			return failed(b, &e)
+			return ev.failed(b, &e)
 		}
 		ti.Time, ti.at = at.Format(time.RFC3339), at.UnixNano()
 		if r := ev.text(it.get("title"), is); e.take(r) {
@@ -669,7 +677,7 @@ func (ev *ev) timeline(t *pnode, s *bind, k string) *Block {
 		}
 		if rf := it.get("ref"); rf != nil {
 			if r := ev.eval(rf.expr, is); e.take(r) && !isEmpty(r.v) {
-				if ref, err := ev.ref(r.v); err != nil {
+				if ref, err := ev.ref(rf.expr, r.v); err != nil {
 					e.take(ev.fail(rf.expr, stError, err.Error(), "type"))
 				} else {
 					ti.Ref = ref
@@ -677,7 +685,7 @@ func (ev *ev) timeline(t *pnode, s *bind, k string) *Block {
 			}
 		}
 		if e.failed() {
-			return failed(b, &e)
+			return ev.failed(b, &e)
 		}
 		items = append(items, ti)
 	}
@@ -700,7 +708,7 @@ func (ev *ev) timeline(t *pnode, s *bind, k string) *Block {
 		items[i].Title, items[i].Body = ev.out(items[i].Title), ev.out(items[i].Body)
 	}
 	b.Items = items
-	return failed(b, &e)
+	return ev.failed(b, &e)
 }
 
 var stepStates = []string{"done", "current", "pending", "failed", "skipped"}
@@ -713,18 +721,18 @@ func (ev *ev) steps(n *pnode, s *bind, k string) *Block {
 	f := n.get("steps")
 	r := ev.eval(f.expr, s)
 	if !e.take(r) {
-		return failed(b, &e)
+		return ev.failed(b, &e)
 	}
 	list, ok := r.v.([]any)
 	if !ok && r.v != nil {
 		e.take(ev.fail(f.expr, stError, fmt.Sprintf("steps needs a list, not %s", describeValue(r.v)), "type"))
-		return failed(b, &e)
+		return ev.failed(b, &e)
 	}
 	current := -1
 	if cf := n.get("current"); cf != nil && cf.expr != nil {
 		cr := ev.eval(cf.expr, s)
 		if !e.take(cr) {
-			return failed(b, &e)
+			return ev.failed(b, &e)
 		}
 		if c, ok := toFloat(cr.v); ok {
 			current = int(c)
@@ -734,7 +742,7 @@ func (ev *ev) steps(n *pnode, s *bind, k string) *Block {
 	if ff := n.get("failed"); ff != nil && ff.expr != nil {
 		fr := ev.eval(ff.expr, s)
 		if !e.take(fr) {
-			return failed(b, &e)
+			return ev.failed(b, &e)
 		}
 		failedNow = fr.v == true
 	}
@@ -768,18 +776,18 @@ func (ev *ev) steps(n *pnode, s *bind, k string) *Block {
 			if sf := it.get("state"); sf != nil && sf.expr != nil {
 				sr := ev.eval(sf.expr, is)
 				if !e.take(sr) {
-					return failed(b, &e)
+					return ev.failed(b, &e)
 				}
 				if w, ok := sr.v.(string); ok && containsString(stepStates, w) {
 					st.State = w
 				} else if sr.v != nil {
 					e.take(ev.fail(sf.expr, stError, fmt.Sprintf("state: %s is not one of %s", describeValue(sr.v), strings.Join(stepStates, ", ")), "type"))
-					return failed(b, &e)
+					return ev.failed(b, &e)
 				}
 			}
 		}
 		st.Label = ev.out(st.Label)
 		b.Steps = append(b.Steps, st)
 	}
-	return failed(b, &e)
+	return ev.failed(b, &e)
 }

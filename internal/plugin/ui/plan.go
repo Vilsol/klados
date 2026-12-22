@@ -78,7 +78,7 @@ func (p *plan) get(n *pnode, key string) *field {
 }
 
 // maxPlanDepth bounds the plan's recursion whatever the loader let through.
-const maxPlanDepth = 2 * MaxDepth
+const maxPlanDepth = (MaxIncludeDepth + 1) * (MaxDepth + 1)
 
 func (t *Template) getPlan() *plan {
 	t.planOnce.Do(func() {
