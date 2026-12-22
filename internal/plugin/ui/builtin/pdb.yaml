@@ -27,6 +27,7 @@ blocks:
                 value:
                   meter: {value: let.healthy, max: let.expected}
                   label: "${let.healthy} / ${let.expected}"
+                  thresholds: []
                   tone: "let.allowed > 0 ? 'ok' : 'error'"
         - stats:
             items:

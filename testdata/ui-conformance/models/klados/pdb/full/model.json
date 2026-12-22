@@ -62,16 +62,7 @@
                 "fraction": 0.75,
                 "max": 4,
                 "label": "3 / 4",
-                "thresholds": [
-                  {
-                    "at": 0.7,
-                    "tone": "warn"
-                  },
-                  {
-                    "at": 0.9,
-                    "tone": "error"
-                  }
-                ],
+                "thresholds": [],
                 "tone": "ok"
               }
             }

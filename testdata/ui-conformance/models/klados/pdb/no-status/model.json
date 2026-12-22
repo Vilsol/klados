@@ -45,16 +45,7 @@
                 "fraction": 0,
                 "max": 0,
                 "label": "0 / 0",
-                "thresholds": [
-                  {
-                    "at": 0.7,
-                    "tone": "warn"
-                  },
-                  {
-                    "at": 0.9,
-                    "tone": "error"
-                  }
-                ],
+                "thresholds": [],
                 "tone": "error"
               }
             }
