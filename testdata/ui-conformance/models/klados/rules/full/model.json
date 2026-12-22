@@ -1,0 +1,165 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "rules",
+  "label": "Rules",
+  "blocks": [
+    {
+      "t": "table",
+      "k": "0",
+      "source": "rows",
+      "total": 4,
+      "columns": [
+        {
+          "id": "api-groups",
+          "label": "API Groups",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "resources",
+          "label": "Resources",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "verbs",
+          "label": "Verbs",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "resource-names",
+          "label": "Resource Names",
+          "align": "start",
+          "width": "auto"
+        }
+      ],
+      "rows": [
+        {
+          "k": "0",
+          "cells": [
+            {
+              "t": "text",
+              "text": "\"\"",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "\"\""
+            },
+            {
+              "t": "text",
+              "text": "pods, pods/log",
+              "maxLines": 0,
+              "sort": "pods, pods/log"
+            },
+            {
+              "t": "text",
+              "text": "get, list, watch",
+              "maxLines": 0,
+              "sort": "get, list, watch"
+            },
+            {
+              "t": "text",
+              "text": "*",
+              "maxLines": 0,
+              "sort": "*"
+            }
+          ]
+        },
+        {
+          "k": "1",
+          "cells": [
+            {
+              "t": "text",
+              "text": "\"\", apps",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "\"\", apps"
+            },
+            {
+              "t": "text",
+              "text": "secrets, deployments",
+              "maxLines": 0,
+              "sort": "secrets, deployments"
+            },
+            {
+              "t": "text",
+              "text": "get, update",
+              "maxLines": 0,
+              "sort": "get, update"
+            },
+            {
+              "t": "text",
+              "text": "web-tls, web",
+              "maxLines": 0,
+              "sort": "web-tls, web"
+            }
+          ]
+        },
+        {
+          "k": "2",
+          "cells": [
+            {
+              "t": "text",
+              "text": "*",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "*"
+            },
+            {
+              "t": "text",
+              "text": "*",
+              "maxLines": 0,
+              "sort": "*"
+            },
+            {
+              "t": "text",
+              "text": "*",
+              "maxLines": 0,
+              "sort": "*"
+            },
+            {
+              "t": "text",
+              "text": "*",
+              "maxLines": 0,
+              "sort": "*"
+            }
+          ]
+        },
+        {
+          "k": "3",
+          "cells": [
+            {
+              "t": "text",
+              "state": "empty",
+              "mono": true,
+              "maxLines": 0,
+              "empty": "—"
+            },
+            {
+              "t": "text",
+              "text": "URLs: /metrics, /healthz/*",
+              "maxLines": 0,
+              "sort": "URLs: /metrics, /healthz/*"
+            },
+            {
+              "t": "text",
+              "text": "get",
+              "maxLines": 0,
+              "sort": "get"
+            },
+            {
+              "t": "text",
+              "state": "empty",
+              "maxLines": 0,
+              "empty": "—"
+            }
+          ]
+        }
+      ],
+      "search": false,
+      "select": "none",
+      "empty": "No rules"
+    }
+  ]
+}

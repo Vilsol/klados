@@ -79,6 +79,9 @@ func TestBuiltinModels_ManyEntries(t *testing.T) {
 		"netpol": {"spec": map[string]any{"podSelector": selector, "ingress": append(list(n, func(i int) map[string]any {
 			return map[string]any{"from": []any{map[string]any{"podSelector": selector}}, "ports": []any{map[string]any{"port": i}}}
 		}), map[string]any{"from": cidrs}), "egress": []any{map[string]any{"to": cidrs}}}},
+		"rules": {"rules": list(n, func(i int) map[string]any {
+			return map[string]any{"apiGroups": []any{"example.com"}, "resources": names[:20], "verbs": []any{"get", "list"}}
+		})},
 	}
 	set := Load(Input{App: os.DirFS("builtin")})
 	for _, tmpl := range set.Templates {

@@ -1,0 +1,16 @@
+schema: ui/1.0
+slot: detailTab
+id: rules
+gvr: "*"
+label: Rules
+blocks:
+  - table:
+      rows: "self.?rules.orValue([])"
+      empty: No rules
+      # A rule is about resources or about URLs, never both.
+      let: {urls: "row.?nonResourceURLs.orValue([])"}
+      columns:
+        - {label: API Groups, value: {text: "row.?apiGroups.orValue([]).map(g, g == '' ? '\"\"' : g).join(', ')", mono: true, maxLines: 0}}
+        - {label: Resources, value: {text: "size(let.urls) > 0 ? 'URLs: ' + let.urls.join(', ') : row.?resources.orValue([]).join(', ')", maxLines: 0}}
+        - {label: Verbs, value: {text: "row.?verbs.orValue([]).join(', ')", maxLines: 0}}
+        - {label: Resource Names, value: {text: "size(row.?resourceNames.orValue([])) > 0 ? row.resourceNames.join(', ') : size(let.urls) > 0 ? '' : '*'", maxLines: 0}}
