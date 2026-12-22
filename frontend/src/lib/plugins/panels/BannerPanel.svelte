@@ -18,12 +18,12 @@
 
 {#if filled || failed}
   <aside
-    class="shrink-0 border-b border-border px-4 py-2 flex items-center gap-3 max-h-32 overflow-auto"
+    class="shrink-0 border-b border-border px-4 py-2 flex items-center gap-3"
     aria-label={store.model?.label || entry.label || entry.id}
     data-plugin-banner={entry.key}
   >
     <PluginMark plugin={entry.plugin} />
-    <div class="flex-1 min-w-0">
+    <div class="flex-1 min-w-0 max-h-28 overflow-auto">
       {#if !store.model}<PanelNote {panel} small />{/if}
       <PanelBody {panel} plugin={entry.plugin} level={2} />
     </div>
