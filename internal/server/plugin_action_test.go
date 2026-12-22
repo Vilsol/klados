@@ -70,6 +70,7 @@ blocks:
   - actions:
       - {label: Name, copy: metadata.name}
       - {label: Touch, patch: {body: "{'metadata': {}}"}, confirm: "Touch ${metadata.name}?"}
+      - {label: Ask, copy: metadata.name, confirm: "Copy ${metadata.name}?"}
 `
 
 // RunAction over the wire: an answer with what to do, a refusal that is no
@@ -103,14 +104,19 @@ func TestRunAction_OverTheWire(t *testing.T) {
 		Template:  plugins[i].UI.Template("detailTab", "tab"),
 		Then:      in,
 	}})
-	run := func(id, action string) *kladosv1.PluginRunActionResponse {
+	send := func(id, action string, change func(*kladosv1.PluginRunActionRequest)) *kladosv1.PluginRunActionResponse {
 		t.Helper()
-		res, err := p.c.plugin.RunAction(ctx, &kladosv1.PluginRunActionRequest{
+		req := &kladosv1.PluginRunActionRequest{
 			InvocationId: "invocation-over-wire-" + id, Action: action,
 			Panel: &kladosv1.PluginPanelState{PluginName: "action-test", Slot: "detailTab", TemplateId: "tab", Context: p.second, Revision: 7, TargetUid: uid},
-		})
+		}
+		change(req)
+		res, err := p.c.plugin.RunAction(ctx, req)
 		testza.AssertNoError(t, err)
 		return res
+	}
+	run := func(id, action string) *kladosv1.PluginRunActionResponse {
+		return send(id, action, func(*kladosv1.PluginRunActionRequest) {})
 	}
 	res := run("1", "0:name")
 	testza.AssertEqual(t, kladosv1.PluginRunActionResponse_STATUS_OK, res.GetStatus(), res.GetMessage())
@@ -120,6 +126,22 @@ func TestRunAction_OverTheWire(t *testing.T) {
 	res = run("2", "0:gone")
 	testza.AssertEqual(t, kladosv1.PluginRunActionResponse_STATUS_REFUSED, res.GetStatus())
 	testza.AssertEqual(t, kladosv1.PluginRunActionResponse_REFUSAL_GONE, res.GetRefusal())
+
+	res = run("6", "0:ask")
+	testza.AssertEqual(t, kladosv1.PluginRunActionResponse_STATUS_CONFIRM, res.GetStatus(), res.GetMessage())
+	var question services.ActionConfirmation
+	testza.AssertNoError(t, json.Unmarshal(res.GetConfirmationJson(), &question))
+	testza.AssertEqual(t, "Copy "+name+"?", question.PluginTexts.Title)
+	res = send("6", "0:ask", func(r *kladosv1.PluginRunActionRequest) { r.Confirms = question.ID })
+	testza.AssertEqual(t, kladosv1.PluginRunActionResponse_STATUS_OK, res.GetStatus(), res.GetMessage())
+
+	// The row's version gets there: without one it is refused for that.
+	for version, why := range map[uint64]string{0: "its version", 9: "for a row"} {
+		res = send("7", "0:name", func(r *kladosv1.PluginRunActionRequest) {
+			r.Row = &kladosv1.PluginActionRow{Name: "x", Uid: "y", Version: version}
+		})
+		testza.AssertContains(t, res.GetMessage(), why)
+	}
 
 	// No patches yet (T16); nobody is asked to confirm what cannot be done.
 	res = run("3", "0:touch")
