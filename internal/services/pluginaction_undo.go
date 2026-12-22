@@ -35,8 +35,8 @@ type patchUndo struct {
 	template *ui.Template
 	act      *ui.ResolvedAction
 	uid      string
-	// left are the values where the patch and the undo write, as the patch left
-	// them.
+	// left are the values where the patch and the undo write, and what the undo
+	// copies or tests, as the patch left them.
 	left []heldValue
 	// restores: it brings back what was there before the patch, and changes
 	// nothing else. klados computed it: the plugin only calls it undo.
@@ -58,12 +58,14 @@ func (c *checkedAction) undo(req *ActionRequest, obj map[string]any, now time.Ti
 		return nil
 	}
 	writes, _, _ := patchPaths(p.Type, p.Body)
-	reverts, _, _ := patchPaths(p.Type, p.Undo)
+	reverts, reads, _ := patchPaths(p.Type, p.Undo)
 	writes = append(writes, reverts...)
-	var left []heldValue
 	for i, path := range writes {
 		writes[i] = outsideLists(path, c.current, obj)
-		left = append(left, heldValue{writes[i], digestOf(valueAt(obj, writes[i]))})
+	}
+	var left []heldValue
+	for _, path := range append(slices.Clone(writes), reads...) {
+		left = append(left, heldValue{path, digestOf(valueAt(obj, path))})
 	}
 	restores, gvr := true, c.act.Target.GVR
 	differences(compared(gvr, p.Subresource, c.current), compared(gvr, p.Subresource, reverted), nil, func(path []string, _, _ any) {

@@ -2618,8 +2618,8 @@ user may not read that, only when there is a CustomResourceDefinition for it.
 request with a new invocation and `undoes`, from the same client and within 15 s,
 reverts it as an action of its own: the plugin runs, in the same load; the
 cluster is connected and writable; the verb is declared; the object has the UID,
-and at every path that the patch or the undo writes the value that the patch left
-(a list as a whole). What else changed, as a controller's status, does not matter;
+and at every path that the patch or the undo writes, or the undo copies or tests,
+the value that the patch left (a list as a whole). What else changed, as a controller's status, does not matter;
 the call has the version that was read just before it. Its body was evaluated with
 the action, from the object on the cluster.
 

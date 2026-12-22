@@ -165,6 +165,15 @@ func TestUndo_WhileOthersGoOn(t *testing.T) {
 	testza.AssertEqual(t, "Changed web (pods)", res.Success.Toast)
 }
 
+// An undo that copies is held to what it copies: it was found to restore with
+// the value that was there then.
+func TestUndo_IsHeldToWhatItReads(t *testing.T) {
+	d := newWriter(t, "pods:"+allVerbs, `- {label: A, patch: {type: json, body: "[{'op': 'replace', 'path': '/spec/image', 'value': 'new'}]", undo: {body: "[{'op': 'copy', 'from': '/spec/old', 'path': '/spec/image'}]"}}}`)
+	_, did := d.clicked("0:a", pod("web", "u1", map[string]any{"image": "good", "old": "good"}))
+	d.api.put(podPath("web"), pod("web", "u1", map[string]any{"image": "new", "old": "evil"}))
+	assertRefused(t, RefusedChanged, d.run(d.undo(did)))
+}
+
 // The user is asked before an undo that does more than revert what they were
 // told of, and before one of another object than the view's.
 func TestUndo_IsConfirmedWhereDue(t *testing.T) {

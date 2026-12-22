@@ -367,6 +367,20 @@ func TestRunAction_KindInAnotherSpelling(t *testing.T) {
 	}
 }
 
+// A scale is an object of its own: what a JSON patch tests there need not be in
+// the object that is scaled.
+func TestWriteTarget_ScaleIsNotTheObject(t *testing.T) {
+	c := &checkedAction{
+		allowed: func(string, string) bool { return true }, current: map[string]any{"spec": map[string]any{"size": int64(3)}},
+		act: &ui.ResolvedAction{Action: &ui.Action{Target: &ui.Ref{GVR: podsGVR, Name: "web"}}, Effect: ui.Effect{Patch: &ui.PatchEffect{
+			Type: "json", Subresource: "scale", Body: []any{map[string]any{"op": "test", "path": "/spec/replicas", "value": int64(3)}, map[string]any{"op": "replace", "path": "/spec/replicas", "value": int64(4)}},
+		}}},
+	}
+	testza.AssertNoError(t, patchLimits(c))
+	c.act.Effect.Patch.Subresource = ""
+	testza.AssertNotNil(t, patchLimits(c))
+}
+
 // Of a row it is about what the window showed of it, and of an object that the
 // view does not show, about what it was when the user was asked.
 func TestWriteTarget_IfUnchangedElsewhere(t *testing.T) {

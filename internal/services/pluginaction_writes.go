@@ -174,6 +174,10 @@ func patchLimits(c *checkedAction) error {
 			return refusal(RefusedPermission, "a plugin's action may not copy, move or test what the plugin may not read")
 		}
 	}
+	if p.Subresource == "scale" {
+		// It is another object, which has the replicas alone.
+		return nil
+	}
 	after, err := applied(c.current, p.Type, p.Body)
 	if err != nil {
 		return c.misfit()

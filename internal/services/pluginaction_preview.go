@@ -214,8 +214,9 @@ func (c *checkedAction) preview(after map[string]any, err error) (*ActionPreview
 			hold(path)
 		}
 		if err != nil {
-			// patchLimits saw that it fits.
-			after, _ = applied(c.current, e.Patch.Type, e.Patch.Body)
+			if after, err = applied(c.current, e.Patch.Type, e.Patch.Body); err != nil {
+				return p, held
+			}
 		}
 	}
 	gvr := c.act.Target.GVR
