@@ -73,22 +73,3 @@ func (t *Table) ease() {
 	}
 	t.version++
 }
-
-// Thumb is a scrollbar's thumb on a track of the given length for a view of
-// size out of content, scrolled by pos. ok is false when all is in view.
-func Thumb(track, size, content, pos float64) (at, length float64, ok bool) {
-	if content <= size || track <= 0 {
-		return 0, 0, false
-	}
-	length = min(max(track*size/content, 32), track)
-	return (track - length) * pos / (content - size), length, true
-}
-
-// Dragged is the scroll position that puts the thumb at.
-func Dragged(track, size, content, at float64) float64 {
-	_, length, ok := Thumb(track, size, content, 0)
-	if !ok || track <= length {
-		return 0
-	}
-	return at * (content - size) / (track - length)
-}

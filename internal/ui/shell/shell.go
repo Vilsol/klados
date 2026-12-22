@@ -1,0 +1,354 @@
+// Package shell is the native client's window without its drawing: where the
+// user is and was, the list and the object on screen, and what the sidebar,
+// the pickers and the status lines say. internal/native/app draws it.
+//
+// A Shell belongs to the UI goroutine and reads everything from the state (one
+// Store.Snapshot at a time) and the backend. What it opens for the active
+// context, it opens under the Snapshot's Scope, and drops when there is another
+// Scope, so nothing of one cluster is ever shown under the name of another.
+package shell
+
+import (
+	"cmp"
+	"context"
+	"slices"
+	"strings"
+
+	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/ui/backend"
+	"github.com/Vilsol/klados/internal/ui/state"
+)
+
+const (
+	// firstKind is what a cluster opens with that was never looked at.
+	firstKind = "core.v1.pods"
+	// keptLists is how many lists of the active context stay open, with their
+	// filter, selection and place, for the user to come back to.
+	keptLists = 3
+	// keptPlaces is how far back the user can go.
+	keptPlaces = 200
+)
+
+// ObjectID names an object of the active context.
+type ObjectID struct{ GVR, Namespace, Name string }
+
+// Place is somewhere the user can be. The zero Place is the list of clusters.
+type Place struct {
+	Context cluster.ContextID
+	// GVR is the kind listed.
+	GVR string
+	// Object is open beside the list, or, if Full, in its place. The zero one
+	// is none.
+	Object ObjectID
+	Full   bool
+}
+
+// Options of a Shell.
+type Options struct {
+	// Changed runs after something the Shell returns changed, News when only
+	// the rows or the status of a List did.
+	Changed func()
+	News    func(*List)
+	// RowHeight and CompactRowHeight of the lists, by the user's settings.
+	RowHeight, CompactRowHeight float32
+}
+
+// Shell is the state of the window.
+type Shell struct {
+	Store   *state.Store
+	Sidebar Sidebar
+
+	ctx context.Context
+	b   backend.Backend
+	opt Options
+
+	places []Place // the last ones, and those gone back from
+	at     int
+	kinds  map[cluster.ContextID]string
+
+	// Of scope. lists starts with the one shown last.
+	scope  context.Context
+	lists  []*List
+	object *Object
+	notice string
+	// down: the cluster on screen is unreachable.
+	down bool
+}
+
+// New is the state of a window over b, until ctx ends.
+func New(ctx context.Context, b backend.Backend, post backend.Post, opt Options) *Shell {
+	s := &Shell{ctx: ctx, b: b, opt: opt, places: []Place{{}}, kinds: map[cluster.ContextID]string{}}
+	for id, gvr := range b.Saved().Kinds {
+		s.kinds[id] = gvr
+	}
+	s.Store = state.New(ctx, b, post, func() {
+		s.follow()
+		opt.Changed()
+	})
+	s.scope = s.Snapshot().Scope
+	return s
+}
+
+// Snapshot is the state now.
+func (s *Shell) Snapshot() *state.Snapshot { return s.Store.Snapshot() }
+
+// Ready is false until the contexts are known and the one of the last run is on
+// screen: too early to draw.
+func (s *Shell) Ready() bool {
+	snap := s.Snapshot()
+	return snap.Loaded && snap.Active == s.Place().Context
+}
+
+// Place is where the user is.
+func (s *Shell) Place() Place { return s.places[s.at] }
+
+// Notice is something the user should know about how they came to be here, ""
+// for nothing. It ends when they go somewhere.
+func (s *Shell) Notice() string { return s.notice }
+
+// Go goes to p, and remembers where the user was.
+func (s *Shell) Go(p Place) {
+	s.notice = ""
+	p = s.complete(p)
+	if p == s.Place() {
+		return
+	}
+	s.places = append(s.places[:s.at+1], p)
+	if len(s.places) > keptPlaces {
+		s.places = s.places[len(s.places)-keptPlaces:]
+	}
+	s.at = len(s.places) - 1
+	s.arrive()
+}
+
+// complete fills in the kind of a cluster: the one it was left with, or the
+// one on screen now.
+func (s *Shell) complete(p Place) Place {
+	if p.Context == "" {
+		return Place{}
+	}
+	if p.GVR == "" {
+		p.GVR = cmp.Or(s.kinds[p.Context], s.Place().GVR, firstKind)
+	}
+	p.Full = p.Full && p.Object != ObjectID{}
+	return p
+}
+
+// replace changes the place the user is in without a step in the history.
+func (s *Shell) replace(p Place) {
+	s.notice = ""
+	s.places[s.at] = s.complete(p)
+	s.arrive()
+}
+
+// leave goes to p, which is the way out of the place the user is in: back, if
+// that is where they came from.
+func (s *Shell) leave(p Place) {
+	if s.at > 0 && s.places[s.at-1] == p {
+		s.Back()
+		return
+	}
+	s.Go(p)
+}
+
+// CanGoBack and CanGoForward say whether there is a place to go to.
+func (s *Shell) CanGoBack() bool    { return s.next(-1) >= 0 }
+func (s *Shell) CanGoForward() bool { return s.next(1) >= 0 }
+
+// Back and Forward go through the places the user was in.
+func (s *Shell) Back()    { s.step(-1) }
+func (s *Shell) Forward() { s.step(1) }
+
+func (s *Shell) step(by int) {
+	if to := s.next(by); to >= 0 {
+		s.notice, s.at = "", to
+		s.arrive()
+	}
+}
+
+// next is the nearest place in that direction whose context is there, or -1.
+func (s *Shell) next(by int) int {
+	snap := s.Snapshot()
+	for i := s.at + by; i >= 0 && i < len(s.places); i += by {
+		p := s.places[i]
+		if _, ok := snap.Context(p.Context); (ok || p.Context == "") && p != s.Place() {
+			return i
+		}
+	}
+	return -1
+}
+
+// OpenCluster shows a context, with a connection.
+func (s *Shell) OpenCluster(id cluster.ContextID) {
+	kc, ok := s.Snapshot().Context(id)
+	if !ok {
+		return
+	}
+	s.Go(Place{Context: id})
+	if kc.Status == cluster.StatusDisconnected || kc.Status == cluster.StatusError {
+		s.Store.Connect(id)
+	}
+}
+
+// OpenKind lists a kind of the active context.
+func (s *Shell) OpenKind(gvr string) {
+	if p := s.Place(); p.Context != "" {
+		s.Go(Place{Context: p.Context, GVR: gvr})
+	}
+}
+
+// OpenObject shows an object of the list on screen: beside it, or as the
+// object shown before it was. Going through the rows of a list is one step in
+// the history.
+func (s *Shell) OpenObject(o ObjectID) {
+	p := s.Place()
+	if p.Context == "" {
+		return
+	}
+	was := p.Object
+	p.Object = o
+	if was != (ObjectID{}) && was.GVR == p.GVR && o.GVR == p.GVR && !p.Full {
+		s.replace(p)
+		return
+	}
+	s.Go(p)
+}
+
+// CloseObject goes back to the list.
+func (s *Shell) CloseObject() {
+	if p := s.Place(); p.Object != (ObjectID{}) {
+		s.leave(Place{Context: p.Context, GVR: p.GVR})
+	}
+}
+
+// SetFull gives the open object the whole page, or puts it beside the list.
+func (s *Shell) SetFull(full bool) {
+	if p := s.Place(); p.Object != (ObjectID{}) && p.Full != full {
+		p.Full = full
+		s.replace(p)
+	}
+}
+
+// arrive makes the state what the place says.
+func (s *Shell) arrive() {
+	p := s.Place()
+	s.Store.SetActive(p.Context)
+	if p.GVR != "" && s.kinds[p.Context] != p.GVR {
+		s.kinds[p.Context] = p.GVR
+		s.b.SaveKind(p.Context, p.GVR)
+	}
+	s.show()
+	s.opt.Changed()
+}
+
+// follow takes in a change of the state, which may be of the active context:
+// it is restored at the start, disconnected, or gone from the kubeconfigs.
+func (s *Shell) follow() {
+	snap := s.Snapshot()
+	if p := s.Place(); snap.Active != p.Context {
+		if snap.Active != "" {
+			s.places[s.at] = s.complete(Place{Context: snap.Active})
+		} else {
+			// Its places come back with it, so they stay.
+			s.places = append(s.places[:s.at+1], Place{})
+			s.at++
+			if _, ok := snap.Context(p.Context); !ok {
+				s.notice = "The cluster you were looking at is not in your kubeconfigs any more."
+			}
+		}
+	}
+	s.show()
+	if kc, _ := s.active(); (kc.Status == cluster.StatusError) != s.down {
+		s.down = !s.down
+		for _, l := range s.lists {
+			s.opt.News(l)
+		}
+	}
+}
+
+// show opens what the place shows, and closes what it does not.
+func (s *Shell) show() {
+	snap, p := s.Snapshot(), s.Place()
+	if snap.Scope != s.scope {
+		// Its end ended all of them.
+		s.scope, s.lists, s.object = snap.Scope, nil, nil
+	}
+	if snap.Active == "" || snap.Active != p.Context {
+		return
+	}
+	s.showList(p.GVR, snap)
+	if s.object != nil && s.object.ID != p.Object {
+		s.object.cancel()
+		s.object = nil
+	}
+	if s.object == nil && p.Object != (ObjectID{}) {
+		s.object = s.openObject(p.Object)
+	}
+}
+
+func (s *Shell) showList(gvr string, snap *state.Snapshot) {
+	i := slices.IndexFunc(s.lists, func(l *List) bool { return l.GVR == gvr })
+	var l *List
+	if i < 0 {
+		l = s.openList(gvr, snap)
+	} else {
+		l = s.lists[i]
+		s.lists = slices.Delete(s.lists, i, i+1)
+	}
+	s.lists = slices.Insert(s.lists, 0, l)
+	if len(s.lists) > keptLists {
+		s.lists[keptLists].cancel()
+		s.lists = s.lists[:keptLists]
+	}
+	l.setNamespaces(snap.Selected)
+}
+
+// List is the one on screen, nil for none.
+func (s *Shell) List() *List {
+	if s.Place().Context == "" || len(s.lists) == 0 {
+		return nil
+	}
+	return s.lists[0]
+}
+
+// Object is the one that is open, nil for none.
+func (s *Shell) Object() *Object {
+	if s.Place().Object == (ObjectID{}) {
+		return nil
+	}
+	return s.object
+}
+
+// Label is what a kind is called: as in the sidebar, or its Kind.
+func (s *Shell) Label(gvr string) string {
+	snap := s.Snapshot()
+	for _, g := range snap.Groups {
+		for _, k := range g.Kinds {
+			if k.GVR == gvr {
+				return k.Label
+			}
+		}
+	}
+	return s.KindOf(gvr)
+}
+
+// KindOf is the Kind of a GVR ("Pod"), or its resource while that is not known.
+func (s *Shell) KindOf(gvr string) string {
+	if k, ok := kind(s.Snapshot(), gvr); ok {
+		return k.Kind
+	}
+	return gvr[strings.LastIndexByte(gvr, '.')+1:]
+}
+
+func kind(snap *state.Snapshot, gvr string) (backend.Kind, bool) {
+	i := slices.IndexFunc(snap.Kinds, func(k backend.Kind) bool { return k.GVR == gvr })
+	if i < 0 {
+		return backend.Kind{}, false
+	}
+	return snap.Kinds[i], true
+}
+
+func (s *Shell) ref(o ObjectID) realtime.ObjectRef {
+	return realtime.ObjectRef{Context: string(s.Place().Context), GVR: o.GVR, Namespace: o.Namespace, Name: o.Name}
+}

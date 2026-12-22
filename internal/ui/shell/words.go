@@ -1,0 +1,146 @@
+package shell
+
+import (
+	"cmp"
+	"slices"
+	"strings"
+
+	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/ui/backend"
+	"github.com/Vilsol/klados/internal/ui/list"
+)
+
+// Connection is what to say about the connection of a context.
+type Connection struct {
+	// Label is a word or two, as in the web app.
+	Label   string
+	Message string
+	Tone    list.Tone
+	// Up: it has a connection, or tries to; Retry: asking again now may help.
+	Up, Retry bool
+}
+
+// ConnectionOf says how a context is connected.
+func ConnectionOf(kc cluster.KubeContext) Connection {
+	c := Connection{Label: "connected", Up: kc.Status != cluster.StatusDisconnected}
+	switch kc.Status {
+	case cluster.StatusConnected:
+		c.Tone = list.OK
+	case cluster.StatusConnecting:
+		c.Tone, c.Label = list.Info, "connecting"
+	case cluster.StatusError:
+		c.Tone, c.Label, c.Retry = list.Bad, "error", true
+	default:
+		c.Tone, c.Label = list.Neutral, "not connected"
+	}
+	p := kc.Problem
+	if p == nil {
+		return c
+	}
+	c.Message = p.Message
+	switch {
+	case p.Kind == cluster.ProblemCredentials && kc.Status == cluster.StatusConnecting:
+		c.Label = "waiting for credentials"
+	case p.Kind == cluster.ProblemCredentials:
+		c.Label = "no credentials"
+	case p.Kind == cluster.ProblemUnreachable && kc.Status == cluster.StatusError:
+		c.Label = "unreachable"
+	case p.Kind == backend.ProblemKubeconfig:
+		// Nothing was connected.
+		c.Label, c.Up = "cannot connect", false
+	case kc.Status == cluster.StatusConnected:
+		// It answers, but not with what was asked for.
+		c.Tone, c.Label = list.Warn, "connected, "+string(p.Kind)
+	}
+	return c
+}
+
+// Banner is what is wrong with the cluster on screen, "" for nothing.
+type Banner struct {
+	Text  string
+	Tone  list.Tone
+	Retry bool
+}
+
+func (s *Shell) Banner() Banner {
+	kc, ok := s.active()
+	if !ok || kc.Problem == nil || kc.Status == cluster.StatusDisconnected {
+		return Banner{}
+	}
+	c := ConnectionOf(kc)
+	text := kc.DisplayName + ": " + c.Label + ". " + c.Message
+	if c.Label == "unreachable" {
+		text = strings.TrimSuffix(text, ".") + ". Klados keeps trying."
+	}
+	tone := list.Warn
+	if kc.Status == cluster.StatusError {
+		tone = list.Bad
+	}
+	return Banner{Text: text, Tone: tone, Retry: c.Retry}
+}
+
+func (s *Shell) active() (cluster.KubeContext, bool) {
+	snap := s.Snapshot()
+	return snap.Context(snap.Active)
+}
+
+// Page is what stands in place of a list.
+type Page struct {
+	Title, Text string
+	// Connect is the label of a button that connects the active context, or
+	// tries again, "" for none.
+	Connect string
+	Busy    bool
+}
+
+// Page says whether there is something to show in place of the list. A list
+// that has rows stays while there is a connection, and the Banner says what is
+// wrong with it.
+func (s *Shell) Page() (Page, bool) {
+	kc, ok := s.active()
+	if !ok {
+		return Page{}, false
+	}
+	c := ConnectionOf(kc)
+	switch l := s.List(); {
+	case !c.Up && kc.Status == cluster.StatusError:
+		return Page{Title: "Klados cannot connect to " + kc.DisplayName, Text: c.Message, Connect: "Try again"}, true
+	case !c.Up:
+		return Page{Title: kc.DisplayName + " is not connected", Text: "Connect to see what is in the cluster.", Connect: "Connect"}, true
+	case l != nil && l.Table != nil && l.Table.Total() > 0:
+	case kc.Status == cluster.StatusConnecting:
+		return Page{Title: "Connecting to " + kc.DisplayName + "…", Text: c.Message, Busy: true}, true
+	case kc.Status == cluster.StatusError:
+		return Page{Title: kc.DisplayName + ": " + c.Label, Text: c.Message, Connect: "Retry now"}, true
+	}
+	return Page{}, false
+}
+
+// Clusters are the contexts that have the words of filter in their name,
+// cluster, user or file, by name.
+func Clusters(list []cluster.KubeContext, filter string) []cluster.KubeContext {
+	words := strings.Fields(strings.ToLower(filter))
+	var out []cluster.KubeContext
+	for _, kc := range list {
+		in := strings.ToLower(strings.Join([]string{kc.DisplayName, kc.Cluster, kc.User, kc.SourcePath}, "\n"))
+		if !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(in, w) }) {
+			out = append(out, kc)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b cluster.KubeContext) int {
+		return cmp.Or(strings.Compare(strings.ToLower(a.DisplayName), strings.ToLower(b.DisplayName)), strings.Compare(string(a.ID), string(b.ID)))
+	})
+	return out
+}
+
+// Selection is what the namespaces selected are called.
+func (s *Shell) Selection() string {
+	switch selected := s.Snapshot().Selected; len(selected) {
+	case 0:
+		return "All namespaces"
+	case 1:
+		return selected[0]
+	default:
+		return list.Count(len(selected)) + " namespaces"
+	}
+}
