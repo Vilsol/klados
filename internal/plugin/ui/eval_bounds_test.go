@@ -253,6 +253,59 @@ func TestTargetsAreHeldToTheCheckedKind(t *testing.T) {
 	}
 }
 
+// self is the object the panel was opened for, whatever fields it has: who
+// may create a custom resource chooses them, and could name a Secret there.
+func TestSelfIsThePanelsOwnObject(t *testing.T) {
+	for name, body := range map[string]string{
+		"yaml of self":     "blocks:\n  - yaml: {for: self, editable: true}\n",
+		"yaml":             "blocks:\n  - yaml: {editable: true}\n",
+		"events of self":   "blocks:\n  - events: {for: self}\n",
+		"delete self":      "blocks:\n  - actions: [{label: Delete, delete: {}, target: self}]\n",
+		"delete":           "blocks:\n  - actions: [{label: Delete, delete: {}}]\n",
+		"source of self":   "blocks:\n  - source: {ref: self}\n",
+		"open self":        "blocks:\n  - actions: [{label: Open, open: self}]\n",
+		"a link to self":   "blocks:\n  - fields: {items: [{label: A, value: {ref: self}}]}\n",
+		"self in a let":    "blocks:\n  - fields: {items: [{label: A, value: {ref: let.me}}]}\nlet: {me: self}\n",
+		"self in brackets": "blocks:\n  - yaml: {for: \"(self)\", editable: true}\n",
+	} {
+		for _, uid := range []any{"u1", nil} {
+			tm := tmpl(t, "detailTab", "core.v1.pods", body)
+			b := baseBindings()
+			b.Object["gvr"], b.Object["name"], b.Object["namespace"] = "core.v1.secrets", "admin-token", "kube-system"
+			b.Object["metadata"].(map[string]any)["uid"] = uid
+			js := string(Evaluate(context.Background(), tm, b).JSON)
+			testza.AssertFalse(t, strings.Contains(js, "admin-token") || strings.Contains(js, "secrets"), name+": "+js)
+			testza.AssertTrue(t, strings.Contains(js, `"gvr":"core.v1.pods"`) && strings.Contains(js, `"name":"web-1"`), name+": "+js)
+		}
+	}
+}
+
+// A comparison in a panel stops at its first difference, and one that goes on
+// is stopped by the budget.
+func TestComparisonsInAPanelAreCharged(t *testing.T) {
+	items := make([]any, 30_000)
+	for i := range items {
+		items[i] = map[string]any{"n": int64(i)}
+	}
+	spec := map[string]any{"items": items, "note": strings.Repeat("aaaaaaa\n", 30_000)}
+	cost := func(expr string) (*Result, uint64) {
+		r := evalBody(t, "blocks:\n  - text: \"${"+expr+"}\"\n", spec)
+		return r, uint64(r.Cost)
+	}
+	r, c := cost("spec.items == [] ? 'none' : 'some'")
+	testza.AssertContains(t, string(r.JSON), "some")
+	testza.AssertTrue(t, c < 100, c)
+	_, c = cost("lists.range(200).filter(i, spec.items == []).size()")
+	testza.AssertTrue(t, c < 5_000, c)
+	_, c = cost("lists.range(200).filter(i, dyn([spec.items]) == dyn([spec.items])).size()")
+	testza.AssertTrue(t, c > 500_000, c)
+	for _, e := range []string{"truncate(spec.note, 9)", "spec.note.substring(0, 9)"} {
+		r, c = cost(e)
+		testza.AssertContains(t, string(r.JSON), "aaaaaaa")
+		testza.AssertTrue(t, c < 100, c)
+	}
+}
+
 // An action says what it is done to in the host's words.
 func TestActionTargetsCarryNoTemplateText(t *testing.T) {
 	r := evalBody(t, "blocks:\n  - actions: [{label: Delete, delete: {}, target: \"{'gvr': 'core.v1.pods', 'namespace': 'prod', 'name': 'db-0', 'text': 'scratch-pod'}\"}]\n", nil)

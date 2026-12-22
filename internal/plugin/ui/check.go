@@ -112,8 +112,11 @@ func (w *tw) check(elem string, n *node, path []string, sc scope, parentOwner, k
 		}
 	case "BlockEvents":
 		if f := n.get("events").get("for"); f != nil {
+			at := append(slices.Clone(path), "events", "for")
 			if src, _ := f.str(); src != "self" {
-				w.needVerbs(f, append(slices.Clone(path), "events", "for"), "core.v1.events", "events of another object", "list", "watch")
+				w.needVerbs(f, at, "core.v1.events", "events of another object", "list", "watch")
+			} else {
+				w.selfTarget(at, sc)
 			}
 		}
 	case "BlockYaml":
@@ -314,8 +317,10 @@ func (w *tw) checkYaml(n *node, path []string, sc scope) {
 	y := n.get("yaml")
 	f := y.get("for")
 	src, _ := f.str()
-	if f != nil && src != "self" {
-		w.refKind(f, append(slices.Clone(path), "yaml", "for"), sc, "a YAML view of another object", "get")
+	if at := append(slices.Clone(path), "yaml", "for"); f != nil && src != "self" {
+		w.refKind(f, at, sc, "a YAML view of another object", "get")
+	} else if f != nil {
+		w.selfTarget(at, sc)
 	}
 	if y.get("editable").boolean() {
 		g := sc.gvr
@@ -425,6 +430,14 @@ func (w *tw) target(path []string, gvr string) {
 		w.targets = map[string]string{}
 	}
 	w.targets[w.ptr(path)] = gvr
+}
+
+// selfTarget records the kind of the panel's own object at path, which needs
+// no permission but is still the only kind that may come out there.
+func (w *tw) selfTarget(path []string, sc scope) {
+	if sc.gvr != "" && sc.gvr != "*" {
+		w.target(path, sc.gvr)
+	}
 }
 
 func literalString(e ast.Expr) (string, bool) {

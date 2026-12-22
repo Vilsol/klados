@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"net/url"
+	"reflect"
 	"sort"
 	"strings"
 	"time"
@@ -718,8 +719,10 @@ func (ev *ev) anyRef(x any) (*Ref, error) {
 		s, _ := m[k].(string)
 		return s
 	}
-	if meta, ok := m["metadata"].(map[string]any); ok && m["name"] == nil && m["gvr"] == nil {
-		// An object stands for itself: self, a looked-up object, a row.
+	if meta, ok := m["metadata"].(map[string]any); ok {
+		// An object stands for itself: self, a looked-up object, a row. It
+		// does so whatever else it has: who may create a custom resource may
+		// give it a gvr and a name of another object.
 		r := ev.objectRef(m, meta)
 		if r.Name == "" {
 			return nil, fmt.Errorf("a ref needs a name")
@@ -1097,7 +1100,9 @@ func (ev *ev) objectRef(obj, meta map[string]any) *Ref {
 		}
 	}
 	if self := ev.self; self != nil {
-		if sm, ok := self["metadata"].(map[string]any); ok && sm["uid"] != nil && sm["uid"] == meta["uid"] && sm["name"] == meta["name"] && sm["namespace"] == meta["namespace"] {
+		sm, _ := self["metadata"].(map[string]any)
+		same := reflect.ValueOf(sm).Pointer() == reflect.ValueOf(meta).Pointer()
+		if same || sm["uid"] != nil && sm["uid"] == meta["uid"] && sm["name"] == meta["name"] && sm["namespace"] == meta["namespace"] {
 			if s := ev.selfRef(&bind{self: self}); s != nil {
 				s.Text = s.Name
 				return s
