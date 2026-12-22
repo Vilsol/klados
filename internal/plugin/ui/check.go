@@ -468,7 +468,8 @@ func applyKind(src string) (string, bool) {
 	return gvrOfKind(apiVersion, kind)
 }
 
-// gvrOfKind guesses the resource of a kind as Kubernetes does.
+// gvrOfKind guesses the resource of a kind as Kubernetes does, but for a kind
+// in a vowel and y, whose plural is regular: gateways, not gatewaies.
 func gvrOfKind(apiVersion, kind string) (string, bool) {
 	if apiVersion == "" || kind == "" {
 		return "", false
@@ -478,11 +479,15 @@ func gvrOfKind(apiVersion, kind string) (string, bool) {
 		return "", false
 	}
 	plural, _ := meta.UnsafeGuessKindToResource(gv.WithKind(kind))
+	resource, lower := plural.Resource, strings.ToLower(kind)
+	if n := len(lower); n > 1 && lower[n-1] == 'y' && strings.IndexByte("aeiou", lower[n-2]) >= 0 {
+		resource = lower + "s"
+	}
 	group := gv.Group
 	if group == "" {
 		group = "core"
 	}
-	return group + "." + gv.Version + "." + plural.Resource, true
+	return group + "." + gv.Version + "." + resource, true
 }
 
 // CheckObject reports whether obj, which this expression gave for apply, is

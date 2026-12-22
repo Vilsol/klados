@@ -276,6 +276,63 @@ func TestAppliedObjectsNameOneConstantKind(t *testing.T) {
 	testza.AssertNotNil(t, (&Expr{}).CheckObject(map[string]any{"apiVersion": "v1", "kind": "ConfigMap"}))
 }
 
+// The resource of an applied kind is a guess, and the permission is checked
+// for it: a regular plural is not to be missed.
+func TestGuessedResources(t *testing.T) {
+	for _, tc := range [][3]string{
+		{"gateway.networking.k8s.io/v1", "Gateway", "gateway.networking.k8s.io.v1.gateways"}, {"gateway.networking.k8s.io/v1", "GatewayClass", "gateway.networking.k8s.io.v1.gatewayclasses"},
+		{"networking.k8s.io/v1", "NetworkPolicy", "networking.k8s.io.v1.networkpolicies"}, {"networking.k8s.io/v1", "Ingress", "networking.k8s.io.v1.ingresses"},
+		{"v1", "Endpoints", "core.v1.endpoints"}, {"monitoring.coreos.com/v1", "Prometheus", "monitoring.coreos.com.v1.prometheuses"}, {"example.com/v1", "Key", "example.com.v1.keys"},
+	} {
+		g, ok := gvrOfKind(tc[0], tc[1])
+		testza.AssertTrue(t, ok)
+		testza.AssertEqual(t, tc[2], g)
+	}
+	js := strings.Replace(evalManifest, `{"group": "apps"`, `{"group": "gateway.networking.k8s.io", "version": "v1", "resource": "gateways", "verbs": ["create"]}, {"group": "apps"`, 1)
+	set := loadPlugin(t, plugin(t, map[string]string{"ui/t.yaml": podTab + "blocks:\n  - actions: [{label: Create, apply: {object: \"{'apiVersion': 'gateway.networking.k8s.io/v1', 'kind': 'Gateway', 'metadata': {'name': 'x'}}\"}}]\n"}), manifest(t, js))
+	testza.AssertEqual(t, "", problemLines(set.Problems))
+}
+
+// Every place whose kind the loader checks records it for the evaluator.
+func TestCheckedKindsAreRecorded(t *testing.T) {
+	for place, body := range map[string]string{
+		"delete":     "blocks:\n  - actions: [{label: Delete, delete: {}, target: \"%s\"}]\n",
+		"source":     "blocks:\n  - source: {ref: \"%s\"}\n",
+		"yaml":       "blocks:\n  - yaml: {for: \"%s\"}\n",
+		"repeat":     "blocks:\n  - repeat: spec.items\n    blocks: [{actions: [{label: Delete, delete: {}, target: \"%s\"}]}]\n",
+		"row action": "blocks:\n  - table: {rows: spec.items, columns: [{label: A, value: row}], rowActions: [{label: Delete, delete: {}, target: \"%s\"}]}\n",
+		"events":     "blocks:\n  - events: {for: \"%s\"}\n",
+	} {
+		for _, ref := range []string{"self", "ref('core.v1.pods', 'a', 'b')"} {
+			if place == "events" && ref != "self" {
+				continue // events of another object need the events permission, for any kind
+			}
+			set := loadBody(t, podTab+fmt.Sprintf(body, ref))
+			testza.AssertEqual(t, "", problemLines(set.Problems), place)
+			found := false
+			for _, e := range set.Templates[0].Exprs {
+				if e.Source == ref {
+					found = true
+					testza.AssertEqual(t, "core.v1.pods", e.Target, place+" of "+ref)
+				}
+			}
+			testza.AssertTrue(t, found, place)
+		}
+	}
+}
+
+// Whatever way plugins is written, another plugin's output does not load.
+func TestOtherPluginsOutputDoesNotLoad(t *testing.T) {
+	for _, e := range []string{
+		"toJson(plugins)", "plugins['other'].x", "plugins[spec.image].x", "dig(plugins, 'other.x')", "[plugins].map(p, p.other.x)", "cel.bind(p, plugins, p.other.x)", "plugins.map(k, k)",
+		"plugins.?other.x", "has(plugins.other)", "size(plugins)", "spec == plugins", "{'a': plugins}", "plugins[?'other'].hasValue()", "true ? plugins : plugins",
+	} {
+		for _, body := range []string{"blocks:\n  - text: \"${" + e + "}\"\n", "blocks:\n  - table: {view: {gvr: core.v1.pods}, columns: [{label: A, value: {text: \"" + e + "\"}}]}\n"} {
+			testza.AssertEqual(t, 0, len(loadBody(t, podTab+body).Templates), body)
+		}
+	}
+}
+
 // A template reads its own plugin's output under its name only.
 func TestSelfHoldsNoPluginOutputAtLoad(t *testing.T) {
 	for _, body := range []string{
