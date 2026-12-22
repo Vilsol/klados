@@ -364,6 +364,17 @@ run = '''
 exec nix develop "path:$PWD/spikes/nativeui#gogui" -c bin/klados-native "$@"
 '''
 
+# The system's GL driver must not need a newer glibc than the package has. If it
+# does, build with the system's nixpkgs: -- --override-input nixpkgs nixpkgs
+[tasks."native:package"]
+description = "Build the Nix package of the native client (flake.nix, packages.native) into bin/klados-native-nix"
+run = 'nix build .#native -o bin/klados-native-nix'
+
+[tasks."native:startup"]
+description = "Measure the start-up of the packaged native client, cold and warm, on a virtual display (about 1 minute, not in ci)"
+depends = ["native:package"]
+run = 'nix develop "path:$PWD/spikes/nativeui#verify" -c internal/native/startup.sh'
+
 # NATIVE_SCREENSHOTS=<dir> keeps the windows as the CPU renderer draws them,
 # which needs fonts on XDG_DATA_DIRS (nix develop "path:$PWD/spikes/nativeui#gogui").
 # So does the picture that a failed check leaves in bin/native-checks, for its text.

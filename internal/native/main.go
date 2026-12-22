@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/Vilsol/slox"
 	"github.com/sasha-s/go-deadlock"
 
 	"github.com/Vilsol/klados/internal/fakecluster"
@@ -34,6 +35,7 @@ func main() {
 func run(fake, state string) error {
 	ctx, stop := signal.NotifyContext(logging.Setup(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	slox.Debug(ctx, "startup", "at", "main")
 	title := app.Title
 	if fake != "" {
 		// Before boot.Start: it moves the config and state directories.
@@ -50,6 +52,7 @@ func run(fake, state string) error {
 		return err
 	}
 	defer svc.Close()
+	slox.Debug(ctx, "startup", "at", "services")
 	app.Run(ctx, svc, title)
 	return nil
 }
