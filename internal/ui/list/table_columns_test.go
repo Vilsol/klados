@@ -38,7 +38,7 @@ func TestTable_ColumnThatComesBackShowsInRowsReadWithoutIt(t *testing.T) {
 	without := realtime.BuildColumnSet(realtime.ColumnSetSpec{Version: 2, IDs: []string{"Name"}, Gens: []uint64{1}, Latest: latest})
 
 	now := noon
-	table := New(Options{Columns: []Column{{ID: "Name"}, {ID: "p/x"}}, Now: func() time.Time { return now }})
+	table := New(Options{Layout: Layout{Shown: []Column{{ID: "Name"}, {ID: "p/x"}}}, Now: func() time.Time { return now }})
 	cell := func() Cell {
 		now = now.Add(pace)
 		table.Changed()
@@ -62,7 +62,7 @@ func TestTable_ColumnThatComesBackShowsInRowsReadWithoutIt(t *testing.T) {
 
 func BenchmarkTableReadUnchanged(b *testing.B) {
 	src, _, _ := pluginColumn(100)
-	table := New(Options{Columns: []Column{{ID: "Name"}, {ID: "p/x"}}, RowHeight: 10})
+	table := New(Options{Layout: Layout{Shown: []Column{{ID: "Name"}, {ID: "p/x"}}}, RowHeight: 10})
 	table.SetSource(src)
 	table.Frame(400, 1000)
 	b.ReportAllocs()

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/statefile"
 	"github.com/Vilsol/slox"
 	"github.com/adrg/xdg"
@@ -28,12 +29,18 @@ type Session struct {
 	// Only the native client keeps these, always with an ActiveNamespaces
 	// entry.
 	SelectedNamespaces map[string][]string `json:"selectedNamespaces,omitempty"`
-	OpenTabs           []TabState          `json:"openTabs"`
-	ActiveTab          int                 `json:"activeTab"`
-	SidebarCollapsed   bool                `json:"sidebarCollapsed"`
-	TerminalFontSize   int                 `json:"terminalFontSize"`
-	SidebarWidth       int                 `json:"sidebarWidth,omitempty"`
-	Window             WindowState         `json:"window"`
+	// Columns has what the user changed of the columns of a kind, by context
+	// and GVR; nil is that they went back to those of the kind. CompactRows is
+	// by context, "" for all without an entry. Only the native client keeps
+	// these, over what config.json says, which it does not write.
+	Columns          map[string]map[string]*config.GVRColumnPrefs `json:"columns,omitempty"`
+	CompactRows      map[string]bool                              `json:"compactRows,omitempty"`
+	OpenTabs         []TabState                                   `json:"openTabs"`
+	ActiveTab        int                                          `json:"activeTab"`
+	SidebarCollapsed bool                                         `json:"sidebarCollapsed"`
+	TerminalFontSize int                                          `json:"terminalFontSize"`
+	SidebarWidth     int                                          `json:"sidebarWidth,omitempty"`
+	Window           WindowState                                  `json:"window"`
 	// LegacyContexts is per-context state parked under a context name, by
 	// that name (parked.go).
 	LegacyContexts map[string]*LegacyContext `json:"legacyContexts,omitempty"`

@@ -359,7 +359,7 @@ func (u *user) wheel(role, name string, notches float32) {
 
 var keys = map[string]gui.KeyCode{
 	"Backspace": gui.KeyBackspace, "Delete": gui.KeyDelete, "Down": gui.KeyDown, "End": gui.KeyEnd, "Enter": gui.KeyEnter, "Escape": gui.KeyEscape,
-	"F3": gui.KeyF3, "F5": gui.KeyF5, "F6": gui.KeyF6, "Home": gui.KeyHome, "Left": gui.KeyLeft, "PageDown": gui.KeyPageDown, "PageUp": gui.KeyPageUp,
+	"F3": gui.KeyF3, "F5": gui.KeyF5, "F6": gui.KeyF6, "F10": gui.KeyF10, "Home": gui.KeyHome, "Left": gui.KeyLeft, "PageDown": gui.KeyPageDown, "PageUp": gui.KeyPageUp,
 	"Right": gui.KeyRight, "Space": gui.KeySpace, "Tab": gui.KeyTab, "Up": gui.KeyUp,
 }
 
@@ -393,4 +393,20 @@ func (u *user) types(text string) {
 		u.w.FrameFn()
 	}
 	u.settle()
+}
+
+// titles are those of the columns, also of those scrolled away.
+func (u *user) titles() []string {
+	var at []string
+	for _, h := range u.look() {
+		if h.role == "button" && strings.HasSuffix(h.Description, fmt.Sprintf(", column %d of %s", len(at)+1, h.Description[strings.LastIndex(h.Description, " ")+1:])) {
+			at = append(at, h.Label)
+		}
+	}
+	return at
+}
+
+func (u *user) seesTitles(titles ...string) {
+	u.Helper()
+	u.until(fmt.Sprintf("the columns %v", titles), func() bool { return slices.Equal(u.titles(), titles) })
 }

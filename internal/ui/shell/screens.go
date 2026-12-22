@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/resource"
 	"github.com/Vilsol/klados/internal/ui/backend"
@@ -46,11 +47,6 @@ func (s source) Status() realtime.Status {
 func (s *Shell) openList(gvr string, snap *state.Snapshot) *List {
 	ctx, cancel := context.WithCancel(snap.Scope)
 	l := &List{GVR: gvr, cancel: cancel}
-	prefs := s.b.Settings(snap.Active)
-	height := s.opt.RowHeight
-	if prefs.CompactRows {
-		height = s.opt.CompactRowHeight
-	}
 	l.src.down = &s.down
 	l.src.List = s.b.OpenList(ctx, snap.Active, gvr, backend.Query{Namespaces: snap.Selected}, func() {
 		d := l.src.Descriptor()
@@ -59,16 +55,43 @@ func (s *Shell) openList(gvr string, snap *state.Snapshot) *List {
 			return
 		}
 		l.desc = d
-		cols, sort := list.Columns(d, prefs.ColumnPrefs[gvr])
+		prefs := s.b.Settings(snap.Active)
+		columns := list.Columns(d, prefs.ColumnPrefs[gvr])
 		if l.Table != nil {
-			l.Table.SetColumns(cols)
+			l.Table.SetLayout(columns)
 		} else {
-			l.Table = list.New(list.Options{Columns: cols, Sort: sort, RowHeight: height, Query: l.ask})
-			l.ask(sort, realtime.Filter{})
+			l.Table = list.New(list.Options{Layout: columns, RowHeight: s.rowHeight(prefs.CompactRows), Query: l.ask, Save: func(p *config.GVRColumnPrefs) {
+				s.b.SaveColumns(snap.Active, gvr, p)
+			}})
+			l.ask(columns.Sort, realtime.Filter{})
 		}
 		s.opt.Changed()
 	})
 	return l
+}
+
+func (s *Shell) rowHeight(compact bool) float32 {
+	if compact {
+		return s.opt.CompactRowHeight
+	}
+	return s.opt.RowHeight
+}
+
+// Compact says whether the rows of the lists are the lower ones.
+func (s *Shell) Compact() bool {
+	l := s.List()
+	return l != nil && l.Table != nil && l.Table.RowHeight() == s.opt.CompactRowHeight
+}
+
+// SetCompact changes the rows of every list.
+func (s *Shell) SetCompact(compact bool) {
+	s.b.SaveCompactRows(s.Snapshot().Active, compact)
+	for _, l := range s.lists {
+		if l.Table != nil {
+			l.Table.SetRowHeight(s.rowHeight(compact))
+		}
+	}
+	s.opt.Changed()
 }
 
 func (l *List) ask(sort realtime.Sort, filter realtime.Filter) {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/ui/backend"
+	"github.com/Vilsol/klados/internal/ui/list"
 )
 
 // Cursor is a place in a list that is filtered while the user types.
@@ -26,6 +27,62 @@ func (c *Cursor) Move(by, rows int) {
 	default:
 		c.At = min(max(to, 0), rows-1)
 	}
+}
+
+// ColumnPicker chooses the columns of a list.
+type ColumnPicker struct {
+	Cursor
+	filter string
+	// first are the columns that showed when it was opened. They come first
+	// all the time: no row moves when it is chosen.
+	first []string
+}
+
+// OpenColumns is a picker of the columns of l.
+func OpenColumns(l *list.Layout) *ColumnPicker {
+	p := &ColumnPicker{}
+	for _, c := range l.Shown {
+		p.first = append(p.first, c.ID)
+	}
+	return p
+}
+
+// ColumnRow is a row of the column picker.
+type ColumnRow struct {
+	list.Column
+	Shown bool
+}
+
+func (p *ColumnPicker) Filter() string { return p.filter }
+
+// SetFilter filters by a part of the title, and goes to the first match. A
+// space chooses, as in the NamespacePicker.
+func (p *ColumnPicker) SetFilter(s string) {
+	if s = strings.TrimSpace(s); s != p.filter {
+		p.filter, p.At = s, 0
+	}
+}
+
+// Rows are the columns that match.
+func (p *ColumnPicker) Rows(l *list.Layout) []ColumnRow {
+	var out []ColumnRow
+	add := func(cols []list.Column, shown bool) {
+		for _, c := range cols {
+			if strings.Contains(strings.ToLower(c.Title), strings.ToLower(p.filter)) {
+				out = append(out, ColumnRow{c, shown})
+			}
+		}
+	}
+	add(l.Shown, true)
+	add(l.Hidden, false)
+	at := func(r ColumnRow) int {
+		if i := slices.Index(p.first, r.ID); i >= 0 {
+			return i
+		}
+		return len(p.first)
+	}
+	slices.SortStableFunc(out, func(a, b ColumnRow) int { return at(a) - at(b) })
+	return out
 }
 
 // NamespaceRow is a row of the namespace picker.
