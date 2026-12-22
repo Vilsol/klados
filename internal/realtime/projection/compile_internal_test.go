@@ -143,7 +143,7 @@ func TestCostLimit(t *testing.T) {
 			t.Errorf("%s: no CEL evaluator", id)
 			continue
 		}
-		if _, _, err := ev.prg.Eval(context.Background(), activation(obj().Object)); err == nil || !strings.Contains(err.Error(), "cost limit") {
+		if _, _, err := ev.prg.EvalFields(obj().Object); err == nil || !strings.Contains(err.Error(), "cost limit") {
 			t.Errorf("%s: %v, want the cost limit error", id, err)
 		}
 	}

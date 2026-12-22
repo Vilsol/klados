@@ -55,7 +55,10 @@ func (u Usage) Total() uint64 { return u.Cost + uint64(u.Work/WorkPerCost) }
 
 // Program is a planned expression. Safe for concurrent use.
 type Program struct {
-	prg    cel.Program
+	prg cel.Program
+	// quick is the program without cost tracking, of an expression that has
+	// one (quick.go).
+	quick  cel.Program
 	limits Limits
 }
 
@@ -66,7 +69,7 @@ func Plan(env *cel.Env, checked *cel.Ast, lim Limits) (*Program, error) {
 	if err := checkSize(checked); err != nil {
 		return nil, err
 	}
-	opts := []cel.ProgramOption{cel.EvalOptions(cel.OptOptimize), cel.CostLimit(lim.Cost)}
+	opts := []cel.ProgramOption{cel.EvalOptions(cel.OptOptimize), cel.CostTracking(costs()), cel.CostLimit(lim.Cost)}
 	if lim.Interruptible {
 		opts = append(opts, cel.InterruptCheckFrequency(1))
 	}
@@ -77,7 +80,11 @@ func Plan(env *cel.Env, checked *cel.Ast, lim Limits) (*Program, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Program{prg: prg, limits: lim}, nil
+	quick, err := planQuick(env, checked, lim)
+	if err != nil {
+		return nil, err
+	}
+	return &Program{prg: prg, quick: quick, limits: lim}, nil
 }
 
 // Limits are the budgets the program was planned with.
@@ -94,13 +101,24 @@ func (p *Program) EvalWithin(ctx context.Context, vars interpreter.Activation, w
 	work = max(0, min(work, p.limits.Work))
 	m := meters.Get().(*meter)
 	*m = meter{vars: vars, left: work, done: ctx.Done()}
+	return p.eval(m, work)
+}
+
+// EvalFields is Eval, without a deadline, of an expression whose variables
+// are the fields of an object.
+func (p *Program) EvalFields(obj map[string]any) (ref.Val, Usage, error) {
+	m := meters.Get().(*meter)
+	*m = meter{vars: interpreter.EmptyActivation(), fields: obj, left: p.limits.Work}
+	return p.eval(m, p.limits.Work)
+}
+
+func (p *Program) eval(m *meter, work int64) (ref.Val, Usage, error) {
 	val, det, err := p.prg.Eval(m)
 	if err == nil {
 		err = m.chargeResult(val)
 	}
 	u := Usage{Work: work - m.left}
-	m.vars, m.done = nil, nil
-	meters.Put(m)
+	m.release()
 	if c := det.ActualCost(); c != nil {
 		u.Cost = min(*c, p.limits.Cost)
 	}
@@ -124,12 +142,22 @@ func cancelled(err error, cause interpreter.CancellationCause) bool {
 // activations around it (comprehension scopes, cel-go's cost tracker).
 type meter struct {
 	vars interpreter.Activation
-	left int64
-	done <-chan struct{}
+	// fields are the variables of EvalFields.
+	fields map[string]any
+	left   int64
+	done   <-chan struct{}
 	// unchecked is the work since the context was last looked at, and steps
 	// the comprehension iterations.
 	unchecked int64
 	steps     uint
+	// quick: this is a quick program; a call that is not for one clears it.
+	quick bool
+}
+
+// release gives the meter back when its evaluation is over.
+func (m *meter) release() {
+	m.vars, m.fields, m.done = nil, nil, nil
+	meters.Put(m)
 }
 
 var meters = sync.Pool{New: func() any { return new(meter) }}
@@ -144,6 +172,10 @@ const (
 // ResolveName implements interpreter.Activation. cel-go asks for
 // #interrupted after every iteration of a comprehension.
 func (m *meter) ResolveName(name string) (any, bool) {
+	if m.fields != nil {
+		v, ok := m.fields[name]
+		return v, ok
+	}
 	if name == "#interrupted" {
 		if m.done != nil {
 			if m.steps++; m.steps%interruptSteps == 0 {

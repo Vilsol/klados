@@ -34,6 +34,7 @@ func identity(name, id string, f func(ref.Val) ref.Val) cel.EnvOption {
 func plannedNodes() []cel.EnvOption {
 	return []cel.EnvOption{
 		identity(orderedFn, "klados_ordered", ordered),
+		identity(stepFn, "klados_step", func(v ref.Val) ref.Val { return v }),
 		identity(optionalFn, "klados_optional", optionalItem),
 		// The key's type is not told: a literal {x: x} has a type twice as
 		// large as x's, so a chain of them doubles at every link, and the type
@@ -67,11 +68,11 @@ func prepare(a *cel.Ast) {
 		switch e.Kind() {
 		case ast.ComprehensionKind:
 			c := e.AsComprehension()
-			call := wrap(orderedFn, c.IterRange())
+			call, step := wrap(orderedFn, c.IterRange()), wrap(stepFn, c.LoopStep())
 			if c.HasIterVar2() {
-				e.SetKindCase(fac.NewComprehensionTwoVar(e.ID(), call, c.IterVar(), c.IterVar2(), c.AccuVar(), c.AccuInit(), c.LoopCondition(), c.LoopStep(), c.Result()))
+				e.SetKindCase(fac.NewComprehensionTwoVar(e.ID(), call, c.IterVar(), c.IterVar2(), c.AccuVar(), c.AccuInit(), c.LoopCondition(), step, c.Result()))
 			} else {
-				e.SetKindCase(fac.NewComprehension(e.ID(), call, c.IterVar(), c.AccuVar(), c.AccuInit(), c.LoopCondition(), c.LoopStep(), c.Result()))
+				e.SetKindCase(fac.NewComprehension(e.ID(), call, c.IterVar(), c.AccuVar(), c.AccuInit(), c.LoopCondition(), step, c.Result()))
 			}
 		case ast.ListKind:
 			l := e.AsList()
@@ -127,6 +128,25 @@ func mapKey(v ref.Val) ref.Val {
 	}
 	return v
 }
+
+// stepFn wraps the step of every comprehension. cel-go's cost tracker keeps
+// the values of an iteration on its stack to the end of the loop, and looks
+// through the whole stack at every step: a loop took time in proportion to
+// the square of its length, 0.6 s for a filter of 20,000 items. The tracker
+// drops from its stack everything above the arguments of a call; stepEval is
+// a call whose argument is its own value of the iteration before.
+const stepFn = "@step"
+
+type stepEval struct {
+	id   int64
+	step interpreter.Interpretable
+}
+
+func (s stepEval) ID() int64                             { return s.id }
+func (s stepEval) Eval(a interpreter.Activation) ref.Val { return s.step.Eval(a) }
+func (s stepEval) Function() string                      { return stepFn }
+func (s stepEval) OverloadID() string                    { return stepFn }
+func (s stepEval) Args() []interpreter.Interpretable     { return []interpreter.Interpretable{s} }
 
 // checkedEval is what meterCalls plans a call of optionalFn or keyFn as.
 type checkedEval struct {
@@ -198,47 +218,69 @@ func (m orderedMap) Iterator() traits.Iterator {
 	return newKeyIterator(keys, compareKeys, func(k ref.Val) ref.Val { return k })
 }
 
-// keyIterator gives keys in order. It looks for the first few one by one,
-// and sorts the rest only when they are asked for: exists and all often
-// stop early.
-type keyIterator[K any] struct {
-	traits.Iterator
+// keyOrder gives keys in order. It looks for the first few one by one, and
+// sorts the rest only when they are asked for: exists, all and a comparison
+// often stop early.
+type keyOrder[K any] struct {
 	keys    []K
 	next    int
-	sorted  bool
 	compare func(a, b K) int
-	val     func(K) ref.Val
 }
 
 const keysBeforeSort = 3
 
-func newKeyIterator[K any](keys []K, compare func(a, b K) int, val func(K) ref.Val) traits.Iterator {
-	return &keyIterator[K]{Iterator: types.NewRefValList(types.DefaultTypeAdapter, nil).(traits.Lister).Iterator(), keys: keys, compare: compare, val: val}
+func (o *keyOrder[K]) more() bool { return o.next < len(o.keys) }
+
+// work is the work of the next take.
+func (o *keyOrder[K]) work() int64 {
+	rest := int64(len(o.keys) - o.next)
+	switch {
+	case o.next < keysBeforeSort:
+		return rest * keyWork
+	case o.next == keysBeforeSort:
+		return rest * keySortWork
+	}
+	return 0
 }
 
-func (it *keyIterator[K]) HasNext() ref.Val { return types.Bool(it.next < len(it.keys)) }
+func (o *keyOrder[K]) take() K {
+	rest := o.keys[o.next:]
+	if o.next < keysBeforeSort {
+		least := 0
+		for i := range rest {
+			if o.compare(rest[i], rest[least]) < 0 {
+				least = i
+			}
+		}
+		rest[0], rest[least] = rest[least], rest[0]
+	} else if o.next == keysBeforeSort {
+		slices.SortFunc(rest, o.compare)
+	}
+	o.next++
+	return rest[0]
+}
+
+// keyIterator is a keyOrder as a CEL iterator.
+type keyIterator[K any] struct {
+	traits.Iterator
+	keyOrder[K]
+	val func(K) ref.Val
+}
+
+func newKeyIterator[K any](keys []K, compare func(a, b K) int, val func(K) ref.Val) traits.Iterator {
+	return &keyIterator[K]{
+		Iterator: types.NewRefValList(types.DefaultTypeAdapter, nil).(traits.Lister).Iterator(),
+		keyOrder: keyOrder[K]{keys: keys, compare: compare}, val: val,
+	}
+}
+
+func (it *keyIterator[K]) HasNext() ref.Val { return types.Bool(it.more()) }
 
 func (it *keyIterator[K]) Next() ref.Val {
-	if it.next >= len(it.keys) {
+	if !it.more() {
 		return nil
 	}
-	if rest := it.keys[it.next:]; !it.sorted {
-		if it.next < keysBeforeSort {
-			least := 0
-			for i := range rest {
-				if it.compare(rest[i], rest[least]) < 0 {
-					least = i
-				}
-			}
-			rest[0], rest[least] = rest[least], rest[0]
-		} else {
-			slices.SortFunc(rest, it.compare)
-			it.sorted = true
-		}
-	}
-	k := it.keys[it.next]
-	it.next++
-	return it.val(k)
+	return it.val(it.take())
 }
 
 func compareKeys(a, b ref.Val) int {

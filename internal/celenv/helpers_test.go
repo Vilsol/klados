@@ -456,7 +456,7 @@ func TestHelperCosts(t *testing.T) {
 
 	env, err := Default().Full().Extend(cel.Variable("self", cel.DynType), cel.Variable("s", cel.StringType))
 	testza.AssertNoError(t, err)
-	checked, iss := env.Compile("truncate(s, 10)")
+	checked, iss := env.Compile("parseImage(s)")
 	testza.AssertNil(t, iss)
 	est, err := env.EstimateCost(checked, sizes{"s": 1000})
 	testza.AssertNoError(t, err)
@@ -471,7 +471,7 @@ func TestHelperCosts(t *testing.T) {
 		testza.AssertNoError(t, err, expr)
 		return used.Cost
 	}
-	short, long := cost("truncate(s, 3)", map[string]any{"s": "abcd"}), cost("truncate(s, 3)", map[string]any{"s": strings.Repeat("a", 10_000)})
+	short, long := cost("parseImage(s).tag", map[string]any{"s": "abcd"}), cost("parseImage(s).tag", map[string]any{"s": strings.Repeat("a", 10_000)})
 	testza.AssertGreater(t, long, short+900)
 
 	conds := make([]any, 100_000)

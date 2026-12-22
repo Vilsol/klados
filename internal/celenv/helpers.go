@@ -150,7 +150,7 @@ func helpers() []helper {
 			{"klados_plural_dyn_string", []*cel.Type{dyn, str}, str, binary(func(n, one ref.Val) ref.Val { return plural(n, one, one.(types.String)+"s") }), fixed(2)},
 			{"klados_plural_dyn_string_string", []*cel.Type{dyn, str, str}, str, func(a ...ref.Val) ref.Val { return plural(a[0], a[1], a[2]) }, fixed(2)},
 		}},
-		{"truncate", []overload{{"klados_truncate_string_int", []*cel.Type{str, cel.IntType}, str, binary(truncate), linear(1, 0.1, 0)}}},
+		{"truncate", []overload{{"klados_truncate_string_int", []*cel.Type{str, cel.IntType}, str, binary(truncate), fixed(2)}}},
 		{"humanize", []overload{{"klados_humanize_dyn", []*cel.Type{dyn}, str, unary(humanize), fixed(2)}}},
 		// Kubernetes
 		{"ref", []overload{{"klados_ref_string_string_string", []*cel.Type{str, str, str}, strMap, func(a ...ref.Val) ref.Val { return objectRef(a[0], a[1], a[2]) }, fixed(1)}}},
@@ -204,9 +204,12 @@ func (helperLib) ProgramOptions() []cel.ProgramOption { return nil }
 // helper overload.
 type estimator map[string]interpreter.FunctionTracker
 
-func (e estimator) CallCost(_, overloadID string, args []ref.Val, result ref.Val) *uint64 {
+func (e estimator) CallCost(function, overloadID string, args []ref.Val, result ref.Val) *uint64 {
 	if f, ok := e[overloadID]; ok {
 		return f(args, result)
+	}
+	if function == stepFn {
+		return new(uint64)
 	}
 	return nil
 }

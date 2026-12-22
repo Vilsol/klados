@@ -200,18 +200,8 @@ func broken(gvr, id, expr string) *evaluator {
 	return &evaluator{gvr: gvr, id: id, expr: expr, fixed: &cell}
 }
 
-// activation binds CEL identifiers to an object's top-level fields.
-type activation map[string]any
-
-func (a activation) ResolveName(name string) (any, bool) {
-	v, ok := a[name]
-	return v, ok
-}
-
-func (a activation) Parent() interpreter.Activation { return nil }
-
-// selfActivation is activation for a cel: cell: self and row are the
-// object without plugin output.
+// selfActivation is the variables of a cel: cell: self and row are the object
+// without plugin output, any other name a field of it.
 type selfActivation struct{ obj, self map[string]any }
 
 func (a *selfActivation) ResolveName(name string) (any, bool) {
@@ -254,22 +244,28 @@ func (e *evaluator) eval(obj map[string]any, l *evalLog) realtime.Cell {
 	if e.path != nil {
 		return e.walk(obj, l)
 	}
-	val, _, err := e.prg.Eval(context.Background(), e.activation(obj, l))
+	var val ref.Val
+	var err error
+	if e.selfBound {
+		val, _, err = e.run(obj, l)
+	} else {
+		val, err = e.prg.Value(obj)
+	}
 	if err != nil {
 		return e.failed(err, l)
 	}
 	return e.fromCEL(val, l)
 }
 
-func (e *evaluator) activation(obj map[string]any, l *evalLog) interpreter.Activation {
+func (e *evaluator) run(obj map[string]any, l *evalLog) (ref.Val, celenv.Usage, error) {
 	if !e.selfBound {
-		return activation(obj)
+		return e.prg.EvalFields(obj)
 	}
 	a := &selfActivation{obj: obj}
 	if e.readsSelf {
 		a.self = l.self(obj)
 	}
-	return a
+	return e.prg.Eval(context.Background(), a)
 }
 
 // evalCost is eval with the cost units it spent, its work included (a plain
@@ -281,7 +277,7 @@ func (e *evaluator) evalCost(obj map[string]any, l *evalLog) (realtime.Cell, int
 	if e.path != nil {
 		return e.walk(obj, l), 1
 	}
-	val, used, err := e.prg.Eval(context.Background(), e.activation(obj, l))
+	val, used, err := e.run(obj, l)
 	if err != nil {
 		if celenv.LimitExceeded(err) {
 			return e.failed(err, l), int64(max(used.Total(), e.limit))

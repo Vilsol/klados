@@ -43,7 +43,7 @@ func before(t testing.TB, base *cel.Env, expr string, free []string, obj map[str
 	if err != nil {
 		return outcome{err: err.Error()}
 	}
-	v, det, err := prg.Eval(activation(obj))
+	v, det, err := prg.Eval(obj)
 	return outcomeOf(v, *det.ActualCost(), err)
 }
 
@@ -87,7 +87,12 @@ func now(t testing.TB, c *compiler, expr string, obj map[string]any) outcome {
 	if ev.prg == nil {
 		return outcome{val: "path"}
 	}
-	v, used, err := ev.prg.Eval(context.Background(), activation(obj))
+	v, used, err := ev.prg.EvalFields(obj)
+	val, valErr := ev.prg.Value(obj)
+	testza.AssertEqual(t, fmt.Sprint(err), fmt.Sprint(valErr), expr)
+	if err == nil {
+		testza.AssertEqual(t, plain(v), plain(val), expr)
+	}
 	return outcomeOf(v, used.Cost, err)
 }
 
@@ -170,9 +175,9 @@ func TestLongStringsInCells(t *testing.T) {
 	for i := range hosts {
 		hosts[i] = fmt.Sprintf("host-%04d.example.com", i)
 	}
-	obj := map[string]any{"metadata": map[string]any{"name": "a"}, "spec": map[string]any{"hosts": hosts, "note": strings.Repeat("line\n", 2500)}}
-	for _, expr := range []string{"spec.hosts.join(', ')", "spec.note.replace('\\n', ' ').substring(0, 80)", "'%s'.format([spec.note])", "spec.note.split('\\n').size()"} {
-		a, b := before(t, base, expr, []string{"spec"}, obj), now(t, newCompiler(0), expr, obj)
+	obj := map[string]any{"metadata": map[string]any{"name": "a", "annotations": map[string]any{"note": strings.Repeat("aaaaaaa\n", 100_000)}}, "spec": map[string]any{"hosts": hosts, "note": strings.Repeat("line\n", 2500)}}
+	for _, expr := range []string{"metadata.annotations.note.substring(0, 80)", "metadata.annotations.note.charAt(0)", "spec.hosts.join(', ')", "spec.note.replace('\\n', ' ').substring(0, 80)", "'%s'.format([spec.note])", "spec.note.split('\\n').size()"} {
+		a, b := before(t, base, expr, []string{"metadata", "spec"}, obj), now(t, newCompiler(0), expr, obj)
 		testza.AssertEqual(t, "", b.err, expr)
 		testza.AssertEqual(t, a, b, expr)
 	}
@@ -208,6 +213,26 @@ func TestCostlyCellsAreCutOff(t *testing.T) {
 	testza.AssertNoError(t, err)
 	_, cost := ev.evalCost(obj, testLog())
 	testza.AssertGreater(t, cost, int64(DefaultCostLimit), "the governor sees the work of a cell, not only its steps")
+}
+
+// The governor sees the comparisons of a cell: each of these compares a list
+// that is large only when it is expanded over and over, for a cost of its
+// steps alone.
+func TestComparisonsInACellAreInItsCost(t *testing.T) {
+	tree := "[1, 1, 1, 1, 1, 1, 1, 1]"
+	for i := range 5 {
+		tree = fmt.Sprintf("cel.bind(x%d, %s, [x%d, x%d, x%d, x%d, x%d, x%d, x%d, x%d])", i, tree, i, i, i, i, i, i, i, i)
+	}
+	obj := map[string]any{"metadata": map[string]any{"name": "a"}, "spec": map[string]any{}}
+	cost := func(expr string) int64 {
+		ev, err := newCompiler(0).compile("", "cel:x", "cel.bind(b, dyn("+tree+"), "+expr+")", kindValue)
+		testza.AssertNoError(t, err)
+		_, cost := ev.evalCost(obj, testLog())
+		return cost
+	}
+	testza.AssertTrue(t, cost("lists.range(50).filter(i, b == []).size()") < 500, "a comparison that ends at once")
+	testza.AssertTrue(t, cost("lists.range(50).filter(i, b == b).size()") > 10*TemplateCellBudget, "a comparison of everything")
+	testza.AssertTrue(t, cost("lists.range(50).filter(i, [b, b].distinct().size() == 2).size()") > 10*TemplateCellBudget, "distinct")
 }
 
 // A chain of optMap doubled at every link and never compiled.

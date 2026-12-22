@@ -31,8 +31,8 @@ const (
 	MaxStringBytes = 1 << 20
 )
 
-// work bounds what a call does. Beside it, every call is charged the length
-// of its string arguments.
+// work bounds what a call does. Beside it, a call is charged the length of
+// its string arguments, unless it is own.
 type work struct {
 	// free: a call takes a fixed, short time whatever its arguments.
 	free bool
@@ -41,14 +41,17 @@ type work struct {
 	// small tells, without the meter, that a call with short strings does
 	// next to nothing.
 	small func(c call) bool
-	// of is the work of the call. It may stop counting past limit, and must
-	// not do more than about limit units of work itself.
+	// of is the work of the call. It may stop counting past limit. What it
+	// does itself is work too, so it returns at least that: a bound that
+	// looks at much and returns little is a call nobody pays for.
 	of func(c call, limit int64) int64
 	// grows is the most bytes the string the call builds can have.
 	grows func(c call, limit int64) int64
 	// run is the implementation, charging as it goes; nil from it means the
 	// original implementation has the answer.
-	run   func(m *meter, c call, cache *regexCache) ref.Val
+	run func(m *meter, c call, cache *regexCache) ref.Val
+	// own: run charges the string arguments too, as far as it reads them.
+	own   bool
 	regex bool
 }
 
@@ -164,68 +167,10 @@ func bothContainers(c call) bool {
 	return !isScalar(c.a) && !isScalar(c.b)
 }
 
-// equalWork: two values are compared part by part until one ends.
-func equalWork(c call, limit int64) int64 {
-	return saturate(4, min(measureCompared(c.a, limit), measureCompared(c.b, limit)))
-}
-
-// largest is the work of comparing the two largest items of a list with
-// another value: what comparing items of one list with each other handles at
-// a time is the second.
-func largest(l traits.Lister, limit int64) (first, second int64) {
-	n, _ := l.Size().(types.Int)
-	left := limit
-	for i := types.Int(0); i < n; i++ {
-		s := measureCompared(l.Get(i), left)
-		if s > left {
-			return math.MaxInt64, math.MaxInt64
-		}
-		left -= s
-		if s > first {
-			first, second = s, first
-		} else if s > second {
-			second = s
-		}
-	}
-	return first, second
-}
-
 // itemWork is the work of reading one item of a list.
 const itemWork = 48
 
-func inWork(c call, limit int64) int64 {
-	if _, ok := c.b.(traits.Lister); !ok {
-		return 0
-	}
-	n := sizeOfList(c.b)
-	return saturate(n, plus(itemWork, measureCompared(c.a, limit)))
-}
-
-func setsWork(times int64) func(call, int64) int64 {
-	return func(c call, limit int64) int64 {
-		a, b := c.a.(traits.Lister), c.b.(traits.Lister)
-		x, _ := largest(a, limit)
-		y, _ := largest(b, limit)
-		n := saturate(sizeOfList(a), sizeOfList(b))
-		return saturate(times, saturate(n, plus(itemWork, min(x, y))))
-	}
-}
-
-func distinctWork(c call, limit int64) int64 {
-	n := sizeOfList(c.a)
-	_, size := largest(c.a.(traits.Lister), limit)
-	return plus(saturate(n, itemWork), saturate(saturate(n, n)/2, size))
-}
-
-func sortWork(c call, limit int64) int64 {
-	keys := c.a
-	if c.n > 1 {
-		keys = c.b
-	}
-	n := sizeOfList(keys)
-	_, size := largest(keys.(traits.Lister), limit)
-	return plus(saturate(n+sizeOfList(c.a), 64), saturate(saturate(n, int64(bits.Len64(uint64(n)))), plus(itemWork, size)))
-}
+func log2(n int64) int64 { return int64(bits.Len64(uint64(n))) }
 
 // flattenWork counts the items flatten copies: those of every list down to
 // depth, once for each level above them.
@@ -237,7 +182,7 @@ func flattenWork(c call, limit int64) int64 {
 	total := int64(0)
 	var walk func(l traits.Lister, level, depth int64)
 	walk = func(l traits.Lister, level, depth int64) {
-		total = plus(total, saturate(sizeOfList(l), 32*level)+32)
+		total = plus(total, saturate(sizeOfList(l), 48*level)+32)
 		if depth <= 0 || total > limit || level > MaxValueDepth {
 			if level > MaxValueDepth {
 				total = math.MaxInt64
@@ -480,21 +425,13 @@ var works = map[string]work{
 	"_+_": {small: func(c call) bool { _, list := c.a.(traits.Lister); return !list }, of: func(c call, _ int64) int64 {
 		return 2 * c.bytes()
 	}, run: addLists},
-	"_==_": {small: func(c call) bool { return !bothContainers(c) }, of: func(c call, limit int64) int64 {
-		if !bothContainers(c) {
-			return 0
-		}
-		return equalWork(c, limit)
-	}},
-	"_!=_": {small: func(c call) bool { return !bothContainers(c) }, of: func(c call, limit int64) int64 {
-		if !bothContainers(c) {
-			return 0
-		}
-		return equalWork(c, limit)
-	}},
-	"_in_": {of: inWork}, "@in": {of: inWork}, "in": {of: inWork},
+	"_==_": {small: func(c call) bool { return !bothContainers(c) }, run: runEquals},
+	"_!=_": {small: func(c call) bool { return !bothContainers(c) }, run: runNotEquals},
+	"_in_": {run: runIn}, "@in": {run: runIn}, "in": {run: runIn},
 	// @ordered is planned as orderedEval, which charges the sort.
 	orderedFn: free,
+	// @step is planned as stepEval, which does nothing.
+	stepFn: free,
 	// @optional and @key are planned as checkedEval.
 	optionalFn: free, keyFn: free,
 	// cel.@block is made by an optimizer that is not used.
@@ -503,11 +440,15 @@ var works = map[string]work{
 		_, mutable := c.a.(traits.MutableMapper)
 		return mutable && c.n == 3
 	}, of: func(c call, _ int64) int64 {
-		n := saturate(sizeOfList(c.b), 100)
-		if _, ok := c.a.(traits.MutableMapper); !ok {
-			n = plus(n, saturate(sizeOfList(c.a), 100))
+		added := int64(1)
+		if c.n == 2 {
+			added = sizeOfList(c.b)
 		}
-		return n
+		if _, ok := c.a.(traits.MutableMapper); !ok {
+			// cel-go copies the map for every entry it adds.
+			return saturate(added, saturate(plus(sizeOfList(c.a), added), 100))
+		}
+		return saturate(added, 100)
 	}},
 
 	// Conversions and values.
@@ -520,7 +461,8 @@ var works = map[string]work{
 
 	// Strings.
 	"contains": strs, "endsWith": strs, "startsWith": strs, "trim": strs,
-	"charAt": runes, "lowerAscii": runes, "upperAscii": runes, "substring": runes,
+	"lowerAscii": runes, "upperAscii": runes,
+	"charAt": {args: "si", own: true, run: runCharAt}, "substring": {args: "sii", own: true, run: runSubstring},
 	"reverse": {of: func(c call, _ int64) int64 { return plus(saturate(c.bytes(), 12), saturate(listOnly(c.a), 32)) }},
 	"indexOf": {of: indexOfWork}, "lastIndexOf": {of: indexOfWork},
 	"split":         {args: "ss", of: splitWork},
@@ -536,13 +478,13 @@ var works = map[string]work{
 
 	// Lists and sets.
 	"first": free, "last": free,
-	"distinct":              {args: "l", of: distinctWork},
+	"distinct":              {args: "l", run: runDistinct},
 	"flatten":               {args: "li", of: flattenWork},
 	"lists.range":           {args: "i", run: runRange},
 	"slice":                 {of: perItem(itemWork)},
-	"sort":                  {args: "l", of: sortWork},
-	"@sortByAssociatedKeys": {args: "ll", of: sortWork},
-	"sets.contains":         {args: "ll", of: setsWork(1)}, "sets.intersects": {args: "ll", of: setsWork(1)}, "sets.equivalent": {args: "ll", of: setsWork(2)},
+	"sort":                  {args: "l", of: sortWork, run: runSort},
+	"@sortByAssociatedKeys": {args: "ll", of: sortWork, run: runSort},
+	"sets.contains":         {args: "ll", run: runSetsContains}, "sets.intersects": {args: "ll", run: runSetsIntersects}, "sets.equivalent": {args: "ll", run: runSetsEquivalent},
 
 	// Numbers.
 	"math.@max": {of: func(c call, _ int64) int64 { return 32 * listOnly(c.a) }}, "math.@min": {of: func(c call, _ int64) int64 { return 32 * listOnly(c.a) }},
@@ -571,7 +513,7 @@ var works = map[string]work{
 	"toneOf": {of: func(c call, limit int64) int64 { return plus(2*c.bytes(), mapWork(c.a, limit)) }},
 	"toTime": strs, "t": strs, "fraction": strs, "formatDuration": free,
 	"cores": strs, "byteCount": strs, "ratio": strs, "percent": strs, "formatQuantity": strs, "humanize": free,
-	"plural": copied, "truncate": runes,
+	"plural": copied, "truncate": {args: "si", own: true, run: runTruncate},
 	"ref":             copied,
 	"refOf":           {of: func(c call, limit int64) int64 { return plus(500, mapWork(c.a, limit)) }, grows: refOfBound},
 	"selectorString":  {of: func(c call, limit int64) int64 { return selectorWork(c.a, limit) }},
@@ -604,8 +546,8 @@ func refOfBound(c call, _ int64) int64 {
 	return int64(2 * n)
 }
 
-// workLib installs the metering of calls and the environment's cost
-// estimator, once, in the core layer, which the full layer extends.
+// workLib installs the metering of calls, once, in the core layer, which the
+// full layer extends.
 type workLib struct{ impls implementations }
 
 func (workLib) LibraryName() string { return "klados.work" }
@@ -613,5 +555,5 @@ func (workLib) LibraryName() string { return "klados.work" }
 func (workLib) CompileOptions() []cel.EnvOption { return nil }
 
 func (l workLib) ProgramOptions() []cel.ProgramOption {
-	return []cel.ProgramOption{cel.CostTracking(costs()), cel.CustomDecorator(meterCalls(l.impls))}
+	return []cel.ProgramOption{cel.CustomDecorator(meterCalls(l.impls))}
 }

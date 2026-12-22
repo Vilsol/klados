@@ -2,7 +2,6 @@ package celenv
 
 import (
 	"errors"
-	"math"
 	"reflect"
 
 	"github.com/google/cel-go/common/types"
@@ -49,16 +48,6 @@ func measureResult(v ref.Val, limit int64) (int64, error) {
 	return limit - s.left, nil
 }
 
-// measureCompared is the work of comparing v with another value; more than
-// limit, the largest number.
-func measureCompared(v ref.Val, limit int64) int64 {
-	s := sizer{left: limit, compared: true}
-	if !s.val(v, 0) {
-		return math.MaxInt64
-	}
-	return limit - s.left
-}
-
 // SizeOf is the expanded size of a plain Go value of JSON's shapes, in work
 // units; past limit it stops counting.
 func SizeOf(v any, limit int64) int64 {
@@ -77,10 +66,6 @@ type sizer struct {
 	// is repeated. seen holds the ones met.
 	result bool
 	seen   map[inputPart]bool
-	// compared: the value is compared with another. Strings of different
-	// lengths are told apart at once, and equal lengths are compared many
-	// bytes at a time.
-	compared bool
 }
 
 // inputPart identifies a list or map of an input object.
@@ -115,9 +100,6 @@ func (s *sizer) firstMet(v any) bool {
 }
 
 func (s *sizer) add(n int) bool {
-	if s.compared {
-		n /= 8
-	}
 	s.left -= int64(n) + nodeWork
 	return s.left >= 0
 }

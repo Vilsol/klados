@@ -104,6 +104,8 @@ func meterCalls(impls implementations) interpreter.InterpretableDecorator {
 		switch fn {
 		case orderedFn:
 			return orderedEval{id: c.ID(), arg: c.Args()[0]}, nil
+		case stepFn:
+			return stepEval{id: c.ID(), step: c.Args()[0]}, nil
 		case optionalFn:
 			return checkedEval{id: c.ID(), arg: c.Args()[0], check: optionalItem}, nil
 		case keyFn:
@@ -120,7 +122,9 @@ func meterCalls(impls implementations) interpreter.InterpretableDecorator {
 			return nil, fmt.Errorf("function %s takes %d arguments", fn, len(c.Args()))
 		}
 		out := &meteredCall{id: c.ID(), function: fn, overload: c.OverloadID(), args: slices.Clone(c.Args()), work: w}
+		out.metered = w.of != nil || w.run != nil || w.grows != nil
 		if fn == operators.Equals || fn == operators.NotEquals {
+			out.equality = true
 			return out, nil
 		}
 		if out.impl = impls[out.overload]; out.impl == nil {
@@ -156,6 +160,10 @@ type meteredCall struct {
 	// first argument that is an error; for two arguments evalBinary and
 	// evalEq evaluate both first.
 	variadic bool
+	// equality: the function is == or !=.
+	equality bool
+	// metered: a call is work even when its strings are short.
+	metered bool
 }
 
 func (c *meteredCall) ID() int64                         { return c.id }
@@ -191,32 +199,38 @@ func (c *meteredCall) constantPattern() error {
 // evalNe do, and charges the work between the arguments and the call.
 func (c *meteredCall) Eval(vars interpreter.Activation) ref.Val {
 	v := call{n: len(c.args)}
-	for i, a := range c.args {
-		x := a.Eval(vars)
-		switch i {
-		case 0:
-			v.a = x
-		case 1:
-			v.b = x
-		case 2:
-			v.c = x
-		case 3:
-			v.d = x
+	switch {
+	case v.n == 1:
+		if v.a = c.args[0].Eval(vars); types.IsUnknownOrError(v.a) {
+			return v.a
 		}
-		if c.variadic && types.IsUnknownOrError(x) {
-			return x
-		}
-	}
-	if !c.variadic {
+	case v.n == 2 && !c.variadic:
+		v.a, v.b = c.args[0].Eval(vars), c.args[1].Eval(vars)
 		if types.IsUnknownOrError(v.a) {
 			return v.a
 		}
-		if v.n > 1 && types.IsUnknownOrError(v.b) {
+		if types.IsUnknownOrError(v.b) {
 			return v.b
+		}
+	default:
+		for i, a := range c.args {
+			x := a.Eval(vars)
+			if types.IsUnknownOrError(x) {
+				return x
+			}
+			*[]*ref.Val{&v.a, &v.b, &v.c, &v.d}[i] = x
+		}
+	}
+	if c.equality {
+		// Most calls of most cells compare two short strings.
+		if a, ok := v.a.(types.String); ok {
+			if b, ok := v.b.(types.String); ok && (len(a) != len(b) || len(a) <= freeWork/2) {
+				return types.Bool((a == b) == (c.function == operators.Equals))
+			}
 		}
 	}
 	n := v.bytes()
-	if c.work.of != nil || c.work.run != nil || c.work.grows != nil || n > freeWork {
+	if c.metered || n > freeWork {
 		if out := c.charge(vars, n, v); out != nil {
 			return out
 		}
@@ -233,16 +247,26 @@ func (c *meteredCall) Eval(vars interpreter.Activation) ref.Val {
 // charge charges the call's work. It returns the result when the call has
 // its own metered implementation, or is refused.
 func (c *meteredCall) charge(vars interpreter.Activation, bytes int64, v call) ref.Val {
-	w := c.work
+	w := &c.work
 	if w.small != nil && bytes <= freeWork && w.small(v) {
 		return nil
 	}
 	m := meterOf(vars)
-	if bytes > freeWork {
+	if m.quick && bytes > freeWork {
+		m.quick = false
+		panic(tooLongForQuick)
+	}
+	if bytes > freeWork && (!w.own || !c.matches(v)) {
 		m.charge(bytes, c.function)
 	}
 	if w.of != nil && c.matches(v) {
-		if n := w.of(v, m.left); n > freeWork {
+		n := w.of(v, m.left)
+		if n > m.left {
+			// Finding out was work too: a bound measures an argument until it
+			// is over the budget, at 4 units and more for each it counts.
+			m.charge(m.left/4, c.function)
+		}
+		if n > freeWork {
 			m.charge(n, c.function)
 		}
 	}
