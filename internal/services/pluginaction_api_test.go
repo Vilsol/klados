@@ -29,6 +29,8 @@ type objectAPI struct {
 	calls, writes, changed []string
 	// sent are the writes, dry runs included.
 	sent []sentWrite
+	// before, when set, is called when a request arrives, by several at a time.
+	before func(*http.Request)
 	// onWrite, when set, is called before a write is answered.
 	onWrite func()
 	// answer, when set, may answer a write instead: with a Status.
@@ -78,6 +80,9 @@ func apiStatus(code int, reason, message string, causes ...any) map[string]any {
 }
 
 func (a *objectAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if a.before != nil {
+		a.before(r)
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	reply := func(code int, body any) {

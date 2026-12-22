@@ -191,11 +191,16 @@ func TestRunAction_OutageUnderACommandIsNotARefusal(t *testing.T) {
 // action is the one line that a call of RunAction logs.
 func (h *recordingHandler) action(t *testing.T) logRecord {
 	t.Helper()
+	return h.line(t, "plugin action")
+}
+
+func (h *recordingHandler) line(t *testing.T, msg string) logRecord {
+	t.Helper()
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	var lines []logRecord
 	for _, r := range h.records {
-		if r.msg == "plugin action" {
+		if r.msg == msg {
 			lines = append(lines, r)
 		}
 	}

@@ -86,6 +86,8 @@ func (c *checkedAction) write(ctx context.Context, s *PluginService, id string, 
 		version := ""
 		if c.creates && e.Apply.Mode == "serverSide" {
 			version = neverVersion
+		} else if c.exact {
+			version = c.targetVersion
 		}
 		var b []byte
 		if b, err = json.Marshal(withMetadata(e.Apply.Object, c.targetUID, version)); err != nil {
@@ -107,12 +109,12 @@ func (c *checkedAction) write(ctx context.Context, s *PluginService, id string, 
 }
 
 // heldPatch is the patch with what it must find: the UID that the user saw, and
-// the version where the action asks for it.
+// the version where the action asks for it or a preview showed the object.
 func (c *checkedAction) heldPatch() (k8stypes.PatchType, any) {
 	p := c.act.Effect.Patch
 	if p.Type == "json" {
 		ops := []any{map[string]any{"op": "test", "path": "/metadata/uid", "value": c.targetUID}}
-		if p.IfUnchanged {
+		if p.IfUnchanged || c.exact {
 			ops = append(ops, map[string]any{"op": "test", "path": "/metadata/resourceVersion", "value": c.targetVersion})
 		}
 		return k8stypes.JSONPatchType, append(ops, p.Body.([]any)...)
@@ -120,7 +122,7 @@ func (c *checkedAction) heldPatch() (k8stypes.PatchType, any) {
 	version := ""
 	// The status of a custom resource is written without a look at the UID in the
 	// body. The version, which no two objects share, stands for it.
-	if p.IfUnchanged || p.Subresource != "" {
+	if p.IfUnchanged || p.Subresource != "" || c.exact {
 		version = c.targetVersion
 	}
 	return k8stypes.MergePatchType, withMetadata(p.Body.(map[string]any), c.targetUID, version)

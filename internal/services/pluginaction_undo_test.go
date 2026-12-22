@@ -183,6 +183,39 @@ func TestRecentActions_WhateverHappened(t *testing.T) {
 	}
 }
 
+// A preview is a request under the user's account, so the log has it: what for,
+// and what the cluster said, but not that it is an action. So are clicks that
+// were turned away before their action was looked at.
+func TestLog_PreviewsAndClicksTurnedAway(t *testing.T) {
+	d := newWriter(t, "pods:"+allVerbs, confirmed+`patch: {body: "{'spec': {'a': 'hunter2'}}"}}`)
+	req := d.asks(pod("web", "u1", nil))
+	h := &recordingHandler{}
+	testza.AssertEqual(t, PreviewChecked, d.svc.PreviewAction(logTo(h), req).Preview.Outcome)
+	line := h.line(t, "plugin action preview")
+	testza.AssertEqual(t, "ok checked a u1 [spec.a]", strings.Join([]string{line.attrs["result"], line.attrs["outcome"], line.attrs["action"], line.attrs["uid"], line.attrs["changes"]}, " "))
+	testza.AssertFalse(t, strings.Contains(fmt.Sprint(line.attrs), "hunter2"))
+	testza.AssertEqual(t, 0, len(d.svc.RecentActions("pp")))
+
+	other := req
+	other.Action = "0:other"
+	h = &recordingHandler{}
+	assertRefused(t, RefusedInvalid, d.svc.RunAction(logTo(h), other))
+	testza.AssertEqual(t, "invalid", h.action(t).attrs["refusal"])
+
+	for range maxPerClient {
+		d.svc.actions.byID[d.invocation()] = &invocation{client: req.Client, since: d.clock}
+	}
+	h = &recordingHandler{}
+	other.Invocation = d.invocation()
+	assertRefused(t, RefusedBusy, d.svc.RunAction(logTo(h), other))
+	testza.AssertEqual(t, "busy", h.action(t).attrs["refusal"])
+
+	d.run(req)
+	h = &recordingHandler{}
+	d.svc.RunAction(logTo(h), req)
+	testza.AssertEqual(t, 0, len(h.records), "a retry is told what happened, and nothing happens")
+}
+
 // Neither the log nor the recent actions have a value, also when a plugin puts
 // one where a key belongs. A question is no action yet.
 func TestRecentActions_HaveNoValues(t *testing.T) {

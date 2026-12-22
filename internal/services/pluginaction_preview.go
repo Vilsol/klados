@@ -14,7 +14,12 @@ import (
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/yaml"
+
+	"github.com/Vilsol/slox"
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/plugin/ui"
@@ -24,8 +29,10 @@ import (
 // (docs/PLUGIN_UI.md, 4.10.6): the API server's own answer to a dry run, or,
 // when it gives none, what the action itself says.
 
+// previewTime is how long the API server may take for one.
+var previewTime = 5 * time.Second
+
 const (
-	previewTime = 5 * time.Second
 	// maxChanges, maxChangeText and maxObjectText bound what a preview shows.
 	maxChanges    = 100
 	maxChangeText = 300
@@ -71,7 +78,7 @@ type PreviewChange struct {
 	Hidden bool `json:"hidden,omitzero"`
 }
 
-// heldValue is what a preview showed as it was before.
+// heldValue is what a preview told of, as it was before.
 type heldValue struct {
 	path []string
 	was  string
@@ -82,15 +89,26 @@ type heldValue struct {
 // nothing, and leaves the question as it is; but when what it showed is not so
 // any more, the confirmation is refused. It may take previewTime, so a question
 // is shown before its preview is there.
-func (s *PluginService) PreviewAction(ctx context.Context, req ActionRequest) ActionResult {
+//
+// Only a question has one, which only a user's click brings up, and a client
+// gets maxPreviews of them at a time.
+func (s *PluginService) PreviewAction(ctx context.Context, req ActionRequest) (res ActionResult) {
+	began := time.Now()
 	req = req.named()
 	if err := req.check(); err != nil {
+		slox.Info(ctx, "plugin action preview refused: malformed request", "client", req.Client)
 		return failure(err)
 	}
+	var c *checkedAction
+	defer func() { s.logAction(ctx, true, &req, c, res, began) }()
 	offer := s.actions.question(&req)
 	if offer == nil {
 		return *refused(RefusedNoAction, "this question is not open any more")
 	}
+	if !s.actions.beginPreview(req.Client) {
+		return *refused(RefusedBusy, "other previews are still being made")
+	}
+	defer s.actions.endPreview(req.Client)
 	c, err := s.check(ctx, &req, offer)
 	if err != nil {
 		return checkFailure(err)
@@ -105,6 +123,9 @@ func (s *PluginService) PreviewAction(ctx context.Context, req ActionRequest) Ac
 	dry, cancel := context.WithTimeout(ctx, previewTime)
 	defer cancel()
 	after, err := Ask(dry, s.appService, cluster.Request{Context: req.Context, Write: c.effect.what}, func(ctx context.Context, id string) (map[string]any, error) {
+		if !s.keepsDryRuns(ctx, id, c.kind()) {
+			return nil, errNoDryRun
+		}
 		return c.write(ctx, s, id, metav1.DryRunAll)
 	})
 	if _, ok := errors.AsType[*ReadOnlyError](err); ok {
@@ -113,6 +134,46 @@ func (s *PluginService) PreviewAction(ctx context.Context, req ActionRequest) Ac
 	p, held := c.preview(after, err)
 	s.actions.previewed(&req, offer, held)
 	return ActionResult{Status: ActionDone, Preview: p}
+}
+
+var (
+	errNoDryRun = errors.New("the kind is served by an API server that may not know dry runs")
+
+	apiServices = schema.GroupVersionResource{Group: "apiregistration.k8s.io", Version: "v1", Resource: "apiservices"}
+	crds        = schema.GroupVersionResource{Group: "apiextensions.k8s.io", Version: "v1", Resource: "customresourcedefinitions"}
+)
+
+type servedBy struct {
+	conn *cluster.Connection
+	gv   schema.GroupVersion
+}
+
+// keepsDryRuns: the cluster's own API server serves the kind. Another one, for
+// which there is an APIService with a service, may take no notice of dryRun and
+// write; neither its answer nor its schema tells. A user who may not read that
+// gets no dry run of kinds that klados does not know to be built in, or custom.
+func (s *PluginService) keepsDryRuns(ctx context.Context, id string, gvr schema.GroupVersionResource) bool {
+	if gvr.Group == "" || scheme.Scheme.IsGroupRegistered(gvr.Group) {
+		return true
+	}
+	conn, err := s.appService.ClusterManager().GetConnection(id)
+	if err != nil {
+		return false
+	}
+	key := servedBy{conn, gvr.GroupVersion()}
+	if own, ok := s.servedBy.Load(key); ok {
+		return own.(bool)
+	}
+	api, err := conn.Dynamic.Resource(apiServices).Get(ctx, gvr.Version+"."+gvr.Group, metav1.GetOptions{})
+	if err != nil {
+		_, err = conn.Dynamic.Resource(crds).Get(ctx, gvr.Resource+"."+gvr.Group, metav1.GetOptions{})
+		return err == nil
+	}
+	service, _, _ := unstructured.NestedFieldNoCopy(api.Object, "spec", "service")
+	if _, known := s.servedBy.LoadOrStore(key, service == nil); !known {
+		context.AfterFunc(conn.Context(), func() { s.servedBy.Delete(key) })
+	}
+	return service == nil
 }
 
 // previews says whether there is a preview: "" for none, "offer", or "show"
@@ -128,7 +189,8 @@ func (c *checkedAction) previews() string {
 }
 
 // preview compares the target with after, the answer to the dry run, or with
-// what the action itself says when that failed.
+// what the action comes to by itself when that failed. The user agrees to all
+// that it tells, that a value stays included, so all of that is held.
 func (c *checkedAction) preview(after map[string]any, err error) (*ActionPreview, []heldValue) {
 	p := &ActionPreview{Outcome: PreviewChecked}
 	if err != nil {
@@ -137,23 +199,40 @@ func (c *checkedAction) preview(after map[string]any, err error) (*ActionPreview
 			p.Outcome, p.Why = PreviewRefused, c.explain(err).Error()
 		}
 	}
-	e := c.act.Effect
+	e, sub := c.act.Effect, ""
+	var held []heldValue
+	hold := func(path []string) { held = append(held, heldValue{path, digestOf(valueAt(c.current, path))}) }
+	if e.Apply != nil {
+		for _, path := range mergePaths(e.Apply.Object, nil) {
+			hold(path)
+		}
+	} else {
+		sub = e.Patch.Subresource
+		paths, reads, _ := patchPaths(e.Patch.Type, e.Patch.Body)
+		for _, path := range append(paths, reads...) {
+			hold(path)
+		}
+		if err != nil {
+			// patchLimits saw that it fits.
+			after, _ = applied(c.current, e.Patch.Type, e.Patch.Body)
+		}
+	}
+	gvr := c.act.Target.GVR
 	if e.Apply != nil && (c.creates || err != nil) {
 		if err != nil {
 			after = e.Apply.Object
 		}
-		p.Object, p.Cut = objectText(c.act.Target.GVR, after)
-		return p, nil
+		p.Object, p.Cut = objectText(gvr, after)
+		return p, held
 	}
 
-	var held []heldValue
-	add := func(path []string, before, after any) {
+	differences(compared(gvr, sub, c.current), compared(gvr, sub, after), nil, func(path []string, before, after any) {
+		hold(path)
 		if len(p.Changes) == maxChanges {
 			p.More++
 			return
 		}
-		held = append(held, heldValue{path, digestOf(valueAt(c.current, path))})
-		ch := PreviewChange{Path: plainLine(pathName(path), maxChangeText), Op: "change", Hidden: slices.Contains(ui.Blanked(c.act.Target.GVR), path[0])}
+		ch := PreviewChange{Path: plainLine(pathName(path), maxChangeText), Op: "change", Hidden: slices.Contains(ui.Blanked(gvr), path[0])}
 		if before == (absent{}) {
 			ch.Op = "add"
 		} else if !ch.Hidden {
@@ -165,53 +244,32 @@ func (c *checkedAction) preview(after map[string]any, err error) (*ActionPreview
 			ch.After = shownText(jsonText(after), maxChangeText)
 		}
 		p.Changes = append(p.Changes, ch)
-	}
-	switch {
-	case err != nil && e.Patch.Type == "json":
-		for _, op := range e.Patch.Body.([]any) {
-			op := op.(map[string]any)
-			path, _ := op["path"].(string)
-			switch op["op"] {
-			case "add", "replace":
-				add(pointer(path), valueAt(c.current, pointer(path)), op["value"])
-			case "remove":
-				add(pointer(path), valueAt(c.current, pointer(path)), absent{})
-			}
-		}
-		return p, held
-	case err != nil:
-		after = merged(c.current, e.Patch.Body.(map[string]any))
-	}
-	sub := ""
-	if e.Patch != nil {
-		sub = e.Patch.Subresource
-	}
-	before, now := compared(c.act.Target.GVR, sub, c.current), compared(c.act.Target.GVR, sub, after)
-	differences(before, now, nil, add)
+	})
 	return p, held
 }
 
-// compared is what a preview compares of an object: not what the API server
-// and controllers change by themselves, nor what klados shows to nobody.
+// compared is what a preview compares of an object: all but what the API server
+// and controllers change by themselves.
 func compared(gvr, subresource string, obj map[string]any) any {
-	if subresource == "scale" {
+	switch subresource {
+	case "scale":
 		return map[string]any{"spec": map[string]any{"replicas": valueAt(obj, []string{"spec", "replicas"})}}
+	case "status":
+		return map[string]any{"status": obj["status"]}
 	}
-	out := ui.StripObject(gvr, obj)
-	// Their values are blank by now, and are compared as they are.
-	for _, f := range ui.Blanked(gvr) {
-		if v, ok := obj[f]; ok {
-			out[f] = v
-		}
-	}
-	if subresource == "status" {
-		return map[string]any{"status": out["status"]}
-	}
+	out := maps.Clone(obj)
 	delete(out, "status")
 	if m, ok := out["metadata"].(map[string]any); ok {
-		for _, k := range []string{"resourceVersion", "generation", "uid", "creationTimestamp", "selfLink"} {
+		m = maps.Clone(m)
+		for _, k := range []string{"managedFields", "resourceVersion", "generation", "uid", "creationTimestamp", "selfLink"} {
 			delete(m, k)
 		}
+		if ann, ok := m["annotations"].(map[string]any); ok && ann[lastApplied] != nil && slices.Contains(ui.Blanked(gvr), "data") {
+			// It has the values of the Secret.
+			ann = maps.Clone(ann)
+			ann[lastApplied], m["annotations"] = "(hidden)", ann
+		}
+		out["metadata"] = m
 	}
 	return out
 }
@@ -266,27 +324,6 @@ func valueAt(v any, path []string) any {
 		}
 	}
 	return v
-}
-
-// merged is obj after a JSON merge patch.
-func merged(obj, patch map[string]any) map[string]any {
-	out := maps.Clone(obj)
-	if out == nil {
-		out = map[string]any{}
-	}
-	for k, v := range patch {
-		m, ok := v.(map[string]any)
-		switch {
-		case v == nil:
-			delete(out, k)
-		case ok:
-			old, _ := out[k].(map[string]any)
-			out[k] = merged(old, m)
-		default:
-			out[k] = v
-		}
-	}
-	return out
 }
 
 // objectText is an object as YAML, without the values klados hides.

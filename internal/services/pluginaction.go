@@ -243,8 +243,9 @@ type actionOffer struct {
 	typed string
 	// undo: the question is about undoing this.
 	undo *patchUndo
-	// held is what a preview showed.
-	held []heldValue
+	// held is what a preview showed, once there was one.
+	held      []heldValue
+	previewed bool
 }
 
 // checkedAction is an action that passed the checks.
@@ -269,6 +270,9 @@ type checkedAction struct {
 	creates bool
 	// foreign: the target is not what the view, or the row, is about.
 	foreign bool
+	// exact: a preview showed the object as it is, so the write is held to its
+	// version.
+	exact bool
 	// asked: the model said that it asks first.
 	asked bool
 	// undoOf: it reverts this.
@@ -384,6 +388,10 @@ func (s *PluginService) RunAction(ctx context.Context, req ActionRequest) Action
 	}
 	inv, answer := s.actions.begin(ctx, &req)
 	if answer != nil {
+		// The answers that began with an action have a line already.
+		if answer.Refusal == RefusedBusy || answer.Refusal == RefusedInvalid {
+			s.logAction(ctx, false, &req, nil, *answer, began)
+		}
 		return *answer
 	}
 	// Whatever stops it from here on, a panic included, the id must not stay
@@ -393,7 +401,7 @@ func (s *PluginService) RunAction(ctx context.Context, req ActionRequest) Action
 	var offer *actionOffer
 	defer func() {
 		s.actions.end(inv, res, offer)
-		s.logAction(ctx, &req, c, res, began)
+		s.logAction(ctx, false, &req, c, res, began)
 	}()
 
 	c, err := s.check(ctx, &req, inv.offer)
@@ -443,6 +451,7 @@ func (s *PluginService) runAction(ctx context.Context, req *ActionRequest, inv *
 		return *refused(RefusedChanged, called(c.act.Target.Name)+" is not as the preview showed it any more; nothing was done"), nil
 	}
 
+	c.exact = inv.offer != nil && inv.offer.previewed
 	if c.effect.acts && !s.actions.start(inv, req.subject()) {
 		return *refused(RefusedBusy, "this action was just started"), nil
 	}
@@ -1005,7 +1014,7 @@ func failure(err error) ActionResult {
 // value of the template, the form or an object: a label, a reason or an error
 // may quote any of them. So may the name of a target that was not read from
 // the cluster; it is left out unless it was sent there.
-func (s *PluginService) logAction(ctx context.Context, req *ActionRequest, c *checkedAction, res ActionResult, began time.Time) {
+func (s *PluginService) logAction(ctx context.Context, preview bool, req *ActionRequest, c *checkedAction, res ActionResult, began time.Time) {
 	args := []any{
 		"client", req.Client, "invocation", req.Invocation, "plugin", req.Plugin, "slot", req.Slot, "template", req.Template,
 		"context", req.Context, "cluster", s.clusterName(req.Context), "result", string(res.Status), "took", time.Since(began),
@@ -1013,17 +1022,26 @@ func (s *PluginService) logAction(ctx context.Context, req *ActionRequest, c *ch
 	if res.Refusal != "" {
 		args = append(args, "refusal", string(res.Refusal))
 	}
-	log := slox.Info
+	if res.Preview != nil {
+		args = append(args, "outcome", string(res.Preview.Outcome))
+	}
+	line, log := "plugin action", slox.Info
+	if preview {
+		line = "plugin action preview"
+	}
 	if c != nil {
 		r := RecentAction{
 			Time: began, Action: c.act.ID, Kind: c.act.Kind, Context: req.Context, Cluster: s.clusterName(req.Context), Changes: c.changes(),
 			Confirmed: req.Confirms != "", Undo: c.undoOf != nil, Status: res.Status, Refusal: res.Refusal,
 		}
-		args = append(args, "action", r.Action, "kind", r.Kind, "mutates", c.mutates, "confirmed", r.Confirmed)
+		args = append(args, "action", r.Action, "kind", r.Kind, "mutates", c.mutates)
+		if !preview {
+			args = append(args, "confirmed", r.Confirmed)
+		}
 		if t := c.act.Target; t != nil {
 			r.GVR = t.GVR
 			args = append(args, "gvr", t.GVR)
-			sent := c.mutates && res.Status != ActionRefused && res.Status != ActionConfirm
+			sent := !preview && c.mutates && res.Status != ActionRefused && res.Status != ActionConfirm
 			if c.targetUID != "" || c.act.OwnTarget() || sent {
 				r.Namespace, r.Name, r.UID = t.Namespace, t.Name, c.targetUID
 				args = append(args, "namespace", t.Namespace, "name", t.Name, "uid", c.targetUID)
@@ -1035,12 +1053,12 @@ func (s *PluginService) logAction(ctx context.Context, req *ActionRequest, c *ch
 		if r.Undo {
 			args = append(args, "undoes", req.Undoes)
 		}
-		if c.mutates && res.Status != ActionConfirm {
+		if c.mutates && res.Status != ActionConfirm && !preview {
 			s.recent.add(req.Plugin, r)
 		}
 		if !c.effect.acts {
 			log = slox.Debug
 		}
 	}
-	log(ctx, "plugin action", args...)
+	log(ctx, line, args...)
 }

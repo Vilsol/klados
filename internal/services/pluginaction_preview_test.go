@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -63,6 +64,63 @@ func TestPreview_IsWhatTheClusterWouldDo(t *testing.T) {
 	assertRefused(t, RefusedNoAction, d.svc.PreviewAction(context.Background(), req), "it was answered")
 }
 
+// The API server has previewTime to answer. Then the user is told what klados
+// knows by itself, however long the server goes on.
+func TestPreview_DoesNotWaitForever(t *testing.T) {
+	was := previewTime
+	t.Cleanup(func() { previewTime = was })
+	previewTime = time.Millisecond
+	d := newWriter(t, "pods:"+allVerbs, confirmed+`patch: {body: "{'spec': {'a': 1}}"}}`)
+	req := d.asks(pod("web", "u1", map[string]any{}))
+	release := make(chan struct{})
+	d.api.before = func(r *http.Request) {
+		if r.Method == http.MethodPatch {
+			<-release
+		}
+	}
+	p := d.preview(req)
+	close(release)
+	testza.AssertEqual(t, PreviewUnchecked, p.Outcome)
+	testza.AssertEqual(t, []string{"add spec.a:  → 1"}, lines(p))
+}
+
+// Read-only mode that is turned on between the check and the dry run stops it.
+func TestPreview_ReadOnlyInTheMiddle(t *testing.T) {
+	d := newWriter(t, "pods:"+allVerbs+" x.io|widgets:"+allVerbs, `- {label: A, target: "ref('x.io.v1.widgets', 'default', 'w')", patch: {body: "{'spec': {'a': 1}}"}}`)
+	d.api.put("/apis/x.io/v1/namespaces/default/widgets/w", map[string]any{"apiVersion": "x.io/v1", "kind": "Widget", "metadata": map[string]any{"name": "w", "uid": "u-w"}})
+	d.api.put("/apis/apiregistration.k8s.io/v1/apiservices/v1.x.io", map[string]any{"apiVersion": "apiregistration.k8s.io/v1", "kind": "APIService"})
+	req := d.asks(pod("web", "u1", nil))
+	d.api.before = func(r *http.Request) {
+		if strings.Contains(r.URL.Path, "apiservices") {
+			_ = d.cfg.Update(func(c *config.Config) { c.ReadOnly = true })
+		}
+	}
+	assertRefused(t, RefusedReadOnly, d.svc.PreviewAction(context.Background(), req))
+	testza.AssertEqual(t, 0, len(d.api.allSent()))
+}
+
+// A preview is of the question that was asked. When its answer would be refused,
+// because the action does another thing by now, there is none.
+func TestPreview_IsOfWhatWasAsked(t *testing.T) {
+	const cm = "{'apiVersion': 'v1', 'kind': 'ConfigMap', 'metadata': {'name': 'cm', 'namespace': 'default'}}"
+	for action, was := range map[string]map[string]any{
+		`apply: {mode: serverSide, object: "` + cm + `"}`:                                             nil,
+		`target: "ref('core.v1.configmaps', 'default', 'cm')", patch: {body: "{'data': {'k': 'v'}}"}`: configMap("cm", "u-cm", nil),
+		`target: "ref('core.v1.configmaps', 'default', 'cm')", patch: {ifUnchanged: true, body: "{'data': {'k': 'v'}}"}`: func() map[string]any {
+			o := configMap("cm", "u-new", nil)
+			o["metadata"].(map[string]any)["resourceVersion"] = "4"
+			return o
+		}(),
+	} {
+		d := newWriter(t, "pods:"+allVerbs+" configmaps:"+allVerbs, "- {label: A, "+action+"}")
+		d.api.put(configMapPath("cm"), was)
+		req := d.asks(pod("web", "u1", nil))
+		d.api.put(configMapPath("cm"), configMap("cm", "u-new", nil))
+		assertRefused(t, RefusedChanged, d.svc.PreviewAction(context.Background(), req), action)
+		testza.AssertEqual(t, 0, len(d.api.allSent()), action)
+	}
+}
+
 func TestPreview_OfferedWhereThereIsOne(t *testing.T) {
 	object := `{'apiVersion': 'v1', 'kind': 'ConfigMap', 'metadata': {'name': 'cm', 'namespace': 'default'}}`
 	for action, want := range map[string]string{
@@ -91,7 +149,7 @@ func TestPreview_HidesSecretValues(t *testing.T) {
 	for _, answer := range []map[string]any{nil, apiStatus(500, "", "no")} {
 		d.api.answer = func(sentWrite) map[string]any { return answer }
 		p := d.preview(d.asks(maps.Clone(obj)))
-		testza.AssertEqual(t, []string{"add data.more:  →  (hidden)", "change data.password:  →  (hidden)", "remove metadata.annotations: {\"a\":\"b\"} → "}, lines(p))
+		testza.AssertEqual(t, []string{"add data.more:  →  (hidden)", "change data.password:  →  (hidden)", "remove metadata.annotations: {\"a\":\"b\",\"" + lastApplied + "\":\"(hidden)\"} → "}, lines(p))
 	}
 
 	d = newWriter(t, "secrets:"+allVerbs, `- {label: A, apply: {object: "{'apiVersion': 'v1', 'kind': 'Secret', 'metadata': {'name': 'n', 'namespace': 'default'}, 'stringData': {'password': 'hunter2'}}"}}`)
@@ -215,6 +273,158 @@ func TestPreview_IsHeldTo(t *testing.T) {
 			testza.AssertEqual(t, 0, len(d.api.changed))
 		}
 	}
+}
+
+// The preview tells of all that changes, also of what klados shows to no
+// template: what kubectl applied last, which decides what the next kubectl apply
+// deletes, and a field of the name that klados gives to plugins' output.
+func TestPreview_TellsOfWhatTemplatesDoNotSee(t *testing.T) {
+	obj := pod("web", "u1", nil)
+	obj["metadata"].(map[string]any)["annotations"] = map[string]any{lastApplied: "{}", "a": "b"}
+	d := newWriter(t, "pods:"+allVerbs, confirmed+`patch: {type: json, body: "[{'op': 'add', 'path': '/metadata/annotations', 'value': {'a': 'b'}}, {'op': 'add', 'path': '/plugins', 'value': 1}]"}}`)
+	testza.AssertEqual(t, []string{`remove metadata.annotations["` + lastApplied + `"]: "{}" → `, "add plugins:  → 1"}, lines(d.preview(d.asks(obj))))
+}
+
+// What a preview did not list as a change does not change either: also what was
+// as the patch wants it when the user looked.
+func TestPreview_HoldsWhatItSaidStays(t *testing.T) {
+	for name, was := range map[string]map[string]any{
+		"nothing changes":      {"suspend": true, "n": int64(1)},
+		"one of the two stays": {"suspend": true, "n": int64(5)},
+	} {
+		d := newWriter(t, "pods:"+allVerbs, confirmed+`patch: {body: "{'spec': {'suspend': true, 'n': 1}}"}}`)
+		req := d.asks(pod("web", "u1", was))
+		p := d.preview(req)
+		testza.AssertFalse(t, strings.Contains(strings.Join(lines(p), "\n"), "suspend"), name)
+		d.api.put(podPath("web"), pod("web", "u1", map[string]any{"suspend": false, "n": was["n"]}))
+		assertRefused(t, RefusedChanged, d.run(req), name)
+		testza.AssertEqual(t, 0, len(d.api.changed), name)
+	}
+}
+
+// A value that is only copied is held too, and an apply holds all it names.
+func TestPreview_HoldsWhatItReads(t *testing.T) {
+	d := newWriter(t, "pods:"+allVerbs, confirmed+`patch: {type: json, body: "[{'op': 'copy', 'from': '/spec/a', 'path': '/spec/b'}]"}}`)
+	req := d.asks(pod("web", "u1", map[string]any{"a": "x", "b": "x"}))
+	testza.AssertNil(t, lines(d.preview(req)))
+	d.api.put(podPath("web"), pod("web", "u1", map[string]any{"a": "y", "b": "x"}))
+	assertRefused(t, RefusedChanged, d.run(req))
+
+	for _, status := range []map[string]any{nil, apiStatus(500, "", "no")} {
+		d = newWriter(t, "pods:"+allVerbs+" configmaps:"+allVerbs, `- {label: A, apply: {mode: serverSide, object: "{'apiVersion': 'v1', 'kind': 'ConfigMap', 'metadata': {'name': 'cm', 'namespace': 'default'}, 'data': {'k': 'v', 'n': '1'}}"}}`)
+		d.api.answer = func(sentWrite) map[string]any { return status }
+		d.api.put(configMapPath("cm"), configMap("cm", "u-cm", map[string]any{"k": "v"}))
+		req = d.asks(pod("web", "u1", nil))
+		d.preview(req)
+		d.api.put(configMapPath("cm"), configMap("cm", "u-cm", map[string]any{"k": "other"}))
+		assertRefused(t, RefusedChanged, d.run(req))
+	}
+	testza.AssertEqual(t, 0, len(d.api.changed))
+}
+
+// Between klados' last look and its write the API server holds the object to
+// what the preview showed: by its version.
+func TestPreview_IsHeldToAtTheLastMoment(t *testing.T) {
+	const cm = `{mode: serverSide, object: "{'apiVersion': 'v1', 'kind': 'ConfigMap', 'metadata': {'name': 'cm', 'namespace': 'default'}, 'data': {'k': 'v'}}"}`
+	for _, action := range []string{`patch: {body: "{'spec': {'a': 1}}"}`, `patch: {type: json, body: "[{'op': 'add', 'path': '/spec', 'value': {}}]"}`, `apply: ` + cm} {
+		for _, previewed := range []bool{true, false} {
+			d := newWriter(t, "pods:"+allVerbs+" configmaps:"+allVerbs, "- {label: A, confirm: Sure, "+action+"}")
+			d.api.put(configMapPath("cm"), configMap("cm", "u-cm", map[string]any{"k": "old"}))
+			req := d.asks(pod("web", "u1", nil))
+			if previewed {
+				d.preview(req)
+			}
+			d.api.onWrite = func() {
+				for _, obj := range d.api.objects {
+					obj["metadata"].(map[string]any)["resourceVersion"] = "9"
+				}
+			}
+			res := d.run(req)
+			testza.AssertEqual(t, previewed, res.Refusal == RefusedChanged, "%s: %s", action, res.Message)
+			testza.AssertEqual(t, !previewed, res.Status == ActionDone, "%s: %s", action, res.Message)
+		}
+	}
+}
+
+// Another API server than the cluster's own may write for a dry run, so it is
+// sent none, and the change is shown as klados computes it. Who serves a kind is
+// asked once; who may not know gets a dry run for what is a custom resource.
+func TestPreview_NoDryRunForAnotherAPIServer(t *testing.T) {
+	const api, crd = "/apis/apiregistration.k8s.io/v1/apiservices/v1.x.io", "/apis/apiextensions.k8s.io/v1/customresourcedefinitions/widgets.x.io"
+	const widget = "/apis/x.io/v1/namespaces/default/widgets/w"
+	for name, tc := range map[string]struct {
+		objects map[string]map[string]any
+		want    PreviewOutcome
+		reads   int
+	}{
+		"the cluster's own": {map[string]map[string]any{api: {"spec": map[string]any{"group": "x.io"}}}, PreviewChecked, 1},
+		"another":           {map[string]map[string]any{api: {"spec": map[string]any{"service": map[string]any{"name": "s"}}}, crd: {}}, PreviewUnchecked, 1},
+		"a custom resource": {map[string]map[string]any{crd: {}}, PreviewChecked, 4},
+		"not known":         {nil, PreviewUnchecked, 4},
+	} {
+		d := newWriter(t, "pods:"+allVerbs+" x.io|widgets:"+allVerbs, `- {label: A, target: "ref('x.io.v1.widgets', 'default', 'w')", patch: {body: "{'spec': {'a': 1}}"}}`)
+		d.api.put(widget, map[string]any{"apiVersion": "x.io/v1", "kind": "Widget", "metadata": map[string]any{"name": "w", "namespace": "default", "uid": "u-w", "resourceVersion": "1"}})
+		for path, obj := range tc.objects {
+			obj["apiVersion"], obj["kind"] = "x", "X"
+			d.api.put(path, obj)
+		}
+		req := d.asks(pod("web", "u1", nil))
+		for range 2 {
+			p := d.preview(req)
+			testza.AssertEqual(t, tc.want, p.Outcome, name)
+			testza.AssertEqual(t, []string{`add spec:  → {"a":1}`}, lines(p), name)
+		}
+		reads := 0
+		for _, c := range d.api.calls {
+			if strings.HasSuffix(c, api) || strings.HasSuffix(c, crd) {
+				reads++
+			}
+		}
+		testza.AssertEqual(t, tc.reads, reads, name)
+		sent := 0
+		if tc.want == PreviewChecked {
+			sent = 2
+		}
+		testza.AssertEqual(t, sent, len(d.api.allSent()), name)
+		testza.AssertEqual(t, ActionDone, d.run(req).Status, name)
+	}
+}
+
+// Without a dry run the preview says what the action does: all of it.
+func TestPreview_WithoutADryRunListsEveryOperation(t *testing.T) {
+	d := newWriter(t, "pods:"+allVerbs, confirmed+`patch: {type: json, body: "[{'op': 'add', 'path': '/spec/a', 'value': 1}, {'op': 'copy', 'from': '/spec/evil', 'path': '/spec/image'}, {'op': 'move', 'from': '/spec/keep', 'path': '/spec/gone'}]"}}`)
+	d.api.answer = func(w sentWrite) map[string]any {
+		return apiStatus(400, "BadRequest", `admission webhook "x" does not support dry run`)
+	}
+	p := d.preview(d.asks(pod("web", "u1", map[string]any{"evil": "x", "keep": "y", "image": "good"})))
+	testza.AssertEqual(t, PreviewUnchecked, p.Outcome)
+	testza.AssertEqual(t, []string{"add spec.a:  → 1", `add spec.gone:  → "y"`, `change spec.image: "good" → "x"`, `remove spec.keep: "y" → `}, lines(p))
+}
+
+// What a client asks for at a time is bounded.
+func TestPreview_FewAtATime(t *testing.T) {
+	d := newWriter(t, "pods:"+allVerbs, confirmed+`patch: {body: "{'spec': {'a': 1}}"}}`)
+	req := d.asks(pod("web", "u1", nil))
+	got, release := make(chan struct{}, maxPreviews+1), make(chan struct{})
+	d.api.before = func(r *http.Request) {
+		if r.Method == http.MethodPatch {
+			got <- struct{}{}
+			<-release
+		}
+	}
+	answers := make(chan ActionResult, maxPreviews)
+	for range maxPreviews {
+		go func() { answers <- d.svc.PreviewAction(context.Background(), req) }()
+	}
+	for range maxPreviews {
+		<-got
+	}
+	assertRefused(t, RefusedBusy, d.svc.PreviewAction(context.Background(), req))
+	close(release)
+	for range maxPreviews {
+		testza.AssertEqual(t, PreviewChecked, (<-answers).Preview.Outcome)
+	}
+	testza.AssertEqual(t, PreviewChecked, d.preview(req).Outcome)
 }
 
 func TestPreview_IsBounded(t *testing.T) {

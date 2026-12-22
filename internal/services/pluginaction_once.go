@@ -22,6 +22,8 @@ const (
 	maxActions   = 4096
 	maxPerClient = 1024
 	maxOffers    = 64
+	// maxPreviews is how many a client may have made at a time.
+	maxPreviews = 4
 )
 
 type invocationState int
@@ -55,10 +57,12 @@ type invocations struct {
 
 	mu   sync.Mutex
 	byID map[string]*invocation
+	// previews counts those under way, by client.
+	previews map[string]int
 }
 
 func newInvocations(now func() time.Time) *invocations {
-	return &invocations{now: now, byID: map[string]*invocation{}}
+	return &invocations{now: now, byID: map[string]*invocation{}, previews: map[string]int{}}
 }
 
 // begin claims the invocation for its caller, who must end it, or answers it.
@@ -176,7 +180,25 @@ func (v *invocations) previewed(req *ActionRequest, offer *actionOffer, held []h
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if inv := v.byID[req.Invocation]; inv != nil && inv.state == invocationOffered && inv.offer == offer {
-		offer.held = held
+		offer.held, offer.previewed = held, true
+	}
+}
+
+func (v *invocations) beginPreview(client string) bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.previews[client] >= maxPreviews {
+		return false
+	}
+	v.previews[client]++
+	return true
+}
+
+func (v *invocations) endPreview(client string) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.previews[client]--; v.previews[client] == 0 {
+		delete(v.previews, client)
 	}
 }
 
