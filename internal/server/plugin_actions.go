@@ -8,16 +8,8 @@ import (
 	"connectrpc.com/connect/v2"
 
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
-	"github.com/Vilsol/klados/gen/klados/v1/kladosv1connect"
 	"github.com/Vilsol/klados/internal/services"
 )
-
-// Neither changes a cluster: a preview is a dry run, which the service refuses
-// on a read-only cluster all the same.
-func init() {
-	readOnlySafe[kladosv1connect.PluginServicePreviewActionProcedure] = true
-	readOnlySafe[kladosv1connect.PluginServiceListRecentActionsProcedure] = true
-}
 
 var actionStatuses = map[services.ActionStatus]kladosv1.PluginRunActionResponse_Status{
 	services.ActionDone:      kladosv1.PluginRunActionResponse_STATUS_OK,
