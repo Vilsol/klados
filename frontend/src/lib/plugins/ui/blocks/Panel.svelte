@@ -35,11 +35,7 @@
   const memory = $derived(scope ? panelMemory(scope) : own);
 
   const runner = new ActionRunner(() => handlers);
-  // The handlers, which stay one object, with every action through the runner.
-  const onaction = (action: Action) => void runner.run(action);
-  const on: PanelHandlers = new Proxy(handlers, {
-    get: (own, name) => (name === "onaction" ? own.onaction && onaction : Reflect.get(own, name)),
-  });
+  const on = $derived({...handlers, onaction: handlers.onaction && ((action: Action) => void runner.run(action))});
   const states = new Map<string, unknown>();
   function kept<T>(k: string, make: () => T): T {
     if (!states.has(k)) {
@@ -60,7 +56,9 @@
     get memory() {
       return memory;
     },
-    on,
+    get on() {
+      return on;
+    },
   });
   setPlacement({
     get level() {
