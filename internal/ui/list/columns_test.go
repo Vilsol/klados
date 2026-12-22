@@ -190,6 +190,37 @@ func TestTheRowsFollowTheColumns(t *testing.T) {
 	testza.AssertLen(t, r.asked, 2)
 }
 
+// No pinned column is ever out of reach.
+func TestPinnedColumnsThatDoNotFitScroll(t *testing.T) {
+	table := New(Options{Layout: Columns(pods, nil), RowHeight: 10})
+	table.PinColumn("Age", true)
+	table.PinColumn("Restarts", true)
+	held := func() (n int) {
+		for _, s := range table.Spans() {
+			if s.Held {
+				n++
+			}
+		}
+		return n
+	}
+	table.Frame(640, 100) // two thirds are 426: Name and Age, 420
+	testza.AssertEqual(t, 2, held())
+	testza.AssertEqual(t, Span{0, 80, false}, table.Spans()[2])
+	testza.AssertEqual(t, float32(420), table.PinnedWidth())
+	table.Frame(1000, 100)
+	testza.AssertEqual(t, 3, held(), "there is room for all")
+	testza.AssertEqual(t, float32(769), table.PinnedWidth())
+	table.Frame(300, 100)
+	testza.AssertEqual(t, 1, held(), "cut, but there")
+
+	// Nothing else shows: they have all the room.
+	table.PinColumn("Namespace", true)
+	table.Frame(650, 100)
+	testza.AssertEqual(t, 4, held())
+	table.Frame(600, 100)
+	testza.AssertEqual(t, 3, held())
+}
+
 func TestReveal(t *testing.T) {
 	table := New(Options{Layout: Columns(pods, nil), RowHeight: 10})
 	table.Frame(540, 100) // room for 200 of 310
@@ -208,14 +239,14 @@ func TestSpans(t *testing.T) {
 
 	// Wide: the columns share the window in proportion.
 	table.Frame(1300, 100)
-	testza.AssertEqual(t, []Span{{0, 680}, {0, 300}, {300, 160}, {460, 160}}, table.Spans())
+	testza.AssertEqual(t, []Span{{0, 680, true}, {0, 300, false}, {300, 160, false}, {460, 160, false}}, table.Spans())
 	testza.AssertEqual(t, float32(680), table.PinnedWidth())
 	table.ScrollLeft(100)
 	testza.AssertEqual(t, float32(0), table.Left())
 
 	// Narrow: the pinned one stays, the others scroll.
 	table.Frame(540, 100)
-	testza.AssertEqual(t, []Span{{0, 340}, {0, 150}, {150, 80}, {230, 80}}, table.Spans())
+	testza.AssertEqual(t, []Span{{0, 340, true}, {0, 150, false}, {150, 80, false}, {230, 80, false}}, table.Spans())
 	table.ScrollLeft(1000)
 	testza.AssertEqual(t, float32(110), table.Left())
 	table.Frame(1300, 100)
@@ -227,7 +258,7 @@ func TestSpans(t *testing.T) {
 	// window later.
 	table.Frame(1300, 100)
 	table.Resize(1, 210)
-	want := []Span{{0, 680}, {0, 210}, {210, 160}, {370, 160}}
+	want := []Span{{0, 680, true}, {0, 210, false}, {210, 160, false}, {370, 160, false}}
 	testza.AssertEqual(t, want, table.Spans())
 	table.Frame(2000, 100)
 	testza.AssertEqual(t, want, table.Spans())

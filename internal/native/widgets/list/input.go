@@ -14,7 +14,7 @@ const (
 	edge = 5
 	// doubleClick is the longest time between two clicks that are one.
 	doubleClick = 400 * time.Millisecond
-	// sideways is how far the arrows and one line of the wheel scroll.
+	// sideways is how far the arrows scroll.
 	sideways = 48
 )
 
@@ -41,10 +41,8 @@ func (l *List) onKey(ctx gui.EventCtx) {
 		switch e.KeyCode {
 		case gui.KeyLeft:
 			l.T.ScrollLeft(-sideways)
-			l.version++
 		case gui.KeyRight:
 			l.T.ScrollLeft(sideways)
-			l.version++
 		case gui.KeyEnter, gui.KeyKPEnter:
 			key, ok := l.T.Selected()
 			if !ok {
@@ -120,14 +118,12 @@ func (l *List) onWheel(ctx gui.EventCtx) {
 		dx, dy = dy, 0
 	}
 	ctx.Consume()
-	before := l.T.Version()
+	before, line := l.T.Version(), gui.CurrentTheme().ScrollMultiplier
 	if dx != 0 {
-		l.T.ScrollLeft(-dx * sideways / 3)
-		l.version++
-		ctx.Window.InvalidateLayout()
+		l.T.ScrollLeft(-dx * line)
 	}
 	if dy != 0 {
-		l.T.ScrollBy(-float64(dy*gui.CurrentTheme().ScrollMultiplier), !e.ScrollPrecise)
+		l.T.ScrollBy(-float64(dy*line), !e.ScrollPrecise)
 	}
 	if l.T.Version() != before {
 		l.again(ctx.Window)
@@ -157,27 +153,36 @@ func (l *List) follow(w *gui.Window, at func(x, y float32), done func()) {
 // across is how much of the columns that scroll sideways is in view, and how
 // wide they are.
 func (l *List) across() (size, content float64) {
-	spans := l.T.Spans()
-	for i, c := range l.T.Columns() {
-		if !c.Pinned {
-			content = max(content, float64(spans[i].X+spans[i].W))
+	for _, s := range l.T.Spans() {
+		if !s.Held {
+			content = max(content, float64(s.X+s.W))
 		}
 	}
 	return float64(l.width - l.T.PinnedWidth()), content
 }
 
-// columnAt is the column under x, which is where in the header canvas of ctx
-// the pointer is, and whether its right edge is meant.
+// inPinned says whether ctx is of the header canvas of the pinned columns.
+func (l *List) inPinned(ctx gui.EventCtx) bool { return ctx.Layout.Shape.ID == l.id("head-pinned") }
+
+// columnAt is columnUnder the pointer in a header canvas.
 func (l *List) columnAt(ctx gui.EventCtx) (col int, atEdge bool) {
-	pinned := ctx.Layout.Shape.ID == l.id("head-pinned")
 	x := ctx.Event.MouseX
+	if !l.inPinned(ctx) {
+		x += l.T.PinnedWidth()
+	}
+	return l.columnUnder(x)
+}
+
+// columnUnder is the column at x from the left edge of the list, -1 for none,
+// and whether its right edge is meant.
+func (l *List) columnUnder(x float32) (col int, atEdge bool) {
+	pinned := x < l.T.PinnedWidth()
 	if !pinned {
-		x += l.T.Left()
+		x += l.T.Left() - l.T.PinnedWidth()
 	}
 	col = -1
-	for i, c := range l.T.Columns() {
-		s := l.T.Spans()[i]
-		if c.Pinned != pinned || x < s.X {
+	for i, s := range l.T.Spans() {
+		if s.Held != pinned || x < s.X {
 			continue
 		}
 		if x >= s.X+s.W-edge && x < s.X+s.W+edge {
@@ -217,7 +222,7 @@ func (l *List) onHeadPress(ctx gui.EventCtx) {
 		return
 	}
 	if !atEdge {
-		l.sort(l.T.Columns()[col].ID, ctx)
+		l.pressTitle(col, ctx)
 		return
 	}
 	now := time.Now()

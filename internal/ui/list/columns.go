@@ -144,8 +144,8 @@ func (l *Layout) index(id string) int {
 	return slices.IndexFunc(l.Shown, func(c Column) bool { return c.ID == id })
 }
 
-// pinned is how many columns are.
-func (l *Layout) pinned() (n int) {
+// Pinned is how many columns are.
+func (l *Layout) Pinned() (n int) {
 	for _, c := range l.Shown {
 		if c.Pinned {
 			n++
@@ -192,13 +192,13 @@ func (l *Layout) Pin(id string, on bool) bool {
 	c := l.Shown[i]
 	c.Pinned = on
 	l.Shown = slices.Delete(l.Shown, i, i+1)
-	l.Shown = slices.Insert(l.Shown, l.pinned(), c)
+	l.Shown = slices.Insert(l.Shown, l.Pinned(), c)
 	return true
 }
 
 // Move puts a column that is not pinned at a place among those that are not.
 func (l *Layout) Move(id string, to int) bool {
-	i, first := l.index(id), l.pinned()
+	i, first := l.index(id), l.Pinned()
 	if i < 0 || l.Shown[i].Pinned {
 		return false
 	}
@@ -279,9 +279,13 @@ func (c Column) base() float32 {
 	return 150
 }
 
-// Span is where a column is drawn: X from the left edge of its half, the
-// pinned or the scrolled one.
-type Span struct{ X, W float32 }
+// Span is where a column is drawn: X from the left edge of its half, the one
+// that is Held in place or the one that scrolls. In a window too narrow for all
+// pinned columns, the last of them scroll.
+type Span struct {
+	X, W float32
+	Held bool
+}
 
 // Spans places the columns in the viewport. What is left of it goes to those
 // without a width of the user's own, in proportion.
@@ -302,17 +306,21 @@ func (t *Table) Spans() []Span {
 	}
 	t.spans = make([]Span, len(t.cols()))
 	t.pinnedW, t.mainW = 0, 0
+	t.pinnedRoom = t.viewW
+	if total > t.viewW && t.lay.Pinned() < len(t.cols()) {
+		t.pinnedRoom = float32(int(t.viewW * 2 / 3))
+	}
 	for i, c := range t.cols() {
 		w := c.base()
 		if !c.Fixed {
 			w *= grow
 		}
 		w = float32(int(w))
-		if c.Pinned {
-			t.spans[i] = Span{t.pinnedW, w}
+		if c.Pinned && (i == 0 || (t.mainW == 0 && t.pinnedW+w <= t.pinnedRoom)) {
+			t.spans[i] = Span{t.pinnedW, w, true}
 			t.pinnedW += w
 		} else {
-			t.spans[i] = Span{t.mainW, w}
+			t.spans[i] = Span{t.mainW, w, false}
 			t.mainW += w
 		}
 	}
@@ -320,22 +328,15 @@ func (t *Table) Spans() []Span {
 	return t.spans
 }
 
-// PinnedWidth is how much of the viewport the pinned columns take. In a window
-// too narrow for them and something else they get at most two thirds.
+// PinnedWidth is how much of the viewport the pinned columns take: at most two
+// thirds, unless there is room for all or nothing else shows.
 func (t *Table) PinnedWidth() float32 {
 	t.Spans()
-	if t.mainW == 0 {
-		return t.pinnedW
-	}
-	return min(t.pinnedW, float32(int(t.viewW*2/3)))
+	return min(t.pinnedW, t.pinnedRoom)
 }
 
 func (t *Table) maxLeft() float32 {
-	pinned := t.pinnedW
-	if t.mainW > 0 {
-		pinned = min(pinned, float32(int(t.viewW*2/3)))
-	}
-	return max(0, t.mainW-(t.viewW-pinned))
+	return max(0, t.mainW-(t.viewW-min(t.pinnedW, t.pinnedRoom)))
 }
 
 // Left is how far the columns that are not pinned are scrolled.
@@ -368,7 +369,7 @@ func (t *Table) Resize(i int, w float32) {
 // RevealColumn scrolls sideways as little as it takes to have column i in view.
 func (t *Table) RevealColumn(i int) {
 	s := t.Spans()[i]
-	if t.cols()[i].Pinned {
+	if s.Held {
 		return
 	}
 	room := t.viewW - t.PinnedWidth()

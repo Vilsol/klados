@@ -327,24 +327,23 @@ func TestColumnPicker(t *testing.T) {
 	kind := &resource.Descriptor{Columns: []resource.Column{{Name: "Name"}, {Name: "Node", Hidden: true}, {Name: "Age"}, {Name: "Namespace"}}}
 	table := list.New(list.Options{Layout: list.Columns(kind, nil), RowHeight: 10})
 	table.MoveColumn("Namespace", 0)
-	var p ColumnPicker
+	p := OpenColumns(table.Layout())
 	rows := func() (out []string) {
-		shown, hidden := p.Rows(table.Layout())
-		for _, c := range shown {
-			out = append(out, c.Title)
-		}
-		for _, c := range hidden {
-			out = append(out, "-"+c.Title)
+		for _, r := range p.Rows(table.Layout()) {
+			out = append(out, map[bool]string{true: "+", false: "-"}[r.Shown]+r.Title)
 		}
 		return out
 	}
-	testza.AssertEqual(t, []string{"Name", "Namespace", "Age", "-Node"}, rows())
+	testza.AssertEqual(t, []string{"+Name", "+Namespace", "+Age", "-Node"}, rows())
+	table.ShowColumn("Namespace", false)
+	table.ShowColumn("Node", true)
+	testza.AssertEqual(t, []string{"+Name", "-Namespace", "+Age", "+Node"}, rows(), "none moves")
 	p.Move(2, 4)
 	p.SetFilter("n ")
 	testza.AssertEqual(t, 0, p.At)
-	testza.AssertEqual(t, []string{"Name", "Namespace", "-Node"}, rows())
+	testza.AssertEqual(t, []string{"+Name", "-Namespace", "+Node"}, rows())
 	p.SetFilter("node")
-	testza.AssertEqual(t, []string{"-Node"}, rows())
+	testza.AssertEqual(t, []string{"+Node"}, rows())
 }
 
 func TestOwners(t *testing.T) {

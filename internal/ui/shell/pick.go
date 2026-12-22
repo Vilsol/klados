@@ -33,6 +33,24 @@ func (c *Cursor) Move(by, rows int) {
 type ColumnPicker struct {
 	Cursor
 	filter string
+	// first are the columns that showed when it was opened. They come first
+	// all the time: no row moves when it is chosen.
+	first []string
+}
+
+// OpenColumns is a picker of the columns of l.
+func OpenColumns(l *list.Layout) *ColumnPicker {
+	p := &ColumnPicker{}
+	for _, c := range l.Shown {
+		p.first = append(p.first, c.ID)
+	}
+	return p
+}
+
+// ColumnRow is a row of the column picker.
+type ColumnRow struct {
+	list.Column
+	Shown bool
 }
 
 func (p *ColumnPicker) Filter() string { return p.filter }
@@ -45,17 +63,26 @@ func (p *ColumnPicker) SetFilter(s string) {
 	}
 }
 
-// Rows are the columns that match, those that show first and in their order.
-func (p *ColumnPicker) Rows(l *list.Layout) (shown, hidden []list.Column) {
-	match := func(cols []list.Column) (out []list.Column) {
+// Rows are the columns that match.
+func (p *ColumnPicker) Rows(l *list.Layout) []ColumnRow {
+	var out []ColumnRow
+	add := func(cols []list.Column, shown bool) {
 		for _, c := range cols {
 			if strings.Contains(strings.ToLower(c.Title), strings.ToLower(p.filter)) {
-				out = append(out, c)
+				out = append(out, ColumnRow{c, shown})
 			}
 		}
-		return out
 	}
-	return match(l.Shown), match(l.Hidden)
+	add(l.Shown, true)
+	add(l.Hidden, false)
+	at := func(r ColumnRow) int {
+		if i := slices.Index(p.first, r.ID); i >= 0 {
+			return i
+		}
+		return len(p.first)
+	}
+	slices.SortStableFunc(out, func(a, b ColumnRow) int { return at(a) - at(b) })
+	return out
 }
 
 // NamespaceRow is a row of the namespace picker.

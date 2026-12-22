@@ -71,6 +71,7 @@ type Table struct {
 
 	spans          []Span
 	pinnedW, mainW float32
+	pinnedRoom     float32
 	viewW, viewH   float32
 	rowH           float64
 	left           float32

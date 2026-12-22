@@ -37,13 +37,19 @@ func (l *List) drawHead(dc *gui.DrawContext, pinned bool) {
 	for i, c := range l.T.Columns() {
 		s := l.T.Spans()[i]
 		x := x0 + s.X
-		if c.Pinned != pinned || x+s.W < 0 || x > dc.Width {
+		if s.Held != pinned || x+s.W < 0 || x > dc.Width {
 			continue
 		}
 		sorted := c.ID == sort.ColumnID
 		style := l.head
 		if sorted || (i == l.headOver && !l.edgeOver) {
 			style.Color = l.c.Fg
+		}
+		if c.ID == l.focusedCol {
+			dc.RoundedRect(x+2, 3, s.W-5, dc.Height-7, 4, l.c.Accent, 1.5)
+		}
+		if l.moving != nil && c.ID == l.moving.id {
+			dc.FilledRect(x, 0, s.W-1, dc.Height-1, l.c.Selected)
 		}
 		room := s.W - 2*padX
 		if sorted {
@@ -77,6 +83,28 @@ func (l *List) drawHead(dc *gui.DrawContext, pinned bool) {
 			line, w = l.c.Accent, 2
 		}
 		dc.FilledRect(look.Snap(dc, x+s.W-w), 6, w, dc.Height-12, line)
+	}
+	l.drawEdge(dc, pinned)
+}
+
+// drawEdge is the edge between the pinned columns and the others, which is
+// over them while they are scrolled, and the line where a moved one would go.
+func (l *List) drawEdge(dc *gui.DrawContext, pinned bool) {
+	if pinned {
+		if dc.Width < l.width {
+			dc.FilledRect(dc.Width-1, 0, 1, dc.Height, l.c.Thumb)
+		}
+		return
+	}
+	if l.T.Left() > 0 && l.firstPinned() {
+		for i := range 8 {
+			dc.FilledRect(float32(i), 0, 1, dc.Height, l.c.Scrim.WithOpacity(0.3*float32(8-i)/8))
+		}
+	}
+	if l.moving != nil {
+		if _, line := l.dropAt(); line >= 0 {
+			dc.FilledRect(look.Snap(dc, max(line-l.T.Left()-1, 0)), 0, 2, dc.Height, l.c.Accent)
+		}
 	}
 }
 
@@ -120,7 +148,7 @@ func (l *List) drawBody(dc *gui.DrawContext, pinned bool) {
 	for i, c := range l.T.Columns() {
 		s := l.T.Spans()[i]
 		x := x0 + s.X
-		if c.Pinned != pinned || x+s.W < 0 || x > dc.Width {
+		if s.Held != pinned || x+s.W < 0 || x > dc.Width {
 			continue
 		}
 		dc.FilledRect(look.Snap(dc, x+s.W-1), 0, 1, dc.Height, l.c.Line)
@@ -130,6 +158,7 @@ func (l *List) drawBody(dc *gui.DrawContext, pinned bool) {
 			}
 		})
 	}
+	l.drawEdge(dc, pinned)
 }
 
 // firstPinned: the first column on the left is a pinned one.
@@ -273,8 +302,8 @@ func (l *List) drawContainers(dc *gui.DrawContext, c *core.Cell, x, y, end, h fl
 
 func (l *List) drawPlaceholders(dc *gui.DrawContext, pinned bool, row int, y float32) {
 	x0 := l.origin(pinned)
-	for i, c := range l.T.Columns() {
-		if s := l.T.Spans()[i]; c.Pinned == pinned && s.W > 3*padX {
+	for i := range l.T.Columns() {
+		if s := l.T.Spans()[i]; s.Held == pinned && s.W > 3*padX {
 			w := (s.W - 2*padX) * (0.4 + float32((row+i)%4)*0.1)
 			dc.FilledRoundedRect(x0+s.X+padX, y+l.T.RowHeight()/2-5, min(w, 240), 10, 4, l.c.Placeholder)
 		}
