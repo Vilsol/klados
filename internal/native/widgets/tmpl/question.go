@@ -1,0 +1,234 @@
+package tmpl
+
+import (
+	"fmt"
+
+	"github.com/go-gui-org/go-gui/gui"
+
+	"github.com/Vilsol/klados/internal/native/look"
+	"github.com/Vilsol/klados/internal/services"
+	"github.com/Vilsol/klados/internal/ui/list"
+	"github.com/Vilsol/klados/internal/ui/panelview"
+)
+
+const (
+	questionWidth = 520
+	// maxChange is the room of a value in a preview.
+	maxChange = 300
+)
+
+// ask puts the question of klados on the screen, or takes an answered one away.
+// While the window has another dialog it waits.
+func (p *Panel) ask() {
+	if p.w == nil || p.actions.Asking() == p.asking {
+		return
+	}
+	p.w.QueueCommand(func(w *gui.Window) {
+		q := p.actions.Asking()
+		if q == p.asking {
+			return
+		}
+		if p.asking != nil {
+			p.asking = nil
+			w.DialogDismiss()
+			w.InvalidateLayout()
+		}
+		if q == nil || w.DialogIsVisible() {
+			return
+		}
+		p.asking = q
+		p.actions.Opened(q)
+		// What cannot be undone never has the keyboard first.
+		focus := p.questionID("yes")
+		if q.PluginTexts.TypeToConfirm != "" {
+			focus = p.questionID("typed")
+		} else if q.Danger {
+			focus = p.questionID("no")
+		}
+		c := look.Current()
+		width, _ := w.WindowSize()
+		no := func(*gui.Window) { p.answer(q, false) }
+		w.Dialog(gui.DialogCfg{
+			DialogType: gui.DialogCustom, A11YCfg: gui.A11YCfg{A11YLabel: q.Title()}, FocusID: focus, CustomView: p.question, OnCancelNo: no,
+			Width: min(questionWidth, float32(width)-24), Padding: gui.PadAll(18), Color: c.Surface, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(8),
+		})
+	})
+}
+
+func (p *Panel) questionID(part string) string { return p.opt.ID + ":question:" + part }
+
+func (p *Panel) answer(q *panelview.Question, yes bool) {
+	p.actions.Answer(q, yes)
+	p.ask()
+}
+
+// question is the content of the dialog: what klados knows, in its own words
+// and first; then, in a box that says so, the words of the plugin.
+func (p *Panel) question(w *gui.Window) gui.View {
+	q, c := p.asking, look.Current()
+	if q == nil {
+		return gui.Row(bare(gui.ContainerCfg{Sizing: gui.FitFit}))
+	}
+	width, height := w.WindowSize()
+	at := Place{Window: w, Colors: c, Width: min(questionWidth, float32(width)-24) - 38, Raised: true, Panel: p}
+	edge := c.Accent
+	if q.Danger {
+		edge = c.Tones[list.Bad].Text
+	}
+	in := at.In(at.Width - 28)
+	facts := []gui.View{in.heading("What klados will do", in.Silent("What klados will do", Ink{Bold: true}, true))}
+	const names = 64
+	for _, f := range q.Facts() {
+		facts = append(facts, gui.Row(bare(gui.ContainerCfg{Content: []gui.View{
+			in.sized(names, in.In(names).Line(f.Name, Ink{Color: c.Muted}, "")), in.sized(in.Width-names, in.In(in.Width-names).Text(f.Text, Ink{})),
+		}})))
+	}
+	middle := []gui.View{at.edged(edge, "What klados will do", facts...)}
+	middle = append(middle, at.changes(p, q)...)
+	texts := []gui.View{in.heading("The plugin says", in.Silent("The plugin says", Ink{Color: c.Muted}, true))}
+	for _, t := range []struct {
+		text string
+		ink  Ink
+	}{{q.PluginTexts.Title, Ink{Size: medium, Bold: true}}, {q.PluginTexts.Body, Ink{Size: medium}}} {
+		if t.text != "" {
+			texts = append(texts, in.Text(panelview.Head(t.text, maxText), t.ink))
+		}
+	}
+	if label := or(q.PluginTexts.ConfirmLabel, q.PluginTexts.Label); label != "" {
+		texts = append(texts, in.Text("It calls this “"+panelview.Plain(label)+"”.", Ink{Color: c.Muted}))
+	}
+	middle = append(middle, at.edged(c.Border, "The plugin says", texts...))
+	if want := q.PluginTexts.TypeToConfirm; want != "" {
+		says := "Type " + panelview.Plain(want) + " to confirm"
+		middle = append(middle, at.column(4, at.Text(says, Ink{}), at.typed(p.questionID("typed"), says, q, func() { p.answer(q, true) })))
+	}
+	if q.Problem != "" {
+		middle = append(middle, at.live(p.questionID("problem"), q.Problem, c.Tones[list.Bad].Text))
+	}
+	button := func(id, label string, primary bool, off string, do func()) gui.View {
+		press := Press{ID: p.questionID(id), Role: gui.AccessRoleButton, Says: label, Border: c.Border, Hot: c.Hover, Radius: 4, Padding: gui.NewPadding(6, 12, 6, 12), Off: off != "", Tells: off, Do: func(*gui.Window) { do() }}
+		ink := Ink{Size: medium}
+		switch {
+		case off != "":
+			ink.Color, press.Hot = c.Muted, gui.Color{}
+		case primary && q.Danger:
+			ink.Color, press.Color, press.Border, press.Hot = look.White, look.Danger, look.Danger, look.DangerHot
+		case primary:
+			ink.Color, press.Color, press.Border, press.Hot = look.White, c.Fill, c.Fill, c.FillHot
+		}
+		return press.View(at, at.Silent(label, ink, false))
+	}
+	off := ""
+	if !q.Ready() {
+		off = "What is asked for has to be typed first"
+	}
+	return at.column(12,
+		at.heading(q.Title(), at.Silent(q.Title(), Ink{Size: 16, Bold: true}, true)),
+		at.group(gui.ContainerCfg{ID: p.questionID("body"), Spacing: gui.SpacingPx(12), MaxHeight: max(float32(height)-190, 90), Scrollable: true}, middle...),
+		gui.Row(bare(gui.ContainerCfg{Spacing: gui.SpacingPx(8), HAlign: gui.HAlignRight, Content: []gui.View{
+			button("no", "Cancel", false, "", func() { p.answer(q, false) }), button("yes", q.Verb(), true, off, func() { p.answer(q, true) }),
+		}})))
+}
+
+// edged is a box with a thick line before it.
+func (at Place) edged(edge gui.Color, says string, content ...gui.View) gui.View {
+	return gui.Row(bare(gui.ContainerCfg{
+		Color: at.Colors.Bg, Radius: gui.RadiusPx(4), Clip: true, A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: []gui.View{
+			gui.Row(bare(gui.ContainerCfg{Sizing: gui.FixedFill, Width: 4, Color: edge})),
+			gui.Column(bare(gui.ContainerCfg{Sizing: gui.FixedFit, Width: at.Width - 4, Padding: gui.NewPadding(8, 12, 8, 12), Spacing: gui.SpacingPx(3), Content: content})),
+		},
+	}))
+}
+
+// live is a text that a screen reader says when it comes or changes.
+func (at Place) live(id, text string, color gui.Color) gui.View {
+	return at.group(gui.ContainerCfg{ID: id, A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: text}}, at.Silent(text, Ink{Color: color}, true))
+}
+
+func (at Place) typed(id, says string, q *panelview.Question, enter func()) gui.View {
+	c := at.Colors
+	return gui.Input(gui.InputCfg{
+		ID: id, Text: q.Typed, Sizing: gui.FillFit, A11YCfg: gui.A11YCfg{A11YLabel: says}, TextStyle: at.style(Ink{Size: medium, Mono: true}),
+		Padding: gui.NewPadding(6, 10, 6, 10), Radius: gui.RadiusPx(4), SizeBorder: gui.BorderPx(1),
+		Colors: gui.ColorSet{Base: c.Bg, Hover: c.Bg, Focus: c.Bg, Click: c.Bg, Border: c.Border, BorderFocus: c.Accent},
+		OnTextChanged: func(text string, ctx gui.EventCtx) {
+			q.Typed = text
+			ctx.Window.InvalidateLayout()
+		},
+		OnEnter: func(ctx gui.EventCtx) {
+			ctx.Consume()
+			if q.Ready() {
+				enter()
+			}
+		},
+	})
+}
+
+// changes is the preview: what the cluster says that would change.
+func (at Place) changes(p *Panel, q *panelview.Question) []gui.View {
+	c := at.Colors
+	id := p.questionID("changes")
+	again := func(label string) gui.View {
+		return at.fit(0, Press{ID: p.questionID("preview"), Role: gui.AccessRoleButton, Says: label, Border: c.Border, Hot: c.Hover, Radius: 4, Padding: gui.NewPadding(4, 8, 4, 8), Do: func(*gui.Window) { p.actions.Preview(q) }}.
+			View(at, at.Silent(label, Ink{}, false)))
+	}
+	v := q.Changes
+	switch {
+	case q.ActionConfirmation.Preview == "":
+		return nil
+	case q.Asking:
+		return []gui.View{at.live(id, "Asking the cluster what would change…", c.Muted)}
+	case v == nil && q.NoPreview != "":
+		return []gui.View{at.live(id, "No preview: "+q.NoPreview, c.Muted), again("Ask again")}
+	case v == nil:
+		return []gui.View{again("Show what would change")}
+	}
+	says, ink := "The cluster checked this. What changes:", c.Muted
+	switch none := len(v.Changes) == 0 && v.Object == ""; {
+	case v.Outcome == services.PreviewRefused:
+		says, ink = "The cluster would refuse this: "+panelview.Plain(v.Why), c.Tones[list.Bad].Text
+	case v.Outcome != services.PreviewChecked && none:
+		says = "The cluster did not check this (" + panelview.Plain(v.Why) + "); klados finds nothing that changes."
+	case v.Outcome != services.PreviewChecked:
+		says = "The cluster did not check this (" + panelview.Plain(v.Why) + "). What klados works out that changes:"
+	case none:
+		says = "The cluster checked this: it changes nothing."
+	case v.Object != "":
+		says = "The cluster checked this. The new object:"
+	}
+	out := []gui.View{at.live(id, says, ink)}
+	if v.Object != "" {
+		in := at.In(at.Width - 18)
+		text := v.Object
+		if v.Cut {
+			text += "\n…"
+		}
+		out = append(out, gui.Column(gui.ContainerCfg{ID: id + ":object", Sizing: gui.FillFit, MaxHeight: 240, Scrollable: true, Focusable: true, Color: c.Bg, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4), Padding: gui.PadAll(8),
+			A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: "The new object"}, Content: []gui.View{in.Text(text, Ink{Mono: true})}}))
+	}
+	if len(v.Changes) > 0 {
+		in := at.In(at.Width - 18)
+		lines := make([]gui.View, 0, 2*len(v.Changes)+1)
+		for _, ch := range v.Changes {
+			value := func(sign, json string) gui.View {
+				if ch.Hidden {
+					json = "(hidden)"
+				}
+				return in.Text(sign+" "+panelview.Head(panelview.Plain(json), maxChange), Ink{Mono: true})
+			}
+			lines = append(lines, in.Text(panelview.Plain(ch.Path), Ink{Color: c.Muted, Mono: true}))
+			if ch.Op != "add" {
+				lines = append(lines, value("−", ch.Before))
+			}
+			if ch.Op != "remove" {
+				lines = append(lines, value("+", ch.After))
+			}
+		}
+		if v.More > 0 {
+			lines = append(lines, in.Text(fmt.Sprintf("%s more changes", list.Count(v.More)), Ink{Color: c.Muted}))
+		}
+		out = append(out, gui.Column(gui.ContainerCfg{ID: id + ":list", Sizing: gui.FillFit, MaxHeight: 240, Scrollable: true, Focusable: true, Color: c.Bg, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4), Padding: gui.PadAll(8), Spacing: gui.SpacingPx(2),
+			A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: "Changes"}, Content: lines}))
+	}
+	return out
+}

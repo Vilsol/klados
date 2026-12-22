@@ -305,16 +305,29 @@ type Fact struct{ Name, Text string }
 
 // Facts are klados' own words about it, all of which have to be shown.
 func (q *Question) Facts() []Fact {
-	var object string
-	if t := q.Target; t != nil {
-		// The words of klados are not to be moved about by what a name holds.
-		object = strings.TrimSpace(kindOfRef(t.Kind, t.GVR) + " " + strings.TrimPrefix(Plain(t.Namespace)+"/"+Plain(t.Name), "/"))
-	}
-	if n := q.Effect.Count; n > 1 {
-		object = fmt.Sprintf("%d objects", n)
-	}
-	out := []Fact{{"Change", Plain(q.Effect.Text)}, {"Object", object}, {"Cluster", Plain(q.Cluster)}, {"Plugin", Plain(q.Plugin)}}
+	out := []Fact{{"Change", Plain(q.Effect.Text)}, {"Object", q.object()}, {"Cluster", Plain(q.Cluster)}, {"Plugin", Plain(q.Plugin)}}
 	return slices.DeleteFunc(out, func(f Fact) bool { return f.Text == "" })
+}
+
+// object is what it happens to, "" if klados does not know.
+func (q *Question) object() string {
+	if n := q.Effect.Count; n > 1 {
+		return fmt.Sprintf("%d objects", n)
+	}
+	t := q.Target
+	if t == nil {
+		return ""
+	}
+	// The words of klados are not to be moved about by what a name holds.
+	return strings.TrimSpace(kindOfRef(t.Kind, t.GVR) + " " + strings.TrimPrefix(Plain(t.Namespace)+"/"+Plain(t.Name), "/"))
+}
+
+// Title is the question in klados' words.
+func (q *Question) Title() string {
+	if object := q.object(); object != "" && q.Verb() != "Run" {
+		return q.Verb() + " " + object + "?"
+	}
+	return "Let the plugin " + Plain(q.Plugin) + " do this?"
 }
 
 func kindOfRef(kind, gvr string) string {

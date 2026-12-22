@@ -134,8 +134,7 @@ var controls = []string{"ref", "link", "chips", "labels", "secret"}
 func (at Place) body(id string, v *panelview.Value, name, more string) gui.View {
 	k := at.Ink
 	k.Color = at.tint(v.Tone, k.Color)
-	run := at.Handlers().Action
-	if v.OnClick != nil && run != nil && !slices.Contains(controls, v.Type) {
+	if v.OnClick != nil && at.Panel.actions.Can(v.OnClick) && !slices.Contains(controls, v.Type) {
 		says, extra := at.says(v)
 		if extra != "" && more == "" {
 			more = extra
@@ -149,22 +148,10 @@ func (at Place) body(id string, v *panelview.Value, name, more string) gui.View 
 	return at.Tip(id+":more", v.Tooltip, at.stop(id+":more", true, gui.ContainerCfg{}, view))
 }
 
-// whyOff says why an action cannot be run, "" if it can.
-func whyOff(a *model.Action) string {
-	switch {
-	case a.Kind == model.ActionKindExternal && (!panelview.Or(a.Safe, true) || !panelview.WebURL(panelview.Or(a.Url, ""))):
-		return "Not a web address: " + panelview.Plain(panelview.Or(a.Url, ""))
-	case panelview.Or(a.Disabled, false):
-		return or(panelview.Plain(panelview.Or(a.DisabledReason, "")), "Not available now")
-	case panelview.Or(a.State, "") == panelview.Failed, panelview.Or(a.State, "") == panelview.Unavailable:
-		return or(panelview.Plain(string(panelview.Or(a.Error, ""))), "Not available now")
-	}
-	return ""
-}
-
 // action is a link that runs an action, or says why it does not.
 func (at Place) action(id string, a *model.Action, says, more string, content ...gui.View) gui.View {
-	off := whyOff(a)
+	run := at.Panel.actions
+	off := run.Off(a)
 	if off != "" {
 		more = off
 	} else if more == "" {
@@ -172,8 +159,7 @@ func (at Place) action(id string, a *model.Action, says, more string, content ..
 			more = panelview.Plain(a.Label)
 		}
 	}
-	run := at.Handlers().Action
-	return Press{ID: id, Role: gui.AccessRoleLink, Says: says, More: more, Off: off != "", Do: func(w *gui.Window) { run(w, a) }}.View(at, content...)
+	return Press{ID: id, Role: gui.AccessRoleLink, Says: says, More: more, Off: off != "", Do: func(*gui.Window) { run.Run(a) }}.View(at, content...)
 }
 
 // says is a value in words, for the name of a link around it, with what its
@@ -426,8 +412,11 @@ func (at Place) time(d *model.ValueTime, more string, k Ink) gui.View {
 		text = relative + " (" + panelview.Absolute(*d.At) + ")"
 	case model.ValueTimeFormatRelative:
 		var until time.Time
-		text, until = panelview.Relative(*d.At, at.Now(), false)
+		text, until = panelview.Relative(*d.At, at.Now(), at.Short)
 		at.Until(until)
+		if at.Short && !k.Color.IsSet() {
+			k.Color = at.Colors.Muted
+		}
 	}
 	style := at.style(k)
 	return gui.Text(gui.TextCfg{

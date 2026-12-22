@@ -37,7 +37,9 @@ type Rows struct {
 	// Names of the rows, and of the columns, each unique.
 	Names, Columns []string
 	// Sortable says of each column whether any row has something to sort by.
-	Sortable  []bool
+	Sortable []bool
+	// Asks: the host can be asked for the blocks of a row that has none yet.
+	Asks      bool
 	at        map[string]int
 	positions bool
 }
@@ -322,14 +324,25 @@ func (s *TableState) Unselect() { clear(s.selected) }
 // CanOpen says whether a row has blocks to show under it.
 func (r *Rows) CanOpen(row int) bool {
 	d := &r.Table.Rows[row]
-	return Or(d.Expandable, false) && d.Expanded != nil
+	return Or(d.Expandable, false) && (r.Asks || d.Expanded != nil)
 }
 
-// Open says whether they are shown: from the start, as the host makes only
-// those of open rows.
+// Open says whether they are shown: from the start if they are there, as the
+// host makes only those of open rows.
 func (s *TableState) Open(r *Rows, row int) bool {
 	open, ok := s.open[r.Names[row]]
-	return r.CanOpen(row) && (open || !ok)
+	return r.CanOpen(row) && (open || !ok && r.Table.Rows[row].Expanded != nil)
+}
+
+// Wanted are the keys of the open rows, and whether one of them lacks its
+// blocks.
+func (s *TableState) Wanted(r *Rows) (keys []string, lacks bool) {
+	for i := range r.Names {
+		if s.Open(r, i) {
+			keys, lacks = append(keys, string(r.Table.Rows[i].K)), lacks || r.Table.Rows[i].Expanded == nil
+		}
+	}
+	return keys, lacks
 }
 
 // SetOpen shows or hides them.

@@ -54,11 +54,15 @@ type Handlers struct {
 	Copy     func(w *gui.Window, text string)
 	// Filter shows the list of a kind with a label.
 	Filter func(w *gui.Window, gvr, key, value string)
-	// Action runs the onClick of a value, a card or a tile.
+	// Action does what a window does by itself: open, navigate, external,
+	// dialog, openPanel. Everything else is the Host's.
 	Action func(*gui.Window, *model.Action)
 	// SelectTab says that the user chose a tab the model has no blocks for: the
 	// host evaluates only the chosen one.
 	SelectTab func(k, id string)
+	// OpenRows says which rows of a table are open, by their k, when one lacks
+	// its blocks or was closed: the host evaluates only those of open rows.
+	OpenRows func(k string, rows []string)
 	// Reveal reads a value of a Secret, in base64, and gives it to done on the
 	// UI goroutine.
 	Reveal func(secret *model.ValueSecret, done func(b64 string, err error))
@@ -74,6 +78,10 @@ type Options struct {
 	// Plugin is named where one of its blocks fails.
 	Plugin   string
 	Handlers Handlers
+	// Host runs the actions; without one those that need klados are not drawn.
+	Host panelview.ActionHost
+	// Tell shows news about them, wherever the user is by then (Toasts.Tell).
+	Tell func(*gui.Window, panelview.Toast)
 	// Memory is where the user's choices are kept; the zero one keeps them for
 	// as long as the panel.
 	Memory panelview.Memory
@@ -99,6 +107,15 @@ type Panel struct {
 	secrets map[string]*secret
 	asked   map[string]string // the tab that was asked for, by block
 	tip     tip
+	// What a panel keeps until it closes: its actions, what the user did to its
+	// tables, the open menu, the question on the screen, and where the keyboard
+	// can stop.
+	actions *panelview.Actions
+	tables  map[string]*panelview.TableState
+	menu    string
+	asking  *panelview.Question
+	stops   map[string]kept
+	w       *gui.Window
 
 	// Made counts what was worked out and not only drawn again, for tests.
 	Made int
@@ -121,10 +138,32 @@ func New(ctx context.Context, opt Options) *Panel {
 	if opt.Memory == (panelview.Memory{}) {
 		opt.Memory = panelview.NewSession().Memory(panelview.Scope{})
 	}
-	return &Panel{
+	p := &Panel{
 		ctx: ctx, opt: opt, used: map[string]int{}, memo: map[memoKey]*memoized{},
-		secrets: map[string]*secret{}, asked: map[string]string{},
+		secrets: map[string]*secret{}, asked: map[string]string{}, tables: map[string]*panelview.TableState{}, stops: map[string]kept{},
 	}
+	p.actions = panelview.NewActions(p.window())
+	return p
+}
+
+// window is what the actions of the panel need of its window.
+func (p *Panel) window() panelview.Window {
+	out := panelview.Window{
+		Host: p.opt.Host, Copy: func(text string) { p.opt.Handlers.copy(p.w, text) }, Changed: func() { p.w.InvalidateLayout() },
+		Tell: func(t panelview.Toast) {
+			if p.opt.Tell != nil {
+				p.opt.Tell(p.w, t)
+			}
+		},
+		After: func(d time.Duration, fn func()) (stop func()) {
+			t := time.AfterFunc(d, func() { p.w.QueueCommand(func(*gui.Window) { fn() }) })
+			return func() { t.Stop() }
+		},
+	}
+	if do := p.opt.Handlers.Action; do != nil {
+		out.Do = func(a *model.Action) { do(p.w, a) }
+	}
+	return out
 }
 
 // Set shows a model, the JSON that the host evaluated. What it has in common
@@ -135,6 +174,7 @@ func (p *Panel) Set(w *gui.Window, data []byte) error {
 	if err != nil {
 		return err
 	}
+	p.w = w
 	if m = panelview.Share(p.model, m); m != p.model {
 		p.model = m
 		w.InvalidateLayout()
@@ -142,10 +182,13 @@ func (p *Panel) Set(w *gui.Window, data []byte) error {
 	return nil
 }
 
-// Close ends the panel's timers, and forgets the Secrets it shows.
+// Close ends the panel's timers, forgets the Secrets it shows, and says no to
+// its questions. An action that runs goes on, and its news still comes.
 func (p *Panel) Close() {
 	p.closed = true
 	clear(p.secrets)
+	p.actions.Close()
+	p.ask()
 	if p.timer != nil {
 		p.timer.Stop()
 	}
@@ -153,8 +196,9 @@ func (p *Panel) Close() {
 
 // View is the panel, as high as it has to be.
 func (p *Panel) View(w *gui.Window) gui.View {
-	p.now, p.wake = p.opt.Now(), time.Time{}
+	p.w, p.now, p.wake = w, p.opt.Now(), time.Time{}
 	clear(p.used)
+	p.settleMenu(w)
 	width := p.Width
 	if width == 0 {
 		width = p.width
@@ -164,6 +208,7 @@ func (p *Panel) View(w *gui.Window) gui.View {
 	p.tip.start(w)
 	content := at.panel()
 	p.forget()
+	p.ask()
 	p.setTimer(w)
 	return contained{p, gui.Column(gui.ContainerCfg{
 		Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(16), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Content: content,
@@ -258,6 +303,11 @@ func (p *Panel) forget() {
 			delete(p.memo, key)
 		}
 	}
+	for id, s := range p.stops {
+		if s.frame != p.frame {
+			delete(p.stops, id)
+		}
+	}
 	for id, s := range p.secrets {
 		if s.frame != p.frame {
 			delete(p.secrets, id)
@@ -298,7 +348,8 @@ type Draw func(Place, *panelview.Block) gui.View
 var drawn = map[string]Draw{}
 
 // Register makes draw the way to draw blocks of a type, or "codeSource": code
-// that names an object to read and has no text of its own. Call it from init.
+// that names an object to read and has no text of its own; or "viewTable": a
+// table over a view. Call it from init.
 func Register(kind string, draw Draw) { drawn[kind] = draw }
 
 // Missing are the types of the vocabulary that this renderer has no way to draw,
@@ -328,7 +379,9 @@ type Place struct {
 	// Top: in no section or card.
 	Top bool
 	// Ink of the values.
-	Ink   Ink
+	Ink Ink
+	// Short: times are, as in the cells of a table.
+	Short bool
 	Panel *Panel
 	// notes takes what a repeat says below its items, where those are cells.
 	notes *[]gui.View
@@ -428,10 +481,18 @@ func (at Place) Block(b *panelview.Block) (view gui.View) {
 }
 
 // kindOf is the type that a block is registered as: code that names an object
-// to read is another thing than code with a text.
+// to read is another thing than code with a text, and a table over a view than
+// one with its rows in the model.
 func kindOf(b *panelview.Block) string {
-	if code, ok := b.V.(*model.BlockCode); ok && code.Source != nil {
-		return "codeSource"
+	switch d := b.V.(type) {
+	case *model.BlockCode:
+		if d.Source != nil {
+			return "codeSource"
+		}
+	case *model.BlockTable:
+		if panelview.Or(d.Source, "") == model.BlockTableSourceView {
+			return "viewTable"
+		}
 	}
 	return b.Type
 }

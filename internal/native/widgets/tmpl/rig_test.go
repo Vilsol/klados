@@ -18,6 +18,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/plugin/ui/model"
+	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/testenv"
 )
 
@@ -99,21 +100,51 @@ type rig struct {
 	clipboard string
 	done      []string // what the handlers were asked for
 	reveal    func(b64 string, err error)
+	klados    klados
+	toasts    Toasts
+}
+
+// klados answers the actions of a panel when the test says so.
+type klados struct {
+	off            string
+	runs, previews []services.ActionRequest
+	answers, shows []func(services.ActionResult, error)
+}
+
+func (k *klados) Shown() (services.ActionRequest, bool) {
+	return services.ActionRequest{Plugin: "example", Revision: 7}, true
+}
+func (k *klados) Off() string { return k.off }
+func (k *klados) Run(req services.ActionRequest, done func(services.ActionResult, error)) {
+	k.runs, k.answers = append(k.runs, req), append(k.answers, done)
+}
+func (k *klados) Preview(req services.ActionRequest, done func(services.ActionResult, error)) {
+	k.previews, k.shows = append(k.previews, req), append(k.shows, done)
+}
+
+// answer is klados' to the last click.
+func (r *rig) answer(res services.ActionResult) {
+	r.Helper()
+	testza.AssertTrue(r, len(r.klados.answers) > 0, "nothing was asked")
+	r.klados.answers[len(r.klados.answers)-1](res, nil)
+	r.frames(3)
 }
 
 func newRig(t testing.TB, width, height int, data string) *rig {
 	t.Helper()
 	r := &rig{TB: t, desk: &desk{}, now: noon}
 	did := func(what string) { r.done = append(r.done, what) }
+	r.toasts.Now = func() time.Time { return r.now }
 	r.p = New(context.Background(), Options{
-		ID: "panel", Plugin: "example", Now: func() time.Time { return r.now },
+		ID: "panel", Plugin: "example", Host: &r.klados, Tell: r.toasts.Tell, Now: func() time.Time { return r.now },
 		Handlers: Handlers{
 			Open:      func(_ *gui.Window, ref *model.Ref) { did("open " + ref.Name) },
 			External:  func(_ *gui.Window, url string) { did("external " + url) },
 			Copy:      func(_ *gui.Window, text string) { did("copy " + text) },
 			Filter:    func(_ *gui.Window, gvr, key, value string) { did("filter " + gvr + " " + key + "=" + value) },
-			Action:    func(_ *gui.Window, a *model.Action) { did("action " + a.Label) },
+			Action:    func(_ *gui.Window, a *model.Action) { did(string(a.Kind) + " " + a.Label) },
 			SelectTab: func(k, id string) { did("tab " + k + " " + id) },
+			OpenRows:  func(k string, rows []string) { did("rows " + k + " " + strings.Join(rows, " ")) },
 			Reveal:    func(_ *model.ValueSecret, done func(string, error)) { r.reveal = done },
 		},
 	})
@@ -128,7 +159,7 @@ func newRig(t testing.TB, width, height int, data string) *rig {
 		r.p.Width = float32(full) - 32
 		return gui.Column(gui.ContainerCfg{
 			ID: "page", Sizing: gui.FillFill, Scrollable: true, ScrollMode: gui.ScrollVerticalOnly, Color: look.Current().Bg,
-			Padding: gui.PadAll(16), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Content: []gui.View{r.p.View(w)},
+			Padding: gui.PadAll(16), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Content: append([]gui.View{r.p.View(w)}, r.toasts.Views(w)...),
 		})
 	})
 	if r.w.SetTextMeasurer(metrics{}); os.Getenv("NATIVE_SCREENSHOTS") != "" {
