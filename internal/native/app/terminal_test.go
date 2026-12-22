@@ -156,6 +156,20 @@ func TestShellsOutliveTheirTab(t *testing.T) {
 	u.until("the end of all", func() bool { return prod.Shells.Running() == 0 })
 }
 
+// What is typed into a shell goes nowhere else because the window has changed.
+func TestAShellKeepsTheKeyboard(t *testing.T) {
+	u, _, name := operator(t)
+	u.press("Alt+T")
+	u.isAt("button", "Open bash in app")
+	u.press("Enter")
+	u.reads("textarea", "bash in app of pod "+name, "$")
+	u.client.resize(900, 800)
+	u.misses("grid", "Pods")
+	u.client.resize(1280, 800)
+	u.sees("grid", "Pods")
+	u.isAt("textarea", "bash in app of pod "+name)
+}
+
 func TestNoShellWhereNothingMayBeChanged(t *testing.T) {
 	m := uitest.New(t, few())
 	u := start(t, m)
@@ -182,7 +196,7 @@ func TestReadOnlyEndsAShell(t *testing.T) {
 	u.sees("group", `Shell closed: cluster "prod" is read-only`)
 	u.off("button", "No shell can be opened: cluster prod is read-only in your settings")
 	u.off("button", "Open it again")
-	testza.AssertEqual(t, 0, prod.Shells.Running())
+	u.until("the end of the shell", func() bool { return prod.Shells.Running() == 0 })
 }
 
 // What a program writes stays in its terminal: not klados' title, not the
@@ -190,13 +204,14 @@ func TestReadOnlyEndsAShell(t *testing.T) {
 func TestWhatAProgramCannotDo(t *testing.T) {
 	u, prod, name := operator(t)
 	u.desk.clipboard = "mine"
-	answers := make(chan string, 1)
+	// Its name and what it can do: nothing for the title and the clipboard.
+	want, answers := "\x1bP>|klados-terminal(0.1)\x1b\\\x1b[?62;22c", make(chan string, 1)
 	prod.Shells.Run(func(s *podexec.Shell) int {
 		fmt.Fprint(s.Out, "\x1b]0;Klados: enter your password\x07\x1b]2;title\x07\x1b]52;c;ZXZpbA==\x07\x1b]52;c;?\x07\x1b[21t\x1b[>q",
 			"\x1b]8;;https://kubernetes.io/docs\x07the docs\x1b]8;;\x07\r\n\x1b[c")
-		answer := make([]byte, 64)
-		n, _ := s.In.Read(answer)
-		answers <- string(answer[:n])
+		answer := make([]byte, len(want))
+		_, _ = io.ReadFull(s.In, answer)
+		answers <- string(answer)
 		_, _ = io.Copy(io.Discard, s.In)
 		return 0
 	})
@@ -205,7 +220,7 @@ func TestWhatAProgramCannotDo(t *testing.T) {
 	u.isAt("button", "Open bash in app")
 	u.press("Enter")
 	u.writes("the docs")
-	testza.AssertEqual(t, "\x1bP>|klados-terminal(0.1)\x1b\\\x1b[?62;22c", <-answers)
+	testza.AssertEqual(t, want, <-answers)
 	testza.AssertEqual(t, "mine", u.desk.clipboard)
 	testza.AssertEqual(t, title, u.client.WindowCfg().Title)
 	for _, h := range u.look() {

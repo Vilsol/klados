@@ -204,7 +204,7 @@ func (t *Tab) View(w *gui.Window) gui.View {
 	})
 }
 
-// choice is where a shell is opened: its container and its name.
+// choice is what is opened: a shell in a container.
 func (t *Tab) choice(w *gui.Window, c *look.Colors) gui.View {
 	all, label := t.Model.Containers(), "No container"
 	items := make([]gui.MenuItemCfg, len(all))
@@ -213,15 +213,16 @@ func (t *Tab) choice(w *gui.Window, c *look.Colors) gui.View {
 			label = k.Label()
 		}
 	}
-	content := []gui.View{t.menu.View(w, c, look.Button{
-		ID: t.id("container"), Label: look.Cut(w, label, 12, false, 160) + "  ▾", Says: "Container: " + label, Disabled: len(all) < 2,
-	}, items, func(_ *gui.Window, name string) { t.Model.Choose(name) })}
+	var content []gui.View
 	for _, name := range model.Names {
 		content = append(content, look.Button{ID: t.id("shell-" + name), Label: name, Says: "Shell: " + name, On: name == t.Model.Name, Do: func(*gui.Window) {
 			t.Model.Name = name
 		}}.View(c))
 	}
-	content = append(content, look.Gap())
+	// Last, because it gets its width only once the pod is known.
+	content = append(content, look.Small("in", c.Muted), t.menu.View(w, c, look.Button{
+		ID: t.id("container"), Label: look.Cut(w, label, 12, false, 160) + "  ▾", Says: "Container: " + label, Disabled: len(all) < 2,
+	}, items, func(_ *gui.Window, name string) { t.Model.Choose(name) }), look.Gap())
 	if t.Model.Shown() != nil {
 		says := "Open another shell: " + t.next()
 		if why := t.s.opt.Refused(); why != "" {
