@@ -196,6 +196,8 @@ const (
 	MaxLookups = 32
 	// MaxLookupAll bounds the objects of one lookupAll (its max).
 	MaxLookupAll = 500
+	// MaxFnArgs bounds the arguments of a data function, as JSON.
+	MaxFnArgs = 64 << 10
 )
 
 // ObjectRef names one object of one context (an id, never a name).
@@ -227,6 +229,10 @@ type SourceRequest struct {
 	// an empty name reads nothing; data.<name> is null.
 	Lookup ObjectRef
 	List   ListQuery
+	// Fn is the data function, Args its arguments: a JSON object with sorted
+	// keys.
+	Fn   string
+	Args json.RawMessage
 	// ReadsObject: the arguments read the panel's object, so a change of the
 	// object may change Key.
 	ReadsObject bool
@@ -235,7 +241,7 @@ type SourceRequest struct {
 }
 
 // Identity is Key for what the request reads now: the object of a lookup, the
-// query of a lookupAll.
+// query of a lookupAll, the function and its arguments.
 func (r SourceRequest) Identity() string {
 	switch r.Kind {
 	case "lookup":
@@ -243,12 +249,14 @@ func (r SourceRequest) Identity() string {
 	case "lookupAll":
 		q := r.List
 		return fmt.Sprintf("lookupAll|%s|%s|%s|%s|%s|%d", q.Context, q.GVR, q.Namespace, q.OwnerUID, q.LabelSelector, q.Max)
+	case "fn":
+		return "fn|" + r.Fn + "|" + string(r.Args)
 	}
 	return ""
 }
 
 // Sources evaluates the arguments of t's data sources for b: their when,
-// and a lookup's namespace and name or a lookupAll's scope. It reads b's
+// a lookup's namespace and name, a lookupAll's scope, a function's args. It reads b's
 // object, host and params only, and adds what it costs to b.Spent.
 func Sources(ctx context.Context, t *Template, b *Bindings) []SourceRequest {
 	if b == nil {
@@ -324,11 +332,48 @@ func Sources(ctx context.Context, t *Template, b *Bindings) []SourceRequest {
 			}
 			req.List = q
 			req.Key = req.Identity()
+		case "fn":
+			req.Fn = src.litString("fn")
+			ev.fnArgs(&req, src.child("args"), s)
+			req.Key = req.Identity()
 		}
 		out = append(out, req)
 	}
 	b.Spent = ev.cost
 	return out
+}
+
+// fnArgs evaluates the arguments of a data function.
+func (ev *ev) fnArgs(req *SourceRequest, args *pnode, s *bind) {
+	vals := map[string]any{}
+	for _, k := range args.keys() {
+		f := args.f[k]
+		if f.expr == nil {
+			vals[k] = normalise(f.raw)
+			continue
+		}
+		req.ReadsObject = req.ReadsObject || readsObject(f.expr)
+		r := ev.eval(f.expr, s)
+		if !r.ok() {
+			req.Failed = failedResult(r)
+			return
+		}
+		v, err := exactJSON(r.v)
+		if err != nil {
+			req.Failed = &DataResult{State: DataError, Error: fmt.Sprintf("%s:%d:%d: args.%s: %v", ev.t.File, f.expr.Line, f.expr.Col, k, err)}
+			return
+		}
+		vals[k] = v
+	}
+	b, err := json.Marshal(vals)
+	if err == nil && len(b) > MaxFnArgs {
+		err = fmt.Errorf("the arguments are larger than %d KiB", MaxFnArgs>>10)
+	}
+	if err != nil {
+		req.Failed = &DataResult{State: DataError, Error: err.Error()}
+		return
+	}
+	req.Args = b
 }
 
 // sourceScope is what the arguments of data sources and views read: the
@@ -474,7 +519,7 @@ func ManifestPermissions(m *types.ManifestV1Json) Permissions {
 // are stripped as the cache strips objects: no managedFields, no
 // last-applied annotation, no Secret values. Other kinds of source are
 // left out: the evaluator binds const sources itself, and fn and metric
-// results come from their own caches (T17, T25).
+// results come from their own caches (plugin.DataFunctions, T25).
 func ResolveSources(ctx context.Context, reqs []SourceRequest, r Resolver, perms Permissions) map[string]DataResult {
 	out := map[string]DataResult{}
 	byKey := map[string]DataResult{}

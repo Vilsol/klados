@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Vilsol/slox"
@@ -94,7 +95,7 @@ var (
 	// stays degraded until it is reloaded.
 	ErrDegraded = errors.New("plugin is degraded")
 	ErrClosed   = errors.New("plugin is closed")
-	errTooLarge = errors.New("result exceeds the size limit")
+	ErrTooLarge = errors.New("result exceeds the size limit")
 )
 
 type runtimeState uint8
@@ -127,7 +128,7 @@ type WasmRuntime struct {
 	mod    api.Module
 	hapi   *hostAPI
 
-	alloc, free, enrich, onEvent, command, destroy api.Function
+	alloc, free, enrich, onEvent, command, data, action, destroy api.Function
 
 	calls  chan *syncCall
 	wake   chan struct{}
@@ -155,14 +156,26 @@ type eventPayload struct {
 	// so Data need not be read for it.
 	Context string
 	// Command is the cluster of the command that started the watch, if one
-	// did; ReadOnly, that the command may change nothing.
-	Command  string
-	ReadOnly bool
+	// did; ReadOnly is why the handler may change nothing.
+	Command, ReadOnly string
 }
 
 type syncCall struct {
 	fn   func() error
 	done chan error
+	// taken by the executor, which makes it, or by its caller, who gave up.
+	taken atomic.Bool
+}
+
+// notRun is the failure of a call that was not made, and will not be.
+type notRun struct{ error }
+
+func (e notRun) Unwrap() error { return e.error }
+
+// NotRun tells whether err means that the guest was never called.
+func NotRun(err error) bool {
+	_, ok := errors.AsType[notRun](err)
+	return ok
 }
 
 // NewWasmRuntime compiles and initialises a plugin module and starts its
@@ -279,6 +292,8 @@ func newWasmRuntime(ctx context.Context, wasmBytes []byte, pluginName string, pe
 	r.enrich = mod.ExportedFunction("plugin_enrich")
 	r.onEvent = mod.ExportedFunction("plugin_on_event")
 	r.command = mod.ExportedFunction("plugin_command")
+	r.data = mod.ExportedFunction("plugin_data")
+	r.action = mod.ExportedFunction("plugin_action")
 	r.destroy = mod.ExportedFunction("plugin_destroy")
 	if r.alloc == nil || r.free == nil {
 		return fail(fmt.Errorf("plugin %s does not export plugin_alloc and plugin_free", pluginName))
@@ -491,27 +506,42 @@ func (r *WasmRuntime) check() error {
 	return nil
 }
 
-// do runs fn on the executor ahead of background work and waits for it.
+// do runs fn on the executor ahead of background work and waits for it, until
+// ctx ends. A call that had not begun by then is not made.
 func (r *WasmRuntime) do(ctx context.Context, fn func() error) error {
+	return r.await(ctx, fn, false)
+}
+
+// await is do; with whole, a call that has begun is waited for to its end, which
+// its deadline bounds, whatever becomes of ctx.
+func (r *WasmRuntime) await(ctx context.Context, fn func() error, whole bool) error {
 	if err := r.check(); err != nil {
-		return err
+		return notRun{err}
 	}
 	c := &syncCall{fn: fn, done: make(chan error, 1)}
 	select {
 	case r.calls <- c:
 	case <-r.exited:
-		return ErrClosed
+		return notRun{ErrClosed}
 	case <-ctx.Done():
-		return ctx.Err()
+		return notRun{ctx.Err()}
 	}
 	select {
 	case err := <-c.done:
 		return err
 	case <-r.exited:
-		return ErrClosed
+		if !c.taken.Swap(true) {
+			return notRun{ErrClosed}
+		}
 	case <-ctx.Done():
-		return ctx.Err()
+		if !c.taken.Swap(true) {
+			return notRun{ctx.Err()}
+		}
+		if !whole {
+			return ctx.Err()
+		}
 	}
+	return <-c.done
 }
 
 func (r *WasmRuntime) run() {
@@ -540,8 +570,11 @@ func (r *WasmRuntime) run() {
 }
 
 func (r *WasmRuntime) serve(c *syncCall) {
+	if c.taken.Swap(true) {
+		return
+	}
 	if err := r.check(); err != nil {
-		c.done <- err
+		c.done <- notRun{err}
 		return
 	}
 	c.done <- c.fn()
@@ -582,7 +615,8 @@ func (r *WasmRuntime) deliverEvent(ev eventPayload) {
 	payload, _ := json.Marshal(map[string]any{"event": ev.Name, "payload": json.RawMessage(data)})
 	// A call the handler makes without naming a cluster acts on the event's
 	// (enterEvent); a watch's handler writes only there.
-	r.hapi.enterEvent(eventPayload{Name: ev.Name, Data: data, Context: ev.Context, Command: ev.Command})
+	ev.Data = data
+	r.hapi.enterEvent(ev)
 	defer r.hapi.leaveEvent()
 	if _, err := r.invoke(r.limits.CallTimeout, "plugin_on_event", r.onEvent, payload, false); err != nil {
 		slox.Warn(r.ctx, "plugin event delivery failed", "plugin", r.name, "event", ev.Name, "error", err)
@@ -659,7 +693,7 @@ func (r *WasmRuntime) invoke(timeout time.Duration, name string, fn api.Function
 		if _, err := r.free.Call(ctx, uint64(outPtr), uint64(outLen)); err != nil {
 			return nil, r.fatal(ctx, "plugin_free", err, timeout)
 		}
-		return nil, r.soft(fmt.Errorf("%s: %w (%d > %d bytes)", name, errTooLarge, outLen, r.limits.MaxResultBytes))
+		return nil, r.soft(fmt.Errorf("%s: %w (%d > %d bytes)", name, ErrTooLarge, outLen, r.limits.MaxResultBytes))
 	}
 	data, ok := r.mod.Memory().Read(outPtr, outLen)
 	if !ok {
@@ -787,7 +821,9 @@ func (r *WasmRuntime) close(ctx context.Context, abort bool) error {
 		for {
 			select {
 			case c := <-r.calls:
-				c.done <- ErrClosed
+				if !c.taken.Swap(true) {
+					c.done <- notRun{ErrClosed}
+				}
 				continue
 			default:
 			}

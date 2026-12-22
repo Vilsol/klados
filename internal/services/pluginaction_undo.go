@@ -176,11 +176,14 @@ func submittedText(v any) (out []string) {
 // changes names what a patch changes, for the log: the paths, never a value,
 // and "*" for a key that has something the form submitted.
 func (c *checkedAction) changes() []string {
+	const most = 20
+	if c.writes != nil && c.act.Kind == "command" {
+		return fatesOf(c.writes).sent(most)
+	}
 	p := c.act.Effect.Patch
 	if p == nil {
 		return nil
 	}
-	const most = 20
 	paths, _, _ := patchPaths(p.Type, p.Body)
 	out := []string{}
 	for _, path := range paths[:min(len(paths), most)] {

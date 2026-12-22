@@ -171,6 +171,8 @@ type ActionResult struct {
 	Refusal RefusalCode
 	// Message explains anything but success.
 	Message string
+	// FieldErrors are the plugin's, by the id of the form's input.
+	FieldErrors map[string]string
 	// Confirmation is set with ActionConfirm.
 	Confirmation *ActionConfirmation
 	// Perform is what the frontend must do now.
@@ -279,6 +281,8 @@ type checkedAction struct {
 	undoOf *patchUndo
 	// submitted has the strings of the form.
 	submitted []string
+	// writes are what a command changes while it runs.
+	writes *plugin.Writes
 }
 
 const (
@@ -455,6 +459,7 @@ func (s *PluginService) runAction(ctx context.Context, req *ActionRequest, inv *
 	if c.effect.acts && !s.actions.start(inv, req.subject()) {
 		return *refused(RefusedBusy, "this action was just started"), nil
 	}
+	c.writes = &plugin.Writes{}
 	r := cluster.Request{Context: req.Context}
 	if c.mutates {
 		r.Write = c.effect.what
@@ -497,6 +502,13 @@ func (c *checkedAction) uncertain(err error) error {
 	if !c.effect.acts || !lost || known || nothing {
 		return err
 	}
+	if c.act.Kind == "command" {
+		// The guest goes on, but every write of it is noted, and none goes out
+		// any more.
+		if w := fatesOf(c.writes); len(w.done)+len(w.lost) == 0 {
+			return &commandError{msg: err.Error() + "; nothing was changed"}
+		}
+	}
 	return &cluster.UncertainWriteError{Action: c.effect.what, Err: err}
 }
 
@@ -518,13 +530,20 @@ func (s *PluginService) succeeded(ctx context.Context, c *checkedAction, out Act
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), resolveTime)
 	defer cancel()
 	res := ActionResult{Status: ActionDone, Perform: out.Perform, Success: c.act.Succeeded(ctx, c.result(out.Data))}
+	did := out.Did
+	if c.effect.verbs != nil {
+		did = c.did()
+	}
+	if res.Success.Toast == "" {
+		res.Success.Toast = out.Message
+	}
 	if len(res.Success.Refresh) > 0 {
 		c.shown.Live.Refresh(res.Success.Refresh)
 	}
 	switch toast := res.Success.Toast; {
-	case c.effect.verbs != nil:
+	case did != "":
 		// The plugin's words may say anything of what was done.
-		res.Success.Toast = c.did()
+		res.Success.Toast = did
 		if toast = plainLine(toast, 300); toast != "" {
 			res.Success.Toast += ". The plugin says: " + toast
 		}
@@ -552,10 +571,11 @@ func (c *checkedAction) did() string {
 }
 
 // result is what the template sees of the answer: of an object no more than
-// where it reads one, and nothing when the plugin may not read its kind.
+// where it reads one, and nothing when the plugin may not read its kind. What a
+// command answers is bounded by plugin.WasmRuntime.Action.
 func (c *checkedAction) result(data map[string]any) map[string]any {
 	if c.effect.verbs == nil {
-		return data
+		return ui.StripObject("", data)
 	}
 	if gvr := c.act.Target.GVR; c.allowed(gvr, "get") {
 		return ui.StripObject(gvr, data)
@@ -824,6 +844,9 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 			if meta(obj, "uid") != subject.uid {
 				return &c, sameNameRefusal(subject.Name)
 			}
+			if c.act.Kind == "command" {
+				c.targetUID, c.targetVersion = subject.uid, meta(obj, "resourceVersion")
+			}
 		}
 
 		for _, a := range []*ui.ResolvedAction{drawn, c.act} {
@@ -843,8 +866,12 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 		}
 
 		// The object it acts on, when that is not the one the view is about.
-		if t := c.act.Target; c.mutates && t != nil && !subject.is(t) {
-			c.foreign = true
+		if t := c.act.Target; (c.mutates || c.act.Kind == "command") && t != nil && !subject.is(t) {
+			if c.act.Kind == "command" && !c.allowed(t.GVR, "get") {
+				// The command is told that it exists, and which one it is.
+				return &c, refusal(RefusedPermission, "plugin %q did not declare get on %s", c.plugin, t.GVR)
+			}
+			c.foreign = c.mutates
 			c.found(nil)
 			obj, err := s.resourceSvc.engine.GetRaw(ctx, cid, t.GVR, t.Namespace, t.Name)
 			c.creates = c.act.Effect.Apply != nil && apierrors.IsNotFound(err)
@@ -1028,7 +1055,11 @@ func failure(err error) ActionResult {
 	if e, ok := cluster.Unavailable(err); ok {
 		return *refused(RefusedUnavailable, e.Error())
 	}
-	return ActionResult{Status: ActionFailed, Message: err.Error()}
+	res := ActionResult{Status: ActionFailed, Message: err.Error()}
+	if e, ok := errors.AsType[*commandError](err); ok {
+		res.FieldErrors = e.fields
+	}
+	return res
 }
 
 // logAction writes who did what, to what, and how it ended. It names no

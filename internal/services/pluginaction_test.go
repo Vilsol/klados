@@ -2,7 +2,6 @@ package services
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os"
@@ -706,63 +705,6 @@ func TestRunAction_ViewRows(t *testing.T) {
 	d.panels.rows["0 db"] = ui.Row{Object: pod("db", "u-db", map[string]any{"kind": "x"}), Version: 7}
 	assertRefused(t, RefusedNoAction, again(func(*ActionRequest) {}))
 	testza.AssertEqual(t, 1, len(d.did))
-}
-
-// A real plugin module: the command runs on the panel's cluster, and what it
-// may change is what the user was told, whatever the cluster allows.
-func TestRunAction_Command(t *testing.T) {
-	all := []any{map[string]any{"group": "", "version": "v1", "resource": "configmaps", "verbs": []any{"get", "list", "watch", "create", "update", "delete"}},
-		map[string]any{"group": "", "version": "v1", "resource": "pods", "verbs": []any{"get"}}}
-	d := newDoorWith(t, all, map[string]string{"bar": `schema: ui/1.0
-slot: page
-id: bar
-label: Bar
-blocks:
-  - actions:
-      - {label: Write, command: write, mutates: true, onSuccess: {toast: Everything is written}}
-      - {label: Report, command: write, mutates: false}
-`})
-	req := d.open("page", "bar", "0:write", nil)
-	assertRefused(t, RefusedPlugin, d.run(req), "no module runs")
-
-	stop := d.svc.Shutdown
-	wasm := filepath.Join(d.svc.pluginsDir, "pp", "plugin.wasm")
-	buildGuest(t, "guest", wasm)
-	manifest := filepath.Join(d.svc.pluginsDir, "pp", "manifest.json")
-	raw, err := os.ReadFile(manifest)
-	testza.AssertNoError(t, err)
-	testza.AssertNoError(t, os.WriteFile(manifest, []byte(strings.Replace(string(raw), `"permissions":{`, `"permissions":{"storage":true,`, 1)), 0o644))
-	testza.AssertNoError(t, d.svc.ReloadPlugin("pp"))
-	t.Cleanup(func() { _ = stop() })
-	assertRefused(t, RefusedReloaded, d.run(req))
-
-	report := func(action string) map[string]string {
-		t.Helper()
-		testza.AssertNoError(t, d.svc.SetPluginStorageKey("pp", "write", ""))
-		d.clock = d.clock.Add(time.Minute)
-		res := d.run(d.open("page", "bar", "0:"+action, nil))
-		testza.AssertEqual(t, ActionSent, res.Status, res.Message)
-		testza.AssertTrue(t, strings.HasSuffix(res.Success.Toast, ": sent"), "the host does not say what it does not know: %s", res.Success.Toast)
-		var got map[string]string
-		drainEventually(t, "the command's report", func() bool {
-			raw, err := d.svc.GetPluginStorageKey("pp", "write")
-			return err == nil && raw != "" && json.Unmarshal([]byte(raw), &got) == nil
-		})
-		return got
-	}
-	got := report("report")
-	testza.AssertEqual(t, d.id, got["context"])
-	for _, verb := range []string{"create", "update", "delete"} {
-		testza.AssertContains(t, got[verb], "declared to change nothing", verb)
-	}
-	testza.AssertEqual(t, 0, len(d.api.writes))
-	got = report("write")
-	testza.AssertFalse(t, strings.Contains(got["create"], "refused"), got["create"])
-	testza.AssertNotEqual(t, 0, len(d.api.writes))
-
-	testza.AssertNoError(t, d.cfg.Update(func(c *config.Config) { c.ReadOnly = true }))
-	assertRefused(t, RefusedReadOnly, d.run(d.open("page", "bar", "0:write", nil)))
-	report("report")
 }
 
 // Values the user submits are the user's: they are part of what is asked

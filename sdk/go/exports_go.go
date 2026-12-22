@@ -41,6 +41,18 @@ func pluginCommand(ptr, length uint32) {
 	dispatchCommand(ptr, length)
 }
 
+//go:wasmexport plugin_data
+func pluginData(ptr, length uint32) uint64 {
+	defer yield()
+	return dispatchData(ptr, length)
+}
+
+//go:wasmexport plugin_action
+func pluginAction(ptr, length uint32) uint64 {
+	defer yield()
+	return dispatchAction(ptr, length)
+}
+
 // yield lets the runtime's background goroutines, the garbage collector's
 // mark workers among them, run before an export returns. A reactor's
 // goroutines only run while an export executes, so without it a collection

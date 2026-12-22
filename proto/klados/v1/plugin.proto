@@ -245,4 +245,7 @@ message PluginRunActionResponse {
   //  more?, object?, cut?} (services.ActionPreview). before and after are JSON;
   // object is YAML of what would be made, instead of changes.
   bytes preview_json = 8;
+  // With STATUS_ERROR, what the plugin says of the inputs of the action's form,
+  // by their ids.
+  map<string, string> field_errors = 9;
 }

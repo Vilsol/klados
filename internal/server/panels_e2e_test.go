@@ -164,7 +164,7 @@ func sessionPanel(ctx context.Context, t *testing.T, srv *Server, req realtime.P
 		{Msg: &kladosv1.ClientMessage_Hello{Hello: &kladosv1.Hello{ProtocolVersion: 1}}},
 		{Msg: &kladosv1.ClientMessage_OpenPanel{OpenPanel: &kladosv1.OpenPanel{
 			PanelId: 1, Plugin: req.Plugin, Slot: req.Slot, TemplateId: req.TemplateID, Context: req.Context,
-			Target: &kladosv1.PanelTarget{Gvr: req.Target.GVR, Name: req.Target.Name}, Caps: &kladosv1.RendererCaps{Model: req.Caps.Model},
+			Target: &kladosv1.PanelTarget{Gvr: req.Target.GVR, Namespace: req.Target.Namespace, Name: req.Target.Name}, Caps: &kladosv1.RendererCaps{Model: req.Caps.Model},
 		}}},
 	} {
 		testza.AssertNoError(t, stream.Send(m))

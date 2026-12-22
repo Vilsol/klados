@@ -80,7 +80,7 @@ func actionRequest(ctx context.Context, req *kladosv1.PluginRunActionRequest) se
 }
 
 func actionResponse(res services.ActionResult) (*kladosv1.PluginRunActionResponse, error) {
-	out := &kladosv1.PluginRunActionResponse{Status: actionStatuses[res.Status], Refusal: actionRefusals[res.Refusal], Message: res.Message}
+	out := &kladosv1.PluginRunActionResponse{Status: actionStatuses[res.Status], Refusal: actionRefusals[res.Refusal], Message: res.Message, FieldErrors: res.FieldErrors}
 	if res.Undo != nil {
 		out.UndoSeconds = uint32(res.Undo.Seconds)
 	}

@@ -2437,18 +2437,20 @@ that an answer is `uncertain`, and the id never runs it again, when:
 - the cluster turned unavailable while it ran, unless the effect is `oneWrite`:
   the last call it makes is its only write, so if the gate kept a call back,
   nothing was sent. A plugin's command is not: its code goes on, whatever became
-  of the cluster, so an early answer never says that nothing happened.
+  of the cluster. klados knows what it sent (6.2), so an early answer is `uncertain`
+  if there was anything, and else an `error`, which does not run again either.
 
 An effect says that it did nothing with an `*ActionRefusal`. Everything else is
 `error`: the cluster or the plugin refused it. No write is sent twice, not even by
 client-go, which repeats what is answered with a `Retry-After`: the connection
 lets it do so only after a 429, which comes before the work.
 
-**Commands** run through `plugin_command`, which tells the guest its cluster and
-nothing else. So a command with a target, arguments or form values is
-refused as `unsupported` until T18: dropping them would do something else
+**Commands** run through `plugin_action`, with their target, arguments and form
+values; 6.2 has what their answers mean. A module that has only `plugin_command` can
+be told its cluster and nothing else. So a command of it with a target, arguments
+or form values is refused as `unsupported`: dropping them would do something else
 than was shown. In a slot that is about an object every command has a target.
-The answer is `sent`, and `onSuccess` is not used.
+Without them its answer is `sent`, and `onSuccess` is not used.
 
 **The log** has one line at INFO for each action that the server does, refused
 ones and questions included (DEBUG for those the frontend performs): client,
@@ -2499,8 +2501,7 @@ their preconditions:
 - it changes only the object with the call's `targetUID`, and where the call
   `creates`, none that got the name meanwhile.
 
-**Where the rest goes.** T18 replaces `runCommand` and drops `commandLimits`; `mutates` goes on to the plugin
-host, which refuses the writes. T29 gives dialog a `run`. T24, T26
+**Where the rest goes.** T29 gives dialog a `run`. T24, T26
 and T32 have openPanel, download and saveSettings. A form's constraints are
 checked by its renderer only until T27, which belongs between 8 and 9. Bulk
 actions are `unsupported`: they need a list of rows in the request (field 5 is
@@ -3233,7 +3234,7 @@ The Wasm side computes data and performs commands. It never draws.
 |---|---|---|
 | `name` | identifier | required |
 | `timeout` | duration, at most 2 s | 250 ms, like enrich |
-| `dependsOn` | `none`, `object` | `none`. With `object`, a change to the target object makes the result stale |
+| `dependsOn` | `none`, `object` | `none`. With `object`, the function is told the target object, and a change to it makes the result stale |
 | `refresh` | duration ≥ 10 s | none |
 
 **ABI.** This adds one optional export, `plugin_data(ptr, len) -> u64`,
@@ -3242,16 +3243,18 @@ stays 2.
 
 ```
 request:  {"fn": "clusterHealth", "context": "<id>", "contextName": "prod",
-           "target": {"gvr": …, "namespace": …, "name": …, "uid": …, "resourceVersion": …},   // per-object slots
+           "target": {"gvr": …, "namespace": …, "name": …, "uid": …, "resourceVersion": …},   // dependsOn: object, else null
            "args": {...}, "settings": {...}}
 response: {"data": <any JSON>}  or  {"error": "message"}
 ```
 
 - **Result size:** at most 256 KiB. Larger results are a soft failure
   (breaker rules as for enrich).
-- **Cache key:** (plugin, fn, context, target `uid@resourceVersion` when
+- **Cache key:** (plugin, fn, context, target `uid` when
   `dependsOn: object`, canonical args). The result is shared by every
-  panel, window and serve client with that key.
+  panel, window and serve client with that key. All that the function is told is
+  in it, so no panel gets what was computed for another object: a function
+  without `dependsOn: object` is told no target.
 - **Computed only while a panel needs it.** Evaluation is lazy, and the
   cache entry is dropped 60 s after the last panel using it closes.
 - **Invalidation:**
@@ -3268,14 +3271,50 @@ response: {"data": <any JSON>}  or  {"error": "message"}
 - **Failure:** the blocks that read it show their error state with the
   message and the plugin's name. The last good result stays, marked stale.
   Timeouts and traps degrade the plugin as today.
-- **Permissions:** a data function calls the host API under the plugin's
-  permissions, as enrichers do. Showing its result needs no permission.
+- **Permissions:** a data function reads through the host API under the plugin's
+  permissions, as enrichers do. It writes nothing: nobody clicked. Showing its
+  result needs no permission.
+
+**As built (T17).** `internal/plugin/datafn.go` (`DataFunctions`), one for all
+plugins; the panel manager follows it (`ui/panel/functions.go`) as it follows an
+object: a change only pokes the panel, and no panel waits for a guest.
+
+| Bound, for one plugin | | Past it |
+|---|---|---|
+| Time of a call | `timeout`, at most 2 s; its calls of the cluster end at three quarters of it | the guest is stopped, which degrades the plugin; a slow cluster is only an error of the function |
+| Calls at a time | 1 | the others wait; the one that is due the longest is next |
+| Calls | 10 a second, and it rests after each for as long as that took | they wait. When one has waited 15 s, the plugin's page says so |
+| Result | 256 KiB of JSON | the function's error; five within a minute degrade the plugin, as malformed answers do |
+| Arguments | 64 KiB of JSON | the source's error; it is not called |
+| Results | 512, and 32 MiB in memory | what nobody reads makes room, the oldest first; then the new one is an error |
+| `ui.invalidate` | applied 250 ms after the first; 64 different ones until then | everything of the plugin counts as out of date |
+
+- **Computed while a window shows a panel that reads it.** Hidden panels cost
+  nothing, also with `refresh`. A result is kept for 60 s after the last panel, but
+  not one about a Secret or a ConfigMap, which may hold what the plugin read there.
+- **Computed anew** also when the cluster is back after an outage, and after a
+  failure: after 10 s, then after twice as long each time, 5 minutes at most.
+  What a function read with `k8s.list` is not followed: a plugin that wants
+  its result to follow the cluster watches it, and calls `ui.invalidate`.
+- **`ui.invalidate` within a data function is refused**, or it would run for good.
+- **While there is no newer result** the last one stays. After 2 s its values are
+  marked stale and the panel is `STALE` with the reason: that it is being computed, or
+  the function's message. Without any result the block is pending, or an error that
+  names the plugin. Equal results change nothing on a panel.
+- **A plugin that was stopped** ends its panels with the reason, like any plugin
+  that does not run. A reload begins with no results; the panels go on pending
+  until the new module has computed them.
+- **The first failure** of each function, and that a plugin wants more calls than it
+  gets, are on its page and in the log. The time and size of every call are in the
+  log at DEBUG.
+- **A module without `plugin_data`** loads as before. Its sources are unavailable,
+  and say that it must be rebuilt.
 
 **Go SDK:**
 
 ```go
 sdk.RegisterData("clusterHealth", func(req sdk.DataRequest) (any, error) {
-    nodes, err := sdk.K8s.List(req.Context, "core.v1.nodes", "")
+    nodes, err := sdk.K8s.List("core.v1.nodes", "")   // of the panel's cluster
     if err != nil { return nil, err }
     return summarise(nodes), nil       // {ready, total, taintKeys: [{key, effects, count}]}
 })
@@ -3293,7 +3332,7 @@ request:  {"id": "renew", "invocationId": "a1b2…", "context": "<id>", "context
            "target": {"gvr", "namespace", "name", "uid", "resourceVersion"},
            "args": {...}, "input": {...form values...}, "settings": {...},
            "operation": {"id": "...", "step": 3, "cancel": false}}           // operations only, 6.3
-response: {"status": "ok" | "error" | "running",
+response: {"status": "ok" | "error" | "sent" | "running",
            "message": "...", "fieldErrors": {"inputId": "..."},
            "data": <≤ 64 KiB, bound as `result` in onSuccess>,
            "refresh": ["clusterHealth"],
@@ -3336,12 +3375,66 @@ sets the final status itself:
 
 **Deadline:** 10 s per call, as today.
 
+**As built (T18).** `internal/plugin/action.go` runs the command,
+`internal/services/plugin_writes.go` has its writes and what they come to. RunAction
+does all the rest, as for any effect (4.10.5).
+
+- **The target** is resolved, checked and held as that of any action: its UID is
+  the one the user saw. Every `k8s.update`, `k8s.delete` and `k8s.patch` that names
+  it, in whatever version of its kind, goes out with that UID, so it never changes
+  another object of the name. A shell cannot be held to a UID: the pod is looked at
+  just before. A target that is not the view's object or row needs `get` on its kind,
+  because the command is told that it exists.
+- **Every write is noted before it is sent**, whatever became of it: done, refused,
+  failed, or its answer lost. The result goes by that and not by what the guest says:
+
+  | What klados saw | Result |
+  |---|---|
+  | An answer was lost, or the guest was stopped after it changed something | `uncertain` |
+  | Something was refused, nothing was changed | `refused` (`readOnly` or `permission`) |
+  | Something was refused, something was changed | `error`: "Changed web (pods). But this was refused: …" |
+  | The guest says `error` | `error`, "The plugin says: …", and its field errors |
+  | The guest says `ok` | `ok`. The toast begins with what klados saw: "Made 3 changes. But this failed: … The plugin says: …" |
+  | The guest says `sent`, as the SDK does for a command of the palette (`OnCommand`) | `sent` |
+
+- **`refused` only when nothing was changed**, unlike the table above: RunAction
+  promises that of it, and lets the same click run again.
+- **An outage or a caller who leaves** ends the calls of the guest, not the guest,
+  which would degrade the plugin; no write goes out after the answer. With nothing
+  sent the result is `error`, "nothing was changed", and not `refused`: the guest did
+  run, and the same click must not run it twice. A call that gets no answer ends at
+  three quarters of the 10 s, so that the guest can still say so.
+- **A command that waited 10 s for its plugin** is `refused` (`busy`), and does not
+  run later.
+- **`mutates: false`** is refused by the host API and again by the cluster's gate
+  (`cluster.ReadsOnly`). It holds for the watches it starts and for the data
+  functions that it has called again. Nothing can tell what of the guest's memory
+  or which of its goroutines it left behind: an enricher, or a watch from
+  `plugin_init`, acts on that as it always could, held to read-only mode.
+- **`data`** is an object of at most 64 KiB. In `onSuccess` it is `result`, as any
+  object is seen: without managed fields, a Secret's values or a `plugins` field.
+- **At most 1,000 writes** for one command; the next ones are refused.
+- **The names of `refresh`** are data functions, as in `ui.invalidate`: the plugin
+  does not know what a template calls its sources.
+- **`k8s.patch`** sends what a template's `patch` action may send, the same way
+  (4.10.6): the same limits, held to the object as it is just before, under the field
+  manager `klados-plugin-<name>`, which `k8s.create` and `k8s.update` have now too.
+  It answers with the object only when the plugin may `get` it.
+- **A module without `plugin_action`** loads as before. Its commands run as those of
+  the palette, and one that has a target, arguments or form values is `unsupported`.
+- `running` is an `error` until T19.
+- `field_errors` is in the RPC's answer (`PluginRunActionResponse`); the `$api` facade does
+  not pass it on yet, which belongs with the forms (T29).
+
 **Audit.** Every invocation of a mutating action, host-performed or Wasm,
 is logged at INFO with:
 
 - plugin, action, target and context;
-- for patches, the changed paths;
+- for patches, the changed paths; for commands, what they sent;
 - the outcome.
+
+Besides, the host logs every write of a plugin (`plugin write`), also of the
+palette's commands, watches and enrichers.
 
 The plugin page keeps the last 100 entries as "Recent actions" (4.10.6).
 
@@ -4849,7 +4942,7 @@ Not there yet:
   carries it, so only the first tab of a `tabs` block has content. It is what a
   window adds (`own`), as its input is, or belongs in `PanelHost` and so in the
   `ShareKey`.
-- `fn` and `metric` sources are `unavailable` and say so (T17, T25).
+- `metric` sources are `unavailable` and say so (T25).
 - Failures of expressions are logged once each, without the message, which may
   quote the object. The plugin page does not list them with a count (5.7).
 - A plugin's value follows its object's change 50 ms later when both come at
@@ -4901,8 +4994,8 @@ Wave 1 is `ui/1.0`; wave 2 is `ui/1.1`.
 | T14 | Paged rows: windows, sort and search on the server | `internal/plugin/ui/`, session | T11 |
 | T15 | `RunAction`: re-resolution, read-only and disabled checks, handler and `$api` facade (4.10.5) | `proto/klados/v1/plugin.proto`, `internal/server/plugin_handler.go`, `internal/services/pluginaction*.go`, `internal/plugin/ui/resolve.go`, `frontend/src/api/…` | T8 |
 | T16 | Host mutations: `patch`, `apply`, `delete`, `ifUnchanged`, preview diff, undo, audit, recent actions. **Done** (4.10.6) | `internal/services/pluginaction_effects.go` | T15 |
-| T17 | Wasm data functions: `plugin_data`, cache, invalidation, `ui.invalidate` | `internal/plugin/wasm_runtime.go`, `host_api.go`, new `datafn.go` | T2 |
-| T18 | Wasm actions: `plugin_action`, targets, results, write tracking, `mutates` enforcement, `k8s.patch` | `internal/plugin/wasm_runtime.go`, `host_api.go`, `contexts.go` | T2 |
+| T17 | Wasm data functions: `plugin_data`, cache, invalidation, `ui.invalidate`. **Done** (6.1) | `internal/plugin/datafn.go`, `host_api.go`, `ui/panel/functions.go` | T2 |
+| T18 | Wasm actions: `plugin_action`, targets, results, write tracking, `mutates` enforcement, `k8s.patch`. **Done** (6.2) | `internal/plugin/action.go`, `host_api.go`, `internal/services/plugin_writes.go` | T2 |
 | T19 | Operations (6.3) | `internal/plugin/`, frontend toast | T18, T15 |
 | T20 | Go SDK and `host_api.v1.json` for T17 to T19 | `sdk/go`, `schemas/host_api.v1.json` | T17, T18 |
 | T21 | Web values as leaf components (no imports from `plugins/` or `realtime/`); `ViewCell` uses them; `formatAge` for the future; icon set | `frontend/src/lib/plugins/ui/values/`, `ViewCell.svelte`, `utils/age.ts` | T2 |

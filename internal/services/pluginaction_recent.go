@@ -24,7 +24,7 @@ type RecentAction struct {
 	Namespace string `json:"namespace,omitzero"`
 	Name      string `json:"name,omitzero"`
 	UID       string `json:"uid,omitzero"`
-	// Changes are the paths a patch changes.
+	// Changes are the paths a patch changes, or what a command sent.
 	Changes   []string     `json:"changes,omitzero"`
 	Confirmed bool         `json:"confirmed,omitzero"`
 	Undo      bool         `json:"undo,omitzero"`

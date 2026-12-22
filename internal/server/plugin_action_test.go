@@ -41,6 +41,10 @@ func TestRunAction_EveryAnswerIsTranslated(t *testing.T) {
 	}
 	check("status", kladosv1.PluginRunActionResponse_STATUS_OK.Descriptor(), statuses)
 	check("refusal", kladosv1.PluginRunActionResponse_REFUSAL_INVALID.Descriptor(), refusals)
+
+	res, err := actionResponse(services.ActionResult{Status: services.ActionFailed, FieldErrors: map[string]string{"who": "nobody"}})
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, map[string]string{"who": "nobody"}, res.GetFieldErrors())
 }
 
 type onePanel struct {

@@ -27,3 +27,9 @@ func pluginOnEvent(ptr, length uint32) { dispatchEvent(ptr, length) }
 
 //export plugin_command
 func pluginCommand(ptr, length uint32) { dispatchCommand(ptr, length) }
+
+//export plugin_data
+func pluginData(ptr, length uint32) uint64 { return dispatchData(ptr, length) }
+
+//export plugin_action
+func pluginAction(ptr, length uint32) uint64 { return dispatchAction(ptr, length) }

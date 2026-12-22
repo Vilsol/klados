@@ -72,9 +72,14 @@ func (w *writableK8s) Update(_ context.Context, c, _, _ string, obj map[string]a
 	return obj, nil
 }
 
-func (w *writableK8s) Delete(_ context.Context, c, _, _, _ string) error {
+func (w *writableK8s) Delete(_ context.Context, c, _, _, _, _ string) error {
 	w.note("delete", c)
 	return nil
+}
+
+func (w *writableK8s) Patch(_ context.Context, c string, _ plugin.PatchRequest) (map[string]any, error) {
+	w.note("patch", c)
+	return nil, nil
 }
 
 func runWriteCommand(t *testing.T, rt *plugin.WasmRuntime, st *plugin.PluginStorage, contextRef string) map[string]string {

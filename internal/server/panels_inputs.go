@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/plugin/types"
 	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/plugin/ui/panel"
 	"github.com/Vilsol/klados/internal/resource"
@@ -24,6 +25,8 @@ func newPanelManager(ctx context.Context, hub *Hub, deps Deps, caps Capabilities
 		Outputs:  deps.Plugin.Enrichment(),
 		Objects:  deps.Realtime.Objects,
 		Views:    deps.Realtime.Views,
+
+		Functions: deps.Plugin.Functions(),
 	})
 }
 
@@ -37,8 +40,13 @@ func (p panelPlugins) Plugin(name string) (panel.Plugin, bool) {
 	if !ok {
 		return panel.Plugin{}, false
 	}
-	allows := ui.ManifestPermissions(m)
-	return panel.Plugin{Version: m.Version, UI: set, Allows: allows, Enriches: func(gvr string) bool {
+	allows, functions := ui.ManifestPermissions(m), map[string]types.DataFunction{}
+	if m.Extensions != nil {
+		for _, f := range m.Extensions.Data {
+			functions[f.Name] = f
+		}
+	}
+	return panel.Plugin{Version: m.Version, UI: set, Allows: allows, Functions: functions, Enriches: func(gvr string) bool {
 		return m.Extensions != nil && m.Extensions.Enrichers != nil && slices.Contains(m.Extensions.Enrichers.Gvrs, gvr) && allows(gvr, "get")
 	}}, true
 }

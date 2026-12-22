@@ -63,6 +63,75 @@ type CommandRequest struct {
 	ContextName string `json:"contextName"`
 }
 
+// Target is the object that an action or a data function is about.
+type Target struct {
+	GVR             string `json:"gvr"`
+	Namespace       string `json:"namespace"`
+	Name            string `json:"name"`
+	UID             string `json:"uid"`
+	ResourceVersion string `json:"resourceVersion"`
+}
+
+// DataRequest is one call of a data function (the manifest's extensions.data).
+type DataRequest struct {
+	// Id of the panel's cluster context, and its kubeconfig name for display.
+	Context     string `json:"context"`
+	ContextName string `json:"contextName"`
+	// The panel's object, for a function with "dependsOn": "object"; else nil.
+	Target *Target        `json:"target"`
+	Args   map[string]any `json:"args"`
+	// The plugin's settings.
+	Settings json.RawMessage `json:"settings"`
+}
+
+var dataFunctions = map[string]func(DataRequest) (any, error){}
+
+// RegisterData registers the data function name. Its result, as JSON at most
+// 256 KiB, is what a template reads as data.<source>, and is shared by every
+// panel that asks the same. It may read the cluster and must not change it: the
+// host refuses its writes. Whatever makes a result out of date besides its
+// target and the settings, the plugin tells with UI.Invalidate.
+func RegisterData(name string, fn func(DataRequest) (any, error)) {
+	dataFunctions[name] = fn
+}
+
+// ActionRequest is one run of a command that a template offers.
+type ActionRequest struct {
+	ID string `json:"id"`
+	// InvocationID is the click's. The host runs each once.
+	InvocationID string `json:"invocationId"`
+	Context      string `json:"context"`
+	ContextName  string `json:"contextName"`
+	// Target is the object the user saw, nil when the action has none. A write to
+	// it that finds another object of its name is refused.
+	Target *Target `json:"target"`
+	// Args are the action's, Input the values of its form.
+	Args     map[string]any  `json:"args"`
+	Input    map[string]any  `json:"input"`
+	Settings json.RawMessage `json:"settings"`
+}
+
+// ActionResult is what a command that worked tells.
+type ActionResult struct {
+	Message string `json:"message,omitempty"`
+	// FieldErrors are by the id of a form's input, together with an error.
+	FieldErrors map[string]string `json:"fieldErrors,omitempty"`
+	// Data is result in the action's onSuccess, at most 64 KiB as JSON.
+	Data map[string]any `json:"data,omitempty"`
+	// Refresh names data functions whose results are out of date now.
+	Refresh []string `json:"refresh,omitempty"`
+}
+
+var actionHandlers = map[string]func(ActionRequest) (ActionResult, error){}
+
+// OnAction registers a handler for the command id of a template's action. The
+// host notes every write that it makes, and tells the user of one that was
+// refused or failed whatever the handler returns. Commands of the command
+// palette are OnCommand's.
+func OnAction(id string, fn func(ActionRequest) (ActionResult, error)) {
+	actionHandlers[id] = fn
+}
+
 // ClusterEvent is the payload of the lifecycle events.
 type ClusterEvent struct {
 	// Id of the cluster context.
@@ -156,6 +225,27 @@ func (k *k8sClient) Delete(gvr, ns, name string) error {
 	return call("k8s.delete", map[string]any{"gvr": gvr, "namespace": ns, "name": name}, nil)
 }
 
+// Patch is a change of an object. The host sends no more of it than of a patch
+// in a template: of metadata labels and annotations only, and the status only
+// through Subresource "status" (docs/PLUGIN_UI.md, 4.10.6).
+type Patch struct {
+	// Type is "merge" (the default) or "json".
+	Type string
+	// Subresource is "", "status" or "scale".
+	Subresource string
+	Body        any
+}
+
+// Patch needs the patch permission on gvr, and returns the object if the plugin
+// may get it.
+func (k *k8sClient) Patch(gvr, ns, name string, p Patch) (map[string]any, error) {
+	var result struct {
+		Object map[string]any `json:"object"`
+	}
+	err := call("k8s.patch", map[string]any{"gvr": gvr, "namespace": ns, "name": name, "type": p.Type, "subresource": p.Subresource, "body": p.Body}, &result)
+	return result.Object, err
+}
+
 // WatchEvent is one delivery of a watch. A watch starts with SNAPSHOT_BEGIN,
 // one ADDED per existing object and SNAPSHOT_END, then ADDED, MODIFIED and
 // DELETED as objects change. Deliveries are latest-wins per object: an object
@@ -230,6 +320,24 @@ func (s *storageClient) List() ([]string, error) {
 	}
 	err := call("storage.list", nil, &result)
 	return result.Keys, err
+}
+
+// --- UI ---
+
+var UI = &uiClient{}
+
+type uiClient struct{}
+
+// Invalidate says that the results of the data function fn are out of date, of
+// all functions when it is "". Panels that show them have it called again within
+// a moment; more calls of Invalidate until then cost nothing.
+func (u *uiClient) Invalidate(fn string) error {
+	return call("ui.invalidate", map[string]any{"fn": fn}, nil)
+}
+
+// InvalidateArgs is Invalidate for the results with exactly these arguments.
+func (u *uiClient) InvalidateArgs(fn string, args map[string]any) error {
+	return call("ui.invalidate", map[string]any{"fn": fn, "args": args}, nil)
 }
 
 // --- Logging ---
@@ -342,6 +450,64 @@ func dispatchEvent(ptr, length uint32) {
 	for _, fn := range eventHandlers[ev.Event] {
 		fn(ev.Payload)
 	}
+}
+
+func dispatchData(ptr, length uint32) uint64 {
+	var req struct {
+		Fn string `json:"fn"`
+		DataRequest
+	}
+	if err := json.Unmarshal(internal.Take(ptr, length), &req); err != nil {
+		return answer(map[string]any{"error": "decoding the request: " + err.Error()})
+	}
+	fn, ok := dataFunctions[req.Fn]
+	if !ok {
+		return answer(map[string]any{"error": "the plugin's module has no data function " + strconv.Quote(req.Fn)})
+	}
+	data, err := fn(req.DataRequest)
+	if err != nil {
+		return answer(map[string]any{"error": err.Error()})
+	}
+	return answer(map[string]any{"data": data})
+}
+
+func dispatchAction(ptr, length uint32) uint64 {
+	type result struct {
+		Status string `json:"status"`
+		ActionResult
+	}
+	failed := func(msg string) uint64 {
+		return answer(result{Status: "error", ActionResult: ActionResult{Message: msg}})
+	}
+	var req ActionRequest
+	if err := json.Unmarshal(internal.Take(ptr, length), &req); err != nil {
+		return failed("decoding the request: " + err.Error())
+	}
+	if fn, ok := actionHandlers[req.ID]; ok {
+		res, err := fn(req)
+		if err != nil {
+			res.Message = err.Error()
+			return answer(result{"error", res})
+		}
+		return answer(result{"ok", res})
+	}
+	fn, ok := commandHandlers[req.ID]
+	switch {
+	case !ok:
+		return failed("the plugin's module has no command " + strconv.Quote(req.ID))
+	case req.Target != nil || len(req.Args) > 0 || len(req.Input) > 0:
+		return failed("the command " + strconv.Quote(req.ID) + " takes no object, arguments or form values: it is registered with OnCommand, not OnAction")
+	}
+	fn(CommandRequest{ID: req.ID, Context: req.Context, ContextName: req.ContextName})
+	return answer(result{Status: "sent"})
+}
+
+func answer(v any) uint64 {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		raw, _ = json.Marshal(map[string]any{"status": "error", "message": "encoding the answer: " + err.Error(), "error": "encoding the answer: " + err.Error()})
+	}
+	return internal.Return(raw)
 }
 
 func dispatchCommand(ptr, length uint32) {

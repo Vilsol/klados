@@ -71,6 +71,7 @@ type Effect struct {
 	Args    map[string]any `json:"args,omitzero"`
 	// HasInput: the action submits form values.
 	HasInput bool           `json:"hasInput,omitzero"`
+	Input    map[string]any `json:"input,omitzero"`
 	Patch    *PatchEffect   `json:"patch,omitzero"`
 	Apply    *ApplyEffect   `json:"apply,omitzero"`
 	Delete   *DeleteEffect  `json:"delete,omitzero"`
@@ -245,6 +246,9 @@ func (r *ResolvedAction) resolveEffect() error {
 		return v
 	}
 	eff := Effect{Perform: Perform{Kind: r.Kind}, HasInput: r.s.has&hasInput != 0 && len(r.s.input) > 0}
+	if eff.HasInput {
+		eff.Input = r.s.input
+	}
 	switch r.Kind {
 	case "open", "navigate", "external", "refresh", "dialog", "openPanel":
 		b := &Action{Kind: r.Kind}

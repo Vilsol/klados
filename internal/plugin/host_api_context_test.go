@@ -116,9 +116,14 @@ func (r *recordingK8s) Update(_ context.Context, c, _, _ string, obj map[string]
 	return obj, nil
 }
 
-func (r *recordingK8s) Delete(_ context.Context, c, _, _, _ string) error {
-	r.record("delete", c)
+func (r *recordingK8s) Delete(_ context.Context, c, _, _, _, uid string) error {
+	r.record(strings.TrimSuffix("delete "+uid, " "), c)
 	return nil
+}
+
+func (r *recordingK8s) Patch(_ context.Context, c string, p PatchRequest) (map[string]any, error) {
+	r.record(strings.TrimSuffix("patch "+p.UID, " "), c)
+	return nil, nil
 }
 
 // connections serves exec and logs: every context of fakeContexts is

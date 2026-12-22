@@ -5,6 +5,7 @@ import (
 	"context"
 	"maps"
 	"reflect"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -282,7 +283,7 @@ func (e *evaluation) behind() string {
 	if e.late > 0 {
 		return e.slow()
 	}
-	if e.in.trouble != "" && (e.in.object != nil || len(e.in.data) > 0 || len(e.in.counts.views) > 0) {
+	if e.in.trouble != "" && (e.in.object != nil || len(e.in.data) > 0 || len(e.in.fns) > 0 || len(e.in.counts.views) > 0) {
 		return e.in.trouble
 	}
 	if e.in.object != nil {
@@ -296,6 +297,11 @@ func (e *evaluation) behind() string {
 	for _, r := range e.in.data {
 		if since := r.outdatedSince(); !since.IsZero() && e.drawn.Host.Now.Sub(since) >= ui.StaleAfter {
 			return "Some of the data is being read again"
+		}
+	}
+	for _, key := range slices.Sorted(maps.Keys(e.in.fns)) {
+		if since := e.in.fns[key].outdatedSince(); !since.IsZero() && e.drawn.Host.Now.Sub(since) >= ui.StaleAfter {
+			return e.in.fns[key].trouble()
 		}
 	}
 	return ""

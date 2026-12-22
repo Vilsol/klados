@@ -239,7 +239,7 @@ const manifestJSON = `{"schemaVersion": 1, "name": "test-plugin", "version": "1.
 	"permissions": {"resources": [
 		{"group": "", "version": "v1", "resource": "secrets", "verbs": ["get"]},
 		{"group": "apps", "version": "v1", "resource": "deployments", "verbs": ["get", "list", "watch"]}]},
-	"extensions": {"ui": ["ui/"], "enrichers": {"wasm": "plugin.wasm", "gvrs": ["core.v1.pods"]}, "data": [{"name": "stats"}], "commands": [{"id": "stats", "label": "Stats"}]}}`
+	"extensions": {"ui": ["ui/"], "enrichers": {"wasm": "plugin.wasm", "gvrs": ["core.v1.pods"]}, "data": [{"name": "stats"}, {"name": "about", "dependsOn": "object"}], "commands": [{"id": "stats", "label": "Stats"}]}}`
 
 // install gives the world a plugin with templates, by id: detail tabs of pods
 // unless the text says its slot.

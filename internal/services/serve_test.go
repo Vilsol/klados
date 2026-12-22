@@ -117,12 +117,12 @@ func TestPluginWrites_ReadOnlyTurnedOnWhileTheyWait(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"x"}}`))
 	}))
-	api := k8sAPI(resource.NewResourceEngine(app.clusterMgr, resource.NewEnricherRegistry()), app)
+	api := pluginEngine{resource.NewResourceEngine(app.clusterMgr, resource.NewEnricherRegistry()), &PluginService{appService: app}, "pp"}
 	ctx, obj := context.Background(), map[string]any{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]any{"name": "x"}}
 	calls := map[string]func() error{
 		"create": func() error { _, err := api.Create(ctx, id, "core.v1.configmaps", "ns", obj); return err },
 		"update": func() error { _, err := api.Update(ctx, id, "core.v1.configmaps", "ns", obj); return err },
-		"delete": func() error { return api.Delete(ctx, id, "core.v1.configmaps", "ns", "x") },
+		"delete": func() error { return api.Delete(ctx, id, "core.v1.configmaps", "ns", "x", "") },
 	}
 	for name, call := range calls {
 		testza.AssertNoError(t, call(), name)
