@@ -309,6 +309,17 @@ func TestSearch(t *testing.T) {
 	testza.AssertEqual(t, "the first error", r.shown()[0])
 	testza.AssertEqual(t, 12, r.Lines())
 
+	// Enter right after the last letter: it goes there once it is known where.
+	r.ToEnd()
+	r.Search(Query{Text: "error"})
+	r.Step(true)
+	r.Step(true)
+	at, _, _ = r.Found()
+	testza.AssertEqual(t, 0, at)
+	r.settle()
+	at, _, _ = r.Found()
+	testza.AssertEqual(t, 11, at)
+
 	// Another query: the lines of the one before stay until it is known.
 	r.Search(Query{Text: "größe [0-9]$", Regexp: true})
 	testza.AssertEqual(t, 12, r.Lines())

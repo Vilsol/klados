@@ -132,7 +132,7 @@ func (v *View) View(w *gui.Window) gui.View {
 		}
 		content = append(content, v.log.View(w))
 	} else {
-		message := []gui.View{wrapped(n.Text, toneColor(c, n.Tone), 14, gui.TextAlignCenter)}
+		message := []gui.View{wrapped(n.Text, toneColor(c, n.Tone), 14, 560, gui.TextAlignCenter)}
 		if n.Retry {
 			message = append(message, v.retry(c))
 		}
@@ -152,11 +152,11 @@ func toneColor(c *look.Colors, t model.Tone) gui.Color {
 	return [...]gui.Color{model.Quiet: c.Muted, model.Warn: c.Warn, model.Bad: c.Bad}[t]
 }
 
-func wrapped(text string, color gui.Color, size float32, align gui.TextAlignment) gui.View {
+func wrapped(text string, color gui.Color, size, width float32, align gui.TextAlignment) gui.View {
 	style := gui.CurrentTheme().TextStyleBody
 	style.Color, style.Size, style.Align = color, size, align
 	return gui.Column(gui.ContainerCfg{
-		Sizing: gui.FillFit, MaxWidth: 640, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder,
+		Sizing: gui.FillFit, MaxWidth: width, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder,
 		Content: []gui.View{gui.Text(gui.TextCfg{Text: text, TextStyle: style, Mode: gui.TextModeWrap, Sizing: gui.FillFit})},
 	})
 }
@@ -166,9 +166,9 @@ func (v *View) retry(c *look.Colors) gui.View {
 }
 
 func (v *View) banner(c *look.Colors, n model.Notice) gui.View {
-	content := []gui.View{wrapped(n.Text, toneColor(c, n.Tone), 12, gui.TextAlignLeft)}
+	content := []gui.View{wrapped(n.Text, toneColor(c, n.Tone), 12, 0, gui.TextAlignLeft)}
 	if n.Retry {
-		content = append(content, look.Gap(), v.retry(c))
+		content = append(content, v.retry(c))
 	}
 	return gui.Row(gui.ContainerCfg{
 		ID: v.id("banner"), Sizing: gui.FillFit, Color: c.Surface, Padding: gui.NewPadding(5, 10, 5, 10), Spacing: gui.SpacingPx(8), VAlign: gui.VAlignMiddle,
@@ -213,7 +213,7 @@ func (v *View) toolbar(w *gui.Window, c *look.Colors, n model.Notice) gui.View {
 		look.Button{ID: v.id("find"), Label: "Find", Says: "Search the log", Disabled: !v.HasText(), Do: v.log.OpenFind}.View(c),
 	}
 	toggles := []gui.View{
-		toggle("previous", "Before the last restart", v.Model.Previous(), v.Model.SetPrevious),
+		toggle("previous", "Previous", v.Model.Previous(), v.Model.SetPrevious),
 		toggle("times", "Timestamps", log.Timestamps(), v.setTimestamps),
 		toggle("wrap", "Word wrap", log.Wrap(), v.setWrap),
 		toggle("levels", "Colour levels", log.Levels(), func(on bool) {

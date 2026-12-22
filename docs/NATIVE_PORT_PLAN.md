@@ -1227,6 +1227,13 @@ Done: N5.1, N5.2 and, but for the download, N5.4 (below).
   at all until it ended (1 of 600). Now every move is in the next frame
   (`TestDragIsDrawnAtOnce`, `BenchmarkLog/drag`), and lines that are not in view
   draw nothing.
+- **What it costs** at 4K, a frame of the whole window while a pod writes 10,000
+  lines a second into a log of 100,000 and more (`BenchmarkFastLog`): 4.8 ms, p95
+  8.1 ms, on the owner's machine with a load of 30 to 40 from other work; 9,996
+  lines a second taken, 127 MB of heap with 452,000 lines. Two fifths are go-gui
+  measuring text it has not seen before, which every row is then. A frame of a
+  drag, without the rest of the window: 1.1 ms. The budget of 4 ms wants a
+  measurement on an idle machine.
 - **Otherwise than in the web app, on purpose:** the lines of before a restart stay
   (the web starts anew with the last 200); all containers include the init and
   ephemeral ones, in the order of time; new lines are counted while the user reads

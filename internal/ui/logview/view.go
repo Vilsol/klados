@@ -26,6 +26,8 @@ type View struct {
 	only   bool  // show only what the search found
 	at     int64 // the line the search is at
 	isAt   bool
+	// steps were asked for before the lines were known: forward, less back.
+	steps int
 
 	sel     selection
 	decoded map[int64]*decoded
@@ -107,12 +109,16 @@ func (v *View) SetLevels(on bool) {
 // and with SetOnly the only ones shown.
 func (v *View) Search(q Query) {
 	v.search.ask(v.S, q, v.post, v.found)
-	v.isAt = false
+	v.isAt, v.steps = false, 0
 	v.changes++
 }
 
 func (v *View) found() {
 	v.changes++
+	for n := v.steps; n != 0; n -= max(min(n, 1), -1) {
+		v.Step(n < 0)
+	}
+	v.steps = 0
 	v.changed()
 }
 
@@ -140,8 +146,14 @@ func (v *View) SetOnly(on bool) {
 }
 
 // Step goes to the next line that the search found, or the one before, and
-// after the last one to the first.
+// after the last one to the first. While they are being looked for it waits.
 func (v *View) Step(back bool) {
+	if v.search.busy {
+		if v.steps++; back {
+			v.steps -= 2
+		}
+		return
+	}
 	lines := v.search.lines
 	if len(lines) == 0 {
 		return

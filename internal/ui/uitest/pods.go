@@ -52,7 +52,11 @@ func (k *kubelet) handler(next http.Handler) http.Handler {
 		}
 		r.Header.Del("Accept-Encoding")
 		if r.URL.Query().Get("watch") != "" {
-			next.ServeHTTP(&lines{ResponseWriter: w, each: k.event}, r)
+			next.ServeHTTP(&lines{ResponseWriter: w, k: k}, r)
+			return
+		}
+		if !k.busy() {
+			next.ServeHTTP(w, r)
 			return
 		}
 		answer := httptest.NewRecorder()
@@ -63,7 +67,9 @@ func (k *kubelet) handler(next http.Handler) http.Handler {
 		}
 		if json.Unmarshal(body, &list) == nil && list.Items != nil {
 			for _, item := range list.Items {
-				body = bytes.Replace(body, item, k.pod(item), 1)
+				if pod := k.pod(item); !bytes.Equal(pod, item) {
+					body = bytes.Replace(body, item, pod, 1)
+				}
 			}
 		} else {
 			body = k.pod(body)
@@ -75,6 +81,13 @@ func (k *kubelet) handler(next http.Handler) http.Handler {
 		w.WriteHeader(answer.Code)
 		_, _ = w.Write(body)
 	})
+}
+
+// busy says whether there are any changes.
+func (k *kubelet) busy() bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return len(k.changes) > 0
 }
 
 func (k *kubelet) event(line []byte) []byte {
@@ -111,21 +124,24 @@ func (k *kubelet) pod(body []byte) []byte {
 	return out
 }
 
-// lines passes on what is written line by line, each changed.
+// lines passes on what a watch writes, line by line, each changed.
 type lines struct {
 	http.ResponseWriter
-	each func([]byte) []byte
+	k    *kubelet
 	rest []byte
 }
 
 func (l *lines) Write(b []byte) (int, error) {
+	if len(l.rest) == 0 && bytes.HasSuffix(b, []byte("\n")) && !l.k.busy() {
+		return l.ResponseWriter.Write(b)
+	}
 	l.rest = append(l.rest, b...)
 	for {
 		i := bytes.IndexByte(l.rest, '\n')
 		if i < 0 {
 			return len(b), nil
 		}
-		line := append(l.each(l.rest[:i]), '\n')
+		line := append(l.k.event(l.rest[:i]), '\n')
 		if _, err := l.ResponseWriter.Write(line); err != nil {
 			return 0, err
 		}

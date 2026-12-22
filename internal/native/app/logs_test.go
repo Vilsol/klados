@@ -4,8 +4,11 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/MarvinJWendt/testza"
 	"github.com/go-gui-org/go-gui/gui"
@@ -16,6 +19,7 @@ import (
 	"github.com/Vilsol/klados/internal/fakecluster/podlogs"
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
+	"github.com/Vilsol/klados/internal/ui/shell"
 	"github.com/Vilsol/klados/internal/ui/uitest"
 )
 
@@ -155,6 +159,54 @@ func TestLogsSayWhatIsTheMatter(t *testing.T) {
 	testza.AssertNoError(t, prod.API.Delete(synthetic.GVRPods, 0))
 	u.sees("group", "The pod is not there any more. This is what was read of its log")
 	u.reads("textarea", log, "3 lines")
+}
+
+// BenchmarkFastLog is what the CPU does for a frame of the whole window at 4K, 60
+// times a second, while a pod writes 10,000 lines a second into a log that has
+// 100,000 already.
+func BenchmarkFastLog(b *testing.B) {
+	m := uitest.New(b, map[string]synthetic.Config{"prod": uitest.Pods(100)})
+	r := open(b, m, 3840, 2160)
+	_, err := soft.NewRenderer(r.w, 1)
+	testza.AssertNoError(b, err)
+	r.sh.OpenCluster(r.id("prod"))
+	r.until("the rows", func() bool { return r.list != nil && r.list.T.Total() == 100 })
+	prod, i := m.Clusters["prod"], 0
+	for ; podlogs.Of(prod.API.Name(synthetic.GVRPods, i), "app").Rate < 10_000; i++ {
+	}
+	namespace, name := prod.Pod(i)
+	r.sh.OpenObject(shell.ObjectID{GVR: synthetic.GVRPods, Namespace: namespace, Name: name})
+	r.sh.SetFull(true)
+	r.showLogs(r.w, true)
+	r.until("the log", func() bool { return r.logs.view.HasText() })
+	r.logs.view.Model.LoadOlder(true)
+	store := r.logs.view.Model.Log.S
+	r.until("all of it", func() bool { return store.Len() > 100_000 })
+	_, from := store.Range()
+	var build []time.Duration
+	began := time.Now()
+	for i := range b.N {
+		time.Sleep(time.Until(began.Add(time.Duration(i) * time.Second / 60)))
+		if r.w.FrameFn() {
+			t := r.w.Timings()
+			build = append(build, t.ViewGen+t.LayoutArrange+t.RenderBuild)
+		}
+	}
+	_, to := store.Range()
+	if len(build) == 0 {
+		return // the first round is of one frame
+	}
+	slices.Sort(build)
+	runtime.GC()
+	var mem runtime.MemStats
+	runtime.ReadMemStats(&mem)
+	b.ReportMetric(float64(build[len(build)/2].Microseconds()), "µs-p50")
+	b.ReportMetric(float64(build[len(build)*95/100].Microseconds()), "µs-p95")
+	b.ReportMetric(float64(build[len(build)-1].Microseconds()), "µs-max")
+	b.ReportMetric(float64(to-from)/time.Since(began).Seconds(), "lines/s")
+	b.ReportMetric(float64(store.Len()), "lines")
+	b.ReportMetric(float64(mem.HeapAlloc)/1e6, "MB-heap")
+	b.ReportMetric(0, "ns/op")
 }
 
 // TestScreensOfLogs keeps pictures for a person to look at.
