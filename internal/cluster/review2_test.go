@@ -2,11 +2,8 @@ package cluster
 
 import (
 	"context"
-	"io"
-	"net"
 	"net/http"
 	"os"
-	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -17,81 +14,6 @@ import (
 
 	"github.com/Vilsol/klados/internal/cluster/clustertest"
 )
-
-// balancer accepts every TCP connection and ends it at once while its
-// backend is down.
-func balancer(t *testing.T, backend string, down *atomic.Bool) string {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	testza.AssertNoError(t, err)
-	t.Cleanup(func() { _ = ln.Close() })
-	go func() {
-		for {
-			c, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			if down.Load() {
-				_ = c.Close()
-				continue
-			}
-			s, err := net.Dial("tcp", backend)
-			if err != nil {
-				_ = c.Close()
-				continue
-			}
-			go func() { _, _ = io.Copy(s, c); _ = s.Close() }()
-			go func() { _, _ = io.Copy(c, s); _ = c.Close() }()
-		}
-	}()
-	return "https://" + ln.Addr().String()
-}
-
-// A user retries while the API server is down behind a load balancer, and it
-// comes back while the credential plugin runs. Is the plugin still kept away
-// from the periodic probes afterwards? The token expires, and the plugin
-// cannot renew it: how often is it started, with no call made?
-func TestReview2_RetryDoesNotDropThePluginsProtection(t *testing.T) {
-	p := plugin{dir: t.TempDir()}
-	testza.AssertNoError(t, os.WriteFile(filepath.Join(p.dir, "login"), []byte(`#!/bin/sh
-cd "$(dirname "$0")" || exit 1
-echo start >> runs
-[ -e fail ] && exit 3
-sleep 0.3
-echo '{"apiVersion":"client.authentication.k8s.io/v1","kind":"ExecCredential","status":{"token":"t0ken","expirationTimestamp":"'$(date -u -d '+3 seconds' +%Y-%m-%dT%H:%M:%SZ)'"}}'
-`), 0o755))
-	var down atomic.Bool
-	down.Store(true)
-	backend := clustertest.Serve(t, syntheticAPI())
-	url := balancer(t, backend.URL()[len("https://"):], &down)
-	log := &eventLog{}
-	m := NewManager(log.emit, nil, noopLogger())
-	m.QuickMonitorForTest()
-	// The pauses between questions last longer than the plugin, as they do
-	// with the real timing (up to 10 s).
-	m.timing.retryMin, m.timing.retryMax = time.Second, 2*time.Second
-	t.Setenv("KUBECONFIG", clustertest.Kubeconfig(t, p.user(), map[string]string{"prod": url}))
-	testza.AssertNoError(t, m.LoadKubeconfigs(nil))
-	id := string(onlyID(t, m, "prod"))
-	testza.AssertNoError(t, m.Connect(context.Background(), id))
-	defer func() { _ = m.DisconnectAll() }()
-	f := linkFixture{m: m, log: log, id: id}
-	f.await(t, StatusError)
-	testza.AssertEqual(t, 0, p.runs("start"))
-
-	testza.AssertNoError(t, m.Connect(context.Background(), id)) // Retry now
-	eventually(t, "the plugin to start", func() bool { return p.runs("start") == 1 })
-	down.Store(false)
-	f.await(t, StatusConnected)
-	conn, _ := m.GetConnection(id)
-	p.touch(t, "fail")
-	time.Sleep(3500 * time.Millisecond)
-	before := p.runs("start")
-	time.Sleep(6 * time.Second)
-	started := p.runs("start") - before
-	t.Logf("no call made: started %d times in 6 s; a failed plugin is due again only after pluginMin, an hour here; status %v", started, f.status())
-	_ = conn
-	testza.AssertTrue(t, started <= 1, "started %d times", started)
-}
 
 // Calls without a mark that wait at a gate of a cluster that stays down.
 func TestReview2_WaitersEnd(t *testing.T) {

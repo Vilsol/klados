@@ -826,6 +826,66 @@ func TestLink_RotatedCertificateFilesAreUsed(t *testing.T) {
 	})
 }
 
+// The user retries a cluster that takes connections and does not answer
+// without credentials, so the plugin runs and its request is answered. If the
+// cluster was down and is back, the plugin is kept away from the periodic
+// probes as before; if it is a gateway that wants credentials, they carry
+// them from then on.
+func TestLink_RetryKeepsThePluginFromProbesThatNeedNone(t *testing.T) {
+	for name, wasDown := range map[string]bool{"down and back": true, "gateway": false} {
+		t.Run(name, func(t *testing.T) {
+			var back atomic.Bool
+			var mu sync.Mutex
+			var withCredentials []bool
+			api := syntheticAPI()
+			h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/version" {
+					has := r.Header.Get("Authorization") != ""
+					if has && wasDown {
+						back.Store(true)
+					}
+					mu.Lock()
+					withCredentials = append(withCredentials, has)
+					mu.Unlock()
+					if !has && !back.Load() {
+						<-r.Context().Done()
+						return
+					}
+				}
+				api.ServeHTTP(w, r)
+			})
+			p := newPlugin(t)
+			p.touch(t, "ok")
+			outage := clustertest.Serve(t, h)
+			log := &eventLog{}
+			m := NewManager(log.emit, nil, noopLogger())
+			m.QuickMonitorForTest()
+			// The pause between two questions outlasts the plugin.
+			m.timing.retryMin, m.timing.retryMax = 3*time.Second, 3*time.Second
+			m.timing.silence, m.timing.attempt, m.timing.patient = time.Second, time.Second, time.Second
+			t.Setenv("KUBECONFIG", clustertest.Kubeconfig(t, p.user(), map[string]string{"prod": outage.URL()}))
+			testza.AssertNoError(t, m.LoadKubeconfigs(nil))
+			f := linkFixture{m: m, log: log, outage: outage, id: string(onlyID(t, m, "prod"))}
+			testza.AssertNoError(t, m.Connect(context.Background(), f.id))
+			defer func() { _ = m.DisconnectAll() }()
+			f.await(t, StatusError)
+			testza.AssertEqual(t, 0, p.runs("start"))
+
+			testza.AssertNoError(t, m.Connect(context.Background(), f.id))
+			f.await(t, StatusConnected)
+			eventually(t, "the later probes to be of one kind", func() bool {
+				mu.Lock()
+				defer mu.Unlock()
+				i := slices.Index(withCredentials, true) + 1
+				last := withCredentials[max(i, len(withCredentials)-5):]
+				return len(last) == 5 && !slices.Contains(last, wasDown)
+			})
+			testza.AssertEqual(t, []string{"connecting", "error", "connected"}, log.statuses(f.id))
+			testza.AssertEqual(t, 1, p.runs("start"))
+		})
+	}
+}
+
 // Everything at once, at any moment: the last event matches the state, and a
 // disconnect leaves no goroutine.
 func TestLink_ChurnLeavesNothing(t *testing.T) {

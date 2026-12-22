@@ -97,7 +97,8 @@ type answer struct {
 	took    time.Duration
 	// heard: a call heard from the cluster; the probe itself was not answered.
 	heard bool
-	// met: without credentials, the other side took the TCP connection.
+	// met: a question without credentials failed, and the other side had
+	// taken the TCP connection.
 	met bool
 }
 
@@ -141,6 +142,10 @@ type monitor struct {
 	// plugins; nil once it is known to be of no use.
 	anonymous *rest.Config
 	plugin    string
+	// insisted is the answer to a request with credentials that came while
+	// questions without them failed. If the next one fails too, they are of
+	// no use here; if not, the cluster was down and is back.
+	insisted *answer
 
 	failures int
 	// slowest is the slowest recent answer.
@@ -191,6 +196,10 @@ func (mo *monitor) run(ctx context.Context) {
 			// Our own cancellation says nothing about the cluster.
 			return
 		}
+		if mo.insisted != nil && a.met {
+			mo.anonymous, a = nil, *mo.insisted
+		}
+		mo.insisted = nil
 		ended := time.Now()
 		wait := jitter(mo.t.interval)
 		if a.ok() {
@@ -247,9 +256,9 @@ func (mo *monitor) pause(ctx context.Context, a answer, ended time.Time, wait ti
 			mo.credentialsChecked(r)
 			mo.link.insist.Store(false)
 			if !a.ok() && r.ok() {
-				// Only questions with credentials are answered here.
-				mo.anonymous, a, ended = nil, r, time.Now()
+				mo.insisted, a, ended = &r, r, time.Now()
 				mo.failures = 0
+				next.Reset(0)
 			}
 		case <-mo.link.wake:
 			if mo.link.byUser.Swap(false) {
@@ -405,6 +414,7 @@ func (mo *monitor) askTwice(conn context.Context, fine, fresh bool) (_ answer, a
 			if mo.link.heardAt.Load() >= start {
 				// A call got something while the probe did not.
 				dropped()
+				heard.met = a.met
 				return heard, false
 			}
 			if len(open) > 0 {
@@ -426,7 +436,7 @@ func (mo *monitor) askTwice(conn context.Context, fine, fresh bool) (_ answer, a
 				second.Reset(mo.t.attempt)
 			}
 		case <-silent.C:
-			if ctx.Err() == nil && mo.link.heardAt.Load() < start {
+			if ctx.Err() == nil && mo.link.heardAt.Load() < start && mo.insisted == nil {
 				mo.publish(answer{err: context.DeadlineExceeded, sent: true})
 				fine = false
 				second.Reset(mo.t.attempt)
@@ -453,8 +463,8 @@ func (mo *monitor) ask(ctx context.Context, q *question, anonymous *rest.Config)
 	var handshake atomic.Int64
 	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{TLSHandshakeStart: func() { handshake.Store(time.Now().UnixNano()) }})
 	a := mo.get(ctx, p.rt, q.mark)
-	a.sent, a.met = true, handshake.Load() > 0
-	if !a.ok() && a.met && p.readAt.Load() > handshake.Load() && wantsMore(a.err) {
+	a.sent, a.met = true, a.err != nil && handshake.Load() > 0
+	if a.met && p.readAt.Load() > handshake.Load() && wantsMore(a.err) {
 		return answer{took: a.took}
 	}
 	return a
