@@ -175,10 +175,17 @@ func NewRegistry(ctx context.Context) *Registry {
 // registered plugin, active or not, has the same PluginKey: expressions could
 // not tell the output of the two apart.
 func (r *Registry) Register(p *LoadedPlugin, descReg *resource.Registry) error {
+	name := p.Manifest.Name
+	// Parsing the expressions of a hostile plugin takes seconds, and readers
+	// of the registry do not wait for it.
+	listColumns, err := r.validate(p, descReg)
+	if err != nil {
+		return err
+	}
+
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	name := p.Manifest.Name
 	if _, exists := r.pluginNames[name]; exists {
 		return fmt.Errorf("plugin %q already registered", name)
 	}
@@ -186,34 +193,6 @@ func (r *Registry) Register(p *LoadedPlugin, descReg *resource.Registry) error {
 	for other := range r.pluginNames {
 		if PluginKey(other) == key && !r.failed[other] {
 			return fmt.Errorf("plugin %q cannot be used together with plugin %q: expressions would read the output of both as plugins.%s; uninstall one of them", name, other, key)
-		}
-	}
-
-	for _, d := range p.Descriptors {
-		if err := descReg.Validate(d); err != nil {
-			return fmt.Errorf("plugin %q descriptor %s: %w", name, d.GVR(), err)
-		}
-	}
-	// A plan is data: a wrong one costs the plugin its plan, not its kinds.
-	for _, d := range p.Descriptors {
-		if _, err := d.LoadPlan.Plan(); err != nil {
-			slox.Warn(r.ctx, "ignoring an invalid load plan", "plugin", name, "gvr", d.GVR(), "error", err)
-			d.LoadPlan = nil
-		}
-	}
-	var listColumns []ListColumnEntry
-	if p.Manifest.Extensions != nil {
-		seen := map[string]bool{}
-		for _, lc := range p.Manifest.Extensions.ListColumns {
-			entry := toListColumnEntry(name, lc)
-			if seen[entry.GVR+"\x00"+entry.ID] {
-				return fmt.Errorf("plugin %q declares list column %q twice for %s", name, lc.Id, entry.GVR)
-			}
-			seen[entry.GVR+"\x00"+entry.ID] = true
-			if err := descReg.Validate(&resource.Descriptor{Columns: []resource.Column{entry.Column()}}); err != nil {
-				return fmt.Errorf("plugin %q list column %q: %w", name, lc.Id, err)
-			}
-			listColumns = append(listColumns, entry)
 		}
 	}
 
@@ -292,6 +271,40 @@ func (r *Registry) Register(p *LoadedPlugin, descReg *resource.Registry) error {
 	slox.Info(r.ctx, "plugin registered", "plugin", name)
 	logUIProblems(r.ctx, name, p.UI)
 	return nil
+}
+
+// validate checks a plugin's descriptors and list columns, and gives the
+// latter.
+func (r *Registry) validate(p *LoadedPlugin, descReg *resource.Registry) ([]ListColumnEntry, error) {
+	name := p.Manifest.Name
+	for _, d := range p.Descriptors {
+		if err := descReg.Validate(d); err != nil {
+			return nil, fmt.Errorf("plugin %q descriptor %s: %w", name, d.GVR(), err)
+		}
+	}
+	// A plan is data: a wrong one costs the plugin its plan, not its kinds.
+	for _, d := range p.Descriptors {
+		if _, err := d.LoadPlan.Plan(); err != nil {
+			slox.Warn(r.ctx, "ignoring an invalid load plan", "plugin", name, "gvr", d.GVR(), "error", err)
+			d.LoadPlan = nil
+		}
+	}
+	var listColumns []ListColumnEntry
+	if p.Manifest.Extensions != nil {
+		seen := map[string]bool{}
+		for _, lc := range p.Manifest.Extensions.ListColumns {
+			entry := toListColumnEntry(name, lc)
+			if seen[entry.GVR+"\x00"+entry.ID] {
+				return nil, fmt.Errorf("plugin %q declares list column %q twice for %s", name, lc.Id, entry.GVR)
+			}
+			seen[entry.GVR+"\x00"+entry.ID] = true
+			if err := descReg.Validate(&resource.Descriptor{Columns: []resource.Column{entry.Column()}}); err != nil {
+				return nil, fmt.Errorf("plugin %q list column %q: %w", name, lc.Id, err)
+			}
+			listColumns = append(listColumns, entry)
+		}
+	}
+	return listColumns, nil
 }
 
 // logUIProblems logs a plugin's template problems once per load: at ERROR
