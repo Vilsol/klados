@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,7 +17,10 @@ import (
 	"github.com/google/cel-go/cel"
 	"github.com/google/cel-go/common/types"
 	"github.com/google/cel-go/common/types/ref"
+	"github.com/google/cel-go/common/types/traits"
 	"github.com/google/cel-go/interpreter"
+
+	"github.com/Vilsol/klados/internal/testenv"
 )
 
 // An environment with a function nobody bounded is refused, so a new helper
@@ -46,14 +50,17 @@ func hostileArgs(ty *cel.Type, n int) []any {
 	long := strings.Repeat("a", n)
 	strs, nested := make([]any, n/16), map[string]any{}
 	for i := range strs {
-		strs[i] = fmt.Sprintf("key-%012d", i)
+		strs[i] = fmt.Sprintf("key-%012d", i*7919%len(strs)) // not in order
 	}
 	for i := range n / 64 {
 		nested[fmt.Sprintf("key-%d", i)] = map[string]any{"type": "Ready", "status": "True", "x": []any{int64(i)}}
 	}
+	if v, ok := opaqueValues()[ty.TypeName()]; ok {
+		return []any{v}
+	}
 	switch ty.Kind() {
 	case types.StringKind:
-		return []any{long, strings.Repeat("a: [1]\n", n/7), "[" + strings.TrimSuffix(strings.Repeat("1,", n/2), ",") + "]", strings.Repeat("a,", n/2), "", ",", "(a|b)*c", "%s%s", "1e30000000"}
+		return []any{long, strings.Repeat("a", n/2) + "b", strings.Repeat("a: [1]\n", n/7), "[" + strings.TrimSuffix(strings.Repeat("1,", n/2), ",") + "]", strings.Repeat("a,", n/2), "", ",", "(a|b)*c", "%s%s", "1e30000000"}
 	case types.BytesKind:
 		return []any{[]byte(long)}
 	case types.IntKind:
@@ -78,70 +85,248 @@ func hostileArgs(ty *cel.Type, n int) []any {
 	return []any{long, strs, nested, map[string]any{"status": map[string]any{"conditions": strs}}, map[string]any{"matchLabels": nested}, "1Gi", "1e30000000", int64(3)}
 }
 
-// What a function allocates is within its declared work, for every overload
-// of the environment and hostile arguments of every type: a helper whose
-// bound is forgotten or too low fails here.
-func TestEveryFunctionAllocatesWithinItsWork(t *testing.T) {
-	impls, err := implementationsOf(Default().Full())
-	testza.AssertNoError(t, err)
-	plan := meterCalls(impls)
-	calls := 0
-	for _, name := range Default().Functions() {
-		if name == orderedFn || name == "cel.@block" {
+// opaqueValues are values of the Kubernetes types by type name.
+var opaqueValues = sync.OnceValue(func() map[string]ref.Val {
+	out := map[string]ref.Val{}
+	for _, expr := range []string{"quantity('1Gi')", "url('https://a.example/' + long)", "semver('1.2.3-' + long)", "format.dns1123Subdomain()"} {
+		prg, err := program(Default(), expr, PanelLimits(ListCostLimit))
+		if err != nil {
+			panic(err)
+		}
+		v, _, err := run(prg, map[string]any{"long": strings.Repeat("a", 30_000)})
+		if err != nil {
+			panic(err)
+		}
+		out[v.Type().TypeName()] = v
+	}
+	return out
+})
+
+// hostileContainers are lists and maps that are much work for a call that
+// looks through them: conditions and owners by the thousand, a list whose
+// parts are shared until it is large only when it is expanded, and small ones
+// to go with them.
+func hostileContainers() []any {
+	conds := make([]any, 20_000)
+	for i := range conds {
+		conds[i] = map[string]any{"type": fmt.Sprintf("T%d", i), "status": "True", "name": "x", "image": "a", "ready": true, "state": map[string]any{}}
+	}
+	status := map[string]any{"conditions": conds, "containerStatuses": conds, "initContainerStatuses": conds, "replicas": int64(3)}
+	object := map[string]any{
+		"apiVersion": "v1", "kind": "Pod", "metadata": map[string]any{"name": "x", "ownerReferences": conds}, "ownerReferences": conds,
+		"spec": map[string]any{"containers": conds, "initContainers": conds, "conditions": conds}, "status": status, "conditions": conds,
+	}
+	tree := types.NewRefValList(types.DefaultTypeAdapter, []ref.Val{types.Int(1), types.Int(1)})
+	for range 12 {
+		tree = types.NewRefValList(types.DefaultTypeAdapter, []ref.Val{tree, tree})
+	}
+	inMap := types.NewRefValMap(types.DefaultTypeAdapter, map[ref.Val]ref.Val{types.String("a"): tree})
+	return []any{object, status, conds, tree, inMap, []any{}, map[string]any{}, []any{object}, []any{object, object}, "", "Ready"}
+}
+
+func constValue(arg int, v any) interpreter.Interpretable {
+	return interpreter.NewConstValue(int64(arg+2), types.DefaultTypeAdapter.NativeToValue(v))
+}
+
+// hostileCall is one call of an overload with hostile arguments.
+type hostileCall struct {
+	name, id string
+	args     []any
+	in       []interpreter.Interpretable
+}
+
+func (c hostileCall) String() string {
+	s := c.id
+	for _, a := range c.args {
+		s += fmt.Sprintf(" %.40q", fmt.Sprintf("%T:%.20s", a, fmt.Sprint(a)))
+	}
+	return s
+}
+
+// raw is the call without any metering.
+func (c hostileCall) raw(impls implementations) interpreter.Interpretable {
+	impl := impls[c.id]
+	if impl == nil {
+		impl = impls[c.name]
+	}
+	return &meteredCall{id: 1, function: c.name, overload: c.id, args: c.in, impl: impl, work: work{own: true}}
+}
+
+// planned is the call as a program has it; false for one that is refused
+// while it is planned (a constant pattern that is no regular expression).
+func (c hostileCall) planned(impls implementations) (interpreter.Interpretable, bool) {
+	if works[c.name].free {
+		return c.raw(impls), impls[c.id] != nil
+	}
+	node, err := meterCalls(impls)(interpreter.NewCall(1, c.name, c.id, c.in, func(...ref.Val) ref.Val { return types.True }))
+	return node, err == nil
+}
+
+// eachHostileCall gives every overload of the named functions (all of the
+// environment, without a name) hostile arguments of every type.
+func eachHostileCall(impls implementations, visit func(hostileCall), names ...string) {
+	if len(names) == 0 {
+		names = Default().Functions()
+	}
+	containers := hostileContainers()
+	for _, name := range names {
+		if name == orderedFn || name == stepFn || name == "cel.@block" {
 			continue
 		}
 		for _, o := range Default().Full().Functions()[name].OverloadDecls() {
-			if _, ok := impls[o.ID()]; !ok && impls[name] == nil {
+			if impls[o.ID()] == nil && impls[name] == nil && name != "_==_" && name != "_!=_" {
 				continue // an operator that is no call
+			}
+			choices := make([][]any, len(o.ArgTypes()))
+			for i, ty := range o.ArgTypes() {
+				xs := hostileArgs(ty, 30_000)
+				for _, c := range containers {
+					_, list := types.DefaultTypeAdapter.NativeToValue(c).(traits.Lister)
+					_, object := types.DefaultTypeAdapter.NativeToValue(c).(traits.Mapper)
+					switch ty.Kind() {
+					case types.DynKind, types.TypeParamKind, types.AnyKind:
+						xs = append(xs, c)
+					case types.ListKind:
+						if list {
+							xs = append(xs, c)
+						}
+					case types.MapKind:
+						if object {
+							xs = append(xs, c)
+						}
+					}
+				}
+				if len(choices) > 2 {
+					xs = append(xs[:min(len(xs), 2)], xs[len(xs)/2])
+				}
+				choices[i] = xs
 			}
 			var each func(args []any)
 			each = func(args []any) {
-				if len(args) < len(o.ArgTypes()) {
-					xs := hostileArgs(o.ArgTypes()[len(args)], 30_000)
-					if len(o.ArgTypes()) > 2 {
-						xs = append(xs[:min(len(xs), 2)], xs[len(xs)/2])
-					}
-					for _, x := range xs {
+				if len(args) < len(choices) {
+					for _, x := range choices[len(args)] {
 						each(append(slices.Clone(args), x))
 					}
 					return
 				}
 				in := make([]interpreter.Interpretable, len(args))
 				for i, a := range args {
-					in[i] = interpreter.NewConstValue(int64(i+2), types.DefaultTypeAdapter.NativeToValue(a))
+					in[i] = constValue(i, a)
 				}
-				orig := interpreter.NewCall(1, name, o.ID(), in, func(args ...ref.Val) ref.Val { return types.True })
-				node, err := plan(orig)
-				if err != nil {
-					return // a constant pattern that is no regular expression
-				}
-				if works[name].free {
-					// Planned as cel-go's own node; call what that calls.
-					node = &meteredCall{id: 1, function: name, overload: o.ID(), args: in, impl: impls[o.ID()], work: strs}
-					if impls[o.ID()] == nil {
-						return
-					}
-				}
-				calls++
-				m := &meter{vars: interpreter.EmptyActivation(), left: PanelWorkLimit}
-				got := allocated1(func() {
-					defer func() {
-						if r := recover(); r != nil {
-							if _, ok := r.(interpreter.EvalCancelledError); !ok {
-								t.Errorf("%s panicked: %v", o.ID(), r)
-							}
-						}
-					}()
-					node.Eval(m)
-				})
-				if work := uint64(PanelWorkLimit - m.left); got > 8*work+(256<<10) {
-					t.Errorf("%s allocated %d bytes for %d units of work (arguments %.60q)", o.ID(), got, work, fmt.Sprint(args...))
-				}
+				visit(hostileCall{name: name, id: o.ID(), args: args, in: in})
 			}
 			each(nil)
 		}
 	}
+}
+
+// evalWork evaluates node within budget and returns the work it was charged.
+func evalWork(t testing.TB, node interpreter.Interpretable, budget int64) (used int64) {
+	m := &meter{vars: interpreter.EmptyActivation(), left: budget}
+	defer func() {
+		used = budget - m.left
+		if r := recover(); r != nil {
+			if _, ok := r.(interpreter.EvalCancelledError); !ok {
+				t.Errorf("panicked: %v", r)
+			}
+		}
+	}()
+	node.Eval(m)
+	return
+}
+
+// What a function allocates is within its declared work, for every overload
+// of the environment and hostile arguments of every type: a helper whose
+// bound is forgotten or too low fails here.
+func TestEveryFunctionAllocatesWithinItsWork(t *testing.T) {
+	impls, err := implementationsOf(Default().Full())
+	testza.AssertNoError(t, err)
+	calls := 0
+	eachHostileCall(impls, func(c hostileCall) {
+		node, ok := c.planned(impls)
+		if !ok {
+			return
+		}
+		calls++
+		var work int64
+		got := allocated1(func() { work = evalWork(t, node, PanelWorkLimit) })
+		if got > 8*uint64(work)+(256<<10) {
+			t.Errorf("%s allocated %d bytes for %d units of work", c, got, work)
+		}
+	})
 	testza.AssertGreater(t, calls, 1000)
+}
+
+// cpuPerUnit is the CPU time one unit of work takes here and now: the race
+// detector and a slow machine stretch it like everything else. Its measure
+// is the comparison of two large values, charged part by part.
+func cpuPerUnit(t testing.TB) time.Duration {
+	big := hostileContainers()[1]
+	a, b := types.DefaultTypeAdapter.NativeToValue(big), types.DefaultTypeAdapter.NativeToValue(big)
+	per := time.Duration(math.MaxInt64)
+	for range 3 {
+		m := &meter{left: math.MaxInt64}
+		spent := testenv.CPU(t, func() { m.equal(a, b, 0) })
+		per = min(per, spent*1000/time.Duration(math.MaxInt64-m.left))
+	}
+	return max(per, 1000) // of 1,000 units
+}
+
+// overspent reports whether a call took far more CPU time than the work it
+// was charged stands for, on the best of several runs. The margin is wide:
+// what it is there to find is wrong by a factor that grows with the data.
+func overspent(t testing.TB, node interpreter.Interpretable, per1000 time.Duration) (took time.Duration, work int64, over bool) {
+	took = math.MaxInt64
+	for range 5 {
+		took = min(took, testenv.CPU(t, func() { work = evalWork(t, node, CellWorkLimit) }))
+		if took <= 20*per1000*time.Duration(work+5_000)/1000 {
+			return took, work, false
+		}
+	}
+	return took, work, true
+}
+
+// No call does much more than it is charged, for every overload and hostile
+// arguments of every type: allocations do not show a function that only
+// computes, or one that measures its arguments for a small charge.
+func TestEveryFunctionComputesWithinItsWork(t *testing.T) {
+	impls, err := implementationsOf(Default().Full())
+	testza.AssertNoError(t, err)
+	per := cpuPerUnit(t)
+	calls := 0
+	eachHostileCall(impls, func(c hostileCall) {
+		node, ok := c.planned(impls)
+		if !ok {
+			return
+		}
+		calls++
+		if took, work, over := overspent(t, node, per); over {
+			t.Errorf("%s took %v of CPU time for %d units of work", c, took, work)
+		}
+	})
+	testza.AssertGreater(t, calls, 1000)
+}
+
+// The test above finds a function wrongly marked as free, one that only
+// computes included.
+func TestAFunctionWronglyMarkedFreeIsFound(t *testing.T) {
+	impls, err := implementationsOf(Default().Full())
+	testza.AssertNoError(t, err)
+	per := cpuPerUnit(t)
+	for _, name := range []string{
+		"_==_", "_!=_", "@in", "distinct", "sort", "@sortByAssociatedKeys", "sets.contains", "sets.equivalent", "sets.intersects",
+		"validate", "indexOf", "lastIndexOf", "toJson", "toYaml", "fromJson", "fromYaml", "condition", "readiness", "health",
+	} {
+		found := false
+		eachHostileCall(impls, func(c hostileCall) {
+			if !found {
+				_, _, found = overspent(t, c.raw(impls), per)
+			}
+		}, name)
+		if !found {
+			t.Errorf("nothing shows that %s is not free", name)
+		}
+	}
 }
 
 // No call panics, whatever it is given: arguments of the wrong type are
@@ -500,4 +685,57 @@ func TestErrorsDoNotWriteOutValues(t *testing.T) {
 		{"{?'a': optional.of(1), ?'b': optional.none(), 'c' + 'd': 2}", map[string]any{"a": int64(1), "cd": int64(2)}, ""},
 		{"[1, ?optional.of(2), ?optional.none()]", []any{int64(1), int64(2)}, ""},
 	})
+}
+
+// substring, charAt and truncate read a text no further than they must: the
+// start of a long annotation is what a column shows of it.
+func TestTheStartOfALongTextIsCheap(t *testing.T) {
+	vars := map[string]any{"s": strings.Repeat("aaaaaaé\n", 100_000)}
+	for expr, want := range map[string]string{
+		"s.substring(0, 8)": "aaaaaaé\n", "s.substring(8, 10)": "aa", "s.charAt(6)": "é", "truncate(s, 3)": "aa…",
+		"[s, s, s].map(x, x.substring(0, 2)).join(' ')": "aa aa aa",
+	} {
+		v, used, err := evaluate(t, expr, CellLimits(CellCostLimit), vars)
+		testza.AssertNoError(t, err, expr)
+		testza.AssertEqual(t, types.String(want), v, expr)
+		testza.AssertTrue(t, used.Work < 1_000 && used.Cost < 100, expr, used)
+	}
+	_, _, err := evaluate(t, "lists.range(20).map(i, s.substring(1)).size()", CellLimits(CellCostLimit), vars)
+	testza.AssertTrue(t, LimitExceeded(err), err)
+	_, _, err = evaluate(t, "lists.range(20).map(i, s.substring(400000, 400002)).size()", CellLimits(CellCostLimit), vars)
+	testza.AssertTrue(t, LimitExceeded(err), err)
+}
+
+func TestSubstringAndCharAtAnswerAsCELDoes(t *testing.T) {
+	impls, err := implementationsOf(Default().Full())
+	testza.AssertNoError(t, err)
+	r := rand.New(rand.NewSource(3))
+	for range 50_000 {
+		var b strings.Builder
+		for range r.Intn(8) {
+			b.WriteString([]string{"a", "é", "\xff", "\xe2\x82", "🙂", "\ufffd"}[r.Intn(6)])
+		}
+		s, i, j := types.String(b.String()), types.Int(r.Intn(11)-1), types.Int(r.Intn(11)-1)
+		m := &meter{left: math.MaxInt64}
+		for _, f := range []struct {
+			id   string
+			run  func(*meter, call, *regexCache) ref.Val
+			args call
+		}{
+			{"string_char_at_int", runCharAt, call{a: s, b: i, n: 2}},
+			{"string_substring_int", runSubstring, call{a: s, b: i, n: 2}},
+			{"string_substring_int_int", runSubstring, call{a: s, b: i, c: j, n: 3}},
+		} {
+			impl := impls[f.id]
+			var want ref.Val
+			if impl.Binary != nil && f.args.n == 2 {
+				want = impl.Binary(s, i)
+			} else {
+				want = impl.Function(f.args.args()...)
+			}
+			if got := f.run(m, f.args, nil); fmt.Sprintf("%T %q", got, got) != fmt.Sprintf("%T %q", want, want) {
+				t.Fatalf("%s of %q, %d, %d: %q, cel-go gives %q", f.id, string(s), i, j, got, want)
+			}
+		}
+	}
 }
