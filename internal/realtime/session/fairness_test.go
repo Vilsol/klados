@@ -3,6 +3,7 @@ package session_test
 import (
 	"context"
 	"fmt"
+	"math/rand/v2"
 	"strings"
 	"sync"
 	"testing"
@@ -219,3 +220,84 @@ func (endlessStream) Next(int) ([]realtime.ObjectEvent, bool, error) {
 }
 
 func (endlessStream) Close() {}
+
+// Everything in the window is busy at once (two panels, an object, an endless
+// stream, a topic, a view), each message taking most of the credit, and acks
+// and flushes interleave at random: nobody waits longer than the others need
+// for a turn each, with room for the two flushes an ack can meet.
+func TestEveryoneBusyEveryoneIsServed(t *testing.T) {
+	for seed := range uint64(2) {
+		t.Run(fmt.Sprint(seed), func(t *testing.T) {
+			rnd := rand.New(rand.NewPCG(seed, 1))
+			panels, views, topics := realtimetest.NewPanels(), realtimetest.NewViews(), realtimetest.NewTopics()
+			objects := &liveObjects{objects: map[string]*liveObject{}}
+			c := dialWS(t, realtime.Backend{Panels: panels, Views: views, Objects: objects, ObjectStreams: &endlessStreams{}, Topics: topics}, testConfig())
+			c.hello(slowCredit)
+			version := uint64(0)
+			busy := func() {
+				version++
+				for _, p := range []string{"one", "two"} {
+					panels.Publish(panelKey(p, "t"), realtime.PanelLive, "", []byte(`"`+strings.Repeat("x", 1000+rnd.IntN(18_000))+`"`))
+				}
+				rec := realtimetest.Rec("uid-o", "o", 1, version)
+				rec.Object = big
+				objects.get("o").set(rec)
+				recs := make([]*realtime.Record, 100)
+				for i := range recs {
+					recs[i] = realtimetest.Rec(fmt.Sprintf("uid-%04d", i), strings.Repeat("n", 40), int64(i), version<<8+uint64(i))
+				}
+				views.View("g").Set(recs...)
+				topics.Publish("t", []byte(`"`+strings.Repeat("y", 6000)+`"`))
+			}
+			c.send(openPanel(1, "one", "t"))
+			c.send(openPanel(2, "two", "t"))
+			c.send(openView(7, "g", 0, 100))
+			c.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_SubscribeTopics{SubscribeTopics: &kladosv1.SubscribeTopics{SubId: 5, Topics: []string{"t"}}}})
+			c.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_WatchObject{WatchObject: &kladosv1.WatchObject{WatchId: 3, Context: "c", Gvr: "core.v1.pods", Namespace: "ns", Name: "o", IncludeObject: true}}})
+			c.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_WatchObjects{WatchObjects: &kladosv1.WatchObjects{StreamId: 4, Plugin: "p", Context: "c", Gvr: "core.v1.pods"}}})
+			who := func(m *kladosv1.ServerMessage) string {
+				switch {
+				case m.GetPanelState() != nil:
+					return fmt.Sprint("panel", m.GetPanelState().GetPanelId())
+				case m.GetWindowState() != nil:
+					return "view"
+				case m.GetObjectState() != nil:
+					return "object"
+				case m.GetTopicEvents() != nil:
+					return "topic"
+				case m.GetObjectEvents() != nil:
+					return "stream"
+				}
+				return ""
+			}
+			all := []string{"panel1", "panel2", "view", "object", "topic", "stream"}
+			last, worst := map[string]int{}, map[string]int{}
+			for n := 0; n < 250; {
+				busy()
+				if rnd.IntN(2) == 0 {
+					time.Sleep(time.Duration(rnd.IntN(3)) * testConfig().Tick)
+				}
+				m := c.next()
+				if m.GetSeq() > 0 {
+					c.send(ackMsg(m.GetSeq()))
+				}
+				w := who(m)
+				if w == "" {
+					continue
+				}
+				n++
+				last[w] = n
+				if n > 30 {
+					for _, x := range all {
+						worst[x] = max(worst[x], n-last[x])
+					}
+				}
+			}
+			for x, n := range worst {
+				if n > 24 {
+					t.Errorf("%s waited for %d messages of others", x, n)
+				}
+			}
+		})
+	}
+}
