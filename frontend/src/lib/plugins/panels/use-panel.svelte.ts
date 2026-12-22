@@ -6,9 +6,11 @@ import {PanelStore, type PanelTarget} from "$lib/realtime/panel-store.svelte";
 import {clusterStore} from "$lib/stores/cluster.svelte";
 import {slotRegistry} from "../slots.svelte.js";
 import type {TemplateEntry} from "../template-entry";
+import type {Action} from "../ui/model";
 import {type PanelHandlers, type PanelPlace, type PanelScope, panelActions, panelForms} from "../ui";
 import {appSources} from "../ui/inputs/app-sources.svelte";
 import {handlersAt, type PanelAt} from "./handlers";
+import {type DialogRequest, openDialog} from "./open-dialog";
 
 /** The most chosen tabs that a panel may have (MaxPanelTabs in internal/realtime/panels.go). */
 const MAX_TABS = 64;
@@ -30,6 +32,8 @@ export interface PanelUse {
   shown: boolean;
   /** The window's client; else the one of the components above. */
   client?: RealtimeClient;
+  /** The template's dialog of that id, for the object with uid only. */
+  dialog?: {id: string; params?: Record<string, unknown>; uid?: string};
 }
 
 /** What an action of a panel runs with. */
@@ -55,7 +59,8 @@ export function usePanel(use: () => PanelUse): OpenPanel {
   const at = $derived(use().at);
   const plugin = $derived(use().entry.plugin);
   const slot = $derived(use().entry.slot);
-  const templateId = $derived(use().entry.id);
+  const dialog = $derived(use().dialog);
+  const templateId = $derived(dialog ? `${use().entry.id}#${dialog.id}` : use().entry.id);
   // One string, so that an equal target is no change.
   const targetKey = $derived(JSON.stringify([plugin, slot, templateId, at.context, at.gvr, at.namespace, at.name]));
   let chosen = $state.raw<{key: string; tabs: Record<string, string>}>({key: "", tabs: {}});
@@ -73,6 +78,7 @@ export function usePanel(use: () => PanelUse): OpenPanel {
     templateId,
     context: at.context,
     object: {gvr: at.gvr, namespace: at.namespace, name: at.name},
+    params: dialog?.params,
     host: JSON.parse(hostKey) as PanelHostInit,
   });
   let opened = "";
@@ -104,10 +110,23 @@ export function usePanel(use: () => PanelUse): OpenPanel {
   });
   const actionHost = $derived.by(() => {
     void targetKey;
-    return panelActions(store, untrack(target));
+    return panelActions(store, untrack(target), dialog?.uid);
+  });
+  /** What an action asks for, with nothing in it that goes with this component. */
+  const asked = ({dialog: id = "", params, label}: Action): DialogRequest => ({
+    entry: use().entry,
+    id,
+    params,
+    at: {...at},
+    uid: dialog?.uid ?? store.state?.targetUid,
+    client,
+    label,
   });
   const forms = $derived({host: panelForms(store), sources: appSources(client, at.context)});
-  const app = handlersAt(() => at);
+  const app = handlersAt(
+    () => at,
+    (action) => void openDialog(asked(action)),
+  );
   const handlers = $derived<PanelHandlers>({
     ...app,
     actionHost,
@@ -135,8 +154,13 @@ export function usePanel(use: () => PanelUse): OpenPanel {
     keep: () => {
       kept = true;
       // Nothing here may read the state of a component that has gone.
-      const here = $state.snapshot(at) as PanelAt;
-      return {store, place, handlers: {...handlersAt(() => here), actionHost}, close: () => store.close()};
+      const here = {...at};
+      const {entry} = use();
+      const app = handlersAt(
+        () => here,
+        ({dialog: id = "", params, label}) => void openDialog({entry, id, params, at: here, uid: store.state?.targetUid, client, label}),
+      );
+      return {store, place, handlers: {...app, actionHost}, close: () => store.close()};
     },
   };
 }

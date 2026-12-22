@@ -6,9 +6,9 @@
   {"role":"group","name":"What to back up","children":[
     "What to back up",
     {"role":"radiogroup","name":"What to back up","children":[
-      {"role":"radio","name":"What to back up Whole cluster","checked":false},
+      {"role":"radio","name":"Whole cluster","checked":false},
       "Whole cluster",
-      {"role":"radio","name":"Some namespaces","checked":true},
+      {"role":"radio","name":"What to back up Some namespaces","checked":true},
       "Some namespaces"
     ]}
   ]},

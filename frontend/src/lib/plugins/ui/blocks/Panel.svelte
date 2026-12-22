@@ -2,6 +2,7 @@
   import {tick} from "svelte";
   import ConfirmAction from "../actions/ConfirmAction.svelte";
   import {ActionRunner} from "../actions/runner.svelte";
+  import DialogView from "../dialog/DialogView.svelte";
   import type {Action, PanelModel} from "../model";
   import BlockView from "./Block.svelte";
   import Blocks from "./Blocks.svelte";
@@ -11,7 +12,6 @@
   import {type PanelScope, panelMemory} from "./memory";
   import {actionsBlock} from "./registry";
   import {share} from "./share";
-  import UnknownBlock from "./UnknownBlock.svelte";
 
   // Draws a panel's resolved model (PLUGIN_UI.md 3.8). Pass each new model as
   // it comes: what did not change keeps its identity (share), so its blocks
@@ -98,7 +98,7 @@
   {:else if actions}
     <BlockView block={actions} />
   {:else if shown.dialog}
-    <UnknownBlock type="dialog" />
+    <DialogView dialog={shown.dialog} />
   {/if}
   {#each shown.notices ?? [] as notice, i (i)}
     <p role="note" class="text-xs text-muted break-words">{notice}</p>

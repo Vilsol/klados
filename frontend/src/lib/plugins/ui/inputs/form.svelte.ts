@@ -130,6 +130,11 @@ export class Field {
     }
   }
 
+  /** The user wants to go on: its problem shows. */
+  check(): void {
+    this.#left = true;
+  }
+
   /** @internal */
   apply(input: Input, judged: boolean): void {
     this.pending = input.state === "pending";
@@ -183,6 +188,8 @@ export class FormState {
   attempted = $state(false);
   /** The host has answered the newest values. */
   settled = $state(true);
+  /** How often the user changed something. */
+  edits = $state(0);
   #hostErrors = $state.raw<string[]>([]);
   #refusal = $state.raw<string[]>([]);
 
@@ -191,6 +198,7 @@ export class FormState {
   #rev: number;
   /** The fields changed since the last update, which its answer does not judge. */
   readonly #unsent = new Set<Field>();
+  #waiting: ((answered: boolean) => void)[] = [];
   #timer: ReturnType<typeof setTimeout> | undefined;
   #closed = false;
 
@@ -212,12 +220,12 @@ export class FormState {
     return this.fields.length > 0 && [...this.#all.values()].some((f) => f.edited);
   }
 
-  /** Takes a new model. One computed from older values than the last sent changes nothing but read-only. */
-  apply(model: FormModel): void {
-    untrack(() => {
+  /** Takes a new model, or returns false: one computed from older values than the last sent changes nothing but read-only. */
+  apply(model: FormModel): boolean {
+    return untrack(() => {
       this.readOnly = model.readOnly;
       if (this.#closed || (model.inputRev !== undefined && model.inputRev < this.#rev)) {
-        return;
+        return false;
       }
       this.settled = this.#unsent.size === 0;
       this.#hostErrors = model.errors ?? [];
@@ -233,13 +241,33 @@ export class FormState {
       if (fields.length !== this.fields.length || fields.some((f, i) => f !== this.fields[i])) {
         this.fields = fields;
       }
+      if (this.settled) {
+        this.#answered(true);
+      }
+      return true;
     });
+  }
+
+  #answered(answered: boolean): void {
+    for (const done of this.#waiting.splice(0)) {
+      done(answered);
+    }
+  }
+
+  /** Waits until the host has answered the newest values; false when it will not. */
+  answer(): Promise<boolean> {
+    this.flush();
+    if (this.settled || this.#closed || this.#unsent.size > 0) {
+      return Promise.resolve(this.settled);
+    }
+    return new Promise((done) => this.#waiting.push(done));
   }
 
   /** @internal */
   changed(field: Field, kind: EditKind): void {
     this.#unsent.add(field);
     this.settled = false;
+    this.edits++;
     clearTimeout(this.#timer);
     if (kind === "now") {
       this.flush();
@@ -321,6 +349,7 @@ export class FormState {
   close(): void {
     this.#closed = true;
     clearTimeout(this.#timer);
+    this.#answered(false);
     for (const f of this.#all.values()) {
       f.forget();
     }

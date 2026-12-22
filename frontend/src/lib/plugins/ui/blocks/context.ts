@@ -1,6 +1,7 @@
 import {getContext, setContext} from "svelte";
 import type {ActionHost} from "../actions/host";
 import type {ActionRunner} from "../actions/runner.svelte";
+import type {DialogState} from "../dialog/state.svelte";
 import type {FormHandlers} from "../inputs/host";
 import type {ValueHandlers} from "../values";
 import type {PanelMemory} from "./memory";
@@ -17,6 +18,19 @@ export interface PanelHandlers extends ValueHandlers {
   onclose?: () => void;
   /** What the forms tell the host (panelForms), and the cluster data their inputs read. */
   forms?: FormHandlers;
+  /** The window that the panel's dialog is drawn in. Without it the dialog stands in the page. */
+  frame?: DialogFrame;
+}
+
+/** What draws the window of a dialog, and outlives its models. */
+export interface DialogFrame {
+  readonly state: DialogState;
+  /** Why nothing can be checked or sent now. */
+  readonly blocked?: string;
+  /** The user wants to close it. */
+  close: () => void;
+  /** Its submit was done, and does not want it to stay. */
+  done: () => void;
 }
 
 /**

@@ -1,0 +1,26 @@
+[
+  {"role":"dialog","name":"Copy the settings of checkout","children":[
+    {"role":"heading","name":"Copy the settings of checkout","level":2},
+    {"role":"list","name":"Steps","children":[
+      {"role":"listitem","current":true,"children":[
+        "Name"
+      ]},
+      {"role":"listitem","children":[
+        "Summary"
+      ]}
+    ]},
+    "Makes a ConfigMap of what the deployment has now.",
+    {"role":"group","name":"Step 1 of 2: Name","children":[
+      {"role":"group","name":"Name","children":[
+        "Name",
+        {"role":"textbox","name":"Name","required":true,"value":"checkout"}
+      ]},
+      {"role":"group","name":"Only some settings","children":[
+        {"role":"switch","name":"Only some settings","checked":false},
+        "Only some settings"
+      ]}
+    ]},
+    {"role":"button","name":"Cancel"},
+    {"role":"button","name":"Next"}
+  ]}
+]

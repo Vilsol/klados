@@ -17,6 +17,15 @@
     onpick,
   }: ControlProps & {items: PickItem[]; selected: string[]; multi: boolean; segmented: boolean; onpick: (keys: string[]) => void} =
     $props();
+  /** Who focuses the field gets the choice that is on: arrows go on from there. */
+  const first = $derived(
+    multi
+      ? 0
+      : Math.max(
+          0,
+          items.findIndex((item) => selected.includes(item.key)),
+        ),
+  );
 </script>
 
 <div
@@ -38,7 +47,7 @@
       title={segmented ? item.description : undefined}
     >
       <input
-        id={i === 0 ? id : undefined}
+        id={i === first ? id : undefined}
         type={multi ? "checkbox" : "radio"}
         name={multi ? undefined : id}
         checked={on}

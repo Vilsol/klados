@@ -96,8 +96,8 @@ async function openPanel(at: PanelAt, action: Action): Promise<void> {
   }
 }
 
-/** What the app does for the values and actions of a template shown at at. */
-export function handlersAt(at: () => PanelAt): ValueHandlers {
+/** What the app does for the values and actions of a template shown at at, whose dialogs ondialog opens. */
+export function handlersAt(at: () => PanelAt, ondialog: (action: Action) => void): ValueHandlers {
   return {
     oncopy: copyText,
     onexternal: (url) => void openLink(url),
@@ -122,7 +122,7 @@ export function handlersAt(at: () => PanelAt): ValueHandlers {
           void openPanel(at(), action);
           return;
         case "dialog":
-          notYet("dialogs of plugins");
+          ondialog(action);
           return;
         default:
       }
