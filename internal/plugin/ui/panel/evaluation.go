@@ -24,17 +24,19 @@ const (
 )
 
 // own is what one window adds to the inputs: the values of its form (task T27
-// sends them; the window, sort and search of a paged table are T14's).
+// sends them; the window, sort and search of a paged table are T14's), and its
+// chosen tabs.
 type own struct {
 	rev   uint32
 	input map[string]any
+	tabs  map[string]string
 }
 
-func (o *own) values() map[string]any {
-	if o == nil {
-		return nil
+// bind puts what the window adds into b.
+func (o *own) bind(b *ui.Bindings) {
+	if o != nil {
+		b.Input, b.Tabs = o.input, o.tabs
 	}
-	return o.input
 }
 
 // evaluation is the template drawn over a panel's inputs, for all windows that
@@ -175,7 +177,8 @@ func (e *evaluation) evaluate(o *own) bool {
 	e.saw, e.sawOwn = in.rev, o
 	shared, ok := in.bind(e)
 	b := *shared.b
-	b.Host.Now, b.Input = in.last, o.values()
+	b.Host.Now = in.last
+	o.bind(&b)
 	var res *ui.Result
 	switch {
 	case shared.failed != nil:

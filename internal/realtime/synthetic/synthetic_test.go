@@ -1,6 +1,7 @@
 package synthetic_test
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"io"
@@ -277,6 +278,15 @@ func TestHandlerPutReplacesTheObject(t *testing.T) {
 	again := get()
 	testza.AssertEqual(t, map[string]any{"edited": "yes"}, again["metadata"].(map[string]any)["labels"])
 	testza.AssertEqual(t, o["data"], again["data"])
+
+	// Lists and watches have it too.
+	for _, query := range []string{"", "?watch=true&resourceVersion=" + rv.(string)} {
+		res, err := http.Get(srv.URL + "/api/v1/namespaces/ns-000/secrets" + query)
+		testza.AssertNoError(t, err)
+		line, _ := bufio.NewReader(res.Body).ReadString('\n')
+		testza.AssertContains(t, line, `"labels":{"edited":"yes"}`)
+		_ = res.Body.Close()
+	}
 
 	code, _ = put(o)
 	testza.AssertEqual(t, http.StatusConflict, code)

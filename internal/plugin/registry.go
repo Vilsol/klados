@@ -129,6 +129,9 @@ type PluginInfo struct {
 	// UI is the outcome of loading the plugin's templates: each file and
 	// every problem with its place (docs/PLUGIN_UI.md, 10.6).
 	UI *ui.Set `json:"ui,omitempty"`
+	// Failures are the expressions of its templates that failed in open
+	// panels (5.7); the server's ListPlugins adds them.
+	Failures []ui.Failure `json:"failures,omitempty"`
 	// Load counts the loads of every plugin up to this one's last, so it
 	// differs after each reload of it. 0 for one that never loaded.
 	Load uint64 `json:"-"`
@@ -202,6 +205,9 @@ func (r *Registry) Register(p *LoadedPlugin, descReg *resource.Registry) error {
 		}
 		perms := derefPermsSummary(buildPermsSummary(p.Manifest.Permissions))
 		for _, dt := range p.Manifest.Extensions.DetailTabs {
+			if replaced(p.UI, "detailTab", dt.Id, dt.Gvr) {
+				continue
+			}
 			r.detailTabs = append(r.detailTabs, DetailTabEntry{
 				PluginName: name,
 				GVR:        dt.Gvr,
@@ -226,17 +232,25 @@ func (r *Registry) Register(p *LoadedPlugin, descReg *resource.Registry) error {
 			if of.Gvr != nil {
 				gvr = *of.Gvr
 			}
+			if replaced(p.UI, "overviewField", of.Id, gvr) {
+				continue
+			}
 			r.overviewFields = append(r.overviewFields, OverviewFieldEntry{
 				PluginName: name, GVR: gvr, ID: of.Id, Label: of.Label, Component: of.Component,
 			})
 		}
 		for _, lc := range listColumns {
-			r.listColumns = append(r.listColumns, lc)
+			if !replaced(p.UI, "listColumn", lc.ID, lc.GVR) {
+				r.listColumns = append(r.listColumns, lc)
+			}
 		}
 		for _, cm := range p.Manifest.Extensions.ContextMenu {
 			gvr := ""
 			if cm.Gvr != nil {
 				gvr = *cm.Gvr
+			}
+			if replaced(p.UI, "contextMenu", cm.Id, gvr) {
+				continue
 			}
 			r.contextMenuItems = append(r.contextMenuItems, ContextMenuEntry{
 				PluginName: name, GVR: gvr, ID: cm.Id, Label: cm.Label, Component: cm.Component,
@@ -271,6 +285,13 @@ func (r *Registry) Register(p *LoadedPlugin, descReg *resource.Registry) error {
 	slox.Info(r.ctx, "plugin registered", "plugin", name)
 	logUIProblems(r.ctx, name, p.UI)
 	return nil
+}
+
+// replaced tells whether a template takes the place of the manifest's
+// component for a slot (docs/PLUGIN_UI.md, 9.4): one of the same id and kind.
+func replaced(set *ui.Set, slot, id, gvr string) bool {
+	t := set.Template(slot, id)
+	return t != nil && (t.GVR == gvr || t.GVR == "*")
 }
 
 // validate checks a plugin's descriptors and list columns, and gives the

@@ -20,7 +20,7 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () =
   SetCompactRows: vi.fn(),
 }));
 vi.mock("../../plugins/slots.svelte.js", () => ({
-  slotRegistry: {getListColumns: () => []},
+  slotRegistry: {getListColumns: () => [], getTemplates: () => []},
 }));
 vi.mock("../loaded.svelte", () => ({
   setRegistryLoaded: vi.fn(),

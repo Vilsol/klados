@@ -1,0 +1,6 @@
+schema: ui/1.0
+slot: listColumn
+id: col
+label: Col
+gvr: apps.v1.deployments
+value: {text: metadata.name, onClick: {label: Copy, copy: metadata.name}}

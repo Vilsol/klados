@@ -1,0 +1,87 @@
+import {beforeEach, describe, expect, it, vi} from "vitest";
+
+const {push, setNamespaces, addTab, notify, openLink, GetResource} = vi.hoisted(() => ({
+  push: vi.fn(),
+  setNamespaces: vi.fn(),
+  addTab: vi.fn(),
+  notify: vi.fn(),
+  openLink: vi.fn(),
+  GetResource: vi.fn().mockResolvedValue({kind: "Pod"}),
+}));
+vi.mock("svelte-spa-router", () => ({push}));
+vi.mock("@klados/ui", () => ({copyText: vi.fn()}));
+vi.mock("$lib/stores/cluster.svelte", () => ({clusterStore: {setNamespaces}}));
+vi.mock("$lib/stores/bottom-panel.svelte", () => ({bottomPanelStore: {addTab}}));
+vi.mock("$lib/stores/notification.svelte", () => ({notificationStore: {push: notify, error: vi.fn()}}));
+vi.mock("$lib/utils/links", () => ({openLink}));
+vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({GetResource}));
+
+import {takeSearch} from "$lib/realtime/list-search";
+import type {Action} from "../../ui/model";
+import {handlersAt} from "../handlers";
+
+const PODS = "core.v1.pods";
+const onopenresource = vi.fn();
+const ontab = vi.fn();
+const at = {context: "k1", gvr: "core.v1.nodes", namespace: "", name: "n1", onopenresource, ontab};
+const action = (over: Partial<Action>) => ({t: "action", k: "a", id: "a", label: "A", mutates: false, ...over}) as Action;
+const run = (over: Partial<Action>, where = at) => handlersAt(() => where).onaction?.(action(over));
+const web = {gvr: PODS, namespace: "shop", name: "web"};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+describe("what a template's values and actions do in the app", () => {
+  it("open an object beside this one, or on its page", () => {
+    run({kind: "open", ref: web});
+    expect(onopenresource).toHaveBeenCalledWith(PODS, "shop", "web");
+    run({kind: "open", ref: web, in: "page"});
+    expect(push).toHaveBeenLastCalledWith("/c/k1/core.v1.pods/shop/web");
+    handlersAt(() => at).onopen?.(web, new MouseEvent("click", {ctrlKey: true}));
+    expect(push).toHaveBeenCalledTimes(2);
+    run({kind: "open", ref: web}, {...at, onopenresource: undefined as never});
+    expect(push).toHaveBeenCalledTimes(3);
+  });
+
+  it("open a list with its namespaces and search, once", () => {
+    run({kind: "navigate", navigate: {to: "list", gvr: PODS, namespaces: ["shop"], labelSelector: "app=web, tier!=db,env in (a,b)", search: "x"}});
+    expect(setNamespaces).toHaveBeenCalledWith("k1", ["shop"]);
+    expect(push).toHaveBeenLastCalledWith("/c/k1/core.v1.pods");
+    expect(takeSearch("k1", PODS)).toBe("label:app=web -label:tier=db x");
+    expect(takeSearch("k1", PODS)).toBe("");
+    handlersAt(() => at).onfilter?.(PODS, "app", "web");
+    expect(takeSearch("k1", "core.v1.nodes")).toBe("");
+  });
+
+  it("go to the app's other places", () => {
+    run({kind: "navigate", navigate: {to: "events"}});
+    run({kind: "navigate", navigate: {to: "overview"}});
+    expect(push.mock.calls.map(([p]) => p)).toEqual(["/c/k1/events", "/c/k1"]);
+    run({kind: "navigate", navigate: {to: "tab", tab: "events"}});
+    expect(ontab).toHaveBeenCalledWith("events");
+    run({kind: "navigate", navigate: {to: "tab", tab: "events"}}, {...at, ontab: undefined as never});
+    expect(onopenresource).toHaveBeenLastCalledWith("core.v1.nodes", "", "n1");
+    run({kind: "external", url: "https://example.com"});
+    expect(openLink).toHaveBeenCalledWith("https://example.com");
+  });
+
+  it("open the app's own panels for the target", async () => {
+    run({kind: "openPanel", panel: "logs", target: {...web, kind: "Pod"}, container: "app"});
+    await vi.waitFor(() => expect(addTab).toHaveBeenCalledWith(expect.objectContaining({kind: "logs", container: "app", ctxName: "k1", name: "web", resourceKind: "Pod", obj: {kind: "Pod"}})));
+    run({kind: "openPanel", panel: "logs"});
+    await vi.waitFor(() => expect(addTab).toHaveBeenLastCalledWith(expect.objectContaining({kind: "aggregate-logs", name: "n1"})));
+    GetResource.mockClear();
+    run({kind: "openPanel", panel: "edit"});
+    await vi.waitFor(() => expect(addTab).toHaveBeenLastCalledWith(expect.objectContaining({kind: "yaml", name: "n1"})));
+    expect(GetResource).not.toHaveBeenCalled();
+  });
+
+  it("say what klados does not show yet", () => {
+    run({kind: "dialog", dialog: "d"});
+    run({kind: "navigate", navigate: {to: "page", page: "p"}});
+    run({kind: "openPanel", panel: "portForward"});
+    expect(notify).toHaveBeenCalledTimes(3);
+    expect(push).not.toHaveBeenCalled();
+  });
+});

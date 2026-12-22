@@ -225,7 +225,7 @@ func (s *Server) connectServer() *connect.Server {
 	kladosv1connect.RegisterVolumeBrowserServiceHandler(server, NewVolumeBrowserHandler(s.deps.VolumeBrowser))
 	kladosv1connect.RegisterDrainServiceHandler(server, NewDrainHandler(s.deps.Drain))
 	kladosv1connect.RegisterMetricsServiceHandler(server, NewMetricsHandler(s.deps.Metrics))
-	kladosv1connect.RegisterPluginServiceHandler(server, NewPluginHandler(s.deps.Plugin))
+	kladosv1connect.RegisterPluginServiceHandler(server, NewPluginHandler(s.deps.Plugin, s.deps.panels))
 	kladosv1connect.RegisterHelmServiceHandler(server, NewHelmHandler(s.deps.Helm))
 	backend := realtime.Backend{Topics: hubTopics{s.hub}}
 	if s.deps.Realtime != nil {

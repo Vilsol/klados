@@ -23,6 +23,9 @@
   import {push} from "svelte-spa-router";
   import {paths} from "$lib/paths";
   import type {ActionDef} from "$lib/registry/index";
+  import {renderer} from "$lib/plugins/panels/renderer.svelte";
+  import {TOOLBAR_BUTTON} from "$lib/plugins/panels/toolbar-button";
+  import {slotRegistry} from "$lib/plugins/slots.svelte.js";
   import {liveDetail} from "$lib/realtime/live-detail";
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import {volumeBrowserStore} from "$lib/stores/volumeBrowser.svelte";
@@ -35,6 +38,8 @@
     namespace,
     name,
     actions,
+    onopenresource,
+    ontab,
   }: {
     obj: KubernetesResource;
     ctxName: string;
@@ -42,6 +47,9 @@
     namespace: string;
     name: string;
     actions: ActionDef[];
+    onopenresource?: (gvr: string, namespace: string, name: string) => void;
+    /** Shows the tab that an action of a plugin's template leads to. */
+    ontab?: (plugin: string, tab: string) => void;
   } = $props();
 
   let deleteOpen = $state(false);
@@ -315,6 +323,15 @@
           {action.label}
         </button>
       {/if}
+    {/if}
+  {/each}
+
+  {#each slotRegistry.getTemplates("objectAction", gvr) as entry (entry.key)}
+    {@const r = renderer.use()}
+    {#if r}
+      <r.ToolbarPanel {entry} at={{context: ctxName, gvr, namespace, name, onopenresource, ontab: (tab) => ontab?.(entry.plugin, tab)}} />
+    {:else if !entry.depends}
+      <button type="button" class={TOOLBAR_BUTTON} disabled>{entry.label}</button>
     {/if}
   {/each}
 

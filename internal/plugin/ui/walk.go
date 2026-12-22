@@ -266,12 +266,12 @@ func (w *tw) mapNode(n *node, m map[string]any, def string, path []string, sc sc
 		}
 		w.visit(child, p.schema, p.owner, cpath, csc, p.owner, k.raw)
 	}
-	if inner.cell && inner.rowObject {
+	if inner.column != "" {
 		w.derivedCells(elem, n, path, inner)
 	}
 }
 
-// derivedCells adds, beside the cells of a view table value's fields, one
+// derivedCells adds, beside the cells of a column's value, one
 // that is a function of them, as if the template had written it: a badge's
 // default tone (4.3.2), and what a quantity, a meter, a duration or a part of
 // a whole sorts by, whose own cells may be text ("250m", "90m"). The engine
@@ -476,8 +476,8 @@ func (w *tw) text(n *node, path []string, s string, sc scope) {
 		w.problem(n, bad, path, 3, SeverityError, err.Error(), "close it with }, or write $${ for a literal ${")
 		return
 	}
-	if sc.cell && sc.rowObject {
-		w.problem(n, -1, path, 3, SeverityWarning, "a view table does not compute text with ${…} inside a value", "write plain text, or compute the whole text in the value's expression")
+	if sc.column != "" {
+		w.problem(n, -1, path, 3, SeverityWarning, sc.column+" does not compute text with ${…} inside a value", "write plain text, or compute the whole text in the value's expression")
 	}
 	t := &Text{}
 	ok := true

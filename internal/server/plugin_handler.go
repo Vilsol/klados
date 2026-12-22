@@ -10,15 +10,18 @@ import (
 	"connectrpc.com/connect/v2"
 
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
+	"github.com/Vilsol/klados/internal/plugin/ui/panel"
 	"github.com/Vilsol/klados/internal/services"
 )
 
 type PluginHandler struct {
 	svc *services.PluginService
+	// Nil without plugin panels.
+	panels *panel.Manager
 }
 
-func NewPluginHandler(svc *services.PluginService) *PluginHandler {
-	return &PluginHandler{svc: svc}
+func NewPluginHandler(svc *services.PluginService, panels *panel.Manager) *PluginHandler {
+	return &PluginHandler{svc: svc, panels: panels}
 }
 
 func (h *PluginHandler) InvokeCommand(ctx context.Context, req *kladosv1.PluginInvokeCommandRequest) (*kladosv1.EmptyResponse, error) {
@@ -114,7 +117,13 @@ func (h *PluginHandler) ListPluginStorageKeys(ctx context.Context, req *kladosv1
 }
 
 func (h *PluginHandler) ListPlugins(ctx context.Context, req *kladosv1.EmptyRequest) (*kladosv1.JsonResponse, error) {
-	return jsonResponse(h.svc.ListPlugins())
+	plugins := h.svc.ListPlugins()
+	if h.panels != nil {
+		for i := range plugins {
+			plugins[i].Failures = h.panels.Failures(plugins[i].Name, plugins[i].Load)
+		}
+	}
+	return jsonResponse(plugins)
 }
 
 func (h *PluginHandler) GetPluginDescriptors(ctx context.Context, req *kladosv1.EmptyRequest) (*kladosv1.JsonResponse, error) {
