@@ -47,6 +47,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/plugin/ui/model"
+	"github.com/Vilsol/klados/internal/ui/detail"
 	"github.com/Vilsol/klados/internal/ui/panelview"
 )
 
@@ -90,6 +91,9 @@ type Options struct {
 	// Memory is where the user's choices are kept; the zero one keeps them for
 	// as long as the panel.
 	Memory panelview.Memory
+	// Site is where the panel stands, for its host blocks; without one they show
+	// nothing.
+	Site *detail.Site
 	// Level is that of the first heading, 3 if not set.
 	Level int
 	// Now is the clock, time.Now if nil.
@@ -100,6 +104,9 @@ type Options struct {
 type Panel struct {
 	// Width is the room there will be, 0 for as much as there was last time.
 	Width float32
+	// High is what a list may take before it scrolls inside itself, 0 for a
+	// part of a page.
+	High float32
 
 	ctx   context.Context
 	opt   Options
@@ -111,6 +118,7 @@ type Panel struct {
 	memo    map[memoKey]*memoized
 	frame   uint64
 	secrets map[string]*secret
+	hosts   map[hostKey]*hosted
 	asked   map[string]string // the tab that was asked for, by block
 	tip     tip
 	// What a panel keeps until it closes: its actions, what the user did to its
@@ -148,7 +156,7 @@ func New(ctx context.Context, opt Options) *Panel {
 	}
 	p := &Panel{
 		ctx: ctx, opt: opt, used: map[string]int{}, memo: map[memoKey]*memoized{},
-		secrets: map[string]*secret{}, asked: map[string]string{}, tables: map[string]*panelview.TableState{}, trees: map[string]*panelview.TreeState{}, stops: map[string]kept{},
+		secrets: map[string]*secret{}, hosts: map[hostKey]*hosted{}, asked: map[string]string{}, tables: map[string]*panelview.TableState{}, trees: map[string]*panelview.TreeState{}, stops: map[string]kept{},
 	}
 	p.actions = panelview.NewActions(p.window())
 	return p
@@ -197,6 +205,7 @@ func (p *Panel) Set(w *gui.Window, data []byte) error {
 // its questions. An action that runs goes on, and its news still comes.
 func (p *Panel) Close() {
 	p.closed = true
+	p.Rest()
 	clear(p.secrets)
 	p.actions.Close()
 	p.ask()
@@ -322,6 +331,12 @@ func (p *Panel) forget() {
 	for id, s := range p.secrets {
 		if s.frame != p.frame {
 			delete(p.secrets, id)
+		}
+	}
+	for key, h := range p.hosts {
+		if h.frame != p.frame {
+			h.Stop()
+			delete(p.hosts, key)
 		}
 	}
 }
