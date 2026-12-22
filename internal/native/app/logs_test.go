@@ -48,7 +48,9 @@ func TestLogsByKeyboard(t *testing.T) {
 	app.Write("an error")
 	log := "Log of pod " + name
 	u.press("End", "Enter")
-	u.sees("textarea", "YAML of Pod "+name)
+	u.sees("group", "Overview of Pod "+name)
+	u.press("Ctrl+PageUp")
+	u.isAt("textarea", "YAML of Pod "+name)
 	u.press("Alt+L")
 	u.reads("textarea", log, "1,000 lines, following. an error")
 	u.isAt("textarea", log)
@@ -117,10 +119,10 @@ func TestLogsStayFromPodToPod(t *testing.T) {
 	u.click("tab", "YAML")
 	u.sees("textarea", "YAML of Pod "+second)
 
-	// What has no logs has no tabs.
+	// What has no logs has no such tab.
 	u.click("treeitem", "Deployments")
 	u.click("item", prod.API.Name(synthetic.GVRDeployments, 0))
-	u.sees("textarea", "YAML of Deployment "+prod.API.Name(synthetic.GVRDeployments, 0))
+	u.sees("group", "Overview of Deployment "+prod.API.Name(synthetic.GVRDeployments, 0))
 	u.misses("tab", "Logs")
 }
 

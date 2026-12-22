@@ -46,7 +46,7 @@ func BenchmarkWindow(b *testing.B) {
 		{"scroll", nil, func(i int) { r.list.T.ScrollBy([]float64{100, -100}[i/500%2]*20, false) }},
 		{"scroll-beside", func() {
 			r.sh.OpenObject(pod)
-			r.until("the YAML", func() bool { return r.yaml.HasText() })
+			r.toYAML()
 		}, func(i int) { r.list.T.ScrollBy([]float64{100, -100}[i/500%2]*20, false) }},
 		{"redraw", nil, func(int) {}},
 		{"palette", func() { r.openOverlay(r.w, overlay{kind: overPalette, palette: r.sh.OpenPalette(r.offered(r.w))}) }, func(i int) { r.overlay.palette.SetQuery([]string{"", "p", "po", "pod", "kind", "kind01"}[i%6]) }},

@@ -241,8 +241,10 @@ func (u *user) wait(role, name, how string, is func(thing) bool) thing {
 	u.until(fmt.Sprintf("%s %q %s", role, name, how), func() bool {
 		found = nil
 		all := u.look()
-		for _, h := range all {
-			if h.Label == "" && slices.Contains([]string{"button", "checkbox", "grid", "item", "link", "menuitem", "textarea", "textbox", "treeitem"}, h.role) {
+		for i, h := range all {
+			// The items and tables of a template are named by what is in them.
+			holds := (h.role == "item" || h.role == "grid") && i+1 < len(all) && all[i+1].ParentIdx == i
+			if h.Label == "" && !holds && slices.Contains([]string{"button", "checkbox", "grid", "item", "link", "menuitem", "textarea", "textbox", "treeitem"}, h.role) {
 				u.Fatalf("a %s has no name; on screen:\n%s", h.role, u.outline())
 			}
 			// What a line of text says is on the text in it too.

@@ -16,6 +16,7 @@ import (
 	"github.com/Vilsol/klados/internal/ui/backend"
 	"github.com/Vilsol/klados/internal/ui/backend/inproc"
 	"github.com/Vilsol/klados/internal/ui/boot"
+	"github.com/Vilsol/klados/internal/ui/detail"
 	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/state"
 	"github.com/Vilsol/klados/internal/ui/uitest"
@@ -347,22 +348,21 @@ func TestColumnPicker(t *testing.T) {
 }
 
 func TestOwners(t *testing.T) {
-	testza.AssertEqual(t, []owner{{"apps/v1", "ReplicaSet", "web"}},
-		ownersOf([]byte(`{"metadata":{"ownerReferences":[{"apiVersion":"apps/v1","kind":"ReplicaSet","name":"web","uid":"1"}]}}`)))
-	testza.AssertLen(t, ownersOf(nil), 0)
-
 	w := open(t, uitest.New(t, two()))
 	w.OpenCluster(w.id("a"))
 	w.until("the kinds", func() bool { return w.Snapshot().KindsKnown })
 	w.OpenObject(pod(1))
-	w.object.owners = []owner{{"apps/v1", "Deployment", "web"}, {"v1", "Node", "node-1"}, {"apps/v1beta1", "Deployment", "old"}, {"example.com/v1", "Deployment", "other"}}
+	w.object.owners = []detail.OwnerRef{
+		{APIVersion: "apps/v1", Kind: "Deployment", Name: "web"}, {APIVersion: "v1", Kind: "Node", Name: "node-1"},
+		{APIVersion: "apps/v1beta1", Kind: "Deployment", Name: "old"}, {APIVersion: "example.com/v1", Kind: "Deployment", Name: "other"},
+	}
 	ns := pod(1).Namespace
 	testza.AssertEqual(t, []Owner{
 		{"Deployment", "web", ObjectID{synthetic.GVRDeployments, ns, "web"}},
 		{"Node", "node-1", ObjectID{"core.v1.nodes", "", "node-1"}},
 		{"Deployment", "old", ObjectID{synthetic.GVRDeployments, ns, "old"}},
 		{"Deployment", "other", ObjectID{}},
-	}, w.Owners())
+	}, w.OwnersOf(w.object))
 	before := w.Place()
 	w.OpenObject(w.Owners()[0].ID)
 	testza.AssertEqual(t, synthetic.GVRPods, w.Place().GVR, "beside the same list")

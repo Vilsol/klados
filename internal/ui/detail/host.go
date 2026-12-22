@@ -110,7 +110,7 @@ type Host struct {
 	stop   context.CancelFunc
 	around context.CancelFunc // ends the lists of uid
 	uid    string
-	of     string // the uid that Events and Related are of, also when stopped
+	of     string               // the uid that Events and Related are of, also when stopped
 	up     []context.CancelFunc // of Owners, those that are watched
 	known  map[string]*Event
 }
@@ -125,7 +125,7 @@ func (s *Site) Open(ctx context.Context, block string, to realtime.ObjectRef, ch
 
 // Start goes on after Stop.
 func (h *Host) Start(ctx context.Context) {
-	if h.Running() {
+	if h.Running() || ctx.Err() != nil {
 		return
 	}
 	h.ctx, h.stop = context.WithCancel(ctx)

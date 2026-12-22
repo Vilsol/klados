@@ -12,8 +12,9 @@ import (
 type Tab struct {
 	// ID is that of the panel in a descriptor's DetailPanels.
 	ID, Label string
-	// Template: it is klados' own template of that ID, and no tab of the window.
-	Template bool
+	// Plugin is whose template of that ID the tab is, ui.App for klados' own; ""
+	// for a tab that the window makes itself.
+	Plugin string
 }
 
 const (
@@ -36,7 +37,7 @@ func Tabs(d *resource.Descriptor) []Tab {
 		if label, ok := labels[id]; ok {
 			out = append(out, Tab{ID: id, Label: label})
 		} else if label := templateLabel(id); label != "" {
-			out = append(out, Tab{ID: id, Label: label, Template: true})
+			out = append(out, Tab{ID: id, Label: label, Plugin: ui.App})
 		}
 	}
 	if len(out) == 0 {

@@ -120,7 +120,7 @@ func (h *hosted) settled() bool {
 
 // pressed is a button that looks like a link, on one line.
 func (at Place) pressed(id, label, more string, off string, do func(*gui.Window)) gui.View {
-	ink := Ink{Size: medium, Color: at.Colors.Link}
+	ink := Ink{Size: small, Color: at.Colors.Link}
 	if off != "" {
 		ink.Color, more = at.Colors.Fg, off
 	}
@@ -131,7 +131,7 @@ func (at Place) pressed(id, label, more string, off string, do func(*gui.Window)
 func (at Place) opens(id, label, more string, to realtime.ObjectRef) gui.View {
 	open := at.Handlers().Open
 	if open == nil {
-		return at.Line(label, Ink{Size: medium}, more)
+		return at.Line(label, Ink{Size: small}, more)
 	}
 	return at.pressed(id, label, more, "", func(w *gui.Window) { open(w, refTo(to)) })
 }
@@ -150,7 +150,7 @@ func (at Place) owners(id string, h *hosted) []gui.View {
 		return nil
 	}
 	c := at.Colors
-	line := []gui.View{at.fit(0, at.Line("Owners", Ink{Size: medium, Color: c.Muted}, ""))}
+	line := []gui.View{at.fit(0, at.Line("Owners", Ink{Size: small, Color: c.Muted}, ""))}
 	for i, o := range h.Owners {
 		if i > 0 {
 			line = append(line, at.Icon("chevron-right", "", 12, c.Muted))
@@ -178,7 +178,7 @@ const longValue = 120
 
 func (at Place) metadata(id string, h *hosted) []gui.View {
 	c, m := at.Colors, &h.Meta
-	mono, muted := Ink{Size: small, Mono: true}, Ink{Size: medium, Color: c.Muted}
+	mono, muted := Ink{Size: small, Mono: true}, Ink{Size: small, Color: c.Muted}
 	chips := func(texts []string) gui.View {
 		items := make([]gui.View, len(texts))
 		in := at.In(at.Width - 14)
@@ -264,7 +264,7 @@ func (at Place) high() float32 {
 
 func (at Place) related(id string, h *hosted) []gui.View {
 	c := at.Colors
-	muted := Ink{Size: medium, Color: c.Muted}
+	muted := Ink{Size: small, Color: c.Muted}
 	out := at.owners(id, h)
 	if len(h.Related) == 0 {
 		return append(out, at.Text("No known child kinds for this resource.", muted))
@@ -325,13 +325,13 @@ func (at Place) virtual(id string, n int, key func(int) string, row func(int) gu
 var eventColumns = []struct {
 	name  string
 	width float32
-}{{"Type", 72}, {"Reason", 128}, {"Message", 0}, {"Count", 52}, {"First seen", 84}, {"Last seen", 84}, {"Source", 128}}
+}{{"Type", 92}, {"Reason", 128}, {"Message", 0}, {"Count", 52}, {"First seen", 84}, {"Last seen", 84}, {"Source", 128}}
 
 // eventTable is how wide a panel is that has room for the table.
 const eventTable = 720
 
 func (at Place) events(id string, h *hosted, d *model.BlockEvents) []gui.View {
-	c, muted := at.Colors, Ink{Size: medium, Color: at.Colors.Muted}
+	c, muted := at.Colors, Ink{Size: small, Color: at.Colors.Muted}
 	rest := h.EventsRest.Now(h.Down())
 	types := make([]string, len(d.Types))
 	for i, t := range d.Types {
@@ -474,7 +474,7 @@ func (at Place) moment(when time.Time) gui.View {
 
 // message is that of an event; the objects it names can be opened.
 func (at Place) message(id string, e *detail.Event) gui.View {
-	ink := Ink{Size: medium}
+	ink := Ink{Size: small}
 	if at.Handlers().Open == nil || len(e.Names) == 0 && e.Other == nil {
 		return at.Text(panelview.Head(e.Message, maxText), ink)
 	}

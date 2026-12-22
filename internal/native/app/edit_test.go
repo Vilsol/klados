@@ -62,6 +62,7 @@ func editor(t *testing.T) (*user, *uitest.Cluster, *puts) {
 	u, prod := writer(t, two())
 	sent := keepPuts(prod)
 	u.click("item", pod(edited))
+	u.click("tab", "YAML")
 	u.sees("textarea", "YAML of Pod "+pod(edited))
 	u.click("button", "Edit")
 	u.isAt("textarea", "YAML of Pod "+pod(edited))
@@ -242,6 +243,7 @@ func TestEditWhereNothingMayBeWritten(t *testing.T) {
 		"cluster prod is read-only in your settings":      readOnly,
 	} {
 		u.click("item", pod(edited))
+		u.click("tab", "YAML")
 		u.sees("text", "Read at…")
 		u.off("button", "Edit: "+why)
 		before := u.yaml()
@@ -302,6 +304,7 @@ func TestEditOfASecret(t *testing.T) {
 	u.types("Secrets")
 	u.press("Enter")
 	u.click("item", name)
+	u.click("tab", "YAML")
 	u.sees("textarea", "YAML of Secret "+name)
 	_, data, ok := strings.Cut(u.yaml(), "\ndata:\n")
 	testza.AssertTrue(t, ok)

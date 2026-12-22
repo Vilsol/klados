@@ -8,6 +8,7 @@ import (
 
 	"github.com/MarvinJWendt/testza"
 
+	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/plugin/ui/model"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/resource"
@@ -31,7 +32,7 @@ func TestTabs(t *testing.T) {
 	testza.AssertEqual(t, []string{"overview", "yaml", "events", "conditions", "related"}, of("overview", "yaml", "events", "conditions", "metadata", "related", "drift", "status"))
 	testza.AssertEqual(t, []string{"yaml"}, of(), "events have no page in the web app")
 	tabs := detail.Tabs(&resource.Descriptor{DetailPanels: []string{"overview", "hpa"}})
-	testza.AssertEqual(t, detail.Tab{ID: "hpa", Label: "Scaling", Template: true}, tabs[1])
+	testza.AssertEqual(t, detail.Tab{ID: "hpa", Label: "Scaling", Plugin: ui.App}, tabs[1])
 	testza.AssertEqual(t, detail.Tab{ID: "overview", Label: "Overview"}, tabs[0])
 }
 

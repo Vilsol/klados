@@ -2,7 +2,6 @@ package shell
 
 import (
 	"context"
-	"encoding/json"
 	"slices"
 	"strings"
 
@@ -10,6 +9,7 @@ import (
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/resource"
 	"github.com/Vilsol/klados/internal/ui/backend"
+	"github.com/Vilsol/klados/internal/ui/detail"
 	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/state"
 )
@@ -24,6 +24,7 @@ type List struct {
 	src    source
 	cancel context.CancelFunc
 	desc   *resource.Descriptor
+	filter string // for the Table, once there is one
 }
 
 // source is a backend.List that is not live while its cluster is unreachable. A
@@ -64,6 +65,9 @@ func (s *Shell) openList(gvr string, snap *state.Snapshot) *List {
 				s.b.SaveColumns(snap.Active, gvr, p)
 			}})
 			l.ask(columns.Sort, realtime.Filter{})
+			if l.filter != "" {
+				l.Table.SetFilter(l.filter)
+			}
 		}
 		s.opt.Changed()
 	})
@@ -135,15 +139,13 @@ type Object struct {
 	Kind string
 	// Ctx ends when it is not on screen any more.
 	Ctx context.Context
+	// Seen is the object over time, and Detail what its page shows now: its
+	// Record is the last there was. The Descriptor is nil for the first moment.
+	Seen   detail.Followed
+	Detail backend.Detail
 
 	cancel context.CancelFunc
-	owners []owner
-}
-
-type owner struct {
-	APIVersion string `json:"apiVersion"`
-	Kind       string `json:"kind"`
-	Name       string `json:"name"`
+	owners []detail.OwnerRef
 }
 
 // Owner is an object that owns another. Its ID is zero if the cluster does not
@@ -156,36 +158,29 @@ type Owner struct {
 func (s *Shell) openObject(id ObjectID) *Object {
 	ctx, cancel := context.WithCancel(s.scope)
 	o := &Object{ID: id, Ref: s.ref(id), Kind: s.KindOf(id.GVR), Ctx: ctx, cancel: cancel}
-	s.b.WatchObject(ctx, o.Ref, func(now backend.Object) {
-		if now.Record == nil {
-			return
+	s.b.WatchDetail(ctx, o.Ref, func(now backend.Detail) {
+		o.Seen.See(now.Object)
+		if o.Detail.Record != o.Seen.Record {
+			o.owners = detail.MetaOf(o.Seen.Record).Owners
 		}
-		if owners := ownersOf(now.Record.Object); !slices.Equal(owners, o.owners) {
-			o.owners = owners
-			s.opt.Changed()
-		}
+		o.Detail = now
+		o.Detail.Record = o.Seen.Record
+		s.opt.Changed()
 	})
 	return o
 }
 
-func ownersOf(object []byte) []owner {
-	var o struct {
-		Metadata struct {
-			OwnerReferences []owner `json:"ownerReferences"`
-		} `json:"metadata"`
-	}
-	if json.Unmarshal(object, &o) != nil {
-		return nil // stored without its JSON
-	}
-	return o.Metadata.OwnerReferences
+// PhaseOf says how it stands with an object, and what to tell the user of
+// it, "" for nothing.
+func (s *Shell) PhaseOf(o *Object) (detail.Phase, string) { return o.Seen.State(s.down) }
+
+// Site is where the panels of the open object stand.
+func (s *Shell) Site() *detail.Site {
+	return &detail.Site{Reads: s.b, Object: s.object.Ref, Served: s.served, Down: func() bool { return s.down }}
 }
 
-// Owners are those of the open object.
-func (s *Shell) Owners() []Owner {
-	o := s.Object()
-	if o == nil {
-		return nil
-	}
+// OwnersOf are those of an object that is or was open.
+func (s *Shell) OwnersOf(o *Object) []Owner {
 	var out []Owner
 	for _, ref := range o.owners {
 		own := Owner{Kind: ref.Kind, Name: ref.Name}
