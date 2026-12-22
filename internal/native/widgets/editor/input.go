@@ -28,10 +28,26 @@ func pressed(e *gui.Event) (ctrl, shift, alt bool) {
 }
 
 func (e *Editor) onKey(ctx gui.EventCtx) {
-	if e.key(ctx.Event, ctx.Window) || e.Shortcut(ctx.Event, ctx.Window) {
-		ctx.Consume()
-		e.again(ctx.Window)
+	ev, w := ctx.Event, ctx.Window
+	if e.editable && w.IMEComposing() {
+		ctx.Consume() // it is the input method's
+		return
 	}
+	left := e.leaves
+	if e.change(w, func() bool { return e.key(ev, w) || (e.editable && e.editKey(ev, w)) || e.Shortcut(ev, w) }) {
+		ctx.Consume()
+	}
+	if left && !modifier(ev.KeyCode) {
+		e.leaves = false
+	}
+}
+
+func modifier(k gui.KeyCode) bool {
+	switch k {
+	case gui.KeyLeftShift, gui.KeyRightShift, gui.KeyLeftControl, gui.KeyRightControl, gui.KeyLeftAlt, gui.KeyRightAlt, gui.KeyLeftSuper, gui.KeyRightSuper:
+		return true
+	}
+	return false
 }
 
 // key does what a key means to the text, and reports whether it means
@@ -104,6 +120,8 @@ func (e *Editor) Shortcut(ev *gui.Event, w *gui.Window) bool {
 		e.openLine(w)
 	case k == gui.KeyF3, k == gui.KeyG && ctrl:
 		e.next(w, shift)
+	case k == gui.KeyF8 && !ctrl && !alt:
+		e.nextProblem(w, shift)
 	case k == gui.KeyF && ctrl && !shift && !alt:
 		e.openFind(w)
 	default:
@@ -227,6 +245,8 @@ type drag struct {
 
 func (e *Editor) startDrag(w *gui.Window, unit func(int) (int, int), from, to int, x, y float32) {
 	e.drag = drag{unit: unit, from: from, to: to, x: x, y: y}
+	e.leaves = false
+	e.solid(w)
 	e.dragged(w)
 	w.MouseLock(gui.MouseLockCfg{
 		MouseMove: func(ctx gui.EventCtx) {

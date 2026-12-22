@@ -1,7 +1,6 @@
-// Package editor draws an internal/ui/editor Session with go-gui, to read: it
-// moves, selects, copies, folds, wraps and searches, and never changes the
-// text. Editing (stage 3 of docs/NATIVE_PORT_PLAN.md) adds what the spike's
-// widget has for it (spikes/nativeui/editor/gogui).
+// Package editor draws an internal/ui/editor Session with go-gui: to read, or,
+// after SetEditable, to change. The completion that the spike's widget has
+// (spikes/nativeui/editor/gogui) is not here yet.
 //
 //	e := editor.New(core.NewSession(text), editor.Options{ID: "yaml", Label: "YAML of pod web-1"})
 //	…
@@ -17,6 +16,17 @@
 //	Ctrl+Alt+G                             go to a line
 //	Ctrl+Shift+[ and ]                     fold and unfold where the caret is
 //	Ctrl+Alt+[ and ]                       fold and unfold everything
+//	F8, with Shift                         the next problem, and the one before
+//
+// and to change the text:
+//
+//	Tab, Shift+Tab, Ctrl+] and Ctrl+[      indent, and the other way
+//	Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z         undo, redo
+//	Ctrl+X, Ctrl+V                         cut, paste
+//	Ctrl+Backspace, Ctrl+Delete            delete a word
+//	Alt+Up, Alt+Down, Ctrl+Shift+K         move the line, delete it
+//	Ctrl+/                                 comment it out
+//	Escape, then Tab                       leave the text
 //
 // The text, the numbers beside it and the scroll bars are canvases of their
 // own: go-gui draws the text of a canvas above all of its shapes, and cuts it
@@ -44,10 +54,13 @@ const (
 
 // Options of an Editor.
 type Options struct {
-	// ID is unique in the window, and the start of the IDs in it.
+	// ID is unique in the window, has a ":" (go-gui then takes it as it is), and
+	// is the start of the IDs in it.
 	ID string
 	// Label says what is shown: "YAML of pod web-1".
 	Label string
+	// OnEdit runs after the user changed the text.
+	OnEdit func()
 }
 
 // Editor is the widget. It belongs to the UI goroutine.
@@ -56,6 +69,12 @@ type Editor struct {
 	opt Options
 
 	guides, wrap bool
+	editable     bool
+	// leaves: Escape came last, so Tab goes on to the next control.
+	leaves bool
+	blink  int // the caret is off while it is odd
+	// Marks make the lines those of a comparison.
+	Marks []Mark
 
 	c        *look.Colors
 	syntax   *syntax
@@ -223,9 +242,10 @@ func (e *Editor) View(w *gui.Window) gui.View {
 	if f := w.IsFocus(e.opt.ID); f != e.focused {
 		e.focused = f
 		e.version++
+		e.solid(w)
 	}
-	canvas := func(cfg gui.DrawCanvasCfg) gui.View {
-		cfg.ID, cfg.VersionFn, cfg.Clip, cfg.OnMouseScroll = e.id(cfg.ID), e.drawn, true, e.onWheel
+	canvas := func(cfg gui.DrawCanvasCfg, version func() uint64) gui.View {
+		cfg.ID, cfg.VersionFn, cfg.Clip, cfg.OnMouseScroll = e.id(cfg.ID), version, true, e.onWheel
 		return gui.DrawCanvas(cfg)
 	}
 	var content []gui.View
@@ -241,28 +261,36 @@ func (e *Editor) View(w *gui.Window) gui.View {
 			canvas(gui.DrawCanvasCfg{
 				ID: "gutter", Sizing: gui.FixedFill, Width: e.gutterWidth(), Color: e.c.Surface,
 				OnDraw: e.drawGutter, OnClick: e.onGutter, OnMouseMove: e.onGutterMove,
-			}),
+			}, e.drawn),
 			canvas(gui.DrawCanvasCfg{
 				ID: "text", Sizing: gui.FillFill, Color: e.c.Bg,
 				OnDraw: e.draw, OnClick: e.onPress, OnMouseMove: e.onMove,
-			}),
+			}, func() uint64 { return e.drawn()<<1 | uint64(e.blink%2) }),
 			e.vbar.View(e.c, e.drawn),
 		},
 	}))
 	if !e.wrap {
 		content = append(content, e.hbar.View(e.c, e.drawn))
 	}
-	return gui.Column(gui.ContainerCfg{
-		ID: e.opt.ID, Focusable: true, Sizing: gui.FillFill,
+	state, says := gui.AccessStateReadOnly, strconv.Itoa(e.S.Doc.Text().Lines())+" lines"
+	if e.editable {
+		state, says = 0, says+". Escape, then Tab, leaves the text"
+	}
+	if e.editable || len(e.S.Problems()) > 0 {
+		content = append(content, e.foot())
+	}
+	return e.withMenu(w, gui.Column(gui.ContainerCfg{
+		ID: e.opt.ID, Focusable: true, AcceptsTextInput: e.editable, Sizing: gui.FillFill,
 		Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
 		Clip: true, Color: e.c.Bg,
 		A11YRole:    gui.AccessRoleTextArea,
-		A11YState:   gui.AccessStateReadOnly,
-		A11YCfg:     gui.A11YCfg{A11YLabel: e.opt.Label, A11YDescription: strconv.Itoa(e.S.Doc.Text().Lines()) + " lines"},
+		A11YState:   state,
+		A11YCfg:     gui.A11YCfg{A11YLabel: e.opt.Label, A11YDescription: says},
 		OnKeyDown:   e.onKey,
+		OnChar:      e.onChar,
 		AmendLayout: e.placed,
 		Content:     content,
-	})
+	}))
 }
 
 // placed learns where the text canvas is. It comes before the canvases are
@@ -278,6 +306,10 @@ func (e *Editor) placed(ctx gui.EventCtx) {
 		e.width, e.height = s.Width, s.Height
 		e.version++
 		e.layout()
+	}
+	if ctx.Window.IMEComposing() && e.focused {
+		row, x := e.S.Caret(e.S.Doc.Primary().Head)
+		ctx.Window.IMESetRect(e.x+e.left()+x, e.y+e.S.View.LineY(row), 1, e.S.View.LineHeight)
 	}
 }
 
@@ -305,6 +337,10 @@ func (e *Editor) layout() {
 func (e *Editor) left() float32 { return e.S.View.CharWidth / 2 }
 
 func (e *Editor) gutterWidth() float32 {
-	digits := max(3, len(strconv.Itoa(e.S.Doc.Text().Lines())))
+	last := e.S.Doc.Text().Lines()
+	for _, m := range e.Marks {
+		last = max(last, m.Number)
+	}
+	digits := max(3, len(strconv.Itoa(last)))
 	return float32(digits)*e.S.View.CharWidth + 2*numberPad + foldWidth
 }

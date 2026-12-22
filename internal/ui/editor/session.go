@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"slices"
 	"sync"
 	"time"
 
@@ -41,6 +42,10 @@ type Session struct {
 	// Diags are sorted by From; edits shift them until the next
 	// validation replaces them.
 	Diags []Diagnostic
+	// Refused are problems that the linter does not know of: what a cluster
+	// said about the text. They shift like Diags, and stay until the owner
+	// takes them away.
+	Refused []Diagnostic
 	// LintErr is the linter's error for the current text (too large).
 	LintErr error
 	// LintTime is how long the last lint took.
@@ -123,7 +128,7 @@ func NewSession(s string) *Session {
 			ss.HL.Edit(old, new, c.From, c.OldTo, c.NewTo)
 			ss.Rows.edit(old, new, c)
 		}
-		ss.Diags = shiftDiags(ss.Diags, c)
+		ss.Diags, ss.Refused = shiftDiags(ss.Diags, c), shiftDiags(ss.Refused, c)
 	})
 	return ss
 }
@@ -266,20 +271,25 @@ func (s *Session) skipFolds(m Motion) {
 	}
 }
 
-// DiagsOnLine returns the diagnostics touching line.
-func (s *Session) DiagsOnLine(line int) []Diagnostic {
-	r := s.Doc.Text()
-	a, b := r.LineStart(line), r.LineEnd(line)
-	var out []Diagnostic
-	for _, d := range s.Diags {
-		if d.From <= b && d.To >= a {
-			out = append(out, d)
-		}
-		if d.From > b {
-			break
-		}
+// Problems are Diags and Refused, sorted by From.
+func (s *Session) Problems() []Diagnostic {
+	if len(s.Refused) == 0 {
+		return s.Diags
 	}
+	out := slices.Concat(s.Diags, s.Refused)
+	slices.SortStableFunc(out, func(a, b Diagnostic) int { return a.From - b.From })
 	return out
+}
+
+// LineProblem is a Diagnostic about a line, counted from 1, or about the text if
+// there is no such line.
+func (s *Session) LineProblem(line int, says string) Diagnostic {
+	r := s.Doc.Text()
+	if line < 1 || line > r.Lines() {
+		return Diagnostic{Message: says}
+	}
+	t, start := r.Line(line-1), r.LineStart(line-1)
+	return Diagnostic{From: start + text.Indent(t), To: start + len(t), Message: says}
 }
 
 // SetScalar replaces the value of the key at path (as KeyPath prints it,

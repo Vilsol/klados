@@ -42,6 +42,11 @@ func (e *Editor) draw(dc *gui.DrawContext) {
 	rows := make([]core.Row, 0, last-first+1)
 	s.Rows.Each(first, last, func(_ int, r core.Row) { rows = append(rows, r) })
 	yOf := func(row int) float32 { return look.Snap(dc, v.LineY(row)) }
+	for i, r := range rows {
+		if color, ok := e.markColor(r.Line); ok {
+			dc.FilledRect(0, yOf(first+i), dc.Width, v.LineHeight, color.WithOpacity(0.13))
+		}
+	}
 
 	sels, p := s.Doc.Selections(), s.Doc.Primary()
 	if e.focused && len(sels) == 1 && p.Empty() {
@@ -66,9 +71,15 @@ func (e *Editor) draw(dc *gui.DrawContext) {
 	}
 	var toks []yamlsyn.Token
 	of := -1
+	problems := s.Problems()
 	for i, r := range rows {
 		y := yOf(first + i)
 		start := doc.LineStart(r.Line)
+		for _, p := range problems {
+			if p.From <= start+r.To && p.To >= start+r.From {
+				e.drawWave(dc, r, p.From-start, p.To-start, y+v.LineHeight-2)
+			}
+		}
 		for _, m := range matches {
 			color := e.syntax.match
 			if m.From == p.From() && m.To == p.To() {
@@ -97,7 +108,7 @@ func (e *Editor) draw(dc *gui.DrawContext) {
 			v.ContentWidth = max(v.ContentWidth, v.LineWidth(r.Text, s.Doc.Tab))
 		}
 	}
-	if e.focused {
+	if e.focused && e.caretShows() {
 		for _, sel := range sels {
 			if row, x := s.Caret(sel.Head); row >= first && row <= last {
 				dc.FilledRect(look.Snap(dc, e.left()+x-1), yOf(row)+1, 2, v.LineHeight-2, e.c.Accent)
@@ -300,13 +311,23 @@ func (e *Editor) drawGutter(dc *gui.DrawContext) {
 	if e.focused {
 		caret = s.Doc.Text().LineOf(s.Doc.Primary().Head)
 	}
-	style := e.style
+	style, problems := e.style, s.Problems()
 	s.Rows.Each(first, last, func(row int, r core.Row) {
 		y := look.Snap(dc, v.LineY(row))
 		style.Color = e.c.Muted
 		if r.Line == caret {
 			dc.FilledRect(0, y, dc.Width-1, v.LineHeight, e.c.Hover)
 			style.Color = e.c.Fg
+		}
+		if e.Marks != nil {
+			e.drawMark(dc, r, y, style)
+			return
+		}
+		if start := s.Doc.Text().LineStart(r.Line); slices.ContainsFunc(problems, func(p core.Diagnostic) bool {
+			return p.From <= start+len(r.Text) && p.To >= start
+		}) {
+			dc.FilledRect(0, y, 3, v.LineHeight, e.c.Bad)
+			style.Color = e.c.Bad
 		}
 		if !r.First() {
 			return
