@@ -540,3 +540,19 @@ func TestChurn(t *testing.T) {
 		}
 	}
 }
+
+// A frame that comes before the Poll that Wake asked for takes note of the
+// placeholders that are due.
+func TestBodies_ThatTimeAloneChanges(t *testing.T) {
+	r := &rig{T: t, view: realtimetest.NewView(), now: noon}
+	r.table = New(Options{RowHeight: 10, Now: func() time.Time { return r.now }})
+	r.view.SetStatus(realtime.Status{State: realtime.StateSyncing})
+	r.table.SetSource(r.view)
+	r.table.Poll()
+	r.table.Frame(300, 100)
+	blank := r.table.Version()
+	r.now = r.now.Add(2 * quiet)
+	r.table.Frame(300, 100)
+	testza.AssertEqual(t, BodyLoading, r.table.Body())
+	testza.AssertNotEqual(t, blank, r.table.Version())
+}
