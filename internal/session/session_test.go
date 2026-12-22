@@ -353,3 +353,22 @@ func TestLoadNative_IsAFileOfItsOwn(t *testing.T) {
 		testza.AssertNoError(t, os.Remove(p))
 	}
 }
+
+func TestNamespaceSelections_SurviveARestart(t *testing.T) {
+	withTempXDG(t)
+	s, err := LoadNative()
+	testza.AssertNoError(t, err)
+	s.SelectNamespaces("one", []string{"a"})
+	s.SelectNamespaces("several", []string{"b", "a"})
+	s.SelectNamespaces("all", []string{"a", "b"})
+	s.SelectNamespaces("all", nil)
+	s.SelectNamespaces("fewer", []string{"a", "b"})
+	s.SelectNamespaces("fewer", []string{"b"})
+	testza.AssertNoError(t, s.Close())
+
+	next, err := LoadNative()
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, map[string][]string{"one": {"a"}, "several": {"b", "a"}, "fewer": {"b"}}, next.NamespaceSelections())
+	// Every context has the entry that older code and the id memory go by.
+	testza.AssertEqual(t, map[string]string{"one": "a", "several": "", "all": "", "fewer": "b"}, next.ActiveNamespaces)
+}

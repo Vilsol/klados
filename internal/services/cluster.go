@@ -548,6 +548,7 @@ func (c *ClusterService) forgetContexts(path string, ids []cluster.ContextID) {
 		for _, id := range ids {
 			s.ConnectedClusters = removeString(s.ConnectedClusters, string(id))
 			delete(s.ActiveNamespaces, string(id))
+			delete(s.SelectedNamespaces, string(id))
 			if s.LastActiveContext == string(id) {
 				s.LastActiveContext = ""
 			}
