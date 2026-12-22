@@ -11,7 +11,7 @@
 //	                       cluster goes through services.AppService.Serve or
 //	                       services.Ask
 //	internal/ui/state      N1.3: client state, fed by backend only
-//	internal/ui/list       N1.4: the list core, from spikes/nativeui/core
+//	internal/ui/list       the list core: rows, columns, scroll, selection
 //	internal/ui/editor/…   N1.6: the editor core, from spikes/nativeui/editor
 //	internal/native        a Go module of its own: the go-gui half and the
 //	                       binary (app/ has the window and screens, widgets/ the

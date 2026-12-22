@@ -69,6 +69,7 @@ mise run gate
 mise run spike:check     # builds the go-gui spikes, tests spike:core and
                          # spike:pluginui: they import internal/
 mise run native:check    # builds, vets and tests the native client, headless
+mise run native:bench    # the native list at 4K over 100,000 pods, headless
 mise run e2e:migration   # old config and session files, built binary
 mise run e2e:browser     # headless Chromium, fake cluster
 
@@ -210,6 +211,8 @@ To test an outage use `clustertest.Serve` with `Manager.QuickMonitorForTest`; te
 A read-only preview of a native desktop UI on go-gui (`docs/NATIVE_PORT_PLAN.md`, stage 1), which runs beside the desktop app. `internal/ui` is everything that does not draw (its package comment says what belongs where) and may not depend on a toolkit (`TestToolkitFree`); it is part of the main module and of `ci`. `internal/native` draws with go-gui and has the binary. It is a **Go module of its own**, so the main `go.mod` has no toolkit in it; after a change of the main `go.mod` run `(cd internal/native && go mod tidy)` (`native:check` says so). go-gui is patched: build and test through `mise run native:build` / `native:test`, or with `-modfile "$(./gogui.sh)"` in `internal/native`. Once the fork exists, a `replace` line in `internal/native/go.mod` is all it takes.
 
 `internal/ui/boot` starts the services in process and is what keeps the client harmless beside the running app; its package comment lists everything the two share. Every cluster is read-only: `server.Capabilities.ReadOnly` → `AppService.ForceReadOnly`, which makes `AppService.ReadOnly` always true and has the gate of every connection refuse all but reads (`cluster.Manager.RefuseWrites`). `config.json` is read and never written (`config.LoadDetached`: changes stay in memory), its state is `session-native.json`, and it has no port-forwards and no plugins.
+
+The resource list is `internal/ui/list` (rows, columns, scroll position, selection, all by object and not by row number; sorting and filtering stay the View's) drawn by `internal/native/widgets/list` on canvases, with an empty shape behind each row that carries its ID, role and label for tests and screen readers. It draws only when something on screen changed or an age turned.
 
 Tests render headless in go-gui's test window (`gui.NewTestWindow`). Never open the client's window on the session's display from a test or an agent.
 
