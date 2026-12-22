@@ -83,7 +83,7 @@ type Table struct {
 
 	shown, coming Status
 	comingAt      time.Time
-	details       realtime.Details
+	format        formatter
 
 	// The window: rows[i] is row off+i of total.
 	off         int
@@ -398,12 +398,12 @@ func (t *Table) reloading(st realtime.Status, w realtime.WindowResult) bool {
 }
 
 func (t *Table) setStatusNoted(st realtime.Status) {
-	before, onDemand := t.shown, t.details.OnDemand
+	before, onDemand := t.shown, t.format.details.OnDemand
 	t.setStatus(st, t.now)
 	if t.shown != before {
 		t.version++
 	}
-	if t.details.OnDemand != onDemand {
+	if t.format.details.OnDemand != onDemand {
 		t.reformat()
 	}
 }
@@ -486,7 +486,7 @@ func (t *Table) take(w realtime.WindowResult) {
 	for i, rec := range w.Records {
 		r := t.old[rec.UID]
 		if r == nil || r.rec != rec {
-			n := makeRow(rec, t.cols, t.details)
+			n := t.format.row(rec, t.cols)
 			if r != nil && r.looksLike(n) {
 				r.rec = rec
 			} else {
@@ -537,11 +537,13 @@ func sameRows(a, b []*Row) bool {
 	return true
 }
 
-// reformat formats the rows anew.
+// Reformat formats the rows anew, when text is measured in another way.
+func (t *Table) Reformat() { t.reformat() }
+
 func (t *Table) reformat() {
 	t.version++
 	for i, r := range t.rows {
-		n := makeRow(r.rec, t.cols, t.details)
+		n := t.format.row(r.rec, t.cols)
 		t.rows[i], t.byUID[n.Key.UID] = n, n
 	}
 }

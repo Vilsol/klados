@@ -16,7 +16,7 @@ var noon = time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC)
 
 func cellOf(c realtime.Cell, as resource.RenderType, metadataOnly bool, d realtime.Details) Cell {
 	rec := &realtime.Record{Columns: realtime.NewColumnSet(1, []string{"c"}), Cells: []realtime.Cell{c}, MetadataOnly: metadataOnly}
-	out := makeCell(rec, Column{ID: "c", Type: as}, d)
+	out := (&formatter{details: d}).cell(rec, Column{ID: "c", Type: as})
 	out.tick(noon)
 	return out
 }
@@ -70,7 +70,7 @@ func TestCellsOfAMetadataRow(t *testing.T) {
 	pending := realtime.StateCell(realtime.CellPending)
 	testza.AssertEqual(t, Loading, cellOf(pending, resource.RenderText, true, realtime.Details{Pending: 3}).Kind)
 	testza.AssertEqual(t, NotLoaded, cellOf(pending, resource.RenderText, true, realtime.Details{Pending: 3, OnDemand: true}).Kind)
-	absent := makeCell(&realtime.Record{Columns: realtime.NewColumnSet(1, nil)}, Column{ID: "x"}, realtime.Details{})
+	absent := (&formatter{}).cell(&realtime.Record{Columns: realtime.NewColumnSet(1, nil)}, Column{ID: "x"})
 	testza.AssertEqual(t, Unavailable, absent.Kind)
 }
 
@@ -148,7 +148,7 @@ func TestRowSaysItselfInWords(t *testing.T) {
 		},
 	}
 	cols := []Column{{ID: "Name", Title: "Name"}, {ID: "Status", Title: "Status", Type: resource.RenderBadge}, {ID: "Age", Title: "Age", Type: resource.RenderAge}, {ID: "IP", Title: "IP"}}
-	r := makeRow(rec, cols, realtime.Details{})
+	r := (&formatter{}).row(rec, cols)
 	testza.AssertEqual(t, "web, Status Failed", r.Label)
 	testza.AssertEqual(t, Unhealthy, r.Health)
 	testza.AssertEqual(t, "0 of 1 ready", r.HealthReason)

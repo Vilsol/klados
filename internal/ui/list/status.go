@@ -3,6 +3,7 @@ package list
 import (
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Vilsol/klados/internal/realtime"
@@ -79,6 +80,9 @@ func statusOf(st realtime.Status) Status {
 	case realtime.StateRelisting:
 		bad("Relisting…", "Reading the list from the cluster again", Info, false)
 	case realtime.StateDisconnected:
+		if strings.EqualFold(s.Message, "cluster disconnected") {
+			s.Message = "" // the label says it
+		}
 		bad("Cluster unreachable", "The list goes on by itself once the cluster answers", Bad, false)
 	case realtime.StateError:
 		bad("Error", "The cluster returned an error; trying again", Bad, false)
@@ -124,7 +128,7 @@ func loaded(s realtime.SourceState) bool {
 
 // setStatus takes the source's status, to be shown when it settled.
 func (t *Table) setStatus(st realtime.Status, now time.Time) {
-	t.details = st.Details
+	t.format.details = st.Details
 	s := statusOf(st)
 	if loaded(st.State) {
 		t.complete = true

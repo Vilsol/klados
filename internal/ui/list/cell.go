@@ -92,9 +92,38 @@ type Cell struct {
 	fitText  string
 }
 
-// makeCell formats the cell of rec for col. details says how the rows' missing
-// details fare.
-func makeCell(rec *realtime.Record, col Column, details realtime.Details) Cell {
+// formatter makes cells of Records.
+type formatter struct {
+	// details says how the rows' missing details fare.
+	details realtime.Details
+	// What JSON says, by its text: the containers of most pods say the same,
+	// and decoding is most of the work of a row.
+	containers map[string]Cell
+	health     map[string]health
+}
+
+type health struct {
+	level  Health
+	reason string
+}
+
+// remember is how many different texts a formatter keeps.
+const remember = 2000
+
+func decoded[T any](known *map[string]T, raw string, decode func([]byte) T) T {
+	if v, ok := (*known)[raw]; ok {
+		return v
+	}
+	if *known == nil || len(*known) >= remember {
+		*known = map[string]T{}
+	}
+	v := decode([]byte(raw))
+	(*known)[raw] = v
+	return v
+}
+
+// cell formats the cell of rec for col.
+func (f *formatter) cell(rec *realtime.Record, col Column) Cell {
 	c, ok := rec.Cell(col.ID)
 	if !ok {
 		return Cell{Kind: Unavailable, Text: "—"}
@@ -104,7 +133,7 @@ func makeCell(rec *realtime.Record, col Column, details realtime.Details) Cell {
 		switch {
 		case !rec.MetadataOnly:
 			return Cell{Kind: Pending, Text: "…"}
-		case details.OnDemand:
+		case f.details.OnDemand:
 			return Cell{Kind: NotLoaded, Text: "–"}
 		}
 		return Cell{Kind: Loading}
@@ -114,6 +143,16 @@ func makeCell(rec *realtime.Record, col Column, details realtime.Details) Cell {
 		return Cell{Kind: Failed, Text: "!", Tone: Bad}
 	}
 
+	if c.Kind() == realtime.CellJSON {
+		switch col.Type {
+		case resource.RenderContainers:
+			return decoded(&f.containers, c.Str(), containers)
+		case resource.RenderControlledBy:
+			var owner struct{ Kind string }
+			_ = json.Unmarshal(c.JSON(), &owner) // no owner: an empty cell
+			return Cell{Text: owner.Kind}
+		}
+	}
 	text := cellText(c)
 	switch col.Type {
 	case resource.RenderBadge:
@@ -128,14 +167,6 @@ func makeCell(rec *realtime.Record, col Column, details realtime.Details) Cell {
 		if f, ok := fraction(text); ok {
 			return Cell{Kind: Progress, Text: text, Fraction: f}
 		}
-	case resource.RenderContainers:
-		return containers(c, text)
-	case resource.RenderControlledBy:
-		var owner struct{ Kind, Name string }
-		if c.Kind() != realtime.CellJSON || json.Unmarshal(c.JSON(), &owner) != nil {
-			return Cell{}
-		}
-		return Cell{Text: owner.Kind}
 	}
 	return Cell{Text: text}
 }
@@ -193,7 +224,7 @@ func fraction(s string) (float32, bool) {
 	return float32(min(part/whole, 1)), true
 }
 
-func containers(c realtime.Cell, text string) Cell {
+func containers(raw []byte) Cell {
 	var v struct {
 		Terminating bool
 		Containers  []struct {
@@ -201,8 +232,8 @@ func containers(c realtime.Cell, text string) Cell {
 			Restarts                    any
 		}
 	}
-	if c.Kind() != realtime.CellJSON || json.Unmarshal(c.JSON(), &v) != nil {
-		return Cell{Text: text}
+	if json.Unmarshal(raw, &v) != nil {
+		return Cell{Text: string(raw)}
 	}
 	out := Cell{Kind: Containers, Terminating: v.Terminating, Containers: make([]Container, len(v.Containers))}
 	states := make([]string, len(v.Containers))
@@ -295,13 +326,19 @@ const (
 	Unhealthy
 )
 
-func healthOf(rec *realtime.Record) (Health, string) {
-	c, ok := rec.Cell(NameID + ":health")
+func healthOf(raw []byte) health {
 	var v struct{ Level, Reason string }
-	if !ok || c.Kind() != realtime.CellJSON || json.Unmarshal(c.JSON(), &v) != nil {
-		return NoHealth, ""
+	_ = json.Unmarshal(raw, &v) // what is not health has none
+	h := health{reason: v.Reason}
+	switch v.Level {
+	case "healthy":
+		h.level = Healthy
+	case "progressing":
+		h.level = Progressing
+	case "unhealthy":
+		h.level = Unhealthy
 	}
-	return map[string]Health{"healthy": Healthy, "progressing": Progressing, "unhealthy": Unhealthy}[v.Level], v.Reason
+	return h
 }
 
 // Row is an object of the list, formatted. It is the same Row for as long as
@@ -317,22 +354,28 @@ type Row struct {
 	rec *realtime.Record
 }
 
-func makeRow(rec *realtime.Record, cols []Column, details realtime.Details) *Row {
+func (f *formatter) row(rec *realtime.Record, cols []Column) *Row {
 	r := &Row{
 		Key:   realtime.ObjectKey{UID: rec.UID, Namespace: rec.Namespace, Name: rec.Name},
 		Cells: make([]Cell, len(cols)),
 		rec:   rec,
 	}
-	r.Health, r.HealthReason = healthOf(rec)
-	label := []string{rec.Name}
+	if c, ok := rec.Cell(NameID + ":health"); ok && c.Kind() == realtime.CellJSON {
+		h := decoded(&f.health, c.Str(), healthOf)
+		r.Health, r.HealthReason = h.level, h.reason
+	}
+	var label strings.Builder
+	label.WriteString(rec.Name)
 	for i, col := range cols {
-		c := makeCell(rec, col, details)
+		c := f.cell(rec, col)
 		r.Cells[i] = c
 		if col.ID != NameID && c.Text != "" && c.Kind != Age && c.Kind < Pending {
-			label = append(label, col.Title+" "+c.Text)
+			for _, s := range [...]string{", ", col.Title, " ", c.Text} {
+				label.WriteString(s)
+			}
 		}
 	}
-	r.Label = strings.Join(label, ", ")
+	r.Label = label.String()
 	return r
 }
 
