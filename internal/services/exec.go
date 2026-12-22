@@ -39,6 +39,14 @@ func (s *ExecService) OpenExecSession(ctxName, ns, podName, container, shell str
 	})
 }
 
+// OpenShell is OpenExecSession for a frontend in this process: the shell runs
+// until ctx ends or it is closed, or its cluster becomes read-only (execGuard).
+func (s *ExecService) OpenShell(ctx context.Context, ctxName, ns, podName, container, shell string) (*exec.Shell, error) {
+	return Ask(ctx, s.appService, cluster.Request{Context: ctxName, Write: "opening a shell"}, func(_ context.Context, id string) (*exec.Shell, error) {
+		return s.manager.Open(ctx, id, ns, podName, container, shell)
+	})
+}
+
 func (s *ExecService) CloseExecSession(sessionID string) {
 	s.manager.CloseSession(sessionID)
 }
