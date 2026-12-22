@@ -14,6 +14,7 @@ import (
 	"golang.org/x/text/message"
 	k8syaml "sigs.k8s.io/yaml"
 
+	"github.com/Vilsol/klados/internal/celenv"
 	"github.com/Vilsol/klados/internal/plugin/schema"
 	"github.com/Vilsol/klados/internal/plugin/types"
 	"github.com/Vilsol/klados/internal/plugin/ui"
@@ -213,6 +214,10 @@ func (l *Loader) LoadPlugin(dir string) (*LoadedPlugin, error) {
 		}
 	}
 
+	if err := checkColumnWork(manifest, descriptors); err != nil {
+		return nil, err
+	}
+
 	// Templates load before any Wasm runs. A template with problems is left
 	// out of the set; the plugin loads either way.
 	uiSet := ui.Load(ui.Input{Dir: dir, Manifest: manifest, OwnKey: PluginKey(manifest.Name)})
@@ -223,6 +228,46 @@ func (l *Loader) LoadPlugin(dir string) (*LoadedPlugin, error) {
 		Descriptors: descriptors,
 		UI:          uiSet,
 	}, nil
+}
+
+// maxColumnCheckWork bounds what compiling the list columns and overview
+// fields of one plugin takes, in the units of celenv.Env.CheckWork: a few
+// seconds. The Projector compiles them, holding up every other list that
+// opens meanwhile. A hundred ordinary columns are a hundredth
+// of it.
+const maxColumnCheckWork = 2 * celenv.MaxCheckWork
+
+func checkColumnWork(m *types.ManifestV1Json, descriptors []*resource.Descriptor) error {
+	var cols []resource.Column
+	if m.Extensions != nil {
+		for _, lc := range m.Extensions.ListColumns {
+			cols = append(cols, toListColumnEntry(m.Name, lc).Column())
+		}
+	}
+	var exprs []string
+	for _, d := range descriptors {
+		cols = append(cols, d.Columns...)
+		for _, f := range d.OverviewFields {
+			exprs = append(exprs, f.Expr)
+		}
+		for _, a := range d.Actions {
+			exprs = append(exprs, a.DisabledWhen)
+		}
+	}
+	for _, c := range cols {
+		exprs = append(exprs, c.Expr, c.SortExpr)
+		for _, in := range c.Inputs {
+			exprs = append(exprs, in)
+		}
+	}
+	work := int64(0)
+	for _, expr := range exprs {
+		// The least an expression takes, however short, is 0.1 ms.
+		if work += 1_000 + celenv.Default().CheckWork(expr); work > maxColumnCheckWork {
+			return errors.New("the expressions of its list columns take too long to compile; shorten them")
+		}
+	}
+	return nil
 }
 
 var schemaPrinter = message.NewPrinter(language.English)

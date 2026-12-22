@@ -739,3 +739,25 @@ func TestSubstringAndCharAtAnswerAsCELDoes(t *testing.T) {
 		}
 	}
 }
+
+// The type checker's time grows with the square of an expression. One of
+// 30 KB that is all conditions compiles; one that would take many seconds
+// is refused before it is checked.
+func TestLongExpressionsCompileOrAreRefused(t *testing.T) {
+	list := func(item string, n int) string {
+		return "[" + strings.TrimSuffix(strings.Repeat(item+",", n), ",") + "]"
+	}
+	for _, expr := range []string{
+		list("a == 'some-value' ? 'text' : 'b'", 900), strings.TrimSuffix(strings.Repeat("a == 'x' || ", 2_400), " || "), list("a.?b.orValue('')", 1_600),
+		list("'abcdefgh'", 9_000), list("a['example.com/annotation']", 800), "[" + strings.Repeat("a.exists(x, x.b == 'c'),", 300) + "]",
+	} {
+		_, err := program(Default(), expr, CellLimits(CellCostLimit))
+		testza.AssertNoError(t, err, expr[:40])
+		testza.AssertTrue(t, Default().CheckWork(expr) < MaxCheckWork, expr[:40])
+	}
+	for _, expr := range []string{list("{}", 9_990), list("[]", 9_900), list("a in b", 2_490), list("a[b]", 2_490), list("optional.none()", 4_900), list("a in {1: a}", 1_990)} {
+		_, err := Default().Parse(expr)
+		testza.AssertNotNil(t, err, expr[:20])
+		testza.AssertContains(t, err.Error(), "for its types to be checked")
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/google/cel-go/cel"
+	"github.com/google/cel-go/checker"
 	"github.com/google/cel-go/common/ast"
 	"github.com/google/cel-go/common/types"
 	"github.com/google/cel-go/common/types/ref"
@@ -35,6 +36,9 @@ func plannedNodes() []cel.EnvOption {
 	return []cel.EnvOption{
 		identity(orderedFn, "klados_ordered", ordered),
 		identity(stepFn, "klados_step", func(v ref.Val) ref.Val { return v }),
+		cel.CostEstimatorOptions(checker.OverloadCostEstimate("klados_step", func(checker.CostEstimator, *checker.AstNode, []checker.AstNode) *checker.CallEstimate {
+			return &checker.CallEstimate{}
+		})),
 		identity(optionalFn, "klados_optional", optionalItem),
 		// The key's type is not told: a literal {x: x} has a type twice as
 		// large as x's, so a chain of them doubles at every link, and the type

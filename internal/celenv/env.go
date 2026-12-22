@@ -81,6 +81,7 @@ type Env struct {
 	// fullOnly holds the functions only the full environment declares, or
 	// declares with more overloads.
 	fullOnly map[string]bool
+	checking map[string]checking
 	let      bool
 }
 
@@ -146,7 +147,7 @@ func New(opts Options) (*Env, error) {
 		return nil, fmt.Errorf("full environment: %w", err)
 	}
 	maps.Copy(impls, all)
-	e := &Env{core: core, full: full, coreSafe: map[string]bool{}, fullOnly: map[string]bool{}, let: opts.Let}
+	e := &Env{core: core, full: full, coreSafe: map[string]bool{}, fullOnly: map[string]bool{}, checking: checkingOf(full), let: opts.Let}
 	coreFns := core.Functions()
 	for name, fn := range full.Functions() {
 		if c, ok := coreFns[name]; ok && slices.Equal(overloadIDs(c.OverloadDecls()), overloadIDs(fn.OverloadDecls())) {
@@ -223,7 +224,7 @@ func (e *Env) Parse(expr string) (*Parsed, error) {
 	if iss != nil && iss.Err() != nil {
 		return nil, fail(iss.Err())
 	}
-	if err := checkSize(parsed); err != nil {
+	if err := e.checkParsed(parsed); err != nil {
 		return nil, fail(err)
 	}
 	free, core := e.analyse(parsed)
@@ -235,12 +236,23 @@ func (e *Env) Parse(expr string) (*Parsed, error) {
 	if iss != nil && iss.Err() != nil {
 		return nil, fail(iss.Err())
 	}
-	if err := checkSize(parsed); err != nil {
+	if err := e.checkParsed(parsed); err != nil {
 		return nil, fail(err)
 	}
 	free, _ = e.analyse(parsed)
 	prepare(parsed)
 	return &Parsed{Ast: parsed, Env: e.full, Free: free, Text: text, shifts: shifts}, nil
+}
+
+// checkParsed refuses an expression that would take long to check.
+func (e *Env) checkParsed(parsed *cel.Ast) error {
+	if err := checkSize(parsed); err != nil {
+		return err
+	}
+	if e.checkWork(parsed) > MaxCheckWork {
+		return fmt.Errorf("the expression has too many comparisons, calls, and empty lists and maps for its types to be checked")
+	}
+	return nil
 }
 
 // analyse walks parsed once for its free identifiers and for whether every

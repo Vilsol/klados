@@ -421,7 +421,74 @@ const (
 	// such types over and over: it took minutes for sixty lists each made of
 	// the one before, bound with cel.bind.
 	MaxTypeDepth = 24
+	// MaxCheckWork bounds the work of the type checker on one expression, in
+	// units of about 100 ns (Env.CheckWork): about a second at the most.
+	MaxCheckWork = 10_000_000
 )
+
+// checking is what a call of a function with type parameters is to the type
+// checker: the overloads it tries, and the type variables they have. It
+// copies every variable it has found so far for every overload it tries, so
+// its time grows with the square of an expression's length: 30 KB of {}, {}, …
+// took 10 s.
+type checking struct{ tries, variables int64 }
+
+func checkingOf(env *cel.Env) map[string]checking {
+	out := map[string]checking{}
+	for name, fn := range env.Functions() {
+		c := checking{}
+		for _, o := range fn.OverloadDecls() {
+			if n := len(o.TypeParams()); n > 0 {
+				c.tries++
+				c.variables += int64(n)
+			}
+		}
+		if c.tries > 0 {
+			out[name] = c
+		}
+	}
+	return out
+}
+
+func (e *Env) checkWork(a *cel.Ast) int64 {
+	var sum checking
+	add := func(tries, variables int64) { sum.tries += tries; sum.variables += variables }
+	ast.PostOrderVisit(a.NativeRep().Expr(), ast.NewExprVisitor(func(x ast.Expr) {
+		switch x.Kind() {
+		case ast.ListKind:
+			if x.AsList().Size() == 0 {
+				add(1, 1)
+			}
+		case ast.MapKind:
+			if x.AsMap().Size() == 0 {
+				add(1, 2)
+			}
+		case ast.CallKind:
+			call := x.AsCall()
+			c, ok := e.checking[call.FunctionName()]
+			if !ok && call.IsMemberFunction() {
+				if q, qualified := containers.ToQualifiedName(call.Target()); qualified {
+					c = e.checking[q+"."+call.FunctionName()]
+				}
+			}
+			add(c.tries, c.variables)
+		case ast.ComprehensionKind:
+			add(2, 2) // orderedFn and stepFn
+		}
+	}))
+	return sum.tries * sum.variables / 2
+}
+
+// CheckWork is how much work checking the types of expr is, in units of about
+// 100 ns; none for an expression that is refused before that. For a caller
+// that has many expressions to compile: MaxCheckWork bounds each.
+func (e *Env) CheckWork(expr string) int64 {
+	p, err := e.Parse(expr)
+	if err != nil {
+		return 0
+	}
+	return e.checkWork(p.Ast)
+}
 
 func nodes(a *cel.Ast) int {
 	n := 0
