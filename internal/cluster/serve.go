@@ -208,8 +208,8 @@ type Request struct {
 
 // Serve runs fn for a request, so that a cluster that is down never holds up
 // the user: the request is refused before it starts, and answered as soon as
-// its cluster turns unavailable while it runs. An in-process frontend calls
-// it as the RPC layer does.
+// its cluster turns unavailable while it runs. Frontends come through
+// services.AppService.Serve.
 //
 // fn must use the context it is given for its calls. It decides what happens
 // to them (see manner), and an early answer cancels it for a read. A write
@@ -325,22 +325,22 @@ func (r Request) failed(op *operation, err error) error {
 func Ask[T any](ctx context.Context, m *Manager, r Request, fn func(context.Context) (T, error)) (T, error) {
 	var mu sync.Mutex
 	var out T
-	detached, detach := false, r.Detach
+	done, detached, detach := false, false, r.Detach
 	r.Detach = func() bool {
 		if detach != nil && !detach() {
 			return false
 		}
 		mu.Lock()
 		defer mu.Unlock()
-		detached = true
-		return true
+		detached = !done
+		return detached
 	}
 	err := m.Serve(ctx, r, func(ctx context.Context) error {
 		v, err := fn(ctx)
 		mu.Lock()
 		defer mu.Unlock()
 		if !detached {
-			out = v
+			out, done = v, true
 		}
 		return err
 	})

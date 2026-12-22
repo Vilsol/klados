@@ -7,6 +7,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
 
 	"github.com/Vilsol/klados/gen/klados/v1/kladosv1connect"
@@ -46,41 +47,78 @@ var localProcedures = map[string]bool{
 	kladosv1connect.MetricsServiceSetPrometheusEndpointProcedure: true,
 }
 
-// availabilityInterceptor serves the RPCs that name a context through
-// cluster.Manager.Serve, so that a cluster that is down never holds up the
-// browser. A browser opens six connections to an HTTP/1.1 origin, and each
-// unary RPC occupies one until it is answered: five that wait for a silent
-// cluster would stall every request of the app, whatever cluster it is for.
+// clusterInterceptor serves the unary RPCs with a "context" field through
+// services.AppService.Serve, the entry point it shares with a frontend in the
+// same process: the context reference is resolved to its id, a cluster write
+// (writeAction) on a read-only cluster is refused, and a cluster that is down
+// never holds up the browser. A browser opens six connections to an HTTP/1.1
+// origin, and each unary RPC occupies one until it is answered: five that
+// wait for a silent cluster would stall every request of the app, whatever
+// cluster it is for.
 //
-// It gives the refusal of a call one code and message, whichever handler it
-// passed through. It must come after contextInterceptor, which puts the
-// context's id into the request.
-func availabilityInterceptor(app *services.AppService) connect.ServerInterceptor {
+// It gives a refusal one code and message, whichever handler the call passed
+// through.
+func clusterInterceptor(app *services.AppService) connect.ServerInterceptor {
 	return func(next connect.ServerFunc) connect.ServerFunc {
 		return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
 			field := contextField(spec)
-			if field == nil || stateProcedures[spec.Procedure] || connectionProcedures[spec.Procedure] || app.ClusterManager() == nil {
-				return unavailableError(next(ctx, spec, stream))
+			if field == nil {
+				return refusalError(next(ctx, spec, stream))
 			}
 			kind, err := protoregistry.GlobalTypes.FindMessageByName(field.ContainingMessage().FullName())
 			if err != nil {
 				return err
 			}
-			msg := kind.New().Interface()
-			if err := stream.Receive(msg); err != nil {
+			msg := kind.New()
+			if err := stream.Receive(msg.Interface()); err != nil {
 				return err
 			}
-			call := &servedStream{ServerStream: stream, request: msg}
-			return unavailableError(app.ClusterManager().Serve(ctx, cluster.Request{
-				Context: msg.ProtoReflect().Get(field).String(),
-				Write:   writeAction(spec.Procedure),
-				Local:   localProcedures[spec.Procedure],
-				// Its answer follows as an event.
-				NoWait: spec.Procedure == kladosv1connect.AppServiceGetClusterHealthProcedure,
-				Detach: call.detach,
-			}, func(ctx context.Context) error { return next(ctx, spec, call) }))
+			call := &servedStream{ServerStream: stream, request: msg.Interface()}
+			handle := func(ctx context.Context, id string) error {
+				msg.Set(field, protoreflect.ValueOfString(id))
+				return next(ctx, spec, call)
+			}
+			ref, write := msg.Get(field).String(), writeAction(spec.Procedure)
+			switch {
+			case stateProcedures[spec.Procedure] && write == "":
+				id, ok := contextIDs(app.StateContextID).resolve(ref)
+				if !ok {
+					return contextNotFound(ref)
+				}
+				err = handle(ctx, id)
+			case connectionProcedures[spec.Procedure]:
+				var id string
+				if id, err = app.Admit(ref, write); err == nil {
+					err = handle(ctx, id)
+				}
+			default:
+				err = app.Serve(ctx, cluster.Request{
+					Context: ref,
+					Write:   write,
+					Local:   localProcedures[spec.Procedure],
+					// Its answer follows as an event.
+					NoWait: spec.Procedure == kladosv1connect.AppServiceGetClusterHealthProcedure,
+					Detach: call.detach,
+				}, handle)
+			}
+			return refusalError(err)
 		}
 	}
+}
+
+// refusalError gives what AppService.Serve refuses its code: CodeNotFound for
+// a context that is not loaded, CodePermissionDenied for a write on a
+// read-only cluster, and unavailableError's.
+func refusalError(err error) error {
+	if _, ok := errors.AsType[*connect.Error](err); !ok {
+		if unknown, ok := errors.AsType[*services.UnknownContextError](err); ok {
+			return connect.NewError(connect.CodeNotFound, unknown.Error()).WithCause(err)
+		}
+		if refused, ok := errors.AsType[*services.ReadOnlyError](err); ok {
+			return connect.NewError(connect.CodePermissionDenied, refused.Error()).WithCause(err)
+		}
+	}
+	return unavailableError(err)
 }
 
 // unavailableError answers a refused call with CodeUnavailable and the

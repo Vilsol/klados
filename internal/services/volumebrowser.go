@@ -67,13 +67,12 @@ func (s *VolumeBrowserService) For(ctx context.Context) *VolumeBrowserService {
 	return &c
 }
 
-// Serve runs the start of a volume browser through cluster.Manager.Serve.
-func (s *VolumeBrowserService) Serve(ctx context.Context, contextName string, fn func(*VolumeBrowserService) (SpawnResult, error)) (SpawnResult, error) {
-	if s.readOnly(contextName) {
-		return SpawnResult{}, s.appService.readOnlyError(contextName, startingVolumeBrowser)
-	}
-	return cluster.Ask(ctx, s.appService.ClusterManager(), cluster.Request{Context: contextName, Write: startingVolumeBrowser},
-		func(ctx context.Context) (SpawnResult, error) { return fn(s.For(ctx)) })
+// Serve runs the start of a volume browser through AppService.Serve.
+func (s *VolumeBrowserService) Serve(ctx context.Context, req SpawnRequestDTO, fn func(*VolumeBrowserService, SpawnRequestDTO) (SpawnResult, error)) (SpawnResult, error) {
+	return Ask(ctx, s.appService, cluster.Request{Context: req.ContextName, Write: startingVolumeBrowser}, func(ctx context.Context, id string) (SpawnResult, error) {
+		req.ContextName = id
+		return fn(s.For(ctx), req)
+	})
 }
 
 const startingVolumeBrowser = "starting a volume browser"

@@ -166,6 +166,28 @@ func TestServe_LostAnswerOfAWrite(t *testing.T) {
 	testza.AssertNotContains(t, del().Error(), "may still take effect")
 }
 
+// The cluster goes down at the moment a request is done: it was done, and its
+// result is the answer.
+func TestAsk_SuccessStaysASuccess(t *testing.T) {
+	f := connectThrough(t, syntheticAPI(), "{}", nil)
+	f.await(t, StatusConnected)
+	conn, _ := f.m.GetConnection(f.id)
+	returned := make(chan struct{})
+	r := Request{Context: f.id, Write: "scaling", Detach: func() bool {
+		<-returned
+		// Until Ask has the result, too.
+		time.Sleep(100 * time.Millisecond)
+		return true
+	}}
+	got, err := Ask(context.Background(), f.m, r, func(context.Context) (int, error) {
+		defer close(returned)
+		conn.link.set(linkState{phase: phaseRefusing, status: StatusError})
+		return 7, nil
+	})
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, 7, got)
+}
+
 type firstConn struct{}
 
 // firstConnContext marks the requests of the first connection.

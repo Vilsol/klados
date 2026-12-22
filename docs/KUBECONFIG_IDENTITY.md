@@ -902,7 +902,7 @@ own, by name is `CodeNotFound`), `internal/services/contextrefs_test.go`,
 **The boundary.** Every context reference a client sends is checked before
 a service sees it:
 
-- Unary RPCs: `contextInterceptor`, a Connect server interceptor that
+- Unary RPCs: `clusterInterceptor`, a Connect server interceptor that
   `Server.connectServer` installs, resolves the top-level string field
   `context` of every unary request that has one (found from the method's
   descriptor, so a new RPC is covered without a handler change) with
@@ -991,7 +991,7 @@ terminal.
 
 - Every RPC is classified in `internal/server/readonly.go`:
   `clusterWrites` (procedure to action) or `readOnlySafe`.
-  `contextInterceptor` refuses a write whose `context` names a read-only
+  `clusterInterceptor` refuses a write whose `context` names a read-only
   cluster, after resolving it and before the handler runs. An RPC in
   neither table counts as a write, and
   `TestReadOnly_EveryProcedureIsClassified` fails until it is classified
@@ -1268,7 +1268,7 @@ removed or kept, with the reason. All in `internal/cluster` unless noted.
 1. **Removed.** The name branch of `Manager.resolveLocked`, and
    `resolveLocked` with it: every `contextRef` method takes an id, and
    `Resolve` says whether a string is a loaded or connected context's id.
-   So `contextInterceptor`, `contextIDs` and the bulk, download and volume
+   So `clusterInterceptor`, `contextIDs` and the bulk, download and volume
    browser routes refuse a name as `CodeNotFound` with no change of their
    own; the realtime wrappers that resolved views, watches and plugin
    streams (`contextViews`, `contextObjects`, `Realtime.ContextViews`,
