@@ -469,10 +469,10 @@ What this means for each piece:
   on the UI goroutine, `fn` with every newest `PanelState` until `ctx` ends,
   `SetHost` for namespaces, locale and visibility. `inproc` only has to hold
   one `Local`. The client boots without plugins (`NoPlugins`) until stage 4.
-- **Logs and exec.** The spikes fed the widgets through an in-memory `Conn`
-  shim over the WebSocket frames. Production adds an in-process API to
-  `internal/exec` and `internal/logs` (`Open(ctx, …) (io.ReadWriteCloser,
-  resize)`), which the WebSocket routes then also use (task N5.2).
+- **Logs and exec.** As built in N5.2: `logs.Streamer.Open` and
+  `exec.Manager.Open`, which the WebSocket routes use too. The client reads logs
+  through `Backend.ReadLog` and `FollowLog`; a shell comes to the interface with
+  its screen (N5.3), over `ExecService.OpenShell`.
 
 ### 3.2 What the Connect layer does today that an in-process client skips
 
@@ -1228,16 +1228,17 @@ Done: N5.1, N5.2 and, but for the download, N5.4 (below).
   (`TestDragIsDrawnAtOnce`, `BenchmarkLog/drag`), and lines that are not in view
   draw nothing.
 - **What it costs** at 4K, a frame of the whole window while a pod writes 10,000
-  lines a second into a log of 100,000 and more (`BenchmarkFastLog`): 4.8 ms, p95
-  8.1 ms, on the owner's machine with a load of 30 to 40 from other work; 9,996
-  lines a second taken, 127 MB of heap with 452,000 lines. Two fifths are go-gui
+  lines a second into a log of 100,000 and more (`BenchmarkFastLog`): 3.8 ms, p95
+  5.3 ms, on the owner's machine with a load of 11 to 14 from other work (4.8 and
+  8.1 ms with one of 24 to 40); 9,994 lines a second taken, 129 MB of heap with
+  451,000 lines. Two fifths are go-gui
   measuring text it has not seen before, which every row is then. A frame of a
-  drag, without the rest of the window: 1.1 ms. The budget of 4 ms wants a
+  drag, without the rest of the window: 1.0 ms. The budget of 4 ms wants a
   measurement on an idle machine.
 - **Otherwise than in the web app, on purpose:** the lines of before a restart stay
   (the web starts anew with the last 200); all containers include the init and
   ephemeral ones, in the order of time; new lines are counted while the user reads
-  further up; Filter is there without a search bar of its own; 500,000 lines in
+  further up; 500,000 lines in
   place of 50,000; words that name a level are coloured from the start.
 - **Missing:** Download. The portal client is still in `cmd/`, with no save path in
   this client (it comes with N4 or N5.9, whichever moves it to
