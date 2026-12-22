@@ -272,7 +272,7 @@ func (l *List) toolbar() gui.View {
 		Text:             t.Filter(),
 		Placeholder:      "Filter: name, ns:…, label:…   ( / )",
 		A11YCfg:          gui.A11YCfg{A11YLabel: "Filter " + l.opt.Label},
-		Width:            380,
+		Width:            max(min(380, l.width-230), 140), // room for the count and the status
 		Colors:           gui.ColorSet{Base: l.c.Bg, Border: l.c.Border},
 		OnTextChanged:    l.onFilter,
 		PlaceholderStyle: placeholder,
@@ -299,7 +299,7 @@ func (l *List) toolbar() gui.View {
 			Content:    []gui.View{l.text(st.Label, l.small, tone.Text)},
 		}),
 	)
-	if st.Stale && st.Message != "" && t.Body() == core.BodyRows {
+	if st.Message != "" && (st.Stale && t.Body() == core.BodyRows || st.Label == "Partial") {
 		content = append(content, l.text(st.Message, l.small, l.c.Muted))
 	}
 	if t.Provisional() {
