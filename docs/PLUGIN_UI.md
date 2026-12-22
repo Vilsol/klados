@@ -672,7 +672,9 @@ over 3.6), `internal/realtime/panels.go`, `internal/realtime/session/panels.go`,
   `plugins:loaded` and `plugin:error`. A plugin loaded anew that still has
   the template keeps its panels: the gate opens each again with the new
   `PanelRequest.PluginLoad`, on the Session's goroutine, and then closes the
-  old one, so the manager never has to notice a reload. Tests and the
+  old one, so the manager never has to notice a reload. Between two loads
+  (`PluginInfo.Reloading`) it leaves the plugin's panels alone and refuses
+  new ones `UNAVAILABLE`; one that ended stays ended. Tests and the
   contract server use
   `realtimetest.Panels`, a scripted provider that shares panels as the
   manager will.

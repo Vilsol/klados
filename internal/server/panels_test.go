@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -85,9 +86,25 @@ func (p *gatePlugins) setLoad(name string, load uint64) {
 	defer p.mu.Unlock()
 	for i := range p.list {
 		if p.list[i].Name == name {
-			p.list[i].Load = load
+			p.list[i].Load, p.list[i].Reloading = load, false
 		}
 	}
+}
+
+func (p *gatePlugins) reloading(name string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for i := range p.list {
+		if p.list[i].Name == name {
+			p.list[i].Reloading = true
+		}
+	}
+}
+
+func (p *gatePlugins) remove(name string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.list = slices.DeleteFunc(p.list, func(i plugin.PluginInfo) bool { return i.Name == name })
 }
 
 func gateFixture() (*panelGate, *realtimetest.Panels, *gateContexts, *gatePlugins) {
@@ -282,6 +299,75 @@ func TestPanelsFollowTheirPluginsLoad(t *testing.T) {
 	testza.AssertEqual(t, 0, len(fake.Keys()))
 }
 
+// While a plugin is between two loads nothing is known of its templates: a
+// check that falls into that time, for whatever reason, leaves its panels
+// alone. What the reload came to decides.
+func TestPanelsOutliveACheckDuringAReload(t *testing.T) {
+	g, fake, _, plugins := gateFixture()
+	plugins.setLoad("p", 1)
+	req := nodeTab("p", "k1")
+	key := realtimetest.PanelKey(req)
+	open := func() realtime.Panel {
+		t.Helper()
+		p, err := g.Open(context.Background(), req, func() {})
+		testza.AssertNoError(t, err)
+		return p
+	}
+	p := open()
+	fake.Echo(key)
+	live := p.Current()
+
+	plugins.reloading("p")
+	g.recheck()
+	testza.AssertEqual(t, live, p.Current())
+	_, err := g.Open(context.Background(), req, func() {})
+	testza.AssertEqual(t, realtime.CodeUnavailable, realtime.CodeOf(err))
+	testza.AssertContains(t, err.Error(), "reloaded")
+
+	// The second of two reloads begins before the window looks.
+	plugins.setLoad("p", 2)
+	g.recheck()
+	plugins.reloading("p")
+	testza.AssertEqual(t, live, p.Current())
+	plugins.setLoad("p", 3)
+	g.recheck()
+	testza.AssertNil(t, p.Current().Ended)
+	testza.AssertEqual(t, uint64(3), fake.Requests(key)[0].PluginLoad)
+
+	// It begins while the manager is asked, which then refuses.
+	fake.Refuse("p", realtime.Errorf(realtime.CodeNotFound, "no such load"))
+	plugins.setLoad("p", 4)
+	g.recheck()
+	fake.OnOpen(func() { plugins.reloading("p") })
+	testza.AssertNil(t, p.Current().Ended)
+	plugins.setLoad("p", 5)
+	_, err = g.Open(context.Background(), req, func() {})
+	testza.AssertEqual(t, realtime.CodeUnavailable, realtime.CodeOf(err))
+	fake.OnOpen(nil)
+	fake.Refuse("p", nil)
+	plugins.setLoad("p", 6)
+	g.recheck()
+	testza.AssertNil(t, p.Current().Ended)
+	testza.AssertEqual(t, uint64(6), fake.Requests(key)[0].PluginLoad)
+
+	// A reload that fails ends the panel with the reason, as does a removal.
+	plugins.reloading("p")
+	g.recheck()
+	plugins.setLoad("p", 6)
+	plugins.setStatus("p", plugin.StatusErrored)
+	g.recheck()
+	testza.AssertEqual(t, realtime.CodeUnavailable, realtime.CodeOf(p.Current().Ended))
+	p.Close()
+
+	plugins.setStatus("p", plugin.StatusActive)
+	p = open()
+	plugins.remove("p")
+	g.recheck()
+	testza.AssertEqual(t, realtime.CodeNotFound, realtime.CodeOf(p.Current().Ended))
+	p.Close()
+	testza.AssertEqual(t, 0, len(fake.Keys()))
+}
+
 const panelPluginManifest = `{
   "schemaVersion": 1,
   "name": "panel-test",
@@ -431,6 +517,40 @@ func TestADegradedPluginsPanelsEnd(t *testing.T) {
 	testza.AssertEqual(t, realtime.CodeUnavailable, realtime.CodeOf(p.Current().Ended))
 	_, err = g.Open(ctx, nodeTab("p", "kpanel00001"), func() {})
 	testza.AssertEqual(t, realtime.CodeUnavailable, realtime.CodeOf(err))
+}
+
+// The plugin service reloading a plugin several times in a row, as saving its
+// files does: the check after one reload runs into the next.
+func TestPanelsSurviveReloadsInARow(t *testing.T) {
+	installPanelPlugin(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cfg, err := config.Load()
+	testza.AssertNoError(t, err)
+	hub := NewHub(ctx)
+	deps, err := Bootstrap(ctx, hub, cfg, sessiontest.Load(t), Capabilities{Mode: "server"})
+	testza.AssertNoError(t, err)
+	t.Cleanup(func() { cancel(); deps.Shutdown() })
+	mgr := deps.App.ClusterManager()
+	mgr.SetConnectionForTest("kpanel00001", cluster.NewTestConnection(nil, nil))
+	fake := realtimetest.NewPanels()
+	g := gatePanels(ctx, hub, fake, mgr, deps.Plugin.ListPlugins)
+	req := realtime.PanelRequest{Plugin: "panel-test", Slot: "detailTab", TemplateID: "node-info", Context: "kpanel00001",
+		Target: &realtime.PanelTarget{GVR: "core.v1.nodes", Name: "worker-a"}, Caps: realtime.RendererCaps{Model: "model/1.0"}}
+	for range 10 {
+		p, err := g.Open(ctx, req, func() {})
+		testza.AssertNoError(t, err)
+		for range 3 {
+			testza.AssertNoError(t, deps.Plugin.ReloadPlugin("panel-test"))
+		}
+		load := deps.Plugin.ListPlugins()[0].Load
+		realtimetest.Eventually(t, "the panel is of the newest load", func() bool {
+			if err := p.Current().Ended; err != nil {
+				t.Fatalf("the panel ended: %v", err)
+			}
+			return fake.Requests(realtimetest.PanelKey(req))[0].PluginLoad == load
+		})
+		p.Close()
+	}
 }
 
 // Panels opened while their plugin reloads, disables and enables: no data

@@ -27,7 +27,8 @@ import (
 // plugin or template goes away; the Session then closes them with a
 // SubError. A panel whose plugin was loaded anew and still has the template
 // goes on: the gate opens it again with the new load (PanelRequest.PluginLoad)
-// and closes the old one.
+// and closes the old one. While the plugin is between two loads its panels are
+// left alone; what the reload came to is announced.
 type panelGate struct {
 	next     realtime.Panels
 	plugins  func() []plugin.PluginInfo
@@ -110,14 +111,19 @@ func (g *panelGate) Open(ctx context.Context, req realtime.PanelRequest, notify 
 	g.mu.Unlock()
 	// A disconnect or plugin change between the check and the line above
 	// did not see p.
-	load, err = g.check(req)
-	if err != nil {
+	switch load, err = g.check(req); {
+	case err == nil:
+		p.reload(load)
+	case err != errReloading:
 		p.Close()
 		return nil, err
 	}
-	p.reload(load)
 	return p, nil
 }
+
+// errReloading is check's answer while the plugin is between two loads: a new
+// panel is refused, an open one waits for the outcome.
+var errReloading = realtime.Errorf(realtime.CodeUnavailable, "the plugin is being reloaded; try again")
 
 // check refuses what can never be served as asked, and returns the load of
 // the plugin that serves the rest.
@@ -136,6 +142,9 @@ func (g *panelGate) checkTemplate(req realtime.PanelRequest) (load uint64, err e
 	i := slices.IndexFunc(plugins, func(p plugin.PluginInfo) bool { return p.Name == req.Plugin })
 	if i < 0 {
 		return 0, realtime.Errorf(realtime.CodeNotFound, "plugin %q is not installed", req.Plugin)
+	}
+	if plugins[i].Reloading {
+		return 0, errReloading
 	}
 	switch info := plugins[i]; plugin.PluginStatus(info.Status) {
 	case plugin.StatusActive:
@@ -249,12 +258,13 @@ func (g *panelGate) recheck() {
 			p.end(realtime.Errorf(realtime.CodeNotFound, "cluster context %q is no longer in the kubeconfig files", p.req.Context))
 			continue
 		}
-		load, err := g.checkTemplate(p.req)
-		if err != nil {
+		switch load, err := g.checkTemplate(p.req); err {
+		case nil:
+			p.reload(load)
+		case errReloading:
+		default:
 			p.end(err)
-			continue
 		}
-		p.reload(load)
 	}
 }
 
@@ -289,7 +299,8 @@ type gatedPanel struct {
 	inner realtime.Panel
 }
 
-// open opens the manager's panel for load, then closes the one before.
+// open opens the manager's panel for load, then closes the one before. It
+// returns errReloading for a refusal of a load that is no longer the newest.
 func (p *gatedPanel) open(load uint64) error {
 	req := p.req
 	req.PluginLoad, req.Host = load, p.host
@@ -299,6 +310,9 @@ func (p *gatedPanel) open(load uint64) error {
 		}
 	})
 	if err != nil {
+		if now, gone := p.g.check(p.req); gone == errReloading || gone == nil && now != load {
+			return errReloading
+		}
 		return err
 	}
 	old := p.inner
@@ -327,7 +341,7 @@ func (p *gatedPanel) Current() realtime.PanelState {
 		if err == nil && load != p.load.Load() {
 			err = p.open(load)
 		}
-		if err != nil {
+		if err != nil && err != errReloading {
 			p.ended.CompareAndSwap(nil, &err)
 		}
 	}
