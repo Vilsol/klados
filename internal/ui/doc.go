@@ -16,6 +16,8 @@
 //	internal/ui/uitest     for tests: the services on synthetic clusters whose
 //	                       network can fail, and a UI goroutine
 //	internal/ui/list       the list core: rows, columns, scroll, selection
+//	internal/ui/search     the language of the filter box, the box and what it
+//	                       offers
 //	internal/ui/editor/…   the editor core: text, YAML highlighting, folding,
 //	                       wrapping, selection, search, line diff
 //	internal/ui/yamlview   the YAML of one object, read and compared with its

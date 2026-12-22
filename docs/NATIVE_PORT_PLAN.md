@@ -885,7 +885,7 @@ in the filter box. **The owner's go or no-go for the full port is here**
 | N2.5 | Widget: column resize, reorder, pinned columns, sticky header, horizontal scroll | `internal/native/widgets/list/` | N2.4 |
 | N2.6 | Selection, bulk bar, bulk delete dialog with typed confirmation and delete impact, Delete key | widgets, app | N2.1, N2.3 |
 | N2.7 | Row context menu, with declarative plugin items, kept inside the window; "View YAML" into a bottom-panel stub | widgets, app | N2.6 |
-| N2.8 | Smart search in Go with a shared table of golden cases, also run by Vitest; autocomplete | `internal/ui/search/`, `frontend/src/lib/search/__tests__/` | 1 |
+| N2.8 | **Done** ("As built in N2.8" below). Smart search in Go with a shared table of golden cases, also run by Vitest; autocomplete | `internal/ui/search/`, `internal/native/widgets/list/filter.go`, `testdata/search/`, `frontend/src/lib/search/__tests__/` | 1 |
 | N2.9 | Saved filters; namespace selector and favourites | app, state | N2.8 |
 | N2.10 | Load plans: details chip, "Load details", metadata-first shimmer | widgets, list core | N2.3 |
 | N2.11 | Cell renderers: badge, age, progress, containers with state colours, controlledBy, plugin cell states; sparkline column (C02) | `internal/native/widgets/list/` | N2.5 |
@@ -899,6 +899,46 @@ Parallel: {N2.1, N2.3, N2.8}, then {N2.2, N2.4, N2.9}, {N2.5, N2.10, N2.12},
 **Gate.** Every write refuses on a read-only cluster through both paths (Go
 tests). The list checks green. The owner's 4K scroll test within the budget
 of 8.5.
+
+**As built in N2.8.** `testdata/search/cases.json` is the language of both
+apps: what a query says, what the View gets, what is offered, what the box
+makes of it. `golden.svelte.test.ts` runs it over the web's parser and
+`SmartSearch.svelte`, `golden_test.go` over `internal/ui/search`; a case with
+`native` says where the native client does something else, and why. There is no
+regular expression and no error in the web's language. 37,000 random queries
+read the same in both.
+
+Fixed in the web's parser, which wraps a library for mail: `-(` never returned
+(the page hung), and `is:x`, `to:x`, `s:x` and its other mail words threw. They
+are text now, as any word before a colon that klados does not know.
+
+What the native client does otherwise:
+
+- `OR`, parentheses, a list (`ns:a,b`) and a qualifier without a value
+  (`label: app`) are refused at the box, with the reason, and the rows stay as
+  they are. The web leaves the first three out of the filter without a word and
+  looks for the last in the names.
+- A word that is not finished (`label:`, `or`, an open quote after a
+  qualifier) does not count yet. In the web the list is empty while one types a
+  qualifier.
+- A space in quotes ends no word, and a value with spaces, commas or quotes is
+  put in quotes when it is chosen. In the web's box both take the value apart
+  (`SmartSearch.svelte`, not changed). A value with both kinds of quotes cannot
+  be written, so it is not offered.
+- With nothing typed no suggestion is selected yet, so Enter goes to the rows
+  and Tab to the next thing; in the web both write `label:`. Suggestions of
+  the text before are never taken for those of the text now.
+- Escape closes the suggestions, then clears the filter, then goes to the rows
+  (the web only has the first). Enter or Down without suggestions goes to the
+  rows, and so does the cross that clears.
+- `-ns:a,b` is one word in the box, not two.
+
+The filter goes out 150 ms after the last key, as in the web. The table's
+owner has to `Poll` at `Wake` for that, as for everything else. Suggestions are
+Facets of the View, at most 50 of the most used; the first request for a label
+reads all objects off the UI goroutine, but under the lock of the View's
+family (`member.Facets`), so a frame may wait for it once. Saved filters
+(`serialize.ts`) come with N2.9.
 
 ### 7.6 Stage 3: editing
 
