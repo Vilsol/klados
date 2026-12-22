@@ -26,6 +26,7 @@ import (
 
 	"github.com/go-gui-org/go-gui/gui"
 
+	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/realtime"
 	core "github.com/Vilsol/klados/internal/ui/list"
 )
@@ -36,7 +37,6 @@ const (
 	CompactRowHeight = 28
 
 	headerHeight = 32
-	barWidth     = 12
 	fontSize     = 14
 	smallSize    = 12
 )
@@ -57,7 +57,7 @@ type List struct {
 	T   *core.Table
 	opt Options
 
-	c      *Colors
+	c      *look.Colors
 	theme  string
 	body   gui.TextStyle
 	small  gui.TextStyle
@@ -77,10 +77,11 @@ type List struct {
 	width   float32 // of the rows
 	height  float32
 
+	vbar, hbar look.Bar
+
 	drag     int // the column being resized, -1 for none
 	headOver int // the column title under the pointer, -1 for none
 	edgeOver bool
-	barOver  bool
 	pressed  time.Time
 	pressCol int
 
@@ -94,7 +95,32 @@ type List struct {
 
 // New is the widget for t.
 func New(t *core.Table, opt Options) *List {
-	return &List{T: t, opt: opt, drag: -1, headOver: -1, pressCol: -1}
+	l := &List{T: t, opt: opt, drag: -1, headOver: -1, pressCol: -1}
+	l.vbar = look.Bar{
+		ID: l.id("vbar"),
+		Range: func() (size, content, pos float64) {
+			return float64(l.height), float64(t.Total()) * float64(t.RowHeight()), t.Top()
+		},
+		Scroll: func(w *gui.Window, pos float64) {
+			t.ScrollTo(pos)
+			l.again(w)
+		},
+		Wheel: l.onWheel,
+	}
+	l.hbar = look.Bar{
+		ID: l.id("hbar"), Across: true,
+		Range: func() (size, content, pos float64) {
+			size, content = l.across()
+			return size, content, float64(t.Left())
+		},
+		Scroll: func(w *gui.Window, pos float64) {
+			t.ScrollLeft(float32(pos) - t.Left())
+			l.version++
+			l.again(w)
+		},
+		Wheel: l.onWheel,
+	}
+	return l
 }
 
 func (l *List) id(part string) string { return l.opt.ID + ":" + part }
@@ -182,14 +208,11 @@ func (l *List) setStyles(w *gui.Window) {
 	l.theme = key
 	l.version++
 	l.T.Reformat()
-	l.c = &Dark
-	if luma := int(theme.Cfg.ColorBackground.R) + int(theme.Cfg.ColorBackground.G) + int(theme.Cfg.ColorBackground.B); luma > 3*128 {
-		l.c = &Light
-	}
+	l.c = look.Current()
 	l.body = gui.TextStyle{Family: theme.TextStyleBody.Family, Size: fontSize, Color: l.c.Fg}
 	l.small, l.head = l.body, l.body
 	l.small.Size, l.head.Size = smallSize, smallSize
-	l.head.Color, l.head.LetterSpacing = l.c.Header, 0.5
+	l.head.Color, l.head.LetterSpacing = l.c.Muted, 0.5
 	width := func(style gui.TextStyle) func(string) float32 {
 		if tm == nil {
 			return func(s string) float32 { return float32(len(s)) * style.Size * 0.6 }
@@ -323,6 +346,7 @@ func (l *List) onFilterKey(ctx gui.EventCtx) {
 func (l *List) grid() gui.View {
 	pinned := l.T.PinnedWidth()
 	ver := l.T.Version()<<20 ^ l.version
+	version := func() uint64 { return ver }
 	canvas := func(cfg gui.DrawCanvasCfg) gui.View {
 		cfg.ID, cfg.Version, cfg.Clip = l.id(cfg.ID), ver, true
 		return gui.DrawCanvas(cfg)
@@ -349,7 +373,7 @@ func (l *List) grid() gui.View {
 		AmendLayout: l.placeTitles,
 		Content: []gui.View{
 			l.titles(),
-			halves("head", canvas(gui.DrawCanvasCfg{ID: "corner", Sizing: gui.FixedFill, Width: barWidth, OnDraw: l.drawCorner}),
+			halves("head", canvas(gui.DrawCanvasCfg{ID: "corner", Sizing: gui.FixedFill, Width: look.BarWidth, OnDraw: l.drawCorner}),
 				gui.DrawCanvasCfg{OnClick: l.onHeadPress, OnMouseMove: l.onHeadMove, OnMouseLeave: l.onHeadLeave}, l.drawHead),
 		},
 	})
@@ -358,21 +382,15 @@ func (l *List) grid() gui.View {
 		AmendLayout: l.placeRows,
 		Content: []gui.View{
 			l.rows(),
-			halves("body", canvas(gui.DrawCanvasCfg{
-				ID: "vbar", Sizing: gui.FixedFill, Width: barWidth, OnDraw: l.drawVBar,
-				OnClick: l.onVBarPress, OnMouseMove: l.onBarMove, OnMouseLeave: l.onBarLeave, OnMouseScroll: l.onWheel,
-			}), gui.DrawCanvasCfg{
+			halves("body", l.vbar.View(l.c, version), gui.DrawCanvasCfg{
 				OnClick: l.onPress, OnMouseMove: l.onMove, OnMouseLeave: l.onLeave, OnMouseScroll: l.onWheel,
 			}, l.drawBody),
 			l.message(),
 		},
 	})
 	content := []gui.View{header, body}
-	if _, _, ok := l.hThumb(); ok {
-		content = append(content, canvas(gui.DrawCanvasCfg{
-			ID: "hbar", Sizing: gui.FillFixed, Height: barWidth, OnDraw: l.drawHBar,
-			OnClick: l.onHBarPress, OnMouseMove: l.onBarMove, OnMouseLeave: l.onBarLeave, OnMouseScroll: l.onWheel,
-		}))
+	if size, across := l.across(); across > size && size > 0 {
+		content = append(content, l.hbar.View(l.c, version))
 	}
 	state := gui.AccessStateNone
 	if l.T.Body() <= core.BodyLoading {
@@ -501,7 +519,7 @@ func (l *List) placeRows(ctx gui.EventCtx) {
 	}
 	s := stack.Shape
 	l.bodyY = s.Y
-	if w, h := s.Width-barWidth, s.Height; w != l.width || h != l.height {
+	if w, h := s.Width-look.BarWidth, s.Height; w != l.width || h != l.height {
 		l.width, l.height = w, h
 		l.T.Frame(w, h)
 		ctx.Window.InvalidateLayout() // the columns are placed by the width

@@ -1,43 +1,115 @@
-// Package look is what klados' own widgets have in common: the colours of the
-// two themes, coordinates on whole pixels, and a scroll bar.
+// Package look is what klados' own widgets have in common: the two themes and
+// their colours, coordinates on whole pixels, a scroll bar and small controls.
 package look
 
 import (
 	"math"
 
 	"github.com/go-gui-org/go-gui/gui"
+
+	"github.com/Vilsol/klados/internal/ui/list"
 )
 
-// Colors of a theme. The text colours (Fg, Muted, Info, Warn, Bad) have a
-// contrast of 4.5:1 or more on Bg and on Surface (TestContrast).
-type Colors struct {
-	Dark                    bool
-	Bg, Surface, Hover      gui.Color
-	Fg, Muted               gui.Color
-	Border                  gui.Color
-	Accent, Info, Warn, Bad gui.Color
-	Thumb, ThumbHot         gui.Color
+// Tone draws a badge: text on a fill, with a line around it.
+type Tone struct{ Text, Fill, Line gui.Color }
+
+func tone(text, base int) Tone {
+	c := gui.Hex(base)
+	return Tone{Text: gui.Hex(text), Fill: c.WithOpacity(0.16), Line: c.WithOpacity(0.45)}
 }
+
+// Colors of a theme. Text has a contrast of 4.5:1 or more on everything it is
+// drawn on (TestContrast): Fg and Muted on Bg, Surface, Hover and the
+// selection, Info, Warn, Bad and Link on Bg and Surface, that of a Tone also on
+// its Fill.
+type Colors struct {
+	Dark               bool
+	Bg, Surface, Hover gui.Color
+	Fg, Muted          gui.Color
+	// Border is around things, Line between the columns and rows of a list.
+	Border, Line gui.Color
+	// Selected is behind a selected row, SelectedIdle while its list does not
+	// have the keyboard.
+	Selected, SelectedIdle        gui.Color
+	Accent, Link, Info, Warn, Bad gui.Color
+	// Fill is behind white text: the thing to do now.
+	Fill, FillHot   gui.Color
+	Thumb, ThumbHot gui.Color
+	// Placeholder is what stands in for text on its way.
+	Placeholder gui.Color
+	Scrim       gui.Color
+	Tones       [6]Tone // by list.Tone
+	// States of containers.
+	Creating, Starting, Healthy, Failed gui.Color
+}
+
+// White is the text on Fill.
+var White = gui.Hex(0xffffff)
 
 // Dark and Light are the web app's colours (packages/ui/src/lib/theme.css),
 // with what is too faint there made readable.
 var (
 	Dark = Colors{
 		Dark: true,
-		Bg:   gui.Hex(0x0f172a), Surface: gui.Hex(0x1e293b), Hover: gui.Hex(0x334155),
+		Bg:   gui.Hex(0x0f172a), Surface: gui.Hex(0x1e293b), Hover: gui.Hex(0x2a384e),
 		Fg: gui.Hex(0xf8fafc), Muted: gui.Hex(0xa3b1c6),
-		Border: gui.Hex(0x334155),
-		Accent: gui.Hex(0x3b82f6), Info: gui.Hex(0x93c5fd), Warn: gui.Hex(0xfcd34d), Bad: gui.Hex(0xfca5a5),
-		Thumb: gui.Hex(0x475569), ThumbHot: gui.Hex(0x64748b),
+		Border: gui.Hex(0x334155), Line: gui.Hex(0x1e293b),
+		Selected: gui.Hex(0x1d3a70), SelectedIdle: gui.Hex(0x1c2d4f),
+		Accent: gui.Hex(0x3b82f6), Link: gui.Hex(0x7db4fd), Info: gui.Hex(0x93c5fd), Warn: gui.Hex(0xfcd34d), Bad: gui.Hex(0xfca5a5),
+		Fill: gui.Hex(0x2563eb), FillHot: gui.Hex(0x1d4ed8),
+		Thumb: gui.Hex(0x475569), ThumbHot: gui.Hex(0x64748b), Placeholder: gui.Hex(0x273449),
+		Scrim: gui.RGBA(2, 6, 23, 150),
+		Tones: [6]Tone{
+			list.NoTone:  tone(0xf8fafc, 0x94a3b8),
+			list.Neutral: tone(0xcbd5e1, 0x94a3b8),
+			list.OK:      tone(0x86efac, 0x4ade80),
+			list.Info:    tone(0x93c5fd, 0x3b82f6),
+			list.Warn:    tone(0xfcd34d, 0xfbbf24),
+			list.Bad:     tone(0xfecaca, 0xef4444),
+		},
+		Creating: gui.Hex(0xf59e0b), Starting: gui.Hex(0x9575cd), Healthy: gui.Hex(0x22c55e), Failed: gui.Hex(0xef4444),
 	}
 	Light = Colors{
 		Bg: gui.Hex(0xffffff), Surface: gui.Hex(0xf8fafc), Hover: gui.Hex(0xf1f5f9),
 		Fg: gui.Hex(0x0f172a), Muted: gui.Hex(0x526074),
-		Border: gui.Hex(0xcbd5e1),
-		Accent: gui.Hex(0x2563eb), Info: gui.Hex(0x1d4ed8), Warn: gui.Hex(0x854d0e), Bad: gui.Hex(0xb91c1c),
-		Thumb: gui.Hex(0xb6c2d1), ThumbHot: gui.Hex(0x94a3b8),
+		Border: gui.Hex(0xcbd5e1), Line: gui.Hex(0xe8edf3),
+		Selected: gui.Hex(0xdbeafe), SelectedIdle: gui.Hex(0xe8eef7),
+		Accent: gui.Hex(0x2563eb), Link: gui.Hex(0x1d4ed8), Info: gui.Hex(0x1d4ed8), Warn: gui.Hex(0x854d0e), Bad: gui.Hex(0xb91c1c),
+		Fill: gui.Hex(0x2563eb), FillHot: gui.Hex(0x1d4ed8),
+		Thumb: gui.Hex(0xb6c2d1), ThumbHot: gui.Hex(0x94a3b8), Placeholder: gui.Hex(0xe2e8f0),
+		Scrim: gui.RGBA(15, 23, 42, 90),
+		Tones: [6]Tone{
+			list.NoTone:  tone(0x0f172a, 0x64748b),
+			list.Neutral: tone(0x3f4d60, 0x64748b),
+			list.OK:      tone(0x166534, 0x16a34a),
+			list.Info:    tone(0x1d4ed8, 0x3b82f6),
+			list.Warn:    tone(0x854d0e, 0xd97706),
+			list.Bad:     tone(0xa31818, 0xef4444),
+		},
+		Creating: gui.Hex(0xf59e0b), Starting: gui.Hex(0x9575cd), Healthy: gui.Hex(0x22c55e), Failed: gui.Hex(0xef4444),
 	}
 )
+
+// ThemeDark and ThemeLight are go-gui's themes in those colours, for its own
+// widgets (inputs, toggles, scroll bars, tooltips).
+var (
+	ThemeDark  = theme("klados-dark", gui.ThemeDark, &Dark)
+	ThemeLight = theme("klados-light", gui.ThemeLight, &Light)
+)
+
+func theme(name string, base gui.Theme, c *Colors) gui.Theme {
+	cfg := base.Cfg
+	cfg.Name = name
+	cfg.TextStyleDef.Color = c.Fg
+	cfg.ColorBackground, cfg.ColorPanel, cfg.ColorInterior = c.Bg, c.Surface, c.Bg
+	cfg.ColorHover, cfg.ColorFocus, cfg.ColorActive = c.Hover, c.Hover, c.Hover
+	cfg.ColorBorder, cfg.ColorBorderFocus, cfg.ColorSeparator = c.Border, c.Accent, c.Border
+	cfg.ColorTextSecondary, cfg.ColorTextLabel, cfg.ColorTextPlaceholder = c.Muted, c.Muted, c.Muted
+	cfg.ColorSelect, cfg.ColorAccent = c.Fill, c.Fill
+	cfg.ColorAccentHover, cfg.ColorAccentPressed = c.FillHot, c.FillHot
+	cfg.ColorTextOnSelect, cfg.ColorTextOnAccent = White, White
+	return gui.ThemeMaker(cfg)
+}
 
 // Current is Dark or Light, whichever goes with go-gui's theme.
 func Current() *Colors {
@@ -68,4 +140,13 @@ func Contrast(a, b gui.Color) float64 {
 	}
 	x, y := luminance(a), luminance(b)
 	return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+}
+
+// Over is the colour of top drawn on bottom, which is opaque.
+func Over(top, bottom gui.Color) gui.Color {
+	mix := func(t, b uint8) uint8 {
+		a := float64(top.A) / 255
+		return uint8(math.Round(float64(t)*a + float64(b)*(1-a)))
+	}
+	return gui.RGB(mix(top.R, bottom.R), mix(top.G, bottom.G), mix(top.B, bottom.B))
 }

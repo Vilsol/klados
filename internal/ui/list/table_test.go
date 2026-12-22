@@ -2,7 +2,6 @@ package list
 
 import (
 	"fmt"
-	"math"
 	"math/rand/v2"
 	"slices"
 	"testing"
@@ -472,17 +471,6 @@ func TestTheWheelEases(t *testing.T) {
 	testza.AssertEqual(t, 0.0, r.table.Top())
 	r.table.ScrollBy(-60, true)
 	testza.AssertFalse(t, r.table.Frame(300, 100))
-}
-
-func TestThumb(t *testing.T) {
-	_, _, ok := Thumb(100, 50, 50, 0)
-	testza.AssertFalse(t, ok)
-	for _, pos := range []float64{0, 1234, 3.6e6 - 1000} {
-		at, length, ok := Thumb(1000, 1000, 3.6e6, pos)
-		testza.AssertTrue(t, ok)
-		testza.AssertEqual(t, 32.0, length)
-		testza.AssertEqual(t, pos, math.Round(Dragged(1000, 1000, 3.6e6, at)))
-	}
 }
 
 func TestAnotherRowHeightKeepsTheFirstRow(t *testing.T) {

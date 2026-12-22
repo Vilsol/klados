@@ -32,9 +32,8 @@ func (b Button) View(c *Colors) gui.View {
 	colors := gui.ColorSet{Base: c.Bg, Hover: c.Hover, Click: c.Hover, Focus: c.Bg, Border: c.Border, BorderFocus: c.Accent}
 	ink := c.Fg
 	if b.On {
-		fill := gui.Hex(0x2563eb)
-		colors = gui.ColorSet{Base: fill, Hover: gui.Hex(0x1d4ed8), Click: gui.Hex(0x1d4ed8), Focus: fill, Border: fill, BorderFocus: c.Fg}
-		ink = gui.Hex(0xffffff)
+		colors = gui.ColorSet{Base: c.Fill, Hover: c.FillHot, Click: c.FillHot, Focus: c.Fill, Border: c.Fill, BorderFocus: c.Fg}
+		ink = White
 	}
 	if b.Disabled {
 		ink = c.Muted
