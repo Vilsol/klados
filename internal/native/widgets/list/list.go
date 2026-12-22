@@ -320,6 +320,7 @@ func (l *List) clearButton() gui.View {
 	return gui.Button(gui.ButtonCfg{
 		ID:      l.id("clear"),
 		Label:   "Clear",
+		A11YCfg: gui.A11YCfg{A11YLabel: "Clear"},
 		Padding: gui.NewPadding(3, 8, 3, 8),
 		OnClick: func(ctx gui.EventCtx) {
 			l.T.SetFilter("")
@@ -495,7 +496,7 @@ func (l *List) message() gui.View {
 		}))
 	}
 	if clear {
-		content = append(content, gui.Button(gui.ButtonCfg{ID: l.id("clear-empty"), Label: "Clear filter", OnClick: func(ctx gui.EventCtx) {
+		content = append(content, gui.Button(gui.ButtonCfg{ID: l.id("clear-empty"), Label: "Clear filter", A11YCfg: gui.A11YCfg{A11YLabel: "Clear filter"}, OnClick: func(ctx gui.EventCtx) {
 			l.T.SetFilter("")
 			l.Focus(ctx.Window)
 			l.again(ctx.Window)
