@@ -141,6 +141,8 @@ func TestInputWindowsCloseInAnyOrder(t *testing.T) {
 	scene(t, map[string]string{"t": "blocks:\n" + echoForm}, func(t *testing.T, w *world) {
 		w.put(pod("web"), "u1", phase("Running"))
 		a, b := w.open(tab("t", "web")), w.open(tab("t", "web"))
+		// The object may come while the panel waits before its next evaluation.
+		time.Sleep(time.Second)
 		a.input(1, typed("a"))
 		testza.AssertEqual(t, "live 1: a", a.echo())
 		last := a.Current()
