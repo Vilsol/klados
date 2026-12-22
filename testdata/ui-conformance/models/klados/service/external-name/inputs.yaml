@@ -1,0 +1,4 @@
+object: klados/service.json
+patch: {spec: {type: ExternalName, externalName: db.example.com, selector: null, ports: null, clusterIP: null}}
+data:
+  endpoints: {value: null}

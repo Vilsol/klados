@@ -110,3 +110,27 @@ export const lineText = (line: Line): string => line.map((p) => p.text).join("")
 
 /** The break that ends a text starts no line of its own. */
 export const withoutLastBreak = (text = ""): string => (text.endsWith("\n") ? text.slice(0, -1) : text);
+
+const MAX_HEAD = 16 << 10;
+
+/** The first lines of a text, and no more of a line than can be shown at once. */
+export function beginning(text: string, lines: number): string {
+  let end = 0;
+  for (let i = 0; i < lines && end < MAX_HEAD; i++) {
+    const at = text.indexOf("\n", end);
+    if (at < 0) {
+      end = text.length;
+      break;
+    }
+    end = at + 1;
+  }
+  return text.slice(0, Math.min(end, MAX_HEAD));
+}
+
+export function lineCount(text: string): number {
+  let n = 1;
+  for (let at = text.indexOf("\n"); at >= 0; at = text.indexOf("\n", at + 1)) {
+    n++;
+  }
+  return n;
+}

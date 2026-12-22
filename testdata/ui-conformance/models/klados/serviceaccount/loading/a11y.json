@@ -1,0 +1,39 @@
+[
+  {"role":"field","name":"Automount Token","children":[
+    "Enabled",
+    {"role":"button","name":"Copy Enabled"}
+  ]},
+  "Secrets",
+  {"role":"grid","name":"Secrets","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Name"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "deployer-token-x7k2p"
+      ]}
+    ]}
+  ]},
+  "Image Pull Secrets",
+  {"role":"grid","name":"Image Pull Secrets","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Name"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "registry-login"
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "mirror-login"
+      ]}
+    ]}
+  ]},
+  {"role":"img","name":"Loading","busy":true},
+  {"role":"img","name":"Loading","busy":true}
+]

@@ -2,8 +2,10 @@ package ui
 
 import (
 	"fmt"
+	"hash/crc32"
 	"path"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -18,6 +20,9 @@ const (
 	// MaxTexts bounds the whole texts kept beside a model.
 	MaxTexts = 4 << 20
 )
+
+// The sum tells versions of a text apart, and guards against nothing.
+var castagnoli = crc32.MakeTable(crc32.Castagnoli)
 
 // longText puts text in b, or its beginning when it is long.
 func (ev *ev) longText(b *Block, text string, maxLines int) {
@@ -35,6 +40,7 @@ func (ev *ev) longText(b *Block, text string, maxLines int) {
 			ev.kept += len(text)
 			ev.texts[b.K] = text
 			b.Size, b.Lines = len(text), strings.Count(strings.TrimSuffix(text, "\n"), "\n")+1
+			b.Sum = strconv.FormatUint(uint64(crc32.Checksum([]byte(text), castagnoli)), 36)
 		} else {
 			ev.notice(fmt.Sprintf("Texts of more than %d KiB in all are not shown whole.", MaxTexts>>10))
 		}

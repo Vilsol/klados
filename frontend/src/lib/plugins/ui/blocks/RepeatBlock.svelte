@@ -3,6 +3,7 @@
   import Blocks from "./Blocks.svelte";
   import Empty from "./Empty.svelte";
   import {uniqueKeys} from "./share";
+  import ShowMore from "./ShowMore.svelte";
 
   // Draws no element of its own, so that repeated cards are cells of a grid.
   let {block}: {block: BlockRepeat} = $props();
@@ -15,7 +16,4 @@
 {:else}
   {#if block.empty !== undefined}<Empty empty={block.empty} />{/if}
 {/each}
-{#if block.more}
-  <!-- The model has no way to ask for the rest. -->
-  <p class="col-span-full text-xs text-muted">{block.more} more not shown</p>
-{/if}
+<ShowMore k={block.k} shown={items.length} more={block.more} next={block.next} class="col-span-full" />

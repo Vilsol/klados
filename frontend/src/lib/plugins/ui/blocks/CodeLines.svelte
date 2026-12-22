@@ -29,7 +29,7 @@
 
   // Lines of code, all of them in the document. More than a few thousand are
   // one piece of text: an element per line would cost more than it gives.
-  let {lines, wrap = false, tall = false, label}: {lines: Line[]; wrap?: boolean; tall?: boolean; label: string} = $props();
+  let {lines, wrap = false, tall = false, plain = false, label}: {lines: Line[]; wrap?: boolean; tall?: boolean; plain?: boolean; label: string} = $props();
   const texts = $derived(lines.map(lineText));
   const single = $derived(lines.length > 5000);
 
@@ -45,7 +45,7 @@
   aria-label={label}
   {@attach scrollable}
   dir="ltr"
-  class="w-full overflow-auto rounded border border-border bg-bg px-3 py-2 focus-visible:outline-2 focus-visible:outline-accent {tall ? 'max-h-[70vh]' : ''}"
+  class="w-full overflow-auto px-3 py-2 focus-visible:outline-2 focus-visible:outline-accent {plain ? '-outline-offset-2' : 'rounded border border-border bg-bg'} {tall ? 'max-h-[70vh]' : ''}"
 >
   <pre class="font-mono text-xs leading-relaxed {wrap ? 'whitespace-pre-wrap break-words' : 'w-max min-w-full'}"><code
       >{#if single}{texts.join("\n")}{:else}{#each lines as line, i (ids[i])}<span class="block min-h-[1lh]"

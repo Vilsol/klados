@@ -493,7 +493,7 @@ func (ev *ev) code(n *pnode, s *bind, k string) *Block {
 			text = y
 			lang = orText(lang, "yaml")
 		}
-		if text == "" {
+		if text == "" && b.Title == "" {
 			b.State = stateEmpty
 		}
 		if auto && lang == "" {

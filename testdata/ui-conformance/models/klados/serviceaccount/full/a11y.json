@@ -1,0 +1,83 @@
+[
+  {"role":"field","name":"Automount Token","children":[
+    "Enabled",
+    {"role":"button","name":"Copy Enabled"}
+  ]},
+  "Secrets",
+  {"role":"grid","name":"Secrets","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Name"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "deployer-token-x7k2p"
+      ]}
+    ]}
+  ]},
+  "Image Pull Secrets",
+  {"role":"grid","name":"Image Pull Secrets","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Name"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "registry-login"
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "mirror-login"
+      ]}
+    ]}
+  ]},
+  "Associated Bindings (this namespace)",
+  {"role":"grid","name":"Associated Bindings (this namespace)","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Kind"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Name"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "RoleBinding"
+      ]},
+      {"role":"gridcell","children":[
+        "deploy"
+      ]}
+    ]}
+  ]},
+  "Associated Bindings (whole cluster)",
+  {"role":"grid","name":"Associated Bindings (whole cluster)","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Kind"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Name"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "ClusterRoleBinding"
+      ]},
+      {"role":"gridcell","children":[
+        "read-nodes"
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "ClusterRoleBinding"
+      ]},
+      {"role":"gridcell","children":[
+        "metrics"
+      ]}
+    ]}
+  ]}
+]

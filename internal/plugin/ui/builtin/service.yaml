@@ -1,0 +1,36 @@
+schema: ui/1.0
+slot: detailTab
+id: service
+gvr: core.v1.services
+label: Endpoints
+data:
+  endpoints:
+    lookup: {gvr: core.v1.endpoints, namespace: metadata.namespace, name: metadata.name}
+blocks:
+  - fields:
+      items:
+        - {label: Selector, value: {labels: "self.?spec.?selector.orValue({})", filterLink: false, empty: No selector}}
+  - when: "size(self.?spec.?ports.orValue([])) > 0"
+    table:
+      title: Ports
+      rows: spec.ports
+      columns:
+        - {label: Name, value: {text: row.name}}
+        - {label: Port, value: {text: string(row.port), mono: true}, sortBy: row.port}
+        - {label: Protocol, value: {text: "row.?protocol.orValue('TCP')"}}
+        - {label: Target, value: {text: "string(row.?targetPort.orValue('—'))", mono: true}}
+      rowActions:
+        - label: "Forward port ${string(row.port)}"
+          id: forward
+          icon: external-link
+          when: "'portForward' in host.cluster.capabilities"
+          openPanel: portForward
+          port: row.port
+  - section:
+      title: Endpoints
+      blocks:
+        - list:
+            items: "data.?endpoints.?subsets.orValue([]).map(s, s.?addresses.orValue([])).flatten()"
+            max: 200
+            item: {title: "${item.?targetRef.?name.orValue(item.ip)}", subtitle: "${item.ip}"}
+            empty: No endpoints

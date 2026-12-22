@@ -1,0 +1,14 @@
+[
+  {"role":"field","name":"Automount Token","children":[
+    "Disabled",
+    {"role":"button","name":"Copy Disabled"}
+  ]},
+  "Secrets",
+  "No secrets",
+  "Image Pull Secrets",
+  "No image pull secrets",
+  "Associated Bindings (this namespace)",
+  "No bindings in this namespace",
+  "Associated Bindings (whole cluster)",
+  "No bindings for the whole cluster"
+]

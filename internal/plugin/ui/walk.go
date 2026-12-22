@@ -516,9 +516,11 @@ func (w *tw) compileSite(n *node, path []string, src, want string, sc scope, o s
 	switch {
 	case o.paged, path[len(path)-1] == "rule":
 		limit = celenv.PagedRowsCostLimit
-	case o.list:
+	case o.list, sc.filter:
+		// A filter walks lists of the object. What all objects cost is bounded
+		// apart (Sift).
 		limit = celenv.ListCostLimit
-	case sc.cell, sc.filter:
+	case sc.cell:
 		limit = celenv.CellCostLimit
 	}
 	if w.p.cache.compiles >= MaxPluginCompiles && !w.p.cache.cached(src, limit) {

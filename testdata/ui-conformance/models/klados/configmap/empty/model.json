@@ -1,0 +1,13 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "configmap",
+  "label": "Data",
+  "blocks": [
+    {
+      "t": "text",
+      "k": "0",
+      "text": "No data"
+    }
+  ]
+}

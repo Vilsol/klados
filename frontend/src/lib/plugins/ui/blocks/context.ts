@@ -8,7 +8,10 @@ import type {PanelMemory} from "./memory";
 
 /** What a panel's blocks report to whoever draws the panel; see ValueHandlers. */
 export interface PanelHandlers extends ValueHandlers {
-  /** The chosen tab of tabs block k has no blocks yet: the host evaluates only the selected one. */
+  /**
+   * What the user chose in block k, which the host must know: the tab of a tabs block, of which it evaluates only the
+   * selected one, or how many entries of a list to show (next).
+   */
   onselecttab?: (k: string, id: string) => void;
   /** The open rows of rows table k changed: the host evaluates only their expand blocks. */
   onexpandrows?: (k: string, rows: string[]) => void;

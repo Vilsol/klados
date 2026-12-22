@@ -43,6 +43,7 @@
     onopen,
     onexternal,
     onfilter,
+    onmore,
     reveal,
   }: {value: Value; now?: number; table?: boolean; name?: string; points?: number[]} & ValueHandlers = $props();
 
@@ -74,9 +75,9 @@
   {:else if value.t === "link"}
     <LinkValue {value} {onexternal} />
   {:else if value.t === "chips"}
-    <ChipsValue {value} {onopen} />
+    <ChipsValue {value} {onopen} {onmore} />
   {:else if value.t === "labels"}
-    <LabelsValue {value} {oncopy} {onfilter} />
+    <LabelsValue {value} {oncopy} {onfilter} {onmore} />
   {:else if value.t === "icon"}
     <IconValue {value} />
   {:else if value.t === "image"}

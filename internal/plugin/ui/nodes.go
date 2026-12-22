@@ -187,6 +187,7 @@ type Block struct {
 	Truncated   bool          `json:"truncated,omitzero"`
 	Size        int           `json:"size,omitzero"`
 	Lines       int           `json:"lines,omitzero"`
+	Sum         string        `json:"sum,omitzero"`
 	Collapsible bool          `json:"collapsible,omitzero"`
 	Collapsed   bool          `json:"collapsed,omitzero"`
 	Layout      string        `json:"layout,omitzero"`

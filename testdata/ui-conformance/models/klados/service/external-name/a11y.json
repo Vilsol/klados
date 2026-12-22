@@ -1,0 +1,9 @@
+[
+  {"role":"field","name":"Selector","children":[
+    "No selector"
+  ]},
+  {"role":"region","name":"Endpoints","children":[
+    {"role":"heading","name":"Endpoints","level":3},
+    "No endpoints"
+  ]}
+]

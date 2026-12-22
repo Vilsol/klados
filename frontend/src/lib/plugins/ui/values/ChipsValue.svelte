@@ -1,10 +1,11 @@
 <script lang="ts">
   import type {Ref, ValueChips} from "../model";
+  import MoreEntries from "./MoreEntries.svelte";
   import {TONE_BADGE, TONE_FILL} from "./tones";
 
   // A list of short items. square draws the pod list's container marks, named
   // by their tooltips. A chip with a ref opens it through the parent.
-  let {value, onopen}: {value: ValueChips; onopen?: (ref: Ref, event: MouseEvent) => void} = $props();
+  let {value, onopen, onmore}: {value: ValueChips; onopen?: (ref: Ref, event: MouseEvent) => void; onmore?: (k: string, next: string) => void} = $props();
 </script>
 
 <ul role="list" class="inline-flex flex-wrap items-center gap-1 align-middle max-w-full" title={value.tooltip}>
@@ -36,6 +37,6 @@
     {/if}
   {/each}
   {#if value.more}
-    <li class="text-xs text-muted" title="{value.more} more not shown">+{value.more} more</li>
+    <MoreEntries {value} {onmore} />
   {/if}
 </ul>

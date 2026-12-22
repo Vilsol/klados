@@ -19,5 +19,5 @@
 <span
   {...stop}
   class={more && !control ? "inline-block max-w-full rounded-sm focus-visible:outline-2 focus-visible:outline-accent" : "contents"}
-  ><Value {...panel.on} {value} {name} {table} now={panel.now} /></span
+  ><Value {...panel.on} onmore={panel.on.onselecttab} {value} {name} {table} now={panel.now} /></span
 >

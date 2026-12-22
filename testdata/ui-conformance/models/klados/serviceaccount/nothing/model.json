@@ -1,0 +1,112 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "serviceaccount",
+  "label": "Token \u0026 Secrets",
+  "blocks": [
+    {
+      "t": "fields",
+      "k": "0",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "Automount Token",
+          "value": {
+            "t": "badge",
+            "text": "Disabled",
+            "tone": "error",
+            "copy": "Disabled"
+          }
+        }
+      ]
+    },
+    {
+      "t": "table",
+      "k": "1",
+      "source": "rows",
+      "title": "Secrets",
+      "total": 0,
+      "columns": [
+        {
+          "id": "name",
+          "label": "Name",
+          "align": "start",
+          "width": "auto"
+        }
+      ],
+      "rows": [],
+      "search": false,
+      "select": "none",
+      "empty": "No secrets"
+    },
+    {
+      "t": "table",
+      "k": "2",
+      "source": "rows",
+      "title": "Image Pull Secrets",
+      "total": 0,
+      "columns": [
+        {
+          "id": "name",
+          "label": "Name",
+          "align": "start",
+          "width": "auto"
+        }
+      ],
+      "rows": [],
+      "search": false,
+      "select": "none",
+      "empty": "No image pull secrets"
+    },
+    {
+      "t": "table",
+      "k": "3",
+      "source": "rows",
+      "title": "Associated Bindings (this namespace)",
+      "total": 0,
+      "columns": [
+        {
+          "id": "kind",
+          "label": "Kind",
+          "align": "start",
+          "width": "m"
+        },
+        {
+          "id": "name",
+          "label": "Name",
+          "align": "start",
+          "width": "auto"
+        }
+      ],
+      "rows": [],
+      "search": false,
+      "select": "none",
+      "empty": "No bindings in this namespace"
+    },
+    {
+      "t": "table",
+      "k": "4",
+      "source": "rows",
+      "title": "Associated Bindings (whole cluster)",
+      "total": 0,
+      "columns": [
+        {
+          "id": "kind",
+          "label": "Kind",
+          "align": "start",
+          "width": "m"
+        },
+        {
+          "id": "name",
+          "label": "Name",
+          "align": "start",
+          "width": "auto"
+        }
+      ],
+      "rows": [],
+      "search": false,
+      "select": "none",
+      "empty": "No bindings for the whole cluster"
+    }
+  ]
+}

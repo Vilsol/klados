@@ -796,6 +796,10 @@ export interface BlockCode {
    * The lines of the whole text, with size.
    */
   lines?: number;
+  /**
+   * With size: another one for another whole text.
+   */
+  sum?: string;
   maxLines?: number;
   wrap?: boolean;
   truncated?: boolean;

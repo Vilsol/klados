@@ -1,0 +1,10 @@
+[
+  {"role":"region","name":"Data (1 key)","children":[
+    {"role":"heading","name":"Data (1 key)","level":3},
+    "greeting plain",
+    {"role":"button","name":"Copy greeting"},
+    {"role":"group","name":"greeting","children":[
+      {"role":"code","name":"hello world"}
+    ]}
+  ]}
+]

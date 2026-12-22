@@ -1,0 +1,2 @@
+object: klados/configmap.json
+patch: {data: null, binaryData: null}

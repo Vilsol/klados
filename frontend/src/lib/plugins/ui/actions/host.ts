@@ -85,7 +85,7 @@ export interface ActionPreview {
 }
 
 /** What the frontend does now: a model's action, with what it does and nothing else. */
-export type ActionPerform = Pick<Action, "kind" | "ref" | "in" | "navigate" | "text" | "url" | "dialog" | "params">;
+export type ActionPerform = Pick<Action, "kind" | "ref" | "in" | "navigate" | "text" | "url" | "dialog" | "params" | "panel" | "target" | "container" | "port">;
 
 /** What the server answers (PLUGIN_UI.md 4.10.5). */
 export interface ActionAnswer {
@@ -114,4 +114,6 @@ export interface ActionHost {
   run: (request: ActionRequest) => Promise<ActionAnswer>;
   /** What the request, with the question it agrees to, would change. Rejects with the reason when nobody can tell. */
   preview?: (request: ActionRequest) => Promise<ActionPreview>;
+  /** The whole text of code block k of the state on screen. Rejects when that state is gone; the next one has it. */
+  text?: (k: string) => Promise<string>;
 }

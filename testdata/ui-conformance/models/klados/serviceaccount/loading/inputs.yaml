@@ -1,0 +1,4 @@
+object: klados/serviceaccount.json
+data:
+  roleBindings: {state: pending}
+  clusterRoleBindings: {state: pending}

@@ -19,6 +19,10 @@ func TestLongTexts(t *testing.T) {
 	testza.AssertEqual(t, []any{"x", 0, false}, []any{r.Model.Blocks[1].Text, r.Model.Blocks[1].Size, r.Model.Blocks[1].Truncated})
 	testza.AssertLessOrEqual(t, len(r.JSON), 1000)
 
+	other := evalBody(t, "blocks:\n  - code: spec.long\n    maxLines: 5\n", map[string]any{"long": long[:len(long)-2] + "T\n"}).Model.Blocks[0]
+	testza.AssertEqual(t, []any{b.Text, b.Size}, []any{other.Text, other.Size})
+	testza.AssertNotEqual(t, b.Sum, other.Sum)
+
 	// One line is cut where a character ends.
 	b = evalBody(t, "blocks:\n  - code: spec.long\n", map[string]any{"long": strings.Repeat("ü", MaxInline)}).Model.Blocks[0]
 	testza.AssertEqual(t, strings.Repeat("ü", MaxInline/2), b.Text)

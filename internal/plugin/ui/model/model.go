@@ -971,6 +971,9 @@ type BlockCode struct {
 	// State corresponds to the JSON schema field "state".
 	State *State `json:"state,omitempty"`
 
+	// With size: another one for another whole text.
+	Sum *string `json:"sum,omitempty"`
+
 	// T corresponds to the JSON schema field "t".
 	T string `json:"t"`
 

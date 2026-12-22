@@ -1,0 +1,11 @@
+[
+  {"role":"region","name":"Data (1 key)","children":[
+    {"role":"heading","name":"Data (1 key)","level":3},
+    "app.yaml yaml",
+    {"role":"button","name":"Copy app.yaml"},
+    {"role":"group","name":"app.yaml","children":[
+      {"role":"code","name":"key0: 0\nkey1: 1\nkey2: 2\nkey3: 3\nkey4: 4\nkey5: 5\nkey6: 6\nkey7: 7\nkey8: 8\nkey9: 9\nkey10: 10\nkey11: 11\nkey12: 12\nkey13: 13\nkey14: 14"}
+    ]},
+    {"role":"button","name":"Show all 40 lines"}
+  ]}
+]
