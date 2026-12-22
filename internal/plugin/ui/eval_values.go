@@ -1107,6 +1107,9 @@ func (ev *ev) objectRef(obj, meta map[string]any) *Ref {
 			r.Group = av[:i]
 		}
 	}
+	if ev.rowRef != nil && reflect.ValueOf(ev.rowMeta).Pointer() == reflect.ValueOf(meta).Pointer() {
+		return ev.rowRef.clone()
+	}
 	if self := ev.self; self != nil {
 		sm, _ := self["metadata"].(map[string]any)
 		same := reflect.ValueOf(sm).Pointer() == reflect.ValueOf(meta).Pointer()

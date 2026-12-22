@@ -89,8 +89,10 @@ func newHostAPI(ctx context.Context, rt *WasmRuntime, perms PermissionSet, stora
 func (h *hostAPI) setScope(id string) { h.scope = id }
 
 // setCommand sets the scope of a command, which also bounds its writes to
-// that cluster (refuseWrite); "" ends it.
-func (h *hostAPI) setCommand(id string) { h.scope, h.bound = id, writeBinding{command: id} }
+// that cluster (refuseWrite), or to none; "" ends it.
+func (h *hostAPI) setCommand(id string, readOnly bool) {
+	h.scope, h.bound = id, writeBinding{command: id, readOnly: readOnly}
+}
 
 // enterEvent sets the scope of an event handler: a k8s.watch event's
 // watched cluster (ev.Context), which also bounds its writes (review N6),
@@ -98,7 +100,7 @@ func (h *hostAPI) setCommand(id string) { h.scope, h.bound = id, writeBinding{co
 // (a page script can emit any payload). leaveEvent ends it.
 func (h *hostAPI) enterEvent(ev eventPayload) {
 	if ev.Context != "" {
-		h.scope, h.bound = ev.Context, writeBinding{command: ev.Command, watch: ev.Context}
+		h.scope, h.bound = ev.Context, writeBinding{command: ev.Command, watch: ev.Context, readOnly: ev.ReadOnly}
 		return
 	}
 	var about struct {

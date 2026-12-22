@@ -1,0 +1,11 @@
+schema: ui/1.0
+slot: detailTab
+id: tab
+label: Tab
+gvr: core.v1.pods
+blocks:
+  - actions:
+      - label: Copy name
+        copy: metadata.name
+        onSuccess:
+          navigate: {label: Next, external: "'https://example.com/?from=' + metadata.name"}

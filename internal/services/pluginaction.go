@@ -1,0 +1,942 @@
+package services
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"sync/atomic"
+	"time"
+	"unicode"
+
+	"github.com/Vilsol/slox"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/validation/path"
+
+	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/plugin"
+	"github.com/Vilsol/klados/internal/plugin/ui"
+	"github.com/Vilsol/klados/internal/realtime"
+)
+
+// RunAction is the one way in which what a plugin's template offers happens
+// (docs/PLUGIN_UI.md, 4.10 and 7.6), for the RPC and for a frontend in the
+// same process alike. The request only says which action of which state of a
+// panel the user chose; what it does is evaluated here, again, and must be
+// what the user was shown.
+
+// ActionPanels is what RunAction needs of the panel manager (T11).
+type ActionPanels interface {
+	// Shown is the panel state a revision names; false when it is not known,
+	// or not any more. A panel must remember the states its windows may still
+	// show: the newest, and those of the last 30 seconds.
+	Shown(revision uint64) (ShownPanel, bool)
+}
+
+// ShownPanel is one state of a panel. RunAction keeps it while the user is
+// asked to confirm.
+type ShownPanel struct {
+	// Request is what the panel was opened with.
+	Request realtime.PanelRequest
+	// TargetUID is the object that state is about, "" for none.
+	TargetUID string
+	// Template drew it. A plugin loaded anew has others.
+	Template *ui.Template
+	// Then are the inputs that state was evaluated with.
+	Then *ui.Bindings
+	Live LivePanel
+}
+
+// LivePanel is the panel as it goes on. Its methods may be called at any
+// time, also when the panel is closed. Bindings it gives never change.
+type LivePanel interface {
+	// Now gives the newest inputs; false once no window has the panel open.
+	Now() (*ui.Bindings, bool)
+	// Row reads the object, and this plugin's output for it, of a row of the
+	// view table with that key, as the view has it now, with the version of its
+	// Record; false for an object that is not a row of that table.
+	Row(ctx context.Context, table string, row ActionRow) (ui.Row, bool, error)
+	// Refresh runs the data sources again, all when none is named.
+	Refresh(sources []string)
+}
+
+// ActionRow names a row of a view table, and by the version the view's window
+// had for it (Row.version), what the user saw of it.
+type ActionRow struct {
+	Namespace, Name, UID string
+	Version              uint64
+}
+
+// ActionRequest is a click.
+type ActionRequest struct {
+	// Invocation is the client's id for this click, the same in a retry and
+	// in the confirmation: 16 to 64 letters, digits, - and _.
+	Invocation string
+	// Plugin, Slot, Template and Context say which panel it was, Revision and
+	// TargetUID which state of it.
+	Plugin, Slot, Template, Context string
+	Revision                        uint64
+	TargetUID                       string
+	// Action is the action's key (k) in the model.
+	Action string
+	Row    *ActionRow
+	// Input is a JSON object with the form's values; nil leaves those the
+	// panel has.
+	Input []byte
+	// Confirms is the ID of the question the user agreed to, "" for a click;
+	// Typed is what they typed to do so.
+	Confirms, Typed string
+	// Client says who asks, for the log.
+	Client string
+}
+
+type ActionStatus string
+
+const (
+	ActionDone ActionStatus = "ok"
+	// ActionSent: a command was started; how it ends is not known.
+	ActionSent ActionStatus = "sent"
+	// ActionConfirm: nothing happened yet. Ask the user what Confirmation
+	// says, then send the request again with its ID as Confirms.
+	ActionConfirm ActionStatus = "confirm"
+	// ActionRefused: nothing happened.
+	ActionRefused ActionStatus = "refused"
+	// ActionFailed: the cluster or the plugin refused it.
+	ActionFailed ActionStatus = "error"
+	// ActionUncertain: the answer was lost; it may still take effect.
+	ActionUncertain ActionStatus = "uncertain"
+)
+
+type RefusalCode string
+
+const (
+	RefusedInvalid     RefusalCode = "invalid"
+	RefusedPlugin      RefusalCode = "plugin"      // not installed, disabled, not running
+	RefusedReloaded    RefusalCode = "reloaded"    // the plugin was loaded anew
+	RefusedTemplate    RefusalCode = "template"    // the plugin has no such template
+	RefusedRevision    RefusalCode = "revision"    // the state shown is not known any more
+	RefusedNoAction    RefusalCode = "gone"        // the action is not offered any more
+	RefusedAmbiguous   RefusalCode = "ambiguous"   // two actions of one key
+	RefusedContext     RefusalCode = "context"     // no such cluster context
+	RefusedUnavailable RefusalCode = "unavailable" // not connected, unreachable
+	RefusedReadOnly    RefusalCode = "readOnly"
+	RefusedPermission  RefusalCode = "permission" // the plugin did not declare the verb
+	RefusedObject      RefusalCode = "object"     // another object, or none, has its name now
+	RefusedDisabled    RefusalCode = "disabled"
+	RefusedChanged     RefusalCode = "changed" // it would do something else now
+	RefusedTyped       RefusalCode = "typed"   // what was typed to confirm does not match
+	RefusedUnsupported RefusalCode = "unsupported"
+	RefusedBusy        RefusalCode = "busy"
+	RefusedEvaluation  RefusalCode = "evaluation" // the template failed, or took too long
+)
+
+// ActionRefusal is why nothing happened.
+type ActionRefusal struct {
+	Code    RefusalCode
+	Message string
+}
+
+func (e *ActionRefusal) Error() string { return e.Message }
+
+func refusal(code RefusalCode, format string, args ...any) error {
+	return &ActionRefusal{Code: code, Message: fmt.Sprintf(format, args...)}
+}
+
+func refused(code RefusalCode, message string) *ActionResult {
+	return &ActionResult{Status: ActionRefused, Refusal: code, Message: message}
+}
+
+// ActionResult is what became of a click.
+type ActionResult struct {
+	Status  ActionStatus
+	Refusal RefusalCode
+	// Message explains anything but success.
+	Message string
+	// Confirmation is set with ActionConfirm.
+	Confirmation *ActionConfirmation
+	// Perform is what the frontend must do now.
+	Perform *ui.Perform
+	// Success says what follows; Toast is always set when there is
+	// something to tell.
+	Success ui.Success
+}
+
+// ActionConfirmation is the question the user must agree to. Everything but
+// PluginTexts is the host's word, and a renderer must draw all of it.
+type ActionConfirmation struct {
+	// ID names this question; the request that confirms it brings it back.
+	ID      string  `json:"id"`
+	Plugin  string  `json:"plugin"`
+	Cluster string  `json:"cluster"`
+	Target  *ui.Ref `json:"target,omitzero"`
+	// TargetUID is empty for an object that does not exist yet, and for an
+	// action that does not change its target.
+	TargetUID string        `json:"targetUid,omitzero"`
+	Effect    ConfirmEffect `json:"effect"`
+	Danger    bool          `json:"danger,omitzero"`
+	// PluginTexts are the template's: they may say anything, and are to be
+	// drawn as the plugin's.
+	PluginTexts PluginTexts `json:"pluginTexts"`
+}
+
+// ConfirmEffect is what happens when the user agrees. Text says all of it, for
+// a renderer that does not know a field.
+type ConfirmEffect struct {
+	// Kind is the action's: patch, apply, delete, command, ...
+	Kind string `json:"kind"`
+	Text string `json:"text"`
+	// Count is how many objects it changes, 0 when klados cannot know.
+	Count int `json:"count,omitzero"`
+	// Creates: an apply whose object does not exist yet.
+	Creates bool `json:"creates,omitzero"`
+	// Mode is an apply's (create, serverSide), or a patch's type (merge, json).
+	Mode        string `json:"mode,omitzero"`
+	Subresource string `json:"subresource,omitzero"`
+	// Propagation is a delete's: background, foreground, orphan.
+	Propagation string `json:"propagation,omitzero"`
+	Command     string `json:"command,omitzero"`
+}
+
+type PluginTexts struct {
+	Label        string `json:"label"`
+	Title        string `json:"title"`
+	Body         string `json:"body,omitzero"`
+	ConfirmLabel string `json:"confirmLabel,omitzero"`
+	// TypeToConfirm must be typed, when set.
+	TypeToConfirm string `json:"typeToConfirm,omitzero"`
+}
+
+// actionOffer is what the user was asked to confirm: an action evaluated at
+// a moment, which stays the moment it is evaluated at.
+type actionOffer struct {
+	id    string
+	at    time.Time
+	shown ShownPanel
+	token string
+	typed string
+}
+
+// checkedAction is an action that passed the checks.
+type checkedAction struct {
+	// at is the time it is evaluated at.
+	at      time.Time
+	act     *ui.ResolvedAction
+	effect  actionEffect
+	mutates bool
+	plugin  string
+	shown   ShownPanel
+	// runtime is the module of the load the template came with; nil without.
+	runtime *plugin.WasmRuntime
+	// allowed: the plugin's manifest declares the verb on the kind.
+	allowed func(gvr, verb string) bool
+	// targetUID and targetVersion are the target's, read just now, of an
+	// action that changes the cluster; empty when creates.
+	targetUID, targetVersion string
+	// creates: an apply whose object does not exist.
+	creates bool
+	// foreign: the target is not what the view, or the row, is about.
+	foreign bool
+	// asked: the model said that it asks first.
+	asked bool
+}
+
+const (
+	maxActionID    = 1024
+	maxActionInput = 8 << 20
+	resolveTime    = time.Second
+)
+
+// SetActionPanels connects RunAction to the panel manager. Without one every
+// action is refused.
+func (s *PluginService) SetActionPanels(p ActionPanels) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.uiPanels = p
+}
+
+func (s *PluginService) actionPanels() ActionPanels {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.uiPanels
+}
+
+// digest is the request without the confirmation.
+func (r *ActionRequest) digest() string {
+	c := *r
+	c.Confirms, c.Typed, c.Client = "", "", ""
+	b, _ := json.Marshal(c)
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+func (r *ActionRequest) subject() string {
+	b, _ := json.Marshal([]any{r.Plugin, r.Slot, r.Template, r.Context, r.TargetUID, r.Action, r.Row})
+	return string(b)
+}
+
+func (r *ActionRequest) check() error {
+	if n := len(r.Invocation); n < 16 || n > 64 || strings.Trim(r.Invocation, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_") != "" {
+		return refusal(RefusedInvalid, "the invocation id must be 16 to 64 letters, digits, - and _")
+	}
+	fields := []string{r.Plugin, r.Slot, r.Template, r.Context, r.TargetUID, r.Action, r.Confirms, r.Typed}
+	if r.Row != nil {
+		fields = append(fields, r.Row.Namespace, r.Row.Name, r.Row.UID)
+	}
+	for _, f := range fields {
+		if len(f) > maxActionID {
+			return refusal(RefusedInvalid, "the request names something longer than %d bytes", maxActionID)
+		}
+	}
+	switch {
+	case r.Plugin == "" || r.Slot == "" || r.Template == "" || r.Context == "" || r.Revision == 0 || r.Action == "":
+		return refusal(RefusedInvalid, "the request must name the plugin, slot, template, context, revision and action")
+	case r.Row != nil && (r.Row.Name == "" || r.Row.UID == "" || r.Row.Version == 0 || len(path.IsValidPathSegmentName(r.Row.Name)) > 0 || len(path.IsValidPathSegmentName(r.Row.Namespace)) > 0):
+		return refusal(RefusedInvalid, "the row must have its object's name and uid, and its version")
+	case len(r.Input) > maxActionInput:
+		return refusal(RefusedInvalid, "the form's values are larger than %d MiB", maxActionInput>>20)
+	}
+	return nil
+}
+
+// input is the form's values as an evaluation reads them: numbers that are
+// whole are integers, as in objects.
+func (r *ActionRequest) input() (map[string]any, error) {
+	if len(r.Input) == 0 {
+		return nil, nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(r.Input))
+	dec.UseNumber()
+	var m map[string]any
+	if err := dec.Decode(&m); err != nil || m == nil || dec.More() {
+		return nil, refusal(RefusedInvalid, "the form's values are not a JSON object")
+	}
+	return plainNumbers(m).(map[string]any), nil
+}
+
+func plainNumbers(v any) any {
+	switch t := v.(type) {
+	case map[string]any:
+		for k, x := range t {
+			t[k] = plainNumbers(x)
+		}
+	case []any:
+		for i, x := range t {
+			t[i] = plainNumbers(x)
+		}
+	case json.Number:
+		if i, err := t.Int64(); err == nil {
+			return i
+		}
+		f, _ := t.Float64()
+		return f
+	}
+	return v
+}
+
+// RunAction does what the user chose, or says why not. It never returns an
+// error: whatever happened is in the result.
+func (s *PluginService) RunAction(ctx context.Context, req ActionRequest) ActionResult {
+	began := time.Now()
+	if err := req.check(); err != nil {
+		// What it names is not worth a line of the log.
+		slox.Info(ctx, "plugin action refused: malformed request", "client", req.Client)
+		return failure(err)
+	}
+	inv, answer := s.actions.begin(ctx, &req)
+	if answer != nil {
+		return *answer
+	}
+	// Whatever stops it from here on, a panic included, the id must not stay
+	// claimed, after a start it must not run again, and the log must tell.
+	res := ActionResult{Status: ActionUncertain, Message: "the action was interrupted; it may still take effect"}
+	var c *checkedAction
+	var offer *actionOffer
+	defer func() {
+		s.actions.end(inv, res, offer)
+		s.logAction(ctx, &req, c, res, began)
+	}()
+
+	c, err := s.checkAction(ctx, &req, inv.offer)
+	if err != nil {
+		if res = failure(err); res.Status != ActionRefused {
+			// Nothing but reads so far.
+			res = *refused(RefusedUnavailable, res.Message)
+		}
+		return res
+	}
+	res, offer = s.runAction(ctx, &req, inv, c)
+	return res
+}
+
+// runAction asks the user, if it must, or does it.
+func (s *PluginService) runAction(ctx context.Context, req *ActionRequest, inv *invocation, c *checkedAction) (ActionResult, *actionOffer) {
+	// Whoever confirms gets no more than what they were asked: without that
+	// question, even what needs none is asked.
+	needs := c.act.Confirm != nil || c.asked || c.foreign || req.Confirms != ""
+	token := c.token()
+	switch {
+	case needs && inv.offer == nil:
+		conf := s.confirmation(req, c)
+		return ActionResult{Status: ActionConfirm, Confirmation: conf}, &actionOffer{id: conf.ID, at: c.at, shown: c.shown, token: token, typed: conf.PluginTexts.TypeToConfirm}
+	case inv.offer != nil && inv.offer.token != token:
+		return *refused(RefusedChanged, "what the action does changed since you were asked; nothing was done"), nil
+	case inv.offer != nil && inv.offer.typed != req.Typed:
+		// The question stands.
+		res := inv.result
+		res.Status, res.Refusal, res.Message = ActionRefused, RefusedTyped, "what you typed does not match"
+		return res, inv.offer
+	}
+
+	if c.effect.acts && !s.actions.start(inv, req.subject()) {
+		return *refused(RefusedBusy, "this action was just started"), nil
+	}
+	r := cluster.Request{Context: req.Context}
+	if c.mutates {
+		r.Write = c.effect.what
+	} else {
+		r.Local, ctx = true, cluster.ReadsOnly(ctx)
+	}
+	// Set by the first of the effect's start and the answer: what was answered
+	// before it began never begins.
+	var begun atomic.Bool
+	out, err := Ask(ctx, s.appService, r, func(ctx context.Context, id string) (ActionOutcome, error) {
+		if begun.Swap(true) {
+			return ActionOutcome{}, context.Canceled
+		}
+		return c.effect.run(ctx, s, &actionCall{checkedAction: c, Context: id, Invocation: req.Invocation})
+	})
+	switch {
+	case err == nil:
+		return s.succeeded(ctx, c, out), nil
+	case !begun.Swap(true):
+		res := failure(err)
+		if res.Status != ActionRefused {
+			res = *refused(RefusedUnavailable, res.Message)
+		}
+		return res, nil
+	}
+	return failure(c.uncertain(err)), nil
+}
+
+// uncertain is the error of an effect that began, as an UncertainWriteError if
+// it may have happened all the same.
+func (c *checkedAction) uncertain(err error) error {
+	_, down := cluster.Unavailable(err)
+	lost := errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || down && !c.effect.oneWrite || c.mutates && timedOut(err)
+	_, known := errors.AsType[*cluster.UncertainWriteError](err)
+	_, nothing := errors.AsType[*ActionRefusal](err)
+	if !c.effect.acts || !lost || known || nothing {
+		return err
+	}
+	return &cluster.UncertainWriteError{Action: c.effect.what, Err: err}
+}
+
+// timedOut: the API server, or a proxy before it, gave up waiting.
+func timedOut(err error) bool {
+	if apierrors.IsTimeout(err) || apierrors.IsServerTimeout(err) {
+		return true
+	}
+	s, ok := errors.AsType[*apierrors.StatusError](err)
+	return ok && (s.ErrStatus.Code == http.StatusBadGateway || s.ErrStatus.Code == http.StatusGatewayTimeout)
+}
+
+// succeeded says what follows. Of a command that was only started, it claims
+// no more than that, whatever the template would have it say.
+func (s *PluginService) succeeded(ctx context.Context, c *checkedAction, out ActionOutcome) ActionResult {
+	if out.Sent {
+		return ActionResult{Status: ActionSent, Success: ui.Success{Toast: c.act.Label + ": sent"}}
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), resolveTime)
+	defer cancel()
+	res := ActionResult{Status: ActionDone, Perform: out.Perform, Success: c.act.Succeeded(ctx, c.result(out.Data))}
+	if len(res.Success.Refresh) > 0 {
+		c.shown.Live.Refresh(res.Success.Refresh)
+	}
+	if res.Success.Toast == "" {
+		switch {
+		case c.act.Kind == "copy":
+			res.Success.Toast = "Copied"
+		case c.effect.acts:
+			res.Success.Toast = c.act.Label + ": done"
+		}
+	}
+	return res
+}
+
+// result is what the template sees of the answer: of an object no more than
+// where it reads one, and nothing when the plugin may not read its kind.
+func (c *checkedAction) result(data map[string]any) map[string]any {
+	if c.effect.verbs == nil {
+		return data
+	}
+	if gvr := c.act.Target.GVR; c.allowed(gvr, "get") {
+		return ui.StripObject(gvr, data)
+	}
+	return nil
+}
+
+func (s *PluginService) confirmation(req *ActionRequest, c *checkedAction) *ActionConfirmation {
+	a := c.act
+	out := &ActionConfirmation{
+		ID: rand.Text(), Plugin: req.Plugin, Cluster: s.clusterName(req.Context), Target: a.Target, TargetUID: c.targetUID,
+		Effect: c.effect.asked(c), Danger: a.Intent == "danger" || a.Kind == "delete",
+	}
+	if lp := s.registry.GetLoadedPlugin(req.Plugin); lp != nil {
+		out.Plugin = orWords(plainLine(lp.Manifest.DisplayName, 100), req.Plugin)
+	}
+	label := orWords(plainLine(a.Label, 100), a.ID)
+	t := PluginTexts{Label: label, Title: label + "?"}
+	if q := a.Confirm; q != nil {
+		t.Title = orWords(plainLine(q.Title, 300), t.Title)
+		t.Body, t.ConfirmLabel, t.TypeToConfirm = plainText(q.Body, 4000), plainLine(q.ConfirmLabel, 100), plainLine(q.TypeToConfirm, 300)
+	}
+	out.PluginTexts = t
+	return out
+}
+
+func plainLine(s string, n int) string { return plainText(strings.ReplaceAll(s, "\n", " "), n) }
+
+// plainText is s without what a user cannot see or what turns the text around
+// it, cut after n bytes.
+func plainText(s string, n int) string {
+	s = strings.Map(func(r rune) rune {
+		if r != '\n' && hidden(r) {
+			return -1
+		}
+		return r
+	}, s)
+	if len(s) > n {
+		s = strings.ToValidUTF8(s[:n], "") + "…"
+	}
+	return strings.TrimSpace(s)
+}
+
+func hidden(r rune) bool { return unicode.In(r, unicode.C, unicode.Zl, unicode.Zp) }
+
+// token stands for all that a confirmation is about.
+func (c *checkedAction) token() string {
+	b, _ := json.Marshal([]any{c.act.Does(), c.act.Confirm, c.targetUID, c.creates})
+	return string(b)
+}
+
+func (s *PluginService) clusterName(id string) string {
+	if mgr := s.appService.ClusterManager(); mgr != nil {
+		return mgr.DisplayName(id)
+	}
+	return id
+}
+
+// checkAction runs every check, in this order. For the answer to a question
+// the action is evaluated at the time it was asked. What it returns with a
+// refusal is for the log.
+//
+//  1. the plugin is installed, enabled and running
+//  2. it has the slot and template
+//  3. the revision is known, and of this panel, plugin load and object
+//  4. the action exists, once, in what was shown and in what is current
+//  5. the context is loaded and connected
+//  6. the cluster is writable, if the action's effect changes something
+//  7. the plugin declared the verb on the kind of the resolved target
+//  8. the object is still the one shown, and the action still offered and
+//     the same
+//
+// Confirmation comes after them (runAction).
+func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, asked *actionOffer) (*checkedAction, error) {
+	// Before the template: a reload replaces both, so a template that is still
+	// current then has this module, or a closed one.
+	rt, _ := s.runtime(req.Plugin)
+	lp, err := s.runningPlugin(req.Plugin)
+	if err != nil {
+		return nil, err
+	}
+
+	id, dialog, _ := strings.Cut(req.Template, "#")
+	tmpl := lp.UI.Template(req.Slot, id)
+	if tmpl == nil {
+		return nil, refusal(RefusedTemplate, "plugin %q has no %s template %q any more", req.Plugin, req.Slot, req.Template)
+	}
+
+	at, shown := s.actions.now(), ShownPanel{}
+	if asked != nil {
+		at, shown = asked.at, asked.shown
+	} else {
+		panels := s.actionPanels()
+		if panels == nil {
+			return nil, refusal(RefusedUnsupported, "plugin panels are not served here")
+		}
+		var ok bool
+		if shown, ok = panels.Shown(req.Revision); !ok {
+			return nil, refusal(RefusedRevision, "what you clicked is out of date")
+		}
+	}
+	if p := shown.Request; p.Plugin != req.Plugin || p.Slot != req.Slot || p.TemplateID != req.Template || p.Context != req.Context {
+		return nil, refusal(RefusedInvalid, "the revision is of another panel")
+	}
+	if shown.Template != tmpl {
+		return nil, refusal(RefusedReloaded, "plugin %q was loaded anew", req.Plugin)
+	}
+	if shown.TargetUID != req.TargetUID {
+		return nil, refusal(RefusedObject, "the view was about another object")
+	}
+
+	input, err := req.input()
+	if err != nil {
+		return nil, err
+	}
+	resolve := func(b *ui.Bindings, row *ui.Row) (*ui.ResolvedAction, error) {
+		ctx, cancel := context.WithTimeout(ctx, resolveTime)
+		defer cancel()
+		a, err := ui.ResolveAction(ctx, tmpl, dialog, b, req.Action, row)
+		if err != nil {
+			return nil, resolveRefusal(err)
+		}
+		if t := a.Target; t != nil {
+			if t.GVR == "" && a.OwnTarget() && shown.Request.Target != nil {
+				// A template for every kind.
+				t.GVR = shown.Request.Target.GVR
+			}
+			if len(path.IsValidPathSegmentName(t.Name)) > 0 || len(path.IsValidPathSegmentName(t.Namespace)) > 0 || strings.ContainsFunc(t.Name+t.Namespace, hidden) {
+				return nil, refusal(RefusedInvalid, "the action names an object that cannot exist")
+			}
+		}
+		return a, nil
+	}
+	// Both evaluations read the values the user submits: they are the user's.
+	bindings := func(b *ui.Bindings, at time.Time) *ui.Bindings {
+		c := *b
+		if !at.IsZero() {
+			c.Host.Now = at
+		}
+		if input != nil {
+			c.Input = input
+		}
+		return &c
+	}
+	drawn, err := resolve(bindings(shown.Then, time.Time{}), nil)
+	if err != nil {
+		return nil, err
+	}
+	newest, ok := shown.Live.Now()
+	if !ok {
+		return nil, refusal(RefusedRevision, "the view was closed")
+	}
+	cur := bindings(newest, at)
+	act, err := resolve(cur, nil)
+	if err != nil {
+		return nil, err
+	}
+	if act.ForRow != (req.Row != nil) {
+		return nil, refusal(RefusedInvalid, "the action and the request do not agree on whether it is for a row")
+	}
+
+	// again resolves it once more, for inputs that changed. Its key may stand
+	// for another action of the template by now, whose effect is not c's.
+	again := func(c *checkedAction, row *ui.Row) error {
+		a, err := resolve(cur, row)
+		if err != nil {
+			return err
+		}
+		if a.Kind != c.act.Kind || a.Mutates != c.act.Mutates {
+			return refusal(RefusedChanged, "the action would do something else than when you saw it")
+		}
+		c.act = a
+		return c.checkVerbs()
+	}
+
+	c := &checkedAction{act: act, at: at, plugin: req.Plugin, shown: shown, runtime: rt, allowed: ui.ManifestPermissions(lp.Manifest), asked: drawn.Confirm != nil}
+	if c.effect, ok = actionEffects[act.Kind]; !ok {
+		return c, refusal(RefusedUnsupported, "%s actions are not supported", act.Kind)
+	}
+	if why := c.effect.check(); why != "" {
+		return c, refusal(RefusedUnsupported, "%s actions are not supported: %s", act.Kind, why)
+	}
+	c.mutates = c.effect.changes(act)
+
+	if cid, ok := s.appService.ContextID(req.Context); !ok || cid != req.Context {
+		return c, &UnknownContextError{Ref: req.Context}
+	}
+	if mgr := s.appService.ClusterManager(); mgr != nil {
+		if _, err := mgr.GetConnection(req.Context); err != nil {
+			return c, refusal(RefusedUnavailable, "%s", err)
+		}
+	}
+	// A read as far as the cluster is concerned; what changes something waits
+	// for a cluster that answers. No check may change anything.
+	return Ask(cluster.ReadsOnly(ctx), s.appService, cluster.Request{Context: req.Context, Local: !c.mutates}, func(ctx context.Context, cid string) (*checkedAction, error) {
+		// Serve may answer before this ends: it changes only its own copy.
+		c := *c
+		if c.mutates {
+			if err := s.appService.CheckWritable(cid, c.effect.what); err != nil {
+				return &c, err
+			}
+		}
+		cur.Host.ReadOnly = s.appService.ReadOnly(cid)
+
+		// seen is the row as the view has it, row as the cluster does.
+		var seen, row *ui.Row
+		if req.Row != nil {
+			r, ok, err := shown.Live.Row(ctx, c.act.Table, *req.Row)
+			if err != nil {
+				return &c, objectError(err, req.Row.Name)
+			}
+			if !ok {
+				return &c, refusal(RefusedObject, "%s is not in the table any more", req.Row.Name)
+			}
+			seen, row = &r, &r
+		}
+		if row != nil || cur.Host.ReadOnly != newest.Host.ReadOnly {
+			if err := again(&c, row); err != nil {
+				return &c, err
+			}
+		}
+		// What the window showed is not known any more, only that it was
+		// something else. A question that was asked says what it is about.
+		if seen != nil && asked == nil && c.effect.acts && seen.Version != req.Row.Version && c.act.ReadsRow() {
+			return &c, refusal(RefusedChanged, "%s changed just before you clicked; nothing was done", req.Row.Name)
+		}
+
+		subject := subjectOf(&shown, req, c.act.RowGVR)
+		if err := c.checkVerbs(); err != nil {
+			return &c, err
+		}
+
+		// What it changes is computed from the object as it is on the cluster.
+		switch {
+		case subject == nil:
+		case c.mutates:
+			obj, err := s.resourceSvc.engine.GetRaw(ctx, cid, subject.GVR, subject.Namespace, subject.Name)
+			if err != nil {
+				return &c, objectError(err, subject.Name)
+			}
+			if row != nil {
+				row = &ui.Row{Object: ui.StripObject(subject.GVR, obj), Output: row.Output}
+			} else {
+				cur.Object = ui.StripObject(subject.GVR, obj)
+			}
+			c.targetUID, c.targetVersion = meta(obj, "uid"), meta(obj, "resourceVersion")
+			if c.targetUID != subject.uid {
+				return &c, sameNameRefusal(subject.Name)
+			}
+			if err := again(&c, row); err != nil {
+				return &c, err
+			}
+		default:
+			obj := cur.Object
+			if row != nil {
+				obj = row.Object
+			}
+			if meta(obj, "uid") != subject.uid {
+				return &c, sameNameRefusal(subject.Name)
+			}
+		}
+
+		for _, a := range []*ui.ResolvedAction{drawn, c.act} {
+			switch {
+			case a.State == "error":
+				return &c, refusal(RefusedEvaluation, "%s", orWords(a.Error, "the action could not be evaluated"))
+			case a.State != "" || a.Disabled:
+				return &c, refusal(RefusedDisabled, "%s", orWords(a.DisabledReason, "the action is not ready yet"))
+			}
+		}
+		then, err := resolve(bindings(shown.Then, at), seen)
+		if err != nil {
+			return &c, err
+		}
+		if then.Drawn() != c.act.Drawn() || drawn.Drawn() != c.act.Drawn() || then.Does() != c.act.Does() {
+			return &c, refusal(RefusedChanged, "the action would do something else than when you saw it")
+		}
+
+		// The object it acts on, when that is not the one the view is about.
+		if t := c.act.Target; c.mutates && t != nil && !subject.is(t) {
+			c.foreign = true
+			c.targetUID, c.targetVersion = "", ""
+			obj, err := s.resourceSvc.engine.GetRaw(ctx, cid, t.GVR, t.Namespace, t.Name)
+			c.creates = c.act.Effect.Apply != nil && apierrors.IsNotFound(err)
+			if err != nil && !c.creates {
+				return &c, objectError(err, t.Name)
+			}
+			c.targetUID, c.targetVersion = meta(obj, "uid"), meta(obj, "resourceVersion")
+		}
+		if a := c.act.Effect.Apply; a != nil && a.Mode == "create" && !c.creates {
+			return &c, refusal(RefusedObject, "%s exists already", c.act.Target.Name)
+		}
+
+		if c.effect.run == nil {
+			return &c, refusal(RefusedUnsupported, "%s from a plugin's view is not supported yet", c.effect.what)
+		}
+		if c.effect.cannot != nil {
+			if why := c.effect.cannot(c.act); why != "" {
+				return &c, refusal(RefusedUnsupported, "%s", why)
+			}
+		}
+		return &c, nil
+	})
+}
+
+// runningPlugin is the load of a plugin that is installed, enabled and
+// running.
+func (s *PluginService) runningPlugin(name string) (*plugin.LoadedPlugin, error) {
+	if s.registry == nil {
+		return nil, refusal(RefusedPlugin, "plugins are not loaded")
+	}
+	lp := s.registry.GetLoadedPlugin(name)
+	for _, p := range s.registry.GetPlugins() {
+		if p.Name != name || lp == nil {
+			continue
+		}
+		switch plugin.PluginStatus(p.Status) {
+		case plugin.StatusActive:
+			if lp.UI == nil {
+				return nil, refusal(RefusedTemplate, "plugin %q has no templates", name)
+			}
+			return lp, nil
+		case plugin.StatusDisabled:
+			return nil, refusal(RefusedPlugin, "plugin %q is disabled", name)
+		}
+		return nil, refusal(RefusedPlugin, "plugin %q is not running", name)
+	}
+	return nil, refusal(RefusedPlugin, "plugin %q is not installed", name)
+}
+
+// checkVerbs: the plugin's manifest must allow what the action does to the
+// kind of the target it resolved to, whatever the loader concluded.
+func (c *checkedAction) checkVerbs() error {
+	t := c.act.Target
+	if c.effect.verbs == nil || t == nil && c.act.Disabled {
+		return nil
+	}
+	if t == nil {
+		return refusal(RefusedPermission, "the action has no object to act on")
+	}
+	for _, v := range c.effect.verbs(c.act) {
+		if t.GVR == "" || !c.allowed(t.GVR, v) {
+			return refusal(RefusedPermission, "plugin %q did not declare %s on %s", c.plugin, v, orWords(t.GVR, "this kind"))
+		}
+	}
+	return nil
+}
+
+// actionSubject is the object a panel or row is about, as the user saw it.
+type actionSubject struct {
+	realtime.PanelTarget
+	uid string
+}
+
+func subjectOf(shown *ShownPanel, req *ActionRequest, rowGVR string) *actionSubject {
+	if r := req.Row; r != nil {
+		return &actionSubject{PanelTarget: realtime.PanelTarget{GVR: rowGVR, Namespace: r.Namespace, Name: r.Name}, uid: r.UID}
+	}
+	if t := shown.Request.Target; t != nil && t.Name != "" {
+		return &actionSubject{PanelTarget: *t, uid: shown.TargetUID}
+	}
+	return nil
+}
+
+func (s *actionSubject) is(t *ui.Ref) bool {
+	return s != nil && t.GVR == s.GVR && t.Namespace == s.Namespace && t.Name == s.Name
+}
+
+func meta(obj map[string]any, key string) string {
+	m, _ := obj["metadata"].(map[string]any)
+	v, _ := m[key].(string)
+	return v
+}
+
+func orWords(s, def string) string {
+	if s == "" {
+		return def
+	}
+	return s
+}
+
+func sameNameRefusal(name string) error {
+	return refusal(RefusedObject, "%s is not the object you saw: it was deleted, and another may have its name", name)
+}
+
+func objectError(err error, name string) error {
+	switch {
+	case apierrors.IsNotFound(err):
+		return refusal(RefusedObject, "%s does not exist any more", name)
+	case apierrors.IsForbidden(err), apierrors.IsUnauthorized(err):
+		return refusal(RefusedPermission, "the cluster does not let you read %s", name)
+	}
+	if _, ok := cluster.Unavailable(err); ok {
+		return err
+	}
+	return refusal(RefusedUnavailable, "%s could not be checked: %s", name, err)
+}
+
+func resolveRefusal(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, ui.ErrNoAction):
+		return refusal(RefusedNoAction, "the action is not offered any more")
+	case errors.Is(err, ui.ErrAmbiguousAction):
+		return refusal(RefusedAmbiguous, "%s", err)
+	case errors.Is(err, ui.ErrTakesNoRow), errors.Is(err, ui.ErrNeedsRow):
+		return refusal(RefusedInvalid, "%s", err)
+	case errors.Is(err, ui.ErrBulkAction):
+		return refusal(RefusedUnsupported, "actions on several rows are not supported yet")
+	}
+	if errors.Is(err, ui.ErrLoading) {
+		return refusal(RefusedDisabled, "%s", err)
+	}
+	return refusal(RefusedEvaluation, "%s", err)
+}
+
+// failure is the result an error stands for. Only an *ActionRefusal and what
+// AppService.Serve refuses mean that nothing happened.
+func failure(err error) ActionResult {
+	if e, ok := errors.AsType[*cluster.UncertainWriteError](err); ok {
+		return ActionResult{Status: ActionUncertain, Message: e.Error()}
+	}
+	if e, ok := errors.AsType[*ActionRefusal](err); ok {
+		return *refused(e.Code, e.Message)
+	}
+	if e, ok := errors.AsType[*UnknownContextError](err); ok {
+		return *refused(RefusedContext, e.Error())
+	}
+	if e, ok := errors.AsType[*ReadOnlyError](err); ok {
+		return *refused(RefusedReadOnly, e.Error())
+	}
+	if e, ok := cluster.Unavailable(err); ok {
+		return *refused(RefusedUnavailable, e.Error())
+	}
+	return ActionResult{Status: ActionFailed, Message: err.Error()}
+}
+
+// logAction writes who did what, to what, and how it ended. It names no
+// value of the template, the form or an object: a label, a reason or an error
+// may quote any of them. So may the name of a target that was not read from
+// the cluster; it is left out unless it was sent there.
+func (s *PluginService) logAction(ctx context.Context, req *ActionRequest, c *checkedAction, res ActionResult, began time.Time) {
+	args := []any{
+		"client", req.Client, "invocation", req.Invocation, "plugin", req.Plugin, "slot", req.Slot, "template", req.Template,
+		"context", req.Context, "cluster", s.clusterName(req.Context), "result", string(res.Status), "took", time.Since(began),
+	}
+	if res.Refusal != "" {
+		args = append(args, "refusal", string(res.Refusal))
+	}
+	log := slox.Info
+	if c != nil {
+		args = append(args, "action", c.act.ID, "kind", c.act.Kind, "mutates", c.mutates, "confirmed", req.Confirms != "")
+		if t := c.act.Target; t != nil {
+			args = append(args, "gvr", t.GVR)
+			sent := c.mutates && res.Status != ActionRefused && res.Status != ActionConfirm
+			if c.targetUID != "" || c.act.OwnTarget() || sent {
+				args = append(args, "namespace", t.Namespace, "name", t.Name, "uid", c.targetUID)
+			}
+		}
+		if !c.effect.acts {
+			log = slox.Debug
+		}
+	}
+	log(ctx, "plugin action", args...)
+}
