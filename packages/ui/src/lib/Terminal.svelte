@@ -5,6 +5,23 @@
   import { WebglAddon } from '@xterm/addon-webgl'
   import { ClipboardAddon } from '@xterm/addon-clipboard'
   import { copyText } from './clipboard'
+  import { notificationStore } from './stores/notification.svelte'
+
+  // A program in the shell may put a text into the clipboard, as vim and tmux
+  // do, and the user is told. It may not read it: whatever was copied last, a
+  // password say, would go to the container.
+  const programClipboard = {
+    readText: () => '',
+    writeText: (selection: string, text: string) => {
+      if (selection !== 'c' || !text) return
+      navigator.clipboard?.writeText(text).then(() => {
+        notificationStore.push('The program in the shell copied a text to the clipboard')
+      }, () => {})
+    },
+  }
+
+  /** What is pasted types no control characters: an escape could end the bracketed paste, and the rest would run. */
+  const plain = (text: string) => text.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, '')
 
   interface StreamingConfig { port: number; token: string; origin?: string }
 
@@ -69,7 +86,14 @@
     let tabLeaves = false
     container.addEventListener('focusout', () => { tabLeaves = false })
     let pasted = false
-    container.addEventListener('paste', () => { pasted = true }, { capture: true })
+    container.addEventListener('paste', (e) => {
+      pasted = true
+      const text = e.clipboardData?.getData('text/plain') ?? ''
+      if (plain(text) === text) return
+      e.preventDefault()
+      e.stopPropagation()
+      term.paste(plain(text))
+    }, { capture: true })
 
     term.attachCustomKeyEventHandler((e) => {
       if (e.type === 'keydown' && e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'm') {
@@ -84,7 +108,7 @@
         pasted = false
         setTimeout(() => {
           if (pasted) return
-          navigator.clipboard?.readText().then((text) => { if (text) term.paste(text) }, () => {})
+          navigator.clipboard?.readText().then((text) => { if (text) term.paste(plain(text)) }, () => {})
         })
         return false
       }
@@ -110,7 +134,7 @@
     }
 
     try {
-      term.loadAddon(new ClipboardAddon())
+      term.loadAddon(new ClipboardAddon(undefined, programClipboard))
     } catch {
       // optional
     }
