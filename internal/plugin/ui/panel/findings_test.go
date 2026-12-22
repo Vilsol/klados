@@ -1,0 +1,356 @@
+package panel
+
+import (
+	"context"
+	"fmt"
+	"runtime"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/MarvinJWendt/testza"
+
+	"github.com/Vilsol/klados/internal/plugin"
+	"github.com/Vilsol/klados/internal/realtime"
+)
+
+// heldUp is a world where opening a watch of a Secret takes longer than an
+// evaluation may, as on a busy machine.
+type heldUp struct {
+	fakeObjects
+	on bool
+}
+
+func (h *heldUp) Watch(ctx context.Context, ref realtime.ObjectRef, need realtime.Fidelity, cells []string) (realtime.ObjectWatch, func(), error) {
+	if h.on && ref.GVR == "core.v1.secrets" {
+		time.Sleep(2 * Deadline)
+	}
+	return h.fakeObjects.Watch(ctx, ref, need, cells)
+}
+
+const secretNameTab = `data:
+  tls: {lookup: {gvr: core.v1.secrets, namespace: metadata.namespace, name: spec.secret}}
+blocks:
+  - text: "${metadata.uid} ${data.tls == null}"
+`
+
+// An evaluation that a busy machine held up is no strike. Until it is tried
+// again the panel may show its last model, but not as that of another object.
+func TestHeldUpEvaluationShowsNoOtherObjectsModel(t *testing.T) {
+	scene(t, map[string]string{"t": secretNameTab}, func(t *testing.T, w *world) {
+		slow := &heldUp{fakeObjects: fakeObjects{w}}
+		w.m.cfg.Objects, w.m.sources.cfg.Objects = slow, slow
+		for _, name := range []string{"a", "b"} {
+			w.set(secretRef(name), nil, realtime.StateLive, "")
+		}
+		w.put(pod("web"), "u1", map[string]any{"spec": map[string]any{"secret": "a"}})
+		win := w.open(tab("t", "web"))
+		win.expect("live: u1 true")
+		time.Sleep(time.Second)
+
+		// Deleted and created anew, naming another Secret.
+		slow.on = true
+		w.put(pod("web"), "u2", map[string]any{"spec": map[string]any{"secret": "b"}})
+		time.Sleep(3 * Deadline)
+		synctest.Wait()
+		slow.on = false
+		st := win.Current()
+		if st.TargetUID == "u2" {
+			testza.AssertNotContains(t, string(st.Model), "u1", "the model of u1 is shown as that of u2: "+describe(t, st))
+		}
+		if shown, ok := w.m.Shown(st.Revision); ok {
+			uid := shown.Then.Object["metadata"].(map[string]any)["uid"]
+			testza.AssertEqual(t, shown.TargetUID, uid, "RunAction is told of another object than the state was drawn from")
+		}
+		time.Sleep(2 * time.Second)
+		win.expect("live: u2 true")
+	})
+}
+
+// While the new object of a name waits for the plugin, the panel does not show
+// the old one's model as its own.
+func TestPendingPanelShowsNoOtherObjectsModel(t *testing.T) {
+	scene(t, map[string]string{"t": "when: \"plugins.testPlugin.n > 0\"\nblocks: [{text: \"${metadata.uid}\"}]\n"}, func(t *testing.T, w *world) {
+		w.put(pod("web"), "u1", nil)
+		w.setOutput("u1", plugin.Output{State: plugin.OutputFresh, Value: map[string]any{"n": int64(1)}})
+		win := w.open(tab("t", "web"))
+		win.expect("live: u1")
+		time.Sleep(time.Second)
+		w.setOutput("u2", plugin.Output{State: plugin.OutputPending})
+		w.put(pod("web"), "u2", nil)
+		synctest.Wait()
+		st := win.Current()
+		testza.AssertEqual(t, "u2", st.TargetUID)
+		testza.AssertNotContains(t, string(st.Model), "u1", describe(t, st))
+	})
+}
+
+// What the user may not read any more does not come back with the next error.
+func TestModelIsGoneAfterARefusal(t *testing.T) {
+	scene(t, phaseTab, func(t *testing.T, w *world) {
+		w.put(pod("web"), "u1", phase("Running"))
+		win := w.open(tab("t", "web"))
+		win.expect("live: Running | web")
+		w.set(pod("web"), nil, realtime.StateForbidden, "")
+		time.Sleep(Interval)
+		win.expect("error: (none) [Not permitted: get on core.v1.pods]")
+		w.set(pod("web"), nil, realtime.StateDisconnected, "the watch ended")
+		time.Sleep(Interval)
+		win.expect("error: (none) [the watch ended]")
+	})
+}
+
+// spin is an expression that costs almost what one scalar expression may, and
+// is the empty string.
+const spin = "lists.range(1600).filter(i, i < 0).size() == 0 ? '' : 'x'"
+
+// The arguments of data sources are a part of what a template costs: one that
+// spends its time there is switched off as any other.
+func TestExpensiveSourceArgumentsAreStrikes(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("data:\n")
+	for i := range 16 {
+		fmt.Fprintf(&b, "  s%d: {lookupAll: {gvr: apps.v1.deployments, namespace: \"%s\", ownerUid: \"%s\", labelSelector: \"%s\"}, when: \"(%s) == ''\"}\n", i, spin, spin, spin, spin)
+	}
+	b.WriteString("blocks:\n")
+	for i := range 16 {
+		fmt.Fprintf(&b, "  - text: \"${data.s%d == null}\"\n", i)
+	}
+	w := newWorld(t)
+	defer w.m.Close()
+	w.install("test-plugin", map[string]string{"t": b.String()})
+	w.put(pod("web"), "u1", phase("0"))
+	win := w.open(tab("t", "web"))
+	for i := range 40 {
+		w.put(pod("web"), "u1", phase(fmt.Sprint(i)))
+		time.Sleep(Interval)
+	}
+	st := win.Current()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	t.Logf("%d evaluations, now %s", w.m.evaluations.Load(), statusNames[st.Status])
+	testza.AssertEqual(t, 1, len(w.warnings), "the template was never switched off")
+}
+
+// ownViews declares ten views whose scope the object decides.
+func ownViews() string {
+	var b strings.Builder
+	b.WriteString("views:\n")
+	for i := range 10 {
+		fmt.Fprintf(&b, "  v%d: {gvr: apps.v1.deployments, namespaces: \"[spec.ns, 'n%d']\"}\n", i, i)
+	}
+	b.WriteString("blocks:\n")
+	for i := range 10 {
+		fmt.Fprintf(&b, "  - text: \"${views.v%d.state}\"\n", i)
+	}
+	return b.String()
+}
+
+// The views that an object named before do not count against those it names now.
+func TestViewsOfAnotherScopeReplaceTheOld(t *testing.T) {
+	scene(t, map[string]string{"t": ownViews()}, func(t *testing.T, w *world) {
+		w.put(pod("web"), "u1", map[string]any{"spec": map[string]any{"ns": "one"}})
+		win := w.open(tab("t", "web"))
+		want := "live: live" + strings.Repeat(" | live", 9)
+		win.expect(want)
+		w.put(pod("web"), "u1", map[string]any{"spec": map[string]any{"ns": "two"}})
+		time.Sleep(10 * time.Second)
+		win.expect(want)
+	})
+}
+
+// A window that is slow to move to the plugin's new load does not have the new
+// load's template switched off for what the old one costs.
+func TestOldLoadDoesNotSwitchOffTheNew(t *testing.T) {
+	scene(t, map[string]string{"bad": expensive}, func(t *testing.T, w *world) {
+		spec := func(hostile bool, n int) map[string]any {
+			return map[string]any{"spec": map[string]any{"hostile": hostile, "n": n}}
+		}
+		w.put(pod("web"), "u1", spec(false, 0))
+		w.put(pod("small"), "u2", spec(false, 0))
+		w.open(tab("bad", "web")).expect("live: web")
+		moved := tab("bad", "small")
+		moved.PluginLoad = 2
+		win := w.open(moved)
+		win.expect("live: small")
+		for n := range maxStrikes {
+			time.Sleep(Interval)
+			w.put(pod("web"), "u1", spec(true, n))
+			synctest.Wait()
+		}
+		w.put(pod("small"), "u2", spec(false, 1))
+		time.Sleep(Interval)
+		win.expect("live: small")
+	})
+}
+
+// After Close nothing runs, also not a refusal that is on its way.
+func TestLocalCloseDropsARefusalOnItsWay(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		loop := make(uiLoop, 10)
+		gone := realtime.Errorf(realtime.CodeUnavailable, "cluster prod was disconnected")
+		local := NewLocal(t.Context(), &brokenPanels{open: gone}, loop.post)
+		ran := 0
+		local.Open(t.Context(), tab("t", "web"), func(realtime.PanelState) { ran++ })
+		local.Close()
+		loop.run()
+		testza.AssertEqual(t, 0, ran)
+	})
+}
+
+// What closed panels leave for RunAction is bounded by what it takes, the
+// models and the params included.
+func TestKeptStatesAreBoundedInMemory(t *testing.T) {
+	prose := strings.Repeat(strings.Repeat("lorem ipsum ", 80)+"\n", 60)
+	var b strings.Builder
+	b.WriteString("blocks:\n")
+	for range 4 {
+		b.WriteString("  - text: |\n      " + strings.ReplaceAll(strings.TrimSpace(prose), "\n", "\n      ") + "\n")
+	}
+	w := newWorld(t)
+	defer w.m.Close()
+	w.install("test-plugin", map[string]string{"t": b.String()})
+	w.put(pod("web"), "u1", nil)
+	heap := func() int64 {
+		runtime.GC()
+		runtime.GC()
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		return int64(m.HeapAlloc)
+	}
+	before, model := heap(), 0
+	const n = 700
+	for i := range n {
+		req := tab("t", "web")
+		req.Host.Locale = fmt.Sprintf("en-x-%d", i)
+		p, err := w.m.Open(t.Context(), req, func() {})
+		testza.AssertNoError(t, err)
+		for p.Current().Status != realtime.PanelLive {
+			time.Sleep(100 * time.Microsecond)
+		}
+		model = len(p.Current().Model)
+		p.Close()
+	}
+	time.Sleep(50 * time.Millisecond)
+	kept := heap() - before
+	w.m.shown.mu.Lock()
+	defer w.m.shown.mu.Unlock()
+	t.Logf("%d panels closed, model %d KiB, counted %d KiB in %d states, kept %d MiB", n, model>>10, w.m.shown.bytes>>10, len(w.m.shown.replaced), kept>>20)
+	testza.AssertTrue(t, kept < 2*maxReplacedBytes, "closed panels keep more than twice the bound")
+}
+
+// lateKinds holds an evaluation up in its middle, as a busy machine does.
+type lateKinds struct{ late *bool }
+
+func (k lateKinds) Resolve(string, string) (string, bool) { return "", false }
+
+func (k lateKinds) Served(string) bool {
+	if *k.late {
+		time.Sleep(2 * Deadline)
+	}
+	return true
+}
+
+// A template that costs less than half of its budget and takes 7 ms is late
+// because the machine is busy. That is neither a strike nor the last word.
+func TestBusyMachineIsNoStrike(t *testing.T) {
+	for _, changes := range []int{1, 2 * maxStrikes} {
+		t.Run(fmt.Sprint(changes), func(t *testing.T) {
+			scene(t, map[string]string{"t": bigTab}, func(t *testing.T, w *world) {
+				late := false
+				w.locked(func() { w.kinds = lateKinds{&late} })
+				w.put(pod("web"), "u1", bigObject(-1))
+				win := w.open(tab("t", "web"))
+				synctest.Wait()
+				testza.AssertEqual(t, realtime.PanelLive, win.Current().Status)
+				testza.AssertTrue(t, win.Current().Model != nil)
+				late = true
+				for n := range changes {
+					time.Sleep(4 * Interval)
+					w.put(pod("web"), "u1", bigObject(n))
+				}
+				time.Sleep(4 * Interval)
+				synctest.Wait()
+				late = false
+				time.Sleep(time.Minute)
+				testza.AssertEqual(t, 0, len(w.warnings), strings.Join(w.warnings, "; "))
+				st := win.Current()
+				testza.AssertEqual(t, realtime.PanelLive, st.Status, "a minute after the machine is quiet: "+st.Message)
+			})
+		})
+	}
+}
+
+// bigTab shows sizes of parts of a large object.
+var bigTab = "blocks:\n" + strings.Repeat("  - text: \"${size(toJson(spec))} bytes\"\n", 60) +
+	"  - fields: {items: [{label: Node, value: {ref: \"ref('core.v1.nodes', '', 'n')\"}}]}\n  - text: \"${size(toJson(spec))} bytes\"\n"
+
+func bigObject(n int) map[string]any {
+	files := make(map[string]any, 10)
+	for i := range 10 {
+		files[fmt.Sprintf("file-%d", i)] = strings.Repeat("a line of text; ", 300)
+	}
+	return map[string]any{"metadata": map[string]any{"name": "web", "uid": "u1"}, "spec": map[string]any{"n": n, "files": files}}
+}
+
+// Nobody looks at a panel that every window hides: it needs no evaluation until
+// one shows it.
+func TestHiddenPanelIsNotEvaluated(t *testing.T) {
+	scene(t, phaseTab, func(t *testing.T, w *world) {
+		w.put(pod("web"), "u1", phase("0"))
+		req := tab("t", "web")
+		req.Host.Hidden = true
+		win := w.open(req)
+		win.expect("live: 0 | web")
+		testza.AssertEqual(t, 0, w.evaluations(func() {
+			for i := range 20 {
+				w.put(pod("web"), "u1", phase(fmt.Sprint(i+1)))
+				time.Sleep(Interval)
+			}
+		}))
+	})
+}
+
+// waitingPlugins is a plugin service that is busy: somebody holds its lock.
+type waitingPlugins struct {
+	*world
+	busy chan struct{}
+}
+
+func (p waitingPlugins) Plugin(name string) (Plugin, bool) {
+	if name == "other" {
+		<-p.busy
+	}
+	return p.world.Plugin(name)
+}
+
+// While one window's Open waits for the plugin service, the panels that are open
+// answer: their windows' goroutines, one of them the UI's, read them.
+func TestOpenThatWaitsHoldsUpNoOtherPanel(t *testing.T) {
+	w := newWorld(t)
+	defer w.m.Close()
+	w.install("test-plugin", phaseTab)
+	w.put(pod("web"), "u1", phase("Running"))
+	win := w.open(tab("t", "web"))
+	busy := make(chan struct{})
+	w.m.cfg.Plugins = waitingPlugins{w, busy}
+	opened := make(chan struct{})
+	go func() {
+		defer close(opened)
+		req := tab("t", "web")
+		req.Plugin = "other"
+		_, _ = w.m.Open(context.Background(), req, func() {})
+	}()
+	time.Sleep(50 * time.Millisecond)
+	read := make(chan struct{})
+	go func() { win.Current(); close(read) }()
+	select {
+	case <-read:
+	case <-time.After(2 * time.Second):
+		t.Error("Current waits for another window's Open")
+	}
+	close(busy)
+	<-opened
+	<-read
+}
