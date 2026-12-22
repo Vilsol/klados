@@ -91,8 +91,8 @@ export class ActionRunner {
       const slow = setTimeout(() => notificationStore.push(`${action.label} is still running (${first.invocation})`), STILL_RUNNING_MS);
       const answer = await this.#answered(host, request).finally(() => clearTimeout(slow));
       const mistyped = answer?.status === "refused" && answer.refusal === "typed";
-      if (answer?.status === "confirm" && answer.confirmation) {
-        question = answer.confirmation;
+      if (answer?.status === "confirm" && answer.question) {
+        question = answer.question;
       } else if (!(mistyped && question)) {
         this.#report(action, answer, () => this.#send(action, host, request));
         return;
@@ -101,7 +101,7 @@ export class ActionRunner {
       if (typed === undefined) {
         return;
       }
-      request = {...first, confirmed: true, typed};
+      request = {...first, agreed: {question: question.id, typed}};
     }
   }
 
@@ -141,6 +141,9 @@ export class ActionRunner {
         }
         return;
       }
+      case "confirm":
+        notificationStore.push(`${label}: the question about it cannot be shown. Nothing was done.`, "warning");
+        return;
       case "sent":
         notificationStore.push(`${label}: sent. The plugin does not say how it ends.`);
         return;

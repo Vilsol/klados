@@ -63,21 +63,26 @@ describe("actions", () => {
     const h = host({status: "ok"});
     h.run.mockResolvedValueOnce({
       status: "confirm",
-      confirmation: {
-        plugin: "example",
-        cluster: "prod",
-        target: {kind: "Database", namespace: "shop", name: "db"},
+      question: {
+        id: "q1",
+        facts: {plugin: "example", cluster: "prod", target: {kind: "Database", namespace: "shop", name: "db"}, change: "delete", propagation: "background", danger: true},
         label: "Delete",
         title: "Delete db?",
         body: "Its data is lost.",
         typeToConfirm: "db",
         confirmLabel: "Delete it",
-        danger: true,
       },
     });
     render(Panel, {model: model([action("Delete", {kind: "delete", intent: "danger", confirm: {title: "Not this"}})]), actionHost: h});
     await fireEvent.click(screen.getByRole("button", {name: "Delete"}));
-    const dialog = await screen.findByRole("alertdialog", {name: "Delete db?", description: "Its data is lost. Plugin example, cluster prod, Database shop/db"});
+    const dialog = await screen.findByRole("alertdialog", {name: "Delete db?", description: /Its data is lost\./});
+    const facts = within(dialog).getByRole("group", {name: "What klados will do"});
+    expect([...facts.querySelectorAll("dt")].map((dt) => `${text(dt)}: ${text(dt.nextElementSibling as Element)}`)).toEqual([
+      "Change: Delete, what it owns goes with it",
+      "Object: Database shop/db",
+      "Cluster: prod",
+      "Plugin: example",
+    ]);
     const input = within(dialog).getByRole("textbox", {name: "Type db to confirm"});
     await waitFor(() => expect(document.activeElement).toBe(input));
     await fireEvent.click(within(dialog).getByRole("button", {name: "Delete it"}));
@@ -85,12 +90,12 @@ describe("actions", () => {
     await fireEvent.input(input, {target: {value: "db"}});
     await fireEvent.keyDown(input, {key: "Enter"});
     await waitFor(() => expect(h.run).toHaveBeenCalledTimes(2));
-    expect(h.run.mock.calls[1][0]).toEqual({...h.run.mock.calls[0][0], confirmed: true, typed: "db"});
+    expect(h.run.mock.calls[1][0]).toEqual({...h.run.mock.calls[0][0], agreed: {question: "q1", typed: "db"}});
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });
 
   it("puts the focus on Cancel when the answer destroys something, and Escape is a no", async () => {
-    const h = host({status: "confirm", confirmation: {plugin: "example", cluster: "prod", label: "Drain", title: "Drain?", danger: true}});
+    const h = host({status: "confirm", question: {id: "q", facts: {plugin: "example", cluster: "prod", danger: true}, label: "Drain", title: "Drain?"}});
     render(Panel, {model: model([action("Drain")]), actionHost: h});
     await fireEvent.click(screen.getByRole("button", {name: "Drain"}));
     const cancel = await screen.findByRole("button", {name: "Cancel"});

@@ -15,20 +15,25 @@
   provideClient(viewClient());
   const actionHost: ActionHost = {
     shown: () => ({pluginName: "example", slot: "detailTab", templateId: "t", context: "k1", revision: 1n}),
-    run: async ({action, confirmed}) =>
-      confirmed
+    run: async ({action, agreed}) =>
+      agreed
         ? {status: "ok"}
         : {
             status: "confirm",
-            confirmation: {
-              plugin: "example",
-              cluster: "prod-eu",
-              target: {kind: "Kustomization", namespace: "flux-system", name: "apps"},
+            question: {
+              id: "q",
+              facts: {
+                plugin: "example",
+                cluster: "prod-eu",
+                target: {kind: "Kustomization", namespace: "flux-system", name: "apps"},
+                change: "delete",
+                propagation: "background",
+                danger: true,
+              },
               label: "Delete",
               title: "Delete apps and everything that it made?",
               body: "The objects of its inventory are deleted with it.",
               typeToConfirm: action.endsWith("delete") ? "apps" : undefined,
-              danger: true,
             },
           },
   };

@@ -2556,6 +2556,82 @@ Code: `frontend/src/lib/plugins/ui/blocks/`. Where the spec left a choice:
     message carries the chosen tab to the host either. `fields` and `stats`
     items have no `k`; the label stands in for it.
 
+### 4.15 Renderer notes (web collections and actions, T23)
+
+Code: `frontend/src/lib/plugins/ui/collections/` and `actions/`. Where the
+spec left a choice, or the renderer differs:
+
+**Tables**
+
+1. **Rows tables are not virtualised.** The host sends 200 rows at most, so all
+   of them are in the document, for find-in-page and screen readers. 200 rows
+   of 16 columns add about 250 ms of script to the first draw on a busy
+   machine, sorting them takes 40 ms. Past 36 rem a table scrolls inside
+   itself, under its header.
+2. **Paged tables** are drawn as rows tables until T14 brings `SetPanelWindow`.
+   Any table with more rows than it was sent says how many are missing, and
+   that sorting and search see only the rows here.
+3. **Keyboard.** A rows table has one tab stop, moved by the arrows, Home, End,
+   Page Up and Page Down, with Ctrl for the ends of the table; the controls in
+   its cells are stops of their own, as 4.2 asks. A view table is the app's
+   `ViewTable`: the arrows move by row, not by cell. Space opens a row that has
+   blocks to show and nothing to select.
+4. **Order and search.** Texts sort as words with their numbers read as
+   numbers; cells without a value come last both ways. The chosen order is
+   kept for the session like the chosen tab; search, selection, open rows and
+   shown columns until the panel closes. Search wants every word, in any cell.
+   A view table's search is the list's, qualifiers included.
+5. **Selection** covers the rows that the search leaves, never hidden ones.
+   Without a `rowKey` the keys are positions, so a selected row whose content
+   changed is no longer selected: another object may stand there.
+6. **View tables** turn each column's cells into the value node the host would
+   have sent (`column-cell.ts`), with the host's rules for numbers and
+   quantities, and draw it like every other value. A column without a width
+   has a least width by its type and scrolls rather than shrinks. The default
+   `onRowClick` (`open` without `in`) opens the row's object; one that reads
+   the row asks the server where it leads.
+7. **Conditions** are a rows table in the object's own order until the user
+   sorts it.
+8. **Steps** go under each other below 640 px and from 9 steps on. The failed
+   step is also the one the run stands at (`aria-current`).
+9. `tree` is not drawn: no task has its renderer (T44 has its sources).
+
+**Actions**
+
+1. **`ActionHost`** (`actions/host.ts`) is all that the renderer knows of the
+   server: `shown()`, the state on screen, taken at the click and kept for the
+   whole click, and `run(request)`. `panelActions` (`panel-host.ts`) makes one
+   from a `PanelStore` over `RunAction` and is the only file that knows its
+   messages.
+2. **What needs no server.** Open, navigate, copy, external, dialog and
+   openPanel go to the panel's `onaction` (`oncopy`) at once when the model
+   has all of it and no confirmation. Everything else goes to the server. A
+   kind that nothing handles is not drawn.
+3. **Questions** come from the server only; the model's `confirm` just sends an
+   action to it that would otherwise need no server.
+   A question has an id, and a yes is good for that id: when the server asks
+   another, the user is asked again. The dialog has the plugin's words as its
+   title and text, and in a box of its own what klados will do, from the
+   host's fields. The danger style follows the host, not the template's
+   `intent`. The focus starts in the field to type in, else on Cancel for a
+   danger and on the button otherwise.
+4. **Once.** A control that runs is busy, keeps its focus and takes no click;
+   the same action of another row does. When no answer comes, the same request
+   is sent again after 1 and 3 seconds, which runs nothing twice; then the
+   toast says that it may have taken effect and offers to ask again.
+5. **Toasts.** `refused` and `uncertain` are warnings (new in `@klados/ui`, as
+   are a toast's duration and the live region that reads toasts out).
+   `uncertain` reads "may have taken effect", never "failed".
+6. **Off** is a look of its own, not an opacity, which would take the label
+   under 4.5:1. A disabled action stays in the tab order, also in a menu,
+   where its reason stands under its label.
+7. When an update removes the focused button or row, what stands in its place
+   gets the focus.
+8. **Not there yet:** bulk actions are sent with their `rows`, which the
+   protocol has no field for, so there is no progress and no cancel; undo and
+   the preview have no message. No message tells the host which rows are open
+   (`onexpandrows`) or a view table's `total`.
+
 ---
 
 ## 5. The expression language
@@ -4455,7 +4531,7 @@ Wave 1 is `ui/1.0`; wave 2 is `ui/1.1`.
 | T20 | Go SDK and `host_api.v1.json` for T17 to T19 | `sdk/go`, `schemas/host_api.v1.json` | T17, T18 |
 | T21 | Web values as leaf components (no imports from `plugins/` or `realtime/`); `ViewCell` uses them; `formatAge` for the future; icon set | `frontend/src/lib/plugins/ui/values/`, `ViewCell.svelte`, `utils/age.ts` | T2 |
 | T22 | Web display blocks and containers | `frontend/src/lib/plugins/ui/blocks/` | T21 |
-| T23 | Web collections (rows tables, view tables through `ViewTable`, list, conditions, timeline, steps), actions, confirmations, toasts | `frontend/src/lib/plugins/ui/` | T21, T12 |
+| T23 | Web collections (rows tables, view tables through `ViewTable`, list, conditions, timeline, steps), actions, confirmations, toasts. **Done** (4.15) | `frontend/src/lib/plugins/ui/` | T21, T12 |
 | T24 | Web host blocks: events, logs, terminal, related, metadata, yaml, code, diff | `frontend/src/lib/plugins/ui/host/` | T22 |
 | T25 | `metric` data source; PromQL interpolation and escaping; `chart` (web) | `internal/plugin/ui/`, `internal/metrics/`, frontend | T8, T22 |
 | T26 | Markdown: host parse (goldmark) to rich text; `RichText` renderer | `internal/plugin/ui/markdown.go`, frontend | T7, T22 |
@@ -4552,7 +4628,7 @@ text a user reads, or a node:
 | `role` | An ARIA role, or one of three of the suite's own: `field` (a label and its value; `name` is the label), `text` (a text with a description) and `missing` |
 | `name` | The accessible name. For `code`, `insertion` and `deletion`, the text with its line breaks |
 | `description` | The accessible description (tooltip, error, why disabled), left out when the name already says it |
-| `level`, `value`, `checked`, `expanded`, `selected`, `disabled`, `busy` | Level of a heading, number of a bar, states; only where they apply |
+| `level`, `value`, `sort`, `checked`, `expanded`, `selected`, `current`, `disabled`, `busy` | Level of a heading, number of a bar, order of a column, states; only where they apply |
 | `at` | A `time` has the moment and no words: those are the locale's, and each renderer's own tests check them |
 | `missing` | The type of an element this suite has no renderer for yet; the task that draws it replaces the node |
 | `children` | What it holds |
@@ -4563,6 +4639,8 @@ text a user reads, or a node:
   except in `code`, `insertion` and `deletion`.
 - `button`, `link`, `img`, `tab`, `progressbar` and `meter` have a name and no
   children. Rows and cells have children and no name.
+- A view table has no rows here: its view has not answered, so it is `busy` and
+  shows its columns. What it draws in them each renderer's own tests check.
 - Everything is drawn at `host.now` 2026-12-20T12:00:00Z, with every handler
   present (so copy buttons and links are there), for the plugin "example", in
   a renderer that has not measured its width (a split diff is unified).

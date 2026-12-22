@@ -4,7 +4,7 @@
 import "./actions";
 import "./collections";
 
-export type {ActionAnswer, ActionHost, ActionQuestion, ActionRequest, ShownPanel} from "./actions/host";
+export type {ActionAnswer, ActionHost, ActionQuestion, ActionRequest, QuestionFacts, ShownPanel} from "./actions/host";
 export {panelActions} from "./actions/panel-host";
 export {default as Panel} from "./blocks/Panel.svelte";
 export type {PanelHandlers} from "./blocks/context";

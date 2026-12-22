@@ -5,7 +5,7 @@ import type {ActionAnswer, ActionRequest} from "../host";
 import {ActionRunner} from "../runner.svelte";
 
 const patch = (over: Partial<Action> = {}): Action => ({t: "action", k: "0:sync", id: "sync", label: "Sync", kind: "patch", mutates: true, ...over});
-const question = {plugin: "flux-ui", cluster: "prod", label: "Sync", title: "Sync apps?"};
+const question = {id: "q1", facts: {plugin: "flux-ui", cluster: "prod"}, label: "Sync", title: "Sync apps?"};
 
 /** A host whose answers the test gives one by one. */
 function setup() {
@@ -61,7 +61,7 @@ describe("ActionRunner", () => {
     runner.run(patch());
     expect(requests).toHaveLength(1);
     expect(requests[0]).toMatchObject({action: "0:sync", panel: {revision: 5n, targetUid: "u1"}});
-    expect(requests[0].confirmed).toBeUndefined();
+    expect(requests[0].agreed).toBeUndefined();
     expect(runner.running(patch())).toBe(true);
     await answer({status: "ok"});
     expect(runner.running(patch())).toBe(false);
@@ -125,12 +125,12 @@ describe("ActionRunner", () => {
     const {runner, requests, answer, update} = setup();
     runner.run(patch({confirm: {title: "From the model"}}));
     expect(runner.asking).toBeUndefined();
-    await answer({status: "confirm", confirmation: question});
+    await answer({status: "confirm", question});
     expect(runner.asking?.question.title).toBe("Sync apps?");
     update();
     runner.answer("");
     await settle();
-    expect(requests).toEqual([requests[0], {...requests[0], confirmed: true, typed: ""}]);
+    expect(requests).toEqual([requests[0], {...requests[0], agreed: {question: "q1", typed: ""}}]);
     expect(runner.asking).toBeUndefined();
     await answer({status: "ok", success: {toast: "Synced"}});
     expect(toasts()).toEqual([["success", "Synced"]]);
@@ -139,7 +139,7 @@ describe("ActionRunner", () => {
   it("does nothing when the user says no", async () => {
     const {runner, requests, answer} = setup();
     runner.run(patch());
-    await answer({status: "confirm", confirmation: question});
+    await answer({status: "confirm", question});
     runner.answer(undefined);
     await settle();
     expect(requests).toHaveLength(1);
@@ -147,27 +147,38 @@ describe("ActionRunner", () => {
     expect(toasts()).toEqual([]);
   });
 
-  it("asks again when what was typed did not match, and when the question changed", async () => {
+  it("asks again when what was typed did not match, and never answers a new question with an old yes", async () => {
     const {runner, requests, answer} = setup();
     runner.run(patch());
-    await answer({status: "confirm", confirmation: question});
+    await answer({status: "confirm", question});
     runner.answer("ap");
     await settle();
     await answer({status: "refused", refusal: "typed", message: "That is not its name"});
     expect(runner.asking).toEqual({question, problem: "That is not its name"});
     runner.answer("apps");
     await settle();
-    await answer({status: "confirm", confirmation: {...question, title: "Sync 4 apps?"}});
-    expect(runner.asking).toEqual({question: {...question, title: "Sync 4 apps?"}, problem: undefined});
-    expect(requests.map((r) => r.typed)).toEqual([undefined, "ap", "apps"]);
+    await answer({status: "confirm", question: {...question, id: "q2", title: "Sync 4 apps?"}});
+    expect(runner.asking).toEqual({question: {...question, id: "q2", title: "Sync 4 apps?"}, problem: undefined});
+    expect(requests).toHaveLength(3);
+    runner.answer("apps");
+    await settle();
+    expect(requests.map((r) => r.agreed)).toEqual([undefined, {question: "q1", typed: "ap"}, {question: "q1", typed: "apps"}, {question: "q2", typed: "apps"}]);
+  });
+
+  it("does not take a question without content for a yes", async () => {
+    const {runner, requests, answer} = setup();
+    runner.run(patch());
+    await answer({status: "confirm"});
+    expect(requests).toHaveLength(1);
+    expect(toasts()).toEqual([["warning", "Sync: the question about it cannot be shown. Nothing was done."]]);
   });
 
   it("asks one question at a time", async () => {
     const {runner, answer} = setup();
     runner.run(patch(), {row: {name: "a", uid: "a"}});
     runner.run(patch(), {row: {name: "b", uid: "b"}});
-    await answer({status: "confirm", confirmation: {...question, title: "a?"}});
-    await answer({status: "confirm", confirmation: {...question, title: "b?"}});
+    await answer({status: "confirm", question: {...question, title: "a?"}});
+    await answer({status: "confirm", question: {...question, title: "b?"}});
     expect(runner.asking?.question.title).toBe("a?");
     runner.answer(undefined);
     expect(runner.asking?.question.title).toBe("b?");
@@ -210,7 +221,7 @@ describe("ActionRunner", () => {
   it("says after 15 seconds that it still runs, but not while the user is asked", async () => {
     const {runner, requests, answer} = setup();
     runner.run(patch());
-    await answer({status: "confirm", confirmation: question});
+    await answer({status: "confirm", question});
     vi.advanceTimersByTime(60_000);
     expect(toasts()).toEqual([]);
     runner.answer("");

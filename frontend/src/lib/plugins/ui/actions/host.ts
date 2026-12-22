@@ -32,22 +32,37 @@ export interface ActionRequest {
   rows?: BulkRow[];
   /** The form's values. */
   input?: Record<string, unknown>;
-  confirmed?: boolean;
-  /** What the user typed to confirm. */
-  typed?: string;
+  /** The user's yes to one question, and what they typed. It is good for that question only. */
+  agreed?: {question: string; typed: string};
 }
 
-/** What the user is asked: plugin, cluster and target are the host's words, the rest the template's. */
-export interface ActionQuestion {
+/** What the host knows will happen. The dialog draws all of it, apart from the plugin's words. */
+export interface QuestionFacts {
   plugin: string;
   cluster: string;
   target?: Ref;
+  /** delete, patch, apply or command. */
+  change?: string;
+  /** delete: background, foreground or orphan. */
+  propagation?: string;
+  subresource?: string;
+  /** How many objects, when more than one. */
+  count?: number;
+  /** Whether the target is there already: an apply without it creates. */
+  exists?: boolean;
+  danger?: boolean;
+}
+
+/** What the user is asked: facts are the host's, the rest are the template's words. */
+export interface ActionQuestion {
+  /** Names the question; the yes carries it back. */
+  id: string;
+  facts: QuestionFacts;
   label: string;
   title: string;
   body?: string;
   confirmLabel?: string;
   typeToConfirm?: string;
-  danger?: boolean;
 }
 
 /** What the frontend does now: a model's action, with what it does and nothing else. */
@@ -58,7 +73,7 @@ export interface ActionAnswer {
   status: "ok" | "sent" | "confirm" | "refused" | "error" | "uncertain";
   refusal?: string;
   message?: string;
-  confirmation?: ActionQuestion | null;
+  question?: ActionQuestion;
   perform?: ActionPerform | null;
   success?: {toast?: string; then?: ActionPerform} | null;
 }
@@ -67,6 +82,11 @@ export interface ActionAnswer {
 export interface ActionHost {
   /** The state on screen, asked at the click; undefined while there is none. */
   shown: () => ShownPanel | undefined;
-  /** RunAction. A rejection says nothing about what happened: the same request is sent again. */
+  /**
+   * RunAction. Without agreed the host runs nothing that needs a question; it
+   * answers "confirm" with the question, and with another one when what was
+   * agreed to is no longer so. A rejection says nothing about what happened: the same
+   * request is sent again.
+   */
   run: (request: ActionRequest) => Promise<ActionAnswer>;
 }
