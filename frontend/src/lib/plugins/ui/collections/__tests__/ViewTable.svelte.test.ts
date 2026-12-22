@@ -23,9 +23,9 @@ const table = (over: Partial<BlockTable> = {}): PanelModel => ({
       source: "view",
       title: "Nodes",
       columns: [
-        {id: "name", label: "Name", cell: {t: "text", main: "text", parts: {text: "cel:name"}, options: {empty: "—"}}, sort: "cel:name", sortable: true},
+        {id: "name", label: "Name", cell: {t: "text", main: "text", parts: {text: "cel:name"}, options: {empty: "—", maxLines: 1}}, sort: "cel:name", sortable: true},
         {id: "taints", label: "Taints", align: "end", cell: {t: "number", main: "number", parts: {number: "cel:taints", tone: "cel:tone"}, options: {empty: "—"}}, sort: "cel:taints"},
-        {id: "icon", label: "Icon", cell: {t: "icon", parts: {}, options: {icon: "box"}}},
+        {id: "icon", label: "Icon", cell: {t: "icon", parts: {}, options: {empty: "—", icon: "box"}}},
       ],
       view: {query: {context: "k1", gvr: "core.v1.nodes", columnIds: ["cel:name", "cel:taints", "cel:tone"], filter: {terms: [{field: "FIELD_LABEL", value: "role=worker"}], cel: "true"}}},
       defaultSort: {column: "name"},

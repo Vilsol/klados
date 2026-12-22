@@ -96,7 +96,7 @@ describe("a rows table", () => {
     expect(document.activeElement).toBe(kept);
     expect(kept.parentElement?.getAttribute("aria-selected")).toBe("true");
     changes.push(...watch.takeRecords());
-    expect(changes).toEqual([]);
+    expect(changes.map((c) => c.attributeName ?? c.type)).toEqual([]);
   });
 
   it("gives the focus to the next row when the focused one goes", async () => {

@@ -28,7 +28,7 @@
   <AlertDialog.Portal>
     <AlertDialog.Overlay class="fixed inset-0 bg-black/50 z-40" />
     <AlertDialog.Content
-      class="plugin-ui fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-50 flex flex-col gap-3 bg-surface text-fg border border-border rounded-lg shadow-xl p-5 w-[28rem] max-w-[calc(100vw-1rem)] max-h-[85vh] overflow-y-auto"
+      class="plugin-ui fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-50 flex flex-col gap-3 bg-bg text-fg border border-border rounded-lg shadow-xl p-5 w-[28rem] max-w-[calc(100vw-1rem)] max-h-[85vh] overflow-y-auto"
       onOpenAutoFocus={(e) => {
         e.preventDefault();
         (input ?? (q.danger ? cancel : ok))?.focus();

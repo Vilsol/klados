@@ -19,6 +19,12 @@
     LINKS,
   );
 
+  // The keys are those of the links inside.
+  const arrows = (el: HTMLElement) => {
+    el.addEventListener("keydown", onkeydown);
+    return () => el.removeEventListener("keydown", onkeydown);
+  };
+
   function onkeydown(e: KeyboardEvent) {
     const links = [...(list?.querySelectorAll<HTMLElement>(LINKS) ?? [])];
     const at = links.indexOf(e.target as HTMLElement);
@@ -31,9 +37,7 @@
 </script>
 
 {#if items.length > 0}
-  <!-- The keys are those of the links inside. -->
-  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <ul bind:this={list} class="flex flex-col divide-y divide-border/60 min-w-0 w-full" {onkeydown}>
+  <ul bind:this={list} class="flex flex-col divide-y divide-border/60 min-w-0 w-full" {@attach arrows}>
     {#each items as item, i (keys[i])}
       <li class="flex items-start gap-x-3 gap-y-1 flex-wrap py-1.5 min-w-0">
         <div class="flex items-start gap-2 min-w-0 flex-[1_1_8rem]">

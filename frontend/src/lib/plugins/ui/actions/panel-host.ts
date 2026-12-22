@@ -1,6 +1,6 @@
 import {RunAction} from "$api/github.com/Vilsol/klados/internal/services/pluginservice.js";
 import type {PanelStore, PanelTarget} from "$lib/realtime/panel-store.svelte";
-import type {ActionHost} from "./host";
+import type {ActionAnswer, ActionHost} from "./host";
 
 /** The actions of the panel that store shows, over RunAction. */
 export function panelActions(store: Pick<PanelStore, "state">, target: PanelTarget): ActionHost {
@@ -14,6 +14,6 @@ export function panelActions(store: Pick<PanelStore, "state">, target: PanelTarg
         revision: store.state.revision,
         targetUid: store.state.targetUid,
       },
-    run: RunAction,
+    run: (request) => RunAction(request) as Promise<ActionAnswer>,
   };
 }

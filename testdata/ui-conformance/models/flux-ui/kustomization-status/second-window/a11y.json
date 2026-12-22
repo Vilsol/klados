@@ -41,8 +41,106 @@
     {"role":"time","at":"2026-12-15T11:52:10Z"},
     {"role":"button","name":"Copy 2026-12-15T11:52:10Z"}
   ]},
-  {"role":"missing","missing":"conditions"},
-  {"role":"missing","missing":"table"},
+  {"role":"grid","name":"Conditions","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Type"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Status"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Reason"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Message"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Last transition"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "Ready"
+      ]},
+      {"role":"gridcell","children":[
+        "True"
+      ]},
+      {"role":"gridcell","children":[
+        "ReconciliationSucceeded"
+      ]},
+      {"role":"gridcell","children":[
+        "Applied revision: main@sha1:4f2c9e1a7b3d5c8e0f1a2b3c4d5e6f708192a3b4"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"time","at":"2026-12-15T11:52:10Z"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "Healthy"
+      ]},
+      {"role":"gridcell","children":[
+        "True"
+      ]},
+      {"role":"gridcell","children":[
+        "Succeeded"
+      ]},
+      {"role":"gridcell","children":[
+        "Health check passed in 4.2s"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"time","at":"2026-12-15T11:52:14Z"}
+      ]}
+    ]}
+  ]},
+  "Inventory (4 objects)",
+  {"role":"searchbox","name":"Search Inventory (4 objects)"},
+  {"role":"grid","name":"Inventory (4 objects)","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"ascending","children":[
+        {"role":"button","name":"Kind"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Name"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Namespace"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"API version"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "Ingress"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"link","name":"checkout","description":"Ingress"}
+      ]},
+      {"role":"gridcell","children":[
+        "shop"
+      ]},
+      {"role":"gridcell","children":[
+        "networking.k8s.io/v1"
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "Namespace"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"link","name":"shop","description":"Namespace"}
+      ]},
+      {"role":"gridcell","children":[
+        "—"
+      ]},
+      {"role":"gridcell","children":[
+        "v1"
+      ]}
+    ]}
+  ]},
+  "2 more not shown. Sorting and search see only the 2 rows here.",
   {"role":"button","name":"Reconcile now"},
   {"role":"button","name":"Suspend"},
   {"role":"button","name":"Open source"}

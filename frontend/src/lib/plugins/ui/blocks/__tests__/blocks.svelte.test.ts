@@ -11,7 +11,7 @@ beforeEach(() => warn.mockClear());
 
 const panel = (...blocks: Block[]): PanelModel => ({model: "model/1.0", slot: "detailTab", template: "t", blocks});
 const text = (k: string, s: string): Block => ({t: "text", k, text: s});
-const action = (over: Partial<Action> = {}): Action => ({t: "action", k: "a", id: "a", label: "Do it", kind: "navigate", mutates: false, ...over});
+const action = (over: Partial<Action> = {}): Action => ({t: "action", k: "a", id: "a", label: "Do it", kind: "navigate", mutates: false, navigate: {to: "events"}, ...over});
 
 describe("a type this renderer lacks", () => {
   it("draws a placeholder in its place and logs once", async () => {
@@ -94,7 +94,7 @@ describe("tabs", () => {
 describe("links and onClick", () => {
   it("a card's title and a tile's label report their action; a disabled one gives its reason", async () => {
     const onaction = vi.fn();
-    const open = action({id: "open"});
+    const open = action({id: "open", ref: {name: "web"}});
     const off = action({id: "off", disabled: true, disabledReason: "Nothing to show"});
     const bad = action({id: "bad", kind: "external", url: "javascript:alert(1)", safe: true});
     render(Panel, {

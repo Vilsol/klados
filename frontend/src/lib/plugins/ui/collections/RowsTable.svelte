@@ -11,6 +11,7 @@
   import {uniqueKeys} from "../blocks/share";
   import type {Action, BlockTable, TableColumn, TableRow} from "../model";
   import BulkBar from "./BulkBar.svelte";
+  import CheckBox from "./CheckBox.svelte";
   import ColumnsMenu from "./ColumnsMenu.svelte";
   import {cellAfter} from "./grid";
   import {columnWidth, missingRows, rowIdentity, searched, sortable, sorted, tableSort, valueText} from "./rows";
@@ -110,7 +111,7 @@
 
   const click = (row: TableRow): Action | undefined => {
     const action = row.onClick as Action | undefined;
-    return action && panel.on.onaction && !whyOff(action) ? action : undefined;
+    return action && panel.runner.can(action) && !whyOff(action) ? action : undefined;
   };
 
   // One cell is the grid's tab stop; the arrows move it.
@@ -123,9 +124,20 @@
     "[role=gridcell]",
   );
 
-  function onkeydown(e: KeyboardEvent, row: TableRow) {
+  const rowOf = (target: Element) => shown[keys.indexOf(target.closest<HTMLElement>("[data-row]")?.dataset.row ?? "")] as TableRow | undefined;
+
+  function onfocusin(e: FocusEvent) {
     const cell = e.target as HTMLElement;
-    if (!body || cell.getAttribute("role") !== "gridcell") {
+    const tr = cell.parentElement;
+    if (tr?.dataset.row !== undefined && cell.getAttribute("role") === "gridcell") {
+      at = {row: tr.dataset.row, col: [...tr.children].indexOf(cell)};
+    }
+  }
+
+  function onkeydown(e: KeyboardEvent) {
+    const cell = e.target as HTMLElement;
+    const row = rowOf(cell);
+    if (!body || !row || cell.getAttribute("role") !== "gridcell") {
       return;
     }
     const next = cellAfter(body, cell, e.key, e.ctrlKey || e.metaKey);
@@ -133,7 +145,7 @@
     if (next) {
       next.focus();
     } else if (e.key === "Enter" && action) {
-      panel.on.onaction?.(action);
+      panel.runner.run(action);
     } else if (e.key === " " && selects) {
       toggleSelected(row);
     } else if ((e.key === "Enter" || e.key === " ") && canOpen(row)) {
@@ -144,14 +156,15 @@
     e.preventDefault();
   }
 
-  function onclick(e: MouseEvent, row: TableRow) {
-    const control = (e.target as Element).closest("button, a, input, [data-expanded]");
-    if (control || window.getSelection()?.type === "Range") {
+  function onclick(e: MouseEvent) {
+    const target = e.target as Element;
+    const row = rowOf(target);
+    if (!row || target.closest("button, a") || window.getSelection()?.type === "Range") {
       return;
     }
     const action = click(row);
     if (action) {
-      panel.on.onaction?.(action);
+      panel.runner.run(action);
     } else if (selects) {
       toggleSelected(row);
     }
@@ -163,23 +176,10 @@
   const CELL = "px-2 py-1.5 border-b border-border/60 align-top focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent";
 </script>
 
-{#snippet cell(row: TableRow, key: string, col: number, content: import("svelte").Snippet, cls: string, width?: number)}
-  <td
-    role="gridcell"
-    tabindex={stop.row === key && stop.col === col ? 0 : -1}
-    class="{CELL} {cls}"
-    style:max-width={width ? `${width}px` : "24rem"}
-    onfocus={() => {
-      at = {row: key, col};
-    }}
-    onkeydown={(e) => onkeydown(e, row)}>{@render content()}</td
-  >
-{/snippet}
-
 <div class="flex flex-col gap-2 min-w-0 w-full">
   {#if block.title || block.search || allColumns.some(({column}) => column.hidden)}
     <div class="flex items-center gap-2 flex-wrap">
-      <p id="{id}-title" dir="auto" class="flex-1 min-w-0 text-sm font-medium break-words">{block.title}</p>
+      <p id="{id}-title" dir="auto" class="flex-[1_1_8rem] min-w-0 text-sm font-medium break-words">{block.title}</p>
       {#if block.search && rows.length > 0}
         {#if user.search}<p role="status" class="text-xs text-muted">{shown.length} of {rows.length}</p>{/if}
         <SearchBox bind:value={user.search} name={label} />
@@ -202,19 +202,15 @@
         aria-label={label}
         aria-multiselectable={block.select === "multi" ? "true" : undefined}
         aria-rowcount={missing > 0 ? (block.total ?? 0) + 1 : undefined}
+        {onfocusin}
+        {onkeydown}
+        {onclick}
       >
         <thead class="sticky top-0 z-10 text-xs text-muted {ground}">
           <tr>
             {#if block.select === "multi"}
               <th scope="col" class="{HEAD} w-8 text-start">
-                <input
-                  type="checkbox"
-                  class="block size-4 m-1 accent-accent focus-visible:outline-2 focus-visible:outline-accent"
-                  aria-label="Select all rows"
-                  checked={selected.length > 0 && selected.length === shown.length}
-                  indeterminate={selected.length > 0 && selected.length < shown.length}
-                  onchange={selectAll}
-                />
+                <CheckBox name="Select all rows" checked={selected.length === 0 ? false : selected.length === shown.length || "mixed"} onclick={selectAll} />
               </th>
             {/if}
             {#if hasOpen}<th scope="col" class="{HEAD} w-8"><span class="sr-only">Details</span></th>{/if}
@@ -249,28 +245,19 @@
             {@const chosen = selects && isSelected(row)}
             {@const open = isOpen(row)}
             {@const lead = Number(block.select === "multi") + Number(hasOpen)}
-            <!-- The keys are the cells'. -->
-            <!-- svelte-ignore a11y_click_events_have_key_events -->
+            {@const stopCol = stop.row === key ? stop.col : -1}
             <tr
               data-row={key}
               aria-selected={selects ? chosen : undefined}
-              class="group {chosen ? 'bg-accent/10' : 'hover:bg-surface-hover/50'} {click(row) || selects ? 'cursor-pointer' : ''}"
-              onclick={(e) => onclick(e, row)}
+              class={[chosen ? "bg-accent/10" : "hover:bg-surface-hover/50", (click(row) || selects) && "cursor-pointer"]}
             >
               {#if block.select === "multi"}
-                {#snippet check()}
-                  <input
-                    type="checkbox"
-                    class="block size-4 m-1 accent-accent focus-visible:outline-2 focus-visible:outline-accent"
-                    aria-label="Select {rowName(row, i)}"
-                    checked={chosen}
-                    onchange={() => toggleSelected(row)}
-                  />
-                {/snippet}
-                {@render cell(row, key, 0, check, "")}
+                <td role="gridcell" tabindex={stopCol === 0 ? 0 : -1} class={CELL}
+                  ><CheckBox name="Select {rowName(row, i)}" checked={chosen} onclick={() => toggleSelected(row)} /></td
+                >
               {/if}
               {#if hasOpen}
-                {#snippet toggle()}
+                <td role="gridcell" tabindex={stopCol === lead - 1 ? 0 : -1} class={CELL}>
                   {#if canOpen(row)}
                     <button
                       type="button"
@@ -281,21 +268,25 @@
                       ><ChevronRight size={14} aria-hidden="true" class="transition-transform {open ? 'rotate-90' : 'rtl:rotate-180'}" /></button
                     >
                   {/if}
-                {/snippet}
-                {@render cell(row, key, lead - 1, toggle, "")}
+                </td>
               {/if}
               {#each columns as { column, index }, c (column.id)}
                 {@const value = row.cells[index]}
-                {#snippet content()}{#if value}<BlockValue {value} name={column.label} table />{/if}{/snippet}
-                {@render cell(row, key, lead + c, content, `${alignOf(column)} break-words ${column.align === "end" ? "tabular-nums" : ""}`, columnWidth(column))}
+                <td
+                  role="gridcell"
+                  tabindex={stopCol === lead + c ? 0 : -1}
+                  class="{CELL} {alignOf(column)} break-words"
+                  style:max-width="{columnWidth(column) ?? 384}px">{#if value}<BlockValue {value} name={column.label} table />{/if}</td
+                >
               {/each}
               {#if hasActions}
-                {#snippet actions()}<ActionBar actions={row.actions ?? []} inline={2} small align="end" more="More actions for {rowName(row, i)}" />{/snippet}
-                {@render cell(row, key, lead + columns.length, actions, "whitespace-nowrap")}
+                <td role="gridcell" tabindex={stopCol === lead + columns.length ? 0 : -1} class="{CELL} whitespace-nowrap"
+                  ><ActionBar actions={row.actions ?? []} inline={2} small align="end" more="More actions for {rowName(row, i)}" /></td
+                >
               {/if}
             </tr>
             {#if open}
-              <tr data-expanded>
+              <tr>
                 <td role="gridcell" colspan={span} class="p-3 border-b border-border/60 {placement.raised ? 'bg-bg' : 'bg-surface'}">
                   <div class="flex flex-col gap-4 min-w-0">
                     {#if row.expanded}<Blocks blocks={row.expanded} />{:else}<BlockState type="fields" state="pending" />{/if}

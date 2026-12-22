@@ -11,7 +11,7 @@
   const off = $derived(action && whyOff(action));
 </script>
 
-{#if action && panel.on.onaction}
+{#if action && panel.runner.can(action)}
   <button
     type="button"
     role="link"
@@ -20,7 +20,7 @@
       : 'text-accent hover:underline cursor-pointer'} {cls}"
     aria-disabled={off ? "true" : undefined}
     title={off ?? action.url ?? action.label}
-    onclick={() => panel.on.onaction?.(action)}>{@render children()}</button
+    onclick={() => panel.runner.run(action)}>{@render children()}</button
   >
 {:else}
   {@render children()}

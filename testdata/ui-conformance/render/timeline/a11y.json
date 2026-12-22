@@ -1,0 +1,19 @@
+[
+  {"role":"list","children":[
+    {"role":"listitem","children":[
+      "Upgrade to 1.8.2 failed",
+      {"role":"time","at":"2026-12-20T11:40:00Z"},
+      "Timed out waiting for the condition The release was rolled back."
+    ]},
+    {"role":"listitem","children":[
+      {"role":"link","name":"checkout-1.8.1","description":"Secret"},
+      {"role":"time","at":"2026-12-19T12:00:00Z"}
+    ]},
+    {"role":"listitem","children":[
+      "Installed",
+      {"role":"time","at":"2026-11-20T12:00:00Z"}
+    ]}
+  ]},
+  "3 more not shown",
+  "Nothing to show"
+]

@@ -5,4 +5,4 @@
   let {value}: {value: ValueNumber} = $props();
 </script>
 
-<span class="tabular-nums {TONE_TEXT[value.tone ?? '']}" title={value.tooltip}>{value.text ?? String(value.value ?? "")}</span>
+<span dir="auto" class="tabular-nums {TONE_TEXT[value.tone ?? '']}" title={value.tooltip}>{value.text ?? String(value.value ?? "")}</span>

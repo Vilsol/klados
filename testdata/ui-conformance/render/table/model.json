@@ -1,0 +1,301 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "table",
+  "label": "Table",
+  "blocks": [
+    {
+      "t": "table",
+      "k": "0",
+      "source": "rows",
+      "title": "Pods (340)",
+      "footer": "Counted by the plugin a minute ago",
+      "total": 340,
+      "columns": [
+        {
+          "id": "name",
+          "label": "Name",
+          "width": "l"
+        },
+        {
+          "id": "phase",
+          "label": "Phase"
+        },
+        {
+          "id": "restarts",
+          "label": "Restarts",
+          "align": "end"
+        },
+        {
+          "id": "memory",
+          "label": "Memory",
+          "align": "end"
+        },
+        {
+          "id": "age",
+          "label": "Age",
+          "align": "end"
+        },
+        {
+          "id": "node",
+          "label": "Node",
+          "hidden": true
+        }
+      ],
+      "rows": [
+        {
+          "k": "u1",
+          "cells": [
+            {
+              "t": "ref",
+              "text": "checkout-6d5f",
+              "ref": {
+                "gvr": "core.v1.pods",
+                "kind": "Pod",
+                "namespace": "shop",
+                "name": "checkout-6d5f"
+              },
+              "sort": "checkout-6d5f"
+            },
+            {
+              "t": "badge",
+              "text": "Running",
+              "tone": "ok",
+              "sort": "Running"
+            },
+            {
+              "t": "number",
+              "text": "0",
+              "value": 0,
+              "sort": 0
+            },
+            {
+              "t": "quantity",
+              "text": "120 MiB",
+              "sort": 7
+            },
+            {
+              "t": "time",
+              "at": "2026-12-20T09:00:00Z",
+              "format": "relative",
+              "sort": "2026-12-20T09:00:00Z"
+            },
+            {
+              "t": "text",
+              "text": "node of checkout-6d5f",
+              "sort": "node of checkout-6d5f"
+            }
+          ],
+          "onClick": {
+            "t": "action",
+            "k": "0[u1]:open",
+            "id": "open",
+            "label": "Open",
+            "kind": "open",
+            "mutates": false,
+            "ref": {
+              "gvr": "core.v1.pods",
+              "namespace": "shop",
+              "name": "checkout-6d5f"
+            }
+          },
+          "actions": [
+            {
+              "t": "action",
+              "k": "0[u1]:restart",
+              "id": "restart",
+              "label": "Restart",
+              "kind": "delete",
+              "mutates": true,
+              "intent": "danger",
+              "icon": "rotate-ccw"
+            },
+            {
+              "t": "action",
+              "k": "0[u1]:logs",
+              "id": "logs",
+              "label": "Logs",
+              "kind": "openPanel",
+              "mutates": false,
+              "panel": "logs"
+            },
+            {
+              "t": "action",
+              "k": "0[u1]:debug",
+              "id": "debug",
+              "label": "Debug",
+              "kind": "command",
+              "mutates": true
+            }
+          ],
+          "expandable": true,
+          "expanded": [
+            {
+              "t": "fields",
+              "k": "0[u1].0",
+              "items": [
+                {
+                  "label": "Image",
+                  "value": {
+                    "t": "text",
+                    "text": "shop/checkout:1.4",
+                    "mono": true
+                  }
+                },
+                {
+                  "label": "IP",
+                  "value": {
+                    "t": "text",
+                    "text": "10.0.3.7"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "k": "u2",
+          "cells": [
+            {
+              "t": "ref",
+              "text": "an-extraordinarily-long-pod-name-that-a-controller-made-up-7d9c5b6f8-x2x4z",
+              "ref": {
+                "gvr": "core.v1.pods",
+                "kind": "Pod",
+                "namespace": "shop",
+                "name": "an-extraordinarily-long-pod-name-that-a-controller-made-up-7d9c5b6f8-x2x4z"
+              },
+              "sort": "an-extraordinarily-long-pod-name-that-a-controller-made-up-7d9c5b6f8-x2x4z"
+            },
+            {
+              "t": "badge",
+              "text": "CrashLoopBackOff",
+              "tone": "error",
+              "sort": "CrashLoopBackOff"
+            },
+            {
+              "t": "number",
+              "text": "14",
+              "value": 14,
+              "sort": 14
+            },
+            {
+              "t": "quantity",
+              "text": "1.4 GiB",
+              "sort": 7
+            },
+            {
+              "t": "time",
+              "at": "2026-12-20T11:55:00Z",
+              "format": "relative",
+              "sort": "2026-12-20T11:55:00Z"
+            },
+            {
+              "t": "text",
+              "text": "node of an-extraordinarily-long-pod-name-that-a-controller-made-up-7d9c5b6f8-x2x4z",
+              "sort": "node of an-extraordinarily-long-pod-name-that-a-controller-made-up-7d9c5b6f8-x2x4z"
+            }
+          ],
+          "expandable": true,
+          "actions": [
+            {
+              "t": "action",
+              "k": "0[u2]:restart",
+              "id": "restart",
+              "label": "Restart",
+              "kind": "delete",
+              "mutates": true,
+              "intent": "danger",
+              "icon": "rotate-ccw",
+              "disabled": true,
+              "disabledReason": "Read-only mode is on for prod",
+              "readOnly": true
+            }
+          ]
+        },
+        {
+          "k": "u3",
+          "cells": [
+            {
+              "t": "text",
+              "state": "pending"
+            },
+            {
+              "t": "badge",
+              "state": "error",
+              "error": "ui/tab.yaml:12:9: no such key: phase"
+            },
+            {
+              "t": "number",
+              "state": "empty",
+              "empty": "—"
+            },
+            {
+              "t": "quantity",
+              "state": "unavailable",
+              "error": "plugin scorer is disabled"
+            },
+            {
+              "t": "time",
+              "at": "2026-12-18T12:00:00Z",
+              "format": "relative",
+              "sort": "2026-12-18T12:00:00Z"
+            },
+            {
+              "t": "text",
+              "text": "x",
+              "sort": "x"
+            }
+          ]
+        }
+      ],
+      "defaultSort": {
+        "column": "restarts",
+        "desc": true
+      },
+      "search": true,
+      "select": "multi",
+      "empty": "No pods",
+      "bulkActions": [
+        {
+          "t": "action",
+          "k": "0:bulk:restart",
+          "id": "restart",
+          "label": "Restart",
+          "kind": "delete",
+          "mutates": true,
+          "intent": "danger"
+        }
+      ]
+    },
+    {
+      "t": "table",
+      "k": "1",
+      "source": "rows",
+      "title": "Backups",
+      "total": 0,
+      "columns": [
+        {
+          "id": "name",
+          "label": "Name"
+        }
+      ],
+      "rows": [],
+      "empty": {
+        "t": "emptyState",
+        "k": "1:empty",
+        "title": "No backup yet",
+        "body": "Velero makes one every night.",
+        "icon": "archive",
+        "action": {
+          "t": "action",
+          "k": "1:empty:now",
+          "id": "now",
+          "label": "Back up now",
+          "kind": "command",
+          "mutates": true
+        }
+      }
+    }
+  ]
+}

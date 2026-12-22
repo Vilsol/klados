@@ -1,5 +1,24 @@
 [
   "Cluster: test · Namespace: shop",
   "All Deployments in this namespace, live.",
-  {"role":"missing","missing":"table"}
+  {"role":"searchbox","name":"Search Table"},
+  {"role":"grid","name":"Table","busy":true,"children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"ascending","children":[
+        {"role":"button","name":"Name"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Namespace"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Replicas"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Ready"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Available"}
+      ]}
+    ]}
+  ]}
 ]

@@ -1,11 +1,53 @@
 [
   {"role":"article","name":"shop.example.com","children":[
     {"role":"heading","name":"shop.example.com","level":3},
-    {"role":"missing","missing":"table"},
+    {"role":"grid","name":"Table","children":[
+      {"role":"row","children":[
+        {"role":"columnheader","sort":"ascending","children":[
+          {"role":"button","name":"Path"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Backend"}
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "/"
+        ]},
+        {"role":"gridcell","children":[
+          {"role":"link","name":"web"}
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "/api"
+        ]},
+        {"role":"gridcell","children":[
+          {"role":"link","name":"api"}
+        ]}
+      ]}
+    ]},
     {"role":"button","name":"Open"}
   ]},
   {"role":"article","name":"*","children":[
     {"role":"heading","name":"*","level":3},
-    {"role":"missing","missing":"table"}
+    {"role":"grid","name":"Table","children":[
+      {"role":"row","children":[
+        {"role":"columnheader","sort":"ascending","children":[
+          {"role":"button","name":"Path"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Backend"}
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "/"
+        ]},
+        {"role":"gridcell","children":[
+          {"role":"link","name":"fallback"}
+        ]}
+      ]}
+    ]}
   ]}
 ]

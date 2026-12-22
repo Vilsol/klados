@@ -1,7 +1,11 @@
 <script lang="ts" module>
+  import type {TableColumn} from "../model";
   import type {ViewColumn} from "$lib/realtime/view-columns.svelte";
 
   const ALIGN: Record<string, ViewColumn["align"]> = {start: "left", center: "center", end: "right"};
+  /** The least width of a column that has none, by its values. */
+  const LEAST: Partial<Record<string, number>> = {text: 120, badge: 110, ref: 120, link: 120, chips: 140, labels: 160, progress: 190, meter: 220, sparkline: 120};
+  const leastWidth = (c: TableColumn) => Math.max(LEAST[c.cell?.t ?? ""] ?? 72, 32 + 9 * c.label.length);
   const HEADER = 34;
   const ROW = 36;
 </script>
@@ -23,8 +27,9 @@
   import BlockValue from "../blocks/BlockValue.svelte";
   import {getPanel} from "../blocks/context";
   import {actionsBlock} from "../blocks/registry";
-  import type {BlockTable, TableColumn} from "../model";
+  import type {BlockTable} from "../model";
   import BulkBar from "./BulkBar.svelte";
+  import CheckBox from "./CheckBox.svelte";
   import {columnValue} from "./column-cell";
   import ColumnsMenu from "./ColumnsMenu.svelte";
   import {columnWidth, tableSort} from "./rows";
@@ -53,7 +58,8 @@
         name: c.label,
         renderType: "text",
         align: ALIGN[c.align ?? "start"],
-        width: widths[c.id] ?? columnWidth(c),
+        width: widths[c.id] ?? columnWidth(c) ?? leastWidth(c),
+        alignHeader: true,
         sortable: c.sort !== undefined,
       }),
     ),
@@ -127,7 +133,7 @@
 {#snippet cell({row, column}: {row: Row; column: ViewColumn})}
   {@const spec = cellOf.get(column.id)}
   {@const value = spec && columnValue(spec, (id) => store.cell(row, id))}
-  {#if value}<BlockValue {value} name={column.name} table />{/if}
+  {#if value}<div class="truncate py-0.5"><BlockValue {value} name={column.name} table /></div>{/if}
 {/snippet}
 
 {#snippet emptyMore()}
@@ -137,12 +143,9 @@
 
 {#snippet headerPrefix()}
   <div role="columnheader" class="flex items-center justify-center">
-    <input
-      type="checkbox"
-      class="block size-4 accent-accent focus-visible:outline-2 focus-visible:outline-accent"
-      aria-label="Select all rows"
-      checked={!selection.empty && selection.count === store.total}
-      indeterminate={!selection.empty && selection.count < store.total}
+    <CheckBox
+      name="Select all rows"
+      checked={selection.empty ? false : selection.count === store.total || "mixed"}
       onclick={() => (selection.empty ? selection.selectAll() : selection.clear())}
     />
   </div>
@@ -150,10 +153,8 @@
 
 {#snippet rowPrefix({row, index}: {row: Row; index: number})}
   <div role="gridcell" class="flex items-center justify-center">
-    <input
-      type="checkbox"
-      class="block size-4 accent-accent focus-visible:outline-2 focus-visible:outline-accent"
-      aria-label="Select {row.name}"
+    <CheckBox
+      name="Select {row.name}"
       checked={selection.isSelected(row.uid)}
       onclick={(e) => {
         e.stopPropagation();
@@ -178,7 +179,7 @@
 <div class="flex flex-col gap-2 min-w-0 w-full">
   {#if block.title || block.search || allColumns.some((c) => c.hidden)}
     <div class="flex items-center gap-2 flex-wrap">
-      <p dir="auto" class="flex-1 min-w-0 text-sm font-medium break-words">{block.title}</p>
+      <p dir="auto" class="flex-[1_1_8rem] min-w-0 text-sm font-medium break-words">{block.title}</p>
       {#if user.search && store.loaded}<p role="status" class="text-xs text-muted">{store.total.toLocaleString()} found</p>{/if}
       {#if block.search}<SearchBox bind:value={user.search} name={block.title || "Table"} />{/if}
       {#if allColumns.some((c) => c.hidden)}
@@ -197,7 +198,7 @@
       sort={sort && sortCell ? {columnId: sort.column, descending: sort.desc} : null}
       emptyMessage={user.search ? "No row matches the search" : typeof empty === "string" ? empty : empty.title}
       emptyAction={user.search || typeof empty === "string" ? undefined : emptyMore}
-      prefixGridCols={multi ? ["32px"] : []}
+      prefixGridCols={multi ? ["36px"] : []}
       headerPrefix={multi ? headerPrefix : undefined}
       rowPrefix={multi ? rowPrefix : undefined}
       suffixGridCols={rowActions.length > 0 ? [`${rowActions.length > 1 ? 200 : 110}px`] : []}
