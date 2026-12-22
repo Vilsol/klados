@@ -8,7 +8,7 @@
   import { stateExtensions, handleRefresh } from 'codemirror-json-schema'
   import { yamlSchemaCompletion } from 'codemirror-yaml-completion'
   import { yaml as yamlLang } from '@codemirror/lang-yaml'
-  import { stringify, parse, parseDocument } from 'yaml'
+  import { parseYaml, parseYamlDocument, toYaml } from './kube-yaml'
   import DiffView from './DiffView.svelte'
   import { rainbowIndent, rainbowIndentTheme } from './cm-rainbow-indent'
   import { cmEditorTheme, cmYamlExtensions } from './cm-yaml-setup'
@@ -81,7 +81,7 @@
   function makeYaml(o: Record<string, any>): string {
     const stripped = JSON.parse(JSON.stringify(o))
     if (hideManagedFields && stripped.metadata?.managedFields) delete stripped.metadata.managedFields
-    return stringify(stripped, { indent: 2, indentSeq: true })
+    return toYaml(stripped)
   }
 
   // yamlContent tracks both obj (live updates) and hideManagedFields (toggle)
@@ -229,7 +229,7 @@
     conflictError = null
     try {
       const yamlText = view.state.doc.toString()
-      const parsed = parse(yamlText) as Record<string, any>
+      const parsed = parseYaml(yamlText) as Record<string, any>
       const result = await onSave?.(ctxName, gvr, namespace, parsed, editFrom)
       if (result) {
         current = result
@@ -290,7 +290,7 @@
     current = latest
     editFrom = latest
     onupdate?.(latest)
-    const doc = parseDocument(view.state.doc.toString())
+    const doc = parseYamlDocument(view.state.doc.toString())
     if (doc.errors.length === 0) {
       doc.setIn(['metadata', 'resourceVersion'], latest.metadata?.resourceVersion)
       view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: doc.toString({ indent: 2, indentSeq: true }) } })
@@ -301,8 +301,7 @@
   function formatYaml() {
     if (!view) return
     try {
-      const parsed = parse(view.state.doc.toString())
-      const formatted = stringify(parsed, { indent: 2, indentSeq: true })
+      const formatted = toYaml(parseYaml(view.state.doc.toString()))
       view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: formatted } })
     } catch {
       onNotify?.('Invalid YAML — cannot format', 'error')
