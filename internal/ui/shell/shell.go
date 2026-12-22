@@ -72,6 +72,7 @@ type Shell struct {
 	lists  []*List
 	object *Object
 	notice string
+	said   string
 	// down: the cluster on screen is unreachable.
 	down bool
 }
@@ -109,7 +110,7 @@ func (s *Shell) Notice() string { return s.notice }
 
 // Go goes to p, and remembers where the user was.
 func (s *Shell) Go(p Place) {
-	s.notice = ""
+	s.notice, s.said = "", ""
 	p = s.complete(p)
 	if p == s.Place() {
 		return

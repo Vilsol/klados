@@ -38,10 +38,14 @@
 //
 // A read goes through inproc's read, under which the gate of the connection
 // refuses writes on every cluster, read-only or not. So a write cannot be
-// passed off as a read. A write (stage 2) calls the service method that does
-// it, with once and not with read: the method checks for a read-only cluster
+// passed off as a read. A write calls the service method that does it, with
+// once and not with read (Change): the method checks for a read-only cluster
 // and an outage by itself and names itself in the messages
 // (services/readonly.go).
+//
+// The ctx of a write is that of the window, never of the screen it was begun
+// on: a write that is cut off may take effect all the same, and the user is to
+// be told what became of it wherever they are by then.
 package backend
 
 import (
@@ -51,6 +55,7 @@ import (
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/resource"
+	"github.com/Vilsol/klados/internal/services"
 )
 
 // Post runs fn on the UI goroutine, soon, after what was posted before. It may
@@ -104,6 +109,20 @@ type Backend interface {
 	// YAML, or why not, once. managedFields says whether to keep
 	// metadata.managedFields.
 	ReadYAML(ctx context.Context, ref realtime.ObjectRef, managedFields bool, fn func(YAML, error))
+
+	// AllowsWrites says whether the client was started to change clusters at
+	// all; without it every cluster is ReadOnly. ReadOnly says whether this one
+	// is now, which may be over before a Change begins: that is refused then.
+	AllowsWrites() bool
+	ReadOnly(id cluster.ContextID) bool
+	// Dependents counts what the cluster deletes along with the targets
+	// (services.Bulk.Dependents), once.
+	Dependents(ctx context.Context, id cluster.ContextID, gvr string, targets []services.BulkTarget, fn func([]services.Dependents, error))
+	// Change does op to every target of req. progress is given the results so
+	// far, in the order they come; done, once, those of all targets in theirs,
+	// or why none was begun. ctx is that of the window (see above). After stop
+	// no more targets are begun, and done tells which were not.
+	Change(ctx context.Context, op services.BulkOp, req services.BulkRequest, progress func([]services.BulkResult), done func([]services.BulkResult, error)) (stop func())
 
 	// OnTopics gives every event published from now on on the named topics
 	// (CLAUDE.md, "Events"), one after another, none skipped. It is for news
@@ -199,6 +218,10 @@ type List interface {
 	// each frame for what the frame shows. An anchor keeps a row in its place
 	// while others come and go.
 	Window(req realtime.WindowRequest) realtime.WindowResult
+	// Keys are the objects of rows [offset, offset+limit) of the current order,
+	// limit 0 for all from offset, loaded in Window or not. The slice is the
+	// caller's.
+	Keys(offset, limit int) (keys []realtime.ObjectKey, total int, version uint64)
 	// Status is how good the rows are, with the progress of a load and, for
 	// kinds loaded in two steps, of their details (Status.Details).
 	Status() realtime.Status

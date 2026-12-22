@@ -5,9 +5,12 @@
 // What the two would share, and why this one does no harm there:
 //
 //   - The clusters. Every cluster is read-only here, whatever the settings
-//     say. server.Capabilities.ReadOnly is the one switch: AppService refuses
-//     each write by name, and the gate of every connection refuses whatever is
-//     not a read, so nothing that forgets to ask gets through either.
+//     say, unless the client was started to change them (Options.AllowWrites).
+//     server.Capabilities.ReadOnly is the one switch: AppService refuses each
+//     write by name, and the gate of every connection refuses whatever is not a
+//     read, so nothing that forgets to ask gets through either. With
+//     AllowWrites a cluster that config.json has as read-only stays so, as the
+//     file was at the start.
 //   - config.json is read once and never written (config.LoadDetached): each
 //     process saves the whole file, so the older one would undo the other's
 //     changes. A change made here lasts until exit, and one made in the
@@ -19,10 +22,9 @@
 //     would fight for the local ports).
 //   - Plugins: none is loaded. A plugin's storage is saved whole, its data
 //     directory has one owner, and a start prunes the compilation cache.
-//   - Volume browser pods: this client makes none. Its scan for orphans sees
-//     the desktop app's live pods, which carry another session's label;
-//     orphanCleanupOnStartup "auto" would delete them, and does not on a
-//     read-only cluster.
+//   - Volume browser pods: this client makes none, and does not scan for
+//     orphans. It would find the desktop app's live pods, which carry another
+//     session's label, and orphanCleanupOnStartup "auto" would delete them.
 //   - The schema cache ($XDG_CACHE_HOME/klados/schemas) is shared: a file has
 //     the same content whoever writes it, and one cut short is fetched again.
 //   - The kubeconfigs are only read, but for client-go's own legacy OIDC
@@ -51,12 +53,21 @@ type Services struct {
 	Settings *config.Config
 	// Session is session-native.json.
 	Session *session.Session
+	// AllowsWrites is Options.AllowWrites.
+	AllowsWrites bool
 
 	cancel context.CancelFunc
 }
 
+// Options of Start.
+type Options struct {
+	// AllowWrites lets the user change clusters that are not read-only in
+	// their settings.
+	AllowWrites bool
+}
+
 // Start boots the services. Close stops them.
-func Start(ctx context.Context) (*Services, error) {
+func Start(ctx context.Context, opt Options) (*Services, error) {
 	cfg, err := config.LoadDetached()
 	if err != nil {
 		return nil, fmt.Errorf("loading config: %w", err)
@@ -70,14 +81,15 @@ func Start(ctx context.Context) (*Services, error) {
 	deps, err := server.Bootstrap(ctx, hub, cfg, sess, server.Capabilities{
 		Mode:           "desktop",
 		PortForwarding: false,
-		ReadOnly:       true,
+		ReadOnly:       !opt.AllowWrites,
 		NoPlugins:      true,
+		NoOrphanScan:   true,
 	})
 	if err != nil {
 		cancel()
 		return nil, err
 	}
-	return &Services{Deps: deps, Hub: hub, Settings: cfg, Session: sess, cancel: cancel}, nil
+	return &Services{Deps: deps, Hub: hub, Settings: cfg, Session: sess, AllowsWrites: opt.AllowWrites, cancel: cancel}, nil
 }
 
 // Close stops the services in reverse start order, which disconnects every

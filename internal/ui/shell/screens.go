@@ -110,6 +110,7 @@ func (l *List) setNamespaces(selected []string) {
 	l.src.SetQuery(q)
 	if l.Table != nil {
 		l.Table.SetSource(l.src)
+		l.Table.Unpick()
 	}
 }
 

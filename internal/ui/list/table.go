@@ -10,7 +10,8 @@
 //     under the pointer; or the selected one, if it is on screen; or, once
 //     scrolled, the first one. When it goes, its neighbour does.
 //   - The selection is an object. The keys move from where it is now, and from
-//     where it was if it is gone.
+//     where it was if it is gone. So are the picks, those that something is to
+//     be done to.
 //   - Rows on screen stay until there is an answer to take their place: after
 //     a change of the query, and while a list that was complete loads again.
 //
@@ -33,6 +34,7 @@ import (
 // Pending() bool that says so; any other is replaced with SetSource.
 type Source interface {
 	Window(realtime.WindowRequest) realtime.WindowResult
+	Keys(offset, limit int) (keys []realtime.ObjectKey, total int, version uint64)
 	Status() realtime.Status
 }
 
@@ -111,6 +113,7 @@ type Table struct {
 	pointer  float32 // y in the viewport; negative: elsewhere
 	keyboard bool    // the last move was with the keys
 	sel      selection
+	picks    picks
 	opened   string
 }
 
@@ -184,6 +187,9 @@ func (t *Table) SetFilter(text string) {
 	t.filterText = text
 	if f := ParseFilter(text); !reflect.DeepEqual(f, t.filter) {
 		t.filter = f
+		if t.picks.all {
+			t.Unpick() // they were all of another query
+		}
 		t.ask()
 	}
 }
@@ -218,6 +224,7 @@ func (t *Table) Poll() bool {
 	if t.dirty && !t.now.Before(t.readAt.Add(pace)) {
 		t.read()
 	}
+	t.dropGone()
 	t.tick()
 	t.noteBody()
 	return t.version != before
@@ -249,6 +256,9 @@ func (t *Table) Wake() time.Time {
 	}
 	if t.dirty {
 		sooner(t.readAt.Add(pace))
+	}
+	if t.picks.stale {
+		sooner(t.lookAt())
 	}
 	if t.coming.Label != "" {
 		sooner(t.comingAt)
@@ -298,6 +308,7 @@ func (t *Table) Frame(width, height float32) bool {
 	if t.src != nil && (!t.covered() || (t.dirty && !t.now.Before(t.readAt.Add(pace)))) {
 		t.read()
 	}
+	t.dropGone()
 	t.tick()
 	t.noteBody()
 	return t.easing
@@ -382,6 +393,7 @@ func (t *Table) read() {
 		t.sel.fromTop = true
 		t.setStatusNoted(status)
 		t.take(w)
+		t.noteLive(status.State)
 		t.diag = Diag{}
 		t.diag.note(t, nil, true, false, false)
 		return
@@ -403,6 +415,7 @@ func (t *Table) read() {
 			t.target += float64(moved) * t.rowH
 		}
 		t.take(w)
+		t.noteLive(status.State)
 		t.clamp()
 		if t.covered() {
 			return
