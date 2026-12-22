@@ -37,7 +37,8 @@ type Painter struct {
 	theme   string
 	size    float32
 
-	run []byte
+	left float32 // where column 0 is
+	run  []byte
 }
 
 // Setup makes the Painter fit the window, the theme and the size of the font,
@@ -89,7 +90,7 @@ func (p *Painter) snap(v float32) float32 {
 	return float32(math.Round(float64(v*p.scale))) / p.scale
 }
 
-func (p *Painter) colX(c int) float32 { return p.snap(float32(c) * p.CellW) }
+func (p *Painter) colX(c int) float32 { return p.snap(p.left + float32(c)*p.CellW) }
 
 // Deco is what is drawn over a row besides its cells.
 type Deco struct {
@@ -147,6 +148,13 @@ func face(a core.Attr) glyph.Typeface {
 		return glyph.TypefaceItalic
 	}
 	return glyph.TypefaceRegular
+}
+
+// RowAt is Row with its first column at x.
+func (p *Painter) RowAt(dc *gui.DrawContext, x, y float32, rv *core.RowView, d Deco) {
+	p.left = x
+	p.Row(dc, y, rv, d)
+	p.left = 0
 }
 
 // Row draws a row at y.

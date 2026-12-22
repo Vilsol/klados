@@ -194,22 +194,30 @@ func Of(pod, container string) Generated {
 }
 
 func (g Generated) at(n int) entry {
-	at := g.began.Add(time.Duration(n-g.History) * time.Second / time.Duration(g.Rate))
+	return entry{g.began.Add(time.Duration(n-g.History) * time.Second / time.Duration(g.Rate)).UTC(), textOf(n)}
+}
+
+// Line is the n-th line of a log that is 100 lines a second.
+func Line(n int) (time.Time, string) {
+	return time.Date(2026, 12, 22, 8, 0, 0, 0, time.UTC).Add(time.Duration(n) * 10 * time.Millisecond), textOf(n)
+}
+
+// textOf is of all kinds: logfmt, JSON, colours, long lines, Unicode.
+func textOf(n int) string {
 	h := uint32(n) * 2654435761
 	level := [...]string{"info", "info", "info", "debug", "warn", "info", "error", "info"}[h%8]
-	text := fmt.Sprintf("level=%s msg=\"request\" method=GET path=/api/v1/items/%d status=%d took=%dms", level, h%977, [...]int{200, 200, 201, 404, 500}[h%5], h%900)
 	switch {
 	case n%53 == 0:
-		text = strings.Repeat("a long line goes on ", 40) + "to its end"
+		return strings.Repeat("a long line goes on ", 40) + "to its end"
 	case h%5 == 0:
-		text = fmt.Sprintf(`{"level":%q,"msg":"request done","id":%d,"path":"/api/v1/items/%d","took_ms":%d}`, level, n, h%977, h%900)
+		return fmt.Sprintf(`{"level":%q,"msg":"request done","id":%d,"path":"/api/v1/items/%d","took_ms":%d}`, level, n, h%977, h%900)
 	case h%5 == 1:
 		color := map[string]string{"info": "32", "debug": "36", "warn": "33", "error": "1;31"}[level]
-		text = fmt.Sprintf("\x1b[%sm%-5s\x1b[0m \x1b[90mapp\x1b[0m handled request \x1b[1m#%d\x1b[0m in %dms", color, strings.ToUpper(level), n, h%900)
+		return fmt.Sprintf("\x1b[%sm%-5s\x1b[0m \x1b[90mapp\x1b[0m handled request \x1b[1m#%d\x1b[0m in %dms", color, strings.ToUpper(level), n, h%900)
 	case h%17 == 3:
-		text = fmt.Sprintf("level=%s msg=\"Größe überschritten — 文字 ✓\" id=%d", level, n)
+		return fmt.Sprintf("level=%s msg=\"Größe überschritten — 文字 ✓\" id=%d", level, n)
 	}
-	return entry{at.UTC(), text}
+	return fmt.Sprintf("level=%s msg=\"request\" method=GET path=/api/v1/items/%d status=%d took=%dms", level, h%977, [...]int{200, 200, 201, 404, 500}[h%5], h%900)
 }
 
 func (g Generated) state() (int, int, bool, int, <-chan struct{}) {

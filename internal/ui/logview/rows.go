@@ -437,6 +437,15 @@ func (v *View) SelectedText() string {
 	return out.String()
 }
 
+// SelectedFrom is where the selection was begun.
+func (v *View) SelectedFrom() (Pos, bool) { return v.sel.a, v.sel.active }
+
+// FoundText is the text of the line that the search is at.
+func (v *View) FoundText() string {
+	l, _ := v.S.Line(v.at)
+	return l.Text
+}
+
 // LastText is the text of the last row in view that has any.
 func (v *View) LastText() string {
 	if v.Lines() == 0 {
