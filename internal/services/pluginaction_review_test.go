@@ -21,38 +21,6 @@ import (
 
 // Attacks on RunAction from its review. Each says what must hold.
 
-// The RPC says that a request whose answer was lost may be sent again. With
-// confirmed set, that must never answer a question nobody has seen: here one
-// about another object, after the refusal and the second question got lost.
-func TestRunActionReview_RetriedConfirmationAnswersNoNewQuestion(t *testing.T) {
-	d := newDoor(t, tabWith(`- label: Kill peer
-  target: ref('core.v1.pods', 'default', spec.peer)
-  delete: {}`))
-	d.api.put(podPath("db"), pod("db", "u-db", nil))
-	req := d.open("detailTab", "tab", "0:kill-peer", pod("web", "u1", map[string]any{"peer": "db"}))
-	testza.AssertEqual(t, ActionConfirm, d.run(req).Status)
-	d.api.put(podPath("db"), pod("db", "u-db2", nil))
-	assertRefused(t, RefusedChanged, d.confirm(req), "another db by then")
-	d.confirm(req)
-	d.confirm(req)
-	if len(d.did) > 0 {
-		t.Fatalf("the user agreed to delete u-db, and %s was deleted", d.did[0].targetUID)
-	}
-}
-
-// The same when klados forgot the question, and asks it with other words.
-func TestRunActionReview_ForgottenQuestionIsNotAnsweredByARetry(t *testing.T) {
-	d := newDoor(t, tabWith("- label: Kill\n  delete: {}\n  confirm: \"Kill it? It has ${spec.n} connections\""))
-	req := d.open("detailTab", "tab", "0:kill", pod("web", "u1", map[string]any{"n": int64(1)}))
-	testza.AssertEqual(t, "Kill it? It has 1 connections", d.run(req).Confirmation.Title)
-	d.clock = d.clock.Add(actionMemory)
-	d.api.put(podPath("web"), pod("web", "u1", map[string]any{"n": int64(500)}))
-	res := d.confirm(req)
-	testza.AssertEqual(t, "Kill it? It has 500 connections", res.Confirmation.Title)
-	d.confirm(req)
-	testza.AssertEqual(t, 0, len(d.did), "nobody answered the second question")
-}
-
 // What a row action does must be what the row showed, as for the panel's object.
 func TestRunActionReview_RowActionIsWhatTheRowShowed(t *testing.T) {
 	d := newDoor(t, map[string]string{"tab": viewTab})

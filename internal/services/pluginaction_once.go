@@ -73,7 +73,7 @@ func (v *invocations) begin(ctx context.Context, req *ActionRequest) (*invocatio
 	case inv.what != what:
 		v.mu.Unlock()
 		return nil, refused(RefusedInvalid, "the invocation id was used for another action")
-	case inv.state == invocationOffered && req.Confirmed:
+	case inv.state == invocationOffered && req.Confirms == inv.offer.id:
 		inv.state, inv.done = invocationRunning, make(chan struct{})
 		v.mu.Unlock()
 		return inv, nil

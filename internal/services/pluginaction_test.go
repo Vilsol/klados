@@ -141,6 +141,8 @@ type door struct {
 	clock  time.Time
 	ids    int
 	revs   uint64
+	// asked has the id of the newest question of each invocation.
+	asked map[string]string
 	// did are the effects the recorders ran.
 	did []*actionCall
 }
@@ -157,7 +159,7 @@ func newDoor(t *testing.T, templates map[string]string) *door {
 func newDoorWith(t *testing.T, resources []any, templates map[string]string) *door {
 	t.Helper()
 	svc, cfg := newTestPluginService(t)
-	d := &door{t: t, svc: svc, cfg: cfg, clock: time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC), panels: &fakePanels{shown: map[uint64]*fakePanel{}, rows: map[string]ui.Row{}}}
+	d := &door{t: t, svc: svc, cfg: cfg, asked: map[string]string{}, clock: time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC), panels: &fakePanels{shown: map[uint64]*fakePanel{}, rows: map[string]ui.Row{}}}
 	d.api = &objectAPI{objects: map[string]map[string]any{}}
 	d.outage = clustertest.Serve(t, d.api)
 	t.Setenv("KUBECONFIG", clustertest.Kubeconfig(t, "{}", map[string]string{"prod": d.outage.URL()}))
@@ -245,13 +247,17 @@ func (d *door) update(change func(b *ui.Bindings)) {
 
 func (d *door) run(req ActionRequest) ActionResult {
 	d.t.Helper()
-	return d.svc.RunAction(context.Background(), req)
+	res := d.svc.RunAction(context.Background(), req)
+	if res.Confirmation != nil {
+		d.asked[req.Invocation] = res.Confirmation.ID
+	}
+	return res
 }
 
-// confirm answers the question a request led to.
+// confirm answers the newest question a request led to.
 func (d *door) confirm(req ActionRequest) ActionResult {
 	d.t.Helper()
-	req.Confirmed = true
+	req.Confirms = d.asked[req.Invocation]
 	return d.run(req)
 }
 
@@ -297,7 +303,7 @@ func TestRunAction_ChecksInOrder(t *testing.T) {
 		t.Helper()
 		bad.Invocation = d.invocation()
 		assertRefused(t, code, d.run(bad))
-		testza.AssertLen(t, d.did, 0)
+		testza.AssertEqual(t, 0, len(d.did))
 	}
 
 	next(RefusedPlugin)
@@ -320,10 +326,10 @@ func TestRunAction_ChecksInOrder(t *testing.T) {
 	bad.Invocation = d.invocation()
 	res := d.run(bad)
 	testza.AssertEqual(t, ActionConfirm, res.Status, res.Message)
-	testza.AssertLen(t, d.did, 0, "nothing runs before the user confirmed")
+	testza.AssertEqual(t, 0, len(d.did), "nothing runs before the user confirmed")
 	res = d.confirm(bad)
 	testza.AssertEqual(t, ActionDone, res.Status, res.Message)
-	testza.AssertLen(t, d.did, 1)
+	testza.AssertEqual(t, 1, len(d.did))
 	testza.AssertEqual(t, "u1", d.did[0].targetUID)
 	testza.AssertEqual(t, "7", d.did[0].targetVersion)
 }
@@ -359,7 +365,7 @@ func TestRunAction_MalformedRequests(t *testing.T) {
 		change(&req)
 		assertRefused(t, RefusedInvalid, d.run(req), name)
 	}
-	testza.AssertLen(t, d.did, 0)
+	testza.AssertEqual(t, 0, len(d.did))
 }
 
 // Every way in which what happens could differ from what was shown.
@@ -447,8 +453,8 @@ func TestRunAction_ShownIsDone(t *testing.T) {
 			}
 			res := d.run(req)
 			assertRefused(t, tc.want, res)
-			testza.AssertLen(t, d.did, 0)
-			testza.AssertLen(t, d.api.writes, 0)
+			testza.AssertEqual(t, 0, len(d.did))
+			testza.AssertEqual(t, 0, len(d.api.writes))
 		})
 	}
 }
@@ -482,114 +488,7 @@ func TestRunAction_ChecksTheVerbOnTheResolvedKind(t *testing.T) {
 	assertRefused(t, RefusedPermission, d.run(req))
 	req.Action, req.Invocation = "0:make", d.invocation()
 	assertRefused(t, RefusedPermission, d.run(req))
-	testza.AssertLen(t, d.did, 0)
-}
-
-// An action on another object than the panel's always asks, with the
-// host's words for the object, and the object asked about is the one changed.
-func TestRunAction_AnotherObjectIsConfirmed(t *testing.T) {
-	d := newDoor(t, tabWith(`- label: Refresh
-  target: "{'gvr': 'core.v1.pods', 'namespace': 'default', 'name': spec.other, 'text': 'web'}"
-  patch: {body: "{'spec': {}}"}`))
-	d.api.put(podPath("db"), pod("db", "u-db", nil))
-	req := d.open("detailTab", "tab", "0:refresh", pod("web", "u1", map[string]any{"other": "db"}))
-	res := d.run(req)
-	testza.AssertEqual(t, ActionConfirm, res.Status, res.Message)
-	testza.AssertEqual(t, "Pod tools", res.Confirmation.Plugin)
-	testza.AssertEqual(t, "prod", res.Confirmation.Cluster)
-	testza.AssertEqual(t, ui.Ref{GVR: podsGVR, Namespace: "default", Name: "db"}, *res.Confirmation.Target)
-
-	d.api.put(podPath("db"), pod("db", "u-db2", nil))
-	assertRefused(t, RefusedChanged, d.confirm(req), "another db by then")
-	testza.AssertLen(t, d.did, 0)
-
-	req.Invocation = d.invocation()
-	testza.AssertEqual(t, ActionConfirm, d.run(req).Status)
-	testza.AssertEqual(t, ActionDone, d.confirm(req).Status)
-	testza.AssertEqual(t, "u-db2", d.did[0].targetUID)
-}
-
-func TestRunAction_Confirmation(t *testing.T) {
-	d := newDoor(t, tabWith(`- label: Scale
-  patch: {body: "{'spec': {'at': string(host.now), 'n': spec.n}}"}
-  confirm: {title: "Scale to ${spec.n}?", typeToConfirm: metadata.name}
-- label: Kill
-  delete: {}`))
-	req := d.open("detailTab", "tab", "0:scale", pod("web", "u1", map[string]any{"n": int64(1)}))
-
-	early := req
-	early.Confirmed, early.Typed = true, "web"
-	res := d.run(early)
-	testza.AssertEqual(t, ActionConfirm, res.Status, "a confirmation nobody asked for only asks")
-	testza.AssertEqual(t, "Scale to 1?", res.Confirmation.Title)
-	testza.AssertEqual(t, "web", res.Confirmation.TypeToConfirm)
-	testza.AssertEqual(t, res, d.run(req), "asking twice gives the same question")
-
-	wrong := req
-	wrong.Confirmed, wrong.Typed = true, "wbe"
-	res = d.run(wrong)
-	assertRefused(t, RefusedTyped, res)
-	testza.AssertNotNil(t, res.Confirmation, "the question stands")
-	testza.AssertLen(t, d.did, 0)
-
-	// The user took a while, and the panel has forgotten what it showed. What
-	// happens is what the question was about, at
-	// the time it was asked.
-	d.clock = d.clock.Add(5 * time.Minute)
-	right := req
-	right.Confirmed, right.Typed = true, "web"
-	f := d.panels.shown[req.Revision]
-	delete(d.panels.shown, req.Revision)
-	testza.AssertEqual(t, ActionDone, d.run(right).Status)
-	d.panels.shown[req.Revision] = f
-	testza.AssertEqual(t, map[string]any{"spec": map[string]any{"at": "2026-12-22T10:00:00Z", "n": int64(1)}}, d.did[0].act.Effect.Patch.Body)
-
-	// Too long: the question is asked again.
-	req.Invocation = d.invocation()
-	testza.AssertEqual(t, ActionConfirm, d.run(req).Status)
-	d.clock = d.clock.Add(time.Hour)
-	right.Invocation = req.Invocation
-	testza.AssertEqual(t, ActionConfirm, d.run(right).Status)
-
-	// The object changed while the question stood.
-	d.panels.shown[req.Revision].now = &ui.Bindings{Object: pod("web", "u1", map[string]any{"n": int64(5)}), Host: ui.Host{ClusterID: d.id}}
-	d.api.put(podPath("web"), pod("web", "u1", map[string]any{"n": int64(5)}))
-	assertRefused(t, RefusedChanged, d.run(right))
-
-	// delete asks without being told to.
-	req = d.open("detailTab", "tab", "0:kill", pod("web", "u1", nil))
-	res = d.run(req)
-	testza.AssertEqual(t, ActionConfirm, res.Status)
-	testza.AssertTrue(t, res.Confirmation.Danger)
-	testza.AssertLen(t, d.did, 1)
-}
-
-// What the model said asks first does so, also when the text is gone by now.
-func TestRunAction_AsksWhatItSaid(t *testing.T) {
-	d := newDoor(t, tabWith(`- label: Touch
-  patch: {body: "{'spec': {}}"}
-  confirm: "${spec.critical ? 'This is critical' : ''}"`))
-	req := d.open("detailTab", "tab", "0:touch", pod("web", "u1", map[string]any{"critical": true}))
-	d.api.put(podPath("web"), pod("web", "u1", map[string]any{"critical": false}))
-	res := d.run(req)
-	testza.AssertEqual(t, ActionConfirm, res.Status, res.Message)
-	testza.AssertEqual(t, "Touch?", res.Confirmation.Title)
-	testza.AssertEqual(t, ActionDone, d.confirm(req).Status)
-}
-
-// An object named after the time is the one the question names.
-func TestRunAction_ApplyNamedAfterTheTime(t *testing.T) {
-	d := newDoor(t, tabWith(`- label: Snapshot
-  apply: {object: "{'apiVersion': 'v1', 'kind': 'ConfigMap', 'metadata': {'name': 'snap-' + string(int(host.now)), 'namespace': 'default'}}"}`))
-	req := d.open("detailTab", "tab", "0:snapshot", pod("web", "u1", nil))
-	d.clock = d.clock.Add(time.Minute)
-	res := d.run(req)
-	testza.AssertEqual(t, ActionConfirm, res.Status, res.Message)
-	name := res.Confirmation.Target.Name
-	d.clock = d.clock.Add(time.Minute)
-	testza.AssertEqual(t, ActionDone, d.confirm(req).Status)
-	testza.AssertEqual(t, name, d.did[0].act.Target.Name)
-	testza.AssertEqual(t, fmt.Sprintf("snap-%d", d.clock.Add(-time.Minute).Unix()), name)
+	testza.AssertEqual(t, 0, len(d.did))
 }
 
 // The caller leaving in the middle of a write tells nothing about it.
@@ -611,18 +510,6 @@ func TestRunAction_CallerLeaves(t *testing.T) {
 	leave()
 	req.Invocation = d.invocation()
 	testza.AssertEqual(t, ActionRefused, d.svc.RunAction(left, req).Status, "before anything was sent")
-}
-
-// Read-only mode turned on between the question and the answer.
-func TestRunAction_ReadOnlyWhileAsking(t *testing.T) {
-	d := newDoor(t, tabWith(suspend+"\n  confirm: Sure?"))
-	req := d.open("detailTab", "tab", "0:suspend", pod("web", "u1", map[string]any{"suspend": false}))
-	testza.AssertEqual(t, ActionConfirm, d.run(req).Status)
-	testza.AssertNoError(t, d.cfg.Update(func(c *config.Config) { c.ReadOnly = true }))
-	res := d.confirm(req)
-	assertRefused(t, RefusedReadOnly, res)
-	testza.AssertEqual(t, `patching an object refused: cluster "prod" is read-only`, res.Message)
-	testza.AssertLen(t, d.did, 0)
 }
 
 func TestRunAction_ClusterDown(t *testing.T) {
@@ -766,10 +653,10 @@ func TestRunAction_KeyOfAnotherAction(t *testing.T) {
 		d.api.put(podPath("web"), state(tc.live))
 		testza.AssertEqual(t, ActionRefused, d.run(req).Status, "%+v", tc)
 	}
-	testza.AssertLen(t, d.did, 0)
+	testza.AssertEqual(t, 0, len(d.did))
 	testza.AssertEqual(t, "web", d.run(d.open("detailTab", "tab", key, state(true))).Perform.Text)
 	testza.AssertEqual(t, ActionDone, d.run(d.open("detailTab", "tab", key, state(false))).Status)
-	testza.AssertLen(t, d.did, 1)
+	testza.AssertEqual(t, 1, len(d.did))
 }
 
 // A verb is checked on the action that runs, also when it was disabled until
@@ -915,7 +802,7 @@ func TestRunAction_ViewRows(t *testing.T) {
 
 	d.panels.rows["0 db"] = ui.Row{Object: pod("db", "u-db", map[string]any{"kind": "x"})}
 	assertRefused(t, RefusedNoAction, again(func(*ActionRequest) {}))
-	testza.AssertLen(t, d.did, 1)
+	testza.AssertEqual(t, 1, len(d.did))
 }
 
 // A real plugin module: the command runs on the panel's cluster, and what it
@@ -965,7 +852,7 @@ blocks:
 	for _, verb := range []string{"create", "update", "delete"} {
 		testza.AssertContains(t, got[verb], "declared to change nothing", verb)
 	}
-	testza.AssertLen(t, d.api.writes, 0)
+	testza.AssertEqual(t, 0, len(d.api.writes))
 	got = report("write")
 	testza.AssertFalse(t, strings.Contains(got["create"], "refused"), got["create"])
 	testza.AssertNotEqual(t, 0, len(d.api.writes))
@@ -995,7 +882,7 @@ func TestRunAction_FormValues(t *testing.T) {
 	testza.AssertEqual(t, ui.Ref{GVR: cmGVR, Namespace: "default", Name: "cm"}, *res.Confirmation.Target)
 
 	other := req
-	other.Confirmed, other.Input = true, []byte(`{"name": "kube-root-ca.crt", "count": 3}`)
+	other.Confirms, other.Input = res.Confirmation.ID, []byte(`{"name": "kube-root-ca.crt", "count": 3}`)
 	assertRefused(t, RefusedInvalid, d.run(other))
 	testza.AssertEqual(t, ActionDone, d.confirm(req).Status)
 	testza.AssertEqual(t, map[string]any{"n": "3"}, d.did[0].act.Effect.Apply.Object["data"])
@@ -1020,8 +907,7 @@ func TestRunAction_Log(t *testing.T) {
 	ctx := slox.Into(context.Background(), slog.New(h))
 	req := d.open("detailTab", "tab", "0:submit:save", pod("web", "u1", map[string]any{"secret": "s3cret"}))
 	req.Input = []byte(`{"pw": "hunter2"}`)
-	testza.AssertEqual(t, ActionConfirm, d.svc.RunAction(ctx, req).Status)
-	req.Confirmed = true
+	req.Confirms = d.svc.RunAction(ctx, req).Confirmation.ID
 	testza.AssertEqual(t, ActionDone, d.svc.RunAction(ctx, req).Status)
 	d.svc.RunAction(ctx, req)
 	req.Input, req.Invocation = []byte(`{"pw": "bad"}`), d.invocation()

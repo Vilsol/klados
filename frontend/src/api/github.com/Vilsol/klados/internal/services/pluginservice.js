@@ -22,21 +22,22 @@ export function newInvocation() {
 /**
  * Does what the user chose in a plugin's panel (docs/PLUGIN_UI.md, 4.10.5).
  * With status "confirm" nothing happened yet: show `confirmation`, then call
- * again with the same request and `confirmed` (and `typed`). If the call
- * itself fails, the action may have run: the same request again tells.
+ * again with the same request, `confirms: confirmation.id` and, where asked for,
+ * `typed`. The answer may be another question, with an id of its own. If the
+ * call itself fails, the action may have run: the same request again tells.
  * @param {{
  *   invocation: string,
  *   panel: {pluginName: string, slot: string, templateId: string, context: string, revision: bigint, targetUid?: string},
  *   action: string,
  *   row?: {namespace?: string, name: string, uid: string},
  *   input?: Record<string, unknown>,
- *   confirmed?: boolean,
+ *   confirms?: string,
  *   typed?: string,
  * }} request
  */
-export function RunAction({ invocation, panel, action, row, input, confirmed = false, typed = "" }) {
+export function RunAction({ invocation, panel, action, row, input, confirms = "", typed = "" }) {
     return plugin
-        .runAction({ invocationId: invocation, panel, action, row, inputJson: toJsonBytes(input), confirmed, typed })
+        .runAction({ invocationId: invocation, panel, action, row, inputJson: toJsonBytes(input), confirms, typed })
         .then((r) => ({
             status: actionStatuses[r.status] || "uncertain",
             refusal: actionRefusals[r.refusal] ?? "",

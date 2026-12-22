@@ -68,7 +68,7 @@ func (h *PluginHandler) RunAction(ctx context.Context, req *kladosv1.PluginRunAc
 		Plugin:     p.GetPluginName(), Slot: p.GetSlot(), Template: p.GetTemplateId(), Context: p.GetContext(),
 		Revision: p.GetRevision(), TargetUID: p.GetTargetUid(),
 		Action: req.GetAction(), Input: req.GetInputJson(),
-		Confirmed: req.GetConfirmed(), Typed: req.GetTyped(),
+		Confirms: req.GetConfirms(), Typed: req.GetTyped(),
 		Client: "rpc",
 	}
 	if info, ok := connect.CallInfoForServerContext(ctx); ok {

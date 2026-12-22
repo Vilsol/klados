@@ -131,9 +131,10 @@ message PluginRunActionRequest {
   reserved "rows";
   // The form's values, a JSON object; empty leaves those the panel has.
   bytes input_json = 6;
-  // The user agreed to the confirmation the first answer asked for, and typed
-  // this to do so.
-  bool confirmed = 7;
+  // The id of the confirmation the user agreed to, and what they typed to do
+  // so. Empty for a click. An id that is not of the question the invocation
+  // waits on now runs nothing: it gets the question.
+  string confirms = 7;
   string typed = 8;
 }
 
@@ -162,7 +163,7 @@ message PluginRunActionResponse {
     // Started; nothing will tell how it ended.
     STATUS_SENT = 2;
     // Nothing happened yet: ask the user what confirmation_json says, then send
-    // the request again with confirmed.
+    // the request again with its id as confirms.
     STATUS_CONFIRM = 3;
     // Nothing happened.
     STATUS_REFUSED = 4;

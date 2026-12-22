@@ -21,7 +21,7 @@ describe("RunAction", () => {
     runAction.mockResolvedValue(answer({performJson: toJsonBytes({kind: "copy", text: "web"}), successJson: toJsonBytes({toast: "Copied"})}));
     const res = await RunAction({invocation: "i", panel, action: "0:name", input: {n: 1}});
     expect(res).toEqual({status: "ok", refusal: "", message: "", confirmation: null, perform: {kind: "copy", text: "web"}, success: {toast: "Copied"}});
-    expect(runAction).toHaveBeenCalledWith({invocationId: "i", panel, action: "0:name", row: undefined, inputJson: toJsonBytes({n: 1}), confirmed: false, typed: ""});
+    expect(runAction).toHaveBeenCalledWith({invocationId: "i", panel, action: "0:name", row: undefined, inputJson: toJsonBytes({n: 1}), confirms: "", typed: ""});
   });
 
   // The words are the service's (internal/services/pluginaction.go), by the

@@ -3,6 +3,7 @@ package services
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -81,10 +82,9 @@ type ActionRequest struct {
 	// Input is a JSON object with the form's values; nil leaves those the
 	// panel has.
 	Input []byte
-	// Confirmed: the user confirmed what the answer to the first request with
-	// this Invocation said; Typed is what they typed to do so.
-	Confirmed bool
-	Typed     string
+	// Confirms is the ID of the question the user agreed to, "" for a click;
+	// Typed is what they typed to do so.
+	Confirms, Typed string
 	// Client says who asks, for the log.
 	Client string
 }
@@ -96,7 +96,7 @@ const (
 	// ActionSent: a command was started; how it ends is not known.
 	ActionSent ActionStatus = "sent"
 	// ActionConfirm: nothing happened yet. Ask the user what Confirmation
-	// says, then send the request again with Confirmed.
+	// says, then send the request again with its ID as Confirms.
 	ActionConfirm ActionStatus = "confirm"
 	// ActionRefused: nothing happened.
 	ActionRefused ActionStatus = "refused"
@@ -162,6 +162,8 @@ type ActionResult struct {
 // ActionConfirmation is what the user must agree to. Plugin, Cluster and
 // Target are the host's words, the rest the template's.
 type ActionConfirmation struct {
+	// ID names this question; the request that confirms it brings it back.
+	ID            string  `json:"id"`
 	Plugin        string  `json:"plugin"`
 	Cluster       string  `json:"cluster"`
 	Target        *ui.Ref `json:"target,omitzero"`
@@ -176,6 +178,7 @@ type ActionConfirmation struct {
 // actionOffer is what the user was asked to confirm: an action evaluated at
 // a moment, which stays the moment it is evaluated at.
 type actionOffer struct {
+	id    string
 	at    time.Time
 	shown ShownPanel
 	token string
@@ -225,7 +228,7 @@ func (s *PluginService) actionPanels() ActionPanels {
 // digest is the request without the confirmation.
 func (r *ActionRequest) digest() string {
 	c := *r
-	c.Confirmed, c.Typed, c.Client = false, "", ""
+	c.Confirms, c.Typed, c.Client = "", "", ""
 	b, _ := json.Marshal(c)
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
@@ -240,7 +243,7 @@ func (r *ActionRequest) check() error {
 	if n := len(r.Invocation); n < 16 || n > 64 || strings.Trim(r.Invocation, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_") != "" {
 		return refusal(RefusedInvalid, "the invocation id must be 16 to 64 letters, digits, - and _")
 	}
-	fields := []string{r.Plugin, r.Slot, r.Template, r.Context, r.TargetUID, r.Action, r.Typed}
+	fields := []string{r.Plugin, r.Slot, r.Template, r.Context, r.TargetUID, r.Action, r.Confirms, r.Typed}
 	if r.Row != nil {
 		fields = append(fields, r.Row.Namespace, r.Row.Name, r.Row.UID)
 	}
@@ -331,12 +334,14 @@ func (s *PluginService) runAction(ctx context.Context, req *ActionRequest, inv *
 		return c, res, nil
 	}
 
-	needs := c.act.Confirm != nil || c.asked || c.foreign
-	token := c.token(needs)
+	// Whoever confirms gets no more than what they were asked: without that
+	// question, even what needs none is asked.
+	needs := c.act.Confirm != nil || c.asked || c.foreign || req.Confirms != ""
+	token := c.token()
 	switch {
 	case needs && inv.offer == nil:
 		conf := s.confirmation(req, c)
-		return c, ActionResult{Status: ActionConfirm, Confirmation: conf}, &actionOffer{at: c.at, shown: c.shown, token: token, typed: conf.TypeToConfirm}
+		return c, ActionResult{Status: ActionConfirm, Confirmation: conf}, &actionOffer{id: conf.ID, at: c.at, shown: c.shown, token: token, typed: conf.TypeToConfirm}
 	case inv.offer != nil && inv.offer.token != token:
 		return c, *refused(RefusedChanged, "what the action does changed since you were asked; nothing was done"), nil
 	case inv.offer != nil && inv.offer.typed != req.Typed:
@@ -391,7 +396,7 @@ func (s *PluginService) succeeded(ctx context.Context, c *checkedAction, out Act
 
 func (s *PluginService) confirmation(req *ActionRequest, c *checkedAction) *ActionConfirmation {
 	a := c.act
-	out := &ActionConfirmation{Plugin: req.Plugin, Cluster: s.clusterName(req.Context), Target: a.Target, Label: a.Label, Title: a.Label + "?", Danger: a.Intent == "danger"}
+	out := &ActionConfirmation{ID: rand.Text(), Plugin: req.Plugin, Cluster: s.clusterName(req.Context), Target: a.Target, Label: a.Label, Title: a.Label + "?", Danger: a.Intent == "danger"}
 	if lp := s.registry.GetLoadedPlugin(req.Plugin); lp != nil && lp.Manifest.DisplayName != "" {
 		out.Plugin = lp.Manifest.DisplayName
 	}
@@ -402,8 +407,8 @@ func (s *PluginService) confirmation(req *ActionRequest, c *checkedAction) *Acti
 }
 
 // token stands for all that a confirmation is about.
-func (c *checkedAction) token(needs bool) string {
-	b, _ := json.Marshal([]any{c.act.Does(), c.act.Confirm, c.targetUID, needs})
+func (c *checkedAction) token() string {
+	b, _ := json.Marshal([]any{c.act.Does(), c.act.Confirm, c.targetUID})
 	return string(b)
 }
 
@@ -791,7 +796,7 @@ func (s *PluginService) logAction(ctx context.Context, req *ActionRequest, c *ch
 	}
 	log := slox.Info
 	if c != nil {
-		args = append(args, "action", c.act.ID, "kind", c.act.Kind, "mutates", c.mutates, "confirmed", req.Confirmed)
+		args = append(args, "action", c.act.ID, "kind", c.act.Kind, "mutates", c.mutates, "confirmed", req.Confirms != "")
 		if t := c.act.Target; t != nil {
 			args = append(args, "gvr", t.GVR, "namespace", t.Namespace, "name", t.Name, "uid", c.targetUID)
 		}
