@@ -183,8 +183,8 @@ func (at Place) paragraph(id string, inlines *[]model.RichInline) gui.View {
 				continue
 			}
 			if first {
-				press.Width, press.Height = r.w+2, r.h
-				content = append(content, at.put(r.x-1, r.y, press.View(at)))
+				press.Width, press.Height = r.w, r.h
+				content = append(content, at.put(r.x, r.y, press.View(at)))
 				first = false
 				continue
 			}

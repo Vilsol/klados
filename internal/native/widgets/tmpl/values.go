@@ -70,7 +70,7 @@ func (at Place) Value(id string, v *panelview.Value, name string) gui.View {
 	if v.Copy != nil && v.Type != "secret" {
 		text := *v.Copy
 		trail = append(trail, at.copyButton(id, "Copy "+panelview.Plain(text), func(w *gui.Window) { handlers.copy(w, text) }))
-		at = at.In(at.Width - copyWidth)
+		at = at.In(at.Width - copyWidth - 4)
 	}
 	body := at.body(id, v, name, more)
 	if len(trail) == 0 {
@@ -100,12 +100,11 @@ func (at Place) sign(id, icon, says string, shown bool, state gui.AccessState, d
 	if at.Window.IsHovered(id) || at.Window.IsFocus(id) {
 		color = at.Colors.Fg
 	}
+	press := Press{ID: id, Role: gui.AccessRoleButton, Says: panelview.Head(says, 200), State: state, Width: copyWidth, Height: 16, Sizing: gui.FixedFixed, Do: do}
 	if !shown {
-		color = gui.ColorTransparent
+		return press.View(at)
 	}
-	return Press{
-		ID: id, Role: gui.AccessRoleButton, Says: panelview.Head(says, 200), State: state, Width: copyWidth, Height: 20, Sizing: gui.FixedFixed, Do: do,
-	}.View(at, at.Icon(icon, "", 12, color))
+	return press.View(at, at.Icon(icon, "", 12, color))
 }
 
 // loading is a value on its way.
@@ -118,12 +117,10 @@ func (at Place) loading() gui.View {
 
 // stop is where Tab stops to read what a tooltip has to say, if on.
 func (at Place) stop(id string, on bool, cfg gui.ContainerCfg, content ...gui.View) gui.View {
-	cfg.ID, cfg.Focusable, cfg.Sizing = id, on, gui.FitFit
-	cfg.Radius, cfg.SizeBorder, cfg.ColorBorder = gui.RadiusPx(3), gui.BorderPx(1), at.Colors.Bg.WithOpacity(0)
-	if on && at.Window.IsFocus(id) {
-		cfg.ColorBorder = at.Colors.Accent
+	cfg.ID, cfg.Focusable, cfg.Sizing, cfg.Radius, cfg.Content = id, on, gui.FitFit, gui.RadiusPx(2), content
+	if on {
+		cfg.AmendLayout = at.outline(id)
 	}
-	cfg.Content = content
 	return gui.Row(bare(cfg))
 }
 
@@ -140,7 +137,6 @@ func (at Place) body(id string, v *panelview.Value, name, more string) gui.View 
 		if extra != "" && more == "" {
 			more = extra
 		}
-		at = at.In(at.Width - 2)
 		return at.action(id+":do", v.OnClick, says, more, at.plain(id, v, name, "", k))
 	}
 	view := at.plain(id, v, name, more, k)
@@ -338,7 +334,7 @@ func (at Place) text(id string, d *model.ValueText, more string, k Ink) gui.View
 		return at.Line(text, k, more)
 	case lines > 1:
 		if short := at.clamp(text, k, lines); short != text {
-			return at.Tip(id+":all", panelview.Clean(text), at.stop(id+":all", false, gui.ContainerCfg{}, at.sized(at.Width-2, at.labelled(short, text, k, more))))
+			return at.Tip(id+":all", panelview.Clean(text), at.stop(id+":all", false, gui.ContainerCfg{}, at.sized(at.Width, at.labelled(short, text, k, more))))
 		}
 	}
 	return at.sized(at.Width, at.wrapped(panelview.Head(text, maxText), k, gui.TextAlignLeft, more))
@@ -548,7 +544,7 @@ func (at Place) ref(id string, d *model.ValueRef, more string, k Ink) gui.View {
 // linked is a text that leads somewhere.
 func (at Place) linked(id, text, more string, k Ink, do func(*gui.Window), after ...gui.View) gui.View {
 	k.Color = at.Colors.Link
-	line := at.In(at.Width-2-16*float32(len(after))).Silent(text, k, false)
+	line := at.In(at.Width-16*float32(len(after))).Silent(text, k, false)
 	return Press{ID: id + ":open", Role: gui.AccessRoleLink, Says: panelview.Clean(text), More: more, Do: do}.View(at, append([]gui.View{line}, after...)...)
 }
 

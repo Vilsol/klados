@@ -61,7 +61,7 @@ func TestUpdate(t *testing.T) {
 			{"t":"section","k":"3","title":"More","collapsible":true,"blocks":[{"t":"text","k":"3.0","text":"inside"}]},
 			{"t":"tabs","k":"4","tabs":[{"id":"a","label":"A","blocks":[{"t":"text","k":"4.0","text":"first"}]},{"id":"b","label":"B","blocks":[{"t":"text","k":"4.1","text":"second"}]}]}`)
 	}
-	r := newRig(t, 600, 160, model("Pending"))
+	r := newRig(t, 600, 260, model("Pending"))
 	testza.AssertTrue(t, r.reads("inside"))
 	r.click("panel:3:fold")
 	testza.AssertFalse(t, r.reads("inside"))

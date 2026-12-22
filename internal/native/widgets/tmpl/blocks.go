@@ -157,7 +157,7 @@ func (at Place) fields(id string, d *model.BlockFields) gui.View {
 			in = in.In(in.Width - 20)
 			help := panelview.Clean(*f.Help)
 			names = append(names, Press{
-				ID: part + ":help", Role: gui.AccessRoleButton, Says: "Help", More: help, Width: 20, Height: 16, Sizing: gui.FixedFixed, Do: func(w *gui.Window) { w.SetFocus(part + ":help") },
+				ID: part + ":help", Role: gui.AccessRoleButton, Says: "Help", More: help, Width: 20, Height: 14, Sizing: gui.FixedFixed, Do: func(w *gui.Window) { w.SetFocus(part + ":help") },
 			}.View(at, at.Icon("info", "", 12, at.Colors.Muted)))
 		}
 		names = append([]gui.View{in.Silent(label, Ink{Color: at.Colors.Muted}, beside > 0)}, names...)
@@ -165,7 +165,7 @@ func (at Place) fields(id string, d *model.BlockFields) gui.View {
 		value := valueOf(f.Value)
 		if beside > 0 {
 			cfg.Spacing = gui.SpacingPx(24)
-			cfg.Content = []gui.View{at.sized(beside, at.fit(0, names...)), at.sized(at.Width-beside-24, at.In(at.Width-beside-24).Value(part, value, label))}
+			cfg.Content = []gui.View{at.sized(beside, at.row(0, append([]gui.View{in.sized(in.Width, names[0])}, names[1:]...)...)), at.sized(at.Width-beside-24, at.In(at.Width-beside-24).Value(part, value, label))}
 			return gui.Row(cfg)
 		}
 		cfg.Content = []gui.View{at.fit(0, names...), at.Value(part, value, label)}
@@ -251,7 +251,6 @@ func (at Place) stats(id string, d *model.BlockStats) gui.View {
 		}
 		name := in.wrapped(label, Ink{Color: at.Colors.Muted}, gui.TextAlignCenter, "")
 		if s.OnClick != nil && at.Handlers().Action != nil {
-			in := in.In(in.Width - 2)
 			ink := Ink{Color: at.Colors.Link}
 			if whyOff(s.OnClick) != "" {
 				ink.Color = at.Colors.Muted
@@ -493,8 +492,7 @@ func (at Place) card(k string, d *model.BlockCard) gui.View {
 		if whyOff(d.OnClick) != "" {
 			ink.Color = c.Muted
 		}
-		link := room.In(room.Width - 2)
-		text = at.action(id+":title", d.OnClick, panelview.Clean(name), "", link.sized(min(link.Width, at.width(name, at.style(ink))+1), link.Silent(name, ink, true)))
+		text = at.action(id+":title", d.OnClick, panelview.Clean(name), "", room.sized(min(room.Width, at.width(name, at.style(ink))+1), room.Silent(name, ink, true)))
 	}
 	titles := []gui.View{room.heading(name, text)}
 	if d.Subtitle != nil {

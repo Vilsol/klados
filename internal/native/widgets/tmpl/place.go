@@ -291,38 +291,46 @@ type Press struct {
 	Off        bool
 	State      gui.AccessState
 	// Skip: Tab does not stop here, an arrow key of a sibling gets here.
-	Skip     bool
-	Keys     func(gui.EventCtx)
-	Padding  gui.Padding
-	Color    gui.Color
-	Border   gui.Color
-	Radius   float32
-	Width    float32 // 0: as wide as the content
-	Height   float32
-	Do       func(*gui.Window)
-	Sizing   gui.Sizing
-	NoBorder bool
+	Skip    bool
+	Keys    func(gui.EventCtx)
+	Padding gui.Padding
+	Color   gui.Color
+	Border  gui.Color
+	Radius  float32
+	Width   float32 // 0: as wide as the content
+	Height  float32
+	Do      func(*gui.Window)
+	Sizing  gui.Sizing
 }
 
-// View is the part around its content. Whatever has the keyboard has a border
-// in the accent colour, for which the room is always there.
+// outline draws a line around what has the keyboard, for which nothing makes
+// room: it is outside the part, which stands as it would without.
+func (at Place) outline(id string) func(gui.EventCtx) {
+	accent := at.Colors.Accent
+	return func(ctx gui.EventCtx) {
+		if !ctx.Window.IsFocus(id) {
+			return
+		}
+		s := ctx.Layout.Shape
+		const out = 2
+		s.X, s.Y, s.Width, s.Height = s.X-out, s.Y-out, s.Width+2*out, s.Height+2*out
+		s.SizeBorder, s.ColorBorder, s.Radius = 1.5, accent, s.Radius+out
+	}
+}
+
+// View is the part around its content.
 func (b Press) View(at Place, content ...gui.View) gui.View {
-	c := at.Colors
-	line := c.Bg.WithOpacity(0)
-	if b.Border.IsSet() {
-		line = b.Border
-	}
-	if at.Window.IsFocus(b.ID) {
-		line = c.Accent
-	}
 	cfg := bare(gui.ContainerCfg{
 		ID: b.ID, Sizing: b.Sizing, Focusable: true, FocusSkip: b.Skip, ClickOnEnter: true, ClickOnSpace: b.Role != gui.AccessRoleLink,
-		Color: b.Color, ColorBorder: line, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(max(b.Radius, 3)), Padding: b.Padding,
+		Color: b.Color, Radius: gui.RadiusPx(max(b.Radius, 2)), Padding: b.Padding, AmendLayout: at.outline(b.ID),
 		VAlign: gui.VAlignMiddle, HAlign: gui.HAlignCenter, Spacing: gui.SpacingPx(4), Width: b.Width, Height: b.Height,
 		A11YRole: b.Role, A11YState: b.State, A11YCfg: gui.A11YCfg{A11YLabel: b.Says, A11YDescription: b.More}, OnKeyDown: b.Keys, Content: content,
 	})
 	if b.Sizing == (gui.Sizing{}) {
 		cfg.Sizing = gui.FitFit
+	}
+	if b.Border.IsSet() {
+		cfg.ColorBorder, cfg.SizeBorder = b.Border, gui.BorderPx(1)
 	}
 	if b.Off {
 		cfg.A11YState |= gui.AccessStateDisabled
