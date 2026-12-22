@@ -33,6 +33,7 @@ func (a *App) view(w *gui.Window) gui.View {
 		a.sideWidth = min(max(a.sideWidth, minSide), maxSide)
 		a.room -= a.sideWidth + gripWidth
 	}
+	a.term.shells.Hide()
 	a.keepFocus(w)
 	a.settleQuestion(w)
 	content := []gui.View{a.header(w, c), look.Rule(c)}
@@ -171,6 +172,7 @@ func (a *App) status(w *gui.Window, c *look.Colors) gui.View {
 	} else {
 		content = append(content, look.Small(counted(len(snap.Contexts), "cluster"), c.Muted))
 	}
+	content = append(content, a.openShellsLink(w, c)...)
 	if said := a.sh.Said(); said != "" {
 		content = append(content, gui.Row(gui.ContainerCfg{
 			ID: "status:said", Sizing: gui.FitFit, Padding: gui.NewPadding(0, 0, 0, 10), SizeBorder: gui.NoBorder, A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive,

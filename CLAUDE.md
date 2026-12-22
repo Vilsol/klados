@@ -228,6 +228,8 @@ The YAML of an object is `internal/ui/yamlview` (reading, and in `edit.go` editi
 
 The window is `internal/ui/shell` (places with back and forward, the lists that stay open, the open object, sidebar rows, pickers, what to say about a connection; no toolkit) drawn by `internal/native/app`, whose `commandList` has the keys. Rules there: an ID that code addresses has a ":" (go-gui scopes the others by what they lie in); the keyboard is always somewhere, `homeID` says where on each screen, so a new screen or overlay adds a case; colours, themes, scroll bar and buttons come from `internal/native/look`, whose test checks contrast. klados' own patches of go-gui are in `internal/native/patches`, beside those of the spikes. The last cluster, the kind of each cluster (`openTabs`) and the window's size are in `session-native.json`.
 
+Shells in containers are `internal/ui/podshell`, one set for the window, drawn by `internal/native/widgets/podshell` over the terminal core `internal/ui/term`. While a shell has the keyboard no key is klados' own (`App.shellHasKeys`), but for Ctrl+Shift+M. What a program writes is hostile input: it changes nothing outside its terminal, and whatever it can make klados keep has a bound.
+
 Tests render headless in go-gui's test window (`gui.NewTestWindow`). A check of the whole client is a user's steps, by role and name in the accessibility tree (`internal/native/app/user_test.go`; plan 8.4). Never open the client's window on the session's display from a test or an agent.
 
 ### Frontend (`frontend/src/`)

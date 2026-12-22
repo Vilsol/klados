@@ -124,6 +124,23 @@ func TestLogsStayFromPodToPod(t *testing.T) {
 	u.misses("tab", "Logs")
 }
 
+func TestLogsHaveTheFontOfTerminals(t *testing.T) {
+	u, prod, app := logReader(t)
+	_, name := prod.Pod(0)
+	for i := range 200 {
+		app.Write(fmt.Sprint("line ", i))
+	}
+	u.click("item", name)
+	u.click("tab", "Logs")
+	u.reads("textarea", "Log of pod "+name, "200 lines")
+	page := func() int { rows, _, _ := u.client.logs.view.Model.Log.Place(); return rows }
+	before := page()
+	u.press("Ctrl+K")
+	u.types("larger text")
+	u.press("Enter")
+	u.until("larger lines", func() bool { return page() < before })
+}
+
 func TestLogsSayWhatIsTheMatter(t *testing.T) {
 	u, prod, app := logReader(t)
 	_, name := prod.Pod(0)

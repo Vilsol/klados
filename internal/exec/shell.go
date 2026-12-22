@@ -3,6 +3,7 @@ package exec
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"time"
 
@@ -31,6 +32,11 @@ type Shell struct {
 	err     error
 	rest    []byte // of the chunk that Read is at
 }
+
+// maxAnswers is how many bytes may wait for the program for Answer to add more.
+const maxAnswers = 64 << 10
+
+var errNotRead = errors.New("the program does not read its input")
 
 // EndedError ends a shell that its cluster does not allow any more, or that it
 // refuses to open. Reason is for the user.
@@ -192,6 +198,15 @@ func (sh *Shell) Write(p []byte) (int, error) {
 		return 0, io.ErrClosedPipe
 	}
 	return len(p), nil
+}
+
+// Answer is Write for what the terminal says by itself, because the program asked
+// it something. A program that asks and does not read gets no more answers.
+func (sh *Shell) Answer(p []byte) (int, error) {
+	if sh.stdin.waiting() > maxAnswers {
+		return 0, errNotRead
+	}
+	return sh.Write(p)
 }
 
 // Resize tells the program the size of its terminal. Not to be called from two

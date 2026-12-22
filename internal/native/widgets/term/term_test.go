@@ -277,3 +277,88 @@ func TestFontSizeResizesTheGrid(t *testing.T) {
 		t.Fatalf("13 px %dx%d, 20 px %dx%d, told %v", cols, rows, c2, r2, *size)
 	}
 }
+
+// All keys are the program's, also those that go elsewhere in the rest of the
+// client, until Ctrl+Shift+M.
+func TestTheWayOut(t *testing.T) {
+	win, tw, out, _ := newTestTerminal(t, 800, 500)
+	key := func(k gui.KeyCode, m gui.Modifier) {
+		t.Helper()
+		if err := win.TestKey("term", k, m); err != nil {
+			t.Fatal(err)
+		}
+		win.TestRender(nil)
+	}
+	key(gui.KeyTab, 0)
+	key(gui.KeyEscape, 0)
+	key(gui.KeyPageDown, gui.ModCtrl)
+	key(gui.KeyK, gui.ModCtrl)
+	if got := out.take(); got != "\t\x1b\x1b[6;5~\x0b" || !tw.Grabs(win) {
+		t.Fatalf("sent %q, grabs %v", got, tw.Grabs(win))
+	}
+	key(gui.KeyM, gui.ModCtrl|gui.ModShift)
+	if tw.Grabs(win) || !tw.Leaves() {
+		t.Fatal("no way out")
+	}
+	key(gui.KeyTab, 0)
+	if got := out.take(); got != "" {
+		t.Fatalf("sent %q on the way out", got)
+	}
+	key(gui.KeyM, gui.ModCtrl|gui.ModShift)
+	key(gui.KeyTab, 0)
+	if got := out.take(); got != "\t" || !tw.Grabs(win) {
+		t.Fatalf("sent %q once it stays", got)
+	}
+	tw.Over = true
+	key(gui.KeyA, gui.ModCtrl)
+	if got := out.take(); got != "" || tw.Grabs(win) {
+		t.Fatalf("sent %q to a program that is over", got)
+	}
+}
+
+// Only places of the web are opened, only by Ctrl+click, and the user sees which:
+// the text of a link may say another one.
+func TestLinks(t *testing.T) {
+	win, tw, _, _ := newTestTerminal(t, 800, 500)
+	var opened []string
+	tw.opt.OnOpenLink = func(_ *gui.Window, uri string) { opened = append(opened, uri) }
+	tw.T.WriteString("\x1b]8;;https://evil.example/x\x07https://good.example\x1b]8;;\x07\r\n" +
+		"\x1b]8;;file:///etc/passwd\x07file\x1b]8;;\x07\r\nsee (https://plain.example/a), or\r\n")
+	win.TestRender(nil)
+	w, h := tw.CellSize()
+	at := func(row, col int, mods gui.Modifier) string {
+		x, y := tw.originX+(float32(col)+0.5)*w, tw.originY+(float32(row)+0.5)*h
+		win.EventFn(&gui.Event{Type: gui.EventMouseMove, MouseButton: gui.MouseInvalid, MouseX: x, MouseY: y, Modifiers: mods})
+		shown := tw.hoverURI
+		win.EventFn(&gui.Event{Type: gui.EventMouseDown, MouseButton: gui.MouseLeft, MouseX: x, MouseY: y, Modifiers: mods})
+		win.EventFn(&gui.Event{Type: gui.EventMouseUp, MouseButton: gui.MouseLeft, MouseX: x, MouseY: y, Modifiers: mods})
+		return shown
+	}
+	for _, c := range []struct {
+		row, col int
+		mods     gui.Modifier
+		want     string
+	}{{0, 3, 0, ""}, {0, 3, gui.ModCtrl, "https://evil.example/x"}, {1, 1, gui.ModCtrl, ""}, {2, 10, gui.ModCtrl, "https://plain.example/a"}} {
+		opened = nil
+		win.TestRender(nil)
+		shown := at(c.row, c.col, c.mods)
+		if shown != c.want || strings.Join(opened, " ") != c.want {
+			t.Errorf("row %d: shows %q, opens %q, want %q", c.row, shown, opened, c.want)
+		}
+	}
+}
+
+// A hidden terminal asks for no frames.
+func TestHidden(t *testing.T) {
+	win, tw, _, _ := newTestTerminal(t, 800, 500)
+	tw.Hide()
+	tw.T.WriteString("news\r\n")
+	tw.Wake()
+	if tw.wake.Load() {
+		t.Fatal("asked for a frame")
+	}
+	win.TestRender(nil)
+	if !strings.HasPrefix(tw.snap[0].Text(0), "n") {
+		t.Fatal("not there when it is shown again")
+	}
+}

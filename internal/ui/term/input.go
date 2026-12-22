@@ -192,8 +192,9 @@ func ctrlByte(r rune) (byte, bool) {
 
 // EncodePaste wraps pasted text for the program: line ends become CR (as
 // a terminal's Enter), and with bracketed paste the text is framed so the
-// program knows it was pasted. An embedded end marker is removed, so a
-// pasted text cannot end the paste early and run as typed commands.
+// program knows it was pasted. An embedded ESC becomes its picture, as in
+// xterm.js, so a pasted text cannot end the paste early and run as typed
+// commands.
 func (t *Terminal) EncodePaste(s string) []byte {
 	t.mu.Lock()
 	bp := t.bracketedPaste
@@ -203,8 +204,7 @@ func (t *Terminal) EncodePaste(s string) []byte {
 	if !bp {
 		return []byte(s)
 	}
-	s = strings.ReplaceAll(s, "\x1b[201~", "")
-	s = strings.ReplaceAll(s, "\x1b[200~", "")
+	s = strings.ReplaceAll(s, "\x1b", "\u241b")
 	return []byte("\x1b[200~" + s + "\x1b[201~")
 }
 

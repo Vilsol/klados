@@ -1,6 +1,7 @@
 package term
 
 import (
+	"bytes"
 	"fmt"
 	"math/rand/v2"
 	"strings"
@@ -326,8 +327,10 @@ func TestInputEncoding(t *testing.T) {
 		t.Fatalf("paste %q", got)
 	}
 	term.WriteString("\x1b[?2004h")
-	if got := string(term.EncodePaste("x\x1b[201~rm -rf\n")); got != "\x1b[200~xrm -rf\r\x1b[201~" {
-		t.Fatalf("bracketed paste %q", got)
+	for _, end := range []string{"\x1b[201~", "\x1b[20\x1b[201~1~", "\x1b[2\x1b[200~01~"} {
+		if got := term.EncodePaste("x" + end + "rm -rf\n"); bytes.Count(got, []byte("\x1b")) != 2 || !bytes.HasSuffix(got, []byte("rm -rf\r\x1b[201~")) {
+			t.Fatalf("bracketed paste %q", got)
+		}
 	}
 }
 
@@ -377,6 +380,30 @@ func TestRepliesAndOSC(t *testing.T) {
 	term.Unlock()
 	if uri != "https://example.com" || plain != 0 {
 		t.Fatalf("link %q %d", uri, plain)
+	}
+}
+
+// What a program sends must not make klados hold much, or be busy for long.
+func TestHostileOutput(t *testing.T) {
+	term := newT(20, 3)
+	term.WriteString("a" + strings.Repeat("\u0301", 1<<20) + "b")
+	term.Lock()
+	var rv RowView
+	term.CopyRow(term.ScreenTop(), &rv)
+	term.Unlock()
+	if n := len(rv.Text(0)); n < 100 || n > maxCluster+4 || rv.Text(1) != "b" {
+		t.Fatalf("a cell of %d bytes, then %q", n, rv.Text(1))
+	}
+	term.WriteString("\r\n\x1b]8;;https://example.com/" + strings.Repeat("x", 1<<20) + "\x1b\\far\x1b]8;;\x1b\\")
+	term.WriteString("\x1b]2;" + strings.Repeat("t", 1<<20) + "\x07")
+	term.Lock()
+	defer term.Unlock()
+	term.CopyRow(term.ScreenTop()+1, &rv)
+	if rv.Cells[0].R != 'f' || rv.Cells[0].Link != 0 {
+		t.Fatalf("a link of a megabyte: %+v", rv.Cells[0])
+	}
+	if len(term.Title()) > maxTitle {
+		t.Fatalf("a title of %d bytes", len(term.Title()))
 	}
 }
 

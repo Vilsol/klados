@@ -309,16 +309,17 @@ func (e *emu) OSC(data []byte) {
 	code, rest, _ := strings.Cut(s, ";")
 	switch code {
 	case "0", "2":
+		rest = strings.Clone(rest[:min(len(rest), maxTitle)])
 		t.title = rest
 		if t.opt.OnTitle != nil {
 			t.opt.OnTitle(rest)
 		}
 	case "1":
 	case "7":
-		t.cwd = rest
+		t.cwd = strings.Clone(rest[:min(len(rest), maxLink)])
 	case "8":
 		params, uri, ok := strings.Cut(rest, ";")
-		if !ok || uri == "" {
+		if !ok || uri == "" || len(rest) > maxLink {
 			t.cur.pen.Link = 0
 			return
 		}
@@ -416,6 +417,13 @@ func parseXColor(s string) (uint32, bool) {
 	}
 	return 0, false
 }
+
+// maxLink and maxTitle are the most bytes of a hyperlink with its parameters, and
+// of a title: what a browser opens, and what VTE keeps.
+const (
+	maxLink  = 2083
+	maxTitle = 1024
+)
 
 // linkTable interns OSC 8 hyperlinks. Ids are 16 bits; when they run out
 // the table starts over, and older cells may then point at a newer link

@@ -1,0 +1,368 @@
+// Package podshell is the shells the user has open in containers, and the
+// Terminal tab of a pod, without their drawing. What a shell wrote is in a
+// term.Terminal.
+//
+// A shell belongs to the window and not to the tab it was opened in: it runs on
+// while another tab, object or cluster is on screen, until it ends, the user
+// closes it, or the window is gone. One that has ended stays, with what it wrote
+// and why it ended, until the user closes it. Shells.All has all of them.
+package podshell
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	utilexec "k8s.io/client-go/util/exec"
+
+	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/exec"
+	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/ui/backend"
+	"github.com/Vilsol/klados/internal/ui/list"
+	"github.com/Vilsol/klados/internal/ui/pods"
+	"github.com/Vilsol/klados/internal/ui/term"
+)
+
+// Names are the shells to choose from, as in the web app.
+var Names = []string{"bash", "sh", "zsh"}
+
+const (
+	// scrollback is how much of a terminal is kept beyond its screen.
+	scrollback = 32 << 20
+	// aftermath is how long the news of a container that was restarted may
+	// take after the end of a shell in it.
+	aftermath = 10 * time.Second
+)
+
+// Options of Shells.
+type Options struct {
+	// Changed runs whenever something here has changed, but for what a shell
+	// writes: that is Written, on a goroutine of the shell.
+	Changed func()
+	Written func(*Session)
+	// After runs a function on the UI goroutine after a while.
+	After func(d time.Duration, fn func())
+}
+
+// Shells are those of a window. It belongs to the UI goroutine.
+type Shells struct {
+	// Name is the shell to open next.
+	Name string
+
+	ctx      context.Context
+	b        backend.Backend
+	opt      Options
+	all      []*Session
+	contexts []cluster.KubeContext
+	// shows counts the calls of Show.
+	shows int
+}
+
+// New has no shell yet. All that will be opened end with ctx.
+func New(ctx context.Context, b backend.Backend, opt Options) *Shells {
+	s := &Shells{Name: Names[0], ctx: ctx, b: b, opt: opt}
+	b.WatchContexts(ctx, func(contexts []cluster.KubeContext) {
+		s.contexts = contexts
+		for _, x := range s.all {
+			if kc, ok := s.context(x); !x.ended && (!ok || kc.Status == cluster.StatusDisconnected) {
+				x.cut = true
+				x.end(nil)
+			}
+		}
+		opt.Changed()
+	})
+	return s
+}
+
+// Session is a shell that was opened.
+type Session struct {
+	In backend.Container
+	// Shell is its name.
+	Shell string
+	Term  *term.Terminal
+
+	all *Shells
+	// nr tells it from others of that name in that container.
+	nr      int
+	sh      backend.Shell
+	ready   chan struct{} // closed once sh is set
+	shown   int
+	cancel  context.CancelFunc
+	unwatch context.CancelFunc
+
+	wrote atomic.Bool
+	typed bool
+	ended bool
+	err   error
+	// cut: the connection of the context is gone, by the user's will.
+	cut bool
+
+	// pod is as it was seen last, before as it was when the shell was opened.
+	pod, before pods.Pod
+}
+
+// All are the shells, in the order they were opened.
+func (s *Shells) All() []*Session { return s.all }
+
+// Open is how many of them have not ended.
+func (s *Shells) Open() int {
+	n := 0
+	for _, x := range s.all {
+		if !x.ended {
+			n++
+		}
+	}
+	return n
+}
+
+// Show makes a shell the one that the tab of its pod has on screen.
+func (s *Shells) Show(x *Session) {
+	s.shows++
+	x.shown = s.shows
+	s.opt.Changed()
+}
+
+// Close ends a shell and forgets it.
+func (s *Shells) Close(x *Session) {
+	x.cancel()
+	x.unwatch()
+	s.all = slices.DeleteFunc(slices.Clone(s.all), func(y *Session) bool { return x == y })
+	s.opt.Changed()
+}
+
+func (s *Shells) open(in backend.Container, pod pods.Pod) *Session {
+	x := &Session{In: in, Shell: s.Name, all: s, ready: make(chan struct{}), pod: pod, before: pod}
+	for taken := true; taken; {
+		x.nr++
+		taken = slices.ContainsFunc(s.all, func(y *Session) bool { return y.In == in && y.Shell == x.Shell && y.nr == x.nr })
+	}
+	x.Term = term.New(term.Options{Cols: 80, Rows: 24, ScrollbackBytes: scrollback, Reply: func(p []byte) { x.sh.Answer(p) }})
+	var ctx, watched context.Context
+	ctx, x.cancel = context.WithCancel(s.ctx)
+	watched, x.unwatch = context.WithCancel(s.ctx)
+	x.sh = s.b.OpenShell(ctx, in, s.Name, x, x.end)
+	close(x.ready)
+	s.b.WatchObject(watched, realtime.ObjectRef{Context: string(in.Context), GVR: "core.v1.pods", Namespace: in.Namespace, Name: in.Pod}, func(o backend.Object) {
+		if x.pod.Read(o); x.before.UID == "" {
+			x.before = x.pod
+		}
+		s.opt.Changed()
+	})
+	s.all = append(slices.Clone(s.all), x)
+	s.Show(x)
+	return x
+}
+
+// Write takes what the program writes, on the shell's goroutine.
+func (x *Session) Write(p []byte) (int, error) {
+	<-x.ready
+	n, err := x.Term.Write(p)
+	x.wrote.Store(true)
+	x.all.opt.Written(x)
+	return n, err
+}
+
+func (x *Session) end(err error) {
+	x.ended, x.err = true, err
+	x.cancel()
+	x.all.opt.After(aftermath, x.unwatch)
+	x.all.opt.Changed()
+}
+
+// Input is what the user types, and Resize the size of their terminal.
+func (x *Session) Input(p []byte) {
+	x.typed = true
+	x.sh.Input(p)
+}
+
+func (x *Session) Resize(cols, rows int) { x.sh.Resize(cols, rows) }
+
+// Ended says whether the shell is over, Missing that it never began because the
+// container seems not to have it.
+func (x *Session) Ended() bool { return x.ended }
+
+func (x *Session) Missing() bool {
+	code, ok := x.code()
+	return ok && (code == 126 || code == 127) && !x.typed
+}
+
+func (x *Session) code() (int, bool) {
+	over, ok := errors.AsType[utilexec.CodeExitError](x.err)
+	return over.Code, ok
+}
+
+// Title names the shell in its pod, and Where the pod.
+func (x *Session) Title() string {
+	title := x.Shell + " in " + x.In.Name
+	if x.nr > 1 {
+		title += ", " + strconv.Itoa(x.nr)
+	}
+	return title
+}
+
+func (x *Session) Where() string {
+	where := x.In.Pod
+	if kc, ok := x.all.context(x); ok {
+		where += ", " + kc.DisplayName
+	}
+	return where
+}
+
+func (s *Shells) context(x *Session) (cluster.KubeContext, bool) {
+	i := slices.IndexFunc(s.contexts, func(kc cluster.KubeContext) bool { return kc.ID == x.In.Context })
+	if i < 0 {
+		return cluster.KubeContext{}, false
+	}
+	return s.contexts[i], true
+}
+
+// Says is what there is to know about the shell, "" while it simply runs.
+func (x *Session) Says() (text string, tone list.Tone) {
+	if x.ended {
+		return x.why()
+	}
+	if kc, _ := x.all.context(x); kc.Status == cluster.StatusError {
+		return "The cluster does not answer. The shell goes on if it is back in time", list.Warn
+	}
+	if !x.wrote.Load() {
+		return "Opening " + x.Title() + "…", list.Info
+	}
+	return "", list.Info
+}
+
+// why is the reason of the end.
+func (x *Session) why() (string, list.Tone) {
+	code, exited := x.code()
+	refused, isRefused := errors.AsType[*exec.EndedError](x.err)
+	switch {
+	case x.cut:
+		return "The shell ended with the connection to its cluster", list.Warn
+	case isRefused:
+		return strings.ToUpper(refused.Reason[:1]) + refused.Reason[1:], list.Warn
+	case x.err == nil:
+		return "The shell has ended", list.Info
+	case x.Missing():
+		return x.Shell + " did not start: " + x.In.Name + " seems not to have it", list.Bad
+	}
+	// The end of a container kills what runs in it.
+	if !exited || code == 137 {
+		if because := x.containerSays(); because != "" {
+			return "The shell has ended: " + because, list.Bad
+		}
+	}
+	switch {
+	case errors.Is(x.err, exec.ErrBroken):
+		return "The shell broke off: the connection to its cluster was lost", list.Bad
+	case exited:
+		return "The shell has ended with exit code " + strconv.Itoa(code), list.Info
+	case !x.wrote.Load():
+		return "No shell could be opened: " + x.err.Error(), list.Bad
+	}
+	return "The shell broke off: " + x.err.Error(), list.Bad
+}
+
+// containerSays is what became of the container since the shell was opened, ""
+// for nothing.
+func (x *Session) containerSays() string {
+	now, there := x.pod.Container(x.In.Name)
+	was, _ := x.before.Container(x.In.Name)
+	switch {
+	case x.pod.Gone:
+		return "the pod is not there any more"
+	case x.pod.UID != x.before.UID:
+		return "there is another pod of this name now"
+	case there && now.Restarts > was.Restarts:
+		text := x.In.Name + " was restarted"
+		if last := now.Last.Terminated; last != nil {
+			text += ". It had ended with exit code " + strconv.Itoa(int(last.ExitCode))
+			if last.Reason != "" && last.Reason != "Error" && last.Reason != "Completed" {
+				text += " (" + last.Reason + ")"
+			}
+		}
+		return text
+	case there && now.State.Terminated != nil:
+		text, _ := now.Says()
+		return text
+	}
+	return ""
+}
+
+// Tab is the Terminal tab of a pod: what to open in it, and what is open.
+type Tab struct {
+	*Shells
+	ref       realtime.ObjectRef
+	pod       pods.Pod
+	container string
+}
+
+// Tab follows the pod until ctx ends.
+func (s *Shells) Tab(ctx context.Context, ref realtime.ObjectRef) *Tab {
+	t := &Tab{Shells: s, ref: ref}
+	s.b.WatchObject(ctx, ref, func(o backend.Object) {
+		if !t.pod.Read(o) {
+			return
+		}
+		if _, ok := t.pod.Container(t.container); !ok && len(t.pod.Containers) > 0 {
+			t.container = t.pod.Containers[0].Name
+		}
+		s.opt.Changed()
+	})
+	return t
+}
+
+// Containers are those of the pod, and Container the one to open a shell in, ""
+// until the pod is known.
+func (t *Tab) Containers() []pods.Container { return t.pod.Containers }
+func (t *Tab) Container() string            { return t.container }
+
+func (t *Tab) Choose(container string) {
+	t.container = container
+	t.opt.Changed()
+}
+
+// Gone says whether there is no such pod.
+func (t *Tab) Gone() bool { return t.pod.Gone }
+
+// Waits says why the container has no process to be beside, "" if it has one.
+func (t *Tab) Waits() string {
+	if t.pod.Gone {
+		return "The pod is not there any more"
+	}
+	if t.container == "" {
+		return "Reading the pod…"
+	}
+	c, _ := t.pod.Container(t.container)
+	text, _ := c.Says()
+	return text
+}
+
+// Begin opens a shell in the container.
+func (t *Tab) Begin() *Session {
+	return t.open(backend.Container{Context: cluster.ContextID(t.ref.Context), Namespace: t.ref.Namespace, Pod: t.ref.Name, Name: t.container}, t.pod)
+}
+
+// Sessions are the shells of the pod, and Shown the one on screen, nil for none.
+func (t *Tab) Sessions() []*Session {
+	var out []*Session
+	for _, x := range t.all {
+		if string(x.In.Context) == t.ref.Context && x.In.Namespace == t.ref.Namespace && x.In.Pod == t.ref.Name {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+func (t *Tab) Shown() *Session {
+	var last *Session
+	for _, x := range t.Sessions() {
+		if last == nil || x.shown > last.shown {
+			last = x
+		}
+	}
+	return last
+}

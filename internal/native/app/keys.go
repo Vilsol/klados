@@ -56,6 +56,8 @@ func (a *App) commandList() []command {
 		{title: "Give the object the whole page, or put it beside the list", keys: "Alt+Enter", key: alt(gui.KeyEnter), when: func() bool { return a.sh.Object() != nil }, do: func(*gui.Window) { a.sh.SetFull(!a.sh.Place().Full) }},
 		{title: "Edit the YAML of the object, or stop editing it", keys: "Ctrl+E", key: ctrl(gui.KeyE), when: a.canEdit, do: a.editYAML},
 		{title: "Show the logs of the pod, or its YAML", keys: "Alt+L", key: alt(gui.KeyL), when: a.hasLogs, do: func(w *gui.Window) { a.showLogs(w, !a.logsShown()) }},
+		{title: "Show the terminal of the pod", keys: "Alt+T", key: alt(gui.KeyT), when: a.hasLogs, do: a.showTerminal},
+		{title: "Go to an open shell", keys: "Alt+S", key: alt(gui.KeyS), when: a.hasShells, do: a.openShells},
 		{title: "Go to the next part of the window", keys: "F6", key: gui.Shortcut{Key: gui.KeyF6}, do: func(w *gui.Window) { a.nextPane(w, 1) }},
 		{title: "Go to the part of the window before", keys: "Shift+F6", key: gui.Shortcut{Key: gui.KeyF6, Modifiers: gui.ModShift}, do: func(w *gui.Window) { a.nextPane(w, -1) }},
 		{title: "Take the last word out of the filter", keys: "Backspace", key: gui.Shortcut{Key: gui.KeyBackspace}, when: func() bool { return a.listShown() && a.list.WordBefore() }, do: func(w *gui.Window) { a.list.DropWord(w) }},
@@ -69,8 +71,8 @@ func (a *App) commands(w *gui.Window) {
 	for _, c := range a.commandList() {
 		err := w.RegisterCommand(gui.Command{
 			ID: "app:" + c.title, Label: c.title, Shortcut: c.key, Global: true,
-			CanExecute: func(*gui.Window) bool {
-				return (c.anywhere || a.overlay.kind == noOverlay) && !a.modal() && (c.when == nil || c.when())
+			CanExecute: func(w *gui.Window) bool {
+				return !a.shellHasKeys(w) && (c.anywhere || a.overlay.kind == noOverlay) && !a.modal() && (c.when == nil || c.when())
 			},
 			Execute: func(_ *gui.Event, w *gui.Window) {
 				c.do(w)
@@ -119,6 +121,11 @@ func (a *App) offered(w *gui.Window) []shell.Command {
 			add("Use compact rows", "", func(*gui.Window) { a.sh.SetCompact(true) })
 		}
 	}
+	if a.logsShown() || a.terminalShown() {
+		shells := a.term.shells
+		add("Larger text in logs and terminals", "", func(*gui.Window) { shells.SetSize(shells.Size() + 1) })
+		add("Smaller text in logs and terminals", "", func(*gui.Window) { shells.SetSize(shells.Size() - 1) })
+	}
 	for _, c := range a.commandList()[1:] {
 		if c.when == nil || c.when() {
 			add(c.title, c.keys, c.do)
@@ -147,6 +154,9 @@ func (a *App) onEvent(e *gui.Event, w *gui.Window) {
 			}
 			e.IsHandled = true
 		}
+		return
+	}
+	if (e.Type == gui.EventKeyDown || e.Type == gui.EventChar) && a.shellHasKeys(w) {
 		return
 	}
 	switch e.Type {
@@ -293,6 +303,8 @@ func (a *App) homeID() string {
 		return inputID
 	case p.Context == "":
 		return clusterID
+	case a.termComes():
+		return a.term.view.FocusID()
 	case a.yaml != nil && (!a.beside() || !a.listShown() || p.Object.GVR != p.GVR):
 		if t := a.tab(); t.HasText() {
 			return t.FocusID()
@@ -317,12 +329,17 @@ func (a *App) keepFocus(w *gui.Window) {
 	if strings.HasPrefix(id, picksID) && (!a.listShown() || a.sh.List().Table.PickedCount() == 0) {
 		a.home = true // the bar is gone, with the button that had it
 	}
-	if to != a.lastHome && a.wasHome {
+	if to != a.lastHome && a.wasHome && !a.shellHasKeys(w) {
 		// What the user came to has changed: a list took the place of the
-		// button that connects.
+		// button that connects. What is typed into a shell stays there.
 		a.home = true
 	}
 	a.lastHome, a.wasHome = to, id == to || a.home || a.sent
+	if a.termComes() && id == to {
+		// It is there. From now on the keyboard goes where it goes.
+		a.term.come = false
+		a.home, a.lastHome, a.wasHome = false, a.homeID(), false
+	}
 	if id != "" && !a.home {
 		return
 	}
