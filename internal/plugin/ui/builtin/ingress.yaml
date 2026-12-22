@@ -1,0 +1,43 @@
+schema: ui/1.0
+slot: detailTab
+id: ingress
+gvr: networking.k8s.io.v1.ingresses
+label: Rules
+let:
+  default: "self.?spec.?defaultBackend.orValue({})"
+  rules: "self.?spec.?rules.orValue([])"
+blocks:
+  # What gets the requests that no rule matches; without rules, all of them.
+  - when: size(let.default) > 0
+    fields:
+      items:
+        - label: Default Backend
+          value: {ref: "has(let.default.service) ? {'gvr': 'core.v1.services', 'namespace': metadata.?namespace.orValue(''), 'name': let.default.service.name, 'text': let.default.service.name + ':' + string(let.default.service.?port.?number.or(let.default.service.?port.?name).orValue('?'))} : refOf(let.default.resource, metadata.?namespace.orValue(''))"}
+  - section:
+      title: Rules
+      blocks:
+        - repeat: let.rules
+          as: rule
+          max: 200
+          empty: No rules
+          blocks:
+            - card:
+                title: "${rule.?host.orValue('*')}"
+                actions: [{label: Open, external: "'https://' + rule.host", when: "rule.?host.orValue('*').indexOf('*') < 0"}]
+                blocks:
+                  - when: "size(rule.?http.?paths.orValue([])) > 0"
+                    table:
+                      rows: rule.http.paths
+                      columns:
+                        - {label: Path, value: {text: "row.?path.orValue('/')", mono: true, maxLines: 0}}
+                        - {label: Type, value: {text: row.pathType}}
+                        - label: Backend
+                          value:
+                            ref: "has(row.backend.service) ? {'gvr': 'core.v1.services', 'namespace': metadata.?namespace.orValue(''), 'name': row.backend.service.name, 'text': row.backend.service.name + ':' + string(row.backend.service.?port.?number.or(row.backend.service.?port.?name).orValue('?'))} : has(row.backend.resource) ? refOf(row.backend.resource, metadata.?namespace.orValue('')) : {}"
+  - when: "size(self.?spec.?tls.orValue([])) > 0"
+    table:
+      title: TLS
+      rows: spec.tls
+      columns:
+        - {label: Secret, value: {text: row.secretName, mono: true, maxLines: 0}}
+        - {label: Hosts, value: {chips: "row.?hosts.orValue([])", max: 200}}

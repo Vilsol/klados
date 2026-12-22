@@ -21,7 +21,6 @@
   import TerminalPanel from "./panels/TerminalPanel.svelte";
   import AggregateLogsPanel from "./panels/AggregateLogsPanel.svelte";
   import ServicePanel from "./panels/ServicePanel.svelte";
-  import IngressPanel from "./panels/IngressPanel.svelte";
   import ConfigMapPanel from "./panels/ConfigMapPanel.svelte";
   import NodeDrainTab from "./panels/NodeDrainTab.svelte";
   import ServiceAccountPanel from "./panels/ServiceAccountPanel.svelte";
@@ -55,7 +54,6 @@
     ["terminal", TerminalPanel as PanelComponent],
     ["aggregate-logs", AggregateLogsPanel as PanelComponent],
     ["service", ServicePanel as PanelComponent],
-    ["ingress", IngressPanel as PanelComponent],
     ["configmap", ConfigMapPanel as PanelComponent],
     ["secret", LiveSecretPanel as PanelComponent],
     ["drain", NodeDrainTab as PanelComponent],
@@ -379,7 +377,7 @@
           <PanelCmp {obj} {ctxName} {namespace} {name} initialContainer={panelContainer} />
         {:else if panel === 'service'}
           <PanelCmp {obj} {ctxName} />
-        {:else if panel === 'ingress' || panel === 'configmap' || panel === 'secret'}
+        {:else if panel === 'configmap' || panel === 'secret'}
           <div class="overflow-auto h-full"><PanelCmp {obj} /></div>
         {:else if panel === 'serviceaccount'}
           <div class="overflow-auto h-full"><PanelCmp {obj} {ctxName} /></div>

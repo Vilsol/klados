@@ -1,0 +1,128 @@
+{
+  "apiVersion": "networking.k8s.io/v1",
+  "kind": "Ingress",
+  "metadata": {
+    "name": "shop",
+    "uid": "6b1f0c52-0000-4000-8000-000000000018",
+    "resourceVersion": "1000",
+    "creationTimestamp": "2026-12-19T09:00:00Z",
+    "namespace": "shop"
+  },
+  "spec": {
+    "ingressClassName": "nginx",
+    "defaultBackend": {
+      "service": {
+        "name": "fallback",
+        "port": {
+          "number": 80
+        }
+      }
+    },
+    "rules": [
+      {
+        "host": "shop.example.com",
+        "http": {
+          "paths": [
+            {
+              "path": "/cart",
+              "pathType": "Prefix",
+              "backend": {
+                "service": {
+                  "name": "cart",
+                  "port": {
+                    "name": "http"
+                  }
+                }
+              }
+            },
+            {
+              "path": "/",
+              "pathType": "Prefix",
+              "backend": {
+                "service": {
+                  "name": "web",
+                  "port": {
+                    "number": 8080
+                  }
+                }
+              }
+            },
+            {
+              "path": "/assets",
+              "pathType": "Exact",
+              "backend": {
+                "resource": {
+                  "apiGroup": "example.com",
+                  "kind": "StorageBucket",
+                  "name": "assets"
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "host": "*.preview.example.com",
+        "http": {
+          "paths": [
+            {
+              "pathType": "ImplementationSpecific",
+              "backend": {
+                "service": {
+                  "name": "preview",
+                  "port": {
+                    "number": 80
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "http": {
+          "paths": [
+            {
+              "path": "/healthz",
+              "pathType": "Exact",
+              "backend": {
+                "service": {
+                  "name": "web",
+                  "port": {
+                    "number": 8080
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "host": "parked.example.com"
+      }
+    ],
+    "tls": [
+      {
+        "hosts": [
+          "shop.example.com",
+          "*.preview.example.com"
+        ],
+        "secretName": "shop-tls"
+      },
+      {
+        "hosts": [
+          "parked.example.com"
+        ]
+      }
+    ]
+  },
+  "status": {
+    "loadBalancer": {
+      "ingress": [
+        {
+          "ip": "203.0.113.7"
+        }
+      ]
+    }
+  }
+}

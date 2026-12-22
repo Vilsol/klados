@@ -1,0 +1,3 @@
+object: klados/ingress.json
+patch:
+  spec: {rules: null, tls: null}
