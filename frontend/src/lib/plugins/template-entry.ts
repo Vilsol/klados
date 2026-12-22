@@ -4,7 +4,19 @@ import type {TableColumn} from "./ui/model";
 export const APP = "@klados";
 
 /** A slot of docs/PLUGIN_UI.md 4.11 that is drawn from templates. */
-export type TemplateSlot = "detailTab" | "overviewField" | "listColumn" | "contextMenu" | "objectAction";
+export type TemplateSlot =
+  | "detailTab"
+  | "overviewField"
+  | "listColumn"
+  | "contextMenu"
+  | "objectAction"
+  | "sidebarEntry"
+  | "page"
+  | "overviewCard"
+  | "listBanner"
+  | "command"
+  | "statusBar"
+  | "headerWidget";
 
 /** A template of an active plugin, as ListPlugins tells it (ui.Slot in internal/plugin/ui/slots.go). */
 export interface TemplateEntry {
@@ -24,6 +36,12 @@ export interface TemplateEntry {
   depends: boolean;
   /** Opened with the page, for its content to be there at the first click. */
   ahead?: boolean;
+  /** command: more words that find it, and whether the user picks the object of gvr that it is about. */
+  keywords?: string[];
+  picker?: boolean;
+  /** sidebarEntry: where it leads, and whether it has a badge. Its group is the category. */
+  to?: {gvr?: string; page?: string};
+  badge?: boolean;
   /** listColumn: how it draws, as a view table's column. */
   column?: TableColumn;
 }

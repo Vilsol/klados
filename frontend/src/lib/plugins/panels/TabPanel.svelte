@@ -1,9 +1,8 @@
 <script lang="ts">
   import {untrack} from "svelte";
-  import {APP, type TemplateEntry} from "../template-entry";
-  import {Panel} from "../ui";
-  import BlockState from "../ui/blocks/BlockState.svelte";
+  import type {TemplateEntry} from "../template-entry";
   import type {PanelAt} from "./handlers";
+  import PanelBody from "./PanelBody.svelte";
   import PanelNote from "./PanelNote.svelte";
   import {usePanel} from "./use-panel.svelte";
 
@@ -46,18 +45,6 @@
 <div class="h-full flex flex-col overflow-hidden" data-template-tab={entry.key}>
   {#if !deleted}<PanelNote {panel} />{/if}
   <div class="flex-1 min-h-0 overflow-auto p-4">
-    {#if model?.blocks && seen}
-      <svelte:boundary>
-        <Panel {model} plugin={entry.plugin} scope={panel.scope} place={panel.place} {...panel.handlers} />
-        {#snippet failed(_error, reset)}
-          <p role="alert" class="text-sm text-destructive">
-            {entry.plugin === APP ? "This view" : `This view of the plugin ${entry.plugin}`} could not be drawn.
-            <button type="button" class="underline" onclick={reset}>Try again</button>
-          </p>
-        {/snippet}
-      </svelte:boundary>
-    {:else if ["connecting", "reconnecting", "loading"].includes(store.status.phase)}
-      <div role="status" aria-label="Loading" class="plugin-ui"><BlockState type="fields" state="pending" /></div>
-    {/if}
+    {#if seen || !model}<PanelBody {panel} plugin={entry.plugin} />{/if}
   </div>
 </div>

@@ -32,6 +32,8 @@ export interface PanelUse {
   shown: boolean;
   /** The window's client; else the one of the components above. */
   client?: RealtimeClient;
+  /** A page's, from its address. */
+  params?: Record<string, unknown>;
   /** The template's dialog of that id, for the object with uid only. */
   dialog?: {id: string; params?: Record<string, unknown>; uid?: string};
 }
@@ -45,6 +47,8 @@ export interface ActionPanel {
 
 /** A template's panel, open for as long as the component that asks for it. */
 export interface OpenPanel extends ActionPanel {
+  /** It is about the cluster, and that has no connection. */
+  readonly offline: boolean;
   readonly scope: PanelScope;
   /** Opens it again after the server ended it. */
   reopen: () => void;
@@ -62,7 +66,9 @@ export function usePanel(use: () => PanelUse): OpenPanel {
   const dialog = $derived(use().dialog);
   const templateId = $derived(dialog ? `${use().entry.id}#${dialog.id}` : use().entry.id);
   // One string, so that an equal target is no change.
-  const targetKey = $derived(JSON.stringify([plugin, slot, templateId, at.context, at.gvr, at.namespace, at.name]));
+  const targetKey = $derived(JSON.stringify([plugin, slot, templateId, at.context, at.gvr, at.namespace, at.name, use().params]));
+  const cluster = $derived(clusterStore.connectionStatus[at.context] ?? "disconnected");
+  const offline = $derived(!at.name && cluster === "disconnected");
   let chosen = $state.raw<{key: string; tabs: Record<string, string>}>({key: "", tabs: {}});
   const hostKey = $derived(
     JSON.stringify({
@@ -78,12 +84,24 @@ export function usePanel(use: () => PanelUse): OpenPanel {
     templateId,
     context: at.context,
     object: {gvr: at.gvr, namespace: at.namespace, name: at.name},
-    params: dialog?.params,
+    params: dialog?.params ?? use().params,
     host: JSON.parse(hostKey) as PanelHostInit,
   });
   let opened = "";
+  let openedOn = "";
   let attempt = $state(0);
+  // The server refuses a panel of a cluster that has no connection, and ends one that loses it.
   $effect(() => {
+    if (store.error && cluster !== openedOn && cluster !== "disconnected") {
+      untrack(() => attempt++);
+    }
+  });
+  $effect(() => {
+    if (offline) {
+      store.close();
+      opened = "";
+      return;
+    }
     const key = `${attempt} ${targetKey}`;
     const host = JSON.parse(hostKey) as PanelHostInit;
     untrack(() => {
@@ -91,6 +109,7 @@ export function usePanel(use: () => PanelUse): OpenPanel {
         store.setHost(host);
       } else {
         opened = key;
+        openedOn = cluster;
         store.open(target());
       }
     });
@@ -123,12 +142,12 @@ export function usePanel(use: () => PanelUse): OpenPanel {
     label,
   });
   const forms = $derived({host: panelForms(store), sources: appSources(client, at.context)});
-  const app = handlersAt(
-    () => at,
-    (action) => void openDialog(asked(action)),
-  );
   const handlers = $derived<PanelHandlers>({
-    ...app,
+    ...handlersAt(
+      plugin,
+      () => at,
+      (action) => void openDialog(asked(action)),
+    ),
     actionHost,
     forms,
     onselecttab: (k, id) => {
@@ -148,6 +167,9 @@ export function usePanel(use: () => PanelUse): OpenPanel {
     get scope() {
       return {kind: `${plugin}/${slot}/${templateId} ${at.gvr}`, object: `${at.context}/${at.namespace}/${at.name}`};
     },
+    get offline() {
+      return offline;
+    },
     reopen: () => {
       attempt++;
     },
@@ -157,6 +179,7 @@ export function usePanel(use: () => PanelUse): OpenPanel {
       const here = {...at};
       const {entry} = use();
       const app = handlersAt(
+        entry.plugin,
         () => here,
         ({dialog: id = "", params, label}) => void openDialog({entry, id, params, at: here, uid: store.state?.targetUid, client, label}),
       );

@@ -1,15 +1,14 @@
 <script lang="ts">
   import {ChevronDown, ChevronRight} from "lucide-svelte";
-  import {mount, unmount} from "svelte";
   import type {RealtimeClient} from "$lib/realtime/client";
   import type {TemplateEntry} from "../template-entry";
   import {ActionRunner} from "../ui/actions/runner.svelte";
   import {whyOff} from "../ui/actions/state";
   import type {Action} from "../ui/model";
   import {Icon} from "../ui/values";
-  import DetachedAction from "./DetachedAction.svelte";
   import type {PanelAt} from "./handlers";
   import {MENU_ROW} from "./menu-row";
+  import {runDetached} from "./run-detached";
   import {usePanel} from "./use-panel.svelte";
 
   // A contextMenu template: one entry, or several under a heading that opens.
@@ -27,19 +26,7 @@
   let open = $state(false);
 
   function run(action: Action) {
-    const kept = panel.keep();
-    const host = mount(DetachedAction, {
-      target: document.body,
-      props: {
-        panel: kept,
-        plugin: entry.plugin,
-        action,
-        ondone: () => {
-          kept.close();
-          void unmount(host);
-        },
-      },
-    });
+    runDetached(panel, entry.plugin, action);
     onclose();
   }
 </script>
