@@ -2288,6 +2288,18 @@ async function listChecks(browser) {
       await waitTotal(page, 200);
     });
 
+    await check("in a narrow window no column title is cut or lies over the next one", async () => {
+      const {width, height} = page.viewportSize();
+      await page.setViewportSize({width: 800, height});
+      const cut = await page.evaluate(() => [...document.querySelectorAll("[data-header-col]")]
+        .filter((h) => h.firstElementChild.scrollWidth > h.firstElementChild.clientWidth)
+        .map((h) => h.dataset.headerCol));
+      assert(cut.length === 0, `cut: ${cut.join(", ")}`);
+      const scrolls = await page.locator("[role=grid]").first().evaluate((el) => el.scrollWidth > el.clientWidth);
+      assert(scrolls, "the columns that do not fit cannot be reached");
+      await page.setViewportSize({width, height});
+    });
+
     await check("the row menu opened at the bottom-right corner stays inside the viewport", async () => {
       await byName(page);
       // A toast (the bulk delete's) can cover the corner for a few seconds.

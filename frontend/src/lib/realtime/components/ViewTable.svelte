@@ -415,7 +415,10 @@
   const FIXED = {dragDisabled: true, autoAriaDisabled: true, zoneTabIndex: -1, zoneItemTabIndex: -1};
 
   const pinnedGridCols = $derived([...prefixGridCols, ...pinnedColumns.map((c) => (c.width ? `${c.width}px` : "400px"))].join(" "));
-  const mainGridCols = $derived([...liveMainColumns.map((c) => `minmax(${c.width ?? 20}px, 1fr)`), ...suffixGridCols].join(" "));
+  // A column is no narrower than its title with the sort mark: past that the
+  // table scrolls sideways.
+  const least = (c: ViewColumn) => c.width ?? Math.max(64, 32 + 9 * c.name.length);
+  const mainGridCols = $derived([...liveMainColumns.map((c) => `minmax(${least(c)}px, 1fr)`), ...suffixGridCols].join(" "));
   const colCount = $derived(prefixGridCols.length + columns.length + suffixGridCols.length);
 
   function alignClass(col: ViewColumn): string {

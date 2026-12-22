@@ -49,7 +49,7 @@ func (l *List) filterBox(w *gui.Window) gui.View {
 	placeholder, faint, bg := "", l.body, l.c.Bg
 	faint.Color = l.c.Muted
 	if len(words) == 0 {
-		placeholder = "Filter: name, ns:…, label:…   ( / )"
+		placeholder = look.Cut(w, "Filter: name, ns:…, label:…   ( / )", fontSize, false, width-24)
 	}
 	// The box has the focus ring; that of the input is cut off.
 	words = append(words, gui.Row(gui.ContainerCfg{
