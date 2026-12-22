@@ -540,6 +540,10 @@ func mayJoin(r rune, w int) bool {
 	return w == 0 || (r >= 0x1F1E6 && r <= 0x1F1FF) || (r >= 0x1F3FB && r <= 0x1F3FF)
 }
 
+// maxCluster is how many bytes a cell holds. What more there is of a character is
+// left out; the longest emoji have 35.
+const maxCluster = 128
+
 // combine joins r to the last printed cell when the two form one grapheme
 // cluster; a cluster that becomes wide (emoji presentation) widens the cell
 // when the next column is free to take.
@@ -555,6 +559,9 @@ func (t *Terminal) combine(r rune) bool {
 	prev, ok := l.Cluster(t.lastX)
 	if !ok {
 		prev = string(c.R)
+	}
+	if len(prev) > maxCluster {
+		return true
 	}
 	var buf [64]byte
 	s := append(append(buf[:0], prev...), string(r)...)
