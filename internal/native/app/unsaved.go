@@ -103,6 +103,22 @@ func (a *App) asks(w *gui.Window, q *question) {
 	w.InvalidateLayout()
 }
 
+// settleQuestion asks the one that waits, and answers one that has no object
+// any more: what was typed is saved.
+func (a *App) settleQuestion(w *gui.Window) {
+	if q := a.waiting; q != nil && !a.modal() {
+		a.waiting = nil
+		w.QueueCommand(func(w *gui.Window) { a.asks(w, q) })
+	}
+	if q := a.question; q != nil && q.of == a.yaml && !q.of.Model.Unsaved() {
+		w.QueueCommand(func(w *gui.Window) {
+			if a.question == q {
+				a.answer(w, true)
+			}
+		})
+	}
+}
+
 func (a *App) answer(w *gui.Window, lose bool) {
 	q := a.question
 	a.question = nil

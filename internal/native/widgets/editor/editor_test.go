@@ -294,6 +294,18 @@ func TestFind(t *testing.T) {
 	testza.AssertEqual(t, "web", r.e.S.Search.Query.Text)
 }
 
+// The empty query that a search opens with cannot be looked for. That is not
+// said of what is typed next.
+func TestFind_EnterRightAfterOpening(t *testing.T) {
+	r := newRig(t, object, 900, 700)
+	r.key(gui.KeyF, gui.ModCtrl)
+	r.until("the empty search", func() bool { return r.e.S.Search.Err != nil })
+	r.e.S.Search.Query.Text = "image"
+	r.e.search(r.w)
+	r.e.next(r.w, false)
+	r.until("the match", func() bool { return r.e.S.Doc.SelectedText() == "image" })
+}
+
 func TestGoTo(t *testing.T) {
 	r := newRig(t, strings.Repeat("a: 1\n", 500), 600, 300)
 	r.key(gui.KeyG, gui.ModCtrl|gui.ModAlt)

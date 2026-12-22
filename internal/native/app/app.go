@@ -166,9 +166,6 @@ func (a *App) changed(w *gui.Window) {
 	if a.change != nil && a.change.Clean() {
 		a.leaveChange(w)
 	}
-	if q := a.question; q != nil && q.of == a.yaml && !q.of.Model.Unsaved() {
-		a.answer(w, true) // it was saved meanwhile
-	}
 	if l := a.sh.List(); l != a.listOf || (l != nil && a.list == nil && l.Table != nil) {
 		if a.list != nil {
 			a.list.Close()
