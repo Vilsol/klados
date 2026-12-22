@@ -52,6 +52,8 @@ type Options struct {
 	News    func(*List)
 	// RowHeight and CompactRowHeight of the lists, by the user's settings.
 	RowHeight, CompactRowHeight float32
+	// Gutter of the lists (list.Options).
+	Gutter float32
 }
 
 // Shell is the state of the window.

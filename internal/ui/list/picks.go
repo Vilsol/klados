@@ -60,18 +60,26 @@ func (t *Table) Picks() []realtime.ObjectKey {
 
 // Pick picks row i, or no longer, and selects it.
 func (t *Table) Pick(i int) {
-	r := t.at(i)
-	if r == nil {
+	if r := t.at(i); r != nil {
+		t.setSelected(r.Key, i)
+		t.PickSelected()
+	}
+}
+
+// PickSelected picks the selected row, or no longer.
+func (t *Table) PickSelected() {
+	key, ok := t.SelectedInList()
+	if !ok {
 		return
 	}
 	keys := t.picked()
-	if _, in := keys[r.Key.UID]; in {
-		delete(keys, r.Key.UID)
+	if _, in := keys[key.UID]; in {
+		delete(keys, key.UID)
 	} else {
-		keys[r.Key.UID] = r.Key
+		keys[key.UID] = key
 	}
-	t.picks.base, t.picks.from, t.picks.fromAt = maps.Clone(keys), r.Key.UID, i
-	t.setSelected(r.Key, i)
+	t.picks.base, t.picks.from, t.picks.fromAt = maps.Clone(keys), key.UID, t.sel.index
+	t.version++
 }
 
 // PickTo picks the rows from the one picked last, or the selected one, to row

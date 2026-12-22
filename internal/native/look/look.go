@@ -43,8 +43,11 @@ type Colors struct {
 	Creating, Starting, Healthy, Failed gui.Color
 }
 
-// White is the text on Fill.
+// White is the text on Fill and Danger.
 var White = gui.Hex(0xffffff)
+
+// Danger is behind the text on a button that destroys something.
+var Danger, DangerHot = gui.Hex(0xdc2626), gui.Hex(0xb91c1c)
 
 // Dark and Light are the web app's colours (packages/ui/src/lib/theme.css),
 // with what is too faint there made readable.

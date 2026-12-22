@@ -20,6 +20,9 @@ func Strong(s string, c gui.Color, size float32) gui.View {
 	return gui.Text(gui.TextCfg{Text: s, TextStyle: style(c, size, true)})
 }
 
+// StrongStyle is that of Strong.
+func StrongStyle(c gui.Color, size float32) gui.TextStyle { return style(c, size, true) }
+
 func style(c gui.Color, size float32, bold bool) gui.TextStyle {
 	s := gui.CurrentTheme().TextStyleBody
 	s.Color, s.Size = c, size
@@ -93,7 +96,9 @@ type Button struct {
 	// Says is its name for a screen reader, if that is not the Label.
 	Says string
 	// On: it is a switch that is on, or the thing to do now.
-	On       bool
+	On bool
+	// Danger: what it does cannot be undone.
+	Danger   bool
 	Disabled bool
 	MinWidth float32
 	// Icon stands before the Label.
@@ -107,7 +112,10 @@ type Button struct {
 func (b Button) View(c *Colors) gui.View {
 	colors := gui.ColorSet{Base: c.Bg, Hover: c.Hover, Click: c.Hover, Focus: c.Bg, Border: c.Border, BorderFocus: c.Accent}
 	ink := c.Fg
-	if b.On {
+	if b.Danger && !b.Disabled {
+		colors = gui.ColorSet{Base: Danger, Hover: DangerHot, Click: DangerHot, Focus: Danger, Border: Danger, BorderFocus: c.Fg}
+		ink = White
+	} else if b.On && !b.Disabled {
 		colors = gui.ColorSet{Base: c.Fill, Hover: c.FillHot, Click: c.FillHot, Focus: c.Fill, Border: c.Fill, BorderFocus: c.Fg}
 		ink = White
 	}

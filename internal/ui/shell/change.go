@@ -13,6 +13,7 @@ import (
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/services"
+	"github.com/Vilsol/klados/internal/ui/backend"
 	"github.com/Vilsol/klados/internal/ui/list"
 )
 
@@ -95,6 +96,17 @@ func (l *List) ChosenWith(row realtime.ObjectKey) []realtime.ObjectKey {
 	return []realtime.ObjectKey{row}
 }
 
+// ReadYAML reads an object of the cluster on screen for fn, or says why not.
+func (s *Shell) ReadYAML(id ObjectID, fn func(string)) {
+	s.b.ReadYAML(s.scope, s.ref(id), false, func(y backend.YAML, err error) {
+		if err != nil {
+			s.Say("The YAML of " + id.Name + " could not be read: " + err.Error())
+			return
+		}
+		fn(y.Text)
+	})
+}
+
 // Change is something to be done to objects, from the question to what became
 // of it. The objects are those that were chosen when it was asked, by their
 // UIDs, whatever happens to the list. Its cluster stays the one it was asked
@@ -140,7 +152,7 @@ func (s *Shell) Ask(op services.BulkOp, objects []realtime.ObjectKey) *Change {
 	kc, _ := s.Snapshot().Context(id)
 	ctx, cancel := context.WithCancel(s.ctx)
 	c := &Change{
-		Op: op, Objects: objects, Cluster: kc.DisplayName, Propagation: metav1.DeletePropagationBackground, Replicas: "1", Pairs: make([][2]string, 1),
+		Op: op, Objects: objects, Cluster: kc.DisplayName, Propagation: metav1.DeletePropagationBackground, Pairs: make([][2]string, 1),
 		s: s, id: id, gvr: l.GVR, table: l.Table, endAsking: cancel, stop: func() {},
 	}
 	if op == services.BulkDelete {

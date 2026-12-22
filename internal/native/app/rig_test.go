@@ -39,7 +39,7 @@ func open(t testing.TB, m *uitest.Machine, width, height int) *rig {
 	t.Helper()
 	r := &rig{TB: t, m: m, svc: m.Boot(t)}
 	r.svc.App.ClusterManager().QuickMonitorForTest()
-	r.App = New(r.svc, Title)
+	r.App = New(r.svc, Title(m.AllowWrites))
 	cfg := r.WindowCfg()
 	cfg.Timings = true
 	if width > 0 {
@@ -51,13 +51,17 @@ func open(t testing.TB, m *uitest.Machine, width, height int) *rig {
 	return r
 }
 
-// close ends the client as main does. In all it did, it changed no cluster.
+// close ends the client as main does. In all it did, it changed no cluster, if
+// it was not started to.
 func (r *rig) close() {
 	if !r.closed {
 		r.closed = true
 		r.App.Close(r.w)
 		r.svc.Close()
 		for _, c := range r.m.Clusters {
+			if r.m.AllowWrites {
+				break
+			}
 			testza.AssertLen(r, c.Writes(), 0, c.Name)
 		}
 	}
