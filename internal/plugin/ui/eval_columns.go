@@ -172,10 +172,10 @@ func (ev *ev) imageSrc(n *pnode) string {
 
 // thresholds are a meter's, or the default ones.
 func thresholds(n *pnode) []Threshold {
-	tl := n.list("thresholds")
-	if tl == nil {
+	if !n.has("thresholds") {
 		return []Threshold{{0.7, "warn"}, {0.9, "error"}}
 	}
+	tl := n.list("thresholds")
 	out := make([]Threshold, 0, len(tl))
 	for _, t := range tl {
 		at, _ := t.litFloat("at")

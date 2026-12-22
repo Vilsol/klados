@@ -1062,7 +1062,7 @@
         "title": { "$ref": "#/$defs/Text", "description": "Above the table; total is bound." },
         "footer": { "$ref": "#/$defs/Text", "description": "Below the table; total is bound." },
         "empty": { "$ref": "#/$defs/Empty", "default": "Nothing to show", "description": "Shown with no rows." },
-        "defaultSort": { "type": "object", "description": "The initial sort. Default: the first column.", "required": ["column"], "additionalProperties": false, "patternProperties": { "^x-": {} }, "properties": { "column": { "$ref": "#/$defs/Id", "description": "A column id." }, "desc": { "type": "boolean", "default": false, "description": "Descending." } } },
+        "defaultSort": { "type": "object", "description": "The initial sort. Default: the first column of a view; rows stand in the order of their list.", "required": ["column"], "additionalProperties": false, "patternProperties": { "^x-": {} }, "properties": { "column": { "$ref": "#/$defs/Id", "description": "A column id." }, "desc": { "type": "boolean", "default": false, "description": "Descending." } } },
         "search": { "type": "boolean", "description": "A search box. Default: true for view and paged sources." },
         "select": { "enum": ["none", "single", "multi"], "default": "none", "description": "Row selection." },
         "rowKey": { "$ref": "#/$defs/Cel", "description": "Default: metadata.uid for views, else index." },

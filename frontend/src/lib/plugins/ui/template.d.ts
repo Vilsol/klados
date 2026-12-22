@@ -2751,7 +2751,7 @@ export type TableSpec = {
         [k: string]: unknown;
       };
   /**
-   * The initial sort. Default: the first column.
+   * The initial sort. Default: the first column of a view; rows stand in the order of their list.
    */
   defaultSort?: {
     /**

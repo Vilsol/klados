@@ -4082,7 +4082,8 @@ type TableSpec struct {
 	// At most 16.
 	Columns []Column `json:"columns"`
 
-	// The initial sort. Default: the first column.
+	// The initial sort. Default: the first column of a view; rows stand in the order
+	// of their list.
 	DefaultSort *TableSpecDefaultSort `json:"defaultSort,omitempty"`
 
 	// Shown with no rows.
@@ -4125,7 +4126,8 @@ type TableSpec struct {
 	View interface{} `json:"view,omitempty"`
 }
 
-// The initial sort. Default: the first column.
+// The initial sort. Default: the first column of a view; rows stand in the order
+// of their list.
 type TableSpecDefaultSort struct {
 	// A column id.
 	Column Id `json:"column"`

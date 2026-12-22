@@ -86,9 +86,6 @@
                           ]
                         }
                       ],
-                      "defaultSort": {
-                        "column": "path"
-                      },
                       "search": false,
                       "select": "none",
                       "empty": "Nothing to show"
@@ -161,9 +158,6 @@
                           ]
                         }
                       ],
-                      "defaultSort": {
-                        "column": "path"
-                      },
                       "search": false,
                       "select": "none",
                       "empty": "Nothing to show"

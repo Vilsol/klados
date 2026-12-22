@@ -98,7 +98,7 @@
   {"role":"searchbox","name":"Search Inventory (4 objects)"},
   {"role":"grid","name":"Inventory (4 objects)","children":[
     {"role":"row","children":[
-      {"role":"columnheader","sort":"ascending","children":[
+      {"role":"columnheader","sort":"none","children":[
         {"role":"button","name":"Kind"}
       ]},
       {"role":"columnheader","sort":"none","children":[
@@ -113,20 +113,6 @@
     ]},
     {"role":"row","children":[
       {"role":"gridcell","children":[
-        "Ingress"
-      ]},
-      {"role":"gridcell","children":[
-        {"role":"link","name":"checkout","description":"Ingress"}
-      ]},
-      {"role":"gridcell","children":[
-        "shop"
-      ]},
-      {"role":"gridcell","children":[
-        "networking.k8s.io/v1"
-      ]}
-    ]},
-    {"role":"row","children":[
-      {"role":"gridcell","children":[
         "Namespace"
       ]},
       {"role":"gridcell","children":[
@@ -137,6 +123,20 @@
       ]},
       {"role":"gridcell","children":[
         "v1"
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "Ingress"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"link","name":"checkout","description":"Ingress"}
+      ]},
+      {"role":"gridcell","children":[
+        "shop"
+      ]},
+      {"role":"gridcell","children":[
+        "networking.k8s.io/v1"
       ]}
     ]}
   ]},
