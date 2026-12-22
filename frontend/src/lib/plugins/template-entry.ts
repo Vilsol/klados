@@ -1,0 +1,63 @@
+import type {TableColumn} from "./ui/model";
+
+/** A slot of docs/PLUGIN_UI.md 4.11 that is drawn from templates. */
+export type TemplateSlot = "detailTab" | "overviewField" | "listColumn" | "contextMenu" | "objectAction";
+
+/** A template of an active plugin, as ListPlugins tells it (ui.Slot in internal/plugin/ui/slots.go). */
+export interface TemplateEntry {
+  /** Unique, and the same after a reload of the plugin. */
+  key: string;
+  plugin: string;
+  slot: string;
+  id: string;
+  /** The kind; "*" for every one, empty for a global slot. */
+  gvr: string;
+  /** Empty when only an open panel knows it. */
+  label: string;
+  icon?: string;
+  order: number;
+  group?: string;
+  /** Only an open panel says whether it appears, or under which label. */
+  depends: boolean;
+  /** listColumn: how it draws, as a view table's column. */
+  column?: TableColumn;
+}
+
+type WireSlot = Omit<Partial<TemplateEntry>, "key" | "plugin">;
+
+export interface WirePlugin {
+  name: string;
+  status: string;
+  ui?: {slots?: WireSlot[] | null} | null;
+}
+
+/** The templates of the plugins that run, in the order they stand in: by order, then plugin and id. */
+export function templateEntries(plugins: WirePlugin[]): TemplateEntry[] {
+  return plugins
+    .filter((p) => p.status === "active")
+    .flatMap((p) =>
+      (p.ui?.slots ?? []).map(
+        ({slot = "", id = "", gvr = "", label = "", order = 100, depends = false, ...rest}): TemplateEntry => ({
+          ...rest,
+          key: `template:${p.name}/${slot}/${id}`,
+          plugin: p.name,
+          slot,
+          id,
+          gvr,
+          label,
+          order,
+          depends,
+        }),
+      ),
+    )
+    .sort((a, b) => a.order - b.order || (a.key < b.key ? -1 : 1));
+}
+
+/**
+ * Puts templates among the app's own entries, which have the orders 100, 200
+ * and so on (docs/PLUGIN_UI.md 3.2). At the same order the app's comes first.
+ */
+export function placed<T>(own: readonly T[], templates: readonly {order: number; entry: T}[]): T[] {
+  const all = [...own.map((entry, i) => ({order: 100 * (i + 1), entry})), ...templates];
+  return all.sort((a, b) => a.order - b.order).map((e) => e.entry);
+}

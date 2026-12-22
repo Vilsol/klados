@@ -1,0 +1,87 @@
+package ui
+
+import "context"
+
+// Slot is where a template goes and what is known of it without evaluating it
+// for an object.
+type Slot struct {
+	Slot string `json:"slot"`
+	ID   string `json:"id"`
+	GVR  string `json:"gvr,omitempty"`
+	// Label is empty when it depends on the object or the cluster.
+	Label string `json:"label,omitempty"`
+	Icon  string `json:"icon,omitempty"`
+	Order int    `json:"order"`
+	Group string `json:"group,omitempty"`
+	// Depends: only an open panel says whether the contribution appears, or
+	// under which label.
+	Depends bool `json:"depends,omitempty"`
+	// Column is how a listColumn is drawn and sorted, as in a view table.
+	Column *TableColumn `json:"column,omitempty"`
+}
+
+// defaultOrder is the order of a template that gives none (3.2).
+const defaultOrder = 100
+
+func (t *Template) slot() Slot {
+	ev := newEv(context.Background(), t, &Bindings{})
+	root := ev.p.root
+	s := Slot{Slot: t.Slot, ID: t.ID, GVR: t.GVR, Icon: root.litString("icon"), Order: root.litInt("order", defaultOrder), Group: root.litString("group"), Depends: root.has("when")}
+	label := root.get("label")
+	if a := root.child("action"); a != nil {
+		// A menu entry and a button are the action itself.
+		label = a.get("label")
+		s.Icon = orText(a.litString("icon"), s.Icon)
+		s.Depends = s.Depends || a.has("when")
+	}
+	switch text, ok := constant(label); {
+	case ok:
+		s.Label = text
+	case label != nil:
+		s.Depends = true
+	default:
+		s.Label = capitalize(t.ID)
+	}
+	if t.Slot == "listColumn" {
+		s.Column = ev.listColumn(s.Label)
+	}
+	return s
+}
+
+// constant is a text field without expressions.
+func constant(f *field) (string, bool) {
+	if f == nil {
+		return "", false
+	}
+	if f.text != nil {
+		out := ""
+		for _, p := range f.text.Parts {
+			if p.Expr != nil {
+				return "", false
+			}
+			out += p.Literal
+		}
+		return out, true
+	}
+	s, ok := f.lit.(string)
+	return s, ok
+}
+
+// listColumn describes a listColumn's cells, whose ids are those that the
+// registry gives the engine.
+func (ev *ev) listColumn(label string) *TableColumn {
+	root := ev.p.root
+	c := &TableColumn{ID: ev.t.ID, Label: label, Width: orText(root.litString("width"), "auto"), Hidden: root.litBool("hidden", false), Align: root.litString("align")}
+	if c.Align == "" {
+		c.Align = "start"
+		if endAligned[valueTypeOf(root.get("value"))] {
+			c.Align = "end"
+		}
+	}
+	var ids cellIDs
+	c.Cell = ev.columnCell(root.get("value"), ev.t.GVR, &ids)
+	c.Sort = ev.sortCell(root, c.Cell, &ids)
+	sortable := c.Sort != ""
+	c.Sortable = &sortable
+	return c
+}

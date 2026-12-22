@@ -256,7 +256,7 @@ func (a *App) picksBar(c *look.Colors, l *shell.List, width float32) []gui.View 
 	why := a.sh.ReadOnly()
 	ops := shell.Ops(l.GVR)
 	button := func(op shell.Op) gui.View {
-		b := look.Button{ID: picksID + string(op.Do), Label: op.Label, Disabled: why != "", Do: func(w *gui.Window) { a.ask(w, op.Do, l.Table.Picks()) }}
+		b := look.Button{ID: picksID + string(op.Do), Label: op.Label, Disabled: why != "" || !l.Table.PicksKnown(), Do: func(w *gui.Window) { a.ask(w, op.Do, l.Table.Picks()) }}
 		if why != "" {
 			b.Says = op.Label + ": not possible, " + why
 		}

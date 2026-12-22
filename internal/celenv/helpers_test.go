@@ -285,6 +285,8 @@ func TestToneAndFormatHelpers(t *testing.T) {
 		{"toneOf('Running')", "ok", ""},
 		{"toneOf('PENDING')", "info", ""},
 		{"toneOf('OutOfSync')", "warn", ""},
+		{"toneOf('NotReady')", "error", ""},
+		{"toneOf('Init:CrashLoopBackOff')", "error", ""},
 		{"toneOf('Weird')", "neutral", ""},
 		{"toneOf('')", "neutral", ""},
 		{"toneOf(true)", "ok", ""},

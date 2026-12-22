@@ -121,12 +121,15 @@ trap 'rm -rf "$work"' EXIT
 go build -tags headless -o "$work/klados" .
 (cd internal/plugin/testdata/guest && GOOS=wasip1 GOARCH=wasm GOWORK=off GOFLAGS= GOTOOLCHAIN=local \
   go build -buildmode=c-shared -o "$work/guest.wasm" .)
+mkdir -p "$work/annotator/ui"
+(cd examples/plugin-node-annotator && cp -r manifest.json descriptors "$work/annotator/" && cp ui/*.yaml "$work/annotator/ui/" &&
+  GOOS=wasip1 GOARCH=wasm GOWORK=off GOFLAGS= GOTOOLCHAIN=local go build -buildmode=c-shared -o "$work/annotator/dist/plugin.wasm" .)
 mkdir "$work/home"
 env -i PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" HOME="$work/home" TMPDIR="$work" \
   NODE_PATH="$(mise where npm:playwright-core)/node_modules" \
   PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}" \
   KLADOS_E2E_CHROMIUM="${KLADOS_E2E_CHROMIUM:-$(command -v chromium || true)}" \
-  node e2e/browser.mjs --bin "$work/klados" --wasm "$work/guest.wasm" "$@"
+  node e2e/browser.mjs --bin "$work/klados" --wasm "$work/guest.wasm" --annotator "$work/annotator" "$@"
 '''
 
 # The plugin UI conformance models in a real browser: contrast, overflow and

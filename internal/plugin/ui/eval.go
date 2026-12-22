@@ -187,6 +187,18 @@ type Diagnostic struct {
 	Message string `json:"message"`
 }
 
+// Failure is an expression that failed in a panel of the plugin's present
+// load, and how many evaluations it failed in. It has no message, which may
+// quote the object.
+type Failure struct {
+	File   string `json:"file"`
+	Line   int    `json:"line"`
+	Column int    `json:"column"`
+	Expr   string `json:"expr"`
+	Kind   string `json:"kind"`
+	Count  int    `json:"count"`
+}
+
 // Limits of the resolved model (section 5.6).
 const (
 	MaxModelNodes  = 5_000

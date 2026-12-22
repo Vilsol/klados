@@ -25,6 +25,8 @@
 //	                       watch, edited and saved
 //	internal/ui/yamledit   texts of objects: parse, merge, compare, and the
 //	                       lines of what a cluster refuses
+//	internal/ui/panelview  a UI template's model for drawing: typed nodes, what an
+//	                       update changed, what the user chose, formats
 //	internal/native        a Go module of its own: the go-gui half and the
 //	                       binary (app/ has the window and screens, widgets/ the
 //	                       widgets, look/ what those share)

@@ -99,8 +99,3 @@ export function rowIdentity(rows: readonly TableRow[]): (row: TableRow) => strin
 
 /** How many rows the host left out. */
 export const missingRows = (block: BlockTable): number => Math.max(0, (block.total ?? 0) - (block.rows?.length ?? 0));
-
-const WIDTHS = {xs: 64, s: 96, m: 160, l: 256, xl: 384};
-
-/** A column's width in px; undefined for auto. */
-export const columnWidth = (c: TableColumn): number | undefined => (c.width && c.width !== "auto" ? WIDTHS[c.width] : undefined);

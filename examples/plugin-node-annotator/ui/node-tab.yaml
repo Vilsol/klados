@@ -1,0 +1,54 @@
+# Takes the place of the manifest's detailTabs entry of the same id.
+schema: ui/1.0
+slot: detailTab
+id: node-annotator-info
+label: Annotations
+icon: tag
+gvr: core.v1.nodes
+order: 250
+blocks:
+  - section:
+      title: This Node
+      blocks:
+        - fields:
+            layout: inline
+            items:
+              - label: Readiness
+                value:
+                  badge: plugins.nodeAnnotator.readinessSummary
+                  tone: "plugins.nodeAnnotator.readinessSummary == 'Ready' ? 'ok' : 'error'"
+              - label: Taint Count
+                value: {number: plugins.nodeAnnotator.taintCount}
+              - label: Checked
+                value:
+                  time: "metadata.?annotations['klados.io/checked-at'].orValue('')"
+                  empty: never
+  - tabs:
+      - id: taints
+        label: Taints
+        badge: {number: "size(spec.?taints.orValue([]))"}
+        blocks:
+          - table:
+              rows: "spec.?taints.orValue([])"
+              columns:
+                - {label: Key, value: {text: row.key, mono: true}}
+                - {label: Value, value: {text: "row.?value.orValue('')", mono: true}}
+                - label: Effect
+                  value: {badge: row.effect, tone: "row.effect == 'NoExecute' ? 'error' : 'warn'"}
+              empty: This node has no taints
+      - id: nodes
+        label: All Nodes
+        blocks:
+          - table:
+              title: "All Nodes (${total})"
+              view: {gvr: core.v1.nodes}
+              columns:
+                - {label: Name, value: {text: metadata.name}}
+                - label: Readiness
+                  value:
+                    badge: plugins.nodeAnnotator.readinessSummary
+                    tone: >-
+                      plugins.nodeAnnotator.readinessSummary == 'Ready' ? 'ok'
+                      : plugins.nodeAnnotator.readinessSummary == 'Unknown' ? 'neutral' : 'error'
+                - {label: Taints, value: {number: plugins.nodeAnnotator.taintCount}}
+              empty: No nodes found

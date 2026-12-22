@@ -782,6 +782,12 @@ message PanelHost {
   // evaluated: its state stays what it was, LOADING if there was none yet.
   // The first window that shows it again gets a new state at once.
   bool hidden = 3;
+  // The chosen tab of each tabs block, by the block's k in the model; the
+  // first one when a block or its tab is not here. The server evaluates the
+  // content of the chosen tabs only. At most 64, each part of 512 bytes. It
+  // is this window's own: the state for it may follow the one there is, and
+  // nothing goes back to LOADING.
+  map<string, string> tabs = 4;
 }
 
 // Replaces the whole PanelHost of an open panel. The next PanelState sent is

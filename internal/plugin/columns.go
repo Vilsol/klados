@@ -133,14 +133,16 @@ func (r *Registry) ColumnGVRs(name string) []string {
 	return slices.Sorted(maps.Keys(set))
 }
 
-// Template cells (docs/PLUGIN_UI.md, T12): the cel: cells of a plugin's
-// view tables (columns and rowKey) and views (filter, facets) join their
+// Template cells (docs/PLUGIN_UI.md, T12 and T30): the cel: cells of a
+// plugin's list columns (value, sortBy), view tables (columns and rowKey) and
+// views (filter, facets) join their
 // kind's column set when the plugin loads, so the realtime Projector
 // computes them with every list of the kind from its first load, and
 // opening, closing or reopening a template costs no pass. Their id is
 // "cel:" + the expression as written: a panel puts exactly that among a
-// view's column ids and sort keys. Only kinds the manifest declares with
-// list and watch (decision 5).
+// view's column ids and sort keys. A view is only of kinds the manifest
+// declares with list and watch (decision 5); a list column, like a tab, is
+// about the objects the user looks at, and needs none.
 const (
 	// MaxTemplateCellsPerKind bounds the distinct cells one plugin adds to a
 	// kind; past it the rest are left out with a warning on the plugin page
@@ -192,9 +194,12 @@ func collectTemplateCells(p *LoadedPlugin, load string) []templateCell {
 			if !e.Cell || strings.Contains(key, "#") || slices.ContainsFunc(e.Reads, func(r string) bool { return slices.Contains(cellReads, r) }) {
 				continue
 			}
-			gvr, ok := cellGVR(doc, frags, key)
-			if !ok || !perms.AllowsResource(gvr, "list") || !perms.AllowsResource(gvr, "watch") {
-				continue
+			gvr := t.GVR
+			if t.Slot != "listColumn" {
+				var ok bool
+				if gvr, ok = cellGVR(doc, frags, key); !ok || !perms.AllowsResource(gvr, "list") || !perms.AllowsResource(gvr, "watch") {
+					continue
+				}
 			}
 			k := [2]string{gvr, e.Source}
 			if seen[k] {

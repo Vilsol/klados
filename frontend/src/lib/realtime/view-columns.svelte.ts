@@ -12,6 +12,8 @@ import {
 import {ColumnSettings, GVRColumnPrefs, SortPrefs} from "$api/github.com/Vilsol/klados/internal/config/models.js";
 import {type AlignType, type ColumnDef, defaultAlign, descriptorRegistry, type RenderType} from "../registry/index";
 import {type RegisteredListColumn, slotRegistry} from "../plugins/slots.svelte.js";
+import {COLUMN_ALIGN, viewColumnWidth} from "../plugins/ui/collections/column-width";
+import type {TableColumn} from "../plugins/ui/model";
 import type {ListSort} from "./view-store.svelte";
 
 export interface ViewColumn {
@@ -22,6 +24,8 @@ export interface ViewColumn {
   width?: number;
   hidden?: boolean;
   plugin?: RegisteredListColumn;
+  /** A plugin's listColumn template: its cells have ids of their own. */
+  template?: TableColumn;
   /** false: the header does not sort. */
   sortable?: boolean;
   /** The header stands where the cells do. */
@@ -31,6 +35,14 @@ export interface ViewColumn {
 /** The descriptor column's id. Descriptors do not carry one yet; it defaults to the name. */
 export function columnId(c: Pick<ColumnDef, "name">): string {
   return c.name;
+}
+
+/** The view column ids that draw a column. */
+export function cellIds(c: ViewColumn): string[] {
+  if (c.template) {
+    return Object.values((c.template.cell?.parts ?? {}) as Record<string, string>);
+  }
+  return [c.id, ...Object.keys(c.plugin?.inputs ?? {}).map((name) => `${c.id}:${name}`)];
 }
 
 /** The column that can be neither hidden nor unpinned by the column picker. */
@@ -69,6 +81,15 @@ export class ViewColumns {
 
   byId(id: string): ViewColumn | undefined {
     return this.all.find((e) => e.col.id === id)?.col;
+  }
+
+  /** The sort as the engine knows it: a template's column is sorted by a cell of its own. */
+  get viewSort(): ListSort | null {
+    const template = this.sort && this.byId(this.sort.columnId)?.template;
+    if (!this.sort || !template) {
+      return this.sort;
+    }
+    return template.sort ? {columnId: template.sort, descending: this.sort.descending} : null;
   }
 
   setVisible(id: string, visible: boolean): void {
@@ -146,6 +167,21 @@ export class ViewColumns {
     }));
     for (const p of slotRegistry.getListColumns(this.#gvr)) {
       pool.push({id: p.columnId, name: p.label, renderType: "plugin", align: "left", width: p.width, plugin: p});
+    }
+    for (const {plugin, id, column} of slotRegistry.getTemplates("listColumn", this.#gvr)) {
+      if (column) {
+        pool.push({
+          id: `${plugin}/${id}`,
+          name: column.label,
+          renderType: "template",
+          align: COLUMN_ALIGN[column.align ?? "start"],
+          alignHeader: true,
+          width: viewColumnWidth(column),
+          hidden: column.hidden,
+          sortable: column.sort !== undefined,
+          template: column,
+        });
+      }
     }
     const byId = new Map(pool.map((c) => [c.id, c]));
     for (const [id, settings] of Object.entries(prefs?.columns ?? {})) {

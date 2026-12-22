@@ -132,7 +132,7 @@ func (e *evaluation) remember(s realtime.PanelState) {
 	e.remembered = nil
 	if in := e.in; (s.Status == realtime.PanelLive || s.Status == realtime.PanelStale) && e.drawn != nil {
 		e.remembered = &shownState{
-			revision: s.Revision, size: in.size() + valueSize(e.drawn.Input), secret: (in.deps.Output || len(in.fns) > 0) && in.req.Target != nil && in.req.Target.GVR == "core.v1.secrets",
+			revision: s.Revision, size: in.size() + valueSize(e.drawn.Input) + tabsSize(e.drawn.Tabs), secret: (in.deps.Output || len(in.fns) > 0) && in.req.Target != nil && in.req.Target.GVR == "core.v1.secrets",
 			panel: services.ShownPanel{Request: in.req, TargetUID: s.TargetUID, Template: in.tmpl, Then: given(e.drawn), Live: e},
 		}
 		in.m.shown.add(e.remembered)
@@ -171,6 +171,14 @@ func (in *inputs) size() int {
 	}
 	for _, f := range in.fns {
 		n += f.got.Bytes
+	}
+	return n
+}
+
+func tabsSize(tabs map[string]string) int {
+	n := 0
+	for k, id := range tabs {
+		n += 32 + len(k) + len(id)
 	}
 	return n
 }

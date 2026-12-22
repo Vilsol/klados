@@ -12,6 +12,7 @@ vi.mock("$lib/plugins/slots.svelte.js", () => ({
   slotRegistry: {
     getListColumns: vi.fn((gvr: string) => columns.filter((c) => c.gvr === gvr)),
     getContextMenuItems: vi.fn(() => []),
+    getTemplates: () => [],
     pluginContext: vi.fn(() => ({cluster: {name: "kind", version: ""}, namespace: ""})),
   },
 }));
