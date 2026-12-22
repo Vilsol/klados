@@ -138,6 +138,7 @@ func TestDeleteUnderChurn(t *testing.T) {
 	testza.AssertTrue(t, n > 10, n)
 	u.sees("dialog", "Delete resources in prod")
 	u.isAt("textbox", fmt.Sprintf("Type %d to confirm", n))
+	u.client.shot("delete-typed", 1)
 	testza.AssertLen(t, deleted(prod), 0)
 
 	changes := prod.API.Changes()
@@ -201,6 +202,7 @@ func TestDeleteLeavesWhatTookItsPlace(t *testing.T) {
 	u.press("Tab", "Enter")
 	u.sees("group", "2 of 2  ·  1 done  ·  1 replaced")
 	testza.AssertContains(t, u.client.texts(), "replaced since selection, not touched")
+	u.client.shot("delete-problems", 1)
 	u.isAt("button", "Close")
 	u.press("Enter")
 	u.isAt("grid", "Pods")
@@ -225,6 +227,7 @@ func TestDeleteOfWhatTakesMoreWithIt(t *testing.T) {
 	u.off("button", "Delete")
 	release()
 	u.sees("group", "Goes with it: 10 Pods…")
+	u.client.shot("delete-namespace", 1)
 	u.types("1")
 	u.click("button", "Delete")
 	u.sees("group", "Deleting ns-001 in prod: 1 done")
@@ -271,6 +274,14 @@ func TestRowMenu(t *testing.T) {
 	u.sees("dialog", "Delete "+rows[5])
 	u.press("Escape")
 	u.sees("group", "2 objects selected")
+
+	// Where there is no room for its buttons the bar opens it.
+	u.click("item", rows[6])
+	u.click("button", "What else can be done")
+	u.off("menuitem", "2 objects selected")
+	u.click("menuitem", "Labels…")
+	u.sees("dialog", "Edit labels in prod")
+	u.press("Escape")
 	testza.AssertLen(t, prod.Writes(), 0)
 }
 
@@ -305,10 +316,11 @@ func TestWithoutAllowWrites(t *testing.T) {
 	u.press("Shift+F10")
 	u.off("menuitem", "Not possible: this preview was started without --allow-writes")
 	u.off("menuitem", "Delete…")
+	u.client.shot("menu-read-only", 1)
 	u.press("Escape")
 	u.press("Ctrl+K")
-	u.types("Delete of the selection")
-	u.misses("item", "Delete of the selection…")
+	u.types("Delete the selection")
+	u.misses("item", "Delete the selection…")
 }
 
 func TestAClusterThatIsReadOnly(t *testing.T) {
@@ -384,6 +396,7 @@ func TestScaleAndLabels(t *testing.T) {
 	u.types("4")
 	u.press("Enter")
 	u.sees("group", "Scaling 3 objects in prod: 3 done")
+	u.isAt("grid", "Deployments")
 	testza.AssertLen(t, bodies, 3)
 	testza.AssertContains(t, bodies[0], `"spec":{"replicas":4}`)
 

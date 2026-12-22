@@ -158,7 +158,7 @@ func (r dependentsReader) counted(ctx context.Context, asks []listing) ([]Depend
 				left, err := r.list(ctx, l, func(metav1.PartialObjectMetadata) { n++ })
 				mu.Lock()
 				if d := &counts[slices.IndexFunc(counts, func(d Dependents) bool { return d.GVR == l.gvr })]; notListed(err) {
-					refused = err
+					refused = forbidden(refused, err)
 				} else if err != nil {
 					failed = err
 				} else {
@@ -203,7 +203,7 @@ func (r dependentsReader) owned(ctx context.Context, chain []string, targets []B
 				}
 			})
 			if notListed(err) {
-				refused = err
+				refused = forbidden(refused, err)
 			} else if err != nil {
 				return nil, err
 			}
@@ -218,6 +218,14 @@ func (r dependentsReader) owned(ctx context.Context, chain []string, targets []B
 // notListed: the user may not list that kind, or the cluster does not have it.
 func notListed(err error) bool {
 	return apierrors.IsForbidden(err) || apierrors.IsNotFound(err) || apierrors.IsMethodNotSupported(err)
+}
+
+// forbidden keeps the refusal of a kind that the cluster has.
+func forbidden(before, err error) error {
+	if apierrors.IsForbidden(err) {
+		return err
+	}
+	return before
 }
 
 // found is what there is of counts, or why there was nothing to count.

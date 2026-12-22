@@ -82,6 +82,17 @@ func (t *Table) PickSelected() {
 	t.version++
 }
 
+// SelectPicked selects a picked row, if the selected one is not picked.
+func (t *Table) SelectPicked() {
+	if t.sel.valid && t.IsPicked(t.sel.key.UID) {
+		return
+	}
+	if keys := t.Picks(); len(keys) > 0 {
+		at, _ := t.find(keys[0].UID)
+		t.setSelected(keys[0], at)
+	}
+}
+
 // PickTo picks the rows from the one picked last, or the selected one, to row
 // i, in place of the last such range, and selects row i.
 func (t *Table) PickTo(i int) {

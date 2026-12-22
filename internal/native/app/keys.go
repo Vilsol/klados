@@ -7,6 +7,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/ui/shell"
 )
 
@@ -99,7 +100,11 @@ func (a *App) offered(w *gui.Window) []shell.Command {
 	}
 	if a.listShown() && a.sh.ReadOnly() == "" {
 		for _, op := range shell.Ops(a.sh.List().GVR) {
-			add(op.Label+" of the selection", "", func(w *gui.Window) { a.ask(w, op.Do, a.sh.List().Chosen()) })
+			title := op.Label + " the selection"
+			if op.Do == services.BulkLabel || op.Do == services.BulkAnnotate {
+				title = "Edit the " + strings.ToLower(op.Label) + " of the selection"
+			}
+			add(title, "", func(w *gui.Window) { a.ask(w, op.Do, a.sh.List().Chosen()) })
 		}
 	}
 	if a.listShown() {
@@ -297,6 +302,9 @@ func (a *App) keepFocus(w *gui.Window) {
 		return // the dialog keeps it
 	}
 	id, to := w.FocusID(), a.homeID()
+	if strings.HasPrefix(id, picksID) && (!a.listShown() || a.sh.List().Table.PickedCount() == 0) {
+		a.home = true // the bar is gone, with the button that had it
+	}
 	if to != a.lastHome && a.wasHome {
 		// What the user came to has changed: a list took the place of the
 		// button that connects.
