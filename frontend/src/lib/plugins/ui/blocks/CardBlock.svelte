@@ -35,7 +35,7 @@
       >
       {#if block.subtitle}<p dir="auto" class="text-xs text-muted break-words">{block.subtitle}</p>{/if}
     </div>
-    {#if block.badge}<div class="shrink-0 max-w-1/2"><BlockValue value={block.badge} name={block.title} /></div>{/if}
+    {#if block.badge}<div class="shrink-0 max-w-1/2 [overflow-wrap:anywhere]"><BlockValue value={block.badge} name={block.title} /></div>{/if}
   </div>
   <Blocks blocks={block.blocks} />
   {#if actions}<BlockView block={actions} />{/if}
