@@ -1,0 +1,14 @@
+[
+  {"role":"group","name":"Code (yaml)","children":[
+    {"role":"code","name":"apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: app # the app's\ndata:\n  replicas: 3\n  debug: true\n  greeting: \"hello: world\"\n  script: |\n    echo hi"}
+  ]},
+  {"role":"group","name":"Code (json)","children":[
+    {"role":"code","name":"{\n  \"port\": 8080,\n  \"tls\": null,\n  \"host\": \"x\"\n}"}
+  ]},
+  {"role":"group","name":"Code (shell)","children":[
+    {"role":"code","name":"#!/bin/sh\n# wait\nfor i in 1 2 3; do"}
+  ]},
+  {"role":"button","name":"Show all 5 lines"},
+  "The text is longer than shown here.",
+  {"role":"missing","missing":"codeSource"}
+]

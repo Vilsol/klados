@@ -1,0 +1,6 @@
+[
+  {"role":"field","name":"Image","children":[
+    "ghcr.io/fluxcd/kustomize-controller:v1.4.0",
+    {"role":"button","name":"Copy ghcr.io/fluxcd/kustomize-controller:v1.4.0"}
+  ]}
+]

@@ -1,0 +1,41 @@
+import {SvelteMap} from "svelte/reactivity";
+
+// What the user chose in a panel: open sections, tabs, "show all". Kept
+// outside the components, which come and go with a block's state, and for the
+// session: sections per template and kind, the rest per template and object
+// (PLUGIN_UI.md 4.5.1, 4.5.3).
+
+export interface PanelScope {
+  /** Plugin, template and kind. */
+  kind: string;
+  /** Context, namespace and name; empty without an object. */
+  object: string;
+}
+
+export interface PanelMemory {
+  sectionOpen: (k: string) => boolean | undefined;
+  setSectionOpen: (k: string, open: boolean) => void;
+  tab: (k: string) => string | undefined;
+  setTab: (k: string, id: string) => void;
+  showAll: (k: string) => boolean;
+  setShowAll: (k: string, all: boolean) => void;
+}
+
+type Choices = SvelteMap<string, string | boolean>;
+
+const session: Choices = new SvelteMap();
+
+/** The session's memory for scope; without one, a memory of its own that ends with the panel. */
+export function panelMemory(scope?: PanelScope): PanelMemory {
+  const choices: Choices = scope ? session : new SvelteMap();
+  const kind = (k: string) => JSON.stringify(["section", scope?.kind, k]);
+  const object = (what: string, k: string) => JSON.stringify([what, scope?.kind, scope?.object, k]);
+  return {
+    sectionOpen: (k) => choices.get(kind(k)) as boolean | undefined,
+    setSectionOpen: (k, open) => choices.set(kind(k), open),
+    tab: (k) => choices.get(object("tab", k)) as string | undefined,
+    setTab: (k, id) => choices.set(object("tab", k), id),
+    showAll: (k) => choices.get(object("all", k)) === true,
+    setShowAll: (k, all) => choices.set(object("all", k), all),
+  };
+}

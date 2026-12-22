@@ -129,6 +129,33 @@ env -i PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" HOME="$work/home" TM
   node e2e/browser.mjs --bin "$work/klados" --wasm "$work/guest.wasm" "$@"
 '''
 
+# The plugin UI conformance models in a real browser: contrast, overflow and
+# target sizes, and screenshots into frontend/gallery/out. ALL_SHOTS=1 takes
+# every width and direction. Same sandbox as e2e:browser.
+[tasks."ui:gallery"]
+description = "Draw the plugin UI conformance models in headless Chromium, check and screenshot them (not in ci)"
+depends = ["generate:proto", "install:frontend"]
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+(cd frontend && node_modules/.bin/vite build --config gallery/vite.config.ts --logLevel warn)
+work="$PWD/frontend/gallery/tmp"
+rm -rf "$work"
+mkdir -p "$work"
+trap 'rm -rf "$work"' EXIT
+gallery="$PWD/frontend/gallery"
+node="$(dirname "$(command -v node)")"
+modules="$(mise where npm:playwright-core)/node_modules"
+chromium="${KLADOS_E2E_CHROMIUM:-$(command -v chromium || true)}"
+# TMPDIR is relative because Chromium's socket path must fit in 108 bytes.
+cd "$work"
+timeout 300 env -i PATH="$node:/usr/bin:/bin" HOME="$work" TMPDIR=. \
+  XDG_CONFIG_HOME="$work/config" XDG_CACHE_HOME="$work/cache" XDG_RUNTIME_DIR="$work" \
+  DBUS_SESSION_BUS_ADDRESS="unix:path=$work/no-session-bus" \
+  NODE_PATH="$modules" ALL_SHOTS="${ALL_SHOTS:-}" KLADOS_E2E_CHROMIUM="$chromium" \
+  node "$gallery/shoot.mjs" "$gallery/dist" "$gallery/out"
+'''
+
 # The context-id migration end to end (e2e/migration_test.go): a headless
 # binary serves the fake cluster over a config.json and session.json in the
 # old format, in a throwaway state directory and HOME.

@@ -390,3 +390,23 @@ describe("onClick on values that are controls of their own", () => {
     expect(getAllByRole("link")).toHaveLength(1);
   });
 });
+
+describe("onClick that is disabled", () => {
+  it("stays a stop for the keyboard, says why and does nothing", async () => {
+    const onaction = vi.fn();
+    const value: V = {t: "text", text: "web-0", onClick: {t: "action", k: "a", id: "x", label: "X", kind: "open", mutates: false, disabled: true, disabledReason: "No such pod"}};
+    const button = within(render(Value, {value, onaction}).container).getByRole("button", {name: "web-0", description: "No such pod"});
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    await fireEvent.click(button);
+    expect(onaction).not.toHaveBeenCalled();
+  });
+});
+
+describe("showKind", () => {
+  it("does not repeat a kind the text already starts with", () => {
+    const ref = {kind: "Issuer", name: "ca"};
+    const text = (t: string) => render(Value, {value: {t: "ref", ref, text: t, showKind: true}}).container.textContent?.trim();
+    expect(text("ca")).toBe("Issuer ca");
+    expect(text("Issuer/ca")).toBe("Issuer/ca");
+  });
+});

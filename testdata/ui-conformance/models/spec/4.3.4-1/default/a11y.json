@@ -1,0 +1,9 @@
+[
+  {"role":"field","name":"Value","children":[
+    "10m",
+    {"role":"button","name":"Copy 10m"}
+  ]},
+  {"role":"field","name":"Value","children":[
+    "4m12s"
+  ]}
+]

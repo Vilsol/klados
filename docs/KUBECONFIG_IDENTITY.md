@@ -422,7 +422,13 @@ place, and only then runs their disconnect hooks: no lookup in between
 reaches a connection whose id is gone or whose context, cluster or user now
 comes from another file. `Connect` checks after dialling, under the lock,
 that the context still has the definition it dialled with; a reload in
-between makes it dial again (up to three times, then an error). The startup
+between makes it dial again (up to three times, then an error). The watcher
+puts off a load that would drop a connection for up to two seconds, because
+the file may be read in the middle of a rewrite (`Manager.awaitRewrite`). A
+connection a load dropped is made again by the load that finds its context
+usable and defined by the same files as before, whatever its credentials are
+now, unless the user disconnected it or removed the file meanwhile
+(`Manager.interrupted`). The startup
 reconnect (`AppService.reconnectLast`) retries by the stored id; a name
 connects nothing.
 

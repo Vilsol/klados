@@ -1,0 +1,91 @@
+[
+  {"role":"region","name":"Details","children":[
+    {"role":"heading","name":"Details","level":3},
+    {"role":"field","name":"Status","children":[
+      "Running",
+      {"role":"button","name":"Copy Running"}
+    ]},
+    {"role":"field","name":"Node","description":"Where the pod runs","children":[
+      {"role":"link","name":"worker-a","description":"Node"},
+      {"role":"button","name":"Copy worker-a"}
+    ]},
+    {"role":"field","name":"Pod IP","children":[
+      {"role":"text","name":"10.0.0.12","description":"IPv4"},
+      {"role":"button","name":"Copy 10.0.0.12"}
+    ]},
+    {"role":"field","name":"Started","children":[
+      {"role":"time","at":"2026-12-17T12:00:00Z"},
+      {"role":"button","name":"Copy 2026-12-17T12:00:00Z"}
+    ]},
+    {"role":"field","name":"QoS","children":[
+      "—"
+    ]},
+    {"role":"field","name":"Usage","children":[
+      {"role":"img","name":"Loading","busy":true}
+    ]},
+    {"role":"field","name":"Owner","children":[
+      {"role":"img","name":"Error","description":"ui/tab.yaml:12:9: no such key"}
+    ]},
+    {"role":"field","name":"Score","children":[
+      "Not available: plugin scorer is disabled"
+    ]},
+    {"role":"field","name":"Phase","children":[
+      {"role":"text","name":"Issuing","description":"updating"}
+    ]},
+    {"role":"field","name":"Status","children":[
+      "a second field of that name"
+    ]},
+    {"role":"field","name":"Image","children":[
+      "registry.example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb@sha256:0f3c",
+      {"role":"button","name":"Copy x"}
+    ]},
+    {"role":"field","name":"Docs","children":[
+      {"role":"link","name":"example.com/docs/pods","description":"https://example.com/docs/pods"}
+    ]},
+    {"role":"field","name":"Bad link","children":[
+      {"role":"text","name":"click me","description":"javascript:alert(1)"}
+    ]}
+  ]},
+  {"role":"region","name":"Update strategy","children":[
+    {"role":"heading","name":"Update strategy","level":3},
+    {"role":"field","name":"Status","children":[
+      "Running",
+      {"role":"button","name":"Copy Running"}
+    ]},
+    {"role":"field","name":"Node","description":"Where the pod runs","children":[
+      {"role":"link","name":"worker-a","description":"Node"},
+      {"role":"button","name":"Copy worker-a"}
+    ]},
+    {"role":"field","name":"Pod IP","children":[
+      {"role":"text","name":"10.0.0.12","description":"IPv4"},
+      {"role":"button","name":"Copy 10.0.0.12"}
+    ]},
+    {"role":"field","name":"Started","children":[
+      {"role":"time","at":"2026-12-17T12:00:00Z"},
+      {"role":"button","name":"Copy 2026-12-17T12:00:00Z"}
+    ]},
+    {"role":"field","name":"QoS","children":[
+      "—"
+    ]},
+    {"role":"field","name":"Image","children":[
+      "registry.example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb@sha256:0f3c",
+      {"role":"button","name":"Copy x"}
+    ]}
+  ]},
+  {"role":"field","name":"Status","children":[
+    "Running",
+    {"role":"button","name":"Copy Running"}
+  ]},
+  {"role":"field","name":"Node","description":"Where the pod runs","children":[
+    {"role":"link","name":"worker-a","description":"Node"},
+    {"role":"button","name":"Copy worker-a"}
+  ]},
+  {"role":"field","name":"Pod IP","children":[
+    {"role":"text","name":"10.0.0.12","description":"IPv4"},
+    {"role":"button","name":"Copy 10.0.0.12"}
+  ]},
+  {"role":"field","name":"Started","children":[
+    {"role":"time","at":"2026-12-17T12:00:00Z"},
+    {"role":"button","name":"Copy 2026-12-17T12:00:00Z"}
+  ]}
+]

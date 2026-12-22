@@ -1,0 +1,258 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "markdown",
+  "blocks": [
+    {
+      "t": "section",
+      "k": "0",
+      "title": "About",
+      "blocks": [
+        {
+          "t": "markdown",
+          "k": "0.0",
+          "truncated": true,
+          "doc": {
+            "blocks": [
+              {
+                "kind": "heading",
+                "level": 4,
+                "inlines": [
+                  {
+                    "kind": "text",
+                    "text": "Certificate expired"
+                  }
+                ]
+              },
+              {
+                "kind": "paragraph",
+                "inlines": [
+                  {
+                    "kind": "text",
+                    "text": "The certificate is "
+                  },
+                  {
+                    "kind": "text",
+                    "text": "no longer",
+                    "strong": true
+                  },
+                  {
+                    "kind": "text",
+                    "text": " valid. "
+                  },
+                  {
+                    "kind": "text",
+                    "text": "Renew it",
+                    "em": true
+                  },
+                  {
+                    "kind": "text",
+                    "text": " with "
+                  },
+                  {
+                    "kind": "code",
+                    "text": "cmctl renew web-tls"
+                  },
+                  {
+                    "kind": "text",
+                    "text": "."
+                  }
+                ]
+              },
+              {
+                "kind": "heading",
+                "level": 6,
+                "inlines": [
+                  {
+                    "kind": "text",
+                    "text": "What to check"
+                  }
+                ]
+              },
+              {
+                "kind": "list",
+                "ordered": true,
+                "items": [
+                  [
+                    {
+                      "kind": "paragraph",
+                      "inlines": [
+                        {
+                          "kind": "text",
+                          "text": "The issuer is ready"
+                        }
+                      ]
+                    }
+                  ],
+                  [
+                    {
+                      "kind": "paragraph",
+                      "inlines": [
+                        {
+                          "kind": "text",
+                          "text": "The DNS name resolves"
+                        }
+                      ]
+                    },
+                    {
+                      "kind": "list",
+                      "ordered": false,
+                      "items": [
+                        [
+                          {
+                            "kind": "paragraph",
+                            "inlines": [
+                              {
+                                "kind": "text",
+                                "text": "shop.example.com"
+                              }
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              },
+              {
+                "kind": "paragraph",
+                "inlines": [
+                  {
+                    "kind": "text",
+                    "text": "See the "
+                  },
+                  {
+                    "kind": "link",
+                    "href": "https://cert-manager.io/docs/",
+                    "safe": true,
+                    "inlines": [
+                      {
+                        "kind": "text",
+                        "text": "documentation"
+                      }
+                    ]
+                  },
+                  {
+                    "kind": "text",
+                    "text": ", "
+                  },
+                  {
+                    "kind": "link",
+                    "href": "https://evil.example.net/login",
+                    "safe": true,
+                    "inlines": [
+                      {
+                        "kind": "text",
+                        "text": "https://bank.example.com"
+                      }
+                    ]
+                  },
+                  {
+                    "kind": "break"
+                  },
+                  {
+                    "kind": "text",
+                    "text": "or "
+                  },
+                  {
+                    "kind": "link",
+                    "href": "javascript:alert(1)",
+                    "safe": false,
+                    "inlines": [
+                      {
+                        "kind": "text",
+                        "text": "this"
+                      }
+                    ]
+                  },
+                  {
+                    "kind": "text",
+                    "text": "."
+                  }
+                ]
+              },
+              {
+                "kind": "paragraph",
+                "inlines": [
+                  {
+                    "kind": "text",
+                    "text": "<img src=x onerror=alert(1)> stays text"
+                  }
+                ]
+              },
+              {
+                "kind": "code",
+                "language": "yaml",
+                "text": "renewBefore: 360h # 15 days\n"
+              },
+              {
+                "kind": "quote",
+                "blocks": [
+                  {
+                    "kind": "paragraph",
+                    "inlines": [
+                      {
+                        "kind": "text",
+                        "text": "Renewal starts by itself."
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "kind": "rule"
+              },
+              {
+                "kind": "table",
+                "header": [
+                  [
+                    {
+                      "kind": "text",
+                      "text": "Severity"
+                    }
+                  ],
+                  [
+                    {
+                      "kind": "text",
+                      "text": "After"
+                    }
+                  ]
+                ],
+                "rows": [
+                  [
+                    [
+                      {
+                        "kind": "text",
+                        "text": "warning"
+                      }
+                    ],
+                    [
+                      {
+                        "kind": "text",
+                        "text": "21 days"
+                      }
+                    ]
+                  ],
+                  [
+                    [
+                      {
+                        "kind": "text",
+                        "text": "critical"
+                      }
+                    ],
+                    [
+                      {
+                        "kind": "text",
+                        "text": "7 days"
+                      }
+                    ]
+                  ]
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

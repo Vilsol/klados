@@ -1,0 +1,6 @@
+[
+  {"role":"field","name":"Value","children":[
+    {"role":"link","name":"GitRepository flux-system"},
+    {"role":"button","name":"Copy flux-system"}
+  ]}
+]

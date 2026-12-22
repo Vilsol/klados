@@ -1,0 +1,20 @@
+[
+  "Last applied Live",
+  {"role":"group","name":"Last applied Live","children":[
+    {"role":"code","children":[
+      "spec:",
+      {"role":"deletion","name":"  interval: 5m"},
+      {"role":"insertion","name":"  dependsOn:"},
+      {"role":"insertion","name":"  - name: infrastructure"},
+      {"role":"insertion","name":"  - name: cert-manager"},
+      {"role":"insertion","name":"    namespace: cert-manager"},
+      {"role":"insertion","name":"  interval: 10m"},
+      "path: ./clusters/prod/apps",
+      {"role":"insertion","name":"  prune: true"},
+      {"role":"insertion","name":"  sourceRef:"},
+      {"role":"insertion","name":"    kind: GitRepository"},
+      {"role":"insertion","name":"    name: flux-system"},
+      {"role":"insertion","name":"  targetNamespace: shop"}
+    ]}
+  ]}
+]
