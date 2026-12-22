@@ -52,21 +52,25 @@ func processCPU(b *testing.B) time.Duration {
 
 // BenchmarkObjectChange changes one pod at the API server and waits until every
 // panel has the model for it. own: each panel is an evaluation of its own over
-// that pod; shared: they are windows of one. The panels are quiet before each
-// change. Reported: the process's CPU for one change, the API server's and
-// the engine's part included (panels=0 is that part alone), and the time from
-// the change to the last panel's model.
+// that pod; shared: they are windows of one; typing: windows of one panel, each
+// with values in its form. The panels are quiet before each change. Reported:
+// the process's CPU for one change, the API server's and the engine's part
+// included (panels=0 is that part alone), and the time from the change to the
+// last panel's model.
 func BenchmarkObjectChange(b *testing.B) {
 	for _, c := range []struct {
 		name   string
 		panels int
-		own    bool
-	}{{"panels=0", 0, false}, {"own/panels=1", 1, true}, {"own/panels=10", 10, true}, {"own/panels=100", 100, true}, {"shared/panels=10", 10, false}, {"shared/panels=100", 100, false}} {
-		b.Run(c.name, func(b *testing.B) { benchObjectChange(b, c.panels, c.own) })
+		kind   string
+	}{
+		{"panels=0", 0, ""}, {"own/panels=1", 1, "own"}, {"own/panels=10", 10, "own"}, {"own/panels=100", 100, "own"},
+		{"shared/panels=10", 10, ""}, {"shared/panels=100", 100, ""}, {"typing/panels=10", 10, "typing"}, {"typing/panels=100", 100, "typing"},
+	} {
+		b.Run(c.name, func(b *testing.B) { benchObjectChange(b, c.panels, c.kind) })
 	}
 }
 
-func benchObjectChange(b *testing.B, panels int, own bool) {
+func benchObjectChange(b *testing.B, panels int, kind string) {
 	api := synthetic.New(synthetic.Config{Count: map[string]int{synthetic.GVRPods: 100, synthetic.GVRNodes: 3}, Namespaces: 1, History: 1024})
 	reg, err := resource.NewRegistry()
 	testza.AssertNoError(b, err)
@@ -117,7 +121,7 @@ func benchObjectChange(b *testing.B, panels int, own bool) {
 	for i := range panels {
 		req := tab("t", ref.Name)
 		req.Target.Namespace = ref.Namespace
-		if own {
+		if kind == "own" {
 			req.Host.Locale = fmt.Sprintf("en-x-%d", i)
 		}
 		var p atomic.Pointer[realtime.Panel]
@@ -138,6 +142,9 @@ func benchObjectChange(b *testing.B, panels int, own bool) {
 		})
 		testza.AssertNoError(b, err)
 		p.Store(&opened)
+		if kind == "typing" {
+			opened.(*handle).SetInput(1, map[string]any{"q": i})
+		}
 	}
 	time.Sleep(200 * time.Millisecond)
 	seen.Store(0)

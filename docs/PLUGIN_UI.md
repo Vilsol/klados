@@ -4699,8 +4699,9 @@ until T13.
 Not there yet:
 
 - **The selected tab.** The evaluator takes `Bindings.Tabs`, but no message
-  carries it, so only the first tab of a `tabs` block has content. It belongs in
-  `PanelHost`, and so in the `ShareKey`.
+  carries it, so only the first tab of a `tabs` block has content. It is what a
+  window adds (`own`), as its input is, or belongs in `PanelHost` and so in the
+  `ShareKey`.
 - `fn` and `metric` sources are `unavailable` and say so (T17, T25).
 - Failures of expressions are logged once each, without the message, which may
   quote the object. The plugin page does not list them with a count (5.7).
@@ -4720,6 +4721,13 @@ average 25 to 48 from other work, three runs of 80 changes.
 | 100 evaluations of the pod | 22 to 23 ms | 23 to 27 ms | 33 to 46 ms |
 | 10 windows of one evaluation | 1.2 ms | 0.9 ms | 1.2 to 1.8 ms |
 | 100 windows of one evaluation | 1.5 ms | 1.0 ms | 1.8 to 2.3 ms |
+
+The same with inputs and evaluations apart, load average 16 to 22, against the
+build before it on the same machine: 1 panel 1.0 ms of CPU and 0.8 ms p50 (1.0
+and 0.8 before), 10 panels 2.7 and 2.0 (2.6 and 2.0), 100 panels 21 and 15 (19 and
+14), 100 windows of one evaluation 1.3 and 0.85 (1.3 and 0.89). Windows of one
+panel that each have input: 10 cost 2.3 ms and 1.5 ms p50, 100 cost 14 ms and 10
+ms. Hidden panels cost nothing.
 
 A Session adds up to its tick of 50 ms; the spike had 2 to 5 ms for one panel.
 
