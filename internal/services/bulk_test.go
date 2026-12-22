@@ -23,6 +23,7 @@ import (
 	dynfake "k8s.io/client-go/dynamic/fake"
 	clienttesting "k8s.io/client-go/testing"
 
+	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/services"
 )
 
@@ -113,9 +114,14 @@ func (s *apiServer) exists(t *testing.T, gvr schema.GroupVersionResource, ns, na
 }
 
 func newBulk(dyn dynamic.Interface, readOnly bool) *services.Bulk {
-	return services.NewBulk(slox.Into(context.Background(), slog.Default()),
-		func(string) (dynamic.Interface, error) { return dyn, nil },
-		func(string) bool { return readOnly })
+	cfg := config.DefaultConfig()
+	cfg.ReadOnly = readOnly
+	return newBulkWith(dyn, cfg)
+}
+
+func newBulkWith(dyn dynamic.Interface, cfg *config.Config) *services.Bulk {
+	ctx := slox.Into(context.Background(), slog.Default())
+	return services.NewBulk(ctx, services.NewAppService(cfg, nil, ctx, nil, nil), func(string) (dynamic.Interface, error) { return dyn, nil })
 }
 
 func statuses(results []services.BulkResult) []string {
@@ -282,17 +288,14 @@ func TestBulk_ReadOnlyTurnedOnMidRunStopsBeforeTheNextItem(t *testing.T) {
 		targets = append(targets, services.BulkTarget{UID: "u" + name, Namespace: "ns", Name: name})
 	}
 	s := newAPIServer(objs...)
-	var readOnly atomic.Bool
+	cfg := config.DefaultConfig()
 	var deletes atomic.Int32
 	s.PrependReactor("delete", "*", func(clienttesting.Action) (bool, runtime.Object, error) {
 		deletes.Add(1)
-		readOnly.Store(true)
+		cfg.Read(func(c *config.Config) { c.ReadOnly = true })
 		return false, nil, nil
 	})
-	bulk := services.NewBulk(slox.Into(context.Background(), slog.Default()),
-		func(string) (dynamic.Interface, error) { return s, nil },
-		func(string) bool { return readOnly.Load() })
-	results, err := bulk.Run(context.Background(), services.BulkDelete, services.BulkRequest{Context: "c", GVR: "core.v1.pods", Targets: targets})
+	results, err := newBulkWith(s, cfg).Run(context.Background(), services.BulkDelete, services.BulkRequest{Context: "c", GVR: "core.v1.pods", Targets: targets})
 	testza.AssertNoError(t, err)
 	done := 0
 	for _, r := range results {

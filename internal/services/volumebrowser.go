@@ -67,16 +67,6 @@ func (s *VolumeBrowserService) For(ctx context.Context) *VolumeBrowserService {
 	return &c
 }
 
-// Serve runs the start of a volume browser through AppService.Serve.
-func (s *VolumeBrowserService) Serve(ctx context.Context, req SpawnRequestDTO, fn func(*VolumeBrowserService, SpawnRequestDTO) (SpawnResult, error)) (SpawnResult, error) {
-	return Ask(ctx, s.appService, cluster.Request{Context: req.ContextName, Write: startingVolumeBrowser}, func(ctx context.Context, id string) (SpawnResult, error) {
-		req.ContextName = id
-		return fn(s.For(ctx), req)
-	})
-}
-
-const startingVolumeBrowser = "starting a volume browser"
-
 func (s *VolumeBrowserService) Shutdown() error {
 	if s.manager == nil {
 		return nil
@@ -190,9 +180,18 @@ func dtoToOverrides(dto *SpawnOverridesDTO) *volumebrowser.SpawnOverrides {
 // ---------------------------------------------------------------------------
 
 func (s *VolumeBrowserService) Spawn(req SpawnRequestDTO) (SpawnResult, error) {
-	if s.readOnly(req.ContextName) {
-		return SpawnResult{}, s.appService.readOnlyError(req.ContextName, startingVolumeBrowser)
-	}
+	return s.start(req, (*VolumeBrowserService).spawn)
+}
+
+// start runs fn, which makes a pod, through AppService.Serve.
+func (s *VolumeBrowserService) start(req SpawnRequestDTO, fn func(*VolumeBrowserService, SpawnRequestDTO) (SpawnResult, error)) (SpawnResult, error) {
+	return Ask(s.ctx, s.appService, cluster.Request{Context: req.ContextName, Write: "starting a volume browser"}, func(ctx context.Context, id string) (SpawnResult, error) {
+		req.ContextName = id
+		return fn(s.For(ctx), req)
+	})
+}
+
+func (s *VolumeBrowserService) spawn(req SpawnRequestDTO) (SpawnResult, error) {
 	resolved := s.cfg.ResolveForCluster(req.ContextName)
 
 	innerReq := volumebrowser.SpawnRequest{
@@ -226,11 +225,6 @@ func (s *VolumeBrowserService) Spawn(req SpawnRequestDTO) (SpawnResult, error) {
 	}, nil
 }
 
-// readOnly is AppService.ReadOnly over the service's config.
-func (s *VolumeBrowserService) readOnly(contextName string) bool {
-	return s.appService.readOnlyIn(s.cfg, contextName)
-}
-
 // Stop deletes klados's own pod, on a read-only cluster too, so it goes to
 // cluster.Manager.Serve without AppService's check.
 func (s *VolumeBrowserService) Stop(id string) error {
@@ -246,13 +240,12 @@ func (s *VolumeBrowserService) Stop(id string) error {
 // Replace stops the pod referenced by id (if any) and spawns a new one.
 // Used when the user changes overrides for an already-attached browser pod.
 func (s *VolumeBrowserService) Replace(id string, req SpawnRequestDTO) (SpawnResult, error) {
-	if s.readOnly(req.ContextName) {
-		return SpawnResult{}, s.appService.readOnlyError(req.ContextName, startingVolumeBrowser)
-	}
-	if err := s.manager.Stop(s.ctx, id); err != nil {
-		return SpawnResult{}, fmt.Errorf("stopping existing pod: %w", err)
-	}
-	return s.Spawn(req)
+	return s.start(req, func(s *VolumeBrowserService, req SpawnRequestDTO) (SpawnResult, error) {
+		if err := s.manager.Stop(s.ctx, id); err != nil {
+			return SpawnResult{}, fmt.Errorf("stopping existing pod: %w", err)
+		}
+		return s.spawn(req)
+	})
 }
 
 func (s *VolumeBrowserService) AttachTab(id, tabID string) error {
@@ -283,7 +276,9 @@ func (s *VolumeBrowserService) ScanOrphans(contextName string) ([]OrphanPodDTO, 
 // CleanupOrphans deletes all pvc-browser pods in the given context that are
 // not owned by the current session.
 func (s *VolumeBrowserService) CleanupOrphans(contextName string) error {
-	return s.manager.CleanupOrphans(s.ctx, contextName)
+	return s.appService.Serve(s.ctx, cluster.Request{Context: contextName, Write: "deleting orphaned volume browser pods"}, func(ctx context.Context, id string) error {
+		return s.manager.CleanupOrphans(ctx, id)
+	})
 }
 
 // OnClusterConnected is an internal hook invoked by ClusterService after a
@@ -342,10 +337,6 @@ func (s *VolumeBrowserService) runOrphanScan(contextName string) ([]OrphanPodDTO
 	if mode == "ignore" {
 		return nil, false, nil
 	}
-	if mode == "auto" && s.readOnly(contextName) {
-		// Never deleted on its own on a read-only cluster: listed instead.
-		mode = "prompt"
-	}
 
 	orphans, err := s.manager.ScanOrphans(s.ctx, contextName)
 	if err != nil {
@@ -358,18 +349,21 @@ func (s *VolumeBrowserService) runOrphanScan(contextName string) ([]OrphanPodDTO
 
 	switch mode {
 	case "auto":
-		if err := s.manager.CleanupOrphans(s.ctx, contextName); err != nil {
+		if err := s.CleanupOrphans(contextName); errors.Is(err, ErrReadOnly) {
+			break // never deleted on a read-only cluster: listed instead
+		} else if err != nil {
 			slox.Warn(s.ctx, "volumebrowser: auto-cleanup failed", "context", contextName, "error", err)
 			return nil, false, err
 		}
 		slox.Info(s.ctx, "volumebrowser: auto-cleaned orphan pods", "context", contextName, "count", len(orphans))
 		return nil, true, nil
 	case "prompt":
-		dtos := make([]OrphanPodDTO, 0, len(orphans))
-		for _, o := range orphans {
-			dtos = append(dtos, orphanToDTO(o))
-		}
-		return dtos, false, nil
+	default:
+		return nil, false, nil
 	}
-	return nil, false, nil
+	dtos := make([]OrphanPodDTO, 0, len(orphans))
+	for _, o := range orphans {
+		dtos = append(dtos, orphanToDTO(o))
+	}
+	return dtos, false, nil
 }

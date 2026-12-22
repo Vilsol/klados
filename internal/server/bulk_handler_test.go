@@ -19,13 +19,16 @@ import (
 	"k8s.io/client-go/dynamic"
 	dynfake "k8s.io/client-go/dynamic/fake"
 
+	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/services"
 )
 
 func bulkMux(t *testing.T, readOnly bool, connErr error, objs ...runtime.Object) (*http.ServeMux, *dynfake.FakeDynamicClient) {
 	t.Helper()
 	dyn := dynfake.NewSimpleDynamicClient(runtime.NewScheme(), objs...)
-	bulk := services.NewBulk(testLogCtx, func(string) (dynamic.Interface, error) { return dyn, connErr }, func(string) bool { return readOnly })
+	cfg := config.DefaultConfig()
+	cfg.ReadOnly = readOnly
+	bulk := services.NewBulk(testLogCtx, services.NewAppService(cfg, nil, testLogCtx, nil, nil), func(string) (dynamic.Interface, error) { return dyn, connErr })
 	mux := http.NewServeMux()
 	mux.Handle("POST /bulk/{op}", NewBulkHandler(bulk, nil))
 	return mux, dyn

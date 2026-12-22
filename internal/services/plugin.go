@@ -585,7 +585,7 @@ func (s *PluginService) startRuntime(p *plugin.LoadedPlugin) *pluginStart {
 		return nil
 	}
 	deps := plugin.HostAPIDeps{
-		K8s:              k8sAPI(s.resourceSvc.Engine()),
+		K8s:              k8sAPI(s.resourceSvc.Engine(), s.appService),
 		LogStreamer:      s.appService.LogStreamer(),
 		ExecManager:      s.appService.ExecManager(),
 		TemplateRegistry: s.resourceSvc.TemplateRegistry(),
@@ -651,18 +651,22 @@ func (s *PluginService) runtimeStarted(p *plugin.LoadedPlugin, res startResult) 
 
 // k8sAPI keeps a missing engine a nil interface, so the host API leaves the
 // k8s methods out instead of calling a nil engine.
-func k8sAPI(e *resource.ResourceEngine) plugin.K8sAPI {
+func k8sAPI(e *resource.ResourceEngine, app *AppService) plugin.K8sAPI {
 	if e == nil {
 		return nil
 	}
-	return pluginEngine{e}
+	return pluginEngine{e, app}
 }
 
 // pluginEngine is the engine for guest calls. A read is refused at once
 // while its cluster is down: a guest runs one call at a time, for every
 // cluster. A write may be a step of a command and waits, within the time the
-// host gives the command.
-type pluginEngine struct{ *resource.ResourceEngine }
+// host gives the command; the host has checked that the cluster is writable,
+// and the gate asks again after the wait.
+type pluginEngine struct {
+	*resource.ResourceEngine
+	app *AppService
+}
 
 func (e pluginEngine) ListRaw(ctx context.Context, contextName, gvr, namespace string) ([]map[string]any, error) {
 	return e.ResourceEngine.ListRaw(cluster.FailFast(ctx), contextName, gvr, namespace)
@@ -670,6 +674,20 @@ func (e pluginEngine) ListRaw(ctx context.Context, contextName, gvr, namespace s
 
 func (e pluginEngine) GetRaw(ctx context.Context, contextName, gvr, namespace, name string) (map[string]any, error) {
 	return e.ResourceEngine.GetRaw(cluster.FailFast(ctx), contextName, gvr, namespace, name)
+}
+
+func (e pluginEngine) Create(ctx context.Context, contextName, gvr, namespace string, obj map[string]any) (map[string]any, error) {
+	created, err := e.ResourceEngine.Create(e.app.writing(ctx, contextName, "k8s.create"), contextName, gvr, namespace, obj)
+	return created, plainRefusal(err)
+}
+
+func (e pluginEngine) Update(ctx context.Context, contextName, gvr, namespace string, obj map[string]any) (map[string]any, error) {
+	updated, err := e.ResourceEngine.Update(e.app.writing(ctx, contextName, "k8s.update"), contextName, gvr, namespace, obj)
+	return updated, plainRefusal(err)
+}
+
+func (e pluginEngine) Delete(ctx context.Context, contextName, gvr, namespace, name string) error {
+	return plainRefusal(e.ResourceEngine.Delete(e.app.writing(ctx, contextName, "k8s.delete"), contextName, gvr, namespace, name))
 }
 
 // failPlugin auto-disables a plugin whose Wasm module cannot run: it keeps

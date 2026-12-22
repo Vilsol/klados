@@ -79,6 +79,7 @@ func TestRealtimeBackendServesViewsAndTopics(t *testing.T) {
 func TestRealtimeFollowsConfig(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	writeKubeconfigs(t, []string{"c"}, "https://c.invalid:6443")
 	cfg, err := config.Load()
 	testza.AssertNoError(t, err)
 	sess := sessiontest.Load(t)
@@ -87,6 +88,7 @@ func TestRealtimeFollowsConfig(t *testing.T) {
 	testza.AssertNoError(t, err)
 	defer deps.Shutdown()
 	proj := deps.Realtime.Projector
+	id := firstID(t, deps.App.ClusterManager(), "c")
 
 	gvr := "core.v1.pods"
 	testza.AssertFalse(t, slices.Contains(proj.Columns(gvr).IDs, "Mine"))
@@ -99,12 +101,12 @@ func TestRealtimeFollowsConfig(t *testing.T) {
 
 	reprojected := make(chan realtime.ObjectKey, 1)
 	cancelReproject := proj.OnReproject(func(contextName, g string, keys []realtime.ObjectKey) {
-		if contextName == "c" && g == "core.v1.nodes" && len(keys) == 1 {
+		if contextName == id && g == "core.v1.nodes" && len(keys) == 1 {
 			reprojected <- keys[0]
 		}
 	})
 	defer cancelReproject()
-	_ = deps.Drain.StartDrain("c", "n1")
+	_ = deps.Drain.StartDrain(id, "n1")
 	select {
 	case key := <-reprojected:
 		testza.AssertEqual(t, "n1", key.Name)

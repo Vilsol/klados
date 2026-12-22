@@ -5,37 +5,30 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connectinprocess"
 	"github.com/MarvinJWendt/testza"
 	"github.com/adrg/xdg"
-	"google.golang.org/protobuf/reflect/protoreflect"
-	"google.golang.org/protobuf/reflect/protoregistry"
 
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
-	"github.com/Vilsol/klados/gen/klados/v1/kladosv1connect"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 )
 
 // Every RPC the server serves is classified: it changes a cluster (refused
 // on a read-only one) or it is safe there. A new RPC fails this test until
-// it is put in one of the two tables; until then the interceptor treats it
-// as a write.
+// it is put in one of the two tables; until then the interceptor serves it as
+// a read, and the gate refuses its writes.
 func TestReadOnly_EveryProcedureIsClassified(t *testing.T) {
 	freshState(t)
 	srv := startServer(t)
 	served := map[string]bool{}
 	for spec := range srv.connectServer().Specs() {
 		served[spec.Procedure] = true
-		_, write := clusterWrites[spec.Procedure]
-		safe := readOnlySafe[spec.Procedure]
-		testza.AssertTrue(t, write != safe, "%s must be in exactly one of clusterWrites and readOnlySafe", spec.Procedure)
-		if write && contextField(spec) == nil {
-			testza.AssertTrue(t, writesCheckedByService[spec.Procedure], "%s writes but has no context field: its service must check, and it must be listed in writesCheckedByService", spec.Procedure)
-		}
+		testza.AssertTrue(t, clusterWrites[spec.Procedure] != readOnlySafe[spec.Procedure], "%s must be in exactly one of clusterWrites and readOnlySafe", spec.Procedure)
 	}
 	testza.AssertTrue(t, len(served) > 150, "every procedure: %d", len(served))
 	for proc := range clusterWrites {
@@ -44,9 +37,6 @@ func TestReadOnly_EveryProcedureIsClassified(t *testing.T) {
 	for proc := range readOnlySafe {
 		testza.AssertTrue(t, served[proc], "%s is classified but not served", proc)
 	}
-	testza.AssertEqual(t, "/klados.v1.NewService/Mutate", writeAction("/klados.v1.NewService/Mutate"), "an unclassified RPC is a write")
-	testza.AssertEqual(t, "", writeAction(kladosv1connect.ResourceServiceGetResourceProcedure))
-	testza.AssertEqual(t, "deleting a resource", writeAction(kladosv1connect.ResourceServiceDeleteResourceProcedure))
 }
 
 func assertReadOnlyRefusal(t *testing.T, err error, action, cluster string) {
@@ -64,9 +54,9 @@ func isPermissionDenied(err error) bool {
 	return ok && cerr.Code() == connect.CodePermissionDenied
 }
 
-// Every RPC that changes a cluster is refused on the server for a read-only
-// cluster, before its handler runs: the context's own setting, never another
-// context's of the same name, and the global one.
+// Every RPC that changes a cluster is refused for a read-only cluster: by the
+// context's own setting, never another context's of the same name, and by the
+// global one.
 func TestReadOnly_EveryClusterWriteIsRefused(t *testing.T) {
 	p := newTwoProds(t)
 	ctx := context.Background()
@@ -79,26 +69,15 @@ func TestReadOnly_EveryClusterWriteIsRefused(t *testing.T) {
 
 	cs := p.srv.connectServer()
 	client := connect.NewClient(connectinprocess.New(cs))
-	call := func(spec connect.Spec, id string) error {
-		md := spec.Schema.(protoreflect.MethodDescriptor)
-		in, err := protoregistry.GlobalTypes.FindMessageByName(md.Input().FullName())
-		testza.AssertNoError(t, err)
-		out, err := protoregistry.GlobalTypes.FindMessageByName(md.Output().FullName())
-		testza.AssertNoError(t, err)
-		req := in.New()
-		req.Set(req.Descriptor().Fields().ByName("context"), protoreflect.ValueOfString(id))
-		return client.CallUnary(ctx, spec, req.Interface(), out.New().Interface())
-	}
-	n := 0
 	for spec := range cs.Specs() {
-		action := clusterWrites[spec.Procedure]
-		if action == "" || contextField(spec) == nil {
-			continue
+		if !clusterWrites[spec.Procedure] || contextField(spec) == nil {
+			continue // a volume browser's context is in its JSON: the next test
 		}
-		n++
-		t.Run(spec.Procedure, func(t *testing.T) { assertReadOnlyRefusal(t, call(spec, p.second), action, "prod · b.yaml") })
+		method := strings.Replace(strings.TrimPrefix(spec.Procedure, "/klados.v1."), "/", ".", 1)
+		t.Run(spec.Procedure, func(t *testing.T) {
+			assertReadOnlyRefusal(t, callAbout(ctx, t, client, spec, p.second), serviceWrites[method].action, "prod · b.yaml")
+		})
 	}
-	testza.AssertEqual(t, len(clusterWrites)-len(writesCheckedByService), n, "every cluster write with a context field")
 
 	ns, name := p.apiB.Namespace(synthetic.GVRPods, 0), p.apiB.Name(synthetic.GVRPods, 0)
 	del := func(id string) error {

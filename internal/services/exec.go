@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 
+	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/exec"
 )
 
@@ -30,14 +31,12 @@ func (s *ExecService) Shutdown() error {
 }
 
 // OpenExecSession opens a shell in a pod, for the terminal and a UI plugin's
-// ctx.exec.open. A read-only cluster refuses it (a shell can change anything
-// the pod can reach), whatever the UI shows; the server's interceptor
-// refuses it first, with the same check.
+// ctx.exec.open. A read-only cluster refuses it: a shell can change anything
+// the pod can reach.
 func (s *ExecService) OpenExecSession(ctxName, ns, podName, container, shell string) (string, error) {
-	if err := s.appService.CheckWritable(ctxName, "opening a shell"); err != nil {
-		return "", err
-	}
-	return s.manager.OpenSession(ctxName, ns, podName, container, shell)
+	return Ask(s.ctx, s.appService, cluster.Request{Context: ctxName, Write: "opening a shell"}, func(_ context.Context, id string) (string, error) {
+		return s.manager.OpenSession(id, ns, podName, container, shell)
+	})
 }
 
 func (s *ExecService) CloseExecSession(sessionID string) {

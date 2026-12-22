@@ -22,10 +22,8 @@ import (
 // and recreated under the same name in the meantime is never touched.
 type Bulk struct {
 	ctx        context.Context
+	app        *AppService
 	dynamicFor func(contextName string) (dynamic.Interface, error)
-	readOnly   func(contextName string) bool
-	// display names a context in a refusal; nil: the context as given.
-	display func(contextName string) string
 }
 
 type BulkOp string
@@ -43,6 +41,9 @@ const (
 	BulkGone     = "gone"
 	BulkError    = "error"
 )
+
+// bulkActions names each operation in a refusal.
+var bulkActions = map[BulkOp]string{BulkDelete: "deleting", BulkLabel: "labelling", BulkAnnotate: "annotating", BulkScale: "scaling"}
 
 const bulkWorkers = 8
 
@@ -78,47 +79,34 @@ type BulkResult struct {
 	Error     string `json:"error,omitempty"`
 }
 
-func NewBulk(ctx context.Context, dynamicFor func(contextName string) (dynamic.Interface, error), readOnly func(contextName string) bool) *Bulk {
-	return &Bulk{ctx: ctx, dynamicFor: dynamicFor, readOnly: readOnly}
+func NewBulk(ctx context.Context, app *AppService, dynamicFor func(contextName string) (dynamic.Interface, error)) *Bulk {
+	return &Bulk{ctx: ctx, app: app, dynamicFor: dynamicFor}
 }
 
-// NewBulkForApp wires Bulk to app's cluster connections and its per-cluster
-// read-only preference.
+// NewBulkForApp wires Bulk to app's cluster connections.
 func NewBulkForApp(app *AppService) *Bulk {
-	b := NewBulk(app.Ctx(), func(contextName string) (dynamic.Interface, error) {
+	return NewBulk(app.Ctx(), app, func(contextName string) (dynamic.Interface, error) {
 		conn, err := app.ClusterManager().GetConnection(contextName)
 		if err != nil {
 			return nil, err
 		}
 		return conn.Dynamic, nil
-	}, app.ReadOnly)
-	b.display = func(contextName string) string { return app.ClusterManager().DisplayName(contextName) }
-	return b
-}
-
-// refusal is the read-only refusal of op on the context: a *ReadOnlyError,
-// which errors.Is ErrReadOnly.
-func (b *Bulk) refusal(op BulkOp, contextName string) error {
-	name := contextName
-	if b.display != nil {
-		name = b.display(contextName)
-	}
-	action := map[BulkOp]string{BulkDelete: "deleting", BulkLabel: "labelling", BulkAnnotate: "annotating", BulkScale: "scaling"}[op]
-	return &ReadOnlyError{Action: action, Cluster: name}
+	})
 }
 
 // Run applies op to every target and returns one result per target, in
 // target order. It errors only when nothing was attempted: ErrReadOnly (a
 // *ReadOnlyError naming the cluster), ErrBulkInvalid, or no connection to
-// the cluster. The read-only setting is read again before every item: once
-// it turns on, the items not yet started are refused (BulkError with the
-// refusal), and the ones already sent are reported as they ended.
+// the cluster. Every item goes through AppService.Serve on its own: once
+// read-only turns on or the cluster goes down, the ones not yet started are
+// refused (BulkError with the refusal), and the ones already sent are
+// reported as they ended.
 func (b *Bulk) Run(ctx context.Context, op BulkOp, req BulkRequest) ([]BulkResult, error) {
 	if err := req.validate(op); err != nil {
 		return nil, err
 	}
-	if b.readOnly(req.Context) {
-		return nil, b.refusal(op, req.Context)
+	if err := b.app.CheckWritable(req.Context, bulkActions[op]); err != nil {
+		return nil, err
 	}
 	gvr, err := resource.ParseGVR(req.GVR)
 	if err != nil {
@@ -129,9 +117,6 @@ func (b *Bulk) Run(ctx context.Context, op BulkOp, req BulkRequest) ([]BulkResul
 		return nil, err
 	}
 	ri := dyn.Resource(gvr)
-	// Every item stands on its own: one that is refused is reported, and the
-	// user can run it again.
-	ctx = cluster.FailFast(ctx)
 
 	results := make([]BulkResult, len(req.Targets))
 	next := make(chan int)
@@ -140,11 +125,9 @@ func (b *Bulk) Run(ctx context.Context, op BulkOp, req BulkRequest) ([]BulkResul
 		wg.Go(func() {
 			for i := range next {
 				t := req.Targets[i]
-				if b.readOnly(req.Context) {
-					results[i] = BulkResult{UID: t.UID, Namespace: t.Namespace, Name: t.Name, Status: BulkError, Error: b.refusal(op, req.Context).Error()}
-					continue
-				}
-				results[i] = bulkResult(t, req.apply(ctx, ri.Namespace(t.Namespace), op, t))
+				results[i] = bulkResult(t, b.app.Serve(ctx, cluster.Request{Context: req.Context, Write: bulkActions[op]}, func(ctx context.Context, _ string) error {
+					return req.apply(ctx, ri.Namespace(t.Namespace), op, t)
+				}))
 			}
 		})
 	}

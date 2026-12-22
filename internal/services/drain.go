@@ -172,6 +172,12 @@ func (s *DrainService) updated(contextName string) {
 }
 
 func (s *DrainService) StartDrain(contextName, nodeName string) error {
+	return s.appService.Serve(s.ctx, cluster.Request{Context: contextName, Write: "draining a node"}, func(_ context.Context, id string) error {
+		return s.start(id, nodeName)
+	})
+}
+
+func (s *DrainService) start(contextName, nodeName string) error {
 	key := sessionKey(contextName, nodeName)
 	s.mu.Lock()
 	prev := s.sessions[key]
@@ -179,7 +185,8 @@ func (s *DrainService) StartDrain(contextName, nodeName string) error {
 		s.mu.Unlock()
 		return fmt.Errorf("drain already active for node %s", nodeName)
 	}
-	ctx, cancel := context.WithCancelCause(cluster.ThroughOutages(s.ctx))
+	// drainGuard asks again for each eviction.
+	ctx, cancel := context.WithCancelCause(cluster.Writing(cluster.ThroughOutages(s.ctx), nil))
 	sess := &DrainSession{contextName: contextName, nodeName: nodeName, cancel: cancel}
 	s.sessions[key] = sess
 	s.ended = slices.DeleteFunc(s.ended, func(e *DrainSession) bool { return e == prev })
@@ -761,23 +768,25 @@ func (w *drainWriter) Write(p []byte) (n int, err error) {
 
 // CordonNode marks the node as unschedulable.
 func (s *DrainService) CordonNode(ctx context.Context, contextName, nodeName string) error {
-	return s.setSchedulable(ctx, contextName, nodeName, false)
+	return s.setSchedulable(ctx, contextName, nodeName, "cordoning a node", false)
 }
 
 // UncordonNode marks the node as schedulable.
 func (s *DrainService) UncordonNode(ctx context.Context, contextName, nodeName string) error {
-	return s.setSchedulable(ctx, contextName, nodeName, true)
+	return s.setSchedulable(ctx, contextName, nodeName, "uncordoning a node", true)
 }
 
-func (s *DrainService) setSchedulable(ctx context.Context, contextName, nodeName string, schedulable bool) error {
-	conn, err := s.appService.ClusterManager().GetConnection(contextName)
-	if err != nil {
-		return err
-	}
-	node, err := conn.Clientset.CoreV1().Nodes().Get(ctx, nodeName, metav1.GetOptions{})
-	if err != nil {
-		return err
-	}
-	helper := &drain.Helper{Ctx: ctx, Client: conn.Clientset, Out: &bytes.Buffer{}, ErrOut: &bytes.Buffer{}}
-	return drain.RunCordonOrUncordon(helper, node, !schedulable)
+func (s *DrainService) setSchedulable(ctx context.Context, contextName, nodeName, action string, schedulable bool) error {
+	return s.appService.Serve(ctx, cluster.Request{Context: contextName, Write: action}, func(ctx context.Context, id string) error {
+		conn, err := s.appService.ClusterManager().GetConnection(id)
+		if err != nil {
+			return err
+		}
+		node, err := conn.Clientset.CoreV1().Nodes().Get(ctx, nodeName, metav1.GetOptions{})
+		if err != nil {
+			return err
+		}
+		helper := &drain.Helper{Ctx: ctx, Client: conn.Clientset, Out: &bytes.Buffer{}, ErrOut: &bytes.Buffer{}}
+		return drain.RunCordonOrUncordon(helper, node, !schedulable)
+	})
 }
