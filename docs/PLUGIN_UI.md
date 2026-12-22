@@ -4687,8 +4687,8 @@ over a synthetic cluster, a Session and a client in process at once:
   limits of its own.
 - **RunAction** asks the manager itself (`services.ActionPanels`, 4.10.5):
   states are known while shown and 30 s after, at most 10,000 and about 64 MiB
-  of replaced ones, counted with params, settings and namespaces; a closed
-  panel keeps no model. Of a Secret's panel that reads plugin output only the newest
+  of replaced ones, counted with params, settings and namespaces; a closed panel
+  keeps no model. Of a Secret's panel that reads plugin output only the newest
   is, while it is open. `Now()` includes changes the panel has not drawn yet.
 
 Beyond the evaluator's part of the plan: `ui.Views` and `Result.Tables` name
