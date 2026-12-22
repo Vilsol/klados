@@ -508,6 +508,9 @@ func failedRead(err error, verb, gvr string) DataResult {
 	return DataResult{State: DataError, Error: err.Error()}
 }
 
+// StripObject is an object read from the API server as a template may see it.
+func StripObject(gvr string, obj map[string]any) map[string]any { return strip(gvr, obj) }
+
 // strip removes from an object read as gvr what the cache never keeps
 // (REALTIME_REDESIGN.md 5.3): an object read another way must not show a
 // template more. What is secret goes by the kind that was asked for: an item

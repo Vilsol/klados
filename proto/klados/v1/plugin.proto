@@ -7,6 +7,11 @@ import "klados/v1/resource.proto";
 // PluginService mirrors internal/services.PluginService.
 service PluginService {
   rpc InvokeCommand(PluginInvokeCommandRequest) returns (EmptyResponse);
+  // RunAction does what the user chose in a plugin's panel, or says why not
+  // (docs/PLUGIN_UI.md, 4.10.5). A refusal is an answer, not an error: an RPC
+  // that fails tells nothing about what happened, and may be sent again with
+  // the same invocation id.
+  rpc RunAction(PluginRunActionRequest) returns (PluginRunActionResponse);
   rpc ReloadPluginManual(PluginNameRequest) returns (EmptyResponse);
   rpc EnablePlugin(PluginNameRequest) returns (EmptyResponse);
   rpc DisablePlugin(PluginNameRequest) returns (EmptyResponse);
@@ -108,4 +113,104 @@ message PluginSettingsResponse {
 message PluginSetSettingsRequest {
   string name = 1;
   string settings_json = 2;
+}
+
+// PluginRunActionRequest names an action of a panel as the window shows it.
+// What it does is evaluated by the server.
+message PluginRunActionRequest {
+  // Made by the client for each click, 16 to 64 letters, digits, - and _; the
+  // same in a retry and in the confirmation. One invocation runs once.
+  string invocation_id = 1;
+  PluginPanelState panel = 2;
+  // The action's key (k) in the model.
+  string action = 3;
+  // For an action of a view table's rows.
+  PluginActionRow row = 4;
+  // reserved for bulk actions
+  reserved 5;
+  reserved "rows";
+  // The form's values, a JSON object; empty leaves those the panel has.
+  bytes input_json = 6;
+  // The user agreed to the confirmation the first answer asked for, and typed
+  // this to do so.
+  bool confirmed = 7;
+  string typed = 8;
+}
+
+// PluginPanelState is one state of a panel: what OpenPanel asked for, and the
+// revision and target_uid of the PanelState shown.
+message PluginPanelState {
+  string plugin_name = 1;
+  string slot = 2;
+  string template_id = 3;
+  // Context id.
+  string context = 4;
+  uint64 revision = 5;
+  string target_uid = 6;
+}
+
+message PluginActionRow {
+  string namespace = 1;
+  string name = 2;
+  string uid = 3;
+}
+
+message PluginRunActionResponse {
+  enum Status {
+    STATUS_UNSPECIFIED = 0;
+    STATUS_OK = 1;
+    // Started; nothing will tell how it ended.
+    STATUS_SENT = 2;
+    // Nothing happened yet: ask the user what confirmation_json says, then send
+    // the request again with confirmed.
+    STATUS_CONFIRM = 3;
+    // Nothing happened.
+    STATUS_REFUSED = 4;
+    // The cluster or the plugin refused it.
+    STATUS_ERROR = 5;
+    // The answer was lost: it may still take effect.
+    STATUS_UNCERTAIN = 6;
+  }
+  enum Refusal {
+    REFUSAL_UNSPECIFIED = 0;
+    REFUSAL_INVALID = 1;
+    // Not installed, disabled or not running.
+    REFUSAL_PLUGIN = 2;
+    // The plugin was loaded anew.
+    REFUSAL_RELOADED = 3;
+    REFUSAL_TEMPLATE = 4;
+    // The state shown is not known any more.
+    REFUSAL_REVISION = 5;
+    // The action is not offered any more.
+    REFUSAL_GONE = 6;
+    REFUSAL_AMBIGUOUS = 7;
+    REFUSAL_CONTEXT = 8;
+    REFUSAL_UNAVAILABLE = 9;
+    REFUSAL_READ_ONLY = 10;
+    // The plugin did not declare the verb, or the cluster forbids it.
+    REFUSAL_PERMISSION = 11;
+    // The object is gone, or another has its name.
+    REFUSAL_OBJECT = 12;
+    REFUSAL_DISABLED = 13;
+    // It would do something else than was shown or confirmed.
+    REFUSAL_CHANGED = 14;
+    // What was typed does not match; the question stands.
+    REFUSAL_TYPED = 15;
+    REFUSAL_UNSUPPORTED = 16;
+    // The same action was started just before.
+    REFUSAL_BUSY = 17;
+  }
+  Status status = 1;
+  Refusal refusal = 2;
+  // For the user, unless the status is OK, SENT or CONFIRM.
+  string message = 3;
+  // {plugin, cluster, target?, label, title, body?, confirmLabel?,
+  // typeToConfirm?, danger?}: plugin, cluster and target are the host's words.
+  bytes confirmation_json = 4;
+  // {kind, ref?, in?, navigate?, text?, url?}: what the frontend does now, with
+  // the fields the model's Action has for it.
+  bytes perform_json = 5;
+  // {toast?, refresh?, then?, close?, stay?}: what follows. The server has
+  // refreshed the data sources; then is a perform.
+  bytes success_json = 6;
 }

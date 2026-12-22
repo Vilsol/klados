@@ -300,13 +300,16 @@ func (a *agreeable) run(t *testing.T, procedure string) ([]clusterCall, error) {
 // is run against an API that agrees to everything, and each call it makes is
 // looked at.
 func TestWrites_EveryCallCarriesTheRequestsContext(t *testing.T) {
-	outlivesItsRPC := map[string]string{
+	notHere := map[string]string{
+		// T16, which gives it writes, must check their context in
+		// internal/services.
+		kladosv1connect.PluginServiceRunActionProcedure:     "it needs a panel, and writes nothing by itself yet",
 		kladosv1connect.DrainServiceStartDrainProcedure:     "the drain is an operation of its own (cluster.ThroughOutages)",
 		kladosv1connect.ExecServiceOpenExecSessionProcedure: "the shell opens with its WebSocket",
 	}
 	a := newAgreeable(t)
 	for _, procedure := range slices.Sorted(maps.Keys(clusterWrites)) {
-		if outlivesItsRPC[procedure] != "" {
+		if notHere[procedure] != "" {
 			continue
 		}
 		t.Run(procedure, func(t *testing.T) {

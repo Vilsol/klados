@@ -155,8 +155,9 @@ type eventPayload struct {
 	// so Data need not be read for it.
 	Context string
 	// Command is the cluster of the command that started the watch, if one
-	// did.
-	Command string
+	// did; ReadOnly, that the command may change nothing.
+	Command  string
+	ReadOnly bool
 }
 
 type syncCall struct {
@@ -358,6 +359,12 @@ func (r *WasmRuntime) CallEnrich(gvr string, objJSON []byte) ([]byte, error) {
 // for it; failures are logged and may open the breaker. contextRef is the
 // id of the cluster it acts on; the plugin gets the id and its name.
 func (r *WasmRuntime) Command(contextRef, id string) error {
+	return r.RunCommand(contextRef, id, true)
+}
+
+// RunCommand is Command. Unless it mutates, every write of the command, and of
+// the watches it starts, is refused on any cluster.
+func (r *WasmRuntime) RunCommand(contextRef, id string, mutates bool) error {
 	if r.command == nil {
 		return fmt.Errorf("plugin %s does not export plugin_command", r.name)
 	}
@@ -369,8 +376,8 @@ func (r *WasmRuntime) Command(contextRef, id string) error {
 		defer cancel()
 		err := r.do(ctx, func() error {
 			payload, _ := json.Marshal(map[string]string{"id": id, "context": contextRef, "contextName": r.hapi.contextName(contextRef)})
-			r.hapi.setCommand(contextRef)
-			defer r.hapi.setCommand("")
+			r.hapi.setCommand(contextRef, !mutates)
+			defer r.hapi.setCommand("", false)
 			_, err := r.invoke(r.limits.CommandTimeout, "plugin_command", r.command, payload, false)
 			return err
 		})
