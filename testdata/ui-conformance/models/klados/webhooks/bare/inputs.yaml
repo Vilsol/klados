@@ -1,0 +1,3 @@
+object: klados/webhookconfiguration.json
+patch:
+  webhooks: [{}, {name: no-config.example.com, clientConfig: {service: {namespace: guard, name: guard-webhook}}, failurePolicy: Maybe, timeoutSeconds: 0, rules: [{}]}]

@@ -1,0 +1,15 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "webhooks",
+  "label": "Webhooks",
+  "blocks": [
+    {
+      "t": "repeat",
+      "k": "0",
+      "total": 0,
+      "items": [],
+      "empty": "No webhooks defined."
+    }
+  ]
+}
