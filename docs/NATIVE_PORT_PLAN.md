@@ -461,10 +461,13 @@ What this means for each piece:
   [code `internal/server/hub.go`]. `Hub.On` does not coalesce (only the
   streams to browsers do), and its handlers run on the emitting goroutine,
   some under a lock, so they may only pass the news on (found in N1.1).
-- **Plugin panels.** The panel manager (plugin UI T11) must offer an
-  in-process subscription next to its Session adapter. This is cheap if
-  written that way now and expensive later, so it is a request to the plugin
-  UI plan (risk 3).
+- **Plugin panels.** As built in plugin UI T11: `panel.NewLocal(ctx,
+  deps.Panels, post)` (`internal/plugin/ui/panel/local.go`) opens panels for
+  a window in process, through the gate and over the evaluations that the
+  Session uses, by the rules of `internal/ui/backend`: `Open(ctx, req, fn)`
+  on the UI goroutine, `fn` with every newest `PanelState` until `ctx` ends,
+  `SetHost` for namespaces, locale and visibility. `inproc` only has to hold
+  one `Local`. The client boots without plugins (`NoPlugins`) until stage 4.
 - **Logs and exec.** The spikes fed the widgets through an in-memory `Conn`
   shim over the WebSocket frames. Production adds an in-process API to
   `internal/exec` and `internal/logs` (`Open(ctx, …) (io.ReadWriteCloser,

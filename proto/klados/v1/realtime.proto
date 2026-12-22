@@ -839,8 +839,10 @@ message PanelState {
   // Human-readable, for ERROR and STALE: what failed or what is outdated.
   string message = 4;
   // The resolved view model, a JSON document of schemas/ui-model.v1.json
-  // (PanelModel). Empty only before the first model: LOADING, or ERROR when
-  // the template could not be evaluated at all. Renderers draw it as data:
+  // (PanelModel). Empty before the first model: LOADING, or ERROR when the
+  // template could not be evaluated at all. LIVE without a model: the
+  // template's when is false, so there is nothing to show (no tab, no field).
+  // Renderers draw it as data:
   // no field of it is markup or code.
   bytes model_json = 5;
   // 6 is kept for input_rev, the UpdatePanelInput revision the model was

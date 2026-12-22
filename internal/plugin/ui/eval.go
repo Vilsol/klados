@@ -157,6 +157,17 @@ type Result struct {
 	Diagnostics []Diagnostic
 	// Cost is what the evaluation cost, in cost units (celenv.Usage.Total).
 	Cost uint64
+	// Tables are the view tables, by their model key.
+	Tables map[string]ViewTable
+}
+
+// ViewTable is what the panel manager must know of a view table.
+type ViewTable struct {
+	// Query selects its rows, as ViewRequest.Query.
+	Query map[string]any
+	// Total: its title or footer reads total, so how many rows it has belongs
+	// in Bindings.Tables, and changes the model.
+	Total bool
 }
 
 // Diagnostic is one failed expression.
@@ -217,6 +228,7 @@ type ev struct {
 	noticeSeen   map[string]bool
 	truncated    bool
 
+	tables   map[string]ViewTable
 	diags    []Diagnostic
 	diagSeen map[string]bool
 	printer  *message.Printer
@@ -254,7 +266,7 @@ func evaluate(ctx context.Context, t *Template, in *Bindings, dialog string) (ou
 		}
 	}()
 	res := ev.template(dialog)
-	res.Diagnostics, res.Cost = ev.diags, ev.cost
+	res.Diagnostics, res.Cost, res.Tables = ev.diags, ev.cost, ev.tables
 	if ev.stopMsg != "" {
 		return &Result{Status: StatusError, TooExpensive: true, Message: fmt.Sprintf("%s (plugin %s)", capitalize(ev.stopMsg), in.Host.Plugin), Diagnostics: ev.diags, Cost: ev.cost}
 	}

@@ -1,0 +1,390 @@
+package panel
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"testing/synctest"
+
+	"github.com/MarvinJWendt/testza"
+
+	"github.com/Vilsol/klados/internal/plugin"
+	"github.com/Vilsol/klados/internal/plugin/types"
+	"github.com/Vilsol/klados/internal/plugin/ui"
+	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/realtime/realtimetest"
+	"github.com/Vilsol/klados/internal/testenv"
+)
+
+func TestMain(m *testing.M) { testenv.Main(m) }
+
+// subs are the callbacks of one fake publisher.
+type subs struct {
+	mu   sync.Mutex
+	next int
+	fns  map[int]func()
+}
+
+func (s *subs) add(fn func()) func() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fns == nil {
+		s.fns = map[int]func(){}
+	}
+	id := s.next
+	s.next++
+	s.fns[id] = fn
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		delete(s.fns, id)
+	}
+}
+
+func (s *subs) tell() {
+	s.mu.Lock()
+	fns := make([]func(), 0, len(s.fns))
+	for _, fn := range s.fns {
+		fns = append(fns, fn)
+	}
+	s.mu.Unlock()
+	for _, fn := range fns {
+		fn()
+	}
+}
+
+func (s *subs) count() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.fns)
+}
+
+// world is everything a manager reads, scripted, with every hold on it counted.
+type world struct {
+	t testing.TB
+	m *Manager
+
+	mu       sync.Mutex
+	plugins  map[string]Plugin
+	settings map[string]any
+	warnings []string
+	facts    Facts
+	kinds    ui.Kinds
+	panicOn  string // Facts of this context panics
+	objects  map[realtime.ObjectRef]*fakeObject
+	watched  int // object watches opened, ever
+	outputs  map[plugin.OutputRef]plugin.Output
+
+	settingsSubs, factsSubs subs
+	outputSubs              map[plugin.OutputRef]*subs
+	views                   *realtimetest.Views
+}
+
+type fakeObject struct {
+	subs
+	holds int
+	rec   *realtime.Record
+	st    realtime.Status
+}
+
+func newWorld(t testing.TB) *world {
+	w := &world{
+		t: t, plugins: map[string]Plugin{}, facts: Facts{Name: "prod", Version: "v1.31.2"},
+		objects: map[realtime.ObjectRef]*fakeObject{}, outputs: map[plugin.OutputRef]plugin.Output{},
+		outputSubs: map[plugin.OutputRef]*subs{}, views: realtimetest.NewViews(),
+	}
+	w.m = New(context.Background(), Config{Plugins: w, Clusters: w, Outputs: w, Objects: fakeObjects{w}, Views: w.views})
+	return w
+}
+
+func (w *world) locked(fn func()) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	fn()
+}
+
+func (w *world) Plugin(name string) (Plugin, bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	p, ok := w.plugins[name]
+	return p, ok
+}
+
+func (w *world) Settings(string) map[string]any {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.settings
+}
+
+func (w *world) WatchSettings(_ string, fn func()) func() { return w.settingsSubs.add(fn) }
+
+func (w *world) Warn(name, text string) {
+	w.locked(func() { w.warnings = append(w.warnings, name+": "+text) })
+}
+
+func (w *world) Facts(id string) Facts {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.panicOn != "" && id == w.panicOn {
+		panic("secret-value")
+	}
+	return w.facts
+}
+
+func (w *world) Kinds(string) ui.Kinds {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.kinds
+}
+
+func (w *world) Watch(_ string, fn func()) func() { return w.factsSubs.add(fn) }
+
+func (w *world) setFacts(fn func(f *Facts)) {
+	w.locked(func() { fn(&w.facts) })
+	w.factsSubs.tell()
+}
+
+func (w *world) Output(ref plugin.OutputRef) plugin.Output {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.outputs[ref]
+}
+
+func (w *world) outputSub(ref plugin.OutputRef) *subs {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.outputSubs[ref] == nil {
+		w.outputSubs[ref] = &subs{}
+	}
+	return w.outputSubs[ref]
+}
+
+func (w *world) WatchOutput(ref plugin.OutputRef, fn func()) func() { return w.outputSub(ref).add(fn) }
+
+func outputRef(uid string) plugin.OutputRef {
+	return plugin.OutputRef{ObjectID: plugin.ObjectID{Context: "k1", GVR: "core.v1.pods", UID: uid}, Plugin: "test-plugin"}
+}
+
+func (w *world) setOutput(uid string, o plugin.Output) {
+	w.locked(func() { w.outputs[outputRef(uid)] = o })
+	w.outputSub(outputRef(uid)).tell()
+}
+
+func (w *world) object(ref realtime.ObjectRef) *fakeObject {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	o := w.objects[ref]
+	if o == nil {
+		o = &fakeObject{st: realtime.Status{State: realtime.StateSyncing}}
+		w.objects[ref] = o
+	}
+	return o
+}
+
+// fakeObjects is the world's realtime.Objects (its own Watch is that of
+// Clusters).
+type fakeObjects struct{ *world }
+
+type fakeWatch struct {
+	w *world
+	o *fakeObject
+}
+
+func (f fakeWatch) Current() (*realtime.Record, realtime.Status) {
+	f.w.mu.Lock()
+	defer f.w.mu.Unlock()
+	return f.o.rec, f.o.st
+}
+
+func (f fakeWatch) Subscribe(fn func()) func() { return f.o.add(fn) }
+
+func (f fakeObjects) Watch(_ context.Context, ref realtime.ObjectRef, _ realtime.Fidelity, cells []string) (realtime.ObjectWatch, func(), error) {
+	testza.AssertEqual(f.t, 0, len(cells), "a panel requires no cells")
+	o := f.object(ref)
+	f.locked(func() { o.holds++; f.watched++ })
+	return fakeWatch{f.world, o}, sync.OnceFunc(func() { f.locked(func() { o.holds-- }) }), nil
+}
+
+func pod(name string) realtime.ObjectRef {
+	return realtime.ObjectRef{Context: "k1", GVR: "core.v1.pods", Namespace: "shop", Name: name}
+}
+
+// put stores an object; fields are its top-level fields beside metadata.
+func (w *world) put(ref realtime.ObjectRef, uid string, fields map[string]any) {
+	obj := map[string]any{"metadata": map[string]any{"name": ref.Name, "namespace": ref.Namespace, "uid": uid}}
+	maps.Copy(obj, fields)
+	raw, err := json.Marshal(obj)
+	testza.AssertNoError(w.t, err)
+	w.set(ref, &realtime.Record{UID: uid, Namespace: ref.Namespace, Name: ref.Name, Version: realtime.NextVersion(), Object: raw}, realtime.StateLive, "")
+}
+
+func (w *world) set(ref realtime.ObjectRef, rec *realtime.Record, state realtime.SourceState, msg string) {
+	o := w.object(ref)
+	w.locked(func() { o.rec, o.st = rec, realtime.Status{State: state, Message: msg} })
+	o.tell()
+}
+
+func phase(p string) map[string]any { return map[string]any{"status": map[string]any{"phase": p}} }
+
+const manifestJSON = `{"schemaVersion": 1, "name": "test-plugin", "version": "1.2.3", "displayName": "Test", "minHostVersion": "0.1.0",
+	"permissions": {"resources": [
+		{"group": "", "version": "v1", "resource": "secrets", "verbs": ["get"]},
+		{"group": "apps", "version": "v1", "resource": "deployments", "verbs": ["get", "list", "watch"]}]},
+	"extensions": {"ui": ["ui/"], "enrichers": {"wasm": "plugin.wasm", "gvrs": ["core.v1.pods"]}, "data": [{"name": "stats"}]}}`
+
+// install gives the world a plugin with templates, by id: detail tabs of pods
+// unless the text says its slot.
+func (w *world) install(name string, templates map[string]string) {
+	w.t.Helper()
+	var m types.ManifestV1Json
+	testza.AssertNoError(w.t, json.Unmarshal([]byte(manifestJSON), &m))
+	dir := w.t.TempDir()
+	testza.AssertNoError(w.t, os.MkdirAll(filepath.Join(dir, "ui"), 0o750))
+	for id, body := range templates {
+		head := "schema: ui/1.0\nid: " + id + "\n"
+		if !strings.Contains(body, "slot:") {
+			head += "slot: detailTab\ngvr: core.v1.pods\n"
+		}
+		testza.AssertNoError(w.t, os.WriteFile(filepath.Join(dir, "ui", id+".yaml"), []byte(head+body), 0o600))
+	}
+	set := ui.Load(ui.Input{Dir: dir, Manifest: &m, OwnKey: plugin.PluginKey(m.Name)})
+	testza.AssertEqual(w.t, 0, set.Errors(), ui.Format(set.Problems))
+	w.locked(func() {
+		w.plugins[name] = Plugin{Version: "1.2.3", UI: set, Allows: ui.ManifestPermissions(&m), Enriches: func(gvr string) bool { return gvr == "core.v1.pods" }}
+	})
+}
+
+// tab is a request for template id over the pod name.
+func tab(id, name string) realtime.PanelRequest {
+	return realtime.PanelRequest{
+		Plugin: "test-plugin", Slot: "detailTab", TemplateID: id, Context: "k1", PluginLoad: 1,
+		Target: &realtime.PanelTarget{GVR: "core.v1.pods", Namespace: "shop", Name: name},
+		Caps:   realtime.RendererCaps{Model: "model/1.0"}, Host: realtime.PanelHost{Locale: "en"},
+	}
+}
+
+// window is one consumer's panel, and every state it read when it was told of
+// a change.
+type window struct {
+	realtime.Panel
+	t      testing.TB
+	mu     sync.Mutex
+	states []realtime.PanelState
+}
+
+func (w *world) open(req realtime.PanelRequest) *window {
+	w.t.Helper()
+	win := &window{t: w.t}
+	ready := make(chan struct{})
+	p, err := w.m.Open(context.Background(), req, func() {
+		<-ready
+		st := win.Current()
+		win.mu.Lock()
+		defer win.mu.Unlock()
+		win.states = append(win.states, st)
+	})
+	testza.AssertNoError(w.t, err)
+	win.Panel = p
+	close(ready)
+	return win
+}
+
+// take returns the states since the last call.
+func (win *window) take() []realtime.PanelState {
+	win.mu.Lock()
+	defer win.mu.Unlock()
+	s := win.states
+	win.states = nil
+	return s
+}
+
+// texts are the texts and titles of the blocks of a model.
+func texts(t testing.TB, model []byte) string {
+	t.Helper()
+	if model == nil {
+		return "(none)"
+	}
+	var m struct {
+		Blocks []struct{ Text, State, Title string }
+	}
+	testza.AssertNoError(t, json.Unmarshal(model, &m))
+	parts := make([]string, len(m.Blocks))
+	for i, b := range m.Blocks {
+		parts[i] = b.Text + b.Title
+		if b.State != "" {
+			parts[i] = strings.TrimSpace(parts[i] + " (" + b.State + ")")
+		}
+	}
+	return strings.Join(parts, " | ")
+}
+
+var statusNames = map[realtime.PanelStatus]string{
+	realtime.PanelLoading: "loading", realtime.PanelLive: "live", realtime.PanelStale: "stale", realtime.PanelError: "error",
+}
+
+func describe(t testing.TB, st realtime.PanelState) string {
+	t.Helper()
+	if st.Ended != nil {
+		return "ended: " + st.Ended.Error()
+	}
+	s := statusNames[st.Status] + ": " + texts(t, st.Model)
+	if st.Message != "" {
+		s += fmt.Sprintf(" [%s]", st.Message)
+	}
+	return s
+}
+
+// expect waits until everything has come to rest, and compares what the window
+// shows.
+func (win *window) expect(want string) {
+	win.t.Helper()
+	synctest.Wait()
+	testza.AssertEqual(win.t, want, describe(win.t, win.Current()))
+}
+
+// evaluations runs fn and returns how many evaluations came of it.
+func (w *world) evaluations(fn func()) int {
+	synctest.Wait()
+	before := w.m.evaluations.Load()
+	fn()
+	synctest.Wait()
+	return int(w.m.evaluations.Load() - before)
+}
+
+// held is every hold on the world and in the manager that is left.
+func (w *world) held() string {
+	synctest.Wait()
+	var out []string
+	add := func(what string, n int) {
+		if n != 0 {
+			out = append(out, fmt.Sprintf("%d %s", n, what))
+		}
+	}
+	add("fact watches", w.factsSubs.count())
+	add("settings watches", w.settingsSubs.count())
+	for ref, s := range w.outputSubs {
+		add("output watches of "+ref.UID, s.count())
+	}
+	for ref, o := range w.objects {
+		w.mu.Lock()
+		holds := o.holds
+		w.mu.Unlock()
+		add("holds of "+ref.Name, holds)
+		add("subscriptions of "+ref.Name, o.count())
+	}
+	add("views", w.views.Acquired("apps.v1.deployments"))
+	add("view subscriptions", w.views.View("apps.v1.deployments").Subscribers())
+	w.m.sources.mu.Lock()
+	add("sources", len(w.m.sources.held))
+	w.m.sources.mu.Unlock()
+	w.m.mu.Lock()
+	add("evaluations", len(w.m.evals))
+	w.m.mu.Unlock()
+	return strings.Join(out, ", ")
+}

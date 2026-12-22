@@ -320,6 +320,19 @@ func (r *Registry) UI(name string) *ui.Set {
 	return nil
 }
 
+// Active returns an active plugin's manifest and templates, of one load. Both
+// are shared: never modify them.
+func (r *Registry) Active(name string) (m *types.ManifestV1Json, set *ui.Set, ok bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, p := range r.plugins {
+		if p.Manifest != nil && p.Manifest.Name == name && p.Status == StatusActive {
+			return p.Manifest, p.UI, true
+		}
+	}
+	return nil, nil, false
+}
+
 // RegisterFailed lists a plugin that could not load (see Failed), so the
 // plugin page shows it with its error. It contributes nothing.
 func (r *Registry) RegisterFailed(p *LoadedPlugin) error {

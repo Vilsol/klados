@@ -20,6 +20,8 @@ import (
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/plugin"
+	"github.com/Vilsol/klados/internal/plugin/types"
+	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/resource"
 )
@@ -577,6 +579,12 @@ func (s *PluginService) startRuntime(p *plugin.LoadedPlugin) *pluginStart {
 			slox.Warn(s.ctx, "plugin storage init failed", "plugin", name, "error", err)
 		} else {
 			stor = st
+			// The user's change, and the plugin's own.
+			st.OnSet(func(key string) {
+				if key == "settings" {
+					s.appService.Emit("plugin:settings", map[string]string{"name": name})
+				}
+			})
 			s.mu.Lock()
 			s.storages[name] = st
 			s.mu.Unlock()
@@ -1125,6 +1133,22 @@ func (s *PluginService) ListPlugins() []plugin.PluginInfo {
 		return nil
 	}
 	return s.registry.GetPlugins()
+}
+
+// ActivePlugin is the manifest and the templates of an active plugin, for the
+// panel manager.
+func (s *PluginService) ActivePlugin(name string) (*types.ManifestV1Json, *ui.Set, bool) {
+	if s.registry == nil {
+		return nil, nil, false
+	}
+	return s.registry.Active(name)
+}
+
+// WarnPlugin shows text on the plugin's page until it is loaded anew.
+func (s *PluginService) WarnPlugin(name, text string) {
+	if s.registry != nil {
+		s.registry.AddConflictWarning(name, text)
+	}
 }
 
 func (s *PluginService) GetPluginDescriptors() []*resource.Descriptor {
