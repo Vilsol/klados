@@ -1,0 +1,522 @@
+// Package tmpl draws the panels that UI templates evaluate to
+// (docs/PLUGIN_UI.md), the native half of frontend/src/lib/plugins/ui.
+//
+//	p := tmpl.New(ctx, tmpl.Options{ID: "panel", Plugin: "cert-manager-ui", Memory: session.Memory(scope), Handlers: …})
+//	p.Set(w, model)       // for every PanelState.Model, on the UI goroutine
+//	…
+//	p.Width = 640         // the room there will be
+//	p.View(w)             // in the view function: as high as it has to be
+//	p.Close()
+//
+// A model is data from a plugin: its texts are only ever text, its sizes are
+// bounded, only http and https are links, and whatever still makes the drawing
+// panic costs the panel one block.
+//
+// Blocks that another file or package draws register themselves:
+//
+//	func init() { tmpl.Register("table", drawTable) }
+//
+//	func drawTable(at tmpl.Place, b *panelview.Block) gui.View {
+//		t := b.V.(*model.BlockTable)
+//		…
+//	}
+//
+// The states pending, error and unavailable are drawn before a block gets that
+// far. Place has what a block may know: the window, the colours, how wide it
+// may be, IDs and the parts that blocks share (Value, Blocks, Text, Press).
+// Nothing a block keeps belongs in it: what the user chose is in Memory, and
+// focus and scroll positions follow the IDs.
+package tmpl
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"runtime/debug"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/Vilsol/slox"
+	"github.com/go-gui-org/go-gui/gui"
+
+	"github.com/Vilsol/klados/internal/native/look"
+	"github.com/Vilsol/klados/internal/plugin/ui/model"
+	"github.com/Vilsol/klados/internal/ui/panelview"
+)
+
+// Handlers is what a panel's elements ask of whoever draws it. An element that
+// needs a missing one is drawn as text.
+type Handlers struct {
+	// Open follows a reference to an object, External a web address.
+	Open     func(*gui.Window, *model.Ref)
+	External func(w *gui.Window, url string)
+	Copy     func(w *gui.Window, text string)
+	// Filter shows the list of a kind with a label.
+	Filter func(w *gui.Window, gvr, key, value string)
+	// Action runs the onClick of a value, a card or a tile.
+	Action func(*gui.Window, *model.Action)
+	// SelectTab says that the user chose a tab the model has no blocks for: the
+	// host evaluates only the chosen one.
+	SelectTab func(k, id string)
+	// Reveal reads a value of a Secret, in base64, and gives it to done on the
+	// UI goroutine.
+	Reveal func(secret *model.ValueSecret, done func(b64 string, err error))
+	// Asset is the file of an image of the plugin ("/plugins/x/assets/a.png"),
+	// "" if there is none.
+	Asset func(src string) (file string)
+}
+
+// Options of a Panel.
+type Options struct {
+	// ID is unique in the window, and the start of the IDs in the panel.
+	ID string
+	// Plugin is named where one of its blocks fails.
+	Plugin   string
+	Handlers Handlers
+	// Memory is where the user's choices are kept; the zero one keeps them for
+	// as long as the panel.
+	Memory panelview.Memory
+	// Level is that of the first heading, 3 if not set.
+	Level int
+	// Now is the clock, time.Now if nil.
+	Now func() time.Time
+}
+
+// Panel is one drawn panel. It belongs to the UI goroutine.
+type Panel struct {
+	// Width is the room there will be, 0 for as much as there was last time.
+	Width float32
+
+	ctx   context.Context
+	opt   Options
+	model *panelview.Model
+
+	width   float32 // as laid out last
+	used    map[string]int
+	memo    map[memoKey]*memoized
+	frame   uint64
+	secrets map[string]*secret
+	asked   map[string]string // the tab that was asked for, by block
+	tip     tip
+
+	// Made counts what was worked out and not only drawn again, for tests.
+	Made int
+
+	wake   time.Time // when a text of the last frame is no longer right
+	timer  *time.Timer
+	timeAt time.Time
+	closed bool
+	now    time.Time // of this frame
+}
+
+// New is a panel that shows nothing until Set.
+func New(ctx context.Context, opt Options) *Panel {
+	if opt.Level == 0 {
+		opt.Level = 3
+	}
+	if opt.Now == nil {
+		opt.Now = time.Now
+	}
+	if opt.Memory == (panelview.Memory{}) {
+		opt.Memory = panelview.NewSession().Memory(panelview.Scope{})
+	}
+	return &Panel{
+		ctx: ctx, opt: opt, used: map[string]int{}, memo: map[memoKey]*memoized{},
+		secrets: map[string]*secret{}, asked: map[string]string{},
+	}
+}
+
+// Set shows a model, the JSON that the host evaluated. What it has in common
+// with the last one stays as it is. A model that cannot be read is an error,
+// and the last one goes on.
+func (p *Panel) Set(w *gui.Window, data []byte) error {
+	m, err := panelview.Decode(data)
+	if err != nil {
+		return err
+	}
+	if m = panelview.Share(p.model, m); m != p.model {
+		p.model = m
+		w.InvalidateLayout()
+	}
+	return nil
+}
+
+// Close ends the panel's timers, and forgets the Secrets it shows.
+func (p *Panel) Close() {
+	p.closed = true
+	clear(p.secrets)
+	if p.timer != nil {
+		p.timer.Stop()
+	}
+}
+
+// View is the panel, as high as it has to be.
+func (p *Panel) View(w *gui.Window) gui.View {
+	p.now, p.wake = p.opt.Now(), time.Time{}
+	clear(p.used)
+	width := p.Width
+	if width == 0 {
+		width = p.width
+	}
+	at := Place{Window: w, Colors: look.Current(), Width: width, Level: p.opt.Level, Top: true, Panel: p}
+	p.frame++
+	p.tip.start(w)
+	content := at.panel()
+	p.forget()
+	p.setTimer(w)
+	return contained{p, gui.Column(gui.ContainerCfg{
+		Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(16), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Content: content,
+		AmendLayout: func(ctx gui.EventCtx) {
+			if width := ctx.Layout.Shape.Width; width != p.width {
+				if p.width = width; p.Width == 0 {
+					w.QueueCommand(func(w *gui.Window) { w.InvalidateLayout() })
+				}
+			}
+		},
+	})}
+}
+
+// panel is all of the model.
+func (at Place) panel() (out []gui.View) {
+	p := at.Panel
+	if p.model == nil || at.Width <= 0 {
+		return nil
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			out = []gui.View{at.failure(p.log("panel", "", r))}
+		}
+	}()
+	m := p.model
+	switch {
+	case m.Blocks != nil:
+		out = at.Blocks(m.Blocks)
+	case m.Value != nil:
+		out = append(out, at.Value(at.ID("value"), valueOf(m.Value), panelview.Or(m.Label, "")))
+	case m.Action != nil:
+		out = append(out, at.Block(actionsBlock("panel", *m.Action)))
+	case m.Actions != nil:
+		out = append(out, at.Block(actionsBlock("panel", m.Actions...)))
+	case m.Dialog != nil:
+		out = append(out, at.unknown("dialog"))
+	}
+	for i, notice := range m.Notices {
+		out = append(out, at.group(gui.ContainerCfg{ID: at.ID(fmt.Sprintf("notice-%d", i)), A11YRole: gui.AccessRoleGroup},
+			at.Text(panelview.Clean(notice), Ink{Size: small, Color: at.Colors.Muted})))
+	}
+	return out
+}
+
+// contained keeps a panic of the toolkit over what a model says in the panel.
+type contained struct {
+	p    *Panel
+	view gui.View
+}
+
+func (c contained) GenerateLayout(w *gui.Window) (out gui.Layout) {
+	defer func() {
+		if r := recover(); r != nil {
+			at := Place{Window: w, Colors: look.Current(), Width: max(c.p.width, 200), Panel: c.p}
+			out = at.failure(c.p.log("panel", "", r)).GenerateLayout(w)
+		}
+	}()
+	return c.view.GenerateLayout(w)
+}
+
+// memoKey is what something was worked out for: a part of the model, which is
+// the same pointer for as long as it says the same (panelview.Share).
+type memoKey struct {
+	of   any
+	what string
+}
+
+type memoized struct {
+	v     any
+	width float32
+	c     *look.Colors
+	frame uint64
+}
+
+// memo is what make returns for a part of the model in this place, worked out
+// once. It is forgotten in the first frame that does not ask for it.
+func memo[T any](at Place, of any, what string, make func() T) T {
+	p, key := at.Panel, memoKey{of, what}
+	if m := p.memo[key]; m != nil && m.width == at.Width && m.c == at.Colors {
+		m.frame = p.frame
+		return m.v.(T)
+	}
+	p.Made++
+	v := make()
+	p.memo[key] = &memoized{v: v, width: at.Width, c: at.Colors, frame: p.frame}
+	return v
+}
+
+func (p *Panel) forget() {
+	for key, m := range p.memo {
+		if m.frame != p.frame {
+			delete(p.memo, key)
+		}
+	}
+	for id, s := range p.secrets {
+		if s.frame != p.frame {
+			delete(p.secrets, id)
+		}
+	}
+}
+
+func (p *Panel) log(kind, key string, r any) error {
+	err := fmt.Errorf("%v", r)
+	slox.Error(p.ctx, "a part of a panel failed to draw", "plugin", p.opt.Plugin, "block", key, "type", kind, "error", err, "stack", string(debug.Stack()))
+	return err
+}
+
+func (p *Panel) setTimer(w *gui.Window) {
+	at := p.wake
+	if at.Equal(p.timeAt) {
+		return
+	}
+	if p.timer != nil {
+		p.timer.Stop()
+		p.timer = nil
+	}
+	if p.timeAt = at; at.IsZero() || p.closed {
+		return
+	}
+	p.timer = time.AfterFunc(max(at.Sub(p.now), 0), func() {
+		w.QueueCommand(func(w *gui.Window) {
+			if p.timeAt = (time.Time{}); !p.closed {
+				w.InvalidateLayout()
+			}
+		})
+	})
+}
+
+// Draw draws one type of block, whose V is not nil.
+type Draw func(Place, *panelview.Block) gui.View
+
+var drawn = map[string]Draw{}
+
+// Register makes draw the way to draw blocks of a type, or "codeSource": code
+// that names an object to read and has no text of its own. Call it from init.
+func Register(kind string, draw Draw) { drawn[kind] = draw }
+
+// Missing are the types of the vocabulary that this renderer has no way to draw,
+// for realtime.RendererCaps: the host puts the fallbacks of the template there.
+func Missing() []string {
+	var out []string
+	for _, kind := range panelview.BlockTypes() {
+		if drawn[kind] == nil {
+			out = append(out, kind)
+		}
+	}
+	return out
+}
+
+// Place is where a block stands. Those of what it holds come from In, Raise and
+// Under.
+type Place struct {
+	Window *gui.Window
+	Colors *look.Colors
+	// Width there is, in logical pixels.
+	Width float32
+	// Level of the next heading.
+	Level int
+	// Raised: on the surface colour, not the page's. Boxes inside take the
+	// other one.
+	Raised bool
+	// Top: in no section or card.
+	Top bool
+	// Ink of the values.
+	Ink   Ink
+	Panel *Panel
+	// notes takes what a repeat says below its items, where those are cells.
+	notes *[]gui.View
+}
+
+// In is a place of another width.
+func (at Place) In(width float32) Place {
+	at.Width = max(width, 1)
+	return at
+}
+
+// Memory is what the user chose in the panel, by the k of its blocks.
+func (at Place) Memory() panelview.Memory { return at.Panel.opt.Memory }
+
+// Handlers of the panel.
+func (at Place) Handlers() Handlers { return at.Panel.opt.Handlers }
+
+// Now is the time of this frame. What shows it says with Until when it has to
+// be drawn again.
+func (at Place) Now() time.Time { return at.Panel.now }
+
+// Until asks for another frame at a time, a zero one for none.
+func (at Place) Until(then time.Time) {
+	if p := at.Panel; !then.IsZero() && (p.wake.IsZero() || then.Before(p.wake)) {
+		p.wake = then
+	}
+}
+
+// maxID bounds the part of an ID that comes from a model.
+const maxID = 80
+
+// ID is one for the part of the panel that is called name in the model, and
+// unique in the frame.
+func (at Place) ID(name string) string {
+	id := at.Panel.opt.ID + ":" + strings.ReplaceAll(panelview.Head(panelview.Plain(name), maxID), ":", ".")
+	at.Panel.used[id]++
+	if n := at.Panel.used[id]; n > 1 {
+		id = fmt.Sprintf("%s~%d", id, n)
+	}
+	return id
+}
+
+// Blocks are drawn one after another.
+func (at Place) Blocks(blocks []model.Block) []gui.View {
+	out := make([]gui.View, 0, len(blocks))
+	for _, b := range blocks {
+		if b, ok := b.(*panelview.Block); ok {
+			// What holds nothing but other blocks leaves no trace, so that they
+			// can be the cells of a grid.
+			switch v := b.V.(type) {
+			case *model.BlockGroup:
+				if b.State == "" {
+					out = append(out, at.Blocks(v.Blocks)...)
+					continue
+				}
+			case *model.BlockRepeat:
+				if b.State == "" {
+					out = append(out, at.repeat(v)...)
+					continue
+				}
+			}
+			out = append(out, at.Block(b))
+		}
+	}
+	return out
+}
+
+// Block draws one block: its state, or what its type says.
+func (at Place) Block(b *panelview.Block) (view gui.View) {
+	p := at.Panel
+	at.notes = nil
+	broken := memoKey{b, "broken"}
+	if m := p.memo[broken]; m != nil { // until it is another block
+		m.frame = p.frame
+		return at.failure(m.v.(error))
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err := p.log(b.Type, b.Key, r)
+			p.memo[broken] = &memoized{v: err, frame: p.frame}
+			view = at.failure(err)
+		}
+	}()
+	switch b.State {
+	case panelview.Pending:
+		return at.skeleton(b.Type, b.Key)
+	case panelview.Failed:
+		return at.failure(errors.New(b.Error))
+	case panelview.Unavailable:
+		return at.Text(because("Not available", b.Error), Ink{Size: small, Color: at.Colors.Muted})
+	}
+	draw := drawn[kindOf(b)]
+	if draw == nil || b.V == nil {
+		return at.unknown(kindOf(b))
+	}
+	return draw(at, b)
+}
+
+// kindOf is the type that a block is registered as: code that names an object
+// to read is another thing than code with a text.
+func kindOf(b *panelview.Block) string {
+	if code, ok := b.V.(*model.BlockCode); ok && code.Source != nil {
+		return "codeSource"
+	}
+	return b.Type
+}
+
+func because(what, why string) string {
+	if why == "" {
+		return what
+	}
+	return what + ": " + panelview.Plain(why)
+}
+
+// failure is what stands for a block that could not be shown.
+func (at Place) failure(err error) gui.View {
+	c := at.Colors
+	why := panelview.Plain(err.Error())
+	if why == "" {
+		why = "No reason was given"
+	}
+	in := at.In(at.Width - 2*13 - 24)
+	content := []gui.View{
+		in.Text("This part could not be shown", Ink{Size: medium, Color: c.Tones[toneError].Text, Bold: true}),
+		in.Text(why, Ink{Size: small, Color: c.Fg, Mono: true}),
+	}
+	if plugin := at.Panel.opt.Plugin; plugin != "" {
+		content = append(content, in.Text("Plugin "+panelview.Plain(plugin), Ink{Size: small, Color: c.Muted}))
+	}
+	return at.box(toneError, gui.ContainerCfg{
+		A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: "This part could not be shown", A11YDescription: why},
+	}, at.Icon("circle-x", "", 16, c.Tones[toneError].Text), in.column(2, content...))
+}
+
+// unknown is what stands for a type that this renderer cannot draw. The host
+// puts a fallback in its place, so it shows a mistake, and says so: a part that
+// is missing without a word reads as "nothing there".
+func (at Place) unknown(kind string) gui.View {
+	kind = panelview.Head(panelview.Plain(kind), 40)
+	return at.group(gui.ContainerCfg{
+		Sizing: gui.FillFit, Padding: gui.NewPadding(8, 12, 8, 12), SizeBorder: gui.BorderPx(1), ColorBorder: at.Colors.Border, Radius: gui.RadiusPx(4),
+		A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: missingLabel + kind},
+	}, at.In(at.Width-26).Text("This part needs a newer version of this klados window ("+kind+")", Ink{Size: small, Color: at.Colors.Muted}))
+}
+
+const missingLabel = "Not shown: "
+
+// flash is how long something loads before the panel says so.
+const flash = 150 * time.Millisecond
+
+// skeleton is where a block will be. Its room is taken at once, so that nothing
+// moves when the bars show; they do not pulse, which would have the window drawn
+// all the time.
+func (at Place) skeleton(kind, key string) gui.View {
+	p := at.Panel
+	pending := memoKey{key, "pending"}
+	since := p.memo[pending]
+	if since == nil {
+		since = &memoized{v: p.now}
+		p.memo[pending] = since
+	}
+	since.frame = p.frame
+	color := at.Colors.Placeholder
+	if show := since.v.(time.Time).Add(flash); p.now.Before(show) {
+		color = gui.ColorTransparent
+		at.Until(show)
+	}
+	bar := func(width, height float32) gui.View { return at.bar(min(width, at.Width), height, color) }
+	var content gui.View
+	pair := func(a, b gui.View) gui.View { return at.column(6, a, b) }
+	switch kind {
+	case "text":
+		content = bar(at.Width*2/3, 12)
+	case "fields":
+		content = at.cells(columnsFor(at.Width, 160, 24, 3), 24, 12, func(int, Place) []gui.View { return []gui.View{pair(bar(64, 12), bar(112, 12))} }, 3)
+	case "stats":
+		content = at.cells(columnsFor(at.Width, 112, 12, 3), 12, 12, func(int, Place) []gui.View { return []gui.View{pair(bar(40, 24), bar(64, 12))} }, 3)
+	default:
+		content = at.column(8, bar(at.Width/3, 12), bar(at.Width, 12), bar(at.Width*5/6, 12))
+	}
+	return at.group(gui.ContainerCfg{Sizing: gui.FillFit, A11YRole: gui.AccessRoleImage, A11YState: gui.AccessStateBusy, A11YCfg: gui.A11YCfg{A11YLabel: "Loading"}}, content)
+}
+
+// actionsBlock is the block that draws the actions of another one, nil for none.
+func actionsBlock(k string, actions ...model.Action) *panelview.Block {
+	if len(actions) == 0 {
+		return nil
+	}
+	start := model.BlockActionsAlignStart
+	return &panelview.Block{Type: "actions", Key: k + ":actions", V: &model.BlockActions{T: "actions", K: model.Key(k + ":actions"), Actions: slices.Clone(actions), Align: &start}}
+}

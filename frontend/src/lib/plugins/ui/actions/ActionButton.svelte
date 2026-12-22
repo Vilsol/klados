@@ -14,9 +14,10 @@
     action,
     row,
     small = false,
+    size = small ? SMALL : NORMAL,
     blocked,
     onrun,
-  }: {action: Action; row?: RowObject; small?: boolean; blocked?: string; onrun?: (action: Action) => void} = $props();
+  }: {action: Action; row?: RowObject; small?: boolean; size?: string; blocked?: string; onrun?: (action: Action) => void} = $props();
   const {runner} = getPanel();
   const off = $derived(whyOff(action) ?? blocked);
   const running = $derived(runner.running(action, {row}));
@@ -24,7 +25,7 @@
 
 <button
   type="button"
-  class="{BUTTON[action.intent ?? 'default']} {small ? SMALL : NORMAL}"
+  class="{BUTTON[action.intent ?? 'default']} {size}"
   aria-disabled={off || running ? "true" : undefined}
   aria-busy={running ? "true" : undefined}
   title={off}

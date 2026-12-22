@@ -1,0 +1,1 @@
+ui/col.yaml:4:1: /label: the label of a listColumn is plain text; write a word; values go into the cells

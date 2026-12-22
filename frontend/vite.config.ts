@@ -58,8 +58,38 @@ const svelteSharedRuntime = (): Plugin => {
   };
 };
 
+// Keeps what the window loads at start in one chunk. The plugin UI renderer is
+// loaded later and shares much of it, and by default the bundler gives every
+// set of shared modules a file of its own, which each window would then load.
+const START = "app";
+const start = new Set<string>();
+const startChunk = (): Plugin => ({
+  name: "start-chunk",
+  apply: "build",
+  buildEnd() {
+    const walk = (id: string, into: Set<string>) => {
+      if (!into.has(id)) {
+        into.add(id);
+        this.getModuleInfo(id)?.importedIds.forEach((i) => {
+          walk(i, into);
+        });
+      }
+    };
+    const runtime = new Set<string>();
+    for (const id of this.getModuleIds()) {
+      const info = this.getModuleInfo(id);
+      if (info?.isEntry) {
+        walk(id, id.endsWith("index.html") ? start : runtime);
+      }
+    }
+    for (const id of runtime) {
+      start.delete(id);
+    }
+  },
+});
+
 export default defineConfig({
-  plugins: [svelte(), tailwindcss(), svelteSharedRuntime()],
+  plugins: [svelte(), tailwindcss(), svelteSharedRuntime(), startChunk()],
   resolve: {
     alias: {
       $lib: path.resolve("./src/lib"),
@@ -91,6 +121,7 @@ export default defineConfig({
           return "assets/[name]-[hash].js";
         },
         chunkFileNames: "assets/[name]-[hash].js",
+        codeSplitting: {groups: [{name: START, test: (id: string) => start.has(id) && !id.endsWith("index.html")}]},
       },
     },
   },

@@ -392,6 +392,7 @@ func TestScaleAndLabels(t *testing.T) {
 	prod.Wrap(func(api http.Handler) http.Handler { return patches(api, &bodies) })
 	u.click("treeitem", "Deployments")
 	u.reads("grid", "Deployments", "3 items, Live")
+	u.isAt("grid", "Deployments")
 	u.press("Ctrl+A")
 	u.click("button", "Scale")
 	u.isAt("textbox", "Replicas")

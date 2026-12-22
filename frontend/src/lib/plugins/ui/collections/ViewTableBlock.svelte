@@ -2,10 +2,6 @@
   import type {TableColumn} from "../model";
   import type {ViewColumn} from "$lib/realtime/view-columns.svelte";
 
-  const ALIGN: Record<string, ViewColumn["align"]> = {start: "left", center: "center", end: "right"};
-  /** The least width of a column that has none, by its values. */
-  const LEAST: Partial<Record<string, number>> = {text: 120, badge: 110, ref: 120, link: 120, chips: 140, labels: 160, progress: 190, meter: 220, sparkline: 120};
-  const leastWidth = (c: TableColumn) => Math.max(LEAST[c.cell?.t ?? ""] ?? 72, 32 + 9 * c.label.length);
   const HEADER = 34;
   const ROW = 36;
 </script>
@@ -32,7 +28,8 @@
   import CheckBox from "./CheckBox.svelte";
   import {columnValue} from "./column-cell";
   import ColumnsMenu from "./ColumnsMenu.svelte";
-  import {columnWidth, tableSort} from "./rows";
+  import {COLUMN_ALIGN, viewColumnWidth} from "./column-width";
+  import {tableSort} from "./rows";
   import SearchBox from "./SearchBox.svelte";
   import {TableState} from "./table-state.svelte";
 
@@ -57,8 +54,8 @@
         id: c.id,
         name: c.label,
         renderType: "text",
-        align: ALIGN[c.align ?? "start"],
-        width: widths[c.id] ?? columnWidth(c) ?? leastWidth(c),
+        align: COLUMN_ALIGN[c.align ?? "start"],
+        width: widths[c.id] ?? viewColumnWidth(c),
         alignHeader: true,
         sortable: c.sort !== undefined,
       }),

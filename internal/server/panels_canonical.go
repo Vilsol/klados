@@ -2,6 +2,7 @@ package server
 
 import (
 	"cmp"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -63,6 +64,15 @@ func canonicalHost(host realtime.PanelHost) (realtime.PanelHost, error) {
 		}
 	}
 	host.Namespaces = sortedSet(host.Namespaces)
+	if len(host.Tabs) > realtime.MaxPanelTabs {
+		return host, realtime.Errorf(realtime.CodeInvalidArgument, "host.tabs takes at most %d tabs", realtime.MaxPanelTabs)
+	}
+	for k, id := range host.Tabs {
+		if max(len(k), len(id)) > realtime.MaxPanelTabLen {
+			return host, realtime.Errorf(realtime.CodeInvalidArgument, "host.tabs takes at most %d bytes for a block or a tab", realtime.MaxPanelTabLen)
+		}
+	}
+	host.Tabs = maps.Clone(host.Tabs)
 	return host, nil
 }
 

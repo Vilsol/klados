@@ -37,7 +37,7 @@
             name: p.name,
             displayName: p.displayName || p.name,
             hasSettings,
-            templateProblems: p.ui?.problems?.length ?? 0,
+            templateProblems: (p.ui?.problems?.length ?? 0) + (p.failures?.length ?? 0),
             hasTemplates: Boolean(p.ui),
           });
         }

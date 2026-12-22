@@ -300,7 +300,7 @@ Measured with the SDK-built test guest (standard Go reactor, wazero's compiler, 
 | Wasm `k8s.list` / `k8s.get` results | the raw API object (no enrichers run; see "No re-entry") |
 | `ctx.k8s.watch` events | the stored object, no `plugins` field (see `ctx.k8s.watch` below) |
 
-A detail tab or overview-field component therefore cannot read its plugin's output for the object it shows: the plugin context has no call that returns cells. To show the value next to the object, declare an overview field in the plugin's descriptor (`expr: plugins.<pluginKey>.<field>`), as `examples/plugin-node-annotator` does; a component that needs the value itself recomputes it from the object.
+A detail tab or overview-field component therefore cannot read its plugin's output for the object it shows: the plugin context has no call that returns cells. A template can (`plugins.<pluginKey>` in docs/PLUGIN_UI.md, 3.3), as those of `examples/plugin-node-annotator` do. Without one, declare an overview field in the plugin's descriptor (`expr: plugins.<pluginKey>.<field>`); a component that needs the value itself recomputes it from the object.
 
 On the server, `Enrichment.Output` reads one object's output directly, for the template panels of docs/PLUGIN_UI.md (14.2.4), which carry it to the clients. See "Reading one object's output" below.
 
@@ -365,7 +365,7 @@ Rules (checked when the kind is first planned; an invalid plan is replaced by on
 
 ### Plugin List Columns
 
-`extensions.listColumns` entries are ordinary columns of the realtime Projector's column set, evaluated on the server by cel-go with the same cost limit as every other expression, sorted by the server, and rendered by the plugin's component:
+A `listColumn` template (docs/PLUGIN_UI.md, 4.17) is the way to write one: it needs no component. `extensions.listColumns` entries, which have one, are ordinary columns of the realtime Projector's column set, evaluated on the server by cel-go with the same cost limit as every other expression, sorted by the server, and rendered by the plugin's component:
 
 ```jsonc
 {
@@ -469,6 +469,8 @@ There is no fallback: if the Session does not offer "object_stream" (an older se
 
 ### UI Slots
 
+These are the slots of components. A plugin's UI templates (`extensions.ui`, docs/PLUGIN_UI.md) are data that klados draws itself; the slots that take them now are the detail tab, the overview field, the list column, the row menu and, for templates only, the detail page's toolbar (`objectAction`). A template takes the place of the component with the same slot, id and kind, which is then never loaded; if the template does not load, the component stays.
+
 | Slot | Location | Props |
 |---|---|---|
 | **Sidebar entry** | Sidebar resource tree | (declarative) |
@@ -565,6 +567,8 @@ A plugin that cannot load stays in the plugin list as errored with one message s
 A trap, a timeout or a guest exit degrades the plugin (see Breaker): it is marked errored with the reason in the plugin management UI, `plugin:error` is emitted once (a toast), the reason is logged with `plugin=<name>`, and the plugin is never called again until it is reloaded. Its list cells show as unavailable; nothing else is affected.
 
 ### Frontend Errors
+
+A template that fails shows it in its own place: a value, a block, a tab. The plugin's settings page lists what was wrong when it was loaded, and the expressions that failed while they were shown, with a count.
 
 Plugin list cells and context-menu items render inside `<svelte:boundary>`: a component that throws shows a small error marker in its own cell and leaves the row and the list intact. A component that fails to load disables the plugin.
 
@@ -711,7 +715,7 @@ An old copy in a directory not named after its manifest (`plugins/plugin-cert-ma
 
 ## Example Plugin
 
-`examples/plugin-node-annotator` is the template for plugin authors: an enricher writing `plugins.nodeAnnotator.{taintCount, readinessSummary}`, a descriptor reading it in a column and an overview field, a list column with an input, a detail tab, a command, storage and an event handler. `mise run build:go` builds it, `mise run test` builds it and runs it against a stub host, and `internal/plugin`'s `TestExampleNodeAnnotator` loads it through the real loader, registry, runtime and Projector.
+`examples/plugin-node-annotator` is the template for plugin authors: an enricher writing `plugins.nodeAnnotator.{taintCount, readinessSummary}`, a descriptor reading it in a column and an overview field, templates for a detail tab, an overview field, a list column, two entries of the row menu and a button that patches the node, components for the header, the status bar and a command, storage and an event handler. `mise run build:go` builds it, `mise run test` builds it and runs it against a stub host, and `internal/plugin`'s `TestExampleNodeAnnotator` loads it through the real loader, registry, runtime and Projector.
 
 ---
 

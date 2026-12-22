@@ -1,0 +1,7 @@
+schema: ui/1.0
+slot: listColumn
+id: col
+label: Col
+gvr: apps.v1.deployments
+when: "host.cluster.version != ''"
+value: {text: metadata.name}

@@ -1,0 +1,1 @@
+ui/col.yaml:6:1: /when: a listColumn has no when: a list has the same columns for every object; give its value a when, which leaves the cell empty

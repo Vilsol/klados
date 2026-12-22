@@ -1,0 +1,138 @@
+import {untrack} from "svelte";
+import {createSubscriber} from "svelte/reactivity";
+import {contextClient} from "$lib/realtime";
+import type {PanelHostInit, RealtimeClient} from "$lib/realtime/client";
+import {PanelStore, type PanelTarget} from "$lib/realtime/panel-store.svelte";
+import {clusterStore} from "$lib/stores/cluster.svelte";
+import {slotRegistry} from "../slots.svelte.js";
+import type {TemplateEntry} from "../template-entry";
+import {type PanelHandlers, type PanelPlace, type PanelScope, panelActions} from "../ui";
+import {handlersAt, type PanelAt} from "./handlers";
+
+/** The most chosen tabs that a panel may have (MaxPanelTabs in internal/realtime/panels.go). */
+const MAX_TABS = 64;
+
+const watchVisibility = createSubscriber((update) => {
+  document.addEventListener("visibilitychange", update);
+  return () => document.removeEventListener("visibilitychange", update);
+});
+
+function windowHidden(): boolean {
+  watchVisibility();
+  return document.hidden;
+}
+
+export interface PanelUse {
+  entry: TemplateEntry;
+  at: PanelAt;
+  /** On screen, or needed to tell whether there is anything to show. */
+  shown: boolean;
+  /** The window's client; else the one of the components above. */
+  client?: RealtimeClient;
+}
+
+/** What an action of a panel runs with. */
+export interface ActionPanel {
+  readonly store: PanelStore;
+  readonly handlers: PanelHandlers;
+  readonly place: PanelPlace;
+}
+
+/** A template's panel, open for as long as the component that asks for it. */
+export interface OpenPanel extends ActionPanel {
+  readonly scope: PanelScope;
+  /** Opens it again after the server ended it. */
+  reopen: () => void;
+  /** The panel as it is now, for an action that outlives the component; it stays open until close. */
+  keep: () => ActionPanel & {close: () => void};
+}
+
+/** Call during component init. */
+export function usePanel(use: () => PanelUse): OpenPanel {
+  const store = new PanelStore(untrack(use).client ?? contextClient());
+  const at = $derived(use().at);
+  const plugin = $derived(use().entry.plugin);
+  const slot = $derived(use().entry.slot);
+  const templateId = $derived(use().entry.id);
+  // One string, so that an equal target is no change.
+  const targetKey = $derived(JSON.stringify([plugin, slot, templateId, at.context, at.gvr, at.namespace, at.name]));
+  let chosen = $state.raw<{key: string; tabs: Record<string, string>}>({key: "", tabs: {}});
+  const hostKey = $derived(
+    JSON.stringify({
+      namespaces: clusterStore.getSelectedNamespaces(at.context),
+      locale: navigator.language || "en",
+      hidden: !use().shown || windowHidden(),
+      tabs: chosen.key === targetKey ? chosen.tabs : {},
+    }),
+  );
+  const target = (): PanelTarget => ({
+    plugin,
+    slot,
+    templateId,
+    context: at.context,
+    object: {gvr: at.gvr, namespace: at.namespace, name: at.name},
+    host: JSON.parse(hostKey) as PanelHostInit,
+  });
+  let opened = "";
+  let attempt = $state(0);
+  $effect(() => {
+    const key = `${attempt} ${targetKey}`;
+    const host = JSON.parse(hostKey) as PanelHostInit;
+    untrack(() => {
+      if (key === opened) {
+        store.setHost(host);
+      } else {
+        opened = key;
+        store.open(target());
+      }
+    });
+  });
+  let kept = false;
+  $effect(() => () => {
+    if (!kept) {
+      store.close();
+    }
+  });
+
+  // Whole objects change only with what they say, so blocks that read them do not start anew.
+  const placeKey = $derived(JSON.stringify([at.context, at.gvr, at.namespace, at.name]));
+  const place = $derived.by((): PanelPlace => {
+    const [context, gvr, namespace, name] = JSON.parse(placeKey) as string[];
+    return {context, object: {gvr, namespace, name}, access: (slotRegistry.perms[plugin] ?? {}) as PanelPlace["access"]};
+  });
+  const actionHost = $derived.by(() => {
+    void targetKey;
+    return panelActions(store, untrack(target));
+  });
+  const app = handlersAt(() => at);
+  const handlers = $derived<PanelHandlers>({
+    ...app,
+    actionHost,
+    onselecttab: (k, id) => {
+      const {[k]: _, ...rest} = chosen.key === targetKey ? chosen.tabs : {};
+      chosen = {key: targetKey, tabs: Object.fromEntries([...Object.entries(rest), [k, id]].slice(-MAX_TABS))};
+    },
+  });
+
+  return {
+    store,
+    get handlers() {
+      return handlers;
+    },
+    get place() {
+      return place;
+    },
+    get scope() {
+      return {kind: `${plugin}/${slot}/${templateId} ${at.gvr}`, object: `${at.context}/${at.namespace}/${at.name}`};
+    },
+    reopen: () => {
+      attempt++;
+    },
+    keep: () => {
+      kept = true;
+      // Nothing here may read the state of a component that has gone.
+      const here = $state.snapshot(at) as PanelAt;
+      return {store, place, handlers: {...handlersAt(() => here), actionHost}, close: () => store.close()};
+    },
+  };
+}

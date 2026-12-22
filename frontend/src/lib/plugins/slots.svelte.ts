@@ -32,6 +32,7 @@ import {clusterStore} from "$lib/stores/cluster.svelte.js";
 import {createPluginContext} from "$lib/plugins/context.js";
 import type {PluginManifest} from "$lib/plugins/types/manifest.js";
 import type {PluginContext} from "$lib/plugins/types/context.js";
+import {type TemplateEntry, templateEntries, type TemplateSlot, type WirePlugin} from "$lib/plugins/template-entry";
 import {ListResources, GetResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
 import {serverMessage} from "$lib/utils/errors";
 
@@ -116,6 +117,8 @@ class SlotRegistry {
   headerWidgets = $state<RegisteredHeaderWidget[]>([]);
   statusBarWidgets = $state<RegisteredStatusBarWidget[]>([]);
   perms = $state<Record<string, PermsSummary>>({});
+  /** The templates of every slot. They stay while their plugin is loaded anew, as its open panels do. */
+  templates = $state.raw<TemplateEntry[]>([]);
   readonly #contexts = new Map<string, Readonly<PluginContext>>();
 
   getDetailTabs(gvr: string): RegisteredDetailTab[] {
@@ -136,6 +139,10 @@ class SlotRegistry {
 
   getContextMenuItems(gvr: string): RegisteredContextMenuItem[] {
     return this.contextMenuItems.filter((c) => c.gvr === gvr);
+  }
+
+  getTemplates(slot: TemplateSlot, gvr: string): TemplateEntry[] {
+    return this.templates.filter((t) => t.slot === slot && (t.gvr === gvr || t.gvr === "*"));
   }
 
   getHeaderWidgets(): RegisteredHeaderWidget[] {
@@ -174,10 +181,11 @@ class SlotRegistry {
     this.#contexts.clear();
   }
 
-  async #loadPerms(): Promise<void> {
+  async loadPlugins(): Promise<void> {
     try {
-      const plugins: PluginInfo[] = await ListPlugins();
-      this.perms = Object.fromEntries((plugins ?? []).map((p): [string, PermsSummary] => [p.name, p.permissions ?? ({} as PermsSummary)]));
+      const plugins: PluginInfo[] = (await ListPlugins()) ?? [];
+      this.templates = templateEntries(plugins as unknown as WirePlugin[]);
+      this.perms = Object.fromEntries(plugins.map((p): [string, PermsSummary] => [p.name, p.permissions ?? ({} as PermsSummary)]));
       this.#contexts.clear();
     } catch {
       // Contexts fall back to no permissions.
@@ -185,7 +193,7 @@ class SlotRegistry {
   }
 
   async initFromBackend(): Promise<void> {
-    this.#loadPerms();
+    this.loadPlugins();
     try {
       const [tabs, cmds, overviewFields, listColumns, contextMenuItems, headerWidgets, statusBarWidgets]: [
         DetailTabEntry[],
@@ -351,6 +359,7 @@ if (typeof window !== "undefined") {
     const data = ev?.data;
     const name = data?.name;
     const error = data?.error;
+    slotRegistry.loadPlugins();
     if (name) {
       notificationStore.error(`Plugin "${name}" failed`, error);
     }

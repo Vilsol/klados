@@ -561,7 +561,7 @@ over 3.6), `internal/realtime/panels.go`, `internal/realtime/session/panels.go`,
 - **The window's own inputs.** Expressions read `host.namespaces` and
   `host.locale`, and `tick` runs only while a panel is visible. None of that
   is the plugin's, the cluster's or the target's, so `OpenPanel.host`
-  (`PanelHost {namespaces, locale, hidden}`) carries it and
+  (`PanelHost {namespaces, locale, hidden, tabs}`) carries it and
   `UpdatePanelHost` (client 22) replaces the whole of it. The gate (below)
   checks it and brings it into one form (namespaces sorted without repeats,
   `en` for no locale), so windows with equal inputs share. After an update the
@@ -573,6 +573,9 @@ over 3.6), `internal/realtime/panels.go`, `internal/realtime/session/panels.go`,
   it: a panel is hidden while every window showing it hides it. A test walks
   the request's fields, so a new one must be decided on. While every window
   hides a panel it is not evaluated at all; it is as soon as one shows it.
+  `tabs`, the chosen tab of each `tabs` block, is not part of it either: it is
+  what one window adds to what it shares (14.2.4), so another choice loads
+  nothing again.
 - **Status** is `LOADING`, `LIVE`, `STALE` or `ERROR` and covers what
   recovers by itself. What can never be served as asked is a `SubError`
   (kind `PANEL`), after which the server holds nothing: unknown context,
@@ -2758,9 +2761,8 @@ Code: `frontend/src/lib/plugins/ui/blocks/`. Where the spec left a choice:
     11.2 and 11.3 have nothing to follow. `picture` is not in the schema.
 15. **Schema gaps.** An error block does not say whether a data source
     failed, so Retry (4.2) cannot be offered. `repeat` says how many more
-    there are, but no message asks for them: "N more not shown" is text. No
-    message carries the chosen tab to the host either. `fields` and `stats`
-    items have no `k`; the label stands in for it.
+    there are, but no message asks for them: "N more not shown" is text.
+    `fields` and `stats` items have no `k`; the label stands in for it.
 
 ### 4.15 Renderer notes (web host blocks, T24)
 
@@ -2886,6 +2888,69 @@ spec left a choice, or the renderer differs:
    the preview have no message. No message tells the host which rows are open
    (`onexpandrows`) or a view table's `total`.
 
+### 4.17 Slots in the web app (T30)
+
+Code: `frontend/src/lib/plugins/panels/` (its `index.ts` is the renderer's
+chunk) and `template-entry.ts`; what a frontend knows of a template before a
+panel is open is `ui.Slot` (`internal/plugin/ui/slots.go`), in `ListPlugins`.
+The browser checks of the `plugins` group run all five slots with
+`examples/plugin-node-annotator`.
+
+**All five**
+
+1. **A template takes the place of the component** of the same slot, id and kind
+   (9.4), decided when the plugin registers. One that does not load leaves the
+   component where it was.
+2. **`depends`.** A template with a `when`, or with a `label` that has a `${}`,
+   shows itself only once its panel says so. The others stand there from the
+   start, by their constant label.
+3. **Order.** The app's own tabs and overview fields have the orders 100, 200 and
+   so on, as 3.2 says, and come first at the same order. So the default of 100
+   is the place after the first one. Actions and menu entries are a group of
+   their own and ordered among themselves.
+4. **Plugins that change.** Entries follow `plugins:loaded`, `plugin:loaded` and
+   `plugin:error`. While a plugin is loaded anew they stay, as the gate keeps
+   their panels: a tab keeps what was chosen in it. Those of a plugin that is
+   disabled, uninstalled or broken go.
+5. **Cost.** Nothing is asked of the server beyond what was. The renderer is a
+   chunk of its own, 240 KB before compression, loaded with the first template
+   that is shown. What the window loads at start stays one chunk (`startChunk`
+   in `vite.config.ts`): left to itself the bundler makes nineteen files of it,
+   one for each set of modules that the renderer shares. It grew by 2.5%, most
+   of it the parts of menus and dialogs that both use. A minimised window hides
+   its panels.
+6. **What klados does** for `open`, `navigate`, `external` and `openPanel` is in
+   `handlers.ts`. `dialog` (T29), pages (T31) and port-forwards say that they are
+   not there yet. A list opened with a `labelSelector` gets it as a search, which
+   has `=` and `!=` but no sets.
+
+**One by one**
+
+1. **`detailTab`** opens when it is first shown and stays, hidden, until the page
+   closes. One that `depends` is evaluated all that time, also behind another
+   tab: nothing else could tell when its tab has to come or go.
+2. **`overviewField`** is a panel of its own for each field, opened together. Its
+   cell stands there with its label from the start; only one whose `when` is
+   false gives it up, once.
+3. **`listColumn`** is not a panel. Its cells are `cel:` cells of the kind, from
+   the plugin's load on (14.2.3), and count towards the 24. The column's id is
+   `<plugin>/<id>`, under which order, width, visibility and sort are saved, so
+   they outlast a change of the expression. It needs no permission: like a tab
+   it reads the objects that the user looks at. It is of one kind and has
+   neither a `when` nor a `${}` in its label, because a list has the same columns for
+   every object and cluster: the loader refuses them, and warns of `onClick`,
+   `item` and texts with `${}` in the value, as in a view table. The search bar
+   filters by name, namespace, labels and annotations, and by no column, the
+   app's or a plugin's, until T13; a click on a `labels` value searches for it.
+   A `sparkline` needs T25 and reads "not available".
+4. **`contextMenu`** opens its panels with the menu, for the row under the
+   pointer, also when others are selected: `RunAction` has no field for several.
+   The entries are the last ones, below Delete, under their `group`, so that
+   one that turns out not to apply moves none of the app's own. `actions` open in
+   place rather than beside the menu. The question and the toast outlive the
+   menu.
+5. **`objectAction`** stands after the app's own actions that destroy nothing.
+
 ---
 
 ## 5. The expression language
@@ -2978,15 +3043,16 @@ their arguments.
 | `truncate(string, int) -> string` | `truncate(msg, 80)` | ends in "…" |
 | `humanize(number) -> string` | `humanize(12345)` | `"12.3k"` |
 
-`toneOf` (case-insensitive), the one table that replaces `badgeClass`,
-`StatusBadge` and the others:
+`toneOf` (case-insensitive, without the `Init:` before what an init container
+is at), the one table that replaces `badgeClass`, `StatusBadge` and the others.
+Its code is `internal/tone`, which the native client's list and panels use too:
 
 | Tone | Words |
 |---|---|
 | ok | running, ready, true, bound, active, available, succeeded, completed, healthy, synced, normal, established |
-| info | pending, progressing, reconciling, issuing, containercreating, updating, scaling, inprogress |
+| info | pending, progressing, reconciling, issuing, containercreating, podinitializing, updating, scaling, inprogress |
 | warn | warning, degraded, suspended, paused, terminating, unknown, partiallyfailed, outofsync |
-| error | false, failed, error, crashloopbackoff, oomkilled, imagepullbackoff, errimagepull, stalled, evicted, missing |
+| error | false, failed, error, crashloopbackoff, oomkilled, imagepullbackoff, errimagepull, stalled, evicted, missing, notready |
 | neutral | anything else |
 
 **Kubernetes**
@@ -4642,8 +4708,8 @@ the realtime Projector already reads, appends them to the kind's columns as
 kinds. The plugin service already invalidates those kinds on load, reload,
 upgrade, disable and unload, so nothing else changed there. Not cells:
 `rows` tables, expressions that read `item` or `index` (a list inside a
-value), a `listColumn` template (T30), and per-object panel expressions
-(T11 evaluates them).
+value), and per-object panel expressions (T11 evaluates them). The cells of a
+`listColumn` template are collected the same way (T30, 4.17).
 
 - **Ids.** A cell's id is `cel:` + `Expr.Source`, exactly as written. A panel
   puts that among a view's `column_ids`. Its sort key is `cel:` + the
@@ -4795,6 +4861,8 @@ over a synthetic cluster, a Session and a client in process at once:
   unless it answers another input: `PanelState.InputRev` names the input a state
   is for, so every input gets one, or a later one's. An evaluation that was late
   answers nothing until it was made.
+  - *Chosen tabs* (T30) come in `PanelHost.tabs` and are such an addition: the
+    state there is stays until the one for them.
   - *What T27 adds:* the message and the fields that 3.11 reserves, a method of
     `realtime.Panel` for `SetInput` with the bounds of the gate, `InputRev` in
     the Session's `PanelState` and the model's `inputRev`, and `validate`.
@@ -4827,6 +4895,9 @@ over a synthetic cluster, a Session and a client in process at once:
   panel and the plugin's page say so, and nothing of it stays open. One that was
   only late is tried again less and less often, which bounds a template that is
   always late to 20 ms a minute. An action has the newest inputs all the same.
+- **Failures** of expressions are logged once each, without the message, which
+  may quote the object, and counted per load. `ListPlugins` gives them to the
+  plugin page (`Manager.Failures`, 5.7).
 - **At most 1,000 evaluations** in all, asked when a panel is opened. A window
   that has its panel keeps it, whatever it contributes. The limits per window
   are the Session's.
@@ -4845,13 +4916,7 @@ until T13.
 
 Not there yet:
 
-- **The selected tab.** The evaluator takes `Bindings.Tabs`, but no message
-  carries it, so only the first tab of a `tabs` block has content. It is what a
-  window adds (`own`), as its input is, or belongs in `PanelHost` and so in the
-  `ShareKey`.
 - `fn` and `metric` sources are `unavailable` and say so (T17, T25).
-- Failures of expressions are logged once each, without the message, which may
-  quote the object. The plugin page does not list them with a count (5.7).
 - A plugin's value follows its object's change 50 ms later when both come at
   once, because the object's own change was just evaluated (3.7).
 
@@ -4914,7 +4979,7 @@ Wave 1 is `ui/1.0`; wave 2 is `ui/1.1`.
 | T27 | Server form evaluation: `UpdatePanelInput`, `validate`, dependent `options`, `when` | `internal/plugin/ui/` | T11 |
 | T28 | Web inputs (15) | `frontend/src/lib/plugins/ui/inputs/` | T21 |
 | T29 | Dialogs and multi-step flows, server and web | both | T27, T28 |
-| T30 | Slots: detailTab, overviewField, listColumn (Projector columns), contextMenu, objectAction | `internal/plugin/columns.go`, `frontend/src/lib/plugins/slots…`, `ResourceDetail.svelte` | T11, T23 |
+| T30 | Slots: detailTab, overviewField, listColumn (Projector columns), contextMenu, objectAction. **Done** (4.17) | `internal/plugin/columns.go`, `internal/plugin/ui/slots.go`, `frontend/src/lib/plugins/panels/`, `ResourceDetail.svelte` | T11, T23 |
 | T31 | Slots: command, statusBar, headerWidget, sidebarEntry, page route, overviewCard, listBanner | frontend routes and layout | T30 |
 | T32 | Slots: settings form, createForm with YAML preview | `PluginSettings.svelte`, `CreateResourceDialog` | T29 |
 | T33 | `secret` value: reveal flow and audit | `internal/plugin/ui/`, frontend | T21, T15 |
@@ -4982,10 +5047,11 @@ testdata/ui-conformance/
    `-invalid`, `-busy`) and child order into the projection, which must
    match `a11y.json`. Keyboard scripts (`Tab`, `ArrowDown`,
    `Enter` …) must reach the named element.
-3. **Native renderer**, once one exists. The same model is drawn headless
-   in go-gui. The same projection comes from go-gui's accessibility tree
-   (`gui/a11y_tree.go`), and the same keyboard scripts run through its
-   event API.
+3. **Native renderer.** The same model is drawn headless in go-gui, and what
+   its accessibility tree says must match the same `a11y.json`
+   (`internal/native/widgets/tmpl/conformance_test.go`, whose comment lists
+   what go-gui cannot say). Elements that it does not draw yet stand for
+   anything; what is around them has to be right.
 4. **Until then**, a Go test in the spike module compiles one call per
    element to the go-gui widget section 4 names. That is criterion (d) of
    the parity rule, and it costs seconds to run.

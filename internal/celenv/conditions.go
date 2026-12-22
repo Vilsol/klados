@@ -1,11 +1,11 @@
 package celenv
 
 import (
-	"strings"
-
 	"github.com/google/cel-go/common/types"
 	"github.com/google/cel-go/common/types/ref"
 	"github.com/google/cel-go/common/types/traits"
+
+	"github.com/Vilsol/klados/internal/tone"
 )
 
 // conditionsOf finds the conditions list: an object's status.conditions, a
@@ -186,37 +186,15 @@ func conditionTone(cond, polarity ref.Val) ref.Val {
 	return types.String("neutral")
 }
 
-// toneWords is the one table of tones (section 5.3), lower case.
-var toneWords = func() map[string]string {
-	out := map[string]string{}
-	for tone, words := range map[string]string{
-		"ok":    "running ready true bound active available succeeded completed healthy synced normal established",
-		"info":  "pending progressing reconciling issuing containercreating updating scaling inprogress",
-		"warn":  "warning degraded suspended paused terminating unknown partiallyfailed outofsync",
-		"error": "false failed error crashloopbackoff oomkilled imagepullbackoff errimagepull stalled evicted missing",
-	} {
-		for _, w := range strings.Fields(words) {
-			out[w] = tone
-		}
-	}
-	return out
-}()
-
-// longestTone is longer than every word of the table.
-const longestTone = 64
-
 var healthTones = map[string]string{"healthy": "ok", "unhealthy": "error", "progressing": "info"}
 
-// toneOf(dyn) -> string: a word by the table, case-insensitively; a bool by
+// toneOf(dyn) -> string: a word by package tone; a bool by
 // its word; a health() map by its level; a map with a tone (readiness())
 // by that tone; anything else neutral.
 func toneOf(v ref.Val) ref.Val {
 	switch v := unopt(v).(type) {
 	case types.String:
-		if len(v) > longestTone {
-			break
-		}
-		if t, ok := toneWords[strings.ToLower(string(v))]; ok {
+		if t := tone.Of(string(v)); t != "" {
 			return types.String(t)
 		}
 	case types.Bool:

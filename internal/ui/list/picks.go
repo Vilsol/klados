@@ -49,10 +49,14 @@ func (t *Table) PickedCount() int {
 // AllPicked: what is picked is whatever the query finds, but for some.
 func (t *Table) AllPicked() bool { return t.picks.all && t.PickedCount() > 0 }
 
+// PicksKnown: which objects are picked is known. It is not while all that a
+// query finds are picked and it was not answered yet.
+func (t *Table) PicksKnown() bool { return !t.picks.all || !t.waiting }
+
 // Picks are the picked objects as they are now, in the order of the list; none
-// while all that a query finds are picked and it was not answered yet.
+// unless PicksKnown.
 func (t *Table) Picks() []realtime.ObjectKey {
-	if t.src == nil || t.PickedCount() == 0 || (t.picks.all && t.waiting) {
+	if t.src == nil || t.PickedCount() == 0 || !t.PicksKnown() {
 		return nil
 	}
 	keys, _, _ := t.src.Keys(0, 0)

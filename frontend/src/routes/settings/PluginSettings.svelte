@@ -8,7 +8,7 @@
   } from "$api/github.com/Vilsol/klados/internal/services/pluginservice.js";
   import SchemaForm from "$lib/components/SchemaForm.svelte";
   import {getLogger} from "$lib/logger";
-  import TemplateProblems, {type TemplateLoad} from "./TemplateProblems.svelte";
+  import TemplateProblems, {type TemplateFailure, type TemplateLoad} from "./TemplateProblems.svelte";
 
   const log = getLogger("settings");
 
@@ -22,12 +22,15 @@
   let values = $state<Record<string, unknown>>({});
   let loading = $state<boolean>(true);
   let templates = $state<TemplateLoad | null>(null);
+  let failures = $state<TemplateFailure[]>([]);
 
   onMount(() => {
     (async () => {
       try {
-        const plugins = (await ListPlugins()) as {name: string; ui?: TemplateLoad}[];
-        templates = plugins.find((p) => p.name === pluginName)?.ui ?? null;
+        const plugins = (await ListPlugins()) as {name: string; ui?: TemplateLoad; failures?: TemplateFailure[]}[];
+        const plugin = plugins.find((p) => p.name === pluginName);
+        templates = plugin?.ui ?? null;
+        failures = plugin?.failures ?? [];
         const schemaStr = await GetPluginSettingsSchema(pluginName);
         if (schemaStr) {
           schema = JSON.parse(schemaStr) as Record<string, unknown>;
@@ -54,7 +57,7 @@
   <h2 class="text-base font-medium text-fg mb-4">{pluginName}</h2>
 
   {#if templates}
-    <TemplateProblems ui={templates} />
+    <TemplateProblems ui={templates} {failures} />
   {/if}
 
   {#if loading}

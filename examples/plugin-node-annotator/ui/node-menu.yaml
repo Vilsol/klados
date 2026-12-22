@@ -1,0 +1,11 @@
+# The same in the row menu of the list.
+schema: ui/1.0
+slot: contextMenu
+id: node-check
+gvr: core.v1.nodes
+order: 200
+action:
+  label: Mark checked
+  icon: check
+  patch: {body: "{'metadata': {'annotations': {'klados.io/checked-at': string(host.now)}}}"}
+  onSuccess: {toast: "Marked ${metadata.name} as checked"}

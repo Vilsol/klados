@@ -99,7 +99,7 @@ func panelRequest(m *kladosv1.OpenPanel) realtime.PanelRequest {
 }
 
 func panelHost(m *kladosv1.PanelHost) realtime.PanelHost {
-	return realtime.PanelHost{Namespaces: m.GetNamespaces(), Locale: m.GetLocale(), Hidden: m.GetHidden()}
+	return realtime.PanelHost{Namespaces: m.GetNamespaces(), Locale: m.GetLocale(), Hidden: m.GetHidden(), Tabs: m.GetTabs()}
 }
 
 func (s *session) updatePanelHost(m *kladosv1.UpdatePanelHost) {

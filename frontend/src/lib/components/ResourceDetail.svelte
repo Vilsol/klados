@@ -3,6 +3,8 @@
   import type {DescriptorDef} from "$lib/registry/index";
   import {slotRegistry} from "$lib/plugins/slots.svelte.js";
   import {loadPluginComponent} from "$lib/plugins/loader.js";
+  import {renderer} from "$lib/plugins/panels/renderer.svelte";
+  import {placed} from "$lib/plugins/template-entry";
   import {createPluginContext} from "$lib/plugins/context.js";
   import type {PluginManifest} from "$lib/plugins/types/manifest.js";
   import {clusterStore} from "$lib/stores/cluster.svelte.js";
@@ -175,6 +177,26 @@
     return all.filter((p) => p !== "drift");
   });
   const pluginTabs = $derived(slotRegistry.getDetailTabs(gvr));
+  const templateTabs = $derived(slotRegistry.getTemplates("detailTab", gvr));
+  // What the panel of a template tab says of its tab. One that depends on the
+  // object appears once its panel says so.
+  let tabHeaders = $state<Record<string, {present: boolean; label?: string}>>({});
+
+  interface Tab {
+    key: string;
+    label: string;
+    panel?: string;
+    icon?: string;
+  }
+  const tabs = $derived.by((): Tab[] => [
+    ...placed<Tab>(
+      visiblePanels.map((panel) => ({key: panel, label: panelLabels[panel] ?? panel, panel})),
+      templateTabs
+        .filter((t) => tabHeaders[t.key]?.present ?? !t.depends)
+        .map((t) => ({order: t.order, entry: {key: t.key, label: tabHeaders[t.key]?.label || t.label || t.id, icon: t.icon}})),
+    ),
+    ...pluginTabs.map((t) => ({key: t.id, label: t.label})),
+  ]);
   let activePanel = $state("");
   let panelContainer = $state("");
   let panelHost = $state<HTMLDivElement | undefined>();
@@ -182,10 +204,11 @@
   // A shell or a log stream is lost work, so once opened these stay mounted
   // (hidden) until the detail view closes; other panels mount when shown.
   const keepAlivePanels = new Set(["logs", "terminal"]);
+  // So do template tabs, with what the user typed and opened in them.
   let openedKeepAlive = $state<string[]>([]);
   $effect(() => {
     const panel = activePanel;
-    if (keepAlivePanels.has(panel) && !untrack(() => openedKeepAlive).includes(panel)) {
+    if ((keepAlivePanels.has(panel) || templateTabs.some((t) => t.key === panel)) && !untrack(() => openedKeepAlive).includes(panel)) {
       openedKeepAlive = [...untrack(() => openedKeepAlive), panel];
     }
   });
@@ -201,8 +224,15 @@
     panelContainer = container;
     activePanel = panel;
   }
+  /** The tab a template leads to: one of the app's, or one of that plugin. */
+  function showTab(plugin: string, tab: string) {
+    const key = [tab, `template:${plugin}/detailTab/${tab}`].find((k) => tabs.some((t) => t.key === k));
+    if (key) {
+      switchPanel(key);
+    }
+  }
   $effect(() => {
-    const allPanels = [...visiblePanels, ...pluginTabs.map((t) => t.id)];
+    const allPanels = tabs.map((t) => t.key);
     if (allPanels.length > 0 && !allPanels.includes(activePanel)) {
       activePanel = allPanels[0];
     }
@@ -248,8 +278,8 @@
     <div role="status" class="shrink-0 px-4 py-2 text-xs border-b border-destructive/30 bg-destructive/10 text-destructive">
       This object no longer exists in the cluster. Actions are disabled.
     </div>
-  {:else if descriptor.actions.length > 0}
-    <ActionsToolbar {obj} {ctxName} {gvr} {namespace} {name} actions={descriptor.actions} />
+  {:else if descriptor.actions.length > 0 || slotRegistry.getTemplates("objectAction", gvr).length > 0}
+    <ActionsToolbar {obj} {ctxName} {gvr} {namespace} {name} actions={descriptor.actions} {onopenresource} ontab={showTab} />
   {/if}
 
   <!-- Validation warnings -->
@@ -262,19 +292,23 @@
 
   <!-- Panel tab bar -->
   <div class="flex items-center border-b border-border bg-surface shrink-0 overflow-x-auto">
-    {#each visiblePanels as panel}
-      <div class="flex items-center border-b-2 {activePanel === panel ? 'border-accent' : 'border-transparent'}">
+    {#each tabs as {key, label, panel, icon} (key)}
+      <div class="flex items-center border-b-2 {activePanel === key ? 'border-accent' : 'border-transparent'}">
         <button
           type="button"
-          onclick={() => switchPanel(panel)}
-          class="px-4 py-2 text-xs font-medium whitespace-nowrap transition-colors
-            {activePanel === panel
+          onclick={() => switchPanel(key)}
+          class="px-4 py-2 text-xs font-medium whitespace-nowrap transition-colors {icon ? 'inline-flex items-center gap-1.5' : ''}
+            {activePanel === key
               ? 'text-accent'
               : 'text-muted hover:text-fg hover:bg-surface-hover'}"
         >
-          {panelLabels[panel] ?? panel}
+          {#if icon}
+            {@const r = renderer.use()}
+            <span class="w-3 h-3 inline-flex">{#if r}<r.Icon name={icon} size="xs" />{/if}</span>
+          {/if}
+          {label}
         </button>
-        {#if splittablePanels.has(panel)}
+        {#if panel && splittablePanels.has(panel)}
           <button
             type="button"
             onclick={(e) => { e.stopPropagation(); openInBottomPanel(panel) }}
@@ -287,22 +321,30 @@
         {/if}
       </div>
     {/each}
-    {#each pluginTabs as pt}
-      <button
-        type="button"
-        onclick={() => switchPanel(pt.id)}
-        class="px-4 py-2 text-xs font-medium whitespace-nowrap transition-colors border-b-2
-          {activePanel === pt.id
-            ? 'border-accent text-accent'
-            : 'border-transparent text-muted hover:text-fg hover:bg-surface-hover'}"
-      >
-        {pt.label}
-      </button>
-    {/each}
   </div>
 
   <!-- Active panel -->
   <div class="flex-1 overflow-hidden" bind:this={panelHost}>
+    {#each templateTabs as entry (entry.key)}
+      {@const active = activePanel === entry.key}
+      {#if active || entry.depends || openedKeepAlive.includes(entry.key)}
+        {@const r = renderer.use()}
+        <div class="h-full {active ? '' : 'hidden'}">
+          {#if r}
+            <r.TabPanel
+              {entry}
+              at={{context: ctxName, gvr, namespace, name, onopenresource, ontab: (tab) => showTab(entry.plugin, tab)}}
+              {active}
+              onheader={(header) => { tabHeaders[entry.key] = header }}
+            />
+          {:else if renderer.failed}
+            <div role="alert" class="p-4 text-sm text-destructive">
+              The view could not be loaded. <button type="button" class="underline" onclick={() => renderer.retry()}>Try again</button>
+            </div>
+          {/if}
+        </div>
+      {/if}
+    {/each}
     {#each pluginTabs as pt}
       {#if activePanel === pt.id}
         {#if basePluginURL}

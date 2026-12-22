@@ -8,7 +8,7 @@ import {generateDescriptor} from "./generator";
 const log = getLogger("registry");
 import {setRegistryLoaded} from "./loaded.svelte";
 
-export type RenderType = "text" | "badge" | "age" | "progress" | "controlledBy" | "containers" | "plugin";
+export type RenderType = "text" | "badge" | "age" | "progress" | "controlledBy" | "containers" | "plugin" | "template";
 
 export type AlignType = "left" | "right" | "center";
 
