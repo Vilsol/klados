@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: broken
+   labels: oops
+spec:
+  containers:
+    - name: [unclosed, flow
+      image: "unterminated
+  replicas: three
+	tab: indented
+key without colon
