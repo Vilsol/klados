@@ -447,7 +447,7 @@ func (s *PluginService) runAction(ctx context.Context, req *ActionRequest, inv *
 		res := inv.result
 		res.Status, res.Refusal, res.Message = ActionRefused, RefusedTyped, "what you typed does not match"
 		return res, inv.offer
-	case inv.offer != nil && !holds(inv.offer.held, c.current):
+	case inv.offer != nil && !stillHolds(inv.offer.held, c.current):
 		return *refused(RefusedChanged, called(c.act.Target.Name)+" is not as the preview showed it any more; nothing was done"), nil
 	}
 

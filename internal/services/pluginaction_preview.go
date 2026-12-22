@@ -374,8 +374,8 @@ func shownText(s string, n int) string {
 	return b.String()
 }
 
-// holds: obj has the held values still.
-func holds(held []heldValue, obj map[string]any) bool {
+// stillHolds: obj has the held values still.
+func stillHolds(held []heldValue, obj map[string]any) bool {
 	return !slices.ContainsFunc(held, func(h heldValue) bool { return digestOf(valueAt(obj, h.path)) != h.was })
 }
 

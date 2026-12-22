@@ -146,7 +146,7 @@ func (s *PluginService) checkUndo(ctx context.Context, req *ActionRequest, asked
 		switch {
 		case c.targetUID != u.uid:
 			return &c, sameNameRefusal(t.Name)
-		case !holds(u.left, obj):
+		case !stillHolds(u.left, obj):
 			return &c, refusal(RefusedChanged, "%s was changed since, so this cannot be undone", called(t.Name))
 		}
 		return &c, c.effect.cannot(&c)
