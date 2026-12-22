@@ -168,6 +168,9 @@ func (in *inputs) size() int {
 	for _, r := range in.data {
 		add(r)
 	}
+	for _, f := range in.fns {
+		n += f.got.Bytes
+	}
 	return n
 }
 
@@ -207,8 +210,20 @@ func (e *evaluation) Now() (*ui.Bindings, bool) {
 }
 
 // Refresh implements services.LivePanel. Lookups follow the cluster and have
-// nothing to run again; the sources that do come with T17 and T25.
-func (e *evaluation) Refresh([]string) { e.in.poke(changedRefresh) }
+// nothing to run again, data functions do; metrics come with T25.
+func (e *evaluation) Refresh(sources []string) {
+	in := e.in
+	in.m.mu.Lock()
+	if in.again == nil {
+		in.again = map[string]bool{}
+	}
+	for _, name := range sources {
+		in.again[name] = true
+	}
+	in.again[""] = in.again[""] || len(sources) == 0
+	in.m.mu.Unlock()
+	in.poke(changedRefresh)
+}
 
 var (
 	errNoTable = errors.New("the view has no such table")

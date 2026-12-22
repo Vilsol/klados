@@ -25,6 +25,7 @@ import (
 	"github.com/Vilsol/slox"
 
 	"github.com/Vilsol/klados/internal/plugin"
+	"github.com/Vilsol/klados/internal/plugin/types"
 	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/realtime"
 )
@@ -49,6 +50,8 @@ type Config struct {
 	Outputs  Outputs
 	Objects  realtime.Objects
 	Views    realtime.Views
+	// Functions has the results of data functions; nil for none.
+	Functions *plugin.DataFunctions
 }
 
 // Plugins is the plugin service as the manager needs it.
@@ -71,6 +74,14 @@ type Plugin struct {
 	// Enriches tells whether its module has output for objects of a kind, once
 	// it runs.
 	Enriches func(gvr string) bool
+	// Functions are the data functions that the manifest declares, by name.
+	Functions map[string]types.DataFunction
+}
+
+func (p Plugin) function(name string) types.DataFunction {
+	f := p.Functions[name]
+	f.Name = name
+	return f
 }
 
 // Clusters is what is known of a context's cluster, from memory.

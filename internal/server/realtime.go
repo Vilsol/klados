@@ -113,6 +113,9 @@ func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *
 
 	deps.Plugin.SetRealtime(eng.Stores, eng.Projector.Invalidate)
 	rememberConnected(mgr, enrichment)
+	functions := deps.Plugin.Functions()
+	mgr.OnDisconnect(func(id string) { functions.ContextChanged(id, true) })
+	mgr.OnRecovery(func(id string) { functions.ContextChanged(id, false) })
 	deps.Drain.OnChange(func(contextName, node string) {
 		eng.Projector.Reproject(contextName, "core.v1.nodes", []realtime.ObjectKey{{Name: node}})
 	})
