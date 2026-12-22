@@ -27,6 +27,8 @@
 //	                       lines of what a cluster refuses
 //	internal/ui/term       the terminal core: escape sequences, screen,
 //	                       scrollback, selection, search, keys for the program
+//	internal/ui/logview    the log viewer: lines, follow, wrap, search,
+//	                       selection
 //	internal/native        a Go module of its own: the go-gui half and the
 //	                       binary (app/ has the window and screens, widgets/ the
 //	                       widgets, look/ what those share)
