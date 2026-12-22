@@ -21,8 +21,8 @@ type PluginStorage struct {
 	onSet    func(key string)
 }
 
-// OnSet has fn called after each Set with its key. Call it before others use
-// the storage.
+// OnSet has fn called after each Set and Delete with its key. Call it
+// before others use the storage.
 func (s *PluginStorage) OnSet(fn func(key string)) { s.onSet = fn }
 
 func NewPluginStorage(pluginName string) (*PluginStorage, error) {
@@ -56,17 +56,21 @@ func (s *PluginStorage) Set(key, value string) {
 	s.mu.Lock()
 	s.data[key] = value
 	s.mu.Unlock()
-	s.saveDebounced()
-	if s.onSet != nil {
-		s.onSet(key)
-	}
+	s.changed(key)
 }
 
 func (s *PluginStorage) Delete(key string) {
 	s.mu.Lock()
 	delete(s.data, key)
 	s.mu.Unlock()
+	s.changed(key)
+}
+
+func (s *PluginStorage) changed(key string) {
 	s.saveDebounced()
+	if s.onSet != nil {
+		s.onSet(key)
+	}
 }
 
 func (s *PluginStorage) List() []string {
