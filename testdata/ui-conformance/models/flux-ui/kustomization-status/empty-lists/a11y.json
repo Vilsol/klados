@@ -30,7 +30,10 @@
   {"role":"field","name":"Last reconciled","children":[
     "—"
   ]},
-  {"role":"missing","missing":"conditions"},
-  {"role":"missing","missing":"table"},
-  {"role":"missing","missing":"actions"}
+  "No conditions",
+  "Inventory (0 objects)",
+  "Nothing applied yet",
+  {"role":"button","name":"Reconcile now"},
+  {"role":"button","name":"Suspend"},
+  {"role":"button","name":"Open source"}
 ]

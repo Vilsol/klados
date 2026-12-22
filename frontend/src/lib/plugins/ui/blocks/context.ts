@@ -1,4 +1,6 @@
 import {getContext, setContext} from "svelte";
+import type {ActionHost} from "../actions/host";
+import type {ActionRunner} from "../actions/runner.svelte";
 import type {ValueHandlers} from "../values";
 import type {PanelMemory} from "./memory";
 
@@ -6,6 +8,10 @@ import type {PanelMemory} from "./memory";
 export interface PanelHandlers extends ValueHandlers {
   /** The chosen tab of tabs block k has no blocks yet: the host evaluates only the selected one. */
   onselecttab?: (k: string, id: string) => void;
+  /** The open rows of rows table k changed: the host evaluates only their expand blocks. */
+  onexpandrows?: (k: string, rows: string[]) => void;
+  /** Runs what needs the server; without it those actions are not drawn. */
+  actionHost?: ActionHost;
 }
 
 /**
@@ -28,8 +34,12 @@ export interface PanelContext {
   readonly place: PanelPlace | undefined;
   /** A clock for the values; undefined for the shared one. */
   readonly now: number | undefined;
+  /** The handlers; onaction goes through the runner. */
   readonly on: PanelHandlers;
   readonly memory: PanelMemory;
+  readonly runner: ActionRunner;
+  /** What block k keeps while its component comes and goes, until the panel closes. */
+  kept: <T>(k: string, make: () => T) => T;
 }
 
 /** Where a block stands: Section and Card set it for what they hold. */

@@ -1,0 +1,117 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "actions",
+  "label": "Actions",
+  "blocks": [
+    {
+      "t": "actions",
+      "k": "0",
+      "align": "start",
+      "actions": [
+        {
+          "t": "action",
+          "k": "0:suspend",
+          "id": "suspend",
+          "label": "Suspend",
+          "kind": "patch",
+          "mutates": true,
+          "icon": "pause",
+          "confirm": {
+            "title": "Suspend apps?"
+          }
+        },
+        {
+          "t": "action",
+          "k": "0:delete",
+          "id": "delete",
+          "label": "Delete release",
+          "kind": "delete",
+          "mutates": true,
+          "intent": "danger",
+          "icon": "trash-2",
+          "confirm": {
+            "title": "Delete?"
+          }
+        },
+        {
+          "t": "action",
+          "k": "0:reconcile",
+          "id": "reconcile",
+          "label": "Reconcile now",
+          "kind": "patch",
+          "mutates": true,
+          "intent": "primary",
+          "icon": "refresh-cw"
+        },
+        {
+          "t": "action",
+          "k": "0:open",
+          "id": "open",
+          "label": "Open source",
+          "kind": "open",
+          "mutates": false,
+          "ref": {
+            "gvr": "v1",
+            "name": "a"
+          }
+        }
+      ]
+    },
+    {
+      "t": "actions",
+      "k": "1",
+      "align": "end",
+      "actions": [
+        {
+          "t": "action",
+          "k": "1:sync",
+          "id": "sync",
+          "label": "Sync",
+          "kind": "patch",
+          "mutates": true,
+          "intent": "primary",
+          "disabled": true,
+          "disabledReason": "Read-only mode is on for prod",
+          "readOnly": true
+        },
+        {
+          "t": "action",
+          "k": "1:remove",
+          "id": "remove",
+          "label": "Remove",
+          "kind": "delete",
+          "mutates": true,
+          "intent": "danger",
+          "disabled": true,
+          "disabledReason": "Two apps use it"
+        },
+        {
+          "t": "action",
+          "k": "1:docs",
+          "id": "docs",
+          "label": "Documentation",
+          "kind": "external",
+          "mutates": false,
+          "url": "ftp://example.com",
+          "safe": false
+        }
+      ]
+    },
+    {
+      "t": "actions",
+      "k": "2",
+      "align": "start",
+      "actions": [
+        {
+          "t": "action",
+          "k": "2:long",
+          "id": "long",
+          "label": "Rotate the credentials of every database that this application has ever connected to",
+          "kind": "command",
+          "mutates": true
+        }
+      ]
+    }
+  ]
+}

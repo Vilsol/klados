@@ -1,5 +1,7 @@
 import {render, waitFor} from "@testing-library/svelte";
 import {beforeAll, describe, expect, it} from "vitest";
+import {FakeServer} from "$lib/realtime/__tests__/fake";
+import {RealtimeClient} from "$lib/realtime/client";
 import {type ClusterFixture, FixtureCluster, installClusters} from "../../host/__tests__/cluster";
 import Fixture from "../../host/__tests__/Fixture.svelte";
 import {warm} from "../../host/__tests__/warm";
@@ -17,6 +19,9 @@ const served = new Map<string, FixtureCluster>();
 installClusters(served);
 const NOW = Date.parse("2026-12-20T12:00:00Z");
 
+// Never answers: a view table shows its columns and that it is busy.
+const client = new RealtimeClient({transport: new FakeServer().transport});
+
 const handlers = {
   onaction: () => undefined,
   oncopy: () => undefined,
@@ -25,6 +30,8 @@ const handlers = {
   onfilter: () => undefined,
   onselecttab: () => undefined,
   reveal: async () => "",
+  actionHost: {shown: () => undefined, run: async () => ({status: "ok" as const})},
+  onexpandrows: () => undefined,
 };
 
 describe("conformance models", () => {
@@ -38,7 +45,7 @@ describe("conformance models", () => {
       if (cluster) {
         served.set(fixture.place?.context ?? "", cluster);
       }
-      const {container} = render(Fixture, {client: cluster?.client, place: fixture?.place, model: await load(), plugin: "example", now: NOW, ...handlers});
+      const {container} = render(Fixture, {client: cluster?.client ?? client, place: fixture?.place, model: await load(), plugin: "example", now: NOW, ...handlers});
       const read = () => `${print(project(container.querySelector("[data-plugin-ui]") as HTMLElement))}\n`;
       if (cluster) {
         // What the cluster says arrives in its time.

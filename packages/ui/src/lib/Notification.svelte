@@ -5,6 +5,7 @@
   const typeClass: Record<Toast['type'], string> = {
     info: 'bg-surface border-border text-fg',
     success: 'bg-surface border-accent text-fg',
+    warning: 'bg-surface border-warning text-fg',
     error: 'bg-destructive border-destructive text-destructive-fg',
   }
 
@@ -15,7 +16,7 @@
   }
 </script>
 
-<div class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none">
+<div aria-live="polite" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none">
   {#each notificationStore.notifications as toast (toast.id)}
     <div
       class="flex flex-col gap-1 px-3 py-2 rounded border text-sm shadow-lg pointer-events-auto max-w-sm {typeClass[toast.type]}"

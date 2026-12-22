@@ -1,3 +1,20 @@
 [
-  {"role":"missing","missing":"table"}
+  "Nodes (14)",
+  {"role":"searchbox","name":"Search Nodes (14)"},
+  {"role":"grid","name":"Nodes (14)","busy":true,"children":[
+    {"role":"row","children":[
+      {"role":"columnheader","children":[
+        {"role":"checkbox","name":"Select all rows","checked":false}
+      ]},
+      {"role":"columnheader","sort":"ascending","children":[
+        {"role":"button","name":"Name"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Ready"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Taints"}
+      ]}
+    ]}
+  ]}
 ]

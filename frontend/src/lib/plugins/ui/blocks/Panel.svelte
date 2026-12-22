@@ -1,6 +1,8 @@
 <script lang="ts">
   import {tick} from "svelte";
-  import type {PanelModel} from "../model";
+  import ConfirmAction from "../actions/ConfirmAction.svelte";
+  import {ActionRunner} from "../actions/runner.svelte";
+  import type {Action, PanelModel} from "../model";
   import BlockView from "./Block.svelte";
   import Blocks from "./Blocks.svelte";
   import BlockValue from "./BlockValue.svelte";
@@ -33,7 +35,19 @@
   const own = panelMemory();
   const memory = $derived(scope ? panelMemory(scope) : own);
 
+  const runner = new ActionRunner(() => handlers);
+  const on = $derived({...handlers, onaction: handlers.onaction && ((action: Action) => void runner.run(action))});
+  const states = new Map<string, unknown>();
+  function kept<T>(k: string, make: () => T): T {
+    if (!states.has(k)) {
+      states.set(k, make());
+    }
+    return states.get(k) as T;
+  }
+
   setPanel({
+    runner,
+    kept,
     get plugin() {
       return plugin;
     },
@@ -47,7 +61,7 @@
       return memory;
     },
     get on() {
-      return handlers;
+      return on;
     },
   });
   setPlacement({
@@ -90,6 +104,9 @@
     <p role="note" class="text-xs text-muted break-words">{notice}</p>
   {/each}
   <FocusTooltip {root} />
+  {#if runner.asking}
+    {#key runner.asking}<ConfirmAction asking={runner.asking} />{/key}
+  {/if}
 </div>
 
 <style>

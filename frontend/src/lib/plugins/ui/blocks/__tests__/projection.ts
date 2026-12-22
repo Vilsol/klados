@@ -15,6 +15,9 @@ export interface ProjectedNode {
   checked?: boolean;
   expanded?: boolean;
   selected?: boolean;
+  current?: boolean;
+  /** The order of the column: ascending, descending or none. */
+  sort?: string;
   disabled?: boolean;
   busy?: boolean;
   pressed?: boolean;
@@ -38,6 +41,8 @@ const ROLES = [
   "dialog",
   "emphasis",
   "form",
+  "grid",
+  "gridcell",
   "group",
   "heading",
   "img",
@@ -54,6 +59,7 @@ const ROLES = [
   "region",
   "row",
   "rowgroup",
+  "searchbox",
   "separator",
   "status",
   "strong",
@@ -76,7 +82,7 @@ const TRANSPARENT = new Set<string>(["emphasis", "strong", "rowgroup", "term", "
 const LEAVES = new Set<string>(["button", "link", "img", "tab", "progressbar", "meter", "separator"]);
 
 /** Their name is their content, which is listed anyway. */
-const UNNAMED = new Set<string>(["row", "cell", "columnheader"]);
+const UNNAMED = new Set<string>(["row", "cell", "gridcell", "columnheader"]);
 
 interface Computed {
   role: Role;
@@ -121,6 +127,10 @@ function states(el: Element): Partial<ProjectedNode> {
   if (el.matches(":disabled")) {
     out.disabled = true;
   }
+  if (el.hasAttribute("aria-current")) {
+    out.current = true;
+  }
+  out.sort = el.getAttribute("aria-sort") ?? undefined;
   const now = el.getAttribute("aria-valuenow");
   if (now !== null) {
     out.value = Number(now);
@@ -128,7 +138,8 @@ function states(el: Element): Partial<ProjectedNode> {
   return out;
 }
 
-const hidden = (el: Element) => el.getAttribute("aria-hidden") === "true" || (el as HTMLElement).hidden || ["SCRIPT", "STYLE"].includes(el.tagName);
+/** Not for a user, or rows a view has not sent yet: their table is busy. */
+const hidden = (el: Element) => el.getAttribute("aria-hidden") === "true" || el.hasAttribute("data-skeleton") || (el as HTMLElement).hidden || ["SCRIPT", "STYLE"].includes(el.tagName);
 
 export function project(root: HTMLElement): Projected[] {
   const computed = compute(root);

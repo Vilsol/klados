@@ -1,0 +1,23 @@
+[
+  {"role":"list","children":[
+    {"role":"listitem","children":[
+      {"role":"link","name":"apps","description":"Kustomization"},
+      "Applied revision main@sha1:4f2c9e1a",
+      "Ready",
+      {"role":"time","at":"2026-12-20T11:58:00Z"},
+      {"role":"button","name":"Sync"},
+      {"role":"button","name":"Suspend"},
+      {"role":"button","name":"More actions for apps","expanded":false}
+    ]},
+    {"role":"listitem","children":[
+      {"role":"link","name":"A title that is long enough to need more than one line in the narrow places this block is made for","description":"Events"}
+    ]},
+    {"role":"listitem","children":[
+      "monitoring",
+      "Suspended",
+      {"role":"img","name":"Loading","busy":true}
+    ]}
+  ]},
+  "12 more not shown",
+  "No failing kustomization"
+]

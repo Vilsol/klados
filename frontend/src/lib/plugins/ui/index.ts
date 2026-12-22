@@ -1,10 +1,12 @@
 // The plugin UI renderer. The folders beside blocks/ register what they draw
 // with registerBlocks (blocks/registry.ts); import each of them here, so that
-// whoever draws a panel gets every block:
-//
-//   import "./collections"; // T23
+// whoever draws a panel gets every block.
+import "./actions";
+import "./collections";
 import "./host";
 
+export type {ActionAnswer, ActionHost, ActionQuestion, ActionRequest, QuestionFacts, ShownPanel} from "./actions/host";
+export {panelActions} from "./actions/panel-host";
 export {default as Panel} from "./blocks/Panel.svelte";
 export type {PanelHandlers, PanelPlace} from "./blocks/context";
 export type {PanelScope} from "./blocks/memory";

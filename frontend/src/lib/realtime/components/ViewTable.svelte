@@ -411,6 +411,9 @@
     onreorder?.(e.detail.items.map((c) => c.id));
   }
 
+  // Columns in a fixed order are headers and nothing else: no list to drag in, no stops of its own.
+  const FIXED = {dragDisabled: true, autoAriaDisabled: true, zoneTabIndex: -1, zoneItemTabIndex: -1};
+
   const pinnedGridCols = $derived([...prefixGridCols, ...pinnedColumns.map((c) => (c.width ? `${c.width}px` : "400px"))].join(" "));
   const mainGridCols = $derived([...liveMainColumns.map((c) => `minmax(${c.width ?? 20}px, 1fr)`), ...suffixGridCols].join(" "));
   const colCount = $derived(prefixGridCols.length + columns.length + suffixGridCols.length);
@@ -484,16 +487,16 @@
 
 {#snippet headerCell(col: ViewColumn, isLast: boolean)}
   {@const sorted = sort?.columnId === col.id}
-  <div class="relative" data-header-col={col.id} role="columnheader" aria-sort={ariaSort(col.id)}>
+  {@const sorts = col.sortable !== false}
+  <div class="relative" data-header-col={col.id} role="columnheader" aria-sort={sorts ? ariaSort(col.id) : undefined}>
     <!-- div rather than button: native drag-and-drop does not start from a <button>. -->
     <div
-      role="button"
-      tabindex="0"
-      onclick={() => toggleSort(col.id)}
-      onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleSort(col.id); } }}
+      {...sorts ? {role: "button", tabindex: 0} : {}}
+      onclick={() => sorts && toggleSort(col.id)}
+      onkeydown={(e) => { if (sorts && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggleSort(col.id); } }}
       oncontextmenu={(e) => { e.preventDefault(); headerCtxMenu = {x: e.clientX, y: e.clientY, id: col.id, name: col.name}; }}
       class="flex items-center gap-1 px-1 hover:text-fg transition-colors duration-700 text-left w-full cursor-grab active:cursor-grabbing select-none
-        {compact ? 'py-1' : 'py-2'} {sorted && sortFlash ? 'text-accent' : ''}"
+        {compact ? 'py-1' : 'py-2'} {sorted && sortFlash ? 'text-accent' : ''} {col.alignHeader ? (col.align === 'right' ? 'justify-end' : col.align === 'center' ? 'justify-center' : '') : ''}"
       title={sorted && store.provisional ? `Rows are in load order; sorted by ${col.name} when loading finishes` : undefined}
       data-sort-pending={sorted && store.provisional ? "" : undefined}
     >
@@ -504,7 +507,7 @@
         {:else}
           <ArrowUp size={10} class={store.provisional ? "opacity-40" : ""} />
         {/if}
-      {:else}
+      {:else if sorts}
         <ArrowUpDown size={10} class="opacity-30" />
       {/if}
     </div>
@@ -587,7 +590,7 @@
       <div
         class="grid flex-1 pr-2"
         style="grid-template-columns: {mainGridCols}"
-        use:dndzone={{items: liveMainColumns, type: "view-columns", flipDurationMs: 150, dropTargetStyle: {outline: "2px dashed currentColor"}}}
+        use:dndzone={{items: liveMainColumns, type: "view-columns", flipDurationMs: 150, dropTargetStyle: {outline: "2px dashed currentColor"}, ...(onreorder ? {} : FIXED)}}
         onconsider={handleDndConsider}
         onfinalize={handleDndFinalize}
       >

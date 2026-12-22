@@ -21,7 +21,7 @@
     {"role":"img","name":"Error"},
     "Not ready",
     "The secret web-tls was not found in namespace shop.",
-    {"role":"missing","missing":"actions"}
+    {"role":"button","name":"Events"}
   ]},
   {"role":"status","name":"Rolling out","children":[
     {"role":"img","name":"Information"},

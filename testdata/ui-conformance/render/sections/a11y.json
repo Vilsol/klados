@@ -2,7 +2,7 @@
   "Before the sections",
   {"role":"region","name":"Spec","description":"What was asked for.","children":[
     {"role":"heading","name":"Spec","level":3},
-    {"role":"missing","missing":"actions"},
+    {"role":"button","name":"Reload"},
     "What was asked for.",
     "Outer",
     {"role":"region","name":"Template","children":[

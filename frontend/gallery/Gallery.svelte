@@ -1,7 +1,9 @@
 <script lang="ts">
   import {type ClusterFixture, FixtureCluster, installClusters} from "$lib/plugins/ui/host/__tests__/cluster";
   import Fixture from "$lib/plugins/ui/host/__tests__/Fixture.svelte";
+  import type {ActionHost} from "$lib/plugins/ui/index";
   import type {PanelModel} from "$lib/plugins/ui/model";
+  import {viewClient} from "./view-client";
 
   // The conformance models drawn in a real browser, for shoot.mjs. Not part
   // of the app.
@@ -21,6 +23,30 @@
       return {...c, client: cluster?.client};
     });
   const nothing = () => undefined;
+  const tables = viewClient();
+  const actionHost: ActionHost = {
+    shown: () => ({pluginName: "example", slot: "detailTab", templateId: "t", context: "k1", revision: 1n}),
+    run: async ({action, agreed}) =>
+      agreed
+        ? {status: "ok"}
+        : {
+            status: "confirm",
+            question: {
+              id: "q",
+              facts: {
+                plugin: "example",
+                cluster: "prod-eu",
+                target: {kind: "Kustomization", namespace: "flux-system", name: "apps"},
+                effect: "Deletes the object, and then everything that it owns.",
+                danger: true,
+              },
+              label: "Delete",
+              title: "Delete apps and everything that it made?",
+              body: "The objects of its inventory are deleted with it.",
+              typeToConfirm: action.endsWith("delete") ? "apps" : undefined,
+            },
+          },
+  };
 </script>
 
 <div data-gallery={cases.map((c) => c.name).join(" ")} class="p-4 flex flex-col gap-8">
@@ -28,7 +54,7 @@
     <div data-case={c.name}>
       {#if !only}<p class="mb-2 text-xs font-mono text-muted">{c.name}</p>{/if}
       <Fixture
-        client={c.client}
+        client={c.client ?? tables}
         place={c.fixture?.place}
         model={c.model}
         plugin="example"
@@ -38,6 +64,8 @@
         onopen={nothing}
         onexternal={nothing}
         onfilter={nothing}
+        onexpandrows={nothing}
+        {actionHost}
       />
     </div>
   {/each}

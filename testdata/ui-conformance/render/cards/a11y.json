@@ -39,7 +39,7 @@
       {"role":"heading","name":"shop","level":4,"children":[
         {"role":"link","name":"shop","description":"Open shop"}
       ]},
-      {"role":"missing","missing":"actions"}
+      {"role":"button","name":"Copy name"}
     ]},
     {"role":"article","name":"Dashboard","children":[
       {"role":"heading","name":"Dashboard","level":4,"children":[

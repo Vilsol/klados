@@ -1,0 +1,101 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "list",
+  "label": "List",
+  "blocks": [
+    {
+      "t": "list",
+      "k": "0",
+      "more": 12,
+      "total": 15,
+      "items": [
+        {
+          "k": "a",
+          "title": "apps",
+          "subtitle": "Applied revision main@sha1:4f2c9e1a",
+          "icon": "box",
+          "ref": {
+            "gvr": "kustomize.toolkit.fluxcd.io.v1.kustomizations",
+            "kind": "Kustomization",
+            "namespace": "flux-system",
+            "name": "apps"
+          },
+          "accessories": [
+            {
+              "t": "badge",
+              "text": "Ready",
+              "tone": "ok"
+            },
+            {
+              "t": "time",
+              "at": "2026-12-20T11:58:00Z",
+              "format": "relative"
+            }
+          ],
+          "actions": [
+            {
+              "t": "action",
+              "k": "0[a]:sync",
+              "id": "sync",
+              "label": "Sync",
+              "kind": "patch",
+              "mutates": true
+            },
+            {
+              "t": "action",
+              "k": "0[a]:suspend",
+              "id": "suspend",
+              "label": "Suspend",
+              "kind": "patch",
+              "mutates": true
+            },
+            {
+              "t": "action",
+              "k": "0[a]:delete",
+              "id": "delete",
+              "label": "Delete",
+              "kind": "delete",
+              "mutates": true,
+              "intent": "danger"
+            }
+          ]
+        },
+        {
+          "k": "b",
+          "title": "A title that is long enough to need more than one line in the narrow places this block is made for",
+          "onClick": {
+            "t": "action",
+            "k": "0[b]:go",
+            "id": "go",
+            "label": "Events",
+            "kind": "navigate",
+            "mutates": false,
+            "navigate": {
+              "to": "events"
+            }
+          }
+        },
+        {
+          "k": "c",
+          "title": "monitoring",
+          "subtitle": "Suspended",
+          "icon": "pause",
+          "accessories": [
+            {
+              "t": "badge",
+              "state": "pending"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": "list",
+      "k": "1",
+      "items": [],
+      "total": 0,
+      "empty": "No failing kustomization"
+    }
+  ]
+}
