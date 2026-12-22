@@ -16,6 +16,14 @@ type Slot struct {
 	// Depends: only an open panel says whether the contribution appears, or
 	// under which label.
 	Depends bool `json:"depends,omitempty"`
+	// Keywords are further words that the palette finds a command by.
+	Keywords []string `json:"keywords,omitempty"`
+	// Picker: the user picks the object of GVR that a command is about.
+	Picker bool `json:"picker,omitempty"`
+	// To is where a sidebarEntry leads; its category is the Group.
+	To *EntryTo `json:"to,omitempty"`
+	// Badge: a sidebarEntry has a value that only an open panel knows.
+	Badge bool `json:"badge,omitempty"`
 	// Column is how a listColumn is drawn and sorted, as in a view table.
 	Column *TableColumn `json:"column,omitempty"`
 }
@@ -34,6 +42,14 @@ func (t *Template) slot() Slot {
 		s.Icon = orText(a.litString("icon"), s.Icon)
 		s.Depends = s.Depends || a.has("when")
 	}
+	if e := root.child("entry"); e != nil {
+		label = e.get("label")
+		s.Icon = orText(e.litString("icon"), s.Icon)
+		category, fixed := constant(e.get("category"))
+		s.Group, s.Depends = category, s.Depends || !fixed
+		s.Badge = e.has("badge")
+		s.To = &EntryTo{GVR: e.child("to").litString("gvr"), Page: e.child("to").litString("page")}
+	}
 	switch text, ok := constant(label); {
 	case ok:
 		s.Label = text
@@ -41,6 +57,10 @@ func (t *Template) slot() Slot {
 		s.Depends = true
 	default:
 		s.Label = capitalize(t.ID)
+	}
+	s.Picker = root.litString("target") == "picker"
+	if t.Doc != nil {
+		s.Keywords = t.Doc.Keywords
 	}
 	if t.Slot == "listColumn" {
 		s.Column = ev.listColumn(s.Label)

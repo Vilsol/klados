@@ -215,11 +215,15 @@ func TestTemplatesReplaceComponents(t *testing.T) {
 		want  int
 	}{"loads": {"metadata.name", 0}, "does not load": {"metadata.name +", 1}} {
 		t.Run(name, func(t *testing.T) {
+			global := strings.Replace(tc.value, "metadata.name", "host.cluster.name", 1)
 			p := templatePlugin(t, "both", nil, map[string]string{
-				"ui/tab.yaml":   "schema: ui/1.0\nslot: detailTab\nid: x\nlabel: X\ngvr: core.v1.nodes\nblocks: [{fields: {items: [{label: A, value: {text: \"" + tc.value + "\"}}]}}]\n",
-				"ui/field.yaml": "schema: ui/1.0\nslot: overviewField\nid: x\nlabel: X\ngvr: core.v1.nodes\nvalue: {text: \"" + tc.value + "\"}\n",
-				"ui/menu.yaml":  "schema: ui/1.0\nslot: contextMenu\nid: x\ngvr: core.v1.nodes\naction: {label: X, copy: \"" + tc.value + "\"}\n",
-				"ui/col.yaml":   "schema: ui/1.0\nslot: listColumn\nid: x\nlabel: X\ngvr: core.v1.nodes\nvalue: {text: \"" + tc.value + "\"}\n",
+				"ui/tab.yaml":     "schema: ui/1.0\nslot: detailTab\nid: x\nlabel: X\ngvr: core.v1.nodes\nblocks: [{fields: {items: [{label: A, value: {text: \"" + tc.value + "\"}}]}}]\n",
+				"ui/field.yaml":   "schema: ui/1.0\nslot: overviewField\nid: x\nlabel: X\ngvr: core.v1.nodes\nvalue: {text: \"" + tc.value + "\"}\n",
+				"ui/menu.yaml":    "schema: ui/1.0\nslot: contextMenu\nid: x\ngvr: core.v1.nodes\naction: {label: X, copy: \"" + tc.value + "\"}\n",
+				"ui/col.yaml":     "schema: ui/1.0\nslot: listColumn\nid: x\nlabel: X\ngvr: core.v1.nodes\nvalue: {text: \"" + tc.value + "\"}\n",
+				"ui/command.yaml": "schema: ui/1.0\nslot: command\nid: x\naction: {label: X, copy: \"" + global + "\"}\n",
+				"ui/header.yaml":  "schema: ui/1.0\nslot: headerWidget\nid: x\nvalue: {text: \"" + global + "\"}\n",
+				"ui/status.yaml":  "schema: ui/1.0\nslot: statusBar\nid: x\nvalue: {text: \"" + global + "\"}\n",
 			})
 			nodes := "core.v1.nodes"
 			ext := p.Manifest.Extensions
@@ -227,8 +231,14 @@ func TestTemplatesReplaceComponents(t *testing.T) {
 			ext.OverviewFields = []types.ComponentRef{{Gvr: &nodes, Id: "x", Label: "X", Component: "x.js"}}
 			ext.ContextMenu = []types.ComponentRef{{Gvr: &nodes, Id: "x", Label: "X", Component: "x.js"}}
 			ext.ListColumns = []types.ListColumn{{Gvr: nodes, Id: "x", Label: "X", Component: "x.js"}}
+			ext.Commands = []types.Command{{Id: "x", Label: "X"}, {Id: "other", Label: "X"}}
+			ext.HeaderWidgets = []types.ComponentRef{{Id: "x", Label: "X", Component: "x.js"}}
+			ext.StatusBar = []types.ComponentRef{{Id: "x", Label: "X", Component: "x.js"}}
 			reg := NewRegistry(t.Context())
 			testza.AssertNoError(t, reg.Register(p, newDescReg(t)))
+			testza.AssertLen(t, reg.GetCommands(), 1+tc.want, "that of another id stays")
+			testza.AssertLen(t, reg.GetHeaderWidgets(), tc.want)
+			testza.AssertLen(t, reg.GetStatusBarWidgets(), tc.want)
 			testza.AssertLen(t, reg.GetDetailTabs(), 1+tc.want, "that of another kind stays")
 			testza.AssertLen(t, reg.GetOverviewFields(nodes), tc.want)
 			testza.AssertLen(t, reg.GetContextMenuItems(nodes), tc.want)
