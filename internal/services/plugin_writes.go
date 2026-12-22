@@ -179,7 +179,8 @@ const (
 func fate(w plugin.HostWrite) (writeFate, string) {
 	switch {
 	case w.Refused:
-		return writeRefused, plainLine(w.Err.Error(), 300)
+		// The kind is the guest's text, unless the manifest has it.
+		return writeRefused, plainLine(strings.ReplaceAll(w.Err.Error(), orWords(w.GVR, "?"), called(w.GVR)), 300)
 	case !w.Ended:
 		return writeLost, ""
 	case w.Err == nil:
@@ -285,7 +286,11 @@ func (w writesOf) did() string {
 	x := w.done[0]
 	what := map[string]string{"k8s.create": "Created", "k8s.delete": "Deleted", "exec.open": "Opened a shell in"}[x.Method]
 	gvr, _ := resource.ParseGVR(x.GVR)
-	return fmt.Sprintf("%s %s (%s)", orWords(what, "Changed"), called(x.Name), gvr.Resource)
+	name := "an object" // of a generated name
+	if x.Name != "" {
+		name = called(x.Name)
+	}
+	return fmt.Sprintf("%s %s (%s)", orWords(what, "Changed"), name, gvr.Resource)
 }
 
 // commandOutcome is what a command came to: what klados saw it do, whatever the

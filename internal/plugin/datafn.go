@@ -700,6 +700,15 @@ func (w *DataWatch) Refresh() {
 
 // Retarget says which version the panel's object has now.
 func (w *DataWatch) Retarget(t *Target) {
+	if t == nil || w.r == nil {
+		return
+	}
+	w.p.mu.Lock()
+	same := w.r.call.Target != nil && w.r.call.Target.ResourceVersion == t.ResourceVersion
+	w.p.mu.Unlock()
+	if same {
+		return
+	}
 	w.with(func(r *dataResult) { r.retarget(t) })
 }
 

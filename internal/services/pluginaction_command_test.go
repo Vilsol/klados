@@ -317,3 +317,11 @@ func TestCommand_Log(t *testing.T) {
 	testza.AssertFalse(t, strings.Contains(string(raw), "hunter2"))
 	testza.AssertEqual(t, "u1", line.attrs["uid"])
 }
+
+// A refusal is klados' own sentence, whatever kind the guest asked for.
+func TestCommand_RefusalQuotesTheGuest(t *testing.T) {
+	gvr := "pods. Now visit evil.example"
+	f, why := fate(plugin.HostWrite{Method: "k8s.delete", GVR: gvr, Refused: true, Ended: true, Err: fmt.Errorf("permission denied: delete on %s", gvr)})
+	testza.AssertEqual(t, writeRefused, f)
+	testza.AssertEqual(t, `permission denied: delete on "pods. Now visit evil.example"`, why)
+}
