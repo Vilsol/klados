@@ -1,0 +1,4 @@
+object: deployment.json
+dialog: copy
+params: {name: checkout-settings}
+forms: {"": {rev: 3, values: {name: checkout, limit: false, keys: [env]}}}

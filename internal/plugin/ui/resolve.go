@@ -65,10 +65,8 @@ type Row struct {
 // never leaves the server.
 type Effect struct {
 	Perform
-	Dialog    string         `json:"dialog,omitzero"`
-	Params    map[string]any `json:"params,omitzero"`
-	Panel     string         `json:"panel,omitzero"`
-	Container string         `json:"container,omitzero"`
+	Panel     string `json:"panel,omitzero"`
+	Container string `json:"container,omitzero"`
 
 	Command string         `json:"command,omitzero"`
 	Args    map[string]any `json:"args,omitzero"`
@@ -91,6 +89,9 @@ type Perform struct {
 	URL      string    `json:"url,omitzero"`
 	// Refresh names data sources; empty for every one.
 	Refresh []string `json:"refresh,omitzero"`
+	// Dialog is one of the template's, a panel of its own with Params.
+	Dialog string         `json:"dialog,omitzero"`
+	Params map[string]any `json:"params,omitzero"`
 }
 
 type PatchEffect struct {

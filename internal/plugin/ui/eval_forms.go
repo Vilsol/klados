@@ -127,6 +127,8 @@ type formRun struct {
 	ev     *ev
 	rev    int
 	fields map[string]*fieldRun
+	// steps are those of a flow whose when is known.
+	steps map[*pnode]res
 	// s binds input to the values that count.
 	s *bind
 	// submitted: the values are those of the submit that is resolved.
@@ -139,6 +141,7 @@ type formRun struct {
 type fieldRun struct {
 	n    *pnode
 	id   string
+	step *pnode // of a flow
 	sent bool // the window sent a value for it
 	// wrong: it sent one of another type.
 	wrong bool
@@ -168,9 +171,9 @@ func (ev *ev) wants(submit string) bool {
 }
 
 // runForm finds out which values of the form's inputs count: a hidden input is
-// null, a disabled one has its default, one the window has not sent too. submit
-// is the key its submit is below, "" for a live form.
-func (ev *ev) runForm(inputs []*pnode, id, submit string, s *bind) *formRun {
+// null, as one of a hidden step is, a disabled one has its default, one the window
+// has not sent too. submit is the key its submit is below, "" for a live form.
+func (ev *ev) runForm(inputs, steps []*pnode, id, submit string, s *bind) *formRun {
 	sent, known := ev.in.Forms[id]
 	values := sent.Values
 	if ev.in.Input != nil && (!known || ev.wants(submit)) {
@@ -181,7 +184,7 @@ func (ev *ev) runForm(inputs []*pnode, id, submit string, s *bind) *formRun {
 	if c.input == nil {
 		c.input = map[string]any{}
 	}
-	r := &formRun{ev: ev, rev: int(sent.Rev), fields: map[string]*fieldRun{}, s: &c}
+	r := &formRun{ev: ev, rev: int(sent.Rev), fields: map[string]*fieldRun{}, steps: map[*pnode]res{}, s: &c}
 	if ev.wants(submit) {
 		r.submitted = ev.in.Input != nil
 		r.check = &FormCheck{Fields: map[string]string{}}
@@ -200,6 +203,11 @@ func (ev *ev) runForm(inputs []*pnode, id, submit string, s *bind) *formRun {
 			c.input[f.id] = zeroValue(n)
 		}
 	}
+	for _, st := range steps {
+		for _, n := range st.list("inputs") {
+			r.fields[n.litString("id")].step = st
+		}
+	}
 	for _, n := range inputs {
 		r.settle(r.fields[n.litString("id")])
 	}
@@ -215,17 +223,15 @@ func (r *formRun) settle(f *fieldRun) {
 	}
 	f.done = true
 	ev := r.ev
-	for _, key := range []string{"when", "disabledWhen", "default"} {
-		if x := f.n.get(key); x != nil && x.expr != nil {
-			for _, id := range x.expr.Inputs {
-				if id == "" {
-					for _, other := range slices.Sorted(maps.Keys(r.fields)) {
-						r.settle(r.fields[other])
-					}
-				}
-				r.settle(r.fields[id])
-			}
+	if f.step != nil {
+		if f.when = r.shows(f.step); f.when.ok() && f.when.v != true {
+			f.hidden = true
+			r.s.input[f.id] = nil
+			return
 		}
+	}
+	for _, key := range []string{"when", "disabledWhen", "default"} {
+		r.settleRead(f.n.get(key))
 	}
 	f.def = r.defaultOf(f)
 	if !f.sent {
@@ -237,7 +243,9 @@ func (r *formRun) settle(f *fieldRun) {
 		}
 		return res{v: absent}
 	}
-	f.when = flag("when", true)
+	if f.when.ok() {
+		f.when = flag("when", true)
+	}
 	if f.when.ok() && f.when.v != true {
 		f.hidden = true
 		r.s.input[f.id] = nil
@@ -246,6 +254,37 @@ func (r *formRun) settle(f *fieldRun) {
 	if f.off = flag("disabledWhen", false); f.off.ok() && f.off.v == true {
 		r.s.input[f.id] = f.def.v
 	}
+}
+
+// settleRead settles the inputs that x reads.
+func (r *formRun) settleRead(x *field) {
+	if x == nil || x.expr == nil {
+		return
+	}
+	for _, id := range x.expr.Inputs {
+		if id == "" {
+			for _, other := range slices.Sorted(maps.Keys(r.fields)) {
+				r.settle(r.fields[other])
+			}
+		}
+		r.settle(r.fields[id])
+	}
+}
+
+// shows tells whether a step of the flow is shown.
+func (r *formRun) shows(st *pnode) res {
+	x, known := r.steps[st]
+	if known {
+		return x
+	}
+	x = res{v: true}
+	r.steps[st] = x // for its own inputs, when they decide it
+	if w := st.get("when"); w != nil && w.expr != nil {
+		r.settleRead(w)
+		x = r.ev.eval(w.expr, r.s)
+	}
+	r.steps[st] = x
+	return x
 }
 
 func (r *formRun) defaultOf(f *fieldRun) res {
@@ -293,7 +332,7 @@ func (ev *ev) bindLive(forms []*pnode, let *pnode, s *bind) *bind {
 	out.input = maps.Clone(c.input)
 	ev.live = map[*pnode]*formRun{}
 	for _, f := range forms {
-		r := ev.runForm(f.list("inputs"), f.litString("id"), "", sc)
+		r := ev.runForm(f.list("inputs"), nil, f.litString("id"), "", sc)
 		ev.live[f] = r
 		for id := range r.fields {
 			out.input[id] = r.s.input[id]
@@ -318,7 +357,7 @@ func (ev *ev) form(f *pnode, s *bind, k string) *Block {
 	ev.drawn = append(ev.drawn, b.ID)
 	r := ev.live[f]
 	if r == nil {
-		r = ev.runForm(f.list("inputs"), b.ID, k+":submit", s)
+		r = ev.runForm(f.list("inputs"), nil, b.ID, k+":submit", s)
 	}
 	b.InputRev = &r.rev
 	if sub := f.child("submit"); sub != nil {

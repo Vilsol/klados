@@ -1,0 +1,62 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "tools#scale",
+  "label": "Tools",
+  "dialog": {
+    "t": "dialog",
+    "k": "dialog:scale",
+    "title": "Scale checkout",
+    "size": "s",
+    "blocks": [],
+    "inputs": [
+      {
+        "t": "input",
+        "k": "dialog:scale:least",
+        "id": "least",
+        "type": "number",
+        "label": "At least",
+        "value": 5,
+        "required": true,
+        "min": 0,
+        "step": 1,
+        "integer": true
+      },
+      {
+        "t": "input",
+        "k": "dialog:scale:most",
+        "id": "most",
+        "type": "number",
+        "label": "At most",
+        "value": 4,
+        "required": true,
+        "min": 0,
+        "max": 10,
+        "step": 1,
+        "integer": true
+      }
+    ],
+    "layout": "grid",
+    "errors": [
+      "5 at least cannot be more than 4 at most."
+    ],
+    "submit": {
+      "t": "action",
+      "k": "dialog:scale:submit:scale",
+      "id": "scale",
+      "label": "Scale",
+      "kind": "patch",
+      "intent": "default",
+      "mutates": true,
+      "target": {
+        "gvr": "apps.v1.deployments",
+        "kind": "Deployment",
+        "namespace": "shop",
+        "name": "checkout"
+      }
+    },
+    "submitLabel": "Scale",
+    "cancelLabel": "Cancel",
+    "inputRev": 2
+  }
+}

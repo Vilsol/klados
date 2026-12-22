@@ -233,8 +233,8 @@ message PluginRunActionResponse {
   // "show" (ask PreviewAction at once), "offer" (when the user wants it), or
   // missing (there is none).
   bytes confirmation_json = 4;
-  // {kind, ref?, in?, navigate?, text?, url?}: what the frontend does now, with
-  // the fields the model's Action has for it.
+  // {kind, ref?, in?, navigate?, text?, url?, dialog?, params?}: what the
+  // frontend does now, with the fields the model's Action has for it.
   bytes perform_json = 5;
   // {toast?, refresh?, then?, close?, stay?}: what follows. The server has
   // refreshed the data sources; then is a perform. The toast of what changed the

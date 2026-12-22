@@ -569,8 +569,9 @@ type Dialog struct {
 	Size        string        `json:"size,omitzero"`
 	Blocks      []*Block      `json:"blocks,omitzero"`
 	Inputs      []*FormInput  `json:"inputs,omitzero"`
+	Layout      string        `json:"layout,omitzero"`
+	Errors      []string      `json:"errors,omitempty"`
 	Steps       []*DialogStep `json:"steps,omitzero"`
-	Step        *int          `json:"step,omitzero"`
 	Submit      *Action       `json:"submit,omitzero"`
 	SubmitLabel string        `json:"submitLabel,omitzero"`
 	CancelLabel string        `json:"cancelLabel,omitzero"`
@@ -583,6 +584,7 @@ type DialogStep struct {
 	Title  string       `json:"title"`
 	Inputs []*FormInput `json:"inputs,omitzero"`
 	Blocks []*Block     `json:"blocks,omitzero"`
+	Errors []string     `json:"errors,omitempty"`
 }
 
 // Entry is a resolved sidebar entry.

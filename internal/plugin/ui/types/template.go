@@ -1512,7 +1512,7 @@ type Dialog struct {
 	// Content above the form.
 	Blocks Blocks `json:"blocks,omitempty"`
 
-	// The cancel button's text.
+	// The cancel button's text; "Close" by default without a submit.
 	CancelLabel Text `json:"cancelLabel,omitempty"`
 
 	// The inputs; the dialog's submit runs them.
@@ -1544,6 +1544,9 @@ type DialogForm struct {
 
 	// Input layout.
 	Layout DialogFormLayout `json:"layout,omitempty"`
+
+	// Rules over several inputs, checked by the host.
+	Validate []ValidateRule `json:"validate,omitempty"`
 }
 
 type DialogFormLayout string

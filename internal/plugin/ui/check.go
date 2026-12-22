@@ -44,6 +44,7 @@ func (w *tw) check(elem string, n *node, path []string, sc scope, parentOwner, k
 			d = d.withInputs(live)
 		}
 		w.uniqueIDs(n.get("steps"), append(slices.Clone(path), "steps"), "step")
+		w.uniqueStepInputs(n.get("steps"), append(slices.Clone(path), "steps"))
 		return d
 	case "FormSpec", "DialogForm":
 		w.uniqueIDs(n.get("inputs"), append(slices.Clone(path), "inputs"), "input")
@@ -200,6 +201,27 @@ func (w *tw) uniqueIDs(list *node, path []string, what string) {
 			w.problem(it.get("id"), -1, append(slices.Clone(path), fmt.Sprint(i), "id"), 4, SeverityError, fmt.Sprintf("two %ss have the id %s", what, id), "give each its own id")
 		}
 		seen[id] = true
+	}
+}
+
+// uniqueStepInputs: a flow submits the values of all its steps together.
+func (w *tw) uniqueStepInputs(steps *node, path []string) {
+	if steps == nil || steps.kind != seqNode {
+		return
+	}
+	seen := map[string]bool{}
+	for i, st := range steps.items {
+		inputs := st.get("inputs")
+		if inputs == nil || inputs.kind != seqNode {
+			continue
+		}
+		for j, in := range inputs.items {
+			id, ok := in.get("id").str()
+			if ok && seen[id] {
+				w.problem(in.get("id"), -1, append(slices.Clone(path), fmt.Sprint(i), "inputs", fmt.Sprint(j), "id"), 4, SeverityError, "two inputs have the id "+id, "give each its own id, in all steps")
+			}
+			seen[id] = true
+		}
 	}
 }
 

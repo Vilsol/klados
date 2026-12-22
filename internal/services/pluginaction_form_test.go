@@ -217,3 +217,46 @@ func TestRunAction_SensitiveValuesShowNowhere(t *testing.T) {
 		}
 	}
 }
+
+// A dialog opens with the params that the row on the cluster gives, after the
+// question that its template wants, and its submit is of the object it opened
+// for: another one of the name is not touched.
+func TestRunAction_Dialogs(t *testing.T) {
+	d := newDoor(t, map[string]string{"tab": tab + `views:
+  all: {gvr: core.v1.pods}
+dialogs:
+  scale:
+    title: Scale ${params.of}
+    form: {inputs: [{id: count, type: number, label: Count, max: 5}]}
+    submit: {label: Scale, patch: {body: "{'spec': {'n': input.count}}"}}
+blocks:
+  - table:
+      view: all
+      columns: [{label: Name, value: metadata.name}]
+      rowActions: [{label: Scale, dialog: scale, params: {of: row.metadata.name}}]
+  - actions: [{label: Ask, dialog: scale, params: {of: metadata.name}, confirm: "Sure?"}]
+`})
+	req := d.open("detailTab", "tab", "1:ask", pod("web", "u1", nil))
+	testza.AssertEqual(t, ActionConfirm, d.run(req).Status)
+	res := d.confirm(req)
+	testza.AssertEqual(t, &ui.Perform{Kind: "dialog", Dialog: "scale", Params: map[string]any{"of": "web"}}, res.Perform, res.Message)
+	testza.AssertEqual(t, "", res.Success.Toast)
+
+	db := pod("db", "u-db", nil)
+	d.panels.rows["0 db"] = ui.Row{Object: db, Version: 7}
+	req = d.open("detailTab", "tab", "0:row:scale", pod("web", "u1", nil))
+	req.Row = &ActionRow{Namespace: "default", Name: "db", UID: "u-db", Version: 7}
+	res = d.run(req)
+	testza.AssertEqual(t, &ui.Perform{Kind: "dialog", Dialog: "scale", Params: map[string]any{"of": "db"}}, res.Perform, res.Message)
+
+	submit := func(uid string) ActionResult {
+		req := d.open("detailTab", "tab#scale", "dialog:scale:submit:scale", pod("web", "u2", nil))
+		d.panels.shown[d.revs].then.Params = map[string]any{"of": "web"}
+		req.Input, req.TargetUID = []byte(`{"count": 3}`), uid
+		return d.run(req)
+	}
+	assertRefused(t, RefusedObject, submit("u1"), "it was opened for the pod before")
+	testza.AssertLen(t, d.did, 0)
+	res = submit("u2")
+	testza.AssertEqual(t, ActionDone, res.Status, res.Message)
+}

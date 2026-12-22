@@ -1904,7 +1904,7 @@ export interface SidebarEntry {
   badge?: Value;
 }
 /**
- * A resolved dialog or flow; step is the current step's index.
+ * A resolved dialog or flow. Which step is shown is the renderer's; a step that is not here is skipped.
  */
 export interface Dialog {
   t: "dialog";
@@ -1925,7 +1925,14 @@ export interface Dialog {
     blocks?: Block[];
     errors?: string[];
   }[];
-  step?: number;
+  /**
+   * Of inputs.
+   */
+  layout?: "stack" | "grid";
+  /**
+   * Rules over several inputs that do not hold.
+   */
+  errors?: string[];
   submit?: Action;
   submitLabel?: string;
   cancelLabel?: string;

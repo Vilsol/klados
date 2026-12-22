@@ -1,0 +1,121 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "tools#copy",
+  "label": "Tools",
+  "dialog": {
+    "t": "dialog",
+    "k": "dialog:copy",
+    "title": "Copy the settings of checkout",
+    "size": "m",
+    "blocks": [
+      {
+        "t": "text",
+        "k": "dialog:copy.0",
+        "text": "Makes a ConfigMap of what the deployment has now.",
+        "tone": "neutral"
+      }
+    ],
+    "steps": [
+      {
+        "id": "name",
+        "title": "Name",
+        "inputs": [
+          {
+            "t": "input",
+            "k": "dialog:copy.s0:name",
+            "id": "name",
+            "type": "text",
+            "label": "Name",
+            "value": "copy",
+            "required": true,
+            "maxLength": 1024,
+            "format": "dns1123Subdomain"
+          },
+          {
+            "t": "input",
+            "k": "dialog:copy.s0:limit",
+            "id": "limit",
+            "type": "toggle",
+            "label": "Only some settings",
+            "value": true
+          }
+        ],
+        "blocks": []
+      },
+      {
+        "id": "which",
+        "title": "Settings",
+        "inputs": [
+          {
+            "t": "input",
+            "k": "dialog:copy.s1:keys",
+            "id": "keys",
+            "type": "multiSelect",
+            "label": "Settings",
+            "value": [
+              "image",
+              "env"
+            ],
+            "required": true,
+            "options": [
+              {
+                "value": "image"
+              },
+              {
+                "value": "env"
+              },
+              {
+                "value": "resources"
+              }
+            ],
+            "style": "checkboxes"
+          }
+        ],
+        "blocks": []
+      },
+      {
+        "id": "sum",
+        "title": "Summary",
+        "inputs": [],
+        "blocks": [
+          {
+            "t": "fields",
+            "k": "dialog:copy.s2.0",
+            "layout": "grid",
+            "items": [
+              {
+                "label": "Name",
+                "value": {
+                  "t": "text",
+                  "text": "copy",
+                  "copy": "copy"
+                }
+              },
+              {
+                "label": "Settings",
+                "value": {
+                  "t": "text",
+                  "text": "image, env",
+                  "copy": "image, env"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "submit": {
+      "t": "action",
+      "k": "dialog:copy:submit:copy-settings",
+      "id": "copy-settings",
+      "label": "Copy settings",
+      "kind": "apply",
+      "intent": "default",
+      "mutates": true
+    },
+    "submitLabel": "Create",
+    "cancelLabel": "Cancel",
+    "inputRev": 5
+  }
+}

@@ -239,13 +239,17 @@ func (ev *ev) dialog(d *pnode, s *bind, k string, submit *field) *Dialog {
 	if r := ev.text(d.get("title"), s); r.ok() {
 		out.Title = ev.out(r.str())
 	}
-	r := ev.runForm(ownInputs(d), "", k+":submit", s)
+	steps := d.list("steps")
+	r := ev.runForm(ownInputs(d), steps, "", k+":submit", s)
 	is := r.s
 	if len(r.fields) > 0 {
 		out.InputRev = &r.rev
 	}
 	if submit == nil {
 		submit = d.get("submit")
+	}
+	if submit == nil {
+		out.CancelLabel = "Close"
 	}
 	readOnly := false
 	if submit != nil && submit.node != nil {
@@ -267,27 +271,26 @@ func (ev *ev) dialog(d *pnode, s *bind, k string, submit *field) *Dialog {
 	}
 	out.Blocks = ev.blocks(d.list("blocks"), is, k)
 	if f := d.child("form"); f != nil {
+		out.Layout = f.litString("layout")
 		out.Inputs = r.inputs(f.list("inputs"), k, readOnly)
+		out.Errors = r.rules(f.list("validate"), out.Inputs)
 	}
-	if steps := d.list("steps"); len(steps) > 0 {
-		step := 0
-		out.Step = &step
-		for i, st := range steps {
-			if w := st.get("when"); w != nil && w.expr != nil {
-				if r := ev.eval(w.expr, is); r.ok() && r.v != true {
-					continue
-				}
-			}
-			ds := &DialogStep{ID: st.litString("id")}
-			if r := ev.text(st.get("title"), is); r.ok() {
-				ds.Title = ev.out(r.str())
-			}
-			sk := fmt.Sprintf("%s.s%d", k, i)
-			ds.Inputs = r.inputs(st.list("inputs"), sk, readOnly)
-			ds.Blocks = ev.blocks(st.list("blocks"), is, sk)
-			out.Steps = append(out.Steps, ds)
+	errs := out.Errors
+	for i, st := range steps {
+		if x := r.shows(st); x.ok() && x.v != true {
+			continue
 		}
+		ds := &DialogStep{ID: st.litString("id")}
+		if r := ev.text(st.get("title"), is); r.ok() {
+			ds.Title = ev.out(r.str())
+		}
+		sk := fmt.Sprintf("%s.s%d", k, i)
+		ds.Inputs = r.inputs(st.list("inputs"), sk, readOnly)
+		ds.Errors = r.rules(st.list("validate"), ds.Inputs)
+		ds.Blocks = ev.blocks(st.list("blocks"), is, sk)
+		out.Steps = append(out.Steps, ds)
+		errs = append(errs, ds.Errors...)
 	}
-	r.finish(nil)
+	r.finish(errs)
 	return out
 }

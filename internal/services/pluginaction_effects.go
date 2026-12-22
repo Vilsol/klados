@@ -95,8 +95,8 @@ func verbs(v ...string) func(*ui.ResolvedAction) []string {
 
 // actionEffects is the one place that says what an action of each kind does.
 // Those without run are refused as not supported yet, after every check:
-// dialog is T29's (docs/PLUGIN_UI.md, 14.3), openPanel T24's, download T26's and
-// saveSettings T32's. A Wasm command with a target, arguments or form values is
+// openPanel is T24's (docs/PLUGIN_UI.md, 14.3), download T26's and saveSettings
+// T32's. A Wasm command with a target, arguments or form values is
 // T18's (commandLimits).
 var actionEffects = effectTable(map[string]actionEffect{
 	"open":      {what: "opening an object", run: perform},
@@ -104,7 +104,7 @@ var actionEffects = effectTable(map[string]actionEffect{
 	"copy":      {what: "copying", run: perform},
 	"external":  {what: "opening a link", run: perform},
 	"refresh":   {what: "refreshing", run: refreshSources},
-	"dialog":    {what: "opening a dialog"},
+	"dialog":    {what: "opening a dialog", run: perform},
 	"openPanel": {what: "opening a panel"},
 	"download":  {what: "downloading"},
 	"command": {

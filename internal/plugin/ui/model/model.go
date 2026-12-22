@@ -5094,7 +5094,8 @@ func (j *Confirm) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// A resolved dialog or flow; step is the current step's index.
+// A resolved dialog or flow. Which step is shown is the renderer's; a step that is
+// not here is skipped.
 type Dialog struct {
 	// Blocks corresponds to the JSON schema field "blocks".
 	Blocks []Block `json:"blocks,omitempty"`
@@ -5105,6 +5106,9 @@ type Dialog struct {
 	// Error corresponds to the JSON schema field "error".
 	Error *ErrorText `json:"error,omitempty"`
 
+	// Rules over several inputs that do not hold.
+	Errors []string `json:"errors,omitempty"`
+
 	// InputRev corresponds to the JSON schema field "inputRev".
 	InputRev *int `json:"inputRev,omitempty"`
 
@@ -5114,6 +5118,9 @@ type Dialog struct {
 	// K corresponds to the JSON schema field "k".
 	K Key `json:"k"`
 
+	// Of inputs.
+	Layout *DialogLayout `json:"layout,omitempty"`
+
 	// ReadOnly corresponds to the JSON schema field "readOnly".
 	ReadOnly *ReadOnly `json:"readOnly,omitempty"`
 
@@ -5122,9 +5129,6 @@ type Dialog struct {
 
 	// State corresponds to the JSON schema field "state".
 	State *State `json:"state,omitempty"`
-
-	// Step corresponds to the JSON schema field "step".
-	Step *int `json:"step,omitempty"`
 
 	// Steps corresponds to the JSON schema field "steps".
 	Steps []DialogStepsElem `json:"steps,omitempty"`
@@ -5140,6 +5144,36 @@ type Dialog struct {
 
 	// Title corresponds to the JSON schema field "title".
 	Title string `json:"title"`
+}
+
+type DialogLayout string
+
+const DialogLayoutGrid DialogLayout = "grid"
+const DialogLayoutStack DialogLayout = "stack"
+
+var enumValues_DialogLayout = []interface{}{
+	"stack",
+	"grid",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *DialogLayout) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_DialogLayout {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_DialogLayout, v)
+	}
+	*j = DialogLayout(v)
+	return nil
 }
 
 type DialogSize string
@@ -5234,9 +5268,6 @@ func (j *Dialog) UnmarshalJSON(value []byte) error {
 	}
 	if plain.InputRev != nil && 0 > *plain.InputRev {
 		return fmt.Errorf("field %s: must be >= %v", "inputRev", 0)
-	}
-	if plain.Step != nil && 0 > *plain.Step {
-		return fmt.Errorf("field %s: must be >= %v", "step", 0)
 	}
 	if plain.T != "dialog" {
 		return fmt.Errorf("field %s: must be equal to %s", "t", "dialog")

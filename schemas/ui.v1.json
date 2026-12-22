@@ -1967,7 +1967,7 @@
         "steps": { "type": "array", "minItems": 1, "maxItems": 8, "items": { "$ref": "#/$defs/DialogStep" }, "description": "A multi-step flow, at most 8." },
         "submit": { "$ref": "#/$defs/Action", "description": "Required with form or steps." },
         "submitLabel": { "$ref": "#/$defs/Text", "default": "Apply", "description": "The submit button's text." },
-        "cancelLabel": { "$ref": "#/$defs/Text", "default": "Cancel", "description": "The cancel button's text." }
+        "cancelLabel": { "$ref": "#/$defs/Text", "default": "Cancel", "description": "The cancel button's text; \"Close\" by default without a submit." }
       },
       "examples": [{ "title": "Scale ${metadata.name}", "form": { "inputs": [{ "id": "replicas", "label": "Replicas", "type": "number", "min": 0 }] }, "submit": { "label": "Scale", "patch": { "body": "{'spec': {'replicas': input.replicas}}", "subresource": "scale" } } }]
     },
@@ -1976,7 +1976,8 @@
       "properties": {
         "id": { "$ref": "#/$defs/Id", "description": "The form's id." },
         "inputs": { "type": "array", "minItems": 1, "maxItems": 40, "items": { "$ref": "#/$defs/Input" }, "description": "At most 40." },
-        "layout": { "enum": ["stack", "grid"], "default": "stack", "description": "Input layout." }
+        "layout": { "enum": ["stack", "grid"], "default": "stack", "description": "Input layout." },
+        "validate": { "type": "array", "items": { "$ref": "#/$defs/ValidateRule" }, "description": "Rules over several inputs, checked by the host." }
       }
     },
     "DialogStep": {

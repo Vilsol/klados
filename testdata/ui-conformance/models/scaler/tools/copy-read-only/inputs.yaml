@@ -1,0 +1,5 @@
+object: deployment.json
+dialog: copy
+params: {name: checkout-settings}
+host: {readOnly: true, clusterName: prod}
+forms: {"": {rev: 3, values: {name: copy, limit: false}}}

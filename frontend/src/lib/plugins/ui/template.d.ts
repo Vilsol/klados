@@ -7826,6 +7826,10 @@ export interface DialogForm {
    */
   layout?: "stack" | "grid";
   /**
+   * Rules over several inputs, checked by the host.
+   */
+  validate?: ValidateRule[];
+  /**
    * This interface was referenced by `DialogForm`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
    */

@@ -34,13 +34,12 @@ func TestRunAction_EveryKindIsDecided(t *testing.T) {
   d: {title: D, blocks: [{text: hi}]}
 blocks:
   - actions:
-      - {label: Dialog, dialog: d}
       - {label: Yaml, openPanel: yaml}
       - {label: Save, download: {content: metadata.name, filename: x.txt}}
       - {label: Args, command: c, mutates: false, args: {a: metadata.name}}
       - {label: Object, command: c, mutates: true, confirm: "Sure?"}
 `})
-	for _, id := range []string{"dialog", "yaml", "save", "args", "object"} {
+	for _, id := range []string{"yaml", "save", "args", "object"} {
 		assertRefused(t, RefusedUnsupported, run2(d, id), id)
 	}
 	for _, kind := range []string{"patch", "delete", "apply"} {

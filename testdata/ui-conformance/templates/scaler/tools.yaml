@@ -1,0 +1,48 @@
+schema: ui/1.0
+slot: detailTab
+id: tools
+label: Tools
+gvr: apps.v1.deployments
+blocks:
+  - actions:
+      - {label: Scale, dialog: scale, intent: primary}
+      - {label: Copy settings, dialog: copy, params: {name: "metadata.name + '-settings'"}}
+dialogs:
+  scale:
+    title: Scale ${metadata.name}
+    size: s
+    form:
+      layout: grid
+      inputs:
+        - {id: least, label: At least, type: number, default: "1", min: 0, required: true}
+        - {id: most, label: At most, type: number, default: spec.replicas, min: 0, max: 10, required: true}
+      validate: [{rule: input.least <= input.most, message: "${input.least} at least cannot be more than ${input.most} at most."}]
+    submit: {label: Scale, patch: {body: "{'spec': {'replicas': input.most}, 'metadata': {'annotations': {'scaler/least': string(input.least)}}}"}}
+    submitLabel: Scale
+  copy:
+    title: Copy the settings of ${metadata.name}
+    blocks: [{text: Makes a ConfigMap of what the deployment has now., tone: neutral}]
+    steps:
+      - id: name
+        title: Name
+        inputs:
+          - {id: name, label: Name, type: text, format: dns1123Subdomain, default: params.name, required: true}
+          - {id: limit, label: Only some settings, type: toggle}
+        validate: [{rule: input.name != metadata.name, message: "${input.name} is the deployment's own name."}]
+      - id: which
+        title: Settings
+        when: input.limit
+        inputs:
+          - {id: keys, label: Settings, type: multiSelect, style: checkboxes, options: [image, env, resources], required: true}
+      - id: sum
+        title: Summary
+        inputs: []
+        blocks:
+          - fields:
+              items:
+                - {label: Name, value: {text: input.name}}
+                - {label: Settings, value: {text: "input.keys == null ? 'All' : input.keys.join(', ')"}}
+    submit:
+      label: Copy settings
+      apply: {object: "{'apiVersion': 'v1', 'kind': 'ConfigMap', 'metadata': {'name': input.name, 'namespace': metadata.namespace}, 'data': {'keys': input.keys == null ? 'all' : input.keys.join(',')}}"}
+    submitLabel: Create
