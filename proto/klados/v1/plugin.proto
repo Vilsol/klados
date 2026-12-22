@@ -15,7 +15,8 @@ service PluginService {
   // PreviewAction tells, in preview_json, what the action would change that the
   // same request would confirm now, with the question's id as confirms. It
   // changes nothing and leaves the question open. It asks the cluster and may
-  // take seconds, so the question is shown without waiting for it.
+  // take seconds, so the question is shown without waiting for it. A client has
+  // four at a time (REFUSAL_BUSY).
   rpc PreviewAction(PluginRunActionRequest) returns (PluginRunActionResponse);
   // The newest 100 actions of a plugin that changed a cluster, or were to, the
   // newest first (services.RecentAction).
@@ -234,7 +235,8 @@ message PluginRunActionResponse {
   // the fields the model's Action has for it.
   bytes perform_json = 5;
   // {toast?, refresh?, then?, close?, stay?}: what follows. The server has
-  // refreshed the data sources; then is a perform.
+  // refreshed the data sources; then is a perform. The toast of what changed the
+  // cluster begins with the host's words, and is drawn as it comes.
   bytes success_json = 6;
   // For how many seconds what was done can be reverted (undoes), 0 for never.
   uint32 undo_seconds = 7;

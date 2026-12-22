@@ -2269,7 +2269,7 @@ saw), audit, and offer undo. What a plugin may not write is in 4.10.6.
 
   | Status | Shown as |
   |---|---|
-  | `ok` | `onSuccess` |
+  | `ok` | `onSuccess`. Of what changed the cluster the toast begins with klados' words: "Changed web (pods). The plugin says: Refreshed" |
   | `error` | An error toast, or field errors on a form |
   | `sent` | "<label>: sent": a command was started, and nothing will tell how it ended |
   | `refused` | A warning toast that names the refusal ("Read-only mode is on for prod"; "Not permitted: patch on kustomizations"). Nothing happened. The refusals `object`, `changed`, `gone`, `disabled`, `revision` and `reloaded` mean that the view is out of date: it is already updating. `evaluation` means that the template failed or took too long, which nothing will change by itself |
@@ -2285,9 +2285,9 @@ saw), audit, and offer undo. What a plugin may not write is in 4.10.6.
     degrades the plugin (`PLUGIN_ARCHITECTURE.md`, "Breaker").
 - **Undo** is offered only for a `patch` with a declared `undo`. The toast
   shows Undo for 10 s. Undo is itself a mutating action: it checks
-  read-only again and uses `ifUnchanged` against the version the first
-  patch produced. If anything else changed the object since, undo is
-  refused with that reason. Delete and apply have no undo. A command has
+  read-only again, and is refused when what it writes over is not as the
+  patch left it. klados computes whether it restores what was there, and asks
+  the user when it does not (4.10.6). Delete and apply have no undo. A command has
   undo only when it declares an `undo` command, which is subject to the
   same rules.
 
@@ -2338,8 +2338,8 @@ model.
 6. the cluster is writable (`readOnly`), if the effect changes something: patch,
    apply and delete always do, a command when it says so, and one that says
    it does not has every write refused by the plugin host;
-7. the manifest declares the verb on the kind of the resolved target
-   (`permission`);
+7. the kind of the resolved target is written as kinds are, whatever the loader
+   let through, and the manifest declares the verb on it (`permission`);
 8. the object is the one shown, by UID (`object`), and the action is offered,
    can be evaluated (`evaluation`), is enabled (`disabled`) and the same
    (`changed`). For an action that changes something the object is read from
@@ -2432,14 +2432,18 @@ began.
 that an answer is `uncertain`, and the id never runs it again, when:
 
 - its answer was lost, as `cluster.Manager.Serve` finds, or its caller left;
-- a write timed out: 502, 504, or the API server gave up waiting;
+- a write got a server error (5xx): etcd may still commit what the API server
+  gave up on, and a proxy may have lost the answer. Not so when the error says
+  that an admission webhook failed or refused: they are asked before the write;
 - the cluster turned unavailable while it ran, unless the effect is `oneWrite`:
   the last call it makes is its only write, so if the gate kept a call back,
   nothing was sent. A plugin's command is not: its code goes on, whatever became
   of the cluster, so an early answer never says that nothing happened.
 
 An effect says that it did nothing with an `*ActionRefusal`. Everything else is
-`error`: the cluster or the plugin refused it.
+`error`: the cluster or the plugin refused it. No write is sent twice, not even by
+client-go, which repeats what is answered with a `Retry-After`: the connection
+lets it do so only after a 429, which comes before the work.
 
 **Commands** run through `plugin_command`, which tells the guest its cluster and
 nothing else. So a command with a target, arguments or form values is
@@ -2451,7 +2455,8 @@ The answer is `sent`, and `onSuccess` is not used.
 ones and questions included (DEBUG for those the frontend performs): client,
 invocation, plugin, slot, template, action id, kind, `mutates`, context, target
 with its UID, the paths a patch changes, what it undoes, confirmed, result,
-refusal. Never the label, the texts, the
+refusal. So has a click that was turned away as `busy` or for an id that was used,
+and a preview, as `plugin action preview` with its outcome. Never the label, the texts, the
 reason, the arguments or the error, which may quote an object or a form. Nor the
 name of a target that is not on the cluster, which may be a form's value: only of
 one that was read from there or sent there. The line is written also when the
@@ -2506,6 +2511,15 @@ kept for it) and one question for all of them.
 
 Code: `internal/services/pluginaction_{writes,preview,undo,recent}.go`.
 
+**The kind** of a target is a constant in the one spelling of a GVR (the schema's
+`Gvr`), inside an expression as in a `gvr` field. `ref('.v1.secrets', …)` and a
+kind with a slash would lead the URL to something else than what is checked and
+shown; the loader refuses them, RunAction does so again, and a manifest cannot
+declare one (its `group`, `version` and `resource` have patterns). So a manifest
+names no subresource either: the verb `patch` covers `status` and `scale`, the only
+two that a template can name. What klados decides by a kind (a Secret's
+protections) it decides by the parsed one, in any version.
+
 **One call each.** Its last call is its only write, sent once, under the field
 manager `klados-plugin-<name>`:
 
@@ -2528,6 +2542,8 @@ manager `klados-plugin-<name>`:
   view as the window had it) with the one on the cluster, refuses (`changed`)
   when they differ, and sends it with the call. For another target than the
   view's it is the version at the time of the question.
+- *After a preview* the call has the version that was read just before it, so
+  nothing that the preview told of changes in between.
 
 **What a plugin may not write**, refused as `permission` before anybody is asked,
 an `undo` included:
@@ -2535,15 +2551,20 @@ an `undo` included:
 - of `metadata`, anything but `labels` and `annotations` (an `apply` also has
   `name` and `namespace`): so no finalizers, owners, managed fields,
   `generateName`, or a UID or version of its own;
+- `kubectl.kubernetes.io/last-applied-configuration`, however it would get there
+  (named, in a map of all annotations, copied): the next `kubectl apply` deletes
+  the fields that only it has. A patch that replaces all annotations may lose it,
+  and the preview says so;
 - `status`, but through `subresource: status`, which writes nothing else;
   through `scale`, anything but `spec.replicas`. A custom resource without a
   status subresource cannot have its status changed;
 - `apiVersion` and `kind` of an object that exists, or a list of objects;
 - a JSON pointer that does not start with `/`: API servers read it as another
   one;
-- `copy`, `move` and `test` of a JSON patch on a Secret, and on any kind the
-  plugin may not `get`: they would copy a value to where it can be read, or
-  guess it;
+- `copy`, `move` and `test` of a JSON patch on a Secret, on any kind the
+  plugin may not `get`, and of what templates see blank or not at all (a
+  ConfigMap's `binaryData`, managed fields, kubectl's annotation): they would
+  copy a value to where it can be read, or guess it;
 - an empty value in a Secret's `data` or `stringData`, or a ConfigMap's
   `binaryData`. Templates see these values as `""`, so an action that writes back
   what it reads would wipe them.
@@ -2556,37 +2577,58 @@ the preview shows the object.
 the object is gone, replaced or changed is a refusal, for nothing was done; so is
 what the user's own account may not do. A quota, a policy, fields of other
 managers, and values it does not accept (named by field, with the reason) are an
-`error`. A policy's own text is shown, but not for a Secret.
+`error`. A policy's own text is shown, but not for a Secret. A JSON patch that does
+not fit is one answer (`changed`), the UID and version that klados tests included:
+the API server does not say which operation it was. Names and field paths that
+hold more than letters, digits and `._:/$[]-` are quoted: a name is the plugin's
+text, and must not read as klados' own.
 
 **Preview.** `PreviewAction` takes the request that would confirm a question, and
-runs every check of the confirmation. The question never waits for it, and stays
-open. It sends the same call with `dryRun=All`, for 5 s at most, and answers:
+runs every check of the confirmation. There is none without a question, which only
+a user's click brings up: a template that says `preview: true` gets it once the
+question is open, not before. A client has at most 4 made at a time (`busy`). The
+question never waits for it, and stays open. It sends the same call with
+`dryRun=All`, for 5 s at most, and answers:
 
 - `outcome`: `checked`; `refused`, the cluster would not do it, and `why`; or
   `unchecked`, when it did not tell: a webhook without dry runs, an error, no
-  answer in time. Without a dry run the change is shown as the action has it;
+  answer in time, a kind that gets no dry run. Then the change is what klados
+  computes with the API server's own patch library, or the object to apply;
 - `changes`: `path`, `op` (`add`, `remove`, `change`), `before` and `after` as JSON
   of at most 300 bytes, for at most 100 changes; `more` counts the others. Compared
   is the object read from the cluster just now, never the state shown, which has
-  blanks. Left out: the status (unless it is what is patched), versions,
-  timestamps, managed fields, kubectl's annotation;
+  blanks. Left out: the status (unless it is what is patched), the UID, versions,
+  timestamps and managed fields;
 - `object` instead: YAML of what an apply would make, at most 16 KiB (`cut`).
 
 Values of a Secret are `hidden`; invisible characters are spelled out. The plugin
-never sees a preview. Whoever confirms after a preview agrees to what it
-showed: when a value it told of (`before`) is another by then, the action is
-refused (`changed`). A cluster refuses a dry run as it would the write, and a
-read-only cluster gets none. An aggregated API server that is not built on
-Kubernetes' library may ignore `dryRun` and write; kubectl trusts it as well.
+never sees a preview. Whoever confirms after a preview agrees to all it told:
+when a value it listed is another by then, or one that the action writes or reads
+and that it did not list because it stays, the action is refused (`changed`). A
+cluster refuses a dry run as it would the write, and a read-only cluster gets none.
+
+*Who gets a dry run.* Only the cluster's own API server is known to keep one: the
+option is honoured by its storage, not by the endpoint, so an aggregated server
+with a storage of its own may write, and neither its answer nor its schema tells.
+So a kind outside the built-in groups gets one only when the APIService of its
+group and version has no `service`, which is read once for a connection; when the
+user may not read that, only when there is a CustomResourceDefinition for it.
 
 **Undo.** A `patch` with an `undo` that was done answers with `undo_seconds`, 10. A
 request with a new invocation and `undoes`, from the same client and within 15 s,
 reverts it as an action of its own: the plugin runs, in the same load; the
-cluster is connected and writable; the verb is declared; the object has the UID
-and the very version that the patch left, checked and sent with the call. Its body
-was evaluated with the action, from the object on the cluster. The user is asked
-first when the target is not the view's object or row, or when the undo changes
-a path that the patch did not. It has no undo of its own.
+cluster is connected and writable; the verb is declared; the object has the UID,
+and at every path that the patch or the undo writes the value that the patch left
+(a list as a whole). What else changed, as a controller's status, does not matter;
+the call has the version that was read just before it. Its body was evaluated with
+the action, from the object on the cluster.
+
+"Undo" is the plugin's claim, and klados checks it: it applies the undo to what the
+patch left, and compares those paths with the object as it was. When that does not
+bring it back the user is asked, and `effect.text` says "It is another change, which
+the plugin calls undo". The user is also asked when the target is not the view's
+object or row. It has no undo of its own. A custom resource whose scale is not its
+`spec.replicas` cannot have a scale undone: klados does not find the value.
 
 **Recent actions.** `ListRecentActions` gives the newest 100 of a plugin that change
 a cluster, refused, failed and uncertain ones too, with what the log has: no value
@@ -2596,7 +2638,9 @@ before their action was known, and commands from the palette.
 
 **What a renderer draws:** beside the question, its preview, with a state for
 "still asking", its outcome and `why`, the count of `more`, "hidden" for hidden
-values, and "this changes nothing" for no change; an Undo in the toast for
+values, and for no change "this changes nothing" when the outcome is `checked`, and
+for `unchecked` that klados only computed it; the toast as it comes, klados' words
+first; an Undo in it for
 `undo_seconds`, whose answer may be a question; and the plugin page's list.
 
 ### 4.11 Slots
@@ -3355,7 +3399,8 @@ ends the operation as `refused`.
   or `self[x]` finds none; a Secret is blanked by the kind that was read,
   whatever the object says it is.
 - Change anything without a declared verb, or an object's owners, finalizers and
-  other metadata than labels and annotations (4.10.6). It cannot write to a read-only
+  other metadata than labels and annotations, or what kubectl applied last
+  (4.10.6). It cannot write to a read-only
   cluster in any way. It cannot write through a command that declared
   `mutates: false`.
 - Load anything from the network: no remote images, fonts or scripts. A
@@ -3391,7 +3436,9 @@ ends the operation as `refused`.
   constant in the expression) are checked statically. So the permission
   summary is complete before the plugin runs. A constant kind is `self`,
   `ref('<gvr>', …)`, or a map literal whose keys are constants, each written
-  once: for a ref only `gvr`, `namespace`, `name` and `text`. The kind that
+  once: for a ref only `gvr`, `namespace`, `name` and `text`. It has the one
+  spelling of a GVR: any other is an error at load, and to whatever takes a kind
+  from a plugin (`realtime.ParseGVR`). The kind that
   was checked stays with the expression (`Expr.Target`), and the evaluator
   refuses a ref to any other.
 - **RunAction checks again** (4.10.5): it resolves the action, holds its target
@@ -3436,6 +3483,7 @@ On top of the expression limits in 5.6:
 | `lookupAll` items | 500 per source |
 | Data function calls per plugin | 10 per second (beyond that, calls are coalesced) |
 | Action invocations per plugin per window | 5 per second (not enforced yet; the same action again within 0.5 s is refused, 4.10.5) |
+| Previews of an action | 4 at a time for a client, 5 s each |
 | Bulk action targets | 100 per run |
 | Operations per plugin | 4 running |
 | Start of klados | waits at most 5 s for plugins; one that takes over 2 s to load is listed as loading and starts when it is done |

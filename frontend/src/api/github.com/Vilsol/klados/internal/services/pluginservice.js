@@ -38,7 +38,9 @@ export function newInvocation() {
 /**
  * What an action would change, for the user alone. `changes` are those to an
  * object that exists (none: nothing changes), `object` is the YAML of one that
- * would be made. `why` explains any outcome but "checked".
+ * would be made. `why` explains any outcome but "checked"; with "unchecked" the
+ * cluster did not tell, and the change is what klados computed. Confirming
+ * after a preview is refused ("changed") once anything it told of is not so.
  * @typedef {{
  *   outcome: "checked" | "refused" | "unchecked",
  *   why?: string,
@@ -82,6 +84,7 @@ function actionRequest({ invocation, panel, action, row, input, confirms = "", t
  * `typed`. The answer may be another question, with an id of its own. If the
  * call itself fails, the action may have run: the same request again tells.
  * With `undoSeconds`, what was done can be reverted for so long (UndoAction).
+ * `success.toast` says first, in klados' words, what changed on the cluster.
  * @param {{
  *   invocation: string,
  *   panel: {pluginName: string, slot: string, templateId: string, context: string, revision: bigint, targetUid?: string},
@@ -99,7 +102,8 @@ export function RunAction(request) {
 
 /**
  * Reverts the invocation `undoes`, as an action of its own: `invocation` is a
- * new id, and the answer is RunAction's, a question included.
+ * new id, and the answer is RunAction's, a question included: klados asks when
+ * what the plugin calls undo does not bring back what was there.
  * @param {{invocation: string, undoes: string, confirms?: string}} request
  * @returns {Promise<ActionAnswer>}
  */
@@ -110,7 +114,8 @@ export function UndoAction({ invocation, undoes, confirms = "" }) {
 /**
  * What confirming would change, for a question whose `preview` is set: the
  * request that confirms it, or UndoAction's. Changes nothing. It may take
- * seconds: show the question first. With a status other than "ok" there is no
+ * seconds: show the question first, and ask for a preview only for one that is
+ * shown. With a status other than "ok" there is no
  * preview, and `message` says why.
  * @param {Parameters<typeof RunAction>[0] | Parameters<typeof UndoAction>[0]} request
  * @returns {Promise<ActionAnswer & {preview: ActionPreview | null}>}
