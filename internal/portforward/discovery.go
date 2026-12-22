@@ -17,6 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 
 	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/realtime"
 )
 
 const resolveTimeout = 15 * time.Second
@@ -50,7 +51,7 @@ func resolveTarget(ctx context.Context, conn *cluster.Connection, spec ForwardSp
 	case TargetKindPod, TargetKindStatefulPod:
 		return resolveNamedPod(ctx, conn, spec)
 	case TargetKindSelector:
-		gvr, err := parseGVR(spec.TargetGVR)
+		gvr, err := realtime.ParseGVR(spec.TargetGVR)
 		if err != nil {
 			return target{}, &permanentError{err.Error()}
 		}
@@ -306,36 +307,4 @@ func podReady(pod *corev1.Pod) bool {
 		}
 	}
 	return false
-}
-
-func parseGVR(gvrStr string) (schema.GroupVersionResource, error) {
-	// Splits from the right: last segment = resource, second-to-last = version, rest = group.
-	// Mirrors resource.ParseGVR logic but avoids an import cycle.
-	n := len(gvrStr)
-	r := lastIndex(gvrStr, '.')
-	if r == -1 || r == n-1 {
-		return schema.GroupVersionResource{}, fmt.Errorf("invalid GVR %q", gvrStr)
-	}
-	resource := gvrStr[r+1:]
-	rest := gvrStr[:r]
-
-	v := lastIndex(rest, '.')
-	if v == -1 || v == len(rest)-1 {
-		return schema.GroupVersionResource{}, fmt.Errorf("invalid GVR %q", gvrStr)
-	}
-	version := rest[v+1:]
-	group := rest[:v]
-	if group == "core" {
-		group = ""
-	}
-	return schema.GroupVersionResource{Group: group, Version: version, Resource: resource}, nil
-}
-
-func lastIndex(s string, b byte) int {
-	for i := len(s) - 1; i >= 0; i-- {
-		if s[i] == b {
-			return i
-		}
-	}
-	return -1
 }

@@ -302,7 +302,7 @@ Measured with the SDK-built test guest (standard Go reactor, wazero's compiler, 
 
 A detail tab or overview-field component therefore cannot read its plugin's output for the object it shows: the plugin context has no call that returns cells. To show the value next to the object, declare an overview field in the plugin's descriptor (`expr: plugins.<pluginKey>.<field>`), as `examples/plugin-node-annotator` does; a component that needs the value itself recomputes it from the object.
 
-On the server, `Enrichment.Output` reads one object's output directly, for the template panels of docs/PLUGIN_UI.md (task T11); no protocol carries it yet. See "Reading one object's output" below.
+On the server, `Enrichment.Output` reads one object's output directly, for the template panels of docs/PLUGIN_UI.md (14.2.4), which carry it to the clients. See "Reading one object's output" below.
 
 **One key, one plugin.** `<pluginKey>` drops the hyphens of the name, so `cert-manager` and `cert--manager`, or `flux-2` and `flux2`, would share one. `Registry.Register` refuses a plugin whose key a registered plugin already has, disabled ones included; it stays listed with the reason. Outputs are kept and read by plugin name.
 

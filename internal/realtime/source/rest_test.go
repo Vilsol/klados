@@ -176,18 +176,3 @@ func TestRESTAPIStreamsListsAndMapsErrors(t *testing.T) {
 	_, err = denied.List(context.Background(), metav1.ListOptions{}, func(*unstructured.Unstructured) {})
 	testza.AssertTrue(t, apierrors.IsForbidden(err), "error %v", err)
 }
-
-func TestParseGVR(t *testing.T) {
-	gvr, err := source.ParseGVR("networking.k8s.io.v1.ingresses")
-	testza.AssertNoError(t, err)
-	testza.AssertEqual(t, "networking.k8s.io", gvr.Group)
-	testza.AssertEqual(t, "v1", gvr.Version)
-	testza.AssertEqual(t, "ingresses", gvr.Resource)
-	gvr, err = source.ParseGVR("core.v1.pods")
-	testza.AssertNoError(t, err)
-	testza.AssertEqual(t, "", gvr.Group)
-	for _, bad := range []string{"pods", "v1.pods", ".v1.pods", "core..pods", "core.v1."} {
-		_, err := source.ParseGVR(bad)
-		testza.AssertNotNil(t, err, bad)
-	}
-}

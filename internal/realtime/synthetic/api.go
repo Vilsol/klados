@@ -33,7 +33,7 @@ func (n connector) API(key realtime.SourceKey) (source.API, error) {
 	q, err := n.c.newQuery(key.GVR, key.Namespace, key.FieldSelector)
 	if err != nil {
 		if _, ok := kindOf(key.GVR); !ok {
-			gvr, _ := source.ParseGVR(key.GVR)
+			gvr, _ := realtime.ParseGVR(key.GVR)
 			return nil, apierrors.NewNotFound(gvr.GroupResource(), "")
 		}
 		return nil, apierrors.NewBadRequest(err.Error())
