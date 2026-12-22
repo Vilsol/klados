@@ -230,6 +230,19 @@ func TestLeaveWhileSaving(t *testing.T) {
 	u.sees("textarea", "YAML of Pod "+pod(other))
 }
 
+// Ctrl+E on another tab goes to the YAML, and begins once it was read.
+func TestEditFromAnotherTab(t *testing.T) {
+	u, _ := writer(t, two())
+	u.click("item", pod(edited))
+	u.click("tab", "Events")
+	u.sees("text", "No events found.")
+	u.press("Ctrl+E")
+	u.isAt("textarea", "YAML of Pod "+pod(edited))
+	u.until("the edit", func() bool { return u.client.yaml.Model.Editing() })
+	u.press("Ctrl+E")
+	testza.AssertFalse(t, u.client.yaml.Model.Editing())
+}
+
 func TestEditWhereNothingMayBeWritten(t *testing.T) {
 	without := start(t, uitest.New(t, two()))
 	without.click("item", "prod")

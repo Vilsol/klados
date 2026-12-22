@@ -10,6 +10,7 @@ import (
 	"github.com/go-gui-org/go-gui/gui/backend/soft"
 
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
+	"github.com/Vilsol/klados/internal/ui/detail"
 	"github.com/Vilsol/klados/internal/ui/shell"
 	"github.com/Vilsol/klados/internal/ui/uitest"
 )
@@ -48,6 +49,7 @@ func BenchmarkWindow(b *testing.B) {
 			r.sh.OpenObject(pod)
 			r.toYAML()
 		}, func(i int) { r.list.T.ScrollBy([]float64{100, -100}[i/500%2]*20, false) }},
+		{"scroll-beside-overview", func() { r.choose(r.w, detail.Overview); r.reads(detail.Overview) }, func(i int) { r.list.T.ScrollBy([]float64{100, -100}[i/500%2]*20, false) }},
 		{"redraw", nil, func(int) {}},
 		{"palette", func() { r.openOverlay(r.w, overlay{kind: overPalette, palette: r.sh.OpenPalette(r.offered(r.w))}) }, func(i int) { r.overlay.palette.SetQuery([]string{"", "p", "po", "pod", "kind", "kind01"}[i%6]) }},
 		{"places", func() { r.closeOverlay(r.w); r.sh.CloseObject() }, func(i int) {
@@ -74,6 +76,49 @@ func BenchmarkWindow(b *testing.B) {
 				b.ReportMetric(float64(build[n/2].Microseconds()), "µs-p50")
 				b.ReportMetric(float64(build[n*95/100].Microseconds()), "µs-p95")
 				b.ReportMetric(float64(build[n-1].Microseconds()), "µs-max")
+			}
+			b.ReportMetric(0, "ns/op")
+		})
+	}
+}
+
+// BenchmarkOpen is the time from the click on a row to the frame that has the
+// content of its tab, over a list of 10,000 pods that change, without what a GPU
+// does. The web app needs 4 to 14 ms.
+func BenchmarkOpen(b *testing.B) {
+	cfg := uitest.Pods(10_000)
+	cfg.Churn, cfg.BareKinds = 100, 200
+	r := open(b, uitest.New(b, map[string]synthetic.Config{"prod": cfg}), 1920, 1080)
+	r.sh.OpenCluster(r.id("prod"))
+	r.rows(10_000)
+	for _, bench := range []struct{ name, gvr, tab string }{
+		{"overview", synthetic.GVRPods, detail.Overview}, {"events", synthetic.GVRPods, detail.Events}, {"yaml", synthetic.GVRPods, detail.YAML}, {"template", gvrBudgets, "pdb"},
+	} {
+		b.Run(bench.name, func(b *testing.B) {
+			r.sh.OpenKind(bench.gvr)
+			r.until("the rows", func() bool { return r.list != nil && r.sh.List().GVR == bench.gvr && r.list.T.Total() > 0 })
+			r.chosen[bench.gvr] = bench.tab
+			took := make([]time.Duration, 0, b.N)
+			b.ResetTimer()
+			for i := range b.N {
+				id := r.nth(bench.gvr, i%200)
+				if o := r.sh.Object(); o != nil && o.ID == id {
+					continue
+				}
+				from := time.Now()
+				r.sh.OpenObject(id)
+				for r.page == nil || r.page.o.ID != id || r.held.page != nil || !settled(r.tab()) {
+					if !r.w.FrameFn() {
+						time.Sleep(50 * time.Microsecond)
+					}
+				}
+				took = append(took, time.Since(from))
+				time.Sleep(60 * time.Millisecond) // klados asks a cluster 50 times a second at the most
+			}
+			slices.Sort(took)
+			if n := len(took); n > 0 {
+				b.ReportMetric(float64(took[n/2].Microseconds())/1000, "ms-p50")
+				b.ReportMetric(float64(took[n*95/100].Microseconds())/1000, "ms-p95")
 			}
 			b.ReportMetric(0, "ns/op")
 		})

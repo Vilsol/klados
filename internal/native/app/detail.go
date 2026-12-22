@@ -49,7 +49,7 @@ type page struct {
 	open map[string]tab
 	on   string // the one that is shown
 	was  string // the one before
-	edit bool   // the YAML is to be edited once it is there
+	edit bool   // the YAML, which is open, is to be edited once it was read
 }
 
 func (p *page) has(id string) bool {
@@ -119,10 +119,6 @@ func (a *App) showPage(w *gui.Window) {
 		}
 		a.show(w, on)
 	}
-	if p.edit && a.yaml != nil && a.yaml.HasText() {
-		p.edit = false
-		a.yaml.Edit(w)
-	}
 }
 
 // show makes a tab the one on screen.
@@ -131,7 +127,7 @@ func (a *App) show(w *gui.Window, id string) {
 	if p.on != "" && p.open[p.on] != nil && a.held.page == nil {
 		a.hold(w, p, p.open[p.on])
 	}
-	p.was, p.on = p.on, id
+	p.was, p.on, p.edit = p.on, id, false
 	if p.open[id] == nil {
 		p.open[id] = a.openTab(w, p, p.tabs[slices.IndexFunc(p.tabs, func(t detail.Tab) bool { return t.ID == id })])
 	}
@@ -311,6 +307,10 @@ func (a *App) object(w *gui.Window, c *look.Colors, width float32) gui.View {
 		if other, ok := other.(*panelTab); ok && other != t {
 			other.rest()
 		}
+	}
+	if p.edit && a.yaml.HasText() {
+		p.edit = false
+		w.QueueCommand(a.yaml.Edit)
 	}
 	if a.entering && t.HasText() {
 		a.entering = false

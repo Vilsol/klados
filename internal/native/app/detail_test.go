@@ -1,7 +1,11 @@
 package app
 
 import (
+	"bytes"
+	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -9,8 +13,10 @@ import (
 
 	"github.com/MarvinJWendt/testza"
 	"github.com/go-gui-org/go-gui/gui"
+	"github.com/go-gui-org/go-gui/gui/backend/soft"
 
 	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/resource"
 	"github.com/Vilsol/klados/internal/ui/detail"
@@ -281,4 +287,105 @@ func TestAPanelThatFails(t *testing.T) {
 	testza.AssertFalse(t, r.shows("Try again"))
 	r.key(gui.KeyEscape, 0)
 	testza.AssertNil(t, r.page)
+}
+
+// fill gives the first object of a kind what a fixture of the conformance suite
+// has in it.
+func (r *rig) fill(gvr, fixture string) {
+	r.Helper()
+	data, err := os.ReadFile("../../../testdata/ui-conformance/fixtures/klados/" + fixture + ".json")
+	testza.AssertNoError(r, err)
+	var body map[string]any
+	testza.AssertNoError(r, json.Unmarshal(data, &body))
+	delete(body, "metadata")
+	data, err = json.Marshal(body)
+	testza.AssertNoError(r, err)
+
+	id := r.nth(gvr, 0)
+	g, err := resource.ParseGVR(gvr)
+	testza.AssertNoError(r, err)
+	path := "/apis/" + g.Group + "/" + g.Version
+	if g.Group == "" {
+		path = "/api/" + g.Version
+	}
+	if id.Namespace != "" {
+		path += "/namespaces/" + id.Namespace
+	}
+	req := httptest.NewRequest(http.MethodPatch, path+"/"+g.Resource+"/"+id.Name, bytes.NewReader(data))
+	req.Header.Set("Content-Type", "application/merge-patch+json")
+	rec := httptest.NewRecorder()
+	r.m.Clusters["prod"].API.Handler().ServeHTTP(rec, req)
+	testza.AssertEqual(r, http.StatusOK, rec.Code, rec.Body.String())
+}
+
+// pages are objects with something in the tab of their kind.
+var pages = []struct{ gvr, fixture, tab, says string }{
+	{"core.v1.resourcequotas", "resourcequota", "resourcequota", "requests.cpu"},
+	{"core.v1.limitranges", "limitrange", "limitrange", "Container"},
+	{"autoscaling.v2.horizontalpodautoscalers", "hpa", "hpa", "requests_per_second"},
+	{gvrBudgets, "pdb", "pdb", "Disruptions Allowed"},
+	{"storage.k8s.io.v1.storageclasses", "storageclass", "sc-parameters", "type"},
+	{gvrWidgets, "widget", "conditions", "Ready"},
+}
+
+// klados' own templates are drawn with what the object has, as in the web app.
+func TestTemplatesOfKinds(t *testing.T) {
+	r := openOn(t, synthetic.GVRPods, 0)
+	for _, p := range pages {
+		r.fill(p.gvr, p.fixture)
+		r.chosen[p.gvr] = p.tab
+		r.sh.OpenObject(r.nth(p.gvr, 0))
+		r.until(p.gvr, func() bool { return r.page.o.ID.GVR == p.gvr && r.held.page == nil && settled(r.tab()) })
+		testza.AssertEqual(t, p.tab, r.page.on)
+		r.see(p.says)
+	}
+}
+
+// TestScreensOfPages keeps pictures for a person to look at, beside those of the
+// web app for the same objects.
+func TestScreensOfPages(t *testing.T) {
+	if os.Getenv("NATIVE_SCREENSHOTS") == "" {
+		t.Skip("NATIVE_SCREENSHOTS names no directory")
+	}
+	for theme, th := range map[string]gui.Theme{"dark": look.ThemeDark, "light": look.ThemeLight} {
+		for _, size := range []struct {
+			name          string
+			width, height int
+			scale         float32
+		}{{"1280", 1280, 800, 1}, {"4k", 1920, 1080, 2}} {
+			r := open(t, uitest.New(t, all()), size.width, size.height)
+			r.w.SetTheme(th)
+			_, err := soft.NewRenderer(r.w, size.scale)
+			testza.AssertNoError(t, err)
+			r.sh.OpenCluster(r.id("prod"))
+			r.rows(30)
+			r.until("the kinds", func() bool { return r.sh.Snapshot().KindsKnown })
+			shot := func(gvr, tab string) {
+				r.sh.OpenKind(gvr)
+				r.until("the rows", func() bool { return r.list != nil && r.sh.List().GVR == gvr && r.list.T.Total() > 0 })
+				r.chosen[gvr] = tab
+				r.sh.OpenObject(r.nth(gvr, 0))
+				r.until(gvr, func() bool { return r.page != nil && r.page.on == tab && r.held.page == nil && settled(r.tab()) })
+				name := gvr[strings.LastIndexByte(gvr, '.')+1:] + "-" + tab + "-" + theme + "-" + size.name
+				r.shot(name+"-beside", size.scale)
+				r.sh.SetFull(true)
+				r.shot(name+"-full", size.scale)
+				r.sh.SetFull(false)
+			}
+			shot(synthetic.GVRPods, detail.Overview)
+			for _, p := range pages {
+				r.fill(p.gvr, p.fixture)
+				shot(p.gvr, p.tab)
+			}
+			shot(gvrBudgets, detail.Overview)
+			testza.AssertNoError(t, r.m.Clusters["prod"].API.Delete(synthetic.GVRPods, 0))
+			shotGone := "pods-gone-" + theme + "-" + size.name
+			r.sh.OpenKind(synthetic.GVRPods)
+			r.sh.OpenObject(r.nth(synthetic.GVRPods, 1))
+			r.until("a pod", func() bool { return r.page != nil && r.held.page == nil && settled(r.tab()) })
+			testza.AssertNoError(t, r.m.Clusters["prod"].API.Delete(synthetic.GVRPods, 1))
+			r.see(gone)
+			r.shot(shotGone, size.scale)
+		}
+	}
 }

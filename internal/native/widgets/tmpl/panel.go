@@ -94,6 +94,9 @@ type Options struct {
 	// Site is where the panel stands, for its host blocks; without one they show
 	// nothing.
 	Site *detail.Site
+	// Said: whoever draws the panel says how it stands with its object, so its
+	// blocks do not say it again.
+	Said bool
 	// Level is that of the first heading, 3 if not set.
 	Level int
 	// Now is the clock, time.Now if nil.

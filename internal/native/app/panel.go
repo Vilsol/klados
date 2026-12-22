@@ -46,7 +46,7 @@ func (a *App) openPanel(p *page, tab detail.Tab) *panelTab {
 	o := p.o
 	t := &panelTab{a: a, page: p, tab: tab, id: fmt.Sprintf("object:%d-%s", p.n, tab.ID)}
 	t.p = tmpl.New(o.Ctx, tmpl.Options{
-		ID: t.id + "-panel", Site: a.sh.Site(), Tell: a.toasts.Tell, Host: panelview.NewHost(a.ctx, a.b, t.off, t.shown),
+		ID: t.id + "-panel", Site: a.sh.Site(), Said: true, Tell: a.toasts.Tell, Host: panelview.NewHost(a.ctx, a.b, t.off, t.shown),
 		Memory: a.panels.Memory(panelview.Scope{Kind: tab.Plugin + "/" + detailTab + "/" + tab.ID + " " + o.ID.GVR, Object: o.Ref.Context + "/" + o.ID.Namespace + "/" + o.ID.Name}),
 		Handlers: tmpl.Handlers{
 			Open: func(_ *gui.Window, ref *model.Ref) { a.openRef(ref) }, External: a.external, Filter: func(_ *gui.Window, gvr, key, value string) { a.sh.OpenFiltered(gvr, "label:"+key+"="+value) },
@@ -222,13 +222,10 @@ func (t *panelTab) note() (string, bool) {
 		return t.state.Ended.Error(), true
 	case t.broken != nil:
 		return "This view cannot be read: " + t.broken.Error(), false
-	case t.state.Status == realtime.PanelError:
-		return t.state.Message, false
-	case t.state.Status == realtime.PanelStale:
-		// The page says so already.
-		if phase, _ := t.a.sh.PhaseOf(t.page.o); phase == detail.Live {
+	case t.state.Status == realtime.PanelStale, t.state.Status == realtime.PanelError:
+		if phase, _ := t.a.sh.PhaseOf(t.page.o); phase == detail.Live || !t.ready() {
 			return t.state.Message, false
-		}
+		} // else the page says so already
 	}
 	return "", false
 }

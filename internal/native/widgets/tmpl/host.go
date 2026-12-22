@@ -77,7 +77,7 @@ func (at Place) host(k, block, label string, ref *model.Ref, draw func(at Place,
 		// another object.
 		content = append(content, at.Text(label, muted))
 	}
-	if notice := detail.Notice(phase, message, to.Name); notice != "" {
+	if notice := detail.Notice(phase, message, to.Name); notice != "" && !(own && p.opt.Said) {
 		content = append(content, at.group(gui.ContainerCfg{ID: id + ":notice", A11YRole: gui.AccessRoleGroup}, at.Text(notice, Ink{Size: small, Color: at.Colors.Tones[list.Warn].Text})))
 	}
 	return at.group(gui.ContainerCfg{ID: id, Spacing: gui.SpacingPx(12), A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: label}}, append(content, draw(at, id, h)...)...)
