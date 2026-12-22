@@ -339,6 +339,8 @@ type Cluster struct {
 	stats sync.Map
 	// Bodies written with PUT, by kind and index (replace).
 	replaced map[[2]int]replacedObject
+	// made are the objects that a POST made, by madeKey.
+	made map[string][]byte
 	// Whether replaced holds anything, without mu.
 	replacing atomic.Bool
 	// Closed by ReleaseFull: the end of Config.HoldFull.
@@ -369,6 +371,7 @@ func New(cfg Config) *Cluster {
 		wake:       make(chan struct{}),
 		forbidden:  map[int]bool{},
 		replaced:   map[[2]int]replacedObject{},
+		made:       map[string][]byte{},
 		released:   make(chan struct{}),
 	}
 	c.rv = 1000
@@ -516,6 +519,38 @@ func (c *Cluster) replacement(o object) ([]byte, bool) {
 	defer c.mu.Unlock()
 	r, ok := c.replaced[[2]int{o.kind, o.index}]
 	return r.body, ok && r.rv == o.rv
+}
+
+// create stores body as an object of its own, as a POST does: GET by name returns
+// it. Lists and watches have the generated objects only.
+func (c *Cluster) create(kind int, namespace string, body map[string]any, dryRun bool) (map[string]any, error) {
+	meta, _ := body["metadata"].(map[string]any)
+	name, _ := meta["name"].(string)
+	if name == "" {
+		return nil, apierrors.NewBadRequest("metadata.name is missing")
+	}
+	key := madeKey(kind, namespace, name)
+	if _, exists := c.get(kind, namespace, name); exists || c.madeObject(key) != nil {
+		return nil, apierrors.NewAlreadyExists(schemaGR(kinds[kind].resource), name)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	meta["uid"] = "made-" + key
+	meta["resourceVersion"] = strconv.FormatUint(c.rv, 10)
+	if !dryRun {
+		c.made[key], _ = json.Marshal(body)
+	}
+	return body, nil
+}
+
+func madeKey(kind int, namespace, name string) string {
+	return strconv.Itoa(kind) + "/" + namespace + "/" + name
+}
+
+func (c *Cluster) madeObject(key string) []byte {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.made[key]
 }
 
 // Delete deletes object i of gvr; watches see it.

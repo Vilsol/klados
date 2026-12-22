@@ -211,6 +211,11 @@ func (c *Cluster) serveResource(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Method == http.MethodGet && verb == "get":
 		o, found := c.get(kind, namespace, name)
+		if b := c.madeObject(madeKey(kind, namespace, name)); b != nil && !meta {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(b)
+			return
+		}
 		if !found {
 			writeStatus(w, apierrors.NewNotFound(schemaGR(k.resource), name))
 			return
@@ -240,6 +245,18 @@ func (c *Cluster) serveResource(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(stored)
+	case r.Method == http.MethodPost && name == "":
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeStatus(w, apierrors.NewBadRequest(err.Error()))
+			return
+		}
+		stored, err := c.create(kind, namespace, body, q.Get("dryRun") != "")
+		if err != nil {
+			writeStatus(w, err)
+			return
+		}
+		writeJSON(w, http.StatusCreated, stored)
 	case r.Method == http.MethodPatch && name != "" && r.Header.Get("Content-Type") == string(types.MergePatchType):
 		o, found := c.get(kind, namespace, name)
 		if !found {

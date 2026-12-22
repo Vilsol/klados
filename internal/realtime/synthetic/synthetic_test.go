@@ -327,6 +327,29 @@ func TestHandlerMergePatch(t *testing.T) {
 	}
 }
 
+// A POST makes an object that GET finds, once, and none with dryRun.
+func TestHandlerCreate(t *testing.T) {
+	c := synthetic.New(synthetic.Config{Count: map[string]int{synthetic.GVRConfigMaps: 1}, Namespaces: 1})
+	srv := httptest.NewServer(c.Handler())
+	defer srv.Close()
+	path := srv.URL + "/api/v1/namespaces/ns-000/configmaps"
+	code := func(res *http.Response, err error) int {
+		testza.AssertNoError(t, err)
+		_ = res.Body.Close()
+		return res.StatusCode
+	}
+	create := func(query, name string) int {
+		return code(http.Post(path+query, "application/json", strings.NewReader(`{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"`+name+`"}}`)))
+	}
+	testza.AssertEqual(t, http.StatusCreated, create("?dryRun=All", "made"))
+	testza.AssertEqual(t, http.StatusNotFound, code(http.Get(path+"/made")))
+	testza.AssertEqual(t, http.StatusCreated, create("", "made"))
+	testza.AssertEqual(t, http.StatusOK, code(http.Get(path+"/made")))
+	testza.AssertEqual(t, http.StatusConflict, create("", "made"))
+	testza.AssertEqual(t, http.StatusConflict, create("", c.Name(synthetic.GVRConfigMaps, 0)))
+	testza.AssertEqual(t, http.StatusBadRequest, create("", ""))
+}
+
 func mustConn(t *testing.T, m *cluster.Manager) *cluster.Connection {
 	conn, err := m.GetConnection(fakeID(t, m))
 	testza.AssertNoError(t, err)
