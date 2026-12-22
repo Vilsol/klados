@@ -2,6 +2,7 @@ package cluster
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptrace"
 	"runtime/debug"
@@ -114,6 +115,27 @@ func isWrite(req *http.Request) bool {
 		return false
 	}
 	return !strings.Contains(req.URL.Path, "/apis/authorization.k8s.io/")
+}
+
+// opensTunnel: a shell, an attach or a port-forward, which is a GET when it
+// goes over a WebSocket.
+func opensTunnel(req *http.Request) bool {
+	// .../namespaces/{namespace}/pods/{name}/{subresource}
+	s := strings.Split(req.URL.Path, "/")
+	n := len(s)
+	if n < 5 || s[n-5] != "namespaces" || s[n-3] != "pods" {
+		return false
+	}
+	return s[n-1] == "exec" || s[n-1] == "attach" || s[n-1] == "portforward"
+}
+
+// WriteRefusedError is the gate's refusal after Manager.RefuseWrites. A user
+// sees services.ReadOnlyError, which comes earlier; this one means that
+// something went past AppService.Serve.
+type WriteRefusedError struct{ Method, Path string }
+
+func (e *WriteRefusedError) Error() string {
+	return fmt.Sprintf("%s %s refused: this klados only reads from clusters", e.Method, e.Path)
 }
 
 // wireTrace is how far one attempt of a write got. net/http reports the

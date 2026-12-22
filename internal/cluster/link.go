@@ -113,6 +113,8 @@ type link struct {
 	conn context.Context
 	// quiet and outage are monitorTiming's.
 	quiet, outage time.Duration
+	// readsOnly is Manager.RefuseWrites; set before the connection is used.
+	readsOnly bool
 
 	mu    sync.Mutex
 	state linkState
@@ -500,6 +502,12 @@ func (t *linkTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 
 	op, write := mannerOf(ctx).op, isWrite(req)
+	if l.readsOnly && (write || opensTunnel(req)) {
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
+		return nil, &WriteRefusedError{Method: req.Method, Path: req.URL.Path}
+	}
 	for attempt := 1; ; attempt++ {
 		err := l.admit(ctx)
 		if err == nil && write {
