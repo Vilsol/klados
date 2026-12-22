@@ -95,11 +95,17 @@ func (h *hostAPI) refuseWrite(method, id string) error {
 // command that started the watch whose event it handles. watch is the
 // watched cluster of a k8s.watch handler. A command the user ran on one
 // cluster changes no other, also through the watches it starts, and a
-// watch handler changes only the cluster it watches (review N6).
-type writeBinding struct{ command, watch string }
+// watch handler changes only the cluster it watches (review N6). readOnly: the
+// command was shown to the user as one that changes nothing.
+type writeBinding struct {
+	command, watch string
+	readOnly       bool
+}
 
 func (b writeBinding) refuse(c Contexts, method, id string) error {
 	switch {
+	case b.readOnly:
+		return fmt.Errorf("%s refused: the command was declared to change nothing (mutates: false)", method)
 	case b.watch != "" && b.command != "" && b.command != b.watch:
 		return fmt.Errorf("%s refused: a handler of a watch on cluster %s that a command run on cluster %s started changes no cluster", method, labelOf(c, b.watch), labelOf(c, b.command))
 	case b.watch != "" && id != b.watch:
