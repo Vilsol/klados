@@ -11,13 +11,14 @@
         "group": "",
         "version": "v1",
         "resource": "nodes",
-        "verbs": ["list", "get", "watch"]
+        "verbs": ["list", "get", "watch", "patch"]
       }
     ],
     "storage": true,
     "events": true
   },
   "extensions": {
+    "ui": ["ui/"],
     "enrichers": {
       "gvrs": ["core.v1.nodes"],
       "wasm": "dist/plugin.wasm"

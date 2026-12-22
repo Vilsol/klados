@@ -2,13 +2,13 @@
 // Run through `mise run e2e:browser`, which builds the binaries, passes them
 // in and sandboxes the run (see the task in mise.toml).
 //
-// Usage: node e2e/browser.mjs --bin <headless klados> --wasm <guest.wasm>
+// Usage: node e2e/browser.mjs --bin <headless klados> --wasm <guest.wasm> --annotator <built node-annotator example>
 //   [--group big|config|plugins|slow|drawer|plans|yaml|list|helm|identity|held|outage] [--only <check name regexp>] [--keep] [--artifacts <dir>]
 // --artifacts saves a screenshot of the page for every failed check.
 
 import {spawn} from "node:child_process";
 import net from "node:net";
-import {mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} from "node:fs";
+import {cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} from "node:fs";
 import {createRequire} from "node:module";
 import {tmpdir} from "node:os";
 import {dirname, join, resolve} from "node:path";
@@ -20,10 +20,10 @@ const {chromium} = require("playwright-core");
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const {values: args} = parseArgs({
-  options: {bin: {type: "string"}, wasm: {type: "string"}, group: {type: "string"}, only: {type: "string"}, keep: {type: "boolean"}, artifacts: {type: "string"}},
+  options: {bin: {type: "string"}, wasm: {type: "string"}, annotator: {type: "string"}, group: {type: "string"}, only: {type: "string"}, keep: {type: "boolean"}, artifacts: {type: "string"}},
 });
-if (!args.bin || !args.wasm) {
-  throw new Error("--bin and --wasm are required");
+if (!args.bin || !args.wasm || !args.annotator) {
+  throw new Error("--bin, --wasm and --annotator are required");
 }
 
 // The fake cluster's context name. Routes, RPCs and topics address a
@@ -915,6 +915,159 @@ async function pluginChecks(browser) {
       await until("refusal shown", async () => (await card.textContent()).includes("lacks get permission"));
       await openPods(page);
       await waitTotal(page, 2000);
+    });
+  } finally {
+    await page.context().close();
+    await server.stop();
+  }
+  await templateChecks(browser);
+}
+
+/**
+ * Plugin UI templates in the app's own pages (docs/PLUGIN_UI.md, T30), with
+ * the node-annotator example: every slot of a kind, over the whole path from
+ * the plugin's files to the cluster.
+ */
+async function templateChecks(browser) {
+  const NODES = "core.v1.nodes";
+  const TAB = "template:node-annotator/detailTab/node-annotator-info";
+  const COLUMN = "node-annotator/taints";
+  const state = join(root, "state-templates");
+  const plugin = join(state, "data", "klados", "plugins", "node-annotator");
+  cpSync(args.annotator, plugin, {recursive: true});
+  const server = await startServer({spec: "pods=20,nodes=3,churn=0", state});
+  const page = await newPage(browser, server);
+  const scripts = [];
+  page.on("request", (r) => r.resourceType() === "script" && scripts.push(new URL(r.url()).pathname));
+  await page.evaluate(() => {
+    window.__sameWindow = true;
+  });
+
+  const node = async (name, change) => {
+    const url = `${server.api}/api/v1/nodes/${name}`;
+    const object = await (await fetch(url)).json();
+    if (!change) {
+      return object;
+    }
+    change(object);
+    const res = await fetch(url, {method: "PUT", body: JSON.stringify(object)});
+    assert(res.ok, `PUT ${name}: ${res.status}`);
+  };
+  const cell = (name) => page.evaluate(([n, col]) => {
+    const row = [...document.querySelectorAll("[role=grid] [data-row-index]")].find((r) => r.querySelector('[data-col="Name"]')?.textContent.trim() === n);
+    return row?.querySelector(`[data-col="${col}"]`)?.textContent.trim();
+  }, [name, COLUMN]);
+  const names = () => page.evaluate(() => [...document.querySelectorAll('[role=grid] [data-row-index] [data-col="Name"]')].map((c) => c.textContent.trim()));
+  const tab = page.locator(`[data-template-tab="${TAB}"]`);
+  const tabButton = page.getByRole("button", {name: "Annotations", exact: true});
+  const button = page.locator('[data-template-action$="/objectAction/node-check"] button');
+  let first;
+
+  try {
+    await check("a page without templates loads nothing of the template renderer", async () => {
+      await openPods(page);
+      await waitTotal(page, 20);
+      const row = page.locator('[role=grid] [data-row-index="0"] [data-col="Name"]');
+      await row.click();
+      await page.getByRole("button", {name: "Events", exact: true}).waitFor();
+      assert(scripts.length === 0, `loaded ${scripts}`);
+      await page.keyboard.press("Escape");
+    });
+
+    await check("a template column shows, sorts and follows its object", async () => {
+      await openList(page, NODES);
+      await waitTotal(page, 3);
+      [first] = await names();
+      await until("no taints", async () => (await cell(first)) === "0 taints", 60_000);
+      assert(scripts.length > 0, "the renderer came with the page, not with the first template");
+      await node(first, (o) => {
+        o.spec = {...o.spec, taints: [{key: "dedicated", value: "gpu", effect: "NoSchedule"}, {key: "maintenance", effect: "NoExecute"}]};
+      });
+      await until("two taints", async () => (await cell(first)) === "2 taints");
+      await sortBy(page, COLUMN, true);
+      await until("the tainted node first", async () => (await names())[0] === first);
+      await page.getByRole("button", {name: "Manage columns"}).click();
+      await page.getByText("Taints", {exact: true}).last().waitFor();
+      await page.keyboard.press("Escape");
+      await page.mouse.click(1, 999);
+    });
+
+    await check("a template tab and field stand among the app's own and follow the object", async () => {
+      await page.locator('[role=grid] [data-row-index="0"] [data-col="Name"]').click();
+      await page.locator('[data-template-field]').filter({hasText: "2 taints"}).waitFor();
+      const labels = await page.evaluate(() => [...document.querySelectorAll("[data-live-detail] button")].map((b) => b.textContent.trim()));
+      assert(labels.indexOf("Overview") < labels.indexOf("Annotations"), `tabs ${labels}`);
+      await tabButton.click();
+      await tab.getByText("dedicated").waitFor();
+      await node(first, (o) => {
+        o.spec.taints = o.spec.taints.slice(1);
+      });
+      await tab.getByText("dedicated").waitFor({state: "detached"});
+      await tab.getByText("maintenance").waitFor();
+    });
+
+    await check("the chosen tab inside a template gets its content and stays through the app's tabs", async () => {
+      await tab.getByRole("tab", {name: "All Nodes"}).click();
+      await tab.getByText("All Nodes (3)").waitFor();
+      await page.getByRole("button", {name: "Events", exact: true}).click();
+      await tab.waitFor({state: "hidden"});
+      await tabButton.click();
+      await tab.getByText("All Nodes (3)").waitFor();
+    });
+
+    await check("a template action asks, runs and shows in the tab", async () => {
+      await button.click();
+      const dialog = page.getByRole("alertdialog");
+      await dialog.getByText(`Mark ${first} as checked?`).waitFor();
+      assert((await dialog.textContent()).includes("Node Annotator") || (await dialog.textContent()).includes("node-annotator"), await dialog.textContent());
+      await dialog.getByRole("button", {name: "Cancel"}).click();
+      assert(!(await node(first)).metadata.annotations?.["klados.io/checked-at"], "cancelled, and done all the same");
+      await button.click();
+      await dialog.getByRole("button", {name: "Mark checked"}).click();
+      await page.getByText(`Marked ${first} as checked`).waitFor();
+      assert((await node(first)).metadata.annotations["klados.io/checked-at"], "the node has no annotation");
+      await until("the tab shows it", async () => !(await tab.textContent()).includes("never"));
+    });
+
+    await check("read-only turns a template action off, with the reason", async () => {
+      await setReadOnly(page, server.ctx, true);
+      await until("off", async () => (await button.getAttribute("aria-disabled")) === "true");
+      assert(/read-only/i.test(await button.getAttribute("title")), `reason: ${await button.getAttribute("title")}`);
+      await setReadOnly(page, server.ctx, false);
+      await until("on again", async () => (await button.getAttribute("aria-disabled")) === null);
+    });
+
+    await check("a plugin loaded anew keeps the tab open, with its new template", async () => {
+      const file = join(plugin, "ui", "node-tab.yaml");
+      writeFileSync(file, readFileSync(file, "utf8").replace("title: This Node", "title: This Very Node"));
+      await tab.getByText("This Very Node").waitFor({timeout: 60_000});
+      await tab.getByText("All Nodes (3)").waitFor();
+    });
+
+    await check("the row menu has the template's entry, below the app's", async () => {
+      await page.keyboard.press("Escape");
+      const last = (await names()).at(-1);
+      await (await rowByName(page, last)).click({button: "right"});
+      const item = page.getByRole("menuitem", {name: "Mark checked"});
+      await until("the entry is on", async () => (await item.count()) === 1 && (await item.getAttribute("aria-disabled")) === null);
+      const items = await page.getByRole("menuitem").allTextContents();
+      assert(items.at(-1).trim() === "Mark checked", `menu ${items}`);
+      await item.click();
+      await page.getByText(`Marked ${last} as checked`).waitFor();
+      assert((await node(last)).metadata.annotations["klados.io/checked-at"], "the node has no annotation");
+    });
+
+    await check("a disabled plugin's templates go and come back without a reload of the page", async () => {
+      const column = page.locator(`[data-header-col="${COLUMN}"]`);
+      await clusterRPC(page, "PluginService/DisablePlugin", {name: "node-annotator"});
+      await column.waitFor({state: "detached"});
+      await page.locator('[role=grid] [data-row-index="0"] [data-col="Name"]').click();
+      await page.getByRole("button", {name: "Events", exact: true}).waitFor();
+      assert((await tabButton.count()) === 0, "the tab of a disabled plugin");
+      await clusterRPC(page, "PluginService/EnablePlugin", {name: "node-annotator"});
+      await tabButton.waitFor({timeout: 60_000});
+      await column.waitFor();
+      assert(await page.evaluate(() => window.__sameWindow), "the page was loaded anew");
     });
   } finally {
     await page.context().close();
