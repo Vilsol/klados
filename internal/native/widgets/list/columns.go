@@ -23,17 +23,24 @@ const (
 	step = 10
 )
 
-// title is what the shape behind a column title is called and says.
-type title struct{ id, says string }
+// title is what the shape behind a column title is called, says and does.
+type title struct {
+	id, says string
+	click    func(gui.EventCtx)
+	key      func(gui.EventCtx)
+}
 
 // titles are the shapes behind the header; placeTitles puts them in place. One
 // of them is a stop of the Tab key, and the arrows go from there.
 func (l *List) titles() gui.View {
 	cols := l.T.Columns()
-	if v := l.T.Version(); v != l.titledAt || len(l.titled) != len(cols) {
-		l.titled, l.titledAt = l.titled[:0], v
+	if sort := l.T.Sort(); sort != l.titledSort || !slices.Equal(cols, l.titledCols) {
+		l.titled, l.titledCols, l.titledSort = l.titled[:0], append(l.titledCols[:0], cols...), sort
 		for i, c := range cols {
-			l.titled = append(l.titled, title{l.titleID(c.ID), l.say(i, c)})
+			l.titled = append(l.titled, title{
+				id: l.titleID(c.ID), says: l.say(i, c),
+				click: func(ctx gui.EventCtx) { l.sort(c.ID, ctx) }, key: func(ctx gui.EventCtx) { l.onTitleKey(c.ID, ctx) },
+			})
 		}
 	}
 	stop := max(l.columnOf(l.lastCol), 0)
@@ -44,8 +51,8 @@ func (l *List) titles() gui.View {
 			Focusable: true, FocusSkip: i != stop,
 			A11YRole:  gui.AccessRoleButton,
 			A11YCfg:   gui.A11YCfg{A11YLabel: c.Title, A11YDescription: l.titled[i].says},
-			OnClick:   func(ctx gui.EventCtx) { l.sort(c.ID, ctx) },
-			OnKeyDown: func(ctx gui.EventCtx) { l.onTitleKey(c.ID, ctx) },
+			OnClick:   l.titled[i].click,
+			OnKeyDown: l.titled[i].key,
 		})
 	}
 	return bare(out)

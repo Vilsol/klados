@@ -90,7 +90,8 @@ type List struct {
 
 	titlePrefix  string // of the IDs of the titles
 	titled       []title
-	titledAt     uint64 // the Table's version titled is of
+	titledCols   []core.Column // those titled is of
+	titledSort   realtime.Sort
 	focusedCol   string // whose title has the keyboard, "" for none
 	lastCol      string // whose had it last
 	menuCol      string // whose menu it is

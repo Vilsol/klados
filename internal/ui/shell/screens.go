@@ -47,7 +47,6 @@ func (s source) Status() realtime.Status {
 func (s *Shell) openList(gvr string, snap *state.Snapshot) *List {
 	ctx, cancel := context.WithCancel(snap.Scope)
 	l := &List{GVR: gvr, cancel: cancel}
-	settings := func() config.ResolvedPrefs { return s.b.Settings(snap.Active) }
 	l.src.down = &s.down
 	l.src.List = s.b.OpenList(ctx, snap.Active, gvr, backend.Query{Namespaces: snap.Selected}, func() {
 		d := l.src.Descriptor()
@@ -56,7 +55,7 @@ func (s *Shell) openList(gvr string, snap *state.Snapshot) *List {
 			return
 		}
 		l.desc = d
-		prefs := settings()
+		prefs := s.b.Settings(snap.Active)
 		columns := list.Columns(d, prefs.ColumnPrefs[gvr])
 		if l.Table != nil {
 			l.Table.SetLayout(columns)

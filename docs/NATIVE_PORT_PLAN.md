@@ -880,9 +880,9 @@ in the filter box. **The owner's go or no-go for the full port is here**
 |---|---|---|---|
 | N2.1 | Read-only guard into the service layer: one guard used by the Connect handlers and the native client for all 33 writes; a test that every write method refuses on a read-only cluster | `internal/services/readonly.go`, services, `internal/server/readonly.go` | 1 |
 | N2.2 | Same guard for bulk, plugin command and exec paths; the existing `TestReadOnly_EveryProcedureIsClassified` extended to service methods | `internal/services/`, `internal/server/` | N2.1 |
-| N2.3 | List state port: anchored windows, scroll mapping, status chip, diagnostics counters (resorts, disturbed rows) | `internal/ui/list/` | 1 |
-| N2.4 | Column prefs: width, order, pin, hide, persistence per kind and cluster | `internal/ui/list/`, `internal/ui/state/` | N2.3 |
-| N2.5 | Widget: column resize, reorder, pinned columns, sticky header, horizontal scroll | `internal/native/widgets/list/` | N2.4 |
+| N2.3 | **Done** (7.5.1). List state port: anchored windows, scroll mapping, status chip (all in stage 1), diagnostics counters (resorts, disturbed rows) | `internal/ui/list/` | 1 |
+| N2.4 | **Done** (7.5.1). Column prefs: width, order, pin, hide, persistence per kind and cluster | `internal/ui/list/`, `internal/ui/shell/`, `internal/ui/backend/` | N2.3 |
+| N2.5 | **Done** (7.5.1). Widget: column resize, reorder, pinned columns, sticky header, horizontal scroll | `internal/native/widgets/list/` | N2.4 |
 | N2.6 | Selection, bulk bar, bulk delete dialog with typed confirmation and delete impact, Delete key | widgets, app | N2.1, N2.3 |
 | N2.7 | Row context menu, with declarative plugin items, kept inside the window; "View YAML" into a bottom-panel stub | widgets, app | N2.6 |
 | N2.8 | Smart search in Go with a shared table of golden cases, also run by Vitest; autocomplete | `internal/ui/search/`, `frontend/src/lib/search/__tests__/` | 1 |
@@ -895,6 +895,47 @@ in the filter box. **The owner's go or no-go for the full port is here**
 
 Parallel: {N2.1, N2.3, N2.8}, then {N2.2, N2.4, N2.9}, {N2.5, N2.10, N2.12},
 {N2.6, N2.11}, {N2.7, N2.13, N2.14}.
+
+#### 7.5.1 Columns, as built (N2.3 to N2.5)
+
+- **Rules.** `list.Layout` has them, and `testdata/list-columns/cases.json`
+  says what they are: `TestColumnCases` (Go) and `view-columns.cases.test.ts`
+  (Vitest, over the web's `ViewColumns`) run every case. A rule that changes is
+  changed there first. The columns of plugins are among those of the kind's
+  descriptor, so they need nothing of their own.
+- **Where they are kept.** The client starts with what `config.json` says and
+  keeps what the user changes in `session-native.json` (`columns` by context
+  and GVR, where `null` is "reset"; `compactRows` by context, `""` for all). At
+  the start that is laid over the settings of this process, so
+  `Backend.Settings` is the one place to read. When this becomes the main app:
+  load the config with `config.Load`, let `SaveColumns` and `SaveCompactRows`
+  write only it, take over what the session has once, and drop the two fields.
+  Then decide on the key: the web app reads and writes `columnPrefs[gvr]` for
+  all clusters and ignores `clusters[id].columnPrefs`, which is what the native
+  client changes.
+- **With the mouse.** Drag a title to move its column (held at the edge it
+  scrolls the others), drag its right edge for the width, double-click that to
+  fit; the right button has sort, fit, pin and hide; "Columns" above the list
+  opens the picker. Shift and the wheel, a tilting wheel and a trackpad scroll
+  sideways, over the titles too.
+- **With the keyboard.** Tab from the rows goes to the titles, one stop for
+  all: Left, Right, Home and End go through them, Enter or Space sorts,
+  Ctrl+Left and Ctrl+Right move the column, Shift+Left and Shift+Right change
+  its width, Menu or Shift+F10 opens its menu, Escape or Down goes back.
+  Alt+O opens the picker.
+- **For screen readers** a title is a button that says its order, whether it is
+  pinned, and "column 3 of 8"; a row says its cells in the order of the columns.
+- **Counters.** `Table.Diag` counts per query what the web client logs as
+  `rt.fe.view.*` (diag.ts), by the same names. A check reads them from
+  `u.client.list.T.Diag()`.
+- **Otherwise than in the web app, on purpose:** Name cannot be unpinned (the
+  menu of the web's header can); changes hold for the cluster they were made in;
+  pinned columns that do not fit into two thirds of a narrow list scroll with
+  the others, where the web cuts them off; the picker keeps its rows in place
+  while columns are chosen; a column is at least 40 pixels wide, not 20.
+- **Known limits:** once a width was changed, the columns do not stretch with a
+  wider window, as those of the web do. A menu opened with the keyboard still
+  goes by the pointer if that lies over it (go-gui).
 
 **Gate.** Every write refuses on a read-only cluster through both paths (Go
 tests). The list checks green. The owner's 4K scroll test within the budget
