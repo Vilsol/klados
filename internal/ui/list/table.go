@@ -1,0 +1,547 @@
+// Package list is a list of Kubernetes objects without its drawing: the rows
+// on screen out of a list that may have 100,000, their text, the columns, the
+// scroll position and the selection. internal/native/widgets/list draws it.
+//
+// Sorting and filtering are the realtime engine's, never done here: a Table
+// asks for a query and reads the window it shows. Objects come, go and move
+// all the time, so a Table goes by which object a row is, not by its number:
+//
+//   - One row holds its place on screen while others move around it: the one
+//     under the pointer; or the selected one, if it is on screen; or, once
+//     scrolled, the first one. When it goes, its neighbour does.
+//   - The selection is an object. The keys move from where it is now, and from
+//     where it was if it is gone.
+//   - Rows on screen stay until there is an answer to take their place: after
+//     a change of the query, and while a list that was complete loads again.
+//
+// A Table belongs to one goroutine, the UI's. Its owner calls Changed when the
+// source has news, then Poll, which says whether there is anything new to draw,
+// and Poll again at Wake. So a list at rest costs nothing.
+package list
+
+import (
+	"math"
+	"reflect"
+	"time"
+
+	"github.com/Vilsol/klados/internal/realtime"
+)
+
+// Source has the rows. A realtime.View is one. A source that answers for the
+// old query for a while after a new one was asked for has a method
+// Pending() bool that says so; any other is replaced with SetSource.
+type Source interface {
+	Window(realtime.WindowRequest) realtime.WindowResult
+	Status() realtime.Status
+}
+
+const (
+	// overscan is how many rows past each edge are read, so that a small
+	// scroll needs no other window.
+	overscan = 8
+	// pace is the least time between two reads for changes: rows that change
+	// all the time are read as often as the web client gets them.
+	pace = 50 * time.Millisecond
+)
+
+// Options of a Table.
+type Options struct {
+	Columns []Column
+	Sort    realtime.Sort
+	// RowHeight in pixels.
+	RowHeight float32
+	// Query asks the source's owner for another query. It may call SetSource.
+	Query func(realtime.Sort, realtime.Filter)
+	// Now is the clock; nil is time.Now.
+	Now func() time.Time
+}
+
+type Table struct {
+	src   Source
+	query func(realtime.Sort, realtime.Filter)
+	clock func() time.Time
+
+	cols       []Column
+	sort       realtime.Sort
+	filterText string
+	filter     realtime.Filter
+
+	spans          []Span
+	pinnedW, mainW float32
+	viewW, viewH   float32
+	rowH           float64
+	left           float32
+
+	now      time.Time
+	openedAt time.Time
+	readAt   time.Time
+	dirty    bool // the source has news
+	waiting  bool // for the answer to a new query
+	swapped  bool // the source is a new one
+	answered bool // the source has answered the query
+	complete bool // it had all rows of the query once
+
+	shown, coming Status
+	comingAt      time.Time
+	details       realtime.Details
+
+	// The window: rows[i] is row off+i of total.
+	off         int
+	rows        []*Row
+	total       int
+	provisional bool
+	byUID, old  map[string]*Row
+	anchors     []realtime.Anchor
+	version     uint64
+	seen        []*Row
+
+	top      float64
+	target   float64
+	easing   bool
+	easeStep time.Time
+
+	pointer  float32 // y in the viewport; negative: elsewhere
+	keyboard bool    // the last move was with the keys
+	sel      selection
+	opened   string
+}
+
+// New is a Table without a source, which shows nothing yet.
+func New(o Options) *Table {
+	t := &Table{
+		query: o.Query, clock: o.Now, cols: o.Columns, sort: o.Sort, rowH: float64(o.RowHeight),
+		byUID: map[string]*Row{}, old: map[string]*Row{}, pointer: -1,
+	}
+	if t.clock == nil {
+		t.clock = time.Now
+	}
+	t.now = t.clock()
+	t.openedAt = t.now
+	t.shown = statusOf(realtime.Status{})
+	return t
+}
+
+// SetSource gives the Table its source, or another one: one for the query it
+// asked for, or for other namespaces. The rows of the one before stay until
+// the new one answers.
+func (t *Table) SetSource(src Source) {
+	t.src = src
+	t.waiting, t.swapped, t.dirty = true, true, true
+	t.readAt = time.Time{}
+}
+
+// Columns are the columns in order, the pinned ones first. Do not change them.
+func (t *Table) Columns() []Column { return t.cols }
+
+// SetColumns replaces the columns.
+func (t *Table) SetColumns(cols []Column) {
+	t.cols, t.spans = cols, nil
+	t.reformat()
+}
+
+// SetRowHeight changes the height of the rows; the first one on screen stays.
+func (t *Table) SetRowHeight(h float32) {
+	first := t.top / t.rowH
+	t.rowH = float64(h)
+	t.scrollTo(first * t.rowH)
+}
+
+func (t *Table) RowHeight() float32 { return float32(t.rowH) }
+
+// Sort is the order last asked for.
+func (t *Table) Sort() realtime.Sort { return t.sort }
+
+// Provisional: the rows are in the order they arrive, until all have.
+func (t *Table) Provisional() bool { return t.provisional && t.total > 0 }
+
+// ToggleSort sorts by a column, upwards first, then the other way round.
+func (t *Table) ToggleSort(id string) {
+	t.sort = realtime.Sort{ColumnID: id, Descending: t.sort.ColumnID == id && !t.sort.Descending}
+	t.ask()
+}
+
+// Filter is the text of the filter box.
+func (t *Table) Filter() string { return t.filterText }
+
+// SetFilter filters by what the user typed (ParseFilter).
+func (t *Table) SetFilter(text string) {
+	t.version++
+	t.filterText = text
+	if f := ParseFilter(text); !reflect.DeepEqual(f, t.filter) {
+		t.filter = f
+		t.ask()
+	}
+}
+
+// Filtered reports whether the filter leaves anything out.
+func (t *Table) Filtered() bool { return len(t.filter.Terms) > 0 }
+
+func (t *Table) ask() {
+	t.version++
+	t.waiting, t.dirty = true, true
+	if t.query != nil {
+		t.query(t.sort, t.filter)
+	}
+}
+
+// Version changes with everything a Table shows, except its size.
+func (t *Table) Version() uint64 { return t.version }
+
+// Total is the number of rows.
+func (t *Table) Total() int { return t.total }
+
+// Changed says that the source has news. Poll next.
+func (t *Table) Changed() { t.dirty = true }
+
+// Poll takes in the news and the time that passed, and reports whether there
+// is anything new to draw. Rows that changed off screen are not.
+func (t *Table) Poll() bool {
+	before := t.version
+	t.now = t.clock()
+	body := t.Body()
+	t.settle()
+	if t.dirty && !t.now.Before(t.readAt.Add(pace)) {
+		t.read()
+	}
+	t.tick()
+	if t.Body() != body {
+		t.version++
+	}
+	return t.version != before
+}
+
+func (t *Table) settle() {
+	s := t.shown
+	if t.settleStatus(t.now); s != t.shown {
+		t.version++
+	}
+}
+
+// Wake is when to Poll again if nothing happens before; zero for never.
+func (t *Table) Wake() time.Time {
+	var at time.Time
+	sooner := func(o time.Time) {
+		if at.IsZero() || o.Before(at) {
+			at = o
+		}
+	}
+	if t.dirty {
+		sooner(t.readAt.Add(pace))
+	}
+	if t.coming.Label != "" {
+		sooner(t.comingAt)
+	}
+	if t.Body() == BodyBlank {
+		sooner(t.openedAt.Add(quiet))
+	}
+	for _, r := range t.onScreen() {
+		for i := range r.Cells {
+			if c := &r.Cells[i]; c.Kind == Age && !c.until.IsZero() {
+				sooner(c.until)
+			}
+		}
+	}
+	return at
+}
+
+// tick brings the ages on screen up to date.
+func (t *Table) tick() {
+	for _, r := range t.onScreen() {
+		for i := range r.Cells {
+			c := &r.Cells[i]
+			if c.Kind != Age {
+				continue
+			}
+			text := c.Text
+			if c.tick(t.now); c.Text != text {
+				t.version++
+			}
+		}
+	}
+}
+
+// Frame prepares what a viewport of this size shows. Call it before reading
+// the rows, each time they are drawn. It reports whether the list is still
+// moving, so that another frame should follow.
+func (t *Table) Frame(width, height float32) bool {
+	t.now = t.clock()
+	if width != t.viewW || height != t.viewH {
+		t.version++
+		t.spans = nil
+		t.viewW, t.viewH = width, height
+		t.clamp()
+	}
+	t.ease()
+	t.settle()
+	if t.src != nil && (!t.covered() || (t.dirty && !t.now.Before(t.readAt.Add(pace)))) {
+		t.read()
+	}
+	t.tick()
+	return t.easing
+}
+
+// window is the range of rows on screen, also partly.
+func (t *Table) window() (first, end int) {
+	first = int(t.top / t.rowH)
+	end = int(math.Ceil((t.top + float64(t.viewH)) / t.rowH))
+	return max(first, 0), min(end, t.total)
+}
+
+func (t *Table) covered() bool {
+	first, end := t.window()
+	return t.answered && (first >= end || (first >= t.off && end <= t.off+len(t.rows)))
+}
+
+func (t *Table) onScreen() []*Row {
+	first, end := t.window()
+	first, end = max(first-t.off, 0), min(end-t.off, len(t.rows))
+	if first >= end {
+		return nil
+	}
+	return t.rows[first:end]
+}
+
+// Rows calls fn for every row on screen with its number and where its top is
+// in the viewport. row is nil for one that has not arrived.
+func (t *Table) Rows(fn func(i int, y float32, row *Row)) {
+	first, end := t.window()
+	for i := first; i < end; i++ {
+		fn(i, float32(float64(i)*t.rowH-t.top), t.at(i))
+	}
+}
+
+func (t *Table) at(i int) *Row {
+	if i -= t.off; i >= 0 && i < len(t.rows) {
+		return t.rows[i]
+	}
+	return nil
+}
+
+// RowAt is the number of the row at y in the viewport, -1 for none.
+func (t *Table) RowAt(y float32) int {
+	if y < 0 || y >= t.viewH {
+		return -1
+	}
+	if i := int((t.top + float64(y)) / t.rowH); i < t.total {
+		return i
+	}
+	return -1
+}
+
+// read takes the rows on screen from the source, holding one in place.
+func (t *Table) read() {
+	t.readAt, t.dirty = t.now, false
+	p, tells := t.src.(interface{ Pending() bool })
+	pending := t.waiting && !t.swapped
+	if tells {
+		pending = p.Pending()
+		t.waiting = t.waiting || pending
+	}
+	status := t.src.Status() // before the rows: it never promises more than they hold
+
+	fresh := t.waiting && !pending
+	if fresh {
+		// The first window of a new query is its top; the old rows stay until
+		// it has one.
+		w := t.src.Window(realtime.WindowRequest{Limit: t.limit()})
+		if w.Version == 0 && !t.answered {
+			t.setStatusNoted(status) // no rows to wait with
+			return
+		}
+		if w.Version == 0 && !tells {
+			return
+		}
+		t.waiting, t.swapped, t.answered, t.complete = false, false, true, false
+		t.top, t.easing = 0, false
+		t.sel.fromTop = true
+		t.setStatusNoted(status)
+		t.take(w)
+		return
+	}
+
+	t.setStatusNoted(status)
+	for range 3 {
+		first, _ := t.window()
+		off := max(first-overscan, 0)
+		w := t.src.Window(realtime.WindowRequest{Offset: off, Limit: t.limit(), Anchors: t.hold(off)})
+		if t.reloading(status, w) {
+			return
+		}
+		if w.AnchorUID != "" {
+			moved := t.indexIn(w) - t.indexOf(w.AnchorUID)
+			t.top += float64(moved) * t.rowH
+			t.target += float64(moved) * t.rowH
+		}
+		t.take(w)
+		t.clamp()
+		if t.covered() {
+			return
+		}
+	}
+}
+
+func (t *Table) limit() int { return int(math.Ceil(float64(t.viewH)/t.rowH)) + 1 + 2*overscan }
+
+// reloading reports whether w is a list that was complete and is now filling
+// up from nothing: a cluster that came back may do that. The rows on screen
+// stay until it is done.
+func (t *Table) reloading(st realtime.Status, w realtime.WindowResult) bool {
+	if !t.complete || t.total == 0 || w.Total >= t.total {
+		return false
+	}
+	switch st.State {
+	case realtime.StateUnspecified, realtime.StateSyncing, realtime.StateDisconnected, realtime.StateError:
+		_, end := t.window()
+		return w.Total < end
+	}
+	return false
+}
+
+func (t *Table) setStatusNoted(st realtime.Status) {
+	before, onDemand := t.shown, t.details.OnDemand
+	t.setStatus(st, t.now)
+	if t.shown != before {
+		t.version++
+	}
+	if t.details.OnDemand != onDemand {
+		t.reformat()
+	}
+}
+
+// indexIn is the number of the anchor's row in w's order.
+func (t *Table) indexIn(w realtime.WindowResult) int {
+	for i, r := range w.Records {
+		if r.UID == w.AnchorUID {
+			return w.Offset + i
+		}
+	}
+	for _, a := range t.anchors {
+		if a.UID == w.AnchorUID {
+			return w.Offset + a.Pos
+		}
+	}
+	return w.Offset
+}
+
+func (t *Table) indexOf(uid string) int {
+	for i, r := range t.rows {
+		if r.Key.UID == uid {
+			return t.off + i
+		}
+	}
+	return -1
+}
+
+// hold lists the rows to keep in place in a window at off, the best first.
+func (t *Table) hold(off int) []realtime.Anchor {
+	t.anchors = t.anchors[:0]
+	first, end := t.window()
+	pin := -1
+	switch {
+	case t.pointer >= 0 && !t.keyboard:
+		pin = t.RowAt(t.pointer)
+	case t.sel.valid:
+		pin = t.indexOf(t.sel.key.UID)
+	}
+	if pin >= 0 && t.pointer >= 0 && !t.keyboard && t.at(pin) == nil {
+		pin = -1
+	}
+	if pin < first || pin >= end {
+		if t.top <= 0 {
+			return nil // at the top, new rows push the others down
+		}
+		pin = int(math.Ceil(t.top / t.rowH))
+	}
+	add := func(i int) {
+		if r := t.at(i); r != nil {
+			t.anchors = append(t.anchors, realtime.Anchor{UID: r.Key.UID, Pos: i - off})
+		}
+	}
+	// Only from what stays on screen: after a jump there is nothing to hold.
+	if pin < t.off || pin >= t.off+len(t.rows) {
+		return nil
+	}
+	add(pin)
+	for d := 1; pin+d < end || pin-d >= first; d++ {
+		if pin+d < end {
+			add(pin + d)
+		}
+		if pin-d >= first {
+			add(pin - d)
+		}
+	}
+	return t.anchors
+}
+
+// take makes w the rows of the Table.
+func (t *Table) take(w realtime.WindowResult) {
+	t.seen = append(t.seen[:0], t.onScreen()...)
+	total, provisional := t.total, t.provisional
+	wasAt, wasOff, wasRows := t.sel.index-t.off, t.off, t.rows
+	inWindow := t.sel.valid && wasAt >= 0 && wasAt < len(wasRows)
+
+	t.old, t.byUID = t.byUID, t.old
+	clear(t.byUID)
+	rows := make([]*Row, len(w.Records))
+	for i, rec := range w.Records {
+		r := t.old[rec.UID]
+		if r == nil || r.rec != rec {
+			n := makeRow(rec, t.cols, t.details)
+			if r != nil && r.looksLike(n) {
+				r.rec = rec
+			} else {
+				r = n
+			}
+		}
+		rows[i], t.byUID[rec.UID] = r, r
+	}
+	t.off, t.rows, t.total, t.provisional = w.Offset, rows, w.Total, w.Provisional
+
+	if i := t.indexOf(t.sel.key.UID); t.sel.valid && i >= 0 {
+		t.sel.index, t.sel.gone = i, false
+	} else if inWindow {
+		t.sel.gone = true
+		t.sel.index = t.whereWas(wasRows, wasAt, wasOff)
+	}
+
+	if t.total != total || t.provisional != provisional || !sameRows(t.seen, t.onScreen()) {
+		t.version++
+	}
+}
+
+// whereWas is where row at of the window rows would be now that it is gone:
+// before the first of the rows after it that is still there.
+func (t *Table) whereWas(rows []*Row, at, off int) int {
+	for _, r := range rows[at+1:] {
+		if i := t.indexOf(r.Key.UID); i >= 0 {
+			return i
+		}
+	}
+	for i := at - 1; i >= 0; i-- {
+		if j := t.indexOf(rows[i].Key.UID); j >= 0 {
+			return j + 1
+		}
+	}
+	return min(off+at, t.total)
+}
+
+func sameRows(a, b []*Row) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// reformat formats the rows anew.
+func (t *Table) reformat() {
+	t.version++
+	for i, r := range t.rows {
+		n := makeRow(r.rec, t.cols, t.details)
+		t.rows[i], t.byUID[n.Key.UID] = n, n
+	}
+}
