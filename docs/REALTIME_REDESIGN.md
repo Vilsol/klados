@@ -558,6 +558,18 @@ The webview no longer has full objects, so renderers receive **cell values**.
 - **Multi-namespace selection** is part of the View's scope, not a client-side filter.
 - **Autocomplete counts** (label keys and values, namespaces) currently scan all items in the webview (`frontend/src/lib/search/autocomplete.ts`). They become a `Facets` request on the View: the server counts over the View's scope, returning the top N.
 
+#### 6.7.1 Cells: facets, sums and a filter by value (2026-12-23)
+
+Code: `internal/realtime/view/facets.go`, `sum.go`, `member.go`; the contract is on `realtime.View`, `FacetResult`, `SumResult` and in `realtime.proto` (`KIND_CELL`, `FIELD_CELL`, feature `cell_facets`).
+
+- **A tally** counts one facet, or adds up one cell. The first request scans the rows once, on every core, under the View's lock; from then on the family goroutine takes the old Record's cell back and counts the new one's with every change it applies, so 50 changes a second cost about 0.3 ms a second whatever the number of rows. A rebuild (bind, settle, a burst) counts again. A tally that nobody has read for a minute, through 100 changes that notified its View's readers, is dropped; at most 32 are kept per family and per member. **What nobody asks for costs no memory and no work.** The tables of labels, annotations and namespaces are tallies too and are dropped by the same rule.
+- **Values.** The spelling is `Cell.FacetValue`: a text of at most 256 bytes, numbers and booleans written out, null and the empty text as `""`. Rows without such a value are counted apart (`FacetRest`): `pending` (a backfill, details, a plugin), `unavailable` (also every row when the kind has no such column), `error`, and `other` (a time, a list, a longer text). A cell with more than 10,000 distinct values stops being listed: `values` is empty, `truncated` is set, and its rows are `other` until the tally is built anew.
+- **Over which rows.** A `KIND_CELL` facet is over the rows that pass the filter, its own terms on that cell apart, because a value chosen from a column must not hide the column's other values. The other kinds stay over the scope.
+- **What a cell is** follows the Record (`Record.OwnCell`), as in the order index. Cells of a definition that the newest set replaced are pending until the Store has computed them again; when the set defines the counted cell otherwise, its tally is dropped and the readers are told.
+- **Sums** are exact: integers and quantities are added as billionths in a big integer, doubles as multiples of the smallest double, so taking a value back leaves nothing behind and the result does not depend on the order of changes.
+- **A filter by value** (`FIELD_CELL`: a column id and any of several values) reads the cells that are there. It behaves as a CEL filter does while they are not: such a row does not match, the View is `SYNCING`, and details on demand are asked for. Counting alone asks for none, it says `pending`. While the kind has no such column, the View is `INVALID_QUERY` with `there is no column "x"`, and recovers when the column comes (a plugin that loads later).
+- **In the search box**: `column:status=Running` (`col:` for short). The key is the column's id in lower case, with `-` for spaces; the box offers the columns, then the values with their counts and what is in none. Several values of a column are alternatives; `column:status` is "has a value" and `-column:status` "has none". It is text like the other terms, so saved filters, exports and "select all matching" go by it. Columns of times, containers and owners are not offered. The native client reads the word as text still.
+
 ### 6.8 Sorting and the ordered index
 
 Each View keeps a slice of Record pointers sorted by `(sort key, UID)`.
@@ -1175,7 +1187,7 @@ Task 8 touches plugin code that task 4's enricher lock fix also touches (`intern
 - **Task 6, Session wiring and load harness.** The Session already implements views, watches, topics and requests; register a real `realtime.Backend` (task 4's Views, task 3's Objects, a Topics adapter over the Hub) in `Server.connectServer()`, tune `session.Config`, and build the synthetic `Source` against the streaming `Sink` and the `--fake-cluster` flag. The conformance suites are the regression net for the wired pieces.
 - **Task 7, Consumers.** Export is not in the proto: the HTTP route carries the whole `ViewQuery` (the Welcome `session_id` is for debugging only). The events tab uses `ViewQuery.field_selector`; the Related tab uses `FIELD_OWNER_UID`; object watches pass the overview and action cell ids.
 - **Task 8, Plugins.** Plugin cells are columns in the Projector's set; a plugin that needs redoing announces it through `Projector.OnReproject`; Wasm `k8s.watch` subscribes with `Store.Subscribe` under the package rules (one late callback after cancel is possible, so the executor checks its own closed flag). The frontend object stream is an additive message pair behind a `Welcome.features` entry.
-- **Open notes for later tasks:** View indices are outside the cache budget; `Facets` scans the scope per request unless task 4 maintains counts. (Views have a grace period since task 6.)
+- **Open notes for later tasks:** View indices are outside the cache budget. `Facets` maintains its counts (6.7.1). (Views have a grace period since task 6.)
 
 **Task 6 as built.**
 
@@ -1528,7 +1540,7 @@ What that means in practice:
 
 **Filters.** Every structured filter term (name, namespace, label, annotation, owner UID) reads Record fields that metadata provides, so search, saved filters and the Related tab's owner query are exact after the metadata sweep. A CEL filter (`cel:` cell) that reads only metadata is computed; one that reads anything else is pending on metadata Records, which then do not match, and the View reports `SYNCING` with a message ("Filter waits for details: 4,000 of 10,000"), which is the existing rule for pending derived cells, with the progress taken from details. Such a filter is a demand too.
 
-**Facets and counts.** Facets count labels, annotations and namespaces, all metadata: exact once the metadata sweep is complete. `total` is exact then too, which is new for large lists: a cache-served list announces no size, so today the count is only known at the end of the full load (section 5.5); with metadata first it is known when the much smaller sweep ends.
+**Facets and counts.** Facets count labels, annotations and namespaces, all metadata: exact once the metadata sweep is complete. A facet or a sum of a cell that needs details counts metadata Records as pending, and is no demand; a filter by such a cell's value is one, like a CEL filter (6.7.1). `total` is exact then too, which is new for large lists: a cache-served list announces no size, so today the count is only known at the end of the full load (section 5.5); with metadata first it is known when the much smaller sweep ends.
 
 ### 22.8 Fidelity everywhere else
 

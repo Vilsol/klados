@@ -1141,12 +1141,15 @@ async function windowChecks(browser) {
     await check("a sidebar entry leads to the plugin's page, which reload, back and forward find again", async () => {
       await page.locator('[data-plugin-group="Fleet"] > button').click({timeout: 60_000});
       const entry = page.locator('[data-plugin-group="Fleet"]').getByRole("button", {name: "Node overview"});
-      await until("the badge", async () => /3$/.test((await entry.textContent()).trim()));
+      await until("the badge", async () => (await entry.textContent()).includes("3/3"));
       await entry.click();
       await at(pagePath);
       await plugin("h1").getByText("Node overview").waitFor();
       assert((await plugin("header").textContent()).includes("Plugin node-annotator"), "the page does not say whose it is");
       await plugin().getByText(second).waitFor();
+      // Three nodes of 16 cores and 65842372Ki each, added up in the view.
+      await plugin().getByRole("group", {name: /^CPU 48/}).waitFor();
+      await plugin().getByRole("group", {name: /^Memory 188/}).waitFor();
 
       await plugin().getByText("Never checked").click();
       await at(`${pagePath}?checked=never`);
@@ -1176,6 +1179,7 @@ async function windowChecks(browser) {
       await node(second, (o) => {
         o.status.conditions = o.status.conditions.map((c) => (c.type === "Ready" ? {...c, status: "False"} : c));
       });
+      await page.locator('[data-plugin-group="Fleet"]').getByText("2/3").waitFor();
       await widget("headerWidget").getByText("2 of 3 nodes ready").click();
       await at(pagePath);
       await page.setViewportSize({width: 640, height: 700});
@@ -1202,6 +1206,23 @@ async function windowChecks(browser) {
       await openList(page, NODES);
       await waitTotal(page, 3);
       assert((await notice.count()) === 0, "the notice is back");
+    });
+
+    await check("a list is filtered by the values of a plugin's column", async () => {
+      await openList(page, NODES);
+      await waitTotal(page, 3);
+      await page.getByPlaceholder("Filter resources...", {exact: false}).click();
+      await page.keyboard.type("col:taints");
+      await option.filter({hasText: "node-annotator/taints"}).waitFor();
+      await page.keyboard.press("Enter");
+      await option.filter({hasText: /^0 taints\s*3$/}).waitFor();
+      await page.keyboard.press("Enter");
+      await page.locator("span.inline-flex").filter({hasText: "col:node-annotator/taints=0 taints"}).waitFor();
+      await waitTotal(page, 3);
+      await page.keyboard.type("-column:node-annotator/taints ");
+      await waitTotal(page, 0);
+      await page.getByTitle("Clear filter").click();
+      await waitTotal(page, 3);
     });
 
     await check("the palette finds a plugin's command by a word, and it opens its dialog", async () => {
@@ -2285,6 +2306,37 @@ async function listChecks(browser) {
       await waitTotal(page, 199, 30_000);
       await page.keyboard.press("Escape");
       await source(server, "create", i);
+      await waitTotal(page, 200);
+    });
+
+    await check("a list is filtered by a column's values, chosen from their counts, and follows them", async () => {
+      // The fake cluster has a pod Pending at its fifth change, and Running again at the next.
+      for (const i of [5, 6]) {
+        for (let n = 0; n < 5; n++) {
+          await source(server, "update", i);
+        }
+      }
+      const option = page.getByRole("option");
+      const values = async () => (await option.allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()).join(", ");
+      await page.getByPlaceholder("Filter resources...", {exact: false}).click();
+      await page.keyboard.type("column:stat");
+      await option.filter({hasText: "status"}).waitFor();
+      await page.keyboard.press("Enter");
+      await until("the values", async () => (await values()) === "Running 198, Pending 2");
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("Enter");
+      await waitTotal(page, 2);
+      await source(server, "update", 5);
+      await waitTotal(page, 1);
+
+      // Another value of the column is an alternative, and the counts leave its own filter out.
+      await page.keyboard.type("column:status=");
+      await until("the values, as they are now", async () => (await values()) === "Running 199, Pending 1");
+      await page.keyboard.press("Enter");
+      await waitTotal(page, 200);
+      await page.keyboard.press("Backspace");
+      await waitTotal(page, 1);
+      await page.getByTitle("Clear filter").click();
       await waitTotal(page, 200);
     });
 
