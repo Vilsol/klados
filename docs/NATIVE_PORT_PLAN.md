@@ -232,7 +232,7 @@ client hand-builds none of them. `docs/PLUGIN_UI.md` section 12, rows 11 to
 | A05 | ConfigMap data | 1 | 71 | object only | Template, `code` block |
 | A06 | Secret data with reveal and copy | 3 | 254 | `GetResource` (values come from the API server, not the cache) | Template `secret` value (row 17); reveal fetches from the server |
 | A07 | Node conditions | 1 | 62 | object only | Template, `conditions` |
-| A08 | Node drain progress | 1 | 135 | `IsActive`, `CancelDrain`, drain topics | Template over an operation (6.3 of the plugin UI spec), or a small native view if operations are late |
+| A08 | Node drain progress | 1 | 135 | `GetReport`, `CancelDrain`, drain topics | Template over an operation (6.3 of the plugin UI spec), or a small native view if operations are late |
 | A09 | RBAC rules | 1 | 40 | object only | Template |
 | A10 | Role binding | 1 | 70 | object only | Template |
 | A11 | ServiceAccount tokens and secrets | 1 | 127 | `ListResources` | Template with `lookupAll` |

@@ -52,7 +52,7 @@ func apiEmpty(err error) (*kladosv1.EmptyResponse, error) {
 
 func (h *ResourceHandler) ListResourcesWithVersion(ctx context.Context, req *kladosv1.ListResourcesWithVersionRequest) (*kladosv1.ListResourcesWithVersionResponse, error) {
 	m := req
-	result, err := h.svc.ListResourcesWithVersion(m.GetContext(), m.GetGvr(), m.GetNamespace())
+	result, err := h.svc.For(ctx).ListResourcesWithVersion(m.GetContext(), m.GetGvr(), m.GetNamespace())
 	if err != nil {
 		return nil, apiError(err)
 	}
@@ -68,7 +68,7 @@ func (h *ResourceHandler) ListResourcesWithVersion(ctx context.Context, req *kla
 
 func (h *ResourceHandler) GetResource(ctx context.Context, req *kladosv1.GetResourceRequest) (*kladosv1.JsonResponse, error) {
 	m := req
-	obj, err := h.svc.GetResource(m.GetContext(), m.GetGvr(), m.GetNamespace(), m.GetName())
+	obj, err := h.svc.For(ctx).GetResource(m.GetContext(), m.GetGvr(), m.GetNamespace(), m.GetName())
 	if err != nil {
 		return nil, apiError(err)
 	}
@@ -77,12 +77,12 @@ func (h *ResourceHandler) GetResource(ctx context.Context, req *kladosv1.GetReso
 
 func (h *ResourceHandler) DeleteResource(ctx context.Context, req *kladosv1.ResourceRefRequest) (*kladosv1.EmptyResponse, error) {
 	m := req
-	return apiEmpty(h.svc.DeleteResource(m.GetContext(), m.GetGvr(), m.GetNamespace(), m.GetName()))
+	return apiEmpty(h.svc.For(ctx).DeleteResource(m.GetContext(), m.GetGvr(), m.GetNamespace(), m.GetName()))
 }
 
 func (h *ResourceHandler) ForceDeleteResource(ctx context.Context, req *kladosv1.ResourceRefRequest) (*kladosv1.EmptyResponse, error) {
 	m := req
-	return apiEmpty(h.svc.ForceDeleteResource(m.GetContext(), m.GetGvr(), m.GetNamespace(), m.GetName()))
+	return apiEmpty(h.svc.For(ctx).ForceDeleteResource(m.GetContext(), m.GetGvr(), m.GetNamespace(), m.GetName()))
 }
 
 func (h *ResourceHandler) CreateResource(ctx context.Context, req *kladosv1.MutateResourceRequest) (*kladosv1.JsonResponse, error) {
@@ -91,7 +91,7 @@ func (h *ResourceHandler) CreateResource(ctx context.Context, req *kladosv1.Muta
 	if err := json.Unmarshal(m.GetObjectJson(), &obj); err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
-	result, err := h.svc.CreateResource(m.GetContext(), m.GetGvr(), m.GetNamespace(), obj)
+	result, err := h.svc.For(ctx).CreateResource(m.GetContext(), m.GetGvr(), m.GetNamespace(), obj)
 	if err != nil {
 		return nil, apiError(err)
 	}
@@ -104,7 +104,7 @@ func (h *ResourceHandler) UpdateResource(ctx context.Context, req *kladosv1.Muta
 	if err := json.Unmarshal(m.GetObjectJson(), &obj); err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
-	result, err := h.svc.UpdateResource(m.GetContext(), m.GetGvr(), m.GetNamespace(), obj)
+	result, err := h.svc.For(ctx).UpdateResource(m.GetContext(), m.GetGvr(), m.GetNamespace(), obj)
 	if err != nil {
 		return nil, apiError(err)
 	}
@@ -113,7 +113,7 @@ func (h *ResourceHandler) UpdateResource(ctx context.Context, req *kladosv1.Muta
 
 func (h *ResourceHandler) GetResourceRaw(ctx context.Context, req *kladosv1.GetResourceRequest) (*kladosv1.JsonResponse, error) {
 	m := req
-	obj, err := h.svc.GetResourceRaw(m.GetContext(), m.GetGvr(), m.GetNamespace(), m.GetName())
+	obj, err := h.svc.For(ctx).GetResourceRaw(m.GetContext(), m.GetGvr(), m.GetNamespace(), m.GetName())
 	if err != nil {
 		return nil, apiError(err)
 	}
@@ -126,7 +126,7 @@ func (h *ResourceHandler) UpdateResourceRaw(ctx context.Context, req *kladosv1.M
 	if err := json.Unmarshal(m.GetObjectJson(), &obj); err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	}
-	result, err := h.svc.UpdateResourceRaw(m.GetContext(), m.GetGvr(), m.GetNamespace(), obj)
+	result, err := h.svc.For(ctx).UpdateResourceRaw(m.GetContext(), m.GetGvr(), m.GetNamespace(), obj)
 	if err != nil {
 		return nil, apiError(err)
 	}
@@ -134,7 +134,7 @@ func (h *ResourceHandler) UpdateResourceRaw(ctx context.Context, req *kladosv1.M
 }
 
 func (h *ResourceHandler) ListAPIResources(ctx context.Context, req *kladosv1.ContextRequest) (*kladosv1.JsonResponse, error) {
-	result, err := h.svc.ListAPIResources(req.GetContext())
+	result, err := h.svc.For(ctx).ListAPIResources(req.GetContext())
 	if err != nil {
 		return nil, apiError(err)
 	}
@@ -147,32 +147,32 @@ func (h *ResourceHandler) GetDescriptors(ctx context.Context, req *kladosv1.Empt
 
 func (h *ResourceHandler) ScaleResource(ctx context.Context, req *kladosv1.ScaleResourceRequest) (*kladosv1.EmptyResponse, error) {
 	m := req
-	return apiEmpty(h.svc.ScaleResource(m.GetContext(), m.GetGvr(), m.GetNamespace(), m.GetName(), m.GetReplicas()))
+	return apiEmpty(h.svc.For(ctx).ScaleResource(m.GetContext(), m.GetGvr(), m.GetNamespace(), m.GetName(), m.GetReplicas()))
 }
 
 func (h *ResourceHandler) ExpandPVC(ctx context.Context, req *kladosv1.ExpandPVCRequest) (*kladosv1.EmptyResponse, error) {
 	m := req
-	return apiEmpty(h.svc.ExpandPVC(m.GetContext(), m.GetNamespace(), m.GetName(), m.GetNewSize()))
+	return apiEmpty(h.svc.For(ctx).ExpandPVC(m.GetContext(), m.GetNamespace(), m.GetName(), m.GetNewSize()))
 }
 
 func (h *ResourceHandler) RestartResource(ctx context.Context, req *kladosv1.ResourceRefRequest) (*kladosv1.EmptyResponse, error) {
 	m := req
-	return apiEmpty(h.svc.RestartResource(m.GetContext(), m.GetGvr(), m.GetNamespace(), m.GetName()))
+	return apiEmpty(h.svc.For(ctx).RestartResource(m.GetContext(), m.GetGvr(), m.GetNamespace(), m.GetName()))
 }
 
 func (h *ResourceHandler) PauseRollout(ctx context.Context, req *kladosv1.NamespacedNameRequest) (*kladosv1.EmptyResponse, error) {
 	m := req
-	return apiEmpty(h.svc.PauseRollout(m.GetContext(), m.GetNamespace(), m.GetName()))
+	return apiEmpty(h.svc.For(ctx).PauseRollout(m.GetContext(), m.GetNamespace(), m.GetName()))
 }
 
 func (h *ResourceHandler) ResumeRollout(ctx context.Context, req *kladosv1.NamespacedNameRequest) (*kladosv1.EmptyResponse, error) {
 	m := req
-	return apiEmpty(h.svc.ResumeRollout(m.GetContext(), m.GetNamespace(), m.GetName()))
+	return apiEmpty(h.svc.For(ctx).ResumeRollout(m.GetContext(), m.GetNamespace(), m.GetName()))
 }
 
 func (h *ResourceHandler) GetRolloutHistory(ctx context.Context, req *kladosv1.ResourceRefRequest) (*kladosv1.JsonResponse, error) {
 	m := req
-	result, err := h.svc.GetRolloutHistory(m.GetContext(), m.GetGvr(), m.GetNamespace(), m.GetName())
+	result, err := h.svc.For(ctx).GetRolloutHistory(m.GetContext(), m.GetGvr(), m.GetNamespace(), m.GetName())
 	if err != nil {
 		return nil, apiError(err)
 	}
@@ -181,37 +181,37 @@ func (h *ResourceHandler) GetRolloutHistory(ctx context.Context, req *kladosv1.R
 
 func (h *ResourceHandler) RollbackToRevision(ctx context.Context, req *kladosv1.RollbackToRevisionRequest) (*kladosv1.EmptyResponse, error) {
 	m := req
-	return apiEmpty(h.svc.RollbackToRevision(m.GetContext(), m.GetGvr(), m.GetNamespace(), m.GetName(), m.GetRevision()))
+	return apiEmpty(h.svc.For(ctx).RollbackToRevision(m.GetContext(), m.GetGvr(), m.GetNamespace(), m.GetName(), m.GetRevision()))
 }
 
 func (h *ResourceHandler) DeleteJobCascade(ctx context.Context, req *kladosv1.NamespacedNameRequest) (*kladosv1.EmptyResponse, error) {
 	m := req
-	return apiEmpty(h.svc.DeleteJobCascade(m.GetContext(), m.GetNamespace(), m.GetName()))
+	return apiEmpty(h.svc.For(ctx).DeleteJobCascade(m.GetContext(), m.GetNamespace(), m.GetName()))
 }
 
 func (h *ResourceHandler) DeleteJobOrphan(ctx context.Context, req *kladosv1.NamespacedNameRequest) (*kladosv1.EmptyResponse, error) {
 	m := req
-	return apiEmpty(h.svc.DeleteJobOrphan(m.GetContext(), m.GetNamespace(), m.GetName()))
+	return apiEmpty(h.svc.For(ctx).DeleteJobOrphan(m.GetContext(), m.GetNamespace(), m.GetName()))
 }
 
 func (h *ResourceHandler) TriggerCronJob(ctx context.Context, req *kladosv1.NamespacedNameRequest) (*kladosv1.EmptyResponse, error) {
 	m := req
-	return apiEmpty(h.svc.TriggerCronJob(m.GetContext(), m.GetNamespace(), m.GetName()))
+	return apiEmpty(h.svc.For(ctx).TriggerCronJob(m.GetContext(), m.GetNamespace(), m.GetName()))
 }
 
 func (h *ResourceHandler) SuspendCronJob(ctx context.Context, req *kladosv1.NamespacedNameRequest) (*kladosv1.EmptyResponse, error) {
 	m := req
-	return apiEmpty(h.svc.SuspendCronJob(m.GetContext(), m.GetNamespace(), m.GetName()))
+	return apiEmpty(h.svc.For(ctx).SuspendCronJob(m.GetContext(), m.GetNamespace(), m.GetName()))
 }
 
 func (h *ResourceHandler) ResumeCronJob(ctx context.Context, req *kladosv1.NamespacedNameRequest) (*kladosv1.EmptyResponse, error) {
 	m := req
-	return apiEmpty(h.svc.ResumeCronJob(m.GetContext(), m.GetNamespace(), m.GetName()))
+	return apiEmpty(h.svc.For(ctx).ResumeCronJob(m.GetContext(), m.GetNamespace(), m.GetName()))
 }
 
 func (h *ResourceHandler) GetTemplates(ctx context.Context, req *kladosv1.GetTemplatesRequest) (*kladosv1.JsonResponse, error) {
 	m := req
-	result, err := h.svc.GetTemplates(m.GetContext(), m.GetGvr())
+	result, err := h.svc.For(ctx).GetTemplates(m.GetContext(), m.GetGvr())
 	if err != nil {
 		return nil, apiError(err)
 	}
@@ -219,7 +219,7 @@ func (h *ResourceHandler) GetTemplates(ctx context.Context, req *kladosv1.GetTem
 }
 
 func (h *ResourceHandler) GetAllTemplateGVRs(ctx context.Context, req *kladosv1.ContextRequest) (*kladosv1.StringListResponse, error) {
-	result, err := h.svc.GetAllTemplateGVRs(req.GetContext())
+	result, err := h.svc.For(ctx).GetAllTemplateGVRs(req.GetContext())
 	if err != nil {
 		return nil, apiError(err)
 	}
@@ -228,7 +228,7 @@ func (h *ResourceHandler) GetAllTemplateGVRs(ctx context.Context, req *kladosv1.
 
 func (h *ResourceHandler) ApplyManifest(ctx context.Context, req *kladosv1.ApplyManifestRequest) (*kladosv1.JsonResponse, error) {
 	m := req
-	result, err := h.svc.ApplyManifest(m.GetContext(), m.GetYamlContent())
+	result, err := h.svc.For(ctx).ApplyManifest(m.GetContext(), m.GetYamlContent())
 	if err != nil {
 		return nil, apiError(err)
 	}

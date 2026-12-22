@@ -8,6 +8,7 @@ vi.mock("$lib/stores/cluster.svelte", () => ({
   clusterStore: {
     contexts: [{ id: "kmy", name: "my-cluster", displayName: "my-cluster", cluster: "my-cluster", user: "admin", namespace: "default" }],
     connectionStatus: {},
+    connectionProblem: {},
     activeContext: null,
     selectedNamespaces: [],
     namespaces: [],

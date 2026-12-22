@@ -53,7 +53,8 @@ func (s *MetricsService) SetPluginService(ps *PluginService) {
 }
 
 func (s *MetricsService) Startup(ctx context.Context) error {
-	s.ctx = ctx
+	// It only reads, for a user who can ask again.
+	s.ctx = cluster.FailFast(ctx)
 
 	// The config's lock is held while the event is emitted, so the settings
 	// are read elsewhere.
@@ -504,7 +505,7 @@ func (s *MetricsService) RedetectSources(clusterCtx string) (*metrics.MetricsCap
 		return nil, fmt.Errorf("getting connection: %w", err)
 	}
 
-	ctx, cancel := context.WithCancel(conn.Context())
+	ctx, cancel := context.WithCancel(cluster.FailFast(conn.Context()))
 	defer cancel()
 	this := &detection{cancel: cancel}
 	s.mu.Lock()
@@ -524,7 +525,8 @@ func (s *MetricsService) RedetectSources(clusterCtx string) (*metrics.MetricsCap
 	if latest {
 		delete(s.detections, clusterCtx)
 	}
-	latest = latest && ctx.Err() == nil
+	// Detected while the cluster went away, it found nothing out.
+	latest = latest && ctx.Err() == nil && conn.Usable() == nil
 	if latest {
 		mgr.SetMetricsCapability(clusterCtx, cap)
 	}

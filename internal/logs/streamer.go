@@ -121,7 +121,7 @@ func (s *Streamer) StartStream(ctxName, ns, podName string, opts LogOptions) (st
 		return "", err
 	}
 
-	streamCtx, cancel := context.WithCancel(context.Background())
+	streamCtx, cancel := context.WithCancel(cluster.FailFast(context.Background()))
 	stream := &logStream{
 		ctxName: ctxName,
 		ns:      ns,
@@ -251,6 +251,7 @@ func (s *Streamer) OpenLogs(ctx context.Context, ctxName, ns, podName string, op
 	if err != nil {
 		return nil, fmt.Errorf("getting connection: %w", err)
 	}
+	ctx = cluster.FailFast(ctx)
 	pods := conn.Clientset.CoreV1().Pods(ns)
 	open := func(container string) (io.ReadCloser, error) {
 		return pods.GetLogs(podName, &corev1.PodLogOptions{
@@ -406,7 +407,7 @@ func (s *Streamer) fetchHistory(stream *logStream, count, alreadyHave int) ([]st
 		Timestamps: true,
 	}
 
-	rc, err := conn.Clientset.CoreV1().Pods(stream.ns).GetLogs(stream.podName, logOpts).Stream(context.Background())
+	rc, err := conn.Clientset.CoreV1().Pods(stream.ns).GetLogs(stream.podName, logOpts).Stream(cluster.FailFast(context.Background()))
 	if err != nil {
 		return nil, false, err
 	}

@@ -155,6 +155,9 @@ func TestContextRefs_ConnectByIDNotName(t *testing.T) {
 	testza.AssertNoError(t, err)
 	testza.AssertTrue(t, p.connected(p.second))
 	testza.AssertFalse(t, p.connected(p.first))
+	// A call waits for the cluster to be found there, so it is connected.
+	_, err = p.c.cluster.ListNamespaces(ctx, &kladosv1.ContextRequest{Context: p.second})
+	testza.AssertNoError(t, err)
 	status, err := p.c.cluster.GetStatus(ctx, &kladosv1.ContextRequest{Context: p.second})
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, int32(2), status.GetStatus())

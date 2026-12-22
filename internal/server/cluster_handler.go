@@ -39,7 +39,7 @@ func (h *ClusterHandler) Deactivate(ctx context.Context, req *kladosv1.ContextRe
 }
 
 func (h *ClusterHandler) ListNamespaces(ctx context.Context, req *kladosv1.ContextRequest) (*kladosv1.StringListResponse, error) {
-	namespaces, err := h.svc.ListNamespaces(req.GetContext())
+	namespaces, err := h.svc.For(ctx).ListNamespaces(req.GetContext())
 	if err != nil {
 		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
 	}
@@ -63,11 +63,11 @@ func (h *ClusterHandler) GetStatus(ctx context.Context, req *kladosv1.ContextReq
 }
 
 func (h *ClusterHandler) CreateNamespace(ctx context.Context, req *kladosv1.NamespaceNameRequest) (*kladosv1.EmptyResponse, error) {
-	return emptyResponse(h.svc.CreateNamespace(req.GetContext(), req.GetName()))
+	return emptyResponse(h.svc.For(ctx).CreateNamespace(req.GetContext(), req.GetName()))
 }
 
 func (h *ClusterHandler) DeleteNamespace(ctx context.Context, req *kladosv1.NamespaceNameRequest) (*kladosv1.EmptyResponse, error) {
-	return emptyResponse(h.svc.DeleteNamespace(req.GetContext(), req.GetName()))
+	return emptyResponse(h.svc.For(ctx).DeleteNamespace(req.GetContext(), req.GetName()))
 }
 
 func (h *ClusterHandler) AddKubeconfigPath(ctx context.Context, req *kladosv1.KubeconfigPathRequest) (*kladosv1.JsonResponse, error) {
@@ -126,7 +126,7 @@ func kubeconfigError(err error) error {
 }
 
 func (h *ClusterHandler) GetClusterInfo(ctx context.Context, req *kladosv1.ContextRequest) (*kladosv1.JsonResponse, error) {
-	info, err := h.svc.GetClusterInfo(req.GetContext())
+	info, err := h.svc.For(ctx).GetClusterInfo(req.GetContext())
 	if err != nil {
 		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
 	}

@@ -26,7 +26,6 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 	"k8s.io/client-go/util/flowcontrol"
-	metricsClientset "k8s.io/metrics/pkg/client/clientset/versioned"
 )
 
 type ConnectionStatus int
@@ -61,15 +60,18 @@ type KubeContext struct {
 	DisplayName string `json:"displayName"`
 	// SourceLabel is the shortest end of SourcePath that tells it apart from
 	// the other files defining Name; empty unless the name collides.
-	SourceLabel   string           `json:"sourceLabel,omitempty"`
-	Cluster       string           `json:"cluster"`
-	User          string           `json:"user"`
-	Namespace     string           `json:"namespace"`
-	Status        ConnectionStatus `json:"status"`
-	ServerVersion string           `json:"serverVersion"`
-	Provider      string           `json:"provider"`
-	SourcePath    string           `json:"sourcePath"`
-	IsDefault     bool             `json:"isDefault"`
+	SourceLabel string           `json:"sourceLabel,omitempty"`
+	Cluster     string           `json:"cluster"`
+	User        string           `json:"user"`
+	Namespace   string           `json:"namespace"`
+	Status      ConnectionStatus `json:"status"`
+	// Problem is what is wrong with the connection, nil when nothing is. A
+	// connected context can have one: a cluster that answers 401 is there.
+	Problem       *Problem `json:"problem,omitempty"`
+	ServerVersion string   `json:"serverVersion"`
+	Provider      string   `json:"provider"`
+	SourcePath    string   `json:"sourcePath"`
+	IsDefault     bool     `json:"isDefault"`
 	// Set when the cluster or user is defined in another file than the
 	// context (a split kubeconfig).
 	ClusterSourcePath string `json:"clusterSourcePath,omitempty"`
@@ -100,14 +102,23 @@ type Connection struct {
 	Dynamic           dynamic.Interface
 	Discovery         discovery.DiscoveryInterface
 	MetricsCapability metrics.MetricsCapability
-	Permissions       PermissionSet
-	cancel            context.CancelFunc
-	connCtx           context.Context
+	// metricsRun numbers the detections and settings of MetricsCapability;
+	// the latest to start wins.
+	metricsRun  int
+	Permissions PermissionSet
+	cancel      context.CancelFunc
+	connCtx     context.Context
 	// entry is what the connection was resolved from; nil in-cluster.
-	entry         *contextEntry
+	entry *contextEntry
+	// Set while activated.
+	monitorCtx    context.Context
 	monitorCancel context.CancelFunc
 	activated     bool
 	permsFetched  bool
+	// link is the gate its calls pass (link.go); nil in tests that build a
+	// Connection themselves.
+	link    *link
+	monitor *monitor
 }
 
 // Context returns the connection-scoped context, cancelled on Disconnect.
@@ -121,7 +132,11 @@ func (c *Connection) Context() context.Context {
 type contextHook func(id ContextID)
 
 type Manager struct {
-	mu          deadlock.RWMutex
+	mu deadlock.RWMutex
+	// statusMu orders the status events of a context with the changes they
+	// report. It is taken before mu, never while holding it.
+	statusMu    deadlock.Mutex
+	timing      monitorTiming
 	connections map[ContextID]*Connection
 	contexts    []KubeContext
 	// entries in load order; byName holds the first entry of each name.
@@ -147,16 +162,16 @@ type Manager struct {
 	// it, with the group/versions ("core.v1", "metrics.k8s.io.v1beta1")
 	// that round could not read; kinds of other group/versions that
 	// discovery does not list are not served.
-	discoveryFailed   map[ContextID]map[string]bool
-	discoveryInFlight map[ContextID]bool
-	connecting        map[ContextID]*connectCall
-	onConnect         []contextHook
-	onDisconnect      []contextHook
-	onRecovery        []contextHook
-	onInfoChange      []contextHook
-	onLoad            []func()
-	qps               float32
-	burst             int
+	discoveryFailed map[ContextID]map[string]bool
+	discovering     map[*Connection]*discoveryRun
+	connecting      map[ContextID]*connectCall
+	onConnect       []contextHook
+	onDisconnect    []contextHook
+	onRecovery      []contextHook
+	onInfoChange    []contextHook
+	onLoad          []func()
+	qps             float32
+	burst           int
 	// reloadMu serializes reloadAfterFileChange (kubeconfig_watch.go) —
 	// separate from mu because it's held across slow reconnect callbacks.
 	reloadMu deadlock.Mutex
@@ -172,7 +187,8 @@ func NewManager(emitEvent func(string, any), cfg *config.Config, ctx context.Con
 		ctx:                 ctx,
 		discoveredResources: map[ContextID][]APIResource{},
 		discoveryFailed:     map[ContextID]map[string]bool{},
-		discoveryInFlight:   map[ContextID]bool{},
+		discovering:         map[*Connection]*discoveryRun{},
+		timing:              defaultMonitorTiming,
 		connecting:          map[ContextID]*connectCall{},
 		qps:                 DefaultQPS,
 		burst:               DefaultBurst,
@@ -234,13 +250,10 @@ func (m *Manager) prometheusURL(id ContextID) string {
 	if m.config == nil {
 		return ""
 	}
-	var url string
-	m.config.Read(func(c *config.Config) {
-		if mc, ok := c.Metrics[string(id)]; ok && mc != nil {
-			url = mc.PrometheusURL
-		}
-	})
-	return url
+	if mc := m.config.ResolveForCluster(string(id)).Metrics; mc != nil {
+		return mc.PrometheusURL
+	}
+	return ""
 }
 
 // Blockers lists the failed sources (FailedSource) that come before the
@@ -482,8 +495,9 @@ func (m *Manager) OnDisconnect(fn func(id string)) {
 	m.addHook(&m.onDisconnect, idHook(fn))
 }
 
-// OnRecovery registers fn to run whenever a connection transitions from error
-// back to connected.
+// OnRecovery registers fn to run whenever a connected cluster whose calls
+// were refused (unreachable, or without credentials) takes calls again,
+// whether or not it is the one on screen.
 func (m *Manager) OnRecovery(fn func(id string)) {
 	m.addHook(&m.onRecovery, idHook(fn))
 }
@@ -650,7 +664,7 @@ func (m *Manager) load(extraPaths []string) []string {
 	}
 	for i := range m.contexts {
 		if conn, ok := m.connections[m.contexts[i].ID]; ok {
-			m.contexts[i].Status = conn.Status
+			m.contexts[i].Status, m.contexts[i].Problem = conn.Status, conn.Problem
 		}
 	}
 	onLoad := slices.Clone(m.onLoad)
@@ -708,7 +722,7 @@ func (m *Manager) ListContexts() []KubeContext {
 
 	for i := range out {
 		if conn, ok := m.connections[out[i].ID]; ok {
-			out[i].Status = conn.Status
+			out[i].Status, out[i].Problem = conn.Status, conn.Problem
 			out[i].ServerVersion = conn.ServerVersion
 			out[i].Provider = conn.Provider
 		}
@@ -717,14 +731,23 @@ func (m *Manager) ListContexts() []KubeContext {
 	return out
 }
 
-// Connect is single-flight per context: concurrent callers for a context that
-// is being connected wait for that attempt and share its result. Like every
+// Connect gives the context a connection and does not wait for the cluster:
+// it fails only when the kubeconfig entry cannot be used. The connection
+// starts out connecting; its monitor finds out within seconds whether the
+// cluster is there and keeps the status current until Disconnect, so a
+// cluster that is down stays connected-to and recovers by itself. For a
+// context that has a connection, Connect only asks its monitor to try again
+// now.
+//
+// It is single-flight per context: concurrent callers for a context that is
+// being connected wait for that attempt and share its result. Like every
 // method taking a context reference, it takes a context id.
 func (m *Manager) Connect(ctx context.Context, contextRef string) error {
 	m.mu.Lock()
 	id := ContextID(contextRef)
-	if _, ok := m.connections[id]; ok {
+	if conn, ok := m.connections[id]; ok {
 		m.mu.Unlock()
+		conn.link.retry(true)
 		return nil
 	}
 	if call, ok := m.connecting[id]; ok {
@@ -740,6 +763,7 @@ func (m *Manager) Connect(ctx context.Context, contextRef string) error {
 	m.connecting[id] = call
 	m.mu.Unlock()
 	defer close(call.done)
+	m.emitStatus(id, StatusConnecting)
 
 	// A kubeconfig reload while dialling can replace what the connection was
 	// made from; it is made again.
@@ -761,6 +785,7 @@ func (m *Manager) Connect(ctx context.Context, contextRef string) error {
 	delete(m.connecting, id)
 	if err != nil {
 		m.mu.Unlock()
+		m.emitStatus(id, StatusError)
 		call.err = err
 		return err
 	}
@@ -768,10 +793,90 @@ func (m *Manager) Connect(ctx context.Context, contextRef string) error {
 	hooks := slices.Clone(m.onConnect)
 	m.mu.Unlock()
 
-	m.emitStatus(id, StatusConnected)
+	go conn.monitor.run(conn.connCtx)
 	m.runHooks(hooks, id)
 
 	return nil
+}
+
+// setLinkState makes st the state of conn, tells who cares about the change,
+// and is the only place a connection's status changes. A connection that was
+// disconnected or replaced meanwhile has no state to report.
+func (m *Manager) setLinkState(conn *Connection, st linkState) {
+	m.statusMu.Lock()
+	m.mu.Lock()
+	if m.connections[conn.ID] != conn {
+		m.mu.Unlock()
+		m.statusMu.Unlock()
+		return
+	}
+	// Under mu, so that a Disconnect that takes conn out after this closes
+	// the link after this.
+	prev, changed, recovered := conn.link.set(st)
+	if !changed && !recovered {
+		m.mu.Unlock()
+		m.statusMu.Unlock()
+		return
+	}
+	conn.Status, conn.Problem = st.status, st.problem
+	hooks := slices.Clone(m.onRecovery)
+	m.mu.Unlock()
+
+	if !prev.problem.equal(st.problem) {
+		m.emitTopic(conn.ID, "status:%s:problem", st.problem)
+	}
+	if prev.status != st.status {
+		m.emitTopic(conn.ID, "status:%s:connection", st.status.String())
+	}
+	m.statusMu.Unlock()
+
+	args := []any{"context", conn.Name, "id", conn.ID, "status", st.status}
+	switch p := st.problem; {
+	case !changed:
+	case p != nil:
+		slox.Warn(m.ctx, "cluster status changed", append(args, "problem", p.Kind, "cause", p.Message)...)
+	default:
+		slox.Info(m.ctx, "cluster status changed", args...)
+	}
+	if recovered {
+		// Not only what asks again by itself: watches that looked up may be
+		// half-open after the outage.
+		go m.runHooks(hooks, conn.ID)
+		m.refresh(conn)
+	}
+}
+
+// setServerVersion stores what the cluster's /version said.
+func (m *Manager) setServerVersion(conn *Connection, version string) {
+	provider := detectProvider(conn.Cluster, version)
+	m.mu.Lock()
+	changed := m.connections[conn.ID] == conn && (conn.ServerVersion != version || conn.Provider != provider)
+	if changed {
+		conn.ServerVersion, conn.Provider = version, provider
+	}
+	m.mu.Unlock()
+	if changed {
+		m.emitTopic(conn.ID, "metadata:%s:cluster", map[string]string{"serverVersion": version, "provider": provider})
+	}
+}
+
+// current reports whether conn is still its context's connection: what an
+// old one finds out late must not reach the one that replaced it.
+func (m *Manager) current(conn *Connection) bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.connections[conn.ID] == conn
+}
+
+// ConnectionState is the status of the context's connection and what is
+// wrong with it.
+func (m *Manager) ConnectionState(contextRef string) (ConnectionStatus, *Problem) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if conn, ok := m.connectionLocked(contextRef); ok {
+		return conn.Status, conn.Problem
+	}
+	return StatusDisconnected, nil
 }
 
 // dialedCurrentLocked reports whether conn was made from what id is now.
@@ -810,8 +915,6 @@ func (m *Manager) dial(ctx context.Context, id ContextID) (*Connection, error) {
 	qps, burst := m.qps, m.burst
 	m.mu.Unlock()
 
-	m.emitStatus(id, StatusConnecting)
-
 	var restCfg *rest.Config
 	var err error
 	if inCluster {
@@ -820,7 +923,6 @@ func (m *Manager) dial(ctx context.Context, id ContextID) (*Connection, error) {
 		restCfg, err = entry.restConfig()
 	}
 	if err != nil {
-		m.emitStatus(id, StatusError)
 		return nil, fmt.Errorf("building rest config for %q: %w", label, err)
 	}
 
@@ -831,10 +933,6 @@ func (m *Manager) dial(ctx context.Context, id ContextID) (*Connection, error) {
 	if restCfg.Burst == 0 {
 		restCfg.Burst = burst
 	}
-	if restCfg.RateLimiter == nil && restCfg.QPS > 0 {
-		restCfg.RateLimiter = flowcontrol.NewTokenBucketRateLimiter(restCfg.QPS, restCfg.Burst)
-	}
-
 	var insecure bool
 	if m.config != nil {
 		m.config.Read(func(c *config.Config) { insecure = c.InsecureSkipTLSVerify })
@@ -845,49 +943,70 @@ func (m *Manager) dial(ctx context.Context, id ContextID) (*Connection, error) {
 		restCfg.TLSClientConfig.CAData = nil
 	}
 
-	clientset, err := kubernetes.NewForConfig(restCfg)
-	if err != nil {
-		m.emitStatus(id, StatusError)
-		return nil, fmt.Errorf("creating clientset for %q: %w", label, err)
-	}
-
-	dynClient, err := dynamic.NewForConfig(restCfg)
-	if err != nil {
-		m.emitStatus(id, StatusError)
-		return nil, fmt.Errorf("creating dynamic client for %q: %w", label, err)
-	}
-
-	disc, err := discovery.NewDiscoveryClientForConfig(restCfg)
-	if err != nil {
-		m.emitStatus(id, StatusError)
-		return nil, fmt.Errorf("creating discovery client for %q: %w", label, err)
-	}
-
-	connCtx, cancel := context.WithCancel(ctx)
-
 	ns := rawCtx.Namespace
 	if ns == "" {
 		ns = "default"
 	}
-
-	conn := &Connection{
-		KubeContext: KubeContext{
-			ID:        id,
-			Name:      name,
-			Cluster:   rawCtx.Cluster,
-			User:      rawCtx.AuthInfo,
-			Namespace: ns,
-			Status:    StatusConnected,
-		},
-		Config:    restCfg,
-		Clientset: clientset,
-		Dynamic:   dynClient,
-		Discovery: disc,
-		cancel:    cancel,
-		connCtx:   connCtx,
-		entry:     entry,
+	conn, err := newConnection(ctx, restCfg, m.timing, KubeContext{
+		ID:        id,
+		Name:      name,
+		Cluster:   rawCtx.Cluster,
+		User:      rawCtx.AuthInfo,
+		Namespace: ns,
+	}, func() string { return m.DisplayName(string(id)) })
+	if err != nil {
+		return nil, fmt.Errorf("connecting to %q: %w", label, err)
 	}
+	conn.entry = entry
+	conn.monitor.report = func(st linkState) { m.setLinkState(conn, st) }
+	conn.monitor.reportVersion = func(v string) { m.setServerVersion(conn, v) }
+	return conn, nil
+}
 
+// newConnection puts the gate (link.go) into restCfg, which must be the
+// connection's own, and builds the connection's clients and monitor on it.
+// The monitor does not run yet. name is the context's display name.
+func newConnection(ctx context.Context, restCfg *rest.Config, t monitorTiming, kc KubeContext, name func() string) (_ *Connection, err error) {
+	connCtx, cancel := context.WithCancel(ctx)
+	defer func() {
+		if err != nil {
+			cancel()
+		}
+	}()
+	limiter := restCfg.RateLimiter
+	switch {
+	case limiter != nil:
+	case restCfg.QPS > 0:
+		limiter = flowcontrol.NewTokenBucketRateLimiter(restCfg.QPS, restCfg.Burst)
+	default:
+		limiter = flowcontrol.NewFakeAlwaysRateLimiter()
+	}
+	link := newLink(kc.ID, name, connCtx, t)
+	bare := rest.CopyConfig(restCfg)
+	link.build = func() (*pool, error) { return newPool(connCtx, bare) }
+	first, err := link.build()
+	if err != nil {
+		return nil, fmt.Errorf("creating transport: %w", err)
+	}
+	link.pools[first] = struct{}{}
+	link.pool = first
+	restCfg.RateLimiter = &linkLimiter{RateLimiter: limiter, link: link, plugin: restCfg.ExecProvider != nil}
+	restCfg.Wrap(link.transportWrapper)
+
+	kc.Status = StatusConnecting
+	conn := &Connection{KubeContext: kc, Config: restCfg, cancel: cancel, connCtx: connCtx, link: link}
+	if conn.Clientset, err = kubernetes.NewForConfig(restCfg); err != nil {
+		return nil, fmt.Errorf("creating clientset: %w", err)
+	}
+	if conn.Dynamic, err = dynamic.NewForConfig(restCfg); err != nil {
+		return nil, fmt.Errorf("creating dynamic client: %w", err)
+	}
+	if conn.Discovery, err = discovery.NewDiscoveryClientForConfig(conn.markedConfig(FailFast)); err != nil {
+		return nil, fmt.Errorf("creating discovery client: %w", err)
+	}
+	if conn.monitor, err = newMonitor(conn, t); err != nil {
+		return nil, fmt.Errorf("creating probe client: %w", err)
+	}
 	return conn, nil
 }
 
@@ -897,9 +1016,12 @@ func (m *Manager) connectionLocked(ref string) (*Connection, bool) {
 	return conn, ok
 }
 
-// Activate starts monitoring and runs one-shot bootstrap (permissions, server
-// version, metrics capability detection, resource discovery). Idempotent — a
-// second call on an already-activated connection is a no-op.
+// Activate gathers what the views of the cluster on screen need: its
+// permissions, metrics sources and resources, now and after every recovery,
+// and its component health and CRD changes while activated. (Whether the
+// cluster is there is watched for every connection; see Connect.) Idempotent:
+// for an activated connection it only has the monitor try again now if the
+// cluster is not usable.
 func (m *Manager) Activate(ctx context.Context, contextRef string) error {
 	m.mu.Lock()
 	conn, ok := m.connectionLocked(contextRef)
@@ -908,74 +1030,82 @@ func (m *Manager) Activate(ctx context.Context, contextRef string) error {
 		m.mu.Unlock()
 		return fmt.Errorf("not connected to %q", name)
 	}
+	refused := conn.link != nil && conn.Status == StatusError
 	if conn.activated {
 		m.mu.Unlock()
+		if refused {
+			conn.link.retry(false)
+		}
 		return nil
 	}
-	monitorCtx, cancel := context.WithCancel(conn.connCtx)
-	conn.monitorCancel = cancel
+	// What klados asks for by itself is asked again after a recovery.
+	monitorCtx, cancel := context.WithCancel(FailFast(conn.connCtx))
+	conn.monitorCtx, conn.monitorCancel = monitorCtx, cancel
 	conn.activated = true
 	m.mu.Unlock()
 
-	id := conn.ID
-	go m.healthMonitor(monitorCtx, conn)
-	go m.fetchAndStorePermissions(monitorCtx, conn)
+	if refused {
+		conn.link.retry(false)
+	}
+	m.refresh(conn)
 	go m.startHealthPoller(monitorCtx, conn)
-	go m.emitDiscovery(monitorCtx, id)
 	go m.watchCRDs(monitorCtx, conn)
-	go func() {
-		sv, err := conn.Clientset.Discovery().ServerVersion()
-		if err != nil {
-			slox.Warn(m.ctx, "server version fetch failed", "context", conn.Name, "id", id, "error", err)
-			return
-		}
-		provider := detectProvider(conn.Cluster, sv.GitVersion)
-		m.mu.Lock()
-		if c, ok := m.connections[id]; ok {
-			c.ServerVersion = sv.GitVersion
-			c.Provider = provider
-		}
-		m.mu.Unlock()
-		m.emitTopic(id, "metadata:%s:cluster", map[string]string{
-			"serverVersion": sv.GitVersion,
-			"provider":      provider,
-		})
-	}()
-	go func() {
-		mc, err := metricsClientset.NewForConfig(conn.Config)
-		if err != nil {
-			slox.Warn(m.ctx, "metrics client creation failed", "context", conn.Name, "id", id, "error", err)
-			return
-		}
-		slox.Debug(m.ctx, "detecting metrics sources", "context", conn.Name, "id", id)
-		msProvider := metrics.NewMetricsServerProvider(mc.MetricsV1beta1(), conn.Discovery)
-		cap := metrics.MetricsCapability{
-			HasMetricsServer: msProvider.Available(),
-		}
-		slox.Debug(m.ctx, "metrics-server detection result", "context", conn.Name, "id", id, "available", cap.HasMetricsServer)
 
-		manualURL := m.prometheusURL(id)
-		if promURL, found := metrics.DetectPrometheus(m.ctx, conn.Clientset, conn.Discovery, conn.Dynamic, conn.Config, manualURL); found {
-			cap.HasPrometheus = true
-			cap.PrometheusURL = promURL
-		}
-		slox.Debug(m.ctx, "metrics detection complete", "context", conn.Name, "id", id, "hasMetricsServer", cap.HasMetricsServer, "hasPrometheus", cap.HasPrometheus, "prometheusURL", cap.PrometheusURL)
-
-		m.mu.Lock()
-		if c, ok := m.connections[id]; ok {
-			c.MetricsCapability = cap
-		}
-		m.mu.Unlock()
-		m.emitTopic(id, "metrics:%s:capabilities", cap)
-	}()
-
-	slox.Info(m.ctx, "cluster monitoring activated", "context", conn.Name, "id", id)
+	slox.Info(m.ctx, "cluster monitoring activated", "context", conn.Name, "id", conn.ID)
 	return nil
 }
 
-// Deactivate stops monitoring but keeps the connection alive. Idempotent.
-// The cached Status is preserved (not reset) — last observed reality is more
-// useful than a stale "connected" lie.
+// refresh fetches what an activated connection knows about its cluster
+// again; each part waits for the cluster to take calls.
+func (m *Manager) refresh(conn *Connection) {
+	m.mu.RLock()
+	ctx := conn.monitorCtx
+	active := conn.activated && m.connections[conn.ID] == conn
+	m.mu.RUnlock()
+	if !active {
+		return
+	}
+	go m.emitDiscovery(ctx, conn)
+	go m.fetchAndStorePermissions(ctx, conn)
+	go m.detectMetrics(ctx, conn)
+}
+
+// detectMetrics finds the cluster's metric sources. A detection started
+// later, a source set meanwhile (SetMetricsCapability) or a Prometheus URL
+// saved meanwhile is newer than what it found, which it then drops: saving a
+// URL detects by itself.
+func (m *Manager) detectMetrics(ctx context.Context, conn *Connection) {
+	if conn.link.awaitReady(ctx) != nil {
+		return
+	}
+	m.mu.Lock()
+	conn.metricsRun++
+	run := conn.metricsRun
+	m.mu.Unlock()
+	url := m.prometheusURL(conn.ID)
+	cap := metrics.Detect(ctx, conn.Clientset, conn.Discovery, conn.Dynamic, conn.Config, url)
+	if ctx.Err() != nil || !conn.link.ready() {
+		// Cut short: it found nothing out. A recovery runs it again.
+		return
+	}
+	if m.prometheusURL(conn.ID) != url {
+		return
+	}
+	m.mu.Lock()
+	latest := m.connections[conn.ID] == conn && conn.metricsRun == run
+	if latest {
+		conn.MetricsCapability = cap
+	}
+	m.mu.Unlock()
+	if !latest {
+		return
+	}
+	slox.Debug(m.ctx, "metrics detection complete", "context", conn.Name, "id", conn.ID, "hasMetricsServer", cap.HasMetricsServer, "hasPrometheus", cap.HasPrometheus, "prometheusURL", metrics.RedactURL(cap.PrometheusURL))
+	m.emitTopic(conn.ID, "metrics:%s:capabilities", cap)
+}
+
+// Deactivate undoes Activate and keeps the connection, whose status stays
+// current. Idempotent.
 func (m *Manager) Deactivate(contextRef string) {
 	m.mu.Lock()
 	conn, ok := m.connectionLocked(contextRef)
@@ -984,7 +1114,7 @@ func (m *Manager) Deactivate(contextRef string) {
 		return
 	}
 	cancel := conn.monitorCancel
-	conn.monitorCancel = nil
+	conn.monitorCtx, conn.monitorCancel = nil, nil
 	conn.activated = false
 	m.mu.Unlock()
 
@@ -1029,35 +1159,57 @@ func discoverLoop(ctx context.Context, backoff, maxBackoff time.Duration, discov
 	}
 }
 
-func (m *Manager) emitDiscovery(ctx context.Context, id ContextID) {
-	// Singleflight per context: Activate, health recovery and CRD-change
-	// debounce can all trigger discovery — one retry loop is enough.
+// discoveryRun is the discovery under way on a connection.
+type discoveryRun struct {
+	// next is the context of a trigger that arrived meanwhile, nil for none.
+	next context.Context
+}
+
+// emitDiscovery discovers the resources of conn's cluster and publishes
+// them, once the cluster takes calls, until it succeeds or ctx ends.
+//
+// Activate, a recovery and a changed CRD all trigger it. One run per
+// connection is enough, and no trigger is lost: one that arrives during a
+// run, which may be past what changed or about to end with an older ctx, has
+// the run start over with the trigger's ctx.
+func (m *Manager) emitDiscovery(ctx context.Context, conn *Connection) {
 	m.mu.Lock()
-	if m.discoveryInFlight[id] {
+	if run := m.discovering[conn]; run != nil {
+		run.next = ctx
 		m.mu.Unlock()
 		return
 	}
-	if m.discoveryInFlight == nil {
-		m.discoveryInFlight = map[ContextID]bool{}
-	}
-	m.discoveryInFlight[id] = true
+	run := &discoveryRun{}
+	m.discovering[conn] = run
 	m.mu.Unlock()
-	defer func() {
-		m.mu.Lock()
-		delete(m.discoveryInFlight, id)
-		m.mu.Unlock()
-	}()
 
+	for ctx != nil {
+		m.discover(ctx, conn)
+		m.mu.Lock()
+		ctx, run.next = run.next, nil
+		if ctx == nil {
+			delete(m.discovering, conn)
+		}
+		m.mu.Unlock()
+	}
+}
+
+func (m *Manager) discover(ctx context.Context, conn *Connection) {
 	discoverLoop(ctx, 2*time.Second, time.Minute,
 		func() ([]APIResource, error) {
-			res, err := m.DiscoverResources(string(id))
-			if err != nil {
-				slox.Warn(m.ctx, "resource discovery incomplete, will retry", "id", id, "error", err)
+			if err := conn.link.awaitReady(ctx); err != nil {
+				return nil, err
+			}
+			res, err := m.discoverResources(conn)
+			if err != nil && ctx.Err() == nil {
+				slox.Warn(m.ctx, "resource discovery incomplete, will retry", "id", conn.ID, "error", err)
 			}
 			return res, err
 		},
 		func(res []APIResource) {
-			m.emitTopic(id, "discovery:%s:resources", res)
+			if m.current(conn) {
+				m.emitTopic(conn.ID, "discovery:%s:resources", res)
+			}
 		})
 }
 
@@ -1076,12 +1228,13 @@ func (m *Manager) Disconnect(contextRef string) error {
 }
 
 // closeConnection ends a connection already taken out of m.connections: its
-// monitoring, its context, then the disconnect hooks and events.
+// monitoring, its calls, then the disconnect hooks and events.
 func (m *Manager) closeConnection(id ContextID, conn *Connection) {
 	m.mu.Lock()
 	monitorCancel := conn.monitorCancel
-	conn.monitorCancel = nil
+	conn.monitorCtx, conn.monitorCancel = nil, nil
 	conn.activated = false
+	problem := conn.Problem
 	hooks := slices.Clone(m.onDisconnect)
 	m.mu.Unlock()
 
@@ -1089,12 +1242,25 @@ func (m *Manager) closeConnection(id ContextID, conn *Connection) {
 		monitorCancel()
 	}
 	slox.Info(m.ctx, "cluster disconnecting", "context", conn.Name, "id", id)
+	conn.link.close()
 	if conn.cancel != nil {
 		conn.cancel()
 	}
 	m.runHooks(hooks, id)
 	m.infoChanged(id)
-	m.emitStatus(id, StatusDisconnected)
+
+	m.statusMu.Lock()
+	defer m.statusMu.Unlock()
+	m.mu.RLock()
+	replaced := m.connections[id] != nil || m.connecting[id] != nil
+	m.mu.RUnlock()
+	if replaced {
+		return
+	}
+	if problem != nil {
+		m.emitTopic(id, "status:%s:problem", nil)
+	}
+	m.emitTopic(id, "status:%s:connection", StatusDisconnected.String())
 }
 
 // Issues returns the kubeconfig files and contexts the last load could not
@@ -1139,8 +1305,10 @@ func (m *Manager) GetConnection(contextRef string) (*Connection, error) {
 // from, for libraries that build their own clients (Helm): a copy of the
 // connection's rest.Config, and a kubeconfig loader over the same cluster and
 // user definitions whose namespace is namespace, or the context's own when
-// empty. Nothing is read from kubeconfig files again.
-func (m *Manager) ResolvedClient(contextRef, namespace string) (*rest.Config, clientcmd.ClientConfig, error) {
+// empty. Nothing is read from kubeconfig files again. The configuration
+// carries ctx's mark (FailFast, ThroughOutages, a Request's write) to the
+// calls of a library that brings its own contexts, so take one per operation.
+func (m *Manager) ResolvedClient(ctx context.Context, contextRef, namespace string) (*rest.Config, clientcmd.ClientConfig, error) {
 	conn, err := m.GetConnection(contextRef)
 	if err != nil {
 		return nil, nil, err
@@ -1155,7 +1323,13 @@ func (m *Manager) ResolvedClient(contextRef, namespace string) (*rest.Config, cl
 	} else {
 		loader = clientcmd.NewNonInteractiveClientConfig(*clientcmdapi.NewConfig(), conn.Name, overrides, nil)
 	}
-	return rest.CopyConfig(conn.Config), loader, nil
+	how := mannerOf(ctx)
+	if how == (manner{}) {
+		return rest.CopyConfig(conn.Config), loader, nil
+	}
+	return conn.markedConfig(func(ctx context.Context) context.Context {
+		return context.WithValue(ctx, mannerKey{}, how)
+	}), loader, nil
 }
 
 func (m *Manager) GetMetricsCapability(contextRef string) metrics.MetricsCapability {
@@ -1172,6 +1346,7 @@ func (m *Manager) SetMetricsCapability(contextRef string, cap metrics.MetricsCap
 	defer m.mu.Unlock()
 	if conn, ok := m.connectionLocked(contextRef); ok {
 		conn.MetricsCapability = cap
+		conn.metricsRun++
 	}
 }
 
@@ -1260,7 +1435,10 @@ func (m *Manager) DiscoverResources(contextName string) ([]APIResource, error) {
 	if err != nil {
 		return nil, err
 	}
+	return m.discoverResources(conn)
+}
 
+func (m *Manager) discoverResources(conn *Connection) ([]APIResource, error) {
 	lists, err := conn.Discovery.ServerPreferredResources()
 	if err != nil && len(lists) == 0 {
 		return nil, err
@@ -1302,6 +1480,10 @@ func (m *Manager) DiscoverResources(contextName string) ([]APIResource, error) {
 	}
 
 	m.mu.Lock()
+	if m.connections[conn.ID] != conn {
+		m.mu.Unlock()
+		return primary, err
+	}
 	if m.discoveredResources == nil {
 		m.discoveredResources = map[ContextID][]APIResource{}
 	}
@@ -1384,7 +1566,7 @@ func (m *Manager) fetchCRDMetadata(conn *Connection) map[string]CRDMetadata {
 		Version:  "v1",
 		Resource: "customresourcedefinitions",
 	}
-	list, err := conn.Dynamic.Resource(crdGVR).List(m.ctx, metav1.ListOptions{})
+	list, err := conn.Dynamic.Resource(crdGVR).List(conn.connCtx, metav1.ListOptions{})
 	if err != nil {
 		slox.Debug(m.ctx, "discovery: CRD list unavailable, skipping printer columns", "err", err)
 		return map[string]CRDMetadata{}
@@ -1418,59 +1600,11 @@ func (m *Manager) DisconnectAll() error {
 	return nil
 }
 
-// healthProbeTimeout bounds a single /healthz probe. A var so tests can
-// shorten it. Without a deadline, a half-open TCP connection after laptop
-// sleep wedges the health monitor loop permanently.
-var healthProbeTimeout = 10 * time.Second
-
-func probeHealthz(ctx context.Context, conn *Connection) ([]byte, error) {
-	probeCtx, cancel := context.WithTimeout(ctx, healthProbeTimeout)
-	defer cancel()
-	return conn.Clientset.Discovery().RESTClient().Get().AbsPath("/healthz").Do(probeCtx).Raw()
-}
-
-func (m *Manager) healthMonitor(ctx context.Context, conn *Connection) {
-	ticker := time.NewTicker(15 * time.Second)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			body, err := probeHealthz(ctx, conn)
-			if err != nil {
-				slox.Warn(m.ctx, "health check failed", "context", conn.Name, "id", conn.ID, "error", err)
-				m.mu.Lock()
-				if c, ok := m.connections[conn.ID]; ok {
-					c.Status = StatusError
-				}
-				m.mu.Unlock()
-				m.emitStatus(conn.ID, StatusError)
-			} else if strings.TrimSpace(string(body)) == "ok" {
-				m.mu.Lock()
-				if c, ok := m.connections[conn.ID]; ok && c.Status != StatusConnected {
-					c.Status = StatusConnected
-					m.mu.Unlock()
-					m.emitStatus(conn.ID, StatusConnected)
-					// Connection recovered from an error — re-run discovery so
-					// CRDs (and any other resources) added or missed during the
-					// outage are picked up.
-					go m.emitDiscovery(ctx, conn.ID)
-
-					m.mu.RLock()
-					recoveryHooks := slices.Clone(m.onRecovery)
-					m.mu.RUnlock()
-					go m.runHooks(recoveryHooks, conn.ID)
-				} else {
-					m.mu.Unlock()
-				}
-			}
-		}
-	}
-}
-
+// emitStatus reports a step of Connect; setLinkState and closeConnection
+// report the rest.
 func (m *Manager) emitStatus(id ContextID, status ConnectionStatus) {
+	m.statusMu.Lock()
+	defer m.statusMu.Unlock()
 	m.emitTopic(id, "status:%s:connection", status.String())
 	slox.Info(m.ctx, "cluster status changed", "id", id, "status", status)
 }
@@ -1517,36 +1651,48 @@ func (m *Manager) displayNameLocked(ref string) string {
 	return ref
 }
 
+// startHealthPoller publishes what the overview shows of the cluster's
+// components. Whether the cluster is there at all is the monitor's to find
+// out: while it is not, the poller waits.
 func (m *Manager) startHealthPoller(ctx context.Context, conn *Connection) {
-	check := func() {
-		// CheckHealth makes 5 sequential API calls; bound the whole batch so a
-		// dead socket surfaces as an error instead of wedging the poller.
+	for conn.link.awaitReady(ctx) == nil {
+		// CheckHealth makes 5 sequential API calls; bound the whole batch.
 		hctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-		defer cancel()
-		m.emitTopic(conn.ID, "cluster:%s:health", CheckHealth(hctx, conn))
-	}
-	check()
-
-	ticker := time.NewTicker(10 * time.Second)
-	defer ticker.Stop()
-	for {
+		health := CheckHealth(hctx, conn)
+		cancel()
+		if ctx.Err() != nil {
+			return
+		}
+		if conn.link.ready() {
+			m.emitTopic(conn.ID, "cluster:%s:health", health)
+		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
-			check()
+		case <-time.After(10 * time.Second):
 		}
 	}
 }
 
 func (m *Manager) fetchAndStorePermissions(ctx context.Context, conn *Connection) {
+	if conn.link.awaitReady(ctx) != nil {
+		return
+	}
 	perms := FetchPermissions(ctx, conn.Clientset)
+	if ctx.Err() != nil || perms.Inferred && !conn.link.ready() {
+		// Cut short: it says nothing. A recovery runs it again.
+		return
+	}
 	m.mu.Lock()
-	if c, ok := m.connections[conn.ID]; ok {
-		c.Permissions = perms
-		c.permsFetched = true
+	current := m.connections[conn.ID] == conn
+	if current {
+		conn.Permissions = perms
+		conn.permsFetched = true
 	}
 	m.mu.Unlock()
+	if !current {
+		return
+	}
 	m.emitTopic(conn.ID, "cluster:%s:permissions", perms)
 	m.infoChanged(conn.ID)
 }

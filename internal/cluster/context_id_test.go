@@ -123,7 +123,7 @@ func TestContextID_TwoFilesSameNameBothUsable(t *testing.T) {
 		testza.AssertEqual(t, want[kc.SourcePath].host, conn.Config.Host)
 		testza.AssertTrue(t, conn.Config.BearerToken == want[kc.SourcePath].token, "each context uses its own file's credentials")
 		testza.AssertEqual(t, want[kc.SourcePath].host, m.ServerURL(string(kc.ID)))
-		cfg, loader, err := m.ResolvedClient(string(kc.ID), "")
+		cfg, loader, err := m.ResolvedClient(context.Background(), string(kc.ID), "")
 		testza.AssertNoError(t, err)
 		testza.AssertEqual(t, want[kc.SourcePath].host, cfg.Host)
 		raw, err := loader.RawConfig()

@@ -5,12 +5,16 @@ package klados.v1;
 import "klados/v1/resource.proto";
 
 // DrainService mirrors internal/services.DrainService. StartDrain returns
-// immediately; progress streams over drain:{ctx}:{node} events.
+// immediately; a drain:{ctx}:{node} event (no payload) says that GetReport has
+// something new, and drain:ended tells every window how a drain ended.
 service DrainService {
   rpc StartDrain(DrainNodeRequest) returns (EmptyResponse);
   rpc CancelDrain(DrainNodeRequest) returns (EmptyResponse);
   rpc IsActive(DrainNodeRequest) returns (DrainIsActiveResponse);
   rpc ListActive(ContextRequest) returns (StringListResponse);
+  // GetReport returns the last drain of the node since klados started, also
+  // after it ended.
+  rpc GetReport(DrainNodeRequest) returns (DrainReport);
   rpc CordonNode(DrainNodeRequest) returns (EmptyResponse);
   rpc UncordonNode(DrainNodeRequest) returns (EmptyResponse);
 }
@@ -22,4 +26,36 @@ message DrainNodeRequest {
 
 message DrainIsActiveResponse {
   bool active = 1;
+}
+
+enum DrainOutcome {
+  // The drain runs, or the node was not drained.
+  DRAIN_OUTCOME_UNSPECIFIED = 0;
+  // Every pod to evict left the node.
+  DRAIN_OUTCOME_SUCCEEDED = 1;
+  DRAIN_OUTCOME_FAILED = 2;
+  DRAIN_OUTCOME_CANCELLED = 3;
+  // Stopped because the cluster became read-only.
+  DRAIN_OUTCOME_READ_ONLY = 4;
+  // Ended with the connection it ran on.
+  DRAIN_OUTCOME_DISCONNECTED = 5;
+}
+
+message DrainReport {
+  // False: no drain of the node is known, and nothing else is set.
+  bool known = 1;
+  bool active = 2;
+  repeated string log = 3;
+  // How many of the oldest lines log no longer has.
+  int32 dropped_lines = 4;
+  DrainOutcome outcome = 5;
+  // Why it ended, for the user.
+  string message = 6;
+  repeated DrainPodLeft pods_left = 7;
+}
+
+message DrainPodLeft {
+  string namespace = 1;
+  string name = 2;
+  string reason = 3;
 }

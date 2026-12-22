@@ -1,21 +1,18 @@
 package server
 
 import (
-	"context"
 	"fmt"
 
 	"connectrpc.com/connect/v2"
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"github.com/Vilsol/klados/gen/klados/v1/kladosv1connect"
-	"github.com/Vilsol/klados/internal/services"
 )
 
 // Context references reach the server as context ids; a context name is no
 // reference. They are checked at the boundary, so the services work in ids
 // of loaded or connected contexts: every unary RPC whose request has a
-// top-level string field "context" by contextInterceptor, the paths that
+// top-level string field "context" by clusterInterceptor, the paths that
 // carry a context elsewhere (the volume browser's spawn request, bulk
 // actions, log downloads) by their handlers. Views and object watches of an
 // unknown context answer unsupported. An empty context passes as it is (it
@@ -71,31 +68,6 @@ func contextNotFound(ref string) error {
 	return connect.NewError(connect.CodeNotFound, contextNotLoaded(ref))
 }
 
-// contextInterceptor resolves the "context" field of unary requests, by
-// stateProcedures' rule for those, and answers an unknown reference with
-// CodeNotFound before the handler runs. A cluster write (writeAction) to a
-// read-only context is answered with CodePermissionDenied, naming the
-// cluster by its display name.
-func contextInterceptor(app *services.AppService) connect.ServerInterceptor {
-	return func(next connect.ServerFunc) connect.ServerFunc {
-		return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
-			field := contextField(spec)
-			if field == nil {
-				return next(ctx, spec, stream)
-			}
-			resolve := contextIDs(app.ContextID)
-			if stateProcedures[spec.Procedure] {
-				resolve = app.StateContextID
-			}
-			cs := contextStream{ServerStream: stream, field: field, resolve: resolve}
-			if action := writeAction(spec.Procedure); action != "" {
-				cs.writable = func(id string) error { return app.CheckWritable(id, action) }
-			}
-			return next(ctx, spec, cs)
-		}
-	}
-}
-
 // contextField is the request's top-level string field "context" of a unary
 // method, else nil.
 func contextField(spec connect.Spec) protoreflect.FieldDescriptor {
@@ -108,35 +80,4 @@ func contextField(spec connect.Spec) protoreflect.FieldDescriptor {
 		return nil
 	}
 	return fd
-}
-
-type contextStream struct {
-	connect.ServerStream
-	field   protoreflect.FieldDescriptor
-	resolve contextIDs
-	// writable refuses a write to a read-only context; nil for a safe RPC.
-	writable func(id string) error
-}
-
-func (s contextStream) Receive(msg any) error {
-	if err := s.ServerStream.Receive(msg); err != nil {
-		return err
-	}
-	m, ok := msg.(proto.Message)
-	if !ok {
-		return nil
-	}
-	r := m.ProtoReflect()
-	ref := r.Get(s.field).String()
-	id, ok := s.resolve.resolve(ref)
-	if !ok {
-		return contextNotFound(ref)
-	}
-	r.Set(s.field, protoreflect.ValueOfString(id))
-	if s.writable != nil {
-		if err := s.writable(id); err != nil {
-			return connect.NewError(connect.CodePermissionDenied, err.Error()).WithCause(err)
-		}
-	}
-	return nil
 }

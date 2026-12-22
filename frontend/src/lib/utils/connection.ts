@@ -1,0 +1,12 @@
+import type {ConnectionProblem, ConnectionStatusType} from "$lib/stores/cluster.svelte";
+
+/** A connection's status in a word or two, for a badge. */
+export function connectionLabel(status: ConnectionStatusType, problem: ConnectionProblem | null | undefined): string {
+  if (problem?.kind === "credentials") {
+    return status === "connecting" ? "waiting for credentials" : "no credentials";
+  }
+  if (status === "error" && problem?.kind === "unreachable") {
+    return "unreachable";
+  }
+  return status;
+}

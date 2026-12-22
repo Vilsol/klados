@@ -41,6 +41,15 @@ func (c *ClientCache) Get(
 	if cfg, ok := c.items[key]; ok {
 		return cfg, nil
 	}
+	cfg, err := newConfiguration(getter, namespace, logHandler)
+	if err != nil {
+		return nil, err
+	}
+	c.items[key] = cfg
+	return cfg, nil
+}
+
+func newConfiguration(getter genericclioptions.RESTClientGetter, namespace string, logHandler slog.Handler) (*action.Configuration, error) {
 	var opts []action.ConfigurationOption
 	if logHandler != nil {
 		opts = append(opts, action.ConfigurationSetLogger(logHandler))
@@ -49,7 +58,6 @@ func (c *ClientCache) Get(
 	if err := cfg.Init(getter, namespace, "secret"); err != nil {
 		return nil, err
 	}
-	c.items[key] = cfg
 	return cfg, nil
 }
 

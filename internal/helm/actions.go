@@ -81,13 +81,13 @@ type lockKey struct {
 
 // NewActions wires real Helm action implementations. Pass nil for cache to
 // disable the per-(ctx,ns) Configuration cache (tests).
-func NewActions(cache *ClientCache, getterFn func(contextName, namespace string) (genericclioptions.RESTClientGetter, error), logHandler slog.Handler, deleter secretDeleter) *Actions {
+func NewActions(cache *ClientCache, getterFn func(ctx context.Context, contextName, namespace string) (genericclioptions.RESTClientGetter, error), logHandler slog.Handler, deleter secretDeleter) *Actions {
 	a := &Actions{
 		cache:   cache,
 		deleter: deleter,
 		locks:   map[lockKey]*sync.Mutex{},
 	}
-	a.runner = &realRunner{cache: cache, getterFn: getterFn, logHandler: logHandler}
+	a.runner = &realRunner{getterFn: getterFn, logHandler: logHandler}
 	return a
 }
 
@@ -164,22 +164,23 @@ func (a *Actions) ForceDeleteReleaseSecret(ctx context.Context, contextName, ns,
 }
 
 // realRunner is the production actionRunner: builds *action.Configuration
-// via the ClientCache and dispatches to helm.sh/helm/v4/pkg/action.
+// and dispatches to helm.sh/helm/v4/pkg/action.
 type realRunner struct {
-	cache      *ClientCache
-	getterFn   func(contextName, namespace string) (genericclioptions.RESTClientGetter, error)
+	getterFn   func(ctx context.Context, contextName, namespace string) (genericclioptions.RESTClientGetter, error)
 	logHandler slog.Handler
 }
 
+// cfg builds the configuration of one operation. It is not cached: it
+// carries ctx's marks, which are the operation's (cluster.ThroughOutages).
 func (r *realRunner) cfg(ctx context.Context, contextName, ns string) (*action.Configuration, error) {
-	if r.cache == nil || r.getterFn == nil {
+	if r.getterFn == nil {
 		return nil, errors.New("helm: action runner not fully configured")
 	}
-	getter, err := r.getterFn(contextName, ns)
+	getter, err := r.getterFn(ctx, contextName, ns)
 	if err != nil {
 		return nil, err
 	}
-	return r.cache.Get(ctx, contextName, ns, getter, r.logHandler)
+	return newConfiguration(getter, ns, r.logHandler)
 }
 
 func (r *realRunner) Rollback(ctx context.Context, contextName, ns, releaseName string, version int, opts RollbackOpts) error {
