@@ -14,7 +14,6 @@ import (
 
 	"github.com/Vilsol/slox"
 
-	"github.com/Vilsol/klados/internal/celenv"
 	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/realtime"
@@ -34,12 +33,15 @@ const (
 	changedAll = 1<<iota - 1
 )
 
+// An evaluation that ran out of time is tried again after lateRetry, then after
+// twice as long each time, whatever changes meanwhile. So a template that is
+// always late costs next to nothing, and one that a busy machine held up is
+// back soon.
 const (
-	// starved is the cost up to which an evaluation that ran out of time was
-	// held up by a busy machine and not by its template, and starvedRetry how
-	// long until it is tried again.
-	starved      = celenv.PanelCostBudget / 20
-	starvedRetry = time.Second
+	lateRetry    = time.Second
+	maxLateRetry = time.Minute
+	// slowAfter such evaluations in a row the panel says that it is slow.
+	slowAfter = 3
 )
 
 // evaluation is one panel, evaluated for every window that shows it. Its
@@ -78,7 +80,10 @@ type evaluation struct {
 	data    map[string]*reading // by request key
 	counts  counts
 
-	// The newest inputs; the last result, and what it was drawn from.
+	// Whether the inputs differ from those of the last evaluation.
+	differs bool
+	// The newest inputs; the last result for the object with uid, and what it
+	// was drawn from.
 	bindings *ui.Bindings
 	result   *ui.Result
 	drawn    *ui.Bindings
@@ -87,7 +92,8 @@ type evaluation struct {
 	model    []byte
 	modelUID string
 	strikes  int
-	retry    time.Time
+	late     int       // evaluations in a row that ran out of time
+	retry    time.Time // set after such a one
 	asked    []chan<- *ui.Bindings
 	// What the manager keeps of the state now shown.
 	remembered *shownState
@@ -205,28 +211,34 @@ func (e *evaluation) step(what uint32) (next time.Time) {
 		e.publish(realtime.PanelState{Status: realtime.PanelError, Message: why})
 		return time.Time{}
 	}
-	differs := e.refresh(what)
-	next, due := e.due(time.Now())
-	if e.result == nil || differs || due {
-		if e.aboutObject() && (e.object == nil || len(e.object.recs) == 0 || e.object.failure(e.req.Target.GVR) != nil) {
-			e.bindings, e.result, e.drawn = nil, nil, nil
-			e.publish(e.withoutObject())
-			return time.Time{}
-		}
+	e.differs = e.refresh(what) || e.differs
+	if e.aboutObject() && (e.object == nil || len(e.object.recs) == 0 || e.object.failure(e.req.Target.GVR) != nil) {
+		e.bindings, e.result, e.drawn, e.differs = nil, nil, nil, true
+		e.publish(e.withoutObject())
+		return time.Time{}
+	}
+	now := time.Now()
+	next, due := e.due(now)
+	wants, held := e.differs || !e.retry.IsZero(), now.Before(e.retry)
+	if due || wants && (!held || len(e.asked) > 0) {
 		if !e.evaluate() {
 			return time.Time{}
 		}
+		if e.strikes >= maxStrikes {
+			e.m.switchOff(e.req, e.tmpl.File)
+		}
 		next, _ = e.due(time.Now())
 	}
-	if e.result != nil {
-		e.publish(e.show())
-	}
+	e.publish(e.show())
 	return next
 }
 
 // due is when the passing of time alone changes the model: a tick, an input
-// that turns stale, another try after a busy moment.
+// that turns stale. After an evaluation that was late it is the next try.
 func (e *evaluation) due(now time.Time) (next time.Time, due bool) {
+	if !e.retry.IsZero() {
+		return e.retry, !now.Before(e.retry)
+	}
 	at := func(t time.Time) {
 		if next.IsZero() || t.Before(next) {
 			next = t
@@ -234,9 +246,6 @@ func (e *evaluation) due(now time.Time) (next time.Time, due bool) {
 	}
 	if e.deps.Tick > 0 && e.shown.Load() && !e.last.IsZero() {
 		at(e.last.Add(e.deps.Tick))
-	}
-	if !e.retry.IsZero() {
-		at(e.retry)
 	}
 	for _, since := range e.outdated() {
 		// Once an evaluation was after that moment, the values are marked.
@@ -340,6 +349,10 @@ func (e *evaluation) follow(uid string) {
 		return
 	}
 	e.uid, e.output = uid, ui.Output{}
+	e.result, e.drawn = nil, nil
+	if uid != "" && uid != e.modelUID {
+		e.model = nil
+	}
 	if e.unwatch != nil {
 		e.unwatch()
 		e.unwatch = nil
@@ -374,7 +387,7 @@ func (e *evaluation) evaluate() bool {
 	}
 	defer done()
 	e.m.evaluations.Add(1)
-	e.last, e.retry = time.Now(), time.Time{}
+	e.last, e.differs = time.Now(), false
 	b := &ui.Bindings{Host: e.host, Output: e.output, Params: e.params, Missing: e.req.Caps.Missing}
 	b.Host.Now = e.last
 	if e.object != nil {
@@ -390,23 +403,19 @@ func (e *evaluation) evaluate() bool {
 	}
 	ctx, cancel := context.WithDeadline(e.ctx, e.last.Add(Deadline))
 	defer cancel()
-	if len(e.deps.Data) > 0 {
-		b.Data = e.readData(ctx, b)
-	}
 	res := e.draw(ctx, b)
 	if e.ctx.Err() != nil {
 		return false
 	}
 	e.bindings = b
-	switch {
-	case res.TooExpensive && ctx.Err() != nil && res.Cost < starved:
-		e.retry = time.Now().Add(starvedRetry)
+	if res == nil || res.Late {
+		e.wasLate()
 		return true
-	case res.TooExpensive:
-		if e.strikes++; e.strikes >= maxStrikes {
-			e.m.switchOff(e.req, e.tmpl.File)
-		}
-	default:
+	}
+	e.late, e.retry = 0, time.Time{}
+	if res.TooExpensive {
+		e.strikes++
+	} else {
 		e.strikes = 0
 	}
 	e.m.logFailures(e.req, res.Diagnostics)
@@ -415,8 +424,23 @@ func (e *evaluation) evaluate() bool {
 	return true
 }
 
-// draw evaluates the template, with the sizes of the views it shows.
+func (e *evaluation) wasLate() {
+	now := time.Now()
+	if now.Before(e.retry) {
+		return // an action asked for the inputs meanwhile
+	}
+	e.retry = now.Add(min(lateRetry<<min(e.late, 10), maxLateRetry))
+	e.late++
+}
+
+// draw evaluates the template, with its data and the sizes of the views it
+// shows; nil when the time was over before that.
 func (e *evaluation) draw(ctx context.Context, b *ui.Bindings) *ui.Result {
+	if len(e.deps.Data) > 0 {
+		if b.Data = e.readData(ctx, b); b.Data == nil {
+			return nil
+		}
+	}
 	evaluate := func() *ui.Result {
 		if e.dialog != "" {
 			return ui.EvaluateDialog(ctx, e.tmpl, e.dialog, b)
@@ -424,7 +448,11 @@ func (e *evaluation) draw(ctx context.Context, b *ui.Bindings) *ui.Result {
 		return ui.Evaluate(ctx, e.tmpl, b)
 	}
 	declared := map[string]string{}
-	for _, v := range ui.Views(ctx, e.tmpl, b, e.deps.Views) {
+	views := ui.Views(ctx, e.tmpl, b, e.deps.Views)
+	if ctx.Err() != nil {
+		return nil
+	}
+	for _, v := range views {
 		if key := e.count(v.Query); key != "" {
 			declared[v.Name] = key
 		}
@@ -441,7 +469,7 @@ func (e *evaluation) draw(ctx context.Context, b *ui.Bindings) *ui.Result {
 	}
 	e.counts.tables = tables
 	// The model names the views; one that is open elsewhere has a size already.
-	if t := e.counts.totals(tables); !res.TooExpensive && !reflect.DeepEqual(t, b.Tables) {
+	if t := e.counts.totals(tables); res.Model != nil && !reflect.DeepEqual(t, b.Tables) {
 		b.Tables = t
 		res = evaluate()
 	}
@@ -456,9 +484,13 @@ func (e *evaluation) count(query map[string]any) (key string) {
 }
 
 // readData follows what the data sources that the template reads name now, and
-// gives their results.
+// gives their results; nil when there was no time to find out.
 func (e *evaluation) readData(ctx context.Context, b *ui.Bindings) map[string]ui.DataResult {
-	reqs := slices.DeleteFunc(ui.Sources(ctx, e.tmpl, b), func(r ui.SourceRequest) bool { return !slices.Contains(e.deps.Data, r.Name) })
+	reqs := ui.Sources(ctx, e.tmpl, b)
+	if ctx.Err() != nil {
+		return nil
+	}
+	reqs = slices.DeleteFunc(reqs, func(r ui.SourceRequest) bool { return !slices.Contains(e.deps.Data, r.Name) })
 	was, lookups := e.data, 0
 	e.data = map[string]*reading{}
 	for _, r := range reqs {
@@ -517,6 +549,7 @@ func (e *evaluation) withoutObject() realtime.PanelState {
 	case err == nil:
 		s.Message = fmt.Sprintf("%s %s does not exist", t.GVR, strings.TrimPrefix(t.Namespace+"/"+t.Name, "/"))
 	case errors.Is(err, ui.ErrForbidden):
+		e.model = nil
 		s.Message, s.Model = "Not permitted: get on "+t.GVR, nil
 	case e.trouble != "":
 		s.Message = e.trouble
@@ -530,25 +563,39 @@ func (e *evaluation) withoutObject() realtime.PanelState {
 
 // show is the state for the last result.
 func (e *evaluation) show() realtime.PanelState {
-	r, s := e.result, realtime.PanelState{Status: realtime.PanelError, TargetUID: e.uid, Message: e.result.Message}
-	switch {
+	s := realtime.PanelState{Status: realtime.PanelError, TargetUID: e.uid, Model: e.model}
+	switch r := e.result; {
+	case r == nil && e.late < slowAfter:
+		s.Status = realtime.PanelLoading
+	case r == nil:
+		s.Message = e.slow()
 	case r.Status == ui.StatusOK:
-		s.Status, s.Message = realtime.PanelLive, e.behind()
+		e.model, e.modelUID = r.JSON, e.uid
+		s.Status, s.Message, s.Model = realtime.PanelLive, e.behind(), e.model
 		if s.Message != "" {
 			s.Status = realtime.PanelStale
 		}
-		e.model, e.modelUID = r.JSON, e.uid
 	case r.Status == ui.StatusPending:
 		s.Status = realtime.PanelLoading
-	case e.modelUID != e.uid:
-		e.model = nil
+	default:
+		s.Message = r.Message
 	}
-	s.Model = e.model
 	return s
+}
+
+// slow is why the last evaluation came to nothing: it ran out of time.
+func (e *evaluation) slow() string {
+	if e.late < slowAfter {
+		return "klados is busy: this view is not up to date"
+	}
+	return "This view takes too long to draw (plugin " + e.req.Plugin + "). klados goes on trying, but not often."
 }
 
 // behind is why the model is of inputs older than they should be, or "".
 func (e *evaluation) behind() string {
+	if e.late > 0 {
+		return e.slow()
+	}
 	if e.trouble != "" && (e.object != nil || len(e.data) > 0 || len(e.counts.views) > 0) {
 		return e.trouble
 	}

@@ -248,7 +248,7 @@ func (r SourceRequest) Identity() string {
 
 // Sources evaluates the arguments of t's data sources for b: their when,
 // and a lookup's namespace and name or a lookupAll's scope. It reads b's
-// object, host and params only.
+// object, host and params only, and adds what it costs to b.Spent.
 func Sources(ctx context.Context, t *Template, b *Bindings) []SourceRequest {
 	if b == nil {
 		b = &Bindings{}
@@ -326,6 +326,7 @@ func Sources(ctx context.Context, t *Template, b *Bindings) []SourceRequest {
 		}
 		out = append(out, req)
 	}
+	b.Spent = ev.cost
 	return out
 }
 
@@ -352,7 +353,7 @@ type ViewRequest struct {
 }
 
 // Views evaluates the scope of the declared views that t's expressions read,
-// for b's object, host and params.
+// for b's object, host and params. It adds what that costs to b.Spent.
 func Views(ctx context.Context, t *Template, b *Bindings, names []string) []ViewRequest {
 	if len(names) == 0 {
 		return nil
@@ -367,6 +368,7 @@ func Views(ctx context.Context, t *Template, b *Bindings, names []string) []View
 		}
 		out = append(out, req)
 	}
+	b.Spent = ev.cost
 	return out
 }
 

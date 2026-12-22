@@ -143,6 +143,7 @@ func (e *evaluation) remember(s realtime.PanelState) {
 // to discovery.
 func (e *evaluation) given(b *ui.Bindings) *ui.Bindings {
 	out := *b
+	out.Spent = 0
 	if k, ok := b.Kinds.(*askedKinds); ok {
 		out.Kinds = k.Kinds
 	}

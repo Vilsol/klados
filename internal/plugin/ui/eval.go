@@ -53,6 +53,9 @@ type Bindings struct {
 	// Kinds resolves group and kind to a GVR and tells whether the cluster
 	// serves a GVR (discovery); nil leaves refs as the template wrote them.
 	Kinds Kinds
+	// Spent is what the panel has cost before: Sources and Views add to it,
+	// and an evaluation has what is left of the budget.
+	Spent uint64
 }
 
 // Host is the host part of the bindings (section 3.3).
@@ -148,14 +151,18 @@ type Result struct {
 	Hidden  bool
 	Status  Status
 	Message string
-	// TooExpensive: the evaluation ran past the panel's cost budget or its
-	// time budget (section 5.6); the panel shows Message, naming the
-	// plugin, and the panel manager counts it.
+	// TooExpensive: the evaluation ran past the panel's cost budget (section
+	// 5.6); the panel shows Message, naming the plugin, and the panel manager
+	// counts it.
 	TooExpensive bool
+	// Late: it ran out of time within its budget, which a busy machine does
+	// to any template. There is nothing to show of it.
+	Late bool
 	// Diagnostics lists each failed expression once, for the log and the
 	// plugin page's problems.
 	Diagnostics []Diagnostic
-	// Cost is what the evaluation cost, in cost units (celenv.Usage.Total).
+	// Cost is what the evaluation cost, in cost units (celenv.Usage.Total),
+	// Bindings.Spent included.
 	Cost uint64
 	// Tables are the view tables, by their model key.
 	Tables map[string]ViewTable
@@ -268,7 +275,8 @@ func evaluate(ctx context.Context, t *Template, in *Bindings, dialog string) (ou
 	res := ev.template(dialog)
 	res.Diagnostics, res.Cost, res.Tables = ev.diags, ev.cost, ev.tables
 	if ev.stopMsg != "" {
-		return &Result{Status: StatusError, TooExpensive: true, Message: fmt.Sprintf("%s (plugin %s)", capitalize(ev.stopMsg), in.Host.Plugin), Diagnostics: ev.diags, Cost: ev.cost}
+		late := ev.stopMsg == overTime
+		return &Result{Status: StatusError, TooExpensive: !late, Late: late, Message: fmt.Sprintf("%s (plugin %s)", capitalize(ev.stopMsg), in.Host.Plugin), Diagnostics: ev.diags, Cost: ev.cost}
 	}
 	if res.Model != nil {
 		ev.fit(res)
@@ -341,6 +349,7 @@ func newEv(ctx context.Context, t *Template, in *Bindings) *ev {
 			ev.missing[m] = true
 		}
 	}
+	ev.spend(in.Spent)
 	return ev
 }
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -101,36 +102,81 @@ func TestModelIsGoneAfterARefusal(t *testing.T) {
 	})
 }
 
-// spin is an expression that costs almost what one scalar expression may, and
-// is the empty string.
-const spin = "lists.range(1600).filter(i, i < 0).size() == 0 ? '' : 'x'"
-
-// The arguments of data sources are a part of what a template costs: one that
-// spends its time there is switched off as any other.
+// What the arguments of data sources cost is a part of what the template costs:
+// half of the budget there and a bit more than half in the blocks is too much.
 func TestExpensiveSourceArgumentsAreStrikes(t *testing.T) {
-	var b strings.Builder
-	b.WriteString("data:\n")
+	const nothing = "size(toJson(spec)) == 0 ? 'x' : ''"
+	var data strings.Builder
+	data.WriteString("data:\n")
 	for i := range 16 {
-		fmt.Fprintf(&b, "  s%d: {lookupAll: {gvr: apps.v1.deployments, namespace: \"%s\", ownerUid: \"%s\", labelSelector: \"%s\"}, when: \"(%s) == ''\"}\n", i, spin, spin, spin, spin)
+		fmt.Fprintf(&data, "  s%d: {lookupAll: {gvr: apps.v1.deployments, namespace: \"%s\", ownerUid: \"%s\", labelSelector: \"%s\"}, when: \"(%s) == ''\"}\n", i, nothing, nothing, nothing, nothing)
 	}
-	b.WriteString("blocks:\n")
-	for i := range 16 {
-		fmt.Fprintf(&b, "  - text: \"${data.s%d == null}\"\n", i)
-	}
-	w := newWorld(t)
-	defer w.m.Close()
-	w.install("test-plugin", map[string]string{"t": b.String()})
-	w.put(pod("web"), "u1", phase("0"))
-	win := w.open(tab("t", "web"))
-	for i := range 40 {
-		w.put(pod("web"), "u1", phase(fmt.Sprint(i)))
-		time.Sleep(Interval)
-	}
-	st := win.Current()
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	t.Logf("%d evaluations, now %s", w.m.evaluations.Load(), statusNames[st.Status])
-	testza.AssertEqual(t, 1, len(w.warnings), "the template was never switched off")
+	scene(t, map[string]string{"t": data.String() + bigTab + "  - text: \"${size(data.s0)}\"\n", "blocks": bigTab, "data": data.String() + "blocks: [{text: \"${size(data.s0)}\"}]\n"}, func(t *testing.T, w *world) {
+		w.views.View("apps.v1.deployments")
+		w.put(pod("web"), "u1", bigObject(0, 350))
+		win, blocks, sources := w.open(tab("t", "web")), w.open(tab("blocks", "web")), w.open(tab("data", "web"))
+		for n := range maxStrikes {
+			testza.AssertEqual(t, 0, len(w.warnings))
+			w.put(pod("web"), "u1", bigObject(n, 350))
+			time.Sleep(Interval)
+			synctest.Wait()
+		}
+		testza.AssertEqual(t, 1, len(w.warnings))
+		testza.AssertContains(t, win.Current().Message, "switched off")
+		testza.AssertEqual(t, realtime.PanelLive, blocks.Current().Status)
+		testza.AssertEqual(t, realtime.PanelLive, sources.Current().Status)
+	})
+}
+
+// A template that is always late is never switched off, and costs next to
+// nothing however often its object changes.
+func TestLateTemplateIsTriedLessAndLessOften(t *testing.T) {
+	scene(t, map[string]string{"t": bigTab}, func(t *testing.T, w *world) {
+		var late atomic.Bool
+		late.Store(true)
+		w.locked(func() { w.kinds = lateKinds{&late} })
+		w.put(pod("web"), "u1", bigObject(0, 300))
+		win := w.open(tab("t", "web"))
+		win.expect("loading: (none)")
+		change := func(d time.Duration) {
+			for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(time.Second / 4) {
+				w.put(pod("web"), "u1", bigObject(int(time.Now().UnixMilli()), 300))
+			}
+		}
+		// After 1, 2, 4, 8, 16 and 32 s, then every minute.
+		testza.AssertEqual(t, 6, w.evaluations(func() { change(64 * time.Second) }))
+		testza.AssertEqual(t, 5, w.evaluations(func() { change(5 * time.Minute) }))
+		win.expect("error: (none) [This view takes too long to draw (plugin test-plugin). klados goes on trying, but not often.]")
+
+		// It is up to date as soon as it can be.
+		late.Store(false)
+		change(time.Minute + time.Second)
+		synctest.Wait()
+		st := win.Current()
+		testza.AssertEqual(t, realtime.PanelLive, st.Status)
+		// The next that is late is the first again, over the last model.
+		late.Store(true)
+		w.put(pod("web"), "u1", bigObject(1, 300))
+		synctest.Wait()
+		time.Sleep(3 * Deadline)
+		synctest.Wait()
+		now := win.Current()
+		testza.AssertEqual(t, realtime.PanelStale, now.Status)
+		testza.AssertEqual(t, "klados is busy: this view is not up to date", now.Message)
+		testza.AssertEqual(t, string(st.Model), string(now.Model))
+		// An action has the newest inputs at once, which delays nothing more.
+		shown, ok := w.m.Shown(now.Revision)
+		testza.AssertTrue(t, ok)
+		testza.AssertNotEqual(t, int64(1), shown.Then.Object["spec"].(map[string]any)["n"])
+		b, ok := shown.Live.Now()
+		testza.AssertTrue(t, ok)
+		testza.AssertEqual(t, int64(1), b.Object["spec"].(map[string]any)["n"])
+		late.Store(false)
+		time.Sleep(lateRetry)
+		synctest.Wait()
+		testza.AssertEqual(t, realtime.PanelLive, win.Current().Status)
+		testza.AssertEqual(t, 0, len(w.warnings))
+	})
 }
 
 // ownViews declares ten views whose scope the object decides.
@@ -241,12 +287,12 @@ func TestKeptStatesAreBoundedInMemory(t *testing.T) {
 }
 
 // lateKinds holds an evaluation up in its middle, as a busy machine does.
-type lateKinds struct{ late *bool }
+type lateKinds struct{ late *atomic.Bool }
 
 func (k lateKinds) Resolve(string, string) (string, bool) { return "", false }
 
 func (k lateKinds) Served(string) bool {
-	if *k.late {
+	if k.late.Load() {
 		time.Sleep(2 * Deadline)
 	}
 	return true
@@ -258,21 +304,21 @@ func TestBusyMachineIsNoStrike(t *testing.T) {
 	for _, changes := range []int{1, 2 * maxStrikes} {
 		t.Run(fmt.Sprint(changes), func(t *testing.T) {
 			scene(t, map[string]string{"t": bigTab}, func(t *testing.T, w *world) {
-				late := false
+				var late atomic.Bool
 				w.locked(func() { w.kinds = lateKinds{&late} })
-				w.put(pod("web"), "u1", bigObject(-1))
+				w.put(pod("web"), "u1", bigObject(-1, 300))
 				win := w.open(tab("t", "web"))
 				synctest.Wait()
 				testza.AssertEqual(t, realtime.PanelLive, win.Current().Status)
 				testza.AssertTrue(t, win.Current().Model != nil)
-				late = true
+				late.Store(true)
 				for n := range changes {
 					time.Sleep(4 * Interval)
-					w.put(pod("web"), "u1", bigObject(n))
+					w.put(pod("web"), "u1", bigObject(n, 300))
 				}
 				time.Sleep(4 * Interval)
 				synctest.Wait()
-				late = false
+				late.Store(false)
 				time.Sleep(time.Minute)
 				testza.AssertEqual(t, 0, len(w.warnings), strings.Join(w.warnings, "; "))
 				st := win.Current()
@@ -286,10 +332,11 @@ func TestBusyMachineIsNoStrike(t *testing.T) {
 var bigTab = "blocks:\n" + strings.Repeat("  - text: \"${size(toJson(spec))} bytes\"\n", 60) +
 	"  - fields: {items: [{label: Node, value: {ref: \"ref('core.v1.nodes', '', 'n')\"}}]}\n  - text: \"${size(toJson(spec))} bytes\"\n"
 
-func bigObject(n int) map[string]any {
+// bigObject holds ten texts of so many lines.
+func bigObject(n, lines int) map[string]any {
 	files := make(map[string]any, 10)
 	for i := range 10 {
-		files[fmt.Sprintf("file-%d", i)] = strings.Repeat("a line of text; ", 300)
+		files[fmt.Sprintf("file-%d", i)] = strings.Repeat("a line of text; ", lines)
 	}
 	return map[string]any{"metadata": map[string]any{"name": "web", "uid": "u1"}, "spec": map[string]any{"n": n, "files": files}}
 }
