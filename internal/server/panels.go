@@ -322,17 +322,17 @@ func (p *gatedPanel) reload(load uint64) {
 }
 
 func (p *gatedPanel) Current() realtime.PanelState {
-	if err := p.ended.Load(); err != nil {
-		return realtime.PanelState{Ended: *err}
-	}
-	if p.stale.Swap(false) {
+	if p.ended.Load() == nil && p.stale.Swap(false) {
 		load, err := p.g.check(p.req)
 		if err == nil && load != p.load.Load() {
 			err = p.open(load)
 		}
 		if err != nil {
-			return realtime.PanelState{Ended: err}
+			p.ended.CompareAndSwap(nil, &err)
 		}
+	}
+	if err := p.ended.Load(); err != nil {
+		return realtime.PanelState{Ended: *err}
 	}
 	return p.inner.Current()
 }

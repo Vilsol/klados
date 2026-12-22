@@ -267,9 +267,15 @@ func TestPanelsFollowTheirPluginsLoad(t *testing.T) {
 	testza.AssertEqual(t, uint64(9), reqs[0].PluginLoad)
 	testza.AssertEqual(t, realtime.PanelHost{Namespaces: []string{"a"}, Locale: "de"}, reqs[0].Host)
 
-	// Refused by the manager, the reopened panel ends.
+	// Refused by the manager, the reopened panel ends, for good.
 	fake.Refuse("p", realtime.Errorf(realtime.CodeUnavailable, "no"))
 	plugins.setLoad("p", 10)
+	g.recheck()
+	for range 2 {
+		testza.AssertEqual(t, realtime.CodeUnavailable, realtime.CodeOf(p.Current().Ended))
+	}
+	fake.Refuse("p", nil)
+	plugins.setLoad("p", 11)
 	g.recheck()
 	testza.AssertEqual(t, realtime.CodeUnavailable, realtime.CodeOf(p.Current().Ended))
 	p.Close()
