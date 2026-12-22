@@ -185,6 +185,7 @@ Every call passes the connection's gate (`link.go`), which sits in `conn.Config`
 
 - unmarked: it waits for the cluster, at most 5 minutes. The default, because it may be a step of something longer in a library that knows nothing of the gate (Helm, kubectl).
 - `cluster.FailFast(ctx)`: refused at once with a `*cluster.UnavailableError`. For polls, pages and whatever is asked again.
+- `cluster.ReadsOnly(ctx)`, which goes with either: a write is refused whatever the cluster allows.
 - `cluster.ThroughOutages(ctx)`: one operation of several calls. Refused at once until it has begun, then it waits.
 
 A read whose connection broke is sent again after the monitor's next verdict. A write is never sent twice; one that never got a connection (`wireTrace`: `GotConn` was not called) was not sent, and is treated like a read. Libraries that take no context get the marks through `Manager.ResolvedClient(ctx, …)`.
@@ -210,6 +211,8 @@ To test an outage use `clustertest.Serve` with `Manager.QuickMonitorForTest`; te
 A read-only preview of a native desktop UI on go-gui (`docs/NATIVE_PORT_PLAN.md`, stage 1), which runs beside the desktop app. `internal/ui` is everything that does not draw (its package comment says what belongs where) and may not depend on a toolkit (`TestToolkitFree`); it is part of the main module and of `ci`. `internal/native` draws with go-gui and has the binary. It is a **Go module of its own**, so the main `go.mod` has no toolkit in it; after a change of the main `go.mod` run `(cd internal/native && go mod tidy)` (`native:check` says so). go-gui is patched: build and test through `mise run native:build` / `native:test`, or with `-modfile "$(./gogui.sh)"` in `internal/native`. Once the fork exists, a `replace` line in `internal/native/go.mod` is all it takes.
 
 `internal/ui/boot` starts the services in process and is what keeps the client harmless beside the running app; its package comment lists everything the two share. Every cluster is read-only: `server.Capabilities.ReadOnly` → `AppService.ForceReadOnly`, which makes `AppService.ReadOnly` always true and has the gate of every connection refuse all but reads (`cluster.Manager.RefuseWrites`). `config.json` is read and never written (`config.LoadDetached`: changes stay in memory), its state is `session-native.json`, and it has no port-forwards and no plugins.
+
+Screens and state reach klados only through `internal/ui/backend` (its package comment has the rules; `backend/inproc` is the adapter): call it on the UI goroutine, callbacks run there too, and what a call starts ends with its `ctx`, after which no late result arrives. Reads go through `inproc`'s `read`, under `cluster.ReadsOnly`: the connection's gate refuses a write there on every cluster, so one that is not named as a write never works. `internal/ui/state` is what screens share: take one `Store.Snapshot()` per frame, and make a screen's ctx from its `Scope`, which ends when the active context changes. The sidebar's groups are copied from `Sidebar.svelte` (`TestSidebar_IsTheWebApps`): change both. Test against clusters with `internal/ui/uitest`.
 
 Tests render headless in go-gui's test window (`gui.NewTestWindow`). Never open the client's window on the session's display from a test or an agent.
 
