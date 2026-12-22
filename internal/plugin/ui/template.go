@@ -170,9 +170,9 @@ func inputIDs(inputs *node) map[string]bool {
 	return ids
 }
 
-// readsSecrets are the fields whose expressions may read sensitive inputs: none
-// of them is drawn. A yes or a no is, and what goes to the cluster or to the
-// plugin's own code when the user submits.
+// readsSecrets are the fields whose expressions read sensitive inputs as they
+// are: none of them is drawn. A yes or a no is, and what goes to the cluster or to
+// the plugin's own code when the user submits. All others are Blind.
 var readsSecrets = map[string]bool{
 	"when": true, "disabledWhen": true, "required": true, "rule": true,
 	"args": true, "patch": true, "apply": true,

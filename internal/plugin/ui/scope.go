@@ -64,8 +64,8 @@ type scope struct {
 	// fragParams holds the declared parameters inside a fragment; nil means
 	// params are free-form (pages, dialogs).
 	fragParams map[string]string
-	// inputs by id, and whether each is sensitive; secrets: they may be read
-	// here.
+	// inputs by id, and whether each is sensitive; secrets: they are read here as
+	// they are (readsSecrets).
 	inputs  map[string]bool
 	secrets bool
 	// invocation: evaluated when an action runs or a form opens, not on

@@ -581,7 +581,7 @@ func (w *tw) compileSite(n *node, path []string, src, want string, sc scope, o s
 	line, col := w.pos(n, offsetPlus(0, o.offset))
 	e := &Expr{Source: src, Type: want, Line: line, Col: col, Program: c.prg, CostLimit: limit, Reads: c.free, Cell: cell, Invocation: sc.invocation, Guards: sc.guards,
 		Data: rd[nData], Lets: rd[nLet], Views: rd[nViews], Host: rd[nHost],
-		Inputs: rd[nInput], Secret: slices.ContainsFunc(rd[nInput], sc.secret)}
+		Inputs: rd[nInput], Secret: slices.ContainsFunc(rd[nInput], sc.secret), Blind: !sc.secrets}
 	key := w.ptr(path)
 	e.Target = w.targets[key]
 	if o.text {
@@ -678,8 +678,6 @@ func (w *tw) chains(n *node, path []string, src string, c *compiled, sc scope, o
 		case nInput:
 			if _, known := sc.inputs[next]; next != "" && !known {
 				report(root, fmt.Sprintf("input.%s is not an input of this form", next), orHint(didYouMean(next, sortedKeys(sc.inputs)), "the form's inputs are: "+strings.Join(sortedKeys(sc.inputs), ", ")))
-			} else if sc.secret(next) && !sc.secrets {
-				report(root, "a sensitive input is read where its value could be shown", "read it in when, disabledWhen, required, validate, or in what the submit sends; name the other inputs one by one")
 			}
 		case nParams:
 			if sc.fragParams != nil && next != "" {

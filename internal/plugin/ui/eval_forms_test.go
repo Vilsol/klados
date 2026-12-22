@@ -302,32 +302,35 @@ func TestForm_SensitiveStaysOut(t *testing.T) {
 	testza.AssertEqual(t, map[string]any{"hint": "x"}, kept)
 }
 
-// What a template could show of a sensitive input is refused when it is loaded.
-func TestForm_SensitiveReadsAreRefused(t *testing.T) {
-	const form = `blocks:
+// What a template shows of a sensitive input is that there is one; what it
+// decides by it, checks and sends has the value.
+func TestForm_SensitiveIsNotShown(t *testing.T) {
+	tmpl := resolveTemplate(t, `blocks:
   - form:
       id: f
       inputs:
-        - {id: pw, label: Password, type: text, sensitive: true, %s}
-        - {id: b, label: B, type: text, %s}
-      submit: {label: %s, patch: {body: "{'spec': input}"}}
-`
-	for _, tc := range []struct {
-		pw, b, submit string
-		ok            bool
-	}{
-		{"required: true", `disabledWhen: "input.pw == ''"`, "Go", true},
-		{"required: true", `validate: [{rule: "input.b != input.pw", message: Same}]`, "Go", true},
-		{`help: "${input.pw}"`, "required: true", "Go", false},
-		{"required: true", "default: input.pw", "Go", false},
-		{"required: true", `help: "${toJson(input)}"`, "Go", false},
-		{"required: true", `validate: [{rule: "false", message: "not ${input['p' + 'w']}"}]`, "Go", false},
-		{"required: true", "required: true", `"${input.pw}"`, false},
-	} {
-		dir := plugin(t, map[string]string{"ui/t.yaml": "schema: ui/1.0\nslot: detailTab\nid: t\nlabel: T\ngvr: core.v1.pods\n" + fmt.Sprintf(form, tc.pw, tc.b, tc.submit)})
-		set := loadPlugin(t, dir, manifest(t, resolveManifest))
-		testza.AssertEqual(t, !tc.ok, strings.Contains(problemLines(set.Problems), "a sensitive input is read where its value could be shown"), tc, problemLines(set.Problems))
+        - {id: pw, label: "Password ${input.pw}", type: text, sensitive: true, help: "${input}", validate: [{rule: "input.pw == 'hunter2'", message: "not ${input.pw}"}]}
+        - {id: other, label: Other, type: text, default: "input['p' + 'w']", disabledWhen: "input.pw != 'hunter2'"}
+        - {id: list, label: List, type: stringList, sensitive: true}
+      submit: {label: "Save ${input.pw}", id: save, confirm: "Save ${input.pw}?", patch: {body: "{'spec': {'pw': input.pw}}"}}
+`)
+	in := podInputs(nil)
+	for _, pw := range []string{"hunter2", "hunter3"} {
+		in.Forms = map[string]FormValues{"f": {Rev: 1, Values: map[string]any{"pw": pw, "list": []any{pw}}}}
+		res := Evaluate(context.Background(), tmpl, in)
+		b := res.Model.Blocks[0]
+		testza.AssertNotContains(t, string(res.JSON), "hunter")
+		eq(t, "Password •••", b.Inputs[0].Label)
+		eq(t, "•••", b.Inputs[1].Value.(string))
+		testza.AssertEqual(t, pw != "hunter2", b.Inputs[1].Disabled)
+		testza.AssertEqual(t, pw != "hunter2", b.Inputs[0].Error == "not •••")
 	}
+	in.Input = map[string]any{"pw": "hunter2", "other": "x", "list": []any{}}
+	a := resolveIt(t, tmpl, in, "0:submit:save", nil)
+	eq(t, "Save •••", a.Label)
+	eq(t, `{"spec":{"pw":"hunter2"}}`, jsonOf(t, a.Effect.Patch.Body))
+	in.Input["pw"] = ""
+	eq(t, "Save ", resolveIt(t, tmpl, in, "0:submit:save", nil).Label)
 }
 
 func TestForm_LiveValuesAreThePanels(t *testing.T) {

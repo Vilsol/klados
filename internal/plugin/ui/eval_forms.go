@@ -149,6 +149,18 @@ type fieldRun struct {
 	done           bool
 }
 
+// keep notes whether the input n is sensitive.
+func (s *bind) keep(n *pnode) {
+	id := n.litString("id")
+	delete(s.secrets, id)
+	if n.litBool("sensitive", false) {
+		if s.secrets == nil {
+			s.secrets = map[string]bool{}
+		}
+		s.secrets[id] = true
+	}
+}
+
 // wants tells whether ResolveAction looks for the submit below that key.
 func (ev *ev) wants(submit string) bool {
 	return ev.want != nil && submit != "" && strings.HasPrefix(ev.want.key, submit+":")
@@ -174,8 +186,10 @@ func (ev *ev) runForm(inputs []*pnode, id, submit string, s *bind) *formRun {
 		r.check = &FormCheck{Fields: map[string]string{}}
 		ev.check = r.check
 	}
+	c.secrets = maps.Clone(s.secrets)
 	for _, n := range inputs {
 		f := &fieldRun{n: n, id: n.litString("id")}
+		c.keep(n)
 		if v, given := values[f.id]; given {
 			f.value, f.sent = typedValue(n, v)
 			f.wrong = !f.sent
@@ -266,6 +280,7 @@ func (ev *ev) bindLive(forms []*pnode, let *pnode, s *bind) *bind {
 	for _, f := range forms {
 		for _, n := range f.list("inputs") {
 			id := n.litString("id")
+			c.keep(n)
 			c.input[id] = zeroValue(n)
 			if v, ok := typedValue(n, ev.in.Forms[f.litString("id")].Values[id]); ok {
 				c.input[id] = v
