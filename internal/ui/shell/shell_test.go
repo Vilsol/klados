@@ -379,7 +379,10 @@ func TestOpenFiltered(t *testing.T) {
 	w.until("the list", func() bool { return w.List() != nil && w.List().Table != nil })
 	for _, gvr := range []string{synthetic.GVRDeployments, synthetic.GVRPods, synthetic.GVRDeployments} {
 		w.OpenFiltered(gvr, "label:app="+gvr)
-		w.until("the filter", func() bool { l := w.List(); return l.GVR == gvr && l.Table != nil && l.Table.Filter() == "label:app="+gvr })
+		w.until("the filter", func() bool {
+			l := w.List()
+			return l.GVR == gvr && l.Table != nil && l.Table.Filter() == "label:app="+gvr
+		})
 	}
 }
 
