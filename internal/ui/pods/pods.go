@@ -1,4 +1,5 @@
-package podlogs
+// Package pods is what a watch says of a pod and its containers.
+package pods
 
 import (
 	"cmp"
@@ -25,9 +26,10 @@ type Container struct {
 	Name string
 	Kind Kind
 
-	restarts int32
-	state    corev1.ContainerState
-	last     corev1.ContainerState
+	Restarts int32
+	State    corev1.ContainerState
+	// Last is how the one before the last restart ended.
+	Last corev1.ContainerState
 }
 
 // Label is its name, and what kind it is if not the usual one.
@@ -35,16 +37,16 @@ func (c Container) Label() string {
 	return c.Name + [...]string{Main: "", Init: " (init)", Ephemeral: " (ephemeral)"}[c.Kind]
 }
 
-// started says whether there is a log: of the container that runs, or of the
+// Started says whether there is a log: of the container that runs, or of the
 // last one that did.
-func (c Container) started() bool {
-	return c.state.Running != nil || c.state.Terminated != nil || c.last.Terminated != nil
+func (c Container) Started() bool {
+	return c.State.Running != nil || c.State.Terminated != nil || c.Last.Terminated != nil
 }
 
-// says is what there is to know about the container, and whether that is bad,
+// Says is what there is to know about the container, and whether that is bad,
 // "" while it simply runs.
-func (c Container) says() (text string, bad bool) {
-	switch s := c.state; {
+func (c Container) Says() (text string, bad bool) {
+	switch s := c.State; {
 	case s.Running != nil:
 		return "", false
 	case s.Terminated != nil:
@@ -64,36 +66,36 @@ func (c Container) says() (text string, bad bool) {
 	return c.Name + " has not started yet", false
 }
 
-// podState is what the watch says of the pod.
-type podState struct {
-	uid        string
-	containers []Container
-	// gone: there is none of that name.
-	gone bool
+// Pod is what the watch says of the pod.
+type Pod struct {
+	UID        string
+	Containers []Container
+	// Gone: there is none of that name.
+	Gone bool
 }
 
-// read takes in an object of the watch; false if that tells nothing.
-func (p *podState) read(o backend.Object) bool {
+// Read takes in an object of the watch; false if that tells nothing.
+func (p *Pod) Read(o backend.Object) bool {
 	if o.Record == nil {
-		if o.Status.State != realtime.StateLive || p.gone {
+		if o.Status.State != realtime.StateLive || p.Gone {
 			return false
 		}
-		p.gone = true
+		p.Gone = true
 		return true
 	}
 	var pod corev1.Pod
 	if json.Unmarshal(o.Record.Object, &pod) != nil {
 		return false // stored without its JSON
 	}
-	p.gone, p.uid, p.containers = false, string(pod.UID), nil
+	p.Gone, p.UID, p.Containers = false, string(pod.UID), nil
 	add := func(kind Kind, name string, statuses []corev1.ContainerStatus) {
 		c := Container{Name: name, Kind: kind}
 		for _, s := range statuses {
 			if s.Name == name {
-				c.restarts, c.state, c.last = s.RestartCount, s.State, s.LastTerminationState
+				c.Restarts, c.State, c.Last = s.RestartCount, s.State, s.LastTerminationState
 			}
 		}
-		p.containers = append(p.containers, c)
+		p.Containers = append(p.Containers, c)
 	}
 	for _, c := range pod.Spec.Containers {
 		add(Main, c.Name, pod.Status.ContainerStatuses)
@@ -107,8 +109,9 @@ func (p *podState) read(o backend.Object) bool {
 	return true
 }
 
-func (p *podState) container(name string) (Container, bool) {
-	for _, c := range p.containers {
+// Container is the one of that name.
+func (p *Pod) Container(name string) (Container, bool) {
+	for _, c := range p.Containers {
 		if c.Name == name {
 			return c, true
 		}
