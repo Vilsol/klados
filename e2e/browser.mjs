@@ -1449,6 +1449,8 @@ async function panelChecks(browser) {
     return body;
   };
   const QUOTA = "/api/v1/namespaces/ns-000/resourcequotas/quota-0000000";
+  const POLICY = "/apis/networking.k8s.io/v1/namespaces/ns-000/networkpolicies/policy-0000000";
+  const NODE = "/api/v1/nodes/node-0000000";
   const WIDGET = "/apis/example.com/v1/namespaces/ns-000/widgets/widget-0000000";
   const tab = (name) => page.getByRole("button", {name, exact: true});
   const row = (first) => page.evaluate((text) => {
@@ -1477,6 +1479,31 @@ async function panelChecks(browser) {
       await patch(QUOTA, {status: {used: {"requests.cpu": "1"}}});
       await until("the new usage", async () => (await row("requests.cpu"))?.replace(/\s+/g, "") === "requests.cpu|1|4|25%");
       await page.keyboard.press("Escape");
+    });
+
+    await check("a network policy without rules denies, in the drawer with the click, and its rules appear as they are written", async () => {
+      await patch(POLICY, {spec: {podSelector: {}, policyTypes: ["Ingress"]}});
+      await openList(page, "networking.k8s.io.v1.networkpolicies");
+      await page.locator('[role=grid] [data-row-index="0"] [data-col="Name"]').click();
+      await tab("Rules").waitFor();
+      await page.waitForTimeout(500);
+      const text = await atClick("Rules");
+      assert(text.includes("All pods in namespace") && text.includes("Deny all ingress"), `with the click: ${JSON.stringify(text)}`);
+      await patch(POLICY, {spec: {ingress: [{from: [{podSelector: {}}], ports: [{port: 80}]}]}});
+      await until("the rule", async () => (await row("Pod: any in this namespace")) === "Pod: any in this namespace|80/TCP");
+      assert(!(await page.locator("[data-template-tab]").innerText()).includes("Deny all"), "still denied");
+      await page.keyboard.press("Escape");
+    });
+
+    await check("a node's Conditions tab follows its conditions and taints", async () => {
+      await patch(NODE, {spec: {taints: null}, status: {conditions: [{type: "Ready", status: "True", reason: "KubeletReady", message: "ready"}]}});
+      await page.evaluate((hash) => {
+        location.hash = hash;
+      }, `/c/${server.ctx}/core.v1.nodes/_/node-0000000`);
+      await tab("Conditions").click();
+      await until("the conditions", async () => (await row("Ready"))?.startsWith("Ready|True|KubeletReady|ready"));
+      await patch(NODE, {spec: {taints: [{key: "dedicated", effect: "NoSchedule"}]}, status: {conditions: [{type: "Ready", status: "Unknown", reason: "NodeStatusUnknown"}]}});
+      await until("the change", async () => (await row("Ready"))?.startsWith("Ready|Unknown|NodeStatusUnknown") && (await row("dedicated")) === "dedicated|—|NoSchedule");
     });
 
     await check("the Conditions tab of a custom resource follows it, and keeps what it shows once the resource is deleted", async () => {
