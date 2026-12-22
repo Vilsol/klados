@@ -21,7 +21,6 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	utilerrors "k8s.io/apimachinery/pkg/util/errors"
 	"k8s.io/client-go/kubernetes"
-	corev1client "k8s.io/client-go/kubernetes/typed/core/v1"
 	policyv1client "k8s.io/client-go/kubernetes/typed/policy/v1"
 	policyv1beta1client "k8s.io/client-go/kubernetes/typed/policy/v1beta1"
 	"k8s.io/kubectl/pkg/drain"
@@ -644,14 +643,10 @@ func sleep(ctx context.Context, d time.Duration) bool {
 }
 
 // drainClient is the client kubectl's drain works with: evictions go through
-// guard.evict, and a read of a pod that gets no answer is made again.
+// guard.evict.
 type drainClient struct {
 	kubernetes.Interface
 	guard *drainGuard
-}
-
-func (c drainClient) CoreV1() corev1client.CoreV1Interface {
-	return drainCoreV1{c.Interface.CoreV1()}
 }
 
 func (c drainClient) PolicyV1() policyv1client.PolicyV1Interface {
@@ -660,23 +655,6 @@ func (c drainClient) PolicyV1() policyv1client.PolicyV1Interface {
 
 func (c drainClient) PolicyV1beta1() policyv1beta1client.PolicyV1beta1Interface {
 	return drainPolicyV1beta1{c.Interface.PolicyV1beta1(), c}
-}
-
-type drainCoreV1 struct{ corev1client.CoreV1Interface }
-
-func (c drainCoreV1) Pods(ns string) corev1client.PodInterface {
-	return drainPods{c.CoreV1Interface.Pods(ns)}
-}
-
-type drainPods struct{ corev1client.PodInterface }
-
-func (c drainPods) Get(ctx context.Context, name string, opts metav1.GetOptions) (*corev1.Pod, error) {
-	for {
-		pod, err := c.PodInterface.Get(ctx, name, opts)
-		if err == nil || !unanswered(ctx, err) || !sleep(ctx, time.Second) {
-			return pod, err
-		}
-	}
 }
 
 type drainPolicyV1 struct {
