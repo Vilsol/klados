@@ -1,0 +1,541 @@
+// Package list draws an internal/ui/list Table with go-gui: a filter box and
+// what there is to say about the rows, the header and the rows.
+//
+//	table := core.New(core.Options{Columns: …, Sort: …, RowHeight: list.RowHeight, Query: …})
+//	l := list.New(table, list.Options{ID: "pods", Label: "Pods", OnOpen: …})
+//	table.SetSource(source)
+//	…
+//	l.View(w)     // in the view function
+//	l.Changed(w)  // on the UI goroutine, when the source has news or is another
+//	l.Close()     // when it is not shown any more
+//
+// The rows are drawn on canvases, which costs a tenth of a tree of cells. A
+// canvas puts its text above all of its shapes and cuts neither, so whatever
+// scrolls has one of its own: the pinned columns and the others, in the header
+// and in the body. Behind them lies one empty shape per row and per column
+// title, named "<id>:row:<uid>" and "<id>:col:<column>", with role and label:
+// what screen readers and tests find.
+//
+// Nothing is drawn unless something on screen changed. The Table says when,
+// and when to ask it again (an age that will turn).
+package list
+
+import (
+	"strings"
+	"time"
+
+	"github.com/go-gui-org/go-gui/gui"
+
+	"github.com/Vilsol/klados/internal/realtime"
+	core "github.com/Vilsol/klados/internal/ui/list"
+)
+
+const (
+	// RowHeight and CompactRowHeight are the two heights the web list has.
+	RowHeight        = 36
+	CompactRowHeight = 28
+
+	headerHeight = 32
+	barWidth     = 12
+	fontSize     = 14
+	smallSize    = 12
+)
+
+// Options of a List.
+type Options struct {
+	// ID is unique in the window, and the start of the IDs in it.
+	ID string
+	// Label says what is listed: "Pods".
+	Label string
+	// OnSelect runs when the user selected an object, OnOpen when they want to
+	// see it: a click does both, the arrows only select, Enter opens.
+	OnSelect, OnOpen func(*gui.Window, realtime.ObjectKey)
+}
+
+// List is the widget. It belongs to the UI goroutine.
+type List struct {
+	T   *core.Table
+	opt Options
+
+	c      *Colors
+	theme  string
+	body   gui.TextStyle
+	small  gui.TextStyle
+	head   gui.TextStyle
+	mono   gui.TextStyle
+	bodyH  float32
+	smallH float32
+	headH  float32
+
+	// measure and measureSmall are the widths of a string in body and small.
+	measure, measureSmall func(string) float32
+
+	window  *gui.Window
+	focused bool
+	version uint64 // of what is drawn but is not the Table's
+	bodyY   float32
+	width   float32 // of the rows
+	height  float32
+
+	drag     int // the column being resized, -1 for none
+	headOver int // the column title under the pointer, -1 for none
+	edgeOver bool
+	barOver  bool
+	pressed  time.Time
+	pressCol int
+
+	timer  *time.Timer
+	timeAt time.Time
+	closed bool
+
+	// Draws counts the canvases drawn, for tests.
+	Draws int
+}
+
+// New is the widget for t.
+func New(t *core.Table, opt Options) *List {
+	return &List{T: t, opt: opt, drag: -1, headOver: -1, pressCol: -1}
+}
+
+func (l *List) id(part string) string { return l.opt.ID + ":" + part }
+
+// Changed takes in what is new at the source, and draws if that shows. Call it
+// on the UI goroutine whenever the source may have changed; it is cheap, and
+// has its own pace.
+func (l *List) Changed(w *gui.Window) {
+	l.T.Changed()
+	l.poll(w)
+}
+
+func (l *List) poll(w *gui.Window) {
+	if l.closed {
+		return
+	}
+	if l.T.Poll() {
+		w.InvalidateLayout()
+	}
+	l.wake(w)
+}
+
+// wake sets the timer for the next time something changes by itself.
+func (l *List) wake(w *gui.Window) {
+	at := l.T.Wake()
+	if at.Equal(l.timeAt) {
+		return
+	}
+	if l.timer != nil {
+		l.timer.Stop()
+		l.timer = nil
+	}
+	if l.timeAt = at; at.IsZero() || l.closed {
+		return
+	}
+	l.timer = time.AfterFunc(time.Until(at), func() {
+		w.QueueCommand(func(w *gui.Window) {
+			l.timeAt = time.Time{}
+			l.poll(w)
+		})
+	})
+}
+
+// Close stops the timer. The List is not to be used afterwards.
+func (l *List) Close() {
+	l.closed = true
+	if l.timer != nil {
+		l.timer.Stop()
+	}
+}
+
+// Focus gives the rows the keyboard.
+func (l *List) Focus(w *gui.Window) { w.SetFocus(l.id("rows")) }
+
+// FocusFilter gives it to the filter box.
+func (l *List) FocusFilter(w *gui.Window) { w.SetFocus(l.id("filter")) }
+
+// Shortcut handles the keys that work wherever the focus is: / and Ctrl+F go
+// to the filter box. The owner passes on what nothing else took.
+func (l *List) Shortcut(e *gui.Event, w *gui.Window) bool {
+	if (e.Type == gui.EventKeyDown && e.KeyCode == gui.KeyF && e.Modifiers == gui.ModCtrl) ||
+		(e.Type == gui.EventChar && e.CharCode == '/') {
+		l.FocusFilter(w)
+		e.IsHandled = true
+	}
+	return e.IsHandled
+}
+
+// again redraws after a change the user made.
+func (l *List) again(w *gui.Window) {
+	w.InvalidateLayout()
+	l.wake(w)
+}
+
+func (l *List) setStyles(w *gui.Window) {
+	theme := gui.CurrentTheme()
+	tm := w.TextMeasurer()
+	key := theme.Name
+	if tm != nil {
+		key += "+"
+	}
+	if key == l.theme {
+		return
+	}
+	l.theme = key
+	l.version++
+	l.T.Reformat()
+	l.c = &Dark
+	if luma := int(theme.Cfg.ColorBackground.R) + int(theme.Cfg.ColorBackground.G) + int(theme.Cfg.ColorBackground.B); luma > 3*128 {
+		l.c = &Light
+	}
+	l.body = gui.TextStyle{Family: theme.TextStyleBody.Family, Size: fontSize, Color: l.c.Fg}
+	l.small, l.head = l.body, l.body
+	l.small.Size, l.head.Size = smallSize, smallSize
+	l.head.Color, l.head.LetterSpacing = l.c.Header, 0.5
+	width := func(style gui.TextStyle) func(string) float32 {
+		if tm == nil {
+			return func(s string) float32 { return float32(len(s)) * style.Size * 0.6 }
+		}
+		return func(s string) float32 { return tm.TextWidth(s, style) }
+	}
+	height := func(style gui.TextStyle) float32 {
+		if tm == nil {
+			return style.Size * 1.2
+		}
+		return tm.FontHeight(style)
+	}
+	l.measure, l.measureSmall = width(l.body), width(l.small)
+	l.bodyH, l.smallH, l.headH = height(l.body), height(l.small), height(l.head)
+}
+
+// View is the widget, as large as there is room.
+func (l *List) View(w *gui.Window) gui.View {
+	l.window = w
+	l.setStyles(w)
+	if f := w.IsFocus(l.id("rows")); f != l.focused {
+		l.focused = f
+		l.version++
+	}
+	if l.T.Frame(l.width, l.height) {
+		w.QueueCommand(func(w *gui.Window) { w.InvalidateLayout() })
+	}
+	l.wake(w)
+	return gui.Column(gui.ContainerCfg{
+		Sizing:     gui.FillFill,
+		Color:      l.c.Bg,
+		Padding:    gui.PaddingNone,
+		Spacing:    gui.NoSpacing,
+		SizeBorder: gui.NoBorder,
+		Content:    []gui.View{l.toolbar(), l.grid()},
+	})
+}
+
+func (l *List) text(s string, style gui.TextStyle, c gui.Color) gui.View {
+	style.Color = c
+	return gui.Text(gui.TextCfg{Text: s, TextStyle: style})
+}
+
+func (l *List) toolbar() gui.View {
+	t := l.T
+	total := core.Count(t.Total()) + " items"
+	switch body := t.Body(); {
+	case t.Total() == 1:
+		total = "1 item"
+	case body != core.BodyRows && body != core.BodyEmpty:
+		total = "" // not known
+	}
+	placeholder := l.body
+	placeholder.Color = l.c.Muted
+	content := []gui.View{gui.Input(gui.InputCfg{
+		ID:               l.id("filter"),
+		Text:             t.Filter(),
+		Placeholder:      "Filter: name, ns:…, label:…   ( / )",
+		A11YCfg:          gui.A11YCfg{A11YLabel: "Filter " + l.opt.Label},
+		Width:            380,
+		Colors:           gui.ColorSet{Base: l.c.Bg, Border: l.c.Border},
+		OnTextChanged:    l.onFilter,
+		PlaceholderStyle: placeholder,
+		OnEnter:          func(ctx gui.EventCtx) { l.Focus(ctx.Window) },
+		OnKeyDown:        l.onFilterKey,
+	})}
+	if t.Filter() != "" {
+		content = append(content, l.clearButton())
+	}
+	if total != "" {
+		content = append(content, l.text(total, l.small, l.c.Muted))
+	}
+	st := t.Status()
+	tone := l.c.Tones[st.Tone]
+	content = append(content,
+		gui.Row(gui.ContainerCfg{
+			ID:         l.id("status"),
+			Sizing:     gui.FitFit,
+			Color:      tone.Fill,
+			Radius:     gui.RadiusPx(4),
+			SizeBorder: gui.NoBorder,
+			Padding:    gui.NewPadding(2, 7, 2, 7),
+			A11YCfg:    gui.A11YCfg{A11YLabel: st.Label, A11YDescription: st.Message},
+			Content:    []gui.View{l.text(st.Label, l.small, tone.Text)},
+		}),
+	)
+	if st.Stale && st.Message != "" && t.Body() == core.BodyRows {
+		content = append(content, l.text(st.Message, l.small, l.c.Muted))
+	}
+	if t.Provisional() {
+		content = append(content, l.text("in load order", l.small, l.c.Muted))
+	}
+	return gui.Row(gui.ContainerCfg{
+		Sizing:     gui.FillFit,
+		Padding:    gui.NewPadding(8, 12, 8, 12),
+		Spacing:    gui.SpacingPx(10),
+		SizeBorder: gui.NoBorder,
+		VAlign:     gui.VAlignMiddle,
+		Clip:       true,
+		Content:    content,
+	})
+}
+
+func (l *List) clearButton() gui.View {
+	return gui.Button(gui.ButtonCfg{
+		ID:      l.id("clear"),
+		Label:   "Clear",
+		Padding: gui.NewPadding(3, 8, 3, 8),
+		OnClick: func(ctx gui.EventCtx) {
+			l.T.SetFilter("")
+			l.Focus(ctx.Window)
+			l.again(ctx.Window)
+			ctx.Consume()
+		},
+	})
+}
+
+func (l *List) onFilter(s string, ctx gui.EventCtx) {
+	l.T.SetFilter(s)
+	l.again(ctx.Window)
+}
+
+func (l *List) onFilterKey(ctx gui.EventCtx) {
+	switch ctx.Event.KeyCode {
+	case gui.KeyEscape, gui.KeyDown:
+		l.Focus(ctx.Window)
+		ctx.Consume()
+	}
+}
+
+func (l *List) grid() gui.View {
+	pinned := l.T.PinnedWidth()
+	ver := l.T.Version()<<20 ^ l.version
+	canvas := func(cfg gui.DrawCanvasCfg) gui.View {
+		cfg.ID, cfg.Version, cfg.Clip = l.id(cfg.ID), ver, true
+		return gui.DrawCanvas(cfg)
+	}
+	halves := func(part string, right gui.View, cfg gui.DrawCanvasCfg, draw func(*gui.DrawContext, bool)) gui.View {
+		left, main := cfg, cfg
+		left.ID, left.Sizing, left.Width = part+"-pinned", gui.FixedFill, pinned
+		left.OnDraw = func(dc *gui.DrawContext) { draw(dc, true) }
+		main.ID, main.Sizing = part+"-main", gui.FillFill
+		main.OnDraw = func(dc *gui.DrawContext) { draw(dc, false) }
+		return gui.Row(gui.ContainerCfg{
+			Sizing: gui.FillFill, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder,
+			Content: []gui.View{canvas(left), canvas(main), right},
+		})
+	}
+	stack := func(cfg gui.ContainerCfg) gui.View {
+		cfg.Padding, cfg.SizeBorder, cfg.Clip = gui.PaddingNone, gui.NoBorder, true
+		return gui.Stack(cfg)
+	}
+
+	header := stack(gui.ContainerCfg{
+		Sizing:      gui.FillFixed,
+		Height:      headerHeight,
+		AmendLayout: l.placeTitles,
+		Content: []gui.View{
+			l.titles(),
+			halves("head", canvas(gui.DrawCanvasCfg{ID: "corner", Sizing: gui.FixedFill, Width: barWidth, OnDraw: l.drawCorner}),
+				gui.DrawCanvasCfg{OnClick: l.onHeadPress, OnMouseMove: l.onHeadMove, OnMouseLeave: l.onHeadLeave}, l.drawHead),
+		},
+	})
+	body := stack(gui.ContainerCfg{
+		Sizing:      gui.FillFill,
+		AmendLayout: l.placeRows,
+		Content: []gui.View{
+			l.rows(),
+			halves("body", canvas(gui.DrawCanvasCfg{
+				ID: "vbar", Sizing: gui.FixedFill, Width: barWidth, OnDraw: l.drawVBar,
+				OnClick: l.onVBarPress, OnMouseMove: l.onBarMove, OnMouseLeave: l.onBarLeave, OnMouseScroll: l.onWheel,
+			}), gui.DrawCanvasCfg{
+				OnClick: l.onPress, OnMouseMove: l.onMove, OnMouseLeave: l.onLeave, OnMouseScroll: l.onWheel,
+			}, l.drawBody),
+			l.message(),
+		},
+	})
+	content := []gui.View{header, body}
+	if _, _, ok := l.hThumb(); ok {
+		content = append(content, canvas(gui.DrawCanvasCfg{
+			ID: "hbar", Sizing: gui.FillFixed, Height: barWidth, OnDraw: l.drawHBar,
+			OnClick: l.onHBarPress, OnMouseMove: l.onBarMove, OnMouseLeave: l.onBarLeave, OnMouseScroll: l.onWheel,
+		}))
+	}
+	state := gui.AccessStateNone
+	if l.T.Body() <= core.BodyLoading {
+		state = gui.AccessStateBusy
+	}
+	return gui.Column(gui.ContainerCfg{
+		ID:         l.id("rows"),
+		Focusable:  true,
+		A11YRole:   gui.AccessRoleGrid,
+		A11YState:  state,
+		A11YCfg:    gui.A11YCfg{A11YLabel: l.opt.Label, A11YDescription: core.Count(l.T.Total()) + " items, " + l.T.Status().Label},
+		Sizing:     gui.FillFill,
+		Padding:    gui.PaddingNone,
+		Spacing:    gui.NoSpacing,
+		SizeBorder: gui.NoBorder,
+		Clip:       true,
+		OnKeyDown:  l.onKey,
+		OnChar: func(ctx gui.EventCtx) {
+			if l.Shortcut(ctx.Event, ctx.Window) {
+				ctx.Consume()
+			}
+		},
+		Content: content,
+	})
+}
+
+// titles are the shapes behind the header; placeTitles puts them in place.
+func (l *List) titles() gui.View {
+	sort := l.T.Sort()
+	out := make([]gui.View, len(l.T.Columns()))
+	for i, c := range l.T.Columns() {
+		order := "not sorted"
+		if c.ID == sort.ColumnID {
+			order = "sorted upwards"
+			if sort.Descending {
+				order = "sorted downwards"
+			}
+		}
+		out[i] = gui.Row(gui.ContainerCfg{
+			ID: l.id("col:" + c.ID), Sizing: gui.FixedFixed, Width: 1, Height: 1, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder,
+			A11YRole: gui.AccessRoleButton,
+			A11YCfg:  gui.A11YCfg{A11YLabel: c.Title, A11YDescription: order},
+			OnClick:  func(ctx gui.EventCtx) { l.sort(c.ID, ctx) },
+		})
+	}
+	return bare(out)
+}
+
+// rows are the shapes behind the rows; placeRows puts them in place.
+func (l *List) rows() gui.View {
+	var out []gui.View
+	selected, _ := l.T.Selected()
+	if l.T.Body() == core.BodyRows {
+		l.T.Rows(func(_ int, _ float32, r *core.Row) {
+			if r == nil {
+				return
+			}
+			state := gui.AccessStateNone
+			if r.Key.UID == selected.UID {
+				state = gui.AccessStateSelected
+			}
+			out = append(out, gui.Row(gui.ContainerCfg{
+				ID: l.id("row:" + r.Key.UID), Sizing: gui.FixedFixed, Width: 1, Height: 1, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder,
+				A11YRole:  gui.AccessRoleListItem,
+				A11YState: state,
+				A11YCfg:   gui.A11YCfg{A11YLabel: r.Key.Name, A11YDescription: r.Label},
+				OnClick:   l.onRowAction,
+			}))
+		})
+	}
+	return bare(out)
+}
+
+func bare(content []gui.View) gui.View {
+	return gui.Column(gui.ContainerCfg{
+		Sizing: gui.FillFill, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Clip: true, Content: content,
+	})
+}
+
+// message is what stands in place of rows.
+func (l *List) message() gui.View {
+	var title, text string
+	clear := false
+	switch l.T.Body() {
+	case core.BodyEmpty:
+		title = "No resources found"
+		if l.T.Filtered() {
+			title, clear = "No resources match this filter", true
+		}
+	case core.BodyStatus:
+		title, text = l.T.Status().Label, l.T.Status().Message
+	default:
+		return gui.Row(gui.ContainerCfg{Sizing: gui.FixedFixed, Width: 0, Height: 0, Padding: gui.PaddingNone})
+	}
+	content := []gui.View{l.text(title, l.body, l.c.Fg)}
+	if text != "" {
+		style := l.body
+		style.Color, style.Align = l.c.Muted, gui.TextAlignCenter
+		content = append(content, gui.Column(gui.ContainerCfg{
+			Sizing: gui.FixedFit, Width: min(520, max(l.width-40, 40)), Padding: gui.PaddingNone, HAlign: gui.HAlignCenter,
+			Content: []gui.View{gui.Text(gui.TextCfg{Text: text, TextStyle: style, Mode: gui.TextModeWrap})},
+		}))
+	}
+	if clear {
+		content = append(content, gui.Button(gui.ButtonCfg{ID: l.id("clear-empty"), Label: "Clear filter", OnClick: func(ctx gui.EventCtx) {
+			l.T.SetFilter("")
+			l.Focus(ctx.Window)
+			l.again(ctx.Window)
+			ctx.Consume()
+		}}))
+	}
+	return gui.Column(gui.ContainerCfg{
+		ID: l.id("message"), Sizing: gui.FillFill, HAlign: gui.HAlignCenter,
+		Padding: gui.NewPadding(56, 20, 20, 20), Spacing: gui.SpacingPx(10),
+		A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: strings.TrimSpace(title + ". " + text)},
+		Content: content,
+	})
+}
+
+// placeRows runs once the window was laid out: it learns the size of the rows,
+// and lays a shape behind each.
+func (l *List) placeRows(ctx gui.EventCtx) {
+	stack := ctx.Layout
+	if len(stack.Children) < 2 {
+		return
+	}
+	s := stack.Shape
+	l.bodyY = s.Y
+	if w, h := s.Width-barWidth, s.Height; w != l.width || h != l.height {
+		l.width, l.height = w, h
+		l.T.Frame(w, h)
+		ctx.Window.InvalidateLayout() // the columns are placed by the width
+	}
+	rows := stack.Children[0].Children
+	i := 0
+	l.T.Rows(func(_ int, y float32, r *core.Row) {
+		if r == nil || i >= len(rows) {
+			return
+		}
+		sh := rows[i].Shape
+		sh.X, sh.Y, sh.Width, sh.Height = s.X, s.Y+y, l.width, l.T.RowHeight()
+		i++
+	})
+}
+
+func (l *List) placeTitles(ctx gui.EventCtx) {
+	stack := ctx.Layout
+	if len(stack.Children) == 0 {
+		return
+	}
+	titles := stack.Children[0].Children
+	pinned, spans := l.T.PinnedWidth(), l.T.Spans()
+	for i, c := range l.T.Columns() {
+		if i >= len(titles) || i >= len(spans) {
+			return
+		}
+		sh := titles[i].Shape
+		x, from, to := spans[i].X, float32(0), pinned
+		if !c.Pinned {
+			x, from, to = x+pinned-l.T.Left(), pinned, l.width
+		}
+		end := min(x+spans[i].W, to)
+		x = max(x, from)
+		sh.X, sh.Y, sh.Width, sh.Height = stack.Shape.X+x, stack.Shape.Y, max(end-x, 0), stack.Shape.Height
+	}
+}

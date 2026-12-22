@@ -853,8 +853,8 @@ safe on real clusters before the read-only guard moves (3.2).
 | N1.1 | **Done**, with the differences 3.4 and 7.3 give. Scaffold: `native` build tag, `cmd/native.go` booting the services in process without the HTTP server, the package tree of 3.4, the toolkit-free test, mise tasks | `cmd/native.go`, `internal/ui/`, `internal/native/app/`, `mise.toml` | 7.1 |
 | N1.2 | **Done** (3.1). Backend interface and in-process adapter v0: contexts, connect and activate, kinds from discovery, descriptors, Views, object watches, `GetResourceRaw`, Hub topics | `internal/ui/backend/` | N1.1 |
 | N1.3 | **Done** (3.3). Client state v0: contexts with connection state and display names, active context, namespaces, kinds | `internal/ui/state/` | N1.2 |
-| N1.4 | List core into the product from `spikes/nativeui/core` (`Table`, `Rows`, `Selection`, cell text) with its tests | `internal/ui/list/` | N1.1 |
-| N1.5 | List widget into the product from the spike: sort, filter, keyboard, live rows | `internal/native/widgets/list/` | N1.4 |
+| N1.4 | **Done.** List core into the product from `spikes/nativeui/core` (`Table`, `Rows`, `Selection`, cell text) with its tests | `internal/ui/list/` | N1.1 |
+| N1.5 | **Done** (package comment of `widgets/list`; the shell of N1.7 wires it): rows on canvases instead of a tree of cells, anchored rows, column resize. `mise run native:bench` measures it. List widget into the product from the spike: sort, filter, keyboard, live rows | `internal/native/widgets/list/` | N1.4 |
 | N1.6 | Editor core moved unchanged; widget in read-only mode for YAML | `internal/ui/editor/…`, `internal/native/widgets/editor/` | N1.1 |
 | N1.7 | Shell v0: cluster list, sidebar of kinds, list screen, object view with YAML, status bar | `internal/native/app/` | N1.3, N1.5, N1.6 |
 | N1.8 | Native check harness (8.4) and checks 1 to 6 | `internal/native/app/checks_test.go` | N1.7 |
