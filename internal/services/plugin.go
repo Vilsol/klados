@@ -645,7 +645,7 @@ func (s *PluginService) runtimeStarted(p *plugin.LoadedPlugin, res startResult) 
 	})
 
 	for _, gvr := range s.enrichment.SetPlugin(name, rt, ec.Gvrs, perms) {
-		p.ConflictWarnings = append(p.ConflictWarnings, fmt.Sprintf("enricher for %s refused: the plugin lacks get permission on it", gvr))
+		s.registry.AddConflictWarning(name, fmt.Sprintf("enricher for %s refused: the plugin lacks get permission on it", gvr))
 	}
 }
 

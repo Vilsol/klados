@@ -12,12 +12,14 @@ import (
 )
 
 // Panels is a scripted realtime.Panels, the stand-in for the panel manager
-// (task T11) until it exists: one panel per request key, shared by every
-// window that opens it, as the manager shares evaluations. A panel starts
-// LOADING with no model; Publish, Echo and End drive it, and every change
-// notifies every window holding it. It evaluates nothing.
+// (task T11) until it exists: one panel per realtime.PanelRequest.ShareKey,
+// shared by the windows that need it, as the manager shares evaluations. A
+// panel starts LOADING with no model; Publish, Echo and End drive every panel
+// of a PanelKey, whatever load and host they are for, and every change
+// notifies every window holding one. It evaluates nothing.
 type Panels struct {
-	mu       sync.Mutex
+	mu sync.Mutex
+	// By ShareKey.
 	panels   map[string]*scriptedPanel
 	refuse   map[string]error
 	versions []string
@@ -26,14 +28,19 @@ type Panels struct {
 }
 
 type scriptedPanel struct {
-	req     realtime.PanelRequest
-	state   realtime.PanelState
-	holders map[*panelHandle]struct{}
+	name string
+	req  realtime.PanelRequest
+	// How many states it had, for EchoModel.
+	n     uint64
+	state realtime.PanelState
+	// The windows holding it, and whether each hides it.
+	holders map[*panelHandle]bool
 }
 
 type panelHandle struct {
 	p      *Panels
-	key    string
+	req    realtime.PanelRequest
+	panel  *scriptedPanel
 	notify func()
 	closed bool
 }
@@ -99,25 +106,48 @@ func (p *Panels) Open(_ context.Context, req realtime.PanelRequest, notify func(
 	if err := p.refuse[req.Plugin]; err != nil {
 		return nil, err
 	}
-	key := PanelKey(req)
-	sp := p.panels[key]
-	if sp == nil {
-		sp = &scriptedPanel{req: req, state: realtime.PanelState{Revision: 1, Status: realtime.PanelLoading}, holders: map[*panelHandle]struct{}{}}
-		p.panels[key] = sp
-	}
-	h := &panelHandle{p: p, key: key, notify: notify}
-	sp.holders[h] = struct{}{}
+	h := &panelHandle{p: p, req: req, notify: notify}
+	h.join()
 	p.opens++
 	return h, nil
+}
+
+// join makes h hold the panel of its request. p.mu held.
+func (h *panelHandle) join() {
+	key := h.req.ShareKey()
+	sp := h.p.panels[key]
+	if sp == nil {
+		sp = &scriptedPanel{name: PanelKey(h.req), req: h.req, n: 1, holders: map[*panelHandle]bool{},
+			state: realtime.PanelState{Revision: realtime.NextVersion(), Status: realtime.PanelLoading}}
+		h.p.panels[key] = sp
+	}
+	h.panel = sp
+	sp.holders[h] = h.req.Host.Hidden
+}
+
+// leave lets go of h's panel. p.mu held.
+func (h *panelHandle) leave() {
+	delete(h.panel.holders, h)
+	if key := h.panel.req.ShareKey(); len(h.panel.holders) == 0 && h.p.panels[key] == h.panel {
+		delete(h.p.panels, key)
+	}
 }
 
 func (h *panelHandle) Current() realtime.PanelState {
 	h.p.mu.Lock()
 	defer h.p.mu.Unlock()
-	if sp := h.p.panels[h.key]; sp != nil {
-		return sp.state
+	return h.panel.state
+}
+
+func (h *panelHandle) Update(host realtime.PanelHost) {
+	h.p.mu.Lock()
+	defer h.p.mu.Unlock()
+	if h.closed {
+		return
 	}
-	return realtime.PanelState{}
+	h.leave()
+	h.req.Host = host
+	h.join()
 }
 
 func (h *panelHandle) Close() {
@@ -128,51 +158,52 @@ func (h *panelHandle) Close() {
 	}
 	h.closed = true
 	h.p.closes++
-	sp := h.p.panels[h.key]
-	if sp == nil {
-		return
-	}
-	delete(sp.holders, h)
-	if len(sp.holders) == 0 {
-		delete(h.p.panels, h.key)
-	}
+	h.leave()
 }
 
-// update changes key's state under the lock and notifies its holders after
-// it; false when nobody holds the panel.
+// update changes the state of the panels of key under the lock, naming the
+// new one, and notifies their holders after it; false when nobody holds one.
 func (p *Panels) update(key string, fn func(sp *scriptedPanel)) bool {
 	p.mu.Lock()
-	sp := p.panels[key]
-	if sp == nil {
-		p.mu.Unlock()
-		return false
-	}
-	fn(sp)
 	var notify []func()
-	for h := range sp.holders {
-		notify = append(notify, h.notify)
+	for _, sp := range p.panels {
+		if sp.name != key {
+			continue
+		}
+		sp.n++
+		fn(sp)
+		sp.state.Revision = realtime.NextVersion()
+		for h := range sp.holders {
+			notify = append(notify, h.notify)
+		}
 	}
 	p.mu.Unlock()
 	for _, fn := range notify {
 		fn()
 	}
-	return true
+	return len(notify) > 0
 }
 
-// Publish sets key's state and bumps its revision; false when no window
+// Publish sets key's state, about the same object; false when no window
 // holds it.
 func (p *Panels) Publish(key string, status realtime.PanelStatus, message string, model []byte) bool {
 	return p.update(key, func(sp *scriptedPanel) {
-		sp.state = realtime.PanelState{Revision: sp.state.Revision + 1, Status: status, Message: message, Model: model}
+		sp.state = realtime.PanelState{Status: status, Message: message, Model: model, TargetUID: sp.state.TargetUID}
 	})
 }
 
-// Echo publishes key LIVE with EchoModel of its next revision.
+// Echo publishes key LIVE with EchoModel of how many states it had: "#2" is
+// the first after LOADING.
 func (p *Panels) Echo(key string) bool {
 	return p.update(key, func(sp *scriptedPanel) {
-		rev := sp.state.Revision + 1
-		sp.state = realtime.PanelState{Revision: rev, Status: realtime.PanelLive, Model: EchoModel(sp.req, rev)}
+		sp.state = realtime.PanelState{Status: realtime.PanelLive, Model: EchoModel(sp.req, sp.n), TargetUID: sp.state.TargetUID}
 	})
+}
+
+// SetTarget makes key's state be about the object with uid, as when it is
+// created or created again.
+func (p *Panels) SetTarget(key, uid string) bool {
+	return p.update(key, func(sp *scriptedPanel) { sp.state.TargetUID = uid })
 }
 
 // End ends key with err, as the gate does when its context goes away.
@@ -180,25 +211,48 @@ func (p *Panels) End(key string, err error) bool {
 	return p.update(key, func(sp *scriptedPanel) { sp.state = realtime.PanelState{Ended: err} })
 }
 
-// State is key's current state, and whether any window holds it.
-func (p *Panels) State(key string) (realtime.PanelState, bool) {
+// Requests are the requests of the panels of key some window holds, one per
+// evaluation.
+func (p *Panels) Requests(key string) []realtime.PanelRequest {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	sp := p.panels[key]
-	if sp == nil {
-		return realtime.PanelState{}, false
+	var out []realtime.PanelRequest
+	for _, sp := range p.panels {
+		if sp.name == key {
+			out = append(out, sp.req)
+		}
 	}
-	return sp.state, true
+	return out
 }
 
-// Holders is how many windows hold key.
+// Holders is how many windows hold a panel of key.
 func (p *Panels) Holders(key string) int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if sp := p.panels[key]; sp != nil {
-		return len(sp.holders)
+	n := 0
+	for _, sp := range p.panels {
+		if sp.name == key {
+			n += len(sp.holders)
+		}
 	}
-	return 0
+	return n
+}
+
+// Hidden reports whether every window holding a panel of key hides it, as
+// the manager decides whether it ticks.
+func (p *Panels) Hidden(key string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, sp := range p.panels {
+		if sp.name == key {
+			for _, hidden := range sp.holders {
+				if !hidden {
+					return false
+				}
+			}
+		}
+	}
+	return true
 }
 
 // Counts are the Opens that succeeded and the Closes, over the fake's life.
@@ -213,9 +267,9 @@ func (p *Panels) Keys() []string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	keys := make([]string, 0, len(p.panels))
-	for k := range p.panels {
-		keys = append(keys, k)
+	for _, sp := range p.panels {
+		keys = append(keys, sp.name)
 	}
 	slices.Sort(keys)
-	return keys
+	return slices.Compact(keys)
 }

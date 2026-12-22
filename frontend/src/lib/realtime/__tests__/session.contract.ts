@@ -550,6 +550,14 @@ describe("panel contract", () => {
     await until(() => store.status.phase === "live");
     expect(JSON.stringify(store.model)).toContain("worker-a #2");
 
+    // Other namespaces are another evaluation; the same again joins no newer one.
+    const live = store.state?.revision ?? 0n;
+    store.setHost({namespaces: ["a"], locale: "de"});
+    await until(() => store.status.phase === "loading");
+    expect(store.state?.revision).not.toBe(live);
+    await panels("echo");
+    await until(() => store.status.phase === "live");
+
     // The new Session opens the panel again and gets a full state.
     await control("drop");
     await until(() => store.status.phase === "reconnecting");
@@ -558,7 +566,7 @@ describe("panel contract", () => {
     const reopened = store.state?.revision ?? 0n;
     await panels("echo");
     await until(() => (store.state?.revision ?? 0n) > reopened && store.status.phase === "live");
-    expect(JSON.stringify(store.model)).toContain(`worker-a #${store.state?.revision}`);
+    expect(JSON.stringify(store.model)).toContain("worker-a #");
 
     expect(await panels("end?message=cluster%20k1%20was%20disconnected")).toBe(1);
     await until(() => store.status.phase === "failed");

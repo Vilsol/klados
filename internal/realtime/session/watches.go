@@ -1,7 +1,6 @@
 package session
 
 import (
-	"maps"
 	"slices"
 
 	"github.com/Vilsol/slox"
@@ -23,7 +22,9 @@ type watchSub struct {
 	sentAny     bool
 	lastUID     string
 	lastVersion uint64
-	lastStatus  realtime.Status
+	// The newest column set of the Record's kind when it was sent.
+	lastCols   *realtime.ColumnSet
+	lastStatus realtime.Status
 }
 
 func (s *session) watchObject(m *kladosv1.WatchObject) {
@@ -83,17 +84,18 @@ func (s *session) unwatch(id uint32) {
 }
 
 func (s *session) flushWatches() (blocked bool, err error) {
-	for _, id := range slices.Sorted(maps.Keys(s.watches)) {
+	for _, id := range s.turn.order(classWatches, keys(s.watches)) {
 		w := s.watches[id]
 		if !w.dirty {
 			continue
 		}
 		rec, st := w.watch.Current()
 		uid, version := "", uint64(0)
+		var cols *realtime.ColumnSet
 		if rec != nil {
-			uid, version = rec.UID, rec.Version
+			uid, version, cols = rec.UID, rec.Version, rec.Columns.Latest()
 		}
-		if w.sentAny && uid == w.lastUID && version == w.lastVersion && st.State == w.lastStatus.State && st.Message == w.lastStatus.Message {
+		if w.sentAny && uid == w.lastUID && version == w.lastVersion && (rec == nil || !outdated(rec, w.lastCols, cols, w.cells)) && st.State == w.lastStatus.State && st.Message == w.lastStatus.Message {
 			w.dirty = false
 			continue
 		}
@@ -103,7 +105,7 @@ func (s *session) flushWatches() (blocked bool, err error) {
 			state.Uid = rec.UID
 			state.ResourceVersion = rec.ResourceVersion
 			state.Version = rec.Version
-			state.Cells = toCells(rec, w.cells)
+			state.Cells = toCells(rec, cols, w.cells)
 			if w.includeObject {
 				state.ObjectJson = rec.Object
 				state.ObjectUnavailable = rec.Object == nil
@@ -117,7 +119,8 @@ func (s *session) flushWatches() (blocked bool, err error) {
 		if err != nil || !sent {
 			return !sent, err
 		}
-		w.dirty, w.sentAny, w.lastUID, w.lastVersion, w.lastStatus = false, true, uid, version, st
+		s.turn.sent(classWatches, id)
+		w.dirty, w.sentAny, w.lastUID, w.lastVersion, w.lastCols, w.lastStatus = false, true, uid, version, cols, st
 	}
 	return false, nil
 }

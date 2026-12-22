@@ -11,7 +11,7 @@ import (
 func init() {
 	measureObjects = func(e *plugin.Enrichment) func(realtime.Objects) realtime.Objects { return e.WrapObjects }
 	measureRead = func(e *plugin.Enrichment, gvr, uid string) bool {
-		o := e.Output(plugin.OutputRef{ObjectID: plugin.ObjectID{Context: measureCtx, GVR: gvr, UID: uid}, Plugin: plugin.PluginKey("node-annotator")})
+		o := e.Output(plugin.OutputRef{ObjectID: plugin.ObjectID{Context: measureCtx, GVR: gvr, UID: uid}, Plugin: "node-annotator"})
 		return o.Value != nil
 	}
 	measureStats = func(e *plugin.Enrichment) string {

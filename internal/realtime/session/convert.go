@@ -30,14 +30,15 @@ func toQuery(q *kladosv1.ViewQuery) realtime.Query {
 	return out
 }
 
-func toRow(id uint32, rec *realtime.Record, columns []string) *kladosv1.Row {
+// toRow is rec as a client sees it while latest is the newest column set.
+func toRow(id uint32, rec *realtime.Record, latest *realtime.ColumnSet, columns []string) *kladosv1.Row {
 	row := &kladosv1.Row{
 		RowId:     id,
 		Uid:       rec.UID,
 		Namespace: rec.Namespace,
 		Name:      rec.Name,
 		Version:   rec.Version,
-		Cells:     toCells(rec, columns),
+		Cells:     toCells(rec, latest, columns),
 	}
 	// Feature load_details (always announced): full rows leave it unset.
 	if rec.MetadataOnly {
@@ -46,16 +47,37 @@ func toRow(id uint32, rec *realtime.Record, columns []string) *kladosv1.Row {
 	return row
 }
 
-func toCells(rec *realtime.Record, ids []string) []*kladosv1.Cell {
+func toCells(rec *realtime.Record, latest *realtime.ColumnSet, ids []string) []*kladosv1.Cell {
 	cells := make([]*kladosv1.Cell, len(ids))
 	for i, id := range ids {
-		c, ok := rec.Cell(id)
+		c, ok := rec.CellIn(latest, id)
 		if !ok {
 			c = realtime.StateCell(realtime.CellUnavailable)
 		}
 		cells[i] = toCell(c)
 	}
 	return cells
+}
+
+// outdated reports whether a client that was sent rec's cells while held was
+// the newest set lacks one that rec has now that latest is. The set then
+// returned to one rec was computed on (a plugin reloaded with the same
+// templates), so no new Record will bring the cell. Every other change of
+// the set ends in a new Record.Version once the Store's backfill reached rec
+// (store/backfill.go); until then the client keeps what it shows.
+func outdated(rec *realtime.Record, held, latest *realtime.ColumnSet, ids []string) bool {
+	if held == latest {
+		return false
+	}
+	for _, id := range ids {
+		if now, ok := rec.CellIn(latest, id); !ok || now.IsState() {
+			continue
+		}
+		if then, ok := rec.CellIn(held, id); !ok || then.IsState() {
+			return true
+		}
+	}
+	return false
 }
 
 func toCell(c realtime.Cell) *kladosv1.Cell {

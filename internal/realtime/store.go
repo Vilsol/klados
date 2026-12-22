@@ -321,6 +321,10 @@ type Record struct {
 	// (Object nil). Views tell cells pending for details from cells pending
 	// for a backfill by it.
 	MetadataOnly bool
+	// The Store's own: which change of the state outside the objects the
+	// cells follow (store/backfill.go). Kept with MetadataOnly, where it
+	// costs no memory.
+	Epoch uint32
 }
 
 // Cell returns the cell for id. ok is false when there is no such cell;
@@ -331,10 +335,14 @@ type Record struct {
 // it: an id the newest set dropped is absent; an id it added, or whose
 // definition it changed, is CellPending, because the Store's backfill is
 // computing it (Projector, column-set protocol).
-func (r *Record) Cell(id string) (Cell, bool) {
+func (r *Record) Cell(id string) (Cell, bool) { return r.CellIn(r.Columns.Latest(), id) }
+
+// CellIn is Cell with latest as the newest set. It depends on r and latest
+// only, so what a client was sent for r can be told from latest alone.
+func (r *Record) CellIn(latest *ColumnSet, id string) (Cell, bool) {
 	cols := r.Columns
 	i, ok := cols.Index(id)
-	if latest := cols.Latest(); latest != cols {
+	if latest != cols {
 		j, has := latest.Index(id)
 		if !has {
 			return Cell{}, false
@@ -539,6 +547,10 @@ func IsDerivedCellID(id string) bool {
 //     (every context when it is empty) reproject those Records (all of them
 //     when keys is nil) from their stored objects. A key with an empty UID
 //     matches by namespace and name.
+//   - Both hold whatever interleaves: a Record projected before the change
+//     and committed after it counts too, and so do changes during a relist.
+//     Once the Store has settled no Record is behind, and each one brought up
+//     to date has a new Version.
 type Projector interface {
 	// Columns returns gvr's current column set: descriptor, plugin and
 	// user-defined columns (configured server-side), plus every derived id

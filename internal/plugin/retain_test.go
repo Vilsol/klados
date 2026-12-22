@@ -20,7 +20,7 @@ import (
 var echoColumns = map[string][]resource.Column{"core.v1.pods": {nameColumn(), pluginColumn("guest-echo", "uid")}}
 
 func outRef(key realtime.SourceKey, i int, pluginName string) plugin.OutputRef {
-	return plugin.OutputRef{ObjectID: plugin.ObjectID{Context: key.Context, GVR: key.GVR, UID: uid(i)}, Plugin: plugin.PluginKey(pluginName)}
+	return plugin.OutputRef{ObjectID: plugin.ObjectID{Context: key.Context, GVR: key.GVR, UID: uid(i)}, Plugin: pluginName}
 }
 
 func field(o plugin.Output, name string) any {
@@ -403,7 +403,7 @@ func TestDeletedObjectDropsItsOutput(t *testing.T) {
 
 	recreated := realtimetest.Obj("uid-new", "default", name(0), "3", 0)
 	testza.AssertNoError(t, src.Do(func(sink realtime.Sink) { sink.Upsert(recreated) }))
-	ref := plugin.OutputRef{ObjectID: plugin.ObjectID{Context: podsKey.Context, GVR: podsKey.GVR, UID: "uid-new"}, Plugin: plugin.PluginKey("guest-echo")}
+	ref := plugin.OutputRef{ObjectID: plugin.ObjectID{Context: podsKey.Context, GVR: podsKey.GVR, UID: "uid-new"}, Plugin: "guest-echo"}
 	waitFor(t, 30*time.Second, "the new object's output", func() bool { return r.e.Output(ref).State == plugin.OutputFresh })
 	testza.AssertEqual(t, "uid-new", field(r.e.Output(ref), "uid"))
 	testza.AssertEqual(t, plugin.OutputAbsent, r.e.Output(old).State)

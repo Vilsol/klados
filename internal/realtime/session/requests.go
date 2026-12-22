@@ -1,9 +1,6 @@
 package session
 
 import (
-	"maps"
-	"slices"
-
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
 	"github.com/Vilsol/klados/internal/realtime"
 )
@@ -156,7 +153,7 @@ func (s *session) getFacets(m *kladosv1.GetFacets) {
 }
 
 func (s *session) flushRequests() (blocked bool, err error) {
-	for _, id := range slices.Sorted(maps.Keys(s.requests)) {
+	for _, id := range s.turn.order(classRequests, keys(s.requests)) {
 		r := s.requests[id]
 		for {
 			if r.next == nil {
@@ -166,6 +163,7 @@ func (s *session) flushRequests() (blocked bool, err error) {
 			if err != nil || !sent {
 				return !sent, err
 			}
+			s.turn.sent(classRequests, id)
 			r.next = nil
 			if r.last {
 				delete(s.requests, id)

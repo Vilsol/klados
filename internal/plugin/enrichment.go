@@ -173,7 +173,7 @@ func (e *Enrichment) SetPlugin(name string, rt *WasmRuntime, gvrs []string, perm
 	rt.OnDegrade(func(string) {
 		p.degraded.Store(true)
 		e.announceAll(p)
-		e.notifyPlugin(p.key)
+		e.notifyPlugin(p.name)
 	})
 
 	e.cache.add(p)
@@ -192,7 +192,7 @@ func (e *Enrichment) SetPlugin(name string, rt *WasmRuntime, gvrs []string, perm
 	for _, a := range targets {
 		a.queueAll(p)
 	}
-	e.notifyPlugin(p.key)
+	e.notifyPlugin(p.name)
 	return refused
 }
 
@@ -212,7 +212,7 @@ func (e *Enrichment) RemovePlugin(name string) {
 	e.mu.Unlock()
 	e.cache.remove(p)
 	e.announceAll(p)
-	e.notifyPlugin(p.key)
+	e.notifyPlugin(p.name)
 }
 
 // Calls reports how many times plugin was called for gvr.
@@ -641,8 +641,7 @@ func (e *Enrichment) detach(st realtime.Store) {
 		return
 	}
 	delete(e.attached, st)
-	others := slices.DeleteFunc(slices.Clone(e.byKind[a.kind]), func(o *attachment) bool { return o == a })
-	if len(others) == 0 {
+	if others := slices.DeleteFunc(slices.Clone(e.byKind[a.kind]), func(o *attachment) bool { return o == a }); len(others) == 0 {
 		delete(e.byKind, a.kind)
 	} else {
 		e.byKind[a.kind] = others
@@ -659,71 +658,61 @@ func (e *Enrichment) detach(st realtime.Store) {
 	if cancel != nil {
 		cancel()
 	}
-	// Outputs of objects no other attached Store holds are no longer
-	// followed: kept as retained (Secrets: dropped), and their deletes are
-	// no longer seen.
-	var gone []string
+	uids := make([]string, 0, len(recs))
 	for uid := range recs {
-		if !slices.ContainsFunc(others, func(o *attachment) bool { return o.current(uid) != nil }) {
-			gone = append(gone, uid)
-		}
+		uids = append(uids, uid)
 	}
-	e.unfollow(plugins, a.kind, gone)
+	e.unfollow(plugins, a.kind, uids, false)
 	e.notifyKind(a.kind)
 }
 
-// unfollow keeps the outputs of uids as retained, or drops them for kinds
-// whose output is never retained, then evicts down to the limits.
-func (e *Enrichment) unfollow(plugins []*enrichedPlugin, k kindKey, uids []string) {
+// unfollow lets go of the outputs of uids, which a Store no longer holds:
+// kept as retained, or dropped when the objects were deleted or their
+// outputs are not retained, then evicted down to the limits. Outputs whose
+// object another attached Store holds stay as they are. That is decided
+// under the cache lock: a Store attached meanwhile follows its outputs under
+// it too, after its Records are in place, so it either is seen here or finds
+// what this left.
+func (e *Enrichment) unfollow(plugins []*enrichedPlugin, k kindKey, uids []string, deleted bool) {
 	if len(plugins) == 0 || len(uids) == 0 {
 		return
 	}
-	keep := retainable(k.gvr)
 	now := nowNanos()
 	var dropped []*entry
 	for chunk := range slices.Chunk(uids, cacheChunk) {
 		e.cache.mu.Lock()
-		for _, p := range plugins {
-			po := &p.cache
-			for _, uid := range chunk {
-				en := po.get(k, uid)
-				switch {
-				case en == nil || po.removed:
+		keep := !deleted && e.cache.retainable(k)
+		e.mu.RLock()
+		atts := e.byKind[k]
+		e.mu.RUnlock()
+		for _, uid := range chunk {
+			if slices.ContainsFunc(atts, func(a *attachment) bool { return a.current(uid) != nil }) {
+				continue
+			}
+			for _, p := range plugins {
+				po := &p.cache
+				if po.removed {
+					continue
+				}
+				if deleted && po.calling != nil && *po.calling == (objectID{k, uid}) {
+					po.deleted = true
+				}
+				switch en := po.get(k, uid); {
+				case en == nil:
 				case keep:
 					e.cache.retain(po, en, now)
 				default:
 					e.cache.unlink(po, en)
 				}
 			}
+		}
+		for _, p := range plugins {
 			ev, _ := e.cache.evict(p, 0)
 			dropped = append(dropped, ev...)
 		}
 		e.cache.mu.Unlock()
 	}
 	e.notifyEntries(dropped)
-}
-
-// retainable reports whether outputs of gvr are kept once no Store follows
-// the object. A plugin may put anything in its output, including what it
-// read about a Secret; those outputs live only as long as a Store shows the
-// Secret.
-func retainable(gvr string) bool { return gvr != "core.v1.secrets" }
-
-// drop deletes the outputs of uids of k: the objects were deleted.
-func (e *Enrichment) drop(k kindKey, uids []string) {
-	plugins := e.pluginsFor(k.gvr)
-	if len(plugins) == 0 || len(uids) == 0 {
-		return
-	}
-	e.cache.mu.Lock()
-	for _, p := range plugins {
-		for _, uid := range uids {
-			if en := p.cache.get(k, uid); en != nil && !p.cache.removed {
-				e.cache.unlink(&p.cache, en)
-			}
-		}
-	}
-	e.cache.mu.Unlock()
 }
 
 func (a *attachment) current(uid string) *realtime.Record {
@@ -758,16 +747,8 @@ func (a *attachment) OnChanges(changes []realtime.Change) {
 	a.mu.Unlock()
 
 	e := a.e
-	if len(deleted) > 0 {
-		e.mu.RLock()
-		others := slices.DeleteFunc(slices.Clone(e.byKind[a.kind]), func(o *attachment) bool { return o == a })
-		e.mu.RUnlock()
-		gone := slices.DeleteFunc(deleted, func(uid string) bool {
-			return slices.ContainsFunc(others, func(o *attachment) bool { return o.current(uid) != nil })
-		})
-		e.drop(a.kind, gone)
-	}
 	plugins := e.pluginsFor(a.key.GVR)
+	e.unfollow(plugins, a.kind, deleted, true)
 	var todo [][]string
 	if len(plugins) > 0 && len(changed) > 0 {
 		todo = e.observe(plugins, a.kind, changed)
@@ -901,6 +882,15 @@ func (e *Enrichment) run(p *enrichedPlugin, k kindKey, uid string) {
 	if p.degraded.Load() || !e.current(p) {
 		return
 	}
+	// Before the Record is read, so a delete after that is noticed.
+	e.cache.mu.Lock()
+	p.cache.calling, p.cache.deleted = &objectID{k, uid}, false
+	e.cache.mu.Unlock()
+	defer func() {
+		e.cache.mu.Lock()
+		p.cache.calling = nil
+		e.cache.mu.Unlock()
+	}()
 	_, rec := e.held(k, uid)
 	if rec == nil || !enrichable(rec) {
 		return
@@ -929,14 +919,15 @@ func (e *Enrichment) run(p *enrichedPlugin, k kindKey, uid string) {
 		slox.Debug(e.ctx, "plugin enricher failed for an object", "plugin", p.name, "context", k.ctx, "gvr", k.gvr, "uid", uid, "error", err)
 		value, fail = nil, failEnrich
 	}
-	// The object may have been deleted, changed or released meanwhile: the
-	// output is stored for the version it was computed from, as followed
-	// only if a Store still holds the object.
+	// The object may have changed or been released meanwhile: the output is
+	// stored for the version it was computed from, as followed only if a
+	// Store still holds the object. Nothing is stored for one deleted
+	// meanwhile, or released and not to be retained.
 	e.cache.mu.Lock()
 	_, cur := e.held(k, uid)
 	var stored bool
 	var dropped []*entry
-	if cur != nil || retainable(k.gvr) {
+	if cur != nil || (!p.cache.deleted && e.cache.retainable(k)) {
 		dropped, stored = e.cache.put(e.ctx, p, k, uid, rec.ResourceVersion, value, fail, cur, nowNanos())
 	}
 	e.cache.mu.Unlock()
