@@ -342,7 +342,9 @@ func TestFullScreenPrograms(t *testing.T) {
 	prod.Shells.Run(record("vim"))
 	u.press("Ctrl+Shift+M")
 	u.click("button", "Open another shell: bash in app")
-	u.until("vim", func() bool { return u.client.term.view.Model.Shown().Term.ScreenTop() >= 0 && len(strings.TrimSpace(u.shellText())) > 200 })
+	u.until("vim", func() bool {
+		return u.client.term.view.Model.Shown().Term.ScreenTop() >= 0 && len(strings.TrimSpace(u.shellText())) > 200
+	})
 	u.client.resize(3840, 2160)
 	u.client.shot("terminal-vim-4k-dark", 1)
 	u.client.w.SetTheme(look.ThemeLight)

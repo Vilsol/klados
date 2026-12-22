@@ -108,7 +108,10 @@ func (s *Shells) close(x *model.Session) {
 	s.Model.Close(x)
 }
 
-func (s *Shells) setSize(px int) {
+// Size is that of the font, and SetSize changes it, within bounds.
+func (s *Shells) Size() int { return s.size }
+
+func (s *Shells) SetSize(px int) {
 	s.size = min(max(px, smallest), largest)
 	s.opt.OnFontSize(s.size)
 	s.opt.Changed()
@@ -278,9 +281,9 @@ func (t *Tab) sessions(w *gui.Window, c *look.Colors) gui.View {
 			shown.Term.Clear()
 			t.Focus(w)
 		}}.View(c),
-		look.Button{ID: t.id("smaller"), Icon: gui.IconMinus, Says: "Smaller text", Bare: true, Disabled: t.s.size <= smallest, Do: func(*gui.Window) { t.s.setSize(t.s.size - 1) }}.View(c),
+		look.Button{ID: t.id("smaller"), Icon: gui.IconMinus, Says: "Smaller text", Bare: true, Disabled: t.s.size <= smallest, Do: func(*gui.Window) { t.s.SetSize(t.s.size - 1) }}.View(c),
 		look.Small(strconv.Itoa(t.s.size), c.Muted),
-		look.Button{ID: t.id("larger"), Icon: gui.IconPlus, Says: "Larger text", Bare: true, Disabled: t.s.size >= largest, Do: func(*gui.Window) { t.s.setSize(t.s.size + 1) }}.View(c),
+		look.Button{ID: t.id("larger"), Icon: gui.IconPlus, Says: "Larger text", Bare: true, Disabled: t.s.size >= largest, Do: func(*gui.Window) { t.s.SetSize(t.s.size + 1) }}.View(c),
 	}
 	return gui.Row(gui.ContainerCfg{
 		ID: t.id("sessions"), Sizing: gui.FillFit, Color: c.Surface, Padding: gui.NewPadding(4, 6, 4, 10), Spacing: gui.SpacingPx(6), SizeBorder: gui.NoBorder,

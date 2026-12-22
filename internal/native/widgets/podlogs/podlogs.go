@@ -75,6 +75,9 @@ func Open(ctx context.Context, w *gui.Window, b backend.Backend, ref realtime.Ob
 
 func (v *View) id(part string) string { return v.opt.ID + ":" + part }
 
+// SetFontSize changes the size of the text.
+func (v *View) SetFontSize(px int) { v.log.Size = float32(px) }
+
 // HasText says whether there is a log to give the keyboard to.
 func (v *View) HasText() bool { return v.Model.Log.S.Len() > 0 }
 

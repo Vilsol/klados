@@ -121,6 +121,11 @@ func (a *App) offered(w *gui.Window) []shell.Command {
 			add("Use compact rows", "", func(*gui.Window) { a.sh.SetCompact(true) })
 		}
 	}
+	if a.logsShown() || a.terminalShown() {
+		shells := a.term.shells
+		add("Larger text in logs and terminals", "", func(*gui.Window) { shells.SetSize(shells.Size() + 1) })
+		add("Smaller text in logs and terminals", "", func(*gui.Window) { shells.SetSize(shells.Size() - 1) })
+	}
 	for _, c := range a.commandList()[1:] {
 		if c.when == nil || c.when() {
 			add(c.title, c.keys, c.do)

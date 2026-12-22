@@ -127,6 +127,7 @@ func (a *App) tabView(w *gui.Window, width float32) gui.View {
 		a.term.view.Width = width
 	case a.logsShown():
 		a.logs.view.Width = width
+		a.logs.view.SetFontSize(a.term.shells.Size())
 	default:
 		a.yaml.Width = width
 	}

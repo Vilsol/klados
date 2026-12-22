@@ -471,8 +471,8 @@ What this means for each piece:
   one `Local`. The client boots without plugins (`NoPlugins`) until stage 4.
 - **Logs and exec.** As built in N5.2: `logs.Streamer.Open` and
   `exec.Manager.Open`, which the WebSocket routes use too. The client reads logs
-  through `Backend.ReadLog` and `FollowLog`; a shell comes to the interface with
-  its screen (N5.3), over `ExecService.OpenShell`.
+  through `Backend.ReadLog` and `FollowLog`, and opens shells through
+  `Backend.OpenShell`, over `ExecService.OpenShell`.
 
 ### 3.2 What the Connect layer does today that an in-process client skips
 
@@ -1339,7 +1339,7 @@ the window message of `repeat` and tables (T14), `filter` on `lookupAll`, and
 **Gate.** Checks green; the owner's hour in vim, htop and a long log; the
 fast drag-selection lag in the log view investigated.
 
-Done: N5.1, N5.2 and, but for the download, N5.4 (below).
+Done: N5.1, N5.2, N5.3 and, but for the download, N5.4 (below).
 
 #### 7.8.1 Logs, as built (N5.1, N5.2, N5.4)
 
@@ -1348,7 +1348,7 @@ Done: N5.1, N5.2 and, but for the download, N5.4 (below).
   `internal/native/widgets/term` and `logview` draw them, in the colours of
   `look`, which now has the 16 of a terminal for both themes. `internal/ui/podlogs`
   is the state of the Logs tab, `widgets/podlogs` its bar. The spike keeps its
-  copies. The terminal widget is ready and has no screen yet (N5.3).
+  copies.
 - **One implementation of streams.** `logs.Streamer.Open` and `exec.Manager.Open`
   are Go APIs; `HandleConn` of both only turns them into WebSocket frames, so the
   web app reads through the same code. Who reads slowly makes the container's log,
@@ -1399,11 +1399,79 @@ Done: N5.1, N5.2 and, but for the download, N5.4 (below).
   place of 50,000; words that name a level are coloured from the start.
 - **Missing:** Download. The portal client is still in `cmd/`, with no save path in
   this client (it comes with N4 or N5.9, whichever moves it to
-  `internal/desktop/portal`); until then Ctrl+A and Ctrl+C take the log. The size of
-  the font (with N5.3's settings), colours by format (N5.5), logs of workloads (N5.6;
+  `internal/desktop/portal`); until then Ctrl+A and Ctrl+C take the log.
+  Colours by format (N5.5), logs of workloads (N5.6;
   the web's "aggregate-logs"), the container from the list's containers column.
   A screen reader gets the number of lines and the last line in view, or the one
   that was found, as the log's description, not every line.
+
+#### 7.8.2 The terminal, as built (N5.3)
+
+- **Where.** `internal/ui/podshell` has the shells of the window and the state of
+  the tab, `widgets/podshell` draws it around `widgets/term`,
+  `internal/native/app/terminal.go` puts it into the window. `Backend.OpenShell`
+  gives what the program writes on a goroutine of the shell, not on the UI
+  goroutine: there it is parsed, and while that takes time the program waits. The
+  fake cluster has an exec endpoint (`internal/fakecluster/podexec`): a small shell
+  (`help` says what it knows, `yes` floods), or a `Program` of a test, over SPDY as
+  the real one.
+- **The tab** (Alt+T): container, shell (bash, sh, zsh, as in the web app), and
+  nothing connects until "Open bash in app". Several shells of one pod side by
+  side. A shell belongs to the window, not to its tab: it runs on behind YAML, logs,
+  another object or another cluster, and ends with the window. The status bar says
+  how many are open; it and Alt+S list all of them, ended ones too, and go to one.
+- **Read-only.** Without `--allow-writes`, or on a read-only cluster, the tab says
+  why no shell opens. Turned on later, it ends the shells (`execGuard`), and they
+  say so.
+- **Why a shell ended** stands over what it wrote, with a button for the next one:
+  the exit code; that the container was restarted, and how it had ended, or that the
+  pod is gone (from the watch of the pod, which may come up to 10 s later); that the
+  container has no such shell (another one is offered); read-only; the connection
+  that was lost, or that the user disconnected. While the cluster does not answer the
+  shell stays: it goes on if its connection outlives that. client-go calls a lost
+  connection a good end, so `exec.ErrBroken` looks at whether the server had said how
+  the program ended.
+- **The keyboard** is the shell's whole, F6, Ctrl+K, Ctrl+Q and Escape included,
+  except for: Ctrl+Shift+C (Ctrl+C on a selection), Ctrl+Shift+V, Shift+Insert,
+  Ctrl+Shift+F (search), Ctrl+Shift+A, and Shift+Page Up, Page Down, Home, End and
+  Ctrl+Shift+Up, Down for the scrollback. The way out, which the tab says, is that of
+  the web app: Ctrl+Shift+M, then Tab. After it klados' own keys work too, until
+  Ctrl+Shift+M or the next visit. An ended shell keeps no keys.
+- **What a program can do to klados:** write into its terminal, ring no bell, and
+  ask for its size, colours, modes, cursor position and the terminal's name. Its
+  titles (OSC 0, 2) are shown nowhere, and it never reaches the clipboard (OSC 52:
+  neither write nor read). Links, OSC 8 or plain, open only by Ctrl+click and only
+  http and https; while Ctrl is held the terminal shows where a link goes, because
+  its text may say another place. A paste cannot end itself early (every ESC in a
+  bracketed paste becomes its picture, as in xterm.js; before, a nested end marker got
+  through). Answers that the program does not read are dropped beyond 64 KB, a cell
+  holds 128 bytes, a link 2,083, a title 1,024: without that a hostile container
+  could fill the memory or stop the window.
+- **What a flood costs** (`BenchmarkFlood`, 4K, 60 frames a second, 3 cores, on the
+  owner's machine with a load of 54 from other work, where `BenchmarkFastLog` takes
+  6.4 ms): a frame of 5.3 ms, p95 10.9 ms, under `yes` with 720,000 lines a second,
+  and 3.4 and 10.5 ms with a coloured log at 45 MB/s; 80 to 100 MB of heap. The
+  budget of 4 ms wants an idle machine here too. It was 30 and 63 ms while 32 KB were
+  parsed under one lock; now it is 4 KB. Ctrl+C reaches the program at once, but what
+  is on its way still comes: 1 MB in klados and what the kernels hold on the way,
+  which on this machine's loopback was 23 MB. A hidden terminal asks for no frames.
+  Scrollback: 100,000 lines or 32 MB a shell.
+- **For a screen reader** the terminal is a text area with the name of the shell and
+  its pod; its description is what there is to know about it, then the line the
+  cursor is in. The end of a shell and the way out are live regions.
+- **Otherwise than in the web app, on purpose:** a shell outlives the page it was
+  opened on (there only one in the bottom panel does); the reasons above (there:
+  "Session ended."); no access to the clipboard for programs (there `addon-clipboard`
+  gives both ways); links, search, block selection; light colours with a light theme
+  (there always dark); 100,000 lines of scrollback in place of 10,000. As there: no
+  question before a paste of many lines, and the size of the font, which is shared
+  with the logs (`terminalFontSize` of the session, 8 to 24).
+- **Missing:** the terminal in the bottom panel (N5.7) and in a window of its own
+  (N5.8), the wait for the volume browser's pod (N5.9), a command in place of a
+  shell (`exec` blocks of templates, N4.13). Not tried: real input methods, Wayland;
+  under Xvfb the real binary was used with real key events. Searching for a word
+  that is in every line of a full scrollback takes the UI goroutine 0.1 to 0.3 s,
+  four times a second while output comes.
 
 ### 7.9 Stage 6: events, overview, metrics
 
