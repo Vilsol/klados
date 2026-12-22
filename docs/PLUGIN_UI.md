@@ -3423,6 +3423,8 @@ does all the rest, as for any effect (4.10.5).
 - **A module without `plugin_action`** loads as before. Its commands run as those of
   the palette, and one that has a target, arguments or form values is `unsupported`.
 - `running` is an `error` until T19.
+- `field_errors` is in the RPC's answer (`PluginRunActionResponse`); the `$api` facade does
+  not pass it on yet, which belongs with the forms (T29).
 
 **Audit.** Every invocation of a mutating action, host-performed or Wasm,
 is logged at INFO with:
