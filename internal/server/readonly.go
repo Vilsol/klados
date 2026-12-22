@@ -43,14 +43,18 @@ var clusterWrites = map[string]string{
 	kladosv1connect.HelmServiceTestProcedure:                     "running Helm tests",
 	kladosv1connect.HelmServiceForceDeleteReleaseSecretProcedure: "deleting a Helm release secret",
 	kladosv1connect.HelmServiceCleanupTestPodsProcedure:          "deleting Helm test pods",
+	kladosv1connect.PluginServiceRunActionProcedure:              "running a plugin's action",
 	kladosv1connect.VolumeBrowserServiceSpawnProcedure:           "starting a volume browser",
 	kladosv1connect.VolumeBrowserServiceReplaceProcedure:         "starting a volume browser",
 	kladosv1connect.VolumeBrowserServiceCleanupOrphansProcedure:  "deleting orphaned volume browser pods",
 }
 
-// writesCheckedByService carry their context inside a JSON payload; the
-// volume browser service checks it (VolumeBrowserService.Spawn, Replace).
+// writesCheckedByService carry their context inside a payload. The volume
+// browser service checks it (VolumeBrowserService.Spawn, Replace), and
+// PluginService.RunAction, which only knows whether an action writes once it
+// has evaluated it.
 var writesCheckedByService = map[string]bool{
+	kladosv1connect.PluginServiceRunActionProcedure:      true,
 	kladosv1connect.VolumeBrowserServiceSpawnProcedure:   true,
 	kladosv1connect.VolumeBrowserServiceReplaceProcedure: true,
 }

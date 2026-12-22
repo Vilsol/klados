@@ -252,8 +252,10 @@ blocks:
 	}}}, Views(context.Background(), tm, b, tm.Deps().Views))
 
 	res := Evaluate(context.Background(), tm, b)
-	testza.AssertEqual(t, 1, len(res.Totals))
-	testza.AssertEqual(t, "apps.v1.deployments", res.Totals["1"]["gvr"])
+	testza.AssertEqual(t, 2, len(res.Tables))
+	testza.AssertEqual(t, "apps.v1.deployments", res.Tables["1"].Query["gvr"])
+	testza.AssertTrue(t, res.Tables["1"].Total)
+	testza.AssertFalse(t, res.Tables["2"].Total)
 }
 
 func TestVocabularyIsTheSchemas(t *testing.T) {

@@ -414,19 +414,19 @@ func (e *evaluation) draw(ctx context.Context, b *ui.Bindings) *ui.Result {
 	}
 	b.Views, b.Tables = e.counts.summaries(e.deps.Views, declared), e.counts.totals(e.counts.tables)
 	res := evaluate()
-	if len(res.Totals)+len(e.counts.tables) > 0 {
-		tables := map[string]string{}
-		for table, query := range res.Totals {
-			if key := e.count(query); key != "" {
+	tables := map[string]string{}
+	for table, v := range res.Tables {
+		if v.Total {
+			if key := e.count(v.Query); key != "" {
 				tables[table] = key
 			}
 		}
-		e.counts.tables = tables
-		// A size that is known by now needs no second model.
-		if t := e.counts.totals(tables); !res.TooExpensive && !reflect.DeepEqual(t, b.Tables) {
-			b.Tables = t
-			res = evaluate()
-		}
+	}
+	e.counts.tables = tables
+	// The model names the views; one that is open elsewhere has a size already.
+	if t := e.counts.totals(tables); !res.TooExpensive && !reflect.DeepEqual(t, b.Tables) {
+		b.Tables = t
+		res = evaluate()
 	}
 	e.counts.keep(func(key string) bool {
 		return containsValue(declared, key) || containsValue(e.counts.tables, key)

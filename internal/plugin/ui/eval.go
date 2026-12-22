@@ -157,10 +157,17 @@ type Result struct {
 	Diagnostics []Diagnostic
 	// Cost is what the evaluation cost, in cost units (celenv.Usage.Total).
 	Cost uint64
-	// Totals are the queries (as ViewRequest.Query) of the view tables whose
-	// title or footer reads total, by their model key: how many rows each has
-	// belongs in Bindings.Tables, and changes the model.
-	Totals map[string]map[string]any
+	// Tables are the view tables, by their model key.
+	Tables map[string]ViewTable
+}
+
+// ViewTable is what the panel manager must know of a view table.
+type ViewTable struct {
+	// Query selects its rows, as ViewRequest.Query.
+	Query map[string]any
+	// Total: its title or footer reads total, so how many rows it has belongs
+	// in Bindings.Tables, and changes the model.
+	Total bool
 }
 
 // Diagnostic is one failed expression.
@@ -221,11 +228,17 @@ type ev struct {
 	noticeSeen   map[string]bool
 	truncated    bool
 
-	totals   map[string]map[string]any
+	tables   map[string]ViewTable
 	diags    []Diagnostic
 	diagSeen map[string]bool
 	printer  *message.Printer
 	missing  map[string]bool
+
+	// For ResolveAction: the action looked for, and the view table row it
+	// runs on, whose metadata tells it from other objects.
+	want    *wanted
+	rowRef  *Ref
+	rowMeta map[string]any
 }
 
 // Evaluate resolves template t with in. It never panics on any input, and
@@ -253,7 +266,7 @@ func evaluate(ctx context.Context, t *Template, in *Bindings, dialog string) (ou
 		}
 	}()
 	res := ev.template(dialog)
-	res.Diagnostics, res.Cost, res.Totals = ev.diags, ev.cost, ev.totals
+	res.Diagnostics, res.Cost, res.Tables = ev.diags, ev.cost, ev.tables
 	if ev.stopMsg != "" {
 		return &Result{Status: StatusError, TooExpensive: true, Message: fmt.Sprintf("%s (plugin %s)", capitalize(ev.stopMsg), in.Host.Plugin), Diagnostics: ev.diags, Cost: ev.cost}
 	}
@@ -309,23 +322,7 @@ func newEv(ctx context.Context, t *Template, in *Bindings) *ev {
 		"settings":   settings,
 		"locale":     locale,
 	}
-	switch in.Output.State {
-	case OutputFresh, OutputStale:
-		ev.plugins = map[string]any{t.ownKey(): in.Output.Value}
-		if in.Output.State == OutputStale && !in.Output.StaleSince.IsZero() && h.Now.Sub(in.Output.StaleSince) >= StaleAfter {
-			ev.outputStale = true
-		}
-	case OutputError:
-		ev.outputBlocked = res{st: stError, msg: "the plugin's output for this object failed: " + orText(in.Output.Reason, "unknown error")}
-	case OutputUnavailable:
-		ev.outputBlocked = res{st: stUnavailable, msg: fmt.Sprintf("plugin %s is unavailable for this kind", h.Plugin)}
-	default:
-		if in.Object != nil {
-			ev.outputBlocked = res{st: stPending}
-		} else {
-			ev.outputBlocked = res{st: stUnavailable, msg: "this place shows no object"}
-		}
-	}
+	ev.bindOutput(in.Output, in.Object != nil)
 	ev.views = map[string]any{}
 	for name, v := range in.Views {
 		facets := map[string]any{}
@@ -345,6 +342,29 @@ func newEv(ctx context.Context, t *Template, in *Bindings) *ev {
 		}
 	}
 	return ev
+}
+
+// bindOutput binds plugins.<own> for the panel's object, or for a row.
+func (ev *ev) bindOutput(out Output, hasObject bool) {
+	h := ev.in.Host
+	ev.plugins, ev.outputBlocked, ev.outputStale = nil, res{}, false
+	switch out.State {
+	case OutputFresh, OutputStale:
+		ev.plugins = map[string]any{ev.t.ownKey(): out.Value}
+		if out.State == OutputStale && !out.StaleSince.IsZero() && h.Now.Sub(out.StaleSince) >= StaleAfter {
+			ev.outputStale = true
+		}
+	case OutputError:
+		ev.outputBlocked = res{st: stError, msg: "the plugin's output for this object failed: " + orText(out.Reason, "unknown error")}
+	case OutputUnavailable:
+		ev.outputBlocked = res{st: stUnavailable, msg: fmt.Sprintf("plugin %s is unavailable for this kind", h.Plugin)}
+	default:
+		if hasObject {
+			ev.outputBlocked = res{st: stPending}
+		} else {
+			ev.outputBlocked = res{st: stUnavailable, msg: "this place shows no object"}
+		}
+	}
 }
 
 // ownKey is the plugin's key under plugins, which the loader recorded in

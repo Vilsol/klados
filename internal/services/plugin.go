@@ -69,6 +69,9 @@ type PluginService struct {
 	pluginDirs  map[string]string // pluginName → pluginDir
 	rtStores    realtime.Stores
 	invalidate  func(gvrs ...string)
+	uiPanels    ActionPanels
+
+	actions *invocations
 }
 
 func NewPluginService(appSvc *AppService, resourceSvc *ResourceService) *PluginService {
@@ -86,6 +89,7 @@ func NewPluginService(appSvc *AppService, resourceSvc *ResourceService) *PluginS
 		storages:    map[string]*plugin.PluginStorage{},
 		pluginPerms: map[string]plugin.PermissionSet{},
 		pluginDirs:  map[string]string{},
+		actions:     newInvocations(time.Now),
 	}
 }
 
