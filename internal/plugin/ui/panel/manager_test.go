@@ -28,7 +28,7 @@ func scene(t *testing.T, templates map[string]string, fn func(t *testing.T, w *w
 		fn(t, w)
 		w.m.Close()
 		for part := range strings.SplitSeq(w.held(), ", ") {
-			testza.AssertTrue(t, part == "" || strings.HasSuffix(part, " evaluations"), part)
+			testza.AssertTrue(t, part == "" || strings.HasSuffix(part, " evaluations") || strings.HasSuffix(part, " panels"), part)
 		}
 	})
 }
@@ -112,7 +112,7 @@ func TestEqualPanelsShareAnEvaluation(t *testing.T) {
 		b.Close()
 		b.Close()
 		d.Close()
-		testza.AssertEqual(t, "1 fact watches, 1 holds of web, 1 subscriptions of web, 1 sources, 1 evaluations", w.held())
+		testza.AssertEqual(t, "1 fact watches, 1 holds of web, 1 subscriptions of web, 1 sources, 1 panels, 1 evaluations", w.held())
 		w.put(pod("web"), "u1", phase("Failed"))
 		time.Sleep(Interval)
 		c.expect("live: Failed | web")
@@ -557,6 +557,24 @@ func TestLookups(t *testing.T) {
 		sets.Set(&realtime.Record{UID: "d9", Name: "rows only"})
 		next("stale: c  (stale) | (error) [Some of the data is being read again]")
 		testza.AssertContains(t, string(win.Current().Model), "too many objects of apps.v1.deployments")
+	})
+}
+
+// An object that is outdated already when the panel begins to read it is marked
+// after 2 s as any other.
+func TestLookupOfAnOutdatedObject(t *testing.T) {
+	scene(t, map[string]string{"t": secretNameTab}, func(t *testing.T, w *world) {
+		w.put(pod("web"), "u1", nil)
+		win := w.open(tab("t", "web"))
+		win.expect("live: u1 true")
+		time.Sleep(time.Second)
+		w.put(secretRef("a"), "s1", nil)
+		a := w.object(secretRef("a"))
+		w.locked(func() { a.st = realtime.Status{State: realtime.StateRelisting, Since: time.Now()} })
+		w.put(pod("web"), "u1", map[string]any{"spec": map[string]any{"secret": "a"}})
+		win.expect("live: u1 false")
+		time.Sleep(2 * time.Second)
+		win.expect("stale: u1 false (stale) [Some of the data is being read again]")
 	})
 }
 

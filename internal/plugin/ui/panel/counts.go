@@ -12,12 +12,10 @@ import (
 // maxViews bounds the views one panel counts (docs/PLUGIN_UI.md 7.5).
 const maxViews = 16
 
-// counts are the views whose size a panel shows: those its expressions read
+// counts are the views whose sizes a panel shows, for all of its evaluations: those its expressions read
 // (views.<name>) and those of tables whose title says how many rows there are.
 type counts struct {
 	views map[string]*counted // by query
-	// The query of each such table, by its model key, as last evaluated.
-	tables map[string]string
 }
 
 type counted struct {

@@ -129,19 +129,19 @@ func (s *shown) close() {
 func (e *evaluation) remember(s realtime.PanelState) {
 	was := e.remembered
 	e.remembered = nil
-	if (s.Status == realtime.PanelLive || s.Status == realtime.PanelStale) && e.drawn != nil {
+	if in := e.in; (s.Status == realtime.PanelLive || s.Status == realtime.PanelStale) && e.drawn != nil {
 		e.remembered = &shownState{
-			revision: s.Revision, size: e.inputSize(), secret: e.deps.Output && e.req.Target != nil && e.req.Target.GVR == "core.v1.secrets",
-			panel: services.ShownPanel{Request: e.req, TargetUID: s.TargetUID, Template: e.tmpl, Then: e.given(e.drawn), Live: e},
+			revision: s.Revision, size: in.size() + valueSize(e.drawn.Input), secret: in.deps.Output && in.req.Target != nil && in.req.Target.GVR == "core.v1.secrets",
+			panel: services.ShownPanel{Request: in.req, TargetUID: s.TargetUID, Template: in.tmpl, Then: given(e.drawn), Live: e},
 		}
-		e.m.shown.add(e.remembered)
+		in.m.shown.add(e.remembered)
 	}
-	e.m.shown.replace(was)
+	e.in.m.shown.replace(was)
 }
 
-// given is b for others: this goroutine goes on using what notes b's questions
-// to discovery.
-func (e *evaluation) given(b *ui.Bindings) *ui.Bindings {
+// given is b for others: the inputs' goroutine goes on using what notes b's
+// questions to discovery.
+func given(b *ui.Bindings) *ui.Bindings {
 	out := *b
 	out.Spent = 0
 	if k, ok := b.Kinds.(*askedKinds); ok {
@@ -150,11 +150,11 @@ func (e *evaluation) given(b *ui.Bindings) *ui.Bindings {
 	return &out
 }
 
-// inputSize is about how much memory the inputs take. States share most of
+// size is about how much memory the inputs take. States share most of
 // them, so together they take less.
-func (e *evaluation) inputSize() int {
-	n := valueSize(e.output.Value) + valueSize(e.params) + len(e.req.Params) + valueSize(e.host.Settings)
-	for _, ns := range e.req.Host.Namespaces {
+func (in *inputs) size() int {
+	n := valueSize(in.output.Value) + valueSize(in.params) + len(in.req.Params) + valueSize(in.host.Settings)
+	for _, ns := range in.req.Host.Namespaces {
 		n += 2 * (16 + len(ns)) // here, and in the key
 	}
 	add := func(r *reading) {
@@ -162,10 +162,10 @@ func (e *evaluation) inputSize() int {
 			n += len(rec.Object) * decodedSize
 		}
 	}
-	if e.object != nil {
-		add(e.object)
+	if in.object != nil {
+		add(in.object)
 	}
-	for _, r := range e.data {
+	for _, r := range in.data {
 		add(r)
 	}
 	return n
@@ -194,7 +194,7 @@ func valueSize(v any) int {
 func (e *evaluation) Now() (*ui.Bindings, bool) {
 	answer := make(chan *ui.Bindings, 1)
 	select {
-	case e.asks <- answer:
+	case e.in.asks <- ask{e, answer}:
 	case <-e.ctx.Done():
 		return nil, false
 	}
@@ -206,29 +206,9 @@ func (e *evaluation) Now() (*ui.Bindings, bool) {
 	}
 }
 
-// answer gives the inputs to those who asked; nil when the template is
-// switched off.
-func (e *evaluation) answer() {
-	if len(e.asked) == 0 {
-		return
-	}
-	var b *ui.Bindings
-	switch {
-	case e.bindings != nil:
-		b = e.given(e.bindings)
-	case len(e.cancels) > 0:
-		b = &ui.Bindings{Host: e.host, Params: e.params, Missing: e.req.Caps.Missing, Kinds: e.m.cfg.Clusters.Kinds(e.req.Context)}
-		b.Host.Now = time.Now()
-	}
-	for _, ask := range e.asked {
-		ask <- b
-	}
-	e.asked = nil
-}
-
 // Refresh implements services.LivePanel. Lookups follow the cluster and have
 // nothing to run again; the sources that do come with T17 and T25.
-func (e *evaluation) Refresh([]string) { e.poke(changedRefresh) }
+func (e *evaluation) Refresh([]string) { e.in.poke(changedRefresh) }
 
 var (
 	errNoTable = errors.New("the view has no such table")
@@ -238,7 +218,7 @@ var (
 // Row implements services.LivePanel. It asks the table's View, which is warm
 // while a window shows the table.
 func (e *evaluation) Row(ctx context.Context, table string, row services.ActionRow) (ui.Row, bool, error) {
-	tables := e.tables.Load()
+	tables := e.tablesOf.Load()
 	if e.ctx.Err() != nil {
 		return ui.Row{}, false, errClosed
 	}
@@ -248,7 +228,7 @@ func (e *evaluation) Row(ctx context.Context, table string, row services.ActionR
 	ctx, cancel := context.WithTimeout(ctx, rowTime)
 	defer cancel()
 	q := viewQuery((*tables)[table].Query)
-	v, release, err := e.m.cfg.Views.Acquire(e.m.ctx, q)
+	v, release, err := e.in.m.cfg.Views.Acquire(e.in.m.ctx, q)
 	if err != nil {
 		return ui.Row{}, false, err
 	}
@@ -285,8 +265,8 @@ func (e *evaluation) rowObject(ctx context.Context, ref ui.ObjectRef, rec *realt
 		return decode(rec.Object)
 	}
 	changed := make(chan struct{}, 1)
-	r := e.m.sources.object(ref, func() { signal(changed) })
-	defer e.m.sources.stop(r)
+	r := e.in.m.sources.object(ref, func() { signal(changed) })
+	defer e.in.m.sources.stop(r)
 	for {
 		switch err := r.failure(ref.GVR); {
 		case err != nil && !errors.Is(err, ui.ErrPending):
@@ -308,13 +288,13 @@ func (e *evaluation) rowObject(ctx context.Context, ref ui.ObjectRef, rec *realt
 // rowOutput is this plugin's output for a row, if the template reads any. It
 // stays pending when it does not come in time.
 func (e *evaluation) rowOutput(ctx context.Context, gvr, uid string) ui.Output {
-	if !e.deps.Output {
+	if !e.in.deps.Output {
 		return ui.Output{}
 	}
-	ref := plugin.OutputRef{ObjectID: plugin.ObjectID{Context: e.req.Context, GVR: gvr, UID: uid}, Plugin: e.req.Plugin}
+	ref := plugin.OutputRef{ObjectID: plugin.ObjectID{Context: e.in.req.Context, GVR: gvr, UID: uid}, Plugin: e.in.req.Plugin}
 	var out ui.Output
-	_ = wait(ctx, func(fn func()) func() { return e.m.cfg.Outputs.WatchOutput(ref, fn) }, func() bool {
-		out = e.readOutput(ref)
+	_ = wait(ctx, func(fn func()) func() { return e.in.m.cfg.Outputs.WatchOutput(ref, fn) }, func() bool {
+		out = e.in.readOutput(ref)
 		return out.State != ui.OutputAbsent && out.State != ui.OutputPending
 	})
 	return out

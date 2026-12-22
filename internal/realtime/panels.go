@@ -137,6 +137,9 @@ type PanelState struct {
 	// The UID of the target object the state is about; empty while there is
 	// none.
 	TargetUID string
+	// InputRev says which input of this window's form the state is for, 0
+	// before any. Every input gets a state, unless a later one overtakes it.
+	InputRev uint32
 	// Set when the panel can no longer be served (its context was
 	// disconnected or left the kubeconfig files, its plugin or template went
 	// away); an *Error says how, and it stays set. Whoever opened the panel

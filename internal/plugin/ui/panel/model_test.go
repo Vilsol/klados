@@ -195,11 +195,12 @@ blocks:
   - text: "sets ${data.sets.map(s, s.metadata.name).join(',')}"
   - text: "views ${views.own.count} ${views.own.state}"
   - text: "host ${host.cluster.name} ${host.cluster.readOnly} ${host.settings.x}"
-`
+` + echoForm
 
 // Whatever changes in whatever order, also while the manager reads and
 // subscribes, an open panel comes to show what one that is opened afterwards
-// shows, and the windows of an evaluation are told of its last state.
+// shows, for the window that types too, and the windows are told of the last
+// state.
 func TestNoChangeIsLost(t *testing.T) {
 	seeds := 300
 	if testing.Short() {
@@ -233,6 +234,13 @@ func TestNoChangeIsLost(t *testing.T) {
 				if round == 2 {
 					wins = append(wins, w.open(tab("t", "web")))
 				}
+				if round > 2 {
+					for rev := range 5 {
+						typist := wins[len(wins)-1]
+						typist.input(uint32(round*10+rev), typed(fmt.Sprint(round, rev)))
+						time.Sleep(30 * time.Millisecond)
+					}
+				}
 				wg.Wait()
 				if round == 4 {
 					wins[0].Close()
@@ -247,14 +255,22 @@ func TestNoChangeIsLost(t *testing.T) {
 				synctest.Wait()
 
 				fresh := New(context.Background(), Config{Plugins: w, Clusters: w, Outputs: w, Objects: fakeObjects{w}, Views: w.views})
-				p, err := fresh.Open(context.Background(), tab("t", "web"), func() {})
-				testza.AssertNoError(t, err)
+				open := func() *window {
+					p, err := fresh.Open(context.Background(), tab("t", "web"), func() {})
+					testza.AssertNoError(t, err)
+					return &window{t: t, Panel: p}
+				}
+				quiet, typist := open(), open()
+				typist.input(uint32(round*10+4), typed(fmt.Sprint(round, 4)))
 				time.Sleep(time.Second)
 				synctest.Wait()
-				want := p.Current()
-				fresh.Close()
-				for _, win := range wins {
-					got := win.Current()
+				states := map[bool]*window{false: quiet, true: typist}
+				for i, win := range wins {
+					like := states[round > 2 && i == len(wins)-1]
+					if a, b := like.echo(), win.echo(); like.Current().Status == realtime.PanelLive && a != b {
+						t.Fatalf("seed %d round %d\n want input %s\n got  %s", seed, round, a, b)
+					}
+					want, got := like.Current(), win.Current()
 					w1, g1 := describe(t, want), describe(t, got)
 					if want.Status != realtime.PanelLive && want.Status != realtime.PanelStale {
 						// The last model may stay.
@@ -268,6 +284,7 @@ func TestNoChangeIsLost(t *testing.T) {
 						t.Fatalf("seed %d round %d: a window was not told of the last state", seed, round)
 					}
 				}
+				fresh.Close()
 				r.mu.Lock()
 				r.on = true
 				r.mu.Unlock()
@@ -310,10 +327,13 @@ func TestChurnOfWindows(t *testing.T) {
 						req := tab([]string{"a", "b"}[rng.IntN(2)], []string{"web", "db"}[rng.IntN(2)])
 						req.Context, req.Host, req.PluginLoad = []string{"k1", "k2"}[rng.IntN(2)], host(rng), uint64(1+rng.IntN(2))
 						win := w.open(req)
-						for range rng.IntN(4) {
+						for rev := range uint32(rng.IntN(4)) {
 							time.Sleep(time.Duration(rng.IntN(60)) * time.Millisecond)
 							req.Host = host(rng)
 							win.Update(req.Host)
+							if rng.IntN(2) == 0 {
+								win.input(rev+1, typed(fmt.Sprint("window ", g, " ", rev)))
+							}
 						}
 						req.Host.Hidden = false
 						win.Update(req.Host)
@@ -336,6 +356,10 @@ func TestChurnOfWindows(t *testing.T) {
 						want := fmt.Sprintf("%s %s %s %s %s", req.TemplateID, req.Target.Name, strings.Join(req.Host.Namespaces, ", "), req.Host.Locale, req.Context)
 						if got := texts(t, model); !strings.Contains(got, want) {
 							t.Errorf("seed %d: want %q in %q", seed, want, got)
+						}
+						// The state of before the last input may still be shown.
+						if got := string(model); req.TemplateID == "b" && strings.Contains(got, "typed window ") && !strings.Contains(got, fmt.Sprint("typed window ", g, " ")) {
+							t.Errorf("seed %d: another window's input in %q", seed, got)
 						}
 						win.Close()
 						win.Close()

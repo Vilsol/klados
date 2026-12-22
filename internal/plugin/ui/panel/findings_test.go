@@ -314,6 +314,15 @@ func TestKeptStatesCountWhatTheWindowContributes(t *testing.T) {
 		w.locked(func() { w.settings = map[string]any{"s": big} })
 		w.install("test-plugin", map[string]string{"s": "blocks: [{text: \"${size(host.settings.s)}\"}]\n"})
 		testza.AssertTrue(t, counted(tab("s", "web")) >= plain+len(big))
+
+		w.install("test-plugin", phaseTab)
+		before := w.m.shown.bytes
+		win := w.open(tab("t", "web"))
+		win.input(1, typed(big))
+		synctest.Wait()
+		win.Close()
+		synctest.Wait()
+		testza.AssertTrue(t, w.m.shown.bytes-before >= plain+len(big))
 	})
 }
 

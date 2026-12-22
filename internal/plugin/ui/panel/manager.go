@@ -3,11 +3,13 @@
 // output and data sources, and hands the finished models to whoever shows
 // them, the realtime Session and a client in this process (Local) alike.
 //
-// Panels that need the same evaluation (realtime.PanelRequest.ShareKey) share
-// one, on a goroutine that lives as long as somebody holds it. It owns the
-// evaluation's inputs: what they come from only pokes it, naming the kind of
-// input that changed. It then reads that input again, and evaluates only if
-// what the template can see of it (ui.Template.Deps) differs.
+// Panels with equal requests (realtime.PanelRequest.ShareKey) share their inputs,
+// which have a goroutine that lives as long as somebody holds the panel. What the
+// inputs come from only pokes it, naming the kind of input that changed. It then
+// reads that input again, and evaluates only if what the template can see of it
+// (ui.Template.Deps) differs. The windows share the evaluation too, but for one
+// that adds something of its own (SetInput): it has its own evaluation, with its
+// state and strikes, over the shared inputs and on the same goroutine.
 package panel
 
 import (
@@ -113,7 +115,8 @@ type Manager struct {
 	evaluations atomic.Uint64
 
 	mu      sync.Mutex
-	evals   map[string]*evaluation // by ShareKey
+	inputs  map[string]*inputs // by ShareKey
+	panels  int                // the evaluations over them
 	plugins map[string]*pluginState
 }
 
@@ -132,7 +135,7 @@ var _ realtime.Panels = (*Manager)(nil)
 
 // New returns a running manager; ctx carries the logger.
 func New(ctx context.Context, cfg Config) *Manager {
-	m := &Manager{cfg: cfg, evals: map[string]*evaluation{}, plugins: map[string]*pluginState{}, turns: make(chan struct{}, max(1, runtime.GOMAXPROCS(0)/2))}
+	m := &Manager{cfg: cfg, inputs: map[string]*inputs{}, plugins: map[string]*pluginState{}, turns: make(chan struct{}, max(1, runtime.GOMAXPROCS(0)/2))}
 	m.ctx, m.cancel = context.WithCancel(context.WithoutCancel(ctx))
 	m.sources = sources{ctx: m.ctx, cfg: cfg, held: map[string]*source{}}
 	return m
@@ -156,7 +159,7 @@ type Stats struct {
 func (m *Manager) Stats() Stats {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return Stats{uint64(len(m.evals)), m.evaluations.Load()}
+	return Stats{uint64(m.panels), m.evaluations.Load()}
 }
 
 func (m *Manager) Versions() []string { return []string{ui.ModelVersion, ui.Vocabulary} }
@@ -164,21 +167,21 @@ func (m *Manager) Versions() []string { return []string{ui.ModelVersion, ui.Voca
 func (m *Manager) Open(_ context.Context, req realtime.PanelRequest, notify func()) (realtime.Panel, error) {
 	key := req.ShareKey()
 	// Before the lock: every open panel would wait for the plugin service.
-	made, err := m.newEvaluation(key, req)
+	made, err := m.newInputs(key, req)
 	if err != nil {
 		return nil, err
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	ev := m.evals[key]
-	if ev == nil {
-		if len(m.evals) >= MaxPanels {
+	in := m.inputs[key]
+	if in == nil {
+		if m.panels >= MaxPanels {
 			return nil, realtime.Errorf(realtime.CodeResourceExhausted, "at most %d plugin panels can be open", MaxPanels)
 		}
-		ev = made
+		in = made
 	}
 	h := &handle{m: m, req: req, notify: notify}
-	if err := h.joinLocked(ev); err != nil {
+	if err := h.joinLocked(in); err != nil {
 		return nil, err
 	}
 	return h, nil
@@ -191,43 +194,68 @@ type handle struct {
 
 	// Under m.mu.
 	req realtime.PanelRequest
+	own *own        // nil until the window adds something
 	ev  *evaluation // nil once closed or refused
 	// Set when an Update could not be served.
 	refused error
 }
 
-// joinLocked holds ev, and starts it if it is new. m.mu held.
-func (h *handle) joinLocked(ev *evaluation) error {
+// joinLocked holds the evaluation over in for what h adds, and starts in if it
+// is new. m.mu held.
+func (h *handle) joinLocked(in *inputs) error {
 	m := h.m
-	if m.evals[ev.key] != ev {
+	if m.inputs[in.key] != in {
 		if m.ctx.Err() != nil {
 			return realtime.Errorf(realtime.CodeUnavailable, "klados is shutting down")
 		}
-		ev.ctx, ev.cancel = context.WithCancel(m.ctx)
-		m.evals[ev.key] = ev
-		m.wg.Go(ev.run)
+		in.ctx, in.cancel = context.WithCancel(m.ctx)
+		m.inputs[in.key] = in
+		m.wg.Go(in.run)
 	}
-	ev.holders[h] = struct{}{}
-	h.ev = ev
-	ev.showLocked()
+	e := in.plain
+	if e == nil || h.own != nil {
+		e = in.newEvaluationLocked(h.own)
+	}
+	if h.own == nil {
+		in.plain = e
+	}
+	h.holdLocked(e)
 	return nil
+}
+
+func (h *handle) holdLocked(e *evaluation) {
+	e.holders[h] = struct{}{}
+	h.ev = e
+	e.showLocked()
 }
 
 // leaveLocked lets go of h's evaluation, which ends with its last holder. m.mu
 // held.
 func (h *handle) leaveLocked() {
-	ev := h.ev
-	if ev == nil {
+	e := h.ev
+	if e == nil {
 		return
 	}
 	h.ev = nil
-	delete(ev.holders, h)
-	if len(ev.holders) == 0 {
-		h.m.dropLocked(ev)
-		ev.cancel()
+	delete(e.holders, h)
+	if len(e.holders) > 0 {
+		e.showLocked()
 		return
 	}
-	ev.showLocked()
+	in := e.in
+	e.cancel()
+	h.m.panels--
+	delete(in.evals, e)
+	in.gone = append(in.gone, e)
+	if in.plain == e {
+		in.plain = nil
+	}
+	if len(in.evals) == 0 {
+		h.m.dropLocked(in)
+		in.cancel()
+		return
+	}
+	in.poke(changedWindow)
 }
 
 func (h *handle) Current() realtime.PanelState {
@@ -245,24 +273,49 @@ func (h *handle) Current() realtime.PanelState {
 func (h *handle) Update(host realtime.PanelHost) {
 	h.m.mu.Lock()
 	defer h.m.mu.Unlock()
-	was := h.ev
-	if was == nil {
+	if h.ev == nil {
 		return
 	}
+	was := h.ev.in
 	h.req.Host = host
 	key := h.req.ShareKey()
 	if key == was.key {
-		was.showLocked()
+		h.ev.showLocked()
 		return
 	}
 	// It has the plugin and template of was, which are of the same load, and
 	// is not refused at MaxPanels: the window has the panel already.
-	ev := h.m.evals[key]
-	if ev == nil {
-		ev = newEvaluation(h.m, key, h.req, was.plugin, was.tmpl, was.params)
+	in := h.m.inputs[key]
+	if in == nil {
+		in = newInputs(h.m, key, h.req, was.plugin, was.tmpl, was.params)
 	}
 	h.leaveLocked()
-	h.refused = h.joinLocked(ev)
+	h.refused = h.joinLocked(in)
+}
+
+// SetInput replaces the values of the form in h's window. Nobody else sees
+// them: from the first on the window has an evaluation of its own, over the
+// inputs it goes on sharing. The state for them has rev as its InputRev, also
+// when they change nothing; of several in a row only the last may get one.
+func (h *handle) SetInput(rev uint32, values map[string]any) {
+	h.m.mu.Lock()
+	defer h.m.mu.Unlock()
+	was := h.ev
+	if was == nil {
+		return
+	}
+	first := h.own == nil
+	h.own = &own{rev: rev, input: values}
+	if !first {
+		was.own.Store(h.own)
+		was.in.poke(changedWindow)
+		return
+	}
+	e := was.in.newEvaluationLocked(h.own)
+	e.from = was
+	e.state.Store(was.state.Load())
+	h.leaveLocked()
+	h.holdLocked(e)
 }
 
 func (h *handle) Close() {
@@ -271,14 +324,14 @@ func (h *handle) Close() {
 	h.leaveLocked()
 }
 
-func (m *Manager) dropLocked(ev *evaluation) {
-	if m.evals[ev.key] == ev {
-		delete(m.evals, ev.key)
+func (m *Manager) dropLocked(in *inputs) {
+	if m.inputs[in.key] == in {
+		delete(m.inputs, in.key)
 	}
 }
 
-// newEvaluation resolves what req names, which the gate checked.
-func (m *Manager) newEvaluation(key string, req realtime.PanelRequest) (*evaluation, error) {
+// newInputs resolves what req names, which the gate checked.
+func (m *Manager) newInputs(key string, req realtime.PanelRequest) (*inputs, error) {
 	p, ok := m.cfg.Plugins.Plugin(req.Plugin)
 	id, _, _ := strings.Cut(req.TemplateID, "#")
 	var tmpl *ui.Template
@@ -292,7 +345,7 @@ func (m *Manager) newEvaluation(key string, req realtime.PanelRequest) (*evaluat
 	if err != nil {
 		return nil, realtime.Errorf(realtime.CodeInvalidArgument, "the params are not a JSON object")
 	}
-	return newEvaluation(m, key, req, p, tmpl, params), nil
+	return newInputs(m, key, req, p, tmpl, params), nil
 }
 
 // pluginLocked is the state of the plugin's load that req is for.
@@ -319,6 +372,24 @@ func (m *Manager) takeTurn(ctx context.Context, req realtime.PanelRequest) (done
 	}
 }
 
+// compute runs fn, which evaluates something of a template, in one of the turns
+// that all plugins share, for what is left of an evaluation's Deadline. false:
+// that was too short, or ctx has ended.
+func (m *Manager) compute(ctx context.Context, left *time.Duration, fn func(ctx context.Context)) bool {
+	select {
+	case m.turns <- struct{}{}:
+	case <-ctx.Done():
+		return false
+	}
+	defer func() { <-m.turns }()
+	start := time.Now()
+	ctx, cancel := context.WithTimeout(ctx, *left)
+	defer cancel()
+	fn(ctx)
+	*left -= time.Since(start)
+	return ctx.Err() == nil
+}
+
 // templateKey names the template of one load: a window may still show that of
 // the last one.
 func templateKey(req realtime.PanelRequest) string {
@@ -340,9 +411,9 @@ func (m *Manager) switchOff(req realtime.PanelRequest, file string) {
 	p, key := m.pluginLocked(req), templateKey(req)
 	_, known := p.off[key]
 	p.off[key] = why
-	for _, ev := range m.evals {
-		if ev.req.Plugin == req.Plugin && templateKey(ev.req) == key {
-			ev.poke(changedSwitch)
+	for _, in := range m.inputs {
+		if in.req.Plugin == req.Plugin && templateKey(in.req) == key {
+			in.poke(changedSwitch)
 		}
 	}
 	m.mu.Unlock()

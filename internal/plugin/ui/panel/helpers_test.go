@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -236,7 +237,7 @@ const manifestJSON = `{"schemaVersion": 1, "name": "test-plugin", "version": "1.
 	"permissions": {"resources": [
 		{"group": "", "version": "v1", "resource": "secrets", "verbs": ["get"]},
 		{"group": "apps", "version": "v1", "resource": "deployments", "verbs": ["get", "list", "watch"]}]},
-	"extensions": {"ui": ["ui/"], "enrichers": {"wasm": "plugin.wasm", "gvrs": ["core.v1.pods"]}, "data": [{"name": "stats"}]}}`
+	"extensions": {"ui": ["ui/"], "enrichers": {"wasm": "plugin.wasm", "gvrs": ["core.v1.pods"]}, "data": [{"name": "stats"}], "commands": [{"id": "stats", "label": "Stats"}]}}`
 
 // install gives the world a plugin with templates, by id: detail tabs of pods
 // unless the text says its slot.
@@ -254,7 +255,9 @@ func (w *world) install(name string, templates map[string]string) {
 		testza.AssertNoError(w.t, os.WriteFile(filepath.Join(dir, "ui", id+".yaml"), []byte(head+body), 0o600))
 	}
 	set := ui.Load(ui.Input{Dir: dir, Manifest: &m, OwnKey: plugin.PluginKey(m.Name)})
-	testza.AssertEqual(w.t, 0, set.Errors(), ui.Format(set.Problems))
+	if set.Errors() > 0 {
+		w.t.Fatal(ui.Format(set.Problems))
+	}
 	w.locked(func() {
 		w.plugins[name] = Plugin{Version: "1.2.3", UI: set, Allows: ui.ManifestPermissions(&m), Enriches: func(gvr string) bool { return gvr == "core.v1.pods" }}
 	})
@@ -357,6 +360,22 @@ func (w *world) evaluations(fn func()) int {
 	return int(w.m.evaluations.Load() - before)
 }
 
+// decodes says which version of what the panels read is decoded.
+func (w *world) decodes() string {
+	w.m.sources.mu.Lock()
+	defer w.m.sources.mu.Unlock()
+	var out []string
+	for key, src := range w.m.sources.held {
+		src.mu.Lock()
+		for uid, d := range src.decoded {
+			out = append(out, fmt.Sprintf("%s %s %p", key, uid, d.value))
+		}
+		src.mu.Unlock()
+	}
+	slices.Sort(out)
+	return strings.Join(out, "\n")
+}
+
 // held is every hold on the world and in the manager that is left.
 func (w *world) held() string {
 	synctest.Wait()
@@ -371,9 +390,12 @@ func (w *world) held() string {
 	for ref, s := range w.outputSubs {
 		add("output watches of "+ref.UID, s.count())
 	}
-	for ref, o := range w.objects {
+	w.mu.Lock()
+	refs := slices.SortedFunc(maps.Keys(w.objects), func(a, b realtime.ObjectRef) int { return strings.Compare(a.Name, b.Name) })
+	w.mu.Unlock()
+	for _, ref := range refs {
 		w.mu.Lock()
-		holds := o.holds
+		o, holds := w.objects[ref], w.objects[ref].holds
 		w.mu.Unlock()
 		add("holds of "+ref.Name, holds)
 		add("subscriptions of "+ref.Name, o.count())
@@ -384,7 +406,8 @@ func (w *world) held() string {
 	add("sources", len(w.m.sources.held))
 	w.m.sources.mu.Unlock()
 	w.m.mu.Lock()
-	add("evaluations", len(w.m.evals))
+	add("panels", len(w.m.inputs))
+	add("evaluations", w.m.panels)
 	w.m.mu.Unlock()
 	return strings.Join(out, ", ")
 }

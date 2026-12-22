@@ -481,7 +481,8 @@ panel inputs:  object cells │ views (count, facets, sums) │ lookups (object 
 - **Coalescing.** A panel re-evaluates at most every 50 ms. The first
   change after a quiet period evaluates at once.
 - **Sharing.** Panels with the same (plugin, template, context, target,
-  params, input) share one evaluation across windows and serve clients.
+  params) share their inputs across windows and serve clients, and one
+  evaluation of them unless a window adds input of its own (14.2.4).
   Data function results are shared by key (section 6.1).
 - **Time.** Relative times (`time`, `duration` with `since` or `until`) and
   time-range progress are drawn by the renderer from its own clock, so they
@@ -570,7 +571,8 @@ over 3.6), `internal/realtime/panels.go`, `internal/realtime/session/panels.go`,
   of an evaluation: plugin and its load, slot, template, context, target,
   params, renderer caps, namespaces and locale. Visibility is not part of
   it: a panel is hidden while every window showing it hides it. A test walks
-  the request's fields, so a new one must be decided on.
+  the request's fields, so a new one must be decided on. While every window
+  hides a panel it is not evaluated at all; it is as soon as one shows it.
 - **Status** is `LOADING`, `LIVE`, `STALE` or `ERROR` and covers what
   recovers by itself. What can never be served as asked is a `SubError`
   (kind `PANEL`), after which the server holds nothing: unknown context,
@@ -2905,7 +2907,8 @@ roughly in proportion is [inferred].
 | Cost of a paged `rows` expression | 1,000,000 | same |
 | Work of one cell expression (the data its calls handle, 3.12) | 1,048,576 units, about 1 ms | The value is in its error state |
 | Work of one panel expression | 33,554,432 units, about 30 ms | same |
-| Cost of one whole panel evaluation | 2,000,000, with 40 units of work counting as one of cost, and 20 ms of wall time | The panel shows "This view is too expensive to draw", naming the plugin. After 3 such evaluations in a row the template is switched off until the plugin is reloaded, and the plugin page shows why |
+| Cost of one whole panel evaluation, the arguments of its data sources and views included | 2,000,000, with 40 units of work counting as one of cost | The panel shows "This view is too expensive to draw", naming the plugin. After 3 such evaluations in a row the template is switched off until the plugin is reloaded, and the plugin page shows why |
+| Time of one whole panel evaluation | 20 ms of wall time | It says nothing about the template, as a busy machine does it too, so it is never switched off for it. The panel is `STALE` or `LOADING` and tried again after 1 s, then after twice as long each time, up to a minute, whatever changes; after 3 in a row it says that it is slow |
 | Expression length | 4,096 characters | Load error |
 | Expressions per template (after fragments) | 1,000 | Load error |
 | Parser recursion | 32 (`cel.ParserRecursionLimit`) | Load error |
@@ -4625,36 +4628,67 @@ Code: `internal/plugin/ui/panel` (its package comment has the shape),
 over a synthetic cluster, a Session and a client in process at once:
 `TestPanelEndToEnd`.
 
-- **One goroutine per evaluation**, which owns its inputs. A source only says
-  that something of its kind changed; the goroutine reads that input again and
-  evaluates if what the template can see of it differs: the fields of `host` it
-  reads (`Deps.Host`), the object's bytes (not its cells), its plugin output,
-  the sources and view sizes it reads, the answers discovery gave it. Read-only
-  mode concerns every template. A model equal to the last one is no new state.
-- **Sharing** is by `ShareKey`; below that, an object or list that several
-  evaluations read is watched and decoded once.
+- **Inputs and evaluations are two things** (`inputs.go`, `evaluation.go`).
+  Windows with equal requests (`ShareKey`) share the inputs: the object, its
+  plugin output, data sources, view sizes, `host`, and one goroutine that owns
+  them. A source only says that something of its kind changed; the goroutine
+  reads that input again and evaluates if what the template can see of it
+  differs: the fields of `host` it reads (`Deps.Host`), the object's bytes (not
+  its cells), its plugin output, the sources and view sizes it reads, the
+  answers discovery gave it. Read-only mode concerns every template. Below that,
+  an object or list that several panels read is watched and decoded once.
+- **Evaluations.** Windows that add nothing to the inputs share one too, with
+  its state. A window that adds something of its own (`handle.SetInput`, the
+  values of its form with their revision) gets an evaluation of its own over
+  the same inputs, on the same goroutine, for as long as it is open. It goes on
+  from the one it had: model, strikes, how long a late one waits. A keystroke
+  costs one evaluation of the template, and nothing else: the arguments of the
+  sources are evaluated once per change of the inputs, for all windows, and
+  nothing is opened or closed. A model equal to the last one is no new state,
+  unless it answers another input: `PanelState.InputRev` names the input a state
+  is for, so every input gets one, or a later one's. An evaluation that was late
+  answers nothing until it was made.
+  - *What T27 adds:* the message and the fields that 3.11 reserves, a method of
+    `realtime.Panel` for `SetInput` with the bounds of the gate, `InputRev` in
+    the Session's `PanelState` and the model's `inputRev`, and `validate`.
+  - *What T14 adds:* the window, sort and search of each paged table in `own`,
+    bound as `Bindings.Tables` in `evaluate`. Scrolling need not evaluate: the
+    evaluation keeps the list it evaluated and counts it in `shownState.size`,
+    and `step` cuts another window of it when only that changed.
+- **Hidden panels are not evaluated.** While every window hides a panel its
+  goroutine only notes what changed, and reads nothing. It evaluates when a
+  window shows it, or when an action asks for the inputs (`Now`). A panel that
+  was never shown is `LOADING`.
 - **No calls to a cluster.** Objects come from the object watch, `lookupAll` and
   sizes from Views without columns, so an outage, a refusal and a recovery are
   those of the engine. There was nothing to pass through `AppService.Serve`.
 - **States.** No object, no permission, an unserved kind or a cluster that is
   down before the object was read are `ERROR` with the reason, and recover by
-  themselves. The last model stays, but not after a refusal, and not for another
-  object of the name. With a model and a lost cluster or an expired login it is
+  themselves. The last model stays, but not after a refusal, and never for
+  another object of the name: a result is dropped with the object it was drawn
+  from. With a model and a lost cluster or an expired login it is
   `STALE`. A template whose `when` is false is `LIVE` without a model.
 - **Turns.** A plugin evaluates one panel at a time, and all plugins together
-  on at most half of the processors. So a slow template holds up only its own
-  plugin, and never the lists.
-- **Too expensive.** Three in a row of one panel switch the template off for
-  every window until the plugin's next load; the panel and the plugin's page say
-  so, and nothing of it stays open. An evaluation past its 20 ms that has cost
-  less than 5% of the budget was held up by a busy machine: it is tried again
-  after 1 s and is no strike.
-- **At most 1,000 evaluations** in all; the limits per window are the Session's.
+  compute on at most half of the processors. So a slow template holds up only
+  its own plugin, and never the lists. What a panel reads is decoded in the
+  plugin's turn alone: 500 large objects take seconds.
+- **Nobody waits for the plugin service** with the manager's lock: `Open`
+  resolves the plugin first, `Update` takes it from the panel the window has,
+  and `Registry.Register` parses a plugin's expressions before it locks.
+- **Too expensive** is a matter of cost (5.6), never of time. Three in a row of
+  one evaluation switch the template of that load off for every window; the
+  panel and the plugin's page say so, and nothing of it stays open. One that was
+  only late is tried again less and less often, which bounds a template that is
+  always late to 20 ms a minute. An action has the newest inputs all the same.
+- **At most 1,000 evaluations** in all, asked when a panel is opened. A window
+  that has its panel keeps it, whatever it contributes. The limits per window
+  are the Session's.
 - **In process** (`panel.Local`): see `NATIVE_PORT_PLAN.md`, 3.1. It takes no
   limits of its own.
 - **RunAction** asks the manager itself (`services.ActionPanels`, 4.10.5):
   states are known while shown and 30 s after, at most 10,000 and about 64 MiB
-  of replaced ones. Of a Secret's panel that reads plugin output only the newest
+  of replaced ones, counted with params, settings and namespaces; a closed
+  panel keeps no model. Of a Secret's panel that reads plugin output only the newest
   is, while it is open. `Now()` includes changes the panel has not drawn yet.
 
 Beyond the evaluator's part of the plan: `ui.Views` and `Result.Tables` name
