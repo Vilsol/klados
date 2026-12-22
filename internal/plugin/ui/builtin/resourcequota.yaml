@@ -17,17 +17,15 @@ blocks:
   - when: size(let.hard) == 0
     text: No usage reported yet
   - when: size(let.hard) > 0
-    section:
+    table:
       title: Usage
-      blocks:
-        - table:
-            rows: "let.hard.transformList(k, v, {'name': k, 'hard': v, 'used': let.used[?k].orValue('0')})"
-            columns:
-              - {label: Resource, value: {text: row.name, mono: true, maxLines: 0}}
-              - {label: Used, value: {text: row.used, mono: true}, sortBy: "cores(row.used)"}
-              - {label: Hard, value: {text: row.hard, mono: true}, sortBy: "cores(row.hard)"}
-              - label: Usage
-                width: m
-                value:
-                  meter: {value: row.used, max: row.hard}
-                  label: "${cores(row.hard) > 0.0 ? string(percent(row.used, row.hard)) + '%' : '—'}"
+      rows: "let.hard.transformList(k, v, {'name': k, 'hard': v, 'used': let.used[?k].orValue('0')})"
+      columns:
+        - {label: Resource, value: {text: row.name, mono: true, maxLines: 0}}
+        - {label: Used, value: {text: row.used, mono: true}, sortBy: cores(row.used)}
+        - {label: Hard, value: {text: row.hard, mono: true}, sortBy: cores(row.hard)}
+        - label: Usage
+          value:
+            meter: {value: row.used, max: row.hard}
+            tone: ok
+            label: "${cores(row.hard) > 0.0 ? string(percent(row.used, row.hard)) + '%' : '—'}"
