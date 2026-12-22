@@ -5,6 +5,7 @@ package inproc
 import (
 	"context"
 	"errors"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -45,6 +46,8 @@ type Backend struct {
 	objects     realtime.Objects
 	session     *session.Session
 	settings    *config.Config
+	bulk        *services.Bulk
+	writes      bool
 	saved       backend.Saved
 	connections *connections
 	saves       saves
@@ -57,19 +60,31 @@ var _ backend.Backend = (*Backend)(nil)
 func New(svc *boot.Services, post backend.Post) *Backend {
 	b := &Backend{
 		post: post, app: svc.App, resource: svc.Resource, hub: svc.Hub, rt: svc.Realtime, session: svc.Session, settings: svc.Settings,
+		bulk: services.NewBulkForApp(svc.App), writes: svc.AllowsWrites,
 		views: svc.Realtime.Views, objects: svc.Realtime.Objects,
 		saves: saves{wake: newPoker()},
 	}
 	b.ctx, b.cancel = context.WithCancel(svc.App.Ctx())
 	b.saved = backend.Saved{Namespaces: map[cluster.ContextID][]string{}, Kinds: map[cluster.ContextID]string{}}
+	var columns map[string]map[string]*config.GVRColumnPrefs
+	var compact map[string]bool
 	b.session.Read(func(s *session.Session) {
 		b.saved.Active = cluster.ContextID(s.LastActiveContext)
+		columns, compact = maps.Clone(s.Columns), maps.Clone(s.CompactRows)
 		for _, t := range s.OpenTabs {
 			b.saved.Kinds[cluster.ContextID(t.ClusterContext)] = t.GVR
 		}
 	})
 	for id, namespaces := range b.session.NamespaceSelections() {
 		b.saved.Namespaces[cluster.ContextID(id)] = namespaces
+	}
+	for id, kinds := range columns {
+		for gvr, prefs := range kinds {
+			setColumns(b.settings, id, gvr, prefs)
+		}
+	}
+	for id, on := range compact {
+		setCompactRows(b.settings, id, on)
 	}
 	b.connections = newConnections(b, svc.Cluster)
 	b.spawn(b.connections.run)
@@ -396,6 +411,76 @@ func (b *Backend) SaveKind(id cluster.ContextID, gvr string) {
 			s.OpenTabs = append(slices.DeleteFunc(s.OpenTabs, func(t session.TabState) bool { return t.ClusterContext == key }),
 				session.TabState{ClusterContext: key, GVR: gvr})
 		})
+	})
+}
+
+// SaveColumns changes the settings of this process, which are not written
+// (config.LoadDetached), and keeps the change in the session.
+func (b *Backend) SaveColumns(id cluster.ContextID, gvr string, prefs *config.GVRColumnPrefs) {
+	setColumns(b.settings, string(id), gvr, prefs)
+	b.saves.add(func() {
+		key, ok := b.app.StateContextID(string(id))
+		if !ok {
+			return
+		}
+		b.session.Update(func(s *session.Session) {
+			if s.Columns == nil {
+				s.Columns = map[string]map[string]*config.GVRColumnPrefs{}
+			}
+			if s.Columns[key] == nil {
+				s.Columns[key] = map[string]*config.GVRColumnPrefs{}
+			}
+			s.Columns[key][gvr] = prefs
+		})
+	})
+}
+
+func (b *Backend) SaveCompactRows(id cluster.ContextID, compact bool) {
+	key := ""
+	b.settings.Read(func(c *config.Config) {
+		if p := c.Clusters[string(id)]; p != nil && p.CompactRows != nil {
+			key = string(id)
+		}
+	})
+	setCompactRows(b.settings, key, compact)
+	b.saves.add(func() {
+		b.session.Update(func(s *session.Session) {
+			if s.CompactRows == nil {
+				s.CompactRows = map[string]bool{}
+			}
+			s.CompactRows[key] = compact
+		})
+	})
+}
+
+func setColumns(settings *config.Config, id, gvr string, prefs *config.GVRColumnPrefs) {
+	change(settings, id, func(p *config.ClusterPrefs) {
+		if p.ColumnPrefs == nil {
+			p.ColumnPrefs = map[string]*config.GVRColumnPrefs{}
+		}
+		p.ColumnPrefs[gvr] = prefs
+	})
+}
+
+func setCompactRows(settings *config.Config, id string, compact bool) {
+	if id == "" {
+		_ = settings.Update(func(c *config.Config) { c.CompactRows = compact })
+		return
+	}
+	change(settings, id, func(p *config.ClusterPrefs) { p.CompactRows = &compact })
+}
+
+// change changes the settings of one context. That cannot fail: they are not
+// written.
+func change(settings *config.Config, id string, fn func(*config.ClusterPrefs)) {
+	_ = settings.Update(func(c *config.Config) {
+		if c.Clusters == nil {
+			c.Clusters = map[string]*config.ClusterPrefs{}
+		}
+		if c.Clusters[id] == nil {
+			c.Clusters[id] = &config.ClusterPrefs{}
+		}
+		fn(c.Clusters[id])
 	})
 }
 

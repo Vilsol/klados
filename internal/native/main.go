@@ -1,5 +1,5 @@
 // Command klados-native is the native desktop client of klados, a preview:
-// read-only, and made to run beside the desktop app (internal/ui/boot says
+// read-only unless started with --allow-writes, and made to run beside the desktop app (internal/ui/boot says
 // what they share). docs/NATIVE_PORT_PLAN.md is the plan.
 package main
 
@@ -22,19 +22,20 @@ import (
 func main() {
 	fake := flag.String("fake-cluster", "", fakecluster.Usage)
 	state := flag.String("fake-cluster-state", "", fakecluster.StateUsage)
+	writes := flag.Bool("allow-writes", false, "let changes through to clusters that are not read-only in the settings; without it the client changes nothing")
 	flag.Parse()
 	// As in klados' own main.
 	deadlock.Opts.Disable = os.Getenv("KLADOS_DEADLOCK_DETECT") != "1"
-	if err := run(*fake, *state); err != nil {
+	if err := run(*fake, *state, *writes); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run(fake, state string) error {
+func run(fake, state string, writes bool) error {
 	ctx, stop := signal.NotifyContext(logging.Setup(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	title := app.Title
+	title := app.Title(writes)
 	if fake != "" {
 		// Before boot.Start: it moves the config and state directories.
 		stopFake, err := fakecluster.Start(ctx, fake, state)
@@ -45,7 +46,7 @@ func run(fake, state string) error {
 		title += " - FAKE CLUSTER (synthetic objects)"
 	}
 	// Not ctx: a signal closes the window, and only then do the services stop.
-	svc, err := boot.Start(context.WithoutCancel(ctx))
+	svc, err := boot.Start(context.WithoutCancel(ctx), boot.Options{AllowWrites: writes})
 	if err != nil {
 		return err
 	}

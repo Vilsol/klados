@@ -1,0 +1,123 @@
+// The rules of list columns that both clients have: testdata/list-columns,
+// which internal/ui/list runs too.
+
+import {readFileSync} from "node:fs";
+import {resolve} from "node:path";
+import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+import type {GVRColumnPrefs} from "$api/github.com/Vilsol/klados/internal/config/models.js";
+
+const saves: (GVRColumnPrefs | "reset")[] = [];
+let stored: GVRColumnPrefs | null = null;
+
+vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () => ({
+  GetColumnPrefs: () => Promise.resolve(stored),
+  GetCompactRows: () => Promise.resolve(false),
+  SetColumnPrefs: (_gvr: string, prefs: GVRColumnPrefs) => saves.push(JSON.parse(JSON.stringify(prefs))),
+  DeleteColumnPrefs: () => saves.push("reset"),
+  SetCompactRows: () => Promise.resolve(),
+}));
+
+import {slotRegistry} from "../../plugins/slots.svelte.js";
+import {type ColumnDef, descriptorRegistry} from "../../registry/index";
+import {ViewColumns} from "../view-columns.svelte";
+
+interface Case {
+  name: string;
+  columns?: {id: string; type: string; hidden?: boolean}[];
+  plugins?: {id: string; label: string; width?: number}[];
+  prefs?: GVRColumnPrefs | null;
+  do?: [string, string, (string | number)?][];
+  want: {
+    shown: string[];
+    pinned: string[];
+    hidden: string[];
+    widths?: Record<string, number>;
+    sort: [string, string] | null;
+    saved: boolean | "reset";
+  };
+}
+
+const {pods, cases} = JSON.parse(readFileSync(resolve("../testdata/list-columns/cases.json"), "utf8")) as {
+  pods: NonNullable<Case["columns"]>;
+  cases: Case[];
+};
+
+function step(c: ViewColumns, [what, id, arg]: [string, string, (string | number)?]): void {
+  switch (what) {
+    case "show":
+    case "hide":
+      c.setVisible(id, what === "show");
+      break;
+    case "pin":
+    case "unpin":
+      c.setPinned(id, what === "pin");
+      break;
+    case "move": {
+      // As ViewTable hands over the order after a drag.
+      const ids = c.visible.map((v) => v.id).filter((v) => v !== id && !c.isPinned(v));
+      ids.splice(arg as number, 0, id);
+      c.reorder(ids);
+      break;
+    }
+    case "width":
+      c.resize(id, arg as number);
+      vi.runAllTimers();
+      break;
+    case "sort":
+      c.setSort(id, arg === "desc");
+      break;
+    case "reset":
+      c.reset();
+      break;
+    default:
+      throw new Error(`no step is called ${what}`);
+  }
+}
+
+function state(c: ViewColumns, widths: Record<string, number> = {}) {
+  return {
+    shown: c.visible.map((v) => v.id),
+    pinned: c.pinnedIds(),
+    hidden: c.all.filter((e) => !e.visible).map((e) => e.col.id),
+    widths: Object.fromEntries(Object.keys(widths).map((id) => [id, c.byId(id)?.width])),
+    sort: c.sort ? [c.sort.columnId, c.sort.descending ? "desc" : "asc"] : null,
+  };
+}
+
+describe("list columns, the cases both clients have", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    saves.length = 0;
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it.each(cases)("$name", async (c) => {
+    const defs = (c.columns ?? pods).map((d) => ({name: d.id, renderType: d.type, hidden: d.hidden}) as ColumnDef);
+    vi.spyOn(descriptorRegistry, "get").mockReturnValue({columns: defs} as ReturnType<typeof descriptorRegistry.get>);
+    vi.spyOn(slotRegistry, "getListColumns").mockReturnValue(
+      (c.plugins ?? []).map((p) => ({columnId: p.id, label: p.label, width: p.width})) as ReturnType<typeof slotRegistry.getListColumns>,
+    );
+    const {saved, ...want} = {widths: {}, ...c.want};
+
+    stored = c.prefs ?? null;
+    const columns = new ViewColumns();
+    await columns.load("core.v1.pods");
+    for (const s of c.do ?? []) {
+      step(columns, s);
+    }
+    expect(state(columns, want.widths)).toEqual(want);
+
+    const last = saves.at(-1);
+    if (typeof saved !== "boolean" || !saved) {
+      expect(last ?? false).toBe(saved);
+      return;
+    }
+    stored = last as GVRColumnPrefs;
+    const again = new ViewColumns();
+    await again.load("core.v1.pods");
+    expect(state(again, want.widths)).toEqual(want);
+  });
+});

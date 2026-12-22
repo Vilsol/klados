@@ -44,7 +44,7 @@ func startEngine(t testing.TB, spec string) *engine {
 	kubeconfig := filepath.Join(t.TempDir(), "config")
 	testza.AssertNoError(t, synthetic.WriteKubeconfig(kubeconfig, "fake", srv.URL))
 	t.Setenv("KUBECONFIG", kubeconfig)
-	e.svc, err = boot.Start(ctx)
+	e.svc, err = boot.Start(ctx, boot.Options{})
 	testza.AssertNoError(t, err)
 	t.Cleanup(func() {
 		e.svc.Close()
@@ -89,7 +89,7 @@ func newRig(t testing.TB, width, height int, opt core.Options) *rig {
 func openList(t testing.TB, e *engine, gvr string, width, height int) *rig {
 	d, ok := e.svc.Resource.Registry().Get(gvr)
 	testza.AssertTrue(t, ok, gvr)
-	cols, sort := core.Columns(d, nil)
+	columns := core.Columns(d, nil)
 	var r *rig
 	end := func() {}
 	open := func(s realtime.Sort, f realtime.Filter) {
@@ -110,8 +110,8 @@ func openList(t testing.TB, e *engine, gvr string, width, height int) *rig {
 		end()
 		end = func() { cancel(); release() }
 	}
-	r = newRig(t, width, height, core.Options{Columns: cols, Sort: sort, Query: open})
-	open(sort, realtime.Filter{})
+	r = newRig(t, width, height, core.Options{Layout: columns, Query: open})
+	open(columns.Sort, realtime.Filter{})
 	t.Cleanup(func() { end() })
 	return r
 }
@@ -119,7 +119,11 @@ func openList(t testing.TB, e *engine, gvr string, width, height int) *rig {
 // until draws frames until done.
 func (r *rig) until(what string, done func() bool) {
 	r.Helper()
-	late := time.Now().Add(patience)
+	wait := patience
+	if _, bench := r.TB.(*testing.B); bench {
+		wait *= 8 // 100,000 pods on a machine that does other things too
+	}
+	late := time.Now().Add(wait)
 	for r.w.FrameFn(); !done(); r.w.FrameFn() {
 		if time.Now().After(late) {
 			r.Fatalf("waited in vain for %s; body %d, %d rows, %+v", what, r.l.T.Body(), r.l.T.Total(), r.l.T.Status())

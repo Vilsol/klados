@@ -322,8 +322,9 @@ func TestBulk_InvalidRequests(t *testing.T) {
 		"no name":          {services.BulkDelete, services.BulkRequest{Context: "c", GVR: "core.v1.pods", Targets: []services.BulkTarget{{UID: "u1", Namespace: "ns"}}}},
 		"no gvr":           {services.BulkDelete, services.BulkRequest{Context: "c", Targets: ok}},
 		"bad gvr":          {services.BulkDelete, services.BulkRequest{Context: "c", GVR: "pods", Targets: ok}},
-		"unknown op":       {"restart", services.BulkRequest{Context: "c", GVR: "core.v1.pods", Targets: ok}},
+		"unknown op":       {"evict", services.BulkRequest{Context: "c", GVR: "core.v1.pods", Targets: ok}},
 		"empty label":      {services.BulkLabel, services.BulkRequest{Context: "c", GVR: "core.v1.pods", Targets: ok}},
+		"propagation":      {services.BulkDelete, services.BulkRequest{Context: "c", GVR: "core.v1.pods", Targets: ok, Propagation: "Everything"}},
 		"scale no count":   {services.BulkScale, services.BulkRequest{Context: "c", GVR: "apps.v1.deployments", Targets: ok}},
 		"scale below zero": {services.BulkScale, services.BulkRequest{Context: "c", GVR: "apps.v1.deployments", Targets: ok, Replicas: new(int64(-1))}},
 	} {
@@ -332,4 +333,60 @@ func TestBulk_InvalidRequests(t *testing.T) {
 		testza.AssertTrue(t, errors.Is(err, services.ErrBulkInvalid), name)
 		testza.AssertLen(t, s.Actions(), 0, name)
 	}
+}
+
+func TestBulk_DeletePropagation(t *testing.T) {
+	for asked, sent := range map[metav1.DeletionPropagation]metav1.DeletionPropagation{
+		"":                                 metav1.DeletePropagationBackground,
+		metav1.DeletePropagationOrphan:     metav1.DeletePropagationOrphan,
+		metav1.DeletePropagationForeground: metav1.DeletePropagationForeground,
+	} {
+		s, targets := replacedPods()
+		_, err := newBulk(s, false).Run(context.Background(), services.BulkDelete, services.BulkRequest{Context: "c", GVR: "core.v1.pods", Targets: targets[:1], Propagation: asked})
+		testza.AssertNoError(t, err)
+		testza.AssertEqual(t, sent, *s.Actions()[0].(clienttesting.DeleteActionImpl).DeleteOptions.PropagationPolicy)
+	}
+}
+
+func TestBulk_RestartIsARolloutRestartOfThatObject(t *testing.T) {
+	s := newAPIServer(bulkObj("apps/v1", "Deployment", "ns", "d1", "u1", nil), bulkObj("apps/v1", "Deployment", "ns", "d2", "new", nil))
+	results, err := newBulk(s, false).Run(context.Background(), services.BulkRestart, services.BulkRequest{Context: "c", GVR: "apps.v1.deployments", Targets: []services.BulkTarget{
+		{UID: "u1", Namespace: "ns", Name: "d1"}, {UID: "old", Namespace: "ns", Name: "d2"},
+	}})
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, []string{services.BulkOK, services.BulkReplaced}, statuses(results))
+	testza.AssertContains(t, s.patch("d1"), `"template":{"metadata":{"annotations":{"kubectl.kubernetes.io/restartedAt":"`)
+}
+
+// The caller leaves while one is being deleted: that one is reported as it
+// ended, and no other is begun.
+func TestBulk_StoppedMidRunTellsWhatBecameOfEach(t *testing.T) {
+	s := newAPIServer()
+	ctx, stop := context.WithCancel(context.Background())
+	var deletes atomic.Int32
+	s.PrependReactor("delete", "*", func(clienttesting.Action) (bool, runtime.Object, error) {
+		deletes.Add(1)
+		stop()
+		return true, nil, nil
+	})
+	targets := make([]services.BulkTarget, 100)
+	for i := range targets {
+		targets[i] = services.BulkTarget{UID: fmt.Sprintf("u%d", i), Namespace: "ns", Name: fmt.Sprintf("p%d", i)}
+	}
+	var told atomic.Int32
+	results, err := newBulk(s, false).Run(ctx, services.BulkDelete, services.BulkRequest{
+		Context: "c", GVR: "core.v1.pods", Targets: targets, Each: func(services.BulkResult) { told.Add(1) },
+	})
+	testza.AssertNoError(t, err)
+	done := 0
+	for _, r := range results {
+		if r.Status == services.BulkOK {
+			done++
+		} else {
+			testza.AssertTrue(t, errors.Is(r.Err, context.Canceled), r)
+		}
+	}
+	testza.AssertTrue(t, done >= 1 && done <= 16, done)
+	testza.AssertEqual(t, int32(done), deletes.Load())
+	testza.AssertEqual(t, int32(done), told.Load(), "each that was begun is told of as it ends")
 }

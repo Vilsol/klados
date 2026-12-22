@@ -46,6 +46,7 @@ func (a *App) commandList() []command {
 		{title: "Find a kind, a cluster or a command", keys: "Ctrl+K", key: ctrl(gui.KeyK), anywhere: true, do: a.togglePalette},
 		{title: "Switch cluster", keys: "Alt+C", key: alt(gui.KeyC), do: a.openSwitcher},
 		{title: "Choose namespaces", keys: "Alt+N", key: alt(gui.KeyN), when: inCluster, do: a.openNamespaces},
+		{title: "Choose columns", keys: "Alt+O", key: alt(gui.KeyO), when: a.listShown, do: a.openColumns},
 		{title: "Show the list of clusters", keys: "Alt+Home", key: alt(gui.KeyHome), do: func(*gui.Window) { a.sh.Go(shell.Place{}) }},
 		{title: "Go back", keys: "Alt+Left", key: alt(gui.KeyLeft), when: func() bool { return a.sh.CanGoBack() }, do: func(*gui.Window) { a.sh.Back() }},
 		{title: "Go forward", keys: "Alt+Right", key: alt(gui.KeyRight), when: func() bool { return a.sh.CanGoForward() }, do: func(*gui.Window) { a.sh.Forward() }},
@@ -94,6 +95,14 @@ func (a *App) offered(w *gui.Window) []shell.Command {
 		}
 		if c.Up {
 			add("Disconnect "+kc.DisplayName, "", func(*gui.Window) { a.sh.Store.Disconnect(kc.ID) })
+		}
+	}
+	if a.listShown() {
+		add("Reset the columns", "", func(*gui.Window) { a.sh.List().Table.ResetColumns() })
+		if a.sh.Compact() {
+			add("Use higher rows", "", func(*gui.Window) { a.sh.SetCompact(false) })
+		} else {
+			add("Use compact rows", "", func(*gui.Window) { a.sh.SetCompact(true) })
 		}
 	}
 	for _, c := range a.commandList()[1:] {

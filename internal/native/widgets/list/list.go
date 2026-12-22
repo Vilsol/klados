@@ -1,7 +1,7 @@
 // Package list draws an internal/ui/list Table with go-gui: a filter box and
 // what there is to say about the rows, the header and the rows.
 //
-//	table := core.New(core.Options{Columns: …, Sort: …, RowHeight: list.RowHeight, Query: …})
+//	table := core.New(core.Options{Layout: core.Columns(…), RowHeight: list.RowHeight, Query: …})
 //	l := list.New(table, list.Options{ID: "pods", Label: "Pods", OnOpen: …})
 //	table.SetSource(source)
 //	…
@@ -50,6 +50,9 @@ type Options struct {
 	// OnSelect runs when the user selected an object, OnOpen when they want to
 	// see it: a click does both, the arrows only select, Enter opens.
 	OnSelect, OnOpen func(*gui.Window, realtime.ObjectKey)
+	// OnColumns has the user choose the columns (T.Layout, T.ShowColumn); nil
+	// is no button for it.
+	OnColumns func(*gui.Window)
 }
 
 // List is the widget. It belongs to the UI goroutine.
@@ -85,6 +88,16 @@ type List struct {
 	pressed  time.Time
 	pressCol int
 
+	titlePrefix  string // of the IDs of the titles
+	titled       []title
+	titledCols   []core.Column // those titled is of
+	titledSort   realtime.Sort
+	focusedCol   string // whose title has the keyboard, "" for none
+	lastCol      string // whose had it last
+	menuCol      string // whose menu it is
+	moving       *moving
+	headX, headY float32 // of the header in the window
+
 	timer  *time.Timer
 	timeAt time.Time
 	closed bool
@@ -95,7 +108,7 @@ type List struct {
 
 // New is the widget for t.
 func New(t *core.Table, opt Options) *List {
-	l := &List{T: t, opt: opt, drag: -1, headOver: -1, pressCol: -1}
+	l := &List{T: t, opt: opt, drag: -1, headOver: -1, pressCol: -1, titlePrefix: opt.ID + ":col:"}
 	l.vbar = look.Bar{
 		ID: l.id("vbar"),
 		Range: func() (size, content, pos float64) {
@@ -115,7 +128,6 @@ func New(t *core.Table, opt Options) *List {
 		},
 		Scroll: func(w *gui.Window, pos float64) {
 			t.ScrollLeft(float32(pos) - t.Left())
-			l.version++
 			l.again(w)
 		},
 		Wheel: l.onWheel,
@@ -237,6 +249,8 @@ func (l *List) View(w *gui.Window) gui.View {
 		l.focused = f
 		l.version++
 	}
+	l.noteFocus(w)
+	l.carry(w)
 	if l.T.Frame(l.width, l.height) {
 		w.QueueCommand(func(w *gui.Window) { w.InvalidateLayout() })
 	}
@@ -247,7 +261,7 @@ func (l *List) View(w *gui.Window) gui.View {
 		Padding:    gui.PaddingNone,
 		Spacing:    gui.NoSpacing,
 		SizeBorder: gui.NoBorder,
-		Content:    []gui.View{l.toolbar(), l.grid()},
+		Content:    []gui.View{l.toolbar(), l.grid(w)},
 	})
 }
 
@@ -272,7 +286,7 @@ func (l *List) toolbar() gui.View {
 		Text:             t.Filter(),
 		Placeholder:      "Filter: name, ns:…, label:…   ( / )",
 		A11YCfg:          gui.A11YCfg{A11YLabel: "Filter " + l.opt.Label},
-		Width:            max(min(380, l.width-230), 140), // room for the count and the status
+		Width:            max(min(380, l.width-320), 140), // room for the count, the status and the button
 		Colors:           gui.ColorSet{Base: l.c.Bg, Border: l.c.Border},
 		OnTextChanged:    l.onFilter,
 		PlaceholderStyle: placeholder,
@@ -304,6 +318,9 @@ func (l *List) toolbar() gui.View {
 	}
 	if t.Provisional() {
 		content = append(content, l.text("in load order", l.small, l.c.Muted))
+	}
+	if l.opt.OnColumns != nil {
+		content = append(content, look.Gap(), l.columnsButton(l.c))
 	}
 	return gui.Row(gui.ContainerCfg{
 		Sizing:     gui.FillFit,
@@ -344,7 +361,7 @@ func (l *List) onFilterKey(ctx gui.EventCtx) {
 	}
 }
 
-func (l *List) grid() gui.View {
+func (l *List) grid(w *gui.Window) gui.View {
 	pinned := l.T.PinnedWidth()
 	ver := l.T.Version()<<20 ^ l.version
 	version := func() uint64 { return ver }
@@ -373,9 +390,10 @@ func (l *List) grid() gui.View {
 		Height:      headerHeight,
 		AmendLayout: l.placeTitles,
 		Content: []gui.View{
+			l.menu(w),
 			l.titles(),
 			halves("head", canvas(gui.DrawCanvasCfg{ID: "corner", Sizing: gui.FixedFill, Width: look.BarWidth, OnDraw: l.drawCorner}),
-				gui.DrawCanvasCfg{OnClick: l.onHeadPress, OnMouseMove: l.onHeadMove, OnMouseLeave: l.onHeadLeave}, l.drawHead),
+				gui.DrawCanvasCfg{OnClick: l.onHeadPress, OnMouseMove: l.onHeadMove, OnMouseLeave: l.onHeadLeave, OnMouseScroll: l.onWheel}, l.drawHead),
 		},
 	})
 	body := stack(gui.ContainerCfg{
@@ -416,28 +434,6 @@ func (l *List) grid() gui.View {
 		},
 		Content: content,
 	})
-}
-
-// titles are the shapes behind the header; placeTitles puts them in place.
-func (l *List) titles() gui.View {
-	sort := l.T.Sort()
-	out := make([]gui.View, len(l.T.Columns()))
-	for i, c := range l.T.Columns() {
-		order := "not sorted"
-		if c.ID == sort.ColumnID {
-			order = "sorted upwards"
-			if sort.Descending {
-				order = "sorted downwards"
-			}
-		}
-		out[i] = gui.Row(gui.ContainerCfg{
-			ID: l.id("col:" + c.ID), Sizing: gui.FixedFixed, Width: 1, Height: 1, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder,
-			A11YRole: gui.AccessRoleButton,
-			A11YCfg:  gui.A11YCfg{A11YLabel: c.Title, A11YDescription: order},
-			OnClick:  func(ctx gui.EventCtx) { l.sort(c.ID, ctx) },
-		})
-	}
-	return bare(out)
 }
 
 // rows are the shapes behind the rows; placeRows puts them in place.
@@ -539,22 +535,14 @@ func (l *List) placeRows(ctx gui.EventCtx) {
 
 func (l *List) placeTitles(ctx gui.EventCtx) {
 	stack := ctx.Layout
-	if len(stack.Children) == 0 {
+	if len(stack.Children) < 2 {
 		return
 	}
-	titles := stack.Children[0].Children
-	pinned, spans := l.T.PinnedWidth(), l.T.Spans()
-	for i, c := range l.T.Columns() {
-		if i >= len(titles) || i >= len(spans) {
-			return
-		}
+	titles := stack.Children[1].Children
+	l.headX, l.headY = stack.Shape.X, stack.Shape.Y
+	for i := range min(len(titles), len(l.T.Columns())) {
 		sh := titles[i].Shape
-		x, from, to := spans[i].X, float32(0), pinned
-		if !c.Pinned {
-			x, from, to = x+pinned-l.T.Left(), pinned, l.width
-		}
-		end := min(x+spans[i].W, to)
-		x = max(x, from)
-		sh.X, sh.Y, sh.Width, sh.Height = stack.Shape.X+x, stack.Shape.Y, max(end-x, 0), stack.Shape.Height
+		from, to := l.titleSpan(i)
+		sh.X, sh.Y, sh.Width, sh.Height = l.headX+from, l.headY, to-from, stack.Shape.Height
 	}
 }

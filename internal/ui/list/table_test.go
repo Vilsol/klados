@@ -35,7 +35,7 @@ func name(i int) string { return fmt.Sprintf("p%03d", i) }
 func newRig(t *testing.T, rows int) *rig {
 	r := &rig{T: t, view: realtimetest.NewView(), now: noon}
 	r.table = New(Options{
-		Columns:   []Column{{ID: "name", Title: "Name"}, {ID: "n", Title: "N"}},
+		Layout:    Layout{Shown: []Column{{ID: "name", Title: "Name"}, {ID: "n", Title: "N"}}},
 		RowHeight: 10,
 		Now:       func() time.Time { return r.now },
 		Query: func(s realtime.Sort, f realtime.Filter) {
@@ -366,7 +366,7 @@ func TestOnlyWhatShowsIsRedrawn(t *testing.T) {
 func TestAgesTickByThemselves(t *testing.T) {
 	r := newRig(t, 0)
 	cols := realtime.NewColumnSet(7, []string{"name", "age"})
-	r.table.SetColumns([]Column{{ID: "name"}, {ID: "age", Type: resource.RenderAge}})
+	r.table.SetLayout(Layout{Shown: []Column{{ID: "name"}, {ID: "age", Type: resource.RenderAge}}})
 	rec := func(uid string, d time.Duration) *realtime.Record {
 		rec := r.rec(uid, 0)
 		rec.Columns, rec.Cells = cols, []realtime.Cell{realtime.StringCell(uid), realtime.TimeCell(r.now.Add(pace).Add(-d))}
