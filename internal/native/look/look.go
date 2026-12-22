@@ -39,6 +39,7 @@ type Colors struct {
 	Placeholder gui.Color
 	Scrim       gui.Color
 	Tones       [6]Tone // by list.Tone
+	Violet      Tone
 	// States of containers.
 	Creating, Starting, Healthy, Failed gui.Color
 }
@@ -67,6 +68,7 @@ var (
 			list.Warn:    tone(0xfcd34d, 0xfbbf24),
 			list.Bad:     tone(0xfecaca, 0xef4444),
 		},
+		Violet:   tone(0xd8b4fe, 0xa855f7),
 		Creating: gui.Hex(0xf59e0b), Starting: gui.Hex(0x9575cd), Healthy: gui.Hex(0x22c55e), Failed: gui.Hex(0xef4444),
 	}
 	Light = Colors{
@@ -86,6 +88,7 @@ var (
 			list.Warn:    tone(0x854d0e, 0xd97706),
 			list.Bad:     tone(0xa31818, 0xef4444),
 		},
+		Violet:   tone(0x7e22ce, 0xa855f7),
 		Creating: gui.Hex(0xf59e0b), Starting: gui.Hex(0x9575cd), Healthy: gui.Hex(0x22c55e), Failed: gui.Hex(0xef4444),
 	}
 )

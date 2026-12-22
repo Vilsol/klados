@@ -147,7 +147,7 @@ func (a *App) changed(w *gui.Window) {
 			a.list = nil
 		}
 		if a.listOf = l; l != nil && l.Table != nil {
-			a.list = list.New(l.Table, list.Options{ID: listID, Label: a.sh.Label(l.GVR), OnOpen: a.openRow})
+			a.list = list.New(l.Table, list.Options{ID: listID, Label: a.sh.Label(l.GVR), OnOpen: a.openRow, Facets: l.Facets})
 			a.list.Changed(w)
 		}
 	}

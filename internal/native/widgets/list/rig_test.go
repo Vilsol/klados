@@ -91,11 +91,13 @@ func openList(t testing.TB, e *engine, gvr string, width, height int) *rig {
 	testza.AssertTrue(t, ok, gvr)
 	cols, sort := core.Columns(d, nil)
 	var r *rig
+	var view realtime.View
 	end := func() {}
 	open := func(s realtime.Sort, f realtime.Filter) {
 		q := realtime.Query{Scope: realtime.Scope{Context: e.ctx, GVR: gvr}, Sort: s, Filter: f}
-		view, release, err := e.svc.Realtime.Views.Acquire(context.Background(), q)
+		v, release, err := e.svc.Realtime.Views.Acquire(context.Background(), q)
 		testza.AssertNoError(t, err)
+		view = v
 		var told atomic.Bool
 		cancel := view.Subscribe(func() {
 			if told.CompareAndSwap(false, true) {
@@ -111,6 +113,7 @@ func openList(t testing.TB, e *engine, gvr string, width, height int) *rig {
 		end = func() { cancel(); release() }
 	}
 	r = newRig(t, width, height, core.Options{Columns: cols, Sort: sort, Query: open})
+	r.l.opt.Facets = func(reqs []realtime.FacetRequest, fn func([]realtime.FacetResult)) { fn(view.Facets(reqs)) }
 	open(sort, realtime.Filter{})
 	t.Cleanup(func() { end() })
 	return r

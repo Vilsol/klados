@@ -68,9 +68,8 @@ func TestTheListOfALiveCluster(t *testing.T) {
 	testza.AssertNoError(t, r.w.TestType("list:filter", " nothing-has-this"))
 	r.until("no rows", func() bool { return r.l.T.Body() == core.BodyEmpty })
 	testza.AssertTrue(t, r.shows("No resources match this filter"))
-	testza.AssertNoError(t, r.w.TestKey("list:filter", gui.KeyEscape, gui.ModNone))
-	testza.AssertTrue(t, r.w.IsFocus("list:rows"))
 	testza.AssertNoError(t, r.w.TestClick("list:clear-empty"))
+	testza.AssertTrue(t, r.w.IsFocus("list:rows"))
 	r.until("all rows", func() bool { return r.l.T.Total() == 2000 })
 }
 
@@ -223,6 +222,7 @@ func TestTheStatesOfAList(t *testing.T) {
 		r := openList(t, e, synthetic.GVRDeployments, 1000, 420)
 		r.until("rows", func() bool { return r.l.T.Body() == core.BodyRows })
 		r.l.T.SetFilter("nothing-has-this")
+		r.l.Changed(r.w)
 		r.until("no rows", func() bool { return r.l.T.Body() == core.BodyEmpty })
 		r.shoot("empty-"+name, 1)
 	}
