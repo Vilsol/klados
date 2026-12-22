@@ -36,6 +36,7 @@ type PluginService struct {
 	enrichment  *plugin.Enrichment
 	watcher     *plugin.PluginWatcher
 	pluginsDir  string
+	off         bool
 	ctx         context.Context
 	pullFn      func(ref, destDir string, opts plugin.RemoteOpts) error
 	loadFn      func(dir string) (*plugin.LoadedPlugin, error)
@@ -85,6 +86,12 @@ func NewPluginService(appSvc *AppService, resourceSvc *ResourceService) *PluginS
 		pluginDirs:  map[string]string{},
 	}
 }
+
+// Disable must be called before Startup: no plugin is loaded, and nothing in
+// the plugins directory, the plugins' storage and data or the Wasm compilation
+// cache is read, written, pruned or watched. For a second klados beside one
+// that uses them: storage is saved whole, so the last to save would win.
+func (s *PluginService) Disable() { s.off = true }
 
 // Enrichment runs plugin enrichers on the realtime path. Whoever builds the
 // realtime engine wraps its Projector and Stores with it (WrapProjector,
@@ -168,6 +175,10 @@ func (s *PluginService) columnsChanged(gvrs []string) {
 
 func (s *PluginService) Startup(ctx context.Context) error {
 	s.ctx = ctx
+	if s.off {
+		s.registry = plugin.NewRegistry(ctx)
+		return nil
+	}
 
 	pluginsDir := filepath.Join(xdg.DataHome, "klados", "plugins")
 	s.pluginsDir = pluginsDir

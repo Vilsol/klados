@@ -316,6 +316,8 @@ type Config struct {
 	// writeBlocked, when set, refuses every save: the file is from a newer
 	// version, or its backup failed.
 	writeBlocked error
+	// detached: LoadDetached; a save changes only this process.
+	detached bool
 }
 
 func DefaultConfig() *Config {
@@ -331,7 +333,20 @@ func configPath() (string, error) {
 	return xdg.ConfigFile(filepath.Join("klados", "config.json"))
 }
 
-func Load() (*Config, error) {
+// Load reads config.json, for the one klados that may write it.
+func Load() (*Config, error) { return load(false) }
+
+// LoadDetached reads config.json as Load does, for a process that runs beside
+// the klados that owns the file: the file is never written, backed up or moved
+// aside. A change (a migration, the id memory, Update) applies to this process
+// only and succeeds, so that everything works as usual until it exits. It does
+// not follow what the owner writes later.
+//
+// Two owners would undo each other's changes: a save writes the whole config
+// as this process knows it.
+func LoadDetached() (*Config, error) { return load(true) }
+
+func load(detached bool) (*Config, error) {
 	p, err := configPath()
 	if err != nil {
 		return nil, err
@@ -342,14 +357,17 @@ func Load() (*Config, error) {
 		if os.IsNotExist(err) {
 			slox.Info(context.Background(), "config not found, using defaults", "path", p)
 			cfg := DefaultConfig()
-			cfg.path = p
+			cfg.path, cfg.detached = p, detached
 			return cfg, nil
 		}
 		return nil, err
 	}
 
 	cfg := &Config{}
-	if err := json.Unmarshal(data, cfg); err != nil {
+	if err := json.Unmarshal(data, cfg); err != nil && detached {
+		slox.Error(context.Background(), "config file is corrupt, left as it is; started with defaults", "path", p, "error", err)
+		cfg = DefaultConfig()
+	} else if err != nil {
 		aside, moveErr := statefile.SetAside(p)
 		if moveErr != nil {
 			return nil, fmt.Errorf("config %s is corrupt (%w) and could not be moved aside: %w", p, err, moveErr)
@@ -360,7 +378,7 @@ func Load() (*Config, error) {
 		cfg.raw = data
 		cfg.checkVersion(p)
 	}
-	cfg.path = p
+	cfg.path, cfg.detached = p, detached
 	slox.Debug(context.Background(), "config loaded", "path", p)
 	return cfg, nil
 }
@@ -384,11 +402,13 @@ func (c *Config) saveLocked() error {
 		return c.writeBlocked
 	}
 
-	if err := os.MkdirAll(filepath.Dir(c.path), 0o755); err != nil {
-		return err
-	}
-	if err := c.backupLocked(); err != nil {
-		return err
+	if !c.detached {
+		if err := os.MkdirAll(filepath.Dir(c.path), 0o755); err != nil {
+			return err
+		}
+		if err := c.backupLocked(); err != nil {
+			return err
+		}
 	}
 
 	data, err := c.currentLocked()
@@ -396,9 +416,11 @@ func (c *Config) saveLocked() error {
 		return err
 	}
 
-	if err := statefile.Write(c.path, data, statefile.Mode(c.path, 0o600)); err != nil {
-		slox.Error(context.Background(), "config save failed", "path", c.path, "error", err)
-		return err
+	if !c.detached {
+		if err := statefile.Write(c.path, data, statefile.Mode(c.path, 0o600)); err != nil {
+			slox.Error(context.Background(), "config save failed", "path", c.path, "error", err)
+			return err
+		}
 	}
 	c.raw = data
 	if c.emit != nil {

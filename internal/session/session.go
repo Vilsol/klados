@@ -81,12 +81,24 @@ func defaultSession() *Session {
 	}
 }
 
-func sessionPath() (string, error) {
-	return xdg.StateFile(filepath.Join("klados", "session.json"))
+func sessionPath(name string) (string, error) {
+	return xdg.StateFile(filepath.Join("klados", name))
 }
 
-func Load() (*Session, error) {
-	p, err := sessionPath()
+const (
+	file       = "session.json"
+	nativeFile = "session-native.json"
+)
+
+// Load reads session.json, the state of the desktop app and `klados serve`.
+func Load() (*Session, error) { return load(file) }
+
+// LoadNative reads session-native.json, the native client's own state: both
+// clients may run at once, and each saves its whole session.
+func LoadNative() (*Session, error) { return load(nativeFile) }
+
+func load(name string) (*Session, error) {
+	p, err := sessionPath(name)
 	if err != nil {
 		return nil, err
 	}

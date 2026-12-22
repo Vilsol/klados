@@ -5,12 +5,16 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/MarvinJWendt/testza"
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/Vilsol/klados/internal/cluster/clustertest"
@@ -249,4 +253,63 @@ func TestLink_SlowServerLosesNoConnection(t *testing.T) {
 	testza.AssertContains(t, err.Error(), "not found")
 	testza.AssertEqual(t, 1, api.count(http.MethodDelete))
 	testza.AssertEqual(t, []string{"connecting", "connected"}, log.statuses(id))
+}
+
+// After RefuseWrites nothing but reads and access reviews leaves klados,
+// whoever sends it and however it builds its client.
+func TestRefuseWrites_OnlyReadsReachTheCluster(t *testing.T) {
+	var writes, reviews atomic.Int32
+	outage := clustertest.Serve(t, &countingAPI{api: syntheticAPI(), hold: func(r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/apis/authorization.k8s.io/"):
+			reviews.Add(1)
+		case r.Method != http.MethodGet, strings.HasSuffix(r.URL.Path, "/pod-0000000/exec"), strings.HasSuffix(r.URL.Path, "/portforward"):
+			writes.Add(1)
+		}
+	}})
+	m := NewManager(func(string, any) {}, nil, noopLogger())
+	m.QuickMonitorForTest()
+	m.RefuseWrites()
+	t.Setenv("KUBECONFIG", clustertest.Kubeconfig(t, "{}", map[string]string{"prod": outage.URL()}))
+	testza.AssertNoError(t, m.LoadKubeconfigs(nil))
+	id := string(onlyID(t, m, "prod"))
+	testza.AssertNoError(t, m.Connect(context.Background(), id))
+	t.Cleanup(func() { _ = m.DisconnectAll() })
+	ctx := context.Background()
+
+	conn, err := m.GetConnection(id)
+	testza.AssertNoError(t, err)
+	library, _, err := m.ResolvedClient(ctx, id, "")
+	testza.AssertNoError(t, err)
+	helm, err := kubernetes.NewForConfig(library)
+	testza.AssertNoError(t, err)
+
+	for name, c := range map[string]kubernetes.Interface{"services": conn.Clientset, "a library": helm} {
+		pods := c.CoreV1().Pods("ns-000")
+		_, create := pods.Create(ctx, &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "x"}}, metav1.CreateOptions{})
+		_, patch := pods.Patch(ctx, "pod-0000000", types.MergePatchType, []byte("{}"), metav1.PatchOptions{})
+		tunnel := func(verb, sub string) error {
+			return c.CoreV1().RESTClient().Verb(verb).Namespace("ns-000").Resource("pods").Name("pod-0000000").SubResource(sub).Do(ctx).Error()
+		}
+		for what, err := range map[string]error{
+			"create":            create,
+			"patch":             patch,
+			"delete":            pods.Delete(ctx, "pod-0000000", metav1.DeleteOptions{}),
+			"exec":              tunnel(http.MethodPost, "exec"),
+			"exec by WebSocket": tunnel(http.MethodGet, "exec"),
+			"port-forward":      tunnel(http.MethodGet, "portforward"),
+		} {
+			_, refused := errors.AsType[*WriteRefusedError](err)
+			testza.AssertTrue(t, refused, "%s, %s: want a WriteRefusedError, got %v", name, what, err)
+		}
+		_, err := pods.Get(ctx, "pod-0000000", metav1.GetOptions{})
+		testza.AssertNoError(t, err)
+		// A pod may have the name of a subresource.
+		_, err = pods.Get(ctx, "exec", metav1.GetOptions{})
+		testza.AssertTrue(t, apierrors.IsNotFound(err), "got %v", err)
+	}
+	_, err = m.CheckAccess(ctx, id, "ns-000", "get", "", "pods")
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, int32(0), writes.Load())
+	testza.AssertTrue(t, reviews.Load() > 0)
 }

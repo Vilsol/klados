@@ -172,6 +172,7 @@ type Manager struct {
 	onLoad          []func()
 	qps             float32
 	burst           int
+	readsOnly       bool
 	// reloadMu serializes reloadAfterFileChange (kubeconfig_watch.go) —
 	// separate from mu because it's held across slow reconnect callbacks.
 	reloadMu deadlock.Mutex
@@ -452,6 +453,16 @@ func (m *Manager) SetRateLimits(qps float32, burst int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.qps, m.burst = qps, burst
+}
+
+// RefuseWrites makes the gate of every connection made from now on refuse
+// what is not a read (WriteRefusedError), whoever sends it: services, Helm,
+// a plugin, a clean-up. Access reviews, which are POSTs that change nothing,
+// pass. Call it before the first Connect; there is no way back.
+func (m *Manager) RefuseWrites() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.readsOnly = true
 }
 
 // OnInfoChange registers fn to run after a context's discovery result or
@@ -912,7 +923,7 @@ func (m *Manager) dial(ctx context.Context, id ContextID) (*Connection, error) {
 		rawCtx = entry.context()
 	}
 	label := m.displayNameLocked(string(id))
-	qps, burst := m.qps, m.burst
+	qps, burst, readsOnly := m.qps, m.burst, m.readsOnly
 	m.mu.Unlock()
 
 	var restCfg *rest.Config
@@ -958,6 +969,7 @@ func (m *Manager) dial(ctx context.Context, id ContextID) (*Connection, error) {
 		return nil, fmt.Errorf("connecting to %q: %w", label, err)
 	}
 	conn.entry = entry
+	conn.link.readsOnly = readsOnly
 	conn.monitor.report = func(st linkState) { m.setLinkState(conn, st) }
 	conn.monitor.reportVersion = func(v string) { m.setServerVersion(conn, v) }
 	return conn, nil
