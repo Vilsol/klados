@@ -233,6 +233,19 @@ type SourceRequest struct {
 	Failed *DataResult
 }
 
+// Identity is Key for what the request reads now: the object of a lookup, the
+// query of a lookupAll.
+func (r SourceRequest) Identity() string {
+	switch r.Kind {
+	case "lookup":
+		return "lookup|" + strings.Join([]string{r.Lookup.Context, r.Lookup.GVR, r.Lookup.Namespace, r.Lookup.Name}, "|")
+	case "lookupAll":
+		q := r.List
+		return fmt.Sprintf("lookupAll|%s|%s|%s|%s|%s|%d", q.Context, q.GVR, q.Namespace, q.OwnerUID, q.LabelSelector, q.Max)
+	}
+	return ""
+}
+
 // Sources evaluates the arguments of t's data sources for b: their when,
 // and a lookup's namespace and name or a lookupAll's scope. It reads b's
 // object, host and params only.
@@ -292,7 +305,7 @@ func Sources(ctx context.Context, t *Template, b *Bindings) []SourceRequest {
 		case "lookup":
 			l := src.child("lookup")
 			req.Lookup = ObjectRef{Context: b.Host.ClusterID, GVR: l.litString("gvr"), Namespace: str(l, "namespace"), Name: str(l, "name")}
-			req.Key = "lookup|" + strings.Join([]string{req.Lookup.Context, req.Lookup.GVR, req.Lookup.Namespace, req.Lookup.Name}, "|")
+			req.Key = req.Identity()
 		case "lookupAll":
 			l := src.child("lookupAll")
 			q := ListQuery{Context: b.Host.ClusterID, GVR: l.litString("gvr"), Namespace: str(l, "namespace"), OwnerUID: str(l, "ownerUid"),
@@ -309,7 +322,7 @@ func Sources(ctx context.Context, t *Template, b *Bindings) []SourceRequest {
 				}
 			}
 			req.List = q
-			req.Key = fmt.Sprintf("lookupAll|%s|%s|%s|%s|%s|%d", q.Context, q.GVR, q.Namespace, q.OwnerUID, q.LabelSelector, q.Max)
+			req.Key = req.Identity()
 		}
 		out = append(out, req)
 	}
@@ -420,9 +433,15 @@ type Resolver interface {
 	List(ctx context.Context, q ListQuery) ([]map[string]any, error)
 }
 
-// ErrForbidden is what a Resolver returns when the user may not read a
-// kind (a Kubernetes Forbidden status works too).
-var ErrForbidden = errors.New("forbidden")
+var (
+	// ErrForbidden is what a Resolver returns when the user may not read a
+	// kind (a Kubernetes Forbidden status works too).
+	ErrForbidden = errors.New("forbidden")
+	// ErrPending is its answer while it has not read what was asked, and
+	// ErrUnserved for a kind the cluster does not serve.
+	ErrPending  = errors.New("not read yet")
+	ErrUnserved = errors.New("the cluster does not serve this kind")
+)
 
 // Permissions reports whether the plugin declared verb on gvr (decision 5).
 type Permissions func(gvr, verb string) bool
@@ -534,8 +553,10 @@ func failedRead(err error, verb, gvr string) DataResult {
 		}
 	case errors.Is(err, ErrForbidden) || apierrors.IsForbidden(err) || apierrors.IsUnauthorized(err):
 		return DataResult{State: DataError, Error: fmt.Sprintf("Not permitted: %s on %s", verb, gvr)}
-	case errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded):
+	case errors.Is(err, ErrPending) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded):
 		return DataResult{State: DataPending}
+	case errors.Is(err, ErrUnserved):
+		return DataResult{State: DataUnavailable, Error: err.Error()}
 	}
 	return DataResult{State: DataError, Error: err.Error()}
 }

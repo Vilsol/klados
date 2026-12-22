@@ -255,3 +255,9 @@ blocks:
 	testza.AssertEqual(t, 1, len(res.Totals))
 	testza.AssertEqual(t, "apps.v1.deployments", res.Totals["1"]["gvr"])
 }
+
+func TestVocabularyIsTheSchemas(t *testing.T) {
+	s, err := loadSchemas()
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, fmt.Sprintf("ui/1.%d", s.vocabulary), Vocabulary)
+}

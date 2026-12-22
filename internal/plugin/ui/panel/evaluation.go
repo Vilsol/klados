@@ -1,0 +1,575 @@
+package panel
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"reflect"
+	"runtime/debug"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/Vilsol/slox"
+
+	"github.com/Vilsol/klados/internal/celenv"
+	"github.com/Vilsol/klados/internal/plugin"
+	"github.com/Vilsol/klados/internal/plugin/ui"
+	"github.com/Vilsol/klados/internal/realtime"
+)
+
+// What may have changed, as an evaluation is told.
+const (
+	changedFacts uint32 = 1 << iota
+	changedSettings
+	changedObject
+	changedOutput
+	changedData
+	changedViews
+	changedSight  // whether some window shows the panel
+	changedSwitch // the template was switched off
+	changedAll    = 1<<iota - 1
+)
+
+const (
+	// starved is the cost up to which an evaluation that ran out of time was
+	// held up by a busy machine and not by its template, and starvedRetry how
+	// long until it is tried again.
+	starved      = celenv.PanelCostBudget / 20
+	starvedRetry = time.Second
+)
+
+// evaluation is one panel, evaluated for every window that shows it. Its
+// goroutine (run) owns the fields below wake.
+type evaluation struct {
+	m      *Manager
+	key    string
+	req    realtime.PanelRequest
+	plugin Plugin
+	tmpl   *ui.Template
+	dialog string
+	deps   ui.Deps
+	params map[string]any
+
+	ctx    context.Context
+	cancel context.CancelFunc
+	// Under m.mu.
+	holders map[*handle]struct{}
+
+	state   atomic.Pointer[realtime.PanelState]
+	shown   atomic.Bool
+	changed atomic.Uint32
+	wake    chan struct{}
+
+	cancels []func()
+	host    ui.Host
+	trouble string
+	kinds   *askedKinds
+	object  *reading // nil for a panel about no object
+	uid     string   // the object's, "" while there is none
+	output  ui.Output
+	unwatch func()              // the output of uid
+	data    map[string]*reading // by request key
+	counts  counts
+
+	// What the last evaluation was over and gave.
+	bindings *ui.Bindings
+	result   *ui.Result
+	last     time.Time
+	// The last model that could be drawn, and of which object it is.
+	model    []byte
+	modelUID string
+	strikes  int
+	retry    time.Time
+}
+
+func (e *evaluation) poke(what uint32) {
+	e.changed.Or(what)
+	select {
+	case e.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (e *evaluation) pokes(what uint32) func() { return func() { e.poke(what) } }
+
+// showLocked follows whether some holder shows the panel. m.mu held.
+func (e *evaluation) showLocked() {
+	shown := false
+	for h := range e.holders {
+		shown = shown || !h.req.Host.Hidden
+	}
+	if e.shown.Swap(shown) != shown {
+		e.poke(changedSight)
+	}
+}
+
+func (e *evaluation) run() {
+	defer e.cancel()
+	defer e.release()
+	// A bug here must not end klados: it ends the panel. The panic's value
+	// may quote an object.
+	defer func() {
+		if r := recover(); r != nil {
+			slox.Error(e.m.ctx, "plugin panel panicked", "plugin", e.req.Plugin, "file", e.tmpl.File, "panic", fmt.Sprintf("%T", r), "stack", string(debug.Stack()))
+			e.m.mu.Lock()
+			e.m.dropLocked(e)
+			e.m.mu.Unlock()
+			e.publish(realtime.PanelState{Ended: errPanicked})
+		}
+	}()
+	e.watch()
+	timer := time.NewTimer(0)
+	defer timer.Stop()
+	what := uint32(changedAll)
+	for {
+		next := e.step(what)
+		var due <-chan time.Time
+		if !next.IsZero() {
+			timer.Reset(time.Until(next))
+			due = timer.C
+		}
+		select {
+		case <-e.ctx.Done():
+			return
+		case <-e.wake:
+		case <-due:
+		}
+		if rest := time.Until(e.last.Add(Interval)); rest > 0 {
+			timer.Reset(rest)
+			select {
+			case <-e.ctx.Done():
+				return
+			case <-timer.C:
+			}
+		}
+		what = e.changed.Swap(0)
+	}
+}
+
+func (e *evaluation) watch() {
+	cfg := e.m.cfg
+	e.cancels = append(e.cancels, cfg.Clusters.Watch(e.req.Context, e.pokes(changedFacts)))
+	if e.deps.ReadsHost("settings") {
+		e.cancels = append(e.cancels, cfg.Plugins.WatchSettings(e.req.Plugin, e.pokes(changedSettings)))
+	}
+	e.host = ui.Host{
+		ClusterID: e.req.Context, Namespaces: e.req.Host.Namespaces, Locale: e.req.Host.Locale,
+		Plugin: e.req.Plugin, PluginVersion: e.plugin.Version,
+	}
+	if t := e.req.Target; t != nil {
+		e.host.GVR = t.GVR
+	}
+}
+
+func (e *evaluation) release() {
+	for _, cancel := range e.cancels {
+		cancel()
+	}
+	e.cancels = nil
+	e.follow("")
+	if e.object != nil {
+		e.m.sources.stop(e.object)
+		e.object = nil
+	}
+	for _, r := range e.data {
+		e.m.sources.stop(r)
+	}
+	e.data = nil
+	e.counts.keep(nil)
+}
+
+// step takes in what changed, evaluates if the template can see it, and
+// returns when to look again though nothing is announced; zero for never.
+func (e *evaluation) step(what uint32) (next time.Time) {
+	if why := e.m.switchedOff(e.req); why != "" {
+		e.release()
+		e.bindings = nil
+		e.publish(realtime.PanelState{Status: realtime.PanelError, Message: why})
+		return time.Time{}
+	}
+	differs := e.refresh(what)
+	next, due := e.due(time.Now())
+	if e.result == nil || differs || due {
+		if e.aboutObject() && (e.object == nil || len(e.object.recs) == 0 || e.object.failure(e.req.Target.GVR) != nil) {
+			e.bindings, e.result = nil, nil
+			e.publish(e.withoutObject())
+			return time.Time{}
+		}
+		if !e.evaluate() {
+			return time.Time{}
+		}
+		next, _ = e.due(time.Now())
+	}
+	if e.result != nil {
+		e.publish(e.show())
+	}
+	return next
+}
+
+// due is when the passing of time alone changes the model: a tick, an input
+// that turns stale, another try after a busy moment.
+func (e *evaluation) due(now time.Time) (next time.Time, due bool) {
+	at := func(t time.Time) {
+		if next.IsZero() || t.Before(next) {
+			next = t
+		}
+	}
+	if e.deps.Tick > 0 && e.shown.Load() && !e.last.IsZero() {
+		at(e.last.Add(e.deps.Tick))
+	}
+	if !e.retry.IsZero() {
+		at(e.retry)
+	}
+	for _, since := range e.outdated() {
+		// Once an evaluation was after that moment, the values are marked.
+		if t := since.Add(ui.StaleAfter); e.last.Before(t) {
+			at(t)
+		}
+	}
+	return next, !next.IsZero() && !now.Before(next)
+}
+
+// outdated is since when each input that is behind has been.
+func (e *evaluation) outdated() []time.Time {
+	var out []time.Time
+	if e.output.State == ui.OutputStale {
+		out = append(out, e.output.StaleSince)
+	}
+	for _, r := range e.data {
+		if t := r.outdatedSince(); !t.IsZero() {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func (e *evaluation) aboutObject() bool { return e.req.Target != nil && e.req.Target.Name != "" }
+
+// refresh reads the inputs that may have changed, and tells whether the
+// template can see a difference.
+func (e *evaluation) refresh(what uint32) bool {
+	cfg, differs := e.m.cfg, false
+	if what&changedFacts != 0 {
+		f := cfg.Clusters.Facts(e.req.Context)
+		host := e.host
+		host.ClusterName, host.ReadOnly, host.Version, host.Capabilities, host.Health = f.Name, f.ReadOnly, f.Version, f.Capabilities, f.Health
+		differs = !reflect.DeepEqual(e.visible(host), e.visible(e.host)) || e.kinds.changed(cfg.Clusters.Kinds(e.req.Context))
+		e.host, e.trouble = host, f.Trouble
+	}
+	if what&changedSettings != 0 && e.deps.ReadsHost("settings") {
+		s := cfg.Plugins.Settings(e.req.Plugin)
+		differs = differs || !reflect.DeepEqual(s, e.host.Settings)
+		e.host.Settings = s
+	}
+	if what&changedObject != 0 && e.aboutObject() {
+		t := e.req.Target
+		if e.object == nil {
+			e.object = e.m.sources.object(ui.ObjectRef{Context: e.req.Context, GVR: t.GVR, Namespace: t.Namespace, Name: t.Name}, e.pokes(changedObject))
+			differs = true
+		} else {
+			differs = e.object.look() || differs
+		}
+		uid := ""
+		if len(e.object.recs) > 0 {
+			uid = e.object.recs[0].UID
+		}
+		e.follow(uid)
+		// The change of the object made the output stale.
+		what |= changedOutput
+	}
+	if what&changedOutput != 0 && e.unwatch != nil {
+		o := e.readOutput()
+		differs = differs || !reflect.DeepEqual(o, e.output)
+		e.output = o
+	}
+	if what&changedData != 0 {
+		for _, r := range e.data {
+			differs = r.look() || differs
+		}
+	}
+	if what&changedViews != 0 {
+		differs = e.counts.look() || differs
+	}
+	return differs || what&changedSight != 0 && e.deps.Tick > 0 && e.shown.Load()
+}
+
+// visible is what of the facts the template can see.
+func (e *evaluation) visible(h ui.Host) ui.Host {
+	v := ui.Host{ReadOnly: h.ReadOnly}
+	if h.ReadOnly || e.deps.ReadsHost("cluster.name") {
+		v.ClusterName = h.ClusterName
+	}
+	if e.deps.ReadsHost("cluster.version") {
+		v.Version = h.Version
+	}
+	if e.deps.ReadsHost("cluster.capabilities") {
+		v.Capabilities = h.Capabilities
+	}
+	if e.deps.ReadsHost("cluster.health") {
+		v.Health = h.Health
+	}
+	return v
+}
+
+func (e *evaluation) outputRef() plugin.OutputRef {
+	return plugin.OutputRef{ObjectID: plugin.ObjectID{Context: e.req.Context, GVR: e.req.Target.GVR, UID: e.uid}, Plugin: e.req.Plugin}
+}
+
+// follow watches the plugin's output for the object with uid, if the template
+// reads it.
+func (e *evaluation) follow(uid string) {
+	if uid == e.uid {
+		return
+	}
+	e.uid, e.output = uid, ui.Output{}
+	if e.unwatch != nil {
+		e.unwatch()
+		e.unwatch = nil
+	}
+	if uid != "" && e.deps.Output {
+		e.unwatch = e.m.cfg.Outputs.WatchOutput(e.outputRef(), e.pokes(changedOutput))
+	}
+}
+
+var outputStates = map[plugin.OutputState]ui.OutputState{
+	plugin.OutputAbsent: ui.OutputAbsent, plugin.OutputPending: ui.OutputPending, plugin.OutputFresh: ui.OutputFresh,
+	plugin.OutputStale: ui.OutputStale, plugin.OutputError: ui.OutputError, plugin.OutputUnavailable: ui.OutputUnavailable,
+}
+
+func (e *evaluation) readOutput() ui.Output {
+	o := e.m.cfg.Outputs.Output(e.outputRef())
+	out := ui.Output{State: outputStates[o.State], Value: o.Value, StaleSince: o.StaleSince, Reason: o.Reason}
+	if o.State == plugin.OutputUnavailable && e.plugin.Enriches(e.req.Target.GVR) {
+		// Its module is still starting; a plugin whose module failed has no
+		// panels.
+		out.State = ui.OutputPending
+	}
+	return out
+}
+
+// evaluate evaluates the template over the inputs; false when the panel was
+// closed meanwhile.
+func (e *evaluation) evaluate() bool {
+	done, ok := e.m.takeTurn(e.ctx, e.req)
+	if !ok {
+		return false
+	}
+	defer done()
+	e.m.evaluations.Add(1)
+	e.last, e.retry = time.Now(), time.Time{}
+	b := &ui.Bindings{Host: e.host, Output: e.output, Params: e.params, Missing: e.req.Caps.Missing}
+	b.Host.Now = e.last
+	if e.object != nil {
+		objs, err := e.object.src.objects(e.object.recs)
+		if err != nil {
+			e.bindings, e.result = nil, &ui.Result{Status: ui.StatusError, Message: err.Error()}
+			return true
+		}
+		b.Object = objs[0]
+	}
+	if e.kinds = askKinds(e.m.cfg.Clusters.Kinds(e.req.Context)); e.kinds != nil {
+		b.Kinds = e.kinds
+	}
+	ctx, cancel := context.WithDeadline(e.ctx, e.last.Add(Deadline))
+	defer cancel()
+	if len(e.deps.Data) > 0 {
+		b.Data = e.readData(ctx, b)
+	}
+	res := e.draw(ctx, b)
+	if e.ctx.Err() != nil {
+		return false
+	}
+	switch {
+	case res.TooExpensive && ctx.Err() != nil && res.Cost < starved:
+		e.retry = time.Now().Add(starvedRetry)
+		return true
+	case res.TooExpensive:
+		if e.strikes++; e.strikes >= maxStrikes {
+			e.m.switchOff(e.req, e.tmpl.File)
+		}
+	default:
+		e.strikes = 0
+	}
+	e.m.logFailures(e.req, res.Diagnostics)
+	e.bindings, e.result = b, res
+	return true
+}
+
+// draw evaluates the template, with the sizes of the views it shows.
+func (e *evaluation) draw(ctx context.Context, b *ui.Bindings) *ui.Result {
+	evaluate := func() *ui.Result {
+		if e.dialog != "" {
+			return ui.EvaluateDialog(ctx, e.tmpl, e.dialog, b)
+		}
+		return ui.Evaluate(ctx, e.tmpl, b)
+	}
+	declared := map[string]string{}
+	for _, v := range ui.Views(ctx, e.tmpl, b, e.deps.Views) {
+		if key := e.count(v.Query); key != "" {
+			declared[v.Name] = key
+		}
+	}
+	b.Views, b.Tables = e.counts.summaries(e.deps.Views, declared), e.counts.totals(e.counts.tables)
+	res := evaluate()
+	if len(res.Totals)+len(e.counts.tables) > 0 {
+		tables := map[string]string{}
+		for table, query := range res.Totals {
+			if key := e.count(query); key != "" {
+				tables[table] = key
+			}
+		}
+		e.counts.tables = tables
+		// A size that is known by now needs no second model.
+		if t := e.counts.totals(tables); !res.TooExpensive && !reflect.DeepEqual(t, b.Tables) {
+			b.Tables = t
+			res = evaluate()
+		}
+	}
+	e.counts.keep(func(key string) bool {
+		return containsValue(declared, key) || containsValue(e.counts.tables, key)
+	})
+	return res
+}
+
+func (e *evaluation) count(query map[string]any) (key string) {
+	return e.counts.open(e.m.ctx, e.m.cfg.Views, query, e.pokes(changedViews))
+}
+
+// readData follows what the data sources that the template reads name now, and
+// gives their results.
+func (e *evaluation) readData(ctx context.Context, b *ui.Bindings) map[string]ui.DataResult {
+	reqs := slices.DeleteFunc(ui.Sources(ctx, e.tmpl, b), func(r ui.SourceRequest) bool { return !slices.Contains(e.deps.Data, r.Name) })
+	was, lookups := e.data, 0
+	e.data = map[string]*reading{}
+	for _, r := range reqs {
+		if r.Key == "" || r.Failed != nil || r.Skip || e.data[r.Key] != nil || !e.mayRead(r) {
+			continue
+		}
+		if r.Kind == "lookup" {
+			if lookups++; lookups > ui.MaxLookups {
+				continue
+			}
+		}
+		switch old := was[r.Key]; {
+		case old != nil:
+			e.data[r.Key] = old
+		case r.Kind == "lookup":
+			e.data[r.Key] = e.m.sources.object(r.Lookup, e.pokes(changedData))
+		default:
+			e.data[r.Key] = e.m.sources.list(r, e.pokes(changedData))
+		}
+	}
+	for key, r := range was {
+		if e.data[key] != r {
+			e.m.sources.stop(r)
+		}
+	}
+	out := ui.ResolveSources(ctx, reqs, readings(e.data), e.plugin.Allows)
+	for _, r := range reqs {
+		if r.Kind == "fn" || r.Kind == "metric" {
+			out[r.Name] = ui.DataResult{State: ui.DataUnavailable, Error: "this klados has no " + r.Kind + " sources yet"}
+		} else if from := e.data[r.Key]; from != nil {
+			res := out[r.Name]
+			res.Since = from.outdatedSince()
+			out[r.Name] = res
+		}
+	}
+	return out
+}
+
+// mayRead tells whether r is worth following; ui.ResolveSources says why not.
+func (e *evaluation) mayRead(r ui.SourceRequest) bool {
+	switch r.Kind {
+	case "lookup":
+		return r.Lookup.Name != "" && e.plugin.Allows(r.Lookup.GVR, "get")
+	case "lookupAll":
+		return e.plugin.Allows(r.List.GVR, "list") && e.plugin.Allows(r.List.GVR, "watch")
+	}
+	return false
+}
+
+// withoutObject is the state while there is no object to evaluate over.
+func (e *evaluation) withoutObject() realtime.PanelState {
+	t := e.req.Target
+	s := realtime.PanelState{Status: realtime.PanelError, Model: e.model}
+	err := e.object.failure(t.GVR)
+	switch {
+	case err == nil:
+		s.Message = fmt.Sprintf("%s %s does not exist", t.GVR, strings.TrimPrefix(t.Namespace+"/"+t.Name, "/"))
+	case errors.Is(err, ui.ErrForbidden):
+		s.Message, s.Model = "Not permitted: get on "+t.GVR, nil
+	case e.trouble != "":
+		s.Message = e.trouble
+	case errors.Is(err, ui.ErrPending):
+		s.Status = realtime.PanelLoading
+	default:
+		s.Message = err.Error()
+	}
+	return s
+}
+
+// show is the state for the last result.
+func (e *evaluation) show() realtime.PanelState {
+	r, s := e.result, realtime.PanelState{Status: realtime.PanelError, TargetUID: e.uid, Message: e.result.Message}
+	switch {
+	case r.Status == ui.StatusOK:
+		s.Status, s.Message = realtime.PanelLive, e.behind()
+		if s.Message != "" {
+			s.Status = realtime.PanelStale
+		}
+		e.model, e.modelUID = r.JSON, e.uid
+	case r.Status == ui.StatusPending:
+		s.Status = realtime.PanelLoading
+	case e.modelUID != e.uid:
+		e.model = nil
+	}
+	s.Model = e.model
+	return s
+}
+
+// behind is why the model is of inputs older than they should be, or "".
+func (e *evaluation) behind() string {
+	if e.trouble != "" && (e.object != nil || len(e.data) > 0 || len(e.counts.views) > 0) {
+		return e.trouble
+	}
+	if e.object != nil {
+		if st := e.object.st; st.State == realtime.StateError || st.State == realtime.StateDisconnected {
+			return "The cluster does not tell about changes of the object: " + st.Message
+		}
+	}
+	if since := e.output.StaleSince; e.output.State == ui.OutputStale && e.last.Sub(since) >= ui.StaleAfter {
+		return "The plugin is still computing its values for this object"
+	}
+	for _, r := range e.data {
+		if since := r.outdatedSince(); !since.IsZero() && e.last.Sub(since) >= ui.StaleAfter {
+			return "Some of the data is being read again"
+		}
+	}
+	return ""
+}
+
+// publish makes s the panel's state and tells the windows, if it is another.
+func (e *evaluation) publish(s realtime.PanelState) {
+	old := e.state.Load()
+	same := bytes.Equal(old.Model, s.Model)
+	if same && s.Ended == nil && old.Status == s.Status && old.Message == s.Message && old.TargetUID == s.TargetUID {
+		return
+	}
+	if same {
+		s.Model = old.Model
+	}
+	s.Revision = realtime.NextVersion()
+	e.state.Store(&s)
+	e.m.mu.Lock()
+	notify := make([]func(), 0, len(e.holders))
+	for h := range e.holders {
+		notify = append(notify, h.notify)
+	}
+	e.m.mu.Unlock()
+	for _, fn := range notify {
+		fn()
+	}
+}
