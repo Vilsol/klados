@@ -1119,3 +1119,13 @@ func TestRunAction_ReadOnlyModeIsData(t *testing.T) {
 	testza.AssertNoError(t, d.cfg.Update(func(c *config.Config) { c.ReadOnly = true }))
 	assertRefused(t, RefusedChanged, d.run(req))
 }
+
+// A context that was removed, or a name in place of its id, is none to act on.
+func TestRunAction_UnknownContext(t *testing.T) {
+	d := newDoor(t, tabWith("- {label: Name, copy: metadata.name}"))
+	for _, context := range []string{"k0000000000", "prod"} {
+		req := d.open("detailTab", "tab", "0:name", pod("web", "u1", nil))
+		req.Context, d.panels.shown[req.Revision].req.Context = context, context
+		assertRefused(t, RefusedContext, d.run(req), context)
+	}
+}

@@ -2202,7 +2202,7 @@ tokens themselves are the owner's call (4.13, 4).
 | `confirm` | text, or `{title, body: text, confirmLabel, typeToConfirm: CEL<string>, preview: bool}` | none; `delete` always confirms |
 | `target` | `CEL<ref>`; a `text` in it is dropped | the panel's object; `row` in row actions |
 | `mutates` | bool | derived: `true` for `patch`, `apply`, `delete`. **Required** on `command` |
-| `onSuccess` | `{toast?: text, refresh?: [data names], navigate?: action, close?: bool, stay?: bool}`; `result` bound | a toast `"<label>: done"` |
+| `onSuccess` | `{toast?: text, refresh?: [data names], navigate?: action, close?: bool, stay?: bool}`; `result` bound. `navigate` takes `open` or `navigate`: a link opens on a click only | a toast `"<label>: done"` |
 
 - **`preview: true`.** The confirm dialog shows what will change. A patch
   shows a changed-paths diff, `spec.suspend: false → true`, computed by the
@@ -2271,7 +2271,7 @@ offer undo.
   | `ok` | `onSuccess` |
   | `error` | An error toast, or field errors on a form |
   | `sent` | "<label>: sent": a command was started, and nothing will tell how it ended |
-  | `refused` | A warning toast that names the refusal ("Read-only mode is on for prod"; "Not permitted: patch on kustomizations"). Nothing happened. The refusals `object`, `changed`, `gone`, `disabled`, `revision` and `reloaded` mean that the view is out of date: it is already updating |
+  | `refused` | A warning toast that names the refusal ("Read-only mode is on for prod"; "Not permitted: patch on kustomizations"). Nothing happened. The refusals `object`, `changed`, `gone`, `disabled`, `revision` and `reloaded` mean that the view is out of date: it is already updating. `evaluation` means that the template failed or took too long, which nothing will change by itself |
   | `uncertain` | An error toast that says it may still take effect; never offered as "try again" |
 
 - **Progress and cancellation** exist only where they are honest:
@@ -2315,7 +2315,8 @@ process calls `PluginService.RunAction` directly; the RPC only translates.
 **The request** says what was clicked, never what it does: an invocation id,
 the panel (plugin, slot, template, context), the `revision` and `target_uid`
 of the `PanelState` shown, the action's key `k`, the row for an action of a
-view table's rows, the form's values, and with a confirmation what the user
+view table's rows (with the `version` that the view's window had for it), the
+form's values, and with a confirmation the id of the question and what the user
 typed.
 
 **The answer** is `ok`, `sent`, `confirm`, `refused` with a code, `error` or
@@ -2339,13 +2340,16 @@ model.
 7. the manifest declares the verb on the kind of the resolved target
    (`permission`);
 8. the object is the one shown, by UID (`object`), and the action is offered,
-   enabled (`disabled`) and the same (`changed`). For an action that changes
-   something the object is read from the cluster first, and the effect is
-   computed from that;
+   can be evaluated (`evaluation`), is enabled (`disabled`) and the same
+   (`changed`). For an action that changes something the object is read from
+   the cluster first, and the effect is computed from that; so is another
+   target, and the object of an `apply`, which may not exist yet (`create` is
+   refused when it does);
 9. klados can do it (`unsupported`);
 10. the user confirmed it (`confirm`, `typed`).
 
-Just before it runs, `AppService.Serve` checks 5 and 6 again.
+Just before it runs, `AppService.Serve` checks 5 and 6 again. No check can write:
+they run under `cluster.ReadsOnly`.
 
 **The same action.** It is evaluated with the inputs of the revision shown and
 with the newest ones, both with the submitted form values, which are the
@@ -2362,6 +2366,13 @@ user's own.
   minute's turn. The rest of an effect may depend on the time of the click
   (`requestedAt`, a link to a time range), and so may the name of an object to
   apply, which the question shows.
+- A row is not in the model, so the request says what the window showed: the
+  row's `version`, which stands for one state of one object. An action that
+  changes something, whose effect reads the row (`row`, `plugins` or a `let`),
+  is refused (`changed`) when the view has another version by now: what the user
+  saw is not known any more. One that does not read it, "suspend: true" or a
+  delete, does the same whatever the row says. Then the row of the view is
+  compared with the one on the cluster, as above.
 - An object with another UID is another object. A plugin loaded anew is
   another plugin, whatever its files say.
 - Not compared: the confirmation's text, which is asked with its newest
@@ -2370,31 +2381,62 @@ user's own.
 
 **Confirmation** is asked by the host, not by the renderer from the model:
 the model's `confirm` only tells that a question will come. The first request
-gets `confirm` with the question, and nothing happens. The same request with
-`confirmed`, and what the user typed, runs exactly that: the action is
-evaluated again at the time of the question, and must be equal in everything,
-the texts and the target's UID included. A question is asked:
+gets `confirm` with the question, and nothing happens. The question has an `id`;
+the same request with that id as `confirms`, and what the user typed, runs exactly
+that: the action is evaluated again at the time of the question, and must be
+equal in everything, the texts and the target's UID included. Any other id, one
+of a question that was refused, forgotten or asked anew, runs nothing and gets
+the question that stands, or a new one. So a confirmation may be sent again when
+its answer was lost: it never answers a question that nobody saw. A question is
+asked:
 
 - when the action has a `confirm`, or had one when it was shown; `delete`
   always has;
 - when an action that changes the cluster has another target than the panel's
   object or the row clicked, whatever the template says. An `apply` always
-  does, unless it is the panel's own object. The host writes the plugin,
-  the cluster and the target beside the template's words.
+  does, unless it is the panel's own object;
+- when the request confirms something and no such question stands.
 
-A question waits 10 minutes; confirming a forgotten one asks again.
+The question (`services.ActionConfirmation`):
+
+| Field | Whose word | |
+|---|---|---|
+| `id` | host | goes back as `confirms` |
+| `plugin`, `cluster`, `target`, `targetUid` | host | `targetUid` is missing when the object does not exist yet |
+| `effect.text` | host | all that happens, in one sentence: "Deletes the object, and then everything that it owns." |
+| `effect.kind`, `count`, `creates`, `mode`, `subresource`, `propagation`, `command` | host | the same as fields; `count` is missing when klados cannot know it (a command) |
+| `danger` | host | `true` for every `delete`, and for an `intent: danger` |
+| `pluginTexts`: `label`, `title`, `body`, `confirmLabel`, `typeToConfirm` | plugin | may say anything; without control characters, bidi overrides and other invisible ones, and cut |
+
+A renderer must draw all of the host's words, above the plugin's texts and
+apart from them, and the plugin's texts as the plugin's. It must never put
+`title` or `confirmLabel` where the user expects the app to speak.
+
+A question waits 10 minutes; confirming a forgotten one asks again. At most 64
+wait, because each keeps the state of its panel; past that the oldest is
+forgotten.
 
 **Once.** The client makes an id for each click. It is claimed before the
 checks, so the same request twice, at once or later, runs once: the second
 waits and gets the first one's answer. An id is good for one request only.
-What ran is remembered for 10 minutes after it ended, at most 4,096 of them;
-past that new clicks are refused, not old ones forgotten. A refusal is not
+What ran is remembered for 10 minutes after it ended, at most 4,096 of them, and
+1,024 of one client; past that new clicks are refused, not old ones forgotten. A refusal is not
 remembered: nothing happened. A double click has two ids; the same action of
 the same object is refused (`busy`) while one runs and for 0.5 s after it
 began.
 
-**Lost answers.** A write whose answer was lost, as `cluster.Manager.Serve`
-finds, or whose caller left, is `uncertain`, and the id never runs it again.
+**What an error means.** Before the effect began, nothing happened: `refused`. After
+that an answer is `uncertain`, and the id never runs it again, when:
+
+- its answer was lost, as `cluster.Manager.Serve` finds, or its caller left;
+- a write timed out: 502, 504, or the API server gave up waiting;
+- the cluster turned unavailable while it ran, unless the effect is `oneWrite`:
+  the last call it makes is its only write, so if the gate kept a call back,
+  nothing was sent. A plugin's command is not: its code goes on, whatever became
+  of the cluster, so an early answer never says that nothing happened.
+
+An effect says that it did nothing with an `*ActionRefusal`. Everything else is
+`error`: the cluster or the plugin refused it.
 
 **Commands** run through `plugin_command`, which tells the guest its cluster and
 nothing else. So a command with a target, arguments or form values is
@@ -2406,7 +2448,10 @@ The answer is `sent`, and `onSuccess` is not used.
 ones and questions included (DEBUG for those the frontend performs): client,
 invocation, plugin, slot, template, action id, kind, `mutates`, context, target
 with its UID, confirmed, result, refusal. Never the label, the texts, the
-reason, the arguments or the error, which may quote an object or a form.
+reason, the arguments or the error, which may quote an object or a form. Nor the
+name of a target that is not on the cluster, which may be a form's value: only of
+one that was read from there or sent there. The line is written also when the
+effect panicked.
 
 **What the panel manager provides (T11):** `services.ActionPanels`, set with
 `PluginService.SetActionPanels`. `Shown(revision)` gives the state a revision
@@ -2416,7 +2461,9 @@ panel:
 
 - `Now()`: the newest bindings, false once no window has the panel open;
 - `Row(table, row)`: the object and this plugin's output for a row, only when
-  it is a row of that table's view;
+  it is a row of that table's view, with the `Version` of the view's Record they
+  are of. RunAction compares it with the request's: a panel manager that leaves
+  it out has every action that reads its row refused;
 - `Refresh(sources)`.
 
 Bindings are never changed once given. A panel remembers its states of the
@@ -2424,13 +2471,31 @@ last 30 s at least, and the newest one while it is open; RunAction keeps the
 state a question is about. The renderer keeps the panel open until the action
 it started is answered, a context menu too.
 
-**Where the rest goes.** `actionEffects` (`pluginaction_effects.go`) has a row
-for each kind: what it is called, whether it changes the cluster, which verbs
-it needs, and `run`. Kinds without `run` pass every check and are then
-`unsupported`. T16 gives patch, apply and delete a `run`: one write, with the
-`targetUID` and `targetVersion` of the call as its precondition, and adds the
+**Effects.** `actionEffects` (`pluginaction_effects.go`) has a row for each kind:
+what it is called, whether the server does it (`acts`), whether it changes the
+cluster (`mutates`), what the question says of it (`says`), which verbs it needs,
+and `run`. Kinds without `run` pass every check and are then `unsupported`.
+RunAction does everything around `run`, so no effect can forget it: the read-only
+check, the verbs, the question, once per click, what an error means, the log, and
+what `result` is in `onSuccess`. For an effect with verbs that is the API server's
+answer: no more than `ui.StripObject` leaves of it, and nothing when the plugin may
+not `get` that kind. An effect that does not say that it changes the cluster runs
+under `cluster.ReadsOnly`, so a write of it is refused on any cluster; one that
+says so and lacks a name for its write, `acts` or `says` stops klados at its start.
+What only `run` can do is asked of every effect with verbs by
+`TestActionEffects_KeepTheirPromises`, against an API server that holds writes to
+their preconditions:
+
+- every call goes through the `ctx` it is given;
+- its last call is its only write;
+- it changes only the object with the call's `targetUID`, and where the call
+  `creates`, none that got the name meanwhile. `writeTarget` beside the test does
+  so for each kind.
+
+**Where the rest goes.** T16 gives patch, apply and delete a `run`, and adds the
 preview to the question and to what is compared (`checkedAction.token`). T18
-replaces `runCommand` and drops `commandLimits`. T29 gives dialog one. T24, T26
+replaces `runCommand` and drops `commandLimits`; `mutates` goes on to the plugin
+host, which refuses the writes. T29 gives dialog a `run`. T24, T26
 and T32 have openPanel, download and saveSettings. A form's constraints are
 checked by its renderer only until T27, which belongs between 8 and 9. Bulk
 actions are `unsupported`: they need a list of rows in the request (field 5 is
@@ -2982,8 +3047,10 @@ response: {"status": "ok" | "error" | "running",
 - **`mutates: false`.** Every write host call is refused for that
   invocation, and for the watches it starts, on any cluster ("k8s.create
   refused: the command was declared to change nothing (mutates: false)"). So a
-  non-mutating command is provably safe. It runs on a read-only cluster
-  with no confirmation, and the UI's claim about it is true.
+  non-mutating command makes no change itself. It may still leave something in
+  its memory or storage, on which a watch that it started in `plugin_init`
+  acts later, with the plugin's own permissions and held to read-only mode. It
+  runs on a read-only cluster with no confirmation.
 - **`mutates: true`.** The command is disabled on a read-only cluster
   before it is invoked (4.2). Each write is still checked on the server,
   as today (`KUBECONFIG_IDENTITY.md` task 7).
@@ -3069,14 +3136,16 @@ ends the operation as `refused`.
   cluster in any way. It cannot write through a command that declared
   `mutates: false`.
 - Load anything from the network: no remote images, fonts or scripts. A
-  link opens only on a click.
+  link opens only on a click on it, never as what follows an action
+  (`onSuccess.navigate`).
 - Exceed the limits of 5.6 and 7.5, or take more than its share of the
   executor.
 - Draw outside its slot or imitate the app's own dialogs. Confirmation
   dialogs for plugin actions are drawn by the host and always name the
   plugin: "cert-manager UI: Renew certificate web-tls?". Beside the
-  template's text the host writes the real target (kind, namespace, name),
-  which the model's `target` carries without any text of the template.
+  template's text, and apart from it, the host writes the real target (kind,
+  namespace, name) and what is done to it ("Deletes the object, and then
+  everything that it owns."), whatever the template calls that (4.10.5).
 
 ### 7.3 Why this is safe for untrusted plugins
 
@@ -3092,7 +3161,8 @@ ends the operation as `refused`.
   draw those types with the app's components and never interpret strings as
   markup.
 - **Every effect is the host's** and is checked per call: verbs, read-only
-  mode, the `mutates` declaration, resource-version conflicts.
+  mode, the `mutates` declaration, resource-version conflicts. An effect that
+  does not say that it changes the cluster cannot (4.10.5).
 - **Every GVR is a constant.** Views, lookups, pickers, tree sources,
   `code.source` and `apply` objects (their `apiVersion` and `kind` must be
   constant in the expression) are checked statically. So the permission
@@ -3554,9 +3624,9 @@ templates, one mistake each with the exact message, is
 - **Places and slots.** A value's, card's, list item's or stat's `onClick`
   takes `open`, `navigate`, `external`, `copy`, `dialog` or `openPanel`;
   `onRowClick` and a status bar's or header widget's `onClick` take
-  anything that changes nothing; `onSuccess.navigate` takes `open`,
-  `navigate` or `external`; a form's or dialog's submit `patch`, `apply`,
-  `command` or `saveSettings`. The "Allowed" column of 4.11 is checked for
+  anything that changes nothing; `onSuccess.navigate` takes `open` or
+  `navigate`; a form's or dialog's submit `patch`, `apply`, `command` or
+  `saveSettings`. The "Allowed" column of 4.11 is checked for
   a template's top-level blocks and its `value`.
 - **Versions.** A file that declares a newer `ui/1.N` than the host has
   its unknown blocks replaced by their `fallback`; what remains unknown is

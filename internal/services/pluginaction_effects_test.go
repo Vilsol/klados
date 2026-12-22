@@ -111,7 +111,7 @@ func TestRunAction_ReadOnlyBetweenTheCheckAndTheWrite(t *testing.T) {
 	db := pod("db", "u-db", map[string]any{"suspend": true})
 	d.api.put(podPath("db"), db)
 	d.panels.rows["0 db"] = ui.Row{Object: db, Version: 7}
-	d.svc.SetActionPanels(togglingPanels{d.panels, func() {
+	d.svc.SetActionPanels(hookedPanels{fakePanels: d.panels, row: func(context.Context) {
 		testza.AssertNoError(t, d.cfg.Update(func(c *config.Config) { c.ReadOnly = true }))
 	}})
 	req := d.open("detailTab", "tab", "0:row:suspend", pod("web", "u1", nil))
@@ -129,27 +129,37 @@ func TestRunAction_ForcedReadOnly(t *testing.T) {
 	testza.AssertEqual(t, 0, len(d.did))
 }
 
-// togglingPanels turns read-only mode on when RunAction reads a row, which is
-// after its own check.
-type togglingPanels struct {
+// hookedPanels calls the hooks when RunAction asks for a row, or for the newest
+// inputs.
+type hookedPanels struct {
 	*fakePanels
-	readRow func()
+	row func(ctx context.Context)
+	now func()
 }
 
-type togglingPanel struct {
+type hookedPanel struct {
 	LivePanel
-	readRow func()
+	hooks hookedPanels
 }
 
-func (p togglingPanels) Shown(rev uint64) (ShownPanel, bool) {
+func (p hookedPanels) Shown(rev uint64) (ShownPanel, bool) {
 	s, ok := p.fakePanels.Shown(rev)
-	s.Live = togglingPanel{s.Live, p.readRow}
+	s.Live = hookedPanel{s.Live, p}
 	return s, ok
 }
 
-func (p togglingPanel) Row(ctx context.Context, table string, row ActionRow) (ui.Row, bool, error) {
-	p.readRow()
+func (p hookedPanel) Row(ctx context.Context, table string, row ActionRow) (ui.Row, bool, error) {
+	if p.hooks.row != nil {
+		p.hooks.row(ctx)
+	}
 	return p.LivePanel.Row(ctx, table, row)
+}
+
+func (p hookedPanel) Now() (*ui.Bindings, bool) {
+	if p.hooks.now != nil {
+		p.hooks.now()
+	}
+	return p.LivePanel.Now()
 }
 
 // An effect that does not change the cluster through its context (a Wasm
@@ -272,7 +282,47 @@ func TestRunAction_UndeclaredWriteIsRefused(t *testing.T) {
 		res := d.run(d.open("detailTab", "tab", action, pod("web", "u1", nil)))
 		testza.AssertEqual(t, ActionFailed, res.Status, "the cluster is not even read-only")
 	}
+
+	db := pod("db", "u-db", map[string]any{"suspend": true})
+	d = newDoor(t, map[string]string{"tab": viewTab})
+	d.api.put(podPath("db"), db)
+	d.panels.rows["0 db"] = ui.Row{Object: db, Version: 7}
+	tried := false
+	d.svc.SetActionPanels(hookedPanels{fakePanels: d.panels, row: func(ctx context.Context) {
+		tried = true
+		testza.AssertNotNil(t, d.svc.resourceSvc.engine.Delete(ctx, d.id, podsGVR, "default", "db"))
+	}})
+	req := d.open("detailTab", "tab", "0:row:suspend", pod("web", "u1", nil))
+	req.Row = &ActionRow{Namespace: "default", Name: "db", UID: "u-db", Version: 7}
+	d.run(req)
+	testza.AssertTrue(t, tried)
 	testza.AssertEqual(t, 0, len(d.api.writes))
+}
+
+// A cluster that went down after the checks: what changes it does not begin.
+func TestRunAction_ClusterDownBeforeTheEffect(t *testing.T) {
+	d := newDoor(t, map[string]string{"bar": pageWith("- {label: Write, command: write, mutates: true}")})
+	ran := false
+	d.effect("command", func(context.Context, *PluginService, *actionCall) (ActionOutcome, error) {
+		ran = true
+		return ActionOutcome{Sent: true}, nil
+	})
+	// The clock is read next when the effect is about to begin.
+	checked := false
+	d.svc.SetActionPanels(hookedPanels{fakePanels: d.panels, now: func() { checked = true }})
+	d.svc.actions.now = func() time.Time {
+		if checked {
+			checked = false
+			d.outage.Refuse()
+			drainEventually(t, "the outage to be known", func() bool {
+				s, _ := d.mgr.ConnectionState(d.id)
+				return s == cluster.StatusError
+			})
+		}
+		return d.clock
+	}
+	assertRefused(t, RefusedUnavailable, d.run(d.open("page", "bar", "0:write", nil)))
+	testza.AssertFalse(t, ran)
 }
 
 func TestActionEffects_MustSayWhatTheyAre(t *testing.T) {
