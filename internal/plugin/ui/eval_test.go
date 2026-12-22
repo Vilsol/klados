@@ -131,10 +131,10 @@ func TestValueTypes(t *testing.T) {
 		{"ref without name", "{ref: \"{'gvr': 'core.v1.pods'}\"}", `{"t":"ref","state":"error","error":"ui/t.yaml:9:25: a ref needs a name"}`},
 		{"link", "{link: spec.url}", `{"t":"link","text":"example.com/docs","url":"https://example.com/docs/","safe":true}`},
 		{"link unsafe scheme", "{link: spec.bad}", `{"t":"link","text":"javascript:alert(1)","url":"javascript:alert(1)","safe":false}`},
-		{"chips", "{chips: spec.items, max: 2}", `{"t":"chips","items":[{"text":"a"},{"text":"b"}],"more":1}`},
+		{"chips", "{chips: spec.items, max: 2}", `{"t":"chips","k":"0.0","items":[{"text":"a"},{"text":"b"}],"more":1,"next":3}`},
 		{"chips item", "{chips: spec.items, item: {text: \"item + string(index)\", tone: \"index == 0 ? 'ok' : 'neutral'\"}}", `{"t":"chips","items":[{"text":"a0","tone":"ok"},{"text":"b1","tone":"neutral"},{"text":"c2","tone":"neutral"}]}`},
 		{"chips empty", "{chips: spec.none}", `{"t":"chips","state":"empty","empty":"—"}`},
-		{"labels", "{labels: metadata.labels, max: 1}", `{"t":"labels","items":[{"key":"app","value":"web"}],"more":1,"filterLink":true,"gvr":"core.v1.pods"}`},
+		{"labels", "{labels: metadata.labels, max: 1}", `{"t":"labels","k":"0.0","items":[{"key":"app","value":"web"}],"more":1,"next":2,"filterLink":true,"gvr":"core.v1.pods"}`},
 		{"icon", "{icon: lock, label: \"Locked ${metadata.name}\"}", `{"t":"icon","label":"Locked web-1","icon":"lock"}`},
 		{"secret", "{secret: {key: \"'tls.crt'\", name: \"'web-tls'\", namespace: metadata.namespace}}", `{"t":"secret","key":"tls.crt","name":"web-tls","namespace":"shop","decode":"auto"}`},
 		{"sparkline series", "{sparkline: {series: \"[1, 2.5, 3]\"}, unit: count}", `{"t":"sparkline","points":[1,2.5,3],"unit":"count"}`},
@@ -342,7 +342,7 @@ func TestContainers(t *testing.T) {
 	eq(t, `[{"id":"one","label":"One","state":"pending"},{"id":"two","label":"Two","blocks":[{"t":"text","k":"0/two.0","text":"second"}]}]`, jsonOf(t, r.Model.Blocks[0].Tabs))
 	testza.AssertEqual(t, 0, len(r.Diagnostics))
 	rep := r.Model.Blocks[1]
-	eq(t, `{"t":"repeat","k":"1","total":4,"items":[{"k":"a","blocks":[{"t":"text","k":"1[a].0","text":"0: a"}]},{"k":"b","blocks":[{"t":"text","k":"1[b].0","text":"1: b"}]},{"k":"a~2","blocks":[{"t":"text","k":"1[a~2].0","text":"2: a"}]}],"more":1}`, jsonOf(t, rep))
+	eq(t, `{"t":"repeat","k":"1","total":4,"items":[{"k":"a","blocks":[{"t":"text","k":"1[a].0","text":"0: a"}]},{"k":"b","blocks":[{"t":"text","k":"1[b].0","text":"1: b"}]},{"k":"a~2","blocks":[{"t":"text","k":"1[a~2].0","text":"2: a"}]}],"more":1,"next":4}`, jsonOf(t, rep))
 	eq(t, `[{"width":2,"blocks":[{"t":"text","k":"2.c0.0","text":"left"}]},{"width":1,"blocks":[{"t":"text","k":"2.c1.0","text":"right"}]}]`, jsonOf(t, r.Model.Blocks[2].Columns))
 	testza.AssertEqual(t, "group", r.Model.Blocks[3].T)
 	testza.AssertTrue(t, r.Model.Blocks[4].Collapsed)
@@ -374,7 +374,7 @@ func TestRowsTable(t *testing.T) {
 	testza.AssertEqual(t, "260 rows", tb.Title)
 	eq(t, `{"k":"r1","cells":[{"t":"text","text":"r1","sort":1},{"t":"number","text":"2","value":2,"sort":2}]}`, jsonOf(t, rows[1]))
 	testza.AssertTrue(t, strings.HasSuffix(rows[0].Actions[0].K, "[r0]:copy"), rows[0].Actions[0].K)
-	testza.AssertEqual(t, []string{"A table shows at most 200 rows."}, r.Model.Notices)
+	testza.AssertEqual(t, []int{60, 260}, []int{tb.More, tb.Next})
 }
 
 // A renderer that lacks a block gets its fallback (9.2).

@@ -318,6 +318,10 @@ export interface Action {
    * openPanel: the container.
    */
   container?: string;
+  /**
+   * openPanel: the port to forward.
+   */
+  port?: number;
 }
 /**
  * A resolved confirmation; the host's dialog names the plugin.
@@ -621,7 +625,7 @@ export interface ValueLink {
   safe?: boolean;
 }
 /**
- * Chips; more counts the items past max.
+ * Chips; more counts the items that are not here, k names it when more can be asked for.
  */
 export interface ValueChips {
   t: "chips";
@@ -636,6 +640,10 @@ export interface ValueChips {
   sort?: Sort;
   items?: Chip[];
   more?: number;
+  /**
+   * How many to ask for to see more of them; without it no more can be shown.
+   */
+  next?: number;
   variant?: "chip" | "square";
 }
 /**
@@ -666,6 +674,10 @@ export interface ValueLabels {
     value: string;
   }[];
   more?: number;
+  /**
+   * How many to ask for to see more of them; without it no more can be shown.
+   */
+  next?: number;
   filterLink?: boolean;
   gvr?: string;
 }
@@ -763,7 +775,7 @@ export interface BlockStats {
   }[];
 }
 /**
- * Read-only code; truncated when cut at 1 MiB.
+ * Read-only code. text is the beginning of a long one (size): the whole is fetched for the state shown (PanelText).
  */
 export interface BlockCode {
   t: "code";
@@ -772,6 +784,18 @@ export interface BlockCode {
   error?: ErrorText;
   text?: string;
   language?: string;
+  /**
+   * What the text is: a file name, a key.
+   */
+  title?: string;
+  /**
+   * The bytes of the whole text, when text is not all of it.
+   */
+  size?: number;
+  /**
+   * The lines of the whole text, with size.
+   */
+  lines?: number;
   maxLines?: number;
   wrap?: boolean;
   truncated?: boolean;
@@ -915,7 +939,7 @@ export interface BlockCard {
   blocks?: Block[];
 }
 /**
- * One group of blocks per item, keyed; more counts the items past max.
+ * One group of blocks per item, keyed; more counts the items that are not here.
  */
 export interface BlockRepeat {
   t: "repeat";
@@ -928,6 +952,10 @@ export interface BlockRepeat {
   }[];
   total?: number;
   more?: number;
+  /**
+   * How many to ask for to see more of them; without it no more can be shown.
+   */
+  next?: number;
   empty?: Empty;
 }
 /**
@@ -944,6 +972,14 @@ export interface BlockTable {
   total?: number;
   columns?: TableColumn[];
   rows?: TableRow[];
+  /**
+   * rows: how many are not here.
+   */
+  more?: number;
+  /**
+   * How many to ask for to see more of them; without it no more can be shown.
+   */
+  next?: number;
   /**
    * paged: which rows these are.
    */
@@ -1541,6 +1577,10 @@ export interface Action1 {
    * openPanel: the container.
    */
   container?: string;
+  /**
+   * openPanel: the port to forward.
+   */
+  port?: number;
 }
 /**
  * A compact list.
@@ -1562,6 +1602,10 @@ export interface BlockList {
   }[];
   total?: number;
   more?: number;
+  /**
+   * How many to ask for to see more of them; without it no more can be shown.
+   */
+  next?: number;
   empty?: Empty;
 }
 /**
@@ -1636,6 +1680,10 @@ export interface BlockTimeline {
   }[];
   order?: "desc" | "asc";
   more?: number;
+  /**
+   * How many to ask for to see more of them; without it no more can be shown.
+   */
+  next?: number;
 }
 /**
  * Steps, each with its resolved state.

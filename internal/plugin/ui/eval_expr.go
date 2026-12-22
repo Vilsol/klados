@@ -175,6 +175,8 @@ func (s *bind) ResolveName(name string) (any, bool) {
 		return s.lets, s.lets != nil
 	case nData:
 		return s.ev.data, true
+	case nSources:
+		return s.ev.sources, true
 	case nViews:
 		return s.ev.views, true
 	case nHost:

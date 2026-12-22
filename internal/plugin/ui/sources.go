@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -44,12 +45,21 @@ type DataResult struct {
 	// became outdated; values that read it are stale once that is StaleAfter
 	// old.
 	Since time.Time
+	// Incomplete, for a ready list, is why it may lack some of what it was
+	// asked for; "" when all of it was read.
+	Incomplete string
 }
+
+// sourceFields are what sources.<name> tells of a data source, whatever became
+// of it: its state (pending, ready, error, unavailable, or off when its when is
+// false), whether nothing is missing in what data.<name> gives, and why it is
+// not so.
+var sourceFields = []string{"state", "complete", "problem"}
 
 // bindData binds data.<name>: each declared source's result, null for a
 // source whose when is false; a source without a result is pending.
 func (ev *ev) bindData(root *pnode, s *bind) {
-	ev.data = map[string]any{}
+	ev.data, ev.sources = map[string]any{}, map[string]any{}
 	decl := root.child("data")
 	if decl == nil {
 		return
@@ -68,6 +78,7 @@ func (ev *ev) bindData(root *pnode, s *bind) {
 			}
 			if r.v != true {
 				ev.data[name] = nil
+				ev.about(name, "off", "")
 				continue
 			}
 		}
@@ -75,9 +86,14 @@ func (ev *ev) bindData(root *pnode, s *bind) {
 	}
 }
 
+func (ev *ev) about(name, state, problem string) {
+	ev.sources[name] = map[string]any{"state": state, "complete": state == "ready" && problem == "", "problem": problem}
+}
+
 func (ev *ev) bindSource(name string, src *pnode, s *bind) {
 	if c := src.get("const"); c != nil {
 		ev.data[name] = normalise(c.raw)
+		ev.about(name, "ready", "")
 		return
 	}
 	r, ok := ev.in.Data[name]
@@ -88,6 +104,10 @@ func (ev *ev) bindSource(name string, src *pnode, s *bind) {
 	switch r.State {
 	case DataReady:
 		ev.data[name] = normalise(r.Value)
+		ev.about(name, "ready", r.Incomplete)
+		if r.Incomplete != "" {
+			ev.notice(r.Incomplete)
+		}
 		if !r.Since.IsZero() && ev.in.Host.Now.Sub(r.Since) >= StaleAfter {
 			if ev.dataStale == nil {
 				ev.dataStale = map[string]bool{}
@@ -103,13 +123,15 @@ func (ev *ev) bindSource(name string, src *pnode, s *bind) {
 	}
 }
 
-// block records a source that did not resolve: expressions that read it
+// blockSource records a source that did not resolve: expressions that read it
 // take its state.
 func (ev *ev) blockSource(name string, r res) {
 	if ev.dataSt == nil {
 		ev.dataSt = map[string]res{}
 	}
 	ev.dataSt[name] = r
+	state := map[status]string{stPending: "pending", stUnavailable: "unavailable"}[r.st]
+	ev.about(name, orText(state, "error"), r.msg)
 }
 
 // normalise turns JSON numbers (and Go ints) into int64 or float64, as
@@ -212,7 +234,9 @@ type ListQuery struct {
 	Namespace     string
 	OwnerUID      string
 	LabelSelector string
-	Max           int
+	// Filter wants only some of them; Max is of those.
+	Filter *Filter
+	Max    int
 }
 
 // SourceRequest is what one data source needs now.
@@ -248,7 +272,7 @@ func (r SourceRequest) Identity() string {
 		return "lookup|" + strings.Join([]string{r.Lookup.Context, r.Lookup.GVR, r.Lookup.Namespace, r.Lookup.Name}, "|")
 	case "lookupAll":
 		q := r.List
-		return fmt.Sprintf("lookupAll|%s|%s|%s|%s|%s|%d", q.Context, q.GVR, q.Namespace, q.OwnerUID, q.LabelSelector, q.Max)
+		return fmt.Sprintf("lookupAll|%s|%s|%s|%s|%s|%d|%s", q.Context, q.GVR, q.Namespace, q.OwnerUID, q.LabelSelector, q.Max, q.Filter.identity())
 	case "fn":
 		return "fn|" + r.Fn + "|" + string(r.Args)
 	}
@@ -330,6 +354,11 @@ func Sources(ctx context.Context, t *Template, b *Bindings) []SourceRequest {
 					q.LabelSelector = sel
 				}
 			}
+			if f := l.get("filter"); f != nil && f.expr != nil && req.Failed == nil {
+				if args := ev.fnArgs(&req, src.child("args"), s); req.Failed == nil {
+					q.Filter = &Filter{t: t, expr: f.expr, gvr: q.GVR, args: args, key: string(req.Args)}
+				}
+			}
 			req.List = q
 			req.Key = req.Identity()
 		case "fn":
@@ -343,8 +372,9 @@ func Sources(ctx context.Context, t *Template, b *Bindings) []SourceRequest {
 	return out
 }
 
-// fnArgs evaluates the arguments of a data function.
-func (ev *ev) fnArgs(req *SourceRequest, args *pnode, s *bind) {
+// fnArgs evaluates the arguments of a data function or a filter, and gives them
+// as they are, too.
+func (ev *ev) fnArgs(req *SourceRequest, args *pnode, s *bind) map[string]any {
 	vals := map[string]any{}
 	for _, k := range args.keys() {
 		f := args.f[k]
@@ -356,12 +386,12 @@ func (ev *ev) fnArgs(req *SourceRequest, args *pnode, s *bind) {
 		r := ev.eval(f.expr, s)
 		if !r.ok() {
 			req.Failed = failedResult(r)
-			return
+			return nil
 		}
 		v, err := exactJSON(r.v)
 		if err != nil {
 			req.Failed = &DataResult{State: DataError, Error: fmt.Sprintf("%s:%d:%d: args.%s: %v", ev.t.File, f.expr.Line, f.expr.Col, k, err)}
-			return
+			return nil
 		}
 		vals[k] = v
 	}
@@ -371,9 +401,10 @@ func (ev *ev) fnArgs(req *SourceRequest, args *pnode, s *bind) {
 	}
 	if err != nil {
 		req.Failed = &DataResult{State: DataError, Error: err.Error()}
-		return
+		return nil
 	}
 	req.Args = b
+	return vals
 }
 
 // sourceScope is what the arguments of data sources and views read: the
@@ -480,8 +511,9 @@ func selectorText(v any) (string, error) {
 type Resolver interface {
 	// Get reads one object; nil and no error when it does not exist.
 	Get(ctx context.Context, ref ObjectRef) (map[string]any, error)
-	// List reads at most q.Max objects, in the engine's order.
-	List(ctx context.Context, q ListQuery) ([]map[string]any, error)
+	// List reads at most q.Max objects, in the engine's order. incomplete says
+	// for the user why there may be others; "" when there are none.
+	List(ctx context.Context, q ListQuery) (objs []map[string]any, incomplete string, err error)
 }
 
 var (
@@ -582,7 +614,7 @@ func resolveList(ctx context.Context, q ListQuery, r Resolver, perms Permissions
 	case r == nil:
 		return DataResult{State: DataUnavailable, Error: "lookups are not available here"}
 	}
-	objs, err := r.List(ctx, q)
+	objs, incomplete, err := r.List(ctx, q)
 	if err != nil {
 		return failedRead(err, "list", q.GVR)
 	}
@@ -593,7 +625,7 @@ func resolveList(ctx context.Context, q ListQuery, r Resolver, perms Permissions
 	for i, o := range objs {
 		list[i] = strip(q.GVR, o)
 	}
-	return DataResult{State: DataReady, Value: list}
+	return DataResult{State: DataReady, Value: list, Incomplete: incomplete}
 }
 
 func failedRead(err error, verb, gvr string) DataResult {
@@ -722,7 +754,7 @@ func (t *Template) Deps() Deps {
 				d.Input = true
 			}
 		}
-		for _, n := range e.Data {
+		for _, n := range slices.Concat(e.Data, e.Sources) {
 			data[n] = true
 		}
 		for _, n := range e.Views {

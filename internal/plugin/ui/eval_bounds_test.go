@@ -344,9 +344,9 @@ func (kindless) Get(context.Context, ObjectRef) (map[string]any, error) {
 	return map[string]any{"metadata": map[string]any{"name": "db"}, "data": map[string]any{"password": "aHVudGVyMg=="}, "stringData": map[string]any{"password": "hunter2"}}, nil
 }
 
-func (k kindless) List(ctx context.Context, _ ListQuery) ([]map[string]any, error) {
+func (k kindless) List(ctx context.Context, _ ListQuery) ([]map[string]any, string, error) {
 	o, err := k.Get(ctx, ObjectRef{})
-	return []map[string]any{o}, err
+	return []map[string]any{o}, "", err
 }
 
 // Keys are unique among siblings, whatever the items are called.

@@ -40,14 +40,14 @@ func (f *fakeResolver) Get(_ context.Context, ref ObjectRef) (map[string]any, er
 	return obj, nil
 }
 
-func (f *fakeResolver) List(_ context.Context, q ListQuery) ([]map[string]any, error) {
+func (f *fakeResolver) List(_ context.Context, q ListQuery) ([]map[string]any, string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.queries = append(f.queries, q)
 	if f.deny[q.GVR] {
-		return nil, ErrForbidden
+		return nil, "", ErrForbidden
 	}
-	return f.lists[q.Context+"/"+q.GVR], nil
+	return f.lists[q.Context+"/"+q.GVR], "", nil
 }
 
 const lookupTemplate = `data:

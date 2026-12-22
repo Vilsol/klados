@@ -85,6 +85,9 @@ type Action struct {
 	// patch: the change.
 	Patch *PatchSpec `json:"patch,omitempty"`
 
+	// openPanel: the port to forward.
+	Port *CelInt `json:"port,omitempty"`
+
 	// refresh: data sources to run again.
 	Refresh RefreshTargets `json:"refresh,omitempty"`
 
@@ -386,7 +389,7 @@ type Block struct {
 	Key *Cel `json:"key,omitempty"`
 
 	// code, diff: the syntax.
-	Language *CodeLanguage `json:"language,omitempty"`
+	Language *CodeBlockLanguage `json:"language,omitempty"`
 
 	// diff: the left title.
 	LeftLabel *Text `json:"leftLabel,omitempty"`
@@ -465,6 +468,9 @@ type Block struct {
 
 	// timeline.
 	Timeline *TimelineSpec `json:"timeline,omitempty"`
+
+	// code: what the text is.
+	Title *Text `json:"title,omitempty"`
 
 	// text: its tone.
 	Tone *Tone `json:"tone,omitempty"`
@@ -1165,6 +1171,48 @@ func (j *ChipItem) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+type CodeBlockLanguage string
+
+const CodeBlockLanguageAuto CodeBlockLanguage = "auto"
+const CodeBlockLanguageIni CodeBlockLanguage = "ini"
+const CodeBlockLanguageJson CodeBlockLanguage = "json"
+const CodeBlockLanguageLog CodeBlockLanguage = "log"
+const CodeBlockLanguageShell CodeBlockLanguage = "shell"
+const CodeBlockLanguageText CodeBlockLanguage = "text"
+const CodeBlockLanguageToml CodeBlockLanguage = "toml"
+const CodeBlockLanguageYaml CodeBlockLanguage = "yaml"
+
+var enumValues_CodeBlockLanguage = []interface{}{
+	"yaml",
+	"json",
+	"toml",
+	"shell",
+	"ini",
+	"text",
+	"log",
+	"auto",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *CodeBlockLanguage) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_CodeBlockLanguage {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_CodeBlockLanguage, v)
+	}
+	*j = CodeBlockLanguage(v)
+	return nil
+}
+
 type CodeLanguage string
 
 const CodeLanguageIni CodeLanguage = "ini"
@@ -1393,7 +1441,7 @@ type DataShared struct {
 // One input of a template (section 3.4): exactly one of fn, lookup, lookupAll,
 // metric or const, plus when.
 type DataSource struct {
-	// fn: arguments, each one CEL expression.
+	// fn and the filter of lookupAll: arguments, each one CEL expression.
 	Args *CelArgs `json:"args,omitempty"`
 
 	// A literal value.
@@ -3075,6 +3123,10 @@ type Lookup struct {
 
 // Objects of a kind, filtered; needs list and watch on it.
 type LookupAll struct {
+	// Only objects for which this is true, before max. Reads the object as item, and
+	// args; nothing else.
+	Filter *CelBool `json:"filter,omitempty"`
+
 	// The kind.
 	Gvr Gvr `json:"gvr"`
 

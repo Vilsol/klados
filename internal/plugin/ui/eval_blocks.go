@@ -447,6 +447,14 @@ func (ev *ev) code(n *pnode, s *bind, k string) *Block {
 	b := &Block{T: "code", K: k}
 	var e el
 	lang := n.litString("language")
+	auto := lang == "auto"
+	if auto {
+		lang = ""
+	}
+	if r := ev.text(n.get("title"), s); e.take(r) {
+		b.Title = ev.out(r.str())
+	}
+	ml := n.litInt("maxLines", 30)
 	if src := n.child("source"); src != nil {
 		r := ev.eval(src.get("ref").expr, s)
 		if !e.take(r) {
@@ -464,7 +472,12 @@ func (ev *ev) code(n *pnode, s *bind, k string) *Block {
 				}
 			}
 		}
-		b.Language = orText(lang, "yaml")
+		if auto {
+			// What the text looks like is known to whoever reads it.
+			b.Language = languageOf(b.Title, "")
+		} else {
+			b.Language = orText(lang, "yaml")
+		}
 	} else {
 		r := ev.eval(n.get("code").expr, s)
 		if !e.take(r) {
@@ -483,13 +496,12 @@ func (ev *ev) code(n *pnode, s *bind, k string) *Block {
 		if text == "" {
 			b.State = stateEmpty
 		}
-		if len(text) > MaxCodeBytes {
-			b.Truncated = true
+		if auto && lang == "" {
+			lang = languageOf(b.Title, text)
 		}
-		b.Text = ev.outLimit(text, MaxCodeBytes)
+		ev.longText(b, text, ml)
 		b.Language = orText(lang, "text")
 	}
-	ml := n.litInt("maxLines", 30)
 	b.MaxLines = &ml
 	b.Wrap = n.litBool("wrap", false)
 	return ev.failed(b, &e)
@@ -643,7 +655,7 @@ func (ev *ev) card(c *pnode, s *bind, k string) *Block {
 }
 
 // repeat draws its blocks once per item (4.5.7), keyed by key (default the
-// index), at most max items (default 50, at most 200).
+// index): max items (default 50, at most 200) until a window asks for more.
 func (ev *ev) repeat(n *pnode, s *bind, k string) *Block {
 	b := &Block{T: "repeat", K: k}
 	var e el
@@ -663,16 +675,12 @@ func (ev *ev) repeat(n *pnode, s *bind, k string) *Block {
 	}
 	total := len(list)
 	b.Total = &total
-	max := min(max(n.litInt("max", 50), 1), MaxListItems)
+	sh := ev.shows(k, total, n.litInt("max", 50))
 	as := orText(n.litString("as"), nItem)
-	items := make([]RepeatItem, 0, min(total, max))
+	items := make([]RepeatItem, 0, min(total, sh.limit))
 	seen := map[string]bool{}
 	for i, x := range list {
-		if i >= max {
-			b.More = total - max
-			break
-		}
-		if ev.cut || ev.stopMsg != "" || !ev.node() {
+		if ev.cut || ev.stopMsg != "" || !ev.draws(sh, i) || !ev.node() {
 			break
 		}
 		is := s.withItem(as, x, i)
@@ -690,6 +698,7 @@ func (ev *ev) repeat(n *pnode, s *bind, k string) *Block {
 		items = append(items, RepeatItem{K: key, Blocks: ev.blocks(n.list("blocks"), is, k+"["+key+"]")})
 	}
 	b.Items = items
+	b.More, b.Next = ev.rest(sh, len(items))
 	if total == 0 {
 		b.Empty = ev.empty(n.get("empty"), s, k, "")
 	}

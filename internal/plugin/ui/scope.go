@@ -19,6 +19,7 @@ const (
 	nLet     = "let"
 	nData    = "data"
 	nViews   = "views"
+	nSources = "sources"
 	nHost    = "host"
 	nInput   = "input"
 	nParams  = "params"
@@ -27,9 +28,12 @@ const (
 	nIndex   = "index"
 	nTotal   = "total"
 	nResult  = "result"
+	// nArgs is bound in the filter of a lookupAll only, and a field anywhere
+	// else.
+	nArgs = "args"
 )
 
-var reservedNames = []string{nSelf, nPlugins, nLet, nData, nViews, nHost, nInput, nParams, nRow, nItem, nIndex, nTotal, nResult}
+var reservedNames = []string{nSelf, nPlugins, nLet, nData, nSources, nViews, nHost, nInput, nParams, nRow, nItem, nIndex, nTotal, nResult}
 
 // Slots by scope (section 4.11).
 var (
@@ -54,6 +58,8 @@ type scope struct {
 	rowGVR string
 
 	host, data, views, input, params, result, total, row, index bool
+	// filter: of a lookupAll, evaluated for each object of the kind.
+	filter bool
 	// rowObject: row is an object (a view table), so actions on row know
 	// its kind.
 	rowObject bool
@@ -121,6 +127,11 @@ func (s scope) secret(id string) bool {
 	return slices.Contains(slices.Collect(maps.Values(s.inputs)), true)
 }
 
+// filterScope is the scope of a lookupAll's filter.
+func filterScope() scope {
+	return scope{where: "a lookupAll's filter", filter: true, items: []string{nItem, nArgs}}
+}
+
 // cellScope is the scope of a cell over objects of gvr.
 func cellScope(where, gvr string) scope {
 	return scope{where: where, cell: true, object: true, gvr: gvr}
@@ -132,6 +143,9 @@ func (s scope) isItem(name string) bool { return slices.Contains(s.items, name) 
 func (s scope) binds(name string, own string) (ok bool, msg, fix string) {
 	if s.isItem(name) {
 		return true, "", ""
+	}
+	if s.filter {
+		return false, fmt.Sprintf("%s is not bound in %s, which reads only the object, as item, and args", name, s.where), "write item." + name + " for a field of the object, and give what the panel knows in args: beside lookupAll"
 	}
 	if s.cell {
 		switch name {
@@ -172,11 +186,11 @@ func (s scope) binds(name string, own string) (ok bool, msg, fix string) {
 			return true, "", ""
 		}
 		return false, "let is not bound here: no let declares a name in scope", "declare it with let: {name: expr} on the template or an enclosing block"
-	case nData:
+	case nData, nSources:
 		if s.data {
 			return true, "", ""
 		}
-		return false, fmt.Sprintf("data is not bound in %s", s.where), "data sources are read in the template's blocks, values and actions, not by other data sources, views or the template's when"
+		return false, fmt.Sprintf("%s is not bound in %s", name, s.where), "data sources are read in the template's blocks, values and actions, not by other data sources, views or the template's when"
 	case nViews:
 		if s.views {
 			return true, "", ""

@@ -157,9 +157,13 @@ export type Block = {
   code?: string;
   source?: CodeSource;
   /**
+   * Prose with ${expr} interpolation; $${ writes a literal ${.
+   */
+  title?: string;
+  /**
    * code, diff: the syntax.
    */
-  language?: "yaml" | "json" | "toml" | "shell" | "ini" | "text" | "log";
+  language?: "yaml" | "json" | "toml" | "shell" | "ini" | "text" | "log" | "auto";
   /**
    * code: lines before "Show all".
    */
@@ -322,9 +326,13 @@ export type Block1 = {
   code?: string;
   source?: CodeSource;
   /**
+   * Prose with ${expr} interpolation; $${ writes a literal ${.
+   */
+  title?: string;
+  /**
    * code, diff: the syntax.
    */
-  language?: "yaml" | "json" | "toml" | "shell" | "ini" | "text" | "log";
+  language?: "yaml" | "json" | "toml" | "shell" | "ini" | "text" | "log" | "auto";
   /**
    * code: lines before "Show all".
    */
@@ -681,6 +689,10 @@ export type Action = {
    */
   container?: string;
   /**
+   * openPanel: the port to forward.
+   */
+  port?: string;
+  /**
    * command: the Wasm command.
    */
   command?: string;
@@ -970,6 +982,10 @@ export type Action1 = {
    * openPanel: the container.
    */
   container?: string;
+  /**
+   * openPanel: the port to forward.
+   */
+  port?: string;
   /**
    * command: the Wasm command.
    */
@@ -1293,6 +1309,10 @@ export type Action3 = {
    * openPanel: the container.
    */
   container?: string;
+  /**
+   * openPanel: the port to forward.
+   */
+  port?: string;
   /**
    * command: the Wasm command.
    */
@@ -1889,6 +1909,10 @@ export type Action4 = {
    */
   container?: string;
   /**
+   * openPanel: the port to forward.
+   */
+  port?: string;
+  /**
    * command: the Wasm command.
    */
   command?: string;
@@ -2242,6 +2266,10 @@ export type Action5 = {
    */
   container?: string;
   /**
+   * openPanel: the port to forward.
+   */
+  port?: string;
+  /**
    * command: the Wasm command.
    */
   command?: string;
@@ -2587,6 +2615,10 @@ export type Action6 = {
    * openPanel: the container.
    */
   container?: string;
+  /**
+   * openPanel: the port to forward.
+   */
+  port?: string;
   /**
    * command: the Wasm command.
    */
@@ -3046,6 +3078,10 @@ export type Action7 = {
    */
   container?: string;
   /**
+   * openPanel: the port to forward.
+   */
+  port?: string;
+  /**
    * command: the Wasm command.
    */
   command?: string;
@@ -3383,6 +3419,10 @@ export type Action8 = {
    * openPanel: the container.
    */
   container?: string;
+  /**
+   * openPanel: the port to forward.
+   */
+  port?: string;
   /**
    * command: the Wasm command.
    */
@@ -3984,6 +4024,10 @@ export type Action9 = {
    */
   container?: string;
   /**
+   * openPanel: the port to forward.
+   */
+  port?: string;
+  /**
    * command: the Wasm command.
    */
   command?: string;
@@ -4287,6 +4331,10 @@ export type Action10 = {
    */
   container?: string;
   /**
+   * openPanel: the port to forward.
+   */
+  port?: string;
+  /**
    * command: the Wasm command.
    */
   command?: string;
@@ -4578,6 +4626,10 @@ export type Action11 = {
    * openPanel: the container.
    */
   container?: string;
+  /**
+   * openPanel: the port to forward.
+   */
+  port?: string;
   /**
    * command: the Wasm command.
    */
@@ -4875,6 +4927,10 @@ export type Action12 = {
    */
   container?: string;
   /**
+   * openPanel: the port to forward.
+   */
+  port?: string;
+  /**
    * command: the Wasm command.
    */
   command?: string;
@@ -5162,6 +5218,10 @@ export type Action13 = {
    * openPanel: the container.
    */
   container?: string;
+  /**
+   * openPanel: the port to forward.
+   */
+  port?: string;
   /**
    * command: the Wasm command.
    */
@@ -5503,7 +5563,7 @@ export interface Let {
   [k: string]: Cel;
 }
 /**
- * fn: arguments, each one CEL expression.
+ * fn and the filter of lookupAll: arguments, each one CEL expression.
  */
 export interface CelArgs {
   [k: string]: Cel;
@@ -5550,6 +5610,10 @@ export interface LookupAll {
    * One CEL expression.
    */
   labelSelector?: string;
+  /**
+   * Only objects for which this is true, before max. Reads the object as item, and args; nothing else.
+   */
+  filter?: string;
   /**
    * This interface was referenced by `LookupAll`'s JSON-Schema definition
    * via the `patternProperty` "^x-".

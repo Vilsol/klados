@@ -211,6 +211,10 @@ func (w *tw) childScope(owner, key string, parent *node, sc scope, path []string
 		if key == "filter" || key == "facets" {
 			return cellScope("a view's filter and facets", w.viewGVR(parent)), false
 		}
+	case "LookupAll":
+		if key == "filter" {
+			return filterScope(), false
+		}
 	case "TableSpec":
 		return w.tableScope(key, parent, sc)
 	case "Column":
