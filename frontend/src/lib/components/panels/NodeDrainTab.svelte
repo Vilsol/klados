@@ -54,10 +54,8 @@
             report = next;
           }
         } catch (e: unknown) {
+          // It says nothing about the drain: the last report stays.
           log.warn("GetReport failed", {ctxName: ctx, name: node, error: String(e)});
-          if (!closed) {
-            report = null;
-          }
         }
       } while (again && !closed);
       loading = false;

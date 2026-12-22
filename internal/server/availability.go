@@ -33,6 +33,7 @@ var connectionProcedures = map[string]bool{
 var localProcedures = map[string]bool{
 	kladosv1connect.ClusterServiceGetClusterInfoProcedure:        true,
 	kladosv1connect.DrainServiceCancelDrainProcedure:             true,
+	kladosv1connect.DrainServiceGetReportProcedure:               true,
 	kladosv1connect.DrainServiceIsActiveProcedure:                true,
 	kladosv1connect.DrainServiceListActiveProcedure:              true,
 	kladosv1connect.LogServiceStartLogStreamProcedure:            true,

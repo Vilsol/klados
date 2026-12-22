@@ -1,5 +1,6 @@
 import {describe, it, expect, vi, beforeEach} from "vitest";
 import {render, screen, waitFor} from "@testing-library/svelte";
+import {tick} from "svelte";
 import {Code, ConnectError} from "@connectrpc/connect";
 import {Events} from "@wailsio/runtime";
 
@@ -44,6 +45,19 @@ describe("NodeDrainTab", () => {
     await waitFor(() => expect(warn).toHaveBeenCalledWith("GetReport failed", expect.objectContaining({ctxName: "k1", name: "node-a"})));
     expect(screen.queryByText("Cancel Drain")).toBeNull();
     expect(screen.getByText(/No drain activity/)).toBeTruthy();
+  });
+
+  it("keeps the last report and the cancel button when a read fails", async () => {
+    GetReport.mockResolvedValue(running);
+    open();
+    expect(await screen.findByText("Cancel Drain")).toBeTruthy();
+
+    GetReport.mockRejectedValue(new ConnectError("unavailable", Code.Unavailable));
+    changed();
+    await waitFor(() => expect(warn).toHaveBeenCalled());
+    await tick();
+    expect(screen.getByText("Cancel Drain")).toBeTruthy();
+    expect(screen.queryByText(/No drain activity/)).toBeNull();
   });
 
   it("shows a failed drain as failed, with the pods left and why", async () => {
