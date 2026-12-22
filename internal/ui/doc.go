@@ -14,10 +14,13 @@
 //	internal/ui/uitest     for tests: the services on synthetic clusters whose
 //	                       network can fail, and a UI goroutine
 //	internal/ui/list       the list core: rows, columns, scroll, selection
-//	internal/ui/editor/…   N1.6: the editor core, from spikes/nativeui/editor
+//	internal/ui/editor/…   the editor core: text, YAML highlighting, folding,
+//	                       wrapping, selection, search, line diff
+//	internal/ui/yamlview   the YAML of one object, read and compared with its
+//	                       watch
 //	internal/native        a Go module of its own: the go-gui half and the
 //	                       binary (app/ has the window and screens, widgets/ the
-//	                       widgets of N1.5 and N1.6)
+//	                       widgets, look/ what those share)
 //
 // Started in the order boot, inproc, state, and ended in the other: cancel the
 // ctx of the state and screens, close the backend, then the services.

@@ -1,0 +1,26 @@
+apiVersion: v1
+  key:"apiVersion"  punct:":"  plain:"v1"
+kind: Pod
+  key:"kind"  punct:":"  plain:"Pod"
+metadata:
+  key:"metadata"  punct:":"
+  name: broken
+  key:"name"  punct:":"  plain:"broken"
+   labels: oops
+  key:"labels"  punct:":"  plain:"oops"
+spec:
+  key:"spec"  punct:":"
+  containers:
+  key:"containers"  punct:":"
+    - name: [unclosed, flow
+  punct:"-"  key:"name"  punct:":"  punct:"["  plain:"unclosed"  punct:","  plain:"flow"  [state flow depth 1]
+      image: "unterminated
+  key:"image"  punct:":"  string:"\"unterminated"  [state quoted " depth 1]
+  replicas: three
+  string:"  replicas: three"  [state quoted " depth 1]
+	tab: indented
+  string:"\ttab: indented"  [state quoted " depth 1]
+key without colon
+  string:"key without colon"  [state quoted " depth 1]
+
+  [state quoted " depth 1]

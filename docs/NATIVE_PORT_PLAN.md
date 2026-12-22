@@ -855,7 +855,7 @@ safe on real clusters before the read-only guard moves (3.2).
 | N1.3 | **Done** (3.3). Client state v0: contexts with connection state and display names, active context, namespaces, kinds | `internal/ui/state/` | N1.2 |
 | N1.4 | **Done.** List core into the product from `spikes/nativeui/core` (`Table`, `Rows`, `Selection`, cell text) with its tests | `internal/ui/list/` | N1.1 |
 | N1.5 | **Done** (package comment of `widgets/list`; the shell of N1.7 wires it): rows on canvases instead of a tree of cells, anchored rows, column resize. `mise run native:bench` measures it. List widget into the product from the spike: sort, filter, keyboard, live rows | `internal/native/widgets/list/` | N1.4 |
-| N1.6 | Editor core moved unchanged; widget in read-only mode for YAML | `internal/ui/editor/…`, `internal/native/widgets/editor/` | N1.1 |
+| N1.6 | **Done**, with folding, indent guides and word wrap, which stage 3 had (N3.2, N3.3), autoscroll while selecting (N3.5) and the copy button (N3.4). Editor core moved, widget in read-only mode, viewer of one object. Not moved yet: `completion.go`, `schema` and the demo's `objedit`; `diff` moved, because a refresh finds the reader's place with it | `internal/ui/editor/…`, `internal/ui/yamlview/`, `internal/native/widgets/editor/`, `internal/native/widgets/yamlview/`, `internal/native/look/` | N1.1 |
 | N1.7 | Shell v0: cluster list, sidebar of kinds, list screen, object view with YAML, status bar | `internal/native/app/` | N1.3, N1.5, N1.6 |
 | N1.8 | Native check harness (8.4) and checks 1 to 6 | `internal/native/app/checks_test.go` | N1.7 |
 | N1.9 | Nix `packages.native` with the library wrapper and fonts; start-up time measured | `flake.nix` | N1.7 |
@@ -900,8 +900,8 @@ of 8.5.
 | Task | What | Files | Depends on |
 |---|---|---|---|
 | N3.1 | Editable YAML tab: save, conflict banner, Refresh, Apply (the spike's `objedit`), unsaved-edit guard on navigation | `internal/ui/yamledit/`, app | N2.1 |
-| N3.2 | Folding and indent guides | `internal/ui/editor/`, widget | 1 |
-| N3.3 | Word wrap (the viewport assumes one row per line today) | editor core, widget | N3.2 |
+| N3.2 | **Done in N1.6.** Left: folds carried through an edit (`Rows` drops them). Folding and indent guides | `internal/ui/editor/`, widget | 1 |
+| N3.3 | **Done in N1.6** (`internal/ui/editor/rows.go`). Word wrap | editor core, widget | N3.2 |
 | N3.4 | Unified diff; the Drift tab; copy and export buttons | editor, app | N3.1 |
 | N3.5 | Context menu, autoscroll while selecting, caret blink, links in hover | widget | 1 |
 | N3.6 | Lint: recovery after the first syntax error | `internal/ui/editor/schema/` | 1 |
