@@ -118,11 +118,11 @@ func NewSession(s string) *Session {
 	ss.Doc.Observe(func(old, new text.Rope, c Change) {
 		if c.From == 0 && c.OldTo == old.Len() && c.NewTo == new.Len() && old.Len() > 0 {
 			ss.HL.Reset(new) // a whole new text: nothing to keep
+			ss.Rows.reset(new, ss.Doc.Tab)
 		} else {
 			ss.HL.Edit(old, new, c.From, c.OldTo, c.NewTo)
+			ss.Rows.edit(old, new, c)
 		}
-		// Folds are not carried through an edit yet; Reload keeps them.
-		ss.Rows.reset(new, ss.Doc.Tab)
 		ss.Diags = shiftDiags(ss.Diags, c)
 	})
 	return ss
