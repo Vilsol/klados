@@ -80,7 +80,7 @@ func (l *Local) Open(ctx context.Context, req realtime.PanelRequest, fn func(rea
 }
 
 // SetHost replaces what the window contributes: its namespaces, its locale and
-// whether it shows the panel now. A hidden panel does not tick.
+// whether it shows the panel now. A hidden panel is not evaluated.
 func (p *LocalPanel) SetHost(host realtime.PanelHost) {
 	if p.panel == nil || p.ctx.Err() != nil {
 		return

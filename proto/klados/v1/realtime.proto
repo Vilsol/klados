@@ -778,9 +778,9 @@ message PanelHost {
   // on the server. Empty is "en".
   string locale = 2;
   // The panel is open but not on screen (a tab in the background, a minimised
-  // window). It still gets its states; what it re-evaluates on a timer (tick)
-  // pauses while every window showing it is hidden, and starts with an
-  // evaluation when one shows it again.
+  // window). While every window showing it is hidden a panel is not
+  // evaluated: its state stays what it was, LOADING if there was none yet.
+  // The first window that shows it again gets a new state at once.
   bool hidden = 3;
 }
 

@@ -81,7 +81,8 @@ type PanelHost struct {
 	Namespaces []string
 	// BCP 47.
 	Locale string
-	// The window does not show the panel now: it need not tick.
+	// The window does not show the panel now. One that every window hides need
+	// not be evaluated.
 	Hidden bool
 }
 

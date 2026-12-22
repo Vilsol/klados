@@ -214,6 +214,10 @@ func TestNoChangeIsLost(t *testing.T) {
 			w.m = New(context.Background(), Config{Plugins: r, Clusters: r, Outputs: r, Objects: restlessObjects{r}, Views: restlessViews{r}})
 			wins := []*window{w.open(tab("t", "web"))}
 			for round := range 6 {
+				host := tab("t", "web").Host
+				if host.Hidden = round%2 == 1; host.Hidden {
+					wins[0].Update(host)
+				}
 				var wg sync.WaitGroup
 				for range 3 {
 					wg.Go(func() {
@@ -237,6 +241,8 @@ func TestNoChangeIsLost(t *testing.T) {
 				r.mu.Lock()
 				r.on = false
 				r.mu.Unlock()
+				host.Hidden = false
+				wins[0].Update(host)
 				time.Sleep(3 * time.Second)
 				synctest.Wait()
 
@@ -309,6 +315,8 @@ func TestChurnOfWindows(t *testing.T) {
 							req.Host = host(rng)
 							win.Update(req.Host)
 						}
+						req.Host.Hidden = false
+						win.Update(req.Host)
 						// The world may take the object or the cluster away at any moment.
 						ref := pod(req.Target.Name)
 						ref.Context = req.Context

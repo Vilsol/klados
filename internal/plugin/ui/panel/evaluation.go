@@ -80,7 +80,9 @@ type evaluation struct {
 	data    map[string]*reading // by request key
 	counts  counts
 
-	// Whether the inputs differ from those of the last evaluation.
+	// What may have changed while no window showed the panel, and whether the
+	// inputs differ from those of the last evaluation.
+	noted   uint32
 	differs bool
 	// The newest inputs; the last result for the object with uid, and what it
 	// was drawn from.
@@ -224,7 +226,9 @@ func (e *evaluation) forget() {
 }
 
 // step takes in what changed, evaluates if the template can see it, and
-// returns when to look again though nothing is announced; zero for never.
+// returns when to look again though nothing is announced; zero for never. While
+// every window hides the panel it only notes the change, unless an action asks
+// for the inputs.
 func (e *evaluation) step(what uint32) (next time.Time) {
 	if why := e.m.switchedOff(e.req); why != "" {
 		e.release()
@@ -232,6 +236,11 @@ func (e *evaluation) step(what uint32) (next time.Time) {
 		e.publish(realtime.PanelState{Status: realtime.PanelError, Message: why})
 		return time.Time{}
 	}
+	e.noted |= what
+	if !e.shown.Load() && len(e.asked) == 0 {
+		return time.Time{}
+	}
+	what, e.noted = e.noted, 0
 	e.differs = e.refresh(what) || e.differs
 	if e.aboutObject() && (e.object == nil || len(e.object.recs) == 0 || e.object.failure(e.req.Target.GVR) != nil) {
 		e.bindings, e.result, e.drawn, e.differs = nil, nil, nil, true
@@ -265,7 +274,7 @@ func (e *evaluation) due(now time.Time) (next time.Time, due bool) {
 			next = t
 		}
 	}
-	if e.deps.Tick > 0 && e.shown.Load() && !e.last.IsZero() {
+	if e.deps.Tick > 0 && !e.last.IsZero() {
 		at(e.last.Add(e.deps.Tick))
 	}
 	for _, since := range e.outdated() {

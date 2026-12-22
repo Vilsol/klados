@@ -371,20 +371,43 @@ func bigObject(n, lines int) map[string]any {
 	return map[string]any{"metadata": map[string]any{"name": "web", "uid": "u1"}, "spec": map[string]any{"n": n, "files": files}}
 }
 
-// Nobody looks at a panel that every window hides: it needs no evaluation until
-// one shows it.
+// Nobody looks at a panel that every window hides: it reads and evaluates
+// nothing until one shows it, or an action asks for its inputs.
 func TestHiddenPanelIsNotEvaluated(t *testing.T) {
 	scene(t, phaseTab, func(t *testing.T, w *world) {
 		w.put(pod("web"), "u1", phase("0"))
 		req := tab("t", "web")
 		req.Host.Hidden = true
 		win := w.open(req)
+		testza.AssertEqual(t, 0, w.evaluations(func() { time.Sleep(time.Minute) }))
+		win.expect("loading: (none)")
+		testza.AssertEqual(t, 0, w.object(pod("web")).holds)
+
+		hidden, shown := req.Host, realtime.PanelHost{Locale: "en"}
+		win.Update(shown)
 		win.expect("live: 0 | web")
-		testza.AssertEqual(t, 0, w.evaluations(func() {
-			for i := range 20 {
-				w.put(pod("web"), "u1", phase(fmt.Sprint(i+1)))
-				time.Sleep(Interval)
+		first := win.Current()
+		win.Update(hidden)
+		change := func(from int) func() {
+			return func() {
+				for i := range 20 {
+					w.put(pod("web"), "u1", phase(fmt.Sprint(from+i)))
+					time.Sleep(Interval)
+				}
 			}
+		}
+		testza.AssertEqual(t, 0, w.evaluations(change(1)))
+		testza.AssertEqual(t, 1, w.evaluations(func() { win.Update(shown) }))
+		win.expect("live: 20 | web")
+
+		win.Update(hidden)
+		testza.AssertEqual(t, 0, w.evaluations(change(21)))
+		clicked, ok := w.m.Shown(first.Revision)
+		testza.AssertTrue(t, ok)
+		testza.AssertEqual(t, 1, w.evaluations(func() {
+			now, ok := clicked.Live.Now()
+			testza.AssertTrue(t, ok)
+			testza.AssertEqual(t, "40", now.Object["status"].(map[string]any)["phase"])
 		}))
 	})
 }
