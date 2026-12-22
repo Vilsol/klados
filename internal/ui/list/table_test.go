@@ -2,7 +2,6 @@ package list
 
 import (
 	"fmt"
-	"math"
 	"math/rand/v2"
 	"slices"
 	"testing"
@@ -474,17 +473,6 @@ func TestTheWheelEases(t *testing.T) {
 	testza.AssertFalse(t, r.table.Frame(300, 100))
 }
 
-func TestThumb(t *testing.T) {
-	_, _, ok := Thumb(100, 50, 50, 0)
-	testza.AssertFalse(t, ok)
-	for _, pos := range []float64{0, 1234, 3.6e6 - 1000} {
-		at, length, ok := Thumb(1000, 1000, 3.6e6, pos)
-		testza.AssertTrue(t, ok)
-		testza.AssertEqual(t, 32.0, length)
-		testza.AssertEqual(t, pos, math.Round(Dragged(1000, 1000, 3.6e6, at)))
-	}
-}
-
 func TestAnotherRowHeightKeepsTheFirstRow(t *testing.T) {
 	r := newRig(t, 1000)
 	r.table.ScrollTo(5000)
@@ -551,4 +539,20 @@ func TestChurn(t *testing.T) {
 			return
 		}
 	}
+}
+
+// A frame that comes before the Poll that Wake asked for takes note of the
+// placeholders that are due.
+func TestBodies_ThatTimeAloneChanges(t *testing.T) {
+	r := &rig{T: t, view: realtimetest.NewView(), now: noon}
+	r.table = New(Options{RowHeight: 10, Now: func() time.Time { return r.now }})
+	r.view.SetStatus(realtime.Status{State: realtime.StateSyncing})
+	r.table.SetSource(r.view)
+	r.table.Poll()
+	r.table.Frame(300, 100)
+	blank := r.table.Version()
+	r.now = r.now.Add(2 * quiet)
+	r.table.Frame(300, 100)
+	testza.AssertEqual(t, BodyLoading, r.table.Body())
+	testza.AssertNotEqual(t, blank, r.table.Version())
 }

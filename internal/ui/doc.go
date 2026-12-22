@@ -11,6 +11,8 @@
 //	                       boot.Services. Every request to a cluster goes
 //	                       through services.AppService.Serve or services.Ask
 //	internal/ui/state      client state, fed by backend only
+//	internal/ui/shell      the window without its drawing: where the user is and
+//	                       was, the open lists and object, sidebar, pickers
 //	internal/ui/uitest     for tests: the services on synthetic clusters whose
 //	                       network can fail, and a UI goroutine
 //	internal/ui/list       the list core: rows, columns, scroll, selection

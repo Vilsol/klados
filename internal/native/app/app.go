@@ -1,13 +1,9 @@
-// Package app is the native client's window: navigation, screens, dialogs and
-// shortcuts, drawn with go-gui. What does not draw or map events belongs in
-// internal/ui, with tests that need no toolkit.
+// Package app is the native client's window, drawn with go-gui: header,
+// sidebar, the list of clusters, lists, an object and its YAML, the pickers and
+// the status bar. What does not draw or map events is in internal/ui/shell and
+// what that builds on, with tests that need no toolkit.
 //
-// Now it is one window with a placeholder that lists the kubeconfig contexts.
-// The shell (N1.7) replaces view.go and takes its data from internal/ui/state;
-// until then App reads boot.Services itself, which nothing after it may do.
-//
-// The widgets go beside this package: internal/native/widgets/list (N1.5) and
-// internal/native/widgets/editor (N1.6).
+// IDs have a ":" so that go-gui takes them as they are, wherever they are.
 package app
 
 import (
@@ -16,9 +12,13 @@ import (
 	"github.com/go-gui-org/go-gui/gui"
 	"github.com/go-gui-org/go-gui/gui/backend"
 
-	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/native/look"
+	"github.com/Vilsol/klados/internal/native/widgets/list"
+	"github.com/Vilsol/klados/internal/native/widgets/yamlview"
 	"github.com/Vilsol/klados/internal/session"
+	"github.com/Vilsol/klados/internal/ui/backend/inproc"
 	"github.com/Vilsol/klados/internal/ui/boot"
+	"github.com/Vilsol/klados/internal/ui/shell"
 )
 
 const (
@@ -30,14 +30,49 @@ const (
 	Title = "Klados (native preview, read-only)"
 	// Mark is what every screen shows.
 	Mark = "Native preview, read-only"
+
+	// A window that was never sized, and how small one gets.
+	firstWidth, firstHeight = 1280, 800
+	minWidth, minHeight     = 480, 320
 )
 
 // App is the client. Its fields belong to the UI goroutine.
 type App struct {
-	svc      *boot.Services
-	title    string
-	contexts []cluster.KubeContext
-	stop     []func()
+	svc   *boot.Services
+	title string
+
+	end context.CancelFunc
+	b   *inproc.Backend
+	sh  *shell.Shell
+
+	seen shell.Place
+	// home: the keyboard is to go to what is on screen now, once that is drawn.
+	home bool
+	// lastHome is where it was to go in the last frame, wasHome that it was
+	// there.
+	lastHome string
+	wasHome  bool
+	// sent: it is on its way there.
+	sent bool
+
+	// The widgets of the list and the object on screen.
+	listOf *shell.List
+	list   *list.List
+	yamlOf *shell.Object
+	yaml   *yamlview.View
+
+	overlay overlay
+	// clusters is the list of them.
+	clusters struct {
+		filter string
+		at     shell.Cursor
+	}
+	sideWidth, objectWidth float32
+	// overThere: the sidebar is shown over a window too narrow for it.
+	overThere bool
+	grip      string // what is being dragged
+	// room is that of the list and the object, which the sidebar leaves.
+	room float32
 }
 
 // Run opens the window and returns once it is closed, by the user or because
@@ -52,43 +87,96 @@ func Run(ctx context.Context, svc *boot.Services, title string) {
 
 // New is the client over running services. Close ends it.
 func New(svc *boot.Services, title string) *App {
-	return &App{svc: svc, title: title}
+	return &App{svc: svc, title: title, sideWidth: 232, home: true}
 }
 
 // WindowCfg is the main window.
 func (a *App) WindowCfg() gui.WindowCfg {
 	var size session.WindowState
 	a.svc.Session.Read(func(s *session.Session) { size = s.Window })
+	if size.Width < minWidth || size.Height < minHeight {
+		size.Width, size.Height = firstWidth, firstHeight
+	}
 	return gui.WindowCfg{
-		Title:   a.title,
-		WMClass: ID,
-		Width:   size.Width,
-		Height:  size.Height,
-		OnInit:  a.init,
+		Title:     a.title,
+		WMClass:   ID,
+		Width:     size.Width,
+		Height:    size.Height,
+		MinWidth:  minWidth,
+		MinHeight: minHeight,
+		OnInit:    a.init,
+		OnEvent:   a.onEvent,
 	}
 }
 
 func (a *App) init(w *gui.Window) {
-	gui.SetTheme(gui.ThemeDark)
-	a.contexts = a.svc.Cluster.ListContexts()
-	// A topic's handler runs where the event is emitted, maybe under the
-	// emitter's lock, so it only passes the news on.
-	a.stop = append(a.stop, a.svc.Hub.On("kubeconfigs:updated", func([]byte) {
-		w.QueueCommand(func(w *gui.Window) {
-			a.contexts = a.svc.Cluster.ListContexts()
-			w.UpdateWindow()
-		})
-	}))
+	gui.SetTheme(look.ThemeDark)
+	switch a.svc.Settings.ResolveForCluster("").Theme {
+	case "light":
+		w.SetTheme(look.ThemeLight)
+	case "dark":
+		w.SetTheme(look.ThemeDark)
+	default:
+		w.FollowSystemAppearance(look.ThemeLight, look.ThemeDark)
+	}
+	post := func(fn func()) { w.QueueCommand(func(*gui.Window) { fn() }) }
+	ctx, end := context.WithCancel(a.svc.App.Ctx())
+	a.end = end
+	a.b = inproc.New(a.svc, post)
+	a.sh = shell.New(ctx, a.b, post, shell.Options{
+		RowHeight: list.RowHeight, CompactRowHeight: list.CompactRowHeight,
+		Changed: func() { a.changed(w) },
+		News: func(l *shell.List) {
+			if l == a.listOf && a.list != nil {
+				a.list.Changed(w)
+			}
+		},
+	})
+	a.commands(w)
 	w.SetView(a.view)
 }
 
-// Close ends the client after its window w: it hears of no more events, and
-// the window's size is kept in session-native.json.
-func (a *App) Close(w *gui.Window) {
-	for _, stop := range a.stop {
-		stop()
+// changed makes the widgets those of what is on screen.
+func (a *App) changed(w *gui.Window) {
+	if a.sh == nil {
+		return
 	}
-	a.stop = nil
+	if l := a.sh.List(); l != a.listOf || (l != nil && a.list == nil && l.Table != nil) {
+		if a.list != nil {
+			a.list.Close()
+			a.list = nil
+		}
+		if a.listOf = l; l != nil && l.Table != nil {
+			a.list = list.New(l.Table, list.Options{ID: listID, Label: a.sh.Label(l.GVR), OnOpen: a.openRow})
+			a.list.Changed(w)
+		}
+	}
+	if o := a.sh.Object(); o != a.yamlOf {
+		a.yaml = nil
+		if a.yamlOf = o; o != nil {
+			a.yaml = yamlview.Open(o.Ctx, w, a.b, o.Ref, yamlview.Options{ID: yamlID, Kind: o.Kind})
+		}
+	}
+	if a.listOf != nil && a.listOf.Table != nil && a.yamlOf == nil {
+		a.listOf.Table.SetOpened("")
+	}
+	if p := a.sh.Place(); p != a.seen {
+		a.arrived(w, a.seen, p)
+		a.seen = p
+	}
+	w.InvalidateLayout()
+}
+
+// Close ends the client after its window w: first what is on screen, then the
+// backend. The window's size is kept in session-native.json.
+func (a *App) Close(w *gui.Window) {
+	if a.list != nil {
+		a.list.Close()
+	}
+	if a.end != nil {
+		a.end()
+		a.b.Close()
+	}
 	width, height := w.WindowSize()
 	a.svc.Session.Update(func(s *session.Session) {
 		s.Window = session.WindowState{Width: width, Height: height}

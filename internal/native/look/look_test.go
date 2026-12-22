@@ -11,13 +11,27 @@ import (
 func TestContrast(t *testing.T) {
 	testza.AssertTrue(t, Contrast(gui.Hex(0x000000), gui.Hex(0xffffff)) > 20.9)
 	for name, c := range map[string]*Colors{"dark": &Dark, "light": &Light} {
-		for what, text := range map[string]gui.Color{"fg": c.Fg, "muted": c.Muted, "info": c.Info, "warn": c.Warn, "bad": c.Bad} {
-			for under, bg := range map[string]gui.Color{"bg": c.Bg, "surface": c.Surface} {
-				if got := Contrast(text, bg); got < 4.5 {
-					t.Errorf("%s: %s on %s has %.2f", name, what, under, got)
-				}
+		check := func(what string, text, under gui.Color) {
+			if got := Contrast(text, under); got < 4.5 {
+				t.Errorf("%s: %s has %.2f", name, what, got)
 			}
 		}
+		bg := map[string]gui.Color{"bg": c.Bg, "surface": c.Surface}
+		for on, under := range bg {
+			for what, text := range map[string]gui.Color{"link": c.Link, "info": c.Info, "warn": c.Warn, "bad": c.Bad} {
+				check(what+" on "+on, text, under)
+			}
+		}
+		bg["hover"], bg["selected"], bg["selected, idle"] = c.Hover, c.Selected, c.SelectedIdle
+		for on, under := range bg {
+			check("fg on "+on, c.Fg, under)
+			check("muted on "+on, c.Muted, under)
+			for i, tone := range c.Tones {
+				check(fmt.Sprint("tone ", i, " on ", on), tone.Text, Over(tone.Fill, under))
+			}
+		}
+		check("white on fill", White, c.Fill)
+		check("white on hot fill", White, c.FillHot)
 	}
 }
 
@@ -27,6 +41,10 @@ func TestCurrent(t *testing.T) {
 	testza.AssertFalse(t, Current().Dark)
 	gui.SetTheme(gui.ThemeDark)
 	testza.AssertTrue(t, Current().Dark)
+	gui.SetTheme(ThemeLight)
+	testza.AssertEqual(t, &Light, Current())
+	gui.SetTheme(ThemeDark)
+	testza.AssertEqual(t, &Dark, Current())
 }
 
 func TestThumb(t *testing.T) {

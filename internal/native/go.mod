@@ -16,6 +16,7 @@ go 1.26.0
 require (
 	github.com/MarvinJWendt/testza v0.5.2
 	github.com/Vilsol/klados v0.0.0
+	github.com/go-gui-org/go-glyph v1.31.0
 	github.com/go-gui-org/go-gui v0.101.0
 	github.com/sasha-s/go-deadlock v0.3.9
 	k8s.io/apimachinery v0.36.1
@@ -65,7 +66,6 @@ require (
 	github.com/fxamacker/cbor/v2 v2.9.1 // indirect
 	github.com/go-errors/errors v1.5.1 // indirect
 	github.com/go-gorp/gorp/v3 v3.1.0 // indirect
-	github.com/go-gui-org/go-glyph v1.31.0 // indirect
 	github.com/go-logr/logr v1.4.3 // indirect
 	github.com/go-openapi/jsonpointer v0.22.5 // indirect
 	github.com/go-openapi/jsonreference v0.21.5 // indirect

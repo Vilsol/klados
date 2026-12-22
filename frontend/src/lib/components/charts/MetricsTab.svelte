@@ -21,13 +21,13 @@
 
   let {ctxName, gvr, namespace, name}: Props = $props();
 
-  let capability: MetricsCapability | null = $state(null);
+  let capability = $state<MetricsCapability | null>(null);
   let capabilityLoading: boolean = $state(true);
   let capabilityError: string | null = $state(null);
   let rangeMinutes: number = $state(15);
   let forceZero: boolean = $state(true);
   let zoomRange: {min: number; max: number} | null = $state(null);
-  let response: MetricsResponse | null = $state(null);
+  let response = $state<MetricsResponse | null>(null);
   let fetchError: string | null = $state(null);
   // Rolling data accumulation for metrics-server (no Prometheus history)
   let rollingData: Map<string, TimeSeriesPoint[]> = $state(new Map());
