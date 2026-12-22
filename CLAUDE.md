@@ -185,8 +185,8 @@ Every call passes the connection's gate (`link.go`), which sits in `conn.Config`
 
 - unmarked: it waits for the cluster, at most 5 minutes. The default, because it may be a step of something longer in a library that knows nothing of the gate (Helm, kubectl).
 - `cluster.FailFast(ctx)`: refused at once with a `*cluster.UnavailableError`. For polls, pages and whatever is asked again.
-- `cluster.ReadsOnly(ctx)`, which goes with either: a write is refused whatever the cluster allows.
 - `cluster.ThroughOutages(ctx)`: one operation of several calls. Refused at once until it has begun, then it waits.
+- `cluster.ReadsOnly(ctx)`, together with either: a write is refused, whatever the cluster allows.
 
 A read whose connection broke is sent again after the monitor's next verdict. A write is never sent twice; one that never got a connection (`wireTrace`: `GotConn` was not called) was not sent, and is treated like a read. Libraries that take no context get the marks through `Manager.ResolvedClient(ctx, …)`.
 
