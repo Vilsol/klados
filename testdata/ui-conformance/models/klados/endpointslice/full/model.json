@@ -1,0 +1,339 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "endpointslice",
+  "label": "Addresses",
+  "blocks": [
+    {
+      "t": "fields",
+      "k": "0",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "Address Type",
+          "value": {
+            "t": "text",
+            "text": "IPv4",
+            "mono": true,
+            "copy": "IPv4"
+          }
+        }
+      ]
+    },
+    {
+      "t": "table",
+      "k": "1",
+      "source": "rows",
+      "title": "Ports",
+      "total": 2,
+      "columns": [
+        {
+          "id": "name",
+          "label": "Name",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "port",
+          "label": "Port",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "protocol",
+          "label": "Protocol",
+          "align": "start",
+          "width": "auto"
+        }
+      ],
+      "rows": [
+        {
+          "k": "0",
+          "cells": [
+            {
+              "t": "text",
+              "text": "http",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "http"
+            },
+            {
+              "t": "text",
+              "text": "8080",
+              "mono": true,
+              "sort": "8080"
+            },
+            {
+              "t": "text",
+              "text": "TCP",
+              "mono": true,
+              "sort": "TCP"
+            }
+          ]
+        },
+        {
+          "k": "1",
+          "cells": [
+            {
+              "t": "text",
+              "state": "empty",
+              "mono": true,
+              "maxLines": 0,
+              "empty": "—"
+            },
+            {
+              "t": "text",
+              "text": "9090",
+              "mono": true,
+              "sort": "9090"
+            },
+            {
+              "t": "text",
+              "text": "UDP",
+              "mono": true,
+              "sort": "UDP"
+            }
+          ]
+        }
+      ],
+      "search": false,
+      "select": "none",
+      "empty": "Nothing to show"
+    },
+    {
+      "t": "table",
+      "k": "2",
+      "source": "rows",
+      "title": "Addresses",
+      "total": 4,
+      "columns": [
+        {
+          "id": "address",
+          "label": "Address",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "node",
+          "label": "Node",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "ready",
+          "label": "Ready",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "serving",
+          "label": "Serving",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "terminating",
+          "label": "Terminating",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "target-ref",
+          "label": "Target Ref",
+          "align": "start",
+          "width": "auto"
+        }
+      ],
+      "rows": [
+        {
+          "k": "0",
+          "cells": [
+            {
+              "t": "text",
+              "text": "10.0.1.12",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "10.0.1.12"
+            },
+            {
+              "t": "text",
+              "text": "worker-1",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "worker-1"
+            },
+            {
+              "t": "badge",
+              "text": "True",
+              "tone": "ok",
+              "sort": "True"
+            },
+            {
+              "t": "badge",
+              "text": "True",
+              "tone": "ok",
+              "sort": "True"
+            },
+            {
+              "t": "badge",
+              "text": "False",
+              "tone": "neutral",
+              "sort": "False"
+            },
+            {
+              "t": "ref",
+              "text": "web-7d4b9c6f5d-x2x9q",
+              "ref": {
+                "gvr": "core.v1.pods",
+                "namespace": "shop",
+                "name": "web-7d4b9c6f5d-x2x9q",
+                "text": "web-7d4b9c6f5d-x2x9q"
+              },
+              "sort": "web-7d4b9c6f5d-x2x9q"
+            }
+          ]
+        },
+        {
+          "k": "1",
+          "cells": [
+            {
+              "t": "text",
+              "text": "10.0.2.31",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "10.0.2.31"
+            },
+            {
+              "t": "text",
+              "text": "worker-2",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "worker-2"
+            },
+            {
+              "t": "badge",
+              "text": "False",
+              "tone": "error",
+              "sort": "False"
+            },
+            {
+              "t": "badge",
+              "text": "True",
+              "tone": "ok",
+              "sort": "True"
+            },
+            {
+              "t": "badge",
+              "text": "True",
+              "tone": "warn",
+              "sort": "True"
+            },
+            {
+              "t": "ref",
+              "text": "web-7d4b9c6f5d-p8k4z",
+              "ref": {
+                "gvr": "core.v1.pods",
+                "namespace": "shop",
+                "name": "web-7d4b9c6f5d-p8k4z",
+                "text": "web-7d4b9c6f5d-p8k4z"
+              },
+              "sort": "web-7d4b9c6f5d-p8k4z"
+            }
+          ]
+        },
+        {
+          "k": "2",
+          "cells": [
+            {
+              "t": "text",
+              "text": "10.0.3.7, 10.0.3.8",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "10.0.3.7, 10.0.3.8"
+            },
+            {
+              "t": "text",
+              "state": "empty",
+              "mono": true,
+              "maxLines": 0,
+              "empty": "—"
+            },
+            {
+              "t": "badge",
+              "text": "True",
+              "tone": "ok",
+              "sort": "True"
+            },
+            {
+              "t": "badge",
+              "text": "True",
+              "tone": "ok",
+              "sort": "True"
+            },
+            {
+              "t": "badge",
+              "text": "False",
+              "tone": "neutral",
+              "sort": "False"
+            },
+            {
+              "t": "ref",
+              "text": "Node/worker-3",
+              "ref": {
+                "kind": "Node",
+                "name": "worker-3",
+                "text": "Node/worker-3"
+              },
+              "sort": "Node/worker-3"
+            }
+          ]
+        },
+        {
+          "k": "3",
+          "cells": [
+            {
+              "t": "text",
+              "text": "10.0.4.9",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "10.0.4.9"
+            },
+            {
+              "t": "text",
+              "state": "empty",
+              "mono": true,
+              "maxLines": 0,
+              "empty": "—"
+            },
+            {
+              "t": "badge",
+              "text": "False",
+              "tone": "error",
+              "sort": "False"
+            },
+            {
+              "t": "badge",
+              "text": "False",
+              "tone": "error",
+              "sort": "False"
+            },
+            {
+              "t": "badge",
+              "text": "False",
+              "tone": "neutral",
+              "sort": "False"
+            },
+            {
+              "t": "ref",
+              "state": "empty",
+              "empty": "—"
+            }
+          ]
+        }
+      ],
+      "search": false,
+      "select": "none",
+      "empty": "Nothing to show"
+    }
+  ]
+}

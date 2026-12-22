@@ -27,7 +27,6 @@
   import CSICapabilitiesPanel from "./panels/CSICapabilitiesPanel.svelte";
   import CRDPanel from "./panels/CRDPanel.svelte";
   import CRDSchemaPanel from "./panels/CRDSchemaPanel.svelte";
-  import EndpointSlicePanel from "./panels/EndpointSlicePanel.svelte";
   import MetadataPanel from "./panels/MetadataPanel.svelte";
   import DriftPanel from "./panels/DriftPanel.svelte";
   import ActionsToolbar from "./panels/ActionsToolbar.svelte";
@@ -62,7 +61,6 @@
     ["crd", CRDPanel as PanelComponent],
     ["crd-schema", CRDSchemaPanel as PanelComponent],
     ["metrics", MetricsTab as PanelComponent],
-    ["endpointslice", EndpointSlicePanel as PanelComponent],
     ["metadata", MetadataPanel as PanelComponent],
     ["drift", DriftPanel as PanelComponent],
     ["related", LiveRelatedPanel as PanelComponent],
@@ -389,8 +387,6 @@
           <div class="h-full"><PanelCmp {obj} /></div>
         {:else if panel === 'metrics'}
           <PanelCmp {obj} {ctxName} {gvr} {namespace} {name} />
-        {:else if panel === 'endpointslice'}
-          <div class="overflow-auto h-full"><PanelCmp {obj} {ctxName} /></div>
         {:else if panel === 'metadata'}
           <div class="overflow-auto h-full"><PanelCmp {obj} /></div>
         {:else if panel === 'related'}

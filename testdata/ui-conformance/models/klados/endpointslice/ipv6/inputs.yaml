@@ -1,0 +1,5 @@
+object: klados/endpointslice.json
+patch:
+  addressType: IPv6
+  ports: [{}]
+  endpoints: [{addresses: ["2001:db8:85a3:8d3:1319:8a2e:370:7348"], nodeName: ip-10-0-12-34.eu-west-1.compute.internal, targetRef: {kind: Pod, name: web-7d4b9c6f5d-x2x9q}}, {}]

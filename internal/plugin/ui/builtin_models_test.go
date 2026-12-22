@@ -82,6 +82,9 @@ func TestBuiltinModels_ManyEntries(t *testing.T) {
 		"rules": {"rules": list(n, func(i int) map[string]any {
 			return map[string]any{"apiGroups": []any{"example.com"}, "resources": names[:20], "verbs": []any{"get", "list"}}
 		})},
+		"endpointslice": {"endpoints": list(n, func(i int) map[string]any {
+			return map[string]any{"addresses": []any{fmt.Sprintf("10.0.%d.%d", i/250, i%250)}, "nodeName": names[i], "targetRef": map[string]any{"kind": "Pod", "name": names[i]}}
+		})},
 		"ingress": {"spec": map[string]any{"rules": list(n, func(i int) map[string]any {
 			return map[string]any{"host": fmt.Sprintf("shop-%d.example.com", i), "http": map[string]any{"paths": []any{map[string]any{"path": "/", "backend": map[string]any{"service": map[string]any{"name": names[i]}}}}}}
 		})}},

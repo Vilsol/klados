@@ -1,0 +1,2 @@
+object: klados/endpointslice.json
+patch: {addressType: null, ports: null, endpoints: null}
