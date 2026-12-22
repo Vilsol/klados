@@ -35,6 +35,7 @@ func TestScrollingSideways(t *testing.T) {
 	wheel := gui.Event{ScrollY: -3, Modifiers: gui.ModShift}
 	testza.AssertGreater(t, left("list:body-main", wheel), float32(0))
 	testza.AssertEqual(t, float64(0), r.l.T.Top())
+	testza.AssertEqual(t, r.shape("list:body-main").X, r.shape("list:head-main").X)
 	testza.AssertGreater(t, left("list:head-main", wheel), float32(0), "over the titles")
 	testza.AssertLess(t, left("list:body-pinned", gui.Event{ScrollX: 1}), float32(0), "a wheel that tilts")
 	testza.AssertGreater(t, left("list:body-main", gui.Event{ScrollX: -0.4, ScrollPrecise: true}), float32(0), "a trackpad")
@@ -79,6 +80,31 @@ func TestAColumnIsCarriedToTheEnd(t *testing.T) {
 		r.w.FrameFn()
 	}
 	testza.AssertEqual(t, draws, r.l.Draws, "it is over")
+}
+
+// The line is where the column would go, and there is none where it is now.
+func TestWhereAColumnWouldGo(t *testing.T) {
+	r := newRig(t, 1000, 300, core.Options{Layout: core.Layout{Shown: []core.Column{
+		{ID: core.NameID, Pinned: true, Fixed: true, Width: 100}, {ID: "a", Fixed: true, Width: 100}, {ID: "b", Fixed: true, Width: 100}, {ID: "c", Fixed: true, Width: 100},
+	}}})
+	r.w.FrameFn()
+	r.w.FrameFn()
+	type drop struct {
+		to   int
+		line float32
+	}
+	at := func(id string, x float32) drop {
+		r.l.moving = &moving{id: id, x: x}
+		to, line := r.l.dropAt()
+		return drop{to, line}
+	}
+	testza.AssertEqual(t, drop{0, -1}, at("a", 140))
+	testza.AssertEqual(t, drop{0, -1}, at("a", 240))
+	testza.AssertEqual(t, drop{1, 200}, at("a", 260))
+	testza.AssertEqual(t, drop{2, 300}, at("a", 900))
+	testza.AssertEqual(t, drop{0, 0}, at("c", 10))
+	testza.AssertEqual(t, drop{1, 100}, at("c", 160))
+	testza.AssertEqual(t, drop{2, -1}, at("c", 260))
 }
 
 func TestTheKeysReachColumnsOutOfView(t *testing.T) {

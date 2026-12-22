@@ -389,6 +389,7 @@ func (l *List) grid(w *gui.Window) gui.View {
 		Height:      headerHeight,
 		AmendLayout: l.placeTitles,
 		Content: []gui.View{
+			l.menu(w),
 			l.titles(),
 			halves("head", canvas(gui.DrawCanvasCfg{ID: "corner", Sizing: gui.FixedFill, Width: look.BarWidth, OnDraw: l.drawCorner}),
 				gui.DrawCanvasCfg{OnClick: l.onHeadPress, OnMouseMove: l.onHeadMove, OnMouseLeave: l.onHeadLeave, OnMouseScroll: l.onWheel}, l.drawHead),
@@ -405,7 +406,7 @@ func (l *List) grid(w *gui.Window) gui.View {
 			l.message(),
 		},
 	})
-	content := []gui.View{l.withMenu(header, w), body}
+	content := []gui.View{header, body}
 	if size, across := l.across(); across > size && size > 0 {
 		content = append(content, l.hbar.View(l.c, version))
 	}
@@ -533,10 +534,10 @@ func (l *List) placeRows(ctx gui.EventCtx) {
 
 func (l *List) placeTitles(ctx gui.EventCtx) {
 	stack := ctx.Layout
-	if len(stack.Children) == 0 {
+	if len(stack.Children) < 2 {
 		return
 	}
-	titles := stack.Children[0].Children
+	titles := stack.Children[1].Children
 	l.headX, l.headY = stack.Shape.X, stack.Shape.Y
 	for i := range min(len(titles), len(l.T.Columns())) {
 		sh := titles[i].Shape

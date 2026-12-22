@@ -136,16 +136,17 @@ func (l *List) openMenu(id string, w *gui.Window) {
 	if i < 0 {
 		return
 	}
-	from, to := l.titleSpan(i)
-	press := gui.Event{Type: gui.EventMouseDown, MouseButton: gui.MouseRight, MouseX: l.headX + (from+to)/2, MouseY: l.headY + headerHeight/2}
+	from, _ := l.titleSpan(i)
+	press := gui.Event{Type: gui.EventMouseDown, MouseButton: gui.MouseRight, MouseX: l.headX + from + padX, MouseY: l.headY + headerHeight - 4}
 	release := press
 	release.Type = gui.EventMouseUp
 	w.EventFn(&press)
 	w.EventFn(&release)
 }
 
-// withMenu adds the menu of the columns to the header.
-func (l *List) withMenu(header gui.View, w *gui.Window) gui.View {
+// menu is behind the header, where a press of the right button gets to: it
+// opens the menu of the column there.
+func (l *List) menu(w *gui.Window) gui.View {
 	id := l.id("head")
 	var items []gui.MenuItemCfg
 	if i := l.columnOf(l.menuCol); i >= 0 && w.IsFocus(gui.ScopeID(id, "popup")) {
@@ -163,7 +164,7 @@ func (l *List) withMenu(header gui.View, w *gui.Window) gui.View {
 		}
 	}
 	return gui.ContextMenu(w, gui.ContextMenuCfg{
-		ID: id, Sizing: gui.FillFixed, Height: headerHeight, Padding: gui.PaddingNone, FloatZIndex: 50, Items: items, Content: []gui.View{header},
+		ID: id, Sizing: gui.FillFill, Padding: gui.PaddingNone, FloatZIndex: 50, Items: items,
 		OnAnyClick: func(ctx gui.EventCtx) {
 			col, _ := l.columnUnder(ctx.Event.MouseX)
 			if col < 0 {
@@ -237,7 +238,7 @@ func (l *List) pressTitle(col int, ctx gui.EventCtx) {
 // dropped now, and where the line is drawn that says so, -1 if it would stay.
 func (l *List) dropAt() (to int, line float32) {
 	at := l.moving.x - l.T.PinnedWidth() + l.T.Left()
-	own, line := -1, 0
+	own, others := 0, 0
 	for i, c := range l.T.Columns() {
 		s := l.T.Spans()[i]
 		switch {
@@ -245,10 +246,13 @@ func (l *List) dropAt() (to int, line float32) {
 		case c.Pinned:
 			line = s.X + s.W
 		case c.ID == l.moving.id:
-			own = to
-		case s.X+s.W/2 < at:
-			to++
-			line = s.X + s.W
+			own = others
+		default:
+			others++
+			if s.X+s.W/2 < at {
+				to++
+				line = s.X + s.W
+			}
 		}
 	}
 	if to == own {
