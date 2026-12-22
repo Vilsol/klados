@@ -5,6 +5,7 @@ import (
 
 	"github.com/go-gui-org/go-gui/gui"
 
+	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/resource"
 	core "github.com/Vilsol/klados/internal/ui/list"
 )
@@ -19,13 +20,7 @@ const (
 	badgePad = 7
 )
 
-// snap moves a coordinate to a whole pixel of the screen, where text and
-// lines are sharp.
-func snap(dc *gui.DrawContext, v float32) float32 {
-	return float32(math.Round(float64(v*dc.Scale))) / dc.Scale
-}
-
-// left is where column 0 of a half is drawn.
+// origin is where column 0 of a half is drawn.
 func (l *List) origin(pinned bool) float32 {
 	if pinned {
 		return 0
@@ -37,8 +32,8 @@ func (l *List) drawHead(dc *gui.DrawContext, pinned bool) {
 	l.Draws++
 	dc.FilledRect(0, dc.Height-1, dc.Width, 1, l.c.Border)
 	sort := l.T.Sort()
-	x0 := snap(dc, l.origin(pinned))
-	y := snap(dc, (dc.Height-l.headH)/2)
+	x0 := look.Snap(dc, l.origin(pinned))
+	y := look.Snap(dc, (dc.Height-l.headH)/2)
 	for i, c := range l.T.Columns() {
 		s := l.T.Spans()[i]
 		x := x0 + s.X
@@ -61,7 +56,7 @@ func (l *List) drawHead(dc *gui.DrawContext, pinned bool) {
 		if c.Align == resource.AlignRight {
 			tx = x + s.W - padX - width
 		}
-		dc.Text(snap(dc, tx), y, title, style)
+		dc.Text(look.Snap(dc, tx), y, title, style)
 		if sorted {
 			ax, ay := tx+width+6, dc.Height/2
 			if c.Align == resource.AlignRight {
@@ -81,7 +76,7 @@ func (l *List) drawHead(dc *gui.DrawContext, pinned bool) {
 		if i == l.drag || (i == l.headOver && l.edgeOver) {
 			line, w = l.c.Accent, 2
 		}
-		dc.FilledRect(snap(dc, x+s.W-w), 6, w, dc.Height-12, line)
+		dc.FilledRect(look.Snap(dc, x+s.W-w), 6, w, dc.Height-12, line)
 	}
 }
 
@@ -101,11 +96,11 @@ func (l *List) drawBody(dc *gui.DrawContext, pinned bool) {
 		return
 	}
 	h := l.T.RowHeight()
-	x0 := snap(dc, l.origin(pinned))
+	x0 := look.Snap(dc, l.origin(pinned))
 	selected, _ := l.T.Selected()
 	hovered := l.T.Hovered()
 	l.T.Rows(func(i int, y float32, r *core.Row) {
-		y = snap(dc, y)
+		y = look.Snap(dc, y)
 		if r == nil {
 			l.drawPlaceholders(dc, pinned, i, y)
 			return
@@ -128,10 +123,10 @@ func (l *List) drawBody(dc *gui.DrawContext, pinned bool) {
 		if c.Pinned != pinned || x+s.W < 0 || x > dc.Width {
 			continue
 		}
-		dc.FilledRect(snap(dc, x+s.W-1), 0, 1, dc.Height, l.c.Line)
+		dc.FilledRect(look.Snap(dc, x+s.W-1), 0, 1, dc.Height, l.c.Line)
 		l.T.Rows(func(_ int, y float32, r *core.Row) {
 			if r != nil {
-				l.drawCell(dc, r, c, &r.Cells[i], x, snap(dc, y), s.W, h)
+				l.drawCell(dc, r, c, &r.Cells[i], x, look.Snap(dc, y), s.W, h)
 			}
 		})
 	}
@@ -177,7 +172,7 @@ func (l *List) drawCell(dc *gui.DrawContext, r *core.Row, col core.Column, c *co
 		color := l.c.Healthy
 		switch r.Health {
 		case core.Unhealthy:
-			color = l.c.Bad
+			color = l.c.Failed
 		case core.Progressing:
 			color = l.c.Creating
 		}
@@ -204,7 +199,7 @@ func (l *List) drawCell(dc *gui.DrawContext, r *core.Row, col core.Column, c *co
 	case resource.AlignCenter:
 		left += max(room-l.measure(text), 0) / 2
 	}
-	dc.Text(snap(dc, left), snap(dc, y+(h-l.bodyH)/2), text, style)
+	dc.Text(look.Snap(dc, left), look.Snap(dc, y+(h-l.bodyH)/2), text, style)
 }
 
 func (l *List) drawBadge(dc *gui.DrawContext, c *core.Cell, col core.Column, left, y, room, h float32) {
@@ -214,12 +209,12 @@ func (l *List) drawBadge(dc *gui.DrawContext, c *core.Cell, col core.Column, lef
 		left += max(room-w, 0)
 	}
 	tone := l.c.Tones[c.Tone]
-	left, top := snap(dc, left), snap(dc, y+(h-badgeH)/2)
+	left, top := look.Snap(dc, left), look.Snap(dc, y+(h-badgeH)/2)
 	dc.FilledRoundedRect(left, top, w, badgeH, 4, l.ink(tone.Fill))
 	dc.RoundedRect(left+0.5, top+0.5, w-1, badgeH-1, 4, l.ink(tone.Line), 1)
 	style := l.small
 	style.Color = tone.Text
-	dc.Text(snap(dc, left+badgePad), snap(dc, top+(badgeH-l.smallH)/2), text, style)
+	dc.Text(look.Snap(dc, left+badgePad), look.Snap(dc, top+(badgeH-l.smallH)/2), text, style)
 }
 
 // drawContainers draws a square per container: init containers, then the main
@@ -231,10 +226,10 @@ func (l *List) drawContainers(dc *gui.DrawContext, c *core.Cell, x, y, end, h fl
 		}
 		return l.ink(color)
 	}
-	x, top := x+2, snap(dc, y+(h-square)/2)
+	x, top := x+2, look.Snap(dc, y+(h-square)/2)
 	for i, sq := range c.Containers {
 		if i > 0 && c.Containers[i-1].Group != sq.Group {
-			dc.FilledRect(snap(dc, x-3), top+square/2, 7, 1, fade(l.c.Muted))
+			dc.FilledRect(look.Snap(dc, x-3), top+square/2, 7, 1, fade(l.c.Muted))
 			x += groupGap
 		}
 		room := end - x
@@ -244,10 +239,10 @@ func (l *List) drawContainers(dc *gui.DrawContext, c *core.Cell, x, y, end, h fl
 		if room < square {
 			style := l.small
 			style.Color = l.c.Muted
-			dc.Text(x-2, snap(dc, y+(h-l.smallH)/2), "…", style)
+			dc.Text(x-2, look.Snap(dc, y+(h-l.smallH)/2), "…", style)
 			return
 		}
-		left := snap(dc, x)
+		left := look.Snap(dc, x)
 		outline := func(color gui.Color) {
 			dc.RoundedRect(left+0.75, top+0.75, square-1.5, square-1.5, 2.5, fade(color), 1.5)
 		}
@@ -259,13 +254,13 @@ func (l *List) drawContainers(dc *gui.DrawContext, c *core.Cell, x, y, end, h fl
 		case "healthy":
 			dc.FilledRoundedRect(left, top, square, square, 3, fade(l.c.Healthy))
 		case "crashloop":
-			dc.FilledRoundedRect(left, top, square, square, 3, fade(l.c.Bad))
+			dc.FilledRoundedRect(left, top, square, square, 3, fade(l.c.Failed))
 		case "failed":
-			outline(l.c.Bad)
+			outline(l.c.Failed)
 		case "completed":
 			outline(l.c.Healthy)
 		case "blocked":
-			dc.FilledRect(left, top+square/2-1, square, 2, fade(l.c.Bad))
+			dc.FilledRect(left, top+square/2-1, square, 2, fade(l.c.Failed))
 		default:
 			outline(l.c.Thumb)
 		}
@@ -284,25 +279,6 @@ func (l *List) drawPlaceholders(dc *gui.DrawContext, pinned bool, row int, y flo
 			dc.FilledRoundedRect(x0+s.X+padX, y+l.T.RowHeight()/2-5, min(w, 240), 10, 4, l.c.Placeholder)
 		}
 	}
-}
-
-func (l *List) drawVBar(dc *gui.DrawContext) {
-	if at, length, ok := l.vThumb(); ok {
-		dc.FilledRoundedRect(3, float32(at)+2, dc.Width-5, float32(length)-4, 3, l.thumb())
-	}
-}
-
-func (l *List) drawHBar(dc *gui.DrawContext) {
-	if at, length, ok := l.hThumb(); ok {
-		dc.FilledRoundedRect(float32(at)+2, 3, float32(length)-4, dc.Height-5, 3, l.thumb())
-	}
-}
-
-func (l *List) thumb() gui.Color {
-	if l.barOver {
-		return l.c.ThumbHot
-	}
-	return l.c.Thumb
 }
 
 // natural is the width that shows what a column has on screen in full.

@@ -50,30 +50,35 @@ func toRow(id uint32, rec *realtime.Record, latest *realtime.ColumnSet, columns 
 func toCells(rec *realtime.Record, latest *realtime.ColumnSet, ids []string) []*kladosv1.Cell {
 	cells := make([]*kladosv1.Cell, len(ids))
 	for i, id := range ids {
-		c, ok := rec.CellIn(latest, id)
-		if !ok {
-			c = realtime.StateCell(realtime.CellUnavailable)
-		}
-		cells[i] = toCell(c)
+		cells[i] = toCell(cellIn(rec, latest, id))
 	}
 	return cells
 }
 
+func cellIn(rec *realtime.Record, latest *realtime.ColumnSet, id string) realtime.Cell {
+	if c, ok := rec.CellIn(latest, id); ok {
+		return c
+	}
+	return realtime.StateCell(realtime.CellUnavailable)
+}
+
 // outdated reports whether a client that was sent rec's cells while held was
-// the newest set lacks one that rec has now that latest is. The set then
+// the newest set must be sent them again now that latest is. The set then
 // returned to one rec was computed on (a plugin reloaded with the same
-// templates), so no new Record will bring the cell. Every other change of
-// the set ends in a new Record.Version once the Store's backfill reached rec
+// templates), so no new Record will bring them. Every other change of the set
+// ends in a new Record.Version once the Store's backfill reached rec
 // (store/backfill.go); until then the client keeps what it shows.
 func outdated(rec *realtime.Record, held, latest *realtime.ColumnSet, ids []string) bool {
 	if held == latest {
 		return false
 	}
+	behind := rec.Columns != latest
 	for _, id := range ids {
-		if now, ok := rec.CellIn(latest, id); !ok || now.IsState() {
+		now := cellIn(rec, latest, id)
+		if behind && now.IsState() {
 			continue
 		}
-		if then, ok := rec.CellIn(held, id); !ok || then.IsState() {
+		if now != cellIn(rec, held, id) {
 			return true
 		}
 	}

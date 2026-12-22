@@ -170,7 +170,8 @@ describe("a model cannot inject", () => {
       n++;
     }
     expect(n).toBeGreaterThan(40);
-  });
+    // Renders the panel once for every text in it: 1 s alone, 6 s in the gate.
+  }, 30_000);
 
   it("a column's width is a share, whatever the model says", () => {
     const width = "1fr); background: url(https://evil.example)" as unknown as number;

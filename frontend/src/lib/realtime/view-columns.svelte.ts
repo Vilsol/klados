@@ -29,7 +29,7 @@ export interface ViewColumn {
 }
 
 /** The descriptor column's id. Descriptors do not carry one yet; it defaults to the name. */
-export function columnId(c: ColumnDef): string {
+export function columnId(c: Pick<ColumnDef, "name">): string {
   return c.name;
 }
 

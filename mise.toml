@@ -316,10 +316,11 @@ fi
 '''
 
 [tasks."ci:frontend-check"]
+# The first is fast but misses type errors in .ts files; the second finds them.
 description = "Frontend type check"
 depends = ["generate:proto", "install:frontend"]
 dir = "frontend"
-run = "pnpm check"
+run = ["pnpm check", "pnpm check:types"]
 
 [tasks."ci:frontend-test"]
 description = "Frontend unit tests"
@@ -385,7 +386,7 @@ sb go test -race -timeout 10m -modfile "$(./gogui.sh)" ./...
 # Needs the fonts of the nix shell, as the pictures above do. Build times are
 # those of the CPU; what a GPU does with a frame is not in them.
 [tasks."native:bench"]
-description = "Benchmark the native list at 4K over 100,000 synthetic pods, headless (about 3 minutes, not in ci)"
+description = "Benchmark the native list and window at 4K over 100,000 synthetic pods, headless (about 3 minutes, not in ci)"
 depends = ["generate:proto"]
 dir = "internal/native"
 run = '''
@@ -398,7 +399,7 @@ env -u KUBECONFIG -u DISPLAY -u WAYLAND_DISPLAY HOME="$sandbox" XDG_CONFIG_HOME=
   XDG_STATE_HOME="$sandbox/.local/state" XDG_DATA_HOME="$sandbox/.local/share" XDG_CACHE_HOME="$sandbox/.cache" \
   DBUS_SESSION_BUS_ADDRESS="unix:path=$sandbox/no-bus" KLADOS_LOG_LEVEL=warn \
   nix develop "path:$PWD/../../spikes/nativeui#gogui" -c \
-  go test -run '^$' -bench . -benchtime 2000x -timeout 15m -modfile "$modfile" ./widgets/list
+  go test -run '^$' -bench . -benchtime 2000x -timeout 15m -modfile "$modfile" ./widgets/list ./app
 '''
 
 # Native UI spikes (spikes/nativeui/README.md): nested Go modules that use the

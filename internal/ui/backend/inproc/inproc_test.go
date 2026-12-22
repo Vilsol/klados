@@ -16,6 +16,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
 	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/resource"
@@ -521,7 +522,7 @@ func TestTopics(t *testing.T) {
 func TestSaved_SurvivesARestart(t *testing.T) {
 	m := uitest.New(t, two())
 	c := start(t, m)
-	testza.AssertEqual(t, backend.Saved{Namespaces: map[cluster.ContextID][]string{}}, c.Saved())
+	testza.AssertEqual(t, backend.Saved{Namespaces: map[cluster.ContextID][]string{}, Kinds: map[cluster.ContextID]string{}}, c.Saved())
 	c.connected("a", "b")
 	a, b := c.id("a"), c.id("b")
 	c.SaveActive(a)
@@ -530,13 +531,47 @@ func TestSaved_SurvivesARestart(t *testing.T) {
 	c.SaveNamespaces(b, []string{"ns-001"})
 	c.SaveActive("a") // a name, not an id
 	c.SaveNamespaces("a", []string{"x"})
+	c.SaveKind(a, "core.v1.secrets")
+	c.SaveKind(b, "core.v1.nodes")
+	c.SaveKind(a, "apps.v1.deployments")
+	c.SaveKind("a", "core.v1.events")
 	c.stop()
 
 	next := m.Boot(t)
 	defer next.Close()
 	again := New(next, uitest.NewLoop().Post)
 	defer again.Close()
-	testza.AssertEqual(t, backend.Saved{Active: b, Namespaces: map[cluster.ContextID][]string{a: {"ns-000", "ns-002"}, b: {"ns-001"}}}, again.Saved())
+	testza.AssertEqual(t, backend.Saved{Active: b, Namespaces: map[cluster.ContextID][]string{a: {"ns-000", "ns-002"}, b: {"ns-001"}},
+		Kinds: map[cluster.ContextID]string{a: "apps.v1.deployments", b: "core.v1.nodes"}}, again.Saved())
+}
+
+func TestWatchKubeconfigErrors(t *testing.T) {
+	m := uitest.New(t, two())
+	good, err := os.ReadFile(m.Kubeconfig)
+	testza.AssertNoError(t, err)
+	c := start(t, m)
+	var errs []cluster.SourceError
+	c.WatchKubeconfigErrors(t.Context(), func(e []cluster.SourceError) { errs = e })
+	testza.AssertNoError(t, os.WriteFile(m.Kubeconfig, []byte("contexts: ["), 0o600))
+	c.Until(t, "the broken file", func() bool { return len(errs) == 1 })
+	testza.AssertEqual(t, m.Kubeconfig, errs[0].Path)
+	testza.AssertNoError(t, os.WriteFile(m.Kubeconfig, good, 0o600))
+	c.Until(t, "the repaired one", func() bool { return len(errs) == 0 })
+}
+
+func TestSettings_OfAContextComeBeforeTheOthers(t *testing.T) {
+	m := uitest.New(t, two())
+	c := start(t, m)
+	on := true
+	testza.AssertNoError(t, c.settings.Update(func(cfg *config.Config) {
+		cfg.Theme = "light"
+		cfg.ColumnPrefs = map[string]*config.GVRColumnPrefs{synthetic.GVRPods: {Order: []string{"Name"}}}
+		cfg.Clusters = map[string]*config.ClusterPrefs{string(c.id("b")): {CompactRows: &on}}
+	}))
+	testza.AssertEqual(t, "light", c.Settings("").Theme)
+	testza.AssertFalse(t, c.Settings(c.id("a")).CompactRows)
+	testza.AssertTrue(t, c.Settings(c.id("b")).CompactRows)
+	testza.AssertEqual(t, []string{"Name"}, c.Settings(c.id("b")).ColumnPrefs[synthetic.GVRPods].Order)
 }
 
 // Closing the app while everything is under way, on a live cluster, on one

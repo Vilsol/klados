@@ -15,7 +15,7 @@ if [ -n "$(go list -m -f '{{with .Replace}}{{.Path}}{{end}}' "$module")" ]; then
 	echo "$PWD/go.mod"
 	exit 0
 fi
-patches=("$root"/spikes/nativeui/gogui/patches/*.patch "$root"/spikes/nativeui/shell/patches/*.patch)
+patches=("$root"/spikes/nativeui/gogui/patches/*.patch "$root"/spikes/nativeui/shell/patches/*.patch patches/*.patch)
 work=$root/bin/native-gogui
 mkdir -p "$root/bin"
 exec 9>"$work.lock"

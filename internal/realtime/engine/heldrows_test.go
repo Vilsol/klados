@@ -73,3 +73,41 @@ func TestRowsAndObjectsSentDuringAPluginReloadRecover(t *testing.T) {
 		t.Fatalf("version %d after %d: the reload computed something, so the case was not tested", v, version)
 	}
 }
+
+// The same for a cell whose settled content is a state: an expression that
+// fails for the object.
+func TestRowsWithAnErrorCellRecoverAfterAPluginReload(t *testing.T) {
+	const failing = `int(self.metadata.name) > 0 ? "a" : "b"`
+	reg, _ := builtins(t)
+	pl := &fakePlugin{reg: reg}
+	c := synthetic.New(synthetic.Config{Count: map[string]int{synthetic.GVRPods: 200, synthetic.GVRNodes: 3}, Namespaces: 1, History: 1024})
+	s := newStackWith(t, c.Connector(), stackOptions{descriptor: pl.descriptor})
+	s.cluster = c
+	load := func(name string, exprs ...string) {
+		pl.load(name, exprs...)
+		s.eng.Projector.Invalidate(synthetic.GVRPods)
+	}
+	cells := func(v *view, state kladosv1.CellState) (n int) {
+		for _, id := range v.ids {
+			if r := v.rows[id]; r != nil && r.GetCells()[1].GetState() == state {
+				n++
+			}
+		}
+		return n
+	}
+	load("p#1", failing)
+	cl := s.dial(true, 0)
+	q := podsQuery()
+	q.ColumnIds = []string{"Name", realtime.CELCellID(failing)}
+	cl.open(1, q, 10)
+	cl.wait(1, "first window, every cell an error", func(v *view) bool {
+		return live(v) && len(v.ids) == 10 && cells(v, kladosv1.CellState_CELL_STATE_ERROR) == 10
+	})
+	load("p#2")
+	cl.send(&kladosv1.ClientMessage{Msg: &kladosv1.ClientMessage_SetWindow{SetWindow: &kladosv1.SetWindow{ViewId: 1, Window: &kladosv1.Window{Offset: 5, Limit: 10}}}})
+	cl.wait(1, "scrolled", func(v *view) bool {
+		return v.offset == 5 && len(v.ids) == 10 && cells(v, kladosv1.CellState_CELL_STATE_UNAVAILABLE) == 5
+	})
+	load("p#3", failing)
+	cl.wait(1, "every cell an error again", func(v *view) bool { return cells(v, kladosv1.CellState_CELL_STATE_ERROR) == 10 })
+}

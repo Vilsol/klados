@@ -563,9 +563,9 @@ over 3.6), `internal/realtime/panels.go`, `internal/realtime/session/panels.go`,
   `host.locale`, and `tick` runs only while a panel is visible. None of that
   is the plugin's, the cluster's or the target's, so `OpenPanel.host`
   (`PanelHost {namespaces, locale, hidden}`) carries it and
-  `UpdatePanelHost` (client 22) replaces the whole of it. The Session checks
-  it and brings it into one form (namespaces sorted without repeats, `en`
-  for no locale), so windows with equal inputs share. After an update the
+  `UpdatePanelHost` (client 22) replaces the whole of it. The gate (below)
+  checks it and brings it into one form (namespaces sorted without repeats,
+  `en` for no locale), so windows with equal inputs share. After an update the
   window gets the state for the new inputs, `LOADING` when there is none
   yet. The rest of `host` (3.3) the server knows by itself.
 - **What windows share.** `realtime.PanelRequest.ShareKey()` is the identity
@@ -660,9 +660,15 @@ over 3.6), `internal/realtime/panels.go`, `internal/realtime/session/panels.go`,
   changes before every ack keeps another subscription waiting for more than
   one round.
 - **Provider.** The panel manager (T11) implements `realtime.Panels`
-  (`Versions`, `Open(ctx, req, notify)` returning `Current` and `Close`) and
-  is wired as `server.Deps.Panels`; until then it is nil and the Session has
-  no "panels". The server puts `panelGate` in front: the plugin is installed
+  (`Versions`, `Open(ctx, req, notify)` returning `Current`, `Update` and
+  `Close`; none of them may wait) and is wired in `server.Bootstrap` as
+  `deps.Panels = GatePanels(ctx, hub, manager, …)`; until then it is nil and
+  the Session has no "panels". `Deps.Panels` is the `PanelGate`, the only way
+  to the manager for the Session and for a client in process (the native
+  one), which reads `Current` on its UI goroutine, closes a panel that ended
+  and stops panics itself. The gate checks the renderer's model major and the
+  bounds of the window's inputs and brings the request into the form
+  `ShareKey` compares. It lets a request through when the plugin is installed
   and active, `(slot, id)` is a template it declares (not `listColumn`; a
   dialog is `<id>#<dialog>`), the context is known and connected, and the
   request has the shape of its slot: object slots name an object of the
@@ -673,8 +679,10 @@ over 3.6), `internal/realtime/panels.go`, `internal/realtime/session/panels.go`,
   ends panels on a disconnect and re-checks them on kubeconfig loads,
   `plugins:loaded` and `plugin:error`. A plugin loaded anew that still has
   the template keeps its panels: the gate opens each again with the new
-  `PanelRequest.PluginLoad`, on the Session's goroutine, and then closes the
-  old one, so the manager never has to notice a reload. Tests and the
+  `PanelRequest.PluginLoad`, on the consumer's goroutine, and then closes the
+  old one, so the manager never has to notice a reload. Between two loads
+  (`PluginInfo.Reloading`) it leaves the plugin's panels alone and refuses
+  new ones `UNAVAILABLE`; one that ended stays ended. Tests and the
   contract server use
   `realtimetest.Panels`, a scripted provider that shares panels as the
   manager will.
