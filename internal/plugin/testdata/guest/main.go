@@ -269,6 +269,7 @@ func meta(obj map[string]any) (uid, ns, name string) {
 
 func enricher(mode string) sdk.Enricher {
 	echo := func(req sdk.EnrichRequest) (any, error) {
+		doWhatIsLeft()
 		uid, _, name := meta(req.Object)
 		return map[string]any{"uid": uid, "name": name, "gvr": req.GVR, "context": req.Context}, nil
 	}
