@@ -75,18 +75,24 @@ func (o *Outage) listen() {
 			if err != nil {
 				return
 			}
-			go o.proxy(c)
+			go o.proxy(ln, c)
 		}
 	}()
 }
 
-func (o *Outage) proxy(client net.Conn) {
+func (o *Outage) proxy(ln net.Listener, client net.Conn) {
 	server, err := net.Dial("tcp", o.backend)
 	if err != nil {
 		_ = client.Close()
 		return
 	}
 	o.mu.Lock()
+	if o.ln != ln {
+		// Refuse came between the accept and here, and did not see it.
+		o.mu.Unlock()
+		_, _ = client.Close(), server.Close()
+		return
+	}
 	o.conns[client] = struct{}{}
 	epoch := o.epoch
 	o.mu.Unlock()

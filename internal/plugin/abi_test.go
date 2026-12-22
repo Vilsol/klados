@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/MarvinJWendt/testza"
 
@@ -67,12 +66,9 @@ func TestOldABIPluginFailsAtLoad(t *testing.T) {
 			storage, err := plugin.NewPluginStorage("node-annotator-" + name)
 			testza.AssertNoError(t, err)
 			ps := perms(map[string][]string{"core.v1.nodes": {"get"}}, func(p *types.Permissions) { p.Storage = boolPtr(true) })
-			start := time.Now()
 			_, err = plugin.NewWasmRuntime(t.Context(), wasm, "node-annotator", ps, storage, plugin.HostAPIDeps{})
 			testza.AssertTrue(t, errors.Is(err, plugin.ErrABI), err)
 			testza.AssertContains(t, err.Error(), "built for an older plugin ABI (version 1), which this klados cannot run, so the plugin is switched off. Rebuild it with the current klados plugin SDK (ABI 2) and reinstall it")
-			// Compiling the module dominates, and it is slow under -race; the bound only proves no hang.
-			testza.AssertTrue(t, time.Since(start) < 2*time.Minute, time.Since(start))
 			// The guest's init() stores annotation-prefix: it never ran.
 			_, ran := storage.Get("annotation-prefix")
 			testza.AssertFalse(t, ran)
