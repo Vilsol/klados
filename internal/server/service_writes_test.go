@@ -157,10 +157,11 @@ var serviceWrites = map[string]serviceWrite{
 	}},
 }
 
-// The other service methods, by service. exempt ones may write on a read-only
-// cluster (services/readonly.go says why). reads ask the cluster and change
-// nothing. local ones ask it nothing for the caller, or are the plumbing of a
-// service: klados's settings and state, connections, wiring.
+// The other service methods, by service. exempt ones write, or start what does,
+// and are not refused as a whole on a read-only cluster (services/readonly.go
+// says why). reads ask the cluster and change nothing. local ones ask it
+// nothing for the caller, or are the plumbing of a service: klados's settings
+// and state, connections, wiring.
 var (
 	exemptMethods = map[string]string{
 		"PluginService":        "InvokeCommand",
