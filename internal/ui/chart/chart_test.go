@@ -151,6 +151,8 @@ func TestGaps(t *testing.T) {
 
 	c := New(Data{Series: []Series{{Points: []Point{{30, 3}, {0, 1}, {15, none}, {30, 4}, {15, 2}, {45, math.Inf(1)}}}}})
 	testza.AssertEqual(t, []Point{{0, 1}, {15, 2}, {30, 4}}, c.Series[0].Points, "in order, the later of two, no infinities")
+	c = New(Data{Series: []Series{{Name: "web"}, {Name: "web"}, {Name: "web"}}})
+	testza.AssertEqual(t, []string{"web", "web (2)", "web (3)"}, []string{c.Series[0].Name, c.Series[1].Name, c.Series[2].Name})
 }
 
 // A line goes on to the edge of what is shown, and not beyond.

@@ -46,8 +46,8 @@ func (v *View) drawLines(dc *gui.DrawContext) {
 				}
 				switch {
 				case len(run) == 1:
-					dc.FilledCircle(line[0], line[1], 2, color)
-				case dash[0] > 0 && len(shapes) > 1:
+					dc.FilledCircle(line[0], line[1], 3, color)
+				case dash[0] > 0:
 					dc.DashedPolyline(line, color, stroke, dash[0], dash[1])
 				default:
 					dc.PolylineJoined(line, color, stroke)
@@ -114,7 +114,8 @@ func (v *View) drawBars(dc *gui.DrawContext, c *look.Colors, shapes []core.Shape
 }
 
 // drawLimits are the dashed lines with their names on them, those of one height
-// together. A name that would be on another is left to the legend.
+// together, at the beginning, where they do not hide the newest values. A name that
+// would be on another is left to the legend.
 func (v *View) drawLimits(dc *gui.DrawContext, c *look.Colors) {
 	style := look.StrongStyle(c.Fg, 10)
 	high := dc.FontHeight(style)
@@ -162,8 +163,8 @@ func (v *View) drawLimits(dc *gui.DrawContext, c *look.Colors) {
 		}
 		style.Color = n.color
 		width := dc.TextWidth(text, style)
-		dc.FilledRect(right-width-6, y, width+4, high, c.Bg.WithOpacity(0.65))
-		dc.Text(look.Snap(dc, right-width-4), look.Snap(dc, y), text, style)
+		dc.FilledRect(gutter+2, y, width+4, high, c.Bg.WithOpacity(0.65))
+		dc.Text(look.Snap(dc, gutter+4), look.Snap(dc, y), text, style)
 		used = append(used, y)
 	}
 }

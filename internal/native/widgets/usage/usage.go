@@ -80,6 +80,7 @@ func chartID(g usage.Group, c usage.Chart) string { return g.Title + ":" + c.Key
 func (v *View) refill() {
 	v.groups = v.feed.Groups(!v.opt.Shown.Auto)
 	usage.Shows(&v.span, v.groups)
+	var first *chart.View
 	for _, g := range v.groups {
 		for _, c := range g.Charts {
 			id := chartID(g, c)
@@ -90,6 +91,10 @@ func (v *View) refill() {
 					view.Height, view.Name = less, c.Title+" of "+g.Title
 				}
 				v.charts[id] = view
+				view.Like = first
+			}
+			if first == nil {
+				first = view
 			}
 			view.Set(c.Data)
 		}

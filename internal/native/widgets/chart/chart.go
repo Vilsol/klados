@@ -43,6 +43,9 @@ type View struct {
 	Height float32 // of the canvas
 	// Name is for a screen reader, where the title is not enough.
 	Name string
+	// Like is a chart whose series look the same here, if they are in both. It is
+	// Set first.
+	Like *View
 
 	c       *core.Chart
 	slots   map[string]int // the look of a series, whoever else comes and goes
@@ -76,19 +79,22 @@ func New(id string, span *core.Span) *View {
 // Set has the chart show d. What the user chose stays.
 func (v *View) Set(d core.Data) {
 	v.c = core.New(d)
-	used := map[int]bool{}
-	names := map[string]bool{}
-	for _, s := range v.c.Series {
-		names[s.Name] = true
-	}
-	for name, slot := range v.slots {
-		if used[slot] = names[name]; !names[name] {
-			delete(v.slots, name)
+	old, used := v.slots, map[int]bool{}
+	v.slots = map[string]int{}
+	take := func(from map[string]int) {
+		for _, s := range v.c.Series {
+			if slot, ok := from[s.Name]; ok && !used[slot] && !v.has(s.Name) {
+				v.slots[s.Name], used[slot] = slot, true
+			}
 		}
 	}
+	if v.Like != nil {
+		take(v.Like.slots)
+	}
+	take(old)
 	next := 0
 	for _, s := range v.c.Series {
-		if _, ok := v.slots[s.Name]; !ok {
+		if !v.has(s.Name) {
 			for used[next] {
 				next++
 			}
@@ -97,6 +103,8 @@ func (v *View) Set(d core.Data) {
 	}
 	v.look = nil // draw it again
 }
+
+func (v *View) has(series string) bool { _, ok := v.slots[series]; return ok }
 
 func (v *View) name() string { return cmp.Or(v.Name, v.c.Title) }
 

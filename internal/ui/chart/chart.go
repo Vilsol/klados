@@ -5,6 +5,7 @@ package chart
 
 import (
 	"cmp"
+	"fmt"
 	"math"
 	"slices"
 	"sort"
@@ -68,8 +69,14 @@ type Chart struct {
 func New(d Data) *Chart {
 	c := &Chart{Data: d}
 	c.Series, c.Limits, c.Marks = slices.Clone(d.Series), slices.Clone(d.Limits), slices.Clone(d.Marks)
-	for i := range c.Series {
-		c.Series[i].Points = tidy(c.Series[i].Points)
+	names := map[string]bool{}
+	for i, s := range c.Series {
+		name := s.Name
+		for n := 2; names[name]; n++ { // no two have the same
+			name = fmt.Sprintf("%s (%d)", s.Name, n)
+		}
+		names[name] = true
+		c.Series[i] = Series{name, tidy(s.Points)}
 	}
 	for i := range c.Limits {
 		c.Limits[i].Points = tidy(c.Limits[i].Points)

@@ -123,6 +123,13 @@ func TestLegend(t *testing.T) {
 	now, _ = a.style(1, &look.Dark)
 	testza.AssertEqual(t, blue, now)
 
+	other := New("page:z", r.span)
+	other.Like = a
+	other.Set(core.Data{Series: []core.Series{{Name: "own"}, d.Series[0], {Name: "too"}}})
+	like, dash := other.style(1, &look.Dark)
+	testza.AssertEqual(t, fmt.Sprint(green, still), fmt.Sprint(like, dash), "on another chart, too")
+	testza.AssertEqual(t, map[string]int{"sidecar": 1, "own": 0, "too": 2}, other.slots)
+
 	d.Series = nil
 	for i := range 30 {
 		d.Series = append(d.Series, series(fmt.Sprint("pod-", i), 5, 15, 0.1, 1))

@@ -197,13 +197,22 @@ func TestScreensOfMetrics(t *testing.T) {
 		width, height int
 		full          bool
 		scale         float32
-	}{{"dark", look.ThemeDark, 1500, 900, true, 1}, {"light", look.ThemeLight, 1500, 900, true, 1}, {"beside", look.ThemeDark, 1280, 1000, false, 1}, {"sharp", look.ThemeLight, 700, 500, true, 2}} {
+		sources       string
+	}{
+		{"dark", look.ThemeDark, 1500, 1300, true, 1, "prometheus"}, {"light", look.ThemeLight, 1500, 1300, true, 1, "prometheus"}, {"beside", look.ThemeDark, 1280, 1000, false, 1, "prometheus"},
+		{"sharp", look.ThemeLight, 700, 500, true, 2, "prometheus"}, {"live", look.ThemeLight, 900, 800, true, 1, "metrics-server"}, {"none", look.ThemeDark, 1280, 600, false, 1, ""},
+	} {
 		m := uitest.New(t, map[string]synthetic.Config{"prod": uitest.Pods(3)})
 		r := open(t, m, s.width, s.height)
 		r.w.SetTheme(s.theme)
 		_, err := soft.NewRenderer(r.w, s.scale)
 		testza.AssertNoError(t, err)
-		m.Clusters["prod"].UsePrometheus(t, r.svc, uitest.NewPrometheus(t, "app", "sidecar"))
+		switch s.sources {
+		case "prometheus":
+			m.Clusters["prod"].UsePrometheus(t, r.svc, uitest.NewPrometheus(t, "app", "sidecar"))
+		case "metrics-server":
+			m.Clusters["prod"].ServeMetrics("app")
+		}
 		r.sh.OpenCluster(r.id("prod"))
 		r.rows(3)
 		r.chosen[synthetic.GVRPods] = detail.Metrics
