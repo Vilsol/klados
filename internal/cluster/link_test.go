@@ -643,6 +643,72 @@ func TestLink_OnlyReadsAreSentAgain(t *testing.T) {
 	testza.AssertEqual(t, 1, api.count(http.MethodDelete))
 }
 
+// The connection breaks in the middle of an answer. The read is made again, as
+// the library that asked cannot; the write is not.
+func TestLink_AReadWhoseAnswerBreaksOffIsSentAgain(t *testing.T) {
+	pod := `{"kind":"Pod","apiVersion":"v1","metadata":{"name":"x","namespace":"ns"}}`
+	api := &countingAPI{}
+	api.api = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if api.count(r.Method) == 1 {
+			_, _ = io.WriteString(w, pod[:20])
+			_ = http.NewResponseController(w).Flush()
+			panic(http.ErrAbortHandler)
+		}
+		_, _ = io.WriteString(w, pod)
+	})
+	f := connectThrough(t, api, "{}", nil)
+	f.await(t, StatusConnected)
+	conn, _ := f.m.GetConnection(f.id)
+	pods := conn.Clientset.CoreV1().Pods("ns")
+	got, err := pods.Get(context.Background(), "x", metav1.GetOptions{})
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, "x", got.Name)
+	testza.AssertNotNil(t, pods.Delete(Writing(context.Background(), nil), "x", metav1.DeleteOptions{}))
+	testza.AssertEqual(t, 1, api.count(http.MethodDelete))
+}
+
+// Whatever streams, and an answer that is long, arrives while it is sent.
+func TestLink_StreamsAreNotHeldBack(t *testing.T) {
+	long := strings.Repeat("x", maxWhole)
+	release := make(chan struct{})
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/version" {
+			_, _ = io.WriteString(w, `{"gitVersion":"v1.35.0"}`)
+			return
+		}
+		if r.URL.Path == "/long" {
+			_, _ = io.WriteString(w, long)
+		}
+		_, _ = io.WriteString(w, "first")
+		_ = http.NewResponseController(w).Flush()
+		<-release
+		_, _ = io.WriteString(w, "last")
+	})
+	f := connectThrough(t, h, "{}", nil)
+	defer close(release)
+	f.await(t, StatusConnected)
+	conn, _ := f.m.GetConnection(f.id)
+	for path, before := range map[string]string{
+		"/long":                   long,
+		"/api/v1/pods?watch=true": "",
+		"/api/v1/namespaces/n/pods/p/log?follow=true":       "",
+		"/api/v1/namespaces/n/services/s:80/proxy/whatever": "",
+	} {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		body, err := conn.Clientset.CoreV1().RESTClient().Get().RequestURI(path).Stream(ctx)
+		testza.AssertNoError(t, err, path)
+		if err == nil {
+			got := make([]byte, len(before)+len("first"))
+			_, err = io.ReadFull(body, got)
+			testza.AssertNoError(t, err, path)
+			testza.AssertTrue(t, before+"first" == string(got), path)
+			_ = body.Close()
+		}
+		cancel()
+	}
+}
+
 // client-go sends a request again when a 429 or a 5xx says when to. A write that
 // a server or a proxy failed at may have been done, so only a 429 lets it, which
 // comes before the work; a read may always go again.
