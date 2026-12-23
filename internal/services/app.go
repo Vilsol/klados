@@ -106,7 +106,7 @@ func (a *AppService) Startup(ctx context.Context) error {
 		a.clusterMgr.OnDisconnect(a.portForwardManager.DisconnectContext)
 		a.clusterMgr.OnRecovery(a.portForwardManager.KickContext)
 	}
-	a.volumeBrowserManager = volumebrowser.NewManager(a.ctx, a.clusterMgr, uuid.NewString())
+	a.volumeBrowserManager = volumebrowser.NewManager(a.ctx, a.clusterMgr, uuid.NewString(), filepath.Join(xdg.StateHome, "klados", "volume-browsers"))
 
 	extraPaths := func() []string {
 		var p []string

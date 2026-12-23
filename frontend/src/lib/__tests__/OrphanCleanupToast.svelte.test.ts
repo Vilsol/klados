@@ -125,6 +125,33 @@ describe("OrphanCleanupToast", () => {
     expect(pushMock.mock.calls[0][0]).toMatch(/on ctx-a \(label\)$/);
   });
 
+  it("asks about pods that another klados may use by themselves, and names them when they are to go", async () => {
+    const pod = {contextName: "ctx-u", namespace: "ns", pvcName: "pvc-1", createdAt: "", sessionUuid: "s"};
+    triggerMock.mockResolvedValue([
+      {...pod, podName: "p-sure", unsure: false},
+      {...pod, podName: "p-maybe", unsure: true},
+    ]);
+    cleanupMock.mockResolvedValue(undefined);
+    fakeCluster.contexts = [connectedCtx("ctx-u")];
+
+    render(OrphanCleanupToast);
+    await tick();
+    await new Promise((r) => setTimeout(r, 10));
+
+    type Shown = [string, string, {details: string; actions: Array<{label: string; onClick: () => void}>}];
+    const [sure, unsure] = pushMock.mock.calls as Shown[];
+    expect(pushMock).toHaveBeenCalledTimes(2);
+    expect(sure[0]).toBe("Found 1 leftover volume browser pod on ctx-u (label)");
+    expect(sure[2].details).not.toMatch(/p-maybe/);
+    sure[2].actions[0].onClick();
+    expect(cleanupMock).toHaveBeenLastCalledWith("ctx-u", []);
+
+    expect(unsure[0]).toBe("1 volume browser pod on ctx-u (label) may be left over");
+    expect(unsure[2].details).toMatch(/p-maybe[^]*only if no klados uses them/);
+    unsure[2].actions[0].onClick();
+    expect(cleanupMock).toHaveBeenLastCalledWith("ctx-u", ["ns/p-maybe"]);
+  });
+
   it("never shows a context id when the clean-up fails", async () => {
     triggerMock.mockResolvedValue([
       {contextName: "k-gone", namespace: "ns", podName: "p-gone-1", pvcName: "pvc-1", createdAt: "", sessionUuid: "s"},

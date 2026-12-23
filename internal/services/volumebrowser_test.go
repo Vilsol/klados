@@ -27,7 +27,9 @@ type fakeVBManager struct {
 	scanErr         error
 	onScan          func()
 	cleanupCalls    []string
+	cleanupAsked    []string
 	cleanupErr      error
+	closed          bool
 	findResult      *volumebrowser.ManagedPod
 	spawnErr        error
 	lastSpawnReq    volumebrowser.SpawnRequest
@@ -109,9 +111,12 @@ func (f *fakeVBManager) ScanOrphans(ctx context.Context, contextName string) ([]
 	return f.scanResult, nil
 }
 
-func (f *fakeVBManager) CleanupOrphans(ctx context.Context, contextName string) error {
+func (f *fakeVBManager) Close() { f.closed = true }
+
+func (f *fakeVBManager) CleanupOrphans(ctx context.Context, contextName string, asked []string) error {
 	f.mu.Lock()
 	f.cleanupCalls = append(f.cleanupCalls, contextName)
+	f.cleanupAsked = asked
 	err := f.cleanupErr
 	f.mu.Unlock()
 	return err
@@ -252,8 +257,9 @@ func TestVolumeBrowserService_CleanupOrphans_Delegates(t *testing.T) {
 	mgr := &fakeVBManager{}
 	svc := newVolumeBrowserServiceForTest(mgr, &fakeCfgResolver{})
 
-	testza.AssertNoError(t, svc.CleanupOrphans("c"))
+	testza.AssertNoError(t, svc.CleanupOrphans("c", []string{"ns/p"}))
 	testza.AssertLen(t, mgr.cleanupCalls, 1)
+	testza.AssertEqual(t, []string{"ns/p"}, mgr.cleanupAsked)
 	testza.AssertEqual(t, "c", mgr.cleanupCalls[0])
 }
 
@@ -351,6 +357,8 @@ func TestVolumeBrowserService_OnClusterConnected_Modes(t *testing.T) {
 func TestVolumeBrowserService_TriggerOrphanScan_Modes(t *testing.T) {
 	orphan := volumebrowser.OrphanPod{ContextName: "c", Namespace: "ns", PodName: "p", PVCName: "pvc"}
 
+	unsure := volumebrowser.OrphanPod{ContextName: "c", Namespace: "ns", PodName: "maybe", PVCName: "pvc", Unsure: true}
+
 	tests := []struct {
 		name            string
 		mode            string
@@ -358,6 +366,9 @@ func TestVolumeBrowserService_TriggerOrphanScan_Modes(t *testing.T) {
 		wantCleanupCall bool
 		wantLen         int
 	}{
+		{name: "auto asks about what may be in use", mode: "auto", scanResult: []volumebrowser.OrphanPod{orphan, unsure}, wantCleanupCall: true, wantLen: 1},
+		{name: "auto deletes nothing that may be in use", mode: "auto", scanResult: []volumebrowser.OrphanPod{unsure}, wantCleanupCall: false, wantLen: 1},
+		{name: "prompt returns both", mode: "prompt", scanResult: []volumebrowser.OrphanPod{orphan, unsure}, wantCleanupCall: false, wantLen: 2},
 		{name: "prompt returns list", mode: "prompt", scanResult: []volumebrowser.OrphanPod{orphan}, wantCleanupCall: false, wantLen: 1},
 		{name: "auto cleans and returns empty", mode: "auto", scanResult: []volumebrowser.OrphanPod{orphan}, wantCleanupCall: true, wantLen: 0},
 		{name: "ignore returns empty without scan", mode: "ignore", scanResult: []volumebrowser.OrphanPod{orphan}, wantCleanupCall: false, wantLen: 0},
@@ -375,6 +386,13 @@ func TestVolumeBrowserService_TriggerOrphanScan_Modes(t *testing.T) {
 			out, err := svc.TriggerOrphanScan("c")
 			testza.AssertNoError(t, err)
 			testza.AssertLen(t, out, tc.wantLen)
+			if tc.mode == "auto" {
+				for _, o := range out {
+					testza.AssertEqual(t, "maybe", o.PodName)
+					testza.AssertTrue(t, o.Unsure)
+				}
+				testza.AssertLen(t, mgr.cleanupAsked, 0)
+			}
 
 			if tc.wantCleanupCall {
 				testza.AssertLen(t, mgr.cleanupCalls, 1)
@@ -438,7 +456,7 @@ func TestVolumeBrowserService_ServiceShutdown_CallsStopAllWithinTimeout(t *testi
 	select {
 	case err := <-done:
 		testza.AssertNoError(t, err)
-		testza.AssertTrue(t, mgr.stopAllCalled)
+		testza.AssertTrue(t, mgr.stopAllCalled && mgr.closed)
 	case <-time.After(6 * time.Second):
 		t.Fatal("ServiceShutdown did not return within 6s")
 	}

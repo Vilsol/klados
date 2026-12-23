@@ -44,7 +44,7 @@ func testCtx() context.Context {
 func TestManager_Spawn_TracksEntry(t *testing.T) {
 	pvc := boundPVC("data", "default", "pv-1", []string{"ReadWriteOnce"})
 	conn := connWithObjs(pvc)
-	mgr := NewManager(testCtx(), &fakeMultiProvider{conns: map[string]*cluster.Connection{"ctx1": conn}}, "session-1")
+	mgr := NewManager(testCtx(), &fakeMultiProvider{conns: map[string]*cluster.Connection{"ctx1": conn}}, "session-1", t.TempDir())
 
 	pod, err := mgr.Spawn(context.Background(), SpawnRequest{
 		ContextName: "ctx1", Namespace: "default", PVCName: "data",
@@ -60,7 +60,7 @@ func TestManager_Spawn_TracksEntry(t *testing.T) {
 func TestManager_Spawn_CollisionReturnsError(t *testing.T) {
 	pvc := boundPVC("data", "default", "pv-1", []string{"ReadWriteOnce"})
 	conn := connWithObjs(pvc)
-	mgr := NewManager(testCtx(), &fakeMultiProvider{conns: map[string]*cluster.Connection{"ctx1": conn}}, "session-1")
+	mgr := NewManager(testCtx(), &fakeMultiProvider{conns: map[string]*cluster.Connection{"ctx1": conn}}, "session-1", t.TempDir())
 
 	_, err := mgr.Spawn(context.Background(), SpawnRequest{
 		ContextName: "ctx1", Namespace: "default", PVCName: "data",
@@ -77,7 +77,7 @@ func TestManager_Spawn_CollisionReturnsError(t *testing.T) {
 func TestManager_Stop_DeletesPodAndRemovesFromTracker(t *testing.T) {
 	pvc := boundPVC("data", "default", "pv-1", []string{"ReadWriteOnce"})
 	conn := connWithObjs(pvc)
-	mgr := NewManager(testCtx(), &fakeMultiProvider{conns: map[string]*cluster.Connection{"ctx1": conn}}, "session-1")
+	mgr := NewManager(testCtx(), &fakeMultiProvider{conns: map[string]*cluster.Connection{"ctx1": conn}}, "session-1", t.TempDir())
 
 	pod, err := mgr.Spawn(context.Background(), SpawnRequest{
 		ContextName: "ctx1", Namespace: "default", PVCName: "data",
@@ -94,7 +94,7 @@ func TestManager_Stop_DeletesPodAndRemovesFromTracker(t *testing.T) {
 }
 
 func TestManager_Stop_UnknownID(t *testing.T) {
-	mgr := NewManager(testCtx(), &fakeMultiProvider{conns: map[string]*cluster.Connection{}}, "session-1")
+	mgr := NewManager(testCtx(), &fakeMultiProvider{conns: map[string]*cluster.Connection{}}, "session-1", t.TempDir())
 	err := mgr.Stop(context.Background(), "nope")
 	testza.AssertNotNil(t, err)
 }
@@ -105,7 +105,7 @@ func TestManager_StopForContext_OnlyAffectsThatContext(t *testing.T) {
 	conn1 := connWithObjs(pvc1)
 	conn2 := connWithObjs(pvc2)
 
-	mgr := NewManager(testCtx(), &fakeMultiProvider{conns: map[string]*cluster.Connection{"ctx1": conn1, "ctx2": conn2}}, "session-1")
+	mgr := NewManager(testCtx(), &fakeMultiProvider{conns: map[string]*cluster.Connection{"ctx1": conn1, "ctx2": conn2}}, "session-1", t.TempDir())
 
 	_, err := mgr.Spawn(context.Background(), SpawnRequest{ContextName: "ctx1", Namespace: "default", PVCName: "data"}, config.VolumeBrowserConfig{})
 	testza.AssertNoError(t, err)
@@ -123,7 +123,7 @@ func TestManager_StopAll_DrainsAcrossContexts(t *testing.T) {
 	conn1 := connWithObjs(pvc1)
 	conn2 := connWithObjs(pvc2)
 
-	mgr := NewManager(testCtx(), &fakeMultiProvider{conns: map[string]*cluster.Connection{"ctx1": conn1, "ctx2": conn2}}, "session-1")
+	mgr := NewManager(testCtx(), &fakeMultiProvider{conns: map[string]*cluster.Connection{"ctx1": conn1, "ctx2": conn2}}, "session-1", t.TempDir())
 
 	_, _ = mgr.Spawn(context.Background(), SpawnRequest{ContextName: "ctx1", Namespace: "default", PVCName: "data"}, config.VolumeBrowserConfig{})
 	_, _ = mgr.Spawn(context.Background(), SpawnRequest{ContextName: "ctx2", Namespace: "default", PVCName: "data"}, config.VolumeBrowserConfig{})
@@ -135,7 +135,7 @@ func TestManager_StopAll_DrainsAcrossContexts(t *testing.T) {
 func TestManager_AttachTab(t *testing.T) {
 	pvc := boundPVC("data", "default", "pv-1", []string{"ReadWriteOnce"})
 	conn := connWithObjs(pvc)
-	mgr := NewManager(testCtx(), &fakeMultiProvider{conns: map[string]*cluster.Connection{"ctx1": conn}}, "session-1")
+	mgr := NewManager(testCtx(), &fakeMultiProvider{conns: map[string]*cluster.Connection{"ctx1": conn}}, "session-1", t.TempDir())
 
 	pod, _ := mgr.Spawn(context.Background(), SpawnRequest{ContextName: "ctx1", Namespace: "default", PVCName: "data"}, config.VolumeBrowserConfig{})
 	testza.AssertNoError(t, mgr.AttachTab(pod.ID, "tab-7"))
@@ -149,7 +149,7 @@ func TestManager_AttachTab(t *testing.T) {
 func TestManager_Spawn_OverridesApplied(t *testing.T) {
 	pvc := boundPVC("data", "default", "pv-1", []string{"ReadWriteOnce"})
 	conn := connWithObjs(pvc)
-	mgr := NewManager(testCtx(), &fakeMultiProvider{conns: map[string]*cluster.Connection{"ctx1": conn}}, "session-1")
+	mgr := NewManager(testCtx(), &fakeMultiProvider{conns: map[string]*cluster.Connection{"ctx1": conn}}, "session-1", t.TempDir())
 
 	img := "busybox:latest"
 	ro := true
@@ -176,7 +176,7 @@ func containerMap(created interface {
 func TestManager_ScanOrphans(t *testing.T) {
 	orphan := orphanPod("stale", "default", "pvc-old", "session-old")
 	conn := connWithObjs(orphan)
-	mgr := NewManagerWithIdentity(testCtx(), &fakeMultiProvider{conns: map[string]*cluster.Connection{"ctx1": conn}}, "session-new", "host-me", "user-me")
+	mgr := NewManagerWithIdentity(testCtx(), &fakeMultiProvider{conns: map[string]*cluster.Connection{"ctx1": conn}}, "session-new", "host-me", "user-me", t.TempDir())
 
 	orphans, err := mgr.ScanOrphans(context.Background(), "ctx1")
 	testza.AssertNoError(t, err)
@@ -187,7 +187,7 @@ func TestManager_ScanOrphans(t *testing.T) {
 func TestManager_Spawn_ConcurrentSamePVC_OneWinsOneCollides(t *testing.T) {
 	pvc := boundPVC("data", "default", "pv-1", []string{"ReadWriteOnce"})
 	conn := connWithObjs(pvc)
-	mgr := NewManager(testCtx(), &fakeMultiProvider{conns: map[string]*cluster.Connection{"ctx1": conn}}, "session-1")
+	mgr := NewManager(testCtx(), &fakeMultiProvider{conns: map[string]*cluster.Connection{"ctx1": conn}}, "session-1", t.TempDir())
 
 	var wg sync.WaitGroup
 	var successes, collisions int32
@@ -241,7 +241,7 @@ func TestManager_Stop_TransientConnectionErrorKeepsEntry(t *testing.T) {
 	pvc := boundPVC("data", "default", "pv-1", []string{"ReadWriteOnce"})
 	conn := connWithObjs(pvc)
 	fp := &flakyProvider{conn: conn}
-	mgr := NewManager(testCtx(), fp, "session-1")
+	mgr := NewManager(testCtx(), fp, "session-1", t.TempDir())
 
 	pod, err := mgr.Spawn(context.Background(), SpawnRequest{
 		ContextName: "ctx1", Namespace: "default", PVCName: "data",
@@ -286,7 +286,7 @@ func TestManager_DeadClusterKeepsNoBrowserPodAlive(t *testing.T) {
 	mgr.QuickMonitorForTest()
 	testza.AssertNoError(t, mgr.LoadKubeconfigs(nil))
 	defer func() { _ = mgr.DisconnectAll() }()
-	vb := NewManager(context.Background(), mgr, "session")
+	vb := NewManager(context.Background(), mgr, "session", t.TempDir())
 	ids := map[string]string{}
 	for _, kc := range mgr.ListContexts() {
 		id := string(kc.ID)

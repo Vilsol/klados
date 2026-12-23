@@ -25,8 +25,9 @@ type volumeBrowserManager interface {
 	ListManaged(contextName string) []*volumebrowser.ManagedPod
 	AttachTab(id, tabID string) error
 	ScanOrphans(ctx context.Context, contextName string) ([]volumebrowser.OrphanPod, error)
-	CleanupOrphans(ctx context.Context, contextName string) error
+	CleanupOrphans(ctx context.Context, contextName string, asked []string) error
 	FindByPVC(ctxName, namespace, pvc string) (*volumebrowser.ManagedPod, bool)
+	Close()
 }
 
 // configResolver is satisfied by *config.Config; abstracted for tests.
@@ -74,6 +75,7 @@ func (s *VolumeBrowserService) Shutdown() error {
 	stopCtx, cancel := context.WithTimeout(context.Background(), volumeBrowserShutdownTimeout)
 	defer cancel()
 	_ = s.manager.StopAll(stopCtx)
+	s.manager.Close()
 	return nil
 }
 
@@ -134,6 +136,9 @@ type OrphanPodDTO struct {
 	PVCName     string    `json:"pvcName"`
 	CreatedAt   time.Time `json:"createdAt"`
 	SessionUUID string    `json:"sessionUuid"`
+	// Unsure: another klados may use it (volumebrowser.OrphanPod). It is deleted
+	// only if the user says so.
+	Unsure bool `json:"unsure"`
 }
 
 func managedToDTO(p *volumebrowser.ManagedPod) ManagedPodDTO {
@@ -157,6 +162,7 @@ func orphanToDTO(p volumebrowser.OrphanPod) OrphanPodDTO {
 		PVCName:     p.PVCName,
 		CreatedAt:   p.CreatedAt,
 		SessionUUID: p.SessionUUID,
+		Unsure:      p.Unsure,
 	}
 }
 
@@ -273,11 +279,12 @@ func (s *VolumeBrowserService) ScanOrphans(contextName string) ([]OrphanPodDTO, 
 	return out, nil
 }
 
-// CleanupOrphans deletes all pvc-browser pods in the given context that are
-// not owned by the current session.
-func (s *VolumeBrowserService) CleanupOrphans(contextName string) error {
+// CleanupOrphans deletes the volume browser pods in the given context that are
+// left over for sure, and of the unsure ones those that the user was asked about,
+// as "namespace/name".
+func (s *VolumeBrowserService) CleanupOrphans(contextName string, asked []string) error {
 	return s.appService.Serve(s.ctx, cluster.Request{Context: contextName, Write: "deleting orphaned volume browser pods"}, func(ctx context.Context, id string) error {
-		return s.manager.CleanupOrphans(ctx, id)
+		return s.manager.CleanupOrphans(ctx, id, asked)
 	})
 }
 
@@ -291,7 +298,7 @@ func (s *VolumeBrowserService) OnClusterConnected(contextName string) {
 		return
 	}
 	go func() {
-		dtos, _, err := s.runOrphanScan(contextName)
+		dtos, err := s.runOrphanScan(contextName)
 		if err != nil {
 			return
 		}
@@ -307,15 +314,15 @@ func (s *VolumeBrowserService) OnClusterConnected(contextName string) {
 }
 
 // TriggerOrphanScan runs the scan and applies the OrphanCleanupOnStartup
-// dispatch (auto/prompt/ignore) synchronously, returning the orphan list for
-// prompt mode. For ignore or after-auto-cleanup it returns an empty slice.
+// dispatch (auto/prompt/ignore) synchronously, returning the orphans to ask the
+// user about: all in prompt mode, the unsure ones in auto mode, none for ignore.
 // Used by the frontend on-mount pull path to avoid races against the
 // OnClusterConnected event.
 func (s *VolumeBrowserService) TriggerOrphanScan(contextName string) ([]OrphanPodDTO, error) {
 	if s.manager == nil || s.cfg == nil {
 		return []OrphanPodDTO{}, nil
 	}
-	dtos, _, err := s.runOrphanScan(contextName)
+	dtos, err := s.runOrphanScan(contextName)
 	if err != nil {
 		return nil, err
 	}
@@ -326,44 +333,40 @@ func (s *VolumeBrowserService) TriggerOrphanScan(contextName string) ([]OrphanPo
 }
 
 // runOrphanScan scans for orphan pods and applies the configured cleanup mode.
-// Returns (dtos, cleanupApplied, err). For "prompt" mode dtos contains the
-// orphan list. For "auto" mode dtos is empty and cleanupApplied is true. For
-// "ignore" mode the scan is skipped entirely and dtos is empty.
-func (s *VolumeBrowserService) runOrphanScan(contextName string) ([]OrphanPodDTO, bool, error) {
+// It returns the pods that the user is to be asked about: in "prompt" mode all,
+// in "auto" mode those that nothing deletes by itself, because they may be in use
+// or because the cluster is read-only.
+func (s *VolumeBrowserService) runOrphanScan(contextName string) ([]OrphanPodDTO, error) {
 	mode := s.cfg.ResolveForCluster(contextName).VolumeBrowser.OrphanCleanupOnStartup
 	if mode == "" {
 		mode = "prompt"
 	}
-	if mode == "ignore" {
-		return nil, false, nil
+	if mode != "auto" && mode != "prompt" {
+		return nil, nil
 	}
 
 	orphans, err := s.manager.ScanOrphans(s.ctx, contextName)
 	if err != nil {
 		slox.Warn(s.ctx, "volumebrowser: orphan scan failed", "context", contextName, "error", err)
-		return nil, false, err
+		return nil, err
 	}
-	if len(orphans) == 0 {
-		return nil, false, nil
-	}
-
-	switch mode {
-	case "auto":
-		if err := s.CleanupOrphans(contextName); errors.Is(err, ErrReadOnly) {
-			break // never deleted on a read-only cluster: listed instead
-		} else if err != nil {
+	sure := func(o volumebrowser.OrphanPod) bool { return !o.Unsure }
+	if mode == "auto" && slices.ContainsFunc(orphans, sure) {
+		switch err := s.CleanupOrphans(contextName, nil); {
+		case errors.Is(err, ErrReadOnly):
+			// Never deleted on a read-only cluster: listed instead.
+		case err != nil:
 			slox.Warn(s.ctx, "volumebrowser: auto-cleanup failed", "context", contextName, "error", err)
-			return nil, false, err
+			return nil, err
+		default:
+			before := len(orphans)
+			orphans = slices.DeleteFunc(slices.Clone(orphans), sure)
+			slox.Info(s.ctx, "volumebrowser: auto-cleaned orphan pods", "context", contextName, "count", before-len(orphans))
 		}
-		slox.Info(s.ctx, "volumebrowser: auto-cleaned orphan pods", "context", contextName, "count", len(orphans))
-		return nil, true, nil
-	case "prompt":
-	default:
-		return nil, false, nil
 	}
-	dtos := make([]OrphanPodDTO, 0, len(orphans))
+	var dtos []OrphanPodDTO
 	for _, o := range orphans {
 		dtos = append(dtos, orphanToDTO(o))
 	}
-	return dtos, false, nil
+	return dtos, nil
 }

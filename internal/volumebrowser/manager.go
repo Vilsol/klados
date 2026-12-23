@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Vilsol/slox"
@@ -20,24 +22,28 @@ type spawnKey struct{ ctx, ns, pvc string }
 // Manager stitches together the spawner, tracker, and orphan scanner.
 // It exposes the public surface consumed by the Wails service layer (Task 3).
 type Manager struct {
-	ctx         context.Context
-	sessionUUID string
-	hostLabel   string
-	userLabel   string
-	connMgr     ConnectionProvider
-	tracker     *Tracker
-	spawner     *Spawner
+	ctx       context.Context
+	sessions  *sessions
+	hostLabel string
+	userLabel string
+	connMgr   ConnectionProvider
+	tracker   *Tracker
+	spawner   *Spawner
 
 	spawnMu       sync.Mutex
 	spawnInFlight map[spawnKey]struct{}
+	// uncertain: a pod may have been made that is not tracked.
+	uncertain atomic.Bool
 }
 
-func NewManager(ctx context.Context, connMgr ConnectionProvider, sessionUUID string) *Manager {
+// NewManager is a manager for a klados with that session. locks is a directory
+// that every klados of this user on this machine has in common.
+func NewManager(ctx context.Context, connMgr ConnectionProvider, sessionUUID, locks string) *Manager {
 	host := CurrentHostLabel()
 	user := CurrentUserLabel()
 	return &Manager{
 		ctx:           ctx,
-		sessionUUID:   sessionUUID,
+		sessions:      &sessions{dir: locks, own: sessionUUID},
 		hostLabel:     host,
 		userLabel:     user,
 		connMgr:       connMgr,
@@ -49,12 +55,12 @@ func NewManager(ctx context.Context, connMgr ConnectionProvider, sessionUUID str
 
 // NewManagerWithIdentity is like NewManager but lets the caller (typically a
 // test) pin the host+user labels instead of resolving from the environment.
-func NewManagerWithIdentity(ctx context.Context, connMgr ConnectionProvider, sessionUUID, host, user string) *Manager {
+func NewManagerWithIdentity(ctx context.Context, connMgr ConnectionProvider, sessionUUID, host, user, locks string) *Manager {
 	host = SanitizeLabelValue(host)
 	user = SanitizeLabelValue(user)
 	return &Manager{
 		ctx:           ctx,
-		sessionUUID:   sessionUUID,
+		sessions:      &sessions{dir: locks, own: sessionUUID},
 		hostLabel:     host,
 		userLabel:     user,
 		connMgr:       connMgr,
@@ -66,7 +72,7 @@ func NewManagerWithIdentity(ctx context.Context, connMgr ConnectionProvider, ses
 
 // SessionUUID returns the session identifier used by this manager.
 // (Exposed so the orphan scanner callers can fabricate matching labels in tests.)
-func (m *Manager) SessionUUID() string { return m.sessionUUID }
+func (m *Manager) SessionUUID() string { return m.sessions.own }
 
 // HostLabel returns the sanitized host label used by this manager.
 func (m *Manager) HostLabel() string { return m.hostLabel }
@@ -114,8 +120,14 @@ func (m *Manager) Spawn(ctx context.Context, req SpawnRequest, resolvedCfg confi
 
 	merged := applyOverrides(resolvedCfg, req.Overrides)
 
+	if err := m.sessions.hold(); err != nil {
+		slox.Warn(m.ctx, "volumebrowser: another klados cannot tell that this one's pods are in use, and may offer to delete them", "error", err)
+	}
 	pod, err := m.spawner.Spawn(ctx, conn, SpawnParams{Request: req, Resolved: merged})
 	if err != nil {
+		if !errors.Is(err, ErrPVCNotBound) {
+			m.uncertain.Store(true)
+		}
 		return nil, err
 	}
 
@@ -228,31 +240,40 @@ func (m *Manager) AttachTab(id, tabID string) error {
 	return nil
 }
 
-// ScanOrphans returns pods that carry the klados pvc-browser labels but are not
-// owned by the current session, for the given context. The caller is responsible
-// for deciding cleanup policy (keep/delete/prompt).
+// Close says that this klados is over. Pods that it still has are left over then.
+func (m *Manager) Close() {
+	m.sessions.end(m.uncertain.Load() || len(m.tracker.ListAll()) > 0)
+}
+
+// ScanOrphans returns what other klados left in the context's cluster (see the
+// function of that name). The caller is responsible for deciding cleanup policy
+// (keep/delete/prompt).
 func (m *Manager) ScanOrphans(ctx context.Context, contextName string) ([]OrphanPod, error) {
 	conn, err := m.connMgr.GetConnection(contextName)
 	if err != nil {
 		return nil, fmt.Errorf("getting connection: %w", err)
 	}
-	return ScanOrphans(ctx, conn, contextName, m.sessionUUID, m.hostLabel, m.userLabel)
+	return ScanOrphans(ctx, conn, contextName, m.sessions, m.hostLabel, m.userLabel)
 }
 
-// CleanupOrphans deletes every orphan pod (pvc-browser pods not owned by this
-// session) in the given context. Errors are logged; the returned error is the
-// last non-nil error encountered so callers can surface a single failure.
-func (m *Manager) CleanupOrphans(ctx context.Context, contextName string) error {
+// CleanupOrphans deletes the pods in the given context that are left over for
+// sure, and of the Unsure ones those that the user was asked about, as
+// "namespace/name". Errors are logged; the returned error is the last non-nil
+// error encountered so callers can surface a single failure.
+func (m *Manager) CleanupOrphans(ctx context.Context, contextName string, asked []string) error {
 	conn, err := m.connMgr.GetConnection(contextName)
 	if err != nil {
 		return fmt.Errorf("getting connection: %w", err)
 	}
-	orphans, err := ScanOrphans(ctx, conn, contextName, m.sessionUUID, m.hostLabel, m.userLabel)
+	orphans, err := ScanOrphans(ctx, conn, contextName, m.sessions, m.hostLabel, m.userLabel)
 	if err != nil {
 		return err
 	}
 	var lastErr error
 	for _, o := range orphans {
+		if o.Unsure && !slices.Contains(asked, o.Namespace+"/"+o.PodName) {
+			continue
+		}
 		if err := conn.Dynamic.Resource(podGVR).Namespace(o.Namespace).Delete(ctx, o.PodName, metav1.DeleteOptions{}); err != nil && !k8serrors.IsNotFound(err) {
 			slox.Warn(m.ctx, "volumebrowser: failed to delete orphan pod", "pod", o.PodName, "namespace", o.Namespace, "error", err)
 			lastErr = err
