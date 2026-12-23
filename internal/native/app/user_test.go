@@ -235,6 +235,7 @@ func (u *user) until(what string, done func() bool) {
 		if time.Now().After(late) {
 			u.Fatalf("waited in vain for %s; on screen:\n%s", what, u.outline())
 		}
+		u.w.FrameFn() // what is queued for the window runs in a frame
 	}
 }
 
