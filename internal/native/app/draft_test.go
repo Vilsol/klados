@@ -447,6 +447,49 @@ func TestEdit_Checks(t *testing.T) {
 	u.sees("text", `Line 2: spec: missing required field "selector"`)
 }
 
+const untidy = "# mine\napiVersion:   v1\nkind: Pod\nmetadata:\n    name: x   # not y\nspec:\n    containers:\n    - name: a\n      args: [a,  b]\n    big: 12345678901234567890\n    text: |\n       one\n         two\n"
+
+const tidy = "# mine\napiVersion: v1\nkind: Pod\nmetadata:\n  name: x   # not y\nspec:\n  containers:\n    - name: a\n      args: [a,  b]\n  big: 12345678901234567890\n  text: |\n    one\n      two\n"
+
+// The YAML is formatted by a key, the palette and the menu, and one undo takes it
+// back. A text with an error stays as it is.
+func TestEdit_Formats(t *testing.T) {
+	u, _, _ := editor(t)
+	u.desk.clipboard = untidy
+	u.press("Ctrl+A", "Ctrl+V")
+	u.client.shot("format-before", 1)
+	u.press("Alt+Shift+F")
+	u.until("the format", func() bool { return u.yaml() == tidy })
+	u.client.shot("format-after", 1)
+	u.press("Ctrl+Z")
+	testza.AssertEqual(t, untidy, u.yaml())
+	u.press("Ctrl+K")
+	u.types("format the")
+	u.press("Enter")
+	u.until("the format", func() bool { return u.yaml() == tidy })
+
+	u.press("Ctrl+Home")
+	u.types("a: b: c")
+	u.press("Enter")
+	was := u.yaml()
+	u.press("Alt+Shift+F")
+	u.sees("text", "Not formatted: line 1: mapping values are not allowed in this context")
+	testza.AssertEqual(t, was, u.yaml())
+}
+
+func TestApply_Formats(t *testing.T) {
+	u, _ := writer(t, two())
+	u.press("Ctrl+O")
+	u.desk.clipboard = untidy + "---\n" + untidy
+	u.press("Ctrl+V", "Alt+Shift+F")
+	u.until("the format", func() bool { return u.manifest() == tidy+"---\n"+tidy })
+	u.press("Ctrl+Z")
+	testza.AssertEqual(t, untidy+"---\n"+untidy, u.manifest())
+	u.types("a: @")
+	u.press("Alt+Shift+F")
+	u.sees("group", "Not formatted: line …")
+}
+
 func TestScreensOfDraft(t *testing.T) {
 	if os.Getenv("NATIVE_SCREENSHOTS") == "" {
 		t.Skip("needs NATIVE_SCREENSHOTS")

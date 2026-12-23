@@ -137,6 +137,9 @@ func (e *Editor) withMenu(w *gui.Window, text gui.View) gui.View {
 		items = append(items, gui.MenuSeparator())
 		add("fold", "Fold all", func(*gui.Window) { e.S.FoldAll() })
 		add("unfold", "Unfold all", func(*gui.Window) { e.S.UnfoldAll() })
+		if e.editable && e.opt.Say != nil {
+			add("format", "Format", e.Format)
+		}
 	}
 	return gui.ContextMenu(w, gui.ContextMenuCfg{
 		ID: e.id("menu"), Sizing: gui.FillFill, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Items: items, Content: []gui.View{text},

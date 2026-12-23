@@ -93,6 +93,7 @@ func (a *App) commandList() []command {
 		{id: "next-tab", group: inObject, title: "Go to the next tab of the object, or of the bottom panel", keys: "Ctrl+PgDn", when: a.hasTabs, do: func(w *gui.Window) { a.stepTab(w, 1) }},
 		{id: "previous-tab", group: inObject, title: "Go to the tab before", keys: "Ctrl+PgUp", when: a.hasTabs, do: func(w *gui.Window) { a.stepTab(w, -1) }},
 		{id: "edit-yaml", group: inObject, title: "Edit the YAML of the object, or stop editing it", keys: "Ctrl+E", when: a.canEdit, do: a.editYAML},
+		{id: "format-yaml", group: inObject, title: "Format the YAML that is edited", keys: "Alt+Shift+F", inDialog: true, when: func() bool { return a.edited() != nil }, do: func(w *gui.Window) { a.edited().Format(w) }},
 		{id: "logs", group: inObject, title: "Show the logs of the pod, or what was there before", keys: "Alt+L", when: a.hasLogs, do: func(w *gui.Window) { a.showLogs(w, !a.logsShown()) }},
 		{id: "terminal", group: inObject, title: "Show the terminal of the pod", keys: "Alt+T", when: a.hasTerminal, do: a.showTerminal},
 		{id: "shells", group: inObject, title: "Go to an open shell", keys: "Alt+S", when: a.hasShells, do: a.openShells},

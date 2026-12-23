@@ -5,6 +5,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/native/look"
+	text "github.com/Vilsol/klados/internal/native/widgets/editor"
 	"github.com/Vilsol/klados/internal/native/widgets/yamlview"
 	"github.com/Vilsol/klados/internal/ui/detail"
 	"github.com/Vilsol/klados/internal/ui/shell"
@@ -39,9 +40,20 @@ func (a *App) modal() bool {
 func (a *App) openYAML(w *gui.Window, o *shell.Object) *yamlview.View {
 	name := o.Kind + " " + o.ID.Name
 	return yamlview.Open(o.Ctx, w, a.b, o.Ref, yamlview.Options{
-		ID: yamlID, Kind: o.Kind, Window: a.ctx, Locked: a.sh.ReadOnly, Late: a.savedLate(name), Export: a.saveYAML(o.ID.Name),
+		ID: yamlID, Kind: o.Kind, Window: a.ctx, Locked: a.sh.ReadOnly, Late: a.savedLate(name), Export: a.saveYAML(o.ID.Name), Say: a.sh.Say,
 		Discard: func(w *gui.Window, then func()) { a.discard(w, then) },
 	})
+}
+
+// edited is the text that is being changed, nil for none.
+func (a *App) edited() *text.Editor {
+	switch f := a.draft; {
+	case f != nil && f.text.Editable() && f.leaves == nil:
+		return f.text
+	case f == nil && !a.modal() && a.yaml != nil && a.page.on == detail.YAML:
+		return a.yaml.Edited()
+	}
+	return nil
 }
 
 // canEdit says whether there is a text to edit, or one that is being edited.

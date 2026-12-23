@@ -125,7 +125,8 @@ type Draft struct {
 	// Force takes over the fields that others manage. Without it the objects with
 	// a conflict are left out.
 	Force bool
-	// Trouble is why the last check did not come to its end, "" if it did.
+	// Trouble is why what was asked for last, a check say, did not come to its end,
+	// "" if it did.
 	Trouble string
 	// Templates are those of the kind, nil while they load, and Template the one
 	// that was used last.

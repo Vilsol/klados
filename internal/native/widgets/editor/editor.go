@@ -27,6 +27,7 @@
 //	Ctrl+Backspace, Ctrl+Delete            delete a word
 //	Alt+Up, Alt+Down, Ctrl+Shift+K         move the line, delete it
 //	Ctrl+/                                 comment it out
+//	Format, which the menu has too         the spaces that klados writes itself
 //	Ctrl+Space; Up, Down, Enter, Tab       complete, choose
 //	Escape, then Tab                       leave the text
 //
@@ -66,6 +67,9 @@ type Options struct {
 	Plain bool
 	// OnEdit runs after the user changed the text.
 	OnEdit func()
+	// Say tells the user why the text was not formatted. Without it the menu does
+	// not offer that.
+	Say func(string)
 	// Help completes and explains the text, nil for neither.
 	Help core.Completer
 }

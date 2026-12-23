@@ -46,6 +46,8 @@ type Options struct {
 	Discard func(w *gui.Window, then func())
 	// Export saves the text in a file.
 	Export func(w *gui.Window, text string)
+	// Say tells the user why the text was not formatted.
+	Say func(string)
 }
 
 // View is the widget. It belongs to the UI goroutine.
@@ -80,7 +82,7 @@ func (v *View) changed(w *gui.Window) {
 	case v.text != nil:
 		v.text.Changed(w)
 	case v.Model.Session != nil:
-		v.text = editor.New(v.Model.Session, editor.Options{ID: v.id("text"), Label: "YAML of " + v.name(), OnEdit: w.InvalidateLayout, Help: v.Model.Help()})
+		v.text = editor.New(v.Model.Session, editor.Options{ID: v.id("text"), Label: "YAML of " + v.name(), OnEdit: w.InvalidateLayout, Help: v.Model.Help(), Say: v.opt.Say})
 		if v.focus {
 			w.QueueCommand(v.text.Focus)
 		}
@@ -108,6 +110,14 @@ func (v *View) FocusID() string {
 		return v.id("changes")
 	}
 	return v.id("text")
+}
+
+// Edited is the text while it can be changed and is on the screen, else nil.
+func (v *View) Edited() *editor.Editor {
+	if v.text == nil || !v.text.Editable() || v.changes.of != noChanges {
+		return nil
+	}
+	return v.text
 }
 
 // Types reports whether keys without Ctrl go into the text.

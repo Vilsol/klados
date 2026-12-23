@@ -1188,13 +1188,21 @@ Parallel: {N3.1, N3.2, N3.5}, {N3.3, N3.4, N3.6}, {N3.7, N3.8}, N3.9.
   problems are said.
   A field that the API server names is marked in the same way. All else that it
   says is in the banner.
-- **Otherwise than in the web app, on purpose:** "Put mine on top" merges by
+- **Format** (Alt+Shift+F, the palette, the menu of the text; also in the dialog of
+  7.6.3) gives each line the indentation that klados writes itself
+  (`yamledit.Format`). Only spaces change, so comments, order, texts, long numbers and
+  anchors stay as they are, and undo takes it back in one step. It reads the text
+  before and after, and refuses one with an error, or that would not say the same
+  (`FuzzFormat`). It works off the UI goroutine (0.3 s for 1 MB); taking its text over
+  costs 0.8 ms then.
+- **Otherwise than in the web app, on purpose:** Format there writes the object anew,
+  without comments. "Put mine on top" merges by
   line, so that what others changed stays; the web's Refresh only moves the
   version, and a save then takes their changes back. Where both changed the
   same lines the user's stay, and the banner says so. The banner comes while
   typing, not at the save. Cancel asks. `0644` is 420, as for kubectl, where the
   web sends 644; long integers keep their digits.
-- **Missing:** Format, and drafts: an edit does not survive the end of the client.
+- **Missing:** drafts: an edit does not survive the end of the client.
 - **What it costs** at 4K, from the key to the frame, p95: 0.6 ms in 1 MB, 2 ms
   with folds and wrapped lines, 0.6 ms in 20 MB (`BenchmarkEditor/…/type`). A new
   version of an object of 1 MB takes 2 ms to compare and merge. The check takes
