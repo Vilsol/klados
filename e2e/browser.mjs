@@ -1336,7 +1336,12 @@ async function operationChecks(browser) {
       const start = async () => {
         await plugin.getByRole("button", {name: "Check all nodes"}).click();
         await page.getByRole("alertdialog").getByRole("button", {name: "Run", exact: true}).click();
-        await operation.getByRole("progressbar").waitFor();
+        await until("its progress", async () => {
+          if ((await operation.getByRole("progressbar").count()) === 0) {
+            throw new Error(`${await page.locator("body").innerText()}`.replace(/\s+/g, " ").slice(-600));
+          }
+          return true;
+        });
       };
       await start();
       await operation.getByText("The plugin says:").waitFor();
