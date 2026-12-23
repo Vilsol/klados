@@ -93,6 +93,7 @@ type List struct {
 
 	vbar, hbar look.Bar
 
+	tip    tip
 	box    search.Box
 	filled string // the Table's filter when it was the box's
 	typing bool   // the box has the keyboard
@@ -199,6 +200,9 @@ func (l *List) wake(w *gui.Window) {
 // Close stops the timer. The List is not to be used afterwards.
 func (l *List) Close() {
 	l.closed = true
+	if l.tip.timer != nil {
+		l.tip.timer.Stop()
+	}
 	if l.timer != nil {
 		l.timer.Stop()
 	}
@@ -399,14 +403,14 @@ func (l *List) grid(w *gui.Window) gui.View {
 	body := stack(gui.ContainerCfg{
 		Sizing:      gui.FillFill,
 		AmendLayout: l.placeRows,
-		Content: []gui.View{
+		Content: append([]gui.View{
 			l.rowMenu(w),
 			l.rows(),
 			halves("body", l.vbar.View(l.c, version), gui.DrawCanvasCfg{
 				OnClick: l.onPress, OnMouseMove: l.onMove, OnMouseLeave: l.onLeave, OnMouseScroll: l.onWheel,
 			}, l.drawBody),
 			l.message(),
-		},
+		}, l.tipView()...),
 	})
 	content := []gui.View{header, body}
 	if size, across := l.across(); across > size && size > 0 {
