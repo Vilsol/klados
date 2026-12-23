@@ -3,7 +3,12 @@ package inproc
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/MarvinJWendt/testza"
 
@@ -81,4 +86,53 @@ func TestFollowLog(t *testing.T) {
 	testza.AssertTrue(t, page.More)
 	testza.AssertLen(t, ends, 3)
 	testza.AssertLen(t, got, 5)
+}
+
+func TestSaveLog(t *testing.T) {
+	c := start(t, uitest.New(t, map[string]synthetic.Config{"prod": uitest.Pods(5)}))
+	prod := c.m.Clusters["prod"]
+	c.connected("prod")
+	namespace, name := prod.Pod(0)
+	app := prod.Logs.Container(namespace, name, "app")
+	for i := range 5000 {
+		app.Write(fmt.Sprint("line ", i))
+	}
+	of := []logs.Whole{{Pod: logs.Pod{Context: string(prod.ID), Namespace: namespace, Name: name}, Container: "app"}}
+	path := filepath.Join(t.TempDir(), "x.log")
+	ended, file, asked := 0, "", ""
+	var written logs.Written
+	var ends error
+	save := func(ctx context.Context, choice string, told func(logs.Written)) {
+		c.SaveLog(ctx, prod.ID, of, false, "web.log", func(_ context.Context, name string) (string, error) {
+			asked = name
+			return choice, nil
+		}, told, func(path string, w logs.Written, err error) { ended, file, written, ends = ended+1, path, w, err })
+		c.Until(t, "the end", func() bool { return ended > 0 || ctx.Err() != nil })
+	}
+	save(t.Context(), path, func(logs.Written) {})
+	testza.AssertNoError(t, ends)
+	testza.AssertEqual(t, "web.log", asked)
+	testza.AssertEqual(t, path, file)
+	testza.AssertEqual(t, int64(5000), written.Lines)
+	text, err := os.ReadFile(path)
+	testza.AssertNoError(t, err)
+	testza.AssertTrue(t, strings.HasPrefix(string(text), "line 0\nline 1\n") && int64(len(text)) == written.Bytes)
+	info, err := os.Stat(path)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, os.FileMode(0o600), info.Mode().Perm())
+
+	ended = 0
+	save(t.Context(), "", nil)
+	testza.AssertEqual(t, "", file, "the user chose nothing")
+
+	// One that is cancelled leaves nothing.
+	ended = 0
+	ctx, cancel := context.WithCancel(t.Context())
+	save(ctx, path, func(logs.Written) { cancel() })
+	testza.AssertEqual(t, 0, ended)
+	c.Until(t, "that the file is gone", func() bool {
+		time.AfterFunc(5*time.Millisecond, func() { c.Post(func() {}) })
+		_, err := os.Stat(path)
+		return os.IsNotExist(err)
+	})
 }

@@ -11,10 +11,12 @@
 package podlogs
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -723,6 +725,32 @@ func (v *View) placeOlder() {
 		}
 	}
 	v.prepend(parts, false)
+}
+
+// Whole is what of the cluster's logs is shown here, all of each and not only what
+// was read, and a name for a file with it.
+func (v *View) Whole() (of []logs.Whole, name string) {
+	if v.set != nil {
+		_, name, _ = strings.Cut(v.set.what, " ")
+	} else if name = v.pods[0].ref.Name; !v.all {
+		name += "-" + v.container
+	}
+	for _, s := range v.sources {
+		if v.off(s) {
+			continue
+		}
+		prefix := ""
+		if v.set != nil {
+			prefix = "[" + s.m.ref.Name + "/" + s.name + "] "
+		} else if v.all && len(v.sources) > 1 {
+			prefix = "[" + s.name + "] "
+		}
+		of = append(of, logs.Whole{Pod: s.m.ref, Container: s.name, Previous: v.previous, Prefix: prefix})
+	}
+	if v.previous {
+		name += "-previous"
+	}
+	return of, cmp.Or(name, "pods") + ".log"
 }
 
 // Tone of a Notice.

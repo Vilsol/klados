@@ -64,6 +64,7 @@ type Shells struct {
 	Model *model.Shells
 	opt   Options
 	size  int
+	w     *gui.Window
 	// terms has the *terminal of each *model.Session. What a shell writes is
 	// told on a goroutine of its own.
 	terms sync.Map
@@ -77,7 +78,7 @@ type terminal struct {
 
 // New has no shell yet. All that will be opened end with ctx.
 func New(ctx context.Context, w *gui.Window, b backend.Backend, opt Options) *Shells {
-	s := &Shells{opt: opt, size: opt.FontSize}
+	s := &Shells{opt: opt, size: opt.FontSize, w: w}
 	if s.size == 0 {
 		s.size = term.FontSize
 	}
@@ -95,10 +96,13 @@ func New(ctx context.Context, w *gui.Window, b backend.Backend, opt Options) *Sh
 	return s
 }
 
-// Hide has all terminals out of sight, until one is drawn.
-func (s *Shells) Hide() {
+// Hide has all terminals of the window out of sight, until one is drawn, and
+// HideIn those that were drawn in another.
+func (s *Shells) Hide() { s.HideIn(s.w) }
+
+func (s *Shells) HideIn(w *gui.Window) {
 	s.terms.Range(func(_, t any) bool {
-		t.(*terminal).Hide()
+		t.(*terminal).Hide(w)
 		return true
 	})
 }

@@ -6,6 +6,8 @@
 //	End                                go to the end, and follow it
 //	Left, Right, Shift+wheel           scroll sideways, without word wrap
 //	Shift+Up, Shift+Down               select lines
+//	Ctrl+Up, Ctrl+Down                 go from line to line
+//	Enter, or a click before the line  open a line that is JSON, or fold it again
 //	Ctrl+A, Ctrl+C, Escape             select all, copy, select nothing
 //	Ctrl+F, F3 or Ctrl+G, with Shift   search, next line, the one before
 //	double, triple click               select words, lines
@@ -13,6 +15,7 @@ package logview
 
 import (
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/go-gui-org/go-gui/gui"
@@ -24,8 +27,9 @@ import (
 )
 
 const (
-	// margin is what is left free at the sides of the text.
-	margin = 6
+	// gutter is what is left free before the text, with the marks of the lines
+	// that open, and margin what is after it.
+	gutter, margin = 16, 6
 	// spoken is how much of a line a screen reader is given.
 	spoken = 300
 )
@@ -49,6 +53,7 @@ type Log struct {
 	Size float32
 	opt  Options
 
+	w       *gui.Window // that it was drawn in
 	p       term.Painter
 	focused bool
 	drawn   core.Drawn
@@ -131,7 +136,7 @@ func (l *Log) Changed(w *gui.Window) { w.InvalidateLayout() }
 
 // size is the room there is, in cells.
 func (l *Log) size() (cols, rows int) {
-	return max(int((l.width-2*margin)/l.p.CellW), 1), max(int(l.height/l.p.CellH), 1)
+	return max(int((l.width-gutter-margin)/l.p.CellW), 1), max(int(l.height/l.p.CellH), 1)
 }
 
 // rows is the version of the text: another one whenever something in view is not
@@ -146,6 +151,10 @@ func (l *Log) rows() uint64 {
 
 // View is the widget, as large as there is room.
 func (l *Log) View(w *gui.Window) gui.View {
+	if l.w != w {
+		l.w = w
+		l.version++
+	}
 	if l.p.Setup(w, l.Size) {
 		l.version++
 		if l.width > 0 {
@@ -196,7 +205,7 @@ func (l *Log) View(w *gui.Window) gui.View {
 func (l *Log) says() string {
 	v := l.V
 	says := counted(v.S.Len(), "line")
-	if v.Only() && v.Query().Text != "" {
+	if v.Lines() < v.S.Len() {
 		says = list.Count(v.Lines()) + " of " + says
 	}
 	switch n := v.New(); {
@@ -209,8 +218,16 @@ func (l *Log) says() string {
 	if at, _, _ := v.Found(); at > 0 {
 		text = v.FoundText()
 	}
+	if v.Selected() {
+		text = v.HereText()
+	}
 	if len(text) > spoken {
-		text = text[:spoken]
+		text = strings.ToValidUTF8(text[:spoken], "")
+	}
+	if can, open := v.Opens(v.Here()); can && open {
+		says += ". Its fields are open"
+	} else if can {
+		says += ". Enter opens its fields"
 	}
 	if text != "" {
 		says += ". " + text
@@ -274,8 +291,22 @@ func (l *Log) draw(dc *gui.DrawContext) {
 		for _, m := range marks {
 			d.Matches = append(d.Matches, term.Span{From: m[0], To: m[1], Now: now})
 		}
-		l.p.RowAt(dc, margin, float32(i)*l.p.CellH, &r.RowView, d)
+		y := float32(i) * l.p.CellH
+		l.p.RowAt(dc, gutter, y, &r.RowView, d)
+		if can, open := l.V.OpensAt(r); can {
+			mark(dc, y+l.p.CellH/2, open)
+		}
 	}
+}
+
+// mark is a triangle: to the right for a line that opens, down for one that is open.
+func mark(dc *gui.DrawContext, y float32, open bool) {
+	const x, long, half = 4, 5, 3.5
+	points := []float32{x, y - half, x + long, y, x, y + half}
+	if open {
+		points = []float32{x - 1, y - long/2, x - 1 + 2*half, y - long/2, x - 1 + half, y + long/2}
+	}
+	dc.FilledPolygon(points, look.Current().Muted)
 }
 
 func (l *Log) onKey(ctx gui.EventCtx) {
@@ -314,6 +345,16 @@ func (l *Log) onKey(ctx gui.EventCtx) {
 			v.ScrollLeft(v.Left() - 8)
 		case k == gui.KeyRight && !v.Wrap():
 			v.ScrollLeft(v.Left() + 8)
+		case k == gui.KeyEnter && !shift:
+			n := v.Here()
+			can, open := v.Opens(n)
+			if !can {
+				return
+			}
+			if !v.Selected() {
+				v.Walk(0)
+			}
+			v.Open(n, !open)
 		case k == gui.KeyEscape && v.Selected():
 			v.Unselect()
 		case k == gui.KeyEscape && l.find:
@@ -323,6 +364,10 @@ func (l *Log) onKey(ctx gui.EventCtx) {
 		}
 	case gui.ModCtrl:
 		switch {
+		case k == gui.KeyUp:
+			v.Walk(-1)
+		case k == gui.KeyDown:
+			v.Walk(1)
 		case k == gui.KeyA:
 			v.SelectAll()
 		case k == gui.KeyC && v.Selected():
@@ -384,7 +429,7 @@ func (l *Log) onWheel(ctx gui.EventCtx) {
 func (l *Log) at(x, y float32) core.Pos {
 	rows := l.V.Rows()
 	i := min(max(int(y/l.p.CellH), 0), len(rows)-1)
-	return l.V.PosAt(&rows[i], max(int((x-margin)/l.p.CellW), 0))
+	return l.V.PosAt(&rows[i], max(int((x-gutter)/l.p.CellW), 0))
 }
 
 func near(a, b float32) bool { return a-b < 4 && b-a < 4 }
@@ -397,6 +442,15 @@ func (l *Log) onPress(ctx gui.EventCtx) {
 		return
 	}
 	x, y, now := ctx.Event.MouseX, ctx.Event.MouseY, w.Now()
+	if rows := l.V.Rows(); x < gutter && int(y/l.p.CellH) < len(rows) {
+		if r := &rows[int(y/l.p.CellH)]; r.Line != nil {
+			if can, open := l.V.OpensAt(r); can {
+				l.V.Open(r.Number(), !open)
+				l.Changed(w)
+				return
+			}
+		}
+	}
 	c := &l.click
 	if now.Sub(c.at) < 400*time.Millisecond && near(x, c.x) && near(y, c.y) {
 		c.count = c.count%3 + 1

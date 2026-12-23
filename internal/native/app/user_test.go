@@ -29,6 +29,8 @@ type user struct {
 	desk *desk
 	// client is nil at a window that is not the client's.
 	client *rig
+	// main is the client's main window for a user at another one of its.
+	main *gui.Window
 	// patience ends a wait that a bug made endless.
 	patience time.Duration
 }
@@ -242,6 +244,9 @@ func (u *user) until(what string, done func() bool) {
 			u.Fatalf("waited in vain for %s; on screen:\n%s", what, u.outline())
 		}
 		u.w.FrameFn() // what is queued for the window runs in a frame
+		if u.main != nil {
+			u.main.FrameFn()
+		}
 	}
 }
 

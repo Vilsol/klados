@@ -426,6 +426,9 @@ func (v *View) FoundText() string {
 	return v.textOf(v.at)
 }
 
+// HereText is that of the line that the user is at.
+func (v *View) HereText() string { return v.textOf(v.Here()) }
+
 // textOf is a line with where it is from.
 func (v *View) textOf(n int64) string {
 	l, _ := v.S.Line(n)
@@ -472,6 +475,11 @@ func (v *View) Opens(n int64) (can, open bool) {
 		return false, false
 	}
 	return v.decode(n).opens, v.opened[n]
+}
+
+// OpensAt is that of the line that begins in a row.
+func (v *View) OpensAt(r *Row) (can, open bool) {
+	return r.Sub == 0 && r.Line.opens, r.Line.opened
 }
 
 // Open shows the fields of a line that is JSON below it, or folds them again.

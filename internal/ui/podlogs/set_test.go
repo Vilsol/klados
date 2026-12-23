@@ -157,6 +157,10 @@ func TestSetSwitchesPodsAndContainers(t *testing.T) {
 
 	w.SwitchContainer("app", false)
 	w.reads(s1)
+	of, name := w.Whole()
+	testza.AssertEqual(t, "web.log", name)
+	testza.AssertEqual(t, 2, len(of))
+	testza.AssertEqual(t, "["+w.pods[0]+"/sidecar] ", of[0].Prefix)
 	w.SwitchAll(false)
 	testza.AssertEqual(t, 0, w.Log.Lines())
 	w.SwitchAll(true)

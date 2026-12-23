@@ -36,6 +36,8 @@ type rig struct {
 	m      *uitest.Machine
 	svc    *boot.Services
 	closed bool
+	// desktop has the windows that the client wants to open.
+	desktop *gui.App
 }
 
 func open(t testing.TB, m *uitest.Machine, width, height int) *rig {
@@ -49,6 +51,8 @@ func open(t testing.TB, m *uitest.Machine, width, height int) *rig {
 		cfg.Width, cfg.Height = width, height
 	}
 	r.w = gui.NewTestWindow(t, cfg)
+	r.desktop = gui.NewApp()
+	r.desktop.Register(1, r.w)
 	r.w.SetSvgParser(svg.New())
 	r.w.SetTextMeasurer(looktest.Metrics{})
 	if os.Getenv("NATIVE_SCREENSHOTS") != "" {

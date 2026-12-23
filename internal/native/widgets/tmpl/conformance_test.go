@@ -56,9 +56,8 @@ import (
 //     reason. This one is klados' choice and not the toolkit's.
 //   - strings that YAML has to quote are in ' here and in " there: each has the
 //     writer of its app.
-//   - a log and an editor are tools of the app, which the file leaves out; so is
-//     what stands in for the log of several pods. The hint how to leave an editor
-//     is there only with an editor.
+//   - a log and an editor are tools of the app, which the file leaves out.
+//     The hint how to leave an editor is there only with an editor.
 //   - what there is to choose for a shell is the window's own: the container and
 //     the shells are buttons with both in their name, and "Connect" says what it
 //     opens.
@@ -378,7 +377,6 @@ func heard(nodes []gui.A11yNode, parent int, tile bool) (out []item) {
 		}
 		if role == "StaticText" {
 			switch {
-			case n.Label == severalLog:
 			case moment.MatchString(n.Label):
 				out = append(out, item{word: "time " + moment.FindStringSubmatch(n.Label)[1]})
 			case moment.MatchString(n.Description):

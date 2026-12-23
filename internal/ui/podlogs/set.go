@@ -214,6 +214,7 @@ func (v *View) short(m *member) string { return m.ref.Name[len(v.set.begin):] }
 type Pod struct {
 	// Mark is the letters that its lines have, and Short its name there.
 	Mark, Name, Short string
+	Ink               term.Color
 	Off, Gone         bool
 }
 
@@ -224,7 +225,7 @@ func (v *View) Set() bool { return v.set != nil }
 func (v *View) Pods() []Pod {
 	out := make([]Pod, len(v.pods))
 	for i, m := range v.pods {
-		out[i] = Pod{Mark: m.mark, Name: m.ref.Name, Short: v.short(m), Off: v.set.off[m.ref.Name], Gone: m.pod.Gone}
+		out[i] = Pod{Mark: m.mark, Name: m.ref.Name, Short: v.short(m), Ink: m.ink, Off: v.set.off[m.ref.Name], Gone: m.pod.Gone}
 	}
 	return out
 }
@@ -357,9 +358,9 @@ func (v *View) noticeOfSet() Notice {
 		out.Text += " (and " + strconv.Itoa(more) + " more like it)"
 	}
 	switch {
+	case wanted == 0 && len(set.off)+len(set.offContainers) > 0:
+		return Notice{Tone: Warn, Text: "All of them are switched off"}
 	case out.Text != "" || !empty:
-	case wanted == 0:
-		out.Text = "All of them are switched off"
 	case reading:
 		out.Text = "Reading the logs…"
 	case v.previous:
