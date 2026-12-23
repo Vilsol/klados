@@ -46,7 +46,7 @@ func (l *List) filterBox(w *gui.Window) gui.View {
 	case l.typing:
 		border = l.c.Accent
 	}
-	width := max(min(680, l.width-320), 140) // room for the count, the status and the button
+	width := max(min(680, l.width-320-40*float32(len(l.tools()))), 140) // room for the count, the status and the buttons
 	var words []gui.View
 	for i, word := range b.Words {
 		words = append(words, l.word(w, i, word, min(width-70, 260)))

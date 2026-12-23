@@ -53,6 +53,11 @@ func (a *App) main(w *gui.Window, c *look.Colors) gui.View {
 	})
 }
 
+// listTools are the buttons above the rows.
+func (a *App) listTools() []look.Button {
+	return []look.Button{{ID: "list:filters", Icon: gui.IconBookmark, Says: "Saved filters", Do: a.openFilters}}
+}
+
 // apiOf is the apiVersion of a GVR.
 func apiOf(gvr string) string {
 	parts := strings.Split(gvr, ".")

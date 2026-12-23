@@ -54,6 +54,8 @@ type Options struct {
 	// OnColumns has the user choose the columns (T.Layout, T.ShowColumn); nil
 	// is no button for it.
 	OnColumns func(*gui.Window)
+	// Tools are more buttons, before that for the columns; nil is none.
+	Tools func() []look.Button
 	// Menu has the items of the menu of a row, asked for while it is open, and
 	// OnMenu does what was chosen. The right button opens it, the Menu key and
 	// Shift+F10; nil is none.
@@ -328,7 +330,11 @@ func (l *List) toolbar() gui.View {
 		content = append(content, l.text("in load order", l.small, l.c.Muted))
 	}
 	if l.opt.OnColumns != nil {
-		content = append(content, look.Gap(), l.columnsButton(l.c))
+		content = append(content, look.Gap())
+		for _, b := range l.tools() {
+			content = append(content, b.View(l.c))
+		}
+		content = append(content, l.columnsButton(l.c))
 	}
 	return gui.Row(gui.ContainerCfg{
 		Sizing:     gui.FillFit,
@@ -339,6 +345,13 @@ func (l *List) toolbar() gui.View {
 		Clip:       true,
 		Content:    content,
 	})
+}
+
+func (l *List) tools() []look.Button {
+	if l.opt.Tools == nil {
+		return nil
+	}
+	return l.opt.Tools()
 }
 
 func (l *List) grid(w *gui.Window) gui.View {
