@@ -14,34 +14,76 @@ import (
 )
 
 func init() {
-	Register("code", func(at Place, b *panelview.Block) gui.View {
-		d := b.V.(*model.BlockCode)
-		id, language := at.ID(b.Key), panelview.Or(d.Language, "")
-		label := "Code"
-		if language != "" && language != "text" {
+	Register("code", func(at Place, b *panelview.Block) gui.View { return at.codeBlock(b, b.V.(*model.BlockCode)) })
+	Register("diff", func(at Place, b *panelview.Block) gui.View { return at.diff(b, b.V.(*model.BlockDiff)) })
+}
+
+func (at Place) codeBlock(b *panelview.Block, d *model.BlockCode) gui.View {
+	id, language, text := at.ID(b.Key), panelview.Or(d.Language, ""), panelview.Or(d.Text, "")
+	named := panelview.Plain(title(d.Title))
+	label := named
+	if label == "" {
+		if label = "Code"; language != "" && language != "text" {
 			label = "Code (" + panelview.Plain(language) + ")"
 		}
-		most := max(panelview.Or(d.MaxLines, 30), 1)
-		lines := strings.Count(strings.TrimSuffix(panelview.Or(d.Text, ""), "\n"), "\n") + 1
-		all := at.Memory().ShowAll(b.Key)
-		if lines <= most {
-			most = 0
-		}
-		show := most
+	}
+	most := max(panelview.Or(d.MaxLines, 30), 1)
+	lines := strings.Count(strings.TrimSuffix(text, "\n"), "\n") + 1
+	all := at.Memory().ShowAll(b.Key)
+	if lines <= most {
+		most = 0
+	}
+	show := most
+	if all {
+		show = 0
+	}
+	in := at
+	if named != "" {
+		in = at.In(at.Width - 2)
+	}
+	out := []gui.View{in.code(id, b, text, language, label, show, panelview.Or(d.Wrap, false), named != "")}
+	var below []gui.View
+	if most > 0 {
+		says := "Show all " + strconv.Itoa(lines) + " lines"
 		if all {
-			show = 0
+			says = "Show the first " + strconv.Itoa(most) + " lines"
 		}
-		out := []gui.View{at.code(id, b, panelview.Or(d.Text, ""), language, label, show, panelview.Or(d.Wrap, false))}
-		if most > 0 {
-			says := "Show all " + strconv.Itoa(lines) + " lines"
-			if all {
-				says = "Show the first " + strconv.Itoa(most) + " lines"
-			}
-			out = append(out, at.showAll(id, b.Key, says, all))
+		below = append(below, at.showAll(id, b.Key, says, all))
+	}
+	below = append(below, at.truncated(d.Truncated)...)
+	if named == "" {
+		return at.column(4, append(out, below...)...)
+	}
+	if len(below) > 0 {
+		out = append(out, gui.Column(bare(gui.ContainerCfg{Padding: gui.NewPadding(2, 12, 4, 12), Spacing: gui.SpacingPx(4), Content: below})))
+	}
+	if language == "text" {
+		language = "plain"
+	}
+	h := at.Handlers()
+	head := in.codeHead(id, named, func(w *gui.Window) { h.copy(w, text) }, language)
+	return gui.Column(bare(gui.ContainerCfg{
+		Sizing: gui.FixedFit, Width: at.Width, Color: at.Colors.Surface, ColorBorder: at.Colors.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(8), Clip: true,
+		Content: append([]gui.View{head, in.line()}, out...),
+	}))
+}
+
+// codeHead has the name of a text, what there is to know of it, and its copy
+// button.
+func (at Place) codeHead(id, name string, do func(*gui.Window), facts ...string) gui.View {
+	muted, room := Ink{Color: at.Colors.Muted}, at.Width-16-copyWidth
+	var after []gui.View
+	for _, fact := range facts {
+		if fact != "" {
+			after, room = append(after, at.Line(fact, muted, "")), room-at.width(fact, at.style(muted))-9
 		}
-		return at.column(4, append(out, at.truncated(d.Truncated)...)...)
-	})
-	Register("diff", func(at Place, b *panelview.Block) gui.View { return at.diff(b, b.V.(*model.BlockDiff)) })
+	}
+	in := at.In(max(room, 40))
+	content := append([]gui.View{in.sized(in.Width, in.Text(name, Ink{Mono: true, Bold: true}))}, after...)
+	return gui.Row(bare(gui.ContainerCfg{
+		Sizing: gui.FixedFit, Width: at.Width, Color: at.Colors.Hover, Padding: gui.NewPadding(4, 4, 4, 12), Spacing: gui.SpacingPx(8), VAlign: gui.VAlignMiddle,
+		Content: append(content, at.sign(id+":copy", "copy", "Copy "+name, true, gui.AccessStateNone, do)),
+	}))
 }
 
 func (at Place) showAll(id, k, says string, all bool) gui.View {
@@ -113,7 +155,7 @@ func (at Place) sheet(lines []panelview.Row, wrap bool) sheet {
 }
 
 // code is lines of a text in a box that scrolls sideways, first of them or all.
-func (at Place) code(id string, of any, text, language, label string, first int, wrap bool) gui.View {
+func (at Place) code(id string, of any, text, language, label string, first int, wrap, framed bool) gui.View {
 	in := at.In(at.Width - 26)
 	what := "code"
 	if first > 0 {
@@ -134,7 +176,7 @@ func (at Place) code(id string, of any, text, language, label string, first int,
 	if n := strings.Count(text, "\n") + 1; first == 0 && n > maxCode+1 {
 		left = n - maxCode
 	}
-	out := at.scrolled(id, label, in.lines(id, s, wrap), first == 0)
+	out := at.scrolled(id, label, in.lines(id, s, wrap), first == 0, framed)
 	if left > 0 {
 		return at.column(4, out, at.Text(list.Count(left)+" more lines not shown", Ink{Color: at.Colors.Muted}))
 	}
@@ -149,8 +191,9 @@ func (at Place) lines(id string, s sheet, wrap bool) gui.View {
 	return gui.RTF(gui.RTFCfg{ID: id + ":code", RichText: gui.RichText{Runs: s.runs}, Mode: mode, Focusable: true, A11YCfg: gui.A11YCfg{A11YLabel: s.text}})
 }
 
-// scrolled is a box for code. A tall one also scrolls up and down.
-func (at Place) scrolled(id, label string, content gui.View, tall bool) gui.View {
+// scrolled is a box for code. A tall one also scrolls up and down, a framed one
+// has a border around it already.
+func (at Place) scrolled(id, label string, content gui.View, tall, framed bool) gui.View {
 	c := at.Colors
 	line := c.Border
 	if at.Window.IsFocus(id + ":code") {
@@ -159,6 +202,12 @@ func (at Place) scrolled(id, label string, content gui.View, tall bool) gui.View
 	cfg := gui.ContainerCfg{
 		ID: id + ":scroll", Sizing: gui.FixedFit, Width: at.Width, Color: c.Bg, ColorBorder: line, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4), Padding: gui.NewPadding(8, 12, 8, 12),
 		Scrollable: true, ScrollMode: gui.ScrollHorizontalOnly, Clip: true, A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: label}, Content: []gui.View{content},
+	}
+	if framed {
+		cfg.Radius = gui.RadiusPx(0)
+		if cfg.Color = gui.ColorTransparent; line == c.Border {
+			cfg.ColorBorder = gui.ColorTransparent
+		}
 	}
 	if tall {
 		_, height := at.Window.WindowSize()
@@ -209,12 +258,12 @@ func (at Place) diff(b *panelview.Block, d *model.BlockDiff) gui.View {
 	if split {
 		in := at.In((at.Width - 12) / 2)
 		out = append(out, gui.Row(bare(gui.ContainerCfg{Spacing: gui.SpacingPx(12), Content: []gui.View{
-			in.sized(in.Width, in.column(4, head(in, "−", before), in.scrolled(id+":left", before, in.painted(id+":left", s.left), all))),
-			in.sized(in.Width, in.column(4, head(in, "+", after), in.scrolled(id+":right", after, in.painted(id+":right", s.right), all))),
+			in.sized(in.Width, in.column(4, head(in, "−", before), in.scrolled(id+":left", before, in.painted(id+":left", s.left), all, false))),
+			in.sized(in.Width, in.column(4, head(in, "+", after), in.scrolled(id+":right", after, in.painted(id+":right", s.right), all, false))),
 		}})))
 	} else {
 		half := at.In(at.Width/2 - 8)
-		out = append(out, at.fit(16, head(half, "−", before), head(half, "+", after)), at.scrolled(id+":both", before+" "+after, at.painted(id+":both", s.both), all))
+		out = append(out, at.fit(16, head(half, "−", before), head(half, "+", after)), at.scrolled(id+":both", before+" "+after, at.painted(id+":both", s.both), all, false))
 	}
 	if s.more > 0 {
 		out = append(out, at.Text(list.Count(s.more)+" more lines not shown", Ink{Color: c.Muted}))
