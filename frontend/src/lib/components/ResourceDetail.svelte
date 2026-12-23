@@ -21,7 +21,6 @@
   import TerminalPanel from "./panels/TerminalPanel.svelte";
   import AggregateLogsPanel from "./panels/AggregateLogsPanel.svelte";
   import NodeDrainTab from "./panels/NodeDrainTab.svelte";
-  import CRDSchemaPanel from "./panels/CRDSchemaPanel.svelte";
   import MetadataPanel from "./panels/MetadataPanel.svelte";
   import DriftPanel from "./panels/DriftPanel.svelte";
   import ActionsToolbar from "./panels/ActionsToolbar.svelte";
@@ -47,7 +46,6 @@
     ["terminal", TerminalPanel as PanelComponent],
     ["aggregate-logs", AggregateLogsPanel as PanelComponent],
     ["drain", NodeDrainTab as PanelComponent],
-    ["crd-schema", CRDSchemaPanel as PanelComponent],
     ["metrics", MetricsTab as PanelComponent],
     ["metadata", MetadataPanel as PanelComponent],
     ["drift", DriftPanel as PanelComponent],
@@ -365,8 +363,6 @@
           <PanelCmp {obj} {ctxName} />
         {:else if panel === 'serviceaccount'}
           <div class="overflow-auto h-full"><PanelCmp {obj} {ctxName} /></div>
-        {:else if panel === 'crd-schema'}
-          <div class="h-full"><PanelCmp {obj} /></div>
         {:else if panel === 'metrics'}
           <PanelCmp {obj} {ctxName} {gvr} {namespace} {name} />
         {:else if panel === 'metadata'}

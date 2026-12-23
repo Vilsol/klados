@@ -332,6 +332,9 @@ var pages = []struct{ gvr, fixture, tab, says string }{
 	{gvrBudgets, "pdb", "pdb", "Disruptions Allowed"},
 	{"storage.k8s.io.v1.storageclasses", "storageclass", "sc-parameters", "type"},
 	{gvrWidgets, "widget", "conditions", "Ready"},
+	{synthetic.GVRSecrets, "secret", "secret", "kubernetes.io/tls"},
+	{"storage.k8s.io.v1.csidrivers", "csidriver", "csi-capabilities", "Persistent, Ephemeral"},
+	{"apiextensions.k8s.io.v1.customresourcedefinitions", "crd-schema", "crd-schema", "What the widget is to be like."},
 }
 
 // klados' own templates are drawn with what the object has, as in the web app.

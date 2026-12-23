@@ -1900,12 +1900,26 @@ drawer. The item shape follows Raycast's list item [source].
 |---|---|---|
 | `roots` | `CEL<list>` | one of `roots`, `source` |
 | `children` | `CEL<list>` with `item` bound | none |
+| `source` | `{schema: CEL<map>, search?: CEL<string>}`: the fields of an OpenAPI schema (below) | instead of `roots`, `children` and `node` |
 | `source` | `{ownership: {root: CEL<ref>, kinds: [GVR], depth ≤ 4}}` or `{references: {root: CEL<ref>, follow: CEL<list<ref>> over each node's object, depth ≤ 5}}` **(1.1)** | |
 | `node` | `{label: text, value?: value, icon?, ref?, tone?}` | required |
 | `expandDepth` | int | 1 |
 | `maxNodes` | int, at most 2,000 | 500 |
+| `empty` | text or `emptyState` | "Nothing to show" |
 
-- **Host sources.** `ownership` walks `ownerReferences` downwards through the
+- **A schema** (`crd-schema.yaml`). A node for each field: its name, its type with
+  what it must be (`[]object, required`), and below them its default, what it may
+  be and the first 600 bytes of its description. What is in a list or a map stands
+  below its field at once. A `$ref` is named and not followed, so a schema that has
+  itself in it has an end. With a `search` only the fields that have it in their
+  name, or at the end of their path (`template.spec`), in the fields around them.
+- **On demand.** Of a schema only what is open is in the model. A node with `more`
+  has that many children that are not there: a window that opens it puts `open`
+  under `<k of the block>[<k of the node>]` into `PanelHost.tabs`, beside its chosen
+  tabs (4.2.1), and has 64 such choices. One evaluation looks at 20,000 fields and 32
+  levels, and says when there is more: 10,000 fields take it 2 ms, a search in them 3 ms.
+
+- **Host sources (not built, T44).** `ownership` walks `ownerReferences` downwards through the
   declared kinds, with Views filtered by `ownerUid`: Argo Rollouts
   revisions, Deployments → ReplicaSets → Pods. `references` follows refs
   an expression returns, node by node, with lookups: Crossplane
@@ -3235,7 +3249,7 @@ spec left a choice, or the renderer differs:
    sorts it.
 8. **Steps** go under each other below 640 px and from 9 steps on. The failed
    step is also the one the run stands at (`aria-current`).
-9. `tree` is not drawn: no task has its renderer (T44 has its sources).
+9. **Tree.** One line for each node to be seen, with its level, and one stop for Tab. The arrows go up and down, open and close, and Enter opens the object of a node that has one. What the user opened is kept until the panel closes. T44 has the sources that walk objects.
 
 **Actions**
 

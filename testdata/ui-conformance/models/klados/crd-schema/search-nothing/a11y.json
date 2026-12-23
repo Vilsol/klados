@@ -1,0 +1,14 @@
+[
+  {"role":"group","name":"Version","children":[
+    "Version",
+    {"role":"combobox","name":"Version","expanded":false,"required":true,"children":[
+      "v1 (stored)"
+    ]}
+  ]},
+  {"role":"group","name":"Find a field","children":[
+    "Find a field",
+    {"role":"textbox","name":"Find a field","description":"Its name, or the end of its path: template.spec","value":"nothing"},
+    "Its name, or the end of its path: template.spec"
+  ]},
+  "No field has this in its name"
+]

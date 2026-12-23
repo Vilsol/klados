@@ -431,7 +431,9 @@ type TreeNode struct {
 	Icon     string      `json:"icon,omitzero"`
 	Ref      *Ref        `json:"ref,omitzero"`
 	Tone     string      `json:"tone,omitzero"`
+	Detail   string      `json:"detail,omitzero"`
 	Children []*TreeNode `json:"children,omitzero"`
+	More     int         `json:"more,omitzero"`
 }
 
 type ConditionRow struct {

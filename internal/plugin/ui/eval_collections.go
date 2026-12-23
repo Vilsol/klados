@@ -489,6 +489,12 @@ func (ev *ev) tree(t *pnode, s *bind, k string) *Block {
 	expand := max(t.litInt("expandDepth", 1), 0)
 	b.ExpandDepth = &expand
 	budget := min(max(t.litInt("maxNodes", 500), 1), 2000)
+	if src := t.child("source"); src != nil {
+		if b = ev.schemaTree(b, src, s, budget); b.State == "" && len(b.Nodes) == 0 {
+			b.Empty = ev.empty(t.get("empty"), s, k, "")
+		}
+		return b
+	}
 	f := t.get("roots")
 	r := ev.eval(f.expr, s)
 	if !e.take(r) {

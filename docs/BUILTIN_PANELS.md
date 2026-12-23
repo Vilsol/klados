@@ -95,6 +95,9 @@ the next.
 - **A value of a Secret** is a `secret` value: the template has its key, and the
   user's click its content (`docs/PLUGIN_UI.md`, 4.3.16). `layout: inline` puts it
   under its label with all of the width.
+- **What the user chooses to see**, a version or a search, is a `form` with
+  `live: true` (`crd-schema.yaml`). Compute with `input.<id>` in a `let`, so that a
+  form that is not answered yet leaves nothing half drawn.
 - **Boxes.** A section or card costs 32 px of a drawer; a wide table does
   better with its own `title`.
 - **A `labels` value** that is not of the object's own labels needs

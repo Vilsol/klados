@@ -1134,13 +1134,23 @@
       "examples": [{ "tree": { "roots": "spec.?resourceRefs.orValue([])", "node": { "label": "${item.kind}/${item.name}" } } }]
     },
     "TreeSpec": {
-      "type": "object", "description": "A tree.", "required": ["roots", "node"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "type": "object", "description": "A tree, exactly one of roots, with node, or source.", "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "oneOf": [{ "required": ["roots", "node"] }, { "required": ["source"], "not": { "anyOf": [{ "required": ["children"] }, { "required": ["node"] }] } }],
       "properties": {
+        "source": { "$ref": "#/$defs/TreeSource", "description": "What klados makes the nodes of." },
         "roots": { "$ref": "#/$defs/CelList", "description": "The top-level nodes." },
         "children": { "$ref": "#/$defs/CelList", "description": "A node's children, item bound." },
         "node": { "$ref": "#/$defs/TreeNode", "description": "How each node draws, item bound." },
         "expandDepth": { "type": "integer", "minimum": 0, "default": 1, "description": "Levels open at first." },
-        "maxNodes": { "type": "integer", "minimum": 1, "maximum": 2000, "default": 500, "description": "Nodes drawn at most." }
+        "maxNodes": { "type": "integer", "minimum": 1, "maximum": 2000, "default": 500, "description": "Nodes drawn at most." },
+        "empty": { "$ref": "#/$defs/Empty", "default": "Nothing to show", "description": "Shown with no rows." }
+      }
+    },
+    "TreeSource": {
+      "type": "object", "description": "The fields of an OpenAPI schema with their types, those of a list or a map being those of what it holds. Below expandDepth they are read when the user opens the field above.", "required": ["schema"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": {
+        "schema": { "$ref": "#/$defs/CelMap", "description": "The schema, as in a CustomResourceDefinition." },
+        "search": { "$ref": "#/$defs/CelString", "description": "Only the fields with this in their name, or at the end of their path, in the fields around them." }
       }
     },
     "TreeNode": {

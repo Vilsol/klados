@@ -95,6 +95,7 @@ func TestBuiltinModels_ManyEntries(t *testing.T) {
 		"configmap":        {"data": quantities, "binaryData": quantities},
 		"secret":           {"data": quantities},
 		"csi-capabilities": {"spec": map[string]any{}},
+		"crd-schema":       {"spec": map[string]any{"versions": []any{map[string]any{"name": "v1", "storage": true, "schema": map[string]any{"openAPIV3Schema": wide(n, 2)}}}}},
 		"serviceaccount":   {"secrets": list(n, named), "imagePullSecrets": list(n, named)},
 		"service":          {"spec": map[string]any{"selector": quantities, "ports": list(n, func(i int) map[string]any { return map[string]any{"port": int64(i + 1)} })}},
 	}

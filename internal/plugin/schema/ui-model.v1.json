@@ -584,7 +584,7 @@
     },
     "TreeNode": {
       "type": "object", "description": "A tree node.", "required": ["k", "label"], "additionalProperties": false,
-      "properties": { "k": { "$ref": "#/$defs/Key" }, "label": { "type": "string" }, "value": { "$ref": "#/$defs/Value" }, "icon": { "type": "string" }, "ref": { "$ref": "#/$defs/Ref" }, "tone": { "$ref": "#/$defs/Tone" }, "children": { "type": "array", "items": { "$ref": "#/$defs/TreeNode" } } }
+      "properties": { "k": { "$ref": "#/$defs/Key" }, "label": { "type": "string" }, "value": { "$ref": "#/$defs/Value" }, "icon": { "type": "string" }, "ref": { "$ref": "#/$defs/Ref" }, "tone": { "$ref": "#/$defs/Tone" }, "detail": { "type": "string", "description": "More about it, below." }, "children": { "type": "array", "items": { "$ref": "#/$defs/TreeNode" } }, "more": { "type": "integer", "minimum": 1, "description": "How many children it has that are not here: the window asks for them by \"open\" under <block k>[<k>] in PanelHost.tabs." } }
     },
     "BlockConditions": {
       "type": "object", "description": "Conditions with their tones; drawn as a table.", "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "required": ["rows"] }, "additionalProperties": false,

@@ -1826,6 +1826,7 @@ async function panelChecks(browser) {
   const NODE = "/api/v1/nodes/node-0000000";
   const WIDGET = "/apis/example.com/v1/namespaces/ns-000/widgets/widget-0000000";
   const CONFIG = "/api/v1/namespaces/ns-000/configmaps/config-0000000";
+  const CRD = "/apis/apiextensions.k8s.io/v1/customresourcedefinitions/crd-0000000";
   const SECRET = "/api/v1/namespaces/ns-000/secrets/secret-0000000";
   const BINDING = "/apis/rbac.authorization.k8s.io/v1/namespaces/ns-000/rolebindings/binding-0000000";
   const CLUSTER_BINDING = "/apis/rbac.authorization.k8s.io/v1/clusterrolebindings/clusterbinding-0000000";
@@ -1880,6 +1881,21 @@ async function panelChecks(browser) {
       const everything = seen.join("") + server.log();
       assert(seen.length > 0 && !everything.includes(value) && !everything.includes(Buffer.from(value).toString("base64")), "the value is in a message or the log");
       assert(/secret value read .*key=password/.test(server.log()), "no line in the log");
+      await page.keyboard.press("Escape");
+    });
+
+    await check("a CRD's schema of 10,000 fields opens level by level, and a search finds one far down", async () => {
+      const level = (depth) => ({type: "object", properties: Object.fromEntries(Array.from({length: 500}, (_, i) => [`field${String(i).padStart(4, "0")}`, i === 0 && depth > 1 ? {type: "array", items: level(depth - 1)} : {type: "string"}]))});
+      await patch(CRD, {spec: {versions: [{name: "v1", served: true, storage: true, schema: {openAPIV3Schema: level(20)}}]}});
+      await openList(page, "apiextensions.k8s.io.v1.customresourcedefinitions");
+      await page.locator('[role=grid] [data-row-index="0"] [data-col="Name"]').click();
+      await tab("Schema").click();
+      const nodes = page.getByRole("treeitem");
+      await until("two levels", async () => (await nodes.count()) === 1000);
+      await nodes.nth(1).click();
+      await until("a third", async () => (await nodes.count()) === 1500);
+      await page.getByRole("textbox", {name: "Find a field"}).fill("field0499");
+      await until("all twenty of them", async () => (await nodes.count()) === 39);
       await page.keyboard.press("Escape");
     });
 

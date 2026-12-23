@@ -1,0 +1,21 @@
+[
+  {"role":"group","name":"Version","children":[
+    "Version",
+    {"role":"combobox","name":"Version","expanded":false,"required":true,"children":[
+      "v1beta1 (deprecated)"
+    ]}
+  ]},
+  {"role":"group","name":"Find a field","children":[
+    "Find a field",
+    {"role":"textbox","name":"Find a field","description":"Its name, or the end of its path: template.spec"},
+    "Its name, or the end of its path: template.spec"
+  ]},
+  {"role":"tree","name":"Tree","children":[
+    {"role":"treeitem","name":"spec","description":"object","expanded":true,"selected":false,"children":[
+      "object"
+    ]},
+    {"role":"treeitem","name":"color","description":"string","selected":false,"children":[
+      "string"
+    ]}
+  ]}
+]

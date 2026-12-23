@@ -1748,7 +1748,15 @@ export interface TreeNode {
   icon?: string;
   ref?: Ref;
   tone?: Tone;
+  /**
+   * More about it, below.
+   */
+  detail?: string;
   children?: TreeNode[];
+  /**
+   * How many children it has that are not here: the window asks for them by "open" under <block k>[<k>] in PanelHost.tabs.
+   */
+  more?: number;
 }
 /**
  * Conditions with their tones; drawn as a table.

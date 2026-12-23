@@ -1515,7 +1515,7 @@ lines of YAML with its cases.
 | N4.17 | A07 Node conditions, A09 RBAC rules, A10 Role binding, A14 CRD summary, A22 Webhook configurations | done |
 | N4.18 | A02 Deployment details, A04 Ingress rules, A16 NetworkPolicy rules, A17 EndpointSlice addresses | done; A02 was in no descriptor and is a new tab, Details |
 | N4.19 | A03 Service endpoints, A13 CSI driver capabilities, A25 Validation warning banner | A03 and A13 done, live where the Svelte panels asked once; A25 open: it needs a slot above the tab bar (below) |
-| N4.20 | A05 ConfigMap data, A06 Secret data, A15 CRD schema browser | A05 and A06 done; A15 open: it needs the live form (T27) |
+| N4.20 | A05 ConfigMap data, A06 Secret data, A15 CRD schema browser | done; A15 shows the fields as a tree, where the Svelte panel had the JSON of the schema |
 | N4.21 | A11 ServiceAccount, A24 Pod diagnosis banner | A11 done; A24 open: a slot above the tab bar, `events` as data |
 | N4.22 | A08 Node drain, A27 Plugin settings | open; operations (6.3, T18) and the `settings` slot (T27) |
 | N4.23 | A01 Overview tab | open, last: overview fields of descriptors and plugins in one block, `labels` with `patch`, container cards with `openPanel`; `RunAction` for `@klados` |
