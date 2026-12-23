@@ -187,6 +187,7 @@ func (c *checker) plugin(ctx context.Context, m *types.ManifestV1Json) {
 	c.r.Asks = append(c.r.Asks, Grants(p, PermissionKeys(m.Permissions), nil)...)
 	c.r.JavaScript = p.Components()
 	c.unused(m)
+	c.unpacked(m)
 	c.components(p)
 	if hasWasm(m) {
 		c.wasm(ctx, m)
@@ -243,6 +244,20 @@ func (c *checker) unused(m *types.ManifestV1Json) {
 				if j := slices.IndexFunc(r.Verbs, func(v types.ResourcePermissionVerbsElem) bool { return string(v) == verb }); j >= 0 {
 					c.add(ui.SeverityWarning, fmt.Sprintf("/permissions/resources/%d/verbs/%d", i, j), fmt.Sprintf("nothing in the plugin uses %s of %s", verb, gvr), fix)
 				}
+			}
+		}
+	}
+}
+
+// unpacked names the files that klados plugin pack leaves behind.
+func (c *checker) unpacked(m *types.ManifestV1Json) {
+	if m.Extensions == nil {
+		return
+	}
+	for list, files := range map[string][]string{"ui": m.Extensions.Ui, "descriptors": m.Extensions.Descriptors} {
+		for i, file := range files {
+			if !packed(file) {
+				c.add(ui.SeverityWarning, fmt.Sprintf("/extensions/%s/%d", list, i), fmt.Sprintf("klados plugin pack does not take %s along", file), "put templates into ui/, descriptors into descriptors/ and images into assets/")
 			}
 		}
 	}

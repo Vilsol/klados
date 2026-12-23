@@ -132,6 +132,7 @@ func TestPluginCheck_Manifest(t *testing.T) {
 		"unknown field": {head + ",\n\"extension\": {}}", ":2:14: /extension: ", "is no field of a manifest"},
 		"newer host":    {head[:len(head)-len(`"2.0.0"`)] + `"9.0.0"}`, ":1:94: /minHostVersion: ", "requires host >= 9.0.0"},
 		"descriptor":    {head + ",\n\"extensions\": {\"descriptors\": [\"d/x.yaml\"]}}", ":2:32: /extensions/descriptors/0: ", "no such file"},
+		"not packed":    {head + ",\n\"extensions\": {\"ui\": [\"templates/\"]}}", ":2:23: warning: /extensions/ui/0: ", "klados plugin pack does not take templates/ along"},
 		"no templates":  {head + ",\n\"extensions\": {\"ui\": [\"ui/\"]}}", ":2:23: /extensions/ui/0: ", "ui/ cannot be read"},
 		"no module":     {head + ",\n\"extensions\": {\"enrichers\": {\"gvrs\": [], \"wasm\": \"p.wasm\"}}}", ":2:50: /extensions/enrichers/wasm: ", "build the module"},
 		"module outside": {head + ",\n\"extensions\": {\"enrichers\": {\"gvrs\": [], \"wasm\": \"../../p.wasm\"}}}", ":2:50: /extensions/enrichers/wasm: ",
