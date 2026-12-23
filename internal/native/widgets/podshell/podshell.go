@@ -4,6 +4,7 @@
 //
 //	shells := podshell.New(ctx, w, backend, podshell.Options{ID: "terminal"}) // one for a window
 //	tab := shells.Tab(ctx, ref)  // for the pod on screen, until ctx ends
+//	tab = shells.Docked(ctx, ref, id) // for its shells in the bottom panel
 //	…
 //	shells.Hide()                // before a frame is built
 //	tab.View(w)                  // in the view function

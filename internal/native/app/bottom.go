@@ -157,7 +157,7 @@ func (a *App) belowOf(what string, ref realtime.ObjectRef) *bottomTab {
 }
 
 // canGoToBottom says whether the tab on screen can go there.
-func (a *App) canGoToBottom() bool { return a.logsShown() || a.terminalShown() }
+func (a *App) canGoToBottom() bool { return !a.bottom.Whole && (a.logsShown() || a.terminalShown()) }
 
 // toBottom moves the logs or the shells on screen to the bottom panel, as they
 // are. The page goes back to what it showed before.
@@ -178,7 +178,9 @@ func (a *App) toBottom(w *gui.Window) {
 		here := a.term.view.Model
 		here.Dock()
 		t = a.shellsBelow(p.o.Ref)
-		t.tab.(*podshell.Tab).Model.Choose(here.Container())
+		if there, ok := t.tab.(*podshell.Tab); ok {
+			there.Model.Choose(here.Container())
+		}
 	}
 	before := p.was
 	if before == p.on || !p.has(before) {
@@ -223,6 +225,7 @@ func (a *App) goBelow(w *gui.Window, t *bottomTab) {
 }
 
 func (a *App) enterBelow(w *gui.Window) {
+	a.home = false
 	w.SetFocus(bottomPane)
 	a.below.entering = true
 	w.InvalidateLayout()
@@ -250,16 +253,20 @@ func (a *App) wholeBottom(w *gui.Window) {
 
 // closeBelow closes a tab, unless the user wants to keep what runs in it.
 func (a *App) closeBelow(w *gui.Window, t *bottomTab) {
+	inBar := strings.HasPrefix(w.FocusID(), bottomTabID)
 	do := func() {
 		if !slices.Contains(a.bottom.Tabs(), t) {
 			return
 		}
 		t.end()
 		a.bottom.Remove(t)
-		if a.bottom.Open() {
-			a.enterBelow(w)
-		} else {
+		switch next := a.bottom.On(); {
+		case next == nil:
 			a.home = true
+		case inBar || !a.bottom.Open():
+			w.SetFocus(next.button())
+		default:
+			a.enterBelow(w)
 		}
 	}
 	loses := t.loses()

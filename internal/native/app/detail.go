@@ -202,6 +202,7 @@ func (a *App) choose(w *gui.Window, id string) {
 
 // enter gives the tab the keyboard, now or once there is something in it.
 func (a *App) enter(w *gui.Window) {
+	a.bottom.Whole, a.home = false, false
 	w.SetFocus(objectPane)
 	a.entering = true
 	w.InvalidateLayout()
@@ -479,6 +480,7 @@ func (a *App) editYAML(w *gui.Window) {
 	case !a.yaml.HasText():
 		a.page.edit = true
 	case shown || !a.yaml.Model.Editing():
+		a.bottom.Whole = false
 		a.yaml.Edit(w)
 	}
 }

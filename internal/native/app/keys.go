@@ -290,8 +290,10 @@ func (a *App) focusFilter(w *gui.Window) {
 	case w.FocusID() == sideID:
 		w.SetFocus(sideFilter)
 	case a.sh.Place().Context == "":
+		a.bottom.Whole = false
 		w.SetFocus(clusterBox)
 	case a.listShown():
+		a.bottom.Whole = false
 		a.list.FocusFilter(w)
 	}
 }
@@ -380,13 +382,19 @@ func (a *App) keepFocus(w *gui.Window) {
 		return
 	}
 	a.home = false
-	if id != to {
+	switch id {
+	case to:
+	case "":
+		// After what a menu that closes now has queued: to put it back.
 		a.sent = true
 		w.QueueCommand(func(w *gui.Window) {
 			a.sent = false
 			w.SetFocus(to)
 			w.InvalidateLayout()
 		})
+	default:
+		// At once: queued, it would come after a click of the user meanwhile.
+		w.SetFocus(to)
 	}
 }
 

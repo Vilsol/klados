@@ -147,7 +147,8 @@ describe("OrphanCleanupToast", () => {
     expect(cleanupMock).toHaveBeenLastCalledWith("ctx-u", []);
 
     expect(unsure[0]).toBe("1 volume browser pod on ctx-u (label) may be left over");
-    expect(unsure[2].details).toMatch(/p-maybe[^]*only if no klados uses them/);
+    expect(unsure[2].details).toContain("p-maybe");
+    expect(unsure[2].details).toContain("only if no klados uses them");
     unsure[2].actions[0].onClick();
     expect(cleanupMock).toHaveBeenLastCalledWith("ctx-u", ["ns/p-maybe"]);
   });

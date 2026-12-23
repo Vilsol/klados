@@ -107,6 +107,18 @@ func TestBrowseAVolume(t *testing.T) {
 	u.press("Ctrl+Shift+M", "Alt+S", "Enter")
 	u.isAt("textarea", sh)
 
+	// The page of the pod is one like any other: its shells go into that tab.
+	u.press("Ctrl+Shift+M")
+	u.client.sh.OpenObject(shell.ObjectID{GVR: pods, Namespace: claim.Namespace, Name: pod})
+	u.sees("group", "Overview of Pod "+pod)
+	u.press("Alt+T")
+	u.isAt("button", "Open bash in browser")
+	u.press("Enter")
+	u.isAt("textarea", "bash in browser of pod "+pod)
+	u.press("Ctrl+Shift+M", "Alt+J")
+	u.misses("tab", "Terminal of "+pod+", browser, prod")
+	u.isAt("textarea", "bash in browser of pod "+pod)
+
 	u.press("Ctrl+Shift+M", "Ctrl+W")
 	u.sees("dialog", "Close "+tab+"?")
 	testza.AssertEqual(t, 1, u.helpers())

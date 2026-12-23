@@ -402,6 +402,20 @@ func TestToolbar_OfWhatWasReplaced(t *testing.T) {
 	testza.AssertLen(t, s.list(), 1)
 }
 
+// The keyboard is on its way to what the page has loaded when the user clicks
+// something: it stays there.
+func TestAClickBeatsTheWayHome(t *testing.T) {
+	u, _ := at(t, deployments, true, nil)
+	u.isAt("group", "Overview of Deployment "+u.name())
+	u.press("Shift+Tab")
+	u.client.home = true
+	u.w.InvalidateLayout()
+	u.w.FrameFn()
+	u.client.w.SetFocus("object:act-restart") // as a press on it does
+	u.settle()
+	u.isAt("button", "Restart")
+}
+
 func TestToolbar_WhereNothingMayBeChanged(t *testing.T) {
 	u, s := at(t, deployments, false, nil)
 	for _, label := range []string{"Restart", "Delete"} {
