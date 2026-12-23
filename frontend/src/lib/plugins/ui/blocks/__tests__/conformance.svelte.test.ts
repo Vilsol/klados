@@ -6,6 +6,7 @@ import {type ClusterFixture, FixtureCluster, installClusters} from "../../host/_
 import Fixture from "../../host/__tests__/Fixture.svelte";
 import {warm} from "../../host/__tests__/warm";
 import type {PanelModel} from "../../model";
+import {play} from "./keys";
 import {print, project} from "./projection";
 
 // The web half of the conformance suite (PLUGIN_UI.md 14.5): every model in
@@ -15,6 +16,7 @@ import {print, project} from "./projection";
 const models = import.meta.glob<PanelModel>("../../../../../../../testdata/ui-conformance/{models,render}/**/model.json", {import: "default"});
 const clusters = import.meta.glob<ClusterFixture>("../../../../../../../testdata/ui-conformance/{models,render}/**/cluster.json", {import: "default"});
 const goldens = import.meta.glob<string>("../../../../../../../testdata/ui-conformance/{models,render}/**/a11y.json", {query: "?raw", import: "default"});
+const scripts = import.meta.glob<string>("../../../../../../../testdata/ui-conformance/{models,render}/**/keys.txt", {query: "?raw", import: "default"});
 const served = new Map<string, FixtureCluster>();
 installClusters(served);
 const NOW = Date.parse("2026-12-20T12:00:00Z");
@@ -54,6 +56,10 @@ describe("conformance models", () => {
         await waitFor(() => expect(read()).toBe(golden), {timeout: golden ? 10_000 : 2000}).catch(() => undefined);
       }
       const seen = read();
+      const script = await scripts[file.replace("model.json", "keys.txt")]?.();
+      if (script) {
+        await play(script, container);
+      }
       cluster?.close();
       await expect(seen).toMatchFileSnapshot(file.replace("model.json", "a11y.json"));
     }, 30_000);

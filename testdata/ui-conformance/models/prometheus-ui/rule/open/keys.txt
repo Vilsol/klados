@@ -1,0 +1,2 @@
+Tab* button "shop.rules"
+Tab* button "Runbook"

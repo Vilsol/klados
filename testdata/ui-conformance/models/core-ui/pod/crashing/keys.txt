@@ -1,0 +1,6 @@
+Tab* button "Last logs"
+Tab* link "worker-1"
+Tab* button "Logs"
+Tab button "Shell"
+Tab* tab "Conditions"
+End tab "YAML"

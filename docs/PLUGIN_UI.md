@@ -6205,7 +6205,8 @@ One suite checks the host and both renderers against the same fixtures.
 
 ```
 testdata/ui-conformance/
-├── templates/, fixtures/            what the models are made from
+├── templates/<set>/                 a plugin: its manifest.json and its templates
+├── fixtures/                        the objects of the cases
 ├── models/<set>/<template>/<case>/
 │   ├── inputs.yaml                  object, data, host, input
 │   ├── model.json                   what the host must produce
@@ -6239,6 +6240,12 @@ testdata/ui-conformance/
 
 An element enters a release only when all its cases pass (2.5), with no
 `missing` node left in them.
+
+**`keys.txt`** is a keyboard script that both renderers play, from the top of the
+panel. A line is a key, and the role and the name of what has the focus after it, which
+may be left out: `ArrowRight tab "Logs"`. `Tab* button "Scale"` is Tab until the button
+has the focus: the two have different stops on the way (each cell of a native table is
+one), and which come first is no part of the contract. A line with `#` is a comment.
 
 **`a11y.json`** is an array in reading order. An entry is a string, which is
 text a user reads, or a node:
