@@ -82,6 +82,7 @@ func (a *App) commandList() []command {
 
 		{id: "create-resource", group: resources, title: "Create an object", keys: "Ctrl+N or Ctrl+Shift+N", when: a.kindsKnown, do: a.openCreate},
 		{id: "apply-manifest", group: resources, title: "Apply a manifest", keys: "Ctrl+O or Ctrl+Shift+A", when: a.kindsKnown, do: a.openApply},
+		{id: "browse-volume-with", group: resources, title: "Browse the volume of the claim with other options", when: func() bool { return a.claim().Name != "" && a.sh.ReadOnly() == "" }, do: func(w *gui.Window) { a.browseWith(w, a.claim()) }},
 		{id: "browse-volume", group: resources, title: "Browse the volume of the claim", when: func() bool { return a.claim().Name != "" && a.sh.ReadOnly() == "" }, do: func(w *gui.Window) { a.browse(w, a.claim()) }},
 		{id: "delete-selected", group: resources, title: "Delete what is selected", keys: "Delete", when: a.inRows, do: func(w *gui.Window) { a.ask(w, services.BulkDelete, a.sh.List().Chosen()) }},
 		{id: "select-all", group: resources, title: "Select all that the filter finds, or nothing", keys: "Ctrl+A", when: a.inRows, do: func(*gui.Window) { a.sh.List().Table.PickAll() }},

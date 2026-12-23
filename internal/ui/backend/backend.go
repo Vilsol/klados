@@ -237,13 +237,13 @@ type Backend interface {
 	OpenShell(ctx context.Context, in Container, shell string, out io.Writer, ended func(error)) Shell
 
 	// BrowseVolume makes a pod in the namespace of a volume claim that has it
-	// mounted, as the settings of the context say, and gives it, or why not,
-	// once: a pod to open a shell in once it runs. The pod with the ID instead,
+	// mounted, as the settings of the context say but for what with has, and gives
+	// it, or why not, once: a pod to open a shell in once it runs. The pod with the ID instead,
 	// "" for none, is deleted first. One that klados has already for the claim
 	// is given too. LeaveVolume deletes the pod with that ID, also in a cluster
 	// that is read-only by now; the end of klados deletes them all. ctx is that
 	// of the window (see above).
-	BrowseVolume(ctx context.Context, claim realtime.ObjectRef, instead string, fn func(VolumePod, error))
+	BrowseVolume(ctx context.Context, claim realtime.ObjectRef, with config.VolumeBrowserConfig, instead string, fn func(VolumePod, error))
 	LeaveVolume(ctx context.Context, id string, fn func(error))
 	// Leftovers looks for the pods of BrowseVolume that another klados left in
 	// the cluster, once, and gives those that the user is to be asked about: the
