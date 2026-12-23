@@ -242,6 +242,17 @@ func (s *ResourceService) expandPVC(contextName, namespace, name, newSize string
 		return err
 	}
 
+	if err := canExpand(obj, name, newSize); err != nil {
+		return err
+	}
+
+	patch := fmt.Sprintf(`{"spec":{"resources":{"requests":{"storage":%q}}}}`, newSize)
+	_, err = s.engine.Patch(s.ctx, contextName, "core.v1.persistentvolumeclaims", namespace, name, types.MergePatchType, []byte(patch))
+	return err
+}
+
+// canExpand says why a volume claim cannot get a new size.
+func canExpand(obj map[string]any, name, newSize string) error {
 	phase, _, _ := unstructured.NestedString(obj, "status", "phase")
 	if phase != "Bound" {
 		return fmt.Errorf("PVC %s is not Bound (phase: %s)", name, phase)
@@ -265,10 +276,7 @@ func (s *ResourceService) expandPVC(contextName, namespace, name, newSize string
 	if newQty.Cmp(currentQty) <= 0 {
 		return fmt.Errorf("new size %s must be larger than current size %s", newSize, currentSizeStr)
 	}
-
-	patch := fmt.Sprintf(`{"spec":{"resources":{"requests":{"storage":%q}}}}`, newSize)
-	_, err = s.engine.Patch(s.ctx, contextName, "core.v1.persistentvolumeclaims", namespace, name, types.MergePatchType, []byte(patch))
-	return err
+	return nil
 }
 
 func (s *ResourceService) RestartResource(contextName, gvr, namespace, name string) error {
@@ -379,11 +387,13 @@ var rollbackPreservedAnnotations = map[string]bool{
 
 func (s *ResourceService) RollbackToRevision(contextName, gvr, namespace, name string, revision int64) error {
 	return s.write(contextName, "rolling back", func(s *ResourceService, id string) error {
-		return s.rollbackToRevision(id, gvr, namespace, name, revision)
+		return s.rollbackToRevision(id, gvr, namespace, name, "", revision)
 	})
 }
 
-func (s *ResourceService) rollbackToRevision(contextName, gvr, namespace, name string, revision int64) error {
+// rollbackToRevision patches the object that it read, by its UID: that with uid,
+// or, for "", whichever has the name.
+func (s *ResourceService) rollbackToRevision(contextName, gvr, namespace, name string, uid types.UID, revision int64) error {
 	conn, err := s.appService.ClusterManager().GetConnection(contextName)
 	if err != nil {
 		return err
@@ -392,11 +402,14 @@ func (s *ResourceService) rollbackToRevision(contextName, gvr, namespace, name s
 
 	switch gvr {
 	case "apps.v1.deployments":
-		return s.rollbackDeployment(apps, namespace, name, revision)
+		return s.rollbackDeployment(apps, namespace, name, uid, revision)
 
 	case "apps.v1.statefulsets":
 		sts, err := apps.StatefulSets(namespace).Get(s.ctx, name, metav1.GetOptions{})
 		if err != nil {
+			return err
+		}
+		if err := sameObject(sts, uid); err != nil {
 			return err
 		}
 		patch, err := s.controllerRevisionData(apps, namespace, sts.UID, revision)
@@ -409,6 +422,9 @@ func (s *ResourceService) rollbackToRevision(contextName, gvr, namespace, name s
 	case "apps.v1.daemonsets":
 		ds, err := apps.DaemonSets(namespace).Get(s.ctx, name, metav1.GetOptions{})
 		if err != nil {
+			return err
+		}
+		if err := sameObject(ds, uid); err != nil {
 			return err
 		}
 		patch, err := s.controllerRevisionData(apps, namespace, ds.UID, revision)
@@ -425,9 +441,12 @@ func (s *ResourceService) rollbackToRevision(contextName, gvr, namespace, name s
 // rollbackDeployment replaces the pod template with the target ReplicaSet's
 // (minus pod-template-hash) and takes its annotations, as kubectl rollout undo
 // does. A strategic merge would keep anything added since that revision.
-func (s *ResourceService) rollbackDeployment(apps appsv1client.AppsV1Interface, namespace, name string, revision int64) error {
+func (s *ResourceService) rollbackDeployment(apps appsv1client.AppsV1Interface, namespace, name string, uid types.UID, revision int64) error {
 	deploy, err := apps.Deployments(namespace).Get(s.ctx, name, metav1.GetOptions{})
 	if err != nil {
+		return err
+	}
+	if err := sameObject(deploy, uid); err != nil {
 		return err
 	}
 	if deploy.Spec.Paused {
@@ -476,6 +495,7 @@ func (s *ResourceService) rollbackDeployment(apps appsv1client.AppsV1Interface, 
 	patch, err := json.Marshal([]map[string]any{
 		{"op": "replace", "path": "/spec/template", "value": template},
 		{"op": "add", "path": "/metadata/annotations", "value": annotations},
+		{"op": "add", "path": "/metadata/uid", "value": deploy.UID},
 	})
 	if err != nil {
 		return err
@@ -485,8 +505,8 @@ func (s *ResourceService) rollbackDeployment(apps appsv1client.AppsV1Interface, 
 }
 
 // controllerRevisionData returns the strategic merge patch stored in the
-// owner's ControllerRevision. Its template carries "$patch": "replace", which
-// only a strategic merge patch honours.
+// owner's ControllerRevision, for the owner alone. Its template carries
+// "$patch": "replace", which only a strategic merge patch honours.
 func (s *ResourceService) controllerRevisionData(apps appsv1client.AppsV1Interface, namespace string, owner types.UID, revision int64) ([]byte, error) {
 	crList, err := apps.ControllerRevisions(namespace).List(s.ctx, metav1.ListOptions{})
 	if err != nil {
@@ -505,7 +525,12 @@ func (s *ResourceService) controllerRevisionData(apps appsv1client.AppsV1Interfa
 	if idx < 0 {
 		return nil, revisionNotFound(revision)
 	}
-	return owned[idx].Data.MarshalJSON()
+	var patch map[string]any
+	if err := json.Unmarshal(owned[idx].Data.Raw, &patch); err != nil {
+		return nil, err
+	}
+	patch["metadata"] = map[string]any{"uid": owner}
+	return json.Marshal(patch)
 }
 
 func ownedBy(refs []metav1.OwnerReference, uid types.UID) bool {
@@ -570,17 +595,20 @@ func (s *ResourceService) DeleteJobOrphan(contextName, namespace, name string) e
 
 func (s *ResourceService) TriggerCronJob(contextName, namespace, name string) error {
 	return s.write(contextName, "triggering a cron job", func(s *ResourceService, id string) error {
-		return s.triggerCronJob(id, namespace, name)
+		return s.triggerCronJob(id, namespace, name, "")
 	})
 }
 
-func (s *ResourceService) triggerCronJob(contextName, namespace, name string) error {
+func (s *ResourceService) triggerCronJob(contextName, namespace, name string, uid types.UID) error {
 	conn, err := s.appService.ClusterManager().GetConnection(contextName)
 	if err != nil {
 		return err
 	}
 	cj, err := conn.Clientset.BatchV1().CronJobs(namespace).Get(s.ctx, name, metav1.GetOptions{})
 	if err != nil {
+		return err
+	}
+	if err := sameObject(cj, uid); err != nil {
 		return err
 	}
 	ts := time.Now().Unix()
