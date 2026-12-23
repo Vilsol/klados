@@ -278,3 +278,39 @@ func TestCheck43(t *testing.T) {
 	u.reads("grid", "Pods", "30 items, Details not loaded")
 	u.reads("item", pod(14), "details not loaded")
 }
+
+// Checks 30 and 35: the YAML of a row stays in the bottom panel while the user goes
+// elsewhere, and is only read there. That of a Secret has its values.
+func TestChecks30And35(t *testing.T) {
+	m := uitest.New(t, map[string]synthetic.Config{"prod": {Count: map[string]int{pods: 30, synthetic.GVRSecrets: 3}, Namespaces: 1}})
+	m.AllowWrites = true
+	u := start(t, m)
+	u.click("item", "prod")
+	u.counts(30)
+	u.client.sh.OpenKind(synthetic.GVRSecrets)
+	u.reads("grid", "Secrets", " 3 items, Live")
+	secret := u.items()[0]
+	u.clickWith(gui.MouseRight, "item", secret)
+	u.click("menuitem", "View YAML in the bottom panel")
+	u.isAt("textarea", "YAML of Secret "+secret)
+	u.press("Ctrl+A", "Ctrl+C")
+	testza.AssertContains(t, u.desk.clipboard, "kind: Secret")
+	testza.AssertNotContains(t, u.desk.clipboard, "data: {}")
+	u.misses("button", "Edit")
+
+	u.client.sh.OpenKind(pods)
+	u.counts(30)
+	u.click("button", "Name")
+	u.click("item", pod(3))
+	u.press("Ctrl+K")
+	u.types("yaml of the object in the bottom")
+	u.press("Enter")
+	u.isAt("textarea", "YAML of Pod "+pod(3))
+	u.sees("tab", "YAML of "+secret+", Secret, prod")
+	must(t, m.Clusters["prod"].API.Update(pods, 3))
+	u.sees("text", "Changed since it was read at…")
+	u.press("Ctrl+W")
+	u.isAt("textarea", "YAML of Secret "+secret)
+	u.press("Ctrl+W")
+	u.misses("group", "Bottom panel")
+}

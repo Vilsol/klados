@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
+	"github.com/go-gui-org/go-gui/gui"
 
 	"github.com/Vilsol/klados/internal/cluster/clustertest"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
@@ -147,6 +148,10 @@ func TestChecks47To60(t *testing.T) {
 		u.sees("textarea", "Log of pod "+pod(onlyOnTwin))
 		u.press("Alt+J")
 		u.sees("tab", "Logs of "+pod(onlyOnTwin)+", app, "+twin)
+		u.clickWith(gui.MouseRight, "item", pod(29))
+		u.click("menuitem", "View YAML in the bottom panel")
+		u.sees("tab", "YAML of "+pod(29)+", Pod, "+twin)
+		u.sees("textarea", "YAML of Pod "+pod(29))
 		u.noID()
 	})
 
@@ -179,7 +184,9 @@ func TestChecks47To60(t *testing.T) {
 		u.sees("group", "The cluster you were looking at is not in your kubeconfigs any more.")
 		u.reads("item", "prod", "") // alone now, it needs no file
 		u.misses("item", twin)
-		u.sees("tab", "Logs of "+pod(onlyOnTwin)+", app, "+twin+" (not in your kubeconfigs any more)")
+		for _, tab := range []string{"Logs of " + pod(onlyOnTwin) + ", app, ", "YAML of " + pod(29) + ", Pod, "} {
+			u.sees("tab", tab+twin+" (not in your kubeconfigs any more)")
+		}
 	})
 
 	u.check("60 a context that its file drops while its list is open is not listed any more", func(u *user) {

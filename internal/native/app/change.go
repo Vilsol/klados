@@ -330,7 +330,7 @@ func (a *App) rowMenu(row realtime.ObjectKey) []gui.MenuItemCfg {
 		items = append(items, gui.MenuSubtitle(counted(many, "object")+" selected"), gui.MenuItemText("names", "Copy the names"))
 	} else {
 		items = append(items,
-			gui.MenuItemText("open", "Open"), gui.MenuItemText("yaml", "View YAML beside the list"))
+			gui.MenuItemText("open", "Open"), gui.MenuItemText("yaml", "View YAML beside the list"), gui.MenuItemText("yaml-below", "View YAML in the bottom panel"))
 		if own, ok := a.sh.OwnerOf(row); ok {
 			items = append(items, gui.MenuItemText("owner", "Go to "+own.Kind+" "+look.CutMiddle(a.w, own.Name, 13, false, 260)))
 		}
@@ -408,6 +408,8 @@ func (a *App) onRowMenu(w *gui.Window, what string, row realtime.ObjectKey) {
 		a.sh.SelectNamespaces(row.Namespace)
 	case "logs":
 		a.goBelow(w, a.logsBelow(w, ref))
+	case "yaml-below":
+		a.goBelow(w, a.yamlBelow(w, ref))
 	case "terminal":
 		a.goBelow(w, a.shellsBelow(ref))
 	case shell.Browse:
