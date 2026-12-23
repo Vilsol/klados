@@ -243,6 +243,31 @@ type Backend interface {
 	RunAction(ctx context.Context, req services.ActionRequest, fn func(services.ActionResult))
 	PreviewAction(ctx context.Context, req services.ActionRequest, fn func(services.ActionResult))
 
+	// WatchPlugins gives the installed plugins, with what they add, none if the
+	// client was started without them (LoadsPlugins); and the operations, also
+	// those of klados' own panels.
+	LoadsPlugins() bool
+	WatchPlugins(ctx context.Context, fn func(Plugins))
+	// InstallPlugin fetches a plugin from a file, a folder or a registry (oci://),
+	// ReviewPlugin asks about one that is installed, and AnswerPlugin answers a
+	// question of theirs: what klados makes of it, or why not, once. The question
+	// of what a plugin may do is klados' (services.PluginQuestion). The client runs
+	// no JavaScript, so a yes trusts none that the user does not trust already.
+	InstallPlugin(ctx context.Context, from string, login *RegistryLogin, fn func(services.PluginAnswer, error))
+	ReviewPlugin(ctx context.Context, name string, fn func(services.PluginAnswer, error))
+	AnswerPlugin(ctx context.Context, q *services.PluginQuestion, yes bool, fn func(services.PluginAnswer, error))
+	// ChangePlugin does op to a plugin, and says why it could not, once.
+	ChangePlugin(ctx context.Context, op PluginOp, name string, fn func(error))
+	// RunCommand has the program of a plugin do one of its commands on a cluster,
+	// and says why it could not begin, once.
+	RunCommand(ctx context.Context, id cluster.ContextID, plugin, command string, fn func(error))
+	// UseKladosColumns has the lists of a kind show klados' own columns and not
+	// those that a plugin chose, or the plugin's again, for as long as the client
+	// runs.
+	UseKladosColumns(gvr string, on bool)
+	// CancelOperation has an operation stop after the step in progress.
+	CancelOperation(id string)
+
 	// PluginAccess is what the manifest of a plugin declares; nothing for one that
 	// is not active.
 	PluginAccess(name string) plugin.PermissionSet
@@ -294,6 +319,39 @@ type Backend interface {
 	// SaveFilters replaces those of the user's own that a kind has in the
 	// context, "" for those of all.
 	SaveFilters(id cluster.ContextID, gvr string, filters []config.SavedFilter)
+}
+
+// Plugins is what is known of the plugins.
+type Plugins struct {
+	// List has each with its templates, and what it may do (Grants).
+	List []plugin.PluginInfo
+	// Commands are those that the program of a plugin does, and Sidebar the
+	// entries of the manifests, both of active plugins.
+	Commands []plugin.CommandEntry
+	Sidebar  []plugin.SidebarEntry
+	// Operations go on, or ended lately; the newest first.
+	Operations []services.Operation
+}
+
+// PluginOp is what a user does to a plugin.
+type PluginOp int
+
+const (
+	ReloadPlugin PluginOp = iota
+	EnablePlugin
+	DisablePlugin
+	UninstallPlugin
+	// DevelopPlugin has klados ask nothing when its files change, and
+	// ReleasePlugin has it ask again.
+	DevelopPlugin
+	ReleasePlugin
+)
+
+// RegistryLogin is kept for the registry of a plugin, where docker keeps them.
+type RegistryLogin struct {
+	User, Password string
+	// Insecure: the registry is asked by HTTP, for as long as the client runs.
+	Insecure bool
 }
 
 // ProblemKubeconfig is the Problem of a context whose kubeconfig entry cannot

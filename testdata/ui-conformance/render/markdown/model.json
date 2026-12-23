@@ -248,6 +248,57 @@
                     ]
                   ]
                 ]
+              },
+              {
+                "kind": "list",
+                "ordered": true,
+                "start": 3,
+                "items": [
+                  [
+                    {
+                      "kind": "paragraph",
+                      "inlines": [
+                        {
+                          "kind": "text",
+                          "text": "the third"
+                        }
+                      ]
+                    }
+                  ]
+                ]
+              },
+              {
+                "kind": "paragraph",
+                "inlines": [
+                  {
+                    "kind": "text",
+                    "text": "The logo "
+                  },
+                  {
+                    "kind": "image",
+                    "src": "/plugins/example/assets/logo.png",
+                    "text": "cert-manager"
+                  },
+                  {
+                    "kind": "text",
+                    "text": " stands here, "
+                  },
+                  {
+                    "kind": "link",
+                    "href": "https://track.example.net/i.png",
+                    "safe": false,
+                    "inlines": [
+                      {
+                        "kind": "text",
+                        "text": "this one"
+                      }
+                    ]
+                  },
+                  {
+                    "kind": "text",
+                    "text": " does not."
+                  }
+                ]
               }
             ]
           }

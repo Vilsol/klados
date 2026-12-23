@@ -3,15 +3,12 @@ package app
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
 	"github.com/adrg/xdg"
 
-	"github.com/Vilsol/klados/internal/resource"
-	"github.com/Vilsol/klados/internal/ui/detail"
 	"github.com/Vilsol/klados/internal/ui/uitest"
 )
 
@@ -36,9 +33,7 @@ blocks:
 `
 )
 
-// marked is a user at the page of a pod with a plugin's tab. The client loads
-// no plugins, and klados' own templates change nothing yet, so both the plugin
-// and its tab in the bar are there for the test only.
+// marked is a user at the page of a pod with a plugin's tab.
 func marked(t *testing.T, writes bool) (*user, *uitest.Cluster) {
 	t.Helper()
 	u, prod := templated(t, writes, markerTab)
@@ -61,9 +56,6 @@ func templatedAt(t *testing.T, writes bool, template string, width, height int) 
 	testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(marker), 0o600))
 	testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, "ui", "tab.yaml"), []byte(template), 0o600))
 	r := open(t, m, width, height)
-	r.tabsOf = func(d *resource.Descriptor) []detail.Tab {
-		return slices.Insert(detail.Tabs(d), 1, detail.Tab{ID: "mark", Label: "Mark", Plugin: "marker"})
-	}
 	u := sit(t, r.w)
 	u.client = r
 	u.click("item", "prod")
@@ -95,7 +87,7 @@ func TestAnActionOfAPanel(t *testing.T) {
 	u.sees("group", "The cluster checked this. What changes:")
 	testza.AssertTrue(t, u.client.modal(), "one at a time")
 	u.press("Ctrl+K", "Ctrl+PageDown")
-	testza.AssertEqual(t, "mark", u.client.page.on, "the window behind it does nothing")
+	testza.AssertEqual(t, "marker/mark", u.client.page.on, "the window behind it does nothing")
 	u.press("Escape")
 	u.misses("dialog", "…")
 	u.isAt("button", "Mark it")
@@ -104,6 +96,7 @@ func TestAnActionOfAPanel(t *testing.T) {
 
 	u.press("Space")
 	u.sees("group", "The cluster checked this. What changes:")
+	u.hasRead("Change")
 	u.press("Enter")
 	u.misses("dialog", "…")
 	u.sees("button", "Undo")

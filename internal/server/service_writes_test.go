@@ -187,7 +187,7 @@ var (
 		"HelmService": "GetValues GetManifest GetHistory GetNotes GetHooks GetOwnedResources DiffRevisions GetReleasePermissions " +
 			"OnClusterConnected",
 		"LogService":     "StartLogStream",
-		"MetricsService": "GetResourceMetrics GetNamespaceMetrics GetListMetrics GetPluginMetrics RedetectSources",
+		"MetricsService": "GetResourceMetrics GetNamespaceMetrics GetListMetrics GetPluginMetrics AskMetrics RedetectSources",
 		"PluginService":  "OpenObjectStream RevealSecret",
 		"ResourceService": "ListResources ListResourcesWithVersion GetResource GetResourceRaw ListAPIResources GetRolloutHistory " +
 			"GetTemplates GetAllTemplateGVRs TryApply TryCreate",

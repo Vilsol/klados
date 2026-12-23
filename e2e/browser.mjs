@@ -7,6 +7,7 @@
 // --artifacts saves a screenshot of the page for every failed check.
 
 import {execFileSync, spawn} from "node:child_process";
+import http from "node:http";
 import net from "node:net";
 import {cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync} from "node:fs";
 import {createRequire} from "node:module";
@@ -940,6 +941,7 @@ async function pluginChecks(browser) {
   await templateChecks(browser);
   await windowChecks(browser);
   await operationChecks(browser);
+  await metricChecks(browser);
   await dialogChecks(browser);
   await hostileChecks(browser);
   await consentChecks(browser);
@@ -1466,6 +1468,93 @@ async function windowChecks(browser) {
   } finally {
     await page.context().close();
     await server.stop();
+  }
+}
+
+/**
+ * Charts of a template (docs/PLUGIN_UI.md, 4.7.3) over a Prometheus that answers
+ * every query with a line that rises over the time asked for.
+ */
+async function metricChecks(browser) {
+  const asked = [];
+  const prometheus = http.createServer((req, res) => {
+    const url = new URL(req.url, "http://prometheus");
+    if (url.pathname === "/api/v1/query_range") {
+      const [start, end, step] = ["start", "end", "step"].map((k) => Number(url.searchParams.get(k)));
+      asked.push({query: url.searchParams.get("query"), minutes: (end - start) / 60});
+      const values = [];
+      for (let t = start; t <= end; t += step) {
+        values.push([t, String(1 + (t - start) / (end - start))]);
+      }
+      res.end(JSON.stringify({status: "success", data: {resultType: "matrix", result: [{metric: {}, values}]}}));
+      return;
+    }
+    res.end(JSON.stringify({status: "success", data: {resultType: "vector", result: []}}));
+  });
+  await new Promise((ok) => prometheus.listen(0, "127.0.0.1", ok));
+  const state = join(root, "state-metrics");
+  installAnnotator(join(state, "data", "klados", "plugins", "node-annotator"));
+  const server = await startServer({spec: "pods=20,nodes=2,churn=0", state});
+  const page = await newPage(browser, server);
+  const tab = page.locator('[data-template-tab="template:node-annotator/detailTab/node-annotator-info"]');
+  const chart = tab.getByRole("img", {name: "CPU, Requested"});
+  const says = () => chart.evaluate((el) => document.getElementById(el.getAttribute("aria-describedby")).textContent);
+  const requested = () => asked.filter((a) => a.query.startsWith("sum(kube_pod_container_resource_requests"));
+  let node;
+  try {
+    await check("a template's chart shows what Prometheus and the usage of the object say", async () => {
+      await openList(page, "core.v1.nodes");
+      await waitTotal(page, 2);
+      await clusterRPC(page, "MetricsService/SetPrometheusEndpoint", {context: server.ctx, url: `http://127.0.0.1:${prometheus.address().port}`});
+      const row = page.locator('[role=grid] [data-row-index="0"] [data-col="Name"]');
+      node = (await row.textContent()).trim();
+      await row.click();
+      await page.getByRole("button", {name: "Annotations", exact: true}).click();
+      await chart.waitFor();
+      await until("both lines", async () => (await chart.locator("[data-series]").count()) === 2);
+      assert(/CPU: 2 at the end, lowest 1, highest 2\. Requested: 2 at the end, lowest 1, highest 2\./.test(await says()), await says());
+      const want = {query: `sum(kube_pod_container_resource_requests{resource="cpu",node="${node}"})`, minutes: 60};
+      assert(isDeepStrictEqual(requested(), [want]), JSON.stringify(requested()));
+    });
+
+    await check("its charts share the range, the cursor and the zoom, from the keyboard too", async () => {
+      await tab.getByRole("button", {name: "Show the last 6h"}).click();
+      await until("the longer range", async () => requested().at(-1).minutes === 360);
+      await until("its samples", async () => (await tab.locator("[aria-pressed=true]").textContent()) === "6h");
+      const memory = tab.getByRole("img", {name: "Memory"});
+      await chart.focus();
+      await page.keyboard.press("ArrowLeft");
+      await memory.locator("[data-cursor]").waitFor({state: "attached"});
+      await page.keyboard.press("Home");
+      await page.keyboard.press("+");
+      await tab.getByRole("button", {name: "Reset zoom of Memory"}).waitFor();
+      await until("the first half", async () => (await says()).includes("lowest 1, highest 1.5"));
+      await page.keyboard.press("Escape");
+
+      const box = await chart.boundingBox();
+      await page.mouse.move(box.x + box.width * 0.6, box.y + 60);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width * 0.9, box.y + 80, {steps: 5});
+      await page.mouse.up();
+      await tab.getByRole("button", {name: "Reset zoom of Memory"}).click();
+
+      await tab.getByRole("button", {name: "Show CPU, Requested as a table"}).click();
+      await until("a row for each sample", async () => (await tab.getByRole("table", {name: "CPU, Requested"}).getByRole("row").count()) > 300);
+      await tab.getByRole("button", {name: "Show CPU, Requested as a chart"}).click();
+    });
+
+    await check("no plugin asks Prometheus while its panel is hidden", async () => {
+      await page.getByRole("button", {name: "Events", exact: true}).click();
+      await tab.waitFor({state: "hidden"});
+      const before = requested().length;
+      await clusterRPC(page, "MetricsService/RedetectSources", {context: server.ctx});
+      await page.waitForTimeout(3000);
+      assert(requested().length === before, `${requested().length - before} queries for nobody`);
+    });
+  } finally {
+    await page.context().close();
+    await server.stop();
+    prometheus.close();
   }
 }
 

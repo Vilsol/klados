@@ -8,6 +8,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/ui/list"
+	"github.com/Vilsol/klados/internal/ui/plugins"
 	"github.com/Vilsol/klados/internal/ui/shell"
 )
 
@@ -53,6 +54,11 @@ func (a *App) header(w *gui.Window, c *look.Colors) gui.View {
 		names, mark = names+look.Width(w, mark)-look.Width(w, short), short
 	}
 	names = max(names, 110)
+	if snap.Active != "" {
+		kc, _ := snap.Context(snap.Active)
+		taken := min(look.Width(w, kc.DisplayName)+50, names*0.6, 320) + min(look.Width(w, a.sh.Selection())+50, names*0.4, 200)
+		right = append(a.widgets(w, c, &a.added.header, plugins.HeaderWidget, names-taken), right...)
+	}
 	right = append(right, look.Badge(mark, c.Tones[tone]))
 	content := []gui.View{
 		icon("back", gui.IconArrowLeft, "Go back", a.sh.CanGoBack(), a.sh.Back),

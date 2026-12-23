@@ -3,6 +3,9 @@ package metrics
 import (
 	"encoding/json"
 	"errors"
+	"maps"
+	"slices"
+	"strings"
 )
 
 var ErrNotSupported = errors.New("not supported by this provider")
@@ -19,6 +22,34 @@ type TimeSeriesPoint struct {
 type TimeSeries struct {
 	Labels map[string]string `json:"labels"`
 	Points []TimeSeriesPoint `json:"points"`
+}
+
+// Total is what an object uses of cpu or memory in all: one series, or none.
+func Total(results []MetricResult, resource string) []TimeSeries {
+	unit, word := "bytes", "mem"
+	if resource == "cpu" {
+		unit, word = "cores", "cpu"
+	}
+	i := slices.IndexFunc(results, func(r MetricResult) bool {
+		return r.Unit == unit || strings.Contains(strings.ToLower(r.Name), word)
+	})
+	if i < 0 {
+		return nil
+	}
+	sums := map[int64]float64{}
+	for _, s := range results[i].Series {
+		for _, p := range s.Points {
+			sums[p.Timestamp] += p.Value
+		}
+	}
+	if len(sums) == 0 {
+		return nil
+	}
+	out := TimeSeries{Labels: map[string]string{}}
+	for _, at := range slices.Sorted(maps.Keys(sums)) {
+		out.Points = append(out.Points, TimeSeriesPoint{at, sums[at]})
+	}
+	return []TimeSeries{out}
 }
 
 // MetricResult is the response for a single metric query.

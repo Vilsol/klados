@@ -1,0 +1,17 @@
+[
+  "Not available: data source alerts is unavailable: klados found no Prometheus on this cluster",
+  {"role":"field","name":"Load","children":[
+    "Not available: data source load is unavailable: klados found no Prometheus on this cluster"
+  ]},
+  {"role":"field","name":"Load now","children":[
+    "Not available: data source load is unavailable: klados found no Prometheus on this cluster"
+  ]},
+  {"role":"group","name":"CPU","children":[
+    "CPU",
+    {"role":"button","name":"Show CPU as a table"},
+    {"role":"img","name":"CPU","description":"From <time> to <time>. CPU: 1.1 at the end, lowest 800m, highest 1.1."},
+    {"role":"checkbox","name":"CPU","description":"1.1","checked":true}
+  ]},
+  "Requested: not available: klados found no Prometheus on this cluster",
+  "Memory: not available: klados found no Prometheus on this cluster"
+]

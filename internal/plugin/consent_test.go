@@ -175,3 +175,20 @@ func TestRepository(t *testing.T) {
 		testza.AssertEqual(t, want, Repository(ref))
 	}
 }
+
+// The names of fields are the plugin's, so they do not fill klados' question.
+func TestGrants_FewFields(t *testing.T) {
+	dir := t.TempDir()
+	testza.AssertNoError(t, os.MkdirAll(filepath.Join(dir, "ui"), 0o700))
+	m := `{"schemaVersion": 1, "name": "cm", "version": "1.0.0", "displayName": "CM", "minHostVersion": "0.1.0", "permissions": {"resources": [{"group": "", "version": "v1", "resource": "pods", "verbs": ["get", "patch"]}]}, "extensions": {"ui": ["ui/"]}}`
+	testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(m), 0o600))
+	tab := "schema: ui/1.0\nslot: detailTab\nid: t\ngvr: core.v1.pods\nlabel: T\nblocks:\n  - actions: [{id: a, label: A, patch: {body: \"{'data': {'" + strings.Repeat("a", 3000) + "': 'b'}}\"}}]\n"
+	testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, "ui", "t.yaml"), []byte(tab), 0o600))
+	l, err := NewLoader(t.TempDir())
+	testza.AssertNoError(t, err)
+	p, err := l.LoadPlugin(dir)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, 0, len(p.UI.Problems), p.UI.Problems)
+	grants := Grants(p, PermissionKeys(p.Manifest.Permissions), nil)
+	testza.AssertEqual(t, []string{"its panels change any field"}, grants[0].Uses)
+}

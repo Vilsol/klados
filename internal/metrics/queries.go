@@ -261,3 +261,10 @@ func StepForRange(rangeMinutes int) time.Duration {
 		return 30 * time.Minute
 	}
 }
+
+// Window is the last minutes in steps that stay where they are as time goes on.
+func Window(minutes int) (start, end time.Time, step time.Duration) {
+	step = StepForRange(minutes)
+	end = time.Now().Truncate(step)
+	return end.Add(-time.Duration(minutes) * time.Minute), end, step
+}

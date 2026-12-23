@@ -41,6 +41,9 @@ type Bindings struct {
 	// its lookups (ResolveSources), by source name. A source with no entry
 	// is pending. const sources need no entry.
 	Data map[string]DataResult
+	// Metrics holds what is known of the answers to the queries of charts, by
+	// MetricQuery.Identity. One with no entry is pending.
+	Metrics map[string]*MetricAnswer
 	// Views holds the declared views' summaries, by name; a declared view
 	// with no entry is pending.
 	Views map[string]ViewSummary
@@ -181,6 +184,8 @@ type Result struct {
 	Cost uint64
 	// Tables are the view tables, by their model key.
 	Tables map[string]ViewTable
+	// Metrics are the queries of its charts, by their identity.
+	Metrics map[string]MetricQuery
 	// Texts are the long texts, whole, by the key of their code block (size).
 	Texts map[string]string
 	// Secrets are the values of Secrets that the model offers to reveal, by name.
@@ -257,6 +262,8 @@ type ev struct {
 	dataSt    map[string]res
 	dataOrder []string
 	dataStale map[string]bool
+	// queries are what its charts ask for.
+	queries map[string]MetricQuery
 	// outputBlocked is the state of expressions that read plugin output
 	// that is not there; outputStale marks those that read outdated output.
 	outputBlocked res
@@ -325,7 +332,7 @@ func evaluate(ctx context.Context, t *Template, in *Bindings, dialog string, noM
 	}()
 	res := ev.template(dialog)
 	res.Diagnostics, res.Cost, res.Tables = ev.diags, ev.cost, ev.tables
-	res.Texts, res.Secrets = ev.texts, ev.secrets
+	res.Texts, res.Secrets, res.Metrics = ev.texts, ev.secrets, ev.queries
 	if ev.stopMsg != "" {
 		late := ev.stopMsg == overTime
 		if ev.asked && !late {

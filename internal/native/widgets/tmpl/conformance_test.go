@@ -1,8 +1,11 @@
 package tmpl
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/png"
 	"io/fs"
 	"maps"
 	"os"
@@ -51,7 +54,8 @@ import (
 //     quantity is a menu that is closed; and what a list of choices has now is in
 //     its description.
 //   - a radio button or a check box has its label as its name, and no text beside it.
-//   - "pressed" is not said.
+//   - a pressed button is selected.
+//   - the times in the words of a chart are those of the user's clock.
 //   - on a read-only cluster the inputs of a form can be filled in here, so that
 //     the preview shows what a form does: they are not off, and the submit has the
 //     reason. This one is klados' choice and not the toolkit's.
@@ -90,6 +94,8 @@ type item struct {
 }
 
 var word = regexp.MustCompile(`[\pL\pN]+|[^\pL\pN\s]`)
+
+var clocks = regexp.MustCompile(`^From [^.]* to [^.]*\.`)
 
 func words(s string) (out []item) {
 	for _, w := range word.FindAllString(strings.ReplaceAll(s, "'", `"`), -1) {
@@ -276,7 +282,7 @@ func expected(nodes []any, tile bool) (out []item) {
 				children[0] = strings.TrimSuffix(children[0].(string), leavesYAML)
 			}
 		}
-		i := item{word: line(kind, name, description, value, when(m["required"], "required"), when(m["invalid"], "invalid"), when(m["expanded"], "expanded"), when(m["selected"] == true || m["current"] == true, "selected"), when(m["checked"], "checked"), when(m["disabled"], "disabled"), when(m["busy"], "busy"))}
+		i := item{word: line(kind, name, description, value, when(m["required"], "required"), when(m["invalid"], "invalid"), when(m["expanded"], "expanded"), when(m["selected"] == true || m["current"] == true || m["pressed"] == true, "selected"), when(m["checked"], "checked"), when(m["disabled"], "disabled"), when(m["busy"], "busy"))}
 		if !slices.Contains(leaves, kind) {
 			i.children = expected(children, role == "group" && tiles(nodes))
 		}
@@ -401,6 +407,9 @@ func heard(nodes []gui.A11yNode, parent int, tile bool) (out []item) {
 		if role == "TextField" && i+1 < len(nodes) && nodes[i+1].ParentIdx == i && nodes[i+1].Label != n.Label {
 			n.Description = strings.TrimSpace(nodes[i+1].Label + " " + n.Description)
 		}
+		if role == "Image" {
+			n.Description = clocks.ReplaceAllString(n.Description, "From <time> to <time>.")
+		}
 		if role == "ComboBox" && strings.HasPrefix(n.Label, "Unit of ") {
 			n.Description = ""
 		}
@@ -516,6 +525,15 @@ func TestConformance(t *testing.T) {
 				width = 320 // but both sides of a diff in one
 			}
 			r := newRigIn(t, width, 800, string(data), dir)
+			if strings.Contains(string(data), "/assets/") {
+				var logo bytes.Buffer
+				testza.AssertNoError(t, png.Encode(&logo, image.NewGray(image.Rect(0, 0, 16, 8))))
+				file := filepath.Join(t.TempDir(), "logo.png")
+				testza.AssertNoError(t, os.WriteFile(file, logo.Bytes(), 0o600))
+				r.p.opt.Handlers.Asset = func(string) string { return file }
+				r.w.InvalidateLayout()
+				r.frames(3)
+			}
 			a, b := expected(want, false), heard(r.desk.nodes, 0, false)
 			if !matches(a, b) {
 				t.Fatalf("the file and what is drawn differ:\n%s", difference(outline(a, ""), outline(b, "")))

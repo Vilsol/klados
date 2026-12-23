@@ -238,7 +238,7 @@ func phase(p string) map[string]any { return map[string]any{"status": map[string
 const manifestJSON = `{"schemaVersion": 1, "name": "test-plugin", "version": "1.2.3", "displayName": "Test", "minHostVersion": "0.1.0",
 	"permissions": {"resources": [
 		{"group": "", "version": "v1", "resource": "secrets", "verbs": ["get"]},
-		{"group": "apps", "version": "v1", "resource": "deployments", "verbs": ["get", "list", "watch"]}]},
+		{"group": "apps", "version": "v1", "resource": "deployments", "verbs": ["get", "list", "watch"]}], "metrics": true},
 	"extensions": {"ui": ["ui/"], "enrichers": {"wasm": "plugin.wasm", "gvrs": ["core.v1.pods"]}, "data": [{"name": "stats"}, {"name": "about", "dependsOn": "object"}], "commands": [{"id": "stats", "label": "Stats"}]}}`
 
 // install gives the world a plugin with templates, by id: detail tabs of pods

@@ -23,6 +23,7 @@ import PluginBanners from "../../PluginBanners.svelte";
 import PluginCards from "../../PluginCards.svelte";
 import PluginSidebarGroup from "../../PluginSidebarGroup.svelte";
 import PluginWidgets from "../../PluginWidgets.svelte";
+import {Pointing} from "../../pointing.svelte";
 import {slotRegistry} from "../../slots.svelte.js";
 import {renderer} from "../renderer.svelte";
 import ClientHarness from "./ClientHarness.svelte";
@@ -250,6 +251,42 @@ describe("cards and banners", () => {
     part(PluginBanners, {context: "k1", gvr: NODES});
     await tick();
     expect(opened("hint")).toHaveLength(1);
+  });
+});
+
+describe("a banner above rows that somebody aims at", () => {
+  it("comes and goes only once the pointer is elsewhere", async () => {
+    slotRegistry.templates = [entry("listBanner", "late", {gvr: NODES})];
+    const given = {context: "k1", gvr: NODES};
+    const {container, rerender} = part(PluginBanners, {...given, aimed: true});
+    const banner = () => container.querySelector("[data-plugin-banner]");
+    await show("late", text("two nodes are cordoned"));
+    expect(banner()).toBeNull();
+    await rerender({given: {...given, aimed: false}});
+    await waitFor(() => expect(banner()).not.toBeNull());
+
+    await rerender({given: {...given, aimed: true}});
+    await show("late", {blocks: []});
+    await waitFor(() => expect(banner()).toBeNull());
+    expect(container.querySelector("[style*=height]")).not.toBeNull();
+    await rerender({given: {...given, aimed: false}});
+    await waitFor(() => expect(container.querySelector("[style*=height]")).toBeNull());
+  });
+
+  it("a pointer aims while it moves, and for a while after", () => {
+    vi.useFakeTimers();
+    const pointing = new Pointing();
+    pointing.moved();
+    vi.advanceTimersByTime(2000);
+    pointing.moved();
+    vi.advanceTimersByTime(2000);
+    expect(pointing.aimed).toBe(true);
+    vi.advanceTimersByTime(1000);
+    expect(pointing.aimed).toBe(false);
+    pointing.moved();
+    pointing.left();
+    expect(pointing.aimed).toBe(false);
+    vi.useRealTimers();
   });
 });
 

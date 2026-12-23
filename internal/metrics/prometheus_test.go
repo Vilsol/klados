@@ -3,6 +3,7 @@ package metrics_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -279,4 +280,54 @@ func TestClose_DropsIdleConnections(t *testing.T) {
 	}
 	provider.Close()
 	<-closed
+}
+
+func TestAsk_IsBounded(t *testing.T) {
+	var got []string
+	answer := `{"status":"success","data":{"resultType":"vector","result":[{"metric":{"pod":"a"},"value":[1700000000,"1"]},{"metric":{"pod":"b"},"value":[1700000000,"2"]},{"metric":{"pod":"c"},"value":[1700000000,"3"]}]}}`
+	status := http.StatusOK
+	provider, srv := newTestPrometheus(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		got = append(got, r.Method+" "+r.URL.Path+" "+q.Get("query")+" "+q.Get("timeout")+" "+q.Get("limit")+" "+q.Get("step"))
+		w.WriteHeader(status)
+		fmt.Fprint(w, answer)
+	}))
+	defer srv.Close()
+	bounds := metrics.Bounds{Time: 10 * time.Second, Series: 1, Bytes: 1 << 10}
+
+	series, err := provider.Ask(t.Context(), `up{a="&start=1"}`, 0, bounds)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, 2, len(series), "one more says that there are more")
+
+	answer = `{"status":"success","data":{"resultType":"scalar","result":[1700000000,"5"]}}`
+	series, err = provider.Ask(t.Context(), "5", 0, bounds)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, []metrics.TimeSeries{{Points: []metrics.TimeSeriesPoint{{Timestamp: 1700000000, Value: 5}}}}, series)
+
+	answer = `{"status":"success","data":{"resultType":"matrix","result":[]}}`
+	_, err = provider.Ask(t.Context(), "up", 60, bounds)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, []string{`GET /api/v1/query up{a="&start=1"} 10s 2 `, "GET /api/v1/query 5 10s 2 ", "GET /api/v1/query_range up 10s 2 15"}, got)
+
+	answer = `{"status":"success","data":{"resultType":"matrix","result":[` + fmt.Sprintf("%2000s", "") + `]}}`
+	_, err = provider.Ask(t.Context(), "up", 60, bounds)
+	testza.AssertErrorIs(t, err, metrics.ErrTooLarge)
+
+	status, answer = http.StatusBadRequest, `{"status":"error","errorType":"bad_data","error":"1:3: parse error"}`
+	_, err = provider.Ask(t.Context(), "up(", 0, bounds)
+	var refused *metrics.QueryError
+	testza.AssertTrue(t, errors.As(err, &refused))
+	testza.AssertEqual(t, metrics.QueryError{Status: 400, Type: "bad_data", Message: "1:3: parse error"}, *refused)
+}
+
+func TestTotal_AddsWhatThereIsAtEachTime(t *testing.T) {
+	results := []metrics.MetricResult{
+		{Name: "Memory Usage", Unit: "bytes", Series: []metrics.TimeSeries{{Points: []metrics.TimeSeriesPoint{{Timestamp: 1, Value: 7}}}}},
+		{Name: "CPU Usage", Unit: "cores", Series: []metrics.TimeSeries{
+			{Points: []metrics.TimeSeriesPoint{{Timestamp: 1, Value: 1}, {Timestamp: 2, Value: 1}}}, {Points: []metrics.TimeSeriesPoint{{Timestamp: 2, Value: 2}}},
+		}},
+	}
+	total := metrics.Total(results, "cpu")
+	testza.AssertEqual(t, []metrics.TimeSeriesPoint{{Timestamp: 1, Value: 1}, {Timestamp: 2, Value: 3}}, total[0].Points)
+	testza.AssertEqual(t, 0, len(metrics.Total(results[:1], "cpu")))
 }

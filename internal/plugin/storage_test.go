@@ -135,3 +135,21 @@ func TestPluginStorage_DeletesAreAnnounced(t *testing.T) {
 	st.Delete("settings")
 	testza.AssertEqual(t, []string{"settings", "settings"}, told)
 }
+
+// Another klados may have uninstalled the plugin while this one still had
+// something to save: that does not bring its folder back.
+func TestStorage_DoesNotOutliveItsPlugin(t *testing.T) {
+	name := "test-storage-gone"
+	dir := filepath.Join(xdg.DataHome, "klados", "plugins", name)
+	testza.AssertNoError(t, os.MkdirAll(dir, 0o700))
+	st, err := plugin.StorageOf(name, dir)
+	testza.AssertNoError(t, err)
+	testza.AssertNoError(t, st.Set("a", "1"))
+	testza.AssertNoError(t, os.RemoveAll(dir))
+	testza.AssertNoError(t, st.Flush())
+	again, err := plugin.StorageOf(name, dir)
+	testza.AssertNoError(t, err)
+	testza.AssertNoError(t, again.Flush())
+	_, err = os.Stat(dir)
+	testza.AssertTrue(t, os.IsNotExist(err))
+}

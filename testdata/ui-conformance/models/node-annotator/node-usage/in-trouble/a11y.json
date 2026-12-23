@@ -1,0 +1,23 @@
+[
+  {"role":"field","name":"Load","children":[
+    {"role":"img","name":"Error","description":"ui/node-usage.yaml:10:27: Prometheus refuses the query: 1:5: parse error"}
+  ]},
+  {"role":"field","name":"Load now","children":[
+    {"role":"img","name":"Error","description":"ui/node-usage.yaml:24:46: ui/node-usage.yaml:10:27: Prometheus refuses the query: 1:5: parse error"}
+  ]},
+  {"role":"button","name":"Show the last 15m","pressed":false},
+  {"role":"button","name":"Show the last 1h","pressed":false},
+  {"role":"button","name":"Show the last 6h","pressed":true},
+  {"role":"button","name":"Show the last 24h","pressed":false},
+  {"role":"button","name":"Show the last 7d","pressed":false},
+  {"role":"group","name":"CPU","children":[
+    "CPU",
+    {"role":"button","name":"Show CPU as a table"},
+    {"role":"img","name":"CPU","description":"From <time> to <time>. CPU: 1.1 at the end, lowest 800m, highest 1.1. allocatable: 3.8."},
+    {"role":"checkbox","name":"CPU","description":"1.1","checked":true},
+    "allocatable 3.8"
+  ]},
+  "CPU: not up to date: Prometheus did not answer within 10s",
+  "Requested: not available: ui/node-usage.yaml:29:38: Prometheus refuses the query: 1:5: parse error",
+  {"role":"img","name":"Loading","busy":true}
+]

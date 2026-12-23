@@ -1,4 +1,4 @@
 [
   {"role":"button","name":"Suspend"},
-  {"role":"button","name":"Reconcile now"}
+  {"role":"button","name":"Reconcile now","description":"Changes kustomizations apps at once"}
 ]

@@ -71,3 +71,33 @@ func TestFilesystemMountCannotBeEscaped(t *testing.T) {
 	testza.AssertEqual(t, manifest, string(got))
 	testza.AssertFalse(t, strings.Contains(res["ls"], "storage.json"), res["ls"])
 }
+
+// In a klados that does not own the plugin its data directory can be read and
+// not changed.
+func TestFilesystemMountOfASecondKlados(t *testing.T) {
+	const name = "guest-fs-second"
+	dataDir := plugin.DataDir(name)
+	testza.AssertNoError(t, os.MkdirAll(dataDir, 0o700))
+	note := filepath.Join(dataDir, "note.txt")
+	testza.AssertNoError(t, os.WriteFile(note, []byte("the owner's"), 0o600))
+	st, err := plugin.NewPluginStorage(name)
+	testza.AssertNoError(t, err)
+	ps := perms(nil, func(p *types.Permissions) {
+		p.Storage = boolPtr(true)
+		p.Wasi.Filesystem = boolPtr(true)
+	})
+	rt, err := plugin.NewWasmRuntimeWithLimits(t.Context(), guestWasm(t), name, ps.Second(), st, plugin.HostAPIDeps{}, plugin.Limits{})
+	testza.AssertNoError(t, err)
+	t.Cleanup(func() { _ = rt.Close() })
+
+	testza.AssertNoError(t, rt.Command("", "fs"))
+	waitFor(t, 30*time.Second, "fs probe", func() bool { _, ok := st.Get("fs"); return ok })
+	raw, _ := st.Get("fs")
+	var res map[string]string
+	testza.AssertNoError(t, json.Unmarshal([]byte(raw), &res))
+	testza.AssertTrue(t, strings.HasPrefix(res["write"], "error: "), res["write"])
+	testza.AssertEqual(t, "the owner's", res["readback"])
+	files, err := os.ReadDir(dataDir)
+	testza.AssertNoError(t, err)
+	testza.AssertLen(t, files, 1)
+}

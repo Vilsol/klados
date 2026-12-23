@@ -1,0 +1,62 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "example",
+  "blocks": [
+    {
+      "t": "chart",
+      "k": "0",
+      "kind": "area",
+      "unit": "auto",
+      "range": "1h",
+      "rangeKey": "range:1h",
+      "min": "zero",
+      "height": "m",
+      "series": [
+        {
+          "label": "CPU",
+          "unit": "cpu",
+          "points": [
+            {
+              "t": "2026-12-20T11:58:00Z",
+              "v": 0.8
+            },
+            {
+              "t": "2026-12-20T11:59:00Z",
+              "v": 1.1
+            },
+            {
+              "t": "2026-12-20T12:00:00Z",
+              "v": 0.95
+            }
+          ]
+        },
+        {
+          "label": "Requested",
+          "unit": "cpu",
+          "points": [
+            {
+              "t": "2026-12-20T11:58:00Z",
+              "v": 1.5
+            },
+            {
+              "t": "2026-12-20T11:59:00Z",
+              "v": 1.5
+            },
+            {
+              "t": "2026-12-20T12:00:00Z",
+              "v": 1.75
+            }
+          ]
+        }
+      ],
+      "markers": [
+        {
+          "value": 4,
+          "label": "allocatable",
+          "tone": "warn"
+        }
+      ]
+    }
+  ]
+}

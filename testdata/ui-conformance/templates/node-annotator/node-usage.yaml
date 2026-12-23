@@ -1,0 +1,37 @@
+# Not migrated from a component: charts, a metric data source and Markdown as the
+# host reads them.
+schema: ui/1.0
+slot: detailTab
+id: node-usage
+label: Usage
+gvr: core.v1.nodes
+data:
+  alerts: {metric: {query: 'ALERTS{alertstate="firing",node="${metadata.name}"}'}}
+  load: {metric: {query: 'node_load1{node="${metadata.name}"}', type: range, range: 15m}}
+blocks:
+  - when: "data.alerts.size() > 0"
+    callout:
+      title: "${string(data.alerts.size())} alerts fire"
+      tone: warn
+      body:
+        markdown: |
+          ${data.alerts.map(a, '- **' + a.labels.alertname + '** (' + a.labels.severity + ')').join('\n')}
+
+          See the [runbooks](https://runbooks.example.com/node).
+  - fields:
+      items:
+        - {label: Load, value: {sparkline: {metric: load}}}
+        - {label: Load now, value: {number: "data.load[0].points[data.load[0].points.size() - 1].v"}}
+  - chart:
+      kind: area
+      series:
+        - {label: CPU, usage: cpu}
+        - {label: Requested, query: 'sum(kube_pod_container_resource_requests{resource="cpu",node="${metadata.name}"})', unit: cpu}
+      markers:
+        - {value: "quantity(status.allocatable.cpu)", label: allocatable, tone: warn}
+  - chart:
+      kind: stackedArea
+      unit: bytes
+      height: s
+      series:
+        - {label: Memory, query: 'sum by (namespace) (container_memory_working_set_bytes{node="${metadata.name}",container!=""})'}

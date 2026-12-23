@@ -362,12 +362,12 @@ func (a *App) rowMenu(row realtime.ObjectKey) []gui.MenuItemCfg {
 			items = append(items, gui.MenuItemText(string(op.Do), op.Label+"…"))
 		}
 	}
-	return items
+	return append(items, a.menuItems(row)...)
 }
 
 func (a *App) onRowMenu(w *gui.Window, what string, row realtime.ObjectKey) {
 	l := a.sh.List()
-	if l == nil {
+	if l == nil || a.onPluginItem(w, what) {
 		return
 	}
 	id := shell.ObjectID{GVR: l.GVR, Namespace: row.Namespace, Name: row.Name}

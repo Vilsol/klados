@@ -36,6 +36,8 @@ type overlay struct {
 	// before had the keyboard when it was opened, "" for what the screen gives
 	// it to by itself.
 	before string
+	// done runs once it is closed, nil for nothing.
+	done func()
 }
 
 const (
@@ -45,9 +47,16 @@ const (
 	overList  = "over:list"
 )
 
+func (o overlay) over() {
+	if o.done != nil {
+		o.done()
+	}
+}
+
 func (a *App) openOverlay(w *gui.Window, o overlay) {
 	if a.overlay.kind != noOverlay {
 		o.before = a.overlay.before
+		a.overlay.over()
 	} else if !a.wasHome && !a.home {
 		o.before = w.FocusID()
 	}
@@ -78,6 +87,7 @@ func (a *App) openColumns(w *gui.Window) {
 // closeOverlay gives the keyboard back to what had it.
 func (a *App) closeOverlay(w *gui.Window) {
 	before := a.overlay.before
+	a.overlay.over()
 	a.overlay, a.home = overlay{}, before == ""
 	if before != "" {
 		w.SetFocus(before)
@@ -184,9 +194,13 @@ func overLine(id, says string, cursor, selected bool, c *look.Colors, do func(*g
 
 // overHeading is a row above those of a group.
 func overHeading(title string, c *look.Colors) gui.View {
+	content := []gui.View{look.Strong(title, c.Muted, 11)}
+	if title == shell.PluginGroup {
+		content = append(content, markOf(c))
+	}
 	return gui.Row(gui.ContainerCfg{
 		ID: "over:group-" + title, Sizing: gui.FillFixed, Height: overRow, Color: c.Surface, Padding: gui.NewPadding(6, 18, 0, 10), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
-		VAlign: gui.VAlignMiddle, Clip: true, A11YRole: gui.AccessRoleHeading, A11YCfg: gui.A11YCfg{A11YLabel: title}, Content: []gui.View{look.Strong(title, c.Muted, 11)},
+		VAlign: gui.VAlignMiddle, Clip: true, A11YRole: gui.AccessRoleHeading, A11YCfg: gui.A11YCfg{A11YLabel: title}, Spacing: gui.SpacingPx(5), Content: content,
 	})
 }
 
@@ -252,6 +266,12 @@ func (a *App) palette(w *gui.Window, c *look.Colors) gui.View {
 			at := lines[i].At
 			f := found[at]
 			line := []gui.View{}
+			if f.Later != nil {
+				f.Detail = strings.TrimSuffix(f.Detail+". "+f.Later(), ". ")
+			}
+			if f.Kind == "Plugin" {
+				line = append(line, markOf(c))
+			}
 			if f.Kind == "Cluster" {
 				line = append(line, look.Dot(dotOf(c, f.Tone), 8))
 			}

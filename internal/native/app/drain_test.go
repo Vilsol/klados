@@ -58,4 +58,12 @@ func TestAUserAtADrain(t *testing.T) {
 		})
 		testza.AssertContains(u, u.outline(), "Every pod to evict left the node")
 	})
+	u.check("it is among the operations, as klados' own, without --plugins", func(u *user) {
+		u.sees("text", "klados · prod · "+node)
+		u.client.shot("drain", 1)
+		u.sees("button", "Dismiss "+button)
+		testza.AssertNotContains(u, u.outline(), "Plugin ")
+		u.click("button", "Dismiss "+button)
+		u.misses("text", "klados · prod · "+node)
+	})
 }

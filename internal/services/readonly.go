@@ -38,7 +38,8 @@ import (
 //     between two, it would leave the release half changed.
 //
 // ResourceService.TryApply and TryCreate only try a write out (cluster.DryRuns),
-// so they are reads, and a read-only cluster answers them.
+// so they are reads, and a read-only cluster answers them. None is sent to an API
+// server that may not know dry runs (canTry).
 //
 // Cancelling a drain changes nothing on the cluster. Cancelling an operation of a
 // plugin does no more than its next step would have: the plugin may clean up, and

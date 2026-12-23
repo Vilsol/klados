@@ -172,6 +172,6 @@
       ]}
     ]}
   ]},
-  {"role":"button","name":"Resume"},
+  {"role":"button","name":"Resume","description":"Changes kustomizations apps at once"},
   {"role":"button","name":"Open source"}
 ]

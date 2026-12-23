@@ -1,10 +1,10 @@
 [
-  {"role":"button","name":"Reconcile now"},
+  {"role":"button","name":"Reconcile now","description":"Changes the cluster at once"},
   {"role":"button","name":"Suspend"},
   {"role":"button","name":"Delete release"},
   {"role":"button","name":"More actions","expanded":false},
   {"role":"button","name":"Sync","description":"Read-only mode is on for prod","disabled":true},
   {"role":"button","name":"Remove","description":"Two apps use it","disabled":true},
   {"role":"button","name":"Documentation","description":"Not a web address: ftp://example.com","disabled":true},
-  {"role":"button","name":"Rotate the credentials of every database that this application has ever connected to"}
+  {"role":"button","name":"Rotate the credentials of every database that this application has ever connected to","description":"The plugin's program may change the cluster at once"}
 ]

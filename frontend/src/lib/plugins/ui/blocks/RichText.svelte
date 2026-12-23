@@ -33,7 +33,7 @@
     {:else if b.kind === "paragraph"}
       <p dir="auto" class="break-words"><RichInlines inlines={b.inlines} /></p>
     {:else if b.kind === "list"}
-      <svelte:element this={b.ordered ? "ol" : "ul"} role="list" class="ps-5 flex flex-col gap-1 {b.ordered ? 'list-decimal' : 'list-disc'}">
+      <svelte:element this={b.ordered ? "ol" : "ul"} role="list" start={b.start} class="ps-5 flex flex-col gap-1 {b.ordered ? 'list-decimal' : 'list-disc'}">
         {#each b.items ?? [] as item, j (j)}
           <li>{@render blocks(item)}</li>
         {/each}

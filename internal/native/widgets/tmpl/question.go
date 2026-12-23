@@ -52,6 +52,10 @@ func (p *Panel) ask() {
 		}
 		p.asking = q
 		p.actions.Opened(q)
+		p.after(look.ReadTime, func() {
+			q.Read = true
+			w.InvalidateLayout()
+		})
 		// What cannot be undone never has the keyboard first.
 		focus := p.questionID("yes")
 		if q.PluginTexts.TypeToConfirm != "" {
@@ -126,8 +130,8 @@ func (p *Panel) question(w *gui.Window) gui.View {
 	if q.Problem != "" {
 		below = append(below, at.live(p.questionID("problem"), panelview.Head(q.Problem, 500), c.Tones[list.Bad].Text))
 	}
-	button := func(id, label string, primary bool, off string, do func()) gui.View {
-		press := Press{ID: p.questionID(id), Role: gui.AccessRoleButton, Says: label, Border: c.Border, Hot: c.Hover, Radius: 4, Padding: gui.NewPadding(6, 12, 6, 12), Off: off != "", Tells: off, Do: func(*gui.Window) { do() }}
+	button := func(id, label string, primary, stop bool, off string, do func()) gui.View {
+		press := Press{ID: p.questionID(id), Role: gui.AccessRoleButton, Says: label, Border: c.Border, Hot: c.Hover, Radius: 4, Padding: gui.NewPadding(6, 12, 6, 12), Off: off != "" || stop, Tells: off, Keys: look.NoRepeat, Do: func(*gui.Window) { do() }}
 		ink := Ink{Size: medium}
 		switch {
 		case off != "":
@@ -144,7 +148,7 @@ func (p *Panel) question(w *gui.Window) gui.View {
 		off = "What is asked for has to be typed first"
 	}
 	below = append(below, gui.Row(bare(gui.ContainerCfg{Spacing: gui.SpacingPx(8), HAlign: gui.HAlignRight, Content: []gui.View{
-		button("no", "Cancel", false, "", func() { p.answer(q, false) }), button("yes", q.Verb(), true, off, func() { p.answer(q, true) }),
+		button("no", "Cancel", false, false, "", func() { p.answer(q, false) }), button("yes", q.Verb(), true, !q.Read, off, func() { p.answer(q, true) }),
 	}})))
 	title := panelview.Head(q.Title(), 300)
 	return at.column(12, append([]gui.View{
@@ -190,7 +194,7 @@ func (at Place) typed(id, says string, q *panelview.Question, enter func()) gui.
 		},
 		OnEnter: func(ctx gui.EventCtx) {
 			ctx.Consume()
-			if q.Ready() {
+			if q.Ready() && q.Read && !ctx.Event.KeyRepeat {
 				enter()
 			}
 		},
