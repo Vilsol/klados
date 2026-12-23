@@ -456,6 +456,35 @@ describe("clusterStore", () => {
     expect(clusterStore.getSelectedNamespaces("ctx2")).toEqual([]);
   });
 
+  // A click opens the page of a cluster and connects it, in no order.
+  it("activates the cluster on screen once it is connected, if that was too early before", async () => {
+    mockedListContexts.mockResolvedValue([{id: "k1", name: "prod", status: ConnectionStatus.StatusDisconnected}] as never);
+    await clusterStore.loadContexts();
+    mockedActivate.mockRejectedValueOnce(new Error("not connected to prod"));
+    await clusterStore.setActiveContext("k1");
+    mockedActivate.mockClear();
+    mockedDeactivate.mockClear();
+
+    invokeStatusHandler("k1", "connecting");
+    expect(mockedActivate).not.toHaveBeenCalled();
+    invokeStatusHandler("k1", "connected");
+    await vi.waitFor(() => expect(mockedActivate).toHaveBeenCalledExactlyOnceWith("k1"));
+    expect(mockedDeactivate).not.toHaveBeenCalled();
+  });
+
+  it("takes that back when another cluster is on screen by then", async () => {
+    mockedListContexts.mockResolvedValue([{id: "k1", name: "prod", status: ConnectionStatus.StatusConnecting}] as never);
+    await clusterStore.loadContexts();
+    clusterStore.activeContext = "k1";
+    let finish: () => void = () => {};
+    mockedActivate.mockImplementationOnce(() => new Promise<void>((r) => (finish = r)) as never);
+    invokeStatusHandler("k1", "connected");
+    clusterStore.activeContext = "k2";
+    mockedDeactivate.mockClear();
+    finish();
+    await vi.waitFor(() => expect(mockedDeactivate).toHaveBeenCalledWith("k1"));
+  });
+
   it("reconnect of the active context reopens the namespace view", async () => {
     mockedListContexts.mockResolvedValue([
       {id: "ctx1", name: "ctx1", cluster: "c1", user: "u1", namespace: "default", status: ConnectionStatus.StatusConnected},
