@@ -185,6 +185,18 @@ func TestLink_RefusedClusterIsReportedAndRecovers(t *testing.T) {
 	testza.AssertEqual(t, []any{kc.Problem, (*Problem)(nil)}, f.log.on("status:"+f.id+":problem"))
 }
 
+// A page that was loaded again activates the cluster that it shows once more, and
+// has not heard what the first told.
+func TestActivate_AgainTellsThePermissions(t *testing.T) {
+	f := connectThrough(t, syntheticAPI(), "{}", nil)
+	told := func() []any { return f.log.on("cluster:" + f.id + ":permissions") }
+	testza.AssertNoError(t, f.m.Activate(context.Background(), f.id))
+	eventually(t, "the permissions", func() bool { return len(told()) == 1 })
+	testza.AssertNoError(t, f.m.Activate(context.Background(), f.id))
+	testza.AssertLen(t, told(), 2)
+	testza.AssertEqual(t, told()[0], told()[1])
+}
+
 // A cluster that accepts connections and never answers: calls made before
 // the verdict wait for it, not for the cluster, and later ones do not wait.
 func TestLink_SilentClusterRefusesCalls(t *testing.T) {

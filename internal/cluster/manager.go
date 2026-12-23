@@ -1052,8 +1052,8 @@ func (m *Manager) connectionLocked(ref string) (*Connection, bool) {
 // permissions, metrics sources and resources, now and after every recovery,
 // and its component health and CRD changes while activated. (Whether the
 // cluster is there is watched for every connection; see Connect.) Idempotent:
-// for an activated connection it only has the monitor try again now if the
-// cluster is not usable.
+// for an activated connection it only tells the permissions again, and has the
+// monitor try again now if the cluster is not usable.
 func (m *Manager) Activate(ctx context.Context, contextRef string) error {
 	m.mu.Lock()
 	conn, ok := m.connectionLocked(contextRef)
@@ -1064,9 +1064,14 @@ func (m *Manager) Activate(ctx context.Context, contextRef string) error {
 	}
 	refused := conn.link != nil && conn.Status == StatusError
 	if conn.activated {
+		perms, fetched := conn.Permissions, conn.permsFetched
 		m.mu.Unlock()
 		if refused {
 			conn.link.retry(false)
+		}
+		if fetched {
+			// For whoever asks: a page that was loaded again has not heard them.
+			m.emitTopic(conn.ID, "cluster:%s:permissions", perms)
 		}
 		return nil
 	}
