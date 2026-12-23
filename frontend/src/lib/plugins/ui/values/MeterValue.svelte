@@ -33,9 +33,9 @@
 </script>
 
 <!-- In a table the bar gives way before the column does: with a width of its own it would not. -->
-<span class="{table ? 'flex w-full' : 'inline-flex max-w-full'} items-center gap-2">
+<span class="{table ? 'flex w-full' : 'inline-flex max-w-full flex-wrap'} items-center gap-x-2">
   <span
-    class="relative inline-block h-1.5 {table ? 'basis-16' : 'w-32'} min-w-8 rounded-full bg-surface-hover"
+    class="relative inline-block h-1.5 {table ? 'basis-16' : 'w-32 max-w-full'} min-w-8 rounded-full bg-surface-hover"
     role="meter"
     aria-label={name ?? label}
     aria-valuemin={value.min ?? 0}

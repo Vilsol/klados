@@ -1,0 +1,18 @@
+params: {namespace: shop, name: web}
+data:
+  history:
+    value:
+      - {revision: 1, status: superseded, chart: web, version: 1.4.0, updated: "2026-12-01T09:00:00Z", description: Install complete}
+      - {revision: 2, status: superseded, chart: web, version: 1.5.0, updated: "2026-12-12T14:30:00Z", description: Upgrade complete}
+      - {revision: 3, status: deployed, chart: web, version: 1.5.1, updated: "2026-12-19T08:15:00Z", description: Upgrade complete}
+  shown:
+    value:
+      revision: 3
+      status: deployed
+      chart: web
+      version: 1.5.1
+      appVersion: "4.2"
+      updated: "2026-12-19T08:15:00Z"
+      description: 'Upgrade complete'
+      values: "replicas: 3\nimage:\n  tag: 4.2.0\n"
+      manifest: "apiVersion: v1\nkind: Service\nmetadata:\n  name: web\nspec:\n  ports:\n    - port: 8080\n"

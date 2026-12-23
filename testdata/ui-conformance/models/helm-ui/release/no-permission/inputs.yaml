@@ -1,0 +1,4 @@
+params: {namespace: shop, name: web}
+data:
+  history: {state: error, error: 'secrets is forbidden: User "dev" cannot list resource "secrets" in API group "" in the namespace "shop"'}
+  shown: {state: error, error: 'secrets is forbidden: User "dev" cannot list resource "secrets" in API group "" in the namespace "shop"'}

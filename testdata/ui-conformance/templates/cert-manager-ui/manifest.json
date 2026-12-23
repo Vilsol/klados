@@ -1,0 +1,8 @@
+{"schemaVersion": 1, "name": "cert-manager-ui", "version": "0.1.0", "displayName": "cert-manager UI", "minHostVersion": "0.1.0",
+  "permissions": {"resources": [
+    {"group": "cert-manager.io", "version": "v1", "resource": "certificates", "verbs": ["get", "list", "watch", "patch"]},
+    {"group": "cert-manager.io", "version": "v1", "resource": "certificaterequests", "verbs": ["list", "watch"]},
+    {"group": "acme.cert-manager.io", "version": "v1", "resource": "orders", "verbs": ["list", "watch"]},
+    {"group": "acme.cert-manager.io", "version": "v1", "resource": "challenges", "verbs": ["list", "watch"]},
+    {"group": "", "version": "v1", "resource": "secrets", "verbs": ["get"]}]},
+  "extensions": {"ui": ["ui/"], "enrichers": {"wasm": "plugin.wasm", "gvrs": []}, "data": [{"name": "x509"}]}}

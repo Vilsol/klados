@@ -269,6 +269,9 @@ func (ev *ev) dialog(d *pnode, s *bind, k string, submit *field) *Dialog {
 		if out.Submit != nil && out.Submit.ReadOnly {
 			out.ReadOnly, readOnly = ev.readOnly(), true
 		}
+		if out.Submit != nil && out.Submit.Label != "" {
+			out.SubmitLabel = out.Submit.Label
+		}
 	}
 	for _, key := range []string{"submitLabel", "cancelLabel"} {
 		if f := d.get(key); f != nil {

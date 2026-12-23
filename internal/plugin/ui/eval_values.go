@@ -690,7 +690,7 @@ func (ev *ev) meterLabel(val, maxV float64, unit string) string {
 		if ua == ub {
 			return strings.TrimSpace(a + " / " + b + " " + ub)
 		}
-		return a + " " + ua + " / " + b + " " + ub
+		return strings.TrimSpace(a+" "+ua) + " / " + b + " " + ub
 	}
 	return ev.textOf(val) + " / " + ev.textOf(maxV)
 }

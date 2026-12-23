@@ -1,0 +1,76 @@
+# Row 34 of docs/PLUGIN_UI.md, section 12: a Karpenter NodePool with its NodeClaims.
+schema: ui/1.0
+slot: detailTab
+id: nodepool
+label: Capacity
+gvr: karpenter.sh.v1.nodepools
+views:
+  claims:
+    gvr: karpenter.sh.v1.nodeclaims
+    labelSelector: "{'karpenter.sh/nodepool': metadata.name}"
+    facets: {ready: "conditionStatus(self, 'Ready')", drifted: "conditionStatus(self, 'Drifted')"}
+let:
+  limits: "spec.?limits.orValue({})"
+  used: "status.?resources.orValue({})"
+  disruption: "spec.?disruption.orValue({})"
+blocks:
+  - when: "conditionStatus(self, 'Ready') == 'False'"
+    callout: {tone: error, title: This pool cannot start nodes, body: "${condition(self, 'Ready').?message.orValue('')}"}
+  - stats:
+      items:
+        - {label: Nodes, value: {number: views.claims.count}, sub: "${views.claims.facets.ready[?'True'].orValue(0)} ready"}
+        - {label: Drifted, value: {number: "views.claims.facets.drifted[?'True'].orValue(0)"}, tone: "views.claims.facets.drifted[?'True'].orValue(0) > 0 ? 'warn' : 'neutral'"}
+        - {label: Weight, value: {number: "spec.?weight.orValue(0)"}}
+  - section:
+      title: Limits
+      blocks:
+        - when: size(let.limits) == 0
+          text: "This pool has no limits: it grows as long as pods wait for a node."
+          tone: warn
+        - when: size(let.limits) > 0
+          table:
+            rows: "let.limits.transformList(k, v, {'name': k, 'limit': v, 'used': let.used[?k].orValue('0')})"
+            columns:
+              - {label: Resource, value: {text: row.name, mono: true, maxLines: 0}}
+              - {label: Used, value: {quantity: row.used}}
+              - {label: Limit, value: {quantity: row.limit}}
+              - label: Share
+                value:
+                  meter: {value: row.used, max: row.limit}
+                  label: "${percent(row.used, row.limit)}%"
+  - section:
+      title: Disruption
+      blocks:
+        - fields:
+            layout: inline
+            items:
+              - {label: Consolidates, value: {text: "let.disruption.?consolidationPolicy.orValue('WhenEmptyOrUnderutilized')", maxLines: 0}}
+              - {label: After, value: "let.disruption.?consolidateAfter.orValue('0s')"}
+              - {label: Nodes live for, value: "spec.template.spec.?expireAfter.orValue('720h')"}
+        - table:
+            title: Budgets
+            rows: "let.disruption.?budgets.orValue([{'nodes': '10%'}])"
+            columns:
+              - {label: At most, value: row.nodes}
+              - {label: Reasons, value: {chips: "row.?reasons.orValue(['any'])"}}
+              - {label: From, value: {text: "row.?schedule.orValue('')", mono: true, empty: always}}
+              - {label: For, value: {duration: "row.?duration.orValue('')"}}
+  - table:
+      title: Requirements
+      rows: "spec.template.spec.?requirements.orValue([])"
+      columns:
+        - {label: Key, value: {text: row.key, mono: true, maxLines: 0}}
+        - {label: Operator, value: row.operator}
+        - {label: Values, value: {chips: "row.?values.orValue([])"}}
+  - table:
+      title: "Nodes (${total})"
+      view: claims
+      empty: This pool has no nodes now
+      columns:
+        - {label: Name, value: metadata.name}
+        - {label: Node, value: {ref: "ref('core.v1.nodes', '', self.?status.?nodeName.orValue(''))"}, sortBy: "self.?status.?nodeName.orValue('')"}
+        - {label: Type, value: "metadata.?labels['node.kubernetes.io/instance-type'].orValue('')"}
+        - {label: Zone, value: "metadata.?labels['topology.kubernetes.io/zone'].orValue('')"}
+        - {label: Ready, value: {badge: "conditionStatus(self, 'Ready')"}}
+        - {label: Age, value: {time: metadata.creationTimestamp}}
+  - conditions: null

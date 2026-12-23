@@ -1,0 +1,140 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "virtualservice",
+  "label": "Routes",
+  "blocks": [
+    {
+      "t": "repeat",
+      "k": "0",
+      "total": 1,
+      "items": [
+        {
+          "k": "0",
+          "blocks": [
+            {
+              "t": "callout",
+              "k": "0[0].0",
+              "title": "IST0101 ReferencedResourceNotFound",
+              "tone": "error",
+              "actions": [
+                {
+                  "t": "action",
+                  "k": "0[0].0:what-this-means",
+                  "id": "what-this-means",
+                  "label": "What this means",
+                  "kind": "external",
+                  "intent": "default",
+                  "mutates": false,
+                  "url": "https://istio.io/latest/docs/reference/config/analysis/ist0101/",
+                  "safe": true
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": "fields",
+      "k": "1",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "Hosts",
+          "value": {
+            "t": "chips",
+            "items": [
+              {
+                "text": "reviews.shop.svc.cluster.local"
+              },
+              {
+                "text": "reviews.example.com"
+              }
+            ]
+          }
+        },
+        {
+          "label": "Gateways",
+          "value": {
+            "t": "chips",
+            "items": [
+              {
+                "text": "every sidecar (mesh)"
+              },
+              {
+                "text": "istio-ingress/public",
+                "ref": {
+                  "gvr": "networking.istio.io.v1.gateways",
+                  "namespace": "istio-ingress",
+                  "name": "public",
+                  "text": "public",
+                  "served": true
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "2",
+      "title": "HTTP",
+      "blocks": [
+        {
+          "t": "repeat",
+          "k": "2.0",
+          "total": 1,
+          "items": [
+            {
+              "k": "0",
+              "blocks": [
+                {
+                  "t": "card",
+                  "k": "2.0[0].0",
+                  "title": "Route 1",
+                  "blocks": [
+                    {
+                      "t": "fields",
+                      "k": "2.0[0].0.0",
+                      "layout": "grid",
+                      "items": [
+                        {
+                          "label": "Matches",
+                          "value": {
+                            "t": "chips",
+                            "items": [
+                              {
+                                "text": "/old"
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "t": "fields",
+                      "k": "2.0[0].0.2",
+                      "layout": "grid",
+                      "items": [
+                        {
+                          "label": "Redirects to",
+                          "value": {
+                            "t": "text",
+                            "text": "www.example.com/",
+                            "copy": "www.example.com/"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

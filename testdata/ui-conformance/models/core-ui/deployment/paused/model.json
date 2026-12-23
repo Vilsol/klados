@@ -1,0 +1,387 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "deployment",
+  "label": "Deployment",
+  "blocks": [
+    {
+      "t": "callout",
+      "k": "0",
+      "title": "Rollouts are paused",
+      "body": "Changes of the pod template wait until you resume.",
+      "tone": "warn"
+    },
+    {
+      "t": "stats",
+      "k": "1",
+      "items": [
+        {
+          "label": "Ready",
+          "value": {
+            "t": "number",
+            "text": "3",
+            "value": 3
+          },
+          "sub": "of 4",
+          "tone": "error"
+        },
+        {
+          "label": "Up to date",
+          "value": {
+            "t": "number",
+            "text": "2",
+            "value": 2
+          }
+        },
+        {
+          "label": "Available",
+          "value": {
+            "t": "number",
+            "text": "3",
+            "value": 3
+          }
+        },
+        {
+          "label": "Revision",
+          "value": {
+            "t": "number",
+            "text": "7",
+            "value": 7
+          }
+        }
+      ]
+    },
+    {
+      "t": "fields",
+      "k": "2",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "Selector",
+          "value": {
+            "t": "labels",
+            "items": [
+              {
+                "key": "app",
+                "value": "web"
+              },
+              {
+                "key": "tier",
+                "value": "frontend"
+              }
+            ],
+            "filterLink": false
+          }
+        },
+        {
+          "label": "Strategy",
+          "value": {
+            "t": "text",
+            "text": "RollingUpdate",
+            "copy": "RollingUpdate"
+          }
+        },
+        {
+          "label": "Max unavailable",
+          "value": {
+            "t": "text",
+            "text": "0",
+            "copy": "0"
+          }
+        },
+        {
+          "label": "Max surge",
+          "value": {
+            "t": "text",
+            "text": "25%",
+            "copy": "25%"
+          }
+        },
+        {
+          "label": "Images",
+          "value": {
+            "t": "chips",
+            "items": [
+              {
+                "text": "registry.example.com/shop/web:4.3.0"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "t": "actions",
+      "k": "3",
+      "align": "start",
+      "actions": [
+        {
+          "t": "action",
+          "k": "3:scale",
+          "id": "scale",
+          "label": "Scale",
+          "kind": "dialog",
+          "intent": "default",
+          "icon": "gauge",
+          "mutates": false,
+          "dialog": "scale"
+        },
+        {
+          "t": "action",
+          "k": "3:restart",
+          "id": "restart",
+          "label": "Restart",
+          "kind": "patch",
+          "intent": "default",
+          "icon": "refresh-cw",
+          "mutates": true,
+          "disabled": true,
+          "disabledReason": "Rollouts are paused",
+          "confirm": {
+            "title": "Replace the pods of web, a few at a time?"
+          },
+          "target": {
+            "gvr": "apps.v1.deployments",
+            "kind": "Deployment",
+            "namespace": "shop",
+            "name": "web"
+          }
+        },
+        {
+          "t": "action",
+          "k": "3:resume",
+          "id": "resume",
+          "label": "Resume",
+          "kind": "patch",
+          "intent": "primary",
+          "mutates": true,
+          "target": {
+            "gvr": "apps.v1.deployments",
+            "kind": "Deployment",
+            "namespace": "shop",
+            "name": "web"
+          }
+        },
+        {
+          "t": "action",
+          "k": "3:rollback",
+          "id": "rollback",
+          "label": "Roll back",
+          "kind": "patch",
+          "intent": "danger",
+          "mutates": true,
+          "confirm": {
+            "title": "Roll web back to revision 5?",
+            "body": "Its pods will run registry.example.com/shop/web:4.2.0.",
+            "preview": true
+          },
+          "target": {
+            "gvr": "apps.v1.deployments",
+            "kind": "Deployment",
+            "namespace": "shop",
+            "name": "web"
+          }
+        }
+      ]
+    },
+    {
+      "t": "table",
+      "k": "4",
+      "source": "rows",
+      "title": "Revisions",
+      "total": 2,
+      "columns": [
+        {
+          "id": "revision",
+          "label": "Revision",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "replicaset",
+          "label": "ReplicaSet",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "images",
+          "label": "Images",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "pods",
+          "label": "Pods",
+          "align": "end",
+          "width": "auto"
+        },
+        {
+          "id": "age",
+          "label": "Age",
+          "align": "end",
+          "width": "auto"
+        }
+      ],
+      "rows": [
+        {
+          "k": "5e000000-0000-4000-8000-000000000003",
+          "cells": [
+            {
+              "t": "number",
+              "text": "7",
+              "value": 7,
+              "sort": 7
+            },
+            {
+              "t": "ref",
+              "text": "web-7d4b9c6f5d",
+              "ref": {
+                "gvr": "apps.v1.replicasets",
+                "namespace": "shop",
+                "name": "web-7d4b9c6f5d",
+                "text": "web-7d4b9c6f5d",
+                "served": true
+              },
+              "sort": "web-7d4b9c6f5d"
+            },
+            {
+              "t": "text",
+              "text": "registry.example.com/shop/web:4.3.0",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "registry.example.com/shop/web:4.3.0"
+            },
+            {
+              "t": "number",
+              "text": "2",
+              "value": 2,
+              "sort": 2
+            },
+            {
+              "t": "time",
+              "at": "2026-12-20T11:40:00Z",
+              "format": "relative",
+              "sort": "2026-12-20T11:40:00Z"
+            }
+          ]
+        },
+        {
+          "k": "5e000000-0000-4000-8000-000000000002",
+          "cells": [
+            {
+              "t": "number",
+              "text": "5",
+              "value": 5,
+              "sort": 5
+            },
+            {
+              "t": "ref",
+              "text": "web-5c8d6b7f49",
+              "ref": {
+                "gvr": "apps.v1.replicasets",
+                "namespace": "shop",
+                "name": "web-5c8d6b7f49",
+                "text": "web-5c8d6b7f49",
+                "served": true
+              },
+              "sort": "web-5c8d6b7f49"
+            },
+            {
+              "t": "text",
+              "text": "registry.example.com/shop/web:4.2.0",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "registry.example.com/shop/web:4.2.0"
+            },
+            {
+              "t": "number",
+              "text": "3",
+              "value": 3,
+              "sort": 3
+            },
+            {
+              "t": "time",
+              "at": "2026-12-12T09:00:00Z",
+              "format": "relative",
+              "sort": "2026-12-12T09:00:00Z"
+            }
+          ]
+        }
+      ],
+      "defaultSort": {
+        "column": "revision",
+        "desc": true
+      },
+      "search": false,
+      "select": "none",
+      "empty": "No ReplicaSet belongs to this Deployment"
+    },
+    {
+      "t": "tabs",
+      "k": "5",
+      "tabs": [
+        {
+          "id": "conditions",
+          "label": "Conditions",
+          "blocks": [
+            {
+              "t": "conditions",
+              "k": "5/conditions.0",
+              "columns": [
+                "type",
+                "status",
+                "reason",
+                "message",
+                "lastTransitionTime"
+              ],
+              "rows": [
+                {
+                  "type": "Available",
+                  "status": "True",
+                  "reason": "MinimumReplicasAvailable",
+                  "message": "Deployment has minimum availability.",
+                  "lastTransitionTime": "2026-12-19T09:00:00Z",
+                  "lastUpdateTime": "2026-12-19T09:00:00Z",
+                  "tone": "ok"
+                },
+                {
+                  "type": "Progressing",
+                  "status": "True",
+                  "reason": "ReplicaSetUpdated",
+                  "message": "ReplicaSet \"web-7d4b9c6f5d\" is progressing.",
+                  "lastTransitionTime": "2026-12-19T09:00:00Z",
+                  "lastUpdateTime": "2026-12-19T09:00:00Z",
+                  "tone": "info"
+                },
+                {
+                  "type": "ReplicaFailure",
+                  "status": "True",
+                  "reason": "FailedCreate",
+                  "message": "pods \"web-7d4b9c6f5d-\" is forbidden: exceeded quota: compute, requested: limits.memory=2Gi, used: limits.memory=7Gi, limited: limits.memory=8Gi",
+                  "lastTransitionTime": "2026-12-19T09:00:00Z",
+                  "lastUpdateTime": "2026-12-19T09:00:00Z",
+                  "tone": "error"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "logs",
+          "label": "Logs",
+          "state": "pending"
+        },
+        {
+          "id": "events",
+          "label": "Events",
+          "state": "pending"
+        },
+        {
+          "id": "usage",
+          "label": "Usage",
+          "state": "pending"
+        }
+      ]
+    }
+  ]
+}

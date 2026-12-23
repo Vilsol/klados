@@ -1,0 +1,17 @@
+apiVersion: velero.io/v1
+kind: Restore
+metadata: {name: nightly-20261220-restore, namespace: velero, uid: be000000-0000-4000-8000-000000000002}
+spec: {backupName: nightly-20261220}
+status: {phase: PartiallyFailed, startTimestamp: "2026-12-20T09:00:00Z", errors: 2, warnings: 5}
+---
+apiVersion: velero.io/v1
+kind: Restore
+metadata: {name: other, namespace: velero, uid: be000000-0000-4000-8000-000000000003}
+spec: {backupName: nightly-20261219}
+status: {phase: Completed, startTimestamp: "2026-12-19T09:00:00Z"}
+---
+apiVersion: velero.io/v1
+kind: DownloadRequest
+metadata: {name: nightly-20261220-log, namespace: velero, uid: be000000-0000-4000-8000-000000000004}
+spec: {target: {kind: BackupLog, name: nightly-20261220}}
+status: {phase: Processed, downloadURL: "https://backups.example.com/nightly-20261220-logs.gz?signature=x", expiration: "2026-12-20T12:10:00Z"}

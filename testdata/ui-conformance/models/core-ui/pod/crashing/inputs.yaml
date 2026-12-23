@@ -1,0 +1,8 @@
+object: klados/pod.json
+patch:
+  metadata: {ownerReferences: null}
+  status:
+    conditions: [{type: Ready, status: "False", reason: ContainersNotReady, message: "containers with unready status: [app]", lastTransitionTime: "2026-12-20T11:50:00Z"}]
+    containerStatuses:
+      - {name: app, ready: false, restartCount: 12, state: {waiting: {reason: CrashLoopBackOff, message: "back-off 5m0s restarting failed container=app pod=web-7d9f6c-x2x9k"}}, lastState: {terminated: {exitCode: 1, reason: Error, finishedAt: "2026-12-20T11:58:00Z"}}}
+      - {name: metrics, ready: true, restartCount: 0, state: {running: {startedAt: "2026-12-19T12:00:30Z"}}}

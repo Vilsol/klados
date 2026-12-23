@@ -439,24 +439,40 @@ func (at Place) branch(cfg gui.ContainerCfg, b *panelview.Branch, open, stop boo
 		beside = min(at.natural(value), room/2)
 	}
 	name, ink := panelview.Head(b.Label, maxTitle), Ink{}
+	long := at.width(name, at.style(ink)) + 1
 	label := at.In(max(room-beside-8, 1))
-	if at.refLeads(b.Ref) {
-		ink.Color = c.Link
-		parts = append(parts, Press{ID: id + ":open", Role: gui.AccessRoleLink, Says: panelview.Clean(name), More: panelview.Plain(panelview.Or(b.Ref.Kind, "")), Do: func(w *gui.Window) { at.Handlers().Open(w, b.Ref) }}.
-			View(at, label.Silent(name, ink, false)))
-	} else {
-		parts = append(parts, label.Silent(name, ink, false))
+	under := value != nil && long > label.Width
+	if under { // a label is told from the others by its end, too
+		label, beside = at.In(room), min(at.natural(value), room-1)
 	}
-	if value != nil {
+	opens := at.refLeads(b.Ref)
+	if opens {
+		ink.Color = c.Link
+	}
+	text := label.sized(min(label.Width, long), label.Silent(name, ink, long > label.Width))
+	if opens {
+		parts = append(parts, Press{ID: id + ":open", Role: gui.AccessRoleLink, Says: panelview.Clean(name), More: panelview.Plain(panelview.Or(b.Ref.Kind, "")), Do: func(w *gui.Window) { at.Handlers().Open(w, b.Ref) }}.
+			View(at, text))
+	} else {
+		parts = append(parts, text)
+	}
+	var below []gui.View
+	if under {
+		below = append(below, at.In(beside+1).Value(id+":v", value, name))
+	} else if value != nil {
 		parts = append(parts, at.In(beside+1).Value(id+":v", value, name))
 	}
-	line := parts
 	if detail := panelview.Or(b.Detail, ""); detail != "" {
 		text := at.In(room - 4)
-		line = []gui.View{gui.Column(bare(gui.ContainerCfg{Sizing: gui.FillFit, Spacing: gui.SpacingPx(0), Content: []gui.View{
-			gui.Row(bare(gui.ContainerCfg{Spacing: gui.SpacingPx(6), VAlign: gui.VAlignMiddle, Content: parts})),
-			gui.Row(bare(gui.ContainerCfg{Padding: gui.NewPadding(0, 0, 0, 20), Content: []gui.View{text.sized(text.Width, text.Text(detail, Ink{Size: small, Color: c.Muted}))}})),
-		}}))}
+		below = append(below, text.sized(text.Width, text.Text(detail, Ink{Size: small, Color: c.Muted})))
+	}
+	line := parts
+	if len(below) > 0 {
+		line = []gui.View{gui.Row(bare(gui.ContainerCfg{Spacing: gui.SpacingPx(6), VAlign: gui.VAlignMiddle, Content: parts}))}
+		for _, view := range below {
+			line = append(line, gui.Row(bare(gui.ContainerCfg{Padding: gui.NewPadding(0, 0, 0, 20), Content: []gui.View{view}})))
+		}
+		line = []gui.View{gui.Column(bare(gui.ContainerCfg{Sizing: gui.FillFit, Spacing: gui.SpacingPx(0), Content: line}))}
 	}
 	cfg.Focusable, cfg.FocusSkip, cfg.AmendLayout = true, !stop, at.inline(id)
 	cfg.Sizing, cfg.MinHeight, cfg.Radius, cfg.Spacing, cfg.VAlign = gui.FillFit, 26, gui.RadiusPx(4), gui.SpacingPx(6), gui.VAlignMiddle

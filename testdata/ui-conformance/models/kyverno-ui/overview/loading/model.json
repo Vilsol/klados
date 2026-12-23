@@ -1,0 +1,185 @@
+{
+  "model": "model/1.0",
+  "slot": "page",
+  "template": "overview",
+  "label": "Policy reports",
+  "blocks": [
+    {
+      "t": "stats",
+      "k": "0",
+      "items": [
+        {
+          "label": "Failures",
+          "value": {
+            "t": "number",
+            "state": "pending"
+          }
+        },
+        {
+          "label": "Warnings",
+          "value": {
+            "t": "number",
+            "state": "pending"
+          }
+        },
+        {
+          "label": "Passes",
+          "value": {
+            "t": "number",
+            "state": "pending"
+          }
+        },
+        {
+          "label": "Failures of cluster-wide objects",
+          "value": {
+            "t": "number",
+            "state": "pending"
+          }
+        }
+      ]
+    },
+    {
+      "t": "table",
+      "k": "1",
+      "state": "pending"
+    },
+    {
+      "t": "table",
+      "k": "2",
+      "source": "view",
+      "columns": [
+        {
+          "id": "kind",
+          "label": "Kind",
+          "align": "start",
+          "width": "auto",
+          "sortable": true,
+          "cell": {
+            "t": "text",
+            "main": "text",
+            "parts": {
+              "text": "cel:self.?scope.?kind.orValue('')"
+            },
+            "options": {
+              "empty": "—",
+              "maxLines": 1
+            }
+          },
+          "sort": "cel:self.?scope.?kind.orValue('')"
+        },
+        {
+          "id": "name",
+          "label": "Name",
+          "align": "start",
+          "width": "auto",
+          "sortable": true,
+          "cell": {
+            "t": "text",
+            "main": "text",
+            "parts": {
+              "text": "cel:self.?scope.?name.orValue(metadata.name)"
+            },
+            "options": {
+              "empty": "—",
+              "maxLines": 1
+            }
+          },
+          "sort": "cel:self.?scope.?name.orValue(metadata.name)"
+        },
+        {
+          "id": "namespace",
+          "label": "Namespace",
+          "align": "start",
+          "width": "auto",
+          "sortable": true,
+          "cell": {
+            "t": "text",
+            "main": "text",
+            "parts": {
+              "text": "cel:metadata.namespace"
+            },
+            "options": {
+              "empty": "—",
+              "maxLines": 1
+            }
+          },
+          "sort": "cel:metadata.namespace"
+        },
+        {
+          "id": "fail",
+          "label": "Fail",
+          "align": "end",
+          "width": "auto",
+          "sortable": true,
+          "cell": {
+            "t": "number",
+            "main": "number",
+            "parts": {
+              "number": "cel:self.summary.fail"
+            },
+            "options": {
+              "tone": "error",
+              "empty": "—"
+            }
+          },
+          "sort": "cel:self.summary.fail"
+        },
+        {
+          "id": "warn",
+          "label": "Warn",
+          "align": "end",
+          "width": "auto",
+          "sortable": true,
+          "cell": {
+            "t": "number",
+            "main": "number",
+            "parts": {
+              "number": "cel:self.summary.?warn.orValue(0)"
+            },
+            "options": {
+              "empty": "—"
+            }
+          },
+          "sort": "cel:self.summary.?warn.orValue(0)"
+        }
+      ],
+      "view": {
+        "query": {
+          "columnIds": [
+            "cel:self.?scope.?kind.orValue('')",
+            "cel:self.?scope.?name.orValue(metadata.name)",
+            "cel:metadata.namespace",
+            "cel:self.summary.fail",
+            "cel:self.summary.?warn.orValue(0)"
+          ],
+          "context": "k0a1b2c3d4e",
+          "filter": {
+            "cel": "self.?summary.?fail.orValue(0) \u003e 0"
+          },
+          "gvr": "wgpolicyk8s.io.v1alpha2.policyreports"
+        },
+        "columnIds": [
+          "cel:self.?scope.?kind.orValue('')",
+          "cel:self.?scope.?name.orValue(metadata.name)",
+          "cel:metadata.namespace",
+          "cel:self.summary.fail",
+          "cel:self.summary.?warn.orValue(0)"
+        ]
+      },
+      "defaultSort": {
+        "column": "kind"
+      },
+      "search": true,
+      "select": "none",
+      "empty": "Nothing fails",
+      "onRowClick": {
+        "t": "action",
+        "k": "2:onRowClick",
+        "id": "open",
+        "label": "Open",
+        "kind": "open",
+        "mutates": false
+      }
+    }
+  ]
+}

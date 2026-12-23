@@ -836,7 +836,20 @@ func (g *grid) named() (widest float32) {
 			widest = max(widest, g.at.width(title(&g.r.Table.Columns[i].Label), g.at.style(Ink{}))+1)
 		}
 	}
-	return min(widest, 112, g.room/3)
+	return min(widest, 112, g.room*2/5)
+}
+
+// whole is a value of a line below the row, where a text has room for all its lines.
+func whole(v *panelview.Value) *panelview.Value {
+	d, ok := v.V.(*model.ValueText)
+	if !ok || panelview.Or(d.MaxLines, 1) != 1 {
+		return v
+	}
+	text, lines := *d, 0
+	text.MaxLines = &lines
+	out := *v
+	out.V = &text
+	return &out
 }
 
 // row is the i-th on the screen, with what is open under it.
@@ -888,9 +901,12 @@ func (g *grid) row(i int, stop bool, inside Place) gui.View {
 			if below {
 				label := in.In(g.named())
 				content = append(content, label.sized(label.Width, label.Silent(name, Ink{Color: c.Muted}, true)))
-				in = in.In(in.Width - label.Width - cellPad)
+				in = in.In(in.Width - label.Width - cellPad - 4) // clear of the scroll bar
 			}
 			if v := r.Cell(row, g.index[n]); v != nil {
+				if below {
+					v = whole(v)
+				}
 				says = panelview.Head(panelview.Clean(in.words(v)), maxTitle)
 				content = append(content, in.Value(cell+":v", v, name))
 			}

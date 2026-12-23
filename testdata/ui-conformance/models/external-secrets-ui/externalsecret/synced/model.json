@@ -1,0 +1,215 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "externalsecret",
+  "label": "Sync",
+  "blocks": [
+    {
+      "t": "fields",
+      "k": "1",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "State",
+          "value": {
+            "t": "badge",
+            "text": "SecretSynced",
+            "tone": "ok",
+            "copy": "SecretSynced"
+          }
+        },
+        {
+          "label": "Last sync",
+          "value": {
+            "t": "time",
+            "at": "2026-12-20T11:20:00Z",
+            "format": "relative",
+            "copy": "2026-12-20T11:20:00Z"
+          }
+        },
+        {
+          "label": "Next sync",
+          "value": {
+            "t": "time",
+            "at": "2026-12-20T12:20:00Z",
+            "format": "relative",
+            "copy": "2026-12-20T12:20:00Z"
+          }
+        },
+        {
+          "label": "Every",
+          "value": {
+            "t": "duration",
+            "text": "1h",
+            "seconds": 3600,
+            "copy": "1h"
+          }
+        },
+        {
+          "label": "Secret",
+          "value": {
+            "t": "ref",
+            "text": "database-credentials",
+            "ref": {
+              "gvr": "core.v1.secrets",
+              "namespace": "shop",
+              "name": "database-credentials",
+              "text": "database-credentials",
+              "served": true
+            },
+            "copy": "database-credentials"
+          }
+        },
+        {
+          "label": "Store",
+          "value": {
+            "t": "ref",
+            "text": "vault",
+            "ref": {
+              "gvr": "external-secrets.io.v1.clustersecretstores",
+              "group": "external-secrets.io",
+              "kind": "ClusterSecretStore",
+              "name": "vault",
+              "text": "vault",
+              "served": true
+            },
+            "showKind": true,
+            "copy": "vault"
+          }
+        },
+        {
+          "label": "When this is deleted",
+          "value": {
+            "t": "text",
+            "text": "The Secret goes, too",
+            "copy": "The Secret goes, too"
+          }
+        }
+      ]
+    },
+    {
+      "t": "table",
+      "k": "2",
+      "source": "rows",
+      "title": "Keys",
+      "total": 2,
+      "columns": [
+        {
+          "id": "key",
+          "label": "Key",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "from",
+          "label": "From",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "version",
+          "label": "Version",
+          "align": "start",
+          "width": "auto"
+        }
+      ],
+      "rows": [
+        {
+          "k": "0",
+          "cells": [
+            {
+              "t": "text",
+              "text": "username",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "username"
+            },
+            {
+              "t": "text",
+              "text": "shop/database · username",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "shop/database · username"
+            },
+            {
+              "t": "text",
+              "state": "empty",
+              "empty": "latest"
+            }
+          ]
+        },
+        {
+          "k": "1",
+          "cells": [
+            {
+              "t": "text",
+              "text": "password",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "password"
+            },
+            {
+              "t": "text",
+              "text": "shop/database · password",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "shop/database · password"
+            },
+            {
+              "t": "text",
+              "text": "3",
+              "sort": "3"
+            }
+          ]
+        }
+      ],
+      "search": false,
+      "select": "none",
+      "empty": "Every key of the store that dataFrom finds"
+    },
+    {
+      "t": "conditions",
+      "k": "3",
+      "columns": [
+        "type",
+        "status",
+        "reason",
+        "message",
+        "lastTransitionTime"
+      ],
+      "rows": [
+        {
+          "type": "Ready",
+          "status": "True",
+          "reason": "SecretSynced",
+          "message": "secret synced",
+          "lastTransitionTime": "2026-11-01T00:00:10Z",
+          "tone": "ok"
+        }
+      ]
+    },
+    {
+      "t": "actions",
+      "k": "4",
+      "align": "start",
+      "actions": [
+        {
+          "t": "action",
+          "k": "4:sync",
+          "id": "sync",
+          "label": "Sync now",
+          "kind": "patch",
+          "intent": "primary",
+          "icon": "refresh-cw",
+          "mutates": true,
+          "target": {
+            "gvr": "external-secrets.io.v1.externalsecrets",
+            "kind": "ExternalSecret",
+            "namespace": "shop",
+            "name": "database"
+          }
+        }
+      ]
+    }
+  ]
+}

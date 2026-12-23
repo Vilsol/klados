@@ -1,0 +1,61 @@
+[
+  {"role":"note","name":"Velero refuses this backup","children":[
+    {"role":"img","name":"Error"},
+    "Velero refuses this backup",
+    "an existing backup storage location was not specified at backup creation time and the default default was not found."
+  ]},
+  {"role":"list","children":[
+    {"role":"listitem","current":true,"children":[
+      {"role":"img","name":"Failed"},
+      "Validate"
+    ]},
+    {"role":"listitem","children":[
+      {"role":"img","name":"Not started"},
+      "Back up"
+    ]},
+    {"role":"listitem","children":[
+      {"role":"img","name":"Not started"},
+      "Wait for plugins"
+    ]},
+    {"role":"listitem","children":[
+      {"role":"img","name":"Not started"},
+      "Finalize"
+    ]}
+  ]},
+  {"role":"field","name":"Phase","children":[
+    "FailedValidation",
+    {"role":"button","name":"Copy FailedValidation"}
+  ]},
+  {"role":"field","name":"Errors","children":[
+    "0",
+    {"role":"button","name":"Copy 0"}
+  ]},
+  {"role":"field","name":"Warnings","children":[
+    "0",
+    {"role":"button","name":"Copy 0"}
+  ]},
+  {"role":"field","name":"Started","children":[
+    "not yet"
+  ]},
+  {"role":"field","name":"Expires","children":[
+    "—"
+  ]},
+  {"role":"field","name":"Namespaces","children":[
+    {"role":"list","children":[
+      {"role":"listitem","children":[
+        "shop"
+      ]},
+      {"role":"listitem","children":[
+        "billing"
+      ]}
+    ]}
+  ]},
+  {"role":"field","name":"Location","children":[
+    {"role":"link","name":"default"},
+    {"role":"button","name":"Copy default"}
+  ]},
+  {"role":"button","name":"Restore","description":"Only a backup that ended can be restored","disabled":true},
+  {"role":"button","name":"Get the log","description":"The log is there when the backup ended","disabled":true},
+  "Restores",
+  "Nobody restored it"
+]

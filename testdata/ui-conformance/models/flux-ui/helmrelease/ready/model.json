@@ -1,0 +1,344 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "helmrelease",
+  "label": "Flux",
+  "blocks": [
+    {
+      "t": "fields",
+      "k": "0",
+      "layout": "inline",
+      "items": [
+        {
+          "label": "State",
+          "value": {
+            "t": "badge",
+            "text": "Ready",
+            "tone": "ok",
+            "copy": "Ready"
+          }
+        },
+        {
+          "label": "Chart",
+          "value": {
+            "t": "text",
+            "text": "web",
+            "copy": "web"
+          }
+        },
+        {
+          "label": "Version",
+          "value": {
+            "t": "text",
+            "text": "1.5.1",
+            "mono": true,
+            "copy": "1.5.1"
+          }
+        },
+        {
+          "label": "Interval",
+          "value": {
+            "t": "duration",
+            "text": "10m",
+            "seconds": 600,
+            "copy": "10m"
+          }
+        }
+      ]
+    },
+    {
+      "t": "fields",
+      "k": "2",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "Source",
+          "value": {
+            "t": "ref",
+            "text": "example",
+            "ref": {
+              "gvr": "source.toolkit.fluxcd.io.v1.helmrepositories",
+              "group": "source.toolkit.fluxcd.io",
+              "kind": "HelmRepository",
+              "namespace": "shop",
+              "name": "example",
+              "text": "example",
+              "served": true
+            },
+            "showKind": true,
+            "copy": "example"
+          }
+        },
+        {
+          "label": "Release",
+          "value": {
+            "t": "text",
+            "text": "shop/web",
+            "copy": "shop/web"
+          }
+        },
+        {
+          "label": "Last attempt",
+          "value": {
+            "t": "text",
+            "text": "1.5.1",
+            "mono": true,
+            "copy": "1.5.1"
+          }
+        },
+        {
+          "label": "Failures",
+          "value": {
+            "t": "number",
+            "text": "0",
+            "value": 0,
+            "tone": "neutral",
+            "copy": "0"
+          }
+        }
+      ]
+    },
+    {
+      "t": "actions",
+      "k": "3",
+      "align": "start",
+      "actions": [
+        {
+          "t": "action",
+          "k": "3:reconcile",
+          "id": "reconcile",
+          "label": "Reconcile",
+          "kind": "patch",
+          "intent": "primary",
+          "icon": "refresh-cw",
+          "mutates": true,
+          "target": {
+            "gvr": "helm.toolkit.fluxcd.io.v2.helmreleases",
+            "kind": "HelmRelease",
+            "namespace": "shop",
+            "name": "web"
+          }
+        },
+        {
+          "t": "action",
+          "k": "3:suspend",
+          "id": "suspend",
+          "label": "Suspend",
+          "kind": "patch",
+          "intent": "default",
+          "mutates": true,
+          "undo": true,
+          "target": {
+            "gvr": "helm.toolkit.fluxcd.io.v2.helmreleases",
+            "kind": "HelmRelease",
+            "namespace": "shop",
+            "name": "web"
+          }
+        },
+        {
+          "t": "action",
+          "k": "3:force",
+          "id": "force",
+          "label": "Force an upgrade",
+          "kind": "patch",
+          "intent": "default",
+          "mutates": true,
+          "confirm": {
+            "title": "Upgrade web even if nothing changed?",
+            "preview": true
+          },
+          "target": {
+            "gvr": "helm.toolkit.fluxcd.io.v2.helmreleases",
+            "kind": "HelmRelease",
+            "namespace": "shop",
+            "name": "web"
+          }
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "4",
+      "title": "History",
+      "blocks": [
+        {
+          "t": "timeline",
+          "k": "4.1",
+          "items": [
+            {
+              "k": "0",
+              "time": "2026-12-19T08:15:00Z",
+              "title": "Revision 3: web 1.5.1",
+              "body": "deployed, app 4.2",
+              "tone": "ok"
+            },
+            {
+              "k": "1",
+              "time": "2026-12-12T14:30:00Z",
+              "title": "Revision 2: web 1.5.0",
+              "body": "superseded, app 4.1",
+              "tone": "neutral"
+            }
+          ],
+          "order": "desc"
+        }
+      ]
+    },
+    {
+      "t": "table",
+      "k": "5",
+      "source": "paged",
+      "title": "Inventory (3)",
+      "total": 3,
+      "columns": [
+        {
+          "id": "kind",
+          "label": "Kind",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "name",
+          "label": "Name",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "namespace",
+          "label": "Namespace",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        }
+      ],
+      "rows": [
+        {
+          "k": "shop_web__Service",
+          "cells": [
+            {
+              "t": "text",
+              "text": "Service",
+              "sort": "Service"
+            },
+            {
+              "t": "ref",
+              "text": "web",
+              "ref": {
+                "gvr": "core.v1.services",
+                "kind": "Service",
+                "namespace": "shop",
+                "name": "web",
+                "text": "web",
+                "served": true
+              },
+              "sort": "web"
+            },
+            {
+              "t": "text",
+              "text": "shop",
+              "sort": "shop"
+            }
+          ]
+        },
+        {
+          "k": "shop_web_apps_Deployment",
+          "cells": [
+            {
+              "t": "text",
+              "text": "Deployment",
+              "sort": "Deployment"
+            },
+            {
+              "t": "ref",
+              "text": "web",
+              "ref": {
+                "gvr": "apps.v1.deployments",
+                "group": "apps",
+                "kind": "Deployment",
+                "namespace": "shop",
+                "name": "web",
+                "text": "web",
+                "served": true
+              },
+              "sort": "web"
+            },
+            {
+              "t": "text",
+              "text": "shop",
+              "sort": "shop"
+            }
+          ]
+        },
+        {
+          "k": "_web-reader_rbac.authorization.k8s.io_ClusterRole",
+          "cells": [
+            {
+              "t": "text",
+              "text": "ClusterRole",
+              "sort": "ClusterRole"
+            },
+            {
+              "t": "ref",
+              "text": "web-reader",
+              "ref": {
+                "gvr": "rbac.authorization.k8s.io.v1.clusterroles",
+                "group": "rbac.authorization.k8s.io",
+                "kind": "ClusterRole",
+                "name": "web-reader",
+                "text": "web-reader",
+                "served": true
+              },
+              "sort": "web-reader"
+            },
+            {
+              "t": "text",
+              "state": "empty",
+              "empty": "—"
+            }
+          ]
+        }
+      ],
+      "window": {
+        "offset": 0,
+        "count": 3,
+        "found": 3
+      },
+      "search": false,
+      "select": "none",
+      "empty": "Nothing to show"
+    },
+    {
+      "t": "conditions",
+      "k": "6",
+      "columns": [
+        "type",
+        "status",
+        "reason",
+        "message",
+        "lastTransitionTime"
+      ],
+      "rows": [
+        {
+          "type": "Ready",
+          "status": "True",
+          "reason": "UpgradeSucceeded",
+          "message": "Helm upgrade succeeded for release shop/web.v3 with chart web@1.5.1",
+          "lastTransitionTime": "2026-12-19T08:15:00Z",
+          "observedGeneration": 7,
+          "tone": "ok"
+        },
+        {
+          "type": "Released",
+          "status": "True",
+          "reason": "UpgradeSucceeded",
+          "message": "Helm upgrade succeeded for release shop/web.v3 with chart web@1.5.1",
+          "lastTransitionTime": "2026-12-19T08:15:00Z",
+          "observedGeneration": 7,
+          "tone": "ok"
+        }
+      ]
+    }
+  ]
+}

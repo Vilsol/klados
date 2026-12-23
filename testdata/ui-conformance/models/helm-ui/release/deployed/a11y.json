@@ -1,0 +1,114 @@
+[
+  {"role":"field","name":"Status","children":[
+    "deployed",
+    {"role":"button","name":"Copy deployed"}
+  ]},
+  {"role":"field","name":"Chart","children":[
+    "web 1.5.1",
+    {"role":"button","name":"Copy web 1.5.1"}
+  ]},
+  {"role":"field","name":"App version","children":[
+    "4.2",
+    {"role":"button","name":"Copy 4.2"}
+  ]},
+  {"role":"field","name":"Revision","children":[
+    "3",
+    {"role":"button","name":"Copy 3"}
+  ]},
+  {"role":"field","name":"Updated","children":[
+    {"role":"time","at":"2026-12-19T08:15:00Z"},
+    {"role":"button","name":"Copy 2026-12-19T08:15:00Z"}
+  ]},
+  {"role":"tablist","children":[
+    {"role":"tab","name":"History","selected":true},
+    {"role":"tab","name":"Values","selected":false},
+    {"role":"tab","name":"Manifest","selected":false}
+  ]},
+  {"role":"tabpanel","name":"History","children":[
+    {"role":"grid","name":"Table","children":[
+      {"role":"row","children":[
+        {"role":"columnheader","sort":"descending","children":[
+          {"role":"button","name":"Revision"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Status"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Chart version"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Updated"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Description"}
+        ]},
+        {"role":"columnheader","children":[
+          "Actions"
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "3"
+        ]},
+        {"role":"gridcell","children":[
+          "deployed"
+        ]},
+        {"role":"gridcell","children":[
+          "1.5.1"
+        ]},
+        {"role":"gridcell","children":[
+          {"role":"time","at":"2026-12-19T08:15:00Z"}
+        ]},
+        {"role":"gridcell","children":[
+          "Upgrade complete"
+        ]},
+        {"role":"gridcell","children":[
+          {"role":"button","name":"Show"},
+          {"role":"button","name":"Compare"}
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "2"
+        ]},
+        {"role":"gridcell","children":[
+          "superseded"
+        ]},
+        {"role":"gridcell","children":[
+          "1.5.0"
+        ]},
+        {"role":"gridcell","children":[
+          {"role":"time","at":"2026-12-12T14:30:00Z"}
+        ]},
+        {"role":"gridcell","children":[
+          "Upgrade complete"
+        ]},
+        {"role":"gridcell","children":[
+          {"role":"button","name":"Show"},
+          {"role":"button","name":"Compare"}
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "1"
+        ]},
+        {"role":"gridcell","children":[
+          "superseded"
+        ]},
+        {"role":"gridcell","children":[
+          "1.4.0"
+        ]},
+        {"role":"gridcell","children":[
+          {"role":"time","at":"2026-12-01T09:00:00Z"}
+        ]},
+        {"role":"gridcell","children":[
+          "Install complete"
+        ]},
+        {"role":"gridcell","children":[
+          {"role":"button","name":"Show"},
+          {"role":"button","name":"Compare"}
+        ]}
+      ]}
+    ]}
+  ]}
+]

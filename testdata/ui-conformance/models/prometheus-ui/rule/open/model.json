@@ -1,0 +1,218 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "rule",
+  "label": "Rules",
+  "blocks": [
+    {
+      "t": "repeat",
+      "k": "2",
+      "total": 1,
+      "items": [
+        {
+          "k": "shop.rules",
+          "blocks": [
+            {
+              "t": "section",
+              "k": "2[shop.rules].0",
+              "title": "shop.rules",
+              "description": "Every 1m",
+              "collapsible": true,
+              "blocks": [
+                {
+                  "t": "table",
+                  "k": "2[shop.rules].0.0",
+                  "source": "rows",
+                  "total": 3,
+                  "columns": [
+                    {
+                      "id": "rule",
+                      "label": "Rule",
+                      "align": "start",
+                      "width": "auto"
+                    },
+                    {
+                      "id": "state",
+                      "label": "State",
+                      "align": "start",
+                      "width": "auto"
+                    },
+                    {
+                      "id": "severity",
+                      "label": "Severity",
+                      "align": "start",
+                      "width": "auto"
+                    },
+                    {
+                      "id": "for",
+                      "label": "For",
+                      "align": "end",
+                      "width": "auto"
+                    }
+                  ],
+                  "rows": [
+                    {
+                      "k": "ShopErrorRateHigh0",
+                      "cells": [
+                        {
+                          "t": "text",
+                          "text": "ShopErrorRateHigh",
+                          "maxLines": 0,
+                          "sort": "ShopErrorRateHigh"
+                        },
+                        {
+                          "t": "badge",
+                          "text": "Inactive",
+                          "tone": "neutral",
+                          "sort": "Inactive"
+                        },
+                        {
+                          "t": "badge",
+                          "text": "critical",
+                          "tone": "error",
+                          "sort": "critical"
+                        },
+                        {
+                          "t": "duration",
+                          "text": "10m",
+                          "seconds": 600,
+                          "sort": 600
+                        }
+                      ],
+                      "expandable": true,
+                      "expanded": [
+                        {
+                          "t": "code",
+                          "k": "2[shop.rules].0.0[ShopErrorRateHigh0].0",
+                          "text": "sum(rate(http_requests_total{job=\"web\",code=~\"5..\"}[5m])) / sum(rate(http_requests_total{job=\"web\"}[5m])) \u003e 0.05",
+                          "language": "text",
+                          "maxLines": 30,
+                          "wrap": true
+                        },
+                        {
+                          "t": "markdown",
+                          "k": "2[shop.rules].0.0[ShopErrorRateHigh0].1",
+                          "doc": {
+                            "blocks": [
+                              {
+                                "kind": "paragraph",
+                                "inlines": [
+                                  {
+                                    "kind": "text",
+                                    "text": "More than "
+                                  },
+                                  {
+                                    "kind": "text",
+                                    "text": "5%",
+                                    "strong": true
+                                  },
+                                  {
+                                    "kind": "text",
+                                    "text": " of the requests to "
+                                  },
+                                  {
+                                    "kind": "code",
+                                    "text": "web"
+                                  },
+                                  {
+                                    "kind": "text",
+                                    "text": " fail."
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "t": "actions",
+                          "k": "2[shop.rules].0.0[ShopErrorRateHigh0].2",
+                          "align": "start",
+                          "actions": [
+                            {
+                              "t": "action",
+                              "k": "2[shop.rules].0.0[ShopErrorRateHigh0].2:runbook",
+                              "id": "runbook",
+                              "label": "Runbook",
+                              "kind": "external",
+                              "intent": "default",
+                              "icon": "book-open",
+                              "mutates": false,
+                              "url": "https://runbooks.example.com/shop-errors",
+                              "safe": true
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "k": "ShopQueueLong1",
+                      "cells": [
+                        {
+                          "t": "text",
+                          "text": "ShopQueueLong",
+                          "maxLines": 0,
+                          "sort": "ShopQueueLong"
+                        },
+                        {
+                          "t": "badge",
+                          "text": "Inactive",
+                          "tone": "neutral",
+                          "sort": "Inactive"
+                        },
+                        {
+                          "t": "badge",
+                          "text": "warning",
+                          "tone": "warn",
+                          "sort": "warning"
+                        },
+                        {
+                          "t": "duration",
+                          "text": "30m",
+                          "seconds": 1800,
+                          "sort": 1800
+                        }
+                      ],
+                      "expandable": true
+                    },
+                    {
+                      "k": "job:http_requests:rate5m2",
+                      "cells": [
+                        {
+                          "t": "text",
+                          "text": "job:http_requests:rate5m",
+                          "maxLines": 0,
+                          "sort": "job:http_requests:rate5m"
+                        },
+                        {
+                          "t": "badge",
+                          "state": "empty",
+                          "tone": "neutral",
+                          "empty": "—"
+                        },
+                        {
+                          "t": "badge",
+                          "state": "empty",
+                          "tone": "neutral",
+                          "empty": "—"
+                        },
+                        {
+                          "t": "duration",
+                          "state": "empty",
+                          "empty": "—"
+                        }
+                      ],
+                      "expandable": true
+                    }
+                  ],
+                  "search": false,
+                  "select": "none",
+                  "empty": "No rules"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

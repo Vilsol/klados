@@ -1597,7 +1597,7 @@ type Dialog struct {
 	// Required with form or steps.
 	Submit *Action `json:"submit,omitempty"`
 
-	// The submit button's text.
+	// The submit button's text, when it is to be another than the label of submit.
 	SubmitLabel Text `json:"submitLabel,omitempty"`
 
 	// The dialog's title.
@@ -5175,7 +5175,8 @@ type UiV1Json struct {
 	// createForm with steps: the action that runs at the end, an apply.
 	Submit *Action `json:"submit,omitempty"`
 
-	// createForm with steps: the label of the final button.
+	// createForm with steps: the label of the final button, when it is to be another
+	// than that of submit.
 	SubmitLabel Text `json:"submitLabel,omitempty"`
 
 	// command: ask the user to pick an object of gvr first; the action targets it.

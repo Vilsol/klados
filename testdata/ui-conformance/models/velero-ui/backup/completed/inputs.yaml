@@ -1,0 +1,7 @@
+object: backup.yaml
+objects: [restores.yaml]
+kinds:
+  velero.io.v1.backups: {kind: Backup, namespaced: true}
+  velero.io.v1.restores: {kind: Restore, namespaced: true}
+  velero.io.v1.downloadrequests: {kind: DownloadRequest, namespaced: true}
+  velero.io.v1.backupstoragelocations: {kind: BackupStorageLocation, namespaced: true}

@@ -1,0 +1,7 @@
+object: klados/deployment.json
+patch:
+  metadata: {annotations: {deployment.kubernetes.io/revision: "7"}}
+  spec: {template: {metadata: {labels: {app: web}}, spec: {containers: [{name: web, image: "registry.example.com/shop/web:4.3.0"}]}}, paused: true}
+objects: [core/replicasets.yaml]
+kinds:
+  apps.v1.replicasets: {kind: ReplicaSet, namespaced: true}

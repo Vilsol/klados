@@ -1,0 +1,84 @@
+# Row 26 of docs/PLUGIN_UI.md, section 12: a Flux HelmRelease.
+schema: ui/1.0
+slot: detailTab
+id: helmrelease
+label: Flux
+gvr: helm.toolkit.fluxcd.io.v2.helmreleases
+let:
+  state: readiness(self)
+  history: "status.?history.orValue([])"
+  chart: "spec.?chart.?spec.orValue({})"
+  source: "has(spec.chartRef) ? spec.chartRef : let.chart.sourceRef"
+blocks:
+  - fields:
+      layout: inline
+      items:
+        - {label: State, value: {badge: let.state.state, tone: let.state.tone}}
+        - {label: Chart, value: "has(spec.chartRef) ? spec.chartRef.name : let.chart.?chart.orValue('')"}
+        - {label: Version, value: {text: "let.history[?0].?chartVersion.or(let.chart.?version).orValue('*')", mono: true}}
+        - {label: Interval, value: {duration: spec.interval}}
+  - when: "let.state.state == 'Failed'"
+    callout:
+      tone: error
+      title: "${let.state.reason}"
+      body: "${let.state.message}"
+      actions: [{label: Events, navigate: {to: tab, tab: events}}]
+  - fields:
+      items:
+        - {label: Source, value: {ref: "{'group': 'source.toolkit.fluxcd.io', 'kind': let.source.kind, 'namespace': let.source.?namespace.orValue(metadata.namespace), 'name': let.source.name}", showKind: true}}
+        - {label: Release, value: "spec.?targetNamespace.orValue(metadata.namespace) + '/' + spec.?releaseName.orValue(metadata.name)"}
+        - {label: Last attempt, value: {text: "status.?lastAttemptedRevision.orValue('')", mono: true}}
+        - {label: Failures, value: {number: "status.?failures.orValue(0)", tone: "status.?failures.orValue(0) > 0 ? 'error' : 'neutral'"}}
+        - {label: Install failures, value: {number: status.installFailures, tone: error}, when: "status.?installFailures.orValue(0) > 0"}
+        - {label: Upgrade failures, value: {number: status.upgradeFailures, tone: error}, when: "status.?upgradeFailures.orValue(0) > 0"}
+  - actions:
+      - id: reconcile
+        label: Reconcile
+        icon: refresh-cw
+        intent: primary
+        disabledWhen: "spec.?suspend.orValue(false)"
+        disabledReason: It is suspended
+        patch: {body: "{'metadata': {'annotations': {'reconcile.fluxcd.io/requestedAt': string(host.now)}}}"}
+      - id: suspend
+        label: Suspend
+        when: "!spec.?suspend.orValue(false)"
+        patch: {body: "{'spec': {'suspend': true}}", undo: {body: "{'spec': {'suspend': null}}"}}
+      - id: resume
+        label: Resume
+        when: "spec.?suspend.orValue(false)"
+        patch: {body: "{'spec': {'suspend': null}}"}
+      - id: force
+        label: Force an upgrade
+        when: "!spec.?suspend.orValue(false)"
+        patch: {body: "{'metadata': {'annotations': {'reconcile.fluxcd.io/requestedAt': string(host.now), 'reconcile.fluxcd.io/forceAt': string(host.now)}}}"}
+        confirm: {title: "Upgrade ${metadata.name} even if nothing changed?", preview: true}
+      - id: reset
+        label: Reset failures
+        when: "status.?failures.orValue(0) > 0 && !spec.?suspend.orValue(false)"
+        patch: {body: "{'metadata': {'annotations': {'reconcile.fluxcd.io/requestedAt': string(host.now), 'reconcile.fluxcd.io/resetAt': string(host.now)}}}"}
+  - section:
+      title: History
+      blocks:
+        - when: size(let.history) == 0
+          text: Nothing was released yet
+        - when: size(let.history) > 0
+          timeline:
+            items: let.history
+            item:
+              time: item.lastDeployed
+              title: "Revision ${item.version}: ${item.chartName} ${item.chartVersion}"
+              body: "${item.status}${has(item.appVersion) ? ', app ' + item.appVersion : ''}"
+              tone: "{'deployed': 'ok', 'failed': 'error'}[?item.status].orValue('neutral')"
+  - when: has(status.inventory)
+    table:
+      title: "Inventory (${total})"
+      rows: status.inventory.entries
+      paged: true
+      rowKey: row.id
+      # <namespace>_<name>_<group>_<kind>
+      let: {id: "row.id.split('_')"}
+      columns:
+        - {label: Kind, value: "let.id[3]"}
+        - {label: Name, value: {ref: "{'group': let.id[2], 'kind': let.id[3], 'namespace': let.id[0], 'name': let.id[1], 'text': let.id[1]}"}}
+        - {label: Namespace, value: "let.id[0]"}
+  - conditions: null

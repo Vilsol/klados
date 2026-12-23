@@ -1,0 +1,6 @@
+object: virtualservice.yaml
+data: {rules: {state: error, error: 'destinationrules.networking.istio.io is forbidden: User "dev" cannot list resource "destinationrules"'}}
+kinds:
+  core.v1.services: {kind: Service, namespaced: true}
+  networking.istio.io.v1.gateways: {kind: Gateway, namespaced: true}
+  networking.istio.io.v1.destinationrules: {kind: DestinationRule, namespaced: true}

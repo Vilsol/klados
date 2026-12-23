@@ -1,0 +1,36 @@
+[
+  {"role":"field","name":"State","children":[
+    "Enabled",
+    {"role":"button","name":"Copy Enabled"}
+  ]},
+  {"role":"field","name":"Schedule","children":[
+    "0 2 * * *",
+    {"role":"button","name":"Copy 0 2 * * *"}
+  ]},
+  {"role":"field","name":"Last backup","children":[
+    {"role":"time","at":"2026-12-20T02:00:00Z"},
+    {"role":"button","name":"Copy 2026-12-20T02:00:00Z"}
+  ]},
+  {"role":"field","name":"Kept for","children":[
+    "30d",
+    {"role":"button","name":"Copy 30d"}
+  ]},
+  {"role":"button","name":"Pause","description":"Changes schedules nightly at once"},
+  {"role":"searchbox","name":"Search Table"},
+  {"role":"grid","name":"Table","busy":true,"children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Name"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Phase"}
+      ]},
+      {"role":"columnheader","sort":"descending","children":[
+        {"role":"button","name":"Started"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Errors"}
+      ]}
+    ]}
+  ]}
+]

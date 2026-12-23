@@ -36,6 +36,7 @@ func childKey(parent string, i int) string {
 func (ev *ev) blocks(list []*pnode, s *bind, parent string) []*Block {
 	out := make([]*Block, 0, len(list))
 	var keys map[string]bool
+	before := ""
 	for i, n := range list {
 		if ev.cut || ev.stopMsg != "" {
 			break
@@ -47,10 +48,15 @@ func (ev *ev) blocks(list []*pnode, s *bind, parent string) []*Block {
 				keys[strconv.Itoa(i)] = true
 			}
 		}
-		if b := ev.block(n, s, parent, childKey(parent, i), keys); b != nil {
+		ev.untold = ""
+		b := ev.block(n, s, parent, childKey(parent, i), keys)
+		// Of blocks in a row that cannot tell whether they are shown, for one reason, the first says so.
+		if b != nil && (ev.untold == "" || ev.untold != before) {
 			out = append(out, b)
 		}
+		before = ev.untold
 	}
+	ev.untold = ""
 	return out
 }
 
@@ -98,6 +104,7 @@ func (ev *ev) block(n *pnode, s *bind, parent, k string, keys map[string]bool) *
 			if !ev.node() {
 				return nil
 			}
+			ev.untold = string(r.st.state()) + r.msg
 			return &Block{T: t, K: k, State: r.st.state(), Error: ev.out(r.msg)}
 		}
 	}

@@ -25,7 +25,7 @@ func TestOutline_SaysWhatRenderersSay(t *testing.T) {
 	testza.AssertGreater(t, len(models), 190)
 	// What only a drawing has: klados' own words for a control. What is in a host
 	// block is klados' own, too.
-	own := []string{"Copy", "Reveal", "Hide", "Show", "More", "Remove", "Add", "First rows", "Previous", "Next", "Last rows", "Back", "Cancel", "Close", "Retry", "Search", "Type", "Status", "Reason", "Message", "Last transition", "Last update", "Generation", "Clear", "Key ", "Value ", "Columns", "Details of", "As a list"}
+	own := []string{"Copy", "Reveal", "Hide", "Show", "More", "Remove", "Add", "First rows", "Previous", "Next", "Last rows", "Back", "Cancel", "Close", "Retry", "Search", "Type", "Status", "Reason", "Message", "Last transition", "Last update", "Generation", "Clear", "Key ", "Value ", "Columns", "Details of", "As a list", "Labels", "Annotations"}
 	for _, file := range models {
 		dir := filepath.Dir(file)
 		if strings.HasPrefix(filepath.Base(dir), "host-") {

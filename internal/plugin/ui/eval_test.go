@@ -254,7 +254,7 @@ func TestPluginOutputStates(t *testing.T) {
 	b.Output = Output{State: OutputPending}
 	eq(t, `{"t":"badge","state":"pending"}`, evalValue(t, value, b))
 	b.Output = Output{State: OutputError, Reason: "trap"}
-	eq(t, `{"t":"badge","state":"error","error":"ui/t.yaml:9:26: the plugin's output for this object failed: trap"}`, evalValue(t, value, b))
+	eq(t, `{"t":"badge","state":"error","error":"the plugin's output for this object failed: trap"}`, evalValue(t, value, b))
 	b.Output = Output{State: OutputUnavailable}
 	eq(t, `{"t":"badge","state":"unavailable","error":"plugin test-plugin is unavailable for this kind"}`, evalValue(t, value, b))
 	b.Output = Output{State: OutputStale, Value: map[string]any{"state": "Ready"}, StaleSince: fixedNow.Add(-time.Second)}
@@ -283,7 +283,7 @@ blocks:
 		return jsonOf(t, r.Model.Blocks[0].Items)
 	}
 	eq(t, `[{"label":"A","value":{"t":"number","state":"pending"}},{"label":"B","value":{"t":"text","text":"fixed"}}]`, run(nil))
-	eq(t, `[{"label":"A","value":{"t":"number","state":"error","error":"ui/t.yaml:9:38: data source s failed: boom"}},{"label":"B","value":{"t":"text","text":"fixed"}}]`, run(map[string]DataResult{"s": {State: DataError, Error: "boom"}}))
+	eq(t, `[{"label":"A","value":{"t":"number","state":"error","error":"data source s failed: boom"}},{"label":"B","value":{"t":"text","text":"fixed"}}]`, run(map[string]DataResult{"s": {State: DataError, Error: "boom"}}))
 	eq(t, `[{"label":"A","value":{"t":"number","text":"4","value":4}},{"label":"B","value":{"t":"text","text":"fixed"}}]`, run(map[string]DataResult{"s": {State: DataReady, Value: map[string]any{"n": int64(4)}}}))
 	eq(t, `[{"label":"A","value":{"t":"number","state":"stale","text":"4","value":4}},{"label":"B","value":{"t":"text","text":"fixed"}}]`, run(map[string]DataResult{"s": {State: DataReady, Value: map[string]any{"n": int64(4)}, Since: fixedNow.Add(-3 * time.Second)}}))
 }
@@ -557,7 +557,7 @@ func TestDisplayBlocks(t *testing.T) {
 	eq(t, `{"t":"code","k":"3","text":"app: web\ntier: fe\n","language":"yaml","maxLines":30}`, jsonOf(t, bs[3]))
 	eq(t, `{"t":"code","k":"4","text":"plain","language":"shell","maxLines":5}`, jsonOf(t, bs[4]))
 	eq(t, `{"t":"diff","k":"5","language":"yaml","left":"a: 1\n","right":"a: 2\n","leftLabel":"Old","rightLabel":"After","mode":"split"}`, jsonOf(t, bs[5]))
-	eq(t, `{"t":"conditions","k":"6","columns":["type","status","reason","message","lastTransitionTime"],"rows":[{"type":"Stalled","status":"True","reason":"Oops","tone":"error"}]}`, jsonOf(t, bs[6]))
+	eq(t, `{"t":"conditions","k":"6","columns":["type","status","reason"],"rows":[{"type":"Stalled","status":"True","reason":"Oops","tone":"error"}]}`, jsonOf(t, bs[6]))
 	eq(t, `[{"label":"a","state":"done"},{"label":"b","state":"current"},{"label":"c","state":"pending"}]`, jsonOf(t, bs[7].Steps))
 	eq(t, `[{"k":"1","time":"2026-02-01T00:00:00Z","title":"second"},{"k":"0","time":"2026-01-01T00:00:00Z","title":"first"}]`, jsonOf(t, bs[8].Items))
 	eq(t, `{"k":"0","title":"a","accessories":[{"t":"text","text":"0"}]}`, jsonOf(t, bs[9].Items.([]ListItem)[0]))

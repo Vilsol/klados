@@ -1,0 +1,83 @@
+[
+  {"role":"note","name":"It has not looked at the cluster for a while","children":[
+    {"role":"img","name":"Warning"},
+    "It has not looked at the cluster for a while",
+    "It writes its status every few seconds; the last one is 2h old."
+  ]},
+  {"role":"group","children":[
+    {"role":"group","name":"Health Healthy","children":[
+      "Healthy",
+      "Health"
+    ]},
+    {"role":"group","name":"Nodes ready 8 of 9","children":[
+      "8 of 9",
+      "Nodes ready"
+    ]},
+    {"role":"group","name":"Scaling up InProgress","children":[
+      "InProgress",
+      "Scaling up"
+    ]},
+    {"role":"group","name":"Scaling down NoCandidates","children":[
+      "NoCandidates",
+      "Scaling down"
+    ]}
+  ]},
+  "Node groups",
+  {"role":"grid","name":"Node groups","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Name"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Health"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Size"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Scaling up"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Why it waits"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "general"
+      ]},
+      {"role":"gridcell","children":[
+        "Healthy"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"meter","name":"Size","description":"ready at 29%","value":6}
+      ]},
+      {"role":"gridcell","children":[
+        "InProgress"
+      ]},
+      {"role":"gridcell","children":[
+        "—"
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "gpu"
+      ]},
+      {"role":"gridcell","children":[
+        "Unhealthy"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"meter","name":"Size","description":"ready at 60%","value":5}
+      ]},
+      {"role":"gridcell","children":[
+        "Backoff"
+      ]},
+      {"role":"gridcell","children":[
+        "Instance quota of the region is used up"
+      ]}
+    ]}
+  ]},
+  {"role":"field","name":"Last looked","children":[
+    {"role":"time","at":"2026-12-20T09:12:00Z"},
+    {"role":"button","name":"Copy 2026-12-20T09:12:00Z"}
+  ]}
+]

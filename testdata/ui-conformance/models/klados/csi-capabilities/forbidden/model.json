@@ -57,7 +57,7 @@
           "value": {
             "t": "chips",
             "state": "error",
-            "error": "csi-capabilities.yaml:27:20: data source classes failed: Not permitted: list on snapshot.storage.k8s.io.v1.volumesnapshotclasses"
+            "error": "data source classes failed: Not permitted: list on snapshot.storage.k8s.io.v1.volumesnapshotclasses"
           }
         }
       ]

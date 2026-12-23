@@ -1,0 +1,59 @@
+# Row 13 of docs/PLUGIN_UI.md, section 12: a Node. Draining it is an operation of
+# klados (6.3.1), whose panel is a case of klados' own (klados/drain).
+schema: ui/1.0
+slot: detailTab
+id: node
+label: Node
+gvr: core.v1.nodes
+data:
+  pods:
+    lookupAll: {gvr: core.v1.pods, filter: "item.spec.?nodeName.orValue('') == args.node && !(item.status.?phase.orValue('') in ['Succeeded', 'Failed'])"}
+    args: {node: metadata.name}
+let:
+  containers: data.pods.map(p, p.spec.containers).flatten()
+  cordoned: spec.?unschedulable.orValue(false)
+  room: status.?allocatable.orValue({})
+blocks:
+  - when: let.cordoned
+    callout:
+      tone: warn
+      title: Cordoned
+      body: No new pods are scheduled here.
+  - fields:
+      layout: stack
+      items:
+        - {label: CPU requested, value: {meter: {value: "let.containers.sumBy(c, cores(c.?resources.?requests.?cpu.orValue('0')))", max: let.room.cpu}, unit: cpu}}
+        - {label: Memory requested, value: {meter: {value: "let.containers.sumBy(c, double(byteCount(c.?resources.?requests.?memory.orValue('0'))))", max: let.room.memory}, unit: bytes}}
+        - {label: Pods, value: {meter: {value: size(data.pods), max: let.room.pods}, unit: count}}
+  - table:
+      title: Capacity
+      rows: "status.?capacity.orValue({}).transformList(k, v, {'name': k, 'capacity': v, 'allocatable': let.room[?k].orValue('0')})"
+      columns:
+        - {label: Resource, value: {text: row.name, mono: true, maxLines: 0}}
+        - {label: Allocatable, value: {quantity: row.allocatable}}
+        - {label: Capacity, value: {quantity: row.capacity}}
+  - table:
+      title: Taints
+      rows: spec.?taints.orValue([])
+      empty: No taints
+      columns:
+        - {label: Key, value: {text: row.key, mono: true, maxLines: 0}}
+        - {label: Value, value: {text: "row.?value.orValue('')"}}
+        - {label: Effect, value: {badge: row.effect, tone: "row.effect == 'NoExecute' ? 'error' : 'warn'"}}
+  - conditions: null
+    polarity: {KernelDeadlock: negative, ReadonlyFilesystem: negative} # of node-problem-detector
+  - chart: {kind: area, series: [{label: CPU, usage: cpu}], markers: [{label: allocatable, value: let.room.cpu, tone: warn}]}
+  - events: {compact: true}
+  - actions:
+      - id: cordon
+        label: Cordon
+        icon: ban
+        when: "!let.cordoned"
+        patch: {body: "{'spec': {'unschedulable': true}}", undo: {body: "{'spec': {'unschedulable': null}}"}}
+        onSuccess: {toast: "${metadata.name} takes no new pods"}
+      - id: uncordon
+        label: Uncordon
+        intent: primary
+        when: let.cordoned
+        patch: {body: "{'spec': {'unschedulable': null}}", undo: {body: "{'spec': {'unschedulable': true}}"}}
+        onSuccess: {toast: "${metadata.name} takes new pods again"}

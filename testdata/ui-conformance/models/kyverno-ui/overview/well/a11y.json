@@ -1,0 +1,38 @@
+[
+  {"role":"group","children":[
+    {"role":"group","name":"Failures 0 in 12 reports","children":[
+      "0 in 12 reports",
+      "Failures"
+    ]},
+    {"role":"group","name":"Warnings 0","children":[
+      "0",
+      "Warnings"
+    ]},
+    {"role":"group","name":"Passes 48","children":[
+      "48",
+      "Passes"
+    ]}
+  ]},
+  "Namespaces with objects that fail",
+  "Nothing fails",
+  {"role":"searchbox","name":"Search Table"},
+  {"role":"grid","name":"Table","busy":true,"children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"ascending","children":[
+        {"role":"button","name":"Kind"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Name"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Namespace"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Fail"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Warn"}
+      ]}
+    ]}
+  ]}
+]

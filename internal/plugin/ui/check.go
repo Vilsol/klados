@@ -108,6 +108,7 @@ func (w *tw) check(elem string, n *node, path []string, sc scope, parentOwner, k
 		w.needVerbs(n.get("secret"), append(slices.Clone(path), "secret"), "core.v1.secrets", "a secret value", "get")
 	case "BlockOverview":
 		w.tmpl.overview = true
+		w.needObject(n, "overview", path, sc)
 	case "BlockLogs":
 		w.needFlag(n.get("logs"), append(slices.Clone(path), "logs"), "logs", "a logs block")
 	case "BlockTerminal":
@@ -131,7 +132,12 @@ func (w *tw) check(elem string, n *node, path []string, sc scope, parentOwner, k
 			}
 		}
 		w.selfScopedOnly(n, path, "a walk from object to object")
+	case "BlockRelated":
+		w.needObject(n, "related", path, sc)
+	case "BlockMetadata":
+		w.needObject(n, "metadata", path, sc)
 	case "BlockEvents":
+		w.needObject(n, "events", path, sc)
 		if f := n.get("events").get("for"); f != nil {
 			at := append(slices.Clone(path), "events", "for")
 			if src, _ := f.str(); src != "self" {
@@ -374,7 +380,20 @@ func (w *tw) checkImage(n *node, path []string) {
 	}
 }
 
+// needObject requires an object for a block of klados' own that shows one, the panel's when it names none.
+func (w *tw) needObject(n *node, key string, path []string, sc scope) {
+	if sc.object || n.get(key).has("for") {
+		return
+	}
+	fix := "take it out"
+	if key == "events" || key == "yaml" {
+		fix = "give it for: ref('<gvr>', namespace, name)"
+	}
+	w.keyProblem(n, key, path, 5, SeverityError, fmt.Sprintf("%s shows what belongs to an object, and %s shows none", key, describeSlot(w.slot)), fix)
+}
+
 func (w *tw) checkYaml(n *node, path []string, sc scope) {
+	w.needObject(n, "yaml", path, sc)
 	y := n.get("yaml")
 	f := y.get("for")
 	src, _ := f.str()

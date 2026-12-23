@@ -1,0 +1,10 @@
+schema: ui/1.0
+slot: detailTab
+id: tab
+gvr: core.v1.pods
+blocks:
+  - fields:
+      items:
+        - {label: Node, value: {ref: "has(spec.nodeName) ? ref('core.v1.nodes', '', spec.nodeName) : null"}}
+        - {label: Other, value: {ref: "has(spec.nodeName) ? ref('core.v1.nodes', '', spec.nodeName) : {}"}}
+        - {label: Priority, value: {number: "has(spec.priority) ? 3 : dyn(null)"}}

@@ -1,0 +1,174 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "backup",
+  "label": "Backup",
+  "blocks": [
+    {
+      "t": "steps",
+      "k": "1",
+      "steps": [
+        {
+          "label": "Validate",
+          "state": "done"
+        },
+        {
+          "label": "Back up",
+          "state": "done"
+        },
+        {
+          "label": "Wait for plugins",
+          "state": "done"
+        },
+        {
+          "label": "Finalize",
+          "state": "done"
+        }
+      ],
+      "orientation": "horizontal"
+    },
+    {
+      "t": "fields",
+      "k": "2",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "Phase",
+          "value": {
+            "t": "badge",
+            "text": "Completed",
+            "tone": "ok",
+            "copy": "Completed"
+          }
+        },
+        {
+          "label": "Items",
+          "value": {
+            "t": "progress",
+            "fraction": 1,
+            "label": "412 of 412"
+          }
+        },
+        {
+          "label": "Errors",
+          "value": {
+            "t": "number",
+            "text": "0",
+            "value": 0,
+            "tone": "neutral",
+            "copy": "0"
+          }
+        },
+        {
+          "label": "Warnings",
+          "value": {
+            "t": "number",
+            "text": "0",
+            "value": 0,
+            "tone": "neutral",
+            "copy": "0"
+          }
+        },
+        {
+          "label": "Started",
+          "value": {
+            "t": "time",
+            "at": "2026-12-20T02:00:00Z",
+            "format": "relative",
+            "copy": "2026-12-20T02:00:00Z"
+          }
+        },
+        {
+          "label": "Took",
+          "value": {
+            "t": "duration",
+            "text": "6m12s",
+            "seconds": 372,
+            "copy": "6m12s"
+          }
+        },
+        {
+          "label": "Expires",
+          "value": {
+            "t": "time",
+            "at": "2027-01-19T02:00:00Z",
+            "format": "relative",
+            "copy": "2027-01-19T02:00:00Z"
+          }
+        },
+        {
+          "label": "Namespaces",
+          "value": {
+            "t": "chips",
+            "items": [
+              {
+                "text": "shop"
+              },
+              {
+                "text": "billing"
+              }
+            ]
+          }
+        },
+        {
+          "label": "Location",
+          "value": {
+            "t": "ref",
+            "text": "default",
+            "ref": {
+              "gvr": "velero.io.v1.backupstoragelocations",
+              "namespace": "velero",
+              "name": "default",
+              "text": "default",
+              "served": true
+            },
+            "copy": "default"
+          }
+        }
+      ]
+    },
+    {
+      "t": "actions",
+      "k": "3",
+      "align": "start",
+      "actions": [
+        {
+          "t": "action",
+          "k": "3:restore",
+          "id": "restore",
+          "label": "Restore",
+          "kind": "dialog",
+          "intent": "primary",
+          "icon": "rotate-ccw",
+          "mutates": false,
+          "dialog": "restore"
+        },
+        {
+          "t": "action",
+          "k": "3:ask-log",
+          "state": "pending",
+          "id": "ask-log",
+          "label": "Get the log",
+          "kind": "apply",
+          "mutates": true,
+          "disabled": true
+        },
+        {
+          "t": "action",
+          "k": "3:open-log",
+          "state": "pending",
+          "id": "open-log",
+          "label": "Download the log",
+          "kind": "external",
+          "mutates": false,
+          "disabled": true
+        }
+      ]
+    },
+    {
+      "t": "table",
+      "k": "4",
+      "state": "pending"
+    }
+  ]
+}

@@ -727,8 +727,6 @@
           "columns": [
             "type",
             "status",
-            "reason",
-            "message",
             "lastTransitionTime"
           ],
           "rows": [

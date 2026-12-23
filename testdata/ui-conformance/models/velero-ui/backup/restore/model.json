@@ -1,0 +1,82 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "backup#restore",
+  "label": "Backup",
+  "dialog": {
+    "t": "dialog",
+    "k": "dialog:restore",
+    "title": "Restore nightly-20261220",
+    "size": "m",
+    "blocks": [],
+    "inputs": [
+      {
+        "t": "input",
+        "k": "dialog:restore:name",
+        "id": "name",
+        "type": "text",
+        "label": "Name",
+        "value": "nightly-20261220-restore",
+        "required": true,
+        "maxLength": 1024,
+        "format": "dns1123Subdomain"
+      },
+      {
+        "t": "input",
+        "k": "dialog:restore:namespaces",
+        "id": "namespaces",
+        "type": "multiSelect",
+        "label": "Namespaces",
+        "help": "None chosen restores all that the backup has.",
+        "value": [
+          "shop"
+        ],
+        "options": [
+          {
+            "value": "shop"
+          },
+          {
+            "value": "billing"
+          }
+        ],
+        "style": "checkboxes",
+        "allowCustom": true
+      },
+      {
+        "t": "input",
+        "k": "dialog:restore:policy",
+        "id": "policy",
+        "type": "select",
+        "label": "Objects that exist already",
+        "value": "none",
+        "options": [
+          {
+            "value": "none",
+            "label": "Leave them as they are"
+          },
+          {
+            "value": "update",
+            "label": "Update them to the backup"
+          }
+        ],
+        "style": "radio"
+      }
+    ],
+    "submit": {
+      "t": "action",
+      "k": "dialog:restore:submit:restore",
+      "id": "restore",
+      "label": "Restore",
+      "kind": "apply",
+      "intent": "default",
+      "mutates": true,
+      "confirm": {
+        "title": "Restore nightly-20261220 into this cluster?",
+        "preview": true
+      }
+    },
+    "submitLabel": "Restore",
+    "cancelLabel": "Cancel",
+    "inputRev": 1
+  }
+}

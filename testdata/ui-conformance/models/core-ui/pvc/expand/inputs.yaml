@@ -1,0 +1,4 @@
+object: core/pvc.yaml
+data: {class: {value: {metadata: {name: fast}, provisioner: csi.example.com, allowVolumeExpansion: true}}}
+dialog: expand
+forms: {"": {rev: 2, values: {size: 10Gi}}}

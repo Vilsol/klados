@@ -28,7 +28,7 @@
           "t": "list",
           "k": "2.0",
           "state": "error",
-          "error": "service.yaml:33:21: data source endpoints failed: Not permitted: get on core.v1.endpoints"
+          "error": "data source endpoints failed: Not permitted: get on core.v1.endpoints"
         }
       ]
     }

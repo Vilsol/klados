@@ -1,0 +1,107 @@
+# Row 12 of docs/PLUGIN_UI.md, section 12: a Deployment. A rollback puts back the
+# pod template of the ReplicaSet before the present one, as kubectl does.
+schema: ui/1.0
+slot: detailTab
+id: deployment
+label: Deployment
+gvr: apps.v1.deployments
+data:
+  replicasets:
+    lookupAll: {gvr: apps.v1.replicasets, namespace: metadata.namespace, ownerUid: metadata.uid}
+let:
+  paused: spec.?paused.orValue(false)
+  wanted: spec.?replicas.orValue(1)
+  ready: status.?readyReplicas.orValue(0)
+  revision: "int(metadata.?annotations['deployment.kubernetes.io/revision'].orValue('0'))"
+  earlier: "data.replicasets.map(r, int(r.metadata.?annotations['deployment.kubernetes.io/revision'].orValue('0'))).filter(n, n < let.revision)"
+  target: "size(let.earlier) > 0 ? string(math.greatest(let.earlier)) : ''"
+  before: "data.replicasets.filter(r, r.metadata.?annotations['deployment.kubernetes.io/revision'].orValue('') == let.target)[?0]"
+blocks:
+  - when: let.paused
+    callout: {tone: warn, title: Rollouts are paused, body: Changes of the pod template wait until you resume.}
+  - stats:
+      items:
+        - {label: Ready, value: {number: let.ready}, sub: "of ${let.wanted}", tone: "let.ready >= let.wanted ? 'ok' : 'error'"}
+        - {label: Up to date, value: {number: "status.?updatedReplicas.orValue(0)"}}
+        - {label: Available, value: {number: "status.?availableReplicas.orValue(0)"}}
+        - {label: Revision, value: {number: let.revision}}
+  - fields:
+      items:
+        - {label: Selector, value: {labels: "spec.selector.?matchLabels.orValue({})", filterLink: false}}
+        - {label: Strategy, value: "spec.?strategy.type.orValue('RollingUpdate')"}
+        - {label: Max unavailable, value: spec.strategy.rollingUpdate.maxUnavailable, when: has(spec.strategy.rollingUpdate)}
+        - {label: Max surge, value: spec.strategy.rollingUpdate.maxSurge, when: has(spec.strategy.rollingUpdate)}
+        - {label: Images, value: {chips: "spec.template.spec.containers.map(c, c.image)"}}
+  - actions:
+      - id: scale
+        label: Scale
+        icon: gauge
+        dialog: scale
+      - id: restart
+        label: Restart
+        icon: refresh-cw
+        disabledWhen: let.paused
+        disabledReason: Rollouts are paused
+        patch: {body: "{'spec': {'template': {'metadata': {'annotations': {'kubectl.kubernetes.io/restartedAt': string(host.now)}}}}}"}
+        confirm: "Replace the pods of ${metadata.name}, a few at a time?"
+      - id: pause
+        label: Pause
+        when: "!let.paused"
+        patch: {body: "{'spec': {'paused': true}}"}
+      - id: resume
+        label: Resume
+        intent: primary
+        when: let.paused
+        patch: {body: "{'spec': {'paused': null}}"}
+      - id: rollback
+        label: Roll back
+        intent: danger
+        disabledWhen: "sources.replicasets.state != 'ready' || !let.before.hasValue()"
+        disabledReason: "${sources.replicasets.state == 'ready' ? 'There is no earlier revision' : 'The revisions are not known'}"
+        patch:
+          type: json
+          body: >-
+            [{'op': 'replace', 'path': '/spec/template', 'value': {
+              'metadata': {
+                'labels': let.before.value().spec.template.metadata.labels.transformMap(k, v, k != 'pod-template-hash', v),
+                'annotations': let.before.value().spec.template.metadata.?annotations.orValue({})},
+              'spec': let.before.value().spec.template.spec}}]
+        confirm:
+          title: "Roll ${metadata.name} back to revision ${let.target}?"
+          body: "Its pods will run ${let.before.value().spec.template.spec.containers.map(c, c.image).join(', ')}."
+          preview: true
+  - table:
+      title: Revisions
+      rows: data.replicasets
+      defaultSort: {column: revision, desc: true}
+      rowKey: row.metadata.uid
+      empty: No ReplicaSet belongs to this Deployment
+      columns:
+        - {label: Revision, value: {number: "int(row.metadata.?annotations['deployment.kubernetes.io/revision'].orValue('0'))"}, align: start}
+        - {label: ReplicaSet, value: {ref: "ref('apps.v1.replicasets', row.metadata.namespace, row.metadata.name)"}}
+        - {label: Images, value: {text: "row.spec.template.spec.containers.map(c, c.image)", mono: true, maxLines: 0}}
+        - {label: Pods, value: {number: "row.status.?replicas.orValue(0)"}}
+        - {label: Age, value: {time: row.metadata.creationTimestamp}}
+  - tabs:
+      - {id: conditions, label: Conditions, blocks: [{conditions: null}]}
+      - id: logs
+        label: Logs
+        blocks:
+          - logs: {selector: {namespace: metadata.namespace, labels: "spec.selector.?matchLabels.orValue({})"}}
+      - {id: events, label: Events, blocks: [{events: {}}]}
+      - id: usage
+        label: Usage
+        blocks:
+          - chart: {series: [{label: CPU, usage: cpu}]}
+          - chart: {series: [{label: Memory, usage: memory}]}
+dialogs:
+  scale:
+    title: "Scale ${metadata.name}"
+    size: s
+    form:
+      inputs:
+        - {id: replicas, label: Replicas, type: number, min: 0, max: 1000, required: true, default: "spec.?replicas.orValue(1)", help: "${let.ready} are ready now"}
+    submit:
+      label: Scale
+      patch: {subresource: scale, body: "{'spec': {'replicas': input.replicas}}"}
+      onSuccess: {toast: "${metadata.name} goes to ${input.replicas} replicas"}

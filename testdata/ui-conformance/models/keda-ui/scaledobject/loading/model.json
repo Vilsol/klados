@@ -1,0 +1,327 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "scaledobject",
+  "label": "Scaling",
+  "blocks": [
+    {
+      "t": "fields",
+      "k": "2",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "Replicas",
+          "value": {
+            "t": "meter",
+            "state": "pending"
+          }
+        },
+        {
+          "label": "Range",
+          "value": {
+            "t": "text",
+            "text": "0 to 20",
+            "copy": "0 to 20"
+          }
+        },
+        {
+          "label": "Target",
+          "value": {
+            "t": "ref",
+            "text": "orders-worker",
+            "ref": {
+              "gvr": "apps.v1.deployments",
+              "group": "apps",
+              "kind": "Deployment",
+              "namespace": "shop",
+              "name": "orders-worker",
+              "text": "orders-worker",
+              "served": true
+            },
+            "showKind": true,
+            "copy": "orders-worker"
+          }
+        },
+        {
+          "label": "HPA",
+          "value": {
+            "t": "ref",
+            "state": "pending"
+          }
+        },
+        {
+          "label": "Polling interval",
+          "value": {
+            "t": "duration",
+            "text": "15s",
+            "seconds": 15,
+            "copy": "15s"
+          }
+        },
+        {
+          "label": "Cooldown",
+          "value": {
+            "t": "duration",
+            "text": "5m",
+            "seconds": 300,
+            "copy": "5m"
+          }
+        },
+        {
+          "label": "Last active",
+          "value": {
+            "t": "time",
+            "at": "2026-12-20T11:58:00Z",
+            "format": "relative",
+            "copy": "2026-12-20T11:58:00Z"
+          }
+        }
+      ]
+    },
+    {
+      "t": "table",
+      "k": "3",
+      "source": "rows",
+      "title": "Triggers",
+      "total": 2,
+      "columns": [
+        {
+          "id": "type",
+          "label": "Type",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "name",
+          "label": "Name",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "settings",
+          "label": "Settings",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "authentication",
+          "label": "Authentication",
+          "align": "start",
+          "width": "auto"
+        }
+      ],
+      "rows": [
+        {
+          "k": "0",
+          "cells": [
+            {
+              "t": "badge",
+              "text": "kafka",
+              "tone": "neutral",
+              "sort": "kafka"
+            },
+            {
+              "t": "text",
+              "text": "lag",
+              "sort": "lag"
+            },
+            {
+              "t": "labels",
+              "items": [
+                {
+                  "key": "bootstrapServers",
+                  "value": "kafka.shop.svc:9092"
+                },
+                {
+                  "key": "consumerGroup",
+                  "value": "orders"
+                },
+                {
+                  "key": "lagThreshold",
+                  "value": "50"
+                },
+                {
+                  "key": "topic",
+                  "value": "orders"
+                }
+              ],
+              "filterLink": false
+            },
+            {
+              "t": "ref",
+              "text": "kafka",
+              "ref": {
+                "gvr": "keda.sh.v1alpha1.triggerauthentications",
+                "group": "keda.sh",
+                "kind": "TriggerAuthentication",
+                "namespace": "shop",
+                "name": "kafka",
+                "text": "kafka",
+                "served": true
+              },
+              "sort": "kafka"
+            }
+          ]
+        },
+        {
+          "k": "1",
+          "cells": [
+            {
+              "t": "badge",
+              "text": "cron",
+              "tone": "neutral",
+              "sort": "cron"
+            },
+            {
+              "t": "text",
+              "state": "empty",
+              "empty": "—"
+            },
+            {
+              "t": "labels",
+              "items": [
+                {
+                  "key": "desiredReplicas",
+                  "value": "3"
+                },
+                {
+                  "key": "end",
+                  "value": "0 18 * * 1-5"
+                },
+                {
+                  "key": "start",
+                  "value": "0 8 * * 1-5"
+                },
+                {
+                  "key": "timezone",
+                  "value": "Europe/Riga"
+                }
+              ],
+              "filterLink": false
+            },
+            {
+              "t": "ref",
+              "state": "empty",
+              "empty": "—"
+            }
+          ]
+        }
+      ],
+      "search": false,
+      "select": "none",
+      "empty": "Nothing to show"
+    },
+    {
+      "t": "table",
+      "k": "4",
+      "source": "rows",
+      "title": "Health of the metrics",
+      "total": 1,
+      "columns": [
+        {
+          "id": "metric",
+          "label": "Metric",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "status",
+          "label": "Status",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "failures-in-a-row",
+          "label": "Failures in a row",
+          "align": "end",
+          "width": "auto"
+        }
+      ],
+      "rows": [
+        {
+          "k": "0",
+          "cells": [
+            {
+              "t": "text",
+              "text": "s0-kafka-orders",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "s0-kafka-orders"
+            },
+            {
+              "t": "badge",
+              "text": "Happy",
+              "tone": "ok",
+              "sort": "Happy"
+            },
+            {
+              "t": "number",
+              "text": "0",
+              "value": 0,
+              "sort": 0
+            }
+          ]
+        }
+      ],
+      "search": false,
+      "select": "none",
+      "empty": "Nothing to show"
+    },
+    {
+      "t": "conditions",
+      "k": "5",
+      "columns": [
+        "type",
+        "status",
+        "reason",
+        "message"
+      ],
+      "rows": [
+        {
+          "type": "Ready",
+          "status": "True",
+          "reason": "ScaledObjectReady",
+          "message": "ScaledObject is defined correctly and is ready for scaling",
+          "tone": "ok"
+        },
+        {
+          "type": "Active",
+          "status": "True",
+          "reason": "ScalerActive",
+          "message": "Scaling is performed because triggers are active",
+          "tone": "neutral"
+        },
+        {
+          "type": "Fallback",
+          "status": "False",
+          "reason": "NoFallbackFound",
+          "message": "No fallbacks are active on this scaled object",
+          "tone": "ok"
+        },
+        {
+          "type": "Paused",
+          "status": "Unknown",
+          "tone": "warn"
+        }
+      ]
+    },
+    {
+      "t": "actions",
+      "k": "6",
+      "align": "start",
+      "actions": [
+        {
+          "t": "action",
+          "k": "6:pause",
+          "id": "pause",
+          "label": "Pause",
+          "kind": "dialog",
+          "intent": "default",
+          "icon": "pause",
+          "mutates": false,
+          "dialog": "pause"
+        }
+      ]
+    }
+  ]
+}

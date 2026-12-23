@@ -9,7 +9,7 @@
   // of the app.
   let {only}: {only?: string} = $props();
   const models = import.meta.glob<PanelModel>("../../testdata/ui-conformance/{models,render}/**/model.json", {import: "default", eager: true});
-  const fixtures = import.meta.glob<ClusterFixture>("../../testdata/ui-conformance/render/*/cluster.json", {import: "default", eager: true});
+  const fixtures = import.meta.glob<ClusterFixture>("../../testdata/ui-conformance/{models,render}/**/cluster.json", {import: "default", eager: true});
   const served = new Map<string, FixtureCluster>();
   installClusters(served);
   const cases = Object.entries(models)

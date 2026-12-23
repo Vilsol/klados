@@ -1,0 +1,343 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "virtualservice",
+  "label": "Routes",
+  "blocks": [
+    {
+      "t": "repeat",
+      "k": "0",
+      "total": 0,
+      "items": []
+    },
+    {
+      "t": "fields",
+      "k": "1",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "Hosts",
+          "value": {
+            "t": "chips",
+            "items": [
+              {
+                "text": "reviews.shop.svc.cluster.local"
+              },
+              {
+                "text": "reviews.example.com"
+              }
+            ]
+          }
+        },
+        {
+          "label": "Gateways",
+          "value": {
+            "t": "chips",
+            "items": [
+              {
+                "text": "every sidecar (mesh)"
+              },
+              {
+                "text": "istio-ingress/public",
+                "ref": {
+                  "gvr": "networking.istio.io.v1.gateways",
+                  "namespace": "istio-ingress",
+                  "name": "public",
+                  "text": "public",
+                  "served": true
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "2",
+      "title": "HTTP",
+      "blocks": [
+        {
+          "t": "repeat",
+          "k": "2.0",
+          "total": 2,
+          "items": [
+            {
+              "k": "0",
+              "blocks": [
+                {
+                  "t": "card",
+                  "k": "2.0[0].0",
+                  "title": "canary",
+                  "blocks": [
+                    {
+                      "t": "fields",
+                      "k": "2.0[0].0.0",
+                      "layout": "grid",
+                      "items": [
+                        {
+                          "label": "Matches",
+                          "value": {
+                            "t": "chips",
+                            "items": [
+                              {
+                                "text": "/reviews*"
+                              },
+                              {
+                                "text": "other rules"
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "t": "code",
+                      "k": "2.0[0].0.1",
+                      "title": "All that it matches",
+                      "text": "- uri:\n    prefix: /reviews\n- headers:\n    end-user:\n      exact: tester\n",
+                      "language": "yaml",
+                      "maxLines": 10
+                    },
+                    {
+                      "t": "table",
+                      "k": "2.0[0].0.3",
+                      "source": "rows",
+                      "total": 2,
+                      "columns": [
+                        {
+                          "id": "service",
+                          "label": "Service",
+                          "align": "start",
+                          "width": "auto"
+                        },
+                        {
+                          "id": "subset",
+                          "label": "Subset",
+                          "align": "start",
+                          "width": "auto"
+                        },
+                        {
+                          "id": "labels",
+                          "label": "Labels",
+                          "align": "start",
+                          "width": "auto"
+                        },
+                        {
+                          "id": "weight",
+                          "label": "Weight",
+                          "align": "start",
+                          "width": "auto"
+                        }
+                      ],
+                      "rows": [
+                        {
+                          "k": "0",
+                          "cells": [
+                            {
+                              "t": "ref",
+                              "text": "reviews",
+                              "ref": {
+                                "gvr": "core.v1.services",
+                                "namespace": "shop",
+                                "name": "reviews",
+                                "text": "reviews",
+                                "served": true
+                              },
+                              "sort": "reviews"
+                            },
+                            {
+                              "t": "text",
+                              "text": "v2",
+                              "tone": "neutral",
+                              "sort": "v2"
+                            },
+                            {
+                              "t": "labels",
+                              "items": [
+                                {
+                                  "key": "version",
+                                  "value": "v2"
+                                }
+                              ],
+                              "filterLink": false
+                            },
+                            {
+                              "t": "meter",
+                              "value": 20,
+                              "fraction": 0.2,
+                              "max": 100,
+                              "label": "20%",
+                              "thresholds": [],
+                              "sort": 0.2
+                            }
+                          ]
+                        },
+                        {
+                          "k": "1",
+                          "cells": [
+                            {
+                              "t": "ref",
+                              "text": "reviews.shop.svc.cluster.local",
+                              "ref": {
+                                "gvr": "core.v1.services",
+                                "namespace": "shop",
+                                "name": "reviews",
+                                "text": "reviews.shop.svc.cluster.local",
+                                "served": true
+                              },
+                              "sort": "reviews.shop.svc.cluster.local"
+                            },
+                            {
+                              "t": "text",
+                              "text": "v1",
+                              "tone": "neutral",
+                              "sort": "v1"
+                            },
+                            {
+                              "t": "labels",
+                              "items": [
+                                {
+                                  "key": "version",
+                                  "value": "v1"
+                                }
+                              ],
+                              "filterLink": false
+                            },
+                            {
+                              "t": "meter",
+                              "value": 80,
+                              "fraction": 0.8,
+                              "max": 100,
+                              "label": "80%",
+                              "thresholds": [],
+                              "sort": 0.8
+                            }
+                          ]
+                        }
+                      ],
+                      "search": false,
+                      "select": "none",
+                      "empty": "Nothing to show"
+                    },
+                    {
+                      "t": "fields",
+                      "k": "2.0[0].0.4",
+                      "layout": "inline",
+                      "items": [
+                        {
+                          "label": "Timeout",
+                          "value": {
+                            "t": "duration",
+                            "text": "2s",
+                            "seconds": 2,
+                            "copy": "2s"
+                          }
+                        },
+                        {
+                          "label": "Retries",
+                          "value": {
+                            "t": "number",
+                            "text": "3",
+                            "value": 3,
+                            "copy": "3"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "k": "1",
+              "blocks": [
+                {
+                  "t": "card",
+                  "k": "2.0[1].0",
+                  "title": "Route 2",
+                  "blocks": [
+                    {
+                      "t": "table",
+                      "k": "2.0[1].0.3",
+                      "source": "rows",
+                      "total": 1,
+                      "columns": [
+                        {
+                          "id": "service",
+                          "label": "Service",
+                          "align": "start",
+                          "width": "auto"
+                        },
+                        {
+                          "id": "subset",
+                          "label": "Subset",
+                          "align": "start",
+                          "width": "auto"
+                        },
+                        {
+                          "id": "labels",
+                          "label": "Labels",
+                          "align": "start",
+                          "width": "auto"
+                        },
+                        {
+                          "id": "weight",
+                          "label": "Weight",
+                          "align": "start",
+                          "width": "auto"
+                        }
+                      ],
+                      "rows": [
+                        {
+                          "k": "0",
+                          "cells": [
+                            {
+                              "t": "ref",
+                              "text": "reviews",
+                              "ref": {
+                                "gvr": "core.v1.services",
+                                "namespace": "shop",
+                                "name": "reviews",
+                                "text": "reviews",
+                                "served": true
+                              },
+                              "sort": "reviews"
+                            },
+                            {
+                              "t": "text",
+                              "text": "v3",
+                              "tone": "error",
+                              "sort": "v3"
+                            },
+                            {
+                              "t": "labels",
+                              "state": "empty",
+                              "empty": "—"
+                            },
+                            {
+                              "t": "meter",
+                              "value": 100,
+                              "fraction": 1,
+                              "max": 100,
+                              "label": "100%",
+                              "thresholds": [],
+                              "sort": 1
+                            }
+                          ]
+                        }
+                      ],
+                      "search": false,
+                      "select": "none",
+                      "empty": "Nothing to show"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

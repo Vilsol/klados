@@ -54,9 +54,6 @@
         {"role":"columnheader","sort":"none","children":[
           {"role":"button","name":"Reason"}
         ]},
-        {"role":"columnheader","children":[
-          "Message"
-        ]},
         {"role":"columnheader","sort":"none","children":[
           {"role":"button","name":"Last transition"}
         ]}
@@ -70,9 +67,6 @@
         ]},
         {"role":"gridcell","children":[
           "InsufficientPods"
-        ]},
-        {"role":"gridcell","children":[
-          "—"
         ]},
         {"role":"gridcell","children":[
           {"role":"time","at":"2026-12-20T11:00:00Z"}

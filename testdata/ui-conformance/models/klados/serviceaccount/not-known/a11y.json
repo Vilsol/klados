@@ -36,9 +36,9 @@
   ]},
   "Associated Bindings (this namespace)",
   "None found, but not all could be read",
-  {"role":"note","name":"This part could not be shown","description":"serviceaccount.yaml:46:13: data source clusterRoleBindings failed: Not permitted: list on rbac.authorization.k8s.io.v1.clusterrolebindings","children":[
+  {"role":"note","name":"This part could not be shown","description":"data source clusterRoleBindings failed: Not permitted: list on rbac.authorization.k8s.io.v1.clusterrolebindings","children":[
     "This part could not be shown",
-    "serviceaccount.yaml:46:13: data source clusterRoleBindings failed: Not permitted: list on rbac.authorization.k8s.io.v1.clusterrolebindings",
+    "data source clusterRoleBindings failed: Not permitted: list on rbac.authorization.k8s.io.v1.clusterrolebindings",
     "Plugin example"
   ]},
   {"role":"note","children":[

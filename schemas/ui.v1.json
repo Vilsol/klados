@@ -51,7 +51,7 @@
     "entry": { "$ref": "#/$defs/SidebarEntry", "description": "The content of sidebarEntry." },
     "steps": { "type": "array", "minItems": 1, "maxItems": 8, "items": { "$ref": "#/$defs/DialogStep" }, "description": "createForm: a multi-step flow instead of blocks with a form; needs submit." },
     "submit": { "$ref": "#/$defs/Action", "description": "createForm with steps: the action that runs at the end, an apply." },
-    "submitLabel": { "$ref": "#/$defs/Text", "description": "createForm with steps: the label of the final button.", "default": "Apply" },
+    "submitLabel": { "$ref": "#/$defs/Text", "description": "createForm with steps: the label of the final button, when it is to be another than that of submit.", "default": "Apply" },
     "sortBy": { "$ref": "#/$defs/Cel", "description": "listColumn: the sort key. Default: the value." },
     "width": { "$ref": "#/$defs/ColumnWidth", "description": "listColumn: the default width." },
     "align": { "$ref": "#/$defs/Align", "description": "listColumn: alignment. Default: end for number, quantity, duration and time; else start." },
@@ -2069,7 +2069,7 @@
         "form": { "$ref": "#/$defs/DialogForm", "description": "The inputs; the dialog's submit runs them." },
         "steps": { "type": "array", "minItems": 1, "maxItems": 8, "items": { "$ref": "#/$defs/DialogStep" }, "description": "A multi-step flow, at most 8." },
         "submit": { "$ref": "#/$defs/Action", "description": "Required with form or steps." },
-        "submitLabel": { "$ref": "#/$defs/Text", "default": "Apply", "description": "The submit button's text." },
+        "submitLabel": { "$ref": "#/$defs/Text", "default": "Apply", "description": "The submit button's text, when it is to be another than the label of submit." },
         "cancelLabel": { "$ref": "#/$defs/Text", "default": "Cancel", "description": "The cancel button's text; \"Close\" by default without a submit." }
       },
       "examples": [{ "title": "Scale ${metadata.name}", "form": { "inputs": [{ "id": "replicas", "label": "Replicas", "type": "number", "min": 0 }] }, "submit": { "label": "Scale", "patch": { "body": "{'spec': {'replicas': input.replicas}}", "subresource": "scale" } } }]

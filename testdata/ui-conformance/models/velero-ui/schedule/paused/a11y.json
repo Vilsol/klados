@@ -1,0 +1,35 @@
+[
+  {"role":"field","name":"State","children":[
+    "Paused",
+    {"role":"button","name":"Copy Paused"}
+  ]},
+  {"role":"field","name":"Schedule","children":[
+    "0 2 * * *",
+    {"role":"button","name":"Copy 0 2 * * *"}
+  ]},
+  {"role":"field","name":"Last backup","children":[
+    "none yet"
+  ]},
+  {"role":"field","name":"Kept for","children":[
+    "30d",
+    {"role":"button","name":"Copy 30d"}
+  ]},
+  {"role":"button","name":"Resume","description":"Read-only mode is on for prod","disabled":true},
+  {"role":"searchbox","name":"Search Table"},
+  {"role":"grid","name":"Table","busy":true,"children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Name"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Phase"}
+      ]},
+      {"role":"columnheader","sort":"descending","children":[
+        {"role":"button","name":"Started"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Errors"}
+      ]}
+    ]}
+  ]}
+]

@@ -1,0 +1,16 @@
+object: helmrelease.yaml
+patch:
+  status:
+    lastAttemptedRevision: 1.6.0
+    failures: 4
+    upgradeFailures: 3
+    conditions:
+      - {type: Ready, status: "False", reason: UpgradeFailed, message: "Helm upgrade failed for release shop/web with chart web@1.6.0: cannot patch \"web\" with kind Deployment: Deployment.apps \"web\" is invalid: spec.selector: Invalid value: field is immutable", lastTransitionTime: "2026-12-20T11:30:00Z", observedGeneration: 7}
+    history:
+      - {name: web, namespace: shop, version: 4, status: failed, chartName: web, chartVersion: 1.6.0, appVersion: "4.3", firstDeployed: "2026-12-01T09:00:00Z", lastDeployed: "2026-12-20T11:30:00Z"}
+      - {name: web, namespace: shop, version: 3, status: deployed, chartName: web, chartVersion: 1.5.1, appVersion: "4.2", firstDeployed: "2026-12-01T09:00:00Z", lastDeployed: "2026-12-19T08:15:00Z"}
+kinds:
+  apps.v1.deployments: {kind: Deployment, namespaced: true}
+  core.v1.services: {kind: Service, namespaced: true}
+  rbac.authorization.k8s.io.v1.clusterroles: {kind: ClusterRole}
+  source.toolkit.fluxcd.io.v1.helmrepositories: {kind: HelmRepository, namespaced: true}

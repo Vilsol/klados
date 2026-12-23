@@ -1,0 +1,88 @@
+{
+  "model": "model/1.0",
+  "slot": "page",
+  "template": "release",
+  "label": "web",
+  "blocks": [
+    {
+      "t": "group",
+      "k": "1",
+      "blocks": [
+        {
+          "t": "fields",
+          "k": "1.0",
+          "layout": "inline",
+          "items": [
+            {
+              "label": "Status",
+              "value": {
+                "t": "badge",
+                "state": "pending"
+              }
+            },
+            {
+              "label": "Chart",
+              "value": {
+                "t": "text",
+                "state": "pending"
+              }
+            },
+            {
+              "label": "App version",
+              "value": {
+                "t": "text",
+                "state": "pending"
+              }
+            },
+            {
+              "label": "Revision",
+              "value": {
+                "t": "number",
+                "state": "pending"
+              }
+            },
+            {
+              "label": "Updated",
+              "value": {
+                "t": "time",
+                "state": "pending"
+              }
+            }
+          ]
+        },
+        {
+          "t": "callout",
+          "k": "1.1",
+          "state": "pending"
+        },
+        {
+          "t": "tabs",
+          "k": "1.3",
+          "tabs": [
+            {
+              "id": "history",
+              "label": "History",
+              "blocks": [
+                {
+                  "t": "table",
+                  "k": "1.3/history.0",
+                  "state": "pending"
+                }
+              ]
+            },
+            {
+              "id": "values",
+              "label": "Values",
+              "state": "pending"
+            },
+            {
+              "id": "manifest",
+              "label": "Manifest",
+              "state": "pending"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

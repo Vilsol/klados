@@ -1,0 +1,13 @@
+object: scaledobject.yaml
+patch:
+  status:
+    health: {s0-kafka-orders: {numberOfFailures: 12, status: Failing}}
+    conditions:
+      - {type: Ready, status: "False", reason: TriggerError, message: "Triggers defined in ScaledObject are not working correctly"}
+      - {type: Active, status: Unknown, reason: UnkownState, message: No further information available}
+      - {type: Fallback, status: "True", reason: FallbackExists, message: "error getting metrics for trigger 0: kafka: client has run out of available brokers"}
+data: {hpa: {value: {metadata: {name: keda-hpa-orders, namespace: shop}, status: {currentReplicas: 4, desiredReplicas: 4}}}}
+kinds:
+  apps.v1.deployments: {kind: Deployment, namespaced: true}
+  autoscaling.v2.horizontalpodautoscalers: {kind: HorizontalPodAutoscaler, namespaced: true}
+  keda.sh.v1alpha1.triggerauthentications: {kind: TriggerAuthentication, namespaced: true}

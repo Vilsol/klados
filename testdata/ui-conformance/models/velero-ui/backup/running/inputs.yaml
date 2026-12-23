@@ -1,0 +1,9 @@
+object: backup.yaml
+patch: {status: {phase: InProgress, completionTimestamp: null, progress: {itemsBackedUp: 130, totalItems: 412}}}
+objects: []
+host: {now: "2026-12-20T02:02:00Z"}
+kinds:
+  velero.io.v1.backups: {kind: Backup, namespaced: true}
+  velero.io.v1.restores: {kind: Restore, namespaced: true}
+  velero.io.v1.downloadrequests: {kind: DownloadRequest, namespaced: true}
+  velero.io.v1.backupstoragelocations: {kind: BackupStorageLocation, namespaced: true}

@@ -2,10 +2,10 @@
   {"role":"dialog","name":"Cluster Node Health","children":[
     {"role":"heading","name":"Cluster Node Health","level":2},
     {"role":"field","name":"Nodes Ready","children":[
-      {"role":"img","name":"Error","description":"ui/cluster-health.yaml:25:24: data source health failed: k8s.list nodes: forbidden"}
+      {"role":"img","name":"Error","description":"data source health failed: k8s.list nodes: forbidden"}
     ]},
     {"role":"field","name":"Unique Taint Keys","children":[
-      {"role":"img","name":"Error","description":"ui/cluster-health.yaml:28:32: data source health failed: k8s.list nodes: forbidden"}
+      {"role":"img","name":"Error","description":"data source health failed: k8s.list nodes: forbidden"}
     ]},
     {"role":"field","name":"Cluster","children":[
       "test",
@@ -28,9 +28,9 @@
         ]}
       ]}
     ]},
-    {"role":"note","name":"This part could not be shown","description":"ui/cluster-health.yaml:47:16: data source health failed: k8s.list nodes: forbidden","children":[
+    {"role":"note","name":"This part could not be shown","description":"data source health failed: k8s.list nodes: forbidden","children":[
       "This part could not be shown",
-      "ui/cluster-health.yaml:47:16: data source health failed: k8s.list nodes: forbidden",
+      "data source health failed: k8s.list nodes: forbidden",
       "Plugin example"
     ]},
     {"role":"button","name":"Close"}

@@ -1,0 +1,8 @@
+views:
+  reports: {count: 12, facets: {failing: {"": 12}}, sums: {fail: 0, warn: 0, pass: 48}}
+  cluster: {state: forbidden}
+  failing: {count: 0}
+kinds:
+  apps.v1.deployments: {kind: Deployment, namespaced: true}
+  wgpolicyk8s.io.v1alpha2.policyreports: {kind: PolicyReport, namespaced: true}
+  wgpolicyk8s.io.v1alpha2.clusterpolicyreports: {kind: ClusterPolicyReport}

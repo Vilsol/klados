@@ -1,0 +1,278 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "chain",
+  "label": "Issuing",
+  "blocks": [
+    {
+      "t": "callout",
+      "k": "0",
+      "title": "A certificate is being issued",
+      "body": "Issuing certificate as Secret does not exist",
+      "tone": "info"
+    },
+    {
+      "t": "table",
+      "k": "1",
+      "source": "rows",
+      "title": "What the challenges wait for",
+      "total": 1,
+      "columns": [
+        {
+          "id": "domain",
+          "label": "Domain",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "type",
+          "label": "Type",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "state",
+          "label": "State",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "reason",
+          "label": "Reason",
+          "align": "start",
+          "width": "auto"
+        }
+      ],
+      "rows": [
+        {
+          "k": "0",
+          "cells": [
+            {
+              "t": "text",
+              "text": "www.shop.example.com",
+              "maxLines": 0,
+              "sort": "www.shop.example.com"
+            },
+            {
+              "t": "badge",
+              "text": "HTTP-01",
+              "tone": "neutral",
+              "sort": "HTTP-01"
+            },
+            {
+              "t": "badge",
+              "text": "pending",
+              "tone": "info",
+              "sort": "pending"
+            },
+            {
+              "t": "text",
+              "text": "Waiting for HTTP-01 challenge propagation: failed to perform self check GET request 'http://www.shop.example.com/.well-known/acme-challenge/x': dial tcp: lookup www.shop.example.com: no such host",
+              "maxLines": 0,
+              "sort": "Waiting for HTTP-01 challenge propagation: failed to perform self check GET request 'http://www.shop.example.com/.well-known/acme-challenge/x': dial tcp: lookup www.shop.example.com: no such host"
+            }
+          ],
+          "onClick": {
+            "t": "action",
+            "k": "1[0]:onRowClick:open-the-challenge",
+            "id": "open-the-challenge",
+            "label": "Open the challenge",
+            "kind": "open",
+            "intent": "default",
+            "mutates": false,
+            "ref": {
+              "gvr": "acme.cert-manager.io.v1.challenges",
+              "namespace": "shop",
+              "name": "shop-tls-4-1234567890-2",
+              "text": "shop-tls-4-1234567890-2",
+              "served": true
+            },
+            "in": "drawer"
+          }
+        }
+      ],
+      "search": false,
+      "select": "none",
+      "empty": "Nothing to show"
+    },
+    {
+      "t": "section",
+      "k": "2",
+      "title": "Chain",
+      "blocks": [
+        {
+          "t": "tree",
+          "k": "2.0",
+          "nodes": [
+            {
+              "k": "cert-manager.io.v1.certificates|shop|shop-tls",
+              "label": "Certificate shop-tls",
+              "value": {
+                "t": "badge",
+                "text": "Issuing",
+                "tone": "info"
+              },
+              "ref": {
+                "gvr": "cert-manager.io.v1.certificates",
+                "kind": "Certificate",
+                "namespace": "shop",
+                "name": "shop-tls",
+                "text": "shop-tls"
+              },
+              "children": [
+                {
+                  "k": "cert-manager.io.v1.certificaterequests|shop|shop-tls-4",
+                  "label": "CertificateRequest shop-tls-4",
+                  "value": {
+                    "t": "badge",
+                    "text": "Pending",
+                    "tone": "info"
+                  },
+                  "ref": {
+                    "gvr": "cert-manager.io.v1.certificaterequests",
+                    "kind": "CertificateRequest",
+                    "namespace": "shop",
+                    "name": "shop-tls-4",
+                    "text": "shop-tls-4"
+                  },
+                  "children": [
+                    {
+                      "k": "acme.cert-manager.io.v1.orders|shop|shop-tls-4-1234567890",
+                      "label": "Order shop-tls-4-1234567890",
+                      "value": {
+                        "t": "badge",
+                        "text": "pending",
+                        "tone": "info"
+                      },
+                      "ref": {
+                        "gvr": "acme.cert-manager.io.v1.orders",
+                        "kind": "Order",
+                        "namespace": "shop",
+                        "name": "shop-tls-4-1234567890",
+                        "text": "shop-tls-4-1234567890"
+                      },
+                      "children": [
+                        {
+                          "k": "acme.cert-manager.io.v1.challenges|shop|shop-tls-4-1234567890-1",
+                          "label": "Challenge shop-tls-4-1234567890-1",
+                          "value": {
+                            "t": "badge",
+                            "text": "valid",
+                            "tone": "ok"
+                          },
+                          "ref": {
+                            "gvr": "acme.cert-manager.io.v1.challenges",
+                            "kind": "Challenge",
+                            "namespace": "shop",
+                            "name": "shop-tls-4-1234567890-1",
+                            "text": "shop-tls-4-1234567890-1"
+                          }
+                        },
+                        {
+                          "k": "acme.cert-manager.io.v1.challenges|shop|shop-tls-4-1234567890-2",
+                          "label": "Challenge shop-tls-4-1234567890-2",
+                          "value": {
+                            "t": "badge",
+                            "text": "pending",
+                            "tone": "info"
+                          },
+                          "ref": {
+                            "gvr": "acme.cert-manager.io.v1.challenges",
+                            "kind": "Challenge",
+                            "namespace": "shop",
+                            "name": "shop-tls-4-1234567890-2",
+                            "text": "shop-tls-4-1234567890-2"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "expandDepth": 4
+        }
+      ]
+    },
+    {
+      "t": "repeat",
+      "k": "3",
+      "total": 1,
+      "items": [
+        {
+          "k": "shop-tls-4",
+          "blocks": [
+            {
+              "t": "card",
+              "k": "3[shop-tls-4].0",
+              "title": "shop-tls-4",
+              "subtitle": "Revision 4",
+              "collapsible": true,
+              "blocks": [
+                {
+                  "t": "conditions",
+                  "k": "3[shop-tls-4].0.0",
+                  "columns": [
+                    "type",
+                    "status",
+                    "reason",
+                    "message",
+                    "lastTransitionTime"
+                  ],
+                  "rows": [
+                    {
+                      "type": "Approved",
+                      "status": "True",
+                      "reason": "cert-manager.io",
+                      "message": "Certificate request has been approved by cert-manager.io",
+                      "lastTransitionTime": "2026-12-20T11:40:00Z",
+                      "tone": "ok"
+                    },
+                    {
+                      "type": "Ready",
+                      "status": "False",
+                      "reason": "Pending",
+                      "message": "Waiting on certificate issuance from order shop/shop-tls-4-1234567890: \"pending\"",
+                      "lastTransitionTime": "2026-12-20T11:40:00Z",
+                      "tone": "error"
+                    }
+                  ]
+                }
+              ],
+              "onClick": {
+                "t": "action",
+                "k": "3[shop-tls-4].0:onClick:open",
+                "id": "open",
+                "label": "Open",
+                "kind": "open",
+                "intent": "default",
+                "mutates": false,
+                "ref": {
+                  "gvr": "cert-manager.io.v1.certificaterequests",
+                  "namespace": "shop",
+                  "name": "shop-tls-4",
+                  "text": "shop-tls-4",
+                  "served": true
+                },
+                "in": "drawer"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "4",
+      "title": "What the Secret holds",
+      "blocks": [
+        {
+          "t": "text",
+          "k": "4.0",
+          "text": "The Secret shop-tls has no certificate yet"
+        }
+      ]
+    }
+  ]
+}

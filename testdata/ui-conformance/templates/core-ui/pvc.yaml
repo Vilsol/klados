@@ -1,0 +1,55 @@
+# Row 16 of docs/PLUGIN_UI.md, section 12: a PersistentVolumeClaim, with a dialog
+# to make it larger where its storage class lets it grow.
+schema: ui/1.0
+slot: detailTab
+id: pvc
+label: Volume
+gvr: core.v1.persistentvolumeclaims
+data:
+  class:
+    lookup: {gvr: storage.k8s.io.v1.storageclasses, name: "spec.?storageClassName.orValue('')"}
+let:
+  requested: spec.resources.requests.storage
+  size: status.?capacity.?storage.orValue('')
+  grows: "sources.class.state == 'ready' && data.class != null && data.class.?allowVolumeExpansion.orValue(false)"
+  resizing: "let.size != '' && quantity(let.size).compareTo(quantity(let.requested)) < 0"
+blocks:
+  - when: "status.?phase.orValue('') == 'Pending'"
+    callout: {tone: warn, title: Waits for a volume, body: "Nothing has bound this claim yet. Its events say what is missing."}
+  - when: let.resizing
+    callout: {tone: info, title: "Growing to ${formatQuantity(let.requested, 'bytes')}", body: "${status.?conditions.orValue([]).map(c, c.?message.orValue(c.type)).join(' ')}"}
+  - fields:
+      items:
+        - {label: Phase, value: {badge: "status.?phase.orValue('Unknown')"}}
+        - {label: Size, value: {quantity: let.size, unit: bytes, empty: Not bound}}
+        - {label: Requested, value: {quantity: let.requested, unit: bytes}}
+        - {label: Storage class, value: {ref: "has(spec.storageClassName) ? ref('storage.k8s.io.v1.storageclasses', '', spec.storageClassName) : {}"}}
+        - {label: Access modes, value: {chips: spec.accessModes}}
+        - {label: Volume, value: {ref: "has(spec.volumeName) ? ref('core.v1.persistentvolumes', '', spec.volumeName) : {}", empty: Not bound}}
+        - {label: Volume mode, value: "spec.?volumeMode.orValue('Filesystem')"}
+  - actions:
+      - id: expand
+        label: Expand
+        icon: gauge
+        dialog: expand
+        disabledWhen: "!let.grows || let.size == ''"
+        disabledReason: >-
+          ${let.size == '' ? 'The claim has no volume yet' : sources.class.state != 'ready' ? 'Its storage class is not known'
+          : 'Its storage class does not allow volumes to grow'}
+dialogs:
+  expand:
+    title: "Expand ${metadata.name}"
+    form:
+      inputs:
+        - id: size
+          label: New size
+          type: quantity
+          unit: bytes
+          required: true
+          default: let.requested
+          help: A volume cannot be made smaller again.
+          validate:
+            - {rule: "quantity(input.size).compareTo(quantity(let.requested)) > 0", message: "Give more than the ${let.requested} that it asks for now."}
+    submit:
+      label: Expand
+      patch: {body: "{'spec': {'resources': {'requests': {'storage': input.size}}}}"}

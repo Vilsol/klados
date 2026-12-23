@@ -1,0 +1,8 @@
+object: backup.yaml
+patch: {status: {phase: FailedValidation, validationErrors: ["an existing backup storage location was not specified at backup creation time and the default default was not found."], startTimestamp: null, completionTimestamp: null, expiration: null, progress: null}}
+objects: []
+kinds:
+  velero.io.v1.backups: {kind: Backup, namespaced: true}
+  velero.io.v1.restores: {kind: Restore, namespaced: true}
+  velero.io.v1.downloadrequests: {kind: DownloadRequest, namespaced: true}
+  velero.io.v1.backupstoragelocations: {kind: BackupStorageLocation, namespaced: true}

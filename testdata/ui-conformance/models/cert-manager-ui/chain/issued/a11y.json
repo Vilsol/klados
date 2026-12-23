@@ -1,0 +1,48 @@
+[
+  {"role":"region","name":"Chain","children":[
+    {"role":"heading","name":"Chain","level":3},
+    {"role":"tree","name":"Tree","children":[
+      {"role":"treeitem","name":"Certificate shop-tls","description":"Ready","selected":false,"children":[
+        {"role":"link","name":"Certificate shop-tls"},
+        "Ready"
+      ]}
+    ]}
+  ]},
+  "No CertificateRequest belongs to this Certificate",
+  {"role":"region","name":"What the Secret holds","children":[
+    {"role":"heading","name":"What the Secret holds","level":3},
+    {"role":"field","name":"Secret","children":[
+      {"role":"link","name":"shop-tls"},
+      {"role":"button","name":"Copy shop-tls"}
+    ]},
+    {"role":"field","name":"Subject","children":[
+      "CN=shop.example.com",
+      {"role":"button","name":"Copy CN=shop.example.com"}
+    ]},
+    {"role":"field","name":"Issued by","children":[
+      "CN=R11,O=Let's Encrypt,C=US",
+      {"role":"button","name":"Copy CN=R11,O=Let's Encrypt,C=US"}
+    ]},
+    {"role":"field","name":"Serial number","children":[
+      "04:9a:be:11:77",
+      {"role":"button","name":"Copy 04:9a:be:11:77"}
+    ]},
+    {"role":"field","name":"Names","children":[
+      {"role":"list","children":[
+        {"role":"listitem","children":[
+          "shop.example.com"
+        ]},
+        {"role":"listitem","children":[
+          "www.shop.example.com"
+        ]},
+        {"role":"listitem","children":[
+          "api.shop.example.com"
+        ]}
+      ]}
+    ]},
+    {"role":"field","name":"Expires","children":[
+      {"role":"time","at":"2027-01-14T12:00:00Z"},
+      {"role":"button","name":"Copy 2027-01-14T12:00:00Z"}
+    ]}
+  ]}
+]

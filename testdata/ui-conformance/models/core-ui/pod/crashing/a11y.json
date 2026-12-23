@@ -1,0 +1,154 @@
+[
+  {"role":"note","name":"1 container cannot start","children":[
+    {"role":"img","name":"Error"},
+    "1 container cannot start",
+    "app: back-off 5m0s restarting failed container=app pod=web-7d9f6c-x2x9k",
+    {"role":"button","name":"Last logs"}
+  ]},
+  {"role":"region","name":"Events of web-7d9f6c-x2x9k","children":[
+    {"role":"list","children":[
+      {"role":"listitem","children":[
+        "Warning BackOff Back-off restarting failed container app in pod web-7d9f6c-x2x9k",
+        {"role":"time","at":"2026-12-20T11:59:00Z"}
+      ]}
+    ]}
+  ]},
+  {"role":"field","name":"Phase","children":[
+    "Running",
+    {"role":"button","name":"Copy Running"}
+  ]},
+  {"role":"field","name":"Node","children":[
+    {"role":"link","name":"worker-1"},
+    {"role":"button","name":"Copy worker-1"}
+  ]},
+  {"role":"field","name":"Pod IP","children":[
+    "10.0.3.7",
+    {"role":"button","name":"Copy 10.0.3.7"}
+  ]},
+  {"role":"field","name":"Service account","children":[
+    {"role":"link","name":"web"},
+    {"role":"button","name":"Copy web"}
+  ]},
+  {"role":"field","name":"Quality of service","children":[
+    "—"
+  ]},
+  {"role":"field","name":"Started","children":[
+    "—"
+  ]},
+  {"role":"region","name":"Containers","children":[
+    {"role":"heading","name":"Containers","level":3},
+    {"role":"article","name":"app","children":[
+      {"role":"heading","name":"app","level":4},
+      "registry.example.com/shop/web:4.2.0",
+      "CrashLoopBackOff",
+      {"role":"field","name":"Ready","children":[
+        "No",
+        {"role":"button","name":"Copy No"}
+      ]},
+      {"role":"field","name":"Restarts","children":[
+        "12",
+        {"role":"button","name":"Copy 12"}
+      ]},
+      {"role":"field","name":"Tag","children":[
+        "4.2.0",
+        {"role":"button","name":"Copy 4.2.0"}
+      ]},
+      {"role":"field","name":"CPU","children":[
+        "100m / 500m",
+        {"role":"button","name":"Copy 100m / 500m"}
+      ]},
+      {"role":"field","name":"Memory","children":[
+        {"role":"text","name":"128 / 256 MiB","description":"128Mi / 256Mi"},
+        {"role":"button","name":"Copy 128 / 256 MiB"}
+      ]},
+      {"role":"field","name":"Last exit","children":[
+        "Error (1)",
+        {"role":"button","name":"Copy Error (1)"}
+      ]},
+      {"role":"field","name":"Ports","children":[
+        {"role":"list","children":[
+          {"role":"listitem","children":[
+            "8080/TCP"
+          ]},
+          {"role":"listitem","children":[
+            "9090/UDP"
+          ]}
+        ]}
+      ]},
+      {"role":"button","name":"Logs"},
+      {"role":"button","name":"Shell","description":"The container does not run","disabled":true}
+    ]},
+    {"role":"article","name":"metrics","children":[
+      {"role":"heading","name":"metrics","level":4},
+      "registry.example.com/metrics:2",
+      "Running",
+      {"role":"field","name":"Ready","children":[
+        "Yes",
+        {"role":"button","name":"Copy Yes"}
+      ]},
+      {"role":"field","name":"Restarts","children":[
+        "0",
+        {"role":"button","name":"Copy 0"}
+      ]},
+      {"role":"field","name":"Tag","children":[
+        "2",
+        {"role":"button","name":"Copy 2"}
+      ]},
+      {"role":"field","name":"CPU","children":[
+        "—"
+      ]},
+      {"role":"field","name":"Memory","children":[
+        {"role":"text","name":"32 MiB","description":"32Mi"},
+        {"role":"button","name":"Copy 32 MiB"}
+      ]},
+      {"role":"button","name":"Logs"},
+      {"role":"button","name":"Shell"}
+    ]}
+  ]},
+  {"role":"tablist","children":[
+    {"role":"tab","name":"Conditions","selected":true},
+    {"role":"tab","name":"Logs","selected":false},
+    {"role":"tab","name":"Terminal","selected":false},
+    {"role":"tab","name":"Events","selected":false},
+    {"role":"tab","name":"Usage","selected":false},
+    {"role":"tab","name":"YAML","selected":false}
+  ]},
+  {"role":"tabpanel","name":"Conditions","children":[
+    {"role":"grid","name":"Conditions","children":[
+      {"role":"row","children":[
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Type"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Status"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Reason"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Message"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Last transition"}
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "Ready"
+        ]},
+        {"role":"gridcell","children":[
+          "False"
+        ]},
+        {"role":"gridcell","children":[
+          "ContainersNotReady"
+        ]},
+        {"role":"gridcell","children":[
+          "containers with unready status: [app]"
+        ]},
+        {"role":"gridcell","children":[
+          {"role":"time","at":"2026-12-20T11:50:00Z"}
+        ]}
+      ]}
+    ]}
+  ]}
+]

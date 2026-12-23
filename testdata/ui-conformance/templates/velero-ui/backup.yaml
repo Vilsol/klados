@@ -1,0 +1,97 @@
+# Row 33 of docs/PLUGIN_UI.md, section 12: a Velero Backup. Its log is a file in the
+# object store: Velero gives an address of it for a DownloadRequest.
+schema: ui/1.0
+slot: detailTab
+id: backup
+label: Backup
+gvr: velero.io.v1.backups
+tick: 1m
+data:
+  restores:
+    lookupAll: {gvr: velero.io.v1.restores, namespace: metadata.namespace, filter: item.spec.backupName == args.name}
+    args: {name: metadata.name}
+  log:
+    lookup: {gvr: velero.io.v1.downloadrequests, namespace: metadata.namespace, name: metadata.name + '-log'}
+let:
+  phase: "status.?phase.orValue('New')"
+  bad: "let.phase in ['Failed', 'PartiallyFailed', 'FailedValidation', 'FinalizingPartiallyFailed', 'WaitingForPluginOperationsPartiallyFailed']"
+  at: "let.phase in ['New', 'FailedValidation'] ? 0 : let.phase.startsWith('WaitingForPluginOperations') ? 2 : let.phase.startsWith('Finalizing') ? 3 : let.phase == 'Completed' || let.phase == 'PartiallyFailed' ? 4 : 1"
+  done: "let.phase in ['Completed', 'PartiallyFailed']"
+  link: "data.log.?status.?downloadURL.orValue('')"
+blocks:
+  - when: let.bad
+    callout:
+      tone: "let.phase.endsWith('PartiallyFailed') ? 'warn' : 'error'"
+      title: "${let.phase == 'FailedValidation' ? 'Velero refuses this backup' : let.phase == 'PartiallyFailed' ? 'Some of it could not be backed up' : 'The backup failed'}"
+      body: "${status.?failureReason.orValue(status.?validationErrors.orValue([]).join(' '))}${status.?errors.orValue(0) > 0 ? plural(status.errors, 'error') + ' in its log.' : ''}"
+  - steps: "['Validate', 'Back up', 'Wait for plugins', 'Finalize']"
+    current: let.at
+    failed: let.bad && !let.done
+  - fields:
+      items:
+        - {label: Phase, value: {badge: let.phase, tone: "let.phase.endsWith('PartiallyFailed') ? 'warn' : let.bad ? 'error' : toneOf(let.phase)"}}
+        - label: Items
+          when: has(status.progress)
+          value:
+            value: "status.progress.?itemsBackedUp.orValue(0)"
+            max: "status.progress.?totalItems.orValue(0)"
+            label: "${status.progress.?itemsBackedUp.orValue(0)} of ${status.progress.?totalItems.orValue(0)}"
+        - {label: Errors, value: {number: "status.?errors.orValue(0)", tone: "status.?errors.orValue(0) > 0 ? 'error' : 'neutral'"}}
+        - {label: Warnings, value: {number: "status.?warnings.orValue(0)", tone: "status.?warnings.orValue(0) > 0 ? 'warn' : 'neutral'"}}
+        - {label: Started, value: {time: "status.?startTimestamp.orValue('')", empty: not yet}}
+        - label: Took
+          when: has(status.completionTimestamp)
+          value: {duration: "t(status.completionTimestamp) - t(status.startTimestamp)"}
+        - {label: Expires, value: {time: "status.?expiration.orValue('')"}}
+        - {label: Namespaces, value: {chips: "spec.?includedNamespaces.orValue(['*']).map(n, n == '*' ? 'all' : n)"}}
+        - {label: Location, value: {ref: "ref('velero.io.v1.backupstoragelocations', metadata.namespace, spec.?storageLocation.orValue('default'))"}}
+  - actions:
+      - {id: restore, label: Restore, icon: rotate-ccw, intent: primary, dialog: restore, disabledWhen: "!let.done", disabledReason: Only a backup that ended can be restored}
+      - id: ask-log
+        label: Get the log
+        when: let.link == '' || t(data.log.status.expiration) < host.now
+        disabledWhen: "!let.done && let.phase != 'Failed' || data.log != null"
+        disabledReason: "${data.log != null ? 'Velero prepares it' : 'The log is there when the backup ended'}"
+        apply:
+          object: >-
+            {'apiVersion': 'velero.io/v1', 'kind': 'DownloadRequest', 'metadata': {'name': metadata.name + '-log', 'namespace': metadata.namespace},
+             'spec': {'target': {'kind': 'BackupLog', 'name': metadata.name}}}
+      - {id: open-log, label: Download the log, icon: download, when: "let.link != '' && t(data.log.status.expiration) >= host.now", external: let.link}
+  - table:
+      title: Restores
+      rows: data.restores
+      rowKey: row.metadata.uid
+      empty: Nobody restored it
+      columns:
+        - {label: Name, value: {ref: "ref('velero.io.v1.restores', row.metadata.namespace, row.metadata.name)"}}
+        - {label: Phase, value: {badge: "row.status.?phase.orValue('New')"}}
+        - {label: Started, value: {time: "row.status.?startTimestamp.orValue('')"}}
+        - {label: Errors, value: {number: "row.status.?errors.orValue(0)"}}
+        - {label: Warnings, value: {number: "row.status.?warnings.orValue(0)"}}
+dialogs:
+  restore:
+    title: "Restore ${metadata.name}"
+    form:
+      inputs:
+        - {id: name, label: Name, type: text, format: dns1123Subdomain, required: true, default: "metadata.name + '-restore'"}
+        - id: namespaces
+          label: Namespaces
+          type: multiSelect
+          style: checkboxes
+          allowCustom: true
+          options: "spec.?includedNamespaces.orValue([]).filter(n, n != '*')"
+          help: None chosen restores all that the backup has.
+        - id: policy
+          label: Objects that exist already
+          type: select
+          style: radio
+          options: [{value: none, label: Leave them as they are}, {value: update, label: Update them to the backup}]
+          default: "'none'"
+    submit:
+      label: Restore
+      apply:
+        object: >-
+          {'apiVersion': 'velero.io/v1', 'kind': 'Restore', 'metadata': {'name': input.name, 'namespace': metadata.namespace},
+           'spec': {'backupName': metadata.name, 'includedNamespaces': size(input.namespaces) == 0 ? ['*'] : input.namespaces, 'existingResourcePolicy': input.policy}}
+      confirm: {title: "Restore ${metadata.name} into this cluster?", preview: true}
+      onSuccess: {toast: "Restore ${input.name} was created"}

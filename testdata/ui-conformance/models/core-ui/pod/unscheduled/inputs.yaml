@@ -1,0 +1,3 @@
+# Nothing runs yet, so there is no node, no address and no shell.
+object: klados/pod.json
+patch: {spec: {nodeName: null}, status: {phase: Pending, podIP: null, startTime: null, containerStatuses: null, conditions: [{type: PodScheduled, status: "False", reason: Unschedulable, message: "0/3 nodes are available: 3 Insufficient cpu."}]}}

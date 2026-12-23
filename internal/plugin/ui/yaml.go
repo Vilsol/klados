@@ -148,7 +148,7 @@ func parseYAML(src []byte) (*node, *parseError) {
 	dec := yaml.NewDecoder(bytes.NewReader(src))
 	var doc yaml.Node
 	if err := dec.Decode(&doc); err != nil {
-		perr := yamlError(err)
+		perr := yamlError(src, err)
 		perr.line = mistakeLine(src, perr.line)
 		return nil, perr
 	}
@@ -277,7 +277,10 @@ func mistakeLine(src []byte, from int) int {
 	return bad
 }
 
-func yamlError(err error) *parseError {
+// bareOptional is a value with a ? inside { } or [ ] that has no quotes: YAML ends it there.
+var bareOptional = regexp.MustCompile(`[{\[].*[:,\[]\s*[^\s"'{\[,][^"',{}]*\?`)
+
+func yamlError(src []byte, err error) *parseError {
 	msg := err.Error()
 	var te *yaml.TypeError
 	if errors.As(err, &te) && len(te.Errors) > 0 {
@@ -302,7 +305,11 @@ func yamlError(err error) *parseError {
 	if line == 0 {
 		line = 1
 	}
-	return &parseError{line, 1, "not valid YAML: " + msg, "check the indentation and the brackets around this line"}
+	fix := "check the indentation and the brackets around this line"
+	if lines := bytes.Split(src, []byte("\n")); line <= len(lines) && bareOptional.Match(lines[line-1]) {
+		fix = "inside { } and [ ] an expression with a ? needs quotes: {text: \"status.?phase\"}"
+	}
+	return &parseError{line, 1, "not valid YAML: " + msg, fix}
 }
 
 func invalidUTF8(src []byte) (line, col int) {

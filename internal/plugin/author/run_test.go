@@ -54,48 +54,16 @@ func failures(t testing.TB, p *Plugin, update bool) (n int, problems []string) {
 	return len(outcomes), problems
 }
 
-var conformanceManifests = map[string]string{
-	"argo-ui": `{"schemaVersion": 1, "name": "argo-ui", "version": "0.1.0", "displayName": "Argo UI", "minHostVersion": "0.1.0",
-		"permissions": {"resources": [
-			{"group": "argoproj.io", "version": "v1alpha1", "resource": "applications", "verbs": ["get", "patch"]},
-			{"group": "argoproj.io", "version": "v1alpha1", "resource": "rollouts", "verbs": ["patch"]},
-			{"group": "argoproj.io", "version": "v1alpha1", "resource": "analysisruns", "verbs": ["list", "watch"]},
-			{"group": "apps", "version": "v1", "resource": "deployments", "verbs": ["get"]},
-			{"group": "", "version": "v1", "resource": "services", "verbs": ["get"]},
-			{"group": "apps", "version": "v1", "resource": "replicasets", "verbs": ["list", "watch"]},
-			{"group": "", "version": "v1", "resource": "pods", "verbs": ["list", "watch"]}]},
-		"extensions": {"ui": ["ui/"]}}`,
-	"gateway-ui": `{"schemaVersion": 1, "name": "gateway-ui", "version": "0.1.0", "displayName": "Gateway UI", "minHostVersion": "0.1.0",
-		"permissions": {"resources": [{"group": "gateway.networking.k8s.io", "version": "v1", "resource": "httproutes", "verbs": ["get", "list", "watch"]}, {"group": "", "version": "v1", "resource": "services", "verbs": ["get"]}]},
-		"extensions": {"ui": ["ui/"]}}`,
-	"crossplane-ui": `{"schemaVersion": 1, "name": "crossplane-ui", "version": "0.1.0", "displayName": "Crossplane UI", "minHostVersion": "0.1.0",
-		"permissions": {"resources": [
-			{"group": "platform.example.org", "version": "v1alpha1", "resource": "xdatabases", "verbs": ["get", "patch"]},
-			{"group": "network.example.org", "version": "v1alpha1", "resource": "xnetworks", "verbs": ["get"]},
-			{"group": "ec2.aws.upbound.io", "version": "v1beta1", "resource": "vpcs", "verbs": ["get"]},
-			{"group": "rds.aws.upbound.io", "version": "v1beta1", "resource": "instances", "verbs": ["get"]},
-			{"group": "rds.aws.upbound.io", "version": "v1beta1", "resource": "parametergroups", "verbs": ["get"]}]},
-		"extensions": {"ui": ["ui/"]}}`,
-	"flux-ui": `{"schemaVersion": 1, "name": "flux-ui", "version": "0.3.0", "displayName": "Flux UI", "minHostVersion": "0.1.0",
-"permissions": {"resources": [{"group": "kustomize.toolkit.fluxcd.io", "version": "v1", "resource": "kustomizations", "verbs": ["list", "watch", "get", "patch"]}]},
-"extensions": {"ui": ["ui/"]}}`,
-	"hello-plugin": `{"schemaVersion": 1, "name": "hello-plugin", "version": "0.1.0", "displayName": "Hello", "minHostVersion": "0.1.0",
-"permissions": {"resources": [{"group": "apps", "version": "v1", "resource": "deployments", "verbs": ["list", "watch"]}]},
-"extensions": {"ui": ["ui/"]}}`,
-	"scaler": `{"schemaVersion": 1, "name": "scaler", "version": "0.1.0", "displayName": "Scaler", "minHostVersion": "0.1.0",
-"permissions": {"resources": [{"group": "apps", "version": "v1", "resource": "deployments", "verbs": ["patch"]}, {"group": "", "version": "v1", "resource": "configmaps", "verbs": ["get", "create"]}]},
-"extensions": {"ui": ["ui/"]}}`,
-	"node-annotator": `{"schemaVersion": 1, "name": "node-annotator", "version": "0.1.0", "displayName": "Node Annotator", "minHostVersion": "0.1.0",
-"permissions": {"metrics": true, "resources": [{"group": "", "version": "v1", "resource": "nodes", "verbs": ["get", "list", "watch"]}, {"group": "", "version": "v1", "resource": "configmaps", "verbs": ["create"]}], "storage": true},
-"extensions": {"ui": ["ui/"], "enrichers": {"wasm": "plugin.wasm", "gvrs": ["core.v1.nodes"]}, "data": [{"name": "clusterHealth"}]}}`,
-}
-
 // A case of a plugin gives the model that the same case of the conformance suite
 // gives in the app.
 func TestCases_AreThoseOfTheSuite(t *testing.T) {
-	for name, manifest := range conformanceManifests {
+	manifests, err := filepath.Glob(filepath.Join(conformance, "templates", "*", "manifest.json"))
+	testza.AssertNoError(t, err)
+	testza.AssertGreater(t, len(manifests), 15)
+	for _, manifest := range manifests {
+		name := filepath.Base(filepath.Dir(manifest))
 		t.Run(name, func(t *testing.T) {
-			files := map[string]string{"manifest.json": manifest}
+			files := map[string]string{"manifest.json": read(t, manifest)}
 			add := func(pattern string, to func(file string) string) {
 				found, err := filepath.Glob(filepath.Join(conformance, pattern))
 				testza.AssertNoError(t, err)
@@ -105,19 +73,15 @@ func TestCases_AreThoseOfTheSuite(t *testing.T) {
 			}
 			add("templates/"+name+"/*.yaml", func(f string) string { return "ui/" + filepath.Base(f) })
 			add("fixtures/*.*", func(f string) string { return "fixtures/" + filepath.Base(f) })
+			add("fixtures/*/*.*", func(f string) string { return "fixtures/" + filepath.Base(filepath.Dir(f)) + "/" + filepath.Base(f) })
 			slots := map[string]string{}
 			for _, tmpl := range open(t, folder(t, files)).UI.Templates {
 				slots[tmpl.ID] = tmpl.Slot
 			}
 			cases := 0
-			// 1.0 and 1 are one number for a data function, which answers with JSON.
-			const float = "node-annotator-cluster-health/dialog"
 			add("models/"+name+"/*/*/*", func(f string) string {
 				rel, err := filepath.Rel(filepath.Join(conformance, "models", name), f)
 				testza.AssertNoError(t, err)
-				if strings.Contains(f, float) {
-					return "testdata/float"
-				}
 				if filepath.Base(f) == modelFile {
 					cases++
 				}
@@ -126,7 +90,7 @@ func TestCases_AreThoseOfTheSuite(t *testing.T) {
 			})
 			for file, src := range files {
 				if filepath.Base(file) == inputsFile {
-					files[file] = strings.NewReplacer("object: ", "object: ../../../../../fixtures/", "objects: [", "objects: [../../../../../fixtures/").Replace(src)
+					files[file] = strings.NewReplacer("object: ", "object: ../../../../../fixtures/", "objects: []", "objects: []", "objects: [", "objects: [../../../../../fixtures/").Replace(src)
 				}
 			}
 			n, problems := failures(t, open(t, folder(t, files)), false)

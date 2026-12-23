@@ -1,0 +1,14 @@
+object: certificate.yaml
+patch:
+  status:
+    conditions:
+      - {type: Ready, status: "False", reason: DoesNotExist, message: Issuing certificate as Secret does not exist, lastTransitionTime: "2026-12-20T11:40:00Z"}
+      - {type: Issuing, status: "True", reason: DoesNotExist, message: Issuing certificate as Secret does not exist, lastTransitionTime: "2026-12-20T11:40:00Z"}
+objects: [certificate-chain.yaml]
+data: {x509: {value: null}}
+kinds:
+  core.v1.secrets: {kind: Secret, namespaced: true}
+  cert-manager.io.v1.certificates: {kind: Certificate, namespaced: true}
+  cert-manager.io.v1.certificaterequests: {kind: CertificateRequest, namespaced: true}
+  acme.cert-manager.io.v1.orders: {kind: Order, namespaced: true}
+  acme.cert-manager.io.v1.challenges: {kind: Challenge, namespaced: true}

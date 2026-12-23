@@ -1,0 +1,322 @@
+{
+  "model": "model/1.0",
+  "slot": "page",
+  "template": "overview",
+  "label": "Policy reports",
+  "blocks": [
+    {
+      "t": "stats",
+      "k": "0",
+      "items": [
+        {
+          "label": "Failures",
+          "value": {
+            "t": "number",
+            "text": "342",
+            "value": 342
+          },
+          "sub": "in 4210 reports",
+          "tone": "error"
+        },
+        {
+          "label": "Warnings",
+          "value": {
+            "t": "number",
+            "text": "77",
+            "value": 77
+          },
+          "tone": "warn"
+        },
+        {
+          "label": "Passes",
+          "value": {
+            "t": "number",
+            "text": "38,211",
+            "value": 38211
+          }
+        },
+        {
+          "label": "Failures of cluster-wide objects",
+          "value": {
+            "t": "number",
+            "text": "3",
+            "value": 3
+          },
+          "tone": "error"
+        }
+      ]
+    },
+    {
+      "t": "table",
+      "k": "1",
+      "source": "rows",
+      "title": "Namespaces with objects that fail",
+      "total": 3,
+      "columns": [
+        {
+          "id": "namespace",
+          "label": "Namespace",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "objects",
+          "label": "Objects",
+          "align": "end",
+          "width": "auto"
+        }
+      ],
+      "rows": [
+        {
+          "k": "billing",
+          "cells": [
+            {
+              "t": "text",
+              "text": "billing",
+              "maxLines": 0,
+              "sort": "billing"
+            },
+            {
+              "t": "number",
+              "text": "38",
+              "value": 38,
+              "sort": 38
+            }
+          ],
+          "onClick": {
+            "t": "action",
+            "k": "1[billing]:onRowClick:reports",
+            "id": "reports",
+            "label": "Reports",
+            "kind": "navigate",
+            "intent": "default",
+            "mutates": false,
+            "navigate": {
+              "to": "list",
+              "gvr": "wgpolicyk8s.io.v1alpha2.policyreports",
+              "namespaces": [
+                "billing"
+              ]
+            }
+          }
+        },
+        {
+          "k": "monitoring",
+          "cells": [
+            {
+              "t": "text",
+              "text": "monitoring",
+              "maxLines": 0,
+              "sort": "monitoring"
+            },
+            {
+              "t": "number",
+              "text": "1",
+              "value": 1,
+              "sort": 1
+            }
+          ],
+          "onClick": {
+            "t": "action",
+            "k": "1[monitoring]:onRowClick:reports",
+            "id": "reports",
+            "label": "Reports",
+            "kind": "navigate",
+            "intent": "default",
+            "mutates": false,
+            "navigate": {
+              "to": "list",
+              "gvr": "wgpolicyk8s.io.v1alpha2.policyreports",
+              "namespaces": [
+                "monitoring"
+              ]
+            }
+          }
+        },
+        {
+          "k": "shop",
+          "cells": [
+            {
+              "t": "text",
+              "text": "shop",
+              "maxLines": 0,
+              "sort": "shop"
+            },
+            {
+              "t": "number",
+              "text": "120",
+              "value": 120,
+              "sort": 120
+            }
+          ],
+          "onClick": {
+            "t": "action",
+            "k": "1[shop]:onRowClick:reports",
+            "id": "reports",
+            "label": "Reports",
+            "kind": "navigate",
+            "intent": "default",
+            "mutates": false,
+            "navigate": {
+              "to": "list",
+              "gvr": "wgpolicyk8s.io.v1alpha2.policyreports",
+              "namespaces": [
+                "shop"
+              ]
+            }
+          }
+        }
+      ],
+      "defaultSort": {
+        "column": "objects",
+        "desc": true
+      },
+      "search": false,
+      "select": "none",
+      "empty": {
+        "t": "emptyState",
+        "k": "1:empty",
+        "title": "Nothing fails",
+        "icon": "check"
+      }
+    },
+    {
+      "t": "table",
+      "k": "2",
+      "source": "view",
+      "columns": [
+        {
+          "id": "kind",
+          "label": "Kind",
+          "align": "start",
+          "width": "auto",
+          "sortable": true,
+          "cell": {
+            "t": "text",
+            "main": "text",
+            "parts": {
+              "text": "cel:self.?scope.?kind.orValue('')"
+            },
+            "options": {
+              "empty": "—",
+              "maxLines": 1
+            }
+          },
+          "sort": "cel:self.?scope.?kind.orValue('')"
+        },
+        {
+          "id": "name",
+          "label": "Name",
+          "align": "start",
+          "width": "auto",
+          "sortable": true,
+          "cell": {
+            "t": "text",
+            "main": "text",
+            "parts": {
+              "text": "cel:self.?scope.?name.orValue(metadata.name)"
+            },
+            "options": {
+              "empty": "—",
+              "maxLines": 1
+            }
+          },
+          "sort": "cel:self.?scope.?name.orValue(metadata.name)"
+        },
+        {
+          "id": "namespace",
+          "label": "Namespace",
+          "align": "start",
+          "width": "auto",
+          "sortable": true,
+          "cell": {
+            "t": "text",
+            "main": "text",
+            "parts": {
+              "text": "cel:metadata.namespace"
+            },
+            "options": {
+              "empty": "—",
+              "maxLines": 1
+            }
+          },
+          "sort": "cel:metadata.namespace"
+        },
+        {
+          "id": "fail",
+          "label": "Fail",
+          "align": "end",
+          "width": "auto",
+          "sortable": true,
+          "cell": {
+            "t": "number",
+            "main": "number",
+            "parts": {
+              "number": "cel:self.summary.fail"
+            },
+            "options": {
+              "tone": "error",
+              "empty": "—"
+            }
+          },
+          "sort": "cel:self.summary.fail"
+        },
+        {
+          "id": "warn",
+          "label": "Warn",
+          "align": "end",
+          "width": "auto",
+          "sortable": true,
+          "cell": {
+            "t": "number",
+            "main": "number",
+            "parts": {
+              "number": "cel:self.summary.?warn.orValue(0)"
+            },
+            "options": {
+              "empty": "—"
+            }
+          },
+          "sort": "cel:self.summary.?warn.orValue(0)"
+        }
+      ],
+      "view": {
+        "query": {
+          "columnIds": [
+            "cel:self.?scope.?kind.orValue('')",
+            "cel:self.?scope.?name.orValue(metadata.name)",
+            "cel:metadata.namespace",
+            "cel:self.summary.fail",
+            "cel:self.summary.?warn.orValue(0)"
+          ],
+          "context": "k0a1b2c3d4e",
+          "filter": {
+            "cel": "self.?summary.?fail.orValue(0) \u003e 0"
+          },
+          "gvr": "wgpolicyk8s.io.v1alpha2.policyreports"
+        },
+        "columnIds": [
+          "cel:self.?scope.?kind.orValue('')",
+          "cel:self.?scope.?name.orValue(metadata.name)",
+          "cel:metadata.namespace",
+          "cel:self.summary.fail",
+          "cel:self.summary.?warn.orValue(0)"
+        ]
+      },
+      "defaultSort": {
+        "column": "kind"
+      },
+      "search": true,
+      "select": "none",
+      "empty": "Nothing fails",
+      "onRowClick": {
+        "t": "action",
+        "k": "2:onRowClick",
+        "id": "open",
+        "label": "Open",
+        "kind": "open",
+        "mutates": false
+      }
+    }
+  ]
+}

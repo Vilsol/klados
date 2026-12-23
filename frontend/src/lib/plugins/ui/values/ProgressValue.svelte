@@ -13,9 +13,9 @@
   );
 </script>
 
-<span class="inline-flex items-center gap-2" title={value.tooltip}>
+<span class="inline-flex max-w-full flex-wrap items-center gap-x-2" title={value.tooltip}>
   <span
-    class="relative inline-block h-1.5 w-32 rounded-full bg-surface-hover overflow-hidden"
+    class="relative inline-block h-1.5 w-32 max-w-full rounded-full bg-surface-hover overflow-hidden"
     role="progressbar"
     aria-label={name ?? "Progress"}
     aria-valuemin={0}
@@ -29,5 +29,5 @@
       <span class="block h-full rounded-full {TONE_FILL[value.tone ?? '']}" style="width: {pct}%"></span>
     {/if}
   </span>
-  <span class="text-xs text-muted tabular-nums" aria-hidden="true">{value.label ?? (value.indeterminate ? "" : `${pct}%`)}</span>
+  <span class="min-w-0 text-xs text-muted tabular-nums" aria-hidden="true">{value.label ?? (value.indeterminate ? "" : `${pct}%`)}</span>
 </span>

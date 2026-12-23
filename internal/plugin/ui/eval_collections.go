@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -637,6 +638,14 @@ func (ev *ev) conditions(n *pnode, s *bind, k string) *Block {
 		rows = append(rows, row)
 	}
 	b.Rows = rows
+	if n.get("columns") == nil && len(rows) > 0 {
+		// Of the usual columns, those that some condition has something for.
+		b.Columns = slices.DeleteFunc(slices.Clone(cols), func(col string) bool {
+			return !slices.ContainsFunc(rows, func(r ConditionRow) bool {
+				return map[string]string{"reason": r.Reason, "message": r.Message, "lastTransitionTime": r.LastTransitionTime}[col] != "" || col == "type" || col == "status"
+			})
+		})
+	}
 	return ev.failed(b, &e)
 }
 

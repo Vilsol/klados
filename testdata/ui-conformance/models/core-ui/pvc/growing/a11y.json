@@ -1,0 +1,39 @@
+[
+  {"role":"note","name":"This part could not be shown","description":"ui/pvc.yaml:20:48: formatQuantity: unknown unit \"bytes\" (auto, binary, decimal or cores)","children":[
+    "This part could not be shown",
+    "ui/pvc.yaml:20:48: formatQuantity: unknown unit \"bytes\" (auto, binary, decimal or cores)",
+    "Plugin example"
+  ]},
+  {"role":"field","name":"Phase","children":[
+    "Bound",
+    {"role":"button","name":"Copy Bound"}
+  ]},
+  {"role":"field","name":"Size","children":[
+    {"role":"text","name":"20 GiB","description":"20Gi"},
+    {"role":"button","name":"Copy 20 GiB"}
+  ]},
+  {"role":"field","name":"Requested","children":[
+    {"role":"text","name":"40 GiB","description":"40Gi"},
+    {"role":"button","name":"Copy 40 GiB"}
+  ]},
+  {"role":"field","name":"Storage class","children":[
+    {"role":"link","name":"fast"},
+    {"role":"button","name":"Copy fast"}
+  ]},
+  {"role":"field","name":"Access modes","children":[
+    {"role":"list","children":[
+      {"role":"listitem","children":[
+        "ReadWriteOnce"
+      ]}
+    ]}
+  ]},
+  {"role":"field","name":"Volume","children":[
+    {"role":"link","name":"pvc-9c000000-0000-4000-8000-000000000001"},
+    {"role":"button","name":"Copy pvc-9c000000-0000-4000-8000-000000000001"}
+  ]},
+  {"role":"field","name":"Volume mode","children":[
+    "Filesystem",
+    {"role":"button","name":"Copy Filesystem"}
+  ]},
+  {"role":"button","name":"Expand"}
+]

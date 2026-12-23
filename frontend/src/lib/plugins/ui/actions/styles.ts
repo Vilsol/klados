@@ -6,7 +6,7 @@ const OFF = "aria-disabled:cursor-not-allowed aria-disabled:bg-transparent aria-
 const BASE = `inline-flex items-center justify-center gap-1.5 min-w-0 max-w-full border rounded text-sm text-start cursor-pointer transition-colors ${FOCUS} ${OFF}`;
 
 export const BUTTON: Record<NonNullable<Action["intent"]>, string> = {
-  default: `${BASE} border-border text-fg hover:bg-surface-hover`,
+  default: `${BASE} border-border bg-bg text-fg hover:bg-surface-hover`,
   primary: `${BASE} border-accent bg-accent text-accent-fg hover:bg-accent/90`,
   danger: `${BASE} border-destructive/60 text-destructive hover:bg-destructive/10`,
 };

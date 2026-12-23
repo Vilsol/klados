@@ -1,0 +1,206 @@
+[
+  {"role":"field","name":"Replicas","children":[
+    {"role":"meter","name":"Replicas","description":"desired at 45%","value":6}
+  ]},
+  {"role":"field","name":"Range","children":[
+    "0 to 20",
+    {"role":"button","name":"Copy 0 to 20"}
+  ]},
+  {"role":"field","name":"Target","children":[
+    {"role":"link","name":"Deployment orders-worker"},
+    {"role":"button","name":"Copy orders-worker"}
+  ]},
+  {"role":"field","name":"HPA","children":[
+    {"role":"link","name":"keda-hpa-orders"},
+    {"role":"button","name":"Copy keda-hpa-orders"}
+  ]},
+  {"role":"field","name":"Polling interval","children":[
+    "15s",
+    {"role":"button","name":"Copy 15s"}
+  ]},
+  {"role":"field","name":"Cooldown","children":[
+    "5m",
+    {"role":"button","name":"Copy 5m"}
+  ]},
+  {"role":"field","name":"Last active","children":[
+    {"role":"time","at":"2026-12-20T11:58:00Z"},
+    {"role":"button","name":"Copy 2026-12-20T11:58:00Z"}
+  ]},
+  "Triggers",
+  {"role":"grid","name":"Triggers","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Type"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Name"}
+      ]},
+      {"role":"columnheader","children":[
+        "Settings"
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Authentication"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "kafka"
+      ]},
+      {"role":"gridcell","children":[
+        "lag"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"list","children":[
+          {"role":"listitem","children":[
+            "bootstrapServers=kafka.shop.svc:9092",
+            {"role":"button","name":"Copy bootstrapServers=kafka.shop.svc:9092"}
+          ]},
+          {"role":"listitem","children":[
+            "consumerGroup=orders",
+            {"role":"button","name":"Copy consumerGroup=orders"}
+          ]},
+          {"role":"listitem","children":[
+            "lagThreshold=50",
+            {"role":"button","name":"Copy lagThreshold=50"}
+          ]},
+          {"role":"listitem","children":[
+            "topic=orders",
+            {"role":"button","name":"Copy topic=orders"}
+          ]}
+        ]}
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"link","name":"kafka","description":"TriggerAuthentication"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "cron"
+      ]},
+      {"role":"gridcell","children":[
+        "—"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"list","children":[
+          {"role":"listitem","children":[
+            "desiredReplicas=3",
+            {"role":"button","name":"Copy desiredReplicas=3"}
+          ]},
+          {"role":"listitem","children":[
+            "end=0 18 * * 1-5",
+            {"role":"button","name":"Copy end=0 18 * * 1-5"}
+          ]},
+          {"role":"listitem","children":[
+            "start=0 8 * * 1-5",
+            {"role":"button","name":"Copy start=0 8 * * 1-5"}
+          ]},
+          {"role":"listitem","children":[
+            "timezone=Europe/Riga",
+            {"role":"button","name":"Copy timezone=Europe/Riga"}
+          ]}
+        ]}
+      ]},
+      {"role":"gridcell","children":[
+        "—"
+      ]}
+    ]}
+  ]},
+  "Health of the metrics",
+  {"role":"grid","name":"Health of the metrics","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Metric"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Status"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Failures in a row"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "s0-kafka-orders"
+      ]},
+      {"role":"gridcell","children":[
+        "Happy"
+      ]},
+      {"role":"gridcell","children":[
+        "0"
+      ]}
+    ]}
+  ]},
+  {"role":"grid","name":"Conditions","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Type"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Status"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Reason"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Message"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "Ready"
+      ]},
+      {"role":"gridcell","children":[
+        "True"
+      ]},
+      {"role":"gridcell","children":[
+        "ScaledObjectReady"
+      ]},
+      {"role":"gridcell","children":[
+        "ScaledObject is defined correctly and is ready for scaling"
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "Active"
+      ]},
+      {"role":"gridcell","children":[
+        "True"
+      ]},
+      {"role":"gridcell","children":[
+        "ScalerActive"
+      ]},
+      {"role":"gridcell","children":[
+        "Scaling is performed because triggers are active"
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "Fallback"
+      ]},
+      {"role":"gridcell","children":[
+        "False"
+      ]},
+      {"role":"gridcell","children":[
+        "NoFallbackFound"
+      ]},
+      {"role":"gridcell","children":[
+        "No fallbacks are active on this scaled object"
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "Paused"
+      ]},
+      {"role":"gridcell","children":[
+        "Unknown"
+      ]},
+      {"role":"gridcell","children":[
+        "—"
+      ]},
+      {"role":"gridcell","children":[
+        "—"
+      ]}
+    ]}
+  ]},
+  {"role":"button","name":"Pause"}
+]

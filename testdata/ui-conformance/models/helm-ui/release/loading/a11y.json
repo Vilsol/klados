@@ -1,0 +1,26 @@
+[
+  {"role":"field","name":"Status","children":[
+    {"role":"img","name":"Loading","busy":true}
+  ]},
+  {"role":"field","name":"Chart","children":[
+    {"role":"img","name":"Loading","busy":true}
+  ]},
+  {"role":"field","name":"App version","children":[
+    {"role":"img","name":"Loading","busy":true}
+  ]},
+  {"role":"field","name":"Revision","children":[
+    {"role":"img","name":"Loading","busy":true}
+  ]},
+  {"role":"field","name":"Updated","children":[
+    {"role":"img","name":"Loading","busy":true}
+  ]},
+  {"role":"img","name":"Loading","busy":true},
+  {"role":"tablist","children":[
+    {"role":"tab","name":"History","selected":true},
+    {"role":"tab","name":"Values","selected":false},
+    {"role":"tab","name":"Manifest","selected":false}
+  ]},
+  {"role":"tabpanel","name":"History","children":[
+    {"role":"img","name":"Loading","busy":true}
+  ]}
+]
