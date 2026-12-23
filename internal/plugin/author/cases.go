@@ -250,7 +250,7 @@ func (p *Plugin) panel(ctx context.Context, t *ui.Template, objects []map[string
 	if in.state != "" {
 		panel.force(ctx, in.state)
 	}
-	panel.Result = w.evaluate(ctx, t, in.Dialog, b, in.state == "loading")
+	panel.Result = w.evaluate(ctx, t, in.Dialog, b, ui.ManifestPermissions(p.Manifest), in.state == "loading")
 	return panel, nil
 }
 

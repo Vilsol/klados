@@ -32,7 +32,6 @@ type slotPanel struct {
 	id    string
 	end   context.CancelFunc
 	frame int // the one that it was looked at last in
-	ups   int // how often the cluster had come up when it was opened
 	// then runs once, when it is known what the template says; nil for nobody
 	// waiting.
 	then func()
@@ -162,10 +161,6 @@ func (p *slotPanel) looks() {
 	if p.frame = p.a.added.frames; !p.a.up() && !p.ofNoCluster() {
 		return
 	}
-	if p.state.Ended != nil && p.ups != p.a.added.ups {
-		p.again() // it ended for the want of a connection
-	}
-	p.ups = p.a.added.ups
 	p.look(true)
 }
 
@@ -849,6 +844,7 @@ func (a *App) offerPlugins(w *gui.Window) []shell.Command {
 	if at == "" {
 		return nil
 	}
+	kc, _ := a.sh.Snapshot().Context(at)
 	var out []shell.Command
 	entries := a.plugins.In(plugins.Command, "")
 	for i, p := range a.slotsIn(&a.added.commands, "command", entries, a.here()) {
@@ -857,7 +853,7 @@ func (a *App) offerPlugins(w *gui.Window) []shell.Command {
 		if title == "" {
 			title = e.ID
 		}
-		c := shell.Command{Title: title, Detail: "Plugin " + e.Plugin, Kind: "Plugin", Keywords: strings.Join(e.Keywords, " ")}
+		c := shell.Command{Title: title, Detail: "Plugin " + e.Plugin + "  ·  " + kc.DisplayName, Kind: "Plugin", Keywords: strings.Join(e.Keywords, " ")}
 		if e.Picker {
 			c.Title += "…"
 			c.Do = func() { a.pickFor(w, e) }
@@ -883,7 +879,7 @@ func (a *App) offerPlugins(w *gui.Window) []shell.Command {
 			continue // a template takes its place
 		}
 		title := panelview.Head(panelview.Plain(c.Label), 80)
-		out = append(out, shell.Command{Title: title, Detail: "Plugin " + c.PluginName + ". Its program runs at once", Kind: "Plugin", Do: func() {
+		out = append(out, shell.Command{Title: title, Detail: "Plugin " + c.PluginName + "  ·  " + kc.DisplayName + ". Its program runs at once", Kind: "Plugin", Do: func() {
 			a.b.RunCommand(a.ctx, at, c.PluginName, c.ID, func(err error) {
 				if err != nil {
 					a.tell(w, "error", title+" did not run", err.Error())

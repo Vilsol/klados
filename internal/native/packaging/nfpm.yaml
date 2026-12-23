@@ -1,0 +1,39 @@
+# The deb and the rpm; build.sh runs nfpm where root/ has their files.
+name: klados-native
+arch: amd64
+platform: linux
+version: ${VERSION}
+section: devel
+maintainer: ${MAINTAINER}
+description: |
+  Kubernetes desktop client, native preview
+  Lists, pages, logs and shells of the objects in your clusters. It changes
+  nothing unless it is started with --allow-writes.
+homepage: https://github.com/Vilsol/klados
+license: Apache-2.0
+
+rpm:
+  buildhost: localhost # not the name of the machine
+
+contents:
+  - {src: root/usr/bin/klados-native, dst: /usr/bin/klados-native}
+  - {src: root/usr/share/applications/klados-native.desktop, dst: /usr/share/applications/klados-native.desktop}
+  - {src: root/usr/share/icons/hicolor/512x512/apps/klados-native.png, dst: /usr/share/icons/hicolor/512x512/apps/klados-native.png}
+  - {src: root/usr/share/doc/klados-native/*, dst: /usr/share/doc/klados-native/}
+
+# The client opens its libraries when it starts (dlopen), so nothing finds these
+# by looking at the binary. Without EGL and Wayland it would still run, on X11 and
+# drawn by the CPU.
+overrides:
+  deb:
+    depends: [libc6, libwayland-client0 (>= 1.20), libwayland-egl1, libxkbcommon0, libegl1]
+    # The frame of the window on GNOME, links to the browser, the theme of the
+    # system.
+    recommends: [libdecor-0-0, libdecor-0-plugin-1-gtk | libdecor-0-plugin-1-cairo, xdg-utils, libglib2.0-bin]
+    # Characters that the client's own fonts lack.
+    suggests: [fonts-noto-cjk, fonts-noto-color-emoji]
+  rpm:
+    # By soname, which Fedora, openSUSE and the others all provide.
+    depends: ["libc.so.6()(64bit)", "libwayland-client.so.0()(64bit)", "libwayland-egl.so.1()(64bit)", "libxkbcommon.so.0()(64bit)", "libEGL.so.1()(64bit)"]
+    recommends: ["libdecor-0.so.0()(64bit)", xdg-utils, glib2]
+    suggests: [google-noto-sans-cjk-fonts, google-noto-color-emoji-fonts]

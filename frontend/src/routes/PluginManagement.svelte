@@ -30,6 +30,7 @@
   import PluginOperation from "$lib/components/PluginOperation.svelte";
   import PluginConsent from "$lib/components/PluginConsent.svelte";
   import PluginGrants from "$lib/components/PluginGrants.svelte";
+  import {Order} from "$lib/utils/order";
 
   const OCI_PREFIX_RE = /^oci:\/\//;
   /** How many operations of a plugin are listed. */
@@ -74,12 +75,13 @@
   let authPassword = $state("");
   let authInsecure = $state(false);
 
+  const order = new Order();
+
   async function loadPlugins() {
-    try {
-      const result = await ListPlugins();
+    const newest = order.ask();
+    const result = await ListPlugins().catch(() => []);
+    if (newest()) {
       plugins = (result ?? []) as PluginInfo[];
-    } catch {
-      plugins = [];
     }
   }
 

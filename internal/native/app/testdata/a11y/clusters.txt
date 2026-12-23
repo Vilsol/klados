@@ -1,0 +1,16 @@
+text "Clusters"
+text "2 contexts in your kubeconfigs"
+button "Order of the clusters"
+button "Add a kubeconfig"
+textbox "Filter: name, cluster, user or file"
+list "Clusters" focused
+item "prod" (not connected  ·  cluster prod · user user) selected
+button "Make prod a favourite"
+button "Connect prod"
+button "What to do with prod"
+item "staging" (not connected  ·  cluster staging · user user)
+button "Make staging a favourite"
+button "Connect staging"
+button "What to do with staging"
+text "2 clusters"
+text "Read-only: nothing here changes a cluster  ·  ?: the keys"

@@ -57,7 +57,7 @@ func LogsOf(gvr string) string {
 }
 
 // Tabs are those of a kind, in the order of its descriptor, and drift, which the
-// web app has for custom kinds only. Labels, containers and metadata are parts
+// web app has for custom kinds only; what klados makes itself has its YAML instead. Labels, containers and metadata are parts
 // of the overview, a template. A panel that is neither the window's nor a
 // template is left out; the web app has it.
 func Tabs(d *resource.Descriptor) []Tab {
@@ -66,7 +66,10 @@ func Tabs(d *resource.Descriptor) []Tab {
 	}
 	var out []Tab
 	panels := d.DetailPanels
-	if len(panels) > 0 && !slices.Contains(panels, Drift) {
+	switch {
+	case d.IsVirtual:
+		panels = append(slices.Clone(panels), YAML)
+	case len(panels) > 0 && !slices.Contains(panels, Drift):
 		panels = append(slices.Clone(panels), Drift)
 	}
 	for _, id := range panels {

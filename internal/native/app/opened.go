@@ -42,6 +42,7 @@ type opened struct {
 	live   backend.Panel // nil until it is opened, and once it ended
 	state  realtime.PanelState
 	broken error  // the last model cannot be read
+	ups    int    // how often the cluster had come up when it was looked at last
 	news   func() // after each state, nil for nobody
 }
 
@@ -79,6 +80,10 @@ func (t *opened) asset(src string) string {
 // look opens the template at the first look, and tells it since then whether
 // anybody looks.
 func (t *opened) look(shown bool) {
+	if t.state.Ended != nil && t.ups != t.a.added.ups {
+		t.again() // it ended for the want of a connection
+	}
+	t.ups = t.a.added.ups
 	host := realtime.PanelHost{Namespaces: t.a.sh.Snapshot().Selected, Locale: "en", Hidden: !shown, Tabs: t.req.Host.Tabs, Tables: t.req.Host.Tables}
 	if t.req.Plugin == "" || t.live != nil && t.req.Host.Hidden == host.Hidden && slices.Equal(t.req.Host.Namespaces, host.Namespaces) || t.live == nil && (!shown || t.state.Ended != nil) {
 		return

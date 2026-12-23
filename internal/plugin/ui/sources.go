@@ -588,13 +588,14 @@ func ResolveSources(ctx context.Context, reqs []SourceRequest, r Resolver, perms
 			out[req.Name] = res
 			continue
 		}
-		var res DataResult
-		switch req.Kind {
-		case "lookup":
+		if req.Kind == "lookup" {
 			lookups++
-			res = resolveLookup(ctx, req.Lookup, r, perms, lookups)
-		case "lookupAll":
-			res = resolveList(ctx, req.List, r, perms)
+		}
+		var res DataResult
+		if req.Kind == "lookup" && lookups > MaxLookups {
+			res = DataResult{State: DataError, Error: fmt.Sprintf("a panel reads at most %d objects by lookup", MaxLookups)}
+		} else {
+			res = Resolve(ctx, req, r, perms)
 		}
 		byKey[req.Key] = res
 		out[req.Name] = res
@@ -602,10 +603,17 @@ func ResolveSources(ctx context.Context, reqs []SourceRequest, r Resolver, perms
 	return out
 }
 
-func resolveLookup(ctx context.Context, ref ObjectRef, r Resolver, perms Permissions, n int) DataResult {
+// Resolve is ResolveSources for one request, a lookup or a lookupAll that has
+// what it needs.
+func Resolve(ctx context.Context, req SourceRequest, r Resolver, perms Permissions) DataResult {
+	if req.Kind == "lookup" {
+		return resolveLookup(ctx, req.Lookup, r, perms)
+	}
+	return resolveList(ctx, req.List, r, perms)
+}
+
+func resolveLookup(ctx context.Context, ref ObjectRef, r Resolver, perms Permissions) DataResult {
 	switch {
-	case n > MaxLookups:
-		return DataResult{State: DataError, Error: fmt.Sprintf("a panel reads at most %d objects by lookup", MaxLookups)}
 	case perms == nil || !perms(ref.GVR, "get"):
 		return DataResult{State: DataError, Error: fmt.Sprintf("%s is not declared by the plugin (a lookup needs get)", ref.GVR)}
 	case ref.Name == "":

@@ -1,0 +1,4 @@
+dialog "Discard your changes?"
+text "Deployment app-0000000 has changes that are not saved."
+button "Keep editing" focused
+button "Discard"

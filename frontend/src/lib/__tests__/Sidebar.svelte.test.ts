@@ -53,9 +53,29 @@ describe("Sidebar", () => {
     await waitFor(() => expect(ListAPIResources).toHaveBeenCalledWith("kb"));
     answerA([{gvr: "a.example.com.v1.widgets", kind: "Widget"}]);
     await new Promise((r) => setTimeout(r, 0));
-    expect(applied).not.toHaveBeenCalled();
+    expect(applied).not.toHaveBeenCalledWith(expect.arrayContaining([expect.anything()]));
     unmount();
     applied.mockRestore();
+    vi.mocked(ListAPIResources).mockResolvedValue([]);
+    clusterStore.activeContext = null;
+  });
+
+  it("shows no resources of the cluster viewed before under one that is down", async () => {
+    const {clusterStore} = await import("$lib/stores/cluster.svelte");
+    const {ListAPIResources} = await import("$api/github.com/Vilsol/klados/internal/services/resourceservice.js");
+    vi.mocked(ListAPIResources).mockImplementation((ctx: string) =>
+      ctx === "ka" ? Promise.resolve([{gvr: "example.com.v1.widgets", kind: "Widget"}]) : Promise.reject(new Error("unreachable")),
+    );
+    clusterStore.activeContext = "ka";
+    const {unmount} = render(Sidebar);
+    await waitFor(() => expect([...clusterStore.kindGVRMap.values()]).toContain("example.com.v1.widgets"));
+    expect(screen.getByText("Custom Resources")).toBeTruthy();
+    clusterStore.activeContext = "kb";
+    await waitFor(() => expect(ListAPIResources).toHaveBeenCalledWith("kb"));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByText("Custom Resources")).toBeNull();
+    expect(clusterStore.kindGVRMap.size).toBe(0);
+    unmount();
     vi.mocked(ListAPIResources).mockResolvedValue([]);
     clusterStore.activeContext = null;
   });

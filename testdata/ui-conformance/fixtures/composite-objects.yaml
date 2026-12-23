@@ -1,0 +1,21 @@
+# Of what composite.yaml names: the plugin may not read Objects, and the
+# ParameterGroup is missing.
+apiVersion: network.example.org/v1alpha1
+kind: XNetwork
+metadata: {name: orders-7k2pq-net, uid: n1}
+spec: {resourceRefs: [{apiVersion: ec2.aws.upbound.io/v1beta1, kind: VPC, name: orders-7k2pq-vpc}, {apiVersion: platform.example.org/v1alpha1, kind: XDatabase, name: orders-7k2pq}]}
+status: {conditions: [{type: Ready, status: "True", reason: Available}]}
+---
+apiVersion: ec2.aws.upbound.io/v1beta1
+kind: VPC
+metadata: {name: orders-7k2pq-vpc, uid: v1}
+status: {conditions: [{type: Ready, status: "True", reason: Available}]}
+---
+apiVersion: rds.aws.upbound.io/v1beta1
+kind: Instance
+metadata: {name: orders-7k2pq-db, uid: i1}
+status: {conditions: [{type: Ready, status: "False", reason: Creating}]}
+---
+apiVersion: kubernetes.crossplane.io/v1alpha2
+kind: Object
+metadata: {name: orders-7k2pq-secret, uid: o1}

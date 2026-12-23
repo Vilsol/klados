@@ -1,0 +1,213 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "example",
+  "notices": [
+    "Not here: 1 line of a graph to nodes that it does not have."
+  ],
+  "blocks": [
+    {
+      "t": "graph",
+      "k": "0",
+      "graph": {
+        "layout": "layered-tb",
+        "width": 513,
+        "height": 392,
+        "boxWidth": 184,
+        "boxHeight": 48,
+        "nodes": [
+          {
+            "k": "dev",
+            "label": "Development",
+            "group": "Stage",
+            "badge": {
+              "t": "badge",
+              "text": "Succeeded",
+              "tone": "ok"
+            },
+            "tone": "ok",
+            "x": 97,
+            "y": 16
+          },
+          {
+            "k": "test",
+            "label": "Integration tests of the whole shop",
+            "group": "Stage",
+            "badge": {
+              "t": "badge",
+              "text": "Failed",
+              "tone": "error"
+            },
+            "tone": "error",
+            "x": 16,
+            "y": 120
+          },
+          {
+            "k": "staging",
+            "label": "Staging",
+            "group": "Stage",
+            "badge": {
+              "t": "badge",
+              "text": "Pending",
+              "tone": "info"
+            },
+            "tone": "info",
+            "x": 97,
+            "y": 224
+          },
+          {
+            "k": "production",
+            "label": "Production",
+            "group": "Stage",
+            "tone": "neutral",
+            "x": 97,
+            "y": 328
+          },
+          {
+            "k": "docs",
+            "label": "Documentation",
+            "group": "Stage",
+            "badge": {
+              "t": "badge",
+              "text": "Running",
+              "tone": "ok"
+            },
+            "tone": "ok",
+            "x": 313,
+            "y": 16
+          }
+        ],
+        "edges": [
+          {
+            "from": 0,
+            "to": 1,
+            "path": [
+              189,
+              64,
+              189,
+              92,
+              108,
+              92,
+              108,
+              120
+            ]
+          },
+          {
+            "from": 0,
+            "to": 2,
+            "label": "hotfix",
+            "at": [
+              215,
+              182
+            ],
+            "path": [
+              189,
+              64,
+              189,
+              92,
+              218,
+              92,
+              218,
+              120,
+              218,
+              144,
+              218,
+              144,
+              218,
+              168,
+              218,
+              196,
+              189,
+              196,
+              189,
+              224
+            ]
+          },
+          {
+            "from": 1,
+            "to": 1,
+            "label": "retry",
+            "at": [
+              143,
+              111
+            ],
+            "path": [
+              160,
+              120,
+              160,
+              104,
+              184,
+              104,
+              184,
+              120
+            ]
+          },
+          {
+            "from": 1,
+            "to": 2,
+            "label": "all tests are green",
+            "at": [
+              149,
+              196
+            ],
+            "path": [
+              108,
+              168,
+              108,
+              196,
+              189,
+              196,
+              189,
+              224
+            ]
+          },
+          {
+            "from": 2,
+            "to": 0,
+            "label": "rejected",
+            "at": [
+              220,
+              92
+            ],
+            "path": [
+              197,
+              224,
+              197,
+              196,
+              242,
+              196,
+              242,
+              168,
+              242,
+              144,
+              242,
+              144,
+              242,
+              120,
+              242,
+              92,
+              197,
+              92,
+              197,
+              64
+            ]
+          },
+          {
+            "from": 2,
+            "to": 3,
+            "path": [
+              189,
+              272,
+              189,
+              300,
+              189,
+              300,
+              189,
+              328
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

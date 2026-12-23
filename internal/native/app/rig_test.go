@@ -43,7 +43,10 @@ type rig struct {
 func open(t testing.TB, m *uitest.Machine, width, height int) *rig {
 	t.Helper()
 	r := &rig{TB: t, m: m, svc: m.Boot(t)}
-	r.svc.App.ClusterManager().QuickMonitorForTest()
+	// Which takes a busy machine for an outage, and then lists everything again.
+	if os.Getenv("NATIVE_BUDGET") == "" {
+		r.svc.App.ClusterManager().QuickMonitorForTest()
+	}
 	r.App = New(r.svc, Title(m.AllowWrites))
 	cfg := r.WindowCfg()
 	cfg.Timings = true
@@ -87,7 +90,7 @@ func (r *rig) close() {
 func (r *rig) until(what string, done func() bool) {
 	r.Helper()
 	wait := patience
-	if _, bench := r.TB.(*testing.B); bench {
+	if _, bench := r.TB.(*testing.B); bench || os.Getenv("NATIVE_BUDGET") != "" {
 		wait *= 8 // 100,000 pods on a machine that does other things too
 	}
 	late := time.Now().Add(wait)

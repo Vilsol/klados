@@ -10,6 +10,7 @@ import (
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/ui/bottom"
+	"github.com/Vilsol/klados/internal/ui/detail"
 	"github.com/Vilsol/klados/internal/ui/keys"
 	"github.com/Vilsol/klados/internal/ui/prefs"
 	"github.com/Vilsol/klados/internal/ui/shell"
@@ -109,6 +110,7 @@ func (a *App) commandList() []command {
 
 		{id: "bottom-panel", group: inPanel, title: "Open or close the bottom panel", keys: "Ctrl+J", do: func(w *gui.Window) { a.openBottom(w, !a.bottom.Open()) }},
 		{id: "to-bottom", group: inPanel, title: "Move the logs or the terminal to the bottom panel", keys: "Alt+J", when: a.canGoToBottom, do: a.toBottom},
+		{id: "yaml-below", group: inPanel, title: "Show the YAML of the object in the bottom panel, too", when: func() bool { return a.page.has(detail.YAML) }, do: func(w *gui.Window) { a.goBelow(w, a.yamlBelow(w, a.page.o.Ref)) }},
 		{id: "bottom-higher", group: inPanel, title: "Make the bottom panel higher", keys: "Alt+Up", when: a.canSizeBottom, do: func(w *gui.Window) { a.sizeBottom(w, bottom.Step) }},
 		{id: "bottom-lower", group: inPanel, title: "Make the bottom panel lower", keys: "Alt+Down", when: a.canSizeBottom, do: func(w *gui.Window) { a.sizeBottom(w, -bottom.Step) }},
 		{id: "close-bottom-tab", group: inPanel, title: "Close the tab of the bottom panel", keys: "Ctrl+W", when: func() bool { return a.inBottom() && a.bottom.On() != nil }, do: func(w *gui.Window) { a.closeBelow(w, a.bottom.On()) }},

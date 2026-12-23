@@ -121,9 +121,13 @@ class PreferencesStore {
   }
 
   subscribe() {
-    this.unsub = Events.On("config:updated", () => {
-      this.load(this.activeContext);
-    });
+    const load = () => void this.load(this.activeContext);
+    const unsubs = [Events.On("config:updated", load), Events.On("events:missed", load)];
+    this.unsub = () => {
+      for (const unsub of unsubs) {
+        unsub();
+      }
+    };
   }
 
   destroy() {

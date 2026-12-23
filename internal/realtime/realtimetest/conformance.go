@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/testenv"
 )
 
 // Eventually fails t unless cond holds within 30 s. It returns as soon as
@@ -14,13 +15,7 @@ import (
 // few thousand objects under -race on a loaded machine can take over 5 s.
 func Eventually(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(30 * time.Second)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-		time.Sleep(time.Millisecond)
-	}
+	testenv.Eventually(t, what, cond)
 }
 
 // Never fails t if cond holds at any point during d.

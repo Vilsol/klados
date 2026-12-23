@@ -72,8 +72,11 @@ type inputs struct {
 	offered map[string]bool          // of tallies, whose cells the engine has
 	uid     string                   // the object's, "" while there is none
 	output  ui.Output
-	unwatch func()              // the output of uid
-	data    map[string]*reading // by request key
+	unwatch func() // the output of uid
+	// What its data sources read, those in declared, and what its trees and graphs
+	// walk through, by request key.
+	data     map[string]*reading
+	declared map[string]bool
 	// The results of data functions by request key, and those keys by the name of
 	// the source; whether some window shows the panel.
 	fns    map[string]*function
@@ -244,7 +247,7 @@ func (in *inputs) release() {
 	for _, f := range in.fns {
 		f.watch.Close()
 	}
-	in.data, in.fns, in.fnKeys, in.metricFor = nil, nil, nil, nil
+	in.data, in.declared, in.fns, in.fnKeys, in.metricFor = nil, nil, nil, nil, nil
 	in.keepMetrics(nil)
 	in.counts.keep(nil)
 }
@@ -542,9 +545,10 @@ func (in *inputs) count(query map[string]any, now map[string]bool) (key string) 
 }
 
 // trim lets go of the views that no evaluation counts any more, and of the queries
-// that none has.
+// and what is read that none has.
 func (in *inputs) trim() {
-	now, asked := map[string]bool{}, in.sourceQueries()
+	now, asked, read := map[string]bool{}, in.sourceQueries(), map[string]bool{}
+	maps.Copy(read, in.declared)
 	maps.Copy(now, in.bound.declared)
 	in.m.mu.Lock()
 	defer in.m.mu.Unlock()
@@ -554,6 +558,15 @@ func (in *inputs) trim() {
 		}
 		for key := range e.queries {
 			asked[key] = true
+		}
+		for key := range e.reads {
+			read[key] = true
+		}
+	}
+	for key, r := range in.data {
+		if !read[key] {
+			in.m.sources.stop(r)
+			delete(in.data, key)
 		}
 	}
 	in.counts.keep(now)
@@ -569,24 +582,11 @@ func (in *inputs) readData(ctx context.Context, b *ui.Bindings, left *time.Durat
 		return false
 	}
 	reqs = slices.DeleteFunc(reqs, func(r ui.SourceRequest) bool { return !slices.Contains(in.deps.Data, r.Name) })
-	was := in.data
-	in.data = map[string]*reading{}
+	in.declared = map[string]bool{}
 	for _, r := range reqs {
-		if r.Key == "" || r.Failed != nil || r.Skip || in.data[r.Key] != nil || !in.mayRead(r) {
-			continue
-		}
-		switch old := was[r.Key]; {
-		case old != nil:
-			in.data[r.Key] = old
-		case r.Kind == "lookup":
-			in.data[r.Key] = in.m.sources.object(r.Lookup, nil, in.pokes(changedData))
-		default:
-			in.data[r.Key] = in.m.sources.list(in.req, r, in.pokes(changedData))
-		}
-	}
-	for key, r := range was {
-		if in.data[key] != r {
-			in.m.sources.stop(r)
+		if r.Key != "" && r.Failed == nil && !r.Skip && in.mayRead(r) {
+			in.declared[r.Key] = true
+			in.read(r)
 		}
 	}
 	in.followFunctions(reqs)
@@ -615,6 +615,36 @@ func (in *inputs) readData(ctx context.Context, b *ui.Bindings, left *time.Durat
 	}
 	b.Data = out
 	return true
+}
+
+// read follows what r names, until trim finds that nothing needs it.
+func (in *inputs) read(r ui.SourceRequest) {
+	if in.data == nil {
+		in.data = map[string]*reading{}
+	}
+	switch {
+	case in.data[r.Key] != nil:
+	case r.Kind == "lookup":
+		in.data[r.Key] = in.m.sources.object(r.Lookup, nil, in.pokes(changedData))
+	default:
+		in.data[r.Key] = in.m.sources.list(in.req, r, in.pokes(changedData))
+	}
+}
+
+// steps answers what trees and graphs walk through, which is followed from the
+// first question on.
+type steps struct{ in *inputs }
+
+func (s steps) Get(ctx context.Context, ref ui.ObjectRef) (map[string]any, error) {
+	s.in.read(ui.SourceRequest{Kind: "lookup", Lookup: ref, Key: objectKey(ref)})
+	return readings(s.in.data).Get(ctx, ref)
+}
+
+func (s steps) List(ctx context.Context, q ui.ListQuery) ([]map[string]any, string, error) {
+	r := ui.SourceRequest{Kind: "lookupAll", List: q}
+	r.Key = r.Identity()
+	s.in.read(r)
+	return readings(s.in.data).List(ctx, q)
 }
 
 // mayRead tells whether r is worth following; ui.ResolveSources says why not.

@@ -162,9 +162,6 @@ func TestTextSize_EverythingStaysInItsPlace(t *testing.T) {
 	m := installed(t, uitest.New(t, two()), map[string]pluginFiles{"kit": kit, "tuned": tuned})
 	settings(t, `{"schemaVersion":1,"theme":"dark"}`)
 	u := start(t, m)
-	if look.Width(u.w, "text") == 0 {
-		t.Skip("no font was found")
-	}
 	u.click("item", "prod")
 	u.reads("grid", "Pods", "Live")
 	u.sees("group", "Kit notice")

@@ -154,6 +154,17 @@ describe("DescriptorRegistry — plugin column behaviour", () => {
     expect(descriptorRegistry.get("core.v1.nodes").columns.map((c) => c.name)).toEqual(["Name", "Status", "Roles", "Controlled By", "Age"]);
   });
 
+  it("has no columns of a plugin that went, though an older answer comes last", async () => {
+    await descriptorRegistry.load();
+    let answer: (defs: unknown[]) => void = () => {};
+    mockGetPluginDescriptors.mockReturnValueOnce(new Promise((r) => (answer = r)));
+    const before = descriptorRegistry.reloadPlugins();
+    await descriptorRegistry.reloadPlugins();
+    answer([{...builtinNodes, columns: [{name: "Custom", expr: "status.custom", renderType: "text"}]}]);
+    await before;
+    expect(descriptorRegistry.get("core.v1.nodes").columns.map((c) => c.name)).not.toContain("Custom");
+  });
+
   describe("nodes.yaml descriptor format", () => {
     it("descriptor with wrong field names (gvr/defaultColumns) produces no match — exposes format bug", async () => {
       // This is what the current nodes.yaml actually produces after Go JSON unmarshalling:

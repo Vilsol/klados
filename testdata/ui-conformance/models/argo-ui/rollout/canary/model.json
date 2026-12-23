@@ -1,0 +1,253 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "rollout",
+  "label": "Rollout",
+  "blocks": [
+    {
+      "t": "steps",
+      "k": "0",
+      "steps": [
+        {
+          "label": "Weight 20%",
+          "state": "done"
+        },
+        {
+          "label": "Pause",
+          "state": "done"
+        },
+        {
+          "label": "Weight 50%",
+          "state": "current"
+        },
+        {
+          "label": "Analysis",
+          "state": "pending"
+        },
+        {
+          "label": "Weight 100%",
+          "state": "pending"
+        }
+      ],
+      "orientation": "horizontal"
+    },
+    {
+      "t": "fields",
+      "k": "1",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "Canary weight",
+          "value": {
+            "t": "meter",
+            "value": 20,
+            "fraction": 0.2,
+            "max": 100,
+            "label": "20 / 100",
+            "thresholds": [
+              {
+                "at": 0.7,
+                "tone": "warn"
+              },
+              {
+                "at": 0.9,
+                "tone": "error"
+              }
+            ]
+          }
+        },
+        {
+          "label": "Phase",
+          "value": {
+            "t": "badge",
+            "text": "Paused",
+            "tone": "warn",
+            "copy": "Paused"
+          }
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "2",
+      "title": "Revisions",
+      "blocks": [
+        {
+          "t": "tree",
+          "k": "2.0",
+          "nodes": [
+            {
+              "k": "argoproj.io.v1alpha1.rollouts|shop|checkout",
+              "label": "checkout",
+              "ref": {
+                "gvr": "argoproj.io.v1alpha1.rollouts",
+                "kind": "Rollout",
+                "namespace": "shop",
+                "name": "checkout",
+                "text": "checkout"
+              },
+              "children": [
+                {
+                  "k": "apps.v1.replicasets|shop|checkout-5f6d",
+                  "label": "Revision 1",
+                  "value": {
+                    "t": "text",
+                    "text": "1 pod"
+                  },
+                  "ref": {
+                    "gvr": "apps.v1.replicasets",
+                    "kind": "ReplicaSet",
+                    "namespace": "shop",
+                    "name": "checkout-5f6d",
+                    "text": "checkout-5f6d"
+                  },
+                  "children": [
+                    {
+                      "k": "core.v1.pods|shop|checkout-5f6d-abcde",
+                      "label": "checkout-5f6d-abcde",
+                      "value": {
+                        "t": "text",
+                        "text": "Running"
+                      },
+                      "ref": {
+                        "gvr": "core.v1.pods",
+                        "kind": "Pod",
+                        "namespace": "shop",
+                        "name": "checkout-5f6d-abcde",
+                        "text": "checkout-5f6d-abcde"
+                      },
+                      "tone": "ok"
+                    }
+                  ]
+                },
+                {
+                  "k": "apps.v1.replicasets|shop|checkout-8c7b",
+                  "label": "Revision 2",
+                  "value": {
+                    "t": "text",
+                    "text": "2 pods"
+                  },
+                  "ref": {
+                    "gvr": "apps.v1.replicasets",
+                    "kind": "ReplicaSet",
+                    "namespace": "shop",
+                    "name": "checkout-8c7b",
+                    "text": "checkout-8c7b"
+                  },
+                  "children": [
+                    {
+                      "k": "core.v1.pods|shop|checkout-8c7b-fghij",
+                      "label": "checkout-8c7b-fghij",
+                      "value": {
+                        "t": "text",
+                        "text": "Running"
+                      },
+                      "ref": {
+                        "gvr": "core.v1.pods",
+                        "kind": "Pod",
+                        "namespace": "shop",
+                        "name": "checkout-8c7b-fghij",
+                        "text": "checkout-8c7b-fghij"
+                      },
+                      "tone": "ok"
+                    },
+                    {
+                      "k": "core.v1.pods|shop|checkout-8c7b-klmno",
+                      "label": "checkout-8c7b-klmno",
+                      "value": {
+                        "t": "text",
+                        "text": "Pending"
+                      },
+                      "ref": {
+                        "gvr": "core.v1.pods",
+                        "kind": "Pod",
+                        "namespace": "shop",
+                        "name": "checkout-8c7b-klmno",
+                        "text": "checkout-8c7b-klmno"
+                      },
+                      "tone": "info"
+                    }
+                  ]
+                },
+                {
+                  "k": "argoproj.io.v1alpha1.analysisruns|shop|checkout-8c7b-2-3",
+                  "label": "checkout-8c7b-2-3",
+                  "value": {
+                    "t": "text",
+                    "text": "Running"
+                  },
+                  "ref": {
+                    "gvr": "argoproj.io.v1alpha1.analysisruns",
+                    "kind": "AnalysisRun",
+                    "namespace": "shop",
+                    "name": "checkout-8c7b-2-3",
+                    "text": "checkout-8c7b-2-3"
+                  }
+                }
+              ]
+            }
+          ],
+          "expandDepth": 2
+        }
+      ]
+    },
+    {
+      "t": "actions",
+      "k": "3",
+      "align": "start",
+      "actions": [
+        {
+          "t": "action",
+          "k": "3:promote",
+          "id": "promote",
+          "label": "Promote",
+          "kind": "patch",
+          "intent": "primary",
+          "mutates": true,
+          "confirm": {
+            "title": "Go on with the next step of checkout?"
+          },
+          "target": {
+            "gvr": "argoproj.io.v1alpha1.rollouts",
+            "kind": "Rollout",
+            "namespace": "shop",
+            "name": "checkout"
+          }
+        },
+        {
+          "t": "action",
+          "k": "3:abort",
+          "id": "abort",
+          "label": "Abort",
+          "kind": "patch",
+          "intent": "danger",
+          "mutates": true,
+          "confirm": {
+            "title": "Abort the rollout of checkout?"
+          },
+          "target": {
+            "gvr": "argoproj.io.v1alpha1.rollouts",
+            "kind": "Rollout",
+            "namespace": "shop",
+            "name": "checkout"
+          }
+        },
+        {
+          "t": "action",
+          "k": "3:restart",
+          "id": "restart",
+          "label": "Restart",
+          "kind": "patch",
+          "intent": "default",
+          "mutates": true,
+          "target": {
+            "gvr": "argoproj.io.v1alpha1.rollouts",
+            "kind": "Rollout",
+            "namespace": "shop",
+            "name": "checkout"
+          }
+        }
+      ]
+    }
+  ]
+}

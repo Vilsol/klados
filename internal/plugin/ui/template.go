@@ -246,6 +246,14 @@ func (w *tw) childScope(owner, key string, parent *node, sc scope, path []string
 		if key == "children" || key == "node" {
 			return sc.withItem(nItem), false
 		}
+	case "GraphSpec":
+		if key == "node" {
+			return sc.withItem(nItem), false
+		}
+	case "ReferencesSource":
+		if key == "follow" {
+			return sc.withItem(nItem), false
+		}
 	case "FormSpec", "DialogForm":
 		ids := inputIDs(parent.get("inputs"))
 		s := sc.withInputs(ids)

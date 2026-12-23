@@ -47,6 +47,40 @@ func TestHubCoalescesBurstIntoOneBatch(t *testing.T) {
 	})
 }
 
+func TestHubAllTopics(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		hub := NewHub(t.Context())
+		sub := hub.Subscribe([]string{AllTopics})
+		batches := make(chan []Event, 1)
+		go func() {
+			_ = sub.Run(t.Context(), func(batch []Event) error {
+				batches <- batch
+				return nil
+			})
+		}()
+		hub.Emit("a", 1)
+		hub.Emit("b", 2)
+		testza.AssertEqual(t, []Event{{"a", []byte("1")}, {"b", []byte("2")}}, <-batches)
+	})
+}
+
+func TestHubSaysThatAStreamIsThere(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		sub := NewHub(t.Context()).Subscribe([]string{AllTopics})
+		batches := make(chan []Event, 1)
+		go func() {
+			_ = sub.Run(t.Context(), func(batch []Event) error {
+				batches <- batch
+				return nil
+			})
+		}()
+		start := time.Now()
+		testza.AssertLen(t, <-batches, 0)
+		testza.AssertLen(t, <-batches, 0)
+		testza.AssertEqual(t, 2*aliveInterval, time.Since(start))
+	})
+}
+
 func TestHubLocalOnSubscription(t *testing.T) {
 	ctx := context.Background()
 	hub := NewHub(ctx)

@@ -1,6 +1,7 @@
 import {GetDescriptors} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
 import {GetPluginDescriptors} from "$api/github.com/Vilsol/klados/internal/services/pluginservice.js";
 import {getLogger} from "$lib/logger";
+import {Order} from "$lib/utils/order";
 import type {APIResource} from "$api/github.com/Vilsol/klados/internal/cluster/index.js";
 import type {Descriptor} from "$api/github.com/Vilsol/klados/internal/resource/index.js";
 import {generateDescriptor} from "./generator";
@@ -60,6 +61,7 @@ class DescriptorRegistry {
   private readonly builtins = new Map<string, DescriptorDef>();
   private availableGVRs = new Set<string>();
   private discovery = new Map<string, APIResource>();
+  private readonly pluginAnswers = new Order();
 
   async load() {
     try {
@@ -116,9 +118,16 @@ class DescriptorRegistry {
   }
 
   private async mergePluginDescriptors() {
+    const newest = this.pluginAnswers.ask();
+    const pluginDefs: (Descriptor | null)[] = await GetPluginDescriptors().catch((e: unknown) => {
+      log.error("Failed to load plugin descriptors", {error: String(e)});
+      return [];
+    });
+    if (!newest()) {
+      return;
+    }
     const descriptors = new Map(this.builtins);
     try {
-      const pluginDefs: (Descriptor | null)[] = await GetPluginDescriptors();
       for (const d of pluginDefs ?? []) {
         if (!d) {
           continue;

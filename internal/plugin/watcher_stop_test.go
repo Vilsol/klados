@@ -60,3 +60,26 @@ func TestPluginWatcher_FindsWhatItIsNotToldOf(t *testing.T) {
 		}
 	}
 }
+
+// What is stored between the reading of a storage and the watching of its file is
+// found too, and told once.
+func TestPluginWatcher_FindsWhatWasStored(t *testing.T) {
+	owner, err := NewPluginStorage("stored-unseen")
+	testza.AssertNoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(DataDir("stored-unseen")) })
+	w, err := NewPluginWatcher(t.Context(), func(string) {})
+	testza.AssertNoError(t, err)
+	told := make(chan string, 10)
+	w.OnStorage(func(name string) { told <- name })
+	testza.AssertNoError(t, w.Watch("stored-unseen", t.TempDir())) // so nothing notifies of it
+	last := map[string]os.FileInfo{}
+	for _, v := range []string{"1", "2"} {
+		testza.AssertNoError(t, owner.Set("a", v))
+		testza.AssertNoError(t, owner.Flush())
+		w.lookAtStorages(last)
+		w.lookAtStorages(last)
+		testza.AssertLen(t, told, 1)
+		testza.AssertEqual(t, "stored-unseen", <-told)
+	}
+	testza.AssertNoError(t, w.watcher.Close())
+}

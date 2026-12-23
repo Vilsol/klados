@@ -1,0 +1,30 @@
+splitter "Width of the sidebar" (232 pixels. Left and Right change it, Home makes it as it was at first)
+text "Event Stream"
+group "0 events, 0 warnings"
+group "Live" live
+slider "When the events were"
+text "Warning"
+text "Normal"
+toolbar "Filter the events"
+switch "Warning" checked
+switch "Normal" checked
+button "Show All kinds"
+button "Show All reasons"
+textbox "Search message, reason, object"
+button "One row for the events of a reason about an object"
+button "Choose columns"
+grid "Event Stream" (0 items, Live) focused
+button "Type" (not sorted, column 1 of 7)
+button "Namespace" (not sorted, column 2 of 7)
+button "Reason" (not sorted, column 3 of 7)
+button "Object" (not sorted, column 4 of 7)
+button "Message" (not sorted, column 5 of 7)
+button "Count" (not sorted, column 6 of 7)
+button "Last seen" (sorted downwards, column 7 of 7)
+scrollbar "Scroll up and down"
+group "No events. A cluster forgets an event some time after it was last seen." live
+text "No events"
+text "A cluster forgets an event some time after it was last seen."
+link "Connection: connected. What can be done"
+text "·  Kubernetes v1.35.0-klados-synthetic"
+text "Read-only: nothing here changes a cluster  ·  ?: the keys"

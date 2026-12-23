@@ -1,0 +1,15 @@
+apiVersion: platform.example.org/v1alpha1
+kind: XDatabase
+metadata: {name: orders-7k2pq, uid: x0000000-0000-4000-8000-000000000001, labels: {crossplane.io/claim-name: orders, crossplane.io/claim-namespace: shop}}
+spec:
+  parameters: {size: small}
+  resourceRefs:
+    - {apiVersion: network.example.org/v1alpha1, kind: XNetwork, name: orders-7k2pq-net}
+    - {apiVersion: rds.aws.upbound.io/v1beta1, kind: Instance, name: orders-7k2pq-db}
+    - {apiVersion: kubernetes.crossplane.io/v1alpha2, kind: Object, name: orders-7k2pq-secret}
+    - {apiVersion: rds.aws.upbound.io/v1beta1, kind: ParameterGroup, name: orders-7k2pq-params}
+    - {apiVersion: iam.aws.upbound.io/v1beta1, kind: Role}
+status:
+  conditions:
+    - {type: Synced, status: "True", reason: ReconcileSuccess, lastTransitionTime: "2026-12-20T11:30:00Z"}
+    - {type: Ready, status: "False", reason: Creating, message: "Unready resources: db", lastTransitionTime: "2026-12-20T11:30:00Z"}

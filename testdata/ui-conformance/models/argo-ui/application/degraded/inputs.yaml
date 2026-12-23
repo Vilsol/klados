@@ -1,0 +1,9 @@
+object: application.yaml
+objects: [application-objects.yaml]
+kinds:
+  argoproj.io.v1alpha1.applications: {kind: Application, namespaced: true}
+  apps.v1.deployments: {kind: Deployment, namespaced: true}
+  apps.v1.replicasets: {kind: ReplicaSet, namespaced: true}
+  core.v1.services: {kind: Service, namespaced: true}
+  core.v1.pods: {kind: Pod, namespaced: true}
+  networking.k8s.io.v1.ingresses: {kind: Ingress, namespaced: true}

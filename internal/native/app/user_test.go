@@ -124,8 +124,7 @@ func (u *user) check(name string, steps func(u *user)) {
 }
 
 // keepPicture leaves what was on screen when the test failed in
-// bin/native-checks: a picture, for whose text there must be fonts (nix develop
-// "path:$PWD/spikes/nativeui#gogui"), and the accessibility tree.
+// bin/native-checks: a picture, and the accessibility tree.
 func (u *user) keepPicture() {
 	u.Cleanup(func() {
 		if !u.Failed() || u.desk.pictured {

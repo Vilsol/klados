@@ -34,6 +34,7 @@ export type Block =
   | BlockLogs
   | BlockChart
   | BlockTerminal
+  | BlockGraph
   | BlockRelated
   | BlockMetadata
   | BlockOverview
@@ -1921,6 +1922,73 @@ export interface BlockTerminal {
   container?: string;
   command?: string[];
   readOnly?: ReadOnly;
+}
+/**
+ * A graph as klados laid it out.
+ */
+export interface BlockGraph {
+  t: "graph";
+  k: Key;
+  state?: State;
+  error?: ErrorText;
+  graph?: Graph;
+  empty?: Empty;
+}
+/**
+ * Where everything is, in pixels from the upper left corner. All boxes have one size.
+ */
+export interface Graph {
+  layout: "layered-lr" | "layered-tb";
+  width: number;
+  height: number;
+  boxWidth: number;
+  boxHeight: number;
+  /**
+   * In the order in which one reads them.
+   */
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+}
+/**
+ * A box, its upper left corner at x and y.
+ */
+export interface GraphNode {
+  k: Key;
+  label: string;
+  group?: string;
+  badge?: Value;
+  tone?: Tone;
+  ref?: Ref;
+  /**
+   * Why its object could not be read.
+   */
+  detail?: string;
+  x: number;
+  y: number;
+}
+/**
+ * A line with an arrow at its end.
+ */
+export interface GraphEdge {
+  /**
+   * The place of a node in nodes.
+   */
+  from: number;
+  to: number;
+  label?: string;
+  /**
+   * With a label: its middle, x and y.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  at?: [number, number];
+  /**
+   * Cubic Bézier curves: x and y of the start, and for each curve of its two control points and its end.
+   *
+   * @minItems 8
+   */
+  path: [number, number, number, number, number, number, number, number, ...number[]];
 }
 /**
  * The host's related panel.

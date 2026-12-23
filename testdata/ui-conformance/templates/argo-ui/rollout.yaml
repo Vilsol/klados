@@ -1,0 +1,44 @@
+# Row 28 of docs/PLUGIN_UI.md, section 12: an Argo Rollout, with the tree of its
+# revisions.
+schema: ui/1.1
+slot: detailTab
+id: rollout
+label: Rollout
+gvr: argoproj.io.v1alpha1.rollouts
+blocks:
+  - when: "has(spec.strategy.canary)"
+    steps: spec.strategy.canary.steps
+    current: "status.?currentStepIndex.orValue(0)"
+    failed: "status.?abort.orValue(false)"
+    item: {label: "${has(item.setWeight) ? 'Weight ' + string(item.setWeight) + '%' : has(item.pause) ? 'Pause' : 'Analysis'}"}
+  - fields:
+      items:
+        - {label: Canary weight, value: {meter: {value: "status.?canary.weights.canary.weight.orValue(0)", max: "100"}}}
+        - {label: Phase, value: {badge: "status.?phase.orValue('Unknown')"}}
+  - section:
+      title: Revisions
+      blocks:
+        - tree:
+            source: {ownership: {root: self, kinds: [apps.v1.replicasets, core.v1.pods, argoproj.io.v1alpha1.analysisruns], depth: 2}}
+            expandDepth: 2
+            node:
+              label: "${item.kind == 'ReplicaSet' ? 'Revision ' + item.metadata.annotations['rollout.argoproj.io/revision'] : item.metadata.name}"
+              value: {text: "item.kind == 'ReplicaSet' ? plural(item.status.replicas, 'pod') : item.kind == 'Rollout' ? '' : item.status.phase"}
+              tone: "item.kind == 'Pod' ? toneOf(item.status.phase) : ''"
+            empty: No revisions
+  - actions:
+      - id: promote
+        label: Promote
+        intent: primary
+        when: "has(status.pauseConditions)"
+        patch: {subresource: status, body: "{'status': {'pauseConditions': null, 'currentStepIndex': status.currentStepIndex + 1}}"}
+        confirm: "Go on with the next step of ${metadata.name}?"
+      - id: abort
+        label: Abort
+        intent: danger
+        when: "!status.?abort.orValue(false)"
+        patch: {subresource: status, body: "{'status': {'abort': true}}"}
+        confirm: "Abort the rollout of ${metadata.name}?"
+      - id: restart
+        label: Restart
+        patch: {body: "{'spec': {'restartAt': string(host.now)}}"}

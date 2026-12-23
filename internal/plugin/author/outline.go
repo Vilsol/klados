@@ -221,6 +221,25 @@ func (o *outline) block(b node) {
 	case "tree":
 		o.tree(nodes(b, "nodes"))
 		o.rest(b)
+	case "graph":
+		g := obj(b, "graph")
+		items := nodes(g, "nodes")
+		for i, n := range items {
+			badge := ""
+			if v := obj(n, "badge"); v != nil {
+				badge = o.value(v)
+			}
+			o.line("node", strings.Join(strings.Fields(str(n, "group")+" "+str(n, "label")+" "+badge), " "), "", str(n, "detail"), tone(n))
+			o.in(func() {
+				for _, e := range nodes(g, "edges") {
+					if from, _ := e["from"].(float64); int(from) == i {
+						to, _ := e["to"].(float64)
+						o.line("line to", str(items[int(to)], "label"), str(e, "label"))
+					}
+				}
+			})
+		}
+		o.rest(b)
 	case "conditions":
 		for _, c := range nodes(b, "rows") {
 			o.line("condition", str(c, "type"), str(c, "status"), str(c, "reason"), str(c, "message"), str(c, "lastTransitionTime"))
@@ -318,7 +337,7 @@ func (o *outline) rest(b node) {
 	if n := number(b, "more"); n > 0 {
 		o.line("more", "", fmt.Sprint(n))
 	}
-	if len(list(b, "rows"))+len(list(b, "items"))+len(list(b, "nodes")) > 0 {
+	if len(list(b, "rows"))+len(list(b, "items"))+len(list(b, "nodes"))+len(list(obj(b, "graph"), "nodes")) > 0 {
 		return
 	}
 	switch e := b["empty"].(type) {

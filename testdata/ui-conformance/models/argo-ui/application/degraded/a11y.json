@@ -1,0 +1,149 @@
+[
+  {"role":"field","name":"Sync","children":[
+    "OutOfSync",
+    {"role":"button","name":"Copy OutOfSync"}
+  ]},
+  {"role":"field","name":"Health","children":[
+    "Degraded",
+    {"role":"button","name":"Copy Degraded"}
+  ]},
+  {"role":"field","name":"Revision","children":[
+    "4f2a9c1",
+    {"role":"button","name":"Copy 4f2a9c1"}
+  ]},
+  {"role":"field","name":"Repository","children":[
+    {"role":"link","name":"git.example.com/shop.git","description":"https://git.example.com/shop.git"},
+    {"role":"button","name":"Copy https://git.example.com/shop.git"}
+  ]},
+  {"role":"region","name":"Last operation","children":[
+    {"role":"heading","name":"Last operation","level":3},
+    {"role":"list","children":[
+      {"role":"listitem","children":[
+        {"role":"img","name":"Done"},
+        "Started"
+      ]},
+      {"role":"listitem","children":[
+        {"role":"img","name":"Done"},
+        "Sync",
+        "successfully synced (all tasks run)"
+      ]},
+      {"role":"listitem","children":[
+        {"role":"img","name":"Done"},
+        "Finished"
+      ]}
+    ]},
+    {"role":"field","name":"Phase","children":[
+      "Succeeded",
+      {"role":"button","name":"Copy Succeeded"}
+    ]},
+    {"role":"field","name":"Started","children":[
+      {"role":"time","at":"2026-12-20T11:40:00Z"},
+      {"role":"button","name":"Copy 2026-12-20T11:40:00Z"}
+    ]}
+  ]},
+  {"role":"region","name":"Managed objects","children":[
+    {"role":"heading","name":"Managed objects","level":3},
+    {"role":"button","name":"As a list","pressed":false},
+    {"role":"group","name":"Graph","children":[
+      {"role":"link","name":"Application shop Degraded"},
+      {"role":"link","name":"Deployment checkout"},
+      {"role":"link","name":"Deployment worker","description":"Does not exist"},
+      {"role":"link","name":"Service checkout"},
+      {"role":"link","name":"Ingress checkout","description":"networking.k8s.io.v1.ingresses is not declared by the plugin (a lookup needs get)"},
+      {"role":"link","name":"ReplicaSet checkout-6d5f7c9b8"},
+      {"role":"link","name":"ReplicaSet checkout-7c4b9d6f5"},
+      {"role":"link","name":"Pod checkout-7c4b9d6f5-k2x8p Running"},
+      {"role":"link","name":"Pod checkout-7c4b9d6f5-zq4lw Failed"}
+    ]}
+  ]},
+  "Resources",
+  {"role":"grid","name":"Resources","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Kind"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Name"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Sync"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Health"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "Deployment"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"link","name":"checkout","description":"Deployment"}
+      ]},
+      {"role":"gridcell","children":[
+        "Synced"
+      ]},
+      {"role":"gridcell","children":[
+        "Degraded"
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "Deployment"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"link","name":"worker","description":"Deployment"}
+      ]},
+      {"role":"gridcell","children":[
+        "OutOfSync"
+      ]},
+      {"role":"gridcell","children":[
+        "Missing"
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "Service"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"link","name":"checkout","description":"Service"}
+      ]},
+      {"role":"gridcell","children":[
+        "Synced"
+      ]},
+      {"role":"gridcell","children":[
+        "Healthy"
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "Ingress"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"link","name":"checkout","description":"Ingress"}
+      ]},
+      {"role":"gridcell","children":[
+        "Synced"
+      ]},
+      {"role":"gridcell","children":[
+        "Healthy"
+      ]}
+    ]}
+  ]},
+  {"role":"region","name":"History","children":[
+    {"role":"heading","name":"History","level":3},
+    {"role":"list","children":[
+      {"role":"listitem","children":[
+        "4f2a9c1",
+        {"role":"time","at":"2026-12-20T11:40:12Z"},
+        "by ada"
+      ]},
+      {"role":"listitem","children":[
+        "9b01c77",
+        {"role":"time","at":"2026-12-19T09:12:00Z"},
+        "by automation"
+      ]}
+    ]}
+  ]},
+  {"role":"button","name":"Sync"},
+  {"role":"button","name":"Refresh","description":"Changes applications shop at once"}
+]

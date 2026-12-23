@@ -6,7 +6,9 @@ import (
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
+	"github.com/go-gui-org/go-gui/gui"
 
+	"github.com/Vilsol/klados/internal/fakecluster/podexec"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/uitest"
@@ -47,7 +49,7 @@ func (u *user) seesTheEnd(n int) {
 
 func (u *user) counts(n int) {
 	u.Helper()
-	u.reads("grid", "Pods", list.Count(n)+" items, Live")
+	u.reads("grid", "Pods", " "+list.Count(n)+" items, Live") // 31 is not 1
 }
 
 func must(t testing.TB, err error) {
@@ -190,4 +192,126 @@ func names(from, to int) []string {
 		out = append(out, pod(from))
 	}
 	return out
+}
+
+func TestCheck7(t *testing.T) {
+	m := uitest.New(t, two())
+	m.Clusters["prod"].WriteEvents(uitest.Event{Name: "other.1", Reason: "Killing", Object: "Pod/other", UID: "another", Message: "not of this pod"})
+	u := start(t, m)
+	u.click("item", "prod")
+	u.counts(30)
+	u.click("button", "Name")
+	u.click("item", pod(3))
+	u.sees("group", "Overview of Pod "+pod(3))
+	key, _ := u.client.list.T.SelectedInList()
+	m.Clusters["prod"].WriteEvents(uitest.Event{Name: "mine.1", Type: "Warning", Reason: "BackOff", Object: "Pod/" + pod(3), UID: key.UID, Message: "restarting failed container"})
+	u.click("tab", "Events")
+	u.sees("text", "restarting failed container")
+	testza.AssertNotContains(t, u.outline(), "not of this pod")
+
+	u.click("button", "Namespaces: All namespaces")
+	for _, ns := range []string{"ns-000", "ns-001", "ns-002"} {
+		u.sees("item", ns)
+	}
+}
+
+// Check 15: nothing is loaded anew by these keys, and what has the keyboard gets
+// them.
+func TestCheck15(t *testing.T) {
+	u, prod, name := operator(t)
+	table, asked := u.client.list.T, len(prod.Asked())
+	u.click("grid", "Pods")
+	u.press("F5", "Ctrl+R")
+	u.counts(3)
+	testza.AssertTrue(t, table == u.client.list.T)
+	for _, what := range prod.Asked()[asked:] {
+		testza.AssertNotEqual(t, "GET /api/v1/pods", what)
+	}
+	prod.Shells.Run(func(s *podexec.Shell) int {
+		in := make([]byte, 64)
+		for {
+			n, err := s.In.Read(in)
+			if err != nil {
+				return 0
+			}
+			fmt.Fprintf(s.Out, "got %q\r\n", in[:n])
+		}
+	})
+	u.click("item", name)
+	u.press("Alt+T")
+	u.isAt("button", "Open bash in app")
+	u.press("Enter")
+	u.isAt("textarea", "bash in app of pod "+name)
+	u.press("F5", "Ctrl+R")
+	u.until("the keys to reach the program", func() bool {
+		text := u.shellText()
+		return strings.Contains(text, `\x1b[15~`) && strings.Contains(text, `\x12`)
+	})
+}
+
+// Check 32: what failed is said in the words of the server.
+func TestCheck32(t *testing.T) {
+	u := start(t, uitest.New(t, two()))
+	u.click("item", "prod")
+	u.counts(30)
+	u.click("button", "Name")
+	// It is gone, and the list has not heard of it.
+	must(t, u.client.m.Clusters["prod"].API.DeleteUnseen(pods, 3))
+	u.clickWith(gui.MouseRight, "item", pod(3))
+	u.click("menuitem", "Copy YAML")
+	u.sees("group", "The YAML of "+pod(3)+" could not be read: …")
+	said := u.wait("group", "The YAML of "+pod(3)+" could not be read: …", "in view", func(h thing) bool { return !h.hidden }).Label
+	testza.AssertContains(t, said, `pods "`+pod(3)+`" not found`)
+	testza.AssertEqual(t, "", u.desk.clipboard)
+}
+
+// Check 43: a pod that is opened is read alone.
+func TestCheck43(t *testing.T) {
+	m := uitest.New(t, map[string]synthetic.Config{"prod": uitest.Pods(30)})
+	configured(t, m, detailsWanted)
+	u := start(t, m)
+	u.click("item", "prod")
+	u.reads("grid", "Pods", "30 items, Details not loaded")
+	u.click("item", pod(15))
+	u.sees("group", "Overview of Pod "+pod(15))
+	u.sees("group", "Node") // which the names alone do not say
+	u.reads("grid", "Pods", "30 items, Details not loaded")
+	u.reads("item", pod(14), "details not loaded")
+}
+
+// Checks 30 and 35: the YAML of a row stays in the bottom panel while the user goes
+// elsewhere, and is only read there. That of a Secret has its values.
+func TestChecks30And35(t *testing.T) {
+	m := uitest.New(t, map[string]synthetic.Config{"prod": {Count: map[string]int{pods: 30, synthetic.GVRSecrets: 3}, Namespaces: 1}})
+	m.AllowWrites = true
+	u := start(t, m)
+	u.click("item", "prod")
+	u.counts(30)
+	u.client.sh.OpenKind(synthetic.GVRSecrets)
+	u.reads("grid", "Secrets", " 3 items, Live")
+	secret := u.items()[0]
+	u.clickWith(gui.MouseRight, "item", secret)
+	u.click("menuitem", "View YAML in the bottom panel")
+	u.isAt("textarea", "YAML of Secret "+secret)
+	u.press("Ctrl+A", "Ctrl+C")
+	testza.AssertContains(t, u.desk.clipboard, "kind: Secret")
+	testza.AssertNotContains(t, u.desk.clipboard, "data: {}")
+	u.off("button", "Edit: it is edited on the page of the object")
+
+	u.client.sh.OpenKind(pods)
+	u.counts(30)
+	u.click("button", "Name")
+	u.click("item", pod(3))
+	u.press("Ctrl+K")
+	u.types("yaml of the object in the bottom")
+	u.press("Enter")
+	u.isAt("textarea", "YAML of Pod "+pod(3))
+	u.sees("tab", "YAML of "+secret+", Secret, prod")
+	must(t, m.Clusters["prod"].API.Update(pods, 3))
+	u.sees("text", "Changed since it was read at…")
+	u.client.shot("bottom-yaml", 1)
+	u.press("Ctrl+W")
+	u.isAt("textarea", "YAML of Secret "+secret)
+	u.press("Ctrl+W")
+	u.misses("group", "Bottom panel")
 }

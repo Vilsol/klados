@@ -270,6 +270,7 @@ export type Block = {
   logs?: LogsSpec;
   chart?: ChartSpec;
   terminal?: TerminalSpec;
+  graph?: GraphSpec;
   related?: SelfOnly;
   metadata?: SelfOnly1;
   overview?: SelfOnly2;
@@ -440,6 +441,7 @@ export type Block1 = {
   logs?: LogsSpec;
   chart?: ChartSpec;
   terminal?: TerminalSpec;
+  graph?: GraphSpec;
   related?: SelfOnly;
   metadata?: SelfOnly1;
   overview?: SelfOnly2;
@@ -3864,6 +3866,32 @@ export type TreeSpec = {
   [k: string]: unknown;
 };
 /**
+ * What klados makes the nodes of.
+ */
+export type TreeSource = {
+  /**
+   * The fields of an OpenAPI schema, as in a CustomResourceDefinition, with their types, those of a list or a map being those of what it holds. Below expandDepth they are read when the user opens the field above.
+   */
+  schema?: string;
+  /**
+   * One CEL expression yielding a string.
+   */
+  search?: string;
+  ownership?: OwnershipSource;
+  references?: ReferencesSource;
+  /**
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   */
+  [k: string]: unknown;
+} & {
+  [k: string]: unknown;
+};
+/**
+ * A kind as group.version.resource; the core group is written core.
+ */
+export type Gvr = string;
+/**
  * logs: the host's log viewer.
  */
 export type LogsSpec = {
@@ -4139,6 +4167,70 @@ export type ChartSeries1 =
   | {
       [k: string]: unknown;
     };
+/**
+ * graph: things and the lines between them.
+ */
+export type GraphSpec = {
+  /**
+   * What there is.
+   */
+  nodes?: string;
+  node?: GraphNode;
+  /**
+   * The lines: a list of {from, to, label?}, by the ids of the nodes; at most 1,000.
+   */
+  edges?: string;
+  source?: GraphSource;
+  /**
+   * The direction of the lines: to the right, or down.
+   */
+  layout?: "layered-lr" | "layered-tb";
+  /**
+   * Nodes drawn at most.
+   */
+  maxNodes?: number;
+  /**
+   * Shown with no nodes.
+   */
+  empty?:
+    | Text
+    | {
+        emptyState: EmptyStateSpec1;
+        /**
+         * This interface was referenced by `undefined`'s JSON-Schema definition
+         * via the `patternProperty` "^x-".
+         */
+        [k: string]: unknown;
+      };
+  /**
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   */
+  [k: string]: unknown;
+} & (
+  | {
+      node: GraphNode1;
+      [k: string]: unknown;
+    }
+  | {
+      node?: GraphNode2;
+      [k: string]: unknown;
+    }
+);
+/**
+ * The objects that klados finds, with a line to each from what it was found by.
+ */
+export type GraphSource = {
+  ownership?: OwnershipSource1;
+  references?: ReferencesSource1;
+  /**
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   */
+  [k: string]: unknown;
+} & {
+  [k: string]: unknown;
+};
 /**
  * One CEL expression yielding a bool. A YAML true or false is not an expression: quote it.
  */
@@ -5075,10 +5167,6 @@ export type Action12 = {
 } & {
   [k: string]: unknown;
 };
-/**
- * A kind as group.version.resource; the core group is written core.
- */
-export type Gvr = string;
 /**
  * A template or page id: lowercase letters, digits and hyphens.
  */
@@ -7467,25 +7555,83 @@ export interface ListItem {
   [k: string]: unknown;
 }
 /**
- * What klados makes the nodes of.
+ * An object, what it owns, and what that owns.
  */
-export interface TreeSource {
+export interface OwnershipSource {
   /**
-   * The schema, as in a CustomResourceDefinition.
+   * The object it begins with. Another than self needs get on its kind, which has to be a constant.
    */
-  schema: string;
+  root: string;
   /**
-   * One CEL expression yielding a string.
+   * The kinds of what is owned, in the order in which they are drawn. Each needs list and watch.
+   *
+   * @minItems 1
+   * @maxItems 8
    */
-  search?: string;
+  kinds:
+    | [Gvr]
+    | [Gvr, Gvr]
+    | [Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr];
   /**
-   * This interface was referenced by `TreeSource`'s JSON-Schema definition
+   * Levels below the root; as many as there are kinds when left out, at most 4.
+   */
+  depth?: number;
+  /**
+   * This interface was referenced by `OwnershipSource`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `OwnershipSource1`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
    */
   [k: string]: unknown;
 }
 /**
- * How each node draws, item bound.
+ * An object, those it names, and those that they name.
+ */
+export interface ReferencesSource {
+  /**
+   * The object it begins with. Another than self needs get on its kind, which has to be a constant.
+   */
+  root: string;
+  /**
+   * The refs of the objects that belong below the object that is item.
+   */
+  follow: string;
+  /**
+   * Also what each object owns, of these kinds, as of ownership. Each needs list and watch.
+   *
+   * @minItems 1
+   * @maxItems 8
+   */
+  owned?:
+    | [Gvr]
+    | [Gvr, Gvr]
+    | [Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr];
+  /**
+   * Levels below the root.
+   */
+  depth?: number;
+  /**
+   * This interface was referenced by `ReferencesSource`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `ReferencesSource1`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   */
+  [k: string]: unknown;
+}
+/**
+ * How each node draws, item bound. Of ownership and references, item is the object; without a node its kind and name are drawn, and it opens the object.
  */
 export interface TreeNode {
   /**
@@ -7964,6 +8110,179 @@ export interface TerminalSpec {
   command?: [string, ...string[]];
   /**
    * This interface was referenced by `TerminalSpec`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   */
+  [k: string]: unknown;
+}
+/**
+ * How each node draws, item bound. Of a source, item is the object; without a node its kind and name are drawn, and it opens the object.
+ */
+export interface GraphNode {
+  /**
+   * One CEL expression yielding a string.
+   */
+  id?: string;
+  /**
+   * Prose with ${expr} interpolation; $${ writes a literal ${.
+   */
+  label: string;
+  /**
+   * Prose with ${expr} interpolation; $${ writes a literal ${.
+   */
+  group?: string;
+  /**
+   * A value (section 4.3): a map with one value-type key, or a bare string, which is {text: <the string as CEL>}.
+   */
+  badge?: string | ValueObject;
+  /**
+   * An object it opens.
+   */
+  ref?: string;
+  /**
+   * Its tone.
+   */
+  tone?: string;
+  /**
+   * This interface was referenced by `GraphNode`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `GraphNode1`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `GraphNode2`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   */
+  [k: string]: unknown;
+}
+/**
+ * An object, what it owns, and what that owns.
+ */
+export interface OwnershipSource1 {
+  /**
+   * The object it begins with. Another than self needs get on its kind, which has to be a constant.
+   */
+  root: string;
+  /**
+   * The kinds of what is owned, in the order in which they are drawn. Each needs list and watch.
+   *
+   * @minItems 1
+   * @maxItems 8
+   */
+  kinds:
+    | [Gvr]
+    | [Gvr, Gvr]
+    | [Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr];
+  /**
+   * Levels below the root; as many as there are kinds when left out, at most 4.
+   */
+  depth?: number;
+  /**
+   * This interface was referenced by `OwnershipSource`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `OwnershipSource1`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   */
+  [k: string]: unknown;
+}
+/**
+ * An object, those it names, and those that they name.
+ */
+export interface ReferencesSource1 {
+  /**
+   * The object it begins with. Another than self needs get on its kind, which has to be a constant.
+   */
+  root: string;
+  /**
+   * The refs of the objects that belong below the object that is item.
+   */
+  follow: string;
+  /**
+   * Also what each object owns, of these kinds, as of ownership. Each needs list and watch.
+   *
+   * @minItems 1
+   * @maxItems 8
+   */
+  owned?:
+    | [Gvr]
+    | [Gvr, Gvr]
+    | [Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr]
+    | [Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr, Gvr];
+  /**
+   * Levels below the root.
+   */
+  depth?: number;
+  /**
+   * This interface was referenced by `ReferencesSource`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `ReferencesSource1`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   */
+  [k: string]: unknown;
+}
+/**
+ * A node of a graph.
+ */
+export interface GraphNode1 {
+  /**
+   * One CEL expression yielding a string.
+   */
+  id: string;
+  /**
+   * Prose with ${expr} interpolation; $${ writes a literal ${.
+   */
+  label?: string;
+  /**
+   * Prose with ${expr} interpolation; $${ writes a literal ${.
+   */
+  group?: string;
+  /**
+   * A value (section 4.3): a map with one value-type key, or a bare string, which is {text: <the string as CEL>}.
+   */
+  badge?: string | ValueObject;
+  /**
+   * An object it opens.
+   */
+  ref?: string;
+  /**
+   * Its tone.
+   */
+  tone?: string;
+  /**
+   * This interface was referenced by `GraphNode`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `GraphNode1`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `GraphNode2`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   */
+  [k: string]: unknown;
+}
+/**
+ * A node of a graph.
+ */
+export interface GraphNode2 {
+  id?: never;
+  /**
+   * This interface was referenced by `GraphNode`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `GraphNode1`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `GraphNode2`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
    */
   [k: string]: unknown;

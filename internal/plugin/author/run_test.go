@@ -55,6 +55,27 @@ func failures(t testing.TB, p *Plugin, update bool) (n int, problems []string) {
 }
 
 var conformanceManifests = map[string]string{
+	"argo-ui": `{"schemaVersion": 1, "name": "argo-ui", "version": "0.1.0", "displayName": "Argo UI", "minHostVersion": "0.1.0",
+		"permissions": {"resources": [
+			{"group": "argoproj.io", "version": "v1alpha1", "resource": "applications", "verbs": ["get", "patch"]},
+			{"group": "argoproj.io", "version": "v1alpha1", "resource": "rollouts", "verbs": ["patch"]},
+			{"group": "argoproj.io", "version": "v1alpha1", "resource": "analysisruns", "verbs": ["list", "watch"]},
+			{"group": "apps", "version": "v1", "resource": "deployments", "verbs": ["get"]},
+			{"group": "", "version": "v1", "resource": "services", "verbs": ["get"]},
+			{"group": "apps", "version": "v1", "resource": "replicasets", "verbs": ["list", "watch"]},
+			{"group": "", "version": "v1", "resource": "pods", "verbs": ["list", "watch"]}]},
+		"extensions": {"ui": ["ui/"]}}`,
+	"gateway-ui": `{"schemaVersion": 1, "name": "gateway-ui", "version": "0.1.0", "displayName": "Gateway UI", "minHostVersion": "0.1.0",
+		"permissions": {"resources": [{"group": "gateway.networking.k8s.io", "version": "v1", "resource": "httproutes", "verbs": ["get", "list", "watch"]}, {"group": "", "version": "v1", "resource": "services", "verbs": ["get"]}]},
+		"extensions": {"ui": ["ui/"]}}`,
+	"crossplane-ui": `{"schemaVersion": 1, "name": "crossplane-ui", "version": "0.1.0", "displayName": "Crossplane UI", "minHostVersion": "0.1.0",
+		"permissions": {"resources": [
+			{"group": "platform.example.org", "version": "v1alpha1", "resource": "xdatabases", "verbs": ["get", "patch"]},
+			{"group": "network.example.org", "version": "v1alpha1", "resource": "xnetworks", "verbs": ["get"]},
+			{"group": "ec2.aws.upbound.io", "version": "v1beta1", "resource": "vpcs", "verbs": ["get"]},
+			{"group": "rds.aws.upbound.io", "version": "v1beta1", "resource": "instances", "verbs": ["get"]},
+			{"group": "rds.aws.upbound.io", "version": "v1beta1", "resource": "parametergroups", "verbs": ["get"]}]},
+		"extensions": {"ui": ["ui/"]}}`,
 	"flux-ui": `{"schemaVersion": 1, "name": "flux-ui", "version": "0.3.0", "displayName": "Flux UI", "minHostVersion": "0.1.0",
 "permissions": {"resources": [{"group": "kustomize.toolkit.fluxcd.io", "version": "v1", "resource": "kustomizations", "verbs": ["list", "watch", "get", "patch"]}]},
 "extensions": {"ui": ["ui/"]}}`,
@@ -105,7 +126,7 @@ func TestCases_AreThoseOfTheSuite(t *testing.T) {
 			})
 			for file, src := range files {
 				if filepath.Base(file) == inputsFile {
-					files[file] = strings.Replace(src, "object: ", "object: ../../../../../fixtures/", 1)
+					files[file] = strings.NewReplacer("object: ", "object: ../../../../../fixtures/", "objects: [", "objects: [../../../../../fixtures/").Replace(src)
 				}
 			}
 			n, problems := failures(t, open(t, folder(t, files)), false)

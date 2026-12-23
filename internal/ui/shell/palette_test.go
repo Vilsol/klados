@@ -10,6 +10,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
+	"github.com/Vilsol/klados/internal/ui/backend"
 	"github.com/Vilsol/klados/internal/ui/state"
 	"github.com/Vilsol/klados/internal/ui/uitest"
 )
@@ -92,6 +93,20 @@ func TestPalette_Groups(t *testing.T) {
 	})
 }
 
+// What the sidebar has no row for is found, too: Helm releases, and the kinds
+// of the cluster that it leaves out. Events have a page.
+func TestPalette_KindsThatTheSidebarLeavesOut(t *testing.T) {
+	snap := &state.Snapshot{
+		Kinds:  []backend.Kind{{GVR: "core.v1.pods", Kind: "Pod"}, {GVR: "core.v1.endpoints", Kind: "Endpoints"}, {GVR: "core.v1.events", Kind: "Event"}, {GVR: "events.k8s.io.v1.events", Kind: "Event"}},
+		Groups: []state.Group{{Kinds: []state.SidebarKind{{GVR: "core.v1.pods", Label: "Pods", Available: true}}}},
+	}
+	var titles []string
+	for _, c := range (&Shell{}).kindCommands(snap) {
+		titles = append(titles, c.Title)
+	}
+	testza.AssertEqual(t, []string{"Overview", "Pods", "Event Stream", "Helm Releases", "Endpoints"}, titles)
+}
+
 // many is a snapshot of a user with 1,000 contexts, in a cluster with 2,000
 // kinds.
 func many() []Command {
@@ -119,10 +134,10 @@ func BenchmarkPalette(b *testing.B) {
 
 func TestPalette_OfManyThings(t *testing.T) {
 	all := entries(many())
-	testza.AssertLen(t, all, 3002)
+	testza.AssertLen(t, all, 3003)
 	first := func(q string) string { return grouped(search(all, q), true, false)[0].Title }
 	testza.AssertEqual(t, "Widget1999", first("widget1999"))
 	testza.AssertEqual(t, "arn:aws:eks:eu-west-2:123456789012:cluster/team-512", first("team-512"))
 	testza.AssertLen(t, grouped(search(all, "widget"), true, false), shownCommands)
-	testza.AssertLen(t, grouped(search(all, ""), true, true), 2*shownInGroup+2)
+	testza.AssertLen(t, grouped(search(all, ""), true, true), 2*shownInGroup+3)
 }
