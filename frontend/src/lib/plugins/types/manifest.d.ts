@@ -37,6 +37,10 @@ export interface Permissions {
    * Query the cluster's Prometheus from UI templates (chart series and metric data sources with a PromQL query). metrics-server usage needs no permission
    */
   metrics?: boolean;
+  /**
+   * Change clusters when no user is waiting for it: in event handlers, watch handlers, plugin_init, and the steps of an operation after the first. Without it such a write is refused. The verbs in resources, or exec, are needed besides
+   */
+  backgroundWrites?: boolean;
   wasi?: WasiPermissions;
 }
 export interface ResourcePermission {
