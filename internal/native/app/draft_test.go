@@ -15,6 +15,7 @@ import (
 	"github.com/Vilsol/klados/internal/desktop/portal/portaltest"
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
+	"github.com/Vilsol/klados/internal/ui/manifest"
 	"github.com/Vilsol/klados/internal/ui/uitest"
 )
 
@@ -283,6 +284,26 @@ func TestApply_Stopped(t *testing.T) {
 	testza.AssertEqual(t, []string{freshPod}, prod.Writes())
 	u.click("button", "Back to the text")
 	testza.AssertEqual(t, twoObjects, u.manifest())
+}
+
+// Who leaves while something is on its way sends no more than that.
+func TestApply_LeftWhileSending(t *testing.T) {
+	u, prod := writer(t, two())
+	u.desk.clipboard = twoObjects
+	u.press("Ctrl+O", "Ctrl+V", "Ctrl+Enter")
+	held, release := prod.Hold(func(r *http.Request) bool { return r.Method == http.MethodPatch && r.URL.Query().Get("dryRun") == "" })
+	u.click("button", "Apply 2 objects")
+	<-held
+	left := false
+	u.client.leaveDraft(u.w, func() { left = true })
+	u.sees("text", "Leave now?")
+	draft := u.client.draft.m
+	u.click("button", "Leave")
+	testza.AssertTrue(t, left)
+	u.misses("dialog", "…")
+	release()
+	u.until("the answer", func() bool { u.look(); return draft.Stage == manifest.Done })
+	testza.AssertEqual(t, []string{freshPod}, prod.Writes())
 }
 
 // The schema of the cluster completes what is typed, and explains it.

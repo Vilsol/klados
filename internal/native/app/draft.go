@@ -144,8 +144,10 @@ func (f *draft) show(w *gui.Window, focus string) {
 	w.InvalidateLayout()
 }
 
-// close ends it, with all that was written.
+// close ends it, with all that was written. What is on its way is the last that
+// was sent.
 func (f *draft) close(w *gui.Window) {
+	f.m.Stop()
 	f.end()
 	f.a.draft = nil
 	w.DialogDismiss()
@@ -170,6 +172,12 @@ func (a *App) leaveDraft(w *gui.Window, then func()) {
 	}
 }
 
+func (f *draft) leave(w *gui.Window) {
+	then := f.leaves
+	f.close(w)
+	then()
+}
+
 func (f *draft) stay(w *gui.Window) {
 	f.leaves = nil
 	f.focus(w)
@@ -187,6 +195,10 @@ func (f *draft) escape(w *gui.Window) {
 
 func (f *draft) changed(w *gui.Window) {
 	if f.text == nil || f.a.draft != f {
+		return
+	}
+	if f.leaves != nil && !f.m.Unsent() { // nothing would be lost any more
+		f.leave(w)
 		return
 	}
 	f.text.Changed(w)
@@ -565,10 +577,6 @@ func (f *draft) question(c *look.Colors) []gui.View {
 	}
 	return []gui.View{
 		wrappedStrong(title, c.Fg, 15), wrapped(text, c.Muted, 13),
-		f.buttons(c, "", look.Button{ID: draftID + "keep", Label: "Go on", Do: f.stay}, look.Button{ID: draftID + "lose", Label: lose, Danger: true, Do: func(w *gui.Window) {
-			then := f.leaves
-			f.close(w)
-			then()
-		}}),
+		f.buttons(c, "", look.Button{ID: draftID + "keep", Label: "Go on", Do: f.stay}, look.Button{ID: draftID + "lose", Label: lose, Danger: true, Do: f.leave}),
 	}
 }
