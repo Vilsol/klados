@@ -177,12 +177,15 @@ func (at Place) dialog(m *model.Dialog) gui.View {
 	return gui.Column(bare(gui.ContainerCfg{Spacing: gui.SpacingPx(9), Content: []gui.View{at.group(sides, out...), body[0], at.group(sides, below)}}))
 }
 
-// focusStep has the keyboard in the first field of the step, or where the step
-// stands.
+// focusStep has the keyboard in the first field of the step, or on what goes on
+// from it.
 func (d *dialogView) focusStep(w *gui.Window) {
-	if fields := d.Fields(); len(fields) > 0 {
+	switch fields := d.Fields(); {
+	case len(fields) > 0:
 		w.SetFocus(or(d.form.first[fields[0].ID], d.form.place(fields[0].ID)))
-	} else {
+	case d.Last() && d.Model.Submit == nil:
+		w.SetFocus(d.form.id + ":cancel")
+	default:
 		w.SetFocus(d.form.id + ":forward")
 	}
 	w.ScrollVerticalTo(d.form.id+":body", 0)

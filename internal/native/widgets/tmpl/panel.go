@@ -254,6 +254,9 @@ func (p *Panel) View(w *gui.Window) gui.View {
 	p.w, p.now, p.wake = w, p.opt.Now(), time.Time{}
 	clear(p.used)
 	p.settleMenu(w)
+	if w.FocusID() != p.sighted {
+		p.sighted = ""
+	}
 	width := p.Width
 	if width == 0 {
 		width = p.width
