@@ -62,7 +62,7 @@ async function show(id: string, model: Partial<PanelModel> | null): Promise<void
 }
 
 const text = (t: string): Partial<PanelModel> => ({blocks: [{t: "text", k: "0", text: t}]});
-const tabNames = () => [...document.querySelectorAll("button")].map((b) => b.textContent?.trim()).filter((t) => ["Overview", "Conditions", "Drain", "CRD", "one", "two", "Named"].includes(t ?? ""));
+const tabNames = () => [...document.querySelectorAll("button")].map((b) => b.textContent?.trim()).filter((t) => ["Overview", "Conditions", "Drain", "Schema", "one", "two", "Named"].includes(t ?? ""));
 const tab = (name: string) => screen.getByRole("button", {name});
 
 describe("template tabs", () => {
@@ -70,7 +70,7 @@ describe("template tabs", () => {
     const use = vi.spyOn(renderer, "use");
     slotRegistry.templates = [entry("detailTab", "one", {order: 150}), entry("detailTab", "two", {order: 900}), entry("detailTab", "pods", {gvr: "core.v1.pods"})];
     render(DetailHarness, {client, node: node("a")});
-    expect(tabNames()).toEqual(["Overview", "one", "Drain", "CRD", "two"]);
+    expect(tabNames()).toEqual(["Overview", "one", "Drain", "Schema", "two"]);
     await tick();
     expect(session.of("openPanel")).toHaveLength(0);
     expect(use).not.toHaveBeenCalled();
@@ -100,15 +100,15 @@ describe("template tabs", () => {
     render(DetailHarness, {client, node: node("a")});
     await show("one", null);
     expect(opened("one")[0].host?.hidden).toBe(false);
-    expect(tabNames()).toEqual(["Overview", "Drain", "CRD"]);
+    expect(tabNames()).toEqual(["Overview", "Drain", "Schema"]);
 
     await show("one", {label: "Named", ...text("hello")});
-    await waitFor(() => expect(tabNames()).toEqual(["Overview", "Named", "Drain", "CRD"]));
+    await waitFor(() => expect(tabNames()).toEqual(["Overview", "Named", "Drain", "Schema"]));
     await fireEvent.click(tab("Named"));
     await screen.findByText("hello");
 
     await show("one", null);
-    await waitFor(() => expect(tabNames()).toEqual(["Overview", "Drain", "CRD"]));
+    await waitFor(() => expect(tabNames()).toEqual(["Overview", "Drain", "Schema"]));
     expect(tab("Overview").className).toContain("text-accent");
   });
 
@@ -177,17 +177,17 @@ describe("template tabs", () => {
     expect(opened("one")).toHaveLength(1);
 
     slotRegistry.templates = [];
-    await waitFor(() => expect(tabNames()).toEqual(["Overview", "Drain", "CRD"]));
+    await waitFor(() => expect(tabNames()).toEqual(["Overview", "Drain", "Schema"]));
     await waitFor(() => expect(closed()).toHaveLength(1));
   });
 });
 
 describe("klados' own templates", () => {
-  const panels = ["overview", "conditions", "crd"];
+  const panels = ["overview", "conditions", "crd-schema"];
 
   it("stand where the descriptor has them, open with the page, and are drawn in the frame of the first click", async () => {
     render(DetailHarness, {client, node: node("a"), panels});
-    expect(tabNames()).toEqual(["Overview", "Conditions", "CRD"]);
+    expect(tabNames()).toEqual(["Overview", "Conditions", "Schema"]);
     await show("conditions", text("hello"));
     expect(opened("conditions")).toMatchObject([{plugin: "@klados", slot: "detailTab", target: {gvr: NODES, name: "a"}, host: {hidden: false}}]);
     expect(screen.queryByText("hello")).toBeNull();
