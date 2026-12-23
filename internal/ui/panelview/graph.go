@@ -10,9 +10,8 @@ import (
 type GraphState struct {
 	// List shows it as a list of its nodes.
 	List bool
-	// Node is the name of the one where the keyboard is or was, Index its place.
-	Node  string
-	Index int
+	// Stop is the node where the keyboard is or was.
+	Stop
 }
 
 // Along is the node that a line leads to from node i, or comes from: that of the

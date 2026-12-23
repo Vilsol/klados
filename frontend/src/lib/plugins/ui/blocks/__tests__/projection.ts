@@ -113,7 +113,7 @@ function compute(root: HTMLElement): Map<Element, Computed> {
       description: (description, el) => {
         const node = found.get(el);
         if (node) {
-          node.description = squash(description);
+          node.description = squash(el.getAttribute("aria-description") ?? description);
         }
         return true;
       },

@@ -7,6 +7,7 @@ import "./collections";
 import "./graph";
 import "./host";
 import "./inputs/register";
+import "./picture";
 
 export type {ActionAnswer, ActionHost, ActionQuestion, ActionRequest, QuestionFacts, ShownPanel} from "./actions/host";
 export {panelActions} from "./actions/panel-host";

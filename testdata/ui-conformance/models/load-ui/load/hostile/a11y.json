@@ -1,0 +1,14 @@
+[
+  {"role":"img","name":"What is left of a hostile drawing"},
+  {"role":"region","name":"Profile of the kubelet","children":[
+    {"role":"heading","name":"Profile of the kubelet","level":3},
+    {"role":"note","name":"This part could not be shown","description":"ui/node.yaml:21:20: the picture cannot be drawn: its svg has a DOCTYPE with declarations","children":[
+      "This part could not be shown",
+      "ui/node.yaml:21:20: the picture cannot be drawn: its svg has a DOCTYPE with declarations",
+      "Plugin example"
+    ]}
+  ]},
+  {"role":"note","children":[
+    "Not drawn in a picture: <a>, <animate>, <foreignObject>, <image>, <script>, <style>, url()."
+  ]}
+]

@@ -67,7 +67,7 @@ var blockTypes = map[string]reflect.Type{
 	"conditions": reflect.TypeFor[model.BlockConditions](), "diff": reflect.TypeFor[model.BlockDiff](),
 	"emptyState": reflect.TypeFor[model.BlockEmptyState](), "events": reflect.TypeFor[model.BlockEvents](),
 	"fields": reflect.TypeFor[model.BlockFields](), "form": reflect.TypeFor[model.BlockForm](),
-	"graph": reflect.TypeFor[model.BlockGraph](), "grid": reflect.TypeFor[model.BlockGrid](), "group": reflect.TypeFor[model.BlockGroup](),
+	"graph": reflect.TypeFor[model.BlockGraph](), "grid": reflect.TypeFor[model.BlockGrid](), "picture": reflect.TypeFor[model.BlockPicture](), "group": reflect.TypeFor[model.BlockGroup](),
 	"list": reflect.TypeFor[model.BlockList](), "logs": reflect.TypeFor[model.BlockLogs](),
 	"markdown": reflect.TypeFor[model.BlockMarkdown](), "metadata": reflect.TypeFor[model.BlockMetadata](), "overview": reflect.TypeFor[model.BlockOverview](),
 	"related": reflect.TypeFor[model.BlockRelated](), "repeat": reflect.TypeFor[model.BlockRepeat](),

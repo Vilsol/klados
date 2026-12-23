@@ -1,0 +1,26 @@
+object: node-worker-a.json
+data:
+  load:
+    value:
+      alt: What is left of a hostile drawing
+      svg: |
+        <?xml version="1.0"?>
+        <!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+        <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="300" height="90" onload="alert(1)">
+          <style>@import url(https://example.com/x.css);</style>
+          <script>alert(1)</script>
+          <defs><linearGradient id="g"><stop offset="0" stop-color="red"/></linearGradient></defs>
+          <image href="https://example.com/x.png" width="300" height="90"/>
+          <foreignObject width="300" height="90"><iframe xmlns="http://www.w3.org/1999/xhtml" src="https://example.com"/></foreignObject>
+          <rect width="90" height="60" fill="url(#g)" stroke="currentColor" onclick="alert(1)"/>
+          <a xlink:href="javascript:alert(1)"><circle cx="150" cy="30" r="25"/></a>
+          <circle cx="230" cy="30" r="25" fill="#0e7490"><animate attributeName="r" to="999"/></circle>
+          <text x="10" y="80">&lt;b&gt;What is left&lt;/b&gt;</text>
+        </svg>
+      regions: []
+  profile:
+    value:
+      alt: Many letters
+      svg: |
+        <!DOCTYPE svg [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;">]>
+        <svg width="9" height="9"><text>&b;</text></svg>

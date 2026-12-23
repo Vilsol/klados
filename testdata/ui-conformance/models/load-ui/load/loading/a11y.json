@@ -1,0 +1,11 @@
+[
+  {"role":"img","name":"Loading","busy":true},
+  {"role":"region","name":"Profile of the kubelet","children":[
+    {"role":"heading","name":"Profile of the kubelet","level":3},
+    {"role":"note","name":"This part could not be shown","description":"ui/node.yaml:21:20: data source profile failed: profile timed out after 2s","children":[
+      "This part could not be shown",
+      "ui/node.yaml:21:20: data source profile failed: profile timed out after 2s",
+      "Plugin example"
+    ]}
+  ]}
+]

@@ -67,20 +67,7 @@ func (at Place) drawing(id string, d *model.BlockGraph, s *graphed) gui.View {
 		return panelview.Names(len(g.Nodes), func(i int) string { return string(g.Nodes[i].K) })
 	})
 	box := func(i int) string { return id + ":n:" + names[i] }
-	// The keyboard stays at its node, or goes to the one in its place.
-	focused := -1
-	if name, in := strings.CutPrefix(at.Window.FocusID(), id+":n:"); in {
-		if focused = slices.Index(names, name); focused >= 0 {
-			s.Node, s.Index = name, focused
-		} else {
-			next := box(min(s.Index, len(names)-1))
-			at.Window.QueueCommand(func(w *gui.Window) {
-				w.SetFocus(next)
-				w.InvalidateLayout()
-			})
-		}
-	}
-	stop := max(slices.Index(names, s.Node), 0)
+	focused, stop := at.stops(id+":n:", names, &s.Stop)
 	onward, back, down, up := gui.KeyRight, gui.KeyLeft, gui.KeyDown, gui.KeyUp
 	if g.Layout == model.GraphLayoutLayeredTb {
 		onward, back, down, up = down, up, onward, back
@@ -140,6 +127,25 @@ func (at Place) drawing(id string, d *model.BlockGraph, s *graphed) gui.View {
 		A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: "Graph"},
 		Content: []gui.View{gui.Canvas(bare(gui.ContainerCfg{Sizing: gui.FixedFixed, Width: width, Height: height, Content: content}))},
 	})
+}
+
+// stops keeps the keyboard at the part that it was at, or moves it to the one in
+// its place: names are those of parts whose IDs begin with prefix. focused is the
+// place of the one with the keyboard, -1 for none, stop that of Tab's.
+func (at Place) stops(prefix string, names []string, s *panelview.Stop) (focused, stop int) {
+	focused = -1
+	if name, in := strings.CutPrefix(at.Window.FocusID(), prefix); in {
+		if focused = slices.Index(names, name); focused >= 0 {
+			s.Name, s.Index = name, focused
+		} else if len(names) > 0 {
+			next := prefix + names[min(s.Index, len(names)-1)]
+			at.Window.QueueCommand(func(w *gui.Window) {
+				w.SetFocus(next)
+				w.InvalidateLayout()
+			})
+		}
+	}
+	return focused, s.At(names)
 }
 
 // edges draws lines, those of the node with the keyboard in the accent colour.
