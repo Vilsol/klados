@@ -13,7 +13,7 @@ import {print, project} from "./projection";
 // rewrites them; read the difference, it is what a user is told.
 
 const models = import.meta.glob<PanelModel>("../../../../../../../testdata/ui-conformance/{models,render}/**/model.json", {import: "default"});
-const clusters = import.meta.glob<ClusterFixture>("../../../../../../../testdata/ui-conformance/render/*/cluster.json", {import: "default"});
+const clusters = import.meta.glob<ClusterFixture>("../../../../../../../testdata/ui-conformance/{models,render}/**/cluster.json", {import: "default"});
 const AT_ONCE = /,"description":"(Changes|The plugin's program may change) [^"]* at once"/g;
 const goldens = import.meta.glob<string>("../../../../../../../testdata/ui-conformance/{models,render}/**/a11y.json", {query: "?raw", import: "default"});
 const served = new Map<string, FixtureCluster>();

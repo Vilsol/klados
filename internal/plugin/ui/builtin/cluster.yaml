@@ -155,7 +155,7 @@ blocks:
             id: over
             live: true
             inputs:
-              - {id: namespace, type: namespacePicker, label: Namespace, help: "Its busiest pods; without one, the busiest namespaces."}
+              - {id: namespace, type: namespacePicker, label: Namespace, placeholder: All namespaces, help: "Its busiest pods; without one, the busiest namespaces."}
         - when: input.namespace == ''
           columns:
             - width: 1

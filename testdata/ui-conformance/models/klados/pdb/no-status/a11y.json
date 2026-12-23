@@ -12,20 +12,20 @@
     ]},
     {"role":"group","children":[
       {"role":"group","name":"Expected 0","children":[
-        "Expected",
-        "0"
+        "0",
+        "Expected"
       ]},
       {"role":"group","name":"Healthy 0","children":[
-        "Healthy",
-        "0"
+        "0",
+        "Healthy"
       ]},
       {"role":"group","name":"Desired 0","children":[
-        "Desired",
-        "0"
+        "0",
+        "Desired"
       ]},
       {"role":"group","name":"Disruptions Allowed 0","children":[
-        "Disruptions Allowed",
-        "0"
+        "0",
+        "Disruptions Allowed"
       ]}
     ]}
   ]}

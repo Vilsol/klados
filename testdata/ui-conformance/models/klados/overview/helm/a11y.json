@@ -1,0 +1,9 @@
+[
+  {"role":"region","name":"Details","children":[
+    {"role":"heading","name":"Details","level":3},
+    {"role":"field","name":"Chart","children":[
+      "web-4.2.0",
+      {"role":"button","name":"Copy web-4.2.0"}
+    ]}
+  ]}
+]

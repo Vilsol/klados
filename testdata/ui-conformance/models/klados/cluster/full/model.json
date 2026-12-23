@@ -989,7 +989,8 @@
               "id": "namespace",
               "type": "namespacePicker",
               "label": "Namespace",
-              "help": "Its busiest pods; without one, the busiest namespaces."
+              "help": "Its busiest pods; without one, the busiest namespaces.",
+              "placeholder": "All namespaces"
             }
           ],
           "live": true,

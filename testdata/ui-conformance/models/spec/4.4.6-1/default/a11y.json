@@ -1,12 +1,12 @@
 [
   {"role":"group","children":[
     {"role":"group","name":"Ready 12 of 14","children":[
-      "Ready",
-      "12 of 14"
+      "12 of 14",
+      "Ready"
     ]},
     {"role":"group","name":"Cordoned 1","children":[
-      "Cordoned",
-      "1"
+      "1",
+      "Cordoned"
     ]}
   ]}
 ]

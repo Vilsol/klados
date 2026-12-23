@@ -36,7 +36,7 @@ func TestSidebar_StaysAsItWasLeft(t *testing.T) {
 		u.press("Ctrl+D", "Escape")
 		u.sees("treeitem", "Favourites")
 		u.sees("treeitem", "Kind0012")
-		u.press("Home", "Down", "Enter")
+		u.press("Home", "Down", "Down", "Enter")
 		u.reads("grid", "Kind0012", "0 items, Live")
 		u.press("Alt+Left")
 		u.reads("grid", "Pods", "30 items, Live")

@@ -2,6 +2,7 @@ package builtin
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
@@ -42,6 +43,10 @@ func TestTemplatesDoWhatTheyMay(t *testing.T) {
 			for key, x := range v {
 				if verb, writes := verbs[key]; writes && v["label"] != nil {
 					testza.AssertTrue(t, Allows(tm.GVR, verb), tm.File+": "+key)
+				}
+				if p, ok := x.(map[string]any); ok && key == "patch" {
+					body, _ := p["body"].(string)
+					testza.AssertTrue(t, strings.HasPrefix(body, "{'metadata': {'labels': {") || strings.HasPrefix(body, "{'metadata': {'annotations': {"), tm.File+" patches "+body)
 				}
 				if name, ok := v["command"].(string); ok && key == "command" {
 					mutates, known := Commands[name]
