@@ -155,6 +155,9 @@ func PushToRegistry(archivePath, ref string, opts RemoteOpts) error {
 	defer os.RemoveAll(tempDir)
 
 	for name, data := range entries {
+		if !filepath.IsLocal(filepath.FromSlash(name)) {
+			return fmt.Errorf("invalid tar entry path %q", name)
+		}
 		dest := filepath.Join(tempDir, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(dest), 0o750); err != nil {
 			return fmt.Errorf("creating parent for %s: %w", name, err)
