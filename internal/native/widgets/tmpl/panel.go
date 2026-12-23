@@ -71,9 +71,9 @@ type Handlers struct {
 	// OpenRows says which rows of a table are open, by their k, when one lacks
 	// its blocks or was closed: the host evaluates only those of open rows.
 	OpenRows func(k string, rows []string)
-	// Reveal reads a value of a Secret, in base64, and gives it to done on the
-	// UI goroutine.
-	Reveal func(secret *model.ValueSecret, done func(b64 string, err error))
+	// Reveal reads a value of a Secret, in base64, to show it or only to copy it,
+	// and gives it to done on the UI goroutine.
+	Reveal func(secret *model.ValueSecret, copy bool, done func(b64 string, err error))
 	// Text reads the whole of a long text of the state on screen, by the k of its
 	// block, and gives it to done on the UI goroutine.
 	Text func(k string, done func(text string, err error))

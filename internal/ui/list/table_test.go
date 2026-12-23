@@ -626,3 +626,31 @@ func TestBodies_ThatTimeAloneChanges(t *testing.T) {
 	testza.AssertEqual(t, BodyLoading, r.table.Body())
 	testza.AssertNotEqual(t, blank, r.table.Version())
 }
+
+// A list begins where the last run left it, once it has so many rows.
+func TestBeginsScrolled(t *testing.T) {
+	r := newRig(t, 100)
+	at := func(top float64) *Table {
+		table := New(Options{RowHeight: 10, Now: func() time.Time { return r.now }, Top: top})
+		table.Frame(800, 50)
+		testza.AssertEqual(t, 0.0, table.Top())
+		testza.AssertEqual(t, top, table.Place())
+		r.view.SetStatus(realtime.Status{State: realtime.StatePartial})
+		table.SetSource(r.view)
+		table.Frame(800, 50)
+		testza.AssertEqual(t, 0.0, table.Top(), "more rows may come above")
+		r.view.SetStatus(realtime.Status{State: realtime.StateLive})
+		table.Changed()
+		r.now = r.now.Add(time.Second)
+		table.Poll()
+		r.now = r.now.Add(time.Second)
+		table.Frame(800, 50)
+		return table
+	}
+	testza.AssertEqual(t, 300.0, at(300).Top())
+	table := at(5000)
+	testza.AssertEqual(t, table.MaxTop(), table.Top(), "there are fewer rows now")
+	table.ScrollTo(0)
+	table.Frame(800, 50)
+	testza.AssertEqual(t, 0.0, table.Place())
+}

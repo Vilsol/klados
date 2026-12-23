@@ -231,9 +231,10 @@
       "properties": {
         "t": { "type": "string", "const": "secret" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
         "tone": { "$ref": "#/$defs/Tone" }, "tooltip": { "type": "string" }, "empty": { "type": "string" }, "copy": { "type": "string" }, "onClick": { "$ref": "#/$defs/Action" }, "sort": { "$ref": "#/$defs/Sort" },
-        "key": { "type": "string" }, "name": { "type": "string" }, "namespace": { "type": "string" }, "decode": { "enum": ["text", "hex", "auto"] }
+        "key": { "type": "string" }, "name": { "type": "string" }, "namespace": { "type": "string" }, "decode": { "enum": ["text", "hex", "auto"] },
+        "rev": { "type": "string", "description": "Another one for another state of the panel's own Secret: what was revealed of the state before is not shown for this one." }
       },
-      "examples": [{ "t": "secret", "key": "tls.crt", "name": "web-tls", "namespace": "default", "decode": "auto" }]
+      "examples": [{ "t": "secret", "key": "tls.crt", "name": "web-tls", "namespace": "default", "decode": "auto", "rev": "4711" }]
     },
     "ValueSparkline": {
       "type": "object", "description": "A trend: the renderer's own usage sparkline for ref, or points.", "required": ["t"], "additionalProperties": false,
@@ -583,7 +584,7 @@
     },
     "TreeNode": {
       "type": "object", "description": "A tree node.", "required": ["k", "label"], "additionalProperties": false,
-      "properties": { "k": { "$ref": "#/$defs/Key" }, "label": { "type": "string" }, "value": { "$ref": "#/$defs/Value" }, "icon": { "type": "string" }, "ref": { "$ref": "#/$defs/Ref" }, "tone": { "$ref": "#/$defs/Tone" }, "children": { "type": "array", "items": { "$ref": "#/$defs/TreeNode" } } }
+      "properties": { "k": { "$ref": "#/$defs/Key" }, "label": { "type": "string" }, "value": { "$ref": "#/$defs/Value" }, "icon": { "type": "string" }, "ref": { "$ref": "#/$defs/Ref" }, "tone": { "$ref": "#/$defs/Tone" }, "detail": { "type": "string", "description": "More about it, below." }, "children": { "type": "array", "items": { "$ref": "#/$defs/TreeNode" } }, "more": { "type": "integer", "minimum": 1, "description": "How many children it has that are not here: the window asks for them by \"open\" under <block k>[<k>] in PanelHost.tabs." } }
     },
     "BlockConditions": {
       "type": "object", "description": "Conditions with their tones; drawn as a table.", "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "required": ["rows"] }, "additionalProperties": false,

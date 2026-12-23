@@ -41,8 +41,11 @@ func (s *Shell) Filters() []Filter {
 	if l == nil {
 		return nil
 	}
-	var out []Filter
-	for _, f := range s.b.Filters(s.Place().Context, l.GVR) {
+	return s.filtersOf(l.GVR)
+}
+
+func (s *Shell) filtersOf(gvr string) (out []Filter) {
+	for _, f := range s.b.Filters(s.Place().Context, gvr) {
 		out = append(out, Filter{f, query.Saved(f.SavedFilter)})
 	}
 	return out

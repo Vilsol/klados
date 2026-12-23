@@ -48,7 +48,7 @@ type act struct {
 }
 
 // acts are the actions of ActionsToolbar.svelte by their names in a
-// descriptor, with its words. "drain" is not here yet, and "edit-yaml" is a tab.
+// descriptor, with its words. "drain" and "edit-yaml" are tabs.
 var acts = map[string]act{
 	"pause":    {op: services.BulkPause, atOnce: true},
 	"resume":   {op: services.BulkResume, atOnce: true},

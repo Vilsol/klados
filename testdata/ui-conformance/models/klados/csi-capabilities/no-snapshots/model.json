@@ -1,0 +1,66 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "csi-capabilities",
+  "label": "Capabilities",
+  "blocks": [
+    {
+      "t": "fields",
+      "k": "0",
+      "layout": "stack",
+      "items": [
+        {
+          "label": "Attach Required",
+          "value": {
+            "t": "bool",
+            "text": "No",
+            "value": false,
+            "copy": "No"
+          }
+        },
+        {
+          "label": "Pod Info On Mount",
+          "value": {
+            "t": "bool",
+            "text": "Yes",
+            "value": true,
+            "copy": "Yes"
+          }
+        },
+        {
+          "label": "Storage Capacity",
+          "value": {
+            "t": "bool",
+            "text": "Yes",
+            "value": true,
+            "copy": "Yes"
+          }
+        },
+        {
+          "label": "FS Group Policy",
+          "value": {
+            "t": "text",
+            "text": "File",
+            "copy": "File"
+          }
+        },
+        {
+          "label": "Volume Lifecycle Modes",
+          "value": {
+            "t": "text",
+            "text": "Persistent, Ephemeral",
+            "copy": "Persistent, Ephemeral"
+          }
+        },
+        {
+          "label": "Snapshot Classes",
+          "value": {
+            "t": "text",
+            "text": "This cluster has none: it does not serve VolumeSnapshotClass",
+            "copy": "This cluster has none: it does not serve VolumeSnapshotClass"
+          }
+        }
+      ]
+    }
+  ]
+}

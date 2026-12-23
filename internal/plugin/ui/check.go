@@ -323,8 +323,8 @@ func (w *tw) checkView(n *node, path []string) {
 
 func (w *tw) checkDataFn(n *node, path []string) {
 	name, ok := n.get("fn").str()
-	if !ok {
-		return
+	if !ok || w.p.in.App != nil {
+		return // klados' own are in the binary: package builtin has their names
 	}
 	m := w.p.in.Manifest
 	var declared []string
@@ -699,7 +699,7 @@ func (w *tw) checkAction(elem string, n *node, path []string, sc scope, parentOw
 			}
 		}
 	case "command":
-		if !w.p.hasWasm() {
+		if w.p.in.App == nil && !w.p.hasWasm() {
 			w.problem(n.get("command"), -1, append(slices.Clone(path), "command"), 4, SeverityError, "a command action runs the plugin's Wasm module, and the manifest names none", "set extensions.enrichers.wasm, or use a patch, apply or delete action")
 		}
 	case "navigate":

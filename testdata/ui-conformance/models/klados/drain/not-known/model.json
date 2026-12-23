@@ -1,0 +1,57 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "drain",
+  "label": "Drain",
+  "blocks": [
+    {
+      "t": "section",
+      "k": "3",
+      "title": "Drain this node",
+      "blocks": [
+        {
+          "t": "callout",
+          "k": "3.0",
+          "title": "Its pods are not known",
+          "body": "the cluster does not let you read the list of its pods",
+          "tone": "warn"
+        },
+        {
+          "t": "form",
+          "k": "3.5",
+          "id": "options",
+          "layout": "stack",
+          "inputs": [
+            {
+              "t": "input",
+              "k": "3.5:keepEmptyDir",
+              "id": "keepEmptyDir",
+              "type": "toggle",
+              "label": "Leave pods with emptyDir data on the node",
+              "value": false,
+              "style": "checkbox"
+            }
+          ],
+          "submit": {
+            "t": "action",
+            "k": "3.5:submit:drain",
+            "id": "drain",
+            "label": "Drain worker-1",
+            "kind": "command",
+            "intent": "danger",
+            "mutates": true,
+            "confirm": {
+              "title": "Drain worker-1?"
+            },
+            "target": {
+              "gvr": "core.v1.nodes",
+              "kind": "Node",
+              "name": "worker-1"
+            }
+          },
+          "inputRev": 0
+        }
+      ]
+    }
+  ]
+}

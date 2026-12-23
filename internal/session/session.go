@@ -47,8 +47,18 @@ type Session struct {
 	TerminalFontSize   int                                        `json:"terminalFontSize"`
 	SidebarWidth       int                                        `json:"sidebarWidth,omitempty"`
 	Window             WindowState                                `json:"window"`
+	// SidebarOpen has the groups of the sidebar that the user opened or closed,
+	// and FavoriteKinds the GVRs that they have at its top. Only the native
+	// client keeps these too.
+	SidebarOpen   map[string]bool `json:"sidebarOpen,omitempty"`
+	FavoriteKinds []string        `json:"favoriteKinds,omitempty"`
+	// Theme and FontSize are those chosen in the native client over the
+	// settings, "" and 0 for none.
+	Theme    string `json:"theme,omitempty"`
+	FontSize int    `json:"fontSize,omitempty"`
 	// BottomPanel is that of the native client, nil until it was opened.
 	BottomPanel *BottomPanel `json:"bottomPanel,omitempty"`
+	BottomLogs  []BottomLog  `json:"bottomLogs,omitempty"`
 	// LegacyContexts is per-context state parked under a context name, by
 	// that name (parked.go).
 	LegacyContexts map[string]*LegacyContext `json:"legacyContexts,omitempty"`
@@ -81,6 +91,26 @@ type TabState struct {
 	Namespace      string  `json:"namespace"`
 	Name           string  `json:"name"`
 	ScrollPosition float64 `json:"scrollPosition,omitempty"`
+	// Filter and Object, what was open over the list, are the native client's,
+	// whose tabs are lists.
+	Filter string      `json:"filter,omitempty"`
+	Object *OpenObject `json:"object,omitempty"`
+}
+
+// OpenObject is an object that was open, and which tab of it.
+type OpenObject struct {
+	GVR       string `json:"gvr"`
+	Namespace string `json:"namespace,omitempty"`
+	Name      string `json:"name"`
+	Tab       string `json:"tab,omitempty"`
+	Full      bool   `json:"full,omitempty"`
+}
+
+// BottomLog is a log that was open in the bottom panel of the native client.
+type BottomLog struct {
+	ClusterContext string `json:"clusterContext"`
+	Namespace      string `json:"namespace"`
+	Pod            string `json:"pod"`
 }
 
 type WindowState struct {

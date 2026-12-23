@@ -737,6 +737,10 @@ export interface ValueSecret {
   name?: string;
   namespace?: string;
   decode?: "text" | "hex" | "auto";
+  /**
+   * Another one for another state of the panel's own Secret: what was revealed of the state before is not shown for this one.
+   */
+  rev?: string;
 }
 /**
  * A trend: the renderer's own usage sparkline for ref, or points.
@@ -1744,7 +1748,15 @@ export interface TreeNode {
   icon?: string;
   ref?: Ref;
   tone?: Tone;
+  /**
+   * More about it, below.
+   */
+  detail?: string;
   children?: TreeNode[];
+  /**
+   * How many children it has that are not here: the window asks for them by "open" under <block k>[<k>] in PanelHost.tabs.
+   */
+  more?: number;
 }
 /**
  * Conditions with their tones; drawn as a table.

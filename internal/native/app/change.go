@@ -44,6 +44,7 @@ func (a *App) openChange(w *gui.Window, c *shell.Change) {
 	// The dangerous button never has the keyboard first.
 	focus := changeOut
 	switch {
+	case c.Running, c.Finished:
 	case c.Expected() != "":
 		focus = changeID + "typed"
 	case c.Op == services.BulkScale:
@@ -67,9 +68,19 @@ func (a *App) leaveChange(w *gui.Window) {
 		return
 	}
 	a.change.Close()
+	a.putDown(w)
+}
+
+func (a *App) putDown(w *gui.Window) {
 	a.change = nil
 	w.DialogDismiss()
 	w.InvalidateLayout()
+}
+
+// putAside closes the dialog of a change that goes on: the header has it now.
+func (a *App) putAside(w *gui.Window) {
+	a.doing = append(a.doing, a.change)
+	a.putDown(w)
 }
 
 func (a *App) runChange(w *gui.Window) {
@@ -100,6 +111,9 @@ func (a *App) changeView(w *gui.Window) gui.View {
 		out.Label, out.Says = "Stop", "Stop: begin with no more of them"
 	case ch.Finished:
 		out.Label = "Close"
+	}
+	if ch.Running {
+		buttons = append(buttons, look.Button{ID: changeID + "aside", Label: "Go on in the background", Do: a.putAside}.View(c))
 	}
 	buttons = append(buttons, out.View(c))
 	if !ch.Running && !ch.Finished {
@@ -136,7 +150,7 @@ func (a *App) changeQuestion(w *gui.Window, c *look.Colors, ch *shell.Change) []
 	}
 	tick := func(id, label string, on bool, ink gui.Color, set func(bool)) gui.View {
 		style := gui.CurrentTheme().TextStyleBody
-		style.Size, style.Color = 13, ink
+		style.Size, style.Color = look.Size(13), ink
 		return gui.Toggle(gui.ToggleCfg{
 			ID: changeID + id, Label: label, Selected: on, TextStyleLabel: style, Size: gui.SomeF(14), Radius: gui.RadiusPx(3),
 			OnClick: func(ctx gui.EventCtx) {
@@ -319,8 +333,11 @@ func (a *App) rowMenu(row realtime.ObjectKey) []gui.MenuItemCfg {
 		}
 		items = append(items, gui.MenuSeparator(),
 			gui.MenuItemText("names", "Copy name"), gui.MenuItemText("copy-yaml", "Copy YAML"))
+		if detail.LogsOf(l.GVR) != "" {
+			items = append(items, gui.MenuSeparator(), gui.MenuItemText("logs", "Logs in the bottom panel"))
+		}
 		if l.GVR == podsGVR {
-			items = append(items, gui.MenuSeparator(), gui.MenuItemText("logs", "Logs in the bottom panel"), gui.MenuItemText("terminal", "Terminal in the bottom panel"))
+			items = append(items, gui.MenuItemText("terminal", "Terminal in the bottom panel"))
 		}
 	}
 	why := a.sh.ReadOnly()
@@ -396,22 +413,4 @@ func (a *App) copyNames(w *gui.Window, objects []realtime.ObjectKey) {
 	}
 	w.SetClipboard(strings.Join(names, "\n"))
 	a.sh.Say("Copied " + counted(len(names), "name"))
-}
-
-// onListKey has the keys that are about what is picked in the list, or its
-// selected row.
-func (a *App) onListKey(e *gui.Event, w *gui.Window) bool {
-	if id := w.FocusID(); !a.listShown() || (id != listID+":rows" && !strings.HasPrefix(id, picksID)) {
-		return false
-	}
-	switch {
-	case e.KeyCode == gui.KeyDelete && e.Modifiers == 0:
-		a.ask(w, services.BulkDelete, a.sh.List().Chosen())
-	case e.KeyCode == gui.KeyC && e.Modifiers == gui.ModCtrl|gui.ModShift:
-		a.copyNames(w, a.sh.List().Chosen())
-	default:
-		return false
-	}
-	w.InvalidateLayout()
-	return true
 }

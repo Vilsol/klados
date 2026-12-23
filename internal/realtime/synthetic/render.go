@@ -152,7 +152,7 @@ func (c *Cluster) renderPod(b []byte, o object, meta bool) []byte {
 	v := c.values(o)
 	deploy := o.index / max(1, c.podsPerApp)
 	node := o.index % max(1, c.cfg.Count[GVRNodes])
-	v["app"] = fmt.Sprintf("app-%05d", deploy)
+	v["app"] = kinds[kindDeployments].name(deploy)
 	v["team"] = teams[deploy%len(teams)]
 	v["owner"] = uid(len(kinds), deploy, 0)
 	v["node"] = kinds[kindNodes].name(node)

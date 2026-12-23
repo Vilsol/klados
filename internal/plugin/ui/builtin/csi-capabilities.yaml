@@ -1,0 +1,32 @@
+schema: ui/1.0
+slot: detailTab
+id: csi-capabilities
+gvr: storage.k8s.io.v1.csidrivers
+label: Capabilities
+let:
+  spec: self.?spec.orValue({})
+data:
+  classes:
+    lookupAll:
+      gvr: snapshot.storage.k8s.io.v1.volumesnapshotclasses
+      filter: item.?driver.orValue('') == args.driver
+    args: {driver: metadata.name}
+blocks:
+  - fields:
+      layout: stack
+      items:
+        # What is not written has the default of the API.
+        - {label: Attach Required, value: {bool: "let.spec.?attachRequired.orValue(true)"}}
+        - {label: Pod Info On Mount, value: {bool: "let.spec.?podInfoOnMount.orValue(false)"}}
+        - {label: Storage Capacity, value: {bool: "let.spec.?storageCapacity.orValue(false)"}}
+        - {label: FS Group Policy, value: "let.spec.?fsGroupPolicy.orValue('ReadWriteOnceWithFSType')"}
+        - {label: Volume Lifecycle Modes, value: "let.spec.?volumeLifecycleModes.orValue(['Persistent']).join(', ')"}
+        - label: Snapshot Classes
+          when: sources.classes.state != 'unavailable'
+          value:
+            chips: data.classes
+            item: {text: "item.metadata.name", ref: "ref('snapshot.storage.k8s.io.v1.volumesnapshotclasses', '', item.metadata.name)"}
+            empty: "${sources.classes.complete ? 'None for this driver' : 'None found, but not all could be read'}"
+        - label: Snapshot Classes
+          when: sources.classes.state == 'unavailable'
+          value: "'This cluster has none: it does not serve VolumeSnapshotClass'"

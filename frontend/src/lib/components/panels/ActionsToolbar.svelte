@@ -16,7 +16,8 @@
     ExpandPVC,
     RollbackToRevision,
   } from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
-  import {CordonNode, UncordonNode, StartDrain} from "$api/github.com/Vilsol/klados/internal/services/drainservice.js";
+  import {APP} from "$lib/plugins/template-entry";
+  import {CordonNode, UncordonNode} from "$api/github.com/Vilsol/klados/internal/services/drainservice.js";
   import {ConfirmDialog, Tooltip} from "@klados/ui";
   import {withBusy} from "$lib/utils/async";
   import DeleteConfirmDialog from "$lib/components/DeleteConfirmDialog.svelte";
@@ -145,7 +146,6 @@
 
   const doUncordon = () => withBusy(setBusy, () => UncordonNode(ctxName, name), `Uncordoned ${name}`, "Uncordon failed");
 
-  const doDrain = () => withBusy(setBusy, () => StartDrain(ctxName, name), `Drain started for ${name}`, "Drain failed");
 
   const doDeleteJobCascade = () =>
     withBusy(
@@ -246,12 +246,8 @@
       case "uncordon":
         return doUncordon;
       case "drain":
-        return confirmFirst(
-          `Drain ${name}`,
-          "Cordons the node and evicts all of its pods except DaemonSet pods. The emptyDir data of evicted pods is deleted.",
-          "Drain",
-          doDrain,
-        );
+        // The tab says which data an eviction deletes, and has the choices.
+        return () => ontab?.(APP, "drain");
       case "delete-cascade":
         return confirmFirst(`Delete ${name}`, "Deletes the Job and all of its pods. This action cannot be undone.", "Delete", doDeleteJobCascade);
       case "delete-orphan":

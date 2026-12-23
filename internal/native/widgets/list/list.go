@@ -290,10 +290,10 @@ func (l *List) setStyles(w *gui.Window) {
 	l.version++
 	l.T.Reformat()
 	l.c = look.Current()
-	l.body = gui.TextStyle{Family: theme.TextStyleBody.Family, Size: fontSize, Color: l.c.Fg}
+	l.body = gui.TextStyle{Family: theme.TextStyleBody.Family, Size: look.Size(fontSize), Color: l.c.Fg}
 	l.small, l.head = l.body, l.body
-	l.mono = gui.TextStyle{Family: theme.TextStyleCodeSmall.Family, Size: fontSize - 1, Color: l.c.Fg}
-	l.small.Size, l.head.Size = smallSize, smallSize
+	l.mono = gui.TextStyle{Family: theme.TextStyleCodeSmall.Family, Size: look.Size(fontSize - 1), Color: l.c.Fg}
+	l.small.Size, l.head.Size = look.Size(smallSize), look.Size(smallSize)
 	l.head.Color, l.head.LetterSpacing = l.c.Muted, 0.5
 	width := func(style gui.TextStyle) func(string) float32 {
 		if tm == nil {

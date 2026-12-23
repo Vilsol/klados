@@ -61,10 +61,37 @@ type DrainResult struct {
 // once it ended.
 type DrainReport struct {
 	Active bool
-	Log    []string
+	DrainOptions
+	// Pods are those to evict, Gone those of them that left; 0 until it is known.
+	Pods, Gone int
+	Log        []string
 	// Dropped counts the oldest lines that Log no longer has.
 	Dropped int
 	DrainResult
+}
+
+// DrainOptions are what the user chose.
+type DrainOptions struct {
+	// KeepEmptyDir leaves the pods that have data in an emptyDir volume on the
+	// node: evicting one deletes it.
+	KeepEmptyDir bool
+	// UID is the node that the user saw, "" for whichever has the name.
+	UID string
+}
+
+// DrainPlan is what a drain would do, as far as the pods of now tell.
+type DrainPlan struct {
+	// Evict are the pods that would have to leave, with EmptyDir among them:
+	// those whose emptyDir data would be deleted.
+	Evict, EmptyDir []DrainPod
+	// Refuses is why it would stop before it evicts any.
+	Refuses string
+}
+
+// DrainPod names a pod.
+type DrainPod struct {
+	Namespace string `json:"namespace"`
+	Name      string `json:"name"`
 }
 
 // DrainEnded is the payload of drain:ended, which every window hears.
@@ -101,6 +128,8 @@ type DrainSession struct {
 	contextName string
 	nodeName    string
 	cancel      context.CancelCauseFunc
+	opts        DrainOptions
+	pods, gone  int
 	log         []string
 	logBytes    int
 	dropped     int
@@ -116,7 +145,27 @@ type DrainService struct {
 	mu       deadlock.Mutex
 	ctx      context.Context
 	onChange []func(contextName, nodeName string)
+	onReport []func(contextName, nodeName string)
 	timeout  time.Duration
+}
+
+// OnReport registers fn to run when a drain has more to report, in the way of
+// OnChange.
+func (s *DrainService) OnReport(fn func(contextName, nodeName string)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onReport = append(s.onReport, fn)
+}
+
+// reported says that the report of a node's drain changed.
+func (s *DrainService) reported(contextName, nodeName string) {
+	s.emit(contextName, ":"+nodeName, nil)
+	s.mu.Lock()
+	hooks := slices.Clone(s.onReport)
+	s.mu.Unlock()
+	for _, fn := range hooks {
+		fn(contextName, nodeName)
+	}
 }
 
 // OnChange registers fn to run after a node's drain state (IsActive) changes.
@@ -173,11 +222,11 @@ func (s *DrainService) updated(contextName string) {
 
 func (s *DrainService) StartDrain(contextName, nodeName string) error {
 	return s.appService.Serve(s.ctx, cluster.Request{Context: contextName, Write: "draining a node"}, func(_ context.Context, id string) error {
-		return s.start(id, nodeName)
+		return s.start(id, nodeName, DrainOptions{})
 	})
 }
 
-func (s *DrainService) start(contextName, nodeName string) error {
+func (s *DrainService) start(contextName, nodeName string, opts DrainOptions) error {
 	key := sessionKey(contextName, nodeName)
 	s.mu.Lock()
 	prev := s.sessions[key]
@@ -187,7 +236,7 @@ func (s *DrainService) start(contextName, nodeName string) error {
 	}
 	// drainGuard asks again for each eviction.
 	ctx, cancel := context.WithCancelCause(cluster.Writing(cluster.ThroughOutages(s.ctx), nil))
-	sess := &DrainSession{contextName: contextName, nodeName: nodeName, cancel: cancel}
+	sess := &DrainSession{contextName: contextName, nodeName: nodeName, opts: opts, cancel: cancel}
 	s.sessions[key] = sess
 	s.ended = slices.DeleteFunc(s.ended, func(e *DrainSession) bool { return e == prev })
 	s.mu.Unlock()
@@ -216,7 +265,7 @@ func (s *DrainService) end(sess *DrainSession, result DrainResult) {
 
 	s.changed(sess.contextName, sess.nodeName)
 	s.updated(sess.contextName)
-	s.emit(sess.contextName, ":"+sess.nodeName, nil)
+	s.reported(sess.contextName, sess.nodeName)
 	s.appService.Emit("drain:ended", DrainEnded{Context: sess.contextName, Node: sess.nodeName, Outcome: result.Outcome, Message: result.Message})
 }
 
@@ -231,7 +280,16 @@ func (s *DrainService) log(sess *DrainSession, line string) {
 		sess.dropped++
 	}
 	s.mu.Unlock()
-	s.emit(sess.contextName, ":"+sess.nodeName, nil)
+	s.reported(sess.contextName, sess.nodeName)
+}
+
+// count notes how many pods have to leave, or that one more did.
+func (s *DrainService) count(sess *DrainSession, pods, gone int) {
+	s.mu.Lock()
+	sess.pods += pods
+	sess.gone += gone
+	s.mu.Unlock()
+	s.reported(sess.contextName, sess.nodeName)
 }
 
 // Report returns the last drain of a node; false when none is known.
@@ -242,7 +300,7 @@ func (s *DrainService) Report(contextName, nodeName string) (DrainReport, bool) 
 	if !ok {
 		return DrainReport{}, false
 	}
-	r := DrainReport{Active: sess.result == nil, Log: slices.Clone(sess.log), Dropped: sess.dropped}
+	r := DrainReport{Active: sess.result == nil, DrainOptions: sess.opts, Pods: sess.pods, Gone: sess.gone, Log: slices.Clone(sess.log), Dropped: sess.dropped}
 	if sess.result != nil {
 		r.DrainResult = *sess.result
 	}
@@ -313,28 +371,24 @@ func (s *DrainService) drain(ctx context.Context, sess *DrainSession) DrainResul
 	if err != nil {
 		return failed(err, "", nil)
 	}
+	if sess.opts.UID != "" && string(node.UID) != sess.opts.UID {
+		return failed(fmt.Errorf("node %s is another one than you saw", nodeName), "", nil)
+	}
 	writer := &drainWriter{emit: log}
-	helper := &drain.Helper{
-		Ctx:                  ctx,
-		Client:               drainClient{Interface: conn.Clientset, guard: guard},
-		IgnoreAllDaemonSets:  true,
-		DeleteEmptyDirData:   true,
-		GracePeriodSeconds:   -1,
-		EvictErrorRetryDelay: evictionRetryDelay,
-		// No Timeout: it would run on during an outage. guard.poll keeps it.
-		Out:    writer,
-		ErrOut: writer,
-		OnPodDeletionOrEvictionStarted: func(pod *corev1.Pod, evicting bool) {
-			if !evicting {
-				guard.accept(podKey(pod))
-			}
-			guard.stopIfRefused()
-		},
-		OnPodDeletionOrEvictionFinished: func(pod *corev1.Pod, _ bool, err error) {
-			if err == nil {
-				guard.evicted(podKey(pod))
-			}
-		},
+	helper := drainHelper(ctx, drainClient{Interface: conn.Clientset, guard: guard}, sess.opts)
+	// No Timeout: it would run on during an outage. guard.poll keeps it.
+	helper.Out, helper.ErrOut = writer, writer
+	helper.OnPodDeletionOrEvictionStarted = func(pod *corev1.Pod, evicting bool) {
+		if !evicting {
+			guard.accept(podKey(pod))
+		}
+		guard.stopIfRefused()
+	}
+	helper.OnPodDeletionOrEvictionFinished = func(pod *corev1.Pod, _ bool, err error) {
+		if err == nil {
+			guard.evicted(podKey(pod))
+			s.count(sess, 0, 1)
+		}
 	}
 
 	if guard.stopIfRefused() {
@@ -361,10 +415,54 @@ func (s *DrainService) drain(ctx context.Context, sess *DrainSession) DrainResul
 	}
 	pods := list.Pods()
 	guard.expect(pods)
+	s.count(sess, len(pods), 0)
 	if err := helper.DeleteOrEvictPods(pods); err != nil {
 		return failed(err, cordoned, pods)
 	}
 	return succeeded(len(pods))
+}
+
+// drainHelper is kubectl's, with what klados asks of it.
+func drainHelper(ctx context.Context, client kubernetes.Interface, opts DrainOptions) *drain.Helper {
+	h := &drain.Helper{Ctx: ctx, Client: client, IgnoreAllDaemonSets: true, DeleteEmptyDirData: true, GracePeriodSeconds: -1, EvictErrorRetryDelay: evictionRetryDelay}
+	if opts.KeepEmptyDir {
+		h.AdditionalFilters = []drain.PodFilter{func(pod corev1.Pod) drain.PodDeleteStatus {
+			if losesData(&pod) {
+				return drain.MakePodDeleteStatusSkip()
+			}
+			return drain.MakePodDeleteStatusOkay()
+		}}
+	}
+	return h
+}
+
+// losesData tells whether an eviction deletes data that the pod may still use.
+func losesData(pod *corev1.Pod) bool {
+	return pod.Status.Phase != corev1.PodSucceeded && pod.Status.Phase != corev1.PodFailed &&
+		slices.ContainsFunc(pod.Spec.Volumes, func(v corev1.Volume) bool { return v.EmptyDir != nil })
+}
+
+// Plan lists the pods of a node as a drain would. It changes nothing.
+func (s *DrainService) Plan(ctx context.Context, contextName, nodeName string) (DrainPlan, error) {
+	conn, err := s.appService.ClusterManager().GetConnection(contextName)
+	if err != nil {
+		return DrainPlan{}, err
+	}
+	list, errs := drainHelper(ctx, conn.Clientset, DrainOptions{}).GetPodsForDeletion(nodeName)
+	if list == nil {
+		return DrainPlan{}, utilerrors.NewAggregate(errs)
+	}
+	plan := DrainPlan{}
+	if len(errs) > 0 {
+		plan.Refuses = sentence(utilerrors.NewAggregate(errs).Error())
+	}
+	for _, p := range list.Pods() {
+		at := DrainPod{p.Namespace, p.Name}
+		if plan.Evict = append(plan.Evict, at); losesData(&p) {
+			plan.EmptyDir = append(plan.EmptyDir, at)
+		}
+	}
+	return plan, nil
 }
 
 func succeeded(pods int) DrainResult {

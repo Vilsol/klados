@@ -27,7 +27,20 @@ type List struct {
 	src    source
 	cancel context.CancelFunc
 	desc   *resource.Descriptor
-	filter string // for the Table, once there is one
+	// filter and top are for the Table, once there is one.
+	filter string
+	top    float64
+}
+
+// place is what the next run is to come back to.
+func (l *List) place() (filter string, top float64) {
+	switch {
+	case l.Events != nil:
+		return l.Events.Filter().Text, 0
+	case l.Table == nil:
+		return l.filter, l.top
+	}
+	return l.Table.Filter(), l.Table.Place()
 }
 
 // source is a backend.List that says so while its cluster is unreachable. A
@@ -53,6 +66,10 @@ func (s *Shell) openList(gvr string, snap *state.Snapshot) *List {
 	ctx, cancel := context.WithCancel(snap.Scope)
 	l := &List{GVR: gvr, cancel: cancel}
 	l.src.down = &s.down
+	if r := s.returning; r != nil && r.GVR == gvr {
+		l.filter, l.top = r.Filter, r.Top
+		s.returning = nil
+	}
 	open := func(ctx context.Context, q backend.Query, changed func()) backend.List {
 		return s.b.OpenList(ctx, snap.Active, gvr, q, changed)
 	}
@@ -69,7 +86,7 @@ func (s *Shell) openList(gvr string, snap *state.Snapshot) *List {
 		if l.Table != nil {
 			l.Table.SetLayout(columns)
 		} else {
-			options.Layout, options.RowHeight, options.Query = columns, s.rowHeight(prefs.CompactRows), l.ask
+			options.Layout, options.RowHeight, options.Query, options.Top = columns, s.rowHeight(prefs.CompactRows), l.ask, l.top
 			options.Save = func(p *config.GVRColumnPrefs) { s.b.SaveColumns(snap.Active, gvr, p) }
 			l.Table = list.New(options)
 			l.ask(columns.Sort, realtime.Filter{})
@@ -84,6 +101,9 @@ func (s *Shell) openList(gvr string, snap *state.Snapshot) *List {
 		options.Gutter, options.Picking, options.Follows, options.Column = 0, list.PickNone, true, events.Column
 		q.Sort = events.Newest
 		l.Events = events.Open(ctx, q, events.Options{Open: open, Post: s.post, Changed: changed})
+		if l.filter != "" {
+			l.Events.SetFilter(events.Filter{Text: l.filter})
+		}
 		l.src.List = l.Events
 	} else {
 		l.src.List = open(ctx, q, changed)
@@ -204,6 +224,9 @@ func (s *Shell) openObject(id ObjectID) *Object {
 		}
 		o.Detail = now
 		o.Detail.Record = o.Seen.Record
+		if d := now.Descriptor; d != nil && d.Kind != "" {
+			o.Kind = d.Kind // at the start the kinds were not known yet
+		}
 		s.opt.Changed()
 	})
 	return o

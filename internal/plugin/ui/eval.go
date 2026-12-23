@@ -183,6 +183,8 @@ type Result struct {
 	Tables map[string]ViewTable
 	// Texts are the long texts, whole, by the key of their code block (size).
 	Texts map[string]string
+	// Secrets are the values of Secrets that the model offers to reveal, by name.
+	Secrets []SecretKey
 }
 
 // ViewTable is what the panel manager must know of a view table.
@@ -283,6 +285,7 @@ type ev struct {
 	missing  map[string]bool
 	live     map[*pnode]*formRun // the live forms, evaluated before the rest
 	drawn    []string            // the ids of the forms drawn
+	secrets  []SecretKey
 
 	// For ResolveAction: the action looked for, and the view table row it
 	// runs on, whose metadata tells it from other objects.
@@ -291,6 +294,9 @@ type ev struct {
 	rowRef  *Ref
 	rowMeta map[string]any
 }
+
+// SecretKey names one value of a Secret.
+type SecretKey struct{ Namespace, Name, Key string }
 
 // Evaluate resolves template t with in. It never panics on any input, and
 // errors stay in the element that failed.
@@ -319,7 +325,7 @@ func evaluate(ctx context.Context, t *Template, in *Bindings, dialog string, noM
 	}()
 	res := ev.template(dialog)
 	res.Diagnostics, res.Cost, res.Tables = ev.diags, ev.cost, ev.tables
-	res.Texts = ev.texts
+	res.Texts, res.Secrets = ev.texts, ev.secrets
 	if ev.stopMsg != "" {
 		late := ev.stopMsg == overTime
 		if ev.asked && !late {

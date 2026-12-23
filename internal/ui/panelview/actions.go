@@ -240,7 +240,7 @@ func (r *Actions) end(c *click, how SubmitEnd) {
 // ended is how a submit ended that klados answered.
 func (c *click) ended(res *services.ActionResult) (how SubmitEnd) {
 	switch res.Status {
-	case services.ActionDone, services.ActionSent:
+	case services.ActionDone, services.ActionSent, services.ActionRunning:
 		how.Done = &res.Success
 	case services.ActionRefused, services.ActionFailed:
 		how.Refused = &Refusal{Message: Plain(res.Message), Fields: map[string]string{}}
@@ -339,6 +339,8 @@ func (r *Actions) report(c *click, res *services.ActionResult) {
 			text = c.label + ": sent. The plugin does not say how it ends."
 		}
 		r.w.Tell(Toast{Tone: "info", Text: text, For: shortToast})
+	case services.ActionRunning:
+		r.w.Tell(Toast{Tone: "info", Text: c.label + " goes on", For: shortToast})
 	case services.ActionRefused:
 		r.w.Tell(Toast{Tone: "warn", Text: c.label + ": " + message("not allowed"), For: longToast})
 	case services.ActionFailed:
@@ -409,7 +411,10 @@ type Fact struct{ Name, Text string }
 
 // Facts are klados' own words about it, all of which have to be shown.
 func (q *Question) Facts() []Fact {
-	out := []Fact{{"Change", Plain(q.Effect.Text)}, {"Object", q.object()}, {"Cluster", Plain(q.Cluster)}, {"Plugin", Plain(q.Plugin)}}
+	out := []Fact{{"Change", Plain(q.Effect.Text)}, {"Object", q.object()}, {"Cluster", Plain(q.Cluster)}}
+	if !q.Own() {
+		out = append(out, Fact{"Plugin", Plain(q.Plugin)})
+	}
 	return slices.DeleteFunc(out, func(f Fact) bool { return f.Text == "" })
 }
 
@@ -426,8 +431,14 @@ func (q *Question) object() string {
 	return strings.TrimSpace(kindOfRef(t.Kind, t.GVR) + " " + strings.TrimPrefix(Plain(t.Namespace)+"/"+Plain(t.Name), "/"))
 }
 
+// Own: it is of a template of klados' own, which speaks for klados.
+func (q *Question) Own() bool { return q.Plugin == ui.App }
+
 // Title is the question in klados' words.
 func (q *Question) Title() string {
+	if q.Own() {
+		return Plain(q.PluginTexts.Title)
+	}
 	if object := q.object(); object != "" && q.Verb() != "Run" {
 		return q.Verb() + " " + object + "?"
 	}
@@ -444,6 +455,8 @@ func kindOfRef(kind, gvr string) string {
 // Verb is the word of klados for a yes.
 func (q *Question) Verb() string {
 	switch {
+	case q.Own():
+		return Plain(q.PluginTexts.Label)
 	case q.Effect.Kind == "delete":
 		return "Delete"
 	case q.Effect.Creates:

@@ -1,0 +1,2 @@
+object: klados/crd-schema.json
+tabs: {"2[spec.containers]": open, "2[spec.byZone]": open}

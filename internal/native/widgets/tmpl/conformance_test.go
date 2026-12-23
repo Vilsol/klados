@@ -33,6 +33,7 @@ import (
 //   - no level of a heading, and no separator: it has neither.
 //   - expanded, selected, checked and disabled only when true: its states are
 //     flags, and one that is not set says nothing. The current step is selected.
+//   - the level of a node of a tree is in its description
 //   - the order of a column is in the description of its button: it has no state
 //     for it. A table over a view, which is the list of the app, says there too that
 //     a column is not sorted or stays in sight, and which one it is.
@@ -56,9 +57,8 @@ import (
 //     reason. This one is klados' choice and not the toolkit's.
 //   - strings that YAML has to quote are in ' here and in " there: each has the
 //     writer of its app.
-//   - a log and an editor are tools of the app, which the file leaves out; so is
-//     what stands in for the log of several pods. The hint how to leave an editor
-//     is there only with an editor.
+//   - a log and an editor are tools of the app, which the file leaves out.
+//     The hint how to leave an editor is there only with an editor.
 //   - what there is to choose for a shell is the window's own: the container and
 //     the shells are buttons with both in their name, and "Connect" says what it
 //     opens.
@@ -69,7 +69,7 @@ const suite = "../../../../testdata/ui-conformance"
 var toolkit = map[string]string{
 	"region": "Group", "article": "Group", "note": "Group", "status": "Group", "tabpanel": "Group", "field": "Group", "blockquote": "Group", "row": "Group", "group": "Group",
 	"text": "StaticText", "code": "StaticText", "tablist": "Tab", "tab": "TabItem", "meter": "ProgressBar", "progressbar": "ProgressBar", "table": "Grid",
-	"cell": "GridCell", "columnheader": "GridCell", "button": "Button", "link": "Link", "img": "Image", "heading": "Heading", "list": "List", "listitem": "ListItem",
+	"cell": "GridCell", "columnheader": "GridCell", "button": "Button", "link": "Link", "img": "Image", "heading": "Heading", "list": "List", "listitem": "ListItem", "tree": "Tree", "treeitem": "TreeItem",
 	"grid": "Grid", "gridcell": "GridCell", "checkbox": "Checkbox", "searchbox": "TextField", "dialog": "Dialog", "textbox": "TextField", "spinbutton": "TextField",
 	"switch": "Switch", "radio": "Radio", "radiogroup": "RadioGroup", "combobox": "ComboBox",
 }
@@ -77,7 +77,7 @@ var toolkit = map[string]string{
 var roleNames = map[gui.AccessRole]string{
 	gui.AccessRoleGroup: "Group", gui.AccessRoleStaticText: "StaticText", gui.AccessRoleTab: "Tab", gui.AccessRoleTabItem: "TabItem", gui.AccessRoleProgressBar: "ProgressBar",
 	gui.AccessRoleGrid: "Grid", gui.AccessRoleGridCell: "GridCell", gui.AccessRoleButton: "Button", gui.AccessRoleLink: "Link", gui.AccessRoleImage: "Image",
-	gui.AccessRoleHeading: "Heading", gui.AccessRoleList: "List", gui.AccessRoleListItem: "ListItem",
+	gui.AccessRoleHeading: "Heading", gui.AccessRoleList: "List", gui.AccessRoleListItem: "ListItem", gui.AccessRoleTree: "Tree", gui.AccessRoleTreeItem: "TreeItem",
 	gui.AccessRoleCheckbox: "Checkbox", gui.AccessRoleTextField: "TextField", gui.AccessRoleTextArea: "TextField", gui.AccessRoleDialog: "Dialog",
 	gui.AccessRoleSwitchToggle: "Switch", gui.AccessRoleRadioButton: "Radio", gui.AccessRoleRadioGroup: "RadioGroup", gui.AccessRoleComboBox: "ComboBox",
 }
@@ -346,6 +346,10 @@ func paragraphs(nodes []any) (out []any) {
 // moment is a time in words, which may say the clock after them.
 var moment = regexp.MustCompile(`^(in \d+ (?:second|minute|hour|day)s?|\d+ (?:second|minute|hour|day)s? ago)(?:, .*)?$`)
 
+// treeLevel begins what a node of a tree says of itself.
+var treeLevel = regexp.MustCompile(`^Level \d+\. ?`)
+
+// columnTitle is what the title of a column of a list says of it.
 // columnTitle is what the title of a column of a list says of it.
 var columnTitle = regexp.MustCompile(`^(not sorted|sorted (?:up|down)wards)(?:, pinned)?, column \d+ of \d+$`)
 
@@ -369,7 +373,7 @@ func heard(nodes []gui.A11yNode, parent int, tile bool) (out []item) {
 		if role == "Grid" && n.Label == eventsLabel {
 			n.Label = ""
 		}
-		n.Description = strings.TrimSuffix(n.Description, ", updating")
+		n.Description = treeLevel.ReplaceAllString(strings.TrimSuffix(n.Description, ", updating"), "")
 		if m := columnTitle.FindStringSubmatch(n.Description); m != nil && role == "Button" {
 			n.Description = map[string]string{"sorted upwards": "sorted ascending", "sorted downwards": "sorted descending"}[m[1]]
 		}
@@ -378,7 +382,6 @@ func heard(nodes []gui.A11yNode, parent int, tile bool) (out []item) {
 		}
 		if role == "StaticText" {
 			switch {
-			case n.Label == severalLog:
 			case moment.MatchString(n.Label):
 				out = append(out, item{word: "time " + moment.FindStringSubmatch(n.Label)[1]})
 			case moment.MatchString(n.Description):

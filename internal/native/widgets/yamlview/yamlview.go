@@ -286,7 +286,7 @@ func line(id, text string, ink gui.Color) gui.View {
 
 func toggle(c *look.Colors, id, label string, on bool, set func(w *gui.Window, on bool)) gui.View {
 	style := gui.CurrentTheme().TextStyleBody
-	style.Size, style.Color = 12, c.Muted
+	style.Size, style.Color = look.Size(12), c.Muted
 	return gui.Row(gui.ContainerCfg{
 		Sizing: gui.FitFit, Padding: gui.NewPadding(0, 8, 0, 0), SizeBorder: gui.NoBorder,
 		Content: []gui.View{gui.Toggle(gui.ToggleCfg{
@@ -334,6 +334,6 @@ func (b *copied) take(w *gui.Window, text string) {
 
 func centered(c gui.Color) gui.TextStyle {
 	s := gui.CurrentTheme().TextStyleBody
-	s.Color, s.Size, s.Align = c, 14, gui.TextAlignCenter
+	s.Color, s.Size, s.Align = c, look.Size(14), gui.TextAlignCenter
 	return s
 }

@@ -1,0 +1,21 @@
+[
+  {"role":"note","name":"Drained","children":[
+    {"role":"img","name":"Success"},
+    "Drained",
+    "Every pod to evict left the node (8). The node stays cordoned."
+  ]},
+  {"role":"region","name":"Drain this node","children":[
+    {"role":"heading","name":"Drain this node","level":3},
+    "Lets no new pods onto the node, and evicts 0 pods. Pods of DaemonSets stay, and disruption budgets are kept. It gives up after 5 minutes.",
+    {"role":"group","name":"Leave pods with emptyDir data on the node","children":[
+      {"role":"checkbox","name":"Leave pods with emptyDir data on the node","checked":false},
+      "Leave pods with emptyDir data on the node"
+    ]},
+    {"role":"button","name":"Drain worker-1"}
+  ]},
+  "Log log",
+  {"role":"button","name":"Copy Log"},
+  {"role":"group","name":"Log","children":[
+    {"role":"code","name":"node/node-1 cordoned\nevicting pod shop/web-1\npod/web-1 evicted"}
+  ]}
+]

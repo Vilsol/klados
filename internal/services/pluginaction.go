@@ -55,7 +55,9 @@ type ShownPanel struct {
 	Then *ui.Bindings
 	// Texts are the long texts of that state, whole (ui.Result).
 	Texts map[string]string
-	Live  LivePanel
+	// Secrets are the values of Secrets that the state offers to reveal.
+	Secrets []ui.SecretKey
+	Live    LivePanel
 }
 
 // LivePanel is the panel as it goes on. Its methods may be called at any
@@ -298,6 +300,8 @@ type checkedAction struct {
 	submitted []string
 	// writes are what a command changes while it runs.
 	writes *plugin.Writes
+	// drain is what one would do.
+	drain *DrainPlan
 }
 
 const (
@@ -679,7 +683,11 @@ func (c *checkedAction) token() string {
 	if p := c.act.Effect.Patch; p != nil && p.IfUnchanged && c.undoOf == nil {
 		version = c.targetVersion
 	}
-	b, _ := json.Marshal([]any{c.act.Does(), c.act.Confirm, c.targetUID, version, c.creates})
+	var loses []DrainPod
+	if c.drain != nil {
+		loses = c.drain.EmptyDir
+	}
+	b, _ := json.Marshal([]any{c.act.Does(), c.act.Confirm, c.targetUID, version, c.creates, loses})
 	return string(b)
 }
 
@@ -714,39 +722,15 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 	// Before the template: a reload replaces both, so a template that is still
 	// current then has this module, or a closed one.
 	rt, _ := s.runtime(req.Plugin)
-	lp, err := s.runningPlugin(req.Plugin)
+	at := s.actions.now()
+	if asked != nil {
+		at = asked.at
+	}
+	lp, tmpl, shown, err := s.panelShown(req, asked)
 	if err != nil {
 		return nil, err
 	}
-
-	id, dialog, _ := strings.Cut(req.Template, "#")
-	tmpl := lp.UI.Template(req.Slot, id)
-	if tmpl == nil {
-		return nil, refusal(RefusedTemplate, "plugin %q has no %s template %q any more", req.Plugin, req.Slot, req.Template)
-	}
-
-	at, shown := s.actions.now(), ShownPanel{}
-	if asked != nil {
-		at, shown = asked.at, asked.shown
-	} else {
-		panels := s.actionPanels()
-		if panels == nil {
-			return nil, refusal(RefusedUnsupported, "plugin panels are not served here")
-		}
-		var ok bool
-		if shown, ok = panels.Shown(req.Revision); !ok {
-			return nil, refusal(RefusedRevision, "what you clicked is out of date")
-		}
-	}
-	if p := shown.Request; p.Plugin != req.Plugin || p.Slot != req.Slot || p.TemplateID != req.Template || p.Context != req.Context {
-		return nil, refusal(RefusedInvalid, "the revision is of another panel")
-	}
-	if shown.Template != tmpl {
-		return nil, refusal(RefusedReloaded, "plugin %q was loaded anew", req.Plugin)
-	}
-	if shown.TargetUID != req.TargetUID || shown.Then.Object != nil && meta(shown.Then.Object, "uid") != shown.TargetUID {
-		return nil, refusal(RefusedObject, "the view was about another object")
-	}
+	_, dialog, _ := strings.Cut(req.Template, "#")
 
 	input, err := req.input()
 	if err != nil {
@@ -814,7 +798,11 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 	}
 
 	c := &checkedAction{act: act, at: at, plugin: req.Plugin, shown: shown, runtime: rt, manifest: lp.Manifest, allowed: s.allowed(lp), opens: s.app.opens, asked: drawn.Confirm != nil, submitted: submitted}
-	if c.effect, ok = actionEffects[act.Kind]; !ok {
+	c.effect, ok = actionEffects[act.Kind]
+	if req.Plugin == ui.App && act.Kind == "command" {
+		c.effect, ok = appEffects[act.Effect.Command]
+	}
+	if !ok {
 		return c, refusal(RefusedUnsupported, "%s actions are not supported", act.Kind)
 	}
 	if why := c.effect.check(); why != "" {
@@ -956,8 +944,53 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 				return &c, err
 			}
 		}
+		if c.effect.look != nil {
+			if err := c.effect.look(ctx, s, &c); err != nil {
+				return &c, err
+			}
+		}
 		return &c, nil
 	})
+}
+
+// panelShown makes the first three checks: the plugin, its template, and the
+// state of the panel that req names, or that asked was about.
+func (s *PluginService) panelShown(req *ActionRequest, asked *actionOffer) (*plugin.LoadedPlugin, *ui.Template, ShownPanel, error) {
+	fail := func(err error) (*plugin.LoadedPlugin, *ui.Template, ShownPanel, error) {
+		return nil, nil, ShownPanel{}, err
+	}
+	lp, err := s.runningPlugin(req.Plugin)
+	if err != nil {
+		return fail(err)
+	}
+	id, _, _ := strings.Cut(req.Template, "#")
+	tmpl := lp.UI.Template(req.Slot, id)
+	if tmpl == nil {
+		return fail(refusal(RefusedTemplate, "plugin %q has no %s template %q any more", req.Plugin, req.Slot, req.Template))
+	}
+	var shown ShownPanel
+	if asked != nil {
+		shown = asked.shown
+	} else {
+		panels := s.actionPanels()
+		if panels == nil {
+			return fail(refusal(RefusedUnsupported, "plugin panels are not served here"))
+		}
+		var ok bool
+		if shown, ok = panels.Shown(req.Revision); !ok {
+			return fail(refusal(RefusedRevision, "what you clicked is out of date"))
+		}
+	}
+	if p := shown.Request; p.Plugin != req.Plugin || p.Slot != req.Slot || p.TemplateID != req.Template || p.Context != req.Context {
+		return fail(refusal(RefusedInvalid, "the revision is of another panel"))
+	}
+	if shown.Template != tmpl {
+		return fail(refusal(RefusedReloaded, "plugin %q was loaded anew", req.Plugin))
+	}
+	if shown.TargetUID != req.TargetUID || shown.Then.Object != nil && meta(shown.Then.Object, "uid") != shown.TargetUID {
+		return fail(refusal(RefusedObject, "the view was about another object"))
+	}
+	return lp, tmpl, shown, nil
 }
 
 // connected: the id is that of a loaded context, which has a connection.

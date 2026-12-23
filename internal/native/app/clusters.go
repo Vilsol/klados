@@ -83,7 +83,7 @@ func (a *App) moveCluster(k gui.KeyCode, list []cluster.KubeContext, w *gui.Wind
 // note is a line over the clusters.
 func (a *App) note(id, text string, t look.Tone, c *look.Colors) gui.View {
 	style := gui.CurrentTheme().TextStyleBody
-	style.Color, style.Size = t.Text, 12
+	style.Color, style.Size = t.Text, look.Size(12)
 	return gui.Row(gui.ContainerCfg{
 		Sizing: gui.FillFit, Padding: gui.NewPadding(8, 12, 0, 12), SizeBorder: gui.NoBorder,
 		Content: []gui.View{gui.Row(gui.ContainerCfg{

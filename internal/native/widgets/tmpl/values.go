@@ -738,49 +738,46 @@ func or(a, b string) string {
 	return a
 }
 
-// hideAfter is how long a revealed Secret shows.
-const hideAfter = time.Minute
-
-// secret is a value that the user asked for. It is nowhere else, and gone with
-// the frame that does not draw it.
+// secret is a value that the user asked to see. It is nowhere else, and gone with
+// the frame that does not draw it, with the panel's rest and with a change of the
+// Secret (rev).
 type secret struct {
-	b64    string
+	text   panelview.SecretText
 	shown  bool
 	busy   bool
-	until  time.Time
+	copied time.Time // until then
+	rev    string
 	failed string
 	frame  uint64
 }
 
 func (at Place) secret(id string, d *model.ValueSecret, more string) gui.View {
 	p, h, c := at.Panel, at.Handlers(), at.Colors
-	s := p.secrets[id]
-	if s == nil {
-		s = &secret{}
+	s, rev := p.secrets[id], fmt.Sprintf("%q", []string{panelview.Or(d.Namespace, ""), panelview.Or(d.Name, ""), panelview.Or(d.Key, ""), panelview.Or(d.Rev, "")})
+	if s == nil || s.rev != rev {
+		s = &secret{rev: rev}
 		p.secrets[id] = s
 	}
 	s.frame = p.frame
-	if s.shown && !p.now.Before(s.until) {
-		*s = secret{frame: s.frame}
-	}
-	text, isText := "••••••", true
-	if s.shown {
-		at.Until(s.until)
-		text, isText = panelview.Secret(s.b64, string(panelview.Or(d.Decode, "")))
-	}
 	k := Ink{Size: at.Ink.Size, Mono: true}
-	if !isText {
-		k.Color = c.Muted
-	}
 	buttons := float32(0)
 	if h.Reveal != nil {
 		buttons = 2 * (copyWidth + 4)
 	}
-	content := []gui.View{at.In(at.Width-buttons).Text(panelview.Head(text, maxText), k)}
-	if !s.shown {
-		content[0] = at.Line(text, k, more)
-	} else {
-		content[0] = at.sized(at.Width-buttons, content[0])
+	in := at.In(at.Width - buttons)
+	content := []gui.View{at.Line("••••••", k, more)}
+	switch {
+	case !s.shown:
+	case s.text.Text == "":
+		content[0] = at.Line("(empty)", Ink{Size: at.Ink.Size, Color: c.Muted}, "")
+	case at.Short:
+		content[0] = in.Line(s.text.Text, k, s.text.Note)
+	default:
+		text := []gui.View{in.Text(s.text.Text, k)}
+		if s.text.Note != "" {
+			text = append(text, in.Text(s.text.Note, Ink{Size: small, Color: c.Muted}))
+		}
+		content[0] = at.sized(in.Width, gui.Column(bare(gui.ContainerCfg{Sizing: gui.FillFit, Spacing: gui.SpacingPx(2), Content: text})))
 	}
 	if s.failed != "" {
 		content = append(content, at.Tip(id+":why", s.failed, at.stop(id+":why", true, gui.ContainerCfg{
@@ -790,15 +787,14 @@ func (at Place) secret(id string, d *model.ValueSecret, more string) gui.View {
 	if h.Reveal == nil {
 		return at.fit(4, content...)
 	}
-	key := panelview.Plain(panelview.Or(d.Key, ""))
-	read := func(then func(w *gui.Window, b64 string)) func(*gui.Window) {
+	read := func(copies bool, then func(w *gui.Window, b64 string)) func(*gui.Window) {
 		return func(w *gui.Window) {
 			if s.busy {
 				return
 			}
 			s.busy, s.failed = true, ""
 			w.InvalidateLayout()
-			h.Reveal(d, func(b64 string, err error) {
+			h.Reveal(d, copies, func(b64 string, err error) {
 				if s.busy = false; p.secrets[id] != s || p.closed {
 					return
 				}
@@ -811,30 +807,29 @@ func (at Place) secret(id string, d *model.ValueSecret, more string) gui.View {
 			})
 		}
 	}
-	state := gui.AccessStateNone
+	decode := string(panelview.Or(d.Decode, ""))
+	key, state := panelview.Plain(panelview.Or(d.Key, "")), gui.AccessStateNone
 	if s.busy {
 		state = gui.AccessStateBusy
 	}
 	icon, verb := "eye", "Reveal"
-	toggle := read(func(_ *gui.Window, b64 string) { s.b64, s.shown, s.until = b64, true, p.opt.Now().Add(hideAfter) })
+	toggle := read(false, func(_ *gui.Window, b64 string) { s.text, s.shown = panelview.Secret(b64, decode), true })
 	if s.shown {
 		icon, verb = "eye-off", "Hide"
 		toggle = func(w *gui.Window) {
-			*s = secret{frame: s.frame}
+			s.text, s.shown = panelview.SecretText{}, false
 			w.InvalidateLayout()
 		}
 	}
-	take := func(w *gui.Window, b64 string) {
-		// What is not text goes as base64, the one text that says it exactly.
-		if text, isText := panelview.Secret(b64, string(panelview.Or(d.Decode, ""))); isText {
-			b64 = text
-		}
-		h.copy(w, b64)
+	taken, takes := "copy", "Copy value of "
+	if p.now.Before(s.copied) {
+		at.Until(s.copied)
+		taken, takes = "check", "Copied value of "
 	}
-	copies := read(take)
-	if s.shown {
-		copies = func(w *gui.Window) { take(w, s.b64) }
-	}
-	content = append(content, at.sign(id+":reveal", icon, verb+" value of "+key, true, state, toggle), at.sign(id+":copy", "copy", "Copy value of "+key, true, gui.AccessStateNone, copies))
+	content = append(content, at.sign(id+":reveal", icon, verb+" value of "+key, true, state, toggle),
+		at.sign(id+":copy", taken, takes+key, true, gui.AccessStateNone, read(true, func(w *gui.Window, b64 string) {
+			h.copy(w, panelview.SecretCopy(b64, decode))
+			s.copied = p.opt.Now().Add(copiedFor)
+		})))
 	return at.fit(4, content...)
 }

@@ -1,6 +1,8 @@
 package app
 
 import (
+	"strings"
+
 	"github.com/go-gui-org/go-gui/gui"
 
 	"github.com/Vilsol/klados/internal/native/look"
@@ -29,7 +31,7 @@ func (a *App) newShells(w *gui.Window) {
 	a.svc.Session.Read(func(s *session.Session) { size = s.TerminalFontSize })
 	a.term.shells = podshell.New(a.ctx, w, a.b, podshell.Options{
 		ID: "object:terminal", Refused: a.sh.ReadOnly, OnLink: a.openLink, FontSize: size,
-		Changed:    w.InvalidateLayout,
+		Changed:    a.redraw,
 		OnGo:       a.goToShell,
 		OnFontSize: func(px int) { a.svc.Session.Update(func(s *session.Session) { s.TerminalFontSize = px }) },
 	})
@@ -64,16 +66,21 @@ func (a *App) hasTerminal() bool { return a.page.has(detail.Terminal) }
 
 func (a *App) showTerminal(w *gui.Window) { a.choose(w, detail.Terminal) }
 
+// ref is the pod of a shell.
+func ref(x *model.Session) realtime.ObjectRef {
+	return realtime.ObjectRef{Context: string(x.In.Context), GVR: podsGVR, Namespace: x.In.Namespace, Name: x.In.Pod}
+}
+
 // goToShell shows a shell: in the bottom panel if it is there, or else its pod.
 func (a *App) goToShell(w *gui.Window, x *model.Session) {
 	a.term.shells.Model.Show(x)
-	ref := realtime.ObjectRef{Context: string(x.In.Context), GVR: podsGVR, Namespace: x.In.Namespace, Name: x.In.Pod}
+	pod := ref(x)
 	if x.Docked {
-		a.goBelow(w, a.shellsBelow(ref))
+		a.goBelow(w, a.shellsBelow(pod))
 		return
 	}
 	a.chosen[podsGVR] = detail.Terminal
-	a.term.come = ref
+	a.term.come = pod
 	a.sh.Go(shell.Place{
 		Context: x.In.Context, GVR: podsGVR, Object: shell.ObjectID{GVR: podsGVR, Namespace: x.In.Namespace, Name: x.In.Pod}, Full: a.sh.Place().Full,
 	})
@@ -92,6 +99,9 @@ func (a *App) openShells(w *gui.Window) {
 		}
 		if x.Docked {
 			where += ", in the bottom panel"
+			if p := a.windowWith(ref(x)); p != nil {
+				where = strings.TrimSuffix(where, "the bottom panel") + "a window of its own"
+			}
 		}
 		all = append(all, shell.Command{Title: x.Title(), Detail: where, Kind: kind, Do: func() { a.goToShell(w, x) }})
 	}
@@ -101,12 +111,12 @@ func (a *App) openShells(w *gui.Window) {
 func (a *App) hasShells() bool { return len(a.term.shells.Model.All()) > 0 }
 
 // openShellsLink says in the status bar how many shells are open, so that none is
-// forgotten.
+// forgotten, and which logs are downloaded.
 func (a *App) openShellsLink(w *gui.Window, c *look.Colors) []gui.View {
 	n := a.term.shells.Model.Open()
 	if n == 0 {
-		return nil
+		return a.savesLink(c)
 	}
 	says := counted(n, "shell") + " open"
-	return []gui.View{look.Small("·", c.Muted), a.link("status:shells", says, says+". Go to one", c, func() { a.openShells(w) })}
+	return append([]gui.View{look.Small("·", c.Muted), a.link("status:shells", says, says+". Go to one", c, func() { a.openShells(w) })}, a.savesLink(c)...)
 }

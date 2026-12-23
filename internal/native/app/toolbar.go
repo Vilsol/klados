@@ -185,6 +185,9 @@ func (a *App) ended(w *gui.Window) {
 			if problems := c.Problems(); len(problems) > 0 {
 				toast.Details = problems[0].Text
 			}
+			if len(c.Objects) > 1 {
+				toast.Button, toast.Do = "Show what happened", func() { a.showChange(w, c) }
+			}
 			a.toasts.Tell(w, toast)
 		}
 		return c.Finished
@@ -192,11 +195,12 @@ func (a *App) ended(w *gui.Window) {
 }
 
 // offerActs are the actions of the open object in the palette.
-func (a *App) offerActs(w *gui.Window) (out []shell.Command) {
+func (a *App) offerActs(w *gui.Window) []shell.Command {
 	p := a.page
 	if p == nil {
 		return nil
 	}
+	var out []shell.Command
 	for _, act := range a.sh.Actions(p.o) {
 		c := shell.Command{Title: act.Label + ": " + p.o.Kind + " " + p.o.ID.Name, Kind: "Command", Do: func() { a.act(w, p, act) }}
 		if act.Off != "" {

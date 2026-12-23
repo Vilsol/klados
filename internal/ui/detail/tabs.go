@@ -24,12 +24,28 @@ const (
 	YAML     = "yaml"
 	Drift    = "drift"
 	Logs     = "logs"
-	Terminal = "terminal"
-	Metrics  = "metrics"
+	// AggregateLogs are those of the pods of a workload.
+	AggregateLogs = "aggregate-logs"
+	Terminal      = "terminal"
+	Metrics       = "metrics"
 )
 
 // labels are the tabs that the window draws itself.
-var labels = map[string]string{Overview: "Overview", Events: "Events", Related: "Related", YAML: "YAML", Drift: "Drift", Logs: "Logs", Terminal: "Terminal", Metrics: "Metrics"}
+var labels = map[string]string{Overview: "Overview", Events: "Events", Related: "Related", YAML: "YAML", Drift: "Drift", Logs: "Logs", AggregateLogs: "Logs", Terminal: "Terminal", Metrics: "Metrics"}
+
+// IsLogs says whether a tab is one with logs.
+func IsLogs(id string) bool { return id == Logs || id == AggregateLogs }
+
+// LogsOf is the tab with the logs of the objects of a kind, "" for one without.
+func LogsOf(gvr string) string {
+	switch gvr {
+	case "core.v1.pods":
+		return Logs
+	case "apps.v1.deployments", "apps.v1.statefulsets", "apps.v1.daemonsets", "apps.v1.replicasets":
+		return AggregateLogs
+	}
+	return ""
+}
 
 // Tabs are those of a kind, in the order of its descriptor, and drift, which the
 // web app has for custom kinds only. Labels, containers and metadata are parts

@@ -35,7 +35,16 @@ func (t *panelTab) tools() tmpl.Tools {
 		Logs: func(ctx context.Context, w *gui.Window, id string, of realtime.ObjectRef, d *model.BlockLogs) tmpl.Tool {
 			shown := a.logs.shown
 			shown.Timestamps = panelview.Or(d.Timestamps, false)
-			v := podlogs.Open(ctx, w, a.b, of, podlogs.Options{ID: id, Container: panelview.Or(d.Container, ""), Shown: &shown, Changed: w.InvalidateLayout})
+			v := podlogs.Open(ctx, w, a.b, of, podlogs.Options{ID: id, Container: panelview.Or(d.Container, ""), Shown: &shown, Changed: w.InvalidateLayout, OnSave: a.saveLogs})
+			if panelview.Or(d.Previous, false) {
+				v.Model.SetPrevious(true)
+			}
+			return logsTool{v, a}
+		},
+		LogsOf: func(ctx context.Context, w *gui.Window, id, context string, d *model.BlockLogs) tmpl.Tool {
+			shown := a.logs.shown
+			shown.Timestamps = panelview.Or(d.Timestamps, false)
+			v := podlogs.OpenSelected(ctx, w, a.b, context, d.Selector.Namespace, d.Selector.Labels, podlogs.Options{ID: id, Shown: &shown, Changed: w.InvalidateLayout, OnSave: a.saveLogs})
 			if panelview.Or(d.Previous, false) {
 				v.Model.SetPrevious(true)
 			}

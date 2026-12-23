@@ -4,6 +4,7 @@ package look
 
 import (
 	"math"
+	"strconv"
 
 	"github.com/go-gui-org/go-gui/gui"
 
@@ -154,6 +155,35 @@ func theme(name string, base gui.Theme, c *Colors) gui.Theme {
 	cfg.ColorAccentHover, cfg.ColorAccentPressed = c.FillHot, c.FillHot
 	cfg.ColorTextOnSelect, cfg.ColorTextOnAccent = White, White
 	return gui.ThemeMaker(cfg)
+}
+
+// UsualSize is the text size of the settings (fontSize, in pixels) with which text
+// is as large as the widgets say; the web app's text is drawn for it too.
+const UsualSize = 16
+
+// Theme is one of the two with text for a size of the settings.
+func Theme(dark bool, size int) gui.Theme {
+	t := ThemeLight
+	if dark {
+		t = ThemeDark
+	}
+	if size == UsualSize {
+		return t
+	}
+	body := t.TextStyleBody.Size
+	out, err := t.AdjustFontSize(body*float32(size)/UsualSize-body, 1, 100)
+	if err != nil {
+		panic(err) // no text has that size
+	}
+	// What is kept of a theme is kept under its name.
+	out.Name += "-" + strconv.Itoa(size)
+	out.Cfg.Name = out.Name
+	return out
+}
+
+// Size is a text size as large as the theme has text.
+func Size(px float32) float32 {
+	return px * gui.CurrentTheme().TextStyleBody.Size / ThemeDark.TextStyleBody.Size
 }
 
 // Current is Dark or Light, whichever goes with go-gui's theme.

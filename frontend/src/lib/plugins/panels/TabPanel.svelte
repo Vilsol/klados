@@ -17,7 +17,7 @@
   }: {entry: TemplateEntry; at: PanelAt; active: boolean; /** The page says already that the object is gone. */ deleted?: boolean; onheader: (header: {present: boolean; label?: string}) => void} = $props();
 
   // One whose tab may come and go is evaluated behind the others too.
-  const panel = usePanel(() => ({entry, at, shown: active || entry.depends || entry.ahead === true}));
+  const panel = usePanel(() => ({entry, at, shown: active || entry.depends || entry.ahead === true, visible: active}));
   const {store} = panel;
   const model = $derived(store.model);
   // Drawn when it is first looked at: a big one would hold up the page.

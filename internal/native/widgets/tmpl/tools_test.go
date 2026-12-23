@@ -17,7 +17,8 @@ const (
 // A log reads while its block is drawn, and no longer.
 func TestALogRests(t *testing.T) {
 	r := hostRig(t, "host-logs", 600)
-	log := r.opened[0]
+	log, both := r.opened[0], len(r.opened)
+	testza.AssertEqual(t, 2, both, "that of a pod, and that of the pods with some labels")
 	testza.AssertFalse(t, log.rests)
 	r.p.Rest()
 	testza.AssertTrue(t, log.rests)
@@ -26,12 +27,12 @@ func TestALogRests(t *testing.T) {
 	testza.AssertFalse(t, log.rests)
 	r.set(page(nothing))
 	r.frames(2)
-	testza.AssertNotNil(t, log.ctx.Err())
+	testza.AssertTrue(t, log.ctx.Err() != nil && r.opened[1].ctx.Err() != nil)
 	r.set(page(`{"t":"logs","k":"0",` + podBlock + `}`))
 	r.frames(2)
-	testza.AssertLen(t, r.opened, 2)
+	testza.AssertLen(t, r.opened, both+1)
 	r.p.Close()
-	testza.AssertNotNil(t, r.opened[1].ctx.Err())
+	testza.AssertNotNil(t, r.opened[both].ctx.Err())
 }
 
 // What was typed into an editor outlives its block and the right to save it.

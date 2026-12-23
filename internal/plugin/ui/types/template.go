@@ -4687,10 +4687,43 @@ func (j *TreeNode) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// A tree.
+// The fields of an OpenAPI schema with their types, those of a list or a map being
+// those of what it holds. Below expandDepth they are read when the user opens the
+// field above.
+type TreeSource struct {
+	// The schema, as in a CustomResourceDefinition.
+	Schema CelMap `json:"schema"`
+
+	// Only the fields with this in their name, or at the end of their path, in the
+	// fields around them.
+	Search *CelString `json:"search,omitempty"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *TreeSource) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["schema"]; raw != nil && !ok {
+		return fmt.Errorf("field schema in TreeSource: required")
+	}
+	type Plain TreeSource
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = TreeSource(plain)
+	return nil
+}
+
+// A tree, exactly one of roots, with node, or source.
 type TreeSpec struct {
 	// A node's children, item bound.
 	Children *CelList `json:"children,omitempty"`
+
+	// Shown with no rows.
+	Empty Empty `json:"empty,omitempty"`
 
 	// Levels open at first.
 	ExpandDepth int `json:"expandDepth,omitempty"`
@@ -4699,10 +4732,13 @@ type TreeSpec struct {
 	MaxNodes int `json:"maxNodes,omitempty"`
 
 	// How each node draws, item bound.
-	Node TreeNode `json:"node"`
+	Node *TreeNode `json:"node,omitempty"`
 
 	// The top-level nodes.
-	Roots CelList `json:"roots"`
+	Roots *CelList `json:"roots,omitempty"`
+
+	// What klados makes the nodes of.
+	Source *TreeSource `json:"source,omitempty"`
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
@@ -4711,16 +4747,13 @@ func (j *TreeSpec) UnmarshalJSON(value []byte) error {
 	if err := json.Unmarshal(value, &raw); err != nil {
 		return err
 	}
-	if _, ok := raw["node"]; raw != nil && !ok {
-		return fmt.Errorf("field node in TreeSpec: required")
-	}
-	if _, ok := raw["roots"]; raw != nil && !ok {
-		return fmt.Errorf("field roots in TreeSpec: required")
-	}
 	type Plain TreeSpec
 	var plain Plain
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
+	}
+	if v, ok := raw["empty"]; !ok || v == nil {
+		plain.Empty = "Nothing to show"
 	}
 	if v, ok := raw["expandDepth"]; !ok || v == nil {
 		plain.ExpandDepth = 1.0

@@ -6224,6 +6224,9 @@ type TreeNode struct {
 	// Children corresponds to the JSON schema field "children".
 	Children []TreeNode `json:"children,omitempty"`
 
+	// More about it, below.
+	Detail *string `json:"detail,omitempty"`
+
 	// Icon corresponds to the JSON schema field "icon".
 	Icon *string `json:"icon,omitempty"`
 
@@ -6232,6 +6235,10 @@ type TreeNode struct {
 
 	// Label corresponds to the JSON schema field "label".
 	Label string `json:"label"`
+
+	// How many children it has that are not here: the window asks for them by "open"
+	// under <block k>[<k>] in PanelHost.tabs.
+	More *int `json:"more,omitempty"`
 
 	// Ref corresponds to the JSON schema field "ref".
 	Ref *Ref `json:"ref,omitempty"`
@@ -6259,6 +6266,9 @@ func (j *TreeNode) UnmarshalJSON(value []byte) error {
 	var plain Plain
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
+	}
+	if plain.More != nil && 1 > *plain.More {
+		return fmt.Errorf("field %s: must be >= %v", "more", 1)
 	}
 	*j = TreeNode(plain)
 	return nil
@@ -7425,6 +7435,10 @@ type ValueSecret struct {
 
 	// OnClick corresponds to the JSON schema field "onClick".
 	OnClick *Action `json:"onClick,omitempty"`
+
+	// Another one for another state of the panel's own Secret: what was revealed of
+	// the state before is not shown for this one.
+	Rev *string `json:"rev,omitempty"`
 
 	// Sort corresponds to the JSON schema field "sort".
 	Sort Sort `json:"sort,omitempty"`

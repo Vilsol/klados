@@ -66,6 +66,9 @@ type operation struct {
 	Operation
 	// invocation began it, a click on subject.
 	invocation, subject string
+	// Of klados' own: cancel has it stop, and ended is for its result.
+	cancel func()
+	ended  func(ActionResult)
 }
 
 // Operations are those that run and the last that ended, the newest first. The
@@ -84,15 +87,17 @@ func (s *PluginService) Operations() []Operation {
 // plugin is told, and may undo what is half done. An error says that no such
 // operation is known; of one that ended it says nothing.
 func (s *PluginService) CancelOperation(id string) error {
-	known := false
+	known, cancel := false, func() { s.operations.engine.Cancel(id) }
 	s.changeOperation(id, func(op *operation) {
-		known = true
+		if known = true; op.cancel != nil {
+			cancel = op.cancel
+		}
 		op.Cancelling = op.Status == ActionRunning
 	})
 	if !known {
 		return errors.New("this operation is not known any more")
 	}
-	s.operations.engine.Cancel(id)
+	cancel()
 	return nil
 }
 
@@ -217,9 +222,21 @@ func (s *PluginService) invalidateFunctions(name string, functions []string) {
 
 // operationEnded tells what an operation came to, by what klados saw of it.
 func (s *PluginService) operationEnded(id string, req *ActionRequest, c *checkedAction, ans plugin.ActionAnswer, ended error) {
-	res := s.operationResult(c, ans, ended)
+	s.endOperation(id, req, c, s.operationResult(c, ans, ended))
+}
+
+func (s *PluginService) forgetOperation(id string) {
+	s.operations.mu.Lock()
+	defer s.operations.mu.Unlock()
+	s.operations.list = slices.DeleteFunc(s.operations.list, func(op *operation) bool { return op.ID == id })
+}
+
+func (s *PluginService) endOperation(id string, req *ActionRequest, c *checkedAction, res ActionResult) {
 	var op Operation
 	s.changeOperation(id, func(o *operation) {
+		if o.Status != ActionRunning {
+			return
+		}
 		o.Status, o.Refusal, o.Result, o.Ended = res.Status, res.Refusal, sentenceOf(orWords(res.Message, res.Success.Toast)), time.Now()
 		o.Waits, o.Cancelling = "", false
 		op = o.Operation
@@ -237,6 +254,9 @@ func (s *PluginService) operationEnded(id string, req *ActionRequest, c *checked
 			return true
 		})
 	})
+	if op.ID == "" {
+		return // it had ended
+	}
 	res.Operation = id
 	s.logAction(s.ctx, false, req, c, res, op.Started)
 }

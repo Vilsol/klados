@@ -1,0 +1,2 @@
+object: klados/crd-schema.json
+forms: {view: {rev: 1, values: {version: v1beta1, search: ""}}}

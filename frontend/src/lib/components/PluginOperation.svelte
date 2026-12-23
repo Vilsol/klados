@@ -1,5 +1,6 @@
 <script lang="ts">
   import {X} from "lucide-svelte";
+  import {APP} from "$lib/plugins/template-entry";
   import {operationsStore, type Operation} from "$lib/stores/operations.svelte";
 
   let {op, ondismiss}: {op: Operation; ondismiss?: () => void} = $props();
@@ -48,7 +49,7 @@
     {#if op.waits}
       <p class="text-warning break-words">Waiting: {op.waits}</p>
     {:else if op.message}
-      <p class="break-words"><span class="text-muted">The plugin says:</span> {op.message}</p>
+      <p class="break-words">{#if op.plugin !== APP}<span class="text-muted">The plugin says:</span>{/if} {op.message}</p>
     {/if}
   {:else}
     <p class="break-words">{op.result}</p>
