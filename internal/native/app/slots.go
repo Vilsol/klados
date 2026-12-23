@@ -111,7 +111,7 @@ func (a *App) drop(s *slots) {
 
 func (a *App) openSlot(place string, e plugins.Entry, of about) *slotPanel {
 	ctx, end := context.WithCancel(of.scope)
-	p := &slotPanel{e: e, id: place + ":" + strings.ReplaceAll(e.Plugin+"-"+e.ID, ":", "-"), end: end}
+	p := &slotPanel{e: e, id: place + ":" + strings.ReplaceAll(e.Plugin+"."+e.ID, ":", "-"), end: end}
 	at := a.sh.Place()
 	p.opened = opened{a: a, ctx: ctx, about: of.object, off: p.locked, req: realtime.PanelRequest{Plugin: e.Plugin, Slot: e.Slot.Slot, TemplateID: e.ID, Context: string(at.Context)}}
 	if o := of.object; o != (shell.ObjectID{}) {
