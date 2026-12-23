@@ -165,8 +165,9 @@ func hostile(size int) map[string]string {
 			}
 			return b.String()
 		}(),
-		"documents":  fill("---\na: b: c\n"),
-		"empty ones": fill("---\n"),
+		"a long name": "a: *" + fill("x") + "\nb: 1\n",
+		"documents":   fill("---\na: b: c\n"),
+		"empty ones":  fill("---\n"),
 		"laughs": "a: &a [x,x,x,x,x,x,x,x,x]\n" + func() (s string) {
 			for c := 'b'; c < 'k'; c++ {
 				s += fmt.Sprintf("%c: &%c [%s]\n", c, c, strings.TrimSuffix(strings.Repeat(fmt.Sprintf("*%c,", c-1), 9), ","))

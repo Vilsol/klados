@@ -259,6 +259,9 @@ var anchor = regexp.MustCompile(`(?:^|[\s\[{,])&([\w-]+)`)
 // unalias makes words of the aliases for an anchor, which are wrong if it does not
 // come before them.
 func (c *checker) unalias(name string, from, to int) (did bool) {
+	if len(name) > large {
+		return false
+	}
 	if c.anchors == nil {
 		c.anchors = map[string]int{}
 		for _, m := range anchor.FindAllSubmatchIndex(c.text, -1) {

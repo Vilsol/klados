@@ -263,7 +263,7 @@ func (d *Draft) read(items []*Item, err error) {
 	}
 	if err != nil {
 		d.Back()
-		d.Trouble = "This cannot be read: " + err.Error()
+		d.Trouble = "This cannot be read: " + editor.Brief(err.Error())
 		return
 	}
 	d.Items = items

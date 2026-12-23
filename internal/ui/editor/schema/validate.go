@@ -83,7 +83,7 @@ func (v *validator) add(n *yaml.Node, sev editor.Severity, msg string) {
 		return
 	}
 	a, b := v.span(n)
-	v.out = append(v.out, editor.Diagnostic{From: a, To: b, Severity: sev, Message: msg})
+	v.out = append(v.out, editor.Diagnostic{From: a, To: b, Severity: sev, Message: editor.Brief(msg)})
 }
 
 // kindOf is a node's JSON type.

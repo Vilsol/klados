@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-gui-org/go-gui/gui"
 
+	core "github.com/Vilsol/klados/internal/ui/editor"
 	"github.com/Vilsol/klados/internal/ui/yamledit"
 )
 
@@ -158,7 +159,7 @@ func (e *Editor) Format(w *gui.Window) {
 			switch {
 			case !e.editable || e.S.Doc.TextVersion() != version:
 			case err != nil:
-				e.opt.Say("Not formatted: " + err.Error())
+				e.opt.Say("Not formatted: " + core.Brief(err.Error()))
 			default:
 				e.change(w, func() bool { e.S.Reformat(now); return true })
 			}
