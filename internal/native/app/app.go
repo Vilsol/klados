@@ -120,6 +120,7 @@ type App struct {
 	question *question
 	// waiting is one to ask once change is over.
 	waiting *question
+	prefs   settingsPage
 	// clusters is the list of them.
 	clusters struct {
 		filter string

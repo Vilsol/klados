@@ -341,7 +341,7 @@ func (a *App) tabBar(w *gui.Window, p *page, on string, c *look.Colors, width fl
 			says := "Open in the bottom panel"
 			to = []gui.View{look.Tip(w, id, says+", where it stays while you go elsewhere (Alt+J)", look.Button{ID: id, Icon: gui.IconArrowDown, Says: says, Bare: true, Do: a.toBottom}.View(c))}
 		}
-		items = append(items, gui.Row(gui.ContainerCfg{Sizing: gui.FixedFixed, Width: room, Height: high, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Content: to}))
+		items = append(items, gui.Row(gui.ContainerCfg{Sizing: gui.FixedFixed, Width: room, Height: look.Room(high), Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Content: to}))
 	}
 	return []gui.View{gui.Wrap(gui.ContainerCfg{
 		ID: "object:tabs", Sizing: gui.FixedFit, Width: width, Padding: gui.NewPadding(0, 8, 0, 4), Spacing: gui.SpacingPx(2), SizeBorder: gui.NoBorder,
@@ -446,7 +446,7 @@ func (a *App) pane(w *gui.Window, c *look.Colors, p *page, on string, content gu
 	}
 	line := func(height float32, content []gui.View) gui.View {
 		return gui.Row(gui.ContainerCfg{
-			Sizing: gui.FillFixed, Height: height, Padding: gui.NewPadding(0, 8, 0, 12), Spacing: gui.SpacingPx(6), SizeBorder: gui.NoBorder,
+			Sizing: gui.FillFixed, Height: look.Room(height), Padding: gui.NewPadding(0, 8, 0, 12), Spacing: gui.SpacingPx(6), SizeBorder: gui.NoBorder,
 			VAlign: gui.VAlignMiddle, Clip: true, Content: content,
 		})
 	}

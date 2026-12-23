@@ -189,7 +189,11 @@ func (a *App) escape(w *gui.Window) bool {
 	case a.sh.Object() != nil:
 		a.sh.CloseObject()
 	case a.clearRange():
-	case a.sh.Place().Context == "" && a.clusters.filter != "":
+	case a.onSettings() && a.prefs.Query != "":
+		a.prefs.Query = ""
+	case a.onSettings():
+		a.sh.ClosePage()
+	case a.onClusters() && a.clusters.filter != "":
 		a.clusters.filter = ""
 	default:
 		return false
@@ -203,17 +207,20 @@ func (a *App) inText(w *gui.Window) bool {
 		return true
 	}
 	switch id := w.FocusID(); id {
-	case sideFilter, clusterBox, inputID, listID + ":filter", yamlID + ":text:find", yamlID + ":text:line", driftID + ":text:find", driftID + ":text:line":
+	case setSearch, sideFilter, clusterBox, inputID, listID + ":filter", yamlID + ":text:find", yamlID + ":text:line", driftID + ":text:find", driftID + ":text:line":
 		return true
 	}
-	return false
+	return strings.HasPrefix(w.FocusID(), setID+"field-")
 }
 
 func (a *App) focusFilter(w *gui.Window) {
 	switch {
 	case w.FocusID() == sideID:
 		w.SetFocus(sideFilter)
-	case a.sh.Place().Context == "":
+	case a.onSettings():
+		a.bottom.Whole = false
+		w.SetFocus(setSearch)
+	case a.onClusters():
 		a.bottom.Whole = false
 		w.SetFocus(clusterBox)
 	case a.listShown():
@@ -261,7 +268,15 @@ func (a *App) homeID() string {
 		return inputID
 	case a.bottom.Whole:
 		return a.belowFocus()
-	case p.Context == "":
+	case a.onSettings():
+		if a.prefs.key != "" {
+			return setID + "key-" + a.prefs.key // it waits for them
+		}
+		if a.prefs.narrow(a.w) || a.prefs.Query != "" {
+			return setSearch
+		}
+		return setNav
+	case a.onClusters():
 		return clusterID
 	case a.termComes():
 		return a.term.view.FocusID()
@@ -327,7 +342,11 @@ func (a *App) keepFocus(w *gui.Window) {
 func (a *App) nextPane(w *gui.Window, by int) {
 	var panes []string
 	whole := a.bottom.Whole
-	if a.sh.Place().Context == "" {
+	if a.onSettings() {
+		if !whole {
+			panes = []string{a.homeID()}
+		}
+	} else if a.onClusters() {
 		if !whole {
 			panes = []string{clusterBox, clusterID}
 		}

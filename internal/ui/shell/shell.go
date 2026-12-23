@@ -44,7 +44,16 @@ type Place struct {
 	// is none.
 	Object ObjectID
 	Full   bool
+	// Page is a page in place of all that, "" for none. The cluster and its list
+	// stay as they are meanwhile.
+	Page string
 }
+
+// The pages.
+const (
+	Settings = "settings"
+	Forwards = "forwards"
+)
 
 // Options of a Shell.
 type Options struct {
@@ -169,7 +178,13 @@ func (s *Shell) Go(p Place) {
 // one on screen now.
 func (s *Shell) complete(p Place) Place {
 	if p.Context == "" {
-		return Place{}
+		if p.Page == Forwards {
+			p.Page = ""
+		}
+		return Place{Page: p.Page}
+	}
+	if p.Page != "" {
+		p.Object, p.Full = ObjectID{}, false
 	}
 	if p.GVR == "" {
 		p.GVR = cmp.Or(s.left[p.Context].GVR, s.Place().GVR, firstKind)
@@ -268,12 +283,28 @@ func (s *Shell) OpenObject(o ObjectID) {
 		return
 	}
 	was := p.Object
-	p.Object = o
+	p.Object, p.Page = o, ""
 	if was != (ObjectID{}) && was.GVR == p.GVR && o.GVR == p.GVR && !p.Full {
 		s.replace(p)
 		return
 	}
 	s.Go(p)
+}
+
+// OpenPage shows one of the pages.
+func (s *Shell) OpenPage(page string) {
+	p := s.Place()
+	s.Go(Place{Context: p.Context, GVR: p.GVR, Page: page})
+}
+
+// ClosePage goes back to where the user was before it.
+func (s *Shell) ClosePage() {
+	p := s.Place()
+	if s.at > 0 && s.places[s.at-1].Page == "" {
+		s.Back()
+	} else if p.Page != "" {
+		s.Go(Place{Context: p.Context, GVR: p.GVR})
+	}
 }
 
 // CloseObject goes back to the list.
@@ -304,7 +335,7 @@ func (s *Shell) arrive() {
 // Keep keeps how the context on screen is now, for the next run.
 func (s *Shell) Keep() {
 	p := s.Place()
-	if p.Context == "" || s.returning != nil {
+	if p.Context == "" || p.Page != "" || s.returning != nil {
 		return
 	}
 	now := backend.Left{GVR: p.GVR, Full: p.Full, Object: realtime.ObjectRef{GVR: p.Object.GVR, Namespace: p.Object.Namespace, Name: p.Object.Name}}

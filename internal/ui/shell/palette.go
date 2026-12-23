@@ -202,7 +202,7 @@ func (s *Shell) placeCommands(snap *state.Snapshot) (out []Command) {
 		kc, ok := snap.Context(p.Context)
 		full := p
 		p.Full = false
-		if !ok || seen[p] || seen[full] {
+		if !ok || p.Page != "" || seen[p] || seen[full] {
 			continue
 		}
 		seen[p] = true

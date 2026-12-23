@@ -142,6 +142,9 @@ func (m *Model) line(s Setting) Line {
 	v := m.store.Setting(m.Of, s.Path)
 	now, file := set(v.Now), set(v.File)
 	l := Line{Setting: s, On: -1, From: "Klados’ own"}
+	if s.Default == "" || s.Pick {
+		l.From = "Not set"
+	}
 	if m.Of != "" {
 		all := set(m.store.Setting("", s.Path).Now)
 		if s.For == Both || s.Path == "readOnly" {
@@ -201,9 +204,7 @@ func (m *Model) Type(s Setting, text string) {
 	m.typed[s.ID()] = text
 	v, err := any(nil), error(nil)
 	if strings.TrimSpace(text) != "" || s.Pick {
-		if v, err = s.parse(text); err == nil && text != "" && m.Of == "" && reflect.DeepEqual(plain(v), plain(s.Default)) && set(m.store.Setting("", s.Path).File) == nil {
-			v = nil
-		}
+		v, err = s.parse(text)
 	}
 	if err == nil {
 		err = m.save(s, v)
@@ -252,6 +253,9 @@ func (m *Model) Reset(s Setting) {
 }
 
 func (m *Model) save(s Setting, v any) error {
+	if m.Of == "" && set(m.store.Setting("", s.Path).File) == nil && reflect.DeepEqual(plain(v), plain(s.Default)) {
+		v = nil // what holds anyway is no change
+	}
 	err := m.store.SaveSetting(m.Of, s.Path, v)
 	if err == nil {
 		m.changed()

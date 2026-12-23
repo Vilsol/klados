@@ -13,6 +13,8 @@ import (
 
 const clusterRow = 48
 
+func (a *App) onClusters() bool { return a.sh.Place() == shell.Place{} }
+
 // clusterPage lists the contexts of the kubeconfigs.
 func (a *App) clusterPage(w *gui.Window, c *look.Colors) gui.View {
 	snap := a.sh.Snapshot()

@@ -30,6 +30,7 @@ func (a *App) header(w *gui.Window, c *look.Colors) gui.View {
 		right = append(right, look.Button{ID: "header:find", Icon: gui.IconSearch, Label: label, Says: "Find a kind, an object, a cluster or a command", Do: a.togglePalette}.View(c))
 		names -= look.Width(w, label) + 50
 	}
+	right, names = append(right, icon("settings", gui.IconGear, "Settings", true, func() { a.openSettings("", a.prefs.page) })), names-34
 
 	snap := a.sh.Snapshot()
 	trouble := gui.View(nil)

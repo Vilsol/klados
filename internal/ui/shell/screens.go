@@ -134,6 +134,19 @@ func (s *Shell) SettingsChanged() {
 	}
 }
 
+// Reopen has the open list of a kind begin anew, with what is set for it now.
+func (s *Shell) Reopen(gvr string) {
+	for i, l := range s.lists {
+		if l.GVR == gvr {
+			l.cancel()
+			s.lists = slices.Delete(slices.Clone(s.lists), i, i+1)
+			break
+		}
+	}
+	s.show()
+	s.opt.Changed()
+}
+
 // Compact says whether the rows of the lists are the lower ones.
 func (s *Shell) Compact() bool {
 	l := s.List()

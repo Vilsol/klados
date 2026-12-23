@@ -36,8 +36,10 @@ package boot
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
+	"slices"
 
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/server"
@@ -85,6 +87,7 @@ func Start(ctx context.Context, opt Options) (*Services, error) {
 	if err != nil {
 		return nil, fmt.Errorf("loading session: %w", err)
 	}
+	beginWith(cfg, sess)
 	ctx, cancel := context.WithCancel(ctx)
 	hub := server.NewHub(ctx)
 	deps, err := server.Bootstrap(ctx, hub, cfg, sess, server.Capabilities{
@@ -107,6 +110,26 @@ func Start(ctx context.Context, opt Options) (*Services, error) {
 		return nil, fmt.Errorf("reading the settings: %w", err)
 	}
 	return &Services{Deps: deps, Hub: hub, Settings: cfg, Layers: layers, Session: sess, AllowsWrites: opt.AllowWrites, cancel: cancel}, nil
+}
+
+// beginWith has the client begin as the settings say, if that is not where the last
+// run ended.
+func beginWith(cfg *config.Config, sess *session.Session) {
+	sess.Update(func(s *session.Session) {
+		set := func(path, value string) string {
+			_ = json.Unmarshal(s.Settings[""][path], &value)
+			return value
+		}
+		switch set("startupBehavior", cfg.StartupBehavior) {
+		case "chooser":
+			s.LastActiveContext = ""
+		case "specific":
+			s.LastActiveContext = set("startupCluster", cfg.StartupCluster)
+			if !slices.Contains(s.ConnectedClusters, s.LastActiveContext) {
+				s.ConnectedClusters = append(s.ConnectedClusters, s.LastActiveContext)
+			}
+		}
+	})
 }
 
 // Close stops the services in reverse start order, which disconnects every

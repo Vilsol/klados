@@ -15,7 +15,7 @@ func (a *App) beside() bool { return !a.sh.Place().Full && a.room >= narrowConte
 
 // listShown says whether there are rows to give the keyboard to.
 func (a *App) listShown() bool {
-	if a.list == nil || (a.page != nil && !a.beside()) {
+	if a.list == nil || a.sh.Place().Page != "" || (a.page != nil && !a.beside()) {
 		return false
 	}
 	_, instead := a.sh.Page()

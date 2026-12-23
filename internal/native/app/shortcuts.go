@@ -11,6 +11,7 @@ import (
 	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/ui/bottom"
 	"github.com/Vilsol/klados/internal/ui/keys"
+	"github.com/Vilsol/klados/internal/ui/prefs"
 	"github.com/Vilsol/klados/internal/ui/shell"
 )
 
@@ -44,7 +45,7 @@ const (
 )
 
 func (a *App) commandList() []command {
-	inCluster := func() bool { return a.sh.Place().Context != "" }
+	inCluster := func() bool { return a.sh.Place().Context != "" && !a.onSettings() }
 	return []command{
 		{id: "command-palette", group: general, title: "Find a kind, an object, a cluster or a command", keys: "Ctrl+K", anywhere: true, unlisted: true, do: a.togglePalette},
 		{id: "shortcut-help", group: general, title: "Show the keys", keys: "?", do: a.openHelp},
@@ -53,6 +54,9 @@ func (a *App) commandList() []command {
 		{id: "confirm-dialog", group: general, title: "Submit the form, or go to its next step", keys: "Ctrl+Enter", inDialog: true, when: func() bool { return a.form() != nil }, do: func(w *gui.Window) { a.form()(w) }},
 		{id: "next-part", group: general, title: "Go to the next part of the window", keys: "F6", do: func(w *gui.Window) { a.nextPane(w, 1) }},
 		{id: "previous-part", group: general, title: "Go to the part of the window before", keys: "Shift+F6", do: func(w *gui.Window) { a.nextPane(w, -1) }},
+		{id: "settings", group: general, title: "Settings", keys: "Ctrl+,", do: func(*gui.Window) { a.openSettings("", a.prefs.page) }},
+		{id: "cluster-settings", group: general, title: "Settings of this cluster", when: func() bool { return a.sh.Place().Context != "" }, do: func(*gui.Window) { a.openSettings(a.sh.Place().Context, prefs.Cluster) }},
+		{id: "change-keys", group: general, title: "Change the keys", do: func(*gui.Window) { a.openSettings("", prefs.Keys) }},
 		{id: "quit", group: general, title: "Quit", keys: "Ctrl+Q", anywhere: true, do: a.quit},
 		{id: "text-larger", group: general, title: "Make the text larger", keys: "Ctrl++ or Ctrl+=", anywhere: true, when: func() bool { return a.textSize() < maxText }, do: func(w *gui.Window) { a.setTextSize(w, a.textSize()+1) }},
 		{id: "text-smaller", group: general, title: "Make the text smaller", keys: "Ctrl+-", anywhere: true, when: func() bool { return a.textSize() > minText }, do: func(w *gui.Window) { a.setTextSize(w, a.textSize()-1) }},
@@ -253,9 +257,30 @@ func keyCode(c keys.Chord) gui.Shortcut {
 	return gui.Shortcut{Key: code, Modifiers: mods}
 }
 
+// chordOf is a chord that was pressed, not ok for one that is not over yet, or that
+// types something: the character comes after it.
+func chordOf(e *gui.Event) (c keys.Chord, ok bool) {
+	c = keys.Chord{Ctrl: e.Modifiers&gui.ModCtrl != 0, Alt: e.Modifiers&gui.ModAlt != 0, Shift: e.Modifiers&gui.ModShift != 0, Super: e.Modifiers&gui.ModSuper != 0}
+	if e.Type == gui.EventChar {
+		c.Shift, c.Key = false, strings.ToLower(string(rune(e.CharCode)))
+		return c, e.CharCode > ' ' && e.CharCode < 0x7f && !c.Ctrl && !c.Alt && !c.Super
+	}
+	for key, code := range codes {
+		if code == e.KeyCode {
+			c.Key = key
+			return c, true
+		}
+	}
+	if e.KeyCode == gui.KeyEscape {
+		return keys.Chord{Key: "Escape"}, true
+	}
+	c.Key = strings.ToLower(string(rune(e.KeyCode)))
+	return c, e.KeyCode > ' ' && e.KeyCode < 0x7f && (c.Ctrl || c.Alt || c.Super)
+}
+
 // can says whether c runs from chord now.
 func (a *App) can(w *gui.Window, c command, chord keys.Chord) bool {
-	return !a.shellHasKeys(w) && (c.inText || !chord.Types() || !a.inText(w)) &&
+	return !a.shellHasKeys(w) && !a.takesKey(w) && (c.inText || !chord.Types() || !a.inText(w)) &&
 		(c.anywhere || a.overlay.kind == noOverlay) && (c.inDialog || !a.modal()) && (c.when == nil || c.when())
 }
 
@@ -269,7 +294,7 @@ func (a *App) commands(w *gui.Window) {
 				continue
 			}
 			err := w.RegisterCommand(gui.Command{
-				ID: "app:" + s.id + ":" + chord.String(), Label: s.title, Shortcut: keyCode(chord), Global: true,
+				ID: commandID(s, chord), Label: s.title, Shortcut: keyCode(chord), Global: true,
 				CanExecute: func(w *gui.Window) bool { return a.can(w, s.command, chord) },
 				Execute: func(_ *gui.Event, w *gui.Window) {
 					s.do(w)
@@ -282,6 +307,8 @@ func (a *App) commands(w *gui.Window) {
 		}
 	}
 }
+
+func commandID(s shortcut, c keys.Chord) string { return "app:" + s.id + ":" + c.String() }
 
 func (s shortcut) isLate(c keys.Chord) bool {
 	for _, l := range s.late {
@@ -389,7 +416,10 @@ func (a *App) help(w *gui.Window, c *look.Colors) gui.View {
 	return overBox("over:keys", "Keys", width, c,
 		gui.Column(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.NewPadding(4, 10, 4, 10), Spacing: gui.SpacingPx(2), SizeBorder: gui.NoBorder, Content: []gui.View{
 			look.Strong("Keys", c.Fg, 15),
-			wrapped("Yours are those of the desktop app: change them there, under Settings, Keybindings. They hold here from the next start.", c.Muted, 11),
+			look.Button{ID: "over:change-keys", Label: "Change the keys…", Do: func(w *gui.Window) {
+				a.closeOverlay(w)
+				a.openSettings("", prefs.Keys)
+			}}.View(c),
 		}}),
 		gui.Column(gui.ContainerCfg{
 			ID: helpID, Sizing: gui.FillFit, MaxHeight: float32(height) - 200, Scrollable: true, Focusable: true, Padding: gui.PaddingNone, Spacing: gui.NoSpacing,

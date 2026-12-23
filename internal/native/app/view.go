@@ -148,9 +148,13 @@ func counted(n int, what string) string {
 }
 
 func (a *App) body(w *gui.Window, c *look.Colors) gui.View {
-	if a.sh.Place().Context == "" {
+	if a.onSettings() || a.onClusters() {
 		width, _ := w.WindowSize()
-		return a.overBottom(w, c, float32(width), a.clusterPage)
+		page := a.clusterPage
+		if a.onSettings() {
+			page = a.settingsView
+		}
+		return a.overBottom(w, c, float32(width), page)
 	}
 	var parts []gui.View
 	if a.sideShown(w) {
@@ -184,6 +188,9 @@ func row(parts ...gui.View) gui.View { return box(gui.FillFill, look.Current().B
 
 // sideShown says whether the sidebar has a place in the window.
 func (a *App) sideShown(w *gui.Window) bool {
+	if a.onSettings() {
+		return false
+	}
 	if width, _ := w.WindowSize(); width < narrowWindow {
 		return a.overThere
 	}

@@ -708,7 +708,7 @@ func (g *grid) title(i int, sort panelview.TableSort) gui.View {
 			}
 		}
 		text := in.In(in.Width - 14)
-		cfg.Content = []gui.View{Press{ID: g.id + ":h-" + g.r.Columns[g.index[i]], Role: gui.AccessRoleButton, Says: panelview.Clean(name), Tells: tells, Height: 24, Sizing: gui.FitFixed, Do: func(w *gui.Window) {
+		cfg.Content = []gui.View{Press{ID: g.id + ":h-" + g.r.Columns[g.index[i]], Role: gui.AccessRoleButton, Says: panelview.Clean(name), Tells: tells, Height: look.Room(24), Sizing: gui.FitFixed, Do: func(w *gui.Window) {
 			g.r.SetSort(g.at.Memory(), g.k, column.Id)
 			w.InvalidateLayout()
 		}}.View(in, text.Silent(name, ink, false), sign)}
