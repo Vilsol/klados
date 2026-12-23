@@ -1836,7 +1836,9 @@ from a time).
   Sortable headers are buttons with `aria-sort`.
 - **Web:** the realtime `ViewTable` for view and paged sources; a small
   `Table` for rows.
-- **go-gui:** the spike's `VirtualList` table, or `Table`.
+- **go-gui:** the list of the native client for a view (NATIVE_PORT_PLAN.md
+  7.7.1), whose arrows move by row; a table on `gui.VirtualList` for rows, whose arrows
+  move by cell.
 
 #### 4.6.2 `list`
 

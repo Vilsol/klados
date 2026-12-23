@@ -73,20 +73,28 @@ blocks:
 `
 )
 
+// openTabler is the client with that plugin.
+func openTabler(t testing.TB, m *uitest.Machine, tab string, width, height int) *rig {
+	t.Helper()
+	m.Plugins = true
+	dir := filepath.Join(xdg.DataHome, "klados", "plugins", "tabler")
+	testza.AssertNoError(t, os.MkdirAll(filepath.Join(dir, "ui"), 0o750))
+	testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(tabler), 0o600))
+	testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, "ui", "tab.yaml"), []byte(tab), 0o600))
+	r := open(t, m, width, height)
+	r.tabsOf = func(d *resource.Descriptor) []detail.Tab {
+		return slices.Insert(detail.Tabs(d), 1, detail.Tab{ID: "pods", Label: "Neighbours", Plugin: "tabler"})
+	}
+	return r
+}
+
 // near is a user at the page of the first pod, with a plugin's tab that lists the
 // pods of its namespace: 40 of 120.
 func near(t *testing.T, writes bool, width, height int) (*user, *uitest.Cluster) {
 	t.Helper()
 	m := uitest.New(t, map[string]synthetic.Config{"prod": uitest.Pods(120)})
-	m.AllowWrites, m.Plugins = writes, true
-	dir := filepath.Join(xdg.DataHome, "klados", "plugins", "tabler")
-	testza.AssertNoError(t, os.MkdirAll(filepath.Join(dir, "ui"), 0o750))
-	testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(tabler), 0o600))
-	testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, "ui", "tab.yaml"), []byte(tablerTab), 0o600))
-	r := open(t, m, width, height)
-	r.tabsOf = func(d *resource.Descriptor) []detail.Tab {
-		return slices.Insert(detail.Tabs(d), 1, detail.Tab{ID: "pods", Label: "Neighbours", Plugin: "tabler"})
-	}
+	m.AllowWrites = writes
+	r := openTabler(t, m, tablerTab, width, height)
 	if os.Getenv("NATIVE_SCREENSHOTS") != "" {
 		_, err := soft.NewRenderer(r.w, 1) // before anything is measured
 		testza.AssertNoError(t, err)
@@ -244,7 +252,7 @@ func TestTheRowsOfATableDoWhatTheirObjectCan(t *testing.T) {
 		u.press("Enter", "Home", "Down", "Down", "Shift+F10")
 		u.sees("menuitem", "Go to on node-0000000")
 		u.sees("menuitem", "Copy Name")
-		u.misses("menuitem", "Copy name") // the column says it
+		u.misses("menuitem", "Copy name")                              // the column says it
 		testza.AssertNoError(t, prod.API.Delete(synthetic.GVRPods, 3)) // the row moves up
 		u.misses("item", neighbour(1))
 		u.click("menuitem", "Mark")
@@ -309,7 +317,9 @@ func TestScreensOfViewTables(t *testing.T) {
 			r, name := u.client, fmt.Sprintf("viewtable-%s-%d-", theme, width)
 			r.w.SetTheme(th)
 			for i, phase := range []corev1.PodPhase{corev1.PodPending, corev1.PodFailed, corev1.PodSucceeded} {
-				prod.SetPod(t, 3*i+3, func(p *corev1.Pod) { p.Status.Phase, p.Labels["mark"] = phase, "a mark that is much longer than its column" })
+				prod.SetPod(t, 3*i+3, func(p *corev1.Pod) {
+					p.Status.Phase, p.Labels["mark"] = phase, "a mark that is much longer than its column"
+				})
 			}
 			u.click("textbox", "Search Near")
 			u.press("Enter", "Down", "Down", "Space", "Down", "Space", "Down")
