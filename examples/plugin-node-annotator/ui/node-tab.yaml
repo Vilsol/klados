@@ -23,6 +23,21 @@ blocks:
                 value:
                   time: "metadata.?annotations['klados.io/checked-at'].orValue('')"
                   empty: never
+  - section:
+      title: Usage
+      blocks:
+        - chart:
+            kind: area
+            series:
+              - {label: CPU, usage: cpu}
+              # Needs permissions.metrics. The name cannot change the query, whatever is in it.
+              - {label: Requested, query: 'sum(kube_pod_container_resource_requests{resource="cpu",node="${metadata.name}"})', unit: cpu}
+            markers:
+              - {value: "quantity(status.allocatable.cpu)", label: allocatable, tone: warn}
+        - chart:
+            height: s
+            series:
+              - {label: Memory, usage: memory}
   - tabs:
       - id: taints
         label: Taints
@@ -36,6 +51,20 @@ blocks:
                 - label: Effect
                   value: {badge: row.effect, tone: "row.effect == 'NoExecute' ? 'error' : 'warn'"}
               empty: This node has no taints
+      - id: images
+        label: Images
+        badge: {number: "size(status.?images.orValue([]))"}
+        blocks:
+          - table:
+              title: "Images (${total})"
+              rows: "status.?images.orValue([])"
+              paged: true
+              rowKey: "row.names[0]"
+              columns:
+                - {label: Name, value: {text: "row.names[?size(row.names) - 1].orValue('')", mono: true}}
+                - {label: Size, value: {quantity: row.sizeBytes, unit: bytes}}
+              defaultSort: {column: size, desc: true}
+              empty: The node tells of no images
       - id: nodes
         label: All Nodes
         blocks:

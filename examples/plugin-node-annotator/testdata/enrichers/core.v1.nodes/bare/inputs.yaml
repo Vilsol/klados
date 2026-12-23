@@ -1,0 +1,2 @@
+object: ../../../worker-c.yaml
+patch: {spec: null, status: null}

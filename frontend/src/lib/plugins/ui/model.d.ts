@@ -123,6 +123,7 @@ export interface PanelModel {
   actions?: Action[];
   entry?: SidebarEntry;
   dialog?: Dialog;
+  draft?: Draft;
 }
 /**
  * The target cluster is in read-only mode: mutating actions are disabled and forms that mutate show a callout and disable their inputs.
@@ -174,6 +175,10 @@ export interface RichBlock {
   inlines?: RichInline[];
   ordered?: boolean;
   /**
+   * ordered: the first number, if it is not 1.
+   */
+  start?: number;
+  /**
    * list: each item's blocks.
    */
   items?: RichBlock[][];
@@ -190,15 +195,19 @@ export interface RichBlock {
   rows?: RichInline[][][];
 }
 /**
- * Inline text, code, a link (safe false draws plain text) or a line break.
+ * Inline text, code, a link (safe false draws plain text), an image of the plugin's assets (text says what it shows) or a line break.
  */
 export interface RichInline {
-  kind: "text" | "code" | "link" | "break";
+  kind: "text" | "code" | "link" | "image" | "break";
   text?: string;
   em?: boolean;
   strong?: boolean;
   href?: string;
   safe?: boolean;
+  /**
+   * /plugins/<name>/assets/…
+   */
+  src?: string;
   /**
    * link: its content.
    */
@@ -737,9 +746,13 @@ export interface ValueSecret {
   name?: string;
   namespace?: string;
   decode?: "text" | "hex" | "auto";
+  /**
+   * Another one for another state of the panel's own Secret: what was revealed of the state before is not shown for this one.
+   */
+  rev?: string;
 }
 /**
- * A trend: the renderer's own usage sparkline for ref, or points.
+ * A trend: points, of the usage of the object with usage.
  */
 export interface ValueSparkline {
   t: "sparkline";
@@ -753,7 +766,6 @@ export interface ValueSparkline {
   onClick?: Action;
   sort?: Sort;
   usage?: "cpu" | "memory";
-  ref?: Ref;
   points?: number[];
   unit?: "cpu" | "bytes" | "count" | "auto";
 }
@@ -968,7 +980,7 @@ export interface BlockRepeat {
   empty?: Empty;
 }
 /**
- * A table. source rows: rows are here, cells carry sort keys. paged: a window of rows held on the host (SetPanelWindow). view: the renderer opens view.query with OpenView and draws each column as its cell says.
+ * A table. source rows: rows are here, cells carry sort keys. paged: a window of rows held on the host, which sorts and searches them (PanelHost.tables). view: the renderer opens view.query with OpenView and draws each column as its cell says.
  */
 export interface BlockTable {
   t: "table";
@@ -990,11 +1002,12 @@ export interface BlockTable {
    */
   next?: number;
   /**
-   * paged: which rows these are.
+   * paged: which rows these are, of how many that the search leaves.
    */
   window?: {
     offset: number;
     count: number;
+    found: number;
   };
   /**
    * view: what to open.
@@ -1035,7 +1048,7 @@ export interface TableColumn {
   width?: "xs" | "s" | "m" | "l" | "xl" | "auto";
   hidden?: boolean;
   /**
-   * view: whether sort is set.
+   * view and paged: whether the rows can be sorted by it.
    */
   sortable?: boolean;
   /**
@@ -1744,7 +1757,15 @@ export interface TreeNode {
   icon?: string;
   ref?: Ref;
   tone?: Tone;
+  /**
+   * More about it, below.
+   */
+  detail?: string;
   children?: TreeNode[];
+  /**
+   * How many children it has that are not here: the window asks for them by "open" under <block k>[<k>] in PanelHost.tabs.
+   */
+  more?: number;
 }
 /**
  * Conditions with their tones; drawn as a table.
@@ -1848,7 +1869,7 @@ export interface BlockLogs {
   tail?: number;
 }
 /**
- * A chart; series carry points or ask for the object's usage.
+ * A chart. Its series carry their points; one without any that is pending is still asked for.
  */
 export interface BlockChart {
   t: "chart";
@@ -1857,14 +1878,19 @@ export interface BlockChart {
   error?: ErrorText;
   kind?: "line" | "area" | "stackedArea" | "bar";
   unit?: "cpu" | "bytes" | "count" | "auto" | "ratio";
+  /**
+   * The time the series cover.
+   */
   range?: "15m" | "1h" | "6h" | "24h" | "7d";
+  /**
+   * The user can choose another range: the window tells the host with its tabs, under this key. Charts with the same key share the choice, the zoom and the cursor.
+   */
+  rangeKey?: string;
   min?: "zero" | "auto";
   height?: "s" | "m" | "l";
   series?: {
     label: string;
     unit?: string;
-    usage?: "cpu" | "memory";
-    ref?: Ref;
     points?: {
       t: string;
       v: number;
@@ -2099,4 +2125,14 @@ export interface Dialog {
   cancelLabel?: string;
   readOnly?: ReadOnly;
   inputRev?: number;
+}
+/**
+ * createForm: the object that the inputs come to, for the create dialog. rev is the inputRev of the values it was made of; masked: values typed as sensitive stand as dots in it, so it can be read and not edited; error: why there is none.
+ */
+export interface Draft {
+  gvr: string;
+  rev: number;
+  yaml?: string;
+  masked?: boolean;
+  error?: ErrorText;
 }

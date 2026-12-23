@@ -71,9 +71,11 @@ type Handlers struct {
 	// OpenRows says which rows of a table are open, by their k, when one lacks
 	// its blocks or was closed: the host evaluates only those of open rows.
 	OpenRows func(k string, rows []string)
-	// Reveal reads a value of a Secret, in base64, and gives it to done on the
-	// UI goroutine.
-	Reveal func(secret *model.ValueSecret, done func(b64 string, err error))
+	// Page asks for another page of a paged table.
+	Page func(k string, page panelview.Page)
+	// Reveal reads a value of a Secret, in base64, to show it or only to copy it,
+	// and gives it to done on the UI goroutine.
+	Reveal func(secret *model.ValueSecret, copy bool, done func(b64 string, err error))
 	// Text reads the whole of a long text of the state on screen, by the k of its
 	// block, and gives it to done on the UI goroutine.
 	Text func(k string, done func(text string, err error))
@@ -95,7 +97,9 @@ type Options struct {
 	Tell func(*gui.Window, panelview.Toast)
 	// Input gives klados what is typed into a form (backend.Panel.SetInput);
 	// without one the form has only the checks that a window can do.
-	Input   func(realtime.PanelInput)
+	Input func(realtime.PanelInput)
+	// Bare: whoever is around the panel has the button of its form (Ready).
+	Bare    bool
 	Sources Sources
 	// Frame is the window of a dialog that the panel is in, nil for none.
 	Frame *Frame
@@ -137,12 +141,12 @@ type Panel struct {
 	shown   map[string]uint64  // the frame in which a Tool was drawn last, by its FocusID
 	views   map[string]*viewed // tables over views, by block
 	charts  map[string]*charted
-	usages  map[int]*used     // what the charts of a range show of the object
-	longs   map[string]*long  // texts that were read, by block
-	wishes  map[string]*wish  // more of a list, by its k
-	spots   map[string]*spot  // of parts whose place matters
-	focus   string            // what had the keyboard when it was looked at last
-	asked   map[string]string // the tab that was asked for, by block
+	spans   map[string]*shared // by BlockChart.RangeKey
+	longs   map[string]*long   // texts that were read, by block
+	wishes  map[string]*wish   // more of a list, by its k
+	spots   map[string]*spot   // of parts whose place matters
+	focus   string             // what had the keyboard when it was looked at last
+	asked   map[string]string  // the tab that was asked for, by block
 	tip     tip
 	// What a panel keeps until it closes: its actions, what the user did to its
 	// tables and trees, the open menu, the question on the screen, and where the keyboard
@@ -186,7 +190,7 @@ func New(ctx context.Context, opt Options) *Panel {
 	}
 	p := &Panel{
 		ctx: ctx, opt: opt, used: map[string]int{}, memo: map[memoKey]*memoized{},
-		secrets: map[string]*secret{}, hosts: map[hostKey]*hosted{}, shown: map[string]uint64{}, views: map[string]*viewed{}, longs: map[string]*long{}, charts: map[string]*charted{}, usages: map[int]*used{}, wishes: map[string]*wish{}, spots: map[string]*spot{}, asked: map[string]string{}, tables: map[string]*panelview.TableState{}, trees: map[string]*panelview.TreeState{}, stops: map[string]kept{}, forms: map[string]*formView{},
+		secrets: map[string]*secret{}, hosts: map[hostKey]*hosted{}, shown: map[string]uint64{}, views: map[string]*viewed{}, longs: map[string]*long{}, charts: map[string]*charted{}, spans: map[string]*shared{}, wishes: map[string]*wish{}, spots: map[string]*spot{}, asked: map[string]string{}, tables: map[string]*panelview.TableState{}, trees: map[string]*panelview.TreeState{}, stops: map[string]kept{}, forms: map[string]*formView{},
 	}
 	p.actions = panelview.NewActions(p.window())
 	return p
@@ -278,8 +282,50 @@ func (p *Panel) Close() {
 	}
 }
 
-// View is the panel, as high as it has to be.
-func (p *Panel) View(w *gui.Window) gui.View {
+// Inline is the panel of a slot that has one value, on a line that is no wider
+// than Width.
+func (p *Panel) Inline(w *gui.Window) gui.View {
+	content := p.draw(w)
+	return contained{p, gui.Row(gui.ContainerCfg{
+		Sizing: gui.FitFit, MaxWidth: p.Width, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(4), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), VAlign: gui.VAlignMiddle, Clip: true, Content: content,
+	})}
+}
+
+// Tend is for a panel that is not drawn, whose actions are elsewhere: in a menu,
+// a toolbar or the palette. It has their questions come, in each frame.
+func (p *Panel) Tend(w *gui.Window) {
+	p.w = w
+	p.ask()
+}
+
+// Model is what the panel shows, nil for nothing.
+func (p *Panel) Model() *panelview.Model { return p.model }
+
+// Clicks is what a click on the value of the model does, nil for nothing.
+func (p *Panel) Clicks() *model.Action {
+	if p.model == nil {
+		return nil
+	}
+	if v := valueOf(p.model.Value); v != nil && v.OnClick != nil {
+		return v.OnClick
+	}
+	return p.model.OnClick
+}
+
+// Run does an action of the model, and Off says why it cannot, "" if it can.
+func (p *Panel) Run(w *gui.Window, a *model.Action) {
+	p.Tend(w)
+	p.actions.Run(a)
+}
+
+func (p *Panel) Off(a *model.Action) string { return p.actions.Off(a) }
+
+// Running says whether that action is under way, and Busy whether any is.
+func (p *Panel) Running(a *model.Action) bool { return p.actions.Running(a) }
+func (p *Panel) Busy() bool                   { return p.actions.Busy() || p.asking != nil }
+
+// draw is what View and Inline have in them.
+func (p *Panel) draw(w *gui.Window) []gui.View {
 	p.w, p.now, p.wake = w, p.opt.Now(), time.Time{}
 	clear(p.used)
 	p.settleMenu(w)
@@ -297,6 +343,12 @@ func (p *Panel) View(w *gui.Window) gui.View {
 	p.forget()
 	p.ask()
 	p.setTimer(w)
+	return content
+}
+
+// View is the panel, as high as it has to be.
+func (p *Panel) View(w *gui.Window) gui.View {
+	content := p.draw(w)
 	return contained{p, gui.Column(gui.ContainerCfg{
 		Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(16), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Content: content,
 		AmendLayout: func(ctx gui.EventCtx) {
@@ -326,7 +378,15 @@ func (at Place) panel() (out []gui.View) {
 	case m.Blocks != nil:
 		out = at.Blocks(m.Blocks)
 	case m.Value != nil:
-		out = append(out, at.Value(at.ID("value"), valueOf(m.Value), panelview.Or(m.Label, "")))
+		v := valueOf(m.Value)
+		if v != nil && v.OnClick == nil && m.OnClick != nil {
+			clicked := *v
+			clicked.OnClick = m.OnClick
+			v = &clicked
+		}
+		out = append(out, at.Value(at.ID("value"), v, panelview.Or(m.Label, "")))
+	case m.Entry != nil && m.Entry.Badge != nil:
+		out = append(out, at.Value(at.ID("badge"), valueOf(m.Entry.Badge), ""))
 	case m.Action != nil:
 		out = append(out, at.Block(actionsBlock("panel", *m.Action)))
 	case m.Actions != nil:
@@ -421,7 +481,6 @@ func (p *Panel) forget() {
 			v.rest()
 		}
 	}
-	p.restUsages(p.frame)
 	for key, h := range p.hosts {
 		switch {
 		case h.frame == p.frame:

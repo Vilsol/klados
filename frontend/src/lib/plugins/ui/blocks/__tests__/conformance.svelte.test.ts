@@ -14,7 +14,6 @@ import {print, project} from "./projection";
 
 const models = import.meta.glob<PanelModel>("../../../../../../../testdata/ui-conformance/{models,render}/**/model.json", {import: "default"});
 const clusters = import.meta.glob<ClusterFixture>("../../../../../../../testdata/ui-conformance/render/*/cluster.json", {import: "default"});
-const AT_ONCE = /,"description":"(Changes|The plugin's program may change) [^"]* at once"/g;
 const goldens = import.meta.glob<string>("../../../../../../../testdata/ui-conformance/{models,render}/**/a11y.json", {query: "?raw", import: "default"});
 const served = new Map<string, FixtureCluster>();
 installClusters(served);
@@ -33,6 +32,7 @@ const handlers = {
   reveal: async () => "",
   actionHost: {shown: () => undefined, run: async () => ({status: "ok" as const})},
   onexpandrows: () => undefined,
+  onpage: () => undefined,
 };
 
 describe("conformance models", () => {
@@ -47,8 +47,7 @@ describe("conformance models", () => {
         served.set(fixture.place?.context ?? "", cluster);
       }
       const {container} = render(Fixture, {client: cluster?.client ?? client, place: fixture?.place, model: await load(), plugin: "example", now: NOW, ...handlers});
-      // klados' hint on a button that changes the cluster at once is left out until the native client gives it, too.
-      const read = () => `${print(project(container.querySelector("[data-plugin-ui]") as HTMLElement)).replaceAll(AT_ONCE, "")}\n`;
+      const read = () => `${print(project(container.querySelector("[data-plugin-ui]") as HTMLElement))}\n`;
       if (cluster) {
         // What the cluster says arrives in its time.
         const golden = await goldens[file.replace("model.json", "a11y.json")]?.();

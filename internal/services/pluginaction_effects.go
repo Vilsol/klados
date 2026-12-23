@@ -45,6 +45,8 @@ type actionEffect struct {
 	verbs func(*ui.ResolvedAction) []string
 	// cannot refuses what klados cannot do, or does not do for a plugin.
 	cannot func(*checkedAction) error
+	// look reads what says and run have to know, as the last of the checks.
+	look func(ctx context.Context, s *PluginService, c *checkedAction) error
 	// run does it; nil while klados cannot. An *ActionRefusal says that
 	// nothing was done.
 	run func(ctx context.Context, s *PluginService, c *actionCall) (ActionOutcome, error)
@@ -108,7 +110,7 @@ func verbs(v ...string) func(*ui.ResolvedAction) []string {
 
 // actionEffects is the one place that says what an action of each kind does.
 // Those without run are refused as not supported yet, after every check:
-// download is T26's (docs/PLUGIN_UI.md, 14.3) and saveSettings T32's.
+// download is T26's (docs/PLUGIN_UI.md, 14.3).
 var actionEffects = effectTable(map[string]actionEffect{
 	"open":      {what: "opening an object", run: perform},
 	"navigate":  {what: "navigating", run: perform},
@@ -133,7 +135,7 @@ var actionEffects = effectTable(map[string]actionEffect{
 			return []string{"create"}
 		},
 	},
-	"saveSettings": {what: "saving settings", acts: true},
+	"saveSettings": {what: "saving settings", acts: true, run: saveSettings},
 })
 
 func (e actionEffect) changes(a *ui.ResolvedAction) bool { return e.mutates != nil && e.mutates(a) }

@@ -22,6 +22,11 @@ service PluginService {
   // block's size) for the state of a panel that is on screen. NotFound: that
   // state is not known any more; ask for that of the next one.
   rpc PanelText(PluginPanelTextRequest) returns (PluginPanelTextResponse);
+  // RevealSecret reads a value of a Secret that the state on screen of a panel
+  // offers to show, because the user asked to see or to copy it
+  // (docs/PLUGIN_UI.md, 4.3.16). NotFound: that state is not known any more, or
+  // the value is not there.
+  rpc RevealSecret(PluginRevealSecretRequest) returns (PluginRevealSecretResponse);
   // The newest 100 actions of a plugin that changed a cluster, or were to, the
   // newest first (services.RecentAction).
   rpc ListRecentActions(PluginNameRequest) returns (JsonResponse);
@@ -236,6 +241,21 @@ message PluginPanelTextRequest {
 
 message PluginPanelTextResponse {
   string text = 1;
+}
+
+message PluginRevealSecretRequest {
+  PluginPanelState panel = 1;
+  string namespace = 2;
+  string name = 3;
+  // The key in the Secret's data.
+  string key = 4;
+  // It goes to the clipboard, and is not shown.
+  bool copy = 5;
+}
+
+message PluginRevealSecretResponse {
+  // As the cluster has it.
+  string base64 = 1;
 }
 
 message PluginActionRow {

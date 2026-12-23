@@ -2,7 +2,7 @@ package panelview
 
 import (
 	"encoding/base64"
-	"encoding/hex"
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -205,27 +205,60 @@ func Unit(v float64, unit string) string {
 	return Number(v)
 }
 
+// SecretText is a revealed value of a Secret, ready to be drawn.
+type SecretText struct {
+	// Text is the value, or the beginning of a long one, or of the bytes of one
+	// that is no text.
+	Text string
+	// Note says when that is not all of it.
+	Note string
+	// IsText: what is copied is the text. Of another one it is the base64, which
+	// alone says it exactly.
+	IsText bool
+}
+
+// How much of a revealed value is drawn (SECRET_CHARS and SECRET_LINES in the web
+// app's values/format.ts).
+const (
+	secretBytes = 64 << 10
+	secretLines = 1000
+)
+
 // Secret is the value of a Secret for display, from its base64: as text when
-// asked to, or when it is text, else the start of its bytes. ok is false when
-// it is not text, and then only the base64 says it exactly.
-func Secret(b64, decode string) (text string, ok bool) {
+// asked to, or when it is text, else its first bytes.
+func Secret(b64, decode string) SecretText {
 	data, err := base64.StdEncoding.DecodeString(b64)
 	if err != nil {
-		return "(not base64)", false
+		return SecretText{Text: "(not base64)"}
+	}
+	size := Number(float64(len(data))) + " bytes"
+	if len(data) == 1 {
+		size = "1 byte"
 	}
 	if decode == "text" || decode != "hex" && utf8.Valid(data) {
-		return strings.ToValidUTF8(string(data), "\uFFFD"), true
+		text := strings.ToValidUTF8(string(data), "\uFFFD")
+		start := text
+		if lines := strings.SplitAfterN(text, "\n", secretLines+1); len(lines) > secretLines && lines[secretLines] != "" {
+			start = text[:len(text)-len(lines[secretLines])-1]
+		}
+		if start = Head(start, secretBytes); len(start) < len(text) {
+			return SecretText{Text: start, Note: "This is the beginning of " + size + ". Copy gives all of it", IsText: true}
+		}
+		return SecretText{Text: text, IsText: true}
 	}
 	const shown = 32
-	var b strings.Builder
-	for i, c := range data[:min(len(data), shown)] {
-		if i > 0 {
-			b.WriteByte(' ')
-		}
-		b.WriteString(hex.EncodeToString([]byte{c}))
-	}
+	text := fmt.Sprintf("% x", data[:min(len(data), shown)])
 	if len(data) > shown {
-		b.WriteString(" …")
+		text += " …"
 	}
-	return b.String(), false
+	return SecretText{Text: text, Note: "Not text, " + size + ". Copy gives its base64"}
+}
+
+// SecretCopy is what goes to the clipboard of a value of a Secret.
+func SecretCopy(b64, decode string) string {
+	data, err := base64.StdEncoding.DecodeString(b64)
+	if err != nil || decode != "text" && (decode == "hex" || !utf8.Valid(data)) {
+		return b64
+	}
+	return strings.ToValidUTF8(string(data), "\uFFFD")
 }

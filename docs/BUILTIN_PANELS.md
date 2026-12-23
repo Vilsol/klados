@@ -20,10 +20,12 @@ the next.
   manifest, may read what the user may, cannot be disabled, and is there where
   plugins are off, as in the native client.
 - **What they may do** besides reading what the user may is a list in
-  `builtin.go` (`writes`, `panels`): now to open the port-forward dialog, and no
-  change of a cluster. Their actions run through RunAction with the checks and the
+  `builtin.go` (`writes`, `panels`, `Commands`): now to open the port-forward
+  dialog, and to drain a node. Their actions run through RunAction with the checks and the
   question of a plugin's (`docs/PLUGIN_UI.md`, 4.10.5). A template that needs more
-  adds a line there, which is what a reviewer looks at. They run no commands.
+  adds a line there, which is what a reviewer looks at. A command, or a data
+  function (`Functions`), is Go in `internal/services/pluginaction_drain.go`, where a
+  plugin has a module (`docs/PLUGIN_UI.md`, 6.3.1).
 - **Protection.** No manifest can have the name `@klados`, and the gate and
   RunAction ask klados' own set before anything on disk. A plugin's tab of the same `id`
   stands beside klados' own and never in its place. The rule of 9.4, by which a
@@ -92,6 +94,12 @@ the next.
 - **Long texts.** `code` with a `title` has a header with the language, the size
   and Copy, and fetches what is long. `language: auto` goes by the title. A value
   that the cache blanks (`binaryData`) is a `source` in a collapsed section.
+- **A value of a Secret** is a `secret` value: the template has its key, and the
+  user's click its content (`docs/PLUGIN_UI.md`, 4.3.16). `layout: inline` puts it
+  under its label with all of the width.
+- **What the user chooses to see**, a version or a search, is a `form` with
+  `live: true` (`crd-schema.yaml`). Compute with `input.<id>` in a `let`, so that a
+  form that is not answered yet leaves nothing half drawn.
 - **Boxes.** A section or card costs 32 px of a drawer; a wide table does
   better with its own `title`.
 - **A `labels` value** that is not of the object's own labels needs
@@ -104,6 +112,10 @@ the next.
   chips: "sel.?matchLabels.orValue({}).transformList(k, v, k + '=' + v) + sel.?matchExpressions.orValue([]).map(e, selectorString({'matchExpressions': [e]}))"
   copy: selectorString(sel)
   ```
+- **A table that may be long** (rules, subjects, addresses) has `paged: true`, and a `rowKey`
+  if its rows have a name: it is sorted and searched as a whole, a page at a time, and
+  a page keeps its rows (`docs/PLUGIN_UI.md`, 4.6.1). It has a line to search in from 21
+  rows on.
 - **An empty list** is not in the object: the API server leaves it out. "Not
   written" and "none" are one case, and a NetworkPolicy's is a denial. A field
   that the API server fills in (`policyTypes`) needs its default in the template
@@ -130,7 +142,6 @@ the next.
 | Panel | What is missing | What would do |
 |---|---|---|
 | Validation warning (A25), pod diagnosis (A24) | They stand above the tab bar, where no slot is | `docs/NATIVE_PORT_PLAN.md`, 7.7.2, "A slot above the tab bar" |
-| any | A table that searches and sorts more than the rows it shows | T14 (`paged`) |
 | any | More than 2,000 entries of a list, or than fit in a model (a ConfigMap of some 1,900 keys) | a window that moves |
 | any | A `list` of a View; a filter over more than 20,000 objects of a kind | |
 | any | A block shows one value only as a field with a label or in a tile: a lone row of chips has a label where the old panel had a heading | nothing; the label says the same |

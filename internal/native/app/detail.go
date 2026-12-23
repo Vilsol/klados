@@ -17,6 +17,7 @@ import (
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/ui/detail"
 	"github.com/Vilsol/klados/internal/ui/list"
+	"github.com/Vilsol/klados/internal/ui/plugins"
 	"github.com/Vilsol/klados/internal/ui/shell"
 	core "github.com/Vilsol/klados/internal/ui/yamlview"
 )
@@ -91,7 +92,7 @@ func (a *App) tab() tab {
 	return noTab{}
 }
 
-func (a *App) logsShown() bool { return a.page != nil && a.page.on == detail.Logs }
+func (a *App) logsShown() bool { return a.page != nil && detail.IsLogs(a.page.on) }
 
 // showPage makes the page that of the open object.
 func (a *App) showPage(w *gui.Window) {
@@ -126,7 +127,7 @@ func (a *App) showPage(w *gui.Window) {
 	if o.Detail.Descriptor == nil {
 		return
 	}
-	p.tabs = a.tabsOf(o.Detail.Descriptor)
+	p.tabs = a.pluginTabs(p, a.tabsOf(o.Detail.Descriptor))
 	if !p.has(p.on) {
 		on := a.chosen[o.ID.GVR]
 		if !p.has(on) {
@@ -158,7 +159,7 @@ func (a *App) openTab(w *gui.Window, p *page, t detail.Tab) tab {
 		return a.yaml
 	case detail.Drift:
 		return yamlview.OpenDrift(p.o.Ctx, w, a.b, p.o.Ref, driftID, p.o.Kind)
-	case detail.Logs:
+	case detail.Logs, detail.AggregateLogs:
 		return a.openLogs(w, p)
 	case detail.Terminal:
 		a.term.view = a.term.shells.Tab(p.o.Ctx, p.o.Ref)
@@ -180,11 +181,18 @@ func (a *App) openLogs(w *gui.Window, p *page) *podlogs.View {
 // they were opened on. container is the one to begin with, "" for the first.
 func (a *App) readLogs(w *gui.Window, ref realtime.ObjectRef, id, container string) (v *podlogs.View, end context.CancelFunc) {
 	ctx, end := context.WithCancel(a.ctx)
-	v = podlogs.Open(ctx, w, a.b, ref, podlogs.Options{ID: id, Container: container, Shown: &a.logs.shown, Changed: func() {
+	opt := podlogs.Options{ID: id, Container: container, Shown: &a.logs.shown, OnSave: a.saveLogs, Changed: func() {
 		if a.tab() == tab(v) || a.belowTab() == tab(v) {
 			w.InvalidateLayout()
+		} else if p := a.windowOf(v); p != nil {
+			p.redraw()
 		}
-	}})
+	}}
+	if detail.LogsOf(ref.GVR) == detail.Logs {
+		v = podlogs.Open(ctx, w, a.b, ref, opt)
+	} else {
+		v = podlogs.OpenWorkload(ctx, w, a.b, ref, strings.ToLower(a.sh.KindOf(ref.GVR))+" "+ref.Name, opt)
+	}
 	return v, end
 }
 
@@ -317,12 +325,16 @@ func (a *App) tabBar(w *gui.Window, p *page, on string, c *look.Colors, width fl
 			line, ink, state = c.Accent, c.Fg, gui.AccessStateSelected
 		}
 		clear := c.Bg.WithOpacity(0)
+		content, from := []gui.View{look.Small(t.Label, ink)}, ""
+		if t.Template != "" {
+			content, from = append(content, markOf(c)), plugins.Mark(t.Plugin)
+		}
 		items[i] = gui.Column(gui.ContainerCfg{
 			Sizing: gui.FitFit, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Content: []gui.View{
 				gui.Button(gui.ButtonCfg{
 					ID: tabID + t.ID, Padding: gui.NewPadding(4, 12, 4, 12), SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(3), A11YRole: gui.AccessRoleTabItem, A11YState: state,
 					Colors:  gui.ColorSet{Base: clear, Hover: c.Hover, Click: c.Hover, Focus: clear, Border: clear, BorderFocus: c.Accent},
-					A11YCfg: gui.A11YCfg{A11YLabel: t.Label}, Content: []gui.View{look.Small(t.Label, ink)},
+					A11YCfg: gui.A11YCfg{A11YLabel: t.Label, A11YDescription: from}, Content: content,
 					OnClick: func(ctx gui.EventCtx) {
 						a.choose(ctx.Window, t.ID)
 						ctx.Consume()
@@ -332,12 +344,12 @@ func (a *App) tabBar(w *gui.Window, p *page, on string, c *look.Colors, width fl
 			},
 		})
 	}
-	if p.has(detail.Logs) || p.has(detail.Terminal) {
+	if p.logs() != "" || p.has(detail.Terminal) {
 		// It has its room on every tab: a bar that wraps on some of them would
 		// move what is below, and tell a shell another size each time.
 		const id, room, high = "object:to-bottom", 28, 28
 		var to []gui.View
-		if on == detail.Logs || on == detail.Terminal {
+		if detail.IsLogs(on) || on == detail.Terminal {
 			says := "Open in the bottom panel"
 			to = []gui.View{look.Tip(w, id, says+", where it stays while you go elsewhere (Alt+J)", look.Button{ID: id, Icon: gui.IconArrowDown, Says: says, Bare: true, Do: a.toBottom}.View(c))}
 		}
@@ -374,6 +386,10 @@ func (a *App) object(w *gui.Window, c *look.Colors, width float32) gui.View {
 		case *usage.View:
 			if other != t {
 				other.Rest()
+			}
+		case *podlogs.View:
+			if other != t {
+				other.Model.Rest(true)
 			}
 		}
 	}
@@ -489,12 +505,22 @@ func note(id, text string, tone list.Tone, c *look.Colors, content ...gui.View) 
 	})
 }
 
-// showLogs shows the logs of the open pod, or what was there before.
+// logs is the tab with the logs of the object, "" for none.
+func (p *page) logs() string {
+	for _, id := range []string{detail.Logs, detail.AggregateLogs} {
+		if p.has(id) {
+			return id
+		}
+	}
+	return ""
+}
+
+// showLogs shows the logs of the open pod or workload, or what was there before.
 func (a *App) showLogs(w *gui.Window, on bool) {
 	switch {
 	case on:
-		a.choose(w, detail.Logs)
-	case a.page.was != "" && a.page.was != detail.Logs:
+		a.choose(w, a.page.logs())
+	case a.page.was != "" && a.page.was != a.page.logs():
 		a.choose(w, a.page.was)
 	default:
 		a.choose(w, a.page.tabs[0].ID)
@@ -502,7 +528,7 @@ func (a *App) showLogs(w *gui.Window, on bool) {
 }
 
 // hasLogs says whether the open object has any.
-func (a *App) hasLogs() bool { return a.page.has(detail.Logs) }
+func (a *App) hasLogs() bool { return a.page.logs() != "" }
 
 // editYAML begins an edit, or ends it; from another tab it goes to the YAML.
 func (a *App) editYAML(w *gui.Window) {

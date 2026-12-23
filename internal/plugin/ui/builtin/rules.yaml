@@ -6,6 +6,7 @@ label: Rules
 blocks:
   - table:
       rows: "self.?rules.orValue([])"
+      paged: true
       empty: No rules
       # A rule is about resources or about URLs, never both.
       let: {urls: "row.?nonResourceURLs.orValue([])"}

@@ -43,7 +43,7 @@
   const WIDE = new Set<Input["type"]>(["textarea", "code", "keyValue", "stringList"]);
   // A choice is seen in its options and a file only by its name.
   const MASKABLE = new Set<Input["type"]>(["text", "textarea", "duration", "number", "quantity", "keyValue", "stringList", "code"]);
-  /** A revealed value hides again, as a Secret's does (values/SecretValue). */
+  /** A revealed value hides again. */
   const HIDE_MS = 60_000;
 
   const input = $derived(field.input);

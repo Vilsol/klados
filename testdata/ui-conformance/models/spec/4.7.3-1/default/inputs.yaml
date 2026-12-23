@@ -1,0 +1,6 @@
+object: node-worker-a.json
+patch: {status: {allocatable: {cpu: "4"}}}
+host: {capabilities: [prometheus]}
+metrics:
+  usage cpu: {series: [{values: [0.8, 1.1, 0.95]}]}
+  'sum(kube_pod_container_resource_requests{resource="cpu",node="worker-a"})': {series: [{values: [1.5, 1.5, 1.75]}]}

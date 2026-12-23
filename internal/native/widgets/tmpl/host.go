@@ -15,7 +15,6 @@ import (
 	"github.com/Vilsol/klados/internal/ui/detail"
 	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/panelview"
-	"github.com/Vilsol/klados/internal/ui/usage"
 )
 
 // Host blocks: what klados itself knows of an object (PLUGIN_UI.md 4.15). They
@@ -48,6 +47,7 @@ type hostKey struct {
 
 // hosted is a host block of the panel.
 type hosted struct {
+	// Host is nil for a block that is about no one object.
 	*detail.Host
 	id    string
 	frame uint64
@@ -112,7 +112,7 @@ func (at Place) host(k, block, before, after string, ref *model.Ref, draw func(a
 // Rest stops what the panel reads by itself, for as long as nobody looks at it:
 // View goes on with it. What it showed stays.
 func (p *Panel) Rest() {
-	p.restUsages(0)
+	clear(p.secrets)
 	for _, h := range p.hosts {
 		h.Stop()
 		if h.tool != nil {
@@ -121,6 +121,13 @@ func (p *Panel) Rest() {
 	}
 	for _, v := range p.views {
 		v.rest()
+	}
+}
+
+// Stop shadows that of a Host that may not be there.
+func (h *hosted) Stop() {
+	if h.Host != nil {
+		h.Host.Stop()
 	}
 }
 
@@ -146,11 +153,6 @@ func (p *Panel) Settled() bool {
 			return false
 		}
 	}
-	for _, u := range p.usages {
-		if u.frame == p.frame && u.feed.Body() == usage.Loading {
-			return false
-		}
-	}
 	for _, l := range p.longs {
 		if l.Busy() {
 			return false
@@ -160,6 +162,9 @@ func (p *Panel) Settled() bool {
 }
 
 func (h *hosted) settled() bool {
+	if h.Host == nil {
+		return true
+	}
 	if phase, _ := h.State(); h.Object.Record == nil {
 		return phase != detail.Loading
 	}

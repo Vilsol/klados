@@ -1,0 +1,30 @@
+schema: ui/1.0
+slot: detailTab
+id: crd-schema
+gvr: apiextensions.k8s.io.v1.customresourcedefinitions
+label: Schema
+let:
+  served: self.?spec.?versions.orValue([]).filter(v, v.?served.orValue(true))
+  stored: let.served.filter(v, v.?storage.orValue(false))
+  shown: let.served.filter(v, v.name == input.version)
+  schema: "size(let.shown) == 0 ? {} : let.shown[0].?schema.?openAPIV3Schema.orValue({})"
+blocks:
+  - form:
+      id: view
+      live: true
+      layout: grid
+      inputs:
+        - id: version
+          type: select
+          label: Version
+          required: true
+          options: "let.served.map(v, {'value': v.name, 'label': v.name + (v.?storage.orValue(false) ? ' (stored)' : '') + (v.?deprecated.orValue(false) ? ' (deprecated)' : '')})"
+          default: "size(let.stored) > 0 ? let.stored[0].name : size(let.served) > 0 ? let.served[0].name : ''"
+        - {id: search, type: text, label: Find a field, help: "Its name, or the end of its path: template.spec"}
+  - when: size(let.schema.?properties.orValue({})) == 0
+    text: "${size(let.served) == 0 ? 'No version is served' : 'This version has no schema of its fields'}"
+  - when: size(let.schema.?properties.orValue({})) > 0
+    tree:
+      source: {schema: let.schema, search: input.search}
+      maxNodes: 2000
+      empty: No field has this in its name

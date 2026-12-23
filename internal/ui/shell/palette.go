@@ -23,20 +23,28 @@ type Command struct {
 	Keys string
 	// Tone of the connection of a cluster.
 	Tone list.Tone
-	Do   func()
+	// Keywords find it, too, and are not shown.
+	Keywords string
+	// Later is more to say of it that comes while it is shown, nil for nothing.
+	Later func() string
+	Do    func()
 }
 
 // groups are the headings of the palette: the web app's, in its order, with
 // what only this client finds among them.
-var groups = []string{"Navigate", customGroup, "Objects", "Places", "Filters", "Actions", "Clusters"}
+var groups = []string{"Navigate", customGroup, "Objects", "Places", "Filters", "Actions", PluginGroup, "Clusters"}
 
-const customGroup = "Custom Resources"
+const (
+	customGroup = "Custom Resources"
+	// PluginGroup has the commands of plugins, and nothing else.
+	PluginGroup = "Plugins"
+)
 
 func (c Command) group() string {
 	if c.Group != "" {
 		return c.Group
 	}
-	return map[string]string{"Kind": "Navigate", "Object": "Objects", "Place": "Places", "Filter": "Filters", "Command": "Actions", "Cluster": "Clusters"}[c.Kind]
+	return map[string]string{"Kind": "Navigate", "Object": "Objects", "Place": "Places", "Filter": "Filters", "Command": "Actions", "Plugin": PluginGroup, "Cluster": "Clusters"}[c.Kind]
 }
 
 const (
@@ -90,6 +98,11 @@ func (p *Palette) SetQuery(q string) {
 	p.query, p.At, p.stale = q, 0, true
 }
 
+// SetCommands replaces those that the palette was opened with.
+func (p *Palette) SetCommands(commands []Command) { p.commands, p.snap = commands, nil }
+
+// Found are the best matches, the best first; without a query, all there is:
+// the kinds, then the clusters, then the commands.
 // Grouped says whether what it finds is under headings.
 func (p *Palette) Grouped() bool { return !p.Only && !p.ClustersOnly }
 
@@ -207,7 +220,9 @@ func (s *Shell) placeCommands(snap *state.Snapshot) (out []Command) {
 		}
 		seen[p] = true
 		c := Command{Title: s.Label(p.GVR), Detail: kc.DisplayName, Kind: "Place", Do: func() { s.Go(p) }}
-		if o := p.Object; o != (ObjectID{}) {
+		if of := p.Plugin; of != (PluginPage{}) {
+			c.Title, c.Detail = "Page "+of.ID, "Plugin "+of.Plugin+"  ·  "+kc.DisplayName
+		} else if o := p.Object; o != (ObjectID{}) {
 			c.Title, c.Detail = o.Name, strings.Join(slices.DeleteFunc([]string{s.KindOf(o.GVR), o.Namespace, kc.DisplayName}, func(s string) bool { return s == "" }), "  ·  ")
 		}
 		out = append(out, c)
@@ -253,7 +268,7 @@ type entry struct {
 func entries(all []Command) []entry {
 	out := make([]entry, len(all))
 	for i, c := range all {
-		out[i] = entry{c, strings.ToLower(c.Title), strings.ToLower(c.Detail)}
+		out[i] = entry{c, strings.ToLower(c.Title), strings.ToLower(c.Detail + " " + c.Keywords)}
 	}
 	return out
 }

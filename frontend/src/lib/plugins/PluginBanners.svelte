@@ -11,12 +11,12 @@
   import {slotRegistry} from "./slots.svelte.js";
 
   // The listBanner templates of a kind, above its list.
-  let {context, gvr}: {context: string; gvr: string} = $props();
+  let {context, gvr, aimed = false}: {context: string; gvr: string; /** Somebody is about to click on a row (Pointing). */ aimed?: boolean} = $props();
   const key = (template: string) => JSON.stringify([context, gvr, template]);
   const entries = $derived(slotRegistry.getTemplates("listBanner", gvr).filter((t) => !away.has(key(t.key))));
 </script>
 
 {#each entries as entry (entry.key)}
   {@const r = renderer.use()}
-  {#if r}<r.BannerPanel {entry} at={windowAt(context, gvr)} onclose={() => away.add(key(entry.key))} />{/if}
+  {#if r}<r.BannerPanel {entry} at={windowAt(context, gvr)} {aimed} onclose={() => away.add(key(entry.key))} />{/if}
 {/each}

@@ -43,6 +43,12 @@ func (a *App) dress(w *gui.Window) {
 	if a.sh != nil {
 		a.sh.SetRowHeights(look.Room(list.RowHeight), look.Room(list.CompactRowHeight))
 	}
+	for _, p := range a.popped {
+		if p.w != nil {
+			p.w.SetTheme(w.Theme())
+			p.redraw()
+		}
+	}
 }
 
 func (a *App) setTheme(w *gui.Window, name string) {

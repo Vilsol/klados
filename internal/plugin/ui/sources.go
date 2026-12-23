@@ -48,6 +48,8 @@ type DataResult struct {
 	// Incomplete, for a ready list, is why it may lack some of what it was
 	// asked for; "" when all of it was read.
 	Incomplete string
+	// Fault, for an error of a metric source: its query is wrong.
+	Fault bool
 }
 
 // sourceFields are what sources.<name> tells of a data source, whatever became
@@ -115,6 +117,10 @@ func (ev *ev) bindSource(name string, src *pnode, s *bind) {
 			ev.dataStale[name] = true
 		}
 	case DataError:
+		if q := src.child("metric").get("query"); r.Fault && q != nil {
+			ev.blockSource(name, ev.wrongQuery(q.query, r.Error))
+			return
+		}
 		ev.blockSource(name, res{st: stError, msg: "data source " + name + " failed: " + orText(r.Error, "unknown error")})
 	case DataUnavailable:
 		ev.blockSource(name, res{st: stUnavailable, msg: "data source " + name + " is unavailable: " + orText(r.Error, "unknown reason")})
@@ -257,6 +263,8 @@ type SourceRequest struct {
 	// keys.
 	Fn   string
 	Args json.RawMessage
+	// Metric is what a metric source asks.
+	Metric MetricQuery
 	// ReadsObject: the arguments read the panel's object, so a change of the
 	// object may change Key.
 	ReadsObject bool
@@ -275,6 +283,8 @@ func (r SourceRequest) Identity() string {
 		return fmt.Sprintf("lookupAll|%s|%s|%s|%s|%s|%d|%s", q.Context, q.GVR, q.Namespace, q.OwnerUID, q.LabelSelector, q.Max, q.Filter.identity())
 	case "fn":
 		return "fn|" + r.Fn + "|" + string(r.Args)
+	case "metric":
+		return r.Metric.Identity()
 	}
 	return ""
 }
@@ -365,6 +375,12 @@ func Sources(ctx context.Context, t *Template, b *Bindings) []SourceRequest {
 			req.Fn = src.litString("fn")
 			ev.fnArgs(&req, src.child("args"), s)
 			req.Key = req.Identity()
+		case "metric":
+			var r res
+			if req.Metric, r = ev.metricSource(src, s); !r.ok() {
+				req.Failed = failedResult(r)
+			}
+			req.Key, req.ReadsObject = req.Identity(), true
 		}
 		out = append(out, req)
 	}

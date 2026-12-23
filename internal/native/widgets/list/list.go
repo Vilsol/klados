@@ -87,8 +87,9 @@ type Side struct {
 
 // List is the widget. It belongs to the UI goroutine.
 type List struct {
-	T   *core.Table
-	opt Options
+	movedAt time.Time // when the pointer moved on the rows last
+	T       *core.Table
+	opt     Options
 
 	c      *look.Colors
 	theme  string

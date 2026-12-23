@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 
@@ -22,12 +23,19 @@ type SideRow struct {
 	Open      bool
 	GVR       string
 	Available bool
-	// Page is one to go to; there is nothing to open. Forward is a port-forward, whose state has this Tone.
-	Page    string
-	Forward string
-	Tone    list.Tone
-	State   string
+	// Plugin is whose the row is, "" for klados' own, and Page what it leads to
+	// if not to a kind.
+	Plugin string
+	Page   PluginPage
+	// To is a page of klados' own to go to. Forward is a port-forward, whose State
+	// has this Tone.
+	To, Forward string
+	Tone        list.Tone
+	State       string
 }
+
+// Leaf says whether the row leads somewhere, and is not to be opened and closed.
+func (r SideRow) Leaf() bool { return r.GVR != "" || r.To != "" || r.Page != (PluginPage{}) }
 
 const (
 	customKey    = "group:Custom Resources"
@@ -51,6 +59,9 @@ type Sidebar struct {
 	// Kept runs after a change of Open or Favorites, if not nil.
 	Kept func()
 
+	// plugins are the rows of plugins, each group with what is in it, below klados'
+	// own.
+	plugins []SideGroup
 	// rows are for snap and filter, nil once something else changed.
 	rows   []SideRow
 	snap   *state.Snapshot
@@ -58,6 +69,22 @@ type Sidebar struct {
 	// forwards are those of the cluster on screen.
 	forwards func() []backend.Forward
 }
+
+// SideGroup is one of plugins. No name makes it one of klados'.
+type SideGroup struct {
+	Name    string
+	Entries []SideRow
+}
+
+// SetPlugins has these rows of plugins from now on.
+func (b *Sidebar) SetPlugins(groups []SideGroup) {
+	if !reflect.DeepEqual(groups, b.plugins) {
+		b.plugins, b.rows = groups, nil
+	}
+}
+
+// IsOpen says whether the group of that key shows what is in it.
+func (b *Sidebar) IsOpen(key string) bool { return b.isOpen(key) || b.Filter != "" }
 
 func (b *Sidebar) isOpen(key string) bool {
 	if open, ok := b.Open[key]; ok {
@@ -154,14 +181,14 @@ func (b *Sidebar) forwardRows() []SideRow {
 	if !matches(label) {
 		return nil
 	}
-	out := []SideRow{{Key: "page:" + Forwards, Label: label, Page: Forwards, Open: true, Available: true}}
+	out := []SideRow{{Key: "page:" + Forwards, Label: label, To: Forwards, Open: true, Available: true}}
 	if b.forwards == nil {
 		return out
 	}
 	for _, f := range b.forwards() {
 		if f.Own && f.Enabled {
 			state, tone := ForwardState(f)
-			out = append(out, SideRow{Key: "forward:" + f.ID, Label: ForwardPort(f) + "  →  " + ForwardName(f), Depth: 1, Page: Forwards, Open: true, Forward: f.ID, Tone: tone, State: state, Available: true})
+			out = append(out, SideRow{Key: "forward:" + f.ID, Label: ForwardPort(f) + "  →  " + ForwardName(f), Depth: 1, To: Forwards, Open: true, Forward: f.ID, Tone: tone, State: state, Available: true})
 		}
 	}
 	return out
@@ -209,6 +236,11 @@ func (b *Sidebar) kinds(snap *state.Snapshot) []SideRow {
 		out = append(out, add(SideRow{Key: "group:" + g.Name, Label: g.Name, Title: true}, func() []SideRow { return kinds(g.Kinds, 1) })...)
 	}
 	stream := kinds([]state.SidebarKind{eventStream}, 0)
+	for _, g := range b.plugins {
+		stream = append(stream, add(SideRow{Key: "plugins:" + g.Name, Label: g.Name, Title: true, Plugin: g.Entries[0].Plugin}, func() []SideRow {
+			return slices.DeleteFunc(slices.Clone(g.Entries), func(r SideRow) bool { return !matches(state.SidebarKind{GVR: r.GVR, Label: r.Label}) })
+		})...)
+	}
 	if len(snap.Custom) == 0 {
 		return append(out, stream...)
 	}
@@ -316,7 +348,7 @@ func (b *Sidebar) Out(rows []SideRow) {
 	}
 	i := b.At(rows)
 	r := rows[i]
-	if b.Cursor = r.Key; r.GVR == "" && r.Page == "" && r.Open && b.Filter == "" {
+	if b.Cursor = r.Key; !r.Leaf() && r.Open && b.Filter == "" {
 		b.set(r.Key, false)
 		return
 	}
@@ -335,7 +367,7 @@ func (b *Sidebar) In(rows []SideRow) {
 	i := b.At(rows)
 	r := rows[i]
 	switch b.Cursor = r.Key; {
-	case r.GVR != "", r.Page != "":
+	case r.Leaf():
 	case !r.Open:
 		b.set(r.Key, true)
 	default:

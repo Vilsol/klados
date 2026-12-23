@@ -16,8 +16,6 @@ import (
 
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
-	"github.com/Vilsol/klados/internal/resource"
-	"github.com/Vilsol/klados/internal/ui/detail"
 	"github.com/Vilsol/klados/internal/ui/uitest"
 )
 
@@ -81,11 +79,7 @@ func openTabler(t testing.TB, m *uitest.Machine, tab string, width, height int) 
 	testza.AssertNoError(t, os.MkdirAll(filepath.Join(dir, "ui"), 0o750))
 	testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(tabler), 0o600))
 	testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, "ui", "tab.yaml"), []byte(tab), 0o600))
-	r := open(t, m, width, height)
-	r.tabsOf = func(d *resource.Descriptor) []detail.Tab {
-		return slices.Insert(detail.Tabs(d), 1, detail.Tab{ID: "pods", Label: "Neighbours", Plugin: "tabler"})
-	}
-	return r
+	return open(t, m, width, height)
 }
 
 // near is a user at the page of the first pod, with a plugin's tab that lists the

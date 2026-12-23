@@ -137,6 +137,9 @@ var errReloading = realtime.Errorf(realtime.CodeUnavailable, "the plugin is bein
 // check refuses what can never be served as asked, and returns the load of
 // the plugin that serves the rest, with its template.
 func (g *PanelGate) check(req realtime.PanelRequest) (load uint64, tmpl *ui.Template, err error) {
+	if aboutNoCluster(req) {
+		return g.checkTemplate(req)
+	}
 	if !g.contexts.known(req.Context) {
 		return 0, nil, realtime.Errorf(realtime.CodeNotFound, "unknown cluster context %q", req.Context)
 	}
@@ -144,6 +147,11 @@ func (g *PanelGate) check(req realtime.PanelRequest) (load uint64, tmpl *ui.Temp
 		return 0, nil, realtime.Errorf(realtime.CodeUnavailable, "cluster %s is not connected", g.contexts.displayName(req.Context))
 	}
 	return g.checkTemplate(req)
+}
+
+// aboutNoCluster: a plugin's settings are the same for all.
+func aboutNoCluster(req realtime.PanelRequest) bool {
+	return req.Slot == "settings"
 }
 
 func (g *PanelGate) checkTemplate(req realtime.PanelRequest) (load uint64, tmpl *ui.Template, err error) {
@@ -208,6 +216,9 @@ func checkShape(req realtime.PanelRequest, gvr string, dialog bool) error {
 	refuse := func(format string, args ...any) error {
 		return realtime.Errorf(realtime.CodeInvalidArgument, "%s template %q "+format, append([]any{req.Slot, req.TemplateID}, args...)...)
 	}
+	if req.Slot == "settings" && req.Context != "" {
+		return refuse("is about no cluster")
+	}
 	about := slotTargets[req.Slot]
 	t := req.Target
 	if t == nil {
@@ -262,7 +273,7 @@ func (g *PanelGate) disconnected(id string) {
 // opened again.
 func (g *PanelGate) recheck() {
 	for _, p := range g.snapshot() {
-		if !g.contexts.known(p.req.Context) {
+		if !aboutNoCluster(p.req) && !g.contexts.known(p.req.Context) {
 			p.end(realtime.Errorf(realtime.CodeNotFound, "cluster context %q is no longer in the kubeconfig files", p.req.Context))
 			continue
 		}

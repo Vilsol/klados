@@ -288,10 +288,10 @@
     "Metric": {
       "type": "object", "description": "A PromQL template, or metrics-server usage of the panel's object.", "additionalProperties": false, "patternProperties": { "^x-": {} },
       "properties": {
-        "query": { "type": "string", "x-promql": true, "description": "PromQL. ${...} may appear only inside a double-quoted label value; the host escapes the result." },
-        "type": { "enum": ["instant", "range"], "default": "instant", "description": "Instant vector or range." },
+        "query": { "type": "string", "x-promql": true, "description": "PromQL. ${...} may stand for a label's value in double quotes (of =~ and !~ too, where it is quoted), for a duration in [...] or after offset, and for a number; the host writes it so that it cannot change the query." },
+        "type": { "enum": ["instant", "range"], "default": "instant", "description": "instant: a list of {labels, t, v}. range: a list of {labels, points: [{t, v}]}." },
         "range": { "enum": ["15m", "1h", "6h", "24h", "7d"], "default": "1h", "description": "range: the window." },
-        "usage": { "enum": ["cpu", "memory"], "description": "metrics-server usage instead of a query." }
+        "usage": { "enum": ["cpu", "memory"], "description": "What the panel's object uses in all, from Prometheus or metrics-server, instead of a query." }
       },
       "oneOf": [{ "required": ["query"] }, { "required": ["usage"] }]
     },
@@ -1075,7 +1075,7 @@
         "footer": { "$ref": "#/$defs/Text", "description": "Below the table; total is bound." },
         "empty": { "$ref": "#/$defs/Empty", "default": "Nothing to show", "description": "Shown with no rows." },
         "defaultSort": { "type": "object", "description": "The initial sort. Default: the first column of a view; rows stand in the order of their list.", "required": ["column"], "additionalProperties": false, "patternProperties": { "^x-": {} }, "properties": { "column": { "$ref": "#/$defs/Id", "description": "A column id." }, "desc": { "type": "boolean", "default": false, "description": "Descending." } } },
-        "search": { "type": "boolean", "description": "A search box. Default: true for view and paged sources." },
+        "search": { "type": "boolean", "description": "A search box. Default: true for a view, and for a paged table of more than 20 rows." },
         "select": { "enum": ["none", "single", "multi"], "default": "none", "description": "Row selection." },
         "rowKey": { "$ref": "#/$defs/Cel", "description": "Default: metadata.uid for views, else index." },
         "onRowClick": { "$ref": "#/$defs/Action", "description": "A non-mutating action, row bound. Default for views: open the row object." },
@@ -1134,13 +1134,23 @@
       "examples": [{ "tree": { "roots": "spec.?resourceRefs.orValue([])", "node": { "label": "${item.kind}/${item.name}" } } }]
     },
     "TreeSpec": {
-      "type": "object", "description": "A tree.", "required": ["roots", "node"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "type": "object", "description": "A tree, exactly one of roots, with node, or source.", "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "oneOf": [{ "required": ["roots", "node"] }, { "required": ["source"], "not": { "anyOf": [{ "required": ["children"] }, { "required": ["node"] }] } }],
       "properties": {
+        "source": { "$ref": "#/$defs/TreeSource", "description": "What klados makes the nodes of." },
         "roots": { "$ref": "#/$defs/CelList", "description": "The top-level nodes." },
         "children": { "$ref": "#/$defs/CelList", "description": "A node's children, item bound." },
         "node": { "$ref": "#/$defs/TreeNode", "description": "How each node draws, item bound." },
         "expandDepth": { "type": "integer", "minimum": 0, "default": 1, "description": "Levels open at first." },
-        "maxNodes": { "type": "integer", "minimum": 1, "maximum": 2000, "default": 500, "description": "Nodes drawn at most." }
+        "maxNodes": { "type": "integer", "minimum": 1, "maximum": 2000, "default": 500, "description": "Nodes drawn at most." },
+        "empty": { "$ref": "#/$defs/Empty", "default": "Nothing to show", "description": "Shown with no rows." }
+      }
+    },
+    "TreeSource": {
+      "type": "object", "description": "The fields of an OpenAPI schema with their types, those of a list or a map being those of what it holds. Below expandDepth they are read when the user opens the field above.", "required": ["schema"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": {
+        "schema": { "$ref": "#/$defs/CelMap", "description": "The schema, as in a CustomResourceDefinition." },
+        "search": { "$ref": "#/$defs/CelString", "description": "Only the fields with this in their name, or at the end of their path, in the fields around them." }
       }
     },
     "TreeNode": {
@@ -1277,8 +1287,8 @@
       "oneOf": [{ "required": ["query"] }, { "required": ["usage"] }, { "required": ["data"] }],
       "properties": {
         "label": { "$ref": "#/$defs/Text", "description": "The legend text." },
-        "query": { "type": "string", "x-promql": true, "description": "PromQL; ${...} only inside a double-quoted label value." },
-        "usage": { "enum": ["cpu", "memory"], "description": "metrics-server usage of the panel's object." },
+        "query": { "type": "string", "x-promql": true, "description": "PromQL; ${...} where metric.query takes it. Several results are several lines, named by the labels that differ." },
+        "usage": { "enum": ["cpu", "memory"], "description": "What the panel's object uses in all, from Prometheus or metrics-server." },
         "data": { "$ref": "#/$defs/CelList", "description": "Points as a list of {t, v}." },
         "unit": { "$ref": "#/$defs/QuantityUnit", "description": "This series' unit." }
       }

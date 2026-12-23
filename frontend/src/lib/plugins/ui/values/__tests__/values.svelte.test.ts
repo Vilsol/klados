@@ -1,8 +1,9 @@
 import {fireEvent, render, within} from "@testing-library/svelte";
+import {tick} from "svelte";
 import {afterEach, describe, expect, it, vi} from "vitest";
 import type {Value as V} from "../../model";
 import {FIXTURE_NOW, VALUE_FIXTURES} from "../fixtures";
-import {absoluteTime} from "../format";
+import {absoluteTime, secretStart} from "../format";
 import Value from "../Value.svelte";
 
 const fx = (id: string) => {
@@ -337,35 +338,90 @@ describe("icon and image", () => {
 describe("secret", () => {
   const b64 = (s: string) => btoa(s);
 
-  it("is masked until revealed, hides on demand and after a minute", async () => {
+  const revealBtn = {name: "Reveal value of tls.crt"};
+
+  it("is masked until revealed, for as long as the user wants", async () => {
     vi.useFakeTimers();
-    const reveal = vi.fn(async () => b64("hunter2"));
+    const reveal = vi.fn(async () => b64("line 1\nline 2"));
     const {getByRole, container} = draw("secret", {reveal});
     expect(container.textContent).toContain("••••••");
-    const btn = getByRole("button", {name: "Reveal value of tls.crt"});
+    const btn = getByRole("button", revealBtn);
     tabbable(btn);
     await fireEvent.click(btn);
-    await vi.waitFor(() => expect(container.textContent).toContain("hunter2"));
-    expect(reveal).toHaveBeenCalledWith(expect.objectContaining({key: "tls.crt", name: "web-tls"}));
+    await vi.waitFor(() => expect(container.textContent).toContain("line 1\nline 2"));
+    expect(reveal).toHaveBeenCalledWith(expect.objectContaining({key: "tls.crt", name: "web-tls"}), false);
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(container.textContent).toContain("line 1");
     await fireEvent.click(getByRole("button", {name: "Hide value of tls.crt"}));
     expect(container.textContent).toContain("••••••");
-    await fireEvent.click(getByRole("button", {name: "Reveal value of tls.crt"}));
-    await vi.waitFor(() => expect(container.textContent).toContain("hunter2"));
-    await vi.advanceTimersByTimeAsync(60_000);
+    // Not kept: the next one is asked for again.
+    await fireEvent.click(getByRole("button", revealBtn));
+    expect(reveal).toHaveBeenCalledTimes(2);
+  });
+
+  it("is gone when nobody sees the panel, or the Secret changed", async () => {
+    const reveal = async () => b64("hunter2");
+    const props = {value: {...fx("secret").value, rev: "1"} as V, reveal};
+    const {getByRole, container, rerender} = render(Value, props);
+    for (const next of [{reveal: undefined}, {value: {...props.value, rev: "2"} as V}]) {
+      await rerender(props);
+      await fireEvent.click(getByRole("button", revealBtn));
+      await vi.waitFor(() => expect(container.textContent).toContain("hunter2"));
+      await rerender({...props, ...next});
+      expect(container.textContent).not.toContain("hunter2");
+      await rerender(props);
+      expect(container.textContent).not.toContain("hunter2");
+    }
+  });
+
+  it("does not show an answer that comes too late", async () => {
+    const answers: ((b64: string) => void)[] = [];
+    const reveal = () => new Promise<string>((done) => answers.push(done));
+    const {getByRole, container, rerender} = render(Value, {value: fx("secret").value, reveal});
+    await fireEvent.click(getByRole("button", revealBtn));
+    await rerender({value: fx("secret").value, reveal: undefined});
+    await rerender({value: fx("secret").value, reveal});
+    answers[0]?.(b64("hunter2"));
+    await tick();
+    await tick();
     expect(container.textContent).not.toContain("hunter2");
   });
 
-  it("copies text, or the base64 of a value that is not text", async () => {
+  it("copies text, or the base64 of a value that is not text, and shows nothing", async () => {
     const oncopy = vi.fn();
-    const text = draw("secret", {reveal: async () => b64("hunter2"), oncopy});
+    const reveal = vi.fn(async () => b64("hunter2"));
+    const text = draw("secret", {reveal, oncopy});
     await fireEvent.click(text.getByRole("button", {name: "Copy value of tls.crt"}));
-    await vi.waitFor(() => expect(oncopy).toHaveBeenCalledWith("hunter2"));
+    await vi.waitFor(() => expect(text.getByRole("button", {name: "Copied value of tls.crt"})).toBeTruthy());
+    expect(oncopy).toHaveBeenCalledWith("hunter2");
+    expect(reveal).toHaveBeenCalledWith(expect.anything(), true);
+    expect(text.container.innerHTML).not.toContain("hunter2");
     const binary = btoa(String.fromCharCode(0xff, 0xfe, 0x00));
     const bin = draw("secret", {reveal: async () => binary, oncopy});
-    await fireEvent.click(bin.getByRole("button", {name: "Reveal value of tls.crt"}));
+    await fireEvent.click(bin.getByRole("button", revealBtn));
     await vi.waitFor(() => expect(bin.container.textContent).toContain("ff fe 00"));
+    expect(bin.container.textContent).toContain("Not text, 3 bytes");
     await fireEvent.click(bin.getByRole("button", {name: "Copy value of tls.crt"}));
-    expect(oncopy).toHaveBeenLastCalledWith(binary);
+    await vi.waitFor(() => expect(oncopy).toHaveBeenLastCalledWith(binary));
+  });
+
+  it("draws the beginning of a long value and copies all of it", async () => {
+    const long = "0123456789abcdef".repeat(1 << 16);
+    const oncopy = vi.fn();
+    const {getByRole, container} = draw("secret", {reveal: async () => b64(long), oncopy});
+    await fireEvent.click(getByRole("button", revealBtn));
+    await vi.waitFor(() => expect(container.textContent).toContain("This is the beginning of 1,048,576 bytes"));
+    expect(container.textContent?.length).toBeLessThan(70_000);
+    await fireEvent.click(getByRole("button", {name: "Copy value of tls.crt"}));
+    await vi.waitFor(() => expect(oncopy).toHaveBeenCalledWith(long));
+    expect(secretStart({text: "a\n".repeat(5000), isText: true, bytes: 10_000}).text.split("\n")).toHaveLength(1000);
+    expect(secretStart({text: "a\nb", isText: true, bytes: 3})).toEqual({text: "a\nb"});
+  });
+
+  it("says that an empty value is empty", async () => {
+    const {getByRole, container} = draw("secret", {reveal: async () => ""});
+    await fireEvent.click(getByRole("button", revealBtn));
+    await vi.waitFor(() => expect(container.textContent).toContain("(empty)"));
   });
 
   it("shows a failed reveal as an error, and draws no controls without a reveal handler", async () => {

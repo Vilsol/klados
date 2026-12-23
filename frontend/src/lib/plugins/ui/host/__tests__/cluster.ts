@@ -5,13 +5,13 @@ import {Code, ConnectError, createConnectRouter} from "@connectrpc/connect";
 import {createFetchHandler} from "@connectrpc/connect/protocol";
 import {ExecService} from "../../../../../gen/klados/v1/exec_pb";
 import {LogService} from "../../../../../gen/klados/v1/log_pb";
-import {FilterTerm_Field, SourceState} from "../../../../../gen/klados/v1/realtime_pb";
+import {FilterTerm_Field, SourceState, type ViewQuery} from "../../../../../gen/klados/v1/realtime_pb";
 import {ResourceService} from "../../../../../gen/klados/v1/resource_pb";
 import {SchemaService} from "../../../../../gen/klados/v1/schema_pb";
 import {RealtimeClient} from "../../../../realtime/client";
 import {type FakeSession, FakeServer} from "../../../../realtime/__tests__/fake";
 import {bytes, FetchResponder, type Obj, sendObject} from "../../../../realtime/__tests__/scripted-objects";
-import {ScriptedView} from "../../../../realtime/__tests__/scripted-view";
+import {type ScriptRow, ScriptedView} from "../../../../realtime/__tests__/scripted-view";
 import type {PanelPlace} from "../../blocks/context";
 
 export interface ClusterFixture {
@@ -23,6 +23,8 @@ export interface ClusterFixture {
   /** By namespace/pod/container. */
   logs?: Record<string, string>;
 }
+
+export type RowsOf = (query: ViewQuery) => Promise<ScriptRow[]>;
 
 const STATES = {live: SourceState.LIVE, down: SourceState.DISCONNECTED, forbidden: SourceState.FORBIDDEN, syncing: SourceState.SYNCING};
 
@@ -65,8 +67,11 @@ export class FixtureCluster {
   #version = 1n;
   #ids = 0;
   readonly #name: string;
+  readonly #rows: RowsOf | undefined;
 
-  constructor(fixture: ClusterFixture) {
+  /** rows answers the views with their cells, in place of the objects. */
+  constructor(fixture: ClusterFixture, rows?: RowsOf) {
+    this.#rows = rows;
     this.#name = fixture.place?.context ?? "";
     this.state = STATES[fixture.state ?? "live"];
     this.refuse = fixture.state === "down" ? "the cluster cannot be reached" : "";
@@ -125,9 +130,15 @@ export class FixtureCluster {
   }
 
   #sendView(v: OpenView): void {
-    v.view.rows = (this.objects.get(v.gvr) ?? [])
-      .filter(v.match)
-      .map((o) => ({uid: o.metadata.uid, name: o.metadata.name, namespace: o.metadata.namespace, version: this.#version}));
+    const found = (this.objects.get(v.gvr) ?? []).filter(v.match);
+    this.#sendRows(
+      v,
+      found.map((o) => ({uid: o.metadata.uid, name: o.metadata.name, namespace: o.metadata.namespace, version: this.#version})),
+    );
+  }
+
+  #sendRows(v: OpenView, rows: ScriptRow[]): void {
+    v.view.rows = rows;
     v.session.send({case: "viewStatus", value: {viewId: v.view.viewId, queryRev: 1, state: this.state, synced: v.view.rows.length}});
     if (this.state === SourceState.LIVE || this.state === SourceState.DISCONNECTED) {
       v.view.push();
@@ -156,12 +167,17 @@ export class FixtureCluster {
             (!q?.namespaces.length || q.namespaces.includes(o.metadata.namespace ?? "")) &&
             terms.every(
               (t) =>
-                t.field === FilterTerm_Field.OWNER_UID && ((o.metadata.ownerReferences ?? []) as {uid: string}[]).some((r) => r.uid === t.value),
+                t.field === FilterTerm_Field.OWNER_UID &&
+                ((o.metadata.ownerReferences ?? []) as {uid: string}[]).some((r) => r.uid === t.value),
             );
           const view = new ScriptedView(session, msg.value.viewId, []);
           const v = {session, view, gvr: q?.gvr ?? "", match, fetch: new FetchResponder(session, view)};
           this.#views.push(v);
-          this.#sendView(v);
+          if (this.#rows && q) {
+            void this.#rows(q).then((rows) => this.#sendRows(v, rows));
+          } else {
+            this.#sendView(v);
+          }
         }
       }
       for (const v of this.#views) {
@@ -256,14 +272,24 @@ export function installClusters(byContext: Map<string, FixtureCluster>): void {
     .service(ResourceService, {
       getResource: read,
       getResourceRaw: read,
-      listResourcesWithVersion: (r) => ({itemsJson: bytes((of(r.context).objects.get(r.gvr) ?? []).filter((o) => o.metadata.namespace === r.namespace))}),
+      listResourcesWithVersion: (r) => ({
+        itemsJson: bytes((of(r.context).objects.get(r.gvr) ?? []).filter((o) => o.metadata.namespace === r.namespace)),
+      }),
     })
     .service(LogService, {
       startLogStream: (r) => {
         const c = of(r.context);
         const streamId = c.nextId("log");
         const {container = "", follow, previous, timestamps, tailLines} = r.options ?? {};
-        const stream = {namespace: r.namespace, podName: r.podName, container, follow, previous, timestamps, tailLines: Number(tailLines ?? 0)};
+        const stream = {
+          namespace: r.namespace,
+          podName: r.podName,
+          container,
+          follow,
+          previous,
+          timestamps,
+          tailLines: Number(tailLines ?? 0),
+        };
         c.streams.set(streamId, stream);
         c.opened.push(stream);
         return {streamId};

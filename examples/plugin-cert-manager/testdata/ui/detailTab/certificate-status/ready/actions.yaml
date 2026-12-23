@@ -1,0 +1,40 @@
+- effect:
+    patch:
+      body:
+      - op: add
+        path: /status/conditions/-
+        value:
+          lastTransitionTime: "2026-12-20T12:00:00Z"
+          message: Certificate re-issuance manually triggered
+          reason: ManuallyTriggered
+          status: "True"
+          type: Issuing
+      subresource: status
+      type: json
+  key: 5:renew
+  kind: patch
+  label: Renew
+  mutates: true
+  target:
+    gvr: cert-manager.io.v1.certificates
+    kind: Certificate
+    name: shop-tls
+    namespace: shop
+- effect:
+    in: drawer
+    ref:
+      gvr: core.v1.secrets
+      name: shop-tls
+      namespace: shop
+      text: shop-tls
+  key: 5:open-secret
+  kind: open
+  label: Open Secret
+- effect:
+    text: |-
+      shop.example.com
+      www.shop.example.com
+      api.shop.example.com
+  key: 5:copy-dns
+  kind: copy
+  label: Copy DNS names

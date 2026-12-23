@@ -136,13 +136,15 @@ type formRun struct {
 	check     *FormCheck
 	// Some input could not be drawn, for want of room or time.
 	cut bool
+	// settings: it begins with the plugin's settings, and saves them.
+	settings bool
 }
 
 type fieldRun struct {
 	n    *pnode
 	id   string
 	step *pnode // of a flow
-	sent bool // the window sent a value for it
+	sent bool   // the window sent a value for it
 	// wrong: it sent one of another type.
 	wrong bool
 	value any // that value
@@ -151,6 +153,7 @@ type fieldRun struct {
 	def, when, off res
 	hidden         bool
 	done           bool
+	set            bool // def is the setting
 }
 
 // keep notes whether the input n is sensitive.
@@ -184,7 +187,7 @@ func (ev *ev) runForm(inputs, steps []*pnode, id, submit string, s *bind) *formR
 	if c.input == nil {
 		c.input = map[string]any{}
 	}
-	r := &formRun{ev: ev, rev: int(sent.Rev), fields: map[string]*fieldRun{}, steps: map[*pnode]res{}, s: &c}
+	r := &formRun{ev: ev, rev: int(sent.Rev), fields: map[string]*fieldRun{}, steps: map[*pnode]res{}, s: &c, settings: ev.t.Slot == "settings" && submit != ""}
 	if ev.wants(submit) {
 		r.submitted = ev.in.Input != nil
 		r.check = &FormCheck{Fields: map[string]string{}}
@@ -289,6 +292,12 @@ func (r *formRun) shows(st *pnode) res {
 
 func (r *formRun) defaultOf(f *fieldRun) res {
 	d := f.n.get("default")
+	if r.settings && !f.n.litBool("sensitive", false) {
+		if v, ok := r.setting(f); ok {
+			f.set = true
+			return res{v: v}
+		}
+	}
 	if d == nil || d.expr == nil || f.n.litBool("sensitive", false) {
 		return res{v: zeroValue(f.n)}
 	}
@@ -376,6 +385,9 @@ func (ev *ev) form(f *pnode, s *bind, k string) *Block {
 	b.Inputs = r.inputs(f.list("inputs"), k, b.ReadOnly != nil)
 	b.Errors = r.rules(f.list("validate"), b.Inputs)
 	r.finish(b.Errors)
+	if d := ev.draft(f.child("submit"), r); d != nil {
+		ev.made = d
+	}
 	return b
 }
 

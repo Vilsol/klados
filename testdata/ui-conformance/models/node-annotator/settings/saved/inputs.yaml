@@ -1,0 +1,5 @@
+# What is saved goes before the defaults. Of the secret one the host only says that it is there.
+host:
+  settingDefaults: {refreshInterval: 30, showTaintCount: true, healthThreshold: ready}
+  settings: {refreshInterval: 45, showTaintCount: false, useToken: true}
+  secretsSaved: [token]

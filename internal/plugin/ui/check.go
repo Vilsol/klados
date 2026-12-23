@@ -145,6 +145,9 @@ func (w *tw) check(elem string, n *node, path []string, sc scope, parentOwner, k
 			}
 		}
 		typ, _ := n.get("type").str()
+		if w.slot == "settings" && (typ == "resourcePicker" || typ == "namespacePicker") {
+			w.keyProblem(n, "type", path, 4, SeverityError, "a settings template has no "+typ+": it shows no cluster", "take the name as text")
+		}
 		for _, key := range []string{"min", "max"} {
 			if b, ok := n.get(key).str(); ok && typ == "quantity" {
 				if _, err := celenv.ParseQuantity(b); err != nil {
@@ -323,8 +326,8 @@ func (w *tw) checkView(n *node, path []string) {
 
 func (w *tw) checkDataFn(n *node, path []string) {
 	name, ok := n.get("fn").str()
-	if !ok {
-		return
+	if !ok || w.p.in.App != nil {
+		return // klados' own are in the binary: package builtin has their names
 	}
 	m := w.p.in.Manifest
 	var declared []string
@@ -679,6 +682,9 @@ func (w *tw) checkAction(elem string, n *node, path []string, sc scope, parentOw
 	if kind == "saveSettings" && !(w.slot == "settings" && key == "submit") {
 		w.problem(n, -1, path, 4, SeverityError, "saveSettings is only the submit of the settings slot's form", "use it in a settings template")
 	}
+	if w.slot == "settings" && (key == "submit" && kind != "saveSettings" || key != "submit" && !slices.Contains(settingsActions, kind)) {
+		w.problem(n, -1, path, 4, SeverityError, fmt.Sprintf("a settings template cannot have a %s action: it does nothing but save the settings", kind), "submit with saveSettings: true; beside it there may be copy and external")
+	}
 	if w.slot == "createForm" && key == "submit" && kind != "apply" {
 		w.problem(n, -1, path, 4, SeverityError, "a createForm's form submits with apply", "write submit: {label: Create, apply: {object: …}}")
 	}
@@ -699,7 +705,7 @@ func (w *tw) checkAction(elem string, n *node, path []string, sc scope, parentOw
 			}
 		}
 	case "command":
-		if !w.p.hasWasm() {
+		if w.p.in.App == nil && !w.p.hasWasm() {
 			w.problem(n.get("command"), -1, append(slices.Clone(path), "command"), 4, SeverityError, "a command action runs the plugin's Wasm module, and the manifest names none", "set extensions.enrichers.wasm, or use a patch, apply or delete action")
 		}
 	case "navigate":
@@ -723,6 +729,9 @@ func (w *tw) checkAction(elem string, n *node, path []string, sc scope, parentOw
 			if !ok {
 				w.problem(obj, -1, append(slices.Clone(path), "apply", "object"), 5, SeverityError, "apply.object must give apiVersion and kind as constants, so the host can check permissions before the plugin runs", "write {'apiVersion': 'velero.io/v1', 'kind': 'Backup', …}, every key once and as a constant")
 			} else {
+				if w.slot == "createForm" && g != w.gvr {
+					w.problem(obj, -1, append(slices.Clone(path), "apply", "object"), 4, SeverityError, fmt.Sprintf("a createForm for %s makes a %s", w.gvr, g), "the user is told that it is for the kind of gvr: make one of that kind")
+				}
 				w.target(append(slices.Clone(path), "apply", "object"), g)
 				verbs := []string{"create"}
 				if m, _ := n.get("apply").get("mode").str(); m == "serverSide" {

@@ -224,6 +224,7 @@ func TestAUserAtAnActionOfATemplate(t *testing.T) {
 		u.press("Enter")
 		testza.AssertLen(t, k.reqs, 2)
 		u.types("apps")
+		u.hasRead("Change")
 		u.press("Enter")
 		testza.AssertLen(t, k.reqs, 3)
 		testza.AssertEqual(t, []string{"q1", "apps"}, []string{k.reqs[2].Confirms, k.reqs[2].Typed})

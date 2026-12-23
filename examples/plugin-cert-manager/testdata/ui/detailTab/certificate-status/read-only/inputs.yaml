@@ -1,0 +1,2 @@
+object: ../../../../certificate.yaml
+host: {readOnly: true}

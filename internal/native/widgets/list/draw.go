@@ -28,6 +28,9 @@ func (l *List) origin(pinned bool) float32 {
 	return -l.T.Left()
 }
 
+// markWidth is what the mark at the title of a plugin's column takes.
+const markWidth = 14
+
 func (l *List) drawHead(dc *gui.DrawContext, pinned bool) {
 	l.Draws++
 	dc.FilledRect(0, dc.Height-1, dc.Width, 1, l.c.Border)
@@ -58,6 +61,9 @@ func (l *List) drawHead(dc *gui.DrawContext, pinned bool) {
 		if sorted {
 			room -= 14
 		}
+		if c.Plugin != "" {
+			room -= markWidth
+		}
 		measure := func(t string) float32 { return dc.TextWidth(t, style) }
 		title := core.Cut(c.Title, room, measure)
 		width := measure(title)
@@ -66,6 +72,17 @@ func (l *List) drawHead(dc *gui.DrawContext, pinned bool) {
 			tx = x + s.W - padX - width
 		}
 		dc.Text(look.Snap(dc, tx), y, title, style)
+		if c.Plugin != "" {
+			mark := gui.CurrentTheme().TextStyleIconSmall
+			mark.Color, mark.Size = l.c.Muted, look.Size(13)
+			mx := tx + width + 4
+			if c.Align == resource.AlignRight {
+				mx = tx - markWidth
+			} else {
+				width += markWidth
+			}
+			dc.Text(look.Snap(dc, mx), y+1, gui.IconPlug, mark)
+		}
 		if sorted {
 			ax, ay := tx+width+6, dc.Height/2
 			if c.Align == resource.AlignRight {

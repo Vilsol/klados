@@ -87,11 +87,11 @@ export type DataSource = {
  */
 export type Metric = {
   /**
-   * PromQL. ${...} may appear only inside a double-quoted label value; the host escapes the result.
+   * PromQL. ${...} may stand for a label's value in double quotes (of =~ and !~ too, where it is quoted), for a duration in [...] or after offset, and for a number; the host writes it so that it cannot change the query.
    */
   query?: string;
   /**
-   * Instant vector or range.
+   * instant: a list of {labels, t, v}. range: a list of {labels, points: [{t, v}]}.
    */
   type?: "instant" | "range";
   /**
@@ -99,7 +99,7 @@ export type Metric = {
    */
   range?: "15m" | "1h" | "6h" | "24h" | "7d";
   /**
-   * metrics-server usage instead of a query.
+   * What the panel's object uses in all, from Prometheus or metrics-server, instead of a query.
    */
   usage?: "cpu" | "memory";
   /**
@@ -2808,7 +2808,7 @@ export type TableSpec = {
     [k: string]: unknown;
   };
   /**
-   * A search box. Default: true for view and paged sources.
+   * A search box. Default: true for a view, and for a paged table of more than 20 rows.
    */
   search?: boolean;
   /**
@@ -3492,6 +3492,49 @@ export type Action8 = {
  */
 export type Actions4 = Action[];
 /**
+ * tree.
+ */
+export type TreeSpec = {
+  source?: TreeSource;
+  /**
+   * The top-level nodes.
+   */
+  roots?: string;
+  /**
+   * A node's children, item bound.
+   */
+  children?: string;
+  node?: TreeNode;
+  /**
+   * Levels open at first.
+   */
+  expandDepth?: number;
+  /**
+   * Nodes drawn at most.
+   */
+  maxNodes?: number;
+  /**
+   * Shown with no rows.
+   */
+  empty?:
+    | Text
+    | {
+        emptyState: EmptyStateSpec1;
+        /**
+         * This interface was referenced by `undefined`'s JSON-Schema definition
+         * via the `patternProperty` "^x-".
+         */
+        [k: string]: unknown;
+      };
+  /**
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   */
+  [k: string]: unknown;
+} & {
+  [k: string]: unknown;
+};
+/**
  * logs: the host's log viewer.
  */
 export type LogsSpec = {
@@ -3554,11 +3597,11 @@ export type ChartSeries = {
    */
   label: string;
   /**
-   * PromQL; ${...} only inside a double-quoted label value.
+   * PromQL; ${...} where metric.query takes it. Several results are several lines, named by the labels that differ.
    */
   query?: string;
   /**
-   * metrics-server usage of the panel's object.
+   * What the panel's object uses in all, from Prometheus or metrics-server.
    */
   usage?: "cpu" | "memory";
   /**
@@ -3580,11 +3623,11 @@ export type ChartSeries = {
      */
     label: string;
     /**
-     * PromQL; ${...} only inside a double-quoted label value.
+     * PromQL; ${...} where metric.query takes it. Several results are several lines, named by the labels that differ.
      */
     query?: string;
     /**
-     * metrics-server usage of the panel's object.
+     * What the panel's object uses in all, from Prometheus or metrics-server.
      */
     usage?: "cpu" | "memory";
     /**
@@ -3606,11 +3649,11 @@ export type ChartSeries = {
      */
     label: string;
     /**
-     * PromQL; ${...} only inside a double-quoted label value.
+     * PromQL; ${...} where metric.query takes it. Several results are several lines, named by the labels that differ.
      */
     query?: string;
     /**
-     * metrics-server usage of the panel's object.
+     * What the panel's object uses in all, from Prometheus or metrics-server.
      */
     usage?: "cpu" | "memory";
     /**
@@ -3632,11 +3675,11 @@ export type ChartSeries = {
      */
     label: string;
     /**
-     * PromQL; ${...} only inside a double-quoted label value.
+     * PromQL; ${...} where metric.query takes it. Several results are several lines, named by the labels that differ.
      */
     query?: string;
     /**
-     * metrics-server usage of the panel's object.
+     * What the panel's object uses in all, from Prometheus or metrics-server.
      */
     usage?: "cpu" | "memory";
     /**
@@ -3658,11 +3701,11 @@ export type ChartSeries = {
      */
     label: string;
     /**
-     * PromQL; ${...} only inside a double-quoted label value.
+     * PromQL; ${...} where metric.query takes it. Several results are several lines, named by the labels that differ.
      */
     query?: string;
     /**
-     * metrics-server usage of the panel's object.
+     * What the panel's object uses in all, from Prometheus or metrics-server.
      */
     usage?: "cpu" | "memory";
     /**
@@ -3684,11 +3727,11 @@ export type ChartSeries = {
      */
     label: string;
     /**
-     * PromQL; ${...} only inside a double-quoted label value.
+     * PromQL; ${...} where metric.query takes it. Several results are several lines, named by the labels that differ.
      */
     query?: string;
     /**
-     * metrics-server usage of the panel's object.
+     * What the panel's object uses in all, from Prometheus or metrics-server.
      */
     usage?: "cpu" | "memory";
     /**
@@ -3710,11 +3753,11 @@ export type ChartSeries = {
      */
     label: string;
     /**
-     * PromQL; ${...} only inside a double-quoted label value.
+     * PromQL; ${...} where metric.query takes it. Several results are several lines, named by the labels that differ.
      */
     query?: string;
     /**
-     * metrics-server usage of the panel's object.
+     * What the panel's object uses in all, from Prometheus or metrics-server.
      */
     usage?: "cpu" | "memory";
     /**
@@ -3736,11 +3779,11 @@ export type ChartSeries = {
      */
     label: string;
     /**
-     * PromQL; ${...} only inside a double-quoted label value.
+     * PromQL; ${...} where metric.query takes it. Several results are several lines, named by the labels that differ.
      */
     query?: string;
     /**
-     * metrics-server usage of the panel's object.
+     * What the panel's object uses in all, from Prometheus or metrics-server.
      */
     usage?: "cpu" | "memory";
     /**
@@ -7072,28 +7115,19 @@ export interface ListItem {
   [k: string]: unknown;
 }
 /**
- * tree.
+ * What klados makes the nodes of.
  */
-export interface TreeSpec {
+export interface TreeSource {
   /**
-   * The top-level nodes.
+   * The schema, as in a CustomResourceDefinition.
    */
-  roots: string;
+  schema: string;
   /**
-   * A node's children, item bound.
+   * One CEL expression yielding a string.
    */
-  children?: string;
-  node: TreeNode;
+  search?: string;
   /**
-   * Levels open at first.
-   */
-  expandDepth?: number;
-  /**
-   * Nodes drawn at most.
-   */
-  maxNodes?: number;
-  /**
-   * This interface was referenced by `TreeSpec`'s JSON-Schema definition
+   * This interface was referenced by `TreeSource`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
    */
   [k: string]: unknown;

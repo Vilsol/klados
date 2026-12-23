@@ -1,0 +1,94 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "crd-schema",
+  "label": "Schema",
+  "blocks": [
+    {
+      "t": "form",
+      "k": "0",
+      "id": "view",
+      "layout": "grid",
+      "inputs": [
+        {
+          "t": "input",
+          "k": "0:version",
+          "id": "version",
+          "type": "select",
+          "label": "Version",
+          "value": "v1",
+          "required": true,
+          "options": [
+            {
+              "value": "v1",
+              "label": "v1 (stored)"
+            },
+            {
+              "value": "v1beta1",
+              "label": "v1beta1 (deprecated)"
+            }
+          ]
+        },
+        {
+          "t": "input",
+          "k": "0:search",
+          "id": "search",
+          "type": "text",
+          "label": "Find a field",
+          "help": "Its name, or the end of its path: template.spec",
+          "value": "Ports.port",
+          "maxLength": 1024
+        }
+      ],
+      "live": true,
+      "inputRev": 1
+    },
+    {
+      "t": "tree",
+      "k": "2",
+      "nodes": [
+        {
+          "k": "spec",
+          "label": "spec",
+          "value": {
+            "t": "text",
+            "text": "object, required"
+          },
+          "detail": "What the widget is to be like.",
+          "children": [
+            {
+              "k": "spec.containers",
+              "label": "containers",
+              "value": {
+                "t": "text",
+                "text": "[]object"
+              },
+              "detail": "What it runs.",
+              "children": [
+                {
+                  "k": "spec.containers.ports",
+                  "label": "ports",
+                  "value": {
+                    "t": "text",
+                    "text": "[]object"
+                  },
+                  "children": [
+                    {
+                      "k": "spec.containers.ports.port",
+                      "label": "port",
+                      "value": {
+                        "t": "text",
+                        "text": "integer"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "expandDepth": 32
+    }
+  ]
+}

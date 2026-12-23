@@ -92,6 +92,9 @@ func (l *List) say(i int, c core.Column) string {
 	if c.Pinned {
 		order += ", pinned"
 	}
+	if c.Plugin != "" {
+		order += ", from the plugin " + c.Plugin
+	}
 	return fmt.Sprintf("%s, column %d of %d", order, i+1, len(l.T.Columns()))
 }
 

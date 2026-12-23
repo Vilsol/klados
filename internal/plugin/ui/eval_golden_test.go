@@ -16,6 +16,7 @@ import (
 	jsonschema "github.com/santhosh-tekuri/jsonschema/v6"
 	k8syaml "sigs.k8s.io/yaml"
 
+	"github.com/Vilsol/klados/internal/metrics"
 	"github.com/Vilsol/klados/internal/plugin/schema"
 )
 
@@ -37,15 +38,18 @@ type caseInputs struct {
 	Output   string `json:"output"`
 	StaleFor string `json:"staleFor"`
 	Host     struct {
-		ClusterID    string         `json:"clusterId"`
-		ClusterName  string         `json:"clusterName"`
-		ReadOnly     bool           `json:"readOnly"`
-		Namespaces   []string       `json:"namespaces"`
-		Now          string         `json:"now"`
-		Locale       string         `json:"locale"`
-		GVR          string         `json:"gvr"`
-		Settings     map[string]any `json:"settings"`
-		Capabilities []string       `json:"capabilities"`
+		ClusterID   string         `json:"clusterId"`
+		ClusterName string         `json:"clusterName"`
+		ReadOnly    bool           `json:"readOnly"`
+		Namespaces  []string       `json:"namespaces"`
+		Now         string         `json:"now"`
+		Locale      string         `json:"locale"`
+		GVR         string         `json:"gvr"`
+		Settings    map[string]any `json:"settings"`
+		// Those of the settings' schema, and the secret ones that are saved.
+		SettingDefaults map[string]any `json:"settingDefaults"`
+		SecretsSaved    []string       `json:"secretsSaved"`
+		Capabilities    []string       `json:"capabilities"`
 	} `json:"host"`
 	Data map[string]struct {
 		State    string `json:"state"`
@@ -55,6 +59,18 @@ type caseInputs struct {
 		// Incomplete is why the value may lack some.
 		Incomplete string `json:"incomplete"`
 	} `json:"data"`
+	// Metrics are answers by their query, or by "usage cpu": the values of each
+	// series are a minute apart, the last one from host.now.
+	Metrics map[string]struct {
+		Series []struct {
+			Labels map[string]string `json:"labels"`
+			Values []float64         `json:"values"`
+		} `json:"series"`
+		Error       string `json:"error"`
+		Fault       bool   `json:"fault"`
+		Unavailable string `json:"unavailable"`
+		StaleFor    string `json:"staleFor"`
+	} `json:"metrics"`
 	Views map[string]struct {
 		Count  int                       `json:"count"`
 		Facets map[string]map[string]int `json:"facets"`
@@ -64,6 +80,8 @@ type caseInputs struct {
 		Total    *int     `json:"total"`
 		Offset   int      `json:"offset"`
 		Count    int      `json:"count"`
+		Sort     string   `json:"sort"`
+		Search   string   `json:"search"`
 		Expanded []string `json:"expanded"`
 	} `json:"tables"`
 	Kinds kinds             `json:"kinds"`
@@ -159,7 +177,7 @@ func caseBindings(t testing.TB, tmpl *Template, plugin, version string, in caseI
 	}
 	h := in.Host
 	b.Host = Host{ClusterID: orText(h.ClusterID, "k0a1b2c3d4e"), ClusterName: orText(h.ClusterName, "test"), ReadOnly: h.ReadOnly,
-		Namespaces: h.Namespaces, Now: fixedNow, Plugin: plugin, PluginVersion: version, Settings: h.Settings, Locale: h.Locale,
+		Namespaces: h.Namespaces, Now: fixedNow, Plugin: plugin, PluginVersion: version, Settings: h.Settings, SettingDefaults: h.SettingDefaults, SecretsSaved: h.SecretsSaved, Locale: h.Locale,
 		GVR: h.GVR, Capabilities: h.Capabilities, Version: "v1.31.2"}
 	if h.Now != "" {
 		now, err := time.Parse(time.RFC3339, h.Now)
@@ -218,6 +236,39 @@ func caseBindings(t testing.TB, tmpl *Template, plugin, version string, in caseI
 			b.Data[name] = r
 		}
 	}
+	if len(in.Metrics) > 0 {
+		answers := map[string]*MetricAnswer{}
+		for query, m := range in.Metrics {
+			a := &MetricAnswer{Known: m.Series != nil, Error: m.Error, Fault: m.Fault, Unavailable: m.Unavailable}
+			for _, s := range m.Series {
+				one := metrics.TimeSeries{Labels: s.Labels}
+				for i, v := range s.Values {
+					one.Points = append(one.Points, metrics.TimeSeriesPoint{Timestamp: b.Host.Now.Unix() - int64(len(s.Values)-1-i)*60, Value: v})
+				}
+				a.Series = append(a.Series, one)
+			}
+			if m.StaleFor != "" {
+				d, err := time.ParseDuration(m.StaleFor)
+				testza.AssertNoError(t, err)
+				a.Since = b.Host.Now.Add(-d)
+			}
+			answers[query] = a
+		}
+		of := func(q MetricQuery) *MetricAnswer { return answers[orText(q.Query, "usage "+q.Usage)] }
+		for _, r := range Sources(t.Context(), tmpl, b) {
+			if r.Kind == "metric" && r.Failed == nil {
+				if b.Data == nil {
+					b.Data = map[string]DataResult{}
+				}
+				b.Data[r.Name] = of(r.Metric).Result(r.Metric)
+			}
+		}
+		b.Metrics = map[string]*MetricAnswer{}
+		for key, q := range Evaluate(t.Context(), tmpl, b).Metrics {
+			b.Metrics[key] = of(q)
+		}
+		b.Spent = 0
+	}
 	if len(in.Views) > 0 {
 		b.Views = map[string]ViewSummary{}
 		for name, v := range in.Views {
@@ -227,7 +278,7 @@ func caseBindings(t testing.TB, tmpl *Template, plugin, version string, in caseI
 	if len(in.Tables) > 0 {
 		b.Tables = map[string]TableState{}
 		for k, v := range in.Tables {
-			b.Tables[k] = TableState{Total: v.Total, Offset: v.Offset, Count: v.Count, Expanded: v.Expanded}
+			b.Tables[k] = TableState{Total: v.Total, Offset: v.Offset, Count: v.Count, Sort: v.Sort, Search: v.Search, Expanded: v.Expanded}
 		}
 	}
 	return b, in.Dialog

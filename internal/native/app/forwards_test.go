@@ -18,7 +18,7 @@ import (
 	"github.com/Vilsol/klados/internal/ui/uitest"
 )
 
-func (u *user) opened() string {
+func (u *user) browsed() string {
 	u.Helper()
 	var uri string
 	u.until("the browser", func() bool {
@@ -83,7 +83,7 @@ func TestForwards_FromAPodWithTheKeyboard(t *testing.T) {
 	u.press("Enter")
 	u.press("Ctrl+A", "Backspace", "Ctrl+Enter")
 	u.misses("dialog", "Forward a port of Pod pod-0000029")
-	uri := u.opened()
+	uri := u.browsed()
 	testza.AssertTrue(t, strings.HasPrefix(uri, "http://localhost:"), uri)
 	testza.AssertEqual(t, "Hello from pod-0000029, port 8080: /\n", fetched(t, uri))
 	u.sees("treeitem", fmt.Sprintf("%s  →  Pod pod-0000029:8080, active", strings.TrimPrefix(uri, "http://localhost:")))
@@ -130,7 +130,7 @@ func TestForwards_WhatBecomesOfThem(t *testing.T) {
 	u.press("Ctrl+A", "Backspace")
 	u.types("80")
 	u.press("Enter")
-	uri := u.opened()
+	uri := u.browsed()
 
 	// An outage: it is there again after it.
 	m.Clusters["prod"].Net.Refuse()
@@ -187,7 +187,7 @@ func TestShots_Forwards(t *testing.T) {
 	u.press("Ctrl+A", "Backspace")
 	u.types("80")
 	u.press("Enter")
-	u.opened()
+	u.browsed()
 	u.press("Alt+P")
 	u.reads("item", "Pod pod-0000029:80", "active")
 	u.client.shot("forwards-dark", 1)

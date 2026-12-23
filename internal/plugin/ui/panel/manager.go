@@ -60,14 +60,17 @@ type Config struct {
 	Views    realtime.Views
 	// Functions has the results of data functions; nil for none.
 	Functions *plugin.DataFunctions
+	// Metrics answers queries; nil for none. It may wait.
+	Metrics Metrics
 }
 
 // Plugins is the plugin service as the manager needs it.
 type Plugins interface {
 	// Plugin is the active plugin of that name as it is loaded now.
 	Plugin(name string) (Plugin, bool)
-	// Settings are the plugin's settings (host.settings).
-	Settings(name string) map[string]any
+	// Settings are the plugin's settings (host.settings) but the secret ones, of
+	// which secrets has the names of those that are saved.
+	Settings(name string) (settings map[string]any, secrets []string)
 	// WatchSettings calls fn after they changed.
 	WatchSettings(name string, fn func()) (cancel func())
 	// Warn shows text on the plugin's page.
@@ -82,8 +85,12 @@ type Plugin struct {
 	// Enriches tells whether its module has output for objects of a kind, once
 	// it runs.
 	Enriches func(gvr string) bool
+	// Metrics: it may query the cluster's Prometheus.
+	Metrics bool
 	// Functions are the data functions that the manifest declares, by name.
 	Functions map[string]types.DataFunction
+	// SettingDefaults are those of the settings' schema.
+	SettingDefaults map[string]any
 }
 
 func (p Plugin) function(name string) types.DataFunction {
@@ -107,7 +114,9 @@ type Facts struct {
 	ReadOnly     bool
 	Version      string
 	Capabilities []string
-	Health       map[string]any
+	// Measuring: klados has not found out yet whether there are metrics.
+	Measuring bool
+	Health    map[string]any
 	// Trouble is why nothing new comes from the cluster now (it is
 	// unreachable, the login expired), for the user; empty when it does.
 	Trouble string
@@ -127,6 +136,7 @@ type Manager struct {
 	cancel  context.CancelFunc
 	wg      sync.WaitGroup
 	sources sources
+	meters  meters
 	shown   shown
 	// turns bounds the templates that compute at once, so that the lists keep
 	// processors whatever they do.
@@ -158,6 +168,7 @@ func New(ctx context.Context, cfg Config) *Manager {
 	m := &Manager{cfg: cfg, inputs: map[string]*inputs{}, plugins: map[string]*pluginState{}, turns: make(chan struct{}, max(1, runtime.GOMAXPROCS(0)/2))}
 	m.ctx, m.cancel = context.WithCancel(context.WithoutCancel(ctx))
 	m.sources = sources{ctx: m.ctx, cfg: cfg, m: m, held: map[string]*source{}}
+	m.meters = meters{m: m, held: map[meterKey]*meter{}}
 	return m
 }
 
@@ -166,6 +177,7 @@ func (m *Manager) Close() {
 	m.mu.Lock()
 	m.cancel()
 	m.mu.Unlock()
+	m.meters.close()
 	m.wg.Wait()
 	m.shown.close()
 }
@@ -201,8 +213,8 @@ func (m *Manager) Open(_ context.Context, req realtime.PanelRequest, notify func
 		in = made
 	}
 	h := &handle{m: m, req: req, notify: notify}
-	if len(req.Host.Tabs) > 0 {
-		h.own = &own{tabs: req.Host.Tabs}
+	if len(req.Host.Tabs)+len(req.Host.Tables) > 0 {
+		h.own = &own{tabs: req.Host.Tabs, tables: req.Host.Tables}
 	}
 	if err := h.joinLocked(in); err != nil {
 		return nil, err
@@ -235,14 +247,28 @@ func (h *handle) joinLocked(in *inputs) error {
 		m.inputs[in.key] = in
 		m.wg.Go(in.run)
 	}
-	e := in.plain
-	if e == nil || h.own != nil {
+	e := in.sameLocked(h.own)
+	if e == nil {
 		e = in.newEvaluationLocked(h.own)
 	}
 	if h.own == nil {
 		in.plain = e
 	}
 	h.holdLocked(e)
+	return nil
+}
+
+// sameLocked is the evaluation for windows that add o. What somebody types is of
+// one window. m.mu held.
+func (in *inputs) sameLocked(o *own) *evaluation {
+	if o == nil {
+		return in.plain
+	}
+	for e := range in.evals {
+		if o.typed == 0 && o.equal(e.own.Load()) {
+			return e
+		}
+	}
 	return nil
 }
 
@@ -300,7 +326,7 @@ func (h *handle) Update(host realtime.PanelHost) {
 		return
 	}
 	was := h.ev.in
-	chose := !maps.Equal(h.req.Host.Tabs, host.Tabs)
+	chose := !maps.Equal(h.req.Host.Tabs, host.Tabs) || !maps.EqualFunc(h.req.Host.Tables, host.Tables, realtime.PanelTable.Equal)
 	h.req.Host = host
 	key := h.req.ShareKey()
 	if chose {
@@ -308,7 +334,7 @@ func (h *handle) Update(host realtime.PanelHost) {
 		if h.own != nil {
 			o = *h.own
 		}
-		o.tabs = host.Tabs
+		o.tabs, o.tables = host.Tabs, host.Tables
 		if key == was.key {
 			h.addLocked(&o)
 		} else {
@@ -338,10 +364,10 @@ func (h *handle) SetInput(in realtime.PanelInput) {
 	if h.ev == nil {
 		return
 	}
-	o := own{forms: map[string]ui.FormValues{}}
+	o := own{forms: map[string]ui.FormValues{}, typed: realtime.NextVersion()}
 	if h.own != nil {
 		maps.Copy(o.forms, h.own.forms)
-		o.tabs = h.own.tabs
+		o.tabs, o.tables = h.own.tabs, h.own.tables
 	}
 	o.forms[in.Form] = ui.FormValues{Rev: in.Rev, Values: in.Values}
 	h.addLocked(&o)
@@ -349,16 +375,23 @@ func (h *handle) SetInput(in realtime.PanelInput) {
 
 // addLocked makes o what the window adds. m.mu held.
 func (h *handle) addLocked(o *own) {
-	was, first := h.ev, h.own == nil
+	was := h.ev
 	h.own = o
-	if !first {
-		was.own.Store(h.own)
+	e := was.in.sameLocked(o)
+	switch {
+	case e == was:
+		return
+	case e != nil:
+	case was != was.in.plain && len(was.holders) == 1:
+		was.own.Store(o)
 		was.in.poke(changedWindow)
 		return
+	default:
+		e = was.in.newEvaluationLocked(o)
+		e.from = was
+		e.state.Store(was.state.Load())
 	}
-	e := was.in.newEvaluationLocked(h.own)
-	e.from = was
-	e.state.Store(was.state.Load())
+	was.next.Store(e)
 	h.leaveLocked()
 	h.holdLocked(e)
 }

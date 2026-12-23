@@ -1,0 +1,75 @@
+{
+  "model": "model/1.0",
+  "slot": "createForm",
+  "template": "maintenance-note",
+  "label": "Maintenance note",
+  "blocks": [
+    {
+      "t": "text",
+      "k": "0",
+      "text": "A note for whoever looks at the nodes while you work on them."
+    },
+    {
+      "t": "form",
+      "k": "1",
+      "id": "note",
+      "layout": "stack",
+      "inputs": [
+        {
+          "t": "input",
+          "k": "1:name",
+          "id": "name",
+          "type": "text",
+          "label": "Name",
+          "value": "maintenance",
+          "required": true,
+          "maxLength": 1024,
+          "format": "dns1123Subdomain"
+        },
+        {
+          "t": "input",
+          "k": "1:namespace",
+          "id": "namespace",
+          "type": "namespacePicker",
+          "label": "Namespace",
+          "placeholder": "Where",
+          "required": true,
+          "error": "This field is required."
+        },
+        {
+          "t": "input",
+          "k": "1:note",
+          "id": "note",
+          "type": "textarea",
+          "label": "Note",
+          "required": true,
+          "error": "This field is required.",
+          "maxLength": 500,
+          "rows": 4
+        },
+        {
+          "t": "input",
+          "k": "1:urgent",
+          "id": "urgent",
+          "type": "toggle",
+          "label": "Urgent"
+        }
+      ],
+      "submit": {
+        "t": "action",
+        "k": "1:submit:create-note",
+        "id": "create-note",
+        "label": "Create note",
+        "kind": "apply",
+        "intent": "default",
+        "mutates": true
+      },
+      "inputRev": 0
+    }
+  ],
+  "draft": {
+    "gvr": "core.v1.configmaps",
+    "rev": 0,
+    "yaml": "apiVersion: v1\ndata:\n  note: \"\"\n  urgent: \"false\"\nkind: ConfigMap\nmetadata:\n  labels:\n    node-annotator.klados.io/note: \"true\"\n  name: maintenance\n  namespace: \"\"\n"
+  }
+}

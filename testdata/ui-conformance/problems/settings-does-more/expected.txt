@@ -1,0 +1,1 @@
+ui/settings.yaml:11:9: /blocks/0/form/submit: a settings template cannot have a apply action: it does nothing but save the settings; submit with saveSettings: true; beside it there may be copy and external

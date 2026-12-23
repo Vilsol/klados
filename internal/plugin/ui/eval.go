@@ -41,12 +41,18 @@ type Bindings struct {
 	// its lookups (ResolveSources), by source name. A source with no entry
 	// is pending. const sources need no entry.
 	Data map[string]DataResult
+	// Metrics holds what is known of the answers to the queries of charts, by
+	// MetricQuery.Identity. One with no entry is pending.
+	Metrics map[string]*MetricAnswer
 	// Views holds the declared views' summaries, by name; a declared view
 	// with no entry is pending.
 	Views map[string]ViewSummary
 	// Tables holds the state of tables by their model key: a view table's
 	// row count, a paged table's window, open rows.
 	Tables map[string]TableState
+	// Kept is what the evaluations over the same inputs and forms share of their
+	// paged tables; nil for one that stands alone.
+	Kept *Kept
 	// Tabs holds what a window chose in blocks, by their model key: the tab of a
 	// tabs block (else its first visible one), how many entries of a list to show
 	// (MaxShown).
@@ -78,7 +84,11 @@ type Host struct {
 	// PluginVersion is the plugin's version.
 	PluginVersion string
 	Settings      map[string]any
-	Locale        string
+	// SettingDefaults are those of the settings' schema, SecretsSaved the
+	// sensitive settings that have a value. Both are for a settings form alone.
+	SettingDefaults map[string]any
+	SecretsSaved    []string
+	Locale          string
 }
 
 // OutputState is what is known of the plugin's output for the object
@@ -130,8 +140,13 @@ type ViewSummary struct {
 type TableState struct {
 	// Total is a view table's row count, for total in its title and footer.
 	Total *int
-	// Offset and Count are a paged table's window (default 0 and 100).
+	// Offset and Count are a paged table's window (default 0 and 100) of the rows
+	// that have the words of Search, in the order of a column's id, "-" before it
+	// for descending. Keys are those that the rows of the window had: it goes with
+	// them.
 	Offset, Count int
+	Sort, Search  string
+	Keys          []string
 	// Expanded holds the keys of the rows whose expand blocks are open.
 	Expanded []string
 }
@@ -181,8 +196,14 @@ type Result struct {
 	Cost uint64
 	// Tables are the view tables, by their model key.
 	Tables map[string]ViewTable
+	// Metrics are the queries of its charts, by their identity.
+	Metrics map[string]MetricQuery
+	// Windows are the paged tables, by their model key, as they were drawn.
+	Windows map[string]TableState
 	// Texts are the long texts, whole, by the key of their code block (size).
 	Texts map[string]string
+	// Secrets are the values of Secrets that the model offers to reveal, by name.
+	Secrets []SecretKey
 }
 
 // ViewTable is what the panel manager must know of a view table.
@@ -255,6 +276,8 @@ type ev struct {
 	dataSt    map[string]res
 	dataOrder []string
 	dataStale map[string]bool
+	// queries are what its charts ask for.
+	queries map[string]MetricQuery
 	// outputBlocked is the state of expressions that read plugin output
 	// that is not there; outputStale marks those that read outdated output.
 	outputBlocked res
@@ -277,12 +300,15 @@ type ev struct {
 	kept, inline int
 
 	tables   map[string]ViewTable
+	windows  map[string]TableState
+	made     *Draft // of a createForm
 	diags    []Diagnostic
 	diagSeen map[string]bool
 	printer  *message.Printer
 	missing  map[string]bool
 	live     map[*pnode]*formRun // the live forms, evaluated before the rest
 	drawn    []string            // the ids of the forms drawn
+	secrets  []SecretKey
 
 	// For ResolveAction: the action looked for, and the view table row it
 	// runs on, whose metadata tells it from other objects.
@@ -291,6 +317,9 @@ type ev struct {
 	rowRef  *Ref
 	rowMeta map[string]any
 }
+
+// SecretKey names one value of a Secret.
+type SecretKey struct{ Namespace, Name, Key string }
 
 // Evaluate resolves template t with in. It never panics on any input, and
 // errors stay in the element that failed.
@@ -319,7 +348,7 @@ func evaluate(ctx context.Context, t *Template, in *Bindings, dialog string, noM
 	}()
 	res := ev.template(dialog)
 	res.Diagnostics, res.Cost, res.Tables = ev.diags, ev.cost, ev.tables
-	res.Texts = ev.texts
+	res.Texts, res.Secrets, res.Metrics, res.Windows = ev.texts, ev.secrets, ev.queries, ev.windows
 	if ev.stopMsg != "" {
 		late := ev.stopMsg == overTime
 		if ev.asked && !late {
@@ -492,6 +521,7 @@ func (ev *ev) template(dialog string) *Result {
 	if in.Host.ReadOnly {
 		m.ReadOnly = ev.readOnly()
 	}
+	defer func() { m.Draft = ev.made }()
 	if dialog != "" {
 		m.Template = ev.t.ID + "#" + dialog
 		d := root.child("dialogs").child(dialog)

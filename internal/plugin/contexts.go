@@ -87,6 +87,9 @@ func (h *hostAPI) refuseWrite(method, id string) error {
 	}
 	if !c.ReadOnly(id) {
 		if !h.bound.asked && !h.perms.AllowsBackgroundWrites() {
+			if h.perms.second {
+				return fmt.Errorf("%s refused: %w; it changes clusters by itself there", method, ErrNotOwner)
+			}
 			if h.deps.Warn != nil && !h.warnedBackground {
 				h.warnedBackground = true
 				h.deps.Warn("It tried to change a cluster by itself, which you did not agree to; klados refused it.")

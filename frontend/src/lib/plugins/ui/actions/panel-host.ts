@@ -1,7 +1,9 @@
-import {PanelText, PreviewAction, RunAction, UndoAction} from "$api/github.com/Vilsol/klados/internal/services/pluginservice.js";
+import {PanelText, PreviewAction, RevealSecret, RunAction, UndoAction} from "$api/github.com/Vilsol/klados/internal/services/pluginservice.js";
 import {operationsStore} from "$lib/stores/operations.svelte";
+import {Code, rpcCode} from "$lib/transport/errors";
 import {serverMessage} from "$lib/utils/errors";
 import type {PanelStore, PanelTarget} from "$lib/realtime/panel-store.svelte";
+import type {ValueSecret} from "../model";
 import type {ActionAnswer, ActionHost, ActionQuestion, ActionRequest, QuestionFacts} from "./host";
 
 /** RunAction's question (ActionConfirmation in internal/services/pluginaction.go). */
@@ -42,8 +44,23 @@ export function panelActions(store: Pick<PanelStore, "state">, target: PanelTarg
       revision: store.state.revision,
       targetUid: uid ?? store.state.targetUid,
     };
+  const secret = async ({namespace, name, key}: ValueSecret, copy: boolean): Promise<string> => {
+    const panel = shown();
+    if (!panel) {
+      throw new Error("there is no connection to klados now");
+    }
+    try {
+      return await RevealSecret(panel, {namespace, name, key, copy});
+    } catch (e) {
+      if (rpcCode(e) === Code.NotFound && shown()?.revision !== panel.revision) {
+        return secret({t: "secret", namespace, name, key}, copy); // of the state that came meanwhile
+      }
+      throw new Error(serverMessage(e));
+    }
+  };
   return {
     shown,
+    secret,
     text: async (k) => {
       const panel = shown();
       if (!panel) {

@@ -2,6 +2,7 @@
 // with registerBlocks (blocks/registry.ts); import each of them here, so that
 // whoever draws a panel gets every block.
 import "./actions";
+import "./chart";
 import "./collections";
 import "./host";
 import "./inputs/register";
@@ -9,7 +10,8 @@ import "./inputs/register";
 export type {ActionAnswer, ActionHost, ActionQuestion, ActionRequest, QuestionFacts, ShownPanel} from "./actions/host";
 export {panelActions} from "./actions/panel-host";
 export {default as Panel} from "./blocks/Panel.svelte";
-export type {PanelHandlers, PanelPlace} from "./blocks/context";
+export type {OpenForm} from "./inputs/host";
+export type {PanelHandlers, PanelPlace, TablePage} from "./blocks/context";
 export type {PanelScope} from "./blocks/memory";
 export type {FormHandlers, FormSources} from "./inputs/host";
 export {panelForms} from "./inputs/panel-host";

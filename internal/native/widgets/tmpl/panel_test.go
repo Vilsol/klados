@@ -230,29 +230,66 @@ func TestCopyAndLinks(t *testing.T) {
 }
 
 func TestSecret(t *testing.T) {
-	r := newRig(t, 600, 300, page(fieldsOf("0", "Password", `{"t":"secret","key":"password","name":"db","namespace":"shop"}`)))
+	const at = `{"t":"secret","key":"password","name":"db","namespace":"shop","rev":"%s"}`
+	of := func(rev string) string { return page(fieldsOf("0", "Password", fmt.Sprintf(at, rev))) }
+	r := newRig(t, 600, 300, of("1"))
 	id := "panel:0:f-Password"
+	reveal := func(b64 string) {
+		t.Helper()
+		r.click(id + ":reveal")
+		testza.AssertFalse(t, r.copies)
+		r.reveal(b64, nil)
+		r.frames(2)
+	}
 	r.click(id + ":reveal")
 	testza.AssertTrue(t, r.hears(gui.AccessRoleButton, "Reveal value of password").State.Has(gui.AccessStateBusy))
 	r.reveal("aHVudGVyMg==", nil)
 	r.frames(2)
 	testza.AssertTrue(t, r.reads("hunter2"))
-	testza.AssertNotNil(t, r.hears(gui.AccessRoleButton, "Hide value of password"))
-	r.click(id + ":copy")
-	testza.AssertEqual(t, []string{"copy hunter2"}, r.done)
-	testza.AssertEqual(t, noon.Add(hideAfter), r.p.wake)
-	r.now = noon.Add(hideAfter)
+	// It shows for as long as the user wants, and is copied as it is by then.
+	r.now = noon.Add(time.Hour)
 	r.w.InvalidateLayout()
 	r.frames(2)
+	testza.AssertTrue(t, r.reads("hunter2"))
+	r.click(id + ":copy")
+	testza.AssertTrue(t, r.copies)
+	r.reveal("bmV3ZXI=", nil)
+	r.frames(2)
+	testza.AssertEqual(t, []string{"copy newer"}, r.done)
+	testza.AssertNotNil(t, r.hears(gui.AccessRoleButton, "Copied value of password"))
+	r.click(id + ":reveal")
+	r.frames(2)
 	testza.AssertFalse(t, r.reads("hunter2"))
-	testza.AssertEqual(t, "", r.p.secrets[id].b64)
+	testza.AssertEqual(t, "", r.p.secrets[id].text.Text)
 
 	r.click(id + ":reveal")
 	r.reveal("", errors.New("not allowed"))
 	r.frames(2)
 	testza.AssertEqual(t, "not allowed", r.hears(gui.AccessRoleImage, "Error").Description)
 
+	// Gone with a change of the Secret, and when nobody looks.
+	reveal("aHVudGVyMg==")
+	r.set(of("2"))
+	r.frames(2)
+	testza.AssertFalse(t, r.reads("hunter2"))
+	reveal("aHVudGVyMg==")
+	r.p.Rest()
+	testza.AssertLen(t, r.p.secrets, 0)
+	r.w.InvalidateLayout()
+	r.frames(2)
+	testza.AssertFalse(t, r.reads("hunter2"))
+
+	reveal("")
+	testza.AssertTrue(t, r.reads("(empty)"))
+	r.click(id + ":reveal")
+	r.frames(2)
+	reveal("/wA=")
+	testza.AssertTrue(t, r.reads("ff 00"))
+	testza.AssertTrue(t, r.reads("Not text, 2 bytes. Copy gives its base64"))
+
 	// An answer that comes when the value is gone is not kept.
+	r.click(id + ":reveal")
+	r.frames(2)
 	r.click(id + ":reveal")
 	r.set(page(`{"t":"text","k":"0","text":"other"}`))
 	r.frames(2)

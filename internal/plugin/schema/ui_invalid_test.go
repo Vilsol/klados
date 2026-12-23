@@ -34,7 +34,7 @@ func TestInvalidTemplatesNameThePath(t *testing.T) {
 		{"two block types", block("{text: a, markdown: b}"), "/blocks/0", ""},
 		{"1.1 block graph is absent in 1.0", block("{graph: {nodes: x, node: {id: a, label: b}}}"), "/blocks/0", ""},
 		{"1.1 block picture is absent in 1.0", block("{picture: svg}"), "/blocks/0", ""},
-		{"1.1 tree source is absent in 1.0", block("{tree: {source: {ownership: {root: self, kinds: [apps.v1.replicasets]}}, node: {label: x}}}"), "/blocks/0/tree", "source"},
+		{"1.1 ownership of a tree source is absent in 1.0", block("{tree: {source: {ownership: {root: self, kinds: [apps.v1.replicasets]}}}}"), "/blocks/0/tree/source", "ownership"},
 		{"unknown field in a sibling-form block", block("{text: hi, colour: red}"), "/blocks/0", "colour"},
 		{"object-form field outside the type key", block("{events: {}, compact: true}"), "/blocks/0", "compact"},
 		{"unknown value field", block("{fields: {items: [{label: A, value: {text: x, colour: red}}]}}"), "/blocks/0/fields/items/0/value", "colour"},

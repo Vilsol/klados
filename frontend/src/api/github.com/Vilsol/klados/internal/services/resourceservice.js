@@ -15,6 +15,13 @@ export function CreateResource(contextName, gvr, $namespace, obj) {
         .then((r) => fromJsonBytes(r.resultJson));
 }
 
+// Whether the cluster would create it, which creates nothing.
+export function TryCreateResource(contextName, gvr, $namespace, obj) {
+    return resource
+        .tryCreateResource({ context: contextName, gvr, namespace: $namespace, objectJson: toJsonBytes(obj) })
+        .then(() => undefined);
+}
+
 // A full replace (PUT). base is the object the edit started from; neither it
 // nor obj may come from the realtime cache (lib/realtime/cache-marks.ts).
 export function UpdateResource(contextName, gvr, $namespace, obj, base) {

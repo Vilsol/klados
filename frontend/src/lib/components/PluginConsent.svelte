@@ -12,6 +12,17 @@
     ondecline,
   }: {question: PluginQuestion; busy?: boolean; onagree: (components: boolean) => void; ondecline: () => void} = $props();
 
+  // The second of a double click, or a key held down, is no answer to what
+  // nobody has read (ConfirmAction).
+  const READ_MS = 500;
+  let read = $state(false);
+  $effect(() => {
+    void question.id; // klados may ask another one next
+    read = false;
+    const timer = setTimeout(() => (read = true), READ_MS);
+    return () => clearTimeout(timer);
+  });
+
   let components = $state(false);
   let cancel = $state<HTMLButtonElement>();
   $effect(() => {
@@ -77,7 +88,9 @@
         </button>
         <button
           type="button"
-          onclick={() => onagree(components)}
+          onkeydown={(e) => e.repeat && e.preventDefault()}
+          onclick={() => read && onagree(components)}
+          aria-disabled={read ? undefined : "true"}
           disabled={busy}
           class="px-3 py-1.5 text-sm rounded border border-border bg-surface-hover font-medium hover:opacity-90 transition-opacity disabled:opacity-50"
         >

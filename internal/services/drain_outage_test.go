@@ -23,6 +23,8 @@ type drainAPI struct {
 	evictions map[string]int
 	polls     int
 	gone      bool
+	// emptyDir is the pod that has such a volume.
+	emptyDir string
 }
 
 func (a *drainAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -37,9 +39,13 @@ func (a *drainAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return map[string]any{"kind": "Status", "apiVersion": "v1", "status": "Failure", "reason": reason, "code": code}
 	}
 	pod := func(name string) map[string]any {
+		volumes := []any{}
+		if name == a.emptyDir {
+			volumes = []any{map[string]any{"name": "scratch", "emptyDir": map[string]any{}}}
+		}
 		return map[string]any{"kind": "Pod", "apiVersion": "v1", "metadata": map[string]any{"name": name, "namespace": "default", "uid": "uid-" + name,
 			"ownerReferences": []any{map[string]any{"apiVersion": "apps/v1", "kind": "ReplicaSet", "name": "rs", "uid": "rs", "controller": true}}},
-			"spec": map[string]any{"nodeName": "node1"}}
+			"spec": map[string]any{"nodeName": "node1", "volumes": volumes}}
 	}
 	name, isPod := strings.CutPrefix(r.URL.Path, "/api/v1/namespaces/default/pods/")
 	switch {
@@ -49,7 +55,7 @@ func (a *drainAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(200, map[string]any{"kind": "APIResourceList", "groupVersion": "v1", "resources": []any{
 			map[string]any{"name": "pods/eviction", "kind": "Eviction", "group": "policy", "version": "v1", "namespaced": true, "verbs": []string{"create"}}}})
 	case r.URL.Path == "/api/v1/nodes/node1":
-		reply(200, map[string]any{"kind": "Node", "apiVersion": "v1", "metadata": map[string]any{"name": "node1"}})
+		reply(200, map[string]any{"kind": "Node", "apiVersion": "v1", "metadata": map[string]any{"name": "node1", "uid": "uid-node1"}})
 	case r.URL.Path == "/api/v1/pods":
 		reply(200, map[string]any{"kind": "PodList", "apiVersion": "v1", "metadata": map[string]any{}, "items": []any{pod("a"), pod("b")}})
 	case isPod && r.Method == http.MethodPost:

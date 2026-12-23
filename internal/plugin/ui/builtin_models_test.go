@@ -92,12 +92,22 @@ func TestBuiltinModels_ManyEntries(t *testing.T) {
 		"crd": {"spec": map[string]any{"group": "example.com", "names": map[string]any{"plural": "widgets"}, "versions": list(n, func(i int) map[string]any {
 			return map[string]any{"name": fmt.Sprintf("v%d", i+1), "served": true, "storage": i == n-1}
 		})}},
-		"configmap":      {"data": quantities, "binaryData": quantities},
-		"serviceaccount": {"secrets": list(n, named), "imagePullSecrets": list(n, named)},
-		"service":        {"spec": map[string]any{"selector": quantities, "ports": list(n, func(i int) map[string]any { return map[string]any{"port": int64(i + 1)} })}},
+		"configmap":        {"data": quantities, "binaryData": quantities},
+		"secret":           {"data": quantities},
+		"drain":            {},
+		"csi-capabilities": {"spec": map[string]any{}},
+		"crd-schema":       {"spec": map[string]any{"versions": []any{map[string]any{"name": "v1", "storage": true, "schema": map[string]any{"openAPIV3Schema": wide(n, 2)}}}}},
+		"serviceaccount":   {"secrets": list(n, named), "imagePullSecrets": list(n, named)},
+		"service":          {"spec": map[string]any{"selector": quantities, "ports": list(n, func(i int) map[string]any { return map[string]any{"port": int64(i + 1)} })}},
 	}
+	pods := list(n, func(i int) map[string]any {
+		return map[string]any{"namespace": "shop", "name": names[i], "reason": "The disruption budget needs it."}
+	})
 	data := map[string]DataResult{
+		"drain": {State: DataReady, Value: map[string]any{"known": true, "active": false, "keepEmptyDir": false, "pods": int64(n), "gone": int64(0), "outcome": "failed", "message": "The pods did not leave.", "left": pods, "log": "",
+			"dropped": int64(0), "plan": map[string]any{"evict": int64(n), "emptyDir": pods, "refuses": "", "problem": ""}}},
 		"roleBindings":        {State: DataReady, Value: []any{}},
+		"classes":             {State: DataReady, Value: list(500, func(i int) map[string]any { return map[string]any{"metadata": named(i)} })},
 		"clusterRoleBindings": {State: DataReady, Value: list(500, func(i int) map[string]any { return map[string]any{"metadata": named(i)} })},
 		"endpoints":           {State: DataReady, Value: map[string]any{"subsets": []any{map[string]any{"addresses": list(n, func(i int) map[string]any { return map[string]any{"ip": fmt.Sprintf("10.0.%d.%d", i/250, i%250)} })}}}},
 	}
@@ -114,7 +124,7 @@ func TestBuiltinModels_ManyEntries(t *testing.T) {
 			assertValidModel(t, r.JSON)
 			testza.AssertLen(t, r.Diagnostics, 0)
 			testza.AssertGreater(t, len(r.Model.Blocks), 0, "all of it is cut")
-			testza.AssertTrue(t, len(r.Model.Notices) > 0 || bytes.Contains(r.JSON, []byte(`"more":`)), "nothing says that there is more")
+			testza.AssertTrue(t, len(r.Model.Notices) > 0 || bytes.Contains(r.JSON, []byte(`"more":`)) || bytes.Contains(r.JSON, []byte(`"window":{"offset":0,"count":100,"found":`)), "nothing says that there is more")
 		})
 	}
 }

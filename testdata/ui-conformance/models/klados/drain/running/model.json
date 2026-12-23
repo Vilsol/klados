@@ -1,0 +1,73 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "drain",
+  "label": "Drain",
+  "blocks": [
+    {
+      "t": "card",
+      "k": "0",
+      "title": "Draining worker-1",
+      "blocks": [
+        {
+          "t": "fields",
+          "k": "0.0",
+          "layout": "stack",
+          "items": [
+            {
+              "label": "Pods gone",
+              "value": {
+                "t": "progress",
+                "fraction": 0.375,
+                "label": "3 of 8"
+              }
+            },
+            {
+              "label": "Pods with emptyDir data",
+              "value": {
+                "t": "text",
+                "text": "stay on the node",
+                "copy": "stay on the node"
+              }
+            }
+          ]
+        },
+        {
+          "t": "actions",
+          "k": "0.1",
+          "align": "start",
+          "actions": [
+            {
+              "t": "action",
+              "k": "0.1:cancel",
+              "id": "cancel",
+              "label": "Cancel drain",
+              "kind": "command",
+              "intent": "default",
+              "mutates": false,
+              "target": {
+                "gvr": "core.v1.nodes",
+                "kind": "Node",
+                "name": "worker-1"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": "code",
+      "k": "4",
+      "title": "Log",
+      "text": "node/node-1 cordoned\nevicting pod shop/web-1\npod/web-1 evicted\n",
+      "language": "log",
+      "maxLines": 15
+    },
+    {
+      "t": "text",
+      "k": "5",
+      "text": "40 older lines are not shown",
+      "tone": "neutral"
+    }
+  ]
+}

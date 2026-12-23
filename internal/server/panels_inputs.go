@@ -29,6 +29,7 @@ func newPanelManager(ctx context.Context, hub *Hub, deps Deps, caps Capabilities
 		Views:    deps.Realtime.Views,
 
 		Functions: deps.Plugin.Functions(),
+		Metrics:   deps.Metrics,
 	})
 }
 
@@ -49,29 +50,30 @@ func (p panelPlugins) list() []plugin.PluginInfo {
 
 func (p panelPlugins) Plugin(name string) (panel.Plugin, bool) {
 	if name == ui.App {
-		return panel.Plugin{UI: builtin.Set(), Allows: builtin.Allows, Enriches: func(string) bool { return false }}, true
+		return panel.Plugin{UI: builtin.Set(), Allows: builtin.Allows, Functions: builtin.Functions, Metrics: true, Enriches: func(string) bool { return false }}, true
 	}
 	m, set, ok := p.ActivePlugin(name)
 	if !ok {
 		return panel.Plugin{}, false
 	}
 	allows, functions := ui.ManifestPermissions(m), map[string]types.DataFunction{}
+	var defaults map[string]any
 	if m.Extensions != nil {
+		if m.Extensions.Settings != nil {
+			defaults = services.SettingDefaults(m.Extensions.Settings.Schema)
+		}
 		for _, f := range m.Extensions.Data {
 			functions[f.Name] = f
 		}
 	}
-	return panel.Plugin{Version: m.Version, UI: set, Allows: allows, Functions: functions, Enriches: func(gvr string) bool {
+	return panel.Plugin{Version: m.Version, UI: set, Allows: allows, Metrics: m.Permissions != nil && m.Permissions.Metrics != nil && *m.Permissions.Metrics, Functions: functions, SettingDefaults: defaults, Enriches: func(gvr string) bool {
 		return m.Extensions != nil && m.Extensions.Enrichers != nil && slices.Contains(m.Extensions.Enrichers.Gvrs, gvr) && allows(gvr, "get")
 	}}, true
 }
 
-func (p panelPlugins) Settings(name string) map[string]any {
-	var out map[string]any
-	if s, err := p.GetPluginSettings(name); err != nil || json.Unmarshal([]byte(s), &out) != nil {
-		return nil
-	}
-	return out
+func (p panelPlugins) Settings(name string) (map[string]any, []string) {
+	_, set, _ := p.ActivePlugin(name)
+	return p.ShownSettings(name, set)
 }
 
 func (p panelPlugins) WatchSettings(_ string, fn func()) func() {
@@ -161,6 +163,7 @@ func (c *panelClusters) Facts(id string) panel.Facts {
 	if metrics.HasPrometheus {
 		f.Capabilities = append(f.Capabilities, "prometheus")
 	}
+	f.Measuring = !c.mgr.MetricsKnown(id)
 	c.mu.Lock()
 	f.Health = c.health[id]
 	c.mu.Unlock()

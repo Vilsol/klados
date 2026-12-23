@@ -51,7 +51,9 @@
   {:else if wild === 'plugins'}
     <PluginListSettings />
   {:else if wild.startsWith('plugins/')}
-    <PluginSettings pluginName={wild.slice('plugins/'.length)} />
+    {#key wild}
+      <PluginSettings pluginName={wild.slice('plugins/'.length)} />
+    {/key}
   {:else}
     <GeneralSettings />
   {/if}

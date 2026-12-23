@@ -124,8 +124,8 @@ func (a *App) removeKubeconfig(w *gui.Window, path string, imported bool) {
 	}})
 }
 
-// added is a kubeconfig that is added in a dialog.
-type added struct {
+// newFile is a kubeconfig that is added in a dialog.
+type newFile struct {
 	// paste: its text, and not a file.
 	paste      bool
 	path, text string
@@ -138,7 +138,7 @@ type added struct {
 const mostOfAKubeconfig = 4 << 20
 
 func (a *App) addKubeconfig(w *gui.Window) {
-	f := &added{}
+	f := &newFile{}
 	a.openSheet(w, &sheet{title: "Add a kubeconfig", submit: func() func(*gui.Window) {
 		if f.busy || (f.paste && strings.TrimSpace(f.text) == "") || (!f.paste && f.path == "") {
 			return nil
@@ -147,7 +147,7 @@ func (a *App) addKubeconfig(w *gui.Window) {
 	}, view: func(w *gui.Window, c *look.Colors) []gui.View { return a.addedView(w, c, f) }}, sheetID+"path")
 }
 
-func (a *App) addedView(w *gui.Window, c *look.Colors, f *added) []gui.View {
+func (a *App) addedView(w *gui.Window, c *look.Colors, f *newFile) []gui.View {
 	way := func(id, label string, on bool, do func(*gui.Window)) gui.View {
 		return look.Button{ID: sheetID + id, Label: label, On: on, Do: do}.View(c)
 	}
@@ -202,7 +202,7 @@ func (a *App) manyLines(id, says, hint, value string, lines int, typed func(stri
 }
 
 // pickKubeconfig has the user choose a file, as for a manifest.
-func (a *App) pickKubeconfig(w *gui.Window, f *added) {
+func (a *App) pickKubeconfig(w *gui.Window, f *newFile) {
 	go func() {
 		path, err := portal.OpenFile(a.ctx, "Choose a kubeconfig", portal.Filter{Name: "All files", Patterns: []string{"*"}})
 		w.QueueCommand(func(w *gui.Window) {
@@ -220,7 +220,7 @@ func (a *App) pickKubeconfig(w *gui.Window, f *added) {
 }
 
 // sendKubeconfig adds it. What is in it is in no message and no log.
-func (a *App) sendKubeconfig(w *gui.Window, f *added) {
+func (a *App) sendKubeconfig(w *gui.Window, f *newFile) {
 	f.busy, f.wrong = true, ""
 	add := func(from backend.NewKubeconfig) {
 		a.b.AddKubeconfig(a.ctx, from, func(n int, err error) {

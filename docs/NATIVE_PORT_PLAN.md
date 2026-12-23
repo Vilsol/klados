@@ -230,9 +230,9 @@ client hand-builds none of them. `docs/PLUGIN_UI.md` section 12, rows 11 to
 | A03 | Service endpoints | 1 | 135 | `GetResource` | Template with `lookup` of the Endpoints; ports table with `rowActions` → port-forward (row 14) |
 | A04 | Ingress rules | 1 | 88 | object only | Template (row 15) |
 | A05 | ConfigMap data | 1 | 71 | object only | Template, `code` block |
-| A06 | Secret data with reveal and copy | 3 | 254 | `GetResource` (values come from the API server, not the cache) | Template `secret` value (row 17); reveal fetches from the server |
+| A06 | Secret data with reveal and copy | 3 | 254 | `RevealSecret` (values come from the API server, not the cache) | Template `secret` value (row 17); reveal fetches from the server |
 | A07 | Node conditions | 1 | 62 | object only | Template, `conditions` |
-| A08 | Node drain progress | 1 | 135 | `GetReport`, `CancelDrain`, drain topics | Template over an operation (6.3 of the plugin UI spec), or a small native view if operations are late |
+| A08 | Node drain progress | 1 | 135 | the data function `drain` | Template over an operation (6.3.1 of the plugin UI spec) |
 | A09 | RBAC rules | 1 | 40 | object only | Template |
 | A10 | Role binding | 1 | 70 | object only | Template |
 | A11 | ServiceAccount tokens and secrets | 1 | 127 | `ListResources` | Template with `lookupAll` |
@@ -1023,9 +1023,7 @@ Parallel: {N2.1, N2.3, N2.8}, then {N2.2, N2.4, N2.9}, {N2.5, N2.10, N2.12},
   single delete carries the UID, and has Force and the propagation; restart is
   offered for many; the counts of what goes along are new; a scale has no
   number to begin with.
-- **Missing:** items of plugins in the row menu. A kind's descriptor has none (they
-  are in the plugins' manifests), and this client loads no plugins; stage 6 or
-  the plugin plan brings them. Logs and terminal come with stage 5, and the
+- Items of plugins in the row menu are in 7.10.1. Logs and terminal come with stage 5, and the
   reference that kubectl takes is not in the web app either. A kind that cannot
   be deleted or patched is found out by the API server's answer: the discovery
   does not keep the verbs. An outcome that comes after the window was closed is
@@ -1250,7 +1248,9 @@ Parallel: {N3.1, N3.2, N3.5}, {N3.3, N3.4, N3.6}, {N3.7, N3.8}, N3.9.
 - **Read-only clusters** have all but the last step, which says why. The gate of the
   connection lets dry runs pass for that, if the call says that it is one
   (`cluster.DryRuns`) and the request has `dryRun=All`; the previews of plugins
-  stay refused there, as before.
+  stay refused there, as before. A kind that another API server than the cluster's
+  own serves (an APIService) is never tried: that one may take no notice of
+  `dryRun` and write (`AppService.keepsDryRuns`).
 - **Nothing typed is lost** without a question: Escape (twice, from within the text),
   Cancel and closing the window ask. With the dialog the text is gone, and it is in no log.
 - **Completion** (Ctrl+Space, or as one types) and hover come from
@@ -1275,7 +1275,7 @@ renderer tasks that make the conformance suite real (T21 to T24, T36).
 | N4.1 to N4.12 (cut into tasks, and what is done: 7.7.1) | go-gui template renderer for the `ui/1.0` vocabulary, from `spikes/pluginui/gogui/render`, joining the conformance suite as its third runner (12 tasks, the plugin UI plan's figure) | `internal/native/widgets/tmpl/`, `testdata/ui-conformance/` | plugin UI T7, T8, T11, T36 |
 | N4.13 | Detail frame: page and drawer, tab bar from `detailPanels`, template tabs and host blocks, the deleted-object banner. **Done** (7.7.3) | app | N4.1 |
 | N4.14 | Object actions toolbar and dialogs (scale, rollback, drain, expand, the four deletes, cordon, cron); `objectAction` templates where an action is a patch. **Done** (7.7.4) but for drain, which waits for operations (N4.22), and the templates, as the client loads no plugins | `internal/native/app/toolbar.go`, `internal/ui/shell/actions.go`, `internal/services/bulk.go` | N2.1, plugin UI T15, T16 |
-| N4.15 | Host blocks in the renderer: events, related, metadata, code and yaml, logs, terminal. **Done** (7.7.1), but for the log of several pods | tmpl, widgets | N4.13 |
+| N4.15 | Host blocks in the renderer: events, related, metadata, code and yaml, logs, terminal. **Done** (7.7.1; the log of several pods: 7.8.4) | tmpl, widgets | N4.13 |
 | N4.16 to N4.23 (cut into tasks, and what is done: 7.7.2) | Built-in templates for the 27 (a) rows (8 tasks). Shared with the web app, which renders them with its own renderer; each replaces a Svelte panel there | `internal/plugin/ui/builtin/`, `frontend/src/lib/components/panels/` removals | plugin UI T21 to T24, T27, T29 |
 | N4.24 | Native checks 20, 28 and 50 on the full detail frame | checks | N4.13 to N4.23 |
 
@@ -1295,12 +1295,12 @@ the old panels with its browser checks green; detail checks green.
 | N4.4 | code with a text, long texts, code with a source, and diff (`panelview/long.go`, `code.go`) | done |
 | N4.5 | The third runner of the conformance suite, the native gallery, the benchmark | done |
 | N4.6 | `actions`: buttons and menu, confirmation, progress, result and undo over RunAction, and the `Action` handler behind every `onClick` (`panelview/actions.go`; `actions.go`, `menu.go`, `question.go`, `toasts.go`) | done; bulk actions wait for the protocol |
-| N4.7 | `table` with rows (sort, filter, windows, expanded rows, `paged`) and `conditions`, which is one (`panelview/table.go`, `table.go`) | done; a paged table is drawn as one with rows until `SetPanelWindow` (T14) |
+| N4.7 | `table` with rows (sort, filter, windows, expanded rows, `paged`) and `conditions`, which is one (`panelview/table.go`, `table.go`) | done, with pages (T14) |
 | N4.8 | `table` over a view (`viewTable`): the app's list in a panel (`panelview/viewtable.go`, `viewcell.go`; `viewtable.go`) | done; bulk actions wait for the protocol |
 | N4.9 | `list`, `steps`, `timeline` (`collections.go`), `tree` | done; a `tree` with `roots` only, as its sources are T44's |
 | N4.10 | `form` with the 15 inputs, and the `dialog` of a model with its steps (`panelview/forms*.go`; `form*.go`, `dialog.go`; the window: `app/dialog.go`) | done; a `code` input has no completion or checks from its `schema`, and dates are typed, without a calendar |
-| N4.11 | Host blocks: `metadata`, `related`, `events` (`host.go`, `internal/ui/detail`), code with a `source` (`code.go`), `yaml`, `logs` and `terminal` (`tools.go`, `app/paneltools.go`). This is N4.15 | done; the log of several pods (`logs.selector`) says that it is not there yet |
-| N4.12 | `chart` (this is N6.5; `chart.go`, 7.9.2) | done, but for PromQL, which klados has no source for yet (plugin UI T25) |
+| N4.11 | Host blocks: `metadata`, `related`, `events` (`host.go`, `internal/ui/detail`), code with a `source` (`code.go`), `yaml`, `logs` and `terminal` (`tools.go`, `app/paneltools.go`). This is N4.15 | done |
+| N4.12 | `chart` (this is N6.5; `chart.go`, 7.9.2) | done |
 
 **How to add a block.** In a new file:
 
@@ -1481,8 +1481,7 @@ content = append(content, toasts.Views(w)...)                           // last 
   to ask again. In this process an answer always comes.
 - `TestRunAction_EndToEnd` does it with klados' services, a plugin that has a
   template only, and a synthetic cluster; `TestAnActionOfAPanel` does it in the
-  window. The binary loads no plugins (7.7.3), and klados' own templates have no
-  action yet, so nobody can click any of it there.
+  window.
 
 **Forms and dialogs** do what PLUGIN_UI.md 4.8.4 and 4.9.1 say. `panelview.Form` and
 `panelview.Dialog` have the drafts, what goes to klados and when, what is wrong and
@@ -1521,8 +1520,8 @@ panel.Reopened()                 // the panel was opened again: it gets what was
 
 `TestAUserAtAForm` fills in every type with the keyboard and submits it to a synthetic
 cluster; `TestAUserAtADialogOfATemplate` does a flow, with its question and undo.
-As the binary loads no plugins (7.7.3) and klados' own templates have no form, nobody
-sees one there yet.
+The forms that people see there are those of klados' own, the Schema tab of a CRD and the
+Drain tab of a node, and with `--plugins` those of plugins.
 
 **What the toolkit forces** (the comment above `TestConformance` is the list the
 test applies): fewer roles, no heading levels, no separators, no state that is
@@ -1534,7 +1533,7 @@ list is in the description of its button; the title of a column of a view table 
 says which one it is. A table is held to its file with room for all its columns. All
 171 models pass whole.
 
-**The suite has no model** with an `icon`, `image`, `labels` or `secret` value
+**The suite has no model** with an `icon`, `image` or `labels` value
 (only `values.svelte.test.ts` and the tests of `widgets/tmpl` check them). Both
 renderers need one; its `a11y.json` is the web renderer's to write.
 
@@ -1582,10 +1581,10 @@ lines of YAML with its cases.
 | N4.16 | The way of shipping; A12 StorageClass parameters, A18 ResourceQuota, A19 LimitRange, A20 HPA, A21 PDB, A23 Conditions | done |
 | N4.17 | A07 Node conditions, A09 RBAC rules, A10 Role binding, A14 CRD summary, A22 Webhook configurations | done |
 | N4.18 | A02 Deployment details, A04 Ingress rules, A16 NetworkPolicy rules, A17 EndpointSlice addresses | done; A02 was in no descriptor and is a new tab, Details |
-| N4.19 | A03 Service endpoints, A13 CSI driver capabilities, A25 Validation warning banner | A03 done, live where the Svelte panel asked once; A13 and A25 open: A25 needs a slot above the tab bar (below) |
-| N4.20 | A05 ConfigMap data, A06 Secret data, A15 CRD schema browser | A05 done; A06 and A15 open: A06 needs the `secret` value (T24) on the native side, A15 the live form (T27) |
+| N4.19 | A03 Service endpoints, A13 CSI driver capabilities, A25 Validation warning banner | A03 and A13 done, live where the Svelte panels asked once; A25 open: it needs a slot above the tab bar (below) |
+| N4.20 | A05 ConfigMap data, A06 Secret data, A15 CRD schema browser | done; A15 shows the fields as a tree, where the Svelte panel had the JSON of the schema |
 | N4.21 | A11 ServiceAccount, A24 Pod diagnosis banner | A11 done; A24 open: a slot above the tab bar, `events` as data |
-| N4.22 | A08 Node drain, A27 Plugin settings | open; operations (6.3, T18) and the `settings` slot (T27) |
+| N4.22 | A08 Node drain, A27 Plugin settings | A08 done, as an operation of klados' own (PLUGIN_UI.md 6.3.1); A27 open: the `settings` slot (T27) |
 | N4.23 | A01 Overview tab | open, last: overview fields of descriptors and plugins in one block, `labels` with `patch`, container cards with `openPanel`; `RunAction` for `@klados` |
 
 A26, the cluster overview page, is N6.6. N4.17, N4.18 and N4.19 can run at the
@@ -1701,14 +1700,10 @@ Enter in the list goes into the tab, Ctrl+E edits the YAML from any tab.
 
 **Where a template leads.** `openPanel` with `logs`, `terminal`, `yaml` or `edit` goes to
 that tab of the page of its target, on the container it names; `open` in a `page` gives
-the object the whole page; a link opens the browser. Port-forwards, the logs of
-several pods, the overview of a cluster and the pages of plugins are not there yet,
-and a toast says so.
+the object the whole page; a link opens the browser. Port-forwards
+and the overview of a cluster are not there yet, and a toast says so.
 
-**What loading plugins would need**, which `boot.Options.Plugins` does for tests
-only: an answer to two processes sharing one plugin's storage (the comment of
-`internal/ui/boot`); their tabs in the bar, by `order` and after `when`
-(`ui.Slot.Depends` takes an open panel to know); the other slots; images (`Handlers.Asset`).
+**Plugins** and their slots are in 7.10.1.
 
 **Otherwise than on the web.** Namespace, node, service account, service and
 volume of an overview are links, and badges have the colour of their word. A
@@ -1736,7 +1731,7 @@ both); `internal/native/app/toolbar.go` draws them. The dialog is that of 7.5.2.
   uncordon, expand, trigger, suspend and resume a CronJob, delete, force delete,
   and the two deletes of a Job. Pause, resume and uncordon ask nothing, as on the
   web.
-- **Not there:** drain (N4.22), `objectAction` templates (no plugins are loaded).
+- `objectAction` templates of plugins stand among them (7.10.1). Drain is a tab (N4.22).
   "Browse Volume" of a claim is the window's own (7.8.3). "Edit YAML" of a custom kind is Ctrl+E.
 - **One way to write.** Each is an op of `services.Bulk`, through `Backend.Change`,
   and is about the UID that was on screen. A patch has it, so the API server
@@ -1783,7 +1778,8 @@ both); `internal/native/app/toolbar.go` draws them. The dialog is that of 7.5.2.
 **Gate.** Checks green; the owner's hour in vim, htop and a long log; the
 fast drag-selection lag in the log view investigated.
 
-Done: N5.1, N5.2, N5.3, N5.7, N5.9 and, but for the download, N5.4 (below).
+Done: N5.1 to N5.9 (below). Left: N5.10, and what 7.8.4 says that only a real
+display can show of N5.8.
 
 #### 7.8.1 Logs, as built (N5.1, N5.2, N5.4)
 
@@ -1841,10 +1837,13 @@ Done: N5.1, N5.2, N5.3, N5.7, N5.9 and, but for the download, N5.4 (below).
   ephemeral ones, in the order of time; new lines are counted while the user reads
   further up; 500,000 lines in
   place of 50,000; words that name a level are coloured from the start.
-- **Missing:** Download. What it needs is there: `chooseFile` in
-  `internal/native/app/export.go`; until then Ctrl+A and Ctrl+C take the log.
-  Colours by format (N5.5), logs of workloads (N5.6;
-  the web's "aggregate-logs"), the container from the list's containers column.
+- **Hidden,** the log of a page is not read: that costs nothing, and it goes on behind
+  its last line when somebody looks. What the cluster has no more by then is missing:
+  of a pod that was deleted meanwhile, or beyond a rotation, which a note in the log
+  says. In the bottom panel and in a window of its own a log is read also while it is
+  hidden, since somebody put it there to keep it; one that is back from the last run
+  is read from the first look on.
+- **Missing:** the container from the list's containers column.
   A screen reader gets the number of lines and the last line in view, or the one
   that was found, as the log's description, not every line.
 
@@ -1909,7 +1908,7 @@ Done: N5.1, N5.2, N5.3, N5.7, N5.9 and, but for the download, N5.4 (below).
   (there always dark); 100,000 lines of scrollback in place of 10,000. As there: no
   question before a paste of many lines, and the size of the font, which is shared
   with the logs (`terminalFontSize` of the session, 8 to 24).
-- **Missing:** the terminal in a window of its own (N5.8). Not tried: real input methods, Wayland;
+- **Not tried:** real input methods, Wayland;
   under Xvfb the real binary was used with real key events. Searching for a word
   that is in every line of a full scrollback takes the UI goroutine 0.1 to 0.3 s,
   four times a second while output comes.
@@ -1922,8 +1921,7 @@ Done: N5.1, N5.2, N5.3, N5.7, N5.9 and, but for the download, N5.4 (below).
   is a helper pod from the wish for it to its end, `app/volume.go` its tab.
 - **A tab belongs to the window.** What it shows goes on behind another object, kind
   or cluster and in the list of clusters, and says so when its cluster goes away.
-  Hidden, it draws nothing; a log is still read, since the cluster may not have its
-  lines later, within the bounds of 7.8.1.
+  Hidden, it draws nothing; a log goes on being read (7.8.1).
 - **Moving there.** Alt+J, or the arrow down beside the tabs of a pod (it has its room on every tab), moves the Logs or
   the Terminal tab as it is: the same view, with its lines, its place, its search and
   its shells. The page goes back to what it showed before. The menu of a pod in a list
@@ -1965,12 +1963,86 @@ Done: N5.1, N5.2, N5.3, N5.7, N5.9 and, but for the download, N5.4 (below).
 - **Otherwise than in the web app, on purpose:** a shell and a log move, where the web
   opens new ones; one tab for the shells of a pod; the container and the cluster are in
   every tab; closing a tab with a shell asks. The helper pod's shell opens by itself.
-- **Missing:** windows of their own (N5.8), YAML in the panel, logs of workloads (N5.6),
+- **Missing:** YAML in the panel,
   the dialog with options before a pod is made (`promptBeforeSpawn` asks only yes or
-  no), a warning when klados quits with shells open.
+  no).
 
 **Pictures**: `NATIVE_SCREENSHOTS=<dir>` with `TestScreensOfTheBottomPanel` and
 `TestScreensOfVolumes`.
+
+#### 7.8.4 Workload logs, formats, downloads and windows, as built (N5.4, N5.5, N5.6, N5.8)
+
+- **Where.** `internal/ui/podlogs` reads one pod (`Open`), the pods of a workload
+  (`OpenWorkload`) or those with some labels (`OpenSelected`; `set.go`);
+  `logview.Store.Merge` puts lines among those that are there, and `format.go` knows
+  the formats. `internal/logs/save.go` writes whole logs. In `internal/native/app`:
+  `savelog.go` the downloads, `windows.go` the windows.
+- **Logs of a workload** are the Logs tab of deployments, stateful sets, daemon sets
+  and replica sets (the web's "aggregate-logs"), also in the bottom panel, from the
+  menu of a row, and for `logs.selector` in templates. The pods are a list with the
+  terms of the selector, and what those cannot say is looked at in the client, so
+  `matchExpressions` count too (the web app takes only `matchLabels`).
+- **Pods come and go.** A new one is read from its start, the lines of one that is gone
+  stay. Each line begins with the letters of its pod (A to Z, AA and so on, for as long
+  as the view is there), its name without what all names begin with, and the container
+  if there are several names; the colour is only a help. The button with the number of
+  pods shows a switch for each, and for each name of a container: off, its lines are
+  hidden and its log is not read; on again, it goes on behind the last line.
+- **The order** is that of the times the kubelets wrote, whenever a line comes: one that
+  is late goes where it belongs, and what the user looks at, has found, selected or
+  opened stays. Clocks of nodes that differ show. The first lines come together, or
+  after 2 s without those of a node that does not answer. Of a container with older
+  lines nobody knows what came before its first one here, so nothing of the others is
+  shown from before that; further up it is as with one pod.
+- **Bounds.** 100 containers at once, and the notice says how many wait; 1,000 pods;
+  64 KB of each on their way, where one pod may have some megabytes; 500,000 lines or
+  128 MB in all, as with one pod.
+- **Formats.** Each line that is drawn is looked at by itself: JSON, logfmt, klog,
+  access logs (common, combined, Envoy's); keys, numbers, the level and the time have
+  colours. Levels are words, the letters of klog, the numbers of pino and the status of
+  a request. A line with colours of its own keeps them. "Formats" turns all of it off.
+  Lines out of sight cost nothing, a line about 1 µs, and only its first 16 KB count.
+- **A line that is JSON** has a mark before it. A click there, or Enter, opens its
+  fields below it, one in a row, strings with their line breaks; again folds it. Ctrl+Up
+  and Ctrl+Down go from line to line. Copying it copies the line as it was written. 1,000
+  fields, 4 KB of each value and 20 levels of depth are shown; control characters, and
+  those that turn the direction of a text, are written as `\u001b`. Nothing goes down
+  into the stack (`TestHostileLines`, `FuzzFormats`).
+- **Download** (the button, or the palette) reads all that the cluster has of what is
+  shown, not what klados read, in the order of the times: `[pod/container] line`, with
+  the time first if times are shown. The file is for the user alone. The status bar says
+  how far it is and has Stop; it goes on wherever the user goes, and a part of a file is
+  deleted. Of a pod that is gone the cluster has nothing: how many containers that were
+  is said.
+- **Windows** (Alt+W, or the button in the bottom panel). The tab goes there as it is:
+  the same view, with its lines, place and search, the same shells. Alt+J, "Put back" or
+  closing the window puts it back into the panel; Ctrl+W closes it for good, and asks if a
+  shell runs. A window has the mark of the preview, the read-only hint, the colours of
+  the main window as they are, and the keys of a tab; the rest is the main window's. All
+  windows are drawn on one goroutine. Going to a shell that is in a window (Alt+S) brings
+  its tab back: on Wayland a client cannot raise a window. Which tabs were out is not kept.
+- **Quitting** asks if shells still run, with or without windows; the windows end with the
+  main one. While it asks nothing has ended.
+- **What a flood costs** at 4K, 60 frames a second, 20 pods with 2,500 lines a second
+  each (`BenchmarkManyLogs`, on 2 cores that also have the fake cluster): a frame of the
+  whole window 2.1 ms, p95 2.7 ms, on the owner's machine with a load of 5 from other
+  work, and 3.2 and 4.9 ms with one of 7 to 10. Taking the lines in, which that does not
+  count, is 0.8 ms a frame. 49,900 lines a second were taken, 135 MB of heap with 500,000
+  lines. `BenchmarkFastLog` beside it: 2.9 and 4.3 ms, 3.0 and 3.8 ms; it was 5.1 and
+  7.3 ms before the painter was given no more of a row than its text.
+- **Otherwise than in the web app, on purpose:** letters beside the names; pods that come
+  later are there; order by time (there by arrival); containers can be switched off; one
+  switch for formats and levels; JSON opens; a tab that goes into a window keeps its
+  lines (there the log starts anew).
+- **Not tried on a real display**, which the tests cannot show: that the window opens
+  where the compositor wants it and takes the keyboard; drawing two windows at the pace of
+  two screens; a main window on another workspace while a log runs in a second one
+  (go-gui goes on with it after a second); a different scale for each screen; the taskbar
+  (both windows have the class `klados-native`); input methods in the second window.
+- **Missing:** the volume browser and templates in windows of their own; the container that
+  a template's `openPanel` names, for the logs of a workload.
+
+**Pictures**: `NATIVE_SCREENSHOTS=<dir>` with `TestScreensOfWorkloadLogs`.
 
 ### 7.9 Stage 6: events, overview, metrics
 
@@ -1980,7 +2052,7 @@ Done: N5.1, N5.2, N5.3, N5.7, N5.9 and, but for the download, N5.4 (below).
 | N6.2 | **Done** (7.9.1). Severity timeline with a brush (C03) | `internal/native/widgets/timeline/` | N6.1 |
 | N6.3 | Chart widget: lines, thresholds, shared zoom and cursor (C01). **Done** (7.9.2) | `internal/native/widgets/chart/`, `internal/ui/chart` | 1 |
 | N6.4 | Chart widget: time range, units, hover values. **Done** (7.9.2) | same | N6.3 |
-| N6.5 | Metrics tab, and the `chart` block in the template renderer. **Done** (7.9.2), but for PromQL in templates (plugin UI T25) | `internal/ui/usage`, `internal/native/widgets/usage`, tmpl | N6.4, N4.1 |
+| N6.5 | Metrics tab, and the `chart` block in the template renderer. **Done** (7.9.2) | `internal/ui/usage`, `internal/native/widgets/usage`, tmpl | N6.4, N4.1 |
 | N6.6 | Cluster overview as a built-in template with charts | template, app | N6.5 |
 | N6.7 | Native check 55; events and related tabs finished | checks | N6.1 |
 
@@ -2084,13 +2156,14 @@ each; without either the tab says what to install. "No sources" is said only
 once klados has looked for them (`Manager.MetricsKnown`).
 
 **The `chart` block** (`widgets/tmpl/chart.go`): data points, `usage` (the sum of the
-object's containers), markers, all kinds and units. Charts of one `range` share the
-read, the zoom, the cursor and the choice of another range. A series with a `query` is
-"not available" with klados' reason until T25. The conformance suite has no case
-with a chart, as its files are written by the web renderer, which has none yet;
-`TestChartOfUsage` and `TestChartOfData` check it.
+object's containers), PromQL (`query`), markers, all kinds and units. The points are in the
+model: the panel manager asks for the metrics of all panels (PLUGIN_UI.md 3.4.2), so the block
+reads nothing, and shows what the web's does. Charts of one `range` share the zoom, the
+cursor and the choice of another range, which the window tells the host like a chosen tab. A
+series that has no points says why below the chart. The conformance suite has them: `render/chart`
+(kinds, gaps, states) and `node-usage` of the node-annotator (from the template on).
 
-**Missing**: the overview page (N6.6); sparklines in lists and in values with `usage`; a
+**Missing**: the overview page (N6.6); sparklines in lists; a
 chart cannot be saved as a picture. Not tried: a real Prometheus, a real screen reader,
 a GPU.
 
@@ -2111,14 +2184,14 @@ the pointer 0.78 (1.1), one with new samples in a chart 1.6 (2.1). At rest none 
 | N7.3 | **Done.** Settings: general and appearance (theme, accent, font size, container colours) | 1 |
 | N7.4 | **Done**, but for the display name, which nothing uses. Settings: cluster (read-only, realtime loading, Prometheus, favourites, remove a kubeconfig) | N2.1 |
 | N7.5 | **Done**, but for lists with klados' columns instead of a plugin's (N7.6). Settings: columns, filters, volume browser, cluster list | N2.4, N2.9 |
-| N7.6 | Plugin management page | 1 |
+| N7.6 | Plugin management page. **Done** (7.10.1) | 1 |
 | N7.7 | Plugin settings through the `settings` slot | plugin UI T32 |
 | N7.8 | **Done.** Port-forwards page, dialog and sidebar section | N2.1 |
 | N7.9 | **Done**, but for its columns. Cluster list complete: kubeconfig issues, import dialog, twins | N2.12 |
-| N7.10 | **Done**, but for drains, which the client cannot start yet. Header: cluster switcher, namespaces, connection, active drains | 1 |
-| N7.11 | **Done**, but for plugin entries (N7.13). Sidebar complete: CRD tree, plugin entries, resize, collapse | 1 |
+| N7.10 | **Done**; a drain is among the operations over the window (7.10.1). Header: cluster switcher, namespaces, connection, active drains | 1 |
+| N7.11 | **Done**, plugin entries too (7.10.1). Sidebar complete: CRD tree, plugin entries, resize, collapse | 1 |
 | N7.12 | **Done.** Session restore of tabs; toasts; theme switching while running | 1 |
-| N7.13 | Plugin global slots as templates: header widget, status bar, command | plugin UI T31 |
+| N7.13 | Plugin slots as templates. **Done** (7.10.1), but for the overview card, which has no page yet | plugin UI T31 |
 | N7.14 | Native checks 47, 49, 51, 56, 60 (the identity checks not covered earlier) | N7.1, N7.9 |
 | N7.15 | Native checks 48, 54, 61 to 63 (palette, Helm) | N7.1 |
 
@@ -2235,6 +2308,51 @@ there is none of here; traffic of a port-forward, which the web app does not hav
 
 **Gate.** All 55 H checks green; every route, panel and dialog of section 2 has
 a native counterpart or a recorded reason not to.
+
+#### 7.10.1 Plugins, as built (N7.6, N7.13, and what N2.7 and 7.7.3 left)
+
+`--plugins` loads them. What a user sees, slot by slot, is in PLUGIN_ARCHITECTURE.md,
+"The native client"; the rule for two processes is there, too, and in the package
+comment of `internal/ui/boot`, with how to make the flag the default.
+
+- **Where.** `internal/ui/plugins` has what is known of the plugins (`Store`) and what
+  the page does (`Manager`), without a toolkit; `internal/native/app/plugins.go` draws the
+  page, `slots.go` everything else. `Backend.WatchPlugins` and what stands below it are
+  the way to the services.
+- **One kind of panel.** `opened` (`app/opened.go`) is a template in the window, whether a
+  tab of klados' own, a plugin's, or any other slot: it opens it through the gate, tells
+  it whether anybody looks, runs what its actions do by themselves (open, navigate,
+  dialog, …) and has its images. `slotPanel` is one in a slot.
+- **A new slot** asks `slotsIn` for its panels in each frame, with what they are about,
+  calls `looks` on those that are in sight, and draws in `drawn`, which keeps a panic
+  there. `settleSlots` rests the others at the end of the frame. The entry goes by itself
+  when the plugin does.
+- **Actions that are elsewhere** (a menu, the toolbar, the palette, a click on a cell) are
+  run through the panel that has them (`Panel.Run`), which is kept until the question, the
+  answer and the toast are over (`tended`), though its menu is gone.
+- **Operations** stand over the window at the bottom left, on every page, with cancel and
+  result: those of plugins with whose they are, and klados' own (a drain) without a
+  mark, also without `--plugins`.
+- **The palette** has the commands of plugins under a heading of their own with the mark.
+  They are no part of the registry of shortcuts (`commandList`), so none has a key or
+  can take one.
+- **A Secret** is shown in a plugin's panel only if its manifest has `get` on secrets
+  (`PluginService.RevealSecret`), and is forgotten when the panel rests.
+- **List columns** are part of the Layout (`list.Column.From`), known to the settings as
+  `<plugin>/<id>` and to the engine by their cells.
+- **A question** takes no yes for half a second (`look.ReadTime`) and none from a key that
+  is held down (`look.NoRepeat`).
+- **Otherwise than on the web:** overview fields stand below klados' own overview and not
+  among its fields; the actions of a sub-menu are lines of the menu; a command says what
+  it changes in its row and not in a tooltip; a disabled plugin is one for every klados
+  on the computer.
+- **Not there:** the overview card, `settings` (N7.7), `createForm`, JavaScript.
+
+**Tests.** `slots_test.go` (a plugin with a template in each slot, as its user has it),
+`annotator_test.go` (the example, with its program and an operation), `plugins_test.go` (the
+page), `hostile_test.go`; `internal/services/plugin_two_test.go` runs two processes on one
+folder. **Pictures**: `NATIVE_SCREENSHOTS=<dir>` with `TestScreensOfPlugins` and
+`TestScreensOfSlots`.
 
 ### 7.11 Stage 8: ship readiness and cut-over
 

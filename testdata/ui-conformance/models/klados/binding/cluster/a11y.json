@@ -13,8 +13,8 @@
         {"role":"columnheader","sort":"none","children":[
           {"role":"button","name":"Name"}
         ]},
-        {"role":"columnheader","children":[
-          "Namespace"
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Namespace"}
         ]}
       ]},
       {"role":"row","children":[

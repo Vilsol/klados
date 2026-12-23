@@ -268,3 +268,21 @@ func mustRead(t testing.TB, f string) string {
 	}
 	return string(b)
 }
+
+// A cluster can serve such a schema. Following it without an end would take the
+// window down, and what was typed with it.
+func TestSchemaWithItselfInIt(t *testing.T) {
+	self := func(def map[string]any) *Schema {
+		return New(map[string]any{"$ref": "#/definitions/a", "definitions": map[string]any{"a": def}})
+	}
+	ref := map[string]any{"$ref": "#/definitions/a"}
+	for _, s := range []*Schema{
+		self(map[string]any{"type": "array", "items": ref}),
+		self(map[string]any{"type": "object", "anyOf": []any{ref, ref, ref}}),
+		self(map[string]any{"anyOf": []any{ref, ref, ref}}),
+	} {
+		if name, types := s.TypeName(s.Root()), s.Types(s.Root()); len(name) > 100 || len(types) > 1 {
+			t.Errorf("%q, %q", name, types)
+		}
+	}
+}

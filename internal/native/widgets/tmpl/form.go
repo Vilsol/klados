@@ -140,12 +140,12 @@ func (at Place) form(b *panelview.Block, d *model.BlockForm) gui.View {
 		out = append(out, at.Text(or(panelview.Plain(b.Error), "This form could not be loaded."), Ink{Size: medium, Color: c.Bad}))
 	}
 	v.enter = nil
-	if submit != nil {
+	if submit != nil && !p.opt.Bare {
 		v.enter = func(w *gui.Window) { v.submit(w, submit) }
 	}
 	out = append(out, v.fields(at, v.form.Fields, panelview.Or(d.Layout, "") == model.BlockFormLayoutGrid))
 	out = append(out, v.errors(at, v.form.Errors())...)
-	if submit != nil && p.actions.Can(submit) {
+	if submit != nil && !p.opt.Bare && p.actions.Can(submit) {
 		label := title(&submit.Label)
 		if v.busy {
 			label = "Working…"
@@ -179,11 +179,45 @@ func (p *Panel) AtForm(w *gui.Window) func(*gui.Window) {
 // submitted and was not.
 func (p *Panel) Typed() bool {
 	for _, v := range p.forms {
-		if v.enter != nil && v.form.ReadOnly == "" && v.form.Dirty() && v.form.Edits != v.sent {
+		if (v.enter != nil || p.opt.Bare) && v.form.ReadOnly == "" && v.form.Dirty() && v.form.Edits != v.sent {
 			return true
 		}
 	}
 	return p.Unsaved() != nil
+}
+
+// Draft is the object that a createForm comes to, nil for none.
+func (p *Panel) Draft() *model.Draft {
+	if p.model == nil {
+		return nil
+	}
+	return p.model.Draft
+}
+
+// Ready does then once the form of the panel is in order, as klados judges its
+// newest values, or shows what is wrong with it.
+func (p *Panel) Ready(w *gui.Window, then func()) {
+	for _, v := range p.forms {
+		complain := func() { v.complain(w, v.form.Fields, v.form.Errors()) }
+		if !v.form.Attempt() {
+			complain()
+			return
+		}
+		v.form.Answer(func(bool) {
+			wrong := len(v.form.Errors()) > 0 || slices.ContainsFunc(v.form.Fields, func(f *panelview.Field) bool {
+				why, _ := f.Shown()
+				return why != ""
+			})
+			w.QueueCommand(func(*gui.Window) {
+				if wrong || !v.form.Settled {
+					complain()
+				} else {
+					then()
+				}
+			})
+		})
+		return
+	}
 }
 
 func (v *formView) submit(w *gui.Window, a *model.Action) {
@@ -417,7 +451,7 @@ var maskable = []model.InputType{
 	model.InputTypeText, model.InputTypeTextarea, model.InputTypeDuration, model.InputTypeNumber, model.InputTypeQuantity, model.InputTypeKeyValue, model.InputTypeStringList, model.InputTypeCode,
 }
 
-// revealFor is how long a sensitive text shows, as a value of a Secret does.
+// revealFor is how long a sensitive text shows.
 const revealFor = time.Minute
 
 // field is an input with its label, what is wrong with it and its help.

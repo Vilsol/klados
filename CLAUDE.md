@@ -42,12 +42,18 @@ buf generate
 # Native client preview, read-only without --allow-writes (see "Native client"); binary in bin/klados-native:
 mise run native:run
 mise run native:run -- --fake-cluster pods=1000,churn=10
+mise run native:run -- --plugins      # with the installed plugins
 # ...as a Nix package with its libraries and fonts (`mise run native:startup` times it):
 nix run .#native
 
 # Regenerate plugin types from JSON Schemas (required after editing schemas/;
 # no output is hand-edited, function signatures are `tsType` in the schema):
 mise run generate:plugin-types
+
+# Rewrite docs/plugin-ui (reference and gallery of templates) after editing
+# schemas/ui.v1.json, the function tables of docs/PLUGIN_UI.md 5.3 or the
+# conformance suite; internal/plugin/author/reference's test compares them.
+mise run docs:plugin-ui
 
 # Type-check frontend:
 cd frontend && pnpm check
@@ -66,7 +72,8 @@ mise run ci
 # ...and report every failure rather than stopping at the first:
 mise run --continue-on-error ci
 
-# The merge gate: ci, spike:check, native:check, e2e:migration and e2e:browser
+# The merge gate: ci, spike:check, native:check, e2e:migration, e2e:browser and
+# e2e:preview
 # one after another, reporting every failure. Run it before merging to main.
 mise run gate
 # Its parts that ci leaves out (each also runs alone):
@@ -76,6 +83,7 @@ mise run native:check    # builds, vets and tests the native client, headless
 mise run native:bench    # the native list at 4K over 100,000 pods, headless
 mise run e2e:migration   # old config and session files, built binary
 mise run e2e:browser     # headless Chromium, fake cluster
+mise run e2e:preview     # klados plugin preview --serve, headless Chromium
 
 # Go — packages that don't need CGO (fast)
 go test ./internal/config/ ./internal/session/ ./internal/cluster/ ./internal/server/ ./internal/realtime/... -v
@@ -162,7 +170,7 @@ API same-origin.
 | `fakecluster/` | `--fake-cluster`: points the process at a synthetic API server alone, for `serve`, the desktop app and the native client |
 | `ui/`, `native/` | The native client, see "Native client" |
 | `volumebrowser/` | Helper pods that mount a volume claim. Each klados holds a lock file while it lives (`sessions.go`), by which another one tells pods in use from leftovers; what has no file is only deleted when the user says so |
-| `plugin/` | Plugin system: wazero Wasm runtime, manifest validation, permission enforcement, Wasm enrichers in the realtime projection, hot reload via fsnotify. Nothing of a plugin runs before the user agreed to its permissions (`consent.go`, `services/plugin_consent.go`; kept in `plugins.json` beside `config.json`): a test that puts a plugin into the plugins folder does so before the first start of its sandbox. See [PLUGIN_ARCHITECTURE.md](PLUGIN_ARCHITECTURE.md) for full spec. |
+| `plugin/` | Plugin system: wazero Wasm runtime, manifest validation, permission enforcement, Wasm enrichers in the realtime projection, hot reload via fsnotify. `author/` is behind `klados plugin check/preview/test/init`; the page of the preview is `frontend/src/preview`. Nothing of a plugin runs before the user agreed to its permissions (`consent.go`, `services/plugin_consent.go`; kept in `plugins.json` beside `config.json`): a test that puts a plugin into the plugins folder does so before the first start of its sandbox. See [PLUGIN_ARCHITECTURE.md](PLUGIN_ARCHITECTURE.md) for full spec. |
 
 ### GVR format
 
@@ -221,7 +229,7 @@ To test an outage use `clustertest.Serve` with `Manager.QuickMonitorForTest`; te
 
 A preview of a native desktop UI on go-gui (`docs/NATIVE_PORT_PLAN.md`, stage 2), read-only unless started with `--allow-writes`, which runs beside the desktop app. `internal/ui` is everything that does not draw (its package comment says what belongs where) and may not depend on a toolkit (`TestToolkitFree`); it is part of the main module and of `ci`. `internal/native` draws with go-gui and has the binary. It is a **Go module of its own**, so the main `go.mod` has no toolkit in it; after a change of the main `go.mod` run `(cd internal/native && go mod tidy)` (`native:check` says so). go-gui is patched: build and test through `mise run native:build` / `native:test`, or with `-modfile "$(./gogui.sh)"` in `internal/native`. Once the fork exists, a `replace` line in `internal/native/go.mod` is all it takes.
 
-`internal/ui/boot` starts the services in process and is what keeps the client harmless beside the running app; its package comment lists everything the two share. Every cluster is read-only unless `boot.Options.AllowWrites` (`--allow-writes`) is set, and then those that the settings say: `server.Capabilities.ReadOnly` → `AppService.ForceReadOnly`, which makes `AppService.ReadOnly` always true and has the gate of every connection refuse all but reads and dry runs (`cluster.Manager.RefuseWrites`). `config.json` is read and never written (`config.LoadDetached`: changes stay in memory), and its state is `session-native.json`. What the user changes of the settings is in there too, as an overlay over `config.json`, value by value and by its path in it (`config.Overlay`, `Backend.SaveSetting`): never add a session field for a setting. What protects (read-only) can only be made stricter by it. Its port-forwards and the kubeconfigs added in it are its own: those of `config.json` are shown and never started, and its forwards run only from when the user starts them, with `--allow-writes`. It has no plugins.
+`internal/ui/boot` starts the services in process and is what keeps the client harmless beside the running app; its package comment lists everything the two share. Every cluster is read-only unless `boot.Options.AllowWrites` (`--allow-writes`) is set, and then those that the settings say: `server.Capabilities.ReadOnly` → `AppService.ForceReadOnly`, which makes `AppService.ReadOnly` always true and has the gate of every connection refuse all but reads and dry runs (`cluster.Manager.RefuseWrites`). `config.json` is read and never written (`config.LoadDetached`: changes stay in memory), and its state is `session-native.json`. What the user changes of the settings is in there too, as an overlay over `config.json`, value by value and by its path in it (`config.Overlay`, `Backend.SaveSetting`): never add a session field for a setting. What protects (read-only) can only be made stricter by it. Its port-forwards and the kubeconfigs added in it are its own: those of `config.json` are shown and never started, and its forwards run only from when the user starts them, with `--allow-writes`. Plugins load with `--plugins` only.
 
 Screens and state reach klados only through `internal/ui/backend` (its package comment has the rules; `backend/inproc` is the adapter): call it on the UI goroutine, callbacks run there too, and what a call starts ends with its `ctx`, after which no late result arrives. Reads go through `inproc`'s `read`, under `cluster.ReadsOnly`: the connection's gate refuses a write there on every cluster. A write calls the service method, which checks and names itself, under the ctx of the window and not of a screen (`Backend.Change`, `shell.Change`). `internal/ui/state` is what screens share: take one `Store.Snapshot()` per frame, and make a screen's ctx from its `Scope`, which ends when the active context changes. The sidebar's groups are copied from `Sidebar.svelte` (`TestSidebar_IsTheWebApps`): change both. Test against clusters with `internal/ui/uitest`.
 
@@ -235,6 +243,8 @@ Charts are `internal/ui/chart` (gaps, scales, thinning, the time range and curso
 
 Applying a manifest and creating an object is `internal/ui/manifest` (the text, its checks, the trial by dry runs, the sending, each object once) drawn by `internal/native/app/draft.go`. Its text is not logged and not kept.
 
+Logs are `internal/ui/podlogs` (which containers are read, of one pod or of all that a workload or a selector finds, and going on behind the last line after whatever ended it) over `internal/ui/logview` (lines by time with where they are from, formats, search, selection), drawn by the widgets of the same names. The log of a page that is not on screen is not read (`Rest`); one in the bottom panel or a window of its own is. A tab of the bottom panel can be in a window of its own (`internal/native/app/windows.go`): all windows are drawn on one goroutine, so whatever invalidates the main window for something that several may show calls `App.redraw`.
+
 The window is `internal/ui/shell` (places with back and forward, the lists that stay open, the open object, sidebar rows, pickers, what to say about a connection; no toolkit) drawn by `internal/native/app`. The settings are a list, `prefs.All` (`internal/ui/prefs`): a new one is a line there, for whoever reads it from the config. A height with text in it is `look.Room(px)`, so that it stays in its place when the text is larger (`TestTextSize_EverythingStaysInItsPlace`). A small dialog with fields is a `sheet` (`app/sheet.go`). `commandList` in its `shortcuts.go` is the registry of shortcuts, from which the help, the palette and the hints come: a new key goes there, or into `widgetGroups` if a widget has it for itself, and an `id` stays, as config.json keeps the user's keys under it. Rules there: an ID that code addresses has a ":" (go-gui scopes the others by what they lie in); the keyboard is always somewhere, `homeID` says where on each screen, so a new screen or overlay adds a case; colours, themes, scroll bar and buttons come from `internal/native/look`, whose test checks contrast, and text sizes from its `Size`, so that they follow the user's. klados' own patches of go-gui are in `internal/native/patches`, beside those of the spikes. The last cluster, how each cluster was left (`openTabs`: list, filter, scroll place, object and tab), the sidebar, colours and text size and the window's size are in `session-native.json`.
 
 Shells in containers are `internal/ui/podshell`, one set for the window, drawn by `internal/native/widgets/podshell` over the terminal core `internal/ui/term`. While a shell has the keyboard no key is klados' own (`App.shellHasKeys`), but for Ctrl+Shift+M. What a program writes is hostile input: it changes nothing outside its terminal, and whatever it can make klados keep has a bound.
@@ -242,6 +252,8 @@ Shells in containers are `internal/ui/podshell`, one set for the window, drawn b
 The page of an object is `internal/ui/detail` (tabs, states, overview, what host blocks read) drawn by `internal/native/app/detail.go` and `panel.go`: tabs are the kind's `detailPanels` in the web app's order, each opened when it is first shown and at rest while hidden. klados' own templates (`docs/BUILTIN_PANELS.md`) become tabs by themselves; a tab that the window draws is a line in `detail/tabs.go` and one in `openTab`.
 
 Logs and shells can stay in the bottom panel (`internal/ui/bottom`, `app/bottom.go`): a tab there belongs to the window, so give what it shows the ctx of the window and an `end`; a shell is on its pod's page or there, never in both. The volume browser is a tab of it (`internal/ui/volume`).
+
+Plugins: `internal/ui/plugins` is what is known of them and what their page does, `internal/native/app/slots.go` where their templates show (plan 7.10.1 says how to add a slot). Several klados may run one plugin from one folder, for every frontend: the first owns it by a lock (`plugin.Owner`) and has its storage, `/data` and background writes, the others read; what the user says of a plugin (consent, disabled) is in `plugins.json`, which each klados follows (`PluginService.sync`).
 
 Tests render headless in go-gui's test window (`gui.NewTestWindow`). A check of the whole client is a user's steps, by role and name in the accessibility tree (`internal/native/app/user_test.go`; plan 8.4). Never open the client's window on the session's display from a test or an agent.
 

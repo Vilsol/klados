@@ -9,6 +9,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/ui/list"
+	"github.com/Vilsol/klados/internal/ui/plugins"
 	"github.com/Vilsol/klados/internal/ui/shell"
 )
 
@@ -36,6 +37,8 @@ func (a *App) view(w *gui.Window) gui.View {
 		return box(gui.FillFill, c.Bg)
 	}
 	width, _ := w.WindowSize()
+	a.added.frames++
+	defer a.settleSlots(w)
 	if a.room = float32(width); a.sideShown(w) {
 		a.room -= a.sideWidth + gripWidth
 	}
@@ -58,7 +61,7 @@ func (a *App) view(w *gui.Window) gui.View {
 	}
 	return gui.Column(gui.ContainerCfg{
 		Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
-		Content: append(append(content, a.body(w, c), look.Rule(c), a.status(w, c)), append(a.overlays(w, c), a.toasts.Views(w)...)...),
+		Content: append(append(content, a.body(w, c), look.Rule(c), a.status(w, c)), append(append(a.operations(w, c), a.overlays(w, c)...), a.toasts.Views(w)...)...),
 	})
 }
 
@@ -121,6 +124,8 @@ func (a *App) status(w *gui.Window, c *look.Colors) gui.View {
 		content = append(content, look.Small(counted(len(snap.Contexts), "cluster"), c.Muted))
 	}
 	content = append(content, a.openShellsLink(w, c)...)
+	total, _ := w.WindowSize()
+	content = append(content, a.widgets(w, c, &a.added.status, plugins.StatusBar, float32(total)-700)...)
 	if said := a.sh.Said(); said != "" {
 		width, _ := w.WindowSize()
 		content = append(content, gui.Row(gui.ContainerCfg{
@@ -148,8 +153,11 @@ func counted(n int, what string) string {
 }
 
 func (a *App) body(w *gui.Window, c *look.Colors) gui.View {
-	if a.onSettings() || a.onClusters() {
+	if a.onSettings() || a.sh.Place().Context == "" {
 		width, _ := w.WindowSize()
+		if a.sh.Place().Plugin != (shell.PluginPage{}) {
+			return a.overBottom(w, c, float32(width), func(w *gui.Window, c *look.Colors) gui.View { return a.pluginPlace(w, c, float32(width)) })
+		}
 		page := a.clusterPage
 		if a.onSettings() {
 			page = a.settingsView
@@ -165,6 +173,9 @@ func (a *App) body(w *gui.Window, c *look.Colors) gui.View {
 
 // content is the list, the open object, or both.
 func (a *App) content(w *gui.Window, c *look.Colors) gui.View {
+	if a.sh.Place().Plugin != (shell.PluginPage{}) {
+		return a.pluginPlace(w, c, a.room)
+	}
 	main := a.main(w, c)
 	if a.page == nil {
 		return main

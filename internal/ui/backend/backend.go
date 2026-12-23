@@ -163,6 +163,12 @@ type Backend interface {
 	// connection broke before that was known, with what that says.
 	FollowLog(ctx context.Context, pod logs.Pod, opts logs.LogOptions, fn func(logs.Batch), ended func(error))
 
+	// SaveLog writes logs of a context, all that the cluster has of them, into the
+	// file that choose names (see Export), as logs.Streamer.WriteAll does, and says
+	// where to, "" for nowhere, and how much, or why not, once. told hears how much
+	// it is by now. When it fails or ctx ends, no part of the file stays.
+	SaveLog(ctx context.Context, id cluster.ContextID, of []logs.Whole, times bool, name string, choose func(ctx context.Context, name string) (path string, err error), told func(logs.Written), fn func(path string, written logs.Written, err error))
+
 	// WatchMetrics gives what the cluster has metrics from; nothing until that
 	// was looked for, once the context has been active.
 	WatchMetrics(ctx context.Context, id cluster.ContextID, fn func(metrics.MetricsCapability))
@@ -248,6 +254,31 @@ type Backend interface {
 	RunAction(ctx context.Context, req services.ActionRequest, fn func(services.ActionResult))
 	PreviewAction(ctx context.Context, req services.ActionRequest, fn func(services.ActionResult))
 
+	// WatchPlugins gives the installed plugins, with what they add, none if the
+	// client was started without them (LoadsPlugins); and the operations, also
+	// those of klados' own panels.
+	LoadsPlugins() bool
+	WatchPlugins(ctx context.Context, fn func(Plugins))
+	// InstallPlugin fetches a plugin from a file, a folder or a registry (oci://),
+	// ReviewPlugin asks about one that is installed, and AnswerPlugin answers a
+	// question of theirs: what klados makes of it, or why not, once. The question
+	// of what a plugin may do is klados' (services.PluginQuestion). The client runs
+	// no JavaScript, so a yes trusts none that the user does not trust already.
+	InstallPlugin(ctx context.Context, from string, login *RegistryLogin, fn func(services.PluginAnswer, error))
+	ReviewPlugin(ctx context.Context, name string, fn func(services.PluginAnswer, error))
+	AnswerPlugin(ctx context.Context, q *services.PluginQuestion, yes bool, fn func(services.PluginAnswer, error))
+	// ChangePlugin does op to a plugin, and says why it could not, once.
+	ChangePlugin(ctx context.Context, op PluginOp, name string, fn func(error))
+	// RunCommand has the program of a plugin do one of its commands on a cluster,
+	// and says why it could not begin, once.
+	RunCommand(ctx context.Context, id cluster.ContextID, plugin, command string, fn func(error))
+	// UseKladosColumns has the lists of a kind show klados' own columns and not
+	// those that a plugin chose, or the plugin's again, for as long as the client
+	// runs.
+	UseKladosColumns(gvr string, on bool)
+	// CancelOperation has an operation stop after the step in progress.
+	CancelOperation(id string)
+
 	// PluginAccess is what the manifest of a plugin declares; nothing for one that
 	// is not active.
 	PluginAccess(name string) plugin.PermissionSet
@@ -268,6 +299,11 @@ type Backend interface {
 	// again or removes it. ctx is that of the window.
 	StartForward(ctx context.Context, f portforward.ForwardSpec, fn func(portforward.ForwardSpec, error))
 	ChangeForward(ctx context.Context, id cluster.ContextID, forward string, to ForwardChange, fn func(error))
+
+	// RevealSecret gives the base64 of a value of a Secret that a panel's state
+	// offers to reveal, or why not, once; as for PanelText, that state may be gone.
+	// For a click of the user only: klados writes down each call.
+	RevealSecret(ctx context.Context, req services.SecretRequest, fn func(string, error))
 
 	// OnTopics gives every event published from now on on the named topics
 	// (CLAUDE.md, "Events"), one after another, none skipped. It is for news
@@ -340,6 +376,39 @@ const (
 	StopForward
 	RemoveForward
 )
+
+// Plugins is what is known of the plugins.
+type Plugins struct {
+	// List has each with its templates, and what it may do (Grants).
+	List []plugin.PluginInfo
+	// Commands are those that the program of a plugin does, and Sidebar the
+	// entries of the manifests, both of active plugins.
+	Commands []plugin.CommandEntry
+	Sidebar  []plugin.SidebarEntry
+	// Operations go on, or ended lately; the newest first.
+	Operations []services.Operation
+}
+
+// PluginOp is what a user does to a plugin.
+type PluginOp int
+
+const (
+	ReloadPlugin PluginOp = iota
+	EnablePlugin
+	DisablePlugin
+	UninstallPlugin
+	// DevelopPlugin has klados ask nothing when its files change, and
+	// ReleasePlugin has it ask again.
+	DevelopPlugin
+	ReleasePlugin
+)
+
+// RegistryLogin is kept for the registry of a plugin, where docker keeps them.
+type RegistryLogin struct {
+	User, Password string
+	// Insecure: the registry is asked by HTTP, for as long as the client runs.
+	Insecure bool
+}
 
 // ProblemKubeconfig is the Problem of a context whose kubeconfig entry cannot
 // be used: Connect failed without asking the cluster.

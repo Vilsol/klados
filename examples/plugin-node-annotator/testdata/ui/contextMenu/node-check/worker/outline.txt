@@ -1,0 +1,2 @@
+contextMenu
+  button "Mark checked": patch

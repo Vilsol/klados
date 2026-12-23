@@ -234,11 +234,12 @@ func (r *Registry) Register(d *Descriptor) error {
 	if err := r.Validate(d); err != nil {
 		return err
 	}
-	if !d.Available {
-		d.Available = true
-	}
+	// A copy: klados' own are the same for every registry, and each has its own
+	// Available.
+	own := *d
+	own.Available = true
 	r.mu.Lock()
-	r.descriptors[d.GVR()] = d
+	r.descriptors[d.GVR()] = &own
 	r.mu.Unlock()
 	return nil
 }

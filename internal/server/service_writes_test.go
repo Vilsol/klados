@@ -182,12 +182,13 @@ var (
 	readMethods = map[string]string{
 		"Bulk":           "Dependents",
 		"AppService":     "GetClusterHealth",
+		"DrainService":   "Plan",
 		"ClusterService": "ListNamespaces GetClusterInfo",
 		"HelmService": "GetValues GetManifest GetHistory GetNotes GetHooks GetOwnedResources DiffRevisions GetReleasePermissions " +
 			"OnClusterConnected",
 		"LogService":     "StartLogStream",
-		"MetricsService": "GetResourceMetrics GetNamespaceMetrics GetListMetrics GetPluginMetrics RedetectSources",
-		"PluginService":  "OpenObjectStream",
+		"MetricsService": "GetResourceMetrics GetNamespaceMetrics GetListMetrics GetPluginMetrics AskMetrics RedetectSources",
+		"PluginService":  "OpenObjectStream RevealSecret",
 		"ResourceService": "ListResources ListResourcesWithVersion GetResource GetResourceRaw ListAPIResources GetRolloutHistory " +
 			"GetTemplates GetAllTemplateGVRs TryApply TryCreate",
 		"SchemaService": "GetSchema",
@@ -206,7 +207,7 @@ var (
 			"SetInsecureSkipTLSVerify GetColumnPrefs SetColumnPrefs DeleteColumnPrefs GetCompactRows SetCompactRows SetRealtimeLoading GetConfig " +
 			"GetResolvedPrefs SetAccentColor SetContainerStateColors SetFontSize SetStartupBehavior SetKeybinding ResetKeybindings GetClusterPrefs " +
 			"SetClusterPrefs UpdateClusterSettings DeleteClusterPrefs GetSavedFilters SetSavedFilters SetVolumeBrowser SetClusterSavedFilters",
-		"DrainService":   "Startup Shutdown OnChange Report CancelDrain IsActive ListActive",
+		"DrainService":   "Startup Shutdown OnChange OnReport Report CancelDrain IsActive ListActive",
 		"ExecService":    "Startup Shutdown CloseExecSession",
 		"HelmService":    "Startup Shutdown Backend HasReleases",
 		"LogService":     "Startup Shutdown StopLogStream",
@@ -214,8 +215,8 @@ var (
 		"PluginService": "Startup Shutdown ActivePlugin WarnPlugin Disable Enrichment Functions SetRealtime MergeDescriptor ReloadPlugin ReloadPluginManual EnablePlugin DisablePlugin " +
 			"UninstallPlugin InstallPlugin InstallPluginWith ReviewPlugin AgreeToPlugin DeclinePlugin TrustPluginComponents DevelopPlugin UseKladosColumns ComponentsDir PackPlugin EmitClusterEvent SaveRegistryCredentials AddInsecureRegistry GetPluginStorageKey " +
 			"SetPluginStorageKey DeletePluginStorageKey ListPluginStorageKeys ListPlugins DescribePlugins GetPluginDescriptors GetPluginSidebarEntries " +
-			"GetPluginDetailTabs GetPluginCommands SetActionPanels RecentActions Operations CancelOperation PanelText GetPluginOverviewFields GetPluginListColumns GetPluginContextMenuItems GetPluginHeaderWidgets " +
-			"GetPluginStatusBarWidgets GetPluginMetricQueries GetPluginSettings SetPluginSettings GetPluginSettingsSchema",
+			"GetPluginDetailTabs GetPluginCommands SetActionPanels SetDrain RecentActions Operations CancelOperation PanelText GetPluginOverviewFields GetPluginListColumns GetPluginContextMenuItems GetPluginHeaderWidgets " +
+			"GetPluginStatusBarWidgets GetPluginMetricQueries GetPluginSettings SetPluginSettings GetPluginSettingsSchema ShownSettings PluginSettingsForUser",
 		"PortForwardService":   "Startup Shutdown StopForward ListForwards RemoveSavedPortForward ListSavedPortForwards",
 		"ResourceService":      "Startup Shutdown For GetDescriptors Registry EnricherRegistry Engine TemplateRegistry",
 		"SchemaService":        "Startup Shutdown For",

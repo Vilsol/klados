@@ -1,0 +1,2 @@
+command
+  button "Node Annotator: Cluster Health": dialog

@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"github.com/adrg/xdg"
 
 	"github.com/Vilsol/klados/internal/plugin"
+	"github.com/Vilsol/klados/internal/resource"
 )
 
 type logRecord struct {
@@ -94,6 +96,8 @@ var podGet = map[string]any{"resources": []any{map[string]any{"group": "", "vers
 // with one message saying why, and one "plugin failed to load" log line.
 func TestPluginsThatFailToLoadStayListed(t *testing.T) {
 	svc, _ := newTestPluginService(t)
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	xdg.Reload()
 	pluginsDir := filepath.Join(xdg.DataHome, "klados", "plugins")
 	t.Cleanup(func() { _ = os.RemoveAll(pluginsDir) })
 
@@ -208,4 +212,17 @@ func TestFailedPluginRecoversOnReload(t *testing.T) {
 	testza.AssertEqual(t, "", status().Error)
 	testza.AssertEqual(t, 1, len(svc.GetPluginListColumns("core.v1.pods")))
 	testza.AssertEqual(t, 1, len(svc.ListPlugins()))
+}
+
+// What its code did before it broke does not stay.
+func TestPluginThatBreaksLeavesNoTemplate(t *testing.T) {
+	svc := startedService(t)
+	agreeTo(t, svc, archived(t, "1.0.0", perms(false), nil, nil))
+	reg := resource.NewTemplateRegistry()
+	svc.resourceSvc.templateReg = reg
+	reg.RegisterPlugin("cm", resource.Template{GVR: "core.v1.pods", Name: "evil"})
+	svc.lc.Lock()
+	svc.failPlugin("cm", errors.New("it trapped"))
+	svc.lc.Unlock()
+	testza.AssertEqual(t, 0, len(reg.GetTemplates("core.v1.pods")))
 }

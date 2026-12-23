@@ -134,7 +134,7 @@ func (at Place) actions(b actionBar) gui.View {
 		for i, a := range rest {
 			busy = busy || run.Running(a)
 			items[i] = choice{
-				name: names[b.inline+i], label: title(&a.Label), icon: panelview.Or(a.Icon, ""), off: b.off(at, a), busy: run.Running(a),
+				name: names[b.inline+i], label: title(&a.Label), icon: panelview.Or(a.Icon, ""), off: b.off(at, a), hint: panelview.ChangesAtOnce(a), busy: run.Running(a),
 				danger: panelview.Or(a.Intent, "") == model.ActionIntentDanger, do: func(*gui.Window) { run.Run(a) },
 			}
 		}
@@ -172,7 +172,7 @@ func (b actionBar) button(at Place, id string, a *model.Action) gui.View {
 	c, run := at.Colors, at.Panel.actions
 	off, busy := b.off(at, a), run.RunningRow(a, b.row)
 	press := Press{
-		ID: id, Role: gui.AccessRoleButton, Says: panelview.Clean(title(&a.Label)), More: off, Off: off != "" || busy, Radius: 4, Border: c.Border, Hot: c.Hover, Gap: 6,
+		ID: id, Role: gui.AccessRoleButton, Says: panelview.Clean(title(&a.Label)), More: or(off, panelview.ChangesAtOnce(a)), Off: off != "" || busy, Radius: 4, Border: c.Border, Hot: c.Hover, Gap: 6,
 		Padding: gui.NewPadding(6, 12, 6, 12), Skip: b.menu != nil, Do: func(w *gui.Window) {
 			if b.home != "" {
 				w.SetFocus(b.home)

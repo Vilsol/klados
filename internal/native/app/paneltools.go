@@ -19,9 +19,9 @@ import (
 )
 
 // site is where the panels of the tab stand, with what their plugin may see.
-func (t *panelTab) site() *detail.Site {
-	s := t.a.sh.Site()
-	if name := t.tab.Plugin; name != "" && name != ui.App {
+func (t *opened) site() *detail.Site {
+	s := t.a.sh.Site(t.about)
+	if name := t.req.Plugin; name != "" && name != ui.App {
 		access := t.a.b.PluginAccess(name)
 		s.Plugin, s.Access = name, &access
 	}
@@ -29,13 +29,22 @@ func (t *panelTab) site() *detail.Site {
 }
 
 // tools are the widgets of the window for the host blocks of a panel.
-func (t *panelTab) tools() tmpl.Tools {
+func (t *opened) tools() tmpl.Tools {
 	a := t.a
 	return tmpl.Tools{
 		Logs: func(ctx context.Context, w *gui.Window, id string, of realtime.ObjectRef, d *model.BlockLogs) tmpl.Tool {
 			shown := a.logs.shown
 			shown.Timestamps = panelview.Or(d.Timestamps, false)
-			v := podlogs.Open(ctx, w, a.b, of, podlogs.Options{ID: id, Container: panelview.Or(d.Container, ""), Shown: &shown, Changed: w.InvalidateLayout})
+			v := podlogs.Open(ctx, w, a.b, of, podlogs.Options{ID: id, Container: panelview.Or(d.Container, ""), Shown: &shown, Changed: w.InvalidateLayout, OnSave: a.saveLogs})
+			if panelview.Or(d.Previous, false) {
+				v.Model.SetPrevious(true)
+			}
+			return logsTool{v, a}
+		},
+		LogsOf: func(ctx context.Context, w *gui.Window, id, context string, d *model.BlockLogs) tmpl.Tool {
+			shown := a.logs.shown
+			shown.Timestamps = panelview.Or(d.Timestamps, false)
+			v := podlogs.OpenSelected(ctx, w, a.b, context, d.Selector.Namespace, d.Selector.Labels, podlogs.Options{ID: id, Shown: &shown, Changed: w.InvalidateLayout, OnSave: a.saveLogs})
 			if panelview.Or(d.Previous, false) {
 				v.Model.SetPrevious(true)
 			}

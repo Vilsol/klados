@@ -370,7 +370,7 @@ top-level name is a field of the object. The spike found the trap: a
 misspelt `stauts.phase` is silently empty. Two mitigations:
 
 - `klados plugin check --crd <file>` type-checks every path against the
-  CRD's OpenAPI schema;
+  CRD's OpenAPI schema (not built);
 - at run time, the host warns once per template and path when a path that
   is not in the kind's schema is read (the schema comes from discovery).
 
@@ -383,7 +383,7 @@ A template's `data` map names the inputs that are not the object itself.
 | `fn` | `{fn: clusterHealth, args: {ns: metadata.namespace}}` | The Wasm data function's JSON result (section 6.1) | On `ui.invalidate`, on `refresh`, on target change if `dependsOn: object` | A Wasm module with `plugin_data` |
 | `lookup` | `{lookup: {gvr: core.v1.secrets, namespace: metadata.namespace, name: spec.secretName}}` | The other object (stripped), or `null` | Yes, through an object watch | `get` on that GVR |
 | `lookupAll` | `{lookupAll: {gvr: apps.v1.replicasets, namespace: …, ownerUid: metadata.uid}, max: 100}` | A list of objects, at most `max` (≤ 500); with a `filter`, of those it wants (3.4.1) | Yes, through a View | `list` and `watch` on that GVR |
-| `metric` | `{metric: {query: 'ALERTS{alertname="${spec.alert}"}', type: instant}}` | Prometheus instant or range result, or metrics-server usage | Re-queried every `refresh` (default 30 s, minimum 10 s) | `extensions.metrics`-style declaration; the cluster's Prometheus |
+| `metric` | `{metric: {query: 'ALERTS{alertname="${spec.alert}"}', type: instant}}` | Prometheus instant or range result, or metrics-server usage | Re-queried every `refresh` (default 30 s, minimum 10 s) | `permissions.metrics` for a query; the cluster's Prometheus (3.4.2) |
 | `const` | `{const: {...}}` | The literal | n/a | nothing |
 
 Rules:
@@ -438,6 +438,78 @@ blocks:
   most 64 MiB; what is left is for the next, after a rest of nine times as long.
   At most 20,000 objects of a kind are asked about. One object may cost 100,000.
 
+#### 3.4.2 `metric`, and what a query may hold (T25, as built)
+
+```yaml
+data:
+  alerts: {metric: {query: 'ALERTS{alertstate="firing",pod="${metadata.name}"}'}}
+  load:   {metric: {query: 'sum(rate(http_requests_total{pod=~"${metadata.name}-.*"}[${spec.window}]))', type: range, range: 6h}, refresh: 1m}
+  memory: {metric: {usage: memory, type: range}}
+blocks:
+  - when: "data.alerts.size() > 0"
+    text: "${string(data.alerts.size())} alerts fire"
+    tone: warn
+  - chart: {range: 6h, series: [{label: Requests, data: "data.load[0].points"}]}
+```
+
+| `type` | `data.<name>` is a list, with for each series |
+|---|---|
+| `instant` (default) | `{labels, t, v}`: `data.alerts.exists(a, a.labels.severity == 'critical')` |
+| `range` | `{labels, points: [{t, v}]}`: `data.load[0].points`, which a chart's `data` takes, too |
+
+`usage` gives one series without labels: what the object uses in all, from Prometheus
+or, without one, from metrics-server, which knows only the present: klados collects it
+while the panel is shown. `sparkline: {metric: <name>}` draws the only line of a range, or
+the values of an instant result.
+
+**Where `${…}` may stand.** The place decides what the value may be and how klados
+writes it, so that no name, label or annotation makes another query of it, at most
+one that finds nothing:
+
+| Place | Value | Written |
+|---|---|---|
+| `{pod="${…}"}`, `!=` | text, number, bool | with `\`, `"` and line breaks escaped |
+| `{pod=~"${…}-.*"}`, `!~` | the same | quoted for the regular expression, as one group, then escaped |
+| `[${…}]`, `[1h:${…}]`, `offset ${…}` | a duration: `5m`, `1h30m`, or CEL's | as a PromQL duration, above 0 |
+| any other place of a number: `> ${…}`, `topk(${…}, …)` | a number that is finite | as a number, a negative one in `( )` |
+
+Everything else is a load error at its place in the file: names of metrics, labels
+and functions, operators, comments, texts in single quotes or backticks, other quoted texts
+(`label_replace`), `[…]` and `\Q…\E` of a regular expression, and what stands
+directly on a word or number. A value that does not fit its place (null, a list) is an error
+of the source or series; nothing is asked then. [code: `ui/promql.go`; two fuzz tests, and
+377,000 queries with hostile values read by Prometheus's own parser had the shape of
+their template.]
+
+**What is asked.** Only `query` and `query_range` of the Prometheus that klados uses for the
+panel's cluster (found, or set by the user), by GET and through the connection's gate. The query
+is one parameter of the request: it names no other cluster, address or path. Within that
+Prometheus a plugin with `permissions.metrics` can read every series: PromQL has no
+namespaces.
+
+**When.** `ui/panel/metrics.go` asks for all panels of a plugin on a cluster; a panel is only
+poked, as by an object. Equal queries are one, however many panels and windows show them.
+
+| Bound, for one plugin on one cluster | |
+|---|---|
+| Asked | while a window shows the panel, every `refresh` (30 s, at least 10 s; the charts of more than an hour every minute), and at the earliest after ten times as long as the answer took |
+| At a time, starts | 2; one every 200 ms, the one that waited longest first |
+| Time, size of an answer | 10 s (Prometheus is told, too); 4 MiB |
+| Series | 500 for now, 50 over time (15 s to 30 min a step, at most 361 samples); more: `sources.<name>.complete` is false and the view says so |
+| Queries held, their memory | 256; 16 MiB. What no panel reads goes after a minute, or when there is no room |
+| Of one panel | 16 sources, and 32 different queries of its charts |
+| A query with its values | 8 KiB |
+
+| State | When |
+|---|---|
+| pending | no answer yet, or klados has not looked for the metrics of the cluster yet |
+| unavailable | the cluster has no Prometheus (for `usage`: nor metrics-server); it is asked as soon as there is one |
+| error | the query is wrong (`bad_data`, `execution`, too large): the template's fault, with its file, line and column, also on the plugin's page. Or Prometheus refuses the login, fails, or does not answer in time |
+| stale | the last answer stays while there is no newer one, with the reason. It is asked again after 10 s, then after twice as long each time, 5 minutes at most. While the cluster is away nothing is asked |
+
+The log has no query and no answer of Prometheus, which may quote an object: only the plugin, the
+context, the time it took and how many series came.
+
 ### 3.5 Who evaluates what, and where
 
 Everything runs in the klados server process. On the desktop that is the
@@ -471,7 +543,6 @@ message OpenPanel {
   RendererCaps caps = 7;           // vocabulary version and missing elements (section 9.2)
 }
 message UpdatePanelInput { uint32 panel_id = 1; uint32 input_rev = 2; bytes input_json = 3; }
-message SetPanelWindow   { uint32 panel_id = 1; string table_key = 2; Window window = 3; Sort sort = 4; string search = 5; }
 message ClosePanel       { uint32 panel_id = 1; }
 
 // Server → client, latest wins
@@ -490,8 +561,9 @@ message PanelState {
   `cel:` column ids. The renderer opens it with `OpenView`, as the list does.
   Virtualisation, sort, search, selection and facets therefore come from the
   existing engine.
-- **Paged rows** (section 4.6.1) use `SetPanelWindow`. The host keeps the
-  evaluated list and returns windows of it.
+- **Paged rows** (section 4.6.1): the window, order and search that a user
+  chose are in `PanelHost.tables`. The host keeps the evaluated list and has
+  that window of it in the model.
 - **Actions** are a unary RPC:
 
   ```
@@ -657,7 +729,7 @@ over 3.6), `internal/realtime/panels.go`, `internal/realtime/session/panels.go`,
   renderers, for bytes that do not matter at these sizes. The one case
   that matters is an unpaged 200-row table under a fast rollout: about
   1.1 MB/s at the ceiling, which flow control caps to what the window
-  acks. Paged rows (T14) keep larger tables out of the model; should serve
+  acks. Pages (T14) keep the rest of larger tables out of the model; should serve
   mode over a slow link need more, the additive form is replacing blocks by
   their `k`, behind a feature of its own.
 - **Revision names a state**, not a position: every change of any panel
@@ -739,7 +811,13 @@ over 3.6), `internal/realtime/panels.go`, `internal/realtime/session/panels.go`,
   answer's revision is `inputRev` in the form of the model and not a field of
   `PanelState`, because a panel may hold several forms; so field 6 of it and
   field 9 of `OpenPanel` are not used.
-- **Reserved.** Client 20 `SetPanelWindow` and server 16 `PanelRows` (T14),
+- **Tables** (T14): `PanelHost.tables`, by the table's key, has the window, the
+  order, the search and the open rows (4.6.1). They come like the chosen tabs
+  and with them, so a reconnect needs nothing of its own. The rows are in the
+  model: a page of 100 is about 40 KiB, and a click on a row, which names a
+  revision, needs no second kind of state.
+- **Reserved.** Client 20 and server 16 were kept for messages of T14 that it does
+  not need;
   server 17 `PanelActionResult`, only if an action's outcome must reach the window
   rather than RunAction's caller (T15, T19).
 - **Trust.** The frontend store parses `model_json` with `JSON.parse` into
@@ -818,8 +896,8 @@ and spec example are goldens in `testdata/ui-conformance/models/`
   text sorts by its first 256 bytes),
   their resolved row actions and `onClick` (`TableRow.onClick` is new in the
   model schema). A paged table keeps at most 10,000 rows and draws the
-  window of `Bindings.Tables[k]` (default 0 and 100, at most 200 rows);
-  sort and search on the host are T14's. A view table carries its
+  window of `Bindings.Tables[k]` (default 0 and 100, at most 200 rows) of those
+  that its search leaves, in its order (`eval_paged.go`, 4.6.1). A view table carries its
   `ViewQuery` (context, gvr, namespaces defaulting to `host.namespaces`,
   `FIELD_LABEL` terms for equality selectors, `FIELD_OWNER_UID`,
   `filter.cel`, `fieldSelector`) and, for each column, how to draw it from
@@ -840,10 +918,7 @@ and spec example are goldens in `testdata/ui-conformance/models/`
 - **Caps.** chips and labels 20 by default, list and timeline 50, repeat 50
   (at most 200), conditions and steps 200, tree 500 nodes (at most 2,000)
   and 32 levels. A timeline is sorted by time, newest first by default.
-- **Where T7 stops.** Markdown is kept as plain paragraphs until the host
-  parses it (T26). `code.source` carries the ref; fetching it is T24.
-  Charts carry data points and `usage`; PromQL series are `unavailable`
-  until T25. Host blocks carry their target (default the panel's object)
+- **Where T7 stops.** `code.source` carries the ref; fetching it is T24. Host blocks carry their target (default the panel's object)
   and options; their data is T24's. Forms carry inputs with their values
   (given values, else `default` evaluated), `when`, `required`,
   `disabledWhen`, options, constraints with the defaults of 4.8.2, a
@@ -893,7 +968,7 @@ Decisions task T8 took [code: `internal/plugin/ui/sources.go`,
   through a `Resolver` (one object by an object watch; a list by a View
   whose scope is the query and which requires no column, so no pass over a
   kind) and returns the results the evaluator reads as `Bindings.Data`. fn
-  and metric results come from their own caches (T17, T25).
+  and metric results come from their own caches (6.1, 3.4.2).
 - **What a lookup may read.** Kinds the manifest declares, checked again at
   run time (`ManifestPermissions`: `get` for a lookup, `list` and `watch`
   for a lookupAll), and only what the user may read: a Forbidden or
@@ -1391,15 +1466,35 @@ A Secret value, masked until the user reveals it.
 | `secret` | `{key: CEL<string>, name?: CEL<string>, namespace?: CEL<string>}`; name and namespace default to the panel's object when it is a Secret | required |
 | `decode` | `text`, `hex`, `auto` | `auto`: text if valid UTF-8, else a hex preview, as `SecretValue.svelte` |
 
-- **Reveal:** the value draws as `••••••` with Reveal and Copy. Reveal
-  fetches the value through `GetResource`, because the cache blanks
-  Secret data (`REALTIME_REDESIGN.md` 5.3).
-- **Never in CEL.** The value is never bound to an expression and never in
-  the model before the reveal. It hides again after 60 s or when the panel
-  closes.
-- **Audit:** each reveal is logged at INFO with the plugin, the Secret and
-  the key.
-- **Permission:** `get` on `core.v1.secrets`.
+- **Reveal and Copy** (T33, as built) go one way, `PluginService.RevealSecret`
+  (an RPC of that name; `Backend.RevealSecret` in the native client). The request
+  names the state of the panel on screen, as an action's does, and the Secret's
+  namespace, name and key; the answer is the base64 as the cluster has it, read
+  from the API server, because the Stores have only the keys
+  (`REALTIME_REDESIGN.md` 5.3). It is refused when that state offered no such value
+  (`ui.Result.Secrets`), when the manifest does not declare `get` on
+  `core.v1.secrets`, whatever the loader let through, and when the panel's own
+  Secret is another one of its name by now. It is a read, so read-only clusters
+  have it. Copy asks for the value again, also when it is on screen.
+- **Where the value is.** In that one answer, and then in the window that asked:
+  in what is drawn, until the user hides it, looks at another tab, closes the
+  panel or hides the browser's window, and until the Secret changes (`rev` in the
+  model, for the panel's own Secret; of another Secret klados does not see that).
+  There is no time limit. It is in no expression, model, message of the realtime
+  session, log, error or name of a control, and other windows have nothing of it.
+  What client-go says of an answer that it cannot read quotes it, so an error is
+  klados' own words or the API server's. Once revealed it is text, which a screen
+  reader reads. The clipboard is the system's, and klados keeps nothing of it.
+- **Long values.** The first 64 KiB or 1,000 lines are drawn, with a note of how
+  long it is; Copy has all of it. What is not text shows its first 32 bytes as hex,
+  and is copied as base64.
+- **Audit:** each request has a line at INFO, `secret value read` or `secret value
+  refused`: for what (`reveal`, `copy`), client, plugin, template, cluster, and the
+  Secret with its UID and the key, those only once it was read.
+- **Permission:** `get` on `core.v1.secrets`. klados' own panel (`@klados`) has it
+  by the user's click alone.
+- **Not in the rows of a view table:** they are not in the panel's state. The cell
+  stays masked, without buttons.
 - **Accessibility:** buttons named "Reveal value of tls.crt" and "Copy
   value of tls.crt".
 
@@ -1407,7 +1502,7 @@ A Secret value, masked until the user reveals it.
 
 | Field | Type | Default |
 |---|---|---|
-| `sparkline` | `{metric: <data source name>}`, `{usage: cpu or memory}` (metrics-server, per object) or `{series: CEL<list<number>>}` | required |
+| `sparkline` | `{metric: <data source name>}`, `{usage: cpu or memory}` (of the object, over the last hour) or `{series: CEL<list<number>>}` | required |
 | `unit` | as `quantity.unit` | `auto` |
 
 - **In view-table columns** only `usage` is allowed, which is the list's
@@ -1447,10 +1542,22 @@ Rich text for descriptions, help, alert annotations and CRD field docs.
   draw that model, so two Markdown parsers can never disagree.
 - **Restrictions:** raw HTML is escaped; links follow the `link` rules;
   images must come from `assets/`.
-- **Parser:** this needs a Go Markdown parser. None is a direct dependency
-  today (`blackfriday/v2` is indirect); goldmark is the proposed choice.
-- **Web:** `RichText` (new, about 120 lines [inferred]). **go-gui:**
-  `RichText`/`Text` spans. go-gui's own `Markdown` widget is not used,
+- **As built (T26)** [code: `ui/markdown.go`, goldmark]. Headings are level 4 to
+  6; the renderers close them up below the heading that the text stands under. HTML,
+  as blocks and in lines, is text. A link that is not http or https is text with its address
+  after it, and one that is has its host after it unless its text says so. An image is
+  `![what it shows](assets/logo.png)`; of any other there is what it is said to show and the
+  address, and nothing is fetched. In the native window an image stands on a line of its own.
+  Task lists, strikethrough, footnotes and bare addresses are not read.
+- **What `${…}` puts in is Markdown, too:** a name with two `_` in it may come out slanted.
+  Put such names in backticks.
+- **Bounds:** 32 KiB (`maxLength`, at most 1 MiB); lists and quotes 12 deep; its parts count
+  among the 5,000 of a model. goldmark takes seconds for some texts of 32 KiB that are made
+  for it (3.6 s for a table of 2,000 columns) and cannot be stopped, so klados first counts what it
+  would compare again and again (brackets, stars, markers of a line, cells). A text that is over it, or longer than about 330 KiB,
+  is shown as it is written, and the view says so; ordinary texts are far below. 32 KiB of ordinary Markdown took 2 to 5 ms
+  (12-thread machine under load), each time the panel is evaluated.
+- **Web:** `RichText`. **go-gui:** `widgets/tmpl/text.go`. go-gui's own `Markdown` widget is not used,
   because it parses for itself and fetches mermaid diagrams remotely.
 
 #### 4.4.3 `callout`
@@ -1697,9 +1804,8 @@ A table has exactly one source:
   (4.2.1). Each row's cells carry a typed sort key, so the renderer sorts
   small tables itself.
 - **`rows` with `paged: true`**: at most 10,000 rows. The host keeps the
-  evaluated list and serves windows of it, with sort and search on the
-  server (`SetPanelWindow`). This is for Flux inventories and PolicyReport
-  results.
+  evaluated list, sorts and searches all of it, and sends a page of 100. This is
+  for Flux inventories and PolicyReport results; "A paged table as built" below.
 
 | Field | Type | Default |
 |---|---|---|
@@ -1711,7 +1817,7 @@ A table has exactly one source:
 | `footer` | text; `total` bound | none |
 | `empty` | text or `emptyState` | "Nothing to show" |
 | `defaultSort` | `{column: id, desc: bool}` | views: the first column. `rows`: none, the order of the list |
-| `search` | bool | `true` for view and paged sources |
+| `search` | bool | `true` for a view, and for a paged table of more than 20 rows |
 | `select` | `none`, `single`, `multi` | `none` |
 | `rowKey` | `CEL` | `metadata.uid` for views, else `index` |
 | `onRowClick` | non-mutating action, `row` bound | views: `open` the row object. Others: none |
@@ -1848,11 +1954,43 @@ longer say what a drawn value has), and one id per column with the rest left
 to the renderer (what the model did first: a renderer could not tell a badge
 from a time).
 
+**A paged table as built (T14).** Code: `internal/plugin/ui/eval_paged.go`, `rows.go`;
+`collections/RowsTable.svelte` and `Pager.svelte`; `widgets/tmpl/table.go`.
+
+- **What a user has.** A page of 100 rows, "Rows 101 to 200 of 3,412" with buttons for the
+  first, previous, next and last, the headers to sort by and a line to search in. The rest is
+  a table of rows: keys, open rows, actions, columns that go below in a drawer. Pages
+  and no endless scrolling, because rows have different heights, and because a page is
+  whole for find-in-page and a screen reader.
+- **Sort and search** are over all rows, by the cells as they are drawn: `sortBy` or the
+  value's own order, with the numbers in texts read as numbers; every word of the search
+  in some cell, in any case. No pattern, at most 512 bytes and 16 words. Both renderers
+  leave that to the host, which has one order for both.
+- **A page keeps its rows.** When rows come or go before it, the window moves with those it
+  has (by the median of how far they moved), so nothing shifts under the reader;
+  `window.offset` of the model says where it is. The first page stays the first. It needs
+  `rowKey`: without one a row is its place in the list. `PanelTable.again` asks for the same
+  place anew.
+- **What it costs.** The list is evaluated once per change of the inputs (cost at
+  most 1,000,000). The first sort by a column, and the first search, go through the cells of every
+  row, once per change: with five columns and 10,000 rows 20 to 28 ms and 104 to
+  123 ms, and every later page, order or search 1 to 5 ms (of a data source of 100,000 rows,
+  of which 10,000 are kept; a Ryzen 5 7600X with a load of 18). They keep 1 to 6 MiB.
+- **Bounds.** Going through the rows for an order, and for a search, has a budget of its own: a
+  cost of 4,000,000 (at most a quarter of a second) and 16 MiB. Where that ends, the rows
+  from there on are left out of sorted and searched pages, and the view says so. It never
+  counts against the template. It is done in turns of an evaluation's time (5.6), between
+  which other plugins have theirs, and after a long one what changes on the cluster waits
+  ten times as long; a user's click does not.
+- **What windows share.** The list, the orders and the texts are of the inputs, for all
+  windows. Windows that chose the same share the evaluation itself.
+- **Selecting** is on the page: bulk actions for rows (4.10.5) are not there yet.
+
 - **Accessibility:** `role="grid"` with row and column headers. Arrow keys
   move between cells. Enter runs `onRowClick`; Space toggles selection.
   Sortable headers are buttons with `aria-sort`.
-- **Web:** the realtime `ViewTable` for view and paged sources; a small
-  `Table` for rows.
+- **Web:** the realtime `ViewTable` for view sources; a small `Table` for rows,
+  paged ones too.
 - **go-gui:** the list of the native client for a view (NATIVE_PORT_PLAN.md
   7.7.1), whose arrows move by row; a table on `gui.VirtualList` for rows, whose arrows
   move by cell.
@@ -1880,12 +2018,26 @@ drawer. The item shape follows Raycast's list item [source].
 |---|---|---|
 | `roots` | `CEL<list>` | one of `roots`, `source` |
 | `children` | `CEL<list>` with `item` bound | none |
+| `source` | `{schema: CEL<map>, search?: CEL<string>}`: the fields of an OpenAPI schema (below) | instead of `roots`, `children` and `node` |
 | `source` | `{ownership: {root: CEL<ref>, kinds: [GVR], depth ≤ 4}}` or `{references: {root: CEL<ref>, follow: CEL<list<ref>> over each node's object, depth ≤ 5}}` **(1.1)** | |
 | `node` | `{label: text, value?: value, icon?, ref?, tone?}` | required |
 | `expandDepth` | int | 1 |
 | `maxNodes` | int, at most 2,000 | 500 |
+| `empty` | text or `emptyState` | "Nothing to show" |
 
-- **Host sources.** `ownership` walks `ownerReferences` downwards through the
+- **A schema** (`crd-schema.yaml`). A node for each field: its name, its type with
+  what it must be (`[]object, required`), and below them its default, what it may
+  be and the first 600 bytes of its description. What is in a list or a map stands
+  below its field at once. A `$ref` is named and not followed, so a schema that has
+  itself in it has an end. With a `search` only the fields that have it in their
+  name, or at the end of their path (`template.spec`), in the fields around them.
+- **On demand.** Of a schema only what is open is in the model. A node with `more`
+  has that many children that are not there: a window that opens it puts `open`
+  under `<k of the block>[<k of the node>]` into `PanelHost.tabs`, beside its chosen
+  tabs (4.2.1), and has 64 such choices. One evaluation looks at 20,000 fields and 32
+  levels, and says when there is more: 10,000 fields take it 2 ms, a search in them 3 ms.
+
+- **Host sources (not built, T44).** `ownership` walks `ownerReferences` downwards through the
   declared kinds, with Views filtered by `ownerUid`: Argo Rollouts
   revisions, Deployments → ReplicaSets → Pods. `references` follows refs
   an expression returns, node by node, with lookups: Crossplane
@@ -1994,7 +2146,7 @@ the permission for the data shown.
 
 | Field | Type | Default |
 |---|---|---|
-| `series` | list of `{label: text, query?: PromQL template, usage?: cpu or memory, data?: CEL<list<{t, v}>>, unit?}`, at most 8 | required |
+| `series` | list of `{label: text, query?: PromQL with values (3.4.2), usage?: cpu or memory, data?: CEL<list<{t, v}>>, unit?}`, at most 8 | required |
 | `kind` | `line`, `area`, `stackedArea`, `bar` | `line` |
 | `unit` | as `quantity.unit`, or `ratio` | `auto` |
 | `range` | `15m`, `1h`, `6h`, `24h`, `7d` | `1h`; the user can change it when Prometheus is present |
@@ -2002,18 +2154,41 @@ the permission for the data shown.
 | `min` | `zero`, `auto` | `zero` |
 | `height` | `s`, `m`, `l` | `m` |
 
-- **PromQL interpolation.** `${…}` may appear only inside a double-quoted
-  label value. The host escapes `\` and `"` in the result. The loader
-  rejects any other placement, so a template cannot inject PromQL.
-- **Permission:** `permissions.metrics: true` (new). The summary says
-  "Queries the cluster's Prometheus". `usage` needs nothing beyond what the
-  app shows.
-- **Accessibility:** `role="img"` with a summary, plus a host-provided
-  "Show as table" toggle.
-- **Web:** `MetricsChart` (uPlot), with T25. **go-gui: done** (`widgets/tmpl/chart.go`,
-  NATIVE_PORT_PLAN.md 7.9.2), for `data` and `usage`; a `query` is `unavailable` until
-  T25. `usage` is the sum of the object's containers. The charts of a panel that
-  have the same `range` share the zoom, the cursor and the range the user chooses.
+```yaml
+- chart:
+    kind: area
+    series:
+      - {label: CPU, usage: cpu}
+      - {label: Requested, query: 'sum(kube_pod_container_resource_requests{resource="cpu",node="${metadata.name}"})', unit: cpu}
+    markers:
+      - {value: "quantity(status.allocatable.cpu)", label: allocatable, tone: warn}
+```
+
+- **Queries** are those of 3.4.2: the same places for values, bounds, states and
+  permission (`permissions.metrics: true`; the summary says "Queries the cluster's Prometheus").
+  They can read what stands around the chart, as `let` and the item of a `repeat`. `usage` needs
+  nothing beyond what the app shows.
+- **Several results** of a query are several lines, 20 at most, with the values of the labels
+  in which they differ after the series' label: "Memory shop", "Memory kube-system".
+- **The model has the points**, whatever they come from; the host asks, and neither renderer
+  reads metrics for a panel. A series without points has a state and the reason, which stands
+  below the chart: the others are drawn all the same. A marker whose value the object lacks is
+  left out.
+- **The range.** With Prometheus the user can choose another one than the template's. The charts of a
+  panel to which the template gives the same `range` share the choice, the zoom and
+  the cursor; the choice stands above the first of them. The model has `rangeKey` for it, and the
+  window tells the host with its tabs (`PanelHost.tabs`): each window has its own.
+- **Gaps** are where a sample is missing. Values are written as everywhere in klados, times by the user's
+  clock. An axis from zero has room for the markers. A series keeps its colour when others go, and lines
+  are told apart by dashes, too.
+- **Accessibility:** an image with a summary (the last, least and greatest value of each series, the
+  markers), "Table" for the samples, a switch for each series. Keys: arrows (10 samples with Ctrl), Home and
+  End move the cursor and a screen reader says the values there, + and - zoom, Shift+arrows
+  move what is shown, 0 and Escape show all. Dragging zooms, a double click shows all.
+- **Web:** `frontend/src/lib/plugins/ui/chart/`, drawn as SVG and not with uPlot: it takes the
+  colours of the theme, it is a real drawing in the tests, and it has the scales and words of
+  `internal/ui/chart`, which the conformance suite compares. `MetricsChart` stays what the app's own Metrics
+  tab uses. **go-gui:** `widgets/tmpl/chart.go` (NATIVE_PORT_PLAN.md 7.9.2).
 
 #### 4.7.4 `terminal`
 
@@ -2860,13 +3035,14 @@ first two.
 
 **klados' own templates** (`@klados`, `docs/BUILTIN_PANELS.md`) go the same way,
 with every check and question. They have no manifest: what they may do besides
-reading is a list in the binary (`builtin.Allows`, `builtin.Opens`), today to open
-a port-forward and nothing else. RunAction takes the templates of that name from
+reading is a list in the binary (`builtin.Allows`, `builtin.Opens`, `builtin.Commands`), today to open
+a port-forward and to drain a node. Their questions are klados' words: no box says
+that a plugin says it. RunAction takes the templates of that name from
 the binary before it asks for any plugin; no manifest can have the name; and a
 revision is good only for the panel, template and plugin it was made for. So
 nothing on disk passes for klados, nor klados' panel for a plugin's.
 
-**Where the rest goes.** T26 and T32 have download and saveSettings. Bulk
+**Where the rest goes.** T26 has download, 4.19 saveSettings. Bulk
 actions are `unsupported`: they need a list of rows in the request (field 5 is
 kept for it) and one question for all of them.
 
@@ -3060,7 +3236,7 @@ Where 4.2 and 4.3 left the web renderer a choice, `frontend/src/lib/plugins/ui/v
 10. **ref** is a `button` with `role="link"`: the parent navigates. Its description is the kind; `showKind`'s prefix is part of the name, as it is visible. `onClick` is ignored on `ref`, `link`, `chips`, `labels` and `secret`, which are controls of their own.
 11. **link** is an anchor with `target="_blank"` and `rel="noopener noreferrer"`; `onexternal` replaces the default on the desktop. The renderer checks the scheme as well as `safe`; an unsafe link shows its URL as text.
 12. **image** draws only `/plugins/…` paths; anything else draws its alt text.
-13. **secret.** `reveal` returns the base64 data; the value is decoded as text, hex (a 32-byte preview) or auto, copied as text or, when it is not text, as base64, and dropped after 60 s or on unmount.
+13. **secret.** `reveal` returns the base64 data; the value is decoded as text, hex (a 32-byte preview) or auto, copied as text or, when it is not text, as base64. The parent takes `reveal` back while nobody can see the panel, and what was shown is dropped (4.3.16).
 14. **sparkline** is an inline SVG line, not uPlot, to stay a leaf. A usage sparkline gets its points from the parent and is pending until it has some. Its name reads "CPU, min 80m, max 240m, latest 120m": the renderer does not know the window.
 15. **Icons** are the schema's 123 names, generated from lucide-svelte 1.0.1 (ISC; the Feather-derived ones MIT) into `icons.ts` (about 21 KB, 6 KB gzipped). A name the renderer lacks draws a dashed box with the icon's name in its tooltip. Sizes: xs 12 px, s 14, m 16, l 20, xl 24.
 16. **Numbers** align to the end in tables; the table (T23) does that, not the value.
@@ -3196,8 +3372,7 @@ spec left a choice, or the renderer differs:
    240 px, so a message is never one word wide. Nothing is behind an edge, a line
    without a value is left out, and the names in the header's second line still
    sort.
-2. **Paged tables** are drawn as rows tables until T14 brings `SetPanelWindow`.
-   Any table with more rows than it was sent says how many are missing, and
+2. **Paged tables** are rows tables with pages (4.6.1). Any other table with more rows than it was sent says how many are missing, and
    that sorting and search see only the rows here.
 3. **Keyboard.** A rows table has one tab stop, moved by the arrows, Home, End,
    Page Up and Page Down, with Ctrl for the ends of the table; the controls in
@@ -3222,7 +3397,7 @@ spec left a choice, or the renderer differs:
    sorts it.
 8. **Steps** go under each other below 640 px and from 9 steps on. The failed
    step is also the one the run stands at (`aria-current`).
-9. `tree` is not drawn: no task has its renderer (T44 has its sources).
+9. **Tree.** One line for each node to be seen, with its level, and one stop for Tab. The arrows go up and down, open and close, and Enter opens the object of a node that has one. What the user opened is kept until the panel closes. T44 has the sources that walk objects.
 
 **Actions**
 
@@ -3334,7 +3509,8 @@ The browser checks of the `plugins` group run all five slots with
    filters by it as by the app's own columns, `column:<plugin>/<id>=<value>`, when
    its value is a text, badge, number, quantity or bool (its main field, not the
    tone or the tooltip); a click on a `labels` value searches for the label.
-   A `sparkline` needs T25 and reads "not available".
+   A `sparkline` reads "not available": the metrics of 3.4.2 are asked for a panel and
+   not for each row of a list.
 4. **`contextMenu`** opens its panels with the menu, for the row under the
    pointer, also when others are selected: `RunAction` has no field for several.
    The entries are the last ones, below Delete, under their `group`, so that
@@ -3345,6 +3521,9 @@ The browser checks of the `plugins` group run all five slots with
 
 Both of these have klados' mark (4.18) beside them: an action may be called "Restart", like
 klados' own.
+
+The native client has the same slots; where each stands there, and what it does otherwise,
+is in PLUGIN_ARCHITECTURE.md, "The native client".
 
 ### 4.18 Slots about no object in the web app (T31)
 
@@ -3416,6 +3595,69 @@ for screen readers. However long the text beside it is, it stays in view.
 A card and a banner whose blocks are all absent are not drawn: a template's own `when`
 cannot read a view, a block's can.
 
+### 4.19 Settings and create forms (T32)
+
+Code: `internal/plugin/ui/settings.go`, `eval_draft.go`, `internal/services/pluginsettings.go`;
+`panels/SettingsPanel.svelte`, `CreatePanel.svelte`, `CreateResourceDialog.svelte`;
+`internal/native/app/draftform.go`. `examples/plugin-node-annotator` has one of each.
+
+**`settings`**: forms over the plugin's settings, one template per plugin, on its settings page.
+A plugin without one keeps the form that klados makes of `extensions.settings.schema`.
+
+```yaml
+slot: settings
+id: settings
+blocks:
+  - form:
+      id: main
+      inputs:
+        - {id: interval, label: Refresh interval, type: number}
+        - {id: useToken, label: Use a token, type: toggle}
+        - {id: token, label: Token, type: text, sensitive: true, required: true, when: input.useToken}
+      submit: {label: Save, saveSettings: true}
+```
+
+1. **An input is the setting of its id.** It begins with what is saved, else with the
+   schema's `default`, else with its own.
+2. **Saving** goes through `SetPluginSettings`, the one place that saves settings, which
+   checks them against the schema. What that has against a setting stands at its
+   input. A setting whose input is hidden is removed; one that the form has no input for
+   stays.
+3. **A secret setting** is one with a `sensitive` input. Only the plugin's program gets its
+   value: no template reads it in `host.settings`, no window and no log has it, and the input
+   says "Saved. Type to replace it." Left empty it stays. To remove one, hide its input: a
+   toggle and `when`, as above.
+4. **It does nothing else.** Its panel is about no cluster (`OpenPanel.context` is empty), so
+   there is no `data`, `views`, `dialogs`, picker, `host.cluster` or `host.namespaces`, and
+   no action but `saveSettings`, `copy` and `external`. The loader says so, and RunAction
+   refuses the rest. The plugin needs `permissions.storage`.
+5. **Unsaved changes** are asked about before another page of the app, and before a reload.
+
+**`createForm`**: a form in klados' create dialog, beside "YAML", for the kind of its `gvr`.
+Example: 4.8.3.
+
+1. **The template proposes, the user creates.** The model has the object that the
+   inputs come to as YAML (`draft`), and the dialog shows it beside the form, or below it in
+   a narrow window. The dialog's own button creates it, the way of any
+   other object: with what the user may do, not the plugin. The form's submit button is
+   not drawn. "Check" asks the cluster with a dry run (`TryCreateResource`); the
+   native client always does before it asks.
+2. **Which side wins.** While the form leads, the YAML follows it and cannot be edited. The
+   user takes it over ("YAML", "Edit the YAML"); from then on the form changes nothing of
+   it, and leads again only after they agree to lose what they wrote.
+3. **The kind** that `apply` makes must be `gvr`, a constant, and the manifest must declare
+   `create` on it. The dialog names the kind and whose form it is; the template has a
+   label and its blocks.
+4. **A `sensitive` input** stands as "•••" in the YAML, which can then be read only. klados
+   makes the object on the server with the plugin's `apply` (4.10.6), after its question.
+   Such an object needs the plugin's permission at that moment too.
+5. **`steps`** have their own last button, which goes the way of 4 as well.
+6. **Bounds:** an object of at most 256 KiB as YAML, one form that leads.
+
+**What the native client lacks:** its settings page of a plugin (it can open the panel: slot
+`settings`, no context; ask `Panel.Typed` before leaving), the list of plugins' create forms
+(`App.createForms`), and creating an object with a `sensitive` value.
+
 ---
 
 ## 5. The expression language
@@ -3483,7 +3725,7 @@ their arguments.
 | Signature | Example | Result |
 |---|---|---|
 | `cores(dyn) -> double` | `cores('250m')` | `0.25` |
-| `bytes(dyn) -> int` | `bytes('1Gi')` | `1073741824` |
+| `byteCount(dyn) -> int` | `byteCount('1Gi')` | `1073741824` |
 | `ratio(a, b) -> double` | `ratio(status.used.cpu, status.hard.cpu)` | quantities or numbers; 0 when b is 0 |
 | `percent(a, b) -> int` | `percent(3, 4)` | `75` |
 | `formatQuantity(dyn, string unit = 'auto') -> string` | `formatQuantity('1536Mi')` | `"1.5 GiB"` |
@@ -3589,12 +3831,17 @@ roughly in proportion is [inferred].
 | Depth of the lists, maps and optionals an expression builds | 24 (every expression) | Load error |
 | Work of checking an expression's types: the overloads tried times the type variables found, halved | 10,000,000, one or two seconds at the most (every expression); 30 KB of ordinary conditions is a fifth of it. A plugin's list columns together: twice that | Load error; for the columns of a manifest or descriptor, the plugin does not load |
 | Elements of a template, fragments expanded | 50,000 | Load error |
+| Rows of a paged table | 10,000 kept, 200 in a window | It says that the rest is not shown |
+| Going through a paged table's rows, for an order and for a search each | Cost 4,000,000, 16 MiB | Sorted and searched pages leave out the rows from there on, and say so (4.6.1) |
+| YAML of a createForm's object | 256 KiB | The dialog says why there is none (4.19) |
 | Entries of one list that a window asks for | 2,000 | It says how many there are, and offers no more (4.2.1) |
 | Filter of a `lookupAll` | 100,000 an object; 2,000,000 and 64 MiB a pass; 20,000 objects | `sources.<name>.complete` is false, and the view says why (3.4.1) |
 | Nodes in a resolved model | 5,000 | Content past the limit is cut, with a notice |
 | Resolved model size | 512 KiB of JSON | same |
 | One string in the model | 64 KiB (`diff`: 1 MiB) | Truncated with a notice |
 | One text of `code`, all of a panel's long ones | 1 MiB, 4 MiB; in the model 16 and 128 KiB | Fetched when it is shown (4.4.7); past 1 MiB truncated with a notice |
+| Queries of metrics | 3.4.2 | It says so |
+| Markdown | 32 KiB unless `maxLength` says more, 12 levels, and what it takes goldmark (4.4.2) | Cut with a notice; shown as it is written |
 | Template file | 256 KiB; 2 MiB and 256 files of templates and fragments per plugin | Load error |
 
 - **Static estimates.** At load, `Env.EstimateCost` with a size estimator
@@ -4132,6 +4379,32 @@ which `ci:plugin-types` runs: every request and answer of `plugin_action`,
 
 ---
 
+#### 6.3.1 klados' own operations (as built)
+
+klados' own templates have no module. In its place they have code of the binary
+(`internal/services/pluginaction_drain.go`), which `builtin.Commands` and
+`builtin.Functions` name: commands, which are effects of RunAction like the others
+(4.10.5), with their own words in the question, and data functions behind the same
+engine as a plugin's (6.1). No plugin can have either.
+
+The Drain tab of a node is the one that uses them. `drain` starts the
+`DrainService`'s drain as an operation: the click is answered `running`, every
+window sees it where operations are, and it is cancelled there or on the tab. All
+that is sent goes the way that it did before, so read-only in the middle, an
+outage, a second drain of the node and an eviction that got no answer are what
+they were (`internal/services/drain.go`).
+
+- **What is lost is said first.** The tab lists the pods whose `emptyDir` data an
+  eviction deletes, and offers to leave them on the node. The question names them
+  again, from a list made at the click; when another pod has such data by the time
+  of the yes, klados asks again.
+- **What would stop it** before the first eviction, as a pod without a controller,
+  stands on the tab too.
+
+A form's first change gives its window an evaluation of its own. A click on what
+was on screen until then is about that one: it is not refused as of a view that was
+closed.
+
 ## 7. Security and trust
 
 ### 7.1 What a template can do
@@ -4409,9 +4682,9 @@ takes needs no trust. For step 2, leave `Components` out in
 
 | Example | Today | After |
 |---|---|---|
-| `examples/hello-plugin` | `HelloTab.svelte` (npm build) | `ui/hello-tab.yaml`: a view table of Deployments in the object's namespace. The npm build and `package.json` go away. Already written: `spikes/pluginui/plugins/hello-plugin` |
+| `examples/hello-plugin` | `ui/hello-tab.yaml`, a view table of Deployments in the object's namespace | Done |
 | `examples/plugin-node-annotator` | 7 Svelte components | 7 templates (already written in the spike) plus the `clusterHealth` data function in `main.go`. The `ui/` npm project goes away |
-| `examples/plugin-cert-manager` | Descriptors only | Descriptors, plus the spike's Certificate tab, with Renew as a declarative status `patch` (no Wasm) |
+| `examples/plugin-cert-manager` | Descriptors, and the Certificate tab with Renew as a declarative status `patch` (no Wasm) | Done |
 
 **Descriptors.** Descriptor columns and overview fields stay; they are
 the same mechanism. A descriptor field may give `value:` (any value type
@@ -4472,7 +4745,7 @@ schema decided as follows. These notes are part of the contract.
    `params`, include `params` (the `fn` example in 3.4 is written that way
    now). `lookupAll` takes `namespace`, `ownerUid` and `labelSelector`, and
    `max` defaults to 500. `metric` is `{query, type, range}` or
-   `{usage}`; a query needs `permissions.metrics`.
+   `{usage, type, range}`; a query needs `permissions.metrics`.
 9. **Actions.** `saveSettings: true` is a thirteenth kind (4.8.1 names it,
    4.10.2 does not), allowed only as the submit of the `settings` slot's
    form; it changes no cluster. `command` takes `undo: {command, args}`
@@ -4518,12 +4791,16 @@ schema decided as follows. These notes are part of the contract.
 
 ### 10.1 Files
 
-The layout is in 3.1. `klados plugin init --ui <dir>` writes:
+The layout is in 3.1. `klados plugin init <dir>` writes (`internal/plugin/author/scaffold`):
 
-- a manifest with `extensions.ui`;
-- one detail tab template;
-- a fixture and a golden test (10.5);
-- `.vscode/settings.json` mapping `ui/**/*.yaml` to the schema.
+- a manifest with `extensions.ui` that asks for no permission;
+- two templates for pods, a detail tab and a list column;
+- their test cases with what is expected (10.5);
+- `.vscode/settings.json`, which maps the schemas in `.schemas/` to the files, so an
+  editor completes them without a network.
+
+`--wasm --sdk <klados>/sdk/go` adds a module in Go with a data function that the tab
+reads, its cases, and Go tests. The SDK has to be named until it is published.
 
 ### 10.2 Schema and generated types
 
@@ -4552,56 +4829,100 @@ The layout is in 3.1. `klados plugin init --ui <dir>` writes:
 
 ### 10.4 Preview and hot reload
 
-- **Print a model:**
-  `klados plugin preview <dir> --template detailTab/kustomization-status --object fixtures/ks.yaml [--data clusterHealth=fixtures/h.json] [--settings s.json] [--read-only]`
-  prints the resolved model and lists every expression that failed. This is
-  the spike's `cmd/preview`, which needs no cluster and no Wasm [spike].
-- **Draw it:** `--serve :5181` serves the real web renderer with the
-  fixtures as a switcher, and redraws on every save.
+- **As text:** `klados plugin preview <dir>` prints, for each template and each of
+  its cases, what a user would be told, what each action would do, and every
+  expression that failed; `--json` adds the models. `--template detailTab/pod` and
+  `--for "case running"` pick one. `--object <file>` shows the templates for the
+  objects of files and `--fake-cluster pods=50` for synthetic ones; `--data
+  health=h.json`, `--settings`, `--read-only` and `--state` set the rest.
+- **In the browser:** `--serve[=<address>]` (127.0.0.1:5181; loopback only) draws the
+  same models with the renderer of the app, and again at every save. The page
+  switches templates, what they are shown for, states, width, theme and direction,
+  and lists problems, the outline and what a click would do.
+- **States** (`loading`, `error`, `stale`, `empty`, `readOnly`) are made of the
+  evaluator's inputs: sources pending, failed or old, an object with nothing but its
+  metadata, a read-only host.
+- **Nothing happens.** Actions are resolved (`ui.ResolveAction`) and shown, with
+  sensitive values masked. There is no cluster behind it, and the process points its
+  XDG folders at empty ones first (`author.Apart`).
+- **The module** computes what is not given, when it is built and unless `--no-wasm`.
+  Its host API reads and changes objects in memory.
 - **In the app:** plugins already hot-reload on file changes
   (`PLUGIN_ARCHITECTURE.md`, "Hot Reload"). Templates reload with them, so
   an open tab redraws against the live object within the 200 ms debounce.
-  In developer mode the plugin page adds "Preview template…", which opens
-  any template against any object of its kind.
+  "Preview template…" on the plugin page is not built.
+
+**As built.** `internal/plugin/author` has it all, `cmd/plugin_*.go` are thin. Lookups,
+views, facets, sums and table rows come from the engine of the app
+(`internal/realtime/engine`) over a Source of the given objects, so a filter or a sum is
+the app's. The page is `frontend/src/preview`, a build of its own in
+`frontend/dist/preview` (`vite.preview.config.ts`): the app's start chunk talks to a
+klados server when it loads. It gets models and data as JSON and nothing else of the
+plugin, under a CSP that runs klados' own scripts only; the server refuses other hosts
+(DNS rebinding) and other origins. Blocks that klados fills in (events, YAML, …) find
+the given objects through the fixture cluster of the conformance suite.
+`mise run e2e:preview` (in `gate`) drives it in headless Chromium.
 
 ### 10.5 Testing a template
 
 ```
-ui/testdata/kustomization-status/
-├── failing/
-│   ├── object.yaml          the panel's object
-│   ├── host.json            optional: readOnly, namespaces, now, settings
-│   ├── data.json            optional: data source results by name
-│   └── model.golden.json    the expected resolved model
-└── suspended/ …
+testdata/
+├── ui/detailTab/kustomization-status/     <slot>/<id>
+│   ├── failing/
+│   │   ├── object.yaml         the panel's object (or `object:` in inputs.yaml)
+│   │   ├── inputs.yaml         optional: all else that it reads
+│   │   ├── outline.txt         what the user is told
+│   │   ├── actions.yaml        what each action would do
+│   │   └── model.json          the resolved model
+│   └── suspended/ …
+├── enrichers/<gvr>/<case>/     the Wasm module: inputs.yaml, result.yaml
+├── data/<name>/<case>/
+└── commands/<id>/<case>/       an operation is run to its end
 ```
 
-- `klados plugin test <dir>` evaluates every case and diffs it against its
-  golden; `-update` rewrites the goldens.
-- The Go SDK gets `uitest.Evaluate(t, dir, templateID, caseDir)` for
-  plugins that want this inside `go test`.
-- Data functions and commands are tested as today, with the stub host
-  (`examples/plugin-node-annotator`, `mise run test`).
+- `klados plugin test <dir>` compares what is there; `--update` writes it. A file that
+  is deleted is not compared, so a case may keep only its outline.
+- `inputs.yaml` is that of the conformance suite (14.5), and besides: `objects` (files
+  with the other objects of the cluster, which lookups and views read) and `wasm: true`
+  (the module computes what is not given). Without `objects`, lookups and views are
+  loading. The clock is 2026-12-20T12:00:00Z unless `host.now` sets it.
+- `outline.txt` has a line for each thing with a role, in reading order, with the cells
+  of view tables. It holds the names that `a11y.json` has (a test compares them over
+  the suite), in fewer words.
+- The result of a command has its message, progress, field errors and every write,
+  also one that klados refused.
+- Cases are in `testdata/` of the plugin and not in `ui/`: `klados plugin pack` takes
+  all of `ui/` along, and two slots may have templates of one id.
+- `github.com/Vilsol/klados-plugin-sdk/uitest` runs them from Go tests: `uitest.Run`
+  (each case a test), `Evaluate`, `EvaluateObject`, `Build`. It runs the klados of
+  `$KLADOS` or of the PATH, so the SDK needs nothing of klados.
 
 ### 10.6 Where errors show
 
 | When | Where |
 |---|---|
-| Load | Plugin page ("loaded with problems", with the list from 5.8); `klados plugin check`; the log once at ERROR |
+| Load | Plugin page ("loaded with problems", with the list from 5.8); `klados plugin check` (`internal/plugin/check.go`: also the manifest with places, what is asked for and not used, components, the module's exports, size and cost, files that `pack` leaves behind, and the question of the install; `--json`, `--strict`, `--watch`; exit status 1 for a problem, 2 for no plugin); the log once at ERROR |
 | Evaluation | The element's error state; the plugin page "Problems" list with counts; the log once per expression and error kind |
 | Action | A toast; field errors on forms; "Recent actions" on the plugin page; the audit log |
 | Data function | The block's error state naming the plugin; the plugin page; breaker rules as today |
 
 ### 10.7 Documentation and gallery
 
-- **Reference.** `docs/plugin-ui/` is generated from the schema. Each
-  element gets one page with its fields, defaults, the YAML example, the
-  resolved model, a screenshot from each renderer, and its accessibility
-  projection.
-- **Gallery.** The screenshots and models are the conformance fixtures
-  (14.5), so the gallery cannot drift from what renders.
-- **Recipes.** Each UI in section 12 becomes a recipe with its full
-  template. The ten spike UIs already exist as files.
+`docs/plugin-ui/` ([contents](plugin-ui/README.md)), written by
+`mise run docs:plugin-ui` (`internal/plugin/author/reference`):
+
+- **Reference.** A page for blocks, values, inputs, actions, slots, the other parts and
+  the functions. Each element has its fields, types, defaults, since when, the examples
+  of the schema, and what they tell the user. The functions are those of the tables in
+  5.3, with what their examples give.
+- **Checked.** Each example of an element is loaded and evaluated for one object while
+  the pages are written: one that fails stops it. The package's test compares the pages
+  with the files, which is the check in CI.
+- **Gallery.** The templates and models of the conformance suite (14.5) with their
+  outlines, so it cannot drift from what renders. Pictures are not in it:
+  `mise run ui:gallery` draws them.
+- **Your first plugin** is written by hand, and `TestFirstPluginGuide` follows it: it
+  runs its commands, writes its files and looks for what it says is printed.
 
 ### 10.8 Loader notes
 
@@ -4669,12 +4990,8 @@ templates, one mistake each with the exact message, is
   or lookups and run no host `patch`, `apply`, `delete` or editable YAML.
   `command` actions and `fn` sources need a Wasm module; a command's id is
   the module's business and is not checked.
-- **PromQL.** `${}` stands inside a double-quoted label value within `{…}`
-  (4.7.3; 3.4's example said single quotes and now says double, decided
-  in T7/T8). The loader still accepts a single-quoted value as well. Note
-  for T25: make the loader refuse `${}` in a single-quoted value ("use
-  double quotes") and escape `\` and `"` in the interpolated result, so the
-  one quoting the spec allows is the one the host escapes.
+- **PromQL.** Where `${}` may stand: 3.4.2. The loader refuses single quotes ("write it as
+  {pod="${metadata.name}"}").
 - **Places and slots.** A value's, card's, list item's or stat's `onClick`
   takes `open`, `navigate`, `external`, `copy`, `dialog` or `openPanel`;
   `onRowClick` and a status bar's or header widget's `onClick` take
@@ -5064,16 +5381,16 @@ blocks:
 
 ### 13.5 A test
 
-`ui/testdata/kustomization-status/failing/object.yaml` holds a
-Kustomization whose Ready condition is False. `host.json` holds
-`{"readOnly": true}`. The golden model shows:
+`testdata/ui/detailTab/kustomization-status/failing/object.yaml` holds a
+Kustomization whose Ready condition is False. `inputs.yaml` holds
+`host: {readOnly: true}`. The outline shows:
 
 - the callout;
 - Reconcile, Suspend and Resume present but disabled, with
   `disabledReason: "Read-only mode is on for test"`;
 - "Open source" enabled.
 
-`klados plugin test .` passes when the model matches.
+`klados plugin test .` passes when what is there matches.
 
 ### 13.6 What happens at run time
 
@@ -5580,10 +5897,12 @@ over a synthetic cluster, a Session and a client in process at once:
   - *Chosen tabs* (T30) come in `PanelHost.tabs` and are such an addition: the
     state there is stays until the one for them.
   - *More of a list* (4.2.1) comes the same way, in `PanelHost.tabs`.
-  - *What T14 adds:* the window, sort and search of each paged table in `own`,
-    bound as `Bindings.Tables` in `evaluate`. Scrolling need not evaluate: the
-    evaluation keeps the list it evaluated and counts it in `shownState.size`,
-    and `step` cuts another window of it when only that changed.
+  - *Windows of tables* (4.6.1) come in `PanelHost.tables`, and are bound as
+    `Bindings.Tables`. `ui.Kept` has what the paged tables know of their rows, for all
+    evaluations over one state of the inputs; a window with a form that was
+    filled in has its own. A page is an evaluation of the template without
+    its lists, and counted in `shownState.size`.
+  - Windows whose additions are equal, forms aside, share the evaluation.
 - **Hidden panels are not evaluated.** While every window hides a panel its
   goroutine only notes what changed, and reads nothing. It evaluates when a
   window shows it, or when an action asks for the inputs (`Now`). A panel that
@@ -5630,7 +5949,6 @@ the views whose size a template shows, so `views.<v>.count` and `state`, and
 
 Not there yet:
 
-- `metric` sources are `unavailable` and say so (T25).
 - A plugin's value follows its object's change 50 ms later when both come at
   once, because the object's own change was just evaluated (3.7).
 
@@ -5734,26 +6052,26 @@ Wave 1 is `ui/1.0`; wave 2 is `ui/1.1`.
 | T11 | Panel manager: sharing, coalescing, `tick`, an API for a client in process, the inputs of RunAction. **Done** (14.2.4) | `internal/plugin/ui/panel/`, `internal/server/panels_inputs.go` | T8, T10 |
 | T12 | View tables: `cel:` column ids on Views; structured scope terms. **Done** (14.2.3): template cells in the column set from the plugin's load, the incremental backfill | `internal/realtime/view/`, `engine/` | T0, T3 |
 | T13 | Facets on cells (`KIND_CELL`); `views.<v>.count` and `facets` | `proto`, `internal/realtime/view/` | T12 |
-| T14 | Paged rows: windows, sort and search on the server | `internal/plugin/ui/`, session | T11 |
+| T14 | Paged rows: windows, sort and search on the server. **Done** (4.6.1) | `internal/plugin/ui/eval_paged.go`, `panel/`, `RowsTable.svelte`, `widgets/tmpl/table.go` | T11 |
 | T15 | `RunAction`: re-resolution, read-only and disabled checks, handler and `$api` facade (4.10.5) | `proto/klados/v1/plugin.proto`, `internal/server/plugin_handler.go`, `internal/services/pluginaction*.go`, `internal/plugin/ui/resolve.go`, `frontend/src/api/…` | T8 |
 | T16 | Host mutations: `patch`, `apply`, `delete`, `ifUnchanged`, preview diff, undo, audit, recent actions. **Done** (4.10.6) | `internal/services/pluginaction_effects.go` | T15 |
 | T17 | Wasm data functions: `plugin_data`, cache, invalidation, `ui.invalidate`. **Done** (6.1) | `internal/plugin/datafn.go`, `host_api.go`, `ui/panel/functions.go` | T2 |
 | T18 | Wasm actions: `plugin_action`, targets, results, write tracking, `mutates` enforcement, `k8s.patch`. **Done** (6.2) | `internal/plugin/action.go`, `host_api.go`, `internal/services/plugin_writes.go` | T2 |
-| T19 | Operations. **Done** (6.3); the native client's drawing is missing | `internal/plugin/operation.go`, `internal/services/pluginaction_operation.go`, `frontend/src/lib/stores/operations.svelte.ts` | T18, T15 |
+| T19 | Operations. **Done** (6.3), on both frontends | `internal/plugin/operation.go`, `internal/services/pluginaction_operation.go`, `frontend/src/lib/stores/operations.svelte.ts` | T18, T15 |
 | T20 | Go SDK and `host_api.v1.json` for T17 to T19. **Done** (6.1 to 6.3) | `sdk/go`, `schemas/host_api.v1.json` | T17, T18 |
 | T21 | Web values as leaf components (no imports from `plugins/` or `realtime/`); `ViewCell` uses them; `formatAge` for the future; icon set | `frontend/src/lib/plugins/ui/values/`, `ViewCell.svelte`, `utils/age.ts` | T2 |
 | T22 | Web display blocks and containers | `frontend/src/lib/plugins/ui/blocks/` | T21 |
 | T23 | Web collections (rows tables, view tables through `ViewTable`, list, conditions, timeline, steps), actions, confirmations, toasts. **Done** (4.16) | `frontend/src/lib/plugins/ui/` | T21, T12 |
 | T24 | Web host blocks: events, logs, terminal, related, metadata, yaml, code, diff. **Done** (4.15) | `frontend/src/lib/plugins/ui/host/` | T22 |
-| T25 | `metric` data source; PromQL interpolation and escaping; `chart` (web) | `internal/plugin/ui/`, `internal/metrics/`, frontend | T8, T22 |
-| T26 | Markdown: host parse (goldmark) to rich text; `RichText` renderer | `internal/plugin/ui/markdown.go`, frontend | T7, T22 |
+| T25 | `metric` data source; PromQL interpolation and escaping; `chart` (web, and `query` in the native one). **Done** (3.4.2, 4.7.3) | `internal/plugin/ui/{promql,metrics}.go`, `ui/panel/metrics.go`, `internal/services/metrics_templates.go`, `frontend/src/lib/plugins/ui/chart/` | T8, T22 |
+| T26 | Markdown: host parse (goldmark) to rich text; `RichText` renderer. **Done** (4.4.2) | `internal/plugin/ui/markdown.go`, frontend | T7, T22 |
 | T27 | Server form evaluation: `UpdatePanelInput`, `validate`, dependent `options`, `when`. **Done** (4.8.5) | `internal/plugin/ui/eval_forms.go`, `eval_inputs.go`, `internal/server/panels.go`, `internal/realtime/session/`, `frontend/src/lib/plugins/ui/inputs/panel-host.ts` | T11 |
 | T28 | Web inputs (15) | `frontend/src/lib/plugins/ui/inputs/` | T21 |
 | T29 | Dialogs and multi-step flows, server and web. **Done** (4.9.1) | `internal/plugin/ui/eval_host.go`, `eval_forms.go`, `frontend/src/lib/plugins/ui/dialog/`, `panels/PluginDialog.svelte`, `open-dialog.ts` | T27, T28 |
 | T30 | Slots: detailTab, overviewField, listColumn (Projector columns), contextMenu, objectAction. **Done** (4.17) | `internal/plugin/columns.go`, `internal/plugin/ui/slots.go`, `frontend/src/lib/plugins/panels/`, `ResourceDetail.svelte` | T11, T23 |
 | T31 | Slots: command, statusBar, headerWidget, sidebarEntry, page route, overviewCard, listBanner. **Done** (4.18) | `internal/plugin/ui/slots.go`, `frontend/src/lib/plugins/`, frontend routes and layout | T30 |
-| T32 | Slots: settings form, createForm with YAML preview | `PluginSettings.svelte`, `CreateResourceDialog` | T29 |
-| T33 | `secret` value: reveal flow and audit | `internal/plugin/ui/`, frontend | T21, T15 |
+| T32 | Slots: settings form, createForm with YAML preview. **Done** (4.19) | `internal/plugin/ui/settings.go`, `eval_draft.go`, `internal/services/pluginsettings.go`, `PluginSettings.svelte`, `CreateResourceDialog.svelte`, `internal/native/app/draftform.go` | T29 |
+| T33 | `secret` value: reveal flow and audit (done: 4.3.16) | `internal/plugin/ui/`, frontend | T21, T15 |
 | T34 | CLI: `klados plugin check [--watch]`, `preview [--serve]` | `cmd/` (from `spikes/pluginui/cmd/preview`) | T6, T8 |
 | T35 | CLI: `klados plugin test`, `init --ui`; SDK `uitest` | `cmd/`, `sdk/go` | T34 |
 | T36 | Conformance harness (14.5): fixtures, model goldens, web accessibility projection, keyboard scripts | `testdata/ui-conformance/`, `frontend/src/lib/plugins/ui/__tests__/` | T23 |

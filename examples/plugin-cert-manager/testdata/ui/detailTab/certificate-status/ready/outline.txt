@@ -1,0 +1,21 @@
+detailTab "Certificate"
+  field "State": Ready (ok) {Certificate is up to date and has not expired}
+  field "Expires": 2027-01-14T12:00:00Z
+  field "Renews": 2026-12-15T12:00:00Z
+  field "Revision": 3
+  section "Validity"
+    field "Not before": 2026-10-16T12:00:00Z
+    field "Not after": 2027-01-14T12:00:00Z
+    field "Renewal time": 2026-12-15T12:00:00Z
+    field "Lifetime used": 2026-10-16T12:00:00Z to 2027-01-14T12:00:00Z (warn)
+  section "Spec"
+    field "Common name": shop.example.com
+    field "DNS names": [shop.example.com] [www.shop.example.com] [api.shop.example.com]
+    field "Secret": shop-tls
+    field "Issuer": ClusterIssuer/letsencrypt-prod
+    field "Private key": ECDSA 256, rotation Always
+    field "Duration": 90d
+  condition "Ready": True, Ready, Certificate is up to date and has not expired, 2026-10-16T12:00:05Z
+  button "Renew": patch, asks Renew certificate shop-tls? cert-manager issues a new certificate now and replaces the one in Secret shop-tls.
+  button "Open Secret": open
+  button "Copy DNS names": copy

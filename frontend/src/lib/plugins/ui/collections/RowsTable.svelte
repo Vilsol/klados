@@ -1,4 +1,5 @@
 <script lang="ts">
+  import {untrack} from "svelte";
   import {ArrowDown, ArrowUp, ArrowUpDown, ChevronRight} from "lucide-svelte";
   import ActionBar from "../actions/ActionBar.svelte";
   import {keepFocusNear} from "../actions/focus.svelte";
@@ -17,12 +18,14 @@
   import {cellAfter} from "./grid";
   import {columnWidth} from "./column-width";
   import {ACTIONS, MOST, roomFor} from "./columns-below";
+  import Pager from "./Pager.svelte";
   import {missingRows, rowIdentity, searched, sortable, sorted, tableSort, valueText} from "./rows";
   import SearchBox from "./SearchBox.svelte";
   import {TableState} from "./table-state.svelte";
 
   // A table whose rows are in the model. The host sends 200 at most, so every
-  // row is in the document: find-in-page and a screen reader see them all.
+  // row is in the document: find-in-page and a screen reader see them all. Of a
+  // paged one they are a page, which the host sorted and searched for.
   let {block, name}: {block: BlockTable; name?: string} = $props();
   const id = $props.id();
   const panel = getPanel();
@@ -41,6 +44,10 @@
   const ground = $derived(placement.raised ? "bg-surface" : "bg-bg");
 
   const rows = $derived(block.rows ?? []);
+  const PAGE = 100;
+  const page = $derived(block.source === "paged" ? (block.window ?? {offset: 0, count: rows.length, found: rows.length}) : undefined);
+  const none = $derived(page ? (block.total ?? 0) === 0 : rows.length === 0);
+  const asks = $derived(!page || panel.on.onpage !== undefined);
   const label = $derived(block.title || name || "Table");
   const allColumns = $derived((block.columns ?? []).map((column, index) => ({column, index})));
   const isShown = (c: TableColumn) => user.columns.get(c.id) ?? !c.hidden;
@@ -48,6 +55,9 @@
 
   const sort = $derived(tableSort(block, panel.memory.sort(k)));
   const shown = $derived.by(() => {
+    if (page) {
+      return rows;
+    }
     const at = allColumns.find(({column}) => column.id === sort?.column);
     const found = searched(rows, user.search);
     return at ? sorted(found, at.index, sort?.desc === true) : found;
@@ -68,7 +78,28 @@
   const isOpen = (row: TableRow) => canOpen(row) && (user.open.get(row.k) ?? row.expanded !== undefined);
   const leads = $derived(Number(block.select === "multi") + Number(hasOpen));
   const span = $derived(shownColumns.length + leads + Number(hasActions));
-  const missing = $derived(missingRows(block));
+  const missing = $derived(page ? 0 : missingRows(block));
+
+  const query = $derived(page ? JSON.stringify({offset: user.offset, count: PAGE, sort: panel.memory.sort(k) ?? "", search: user.search, again: user.again}) : "");
+  const unasked = JSON.stringify({offset: 0, count: PAGE, sort: "", search: "", again: 0});
+  let asked = false;
+  $effect(() => {
+    if (query && (asked || query !== unasked)) {
+      asked = true;
+      untrack(() => panel.on.onpage?.(k, JSON.parse(query)));
+    }
+  });
+  let scroller = $state<HTMLElement>();
+
+  function turnTo(offset: number) {
+    if (offset === user.offset && offset !== page?.offset) {
+      user.again++;
+    }
+    user.offset = offset;
+    if (scroller) {
+      scroller.scrollTop = 0;
+    }
+  }
 
   // Columns that do not fit beside the others stand below them in each row.
   let box = $state(0);
@@ -126,6 +157,7 @@
   }
 
   function sortBy(column: string) {
+    turnTo(0);
     panel.memory.setSort(k, sort?.column === column && !sort.desc ? `-${column}` : column);
   }
 
@@ -200,7 +232,7 @@
 
 {#snippet heading(column: TableColumn, index: number)}
   {@const on = sort?.column === column.id}
-  {@const can = sortable(rows, index)}
+  {@const can = page ? asks && column.sortable === true : sortable(rows, index)}
   <th
     scope="col"
     role="columnheader"
@@ -226,9 +258,18 @@
   {#if block.title || block.search || allColumns.some(({column}) => column.hidden)}
     <div class="flex items-center gap-2 flex-wrap">
       <p id="{id}-title" dir="auto" class="flex-[1_1_8rem] min-w-0 text-sm font-medium break-words">{block.title}</p>
-      {#if block.search && rows.length > 0}
-        {#if user.search}<p role="status" class="text-xs text-muted">{shown.length} of {rows.length}</p>{/if}
-        <SearchBox bind:value={user.search} name={label} />
+      {#if block.search && !none && asks}
+        {#if user.search}<p role="status" class="text-xs text-muted">{(page?.found ?? shown.length).toLocaleString()} of {(page ? (block.total ?? 0) : rows.length).toLocaleString()}</p>{/if}
+        <SearchBox
+          bind:value={
+            () => user.search,
+            (v) => {
+              turnTo(0);
+              user.search = v;
+            }
+          }
+          name={label}
+        />
       {/if}
       {#if allColumns.some(({column}) => column.hidden)}
         <ColumnsMenu columns={allColumns.map(({column}) => column)} shown={isShown} ontoggle={(c, show) => user.columns.set(c.id, show)} />
@@ -238,16 +279,16 @@
   {#if bulk.length > 0 && selected.length > 0}
     <BulkBar actions={bulk} count={selected.length} rows={() => selected.map((r) => ({k: r.k}))} onclear={() => user.selected.clear()} />
   {/if}
-  {#if rows.length === 0}
+  {#if none}
     <Empty empty={block.empty ?? "Nothing to show"} />
   {:else}
-    <div class="max-h-[36rem] overflow-auto rounded border border-border" bind:clientWidth={box}>
+    <div class="max-h-[36rem] overflow-auto rounded border border-border" bind:clientWidth={box} bind:this={scroller}>
       <table
         role="grid"
         class="w-full text-sm {folded ? 'block' : 'border-separate border-spacing-0'}"
         aria-label={label}
         aria-multiselectable={block.select === "multi" ? "true" : undefined}
-        aria-rowcount={missing > 0 ? (block.total ?? 0) + 1 : undefined}
+        aria-rowcount={page ? page.found + 1 : missing > 0 ? (block.total ?? 0) + 1 : undefined}
         {onfocusin}
         {onkeydown}
         {onclick}
@@ -279,6 +320,7 @@
             <tr
               role={as("row")}
               data-row={key}
+              aria-rowindex={page ? page.offset + i + 2 : undefined}
               aria-selected={selects ? chosen : undefined}
               class={[chosen ? "bg-accent/10" : "hover:bg-surface-hover/50", (click(row) || selects) && "cursor-pointer", folded && "grid border-b border-border/60 pb-1"]}
               style={tracks}
@@ -338,6 +380,9 @@
       </table>
       {#if shown.length === 0}<p class="p-3 text-xs text-muted">No row matches the search</p>{/if}
     </div>
+  {/if}
+  {#if page && page.found > page.count}
+    <Pager name={label} offset={page.offset} count={page.count} found={page.found} size={PAGE} ongo={asks ? turnTo : undefined} />
   {/if}
   <ShowMore
     k={block.k}

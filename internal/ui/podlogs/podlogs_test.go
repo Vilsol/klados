@@ -50,10 +50,19 @@ func prepare(t *testing.T) *rig {
 	return r
 }
 
+func (r *rig) options(opt *Options) {
+	opt.Changed, opt.Post = func() {}, r.Post
+	opt.After = func(d time.Duration, fn func()) {
+		if d != patience {
+			d = 5 * time.Millisecond
+		}
+		time.AfterFunc(d, func() { r.Post(fn) })
+	}
+}
+
 func (r *rig) open(opt Options) *rig {
 	namespace, name := r.c.Pod(0)
-	opt.Changed, opt.Post = func() {}, r.Post
-	opt.After = func(_ time.Duration, fn func()) { time.AfterFunc(5*time.Millisecond, func() { r.Post(fn) }) }
+	r.options(&opt)
 	ctx, cancel := context.WithCancel(r.T.Context())
 	r.Cleanup(cancel)
 	r.View = Open(ctx, r.b, realtime.ObjectRef{Context: string(r.c.ID), GVR: synthetic.GVRPods, Namespace: namespace, Name: name}, opt)
@@ -133,7 +142,7 @@ func TestRest(t *testing.T) {
 	r.Rest(true)
 	r.app.Write("two")
 	r.waits("CrashLoopBackOff", "") // news of the pod begin nothing either
-	r.Until(t, "the news", func() bool { c, _ := r.pod.Container("app"); return c.State.Waiting != nil })
+	r.Until(t, "the news", func() bool { c, _ := r.pods[0].pod.Container("app"); return c.State.Waiting != nil })
 	testza.AssertEqual(t, []string{"one"}, r.text())
 	testza.AssertNotNil(t, r.run)
 	r.restarted(0)

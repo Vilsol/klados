@@ -2,6 +2,7 @@ package tmpl
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -62,6 +63,7 @@ type rig struct {
 	clipboard string
 	done      []string // what the handlers were asked for
 	reveal    func(b64 string, err error)
+	copies    bool
 	texts     []func(text string, err error) // those asked for
 	klados    klados
 	toasts    Toasts
@@ -125,6 +127,9 @@ func (r *rig) tools() Tools {
 		Logs: func(ctx context.Context, _ *gui.Window, id string, _ realtime.ObjectRef, _ *model.BlockLogs) Tool {
 			return stub(ctx, id, nil)
 		},
+		LogsOf: func(ctx context.Context, _ *gui.Window, id, _ string, _ *model.BlockLogs) Tool {
+			return stub(ctx, id, nil)
+		},
 		YAML: func(ctx context.Context, _ *gui.Window, id string, _ realtime.ObjectRef, locked func() string) Tool {
 			return stub(ctx, id, locked)
 		},
@@ -166,6 +171,23 @@ func (r *rig) answer(res services.ActionResult) {
 	r.frames(3)
 }
 
+// read lets the question on the screen be read for as long as klados wants.
+func (r *rig) read() {
+	r.Helper()
+	for late := time.Now().Add(time.Minute); !r.p.asking.Read; time.Sleep(5 * time.Millisecond) {
+		testza.AssertTrue(r, time.Now().Before(late))
+		r.frames(1)
+	}
+	r.frames(1)
+}
+
+// agree is a yes to it.
+func (r *rig) agree() {
+	r.Helper()
+	r.read()
+	r.key("panel:question:yes", gui.KeyEnter)
+}
+
 func newRig(t testing.TB, width, height int, data string) *rig {
 	t.Helper()
 	return newRigIn(t, width, height, data, "")
@@ -194,11 +216,14 @@ func newRigIn(t testing.TB, width, height int, data, dir string) *rig {
 			Action:    func(_ *gui.Window, a *model.Action) { did(string(a.Kind) + " " + a.Label) },
 			SelectTab: func(k, id string) { did("tab " + k + " " + id) },
 			OpenRows:  func(k string, rows []string) { did("rows " + k + " " + strings.Join(rows, " ")) },
+			Page: func(k string, p panelview.Page) {
+				did(fmt.Sprintf("page %s %d %q %q %d", k, p.Offset, p.Sort, p.Search, p.Again))
+			},
 			Text: func(k string, done func(string, error)) {
 				did("text " + k)
 				r.texts = append(r.texts, done)
 			},
-			Reveal: func(_ *model.ValueSecret, done func(string, error)) { r.reveal = done },
+			Reveal: func(_ *model.ValueSecret, copy bool, done func(string, error)) { r.reveal, r.copies = done, copy },
 		},
 	})
 	t.Cleanup(r.p.Close)

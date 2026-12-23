@@ -93,7 +93,12 @@ interface Computed {
   description: string;
 }
 
+/** The times in the words of a chart are those of the user's clock. */
+const untimed = (s: string) => s.replace(/^From [^.]* to [^.]*\./, "From <time> to <time>.");
+
 const squash = (s: string) => s.replace(/\s+/g, " ").trim();
+const said = (el: Element | null | undefined) =>
+  squash([...(el?.childNodes ?? [])].map((n) => (n instanceof Element && n.getAttribute("aria-hidden") === "true" ? "" : (n.textContent ?? ""))).join(""));
 
 function compute(root: HTMLElement): Map<Element, Computed> {
   const found = new Map<Element, Computed>();
@@ -116,7 +121,7 @@ function compute(root: HTMLElement): Map<Element, Computed> {
   }
   // Masked text has no role by the rules, but is read as a text box.
   for (const el of root.querySelectorAll<HTMLInputElement>("input[type=password]")) {
-    found.set(el, {role: "textbox", name: squash(el.labels?.[0]?.textContent ?? ""), description: ""});
+    found.set(el, {role: "textbox", name: said(el.labels?.[0]), description: (el.getAttribute("aria-describedby") ?? "").split(" ").map((id) => said(document.getElementById(id))).join(" ").trim()});
   }
   return found;
 }
@@ -242,7 +247,7 @@ export function project(root: HTMLElement): Projected[] {
       }
       return [{role: c.role, name: (el.textContent ?? "").replace(/\n$/, "")}];
     }
-    const node: ProjectedNode = {role: c.role, name: c.name, description: c.name.includes(c.description) ? "" : c.description, ...states(el)};
+    const node: ProjectedNode = {role: c.role, name: c.name, description: c.name.includes(c.description) ? "" : untimed(c.description), ...states(el)};
     if (c.role === "heading") {
       node.level = Number(el.tagName.slice(1));
       node.children = children(el).filter((n) => typeof n !== "string");

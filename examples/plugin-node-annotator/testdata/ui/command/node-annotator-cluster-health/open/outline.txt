@@ -1,0 +1,13 @@
+command
+  dialog "Cluster Node Health"
+    field "Nodes ready": 1, of 2, error
+    field "Taints": 2
+    table "Nodes": Name | Readiness | Taints
+      rows: of core.v1.nodes
+      row: worker-a | Ready (ok) | 2
+      row: worker-b | NotReady:KubeletNotReady (error) | 0
+      button "Open": open
+    when empty: Nothing to show
+    table "Taints": Key | Effect | Nodes
+      row: dedicated | NoSchedule | 1
+      row: node-role.kubernetes.io/control-plane | NoSchedule | 1

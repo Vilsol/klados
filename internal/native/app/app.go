@@ -8,6 +8,7 @@ package app
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -28,6 +29,7 @@ import (
 	"github.com/Vilsol/klados/internal/ui/bottom"
 	"github.com/Vilsol/klados/internal/ui/detail"
 	"github.com/Vilsol/klados/internal/ui/panelview"
+	"github.com/Vilsol/klados/internal/ui/plugins"
 	"github.com/Vilsol/klados/internal/ui/shell"
 )
 
@@ -80,21 +82,31 @@ type App struct {
 	events eventsPage
 	// page is the open object, nil for none, and held what stays on screen
 	// while it loads. chosen is the tab of each kind, as the user left it.
-	page     *page
-	pages    int
-	held     held
-	chosen   map[string]string
-	tabsOf   func(*resource.Descriptor) []detail.Tab // detail.Tabs
-	entering bool                                    // its tab is to get the keyboard once there is something in it
-	yaml     *yamlview.View                          // of page, once it was shown
-	goal     goal
-	logs     logsTab
-	usage    usage.Shown // of the charts of every object
-	term     terminalTab
-	bottom   *bottom.Panel[*bottomTab]
-	below    below
-	panels   *panelview.Session
-	toasts   tmpl.Toasts
+	page   *page
+	pages  int
+	held   held
+	chosen map[string]string
+	// createForms are the forms that plugins have for new objects of a kind; nil:
+	// the client has no plugins.
+	createForms func(gvr string) []createForm
+	makerPanel  panelOpener                             // nil: the backend's
+	tabsOf      func(*resource.Descriptor) []detail.Tab // detail.Tabs
+	entering    bool                                    // its tab is to get the keyboard once there is something in it
+	yaml        *yamlview.View                          // of page, once it was shown
+	goal        goal
+	logs        logsTab
+	usage       usage.Shown // of the charts of every object
+	term        terminalTab
+	bottom      *bottom.Panel[*bottomTab]
+	below       below
+	popped      []*popped // the tabs in windows of their own
+	saves       []*saving // the logs that are downloaded
+	panels      *panelview.Session
+	toasts      tmpl.Toasts
+	plugins     *plugins.Store
+	manage      *plugins.Manager
+	manages     managing
+	added       added
 
 	w         *gui.Window
 	now       func() time.Time
@@ -146,7 +158,7 @@ func Run(ctx context.Context, svc *boot.Services, title string) {
 	w := gui.NewWindow(a.WindowCfg())
 	defer context.AfterFunc(ctx, w.Close)()
 	a.logStart(ctx)
-	backend.Run(w)
+	backend.RunApp(gui.NewApp(), w) // until this window closes, whatever others there are
 	a.Close(w)
 }
 
@@ -187,9 +199,15 @@ func (a *App) init(w *gui.Window) {
 	a.dress(w)
 	a.sh = shell.New(ctx, a.b, post, shell.Options{
 		RowHeight: look.Room(list.RowHeight), CompactRowHeight: look.Room(list.CompactRowHeight), Gutter: list.Gutter,
-		Changed:      func() { a.changed(w) },
-		Stay:         func(again func()) bool { return a.stays(w, again) },
-		Leftovers:    func(l *shell.Leftovers) { a.tellLeftovers(w, l) },
+		Changed:   func() { a.changed(w) },
+		Stay:      func(again func()) bool { return a.stays(w, again) },
+		Leftovers: func(l *shell.Leftovers) { a.tellLeftovers(w, l) },
+		Columns: func(gvr string) []panelview.PluginColumn {
+			if a.plugins == nil {
+				return nil
+			}
+			return a.plugins.Columns(gvr)
+		},
 		Tab:          a.tabToKeep,
 		OpenForward:  func(f uibackend.Forward) { a.openLink(w, shell.ForwardURL(f)) },
 		ForwardEnded: func(f uibackend.Forward) { a.forwardEnded(w, f) },
@@ -200,6 +218,7 @@ func (a *App) init(w *gui.Window) {
 			}
 		},
 	})
+	a.followPlugins(w)
 	a.newSide()
 	a.newShells(w)
 	a.newBottom()
@@ -217,13 +236,14 @@ func (a *App) changed(w *gui.Window) {
 		a.leaveChange(w)
 	}
 	a.ended(w)
+	a.slotsChanged()
 	if l := a.sh.List(); l != a.listOf || (l != nil && a.list == nil && l.Table != nil) {
 		if a.list != nil {
 			a.list.Close()
 			a.list = nil
 		}
 		if a.listOf = l; l != nil && l.Table != nil {
-			opt := list.Options{ID: listID, Label: a.sh.Label(l.GVR), OnOpen: a.openRow, OnColumns: a.openColumns, Menu: a.rowMenu, OnMenu: a.onRowMenu, Facets: l.Facets}
+			opt := list.Options{ID: listID, Label: a.sh.Label(l.GVR), OnOpen: a.openRow, OnColumns: a.openColumns, Menu: a.rowMenu, OnMenu: a.onRowMenu, OnCell: a.onPluginCell, Facets: l.Facets}
 			if l.Events != nil {
 				opt.Box = eventsText
 			} else {
@@ -245,7 +265,7 @@ func (a *App) changed(w *gui.Window) {
 	}
 	a.comeBackBelow(w)
 	a.sh.Keep()
-	w.InvalidateLayout()
+	a.redraw()
 }
 
 // Close ends the client after its window w: first what is on screen, then the
@@ -266,6 +286,9 @@ func (a *App) Close(w *gui.Window) {
 	}
 	if a.page != nil {
 		a.page.close()
+	}
+	for _, p := range slices.Clone(a.added.shown) {
+		p.close()
 	}
 	a.release()
 	if a.end != nil {

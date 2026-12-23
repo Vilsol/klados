@@ -95,7 +95,7 @@ func (r *Registry) MergeDescriptorOver(gvr string, builtin *resource.Descriptor,
 				}
 			} else {
 				if len(d.Columns) > 0 {
-					out.Columns = d.Columns
+					out.Columns, out.Plugin = d.Columns, d.Plugin
 				}
 				out.OverviewFields = append(slices.Clone(out.OverviewFields), d.OverviewFields...)
 			}

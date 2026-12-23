@@ -1,16 +1,12 @@
 package panelview
 
 import (
-	"bytes"
-	"cmp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
-	"golang.org/x/text/collate"
-	"golang.org/x/text/language"
-
+	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/plugin/ui/model"
 )
 
@@ -59,7 +55,56 @@ func NewRows(t *model.BlockTable) *Rows {
 			r.Sortable[c] = r.Sortable[c] || r.sortOf(i, c) != nil
 		}
 	}
+	if r.Paged() {
+		r.positions = !slices.ContainsFunc(t.Rows, func(row model.TableRow) bool { return strings.Trim(string(row.K), "0123456789") != "" })
+		for c := range r.Sortable {
+			r.Sortable[c] = Or(t.Columns[c].Sortable, false)
+		}
+	}
 	return r
+}
+
+// PageSize is how many rows of a paged table are shown at a time.
+const PageSize = 100
+
+// Paged: the rows are a page of those that the host sorted and searched for.
+func (r *Rows) Paged() bool {
+	return Or(r.Table.Source, "") == model.BlockTableSourcePaged && r.Table.Window != nil
+}
+
+// Page is what a paged table shows.
+type Page struct {
+	// Offset is the first of the rows that Search leaves.
+	Offset int
+	// Sort is a column's id, "-" before it for descending; "" for the template's
+	// order.
+	Sort, Search string
+	// Again is another number when the same rows are asked for anew: the page has
+	// moved on with those it began with.
+	Again uint32
+}
+
+// PageOf is the page of table k that the user wants. Another order or search
+// starts at the first row.
+func (s *TableState) PageOf(m Memory, k string) Page {
+	p := Page{Search: s.Search}
+	if chosen, ok := m.s.chosen[m.of("sort", k)].(TableSort); ok {
+		if p.Sort = chosen.Column; chosen.Desc {
+			p.Sort = "-" + p.Sort
+		}
+	}
+	if p.Again = s.page.Again; s.page.Sort != p.Sort || s.page.Search != p.Search {
+		s.page = p
+	}
+	return s.page
+}
+
+// TurnTo shows the rows from offset on.
+func (s *TableState) TurnTo(r *Rows, offset int) {
+	if offset = max(offset, 0); offset == s.page.Offset && offset != r.Table.Window.Offset {
+		s.page.Again++
+	}
+	s.page.Offset = offset
 }
 
 // Find is the row of that name, -1 for none.
@@ -163,14 +208,13 @@ func (r *Rows) SetSort(m Memory, k, column string) {
 // Those with nothing in the column come last, whichever way it goes, and equal
 // ones as they were given.
 func (r *Rows) Order(search string, sort TableSort) []int {
-	wanted := strings.Fields(strings.ToLower(search))
+	if r.Paged() {
+		search, sort = "", TableSort{}
+	}
+	wanted := ui.SearchWords(search)
 	out := make([]int, 0, len(r.Names))
 	for i := range r.Names {
-		text := ""
-		if len(wanted) > 0 {
-			text = strings.ToLower(r.text(i))
-		}
-		if !slices.ContainsFunc(wanted, func(w string) bool { return !strings.Contains(text, w) }) {
+		if len(wanted) == 0 || ui.HasWords(strings.ToLower(r.text(i)), wanted) {
 			out = append(out, i)
 		}
 	}
@@ -178,52 +222,12 @@ func (r *Rows) Order(search string, sort TableSort) []int {
 	if column < 0 {
 		return out
 	}
-	// As words, with the numbers in them read as numbers.
-	words, buf := collate.New(language.Und, collate.Loose, collate.Numeric), &collate.Buffer{}
-	keys := make([]sortKey, len(r.Names))
+	sorter, keys := ui.NewSorter(), make([]ui.SortKey, len(r.Names))
 	for _, i := range out {
-		keys[i] = keyOf(r.sortOf(i, column), func(s string) []byte { return words.KeyFromString(buf, Head(s, 1000)) })
+		keys[i] = sorter.Key(r.sortOf(i, column))
 	}
-	slices.SortStableFunc(out, func(i, j int) int {
-		a, b := keys[i], keys[j]
-		if a.kind == nothing || b.kind == nothing {
-			return cmp.Compare(b.kind, a.kind)
-		}
-		if sort.Desc {
-			a, b = b, a
-		}
-		return cmp.Or(cmp.Compare(a.kind, b.kind), cmp.Compare(a.number, b.number), bytes.Compare(a.words, b.words))
-	})
+	ui.SortRows(out, keys, sort.Desc)
 	return out
-}
-
-// sortKey is something to sort by, mixed kinds by kind.
-type sortKey struct {
-	kind   int
-	number float64
-	words  []byte
-}
-
-const (
-	nothing = iota
-	aBool
-	aNumber
-	aText
-)
-
-func keyOf(v any, words func(string) []byte) sortKey {
-	switch v := v.(type) {
-	case bool:
-		if v {
-			return sortKey{kind: aBool, number: 1}
-		}
-		return sortKey{kind: aBool}
-	case float64:
-		return sortKey{kind: aNumber, number: v}
-	case string:
-		return sortKey{kind: aText, words: words(v)}
-	}
-	return sortKey{}
 }
 
 // ValueText is a value in words, as the search of a table reads it.
@@ -292,6 +296,7 @@ type TableState struct {
 	// row on the screen.
 	Row, Column string
 	Index       int
+	page        Page
 }
 
 // NewTableState is that of a table as the template has it.

@@ -52,6 +52,8 @@ type bottomTab struct {
 	container func() string
 	// cluster is what that was called last.
 	cluster string
+	// left: it is from the last run, and nobody has looked at it since.
+	left bool
 	// end closes what is in it, and loses says what that would end, "" for
 	// nothing.
 	end   func()
@@ -87,7 +89,9 @@ func (a *App) logsTabOf(ref realtime.ObjectRef) *bottomTab {
 func (t *bottomTab) shows(v *podlogs.View, end context.CancelFunc) *bottomTab {
 	t.tab, t.end = v, end
 	t.container = func() string {
-		if name, one := v.Model.Container(); one {
+		if v.Model.Set() {
+			return v.Model.Says()
+		} else if name, one := v.Model.Container(); one {
 			return name
 		}
 		return "all containers"
@@ -106,7 +110,7 @@ func (a *App) logsBelow(w *gui.Window, ref realtime.ObjectRef) *bottomTab {
 
 // shellsBelow is the tab with the shells of a pod that are in the bottom panel.
 func (a *App) shellsBelow(ref realtime.ObjectRef) *bottomTab {
-	for _, t := range a.bottom.Tabs() {
+	for _, t := range a.allBelow() {
 		if v, ok := t.tab.(*volumeTab); t.what == "Terminal" && t.ref == ref || ok && v.pod == ref {
 			return t
 		}
@@ -149,7 +153,7 @@ func running(v *podshell.Tab) (n int) {
 }
 
 func (a *App) belowOf(what string, ref realtime.ObjectRef) *bottomTab {
-	tabs := a.bottom.Tabs()
+	tabs := a.allBelow()
 	if i := slices.IndexFunc(tabs, func(t *bottomTab) bool { return t.what == what && t.ref == ref }); i >= 0 {
 		return tabs[i]
 	}
@@ -168,11 +172,11 @@ func (a *App) toBottom(w *gui.Window) {
 	a.release()
 	p := a.page
 	var t *bottomTab
-	if p.on == detail.Logs {
+	if detail.IsLogs(p.on) {
 		v := a.logs.view
 		t = a.logsTabOf(p.o.Ref).shows(v, p.endLogs)
 		v.SetID(t.id)
-		delete(p.open, detail.Logs)
+		delete(p.open, p.on)
 		p.endLogs, a.logs.view = nil, nil
 	} else {
 		here := a.term.view.Model
@@ -218,8 +222,13 @@ func (a *App) belowFocus() string {
 	return bottomPane
 }
 
-// goBelow shows a tab of the bottom panel, and gives it the keyboard.
+// goBelow shows a tab of the bottom panel, and gives it the keyboard. One in a
+// window of its own comes back: nothing else brings it before the user for sure.
 func (a *App) goBelow(w *gui.Window, t *bottomTab) {
+	if p := a.windowOf(t.tab); p != nil {
+		p.leave()
+		return
+	}
 	a.bottom.Go(t)
 	a.enterBelow(w)
 }
@@ -259,28 +268,37 @@ func (a *App) closeBelow(w *gui.Window, t *bottomTab) {
 			return
 		}
 		t.end()
-		a.bottom.Remove(t)
-		switch next := a.bottom.On(); {
-		case next == nil:
-			a.home = true
-		case inBar || !a.bottom.Open():
-			w.SetFocus(next.button())
-		default:
-			a.enterBelow(w)
-		}
+		a.takeOut(w, t, inBar)
 	}
-	loses := t.loses()
-	if loses == "" {
+	if t.loses() == "" {
 		do()
 		return
 	}
-	a.asks(w, &question{title: "Close " + a.nameOf(t) + "?", text: loses, keep: "Keep it", lose: "Close it", done: func(lose bool) {
+	a.asks(w, a.toClose(t, func(lose bool) {
 		if lose {
 			do()
 		} else if a.belowTab() == t.tab {
 			a.enterBelow(w)
 		}
-	}})
+	}))
+}
+
+// toClose asks whether to close a tab in which something runs.
+func (a *App) toClose(t *bottomTab, done func(lose bool)) *question {
+	return &question{title: "Close " + a.nameOf(t) + "?", text: t.loses(), keep: "Keep it", lose: "Close it", done: done}
+}
+
+// takeOut takes a tab out of the panel, and gives the keyboard to the next.
+func (a *App) takeOut(w *gui.Window, t *bottomTab, inBar bool) {
+	a.bottom.Remove(t)
+	switch next := a.bottom.On(); {
+	case next == nil:
+		a.home = true
+	case inBar || !a.bottom.Open():
+		w.SetFocus(next.button())
+	default:
+		a.enterBelow(w)
+	}
 }
 
 // clusterOf is what the cluster of a tab is called.
@@ -311,6 +329,14 @@ func bottomRoom(w *gui.Window) float32 {
 // overBottom has the bottom panel below what a function draws, if it leaves room
 // for that.
 func (a *App) overBottom(w *gui.Window, c *look.Colors, width float32, above func(*gui.Window, *look.Colors) gui.View) gui.View {
+	a.dressWindows()
+	// A log that somebody put here is read also while it is hidden: its pod may
+	// be gone when they look. One of the last run waits for that look.
+	for _, t := range a.bottom.Tabs() {
+		if t.left = t.left && t.tab != a.belowTab(); t.left {
+			t.tab.(*podlogs.View).Model.Rest(true)
+		}
+	}
 	if !a.bottom.Shown() {
 		return above(w, c)
 	}
@@ -333,8 +359,11 @@ func (a *App) restPage() {
 		return
 	}
 	for _, t := range a.page.open {
-		if t, ok := t.(*panelTab); ok {
+		switch t := t.(type) {
+		case *panelTab:
 			t.rest()
+		case *podlogs.View:
+			t.Model.Rest(true)
 		}
 	}
 }
@@ -388,7 +417,7 @@ func (a *App) belowView(w *gui.Window, c *look.Colors, width float32) gui.View {
 
 // bottomTabBar has the tabs, and what can be done with the panel.
 func (a *App) bottomTabBar(w *gui.Window, c *look.Colors, width float32) gui.View {
-	const tools = 80
+	const tools = 110
 	tabs, room := a.bottom.Tabs(), width-tools
 	size := min(max(room/float32(max(len(tabs), 1)), narrowTab), wideTab)
 	items := make([]gui.View, len(tabs))
@@ -414,7 +443,11 @@ func (a *App) bottomTabBar(w *gui.Window, c *look.Colors, width float32) gui.Vie
 		if a.bottom.Whole {
 			says = "Give the list its room back"
 		}
-		whole = []gui.View{look.Button{ID: bottomID + "whole", Icon: gui.IconExpand, Says: says, On: a.bottom.Whole, Bare: true, Do: a.wholeBottom}.View(c)}
+		if a.popsBelow() {
+			const id, says = bottomID + "out", "Open the tab in a window of its own"
+			whole = append(whole, look.Tip(w, id, says+" (Alt+W)", look.Button{ID: id, Icon: gui.IconLinkExternal, Says: says, Bare: true, Do: a.popOut}.View(c)))
+		}
+		whole = append(whole, look.Button{ID: bottomID + "whole", Icon: gui.IconExpand, Says: says, On: a.bottom.Whole, Bare: true, Do: a.wholeBottom}.View(c))
 	}
 	return gui.Row(gui.ContainerCfg{
 		ID: bottomID + "bar", Sizing: gui.FillFixed, Height: look.Room(bottomBar), Color: c.Surface, Padding: gui.NewPadding(0, 6, 0, 0), Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder,

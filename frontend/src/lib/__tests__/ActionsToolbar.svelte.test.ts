@@ -4,7 +4,6 @@ import {render, screen, fireEvent, waitFor} from "@testing-library/svelte";
 const rpc = vi.hoisted(() => ({
   DeleteResource: vi.fn(),
   ScaleResource: vi.fn(),
-  StartDrain: vi.fn(),
   CordonNode: vi.fn(),
   UncordonNode: vi.fn(),
   DeleteJobCascade: vi.fn(),
@@ -32,7 +31,6 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", ()
 }));
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/drainservice.js", () => ({
-  StartDrain: rpc.StartDrain,
   CordonNode: rpc.CordonNode,
   UncordonNode: rpc.UncordonNode,
 }));
@@ -72,7 +70,6 @@ describe("ActionsToolbar availability", () => {
 });
 
 const cases = [
-  {action: "drain", label: "Drain", gvr: "core.v1.nodes", namespace: "", fn: "StartDrain", args: ["ctx", "target"]},
   {action: "cordon", label: "Cordon", gvr: "core.v1.nodes", namespace: "", fn: "CordonNode", args: ["ctx", "target"]},
   {action: "delete-cascade", label: "Delete (Cascade)", gvr: "batch.v1.jobs", namespace: "ns", fn: "DeleteJobCascade", args: ["ctx", "ns", "target"]},
   {action: "delete-orphan", label: "Delete (Orphan Pods)", gvr: "batch.v1.jobs", namespace: "ns", fn: "DeleteJobOrphan", args: ["ctx", "ns", "target"]},
@@ -113,14 +110,14 @@ describe("ActionsToolbar confirmations", () => {
     });
   }
 
-  it("drain confirmation warns about eviction and emptyDir data loss", async () => {
-    renderToolbar("core.v1.nodes", "", [{name: "drain", label: "Drain"}]);
-
+  it("drain leads to its tab, which says what it deletes", async () => {
+    const ontab = vi.fn();
+    render(LiveDetailHarness, {
+      props: toolbar({obj: {metadata: {name: "target"}}, ctxName: "ctx", gvr: "core.v1.nodes", namespace: "", name: "target", actions: [{name: "drain", label: "Drain"}], ontab}),
+    });
     await fireEvent.click(screen.getByRole("button", {name: "Drain"}));
-    const dialog = await screen.findByRole("dialog");
-
-    expect(dialog.textContent).toMatch(/evict/i);
-    expect(dialog.textContent).toMatch(/emptyDir data .*deleted/i);
+    expect(ontab).toHaveBeenCalledWith("@klados", "drain");
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("suspend confirmation warns that scheduled runs are skipped", async () => {

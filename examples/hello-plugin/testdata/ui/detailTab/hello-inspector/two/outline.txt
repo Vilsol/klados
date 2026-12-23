@@ -1,0 +1,9 @@
+detailTab "Hello"
+  text: Cluster: test · Namespace: shop
+  text: All Deployments in this namespace, live.
+  table: Name | Namespace | Replicas | Ready | Available, 2 deployments total
+    rows: of apps.v1.deployments
+    row: api | shop | 2 | 1 (error) | 1
+    row: web | shop | 3 | 3 (ok) | 3
+    button "Open": open
+  when empty: No deployments found

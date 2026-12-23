@@ -106,8 +106,8 @@ const NORMAL: ValueFixture[] = [
   {id: "secret", value: {t: "secret", key: "tls.crt", name: "web-tls", namespace: "prod"}},
 
   {id: "sparkline", value: {t: "sparkline", points: [0.08, 0.12, 0.24, 0.1, 0.12], unit: "cpu"}, name: "CPU"},
-  {id: "sparkline-usage", value: {t: "sparkline", usage: "memory", ref: {gvr: "core.v1.pods", namespace: "prod", name: "web-0"}}, points: [1_073_741_824, 1_610_612_736]},
-  {id: "sparkline-pending", value: {t: "sparkline", usage: "cpu", ref: {gvr: "core.v1.pods", namespace: "prod", name: "web-0"}}},
+  {id: "sparkline-usage", value: {t: "sparkline", usage: "memory", points: [1_073_741_824, 1_610_612_736]}},
+  {id: "sparkline-pending", value: {t: "sparkline", usage: "cpu"}},
 ];
 
 const STATES: State[] = ["pending", "error", "unavailable", "empty", "stale"];

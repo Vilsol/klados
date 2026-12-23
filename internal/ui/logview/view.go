@@ -1,7 +1,11 @@
 package logview
 
 import (
+	"maps"
+	"math"
 	"slices"
+
+	"github.com/Vilsol/klados/internal/ui/term"
 )
 
 // View is what is shown of a Store: all lines or only those that a search
@@ -13,8 +17,13 @@ type View struct {
 	post    func(func())
 	changed func()
 
-	cols, page           int // the room, in cells and rows
-	wrap, stamps, levels bool
+	cols, page   int // the room, in cells and rows
+	wrap, stamps bool
+	// plain: neither formats nor levels are looked for, and no line opens.
+	plain bool
+	// origins are what the From of lines stands for, from 1 on.
+	origins []Origin
+	opened  map[int64]bool
 
 	follow bool
 	top    int64 // the line of the first row
@@ -22,6 +31,7 @@ type View struct {
 	left   int   // the first column, when lines are not wrapped
 	unseen int64 // the lines from it on were not shown yet
 
+	shown  rest
 	search scan
 	only   bool  // show only what the search found
 	at     int64 // the line the search is at
@@ -41,7 +51,76 @@ type View struct {
 // NewView shows the end of a store. post runs a function on the goroutine that
 // both belong to; changed runs there when a search has found its lines.
 func NewView(s *Store, post func(func()), changed func()) *View {
-	return &View{S: s, post: post, changed: changed, follow: true, levels: true, cols: 80, page: 24}
+	return &View{S: s, post: post, changed: changed, follow: true, cols: 80, page: 24}
+}
+
+// Origin is where lines come from: what stands before them, in which colour.
+type Origin struct {
+	Label string
+	Color term.Color
+}
+
+// AddOrigin is a new Line.From.
+func (v *View) AddOrigin(o Origin) int {
+	v.origins = append(v.origins, o)
+	return len(v.origins)
+}
+
+// SetOrigin changes one, for the lines that are there too.
+func (v *View) SetOrigin(from int, o Origin) {
+	if v.origins[from-1] != o {
+		v.origins[from-1], v.decoded = o, nil
+		v.changes++
+	}
+}
+
+func (v *View) origin(from int) Origin {
+	if from == 0 {
+		return Origin{}
+	}
+	return v.origins[from-1]
+}
+
+// Hide shows no lines of these.
+func (v *View) Hide(from map[int]bool) {
+	if maps.Equal(from, v.shown.hidden) {
+		return
+	}
+	v.shown = rest{hidden: maps.Clone(from), upTo: math.MinInt64, older: v.S.older}
+	v.Search(v.search.q)
+	v.Sync()
+}
+
+// Merge puts lines among those that are there, as Store.Merge does, and returns
+// how many had room. What the user looks at stays where it is.
+func (v *View) Merge(lines []Line) int {
+	room, at, to := v.S.Merge(lines)
+	v.shown.move(at)
+	v.search.move(at)
+	if len(to) > 0 {
+		for n := range v.decoded {
+			if n >= at {
+				delete(v.decoded, n)
+			}
+		}
+		moved := func(n int64) int64 {
+			if i := n - at; i >= 0 && i < int64(len(to)) {
+				return to[i]
+			}
+			return n
+		}
+		for _, n := range []*int64{&v.top, &v.at, &v.unseen, &v.sel.a.Line, &v.sel.b.Line} {
+			*n = moved(*n)
+		}
+		opened := make(map[int64]bool, len(v.opened))
+		for n := range v.opened {
+			opened[moved(n)] = true
+		}
+		v.opened = opened
+		v.changes++
+	}
+	v.Sync()
+	return room
 }
 
 // SetSize is the room there is, in cells.
@@ -51,7 +130,7 @@ func (v *View) SetSize(cols, rows int) {
 
 // keepPlace has what is at the top there again after rows are cut anew.
 func (v *View) keepPlace(change func()) {
-	if v.follow || !v.wrap || v.Lines() == 0 {
+	if v.follow || v.Lines() == 0 {
 		change()
 		v.Sync()
 		return
@@ -96,19 +175,19 @@ func (v *View) SetTimestamps(on bool) {
 	v.changes++
 }
 
-// Levels says whether words like error have the colour of their level, in lines
-// without colours of their own.
-func (v *View) Levels() bool { return v.levels }
+// Formats says whether lines have the colours of their format and level, if none
+// of their own, and those that are JSON can be opened.
+func (v *View) Formats() bool { return !v.plain }
 
-func (v *View) SetLevels(on bool) {
-	v.levels = on
+func (v *View) SetFormats(on bool) {
+	v.keepPlace(func() { v.plain = !on })
 	v.changes++
 }
 
 // Search looks for q, whose lines are there when changed runs. They are marked,
 // and with SetOnly the only ones shown.
 func (v *View) Search(q Query) {
-	v.search.ask(v.S, q, v.post, v.found)
+	v.search.ask(v.S, q, v.shown.hidden, v.post, v.found)
 	v.isAt, v.steps = false, 0
 	v.changes++
 }
@@ -180,6 +259,8 @@ func (v *View) Step(back bool) {
 // Sync takes in what became of the store: call it before reading rows, and
 // after anything that changes the store or the view.
 func (v *View) Sync() {
+	maps.DeleteFunc(v.opened, func(n int64, _ bool) bool { return n < v.S.base })
+	v.shown.catchUp(v.S)
 	v.search.catchUp(v.S, v.post, v.found)
 	n := v.Lines()
 	if v.follow {
@@ -193,7 +274,12 @@ func (v *View) Sync() {
 }
 
 // filtered are the lines shown, nil for all.
-func (v *View) filtered() ([]int64, bool) { return v.search.lines, v.only && v.search.known }
+func (v *View) filtered() ([]int64, bool) {
+	if v.only && v.search.known {
+		return v.search.lines, true
+	}
+	return v.shown.lines, len(v.shown.hidden) > 0
+}
 
 // Lines is how many there are to see.
 func (v *View) Lines() int {
@@ -339,7 +425,7 @@ func (v *View) Width() int {
 	width := v.cols
 	for _, r := range v.Rows() {
 		if r.Line != nil {
-			width = max(width, len(r.Line.cells))
+			width = max(width, r.Line.end(r.Sub)-r.Line.starts[r.Sub]+r.Line.shift(r.Sub))
 		}
 	}
 	return max(width, v.left+v.cols)
@@ -351,17 +437,17 @@ func (v *View) Place() (page, lines, first int) { return v.page, v.Lines(), v.in
 
 // Drawn is all that the rows depend on: while it is the same, so are they.
 type Drawn struct {
-	changes              uint64
-	top                  int64
-	sub, left, shown     int
-	cols, page           int
-	stamps, wrap, levels bool
+	changes             uint64
+	top                 int64
+	sub, left, shown    int
+	cols, page          int
+	stamps, wrap, plain bool
 }
 
 // Drawn is that of now.
 func (v *View) Drawn() Drawn {
 	return Drawn{
 		changes: v.changes, top: v.top, sub: v.sub, left: v.left, shown: min(v.Lines()-v.index(v.top), v.page),
-		cols: v.cols, page: v.page, stamps: v.stamps, wrap: v.wrap, levels: v.levels,
+		cols: v.cols, page: v.page, stamps: v.stamps, wrap: v.wrap, plain: v.plain,
 	}
 }

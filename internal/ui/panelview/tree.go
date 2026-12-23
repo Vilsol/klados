@@ -39,6 +39,9 @@ func NewTree(d *model.BlockTree) *Tree {
 	return t
 }
 
+// Opens says whether there is anything below it, here or for the asking.
+func (b *Branch) Opens() bool { return len(b.Children) > 0 || b.More != nil }
+
 // Find is the branch of that name, -1 for none.
 func (t *Tree) Find(name string) int {
 	if i, ok := t.at[name]; ok {

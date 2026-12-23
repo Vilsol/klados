@@ -29,7 +29,7 @@ const gvrBudgets, gvrWidgets = "policy.v1.poddisruptionbudgets", "example.com.v1
 // all is a cluster with every kind that has a panel, and some nodes.
 func all() map[string]synthetic.Config {
 	cfg := uitest.Pods(30)
-	cfg.BareKinds, cfg.Count[synthetic.GVRConfigMaps] = 2, 1
+	cfg.BareKinds, cfg.Count[synthetic.GVRConfigMaps], cfg.Count[synthetic.GVRSecrets] = 2, 1, 1
 	return map[string]synthetic.Config{"prod": cfg}
 }
 
@@ -68,7 +68,7 @@ func TestTabsOfKinds(t *testing.T) {
 		gvrBudgets:                         "Overview Budget Events YAML Drift",
 		"storage.k8s.io.v1.storageclasses": "Overview Parameters Events YAML Drift",
 		gvrWidgets:                         "Overview YAML Events Conditions Related Drift",
-		synthetic.GVRDeployments:           "Overview Details Events Metrics YAML Drift",
+		synthetic.GVRDeployments:           "Overview Details Logs Events Metrics YAML Drift",
 	} {
 		r.sh.OpenObject(r.nth(gvr, 0))
 		r.until(gvr, func() bool { return r.page.o.ID.GVR == gvr && len(r.page.tabs) > 0 && settled(r.tab()) })
@@ -134,15 +134,15 @@ func TestATemplateTab(t *testing.T) {
 	r.click("object:tab-pdb")
 	r.reads("pdb")
 	budget := r.tab().(*panelTab)
-	testza.AssertFalse(t, budget.host.Hidden)
+	testza.AssertFalse(t, budget.req.Host.Hidden)
 	testza.AssertNil(t, budget.state.Ended)
 	testza.AssertTrue(t, len(budget.state.Model) > 0)
 
 	r.click("object:tab-events")
 	r.reads(detail.Events)
-	testza.AssertTrue(t, budget.host.Hidden)
+	testza.AssertTrue(t, budget.req.Host.Hidden)
 	r.click("object:tab-pdb")
-	testza.AssertFalse(t, budget.host.Hidden)
+	testza.AssertFalse(t, budget.req.Host.Hidden)
 	testza.AssertEqual(t, budget, r.tab(), "it stays open")
 
 	// The next object of the kind has the same tab, with a panel of its own.
@@ -332,6 +332,9 @@ var pages = []struct{ gvr, fixture, tab, says string }{
 	{gvrBudgets, "pdb", "pdb", "Disruptions Allowed"},
 	{"storage.k8s.io.v1.storageclasses", "storageclass", "sc-parameters", "type"},
 	{gvrWidgets, "widget", "conditions", "Ready"},
+	{synthetic.GVRSecrets, "secret", "secret", "kubernetes.io/tls"},
+	{"storage.k8s.io.v1.csidrivers", "csidriver", "csi-capabilities", "Persistent, Ephemeral"},
+	{"apiextensions.k8s.io.v1.customresourcedefinitions", "crd-schema", "crd-schema", "What the widget is to be like."},
 }
 
 // klados' own templates are drawn with what the object has, as in the web app.

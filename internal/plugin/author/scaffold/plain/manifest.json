@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "name": "__NAME__",
+  "version": "0.1.0",
+  "displayName": "__DISPLAY__",
+  "description": "Says what is wrong with the containers of a pod.",
+  "minHostVersion": "__HOST__",
+  "extensions": {
+    "ui": ["ui/"]
+  }
+}

@@ -108,7 +108,8 @@ func At(t float64, loc *time.Location) time.Time {
 // day has its date.
 func TimeTicks(r Range, n int, loc *time.Location) []Tick {
 	raw := time.Duration(r.Width() / float64(max(n, 1)) * float64(time.Second))
-	if raw <= 0 || !finite(r.Width()) {
+	const most = 1e15 // seconds; past that time.Date is wrong
+	if raw <= 0 || !(max(math.Abs(r.From), math.Abs(r.To)) < most) {
 		return nil
 	}
 	step := time.Duration(0)

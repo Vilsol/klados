@@ -274,49 +274,6 @@ describe("ViewListPage drawer", () => {
     expect(live?.querySelector(".opacity-70")).toBeNull();
   });
 
-  it("lists a Secret's keys from the cache and reads its values only on reveal", async () => {
-    api.GetResource.mockResolvedValue({kind: "Secret", metadata: {name: "creds", namespace: "default"}, data: {password: btoa("hunter2"), user: btoa("admin")}});
-    const {session, container} = await mountList("core.v1.secrets", [{uid: "s1", name: "creds", namespace: "default", cells: {Name: {v: {case: "s", value: "creds"}}}}]);
-    await clickRow(container, "s1");
-    await session.waitFor("watchObject");
-    // The cache never holds values; a value here would be shown only if the panel read the watched object.
-    const cached = {apiVersion: "v1", kind: "Secret", type: "Opaque", metadata: {uid: "s1", name: "creds", namespace: "default", resourceVersion: "7"}, data: {password: btoa("from-cache"), user: ""}};
-    sendObject(session, lastWatch(session), {object: cached, fidelity: ObjectFidelity.FULL, redactedFields: ["data", "stringData"]});
-    await settle();
-
-    await fireEvent.click(screen.getByRole("button", {name: "Data"}));
-    const panel = document.querySelector<HTMLElement>("[data-live-secret]");
-    expect(panel?.textContent).toContain("password");
-    expect(panel?.textContent).toContain("user");
-    expect(panel?.textContent).not.toContain("from-cache");
-    expect(api.GetResource).not.toHaveBeenCalled();
-
-    await fireEvent.click(screen.getByRole("button", {name: "Reveal value for password"}));
-    await settle();
-    expect(api.GetResource).toHaveBeenCalledTimes(1);
-    expect(api.GetResource).toHaveBeenCalledWith("kind", "core.v1.secrets", "default", "creds");
-    expect(panel?.textContent).toContain("hunter2");
-
-    await fireEvent.click(screen.getByRole("button", {name: "Reveal value for user"}));
-    await settle();
-    expect(api.GetResource).toHaveBeenCalledTimes(1);
-    expect(panel?.textContent).toContain("admin");
-    expect(panel?.textContent).not.toContain("from-cache");
-  });
-
-  it("shows a small error when reading the Secret fails", async () => {
-    api.GetResource.mockRejectedValue(new Error("forbidden"));
-    const {session, container} = await mountList("core.v1.secrets", [{uid: "s1", name: "creds", namespace: "default", cells: {Name: {v: {case: "s", value: "creds"}}}}]);
-    await clickRow(container, "s1");
-    await session.waitFor("watchObject");
-    sendObject(session, lastWatch(session), {object: {kind: "Secret", metadata: {uid: "s1", name: "creds", namespace: "default"}, data: {password: ""}}, redactedFields: ["data"]});
-    await settle();
-    await fireEvent.click(screen.getByRole("button", {name: "Data"}));
-    await fireEvent.click(screen.getByRole("button", {name: "Reveal value for password"}));
-    await settle();
-    expect(document.querySelector('[data-live-secret] [role="alert"]')?.textContent).toContain("forbidden");
-  });
-
   it("logs when the drawer and its object were first shown, and how the selection ended", async () => {
     const {session, container} = await mountList("core.v1.pods", podRows(3), ["debug_log"]);
     const debug = vi.spyOn(log, "debug");

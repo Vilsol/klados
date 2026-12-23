@@ -1,0 +1,41 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "example",
+  "blocks": [
+    {
+      "t": "text",
+      "k": "0",
+      "text": "1 alerts fire",
+      "tone": "warn"
+    },
+    {
+      "t": "chart",
+      "k": "1",
+      "kind": "line",
+      "unit": "auto",
+      "range": "6h",
+      "min": "zero",
+      "height": "m",
+      "series": [
+        {
+          "label": "Requests",
+          "points": [
+            {
+              "t": "2026-12-20T11:58:00Z",
+              "v": 12
+            },
+            {
+              "t": "2026-12-20T11:59:00Z",
+              "v": 14.5
+            },
+            {
+              "t": "2026-12-20T12:00:00Z",
+              "v": 9
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

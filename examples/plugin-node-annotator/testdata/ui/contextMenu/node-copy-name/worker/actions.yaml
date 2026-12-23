@@ -1,0 +1,5 @@
+- effect:
+    text: worker-c
+  key: action:copy-node-name
+  kind: copy
+  label: Copy Node Name

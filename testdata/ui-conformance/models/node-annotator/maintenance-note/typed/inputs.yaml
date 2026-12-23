@@ -1,0 +1,3 @@
+host: {gvr: core.v1.configmaps}
+forms:
+  note: {rev: 4, values: {name: swap, namespace: shop, note: "Disk is swapped\non Monday", urgent: true}}

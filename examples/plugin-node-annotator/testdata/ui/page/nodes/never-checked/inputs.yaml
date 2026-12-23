@@ -1,0 +1,3 @@
+objects: [../../../../nodes.yaml]
+wasm: true
+params: {checked: never}

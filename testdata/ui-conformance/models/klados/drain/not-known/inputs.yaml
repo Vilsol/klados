@@ -1,0 +1,4 @@
+object: klados/node.json
+data:
+  drain:
+    value: {"known": false, "active": false, "keepEmptyDir": false, "pods": 0, "gone": 0, "outcome": "", "message": "", "left": [], "log": "", "dropped": 0, "plan": {"evict": 0, "emptyDir": [], "refuses": "", "problem": "the cluster does not let you read the list of its pods"}}

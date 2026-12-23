@@ -25,6 +25,8 @@ func TestPackUnpack_RoundTrip(t *testing.T) {
 	}`)
 	writeFile(t, src, "ui/index.js", `export default {}`)
 	writeFile(t, src, "descriptors/pods.yaml", `gvr: "core.v1.pods"`)
+	writeFile(t, src, "assets/logo.svg", `<svg/>`)
+	writeFile(t, src, "testdata/ui/a.yaml", `a: b`)
 
 	archivePath, err := Pack(src, true)
 	testza.AssertNoError(t, err)
@@ -38,6 +40,9 @@ func TestPackUnpack_RoundTrip(t *testing.T) {
 	assertFileExists(t, pluginDir, "manifest.json")
 	assertFileExists(t, pluginDir, "ui/index.js")
 	assertFileExists(t, pluginDir, "descriptors/pods.yaml")
+	assertFileExists(t, pluginDir, "assets/logo.svg")
+	_, err = os.Stat(filepath.Join(pluginDir, "testdata"))
+	testza.AssertTrue(t, os.IsNotExist(err))
 
 	manifestData, _ := os.ReadFile(filepath.Join(pluginDir, "manifest.json"))
 	testza.AssertContains(t, string(manifestData), "test-plugin")
