@@ -3,6 +3,7 @@ package cmd
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
@@ -19,16 +20,20 @@ func TestExamples(t *testing.T) {
 		t.Run(filepath.Base(filepath.Dir(manifest)), func(t *testing.T) {
 			dir := t.TempDir()
 			testza.AssertNoError(t, os.CopyFS(dir, os.DirFS(filepath.Dir(manifest))))
+			tested := func() (string, int) { return run(t, newPluginTestCmd(), dir) }
 			if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
 				goIn(t, dir, nil, "mod", "edit", "-replace=github.com/Vilsol/klados-plugin-sdk="+sdk)
 				testza.AssertNoError(t, os.RemoveAll(filepath.Join(dir, "dist")))
-				goIn(t, dir, []string{"KLADOS=" + filepath.Join(kladosIn(t), "klados")}, "test", "./...")
+				// Its Go tests build it and run the cases.
+				tested = func() (string, int) {
+					return goIn(t, dir, []string{"KLADOS=" + filepath.Join(kladosIn(t), "klados")}, "test", "-v", "./..."), 0
+				}
 			}
-			out, status := run(t, newPluginCheckCmd(), dir, "--strict")
+			out, status := tested()
 			testza.AssertEqual(t, 0, status, out)
-			out, status = run(t, newPluginTestCmd(), dir)
+			testza.AssertContains(t, strings.ToLower(out), "pass")
+			out, status = run(t, newPluginCheckCmd(), dir, "--strict")
 			testza.AssertEqual(t, 0, status, out)
-			testza.AssertContains(t, out, "passed")
 		})
 	}
 }

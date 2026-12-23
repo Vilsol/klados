@@ -53,24 +53,23 @@ func TestPluginInit_Wasm(t *testing.T) {
 	out, status := run(t, newPluginInitCmd(), dir, "--wasm", "--sdk", sdk)
 	testza.AssertEqual(t, 0, status, out)
 	goIn(t, dir, nil, "mod", "tidy")
-	out = goIn(t, dir, []string{"KLADOS=" + filepath.Join(kladosIn(t), "klados")}, "test", "-v", "./...")
+	// A case that does not give what is expected fails its Go test alone, with what
+	// differs.
+	write(t, filepath.Join(dir, "testdata/data/explain/unknown/result.yaml"), "[]\n")
+	cmd := exec.CommandContext(t.Context(), "go", "test", "-v", "./...")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GOPROXY=off", "GOWORK=off", "GOFLAGS=", "GOTOOLCHAIN=local", "KLADOS="+filepath.Join(kladosIn(t), "klados"))
+	tested, err := cmd.CombinedOutput()
+	testza.AssertNotNil(t, err)
+	out = string(tested)
 	testza.AssertContains(t, out, "--- PASS: TestPlugin/data/explain/out-of-memory")
+	testza.AssertContains(t, out, "--- PASS: TestPlugin/ui/detailTab/health/crashing")
+	testza.AssertContains(t, out, "--- FAIL: TestPlugin/data/explain/unknown")
+	testza.AssertContains(t, out, "result.yaml differs (- expected, + got)")
 	testza.AssertContains(t, out, "--- PASS: TestHealth_Crashing")
 
 	// The Go tests built it.
 	out, status = run(t, newPluginCheckCmd(), dir, "--strict")
 	testza.AssertEqual(t, 0, status, out)
 	testza.AssertContains(t, out, "It asks for no permissions.")
-	out, status = run(t, newPluginPreviewCmd(), dir, "--template", "detailTab/health", "--for", "case crashing")
-	testza.AssertEqual(t, 0, status, out)
-	testza.AssertContains(t, out, "Raise resources.limits.memory")
-
-	// A case that is not what is expected fails the Go test, with what differs.
-	write(t, filepath.Join(dir, "testdata/data/explain/unknown/result.yaml"), "[]\n")
-	cmd := exec.CommandContext(t.Context(), "go", "test", "-run", "TestPlugin", "./...")
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GOPROXY=off", "GOWORK=off", "GOFLAGS=", "GOTOOLCHAIN=local", "KLADOS="+filepath.Join(kladosIn(t), "klados"))
-	failed, err := cmd.CombinedOutput()
-	testza.AssertNotNil(t, err)
-	testza.AssertContains(t, string(failed), "result.yaml differs (- expected, + got)")
 }

@@ -313,7 +313,8 @@ func (c *checker) wasm(ctx context.Context, m *types.ManifestV1Json) {
 		c.add(ui.SeverityError, at, err.Error(), "split the function, or keep the compiler from inlining into it")
 		return
 	}
-	cfg := wazero.NewRuntimeConfig().WithMemoryLimitPages(DefaultLimits().MemoryPages)
+	// The interpreter's compiler validates as much, in a fraction of the time.
+	cfg := wazero.NewRuntimeConfigInterpreter().WithMemoryLimitPages(DefaultLimits().MemoryPages)
 	rt := wazero.NewRuntimeWithConfig(ctx, cfg)
 	defer rt.Close(ctx)
 	compiled, err := rt.CompileModule(ctx, module)
