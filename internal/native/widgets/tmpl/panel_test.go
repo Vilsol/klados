@@ -84,6 +84,14 @@ func TestFoldACard(t *testing.T) {
 	testza.AssertEqual(t, 0, len(r.done))
 }
 
+// The badge of a card takes what it needs, and its title the rest.
+func TestTheTitleOfACardBesideItsBadge(t *testing.T) {
+	r := newRig(t, 380, 300, page(`{"t":"card","k":"0","title":"pods.guard.example.com","collapsible":true,"badge":{"t":"badge","text":"Fail"},"blocks":[]}`))
+	fold, ok := r.w.TestRender(nil).FindByID("panel:0:fold")
+	testza.AssertTrue(t, ok)
+	testza.AssertLess(t, fold.Shape.Height, float32(28), "one line")
+}
+
 // An update leaves what the user did, and works out only what is new.
 func TestUpdate(t *testing.T) {
 	model := func(phase string) string {

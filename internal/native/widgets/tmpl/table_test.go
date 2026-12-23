@@ -267,6 +267,21 @@ func TestConditionsInANarrowPane(t *testing.T) {
 	}
 }
 
+// Actions that went below the row have no name, and leave no line for one.
+func TestActionsBelow(t *testing.T) {
+	r := newRig(t, 300, 600, page(`{"t":"table","k":"0","source":"rows","columns":[{"id":"a","label":"Name"}],"rows":[
+		{"k":"x","cells":[{"t":"text","text":"a-name-of-some-length"}],"actions":[{"t":"action","k":"0.x","id":"x","label":"Forward port 8080","kind":"copy"}]}]}`))
+	root := r.w.TestRender(nil)
+	name, ok := root.FindByID("panel:0:r:x:c-a")
+	testza.AssertTrue(t, ok)
+	do, ok := root.FindByID("panel:0:r:x:do")
+	testza.AssertTrue(t, ok)
+	grid, ok := root.FindByID("panel:0:grid")
+	testza.AssertTrue(t, ok)
+	testza.AssertGreater(t, do.Shape.Y, name.Shape.Y)
+	testza.AssertLess(t, name.Shape.Y-grid.Shape.Y, float32(headHeight+4))
+}
+
 // The arrows go through the cells below a row too, and past those that a row
 // does not have.
 func TestKeysOfCellsBelow(t *testing.T) {

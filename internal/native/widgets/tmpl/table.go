@@ -559,12 +559,16 @@ func (g *grid) body(sort panelview.TableSort) gui.View {
 			stop = 0
 		}
 	}
-	titles := make([]gui.View, len(g.columns))
-	for i := range titles {
-		titles[i] = g.title(i, sort)
+	var titles, below []gui.View
+	for i, column := range g.columns {
+		if i < g.beside {
+			titles = append(titles, g.title(i, sort))
+		} else if column != toDo { // which has no name to show
+			below = append(below, g.title(i, sort))
+		}
 	}
-	head := []gui.View{gui.Row(bare(gui.ContainerCfg{Sizing: gui.FillFixed, Height: headHeight, Content: titles[:g.beside]}))}
-	if below := titles[g.beside:]; len(below) > 0 {
+	head := []gui.View{gui.Row(bare(gui.ContainerCfg{Sizing: gui.FillFixed, Height: headHeight, Content: titles}))}
+	if len(below) > 0 {
 		head = append(head, gui.Wrap(bare(gui.ContainerCfg{Sizing: gui.FixedFit, Width: g.room, Padding: gui.NewPadding(0, 0, 4, 0), Content: below})))
 	}
 	parts := []gui.View{gui.Column(bare(gui.ContainerCfg{A11YRole: gui.AccessRoleGroup, Content: head})), at.line()}

@@ -607,6 +607,9 @@ func (at Place) chips(id string, d *model.ValueChips, says string) gui.View {
 			out = append(out, at.Tip(part, tip, gui.Row(bare(cfg))))
 			continue
 		}
+		if tip == "" && at.In(at.Width-14).cutShort(chip.Text, Ink{Size: small}) {
+			tip = panelview.Clean(chip.Text)
+		}
 		if ref := chip.Ref; ref != nil && panelview.Or(ref.Served, true) && open != nil {
 			if tip == "" {
 				tip = panelview.Or(ref.Kind, "")
