@@ -149,6 +149,7 @@ func newDoorWith(t *testing.T, resources []any, templates map[string]string) *do
 
 func (d *door) load() {
 	d.t.Helper()
+	agreeOnDisk(d.t, d.svc)
 	lp, err := d.svc.registerDir(filepath.Join(d.svc.pluginsDir, "pp"))
 	testza.AssertNoError(d.t, err)
 	for _, p := range lp.UI.Problems {

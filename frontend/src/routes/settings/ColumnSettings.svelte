@@ -1,18 +1,26 @@
 <script lang="ts">
   import {onMount} from "svelte";
   import {GetConfig, DeleteColumnPrefs} from "$api/github.com/Vilsol/klados/internal/services/configservice.js";
+  import {UseKladosColumns} from "$api/github.com/Vilsol/klados/internal/services/pluginservice.js";
   import type {GVRColumnPrefs} from "$api/github.com/Vilsol/klados/internal/config/models.js";
 
+  let kladosColumns = $state<string[]>([]);
   let columnPrefs = $state<Record<string, GVRColumnPrefs>>({});
 
   onMount(() => {
     (async () => {
       const config = await GetConfig();
+      kladosColumns = config?.kladosColumns ?? [];
       if (config?.columnPrefs) {
         columnPrefs = config.columnPrefs as Record<string, GVRColumnPrefs>;
       }
     })();
   });
+
+  async function usePlugins(gvr: string) {
+    await UseKladosColumns(gvr, false);
+    kladosColumns = kladosColumns.filter((o) => o !== gvr);
+  }
 
   async function resetGVR(gvr: string) {
     await DeleteColumnPrefs(gvr);
@@ -26,6 +34,18 @@
 <div class="max-w-3xl space-y-6">
   <h2 class="text-base font-medium text-fg">Column Preferences</h2>
   <p class="text-sm text-muted-foreground">Column order and widths are saved automatically as you adjust them in resource lists.</p>
+
+  {#if kladosColumns.length > 0}
+    <div class="border border-border rounded">
+      <p class="px-4 py-2 bg-surface border-b border-border text-sm">Lists with klados' own columns instead of a plugin's</p>
+      {#each kladosColumns as gvr (gvr)}
+        <div class="flex items-center justify-between px-4 py-2">
+          <span class="text-sm font-mono text-fg">{gvr}</span>
+          <button type="button" class="text-xs hover:underline" onclick={() => usePlugins(gvr)}>Show the plugin's</button>
+        </div>
+      {/each}
+    </div>
+  {/if}
 
   {#if gvrKeys.length === 0}
     <p class="text-sm text-muted-foreground">No column preferences saved yet. Adjust columns in resource lists to save preferences.</p>

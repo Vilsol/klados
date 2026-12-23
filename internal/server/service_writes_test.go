@@ -197,7 +197,7 @@ var (
 	localMethods = map[string]string{
 		"AppService": "Startup Shutdown Serve Admit ContextID StateContextID ReadOnly CheckWritable ForceReadOnly DisablePortForwarding Emit On Ctx " +
 			"Config ClusterManager LogStreamer ExecManager PortForwardManager VolumeBrowserManager PluginService SetPluginService " +
-			"SetVolumeBrowserService RegisterPluginsDir PluginsDir GetSession SaveUIState LogFrontend SetReadOnly SetLastActiveContext " +
+			"SetVolumeBrowserService GetSession SaveUIState LogFrontend SetReadOnly SetLastActiveContext " +
 			"ApplyParked DiscardParked PreviewParked",
 		"ClusterService": "Startup Shutdown For SetVolumeBrowserService SetHelmService ListContexts Connect Disconnect Activate Deactivate " +
 			"SwitchNamespace GetActiveNamespace GetStatus AddKubeconfigPath ImportKubeconfigContent RemoveKubeconfigPath ListKubeconfigIssues " +
@@ -212,8 +212,8 @@ var (
 		"LogService":     "Startup Shutdown StopLogStream",
 		"MetricsService": "Startup Shutdown SetPluginService GetCapabilities SetPrometheusEndpoint",
 		"PluginService": "Startup Shutdown ActivePlugin WarnPlugin Disable Enrichment Functions SetRealtime MergeDescriptor ReloadPlugin ReloadPluginManual EnablePlugin DisablePlugin " +
-			"UninstallPlugin InstallPlugin PackPlugin EmitClusterEvent SaveRegistryCredentials AddInsecureRegistry GetPluginStorageKey " +
-			"SetPluginStorageKey DeletePluginStorageKey ListPluginStorageKeys ListPlugins GetPluginDescriptors GetPluginSidebarEntries " +
+			"UninstallPlugin InstallPlugin InstallPluginWith ReviewPlugin AgreeToPlugin DeclinePlugin TrustPluginComponents DevelopPlugin UseKladosColumns ComponentsDir PackPlugin EmitClusterEvent SaveRegistryCredentials AddInsecureRegistry GetPluginStorageKey " +
+			"SetPluginStorageKey DeletePluginStorageKey ListPluginStorageKeys ListPlugins DescribePlugins GetPluginDescriptors GetPluginSidebarEntries " +
 			"GetPluginDetailTabs GetPluginCommands SetActionPanels RecentActions Operations CancelOperation PanelText GetPluginOverviewFields GetPluginListColumns GetPluginContextMenuItems GetPluginHeaderWidgets " +
 			"GetPluginStatusBarWidgets GetPluginMetricQueries GetPluginSettings SetPluginSettings GetPluginSettingsSchema",
 		"PortForwardService":   "Startup Shutdown StopForward ListForwards RemoveSavedPortForward ListSavedPortForwards",

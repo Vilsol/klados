@@ -52,6 +52,8 @@ type HostAPIDeps struct {
 	// Invalidate is ui.invalidate: results of the plugin's data functions are out
 	// of date, those of fn (all when "") with args (any when nil).
 	Invalidate func(fn string, args json.RawMessage) error
+	// Warn puts a text on the plugin's page. Nil: nobody reads it.
+	Warn func(text string)
 }
 
 // lifecycleEvents are the only events plugins may subscribe to (audit H8:
@@ -87,6 +89,8 @@ type hostAPI struct {
 	// waited is set while somebody waits for what the call in progress answers.
 	waited      *waited
 	pendingResp []byte
+	// warnedBackground: the plugin's page says that it tried.
+	warnedBackground bool
 	// onCall sees each call as it goes over the wire; for tests.
 	onCall func(method string, req, resp []byte)
 
@@ -111,7 +115,7 @@ func (h *hostAPI) enterEnrich(id string) {
 // setCommand sets the scope of a command, which also bounds its writes to
 // that cluster (refuseWrite), or to none; "" ends it.
 func (h *hostAPI) setCommand(id string, readOnly bool) {
-	h.scope, h.bound = id, writeBinding{command: id}
+	h.scope, h.bound = id, writeBinding{command: id, asked: id != ""}
 	if readOnly {
 		h.bound.readOnly = commandReads
 	}

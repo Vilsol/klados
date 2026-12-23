@@ -35,7 +35,6 @@ type AppService struct {
 	config               *config.Config
 	pluginSvc            *PluginService
 	volumeBrowserSvc     *VolumeBrowserService
-	pluginsDir           string
 	ctx                  context.Context
 	emit                 func(string, any)
 	on                   func(string, func([]byte)) func()
@@ -201,16 +200,6 @@ func (a *AppService) PortForwardManager() *portforward.Manager {
 
 func (a *AppService) VolumeBrowserManager() *volumebrowser.Manager {
 	return a.volumeBrowserManager
-}
-
-// RegisterPluginsDir records where plugin JS bundles live; the HTTP server
-// serves them from /plugins/.
-func (a *AppService) RegisterPluginsDir(dir string) {
-	a.pluginsDir = dir
-}
-
-func (a *AppService) PluginsDir() string {
-	return a.pluginsDir
 }
 
 func (a *AppService) Ctx() context.Context {

@@ -5,7 +5,7 @@
   import {Search} from "lucide-svelte";
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import {descriptorRegistry} from "$lib/registry/index";
-  import {slotRegistry} from "$lib/plugins/slots.svelte.js";
+  import {slotRegistry, type PermsSummary} from "$lib/plugins/slots.svelte.js";
   import {createResourceStore} from "$lib/stores/createResource.svelte";
   import {applyManifestStore} from "$lib/stores/applyManifest.svelte";
   import {volumeBrowserStore} from "$lib/stores/volumeBrowser.svelte";
@@ -45,6 +45,8 @@
     action: () => void;
     /** More words that find it. */
     keywords?: string[];
+    /** klados' word on what it changes with the click. */
+    hint?: string;
     /** A command template, shown by its panel for where at is. */
     command?: {entry: TemplateEntry; at: PanelAt};
   }
@@ -58,6 +60,7 @@
   let objects = $state.raw<{namespace: string; name: string}[]>([]);
   let picked = $state.raw<PanelAt | null>(null);
 
+  const mayWrite = (perms: PermsSummary) => perms.exec || perms.resources?.some((r) => r.verbs.some((v) => !["get", "list", "watch"].includes(v)));
   const kindOf = (gvr: string) => descriptorRegistry.get(gvr)?.kind || (gvr.split(".").at(-1) ?? gvr);
 
   function commandItem(entry: TemplateEntry, at: PanelAt): PaletteItem {
@@ -232,6 +235,7 @@
           label: cmd.label,
           subtitle: `${cmd.pluginName} · ${clusterStore.label(target)}`,
           category: "Plugins",
+          hint: mayWrite(cmd.perms) ? "The plugin's program may change the cluster at once" : undefined,
           action: () => {
             open = false;
             if (!clusterStore.byId(target)) {
@@ -348,7 +352,11 @@
   >
     <span class="text-sm flex-1 min-w-0">
       <span dir="auto" class="block truncate">{item.label}</span>
-      {#if off}<span dir="auto" class="block text-xs truncate" title={off}>{off}</span>{/if}
+      {#if off}
+        <span dir="auto" class="block text-xs truncate" title={off}>{off}</span>
+      {:else if item.hint}
+        <span class="block text-xs text-muted truncate" title={item.hint}>{item.hint}</span>
+      {/if}
     </span>
     {#if item.subtitle}
       <span class="text-xs text-muted truncate max-w-[200px]">{item.subtitle}</span>
@@ -401,8 +409,8 @@
                 {#if item.command}
                   {@const r = renderer.use()}
                   {@const {entry, at} = item.command}
-                  {#snippet row({label, off, busy}: {label: string; off?: string; busy: boolean})}
-                    {@render option({...item, label}, idx, off, busy)}
+                  {#snippet row({label, off, busy, hint}: {label: string; off?: string; busy: boolean; hint?: string})}
+                    {@render option({...item, label, hint}, idx, off, busy)}
                   {/snippet}
                   {#if r}
                     <r.CommandPanel

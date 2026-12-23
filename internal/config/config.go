@@ -266,12 +266,15 @@ func (c *Config) RealtimeSettings() RealtimeConfig {
 type Config struct {
 	// SchemaVersion is CurrentSchemaVersion once per-context state is keyed by
 	// context id (migrate.go); a file without one predates ids.
-	SchemaVersion         int                           `json:"schemaVersion"`
-	Theme                 string                        `json:"theme"`
-	KubeconfigPaths       []string                      `json:"kubeconfigPaths"`
-	TerminalWebGL         bool                          `json:"terminalWebGL"`
-	DisabledPlugins       []string                      `json:"disabledPlugins,omitempty"`
-	InsecureRegistries    []string                      `json:"insecureRegistries,omitempty"`
+	SchemaVersion      int      `json:"schemaVersion"`
+	Theme              string   `json:"theme"`
+	KubeconfigPaths    []string `json:"kubeconfigPaths"`
+	TerminalWebGL      bool     `json:"terminalWebGL"`
+	DisabledPlugins    []string `json:"disabledPlugins,omitempty"`
+	InsecureRegistries []string `json:"insecureRegistries,omitempty"`
+	// KladosColumns are the kinds whose lists show klados' own columns and not
+	// those of a plugin's descriptor.
+	KladosColumns         []string                      `json:"kladosColumns,omitempty"`
 	InsecureSkipTLSVerify bool                          `json:"insecureSkipTLSVerify,omitempty"`
 	Metrics               map[string]*MetricsConfig     `json:"metrics,omitempty"`
 	ColumnPrefs           map[string]*GVRColumnPrefs    `json:"columnPrefs,omitempty"`

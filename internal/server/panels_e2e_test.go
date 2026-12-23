@@ -51,6 +51,7 @@ func installAnnotator(t *testing.T, template string) {
 	t.Helper()
 	t.Cleanup(xdg.Reload)
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	xdg.Reload()
 	example := filepath.Join("..", "..", "examples", "plugin-node-annotator")
 	dir := filepath.Join(xdg.DataHome, "klados", "plugins", "node-annotator")

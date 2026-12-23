@@ -79,6 +79,7 @@ func TestFormEndToEnd(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Cleanup(xdg.Reload)
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	xdg.Reload()
 	installForm(t, formTab)
 	api := synthetic.New(synthetic.Config{Count: map[string]int{synthetic.GVRNodes: 3, synthetic.GVRPods: 1}, Namespaces: 1, History: 1024})

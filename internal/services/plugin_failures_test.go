@@ -197,7 +197,13 @@ func TestFailedPluginRecoversOnReload(t *testing.T) {
 	writePlugin(t, dir, baseManifest("cols", map[string]any{
 		"extensions": map[string]any{"listColumns": []any{column("good", "core.v1.pods")}},
 	}))
-	testza.AssertNoError(t, svc.ReloadPlugin("cols"))
+	// It never ran, so nobody has agreed to it.
+	testza.AssertNotNil(t, svc.ReloadPlugin("cols"))
+	testza.AssertEqual(t, string(plugin.StatusAsks), status().Status)
+	answer, err := svc.ReviewPlugin("cols")
+	testza.AssertNoError(t, err)
+	_, err = svc.AgreeToPlugin(answer.Question.ID, true)
+	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, string(plugin.StatusActive), status().Status)
 	testza.AssertEqual(t, "", status().Error)
 	testza.AssertEqual(t, 1, len(svc.GetPluginListColumns("core.v1.pods")))

@@ -53,6 +53,7 @@ func newCommander(t *testing.T, kinds string, files map[string]string) *door {
 	raw, err := os.ReadFile(manifest)
 	testza.AssertNoError(t, err)
 	testza.AssertNoError(t, os.WriteFile(manifest, []byte(strings.Replace(string(raw), `"permissions":{`, `"permissions":{"storage":true,`, 1)), 0o644))
+	agreeOnDisk(t, d.svc)
 	testza.AssertNoError(t, d.svc.ReloadPlugin("pp"))
 	t.Cleanup(func() { _ = d.svc.Shutdown() })
 	return d

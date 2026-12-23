@@ -1,7 +1,7 @@
 <script lang="ts">
   import {type Snippet, untrack} from "svelte";
   import type {TemplateEntry} from "../template-entry";
-  import {whyOff} from "../ui/actions/state";
+  import {changesAtOnce, whyOff} from "../ui/actions/state";
   import type {PanelAt} from "./handlers";
   import {runDetached} from "./run-detached";
   import {usePanel} from "./use-panel.svelte";
@@ -18,7 +18,7 @@
   }: {
     entry: TemplateEntry;
     at: PanelAt;
-    row: Snippet<[{label: string; off?: string; busy: boolean}]>;
+    row: Snippet<[{label: string; off?: string; busy: boolean; hint?: string}]>;
     /** The user has chosen it. */
     wanted: boolean;
     /** What came of that: it runs, or it is off and the row says why. */
@@ -60,4 +60,4 @@
   });
 </script>
 
-{@render row({label: action?.label || entry.label || entry.id, off: absent ? "The plugin does not offer this for it" : off, busy})}
+{@render row({label: action?.label || entry.label || entry.id, off: absent ? "The plugin does not offer this for it" : off, busy, hint: action && changesAtOnce(action)})}

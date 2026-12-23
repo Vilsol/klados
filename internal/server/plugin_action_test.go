@@ -83,6 +83,7 @@ blocks:
 func TestRunAction_OverTheWire(t *testing.T) {
 	t.Cleanup(xdg.Reload)
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	xdg.Reload()
 	dir := filepath.Join(xdg.DataHome, "klados", "plugins", "action-test")
 	testza.AssertNoError(t, os.MkdirAll(filepath.Join(dir, "ui"), 0o755))

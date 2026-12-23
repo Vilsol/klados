@@ -4,7 +4,7 @@
   import PluginMark from "../PluginMark.svelte";
   import type {TemplateEntry} from "../template-entry";
   import {ActionRunner} from "../ui/actions/runner.svelte";
-  import {whyOff} from "../ui/actions/state";
+  import {changesAtOnce, whyOff} from "../ui/actions/state";
   import type {Action} from "../ui/model";
   import {Icon} from "../ui/values";
   import type {PanelAt} from "./handlers";
@@ -41,6 +41,7 @@
     class="{MENU_ROW} {off ? 'text-muted cursor-not-allowed' : `hover:bg-surface-hover ${action.intent === 'danger' ? 'text-destructive' : ''}`}"
     aria-disabled={off ? "true" : undefined}
     aria-describedby={off ? `${id}-${action.k}` : undefined}
+    title={changesAtOnce(action)}
     onclick={() => !off && run(action)}
   >
     {#if action.icon}<Icon name={action.icon} size="s" class="mt-0.5" />{/if}

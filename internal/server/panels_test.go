@@ -455,6 +455,7 @@ func installPanelPlugin(t *testing.T) {
 	t.Helper()
 	t.Cleanup(xdg.Reload)
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	xdg.Reload()
 	dir := filepath.Join(xdg.DataHome, "klados", "plugins", "panel-test")
 	testza.AssertNoError(t, os.MkdirAll(filepath.Join(dir, "ui"), 0o755))

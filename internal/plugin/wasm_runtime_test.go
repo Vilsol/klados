@@ -17,7 +17,7 @@ import (
 // perms grants verbs on GVRs ("core.v1.pods" → get, list) and wasi.env, so
 // the test guest learns its mode from its name.
 func perms(grants map[string][]string, extra func(*types.Permissions)) plugin.PermissionSet {
-	p := &types.Permissions{Wasi: &types.WasiPermissions{Env: boolPtr(true)}}
+	p := &types.Permissions{BackgroundWrites: boolPtr(true), Wasi: &types.WasiPermissions{Env: boolPtr(true)}}
 	for gvr, verbs := range grants {
 		parts := strings.Split(gvr, ".")
 		group := strings.Join(parts[:len(parts)-2], ".")

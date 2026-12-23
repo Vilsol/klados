@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"mime"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -24,6 +25,7 @@ import (
 	"golang.org/x/net/http2/h2c"
 
 	"github.com/Vilsol/klados/gen/klados/v1/kladosv1connect"
+	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/plugin/ui/panel"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/session"
@@ -307,26 +309,34 @@ func (s *Server) registerStreams(mux *http.ServeMux) {
 		}
 	})
 
-	// Plugin JS modules, dynamically import()ed by the frontend.
-	mux.HandleFunc("GET /plugins/", func(w http.ResponseWriter, r *http.Request) {
-		dir := s.deps.App.PluginsDir()
-		if dir == "" {
+	// Plugin JS modules, dynamically import()ed by the frontend: only those of a
+	// plugin that the user trusts with the whole of klados.
+	mux.HandleFunc("GET /plugins/{name}/{file...}", func(w http.ResponseWriter, r *http.Request) {
+		var dir string
+		ok := false
+		if s.deps.Plugin != nil {
+			dir, ok = s.deps.Plugin.ComponentsDir(r.PathValue("name"))
+		}
+		file := r.PathValue("file")
+		if !ok || strings.Contains("/"+file+"/", "/node_modules/") {
 			http.NotFound(w, r)
 			return
 		}
-		rel := strings.TrimPrefix(r.URL.Path, "/plugins/")
-		switch path.Ext(rel) {
-		case ".js", ".mjs":
+		switch ext := path.Ext(file); {
+		case plugin.IsScript(file):
 			w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
-		case ".map":
+		case ext == ".map":
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		case strings.Contains(mime.TypeByExtension(ext), "script"):
+			// The trust is in what IsScript finds.
+			w.Header().Set("Content-Type", "application/octet-stream")
 		}
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		// Opened by itself, as a link can, a page or an SVG of a plugin would run
 		// its scripts in klados' origin. Imports and images do not look at this.
 		w.Header().Set("Content-Security-Policy", "sandbox")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		http.ServeFileFS(w, r, os.DirFS(dir), rel)
+		http.ServeFileFS(w, r, os.DirFS(dir), file)
 	})
 }
 
