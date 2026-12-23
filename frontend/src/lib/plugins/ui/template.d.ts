@@ -271,12 +271,21 @@ export type Block = {
   chart?: ChartSpec;
   terminal?: TerminalSpec;
   graph?: GraphSpec;
+  /**
+   * picture: a drawing that the plugin computes.
+   */
+  picture?: string;
+  /**
+   * picture: m, l or full.
+   */
+  size?: string;
+  regions?: Actions5;
   related?: SelfOnly;
   metadata?: SelfOnly1;
   overview?: SelfOnly2;
   yaml?: YamlSpec;
   form?: FormSpec;
-  actions?: Actions5;
+  actions?: Actions6;
   /**
    * actions: start or end.
    */
@@ -442,12 +451,21 @@ export type Block1 = {
   chart?: ChartSpec;
   terminal?: TerminalSpec;
   graph?: GraphSpec;
+  /**
+   * picture: a drawing that the plugin computes.
+   */
+  picture?: string;
+  /**
+   * picture: m, l or full.
+   */
+  size?: string;
+  regions?: Actions5;
   related?: SelfOnly;
   metadata?: SelfOnly1;
   overview?: SelfOnly2;
   yaml?: YamlSpec;
   form?: FormSpec;
-  actions?: Actions5;
+  actions?: Actions6;
   /**
    * actions: start or end.
    */
@@ -4232,6 +4250,10 @@ export type GraphSource = {
   [k: string]: unknown;
 };
 /**
+ * picture: what its regions do.
+ */
+export type Actions5 = Action[];
+/**
  * One CEL expression yielding a bool. A YAML true or false is not an expression: quote it.
  */
 export type CelBool = string;
@@ -4561,7 +4583,7 @@ export type Action10 = {
 /**
  * actions: a row of buttons.
  */
-export type Actions5 = Action[];
+export type Actions6 = Action[];
 export type Block2 = {
   [k: string]: unknown;
 };

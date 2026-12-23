@@ -240,6 +240,15 @@ func (o *outline) block(b node) {
 			})
 		}
 		o.rest(b)
+	case "picture":
+		p := obj(b, "picture")
+		o.line(t, str(p, "alt"), str(p, "size"))
+		o.in(func() {
+			for _, r := range nodes(p, "regions") {
+				o.line("region", str(r, "label"))
+				o.in(func() { o.actions(r) })
+			}
+		})
 	case "conditions":
 		for _, c := range nodes(b, "rows") {
 			o.line("condition", str(c, "type"), str(c, "status"), str(c, "reason"), str(c, "message"), str(c, "lastTransitionTime"))

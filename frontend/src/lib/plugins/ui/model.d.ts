@@ -35,6 +35,7 @@ export type Block =
   | BlockChart
   | BlockTerminal
   | BlockGraph
+  | BlockPicture
   | BlockRelated
   | BlockMetadata
   | BlockOverview
@@ -1989,6 +1990,51 @@ export interface GraphEdge {
    * @minItems 8
    */
   path: [number, number, number, number, number, number, number, number, ...number[]];
+}
+/**
+ * A drawing of the plugin.
+ */
+export interface BlockPicture {
+  t: "picture";
+  k: Key;
+  state?: State;
+  error?: ErrorText;
+  picture?: Picture;
+}
+/**
+ * A drawing as klados wrote it, never as the plugin did.
+ */
+export interface Picture {
+  /**
+   * One svg element with path and text elements in it. currentColor is the colour of the text around the picture, which the renderer puts in. To be drawn as an image, never as markup of the page.
+   */
+  svg: string;
+  /**
+   * Its own size in pixels.
+   */
+  width: number;
+  height: number;
+  /**
+   * What it shows, in words.
+   */
+  alt: string;
+  size: "m" | "l" | "full";
+  /**
+   * In the order in which one reads them.
+   */
+  regions?: PictureRegion[];
+}
+/**
+ * A rectangle of a picture that does something, in pixels of its own size.
+ */
+export interface PictureRegion {
+  k: Key;
+  label: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  action: Action;
 }
 /**
  * The host's related panel.

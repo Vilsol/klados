@@ -28,7 +28,7 @@ const evalManifest = `{"schemaVersion": 1, "name": "test-plugin", "version": "1.
 // the test on any load problem.
 func tmpl(t testing.TB, slot, gvr, body string) *Template {
 	t.Helper()
-	src := "schema: ui/1.0\nslot: " + slot + "\nid: t\n"
+	src := "schema: ui/1.1\nslot: " + slot + "\nid: t\n"
 	if gvr != "" {
 		src += "gvr: " + gvr + "\n"
 	}

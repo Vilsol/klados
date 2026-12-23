@@ -1,0 +1,460 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "load",
+  "label": "Load",
+  "blocks": [
+    {
+      "t": "picture",
+      "k": "0",
+      "picture": {
+        "svg": "\u003csvg xmlns=\"http://www.w3.org/2000/svg\" width=\"800\" height=\"330\" viewBox=\"0 0 800 330\" font-family=\"sans-serif\"\u003e\u003cpath d=\"M5 31L295 31C297.21 31 299 32.79 299 35L299 175C299 177.21 297.21 179 295 179L5 179C2.79 179 1 177.21 1 175L1 35C1 32.79 2.79 31 5 31Z\" fill=\"#0e7490\" stroke=\"currentColor\" stroke-opacity=\"0.25\" stroke-width=\"1\"/\u003e\u003cpath d=\"M5 181L295 181C297.21 181 299 182.79 299 185L299 285C299 287.21 297.21 289 295 289L5 289C2.79 289 1 287.21 1 285L1 185C1 182.79 2.79 181 5 181Z\" fill=\"#0e7490\" stroke=\"currentColor\" stroke-opacity=\"0.25\" stroke-width=\"1\"/\u003e\u003cpath d=\"M305 31L515 31C517.21 31 519 32.79 519 35L519 285C519 287.21 517.21 289 515 289L305 289C302.79 289 301 287.21 301 285L301 35C301 32.79 302.79 31 305 31Z\" fill=\"#b45309\" stroke=\"currentColor\" stroke-opacity=\"0.25\" stroke-width=\"1\"/\u003e\u003cpath d=\"M525 31L675 31C677.21 31 679 32.79 679 35L679 95C679 97.21 677.21 99 675 99L525 99C522.79 99 521 97.21 521 95L521 35C521 32.79 522.79 31 525 31Z\" fill=\"#4d7c0f\" stroke=\"currentColor\" stroke-opacity=\"0.25\" stroke-width=\"1\"/\u003e\u003cpath d=\"M685 31L795 31C797.21 31 799 32.79 799 35L799 95C799 97.21 797.21 99 795 99L685 99C682.79 99 681 97.21 681 95L681 35C681 32.79 682.79 31 685 31Z\" fill=\"#4d7c0f\" stroke=\"currentColor\" stroke-opacity=\"0.25\" stroke-width=\"1\"/\u003e\u003cpath d=\"M525 101L665 101C667.21 101 669 102.79 669 105L669 185C669 187.21 667.21 189 665 189L525 189C522.79 189 521 187.21 521 185L521 105C521 102.79 522.79 101 525 101Z\" fill=\"#6d28d9\" stroke=\"currentColor\" stroke-opacity=\"0.25\" stroke-width=\"1\"/\u003e\u003cpath d=\"M675 101L795 101C797.21 101 799 102.79 799 105L799 185C799 187.21 797.21 189 795 189L675 189C672.79 189 671 187.21 671 185L671 105C671 102.79 672.79 101 675 101Z\" fill=\"#475569\" stroke=\"currentColor\" stroke-opacity=\"0.25\" stroke-width=\"1\"/\u003e\u003cpath d=\"M526 192L794 192C796.21 192 798 193.79 798 196L798 284C798 286.21 796.21 288 794 288L526 288C523.79 288 522 286.21 522 284L522 196C522 193.79 523.79 192 526 192Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-dasharray=\"6 4\"/\u003e\u003cpath d=\"M0 315L800 315\" fill=\"none\" stroke=\"currentColor\" stroke-opacity=\"0.3\" stroke-width=\"8\" stroke-linecap=\"round\"/\u003e\u003cpath d=\"M0 315L600 315\" fill=\"none\" stroke=\"#0e7490\" stroke-width=\"8\" stroke-linecap=\"round\"/\u003e\u003ctext x=\"0\" y=\"18\" font-size=\"13\" fill=\"currentColor\"\u003eCPU asked for, of 8 cores\u003c/text\u003e\u003ctext x=\"10\" y=\"52\" font-size=\"12\" fill=\"#ffffff\"\u003eweb-7d4b9c-2xkqp\u003c/text\u003e\u003ctext x=\"10\" y=\"68\" font-size=\"11\" fill=\"#ffffff\" fill-opacity=\"0.85\"\u003e2.0\u003c/text\u003e\u003ctext x=\"10\" y=\"202\" font-size=\"12\" fill=\"#ffffff\"\u003eweb-7d4b9c-9fjwl\u003c/text\u003e\u003ctext x=\"10\" y=\"218\" font-size=\"11\" fill=\"#ffffff\" fill-opacity=\"0.85\"\u003e1.5\u003c/text\u003e\u003ctext x=\"310\" y=\"52\" font-size=\"12\" fill=\"#ffffff\"\u003epostgres-0\u003c/text\u003e\u003ctext x=\"310\" y=\"68\" font-size=\"11\" fill=\"#ffffff\" fill-opacity=\"0.85\"\u003e1.9\u003c/text\u003e\u003ctext x=\"530\" y=\"52\" font-size=\"12\" fill=\"#ffffff\"\u003enode-exporter-4x8sd\u003c/text\u003e\u003ctext x=\"530\" y=\"68\" font-size=\"11\" fill=\"#ffffff\" fill-opacity=\"0.85\"\u003e0.1\u003c/text\u003e\u003ctext x=\"690\" y=\"52\" font-size=\"12\" fill=\"#ffffff\"\u003ekube-proxy-lk…\u003c/text\u003e\u003ctext x=\"690\" y=\"68\" font-size=\"11\" fill=\"#ffffff\" fill-opacity=\"0.85\"\u003e0.1\u003c/text\u003e\u003ctext x=\"530\" y=\"122\" font-size=\"12\" fill=\"#ffffff\"\u003efluent-bit-x7k2m\u003c/text\u003e\u003ctext x=\"530\" y=\"138\" font-size=\"11\" fill=\"#ffffff\" fill-opacity=\"0.85\"\u003e0.4\u003c/text\u003e\u003ctext x=\"681\" y=\"123\" font-size=\"12\" fill=\"#ffffff\"\u003eevicting\u003c/text\u003e\u003ctext x=\"660\" y=\"244\" font-size=\"13\" text-anchor=\"middle\" fill=\"currentColor\"\u003efree: 2.0\u003c/text\u003e\u003c/svg\u003e",
+        "width": 800,
+        "height": 330,
+        "alt": "The CPU that each pod of the node asks for, as an area. 2 of 8 cores are free.",
+        "size": "full",
+        "regions": [
+          {
+            "k": "web-7d4b9c-2xkqp",
+            "label": "web-7d4b9c-2xkqp",
+            "x": 1,
+            "y": 31,
+            "w": 298,
+            "h": 148,
+            "action": {
+              "t": "action",
+              "k": "0[web-7d4b9c-2xkqp]:pod",
+              "id": "pod",
+              "label": "Open pod web-7d4b9c-2xkqp",
+              "kind": "open",
+              "intent": "default",
+              "mutates": false,
+              "ref": {
+                "gvr": "core.v1.pods",
+                "namespace": "shop",
+                "name": "web-7d4b9c-2xkqp",
+                "text": "web-7d4b9c-2xkqp"
+              },
+              "in": "drawer"
+            }
+          },
+          {
+            "k": "postgres-0",
+            "label": "postgres-0",
+            "x": 301,
+            "y": 31,
+            "w": 218,
+            "h": 258,
+            "action": {
+              "t": "action",
+              "k": "0[postgres-0]:pod",
+              "id": "pod",
+              "label": "Open pod postgres-0",
+              "kind": "open",
+              "intent": "default",
+              "mutates": false,
+              "ref": {
+                "gvr": "core.v1.pods",
+                "namespace": "data",
+                "name": "postgres-0",
+                "text": "postgres-0"
+              },
+              "in": "drawer"
+            }
+          },
+          {
+            "k": "node-exporter-4x8sd",
+            "label": "node-exporter-4x8sd",
+            "x": 521,
+            "y": 31,
+            "w": 158,
+            "h": 68,
+            "action": {
+              "t": "action",
+              "k": "0[node-exporter-4x8sd]:pod",
+              "id": "pod",
+              "label": "Open pod node-exporter-4x8sd",
+              "kind": "open",
+              "intent": "default",
+              "mutates": false,
+              "ref": {
+                "gvr": "core.v1.pods",
+                "namespace": "monitoring",
+                "name": "node-exporter-4x8sd",
+                "text": "node-exporter-4x8sd"
+              },
+              "in": "drawer"
+            }
+          },
+          {
+            "k": "kube-proxy-lk2vz",
+            "label": "kube-proxy-lk2vz",
+            "x": 681,
+            "y": 31,
+            "w": 118,
+            "h": 68,
+            "action": {
+              "t": "action",
+              "k": "0[kube-proxy-lk2vz]:pod",
+              "id": "pod",
+              "label": "Open pod kube-proxy-lk2vz",
+              "kind": "open",
+              "intent": "default",
+              "mutates": false,
+              "ref": {
+                "gvr": "core.v1.pods",
+                "namespace": "kube-system",
+                "name": "kube-proxy-lk2vz",
+                "text": "kube-proxy-lk2vz"
+              },
+              "in": "drawer"
+            }
+          },
+          {
+            "k": "fluent-bit-x7k2m",
+            "label": "fluent-bit-x7k2m",
+            "x": 521,
+            "y": 101,
+            "w": 148,
+            "h": 88,
+            "action": {
+              "t": "action",
+              "k": "0[fluent-bit-x7k2m]:pod",
+              "id": "pod",
+              "label": "Open pod fluent-bit-x7k2m",
+              "kind": "open",
+              "intent": "default",
+              "mutates": false,
+              "ref": {
+                "gvr": "core.v1.pods",
+                "namespace": "logging",
+                "name": "fluent-bit-x7k2m",
+                "text": "fluent-bit-x7k2m"
+              },
+              "in": "drawer"
+            }
+          },
+          {
+            "k": "evicting-pod",
+            "label": "evicting-pod",
+            "x": 671,
+            "y": 101,
+            "w": 128,
+            "h": 88,
+            "action": {
+              "t": "action",
+              "k": "0[evicting-pod]:drained",
+              "id": "drained",
+              "label": "Move away",
+              "kind": "dialog",
+              "intent": "default",
+              "mutates": false,
+              "disabled": true,
+              "disabledReason": "The node is being drained",
+              "dialog": "free"
+            }
+          },
+          {
+            "k": "web-7d4b9c-9fjwl",
+            "label": "web-7d4b9c-9fjwl",
+            "x": 1,
+            "y": 181,
+            "w": 298,
+            "h": 108,
+            "action": {
+              "t": "action",
+              "k": "0[web-7d4b9c-9fjwl]:pod",
+              "id": "pod",
+              "label": "Open pod web-7d4b9c-9fjwl",
+              "kind": "open",
+              "intent": "default",
+              "mutates": false,
+              "ref": {
+                "gvr": "core.v1.pods",
+                "namespace": "shop",
+                "name": "web-7d4b9c-9fjwl",
+                "text": "web-7d4b9c-9fjwl"
+              },
+              "in": "drawer"
+            }
+          },
+          {
+            "k": "Free, 2 cores",
+            "label": "Free, 2 cores",
+            "x": 522,
+            "y": 192,
+            "w": 276,
+            "h": 96,
+            "action": {
+              "t": "action",
+              "k": "0[Free, 2 cores]:free",
+              "id": "free",
+              "label": "What fits here",
+              "kind": "dialog",
+              "intent": "default",
+              "mutates": false,
+              "dialog": "free",
+              "params": {
+                "cpu": "2.0"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "t": "section",
+      "k": "1",
+      "title": "Profile of the kubelet",
+      "blocks": [
+        {
+          "t": "picture",
+          "k": "1.0",
+          "picture": {
+            "svg": "\u003csvg xmlns=\"http://www.w3.org/2000/svg\" width=\"900\" height=\"136\" viewBox=\"0 0 900 136\" font-family=\"sans-serif\"\u003e\u003cpath d=\"M0 108L899 108L899 134L0 134Z\" fill=\"#b91c1c\"/\u003e\u003cpath d=\"M0 81L689 81L689 107L0 107Z\" fill=\"#c2410c\"/\u003e\u003cpath d=\"M690 81L899 81L899 107L690 107Z\" fill=\"#b45309\"/\u003e\u003cpath d=\"M0 54L419 54L419 80L0 80Z\" fill=\"#b45309\"/\u003e\u003cpath d=\"M420 54L689 54L689 80L420 80Z\" fill=\"#a16207\"/\u003e\u003cpath d=\"M690 54L879 54L879 80L690 80Z\" fill=\"#b91c1c\"/\u003e\u003cpath d=\"M0 27L249 27L249 53L0 53Z\" fill=\"#a16207\"/\u003e\u003cpath d=\"M250 27L399 27L399 53L250 53Z\" fill=\"#b91c1c\"/\u003e\u003cpath d=\"M420 27L559 27L559 53L420 53Z\" fill=\"#c2410c\"/\u003e\u003cpath d=\"M560 27L649 27L649 53L560 53Z\" fill=\"#b45309\"/\u003e\u003cpath d=\"M0 0L159 0L159 26L0 26Z\" fill=\"#b91c1c\"/\u003e\u003cpath d=\"M160 0L239 0L239 26L160 26Z\" fill=\"#c2410c\"/\u003e\u003cpath d=\"M250 0L309 0L309 26L250 26Z\" fill=\"#b45309\"/\u003e\u003ctext x=\"6\" y=\"124.85\" font-size=\"11\" font-family=\"monospace\" fill=\"#ffffff\"\u003ekubelet\u003c/text\u003e\u003ctext x=\"6\" y=\"97.85\" font-size=\"11\" font-family=\"monospace\" fill=\"#ffffff\"\u003esyncLoop\u003c/text\u003e\u003ctext x=\"696\" y=\"97.85\" font-size=\"11\" font-family=\"monospace\" fill=\"#ffffff\"\u003egcBgMarkWorker\u003c/text\u003e\u003ctext x=\"6\" y=\"70.85\" font-size=\"11\" font-family=\"monospace\" fill=\"#ffffff\"\u003esyncPod\u003c/text\u003e\u003ctext x=\"426\" y=\"70.85\" font-size=\"11\" font-family=\"monospace\" fill=\"#ffffff\"\u003ehousekeeping\u003c/text\u003e\u003ctext x=\"696\" y=\"70.85\" font-size=\"11\" font-family=\"monospace\" fill=\"#ffffff\"\u003escanobject\u003c/text\u003e\u003ctext x=\"6\" y=\"43.85\" font-size=\"11\" font-family=\"monospace\" fill=\"#ffffff\"\u003eSyncPod\u003c/text\u003e\u003ctext x=\"256\" y=\"43.85\" font-size=\"11\" font-family=\"monospace\" fill=\"#ffffff\"\u003eprobeManager\u003c/text\u003e\u003ctext x=\"426\" y=\"43.85\" font-size=\"11\" font-family=\"monospace\" fill=\"#ffffff\"\u003ecgroups.Stat\u003c/text\u003e\u003ctext x=\"566\" y=\"43.85\" font-size=\"11\" font-family=\"monospace\" fill=\"#ffffff\"\u003ereaddir\u003c/text\u003e\u003ctext x=\"6\" y=\"16.85\" font-size=\"11\" font-family=\"monospace\" fill=\"#ffffff\"\u003egrpc.Invoke\u003c/text\u003e\u003c/svg\u003e",
+            "width": 900,
+            "height": 136,
+            "alt": "A flame graph of the kubelet. Three quarters of its time go to syncLoop.",
+            "size": "l",
+            "regions": [
+              {
+                "k": "grpc.Invoke",
+                "label": "grpc.Invoke",
+                "x": 0,
+                "y": 0,
+                "w": 159,
+                "h": 26,
+                "action": {
+                  "t": "action",
+                  "k": "1.0[grpc.Invoke]:search",
+                  "id": "search",
+                  "label": "Copy the name",
+                  "kind": "copy",
+                  "intent": "default",
+                  "mutates": false,
+                  "text": "grpc.Invoke"
+                }
+              },
+              {
+                "k": "ensureImage",
+                "label": "ensureImage",
+                "x": 160,
+                "y": 0,
+                "w": 79,
+                "h": 26,
+                "action": {
+                  "t": "action",
+                  "k": "1.0[ensureImage]:search",
+                  "id": "search",
+                  "label": "Copy the name",
+                  "kind": "copy",
+                  "intent": "default",
+                  "mutates": false,
+                  "text": "ensureImage"
+                }
+              },
+              {
+                "k": "http.Get",
+                "label": "http.Get",
+                "x": 250,
+                "y": 0,
+                "w": 59,
+                "h": 26,
+                "action": {
+                  "t": "action",
+                  "k": "1.0[http.Get]:search",
+                  "id": "search",
+                  "label": "Copy the name",
+                  "kind": "copy",
+                  "intent": "default",
+                  "mutates": false,
+                  "text": "http.Get"
+                }
+              },
+              {
+                "k": "SyncPod",
+                "label": "SyncPod",
+                "x": 0,
+                "y": 27,
+                "w": 249,
+                "h": 26,
+                "action": {
+                  "t": "action",
+                  "k": "1.0[SyncPod]:search",
+                  "id": "search",
+                  "label": "Copy the name",
+                  "kind": "copy",
+                  "intent": "default",
+                  "mutates": false,
+                  "text": "SyncPod"
+                }
+              },
+              {
+                "k": "probeManager",
+                "label": "probeManager",
+                "x": 250,
+                "y": 27,
+                "w": 149,
+                "h": 26,
+                "action": {
+                  "t": "action",
+                  "k": "1.0[probeManager]:search",
+                  "id": "search",
+                  "label": "Copy the name",
+                  "kind": "copy",
+                  "intent": "default",
+                  "mutates": false,
+                  "text": "probeManager"
+                }
+              },
+              {
+                "k": "cgroups.Stat",
+                "label": "cgroups.Stat",
+                "x": 420,
+                "y": 27,
+                "w": 139,
+                "h": 26,
+                "action": {
+                  "t": "action",
+                  "k": "1.0[cgroups.Stat]:search",
+                  "id": "search",
+                  "label": "Copy the name",
+                  "kind": "copy",
+                  "intent": "default",
+                  "mutates": false,
+                  "text": "cgroups.Stat"
+                }
+              },
+              {
+                "k": "readdir",
+                "label": "readdir",
+                "x": 560,
+                "y": 27,
+                "w": 89,
+                "h": 26,
+                "action": {
+                  "t": "action",
+                  "k": "1.0[readdir]:search",
+                  "id": "search",
+                  "label": "Copy the name",
+                  "kind": "copy",
+                  "intent": "default",
+                  "mutates": false,
+                  "text": "readdir"
+                }
+              },
+              {
+                "k": "syncPod",
+                "label": "syncPod",
+                "x": 0,
+                "y": 54,
+                "w": 419,
+                "h": 26,
+                "action": {
+                  "t": "action",
+                  "k": "1.0[syncPod]:search",
+                  "id": "search",
+                  "label": "Copy the name",
+                  "kind": "copy",
+                  "intent": "default",
+                  "mutates": false,
+                  "text": "syncPod"
+                }
+              },
+              {
+                "k": "housekeeping",
+                "label": "housekeeping",
+                "x": 420,
+                "y": 54,
+                "w": 269,
+                "h": 26,
+                "action": {
+                  "t": "action",
+                  "k": "1.0[housekeeping]:search",
+                  "id": "search",
+                  "label": "Copy the name",
+                  "kind": "copy",
+                  "intent": "default",
+                  "mutates": false,
+                  "text": "housekeeping"
+                }
+              },
+              {
+                "k": "scanobject",
+                "label": "scanobject",
+                "x": 690,
+                "y": 54,
+                "w": 189,
+                "h": 26,
+                "action": {
+                  "t": "action",
+                  "k": "1.0[scanobject]:search",
+                  "id": "search",
+                  "label": "Copy the name",
+                  "kind": "copy",
+                  "intent": "default",
+                  "mutates": false,
+                  "text": "scanobject"
+                }
+              },
+              {
+                "k": "syncLoop",
+                "label": "syncLoop",
+                "x": 0,
+                "y": 81,
+                "w": 689,
+                "h": 26,
+                "action": {
+                  "t": "action",
+                  "k": "1.0[syncLoop]:search",
+                  "id": "search",
+                  "label": "Copy the name",
+                  "kind": "copy",
+                  "intent": "default",
+                  "mutates": false,
+                  "text": "syncLoop"
+                }
+              },
+              {
+                "k": "gcBgMarkWorker",
+                "label": "gcBgMarkWorker",
+                "x": 690,
+                "y": 81,
+                "w": 209,
+                "h": 26,
+                "action": {
+                  "t": "action",
+                  "k": "1.0[gcBgMarkWorker]:search",
+                  "id": "search",
+                  "label": "Copy the name",
+                  "kind": "copy",
+                  "intent": "default",
+                  "mutates": false,
+                  "text": "gcBgMarkWorker"
+                }
+              },
+              {
+                "k": "kubelet",
+                "label": "kubelet",
+                "x": 0,
+                "y": 108,
+                "w": 899,
+                "h": 26,
+                "action": {
+                  "t": "action",
+                  "k": "1.0[kubelet]:search",
+                  "id": "search",
+                  "label": "Copy the name",
+                  "kind": "copy",
+                  "intent": "default",
+                  "mutates": false,
+                  "text": "kubelet"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

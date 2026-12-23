@@ -1,0 +1,17 @@
+{
+  "tab.title": "Vārdi",
+  "callout.title": "Šis pods tavā valodā",
+  "callout.body": "{pod} darbojas uz {node}.",
+  "phase": "Fāze",
+  "phase.Running": "Darbojas",
+  "containers": "Konteineri",
+  "containers.of": "{0}, nosaukumvieta {1}",
+  "limit": "Ierobežojums",
+  "none": "Nav",
+  "name": "Nosaukums",
+  "image": "Attēls",
+  "copy": "Kopēt {0} attēlu",
+  "restart": "Pārstartēt",
+  "restart.title": "Vai pārstartēt {0}?",
+  "restart.body": "Tā kontrolieris palaidīs citu."
+}

@@ -1,0 +1,55 @@
+[
+  {"role":"note","name":"هذا البود بلغتك","children":[
+    {"role":"img","name":"Information"},
+    "هذا البود بلغتك",
+    "يعمل web-7d9f8 على worker-a."
+  ]},
+  {"role":"field","name":"المرحلة","children":[
+    "قيد التشغيل",
+    {"role":"button","name":"Copy قيد التشغيل"}
+  ]},
+  {"role":"field","name":"الحاويات","children":[
+    "2 في shop",
+    {"role":"button","name":"Copy 2 في shop"}
+  ]},
+  {"role":"field","name":"الحد","children":[
+    "لا شيء"
+  ]},
+  "الحاويات (٢)",
+  {"role":"grid","name":"الحاويات (٢)","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"الاسم"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"الصورة"}
+      ]},
+      {"role":"columnheader","children":[
+        "Actions"
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "web"
+      ]},
+      {"role":"gridcell","children":[
+        "ghcr.io/example/web:1.4.2"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"button","name":"نسخ صورة web"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "sidecar"
+      ]},
+      {"role":"gridcell","children":[
+        "ghcr.io/example/proxy@sha256:4f2c9e1a"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"button","name":"نسخ صورة sidecar"}
+      ]}
+    ]}
+  ]},
+  {"role":"button","name":"إعادة التشغيل"}
+]

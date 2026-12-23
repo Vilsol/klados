@@ -34,7 +34,7 @@ func TestInvalidTemplatesNameThePath(t *testing.T) {
 		{"two block types", block("{text: a, markdown: b}"), "/blocks/0", ""},
 		{"graph whose nodes have no id", block("{graph: {nodes: x, node: {label: b}}}"), "/blocks/0/graph", ""},
 		{"graph of nodes and a source", block("{graph: {nodes: x, node: {id: a, label: b}, source: {ownership: {root: self, kinds: [core.v1.pods]}}}}"), "/blocks/0/graph", ""},
-		{"1.1 block picture is absent in 1.0", block("{picture: svg}"), "/blocks/0", ""},
+		{"a picture of another size", block("{picture: svg, size: huge}"), "/blocks/0/size", ""},
 		{"tree source of two kinds", block("{tree: {source: {ownership: {root: self, kinds: [apps.v1.replicasets]}, schema: spec}}}"), "/blocks/0/tree/source", ""},
 		{"search in objects", block("{tree: {source: {ownership: {root: self, kinds: [apps.v1.replicasets]}, search: spec.q}}}"), "/blocks/0/tree/source", "schema"},
 		{"unknown field in a sibling-form block", block("{text: hi, colour: red}"), "/blocks/0", "colour"},

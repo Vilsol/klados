@@ -176,6 +176,8 @@ func (s *bind) ResolveName(name string) (any, bool) {
 		return s.ev.plugins, s.ev.plugins != nil
 	case LetVariable:
 		return s.lets, s.lets != nil
+	case celenv.StringsVariable:
+		return s.ev.t.strings.of(s.ev.in.Host.Locale), true
 	case nData:
 		return s.ev.data, true
 	case nSources:

@@ -433,8 +433,14 @@ type Block struct {
 	// include: the fragment's parameters.
 	Params *CelArgs `json:"params,omitempty"`
 
+	// picture: a drawing that the plugin computes.
+	Picture *CelMap `json:"picture,omitempty"`
+
 	// conditions: polarity by type.
 	Polarity Polarity `json:"polarity,omitempty"`
+
+	// picture: what its regions do.
+	Regions Actions `json:"regions,omitempty"`
 
 	// related: the host's related panel.
 	Related *SelfOnly `json:"related,omitempty"`
@@ -450,6 +456,9 @@ type Block struct {
 
 	// conditions: all or problems.
 	Show *string `json:"show,omitempty"`
+
+	// picture: m, l or full.
+	Size *string `json:"size,omitempty"`
 
 	// code: another object, live.
 	Source *CodeSource `json:"source,omitempty"`

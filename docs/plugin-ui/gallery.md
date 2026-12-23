@@ -3251,6 +3251,115 @@ detailTab "Results"
 
 </details>
 
+## load-ui: load
+
+```yaml
+# Two drawings that no other block gives, of data functions: the pods of a node by
+# what they ask for, and where the time of a program goes.
+schema: ui/1.1
+slot: detailTab
+id: load
+label: Load
+gvr: core.v1.nodes
+data:
+  load: {fn: load}
+  profile: {fn: profile}
+blocks:
+  - picture: data.load
+    size: full
+    regions:
+      - {id: pod, label: "Open pod ${item.pod}", open: "ref('core.v1.pods', item.namespace, item.pod)"}
+      - {id: drained, label: Move away, disabledWhen: "true", disabledReason: The node is being drained, dialog: free}
+      - {id: free, label: What fits here, dialog: free, params: {cpu: item.cpu}}
+  - section:
+      title: Profile of the kubelet
+      blocks:
+        - picture: data.profile
+          regions:
+            - {id: search, label: "Copy the name", copy: item.label}
+dialogs:
+  free:
+    title: Free on ${metadata.name}
+    blocks:
+      - text: "Pods that ask for less than ${params.?cpu.orValue('0')} CPU fit on this node."
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/load-ui/load/hostile">hostile</a></summary>
+
+```text
+detailTab "Load"
+  picture "What is left of a hostile drawing": full
+  section "Profile of the kubelet"
+    picture: error: ui/node.yaml:21:20: the picture cannot be drawn: its svg has a DOCTYPE with declarations
+  note: Not drawn in a picture: <a>, <animate>, <foreignObject>, <image>, <script>, <style>, url().
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/load-ui/load/loading">loading</a></summary>
+
+```text
+detailTab "Load"
+  picture: loading
+  section "Profile of the kubelet"
+    picture: error: data source profile failed: profile timed out after 2s
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/load-ui/load/pods">pods</a></summary>
+
+```text
+detailTab "Load"
+  picture "The CPU that each pod of the node asks for, as an area. 2 of 8 cores are free.": full
+    region "web-7d4b9c-2xkqp"
+      button "Open pod web-7d4b9c-2xkqp": open
+    region "postgres-0"
+      button "Open pod postgres-0": open
+    region "node-exporter-4x8sd"
+      button "Open pod node-exporter-4x8sd": open
+    region "kube-proxy-lk2vz"
+      button "Open pod kube-proxy-lk2vz": open
+    region "fluent-bit-x7k2m"
+      button "Open pod fluent-bit-x7k2m": open
+    region "evicting-pod"
+      button "Move away": dialog, disabled The node is being drained
+    region "web-7d4b9c-9fjwl"
+      button "Open pod web-7d4b9c-9fjwl": open
+    region "Free, 2 cores"
+      button "What fits here": dialog
+  section "Profile of the kubelet"
+    picture "A flame graph of the kubelet. Three quarters of its time go to syncLoop.": l
+      region "grpc.Invoke"
+        button "Copy the name": copy
+      region "ensureImage"
+        button "Copy the name": copy
+      region "http.Get"
+        button "Copy the name": copy
+      region "SyncPod"
+        button "Copy the name": copy
+      region "probeManager"
+        button "Copy the name": copy
+      region "cgroups.Stat"
+        button "Copy the name": copy
+      region "readdir"
+        button "Copy the name": copy
+      region "syncPod"
+        button "Copy the name": copy
+      region "housekeeping"
+        button "Copy the name": copy
+      region "scanobject"
+        button "Copy the name": copy
+      region "syncLoop"
+        button "Copy the name": copy
+      region "gcBgMarkWorker"
+        button "Copy the name": copy
+      region "kubelet"
+        button "Copy the name": copy
+```
+
+</details>
+
 ## node-annotator: node-annotator-cluster-health
 
 ```yaml
@@ -4573,6 +4682,113 @@ detailTab "Schedule"
     rows: of velero.io.v1.backups
     button "Open": open
   when empty: It made no backup yet
+```
+
+</details>
+
+## words-ui: words
+
+```yaml
+# A tab whose words are messages (11.3): the user reads them in their language, or in
+# English.
+schema: ui/1.1
+slot: detailTab
+id: words
+label: $t:tab.title
+gvr: core.v1.pods
+blocks:
+  - callout:
+      tone: info
+      title: $t:callout.title
+      body: "${t('callout.body', {'pod': metadata.name, 'node': spec.nodeName})}"
+  - fields:
+      items:
+        - {label: "$t:phase", value: {badge: "t('phase.' + status.phase, null)", tone: toneOf(status.phase)}}
+        - {label: "$t:containers", value: "t('containers.of', [size(spec.containers), metadata.namespace])"}
+        - {label: "$t:limit", value: {quantity: spec.none, empty: "$t:none"}}
+  - table:
+      title: "${t('containers')} (${total})"
+      rows: spec.containers
+      columns:
+        - {label: "$t:name", value: row.name}
+        - {label: "$t:image", value: row.image}
+      rowActions: [{id: copy, label: "${t('copy', row.name)}", copy: row.image}]
+      empty: $t:none
+  - actions:
+      - id: restart
+        label: $t:restart
+        delete: {}
+        confirm: {title: "${t('restart.title', metadata.name)}", body: $t:restart.body, confirmLabel: $t:restart}
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/words-ui/words/arabic">arabic</a></summary>
+
+```text
+detailTab "كلمات"
+  callout "هذا البود بلغتك": info, يعمل web-7d9f8 على worker-a.
+  field "المرحلة": قيد التشغيل (ok)
+  field "الحاويات": 2 في shop
+  field "الحد": لا شيء
+  table "الحاويات (٢)": الاسم | الصورة
+    row: web | ghcr.io/example/web:1.4.2
+      button "نسخ صورة web": copy
+    row: sidecar | ghcr.io/example/proxy@sha256:4f2c9e1a
+      button "نسخ صورة sidecar": copy
+  button "إعادة التشغيل": delete, asks إعادة تشغيل web-7d9f8؟
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/words-ui/words/english">english</a></summary>
+
+```text
+detailTab "Words"
+  callout "This pod in your language": info, web-7d9f8 runs on worker-a.
+  field "Phase": Running (ok)
+  field "Containers": 2 in shop
+  field "Limit": None
+  table "Containers (2)": Name | Image
+    row: web | ghcr.io/example/web:1.4.2
+      button "Copy the image of web": copy
+    row: sidecar | ghcr.io/example/proxy@sha256:4f2c9e1a
+      button "Copy the image of sidecar": copy
+  button "Restart": delete, asks Restart web-7d9f8?
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/words-ui/words/latvian">latvian</a></summary>
+
+```text
+detailTab "Vārdi"
+  callout "Šis pods tavā valodā": info, web-7d9f8 darbojas uz worker-a.
+  field "Fāze": Darbojas (ok)
+  field "Konteineri": 2, nosaukumvieta shop
+  field "Ierobežojums": Nav
+  table "Konteineri (2)": Nosaukums | Attēls
+    row: web | ghcr.io/example/web:1.4.2
+      button "Kopēt web attēlu": copy
+    row: sidecar | ghcr.io/example/proxy@sha256:4f2c9e1a
+      button "Kopēt sidecar attēlu": copy
+  button "Pārstartēt": delete, asks Vai pārstartēt web-7d9f8?
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/words-ui/words/no-french">no-french</a></summary>
+
+```text
+detailTab "Words"
+  callout "This pod in your language": info, web-7d9f8 runs on worker-a.
+  field "Phase": Running (ok)
+  field "Containers": 2 in shop
+  field "Limit": None
+  table "Containers (2)": Name | Image
+    row: web | ghcr.io/example/web:1.4.2
+      button "Copy the image of web": copy
+    row: sidecar | ghcr.io/example/proxy@sha256:4f2c9e1a
+      button "Copy the image of sidecar": copy
+  button "Restart": delete, asks Restart web-7d9f8?
 ```
 
 </details>

@@ -1,0 +1,55 @@
+[
+  {"role":"note","name":"Šis pods tavā valodā","children":[
+    {"role":"img","name":"Information"},
+    "Šis pods tavā valodā",
+    "web-7d9f8 darbojas uz worker-a."
+  ]},
+  {"role":"field","name":"Fāze","children":[
+    "Darbojas",
+    {"role":"button","name":"Copy Darbojas"}
+  ]},
+  {"role":"field","name":"Konteineri","children":[
+    "2, nosaukumvieta shop",
+    {"role":"button","name":"Copy 2, nosaukumvieta shop"}
+  ]},
+  {"role":"field","name":"Ierobežojums","children":[
+    "Nav"
+  ]},
+  "Konteineri (2)",
+  {"role":"grid","name":"Konteineri (2)","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Nosaukums"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Attēls"}
+      ]},
+      {"role":"columnheader","children":[
+        "Actions"
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "web"
+      ]},
+      {"role":"gridcell","children":[
+        "ghcr.io/example/web:1.4.2"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"button","name":"Kopēt web attēlu"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "sidecar"
+      ]},
+      {"role":"gridcell","children":[
+        "ghcr.io/example/proxy@sha256:4f2c9e1a"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"button","name":"Kopēt sidecar attēlu"}
+      ]}
+    ]}
+  ]},
+  {"role":"button","name":"Pārstartēt"}
+]

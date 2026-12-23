@@ -1,0 +1,26 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "load",
+  "label": "Load",
+  "blocks": [
+    {
+      "t": "picture",
+      "k": "0",
+      "state": "pending"
+    },
+    {
+      "t": "section",
+      "k": "1",
+      "title": "Profile of the kubelet",
+      "blocks": [
+        {
+          "t": "picture",
+          "k": "1.0",
+          "state": "error",
+          "error": "data source profile failed: profile timed out after 2s"
+        }
+      ]
+    }
+  ]
+}

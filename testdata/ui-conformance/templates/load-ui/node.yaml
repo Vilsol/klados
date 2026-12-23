@@ -1,0 +1,28 @@
+# Two drawings that no other block gives, of data functions: the pods of a node by
+# what they ask for, and where the time of a program goes.
+schema: ui/1.1
+slot: detailTab
+id: load
+label: Load
+gvr: core.v1.nodes
+data:
+  load: {fn: load}
+  profile: {fn: profile}
+blocks:
+  - picture: data.load
+    size: full
+    regions:
+      - {id: pod, label: "Open pod ${item.pod}", open: "ref('core.v1.pods', item.namespace, item.pod)"}
+      - {id: drained, label: Move away, disabledWhen: "true", disabledReason: The node is being drained, dialog: free}
+      - {id: free, label: What fits here, dialog: free, params: {cpu: item.cpu}}
+  - section:
+      title: Profile of the kubelet
+      blocks:
+        - picture: data.profile
+          regions:
+            - {id: search, label: "Copy the name", copy: item.label}
+dialogs:
+  free:
+    title: Free on ${metadata.name}
+    blocks:
+      - text: "Pods that ask for less than ${params.?cpu.orValue('0')} CPU fit on this node."

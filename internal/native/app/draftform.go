@@ -83,7 +83,7 @@ func (a *App) openMaker(f *draft, of createForm) *maker {
 	m.ctx, m.end = context.WithCancel(a.ctx)
 	id := string(f.id)
 	m.req = realtime.PanelRequest{
-		Plugin: of.Plugin, Slot: "createForm", TemplateID: of.ID, Context: id, Host: realtime.PanelHost{Namespaces: a.sh.Snapshot().Selected, Locale: "en"},
+		Plugin: of.Plugin, Slot: "createForm", TemplateID: of.ID, Context: id, Host: realtime.PanelHost{Namespaces: a.sh.Snapshot().Selected, Locale: a.locale},
 		Target: &realtime.PanelTarget{GVR: f.m.Kind().GVR}, Caps: realtime.RendererCaps{Model: "model/1.0", Missing: tmpl.Missing()},
 	}
 	host := func(change func(*realtime.PanelHost)) {

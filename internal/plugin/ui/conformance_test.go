@@ -35,19 +35,11 @@ func TestConformanceTemplatesLoadClean(t *testing.T) {
 	for _, e := range entries {
 		name := e.Name()
 		t.Run(name, func(t *testing.T) {
-			m, ok := conformanceManifests[name]
-			if !ok {
+			if _, ok := conformanceManifests[name]; !ok {
 				t.Fatalf("no manifest for conformance plugin %s", name)
 			}
-			files := map[string]string{}
 			ys, _ := filepath.Glob(filepath.Join(base, name, "*.yaml"))
-			for _, y := range ys {
-				b, err := os.ReadFile(y)
-				testza.AssertNoError(t, err)
-				files["ui/"+filepath.Base(y)] = string(b)
-			}
-			set := loadPlugin(t, plugin(t, files), manifest(t, m))
-			testza.AssertEqual(t, "", problemLines(set.Problems))
+			set := conformanceSet(t, name)
 			testza.AssertEqual(t, len(ys), len(set.Templates))
 			total += len(set.Templates)
 			for _, tm := range set.Templates {
@@ -56,7 +48,7 @@ func TestConformanceTemplatesLoadClean(t *testing.T) {
 			}
 		})
 	}
-	testza.AssertEqual(t, 38, total)
+	testza.AssertEqual(t, 40, total)
 }
 
 // The complete plugin of section 13 loads clean, with its manifest.
@@ -93,7 +85,7 @@ const specSnippetManifest = `{"schemaVersion": 1, "name": "spec-examples", "vers
 		{"group": "velero.io", "version": "v1", "resource": "backups", "verbs": ["create"]},
 		{"group": "argoproj.io", "version": "v1alpha1", "resource": "rollouts", "verbs": ["get", "list", "watch", "patch"]},
 		{"group": "kustomize.toolkit.fluxcd.io", "version": "v1", "resource": "kustomizations", "verbs": ["get", "list", "watch", "patch"]}]},
-	"extensions": {"ui": ["ui/"]}}`
+	"extensions": {"ui": ["ui/"], "enrichers": {"wasm": "plugin.wasm", "gvrs": []}, "data": [{"name": "heat"}]}}`
 
 // How each of the spec's smaller YAML examples becomes a template: the kind
 // of fragment it is, the slot and kind it is shown in, and the template
@@ -122,6 +114,7 @@ var specSnippets = map[string]specSnippet{
 	"4.6.3#1":  {"blocks", "detailTab", "argoproj.io.v1alpha1.rollouts", "", ""},
 	"4.6.6#1":  {"blocks", "detailTab", "argoproj.io.v1alpha1.rollouts", "", ""},
 	"4.7.3#1":  {"blocks", "detailTab", "core.v1.nodes", "", ""},
+	"4.4.9#1":  {"templateBody", "detailTab", "core.v1.nodes", "", ""},
 	"4.7.5#1":  {"blocks", "detailTab", "argoproj.io.v1alpha1.rollouts", "", ""},
 	"4.8.3#1":  {"templateBody", "", "", "", ""},
 	"4.19#1":   {"templateBody", "", "", "", ""},
@@ -166,7 +159,7 @@ func indent(s, by string) string {
 }
 
 func snippetTemplate(kind, slot, gvr, extra, body string) string {
-	head := "schema: ui/1.0\nslot: " + slot + "\nid: example\n"
+	head := "schema: ui/1.1\nslot: " + slot + "\nid: example\n"
 	if gvr != "" {
 		head += "gvr: " + gvr + "\n"
 	}
@@ -206,7 +199,7 @@ func TestNewerVocabularyWithFallbacks(t *testing.T) {
 	src := "schema: ui/1.4\nslot: detailTab\nid: tab\ngvr: apps.v1.deployments\nblocks:\n" +
 		"  - sankey: {nodes: \"[]\", node: {id: item.id, label: x}}\n" +
 		"    fallback: {text: \"Topology of ${metadata.name}\"}\n" +
-		"  - section:\n      title: More\n      blocks:\n        - picture: {fn: map}\n          fallback: {callout: {title: Map, body: Not drawn here}}\n"
+		"  - section:\n      title: More\n      blocks:\n        - map: {fn: map}\n          fallback: {callout: {title: Map, body: Not drawn here}}\n"
 	set := loadPlugin(t, plugin(t, map[string]string{"ui/tab.yaml": src}), manifest(t, conformanceManifests["hello-plugin"]))
 	testza.AssertEqual(t, "", problemLines(set.Problems))
 	testza.AssertEqual(t, 1, len(set.Templates))

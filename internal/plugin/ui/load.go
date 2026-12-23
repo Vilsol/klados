@@ -141,6 +141,7 @@ type Template struct {
 	Raw         map[string]any
 	FragmentRaw map[string]map[string]any
 	overview    bool // it has an overview block
+	strings     messages
 
 	planOnce sync.Once
 	plan     *plan
@@ -184,7 +185,8 @@ type pluginLoad struct {
 	ownKey   string
 	total    int64
 	// nfiles counts the files read, for MaxTemplateFiles.
-	nfiles int
+	nfiles  int
+	strings messages
 }
 
 // tfile is a template file after passes 1 and 2.
@@ -266,6 +268,7 @@ func load(in Input) (*Set, loadStats) {
 		p.root = root.FS()
 	}
 	p.discover()
+	p.loadStrings()
 	for _, rel := range p.order {
 		p.passes12(p.files[rel])
 	}
@@ -842,10 +845,10 @@ func (p *pluginLoad) plugin() {
 // walkTemplate runs passes 3 to 5 on one template and returns it when it
 // has no error.
 func (p *pluginLoad) walkTemplate(f *tfile) *Template {
-	t := &Template{File: f.rel, Slot: f.slot, ID: f.id, GVR: f.gvr, Version: f.version, OwnKey: p.ownKey,
+	t := &Template{File: f.rel, Slot: f.slot, ID: f.id, GVR: f.gvr, Version: f.version, OwnKey: p.ownKey, strings: p.strings,
 		Exprs: map[string]*Expr{}, Texts: map[string]*Text{}, Queries: map[string]*PromQL{}, Words: map[string]string{}}
 	st := &tstate{p: p, s: p.s, slot: f.slot, gvr: f.gvr, id: f.id, tmpl: t, seen: map[string]bool{}, schemaBad: map[string]bool{},
-		data: map[string]*node{}, views: map[string]string{}, tallies: map[string][]string{}, dialogs: map[string]bool{}}
+		data: map[string]*node{}, views: map[string]string{}, tallies: map[string][]string{}, dialogs: map[string]bool{}, later: map[string]*later{}}
 	for k := range f.schemaBad {
 		st.schemaBad[f.rel+"\x00"+k] = true
 	}
@@ -887,7 +890,7 @@ func (p *pluginLoad) walkTemplate(f *tfile) *Template {
 		if root.has("when") {
 			w.keyProblem(root, "when", nil, 4, SeverityError, "a listColumn has no when: a list has the same columns for every object", "give its value a when, which leaves the cell empty")
 		}
-		if l, _ := root.get("label").str(); strings.Contains(l, "${") {
+		if l, _ := root.get("label").str(); strings.Contains(l, "${") || strings.HasPrefix(l, "$t:") {
 			w.keyProblem(root, "label", nil, 4, SeverityError, "the label of a listColumn is plain text", "write a word; values go into the cells")
 		}
 		if f.gvr == "*" {
@@ -903,6 +906,10 @@ func (p *pluginLoad) walkTemplate(f *tfile) *Template {
 		sc = sc.withLets(keysOf(l))
 	}
 	w.visit(root, p.s.doc, "", nil, sc, "", "")
+	for _, file := range sortedKeys(st.later) {
+		st.problems = append(st.problems, st.later[file].problem(file))
+		st.errors++
+	}
 	f.errors += st.errors
 	for _, pr := range st.problems {
 		if pr.Severity == SeverityWarning {

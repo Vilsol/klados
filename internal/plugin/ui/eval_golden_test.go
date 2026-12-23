@@ -439,11 +439,13 @@ func runModelCases(t *testing.T, dir string, tmpl *Template, plugin, version str
 func conformanceSet(t testing.TB, name string) *Set {
 	t.Helper()
 	files := map[string]string{}
-	ys, _ := filepath.Glob(conformanceDir(t, "templates", name, "*.yaml"))
-	for _, y := range ys {
-		b, err := os.ReadFile(y)
-		testza.AssertNoError(t, err)
-		files["ui/"+filepath.Base(y)] = string(b)
+	for pattern, dir := range map[string]string{"*.yaml": "ui/", "strings/*.json": "strings/"} {
+		found, _ := filepath.Glob(conformanceDir(t, "templates", name, pattern))
+		for _, f := range found {
+			b, err := os.ReadFile(f)
+			testza.AssertNoError(t, err)
+			files[dir+filepath.Base(f)] = string(b)
+		}
 	}
 	set := loadPlugin(t, plugin(t, files), manifest(t, conformanceManifests[name]))
 	testza.AssertEqual(t, "", problemLines(set.Problems))

@@ -795,7 +795,7 @@ None of these is known to be true. Each is checked early in the stages.
 | Screen reader tests | None, anywhere, as far as the spike research found | [spike] |
 | Today's app | 111 `aria-*` attributes and 69 `role` attributes; the list is a `role=grid`; xterm's screen reader mode is off by default | [count], [spike] |
 | IME | go-gui: text-input-v3 on Wayland, IBus on X11; the editor and terminal spikes wired preedit and commit; never exercised; no surrounding text on Wayland | [spike] |
-| Internationalisation | The app is English only; plugin strings get `t()` tables later (plugin UI T49) | [count] |
+| Internationalisation | The app is English only; plugins have string tables (plugin UI T49), asked for by `LANG` | [count] |
 | Bidi | go-text's bidi is incomplete (issue #316); the editor has no RTL | [spike] |
 | Fonts | go-glyph as released scans font directories, without fontconfig; with no fonts there it draws no text and logs nothing. klados brings its own (6.5) | [spike], N8.5 |
 

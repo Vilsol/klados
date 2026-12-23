@@ -1,0 +1,55 @@
+[
+  {"role":"note","name":"This pod in your language","children":[
+    {"role":"img","name":"Information"},
+    "This pod in your language",
+    "web-7d9f8 runs on worker-a."
+  ]},
+  {"role":"field","name":"Phase","children":[
+    "Running",
+    {"role":"button","name":"Copy Running"}
+  ]},
+  {"role":"field","name":"Containers","children":[
+    "2 in shop",
+    {"role":"button","name":"Copy 2 in shop"}
+  ]},
+  {"role":"field","name":"Limit","children":[
+    "None"
+  ]},
+  "Containers (2)",
+  {"role":"grid","name":"Containers (2)","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Name"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Image"}
+      ]},
+      {"role":"columnheader","children":[
+        "Actions"
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "web"
+      ]},
+      {"role":"gridcell","children":[
+        "ghcr.io/example/web:1.4.2"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"button","name":"Copy the image of web"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "sidecar"
+      ]},
+      {"role":"gridcell","children":[
+        "ghcr.io/example/proxy@sha256:4f2c9e1a"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"button","name":"Copy the image of sidecar"}
+      ]}
+    ]}
+  ]},
+  {"role":"button","name":"Restart"}
+]

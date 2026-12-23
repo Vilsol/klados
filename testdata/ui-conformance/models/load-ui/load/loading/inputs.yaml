@@ -1,0 +1,4 @@
+object: node-worker-a.json
+data:
+  load: {state: pending}
+  profile: {state: error, error: profile timed out after 2s}

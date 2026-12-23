@@ -72,6 +72,7 @@ func TestCases_AreThoseOfTheSuite(t *testing.T) {
 				}
 			}
 			add("templates/"+name+"/*.yaml", func(f string) string { return "ui/" + filepath.Base(f) })
+			add("templates/"+name+"/strings/*.json", func(f string) string { return "strings/" + filepath.Base(f) })
 			add("fixtures/*.*", func(f string) string { return "fixtures/" + filepath.Base(f) })
 			add("fixtures/*/*.*", func(f string) string { return "fixtures/" + filepath.Base(filepath.Dir(f)) + "/" + filepath.Base(f) })
 			slots := map[string]string{}

@@ -8,6 +8,7 @@ package app
 
 import (
 	"context"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -61,6 +62,8 @@ func Title(writes bool) string {
 type App struct {
 	svc   *boot.Services
 	title string
+	// locale is what the templates of plugins are asked for.
+	locale string
 
 	ctx context.Context // of the window
 	end context.CancelFunc
@@ -157,6 +160,7 @@ type App struct {
 // ctx ended, with nothing of the client using svc any more.
 func Run(ctx context.Context, svc *boot.Services, title string) {
 	a := New(svc, title)
+	a.locale = boot.Locale(os.Getenv)
 	w := gui.NewWindow(a.WindowCfg())
 	defer context.AfterFunc(ctx, w.Close)()
 	a.logStart(ctx)
@@ -166,7 +170,7 @@ func Run(ctx context.Context, svc *boot.Services, title string) {
 
 // New is the client over running services. Close ends it.
 func New(svc *boot.Services, title string) *App {
-	return &App{svc: svc, title: title, home: true, chosen: map[string]string{}, tabsOf: detail.Tabs, panels: panelview.NewSession(), now: time.Now}
+	return &App{svc: svc, title: title, locale: "en", home: true, chosen: map[string]string{}, tabsOf: detail.Tabs, panels: panelview.NewSession(), now: time.Now}
 }
 
 // WindowCfg is the main window.

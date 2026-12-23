@@ -167,10 +167,11 @@ func helpers() []helper {
 		{"toJson", []overload{{"klados_toJson_dyn", []*cel.Type{dyn}, str, unary(toJSON), cost{base: 1, per: 0.1, result: true}}}},
 		{"toYaml", []overload{{"klados_toYaml_dyn", []*cel.Type{dyn}, str, unary(toYAML), cost{base: 1, per: 0.25, result: true}}}},
 		{"dig", []overload{{"klados_dig_dyn_string", []*cel.Type{dyn, str}, optDyn, binary(dig), linear(1, 0.2, 1)}}},
-		// The functions the list macros expand to.
+		// The functions that macros expand to.
 		{countByFn, []overload{{"klados_countBy_list", []*cel.Type{cel.ListType(dyn)}, cel.MapType(str, cel.IntType), unary(countBy), linear(1, 0.1, 0)}}},
 		{groupByFn, []overload{{"klados_groupBy_list", []*cel.Type{cel.ListType(dyn)}, cel.MapType(str, cel.ListType(dyn)), unary(groupBy), linear(1, 0.2, 0)}}},
 		{sumByFn, []overload{{"klados_sumBy_list", []*cel.Type{cel.ListType(dyn)}, cel.DoubleType, unary(sumBy), linear(1, 0.1, 0)}}},
+		{messageFn, []overload{{"klados_message", []*cel.Type{dyn, str, dyn}, str, func(a ...ref.Val) ref.Val { return message(a[0], a[1], a[2]) }, fixed(2)}}},
 	}
 }
 
@@ -191,7 +192,7 @@ func (helperLib) CompileOptions() []cel.EnvOption {
 		}
 		opts = append(opts, cel.Function(h.name, ols...))
 	}
-	opts = append(opts, cel.Macros(listMacros()...), cel.CostEstimatorOptions(estimates...))
+	opts = append(opts, cel.Macros(append(listMacros(), messageMacros()...)...), cel.CostEstimatorOptions(estimates...))
 	return opts
 }
 

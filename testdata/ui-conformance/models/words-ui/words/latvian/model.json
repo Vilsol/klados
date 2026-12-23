@@ -1,0 +1,154 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "words",
+  "label": "Vārdi",
+  "blocks": [
+    {
+      "t": "callout",
+      "k": "0",
+      "title": "Šis pods tavā valodā",
+      "body": "web-7d9f8 darbojas uz worker-a.",
+      "tone": "info"
+    },
+    {
+      "t": "fields",
+      "k": "1",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "Fāze",
+          "value": {
+            "t": "badge",
+            "text": "Darbojas",
+            "tone": "ok",
+            "copy": "Darbojas"
+          }
+        },
+        {
+          "label": "Konteineri",
+          "value": {
+            "t": "text",
+            "text": "2, nosaukumvieta shop",
+            "copy": "2, nosaukumvieta shop"
+          }
+        },
+        {
+          "label": "Ierobežojums",
+          "value": {
+            "t": "quantity",
+            "state": "empty",
+            "empty": "Nav"
+          }
+        }
+      ]
+    },
+    {
+      "t": "table",
+      "k": "2",
+      "source": "rows",
+      "title": "Konteineri (2)",
+      "total": 2,
+      "columns": [
+        {
+          "id": "t-name",
+          "label": "Nosaukums",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "t-image",
+          "label": "Attēls",
+          "align": "start",
+          "width": "auto"
+        }
+      ],
+      "rows": [
+        {
+          "k": "0",
+          "cells": [
+            {
+              "t": "text",
+              "text": "web",
+              "sort": "web"
+            },
+            {
+              "t": "text",
+              "text": "ghcr.io/example/web:1.4.2",
+              "sort": "ghcr.io/example/web:1.4.2"
+            }
+          ],
+          "actions": [
+            {
+              "t": "action",
+              "k": "2[0]:copy",
+              "id": "copy",
+              "label": "Kopēt web attēlu",
+              "kind": "copy",
+              "intent": "default",
+              "mutates": false,
+              "text": "ghcr.io/example/web:1.4.2"
+            }
+          ]
+        },
+        {
+          "k": "1",
+          "cells": [
+            {
+              "t": "text",
+              "text": "sidecar",
+              "sort": "sidecar"
+            },
+            {
+              "t": "text",
+              "text": "ghcr.io/example/proxy@sha256:4f2c9e1a",
+              "sort": "ghcr.io/example/proxy@sha256:4f2c9e1a"
+            }
+          ],
+          "actions": [
+            {
+              "t": "action",
+              "k": "2[1]:copy",
+              "id": "copy",
+              "label": "Kopēt sidecar attēlu",
+              "kind": "copy",
+              "intent": "default",
+              "mutates": false,
+              "text": "ghcr.io/example/proxy@sha256:4f2c9e1a"
+            }
+          ]
+        }
+      ],
+      "search": false,
+      "select": "none",
+      "empty": "Nav"
+    },
+    {
+      "t": "actions",
+      "k": "3",
+      "align": "start",
+      "actions": [
+        {
+          "t": "action",
+          "k": "3:restart",
+          "id": "restart",
+          "label": "Pārstartēt",
+          "kind": "delete",
+          "intent": "danger",
+          "mutates": true,
+          "confirm": {
+            "title": "Vai pārstartēt web-7d9f8?",
+            "body": "Tā kontrolieris palaidīs citu.",
+            "confirmLabel": "Pārstartēt"
+          },
+          "target": {
+            "gvr": "core.v1.pods",
+            "kind": "Pod",
+            "namespace": "shop",
+            "name": "web-7d9f8"
+          }
+        }
+      ]
+    }
+  ]
+}
