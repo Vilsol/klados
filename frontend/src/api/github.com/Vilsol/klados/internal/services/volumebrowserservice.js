@@ -27,8 +27,8 @@ export function ScanOrphans(contextName) {
     return volumebrowser.scanOrphans({ context: contextName }).then((r) => fromJsonBytes(r.resultJson) ?? []);
 }
 
-export function CleanupOrphans(contextName) {
-    return volumebrowser.cleanupOrphans({ context: contextName }).then(() => undefined);
+export function CleanupOrphans(contextName, asked = []) {
+    return volumebrowser.cleanupOrphans({ context: contextName, asked }).then(() => undefined);
 }
 
 export function TriggerOrphanScan(contextName) {

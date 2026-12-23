@@ -101,6 +101,16 @@ func (c *ClusterService) Connect(contextName string) error {
 }
 
 func (c *ClusterService) Disconnect(contextName string) error {
+	// Its volume browser pods go first: they cannot be deleted without the
+	// connection.
+	if vbm := c.appService.VolumeBrowserManager(); vbm != nil {
+		ctx, cancel := context.WithTimeout(c.ctx, volumeBrowserShutdownTimeout)
+		defer cancel()
+		if err := vbm.StopForContext(ctx, contextName); err != nil {
+			slox.Warn(c.ctx, "volumebrowser: cleanup on disconnect failed", "context", contextName, "error", err)
+		}
+	}
+
 	if err := c.manager().Disconnect(contextName); err != nil {
 		return err
 	}
@@ -108,12 +118,6 @@ func (c *ClusterService) Disconnect(contextName string) error {
 	c.session.Update(func(s *session.Session) {
 		s.ConnectedClusters = removeString(s.ConnectedClusters, contextName)
 	})
-
-	if vbm := c.appService.VolumeBrowserManager(); vbm != nil {
-		if err := vbm.StopForContext(c.ctx, contextName); err != nil {
-			slox.Warn(c.ctx, "volumebrowser: cleanup on disconnect failed", "context", contextName, "error", err)
-		}
-	}
 
 	if ps := c.appService.PluginService(); ps != nil {
 		ps.EmitClusterEvent("cluster:disconnected", c.eventPayload(contextName, nil))

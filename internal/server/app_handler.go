@@ -23,7 +23,8 @@ type Capabilities struct {
 	ReadOnly bool
 	// NoPlugins loads none (services.PluginService.Disable).
 	NoPlugins bool
-	// NoOrphanScan leaves the volume browser pods of other sessions alone.
+	// NoOrphanScan: a new connection does not set off the search for volume
+	// browser pods that other klados left. The native client asks for it itself.
 	NoOrphanScan bool
 }
 

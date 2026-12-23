@@ -83,8 +83,8 @@ func (h *VolumeBrowserHandler) ScanOrphans(ctx context.Context, req *kladosv1.Co
 	return jsonResponse(result)
 }
 
-func (h *VolumeBrowserHandler) CleanupOrphans(ctx context.Context, req *kladosv1.ContextRequest) (*kladosv1.EmptyResponse, error) {
-	return emptyResponse(h.svc.For(ctx).CleanupOrphans(req.GetContext()))
+func (h *VolumeBrowserHandler) CleanupOrphans(ctx context.Context, req *kladosv1.VolumeBrowserCleanupRequest) (*kladosv1.EmptyResponse, error) {
+	return emptyResponse(h.svc.For(ctx).CleanupOrphans(req.GetContext(), req.GetAsked()))
 }
 
 func (h *VolumeBrowserHandler) TriggerOrphanScan(ctx context.Context, req *kladosv1.ContextRequest) (*kladosv1.JsonResponse, error) {

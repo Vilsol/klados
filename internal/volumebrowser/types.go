@@ -49,6 +49,8 @@ type OrphanPod struct {
 	PVCName     string
 	CreatedAt   time.Time
 	SessionUUID string
+	// Unsure: it may as well be in use by another klados.
+	Unsure bool
 }
 
 // Sentinel errors.
@@ -70,5 +72,8 @@ const (
 	LabelHost      = "klados.io/host"
 	LabelUser      = "klados.io/user"
 	ManagedByValue = "klados"
-	PurposeValue   = "pvc-browser"
+	PurposeValue   = "volume-browser"
+	// olderPurpose is what a klados before sessions gave its pods. It takes every
+	// such pod of another session for a leftover, so new ones have another value.
+	olderPurpose = "pvc-browser"
 )

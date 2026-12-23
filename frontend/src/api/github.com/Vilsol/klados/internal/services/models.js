@@ -435,6 +435,14 @@ export class OrphanPodDTO {
             this["sessionUuid"] = "";
         }
 
+        if (!("unsure" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["unsure"] = false;
+        }
+
         Object.assign(this, $$source);
     }
 

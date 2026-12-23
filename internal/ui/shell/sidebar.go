@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Vilsol/klados/internal/ui/events"
 	"github.com/Vilsol/klados/internal/ui/state"
 )
 
@@ -22,6 +23,9 @@ type SideRow struct {
 }
 
 const customKey = "group:Custom Resources"
+
+// eventStream is the page of the events, which is in no group.
+var eventStream = state.SidebarKind{GVR: events.GVR, Label: "Event Stream", Available: true}
 
 // Sidebar is what is open in the sidebar, for this run, what it is filtered
 // for, and where its cursor is.
@@ -89,8 +93,9 @@ func (b *Sidebar) Rows(snap *state.Snapshot) []SideRow {
 	for _, g := range snap.Groups {
 		out = append(out, add(SideRow{Key: "group:" + g.Name, Label: g.Name, Title: true}, func() []SideRow { return kinds(g.Kinds, 1) })...)
 	}
+	stream := kinds([]state.SidebarKind{eventStream}, 0)
 	if len(snap.Custom) == 0 {
-		return out
+		return append(out, stream...)
 	}
 	var nodes func([]state.Node, int) []SideRow
 	nodes = func(list []state.Node, depth int) (rows []SideRow) {
@@ -101,7 +106,8 @@ func (b *Sidebar) Rows(snap *state.Snapshot) []SideRow {
 		}
 		return rows
 	}
-	return append(out, add(SideRow{Key: customKey, Label: "Custom Resources", Title: true}, func() []SideRow { return nodes(snap.Custom, 1) })...)
+	out = append(out, add(SideRow{Key: customKey, Label: "Custom Resources", Title: true}, func() []SideRow { return nodes(snap.Custom, 1) })...)
+	return append(out, stream...)
 }
 
 // groupOf is the API group of a GVR, "" for the core one.
@@ -115,6 +121,10 @@ func groupOf(gvr string) string {
 
 // Reveal opens what a kind lies in, and puts the cursor on it.
 func (b *Sidebar) Reveal(snap *state.Snapshot, gvr string) {
+	if gvr == eventStream.GVR {
+		b.Cursor = "kind:" + gvr
+		return
+	}
 	has := func(kinds []state.SidebarKind) bool {
 		return slices.ContainsFunc(kinds, func(k state.SidebarKind) bool { return k.GVR == gvr })
 	}

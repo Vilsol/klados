@@ -10,6 +10,7 @@ import (
 	"github.com/Vilsol/klados/internal/resource"
 	"github.com/Vilsol/klados/internal/ui/backend"
 	"github.com/Vilsol/klados/internal/ui/detail"
+	"github.com/Vilsol/klados/internal/ui/events"
 	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/state"
 )
@@ -20,6 +21,8 @@ type List struct {
 	// Table has the rows; nil for the first moment, until its columns are
 	// known.
 	Table *list.Table
+	// Events is what else the page of the events has, nil for other kinds.
+	Events *events.Stream
 
 	src    source
 	cancel context.CancelFunc
@@ -50,7 +53,11 @@ func (s *Shell) openList(gvr string, snap *state.Snapshot) *List {
 	ctx, cancel := context.WithCancel(snap.Scope)
 	l := &List{GVR: gvr, cancel: cancel}
 	l.src.down = &s.down
-	l.src.List = s.b.OpenList(ctx, snap.Active, gvr, backend.Query{Namespaces: snap.Selected}, func() {
+	open := func(ctx context.Context, q backend.Query, changed func()) backend.List {
+		return s.b.OpenList(ctx, snap.Active, gvr, q, changed)
+	}
+	options := list.Options{Gutter: s.opt.Gutter}
+	changed := func() {
 		d := l.src.Descriptor()
 		if d == nil || d == l.desc {
 			s.opt.News(l)
@@ -62,16 +69,25 @@ func (s *Shell) openList(gvr string, snap *state.Snapshot) *List {
 		if l.Table != nil {
 			l.Table.SetLayout(columns)
 		} else {
-			l.Table = list.New(list.Options{Layout: columns, RowHeight: s.rowHeight(prefs.CompactRows), Gutter: s.opt.Gutter, Query: l.ask, Save: func(p *config.GVRColumnPrefs) {
-				s.b.SaveColumns(snap.Active, gvr, p)
-			}})
+			options.Layout, options.RowHeight, options.Query = columns, s.rowHeight(prefs.CompactRows), l.ask
+			options.Save = func(p *config.GVRColumnPrefs) { s.b.SaveColumns(snap.Active, gvr, p) }
+			l.Table = list.New(options)
 			l.ask(columns.Sort, realtime.Filter{})
 			if l.filter != "" {
 				l.Table.SetFilter(l.filter)
 			}
 		}
 		s.opt.Changed()
-	})
+	}
+	q := backend.Query{Namespaces: snap.Selected}
+	if gvr == events.GVR {
+		options.Gutter, options.Picking, options.Follows, options.Column = 0, list.PickNone, true, events.Column
+		q.Sort = events.Newest
+		l.Events = events.Open(ctx, q, events.Options{Open: open, Post: s.post, Changed: changed})
+		l.src.List = l.Events
+	} else {
+		l.src.List = open(ctx, q, changed)
+	}
 	return l
 }
 
@@ -119,6 +135,25 @@ func (l *List) setNamespaces(selected []string) {
 	}
 }
 
+// FilterEvents changes what the page of the events shows. The rows of the old
+// filter stay until there is an answer to the new one.
+func (l *List) FilterEvents(f events.Filter) {
+	l.Events.SetFilter(f)
+	if l.Table != nil {
+		l.Table.SetSource(l.src)
+	}
+}
+
+// ShowEvents says whether the list on screen can be seen: the page of the events
+// holds a View only then.
+func (s *Shell) ShowEvents(shown bool) {
+	for i, l := range s.lists {
+		if l.Events != nil && l.Events.Show(shown && i == 0) && l.Table != nil {
+			l.Table.Resume(l.src)
+		}
+	}
+}
+
 // DetailsToLoad: the rows lack what is only read when asked for.
 func (l *List) DetailsToLoad() bool {
 	d := l.src.Status().Details
@@ -144,9 +179,12 @@ type Object struct {
 	// Record is the last there was. The Descriptor is nil for the first moment.
 	Seen   detail.Followed
 	Detail backend.Detail
+	// About is the object that an event is about, once the event is known.
+	About detail.Followed
 
 	cancel context.CancelFunc
 	owners []detail.OwnerRef
+	about  bool // it is followed
 }
 
 // Owner is an object that owns another. Its ID is zero if the cluster does not
@@ -169,6 +207,30 @@ func (s *Shell) openObject(id ObjectID) *Object {
 		s.opt.Changed()
 	})
 	return o
+}
+
+// followAbout follows what an event is about.
+func (s *Shell) followAbout(o *Object) {
+	if o.about {
+		return
+	}
+	if ref := detail.EventOf(o.Ref.Context, o.Seen.Record, s.served).About.Ref; ref.GVR != "" {
+		o.about = true
+		s.b.WatchObject(o.Ctx, ref, func(now backend.Object) {
+			o.About.See(now)
+			s.opt.Changed()
+		})
+	}
+}
+
+// Overview is the model of the first tab of an object that is there. Ask again
+// when o.About changed.
+func (s *Shell) Overview(o *Object) []byte {
+	if o.ID.GVR == events.GVR {
+		s.followAbout(o)
+		return detail.EventModel(o.Ref, o.Seen.Record, o.About, s.served)
+	}
+	return detail.OverviewModel(o.Ref, o.Detail, s.served)
 }
 
 // PhaseOf says how it stands with an object, and what to tell the user of

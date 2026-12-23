@@ -319,11 +319,21 @@ func (a *App) rowMenu(row realtime.ObjectKey) []gui.MenuItemCfg {
 		}
 		items = append(items, gui.MenuSeparator(),
 			gui.MenuItemText("names", "Copy name"), gui.MenuItemText("copy-yaml", "Copy YAML"))
+		if l.GVR == podsGVR {
+			items = append(items, gui.MenuSeparator(), gui.MenuItemText("logs", "Logs in the bottom panel"), gui.MenuItemText("terminal", "Terminal in the bottom panel"))
+		}
 	}
 	why := a.sh.ReadOnly()
 	items = append(items, gui.MenuSeparator())
 	if why != "" {
 		items = append(items, gui.MenuSubtitle("Not possible: "+why))
+	}
+	if l.GVR == shell.Claims && many <= 1 {
+		if why != "" {
+			items = append(items, gui.MenuSubtitle("Browse Volume"))
+		} else {
+			items = append(items, gui.MenuItemText(shell.Browse, "Browse Volume"))
+		}
 	}
 	for _, op := range shell.Ops(l.GVR) {
 		if op.Do == services.BulkDelete && why == "" {
@@ -344,7 +354,14 @@ func (a *App) onRowMenu(w *gui.Window, what string, row realtime.ObjectKey) {
 		return
 	}
 	id := shell.ObjectID{GVR: l.GVR, Namespace: row.Namespace, Name: row.Name}
+	ref := realtime.ObjectRef{Context: string(a.sh.Place().Context), GVR: l.GVR, Namespace: row.Namespace, Name: row.Name}
 	switch what {
+	case "logs":
+		a.goBelow(w, a.logsBelow(w, ref))
+	case "terminal":
+		a.goBelow(w, a.shellsBelow(ref))
+	case shell.Browse:
+		a.browse(w, ref)
 	case "open":
 		a.sh.OpenObject(id)
 		a.sh.SetFull(true)

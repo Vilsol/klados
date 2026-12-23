@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/Vilsol/klados/internal/native/widgets/podlogs"
 	"github.com/Vilsol/klados/internal/native/widgets/podshell"
 	"github.com/Vilsol/klados/internal/native/widgets/yamlview"
+	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/ui/detail"
 	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/shell"
@@ -48,10 +50,12 @@ type page struct {
 	n    int // of the pages of the window: no two share an ID, nor a place
 	tabs []detail.Tab
 	open map[string]tab
-	on   string   // the one that is shown
-	was  string   // the one before
-	edit bool     // the YAML, which is open, is to be edited once it was read
-	bar  []string // the IDs on its toolbar, in their order
+	on   string // the one that is shown
+	was  string // the one before
+	edit bool   // the YAML, which is open, is to be edited once it was read
+	// endLogs ends the reading of the logs, nil while none are open here.
+	endLogs context.CancelFunc
+	bar     []string // the IDs on its toolbar, in their order
 }
 
 func (p *page) has(id string) bool {
@@ -161,17 +165,28 @@ func (a *App) openTab(w *gui.Window, p *page, t detail.Tab) tab {
 }
 
 func (a *App) openLogs(w *gui.Window, p *page) *podlogs.View {
-	a.logs.view = podlogs.Open(p.o.Ctx, w, a.b, p.o.Ref, podlogs.Options{ID: logsID, Container: a.takeGoal(p).container, Shown: &a.logs.shown, Changed: func() {
-		if a.page == p && a.logsShown() {
+	a.logs.view, p.endLogs = a.readLogs(w, p.o.Ref, logsID, a.takeGoal(p).container)
+	return a.logs.view
+}
+
+// readLogs reads the logs of a pod until end is called: they may leave the page
+// they were opened on. container is the one to begin with, "" for the first.
+func (a *App) readLogs(w *gui.Window, ref realtime.ObjectRef, id, container string) (v *podlogs.View, end context.CancelFunc) {
+	ctx, end := context.WithCancel(a.ctx)
+	v = podlogs.Open(ctx, w, a.b, ref, podlogs.Options{ID: id, Container: container, Shown: &a.logs.shown, Changed: func() {
+		if a.tab() == tab(v) || a.belowTab() == tab(v) {
 			w.InvalidateLayout()
 		}
 	}})
-	return a.logs.view
+	return v, end
 }
 
 // close ends what the page has open; that its object is not on screen any more
 // ended the rest.
 func (p *page) close() {
+	if p.endLogs != nil {
+		p.endLogs()
+	}
 	for _, t := range p.open {
 		if t, ok := t.(*panelTab); ok {
 			t.close()
@@ -196,6 +211,7 @@ func (a *App) choose(w *gui.Window, id string) {
 
 // enter gives the tab the keyboard, now or once there is something in it.
 func (a *App) enter(w *gui.Window) {
+	a.bottom.Whole, a.home = false, false
 	w.SetFocus(objectPane)
 	a.entering = true
 	w.InvalidateLayout()
@@ -235,14 +251,24 @@ func settled(t tab) bool {
 	return t.HasText()
 }
 
-// stepTab goes to the tab beside the one that is shown.
+// stepTab goes to the tab beside the one that is shown, of the bottom panel if
+// the keyboard is there.
 func (a *App) stepTab(w *gui.Window, by int) {
+	if a.inBottom() {
+		a.goBelow(w, a.bottom.Beside(by))
+		return
+	}
 	tabs := a.page.tabs
 	at := slices.IndexFunc(tabs, func(t detail.Tab) bool { return t.ID == a.page.on })
 	a.choose(w, tabs[(at+by+len(tabs))%len(tabs)].ID)
 }
 
-func (a *App) hasTabs() bool { return a.page != nil && len(a.page.tabs) > 1 }
+func (a *App) hasTabs() bool {
+	if a.inBottom() {
+		return len(a.bottom.Tabs()) > 0
+	}
+	return a.page != nil && len(a.page.tabs) > 1
+}
 
 const tabID = "object:tab-"
 
@@ -273,7 +299,7 @@ func (a *App) onTabKey(e *gui.Event, w *gui.Window) bool {
 }
 
 // tabBar is the bar to choose one, if there is more than one.
-func (a *App) tabBar(p *page, on string, c *look.Colors, width float32) []gui.View {
+func (a *App) tabBar(w *gui.Window, p *page, on string, c *look.Colors, width float32) []gui.View {
 	if len(p.tabs) < 2 {
 		return nil
 	}
@@ -298,6 +324,11 @@ func (a *App) tabBar(p *page, on string, c *look.Colors, width float32) []gui.Vi
 				gui.Row(gui.ContainerCfg{Sizing: gui.FillFixed, Height: 2, Color: line, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0)}),
 			},
 		})
+	}
+	if on == detail.Logs || on == detail.Terminal {
+		const id = "object:to-bottom"
+		says := "Open in the bottom panel"
+		items = append(items, look.Tip(w, id, says+", where it stays while you go elsewhere (Alt+J)", look.Button{ID: id, Icon: gui.IconArrowDown, Label: "To bottom panel", Says: says, Bare: true, Do: a.toBottom}.View(c)))
 	}
 	return []gui.View{gui.Wrap(gui.ContainerCfg{
 		ID: "object:tabs", Sizing: gui.FixedFit, Width: width, Padding: gui.NewPadding(0, 8, 0, 4), Spacing: gui.SpacingPx(2), SizeBorder: gui.NoBorder,
@@ -402,7 +433,7 @@ func (a *App) pane(w *gui.Window, c *look.Colors, p *page, on string, content gu
 	return gui.Column(gui.ContainerCfg{
 		ID: objectPane, Focusable: true, FocusSkip: true, Sizing: gui.FixedFill, Width: width, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder,
 		Radius: gui.RadiusPx(0), Clip: true, A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: o.Kind + " " + o.ID.Name},
-		Content: append(append(parts, a.tabBar(p, on, c, width)...), look.Rule(c), content),
+		Content: append(append(parts, a.tabBar(w, p, on, c, width)...), look.Rule(c), content),
 	})
 }
 
@@ -458,6 +489,7 @@ func (a *App) editYAML(w *gui.Window) {
 	case !a.yaml.HasText():
 		a.page.edit = true
 	case shown || !a.yaml.Model.Editing():
+		a.bottom.Whole = false
 		a.yaml.Edit(w)
 	}
 }

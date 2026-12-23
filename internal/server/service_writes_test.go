@@ -155,7 +155,7 @@ var serviceWrites = map[string]serviceWrite{
 		return err
 	}},
 	"VolumeBrowserService.CleanupOrphans": {action: "deleting orphaned volume browser pods", call: func(ctx context.Context, d Deps, id string) error {
-		return d.VolumeBrowser.For(ctx).CleanupOrphans(id)
+		return d.VolumeBrowser.For(ctx).CleanupOrphans(id, []string{"/x"})
 	}},
 	"Bulk.Run": {action: "deleting", call: func(ctx context.Context, d Deps, id string) error {
 		_, err := services.NewBulkForApp(d.App).Run(ctx, services.BulkDelete, services.BulkRequest{
@@ -378,7 +378,7 @@ func TestReadOnly_TurnedOnMidwayStopsTheOperation(t *testing.T) {
 
 	t.Run("a clean-up of orphans", func(t *testing.T) {
 		a := turnOnAfterTheFirstWrite(t)
-		err := a.srv.deps.VolumeBrowser.CleanupOrphans(a.id)
+		err := a.srv.deps.VolumeBrowser.CleanupOrphans(a.id, []string{"/x", "/y"})
 		testza.AssertLen(t, a.api.writes(), 1)
 		testza.AssertEqual(t, "deleting orphaned volume browser pods"+refusal, fmt.Sprint(err))
 	})

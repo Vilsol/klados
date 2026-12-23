@@ -1,8 +1,10 @@
 package app
 
 import (
+	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -87,6 +89,78 @@ func (r *rig) frames(b *testing.B, step func(i int)) {
 		b.ReportMetric(float64(build[n-1].Microseconds()), "µs-max")
 	}
 	b.ReportMetric(0, "ns/op")
+}
+
+// BenchmarkEvents is BenchmarkWindow for the page of 50,000 events, to which come
+// 100 new ones a second.
+func BenchmarkEvents(b *testing.B) {
+	first := make([]uitest.Event, 50_000)
+	write := func(i int, at time.Time) uitest.Event {
+		e := uitest.Event{
+			Name: fmt.Sprintf("pod-%07d.%d", i%10_000, i), Namespace: fmt.Sprintf("ns-%03d", i%3), Object: fmt.Sprintf("Pod/pod-%07d", i%10_000),
+			Reason: []string{"Pulled", "Created", "Started", "BackOff"}[i%4], Message: "Back-off restarting failed container app in pod " + strconv.Itoa(i), Last: at,
+		}
+		if i%4 == 3 {
+			e.Type = "Warning"
+		}
+		return e
+	}
+	for i := range first {
+		first[i] = write(i, time.Now().Add(-time.Duration(i)*70*time.Millisecond))
+	}
+	m := uitest.New(b, map[string]synthetic.Config{"prod": uitest.Pods(30)})
+	events := m.Clusters["prod"].WriteEvents(first...)
+	r := open(b, m, 3840, 2160)
+	_, err := soft.NewRenderer(r.w, 1)
+	testza.AssertNoError(b, err)
+	r.sh.OpenCluster(r.id("prod"))
+	r.sh.OpenKind(synthetic.GVREvents)
+	r.until("the events", func() bool {
+		return r.list != nil && r.list.T.Total() == len(first) && r.list.T.Status().Label == "Live"
+	})
+	done, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		tick := time.NewTicker(10 * time.Millisecond)
+		defer tick.Stop()
+		for i := len(first); ; i++ {
+			select {
+			case <-tick.C:
+				events.Put(write(i, time.Now()))
+			case <-done:
+				return
+			}
+		}
+	}()
+	defer func() { close(done); <-stopped }()
+	for _, bench := range []struct {
+		name  string
+		setup func()
+		step  func(i int)
+	}{
+		{"follow", nil, func(int) { time.Sleep(time.Millisecond) }},
+		{"scroll", nil, func(i int) { r.list.T.ScrollBy([]float64{100, -100}[i/500%2]*20, false) }},
+		{"brush", nil, func(i int) { r.key([]gui.KeyCode{gui.KeyLeft, gui.KeyRight}[i/20%2], gui.ModShift) }},
+		{"beside", func() {
+			r.clearRange()
+			r.followEvents(r.w)
+			r.settle()
+			r.key(gui.KeyDown, 0)
+			r.key(gui.KeyEnter, 0)
+			r.reads(detail.Overview)
+		}, func(int) { time.Sleep(time.Millisecond) }},
+	} {
+		b.Run(bench.name, func(b *testing.B) {
+			if bench.name == "brush" {
+				r.w.SetFocus(eventsTime)
+			}
+			if bench.setup != nil {
+				bench.setup()
+			}
+			r.frames(b, bench.step)
+			b.ReportMetric(float64(r.list.T.Total()), "events")
+		})
+	}
 }
 
 // BenchmarkViewTable is BenchmarkWindow for a page with a table over all of the

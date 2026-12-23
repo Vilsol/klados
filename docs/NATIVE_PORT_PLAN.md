@@ -260,7 +260,7 @@ client hand-builds none of them. `docs/PLUGIN_UI.md` section 12, rows 11 to
 | B01 | List page: table, cells, selection, bulk bar and dialog, column picker, view options, smart search, saved filters | 14 | 3,067 | realtime View and object watch; `DeleteResource`, `GetResource(Raw)`, `GetListMetrics`, saved filter RPCs; 9 stores | list (`spikes/nativeui/gogui`, `core`) | From the spike README's "rough edges" and the inventory: no anchored windows (rows shift under churn); fixed column widths, no resize, reorder, pin or hide; PageUp/PageDown move 10 rows; containers drawn without state colours; no selection, bulk delete, row menu, smart search, saved filters, export, namespace filter, details chip and "Load details", plugin cell states, sparkline column |
 | B02 | Events tab of an object | 2 | 172 | a View of events by `involvedObject.uid` | list | A compact list on the list widget |
 | B03 | Related tab | 2 | 145 | owner-UID Views | list | Grouped lists on the list widget |
-| B04 | Events page without the timeline | 3 | 728 | `ViewObjects`, a severity `cel:` filter, columns store | list | Toolbar, detail side panel, newest-N window |
+| B04 | Events page without the timeline. **Done** (7.9.1) | 3 | 728 | `ViewObjects`, a severity `cel:` filter, columns store | list | Toolbar, detail side panel, newest-N window |
 | B05 | YAML tab and editor | 5 | 851 | `GetResourceRaw`, `UpdateResourceRaw`, `GetSchema` | editor (`spikes/nativeui/editor`) | Its table: folding, word wrap, indent guides, unified diff, copy and export buttons, context menu, link in hover, autoscroll and caret blink missing; syntax-error recovery partial; IME untested; screen reader access missing |
 | B06 | Drift tab | 2 | 105 | object only | editor's split diff | Unified mode; the tab itself |
 | B07 | Logs tab and log viewer | 4 | 1,170 | `StartLogStream`, `StopLogStream`, WebSocket `/ws/logs/{id}` | log view (`spikes/nativeui/terminal/logview`) | Its table: containers choice, previous, tail and full history, download are partial; history paging, format highlighting, restart follow, pop-out missing |
@@ -273,7 +273,7 @@ client hand-builds none of them. `docs/PLUGIN_UI.md` section 12, rows 11 to
 |---|---|---|---|---|---|
 | C01 | Metrics tab and charts: uPlot line charts, threshold lines, shared zoom, time range | 5 | 959 | `GetResourceMetrics`, `GetPluginMetrics`, `GetCapabilities` (metrics) | A chart widget on `DrawCanvas`. go-gui has no chart widget; go-charts exists in its organisation, not checked. Also the `chart` block of the template vocabulary |
 | C02 | Sparkline list column | 1 | 96 | list metrics | A cell painter in the list widget |
-| C03 | Event severity timeline with brush | 1 | 221 | the events View | A small canvas widget with a draggable range |
+| C03 | Event severity timeline with brush. **Done** (7.9.1) | 1 | 221 | the events View | A small canvas widget with a draggable range |
 
 Not in today's app, so not counted, but needed by the plugin vocabulary
 later: a graph (plugin UI wave 2, T42 and T43) and the `picture` block (T46,
@@ -981,9 +981,8 @@ Parallel: {N2.1, N2.3, N2.8}, then {N2.2, N2.4, N2.9}, {N2.5, N2.10, N2.12},
   is there all the same, out of use and with the reason. With it a cluster
   that `config.json` has as read-only stays so; the file is read at the start
   only, so a cluster made read-only in the desktop app since then is not. The
-  badge at the top, in red, says that this client changes clusters. The scan
-  for orphaned volume browser pods is left out either way
-  (`Capabilities.NoOrphanScan`): "auto" would delete those of the desktop app.
+  badge at the top, in red, says that this client changes clusters. The
+  window looks for leftover volume browser pods only then, by itself (7.8.3).
 - **Selection.** Ctrl and a click, a click on the box, or Space picks a row;
   Shift with a click or the arrows picks up to there; Ctrl+A or the box in the
   header picks all that the filter finds, or nothing if something is picked.
@@ -1668,8 +1667,8 @@ both); `internal/native/app/toolbar.go` draws them. The dialog is that of 7.5.2.
   uncordon, expand, trigger, suspend and resume a CronJob, delete, force delete,
   and the two deletes of a Job. Pause, resume and uncordon ask nothing, as on the
   web.
-- **Not there:** drain (N4.22), browsing a volume (stage 5), `objectAction`
-  templates (no plugins are loaded). "Edit YAML" of a custom kind is Ctrl+E.
+- **Not there:** drain (N4.22), `objectAction` templates (no plugins are loaded).
+  "Browse Volume" of a claim is the window's own (7.8.3). "Edit YAML" of a custom kind is Ctrl+E.
 - **One way to write.** Each is an op of `services.Bulk`, through `Backend.Change`,
   and is about the UID that was on screen. A patch has it, so the API server
   refuses it for another object of the name; a rollback, a trigger and an expand
@@ -1715,7 +1714,7 @@ both); `internal/native/app/toolbar.go` draws them. The dialog is that of 7.5.2.
 **Gate.** Checks green; the owner's hour in vim, htop and a long log; the
 fast drag-selection lag in the log view investigated.
 
-Done: N5.1, N5.2, N5.3 and, but for the download, N5.4 (below).
+Done: N5.1, N5.2, N5.3, N5.7, N5.9 and, but for the download, N5.4 (below).
 
 #### 7.8.1 Logs, as built (N5.1, N5.2, N5.4)
 
@@ -1841,24 +1840,128 @@ Done: N5.1, N5.2, N5.3 and, but for the download, N5.4 (below).
   (there always dark); 100,000 lines of scrollback in place of 10,000. As there: no
   question before a paste of many lines, and the size of the font, which is shared
   with the logs (`terminalFontSize` of the session, 8 to 24).
-- **Missing:** the terminal in the bottom panel (N5.7) and in a window of its own
-  (N5.8), the wait for the volume browser's pod (N5.9), a command in place of a
-  shell (`exec` blocks of templates, N4.13). Not tried: real input methods, Wayland;
+- **Missing:** the terminal in a window of its own (N5.8). Not tried: real input methods, Wayland;
   under Xvfb the real binary was used with real key events. Searching for a word
   that is in every line of a full scrollback takes the UI goroutine 0.1 to 0.3 s,
   four times a second while output comes.
+
+#### 7.8.3 The bottom panel and the volume browser, as built (N5.7, N5.9)
+
+- **Where.** `internal/ui/bottom` has the tabs, the height and whether the panel is
+  open, without a toolkit; `internal/native/app/bottom.go` draws it below the list
+  and the object, beside the sidebar, and has what is in a tab. `internal/ui/volume`
+  is a helper pod from the wish for it to its end, `app/volume.go` its tab.
+- **A tab belongs to the window.** What it shows goes on behind another object, kind
+  or cluster and in the list of clusters, and says so when its cluster goes away.
+  Hidden, it draws nothing; a log is still read, since the cluster may not have its
+  lines later, within the bounds of 7.8.1.
+- **Moving there.** Alt+J, or "To bottom panel" beside the tabs of a pod, moves the Logs or
+  the Terminal tab as it is: the same view, with its lines, its place, its search and
+  its shells. The page goes back to what it showed before. The menu of a pod in a list
+  opens them there too. A shell is on the page of its pod, in the Terminal tab or in a
+  template, or in the panel, never in both (`podshell.Session.Docked`); each says where
+  the other one is, and Alt+S goes to it wherever that is. The ID of a terminal goes by
+  that too, so of several terminal blocks one draws it. Logs can be open in all three.
+- **Room.** 300 px at first, half of what there is at most; then as the user sizes it,
+  from 120 px to 80 %, with the mouse, the grip and its arrows, or Alt+Up and Alt+Down.
+  Alt+Enter gives it all the room, which going somewhere takes back. Its height and
+  whether it is open are kept, its tabs are not. An empty one that is open says what
+  it is for.
+- **Keys.** Ctrl+J opens and closes it, F6 goes there, Ctrl+PgDn and Ctrl+PgUp go
+  through the tabs of the part that has the keyboard, the arrows on the tabs too,
+  Ctrl+W or Delete closes one, Escape leaves. In a shell all of them are the shell's,
+  until Ctrl+Shift+M. Closing a tab asks if a shell still runs in it.
+- **Browse Volume** of a claim (toolbar, menu of a row, palette) makes the helper pod
+  as the settings say and says what it waits for: no node, the image, the start. Then
+  `sh` opens in it, which the image has; others can be opened. Cancel, closing the tab,
+  the end of the connection and that of klados delete the pod, also one that was still
+  being made. One that ended says why and can be made again. A cluster that is
+  read-only has it off, and says so.
+- **Leftover pods.** They were told apart by a session label alone, so a second klados
+  took the live pods of the first for leftovers, and with `orphanCleanupOnStartup`
+  "auto" deleted them. Now each klados, desktop, `serve` or native, holds a lock on
+  `$XDG_STATE_HOME/klados/volume-browsers/<session>.lock` from before its first pod to
+  its end; the system lets go of it with the process, also after a crash
+  (`internal/volumebrowser/sessions.go`).
+
+  | The lock file of the pod's session | The pod |
+  |---|---|
+  | is locked | is in use: never listed, never deleted |
+  | is not locked | is left over: "auto" deletes it, "prompt" asks |
+  | is not there (a klados from before, another state directory or machine) | may be in use: always asked about, by name, with what that means |
+
+  New pods have another value of `klados.io/purpose`, because an older klados takes
+  whatever it finds under the one before for a leftover. A disconnect deletes the pods
+  of its cluster, which it never did: it tried after the connection was gone.
+- **Otherwise than in the web app, on purpose:** a shell and a log move, where the web
+  opens new ones; one tab for the shells of a pod; the container and the cluster are in
+  every tab; closing a tab with a shell asks. The helper pod's shell opens by itself.
+- **Missing:** windows of their own (N5.8), YAML in the panel, logs of workloads (N5.6),
+  the dialog with options before a pod is made (`promptBeforeSpawn` asks only yes or
+  no), a warning when klados quits with shells open.
+
+**Pictures**: `NATIVE_SCREENSHOTS=<dir>` with `TestScreensOfTheBottomPanel` and
+`TestScreensOfVolumes`.
 
 ### 7.9 Stage 6: events, overview, metrics
 
 | Task | What | Files | Depends on |
 |---|---|---|---|
-| N6.1 | Events page: list widget, toolbar, detail side panel | app | 2 |
-| N6.2 | Severity timeline with a brush (C03) | `internal/native/widgets/timeline/` | N6.1 |
+| N6.1 | **Done** (7.9.1). Events page: list widget, toolbar, detail side panel | `internal/ui/events/`, `internal/native/app/events.go` | 2 |
+| N6.2 | **Done** (7.9.1). Severity timeline with a brush (C03) | `internal/native/widgets/timeline/` | N6.1 |
 | N6.3 | Chart widget: lines, thresholds, shared zoom and cursor (C01) | `internal/native/widgets/chart/` | 1 |
 | N6.4 | Chart widget: time range, units, hover values | same | N6.3 |
 | N6.5 | Metrics tab, and the `chart` block in the template renderer | app, tmpl | N6.4, N4.1 |
 | N6.6 | Cluster overview as a built-in template with charts | template, app | N6.5 |
 | N6.7 | Native check 55; events and related tabs finished | checks | N6.1 |
+
+#### 7.9.1 The page of the events, as built (N6.1, N6.2)
+
+- **Where it is.** "Event Stream" is the last row of the sidebar, as in the web
+  app, and in the palette. Its place is the list of `core.v1.events`, so history,
+  namespaces, columns and the last kind of a cluster are those of any list.
+- **Who filters.** The engine has the events sorted; `events.Stream`
+  (`internal/ui/events`) filters, groups and counts them, over all there are and
+  not the newest 500 of the web app. The timeline needs every event anyway, and
+  a range, a text or a group then costs no View and no CEL over 50,000 objects. It
+  does so on a goroutine of its own, five times a second at the most: 4 to 10 ms
+  for 50,000. It is the `backend.List` under the page's `list.Table`, whose rows
+  stay until there is an answer.
+- **Following.** At the top, sorted by last seen, the list shows what comes; the
+  pointer holds no row there (`list.Options.Follows`). A selected row does, and so
+  does the first one of a list that was scrolled: then the page says "Paused, 12
+  above", and "Jump to latest" (Alt+E) goes on.
+- **The timeline** reaches back to the oldest event that the cluster has, and says
+  when that was; what is left of it is hatched, for nothing is known of it. If a
+  few events are far older than the others (one in a hundred), it begins after
+  them and says how many there are and since when. 60 to 100 steps of 30 seconds
+  to a day. It counts events by when they were last seen: when a repeated event was
+  seen before that, nobody knows.
+- **Its range.** Drag over it, drag an end or the whole, click for one step. With the
+  keyboard (Shift+F6 from the rows): Left and Right choose a step, with Shift they
+  take in more or less, Home and End, Enter goes to the rows. Escape has all of the
+  time again, there and in the rows.
+- **An event** opens beside the list as any object does, with the tabs of the web
+  app's drawer (Details, YAML). Details has links to the object, to what controls
+  that, and to the objects that the message names, and says when the object is gone
+  or another one has its name.
+- **Times and counts** are those of kubectl (`enrichers.EventEnricher`, for the web
+  app's columns too): events of the `events.k8s.io` API have no `lastTimestamp` and no
+  `count`, and sorted last before.
+- **Hidden it holds no View**: on another page, and while an object has the whole
+  window. Filters, range and place are there again afterwards, as long as the list
+  is among the three that are kept.
+- **What it costs** at 4K, with 50,000 events and 100 new ones a second
+  (`BenchmarkEvents`, 2 threads, load average 33 to 45 on 12): a frame of 1.2 ms (p95 1.6)
+  while it follows, 1.6 (2.3) while it scrolls, 1.0 (1.6) while a range is chosen, 1.5
+  (2.0) with an event beside it. The list of 100,000 pods took 2.8 (5.8) to scroll in the
+  same run. Not in these times: reading all events from the View takes the UI
+  goroutine 0.9 ms (p95 1.6) between two frames, five times a second at the most.
+- **Otherwise than in the web app:** a range is applied when the button is released, and
+  with each key. A group opens its last event. Groups go by the name of the object, not
+  its UID. "Warning" is red here and in the timeline, amber elsewhere.
+- **Missing:** the filters are not kept between runs, and cannot be saved. The list has
+  no export.
 
 ### 7.10 Stage 7: app screens and chrome to parity
 

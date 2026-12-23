@@ -51,6 +51,13 @@ func open(t testing.TB, m *uitest.Machine, width, height int) *rig {
 	r.w = gui.NewTestWindow(t, cfg)
 	r.w.SetSvgParser(svg.New())
 	r.w.SetTextMeasurer(looktest.Metrics{})
+	if os.Getenv("NATIVE_SCREENSHOTS") != "" {
+		// Before anything is measured, as the toolkit keeps what a text looked
+		// like: without fonts, nothing.
+		_, err := soft.NewRenderer(r.w, 1)
+		testza.AssertNoError(t, err)
+		t.Cleanup(func() { soft.Release(r.w) })
+	}
 	t.Cleanup(r.close)
 	r.until("the contexts", func() bool { return r.sh.Ready() })
 	return r
@@ -188,7 +195,6 @@ func (r *rig) shot(name string, scale float32) {
 	}
 	r.settle()
 	testza.AssertNoError(r, soft.RenderToPNG(r.w, scale, filepath.Join(out, name+".png")))
-	soft.Release(r.w)
 }
 
 // resize makes the window another size, as the compositor does.

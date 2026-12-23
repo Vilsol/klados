@@ -15,7 +15,13 @@ import (
 	"github.com/Vilsol/klados/internal/ui/detail"
 )
 
-const storageClasses = "storage.k8s.io.v1.storageclasses"
+const (
+	storageClasses = "storage.k8s.io.v1.storageclasses"
+	// Claims is the kind whose volumes can be browsed, by the action Browse,
+	// which is the window's to do: Act does not know it.
+	Claims = "core.v1.persistentvolumeclaims"
+	Browse = "browse-volume"
+)
 
 // Action is one of those on the page of an object.
 type Action struct {
@@ -94,6 +100,13 @@ func (s *Shell) Actions(o *Object) []Action {
 		uid = o.Detail.Record.UID
 	}
 	var out []Action
+	if o.ID.GVR == Claims {
+		a := Action{Name: Browse, Label: "Browse Volume", Off: off}
+		if off == "" && bodyOf(o).Status.Phase != "Bound" {
+			a.Off = "the claim is not bound to a volume"
+		}
+		out = append(out, a)
+	}
 	for _, d := range o.Detail.Descriptor.Actions {
 		act, ok := actOf(o.ID.GVR, d.Name)
 		if !ok {
@@ -209,6 +222,7 @@ type body struct {
 		} `json:"resources"`
 	} `json:"spec"`
 	Status struct {
+		Phase    string  `json:"phase"`
 		Capacity storage `json:"capacity"`
 	} `json:"status"`
 }

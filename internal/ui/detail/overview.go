@@ -43,7 +43,7 @@ func OverviewReady(d backend.Detail) bool {
 // what OverviewPanel.svelte shows, until it is a template of its own
 // (NATIVE_PORT_PLAN.md, N4.23). served is Site.Served.
 func OverviewModel(ref realtime.ObjectRef, d backend.Detail, served func(apiVersion, kind string) (backend.Kind, bool)) []byte {
-	var o object
+	var o overviewed
 	_ = json.Unmarshal(d.Record.Object, &o) // stored without its JSON: the cells are there
 	items := make([]node, 0, len(d.Descriptor.OverviewFields)+1)
 	for _, f := range d.Descriptor.OverviewFields {
@@ -135,8 +135,8 @@ func valueOf(ref realtime.ObjectRef, rec *realtime.Record, f resource.OverviewFi
 	return text(s)
 }
 
-// object is what the overview reads of one besides its cells.
-type object struct {
+// overviewed is what the overview reads of one besides its cells.
+type overviewed struct {
 	Metadata Meta
 	Spec     struct {
 		Tolerations                []toleration
@@ -193,7 +193,7 @@ type containerStatus struct {
 
 // containers are the rows of the containers of a pod, first those that prepare
 // it.
-func (o *object) containers() []node {
+func (o *overviewed) containers() []node {
 	var rows []node
 	add := func(containers []container, statuses []containerStatus, prepares bool) {
 		for _, c := range containers {

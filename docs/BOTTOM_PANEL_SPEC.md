@@ -1,5 +1,8 @@
 # Bottom Panel for Interactive Views
 
+This is the web app's. The native client's is in `NATIVE_PORT_PLAN.md` 7.8.3, with
+what is otherwise there.
+
 ## Context
 
 Klados currently renders all resource detail panels (Logs, Terminal, YAML Editor, etc.) as exclusive tabs within `ResourceDetail.svelte`. This means only one panel is visible at a time, and only for the currently viewed resource. Users need to view multiple log streams, terminals, or editors simultaneously — across different resources or the same resource.

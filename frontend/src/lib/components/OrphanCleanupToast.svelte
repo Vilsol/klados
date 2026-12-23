@@ -30,6 +30,11 @@
     return true;
   }
 
+  const UNSURE =
+    "An older klados made them, or one that keeps its state elsewhere, such as on another machine of this name. Delete them only if no klados uses them any more.";
+
+  const pods = (n: number) => `volume browser pod${n === 1 ? "" : "s"}`;
+
   async function showOrphanToast(ctxName: string, orphans: OrphanPodDTO[]) {
     if (orphans.length === 0) return;
     // A read-only cluster refuses the clean-up: it is not offered there.
@@ -46,15 +51,31 @@
     }
     lastShown.set(ctxName, {names: new Set(names), at: now});
 
-    let details = orphans.map((o) => `${o.namespace}/${o.podName} (pvc ${o.pvcName})`).join("\n");
+    const on = `on ${clusterStore.label(ctxName)}`;
+    const sure = orphans.filter((o) => !o.unsure);
+    const unsure = orphans.filter((o) => o.unsure);
+    if (sure.length > 0) {
+      ask(ctxName, sure, `Found ${sure.length} leftover ${pods(sure.length)} ${on}`, "Clean up", readOnly);
+    }
+    if (unsure.length > 0) {
+      ask(ctxName, unsure, `${unsure.length} ${pods(unsure.length)} ${on} may be left over`, "Delete", readOnly, UNSURE);
+    }
+  }
+
+  function ask(ctxName: string, orphans: OrphanPodDTO[], title: string, label: string, readOnly: boolean, note = "") {
+    const lines = orphans.map((o) => `${o.namespace}/${o.podName} (pvc ${o.pvcName})`);
+    if (note) {
+      lines.push(note);
+    }
     if (readOnly) {
-      details += "\nThe cluster is read-only: turn read-only off to clean them up.";
+      lines.push("The cluster is read-only: turn read-only off to clean them up.");
     }
     let toastId = "";
     const cleanUp = {
-      label: "Clean up",
+      label,
       onClick: () => {
-        CleanupOrphans(ctxName).catch((err: unknown) => {
+        const asked = orphans.filter((o) => o.unsure).map((o) => `${o.namespace}/${o.podName}`);
+        CleanupOrphans(ctxName, asked).catch((err: unknown) => {
           log.error("CleanupOrphans failed", err);
           notificationStore.error(`Failed to clean up orphans on ${clusterStore.label(ctxName)}`, serverMessage(err));
         });
@@ -66,11 +87,7 @@
         notificationStore.dismiss(toastId);
       },
     };
-    toastId = notificationStore.push(
-      `Found ${orphans.length} leftover volume browser pod${orphans.length === 1 ? "" : "s"} on ${clusterStore.label(ctxName)}`,
-      "info",
-      {details, actions: readOnly ? [dismiss] : [cleanUp, dismiss]},
-    );
+    toastId = notificationStore.push(title, "info", {details: lines.join("\n"), actions: readOnly ? [dismiss] : [cleanUp, dismiss]});
   }
 
   function subscribe(ctxName: string) {

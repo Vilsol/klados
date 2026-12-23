@@ -423,25 +423,28 @@ func TestSidebar(t *testing.T) {
 	snap := snapshot()
 	var b Sidebar
 	rows := func() []SideRow { return b.Rows(snap) }
-	testza.AssertEqual(t, []string{"0 Workloads", "1 Pods", "1 Jobs", "0 Config", "0 Custom Resources"}, labels(rows()))
+	testza.AssertEqual(t, []string{"0 Workloads", "1 Pods", "1 Jobs", "0 Config", "0 Custom Resources", "0 Event Stream"}, labels(rows()))
 	testza.AssertFalse(t, rows()[2].Available)
 
 	b.Reveal(snap, "acme.cert-manager.io.v1.orders")
-	testza.AssertEqual(t, []string{"0 Workloads", "1 Pods", "1 Jobs", "0 Config", "0 Custom Resources", "1 cert-manager.io", "2 acme", "3 Order", "2 Certificate"}, labels(rows()))
+	testza.AssertEqual(t, []string{"0 Workloads", "1 Pods", "1 Jobs", "0 Config", "0 Custom Resources", "1 cert-manager.io", "2 acme", "3 Order", "2 Certificate", "0 Event Stream"}, labels(rows()))
 	testza.AssertEqual(t, "Order", rows()[b.At(rows())].Label)
 	at := func() string { return rows()[b.At(rows())].Label }
 	b.Out(rows())
 	testza.AssertEqual(t, "acme", at())
 	b.Out(rows())
 	testza.AssertEqual(t, "acme", at(), "closed")
-	testza.AssertLen(t, rows(), 8)
+	testza.AssertLen(t, rows(), 9)
 	b.In(rows())
 	b.In(rows())
 	testza.AssertEqual(t, "Order", at())
 	b.Move(rows(), -100)
 	testza.AssertEqual(t, "Workloads", at())
 	b.Move(rows(), 100)
-	testza.AssertEqual(t, "Certificate", at())
+	testza.AssertEqual(t, "Event Stream", at())
+	b.Move(rows(), -100)
+	b.Reveal(snap, "core.v1.events")
+	testza.AssertEqual(t, "Event Stream", at())
 
 	b.Filter = "cert ORD"
 	testza.AssertEqual(t, []string{"0 Custom Resources", "1 cert-manager.io", "2 acme", "3 Order"}, labels(rows()))

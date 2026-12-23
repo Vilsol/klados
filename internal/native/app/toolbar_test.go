@@ -130,7 +130,7 @@ func TestToolbar_ActionsOfKinds(t *testing.T) {
 		{jobs, []string{"Delete (Cascade)", "Delete (Orphan Pods)", "Delete"}},
 		{cronJobs, []string{"Trigger Now", "Suspend", "Resume", "Delete"}},
 		{synthetic.GVRNodes, []string{"Cordon", "Uncordon", "Delete"}},
-		{claims, []string{"Expand", "Delete"}},
+		{claims, []string{"Browse Volume", "Expand", "Delete"}},
 		{gvrWidgets, []string{"Delete"}},
 	} {
 		id := u.client.nth(kind.gvr, 0)
@@ -400,6 +400,20 @@ func TestToolbar_OfWhatWasReplaced(t *testing.T) {
 		testza.AssertNotContains(t, one, u.uid())
 	}
 	testza.AssertLen(t, s.list(), 1)
+}
+
+// The keyboard is on its way to what the page has loaded when the user clicks
+// something: it stays there.
+func TestAClickBeatsTheWayHome(t *testing.T) {
+	u, _ := at(t, deployments, true, nil)
+	u.isAt("group", "Overview of Deployment "+u.name())
+	u.press("Shift+Tab")
+	u.client.home = true
+	u.w.InvalidateLayout()
+	u.w.FrameFn()
+	u.client.w.SetFocus("object:act-restart") // as a press on it does
+	u.settle()
+	u.isAt("button", "Restart")
 }
 
 func TestToolbar_WhereNothingMayBeChanged(t *testing.T) {

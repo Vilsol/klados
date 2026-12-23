@@ -72,6 +72,9 @@ type Pod struct {
 	Containers []Container
 	// Gone: there is none of that name.
 	Gone bool
+	// Over is why nothing runs in it any more, "" while something may, and
+	// Unscheduled why it has no node yet.
+	Over, Unscheduled string
 }
 
 // Read takes in an object of the watch; false if that tells nothing.
@@ -88,6 +91,15 @@ func (p *Pod) Read(o backend.Object) bool {
 		return false // stored without its JSON
 	}
 	p.Gone, p.UID, p.Containers = false, string(pod.UID), nil
+	p.Over, p.Unscheduled = "", ""
+	if phase := pod.Status.Phase; phase == corev1.PodFailed || phase == corev1.PodSucceeded {
+		p.Over = cmp.Or(pod.Status.Message, pod.Status.Reason, string(phase))
+	}
+	for _, c := range pod.Status.Conditions {
+		if c.Type == corev1.PodScheduled && c.Status == corev1.ConditionFalse {
+			p.Unscheduled = cmp.Or(c.Message, c.Reason)
+		}
+	}
 	add := func(kind Kind, name string, statuses []corev1.ContainerStatus) {
 		c := Container{Name: name, Kind: kind}
 		for _, s := range statuses {

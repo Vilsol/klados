@@ -22,7 +22,7 @@ func orphanPodFull(name, namespace, pvc, session, host, user string) *unstructur
 				"namespace": namespace,
 				"labels": map[string]any{
 					LabelManagedBy: ManagedByValue,
-					LabelPurpose:   PurposeValue,
+					LabelPurpose:   olderPurpose,
 					LabelPVC:       pvc,
 					LabelSession:   session,
 					LabelHost:      host,
@@ -40,7 +40,7 @@ func TestScanOrphans_FiltersOwnSession(t *testing.T) {
 	other := orphanPod("klados-pvc-b-5678", "default", "pvc-b", "session-other")
 	conn := connWithObjs(mine, other)
 
-	orphans, err := ScanOrphans(context.Background(), conn, "ctx1", "session-me", "host-me", "user-me")
+	orphans, err := ScanOrphans(context.Background(), conn, "ctx1", &sessions{own: "session-me"}, "host-me", "user-me")
 	testza.AssertNoError(t, err)
 	testza.AssertLen(t, orphans, 1)
 	testza.AssertEqual(t, "pvc-b", orphans[0].PVCName)
@@ -62,7 +62,7 @@ func TestScanOrphans_LabelSelectorExcludesUnrelatedPods(t *testing.T) {
 	managed := orphanPod("klados-pvc-a", "default", "pvc-a", "session-other")
 	conn := connWithObjs(unrelated, managed)
 
-	orphans, err := ScanOrphans(context.Background(), conn, "ctx1", "session-me", "host-me", "user-me")
+	orphans, err := ScanOrphans(context.Background(), conn, "ctx1", &sessions{own: "session-me"}, "host-me", "user-me")
 	testza.AssertNoError(t, err)
 	testza.AssertLen(t, orphans, 1)
 	testza.AssertEqual(t, "klados-pvc-a", orphans[0].PodName)
@@ -70,7 +70,7 @@ func TestScanOrphans_LabelSelectorExcludesUnrelatedPods(t *testing.T) {
 
 func TestScanOrphans_Empty(t *testing.T) {
 	conn := connWithObjs()
-	orphans, err := ScanOrphans(context.Background(), conn, "ctx1", "session-me", "host-me", "user-me")
+	orphans, err := ScanOrphans(context.Background(), conn, "ctx1", &sessions{own: "session-me"}, "host-me", "user-me")
 	testza.AssertNoError(t, err)
 	testza.AssertLen(t, orphans, 0)
 }
@@ -84,7 +84,7 @@ func TestScanOrphans_ExcludesOtherHostOrUser(t *testing.T) {
 	otherHost := orphanPodFull("klados-pvc-other-user", "default", "pvc-shared", "session-foreign", "host-them", "user-them")
 	conn := connWithObjs(orphan, mine, otherHost)
 
-	orphans, err := ScanOrphans(context.Background(), conn, "ctx1", "session-me", "host-me", "user-me")
+	orphans, err := ScanOrphans(context.Background(), conn, "ctx1", &sessions{own: "session-me"}, "host-me", "user-me")
 	testza.AssertNoError(t, err)
 	testza.AssertLen(t, orphans, 1)
 	testza.AssertEqual(t, "klados-pvc-mine-orphan", orphans[0].PodName)

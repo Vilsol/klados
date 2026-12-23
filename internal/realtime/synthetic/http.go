@@ -236,11 +236,6 @@ func (c *Cluster) serveResource(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Method == http.MethodGet && verb == "get":
 		o, found := c.get(kind, namespace, name)
-		if b := c.madeObject(madeKey(kind, namespace, name)); b != nil && !meta {
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write(b)
-			return
-		}
 		if !found {
 			writeStatus(w, apierrors.NewNotFound(schemaGR(k.resource), name))
 			return

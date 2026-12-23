@@ -278,6 +278,7 @@ func newAgreeable(t *testing.T) *agreeable {
 		"object_json":  func() any { return deployment },
 		"yaml_content": func() any { return string(deployment) },
 		"request_json": func() any { return spawn() },
+		"asked":        func() any { return []string{"/x", "/y"} },
 		"id": func() any {
 			res, err := c.volumeBrowser.Spawn(ctx, &kladosv1.VolumeBrowserSpawnRequest{RequestJson: spawn()})
 			testza.AssertNoError(t, err)
@@ -303,7 +304,15 @@ func (a *agreeable) run(t *testing.T, procedure string) ([]clusterCall, error) {
 	for i := range req.Descriptor().Fields().Len() {
 		f := req.Descriptor().Fields().Get(i)
 		value, ok := a.fields[f.Name()]
-		if !ok || f.IsList() || f.IsMap() {
+		if !ok || f.IsMap() {
+			continue
+		}
+		if f.IsList() {
+			if all, ok := value().([]string); ok {
+				for _, one := range all {
+					req.Mutable(f).List().Append(protoreflect.ValueOf(one))
+				}
+			}
 			continue
 		}
 		switch v := value().(type) {

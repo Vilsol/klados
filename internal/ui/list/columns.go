@@ -32,6 +32,9 @@ type Column struct {
 	// From makes the cells of a column that a template describes; Type is not
 	// used then.
 	From Reader
+	// Grows: the room that is left in a wide window is for this column, while
+	// it has no width of the user's.
+	Grows bool
 }
 
 // Layout is the columns of a kind as the user has them, and the sort. The
@@ -232,11 +235,23 @@ func (t *Table) Layout() *Layout { return &t.lay }
 // SetLayout replaces the columns: a plugin's came or went. The sort stays.
 func (t *Table) SetLayout(l Layout) {
 	l.Sort = t.lay.Sort
-	t.lay = l
+	t.lay = t.own(l)
 	if t.filterText != "" && t.filterAt.IsZero() {
 		t.filterAt = t.clock() // it may name one of them
 	}
 	t.arrange()
+}
+
+// own is l with the columns as Options.Column has them.
+func (t *Table) own(l Layout) Layout {
+	for _, cols := range [][]Column{l.Shown, l.Hidden} {
+		for i := range cols {
+			if t.column != nil {
+				t.column(&cols[i])
+			}
+		}
+	}
+	return l
 }
 
 func (t *Table) arrange() {
@@ -267,7 +282,7 @@ func (t *Table) MoveColumn(id string, to int)  { t.changed(t.lay.Move(id, to)) }
 // ResetColumns goes back to the columns and the sort of the kind.
 func (t *Table) ResetColumns() {
 	was := t.lay.Sort
-	t.lay = Columns(t.lay.kind, nil)
+	t.lay = t.own(Columns(t.lay.kind, nil))
 	t.arrange()
 	if t.save != nil {
 		t.save(nil)
@@ -298,16 +313,18 @@ type Span struct {
 	Held bool
 }
 
-// Spans places the columns in the viewport. What is left of it goes to those
-// without a width of the user's own, in proportion.
+// Spans places the columns in the viewport. What is left of it goes to the one
+// that Grows, or else to all without a width of the user's own, in proportion.
 func (t *Table) Spans() []Span {
 	if t.spans != nil {
 		return t.spans
 	}
+	grows := slices.ContainsFunc(t.cols(), func(c Column) bool { return c.Grows && !c.Fixed })
+	isLoose := func(c Column) bool { return !c.Fixed && (c.Grows || !grows) }
 	total, loose := t.gutter, float32(0)
 	for _, c := range t.cols() {
 		total += c.base()
-		if !c.Fixed {
+		if isLoose(c) {
 			loose += c.base()
 		}
 	}
@@ -323,7 +340,7 @@ func (t *Table) Spans() []Span {
 	}
 	for i, c := range t.cols() {
 		w := c.base()
-		if !c.Fixed {
+		if isLoose(c) {
 			w *= grow
 		}
 		w = float32(int(w))
