@@ -1659,7 +1659,7 @@ Done: N5.1, N5.2, N5.3, N5.7, N5.9 and, but for the download, N5.4 (below).
   or cluster and in the list of clusters, and says so when its cluster goes away.
   Hidden, it draws nothing; a log is still read, since the cluster may not have its
   lines later, within the bounds of 7.8.1.
-- **Moving there.** Alt+J, or the arrow beside the tabs of a pod, moves the Logs or
+- **Moving there.** Alt+J, or "To bottom panel" beside the tabs of a pod, moves the Logs or
   the Terminal tab as it is: the same view, with its lines, its place, its search and
   its shells. The page goes back to what it showed before. The menu of a pod in a list
   opens them there too. A shell is on the page of its pod or in the panel, never in

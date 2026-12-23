@@ -319,7 +319,7 @@ func (a *App) tabBar(w *gui.Window, p *page, on string, c *look.Colors, width fl
 	if on == detail.Logs || on == detail.Terminal {
 		const id = "object:to-bottom"
 		says := "Open in the bottom panel"
-		items = append(items, look.Tip(w, id, says+", where it stays while you go elsewhere (Alt+J)", look.Button{ID: id, Icon: gui.IconArrowDown, Says: says, Bare: true, Do: a.toBottom}.View(c)))
+		items = append(items, look.Tip(w, id, says+", where it stays while you go elsewhere (Alt+J)", look.Button{ID: id, Icon: gui.IconArrowDown, Label: "To bottom panel", Says: says, Bare: true, Do: a.toBottom}.View(c)))
 	}
 	return []gui.View{gui.Wrap(gui.ContainerCfg{
 		ID: "object:tabs", Sizing: gui.FixedFit, Width: width, Padding: gui.NewPadding(0, 8, 0, 4), Spacing: gui.SpacingPx(2), SizeBorder: gui.NoBorder,
