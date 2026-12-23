@@ -476,9 +476,13 @@ func TestScreensOfToolbar(t *testing.T) {
 	for theme, th := range map[string]gui.Theme{"dark": look.ThemeDark, "light": look.ThemeLight} {
 		screen := func(gvr string, writes bool, body fields) (*user, func(string)) {
 			u, _ := at(t, gvr, writes, body)
-			u.w.SetTheme(th)
 			_, err := soft.NewRenderer(u.w, 1)
 			testza.AssertNoError(t, err)
+			// Another theme and back: what was measured before is drawn anew.
+			for _, th := range []gui.Theme{look.ThemeLight, look.ThemeDark, th} {
+				u.w.SetTheme(th)
+				u.settle()
+			}
 			return u, func(name string) { u.client.shot("act-"+name+"-"+theme, 1) }
 		}
 		u, shot := screen(deployments, false, nil)
