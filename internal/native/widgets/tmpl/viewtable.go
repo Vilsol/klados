@@ -329,7 +329,8 @@ func (v *viewed) follow(w *gui.Window, s panelview.Said) bool {
 	return true
 }
 
-// menu is that of a row: whatever can be done with it, also by a click.
+// menu is that of a row: whatever can be done with it, also by a click. The ID of
+// an item may not have a colon, or the toolkit does not find its action.
 func (v *viewed) menu(key realtime.ObjectKey) []gui.MenuItemCfg {
 	at, d := v.at, v.t.Table
 	var items []gui.MenuItemCfg
@@ -340,18 +341,22 @@ func (v *viewed) menu(key realtime.ObjectKey) []gui.MenuItemCfg {
 		items = append(items, more...)
 	}
 	var leads, copies, does []gui.MenuItemCfg
+	named := false
 	if a, _ := v.onClick(key); a != nil {
 		leads = append(leads, gui.MenuItemText("click", panelview.Clean(title(&a.Label))))
 	}
-	copies = append(copies, gui.MenuItemText("name", "Copy name"))
 	for i, c := range v.t.Columns() {
 		s := v.said(key, c)
 		if s.Link {
-			leads = append(leads, gui.MenuItemText("to:"+c, "Go to "+panelview.Head(s.Text, 60)))
+			leads = append(leads, gui.MenuItemText("to-"+c, "Go to "+panelview.Head(s.Text, 60)))
 		}
 		if s.Copy != "" {
-			copies = append(copies, gui.MenuItemText("copy:"+c, "Copy "+panelview.Clean(title(&d.Columns[i].Label))))
+			named = named || s.Copy == key.Name
+			copies = append(copies, gui.MenuItemText("copy-"+c, "Copy "+panelview.Clean(title(&d.Columns[i].Label))))
 		}
+	}
+	if !named {
+		copies = append(copies, gui.MenuItemText("name", "Copy name"))
 	}
 	run, row := at.Panel.actions, v.row(key)
 	for i, a := range at.shown(d.RowActions) {
@@ -362,7 +367,7 @@ func (v *viewed) menu(key realtime.ObjectKey) []gui.MenuItemCfg {
 		case run.RunningRow(a, row):
 			does = append(does, gui.MenuSubtitle(label+": running"))
 		default:
-			does = append(does, gui.MenuItemText("do:"+strconv.Itoa(i), label))
+			does = append(does, gui.MenuItemText("do-"+strconv.Itoa(i), label))
 		}
 	}
 	group(leads...)
@@ -373,7 +378,7 @@ func (v *viewed) menu(key realtime.ObjectKey) []gui.MenuItemCfg {
 
 func (v *viewed) onMenu(w *gui.Window, item string, key realtime.ObjectKey) {
 	at := v.at
-	what, which, _ := strings.Cut(item, ":")
+	what, which, _ := strings.Cut(item, "-")
 	switch what {
 	case "click":
 		v.click(w, key)
