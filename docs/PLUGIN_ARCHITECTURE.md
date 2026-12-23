@@ -140,7 +140,7 @@ cert-manager-1.0.0.oci.tar.gz
         ├── <manifest>              references layers below
         ├── <config>                plugin manifest.json
         ├── <layer-wasm>            plugin.wasm
-        └── <layer-ui>              ui/ and assets/ as tar
+        └── <layer-ui>              ui/, assets/ and strings/ as tar
 ```
 
 On import, the host detects compression by checking gzip magic bytes (`1f 8b`) and handles both formats transparently.
@@ -171,7 +171,7 @@ klados plugin preview ./my-plugin --serve                → its templates in th
 klados plugin test ./my-plugin                           → the cases in testdata/; --update writes what is expected
 ```
 
-An archive has `manifest.json`, the module, `ui/`, `assets/` and `descriptors/`, and nothing else of the folder.
+An archive has `manifest.json`, the module, `ui/`, `assets/`, `strings/` and `descriptors/`, and nothing else of the folder.
 
 ```
 klados plugin pack ./cert-manager/                      → cert-manager-1.0.0.oci.tar.gz

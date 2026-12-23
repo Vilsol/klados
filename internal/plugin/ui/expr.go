@@ -544,8 +544,11 @@ func singleIdent(src string) bool {
 func authorNames(free []string) []string {
 	out := make([]string, len(free))
 	for i, f := range free {
-		if f == LetVariable {
+		switch f {
+		case LetVariable:
 			f = nLet
+		case celenv.StringsVariable:
+			f = nStrings
 		}
 		out[i] = f
 	}

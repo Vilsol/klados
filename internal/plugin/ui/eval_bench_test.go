@@ -21,14 +21,7 @@ type benchCase struct {
 func benchCases(b *testing.B) []benchCase {
 	var out []benchCase
 	for _, name := range sortedKeys(conformanceManifests) {
-		files := map[string]string{}
-		ys, _ := filepath.Glob(conformanceDir(b, "templates", name, "*.yaml"))
-		for _, y := range ys {
-			src, _ := os.ReadFile(y)
-			files["ui/"+filepath.Base(y)] = string(src)
-		}
-		m := manifest(b, conformanceManifests[name])
-		set := Load(Input{Dir: plugin(b, files), Manifest: m, OwnKey: pluginKey(m.Name)})
+		set, m := conformanceSet(b, name), manifest(b, conformanceManifests[name])
 		for _, tm := range set.Templates {
 			dir := conformanceDir(b, "models", name, tm.ID)
 			entries, _ := os.ReadDir(dir)

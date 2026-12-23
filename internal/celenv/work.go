@@ -527,6 +527,7 @@ var works = map[string]work{
 	countByFn:         {args: "l", of: groupWork},
 	groupByFn:         {args: "l", of: groupWork},
 	sumByFn:           {args: "l", of: perItem(itemWork)},
+	messageFn:         {of: perByte(4), grows: messageBound},
 }
 
 func listOnly(v ref.Val) int64 {

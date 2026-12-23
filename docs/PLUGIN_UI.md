@@ -288,7 +288,8 @@ plugins/flux-ui/
 │   ├── overview-page.yaml
 │   └── fragments/
 │       └── source-ref.yaml       reusable block trees (section 3.9)
-├── strings/                       optional translations (section 11.3)
+├── strings/                       optional messages by language (section 11.3)
+│   ├── en.json
 │   └── de.json
 ├── assets/                        optional images (PNG, SVG), at most 2 MiB in all
 └── plugin.wasm                    optional: enrichers, data functions, commands
@@ -3436,8 +3437,8 @@ Code: `frontend/src/lib/plugins/ui/blocks/`. Where the spec left a choice:
     raised to AA on the page, on a surface and on their own tint
     (`.plugin-ui` in `theme.css`), so a panel's blue and red differ slightly
     from the rest of the app until its own tokens are raised.
-14. **Not there yet.** The app has no density setting and no translations;
-    11.2 and 11.3 have nothing to follow. `picture` is not in the schema.
+14. **Not there yet.** The app has no density setting and no translations of its
+    own words; 11.2 has nothing to follow.
 15. **Schema gaps.** An error block does not say whether a data source
     failed, so Retry (4.2) cannot be offered. `fields` and `stats` items have
     no `k`; the label stands in for it.
@@ -3858,7 +3859,7 @@ their arguments.
 | `fraction(start, end, at timestamp) -> double` | `fraction(t(status.notBefore), t(status.notAfter), host.now)` | 0 to 1, clamped; 0 when end ≤ start |
 | `seconds(dyn) -> double` | `seconds(spec.interval)` | a duration, a number of seconds, or text like `90m`: what a duration sorts by |
 | `formatDuration(duration, int precision = 2) -> string` | `formatDuration(duration('9000s'))` | `"2h30m"` |
-| `t(dyn) -> timestamp` | `t(status.notAfter)` | like `timestamp()`, but also accepts Kubernetes' `2026-01-02T03:04:05Z` with or without fractions |
+| `t(dyn) -> timestamp` | `t(status.notAfter)` | like `timestamp()`, but also accepts Kubernetes' `2026-01-02T03:04:05Z` with or without fractions. With a constant text that is no time, or a second argument, it is a message |
 
 **Quantities** (on top of the Kubernetes `quantity` library)
 
@@ -3889,6 +3890,7 @@ their arguments.
 | `plural(int n, string one, string many = one + 's') -> string` | `plural(3, 'node')` | `"3 nodes"` |
 | `truncate(string, int) -> string` | `truncate(msg, 80)` | ends in "…" |
 | `humanize(number) -> string` | `humanize(12345)` | `"12.3k"` |
+| `t(string key, dyn args) -> string` **(1.1)** | `t('pods.ready', {'n': 3})` | a message of `strings/` in the user's language (11.3) |
 
 `toneOf` (case-insensitive, without the `Init:` before what an init container
 is at), the one table that replaces `badgeClass`, `StatusBadge` and the others.
@@ -5217,9 +5219,30 @@ content as it does to the app's own pages. A template cannot set density.
 
 - **Literal strings** are the default. Prose fields are plain strings in
   the author's language.
-- **Optional string tables (1.1).** `strings/<locale>.json` maps keys to
-  messages. A prose field may be `$t:key` or contain `${t('key', arg)}`.
-- **Lookup order:** exact locale, then language, then the literal key.
+- **Optional string tables** (1.1, T49, as built: `internal/plugin/ui/strings.go`).
+  `strings/<locale>.json` is one map from key to message, `{"pods.ready": "{n} of {total} pods are
+  ready"}`. The file has the name of a BCP 47 tag (`en`, `pt-BR`); a key has letters, digits, dots, `-`
+  and `_`. The files count among those of the templates (5.6, 10.8), and a message has at most 4 KiB.
+- **Using one.** A prose field is `$t:key`, or contains `${t('key')}` or `${t('key', arg)}`; `t()` works in every
+  expression of a panel. `arg` fills the places in braces: a map by name (`{n}`), a list by number
+  (`{0}`, `{1}`), anything else as `{0}`. A number is put in as its digits. A place without a
+  value stays as it is written.
+- **`t()` has two meanings.** `t(x)` has always been a time (5.3), and still is; with a constant text that is
+  no time, or with a second argument, it is a message. So a key that is computed needs the
+  second one: `t('phase.' + status.phase, null)`.
+- **Lookup order:** exact locale, then language, then English, then the literal key; for each message by
+  itself, so `pt-BR.json` holds only what differs from `pt.json`. English stands in because klados itself is in
+  it: a user of a third language would read keys otherwise.
+- **`plugin check` says**, as warnings: a key that is not in `en.json` (with the nearest one), no
+  `en.json`, what a language lacks of English or has beyond it, a place in braces that English does not have, a file
+  that no language names. What cannot be read is an error.
+- **Not in cells.** What is computed once for all windows has no language: the label and the value of a
+  `listColumn`, the columns of a view table (their labels do), filters and facets. A tab or an
+  entry whose label is a message appears under it when its panel is open, as with any computed label.
+- **Plural forms** are not there: give both sentences and choose, or use `plural()` in English.
+- **The user's language** is the browser's in the web client, and that of `LC_ALL`, `LC_MESSAGES` or `LANG`
+  in the native one (`boot.Locale`), which writes the numbers of templates by it too.
+  In a test case it is `host: {locale: lv}` (10.5).
 - **Formatting.** Renderers format times and numbers in the user's locale.
   Host helpers (`plural`, `humanize`) use `host.locale`.
 - **Host strings are the app's.** State texts, confirmation chrome and
@@ -6237,7 +6260,7 @@ Wave 1 is `ui/1.0`; wave 2 is `ui/1.1`.
 | T46 | `picture`: SVG sanitiser, block, regions. **Done** (4.4.9), on both frontends | `internal/plugin/ui/svg*.go`, `eval_picture.go`, `frontend/src/lib/plugins/ui/picture/`, `internal/native/widgets/tmpl/picture.go` | T17, T22 |
 | T47 | Rows 11 to 24 of section 12 as conformance fixtures | `testdata/ui-conformance/` | T36 |
 | T48 | Rows 25 to 38 of section 12 as conformance fixtures | same | T36 |
-| T49 | i18n string tables and `t()` | `internal/plugin/ui/`, loader | T7 |
+| T49 | i18n string tables and `t()`. **Done** (11.3), on both frontends | `internal/plugin/ui/strings.go`, `internal/celenv/message.go`, `internal/ui/boot/locale.go` | T7 |
 
 ### 14.4 What can run in parallel
 

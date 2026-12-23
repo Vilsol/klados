@@ -1,0 +1,30 @@
+# A tab whose words are messages (11.3): the user reads them in their language, or in
+# English.
+schema: ui/1.1
+slot: detailTab
+id: words
+label: $t:tab.title
+gvr: core.v1.pods
+blocks:
+  - callout:
+      tone: info
+      title: $t:callout.title
+      body: "${t('callout.body', {'pod': metadata.name, 'node': spec.nodeName})}"
+  - fields:
+      items:
+        - {label: "$t:phase", value: {badge: "t('phase.' + status.phase, null)", tone: toneOf(status.phase)}}
+        - {label: "$t:containers", value: "t('containers.of', [size(spec.containers), metadata.namespace])"}
+        - {label: "$t:limit", value: {quantity: spec.none, empty: "$t:none"}}
+  - table:
+      title: "${t('containers')} (${total})"
+      rows: spec.containers
+      columns:
+        - {label: "$t:name", value: row.name}
+        - {label: "$t:image", value: row.image}
+      rowActions: [{id: copy, label: "${t('copy', row.name)}", copy: row.image}]
+      empty: $t:none
+  - actions:
+      - id: restart
+        label: $t:restart
+        delete: {}
+        confirm: {title: "${t('restart.title', metadata.name)}", body: $t:restart.body, confirmLabel: $t:restart}

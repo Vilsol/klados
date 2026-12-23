@@ -1,0 +1,17 @@
+{
+  "tab.title": "Words",
+  "callout.title": "This pod in your language",
+  "callout.body": "{pod} runs on {node}.",
+  "phase": "Phase",
+  "phase.Running": "Running",
+  "containers": "Containers",
+  "containers.of": "{0} in {1}",
+  "limit": "Limit",
+  "none": "None",
+  "name": "Name",
+  "image": "Image",
+  "copy": "Copy the image of {0}",
+  "restart": "Restart",
+  "restart.title": "Restart {0}?",
+  "restart.body": "Its controller starts another."
+}

@@ -444,8 +444,8 @@ type packedLayer struct {
 }
 
 // packedDirs are the folders of a plugin that an archive has, by layer. The images
-// of templates are in assets.
-var packedDirs = []packedLayer{{mediaTypeUI, []string{"ui", "assets"}}, {mediaTypeDescriptors, []string{"descriptors"}}}
+// of templates are in assets, their messages in strings.
+var packedDirs = []packedLayer{{mediaTypeUI, []string{"ui", "assets", "strings"}}, {mediaTypeDescriptors, []string{"descriptors"}}}
 
 // packed tells whether Pack takes a file or folder of the plugin along.
 func packed(rel string) bool {

@@ -630,7 +630,7 @@
     },
     "ValueImage": {
       "x-element": "image", "x-since": "1.0",
-      "description": "A PNG, WebP or SVG from the plugin's assets/ (no remote URLs; SVG is sanitised at load). Web: img. go-gui: Image, Svg.",
+      "description": "A PNG, WebP or SVG from the plugin's assets/ (no remote URLs). Web: img. go-gui: Image, Svg.",
       "$ref": "#/$defs/ValueShared", "required": ["image", "alt"], "unevaluatedProperties": false,
       "properties": {
         "image": { "type": "string", "pattern": "^assets/([A-Za-z0-9._-]+/)*[A-Za-z0-9._-]+\\.(png|webp|svg)$", "description": "The path under assets/." },

@@ -531,6 +531,16 @@ func listSite(owner, key string) bool {
 }
 
 func (w *tw) text(n *node, path []string, s string, sc scope) {
+	if key, ok := strings.CutPrefix(s, "$t:"); ok {
+		if !reMessageKey.MatchString(key) {
+			w.problem(n, -1, path, 3, SeverityError, quoteWord(key)+" is no key of a message", "write $t: and a key of strings/en.json, and nothing else; in a longer text ${t('key')}")
+			return
+		}
+		if e := w.compileSite(n, path, "t('"+key+"', null)", "string", sc, siteOpts{text: true}); e != nil {
+			w.tmpl.Texts[w.ptr(path)] = &Text{Parts: []TextPart{{Expr: e}}}
+		}
+		return
+	}
 	if !strings.Contains(s, "${") {
 		return
 	}
@@ -676,6 +686,10 @@ func (w *tw) compileSite(n *node, path []string, src, want string, sc scope, o s
 				cell = false
 			}
 		}
+	}
+	if slices.Contains(c.free, nStrings) {
+		w.needs("t()", "ui/1.1")
+		w.messageKeys(n, path, src, celenv.MessageKeys(c.parsed.Ast), o.offset)
 	}
 	line, col := w.pos(n, offsetPlus(0, o.offset))
 	e := &Expr{Source: src, Type: want, Line: line, Col: col, Program: c.prg, CostLimit: limit, Reads: c.free, Cell: cell, Invocation: sc.invocation, Guards: sc.guards,

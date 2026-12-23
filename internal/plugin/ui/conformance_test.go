@@ -25,6 +25,8 @@ var conformanceManifests = map[string]string{
 	"gateway-ui": `{"schemaVersion": 1, "name": "gateway-ui", "version": "0.1.0", "displayName": "Gateway UI", "minHostVersion": "0.1.0",
 		"permissions": {"resources": [{"group": "gateway.networking.k8s.io", "version": "v1", "resource": "httproutes", "verbs": ["get", "list", "watch"]}, {"group": "", "version": "v1", "resource": "services", "verbs": ["get"]}]},
 		"extensions": {"ui": ["ui/"]}}`,
+	"words-ui": `{"schemaVersion": 1, "name": "words-ui", "version": "0.1.0", "displayName": "Words UI", "minHostVersion": "0.1.0",
+		"permissions": {"resources": [{"group": "", "version": "v1", "resource": "pods", "verbs": ["delete"]}]}, "extensions": {"ui": ["ui/"]}}`,
 	"load-ui": `{"schemaVersion": 1, "name": "load-ui", "version": "0.1.0", "displayName": "Load UI", "minHostVersion": "0.1.0",
 		"permissions": {"resources": [{"group": "", "version": "v1", "resource": "pods", "verbs": ["list"]}]},
 		"extensions": {"ui": ["ui/"], "enrichers": {"wasm": "plugin.wasm", "gvrs": ["core.v1.nodes"]}, "data": [{"name": "load"}, {"name": "profile"}]}}`,
@@ -62,19 +64,11 @@ func TestConformanceTemplatesLoadClean(t *testing.T) {
 	for _, e := range entries {
 		name := e.Name()
 		t.Run(name, func(t *testing.T) {
-			m, ok := conformanceManifests[name]
-			if !ok {
+			if _, ok := conformanceManifests[name]; !ok {
 				t.Fatalf("no manifest for conformance plugin %s", name)
 			}
-			files := map[string]string{}
 			ys, _ := filepath.Glob(filepath.Join(base, name, "*.yaml"))
-			for _, y := range ys {
-				b, err := os.ReadFile(y)
-				testza.AssertNoError(t, err)
-				files["ui/"+filepath.Base(y)] = string(b)
-			}
-			set := loadPlugin(t, plugin(t, files), manifest(t, m))
-			testza.AssertEqual(t, "", problemLines(set.Problems))
+			set := conformanceSet(t, name)
 			testza.AssertEqual(t, len(ys), len(set.Templates))
 			total += len(set.Templates)
 			for _, tm := range set.Templates {
@@ -83,7 +77,7 @@ func TestConformanceTemplatesLoadClean(t *testing.T) {
 			}
 		})
 	}
-	testza.AssertEqual(t, 20, total)
+	testza.AssertEqual(t, 21, total)
 }
 
 // The complete plugin of section 13 loads clean, with its manifest.

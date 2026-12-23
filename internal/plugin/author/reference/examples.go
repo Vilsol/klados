@@ -86,7 +86,7 @@ func newExamples(ctx context.Context, _ string) (*examples, error) {
 		return nil, err
 	}
 	e := &examples{ctx, dir}
-	for name, src := range map[string]string{"manifest.json": manifest, "assets/logo.svg": logo, "testdata/ui/detailTab/example/a/object.yaml": widget} {
+	for name, src := range map[string]string{"manifest.json": manifest, "assets/logo.svg": logo, "strings/en.json": `{"pods.ready": "{n} pods are ready"}`, "testdata/ui/detailTab/example/a/object.yaml": widget} {
 		if err := e.write(name, src); err != nil {
 			e.close()
 			return nil, err

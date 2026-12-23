@@ -334,7 +334,7 @@ field "Value": Read-only
 
 ## image
 
-A PNG, WebP or SVG from the plugin's assets/ (no remote URLs; SVG is sanitised at load). Web: img. go-gui: Image, Svg. Since ui/1.0.
+A PNG, WebP or SVG from the plugin's assets/ (no remote URLs). Web: img. go-gui: Image, Svg. Since ui/1.0.
 
 | Field | Type | Default | |
 |---|---|---|---|

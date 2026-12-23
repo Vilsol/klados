@@ -6,7 +6,7 @@
 
 A block is a part of a panel, one under the other. Its type is the key that it has.
 
-[text](#text) · [markdown](#markdown) · [callout](#callout) · [emptyState](#emptystate) · [fields](#fields) · [stats](#stats) · [code](#code) · [diff](#diff) · [section](#section) · [group](#group) · [tabs](#tabs) · [columns](#columns) · [grid](#grid) · [card](#card) · [repeat](#repeat) · [table](#table) · [list](#list) · [tree](#tree) · [conditions](#conditions) · [timeline](#timeline) · [steps](#steps) · [events](#events) · [logs](#logs) · [chart](#chart) · [graph](#graph) · [terminal](#terminal) · [related](#related) · [metadata](#metadata) · [overview](#overview) · [yaml](#yaml) · [form](#form) · [actions](#actions)
+[text](#text) · [markdown](#markdown) · [callout](#callout) · [emptyState](#emptystate) · [fields](#fields) · [stats](#stats) · [code](#code) · [diff](#diff) · [section](#section) · [group](#group) · [tabs](#tabs) · [columns](#columns) · [grid](#grid) · [card](#card) · [repeat](#repeat) · [table](#table) · [list](#list) · [tree](#tree) · [conditions](#conditions) · [timeline](#timeline) · [steps](#steps) · [events](#events) · [logs](#logs) · [chart](#chart) · [picture](#picture) · [graph](#graph) · [terminal](#terminal) · [related](#related) · [metadata](#metadata) · [overview](#overview) · [yaml](#yaml) · [form](#form) · [actions](#actions)
 
 ## Fields of all
 
@@ -749,6 +749,30 @@ chart:
 ```text
 chart: area, auto, 1h
   series "CPU": 0 points, loading
+```
+
+## picture
+
+A drawing that the plugin computes as SVG, for what no other block shows, with regions that can be clicked. klados reads shapes and texts out of the SVG and writes them anew; what it does not draw is said below the view. Accessibility: an image named by alt, and a group of the regions with one stop for Tab, the arrows going from region to region. Web: img. go-gui: Svg. Since ui/1.1.
+
+| Field | Type | Default | |
+|---|---|---|---|
+| `picture` | CEL → map |  | {svg, alt, regions?}, as a rule the result of a data function: data.<name>. svg is the source of an SVG of at most 256 KiB. alt says in words what it shows, and is required. regions is a list of {x, y, w, h, label, action}, rectangles in the coordinates of the SVG's viewBox: label is the name of one, action the id of what it does; at most 500. |
+| `size` | `m` \| `l` \| `full` | `l` | How large it is drawn, never wider than its place: m and l in its own size and at most 240 and 480 pixels high, full as wide as its place and at most 2,000 pixels high. |
+| `regions` | list of [actions](actions.md) |  | What a click on a region does, or Enter: a region names one of these by its id, and is item in it. Only open, navigate, external, copy, dialog, openPanel and a command that does not mutate (checked by the loader). |
+
+```yaml
+picture: "{'svg': '<svg width=\"120\" height=\"40\"><circle cx=\"20\" cy=\"20\" r=\"15\"/></svg>', 'alt': 'One node, web-0', 'regions': [{'label': 'web-0', 'action': 'pod', 'x': 5, 'y': 5, 'w': 30, 'h': 30}]}"
+regions:
+  - id: pod
+    label: Open ${item.label}
+    open: ref('core.v1.pods', 'shop', item.label)
+```
+
+```text
+picture "One node, web-0": l
+  region "web-0"
+    button "Open web-0": open
 ```
 
 ## graph

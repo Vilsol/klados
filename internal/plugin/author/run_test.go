@@ -68,6 +68,8 @@ var conformanceManifests = map[string]string{
 	"gateway-ui": `{"schemaVersion": 1, "name": "gateway-ui", "version": "0.1.0", "displayName": "Gateway UI", "minHostVersion": "0.1.0",
 		"permissions": {"resources": [{"group": "gateway.networking.k8s.io", "version": "v1", "resource": "httproutes", "verbs": ["get", "list", "watch"]}, {"group": "", "version": "v1", "resource": "services", "verbs": ["get"]}]},
 		"extensions": {"ui": ["ui/"]}}`,
+	"words-ui": `{"schemaVersion": 1, "name": "words-ui", "version": "0.1.0", "displayName": "Words UI", "minHostVersion": "0.1.0",
+		"permissions": {"resources": [{"group": "", "version": "v1", "resource": "pods", "verbs": ["delete"]}]}, "extensions": {"ui": ["ui/"]}}`,
 	"load-ui": `{"schemaVersion": 1, "name": "load-ui", "version": "0.1.0", "displayName": "Load UI", "minHostVersion": "0.1.0",
 		"permissions": {"resources": [{"group": "", "version": "v1", "resource": "pods", "verbs": ["list"]}]},
 		"extensions": {"ui": ["ui/"], "enrichers": {"wasm": "plugin.wasm", "gvrs": ["core.v1.nodes"]}, "data": [{"name": "load"}, {"name": "profile"}]}}`,
@@ -107,6 +109,7 @@ func TestCases_AreThoseOfTheSuite(t *testing.T) {
 				}
 			}
 			add("templates/"+name+"/*.yaml", func(f string) string { return "ui/" + filepath.Base(f) })
+			add("templates/"+name+"/strings/*.json", func(f string) string { return "strings/" + filepath.Base(f) })
 			add("fixtures/*.*", func(f string) string { return "fixtures/" + filepath.Base(f) })
 			slots := map[string]string{}
 			for _, tmpl := range open(t, folder(t, files)).UI.Templates {
