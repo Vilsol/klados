@@ -68,8 +68,13 @@ func (a *App) commandList() []command {
 		{id: "toggle-sidebar", group: navigation, title: "Show or hide the sidebar", keys: "Ctrl+B", when: inCluster, do: a.toggleSidebar},
 		{id: "switch-cluster", group: navigation, title: "Switch cluster", keys: "Alt+C", do: a.openSwitcher},
 		{id: "clusters", group: navigation, title: "Show the list of clusters", keys: "Alt+Home", do: func(*gui.Window) { a.sh.Go(shell.Place{}) }},
+		{id: "add-kubeconfig", group: navigation, title: "Add a kubeconfig", do: a.addKubeconfig},
 		{id: "namespaces", group: navigation, title: "Choose namespaces", keys: "Alt+N", when: inCluster, do: a.openNamespaces},
-		{id: "favorite", group: navigation, title: "Make the kind, or the namespace in its list, a favourite, or no longer", keys: "Ctrl+D", anywhere: true, when: func() bool { namespace, gvr := a.favorite(); return namespace+gvr != "" }, do: a.toggleFavorite},
+		{id: "favorite", group: navigation, title: "Make the kind, or the namespace or cluster in its list, a favourite, or no longer", keys: "Ctrl+D", anywhere: true, when: func() bool { namespace, gvr := a.favorite(); return namespace+gvr+string(a.atCluster()) != "" }, do: a.toggleFavorite},
+		{id: "port-forwards", group: navigation, title: "Show the port-forwards", keys: "Alt+P", when: inCluster, do: func(*gui.Window) { a.sh.OpenPage(shell.Forwards) }},
+		{id: "forward-port", group: resources, title: "Forward a port", when: func() bool { return a.sh.Place().Context != "" && a.sh.NoForwards() == "" }, do: func(w *gui.Window) {
+			a.forward(w, realtime.ObjectRef{Context: string(a.sh.Place().Context), GVR: "core.v1.services", Namespace: a.namespaceNow()}, 0)
+		}},
 		{id: "back", group: navigation, title: "Go back", keys: "Alt+Left", when: func() bool { return a.sh.CanGoBack() }, do: func(*gui.Window) { a.sh.Back() }},
 		{id: "forward", group: navigation, title: "Go forward", keys: "Alt+Right", when: func() bool { return a.sh.CanGoForward() }, do: func(*gui.Window) { a.sh.Forward() }},
 
@@ -135,6 +140,7 @@ var widgetGroups = []widgetGroup{
 		{"Shift+Up or Shift+Down", "Shift and a click", "Select all rows up to there"},
 		{"Menu or Shift+F10", "the right button", "What can be done with the row"},
 		{"Delete", "", "In the list of clusters: disconnect"},
+		{"Menu", "its … button", "In the list of clusters: what can be done with one"},
 		{"Tab", "", "Go to the titles of the columns; there:"},
 		{"Left or Right or Home or End", "", "Go through the titles"},
 		{"Enter", "", "Sort by the column; again, the other way"},

@@ -39,10 +39,11 @@ func (b *Backend) AddKubeconfig(ctx context.Context, from backend.NewKubeconfig,
 
 func (b *Backend) RemoveKubeconfig(ctx context.Context, path string, fn func(error)) {
 	once(ctx, b, func(context.Context) error {
-		if _, err := b.clusters.RemoveKubeconfigPath(path); err != nil {
+		_, err := b.clusters.RemoveKubeconfigPath(path)
+		b.keepPaths()
+		if err != nil {
 			return err
 		}
-		b.keepPaths()
 		if b.app.Imported(path) {
 			return os.Remove(path)
 		}
@@ -56,7 +57,8 @@ func (b *Backend) OwnKubeconfig(path string) (own, imported bool) {
 	return own, b.app.Imported(path)
 }
 
-// keepPaths keeps the files that config.json does not have.
+// keepPaths keeps the files that config.json does not have, and has the contexts read
+// again.
 func (b *Backend) keepPaths() {
 	var own []string
 	b.settings.Read(func(c *config.Config) {
@@ -67,4 +69,5 @@ func (b *Backend) keepPaths() {
 		}
 	})
 	b.session.Update(func(s *session.Session) { s.KubeconfigPaths = own })
+	b.connections.changed.poke()
 }

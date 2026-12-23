@@ -4,7 +4,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Vilsol/klados/internal/ui/backend"
 	"github.com/Vilsol/klados/internal/ui/events"
+	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/state"
 )
 
@@ -20,6 +22,11 @@ type SideRow struct {
 	Open      bool
 	GVR       string
 	Available bool
+	// Page is one to go to. Forward is a port-forward, whose state has this Tone.
+	Page    string
+	Forward string
+	Tone    list.Tone
+	State   string
 }
 
 const (
@@ -48,6 +55,8 @@ type Sidebar struct {
 	rows   []SideRow
 	snap   *state.Snapshot
 	filter string
+	// forwards are those of the cluster on screen.
+	forwards func() []backend.Forward
 }
 
 func (b *Sidebar) isOpen(key string) bool {
@@ -128,6 +137,37 @@ func (b *Sidebar) Rows(snap *state.Snapshot) []SideRow {
 }
 
 func (b *Sidebar) list(snap *state.Snapshot) []SideRow {
+	return append(b.kinds(snap), b.forwardRows()...)
+}
+
+// forwardRows are the page of the port-forwards, and those that run.
+func (b *Sidebar) forwardRows() []SideRow {
+	const label = "Port Forwards"
+	matches := func(text string) bool {
+		for w := range strings.FieldsSeq(strings.ToLower(b.Filter)) {
+			if !strings.Contains(strings.ToLower(text), w) {
+				return false
+			}
+		}
+		return true
+	}
+	if !matches(label) {
+		return nil
+	}
+	out := []SideRow{{Key: "page:" + Forwards, Label: label, Page: Forwards, Available: true}}
+	if b.forwards == nil {
+		return out
+	}
+	for _, f := range b.forwards() {
+		if f.Own && f.Enabled {
+			state, tone := ForwardState(f)
+			out = append(out, SideRow{Key: "forward:" + f.ID, Label: ForwardPort(f) + "  →  " + ForwardName(f), Depth: 1, Page: Forwards, Forward: f.ID, Tone: tone, State: state, Available: true})
+		}
+	}
+	return out
+}
+
+func (b *Sidebar) kinds(snap *state.Snapshot) []SideRow {
 	out := []SideRow{}
 	words := strings.Fields(strings.ToLower(b.Filter))
 	matches := func(k state.SidebarKind) bool {
@@ -135,8 +175,8 @@ func (b *Sidebar) list(snap *state.Snapshot) []SideRow {
 			return !strings.Contains(strings.ToLower(k.Label), w) && !strings.Contains(k.GVR, w)
 		})
 	}
-	kinds := func(list []state.SidebarKind, depth int) (rows []SideRow) {
-		for _, k := range list {
+	kinds := func(of []state.SidebarKind, depth int) (rows []SideRow) {
+		for _, k := range of {
 			if !matches(k) {
 				continue
 			}
@@ -295,7 +335,7 @@ func (b *Sidebar) In(rows []SideRow) {
 	i := b.At(rows)
 	r := rows[i]
 	switch b.Cursor = r.Key; {
-	case r.GVR != "":
+	case r.GVR != "", r.Page != "":
 	case !r.Open:
 		b.set(r.Key, true)
 	default:

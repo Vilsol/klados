@@ -14,6 +14,8 @@ import (
 	"github.com/Vilsol/klados/internal/realtime/export"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/resource"
+	"github.com/Vilsol/klados/internal/services"
+	"github.com/Vilsol/klados/internal/session"
 	"github.com/Vilsol/klados/internal/testenv"
 	"github.com/Vilsol/klados/internal/ui/backend"
 	"github.com/Vilsol/klados/internal/ui/backend/inproc"
@@ -423,25 +425,25 @@ func TestSidebar(t *testing.T) {
 	snap := snapshot()
 	var b Sidebar
 	rows := func() []SideRow { return b.Rows(snap) }
-	testza.AssertEqual(t, []string{"0 Workloads", "1 Pods", "1 Jobs", "0 Config", "0 Custom Resources", "0 Event Stream"}, labels(rows()))
+	testza.AssertEqual(t, []string{"0 Workloads", "1 Pods", "1 Jobs", "0 Config", "0 Custom Resources", "0 Event Stream", "0 Port Forwards"}, labels(rows()))
 	testza.AssertFalse(t, rows()[2].Available)
 
 	b.Reveal(snap, "acme.cert-manager.io.v1.orders")
-	testza.AssertEqual(t, []string{"0 Workloads", "1 Pods", "1 Jobs", "0 Config", "0 Custom Resources", "1 cert-manager.io", "2 acme", "3 Order", "2 Certificate", "0 Event Stream"}, labels(rows()))
+	testza.AssertEqual(t, []string{"0 Workloads", "1 Pods", "1 Jobs", "0 Config", "0 Custom Resources", "1 cert-manager.io", "2 acme", "3 Order", "2 Certificate", "0 Event Stream", "0 Port Forwards"}, labels(rows()))
 	testza.AssertEqual(t, "Order", rows()[b.At(rows())].Label)
 	at := func() string { return rows()[b.At(rows())].Label }
 	b.Out(rows())
 	testza.AssertEqual(t, "acme", at())
 	b.Out(rows())
 	testza.AssertEqual(t, "acme", at(), "closed")
-	testza.AssertLen(t, rows(), 9)
+	testza.AssertLen(t, rows(), 10)
 	b.In(rows())
 	b.In(rows())
 	testza.AssertEqual(t, "Order", at())
 	b.Move(rows(), -100)
 	testza.AssertEqual(t, "Workloads", at())
 	b.Move(rows(), 100)
-	testza.AssertEqual(t, "Event Stream", at())
+	testza.AssertEqual(t, "Port Forwards", at())
 	b.Move(rows(), -100)
 	b.Reveal(snap, "core.v1.events")
 	testza.AssertEqual(t, "Event Stream", at())
@@ -470,7 +472,7 @@ func TestSidebar_FavouritesAndTyping(t *testing.T) {
 	b.ToggleFavorite("core.v1.pods")
 	b.ToggleFavorite("gone.example.com.v1.things")
 	testza.AssertEqual(t, 3, kept)
-	testza.AssertEqual(t, []string{"0 Favourites", "1 Order", "1 Pods", "0 Workloads", "1 Pods", "1 Jobs", "0 Config", "0 Custom Resources", "0 Event Stream"}, labels(rows()))
+	testza.AssertEqual(t, []string{"0 Favourites", "1 Order", "1 Pods", "0 Workloads", "1 Pods", "1 Jobs", "0 Config", "0 Custom Resources", "0 Event Stream", "0 Port Forwards"}, labels(rows()))
 	testza.AssertTrue(t, &rows()[0] == &rows()[0], "nothing changed, and nothing is made again")
 
 	b.Move(rows(), 2)
@@ -678,7 +680,7 @@ func TestPalette_HasTheKindsAndClusters(t *testing.T) {
 func TestClusters(t *testing.T) {
 	list := snapshot().Contexts
 	names := func(filter string) (out []string) {
-		for _, kc := range Clusters(list, filter) {
+		for _, kc := range Clusters(list, filter, "", nil) {
 			out = append(out, kc.DisplayName)
 		}
 		return out
@@ -712,4 +714,27 @@ func TestNotes(t *testing.T) {
 	testza.AssertEqual(t, " (values of 1 Secret redacted, 2 metadata only)", notes(synthetic.GVRSecrets, backend.Exported{Counts: export.Counts{Redacted: 1, Partial: 2}}))
 	testza.AssertEqual(t, " (binary values of 2 ConfigMaps redacted, 3 skipped, details forbidden, list was partial)",
 		notes(synthetic.GVRConfigMaps, backend.Exported{Counts: export.Counts{Redacted: 2, Skipped: 3}, Details: realtime.StateForbidden, State: realtime.StatePartial}))
+}
+
+func TestClusters_OrderAndFavourites(t *testing.T) {
+	list := []cluster.KubeContext{{ID: "1", DisplayName: "c"}, {ID: "2", DisplayName: "a"}, {ID: "3", DisplayName: "b", Status: cluster.StatusConnected}}
+	for _, c := range []struct {
+		order     string
+		favorites []string
+		want      string
+	}{{"", nil, "abc"}, {ByState, nil, "bac"}, {ByFile, nil, "cab"}, {"", []string{"1"}, "cab"}, {ByFile, []string{"3", "2"}, "abc"}} {
+		got := ""
+		for _, kc := range Clusters(list, "", c.order, c.favorites) {
+			got += kc.DisplayName
+		}
+		testza.AssertEqual(t, c.want, got, c.order, c.favorites)
+	}
+}
+
+func TestKept(t *testing.T) {
+	p := services.ParkedContext{Name: "prod"}
+	testza.AssertEqual(t, "nothing but the name", Kept(p))
+	p.Settings = config.ParkedSettings{Settings: []string{"readOnly", "accentColor", "compactRows"}, Forwards: 1, PrometheusURL: true}
+	p.Session = session.ParkedState{Tabs: 3}
+	testza.AssertEqual(t, "read-only, 2 cluster settings, a Prometheus address, a port-forward, 3 open tabs", Kept(p))
 }

@@ -24,6 +24,9 @@ func (a *App) listShown() bool {
 
 // main is the list, or what there is to say in its place.
 func (a *App) main(w *gui.Window, c *look.Colors) gui.View {
+	if a.onForwards() {
+		return a.forwardsPage(w, c)
+	}
 	if p, ok := a.sh.Page(); ok {
 		return a.pageView(p, c)
 	}

@@ -28,7 +28,7 @@ type question struct {
 
 // modal says whether a dialog has the window.
 func (a *App) modal() bool {
-	return a.change != nil || a.question != nil || a.dialog != nil || a.draft != nil || a.w.DialogIsVisible()
+	return a.change != nil || a.question != nil || a.dialog != nil || a.draft != nil || a.sheet != nil || a.w.DialogIsVisible()
 }
 
 func (a *App) openYAML(w *gui.Window, o *shell.Object) *yamlview.View {

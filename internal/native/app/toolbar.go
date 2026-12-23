@@ -154,6 +154,10 @@ func (a *App) act(w *gui.Window, p *page, act shell.Action) {
 		a.browse(w, p.o.Ref)
 		return
 	}
+	if act.Name == shell.Forward && act.Off == "" {
+		a.forward(w, p.o.Ref, 0)
+		return
+	}
 	c, why := a.sh.Act(p.o, act)
 	switch {
 	case c == nil:

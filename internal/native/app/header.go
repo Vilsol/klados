@@ -20,7 +20,7 @@ func (a *App) header(w *gui.Window, c *look.Colors) gui.View {
 	mark := Mark(a.sh.AllowsWrites())
 	// What the rest of the bar leaves to the name of the cluster and the
 	// namespaces: the mark is on every screen.
-	names := width - 190 - look.Width(w, mark)
+	names := width - look.Room(190) - look.Width(w, mark)
 	var right []gui.View
 	if b, room := a.workButton(w, wide); b != nil {
 		right, names = append(right, b.View(c)), names-room
@@ -30,7 +30,9 @@ func (a *App) header(w *gui.Window, c *look.Colors) gui.View {
 		right = append(right, look.Button{ID: "header:find", Icon: gui.IconSearch, Label: label, Says: "Find a kind, an object, a cluster or a command", Do: a.togglePalette}.View(c))
 		names -= look.Width(w, label) + 50
 	}
-	right, names = append(right, icon("settings", gui.IconGear, "Settings", true, func() { a.openSettings("", a.prefs.page) })), names-34
+	if room := look.Room(34); names-room > 0 { // Ctrl+, has them too
+		right, names = append(right, icon("settings", gui.IconGear, "Settings", true, func() { a.openSettings("", a.prefs.page) })), names-room
+	}
 
 	snap := a.sh.Snapshot()
 	trouble := gui.View(nil)

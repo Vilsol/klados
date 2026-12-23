@@ -22,6 +22,7 @@ import (
 	"github.com/Vilsol/klados/internal/native/widgets/yamlview"
 	"github.com/Vilsol/klados/internal/resource"
 	"github.com/Vilsol/klados/internal/session"
+	uibackend "github.com/Vilsol/klados/internal/ui/backend"
 	"github.com/Vilsol/klados/internal/ui/backend/inproc"
 	"github.com/Vilsol/klados/internal/ui/boot"
 	"github.com/Vilsol/klados/internal/ui/bottom"
@@ -121,11 +122,12 @@ type App struct {
 	// waiting is one to ask once change is over.
 	waiting *question
 	prefs   settingsPage
+	// sheet is a small dialog with fields, nil for none.
+	sheet *sheet
+	// forwardAt is the row of the port-forwards that the keys are at.
+	forwardAt shell.Cursor
 	// clusters is the list of them.
-	clusters struct {
-		filter string
-		at     shell.Cursor
-	}
+	clusters               clusterList
 	sideWidth, objectWidth float32
 	// overThere: the sidebar is shown over a window too narrow for it.
 	overThere bool
@@ -185,10 +187,12 @@ func (a *App) init(w *gui.Window) {
 	a.dress(w)
 	a.sh = shell.New(ctx, a.b, post, shell.Options{
 		RowHeight: look.Room(list.RowHeight), CompactRowHeight: look.Room(list.CompactRowHeight), Gutter: list.Gutter,
-		Changed:   func() { a.changed(w) },
-		Stay:      func(again func()) bool { return a.stays(w, again) },
-		Leftovers: func(l *shell.Leftovers) { a.tellLeftovers(w, l) },
-		Tab:       a.tabToKeep,
+		Changed:      func() { a.changed(w) },
+		Stay:         func(again func()) bool { return a.stays(w, again) },
+		Leftovers:    func(l *shell.Leftovers) { a.tellLeftovers(w, l) },
+		Tab:          a.tabToKeep,
+		OpenForward:  func(f uibackend.Forward) { a.openLink(w, shell.ForwardURL(f)) },
+		ForwardEnded: func(f uibackend.Forward) { a.forwardEnded(w, f) },
 		News: func(l *shell.List) {
 			if l == a.listOf && a.list != nil {
 				a.list.Changed(w)

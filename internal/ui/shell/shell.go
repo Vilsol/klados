@@ -68,6 +68,9 @@ type Options struct {
 	// Leftovers runs when helper pods of a volume browser were found that the
 	// user is to be asked about.
 	Leftovers func(*Leftovers)
+	// OpenForward runs for a port-forward that is to be opened in the browser, once
+	// it listens, and ForwardEnded for one that ended by itself.
+	OpenForward, ForwardEnded func(backend.Forward)
 	// RowHeight and CompactRowHeight of the lists, by the user's settings.
 	RowHeight, CompactRowHeight float32
 	// Gutter of the lists (list.Options).
@@ -109,6 +112,10 @@ type Shell struct {
 	looked    map[cluster.ContextID]bool
 	leftovers []*Leftovers
 	exports   []*Exporting
+	// forwards are the port-forwards of the contexts that were on screen, and toOpen
+	// the IDs of those that the browser is to open.
+	forwards map[cluster.ContextID][]backend.Forward
+	toOpen   map[string]bool
 }
 
 // New is the state of a window over b, until ctx ends.
@@ -116,6 +123,7 @@ func New(ctx context.Context, b backend.Backend, post backend.Post, opt Options)
 	s := &Shell{
 		ctx: ctx, b: b, post: post, opt: opt, places: []Place{{}},
 		left: map[cluster.ContextID]backend.Left{}, looked: map[cluster.ContextID]bool{}, recent: map[cluster.ContextID][]string{},
+		forwards: map[cluster.ContextID][]backend.Forward{}, toOpen: map[string]bool{},
 	}
 	maps.Copy(s.recent, b.Saved().Recent)
 	maps.Copy(s.left, b.Saved().Left)
@@ -400,6 +408,8 @@ func (s *Shell) show() {
 	if snap.Active == "" || snap.Active != p.Context {
 		return
 	}
+	s.followForwards(p.Context)
+	s.Sidebar.forwards = s.Forwards
 	s.showList(p.GVR, snap)
 	if s.object != nil && s.object.ID != p.Object {
 		s.object.cancel()

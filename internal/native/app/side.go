@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-gui-org/go-gui/gui"
 
+	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/session"
 	"github.com/Vilsol/klados/internal/ui/shell"
@@ -60,8 +61,21 @@ func (a *App) favorite() (namespace, gvr string) {
 	return "", ""
 }
 
+// atCluster is the cluster that the keys are at in their list, "" for none.
+func (a *App) atCluster() cluster.ContextID {
+	if a.overlay.kind != noOverlay || a.w.FocusID() != clusterID {
+		return ""
+	}
+	if l := shell.Clusters(a.sh.Snapshot().Contexts, a.clusters.filter, a.clusters.order, a.clusters.favorites); a.clusters.at.At < len(l) {
+		return l[a.clusters.at.At].ID
+	}
+	return ""
+}
+
 func (a *App) toggleFavorite(*gui.Window) {
-	if namespace, gvr := a.favorite(); namespace != "" {
+	if id := a.atCluster(); id != "" {
+		a.toggleCluster(id)
+	} else if namespace, gvr := a.favorite(); namespace != "" {
 		a.sh.ToggleFavorite(namespace)
 	} else {
 		a.sh.Sidebar.ToggleFavorite(gvr)
@@ -95,6 +109,9 @@ func (a *App) sidebar(w *gui.Window, c *look.Colors, width float32) gui.View {
 	focused := w.IsFocus(sideID)
 	at := side.At(list)
 	shown := a.sh.Place().GVR
+	if a.onForwards() {
+		shown = shell.Forwards
+	}
 	click := func(i int, w *gui.Window) {
 		if i >= len(list) {
 			return
@@ -102,6 +119,9 @@ func (a *App) sidebar(w *gui.Window, c *look.Colors, width float32) gui.View {
 		r := list[i]
 		side.Cursor = r.Key
 		switch {
+		case r.Page != "":
+			a.overThere, a.home = false, true
+			a.forwardTo(r.Forward)
 		case r.GVR == "":
 			side.Toggle(r.Key)
 		case r.Available:
@@ -149,7 +169,7 @@ func (a *App) sidebar(w *gui.Window, c *look.Colors, width float32) gui.View {
 			Color: c.Surface, A11YCfg: gui.A11YCfg{A11YLabel: "Kinds"},
 			ItemKey: func(i int) string { return list[i].Key },
 			ItemView: func(i int, _ float32) gui.View {
-				return a.sideRow(w, c, list[i], width, focused && i == at, list[i].GVR == shown, func(w *gui.Window) { click(i, w) })
+				return a.sideRow(w, c, list[i], width, focused && i == at, shown != "" && (list[i].GVR == shown || list[i].Page == shown && list[i].Forward == ""), func(w *gui.Window) { click(i, w) })
 			},
 		}))
 	}
@@ -211,7 +231,12 @@ func (a *App) sideRow(w *gui.Window, c *look.Colors, r shell.SideRow, width floa
 	ink, size, bold := c.Fg, float32(13), false
 	role, state := gui.AccessRoleTreeItem, gui.AccessStateNone
 	var content []gui.View
-	if r.GVR == "" {
+	if r.Page != "" {
+		if r.Forward != "" {
+			content = append(content, look.Dot(dotOf(c, r.Tone), 7))
+			room -= 14
+		}
+	} else if r.GVR == "" {
 		sign := "▸"
 		if r.Open {
 			sign, state = "▾", gui.AccessStateExpanded
@@ -235,6 +260,9 @@ func (a *App) sideRow(w *gui.Window, c *look.Colors, r shell.SideRow, width floa
 		content = append(content, look.Text(label, ink, size))
 	}
 	says := r.Label
+	if r.State != "" {
+		says += ", " + r.State
+	}
 	starID := "side:star-" + r.Key
 	if favorite := a.sh.Sidebar.IsFavorite(r.GVR); r.GVR != "" && (cursor || w.IsHovered("side:"+r.Key) || w.IsHovered(starID)) {
 		star, does := gui.IconStarO, "Make "+r.Label+" a favourite"

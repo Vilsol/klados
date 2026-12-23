@@ -389,7 +389,7 @@ func (t *panelTab) openPanel(w *gui.Window, act *model.Action, notYet func(strin
 	case model.ActionPanelYaml, model.ActionPanelEdit:
 		id = detail.YAML
 	default:
-		notYet("port-forwards")
+		a.forward(w, realtime.ObjectRef{Context: t.page.o.Ref.Context, GVR: of.GVR, Namespace: of.Namespace, Name: of.Name}, int(panelview.Or(act.Port, 0)))
 		return
 	}
 	a.goal = goal{of: of, container: panelview.Or(act.Container, ""), edit: panel == model.ActionPanelEdit}

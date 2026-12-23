@@ -108,6 +108,8 @@ func (a *App) onEvent(e *gui.Event, w *gui.Window) {
 				a.leaveDialog(func() {})
 			} else if a.draft != nil {
 				a.draft.escape(w)
+			} else if a.sheet != nil {
+				a.closeSheet(w)
 			}
 			e.IsHandled = true
 		}
@@ -276,6 +278,8 @@ func (a *App) homeID() string {
 			return setSearch
 		}
 		return setNav
+	case a.onForwards():
+		return fwdRows
 	case a.onClusters():
 		return clusterID
 	case a.termComes():
@@ -353,6 +357,9 @@ func (a *App) nextPane(w *gui.Window, by int) {
 	} else {
 		if a.sideShown(w) {
 			panes = append(panes, sideID)
+		}
+		if a.onForwards() && !whole {
+			panes = append(panes, fwdRows)
 		}
 		if a.stream() != nil && a.listShown() && !whole {
 			panes = append(panes, eventsTime)

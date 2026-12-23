@@ -144,7 +144,7 @@ func (s *Shell) offers(p *Palette, snap *state.Snapshot) []Command {
 		}
 		all = append(append(all, s.placeCommands(snap)...), p.commands...)
 	}
-	for _, kc := range Clusters(snap.Contexts, "") {
+	for _, kc := range Clusters(snap.Contexts, "", "", nil) {
 		c := ConnectionOf(kc)
 		detail := c.Label
 		if kc.ID == snap.Active {

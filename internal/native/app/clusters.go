@@ -2,6 +2,7 @@ package app
 
 import (
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/go-gui-org/go-gui/gui"
@@ -18,26 +19,31 @@ func (a *App) onClusters() bool { return a.sh.Place() == shell.Place{} }
 // clusterPage lists the contexts of the kubeconfigs.
 func (a *App) clusterPage(w *gui.Window, c *look.Colors) gui.View {
 	snap := a.sh.Snapshot()
-	list := shell.Clusters(snap.Contexts, a.clusters.filter)
+	a.readClusterList()
+	list := shell.Clusters(snap.Contexts, a.clusters.filter, a.clusters.order, a.clusters.favorites)
 	at := &a.clusters.at
 	at.Move(0, len(list))
-	head := []gui.View{look.Strong("Clusters", c.Fg, 15), look.Small(counted(len(snap.Contexts), "context")+" in your kubeconfigs", c.Muted)}
+	width, _ := w.WindowSize()
+	head := []gui.View{look.Strong("Clusters", c.Fg, 15)}
+	if width >= narrowWindow {
+		head = append(head, look.Small(counted(len(snap.Contexts), "context")+" in your kubeconfigs", c.Muted))
+	}
+	if n := a.issueCount(); n > 0 {
+		shown := a.problemsShown()
+		head = append(head, look.Button{ID: "clusters:show-problems", Icon: gui.IconWarning, Label: counted(n, "problem"), Says: counted(n, "problem") + " with the kubeconfigs", On: shown, Do: func(*gui.Window) {
+			a.clusters.problems, a.clusters.said = !shown, true
+		}}.View(c))
+	}
+	head = append(head, look.Gap(), look.Button{ID: "clusters:order", Label: "Order…", Says: "Order of the clusters", Do: a.orderClusters}.View(c),
+		look.Button{ID: "clusters:add", Icon: gui.IconPlus, Label: "Add…", Says: "Add a kubeconfig", Do: a.addKubeconfig}.View(c))
 	content := []gui.View{gui.Row(gui.ContainerCfg{
-		Sizing: gui.FillFixed, Height: look.Room(34), Padding: gui.NewPadding(8, 12, 0, 12), Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Clip: true, Content: head,
+		Sizing: gui.FillFixed, Height: look.Room(38), Padding: gui.NewPadding(8, 12, 2, 12), Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Clip: true, Content: head,
 	})}
 	if n := a.sh.Notice(); n != "" {
 		content = append(content, a.note("clusters:notice", n, c.Tones[4], c))
 	}
-	for i, e := range snap.Issues.Errors {
-		if i == 3 {
-			content = append(content, a.note("clusters:errors", counted(len(snap.Issues.Errors)-i, "more problem")+" in the kubeconfigs", c.Tones[5], c))
-			break
-		}
-		what := e.Path
-		if e.Context != "" {
-			what += ", context " + e.Context
-		}
-		content = append(content, a.note("clusters:error-"+what, what+": "+e.Error, c.Tones[5], c))
+	if a.problemsShown() && a.issueCount() > 0 {
+		content = append(content, a.issues(w, c))
 	}
 	if len(snap.Contexts) == 0 {
 		content = append(content, a.noClusters(c))
@@ -102,7 +108,7 @@ func (a *App) noClusters(c *look.Colors) gui.View {
 		where = strings.Join(strings.FieldsFunc(env, func(r rune) bool { return r == os.PathListSeparator }), ", ") + " ($KUBECONFIG)"
 	}
 	title := "No clusters"
-	text := "Klados reads the contexts of " + where + " and of the files added in the desktop app. A new one shows here by itself; if it does not, because its folder is new too, start Klados again."
+	text := "Klados reads the contexts of " + where + " and of the files added in the desktop app, or here with “Add…”. A new one shows here by itself; if it does not, because its folder is new too, start Klados again."
 	return message("clusters:none", title+". "+text, false, c, look.Strong(title, c.Fg, 16), para(text, c.Muted))
 }
 
@@ -140,6 +146,10 @@ func (a *App) clusterRows(w *gui.Window, c *look.Colors, list []cluster.KubeCont
 				if r := []rune(a.clusters.filter); len(r) > 0 {
 					a.clusters.filter, at.At = string(r[:len(r)-1]), 0
 				}
+			case gui.KeyMenu:
+				if at.At < len(list) {
+					a.clusterMenu(ctx.Window, list[at.At])
+				}
 			case gui.KeyDelete:
 				if at.At < len(list) && shell.ConnectionOf(list[at.At]).Up {
 					a.sh.Store.Disconnect(list[at.At].ID)
@@ -173,10 +183,10 @@ func (a *App) clusterRow(w *gui.Window, c *look.Colors, kc cluster.KubeContext, 
 	conn := shell.ConnectionOf(kc)
 	id := string(kc.ID)
 	const (
-		buttons  = 100
+		buttons  = 160
 		versions = 210
 	)
-	room := width - 88 - buttons
+	room := width - 88 - look.Room(buttons)
 	nameWidth, states := room*0.42, room*0.58
 	wide := width >= 900
 	if wide {
@@ -188,6 +198,9 @@ func (a *App) clusterRow(w *gui.Window, c *look.Colors, kc cluster.KubeContext, 
 		})
 	}
 	about := "cluster " + kc.Cluster + " · user " + kc.User
+	if kc.SourceLabel != "" { // another one has its name
+		about = home(kc.SourcePath) + " · " + about
+	}
 	state := []gui.View{look.Badge(conn.Label, c.Tones[conn.Tone])}
 	if conn.Message != "" {
 		state = append(state, look.Text(look.Cut(w, conn.Message, 11, false, states-12), c.Muted, 11))
@@ -211,7 +224,12 @@ func (a *App) clusterRow(w *gui.Window, c *look.Colors, kc cluster.KubeContext, 
 	if conn.Up {
 		button = look.Button{ID: "clusters:disconnect-" + id, Label: "Disconnect", Says: "Disconnect " + kc.DisplayName, MinWidth: 90, Do: func(*gui.Window) { a.sh.Store.Disconnect(kc.ID) }}
 	}
-	content = append(content, look.Gap(), button.View(c))
+	star, does := gui.IconStarO, "Make "+kc.DisplayName+" a favourite"
+	if slices.Contains(a.clusters.favorites, id) {
+		star, does = gui.IconStar, kc.DisplayName+" is no longer a favourite"
+	}
+	content = append(content, look.Gap(), look.Button{ID: "clusters:star-" + id, Icon: star, Says: does, Bare: true, Do: func(*gui.Window) { a.toggleCluster(kc.ID) }}.View(c), button.View(c),
+		look.Button{ID: "clusters:menu-" + id, Label: "…", Says: "What to do with " + kc.DisplayName, Bare: true, Do: func(w *gui.Window) { a.clusterMenu(w, kc) }}.View(c))
 	border := c.Bg
 	if cursor {
 		border = c.Accent
@@ -224,7 +242,7 @@ func (a *App) clusterRow(w *gui.Window, c *look.Colors, kc cluster.KubeContext, 
 		ID: "clusters:row-" + id, Sizing: gui.FillFixed, Height: look.Room(clusterRow), Color: c.Bg, ColorBorder: border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(0),
 		Padding: gui.NewPadding(0, 11, 0, 11), Spacing: gui.SpacingPx(10), VAlign: gui.VAlignMiddle, Clip: true,
 		Hover:    gui.HoverStyle{Color: c.Hover, Cursor: gui.CursorPointingHand},
-		A11YRole: gui.AccessRoleListItem, A11YState: access, A11YCfg: gui.A11YCfg{A11YLabel: kc.DisplayName, A11YDescription: strings.TrimSpace(conn.Label + " " + conn.Message)},
+		A11YRole: gui.AccessRoleListItem, A11YState: access, A11YCfg: gui.A11YCfg{A11YLabel: kc.DisplayName, A11YDescription: strings.TrimSpace(conn.Label+" "+conn.Message) + "  ·  " + about},
 		Content: content,
 		OnClick: func(ctx gui.EventCtx) {
 			a.sh.OpenCluster(kc.ID)

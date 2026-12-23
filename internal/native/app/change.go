@@ -337,6 +337,13 @@ func (a *App) rowMenu(row realtime.ObjectKey) []gui.MenuItemCfg {
 			items = append(items, gui.MenuSeparator(), gui.MenuItemText("logs", "Logs in the bottom panel"), gui.MenuItemText("terminal", "Terminal in the bottom panel"))
 		}
 	}
+	if shell.CanForward(l.GVR) && many <= 1 {
+		if off := a.sh.NoForwards(); off != "" {
+			items = append(items, gui.MenuSubtitle("Forward Port…"))
+		} else {
+			items = append(items, gui.MenuItemText(shell.Forward, "Forward Port…"))
+		}
+	}
 	why := a.sh.ReadOnly()
 	items = append(items, gui.MenuSeparator())
 	if why != "" {
@@ -376,6 +383,8 @@ func (a *App) onRowMenu(w *gui.Window, what string, row realtime.ObjectKey) {
 		a.goBelow(w, a.shellsBelow(ref))
 	case shell.Browse:
 		a.browse(w, ref)
+	case shell.Forward:
+		a.forward(w, ref, 0)
 	case "open":
 		a.sh.OpenObject(id)
 		a.sh.SetFull(true)
