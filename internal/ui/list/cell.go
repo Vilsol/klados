@@ -273,13 +273,16 @@ func containers(raw []byte) Cell {
 		return Cell{Text: string(raw)}
 	}
 	out := Cell{Kind: Containers, Terminating: v.Terminating, Containers: make([]Container, len(v.Containers))}
-	states := make([]string, len(v.Containers))
+	says := make([]string, len(v.Containers))
 	for i, sq := range v.Containers {
 		n, _ := sq.Restarts.(float64)
 		out.Containers[i] = Container{Name: sq.Name, Group: sq.Group, State: sq.State, Message: sq.Message, Restarts: int(n)}
-		states[i] = sq.Name + " " + sq.State
+		says[i] = sq.Name + " " + sq.State
+		if sq.State != "healthy" || n > 0 {
+			says[i] = sq.Name + " " + out.Containers[i].says()
+		}
 	}
-	out.Text = strings.Join(states, ", ")
+	out.Text = strings.Join(says, ", ")
 	return out
 }
 
@@ -418,10 +421,23 @@ func (f *formatter) row(rec *realtime.Record, cols []Column) *Row {
 	for i, col := range cols {
 		c := f.cell(rec, col)
 		r.Cells[i] = c
-		if col.ID != NameID && c.Text != "" && (col.From == nil || c.Text != rec.Name) && !c.turns() && (c.Kind < Pending || c.Kind == Chips) {
-			for _, s := range [...]string{", ", col.Title, " ", c.Text} {
+		says := c.Text
+		if c.Kind == Failed {
+			says = "evaluation failed"
+		} else if (c.Kind >= Pending && c.Kind != Chips) || c.turns() || (col.From != nil && says == rec.Name) {
+			says = ""
+		}
+		if col.ID != NameID && says != "" {
+			for _, s := range [...]string{", ", col.Title, " ", says} {
 				label.WriteString(s)
 			}
+		}
+	}
+	if rec.MetadataOnly {
+		if slices.ContainsFunc(r.Cells, func(c Cell) bool { return c.Kind == Loading }) {
+			label.WriteString(", details on their way")
+		} else if slices.ContainsFunc(r.Cells, func(c Cell) bool { return c.Kind == NotLoaded }) {
+			label.WriteString(", details not loaded")
 		}
 	}
 	r.Label = label.String()

@@ -57,6 +57,7 @@ import (
 	"github.com/Vilsol/klados/internal/logs"
 	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/realtime/export"
 	"github.com/Vilsol/klados/internal/resource"
 	"github.com/Vilsol/klados/internal/services"
 )
@@ -102,6 +103,13 @@ type Backend interface {
 	// there at once, empty, and ends with ctx: it then returns nothing.
 	// The kind is a GVR as in Kind.
 	OpenList(ctx context.Context, id cluster.ContextID, gvr string, q Query, changed func()) List
+
+	// Export writes all objects that a list with q has into a file, as "yaml" or
+	// "json", once they have loaded with their details, and says what it wrote,
+	// or why not, once. choose is asked where to, off the UI goroutine: "" is
+	// nowhere, and name what to offer. Values that the lists do not keep
+	// (realtime.Redacted) are not written either. ctx is that of the window.
+	Export(ctx context.Context, id cluster.ContextID, gvr string, q Query, format string, choose func(ctx context.Context, name string) (path string, err error), fn func(Exported, error))
 
 	// WatchObject follows one object by its name, from the cache a list of
 	// its kind shares: large and secret values are missing (see
@@ -213,6 +221,18 @@ type Backend interface {
 	// SaveCompactRows keeps the height of the rows: of all contexts, or of this
 	// one if it has a setting of its own.
 	SaveCompactRows(id cluster.ContextID, compact bool)
+	// SaveFavorites keeps the favourite namespaces of the context, which are
+	// among its Settings, and SaveRecent those last used (Saved).
+	SaveFavorites(id cluster.ContextID, namespaces []string)
+	SaveRecent(id cluster.ContextID, namespaces []string)
+
+	// Filters are the saved filters of a kind: those of config.json, as it was
+	// at the start, and the ones that SaveFilters keeps, for all contexts and
+	// then for this one.
+	Filters(id cluster.ContextID, gvr string) []Filter
+	// SaveFilters replaces those of the user's own that a kind has in the
+	// context, "" for those of all.
+	SaveFilters(id cluster.ContextID, gvr string, filters []config.SavedFilter)
 }
 
 // ProblemKubeconfig is the Problem of a context whose kubeconfig entry cannot
@@ -361,6 +381,26 @@ type List interface {
 	Facets(reqs []realtime.FacetRequest, fn func([]realtime.FacetResult))
 }
 
+// Exported is what Export wrote.
+type Exported struct {
+	// Path is that of the file, "" if the user chose none.
+	Path string
+	export.Counts
+	// State is StatePartial or StateDisconnected if objects may be missing, and
+	// Details why parts of them are, StateUnspecified if none.
+	State, Details realtime.SourceState
+}
+
+// Filter is a saved filter of a kind.
+type Filter struct {
+	config.SavedFilter
+	// Own: SaveFilters keeps it. The others are the settings', and stay as they
+	// are.
+	Own bool
+	// Everywhere: it is for all contexts.
+	Everywhere bool
+}
+
 // Saved is what the client remembers of its last run.
 type Saved struct {
 	// Active is the context that was on screen, "" for none. It may not be
@@ -370,4 +410,6 @@ type Saved struct {
 	Namespaces map[cluster.ContextID][]string
 	// Kinds has the GVR of the list looked at last, by context.
 	Kinds map[cluster.ContextID]string
+	// Recent has the namespaces used last, by context, the last one first.
+	Recent map[cluster.ContextID][]string
 }

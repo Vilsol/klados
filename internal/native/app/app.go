@@ -204,7 +204,7 @@ func (a *App) changed(w *gui.Window) {
 			a.list = nil
 		}
 		if a.listOf = l; l != nil && l.Table != nil {
-			a.list = list.New(l.Table, list.Options{ID: listID, Label: a.sh.Label(l.GVR), OnOpen: a.openRow, OnColumns: a.openColumns, Menu: a.rowMenu, OnMenu: a.onRowMenu, Facets: l.Facets})
+			a.list = list.New(l.Table, list.Options{ID: listID, Label: a.sh.Label(l.GVR), OnOpen: a.openRow, OnColumns: a.openColumns, Tools: a.listTools, Menu: a.rowMenu, OnMenu: a.onRowMenu, Facets: l.Facets})
 			a.list.Changed(w)
 		}
 	}

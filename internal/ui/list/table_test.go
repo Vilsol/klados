@@ -459,18 +459,24 @@ func TestBodies(t *testing.T) {
 
 func TestStatusInWords(t *testing.T) {
 	for want, st := range map[string]realtime.Status{
-		"Live":                           {State: realtime.StateLive},
-		"Syncing 1,200 of 100,000":       {State: realtime.StateSyncing, Loaded: 1200, Expected: 100000},
-		"Syncing 77…":                    {State: realtime.StateSyncing, Synced: 77},
-		"Computing 5,000 rows…":          {State: realtime.StateSyncing, Message: "computing 5000 rows"},
-		"Loading details 1,000 of 3,000": {State: realtime.StateLive, Details: realtime.Details{Pending: 2000, Loaded: 1000}},
-		"Details not loaded":             {State: realtime.StateLive, Details: realtime.Details{Pending: 2000, OnDemand: true}},
-		"Details not loading":            {State: realtime.StateLive, Details: realtime.Details{Pending: 2000, State: realtime.StateError}},
-		"Connecting…":                    {},
+		"Live":                                     {State: realtime.StateLive},
+		"Syncing 1,200 of 100,000":                 {State: realtime.StateSyncing, Loaded: 1200, Expected: 100000},
+		"Syncing 77…":                              {State: realtime.StateSyncing, Synced: 77},
+		"Computing 5,000 rows…":                    {State: realtime.StateSyncing, Message: "computing 5000 rows"},
+		"Loading details 1,000 of 3,000":           {State: realtime.StateLive, Details: realtime.Details{Pending: 2000, Loaded: 1000}},
+		"Details not loaded":                       {State: realtime.StateLive, Details: realtime.Details{Pending: 2000, OnDemand: true}},
+		"Details failing":                          {State: realtime.StateLive, Details: realtime.Details{Pending: 2000, State: realtime.StateError}},
+		"Details not loading":                      {State: realtime.StateLive, Details: realtime.Details{Pending: 2000, State: realtime.StateUnsupported}},
+		"Partial · Details not loaded":             {State: realtime.StatePartial, Details: realtime.Details{Pending: 2, OnDemand: true}},
+		"Filter waits for details 4,000 of 10,000": {State: realtime.StateSyncing, Message: "Filter waits for details: 4000 of 10000"},
+		"Connecting…":                              {},
 	} {
 		testza.AssertEqual(t, want, statusOf(st).Label)
 	}
 	testza.AssertEqual(t, "boom", statusOf(realtime.Status{State: realtime.StateError, Message: "boom"}).Message)
+	refused := statusOf(realtime.Status{State: realtime.StatePartial, Message: "ns-1 is forbidden", Details: realtime.Details{State: realtime.StateForbidden, Message: "no"}})
+	testza.AssertEqual(t, "no. ns-1 is forbidden", refused.Message)
+	testza.AssertEqual(t, Warn, refused.Tone)
 }
 
 // The connection goes and the list loads again from nothing: the rows and the

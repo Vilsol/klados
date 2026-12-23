@@ -74,6 +74,7 @@ func (l *List) open(w *gui.Window, key realtime.ObjectKey) {
 }
 
 func (l *List) onPress(ctx gui.EventCtx) {
+	l.noTip(ctx.Window)
 	l.Focus(ctx.Window)
 	ctx.Consume()
 	row, e := l.T.RowAt(ctx.Event.MouseY), ctx.Event
@@ -120,6 +121,7 @@ func (l *List) press(row int, w *gui.Window) {
 }
 
 func (l *List) onMove(ctx gui.EventCtx) {
+	l.pointAt(ctx)
 	before := l.T.Version()
 	l.T.Point(ctx.Event.MouseY)
 	if l.T.Version() != before {
@@ -131,6 +133,7 @@ func (l *List) onLeave(ctx gui.EventCtx) {
 	// Between the two canvases of the rows it leaves one and enters the other.
 	ctx.Window.QueueCommand(func(w *gui.Window) {
 		if !w.IsHovered(l.id("body-pinned")) && !w.IsHovered(l.id("body-main")) {
+			l.noTip(w)
 			before := l.T.Version()
 			l.T.Point(-1)
 			if l.T.Version() != before {
@@ -146,6 +149,7 @@ func (l *List) onWheel(ctx gui.EventCtx) {
 	if e.Modifiers.Has(gui.ModShift) && dx == 0 {
 		dx, dy = dy, 0
 	}
+	l.noTip(ctx.Window)
 	before, line := l.T.Version(), gui.CurrentTheme().ScrollMultiplier
 	if dx != 0 {
 		l.T.ScrollLeft(-dx * line)

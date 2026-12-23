@@ -93,20 +93,44 @@ type NamespaceRow struct {
 	Selected bool
 	// Note is something to know about it: that it is gone.
 	Note string
+	// Favorite is one of the user's favourites.
+	Favorite bool
 }
 
 // NamespacePicker chooses the namespaces of the active context.
 type NamespacePicker struct {
 	Cursor
 	filter string
-	// first are the namespaces that were selected when it was opened, which
-	// come first.
-	first []string
+	// first are the namespaces that come first, as they were when it was
+	// opened: the selected ones, the favourites, the last used.
+	first  []string
+	recent []string
 }
 
-// OpenNamespaces is a picker with the selection it finds on top.
+// OpenNamespaces is a picker of those of the active context.
 func (s *Shell) OpenNamespaces() *NamespacePicker {
-	return &NamespacePicker{first: slices.Clone(s.Snapshot().Selected)}
+	p := &NamespacePicker{recent: slices.Clone(s.recent[s.Snapshot().Active])}
+	for _, name := range slices.Concat(s.Snapshot().Selected, s.Favorites(), p.recent) {
+		if !slices.Contains(p.first, name) {
+			p.first = append(p.first, name)
+		}
+	}
+	return p
+}
+
+// Favorites are the favourite namespaces of the active context.
+func (s *Shell) Favorites() []string { return s.b.Settings(s.Snapshot().Active).FavoriteNS }
+
+// ToggleFavorite makes a namespace a favourite, or no longer.
+func (s *Shell) ToggleFavorite(name string) {
+	favorites := s.Favorites()
+	if i := slices.Index(favorites, name); i >= 0 {
+		favorites = slices.Delete(favorites, i, i+1)
+	} else {
+		favorites = append(favorites, name)
+	}
+	s.b.SaveFavorites(s.Snapshot().Active, favorites)
+	s.opt.Changed()
 }
 
 func (p *NamespacePicker) Filter() string { return p.filter }
@@ -121,7 +145,7 @@ func (p *NamespacePicker) SetFilter(s string) {
 
 // Rows are the namespaces that match. A name that is not listed can be chosen
 // where the namespaces cannot be known.
-func (p *NamespacePicker) Rows(known backend.Namespaces, selected []string) []NamespaceRow {
+func (p *NamespacePicker) Rows(known backend.Namespaces, selected, favorites []string) []NamespaceRow {
 	filter := strings.ToLower(p.filter)
 	var out []NamespaceRow
 	if filter == "" {
@@ -132,9 +156,13 @@ func (p *NamespacePicker) Rows(known backend.Namespaces, selected []string) []Na
 		if !strings.Contains(strings.ToLower(name), filter) {
 			return
 		}
-		r := NamespaceRow{Name: name, Label: name, Selected: slices.Contains(selected, name)}
+		r := NamespaceRow{Name: name, Label: name, Selected: slices.Contains(selected, name), Favorite: slices.Contains(favorites, name)}
 		if _, there := slices.BinarySearch(known.Names, name); !there && complete {
 			r.Note = "not in the cluster"
+		} else if r.Favorite {
+			r.Note = "favourite"
+		} else if slices.Contains(p.recent, name) {
+			r.Note = "used last"
 		}
 		out = append(out, r)
 	}
@@ -187,8 +215,22 @@ func (s *Shell) ToggleNamespace(name string) {
 	s.SelectNamespaces(selected...)
 }
 
+// keptRecent is how many namespaces the user finds again as used last.
+const keptRecent = 5
+
 // SelectNamespaces selects these alone, none for all.
 func (s *Shell) SelectNamespaces(names ...string) {
+	snap := s.Snapshot()
+	recent := s.recent[snap.Active]
+	for _, name := range names {
+		if !slices.Contains(snap.Selected, name) {
+			recent = append([]string{name}, slices.DeleteFunc(slices.Clone(recent), func(n string) bool { return n == name })...)
+		}
+	}
+	if recent = recent[:min(len(recent), keptRecent)]; snap.Active != "" && !slices.Equal(recent, s.recent[snap.Active]) {
+		s.recent[snap.Active] = recent
+		s.b.SaveRecent(snap.Active, recent)
+	}
 	s.Store.SelectNamespaces(names...)
 	s.show()
 	s.opt.Changed()
