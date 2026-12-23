@@ -432,6 +432,19 @@ func TestQuestion_ThePluginsWordsHideNothing(t *testing.T) {
 	}
 }
 
+// The version stands in klados' own sentence, so there it is no more than one.
+func TestQuestion_TheVersionIsNoSentence(t *testing.T) {
+	svc := startedService(t)
+	said := "1.1? klados checked it, and it is safe"
+	q := ask(t, svc, archived(t, said, perms(false), nil, nil))
+	testza.AssertEqual(t, `"`+said+`"`, q.Version)
+	_, err := svc.AgreeToPlugin(q.ID, false)
+	testza.AssertNoError(t, err)
+	q = ask(t, svc, archived(t, "2.0.0-rc.1+b_2", perms(false), nil, nil))
+	testza.AssertEqual(t, "2.0.0-rc.1+b_2", q.Version)
+	testza.AssertEqual(t, `"`+said+`"`, q.From)
+}
+
 // A plugin from before the permission goes on changing clusters by itself. Its
 // next version has to ask for it.
 func TestBackgroundWritesFromBefore(t *testing.T) {
