@@ -17,6 +17,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"github.com/Vilsol/klados/internal/config"
+	"github.com/Vilsol/klados/internal/desktop/portal"
 	"github.com/Vilsol/klados/internal/fakecluster"
 	"github.com/Vilsol/klados/internal/logging"
 	"github.com/Vilsol/klados/internal/server"
@@ -66,15 +67,15 @@ func (d *wailsDesktop) consumeSuppressed(panelID string) bool {
 }
 
 func (d *wailsDesktop) BrowseKubeconfigFile() (string, error) {
-	return d.openFile("Import Kubeconfig", fileFilter{"Kubeconfig files", []string{"*.yaml"}})
+	return d.openFile("Import Kubeconfig", portal.Filter{Name: "Kubeconfig files", Patterns: []string{"*.yaml"}})
 }
 
 func (d *wailsDesktop) BrowsePluginFile() (string, error) {
-	return d.openFile("Install Plugin", fileFilter{"Klados plugin archives", []string{"*.oci.tar.gz"}})
+	return d.openFile("Install Plugin", portal.Filter{Name: "Klados plugin archives", Patterns: []string{"*.oci.tar.gz"}})
 }
 
 func (d *wailsDesktop) BrowseManifestFile() (string, error) {
-	path, err := d.openFile("Open Manifest", fileFilter{"YAML files", []string{"*.yaml", "*.yml"}})
+	path, err := d.openFile("Open Manifest", portal.Filter{Name: "YAML files", Patterns: []string{"*.yaml", "*.yml"}})
 	if err != nil || path == "" {
 		return "", err
 	}

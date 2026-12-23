@@ -2,16 +2,7 @@
 
 package cmd
 
-import (
-	"context"
-	"errors"
-)
-
-var errPortalUnavailable = errors.New("no XDG desktop portal on this platform")
-
-func portalOpenFile(string, fileFilter) (string, error) { return "", errPortalUnavailable }
-
-func portalSaveFile(string, string) (string, error) { return "", errPortalUnavailable }
+import "context"
 
 func gtkFileChooserUsable(context.Context) bool { return true }
 
