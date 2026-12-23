@@ -4,6 +4,7 @@
 // models.js files keep their imports unchanged.
 
 import { Code, ConnectError } from "@connectrpc/connect";
+import { httpUrl } from "./base";
 import { app, events, fromJsonBytes, toJsonBytes } from "./clients";
 
 export interface WailsEvent {
@@ -21,6 +22,17 @@ type EventCallback = (ev: any) => void;
 const ALL_TOPICS = "*";
 const RETRY_FIRST_MS = 500;
 const RETRY_MAX_MS = 5000;
+/** A stream without a batch for so long is gone: the server sends one every 15 s (aliveInterval in internal/server/hub.go). */
+const QUIET_MS = 45_000;
+const ANSWER_MS = 5000;
+
+/** Whether the server answers a request, as a network that takes connections and passes nothing on does not. */
+function answers(): Promise<boolean> {
+	return fetch(httpUrl("/healthz"), { signal: AbortSignal.timeout(ANSWER_MS) }).then(
+		() => true,
+		() => false,
+	);
+}
 
 /**
  * All Events.On subscriptions share ONE Connect server-stream. Browsers only
@@ -77,12 +89,19 @@ class EventMux {
 	private async listen() {
 		let again = false;
 		for (let backoff = RETRY_FIRST_MS; ; backoff = Math.min(backoff * 2, RETRY_MAX_MS)) {
+			const stream = new AbortController();
+			let quiet = setTimeout(() => stream.abort(), QUIET_MS);
 			try {
 				let open = false;
-				for await (const batch of events.subscribe({ topics: [ALL_TOPICS] })) {
+				for await (const batch of events.subscribe({ topics: [ALL_TOPICS] }, { signal: stream.signal })) {
+					clearTimeout(quiet);
+					quiet = setTimeout(() => stream.abort(), QUIET_MS);
 					backoff = RETRY_FIRST_MS;
 					if (!open) {
 						// The server's first batch is empty and says that it listens.
+						// Reading everything again takes all the browser's connections:
+						// not before the server is known to answer.
+						if (again && !(await answers())) break;
 						open = true;
 						this.say("events:open", () => null);
 						if (again) this.say("events:missed", () => null);
@@ -95,6 +114,8 @@ class EventMux {
 			} catch {
 				// transport error: fall through to backoff/retry
 			}
+			clearTimeout(quiet);
+			stream.abort();
 			await new Promise((r) => setTimeout(r, backoff));
 		}
 	}

@@ -59,12 +59,27 @@ describe("Events", () => {
 
   beforeEach(async () => {
     vi.useFakeTimers();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({}));
     vi.resetModules();
     hub.subs = [];
     ({Events} = await vi.importActual<typeof import("$lib/transport/wails-runtime")>("$lib/transport/wails-runtime"));
   });
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("opens another stream when one has gone quiet", async () => {
+    Events.On("a", () => {});
+    await settle();
+    for (let i = 0; i < 4; i++) {
+      hub.subs[0].send();
+      await vi.advanceTimersByTimeAsync(15_000);
+    }
+    expect(hub.subs).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(hub.subs).toHaveLength(2);
+    expect(hub.open()).toEqual([hub.subs[1]]);
   });
 
   it("loses nothing that is said while a page starts to listen to more", async () => {
@@ -134,6 +149,13 @@ describe("Events", () => {
     hub.subs[0].end();
     await vi.advanceTimersByTimeAsync(500);
     expect(hub.open()).toHaveLength(1);
+    expect(open).toHaveBeenCalledTimes(1);
+    // One that takes the connection, and answers nothing, as a stuck proxy does.
+    vi.mocked(fetch).mockRejectedValueOnce(new Error("timeout"));
+    hub.open()[0].send();
+    await settle();
+    expect(hub.open()).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(500);
     expect(open).toHaveBeenCalledTimes(1);
     hub.open()[0].send();
     await settle();

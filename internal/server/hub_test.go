@@ -64,6 +64,23 @@ func TestHubAllTopics(t *testing.T) {
 	})
 }
 
+func TestHubSaysThatAStreamIsThere(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		sub := NewHub(t.Context()).Subscribe([]string{AllTopics})
+		batches := make(chan []Event, 1)
+		go func() {
+			_ = sub.Run(t.Context(), func(batch []Event) error {
+				batches <- batch
+				return nil
+			})
+		}()
+		start := time.Now()
+		testza.AssertLen(t, <-batches, 0)
+		testza.AssertLen(t, <-batches, 0)
+		testza.AssertEqual(t, 2*aliveInterval, time.Since(start))
+	})
+}
+
 func TestHubLocalOnSubscription(t *testing.T) {
 	ctx := context.Background()
 	hub := NewHub(ctx)
