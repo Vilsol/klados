@@ -270,6 +270,15 @@ export function AgreeToPlugin(id, components) {
     return plugin.agreeToPlugin({ id, components }).then(consentAnswer);
 }
 
+/**
+ * Has the lists of a kind show klados' own columns, whatever a plugin's descriptor says, or the plugin's again.
+ * @param {string} gvr
+ * @param {boolean} on
+ */
+export function UseKladosColumns(gvr, on) {
+    return plugin.useKladosColumns({ gvr, on }).then(() => undefined);
+}
+
 /** @param {string} id */
 export function DeclinePlugin(id) {
     return plugin.declinePlugin({ id }).then(() => undefined);

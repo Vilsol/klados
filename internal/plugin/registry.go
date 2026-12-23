@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/sasha-s/go-deadlock"
 
@@ -178,6 +179,8 @@ type Registry struct {
 	// Template cells of active plugins (columns.go), and the loads so far.
 	templateCells []templateCell
 	loads         uint64
+	// kladosColumns are the kinds that the user has klados' own columns for.
+	kladosColumns map[string]bool
 	logMu         mutex
 	overLogged    map[string]int
 }
@@ -352,6 +355,11 @@ func (r *Registry) validate(p *LoadedPlugin, descReg *resource.Registry) ([]List
 			kept = append(kept, a)
 		}
 		d.Actions = kept
+		d.Plugin, d.KladosColumns = name, false
+		if len(d.Columns) > 0 {
+			builtin, _ := descReg.Get(d.GVR())
+			d.Columns = withKladosColumns(d.Columns, builtin)
+		}
 	}
 	var listColumns []ListColumnEntry
 	if p.Manifest.Extensions != nil {
@@ -543,10 +551,52 @@ func (r *Registry) GetDescriptors() []*resource.Descriptor {
 	var out []*resource.Descriptor
 	for _, p := range r.plugins {
 		if p.Status == StatusActive {
-			out = append(out, p.Descriptors...)
+			for _, d := range p.Descriptors {
+				out = append(out, r.shown(d))
+			}
 		}
 	}
 	return out
+}
+
+// SetKladosColumns says for which kinds the columns of plugin descriptors are
+// left out.
+func (r *Registry) SetKladosColumns(gvrs []string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.kladosColumns = map[string]bool{}
+	for _, gvr := range gvrs {
+		r.kladosColumns[gvr] = true
+	}
+}
+
+// shown is a plugin's descriptor as the user wants it. The caller holds mu.
+func (r *Registry) shown(d *resource.Descriptor) *resource.Descriptor {
+	if !r.kladosColumns[d.GVR()] {
+		return d
+	}
+	c := *d
+	c.Columns, c.KladosColumns = nil, true
+	return &c
+}
+
+// withKladosColumns puts klados' own Name and Namespace before the columns of a
+// plugin, which has neither: what tells objects apart is never a plugin's word.
+// Whether a kind without a built-in descriptor has namespaces is left to
+// whoever knows the cluster.
+func withKladosColumns(cols []resource.Column, builtin *resource.Descriptor) []resource.Column {
+	own := resource.FallbackColumns[:2]
+	if builtin != nil {
+		if named := slices.DeleteFunc(slices.Clone(builtin.Columns), func(c resource.Column) bool { return !namesObjects(c.ColumnID()) }); len(named) > 0 {
+			own = named
+		}
+	}
+	return append(slices.Clone(own), slices.DeleteFunc(slices.Clone(cols), func(c resource.Column) bool { return namesObjects(c.Name) || namesObjects(c.ID) })...)
+}
+
+func namesObjects(column string) bool {
+	name := strings.ToLower(strings.TrimSpace(visible(column)))
+	return name == "name" || name == "namespace"
 }
 
 func (r *Registry) GetSidebarEntries() []SidebarEntry {

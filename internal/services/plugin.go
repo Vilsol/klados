@@ -163,12 +163,33 @@ func (s *PluginService) OpenObjectStream(ctx context.Context, pluginName string,
 }
 
 // MergeDescriptor is the descriptor the realtime Projector should use for
-// gvr: builtin with plugin descriptors and list columns merged in.
-func (s *PluginService) MergeDescriptor(gvr string, builtin *resource.Descriptor) *resource.Descriptor {
+// gvr: builtin with plugin descriptors and list columns merged in. Without a
+// builtin, own are klados' columns for the kind.
+func (s *PluginService) MergeDescriptor(gvr string, builtin *resource.Descriptor, own []resource.Column) *resource.Descriptor {
 	if s.registry == nil {
 		return builtin
 	}
-	return s.registry.MergeDescriptor(gvr, builtin)
+	return s.registry.MergeDescriptorOver(gvr, builtin, own)
+}
+
+// UseKladosColumns has the lists of a kind show klados' own columns, whatever
+// the descriptor of a plugin says, or the plugin's again.
+func (s *PluginService) UseKladosColumns(gvr string, on bool) error {
+	if s.registry == nil {
+		return errors.New("plugin registry not initialized")
+	}
+	var gvrs []string
+	err := s.appService.Config().Update(func(c *config.Config) {
+		c.KladosColumns = slices.DeleteFunc(c.KladosColumns, func(o string) bool { return o == gvr })
+		if on {
+			c.KladosColumns = append(c.KladosColumns, gvr)
+		}
+		gvrs = slices.Clone(c.KladosColumns)
+	})
+	s.registry.SetKladosColumns(gvrs)
+	s.columnsChanged([]string{gvr})
+	s.announce()
+	return err
 }
 
 func (s *PluginService) runtime(name string) (*plugin.WasmRuntime, bool) {
@@ -222,6 +243,7 @@ func (s *PluginService) Startup(ctx context.Context) error {
 
 	reg := plugin.NewRegistry(ctx)
 	s.registry = reg
+	s.appService.Config().Read(func(c *config.Config) { reg.SetKladosColumns(c.KladosColumns) })
 
 	if err := plugin.SetCompilationCacheDir(filepath.Join(xdg.CacheHome, "klados", "wasm")); err != nil {
 		slox.Warn(ctx, "plugin compilation cache unavailable, compiling in memory", "error", err)

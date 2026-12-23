@@ -66,6 +66,12 @@ func (e ListColumnEntry) Column() resource.Column {
 // and every active plugin list column for gvr is appended. builtin may be nil.
 // The result is a copy.
 func (r *Registry) MergeDescriptor(gvr string, builtin *resource.Descriptor) *resource.Descriptor {
+	return r.MergeDescriptorOver(gvr, builtin, resource.FallbackColumns)
+}
+
+// MergeDescriptorOver is MergeDescriptor with klados' own columns of a kind that
+// has no built-in descriptor.
+func (r *Registry) MergeDescriptorOver(gvr string, builtin *resource.Descriptor, own []resource.Column) *resource.Descriptor {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	var out *resource.Descriptor
@@ -81,11 +87,16 @@ func (r *Registry) MergeDescriptor(gvr string, builtin *resource.Descriptor) *re
 			if d.GVR() != gvr {
 				continue
 			}
+			d = r.shown(d)
 			if out == nil {
 				c := *d
-				out = &c
+				if out = &c; len(d.Columns) == 0 {
+					out.Columns = slices.Clone(own)
+				}
 			} else {
-				out.Columns = d.Columns
+				if len(d.Columns) > 0 {
+					out.Columns = d.Columns
+				}
 				out.OverviewFields = append(slices.Clone(out.OverviewFields), d.OverviewFields...)
 			}
 		}
@@ -101,7 +112,7 @@ func (r *Registry) MergeDescriptor(gvr string, builtin *resource.Descriptor) *re
 		return out
 	}
 	if out == nil {
-		out = &resource.Descriptor{Columns: slices.Clone(resource.FallbackColumns)}
+		out = &resource.Descriptor{Columns: slices.Clone(own)}
 	}
 	out.Columns = append(slices.Clone(out.Columns), extra...)
 	return out

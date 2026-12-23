@@ -74,10 +74,18 @@ func newRealtime(ctx context.Context, hub *Hub, cfg *config.Config, deps Deps) *
 	derived := resource.NewDiscoveryDescriptors(projection.CheckExpr)
 	descriptor := func(gvr string) *resource.Descriptor {
 		d, ok := reg.Get(gvr)
-		if !ok && !slices.ContainsFunc(deps.Plugin.GetPluginDescriptors(), func(p *resource.Descriptor) bool { return p.GVR() == gvr }) {
-			d = derived.Get(gvr)
+		if ok {
+			return deps.Plugin.MergeDescriptor(gvr, d, nil)
 		}
-		return deps.Plugin.MergeDescriptor(gvr, d)
+		d = derived.Get(gvr)
+		own := resource.FallbackColumns
+		if d != nil {
+			own = d.Columns
+		}
+		if slices.ContainsFunc(deps.Plugin.GetPluginDescriptors(), func(p *resource.Descriptor) bool { return p.GVR() == gvr }) {
+			d = nil
+		}
+		return deps.Plugin.MergeDescriptor(gvr, d, own)
 	}
 	plans := engine.NewPlans(ctx, descriptor, func(gvr string) bool {
 		_, ok := virtual[gvr]

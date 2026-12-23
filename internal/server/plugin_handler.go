@@ -108,6 +108,10 @@ func (h *PluginHandler) DevelopPlugin(ctx context.Context, req *kladosv1.PluginS
 	return emptyResponse(h.svc.DevelopPlugin(req.GetName(), req.GetOn()))
 }
 
+func (h *PluginHandler) UseKladosColumns(ctx context.Context, req *kladosv1.PluginKindRequest) (*kladosv1.EmptyResponse, error) {
+	return emptyResponse(h.svc.UseKladosColumns(req.GetGvr(), req.GetOn()))
+}
+
 func (h *PluginHandler) PackPlugin(ctx context.Context, req *kladosv1.PluginPackRequest) (*kladosv1.PluginPackResponse, error) {
 	path, err := h.svc.PackPlugin(req.GetPluginDir())
 	if err != nil {

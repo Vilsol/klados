@@ -49,6 +49,8 @@ export interface DescriptorDef {
   detailPanels: string[];
   actions: ActionDef[];
   clusterScoped?: boolean;
+  /** The plugin whose descriptor the columns are from, and whether the user has klados' own instead. */
+  columnsOf?: {plugin: string; kladosInstead: boolean};
 }
 
 class DescriptorRegistry {
@@ -96,7 +98,6 @@ class DescriptorRegistry {
           })),
         });
       }
-      this.descriptors = new Map(this.builtins);
       await this.mergePluginDescriptors();
     } catch (e) {
       log.error("Failed to load descriptors", {error: String(e)});
@@ -108,11 +109,12 @@ class DescriptorRegistry {
   // reloadPlugins resets to builtins then re-merges from GetPluginDescriptors().
   // Call this when the plugins:loaded event fires (hot-reload).
   async reloadPlugins() {
-    this.descriptors = new Map(this.builtins);
     await this.mergePluginDescriptors();
+    setRegistryLoaded();
   }
 
   private async mergePluginDescriptors() {
+    const descriptors = new Map(this.builtins);
     try {
       const pluginDefs: (Descriptor | null)[] = await GetPluginDescriptors();
       for (const d of pluginDefs ?? []) {
@@ -121,8 +123,9 @@ class DescriptorRegistry {
         }
         const gKey = d.group === "" ? "core" : d.group;
         const gvr = `${gKey}.${d.version}.${d.resource}`;
-        if (this.descriptors.has(gvr)) {
-          const existing = this.descriptors.get(gvr) as DescriptorDef;
+        const columnsOf = d.columns?.length || d.kladosColumns ? {plugin: d.plugin ?? "", kladosInstead: d.kladosColumns ?? false} : undefined;
+        const existing = descriptors.get(gvr);
+        if (existing) {
           const pluginColumns: ColumnDef[] = (d.columns ?? []).map((c) => ({
             name: c.name ?? "",
             expr: c.expr ?? "",
@@ -151,20 +154,23 @@ class DescriptorRegistry {
           }
           // Create a new object — never mutate builtins references.
           // Plugin columns replace built-in columns; panels/actions are additive.
-          this.descriptors.set(gvr, {
+          descriptors.set(gvr, {
             ...existing,
+            columnsOf: columnsOf ?? existing.columnsOf,
             columns: pluginColumns.length > 0 ? pluginColumns : existing.columns,
             overviewFields: [...existing.overviewFields, ...addedOverview],
             detailPanels: [...panelSet],
             actions: mergedActions,
           });
         } else {
-          this.descriptors.set(gvr, {
+          descriptors.set(gvr, {
             group: d.group ?? "",
             version: d.version ?? "",
             resource: d.resource ?? "",
             kind: d.kind ?? "",
             gvr,
+            columnsOf,
+            clusterScoped: d.clusterScoped ?? false,
             columns: (d.columns ?? []).map((c) => ({
               name: c.name ?? "",
               expr: c.expr ?? "",
@@ -191,6 +197,15 @@ class DescriptorRegistry {
     } catch (e) {
       log.error("Failed to load plugin descriptors", {error: String(e)});
     }
+    this.descriptors = descriptors;
+  }
+
+  /** klados' own columns for a kind that has none, and no Namespace column where there are no namespaces. */
+  private withOwnColumns(d: DescriptorDef): DescriptorDef {
+    const known = this.discovery.get(d.gvr);
+    const clusterScoped = known ? !known.namespaced : (d.clusterScoped ?? false);
+    const columns = d.columns.length > 0 ? d.columns : (this.fromDiscovery(d.gvr) ?? this.fallback(d.gvr)).columns;
+    return {...d, clusterScoped, columns: clusterScoped ? columns.filter((c) => c.name !== "Namespace") : columns};
   }
 
   private withControlledBy(d: DescriptorDef): DescriptorDef {
@@ -214,7 +229,8 @@ class DescriptorRegistry {
   }
 
   get(gvr: string): DescriptorDef {
-    const d = this.descriptors.get(gvr) ?? this.fromDiscovery(gvr) ?? this.fallback(gvr);
+    const own = this.descriptors.get(gvr);
+    const d = own?.columnsOf && !this.builtins.has(gvr) ? this.withOwnColumns(own) : (own ?? this.fromDiscovery(gvr) ?? this.fallback(gvr));
     return this.withControlledBy(d);
   }
 

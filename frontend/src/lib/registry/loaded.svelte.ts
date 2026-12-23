@@ -1,9 +1,11 @@
-let _loaded = $state(false);
+// How often the descriptors were loaded: whoever asks registryLoaded() looks
+// again after each time.
+let loads = $state(0);
 
 export function registryLoaded() {
-  return _loaded;
+  return loads > 0;
 }
 
 export function setRegistryLoaded() {
-  _loaded = true;
+  loads++;
 }

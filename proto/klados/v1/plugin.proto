@@ -56,6 +56,9 @@ service PluginService {
   // DevelopPlugin has klados ask nothing when the files of the plugin change on
   // disk, or not.
   rpc DevelopPlugin(PluginSwitchRequest) returns (EmptyResponse);
+  // UseKladosColumns has the lists of a kind show klados' own columns instead of
+  // those of a plugin's descriptor, or not.
+  rpc UseKladosColumns(PluginKindRequest) returns (EmptyResponse);
   rpc PackPlugin(PluginPackRequest) returns (PluginPackResponse);
   rpc SaveRegistryCredentials(PluginSaveRegistryCredentialsRequest) returns (EmptyResponse);
   rpc AddInsecureRegistry(PluginHostRequest) returns (EmptyResponse);
@@ -128,6 +131,11 @@ message PluginAgreeRequest {
 
 message PluginSwitchRequest {
   string name = 1;
+  bool on = 2;
+}
+
+message PluginKindRequest {
+  string gvr = 1;
   bool on = 2;
 }
 

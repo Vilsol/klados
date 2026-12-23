@@ -20,6 +20,7 @@
   import PluginMenuTemplates from "$lib/plugins/PluginMenuTemplates.svelte";
   import {slotRegistry} from "$lib/plugins/slots.svelte.js";
   import {descriptorRegistry} from "$lib/registry/index";
+  import {registryLoaded} from "$lib/registry/loaded.svelte";
   import {rowActionsTrack} from "$lib/components/rowActions";
   import type {Suggestion} from "$lib/search/autocomplete";
   import type {SearchTerm} from "$lib/search/parser";
@@ -159,7 +160,7 @@
   });
 
   const pluginColumnKey = $derived(
-    JSON.stringify([slotRegistry.getListColumns(gvr).map((c) => c.columnId), slotRegistry.getTemplates("listColumn", gvr).map((t) => [t.key, t.column])]),
+    JSON.stringify([registryLoaded() && descriptorRegistry.get(gvr).columns, slotRegistry.getListColumns(gvr).map((c) => c.columnId), slotRegistry.getTemplates("listColumn", gvr).map((t) => [t.key, t.column])]),
   );
   $effect(() => {
     void pluginColumnKey;

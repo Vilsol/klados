@@ -92,7 +92,7 @@ func TestRegistryDoesNotMutateBuiltins(t *testing.T) {
 	// Plugin descriptor is accessible via the plugin registry
 	descs := reg.GetDescriptors()
 	testza.AssertLen(t, descs, 1)
-	testza.AssertEqual(t, "Score", descs[0].Columns[0].Name)
+	testza.AssertEqual(t, "Score", descs[0].Columns[1].Name)
 }
 
 func TestRegistryDuplicatePluginRejected(t *testing.T) {
