@@ -33,7 +33,7 @@ func TestTabs(t *testing.T) {
 	testza.AssertEqual(t, []string{"overview", "yaml"}, ids(detail.Tabs(&resource.Descriptor{Version: "v1", Resource: "events"})))
 	tabs := detail.Tabs(&resource.Descriptor{DetailPanels: []string{"overview", "hpa"}})
 	testza.AssertEqual(t, detail.Tab{ID: "hpa", Label: "Scaling", Plugin: ui.App}, tabs[1])
-	testza.AssertEqual(t, detail.Tab{ID: "overview", Label: "Overview"}, tabs[0])
+	testza.AssertEqual(t, detail.Tab{ID: "overview", Label: "Overview", Plugin: ui.App}, tabs[0])
 }
 
 func TestFollowed(t *testing.T) {
