@@ -148,7 +148,10 @@ func jsonPatchFields(e ast.Expr, add func([]string)) bool {
 		if !ok || fields["path"] == nil || fields["op"] == nil {
 			return false
 		}
-		kind, _ := literalString(fields["op"])
+		kind, ok := literalString(fields["op"])
+		if !ok {
+			return false
+		}
 		if kind == "test" {
 			continue
 		}
