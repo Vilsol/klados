@@ -86,10 +86,10 @@ func (p *Plugin) readFile(from, name string) ([]byte, error) {
 	if !fs.ValidPath(rel) {
 		return nil, fmt.Errorf("%s is outside of the plugin", name)
 	}
-	return readLimited(p.files, rel)
+	return readLimited(p.files, rel, maxFile)
 }
 
-func readLimited(files fs.FS, name string) ([]byte, error) {
+func readLimited(files fs.FS, name string, limit int64) ([]byte, error) {
 	fi, err := fs.Stat(files, name)
 	if err != nil {
 		return nil, err
@@ -102,9 +102,9 @@ func readLimited(files fs.FS, name string) ([]byte, error) {
 		return nil, err
 	}
 	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, maxFile+1))
-	if len(data) > maxFile {
-		return nil, fmt.Errorf("%s is too large: at most %d MiB are read", name, maxFile>>20)
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("%s is too large: at most %d MiB are read", name, limit>>20)
 	}
 	return data, err
 }

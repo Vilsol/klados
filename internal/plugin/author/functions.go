@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"maps"
 	"path"
-	"path/filepath"
 	"slices"
 
 	jsonpatch "gopkg.in/evanphx/json-patch.v4"
@@ -37,7 +36,7 @@ func (p *Plugin) run(ctx context.Context, w *world, readOnly bool) (*guest, erro
 		if e == nil || e.Enrichers == nil {
 			return nil, errors.New("the plugin has no Wasm module (extensions.enrichers)")
 		}
-		module, err := plugin.ReadFile(filepath.Join(p.Dir, e.Enrichers.Wasm), plugin.MaxWasm)
+		module, err := readLimited(p.files, path.Clean(e.Enrichers.Wasm), plugin.MaxWasm)
 		if err != nil {
 			return nil, fmt.Errorf("build the plugin's Wasm module %s first: %w", e.Enrichers.Wasm, err)
 		}

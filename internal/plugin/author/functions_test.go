@@ -84,6 +84,19 @@ writes:
 	testza.AssertEqual(t, 1, len(problems), strings.Join(problems, "\n"))
 }
 
+// A module outside of the plugin's folder is not run.
+func TestCall_ModuleOutside(t *testing.T) {
+	dir := folder(t, map[string]string{
+		"p/manifest.json": `{"schemaVersion": 1, "name": "ab", "version": "0.1.0", "displayName": "A", "minHostVersion": "2.0.0",
+"extensions": {"data": [{"name": "sum"}], "enrichers": {"gvrs": [], "wasm": "../out.wasm"}}}`,
+		"p/testdata/data/sum/a/inputs.yaml": "",
+		"out.wasm":                          "",
+	})
+	_, problems := failures(t, open(t, filepath.Join(dir, "p")), false)
+	testza.AssertEqual(t, 1, len(problems))
+	testza.AssertContains(t, problems[0], "invalid argument")
+}
+
 // What a module keeps goes into the folder that Apart made, and is gone with it.
 func TestApart(t *testing.T) {
 	was := xdg.DataHome
