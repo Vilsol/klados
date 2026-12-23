@@ -66,8 +66,8 @@ func (e *LoadError) Unwrap() error { return e.Err }
 
 // Failed is the entry a plugin that cannot load keeps in the plugin list:
 // errored with err, contributing nothing. Its name, version and display
-// name come from manifest.json when that much of it parses, else the name
-// is the directory's.
+// name come from manifest.json when that much of it parses; a name that is
+// missing or not allowed is the directory's.
 func Failed(dir string, err error) *LoadedPlugin {
 	m := &types.ManifestV1Json{Name: filepath.Base(dir)}
 	if data, rerr := ReadFile(filepath.Join(dir, "manifest.json"), maxManifest); rerr == nil {
@@ -78,7 +78,8 @@ func Failed(dir string, err error) *LoadedPlugin {
 			Description *string `json:"description"`
 		}
 		if json.Unmarshal(data, &id) == nil {
-			if id.Name != "" {
+			// The name becomes part of paths.
+			if pluginNamePattern.MatchString(id.Name) {
 				m.Name = id.Name
 			}
 			m.Version, m.DisplayName, m.Description = id.Version, id.DisplayName, id.Description
