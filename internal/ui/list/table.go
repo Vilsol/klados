@@ -385,6 +385,9 @@ func (t *Table) Rows(fn func(i int, y float32, row *Row)) {
 	}
 }
 
+// Row is the row of an object as it is now, nil if it was not read.
+func (t *Table) Row(uid string) *Row { return t.byUID[uid] }
+
 func (t *Table) at(i int) *Row {
 	if i -= t.off; i >= 0 && i < len(t.rows) {
 		return t.rows[i]

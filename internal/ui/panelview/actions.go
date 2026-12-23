@@ -131,7 +131,20 @@ func whyOff(a *model.Action) string {
 
 // Running says whether that action of that row, which its key names, is under
 // way, a question about it included.
-func (r *Actions) Running(a *model.Action) bool { return r.running[string(a.K)] }
+func (r *Actions) Running(a *model.Action) bool { return r.RunningRow(a, nil) }
+
+// RunningRow is Running for a row of a view table, whose actions have one key for
+// all rows.
+func (r *Actions) RunningRow(a *model.Action, row *services.ActionRow) bool {
+	return r.running[clickKey(a, row)]
+}
+
+func clickKey(a *model.Action, row *services.ActionRow) string {
+	if row == nil {
+		return string(a.K)
+	}
+	return string(a.K) + " " + row.UID
+}
 
 // Busy says whether any is.
 func (r *Actions) Busy() bool { return len(r.running) > 0 }
@@ -143,8 +156,11 @@ type click struct {
 }
 
 // Run does what the user chose.
-func (r *Actions) Run(a *model.Action) {
-	if r.Off(a) != "" || r.Running(a) || !r.Can(a) {
+func (r *Actions) Run(a *model.Action) { r.RunRow(a, nil) }
+
+// RunRow is Run for a row of a view table.
+func (r *Actions) RunRow(a *model.Action, row *services.ActionRow) {
+	if r.Off(a) != "" || r.RunningRow(a, row) || !r.Can(a) {
 		return
 	}
 	if !needsHost(a) {
@@ -155,8 +171,8 @@ func (r *Actions) Run(a *model.Action) {
 	if !ok {
 		return
 	}
-	req.Invocation, req.Action = rand.Text(), string(a.K)
-	r.start(&click{label: Plain(Head(a.Label, 80)), key: string(a.K), first: req})
+	req.Invocation, req.Action, req.Row = rand.Text(), string(a.K), row
+	r.start(&click{label: Plain(Head(a.Label, 80)), key: clickKey(a, row), first: req})
 }
 
 func (r *Actions) start(c *click) {

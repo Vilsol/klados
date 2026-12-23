@@ -45,10 +45,6 @@ const (
 	toDo     = "do"
 )
 
-var columnWidths = map[model.TableColumnWidth]float32{
-	model.TableColumnWidthXs: 64, model.TableColumnWidthS: 96, model.TableColumnWidthM: 160, model.TableColumnWidthL: 256, model.TableColumnWidthXl: maxCell,
-}
-
 // grid is one frame of a table.
 type grid struct {
 	at    Place
@@ -184,7 +180,7 @@ func (g *grid) layout() {
 }
 
 func (g *grid) auto(i int) bool {
-	return g.index[i] >= 0 && columnWidths[panelview.Or(g.r.Table.Columns[g.index[i]].Width, "")] == 0
+	return g.index[i] >= 0 && panelview.ColumnWidths[panelview.Or(g.r.Table.Columns[g.index[i]].Width, "")] == 0
 }
 
 // naturally is how wide the columns of a table would be, by the longest texts
@@ -196,7 +192,7 @@ func (at Place) naturally(r *panelview.Rows) []float32 {
 	out := make([]float32, len(r.Table.Columns))
 	for c := range out[:min(len(out), maxColumns)] {
 		column := &r.Table.Columns[c]
-		if w := columnWidths[panelview.Or(column.Width, "")]; w > 0 {
+		if w := panelview.ColumnWidths[panelview.Or(column.Width, "")]; w > 0 {
 			out[c] = w
 			continue
 		}

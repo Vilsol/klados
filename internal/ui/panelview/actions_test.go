@@ -89,6 +89,22 @@ func question(danger bool) services.ActionResult {
 	}}
 }
 
+// The actions of a view table have one key for all of its rows.
+func TestActions_OfARow(t *testing.T) {
+	b := newBench()
+	one, two := &services.ActionRow{Name: "a", UID: "u1", Version: 3}, &services.ActionRow{Name: "b", UID: "u2", Version: 4}
+	b.RunRow(patch, one)
+	b.RunRow(patch, one)
+	b.RunRow(patch, two)
+	testza.AssertLen(t, b.runs, 2)
+	testza.AssertEqual(t, *one, *b.runs[0].Row)
+	testza.AssertTrue(t, b.RunningRow(patch, one))
+	testza.AssertFalse(t, b.Running(patch))
+	b.answer(services.ActionResult{Status: services.ActionDone}, nil) // of the last
+	testza.AssertFalse(t, b.RunningRow(patch, two))
+	testza.AssertTrue(t, b.RunningRow(patch, one))
+}
+
 func TestActions_OneClickRunsOnce(t *testing.T) {
 	b := newBench()
 	b.Actions.Run(patch)

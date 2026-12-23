@@ -74,12 +74,28 @@ func (s *Site) Allowed(block string, ref *model.Ref) (to realtime.ObjectRef, own
 	default:
 		return to, false, fmt.Sprintf("a %s block shows only the panel's own object", block)
 	}
+	return to, false, s.denies(gvr, verbs...)
+}
+
+// View says why a table over a view of that kind may show nothing, "" if it may
+// be opened: with the panel's cluster, whatever the model says.
+func (s *Site) View(gvr string) (refused string) {
+	switch {
+	case s == nil || s.Object.Context == "":
+		return "this place shows no cluster"
+	case gvr == "":
+		return "it names no kind"
+	}
+	return s.denies(gvr, "list", "watch")
+}
+
+func (s *Site) denies(gvr string, verbs ...string) string {
 	for _, verb := range verbs {
 		if s.Access != nil && !s.Access.AllowsResource(gvr, verb) {
-			return to, false, fmt.Sprintf("plugin %q is not permitted to %s %s", s.Plugin, verb, gvr)
+			return fmt.Sprintf("plugin %q is not permitted to %s %s", s.Plugin, verb, gvr)
 		}
 	}
-	return to, false, ""
+	return ""
 }
 
 // Owner is an object that owns the one before it. Its GVR is "" if the cluster

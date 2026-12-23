@@ -399,6 +399,9 @@ type Row struct {
 	cols *realtime.ColumnSet // the newest one, which rec's cells depend on
 }
 
+// Record is the version of the object that r shows.
+func (r *Row) Record() *realtime.Record { return r.rec }
+
 func (f *formatter) row(rec *realtime.Record, cols []Column) *Row {
 	r := &Row{
 		Key:   realtime.ObjectKey{UID: rec.UID, Namespace: rec.Namespace, Name: rec.Name},
