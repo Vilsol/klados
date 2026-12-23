@@ -143,8 +143,8 @@ func (a *App) shellsBelow(ref realtime.ObjectRef) *bottomTab {
 	return t
 }
 
-// yamlBelow is the tab with the YAML of an object, only to be read: it is edited
-// on the page of the object.
+// yamlBelow is the tab with the YAML of an object, which can be edited there as
+// on its page, but not in both at once.
 func (a *App) yamlBelow(w *gui.Window, ref realtime.ObjectRef) *bottomTab {
 	if t := a.belowOf("YAML", ref); t != nil {
 		return t
@@ -152,10 +152,10 @@ func (a *App) yamlBelow(w *gui.Window, ref realtime.ObjectRef) *bottomTab {
 	t := a.newTab(gui.IconFile, "YAML", ref)
 	kind := a.sh.KindOf(ref.GVR)
 	ctx, end := context.WithCancel(a.ctx)
-	t.tab, t.end = yamlview.Open(ctx, w, a.b, ref, yamlview.Options{
-		ID: t.id, Kind: kind, Export: a.saveYAML(ref.Name), Open: a.openLink, Say: a.sh.Say, Locked: func() string { return "it is edited on the page of the object" },
-	}), end
+	v := a.openYAML(ctx, w, ref, kind, t.id)
+	t.tab, t.end = v, end
 	t.container = func() string { return kind }
+	t.loses = func() string { return unsaved(v, kind) }
 	return t
 }
 
@@ -302,7 +302,8 @@ func (a *App) closeBelow(w *gui.Window, t *bottomTab) {
 
 // toClose asks whether to close a tab in which something runs.
 func (a *App) toClose(t *bottomTab, done func(lose bool)) *question {
-	return &question{title: "Close " + a.nameOf(t) + "?", text: t.loses(), keep: "Keep it", lose: "Close it", done: done}
+	of, _ := t.tab.(*yamlview.View)
+	return &question{title: "Close " + a.nameOf(t) + "?", text: t.loses(), keep: "Keep it", lose: "Close it", of: of, done: done}
 }
 
 // takeOut takes a tab out of the panel, and gives the keyboard to the next.

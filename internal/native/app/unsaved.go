@@ -1,14 +1,16 @@
 package app
 
 import (
+	"context"
+
 	"github.com/go-gui-org/go-gui/gui"
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/native/look"
 	text "github.com/Vilsol/klados/internal/native/widgets/editor"
 	"github.com/Vilsol/klados/internal/native/widgets/yamlview"
+	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/ui/detail"
-	"github.com/Vilsol/klados/internal/ui/shell"
 )
 
 const questionID = "question:"
@@ -37,12 +39,51 @@ func (a *App) modal() bool {
 	return a.change != nil || a.question != nil || a.dialog != nil || a.draft != nil || a.sheet != nil || a.w.DialogIsVisible()
 }
 
-func (a *App) openYAML(w *gui.Window, o *shell.Object) *yamlview.View {
-	name := o.Kind + " " + o.ID.Name
-	return yamlview.Open(o.Ctx, w, a.b, o.Ref, yamlview.Options{
-		ID: yamlID, Kind: o.Kind, Window: a.ctx, Locked: func() string { return a.sh.Locked(o.ID.GVR) }, Late: a.savedLate(name), Export: a.saveYAML(o.ID.Name), Open: a.openLink, Say: a.sh.Say,
-		Discard: func(w *gui.Window, then func()) { a.discard(w, then) },
+// openYAML is the YAML of an object on its page or in the bottom panel, until ctx
+// ends.
+func (a *App) openYAML(ctx context.Context, w *gui.Window, ref realtime.ObjectRef, kind, id string) *yamlview.View {
+	var v *yamlview.View
+	v = yamlview.Open(ctx, w, a.b, ref, yamlview.Options{
+		ID: id, Kind: kind, Window: a.ctx, Late: a.savedLate(kind + " " + ref.Name), Export: a.saveYAML(ref.Name), Open: a.openLink, Say: a.sh.Say, Redraw: a.redraw,
+		Locked: func() string {
+			if why := a.sh.LockedIn(cluster.ContextID(ref.Context), ref.GVR); why != "" {
+				return why
+			}
+			return a.editedElsewhere(ref, v)
+		},
+		Discard: func(w *gui.Window, then func()) { a.discard(w, v, then) },
 	})
+	return v
+}
+
+// editedElsewhere says where else somebody edits the YAML of an object, "" for
+// nowhere: one text at a time is changed.
+func (a *App) editedElsewhere(ref realtime.ObjectRef, here *yamlview.View) string {
+	for _, v := range a.yamls() {
+		if v == here || v.Model.Ref() != ref || !v.Model.Editing() {
+			continue
+		}
+		if v == a.yaml {
+			return "it is being edited on the page of the object"
+		} else if a.windowOf(v) != nil {
+			return "it is being edited in a window of its own"
+		}
+		return "it is being edited in the bottom panel"
+	}
+	return ""
+}
+
+// yamls are those of the page, the bottom panel and the windows.
+func (a *App) yamls() (out []*yamlview.View) {
+	if a.yaml != nil {
+		out = append(out, a.yaml)
+	}
+	for _, t := range a.allBelow() {
+		if v, ok := t.tab.(*yamlview.View); ok {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 // edited is the text that is being changed, nil for none.
@@ -50,18 +91,33 @@ func (a *App) edited() *text.Editor {
 	switch f := a.draft; {
 	case f != nil && f.text.Editable() && f.leaves == nil:
 		return f.text
-	case f == nil && !a.modal() && a.yaml != nil && a.page.on == detail.YAML:
+	case f != nil || a.modal():
+	case a.yamlHere() != nil:
+		return a.yamlHere().Edited()
+	case a.yaml != nil && a.page.on == detail.YAML:
 		return a.yaml.Edited()
+	}
+	return nil
+}
+
+// yamlHere is that in the bottom panel while the keyboard is there, nil for none.
+func (a *App) yamlHere() *yamlview.View {
+	if v, ok := a.belowTab().(*yamlview.View); ok && a.inBottom() {
+		return v
 	}
 	return nil
 }
 
 // canEdit says whether there is a text to edit, or one that is being edited.
 func (a *App) canEdit() bool {
-	if a.yaml == nil {
+	v := a.yamlHere()
+	if v == nil {
+		v = a.yaml
+	}
+	if v == nil {
 		return a.page.has(detail.YAML) && a.sh.Locked(a.page.o.ID.GVR) == ""
 	}
-	return a.yaml.HasText() && (a.yaml.Model.Editing() || a.yaml.Model.Locked() == "")
+	return v.HasText() && (v.Model.Editing() || v.Model.Locked() == "")
 }
 
 // stays asks about an edit or a form that would be lost; again runs once it may
@@ -70,7 +126,7 @@ func (a *App) stays(w *gui.Window, again func()) bool {
 	if a.yaml == nil || !a.yaml.Model.Unsaved() {
 		return a.formStays(w, again)
 	}
-	a.discard(w, func() {
+	a.discard(w, a.yaml, func() {
 		a.yaml.Model.Cancel()
 		again()
 	})
@@ -100,19 +156,32 @@ func (a *App) formStays(w *gui.Window, again func()) bool {
 	return false
 }
 
-func (a *App) discard(w *gui.Window, then func()) {
-	o := a.sh.Object()
-	text := o.Kind + " " + o.ID.Name + " has changes that are not saved."
-	if a.yaml.Model.Saving() {
-		text = "The changes of " + o.Kind + " " + o.ID.Name + " are being saved. That goes on, but if the cluster refuses them they are lost."
+// unsaved is what is lost with an edit, "" for nothing.
+func unsaved(v *yamlview.View, kind string) string {
+	name := kind + " " + v.Model.Ref().Name
+	switch {
+	case !v.Model.Unsaved():
+		return ""
+	case v.Model.Saving():
+		return "The changes of " + name + " are being saved. That goes on, but if the cluster refuses them they are lost."
 	}
-	a.asks(w, &question{title: "Discard your changes?", text: text, keep: "Keep editing", lose: "Discard", of: a.yaml, done: func(lose bool) {
+	return name + " has changes that are not saved."
+}
+
+// discard asks in the window of v.
+func (a *App) discard(w *gui.Window, v *yamlview.View, then func()) {
+	q := &question{title: "Discard your changes?", text: unsaved(v, a.sh.KindOf(v.Model.Ref().GVR)), keep: "Keep editing", lose: "Discard", of: v, done: func(lose bool) {
 		if lose {
 			then()
 		} else {
-			a.yaml.Focus(w)
+			v.Focus(w)
 		}
-	}})
+	}}
+	if p := a.windowOf(v); p != nil {
+		p.asks(q)
+		return
+	}
+	a.asks(w, q)
 }
 
 // orphaned keeps what was typed when its cluster went away: disconnected, or
@@ -170,7 +239,7 @@ func (a *App) settleQuestion(w *gui.Window) {
 		a.waiting = nil
 		w.QueueCommand(func(w *gui.Window) { a.asks(w, q) })
 	}
-	if q := a.question; q != nil && q.of != nil && q.of == a.yaml && !q.of.Model.Unsaved() {
+	if q := a.question; q != nil && q.settled() {
 		w.QueueCommand(func(w *gui.Window) {
 			if a.question == q {
 				a.answer(w, true)
@@ -178,6 +247,9 @@ func (a *App) settleQuestion(w *gui.Window) {
 		})
 	}
 }
+
+// settled: what it is about is saved by now.
+func (q *question) settled() bool { return q.of != nil && !q.of.Model.Unsaved() }
 
 func (a *App) answer(w *gui.Window, lose bool) {
 	q := a.question
@@ -255,6 +327,21 @@ func (a *App) quit(w *gui.Window) {
 				a.quit(w)
 			} else {
 				a.openSettings("", page)
+			}
+		}})
+		return
+	}
+	for _, t := range a.allBelow() {
+		v, ok := t.tab.(*yamlview.View)
+		if !ok || !v.Model.Unsaved() {
+			continue
+		}
+		a.asks(w, &question{title: "Discard your changes?", text: t.loses(), keep: "Keep editing", lose: "Discard", of: v, done: func(lose bool) {
+			if lose {
+				v.Model.Cancel()
+				a.quit(w)
+			} else if a.windowOf(v) == nil {
+				a.goBelow(w, t)
 			}
 		}})
 		return

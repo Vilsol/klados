@@ -15,6 +15,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/native/look"
+	"github.com/Vilsol/klados/internal/native/widgets/yamlview"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/ui/uitest"
 )
@@ -73,17 +74,22 @@ func editor(t *testing.T) (*user, *uitest.Cluster, *puts) {
 // replaces finds a text in the YAML and types over it.
 func (u *user) replaces(old, now string) {
 	u.Helper()
+	u.replacesIn(u.client.yaml, old, now)
+}
+
+func (u *user) replacesIn(v *yamlview.View, old, now string) {
+	u.Helper()
 	u.press("Ctrl+F")
 	u.isAt("textbox", "Find")
 	u.press("Ctrl+A")
 	u.types(old)
 	u.press("Enter")
-	doc := u.client.yaml.Model.Session.Doc
+	doc := v.Model.Session.Doc
 	u.until(old, func() bool { return doc.SelectedText() == old })
 	u.press("Escape")
 	u.isAt("textarea", "YAML of Pod "+pod(edited))
 	u.types(now)
-	testza.AssertContains(u, u.yaml(), now)
+	testza.AssertContains(u, doc.Text().String(), now)
 }
 
 func (u *user) yaml() string { return u.client.yaml.Model.Session.Doc.Text().String() }
