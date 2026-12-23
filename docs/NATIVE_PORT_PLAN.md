@@ -1857,7 +1857,8 @@ Done: N5.1, N5.2, N5.3 and, but for the download, N5.4 (below).
   (`BenchmarkEvents`, 2 threads, load average 33 to 45 on 12): a frame of 1.2 ms (p95 1.6)
   while it follows, 1.6 (2.3) while it scrolls, 1.0 (1.6) while a range is chosen, 1.5
   (2.0) with an event beside it. The list of 100,000 pods took 2.8 (5.8) to scroll in the
-  same run.
+  same run. Not in these times: reading all events from the View takes the UI
+  goroutine 0.9 ms (p95 1.6) between two frames, five times a second at the most.
 - **Otherwise than in the web app:** a range is applied when the button is released, and
   with each key. A group opens its last event. Groups go by the name of the object, not
   its UID. "Warning" is red here and in the timeline, amber elsewhere.
