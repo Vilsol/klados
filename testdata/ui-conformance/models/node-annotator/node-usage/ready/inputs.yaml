@@ -1,0 +1,15 @@
+object: node-worker-a.json
+patch: {status: {allocatable: {cpu: "3800m"}}}
+host: {capabilities: [prometheus]}
+metrics:
+  'ALERTS{alertstate="firing",node="worker-a"}':
+    series:
+      - {labels: {alertname: NodeDiskFull, severity: critical}, values: [1]}
+      - {labels: {alertname: "[x](javascript:alert(1)) *y*", severity: "<b>"}, values: [1]}
+  'node_load1{node="worker-a"}': {series: [{values: [0.5, 0.75, 1.5]}]}
+  usage cpu: {series: [{values: [0.8, 1.1, 0.95]}]}
+  'sum(kube_pod_container_resource_requests{resource="cpu",node="worker-a"})': {series: [{values: [1.5, 1.5, 1.75]}]}
+  'sum by (namespace) (container_memory_working_set_bytes{node="worker-a",container!=""})':
+    series:
+      - {labels: {namespace: shop}, values: [1073741824, 1610612736, 1342177280]}
+      - {labels: {namespace: kube-system}, values: [268435456, 268435456, 301989888]}

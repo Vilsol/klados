@@ -1,0 +1,9 @@
+# metrics-server alone knows what the node uses.
+object: node-worker-a.json
+host: {capabilities: [metricsServer]}
+metrics:
+  'ALERTS{alertstate="firing",node="worker-a"}': {unavailable: klados found no Prometheus on this cluster}
+  'node_load1{node="worker-a"}': {unavailable: klados found no Prometheus on this cluster}
+  usage cpu: {series: [{values: [0.8, 1.1]}]}
+  'sum(kube_pod_container_resource_requests{resource="cpu",node="worker-a"})': {unavailable: klados found no Prometheus on this cluster}
+  'sum by (namespace) (container_memory_working_set_bytes{node="worker-a",container!=""})': {unavailable: klados found no Prometheus on this cluster}

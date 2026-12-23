@@ -1,0 +1,84 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "node-usage",
+  "label": "Usage",
+  "blocks": [
+    {
+      "t": "callout",
+      "k": "0",
+      "state": "unavailable",
+      "error": "data source alerts is unavailable: klados found no Prometheus on this cluster"
+    },
+    {
+      "t": "fields",
+      "k": "1",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "Load",
+          "value": {
+            "t": "sparkline",
+            "state": "unavailable",
+            "error": "data source load is unavailable: klados found no Prometheus on this cluster"
+          }
+        },
+        {
+          "label": "Load now",
+          "value": {
+            "t": "number",
+            "state": "unavailable",
+            "error": "data source load is unavailable: klados found no Prometheus on this cluster"
+          }
+        }
+      ]
+    },
+    {
+      "t": "chart",
+      "k": "2",
+      "kind": "area",
+      "unit": "auto",
+      "range": "1h",
+      "min": "zero",
+      "height": "m",
+      "series": [
+        {
+          "label": "CPU",
+          "unit": "cpu",
+          "points": [
+            {
+              "t": "2026-12-20T11:59:00Z",
+              "v": 0.8
+            },
+            {
+              "t": "2026-12-20T12:00:00Z",
+              "v": 1.1
+            }
+          ]
+        },
+        {
+          "label": "Requested",
+          "unit": "cpu",
+          "state": "unavailable",
+          "error": "klados found no Prometheus on this cluster"
+        }
+      ]
+    },
+    {
+      "t": "chart",
+      "k": "3",
+      "kind": "stackedArea",
+      "unit": "bytes",
+      "range": "1h",
+      "min": "zero",
+      "height": "s",
+      "series": [
+        {
+          "label": "Memory",
+          "state": "unavailable",
+          "error": "klados found no Prometheus on this cluster"
+        }
+      ]
+    }
+  ]
+}

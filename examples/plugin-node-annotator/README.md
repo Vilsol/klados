@@ -34,6 +34,7 @@ The descriptor adds a **Readiness** overview field (`plugins.nodeAnnotator.readi
 Opens an **Annotations** tab on any node's detail drawer showing:
 
 - **This Node** — its readiness and taint count from the enricher, and when it was last marked as checked
+- **Usage** — what the node uses of its CPU and memory, with what its pods request: a PromQL query of the template, for which the manifest declares `permissions.metrics`. Without Prometheus the usage comes from metrics-server and the query says that it has no source.
 - **Taints** — the node's taints
 - **All Nodes** — a live table of every node in the cluster with its readiness and taint count
 

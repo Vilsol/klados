@@ -1,0 +1,225 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "node-usage",
+  "label": "Usage",
+  "blocks": [
+    {
+      "t": "callout",
+      "k": "0",
+      "title": "2 alerts fire",
+      "bodyRich": {
+        "blocks": [
+          {
+            "kind": "list",
+            "items": [
+              [
+                {
+                  "kind": "paragraph",
+                  "inlines": [
+                    {
+                      "kind": "text",
+                      "text": "NodeDiskFull",
+                      "strong": true
+                    },
+                    {
+                      "kind": "text",
+                      "text": " (critical)"
+                    }
+                  ]
+                }
+              ],
+              [
+                {
+                  "kind": "paragraph",
+                  "inlines": [
+                    {
+                      "kind": "link",
+                      "href": "javascript:alert(1)",
+                      "safe": false,
+                      "inlines": [
+                        {
+                          "kind": "text",
+                          "text": "x",
+                          "strong": true
+                        }
+                      ]
+                    },
+                    {
+                      "kind": "text",
+                      "text": " ",
+                      "strong": true
+                    },
+                    {
+                      "kind": "text",
+                      "text": "y",
+                      "em": true,
+                      "strong": true
+                    },
+                    {
+                      "kind": "text",
+                      "text": " (\u003cb\u003e)"
+                    }
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "kind": "paragraph",
+            "inlines": [
+              {
+                "kind": "text",
+                "text": "See the "
+              },
+              {
+                "kind": "link",
+                "href": "https://runbooks.example.com/node",
+                "safe": true,
+                "inlines": [
+                  {
+                    "kind": "text",
+                    "text": "runbooks"
+                  }
+                ]
+              },
+              {
+                "kind": "text",
+                "text": "."
+              }
+            ]
+          }
+        ]
+      },
+      "tone": "warn"
+    },
+    {
+      "t": "fields",
+      "k": "1",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "Load",
+          "value": {
+            "t": "sparkline",
+            "points": [
+              0.5,
+              0.75,
+              1.5
+            ]
+          }
+        },
+        {
+          "label": "Load now",
+          "value": {
+            "t": "number",
+            "text": "1.50",
+            "value": 1.5,
+            "copy": "1.50"
+          }
+        }
+      ]
+    },
+    {
+      "t": "chart",
+      "k": "2",
+      "kind": "area",
+      "unit": "auto",
+      "range": "1h",
+      "rangeKey": "range:1h",
+      "min": "zero",
+      "height": "m",
+      "series": [
+        {
+          "label": "CPU",
+          "unit": "cpu",
+          "points": [
+            {
+              "t": "2026-12-20T11:58:00Z",
+              "v": 0.8
+            },
+            {
+              "t": "2026-12-20T11:59:00Z",
+              "v": 1.1
+            },
+            {
+              "t": "2026-12-20T12:00:00Z",
+              "v": 0.95
+            }
+          ]
+        },
+        {
+          "label": "Requested",
+          "unit": "cpu",
+          "points": [
+            {
+              "t": "2026-12-20T11:58:00Z",
+              "v": 1.5
+            },
+            {
+              "t": "2026-12-20T11:59:00Z",
+              "v": 1.5
+            },
+            {
+              "t": "2026-12-20T12:00:00Z",
+              "v": 1.75
+            }
+          ]
+        }
+      ],
+      "markers": [
+        {
+          "value": 3.8000000000000003,
+          "label": "allocatable",
+          "tone": "warn"
+        }
+      ]
+    },
+    {
+      "t": "chart",
+      "k": "3",
+      "kind": "stackedArea",
+      "unit": "bytes",
+      "range": "1h",
+      "rangeKey": "range:1h",
+      "min": "zero",
+      "height": "s",
+      "series": [
+        {
+          "label": "Memory shop",
+          "points": [
+            {
+              "t": "2026-12-20T11:58:00Z",
+              "v": 1073741824
+            },
+            {
+              "t": "2026-12-20T11:59:00Z",
+              "v": 1610612736
+            },
+            {
+              "t": "2026-12-20T12:00:00Z",
+              "v": 1342177280
+            }
+          ]
+        },
+        {
+          "label": "Memory kube-system",
+          "points": [
+            {
+              "t": "2026-12-20T11:58:00Z",
+              "v": 268435456
+            },
+            {
+              "t": "2026-12-20T11:59:00Z",
+              "v": 268435456
+            },
+            {
+              "t": "2026-12-20T12:00:00Z",
+              "v": 301989888
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
