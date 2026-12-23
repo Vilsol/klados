@@ -107,6 +107,15 @@ func TestAUserAtAnOverview(t *testing.T) {
 		})
 		testza.AssertContains(u, u.outline(), "pod-template-hash")
 	})
+	u.check("what is wrong stands above the tabs, for as long as it is", func(u *user) {
+		fine := podOf(t)["status"]
+		bad := map[string]any{"containerStatuses": []any{map[string]any{"name": "app", "ready": false, "restartCount": 3, "containerID": "c://1", "state": map[string]any{"waiting": map[string]any{"reason": "ImagePullBackOff", "message": "Back-off pulling image"}}}}}
+		r.patch(synthetic.GVRPods, map[string]any{"status": bad})
+		u.sees("group", "What is wrong with Pod "+pod(0))
+		testza.AssertContains(u, u.outline(), "The node cannot get the image")
+		r.patch(synthetic.GVRPods, map[string]any{"status": fine})
+		u.misses("group", "What is wrong with Pod "+pod(0))
+	})
 	u.check("the logs of a container", func(u *user) {
 		edits(u, "every key", "Logs") // the first button after the variables of the first container
 		u.until("its logs", func() bool { return r.page.on == detail.Logs })

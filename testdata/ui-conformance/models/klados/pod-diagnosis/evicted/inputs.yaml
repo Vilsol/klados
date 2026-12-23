@@ -1,0 +1,15 @@
+{
+ "object": "klados/pod.json",
+ "host": {
+  "gvr": "core.v1.pods"
+ },
+ "patch": {
+  "status": {
+   "phase": "Failed",
+   "reason": "Evicted",
+   "message": "The node was low on resource: memory.",
+   "containerStatuses": null,
+   "initContainerStatuses": null
+  }
+ }
+}

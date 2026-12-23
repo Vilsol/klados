@@ -4974,6 +4974,7 @@ type UiV1JsonSlot string
 const UiV1JsonSlotCommand UiV1JsonSlot = "command"
 const UiV1JsonSlotContextMenu UiV1JsonSlot = "contextMenu"
 const UiV1JsonSlotCreateForm UiV1JsonSlot = "createForm"
+const UiV1JsonSlotDetailBanner UiV1JsonSlot = "detailBanner"
 const UiV1JsonSlotDetailTab UiV1JsonSlot = "detailTab"
 const UiV1JsonSlotHeaderWidget UiV1JsonSlot = "headerWidget"
 const UiV1JsonSlotListBanner UiV1JsonSlot = "listBanner"
@@ -4991,6 +4992,7 @@ var enumValues_UiV1JsonSlot = []interface{}{
 	"page",
 	"overviewCard",
 	"detailTab",
+	"detailBanner",
 	"overviewField",
 	"listColumn",
 	"listBanner",

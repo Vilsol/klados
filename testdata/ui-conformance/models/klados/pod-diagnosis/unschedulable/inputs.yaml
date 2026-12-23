@@ -1,0 +1,21 @@
+{
+ "object": "klados/pod.json",
+ "host": {
+  "gvr": "core.v1.pods"
+ },
+ "patch": {
+  "status": {
+   "phase": "Pending",
+   "containerStatuses": null,
+   "initContainerStatuses": null,
+   "conditions": [
+    {
+     "type": "PodScheduled",
+     "status": "False",
+     "reason": "Unschedulable",
+     "message": "0/6 nodes are available: 3 Insufficient cpu, 3 node(s) had untolerated taint {gpu: true}."
+    }
+   ]
+  }
+ }
+}

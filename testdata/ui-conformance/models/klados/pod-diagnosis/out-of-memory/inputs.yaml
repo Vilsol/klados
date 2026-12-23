@@ -1,0 +1,39 @@
+{
+ "object": "klados/pod.json",
+ "host": {
+  "gvr": "core.v1.pods"
+ },
+ "patch": {
+  "status": {
+   "containerStatuses": [
+    {
+     "name": "app",
+     "ready": false,
+     "restartCount": 3,
+     "containerID": "c://1",
+     "state": {
+      "waiting": {
+       "reason": "CrashLoopBackOff"
+      }
+     },
+     "lastState": {
+      "terminated": {
+       "exitCode": 137,
+       "reason": "OOMKilled"
+      }
+     }
+    },
+    {
+     "name": "metrics",
+     "ready": false,
+     "restartCount": 1,
+     "state": {
+      "terminated": {
+       "exitCode": 2
+      }
+     }
+    }
+   ]
+  }
+ }
+}

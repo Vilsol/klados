@@ -1,0 +1,41 @@
+{
+ "object": "klados/pod.json",
+ "host": {
+  "gvr": "core.v1.pods"
+ },
+ "patch": {
+  "status": {
+   "containerStatuses": [
+    {
+     "name": "app",
+     "ready": false,
+     "restartCount": 7,
+     "containerID": "c://1",
+     "state": {
+      "waiting": {
+       "reason": "CrashLoopBackOff",
+       "message": "back-off 5m0s restarting failed container=app"
+      }
+     },
+     "lastState": {
+      "terminated": {
+       "exitCode": 1,
+       "reason": "Error"
+      }
+     }
+    },
+    {
+     "name": "metrics",
+     "ready": true,
+     "started": true,
+     "restartCount": 0,
+     "state": {
+      "running": {
+       "startedAt": "2026-12-19T12:00:30Z"
+      }
+     }
+    }
+   ]
+  }
+ }
+}

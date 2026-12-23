@@ -4,7 +4,7 @@
   import {slotRegistry} from "$lib/plugins/slots.svelte.js";
   import {loadPluginComponent} from "$lib/plugins/loader.js";
   import {renderer} from "$lib/plugins/panels/renderer.svelte";
-  import {ownTab, placed} from "$lib/plugins/template-entry";
+  import {APP, ownBanner, ownTab, placed} from "$lib/plugins/template-entry";
   import {createPluginContext} from "$lib/plugins/context.js";
   import type {PluginManifest} from "$lib/plugins/types/manifest.js";
   import {clusterStore} from "$lib/stores/cluster.svelte.js";
@@ -19,12 +19,10 @@
   import DriftPanel from "./panels/DriftPanel.svelte";
   import ActionsToolbar from "./panels/ActionsToolbar.svelte";
   import { getLastAppliedConfig } from "../kubernetes/metadata";
-  import ValidationWarningBanner from "./ValidationWarningBanner.svelte";
   import MetricsTab from "./charts/MetricsTab.svelte";
   import {confirmDiscardEdits} from "@klados/ui";
   import type {KubernetesResource} from "$lib/types";
   import LiveEventsPanel from "$lib/realtime/components/detail/LiveEventsPanel.svelte";
-  import LivePodDiagnosisBanner from "$lib/realtime/components/detail/LivePodDiagnosisBanner.svelte";
   import LiveRelatedPanel from "$lib/realtime/components/detail/LiveRelatedPanel.svelte";
   import LiveYamlEditor from "$lib/realtime/components/detail/LiveYamlEditor.svelte";
 
@@ -234,12 +232,13 @@
     <ActionsToolbar {obj} {ctxName} {gvr} {namespace} {name} actions={descriptor.actions} {onopenresource} ontab={showTab} />
   {/if}
 
-  <!-- Validation warnings -->
-  <ValidationWarningBanner {obj} />
-
-  <!-- Pod failure diagnosis -->
-  {#if gvr === 'core.v1.pods'}
-    <LivePodDiagnosisBanner {obj} {ctxName} {namespace} {uid} setActivePanel={switchPanel} />
+  {#if !deleted}
+    {@const r = renderer.use()}
+    {#if r}
+      {#key gvr}
+        <r.ObjectBanner entry={ownBanner(gvr)} at={{context: ctxName, gvr, namespace, name, onopenresource, ontab: (tab) => showTab(APP, tab), oncontainer: openContainer}} />
+      {/key}
+    {/if}
   {/if}
 
   <!-- Panel tab bar -->

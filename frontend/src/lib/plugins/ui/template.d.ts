@@ -5687,6 +5687,7 @@ export interface UITemplate {
     | "page"
     | "overviewCard"
     | "detailTab"
+    | "detailBanner"
     | "overviewField"
     | "listColumn"
     | "listBanner"

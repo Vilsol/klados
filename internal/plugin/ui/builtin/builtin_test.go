@@ -18,7 +18,7 @@ func TestTemplates(t *testing.T) {
 	testza.AssertGreater(t, len(Set().Templates), 0)
 	for _, tm := range Set().Templates {
 		testza.AssertEqual(t, tm.ID+".yaml", tm.File)
-		if tm.Slot == "page" {
+		if tm.Slot != "detailTab" {
 			continue
 		}
 		testza.AssertEqual(t, "detailTab", tm.Slot, tm.File)
@@ -79,6 +79,6 @@ func TestDescriptorsNameTheTemplates(t *testing.T) {
 		}
 	}
 	for _, tm := range Set().Templates {
-		testza.AssertTrue(t, tm.Slot == "page" || named[tm.ID], tm.File+": no descriptor has it in detailPanels")
+		testza.AssertTrue(t, tm.Slot != "detailTab" || named[tm.ID], tm.File+": no descriptor has it in detailPanels")
 	}
 }

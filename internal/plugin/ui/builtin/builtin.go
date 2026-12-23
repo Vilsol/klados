@@ -23,6 +23,18 @@ var files embed.FS
 // Set is the templates, loaded once.
 var Set = sync.OnceValue(func() *ui.Set { return ui.Load(ui.Input{App: files}) })
 
+// Banner is what stands above the tabs of an object of a kind: its own banner, or
+// that of every kind.
+func Banner(gvr string) string {
+	id := ""
+	for _, s := range Set().Slots {
+		if s.Slot == "detailBanner" && (s.GVR == gvr || s.GVR == "*" && id == "") {
+			id = s.ID
+		}
+	}
+	return id
+}
+
 // What the templates may do besides reading what the user may read. One that
 // does more fails TestTemplatesDoWhatTheyMay, and RunAction refuses it.
 var (

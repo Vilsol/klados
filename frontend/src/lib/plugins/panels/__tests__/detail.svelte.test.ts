@@ -3,7 +3,7 @@ import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from "vitest
 import {ErrorCode, PanelStatus, SubKind} from "../../../../gen/klados/v1/realtime_pb";
 import {FakeScheduler, type FakeSession, FakeServer, tick} from "$lib/realtime/__tests__/fake";
 import {RealtimeClient} from "$lib/realtime/client";
-import type {TemplateEntry} from "../../template-entry";
+import {ownBanner, type TemplateEntry} from "../../template-entry";
 import type {PanelModel} from "../../ui/model";
 
 const {RunAction, RevealSecret} = vi.hoisted(() => ({RunAction: vi.fn(), RevealSecret: vi.fn()}));
@@ -80,7 +80,7 @@ describe("template tabs", () => {
     render(DetailHarness, {client, node: node("a")});
     expect(tabNames()).toEqual(["Overview", "one", "Events", "Related", "two"]);
     await tick();
-    expect(session.of("openPanel").map((m) => m.templateId)).toEqual(["overview"]);
+    expect(session.of("openPanel").map((m) => m.templateId)).toEqual(["warnings", "overview"]);
   });
 
   it("open when shown, are hidden behind another tab with what they hold, and close with the page", async () => {
@@ -99,7 +99,7 @@ describe("template tabs", () => {
     expect(opened("one")).toHaveLength(1);
 
     page.unmount();
-    await waitFor(() => expect(closed()).toEqual([opened("overview")[0].panelId, opened("one")[0].panelId]));
+    await waitFor(() => expect(closed()).toEqual([opened("warnings")[0].panelId, opened("overview")[0].panelId, opened("one")[0].panelId]));
   });
 
   it("one that depends on the object appears once its panel says so, and goes when it no longer applies", async () => {
@@ -245,12 +245,34 @@ describe("klados' own templates", () => {
   // The tab bar is there before anything is asked of the server.
   it("have the label of the tab bar", async () => {
     const files = import.meta.glob<string>("../../../../../../internal/plugin/ui/builtin/*.yaml", {query: "?raw", import: "default", eager: true});
-    const all = Object.values(files).map((f) => ({id: /^id: (.*)$/m.exec(f)?.[1] ?? "", label: /^label: (.*)$/m.exec(f)?.[1] ?? ""}));
+    const all = Object.values(files).filter((f) => /^slot: detailTab$/m.test(f)).map((f) => ({id: /^id: (.*)$/m.exec(f)?.[1] ?? "", label: /^label: (.*)$/m.exec(f)?.[1] ?? ""}));
     expect(all.length).toBeGreaterThan(0);
     render(DetailHarness, {client, node: node("a"), panels: all.map((t) => t.id)});
     for (const {id, label} of all) {
       await waitFor(() => expect(opened(id), id).toHaveLength(1));
       expect(screen.getAllByRole("button", {name: label}).length, label).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe("the banner above the tabs", () => {
+  it("is there while something is in it, that of the kind or else of every kind", async () => {
+    render(DetailHarness, {client, node: node("a")});
+    await show("warnings", {blocks: []});
+    expect(document.querySelector("[data-object-banner]")).toBeNull();
+    await show("warnings", {blocks: [{t: "callout", k: "0", title: "DiskPressure"}]});
+    expect((await screen.findByText("DiskPressure")).closest("[data-object-banner]")).toBeTruthy();
+    expect(opened("warnings")).toMatchObject([{plugin: "@klados", slot: "detailBanner", target: {gvr: NODES, name: "a"}}]);
+    expect(opened("pod-diagnosis")).toHaveLength(0);
+    await show("warnings", {blocks: []});
+    await waitFor(() => expect(document.querySelector("[data-object-banner]")).toBeNull());
+  });
+
+  // The page names them, as it does the tabs.
+  it("is a template of klados", () => {
+    const files = Object.keys(import.meta.glob("../../../../../../internal/plugin/ui/builtin/*.yaml"));
+    for (const gvr of ["core.v1.pods", NODES]) {
+      expect(files.some((f) => f.endsWith(`/${ownBanner(gvr).id}.yaml`))).toBe(true);
     }
   });
 });
@@ -264,7 +286,7 @@ describe("template fields", () => {
     const labels = () => [...document.querySelectorAll("dl > div > :first-child")].map((d) => d.textContent?.trim());
     await waitFor(() => expect(document.querySelectorAll("[data-template-field]")).toHaveLength(2));
     expect(labels()).toEqual(["Status", "one", "two", "Kernel"]);
-    await waitFor(() => expect(session.of("openPanel").map((m) => m.templateId)).toEqual(["overview", "one", "two"]));
+    await waitFor(() => expect(session.of("openPanel").map((m) => m.templateId)).toEqual(["warnings", "overview", "one", "two"]));
 
     await show("one", {label: "Taints", value: {t: "badge", text: "2 taints"}});
     await screen.findByText("2 taints");

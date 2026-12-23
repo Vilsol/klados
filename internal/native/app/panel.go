@@ -25,11 +25,12 @@ import (
 	"github.com/Vilsol/klados/internal/ui/shell"
 )
 
-// The slots that this window draws: a tab of an object, and the overview of a
-// cluster.
+// The slots that this window draws: a tab of an object, what stands above its
+// tabs, and the overview of a cluster.
 const (
-	detailTab = "detailTab"
-	pageSlot  = "page"
+	detailTab  = "detailTab"
+	bannerSlot = "detailBanner"
+	pageSlot   = "page"
 )
 
 // panelTab is a tab that the renderer of templates draws: a template of
@@ -110,7 +111,7 @@ func (t *panelTab) look(shown bool) {
 func (t *panelTab) request() realtime.PanelRequest {
 	ref := t.page.o.Ref
 	req := realtime.PanelRequest{Plugin: t.tab.Plugin, Slot: t.slot, TemplateID: t.tab.ID, Context: ref.Context, Host: t.host, Caps: realtime.RendererCaps{Model: "model/1.0", Missing: tmpl.Missing()}}
-	if t.slot == detailTab {
+	if t.slot != pageSlot {
 		req.Target = &realtime.PanelTarget{GVR: ref.GVR, Namespace: ref.Namespace, Name: ref.Name}
 	}
 	return req

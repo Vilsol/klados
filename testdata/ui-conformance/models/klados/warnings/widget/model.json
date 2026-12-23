@@ -1,0 +1,31 @@
+{
+  "model": "model/1.0",
+  "slot": "detailBanner",
+  "template": "warnings",
+  "label": "Warnings",
+  "blocks": [
+    {
+      "t": "callout",
+      "k": "0",
+      "title": "2 conditions of the object say that something is wrong",
+      "body": "Ready: There is no paint left\nStalled: no reason is given",
+      "live": true,
+      "tone": "warn",
+      "actions": [
+        {
+          "t": "action",
+          "k": "0:events",
+          "id": "events",
+          "label": "Events",
+          "kind": "navigate",
+          "intent": "default",
+          "mutates": false,
+          "navigate": {
+            "to": "tab",
+            "tab": "events"
+          }
+        }
+      ]
+    }
+  ]
+}

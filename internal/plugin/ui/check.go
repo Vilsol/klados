@@ -799,6 +799,7 @@ func (w *tw) knownPage(n *node, path []string) {
 var slotBlockKinds = map[string][]string{
 	"overviewCard": {"text", "callout", "fields", "stats", "chart", "list", "table", "actions"},
 	"listBanner":   {"text", "callout", "actions"},
+	"detailBanner": {"text", "callout", "actions", "events", "group"},
 	"createForm":   {"form", "text", "callout", "fields", "code"},
 	"settings":     {"form", "text", "callout"},
 }

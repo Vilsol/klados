@@ -115,6 +115,9 @@ func TestBuiltinModels_ManyEntries(t *testing.T) {
 	}
 	set := Load(Input{App: os.DirFS("builtin")})
 	for _, tmpl := range set.Templates {
+		if tmpl.Slot != "detailTab" {
+			continue // a banner has one block, and the page of a cluster counts
+		}
 		t.Run(tmpl.ID, func(t *testing.T) {
 			obj, ok := objects[tmpl.ID]
 			testza.AssertTrue(t, ok, "no object with many entries for "+tmpl.ID)
