@@ -1374,6 +1374,23 @@ and `TestPublish_TopicsUnderIDAndKey` (now id-only topics), the frontend's
 `TestContextRefs_*`, the plugin tests and the services tests now assert
 that a name is refused.
 
+### The native client
+
+It runs beside the desktop app and never writes `config.json`
+(`docs/NATIVE_PORT_PLAN.md` 7.10.2). So:
+
+- What it keeps of a context (settings, port-forwards, favourites, tabs) is under the
+  context's id in `session-native.json`, never under a name.
+- The kubeconfigs added in it are listed there too, and copies go to
+  `kubeconfigs-native`, not `kubeconfigs`: an import that takes the place of an older
+  one, or a removal, never touches a file that the desktop app lists. The same
+  kubeconfig imported in both gives twins.
+- A migration or a merge of parked state that it does by itself, as every klados does at
+  the start, holds in its memory only. Its list of clusters shows what is parked and why,
+  with the merges of this run; Apply to… and Discard change `config.json`, so they are
+  the desktop app's.
+- Removing a kubeconfig forgets what is set for its contexts, in its own files.
+
 ## Decisions for the owner
 
 1. Identity: a stable opaque id per (source, context), with the context name for display only? **Recommended: yes (option A).**

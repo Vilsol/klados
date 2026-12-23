@@ -879,6 +879,8 @@ the plugin UI plan and can run while it proceeds.
   Go code, so no format conflict). The native build writes its UI session
   to `session-native.json` until the cut-over, because two processes saving
   `session.json` on a 500 ms debounce would overwrite each other [proposed].
+- **Settings changed in the native client** lie over `config.json` until then, in
+  `session-native.json`: 7.10.2 has the rules, and how to take them back.
 - **The cut-over** follows the default-engine plan's shape: flip the default
   build to native with the webview behind a tag for one release (N8.9), then
   delete Wails (N8.10).
@@ -940,13 +942,10 @@ Parallel: {N2.1, N2.3, N2.8}, then {N2.2, N2.4, N2.9}, {N2.5, N2.10, N2.12},
   changed there first. The columns of plugins are among those of the kind's
   descriptor, so they need nothing of their own.
 - **Where they are kept.** The client starts with what `config.json` says and
-  keeps what the user changes in `session-native.json` (`columns` by context
-  and GVR, where `null` is "reset"; `compactRows` by context, `""` for all). At
-  the start that is laid over the settings of this process, so
-  `Backend.Settings` is the one place to read. When this becomes the main app:
-  load the config with `config.Load`, let `SaveColumns` and `SaveCompactRows`
-  write only it, take over what the session has once, and drop the two fields.
-  Then decide on the key: the web app reads and writes `columnPrefs[gvr]` for
+  keeps what the user changes in `session-native.json`, with all other settings
+  and by the rules of 7.10.2, which also says what to do when this becomes the
+  main app (`columnPrefs/<gvr>`, where `null` is "reset"). `Backend.Settings` is
+  the one place to read. Then decide on the key: the web app reads and writes `columnPrefs[gvr]` for
   all clusters and ignores `clusters[id].columnPrefs`, which is what the native
   client changes.
 - **With the mouse.** Drag a title to move its column (held at the edge it
@@ -2108,14 +2107,14 @@ the pointer 0.78 (1.1), one with new samples in a chart 1.6 (2.1). At rest none 
 | Task | What | Depends on |
 |---|---|---|
 | N7.1 | **Done**, but for plugin commands (N7.13). Command palette (contexts by display name, kinds, actions, plugin commands) | 2 |
-| N7.2 | **Done**, but for changing the keys here (N7.3). Shortcut registry with focus modes, help dialog, keybinding settings | 1 |
-| N7.3 | Settings: general and appearance (theme, accent, font size, container colours) | 1 |
-| N7.4 | Settings: cluster (read-only, realtime loading, Prometheus, favourites, remove a kubeconfig) | N2.1 |
-| N7.5 | Settings: columns, filters, volume browser, cluster list | N2.4, N2.9 |
+| N7.2 | **Done.** Shortcut registry with focus modes, help dialog, keybinding settings | 1 |
+| N7.3 | **Done.** Settings: general and appearance (theme, accent, font size, container colours) | 1 |
+| N7.4 | **Done**, but for the display name, which nothing uses. Settings: cluster (read-only, realtime loading, Prometheus, favourites, remove a kubeconfig) | N2.1 |
+| N7.5 | **Done**, but for lists with klados' columns instead of a plugin's (N7.6). Settings: columns, filters, volume browser, cluster list | N2.4, N2.9 |
 | N7.6 | Plugin management page | 1 |
 | N7.7 | Plugin settings through the `settings` slot | plugin UI T32 |
-| N7.8 | Port-forwards page, dialog and sidebar section | N2.1 |
-| N7.9 | Cluster list complete: kubeconfig issues, import dialog, twins | N2.12 |
+| N7.8 | **Done.** Port-forwards page, dialog and sidebar section | N2.1 |
+| N7.9 | **Done**, but for its columns. Cluster list complete: kubeconfig issues, import dialog, twins | N2.12 |
 | N7.10 | **Done**, but for drains, which the client cannot start yet. Header: cluster switcher, namespaces, connection, active drains | 1 |
 | N7.11 | **Done**, but for plugin entries (N7.13). Sidebar complete: CRD tree, plugin entries, resize, collapse | 1 |
 | N7.12 | **Done.** Session restore of tabs; toasts; theme switching while running | 1 |
@@ -2133,7 +2132,7 @@ conflicts end is `internal/ui/keys`). `commandList` is the one registry: the hel
 the palette and the hints come from it, `widgetGroups` beside it says which keys a
 part of the window has for itself. An `id` is the web app's where that has the
 command, as config.json keeps the user's keys (`keybindings`) under it: they are
-used and shown here, and changed in the desktop app. The user's choice of a key comes before klados'
+used here, and changed on the page “Keys” of the settings. The user's choice of a key comes before klados'
 own; the help says what lost its key, and why one of the user's cannot be used.
 None works in a shell. In a text those work that the text has no use for; over a
 picker or a dialog only those that say so. A key that a part of the window has a use
@@ -2170,11 +2169,69 @@ kept by theme is kept under its name, so nothing keeps the old look:
 `TestAppearance_SwitchedWhileRunning` compares the window with one started so, pixel by pixel.
 
 **Differs from the web app**: news of what went well is in the status bar and not a
-toast; the text size changes texts and not the room around them.
+toast.
 
-**Missing**: the text of templates (`Place.style` in `widgets/tmpl`), logs and shells does
-not follow the text size: a `look.Size` where they set one is all it takes. The accent colour
-(N7.3). Not tried: a screen, a real screen reader, a change of the system's colours.
+Not tried: a screen, a real screen reader, a change of the system's colours.
+
+#### 7.10.2 Settings, port-forwards and the list of clusters (N7.3 to N7.5, N7.8, N7.9)
+
+**The rule for settings** until the owner decides on the cut-over. A desktop app that
+runs beside this client saves the whole of `config.json`, so this client reads it, at
+the start, and never writes it. What is changed here is an overlay
+(`config.Overlay`, `settings` in `session-native.json`): by context id, or `""` for
+all, and by the path of the value in `config.json`, the value that holds instead. So:
+
+- A value that nobody changed here is that of `config.json`, also when the desktop
+  app changes it later (from the next start on). One that is made what `config.json`
+  has is no change any more, and `null` says that nothing is set.
+- What protects (`readOnly`, and of the volume browser `readOnly` and
+  `promptBeforeSpawn`) can only be made stricter: where `config.json` has it on, for
+  the cluster or for all, only `true` counts, whatever the overlay says. The page
+  says so instead of offering it.
+- Each line of the page says where its value comes from, and has “As in config.json”.
+
+**To reverse it**, once this client owns `config.json`: load it with `config.Load`
+instead of `LoadDetached`, write the values of `Services.Layers` into it once, append
+`filters`, `portForwards` and `kubeconfigPaths` of the session to `savedFilters`,
+`portForwards` and `kubeconfigPaths`, and have `Backend.SaveSetting` call
+`Config.Update`. Nothing else knows of the overlay: who reads a setting reads it from
+the config. The copies of kubeconfigs in `kubeconfigs-native` can stay there.
+
+**The page** (`Ctrl+,`, the button in the header, the palette) is made from a list,
+`prefs.All` (`internal/ui/prefs`): a new setting is one line with its path, words,
+default, and choices or a way to read what is typed. `TestAll_FitsTheConfig` finds one
+that `config.json` does not have. It is for all clusters or for one, a search goes over
+all pages, and a change holds at once; what is no value says why, and what held goes on
+to. The pages of the keys, columns and saved filters are lists of their own
+(`app/settinglists.go`). A key that another command has can be taken from it.
+
+**An accent** makes a theme of its own (`look.Own`): the shades that text is on, or in,
+are made as light or dark as 4.5:1 takes. That of a cluster holds while it is on screen.
+**Text** goes from 10 to 32 pixels (the web app: 24), and what has text in it grows with
+it (`look.Room`): `TestTextSize_EverythingStaysInItsPlace` finds text that is cut off
+from 80 to 200 %.
+
+**Port-forwards** (`docs/port-forwarding.md`) start from the toolbar and the menu of a
+pod, a Service or a workload, from a template (`openPanel: portForward`) and from their
+page (Alt+P), which is also in the sidebar with those that run. The dialog has the ports
+of the object, the local port and the address, and asks before it listens where others
+reach it. They need `--allow-writes`: the gate of a client that only reads refuses the
+request that opens a tunnel, although it changes no object. Those of `config.json` are
+shown, and “Make one here…” begins with what they say.
+
+**The list of clusters** has favourites (Ctrl+D) first, by name, by state or as in the
+kubeconfigs; twins say their file. What is wrong with a file is said over it, and what
+is kept under a name and applies to no context (`KUBECONFIG_IDENTITY.md`, parked state)
+is shown with that Apply to… and Discard are in the desktop app: they change its
+`config.json`. “Add…” takes a file or a pasted text; a copy goes to
+`$XDG_CONFIG_HOME/klados/kubeconfigs-native`, readable by the user alone, and is deleted
+when it is removed. Only what was added here can be removed here.
+
+**Missing**, against the web app: the columns of the list of clusters; the display name
+of a cluster, which the web app keeps and nothing uses; WebGL for the terminal, which
+there is none of here; traffic of a port-forward, which the web app does not have either.
+**Differs**: “At the start” is obeyed here, while the desktop app keeps
+`startupBehavior` and does not read it. The theme of an open dialog stays until it closes.
 
 **Gate.** All 55 H checks green; every route, panel and dialog of section 2 has
 a native counterpart or a recorded reason not to.

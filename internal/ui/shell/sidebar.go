@@ -22,7 +22,7 @@ type SideRow struct {
 	Open      bool
 	GVR       string
 	Available bool
-	// Page is one to go to. Forward is a port-forward, whose state has this Tone.
+	// Page is one to go to; there is nothing to open. Forward is a port-forward, whose state has this Tone.
 	Page    string
 	Forward string
 	Tone    list.Tone
@@ -154,14 +154,14 @@ func (b *Sidebar) forwardRows() []SideRow {
 	if !matches(label) {
 		return nil
 	}
-	out := []SideRow{{Key: "page:" + Forwards, Label: label, Page: Forwards, Available: true}}
+	out := []SideRow{{Key: "page:" + Forwards, Label: label, Page: Forwards, Open: true, Available: true}}
 	if b.forwards == nil {
 		return out
 	}
 	for _, f := range b.forwards() {
 		if f.Own && f.Enabled {
 			state, tone := ForwardState(f)
-			out = append(out, SideRow{Key: "forward:" + f.ID, Label: ForwardPort(f) + "  →  " + ForwardName(f), Depth: 1, Page: Forwards, Forward: f.ID, Tone: tone, State: state, Available: true})
+			out = append(out, SideRow{Key: "forward:" + f.ID, Label: ForwardPort(f) + "  →  " + ForwardName(f), Depth: 1, Page: Forwards, Open: true, Forward: f.ID, Tone: tone, State: state, Available: true})
 		}
 	}
 	return out
@@ -316,7 +316,7 @@ func (b *Sidebar) Out(rows []SideRow) {
 	}
 	i := b.At(rows)
 	r := rows[i]
-	if b.Cursor = r.Key; r.GVR == "" && r.Open && b.Filter == "" {
+	if b.Cursor = r.Key; r.GVR == "" && r.Page == "" && r.Open && b.Filter == "" {
 		b.set(r.Key, false)
 		return
 	}

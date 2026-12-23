@@ -204,16 +204,18 @@ func (a *App) keyLines(_ *gui.Window, c *look.Colors) []setLine {
 		if m.key == s.id && m.pressed != "" {
 			l.content = append(l.content, look.Button{ID: setID + "take-" + s.id, Label: "Take it", Says: "Take " + m.pressed + " for: " + s.title, On: true, Do: func(w *gui.Window) { a.takeKey(w, s.id, m.pressed) }}.View(c))
 		}
-		if v.Own {
-			label := "Klados’ own"
-			if v.File != nil {
-				label = "As in config.json"
-			}
-			l.actions = append(l.actions, look.Button{ID: setID + "back-" + s.id, Label: label, Says: s.title + ": " + label, Do: func(w *gui.Window) {
-				a.b.ResetSetting("", path)
+		back := func(label string, do func()) {
+			l.actions = append(l.actions, look.Button{ID: setID + "back-" + s.id + label, Label: label, Says: s.title + ": " + label, Do: func(w *gui.Window) {
+				do()
 				a.newKeys(w)
 				a.settingGone(w)
 			}})
+		}
+		if v.Now != nil {
+			back("Klados’ own", func() { _ = a.b.SaveSetting("", path, nil) })
+		}
+		if v.Own && v.File != nil {
+			back("As in config.json", func() { a.b.ResetSetting("", path) })
 		}
 		out = append(out, l)
 	}
