@@ -3,6 +3,7 @@
   import {untrack} from "svelte";
   import {provideClient} from "$lib/realtime";
   import {notificationStore} from "$lib/stores/notification.svelte";
+  import {APP} from "../template-entry";
   import {Panel} from "../ui";
   import BlockState from "../ui/blocks/BlockState.svelte";
   import type {DialogFrame, PanelHandlers} from "../ui/blocks/context";
@@ -171,7 +172,7 @@
         <div class="shrink-0 *:px-5"><PanelNote {panel} /></div>
       {/if}
       <!-- What follows is the plugin's, whatever it says it is. -->
-      <p class="px-5 pt-4 pb-0.5 text-xs text-muted">Plugin {entry.plugin}</p>
+      <p class="px-5 pt-4 pb-0.5 text-xs text-muted">{#if entry.plugin !== APP}Plugin {entry.plugin}{/if}</p>
       {#if drawn && !withdrawn}
         <svelte:boundary>
           <Panel model={drawn} plugin={entry.plugin} place={panel.place} {...handlers} />

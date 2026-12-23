@@ -50,6 +50,8 @@ type caseInputs struct {
 		SettingDefaults map[string]any `json:"settingDefaults"`
 		SecretsSaved    []string       `json:"secretsSaved"`
 		Capabilities    []string       `json:"capabilities"`
+		Version         string         `json:"version"`
+		Health          map[string]any `json:"health"`
 	} `json:"host"`
 	Data map[string]struct {
 		State    string `json:"state"`
@@ -59,7 +61,7 @@ type caseInputs struct {
 		// Incomplete is why the value may lack some.
 		Incomplete string `json:"incomplete"`
 	} `json:"data"`
-	// Metrics are answers by their query, or by "usage cpu": the values of each
+	// Metrics are answers by their query, or by "usage cpu" and "usage cpu by container": the values of each
 	// series are a minute apart, the last one from host.now.
 	Metrics map[string]struct {
 		Series []struct {
@@ -72,9 +74,11 @@ type caseInputs struct {
 		StaleFor    string `json:"staleFor"`
 	} `json:"metrics"`
 	Views map[string]struct {
-		Count  int                       `json:"count"`
-		Facets map[string]map[string]int `json:"facets"`
-		State  string                    `json:"state"`
+		Count   int                       `json:"count"`
+		Facets  map[string]map[string]int `json:"facets"`
+		Sums    map[string]any            `json:"sums"`
+		Missing map[string]int            `json:"missing"`
+		State   string                    `json:"state"`
 	} `json:"views"`
 	Tables map[string]struct {
 		Total    *int     `json:"total"`
@@ -91,6 +95,14 @@ type caseInputs struct {
 		Rev    uint32         `json:"rev"`
 		Values map[string]any `json:"values"`
 	} `json:"forms"`
+	Overview []struct {
+		Label  string `json:"label"`
+		Plugin string `json:"plugin"`
+		Expr   string `json:"expr"`
+		As     string `json:"as"`
+		Value  any    `json:"value"`
+		State  string `json:"state"`
+	} `json:"overview"`
 	Params  map[string]any `json:"params"`
 	Dialog  string         `json:"dialog"`
 	Missing []string       `json:"missing"`
@@ -164,6 +176,9 @@ func mergePatch(dst map[string]any, patch map[string]any) map[string]any {
 func caseBindings(t testing.TB, tmpl *Template, plugin, version string, in caseInputs) (*Bindings, string) {
 	t.Helper()
 	b := &Bindings{Params: in.Params, Input: in.Input, Tabs: in.Tabs, Missing: in.Missing}
+	for _, f := range in.Overview {
+		b.Overview = append(b.Overview, OverviewField{Label: f.Label, Plugin: f.Plugin, Expr: f.Expr, As: f.As, Value: normalise(f.Value), State: f.State})
+	}
 	if in.Kinds != nil {
 		b.Kinds = in.Kinds
 	}
@@ -178,7 +193,7 @@ func caseBindings(t testing.TB, tmpl *Template, plugin, version string, in caseI
 	h := in.Host
 	b.Host = Host{ClusterID: orText(h.ClusterID, "k0a1b2c3d4e"), ClusterName: orText(h.ClusterName, "test"), ReadOnly: h.ReadOnly,
 		Namespaces: h.Namespaces, Now: fixedNow, Plugin: plugin, PluginVersion: version, Settings: h.Settings, SettingDefaults: h.SettingDefaults, SecretsSaved: h.SecretsSaved, Locale: h.Locale,
-		GVR: h.GVR, Capabilities: h.Capabilities, Version: "v1.31.2"}
+		GVR: h.GVR, Capabilities: h.Capabilities, Version: orText(h.Version, "v1.31.2"), Health: h.Health}
 	if h.Now != "" {
 		now, err := time.Parse(time.RFC3339, h.Now)
 		testza.AssertNoError(t, err)
@@ -254,7 +269,12 @@ func caseBindings(t testing.TB, tmpl *Template, plugin, version string, in caseI
 			}
 			answers[query] = a
 		}
-		of := func(q MetricQuery) *MetricAnswer { return answers[orText(q.Query, "usage "+q.Usage)] }
+		of := func(q MetricQuery) *MetricAnswer {
+			if q.By != "" {
+				return answers["usage "+q.Usage+" by "+q.By]
+			}
+			return answers[orText(q.Query, "usage "+q.Usage)]
+		}
 		for _, r := range Sources(t.Context(), tmpl, b) {
 			if r.Kind == "metric" && r.Failed == nil {
 				if b.Data == nil {
@@ -272,7 +292,12 @@ func caseBindings(t testing.TB, tmpl *Template, plugin, version string, in caseI
 	if len(in.Views) > 0 {
 		b.Views = map[string]ViewSummary{}
 		for name, v := range in.Views {
-			b.Views[name] = ViewSummary{Count: v.Count, Facets: v.Facets, State: v.State}
+			b.Views[name] = ViewSummary{Count: v.Count, Facets: v.Facets, Missing: v.Missing, State: v.State}
+			if v.Sums != nil {
+				s := b.Views[name]
+				s.Sums, _ = normalise(v.Sums).(map[string]any)
+				b.Views[name] = s
+			}
 		}
 	}
 	if len(in.Tables) > 0 {

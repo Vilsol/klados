@@ -1,0 +1,121 @@
+[
+  {"role":"region","name":"Needs attention","children":[
+    {"role":"heading","name":"Needs attention","level":3},
+    {"role":"group","children":[
+      {"role":"group","name":"Warnings in the last hour 0","children":[
+        "0",
+        {"role":"link","name":"Warnings in the last hour"}
+      ]}
+    ]}
+  ]},
+  {"role":"region","name":"Workloads","children":[
+    {"role":"heading","name":"Workloads","level":3},
+    {"role":"group","children":[
+      {"role":"group","name":"Pods 3 3 running","children":[
+        "3 3 running",
+        {"role":"link","name":"Pods"}
+      ]},
+      {"role":"group","name":"Deployments 2 2 ready","children":[
+        "2 2 ready",
+        {"role":"link","name":"Deployments"}
+      ]},
+      {"role":"group","name":"StatefulSets 7 7 ready","children":[
+        "7 7 ready",
+        {"role":"link","name":"StatefulSets"}
+      ]},
+      {"role":"group","name":"DaemonSets 4 4 ready","children":[
+        "4 4 ready",
+        {"role":"link","name":"DaemonSets"}
+      ]},
+      {"role":"group","name":"Jobs Not available: The cluster does not serve this kind","children":[
+        "Not available: The cluster does not serve this kind",
+        {"role":"link","name":"Jobs"}
+      ]},
+      {"role":"group","name":"Volume claims 0 0 bound","children":[
+        "0 0 bound",
+        {"role":"link","name":"Volume claims"}
+      ]}
+    ]}
+  ]},
+  {"role":"region","name":"Pods by state","children":[
+    {"role":"heading","name":"Pods by state","level":3},
+    {"role":"grid","name":"Table","children":[
+      {"role":"row","children":[
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"State"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Pods"}
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "Running"
+        ]},
+        {"role":"gridcell","children":[
+          "3"
+        ]}
+      ]}
+    ]}
+  ]},
+  {"role":"region","name":"Warnings of the last hour","children":[
+    {"role":"heading","name":"Warnings of the last hour","level":3},
+    "No warnings"
+  ]},
+  {"role":"region","name":"Nodes","children":[
+    {"role":"heading","name":"Nodes","level":3},
+    "You are not permitted to list the nodes of this cluster, so what they have and how they are is not here.",
+    {"role":"group","children":[
+      {"role":"group","name":"Nodes Not available: You are not permitted to list these","children":[
+        "Not available: You are not permitted to list these",
+        {"role":"link","name":"Nodes"}
+      ]},
+      {"role":"group","name":"Ready Not available: You are not permitted to list these","children":[
+        "Not available: You are not permitted to list these",
+        {"role":"link","name":"Ready","description":"Nodes that are ready"}
+      ]}
+    ]}
+  ]},
+  {"role":"region","name":"Capacity","description":"What all pods of the cluster ask for, of what the nodes have for them","children":[
+    {"role":"heading","name":"Capacity","level":3},
+    "What all pods of the cluster ask for, of what the nodes have for them",
+    {"role":"field","name":"CPU requests","children":[
+      "Not available: You are not permitted to list these"
+    ]},
+    {"role":"field","name":"CPU limits","children":[
+      "Not available: You are not permitted to list these"
+    ]},
+    {"role":"field","name":"Pods","children":[
+      "Not available: You are not permitted to list these"
+    ]},
+    {"role":"field","name":"Memory requests","children":[
+      "Not available: You are not permitted to list these"
+    ]},
+    {"role":"field","name":"Memory limits","children":[
+      "Not available: You are not permitted to list these"
+    ]}
+  ]},
+  "klados found no Prometheus in this cluster, so what its pods and nodes use is not here. The settings of the cluster take the address of one.",
+  {"role":"region","name":"Control plane","children":[
+    {"role":"heading","name":"Control plane","level":3},
+    {"role":"field","name":"Kubernetes","children":[
+      "v1.31.2",
+      {"role":"button","name":"Copy v1.31.2"}
+    ]},
+    {"role":"field","name":"Kubelets","children":[
+      "Not available: You are not permitted to list these"
+    ]},
+    {"role":"field","name":"/livez","children":[
+      "unknown",
+      {"role":"button","name":"Copy unknown"}
+    ]},
+    {"role":"field","name":"/readyz","children":[
+      "unknown",
+      {"role":"button","name":"Copy unknown"}
+    ]},
+    {"role":"field","name":"/healthz","children":[
+      "unknown",
+      {"role":"button","name":"Copy unknown"}
+    ]}
+  ]}
+]

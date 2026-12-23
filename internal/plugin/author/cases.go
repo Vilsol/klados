@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"path"
 	"slices"
 	"strconv"
@@ -15,6 +16,7 @@ import (
 	utiljson "k8s.io/apimachinery/pkg/util/json"
 	k8syaml "sigs.k8s.io/yaml"
 
+	"github.com/Vilsol/klados/internal/metrics"
 	"github.com/Vilsol/klados/internal/plugin/ui"
 )
 
@@ -34,23 +36,32 @@ type Inputs struct {
 	Output   string `json:"output"`
 	StaleFor string `json:"staleFor"`
 	Host     struct {
-		ClusterID    string         `json:"clusterId"`
-		ClusterName  string         `json:"clusterName"`
-		ReadOnly     bool           `json:"readOnly"`
-		Namespaces   []string       `json:"namespaces"`
-		Now          string         `json:"now"`
-		Locale       string         `json:"locale"`
-		GVR          string         `json:"gvr"`
-		Settings     map[string]any `json:"settings"`
-		Capabilities []string       `json:"capabilities"`
+		ClusterID   string         `json:"clusterId"`
+		ClusterName string         `json:"clusterName"`
+		ReadOnly    bool           `json:"readOnly"`
+		Namespaces  []string       `json:"namespaces"`
+		Now         string         `json:"now"`
+		Locale      string         `json:"locale"`
+		GVR         string         `json:"gvr"`
+		Settings    map[string]any `json:"settings"`
+		// SettingDefaults are given over those of the manifest, SecretsSaved are the
+		// secret settings that have a value.
+		SettingDefaults map[string]any `json:"settingDefaults"`
+		SecretsSaved    []string       `json:"secretsSaved"`
+		Capabilities    []string       `json:"capabilities"`
+		Version         string         `json:"version"`
 	} `json:"host"`
 	// Data are the results of data sources, by name.
-	Data  map[string]Datum `json:"data"`
-	Views map[string]struct {
-		Count  int                       `json:"count"`
-		Facets map[string]map[string]int `json:"facets"`
-		Sums   map[string]any            `json:"sums"`
-		State  string                    `json:"state"`
+	Data map[string]Datum `json:"data"`
+	// Metrics are the answers of Prometheus by query, or by "usage cpu" and "usage
+	// cpu by container". Without any they are loading.
+	Metrics map[string]Metric `json:"metrics"`
+	Views   map[string]struct {
+		Count   int                       `json:"count"`
+		Facets  map[string]map[string]int `json:"facets"`
+		Sums    map[string]any            `json:"sums"`
+		Missing map[string]int            `json:"missing"`
+		State   string                    `json:"state"`
 	} `json:"views"`
 	Tables map[string]Table `json:"tables"`
 	// Tabs are the chosen tabs, by the key of their block.
@@ -80,7 +91,22 @@ type Table struct {
 	Total    *int     `json:"total"`
 	Offset   int      `json:"offset"`
 	Count    int      `json:"count"`
+	Sort     string   `json:"sort"`
+	Search   string   `json:"search"`
 	Expanded []string `json:"expanded"`
+}
+
+// Metric is an answer. The values of a series are a minute apart, the last one
+// is of host.now.
+type Metric struct {
+	Series []struct {
+		Labels map[string]string `json:"labels"`
+		Values []float64         `json:"values"`
+	} `json:"series"`
+	Error       string `json:"error"`
+	Fault       bool   `json:"fault"` // the query is wrong
+	Unavailable string `json:"unavailable"`
+	StaleFor    string `json:"staleFor"`
 }
 
 // Datum is the result of a data source: ready when it has no state.
@@ -214,6 +240,12 @@ func (p *Plugin) panel(ctx context.Context, t *ui.Template, objects []map[string
 		}
 	}
 	w.bind(ctx, t, b, ui.ManifestPermissions(p.Manifest))
+	if len(in.Metrics) > 0 {
+		if err := in.answers(ctx, t, b); err != nil {
+			w.close()
+			return nil, err
+		}
+	}
 	panel := &Panel{Template: t, Dialog: in.Dialog, bindings: b, world: w}
 	if in.state != "" {
 		panel.force(ctx, in.state)
@@ -258,8 +290,11 @@ func (p *Plugin) bindings(t *ui.Template, in Inputs, about map[string]any) (*ui.
 	b.Host = ui.Host{
 		ClusterID: orElse(h.ClusterID, contextID), ClusterName: orElse(h.ClusterName, contextName), ReadOnly: h.ReadOnly,
 		Namespaces: h.Namespaces, Now: now, Plugin: p.Manifest.Name, PluginVersion: p.Manifest.Version,
-		Settings: p.settings(settings), Locale: h.Locale, GVR: orElse(h.GVR, t.GVR), Capabilities: h.Capabilities, Version: "v1.31.2",
+		Settings: p.settings(settings), Locale: h.Locale, GVR: orElse(h.GVR, t.GVR), Capabilities: h.Capabilities, Version: orElse(h.Version, "v1.31.2"),
+		SettingDefaults: p.settings(nil), SecretsSaved: h.SecretsSaved,
 	}
+	defaults, _ := whole(h.SettingDefaults).(map[string]any)
+	maps.Copy(b.Host.SettingDefaults, defaults)
 	if h.Now != "" {
 		at, err := time.Parse(time.RFC3339, h.Now)
 		if err != nil {
@@ -303,15 +338,58 @@ func (p *Plugin) bindings(t *ui.Template, in Inputs, about map[string]any) (*ui.
 			b.Views = map[string]ui.ViewSummary{}
 		}
 		sums, _ := whole(v.Sums).(map[string]any)
-		b.Views[name] = ui.ViewSummary{Count: v.Count, Facets: v.Facets, Sums: sums, State: orElse(v.State, "live")}
+		b.Views[name] = ui.ViewSummary{Count: v.Count, Facets: v.Facets, Sums: sums, Missing: v.Missing, State: orElse(v.State, "live")}
 	}
 	for k, v := range in.Tables {
 		if b.Tables == nil {
 			b.Tables = map[string]ui.TableState{}
 		}
-		b.Tables[k] = ui.TableState{Total: v.Total, Offset: v.Offset, Count: v.Count, Expanded: v.Expanded}
+		b.Tables[k] = ui.TableState{Total: v.Total, Offset: v.Offset, Count: v.Count, Sort: v.Sort, Search: v.Search, Expanded: v.Expanded}
 	}
 	return b, nil
+}
+
+// answers gives b what in says that Prometheus answers.
+func (in Inputs) answers(ctx context.Context, t *ui.Template, b *ui.Bindings) error {
+	all := map[string]*ui.MetricAnswer{}
+	for query, m := range in.Metrics {
+		a := &ui.MetricAnswer{Known: m.Series != nil, Error: m.Error, Fault: m.Fault, Unavailable: m.Unavailable}
+		for _, s := range m.Series {
+			one := metrics.TimeSeries{Labels: s.Labels}
+			for i, v := range s.Values {
+				one.Points = append(one.Points, metrics.TimeSeriesPoint{Timestamp: b.Host.Now.Unix() - int64(len(s.Values)-1-i)*60, Value: v})
+			}
+			a.Series = append(a.Series, one)
+		}
+		if m.StaleFor != "" {
+			since, err := time.ParseDuration(m.StaleFor)
+			if err != nil {
+				return fmt.Errorf("metrics.%s.staleFor: %w", query, err)
+			}
+			a.Since = b.Host.Now.Add(-since)
+		}
+		all[query] = a
+	}
+	of := func(q ui.MetricQuery) *ui.MetricAnswer {
+		if q.By != "" {
+			return all["usage "+q.Usage+" by "+q.By]
+		}
+		return all[orElse(q.Query, "usage "+q.Usage)]
+	}
+	for _, r := range ui.Sources(ctx, t, b) {
+		if _, given := b.Data[r.Name]; r.Kind == "metric" && r.Failed == nil && !given && of(r.Metric) != nil {
+			if b.Data == nil {
+				b.Data = map[string]ui.DataResult{}
+			}
+			b.Data[r.Name] = of(r.Metric).Result(r.Metric)
+		}
+	}
+	b.Metrics = map[string]*ui.MetricAnswer{}
+	for key, q := range evaluate(ctx, t, in.Dialog, b).Metrics {
+		b.Metrics[key] = of(q)
+	}
+	b.Spent = 0
+	return nil
 }
 
 // globalSlots have a kind and no object.

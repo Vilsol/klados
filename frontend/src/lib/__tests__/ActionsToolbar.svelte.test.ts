@@ -49,7 +49,7 @@ import ActionsToolbar from "$lib/components/panels/ActionsToolbar.svelte";
 import LiveDetailHarness, {fakeLiveDetail} from "./stubs/LiveDetailHarness.svelte";
 
 function toolbar(props: Record<string, unknown>, disabled: string[] = []) {
-  return {component: ActionsToolbar, live: fakeLiveDetail({}, disabled), childProps: props};
+  return {component: ActionsToolbar, live: fakeLiveDetail(disabled), childProps: props};
 }
 
 function renderToolbar(gvr: string, namespace: string, actions: {name: string; label: string; disabledWhen?: string}[], disabled: string[] = []) {

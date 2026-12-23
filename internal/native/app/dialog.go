@@ -14,6 +14,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/native/widgets/tmpl"
+	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/plugin/ui/model"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/services"
@@ -287,7 +288,9 @@ func (d *dialog) view(w *gui.Window) gui.View {
 		content = append(content, note("dialog:stale", d.state.Message, list.Warn, c))
 	}
 	// What follows is the plugin's, whatever it says it is.
-	content = append(content, gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.NewPadding(0, 3, 0, 3), SizeBorder: gui.NoBorder, Content: []gui.View{look.Small("Plugin "+panelview.Plain(d.req.Plugin), c.Muted)}}))
+	if d.req.Plugin != ui.App {
+		content = append(content, gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.NewPadding(0, 3, 0, 3), SizeBorder: gui.NoBorder, Content: []gui.View{look.Small("Plugin "+panelview.Plain(d.req.Plugin), c.Muted)}}))
+	}
 	// What the user may not see any more is kept, and not shown.
 	if withdrawn := d.state.Status == realtime.PanelError && len(d.state.Model) == 0; d.drawn && !withdrawn {
 		content = append(content, d.p.View(w))

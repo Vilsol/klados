@@ -1,0 +1,41 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "overview",
+  "label": "Overview",
+  "blocks": [
+    {
+      "t": "section",
+      "k": "0",
+      "title": "Details",
+      "blocks": [
+        {
+          "t": "overview",
+          "k": "0.0",
+          "for": {
+            "group": "helm",
+            "kind": "HelmRelease",
+            "namespace": "shop",
+            "name": "gadget"
+          },
+          "items": [
+            {
+              "label": "Chart",
+              "value": {
+                "t": "text",
+                "text": "web-4.2.0",
+                "copy": "web-4.2.0"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": "repeat",
+      "k": "1",
+      "total": 0,
+      "items": []
+    }
+  ]
+}

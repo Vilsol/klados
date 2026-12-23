@@ -15,9 +15,12 @@ import (
 	"github.com/Vilsol/klados/internal/ui/plugins"
 )
 
+// bannerSlot is what klados says above the tabs of an object.
+const bannerSlot = "detailBanner"
+
 // panelTab is a tab that the renderer of templates draws: a template of
 // klados', whose model the panel manager evaluates, or one that klados makes
-// itself: the overview, the events, what is related.
+// itself: what an event says, the events, what is related.
 type panelTab struct {
 	opened
 	tab   detail.Tab
@@ -26,7 +29,7 @@ type panelTab struct {
 	of    madeOf
 }
 
-// madeOf is all that an overview says something of.
+// madeOf is all that the page of an event says something of.
 type madeOf struct {
 	rec, about *realtime.Record
 	phase      detail.Phase // of about
@@ -35,13 +38,17 @@ type madeOf struct {
 }
 
 func (a *App) openPanel(p *page, tab detail.Tab) *panelTab {
+	return a.openPanelIn(plugins.DetailTab, p, tab, fmt.Sprintf("object:%d-%s", p.n, tab.ID))
+}
+
+func (a *App) openPanelIn(slot string, p *page, tab detail.Tab, id string) *panelTab {
 	o := p.o
-	t := &panelTab{tab: tab, id: fmt.Sprintf("object:%d-%s", p.n, tab.ID)}
+	t := &panelTab{tab: tab, id: id}
 	t.opened = opened{a: a, ctx: o.Ctx, page: p, about: o.ID, off: t.locked, req: realtime.PanelRequest{
-		Plugin: tab.Plugin, Slot: plugins.DetailTab, TemplateID: tab.TemplateID(), Context: o.Ref.Context, Target: &realtime.PanelTarget{GVR: o.Ref.GVR, Namespace: o.Ref.Namespace, Name: o.Ref.Name},
+		Plugin: tab.Plugin, Slot: slot, TemplateID: tab.TemplateID(), Context: o.Ref.Context, Target: &realtime.PanelTarget{GVR: o.Ref.GVR, Namespace: o.Ref.Namespace, Name: o.Ref.Name},
 	}}
 	t.place = t.site()
-	t.draws(t.id+"-panel", t.tools(), panelview.Scope{Kind: tab.Plugin + "/" + plugins.DetailTab + "/" + tab.ID + " " + o.ID.GVR, Object: o.Ref.Context + "/" + o.ID.Namespace + "/" + o.ID.Name})
+	t.draws(t.id+"-panel", t.tools(), panelview.Scope{Kind: tab.Plugin + "/" + slot + "/" + tab.ID + " " + o.ID.GVR, Object: o.Ref.Context + "/" + o.ID.Namespace + "/" + o.ID.Name})
 	if tab.ID == detail.Events || tab.ID == detail.Related {
 		_ = t.p.Set(a.w, detail.Panel(tab.ID, o.Ref)) // klados' own
 	}
@@ -96,8 +103,6 @@ func (t *panelTab) settled() bool {
 	case t.tab.Plugin != "":
 		st := t.state.Status
 		return t.state.Ended != nil || st == realtime.PanelError || (st == realtime.PanelLive || st == realtime.PanelStale) && (!t.ready() || t.p.Settled())
-	case t.tab.ID == detail.Overview:
-		return detail.OverviewReady(t.page.o.Detail) && t.p.Settled()
 	}
 	return t.p.Settled()
 }
@@ -142,10 +147,10 @@ func (t *panelTab) View(w *gui.Window) gui.View {
 		return t.scrolls(c, message(t.id+"-absent", title+". "+text, false, c, look.Strong(title, c.Fg, 16), para(text, c.Muted)))
 	}
 	t.look(true)
-	if t.tab.ID == detail.Overview && o.Seen.Record != nil {
+	if t.tab.ID == detail.Overview && t.tab.Plugin == "" && o.Seen.Record != nil {
 		phase, _ := o.About.State(false)
 		if of := (madeOf{o.Detail.Record, o.About.Record, phase, o.Detail.Descriptor, t.a.sh.Snapshot().KindsKnown}); of != t.of {
-			t.of, t.broken = of, t.p.Set(w, t.a.sh.Overview(o))
+			t.of, t.broken = of, t.p.Set(w, t.a.sh.Event(o))
 		}
 	}
 	_, height := w.WindowSize()

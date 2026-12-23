@@ -119,10 +119,10 @@ func BenchmarkPalette(b *testing.B) {
 
 func TestPalette_OfManyThings(t *testing.T) {
 	all := entries(many())
-	testza.AssertLen(t, all, 3001)
+	testza.AssertLen(t, all, 3002)
 	first := func(q string) string { return grouped(search(all, q), true, false)[0].Title }
 	testza.AssertEqual(t, "Widget1999", first("widget1999"))
 	testza.AssertEqual(t, "arn:aws:eks:eu-west-2:123456789012:cluster/team-512", first("team-512"))
 	testza.AssertLen(t, grouped(search(all, "widget"), true, false), shownCommands)
-	testza.AssertLen(t, grouped(search(all, ""), true, true), 2*shownInGroup+1)
+	testza.AssertLen(t, grouped(search(all, ""), true, true), 2*shownInGroup+2)
 }

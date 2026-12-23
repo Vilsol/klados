@@ -1,0 +1,25 @@
+{
+ "object": "klados/pod.json",
+ "host": {
+  "gvr": "core.v1.pods"
+ },
+ "patch": {
+  "status": {
+   "containerStatuses": [
+    {
+     "name": "app",
+     "ready": false,
+     "restartCount": 0,
+     "state": {
+      "terminated": {
+       "exitCode": 143
+      }
+     }
+    }
+   ]
+  },
+  "metadata": {
+   "deletionTimestamp": "2026-12-20T11:59:00Z"
+  }
+ }
+}

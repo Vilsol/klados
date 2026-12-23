@@ -64,6 +64,8 @@ export interface ActionPanel {
 export interface OpenPanel extends ActionPanel {
   /** It is about the cluster, and that has no connection. */
   readonly offline: boolean;
+  /** The first of it is on its way. */
+  readonly loading: boolean;
   readonly scope: PanelScope;
   /** Opens it again after the server ended it. */
   reopen: () => void;
@@ -193,6 +195,9 @@ export function usePanel(use: () => PanelUse): OpenPanel {
     },
     get scope() {
       return {kind: `${plugin}/${slot}/${templateId} ${at.gvr}`, object: `${at.context}/${at.namespace}/${at.name}`};
+    },
+    get loading() {
+      return !offline && ["connecting", "reconnecting", "loading"].includes(store.status.phase);
     },
     get offline() {
       return offline;

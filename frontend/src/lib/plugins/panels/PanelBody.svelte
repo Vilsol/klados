@@ -8,7 +8,6 @@
   // they cannot be drawn.
   let {panel, plugin, level, onclose}: {panel: OpenPanel; plugin: string; level?: number; onclose?: () => void} = $props();
   const store = $derived(panel.store);
-  const waiting = $derived(!panel.offline && ["connecting", "reconnecting", "loading"].includes(store.status.phase));
 </script>
 
 {#if store.model?.blocks || store.model?.dialog}
@@ -21,6 +20,6 @@
       </p>
     {/snippet}
   </svelte:boundary>
-{:else if waiting}
+{:else if panel.loading}
   <div role="status" aria-label="Loading" class="plugin-ui"><BlockState type="fields" state="pending" /></div>
 {/if}

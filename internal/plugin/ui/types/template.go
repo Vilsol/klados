@@ -424,6 +424,9 @@ type Block struct {
 	// steps: horizontal or vertical.
 	Orientation *string `json:"orientation,omitempty"`
 
+	// overview: the host's overview of the object.
+	Overview *SelfOnly `json:"overview,omitempty"`
+
 	// include: the fragment's parameters.
 	Params *CelArgs `json:"params,omitempty"`
 
@@ -1153,6 +1156,9 @@ func (j *ChartSpec) UnmarshalJSON(value []byte) error {
 
 // One chip, with item bound.
 type ChipItem struct {
+	// What a click on a chip without a ref does; takes what a value's onClick takes.
+	OnClick *Action `json:"onClick,omitempty"`
+
 	// An object the chip links to.
 	Ref *CelRef `json:"ref,omitempty"`
 
@@ -3278,6 +3284,10 @@ func (j *MeterSpec) UnmarshalJSON(value []byte) error {
 
 // A PromQL template, or metrics-server usage of the panel's object.
 type Metric struct {
+	// usage: a series for each container of the object, with its name as the label
+	// container, instead of the sum.
+	By *MetricBy `json:"by,omitempty"`
+
 	// PromQL. ${...} may stand for a label's value in double quotes (of =~ and !~
 	// too, where it is quoted), for a duration in [...] or after offset, and for a
 	// number; the host writes it so that it cannot change the query.
@@ -3292,6 +3302,34 @@ type Metric struct {
 	// What the panel's object uses in all, from Prometheus or metrics-server, instead
 	// of a query.
 	Usage *MetricUsage `json:"usage,omitempty"`
+}
+
+type MetricBy string
+
+const MetricByContainer MetricBy = "container"
+
+var enumValues_MetricBy = []interface{}{
+	"container",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *MetricBy) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_MetricBy {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_MetricBy, v)
+	}
+	*j = MetricBy(v)
+	return nil
 }
 
 type MetricRange string
@@ -3440,6 +3478,9 @@ type NavigateSpec struct {
 	// list of a kind, a page of this plugin, the cluster overview, the events page,
 	// or a tab of the panel's object.
 	To NavigateSpecTo `json:"to"`
+
+	// events: only those.
+	Types []NavigateSpecTypesElem `json:"types,omitempty"`
 }
 
 type NavigateSpecTo string
@@ -3478,6 +3519,36 @@ func (j *NavigateSpecTo) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+type NavigateSpecTypesElem string
+
+const NavigateSpecTypesElemNormal NavigateSpecTypesElem = "Normal"
+const NavigateSpecTypesElemWarning NavigateSpecTypesElem = "Warning"
+
+var enumValues_NavigateSpecTypesElem = []interface{}{
+	"Normal",
+	"Warning",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *NavigateSpecTypesElem) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_NavigateSpecTypesElem {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_NavigateSpecTypesElem, v)
+	}
+	*j = NavigateSpecTypesElem(v)
+	return nil
+}
+
 // UnmarshalJSON implements json.Unmarshaler.
 func (j *NavigateSpec) UnmarshalJSON(value []byte) error {
 	var raw map[string]interface{}
@@ -3491,6 +3562,9 @@ func (j *NavigateSpec) UnmarshalJSON(value []byte) error {
 	var plain Plain
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
+	}
+	if plain.Types != nil && len(plain.Types) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "types", 1)
 	}
 	*j = NavigateSpec(plain)
 	return nil
@@ -4192,6 +4266,9 @@ type TableSpec struct {
 	// Names evaluated once per row (section 5.4).
 	Let *Let `json:"let,omitempty"`
 
+	// rows without paged: how many are shown first; "Show N more" has the rest.
+	Max int `json:"max,omitempty"`
+
 	// A non-mutating action, row bound. Default for views: open the row object.
 	OnRowClick *Action `json:"onRowClick,omitempty"`
 
@@ -4330,6 +4407,15 @@ func (j *TableSpec) UnmarshalJSON(value []byte) error {
 	}
 	if v, ok := raw["empty"]; !ok || v == nil {
 		plain.Empty = "Nothing to show"
+	}
+	if v, ok := raw["max"]; !ok || v == nil {
+		plain.Max = 200.0
+	}
+	if 200 < plain.Max {
+		return fmt.Errorf("field %s: must be <= %v", "max", 200)
+	}
+	if 1 > plain.Max {
+		return fmt.Errorf("field %s: must be >= %v", "max", 1)
 	}
 	if v, ok := raw["paged"]; !ok || v == nil {
 		plain.Paged = false
@@ -4889,6 +4975,7 @@ type UiV1JsonSlot string
 const UiV1JsonSlotCommand UiV1JsonSlot = "command"
 const UiV1JsonSlotContextMenu UiV1JsonSlot = "contextMenu"
 const UiV1JsonSlotCreateForm UiV1JsonSlot = "createForm"
+const UiV1JsonSlotDetailBanner UiV1JsonSlot = "detailBanner"
 const UiV1JsonSlotDetailTab UiV1JsonSlot = "detailTab"
 const UiV1JsonSlotHeaderWidget UiV1JsonSlot = "headerWidget"
 const UiV1JsonSlotListBanner UiV1JsonSlot = "listBanner"
@@ -4906,6 +4993,7 @@ var enumValues_UiV1JsonSlot = []interface{}{
 	"page",
 	"overviewCard",
 	"detailTab",
+	"detailBanner",
 	"overviewField",
 	"listColumn",
 	"listBanner",

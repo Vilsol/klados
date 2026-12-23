@@ -424,6 +424,30 @@ detailTab "Flux"
 
 </details>
 
+<details><summary><a href="../../testdata/ui-conformance/models/flux-ui/kustomization-status/searched">searched</a></summary>
+
+```text
+detailTab "Flux"
+  field "Ready": Ready (ok)
+  field "Revision": main@sha1:4f2c9e1a7b3d5c8e0f1a2b3c4d5e6f708192a3b4
+  field "Source": GitRepository/flux-system
+  field "Interval": 10m
+  field "Path": ./clusters/prod/apps
+  field "Prune": Yes
+  field "Target namespace": shop
+  field "Depends on": [flux-system/infrastructure] [cert-manager/cert-manager]
+  field "Last reconciled": 2026-12-15T11:52:10Z
+  condition "Ready": True, ReconciliationSucceeded, Applied revision: main@sha1:4f2c9e1a7b3d5c8e0f1a2b3c4d5e6f708192a3b4, 2026-12-15T11:52:10Z
+  condition "Healthy": True, Succeeded, Health check passed in 4.2s, 2026-12-15T11:52:14Z
+  table "Inventory (4 objects)": Kind | Name | Namespace | API version
+    row: Deployment | checkout | shop | apps/v1
+  button "Reconcile now": patch
+  button "Suspend": patch, asks Suspend apps?
+  button "Open source": open
+```
+
+</details>
+
 <details><summary><a href="../../testdata/ui-conformance/models/flux-ui/kustomization-status/second-window">second-window</a></summary>
 
 ```text
@@ -440,6 +464,7 @@ detailTab "Flux"
   condition "Ready": True, ReconciliationSucceeded, Applied revision: main@sha1:4f2c9e1a7b3d5c8e0f1a2b3c4d5e6f708192a3b4, 2026-12-15T11:52:10Z
   condition "Healthy": True, Succeeded, Health check passed in 4.2s, 2026-12-15T11:52:14Z
   table "Inventory (4 objects)": Kind | Name | Namespace | API version
+    page: rows 3 to 4 of 4
     row: Namespace | shop | — | v1
     row: Ingress | checkout | shop | networking.k8s.io/v1
   button "Reconcile now": patch
@@ -697,6 +722,65 @@ contextMenu "Copy Node Name"
 
 </details>
 
+## node-annotator: maintenance-note
+
+```yaml
+# A form in klados' create dialog, for ConfigMaps. The plugin proposes the object;
+# the user sees its YAML, and klados creates it.
+schema: ui/1.0
+slot: createForm
+id: maintenance-note
+label: Maintenance note
+gvr: core.v1.configmaps
+blocks:
+  - text: A note for whoever looks at the nodes while you work on them.
+  - form:
+      id: note
+      inputs:
+        - {id: name, label: Name, type: text, format: dns1123Subdomain, required: true, default: "'maintenance'"}
+        - {id: namespace, label: Namespace, type: namespacePicker, required: true, placeholder: Where}
+        - {id: note, label: Note, type: textarea, required: true, maxLength: 500}
+        - {id: urgent, label: Urgent, type: toggle}
+      submit:
+        label: Create note
+        apply:
+          object: >-
+            {'apiVersion': 'v1', 'kind': 'ConfigMap',
+             'metadata': {'name': input.name, 'namespace': input.namespace, 'labels': {'node-annotator.klados.io/note': 'true'}},
+             'data': {'note': input.note, 'urgent': string(input.urgent)}}
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/node-annotator/maintenance-note/default">default</a></summary>
+
+```text
+createForm "Maintenance note"
+  text: A note for whoever looks at the nodes while you work on them.
+  form "note"
+    input "Name": text, maintenance, required
+    input "Namespace": namespacePicker, required, This field is required.
+    input "Note": textarea, required, This field is required.
+    input "Urgent": toggle
+    button "Create note": apply
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/node-annotator/maintenance-note/typed">typed</a></summary>
+
+```text
+createForm "Maintenance note"
+  text: A note for whoever looks at the nodes while you work on them.
+  form "note"
+    input "Name": text, swap, required
+    input "Namespace": namespacePicker, shop, required
+    input "Note": textarea, Disk is swapped
+on Monday, required
+    input "Urgent": toggle, true
+    button "Create note": apply
+```
+
+</details>
+
 ## node-annotator: node-annotator-header
 
 ```yaml
@@ -813,6 +897,157 @@ detailTab "Annotations"
     rows: of core.v1.nodes
     button "Open": open
   when empty: No nodes found
+```
+
+</details>
+
+## node-annotator: node-usage
+
+```yaml
+# Not migrated from a component: charts, a metric data source and Markdown as the
+# host reads them.
+schema: ui/1.0
+slot: detailTab
+id: node-usage
+label: Usage
+gvr: core.v1.nodes
+data:
+  alerts: {metric: {query: 'ALERTS{alertstate="firing",node="${metadata.name}"}'}}
+  load: {metric: {query: 'node_load1{node="${metadata.name}"}', type: range, range: 15m}}
+blocks:
+  - when: "data.alerts.size() > 0"
+    callout:
+      title: "${string(data.alerts.size())} alerts fire"
+      tone: warn
+      body:
+        markdown: |
+          ${data.alerts.map(a, '- **' + a.labels.alertname + '** (' + a.labels.severity + ')').join('\n')}
+
+          See the [runbooks](https://runbooks.example.com/node).
+  - fields:
+      items:
+        - {label: Load, value: {sparkline: {metric: load}}}
+        - {label: Load now, value: {number: "data.load[0].points[data.load[0].points.size() - 1].v"}}
+  - chart:
+      kind: area
+      series:
+        - {label: CPU, usage: cpu}
+        - {label: Requested, query: 'sum(kube_pod_container_resource_requests{resource="cpu",node="${metadata.name}"})', unit: cpu}
+      markers:
+        - {value: "quantity(status.allocatable.cpu)", label: allocatable, tone: warn}
+  - chart:
+      kind: stackedArea
+      unit: bytes
+      height: s
+      series:
+        - {label: Memory, query: 'sum by (namespace) (container_memory_working_set_bytes{node="${metadata.name}",container!=""})'}
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/node-annotator/node-usage/in-trouble">in-trouble</a></summary>
+
+```text
+detailTab "Usage"
+  field "Load": (error: ui/node-usage.yaml:10:27: Prometheus refuses the query: 1:5: parse error)
+  field "Load now": (error: ui/node-usage.yaml:24:46: ui/node-usage.yaml:10:27: Prometheus refuses the query: 1:5: parse error)
+  chart: area, auto, 6h
+    series "CPU": 2 points
+    series "Requested": 0 points, error: ui/node-usage.yaml:29:38: Prometheus refuses the query: 1:5: parse error
+  chart: stackedArea, bytes, 6h
+    series "Memory": 0 points, loading
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/node-annotator/node-usage/no-prometheus">no-prometheus</a></summary>
+
+```text
+detailTab "Usage"
+  callout: unavailable: data source alerts is unavailable: klados found no Prometheus on this cluster
+  field "Load": (unavailable: data source load is unavailable: klados found no Prometheus on this cluster)
+  field "Load now": (unavailable: data source load is unavailable: klados found no Prometheus on this cluster)
+  chart: area, auto, 1h
+    series "CPU": 2 points
+    series "Requested": 0 points, unavailable: klados found no Prometheus on this cluster
+  chart: stackedArea, bytes, 1h
+    series "Memory": 0 points, unavailable: klados found no Prometheus on this cluster
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/node-annotator/node-usage/ready">ready</a></summary>
+
+```text
+detailTab "Usage"
+  callout "2 alerts fire": warn, NodeDiskFull (critical) x y (<b>) See the runbooks.
+  field "Load": sparkline of
+  field "Load now": 1.50
+  chart: area, auto, 1h
+    series "CPU": 3 points
+    series "Requested": 3 points
+  chart: stackedArea, bytes, 1h
+    series "Memory shop": 3 points
+    series "Memory kube-system": 3 points
+```
+
+</details>
+
+## node-annotator: settings
+
+```yaml
+# The plugin's settings page. Values, defaults and rules are those of
+# extensions.settings.schema in the manifest; an input is a setting by its id.
+schema: ui/1.0
+slot: settings
+id: settings
+label: Settings
+blocks:
+  - form:
+      id: settings
+      inputs:
+        - {id: refreshInterval, label: Refresh interval, type: number, help: "Seconds between two looks at a node"}
+        - {id: showTaintCount, label: Show the taint count, type: toggle}
+        - id: healthThreshold
+          label: A node is healthy when it is
+          type: select
+          style: radio
+          options:
+            - {value: any, label: There}
+            - {value: ready, label: Ready}
+            - {value: ready-no-pressure, label: "Ready, and under no pressure"}
+        - {id: highlightColor, label: Highlight color, type: text}
+        - {id: useToken, label: Report with a token, type: toggle}
+        - {id: token, label: Token, type: text, sensitive: true, required: true, when: input.useToken}
+      submit: {label: Save, saveSettings: true}
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/node-annotator/settings/first">first</a></summary>
+
+```text
+settings "Settings"
+  form "settings"
+    input "Refresh interval": number, 30, Seconds between two looks at a node
+    input "Show the taint count": toggle, true
+    input "A node is healthy when it is": select, ready
+    input "Highlight color": text, #22c55e
+    input "Report with a token": toggle, true
+    input "Token": text, required, This field is required.
+    button "Save": saveSettings
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/node-annotator/settings/saved">saved</a></summary>
+
+```text
+settings "Settings"
+  form "settings"
+    input "Refresh interval": number, 45, Seconds between two looks at a node
+    input "Show the taint count": toggle, false
+    input "A node is healthy when it is": select, ready
+    input "Highlight color": text
+    input "Report with a token": toggle, true
+    input "Token": text, Saved. Type to replace it.
+    button "Save": saveSettings
 ```
 
 </details>
@@ -1229,6 +1464,317 @@ detailTab "Binding"
   section "Subjects"
     table: Kind | Name | Namespace
     empty: No subjects
+```
+
+</details>
+
+### cluster
+
+[cluster.yaml](../../internal/plugin/ui/builtin/cluster.yaml)
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/cluster/forbidden-nodes">forbidden-nodes</a></summary>
+
+```text
+page "dev"
+  section "Needs attention"
+    field "Warnings in the last hour": 0
+      button "Warnings": navigate
+  section "Workloads"
+    field "Pods": 3, 3 running
+      button "Pods": navigate
+    field "Deployments": 2, 2 ready
+      button "Deployments": navigate
+    field "StatefulSets": 7, 7 ready
+      button "StatefulSets": navigate
+    field "DaemonSets": 4, 4 ready
+      button "DaemonSets": navigate
+    field "Jobs": (unavailable: The cluster does not serve this kind)
+      button "Jobs": navigate
+    field "Volume claims": 0, 0 bound
+      button "Volume claims": navigate
+  section "Pods by state"
+    table: State | Pods
+      row: Running (ok) | 3
+        button "Pods": navigate
+  section "Warnings of the last hour"
+    table: Reason | Events
+    empty: No warnings
+  section "Nodes"
+    text: You are not permitted to list the nodes of this cluster, so what they have and how they are is not here.
+    field "Nodes": (unavailable: You are not permitted to list these)
+      button "Nodes": navigate
+    field "Ready": (unavailable: You are not permitted to list these)
+      button "Nodes that are ready": navigate
+  section "Capacity": What all pods of the cluster ask for, of what the nodes have for them
+    field "CPU requests": (unavailable: You are not permitted to list these)
+    field "CPU limits": (unavailable: You are not permitted to list these)
+    field "Pods": (unavailable: You are not permitted to list these)
+    field "Memory requests": (unavailable: You are not permitted to list these)
+    field "Memory limits": (unavailable: You are not permitted to list these)
+  text: klados found no Prometheus in this cluster, so what its pods and nodes use is not here. The settings of the cluster take the address of one.
+  section "Control plane"
+    field "Kubernetes": v1.31.2
+    field "Kubelets": (unavailable: You are not permitted to list these)
+    field "/livez": unknown (warn)
+    field "/readyz": unknown (warn)
+    field "/healthz": unknown (warn)
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/cluster/full">full</a></summary>
+
+```text
+page "prod"
+  callout "The API server says that it is not well": error, Its /readyz check fails. The log of the kube-apiserver names what fails; the state of its control plane is below.
+  section "Needs attention"
+    field "Nodes not ready": 1, error
+      button "Nodes that are not ready": navigate
+    field "Pods with a problem": 10, error
+      button "Pods with a problem": navigate
+    field "Deployments not ready": 2, warn
+      button "Deployments that are not ready": navigate
+    field "Jobs that failed": 1, warn
+      button "Jobs that failed": navigate
+    field "Volume claims not bound": 1, warn
+      button "Volume claims that are not bound": navigate
+    field "Warnings in the last hour": 21, warn
+      button "Warnings": navigate
+  section "Workloads"
+    field "Pods": 1,234, 1,200 running
+      button "Pods": navigate
+    field "Deployments": 58, 56 ready
+      button "Deployments": navigate
+    field "StatefulSets": 7, 7 ready
+      button "StatefulSets": navigate
+    field "DaemonSets": 4, 4 ready
+      button "DaemonSets": navigate
+    field "Jobs": 12, 2 running
+      button "Jobs": navigate
+    field "Volume claims": 9, 8 bound
+      button "Volume claims": navigate
+  section "Pods by state"
+    table: State | Pods
+      row: Running (ok) | 1,200
+        button "Pods": navigate
+      row: Completed (ok) | 20
+        button "Pods": navigate
+      row: CrashLoopBackOff (error) | 8
+        button "Pods": navigate
+      row: Pending (info) | 3
+        button "Pods": navigate
+      row: Init:Error (error) | 2
+        button "Pods": navigate
+      row: Init:0/2 | 1
+        button "Pods": navigate
+  section "Warnings of the last hour"
+    table: Reason | Events
+      row: BackOff | 18
+        button "Events": navigate
+      row: FailedMount | 3
+        button "Events": navigate
+  section "Nodes"
+    field "Nodes": 6
+      button "Nodes": navigate
+    field "Ready": 5, warn
+      button "Nodes that are ready": navigate
+    field "Cordoned": 1, warn
+      button "Nodes that take no pods": navigate
+    table "Busiest nodes": Node | CPU | Memory
+      row: worker-1 | 91% 91% | 62% 62%
+      row: worker-2 | 40% 40% | —
+  section "Capacity": What all pods of the cluster ask for, of what the nodes have for them
+    field "CPU used": 27% 12.75 / 48 cores
+    field "CPU requests": 51% 24.5 / 48 cores
+    field "CPU limits": 100% 70.25 / 48 cores
+    field "Pods": 100% 1,234 of 660 (error)
+    field "Memory used": 42% 80 / 192 GiB
+    field "Memory requests": 52% 100 / 192 GiB
+    field "Memory limits": 100% 200 / 192 GiB
+  section "Use over time"
+    form "over"
+      input "Namespace": namespacePicker, Its busiest pods; without one, the busiest namespaces.
+    chart: stackedArea, cpu, 1h
+      series "CPU by namespace shop": 3 points
+      series "CPU by namespace monitoring": 3 points
+    chart: stackedArea, bytes, 1h
+      series "Memory by namespace": 3 points
+  section "Control plane"
+    field "Kubernetes": v1.31.2
+    field "Kubelets": [v1.30.8 (1)] [v1.31.2 (5)]
+    field "/livez": healthy (ok)
+    field "/readyz": degraded (warn)
+    field "/healthz": healthy (ok)
+    table "Component statuses": Component | Status | Message
+      row: etcd-0 | healthy (ok) | ok
+      row: scheduler | degraded (warn) | connection refused
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/cluster/loading">loading</a></summary>
+
+```text
+page "dev"
+  section "Needs attention"
+    field "Nodes not ready": (loading), error
+      button "Nodes that are not ready": navigate
+    field "Pods with a problem": (loading), error
+      button "Pods with a problem": navigate, disabled, loading
+    field "Deployments not ready": (loading), warn
+      button "Deployments that are not ready": navigate
+    field "StatefulSets not ready": (loading), warn
+      button "StatefulSets that are not ready": navigate
+    field "DaemonSets not ready": (loading), warn
+      button "DaemonSets that are not ready": navigate
+    field "Jobs that failed": (loading), warn
+      button "Jobs that failed": navigate
+    field "Volume claims not bound": (loading), warn
+      button "Volume claims that are not bound": navigate
+    field "Warnings in the last hour": (loading)
+      button "Warnings": navigate
+  section "Workloads"
+    field "Pods": (loading)
+      button "Pods": navigate
+    field "Deployments": (loading)
+      button "Deployments": navigate
+    field "StatefulSets": (loading)
+      button "StatefulSets": navigate
+    field "DaemonSets": (loading)
+      button "DaemonSets": navigate
+    field "Jobs": (loading)
+      button "Jobs": navigate
+    field "Volume claims": (loading)
+      button "Volume claims": navigate
+  section "Pods by state"
+    table: loading
+  section "Warnings of the last hour"
+    table: loading
+  section "Nodes"
+    text: loading
+    field "Nodes": (loading)
+      button "Nodes": navigate
+    field "Ready": (loading)
+      button "Nodes that are ready": navigate
+    field "Cordoned": (loading), warn
+      button "Nodes that take no pods": navigate
+  section "Capacity": What all pods of the cluster ask for, of what the nodes have for them
+    field "CPU requests": (loading)
+    field "CPU limits": (loading)
+    field "Pods": (loading)
+    field "Memory requests": (loading)
+    field "Memory limits": (loading)
+  text: klados found no Prometheus in this cluster, so what its pods and nodes use is not here. The settings of the cluster take the address of one.
+  section "Control plane"
+    field "Kubernetes": v1.31.2
+    field "Kubelets": (loading)
+    field "/livez": unknown (warn)
+    field "/readyz": unknown (warn)
+    field "/healthz": unknown (warn)
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/cluster/namespace">namespace</a></summary>
+
+```text
+page "prod"
+  section "Needs attention"
+    field "Warnings in the last hour": 0
+      button "Warnings": navigate
+  section "Workloads"
+    field "Pods": 3, 3 running
+      button "Pods": navigate
+    field "Deployments": 2, 2 ready
+      button "Deployments": navigate
+    field "StatefulSets": 7, 7 ready
+      button "StatefulSets": navigate
+    field "DaemonSets": 4, 4 ready
+      button "DaemonSets": navigate
+    field "Jobs": 0, 0 running
+      button "Jobs": navigate
+    field "Volume claims": 0, 0 bound
+      button "Volume claims": navigate
+  section "Pods by state"
+    table: State | Pods
+      row: Running (ok) | 3
+        button "Pods": navigate
+  section "Warnings of the last hour"
+    table: Reason | Events
+    empty: No warnings
+  section "Nodes"
+    field "Nodes": 1
+      button "Nodes": navigate
+    field "Ready": 1, ok
+      button "Nodes that are ready": navigate
+  section "Capacity": What all pods of the cluster ask for, of what the nodes have for them
+    field "CPU requests": 100% 24.5 / 3.92 cores (error)
+    field "CPU limits": 100% 70.25 / 3.92 cores
+    field "Pods": 100% 1,234 of 110 (error)
+    field "Memory requests": 100% 100 / 8 GiB (error)
+    field "Memory limits": 100% 200 / 8 GiB
+  section "Use over time"
+    form "over"
+      input "Namespace": namespacePicker, shop, Its busiest pods; without one, the busiest namespaces.
+    chart: line, cpu, 1h
+      series "CPU by pod": 0 points, loading
+    chart: line, bytes, 1h
+      series "Memory by pod": 0 points, loading
+  section "Control plane"
+    field "Kubernetes": v1.31.2
+    field "Kubelets": [v1.31.2 (1)]
+    field "/livez": unknown (warn)
+    field "/readyz": unknown (warn)
+    field "/healthz": unknown (warn)
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/cluster/well">well</a></summary>
+
+```text
+page "dev"
+  section "Needs attention"
+    field "Warnings in the last hour": 0
+      button "Warnings": navigate
+  section "Workloads"
+    field "Pods": 3, 3 running
+      button "Pods": navigate
+    field "Deployments": 2, 2 ready
+      button "Deployments": navigate
+    field "StatefulSets": 7, 7 ready
+      button "StatefulSets": navigate
+    field "DaemonSets": 4, 4 ready
+      button "DaemonSets": navigate
+    field "Jobs": 0, 0 running
+      button "Jobs": navigate
+    field "Volume claims": 0, 0 bound
+      button "Volume claims": navigate
+  section "Pods by state"
+    table: State | Pods
+      row: Running (ok) | 3
+        button "Pods": navigate
+  section "Warnings of the last hour"
+    table: Reason | Events
+    empty: No warnings
+  section "Nodes"
+    field "Nodes": 1
+      button "Nodes": navigate
+    field "Ready": 1, ok
+      button "Nodes that are ready": navigate
+  section "Capacity": What all pods of the cluster ask for, of what the nodes have for them
+    field "CPU requests": 100% 24.5 / 3.92 cores (error)
+    field "CPU limits": 100% 70.25 / 3.92 cores
+    field "Pods": 100% 1,234 of 110 (error)
+    field "Memory requests": 100% 100 / 8 GiB (error)
+    field "Memory limits": 100% 200 / 8 GiB
+  text: klados found no Prometheus in this cluster, so what its pods and nodes use is not here. The settings of the cluster take the address of one.
+  section "Control plane"
+    field "Kubernetes": v1.31.2
+    field "Kubelets": [v1.31.2 (1)]
+    field "/livez": healthy (ok)
+    field "/readyz": healthy (ok)
+    field "/healthz": healthy (ok)
 ```
 
 </details>
@@ -2286,6 +2832,448 @@ detailTab "Conditions"
 
 </details>
 
+### overview
+
+[overview.yaml](../../internal/plugin/ui/builtin/overview.yaml)
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/overview/bare">bare</a></summary>
+
+```text
+detailTab "Overview"
+  section "Details"
+    overview: of Widget shop/gadget
+  section "Labels (0)"
+    button "Add label": dialog
+    text: No labels.
+  section "Annotations (0)"
+    button "Add annotation": dialog
+    text: No annotations.
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/overview/helm">helm</a></summary>
+
+```text
+detailTab "Overview"
+  section "Details"
+    overview: of HelmRelease shop/gadget
+      field "Chart": web-4.2.0
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/overview/node">node</a></summary>
+
+```text
+detailTab "Overview"
+  section "Details"
+    overview: of Node worker-1
+      field "Status": Ready (ok)
+      field "Pods": 1,110
+      field "Unschedulable": false
+  section "Labels (0)"
+    button "Add label": dialog
+    text: No labels.
+  section "Annotations (0)"
+    button "Add annotation": dialog
+    text: No annotations.
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/overview/pod">pod</a></summary>
+
+```text
+detailTab "Overview"
+  section "Details"
+    overview: of Pod shop/web-7d9f6c-x2x9k
+      button "ReplicaSet web-7d9f6c": open
+      field "Node": worker-1
+      field "Status": Running (ok)
+      field "Pod IP": 10.0.3.7
+      field "Service Account": web
+      field "Age": 2026-12-19T12:00:00Z
+      field "Restarts": 2
+      field "Team": —
+  section "Containers (2)"
+    card "app": Running (ok) {Ready}
+      button "Logs": openPanel
+      button "Shell": openPanel
+      tab "Details": open
+        field "Image": registry.example.com/shop/web:4.2.0
+        field "Running for": 2026-12-20T09:30:00Z
+        field "Restarts": 2 (warn)
+        field "Last exit": OOMKilled (exit 137 · SIGKILL, out of memory) (error)
+        field "Ended": 2026-12-20T09:29:58Z
+        field "CPU": 24% 120m of 500m, requests 100m
+        field "Memory": 75% 192 MiB of 256Mi, requests 128Mi (warn)
+        field "Ports": [8080/TCP http] [19090:9090/UDP]
+        field "Probes": [liveness HTTP :8080/healthz] [readiness TCP :8080] [startup exec]
+      tab "Environment": 8
+      tab "Mounts": 5
+    card "metrics": Running (ok) {Ready}
+      button "Logs": openPanel
+      button "Shell": openPanel
+      tab "Details": open
+        field "Image": registry.example.com/metrics:2
+        field "Running for": 2026-12-19T12:00:30Z
+        field "CPU": uses 4m · no limit
+        field "Memory": uses 20 MiB · requests 32Mi · no limit
+  section "Sidecars"
+    card "proxy": Running (ok) {Ready}
+      button "Logs": openPanel
+      button "Shell": openPanel
+      tab "Details": open
+        field "Image": registry.example.com/proxy:1.9
+        field "Running for": 2026-12-19T12:00:21Z
+        field "Ports": [15001/TCP]
+  section "Init containers": collapsed
+    card "migrate": Completed (exit 0) (ok)
+      button "Logs": openPanel
+      tab "Details": open
+        field "Image": registry.example.com/shop/migrate:4.2.0
+        field "Exit": exit 0 · success
+        field "Ended": 2026-12-19T12:00:20Z
+  section "Conditions"
+    condition "Ready": True, 2026-12-19T12:00:40Z
+    condition "PodScheduled": True, 2026-12-19T12:00:00Z
+  section "Labels (2)"
+    button "Add label": dialog
+    table: Key | Value
+      row: app.kubernetes.io/name | web
+        button "Edit": dialog
+        button "Remove": patch, asks Remove the label app.kubernetes.io/name?
+      row: pod-template-hash | 7d9f6c
+        button "Edit": dialog
+        button "Remove": patch, asks Remove the label pod-template-hash?
+  section "Annotations (2)"
+    button "Add annotation": dialog
+    table: Key | Value
+      row: example.com/note | Restarted by hand after the release of the 18th, see the ticket
+        button "Edit": dialog
+        button "Remove": patch, asks Remove the annotation example.com/note?
+      row: prometheus.io/scrape | true
+        button "Edit": dialog
+        button "Remove": patch, asks Remove the annotation prometheus.io/scrape?
+  section "Tolerations (3)"
+    item "node.kubernetes.io/not-ready Exists — NoExecute (300s)"
+    item "gpu =true — All"
+    item "* Exists — All"
+  section "Finalizers"
+    item "example.com/drain-connections"
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/overview/pod-crash">pod-crash</a></summary>
+
+```text
+detailTab "Overview"
+  section "Details"
+    overview: of Pod shop/web-7d9f6c-x2x9k
+      button "ReplicaSet web-7d9f6c": open
+      field "Node": worker-1
+      field "Status": Running (ok)
+      field "Pod IP": 10.0.3.7
+      field "Service Account": web
+      field "Age": 2026-12-19T12:00:00Z
+      field "Restarts": 2
+      field "Team": —
+  section "Containers (2)"
+    card "app": CrashLoopBackOff (error)
+      button "Logs": openPanel
+      text: back-off 5m0s restarting failed container
+      tab "Details": open
+        field "Image": registry.example.com/shop/web:4.2.0
+        field "Restarts": 7 (warn)
+        field "Last exit": Error (exit 1 · application error) (error)
+        field "Ended": 2026-12-20T11:58:00Z
+        field "CPU": requests 100m · limit 500m
+        field "Memory": requests 128Mi · limit 256Mi
+        field "Ports": [8080/TCP http] [19090:9090/UDP]
+        field "Probes": [liveness HTTP :8080/healthz] [readiness TCP :8080] [startup exec]
+      tab "Environment": 8
+      tab "Mounts": 5
+    card "metrics": Terminated (exit 3) (error)
+      button "Logs": openPanel
+      tab "Details": open
+        field "Image": registry.example.com/metrics:2
+        field "Exit": exit 3 · unknown code
+        field "Ended": 2026-12-20T11:58:00Z
+        field "Memory": requests 32Mi · no limit
+  section "Sidecars"
+    card "proxy": Running (ok) {Ready}
+      button "Logs": openPanel
+      button "Shell": openPanel
+      tab "Details": open
+        field "Image": registry.example.com/proxy:1.9
+        field "Running for": 2026-12-19T12:00:21Z
+        field "Ports": [15001/TCP]
+  section "Init containers": collapsed
+    card "migrate": Completed (exit 0) (ok)
+      button "Logs": openPanel
+      tab "Details": open
+        field "Image": registry.example.com/shop/migrate:4.2.0
+        field "Exit": exit 0 · success
+        field "Ended": 2026-12-19T12:00:20Z
+  section "Conditions"
+    condition "Ready": True, 2026-12-19T12:00:40Z
+    condition "PodScheduled": True, 2026-12-19T12:00:00Z
+  section "Labels (2)"
+    button "Add label": dialog
+    table: Key | Value
+      row: app.kubernetes.io/name | web
+        button "Edit": dialog
+        button "Remove": patch, asks Remove the label app.kubernetes.io/name?
+      row: pod-template-hash | 7d9f6c
+        button "Edit": dialog
+        button "Remove": patch, asks Remove the label pod-template-hash?
+  section "Annotations (2)"
+    button "Add annotation": dialog
+    table: Key | Value
+      row: example.com/note | Restarted by hand after the release of the 18th, see the ticket
+        button "Edit": dialog
+        button "Remove": patch, asks Remove the annotation example.com/note?
+      row: prometheus.io/scrape | true
+        button "Edit": dialog
+        button "Remove": patch, asks Remove the annotation prometheus.io/scrape?
+  section "Tolerations (3)"
+    item "node.kubernetes.io/not-ready Exists — NoExecute (300s)"
+    item "gpu =true — All"
+    item "* Exists — All"
+  section "Finalizers"
+    item "example.com/drain-connections"
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/overview/pod-env">pod-env</a></summary>
+
+```text
+detailTab "Overview"
+  section "Details"
+    overview: of Pod shop/web-7d9f6c-x2x9k
+      button "ReplicaSet web-7d9f6c": open
+      field "Node": worker-1
+      field "Status": Running (ok)
+      field "Pod IP": 10.0.3.7
+      field "Service Account": web
+      field "Age": 2026-12-19T12:00:00Z
+      field "Restarts": 2
+      field "Team": —
+  section "Containers (2)"
+    card "app": Running (ok) {Ready}
+      button "Logs": openPanel
+      button "Shell": openPanel
+      tab "Details"
+      tab "Environment": 8, open
+        table: Name | Value | From
+          row: FEATURE_* | every key | features
+          row: * | every key | keys
+          row: MODE | production | —
+          row: DB_PASSWORD | key password | db
+          row: REGION | key region | site
+          row: POD_IP | field status.podIP | —
+          row: CPUS | resource limits.cpu | —
+          row: EMPTY | — | —
+      tab "Mounts": 5
+    card "metrics": Running (ok) {Ready}
+      button "Logs": openPanel
+      button "Shell": openPanel
+      tab "Details": open
+        field "Image": registry.example.com/metrics:2
+        field "Running for": 2026-12-19T12:00:30Z
+        field "CPU": uses 4m · no limit
+        field "Memory": uses 20 MiB · requests 32Mi · no limit
+  section "Sidecars"
+    card "proxy": Running (ok) {Ready}
+      button "Logs": openPanel
+      button "Shell": openPanel
+      tab "Details": open
+        field "Image": registry.example.com/proxy:1.9
+        field "Running for": 2026-12-19T12:00:21Z
+        field "Ports": [15001/TCP]
+  section "Init containers": collapsed
+    card "migrate": Completed (exit 0) (ok)
+      button "Logs": openPanel
+      tab "Details": open
+        field "Image": registry.example.com/shop/migrate:4.2.0
+        field "Exit": exit 0 · success
+        field "Ended": 2026-12-19T12:00:20Z
+  section "Conditions"
+    condition "Ready": True, 2026-12-19T12:00:40Z
+    condition "PodScheduled": True, 2026-12-19T12:00:00Z
+  section "Labels (2)"
+    button "Add label": dialog
+    table: Key | Value
+      row: app.kubernetes.io/name | web
+        button "Edit": dialog
+        button "Remove": patch, asks Remove the label app.kubernetes.io/name?
+      row: pod-template-hash | 7d9f6c
+        button "Edit": dialog
+        button "Remove": patch, asks Remove the label pod-template-hash?
+  section "Annotations (2)"
+    button "Add annotation": dialog
+    table: Key | Value
+      row: example.com/note | Restarted by hand after the release of the 18th, see the ticket
+        button "Edit": dialog
+        button "Remove": patch, asks Remove the annotation example.com/note?
+      row: prometheus.io/scrape | true
+        button "Edit": dialog
+        button "Remove": patch, asks Remove the annotation prometheus.io/scrape?
+  section "Tolerations (3)"
+    item "node.kubernetes.io/not-ready Exists — NoExecute (300s)"
+    item "gpu =true — All"
+    item "* Exists — All"
+  section "Finalizers"
+    item "example.com/drain-connections"
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/overview/pod-mounts">pod-mounts</a></summary>
+
+```text
+detailTab "Overview"
+  section "Details"
+    overview: of Pod shop/web-7d9f6c-x2x9k
+      button "ReplicaSet web-7d9f6c": open
+      field "Node": worker-1
+      field "Status": Running (ok)
+      field "Pod IP": 10.0.3.7
+      field "Service Account": web
+      field "Age": 2026-12-19T12:00:00Z
+      field "Restarts": 2
+      field "Team": —
+  section "Containers (2)"
+    card "app": Running (ok) {Ready}
+      button "Logs": openPanel
+      button "Shell": openPanel
+      tab "Details"
+      tab "Environment": 8
+      tab "Mounts": 5, open
+        table: Path | Sub-path | Access | From | Volume
+          row: /var/lib/web | — | read and write | web-data | data (persistentVolumeClaim)
+          row: /etc/web/site.yaml | site.yaml | read only | site | config (configMap)
+          row: /tmp | — | read and write | — | tmp (emptyDir)
+          row: /host/log | — | read only | — | hostPath /var/log
+          row: /gone | — | read and write | — | gone
+    card "metrics": Running (ok) {Ready}
+      button "Logs": openPanel
+      button "Shell": openPanel
+      tab "Details": open
+        field "Image": registry.example.com/metrics:2
+        field "Running for": 2026-12-19T12:00:30Z
+        field "CPU": uses 4m · no limit
+        field "Memory": uses 20 MiB · requests 32Mi · no limit
+  section "Sidecars"
+    card "proxy": Running (ok) {Ready}
+      button "Logs": openPanel
+      button "Shell": openPanel
+      tab "Details": open
+        field "Image": registry.example.com/proxy:1.9
+        field "Running for": 2026-12-19T12:00:21Z
+        field "Ports": [15001/TCP]
+  section "Init containers": collapsed
+    card "migrate": Completed (exit 0) (ok)
+      button "Logs": openPanel
+      tab "Details": open
+        field "Image": registry.example.com/shop/migrate:4.2.0
+        field "Exit": exit 0 · success
+        field "Ended": 2026-12-19T12:00:20Z
+  section "Conditions"
+    condition "Ready": True, 2026-12-19T12:00:40Z
+    condition "PodScheduled": True, 2026-12-19T12:00:00Z
+  section "Labels (2)"
+    button "Add label": dialog
+    table: Key | Value
+      row: app.kubernetes.io/name | web
+        button "Edit": dialog
+        button "Remove": patch, asks Remove the label app.kubernetes.io/name?
+      row: pod-template-hash | 7d9f6c
+        button "Edit": dialog
+        button "Remove": patch, asks Remove the label pod-template-hash?
+  section "Annotations (2)"
+    button "Add annotation": dialog
+    table: Key | Value
+      row: example.com/note | Restarted by hand after the release of the 18th, see the ticket
+        button "Edit": dialog
+        button "Remove": patch, asks Remove the annotation example.com/note?
+      row: prometheus.io/scrape | true
+        button "Edit": dialog
+        button "Remove": patch, asks Remove the annotation prometheus.io/scrape?
+  section "Tolerations (3)"
+    item "node.kubernetes.io/not-ready Exists — NoExecute (300s)"
+    item "gpu =true — All"
+    item "* Exists — All"
+  section "Finalizers"
+    item "example.com/drain-connections"
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/overview/pod-pending">pod-pending</a></summary>
+
+```text
+detailTab "Overview"
+  section "Details"
+    overview: of Pod shop/web-7d9f6c-x2x9k
+      field "Node": —
+      field "Status": Pending (info)
+      field "Slow": (loading)
+      field "Broken": (unavailable)
+  section "Containers (2)"
+    card "app": Unknown
+      button "Logs": openPanel
+      tab "Details": open
+        field "Image": registry.example.com/shop/web:4.2.0
+        field "CPU": requests 100m · limit 500m
+        field "Memory": requests 128Mi · limit 256Mi
+        field "Ports": [8080/TCP http] [19090:9090/UDP]
+        field "Probes": [liveness HTTP :8080/healthz] [readiness TCP :8080] [startup exec]
+      tab "Environment": 8
+      tab "Mounts": 5
+    card "metrics": Unknown
+      button "Logs": openPanel
+      tab "Details": open
+        field "Image": registry.example.com/metrics:2
+        field "Memory": requests 32Mi · no limit
+  section "Labels (0)"
+    button "Add label": dialog
+    text: No labels.
+  section "Annotations (0)"
+    button "Add annotation": dialog
+    text: No annotations.
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/overview/read-only">read-only</a></summary>
+
+```text
+detailTab "Overview"
+  read-only: Read-only mode is on for test
+  section "Details"
+    overview: of Deployment shop/web
+  section "Labels (1)"
+    button "Add label": dialog, disabled Read-only mode is on for test
+    table: Key | Value
+      row: app | web
+        button "Edit": dialog, disabled Read-only mode is on for test
+        button "Remove": patch, disabled Read-only mode is on for test, asks Remove the label app?
+  section "Annotations (1)"
+    button "Add annotation": dialog, disabled Read-only mode is on for test
+    table: Key | Value
+      row: note | keep
+        button "Edit": dialog, disabled Read-only mode is on for test
+        button "Remove": patch, disabled Read-only mode is on for test, asks Remove the annotation note?
+  section "Tolerations (1)"
+    item "a Exists — NoSchedule"
+```
+
+</details>
+
 ### pdb
 
 [pdb.yaml](../../internal/plugin/ui/builtin/pdb.yaml)
@@ -2397,6 +3385,125 @@ detailTab "Budget"
     field "Healthy": 0
     field "Desired": 0
     field "Disruptions Allowed": 0
+```
+
+</details>
+
+### pod-diagnosis
+
+[pod-diagnosis.yaml](../../internal/plugin/ui/builtin/pod-diagnosis.yaml)
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/pod-diagnosis/crash-loop">crash-loop</a></summary>
+
+```text
+detailBanner "Diagnosis"
+  callout "CrashLoopBackOff: app": error, back-off 5m0s restarting failed container=app
+It ended 7 times, last with exit code 1. The container starts and ends again, and the node waits longer each time. The log of its last run says why.
+    button "View logs": openPanel
+    button "View containers": navigate
+    button "View events": navigate
+  events: of Pod shop/web-7d9f6c-x2x9k
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/pod-diagnosis/deleting">deleting</a></summary>
+
+```text
+detailBanner "Diagnosis"
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/pod-diagnosis/evicted">evicted</a></summary>
+
+```text
+detailBanner "Diagnosis"
+  callout "Evicted": error, The node was low on resource: memory.
+The node was short of what the message names and ended the pod. Its owner has made another one, so this one can be deleted.
+    button "View containers": navigate
+    button "View events": navigate
+  events: of Pod shop/web-7d9f6c-x2x9k
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/pod-diagnosis/healthy">healthy</a></summary>
+
+```text
+detailBanner "Diagnosis"
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/pod-diagnosis/image">image</a></summary>
+
+```text
+detailBanner "Diagnosis"
+  callout "ImagePullBackOff: app": error, Back-off pulling image "registry.example.com/shop/web:9"
+The node cannot get the image. Check its name and tag, and that the pod has a pull secret if the registry is private.
+    button "View containers": navigate
+    button "View events": navigate
+  events: of Pod shop/web-7d9f6c-x2x9k
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/pod-diagnosis/just-started">just-started</a></summary>
+
+```text
+detailBanner "Diagnosis"
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/pod-diagnosis/not-ready">not-ready</a></summary>
+
+```text
+detailBanner "Diagnosis"
+  callout "Not ready: app": warn, The container runs, but its readiness probe fails, so no Service sends it anything. The events say what the probe got.
+    button "View containers": navigate
+    button "View events": navigate
+  events: of Pod shop/web-7d9f6c-x2x9k
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/pod-diagnosis/out-of-memory">out-of-memory</a></summary>
+
+```text
+detailBanner "Diagnosis"
+  callout "OOMKilled: app": error, It ended 3 times, last with exit code 137. The container took more memory than its limit, and was ended. Raise the limit, or find what takes the memory.
+2 of 3 containers have a problem.
+    button "View logs": openPanel
+    button "View containers": navigate
+    button "View events": navigate
+  events: of Pod shop/web-7d9f6c-x2x9k
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/pod-diagnosis/stuck">stuck</a></summary>
+
+```text
+detailBanner "Diagnosis"
+  callout "Containers are not created": warn, The pod has a node, but nothing runs there yet. The events say what it waits for, most often a volume or the network.
+    button "View containers": navigate
+    button "View events": navigate
+  events: of Pod shop/web-7d9f6c-x2x9k
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/pod-diagnosis/unschedulable">unschedulable</a></summary>
+
+```text
+detailBanner "Diagnosis"
+  callout "Unschedulable": warn, 0/6 nodes are available: 3 Insufficient cpu, 3 node(s) had untolerated taint {gpu: true}.
+No node takes the pod. The message counts what keeps each one from it: free capacity, taints, selectors or volumes.
+    button "View containers": navigate
+    button "View events": navigate
+  events: of Pod shop/web-7d9f6c-x2x9k
 ```
 
 </details>
@@ -2721,7 +3828,7 @@ detailTab "Token & Secrets"
     row: mirror-login
   table "Associated Bindings (this namespace)": Kind | Name
   empty: None found, but not all could be read
-  table: error: serviceaccount.yaml:44:13: data source clusterRoleBindings failed: Not permitted: list on rbac.authorization.k8s.io.v1.clusterrolebindings
+  table: error: serviceaccount.yaml:46:13: data source clusterRoleBindings failed: Not permitted: list on rbac.authorization.k8s.io.v1.clusterrolebindings
   note: Only 20000 of the 35000 rolebindings were searched.
 ```
 
@@ -2740,6 +3847,39 @@ detailTab "Token & Secrets"
   empty: No bindings in this namespace
   table "Associated Bindings (whole cluster)": Kind | Name
   empty: No bindings for the whole cluster
+```
+
+</details>
+
+### warnings
+
+[warnings.yaml](../../internal/plugin/ui/builtin/warnings.yaml)
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/warnings/none">none</a></summary>
+
+```text
+detailBanner "Warnings"
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/warnings/one">one</a></summary>
+
+```text
+detailBanner "Warnings"
+  callout "A condition of the object says that something is wrong": warn, DiskPressure: kubelet has disk pressure
+    button "View events": navigate
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/warnings/widget">widget</a></summary>
+
+```text
+detailBanner "Warnings"
+  callout "2 conditions of the object say that something is wrong": warn, Ready: There is no paint left
+Stalled: no reason is given
+    button "View events": navigate
 ```
 
 </details>
@@ -2873,6 +4013,51 @@ detailTab
       button "Dashboard": external
     card "Bad"
       button "Bad": external
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/render/chart">chart</a></summary>
+
+```text
+detailTab
+  chart: line, auto, 1h
+    series "CPU web": 4 points
+    series "CPU sidecar": 4 points
+  chart: area, bytes, 1h
+    series "Memory": 3 points
+  chart: stackedArea, count
+    series "Ready": 3 points
+    series "Failed": 3 points
+    series "Queries": 0 points, unavailable: klados found no Prometheus on this cluster. Its address can be given in the cluster's settings
+    series "Broken": 0 points, error: ui/tab.yaml:8:37: Prometheus refuses the query: 1:3: parse error
+    series "Slow": 0 points, loading
+  chart: bar, ratio
+    series "Errors": 3 points
+    series "Errors": 1 point
+  chart
+    series "Nothing": 0 points
+  chart
+    series "Waits": 0 points, loading
+  chart
+    series "Alone": 0 points, error: no such key: spec
+  section "Several lines"
+    chart: count
+      series "Requests pod-00": 2 points
+      series "Requests pod-01": 2 points
+      series "Requests pod-02": 2 points
+      series "Requests pod-03": 2 points
+      series "Requests pod-04": 2 points
+      series "Requests pod-05": 2 points
+      series "Requests pod-06": 2 points
+      series "Requests pod-07": 2 points
+      series "Requests pod-08": 2 points
+      series "Requests pod-09": 2 points
+      series "Requests pod-10": 2 points
+      series "Requests pod-11": 2 points
+      series "Requests pod-12": 2 points
+      series "Requests pod-13": 2 points
+      series "Requests pod-14": 2 points
 ```
 
 </details>
@@ -3199,7 +4384,30 @@ detailTab "List"
 detailTab
   section "About"
     text: Certificate expired The certificate is no longer valid. Renew it with cmctl renew web-tls. What to check The issuer is ready The DNS name resolves shop.example.com See the documentation, https://bank.example.comor this. <img src=x onerror=alert(1)> stays text renewBefore: 360h # 15 days
- Renewal starts by itself. Severity After warning 21 days critical 7 days
+ Renewal starts by itself. Severity After warning 21 days critical 7 days the third The logo cert-manager stands here, this one does not.
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/render/paged-table">paged-table</a></summary>
+
+```text
+detailTab "Paged table"
+  table "Inventory (3,412)": Name | State | Pruned
+    page: rows 101 to 104 of 3412
+    row: web-100 | Ready (ok) | Pruned
+      button "Copy": copy
+    row: web-101 | Ready (ok) | Pruned
+      button "Copy": copy
+    row: web-102 | Failed (error) | Pruned
+      button "Copy": copy
+      text: Applied by the last reconciliation
+    row: web-103 | Ready (ok) | Pruned
+      button "Copy": copy
+  table "Nothing found": Name | State | Pruned
+  empty: Nothing is applied
+  table "Nothing there": Name | State | Pruned
+  empty: Nothing is applied
 ```
 
 </details>

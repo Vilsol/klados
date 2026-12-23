@@ -36,6 +36,7 @@ export type Block =
   | BlockTerminal
   | BlockRelated
   | BlockMetadata
+  | BlockOverview
   | BlockYaml
   | BlockForm
   | BlockActions;
@@ -279,6 +280,7 @@ export interface Action {
     namespaces?: string[];
     labelSelector?: string;
     search?: string;
+    types?: ("Normal" | "Warning")[];
     page?: string;
     params?: {
       [k: string]: unknown;
@@ -663,6 +665,7 @@ export interface Chip {
   tone?: Tone;
   tooltip?: string;
   ref?: Ref;
+  onClick?: Action;
 }
 /**
  * key=value chips; filterLink with gvr makes each a list filter.
@@ -1535,6 +1538,7 @@ export interface Action1 {
     namespaces?: string[];
     labelSelector?: string;
     search?: string;
+    types?: ("Normal" | "Warning")[];
     page?: string;
     params?: {
       [k: string]: unknown;
@@ -1655,6 +1659,7 @@ export interface Action2 {
     namespaces?: string[];
     labelSelector?: string;
     search?: string;
+    types?: ("Normal" | "Warning")[];
     page?: string;
     params?: {
       [k: string]: unknown;
@@ -1936,6 +1941,25 @@ export interface BlockMetadata {
   state?: State;
   error?: ErrorText;
   for?: Ref;
+}
+/**
+ * The host's overview of an object. owner is what controls it, else its first owner; the renderer follows it to its own owners, and puts the overviewField templates of plugins among the items.
+ */
+export interface BlockOverview {
+  t: "overview";
+  k: Key;
+  state?: State;
+  error?: ErrorText;
+  for?: Ref;
+  owner?: Ref;
+  items?: {
+    label: string;
+    value: Value;
+    /**
+     * Whose descriptor has the field; empty for klados' own.
+     */
+    plugin?: string;
+  }[];
 }
 /**
  * The host's YAML view; readOnly disables editing.

@@ -1,0 +1,34 @@
+{
+ "object": "klados/pod.json",
+ "host": {
+  "gvr": "core.v1.pods"
+ },
+ "patch": {
+  "status": {
+   "containerStatuses": [
+    {
+     "name": "app",
+     "ready": false,
+     "restartCount": 0,
+     "state": {
+      "waiting": {
+       "reason": "ImagePullBackOff",
+       "message": "Back-off pulling image \"registry.example.com/shop/web:9\""
+      }
+     }
+    },
+    {
+     "name": "metrics",
+     "ready": true,
+     "started": true,
+     "restartCount": 0,
+     "state": {
+      "running": {
+       "startedAt": "2026-12-19T12:00:30Z"
+      }
+     }
+    }
+   ]
+  }
+ }
+}

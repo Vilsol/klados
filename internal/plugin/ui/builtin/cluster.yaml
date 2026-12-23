@@ -1,0 +1,198 @@
+schema: ui/1.0
+slot: page
+id: cluster
+label: "${host.cluster.name}"
+tick: 1m
+views:
+  # A kind that the cluster lacks or keeps from the user needs no attention: below it
+  # says so. An expression that asks for the state of a view decides that itself.
+  # What a user selected among the namespaces holds for what runs in them.
+  pods: {gvr: core.v1.pods, facets: {status: status.statusDisplay}}
+  deployments: {gvr: apps.v1.deployments, facets: {status: status.statusDisplay}}
+  statefulsets: {gvr: apps.v1.statefulsets, facets: {status: status.statusDisplay}}
+  daemonsets: {gvr: apps.v1.daemonsets, facets: {status: status.statusDisplay}}
+  jobs: {gvr: batch.v1.jobs, facets: {status: status.statusDisplay}}
+  claims: {gvr: core.v1.persistentvolumeclaims, facets: {status: status.phase}}
+  warnings:
+    gvr: core.v1.events
+    filter: type == 'Warning'
+    # Ten minutes ("2026-12-23T09:3") and the reason: what a clock can count from.
+    facets: {recent: "size(status.?lastSeen.orValue('')) > 14 ? status.lastSeen.substring(0, 15) + ' ' + self.?reason.orValue('') : ''"}
+  # What the nodes have to give is asked for by the pods of all namespaces.
+  all:
+    gvr: core.v1.pods
+    namespaces: "[]"
+    sums: {cpu: status.requests.cpu, memory: status.requests.memory, cpuLimit: status.limits.cpu, memoryLimit: status.limits.memory}
+  nodes:
+    gvr: core.v1.nodes
+    facets:
+      status: status.readyStatus
+      scheduling: "has(spec.unschedulable) && spec.unschedulable ? 'Disabled' : 'Enabled'"
+      version: status.nodeInfo.kubeletVersion
+    sums: {cpu: status.allocatable.cpu, memory: status.allocatable.memory, pods: status.allocatable.pods}
+data:
+  cpu: {metric: {query: 'sum(max by (node) (rate(container_cpu_usage_seconds_total{id="/",node!=""}[5m]))) or sum(max by (namespace, pod, container, id) (rate(container_cpu_usage_seconds_total{container!="",container!="POD"}[5m])))'}}
+  memory: {metric: {query: 'sum(max by (node) (container_memory_working_set_bytes{id="/",node!=""})) or sum(max by (namespace, pod, container) (container_memory_working_set_bytes{container!="",container!="POD"}))'}}
+  nodeCpu: {metric: {query: 'topk(10, max by (node) (rate(container_cpu_usage_seconds_total{id="/",node!=""}[5m])) / max by (node) (machine_cpu_cores{node!=""}))'}}
+  nodeMemory: {metric: {query: 'max by (node) (container_memory_working_set_bytes{id="/",node!=""}) / max by (node) (machine_memory_bytes{node!=""})'}}
+let:
+  health: host.cluster.health
+  sick: "['livez', 'readyz', 'healthz'].filter(p, let.health[?p].orValue('') == 'degraded')"
+  metrics: "'prometheus' in host.cluster.capabilities"
+  since: "string(host.now - duration('1h')).substring(0, 15)"
+  recent: "views.warnings.facets.recent.transformList(k, n, k > let.since, {'reason': k.substring(16), 'n': n})"
+  # What a pod passes through is no problem.
+  problems: "views.pods.facets.status.transformList(s, n, !(s in ['', 'Running', 'Completed', 'Succeeded', 'Pending', 'ContainerCreating', 'PodInitializing', 'Terminating']) && !s.matches('^Init:[0-9]'), {'state': s, 'n': n})"
+  usedCpu: "sources.cpu.state == 'ready' ? data.cpu : []"
+  usedMemory: "sources.memory.state == 'ready' ? data.memory : []"
+blocks:
+  - when: size(let.sick) > 0
+    callout:
+      tone: error
+      title: The API server says that it is not well
+      body: "Its ${let.sick.map(p, '/' + p).join(' and ')} ${size(let.sick) == 1 ? 'check fails' : 'checks fail'}. The log of the kube-apiserver names what fails; the state of its control plane is below."
+  - section:
+      title: Needs attention
+      blocks:
+        - stats:
+            items:
+              - {label: Nodes not ready, value: {number: "views.nodes.count - views.nodes.facets.status[?'Ready'].orValue(0)", when: "views.nodes.state != 'forbidden' && views.nodes.count > views.nodes.?facets.?status[?'Ready'].orValue(0)"}, tone: error, onClick: {label: Nodes that are not ready, navigate: {to: list, gvr: core.v1.nodes, search: "-column:status=Ready"}}}
+              - {label: Pods with a problem, value: {number: "int(let.problems.sumBy(p, double(p.n)))", when: size(let.problems) > 0}, tone: error, onClick: {label: Pods with a problem, navigate: {to: list, gvr: core.v1.pods, search: "${let.problems.map(p, 'column:status=' + p.state).join(' ')}"}}}
+              - {label: Deployments not ready, value: {number: "views.deployments.facets.status[?'NotReady'].orValue(0)", when: "views.deployments.state != 'unsupported' && views.deployments.?facets.?status[?'NotReady'].orValue(0) > 0"}, tone: warn, onClick: {label: Deployments that are not ready, navigate: {to: list, gvr: apps.v1.deployments, search: column:status=NotReady}}}
+              - {label: StatefulSets not ready, value: {number: "views.statefulsets.facets.status[?'NotReady'].orValue(0)", when: "views.statefulsets.state != 'unsupported' && views.statefulsets.?facets.?status[?'NotReady'].orValue(0) > 0"}, tone: warn, onClick: {label: StatefulSets that are not ready, navigate: {to: list, gvr: apps.v1.statefulsets, search: column:status=NotReady}}}
+              - {label: DaemonSets not ready, value: {number: "views.daemonsets.facets.status[?'NotReady'].orValue(0)", when: "views.daemonsets.state != 'unsupported' && views.daemonsets.?facets.?status[?'NotReady'].orValue(0) > 0"}, tone: warn, onClick: {label: DaemonSets that are not ready, navigate: {to: list, gvr: apps.v1.daemonsets, search: column:status=NotReady}}}
+              - {label: Jobs that failed, value: {number: "views.jobs.facets.status[?'Failed'].orValue(0)", when: "views.jobs.state != 'unsupported' && views.jobs.?facets.?status[?'Failed'].orValue(0) > 0"}, tone: warn, onClick: {label: Jobs that failed, navigate: {to: list, gvr: batch.v1.jobs, search: column:status=Failed}}}
+              - {label: Volume claims not bound, value: {number: "views.claims.count - views.claims.facets.status[?'Bound'].orValue(0)", when: "views.claims.state != 'forbidden' && views.claims.count > views.claims.?facets.?status[?'Bound'].orValue(0)"}, tone: warn, onClick: {label: Volume claims that are not bound, navigate: {to: list, gvr: core.v1.persistentvolumeclaims, search: "-column:status=Bound"}}}
+              - {label: Warnings in the last hour, value: {number: "int(let.recent.sumBy(r, double(r.n)))"}, tone: "size(let.recent) > 0 ? 'warn' : 'neutral'", onClick: {label: Warnings, navigate: {to: events, types: [Warning]}}}
+  - section:
+      title: Workloads
+      blocks:
+        - stats:
+            items:
+              - {label: Pods, value: {number: views.pods.count}, sub: "${views.pods.facets.status[?'Running'].orValue(0)} running", onClick: {label: Pods, navigate: {to: list, gvr: core.v1.pods}}}
+              - {label: Deployments, value: {number: views.deployments.count}, sub: "${views.deployments.facets.status[?'Ready'].orValue(0)} ready", onClick: {label: Deployments, navigate: {to: list, gvr: apps.v1.deployments}}}
+              - {label: StatefulSets, value: {number: views.statefulsets.count}, sub: "${views.statefulsets.facets.status[?'Ready'].orValue(0)} ready", onClick: {label: StatefulSets, navigate: {to: list, gvr: apps.v1.statefulsets}}}
+              - {label: DaemonSets, value: {number: views.daemonsets.count}, sub: "${views.daemonsets.facets.status[?'Ready'].orValue(0)} ready", onClick: {label: DaemonSets, navigate: {to: list, gvr: apps.v1.daemonsets}}}
+              - {label: Jobs, value: {number: views.jobs.count}, sub: "${views.jobs.facets.status[?'Running'].orValue(0)} running", onClick: {label: Jobs, navigate: {to: list, gvr: batch.v1.jobs}}}
+              - {label: Volume claims, value: {number: views.claims.count}, sub: "${views.claims.facets.status[?'Bound'].orValue(0)} bound", onClick: {label: Volume claims, navigate: {to: list, gvr: core.v1.persistentvolumeclaims}}}
+  - columns:
+      - width: 1
+        blocks:
+          - section:
+              title: Pods by state
+              blocks:
+                - table:
+                    rows: "views.pods.facets.status.transformList(s, n, {'state': s, 'n': n}).sortBy(r, -r.n)"
+                    rowKey: row.state
+                    empty: No pods
+                    columns:
+                      - {label: State, value: {badge: "row.state == '' ? 'Unknown' : row.state"}}
+                      - {label: Pods, value: {number: row.n}}
+                    onRowClick: {label: Pods, navigate: {to: list, gvr: core.v1.pods, search: "column:status=${row.state}"}}
+      - width: 1
+        blocks:
+          - section:
+              title: Warnings of the last hour
+              blocks:
+                - table:
+                    rows: "let.recent.groupBy(r, r.reason).transformList(reason, all, {'reason': reason, 'all': all})"
+                    rowKey: row.reason
+                    let: {n: "int(row.all.sumBy(r, double(r.n)))"}
+                    defaultSort: {column: events, desc: true}
+                    empty: "No warnings${views.warnings.missing.recent > 0 ? ' among those that could be counted' : ''}"
+                    columns:
+                      - {label: Reason, value: {text: row.reason, maxLines: 0}}
+                      - {label: Events, value: {number: let.n}}
+                    onRowClick: {label: Events, navigate: {to: events, types: [Warning], search: "${row.reason}"}}
+  - section:
+      title: Nodes
+      blocks:
+        - when: views.nodes.state == 'forbidden'
+          text: You are not permitted to list the nodes of this cluster, so what they have and how they are is not here.
+          tone: neutral
+        - stats:
+            items:
+              - {label: Nodes, value: {number: views.nodes.count}, onClick: {label: Nodes, navigate: {to: list, gvr: core.v1.nodes}}}
+              - {label: Ready, value: {number: "views.nodes.facets.status[?'Ready'].orValue(0)"}, tone: "views.nodes.facets.status[?'Ready'].orValue(0) == views.nodes.count ? 'ok' : 'warn'", onClick: {label: Nodes that are ready, navigate: {to: list, gvr: core.v1.nodes, search: column:status=Ready}}}
+              - {label: Cordoned, value: {number: "views.nodes.facets.scheduling[?'Disabled'].orValue(0)", when: "views.nodes.state != 'forbidden' && views.nodes.?facets.?scheduling[?'Disabled'].orValue(0) > 0"}, tone: warn, onClick: {label: Nodes that take no pods, navigate: {to: list, gvr: core.v1.nodes, search: column:scheduling=Disabled}}}
+        - when: "sources.nodeCpu.state == 'ready' && data.nodeCpu.size() > 0"
+          table:
+            title: Busiest nodes
+            rows: "data.nodeCpu.map(c, {'name': c.labels.node, 'cpu': c.v})"
+            rowKey: row.name
+            let: {memory: "sources.nodeMemory.state == 'ready' ? data.nodeMemory.filter(m, m.labels.node == row.name).map(m, m.v) : []"}
+            columns:
+              - {label: Node, value: {ref: "ref('core.v1.nodes', '', row.name)"}}
+              - {label: CPU, value: {progress: row.cpu, label: "${string(int(math.round(row.cpu * 100.0)))}%"}}
+              - {label: Memory, value: {progress: "size(let.memory) > 0 ? let.memory[0] : null", label: "${size(let.memory) > 0 ? string(int(math.round(let.memory[0] * 100.0))) + '%' : ''}"}}
+  - section:
+      title: Capacity
+      description: What all pods of the cluster ask for, of what the nodes have for them
+      blocks:
+        - columns:
+            - width: 1
+              blocks:
+                - fields:
+                    layout: stack
+                    items:
+                      - {label: CPU used, when: size(let.usedCpu) > 0, value: {meter: {value: "let.usedCpu[0].v", max: views.nodes.sums.cpu}, unit: cpu}}
+                      - {label: CPU requests, value: {meter: {value: views.all.sums.cpu, max: views.nodes.sums.cpu}, unit: cpu}}
+                      - {label: CPU limits, value: {meter: {value: views.all.sums.cpuLimit, max: views.nodes.sums.cpu}, unit: cpu, thresholds: []}}
+                      - {label: Pods, value: {meter: {value: views.all.count, max: views.nodes.sums.pods}, label: "${views.all.count} of ${views.nodes.sums.pods}"}}
+            - width: 1
+              blocks:
+                - fields:
+                    layout: stack
+                    items:
+                      - {label: Memory used, when: size(let.usedMemory) > 0, value: {meter: {value: "let.usedMemory[0].v", max: views.nodes.sums.memory}, unit: bytes}}
+                      - {label: Memory requests, value: {meter: {value: views.all.sums.memory, max: views.nodes.sums.memory}, unit: bytes}}
+                      - {label: Memory limits, value: {meter: {value: views.all.sums.memoryLimit, max: views.nodes.sums.memory}, unit: bytes, thresholds: []}}
+  - when: let.metrics
+    section:
+      title: Use over time
+      blocks:
+        - form:
+            id: over
+            live: true
+            inputs:
+              - {id: namespace, type: namespacePicker, label: Namespace, placeholder: All namespaces, help: "Its busiest pods; without one, the busiest namespaces."}
+        - when: input.namespace == ''
+          columns:
+            - width: 1
+              blocks:
+                - {chart: {kind: stackedArea, unit: cpu, series: [{label: CPU by namespace, query: 'topk(8, sum by (namespace) (max by (namespace, pod, container, id) (rate(container_cpu_usage_seconds_total{container!="",container!="POD"}[5m]))))'}]}}
+            - width: 1
+              blocks:
+                - {chart: {kind: stackedArea, unit: bytes, series: [{label: Memory by namespace, query: 'topk(8, sum by (namespace) (max by (namespace, pod, container) (container_memory_working_set_bytes{container!="",container!="POD"})))'}]}}
+        - when: input.namespace != ''
+          columns:
+            - width: 1
+              blocks:
+                - {chart: {kind: line, unit: cpu, series: [{label: CPU by pod, query: 'topk(20, sum by (pod) (max by (pod, container, id) (rate(container_cpu_usage_seconds_total{namespace="${input.namespace}",container!="",container!="POD"}[5m]))))'}]}}
+            - width: 1
+              blocks:
+                - {chart: {kind: line, unit: bytes, series: [{label: Memory by pod, query: 'topk(20, sum by (pod) (max by (pod, container) (container_memory_working_set_bytes{namespace="${input.namespace}",container!="",container!="POD"})))'}]}}
+  - when: "!let.metrics"
+    text: klados found no Prometheus in this cluster, so what its pods and nodes use is not here. The settings of the cluster take the address of one.
+    tone: neutral
+  - section:
+      title: Control plane
+      blocks:
+        - fields:
+            items:
+              - {label: Kubernetes, value: host.cluster.version}
+              - label: Kubelets
+                value:
+                  chips: "views.nodes.facets.version.transformList(v, n, {'v': v, 'n': n})"
+                  item: {text: "item.v + ' (' + string(item.n) + ')'", onClick: {id: nodes, label: Nodes of this version, navigate: {to: list, gvr: core.v1.nodes, search: "column:version=${item.v}"}}}
+              - {label: /livez, value: {badge: "let.health[?'livez'].orValue('unknown')"}}
+              - {label: /readyz, value: {badge: "let.health[?'readyz'].orValue('unknown')"}}
+              - {label: /healthz, value: {badge: "let.health[?'healthz'].orValue('unknown')"}}
+        - when: "size(let.health[?'components'].orValue([])) > 0"
+          table:
+            title: Component statuses
+            rows: let.health.components
+            columns:
+              - {label: Component, value: {text: row.name, mono: true}}
+              - {label: Status, value: {badge: row.state}}
+              - {label: Message, value: {text: row.message, maxLines: 0}}

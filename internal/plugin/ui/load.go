@@ -140,6 +140,7 @@ type Template struct {
 	// Words. FragmentRaw holds each included fragment the same way.
 	Raw         map[string]any
 	FragmentRaw map[string]map[string]any
+	overview    bool // it has an overview block
 
 	planOnce sync.Once
 	plan     *plan
@@ -787,6 +788,13 @@ func (p *pluginLoad) plugin() {
 		}
 		if f.slot == "page" {
 			p.pages[f.id] = true
+		}
+		if f.slot == "detailBanner" && p.in.App == nil {
+			n := f.root.get("slot")
+			p.add(Problem{File: rel, Line: n.line, Column: n.col, Path: "/slot", Message: "detailBanner is a slot of klados' own", Fix: "use a detailTab, or an overviewField", Severity: SeverityError, Pass: 4})
+			f.errors++
+			f.skip = true
+			continue
 		}
 		k := slotID{f.slot, f.id}
 		if first, dup := seen[k]; dup {

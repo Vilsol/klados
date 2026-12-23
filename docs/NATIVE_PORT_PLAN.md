@@ -1582,13 +1582,13 @@ lines of YAML with its cases.
 | N4.16 | The way of shipping; A12 StorageClass parameters, A18 ResourceQuota, A19 LimitRange, A20 HPA, A21 PDB, A23 Conditions | done |
 | N4.17 | A07 Node conditions, A09 RBAC rules, A10 Role binding, A14 CRD summary, A22 Webhook configurations | done |
 | N4.18 | A02 Deployment details, A04 Ingress rules, A16 NetworkPolicy rules, A17 EndpointSlice addresses | done; A02 was in no descriptor and is a new tab, Details |
-| N4.19 | A03 Service endpoints, A13 CSI driver capabilities, A25 Validation warning banner | A03 and A13 done, live where the Svelte panels asked once; A25 open: it needs a slot above the tab bar (below) |
+| N4.19 | A03 Service endpoints, A13 CSI driver capabilities, A25 Validation warning banner | done, live where the Svelte panels asked once; A25 with the slot above the tab bar (below) |
 | N4.20 | A05 ConfigMap data, A06 Secret data, A15 CRD schema browser | done; A15 shows the fields as a tree, where the Svelte panel had the JSON of the schema |
-| N4.21 | A11 ServiceAccount, A24 Pod diagnosis banner | A11 done; A24 open: a slot above the tab bar, `events` as data |
+| N4.21 | A11 ServiceAccount, A24 Pod diagnosis banner | done; A24 with the slot above the tab bar (below) |
 | N4.22 | A08 Node drain, A27 Plugin settings | A08 done, as an operation of klados' own (PLUGIN_UI.md 6.3.1); A27 open: the `settings` slot (T27) |
-| N4.23 | A01 Overview tab | open, last: overview fields of descriptors and plugins in one block, `labels` with `patch`, container cards with `openPanel`; `RunAction` for `@klados` |
+| N4.23 | A01 Overview tab | done (below) |
 
-A26, the cluster overview page, is N6.6. N4.17, N4.18 and N4.19 can run at the
+A26, the cluster overview page, is N6.6 (7.9.3). N4.17, N4.18 and N4.19 can run at the
 same time: each adds files of its own to `internal/plugin/ui/builtin` and to the
 suite, and they meet only in `ResourceDetail.svelte` (lines taken away), in the
 list of bare kinds of the fake cluster (lines added) and in
@@ -1598,32 +1598,44 @@ N4.23 named is done: more of a list on demand, long texts outside the model,
 `openPanel` for klados' own templates (`docs/PLUGIN_UI.md` 3.4.1, 4.2.1, 4.4.7,
 4.10.5).
 
-**A slot above the tab bar** (A24, A25) is not in the slot table of
-`docs/PLUGIN_UI.md` 4.11, so it is a decision before it is a task: may plugins have
-it, or only klados? What it takes, whichever it is:
+**The Overview tab, as built (N4.23).** `overview.yaml` for every kind, and
+`fragments/container.yaml` for each container, sidecar, ephemeral and init container.
 
-- **The slot**, `detailBanner`: about an object, `gvr` or `*`, with the blocks of a
-  `listBanner` (text, callout, actions) and, for A24, `events`. A line in `slot` and
-  `SlotRules` of `schemas/ui.v1.json`, `objectSlots`, `gvrSlots` and
-  `slotBlockKinds` of `internal/plugin/ui`, and `slotTargets` of the panel gate. For
-  plugins also a limit, a mark that says whose it is, and a way to put it away, as a
-  `listBanner` has: it stands over every tab of klados' own.
-- **Which kinds have one.** A descriptor names tabs only (`detailPanels`). klados'
-  own banners need a list like it, and the loader an order among them.
-- **The web app**: `PluginBanners.svelte` does the same for lists; a `BannerPanel` for
-  an object above the tabs in `ResourceDetail.svelte`, open with the page, as high
-  as what is in it and not there at all while its blocks are absent, so that the
-  tabs do not jump. `navigate: {to: tab}` is what leads to Overview and Events.
-- **A25** is then a template of ten lines: a `callout` over the conditions that
-  `findWarnings` picks. Its table of positive and negative types is a second one
-  beside that of the Conditions tab (`internal/celenv/conditions.go`): one of them
-  has to go first, or banner and tab disagree on a type.
-- **A24**: its events are `events: {types: [Warning], compact: true}`, under a `when`,
-  so that only an unhealthy pod holds a view of them. What is wrong with the pod
-  (`podDiagnosis` in `containers.ts`) belongs in the pod enricher: too much for a
-  `let`, and the list then says the same as the banner.
-- **The native client**: a band above the tabs of `internal/native/app/detail.go`
-  drawn by the template renderer, and the same rule for when it is there.
+- Its top is the host block `overview` (PLUGIN_UI.md 4.7.9). What the engine computes for
+  the descriptor's fields comes with the object, so the first model is whole.
+- Labels and annotations are tables with "Edit", "Remove" and "Add", one key at a time: a
+  merge patch of that key alone. The Svelte panel read the object anew and replaced it
+  whole, which a change between the two made a conflict, and which takes the right to
+  update instead of to patch.
+- A container says what it uses of its limits (`metric: {usage, by: container}`), after
+  what it asks for, which is there at once. Variables and mounts are tabs of the card:
+  of 50 containers with 30 variables each only what is looked at is in the model.
+- In the web app the fields of the row stand in the tab for the frame or two before the
+  first model, so no frame shows the page empty (a browser check).
+- **Measured** (`BenchmarkOverview`, load average 4 on 12 threads): an evaluation takes
+  0.4 ms for a pod with one container, 0.9 for three, and 3.1 for 50 containers with 30 variables
+  each, 300 labels and 300 annotations, whose model has 79 KB. Of such a pod 10 containers, 25
+  labels and 25 annotations stand there at first; the others are a click away. From the click on a
+  row to its content the web app takes 33 ms for an ordinary pod (18 before) and 90 ms for that
+  one (50 before, all of it at once); the row's fields stand there after 18.
+- Left out: "Controlled By", which the chain of owners says one line above, and the number of
+  tolerations among the fields, which their heading has.
+
+**The slot above the tab bar, as built (A24, A25)**: `detailBanner`, for klados' own
+templates only; PLUGIN_UI.md 4.11 says why, and what would have to hold for plugins.
+
+- **Which kind has which**: its own banner, or else that for every kind. No list in the
+  descriptors: `builtin.Banner` finds it.
+- **`pod-diagnosis.yaml`** names the cause, what the cluster says of it and what to do.
+  Besides what the Svelte banner knew, it has pods that no node takes, containers that run
+  for a minute without being ready, and pods whose containers are not made for three
+  minutes; it says "OOMKilled" where the container waits in "CrashLoopBackOff" for it, and
+  nothing of a pod that is being deleted. It is CEL, not the enricher: 0.03 ms.
+- **`warnings.yaml`** goes by the types that klados knows (`health()`), as the health dot of
+  the lists; the second table of them in the web app is gone. A type nobody knows may well be
+  False without harm (`Paused`), so the Conditions tab colours it, and the banner is silent.
+- **In the native client** it is above the tabs of the page, at most 40% of the window
+  high, and scrolls.
 
 The native renderer draws these three whole (7.7.1). **`openPanel: portForward`** needs
 nothing: the client has no port-forwards and says so in
@@ -1658,11 +1670,10 @@ host blocks.
   `internal/plugin/ui/builtin` is a tab. **A tab that the window draws** is a line
   in `labels` (`detail/tabs.go`) and one in `openTab` (`app/detail.go`).
 - Left out, as they are not there yet: aggregate logs, drain,
-  and the open panels of N4.17 to N4.21. So are the banners above the tabs (N4.19,
-  N4.21).
-- Overview, Events and Related are models that klados makes itself, so all of
-  them are one kind of tab, with the renderer's focus, tooltips and copy buttons.
-  `OverviewModel` goes when N4.23 makes a template of it.
+  and the panels that are no template yet.
+- Events and Related are models that klados makes itself, and so is the first tab of
+  an event, so all of them are one kind of tab with the templates, with the renderer's
+  focus, tooltips and copy buttons.
 
 **A tab** is opened when it is first shown, which for a template means through the
 gate (`Backend.OpenPanel`), told `Hidden` when another is chosen, and closed with
@@ -1705,11 +1716,6 @@ the object the whole page; a link opens the browser. Port-forwards
 and the overview of a cluster are not there yet, and a toast says so.
 
 **Plugins** and their slots are in 7.10.1.
-
-**Otherwise than on the web.** Namespace, node, service account, service and
-volume of an overview are links, and badges have the colour of their word. A
-label is no link to a search, and labels are not edited here yet. Containers are a
-table, without env, mounts and port-forwards (N4.23).
 
 **Measured** (`-bench Open`, 1920 x 1080 over 10,000 pods of which 100 change
 each second, load average 30 on 12 threads), from the click on a row to the frame with the content,
@@ -2054,7 +2060,7 @@ display can show of N5.8.
 | N6.3 | Chart widget: lines, thresholds, shared zoom and cursor (C01). **Done** (7.9.2) | `internal/native/widgets/chart/`, `internal/ui/chart` | 1 |
 | N6.4 | Chart widget: time range, units, hover values. **Done** (7.9.2) | same | N6.3 |
 | N6.5 | Metrics tab, and the `chart` block in the template renderer. **Done** (7.9.2) | `internal/ui/usage`, `internal/native/widgets/usage`, tmpl | N6.4, N4.1 |
-| N6.6 | Cluster overview as a built-in template with charts | template, app | N6.5 |
+| N6.6 | **Done** (7.9.3). Cluster overview as a built-in template with charts | template, app | N6.5 |
 | N6.7 | Native check 55; events and related tabs finished | checks | N6.1 |
 
 #### 7.9.1 The page of the events, as built (N6.1, N6.2)
@@ -2164,7 +2170,7 @@ cursor and the choice of another range, which the window tells the host like a c
 series that has no points says why below the chart. The conformance suite has them: `render/chart`
 (kinds, gaps, states) and `node-usage` of the node-annotator (from the template on).
 
-**Missing**: the overview page (N6.6); sparklines in lists; a
+**Missing**: sparklines in lists; a
 chart cannot be saved as a picture. Not tried: a real Prometheus, a real screen reader,
 a GPU.
 
@@ -2175,6 +2181,32 @@ the pointer 0.78 (1.1), one with new samples in a chart 1.6 (2.1). At rest none 
 
 **Pictures**: `NATIVE_SCREENSHOTS=<dir>` with `TestScreensOfMetrics` (in `app`),
 `TestScreens` (in `widgets/chart`) and `TestGalleryOfCharts` (in `widgets/tmpl`).
+
+#### 7.9.3 The overview of a cluster, as built (N6.6)
+
+`cluster.yaml`, the first page of a cluster in the web app and the first row of the
+sidebar in the native client (a Place, `shell.Overview`, also in the palette; the client still
+opens a cluster on the list it was left on). From top to bottom: what needs attention, workloads, pods by
+state and warnings of the last hour, nodes, capacity, use over time, control plane.
+
+- **Every number leads to its list** with the filter set, a search by column that the user can
+  see and change. Deployments, StatefulSets and DaemonSets have a hidden column Status for
+  that, nodes one for Scheduling.
+- **It reads what the lists read**: counts, facets and sums of views (PLUGIN_UI.md 4.6.1),
+  nothing of its own but the metrics. What pods request is as the scheduler counts it (init
+  containers, sidecars, overhead), in `status.requests` of the enriched pod.
+- **Namespaces**: workloads are those of the selected namespaces, capacity is that of all.
+- **States**: without the right to list nodes it says so in their place and the rest stands; a
+  kind that is not served is a dash; without Prometheus there is no use, and a line says why;
+  unreachable is the page of the connection in the native client, a note above the last
+  known numbers in the web app.
+- **The warnings** are counted by ten minutes and reason, up to 50 of those pairs, so "the last
+  hour" is 60 to 70 minutes.
+- **Cards of plugins** are below it in the web app; in the native client with their slots.
+- **Measured** in the web app over 100,000 pods and 300 nodes on a fake cluster in the same
+  process, load average 5 on 12 threads: all numbers after 5.6 s, 35 s of CPU, 1.59 GB. The
+  list of pods alone took 5.4 s, 30 s, 1.53 GB. While 100 pods change each second 4% of a
+  processor against 3%. The list after the overview is there in 0.14 s, and the overview again in 0.04 s.
 
 ### 7.10 Stage 7: app screens and chrome to parity
 
@@ -2192,7 +2224,7 @@ the pointer 0.78 (1.1), one with new samples in a chart 1.6 (2.1). At rest none 
 | N7.10 | **Done**; a drain is among the operations over the window (7.10.1). Header: cluster switcher, namespaces, connection, active drains | 1 |
 | N7.11 | **Done**, plugin entries too (7.10.1). Sidebar complete: CRD tree, plugin entries, resize, collapse | 1 |
 | N7.12 | **Done.** Session restore of tabs; toasts; theme switching while running | 1 |
-| N7.13 | Plugin slots as templates. **Done** (7.10.1), but for the overview card, which has no page yet | plugin UI T31 |
+| N7.13 | Plugin slots as templates. **Done** (7.10.1) | plugin UI T31 |
 | N7.14 | Native checks 47, 49, 51, 56, 60 (the identity checks not covered earlier) | N7.1, N7.9 |
 | N7.15 | Native checks 48, 54, 61 to 63 (palette, Helm) | N7.1 |
 
@@ -2289,7 +2321,9 @@ comment of `internal/ui/boot`, with how to make the flag the default.
   among its fields; the actions of a sub-menu are lines of the menu; a command says what
   it changes in its row and not in a tooltip; a disabled plugin is one for every klados
   on the computer.
-- **Not there:** the overview card, `settings` (N7.7), `createForm`, JavaScript.
+- **Cards of plugins** stand below klados' own overview of the cluster, side by side as far as
+  there is room.
+- **Not there:** `settings` (N7.7), `createForm`, JavaScript.
 
 **Tests.** `slots_test.go` (a plugin with a template in each slot, as its user has it),
 `annotator_test.go` (the example, with its program and an operation), `plugins_test.go` (the

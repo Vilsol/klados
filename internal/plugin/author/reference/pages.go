@@ -27,6 +27,9 @@ func (g *generator) templates(b *strings.Builder) error {
 	}
 	for _, slot := range g.schema.get("properties").get("slot").get("enum").words() {
 		takes, not := g.slotRules(slot)
+		if where[slot] == ownSlot {
+			continue
+		}
 		if where[slot] == "" {
 			return fmt.Errorf("the table of 4.11 does not have the slot %s", slot)
 		}
@@ -81,7 +84,10 @@ func (g *generator) slotRules(slot string) (takes string, not []string) {
 	return "nothing", nil
 }
 
-// slotPlaces reads the column "Where" of the table in 4.11.
+// ownSlot marks a slot that the loader refuses to plugins.
+const ownSlot = "**(klados' own only)**"
+
+// slotPlaces reads the column "Where" of the table in 4.11, or gives ownSlot.
 func slotPlaces(root string) (map[string]string, error) {
 	rows, err := specTable(root, "### 4.11 Slots")
 	if err != nil {
@@ -89,7 +95,9 @@ func slotPlaces(root string) (map[string]string, error) {
 	}
 	out := map[string]string{}
 	for _, r := range rows {
-		if len(r) > 1 {
+		if name, own := strings.CutSuffix(strings.TrimSpace(r[0]), ownSlot); own {
+			out[strings.Trim(name, "` ")] = ownSlot
+		} else if len(r) > 1 {
 			out[strings.Trim(strings.TrimSuffix(strings.TrimSpace(r[0]), "**(new)**"), "` ")] = r[1]
 		}
 	}

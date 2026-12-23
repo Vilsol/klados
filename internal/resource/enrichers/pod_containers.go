@@ -13,7 +13,8 @@ import (
 // Containers column: {terminating, containers: [{name, group, state,
 // restarts, message}]}. message is the square's tooltip without its name line
 // and restart suffix (the renderer adds both), computed once per pod change
-// on the server instead of per render.
+// on the server instead of per render. status.requests and status.limits are what
+// all containers have of cpu (cores) and memory (bytes).
 func (e *PodEnricher) EnrichProjection(_ string, obj *unstructured.Unstructured) error {
 	status, ok := obj.Object["status"].(map[string]any)
 	if !ok {
@@ -24,6 +25,11 @@ func (e *PodEnricher) EnrichProjection(_ string, obj *unstructured.Unstructured)
 		obj.Object["status"] = status
 	}
 	status["containerSquares"] = ContainerSquares(obj.Object).Native()
+	for _, field := range []string{"requests", "limits"} {
+		if r := podResources(obj.Object, field); r != nil {
+			status[field] = r
+		}
+	}
 	return nil
 }
 

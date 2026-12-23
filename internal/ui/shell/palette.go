@@ -175,6 +175,7 @@ func (s *Shell) kindCommands(snap *state.Snapshot) []Command {
 			out = append(out, Command{Title: k.Label, Detail: groupOf(k.GVR), Kind: "Kind", Group: group, Do: func() { s.OpenKind(k.GVR) }})
 		}
 	}
+	out = append(out, Command{Title: "Overview", Kind: "Kind", Do: func() { s.OpenPlugin(ClusterOverview) }})
 	for _, g := range snap.Groups {
 		for _, k := range g.Kinds {
 			add(k, "")
@@ -220,7 +221,9 @@ func (s *Shell) placeCommands(snap *state.Snapshot) (out []Command) {
 		}
 		seen[p] = true
 		c := Command{Title: s.Label(p.GVR), Detail: kc.DisplayName, Kind: "Place", Do: func() { s.Go(p) }}
-		if of := p.Plugin; of != (PluginPage{}) {
+		if p.Plugin == ClusterOverview {
+			c.Title = "Overview"
+		} else if of := p.Plugin; of != (PluginPage{}) {
 			c.Title, c.Detail = "Page "+of.ID, "Plugin "+of.Plugin+"  ·  "+kc.DisplayName
 		} else if o := p.Object; o != (ObjectID{}) {
 			c.Title, c.Detail = o.Name, strings.Join(slices.DeleteFunc([]string{s.KindOf(o.GVR), o.Namespace, kc.DisplayName}, func(s string) bool { return s == "" }), "  ·  ")

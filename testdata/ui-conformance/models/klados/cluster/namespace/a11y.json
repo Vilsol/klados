@@ -1,0 +1,141 @@
+[
+  {"role":"region","name":"Needs attention","children":[
+    {"role":"heading","name":"Needs attention","level":3},
+    {"role":"group","children":[
+      {"role":"group","name":"Warnings in the last hour 0","children":[
+        "0",
+        {"role":"link","name":"Warnings in the last hour"}
+      ]}
+    ]}
+  ]},
+  {"role":"region","name":"Workloads","children":[
+    {"role":"heading","name":"Workloads","level":3},
+    {"role":"group","children":[
+      {"role":"group","name":"Pods 3 3 running","children":[
+        "3 3 running",
+        {"role":"link","name":"Pods"}
+      ]},
+      {"role":"group","name":"Deployments 2 2 ready","children":[
+        "2 2 ready",
+        {"role":"link","name":"Deployments"}
+      ]},
+      {"role":"group","name":"StatefulSets 7 7 ready","children":[
+        "7 7 ready",
+        {"role":"link","name":"StatefulSets"}
+      ]},
+      {"role":"group","name":"DaemonSets 4 4 ready","children":[
+        "4 4 ready",
+        {"role":"link","name":"DaemonSets"}
+      ]},
+      {"role":"group","name":"Jobs 0 0 running","children":[
+        "0 0 running",
+        {"role":"link","name":"Jobs"}
+      ]},
+      {"role":"group","name":"Volume claims 0 0 bound","children":[
+        "0 0 bound",
+        {"role":"link","name":"Volume claims"}
+      ]}
+    ]}
+  ]},
+  {"role":"region","name":"Pods by state","children":[
+    {"role":"heading","name":"Pods by state","level":3},
+    {"role":"grid","name":"Table","children":[
+      {"role":"row","children":[
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"State"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Pods"}
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "Running"
+        ]},
+        {"role":"gridcell","children":[
+          "3"
+        ]}
+      ]}
+    ]}
+  ]},
+  {"role":"region","name":"Warnings of the last hour","children":[
+    {"role":"heading","name":"Warnings of the last hour","level":3},
+    "No warnings"
+  ]},
+  {"role":"region","name":"Nodes","children":[
+    {"role":"heading","name":"Nodes","level":3},
+    {"role":"group","children":[
+      {"role":"group","name":"Nodes 1","children":[
+        "1",
+        {"role":"link","name":"Nodes"}
+      ]},
+      {"role":"group","name":"Ready 1","children":[
+        "1",
+        {"role":"link","name":"Ready","description":"Nodes that are ready"}
+      ]}
+    ]}
+  ]},
+  {"role":"region","name":"Capacity","description":"What all pods of the cluster ask for, of what the nodes have for them","children":[
+    {"role":"heading","name":"Capacity","level":3},
+    "What all pods of the cluster ask for, of what the nodes have for them",
+    {"role":"field","name":"CPU requests","children":[
+      {"role":"meter","name":"CPU requests","value":24.5}
+    ]},
+    {"role":"field","name":"CPU limits","children":[
+      {"role":"meter","name":"CPU limits","value":70.25}
+    ]},
+    {"role":"field","name":"Pods","children":[
+      {"role":"meter","name":"Pods","value":1234}
+    ]},
+    {"role":"field","name":"Memory requests","children":[
+      {"role":"meter","name":"Memory requests","value":107374182400}
+    ]},
+    {"role":"field","name":"Memory limits","children":[
+      {"role":"meter","name":"Memory limits","value":214748364800}
+    ]}
+  ]},
+  {"role":"region","name":"Use over time","children":[
+    {"role":"heading","name":"Use over time","level":3},
+    {"role":"group","name":"Namespace","children":[
+      "Namespace",
+      {"role":"combobox","name":"Namespace","description":"Its busiest pods; without one, the busiest namespaces.","expanded":false,"children":[
+        "shop"
+      ]},
+      {"role":"button","name":"Clear Namespace","description":"Clear (Delete)"},
+      "Its busiest pods; without one, the busiest namespaces."
+    ]},
+    {"role":"button","name":"Show the last 15m","pressed":false},
+    {"role":"button","name":"Show the last 1h","pressed":true},
+    {"role":"button","name":"Show the last 6h","pressed":false},
+    {"role":"button","name":"Show the last 24h","pressed":false},
+    {"role":"button","name":"Show the last 7d","pressed":false},
+    {"role":"img","name":"Loading","busy":true},
+    {"role":"img","name":"Loading","busy":true}
+  ]},
+  {"role":"region","name":"Control plane","children":[
+    {"role":"heading","name":"Control plane","level":3},
+    {"role":"field","name":"Kubernetes","children":[
+      "v1.31.2",
+      {"role":"button","name":"Copy v1.31.2"}
+    ]},
+    {"role":"field","name":"Kubelets","children":[
+      {"role":"list","children":[
+        {"role":"listitem","children":[
+          {"role":"button","name":"v1.31.2 (1)","description":"Nodes of this version"}
+        ]}
+      ]}
+    ]},
+    {"role":"field","name":"/livez","children":[
+      "unknown",
+      {"role":"button","name":"Copy unknown"}
+    ]},
+    {"role":"field","name":"/readyz","children":[
+      "unknown",
+      {"role":"button","name":"Copy unknown"}
+    ]},
+    {"role":"field","name":"/healthz","children":[
+      "unknown",
+      {"role":"button","name":"Copy unknown"}
+    ]}
+  ]}
+]

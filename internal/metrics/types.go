@@ -24,8 +24,9 @@ type TimeSeries struct {
 	Points []TimeSeriesPoint `json:"points"`
 }
 
-// Total is what an object uses of cpu or memory in all: one series, or none.
-func Total(results []MetricResult, resource string) []TimeSeries {
+// Usage is what an object uses of cpu or memory: one series of it all, or with
+// by container one for each. None when nothing is known.
+func Usage(results []MetricResult, resource, by string) []TimeSeries {
 	unit, word := "bytes", "mem"
 	if resource == "cpu" {
 		unit, word = "cores", "cpu"
@@ -35,6 +36,9 @@ func Total(results []MetricResult, resource string) []TimeSeries {
 	})
 	if i < 0 {
 		return nil
+	}
+	if by != "" {
+		return results[i].Series
 	}
 	sums := map[int64]float64{}
 	for _, s := range results[i].Series {

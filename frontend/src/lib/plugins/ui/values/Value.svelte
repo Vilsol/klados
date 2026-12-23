@@ -75,7 +75,7 @@
   {:else if value.t === "link"}
     <LinkValue {value} {onexternal} />
   {:else if value.t === "chips"}
-    <ChipsValue {value} {onopen} {onmore} />
+    <ChipsValue {value} {onopen} {onmore} {onaction} />
   {:else if value.t === "labels"}
     <LabelsValue {value} {oncopy} {onfilter} {onmore} />
   {:else if value.t === "icon"}

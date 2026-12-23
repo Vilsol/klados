@@ -1,0 +1,8 @@
+[
+  {"role":"status","name":"A condition of the object says that something is wrong","children":[
+    {"role":"img","name":"Warning"},
+    "A condition of the object says that something is wrong",
+    "DiskPressure: kubelet has disk pressure",
+    {"role":"button","name":"View events"}
+  ]}
+]

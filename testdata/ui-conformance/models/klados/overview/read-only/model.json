@@ -1,0 +1,283 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "overview",
+  "label": "Overview",
+  "readOnly": {
+    "cluster": "test",
+    "reason": "Read-only mode is on for test"
+  },
+  "blocks": [
+    {
+      "t": "section",
+      "k": "0",
+      "title": "Details",
+      "blocks": [
+        {
+          "t": "overview",
+          "k": "0.0",
+          "for": {
+            "group": "apps",
+            "kind": "Deployment",
+            "namespace": "shop",
+            "name": "web"
+          },
+          "items": []
+        }
+      ]
+    },
+    {
+      "t": "repeat",
+      "k": "1",
+      "total": 0,
+      "items": []
+    },
+    {
+      "t": "section",
+      "k": "3",
+      "title": "Labels (1)",
+      "blocks": [
+        {
+          "t": "table",
+          "k": "3.0",
+          "source": "rows",
+          "total": 1,
+          "columns": [
+            {
+              "id": "key",
+              "label": "Key",
+              "align": "start",
+              "width": "auto"
+            },
+            {
+              "id": "value",
+              "label": "Value",
+              "align": "start",
+              "width": "auto"
+            }
+          ],
+          "rows": [
+            {
+              "k": "app",
+              "cells": [
+                {
+                  "t": "text",
+                  "text": "app",
+                  "mono": true,
+                  "maxLines": 0,
+                  "copy": "app",
+                  "sort": "app"
+                },
+                {
+                  "t": "text",
+                  "text": "web",
+                  "mono": true,
+                  "maxLines": 0,
+                  "copy": "web",
+                  "sort": "web"
+                }
+              ],
+              "actions": [
+                {
+                  "t": "action",
+                  "k": "3.0[app]:edit",
+                  "id": "edit",
+                  "label": "Edit",
+                  "kind": "dialog",
+                  "intent": "default",
+                  "icon": "pencil",
+                  "mutates": false,
+                  "disabled": true,
+                  "disabledReason": "Read-only mode is on for test",
+                  "dialog": "label",
+                  "params": {
+                    "key": "app",
+                    "value": "web"
+                  }
+                },
+                {
+                  "t": "action",
+                  "k": "3.0[app]:remove",
+                  "id": "remove",
+                  "label": "Remove",
+                  "kind": "patch",
+                  "intent": "default",
+                  "icon": "trash-2",
+                  "mutates": true,
+                  "disabled": true,
+                  "disabledReason": "Read-only mode is on for test",
+                  "readOnly": true,
+                  "confirm": {
+                    "title": "Remove the label app?"
+                  },
+                  "undo": true,
+                  "target": {
+                    "group": "apps",
+                    "kind": "Deployment",
+                    "namespace": "shop",
+                    "name": "web"
+                  }
+                }
+              ]
+            }
+          ],
+          "search": false,
+          "select": "none",
+          "empty": "Nothing to show"
+        }
+      ],
+      "actions": [
+        {
+          "t": "action",
+          "k": "3:add-label",
+          "id": "add-label",
+          "label": "Add label",
+          "kind": "dialog",
+          "intent": "default",
+          "icon": "plus",
+          "mutates": false,
+          "disabled": true,
+          "disabledReason": "Read-only mode is on for test",
+          "dialog": "label",
+          "params": {
+            "key": "",
+            "value": ""
+          }
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "4",
+      "title": "Annotations (1)",
+      "blocks": [
+        {
+          "t": "table",
+          "k": "4.0",
+          "source": "rows",
+          "total": 1,
+          "columns": [
+            {
+              "id": "key",
+              "label": "Key",
+              "align": "start",
+              "width": "auto"
+            },
+            {
+              "id": "value",
+              "label": "Value",
+              "align": "start",
+              "width": "auto"
+            }
+          ],
+          "rows": [
+            {
+              "k": "note",
+              "cells": [
+                {
+                  "t": "text",
+                  "text": "note",
+                  "mono": true,
+                  "maxLines": 0,
+                  "copy": "note",
+                  "sort": "note"
+                },
+                {
+                  "t": "text",
+                  "text": "keep",
+                  "mono": true,
+                  "maxLines": 0,
+                  "copy": "keep",
+                  "sort": "keep"
+                }
+              ],
+              "actions": [
+                {
+                  "t": "action",
+                  "k": "4.0[note]:edit",
+                  "id": "edit",
+                  "label": "Edit",
+                  "kind": "dialog",
+                  "intent": "default",
+                  "icon": "pencil",
+                  "mutates": false,
+                  "disabled": true,
+                  "disabledReason": "Read-only mode is on for test",
+                  "dialog": "annotation",
+                  "params": {
+                    "key": "note",
+                    "value": "keep"
+                  }
+                },
+                {
+                  "t": "action",
+                  "k": "4.0[note]:remove",
+                  "id": "remove",
+                  "label": "Remove",
+                  "kind": "patch",
+                  "intent": "default",
+                  "icon": "trash-2",
+                  "mutates": true,
+                  "disabled": true,
+                  "disabledReason": "Read-only mode is on for test",
+                  "readOnly": true,
+                  "confirm": {
+                    "title": "Remove the annotation note?"
+                  },
+                  "undo": true,
+                  "target": {
+                    "group": "apps",
+                    "kind": "Deployment",
+                    "namespace": "shop",
+                    "name": "web"
+                  }
+                }
+              ]
+            }
+          ],
+          "search": false,
+          "select": "none",
+          "empty": "Nothing to show"
+        }
+      ],
+      "actions": [
+        {
+          "t": "action",
+          "k": "4:add-annotation",
+          "id": "add-annotation",
+          "label": "Add annotation",
+          "kind": "dialog",
+          "intent": "default",
+          "icon": "plus",
+          "mutates": false,
+          "disabled": true,
+          "disabledReason": "Read-only mode is on for test",
+          "dialog": "annotation",
+          "params": {
+            "key": "",
+            "value": ""
+          }
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "5",
+      "title": "Tolerations (1)",
+      "collapsible": true,
+      "blocks": [
+        {
+          "t": "list",
+          "k": "5.0",
+          "total": 1,
+          "items": [
+            {
+              "k": "0",
+              "title": "a Exists — NoSchedule"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

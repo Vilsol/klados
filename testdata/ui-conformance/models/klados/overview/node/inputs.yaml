@@ -1,0 +1,5 @@
+object: klados/node.json
+overview:
+  - {label: Status, expr: x, as: badge, value: Ready}
+  - {label: Pods, expr: y, as: text, value: 1110}
+  - {label: Unschedulable, expr: z, as: text, value: false}

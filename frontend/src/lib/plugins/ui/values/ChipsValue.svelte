@@ -1,11 +1,17 @@
 <script lang="ts">
-  import type {Ref, ValueChips} from "../model";
+  import type {Action, Ref, ValueChips} from "../model";
   import MoreEntries from "./MoreEntries.svelte";
   import {TONE_BADGE, TONE_FILL} from "./tones";
 
   // A list of short items. square draws the pod list's container marks, named
-  // by their tooltips. A chip with a ref opens it through the parent.
-  let {value, onopen, onmore}: {value: ValueChips; onopen?: (ref: Ref, event: MouseEvent) => void; onmore?: (k: string, next: string) => void} = $props();
+  // by their tooltips. A chip with a ref opens it through the parent, one with
+  // an action runs it.
+  let {
+    value,
+    onopen,
+    onmore,
+    onaction,
+  }: {value: ValueChips; onopen?: (ref: Ref, event: MouseEvent) => void; onmore?: (k: string, next: string) => void; onaction?: (action: Action) => void} = $props();
 </script>
 
 <ul role="list" class="inline-flex flex-wrap items-center gap-1 align-middle max-w-full" title={value.tooltip}>
@@ -28,6 +34,20 @@
             onclick={(e) => {
               e.stopPropagation();
               onopen(ref, e);
+            }}>{chip.text}</button
+          >
+        {:else if chip.onClick && onaction}
+          {@const action = chip.onClick}
+          <button
+            type="button"
+            class="min-w-0 break-words text-start px-1.5 py-0.5 text-xs rounded border focus-visible:outline-2 focus-visible:outline-accent {action.disabled ? 'cursor-not-allowed' : 'cursor-pointer hover:border-accent'} {TONE_BADGE[chip.tone ?? '']}"
+            aria-disabled={action.disabled ? "true" : undefined}
+            title={action.disabled ? action.disabledReason : (chip.tooltip ?? action.label)}
+            onclick={(e) => {
+              e.stopPropagation();
+              if (!action.disabled) {
+                onaction(action);
+              }
             }}>{chip.text}</button
           >
         {:else}

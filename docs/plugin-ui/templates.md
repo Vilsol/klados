@@ -9,7 +9,7 @@ A klados plugin UI template (docs/PLUGIN_UI.md, sections 3 and 4): one contribut
 | Field | Type | Default | |
 |---|---|---|---|
 | `schema` | [SchemaVersion](shapes.md#schemaversion) |  | Required. The vocabulary version the file needs: ui/1 or ui/1.N (section 9). The schema accepts any minor of major 1; the loader refuses a file that uses an element this host does not know, naming the version it needs. |
-| `slot` | `sidebarEntry` \| `page` \| `overviewCard` \| `detailTab` \| `overviewField` \| `listColumn` \| `listBanner` \| `contextMenu` \| `objectAction` \| `command` \| `statusBar` \| `headerWidget` \| `settings` \| `createForm` |  | Required. Where the contribution goes (section 4.11). The slot decides which content key the template takes: blocks, value, action or entry. |
+| `slot` | `sidebarEntry` \| `page` \| `overviewCard` \| `detailTab` \| `detailBanner` \| `overviewField` \| `listColumn` \| `listBanner` \| `contextMenu` \| `objectAction` \| `command` \| `statusBar` \| `headerWidget` \| `settings` \| `createForm` |  | Required. Where the contribution goes (section 4.11). The slot decides which content key the template takes: blocks, value, action or entry. |
 | `id` | [TemplateId](shapes.md#templateid) |  | Required. Unique per plugin and slot. |
 | `label` | text |  | Tab title, column header, menu label or page title. Default: per slot. |
 | `icon` | icon name |  | Shown where the slot shows icons. |
@@ -203,6 +203,21 @@ blocks:
                 value:
                   time: "metadata.?annotations['klados.io/checked-at'].orValue('')"
                   empty: never
+  - section:
+      title: Usage
+      blocks:
+        - chart:
+            kind: area
+            series:
+              - {label: CPU, usage: cpu}
+              # Needs permissions.metrics. The name cannot change the query, whatever is in it.
+              - {label: Requested, query: 'sum(kube_pod_container_resource_requests{resource="cpu",node="${metadata.name}"})', unit: cpu}
+            markers:
+              - {value: "quantity(status.allocatable.cpu)", label: allocatable, tone: warn}
+        - chart:
+            height: s
+            series:
+              - {label: Memory, usage: memory}
   - tabs:
       - id: taints
         label: Taints
@@ -216,6 +231,20 @@ blocks:
                 - label: Effect
                   value: {badge: row.effect, tone: "row.effect == 'NoExecute' ? 'error' : 'warn'"}
               empty: This node has no taints
+      - id: images
+        label: Images
+        badge: {number: "size(status.?images.orValue([]))"}
+        blocks:
+          - table:
+              title: "Images (${total})"
+              rows: "status.?images.orValue([])"
+              paged: true
+              rowKey: "row.names[0]"
+              columns:
+                - {label: Name, value: {text: "row.names[?size(row.names) - 1].orValue('')", mono: true}}
+                - {label: Size, value: {quantity: row.sizeBytes, unit: bytes}}
+              defaultSort: {column: size, desc: true}
+              empty: The node tells of no images
       - id: nodes
         label: All Nodes
         blocks:
@@ -394,6 +423,57 @@ onClick:
 
 The plugin's settings page. Needs `blocks`.
 
+```yaml
+# The plugin's settings page. Values, defaults and rules are those of
+# extensions.settings.schema in the manifest; an input is a setting by its id.
+schema: ui/1.0
+slot: settings
+id: settings
+label: Settings
+blocks:
+  - form:
+      id: settings
+      inputs:
+        - {id: refreshInterval, label: Refresh interval, type: number, help: "Seconds between two looks at a node"}
+        - {id: showTaintCount, label: Show the taint count, type: toggle}
+        - id: healthThreshold
+          label: A node is healthy when it is
+          type: select
+          style: radio
+          options:
+            - {value: any, label: There}
+            - {value: ready, label: Ready}
+            - {value: ready-no-pressure, label: "Ready, and under no pressure"}
+        - {id: highlightColor, label: Highlight color, type: text, placeholder: "#22c55e"}
+      submit: {label: Save, saveSettings: true}
+```
+
 ### createForm
 
 The app's Create dialog for the kind, next to YAML ("Form / YAML"). Needs `gvr`. Also takes `steps`.
+
+```yaml
+# A form in klados' create dialog, for ConfigMaps. The plugin proposes the object;
+# the user sees its YAML, and klados creates it.
+schema: ui/1.0
+slot: createForm
+id: maintenance-note
+label: Maintenance note
+gvr: core.v1.configmaps
+blocks:
+  - text: A note for whoever looks at the nodes while you work on them.
+  - form:
+      id: note
+      inputs:
+        - {id: name, label: Name, type: text, format: dns1123Subdomain, required: true, default: "'maintenance'"}
+        - {id: namespace, label: Namespace, type: namespacePicker, required: true, placeholder: Where}
+        - {id: note, label: Note, type: textarea, required: true, maxLength: 500}
+        - {id: urgent, label: Urgent, type: toggle}
+      submit:
+        label: Create note
+        apply:
+          object: >-
+            {'apiVersion': 'v1', 'kind': 'ConfigMap',
+             'metadata': {'name': input.name, 'namespace': input.namespace, 'labels': {'node-annotator.klados.io/note': 'true'}},
+             'data': {'note': input.note, 'urgent': string(input.urgent)}}
+```

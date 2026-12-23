@@ -1,0 +1,4 @@
+object: klados/widget.json
+patch: {apiVersion: helm/v1, kind: HelmRelease, metadata: {labels: {owner: helm}}}
+overview:
+  - {label: Chart, as: text, value: web-4.2.0}

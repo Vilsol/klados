@@ -25,7 +25,7 @@ var kit = pluginFiles{
 		"extensions": {"ui": ["ui/"], "sidebar": [{"category": "Workloads", "label": "All the pods", "gvr": "core.v1.pods"}]}}`,
 	"ui/a-tab.yaml":   "schema: ui/1.0\nslot: detailTab\nid: first\nlabel: Kit view\ngvr: core.v1.pods\nblocks:\n  - text: \"the kit sees ${metadata.name}\"\n",
 	"ui/b-tab.yaml":   "schema: ui/1.0\nslot: detailTab\nid: marked\nlabel: Kit marks\ngvr: core.v1.pods\norder: 900\nwhen: \"metadata.?labels[?'mark'].hasValue()\"\nblocks:\n  - text: marked\n",
-	"ui/field.yaml":   "schema: ui/1.0\nslot: overviewField\nid: tier\nlabel: Kit tier\ngvr: core.v1.pods\nvalue: {badge: \"metadata.?labels[?'mark'].orValue('unmarked')\", tone: \"'info'\"}\n",
+	"ui/field.yaml":   "schema: ui/1.0\nslot: overviewField\nid: tier\nlabel: Kit tier\ngvr: core.v1.pods\nvalue: {badge: \"'tier ' + metadata.?labels[?'mark'].orValue('none')\", tone: \"'info'\"}\n",
 	"ui/column.yaml":  "schema: ui/1.0\nslot: listColumn\nid: mark\nlabel: Kit mark\ngvr: core.v1.pods\nwidth: s\nvalue: {badge: \"metadata.?labels[?'mark'].orValue(null)\", empty: none, onClick: {label: About it, navigate: {to: tab, tab: first}}}\n",
 	"ui/menu.yaml":    "schema: ui/1.0\nslot: contextMenu\nid: mark\ngvr: core.v1.pods\naction:\n  label: Mark it\n  patch: {body: \"{'metadata': {'labels': {'mark': 'menu'}}}\"}\n  onSuccess: {toast: \"Marked ${metadata.name}\"}\n",
 	"ui/act.yaml":     "schema: ui/1.0\nslot: objectAction\nid: unmark\ngvr: core.v1.pods\naction:\n  label: Restart\n  confirm: {title: \"Really?\"}\n  patch: {body: \"{'metadata': {'labels': {'mark': 'act'}}}\"}\n",
@@ -36,6 +36,7 @@ var kit = pluginFiles{
 	"assets/logo.svg": `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></svg>`,
 	"ui/header.yaml":  "schema: ui/1.0\nslot: headerWidget\nid: head\nlabel: Kit head\nviews:\n  pods: {gvr: core.v1.pods}\nvalue: {text: \"'kit: ' + string(views.pods.count)\"}\nonClick: {label: Open it, navigate: {to: page, page: all}}\n",
 	"ui/status.yaml":  "schema: ui/1.0\nslot: statusBar\nid: state\nlabel: Kit state\nvalue: {text: \"'kit v' + host.plugin.version\"}\n",
+	"ui/card.yaml":    "schema: ui/1.0\nslot: overviewCard\nid: sum\nlabel: Kit card\nviews:\n  pods: {gvr: core.v1.pods}\nblocks:\n  - text: \"the kit counts ${string(views.pods.count)} pods\"\n",
 	"ui/banner.yaml":  "schema: ui/1.0\nslot: listBanner\nid: many\nlabel: Kit notice\ngvr: core.v1.pods\nblocks:\n  - callout: {tone: warn, title: Kit has something to say}\n",
 }
 
@@ -86,6 +87,15 @@ func TestAUserWithAPlugin(t *testing.T) {
 		u.press("Alt+Left")
 		u.sees("item", pod(0))
 	})
+	u.check("below klados' own overview of the cluster", func(u *user) {
+		u.click("treeitem", "Overview")
+		u.isAt("group", "Overview of cluster prod")
+		u.reads("group", "Kit card", from)
+		u.wait("text", "the kit counts 30 pods", "in the card", func(thing) bool { return true })
+		u.press("Alt+Left")
+		u.misses("group", "Kit card")
+		u.sees("item", pod(0))
+	})
 	u.check("a command of the palette, by a keyword", func(u *user) {
 		u.press("Ctrl+K")
 		u.types("voyage")
@@ -113,7 +123,7 @@ func TestAUserWithAPlugin(t *testing.T) {
 		u.reads("tab", "Kit view", from)
 		u.sees("tab", "Kit marks")
 		u.reads("group", "Kit tier", from)
-		u.wait("text", "menu", "below the rest", func(thing) bool { return true })
+		u.wait("text", "tier menu", "below the rest", func(thing) bool { return true })
 		u.click("tab", "Kit view")
 		u.sees("text", "the kit sees "+pod(0))
 	})

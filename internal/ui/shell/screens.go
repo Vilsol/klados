@@ -307,14 +307,11 @@ func (s *Shell) followAbout(o *Object) {
 	}
 }
 
-// Overview is the model of the first tab of an object that is there. Ask again
-// when o.About changed.
-func (s *Shell) Overview(o *Object) []byte {
-	if o.ID.GVR == events.GVR {
-		s.followAbout(o)
-		return detail.EventModel(o.Ref, o.Seen.Record, o.About, s.served)
-	}
-	return detail.OverviewModel(o.Ref, o.Detail, s.served)
+// Event is the model of the first tab of an event that is there. Ask again when
+// o.About changed.
+func (s *Shell) Event(o *Object) []byte {
+	s.followAbout(o)
+	return detail.EventModel(o.Ref, o.Seen.Record, o.About, s.served)
 }
 
 // PhaseOf says how it stands with an object, and what to tell the user of

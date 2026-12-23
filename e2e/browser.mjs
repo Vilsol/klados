@@ -1128,8 +1128,6 @@ async function templateChecks(browser) {
   installAnnotator(plugin, (file) => file.startsWith("node-"));
   const server = await startServer({spec: "pods=20,nodes=3,churn=0", state});
   const page = await newPage(browser, server);
-  const scripts = [];
-  page.on("request", (r) => r.resourceType() === "script" && scripts.push(new URL(r.url()).pathname));
   await page.evaluate(() => {
     window.__sameWindow = true;
   });
@@ -1155,14 +1153,21 @@ async function templateChecks(browser) {
   let first;
 
   try {
-    await check("a page without templates loads nothing of the template renderer", async () => {
+    await check("the list of clusters loads nothing of the template renderer, which the first page of one needs", async () => {
+      const fresh = await (await browser.newContext()).newPage();
+      const loaded = [];
+      fresh.on("request", (r) => /\/assets\/panels-.*\.js$/.test(new URL(r.url()).pathname) && loaded.push(r.url()));
+      await fresh.goto(`http://${server.addr}/#/`);
+      const cluster = fresh.locator(`[data-context-id="${server.ctx}"]`);
+      await cluster.waitFor();
+      await fresh.waitForTimeout(500);
+      assert(loaded.length === 0, `loaded ${loaded}`);
+      await cluster.click();
+      await fresh.locator('[data-plugin-page="cluster"]').waitFor();
+      assert(loaded.length === 1, `loaded ${loaded}`);
+      await fresh.context().close();
       await openPods(page);
       await waitTotal(page, 20);
-      const row = page.locator('[role=grid] [data-row-index="0"] [data-col="Name"]');
-      await row.click();
-      await page.getByRole("button", {name: "Events", exact: true}).waitFor();
-      assert(scripts.length === 0, `loaded ${scripts}`);
-      await page.keyboard.press("Escape");
     });
 
     await check("a template column shows, sorts and follows its object", async () => {
@@ -1170,7 +1175,6 @@ async function templateChecks(browser) {
       await waitTotal(page, 3);
       [first] = await names();
       await until("no taints", async () => (await cell(first)) === "0 taints", 60_000);
-      assert(scripts.length > 0, "the renderer came with the page, not with the first template");
       await node(first, (o) => {
         o.spec = {...o.spec, taints: [{key: "dedicated", value: "gpu", effect: "NoSchedule"}, {key: "maintenance", effect: "NoExecute"}]};
       });
@@ -1922,7 +1926,7 @@ async function dialogChecks(browser) {
       await undo.click();
       await noted(undefined);
       await page.getByRole("button", {name: "Tools", exact: true}).click();
-      const tab = page.locator("[data-template-tab]");
+      const tab = page.locator('[data-template-tab]:visible');
       await tab.getByText("none", {exact: true}).waitFor();
       await tab.getByRole("button", {name: "Write a note…"}).click();
       await box("Note").waitFor();
@@ -2149,6 +2153,111 @@ async function panelChecks(browser) {
     await patch(QUOTA, fixture("resourcequota"));
     await patch(WIDGET, fixture("widget"));
 
+    await check("a pod's overview is in the first frame that shows its drawer, and leads to the logs of a container", async () => {
+      const pod = JSON.parse(readFileSync(join(repo, "testdata/ui-conformance/fixtures/klados/pod.json"), "utf8"));
+      const path = "/api/v1/namespaces/ns-000/pods/pod-0000005";
+      await patch(path, {metadata: {labels: pod.metadata.labels, annotations: pod.metadata.annotations}, spec: pod.spec, status: pod.status});
+      await openPods(page);
+      await page.locator('[role=grid] [data-uid] [data-col="Name"]', {hasText: "pod-0000005"}).waitFor();
+      // The object may come after what the row says of it; without its content the page never shows.
+      const seen = await page.evaluate(() => new Promise((done) => {
+        const states = new Set();
+        const cell = [...document.querySelectorAll('[role=grid] [data-uid] [data-col="Name"]')].find((c) => c.textContent.includes("pod-0000005"));
+        cell.click();
+        const started = performance.now();
+        const look = () => {
+          const drawer = document.querySelector('[role=dialog][aria-label^="Resource detail"]');
+          if (drawer) {
+            states.add(drawer.querySelector("[data-detail-preview]") ? "preview" : /OOMKilled/.test(drawer.textContent) && /pod-template-hash/.test(drawer.textContent) ? "whole" : /Loading details/.test(drawer.textContent) ? "the row" : "bare");
+          }
+          if (states.has("whole") || performance.now() - started > 10_000) {
+            done([...states]);
+          } else {
+            requestAnimationFrame(look);
+          }
+        };
+        requestAnimationFrame(look);
+      }));
+      assert(seen.at(-1) === "whole" && !seen.includes("bare"), `the drawer showed ${seen}`);
+      const drawer = page.locator('[role=dialog][aria-label^="Resource detail"]');
+      await drawer.getByRole("tab", {name: /^Environment/}).first().click();
+      await drawer.getByText("key password").waitFor();
+      await drawer.getByRole("tab", {name: "Details"}).first().click();
+      await drawer.getByText("8080/TCP http").waitFor();
+      assert((await drawer.getByRole("button", {name: "8080/TCP http"}).count()) === 0, "klados serve offers a port-forward");
+      await drawer.getByRole("button", {name: "Logs", exact: true}).nth(1).click();
+      await until("the logs of the container in their tab", async () => /app/.test(await drawer.innerText()) && (await drawer.locator('[data-template-tab="overview"]:visible').count()) === 0);
+      await page.keyboard.press("Escape");
+    });
+
+    await check("labels are edited one at a time, and nothing else of the object changes", async () => {
+      const path = "/api/v1/namespaces/ns-000/pods/pod-0000005";
+      const read = async () => (await fetch(`${server.api}${path}`)).json();
+      const before = await read();
+      await page.reload();
+      await openPods(page);
+      await page.locator('[role=grid] [data-uid] [data-col="Name"]', {hasText: "pod-0000005"}).click();
+      const drawer = page.locator('[role=dialog][aria-label^="Resource detail"]');
+      const dialog = page.locator("[data-plugin-dialog]");
+      const line = drawer.locator("tr", {hasText: "example.com/team"});
+      await drawer.getByRole("button", {name: "Add label"}).click();
+      await dialog.getByRole("textbox", {name: /^Key/}).fill("example.com/team");
+      await dialog.getByRole("textbox", {name: /^Value/}).fill("shop");
+      await dialog.getByRole("button", {name: "Save"}).click();
+      await line.waitFor();
+      const added = await read();
+      assert(isDeepStrictEqual(added.metadata.labels, {...before.metadata.labels, "example.com/team": "shop"}), JSON.stringify(added.metadata.labels));
+      assert(isDeepStrictEqual([added.spec, added.metadata.annotations], [before.spec, before.metadata.annotations]), "something else changed");
+      await line.getByRole("button", {name: "Edit"}).click();
+      await dialog.getByRole("textbox", {name: /^Value/}).fill("billing");
+      await page.waitForTimeout(600); // a second save within half a second is a double click
+      await dialog.getByRole("button", {name: "Save"}).click();
+      await until("the new value", async () => (await read()).metadata.labels["example.com/team"] === "billing");
+      await drawer.locator("tr", {hasText: "billing"}).getByRole("button", {name: "Remove"}).click();
+      await page.getByRole("alertdialog").or(page.getByRole("dialog", {name: /Remove the label/})).getByRole("button", {name: "Remove"}).click();
+      await until("the label to go", async () => isDeepStrictEqual((await read()).metadata.labels, before.metadata.labels));
+      await page.keyboard.press("Escape");
+    });
+
+    await check("what is wrong with a pod stands above its tabs, on every one, until it is over", async () => {
+      const path = "/api/v1/namespaces/ns-000/pods/pod-0000004";
+      const {status: fine} = await (await fetch(`${server.api}${path}`)).json();
+      await openPods(page);
+      await page.locator('[role=grid] [data-uid] [data-col="Name"]', {hasText: "pod-0000004"}).click();
+      const banner = page.locator("[data-object-banner]");
+      await page.locator('[data-template-tab="overview"]').waitFor();
+      assert((await banner.count()) === 0, "a banner for a pod that is fine");
+      await patch(path, {status: {containerStatuses: [{name: "app", ready: false, restartCount: 4, containerID: "c://1", state: {waiting: {reason: "CrashLoopBackOff"}}, lastState: {terminated: {exitCode: 137, reason: "OOMKilled"}}}]}});
+      await banner.getByText("OOMKilled: app").waitFor();
+      await banner.getByText(/Raise the limit/).waitFor();
+      await tab("YAML").click();
+      assert(await banner.isVisible(), "gone with the Overview");
+      await banner.getByRole("button", {name: "View containers"}).click();
+      await page.locator('[data-template-tab="overview"]:visible').waitFor();
+      await patch(path, {status: fine});
+      await until("the banner to go", async () => (await banner.count()) === 0);
+      await page.keyboard.press("Escape");
+    });
+
+    await check("the numbers of a cluster's overview are those of the lists that they lead to", async () => {
+      await patch("/api/v1/namespaces/ns-000/pods/pod-0000003", {status: {phase: "Failed", reason: "Evicted"}});
+      await patch(NODE, {spec: {unschedulable: true}});
+      await page.getByRole("button", {name: "Overview", exact: true}).first().click();
+      const view = page.locator('[data-plugin-page="cluster"]');
+      const tile = (name) => view.getByRole("button", {name}).or(view.getByRole("link", {name})).first();
+      await view.getByText("Pods with a problem").waitFor();
+      await tile(/^Pods with a problem|Pods with a problem/).click();
+      await waitTotal(page, 1);
+      await page.goBack();
+      await view.getByText("Cordoned").waitFor();
+      await tile(/Cordoned/).click();
+      await waitTotal(page, 1);
+      await patch(NODE, {spec: {unschedulable: false}});
+      await waitTotal(page, 0);
+      await page.goBack();
+      await until("no cordoned node", async () => !(await view.innerText()).includes("Cordoned"));
+    });
+
     await check("a quota's Usage tab in the drawer has its content with the click, and follows the quota", async () => {
       await openList(page, "core.v1.resourcequotas");
       await page.locator('[role=grid] [data-row-index="0"] [data-col="Name"]').click();
@@ -2240,7 +2349,7 @@ async function panelChecks(browser) {
       assert(text.includes("All pods in namespace") && text.includes("Deny all ingress"), `with the click: ${JSON.stringify(text)}`);
       await patch(POLICY, {spec: {ingress: [{from: [{podSelector: {}}], ports: [{port: 80}]}]}});
       await until("the rule", async () => (await row("Pod: any in this namespace")) === "Pod: any in this namespace|80/TCP");
-      assert(!(await page.locator("[data-template-tab]").innerText()).includes("Deny all"), "still denied");
+      assert(!(await page.locator('[data-template-tab]:visible').innerText()).includes("Deny all"), "still denied");
       await page.keyboard.press("Escape");
     });
 

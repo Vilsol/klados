@@ -1,0 +1,237 @@
+{
+ "host": {
+  "clusterName": "prod",
+  "capabilities": [
+   "prometheus"
+  ],
+  "health": {
+   "livez": "healthy",
+   "readyz": "degraded",
+   "healthz": "healthy",
+   "components": [
+    {
+     "name": "etcd-0",
+     "state": "healthy",
+     "message": "ok"
+    },
+    {
+     "name": "scheduler",
+     "state": "degraded",
+     "message": "connection refused"
+    }
+   ]
+  }
+ },
+ "views": {
+  "pods": {
+   "count": 1234,
+   "state": "live",
+   "facets": {
+    "status": {
+     "Running": 1200,
+     "Completed": 20,
+     "CrashLoopBackOff": 8,
+     "Init:Error": 2,
+     "Init:0/2": 1,
+     "Pending": 3
+    }
+   }
+  },
+  "deployments": {
+   "count": 58,
+   "state": "live",
+   "facets": {
+    "status": {
+     "Ready": 56,
+     "NotReady": 2
+    }
+   }
+  },
+  "statefulsets": {
+   "count": 7,
+   "state": "live",
+   "facets": {
+    "status": {
+     "Ready": 7
+    }
+   }
+  },
+  "daemonsets": {
+   "count": 4,
+   "state": "live",
+   "facets": {
+    "status": {
+     "Ready": 4
+    }
+   }
+  },
+  "jobs": {
+   "count": 12,
+   "state": "live",
+   "facets": {
+    "status": {
+     "Complete": 9,
+     "Failed": 1,
+     "Running": 2
+    }
+   }
+  },
+  "claims": {
+   "count": 9,
+   "state": "live",
+   "facets": {
+    "status": {
+     "Bound": 8,
+     "Pending": 1
+    }
+   }
+  },
+  "warnings": {
+   "count": 40,
+   "state": "live",
+   "facets": {
+    "recent": {
+     "2026-12-20T11:5 BackOff": 12,
+     "2026-12-20T11:4 BackOff": 6,
+     "2026-12-20T11:4 FailedMount": 3,
+     "2026-12-20T09:1 Unhealthy": 19
+    }
+   },
+   "missing": {}
+  },
+  "all": {
+   "count": 1234,
+   "state": "live",
+   "sums": {
+    "cpu": 24.5,
+    "memory": 107374182400,
+    "cpuLimit": 70.25,
+    "memoryLimit": 214748364800
+   }
+  },
+  "nodes": {
+   "count": 6,
+   "state": "live",
+   "facets": {
+    "status": {
+     "Ready": 5,
+     "NotReady": 1
+    },
+    "scheduling": {
+     "Enabled": 5,
+     "Disabled": 1
+    },
+    "version": {
+     "v1.31.2": 5,
+     "v1.30.8": 1
+    }
+   },
+   "sums": {
+    "cpu": "48",
+    "memory": "201326592Ki",
+    "pods": "660"
+   }
+  }
+ },
+ "metrics": {
+  "sum(max by (node) (rate(container_cpu_usage_seconds_total{id=\"/\",node!=\"\"}[5m]))) or sum(max by (namespace, pod, container, id) (rate(container_cpu_usage_seconds_total{container!=\"\",container!=\"POD\"}[5m])))": {
+   "series": [
+    {
+     "labels": {},
+     "values": [
+      12.75
+     ]
+    }
+   ]
+  },
+  "sum(max by (node) (container_memory_working_set_bytes{id=\"/\",node!=\"\"})) or sum(max by (namespace, pod, container) (container_memory_working_set_bytes{container!=\"\",container!=\"POD\"}))": {
+   "series": [
+    {
+     "labels": {},
+     "values": [
+      85899345920
+     ]
+    }
+   ]
+  },
+  "topk(10, max by (node) (rate(container_cpu_usage_seconds_total{id=\"/\",node!=\"\"}[5m])) / max by (node) (machine_cpu_cores{node!=\"\"}))": {
+   "series": [
+    {
+     "labels": {
+      "node": "worker-1"
+     },
+     "values": [
+      0.91
+     ]
+    },
+    {
+     "labels": {
+      "node": "worker-2"
+     },
+     "values": [
+      0.4
+     ]
+    }
+   ]
+  },
+  "max by (node) (container_memory_working_set_bytes{id=\"/\",node!=\"\"}) / max by (node) (machine_memory_bytes{node!=\"\"})": {
+   "series": [
+    {
+     "labels": {
+      "node": "worker-1"
+     },
+     "values": [
+      0.62
+     ]
+    }
+   ]
+  },
+  "topk(8, sum by (namespace) (max by (namespace, pod, container, id) (rate(container_cpu_usage_seconds_total{container!=\"\",container!=\"POD\"}[5m]))))": {
+   "series": [
+    {
+     "labels": {
+      "namespace": "shop"
+     },
+     "values": [
+      3,
+      4,
+      5
+     ]
+    },
+    {
+     "labels": {
+      "namespace": "monitoring"
+     },
+     "values": [
+      1,
+      1,
+      2
+     ]
+    }
+   ]
+  },
+  "topk(8, sum by (namespace) (max by (namespace, pod, container) (container_memory_working_set_bytes{container!=\"\",container!=\"POD\"})))": {
+   "series": [
+    {
+     "labels": {
+      "namespace": "shop"
+     },
+     "values": [
+      3000000000.0,
+      4000000000.0,
+      5000000000.0
+     ]
+    }
+   ]
+  }
+ },
+ "kinds": {
+  "core.v1.nodes": {
+   "kind": "Node"
+  },
+  "core.v1.pods": {
+   "kind": "Pod",
+   "namespaced": true
+  }
+ }
+}

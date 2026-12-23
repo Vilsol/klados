@@ -1,0 +1,8 @@
+[
+  {"role":"status","name":"2 conditions of the object say that something is wrong","children":[
+    {"role":"img","name":"Warning"},
+    "2 conditions of the object say that something is wrong",
+    "Ready: There is no paint left Stalled: no reason is given",
+    {"role":"button","name":"View events"}
+  ]}
+]

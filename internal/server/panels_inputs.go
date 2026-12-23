@@ -30,7 +30,21 @@ func newPanelManager(ctx context.Context, hub *Hub, deps Deps, caps Capabilities
 
 		Functions: deps.Plugin.Functions(),
 		Metrics:   deps.Metrics,
+
+		Descriptors: panelDescriptors{deps.Realtime},
 	})
+}
+
+type panelDescriptors struct{ rt *Realtime }
+
+func (d panelDescriptors) Descriptor(gvr string) *resource.Descriptor { return d.rt.Descriptor(gvr) }
+
+func (d panelDescriptors) OnColumnsChanged(fn func(gvr string)) (cancel func()) {
+	return d.rt.Columns.OnColumnsChanged(fn)
+}
+
+func (d panelDescriptors) Require(gvr string, ids []string) (release func(), err error) {
+	return d.rt.Columns.Require(gvr, ids)
 }
 
 // panelPlugins are the plugins, and klados' own panels as one more, ui.App,
@@ -130,7 +144,11 @@ func (c *panelClusters) noteHealth(id string, payload []byte) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.stop[id] != nil {
-		c.health[id] = map[string]any{"livez": healthWord(h.APIServer.Livez), "readyz": healthWord(h.APIServer.Readyz)}
+		components := make([]any, len(h.Components))
+		for i, m := range h.Components {
+			components[i] = map[string]any{"name": m.Name, "state": healthWord(m.Status), "message": m.Message}
+		}
+		c.health[id] = map[string]any{"livez": healthWord(h.APIServer.Livez), "readyz": healthWord(h.APIServer.Readyz), "healthz": healthWord(h.APIServer.Healthz), "components": components}
 	}
 }
 

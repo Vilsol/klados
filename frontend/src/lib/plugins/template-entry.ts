@@ -6,6 +6,7 @@ export const APP = "@klados";
 /** A slot of docs/PLUGIN_UI.md 4.11 that is drawn from templates. */
 export type TemplateSlot =
   | "detailTab"
+  | "detailBanner"
   | "overviewField"
   | "listColumn"
   | "contextMenu"
@@ -51,6 +52,17 @@ export interface TemplateEntry {
 /** klados' own template for the panel of that name in a descriptor's detailPanels (docs/BUILTIN_PANELS.md). */
 export function ownTab(panel: string, gvr: string, label: string): TemplateEntry {
   return {key: panel, plugin: APP, slot: "detailTab", id: panel, gvr, label, order: 0, depends: false, ahead: true};
+}
+
+/** What klados itself says above the tabs of an object of a kind: its own banner, else that of every kind. */
+export function ownBanner(gvr: string): TemplateEntry {
+  const id = gvr === "core.v1.pods" ? "pod-diagnosis" : "warnings";
+  return {key: `banner:${id}`, plugin: APP, slot: "detailBanner", id, gvr, label: "", order: 0, depends: true};
+}
+
+/** klados' own page of that id. */
+export function ownPage(id: string, label: string): TemplateEntry {
+  return {key: id, plugin: APP, slot: "page", id, gvr: "", label, order: 0, depends: false};
 }
 
 type WireSlot = Omit<Partial<TemplateEntry>, "key" | "plugin">;

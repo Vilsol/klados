@@ -17,6 +17,7 @@ import (
 	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/resource"
 )
 
 // What may have changed, as the inputs are told.
@@ -66,8 +67,10 @@ type inputs struct {
 	host    ui.Host
 	trouble string
 	kinds   *askedKinds
-	object  *reading // nil for a panel about no object
-	uid     string   // the object's, "" while there is none
+	object  *reading                 // nil for a panel about no object
+	fields  []resource.OverviewField // of the object, for a template that shows them
+	offered map[string]bool          // of tallies, whose cells the engine has
+	uid     string                   // the object's, "" while there is none
 	output  ui.Output
 	unwatch func()              // the output of uid
 	data    map[string]*reading // by request key
@@ -215,6 +218,13 @@ func (in *inputs) watch() {
 	}
 	if t := in.req.Target; t != nil {
 		in.host.GVR = t.GVR
+	}
+	if in.deps.Overview && cfg.Descriptors != nil {
+		in.cancels = append(in.cancels, cfg.Descriptors.OnColumnsChanged(func(gvr string) {
+			if gvr == in.req.Target.GVR {
+				in.poke(changedObject)
+			}
+		}))
 	}
 }
 
@@ -380,10 +390,15 @@ func (in *inputs) refresh(what uint32) bool {
 		in.host.Settings, in.host.SecretsSaved = s, secrets
 	}
 	if what&changedObject != 0 && in.aboutObject() {
-		t := in.req.Target
-		if in.object == nil {
-			in.object = in.m.sources.object(ui.ObjectRef{Context: in.req.Context, GVR: t.GVR, Namespace: t.Namespace, Name: t.Name}, in.pokes(changedObject))
-			differs = true
+		t, fields := in.req.Target, in.overviewFields()
+		if in.object == nil || !slices.Equal(fields, in.fields) {
+			before := in.object
+			in.object = in.m.sources.object(ui.ObjectRef{Context: in.req.Context, GVR: t.GVR, Namespace: t.Namespace, Name: t.Name}, fieldCells(fields), in.pokes(changedObject))
+			in.object.own = fieldCells(slices.DeleteFunc(slices.Clone(fields), func(f resource.OverviewField) bool { return f.Plugin != "" }))
+			in.fields, differs = fields, true
+			if before != nil {
+				in.m.sources.stop(before)
+			}
 		} else {
 			differs = in.object.look() || differs
 		}
@@ -491,7 +506,7 @@ func (in *inputs) bind(e *evaluation) (bound, bool) {
 			out.failed = err
 			return out, e.ctx.Err() == nil
 		}
-		b.Object = objs[0]
+		b.Object, b.Overview = objs[0], overviewOf(in.object.recs[0], in.fields)
 	}
 	if in.kinds = askKinds(in.m.cfg.Clusters.Kinds(in.req.Context)); in.kinds != nil {
 		b.Kinds = in.kinds
@@ -511,10 +526,11 @@ func (in *inputs) bind(e *evaluation) (bound, bool) {
 		for _, v := range views {
 			if key := in.count(v.Query, out.declared); key != "" {
 				keys[v.Name] = key
+				in.offer(v)
 				in.counts.views[key].tally(in.tallies[v.Name])
 			}
 		}
-		b.Views = in.counts.summaries(in.deps.Views, keys, in.tallies)
+		b.Views = in.counts.summaries(in.deps.Views, keys, in.tallies, in.req.Plugin == ui.App)
 	}
 	out.spent = in.room - left
 	in.bound = out
@@ -563,7 +579,7 @@ func (in *inputs) readData(ctx context.Context, b *ui.Bindings, left *time.Durat
 		case old != nil:
 			in.data[r.Key] = old
 		case r.Kind == "lookup":
-			in.data[r.Key] = in.m.sources.object(r.Lookup, in.pokes(changedData))
+			in.data[r.Key] = in.m.sources.object(r.Lookup, nil, in.pokes(changedData))
 		default:
 			in.data[r.Key] = in.m.sources.list(in.req, r, in.pokes(changedData))
 		}

@@ -159,6 +159,11 @@ func (at Place) repeat(k string, d *model.BlockRepeat) []gui.View {
 }
 
 func (at Place) fields(id string, d *model.BlockFields) gui.View {
+	return at.markedFields(id, d, func(int) string { return "" })
+}
+
+// markedFields says of a field that a plugin added it, if plugin names one.
+func (at Place) markedFields(id string, d *model.BlockFields, plugin func(i int) string) gui.View {
 	item := func(i int, at Place, beside float32) gui.View {
 		f := d.Items[i]
 		part := id + ":f-" + partID(f.Label, i, func(j int) string { return d.Items[j].Label })
@@ -175,8 +180,14 @@ func (at Place) fields(id string, d *model.BlockFields) gui.View {
 				ID: part + ":help", Role: gui.AccessRoleButton, Says: "Help", More: help, Width: 20, Height: 14, Sizing: gui.FixedFixed, Do: func(w *gui.Window) { w.SetFocus(part + ":help") },
 			}.View(at, at.Icon("info", "", 12, at.Colors.Muted)))
 		}
+		about := panelview.Clean(panelview.Or(f.Help, ""))
+		if from := panelview.Plain(plugin(i)); from != "" {
+			about = "From the plugin " + from
+			in = in.In(in.Width / 2)
+			names = append(names, at.fit(6, in.Silent("Plugin "+from, Ink{Size: small, Color: at.Colors.Muted}, false)))
+		}
 		names = append([]gui.View{in.Silent(label, Ink{Color: at.Colors.Muted}, beside > 0)}, names...)
-		cfg := bare(gui.ContainerCfg{ID: part, Sizing: gui.FillFit, Spacing: gui.SpacingPx(2), A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: panelview.Clean(label), A11YDescription: panelview.Clean(panelview.Or(f.Help, ""))}})
+		cfg := bare(gui.ContainerCfg{ID: part, Sizing: gui.FillFit, Spacing: gui.SpacingPx(2), A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: panelview.Clean(label), A11YDescription: about}})
 		value := valueOf(f.Value)
 		if beside > 0 {
 			cfg.Spacing = gui.SpacingPx(24)

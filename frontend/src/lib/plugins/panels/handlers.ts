@@ -7,10 +7,13 @@ import {descriptorRegistry} from "$lib/registry";
 import {bottomPanelStore} from "$lib/stores/bottom-panel.svelte";
 import {clusterStore} from "$lib/stores/cluster.svelte";
 import {notificationStore} from "$lib/stores/notification.svelte";
+import {portForwardDialogStore} from "$lib/stores/portForwardDialog.svelte";
 import {serverMessage} from "$lib/utils/errors";
 import {openLink} from "$lib/utils/links";
 import type {Action, Ref} from "../ui/model";
 import type {ValueHandlers} from "../ui/values";
+
+const EVENTS = "core.v1.events";
 
 /** Where the app shows a template: its object, if it is about one, and how that page opens others. */
 export interface PanelAt {
@@ -23,6 +26,8 @@ export interface PanelAt {
   onopenresource?: (gvr: string, namespace: string, name: string) => void;
   /** Shows another tab of the same page; in a list there is none, and the object is opened. */
   ontab?: (tab: string) => void;
+  /** Shows a container of the object in the page's own tab for logs or terminal; false when it has none. */
+  oncontainer?: (panel: string, container: string) => boolean;
 }
 
 /** A label selector as a search of the list, which knows no sets. */
@@ -66,6 +71,9 @@ function navigate(at: PanelAt, plugin: string, to: NonNullable<Action["navigate"
       toList(at.context, to.gvr ?? at.gvr, [...searchOf(to.labelSelector), to.search ?? ""].join(" ").trim());
       return;
     case "events":
+      if (to.search || to.types) {
+        handSearch(at.context, EVENTS, to.search ?? "", to.types);
+      }
       push(paths.events(at.context));
       return;
     case "overview":
@@ -87,8 +95,14 @@ async function openPanel(at: PanelAt, action: Action): Promise<void> {
   const {panel, container} = action;
   const ref = action.target ?? action.ref ?? at;
   const [gvr, namespace, name] = [ref.gvr ?? at.gvr, ref.namespace ?? "", ref.name ?? ""];
-  if (panel === "portForward" || !panel) {
-    notificationStore.push("This klados does not show port-forwards from a template yet", "warning");
+  if (!panel) {
+    return;
+  }
+  if (panel === "portForward") {
+    portForwardDialogStore.target = {context: at.context, gvr, namespace, name, port: action.port ?? 0};
+    return;
+  }
+  if (gvr === at.gvr && namespace === at.namespace && name === at.name && at.oncontainer?.(panel, container ?? "")) {
     return;
   }
   const logs = gvr === "core.v1.pods" ? "logs" : "aggregate-logs";

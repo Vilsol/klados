@@ -195,7 +195,7 @@ func TestNothingFlashes(t *testing.T) {
 	clock = clock.Add(holding)
 	r.settle()
 	testza.AssertTrue(t, r.shows(budget.Name))
-	testza.AssertFalse(t, r.shows("team=payments"))
+	testza.AssertFalse(t, r.shows("payments"))
 	release()
 	r.see("No annotations.")
 
@@ -213,7 +213,7 @@ func TestAnObjectThatGoes(t *testing.T) {
 	uid := r.page.o.Seen.Record.UID
 	testza.AssertNoError(t, api.Delete(synthetic.GVRPods, 3))
 	r.see(gone)
-	testza.AssertTrue(t, r.shows("team=payments"), "what there was stays")
+	testza.AssertTrue(t, r.shows("payments"), "what there was stays")
 	testza.AssertEqual(t, gone, r.tab().(*panelTab).off())
 
 	testza.AssertNoError(t, api.Create(synthetic.GVRPods, 3))
@@ -239,7 +239,7 @@ func TestAnObjectThatMayNotBeRead(t *testing.T) {
 	r.click("object:tab-events")
 	r.see("cannot be shown")
 	r.sh.OpenObject(r.nth(synthetic.GVRPods, 0))
-	r.see("team=payments")
+	r.see("payments")
 }
 
 // While the cluster cannot be reached the page keeps what it has, on every tab,
@@ -254,7 +254,7 @@ func TestAnObjectInAnOutage(t *testing.T) {
 	prod.Net.Refuse()
 	is(cluster.StatusError)
 	r.see("last known state")
-	testza.AssertTrue(t, r.shows("team=payments"))
+	testza.AssertTrue(t, r.shows("payments"))
 	r.click("object:tab-events")
 	r.settle()
 	testza.AssertTrue(t, r.shows("last known state"))

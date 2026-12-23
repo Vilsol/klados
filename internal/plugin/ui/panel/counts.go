@@ -71,11 +71,17 @@ func (c *counted) tally(t ui.Tallies) {
 	}
 }
 
-// summary is c as a template sees it that calls its cells by t's names.
-func (c *counted) summary(t ui.Tallies) ui.ViewSummary {
+// summary is c as a template sees it that calls its cells by t's names. Those of
+// klados' own templates are computed since they were asked for (ownCells): what
+// has them not yet will.
+func (c *counted) summary(t ui.Tallies, own bool) ui.ViewSummary {
 	out := ui.ViewSummary{Count: c.total, State: strings.ToLower(realtime.StateName(c.state)),
 		Facets: map[string]map[string]int{}, Sums: map[string]any{}, Missing: map[string]int{}}
-	left := func(kind, name string, rows, missing, pending int) {
+	left := func(kind, name string, rows, missing int, rest realtime.FacetRest) {
+		pending := rest.Pending
+		if own {
+			pending += rest.Unavailable
+		}
 		out.Missing[name] = max(out.Missing[name], missing)
 		if pending > 0 && pending == rows {
 			out.Pending = append(out.Pending, kind+"."+name)
@@ -89,7 +95,7 @@ func (c *counted) summary(t ui.Tallies) ui.ViewSummary {
 			missing -= v.Count
 		}
 		out.Facets[name] = values
-		left("facets", name, f.Rows, missing, f.Rest.Pending)
+		left("facets", name, f.Rows, missing, f.Rest)
 	}
 	for name, id := range t.Sums {
 		s := c.sums[slices.Index(c.sumIDs, id)]
@@ -101,7 +107,7 @@ func (c *counted) summary(t ui.Tallies) ui.ViewSummary {
 		default:
 			out.Sums[name] = s.Value.Str()
 		}
-		left("sums", name, s.Rows, s.Rest.Pending+s.Rest.Unavailable+s.Rest.Error+s.Rest.Other, s.Rest.Pending)
+		left("sums", name, s.Rows, s.Rest.Pending+s.Rest.Unavailable+s.Rest.Error+s.Rest.Other, s.Rest)
 	}
 	return out
 }
@@ -156,7 +162,7 @@ func (c *counts) keep(now map[string]bool) {
 
 // summaries are the declared views' as far as they are known; keys says which
 // view each name is, and lacks those that cannot be opened.
-func (c *counts) summaries(names []string, keys map[string]string, tallies map[string]ui.Tallies) map[string]ui.ViewSummary {
+func (c *counts) summaries(names []string, keys map[string]string, tallies map[string]ui.Tallies, own bool) map[string]ui.ViewSummary {
 	out := make(map[string]ui.ViewSummary, len(names))
 	for _, name := range names {
 		v := c.views[keys[name]]
@@ -164,7 +170,7 @@ func (c *counts) summaries(names []string, keys map[string]string, tallies map[s
 		case v == nil:
 			out[name] = ui.ViewSummary{State: "error"}
 		case v.total > 0 || !loadingFirst(v.state):
-			out[name] = v.summary(tallies[name])
+			out[name] = v.summary(tallies[name], own)
 		}
 	}
 	return out

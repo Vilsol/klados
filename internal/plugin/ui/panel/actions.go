@@ -317,7 +317,7 @@ func (e *evaluation) rowObject(ctx context.Context, ref ui.ObjectRef, rec *realt
 		return decode(rec.Object)
 	}
 	changed := make(chan struct{}, 1)
-	r := e.in.m.sources.object(ref, func() { signal(changed) })
+	r := e.in.m.sources.object(ref, nil, func() { signal(changed) })
 	defer e.in.m.sources.stop(r)
 	for {
 		switch err := r.failure(ref.GVR); {

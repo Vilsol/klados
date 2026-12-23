@@ -202,7 +202,7 @@
     },
     "Chip": {
       "type": "object", "description": "One chip.", "required": ["text"], "additionalProperties": false,
-      "properties": { "text": { "type": "string" }, "tone": { "$ref": "#/$defs/Tone" }, "tooltip": { "type": "string" }, "ref": { "$ref": "#/$defs/Ref" } }
+      "properties": { "text": { "type": "string" }, "tone": { "$ref": "#/$defs/Tone" }, "tooltip": { "type": "string" }, "ref": { "$ref": "#/$defs/Ref" }, "onClick": { "$ref": "#/$defs/Action" } }
     },
     "ValueLabels": {
       "type": "object", "description": "key=value chips; filterLink with gvr makes each a list filter.", "required": ["t"], "additionalProperties": false,
@@ -262,7 +262,7 @@
         { "$ref": "#/$defs/BlockTable" }, { "$ref": "#/$defs/BlockList" }, { "$ref": "#/$defs/BlockTree" }, { "$ref": "#/$defs/BlockConditions" },
         { "$ref": "#/$defs/BlockTimeline" }, { "$ref": "#/$defs/BlockSteps" },
         { "$ref": "#/$defs/BlockEvents" }, { "$ref": "#/$defs/BlockLogs" }, { "$ref": "#/$defs/BlockChart" }, { "$ref": "#/$defs/BlockTerminal" },
-        { "$ref": "#/$defs/BlockRelated" }, { "$ref": "#/$defs/BlockMetadata" }, { "$ref": "#/$defs/BlockYaml" },
+        { "$ref": "#/$defs/BlockRelated" }, { "$ref": "#/$defs/BlockMetadata" }, { "$ref": "#/$defs/BlockOverview" }, { "$ref": "#/$defs/BlockYaml" },
         { "$ref": "#/$defs/BlockForm" }, { "$ref": "#/$defs/BlockActions" }
       ]
     },
@@ -650,6 +650,11 @@
       "type": "object", "description": "The host's metadata view.", "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "required": ["for"] }, "additionalProperties": false,
       "properties": { "t": { "type": "string", "const": "metadata" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" }, "for": { "$ref": "#/$defs/Ref" } }
     },
+    "BlockOverview": {
+      "type": "object", "description": "The host's overview of an object. owner is what controls it, else its first owner; the renderer follows it to its own owners, and puts the overviewField templates of plugins among the items.", "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "required": ["for", "items"] }, "additionalProperties": false,
+      "properties": { "t": { "type": "string", "const": "overview" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" }, "for": { "$ref": "#/$defs/Ref" }, "owner": { "$ref": "#/$defs/Ref" },
+        "items": { "type": "array", "items": { "type": "object", "required": ["label", "value"], "additionalProperties": false, "properties": { "label": { "type": "string" }, "value": { "$ref": "#/$defs/Value" }, "plugin": { "type": "string", "description": "Whose descriptor has the field; empty for klados' own." } } } } }
+    },
     "BlockYaml": {
       "type": "object", "description": "The host's YAML view; readOnly disables editing.", "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "required": ["for"] }, "additionalProperties": false,
       "properties": { "t": { "type": "string", "const": "yaml" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" }, "for": { "$ref": "#/$defs/Ref" }, "editable": { "type": "boolean" }, "readOnly": { "$ref": "#/$defs/ReadOnly" } }
@@ -686,7 +691,7 @@
         "target": { "$ref": "#/$defs/Ref" },
         "ref": { "$ref": "#/$defs/Ref" },
         "in": { "enum": ["drawer", "page"], "description": "open: where." },
-        "navigate": { "type": "object", "required": ["to"], "additionalProperties": false, "description": "navigate: the resolved place.", "properties": { "to": { "enum": ["list", "page", "overview", "events", "tab"] }, "gvr": { "type": "string" }, "namespaces": { "type": "array", "items": { "type": "string" } }, "labelSelector": { "type": "string" }, "search": { "type": "string" }, "page": { "type": "string" }, "params": { "type": "object" }, "tab": { "type": "string" } } },
+        "navigate": { "type": "object", "required": ["to"], "additionalProperties": false, "description": "navigate: the resolved place.", "properties": { "to": { "enum": ["list", "page", "overview", "events", "tab"] }, "gvr": { "type": "string" }, "namespaces": { "type": "array", "items": { "type": "string" } }, "labelSelector": { "type": "string" }, "search": { "type": "string" }, "types": { "type": "array", "items": { "enum": ["Normal", "Warning"] } }, "page": { "type": "string" }, "params": { "type": "object" }, "tab": { "type": "string" } } },
         "text": { "type": "string", "description": "copy: the text." },
         "url": { "type": "string", "description": "external: the URL." },
         "safe": { "type": "boolean", "description": "external: false for any scheme but http(s); draw it disabled." },

@@ -351,7 +351,7 @@ Text fields such as `label` are prose with `${expr}` interpolation (section
 | `host.cluster.readOnly` | bool | Read-only mode for this cluster |
 | `host.cluster.version` | string | The server's version, `v1.31.2` |
 | `host.cluster.capabilities` | list of string | `prometheus`, `metricsServer`, `portForward`, `exec` |
-| `host.cluster.health` | map | `{livez, readyz}`: the API server checks the cluster overview shows, each `healthy`, `degraded` or `unknown`; empty until the first check of an active cluster |
+| `host.cluster.health` | map | `{livez, readyz, healthz, components}`: the API server's own checks, each `healthy`, `degraded` or `unknown`, and its component statuses, a list of `{name, state, message}`; empty until the first check of an active cluster |
 | `host.gvr` | string | The kind of the list or create dialog, in `listBanner` and `createForm` |
 | `host.namespaces` | list of string | The selected namespaces; empty means all |
 | `host.now` | timestamp | Evaluation time. Reading it requires `tick` (section 3.7) |
@@ -423,7 +423,9 @@ blocks:
 - **`sources.<name>`** tells of a data source, whatever became of it: `state`
   (`pending`, `ready`, `error`, `unavailable`, or `off` when its `when` is
   false), `complete` and `problem`. An expression that reads only it takes no
-  state of the source, unlike one that reads `data.<name>`.
+  state of the source, unlike one that reads `data.<name>`. One that reads both
+  decides itself what it says without the data:
+  `sources.cpu.state == 'ready' ? data.cpu : []`.
 - **`complete`** is true when nothing is missing in what `data.<name>` gives. It
   is false for a kind that is not read to its end yet, or in part only
   (some namespaces are forbidden), for more than `max` objects, more than a
@@ -457,7 +459,8 @@ blocks:
 | `instant` (default) | `{labels, t, v}`: `data.alerts.exists(a, a.labels.severity == 'critical')` |
 | `range` | `{labels, points: [{t, v}]}`: `data.load[0].points`, which a chart's `data` takes, too |
 
-`usage` gives one series without labels: what the object uses in all, from Prometheus
+`usage` gives one series without labels: what the object uses in all; with `by: container`
+one for each container, with its name as the label `container`. It is from Prometheus
 or, without one, from metrics-server, which knows only the present: klados collects it
 while the panel is shown. `sparkline: {metric: <name>}` draws the only line of a range, or
 the values of an instant result.
@@ -1419,6 +1422,10 @@ value: {chips: spec.taints, item: {text: "item.key + ':' + item.effect", tone: "
   is its tooltip.
 - **Web:** `Chip`. **go-gui:** `Row` of `Badge`.
 
+A chip does something when `item` has `onClick`, an action as that of a value (4.2),
+with `item` bound: `onClick: {label: "Forward port ${string(item.containerPort)}", openPanel: portForward, port: item.containerPort}`.
+Without the action (its `when` is false) it is a chip, and with a `ref` the link wins.
+
 #### 4.3.13 `labels`
 
 A label or annotation map.
@@ -1593,7 +1600,7 @@ Label and value pairs, like the overview panel.
 | Field | Type | Default |
 |---|---|---|
 | `items` | list of `{label: text, value: value, when?, help?: text}`, at most 40 | required |
-| `layout` | `grid`, `stack`, `inline` | `grid`: 1 to 3 columns by width, as `OverviewPanel`. `inline` is a stat row |
+| `layout` | `grid`, `stack`, `inline` | `grid`: 1 to 3 columns by width, as the Overview tab. `inline` is a stat row |
 
 ```yaml
 - fields:
@@ -1820,6 +1827,7 @@ A table has exactly one source:
 | `search` | bool | `true` for a view, and for a paged table of more than 20 rows |
 | `select` | `none`, `single`, `multi` | `none` |
 | `rowKey` | `CEL` | `metadata.uid` for views, else `index` |
+| `max` | int, at most 200 | 200; how many `rows` are shown first (4.2.1) |
 | `onRowClick` | non-mutating action, `row` bound | views: `open` the row object. Others: none |
 | `rowActions` | list of action, `row` bound, at most 6 | none; two inline, the rest in a menu |
 | `bulkActions` | list of action, run once per selected row | none; requires `select: multi` |
@@ -1878,6 +1886,9 @@ How a view maps onto the engine:
   An expression that reads a facet or a sum of which no row is known yet is
   pending, like one that reads a view that has not loaded. While a view loads,
   its `state` is `syncing` and the numbers grow.
+- **A view that may not be read** has no count: what reads it is unavailable, with the
+  reason, and not 0. An expression that asks for `views.<name>.state` (`forbidden`,
+  `unsupported`, `error`) decides itself what it says.
 - **More than 10,000 distinct values** of a facet (a name, a UID) are not counted:
   the map is empty, and `missing` is every row.
 
@@ -2101,7 +2112,7 @@ wizard progress.
 
 - **Accessibility:** a list; the current step has `aria-current="step"`.
 
-### 4.7 Host features (8)
+### 4.7 Host features (9)
 
 These blocks embed something the app already has. The plugin passes
 references; the host streams the data.
@@ -2247,6 +2258,19 @@ the owner chain, finalizers. Only `self` is allowed.
   save flow and its conflict flow. It needs `update` on the kind. Read-only
   mode disables editing.
 - **Another object** needs `get` on its kind.
+
+#### 4.7.9 `overview`
+
+`{overview: {}}`. What klados' own Overview tab has at its top: the chain of the
+object's owners, the overview fields that the kind has from klados' descriptor, and
+those of plugins, from their descriptors with klados' mark, their templates and
+components. Only `self` is allowed.
+
+- **The values** are those that the engine computed for the object
+  (`Bindings.Overview`), so they are in the model: badges have the tone of their
+  word, ages tick, and a field that names a node, a namespace, a service account,
+  a volume or a class is a link. The renderer adds what is not klados' to know: the owners
+  of the owner, and the `overviewField` templates in their places.
 
 ### 4.8 Inputs and forms
 
@@ -2724,7 +2748,7 @@ it came from:
 | Kind | Fields | Effect | Needs |
 |---|---|---|---|
 | `open` | `open: CEL<ref>`; `in`: `drawer`, `page` (`drawer`) | Opens an object | nothing |
-| `navigate` | `navigate: {to: list, page, overview, events or tab; gvr?, namespaces?, labelSelector?, search?, page?, params?, tab?}` | Moves within the app | nothing; `page` must be this plugin's |
+| `navigate` | `navigate: {to: list, page, overview, events or tab; gvr?, namespaces?, labelSelector?, search?, types?, page?, params?, tab?}`; `search` is what a user types into the list (`column:status=Failed`), `types` are those of the events (`[Warning]`) | Moves within the app | nothing; `page` must be this plugin's |
 | `copy` | `copy: CEL<string>` | Copies to the clipboard; toast "Copied" | nothing |
 | `external` | `external: CEL<string>` | Opens an `http(s)` URL (rules of 4.3.11) | nothing |
 | `download` | `download: {content: CEL<string> or a data source name, filename: text, mime}`; at most 16 MiB | Desktop: the native save dialog through the host. Serve: a blob download | nothing. There is no download from a URL: the host does not fetch URLs for plugins |
@@ -3190,6 +3214,7 @@ first; an Undo in it for
 | `page` **(new)** | Route `/c/:ctx/p/<plugin>/<id>` | `blocks`; `params` from the route query | global | every block | none |
 | `overviewCard` **(new)** | Cluster overview page | `blocks` | global | text, callout, fields, stats, chart, list, table (view or rows; 10 rows then "Open"), actions (non-mutating and `dialog`) | none |
 | `detailTab` | Detail page and drawer tab bar | `blocks` | object | every block | `detailTabs` (component) |
+| `detailBanner` **(klados' own only)** | Above the tab bar of an object, on every tab, while something is in it | `blocks` | object | text, callout, actions, events, group | the diagnosis and warning banners |
 | `overviewField` | Overview panel of the kind | `value`, `label` | object | every value type | `overviewFields` (component) |
 | `listColumn` | Lists of the kind | `value`, `label`, `width`, `align`, `sortBy`, `hidden` | row (cells) | text, badge, time, duration, number, quantity, bool, progress, meter, ref, chips, labels, icon, sparkline (`usage` only) | `listColumns` |
 | `listBanner` **(new)** | Above the list of the kind | `blocks` | global with `host.gvr` | text, callout, actions | none |
@@ -3200,6 +3225,14 @@ first; an Undo in it for
 | `headerWidget` | Header bar | as `statusBar` | global | as `statusBar` | `headerWidgets` (component) |
 | `settings` **(new)** | The plugin's settings page | a `form` with submit `saveSettings` | global | inputs | `settings.schema` (SchemaForm stays for schema-only plugins) |
 | `createForm` **(new)** | The app's Create dialog for the kind, next to YAML ("Form / YAML") | a `form` or `steps` whose submit is `apply`. The YAML tab previews the object | global with `host.gvr` | inputs, text, callout, fields, `code` | none |
+
+**`detailBanner` is refused to plugins** by the loader. It stands over every tab, klados'
+own among them, and speaks with klados' voice: "this pod is broken, do that". Before a
+plugin may have it, all of this has to hold: a mark that says whose word it is, as over
+a list; a way to put it away that lasts; one line of it at most until the user opens it, and one plugin at a
+time; and a limit on how often it may come and go, for it moves the page. What a plugin
+has to say of an object goes in a `detailTab`, an `overviewField` or, for the whole
+kind, a `listBanner`.
 
 Limits per plugin: 16 per-object slots per kind, 8 pages, 4 overview cards,
 2 status bar values, 1 header widget.
@@ -4885,7 +4918,8 @@ testdata/
 - `inputs.yaml` is that of the conformance suite (14.5), and besides: `objects` (files
   with the other objects of the cluster, which lookups and views read) and `wasm: true`
   (the module computes what is not given). Without `objects`, lookups and views are
-  loading. The clock is 2026-12-20T12:00:00Z unless `host.now` sets it.
+  loading, and so are charts without `metrics` (answers by query, or by `usage cpu`). The
+  clock is 2026-12-20T12:00:00Z unless `host.now` sets it.
 - `outline.txt` has a line for each thing with a role, in reading order, with the cells
   of view tables. It holds the names that `a11y.json` has (a test compares them over
   the suite), in fewer words.
