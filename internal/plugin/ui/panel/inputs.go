@@ -69,6 +69,7 @@ type inputs struct {
 	kinds   *askedKinds
 	object  *reading                 // nil for a panel about no object
 	fields  []resource.OverviewField // of the object, for a template that shows them
+	offered map[string]bool          // of tallies, whose cells the engine has
 	uid     string                   // the object's, "" while there is none
 	output  ui.Output
 	unwatch func()              // the output of uid
@@ -510,6 +511,7 @@ func (in *inputs) bind(e *evaluation) (bound, bool) {
 		for _, v := range views {
 			if key := in.count(v.Query, out.declared); key != "" {
 				keys[v.Name] = key
+				in.offer(v)
 				in.counts.views[key].tally(in.tallies[v.Name])
 			}
 		}

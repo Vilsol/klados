@@ -13,6 +13,8 @@ import {openLink} from "$lib/utils/links";
 import type {Action, Ref} from "../ui/model";
 import type {ValueHandlers} from "../ui/values";
 
+const EVENTS = "core.v1.events";
+
 /** Where the app shows a template: its object, if it is about one, and how that page opens others. */
 export interface PanelAt {
   /** Context id. */
@@ -69,6 +71,9 @@ function navigate(at: PanelAt, plugin: string, to: NonNullable<Action["navigate"
       toList(at.context, to.gvr ?? at.gvr, [...searchOf(to.labelSelector), to.search ?? ""].join(" ").trim());
       return;
     case "events":
+      if (to.search || to.types) {
+        handSearch(at.context, EVENTS, to.search ?? "", to.types);
+      }
       push(paths.events(at.context));
       return;
     case "overview":

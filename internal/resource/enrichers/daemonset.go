@@ -15,6 +15,7 @@ func (e *DaemonSetEnricher) Enrich(_ string, obj *unstructured.Unstructured) err
 	desired, _, _ := unstructured.NestedInt64(obj.Object, "status", "desiredNumberScheduled")
 
 	_ = unstructured.SetNestedField(obj.Object, fmt.Sprintf("%d/%d", ready, desired), "status", "readyDisplay")
+	_ = unstructured.SetNestedField(obj.Object, workloadStatus(ready, desired), "status", "statusDisplay")
 
 	nodeSelector, _, _ := unstructured.NestedStringMap(obj.Object, "spec", "nodeSelector")
 	if len(nodeSelector) > 0 {

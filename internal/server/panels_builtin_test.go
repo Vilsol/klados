@@ -28,9 +28,14 @@ import (
 
 func builtinWorld(t *testing.T, caps Capabilities) (context.Context, *synthetic.Cluster, Deps, string) {
 	t.Helper()
-	api := synthetic.New(synthetic.Config{Count: map[string]int{synthetic.GVRConfigMaps: 1}, BareKinds: 2, Namespaces: 1, History: 1024})
+	return builtinWorldOf(t, synthetic.Config{Count: map[string]int{synthetic.GVRConfigMaps: 1}, BareKinds: 2, Namespaces: 1, History: 1024}, caps)
+}
+
+func builtinWorldOf(t *testing.T, cluster synthetic.Config, caps Capabilities) (context.Context, *synthetic.Cluster, Deps, string) {
+	t.Helper()
+	api := synthetic.New(cluster)
 	t.Setenv("KUBECONFIG", clustertest.Kubeconfig(t, "{}", map[string]string{"prod": clustertest.Serve(t, api.Handler()).URL()}))
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	t.Cleanup(cancel)
 	cfg, err := config.Load()
 	testza.AssertNoError(t, err)
@@ -142,4 +147,25 @@ func patch(t *testing.T, api http.Handler, path, body string) {
 	res := httptest.NewRecorder()
 	api.ServeHTTP(res, req)
 	testza.AssertEqual(t, http.StatusOK, res.Code, res.Body.String())
+}
+
+// The page of a cluster counts over the engine: each number is of the lists
+// behind it, which it leads to.
+func TestClusterPage(t *testing.T) {
+	ctx, api, deps, id := builtinWorldOf(t, synthetic.Config{Count: map[string]int{synthetic.GVRPods: 30, synthetic.GVRNodes: 2, synthetic.GVRDeployments: 3}, BareKinds: 1, Namespaces: 1, History: 1024}, Capabilities{Mode: "server", NoPlugins: true})
+	_, err := deps.App.ClusterManager().DiscoverResources(id)
+	testza.AssertNoError(t, err)
+	node := func(i int, body string) { patch(t, api.Handler(), "/api/v1/nodes/"+api.Name(synthetic.GVRNodes, i), body) }
+	node(0, `{"status":{"allocatable":{"cpu":"4","memory":"8Gi","pods":"110"},"conditions":[{"type":"Ready","status":"True"}],"nodeInfo":{"kubeletVersion":"v1.31.2"}}}`)
+	node(1, `{"spec":{"unschedulable":true},"status":{"allocatable":{"cpu":"4","memory":"8Gi","pods":"110"},"conditions":[{"type":"Ready","status":"False"}],"nodeInfo":{"kubeletVersion":"v1.30.1"}}}`)
+	view := localPanel(ctx, t, deps.Panels, realtime.PanelRequest{Plugin: ui.App, Slot: "page", TemplateID: "cluster", Context: id, Caps: realtime.RendererCaps{Model: "model/1.0"}})
+	for _, says := range []string{
+		`"label":"Nodes not ready","value":{"t":"number","text":"1"`,
+		`"label":"Pods","value":{"t":"number","text":"30","value":30},"sub":"30 running"`,
+		`"label":"DaemonSets","value":{"t":"number","state":"unavailable"`,
+		`"label":"Cordoned","value":{"t":"number","text":"1"`,
+		`"label":"30 of 220"`, `v1.30.1 (1)`, `"label":"3.3 / 8 cores"`,
+	} {
+		view.until(realtime.PanelLive, says)
+	}
 }

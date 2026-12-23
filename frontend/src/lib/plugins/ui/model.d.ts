@@ -279,6 +279,7 @@ export interface Action {
     namespaces?: string[];
     labelSelector?: string;
     search?: string;
+    types?: ("Normal" | "Warning")[];
     page?: string;
     params?: {
       [k: string]: unknown;
@@ -1535,6 +1536,7 @@ export interface Action1 {
     namespaces?: string[];
     labelSelector?: string;
     search?: string;
+    types?: ("Normal" | "Warning")[];
     page?: string;
     params?: {
       [k: string]: unknown;
@@ -1655,6 +1657,7 @@ export interface Action2 {
     namespaces?: string[];
     labelSelector?: string;
     search?: string;
+    types?: ("Normal" | "Warning")[];
     page?: string;
     params?: {
       [k: string]: unknown;

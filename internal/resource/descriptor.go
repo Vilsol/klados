@@ -13,10 +13,10 @@ import (
 type RenderType string
 
 const (
-	RenderText       RenderType = "text"
-	RenderBadge      RenderType = "badge"
-	RenderAge        RenderType = "age"
-	RenderProgress   RenderType = "progress"
+	RenderText         RenderType = "text"
+	RenderBadge        RenderType = "badge"
+	RenderAge          RenderType = "age"
+	RenderProgress     RenderType = "progress"
 	RenderContainers   RenderType = "containers"
 	RenderControlledBy RenderType = "controlledBy"
 )

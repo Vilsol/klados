@@ -1,0 +1,506 @@
+{
+  "model": "model/1.0",
+  "slot": "page",
+  "template": "cluster",
+  "label": "dev",
+  "blocks": [
+    {
+      "t": "section",
+      "k": "1",
+      "title": "Needs attention",
+      "blocks": [
+        {
+          "t": "stats",
+          "k": "1.0",
+          "items": [
+            {
+              "label": "Warnings in the last hour",
+              "value": {
+                "t": "number",
+                "text": "0",
+                "value": 0
+              },
+              "tone": "neutral",
+              "onClick": {
+                "t": "action",
+                "k": "1.0:7:warnings",
+                "id": "warnings",
+                "label": "Warnings",
+                "kind": "navigate",
+                "intent": "default",
+                "mutates": false,
+                "navigate": {
+                  "to": "events",
+                  "types": [
+                    "Warning"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "2",
+      "title": "Workloads",
+      "blocks": [
+        {
+          "t": "stats",
+          "k": "2.0",
+          "items": [
+            {
+              "label": "Pods",
+              "value": {
+                "t": "number",
+                "text": "3",
+                "value": 3
+              },
+              "sub": "3 running",
+              "onClick": {
+                "t": "action",
+                "k": "2.0:0:pods",
+                "id": "pods",
+                "label": "Pods",
+                "kind": "navigate",
+                "intent": "default",
+                "mutates": false,
+                "navigate": {
+                  "to": "list",
+                  "gvr": "core.v1.pods"
+                }
+              }
+            },
+            {
+              "label": "Deployments",
+              "value": {
+                "t": "number",
+                "text": "2",
+                "value": 2
+              },
+              "sub": "2 ready",
+              "onClick": {
+                "t": "action",
+                "k": "2.0:1:deployments",
+                "id": "deployments",
+                "label": "Deployments",
+                "kind": "navigate",
+                "intent": "default",
+                "mutates": false,
+                "navigate": {
+                  "to": "list",
+                  "gvr": "apps.v1.deployments"
+                }
+              }
+            },
+            {
+              "label": "StatefulSets",
+              "value": {
+                "t": "number",
+                "text": "7",
+                "value": 7
+              },
+              "sub": "7 ready",
+              "onClick": {
+                "t": "action",
+                "k": "2.0:2:statefulsets",
+                "id": "statefulsets",
+                "label": "StatefulSets",
+                "kind": "navigate",
+                "intent": "default",
+                "mutates": false,
+                "navigate": {
+                  "to": "list",
+                  "gvr": "apps.v1.statefulsets"
+                }
+              }
+            },
+            {
+              "label": "DaemonSets",
+              "value": {
+                "t": "number",
+                "text": "4",
+                "value": 4
+              },
+              "sub": "4 ready",
+              "onClick": {
+                "t": "action",
+                "k": "2.0:3:daemonsets",
+                "id": "daemonsets",
+                "label": "DaemonSets",
+                "kind": "navigate",
+                "intent": "default",
+                "mutates": false,
+                "navigate": {
+                  "to": "list",
+                  "gvr": "apps.v1.daemonsets"
+                }
+              }
+            },
+            {
+              "label": "Jobs",
+              "value": {
+                "t": "number",
+                "state": "unavailable",
+                "error": "The cluster does not serve this kind"
+              },
+              "onClick": {
+                "t": "action",
+                "k": "2.0:4:jobs",
+                "id": "jobs",
+                "label": "Jobs",
+                "kind": "navigate",
+                "intent": "default",
+                "mutates": false,
+                "navigate": {
+                  "to": "list",
+                  "gvr": "batch.v1.jobs"
+                }
+              }
+            },
+            {
+              "label": "Volume claims",
+              "value": {
+                "t": "number",
+                "text": "0",
+                "value": 0
+              },
+              "sub": "0 bound",
+              "onClick": {
+                "t": "action",
+                "k": "2.0:5:volume-claims",
+                "id": "volume-claims",
+                "label": "Volume claims",
+                "kind": "navigate",
+                "intent": "default",
+                "mutates": false,
+                "navigate": {
+                  "to": "list",
+                  "gvr": "core.v1.persistentvolumeclaims"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": "columns",
+      "k": "3",
+      "columns": [
+        {
+          "width": 1,
+          "blocks": [
+            {
+              "t": "section",
+              "k": "3.c0.0",
+              "title": "Pods by state",
+              "blocks": [
+                {
+                  "t": "table",
+                  "k": "3.c0.0.0",
+                  "source": "rows",
+                  "total": 1,
+                  "columns": [
+                    {
+                      "id": "state",
+                      "label": "State",
+                      "align": "start",
+                      "width": "auto"
+                    },
+                    {
+                      "id": "pods",
+                      "label": "Pods",
+                      "align": "end",
+                      "width": "auto"
+                    }
+                  ],
+                  "rows": [
+                    {
+                      "k": "Running",
+                      "cells": [
+                        {
+                          "t": "badge",
+                          "text": "Running",
+                          "tone": "ok",
+                          "sort": "Running"
+                        },
+                        {
+                          "t": "number",
+                          "text": "3",
+                          "value": 3,
+                          "sort": 3
+                        }
+                      ],
+                      "onClick": {
+                        "t": "action",
+                        "k": "3.c0.0.0[Running]:onRowClick:pods",
+                        "id": "pods",
+                        "label": "Pods",
+                        "kind": "navigate",
+                        "intent": "default",
+                        "mutates": false,
+                        "navigate": {
+                          "to": "list",
+                          "gvr": "core.v1.pods",
+                          "search": "column:status=Running"
+                        }
+                      }
+                    }
+                  ],
+                  "search": false,
+                  "select": "none",
+                  "empty": "No pods"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "width": 1,
+          "blocks": [
+            {
+              "t": "section",
+              "k": "3.c1.0",
+              "title": "Warnings of the last hour",
+              "blocks": [
+                {
+                  "t": "table",
+                  "k": "3.c1.0.0",
+                  "source": "rows",
+                  "total": 0,
+                  "columns": [
+                    {
+                      "id": "reason",
+                      "label": "Reason",
+                      "align": "start",
+                      "width": "auto"
+                    },
+                    {
+                      "id": "events",
+                      "label": "Events",
+                      "align": "end",
+                      "width": "auto"
+                    }
+                  ],
+                  "rows": [],
+                  "defaultSort": {
+                    "column": "events",
+                    "desc": true
+                  },
+                  "search": false,
+                  "select": "none",
+                  "empty": "No warnings"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "4",
+      "title": "Nodes",
+      "blocks": [
+        {
+          "t": "text",
+          "k": "4.0",
+          "text": "You are not permitted to list the nodes of this cluster, so what they have and how they are is not here.",
+          "tone": "neutral"
+        },
+        {
+          "t": "stats",
+          "k": "4.1",
+          "items": [
+            {
+              "label": "Nodes",
+              "value": {
+                "t": "number",
+                "state": "unavailable",
+                "error": "You are not permitted to list these"
+              },
+              "onClick": {
+                "t": "action",
+                "k": "4.1:0:nodes",
+                "id": "nodes",
+                "label": "Nodes",
+                "kind": "navigate",
+                "intent": "default",
+                "mutates": false,
+                "navigate": {
+                  "to": "list",
+                  "gvr": "core.v1.nodes"
+                }
+              }
+            },
+            {
+              "label": "Ready",
+              "value": {
+                "t": "number",
+                "state": "unavailable",
+                "error": "You are not permitted to list these"
+              },
+              "onClick": {
+                "t": "action",
+                "k": "4.1:1:nodes-that-are-ready",
+                "id": "nodes-that-are-ready",
+                "label": "Nodes that are ready",
+                "kind": "navigate",
+                "intent": "default",
+                "mutates": false,
+                "navigate": {
+                  "to": "list",
+                  "gvr": "core.v1.nodes",
+                  "search": "column:status=Ready"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "5",
+      "title": "Capacity",
+      "description": "What all pods of the cluster ask for, of what the nodes have for them",
+      "blocks": [
+        {
+          "t": "columns",
+          "k": "5.0",
+          "columns": [
+            {
+              "width": 1,
+              "blocks": [
+                {
+                  "t": "fields",
+                  "k": "5.0.c0.0",
+                  "layout": "stack",
+                  "items": [
+                    {
+                      "label": "CPU requests",
+                      "value": {
+                        "t": "meter",
+                        "state": "unavailable",
+                        "error": "You are not permitted to list these"
+                      }
+                    },
+                    {
+                      "label": "CPU limits",
+                      "value": {
+                        "t": "meter",
+                        "state": "unavailable",
+                        "error": "You are not permitted to list these"
+                      }
+                    },
+                    {
+                      "label": "Pods",
+                      "value": {
+                        "t": "meter",
+                        "state": "unavailable",
+                        "error": "You are not permitted to list these"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "width": 1,
+              "blocks": [
+                {
+                  "t": "fields",
+                  "k": "5.0.c1.0",
+                  "layout": "stack",
+                  "items": [
+                    {
+                      "label": "Memory requests",
+                      "value": {
+                        "t": "meter",
+                        "state": "unavailable",
+                        "error": "You are not permitted to list these"
+                      }
+                    },
+                    {
+                      "label": "Memory limits",
+                      "value": {
+                        "t": "meter",
+                        "state": "unavailable",
+                        "error": "You are not permitted to list these"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": "text",
+      "k": "7",
+      "text": "klados found no Prometheus in this cluster, so what its pods and nodes use is not here. The settings of the cluster take the address of one.",
+      "tone": "neutral"
+    },
+    {
+      "t": "section",
+      "k": "8",
+      "title": "Control plane",
+      "blocks": [
+        {
+          "t": "fields",
+          "k": "8.0",
+          "layout": "grid",
+          "items": [
+            {
+              "label": "Kubernetes",
+              "value": {
+                "t": "text",
+                "text": "v1.31.2",
+                "copy": "v1.31.2"
+              }
+            },
+            {
+              "label": "Kubelets",
+              "value": {
+                "t": "chips",
+                "state": "unavailable",
+                "error": "You are not permitted to list these"
+              }
+            },
+            {
+              "label": "/livez",
+              "value": {
+                "t": "badge",
+                "text": "unknown",
+                "tone": "warn",
+                "copy": "unknown"
+              }
+            },
+            {
+              "label": "/readyz",
+              "value": {
+                "t": "badge",
+                "text": "unknown",
+                "tone": "warn",
+                "copy": "unknown"
+              }
+            },
+            {
+              "label": "/healthz",
+              "value": {
+                "t": "badge",
+                "text": "unknown",
+                "tone": "warn",
+                "copy": "unknown"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

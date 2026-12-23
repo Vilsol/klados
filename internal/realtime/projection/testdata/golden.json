@@ -236,6 +236,7 @@
       "Namespace": "null",
       "Node Selector": "s:",
       "Ready": "s:0/0",
+      "Status": "s:ScaledDown",
       "action:delete": "b:false",
       "action:restart": "b:false",
       "action:rollback": "b:false",
@@ -253,7 +254,8 @@
       "sort:Name": "s:agent",
       "sort:Namespace": "null",
       "sort:Node Selector": "s:",
-      "sort:Ready": "s:0/0"
+      "sort:Ready": "s:0/0",
+      "sort:Status": "s:ScaledDown"
     },
     "full": {
       "Age": "t:2026-10-01T10:00:00Z",
@@ -265,6 +267,7 @@
       "Namespace": "s:kube-system",
       "Node Selector": "s:",
       "Ready": "s:3/4",
+      "Status": "s:NotReady",
       "action:delete": "b:false",
       "action:restart": "b:false",
       "action:rollback": "b:false",
@@ -282,7 +285,8 @@
       "sort:Name": "s:agent",
       "sort:Namespace": "s:kube-system",
       "sort:Node Selector": "s:",
-      "sort:Ready": "s:3/4"
+      "sort:Ready": "s:3/4",
+      "sort:Status": "s:NotReady"
     },
     "null": {
       "Age": "null",
@@ -294,6 +298,7 @@
       "Namespace": "null",
       "Node Selector": "null",
       "Ready": "null",
+      "Status": "null",
       "action:delete": "b:false",
       "action:restart": "b:false",
       "action:rollback": "b:false",
@@ -311,7 +316,8 @@
       "sort:Name": "null",
       "sort:Namespace": "null",
       "sort:Node Selector": "null",
-      "sort:Ready": "null"
+      "sort:Ready": "null",
+      "sort:Status": "null"
     },
     "odd": {
       "Age": "i:20",
@@ -323,6 +329,7 @@
       "Namespace": "i:11",
       "Node Selector": "s:",
       "Ready": "s:0/0",
+      "Status": "s:ScaledDown",
       "action:delete": "b:false",
       "action:restart": "b:false",
       "action:rollback": "b:false",
@@ -340,7 +347,8 @@
       "sort:Name": "i:5",
       "sort:Namespace": "i:11",
       "sort:Node Selector": "s:",
-      "sort:Ready": "s:0/0"
+      "sort:Ready": "s:0/0",
+      "sort:Status": "s:ScaledDown"
     }
   },
   "apps.v1.deployments": {
@@ -352,6 +360,7 @@
       "Name:health": "null",
       "Namespace": "null",
       "Ready": "s:0/0",
+      "Status": "s:ScaledDown",
       "Strategy": "null",
       "Up-to-date": "null",
       "action:delete": "b:false",
@@ -374,6 +383,7 @@
       "sort:Name": "s:web",
       "sort:Namespace": "null",
       "sort:Ready": "s:0/0",
+      "sort:Status": "s:ScaledDown",
       "sort:Strategy": "null",
       "sort:Up-to-date": "null"
     },
@@ -385,6 +395,7 @@
       "Name:health": "null",
       "Namespace": "s:shop",
       "Ready": "s:2/3",
+      "Status": "s:NotReady",
       "Strategy": "s:RollingUpdate",
       "Up-to-date": "i:3",
       "action:delete": "b:false",
@@ -407,6 +418,7 @@
       "sort:Name": "s:web",
       "sort:Namespace": "s:shop",
       "sort:Ready": "s:2/3",
+      "sort:Status": "s:NotReady",
       "sort:Strategy": "s:RollingUpdate",
       "sort:Up-to-date": "i:3"
     },
@@ -418,6 +430,7 @@
       "Name:health": "null",
       "Namespace": "null",
       "Ready": "null",
+      "Status": "null",
       "Strategy": "null",
       "Up-to-date": "null",
       "action:delete": "b:false",
@@ -440,6 +453,7 @@
       "sort:Name": "null",
       "sort:Namespace": "null",
       "sort:Ready": "null",
+      "sort:Status": "null",
       "sort:Strategy": "null",
       "sort:Up-to-date": "null"
     },
@@ -451,6 +465,7 @@
       "Name:health": "null",
       "Namespace": "i:4",
       "Ready": "s:0/0",
+      "Status": "s:ScaledDown",
       "Strategy": "i:13",
       "Up-to-date": "s:3",
       "action:delete": "b:false",
@@ -473,6 +488,7 @@
       "sort:Name": "i:3",
       "sort:Namespace": "i:4",
       "sort:Ready": "s:0/0",
+      "sort:Status": "s:ScaledDown",
       "sort:Strategy": "i:13",
       "sort:Up-to-date": "s:3"
     }
@@ -577,6 +593,7 @@
       "Name:health": "null",
       "Namespace": "null",
       "Ready": "s:0/0",
+      "Status": "s:ScaledDown",
       "Updated": "null",
       "action:delete": "b:false",
       "action:restart": "b:false",
@@ -596,6 +613,7 @@
       "sort:Name": "s:db",
       "sort:Namespace": "null",
       "sort:Ready": "s:0/0",
+      "sort:Status": "s:ScaledDown",
       "sort:Updated": "null"
     },
     "full": {
@@ -607,6 +625,7 @@
       "Name:health": "null",
       "Namespace": "s:shop",
       "Ready": "s:3/3",
+      "Status": "s:Ready",
       "Updated": "i:3",
       "action:delete": "b:false",
       "action:restart": "b:false",
@@ -626,6 +645,7 @@
       "sort:Name": "s:db",
       "sort:Namespace": "s:shop",
       "sort:Ready": "s:3/3",
+      "sort:Status": "s:Ready",
       "sort:Updated": "i:3"
     },
     "null": {
@@ -637,6 +657,7 @@
       "Name:health": "null",
       "Namespace": "null",
       "Ready": "null",
+      "Status": "null",
       "Updated": "null",
       "action:delete": "b:false",
       "action:restart": "b:false",
@@ -656,6 +677,7 @@
       "sort:Name": "null",
       "sort:Namespace": "null",
       "sort:Ready": "null",
+      "sort:Status": "null",
       "sort:Updated": "null"
     },
     "odd": {
@@ -667,6 +689,7 @@
       "Name:health": "null",
       "Namespace": "i:4",
       "Ready": "s:0/0",
+      "Status": "s:ScaledDown",
       "Updated": "s:3",
       "action:delete": "b:false",
       "action:restart": "b:false",
@@ -686,6 +709,7 @@
       "sort:Name": "i:2",
       "sort:Namespace": "i:4",
       "sort:Ready": "s:0/0",
+      "sort:Status": "s:ScaledDown",
       "sort:Updated": "s:3"
     }
   },
@@ -1403,6 +1427,7 @@
       "Name:health": "null",
       "OS/Arch": "null",
       "Roles": "s:\u003cnone\u003e",
+      "Scheduling": "null",
       "Status": "s:Unknown",
       "Version": "null",
       "action:cordon": "b:false",
@@ -1428,6 +1453,7 @@
       "sort:Name": "s:node-a",
       "sort:OS/Arch": "null",
       "sort:Roles": "s:\u003cnone\u003e",
+      "sort:Scheduling": "null",
       "sort:Status": "s:Unknown",
       "sort:Version": "null"
     },
@@ -1440,6 +1466,7 @@
       "Name:health": "json:{\"level\":\"healthy\",\"reason\":\"positive conditions met\"}",
       "OS/Arch": "s:linux/amd64",
       "Roles": "s:control-plane",
+      "Scheduling": "s:Disabled",
       "Status": "s:Ready",
       "Version": "s:v1.35.0",
       "action:cordon": "b:true",
@@ -1465,6 +1492,7 @@
       "sort:Name": "s:node-a",
       "sort:OS/Arch": "s:linux/amd64",
       "sort:Roles": "s:control-plane",
+      "sort:Scheduling": "s:Disabled",
       "sort:Status": "s:Ready",
       "sort:Version": "s:v1.35.0"
     },
@@ -1477,6 +1505,7 @@
       "Name:health": "null",
       "OS/Arch": "null",
       "Roles": "null",
+      "Scheduling": "s:Enabled",
       "Status": "null",
       "Version": "null",
       "action:cordon": "b:false",
@@ -1502,6 +1531,7 @@
       "sort:Name": "null",
       "sort:OS/Arch": "null",
       "sort:Roles": "null",
+      "sort:Scheduling": "s:Enabled",
       "sort:Status": "null",
       "sort:Version": "null"
     },
@@ -1514,6 +1544,7 @@
       "Name:health": "null",
       "OS/Arch": "null",
       "Roles": "s:\u003cnone\u003e",
+      "Scheduling": "error",
       "Status": "s:Unknown",
       "Version": "i:7",
       "action:cordon": "b:false",
@@ -1539,6 +1570,7 @@
       "sort:Name": "i:6",
       "sort:OS/Arch": "null",
       "sort:Roles": "s:\u003cnone\u003e",
+      "sort:Scheduling": "error",
       "sort:Status": "s:Unknown",
       "sort:Version": "i:7"
     }

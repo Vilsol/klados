@@ -535,6 +535,7 @@ type Navigate struct {
 	Namespaces    []string       `json:"namespaces,omitzero"`
 	LabelSelector string         `json:"labelSelector,omitzero"`
 	Search        string         `json:"search,omitzero"`
+	Types         []string       `json:"types,omitzero"`
 	Page          string         `json:"page,omitzero"`
 	Params        map[string]any `json:"params,omitzero"`
 	Tab           string         `json:"tab,omitzero"`

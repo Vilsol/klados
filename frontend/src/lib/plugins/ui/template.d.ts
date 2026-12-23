@@ -6335,6 +6335,12 @@ export interface NavigateSpec {
    */
   search?: string;
   /**
+   * events: only those.
+   *
+   * @minItems 1
+   */
+  types?: ["Normal" | "Warning", ...("Normal" | "Warning")[]];
+  /**
    * page: this plugin's page.
    */
   page?: string;

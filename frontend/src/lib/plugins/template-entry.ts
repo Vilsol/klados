@@ -51,6 +51,11 @@ export function ownTab(panel: string, gvr: string, label: string): TemplateEntry
   return {key: panel, plugin: APP, slot: "detailTab", id: panel, gvr, label, order: 0, depends: false, ahead: true};
 }
 
+/** klados' own page of that id. */
+export function ownPage(id: string, label: string): TemplateEntry {
+  return {key: id, plugin: APP, slot: "page", id, gvr: "", label, order: 0, depends: false};
+}
+
 type WireSlot = Omit<Partial<TemplateEntry>, "key" | "plugin">;
 
 export interface WirePlugin {

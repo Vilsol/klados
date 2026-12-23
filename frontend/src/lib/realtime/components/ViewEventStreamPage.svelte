@@ -30,6 +30,7 @@
   import type {KubernetesResource} from "$lib/types";
   import EventTypeBadge from "$lib/event/EventTypeBadge.svelte";
   import type {RealtimeClient} from "../client";
+  import {take} from "../list-search";
   import {contextClient, provideClient} from "../index";
   import {detailCellIds} from "../live-detail";
   import {type K8sObject, ObjectStore} from "../object-store.svelte";
@@ -52,8 +53,10 @@
   onDestroy(() => store.close());
   const selectedNs = $derived(clusterStore.getSelectedNamespaces(ctxName));
 
-  let showWarning = $state(true);
-  let showNormal = $state(true);
+  // What a link to this page asks for.
+  const asked = untrack(() => take(ctxName, EVENTS_GVR));
+  let showWarning = $state(asked?.types?.includes("Warning") ?? true);
+  let showNormal = $state(asked?.types?.includes("Normal") ?? true);
 
   const severityCel = $derived(showWarning === showNormal ? "" : showWarning ? "type == 'Warning'" : "type != 'Warning'");
 
@@ -70,7 +73,7 @@
   const status = $derived(store.listStatus);
   let selectedKinds = $state<string[]>([]);
   let selectedReasons = $state<string[]>([]);
-  let search = $state("");
+  let search = $state(asked?.search ?? "");
   let grouped = $state(false);
   let timeWindow = $state<{from: number; to: number} | null>(null);
   const rangeMs = 30 * 60_000;

@@ -259,6 +259,14 @@ func (s *Shell) OpenFiltered(gvr, filter string) {
 	}
 }
 
+// OpenEvents shows the events of the cluster with that text, all or the warnings.
+func (s *Shell) OpenEvents(text string, warnings bool) {
+	s.OpenKind(events.GVR)
+	if l := s.List(); l != nil && l.Events != nil {
+		l.FilterEvents(events.Filter{Text: text, HideNormal: warnings})
+	}
+}
+
 // OpenObject shows an object of the list on screen: beside it, or as the
 // object shown before it was. Going through the rows of a list is one step in
 // the history.

@@ -244,6 +244,9 @@ type ActionNavigate struct {
 
 	// To corresponds to the JSON schema field "to".
 	To ActionNavigateTo `json:"to"`
+
+	// Types corresponds to the JSON schema field "types".
+	Types []ActionNavigateTypesElem `json:"types,omitempty"`
 }
 
 type ActionNavigateParams map[string]interface{}
@@ -281,6 +284,36 @@ func (j *ActionNavigateTo) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ActionNavigateTo, v)
 	}
 	*j = ActionNavigateTo(v)
+	return nil
+}
+
+type ActionNavigateTypesElem string
+
+const ActionNavigateTypesElemNormal ActionNavigateTypesElem = "Normal"
+const ActionNavigateTypesElemWarning ActionNavigateTypesElem = "Warning"
+
+var enumValues_ActionNavigateTypesElem = []interface{}{
+	"Normal",
+	"Warning",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ActionNavigateTypesElem) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_ActionNavigateTypesElem {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_ActionNavigateTypesElem, v)
+	}
+	*j = ActionNavigateTypesElem(v)
 	return nil
 }
 

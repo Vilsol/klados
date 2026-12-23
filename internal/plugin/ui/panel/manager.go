@@ -73,6 +73,8 @@ type Descriptors interface {
 	Descriptor(gvr string) *resource.Descriptor
 	// OnColumnsChanged calls fn with a kind whose descriptor changed.
 	OnColumnsChanged(fn func(gvr string)) (cancel func())
+	// Require has the engine compute cells until release.
+	Require(gvr string, ids []string) (release func(), err error)
 }
 
 // Plugins is the plugin service as the manager needs it.
@@ -146,6 +148,7 @@ type Manager struct {
 	sources sources
 	meters  meters
 	shown   shown
+	own     ownCells
 	// turns bounds the templates that compute at once, so that the lists keep
 	// processors whatever they do.
 	turns       chan struct{}
@@ -188,6 +191,7 @@ func (m *Manager) Close() {
 	m.meters.close()
 	m.wg.Wait()
 	m.shown.close()
+	m.own.release()
 }
 
 // Stats are counted for tests and measurements.

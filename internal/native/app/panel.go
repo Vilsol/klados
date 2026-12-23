@@ -373,7 +373,7 @@ func (t *panelTab) navigate(w *gui.Window, n *model.ActionNavigate, notYet func(
 		}
 		a.sh.OpenFiltered(panelview.Or(n.Gvr, t.page.o.ID.GVR), strings.Join(append(words, panelview.Or(n.Search, "")), " "))
 	case "events":
-		a.sh.OpenKind("core.v1.events")
+		a.sh.OpenEvents(panelview.Or(n.Search, ""), len(n.Types) == 1 && n.Types[0] == "Warning")
 	case "tab":
 		if a.page.has(id) {
 			a.choose(w, id)

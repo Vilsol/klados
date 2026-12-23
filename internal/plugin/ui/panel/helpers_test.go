@@ -102,6 +102,8 @@ func (w *world) Descriptor(string) *resource.Descriptor {
 	return &resource.Descriptor{OverviewFields: w.overview()}
 }
 
+func (w *world) Require(string, []string) (func(), error) { return func() {}, nil }
+
 func (w *world) OnColumnsChanged(fn func(string)) func() {
 	return w.columnSubs.add(func() { fn("core.v1.pods") })
 }

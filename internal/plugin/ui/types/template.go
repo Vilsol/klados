@@ -3478,6 +3478,9 @@ type NavigateSpec struct {
 	// list of a kind, a page of this plugin, the cluster overview, the events page,
 	// or a tab of the panel's object.
 	To NavigateSpecTo `json:"to"`
+
+	// events: only those.
+	Types []NavigateSpecTypesElem `json:"types,omitempty"`
 }
 
 type NavigateSpecTo string
@@ -3516,6 +3519,36 @@ func (j *NavigateSpecTo) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+type NavigateSpecTypesElem string
+
+const NavigateSpecTypesElemNormal NavigateSpecTypesElem = "Normal"
+const NavigateSpecTypesElemWarning NavigateSpecTypesElem = "Warning"
+
+var enumValues_NavigateSpecTypesElem = []interface{}{
+	"Normal",
+	"Warning",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *NavigateSpecTypesElem) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_NavigateSpecTypesElem {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_NavigateSpecTypesElem, v)
+	}
+	*j = NavigateSpecTypesElem(v)
+	return nil
+}
+
 // UnmarshalJSON implements json.Unmarshaler.
 func (j *NavigateSpec) UnmarshalJSON(value []byte) error {
 	var raw map[string]interface{}
@@ -3529,6 +3562,9 @@ func (j *NavigateSpec) UnmarshalJSON(value []byte) error {
 	var plain Plain
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
+	}
+	if plain.Types != nil && len(plain.Types) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "types", 1)
 	}
 	*j = NavigateSpec(plain)
 	return nil
