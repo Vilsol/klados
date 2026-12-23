@@ -790,9 +790,9 @@ graph:
 ```
 
 ```text
-node: gateway
+node "gateway"
   line to "route"
-node: route
+node "route"
 ```
 
 ## terminal

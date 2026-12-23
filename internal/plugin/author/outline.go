@@ -221,7 +221,7 @@ func (o *outline) block(b node) {
 			if v := obj(n, "badge"); v != nil {
 				badge = o.value(v)
 			}
-			o.line("node", str(n, "group"), str(n, "label"), badge, str(n, "detail"), tone(n))
+			o.line("node", strings.Join(strings.Fields(str(n, "group")+" "+str(n, "label")+" "+badge), " "), "", str(n, "detail"), tone(n))
 			o.in(func() {
 				for _, e := range nodes(g, "edges") {
 					if from, _ := e["from"].(float64); int(from) == i {

@@ -90,23 +90,23 @@ detailTab "Argo CD"
     field "Phase": Succeeded (ok)
     field "Started": 2026-12-20T11:40:00Z
   section "Managed objects"
-    node "Application": shop, Degraded (warn)
+    node "Application shop Degraded (warn)"
       line to "checkout"
       line to "worker"
       line to "checkout"
       line to "checkout"
-    node "Deployment": checkout
+    node "Deployment checkout"
       line to "checkout-6d5f7c9b8"
       line to "checkout-7c4b9d6f5"
-    node "Deployment": worker, Does not exist, warn
-    node "Service": checkout
-    node "Ingress": checkout, networking.k8s.io.v1.ingresses is not declared by the plugin (a lookup needs get), warn
-    node "ReplicaSet": checkout-6d5f7c9b8
-    node "ReplicaSet": checkout-7c4b9d6f5
+    node "Deployment worker": Does not exist, warn
+    node "Service checkout"
+    node "Ingress checkout": networking.k8s.io.v1.ingresses is not declared by the plugin (a lookup needs get), warn
+    node "ReplicaSet checkout-6d5f7c9b8"
+    node "ReplicaSet checkout-7c4b9d6f5"
       line to "checkout-7c4b9d6f5-k2x8p"
       line to "checkout-7c4b9d6f5-zq4lw"
-    node "Pod": checkout-7c4b9d6f5-k2x8p, Running (ok), ok
-    node "Pod": checkout-7c4b9d6f5-zq4lw, Failed (error), error
+    node "Pod checkout-7c4b9d6f5-k2x8p Running (ok)": ok
+    node "Pod checkout-7c4b9d6f5-zq4lw Failed (error)": error
   table "Resources": Kind | Name | Sync | Health
     row: Deployment | checkout | Synced (ok) | Degraded (warn)
     row: Deployment | worker | OutOfSync (warn) | Missing (error)
@@ -130,15 +130,15 @@ detailTab "Argo CD"
   field "Revision": 4f2a9c1
   field "Repository": git.example.com/shop.git <https://git.example.com/shop.git>
   section "Managed objects"
-    node "Application": shop, Degraded (warn)
+    node "Application shop Degraded (warn)"
       line to "checkout"
       line to "worker"
       line to "checkout"
       line to "checkout"
-    node "Deployment": checkout
-    node "Deployment": worker
-    node "Service": checkout
-    node "Ingress": checkout
+    node "Deployment checkout"
+    node "Deployment worker"
+    node "Service checkout"
+    node "Ingress checkout"
   table "Resources": Kind | Name | Sync | Health
     row: Deployment | checkout | Synced (ok) | Degraded (warn)
     row: Deployment | worker | OutOfSync (warn) | Missing (error)
@@ -855,18 +855,18 @@ detailTab "Routing"
     row: https | 443 | HTTPS | *.shop.example.com | 2
       condition "ResolvedRefs": False, InvalidCertificateRef, Secret shop-tls not found, 2026-12-20T10:00:00Z
   section "Topology"
-    node "Gateway": public, Programmed (ok)
+    node "Gateway public Programmed (ok)"
       line to "api"
       line to "web"
-    node "HTTPRoute": api, Accepted (ok)
+    node "HTTPRoute api Accepted (ok)"
       line to "api-canary"
       line to "api"
-    node "HTTPRoute": web, Refused (error)
+    node "HTTPRoute web Refused (error)"
       line to "api"
       line to "web"
-    node "Service": api-canary, Does not exist, warn
-    node "Service": api
-    node "Service": web
+    node "Service api-canary": Does not exist, warn
+    node "Service api"
+    node "Service web"
   section "api"
     condition "Accepted": True, Accepted, 2026-12-20T10:00:10Z
   section "web"

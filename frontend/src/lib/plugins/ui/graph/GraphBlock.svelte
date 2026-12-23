@@ -98,7 +98,7 @@
               role={opens(node) ? "link" : "img"}
               aria-labelledby="{uid}-{i}-g {uid}-{i}-l {uid}-{i}-b"
               aria-describedby={node.detail ? `${uid}-${i}-d` : undefined}
-              title={node.detail ?? node.label}
+              title={node.detail ?? (last ? node.label : undefined)}
               tabindex={i === at ? 0 : -1}
               class="absolute flex flex-col justify-center gap-0.5 ps-3 pe-2 bg-bg border border-muted/50 rounded-md overflow-hidden text-start focus-visible:outline-2 focus-visible:outline-accent {opens(node)
                 ? 'cursor-pointer hover:bg-surface-hover'
