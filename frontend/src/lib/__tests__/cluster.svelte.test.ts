@@ -541,6 +541,22 @@ describe("clusterStore", () => {
     expect(clusterStore.getNamespaces("ctx1")).toEqual([]);
   });
 
+  it("connects a cluster that is still being disconnected once that is done, and stays on it", async () => {
+    let finish: () => void = () => {};
+    mockedDisconnect.mockImplementationOnce(() => new Promise<void>((r) => (finish = r)) as never);
+    mockedConnect.mockClear().mockResolvedValue(undefined as never);
+    clusterStore.connectionStatus = {ctx1: "connected", ctx2: "connected"};
+    await clusterStore.setActiveContext("ctx1");
+    const leaving = clusterStore.disconnect("ctx1");
+    const connecting = clusterStore.connect("ctx1");
+    await new Promise((r) => setTimeout(r));
+    expect(mockedConnect).not.toHaveBeenCalled();
+    finish();
+    await Promise.all([leaving, connecting]);
+    expect(mockedConnect).toHaveBeenCalledExactlyOnceWith("ctx1");
+    expect(clusterStore.activeContext).toBe("ctx1");
+  });
+
   it("disconnect preserves other connected context as active", async () => {
     clusterStore.activeContext = "ctx1";
     clusterStore.connectionStatus = {ctx1: "connected", ctx2: "connected"};

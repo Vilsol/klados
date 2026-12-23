@@ -156,6 +156,9 @@ class ClusterStore {
   private readonly issues = new Order();
   private readonly configs = new Order();
   private savingReadOnly: Promise<void> = Promise.resolve();
+  // The contexts that are being disconnected, which may take a while (their
+  // helper pods go first). One that is connected again meanwhile is not left.
+  private readonly leaving = new Map<string, Promise<void>>();
   private connectingTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** The listed context with this id. */
@@ -480,6 +483,11 @@ class ClusterStore {
    * Connect answers before the cluster does; the status follows.
    */
   async connect(ctxName: string) {
+    const left = this.leaving.get(ctxName);
+    if (left) {
+      this.leaving.delete(ctxName);
+      await left;
+    }
     if ((this.connectionStatus[ctxName] ?? "disconnected") === "disconnected") {
       this.connectionStatus[ctxName] = "connecting";
     }
@@ -548,21 +556,26 @@ class ClusterStore {
 
   async disconnect(ctxName: string) {
     const told = this.told[ctxName];
-    try {
-      await Disconnect(ctxName);
-      if (this.told[ctxName] === told) {
-        this.connectionStatus[ctxName] = "disconnected";
-        this.connectionProblem[ctxName] = null;
-      }
-      log.info("Cluster disconnected", {ctxName});
-      delete this.namespaces[ctxName];
-      delete this.selectedNamespaces[ctxName];
-      if (this.activeContext === ctxName) {
-        const other = Object.entries(this.connectionStatus).find(([name, s]) => name !== ctxName && s === "connected");
-        await this.setActiveContext(other ? other[0] : null);
-      }
-    } catch (e) {
+    let failed = false;
+    const done = Disconnect(ctxName).catch((e: unknown) => {
+      failed = true;
       log.error("Failed to disconnect", {error: String(e)});
+    });
+    this.leaving.set(ctxName, done);
+    await done;
+    if (!this.leaving.delete(ctxName) || failed) {
+      return;
+    }
+    if (this.told[ctxName] === told) {
+      this.connectionStatus[ctxName] = "disconnected";
+      this.connectionProblem[ctxName] = null;
+    }
+    log.info("Cluster disconnected", {ctxName});
+    delete this.namespaces[ctxName];
+    delete this.selectedNamespaces[ctxName];
+    if (this.activeContext === ctxName) {
+      const other = Object.entries(this.connectionStatus).find(([name, s]) => name !== ctxName && s === "connected");
+      await this.setActiveContext(other ? other[0] : null);
     }
   }
 
