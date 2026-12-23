@@ -278,6 +278,8 @@ type Backend interface {
 	// at the start, and the ones that SaveFilters keeps, for all contexts and
 	// then for this one.
 	Filters(id cluster.ContextID, gvr string) []Filter
+	// FilteredKinds are the GVRs of the kinds that have any.
+	FilteredKinds(id cluster.ContextID) []string
 	// SaveFilters replaces those of the user's own that a kind has in the
 	// context, "" for those of all.
 	SaveFilters(id cluster.ContextID, gvr string, filters []config.SavedFilter)

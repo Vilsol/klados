@@ -590,7 +590,7 @@ func TestCursor(t *testing.T) {
 func TestPalette(t *testing.T) {
 	commands := []Command{{Title: "Certificate", Detail: "cert-manager.io"}, {Title: "Pods"}, {Title: "PodDisruptionBudgets"}, {Title: "prod · work.yaml"}, {Title: "Go back"}, {Title: "HPAs"}}
 	find := func(q string) (out []string) {
-		for _, c := range search(commands, q) {
+		for _, c := range grouped(search(entries(commands), q), false, q == "") {
 			out = append(out, c.Title)
 		}
 		return out
@@ -615,8 +615,8 @@ func TestPalette_HasTheKindsAndClusters(t *testing.T) {
 		}
 		return out
 	}
-	testza.AssertEqual(t, []string{"a", "b", "Quit"}, titles())
-	w.Found(p)[1].Do()
+	testza.AssertEqual(t, []string{"Quit", "a", "b"}, titles())
+	w.Found(p)[2].Do()
 	testza.AssertEqual(t, w.id("b"), w.Place().Context)
 	p.SetQuery("deploy")
 	testza.AssertEqual(t, "Deployments", titles()[0])

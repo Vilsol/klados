@@ -546,6 +546,18 @@ func (b *Backend) Filters(id cluster.ContextID, gvr string) []backend.Filter {
 	return out
 }
 
+func (b *Backend) FilteredKinds(id cluster.ContextID) []string {
+	kinds := map[string]bool{}
+	for _, filters := range []map[string][]config.SavedFilter{b.settings.ResolveForCluster(string(id)).SavedFilters, b.filters[""], b.filters[string(id)]} {
+		for gvr, of := range filters {
+			if len(of) > 0 {
+				kinds[gvr] = true
+			}
+		}
+	}
+	return slices.Sorted(maps.Keys(kinds))
+}
+
 func (b *Backend) SaveFilters(id cluster.ContextID, gvr string, filters []config.SavedFilter) {
 	set := func(m *map[string]map[string][]config.SavedFilter, key string) {
 		kinds := maps.Clone((*m)[key])

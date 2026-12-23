@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -181,6 +182,14 @@ func overLine(id, says string, cursor, selected bool, c *look.Colors, do func(*g
 	})
 }
 
+// overHeading is a row above those of a group.
+func overHeading(title string, c *look.Colors) gui.View {
+	return gui.Row(gui.ContainerCfg{
+		ID: "over:group-" + title, Sizing: gui.FillFixed, Height: overRow, Color: c.Surface, Padding: gui.NewPadding(6, 18, 0, 10), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
+		VAlign: gui.VAlignMiddle, Clip: true, A11YRole: gui.AccessRoleHeading, A11YCfg: gui.A11YCfg{A11YLabel: title}, Content: []gui.View{look.Strong(title, c.Muted, 11)},
+	})
+}
+
 func overRowsView(count int, height int, c *look.Colors, key func(int) string, view func(int) gui.View) gui.View {
 	return rows(overList, count, overRow, gui.VirtualListCfg{
 		Sizing: gui.FillFixed, Height: float32(height * overRow), Color: c.Surface, A11YCfg: gui.A11YCfg{A11YLabel: "Matches"},
@@ -192,7 +201,8 @@ func (a *App) palette(w *gui.Window, c *look.Colors) gui.View {
 	p := a.overlay.palette
 	found := a.sh.Found(p)
 	p.Move(0, len(found))
-	width, height := overSize(w, len(found))
+	lines := p.Rows(found)
+	width, height := overSize(w, len(lines))
 	run := func(i int, w *gui.Window) {
 		if i < len(found) {
 			// First closed: what is done may open another one.
@@ -211,24 +221,42 @@ func (a *App) palette(w *gui.Window, c *look.Colors) gui.View {
 	content := []gui.View{a.input(inputID, placeholder, p.Query(), func(t string) {
 		p.SetQuery(t)
 		reveal(w, overList, 0)
-	}, func(w *gui.Window) { run(p.At, w) }, a.pickerKeys(&p.Cursor, len(found), height))}
+	}, func(w *gui.Window) { run(p.At, w) }, func(k gui.KeyCode, w *gui.Window) bool {
+		took := a.pickerKeys(&p.Cursor, len(found), height)(k, w)
+		if at := slices.IndexFunc(lines, func(r shell.Row) bool { return r.Heading == "" && r.At == p.At }); took && a.overlay.palette == p {
+			if p.At == 0 {
+				at = 0
+			}
+			reveal(w, overList, at)
+		}
+		return took
+	})}
 	if len(found) == 0 {
 		content = append(content, box(gui.FillFit, c.Surface, gui.Row(gui.ContainerCfg{Padding: gui.PadAll(10), SizeBorder: gui.NoBorder, Content: []gui.View{look.Small("Nothing matches", c.Muted)}})))
 	} else {
-		content = append(content, overRowsView(len(found), height, c, func(i int) string { return found[i].Kind + found[i].Title + found[i].Detail }, func(i int) gui.View {
-			f := found[i]
+		content = append(content, overRowsView(len(lines), height, c, func(i int) string {
+			if lines[i].Heading != "" {
+				return "# " + lines[i].Heading
+			}
+			return strconv.Itoa(lines[i].At) + found[lines[i].At].Title
+		}, func(i int) gui.View {
+			if h := lines[i].Heading; h != "" {
+				return overHeading(h, c)
+			}
+			at := lines[i].At
+			f := found[at]
 			line := []gui.View{}
 			if f.Kind == "Cluster" {
 				line = append(line, look.Dot(dotOf(c, f.Tone), 8))
 			}
 			title := look.CutMiddle(w, f.Title, 13, false, width*0.6)
-			line = append(line, look.Text(title, c.Fg, 13), look.Text(look.Cut(w, f.Detail, 11, false, width*0.35), c.Muted, 11), look.Gap())
+			line = append(line, look.Text(title, c.Fg, 13), look.Text(look.Cut(w, f.Detail, 11, false, width-60-look.Width(w, title)*1.1-look.Width(w, f.Keys)), c.Muted, 11), look.Gap())
 			if f.Keys != "" {
 				line = append(line, look.Text(f.Keys, c.Muted, 11))
-			} else if !p.ClustersOnly {
+			} else if p.Only {
 				line = append(line, look.Text(f.Kind, c.Muted, 11))
 			}
-			return overLine("over:row-"+strconv.Itoa(i), f.Title+", "+f.Kind+" "+f.Detail, i == p.At, false, c, func(w *gui.Window) { run(i, w) }, line...)
+			return overLine("over:row-"+strconv.Itoa(at), f.Title+", "+f.Kind+" "+f.Detail, at == p.At, false, c, func(w *gui.Window) { run(at, w) }, line...)
 		}))
 	}
 	return overBox("over:palette", says, width, c, content...)
