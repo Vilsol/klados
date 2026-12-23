@@ -86,19 +86,31 @@ func (r *Rows) sortOf(row, column int) any {
 	return nil
 }
 
-// Wraps says whether the texts of a column take as many lines as they need.
-func (r *Rows) Wraps(column int) bool {
-	return slices.ContainsFunc(r.Table.Rows, func(row model.TableRow) bool {
-		if column >= len(row.Cells) {
-			return false
+// Width is what a column of a table asks for: Natural by itself, and Least to
+// be read at all.
+type Width struct{ Least, Natural float32 }
+
+// Beside says which columns stand beside each other in a room, by their numbers
+// in order, and which have to go below each row: the widest first, never the
+// first one (columns-below.ts).
+func Beside(columns []Width, room float32) (beside, below []int) {
+	need := float32(0)
+	for i, c := range columns {
+		beside, need = append(beside, i), need+c.Least
+	}
+	for need > room && len(beside) > 1 {
+		at := 1
+		for i := range beside {
+			if i > at && columns[beside[i]].Natural > columns[beside[at]].Natural {
+				at = i
+			}
 		}
-		v, _ := row.Cells[column].(*Value)
-		if v == nil {
-			return false
-		}
-		text, ok := v.V.(*model.ValueText)
-		return ok && Or(text.MaxLines, 1) == 0
-	})
+		need -= columns[beside[at]].Least
+		below = append(below, beside[at])
+		beside = slices.Delete(beside, at, at+1)
+	}
+	slices.Sort(below)
+	return beside, below
 }
 
 // Missing is how many rows the host left out.

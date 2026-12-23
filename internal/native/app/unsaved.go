@@ -1,8 +1,6 @@
 package app
 
 import (
-	"errors"
-
 	"github.com/go-gui-org/go-gui/gui"
 
 	"github.com/Vilsol/klados/internal/cluster"
@@ -31,16 +29,7 @@ func (a *App) modal() bool {
 func (a *App) openYAML(w *gui.Window, o *shell.Object) *yamlview.View {
 	name := o.Kind + " " + o.ID.Name
 	return yamlview.Open(o.Ctx, w, a.b, o.Ref, yamlview.Options{
-		ID: yamlID, Kind: o.Kind, Window: a.ctx, Locked: a.sh.ReadOnly,
-		Late: func(err error) {
-			if err == nil {
-				a.sh.Say("The YAML of " + name + " was saved")
-			} else if _, uncertain := errors.AsType[*cluster.UncertainWriteError](err); uncertain {
-				a.sh.Say("It is not known whether the YAML of " + name + " was saved: " + err.Error())
-			} else {
-				a.sh.Say("The YAML of " + name + " was not saved: " + err.Error())
-			}
-		},
+		ID: yamlID, Kind: o.Kind, Window: a.ctx, Locked: a.sh.ReadOnly, Late: a.savedLate(name),
 		Discard: func(w *gui.Window, then func()) { a.discard(w, then) },
 	})
 }
@@ -106,10 +95,11 @@ func (a *App) discard(w *gui.Window, then func()) {
 
 // orphaned keeps what was typed when its cluster went away: disconnected, or
 // not in the kubeconfigs any more.
-func (a *App) orphaned(w *gui.Window, yaml *yamlview.View, o *shell.Object) {
+func (a *App) orphaned(w *gui.Window, yaml *yamlview.View) {
+	of := yaml.Model.Ref()
 	a.asks(w, &question{
 		title: "The cluster went away while you edited", of: yaml,
-		text: "Your changes of " + o.Kind + " " + o.ID.Name + " cannot be saved any more. You can take the text with you.",
+		text: "Your changes of " + a.sh.KindOf(of.GVR) + " " + of.Name + " cannot be saved any more. You can take the text with you.",
 		keep: "Copy the text", lose: "Discard",
 		done: func(lose bool) {
 			if !lose {

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -49,10 +50,10 @@ func (a *App) openPanel(p *page, tab detail.Tab) *panelTab {
 	o := p.o
 	t := &panelTab{a: a, page: p, tab: tab, id: fmt.Sprintf("object:%d-%s", p.n, tab.ID)}
 	t.p = tmpl.New(o.Ctx, tmpl.Options{
-		ID: t.id + "-panel", Site: a.sh.Site(), Said: true, Tell: a.toasts.Tell, Host: panelview.NewHost(a.ctx, a.b, t.off, t.shown),
+		ID: t.id + "-panel", Plugin: tab.Plugin, Site: t.site(), Tools: t.tools(), Said: true, Tell: a.toasts.Tell, Host: panelview.NewHost(a.ctx, a.b, t.off, t.shown),
 		Memory: a.panels.Memory(panelview.Scope{Kind: tab.Plugin + "/" + detailTab + "/" + tab.ID + " " + o.ID.GVR, Object: o.Ref.Context + "/" + o.ID.Namespace + "/" + o.ID.Name}),
 		Handlers: tmpl.Handlers{
-			Open: func(_ *gui.Window, ref *model.Ref) { a.openRef(ref) }, External: a.external, Filter: func(_ *gui.Window, gvr, key, value string) { a.sh.OpenFiltered(gvr, "label:"+key+"="+value) },
+			Open: func(_ *gui.Window, ref *model.Ref) { a.openRef(ref) }, External: a.openLink, Filter: func(_ *gui.Window, gvr, key, value string) { a.sh.OpenFiltered(gvr, "label:"+key+"="+value) },
 			Action: t.do, SelectTab: t.selectTab, Text: t.text,
 		},
 		Input: func(in realtime.PanelInput) {
@@ -203,11 +204,31 @@ func (t *panelTab) Focus(w *gui.Window) { w.SetFocus(t.id) }
 // Types: in the search of a table or of a long text.
 func (t *panelTab) Types(w *gui.Window) bool {
 	id := w.FocusID()
+	if tool := t.p.Tool(w); tool != nil && tool.Types(w) {
+		return true
+	}
 	return strings.HasPrefix(id, t.id) && (strings.HasSuffix(id, ":search") || strings.HasSuffix(id, ":find") || strings.HasSuffix(id, ":line"))
 }
 
-func (t *panelTab) Escape(*gui.Window) bool               { return false }
-func (t *panelTab) Shortcut(*gui.Event, *gui.Window) bool { return false }
+func (t *panelTab) Escape(w *gui.Window) bool {
+	tool := t.p.Tool(w)
+	return tool != nil && tool.Escape(w)
+}
+
+func (t *panelTab) Shortcut(e *gui.Event, w *gui.Window) bool {
+	tool := t.p.Tool(w)
+	return tool != nil && tool.Shortcut(e, w)
+}
+
+// panelGrabs says whether all keys are those of a shell in a panel.
+func (a *App) panelGrabs(w *gui.Window) bool {
+	t, ok := a.tab().(*panelTab)
+	if !ok {
+		return false
+	}
+	shell, ok := t.p.Tool(w).(shellTool)
+	return ok && shell.Grabs(w)
+}
 
 // View is the tab, which scrolls.
 func (t *panelTab) View(w *gui.Window) gui.View {
@@ -273,12 +294,6 @@ func (a *App) tell(w *gui.Window, tone, text, details string) {
 	a.toasts.Tell(w, panelview.Toast{Tone: tone, Text: text, Details: details, For: 6 * time.Second})
 }
 
-// external: the toolkit has no way to open a browser yet.
-func (a *App) external(w *gui.Window, url string) {
-	w.SetClipboard(url)
-	a.tell(w, "info", "The link was copied", "This preview cannot open a browser yet: "+url)
-}
-
 // do is what an action does by itself, without a change of the cluster.
 func (t *panelTab) do(w *gui.Window, act *model.Action) {
 	a, notYet := t.a, func(what string) { t.a.tell(w, "warn", "This preview does not show "+what+" yet", "") }
@@ -286,19 +301,18 @@ func (t *panelTab) do(w *gui.Window, act *model.Action) {
 	case model.ActionKindOpen:
 		if act.Ref != nil {
 			a.openRef(act.Ref)
+			if panelview.Or(act.In, "") == model.ActionInPage {
+				a.sh.SetFull(true)
+			}
 		}
 	case model.ActionKindExternal:
-		a.external(w, panelview.Or(act.Url, ""))
+		a.openLink(w, panelview.Or(act.Url, ""))
 	case model.ActionKindNavigate:
 		if n := act.Navigate; n != nil {
 			t.navigate(w, n, notYet)
 		}
 	case model.ActionKindOpenPanel:
-		if id := string(panelview.Or(act.Panel, "")); a.page.has(id) && act.Target == nil {
-			a.choose(w, id)
-		} else {
-			notYet("this panel")
-		}
+		t.openPanel(w, act, notYet)
 	case model.ActionKindDialog:
 		a.openDialog(t, act)
 	default:
@@ -332,7 +346,71 @@ func (t *panelTab) navigate(w *gui.Window, n *model.ActionNavigate, notYet func(
 		} else {
 			notYet("the tab " + id)
 		}
+	case "overview":
+		notYet("the overview of a cluster")
 	default:
-		notYet("this page")
+		notYet("the pages of plugins")
 	}
+}
+
+// openPanel goes to the tab of an object that has what the template asks for:
+// the window has no other place for it.
+func (t *panelTab) openPanel(w *gui.Window, act *model.Action, notYet func(string)) {
+	a, panel, of := t.a, panelview.Or(act.Panel, ""), t.page.o.ID
+	if ref := cmp.Or(act.Target, act.Ref); ref != nil {
+		of = shell.ObjectID{GVR: panelview.Or(ref.Gvr, of.GVR), Namespace: panelview.Or(ref.Namespace, ""), Name: ref.Name}
+	}
+	id := ""
+	switch panel {
+	case model.ActionPanelLogs:
+		if id = detail.Logs; of.GVR != podsGVR {
+			notYet("the logs of several pods")
+			return
+		}
+	case model.ActionPanelTerminal:
+		if id = detail.Terminal; of.GVR != podsGVR {
+			notYet("shells of anything but a pod")
+			return
+		}
+	case model.ActionPanelYaml, model.ActionPanelEdit:
+		id = detail.YAML
+	default:
+		notYet("port-forwards")
+		return
+	}
+	a.goal = goal{of: of, container: panelview.Or(act.Container, ""), edit: panel == model.ActionPanelEdit}
+	if of != t.page.o.ID {
+		a.chosen[of.GVR] = id
+		a.sh.OpenObject(of)
+		return
+	}
+	a.choose(w, id)
+	switch g := a.goal; {
+	case g.of != of: // the tab was opened with it
+	case g.edit:
+		a.editYAML(w)
+	case g.container == "":
+	case id == detail.Logs:
+		a.logs.view.Model.Show(g.container)
+	case id == detail.Terminal:
+		a.term.view.Model.Choose(g.container)
+	}
+	a.goal = goal{}
+}
+
+// goal is what an openPanel wants of the tab that it opens.
+type goal struct {
+	of        shell.ObjectID
+	container string
+	edit      bool
+}
+
+// takeGoal is that of a page, once.
+func (a *App) takeGoal(p *page) goal {
+	if a.goal.of != p.o.ID {
+		return goal{}
+	}
+	g := a.goal
+	a.goal = goal{}
+	return g
 }

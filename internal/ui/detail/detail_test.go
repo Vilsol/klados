@@ -205,6 +205,24 @@ func TestAllowed(t *testing.T) {
 	testza.AssertContains(t, refused, "is not permitted to list core.v1.events")
 	_, refused = allowed(detail.Events, nil)
 	testza.AssertEqual(t, "it names no object", refused)
+	for _, block := range []string{detail.Logs, detail.Terminal} {
+		_, refused = allowed(block, ref("core.v1.pods", "web"))
+		testza.AssertContains(t, refused, "is not permitted to ", "also of the panel's own pod")
+	}
+	testza.AssertContains(t, c.Site("example").Edits("core.v1.pods"), "is not permitted to update core.v1.pods")
+
+	c.Place.Access = json.RawMessage(`{"logs":true,"exec":true,"resources":[{"group":"","version":"v1","resource":"configmaps","verbs":["get","update"]}]}`)
+	for _, block := range []string{detail.Logs, detail.Terminal} {
+		_, refused = allowed(block, ref("core.v1.pods", "db"))
+		testza.AssertEqual(t, "", refused)
+		_, refused = allowed(block, ref("apps.v1.deployments", "web"))
+		testza.AssertEqual(t, "apps.v1.deployments is not a pod", refused)
+	}
+	_, refused = allowed(detail.YAML, ref("core.v1.configmaps", "app"))
+	testza.AssertEqual(t, "", refused)
+	testza.AssertEqual(t, "", c.Site("example").Edits("core.v1.configmaps"))
+	_, refused = allowed(detail.YAML, ref("core.v1.secrets", "db"))
+	testza.AssertContains(t, refused, "is not permitted to get core.v1.secrets")
 }
 
 // The model of an overview is one that the renderer reads, with the fields as

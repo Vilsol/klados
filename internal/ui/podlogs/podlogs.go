@@ -67,6 +67,8 @@ type View struct {
 	container string
 	previous  bool
 
+	resting bool // nobody looks
+
 	// Of the log that is read now.
 	run     context.Context
 	stop    context.CancelFunc
@@ -215,10 +217,30 @@ func (v *View) replaced() {
 	}
 }
 
+// Rest stops reading for as long as nobody looks; after that it goes on behind
+// the last line.
+func (v *View) Rest(on bool) {
+	if on == v.resting {
+		return
+	}
+	if v.resting = on; !on {
+		v.tend()
+		return
+	}
+	v.stop()
+	v.run, v.stop = context.WithCancel(v.ctx)
+	v.first, v.opening, v.older = nil, 0, false
+	for _, s := range v.sources {
+		if s.state == busy {
+			s.state, s.err = broken, nil
+		}
+	}
+}
+
 // tend begins to read what can be read by now.
 func (v *View) tend() {
 	defer v.opt.Changed()
-	if !v.known || v.cut || v.pod.Gone {
+	if !v.known || v.cut || v.pod.Gone || v.resting {
 		return
 	}
 	for _, c := range v.pod.Containers {

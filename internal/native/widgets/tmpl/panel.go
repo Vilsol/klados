@@ -104,7 +104,8 @@ type Options struct {
 	Memory panelview.Memory
 	// Site is where the panel stands, for its host blocks; without one they show
 	// nothing.
-	Site *detail.Site
+	Site  *detail.Site
+	Tools Tools
 	// Said: whoever draws the panel says how it stands with its object, so its
 	// blocks do not say it again.
 	Said bool
@@ -133,6 +134,7 @@ type Panel struct {
 	frame   uint64
 	secrets map[string]*secret
 	hosts   map[hostKey]*hosted
+	shown   map[string]uint64  // the frame in which a Tool was drawn last, by its FocusID
 	views   map[string]*viewed // tables over views, by block
 	longs   map[string]*long   // texts that were read, by block
 	wishes  map[string]*wish   // more of a list, by its k
@@ -182,7 +184,7 @@ func New(ctx context.Context, opt Options) *Panel {
 	}
 	p := &Panel{
 		ctx: ctx, opt: opt, used: map[string]int{}, memo: map[memoKey]*memoized{},
-		secrets: map[string]*secret{}, hosts: map[hostKey]*hosted{}, views: map[string]*viewed{}, longs: map[string]*long{}, wishes: map[string]*wish{}, spots: map[string]*spot{}, asked: map[string]string{}, tables: map[string]*panelview.TableState{}, trees: map[string]*panelview.TreeState{}, stops: map[string]kept{}, forms: map[string]*formView{},
+		secrets: map[string]*secret{}, hosts: map[hostKey]*hosted{}, shown: map[string]uint64{}, views: map[string]*viewed{}, longs: map[string]*long{}, wishes: map[string]*wish{}, spots: map[string]*spot{}, asked: map[string]string{}, tables: map[string]*panelview.TableState{}, trees: map[string]*panelview.TreeState{}, stops: map[string]kept{}, forms: map[string]*formView{},
 	}
 	p.actions = panelview.NewActions(p.window())
 	return p
@@ -253,6 +255,10 @@ func (p *Panel) Set(w *gui.Window, data []byte) error {
 func (p *Panel) Close() {
 	p.closed = true
 	p.Rest()
+	for key, h := range p.hosts {
+		h.end()
+		delete(p.hosts, key)
+	}
 	for _, v := range p.views {
 		v.l.Close()
 	}
@@ -414,8 +420,12 @@ func (p *Panel) forget() {
 		}
 	}
 	for key, h := range p.hosts {
-		if h.frame != p.frame {
-			h.Stop()
+		switch {
+		case h.frame == p.frame:
+		case h.tool != nil && h.tool.Unsaved():
+			h.tool.Rest(true) // until the block is there again, or the panel closes
+		default:
+			h.end()
 			delete(p.hosts, key)
 		}
 	}

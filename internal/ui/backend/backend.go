@@ -55,6 +55,7 @@ import (
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/logs"
+	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/resource"
 	"github.com/Vilsol/klados/internal/services"
@@ -179,6 +180,10 @@ type Backend interface {
 	// change that a question is about, and changes nothing.
 	RunAction(ctx context.Context, req services.ActionRequest, fn func(services.ActionResult))
 	PreviewAction(ctx context.Context, req services.ActionRequest, fn func(services.ActionResult))
+
+	// PluginAccess is what the manifest of a plugin declares; nothing for one that
+	// is not active.
+	PluginAccess(name string) plugin.PermissionSet
 
 	// PanelText gives all of a long text of a panel's state, whose model has the
 	// beginning of it, or why not, once. A *services.ActionRefusal with

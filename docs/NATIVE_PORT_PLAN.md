@@ -1164,7 +1164,7 @@ renderer tasks that make the conformance suite real (T21 to T24, T36).
 | N4.1 to N4.12 (cut into tasks, and what is done: 7.7.1) | go-gui template renderer for the `ui/1.0` vocabulary, from `spikes/pluginui/gogui/render`, joining the conformance suite as its third runner (12 tasks, the plugin UI plan's figure) | `internal/native/widgets/tmpl/`, `testdata/ui-conformance/` | plugin UI T7, T8, T11, T36 |
 | N4.13 | Detail frame: page and drawer, tab bar from `detailPanels`, template tabs and host blocks, the deleted-object banner. **Done** (7.7.3) | app | N4.1 |
 | N4.14 | Object actions toolbar and dialogs (scale, rollback, drain, expand, the four deletes, cordon, cron); `objectAction` templates where an action is a patch. **Done** (7.7.4) but for drain, which waits for operations (N4.22), and the templates, as the client loads no plugins | `internal/native/app/toolbar.go`, `internal/ui/shell/actions.go`, `internal/services/bulk.go` | N2.1, plugin UI T15, T16 |
-| N4.15 | Host blocks in the renderer: events and related on the list widget, yaml and diff on the editor; logs and terminal placeholders until stage 5 | tmpl, widgets | N4.13 |
+| N4.15 | Host blocks in the renderer: events, related, metadata, code and yaml, logs, terminal. **Done** (7.7.1), but for the log of several pods | tmpl, widgets | N4.13 |
 | N4.16 to N4.23 (cut into tasks, and what is done: 7.7.2) | Built-in templates for the 27 (a) rows (8 tasks). Shared with the web app, which renders them with its own renderer; each replaces a Svelte panel there | `internal/plugin/ui/builtin/`, `frontend/src/lib/components/panels/` removals | plugin UI T21 to T24, T27, T29 |
 | N4.24 | Native checks 20, 28 and 50 on the full detail frame | checks | N4.13 to N4.23 |
 
@@ -1188,11 +1188,8 @@ the old panels with its browser checks green; detail checks green.
 | N4.8 | `table` over a view (`viewTable`): the app's list in a panel (`panelview/viewtable.go`, `viewcell.go`; `viewtable.go`) | done; bulk actions wait for the protocol |
 | N4.9 | `list`, `steps`, `timeline` (`collections.go`), `tree` | done; a `tree` with `roots` only, as its sources are T44's |
 | N4.10 | `form` with the 15 inputs, and the `dialog` of a model with its steps (`panelview/forms*.go`; `form*.go`, `dialog.go`; the window: `app/dialog.go`) | done; a `code` input has no completion or checks from its `schema`, and dates are typed, without a calendar |
-| N4.11 | Host blocks: `metadata`, `related`, `events` (`host.go`, `internal/ui/detail`), code with a `source` (`code.go`), `yaml`, `logs` and `terminal`. This is N4.15 | the first four done (7.7.3); the others open: `yaml` on `widgets/yamlview`, `logs` on `widgets/podlogs` |
+| N4.11 | Host blocks: `metadata`, `related`, `events` (`host.go`, `internal/ui/detail`), code with a `source` (`code.go`), `yaml`, `logs` and `terminal` (`tools.go`, `app/paneltools.go`). This is N4.15 | done; the log of several pods (`logs.selector`) says that it is not there yet |
 | N4.12 | `chart` (this is N6.5) | open, stage 6 |
-
-The rest of N4.11 adds files of its own to
-`widgets/tmpl` and registers its blocks there. N4.13 needs none of them.
 
 **How to add a block.** In a new file:
 
@@ -1232,10 +1229,14 @@ rows, focus. The order is kept for the session, the rest until the panel closes.
 - The keyboard is at a cell, which is the one stop of the table. While its row is
   scrolled out of sight an empty shape stands in for it, so its keys still work.
 - Widths come from the four longest texts of each column. What is left goes to
-  the columns without a width of their own; what lacks comes from them, and then
-  the table scrolls sideways, its header with it (`ScrollLinkX`).
-- A column whose texts wrap (`maxLines: 0`, the message of `conditions`) keeps 240 px:
-  some words in every line, and the rest of the table a scroll away.
+  the columns without a width of their own.
+- **No room** (`panelview.Beside`): what lacks comes first from the columns that can
+  give some, down to their least width: a text that wraps to its longest word and a
+  third of its length, up to 240 px, a meter to its label and a bar of 32 px. Then the
+  widest columns go below each row, as on the web: a line each, with their name, never
+  the first column. Their names stand in a second line of the header and sort, a line
+  without a value is left out, and the arrows go through the cells that a row has. So
+  nothing scrolls sideways.
 - `Handlers.OpenRows` is told which rows are open. No message takes it to the
   host yet, so whoever has none sets none, and a row without blocks cannot open.
 - Bulk actions show, off, with the reason: RunAction has no field for rows.
@@ -1300,6 +1301,30 @@ of the tables with rows. The engine has the rows, whatever their number.
   since a watch lacks `binaryData`: when the block is drawn, which in a closed
   section is when it is opened, and again for another resource version, and when the
   cluster is back.
+
+**Logs, terminals and YAML** (`Place.tool`) are widgets of the window
+(`widgets/podlogs`, `podshell`, `yamlview`), which `tmpl.Options.Tools` opens; the
+renderer has their caption, height, permission and end.
+
+- 60% of the window, 256 px at least; a terminal without a shell is as high as what
+  it says. The caption is klados' word on what is shown.
+- *A shell* opens on a click only, and is one of the window's: it runs on after the
+  panel, and the Terminal tab of its pod and Alt+S have it. On the web it ends with its
+  block. A block shows the shells that were opened like its own (with its `command`,
+  or without one); of two blocks with the same one the second says "It is shown above".
+- *A log* rests while nobody looks (`podlogs.View.Rest`), and goes on behind its last
+  line. `tail` has no meaning here: older lines come when the user scrolls to them.
+- *An editor* opens to read, with Edit, if the plugin may update the kind and the
+  cluster is not read-only; else the object is static text. The values of a Secret are
+  read on a click. One that is open stays when editing is no longer allowed, and does
+  not save. With something typed it outlives its block, is asked about before the page
+  closes, and the text can be taken along when the cluster goes away.
+- *Keys*: `Panel.Tool` is the one that has the keyboard, and gets the keys that its tab
+  would; a shell gets all of them (`App.panelGrabs`). Out: Ctrl+Shift+M, then Tab, and
+  Escape, then Tab.
+- A dialog has none of them, and says so.
+
+**A card** that folds is remembered for each object, a section for each kind.
 
 **More of a list** (`more.go`, PLUGIN_UI.md 4.2.1): "Show N more" calls
 `Handlers.SelectTab` with the key of the list and `next`. The keyboard goes from the
@@ -1395,8 +1420,8 @@ removed and added lines have "−" and "+" in the text; a tile reads value first
 the order of a column is in the description of its button; a cell of a table has
 the name of what is in it; the current step is a selected one; what is chosen in a
 list is in the description of its button; the title of a column of a view table also
-says which one it is. What the models that do not pass whole lack is the rest of
-N4.11.
+says which one it is. A table is held to its file with room for all its columns. All
+171 models pass whole.
 
 **The suite has no model** with an `icon`, `image`, `labels` or `secret` value
 (only `values.svelte.test.ts` and the tests of `widgets/tmpl` check them). Both
@@ -1495,13 +1520,6 @@ nothing: the client has no port-forwards and says so in
 
 What the native renderer has to add since:
 
-- **`card.collapsible`** and `collapsed` (4.5.6): as in a section, but kept for each
-  object, with the badge in the header and `actions` in what folds. Until then
-  `webhooks/full` and `bare` of the suite fail in `native:check`.
-- **A table without room for its columns** (`rows` and `conditions`): the widest go
-  below the row, a line each with their name (4.16, "No room"; the widths are in
-  `columns-below.ts`). The accessibility tree of the suite is that of a table with
-  room, and stays.
 - **View tables and list columns:** `openPanel` in `rowActions` or `onRowClick` goes to
   RunAction with the row, like a dialog: only `perform.target` is the row's object.
   A `listColumn` with `column.onClick` (4.17) waits for plugins in the client.
@@ -1569,17 +1587,21 @@ Toasts are the window's, so they outlive the page.
 **Keys.** Ctrl+PgDn and Ctrl+PgUp go through the tabs, the arrows on the bar too,
 Enter in the list goes into the tab, Ctrl+E edits the YAML from any tab.
 
+**Where a template leads.** `openPanel` with `logs`, `terminal`, `yaml` or `edit` goes to
+that tab of the page of its target, on the container it names; `open` in a `page` gives
+the object the whole page; a link opens the browser. Port-forwards, the logs of
+several pods, the overview of a cluster and the pages of plugins are not there yet,
+and a toast says so.
+
 **What loading plugins would need**, which `boot.Options.Plugins` does for tests
 only: an answer to two processes sharing one plugin's storage (the comment of
-`internal/ui/boot`); `Site.Access` from the manifest, as the blocks check it; their tabs
-in the bar, by `order` and after `when` (`ui.Slot.Depends` takes an open panel to
-know); the other slots; images (`Handlers.Asset`).
+`internal/ui/boot`); their tabs in the bar, by `order` and after `when`
+(`ui.Slot.Depends` takes an open panel to know); the other slots; images (`Handlers.Asset`).
 
 **Otherwise than on the web.** Namespace, node, service account, service and
 volume of an overview are links, and badges have the colour of their word. A
 label is no link to a search, and labels are not edited here yet. Containers are a
-table, without env, mounts and port-forwards (N4.23). A link to a web page is
-copied, as the toolkit cannot open a browser.
+table, without env, mounts and port-forwards (N4.23).
 
 **Measured** (`-bench Open`, 1920 x 1080 over 10,000 pods of which 100 change
 each second, load average 30 on 12 threads), from the click on a row to the frame with the content,

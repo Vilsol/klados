@@ -65,12 +65,12 @@ func (a *App) openDialog(t *panelTab, act *model.Action) {
 	d.ctx, d.end = context.WithCancel(a.ctx)
 	away := func(do func()) { a.leaveDialog(do) }
 	d.p = tmpl.New(d.ctx, tmpl.Options{
-		ID: "dialog:plugin", Plugin: t.tab.Plugin, Site: a.sh.Site(), Tell: a.toasts.Tell, Host: panelview.NewHost(a.ctx, a.b, t.off, d.shown), Level: 3,
+		ID: "dialog:plugin", Plugin: t.tab.Plugin, Site: t.site(), Tell: a.toasts.Tell, Host: panelview.NewHost(a.ctx, a.b, t.off, d.shown), Level: 3,
 		Input: d.input, Sources: a.sources(d),
 		Frame: &tmpl.Frame{Blocked: d.lost, Leave: func() { away(func() {}) }, Done: d.close, Aside: d.stepAside, Back: d.comeBack, Hidden: func() bool { return d.hidden }},
 		Handlers: tmpl.Handlers{
 			Open:     func(_ *gui.Window, ref *model.Ref) { away(func() { a.openRef(ref) }) },
-			External: a.external,
+			External: a.openLink,
 			Filter: func(_ *gui.Window, gvr, key, value string) {
 				away(func() { a.sh.OpenFiltered(gvr, "label:"+key+"="+value) })
 			},
