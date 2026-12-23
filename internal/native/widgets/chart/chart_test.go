@@ -140,6 +140,18 @@ func TestLegend(t *testing.T) {
 	testza.AssertTrue(t, r.has(gui.AccessRoleCheckbox, "pod-20"))
 }
 
+// Neither no room nor no values is a reason to fail.
+func TestLittle(t *testing.T) {
+	r := open(t, 80, 300, cpu())
+	r.mouse(gui.EventMouseMove, r.charts[0], 0.5)
+	r = open(t, 400, 300, core.Data{Title: "Nothing", Series: []core.Series{{Name: "web"}}, Limits: cpu().Limits, Marks: cpu().Marks})
+	r.w.SetFocus(r.charts[0].ID)
+	r.mouse(gui.EventMouseMove, r.charts[0], 0.5)
+	r.key(gui.KeyLeft)
+	testza.AssertEqual(t, "No values.", r.node(gui.AccessRoleImage, "Nothing").Description)
+	r.click(r.charts[0].ID + ":table")
+}
+
 func TestTable(t *testing.T) {
 	r := open(t, 900, 700, cpu())
 	a := r.charts[0]

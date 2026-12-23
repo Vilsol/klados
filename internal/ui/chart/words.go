@@ -21,7 +21,7 @@ func Clock(t float64, r Range, loc *time.Location) string {
 // Summary is the chart in words, for who cannot see it.
 func (c *Chart) Summary(r Range, hidden func(series int) bool, loc *time.Location) string {
 	var parts []string
-	seen, left := 0, 0
+	seen, left, empty := 0, 0, true
 	for i, s := range c.Series {
 		if hidden(i) {
 			continue
@@ -41,12 +41,13 @@ func (c *Chart) Summary(r Range, hidden func(series int) bool, loc *time.Locatio
 			parts = append(parts, s.Name+": no values.")
 			continue
 		}
+		empty = false
 		parts = append(parts, fmt.Sprintf("%s: %s at the end, lowest %s, highest %s.", s.Name, c.Unit.Format(last), c.Unit.Format(lo), c.Unit.Format(hi)))
 	}
 	if left > 0 {
 		parts = append(parts, fmt.Sprintf("%d more series.", left))
 	}
-	if seen == 0 {
+	if empty {
 		return "No values."
 	}
 	for _, l := range c.Limits[:min(len(c.Limits), told)] {

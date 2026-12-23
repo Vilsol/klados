@@ -15,6 +15,9 @@ import (
 
 func (v *View) drawLines(dc *gui.DrawContext) {
 	v.Draws++
+	if v.plotW() < 1 {
+		return
+	}
 	c := v.look
 	v.drawScales(dc, c)
 	h := above + v.plotH()
@@ -193,6 +196,9 @@ func (v *View) drawMarks(dc *gui.DrawContext, c *look.Colors) {
 func (v *View) drawOver(dc *gui.DrawContext) {
 	c := v.look
 	top, h := float32(above), v.plotH()
+	if v.plotW() < 1 {
+		return
+	}
 	if v.drag {
 		a, b := v.x(min(v.from, v.to)), v.x(max(v.from, v.to))
 		dc.FilledRect(a, top, b-a, h, c.Accent.WithOpacity(0.2))

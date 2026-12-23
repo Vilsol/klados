@@ -1538,7 +1538,7 @@ host blocks.
 | Kinds | Tabs |
 |---|---|
 | Pods | Overview, Logs, Terminal, Events, Metrics, YAML |
-| Deployments, StatefulSets, DaemonSets, Nodes | Overview, Events, Metrics, YAML |
+| Deployments, StatefulSets, DaemonSets, Nodes | Overview, the template if there is one (Details), Events, Metrics, YAML |
 | ResourceQuotas, LimitRanges, HPAs, PodDisruptionBudgets, StorageClasses | Overview, the template (Usage, Limits, Scaling, Budget, Parameters), Events, YAML; HPAs have Metrics, too |
 | Custom and other kinds without a descriptor | Overview, YAML, Events, Conditions, Related |
 | Every other kind | Overview, Events, YAML |

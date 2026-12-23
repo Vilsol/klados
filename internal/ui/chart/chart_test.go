@@ -252,6 +252,7 @@ func TestSummary(t *testing.T) {
 	d := Data{Unit: Bytes, Series: []Series{line("web", 0, 60, 1<<20, 3<<20, 2<<20), line("idle", 1000, 60, 1)}, Limits: []Limit{{Label: "Limit web", Points: []Point{{0, 8 << 20}}}}, Marks: []Mark{{60, "OOMKilled", list.Bad}}}
 	testza.AssertEqual(t, "From 00:00:00 to 00:02:00. web: 2 MiB at the end, lowest 1 MiB, highest 3 MiB. idle: no values. Limit web: 8 MiB. OOMKilled at 00:01:00.", New(d).Summary(Range{0, 120}, all, time.UTC))
 	testza.AssertEqual(t, "No values.", New(Data{}).Summary(Range{}, all, time.UTC))
+	testza.AssertEqual(t, "No values.", New(Data{Series: []Series{{Name: "web"}}}).Summary(Range{}, all, time.UTC))
 	d.Marks = append(d.Marks, Mark{T: 90, Label: "CPU Throttled"}, Mark{T: 105, Label: "CPU Throttled"})
 	testza.AssertTrue(t, strings.HasSuffix(New(d).Summary(Range{0, 120}, all, time.UTC), "OOMKilled at 00:01:00. CPU Throttled 2 times, last at 00:01:45."))
 	d.Series, d.Limits = nil, nil
