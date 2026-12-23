@@ -1,0 +1,18 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: shop, namespace: argocd, uid: a0000000-0000-4000-8000-000000000001, annotations: {}}
+spec:
+  source: {repoURL: "https://git.example.com/shop.git", path: deploy, targetRevision: main}
+  destination: {namespace: shop, server: "https://kubernetes.default.svc"}
+status:
+  sync: {status: OutOfSync, revision: 4f2a9c1}
+  health: {status: Degraded}
+  operationState: {phase: Succeeded, message: successfully synced (all tasks run), startedAt: "2026-12-20T11:40:00Z", finishedAt: "2026-12-20T11:40:12Z"}
+  resources:
+    - {group: apps, version: v1, kind: Deployment, namespace: shop, name: checkout, status: Synced, health: {status: Degraded}}
+    - {group: apps, version: v1, kind: Deployment, namespace: shop, name: worker, status: OutOfSync, health: {status: Missing}}
+    - {version: v1, kind: Service, namespace: shop, name: checkout, status: Synced, health: {status: Healthy}}
+    - {group: networking.k8s.io, version: v1, kind: Ingress, namespace: shop, name: checkout, status: Synced, health: {status: Healthy}}
+  history:
+    - {id: 1, revision: 9b01c77, deployedAt: "2026-12-19T09:12:00Z", initiatedBy: {automated: true}}
+    - {id: 2, revision: 4f2a9c1, deployedAt: "2026-12-20T11:40:12Z", initiatedBy: {username: ada}}

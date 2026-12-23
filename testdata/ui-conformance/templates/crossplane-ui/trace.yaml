@@ -1,0 +1,35 @@
+# Row 36 of docs/PLUGIN_UI.md, section 12: a Crossplane composite resource, with
+# the tree that "crossplane beta trace" prints.
+schema: ui/1.1
+slot: detailTab
+id: trace
+label: Composition
+gvr: platform.example.org.v1alpha1.xdatabases
+blocks:
+  - conditions: null
+    polarity: {Synced: positive}
+  - section:
+      title: Composed resources
+      blocks:
+        - tree:
+            source: {references: {root: self, follow: "item.?spec.resourceRefs.orValue([]).filter(r, has(r.name)).map(r, refOf(r))"}}
+            expandDepth: 3
+            node:
+              label: "${item.kind}/${item.metadata.name}"
+              value: {badge: "conditionStatus(item, 'Ready') == 'True' ? 'Ready' : condition(item, 'Ready').?reason.orValue('Waiting')", tone: "conditionStatus(item, 'Ready') == 'True' ? 'ok' : 'warn'"}
+  - table:
+      title: Resource references
+      rows: "spec.?resourceRefs.orValue([])"
+      columns:
+        - {label: Kind, value: {text: row.kind}}
+        - {label: Name, value: {ref: refOf(row)}}
+      empty: Nothing composed yet
+  - actions:
+      - id: pause
+        label: Pause
+        when: "metadata.?annotations['crossplane.io/paused'].orValue('') != 'true'"
+        patch: {body: "{'metadata': {'annotations': {'crossplane.io/paused': 'true'}}}", undo: {body: "{'metadata': {'annotations': {'crossplane.io/paused': null}}}"}}
+      - id: resume
+        label: Resume
+        when: "metadata.?annotations['crossplane.io/paused'].orValue('') == 'true'"
+        patch: {body: "{'metadata': {'annotations': {'crossplane.io/paused': null}}}"}

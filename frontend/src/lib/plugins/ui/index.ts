@@ -4,6 +4,7 @@
 import "./actions";
 import "./chart";
 import "./collections";
+import "./graph";
 import "./host";
 import "./inputs/register";
 

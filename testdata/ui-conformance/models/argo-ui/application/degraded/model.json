@@ -1,0 +1,640 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "application",
+  "label": "Argo CD",
+  "blocks": [
+    {
+      "t": "fields",
+      "k": "0",
+      "layout": "inline",
+      "items": [
+        {
+          "label": "Sync",
+          "value": {
+            "t": "badge",
+            "text": "OutOfSync",
+            "tone": "warn",
+            "copy": "OutOfSync"
+          }
+        },
+        {
+          "label": "Health",
+          "value": {
+            "t": "badge",
+            "text": "Degraded",
+            "tone": "warn",
+            "copy": "Degraded"
+          }
+        },
+        {
+          "label": "Revision",
+          "value": {
+            "t": "text",
+            "text": "4f2a9c1",
+            "mono": true,
+            "copy": "4f2a9c1"
+          }
+        },
+        {
+          "label": "Repository",
+          "value": {
+            "t": "link",
+            "text": "git.example.com/shop.git",
+            "url": "https://git.example.com/shop.git",
+            "safe": true,
+            "copy": "https://git.example.com/shop.git"
+          }
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "1",
+      "title": "Last operation",
+      "blocks": [
+        {
+          "t": "steps",
+          "k": "1.0",
+          "steps": [
+            {
+              "label": "Started",
+              "state": "done"
+            },
+            {
+              "label": "Sync",
+              "detail": "successfully synced (all tasks run)",
+              "state": "done"
+            },
+            {
+              "label": "Finished",
+              "state": "done"
+            }
+          ],
+          "orientation": "horizontal"
+        },
+        {
+          "t": "fields",
+          "k": "1.1",
+          "layout": "grid",
+          "items": [
+            {
+              "label": "Phase",
+              "value": {
+                "t": "badge",
+                "text": "Succeeded",
+                "tone": "ok",
+                "copy": "Succeeded"
+              }
+            },
+            {
+              "label": "Started",
+              "value": {
+                "t": "time",
+                "at": "2026-12-20T11:40:00Z",
+                "format": "relative",
+                "copy": "2026-12-20T11:40:00Z"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "2",
+      "title": "Managed objects",
+      "blocks": [
+        {
+          "t": "graph",
+          "k": "2.0",
+          "graph": {
+            "layout": "layered-lr",
+            "width": 936,
+            "height": 318,
+            "boxWidth": 184,
+            "boxHeight": 48,
+            "nodes": [
+              {
+                "k": "argoproj.io.v1alpha1.applications|argocd|shop",
+                "label": "shop",
+                "group": "Application",
+                "badge": {
+                  "t": "badge",
+                  "text": "Degraded",
+                  "tone": "warn"
+                },
+                "ref": {
+                  "gvr": "argoproj.io.v1alpha1.applications",
+                  "kind": "Application",
+                  "namespace": "argocd",
+                  "name": "shop",
+                  "text": "shop"
+                },
+                "x": 16,
+                "y": 152
+              },
+              {
+                "k": "apps.v1.deployments|shop|checkout",
+                "label": "checkout",
+                "group": "Deployment",
+                "ref": {
+                  "gvr": "apps.v1.deployments",
+                  "group": "apps",
+                  "kind": "Deployment",
+                  "namespace": "shop",
+                  "name": "checkout",
+                  "text": "checkout",
+                  "served": true
+                },
+                "x": 256,
+                "y": 50
+              },
+              {
+                "k": "apps.v1.deployments|shop|worker",
+                "label": "worker",
+                "group": "Deployment",
+                "tone": "warn",
+                "ref": {
+                  "gvr": "apps.v1.deployments",
+                  "group": "apps",
+                  "kind": "Deployment",
+                  "namespace": "shop",
+                  "name": "worker",
+                  "text": "worker",
+                  "served": true
+                },
+                "detail": "Does not exist",
+                "x": 256,
+                "y": 118
+              },
+              {
+                "k": "core.v1.services|shop|checkout",
+                "label": "checkout",
+                "group": "Service",
+                "ref": {
+                  "gvr": "core.v1.services",
+                  "kind": "Service",
+                  "namespace": "shop",
+                  "name": "checkout",
+                  "text": "checkout",
+                  "served": true
+                },
+                "x": 256,
+                "y": 186
+              },
+              {
+                "k": "networking.k8s.io.v1.ingresses|shop|checkout",
+                "label": "checkout",
+                "group": "Ingress",
+                "tone": "warn",
+                "ref": {
+                  "gvr": "networking.k8s.io.v1.ingresses",
+                  "group": "networking.k8s.io",
+                  "kind": "Ingress",
+                  "namespace": "shop",
+                  "name": "checkout",
+                  "text": "checkout",
+                  "served": true
+                },
+                "detail": "networking.k8s.io.v1.ingresses is not declared by the plugin (a lookup needs get)",
+                "x": 256,
+                "y": 254
+              },
+              {
+                "k": "apps.v1.replicasets|shop|checkout-6d5f7c9b8",
+                "label": "checkout-6d5f7c9b8",
+                "group": "ReplicaSet",
+                "ref": {
+                  "gvr": "apps.v1.replicasets",
+                  "kind": "ReplicaSet",
+                  "namespace": "shop",
+                  "name": "checkout-6d5f7c9b8",
+                  "text": "checkout-6d5f7c9b8"
+                },
+                "x": 496,
+                "y": 16
+              },
+              {
+                "k": "apps.v1.replicasets|shop|checkout-7c4b9d6f5",
+                "label": "checkout-7c4b9d6f5",
+                "group": "ReplicaSet",
+                "ref": {
+                  "gvr": "apps.v1.replicasets",
+                  "kind": "ReplicaSet",
+                  "namespace": "shop",
+                  "name": "checkout-7c4b9d6f5",
+                  "text": "checkout-7c4b9d6f5"
+                },
+                "x": 496,
+                "y": 84
+              },
+              {
+                "k": "core.v1.pods|shop|checkout-7c4b9d6f5-k2x8p",
+                "label": "checkout-7c4b9d6f5-k2x8p",
+                "group": "Pod",
+                "badge": {
+                  "t": "badge",
+                  "text": "Running",
+                  "tone": "ok"
+                },
+                "tone": "ok",
+                "ref": {
+                  "gvr": "core.v1.pods",
+                  "kind": "Pod",
+                  "namespace": "shop",
+                  "name": "checkout-7c4b9d6f5-k2x8p",
+                  "text": "checkout-7c4b9d6f5-k2x8p"
+                },
+                "x": 736,
+                "y": 50
+              },
+              {
+                "k": "core.v1.pods|shop|checkout-7c4b9d6f5-zq4lw",
+                "label": "checkout-7c4b9d6f5-zq4lw",
+                "group": "Pod",
+                "badge": {
+                  "t": "badge",
+                  "text": "Failed",
+                  "tone": "error"
+                },
+                "tone": "error",
+                "ref": {
+                  "gvr": "core.v1.pods",
+                  "kind": "Pod",
+                  "namespace": "shop",
+                  "name": "checkout-7c4b9d6f5-zq4lw",
+                  "text": "checkout-7c4b9d6f5-zq4lw"
+                },
+                "x": 736,
+                "y": 118
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "path": [
+                  200,
+                  176,
+                  228,
+                  176,
+                  228,
+                  74,
+                  256,
+                  74
+                ]
+              },
+              {
+                "from": 0,
+                "to": 2,
+                "path": [
+                  200,
+                  176,
+                  228,
+                  176,
+                  228,
+                  142,
+                  256,
+                  142
+                ]
+              },
+              {
+                "from": 0,
+                "to": 3,
+                "path": [
+                  200,
+                  176,
+                  228,
+                  176,
+                  228,
+                  210,
+                  256,
+                  210
+                ]
+              },
+              {
+                "from": 0,
+                "to": 4,
+                "path": [
+                  200,
+                  176,
+                  228,
+                  176,
+                  228,
+                  278,
+                  256,
+                  278
+                ]
+              },
+              {
+                "from": 1,
+                "to": 5,
+                "path": [
+                  440,
+                  74,
+                  468,
+                  74,
+                  468,
+                  40,
+                  496,
+                  40
+                ]
+              },
+              {
+                "from": 1,
+                "to": 6,
+                "path": [
+                  440,
+                  74,
+                  468,
+                  74,
+                  468,
+                  108,
+                  496,
+                  108
+                ]
+              },
+              {
+                "from": 6,
+                "to": 7,
+                "path": [
+                  680,
+                  108,
+                  708,
+                  108,
+                  708,
+                  74,
+                  736,
+                  74
+                ]
+              },
+              {
+                "from": 6,
+                "to": 8,
+                "path": [
+                  680,
+                  108,
+                  708,
+                  108,
+                  708,
+                  142,
+                  736,
+                  142
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "t": "table",
+      "k": "3",
+      "source": "rows",
+      "title": "Resources",
+      "total": 4,
+      "columns": [
+        {
+          "id": "kind",
+          "label": "Kind",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "name",
+          "label": "Name",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "sync",
+          "label": "Sync",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "health",
+          "label": "Health",
+          "align": "start",
+          "width": "auto"
+        }
+      ],
+      "rows": [
+        {
+          "k": "0",
+          "cells": [
+            {
+              "t": "text",
+              "text": "Deployment",
+              "sort": "Deployment"
+            },
+            {
+              "t": "ref",
+              "text": "checkout",
+              "ref": {
+                "gvr": "apps.v1.deployments",
+                "group": "apps",
+                "kind": "Deployment",
+                "namespace": "shop",
+                "name": "checkout",
+                "text": "checkout",
+                "served": true
+              },
+              "sort": "checkout"
+            },
+            {
+              "t": "badge",
+              "text": "Synced",
+              "tone": "ok",
+              "sort": "Synced"
+            },
+            {
+              "t": "badge",
+              "text": "Degraded",
+              "tone": "warn",
+              "sort": "Degraded"
+            }
+          ]
+        },
+        {
+          "k": "1",
+          "cells": [
+            {
+              "t": "text",
+              "text": "Deployment",
+              "sort": "Deployment"
+            },
+            {
+              "t": "ref",
+              "text": "worker",
+              "ref": {
+                "gvr": "apps.v1.deployments",
+                "group": "apps",
+                "kind": "Deployment",
+                "namespace": "shop",
+                "name": "worker",
+                "text": "worker",
+                "served": true
+              },
+              "sort": "worker"
+            },
+            {
+              "t": "badge",
+              "text": "OutOfSync",
+              "tone": "warn",
+              "sort": "OutOfSync"
+            },
+            {
+              "t": "badge",
+              "text": "Missing",
+              "tone": "error",
+              "sort": "Missing"
+            }
+          ]
+        },
+        {
+          "k": "2",
+          "cells": [
+            {
+              "t": "text",
+              "text": "Service",
+              "sort": "Service"
+            },
+            {
+              "t": "ref",
+              "text": "checkout",
+              "ref": {
+                "gvr": "core.v1.services",
+                "kind": "Service",
+                "namespace": "shop",
+                "name": "checkout",
+                "text": "checkout",
+                "served": true
+              },
+              "sort": "checkout"
+            },
+            {
+              "t": "badge",
+              "text": "Synced",
+              "tone": "ok",
+              "sort": "Synced"
+            },
+            {
+              "t": "badge",
+              "text": "Healthy",
+              "tone": "ok",
+              "sort": "Healthy"
+            }
+          ]
+        },
+        {
+          "k": "3",
+          "cells": [
+            {
+              "t": "text",
+              "text": "Ingress",
+              "sort": "Ingress"
+            },
+            {
+              "t": "ref",
+              "text": "checkout",
+              "ref": {
+                "gvr": "networking.k8s.io.v1.ingresses",
+                "group": "networking.k8s.io",
+                "kind": "Ingress",
+                "namespace": "shop",
+                "name": "checkout",
+                "text": "checkout",
+                "served": true
+              },
+              "sort": "checkout"
+            },
+            {
+              "t": "badge",
+              "text": "Synced",
+              "tone": "ok",
+              "sort": "Synced"
+            },
+            {
+              "t": "badge",
+              "text": "Healthy",
+              "tone": "ok",
+              "sort": "Healthy"
+            }
+          ]
+        }
+      ],
+      "search": false,
+      "select": "none",
+      "empty": "Nothing to show"
+    },
+    {
+      "t": "section",
+      "k": "4",
+      "title": "History",
+      "blocks": [
+        {
+          "t": "timeline",
+          "k": "4.0",
+          "items": [
+            {
+              "k": "1",
+              "time": "2026-12-20T11:40:12Z",
+              "title": "4f2a9c1",
+              "body": "by ada"
+            },
+            {
+              "k": "0",
+              "time": "2026-12-19T09:12:00Z",
+              "title": "9b01c77",
+              "body": "by automation"
+            }
+          ],
+          "order": "desc"
+        }
+      ]
+    },
+    {
+      "t": "actions",
+      "k": "5",
+      "align": "start",
+      "actions": [
+        {
+          "t": "action",
+          "k": "5:refresh",
+          "id": "refresh",
+          "label": "Refresh",
+          "kind": "patch",
+          "intent": "default",
+          "mutates": true,
+          "target": {
+            "gvr": "argoproj.io.v1alpha1.applications",
+            "kind": "Application",
+            "namespace": "argocd",
+            "name": "shop"
+          }
+        },
+        {
+          "t": "action",
+          "k": "5:sync",
+          "id": "sync",
+          "label": "Sync",
+          "kind": "patch",
+          "intent": "primary",
+          "mutates": true,
+          "confirm": {
+            "title": "Sync shop?",
+            "preview": true
+          },
+          "target": {
+            "gvr": "argoproj.io.v1alpha1.applications",
+            "kind": "Application",
+            "namespace": "argocd",
+            "name": "shop"
+          }
+        }
+      ]
+    }
+  ]
+}

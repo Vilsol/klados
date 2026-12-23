@@ -48,16 +48,19 @@ func (o *objects) Get(_ context.Context, ref ObjectRef) (map[string]any, error) 
 	return nil, nil
 }
 
-func (o *objects) List(_ context.Context, q ListQuery) (out []map[string]any, _ string, _ error) {
+func (o *objects) List(ctx context.Context, q ListQuery) (out []map[string]any, _ string, _ error) {
 	if err := o.state(q.GVR); err != nil {
 		return nil, "", err
 	}
-	if q.OwnerUID == "" {
+	var sift *Sift
+	if q.Filter != nil {
+		sift = q.Filter.Sift(ctx)
+	} else if q.OwnerUID == "" {
 		o.t.Errorf("a list of all %s", q.GVR)
 	}
 	for _, obj := range o.byGVR[q.GVR] {
 		owners, _ := metaOf(obj)["ownerReferences"].([]any)
-		if (q.Namespace == "" || metaOf(obj)["namespace"] == q.Namespace) && slices.ContainsFunc(owners, func(x any) bool { return x.(map[string]any)["uid"] == q.OwnerUID }) {
+		if (q.Namespace == "" || metaOf(obj)["namespace"] == q.Namespace) && (sift != nil && sift.Wants(obj) || slices.ContainsFunc(owners, func(x any) bool { return x.(map[string]any)["uid"] == q.OwnerUID })) {
 			out = append(out, obj)
 		}
 	}
@@ -196,7 +199,7 @@ func TestReferencesTree(t *testing.T) {
 	// The plugin has declared neither: the manifest counts, not the cluster.
 	b.Reads = nil
 	r = WithReads(t.Context(), b, o, func(string, string) bool { return false }, func() *Result { return Evaluate(t.Context(), tm, b) })
-	testza.AssertContains(t, outline(r.Model.Blocks[0].Nodes, ""), "Deployment web (Apps.v1.deployments is not declared by the plugin")
+	testza.AssertContains(t, outline(r.Model.Blocks[0].Nodes, ""), "Deployment web (apps.v1.deployments is not declared by the plugin")
 }
 
 // A walk that names hundreds of objects reads few of them, and one whose
@@ -220,7 +223,7 @@ func TestWalk_RootThatIsNotThere(t *testing.T) {
 	r := walkOver(t, root("ref('core.v1.secrets', 'shop', 'tls')"), shop(t))
 	eq(t, "Secret tls\n  Pod a\n    Pod c\n  Pod b\n", outline(r.Model.Blocks[0].Nodes, ""))
 	r = walkOver(t, root("ref('core.v1.secrets', 'shop', 'none')"), shop(t))
-	testza.AssertEqual(t, []string{"error", "does not exist"}, []string{r.Model.Blocks[0].State, r.Model.Blocks[0].Error})
+	testza.AssertEqual(t, []string{"error", "Does not exist"}, []string{r.Model.Blocks[0].State, r.Model.Blocks[0].Error})
 	o := shop(t)
 	o.syncing = []string{"core.v1.secrets"}
 	r = walkOver(t, root("ref('core.v1.secrets', 'shop', 'tls')"), o)

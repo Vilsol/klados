@@ -1,0 +1,136 @@
+[
+  {"role":"grid","name":"Conditions","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Type"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Status"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Reason"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Message"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Last transition"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "Synced"
+      ]},
+      {"role":"gridcell","children":[
+        "True"
+      ]},
+      {"role":"gridcell","children":[
+        "ReconcileSuccess"
+      ]},
+      {"role":"gridcell","children":[
+        "—"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"time","at":"2026-12-20T11:30:00Z"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "Ready"
+      ]},
+      {"role":"gridcell","children":[
+        "False"
+      ]},
+      {"role":"gridcell","children":[
+        "Creating"
+      ]},
+      {"role":"gridcell","children":[
+        "Unready resources: db"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"time","at":"2026-12-20T11:30:00Z"}
+      ]}
+    ]}
+  ]},
+  {"role":"region","name":"Composed resources","children":[
+    {"role":"heading","name":"Composed resources","level":3},
+    {"role":"tree","name":"Tree","children":[
+      {"role":"treeitem","name":"XDatabase/orders-7k2pq","description":"Creating","expanded":true,"selected":false,"children":[
+        {"role":"link","name":"XDatabase/orders-7k2pq"},
+        "Creating"
+      ]},
+      {"role":"treeitem","name":"XNetwork/orders-7k2pq-net","description":"Ready","expanded":true,"selected":false,"children":[
+        {"role":"link","name":"XNetwork/orders-7k2pq-net"},
+        "Ready"
+      ]},
+      {"role":"treeitem","name":"VPC/orders-7k2pq-vpc","description":"Ready","selected":false,"children":[
+        {"role":"link","name":"VPC/orders-7k2pq-vpc"},
+        "Ready"
+      ]},
+      {"role":"treeitem","name":"Instance/orders-7k2pq-db","description":"Creating","selected":false,"children":[
+        {"role":"link","name":"Instance/orders-7k2pq-db"},
+        "Creating"
+      ]},
+      {"role":"treeitem","name":"Object orders-7k2pq-secret","description":"kubernetes.crossplane.io.v1alpha2.objects is not declared by the plugin (a lookup needs get)","selected":false,"children":[
+        {"role":"link","name":"Object orders-7k2pq-secret"},
+        "kubernetes.crossplane.io.v1alpha2.objects is not declared by the plugin (a lookup needs get)"
+      ]},
+      {"role":"treeitem","name":"ParameterGroup orders-7k2pq-params","description":"Does not exist","selected":false,"children":[
+        {"role":"link","name":"ParameterGroup orders-7k2pq-params"},
+        "Does not exist"
+      ]}
+    ]}
+  ]},
+  "Resource references",
+  {"role":"grid","name":"Resource references","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Kind"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Name"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "XNetwork"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"link","name":"XNetwork/orders-7k2pq-net"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "Instance"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"link","name":"Instance/orders-7k2pq-db"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "Object"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"link","name":"Object/orders-7k2pq-secret"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "ParameterGroup"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"link","name":"ParameterGroup/orders-7k2pq-params"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "Role"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"img","name":"Error","description":"ui/trace.yaml:25:38: refOf: a reference needs a kind and a name"}
+      ]}
+    ]}
+  ]},
+  {"role":"button","name":"Pause","description":"Changes xdatabases orders-7k2pq at once"}
+]

@@ -65,7 +65,7 @@ func (ev *ev) graph(g *pnode, s *bind, k string) *Block {
 	}
 	ev.layOut(b.Graph)
 	if len(b.Graph.Nodes) == 0 {
-		b.Empty = ev.empty(g.get("empty"), s, k, "")
+		b.Empty = ev.empty(g.get("empty"), s, k, "Nothing to show")
 	}
 	return b
 }
@@ -77,7 +77,9 @@ func (ev *ev) graphNode(b *Block, n *pnode, s *bind, k string, e *el) *GraphNode
 		out.Group = ev.out(r.str())
 	}
 	if !e.failed() {
-		out.Badge = ev.value(n.get("badge"), s, valueCtx{key: b.K + "[" + k + "]"})
+		if out.Badge = ev.value(n.get("badge"), s, valueCtx{key: b.K + "[" + k + "]"}); out.Badge != nil && out.Badge.State == "empty" {
+			out.Badge = nil
+		}
 	}
 	return out
 }
@@ -182,7 +184,7 @@ func (ev *ev) walkGraph(b *Block, g *pnode, s *bind, most int, e *el) {
 			out.Ref = n.ref
 		}
 		if n.why != "" {
-			out.Detail, out.Tone = ev.out(capitalize(n.why)), "warn"
+			out.Detail, out.Tone = ev.out(n.why), "warn"
 		}
 		if e.failed() || ev.stopMsg != "" {
 			return

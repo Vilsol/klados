@@ -1,0 +1,19 @@
+# Lines with words, one that goes back, one to its own node, one that passes a layer,
+# and one to a node that there is not.
+object: rollout.yaml
+patch:
+  spec:
+    stages:
+      - {name: dev, title: Development, state: Succeeded}
+      - {name: test, title: Integration tests of the whole shop, state: Failed}
+      - {name: staging, title: Staging, state: Pending}
+      - {name: production, title: Production, state: ""}
+      - {name: docs, title: Documentation, state: Running}
+    links:
+      - {from: dev, to: test}
+      - {from: test, to: test, when: retry}
+      - {from: test, to: staging, when: all tests are green}
+      - {from: dev, to: staging, when: hotfix}
+      - {from: staging, to: dev, when: rejected}
+      - {from: staging, to: production}
+      - {from: approval, to: production}

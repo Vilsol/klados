@@ -56,7 +56,7 @@ func (ev *ev) lookAt(req SourceRequest) DataResult {
 		}
 		switch {
 		case req.Kind == "lookup" && n >= MaxFollowed:
-			return DataResult{State: DataError, Error: fmt.Sprintf("not read: a view reads at most %d objects by their names", MaxFollowed)}
+			return DataResult{State: DataError, Error: fmt.Sprintf("Not read: a view reads at most %d objects by their names", MaxFollowed)}
 		case req.Kind == "lookupAll" && n >= MaxOwnerLists:
 			return DataResult{State: DataError, Error: fmt.Sprintf("Not everything was looked for: a view follows what objects own in at most %d lists.", MaxOwnerLists)}
 		}
@@ -194,7 +194,7 @@ func (w *walk) add(from *walked, ref *Ref, obj map[string]any) {
 // get is the object of ref, or why there is none.
 func (w *walk) get(ref *Ref) (obj map[string]any, why string) {
 	if ref.GVR == "" || ref.Served != nil && !*ref.Served {
-		return nil, "the cluster does not serve this kind"
+		return nil, "The cluster does not serve this kind"
 	}
 	got := w.ev.lookAt(SourceRequest{Kind: "lookup", Lookup: ObjectRef{Context: w.ev.in.Host.ClusterID, GVR: ref.GVR, Namespace: ref.Namespace, Name: ref.Name}})
 	switch got.State {
@@ -203,7 +203,7 @@ func (w *walk) get(ref *Ref) (obj map[string]any, why string) {
 		return nil, ""
 	case DataReady:
 		if obj, _ = got.Value.(map[string]any); obj == nil {
-			return nil, "does not exist"
+			return nil, "Does not exist"
 		}
 		return obj, ""
 	}
@@ -264,7 +264,7 @@ func (ev *ev) walkTree(b *Block, t *pnode, s *bind, budget int) *Block {
 			tn.Value = ev.value(nodeN.get("value"), is, valueCtx{key: b.K + "[" + n.key + "]"})
 		}
 		if n.why != "" {
-			tn.Detail, tn.Tone = ev.out(capitalize(n.why)), "warn"
+			tn.Detail, tn.Tone = ev.out(n.why), "warn"
 		}
 		for _, c := range n.below {
 			if e.failed() || ev.cut || ev.stopMsg != "" {

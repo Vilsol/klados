@@ -1,0 +1,2 @@
+object: rollout.yaml
+patch: {spec: {stages: [], links: []}}

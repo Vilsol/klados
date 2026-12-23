@@ -2019,11 +2019,21 @@ drawer. The item shape follows Raycast's list item [source].
 | `roots` | `CEL<list>` | one of `roots`, `source` |
 | `children` | `CEL<list>` with `item` bound | none |
 | `source` | `{schema: CEL<map>, search?: CEL<string>}`: the fields of an OpenAPI schema (below) | instead of `roots`, `children` and `node` |
-| `source` | `{ownership: {root: CEL<ref>, kinds: [GVR], depth ≤ 4}}` or `{references: {root: CEL<ref>, follow: CEL<list<ref>> over each node's object, depth ≤ 5}}` **(1.1)** | |
-| `node` | `{label: text, value?: value, icon?, ref?, tone?}` | required |
+| `source` | `{ownership: {root: CEL<ref>, kinds: [GVR], depth?}}` or `{references: {root: CEL<ref>, follow: CEL<list<ref>>, owned?: [GVR], depth?}}` **(1.1)**: objects (below) | instead of `roots` and `children` |
+| `node` | `{label: text, value?: value, icon?, ref?, tone?}` | required, but of objects |
 | `expandDepth` | int | 1 |
 | `maxNodes` | int, at most 2,000 | 500 |
 | `empty` | text or `emptyState` | "Nothing to show" |
+
+```yaml
+- tree:
+    source: {ownership: {root: self, kinds: [apps.v1.replicasets, core.v1.pods]}}
+    node:
+      label: "${item.metadata.name}"
+      value: {badge: "item.kind == 'Pod' ? item.status.phase : ''"}
+- tree:
+    source: {references: {root: self, follow: "item.?spec.resourceRefs.orValue([]).map(r, refOf(r))"}}
+```
 
 - **A schema** (`crd-schema.yaml`). A node for each field: its name, its type with
   what it must be (`[]object, required`), and below them its default, what it may
@@ -2037,12 +2047,29 @@ drawer. The item shape follows Raycast's list item [source].
   tabs (4.2.1), and has 64 such choices. One evaluation looks at 20,000 fields and 32
   levels, and says when there is more: 10,000 fields take it 2 ms, a search in them 3 ms.
 
-- **Host sources (not built, T44).** `ownership` walks `ownerReferences` downwards through the
-  declared kinds, with Views filtered by `ownerUid`: Argo Rollouts
-  revisions, Deployments → ReplicaSets → Pods. `references` follows refs
-  an expression returns, node by node, with lookups: Crossplane
-  `resource trace` over `spec.resourceRefs`. Both need `list` and `watch`
-  (or `get`) on each kind.
+- **Objects (T44, as built).** klados walks from object to object, for a tree and for a graph
+  (4.7.5) alike, as in the examples above.
+
+  | Source | Below an object is | `depth` | Needs |
+  |---|---|---|---|
+  | `ownership` | what has it in `metadata.ownerReferences`, of the declared `kinds` in their order: Rollout → ReplicaSets → Pods | as many as there are kinds, at most 4 | `list` and `watch` on each kind |
+  | `references` | what `follow` names, a list of refs that is evaluated for each object as `item`: Crossplane's `resource trace`. With `owned`, also what it owns of those kinds: an Argo CD Application down to the pods | 5 | `get` on what is followed; `list` and `watch` on `owned` |
+
+  - **`node`** has the object as `item`, stripped as everywhere. Without a `node`, or a `ref`
+    in it, a node is named by its kind and name, and opens its object.
+  - **`root`** is `self`, or a ref of a constant kind that needs `get`. An empty one gives `empty`.
+  - **Once.** Each object is in a tree once, below the first that leads to it; a graph has all lines.
+    So objects that name each other have an end.
+  - **What is missing is said.** An object that does not exist, may not be read, or is of a kind that the
+    plugin did not declare or the cluster does not serve is a node with its kind, its name and
+    the reason; `follow` is not asked about it. A kind that may not be listed, one that is not read
+    yet and what did not fit stand below the view (`notices`).
+  - **Live, and shared.** Lists are Views by `ownerUid`, objects are object watches: the same as those of
+    `lookupAll` and `lookup`, so nothing is read twice, and what leaves the walk is let go. The
+    evaluator asks for what it does not know yet (`Result.Reads`), and the panel gives it
+    (`Bindings.Reads`); a change is one evaluation, however deep. [code: `ui/eval_walk.go`]
+  - **Bounds** for one panel: 128 lists (one for each owner and kind), 64 objects read by their names,
+    500 objects of a list, `maxNodes`.
 - **Accessibility:** `tree` and `treeitem` with `aria-expanded`; arrow keys
   as in a file tree.
 - **go-gui:** `Tree`.
@@ -2203,27 +2230,49 @@ the permission for the data shown.
 - **Permission:** `permissions.exec`.
 - **Web:** `Terminal` (xterm). **go-gui:** the terminal spike.
 
-#### 4.7.5 `graph` **(1.1)**
+#### 4.7.5 `graph` **(1.1)** (T42, T43, as built)
 
-A relationship graph: Gateway → routes → Services, Argo CD managed
-resources, Crossplane composition.
+Things and the lines between them: Gateway → routes → Services, Argo CD managed
+resources, a Crossplane composition.
 
 | Field | Type | Default |
 |---|---|---|
 | `nodes` | `CEL<list>` | one of `nodes`, `source` |
-| `node` | `{id: CEL, label: text, ref?, tone?, badge?: value, group?: text}` | required |
-| `edges` | `CEL<list<{from, to, label?}>>` | none |
-| `source` | as `tree.source` | |
+| `node` | `{id: CEL, label: text, group?: text, badge?: value, tone?, ref?}`, with `item` bound | required with `nodes`, there with an `id` |
+| `edges` | `CEL<list<{from, to, label?}>>`, by the ids; at most 1,000 | none |
+| `source` | `ownership` or `references` of objects, as `tree.source` (4.6.3) | instead of `nodes` and `edges` |
 | `layout` | `layered-lr`, `layered-tb` | `layered-lr` |
 | `maxNodes` | int, at most 300 | 150 |
+| `empty` | text or `emptyState` | "Nothing to show" |
 
-- **Layout on the host.** The host lays the graph out (layered, in Go) and
-  sends positions and edge paths. Renderers draw boxes, text and lines, so
-  they cannot disagree about the layout.
-- **Accessibility:** nodes are focusable in layer order, and Enter opens a
-  node's ref. A host toggle shows the graph as an outline list (each node
-  with its edges).
-- **Web:** SVG. **go-gui:** `DrawCanvas`.
+```yaml
+- graph:
+    nodes: spec.stages
+    node: {id: item.name, group: Stage, label: "${item.title}", badge: {badge: item.state}, tone: toneOf(item.state)}
+    edges: "spec.links.map(l, {'from': l.from, 'to': l.to, 'label': l.?when.orValue('')})"
+    layout: layered-tb
+```
+
+- **Layout on the host** (`internal/plugin/ui/graph`): the places of the boxes and the curves of the
+  lines are in the model, so the renderers cannot disagree. All boxes are 184 by 48 pixels.
+  Nodes stand in layers along the lines, in an order with few crossings; a line that closes
+  a circle runs back, one to its own node is a loop. Parts that are not connected stand beside
+  each other. Equal input gives an equal layout.
+- **What does not fit is said** below the view: nodes past `maxNodes`, lines past 1,000,
+  and lines to nodes that there are not. Of several nodes with one id the first is drawn.
+- **Cost.** 20 nodes with 24 lines are laid out in 25 µs; 300 nodes with 1,000 random lines in 5 ms, 7 MB
+  and 190 KB of model. Nothing makes it more: the places where lines pass a layer are at most
+  4,000, the longest lines beyond that go straight.
+- **Drawing.** A box has the group and the badge above, the label below, and its tone as a bar at its
+  left. A long name is cut before its last ten characters, which tell pods apart. A graph
+  larger than its place scrolls. The lines of the node that has the keyboard are in the accent colour.
+- **Accessibility:** a group "Graph" of links, or of images where there is nothing to open, named by group, label
+  and badge, with one stop for Tab. The arrows along the lines follow the first of them, the others go
+  through the nodes layer by layer, Home and End to the first and the last, and Enter opens the
+  object. "As a list" shows the nodes as a list, each with its lines, until it is pressed again or the panel
+  closes.
+- **Web:** `frontend/src/lib/plugins/ui/graph/`, lines as SVG and boxes over them. **go-gui:**
+  `widgets/tmpl/graph.go`, lines on a `DrawCanvas` and boxes over them.
 
 #### 4.7.6 `related`
 
@@ -3397,7 +3446,7 @@ spec left a choice, or the renderer differs:
    sorts it.
 8. **Steps** go under each other below 640 px and from 9 steps on. The failed
    step is also the one the run stands at (`aria-current`).
-9. **Tree.** One line for each node to be seen, with its level, and one stop for Tab. The arrows go up and down, open and close, and Enter opens the object of a node that has one. What the user opened is kept until the panel closes. T44 has the sources that walk objects.
+9. **Tree.** One line for each node to be seen, with its level, and one stop for Tab. The arrows go up and down, open and close, and Enter opens the object of a node that has one. What the user opened is kept until the panel closes.
 
 **Actions**
 
@@ -4523,6 +4572,8 @@ On top of the expression limits in 5.6:
 | Open panels per window | 32 (the oldest hidden ones are closed first) |
 | Views opened by templates, per window | 16 |
 | Lookups per panel | 32 objects |
+| What trees and graphs walk through, per panel | 128 lists by owner, 64 objects by name; at most 5 levels (4.6.3) |
+| A graph | 300 nodes, 1,000 lines; its layout is laid to the budget of the panel (4.7.5) |
 | Values in forms | 8 MiB per panel, 64 MiB for all windows; 10,000 entries of a list or map |
 | `lookupAll` items | 500 per source; a filter is asked about 20,000 at most, in a tenth of a processor (3.4.1) |
 | Data function calls per plugin | 10 per second (beyond that, calls are coalesced) |
@@ -5161,10 +5212,10 @@ How sure each part is:
 |---|---|---|---|---|
 | 25 | cert-manager chain (`cmctl status`): CertificateRequest, Order, Challenge | tables of views by `ownerUid`; conditions; `ref`; certificate fields decoded from the Secret | x509 decoding (needs `get` on Secrets) | Fits |
 | 26 | Flux HelmRelease | `readiness()`; history `timeline` (`status.history`); failure counters; reconcile, force and reset annotations and suspend as `patch`; paged inventory | no | Fits |
-| 27 | Argo CD Application | sync and health badges; operation state as `steps` and fields; `status.resources` as a table of refs; history `timeline`; refresh (annotation `patch`); sync (`patch` of `operation`, `confirm.preview`); managed-resource graph | no | Fits (1.1: graph with `ownership`). The live tree with pod health and the desired-state diff come from the Argo CD API server, not the cluster [source]. No plugin can reach them without network access; that is not a UI gap |
+| 27 | Argo CD Application | sync and health badges; operation state as `steps` and fields; `status.resources` as a table of refs; history `timeline`; refresh (annotation `patch`); sync (`patch` of `operation`, `confirm.preview`); managed-resource graph | no | Fits (1.1: graph with `references` and `owned`). The live tree with pod health and the desired-state diff come from the Argo CD API server, not the cluster [source]. No plugin can reach them without network access; that is not a UI gap |
 | 28 | Argo Rollouts Rollout | `steps` (canary steps by `currentStepIndex`); `meter` for weights; abort, retry and promote (`patch` on `status`); restart (`patch spec.restartAt`); revisions tree | no | Fits (1.1: tree `ownership`) |
 | 29 | Kyverno PolicyReport | summary `stats`; results as a paged table with severity tone; `ref` to the scope; namespace and cluster summaries over thousands of reports | no | Fits |
-| 30 | Gateway API Gateway and HTTPRoute | listeners table with `expand` → conditions; route `parents` as `repeat` → conditions; topology graph of Gateway → routes → Services (`lookupAll` of routes filtered by `parentRefs` in a panel expression) | no | Fits (1.1: graph) |
+| 30 | Gateway API Gateway and HTTPRoute | listeners table with `expand` → conditions; route `parents` as `repeat` → conditions; topology graph of Gateway → routes → Services (`references`; the routes from a `lookupAll` with a `filter` by `parentRefs`) | no | Fits (1.1: graph) |
 | 31 | Istio VirtualService | hosts chips; HTTP routes table with destination refs and weight meters; gateway refs; `validationMessages` when present | optional: an analysis like `istioctl analyze`, which runs client-side [source] | Fits |
 | 32 | PrometheusRule with alert state | groups as `repeat` → rules table; alert state from a `metric` data source (`ALERTS{alertname="…"}`) joined by name; annotations as `markdown`; `runbook_url` as `external` | no | Fits. The CRD has no firing state; it needs Prometheus [source] |
 | 33 | Velero Backup, Restore, Schedule | phase badge; `progress` (items backed up of total); `steps` of phases; error and warning counts; expiration as a future `time`; `createForm` for Backup; a "Restore" dialog (`apply` Restore); schedule pause (`patch`); logs by `apply` of a DownloadRequest, then `external` to its pre-signed `downloadURL` (`lookup`) | no | Fits. Logs open as a gzipped download in the browser, not inline: the host does not fetch URLs for plugins |
@@ -5177,7 +5228,8 @@ How sure each part is:
 ### 12.4 Result
 
 - **38 of 38 UIs (100%) need no custom UI code.** 34 fit `ui/1.0`. 4 need
-  second-wave elements: graph (rows 27, 30) and tree sources (28, 36).
+  second-wave elements: graph (rows 27, 30) and tree sources (28, 36). Those are built, and the four
+  are cases of the conformance suite (`argo-ui`, `gateway-ui`, `crossplane-ui`).
 - **None needs the escape hatch.** That is no proof that no plugin ever
   will: the "may need it" list in 8.1 names real cases.
 - **Plugin logic (Wasm) is needed** by 3 UIs: Node drain, Helm release and
@@ -6080,9 +6132,9 @@ Wave 1 is `ui/1.0`; wave 2 is `ui/1.1`.
 | T39 | Port the three examples (hello, node-annotator with `clusterHealth`, cert-manager) | `examples/` (from the spike's YAML) | T31, T20 |
 | T40 | Update `PLUGIN_ARCHITECTURE.md` and the plugin parts of `REALTIME_REDESIGN.md` | `docs/` | T39 |
 | T41 | Permission summary from templates, with patch path extraction. **Done** (7.4) | `internal/plugin/grants.go`, `internal/plugin/ui/uses.go`, plugin page | T6, T16 |
-| T42 | Graph: layered layout on the host, model | `internal/plugin/ui/graph/` | T7 |
-| T43 | Graph: web renderer and outline alternative | frontend | T42, T22 |
-| T44 | Tree sources `ownership` and `references` | `internal/plugin/ui/` | T12, T8 |
+| T42 | Graph: layered layout on the host, model. **Done** (4.7.5) | `internal/plugin/ui/graph/`, `eval_graph.go` | T7 |
+| T43 | Graph: renderers and outline alternative. **Done** (4.7.5), on both frontends | `frontend/src/lib/plugins/ui/graph/`, `internal/native/widgets/tmpl/graph.go` | T42, T22 |
+| T44 | Tree and graph sources `ownership` and `references`. **Done** (4.6.3) | `internal/plugin/ui/eval_walk.go`, `ui/panel/` | T12, T8 |
 | T45 | View `sums` | `internal/realtime/view/` | T13 |
 | T46 | `picture`: SVG sanitiser, block, regions | `internal/plugin/ui/svg.go`, frontend | T17, T22 |
 | T47 | Rows 11 to 24 of section 12 as conformance fixtures | `testdata/ui-conformance/` | T36 |

@@ -1,0 +1,15 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata: {name: public, namespace: edge, uid: g0000000-0000-4000-8000-000000000001}
+spec:
+  gatewayClassName: envoy
+  listeners:
+    - {name: http, port: 80, protocol: HTTP}
+    - {name: https, port: 443, protocol: HTTPS, hostname: "*.shop.example.com"}
+status:
+  conditions:
+    - {type: Accepted, status: "True", reason: Accepted, lastTransitionTime: "2026-12-20T10:00:00Z"}
+    - {type: Programmed, status: "True", reason: Programmed, lastTransitionTime: "2026-12-20T10:00:05Z"}
+  listeners:
+    - {name: http, attachedRoutes: 1, conditions: [{type: Accepted, status: "True", reason: Accepted, message: "", lastTransitionTime: "2026-12-20T10:00:00Z"}]}
+    - {name: https, attachedRoutes: 2, conditions: [{type: ResolvedRefs, status: "False", reason: InvalidCertificateRef, message: Secret shop-tls not found, lastTransitionTime: "2026-12-20T10:00:00Z"}]}

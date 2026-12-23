@@ -1,0 +1,9 @@
+object: composite.yaml
+objects: [composite-objects.yaml]
+kinds:
+  platform.example.org.v1alpha1.xdatabases: {kind: XDatabase, namespaced: false}
+  network.example.org.v1alpha1.xnetworks: {kind: XNetwork, namespaced: false}
+  ec2.aws.upbound.io.v1beta1.vpcs: {kind: VPC, namespaced: false}
+  rds.aws.upbound.io.v1beta1.instances: {kind: Instance, namespaced: false}
+  rds.aws.upbound.io.v1beta1.parametergroups: {kind: ParameterGroup, namespaced: false}
+  kubernetes.crossplane.io.v1alpha2.objects: {kind: Object, namespaced: false}

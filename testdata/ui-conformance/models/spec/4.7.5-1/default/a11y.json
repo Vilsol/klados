@@ -1,0 +1,13 @@
+[
+  {"role":"button","name":"As a list","pressed":false},
+  {"role":"group","name":"Graph","children":[
+    {"role":"img","name":"Stage Development Succeeded"},
+    {"role":"img","name":"Stage Integration tests of the whole shop Failed"},
+    {"role":"img","name":"Stage Staging Pending"},
+    {"role":"img","name":"Stage Production"},
+    {"role":"img","name":"Stage Documentation Running"}
+  ]},
+  {"role":"note","children":[
+    "Not here: 1 line of a graph to nodes that it does not have."
+  ]}
+]

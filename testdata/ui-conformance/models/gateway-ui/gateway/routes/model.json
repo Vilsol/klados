@@ -1,0 +1,449 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "gateway",
+  "label": "Routing",
+  "blocks": [
+    {
+      "t": "table",
+      "k": "0",
+      "source": "rows",
+      "title": "Listeners",
+      "total": 2,
+      "columns": [
+        {
+          "id": "name",
+          "label": "Name",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "port",
+          "label": "Port",
+          "align": "end",
+          "width": "auto"
+        },
+        {
+          "id": "protocol",
+          "label": "Protocol",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "hostname",
+          "label": "Hostname",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "routes",
+          "label": "Routes",
+          "align": "end",
+          "width": "auto"
+        }
+      ],
+      "rows": [
+        {
+          "k": "0",
+          "cells": [
+            {
+              "t": "text",
+              "text": "http",
+              "sort": "http"
+            },
+            {
+              "t": "number",
+              "text": "80",
+              "value": 80,
+              "sort": 80
+            },
+            {
+              "t": "text",
+              "text": "HTTP",
+              "sort": "HTTP"
+            },
+            {
+              "t": "text",
+              "text": "*",
+              "sort": "*"
+            },
+            {
+              "t": "number",
+              "text": "1",
+              "value": 1,
+              "sort": 1
+            }
+          ],
+          "expandable": true
+        },
+        {
+          "k": "1",
+          "cells": [
+            {
+              "t": "text",
+              "text": "https",
+              "sort": "https"
+            },
+            {
+              "t": "number",
+              "text": "443",
+              "value": 443,
+              "sort": 443
+            },
+            {
+              "t": "text",
+              "text": "HTTPS",
+              "sort": "HTTPS"
+            },
+            {
+              "t": "text",
+              "text": "*.shop.example.com",
+              "sort": "*.shop.example.com"
+            },
+            {
+              "t": "number",
+              "text": "2",
+              "value": 2,
+              "sort": 2
+            }
+          ],
+          "expandable": true,
+          "expanded": [
+            {
+              "t": "conditions",
+              "k": "0[1].0",
+              "columns": [
+                "type",
+                "status",
+                "reason",
+                "message",
+                "lastTransitionTime"
+              ],
+              "rows": [
+                {
+                  "type": "ResolvedRefs",
+                  "status": "False",
+                  "reason": "InvalidCertificateRef",
+                  "message": "Secret shop-tls not found",
+                  "lastTransitionTime": "2026-12-20T10:00:00Z",
+                  "tone": "error"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "search": false,
+      "select": "none",
+      "empty": "Nothing to show"
+    },
+    {
+      "t": "section",
+      "k": "1",
+      "title": "Topology",
+      "blocks": [
+        {
+          "t": "graph",
+          "k": "1.0",
+          "graph": {
+            "layout": "layered-lr",
+            "width": 696,
+            "height": 216,
+            "boxWidth": 184,
+            "boxHeight": 48,
+            "nodes": [
+              {
+                "k": "gateway.networking.k8s.io.v1.gateways|edge|public",
+                "label": "public",
+                "group": "Gateway",
+                "badge": {
+                  "t": "badge",
+                  "text": "Programmed",
+                  "tone": "ok"
+                },
+                "ref": {
+                  "gvr": "gateway.networking.k8s.io.v1.gateways",
+                  "kind": "Gateway",
+                  "namespace": "edge",
+                  "name": "public",
+                  "text": "public"
+                },
+                "x": 16,
+                "y": 84
+              },
+              {
+                "k": "gateway.networking.k8s.io.v1.httproutes|shop|api",
+                "label": "api",
+                "group": "HTTPRoute",
+                "badge": {
+                  "t": "badge",
+                  "text": "Accepted",
+                  "tone": "ok"
+                },
+                "ref": {
+                  "gvr": "gateway.networking.k8s.io.v1.httproutes",
+                  "namespace": "shop",
+                  "name": "api",
+                  "text": "api",
+                  "served": true
+                },
+                "x": 256,
+                "y": 50
+              },
+              {
+                "k": "gateway.networking.k8s.io.v1.httproutes|shop|web",
+                "label": "web",
+                "group": "HTTPRoute",
+                "badge": {
+                  "t": "badge",
+                  "text": "Refused",
+                  "tone": "error"
+                },
+                "ref": {
+                  "gvr": "gateway.networking.k8s.io.v1.httproutes",
+                  "namespace": "shop",
+                  "name": "web",
+                  "text": "web",
+                  "served": true
+                },
+                "x": 256,
+                "y": 118
+              },
+              {
+                "k": "core.v1.services|shop|api-canary",
+                "label": "api-canary",
+                "group": "Service",
+                "tone": "warn",
+                "ref": {
+                  "gvr": "core.v1.services",
+                  "kind": "Service",
+                  "namespace": "shop",
+                  "name": "api-canary",
+                  "text": "Service/api-canary",
+                  "served": true
+                },
+                "detail": "Does not exist",
+                "x": 496,
+                "y": 16
+              },
+              {
+                "k": "core.v1.services|shop|api",
+                "label": "api",
+                "group": "Service",
+                "ref": {
+                  "gvr": "core.v1.services",
+                  "kind": "Service",
+                  "namespace": "shop",
+                  "name": "api",
+                  "text": "Service/api",
+                  "served": true
+                },
+                "x": 496,
+                "y": 84
+              },
+              {
+                "k": "core.v1.services|shop|web",
+                "label": "web",
+                "group": "Service",
+                "ref": {
+                  "gvr": "core.v1.services",
+                  "kind": "Service",
+                  "namespace": "shop",
+                  "name": "web",
+                  "text": "Service/web",
+                  "served": true
+                },
+                "x": 496,
+                "y": 152
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "path": [
+                  200,
+                  108,
+                  228,
+                  108,
+                  228,
+                  74,
+                  256,
+                  74
+                ]
+              },
+              {
+                "from": 0,
+                "to": 2,
+                "path": [
+                  200,
+                  108,
+                  228,
+                  108,
+                  228,
+                  142,
+                  256,
+                  142
+                ]
+              },
+              {
+                "from": 1,
+                "to": 3,
+                "path": [
+                  440,
+                  74,
+                  468,
+                  74,
+                  468,
+                  40,
+                  496,
+                  40
+                ]
+              },
+              {
+                "from": 1,
+                "to": 4,
+                "path": [
+                  440,
+                  74,
+                  468,
+                  74,
+                  468,
+                  108,
+                  496,
+                  108
+                ]
+              },
+              {
+                "from": 2,
+                "to": 4,
+                "path": [
+                  440,
+                  142,
+                  468,
+                  142,
+                  468,
+                  108,
+                  496,
+                  108
+                ]
+              },
+              {
+                "from": 2,
+                "to": 5,
+                "path": [
+                  440,
+                  142,
+                  468,
+                  142,
+                  468,
+                  176,
+                  496,
+                  176
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "t": "repeat",
+      "k": "2",
+      "total": 2,
+      "items": [
+        {
+          "k": "api",
+          "blocks": [
+            {
+              "t": "section",
+              "k": "2[api].0",
+              "title": "api",
+              "collapsible": true,
+              "blocks": [
+                {
+                  "t": "repeat",
+                  "k": "2[api].0.0",
+                  "total": 1,
+                  "items": [
+                    {
+                      "k": "0",
+                      "blocks": [
+                        {
+                          "t": "conditions",
+                          "k": "2[api].0.0[0].0",
+                          "columns": [
+                            "type",
+                            "status",
+                            "reason",
+                            "message",
+                            "lastTransitionTime"
+                          ],
+                          "rows": [
+                            {
+                              "type": "Accepted",
+                              "status": "True",
+                              "reason": "Accepted",
+                              "lastTransitionTime": "2026-12-20T10:00:10Z",
+                              "tone": "ok"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "k": "web",
+          "blocks": [
+            {
+              "t": "section",
+              "k": "2[web].0",
+              "title": "web",
+              "collapsible": true,
+              "blocks": [
+                {
+                  "t": "repeat",
+                  "k": "2[web].0.0",
+                  "total": 1,
+                  "items": [
+                    {
+                      "k": "0",
+                      "blocks": [
+                        {
+                          "t": "conditions",
+                          "k": "2[web].0.0[0].0",
+                          "columns": [
+                            "type",
+                            "status",
+                            "reason",
+                            "message",
+                            "lastTransitionTime"
+                          ],
+                          "rows": [
+                            {
+                              "type": "Accepted",
+                              "status": "False",
+                              "reason": "NotAllowedByListeners",
+                              "message": "No listener allows routes from the namespace shop",
+                              "lastTransitionTime": "2026-12-20T10:00:10Z",
+                              "tone": "error"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

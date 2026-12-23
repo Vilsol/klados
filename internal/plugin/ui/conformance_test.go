@@ -12,6 +12,27 @@ import (
 // The manifests of the conformance plugins: what their templates need, and
 // nothing more.
 var conformanceManifests = map[string]string{
+	"argo-ui": `{"schemaVersion": 1, "name": "argo-ui", "version": "0.1.0", "displayName": "Argo UI", "minHostVersion": "0.1.0",
+		"permissions": {"resources": [
+			{"group": "argoproj.io", "version": "v1alpha1", "resource": "applications", "verbs": ["get", "patch"]},
+			{"group": "argoproj.io", "version": "v1alpha1", "resource": "rollouts", "verbs": ["patch"]},
+			{"group": "argoproj.io", "version": "v1alpha1", "resource": "analysisruns", "verbs": ["list", "watch"]},
+			{"group": "apps", "version": "v1", "resource": "deployments", "verbs": ["get"]},
+			{"group": "", "version": "v1", "resource": "services", "verbs": ["get"]},
+			{"group": "apps", "version": "v1", "resource": "replicasets", "verbs": ["list", "watch"]},
+			{"group": "", "version": "v1", "resource": "pods", "verbs": ["list", "watch"]}]},
+		"extensions": {"ui": ["ui/"]}}`,
+	"gateway-ui": `{"schemaVersion": 1, "name": "gateway-ui", "version": "0.1.0", "displayName": "Gateway UI", "minHostVersion": "0.1.0",
+		"permissions": {"resources": [{"group": "gateway.networking.k8s.io", "version": "v1", "resource": "httproutes", "verbs": ["get", "list", "watch"]}, {"group": "", "version": "v1", "resource": "services", "verbs": ["get"]}]},
+		"extensions": {"ui": ["ui/"]}}`,
+	"crossplane-ui": `{"schemaVersion": 1, "name": "crossplane-ui", "version": "0.1.0", "displayName": "Crossplane UI", "minHostVersion": "0.1.0",
+		"permissions": {"resources": [
+			{"group": "platform.example.org", "version": "v1alpha1", "resource": "xdatabases", "verbs": ["get", "patch"]},
+			{"group": "network.example.org", "version": "v1alpha1", "resource": "xnetworks", "verbs": ["get"]},
+			{"group": "ec2.aws.upbound.io", "version": "v1beta1", "resource": "vpcs", "verbs": ["get"]},
+			{"group": "rds.aws.upbound.io", "version": "v1beta1", "resource": "instances", "verbs": ["get"]},
+			{"group": "rds.aws.upbound.io", "version": "v1beta1", "resource": "parametergroups", "verbs": ["get"]}]},
+		"extensions": {"ui": ["ui/"]}}`,
 	"cert-manager-ui": `{"schemaVersion": 1, "name": "cert-manager-ui", "version": "0.1.0", "displayName": "cert-manager UI", "minHostVersion": "0.1.0",
 		"permissions": {"resources": [{"group": "cert-manager.io", "version": "v1", "resource": "certificates", "verbs": ["get", "list", "watch", "patch"]}]},
 		"extensions": {"ui": ["ui/"]}}`,
@@ -59,7 +80,7 @@ func TestConformanceTemplatesLoadClean(t *testing.T) {
 			}
 		})
 	}
-	testza.AssertEqual(t, 15, total)
+	testza.AssertEqual(t, 19, total)
 }
 
 // The complete plugin of section 13 loads clean, with its manifest.
@@ -92,6 +113,7 @@ const specSnippetManifest = `{"schemaVersion": 1, "name": "spec-examples", "vers
 		{"group": "", "version": "v1", "resource": "nodes", "verbs": ["get", "list", "watch", "patch"]},
 		{"group": "", "version": "v1", "resource": "secrets", "verbs": ["get"]},
 		{"group": "", "version": "v1", "resource": "pods", "verbs": ["get", "list", "watch"]},
+		{"group": "apps", "version": "v1", "resource": "replicasets", "verbs": ["list", "watch"]},
 		{"group": "velero.io", "version": "v1", "resource": "backups", "verbs": ["create"]},
 		{"group": "argoproj.io", "version": "v1alpha1", "resource": "rollouts", "verbs": ["get", "list", "watch", "patch"]},
 		{"group": "kustomize.toolkit.fluxcd.io", "version": "v1", "resource": "kustomizations", "verbs": ["get", "list", "watch", "patch"]}]},
@@ -121,8 +143,10 @@ var specSnippets = map[string]specSnippet{
 	"4.4.8#1":  {"blocks", "detailTab", "kustomize.toolkit.fluxcd.io.v1.kustomizations", "", ""},
 	"4.5.6#1":  {"blocks", "detailTab", "core.v1.pods", "", ""},
 	"4.6.1#1":  {"templateBody", "page", "", "", ""},
+	"4.6.3#1":  {"blocks", "detailTab", "argoproj.io.v1alpha1.rollouts", "", ""},
 	"4.6.6#1":  {"blocks", "detailTab", "argoproj.io.v1alpha1.rollouts", "", ""},
 	"4.7.3#1":  {"blocks", "detailTab", "core.v1.nodes", "", ""},
+	"4.7.5#1":  {"blocks", "detailTab", "argoproj.io.v1alpha1.rollouts", "", ""},
 	"4.8.3#1":  {"templateBody", "", "", "", ""},
 	"4.19#1":   {"templateBody", "", "", "", ""},
 	"4.10.2#1": {"actions", "detailTab", "kustomize.toolkit.fluxcd.io.v1.kustomizations", "", ""},

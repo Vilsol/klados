@@ -1,0 +1,56 @@
+# Row 30 of docs/PLUGIN_UI.md, section 12: a Gateway, with the graph of the routes
+# attached to it and the Services that they lead to, also those that are missing.
+schema: ui/1.1
+slot: detailTab
+id: gateway
+label: Routing
+gvr: gateway.networking.k8s.io.v1.gateways
+data:
+  routes:
+    lookupAll:
+      gvr: gateway.networking.k8s.io.v1.httproutes
+      filter: "item.spec.?parentRefs.orValue([]).exists(p, p.name == args.name && p.?namespace.orValue(item.metadata.namespace) == args.namespace)"
+    args: {name: metadata.name, namespace: metadata.namespace}
+blocks:
+  - table:
+      title: Listeners
+      rows: spec.listeners
+      let: {state: "status.?listeners.orValue([]).filter(l, l.name == row.name)"}
+      columns:
+        - {label: Name, value: {text: row.name}}
+        - {label: Port, value: {number: row.port}}
+        - {label: Protocol, value: {text: row.protocol}}
+        - {label: Hostname, value: {text: "row.?hostname.orValue('*')"}}
+        - {label: Routes, value: {number: "size(let.state) == 0 ? 0 : let.state[0].attachedRoutes"}}
+      expand:
+        blocks:
+          - {conditions: "size(let.state) == 0 ? [] : let.state[0].conditions"}
+  - section:
+      title: Topology
+      blocks:
+        - graph:
+            source:
+              references:
+                root: self
+                follow: >-
+                  item.kind == 'Gateway' ? data.routes.map(r, ref('gateway.networking.k8s.io.v1.httproutes', r.metadata.namespace, r.metadata.name))
+                  : item.kind == 'HTTPRoute' ? item.spec.?rules.orValue([]).map(u, u.?backendRefs.orValue([])).flatten().map(b, refOf(b, item.metadata.namespace))
+                  : []
+            node:
+              group: "${item.kind}"
+              label: "${item.metadata.name}"
+              badge:
+                badge: "item.kind == 'Gateway' ? (isTrue(item, 'Programmed') ? 'Programmed' : 'Not programmed') : item.kind == 'HTTPRoute' ? (item.status.parents.all(p, isTrue({'status': p}, 'Accepted')) ? 'Accepted' : 'Refused') : ''"
+                tone: "item.kind == 'HTTPRoute' && !item.status.parents.all(p, isTrue({'status': p}, 'Accepted')) ? 'error' : 'ok'"
+  - repeat: data.routes
+    as: route
+    key: route.metadata.name
+    empty: No routes
+    blocks:
+      - section:
+          title: "${route.metadata.name}"
+          collapsible: true
+          blocks:
+            - repeat: route.status.parents
+              as: parent
+              blocks: [{conditions: parent.conditions}]

@@ -1,0 +1,134 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "example",
+  "blocks": [
+    {
+      "t": "tree",
+      "k": "0",
+      "nodes": [
+        {
+          "k": "argoproj.io.v1alpha1.rollouts|shop|checkout",
+          "label": "checkout",
+          "value": {
+            "t": "badge",
+            "state": "empty",
+            "empty": "—"
+          },
+          "ref": {
+            "gvr": "argoproj.io.v1alpha1.rollouts",
+            "kind": "Rollout",
+            "namespace": "shop",
+            "name": "checkout",
+            "text": "checkout"
+          },
+          "children": [
+            {
+              "k": "apps.v1.replicasets|shop|checkout-5f6d",
+              "label": "checkout-5f6d",
+              "value": {
+                "t": "badge",
+                "state": "empty",
+                "empty": "—"
+              },
+              "ref": {
+                "gvr": "apps.v1.replicasets",
+                "kind": "ReplicaSet",
+                "namespace": "shop",
+                "name": "checkout-5f6d",
+                "text": "checkout-5f6d"
+              },
+              "children": [
+                {
+                  "k": "core.v1.pods|shop|checkout-5f6d-abcde",
+                  "label": "checkout-5f6d-abcde",
+                  "value": {
+                    "t": "badge",
+                    "text": "Running",
+                    "tone": "ok"
+                  },
+                  "ref": {
+                    "gvr": "core.v1.pods",
+                    "kind": "Pod",
+                    "namespace": "shop",
+                    "name": "checkout-5f6d-abcde",
+                    "text": "checkout-5f6d-abcde"
+                  }
+                }
+              ]
+            },
+            {
+              "k": "apps.v1.replicasets|shop|checkout-8c7b",
+              "label": "checkout-8c7b",
+              "value": {
+                "t": "badge",
+                "state": "empty",
+                "empty": "—"
+              },
+              "ref": {
+                "gvr": "apps.v1.replicasets",
+                "kind": "ReplicaSet",
+                "namespace": "shop",
+                "name": "checkout-8c7b",
+                "text": "checkout-8c7b"
+              },
+              "children": [
+                {
+                  "k": "core.v1.pods|shop|checkout-8c7b-fghij",
+                  "label": "checkout-8c7b-fghij",
+                  "value": {
+                    "t": "badge",
+                    "text": "Running",
+                    "tone": "ok"
+                  },
+                  "ref": {
+                    "gvr": "core.v1.pods",
+                    "kind": "Pod",
+                    "namespace": "shop",
+                    "name": "checkout-8c7b-fghij",
+                    "text": "checkout-8c7b-fghij"
+                  }
+                },
+                {
+                  "k": "core.v1.pods|shop|checkout-8c7b-klmno",
+                  "label": "checkout-8c7b-klmno",
+                  "value": {
+                    "t": "badge",
+                    "text": "Pending",
+                    "tone": "info"
+                  },
+                  "ref": {
+                    "gvr": "core.v1.pods",
+                    "kind": "Pod",
+                    "namespace": "shop",
+                    "name": "checkout-8c7b-klmno",
+                    "text": "checkout-8c7b-klmno"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "expandDepth": 1
+    },
+    {
+      "t": "tree",
+      "k": "1",
+      "nodes": [
+        {
+          "k": "argoproj.io.v1alpha1.rollouts|shop|checkout",
+          "label": "Rollout checkout",
+          "ref": {
+            "gvr": "argoproj.io.v1alpha1.rollouts",
+            "kind": "Rollout",
+            "namespace": "shop",
+            "name": "checkout",
+            "text": "checkout"
+          }
+        }
+      ],
+      "expandDepth": 1
+    }
+  ]
+}

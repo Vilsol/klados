@@ -73,8 +73,10 @@ var specExampleKinds = map[string]string{
 	"4.4.8#1":  "blocks",
 	"4.5.6#1":  "blocks",
 	"4.6.1#1":  "templateBody",
+	"4.6.3#1":  "blocks",
 	"4.6.6#1":  "blocks",
 	"4.7.3#1":  "blocks",
+	"4.7.5#1":  "blocks",
 	"4.8.3#1":  "templateBody",
 	"4.19#1":   "templateBody",
 	"4.10.2#1": "actions",
@@ -111,8 +113,8 @@ func TestSpecYAMLExamplesValidate(t *testing.T) {
 			t.Errorf("specExampleKinds lists %s, which the spec no longer has", name)
 		}
 	}
-	if count != 27 {
-		t.Errorf("the spec has %d YAML examples; this test was written for 27, update specExampleKinds", count)
+	if count != 29 {
+		t.Errorf("the spec has %d YAML examples; this test was written for 29, update specExampleKinds", count)
 	}
 }
 

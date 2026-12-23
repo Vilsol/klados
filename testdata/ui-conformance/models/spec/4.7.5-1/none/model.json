@@ -1,0 +1,21 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "example",
+  "blocks": [
+    {
+      "t": "graph",
+      "k": "0",
+      "graph": {
+        "layout": "layered-tb",
+        "width": 0,
+        "height": 0,
+        "boxWidth": 184,
+        "boxHeight": 48,
+        "nodes": [],
+        "edges": []
+      },
+      "empty": "Nothing to show"
+    }
+  ]
+}
