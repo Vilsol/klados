@@ -286,6 +286,11 @@ type Backend interface {
 	// CancelOperation has an operation stop after the step in progress.
 	CancelOperation(id string)
 
+	// ReadPluginSettings gives what a plugin has stored of its settings, once, and
+	// SavePluginSettings has it store all of them, or says why it did not. They are
+	// JSON objects. No cluster changes.
+	ReadPluginSettings(ctx context.Context, name string, fn func(values string, err error))
+	SavePluginSettings(ctx context.Context, name, values string, fn func(error))
 	// PluginAccess is what the manifest of a plugin declares; nothing for one that
 	// is not active.
 	PluginAccess(name string) plugin.PermissionSet
@@ -392,6 +397,8 @@ type Plugins struct {
 	// entries of the manifests, both of active plugins.
 	Commands []plugin.CommandEntry
 	Sidebar  []plugin.SidebarEntry
+	// Schemas are the JSON schemas of the settings of active plugins, by name.
+	Schemas map[string]string
 	// Operations go on, or ended lately; the newest first.
 	Operations []services.Operation
 }

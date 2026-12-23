@@ -331,6 +331,21 @@ func (a *App) quit(w *gui.Window) {
 		}})
 		return
 	}
+	for name, f := range a.prefs.schemas {
+		if !f.unsaved() {
+			continue
+		}
+		page := ofPlugin + name
+		a.asks(w, &question{title: "Discard what you entered?", text: "The settings of the plugin " + a.settingsTitle(page) + " have changes that could not be saved.", keep: "Keep editing", lose: "Discard", done: func(lose bool) {
+			if lose {
+				delete(a.prefs.schemas, name)
+				a.quit(w)
+			} else {
+				a.openSettings("", page)
+			}
+		}})
+		return
+	}
 	for _, t := range a.allBelow() {
 		v, ok := t.tab.(*yamlview.View)
 		if !ok || !v.Model.Unsaved() {

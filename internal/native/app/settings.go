@@ -41,6 +41,8 @@ type settingsPage struct {
 	why     string
 	// adding is a filter that has no name yet.
 	adding *newFilter
+	// schemas are the forms of plugins, by name.
+	schemas map[string]*schemaForm
 }
 
 // setLine is one thing on a page: a setting, a key, the columns of a kind.
@@ -70,6 +72,7 @@ func (a *App) openSettings(of cluster.ContextID, page string) {
 		a.prefs.page = pages[0]
 	}
 	a.prefs.Query = ""
+	a.readAgain()
 	a.sh.OpenPage(shell.Settings)
 }
 
@@ -180,10 +183,14 @@ func (a *App) settingsView(w *gui.Window, c *look.Colors) gui.View {
 	if about := a.aboutPage(); about != "" && m.Query == "" {
 		content = append(content, wrapped(about, c.Muted, 12))
 	}
+	name, ofPlugin := strings.CutPrefix(m.page, ofPlugin)
+	if f := a.schemaForm(); f != nil {
+		ofPlugin = false
+		content = append(content, a.schemaNotes(c, name, f)...)
+	}
 	for _, l := range lines {
 		content = append(content, a.settingView(w, c, l))
 	}
-	name, ofPlugin := strings.CutPrefix(m.page, ofPlugin)
 	if ofPlugin = ofPlugin && m.Query == ""; ofPlugin {
 		room := float32(width) - 60
 		if wide {
@@ -217,6 +224,9 @@ func (a *App) followSettings(w *gui.Window) {
 	}
 	if was, ok := strings.CutPrefix(m.at, setID+"field-"); ok {
 		m.Left(was)
+		if f := a.schemaForm(); f != nil && f.Schema != nil {
+			f.Left(was)
+		}
 	}
 	if m.key != "" && id != "" && id != setID+"key-"+m.key && id != setID+"take-"+m.key {
 		m.key, m.pressed, m.why = "", "", ""
@@ -270,6 +280,7 @@ func (settingsPage) narrow(w *gui.Window) bool {
 
 func (a *App) toSettings(page string) {
 	a.prefs.page = page
+	a.readAgain()
 	a.prefs.key, a.prefs.pressed, a.prefs.why = "", "", ""
 	a.w.ScrollVerticalTo(setBody, 0)
 	a.w.InvalidateLayout()
@@ -345,7 +356,14 @@ func (a *App) settingLines(w *gui.Window, c *look.Colors) []setLine {
 	m := &a.prefs
 	var out []setLine
 	for _, l := range m.Lines(m.page) {
-		out = append(out, a.settingLine(w, c, l))
+		out = append(out, a.settingLine(w, c, m.Model, l))
+	}
+	if f := a.schemaForm(); f != nil && f.Schema != nil {
+		for _, l := range f.Lines(m.page) {
+			line := a.settingLine(w, c, f.Model, l)
+			line.from, line.actions = "", nil
+			out = append(out, line)
+		}
 	}
 	for _, p := range []struct {
 		page  string
@@ -363,8 +381,8 @@ func (a *App) settingLines(w *gui.Window, c *look.Colors) []setLine {
 	return out
 }
 
-func (a *App) settingLine(w *gui.Window, c *look.Colors, l prefs.Line) setLine {
-	m, s := &a.prefs, l.Setting
+func (a *App) settingLine(w *gui.Window, c *look.Colors, m *prefs.Model, l prefs.Line) setLine {
+	s := l.Setting
 	out := setLine{id: s.ID(), title: s.Title, help: s.Help, from: l.From, wrong: l.Wrong, locked: l.Locked}
 	if m.Query != "" {
 		out.title = s.Page + ": " + s.Title
@@ -418,7 +436,7 @@ func (a *App) settingLine(w *gui.Window, c *look.Colors, l prefs.Line) setLine {
 		}}.View(c))
 	default:
 		out.first = setID + "field-" + s.ID()
-		out.content = a.settingField(w, c, l)
+		out.content = a.settingField(w, c, m, l)
 	}
 	if l.Back != "" {
 		out.actions = append(out.actions, look.Button{ID: setID + "back-" + s.ID(), Label: "As in config.json (" + look.Cut(w, l.Back, 12, false, 160) + ")", Says: s.Title + ": as in config.json, " + l.Back, Do: func(w *gui.Window) {
@@ -440,8 +458,8 @@ func (a *App) settingGone(w *gui.Window) {
 
 // settingField is a line to type into, with buttons for a number and colours to
 // choose from.
-func (a *App) settingField(w *gui.Window, c *look.Colors, l prefs.Line) []gui.View {
-	m, s := &a.prefs, l.Setting
+func (a *App) settingField(w *gui.Window, c *look.Colors, m *prefs.Model, l prefs.Line) []gui.View {
+	s := l.Setting
 	id := setID + "field-" + s.ID()
 	hint := cmp.Or(s.Hint, "Nothing")
 	if l.Else != "" && l.Else != "nothing" {
