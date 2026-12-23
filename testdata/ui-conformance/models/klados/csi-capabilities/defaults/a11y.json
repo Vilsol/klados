@@ -1,0 +1,25 @@
+[
+  {"role":"field","name":"Attach Required","children":[
+    "Yes",
+    {"role":"button","name":"Copy Yes"}
+  ]},
+  {"role":"field","name":"Pod Info On Mount","children":[
+    "No",
+    {"role":"button","name":"Copy No"}
+  ]},
+  {"role":"field","name":"Storage Capacity","children":[
+    "No",
+    {"role":"button","name":"Copy No"}
+  ]},
+  {"role":"field","name":"FS Group Policy","children":[
+    "ReadWriteOnceWithFSType",
+    {"role":"button","name":"Copy ReadWriteOnceWithFSType"}
+  ]},
+  {"role":"field","name":"Volume Lifecycle Modes","children":[
+    "Persistent",
+    {"role":"button","name":"Copy Persistent"}
+  ]},
+  {"role":"field","name":"Snapshot Classes","children":[
+    "None for this driver"
+  ]}
+]

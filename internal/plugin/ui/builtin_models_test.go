@@ -92,13 +92,15 @@ func TestBuiltinModels_ManyEntries(t *testing.T) {
 		"crd": {"spec": map[string]any{"group": "example.com", "names": map[string]any{"plural": "widgets"}, "versions": list(n, func(i int) map[string]any {
 			return map[string]any{"name": fmt.Sprintf("v%d", i+1), "served": true, "storage": i == n-1}
 		})}},
-		"configmap":      {"data": quantities, "binaryData": quantities},
-		"secret":         {"data": quantities},
-		"serviceaccount": {"secrets": list(n, named), "imagePullSecrets": list(n, named)},
-		"service":        {"spec": map[string]any{"selector": quantities, "ports": list(n, func(i int) map[string]any { return map[string]any{"port": int64(i + 1)} })}},
+		"configmap":        {"data": quantities, "binaryData": quantities},
+		"secret":           {"data": quantities},
+		"csi-capabilities": {"spec": map[string]any{}},
+		"serviceaccount":   {"secrets": list(n, named), "imagePullSecrets": list(n, named)},
+		"service":          {"spec": map[string]any{"selector": quantities, "ports": list(n, func(i int) map[string]any { return map[string]any{"port": int64(i + 1)} })}},
 	}
 	data := map[string]DataResult{
 		"roleBindings":        {State: DataReady, Value: []any{}},
+		"classes":             {State: DataReady, Value: list(500, func(i int) map[string]any { return map[string]any{"metadata": named(i)} })},
 		"clusterRoleBindings": {State: DataReady, Value: list(500, func(i int) map[string]any { return map[string]any{"metadata": named(i)} })},
 		"endpoints":           {State: DataReady, Value: map[string]any{"subsets": []any{map[string]any{"addresses": list(n, func(i int) map[string]any { return map[string]any{"ip": fmt.Sprintf("10.0.%d.%d", i/250, i%250)} })}}}},
 	}
