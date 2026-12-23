@@ -117,6 +117,9 @@ func TestGalleryOfActions(t *testing.T) {
 			shoot(r, "toasts")
 			r = newRig(t, width, 700, string(table))
 			r.click("panel:0:r:u1:select:box")
+			r.w.ScrollVerticalTo("page", 0)
+			r.w.InvalidateLayout()
+			r.frames(2)
 			r.click("panel:0:columns")
 			shoot(r, "table-menu")
 		}

@@ -450,9 +450,9 @@ func TestConformance(t *testing.T) {
 			if text := string(data); strings.Contains(text, `"readOnly": {`) && strings.Contains(text, `"inputs": [`) {
 				want = fillable(want)
 			}
-			width := 320
-			if strings.HasPrefix(name, "render/host-") {
-				width = 900
+			width := 1800 // the file has every table with room for its columns
+			if strings.Contains(string(data), `"t": "diff"`) {
+				width = 320 // but both sides of a diff in one
 			}
 			r := newRigIn(t, width, 800, string(data), dir)
 			a, b := expected(want, false), heard(r.desk.nodes, 0, false)

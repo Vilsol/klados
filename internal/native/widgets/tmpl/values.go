@@ -427,12 +427,16 @@ func (at Place) time(d *model.ValueTime, more string, k Ink) gui.View {
 
 const (
 	gaugeWidth  = 128
+	leastGauge  = 32
 	gaugeHeight = 6
 )
 
 // gauge is a bar and the text beside it, which says the same.
 func (at Place) gauge(info gui.ContainerCfg, fraction float64, color gui.Color, marks []float64, label string) gui.View {
-	width := min(gaugeWidth, at.Width/2)
+	// The bar gives way to its text, down to what can still be read; those above
+	// each other are as long as each other.
+	text := max(at.width(label, at.style(Ink{})), at.width("100%", at.style(Ink{}))) + 1
+	width := max(min(gaugeWidth, at.Width-8-text), min(leastGauge, at.Width/2))
 	part := float32(panelview.Percent(fraction)) / 100
 	c := at.Colors
 	info.Sizing, info.Width, info.Height, info.A11YRole = gui.FixedFixed, width, gaugeHeight+4, gui.AccessRoleProgressBar

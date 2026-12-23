@@ -2,6 +2,7 @@ package tmpl
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -46,7 +47,7 @@ func (r *rig) rows() (n int) {
 
 // A long table builds what is on the screen, and the keyboard gets to the rest.
 func TestTableBuildsWhatShows(t *testing.T) {
-	r := newRig(t, 1600, 900, tableOf(200, 16, "Running"))
+	r := newRig(t, 2600, 900, tableOf(200, 16, "Running"))
 	testza.AssertTrue(t, r.rows() > 10 && r.rows() < 40, r.rows())
 	testza.AssertNoError(t, r.w.TestClick("panel:0:r:u0:select:box"))
 	r.w.SetFocus("panel:0:r:u0:select")
@@ -233,16 +234,55 @@ func TestHostileQuestion(t *testing.T) {
 	testza.AssertEqual(t, "q1", r.klados.runs[1].Confirms)
 }
 
-// The message of a condition wraps, and has room for some words in every line:
-// what else there is no room for is a scroll away.
+// conditionsOf are the conditions of a pod, one of them with nothing to say.
+const conditionsOf = `{"t":"conditions","k":"0","rows":[
+	{"type":"MemoryPressure","status":"False","reason":"KubeletHasSufficientMemory","message":"kubelet has sufficient memory available, and this is a sentence long enough for more than one line","lastTransitionTime":"2026-12-18T12:00:00Z","tone":"ok"},
+	{"type":"Ready","status":"True","reason":"KubeletReady","lastTransitionTime":"2026-12-19T12:00:00Z","tone":"ok"}]}`
+
+// Where the columns have no room beside each other the widest stand below the
+// row, each with its name and all the room there is.
 func TestConditionsInANarrowPane(t *testing.T) {
-	const says = "kubelet has sufficient memory available, and this is a sentence long enough for more than one line"
-	for _, width := range []int{280, 480, 700} {
-		r := newRig(t, width, 600, page(`{"t":"conditions","k":"0","rows":[{"type":"MemoryPressure","status":"False","reason":"KubeletHasSufficientMemory","message":"`+says+`","lastTransitionTime":"2026-12-18T12:00:00Z","tone":"ok"}]}`))
-		cell, ok := r.w.TestRender(nil).FindByID("panel:0:r:MemoryPressure:c-message")
-		testza.AssertTrue(t, ok)
-		testza.AssertGreaterOrEqual(t, cell.Shape.Width, float32(lineOfText), width)
-		testza.AssertGreater(t, cell.Shape.Height, float32(rowHeight), "more than a line")
-		testza.AssertLess(t, cell.Shape.Height, float32(6*rowHeight/2), "at %d", width)
+	const row = "panel:0:r:MemoryPressure:c-"
+	for width, below := range map[int][]string{280: {"reason", "message", "lastTransitionTime"}, 480: {"reason", "message"}, 700: {"message"}, 1200: nil} {
+		r := newRig(t, width, 600, page(conditionsOf))
+		root := r.w.TestRender(nil)
+		at := func(id string) *gui.Shape {
+			l, ok := root.FindByID(id)
+			testza.AssertTrue(t, ok, "%s at %d", id, width)
+			return l.Shape
+		}
+		first := at(row + "type")
+		for _, column := range []string{"status", "reason", "message", "lastTransitionTime"} {
+			cell := at(row + column)
+			testza.AssertEqual(t, slices.Contains(below, column), cell.Y > first.Y, "%s at %d", column, width)
+			testza.AssertLessOrEqual(t, cell.X+cell.Width, float32(width-16), "%s at %d", column, width)
+		}
+		message := at(row + "message")
+		testza.AssertGreaterOrEqual(t, message.Width, float32(lineOfText), width)
+		testza.AssertLess(t, message.Height, float32(3*rowHeight), "at %d", width)
+		r.click("panel:0:h-message") // its name in the header still sorts
+		testza.AssertEqual(t, "sorted ascending", r.hears(gui.AccessRoleButton, "Message").Description)
+		_, ok := root.FindByID("panel:0:r:Ready:c-message")
+		testza.AssertEqual(t, below == nil, ok, "a line without a value at %d", width)
 	}
+}
+
+// The arrows go through the cells below a row too, and past those that a row
+// does not have.
+func TestKeysOfCellsBelow(t *testing.T) {
+	r := newRig(t, 700, 600, page(conditionsOf))
+	cell := func(row, column string) string { return "panel:0:r:" + row + ":c-" + column }
+	r.w.SetFocus(cell("MemoryPressure", "lastTransitionTime"))
+	r.frames(2)
+	r.key(cell("MemoryPressure", "lastTransitionTime"), gui.KeyRight)
+	testza.AssertEqual(t, cell("MemoryPressure", "message"), r.w.FocusID())
+	r.key(r.w.FocusID(), gui.KeyDown)
+	testza.AssertEqual(t, cell("Ready", "lastTransitionTime"), r.w.FocusID())
+	r.key(r.w.FocusID(), gui.KeyRight)
+	testza.AssertEqual(t, cell("Ready", "lastTransitionTime"), r.w.FocusID())
+	r.key(r.w.FocusID(), gui.KeyUp)
+	r.key(r.w.FocusID(), gui.KeyEnd)
+	testza.AssertEqual(t, cell("MemoryPressure", "message"), r.w.FocusID())
+	r.key(r.w.FocusID(), gui.KeyHome)
+	testza.AssertEqual(t, cell("MemoryPressure", "type"), r.w.FocusID())
 }
