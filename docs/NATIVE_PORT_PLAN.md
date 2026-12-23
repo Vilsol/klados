@@ -1137,7 +1137,7 @@ are in 7.5.3.
 | N3.3 | **Done in N1.6** (`internal/ui/editor/rows.go`). Word wrap | editor core, widget | N3.2 |
 | N3.4 | **Done** (7.6.2). Unified diff; the Drift tab; copy and export buttons | `internal/ui/yamledit/drift.go`, `internal/ui/yamlview/drift.go`, widgets | N3.1 |
 | N3.5 | **Done** with N3.1, but for links in hover. Context menu, autoscroll while selecting, caret blink, links in hover | widget | 1 |
-| N3.6 | Lint: recovery after the first syntax error | `internal/ui/editor/schema/` | 1 |
+| N3.6 | **Done** (7.6.1). Lint: recovery after the first syntax error | `internal/ui/yamledit/check.go` | 1 |
 | N3.7 | **Done** (7.6.3). Apply manifest dialog (file through the portal, paste) | `internal/ui/manifest/`, `internal/native/app/draft.go` | N3.1, N2.12 |
 | N3.8 | **Done** (7.6.3). Create resource dialog (templates, schema completion) | the same, `internal/ui/editor/schema/`, `widgets/editor/help.go` | N3.1 |
 | N3.9 | Native checks 29, 31, 53 (**done**, `internal/native/app/edit_test.go`), 59; the editor's golden and fuzz tests in CI | checks | N3.1 to N3.8 |
@@ -1179,6 +1179,13 @@ Parallel: {N3.1, N3.2, N3.5}, {N3.3, N3.4, N3.6}, {N3.7, N3.8}, N3.9.
   left, and the status bar says what became of it.
 - **Problems.** The YAML is checked 300 ms after the last key, off the UI
   goroutine; the line and the message show below the text, F8 goes to the next.
+  Every error of the syntax is found, not only the first (`yamledit.Check`): what
+  the YAML package cannot read is read again field by field and item by item, down
+  to the smallest piece that is wrong, so nothing is said of what only follows from
+  another error. What is left is checked against the schema of the kind, as in the
+  dialog of 7.6.3; unknown fields are warnings, and while there is an error of the
+  syntax no field is said to be missing. At most 100 errors of the syntax and 500
+  problems are said.
   A field that the API server names is marked in the same way. All else that it
   says is in the banner.
 - **Otherwise than in the web app, on purpose:** "Put mine on top" merges by
@@ -1187,12 +1194,13 @@ Parallel: {N3.1, N3.2, N3.5}, {N3.3, N3.4, N3.6}, {N3.7, N3.8}, N3.9.
   same lines the user's stay, and the banner says so. The banner comes while
   typing, not at the save. Cancel asks. `0644` is 420, as for kubectl, where the
   web sends 644; long integers keep their digits.
-- **Missing:** checks against the schema in this tab (completion and hover are
-  there since N3.8), more than the first syntax error (N3.6), Format, and
-  drafts: an edit does not survive the end of the client.
+- **Missing:** Format, and drafts: an edit does not survive the end of the client.
 - **What it costs** at 4K, from the key to the frame, p95: 0.6 ms in 1 MB, 2 ms
   with folds and wrapped lines, 0.6 ms in 20 MB (`BenchmarkEditor/…/type`). A new
-  version of an object of 1 MB takes 2 ms to compare and merge.
+  version of an object of 1 MB takes 2 ms to compare and merge. The check takes
+  1.4 s for 20 MB in the background, up to 3.3 s with errors in it
+  (`BenchmarkCheck`), and 1 MB made to be slow takes 0.5 s at most
+  (`TestCheck_Hostile`). Against a schema only texts of up to 4 MB are checked.
 
 #### 7.6.2 Drift and diffs, as built (N3.4)
 

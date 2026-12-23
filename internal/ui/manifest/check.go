@@ -1,7 +1,6 @@
 package manifest
 
 import (
-	"errors"
 	"fmt"
 	"maps"
 	"regexp"
@@ -85,6 +84,9 @@ func (k *known) items(docs []yamledit.Doc) (out []*Item, wrong []yamledit.Error)
 	}
 	seen := map[string]int{}
 	for i := range docs {
+		if docs[i].Partial {
+			continue // what is not in it may only be left out
+		}
 		item, field, why := k.item(&docs[i])
 		id := item.GVR + " " + item.Namespace + "/" + item.Name
 		switch {
@@ -156,28 +158,23 @@ func (d *Draft) lint(t string) ([]editor.Diagnostic, error) {
 		return nil, nil
 	}
 	r, k := text.New(t), d.known.Load()
-	docs, err := yamledit.ParseAll(t)
-	if at, is := errors.AsType[*yamledit.Error](err); is {
-		return []editor.Diagnostic{editor.LineProblem(r, at.Line, at.Text)}, nil
+	read, wrong := yamledit.Check(t)
+	var docs []yamledit.Doc
+	for _, doc := range read {
+		items, more := yamledit.Items(doc)
+		docs, wrong = append(docs, items...), append(wrong, more...)
 	}
-	var out []editor.Diagnostic
 	if k.kinds != nil {
-		_, wrong := k.items(docs)
-		for _, at := range wrong {
-			out = append(out, editor.LineProblem(r, at.Line, at.Text))
-		}
+		_, more := k.items(docs)
+		wrong = append(wrong, more...)
 	}
-	more, err := schema.Validate(t, func(apiVersion, kind string) *schema.Schema {
+	return schema.Validate(r, docs, wrong, func(apiVersion, kind string) *schema.Schema {
 		of := k.kinds[named{apiVersion, kind}]
 		if k.schemas[of.GVR] == nil {
 			d.opt.Post(func() { d.schemaOf(apiVersion, kind) })
 		}
 		return k.schemas[of.GVR]
-	})
-	if errors.Is(err, schema.ErrTooLarge) {
-		err = nil
-	}
-	return append(out, more...), err
+	}), nil
 }
 
 var firstName = regexp.MustCompile(`(?m)^( +)name:.*\n`)

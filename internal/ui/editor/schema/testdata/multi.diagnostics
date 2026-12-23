@@ -1,1 +1,2 @@
-29:1-1 error YAML: found incompatible YAML document
+1:1-10 error found incompatible YAML document
+26:3-13 error unknown anchor 'sel' referenced

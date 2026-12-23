@@ -18,7 +18,7 @@ func (e *Editor) foot() gui.View {
 	var next []gui.View
 	if len(problems) > 0 {
 		p := problems[e.problemAt(problems)]
-		says, color = p.Message, e.c.Bad
+		says, color = p.Message, e.inkOf(p)
 		if p.To > 0 {
 			says = "Line " + strconv.Itoa(doc.Text().LineOf(p.From)+1) + ": " + says
 		}
@@ -83,8 +83,15 @@ func (e *Editor) nextProblem(w *gui.Window, back bool) {
 	e.again(w)
 }
 
+func (e *Editor) inkOf(p core.Diagnostic) gui.Color {
+	if p.Severity == core.SevWarning {
+		return e.c.Warn
+	}
+	return e.c.Bad
+}
+
 // drawWave underlines what of bytes from to to of a line is on a row.
-func (e *Editor) drawWave(dc *gui.DrawContext, r core.Row, from, to int, y float32) {
+func (e *Editor) drawWave(dc *gui.DrawContext, r core.Row, from, to int, y float32, color gui.Color) {
 	v, t := &e.S.View, r.String()
 	x0 := e.left() + v.X(t, max(from-r.From, 0), e.S.Doc.Tab)
 	x1 := e.left() + v.X(t, min(to-r.From, len(t)), e.S.Doc.Tab)
@@ -99,7 +106,7 @@ func (e *Editor) drawWave(dc *gui.DrawContext, r core.Row, from, to int, y float
 		points = append(points, x, y+dy)
 	}
 	if len(points) >= 4 {
-		dc.Polyline(points, e.c.Bad, 1.2)
+		dc.Polyline(points, color, 1.2)
 	}
 }
 

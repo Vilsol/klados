@@ -6,9 +6,7 @@ import (
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/native/widgets/yamlview"
-	"github.com/Vilsol/klados/internal/ui/backend"
 	"github.com/Vilsol/klados/internal/ui/detail"
-	"github.com/Vilsol/klados/internal/ui/editor/schema"
 	"github.com/Vilsol/klados/internal/ui/shell"
 )
 
@@ -41,27 +39,9 @@ func (a *App) modal() bool {
 func (a *App) openYAML(w *gui.Window, o *shell.Object) *yamlview.View {
 	name := o.Kind + " " + o.ID.Name
 	return yamlview.Open(o.Ctx, w, a.b, o.Ref, yamlview.Options{
-		ID: yamlID, Kind: o.Kind, Window: a.ctx, Locked: a.sh.ReadOnly, Late: a.savedLate(name), Export: a.saveYAML(o.ID.Name), Help: a.helpFor(o),
+		ID: yamlID, Kind: o.Kind, Window: a.ctx, Locked: a.sh.ReadOnly, Late: a.savedLate(name), Export: a.saveYAML(o.ID.Name),
 		Discard: func(w *gui.Window, then func()) { a.discard(w, then) },
 	})
-}
-
-// helpFor is the schema of the kind of an object, which is read when it is first
-// needed.
-func (a *App) helpFor(o *shell.Object) *schema.Completer {
-	var known *schema.Schema
-	asked := false
-	return &schema.Completer{For: func(string, string) *schema.Schema {
-		if !asked {
-			asked = true
-			a.b.Schema(o.Ctx, cluster.ContextID(o.Ref.Context), backend.Kind{GVR: o.ID.GVR, Kind: o.Kind}, func(got map[string]any, err error) {
-				if err == nil {
-					known = schema.OfKind(got)
-				}
-			})
-		}
-		return known
-	}}
 }
 
 // canEdit says whether there is a text to edit, or one that is being edited.

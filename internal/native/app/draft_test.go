@@ -418,6 +418,35 @@ func TestEdit_Completes(t *testing.T) {
 	testza.AssertContains(t, u.yaml(), "\nspec:\n  minReadySeconds: \n")
 }
 
+// What is wrong in the YAML of an object is all said, each at its line, by the
+// syntax and by the schema.
+func TestEdit_Checks(t *testing.T) {
+	u, _ := at(t, deployments, true, nil)
+	u.client.m.Clusters["prod"].Wrap(managed)
+	u.click("tab", "YAML")
+	u.sees("textarea", "YAML of Deployment "+u.name())
+	u.press("Ctrl+E")
+	u.sees("text", "Editing the version of…")
+	u.desk.clipboard = "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: x: y\nspec:\n  replicas: many\n  selektor: {}\n  template: \"{\nstatus: @a\n"
+	u.press("Ctrl+A", "Ctrl+V", "Ctrl+Home")
+	u.sees("text", "Line 4: mapping values are not allowed in this context")
+	u.sees("text", "Next of 5")
+	u.client.shot("yaml-checks", 1)
+	for _, next := range []string{
+		"Line 4: mapping values are not allowed in this context",
+		"Line 6: spec.replicas: expected integer, got string", `Line 7: unknown field "selektor" in spec`,
+		"Line 8: found unexpected end of stream", "Line 9: found character that cannot start any token",
+	} {
+		u.press("F8")
+		u.sees("text", next)
+	}
+	u.press("Ctrl+A")
+	u.types("kind: Deployment")
+	u.press("Enter")
+	u.types("spec: {}")
+	u.sees("text", `Line 2: spec: missing required field "selector"`)
+}
+
 func TestScreensOfDraft(t *testing.T) {
 	if os.Getenv("NATIVE_SCREENSHOTS") == "" {
 		t.Skip("needs NATIVE_SCREENSHOTS")
