@@ -1,6 +1,6 @@
 // Package editor draws an internal/ui/editor Session with go-gui: to read, or,
-// after SetEditable, to change. The completion that the spike's widget has
-// (spikes/nativeui/editor/gogui) is not here yet.
+// after SetEditable, to change. With Options.Help it completes what is typed, and
+// says what the field under the pointer is.
 //
 //	e := editor.New(core.NewSession(text), editor.Options{ID: "yaml", Label: "YAML of pod web-1"})
 //	…
@@ -27,6 +27,7 @@
 //	Ctrl+Backspace, Ctrl+Delete            delete a word
 //	Alt+Up, Alt+Down, Ctrl+Shift+K         move the line, delete it
 //	Ctrl+/                                 comment it out
+//	Ctrl+Space; Up, Down, Enter, Tab       complete, choose
 //	Escape, then Tab                       leave the text
 //
 // The text, the numbers beside it and the scroll bars are canvases of their
@@ -43,6 +44,7 @@ import (
 	"github.com/Vilsol/klados/internal/native/look"
 	core "github.com/Vilsol/klados/internal/ui/editor"
 	"github.com/Vilsol/klados/internal/ui/editor/yamlsyn"
+	"github.com/Vilsol/klados/internal/ui/yamledit"
 )
 
 const (
@@ -64,6 +66,8 @@ type Options struct {
 	Plain bool
 	// OnEdit runs after the user changed the text.
 	OnEdit func()
+	// Help completes and explains the text, nil for neither.
+	Help core.Completer
 }
 
 // Editor is the widget. It belongs to the UI goroutine.
@@ -78,8 +82,8 @@ type Editor struct {
 	blink  int // the caret is off while it is odd
 	// preedit is what an input method composes at the caret.
 	preedit string
-	// Marks make the lines those of a comparison.
-	Marks []Mark
+	// lines are those of a comparison (NewDiff).
+	lines []yamledit.Line
 
 	c        *look.Colors
 	syntax   *syntax
@@ -92,7 +96,9 @@ type Editor struct {
 	focused bool
 	// Where the text canvas is in the window, and its size, from the last layout.
 	x, y, width, height float32
-	vbar, hbar          look.Bar
+	// ownX and ownY is where the widget is.
+	ownX, ownY float32
+	vbar, hbar look.Bar
 
 	bar  bar // over the text: search, or go to a line
 	goTo string
@@ -100,6 +106,9 @@ type Editor struct {
 	find findNext
 
 	window *gui.Window
+
+	popup *core.Popup // the completions, nil for none
+	hint  hint
 
 	drag  drag
 	click struct {
@@ -280,7 +289,7 @@ func (e *Editor) View(w *gui.Window) gui.View {
 			}, e.drawn),
 			canvas(gui.DrawCanvasCfg{
 				ID: "text", Sizing: gui.FillFill, Color: e.c.Bg,
-				OnDraw: e.draw, OnClick: e.onPress, OnMouseMove: e.onMove,
+				OnDraw: e.draw, OnClick: e.onPress, OnMouseMove: e.onMove, OnMouseLeave: func(ctx gui.EventCtx) { e.noHint(ctx.Window) },
 			}, func() uint64 { return e.drawn()<<1 | uint64(e.blink%2) }),
 			e.vbar.View(e.c, e.drawn),
 		},
@@ -289,6 +298,9 @@ func (e *Editor) View(w *gui.Window) gui.View {
 		content = append(content, e.hbar.View(e.c, e.drawn))
 	}
 	state, says := gui.AccessStateReadOnly, strconv.Itoa(e.S.Doc.Text().Lines())+" lines"
+	if e.lines != nil {
+		says = Counted(e.lines)
+	}
 	if e.editable {
 		state, says = 0, says+". Escape, then Tab, leaves the text"
 	}
@@ -305,7 +317,7 @@ func (e *Editor) View(w *gui.Window) gui.View {
 		OnKeyDown:   e.onKey,
 		OnChar:      e.onChar,
 		AmendLayout: e.placed,
-		Content:     content,
+		Content:     append(content, e.help(w)...),
 	}))
 }
 
@@ -317,7 +329,7 @@ func (e *Editor) placed(ctx gui.EventCtx) {
 		rows = rows[1:]
 	}
 	s := rows[0].Children[1].Shape
-	e.x, e.y = s.X, s.Y
+	e.x, e.y, e.ownX, e.ownY = s.X, s.Y, ctx.Layout.Shape.X, ctx.Layout.Shape.Y
 	if s.Width != e.width || s.Height != e.height {
 		row, _ := e.S.Caret(e.S.Doc.Primary().Head)
 		y, line := e.S.View.LineY(row), e.S.View.LineHeight
@@ -358,10 +370,9 @@ func (e *Editor) layout() {
 func (e *Editor) left() float32 { return e.S.View.CharWidth / 2 }
 
 func (e *Editor) gutterWidth() float32 {
-	last := e.S.Doc.Text().Lines()
-	for _, m := range e.Marks {
-		last = max(last, m.Number)
+	if e.lines != nil {
+		return 2*float32(e.numbers())*e.S.View.CharWidth + 3*numberPad + foldWidth
 	}
-	digits := max(3, len(strconv.Itoa(last)))
+	digits := max(3, len(strconv.Itoa(e.S.Doc.Text().Lines())))
 	return float32(digits)*e.S.View.CharWidth + 2*numberPad + foldWidth
 }

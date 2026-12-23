@@ -100,6 +100,10 @@ var serviceWrites = map[string]serviceWrite{
 	"ResourceService.ResumeCronJob": onResource("resuming a cron job", func(s *services.ResourceService, id string) error {
 		return s.ResumeCronJob(id, "default", "x")
 	}),
+	"ResourceService.ApplyObject": onResource("applying a manifest", func(s *services.ResourceService, id string) error {
+		_, err := s.ApplyObject(id, deploymentGVR, aDeployment(), false)
+		return err
+	}),
 	"ResourceService.ApplyManifest": onResource("applying a manifest", func(s *services.ResourceService, id string) error {
 		_, err := s.ApplyManifest(id, "apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: x, namespace: default}\n")
 		return err
@@ -185,7 +189,7 @@ var (
 		"MetricsService": "GetResourceMetrics GetNamespaceMetrics GetListMetrics GetPluginMetrics RedetectSources",
 		"PluginService":  "OpenObjectStream",
 		"ResourceService": "ListResources ListResourcesWithVersion GetResource GetResourceRaw ListAPIResources GetRolloutHistory " +
-			"GetTemplates GetAllTemplateGVRs",
+			"GetTemplates GetAllTemplateGVRs TryApply TryCreate",
 		"SchemaService": "GetSchema",
 		// Both delete orphans when the settings say so, through CleanupOrphans.
 		"VolumeBrowserService": "ScanOrphans TriggerOrphanScan OnClusterConnected",
@@ -214,7 +218,7 @@ var (
 			"GetPluginStatusBarWidgets GetPluginMetricQueries GetPluginSettings SetPluginSettings GetPluginSettingsSchema",
 		"PortForwardService":   "Startup Shutdown StopForward ListForwards RemoveSavedPortForward ListSavedPortForwards",
 		"ResourceService":      "Startup Shutdown For GetDescriptors Registry EnricherRegistry Engine TemplateRegistry",
-		"SchemaService":        "Startup Shutdown",
+		"SchemaService":        "Startup Shutdown For",
 		"VolumeBrowserService": "Startup For AttachTab ListManaged",
 	}
 )
@@ -276,7 +280,7 @@ func TestServiceMethods_EveryOneIsClassified(t *testing.T) {
 	// The RPC of a write has the name of its service method.
 	served := map[string]bool{}
 	for method := range serviceWrites {
-		if method != "Bulk.Run" && method != "ExecService.OpenShell" { // no RPCs // POST /bulk/{op}
+		if !slices.Contains([]string{"Bulk.Run", "ExecService.OpenShell", "ResourceService.ApplyObject"}, method) { // no RPCs // POST /bulk/{op}
 			served[procedureOf(method)] = true
 		}
 	}
@@ -327,7 +331,7 @@ func TestReadOnly_EveryServiceWriteIsRefusedOnBothPaths(t *testing.T) {
 				if ok {
 					testza.AssertEqual(t, w.action+` refused: cluster "prod" is read-only`, refused.Error())
 				}
-				if method != "Bulk.Run" && method != "ExecService.OpenShell" { // no RPCs
+				if !slices.Contains([]string{"Bulk.Run", "ExecService.OpenShell", "ResourceService.ApplyObject"}, method) { // no RPCs
 					_, err = a.run(t, procedureOf(method))
 					assertReadOnlyRefusal(t, err, w.action, "prod")
 				}

@@ -43,7 +43,7 @@ func (e *Editor) draw(dc *gui.DrawContext) {
 	s.Rows.Each(first, last, func(_ int, r core.Row) { rows = append(rows, r) })
 	yOf := func(row int) float32 { return look.Snap(dc, v.LineY(row)) }
 	for i, r := range rows {
-		if color, ok := e.markColor(r.Line); ok {
+		if color, ok := e.signColor(r.Line); ok {
 			dc.FilledRect(0, yOf(first+i), dc.Width, v.LineHeight, color.WithOpacity(0.13))
 		}
 	}
@@ -343,8 +343,8 @@ func (e *Editor) drawGutter(dc *gui.DrawContext) {
 			dc.FilledRect(0, y, dc.Width-1, v.LineHeight, e.c.Hover)
 			style.Color = e.c.Fg
 		}
-		if e.Marks != nil {
-			e.drawMark(dc, r, y, style)
+		if e.lines != nil {
+			e.drawSign(dc, r, y, style)
 			return
 		}
 		if start := s.Doc.Text().LineStart(r.Line); slices.ContainsFunc(problems, func(p core.Diagnostic) bool {

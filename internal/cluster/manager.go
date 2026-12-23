@@ -466,7 +466,7 @@ func (m *Manager) SetRateLimits(qps float32, burst int) {
 // RefuseWrites makes the gate of every connection made from now on refuse
 // what is not a read (WriteRefusedError), whoever sends it: services, Helm,
 // a plugin, a clean-up. Access reviews, which are POSTs that change nothing,
-// pass. Call it before the first Connect; there is no way back.
+// pass, and so do dry runs (DryRuns). Call it before the first Connect; there is no way back.
 func (m *Manager) RefuseWrites() {
 	m.mu.Lock()
 	defer m.mu.Unlock()

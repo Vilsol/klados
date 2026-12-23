@@ -3,6 +3,7 @@ package editor
 import (
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/go-gui-org/go-gui/gui"
@@ -35,7 +36,7 @@ func (e *Editor) editKey(ev *gui.Event, w *gui.Window) bool {
 	ctrl, shift, alt := pressed(ev)
 	d := e.S.Doc
 	switch k := ev.KeyCode; {
-	case k == gui.KeyEscape:
+	case k == gui.KeyEscape && !e.leaves: // once more, it is for what the text is in
 		e.leaves = true
 	case k == gui.KeyTab && !ctrl && !alt:
 		if e.leaves {
@@ -115,6 +116,9 @@ func (e *Editor) onChar(ctx gui.EventCtx) {
 		e.S.Doc.Type(t)
 		return true
 	})
+	if r, _ := utf8.DecodeRuneInString(t); e.popup == nil && (r == '_' || unicode.IsLetter(r)) {
+		e.offer(false)
+	}
 }
 
 // change runs fn, which may change the text, and has the rest follow: the view,
@@ -125,6 +129,8 @@ func (e *Editor) change(w *gui.Window, fn func() bool) bool {
 		return false
 	}
 	e.solid(w)
+	e.noHint(w)
+	e.follow()
 	if e.S.Doc.TextVersion() != was {
 		e.S.RevealPrimary()
 		e.S.View.Clamp(e.S.Rows.Count())
@@ -138,6 +144,13 @@ func (e *Editor) change(w *gui.Window, fn func() bool) bool {
 	}
 	e.again(w)
 	return true
+}
+
+// Recheck has the text checked again after what it is checked against changed.
+func (e *Editor) Recheck(w *gui.Window) {
+	if e.editable {
+		e.check(w)
+	}
 }
 
 // check has the text looked through once nothing is typed for a moment.

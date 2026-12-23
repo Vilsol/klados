@@ -17,6 +17,7 @@ const (
 	listID     = "list:kind"
 	yamlID     = "object:yaml"
 	logsID     = "object:logs"
+	driftID    = "object:drift"
 	sideID     = "side:rows"
 	sideFilter = "side:filter"
 	clusterID  = "clusters:rows"
@@ -54,6 +55,8 @@ func (a *App) commandList() []command {
 		{title: "Rename the saved filter", keys: "F2", key: gui.Shortcut{Key: gui.KeyF2}, anywhere: true, when: a.onOwnFilter, do: a.renameFilter},
 		{title: "Delete the saved filter", keys: "Shift+Delete", key: gui.Shortcut{Key: gui.KeyDelete, Modifiers: gui.ModShift}, anywhere: true, when: a.onOwnFilter, do: a.deleteFilter},
 		{title: "Choose columns", keys: "Alt+O", key: alt(gui.KeyO), when: a.listShown, do: a.openColumns},
+		{title: "Create an object", keys: "Ctrl+N", key: ctrl(gui.KeyN), when: a.kindsKnown, do: a.openCreate},
+		{title: "Apply a manifest", keys: "Ctrl+O", key: ctrl(gui.KeyO), when: a.kindsKnown, do: a.openApply},
 		{title: "Show the list of clusters", keys: "Alt+Home", key: alt(gui.KeyHome), do: func(*gui.Window) { a.sh.Go(shell.Place{}) }},
 		{title: "Go back", keys: "Alt+Left", key: alt(gui.KeyLeft), when: func() bool { return a.sh.CanGoBack() }, do: func(*gui.Window) { a.sh.Back() }},
 		{title: "Go forward", keys: "Alt+Right", key: alt(gui.KeyRight), when: func() bool { return a.sh.CanGoForward() }, do: func(*gui.Window) { a.sh.Forward() }},
@@ -190,6 +193,8 @@ func (a *App) onEvent(e *gui.Event, w *gui.Window) {
 				a.leaveChange(w)
 			} else if a.dialog != nil {
 				a.leaveDialog(func() {})
+			} else if a.draft != nil {
+				a.draft.escape(w)
 			}
 			e.IsHandled = true
 		}
@@ -299,7 +304,7 @@ func (a *App) inText(w *gui.Window) bool {
 		return true
 	}
 	switch id := w.FocusID(); id {
-	case sideFilter, clusterBox, inputID, listID + ":filter", yamlID + ":text:find", yamlID + ":text:line":
+	case sideFilter, clusterBox, inputID, listID + ":filter", yamlID + ":text:find", yamlID + ":text:line", driftID + ":text:find", driftID + ":text:line":
 		return true
 	}
 	return false

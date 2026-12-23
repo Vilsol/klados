@@ -103,10 +103,10 @@ func TestMerge_LosesNothing(t *testing.T) {
 func TestCompare(t *testing.T) {
 	show := func(old, now string) string {
 		var out strings.Builder
-		for _, l := range Compare(old, now) {
+		for _, l := range Compare(old, now, false) {
 			mark := " "
 			switch {
-			case l == (Line{}):
+			case l.Sign() == 0:
 				mark = "~"
 			case l.New == 0:
 				mark = "-"

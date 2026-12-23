@@ -355,7 +355,7 @@ func TestAUserAtADialogOfATemplate(t *testing.T) {
 		u.misses("dialog", "…")
 		u.isAt("button", "Annotate")
 		u.sees("text", "note: hello")
-		testza.AssertEqual(t, before+2, patched(prod))
+		testza.AssertEqual(t, before+1, patched(prod))
 		u.click("button", "Undo")
 		u.sees("text", "note: none")
 	})

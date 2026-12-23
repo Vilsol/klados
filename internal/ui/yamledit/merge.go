@@ -1,6 +1,7 @@
 package yamledit
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -97,14 +98,17 @@ type Line struct {
 	// Old and New are its numbers, from 1, in the versions that have it.
 	Old, New int
 	Text     string
+	// Same is how many lines that both have are left out at a gap.
+	Same int
 }
 
 // around is how many lines that are the same show beside one that is not.
 const around = 3
 
-// Compare lists what changed from old to now, with some lines around it.
-func Compare(old, now string) []Line {
-	a, b := strings.Split(strings.TrimSuffix(old, "\n"), "\n"), strings.Split(strings.TrimSuffix(now, "\n"), "\n")
+// Compare lists what changed from old to now, with some lines around it, or if
+// whole with all lines. It is nil if nothing did.
+func Compare(old, now string, whole bool) []Line {
+	a, b := linesOf(old), linesOf(now)
 	edits := diff.Lines(a, b)
 	if len(edits) == 1 && edits[0].Op == diff.Equal {
 		return nil
@@ -130,15 +134,67 @@ func Compare(old, now string) []Line {
 			}
 			size := e.A1 - e.A0
 			for n := range size {
-				if n < head || n >= size-tail || size <= head+tail+1 {
-					out = append(out, Line{e.A0 + n + 1, e.B0 + n + 1, a[e.A0+n]})
+				if whole || n < head || n >= size-tail || size <= head+tail+1 {
+					out = append(out, Line{Old: e.A0 + n + 1, New: e.B0 + n + 1, Text: a[e.A0+n]})
 				} else if n == head {
-					out = append(out, Line{})
+					out = append(out, Line{Same: size - head - tail})
 				}
 			}
 		}
 	}
 	return out
+}
+
+func linesOf(text string) []string {
+	if text == "" {
+		return nil
+	}
+	return strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+}
+
+// Sign is '+' for a line that only the new version has, '-' for one that only the
+// old one has, ' ' for one that both have, and 0 for a gap.
+func (l Line) Sign() byte {
+	switch {
+	case l.Old != 0 && l.New != 0:
+		return ' '
+	case l.New != 0:
+		return '+'
+	case l.Old != 0:
+		return '-'
+	}
+	return 0
+}
+
+// Unified writes a comparison as diff -u does, for other programs to read.
+func Unified(lines []Line) string {
+	var out strings.Builder
+	for len(lines) > 0 {
+		if lines[0].Sign() == 0 {
+			lines = lines[1:]
+			continue
+		}
+		size := slices.IndexFunc(lines, func(l Line) bool { return l.Sign() == 0 })
+		if size < 0 {
+			size = len(lines)
+		}
+		var from, count [2]int
+		var body strings.Builder
+		for _, l := range lines[:size] {
+			for side, n := range [2]int{l.Old, l.New} {
+				if n != 0 {
+					count[side]++
+				}
+				if from[side] == 0 {
+					from[side] = n
+				}
+			}
+			fmt.Fprintf(&body, "%c%s\n", l.Sign(), l.Text)
+		}
+		fmt.Fprintf(&out, "@@ -%d,%d +%d,%d @@\n%s", from[0], count[0], from[1], count[1], body.String())
+		lines = lines[size:]
+	}
+	return out.String()
 }
 
 // Fields names what changed from old to now, two levels deep: "spec.replicas".

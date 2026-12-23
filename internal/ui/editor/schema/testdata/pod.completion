@@ -1,0 +1,18 @@
+3 metadata:
+  keys: annotations:map[string]string creationTimestamp:Time deletionGracePeriodSeconds:integer deletionTimestamp:Time finalizers:[]string generateName:string generation:integer managedFields:[]ManagedFieldsEntry namespace:string ownerReferences:[]OwnerReference resourceVersion:string selfLink:string uid:string
+6 spec:
+  keys: activeDeadlineSeconds:integer affinity:Affinity automountServiceAccountToken dnsConfig:PodDNSConfig dnsPolicy:string enableServiceLinks ephemeralContainers:[]EphemeralContainer hostAliases:[]HostAlias hostIPC hostPID hostUsers hostname:string imagePullSecrets:[]LocalObjectReference initContainers:[]Container nodeName:string nodeSelector:map[string]string os:PodOS overhead:map[string]Quantity preemptionPolicy:string priority:integer priorityClassName:string readinessGates:[]PodReadinessGate resourceClaims:[]PodResourceClaim runtimeClassName:string schedulerName:string schedulingGates:[]PodSchedulingGate securityContext:PodSecurityContext serviceAccount:string serviceAccountName:string setHostnameAsFQDN shareProcessNamespace subdomain:string terminationGracePeriodSeconds:integer tolerations:[]Toleration topologySpreadConstraints:[]TopologySpreadConstraint volumes:[]Volume
+8   hostNetwork: false
+  values: true false
+9   containers:
+  keys: 
+13     stdin: yes
+  values: true false
+14     tty: on
+  values: true false
+15     securityContext:
+  keys: allowPrivilegeEscalation capabilities:Capabilities procMount:string readOnlyRootFilesystem runAsGroup:integer runAsNonRoot seLinuxOptions:SELinuxOptions seccompProfile:SeccompProfile windowsOptions:WindowsSecurityContextOptions
+17       privileged: null
+  values: true false
+19   tolerations:
+  keys: 

@@ -156,6 +156,8 @@ func (a *App) openTab(w *gui.Window, p *page, t detail.Tab) tab {
 		p.edit = a.takeGoal(p).edit
 		a.yaml = a.openYAML(w, p.o)
 		return a.yaml
+	case detail.Drift:
+		return yamlview.OpenDrift(p.o.Ctx, w, a.b, p.o.Ref, driftID, p.o.Kind)
 	case detail.Logs:
 		return a.openLogs(w, p)
 	case detail.Terminal:
@@ -333,13 +335,13 @@ func (a *App) tabBar(w *gui.Window, p *page, on string, c *look.Colors, width fl
 	if p.has(detail.Logs) || p.has(detail.Terminal) {
 		// It has its room on every tab: a bar that wraps on some of them would
 		// move what is below, and tell a shell another size each time.
-		const id, room = "object:to-bottom", 28
+		const id, room, high = "object:to-bottom", 28, 28
 		var to []gui.View
 		if on == detail.Logs || on == detail.Terminal {
 			says := "Open in the bottom panel"
 			to = []gui.View{look.Tip(w, id, says+", where it stays while you go elsewhere (Alt+J)", look.Button{ID: id, Icon: gui.IconArrowDown, Says: says, Bare: true, Do: a.toBottom}.View(c))}
 		}
-		items = append(items, gui.Row(gui.ContainerCfg{Sizing: gui.FixedFit, Width: room, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Content: to}))
+		items = append(items, gui.Row(gui.ContainerCfg{Sizing: gui.FixedFixed, Width: room, Height: high, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Content: to}))
 	}
 	return []gui.View{gui.Wrap(gui.ContainerCfg{
 		ID: "object:tabs", Sizing: gui.FixedFit, Width: width, Padding: gui.NewPadding(0, 8, 0, 4), Spacing: gui.SpacingPx(2), SizeBorder: gui.NoBorder,
@@ -392,6 +394,8 @@ func (a *App) object(w *gui.Window, c *look.Colors, width float32) gui.View {
 func (a *App) tabView(w *gui.Window, t tab, width float32) gui.View {
 	switch t := t.(type) {
 	case *yamlview.View:
+		t.Width = width
+	case *yamlview.Drift:
 		t.Width = width
 	case *podlogs.View:
 		t.Width = width

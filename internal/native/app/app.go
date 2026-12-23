@@ -110,6 +110,9 @@ type App struct {
 	toSize bool
 	// dialog is that of a template, nil for none.
 	dialog *dialog
+	// draft is a manifest that is applied, or an object that is created, nil for
+	// none.
+	draft *draft
 	// question is asked about an edit, nil for none.
 	question *question
 	// waiting is one to ask once change is over.
@@ -242,6 +245,9 @@ func (a *App) Close(w *gui.Window) {
 	}
 	if a.dialog != nil {
 		a.dialog.close()
+	}
+	if a.draft != nil {
+		a.draft.end()
 	}
 	if a.page != nil {
 		a.page.close()

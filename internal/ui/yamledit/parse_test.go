@@ -3,9 +3,11 @@ package yamledit
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 )
 
 func TestParse_Values(t *testing.T) {
@@ -55,4 +57,35 @@ func TestParse_SaysWhere(t *testing.T) {
 			testza.AssertEqual(t, line, at.Line, "%q: %v", text, err)
 		}
 	}
+}
+
+func TestParseAll(t *testing.T) {
+	docs, err := ParseAll("# all of it\n---\nkind: A\nspec:\n  mode: 0644\n---\n# nothing\n---\nkind: BList\napiVersion: v1\nitems:\n  - kind: B\n    metadata:\n      name: b\n  - kind: C\n---\nkind: List\n")
+	testza.AssertNoError(t, err)
+	var got []string
+	for _, d := range docs {
+		got = append(got, fmt.Sprint(d.Line, d.Object["kind"]))
+	}
+	testza.AssertEqual(t, []string{"3A", "12B", "15C", "17List"}, got)
+	testza.AssertEqual(t, int64(420), docs[0].Object["spec"].(map[string]any)["mode"])
+	testza.AssertEqual(t, 14, docs[1].LineOf("metadata.name"))
+	testza.AssertEqual(t, 15, docs[2].LineOf("metadata.name"), "that of the object if there is none")
+
+	docs, err = ParseAll("kind: A\n---\nkind: B\n  x: 1\n")
+	testza.AssertLen(t, docs, 1)
+	testza.AssertEqual(t, 4, err.(*Error).Line)
+	for _, none := range []string{"", "---\n", "# x"} {
+		docs, err = ParseAll(none)
+		testza.AssertNoError(t, err)
+		testza.AssertLen(t, docs, 0)
+	}
+	_, err = ParseAll("kind: A\n---\n- 1\n")
+	testza.AssertEqual(t, 3, err.(*Error).Line)
+
+	docs, _ = ParseAll("kind: A\n---\nspec:\n  replicsa: 1\n  a: {}\n")
+	bad := apierrors.NewBadRequest(`strict decoding error: unknown field "spec.replicsa", unknown field "spec.a.b"`)
+	refused := docs[1].Locate(bad).(*Refused)
+	testza.AssertEqual(t, []Error{{4, "spec.replicsa is not a field of this kind"}, {5, "spec.a.b is not a field of this kind"}}, refused.At)
+	refused = docs[1].Locate(apierrors.NewBadRequest(`failed to create typed patch object (x/y; apps/v1, Kind=Deployment): .spec.replicsa: field not declared in schema`)).(*Refused)
+	testza.AssertEqual(t, []Error{{4, "spec.replicsa is not a field of this kind"}}, refused.At)
 }
