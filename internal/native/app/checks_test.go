@@ -47,7 +47,7 @@ func (u *user) seesTheEnd(n int) {
 
 func (u *user) counts(n int) {
 	u.Helper()
-	u.reads("grid", "Pods", list.Count(n)+" items, Live")
+	u.reads("grid", "Pods", " "+list.Count(n)+" items, Live") // 31 is not 1
 }
 
 func must(t testing.TB, err error) {
