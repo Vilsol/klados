@@ -133,7 +133,8 @@ func TestDownloadOfALog(t *testing.T) {
 	}
 	u.press("Alt+L")
 	u.isAt("textarea", webLogs)
-	u.click("button", "Download the whole log")
+	u.click("button", "Download the log")
+	u.click("menuitem", "The whole log")
 	said := u.wait("group", "Saved to ~/Downloads/…", "in view", func(h thing) bool { return !h.hidden }).Label
 	path, much, _ := strings.Cut(strings.TrimPrefix(said, "Saved to ~"), ": ")
 	testza.AssertTrue(t, strings.HasPrefix(much, "3,000 lines, ") && strings.HasPrefix(filepath.Base(path), web), said)
@@ -141,6 +142,22 @@ func TestDownloadOfALog(t *testing.T) {
 	must(t, err)
 	testza.AssertTrue(t, strings.HasPrefix(string(text), "[pod-0000000/app] line 0\n[pod-0000001/app] line 1\n"))
 	testza.AssertEqual(t, 3000, strings.Count(string(text), "\n"))
+
+	// Only the lines that are there to see: line 299 was not read.
+	u.press("Ctrl+F")
+	u.types("line 299")
+	u.click("button", "Show only the lines that match")
+	u.click("button", "Download the log")
+	u.click("menuitem", "Lines shown here: 10")
+	u.until("the second file", func() bool { return len(downloads(t)) == 2 })
+	u.sees("group", "Saved to ~/Downloads/…")
+	for _, f := range downloads(t) {
+		if part, err := os.ReadFile(filepath.Join(os.Getenv("HOME"), "Downloads", f.Name())); err == nil && f.Name() != filepath.Base(path) {
+			testza.AssertEqual(t, 10, strings.Count(string(part), "\n"))
+			testza.AssertContains(t, string(part), "line 2999\n")
+		}
+	}
+	u.click("button", "Close the search")
 
 	// From the palette; it is held up, and stopped in the status bar.
 	held, free := prod.Hold(func(r *http.Request) bool {

@@ -23,9 +23,13 @@ type saving struct {
 }
 
 // saveLogs downloads all of the logs that a view shows, from the cluster and not
-// from what was read of them.
-func (a *App) saveLogs(_ *gui.Window, v *podlogs.View) {
+// from what was read of them, or else saves the lines that there are to see in it.
+func (a *App) saveLogs(w *gui.Window, v *podlogs.View, whole bool) {
 	of, name := v.Model.Whole()
+	if !whole {
+		a.sh.SaveText(name, v.Model.Log.ShownText(), chooseFile("Save the log"), func(err error) { a.tell(w, "error", "The log was not saved", err.Error()) })
+		return
+	}
 	if len(of) == 0 {
 		return
 	}

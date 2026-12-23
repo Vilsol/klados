@@ -51,8 +51,9 @@ type Options struct {
 	Shown *Shown
 	// Changed runs after something changed, to draw again.
 	Changed func()
-	// OnSave has all of the logs that the view shows saved, nil for not here.
-	OnSave func(w *gui.Window, v *View)
+	// OnSave has all of the logs that the view shows saved, or only the lines that
+	// there are to see in it; nil for not here.
+	OnSave func(w *gui.Window, v *View, whole bool)
 }
 
 // View is the widget. It belongs to the UI goroutine.
@@ -63,6 +64,7 @@ type View struct {
 	opt   Options
 	log   *logview.Log
 	menu  look.Menu // of the containers
+	save  look.Menu
 	// choosing: the pods and containers are there to switch off.
 	choosing bool
 }
@@ -246,7 +248,13 @@ func (v *View) toolbar(w *gui.Window, c *look.Colors, n model.Notice) gui.View {
 		}}.View(c),
 	}
 	if v.opt.OnSave != nil {
-		first = append(first, look.Button{ID: v.id("save"), Label: "Download", Says: "Download the whole log", Disabled: !v.HasText(), Do: func(w *gui.Window) { v.opt.OnSave(w, v) }}.View(c))
+		save := look.Button{ID: v.id("save"), Label: "Download…", Says: "Download the log", Disabled: !v.HasText()}
+		if save.Disabled {
+			first = append(first, save.View(c))
+		} else {
+			first = append(first, v.save.View(w, c, save, []gui.MenuItemCfg{gui.MenuItemText("whole", "The whole log"), gui.MenuItemText("shown", "Lines shown here: "+list.Count(log.Lines()))},
+				func(w *gui.Window, id string) { v.opt.OnSave(w, v, id == "whole") }))
+		}
 	}
 	first = append(first,
 		look.Button{ID: v.id("find"), Label: "Find", Says: "Search the log", Disabled: !v.HasText(), Do: v.log.OpenFind}.View(c),

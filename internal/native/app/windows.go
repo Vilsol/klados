@@ -43,7 +43,8 @@ func (a *App) windowCommands() []command {
 				p.leave()
 			}
 		}},
-		{id: "download-log", group: inObject, title: "Download the whole log", when: func() bool { return a.logHere() != nil && a.logHere().HasText() }, do: func(w *gui.Window) { a.saveLogs(w, a.logHere()) }},
+		{id: "download-log", group: inObject, title: "Download the whole log", when: func() bool { return a.logHere() != nil && a.logHere().HasText() }, do: func(w *gui.Window) { a.saveLogs(w, a.logHere(), true) }},
+		{id: "download-shown-log", group: inObject, title: "Save the lines of the log that are shown", when: func() bool { return a.logHere() != nil && a.logHere().HasText() }, do: func(w *gui.Window) { a.saveLogs(w, a.logHere(), false) }},
 		{id: "stop-log-downloads", group: inObject, title: "Stop the downloads of logs", when: func() bool { return len(a.saves) > 0 }, do: a.stopSaves},
 	}
 }
