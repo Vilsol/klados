@@ -1,0 +1,9 @@
+detailTab "Annotations"
+  section "This Node"
+    field "Readiness": Ready (ok)
+    field "Taint Count": 1
+    field "Checked": never
+  tab "Taints": 1, open
+    table: Key | Value | Effect
+      row: spot | — | NoExecute (error)
+  tab "All Nodes"

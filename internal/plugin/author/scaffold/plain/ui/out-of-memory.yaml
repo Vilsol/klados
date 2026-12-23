@@ -1,0 +1,12 @@
+# A column of the list of pods. klados computes it for every pod as it changes, so it
+# reads nothing but the pod.
+schema: ui/1.0
+slot: listColumn
+id: out-of-memory
+gvr: core.v1.pods
+label: Memory
+width: s
+value:
+  badge: "status.?containerStatuses.orValue([]).exists(c, c.?lastState.terminated.reason.orValue('') == 'OOMKilled') ? 'Out of memory' : ''"
+  tone: error
+  empty: ""

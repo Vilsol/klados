@@ -1,0 +1,3389 @@
+<!-- Written by `mise run docs:plugin-ui`; edit the schema instead. -->
+
+# Gallery
+
+[Contents](README.md). Sections named here are those of [PLUGIN_UI.md](../PLUGIN_UI.md).
+
+What the templates of the [conformance suite](../PLUGIN_UI.md#145-the-conformance-suite) tell the user, case by case: the outline that `klados plugin test` compares and a screen reader reads. `mise run ui:gallery` draws the same models as pictures into `frontend/gallery/out`, wide and narrow, dark and light.
+
+## cert-manager-ui: certificate-status
+
+```yaml
+# The experiment's cert-manager Certificate tab (spikes/pluginui/plugins/
+# cert-manager-ui/ui/certificate.yaml), ported to ui/1.0: helpers replace the
+# hand-written readiness, lifetime and issuer expressions, the lifetime bar
+# runs on the renderer's clock (timeRange), and Renew is a declarative
+# status patch instead of a Wasm command. The enricher still writes
+# plugins.certManagerUi.{state, message}.
+schema: ui/1.0
+slot: detailTab
+id: certificate-status
+label: Certificate
+gvr: cert-manager.io.v1.certificates
+tick: 1m
+blocks:
+  - fields:
+      layout: inline
+      items:
+        - label: State
+          value:
+            badge: plugins.certManagerUi.state
+            tone: "{'Issuing': 'info'}[?plugins.certManagerUi.state].orValue(toneOf(plugins.certManagerUi.state))"
+            tooltip: plugins.certManagerUi.message
+        - label: Expires
+          value: {time: status.notAfter}
+        - label: Renews
+          value: {time: status.renewalTime}
+        - label: Revision
+          value: {number: "status.?revision.orValue(0)"}
+  - when: "isTrue(self, 'Issuing')"
+    text: "Issuing: ${condition(self, 'Issuing').?message.orValue('a new certificate is being issued')}"
+    tone: info
+  - section:
+      title: Validity
+      blocks:
+        - fields:
+            items:
+              - label: Not before
+                value: {time: status.notBefore, format: both}
+              - label: Not after
+                value: {time: status.notAfter, format: both}
+              - label: Renewal time
+                value: {time: status.renewalTime, format: both}
+              - label: Lifetime used
+                when: "has(status.notBefore) && has(status.notAfter)"
+                value:
+                  timeRange: {start: status.notBefore, end: status.notAfter}
+                  tone: "t(status.renewalTime) < host.now ? 'warn' : 'ok'"
+  - section:
+      title: Spec
+      blocks:
+        - fields:
+            items:
+              - label: Common name
+                when: "has(spec.commonName)"
+                value: {text: spec.commonName}
+              - label: DNS names
+                value: {chips: "spec.?dnsNames.orValue([])"}
+              - label: Secret
+                value: {ref: "ref('core.v1.secrets', metadata.namespace, spec.secretName)"}
+              - label: Issuer
+                value: {ref: "refOf(spec.issuerRef, metadata.namespace)", showKind: true}
+              - label: Private key
+                value:
+                  text: >-
+                    spec.?privateKey.?algorithm.orValue('RSA') + ' ' + string(spec.?privateKey.?size.orValue(2048))
+                    + ', rotation ' + spec.?privateKey.?rotationPolicy.orValue('Always')
+              - label: Duration
+                value: {duration: "spec.?duration.orValue('2160h')"}
+  - conditions: "status.?conditions.orValue([])"
+    polarity: {Issuing: neutral}
+  - actions:
+      - id: renew
+        label: Renew
+        intent: primary
+        patch:
+          type: json
+          subresource: status
+          body: >-
+            [{'op': 'add', 'path': '/status/conditions/-', 'value': {'type': 'Issuing', 'status': 'True',
+            'reason': 'ManuallyTriggered', 'message': 'Certificate re-issuance manually triggered',
+            'lastTransitionTime': string(host.now)}}]
+        confirm: >-
+          Renew certificate ${metadata.name}? cert-manager issues a new
+          certificate now and replaces the one in Secret ${spec.secretName}.
+        disabledWhen: "isTrue(self, 'Issuing')"
+        disabledReason: A renewal is already in progress
+      - id: open-secret
+        label: Open Secret
+        open: "ref('core.v1.secrets', metadata.namespace, spec.secretName)"
+      - id: copy-dns
+        label: Copy DNS names
+        copy: "spec.?dnsNames.orValue([]).join('\\n')"
+        when: "size(spec.?dnsNames.orValue([])) > 0"
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/cert-manager-ui/certificate-status/issuing">issuing</a></summary>
+
+```text
+detailTab "Certificate"
+  field "State": Issuing (info) {Renewing certificate}
+  field "Expires": 2027-01-14T12:00:00Z
+  field "Renews": 2026-12-15T12:00:00Z
+  field "Revision": 3
+  text: Issuing: Renewing certificate as renewal was scheduled at 2026-12-15T12:00:00Z
+  section "Validity"
+    field "Not before": 2026-10-16T12:00:00Z
+    field "Not after": 2027-01-14T12:00:00Z
+    field "Renewal time": 2026-12-15T12:00:00Z
+    field "Lifetime used": 2026-10-16T12:00:00Z to 2027-01-14T12:00:00Z (warn)
+  section "Spec"
+    field "Common name": shop.example.com
+    field "DNS names": [shop.example.com] [www.shop.example.com] [api.shop.example.com]
+    field "Secret": shop-tls
+    field "Issuer": ClusterIssuer/letsencrypt-prod
+    field "Private key": ECDSA 256, rotation Always
+    field "Duration": 90d
+  condition "Ready": True, Ready, Certificate is up to date and has not expired, 2026-10-16T12:00:05Z
+  condition "Issuing": True, Renewing, Renewing certificate as renewal was scheduled at 2026-12-15T12:00:00Z, 2026-12-15T12:00:00Z
+  button "Renew": patch, disabled A renewal is already in progress, asks Renew certificate shop-tls? cert-manager issues a new certificate now and replaces the one in Secret shop-tls.
+  button "Open Secret": open
+  button "Copy DNS names": copy
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/cert-manager-ui/certificate-status/missing-fields">missing-fields</a></summary>
+
+```text
+detailTab "Certificate"
+  field "State": Ready (ok) {Certificate is up to date and has not expired}
+  field "Expires": —
+  field "Renews": —
+  field "Revision": —
+  section "Validity"
+    field "Not before": —
+    field "Not after": —
+    field "Renewal time": —
+  section "Spec"
+    field "DNS names": —
+    field "Secret": shop-tls
+    field "Issuer": ClusterIssuer/letsencrypt-prod
+    field "Private key": RSA 2048, rotation Always
+    field "Duration": 90d
+  button "Renew": patch, asks Renew certificate shop-tls? cert-manager issues a new certificate now and replaces the one in Secret shop-tls.
+  button "Open Secret": open
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/cert-manager-ui/certificate-status/read-only">read-only</a></summary>
+
+```text
+detailTab "Certificate"
+  read-only: Read-only mode is on for prod
+  field "State": Ready (ok) {Certificate is up to date and has not expired}
+  field "Expires": 2027-01-14T12:00:00Z
+  field "Renews": 2026-12-15T12:00:00Z
+  field "Revision": 3
+  section "Validity"
+    field "Not before": 2026-10-16T12:00:00Z
+    field "Not after": 2027-01-14T12:00:00Z
+    field "Renewal time": 2026-12-15T12:00:00Z
+    field "Lifetime used": 2026-10-16T12:00:00Z to 2027-01-14T12:00:00Z (warn)
+  section "Spec"
+    field "Common name": shop.example.com
+    field "DNS names": [shop.example.com] [www.shop.example.com] [api.shop.example.com]
+    field "Secret": shop-tls
+    field "Issuer": ClusterIssuer/letsencrypt-prod
+    field "Private key": ECDSA 256, rotation Always
+    field "Duration": 90d
+  condition "Ready": True, Ready, Certificate is up to date and has not expired, 2026-10-16T12:00:05Z
+  button "Renew": patch, disabled Read-only mode is on for prod, asks Renew certificate shop-tls? cert-manager issues a new certificate now and replaces the one in Secret shop-tls.
+  button "Open Secret": open
+  button "Copy DNS names": copy
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/cert-manager-ui/certificate-status/ready">ready</a></summary>
+
+```text
+detailTab "Certificate"
+  field "State": Ready (ok) {Certificate is up to date and has not expired}
+  field "Expires": 2027-01-14T12:00:00Z
+  field "Renews": 2026-12-15T12:00:00Z
+  field "Revision": 3
+  section "Validity"
+    field "Not before": 2026-10-16T12:00:00Z
+    field "Not after": 2027-01-14T12:00:00Z
+    field "Renewal time": 2026-12-15T12:00:00Z
+    field "Lifetime used": 2026-10-16T12:00:00Z to 2027-01-14T12:00:00Z (warn)
+  section "Spec"
+    field "Common name": shop.example.com
+    field "DNS names": [shop.example.com] [www.shop.example.com] [api.shop.example.com]
+    field "Secret": shop-tls
+    field "Issuer": ClusterIssuer/letsencrypt-prod
+    field "Private key": ECDSA 256, rotation Always
+    field "Duration": 90d
+  condition "Ready": True, Ready, Certificate is up to date and has not expired, 2026-10-16T12:00:05Z
+  button "Renew": patch, asks Renew certificate shop-tls? cert-manager issues a new certificate now and replaces the one in Secret shop-tls.
+  button "Open Secret": open
+  button "Copy DNS names": copy
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/cert-manager-ui/certificate-status/stale-output">stale-output</a></summary>
+
+```text
+detailTab "Certificate"
+  field "State": Ready (ok) (out of date) {Certificate is up to date and has not expired}
+  field "Expires": 2027-01-14T12:00:00Z
+  field "Renews": 2026-12-15T12:00:00Z
+  field "Revision": 3
+  section "Validity"
+    field "Not before": 2026-10-16T12:00:00Z
+    field "Not after": 2027-01-14T12:00:00Z
+    field "Renewal time": 2026-12-15T12:00:00Z
+    field "Lifetime used": 2026-10-16T12:00:00Z to 2027-01-14T12:00:00Z (warn)
+  section "Spec"
+    field "Common name": shop.example.com
+    field "DNS names": [shop.example.com] [www.shop.example.com] [api.shop.example.com]
+    field "Secret": shop-tls
+    field "Issuer": ClusterIssuer/letsencrypt-prod
+    field "Private key": ECDSA 256, rotation Always
+    field "Duration": 90d
+  condition "Ready": True, Ready, Certificate is up to date and has not expired, 2026-10-16T12:00:05Z
+  button "Renew": patch, asks Renew certificate shop-tls? cert-manager issues a new certificate now and replaces the one in Secret shop-tls.
+  button "Open Secret": open
+  button "Copy DNS names": copy
+```
+
+</details>
+
+## flux-ui: kustomization-status
+
+```yaml
+# The experiment's Flux Kustomization tab (spikes/pluginui/plugins/flux-ui/
+# ui/kustomization.yaml), ported to ui/1.0: readiness() replaces the
+# condition expressions, conditions is the host block, the inventory is a
+# paged rows table with a per-row let, and reconcile, suspend and resume are
+# declarative patches instead of Wasm commands.
+schema: ui/1.0
+slot: detailTab
+id: kustomization-status
+label: Flux
+gvr: kustomize.toolkit.fluxcd.io.v1.kustomizations
+blocks:
+  - fields:
+      layout: inline
+      items:
+        - label: Ready
+          value: {badge: "readiness(self).state", tone: "readiness(self).tone"}
+        - label: Suspended
+          when: "spec.?suspend.orValue(false)"
+          value: {badge: "'Suspended'", tone: warn}
+        - label: Revision
+          value: {text: "status.?lastAppliedRevision.orValue('')", mono: true}
+        - label: Source
+          value: {ref: "refOf(spec.sourceRef, metadata.namespace)", showKind: true}
+        - label: Interval
+          value: {duration: spec.interval}
+  - when: "readiness(self).state == 'Failed'"
+    callout: {title: "Reconciliation failed", body: "${readiness(self).message}", tone: error}
+  - fields:
+      items:
+        - label: Path
+          value: {text: "spec.?path.orValue('./')", mono: true}
+        - label: Prune
+          value: {bool: "spec.?prune.orValue(false)"}
+        - label: Target namespace
+          when: "has(spec.targetNamespace)"
+          value: {text: spec.targetNamespace}
+        - label: Depends on
+          when: "size(spec.?dependsOn.orValue([])) > 0"
+          value:
+            chips: spec.dependsOn
+            item: {text: "item.?namespace.orValue(metadata.namespace) + '/' + item.name"}
+        - label: Last reconciled
+          value: {time: "condition(self, 'Ready').?lastTransitionTime.orValue('')"}
+  - conditions: "status.?conditions.orValue([])"
+  - table:
+      title: "Inventory (${plural(total, 'object')})"
+      rows: "status.?inventory.entries.orValue([])"
+      paged: true
+      let: {p: "row.id.split('_')"}
+      columns:
+        - {label: Kind, value: {text: "let.p[3]"}}
+        - {label: Name, value: {ref: "{'group': let.p[2], 'kind': let.p[3], 'namespace': let.p[0], 'name': let.p[1]}"}}
+        - {label: Namespace, value: {text: "let.p[0]", tone: neutral}}
+        - {label: API version, value: {text: "let.p[2] == '' ? row.v : let.p[2] + '/' + row.v", tone: neutral}}
+      empty: Nothing applied yet
+  - actions:
+      - id: reconcile
+        label: Reconcile now
+        intent: primary
+        when: "!spec.?suspend.orValue(false)"
+        patch: {body: "{'metadata': {'annotations': {'reconcile.fluxcd.io/requestedAt': string(host.now)}}}"}
+        onSuccess: {toast: "Reconcile requested for ${metadata.name}"}
+      - id: suspend
+        label: Suspend
+        when: "!spec.?suspend.orValue(false)"
+        patch: {body: "{'spec': {'suspend': true}}", undo: {body: "{'spec': {'suspend': false}}"}}
+        confirm:
+          title: "Suspend ${metadata.name}?"
+          body: "Flux stops applying changes from ${spec.sourceRef.kind}/${spec.sourceRef.name} until it is resumed."
+          preview: true
+      - id: resume
+        label: Resume
+        when: "spec.?suspend.orValue(false)"
+        patch: {body: "{'spec': {'suspend': false}}"}
+      - id: open-source
+        label: Open source
+        open: "refOf(spec.sourceRef, metadata.namespace)"
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/flux-ui/kustomization-status/empty-lists">empty-lists</a></summary>
+
+```text
+detailTab "Flux"
+  field "Ready": Unknown
+  field "Revision": main@sha1:4f2c9e1a7b3d5c8e0f1a2b3c4d5e6f708192a3b4
+  field "Source": GitRepository/flux-system
+  field "Interval": 10m
+  field "Path": ./clusters/prod/apps
+  field "Prune": Yes
+  field "Target namespace": shop
+  field "Last reconciled": —
+  table "Inventory (0 objects)": Kind | Name | Namespace | API version
+  empty: Nothing applied yet
+  button "Reconcile now": patch
+  button "Suspend": patch, asks Suspend apps?
+  button "Open source": open
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/flux-ui/kustomization-status/failed">failed</a></summary>
+
+```text
+detailTab "Flux"
+  field "Ready": Failed (error)
+  field "Revision": main@sha1:4f2c9e1a7b3d5c8e0f1a2b3c4d5e6f708192a3b4
+  field "Source": GitRepository/flux-system
+  field "Interval": 10m
+  callout "Reconciliation failed": error, kustomize build failed: accumulating resources: missing file ./apps/web
+  field "Path": ./clusters/prod/apps
+  field "Prune": Yes
+  field "Target namespace": shop
+  field "Depends on": [flux-system/infrastructure] [cert-manager/cert-manager]
+  field "Last reconciled": 2026-12-20T11:58:00Z
+  condition "Ready": False, BuildFailed, kustomize build failed: accumulating resources: missing file ./apps/web, 2026-12-20T11:58:00Z
+  table "Inventory (4 objects)": Kind | Name | Namespace | API version
+    row: Deployment | checkout | shop | apps/v1
+    row: Service | checkout | shop | v1
+    row: Namespace | shop | — | v1
+    row: Ingress | checkout | shop | networking.k8s.io/v1
+  button "Reconcile now": patch
+  button "Suspend": patch, asks Suspend apps?
+  button "Open source": open
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/flux-ui/kustomization-status/failing-expression">failing-expression</a></summary>
+
+```text
+detailTab "Flux"
+  field "Ready": Ready (ok)
+  field "Revision": main@sha1:4f2c9e1a7b3d5c8e0f1a2b3c4d5e6f708192a3b4
+  field "Source": GitRepository/flux-system
+  field "Interval": 10m
+  field "Path": ./clusters/prod/apps
+  field "Prune": Yes
+  field "Target namespace": shop
+  field "Depends on": [flux-system/infrastructure] [cert-manager/cert-manager]
+  field "Last reconciled": 2026-12-15T11:52:10Z
+  condition "Ready": True, ReconciliationSucceeded, Applied revision: main@sha1:4f2c9e1a7b3d5c8e0f1a2b3c4d5e6f708192a3b4, 2026-12-15T11:52:10Z
+  condition "Healthy": True, Succeeded, Health check passed in 4.2s, 2026-12-15T11:52:14Z
+  table "Inventory (2 objects)": Kind | Name | Namespace | API version
+    row: Deployment | checkout | shop | apps/v1
+    row: (error: ui/kustomization.yaml:51:40: index out of bounds: 3) | (error: ui/kustomization.yaml:52:39: index out of bounds: 2) | broken | (error: ui/kustomization.yaml:54:47: index out of bounds: 2)
+  button "Reconcile now": patch
+  button "Suspend": patch, asks Suspend apps?
+  button "Open source": open
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/flux-ui/kustomization-status/ready">ready</a></summary>
+
+```text
+detailTab "Flux"
+  field "Ready": Ready (ok)
+  field "Revision": main@sha1:4f2c9e1a7b3d5c8e0f1a2b3c4d5e6f708192a3b4
+  field "Source": GitRepository/flux-system
+  field "Interval": 10m
+  field "Path": ./clusters/prod/apps
+  field "Prune": Yes
+  field "Target namespace": shop
+  field "Depends on": [flux-system/infrastructure] [cert-manager/cert-manager]
+  field "Last reconciled": 2026-12-15T11:52:10Z
+  condition "Ready": True, ReconciliationSucceeded, Applied revision: main@sha1:4f2c9e1a7b3d5c8e0f1a2b3c4d5e6f708192a3b4, 2026-12-15T11:52:10Z
+  condition "Healthy": True, Succeeded, Health check passed in 4.2s, 2026-12-15T11:52:14Z
+  table "Inventory (4 objects)": Kind | Name | Namespace | API version
+    row: Deployment | checkout | shop | apps/v1
+    row: Service | checkout | shop | v1
+    row: Namespace | shop | — | v1
+    row: Ingress | checkout | shop | networking.k8s.io/v1
+  button "Reconcile now": patch
+  button "Suspend": patch, asks Suspend apps?
+  button "Open source": open
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/flux-ui/kustomization-status/second-window">second-window</a></summary>
+
+```text
+detailTab "Flux"
+  field "Ready": Ready (ok)
+  field "Revision": main@sha1:4f2c9e1a7b3d5c8e0f1a2b3c4d5e6f708192a3b4
+  field "Source": GitRepository/flux-system
+  field "Interval": 10m
+  field "Path": ./clusters/prod/apps
+  field "Prune": Yes
+  field "Target namespace": shop
+  field "Depends on": [flux-system/infrastructure] [cert-manager/cert-manager]
+  field "Last reconciled": 2026-12-15T11:52:10Z
+  condition "Ready": True, ReconciliationSucceeded, Applied revision: main@sha1:4f2c9e1a7b3d5c8e0f1a2b3c4d5e6f708192a3b4, 2026-12-15T11:52:10Z
+  condition "Healthy": True, Succeeded, Health check passed in 4.2s, 2026-12-15T11:52:14Z
+  table "Inventory (4 objects)": Kind | Name | Namespace | API version
+    row: Namespace | shop | — | v1
+    row: Ingress | checkout | shop | networking.k8s.io/v1
+  button "Reconcile now": patch
+  button "Suspend": patch, asks Suspend apps?
+  button "Open source": open
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/flux-ui/kustomization-status/suspended">suspended</a></summary>
+
+```text
+detailTab "Flux"
+  field "Ready": Suspended (warn)
+  field "Suspended": Suspended (warn)
+  field "Revision": main@sha1:4f2c9e1a7b3d5c8e0f1a2b3c4d5e6f708192a3b4
+  field "Source": GitRepository/flux-system
+  field "Interval": 10m
+  field "Path": ./clusters/prod/apps
+  field "Prune": Yes
+  field "Target namespace": shop
+  field "Depends on": [flux-system/infrastructure] [cert-manager/cert-manager]
+  field "Last reconciled": 2026-12-15T11:52:10Z
+  condition "Ready": True, ReconciliationSucceeded, Applied revision: main@sha1:4f2c9e1a7b3d5c8e0f1a2b3c4d5e6f708192a3b4, 2026-12-15T11:52:10Z
+  condition "Healthy": True, Succeeded, Health check passed in 4.2s, 2026-12-15T11:52:14Z
+  table "Inventory (4 objects)": Kind | Name | Namespace | API version
+    row: Deployment | checkout | shop | apps/v1
+    row: Service | checkout | shop | v1
+    row: Namespace | shop | — | v1
+    row: Ingress | checkout | shop | networking.k8s.io/v1
+  button "Resume": patch
+  button "Open source": open
+```
+
+</details>
+
+## hello-plugin: hello-inspector
+
+```yaml
+# The experiment's port of examples/hello-plugin's HelloTab.svelte, in
+# ui/1.0: a live view table of the Deployments in the object's namespace.
+# host.cluster is a map now; its name is host.cluster.name.
+schema: ui/1.0
+slot: detailTab
+id: hello-inspector
+label: Hello
+gvr: apps.v1.deployments
+blocks:
+  - text: "Cluster: ${host.cluster.name} · Namespace: ${metadata.namespace}"
+    tone: neutral
+  - text: All Deployments in this namespace, live.
+    tone: neutral
+  - table:
+      view:
+        gvr: apps.v1.deployments
+        namespaces: "[metadata.namespace]"
+      columns:
+        - label: Name
+          value: {text: metadata.name}
+        - label: Namespace
+          value: {text: metadata.namespace, tone: neutral}
+        - label: Replicas
+          value: {number: "spec.?replicas.orValue(0)"}
+        - label: Ready
+          value:
+            number: "status.?readyReplicas.orValue(0)"
+            tone: >-
+              status.?readyReplicas.orValue(0) < spec.?replicas.orValue(0) ? 'error'
+              : spec.?replicas.orValue(0) > 0 ? 'ok' : 'neutral'
+        - label: Available
+          value: {number: "status.?availableReplicas.orValue(0)"}
+      empty: No deployments found
+      footer: "${plural(total, 'deployment')} total"
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/hello-plugin/hello-inspector/default">default</a></summary>
+
+```text
+detailTab "Hello"
+  text: Cluster: test · Namespace: shop
+  text: All Deployments in this namespace, live.
+  table: Name | Namespace | Replicas | Ready | Available
+    rows: of apps.v1.deployments
+    button "Open": open
+  when empty: No deployments found
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/hello-plugin/hello-inspector/with-total">with-total</a></summary>
+
+```text
+detailTab "Hello"
+  text: Cluster: test · Namespace: shop
+  text: All Deployments in this namespace, live.
+  table: Name | Namespace | Replicas | Ready | Available, 9 deployments total
+    rows: of apps.v1.deployments
+    button "Open": open
+  when empty: No deployments found
+```
+
+</details>
+
+## node-annotator: node-annotator-cluster-health
+
+```yaml
+# ClusterHealthOverlay.svelte, the command overlay. The experiment's
+# commandOverlay slot is a command palette entry that opens a dialog in
+# ui/1.0. The aggregate comes from the Wasm data function clusterHealth
+# (data.health); the node table is a host View.
+schema: ui/1.0
+slot: command
+id: node-annotator-cluster-health
+label: Cluster Node Health
+data:
+  health: {fn: clusterHealth}
+action:
+  label: Cluster Node Health
+  icon: heart-pulse
+  dialog: health
+dialogs:
+  health:
+    title: Cluster Node Health
+    size: l
+    blocks:
+      - fields:
+          layout: inline
+          items:
+            - label: Nodes Ready
+              value:
+                text: "string(data.health.ready) + ' / ' + string(data.health.total)"
+                tone: "data.health.ready == data.health.total ? 'ok' : 'error'"
+            - label: Unique Taint Keys
+              value: {number: "size(data.health.taintKeys)"}
+            - label: Cluster
+              value: {text: host.cluster.name}
+      - section:
+          title: Nodes
+          blocks:
+            - table:
+                view: {gvr: core.v1.nodes}
+                columns:
+                  - label: Name
+                    value: {text: metadata.name}
+                  - label: Readiness
+                    value:
+                      badge: plugins.nodeAnnotator.readinessSummary
+                      tone: >-
+                        plugins.nodeAnnotator.readinessSummary == 'Ready' ? 'ok'
+                        : plugins.nodeAnnotator.readinessSummary == 'Unknown' ? 'neutral' : 'error'
+                  - label: Taints
+                    value: {number: plugins.nodeAnnotator.taintCount}
+      - when: "size(data.health.taintKeys) > 0"
+        section:
+          title: Taint Key Breakdown
+          blocks:
+            - table:
+                rows: data.health.taintKeys
+                columns:
+                  - label: Key
+                    value: {text: row.key, tone: error}
+                  - label: Effects
+                    value: {chips: row.effects, empty: "—", tone: neutral}
+                  - label: Nodes
+                    value: {number: row.count}
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/node-annotator/node-annotator-cluster-health/action">action</a></summary>
+
+```text
+command "Cluster Node Health"
+  button "Cluster Node Health": dialog
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/node-annotator/node-annotator-cluster-health/dialog">dialog</a></summary>
+
+```text
+command "Cluster Node Health"
+  dialog "Cluster Node Health"
+    field "Nodes Ready": 3 / 5 (error)
+    field "Unique Taint Keys": 2
+    field "Cluster": test
+    section "Nodes"
+      table: Name | Readiness | Taints
+        rows: of core.v1.nodes
+        button "Open": open
+      when empty: Nothing to show
+    section "Taint Key Breakdown"
+      table: Key | Effects | Nodes
+        row: dedicated (error) | [NoSchedule] | 1.00
+        row: node.kubernetes.io/unreachable (error) | [NoExecute] [NoSchedule] | 1.00
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/node-annotator/node-annotator-cluster-health/dialog-failed">dialog-failed</a></summary>
+
+```text
+command "Cluster Node Health"
+  dialog "Cluster Node Health"
+    field "Nodes Ready": (error: ui/cluster-health.yaml:25:24: data source health failed: k8s.list nodes: forbidden)
+    field "Unique Taint Keys": (error: ui/cluster-health.yaml:28:32: data source health failed: k8s.list nodes: forbidden)
+    field "Cluster": test
+    section "Nodes"
+      table: Name | Readiness | Taints
+        rows: of core.v1.nodes
+        button "Open": open
+      when empty: Nothing to show
+    section: error: ui/cluster-health.yaml:47:16: data source health failed: k8s.list nodes: forbidden
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/node-annotator/node-annotator-cluster-health/dialog-pending">dialog-pending</a></summary>
+
+```text
+command "Cluster Node Health"
+  dialog "Cluster Node Health"
+    field "Nodes Ready": (loading)
+    field "Unique Taint Keys": (loading)
+    field "Cluster": test
+    section "Nodes"
+      table: Name | Readiness | Taints
+        rows: of core.v1.nodes
+        button "Open": open
+      when empty: Nothing to show
+    section: loading
+```
+
+</details>
+
+## node-annotator: node-copy-name
+
+```yaml
+# NodeContextItem.svelte: a context menu item that copies the node name.
+schema: ui/1.0
+slot: contextMenu
+id: node-copy-name
+label: Copy Node Name
+gvr: core.v1.nodes
+action:
+  label: Copy node name
+  icon: copy
+  copy: metadata.name
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/node-annotator/node-copy-name/default">default</a></summary>
+
+```text
+contextMenu "Copy Node Name"
+  button "Copy node name": copy
+```
+
+</details>
+
+## node-annotator: node-annotator-header
+
+```yaml
+# NodeHeaderWidget.svelte: muted text with a tooltip.
+schema: ui/1.0
+slot: headerWidget
+id: node-annotator-header
+label: Node Annotator
+value:
+  text: "'◈ Annotator'"
+  tone: neutral
+  tooltip: "'Node Annotator plugin active'"
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/node-annotator/node-annotator-header/default">default</a></summary>
+
+```text
+headerWidget "Node Annotator"
+  value: ◈ Annotator {Node Annotator plugin active}
+```
+
+</details>
+
+## node-annotator: node-annotator-info
+
+```yaml
+# NodeAnnotation.svelte. The component recomputed readiness and the taint
+# count from the object because a tab could not read plugin output; a
+# template reads plugins.nodeAnnotator like any overview field.
+schema: ui/1.0
+slot: detailTab
+id: node-annotator-info
+label: Annotations
+gvr: core.v1.nodes
+blocks:
+  - section:
+      title: This Node
+      blocks:
+        - fields:
+            layout: inline
+            items:
+              - label: Readiness
+                value:
+                  badge: plugins.nodeAnnotator.readinessSummary
+                  tone: "plugins.nodeAnnotator.readinessSummary == 'Ready' ? 'ok' : 'error'"
+              - label: Taint Count
+                value: {number: plugins.nodeAnnotator.taintCount}
+        - when: "size(spec.?taints.orValue([])) > 0"
+          fields:
+            items:
+              - label: Taints
+                value:
+                  chips: spec.taints
+                  item:
+                    text: "item.key + (item.?value.orValue('') != '' ? '=' + item.value : '') + ':' + item.effect"
+                    tone: "item.effect == 'NoExecute' ? 'error' : 'warn'"
+  - table:
+      title: "All Nodes (${total})"
+      view: {gvr: core.v1.nodes}
+      columns:
+        - label: Name
+          value: {text: metadata.name}
+        - label: Readiness
+          value:
+            badge: plugins.nodeAnnotator.readinessSummary
+            tone: >-
+              plugins.nodeAnnotator.readinessSummary == 'Ready' ? 'ok'
+              : plugins.nodeAnnotator.readinessSummary == 'Unknown' ? 'neutral' : 'error'
+        - label: Taints
+          value: {number: plugins.nodeAnnotator.taintCount}
+      empty: No nodes found
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/node-annotator/node-annotator-info/output-pending">output-pending</a></summary>
+
+```text
+detailTab "Annotations"
+  section "This Node"
+    field "Readiness": (loading)
+    field "Taint Count": (loading)
+    field "Taints": [node.kubernetes.io/not-ready:NoExecute] [node.kubernetes.io/unreachable:NoExecute] [node.kubernetes.io/unreachable:NoSchedule]
+  table: Name | Readiness | Taints
+    rows: of core.v1.nodes
+    button "Open": open
+  when empty: No nodes found
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/node-annotator/node-annotator-info/worker-a">worker-a</a></summary>
+
+```text
+detailTab "Annotations"
+  section "This Node"
+    field "Readiness": Ready (ok)
+    field "Taint Count": 0
+  table: Name | Readiness | Taints
+    rows: of core.v1.nodes
+    button "Open": open
+  when empty: No nodes found
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/node-annotator/node-annotator-info/worker-b">worker-b</a></summary>
+
+```text
+detailTab "Annotations"
+  section "This Node"
+    field "Readiness": Ready (ok)
+    field "Taint Count": 2
+    field "Taints": [dedicated=gpu:NoSchedule] [nvidia.com/gpu:NoSchedule]
+  table "All Nodes (5)": Name | Readiness | Taints
+    rows: of core.v1.nodes
+    button "Open": open
+  when empty: No nodes found
+```
+
+</details>
+
+## node-annotator: node-annotator-status
+
+```yaml
+# NodeStatusWidget.svelte: muted text. The component hard-coded the version.
+schema: ui/1.0
+slot: statusBar
+id: node-annotator-status
+label: Node Annotator
+value:
+  text: "'Node Annotator v' + host.plugin.version"
+  tone: neutral
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/node-annotator/node-annotator-status/default">default</a></summary>
+
+```text
+statusBar "Node Annotator"
+  value: Node Annotator v0.1.0
+```
+
+</details>
+
+## node-annotator: node-taint-overview
+
+```yaml
+# NodeTaintBadge.svelte, an overview field: "N taints", red when N > 0.
+schema: ui/1.0
+slot: overviewField
+id: node-taint-overview
+label: Taints
+gvr: core.v1.nodes
+value:
+  badge: "plural(size(spec.?taints.orValue([])), 'taint')"
+  tone: "size(spec.?taints.orValue([])) > 0 ? 'error' : 'neutral'"
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/node-annotator/node-taint-overview/worker-a">worker-a</a></summary>
+
+```text
+overviewField "Taints"
+  value: 0 taints
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/node-annotator/node-taint-overview/worker-c">worker-c</a></summary>
+
+```text
+overviewField "Taints"
+  value: 3 taints (error)
+```
+
+</details>
+
+## node-annotator: taints
+
+```yaml
+# NodeTaintCell.svelte, a list column: the count from the enricher, red when
+# N > 0, the readiness summary as its tooltip. The experiment's pixel width
+# is a width word in ui/1.0, and sort is sortBy.
+schema: ui/1.0
+slot: listColumn
+id: taints
+label: Taints
+gvr: core.v1.nodes
+width: s
+value:
+  badge: "plural(plugins.nodeAnnotator.taintCount, 'taint')"
+  tone: "plugins.nodeAnnotator.taintCount > 0 ? 'error' : 'neutral'"
+  tooltip: plugins.nodeAnnotator.readinessSummary
+sortBy: plugins.nodeAnnotator.taintCount
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/node-annotator/taints/output-unavailable">output-unavailable</a></summary>
+
+```text
+listColumn "Taints"
+  value: (unavailable: plugin node-annotator is unavailable for this kind)
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/node-annotator/taints/worker-c">worker-c</a></summary>
+
+```text
+listColumn "Taints"
+  value: 3 taints (error) {NotReady:KubeletNotReady}
+```
+
+</details>
+
+## scaler: scale
+
+```yaml
+schema: ui/1.0
+slot: detailTab
+id: scale
+label: Scale
+gvr: apps.v1.deployments
+data:
+  pools: {lookup: {gvr: core.v1.configmaps, namespace: metadata.namespace, name: "'pools'"}}
+blocks:
+  - form:
+      id: scale
+      inputs:
+        - {id: auto, label: Autoscale, type: toggle}
+        - {id: replicas, label: Replicas, type: number, default: spec.replicas, min: 0, max: 10, required: true, disabledWhen: input.auto, disabledReason: Set by the autoscaler}
+        - {id: most, label: At most, type: number, when: input.auto, required: true, help: Pods the autoscaler may start}
+        - {id: pool, label: Node pool, type: select, options: "data.pools.data.map(k, {'value': k, 'label': data.pools.data[k]})"}
+        - {id: zone, label: Zone, type: select, style: radio, when: "input.pool != ''", options: "[input.pool + '-a', input.pool + '-b']"}
+        - {id: memory, label: Memory, type: quantity, unit: bytes, max: 4Gi}
+        - {id: labels, label: Labels, type: keyValue, keyFormat: labelKey}
+        - {id: reason, label: Reason, type: textarea, validate: [{rule: "input.reason != 'test'", message: "Say more than ${input.reason}."}]}
+        - {id: token, label: Approval token, type: text, sensitive: true, validate: [{rule: "input.token == '' || input.token.startsWith('ok-')", message: This is no approval.}]}
+      validate:
+        - {rule: "input.replicas < 5 || input.reason != ''", message: "${input.replicas} replicas need a reason."}
+      submit: {label: Scale, patch: {body: "{'spec': {'replicas': input.replicas}}"}}
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/scaler/scale/disabled">disabled</a></summary>
+
+```text
+detailTab "Scale"
+  form "scale"
+    input "Autoscale": toggle, true
+    input "Replicas": number, 3, required, disabled Set by the autoscaler
+    input "At most": number, required, This field is required., Pods the autoscaler may start
+    input "Node pool": select, gone, “gone” is no longer available. Choose again.
+    input "Zone": select
+    input "Memory": quantity
+    input "Labels": keyValue
+    input "Reason": textarea
+    input "Approval token": text
+    button "Scale": patch
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/scaler/scale/loading">loading</a></summary>
+
+```text
+detailTab "Scale"
+  form "scale"
+    input "Autoscale": toggle
+    input "Replicas": number, 7, required
+    input "Node pool": select, disabled
+    input "Memory": quantity
+    input "Labels": keyValue
+    input "Reason": textarea
+    input "Approval token": text
+    button "Scale": patch
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/scaler/scale/open">open</a></summary>
+
+```text
+detailTab "Scale"
+  form "scale"
+    input "Autoscale": toggle
+    input "Replicas": number, 3, required
+    input "Node pool": select
+    input "Memory": quantity
+    input "Labels": keyValue
+    input "Reason": textarea
+    input "Approval token": text
+    button "Scale": patch
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/scaler/scale/read-only">read-only</a></summary>
+
+```text
+detailTab "Scale"
+  read-only: Read-only mode is on for prod
+  form "scale"
+    input "Autoscale": toggle, disabled Read-only mode is on for prod
+    input "Replicas": number, 7, required, disabled Read-only mode is on for prod
+    input "Node pool": select, disabled Read-only mode is on for prod
+    input "Memory": quantity, disabled Read-only mode is on for prod
+    input "Labels": keyValue, disabled Read-only mode is on for prod
+    input "Reason": textarea, disabled Read-only mode is on for prod
+    input "Approval token": text, disabled Read-only mode is on for prod
+    error: 7 replicas need a reason.
+    button "Scale": patch, disabled Read-only mode is on for prod
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/scaler/scale/typed">typed</a></summary>
+
+```text
+detailTab "Scale"
+  form "scale"
+    input "Autoscale": toggle, false
+    input "Replicas": number, 12, required, Must be at most 10.
+    input "Node pool": select, spot
+    input "Zone": select, big-a, “big-a” is no longer available. Choose again.
+    input "Memory": quantity, 512m, m is a fraction of a byte. Use Mi or M.
+    input "Labels": keyValue, {"team a":"x"}, Key “team a”: Not a label key. Use letters, digits, “-”, “_” and “.”, after a DNS name and “/” if it has a prefix.
+    input "Reason": textarea, test, Say more than test.
+    input "Approval token": text, This is no approval.
+    button "Scale": patch
+```
+
+</details>
+
+## scaler: tools
+
+```yaml
+schema: ui/1.0
+slot: detailTab
+id: tools
+label: Tools
+gvr: apps.v1.deployments
+blocks:
+  - actions:
+      - {label: Scale, dialog: scale, intent: primary}
+      - {label: Copy settings, dialog: copy, params: {name: "metadata.name + '-settings'"}}
+dialogs:
+  scale:
+    title: Scale ${metadata.name}
+    size: s
+    form:
+      layout: grid
+      inputs:
+        - {id: least, label: At least, type: number, default: "1", min: 0, required: true}
+        - {id: most, label: At most, type: number, default: spec.replicas, min: 0, max: 10, required: true}
+      validate: [{rule: input.least <= input.most, message: "${input.least} at least cannot be more than ${input.most} at most."}]
+    submit: {label: Scale, patch: {body: "{'spec': {'replicas': input.most}, 'metadata': {'annotations': {'scaler/least': string(input.least)}}}"}}
+    submitLabel: Scale
+  copy:
+    title: Copy the settings of ${metadata.name}
+    blocks: [{text: Makes a ConfigMap of what the deployment has now., tone: neutral}]
+    steps:
+      - id: name
+        title: Name
+        inputs:
+          - {id: name, label: Name, type: text, format: dns1123Subdomain, default: params.name, required: true}
+          - {id: limit, label: Only some settings, type: toggle}
+        validate: [{rule: input.name != metadata.name, message: "${input.name} is the deployment's own name."}]
+      - id: which
+        title: Settings
+        when: input.limit
+        inputs:
+          - {id: keys, label: Settings, type: multiSelect, style: checkboxes, options: [image, env, resources], required: true}
+      - id: sum
+        title: Summary
+        inputs: []
+        blocks:
+          - fields:
+              items:
+                - {label: Name, value: {text: input.name}}
+                - {label: Settings, value: {text: "input.keys == null ? 'All' : input.keys.join(', ')"}}
+    submit:
+      label: Copy settings
+      apply: {object: "{'apiVersion': 'v1', 'kind': 'ConfigMap', 'metadata': {'name': input.name, 'namespace': metadata.namespace}, 'data': {'keys': input.keys == null ? 'all' : input.keys.join(',')}}"}
+    submitLabel: Create
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/scaler/tools/copy">copy</a></summary>
+
+```text
+detailTab "Tools"
+  dialog "Copy the settings of checkout"
+    text: Makes a ConfigMap of what the deployment has now.
+    step "Name"
+      input "Name": text, checkout-settings, required
+      input "Only some settings": toggle
+    step "Summary"
+      field "Name": checkout-settings
+      field "Settings": All
+    button "Copy settings": apply
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/scaler/tools/copy-read-only">copy-read-only</a></summary>
+
+```text
+detailTab "Tools"
+  read-only: Read-only mode is on for prod
+  dialog "Copy the settings of checkout"
+    text: Makes a ConfigMap of what the deployment has now.
+    step "Name"
+      input "Name": text, copy, required, disabled Read-only mode is on for prod
+      input "Only some settings": toggle, false, disabled Read-only mode is on for prod
+    step "Summary"
+      field "Name": copy
+      field "Settings": All
+    button "Copy settings": apply, disabled Read-only mode is on for prod
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/scaler/tools/copy-some">copy-some</a></summary>
+
+```text
+detailTab "Tools"
+  dialog "Copy the settings of checkout"
+    text: Makes a ConfigMap of what the deployment has now.
+    step "Name"
+      input "Name": text, copy, required
+      input "Only some settings": toggle, true
+    step "Settings"
+      input "Settings": multiSelect, ["image","env"], required
+    step "Summary"
+      field "Name": copy
+      field "Settings": image, env
+    button "Copy settings": apply
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/scaler/tools/copy-wrong">copy-wrong</a></summary>
+
+```text
+detailTab "Tools"
+  dialog "Copy the settings of checkout"
+    text: Makes a ConfigMap of what the deployment has now.
+    step "Name"
+      input "Name": text, checkout, required
+      input "Only some settings": toggle, false
+      error: checkout is the deployment's own name.
+    step "Summary"
+      field "Name": checkout
+      field "Settings": All
+    button "Copy settings": apply
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/scaler/tools/scale-wrong">scale-wrong</a></summary>
+
+```text
+detailTab "Tools"
+  dialog "Scale checkout"
+    input "At least": number, 5, required
+    input "At most": number, 4, required
+    error: 5 at least cannot be more than 4 at most.
+    button "Scale": patch
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/scaler/tools/tab">tab</a></summary>
+
+```text
+detailTab "Tools"
+  button "Scale": dialog
+  button "Copy settings": dialog
+```
+
+</details>
+
+## klados' own panels
+
+The tabs of klados that are templates, too (`internal/plugin/ui/builtin`).
+
+### binding
+
+[binding.yaml](../../internal/plugin/ui/builtin/binding.yaml)
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/binding/cluster">cluster</a></summary>
+
+```text
+detailTab "Binding"
+  field "Role Reference": ClusterRole/cluster-admin
+  section "Subjects"
+    table: Kind | Name | Namespace
+      row: Group | system:masters | —
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/binding/cluster-role-in-namespace">cluster-role-in-namespace</a></summary>
+
+```text
+detailTab "Binding"
+  field "Role Reference": ClusterRole/view
+  section "Subjects"
+    table: Kind | Name | Namespace
+      row: ServiceAccount | ci | build
+      row: User | jane@example.com {Kind User is not served by this cluster} | —
+      row: Group | system:serviceaccounts:build {Kind Group is not served by this cluster} | —
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/binding/full">full</a></summary>
+
+```text
+detailTab "Binding"
+  field "Role Reference": Role/deployer
+  section "Subjects"
+    table: Kind | Name | Namespace
+      row: ServiceAccount | ci | build
+      row: User | jane@example.com | —
+      row: Group | system:serviceaccounts:build | —
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/binding/none">none</a></summary>
+
+```text
+detailTab "Binding"
+  section "Subjects"
+    table: Kind | Name | Namespace
+    empty: No subjects
+```
+
+</details>
+
+### conditions
+
+[conditions.yaml](../../internal/plugin/ui/builtin/conditions.yaml)
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/conditions/full">full</a></summary>
+
+```text
+detailTab "Conditions"
+  condition "Ready": True, AllGood, every part is in place, 2026-12-19T09:00:00Z
+  condition "Synced": False, ApplyFailed, part 7 was refused by the admission webhook: the label owner is missing, 2026-12-19T09:00:00Z
+  condition "Stalled": Unknown, 2026-12-19T09:00:00Z
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/conditions/no-status">no-status</a></summary>
+
+```text
+detailTab "Conditions"
+  text: No conditions reported on this resource.
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/conditions/none">none</a></summary>
+
+```text
+detailTab "Conditions"
+  text: No conditions reported on this resource.
+```
+
+</details>
+
+### configmap
+
+[configmap.yaml](../../internal/plugin/ui/builtin/configmap.yaml)
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/configmap/empty">empty</a></summary>
+
+```text
+detailTab "Data"
+  text: No data
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/configmap/full">full</a></summary>
+
+```text
+detailTab "Data"
+  section "Data (6 keys)"
+    code "app.yaml": yaml
+      | replicas: 3
+      | logLevel: info
+      | features:
+      |   search: true
+    code "empty": text
+    code "greeting": text
+      | hello world
+    code "server.toml": toml
+      | [server]
+      | port = 8080
+    code "settings.json": json
+      | {"theme": "dark", "beta": false}
+    code "start.sh": shell
+      | #!/bin/sh
+      | set -e
+      | exec /app --port "$PORT"
+  section "Binary Data (2 keys)"
+    section "favicon.ico (binary)": collapsed
+      code "favicon.ico": text
+    section "logo.png (binary)": collapsed
+      code "logo.png": text
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/configmap/more-lines">more-lines</a></summary>
+
+```text
+detailTab "Data"
+  section "Data (1 key)"
+    code "app.yaml": yaml
+      | key0: 0
+      | key1: 1
+      | key2: 2
+      | key3: 3
+      | key4: 4
+      | key5: 5
+      | key6: 6
+      | key7: 7
+      | key8: 8
+      | key9: 9
+      | key10: 10
+      | key11: 11
+      | key12: 12
+      | key13: 13
+      | key14: 14
+      | key15: 15
+      | key16: 16
+      | key17: 17
+      | key18: 18
+      | key19: 19
+      | key20: 20
+      | key21: 21
+      | key22: 22
+      | key23: 23
+      | key24: 24
+      | key25: 25
+      | key26: 26
+      | key27: 27
+      | key28: 28
+      | key29: 29
+      | key30: 30
+      | key31: 31
+      | key32: 32
+      | key33: 33
+      | key34: 34
+      | key35: 35
+      | key36: 36
+      | key37: 37
+      | key38: 38
+      | key39: 39
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/configmap/one-key">one-key</a></summary>
+
+```text
+detailTab "Data"
+  section "Data (1 key)"
+    code "greeting": text
+      | hello world
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/configmap/only-binary">only-binary</a></summary>
+
+```text
+detailTab "Data"
+  section "Binary Data (1 key)"
+    section "favicon.ico (binary)": collapsed
+      code "favicon.ico": text
+```
+
+</details>
+
+### crd
+
+[crd.yaml](../../internal/plugin/ui/builtin/crd.yaml)
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/crd/full">full</a></summary>
+
+```text
+detailTab "CRD"
+  button "View Instances": navigate
+  table "Versions": Name | Served | Storage | Deprecated
+    row: v1 | True (ok) | False | —
+    row: v1beta1 | True (ok) | True (ok) | —
+    row: v1alpha1 | False (error) | False | True (warn) {example.com/v1alpha1 Widget is deprecated; use example.com/v1}
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/crd/no-spec">no-spec</a></summary>
+
+```text
+detailTab "CRD"
+  table "Versions": Name | Served | Storage | Deprecated
+  empty: No versions
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/crd/not-served">not-served</a></summary>
+
+```text
+detailTab "CRD"
+  table "Versions": Name | Served | Storage | Deprecated
+    row: v1 | False (error) | True (ok) | —
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/crd/stored-not-served">stored-not-served</a></summary>
+
+```text
+detailTab "CRD"
+  button "View Instances": navigate
+  table "Versions": Name | Served | Storage | Deprecated
+    row: v1alpha1 | False (error) | True (ok) | —
+    row: v1 | True (ok) | False | —
+    row: v2 | True (ok) | False | —
+```
+
+</details>
+
+### crd-schema
+
+[crd-schema.yaml](../../internal/plugin/ui/builtin/crd-schema.yaml)
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/crd-schema/full">full</a></summary>
+
+```text
+detailTab "Schema"
+  form "view"
+    input "Version": select, v1, required
+    input "Find a field": text, Its name, or the end of its path: template.spec
+  node "apiVersion": string, APIVersion defines the versioned schema of this representation of an object.
+  node "kind": string
+  node "metadata": object
+  node "spec": object, required, What the widget is to be like.
+    node "byZone": map[string][]object
+    node "colour": string, required, Default: red
+One of: red, green, blue
+The colour of its paint.
+    node "config": object with any fields or null
+    node "containers": []object, What it runs.
+    node "labels": map[string]string
+    node "parent": Widget
+    node "port": integer or string
+    node "replicas": integer (int32), Default: 1
+  node "status": object
+    node "ready": boolean
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/crd-schema/no-schema">no-schema</a></summary>
+
+```text
+detailTab "Schema"
+  form "view"
+    input "Version": select, v1, required
+    input "Find a field": text, Its name, or the end of its path: template.spec
+  text: This version has no schema of its fields
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/crd-schema/none-served">none-served</a></summary>
+
+```text
+detailTab "Schema"
+  form "view"
+    input "Version": select, required, This field is required.
+    input "Find a field": text, Its name, or the end of its path: template.spec
+  text: No version is served
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/crd-schema/opened">opened</a></summary>
+
+```text
+detailTab "Schema"
+  form "view"
+    input "Version": select, v1, required
+    input "Find a field": text, Its name, or the end of its path: template.spec
+  node "apiVersion": string, APIVersion defines the versioned schema of this representation of an object.
+  node "kind": string
+  node "metadata": object
+  node "spec": object, required, What the widget is to be like.
+    node "byZone": map[string][]object
+      node "weight": integer
+    node "colour": string, required, Default: red
+One of: red, green, blue
+The colour of its paint.
+    node "config": object with any fields or null
+    node "containers": []object, What it runs.
+      node "name": string, required
+      node "ports": []object
+    node "labels": map[string]string
+    node "parent": Widget
+    node "port": integer or string
+    node "replicas": integer (int32), Default: 1
+  node "status": object
+    node "ready": boolean
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/crd-schema/other-version">other-version</a></summary>
+
+```text
+detailTab "Schema"
+  form "view"
+    input "Version": select, v1beta1, required
+    input "Find a field": text, Its name, or the end of its path: template.spec
+  node "spec": object
+    node "color": string
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/crd-schema/search">search</a></summary>
+
+```text
+detailTab "Schema"
+  form "view"
+    input "Version": select, v1, required
+    input "Find a field": text, Ports.port, Its name, or the end of its path: template.spec
+  node "spec": object, required, What the widget is to be like.
+    node "containers": []object, What it runs.
+      node "ports": []object
+        node "port": integer
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/crd-schema/search-nothing">search-nothing</a></summary>
+
+```text
+detailTab "Schema"
+  form "view"
+    input "Version": select, v1, required
+    input "Find a field": text, nothing, Its name, or the end of its path: template.spec
+  empty: No field has this in its name
+```
+
+</details>
+
+### csi-capabilities
+
+[csi-capabilities.yaml](../../internal/plugin/ui/builtin/csi-capabilities.yaml)
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/csi-capabilities/defaults">defaults</a></summary>
+
+```text
+detailTab "Capabilities"
+  field "Attach Required": Yes
+  field "Pod Info On Mount": No
+  field "Storage Capacity": No
+  field "FS Group Policy": ReadWriteOnceWithFSType
+  field "Volume Lifecycle Modes": Persistent
+  field "Snapshot Classes": None for this driver
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/csi-capabilities/forbidden">forbidden</a></summary>
+
+```text
+detailTab "Capabilities"
+  field "Attach Required": No
+  field "Pod Info On Mount": Yes
+  field "Storage Capacity": Yes
+  field "FS Group Policy": File
+  field "Volume Lifecycle Modes": Persistent, Ephemeral
+  field "Snapshot Classes": (error: csi-capabilities.yaml:27:20: data source classes failed: Not permitted: list on snapshot.storage.k8s.io.v1.volumesnapshotclasses)
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/csi-capabilities/full">full</a></summary>
+
+```text
+detailTab "Capabilities"
+  field "Attach Required": No
+  field "Pod Info On Mount": Yes
+  field "Storage Capacity": Yes
+  field "FS Group Policy": File
+  field "Volume Lifecycle Modes": Persistent, Ephemeral
+  field "Snapshot Classes": [daily] [weekly]
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/csi-capabilities/loading">loading</a></summary>
+
+```text
+detailTab "Capabilities"
+  field "Attach Required": No
+  field "Pod Info On Mount": Yes
+  field "Storage Capacity": Yes
+  field "FS Group Policy": File
+  field "Volume Lifecycle Modes": Persistent, Ephemeral
+  field "Snapshot Classes": (loading)
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/csi-capabilities/no-snapshots">no-snapshots</a></summary>
+
+```text
+detailTab "Capabilities"
+  field "Attach Required": No
+  field "Pod Info On Mount": Yes
+  field "Storage Capacity": Yes
+  field "FS Group Policy": File
+  field "Volume Lifecycle Modes": Persistent, Ephemeral
+  field "Snapshot Classes": This cluster has none: it does not serve VolumeSnapshotClass
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/csi-capabilities/not-all">not-all</a></summary>
+
+```text
+detailTab "Capabilities"
+  field "Attach Required": No
+  field "Pod Info On Mount": Yes
+  field "Storage Capacity": Yes
+  field "FS Group Policy": File
+  field "Volume Lifecycle Modes": Persistent, Ephemeral
+  field "Snapshot Classes": None found, but not all could be read
+  note: Only 20000 of the 35000 volumesnapshotclasses were searched.
+```
+
+</details>
+
+### deployment-detail
+
+[deployment-detail.yaml](../../internal/plugin/ui/builtin/deployment-detail.yaml)
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/deployment-detail/full">full</a></summary>
+
+```text
+detailTab "Details"
+  section "Replicas"
+    field "Desired": 4
+    field "Ready": 3
+    field "Available": 3
+    field "Updated": 2
+  section "Update Strategy"
+    field "Type": RollingUpdate
+    field "Max Surge": 25%
+    field "Max Unavailable": 0
+  field "Selector": [app=web] [tier=frontend] [track notin (canary)]
+  section "Conditions"
+    condition "Available": True, MinimumReplicasAvailable, Deployment has minimum availability., 2026-12-19T09:00:00Z
+    condition "Progressing": True, ReplicaSetUpdated, ReplicaSet "web-7d4b9c6f5d" is progressing., 2026-12-19T09:00:00Z
+    condition "ReplicaFailure": True, FailedCreate, pods "web-7d4b9c6f5d-" is forbidden: exceeded quota: compute, requested: limits.memory=2Gi, used: limits.memory=7Gi, limited: limits.memory=8Gi, 2026-12-19T09:00:00Z
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/deployment-detail/no-spec">no-spec</a></summary>
+
+```text
+detailTab "Details"
+  section "Replicas"
+    field "Desired": 1
+    field "Ready": 0
+    field "Available": 0
+    field "Updated": 0
+  section "Update Strategy"
+    field "Type": —
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/deployment-detail/recreate">recreate</a></summary>
+
+```text
+detailTab "Details"
+  section "Replicas"
+    field "Desired": 0
+    field "Ready": 0
+    field "Available": 0
+    field "Updated": 0
+  section "Update Strategy"
+    field "Type": Recreate
+  field "Selector": [app=web] [tier=frontend]
+```
+
+</details>
+
+### drain
+
+[drain.yaml](../../internal/plugin/ui/builtin/drain.yaml)
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/drain/drained">drained</a></summary>
+
+```text
+detailTab "Drain"
+  callout "Drained": ok, Every pod to evict left the node (8). The node stays cordoned.
+  section "Drain this node"
+    text: Lets no new pods onto the node, and evicts 0 pods. Pods of DaemonSets stay, and disruption budgets are kept. It gives up after 5 minutes.
+    form "options"
+      input "Leave pods with emptyDir data on the node": toggle, false
+      button "Drain worker-1": command, asks Drain worker-1?
+  code "Log": log
+    | node/node-1 cordoned
+    | evicting pod shop/web-1
+    | pod/web-1 evicted
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/drain/empty-dir">empty-dir</a></summary>
+
+```text
+detailTab "Drain"
+  section "Drain this node"
+    text: Lets no new pods onto the node, and evicts 12 pods. Pods of DaemonSets stay, and disruption budgets are kept. It gives up after 5 minutes.
+    callout "2 pods have data in emptyDir volumes": warn, An eviction deletes this data for good.
+    table "Pods with emptyDir data": Pod | Namespace
+      row: db-0 | shop
+      row: cache-1 | shop
+    form "options"
+      input "Leave pods with emptyDir data on the node": toggle, false
+      button "Drain worker-1": command, asks Drain worker-1?
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/drain/idle">idle</a></summary>
+
+```text
+detailTab "Drain"
+  section "Drain this node"
+    text: Lets no new pods onto the node, and evicts 12 pods. Pods of DaemonSets stay, and disruption budgets are kept. It gives up after 5 minutes.
+    form "options"
+      input "Leave pods with emptyDir data on the node": toggle, false
+      button "Drain worker-1": command, asks Drain worker-1?
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/drain/loading">loading</a></summary>
+
+```text
+detailTab "Drain"
+  card: loading
+  callout: loading
+  table: loading
+  section: loading
+  code: loading
+  text: loading
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/drain/not-known">not-known</a></summary>
+
+```text
+detailTab "Drain"
+  section "Drain this node"
+    callout "Its pods are not known": warn, the cluster does not let you read the list of its pods
+    form "options"
+      input "Leave pods with emptyDir data on the node": toggle, false
+      button "Drain worker-1": command, asks Drain worker-1?
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/drain/pods-left">pods-left</a></summary>
+
+```text
+detailTab "Drain"
+  callout "The drain failed": error, The pods did not leave within 5m0s. The node stays cordoned.
+  table "Pods left (2)": Pod | Namespace | Why
+    row: db-0 | shop | Not evicted: the disruption budget db needs 1 healthy pod and has 1 currently
+    row: cache-1 | shop | Evicted, but still on the node
+  section "Drain this node"
+    text: Lets no new pods onto the node, and evicts 2 pods. Pods of DaemonSets stay, and disruption budgets are kept. It gives up after 5 minutes.
+    callout "2 pods have data in emptyDir volumes": warn, An eviction deletes this data for good.
+    table "Pods with emptyDir data": Pod | Namespace
+      row: db-0 | shop
+      row: cache-1 | shop
+    form "options"
+      input "Leave pods with emptyDir data on the node": toggle, false
+      button "Drain worker-1": command, asks Drain worker-1?
+  code "Log": log
+    | node/node-1 cordoned
+    | ERROR: the pods did not leave
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/drain/refuses">refuses</a></summary>
+
+```text
+detailTab "Drain"
+  section "Drain this node"
+    callout "The drain would stop before it evicts a pod": warn, Cannot delete Pods that declare no controller: shop/debug.
+    text: Lets no new pods onto the node, and evicts 11 pods. Pods of DaemonSets stay, and disruption budgets are kept. It gives up after 5 minutes.
+    form "options"
+      input "Leave pods with emptyDir data on the node": toggle, false
+      button "Drain worker-1": command, asks Drain worker-1?
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/drain/running">running</a></summary>
+
+```text
+detailTab "Drain"
+  card "Draining worker-1"
+    field "Pods gone": 38% 3 of 8
+    field "Pods with emptyDir data": stay on the node
+    button "Cancel drain": command
+  code "Log": log
+    | node/node-1 cordoned
+    | evicting pod shop/web-1
+    | pod/web-1 evicted
+  text: 40 older lines are not shown
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/drain/starting">starting</a></summary>
+
+```text
+detailTab "Drain"
+  card "Draining worker-1"
+    button "Cancel drain": command
+  code "Log": log
+    | node/node-1 cordoned
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/drain/stopped">stopped</a></summary>
+
+```text
+detailTab "Drain"
+  read-only: Read-only mode is on for prod
+  callout "The drain stopped: read-only": warn, Cluster prod is read-only: draining is refused. The node stays cordoned.
+  section "Drain this node"
+    text: Lets no new pods onto the node, and evicts 2 pods. Pods of DaemonSets stay, and disruption budgets are kept. It gives up after 5 minutes.
+    form "options"
+      input "Leave pods with emptyDir data on the node": toggle, false, disabled Read-only mode is on for prod
+      button "Drain worker-1": command, disabled Read-only mode is on for prod, asks Drain worker-1?
+```
+
+</details>
+
+### endpointslice
+
+[endpointslice.yaml](../../internal/plugin/ui/builtin/endpointslice.yaml)
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/endpointslice/empty">empty</a></summary>
+
+```text
+detailTab "Addresses"
+  field "Address Type": —
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/endpointslice/full">full</a></summary>
+
+```text
+detailTab "Addresses"
+  field "Address Type": IPv4
+  table "Ports": Name | Port | Protocol
+    row: http | 8080 | TCP
+    row: — | 9090 | UDP
+  table "Addresses": Address | Node | Ready | Serving | Terminating | Target Ref
+    row: 10.0.1.12 | worker-1 | True (ok) | True (ok) | False | web-7d4b9c6f5d-x2x9q
+    row: 10.0.2.31 | worker-2 | False (error) | True (ok) | True (warn) | web-7d4b9c6f5d-p8k4z
+    row: 10.0.3.7, 10.0.3.8 | — | True (ok) | True (ok) | False | Node/worker-3
+    row: 10.0.4.9 | — | False (error) | False (error) | False | —
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/endpointslice/ipv6">ipv6</a></summary>
+
+```text
+detailTab "Addresses"
+  field "Address Type": IPv6
+  table "Ports": Name | Port | Protocol
+    row: — | — | —
+  table "Addresses": Address | Node | Ready | Serving | Terminating | Target Ref
+    row: 2001:db8:85a3:8d3:1319:8a2e:370:7348 | ip-10-0-12-34.eu-west-1.compute.internal | True (ok) | True (ok) | False | web-7d4b9c6f5d-x2x9q
+    row: — | — | True (ok) | True (ok) | False | —
+```
+
+</details>
+
+### hpa
+
+[hpa.yaml](../../internal/plugin/ui/builtin/hpa.yaml)
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/hpa/empty">empty</a></summary>
+
+```text
+detailTab "Scaling"
+  section "Replicas"
+    field "current: 0": 0% min: 1, max: 1 (info)
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/hpa/full">full</a></summary>
+
+```text
+detailTab "Scaling"
+  field "Scale Target": Deployment/web
+  section "Replicas"
+    field "current: 4 (desired: 6)": 25% min: 2, max: 10 (info)
+  section "Metrics"
+    table: Type | Name | Target | Current
+      row: Resource | cpu | 80% | 120%
+      row: Resource | memory | 500Mi | 410Mi
+      row: Pods | requests_per_second | 1k | 870
+      row: Object | queue_depth | 100 | 42
+      row: External | sqs_messages | 30 | <unknown>
+  section "Scaling Behavior"
+    card "Scale Up"
+      field "Stabilization": 0s
+      field "Select Policy": Max
+      field "Policies": [100 Percent per 15s] [4 Pods per 15s]
+    card "Scale Down"
+      field "Stabilization": 300s
+      field "Policies": [10 Percent per 60s]
+  section "Conditions"
+    condition "AbleToScale": True, SucceededRescale, the HPA controller was able to update the target scale to 6, 2026-12-19T09:00:00Z
+    condition "ScalingLimited": False, DesiredWithinRange, the desired count is within the acceptable range, 2026-12-19T09:00:00Z
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/hpa/no-status">no-status</a></summary>
+
+```text
+detailTab "Scaling"
+  field "Scale Target": Deployment/web
+  section "Replicas"
+    field "current: 0": 0% min: 1, max: 10 (info)
+  section "Metrics"
+    table: Type | Name | Target | Current
+      row: Resource | cpu | 80% | <unknown>
+      row: Resource | memory | 500Mi | <unknown>
+      row: Pods | requests_per_second | 1k | <unknown>
+      row: Object | queue_depth | 100 | <unknown>
+      row: External | sqs_messages | 30 | <unknown>
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/hpa/one-size">one-size</a></summary>
+
+```text
+detailTab "Scaling"
+  field "Scale Target": Deployment/web
+  section "Replicas"
+    field "current: 3": 100% min: 3, max: 3 (info)
+  section "Metrics"
+    table: Type | Name | Target | Current
+      row: ContainerResource | cpu | 60% | 41%
+      row: Resource | — | — | <unknown>
+      row: — | — | — | <unknown>
+  section "Scaling Behavior"
+    card "Scale Down"
+      field "Select Policy": Disabled
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/hpa/same-metric-two-selectors">same-metric-two-selectors</a></summary>
+
+```text
+detailTab "Scaling"
+  field "Scale Target": Deployment/web
+  section "Replicas"
+    field "current: 4 (desired: 6)": 25% min: 2, max: 10 (info)
+  section "Metrics"
+    table: Type | Name | Target | Current
+      row: External | queue_depth{queue=orders} | 30 | 11
+      row: External | queue_depth{queue=mails,tier notin (test)} | 50 | 22
+```
+
+</details>
+
+### ingress
+
+[ingress.yaml](../../internal/plugin/ui/builtin/ingress.yaml)
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/ingress/default-backend">default-backend</a></summary>
+
+```text
+detailTab "Rules"
+  field "Default Backend": fallback:80
+  section "Rules"
+    empty: No rules
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/ingress/full">full</a></summary>
+
+```text
+detailTab "Rules"
+  field "Default Backend": fallback:80
+  section "Rules"
+    card "shop.example.com"
+      button "Open": external
+      table: Path | Type | Backend
+        row: /cart | Prefix | cart:http
+        row: / | Prefix | web:8080
+        row: /assets | Exact | StorageBucket/assets
+    card "*.preview.example.com"
+      table: Path | Type | Backend
+        row: / | ImplementationSpecific | preview:80
+    card "*"
+      table: Path | Type | Backend
+        row: /healthz | Exact | web:8080
+    card "parked.example.com"
+      button "Open": external
+  table "TLS": Secret | Hosts
+    row: shop-tls | [shop.example.com] [*.preview.example.com]
+    row: — | [parked.example.com]
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/ingress/no-spec">no-spec</a></summary>
+
+```text
+detailTab "Rules"
+  section "Rules"
+    empty: No rules
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/ingress/odd">odd</a></summary>
+
+```text
+detailTab "Rules"
+  section "Rules"
+    card "a.example.com"
+      button "Open": external
+      table: Path | Type | Backend
+        row: / | — | —
+        row: /x | — | web:?
+    card "b.example.com"
+      button "Open": external
+  table "TLS": Secret | Hosts
+    row: — | —
+```
+
+</details>
+
+### limitrange
+
+[limitrange.yaml](../../internal/plugin/ui/builtin/limitrange.yaml)
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/limitrange/full">full</a></summary>
+
+```text
+detailTab "Limits"
+  card "Limit 1": Container
+    table: Resource | Default | Default Request | Min | Max | Max L/R Ratio
+      row: cpu | 500m | 100m | 10m | 2 | 10
+      row: memory | 512Mi | 128Mi | — | 4Gi | —
+  card "Limit 2": Pod
+    table: Resource | Default | Default Request | Min | Max | Max L/R Ratio
+      row: cpu | — | — | — | 4 | —
+  card "Limit 3": PersistentVolumeClaim
+    table: Resource | Default | Default Request | Min | Max | Max L/R Ratio
+      row: storage | — | — | 1Gi | 100Gi | —
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/limitrange/no-type">no-type</a></summary>
+
+```text
+detailTab "Limits"
+  card "Limit 1": Unknown
+    table: Resource | Default | Default Request | Min | Max | Max L/R Ratio
+      row: cpu | — | — | — | 1 | —
+  card "Limit 2": Pod
+    table: Resource | Default | Default Request | Min | Max | Max L/R Ratio
+    empty: Nothing to show
+  card "Limit 3": PersistentVolumeClaim
+    table: Resource | Default | Default Request | Min | Max | Max L/R Ratio
+    empty: Nothing to show
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/limitrange/none">none</a></summary>
+
+```text
+detailTab "Limits"
+  empty: No limits
+```
+
+</details>
+
+### netpol
+
+[netpol.yaml](../../internal/plugin/ui/builtin/netpol.yaml)
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/netpol/allow-all-ingress">allow-all-ingress</a></summary>
+
+```text
+detailTab "Rules"
+  field "Applies To": [app=web] [track in (canary,stable)]
+  field "Policy Types": Ingress
+  section "Ingress Rules"
+    table: From | Ports
+      row: Any source | All ports
+  text: All ingress not explicitly allowed by this or another policy is denied. This policy does not restrict egress.
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/netpol/default-deny">default-deny</a></summary>
+
+```text
+detailTab "Rules"
+  field "Applies To": All pods in namespace (warn)
+  field "Policy Types": Ingress + Egress
+  section "Ingress Rules"
+    text: Deny all ingress
+  section "Egress Rules"
+    text: Deny all egress
+  text: All ingress and egress not explicitly allowed by this or another policy is denied.
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/netpol/egress-only">egress-only</a></summary>
+
+```text
+detailTab "Rules"
+  field "Applies To": [track in (canary,stable)]
+  field "Policy Types": Egress
+  section "Egress Rules"
+    table: To | Ports
+      row: [Pod: any in namespaces with team] | [53/UDP] [32000-32768/TCP] [*/SCTP]
+      row: Any destination | All ports
+  text: All egress not explicitly allowed by this or another policy is denied. This policy does not restrict ingress.
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/netpol/empty-lists">empty-lists</a></summary>
+
+```text
+detailTab "Rules"
+  field "Applies To": [app=web] [track in (canary,stable)]
+  field "Policy Types": Ingress + Egress
+  section "Ingress Rules"
+    text: Deny all ingress
+  section "Egress Rules"
+    text: Deny all egress
+  text: All ingress and egress not explicitly allowed by this or another policy is denied.
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/netpol/full">full</a></summary>
+
+```text
+detailTab "Rules"
+  field "Applies To": [app=web] [track in (canary,stable)]
+  field "Policy Types": Ingress + Egress
+  section "Ingress Rules"
+    table: From | Ports
+      row: [Pod: app=proxy in namespaces with kubernetes.io/metadata.name=edge] [Pod: app=worker in this namespace] [Pod: any in namespaces with team=ops] [Pod: any in this namespace] [Pod: any in any namespace] | [8080/TCP] [metrics/TCP]
+      row: [10.0.0.0/8 except 10.1.0.0/16, 10.2.0.0/16] [2001:db8::/32 except 2001:db8:1::/48] | All ports
+  section "Egress Rules"
+    table: To | Ports
+      row: [Pod: any in namespaces with team] | [53/UDP] [32000-32768/TCP] [*/SCTP]
+      row: Any destination | All ports
+  text: All ingress and egress not explicitly allowed by this or another policy is denied.
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/netpol/no-spec">no-spec</a></summary>
+
+```text
+detailTab "Rules"
+  field "Applies To": All pods in namespace (warn)
+  field "Policy Types": Ingress
+  section "Ingress Rules"
+    text: Deny all ingress
+  text: All ingress not explicitly allowed by this or another policy is denied. This policy does not restrict egress.
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/netpol/no-types">no-types</a></summary>
+
+```text
+detailTab "Rules"
+  field "Applies To": [app=web] [track in (canary,stable)]
+  field "Policy Types": Ingress + Egress
+  section "Ingress Rules"
+    text: Deny all ingress
+  section "Egress Rules"
+    table: To | Ports
+      row: [Pod: any in namespaces with team] | [53/UDP] [32000-32768/TCP] [*/SCTP]
+      row: Any destination | All ports
+  text: All ingress and egress not explicitly allowed by this or another policy is denied.
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/netpol/unknown-peer">unknown-peer</a></summary>
+
+```text
+detailTab "Rules"
+  field "Applies To": [app=web] [track in (canary,stable)]
+  field "Policy Types": Ingress
+  section "Ingress Rules"
+    table: From | Ports
+      row: [Unknown peer] | All ports
+  text: All ingress not explicitly allowed by this or another policy is denied. This policy does not restrict egress.
+```
+
+</details>
+
+### node
+
+[node.yaml](../../internal/plugin/ui/builtin/node.yaml)
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/node/full">full</a></summary>
+
+```text
+detailTab "Conditions"
+  condition "MemoryPressure": True, KubeletHasInsufficientMemory, kubelet has insufficient memory available: 312Mi of 32Gi are left, below the soft eviction threshold of 500Mi since 4 minutes, 2026-12-19T09:00:00Z
+  condition "DiskPressure": False, KubeletHasNoDiskPressure, kubelet has no disk pressure, 2026-12-19T09:00:00Z
+  condition "KernelDeadlock": False, KernelHasNoDeadlock, kernel has no deadlock, 2026-12-19T09:00:00Z
+  condition "Ready": Unknown, NodeStatusUnknown, Kubelet stopped posting node status., 2026-12-19T09:00:00Z
+  table "Taints": Key | Value | Effect
+    row: dedicated | gpu | NoSchedule
+    row: node.kubernetes.io/memory-pressure | — | NoExecute
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/node/no-status">no-status</a></summary>
+
+```text
+detailTab "Conditions"
+  table "Taints": Key | Value | Effect
+  empty: No taints
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/node/none">none</a></summary>
+
+```text
+detailTab "Conditions"
+  table "Taints": Key | Value | Effect
+  empty: No taints
+```
+
+</details>
+
+### pdb
+
+[pdb.yaml](../../internal/plugin/ui/builtin/pdb.yaml)
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/pdb/all-pods">all-pods</a></summary>
+
+```text
+detailTab "Budget"
+  section "Budget"
+    field "Selector": All pods in namespace
+    field "Min Available": 2
+  section "Health"
+    field "Healthy pods": 75% 3 / 4 (ok)
+    field "Expected": 4
+    field "Healthy": 3
+    field "Desired": 2
+    field "Disruptions Allowed": 1
+  section "Conditions"
+    condition "DisruptionAllowed": True, SufficientPods, 2026-12-19T09:00:00Z
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/pdb/expressions">expressions</a></summary>
+
+```text
+detailTab "Budget"
+  section "Budget"
+    field "Selector": [app in (api,web)] [!canary]
+    field "Min Available": 2
+  section "Health"
+    field "Healthy pods": 75% 3 / 4 (ok)
+    field "Expected": 4
+    field "Healthy": 3
+    field "Desired": 2
+    field "Disruptions Allowed": 1
+  section "Conditions"
+    condition "DisruptionAllowed": True, SufficientPods, 2026-12-19T09:00:00Z
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/pdb/full">full</a></summary>
+
+```text
+detailTab "Budget"
+  section "Budget"
+    field "Selector": [app=web] [tier=frontend]
+    field "Min Available": 2
+  section "Health"
+    field "Healthy pods": 75% 3 / 4 (ok)
+    field "Expected": 4
+    field "Healthy": 3
+    field "Desired": 2
+    field "Disruptions Allowed": 1
+  section "Conditions"
+    condition "DisruptionAllowed": True, SufficientPods, 2026-12-19T09:00:00Z
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/pdb/max-unavailable">max-unavailable</a></summary>
+
+```text
+detailTab "Budget"
+  section "Budget"
+    field "Selector": [app=web] [tier=frontend]
+    field "Max Unavailable": 25%
+  section "Health"
+    field "Healthy pods": 75% 3 / 4 (error)
+    field "Expected": 4
+    field "Healthy": 3
+    field "Desired": 2
+    field "Disruptions Allowed": 0
+  section "Conditions"
+    condition "DisruptionAllowed": False, InsufficientPods, 2026-12-20T11:00:00Z
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/pdb/no-selector">no-selector</a></summary>
+
+```text
+detailTab "Budget"
+  section "Budget"
+    field "Selector": No pods
+    field "Min Available": 2
+  section "Health"
+    field "Healthy pods": 75% 3 / 4 (ok)
+    field "Expected": 4
+    field "Healthy": 3
+    field "Desired": 2
+    field "Disruptions Allowed": 1
+  section "Conditions"
+    condition "DisruptionAllowed": True, SufficientPods, 2026-12-19T09:00:00Z
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/pdb/no-status">no-status</a></summary>
+
+```text
+detailTab "Budget"
+  section "Budget"
+    field "Min Available": —
+  section "Health"
+    field "Healthy pods": 0% 0 / 0 (error)
+    field "Expected": 0
+    field "Healthy": 0
+    field "Desired": 0
+    field "Disruptions Allowed": 0
+```
+
+</details>
+
+### resourcequota
+
+[resourcequota.yaml](../../internal/plugin/ui/builtin/resourcequota.yaml)
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/resourcequota/full">full</a></summary>
+
+```text
+detailTab "Usage"
+  field "Scopes": [NotTerminating] [PriorityClass in (high)]
+  table "Usage": Resource | Used | Hard | Usage
+    row: limits.cpu | 2 | 8 | 25% 25% (ok)
+    row: persistentvolumeclaims | 0 | 10 | 0% 0% (ok)
+    row: pods | 12 | 50 | 24% 24% (ok)
+    row: requests.cpu | 3800m | 4 | 95% 95% (ok)
+    row: requests.memory | 12Gi | 16Gi | 75% 75% (ok)
+    row: services.loadbalancers | 0 | 0 | 0% — (ok)
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/resourcequota/no-status">no-status</a></summary>
+
+```text
+detailTab "Usage"
+  text: No usage reported yet
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/resourcequota/scope-expressions">scope-expressions</a></summary>
+
+```text
+detailTab "Usage"
+  field "Scopes": [PriorityClass in (high,urgent)] [!Terminating] [BestEffort]
+  table "Usage": Resource | Used | Hard | Usage
+    row: limits.cpu | 2 | 8 | 25% 25% (ok)
+    row: persistentvolumeclaims | 0 | 10 | 0% 0% (ok)
+    row: pods | 12 | 50 | 24% 24% (ok)
+    row: requests.cpu | 3800m | 4 | 95% 95% (ok)
+    row: requests.memory | 12Gi | 16Gi | 75% 75% (ok)
+    row: services.loadbalancers | 0 | 0 | 0% — (ok)
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/resourcequota/scope-operator">scope-operator</a></summary>
+
+```text
+detailTab "Usage"
+  field "Scopes": [Exists]
+  table "Usage": Resource | Used | Hard | Usage
+    row: count/widgets.example.com | 0 | 5k | 0% 0% (ok)
+    row: pods | 12 | 10 | 100% 120% (ok)
+    row: requests.storage | 250M | 1,000 | 100% 25000000% (ok)
+```
+
+</details>
+
+### rules
+
+[rules.yaml](../../internal/plugin/ui/builtin/rules.yaml)
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/rules/full">full</a></summary>
+
+```text
+detailTab "Rules"
+  table: API Groups | Resources | Verbs | Resource Names
+    row: "" | pods, pods/log | get, list, watch | *
+    row: "", apps | secrets, deployments | get, update | web-tls, web
+    row: * | * | * | *
+    row: — | URLs: /metrics, /healthz/* | get | —
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/rules/none">none</a></summary>
+
+```text
+detailTab "Rules"
+  table: API Groups | Resources | Verbs | Resource Names
+  empty: No rules
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/rules/urls-only">urls-only</a></summary>
+
+```text
+detailTab "Rules"
+  table: API Groups | Resources | Verbs | Resource Names
+    row: — | URLs: * | * | —
+```
+
+</details>
+
+### sc-parameters
+
+[sc-parameters.yaml](../../internal/plugin/ui/builtin/sc-parameters.yaml)
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/sc-parameters/full">full</a></summary>
+
+```text
+detailTab "Parameters"
+  table: Parameter | Value
+    row: csi.storage.k8s.io/fstype | ext4
+    row: encrypted | true
+    row: iops | 3000
+    row: kmsKeyId | arn:aws:kms:eu-west-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab
+    row: throughput | 125
+    row: type | gp3
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/sc-parameters/none">none</a></summary>
+
+```text
+detailTab "Parameters"
+  table: Parameter | Value
+  empty: No parameters
+```
+
+</details>
+
+### secret
+
+[secret.yaml](../../internal/plugin/ui/builtin/secret.yaml)
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/secret/empty">empty</a></summary>
+
+```text
+detailTab "Data"
+  field "Type": Opaque
+  text: No data
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/secret/full">full</a></summary>
+
+```text
+detailTab "Data"
+  field "Type": kubernetes.io/tls
+  section "Data (3 keys)"
+    text: Values are read from the cluster when revealed
+    field "ca.crt": •••
+    field "tls.crt": •••
+    field "tls.key": •••
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/secret/helm-release">helm-release</a></summary>
+
+```text
+detailTab "Data"
+  field "Type": helm.sh/release.v1
+  section "Data (1 key)"
+    text: Values are read from the cluster when revealed
+    field "release": •••
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/secret/no-type">no-type</a></summary>
+
+```text
+detailTab "Data"
+  field "Type": Opaque
+  section "Data (3 keys)"
+    text: Values are read from the cluster when revealed
+    field "ca.crt": •••
+    field "tls.crt": •••
+    field "tls.key": •••
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/secret/one-key">one-key</a></summary>
+
+```text
+detailTab "Data"
+  field "Type": kubernetes.io/tls
+  section "Data (1 key)"
+    text: Values are read from the cluster when revealed
+    field "tls.key": •••
+```
+
+</details>
+
+### service
+
+[service.yaml](../../internal/plugin/ui/builtin/service.yaml)
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/service/external-name">external-name</a></summary>
+
+```text
+detailTab "Endpoints"
+  field "Selector": No selector
+  section "Endpoints"
+    empty: No endpoints
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/service/full">full</a></summary>
+
+```text
+detailTab "Endpoints"
+  field "Selector": app=web tier=front
+  table "Ports": Name | Port | Protocol | Target
+    row: http | 8080 | TCP | http
+      button "Forward port 8080": openPanel
+    row: metrics | 9090 | TCP | 9090
+      button "Forward port 9090": openPanel
+    row: — | 53 | UDP | —
+      button "Forward port 53": openPanel
+  section "Endpoints"
+    item "web-7d4b9c-abcde": 10.0.0.4
+    item "10.0.0.9": 10.0.0.9
+    item "web-7d4b9c-fghij": 10.0.1.4
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/service/loading">loading</a></summary>
+
+```text
+detailTab "Endpoints"
+  field "Selector": app=web tier=front
+  table "Ports": Name | Port | Protocol | Target
+    row: http | 8080 | TCP | http
+      button "Forward port 8080": openPanel
+    row: metrics | 9090 | TCP | 9090
+      button "Forward port 9090": openPanel
+    row: — | 53 | UDP | —
+      button "Forward port 53": openPanel
+  section "Endpoints"
+    list: loading
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/service/no-forwards">no-forwards</a></summary>
+
+```text
+detailTab "Endpoints"
+  field "Selector": app=web tier=front
+  table "Ports": Name | Port | Protocol | Target
+    row: http | 8080 | TCP | http
+    row: metrics | 9090 | TCP | 9090
+    row: — | 53 | UDP | —
+  section "Endpoints"
+    empty: No endpoints
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/service/no-spec">no-spec</a></summary>
+
+```text
+detailTab "Endpoints"
+  field "Selector": No selector
+  section "Endpoints"
+    list: error: service.yaml:33:21: data source endpoints failed: Not permitted: get on core.v1.endpoints
+```
+
+</details>
+
+### serviceaccount
+
+[serviceaccount.yaml](../../internal/plugin/ui/builtin/serviceaccount.yaml)
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/serviceaccount/full">full</a></summary>
+
+```text
+detailTab "Token & Secrets"
+  field "Automount Token": Enabled (ok)
+  table "Secrets": Name
+    row: deployer-token-x7k2p
+  table "Image Pull Secrets": Name
+    row: registry-login
+    row: mirror-login
+  table "Associated Bindings (this namespace)": Kind | Name
+    row: RoleBinding | deploy
+  table "Associated Bindings (whole cluster)": Kind | Name
+    row: ClusterRoleBinding | read-nodes
+    row: ClusterRoleBinding | metrics
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/serviceaccount/loading">loading</a></summary>
+
+```text
+detailTab "Token & Secrets"
+  field "Automount Token": Enabled (ok)
+  table "Secrets": Name
+    row: deployer-token-x7k2p
+  table "Image Pull Secrets": Name
+    row: registry-login
+    row: mirror-login
+  table: loading
+  table: loading
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/serviceaccount/not-known">not-known</a></summary>
+
+```text
+detailTab "Token & Secrets"
+  field "Automount Token": Enabled (ok)
+  table "Secrets": Name
+    row: deployer-token-x7k2p
+  table "Image Pull Secrets": Name
+    row: registry-login
+    row: mirror-login
+  table "Associated Bindings (this namespace)": Kind | Name
+  empty: None found, but not all could be read
+  table: error: serviceaccount.yaml:44:13: data source clusterRoleBindings failed: Not permitted: list on rbac.authorization.k8s.io.v1.clusterrolebindings
+  note: Only 20000 of the 35000 rolebindings were searched.
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/serviceaccount/nothing">nothing</a></summary>
+
+```text
+detailTab "Token & Secrets"
+  field "Automount Token": Disabled (error)
+  table "Secrets": Name
+  empty: No secrets
+  table "Image Pull Secrets": Name
+  empty: No image pull secrets
+  table "Associated Bindings (this namespace)": Kind | Name
+  empty: No bindings in this namespace
+  table "Associated Bindings (whole cluster)": Kind | Name
+  empty: No bindings for the whole cluster
+```
+
+</details>
+
+### webhooks
+
+[webhooks.yaml](../../internal/plugin/ui/builtin/webhooks.yaml)
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/webhooks/bare">bare</a></summary>
+
+```text
+detailTab "Webhooks"
+  card "webhook-0"
+    field "CA Bundle": Not set
+    table "Match Rules": Operations | API Groups | Resources | Scope
+    empty: No rules: this webhook is never called.
+  card "no-config.example.com": Maybe
+    field "Service": guard/guard-webhook
+    field "CA Bundle": Not set
+    field "Timeout": 0s
+    table "Match Rules": Operations | API Groups | Resources | Scope
+      row: — | — | — | *
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/webhooks/full">full</a></summary>
+
+```text
+detailTab "Webhooks"
+  card "pods.guard.example.com": Fail (error)
+    field "Service": guard/guard-webhook:8443/validate-pods
+    field "CA Bundle": Present
+    field "Side Effects": None
+    field "Timeout": 10s
+    field "Namespace Selector": [guard=on] [kubernetes.io/metadata.name notin (guard,kube-system)]
+    field "Object Selector": [tier=frontend]
+    table "Match Rules": Operations | API Groups | Resources | Scope
+      row: [CREATE] [UPDATE] | "" | pods, pods/ephemeralcontainers | Namespaced
+      row: [*] | apps, "" | * | *
+    table "Match Conditions": Name | Expression
+      row: exclude-kubelet-requests | !('system:nodes' in request.userInfo.groups)
+      row: only-with-owner | has(object.metadata.ownerReferences) && object.metadata.ownerReferences.exists(o, o.controller == true)
+  card "audit.guard.example.com": Ignore (warn)
+    field "URL": https://audit.example.com:9443/admission/v1/some/rather/long/path?cluster=production-eu-west-1
+    field "CA Bundle": Not set
+    field "Side Effects": NoneOnDryRun
+    table "Match Rules": Operations | API Groups | Resources | Scope
+      row: [DELETE] | * | */* | *
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/klados/webhooks/none">none</a></summary>
+
+```text
+detailTab "Webhooks"
+  empty: No webhooks defined.
+```
+
+</details>
+
+## Elements and states
+
+Models written by hand, for what no template above shows.
+
+<details><summary><a href="../../testdata/ui-conformance/render/actions">actions</a></summary>
+
+```text
+detailTab "Actions"
+  button "Suspend": patch, asks Suspend apps?
+  button "Delete release": delete, asks Delete?
+  button "Reconcile now": patch
+  button "Open source": open
+  button "Sync": patch, disabled Read-only mode is on for prod
+  button "Remove": delete, disabled Two apps use it
+  button "Documentation": external
+  button "Rotate the credentials of every database that this application has ever connected to": command
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/render/bidi">bidi</a></summary>
+
+```text
+detailTab
+  section "الشهادة": وصف قصير للقسم
+    text: انتهت صلاحية الشهادة web-tls في 1 ديسمبر.
+    field "الحالة": جاهز (ok)
+    field "Owner": فريق المتجر (shop-team)
+    field "Name": web-tls-‮reversed
+  note: Content was cut at 512 KiB
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/render/callout">callout</a></summary>
+
+```text
+detailTab
+  callout "Note": Runs on every node.
+  callout "Paused": neutral, The secret web-tls was not found in namespace shop.
+  callout "Healthy": ok, The secret web-tls was not found in namespace shop.
+  callout "Expires soon": warn, The secret web-tls was not found in namespace shop.
+  callout "Not ready": error, The secret web-tls was not found in namespace shop.
+    button "Events": navigate
+  callout "Rolling out": info, The secret web-tls was not found in namespace shop.
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/render/cards">cards</a></summary>
+
+```text
+detailTab
+  card "web": nginx:1.27, Running (ok)
+    field "Port": 8080
+    field "CPU": 40% (ok)
+  card "proxy": nginx:1.27, Running (ok)
+    field "Port": 8080
+    field "CPU": 40% (ok)
+  card "sidecar": nginx:1.27, Running (ok)
+    field "Port": 8080
+    field "CPU": 40% (ok)
+  more: 2
+  section "Related"
+    card "shop"
+      button "Open shop": open
+      button "Copy name": copy
+    card "Dashboard"
+      button "Dashboard": external
+    card "Bad"
+      button "Bad": external
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/render/code">code</a></summary>
+
+```text
+detailTab
+  code: yaml
+    | apiVersion: v1
+    | kind: ConfigMap
+    | metadata:
+    |   name: app # the app's
+    | data:
+    |   replicas: 3
+    |   debug: true
+    |   greeting: "hello: world"
+    |   script: |
+    |     echo hi
+  code: json
+    | {
+    |   "port": 8080,
+    |   "tls": null,
+    |   "host": "x"
+    | }
+  code: shell
+    | #!/bin/sh
+    | # wait
+    | for i in 1 2 3; do
+    |   curl -s "http://localhost:$i"
+    | done
+  code: yaml
+  code: yaml
+  code
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/render/columns">columns</a></summary>
+
+```text
+detailTab
+  section "Spec"
+    text: Wide
+  section "Status"
+    text: Narrow
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/render/conditions">conditions</a></summary>
+
+```text
+detailTab "Conditions"
+  condition "Available": True, MinimumReplicasAvailable, Deployment has minimum availability., 2026-12-18T12:00:00Z
+  condition "Progressing": False, ProgressDeadlineExceeded, ReplicaSet "web-7d9c5b6f8" has timed out progressing., 2026-12-20T11:58:00Z
+  condition "Stalled": Unknown
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/render/diff">diff</a></summary>
+
+```text
+detailTab
+  diff
+    before
+      | spec:
+      |   key0: 0
+      |   key1: 1
+      |   key2: 2
+      |   key3: 3
+      |   key4: 4
+      |   key5: 5
+      |   key6: 6
+      |   key7: 7
+      |   key8: 8
+      |   key9: 9
+      |   key10: 10
+      |   key11: 11
+      |   key12: 12
+      |   key13: 13
+      |   key14: 14
+      |   key15: 15
+      |   key16: 16
+      |   key17: 17
+      |   key18: 18
+      |   key19: 19
+      |   image: app:1
+      |   end: 1
+    after
+      | spec:
+      |   key0: 0
+      |   key1: 1
+      |   key2: 2
+      |   key3: 3
+      |   key4: 4
+      |   key5: 5
+      |   key6: 6
+      |   key7: 7
+      |   key8: 8
+      |   key9: 9
+      |   key10: 10
+      |   key11: 11
+      |   key12: 12
+      |   key13: 13
+      |   key14: 14
+      |   key15: 15
+      |   key16: 16
+      |   key17: 17
+      |   key18: 18
+      |   key19: 19
+      |   image: app:2
+      |   extra: true
+      |   end: 1
+  diff: Last applied → Live
+    before
+      | a: 1
+      | b: 2
+    after
+      | a: 1
+  diff
+    before
+      | same
+    after
+      | same
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/render/empty-state">empty-state</a></summary>
+
+```text
+detailTab
+  empty "Nothing is failing": Checked 12 Kustomizations.
+    button "Check again": refresh
+  empty: No listeners
+  empty "No rules"
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/render/fields">fields</a></summary>
+
+```text
+detailTab
+  section "Details"
+    field "Status": Running (ok)
+    field "Node": worker-a, Where the pod runs
+    field "Pod IP": 10.0.0.12 {IPv4}
+    field "Started": 2026-12-17T12:00:00Z
+    field "QoS": —
+    field "Usage": (loading)
+    field "Owner": (error: ui/tab.yaml:12:9: no such key)
+    field "Score": (unavailable: plugin scorer is disabled)
+    field "Phase": Issuing (info) (out of date)
+    field "Status": a second field of that name
+    field "Image": registry.example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb@sha256:0f3c
+    field "Docs": <https://example.com/docs/pods>
+    field "Bad link": click me <javascript:alert(1)>
+  section "Update strategy"
+    field "Status": Running (ok)
+    field "Node": worker-a, Where the pod runs
+    field "Pod IP": 10.0.0.12 {IPv4}
+    field "Started": 2026-12-17T12:00:00Z
+    field "QoS": —
+    field "Image": registry.example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb@sha256:0f3c
+  field "Status": Running (ok)
+  field "Node": worker-a, Where the pod runs
+  field "Pod IP": 10.0.0.12 {IPv4}
+  field "Started": 2026-12-17T12:00:00Z
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/render/host-down">host-down</a></summary>
+
+```text
+detailTab
+  metadata: of core.v1.pods shop/web-1
+  events: of core.v1.pods shop/web-1
+  terminal: of core.v1.pods shop/db-0
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/render/host-events">host-events</a></summary>
+
+```text
+detailTab
+  events: of core.v1.pods shop/web-1
+  events: of core.v1.pods shop/web-1
+  events: of core.v1.pods shop/db-0
+  events: of core.v1.pods shop/db-1
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/render/host-forbidden">host-forbidden</a></summary>
+
+```text
+detailTab
+  metadata: of core.v1.pods shop/web-1
+  logs: of core.v1.pods shop/web-1
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/render/host-loading">host-loading</a></summary>
+
+```text
+detailTab
+  metadata: of core.v1.pods shop/web-1
+  yaml: of core.v1.pods shop/web-1
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/render/host-logs">host-logs</a></summary>
+
+```text
+detailTab
+  logs: of core.v1.pods shop/web-1, app
+  logs: of 
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/render/host-missing">host-missing</a></summary>
+
+```text
+detailTab
+  events: of core.v1.pods shop/gone
+  logs: of core.v1.pods shop/gone
+  terminal: of core.v1.pods shop/gone
+  yaml: of core.v1.pods shop/gone
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/render/host-object">host-object</a></summary>
+
+```text
+detailTab
+  section "Pod"
+    metadata: of core.v1.pods shop/web-1
+    related: of core.v1.pods shop/web-1
+  yaml: of core.v1.pods shop/web-1
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/render/host-owned">host-owned</a></summary>
+
+```text
+detailTab
+  related: of apps.v1.deployments shop/web
+  metadata: of apps.v1.deployments shop/web
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/render/host-refused">host-refused</a></summary>
+
+```text
+detailTab
+  logs: of core.v1.pods shop/web-1
+  logs: of 
+  terminal: of core.v1.pods shop/web-1
+  events: of core.v1.pods shop/db-0
+  yaml: of core.v1.secrets shop/db
+  related: of core.v1.pods shop/db-0
+  metadata: of core.v1.pods shop/db-0
+  code
+  yaml: of example.com.v1.widgets shop/x
+  yaml: of core.v1.pods shop/web-1
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/render/host-terminal">host-terminal</a></summary>
+
+```text
+detailTab
+  terminal: of core.v1.pods shop/web-1, app
+  terminal: of core.v1.pods shop/web-1
+  terminal: of core.v1.pods shop/web-1
+  terminal: of core.v1.pods shop/web-1
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/render/host-yaml">host-yaml</a></summary>
+
+```text
+detailTab
+  yaml: of core.v1.configmaps shop/app
+  yaml: of core.v1.configmaps shop/app
+  yaml: of core.v1.secrets shop/db
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/render/list">list</a></summary>
+
+```text
+detailTab "List"
+  item "apps": Applied revision main@sha1:4f2c9e1a, Ready (ok), 2026-12-20T11:58:00Z
+    button "Sync": patch
+    button "Suspend": patch
+    button "Delete": delete
+  item "A title that is long enough to need more than one line in the narrow places this block is made for"
+    button "Events": navigate
+  item "monitoring": Suspended, (loading)
+  more: 12
+  empty: No failing kustomization
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/render/markdown">markdown</a></summary>
+
+```text
+detailTab
+  section "About"
+    text: Certificate expired The certificate is no longer valid. Renew it with cmctl renew web-tls. What to check The issuer is ready The DNS name resolves shop.example.com See the documentation, https://bank.example.comor this. <img src=x onerror=alert(1)> stays text renewBefore: 360h # 15 days
+ Renewal starts by itself. Severity After warning 21 days critical 7 days
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/render/sections">sections</a></summary>
+
+```text
+detailTab
+  text: Before the sections
+  section "Spec": What was asked for.
+    button "Reload": refresh
+    text: Outer
+    section "Template"
+      text: Open from the start
+    section "Raw": collapsed
+      text: Not in sight
+  section
+    text: A section without a title
+  text: In a group
+  text: And this, aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/render/states-error">states-error</a></summary>
+
+```text
+detailTab
+  text: error: ui/tab.yaml:3:5: no such overload
+  markdown: error: ui/tab.yaml:4:5: no such overload
+  callout: error: ui/tab.yaml:5:5: no such overload
+  emptyState: error: ui/tab.yaml:6:5: no such overload
+  fields: error: ui/tab.yaml:7:5: no such overload
+  stats: error: ui/tab.yaml:8:5: no such overload
+  code: error: ui/tab.yaml:9:5: no such overload
+  diff: error: ui/tab.yaml:10:5: no such overload
+  section: error: ui/tab.yaml:11:5: no such overload
+  group: error: ui/tab.yaml:12:5: no such overload
+  tabs: error: ui/tab.yaml:13:5: no such overload
+  columns: error: ui/tab.yaml:14:5: no such overload
+  grid: error: ui/tab.yaml:15:5: no such overload
+  card: error: ui/tab.yaml:16:5: no such overload
+  repeat: error: ui/tab.yaml:17:5: no such overload
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/render/states-pending">states-pending</a></summary>
+
+```text
+detailTab
+  text: loading
+  markdown: loading
+  callout: loading
+  emptyState: loading
+  fields: loading
+  stats: loading
+  code: loading
+  diff: loading
+  section: loading
+  group: loading
+  tabs: loading
+  columns: loading
+  grid: loading
+  card: loading
+  repeat: loading
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/render/states-unavailable">states-unavailable</a></summary>
+
+```text
+detailTab
+  text: unavailable: plugin cert-manager-ui is disabled
+  markdown: unavailable: plugin cert-manager-ui is disabled
+  callout: unavailable: plugin cert-manager-ui is disabled
+  emptyState: unavailable: plugin cert-manager-ui is disabled
+  fields: unavailable: plugin cert-manager-ui is disabled
+  stats: unavailable: plugin cert-manager-ui is disabled
+  code: unavailable: plugin cert-manager-ui is disabled
+  diff: unavailable: plugin cert-manager-ui is disabled
+  section: unavailable: plugin cert-manager-ui is disabled
+  group: unavailable: plugin cert-manager-ui is disabled
+  tabs: unavailable: plugin cert-manager-ui is disabled
+  columns: unavailable: plugin cert-manager-ui is disabled
+  grid: unavailable: plugin cert-manager-ui is disabled
+  card: unavailable: plugin cert-manager-ui is disabled
+  repeat: unavailable: plugin cert-manager-ui is disabled
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/render/stats">stats</a></summary>
+
+```text
+detailTab
+  section "Replicas"
+    field "Ready": 2, of 4, warn
+    field "Failed": 1, error
+      button "Show failed": navigate
+    field "Paused": No
+      button "Pause": dialog, disabled Nothing to pause
+    field "CPU": 120m
+    field "Memory": (loading)
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/render/steps">steps</a></summary>
+
+```text
+detailTab "Steps"
+  step "Pre-sync": done, 2 hooks ran
+  step "Migrate the database": skipped
+  step "Sync": current, 14 of 20 resources
+  step "Post-sync": pending
+  step "Weight 20%": done
+  step "Analysis": failed, error-rate is 7%, the limit is 5%
+  step "Weight 100%": pending
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/render/table">table</a></summary>
+
+```text
+detailTab "Table"
+  table "Pods (340)": Name | Phase | Restarts | Memory | Age | Node, Counted by the plugin a minute ago
+    row: checkout-6d5f | Running (ok) | 0 | 120 MiB | 2026-12-20T09:00:00Z | node of checkout-6d5f
+      button "Open": open
+      button "Restart": delete
+      button "Logs": openPanel
+      button "Debug": command
+      field "Image": shop/checkout:1.4
+      field "IP": 10.0.3.7
+    row: an-extraordinarily-long-pod-name-that-a-controller-made-up-7d9c5b6f8-x2x4z | CrashLoopBackOff (error) | 14 | 1.4 GiB | 2026-12-20T11:55:00Z | node of an-extraordinarily-long-pod-name-that-a-controller-made-up-7d9c5b6f8-x2x4z
+      button "Restart": delete, disabled Read-only mode is on for prod
+    row: (loading) | (error: ui/tab.yaml:12:9: no such key: phase) | — | (unavailable: plugin scorer is disabled) | 2026-12-18T12:00:00Z | x
+    button "Restart": delete
+  table "Backups": Name
+  empty "No backup yet": Velero makes one every night.
+    button "Back up now": command
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/render/tabs">tabs</a></summary>
+
+```text
+detailTab
+  tab "HTTP": 2, open
+    text: Two routes
+  tab "TCP"
+  tab "TLS"
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/render/timeline">timeline</a></summary>
+
+```text
+detailTab "Timeline"
+  entry "Upgrade to 1.8.2 failed": 2026-12-20T11:40:00Z, Timed out waiting for the condition
+The release was rolled back., error
+  entry "checkout-1.8.1": 2026-12-19T12:00:00Z, ok
+  entry "Installed": 2026-11-20T12:00:00Z
+  more: 3
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/render/view-table">view-table</a></summary>
+
+```text
+detailTab "View-table"
+  table "Nodes": Name | Ready | Taints | Memory | Age
+    rows: of core.v1.nodes
+    button "Cordon": patch
+    button "Drain": command
+    button "Debug": command
+    button "Cordon": patch
+    button "Open": open
+  when empty: No nodes
+```
+
+</details>

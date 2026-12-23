@@ -1,34 +1,14 @@
 {
   "schemaVersion": 1,
   "name": "hello-plugin",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "displayName": "Hello Plugin",
-  "description": "Sample plugin for klados — demonstrates a detail tab with k8s API access.",
-  "minHostVersion": "0.1.0",
+  "description": "Sample plugin for klados: a tab of a Deployment with a live table of its neighbours.",
+  "minHostVersion": "2.0.0",
   "permissions": {
-    "resources": [
-      {
-        "group": "apps",
-        "version": "v1",
-        "resource": "deployments",
-        "verbs": ["list", "get"]
-      },
-      {
-        "group": "",
-        "version": "v1",
-        "resource": "pods",
-        "verbs": ["list"]
-      }
-    ]
+    "resources": [{"group": "apps", "version": "v1", "resource": "deployments", "verbs": ["list", "watch"]}]
   },
   "extensions": {
-    "detailTabs": [
-      {
-        "gvr": "apps.v1.deployments",
-        "id": "hello-inspector",
-        "label": "Hello",
-        "component": "ui/HelloTab.js"
-      }
-    ]
+    "ui": ["ui/"]
   }
 }

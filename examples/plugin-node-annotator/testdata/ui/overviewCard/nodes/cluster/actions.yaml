@@ -1,0 +1,9 @@
+- effect:
+    navigate:
+      page: nodes
+      params:
+        checked: never
+      to: page
+  key: 1:show-those-never-checked
+  kind: navigate
+  label: Show those never checked

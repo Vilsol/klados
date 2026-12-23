@@ -1,0 +1,18 @@
+failed: true
+message: 'k8s.patch refused: no user asked for it, and the plugin may not change clusters
+  by itself (permission backgroundWrites)'
+progress:
+- Next is worker-c
+writes:
+- body:
+    metadata:
+      annotations:
+        klados.io/checked-at: "2026-12-20T12:00:00Z"
+  gvr: core.v1.nodes
+  method: k8s.patch
+  name: worker-a
+- gvr: core.v1.nodes
+  method: k8s.patch
+  name: worker-c
+  refused: 'k8s.patch refused: no user asked for it, and the plugin may not change
+    clusters by itself (permission backgroundWrites)'

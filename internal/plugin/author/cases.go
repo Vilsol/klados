@@ -1,0 +1,577 @@
+package author
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"path"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	utiljson "k8s.io/apimachinery/pkg/util/json"
+	k8syaml "sigs.k8s.io/yaml"
+
+	"github.com/Vilsol/klados/internal/plugin/ui"
+)
+
+// Inputs is the inputs.yaml of a case: what a template reads. All of it is
+// optional. The conformance suite (docs/PLUGIN_UI.md, 14.5) has the same.
+type Inputs struct {
+	// Object is the file of the panel's object, from the case's folder; the case's
+	// object.yaml when there is one. Its plugins.<key> is the output of the
+	// plugin's enricher. Patch is a JSON merge patch over it.
+	Object string         `json:"object"`
+	Patch  map[string]any `json:"patch"`
+	// Objects are files with the other objects of the cluster: lookups and views
+	// find them. Without any, not even an empty list, they are loading.
+	Objects []string `json:"objects"`
+	// Output is the state of the enricher's output: fresh, stale (for StaleFor),
+	// pending, error or unavailable.
+	Output   string `json:"output"`
+	StaleFor string `json:"staleFor"`
+	Host     struct {
+		ClusterID    string         `json:"clusterId"`
+		ClusterName  string         `json:"clusterName"`
+		ReadOnly     bool           `json:"readOnly"`
+		Namespaces   []string       `json:"namespaces"`
+		Now          string         `json:"now"`
+		Locale       string         `json:"locale"`
+		GVR          string         `json:"gvr"`
+		Settings     map[string]any `json:"settings"`
+		Capabilities []string       `json:"capabilities"`
+	} `json:"host"`
+	// Data are the results of data sources, by name.
+	Data  map[string]Datum `json:"data"`
+	Views map[string]struct {
+		Count  int                       `json:"count"`
+		Facets map[string]map[string]int `json:"facets"`
+		Sums   map[string]any            `json:"sums"`
+		State  string                    `json:"state"`
+	} `json:"views"`
+	Tables map[string]Table `json:"tables"`
+	// Tabs are the chosen tabs, by the key of their block.
+	Tabs map[string]string `json:"tabs"`
+	// Forms are what the user has put into the forms, by id; "" is a dialog's.
+	Forms map[string]struct {
+		Rev    uint32         `json:"rev"`
+		Values map[string]any `json:"values"`
+	} `json:"forms"`
+	Input  map[string]any `json:"input"`
+	Params map[string]any `json:"params"`
+	// Dialog evaluates that dialog of the template instead.
+	Dialog  string   `json:"dialog"`
+	Missing []string `json:"missing"`
+	// Kinds are what the cluster serves besides what klados knows, by GVR.
+	Kinds map[string]kindOf `json:"kinds"`
+	// Wasm has the plugin's module compute what is not given: its data functions'
+	// results and its enricher's output.
+	Wasm bool `json:"wasm"`
+
+	// state is one of States.
+	state string
+}
+
+// Table is what the user did in a table: the window of a paged one, open rows.
+type Table struct {
+	Total    *int     `json:"total"`
+	Offset   int      `json:"offset"`
+	Count    int      `json:"count"`
+	Expanded []string `json:"expanded"`
+}
+
+// Datum is the result of a data source: ready when it has no state.
+type Datum struct {
+	State      string `json:"state"`
+	Value      any    `json:"value"`
+	Error      string `json:"error"`
+	StaleFor   string `json:"staleFor"`
+	Incomplete string `json:"incomplete"`
+}
+
+// now is the host's clock where nothing sets one, so that a case gives the same
+// on every day.
+var now = time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+
+const (
+	inputsFile = "inputs.yaml"
+	objectFile = "object.yaml"
+)
+
+// Case is one test case of a template: a folder testdata/ui/<slot>/<id>/<name>.
+type Case struct {
+	Dir      string
+	Template *ui.Template
+	Name     string
+}
+
+// Cases finds the cases of the plugin's templates. A folder that belongs to no
+// template is an error, for a renamed template must not lose its tests.
+func (p *Plugin) Cases() (out []Case, err error) {
+	dirs, err := fs.Glob(p.files, "testdata/ui/*/*/*")
+	if err != nil {
+		return nil, err
+	}
+	for _, dir := range dirs {
+		if fi, err := fs.Stat(p.files, dir); err != nil || !fi.IsDir() {
+			continue
+		}
+		slot, id := path.Base(path.Dir(path.Dir(dir))), path.Base(path.Dir(dir))
+		t := p.UI.Template(slot, id)
+		if t == nil {
+			return nil, fmt.Errorf("%s: no template %s/%s loaded; klados plugin check says why", dir, slot, id)
+		}
+		out = append(out, Case{dir, t, path.Base(dir)})
+	}
+	return out, nil
+}
+
+// Inputs reads what the case's folder has of them.
+func (p *Plugin) inputs(dir string) (in Inputs, err error) {
+	src, err := p.readFile(dir, inputsFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		src = nil
+	} else if err != nil {
+		return in, err
+	}
+	if err := k8syaml.UnmarshalStrict(src, &in); err != nil {
+		return in, fmt.Errorf("%s: %w", path.Join(dir, inputsFile), err)
+	}
+	if in.Object == "" {
+		if _, err := fs.Stat(p.files, path.Join(dir, objectFile)); err == nil {
+			in.Object = objectFile
+		}
+	}
+	return in, nil
+}
+
+// Panel is a template evaluated for the inputs of a case, or for an object.
+type Panel struct {
+	*ui.Result
+	Template *ui.Template
+	Dialog   string
+	bindings *ui.Bindings
+	world    *world
+}
+
+func (p *Panel) Close() { p.world.close() }
+
+// Evaluate gives the panel of template t for in, whose files are named from the
+// folder dir of the plugin.
+func (p *Plugin) Evaluate(ctx context.Context, t *ui.Template, dir string, in Inputs) (*Panel, error) {
+	var objects []map[string]any
+	for _, file := range in.Objects {
+		more, err := p.objects(dir, file)
+		if err != nil {
+			return nil, err
+		}
+		objects = append(objects, more...)
+	}
+	var about map[string]any
+	if in.Object != "" {
+		one, err := p.objects(dir, in.Object)
+		if err != nil {
+			return nil, err
+		}
+		if len(one) != 1 {
+			return nil, fmt.Errorf("%s has %d objects; a panel is about one", in.Object, len(one))
+		}
+		patch, _ := whole(in.Patch).(map[string]any)
+		about = mergePatch(one[0], patch)
+	} else if aboutObject(t) && in.Dialog == "" {
+		return nil, fmt.Errorf("a template of the slot %s is about an object: add %s", t.Slot, objectFile)
+	}
+	b, err := p.bindings(t, in, about)
+	if err != nil {
+		return nil, err
+	}
+	if about != nil {
+		objects = append(objects, about)
+	}
+	return p.panel(ctx, t, objects, in, b)
+}
+
+func (p *Plugin) panel(ctx context.Context, t *ui.Template, objects []map[string]any, in Inputs, b *ui.Bindings) (*Panel, error) {
+	if in.state == "empty" {
+		objects, b.Object, in.Objects = nil, bare(b.Object), []string{}
+		b.Output, b.Data, b.Views, b.Tables = ui.Output{State: ui.OutputFresh}, nil, nil, nil
+		if b.Object != nil {
+			objects = []map[string]any{b.Object}
+		}
+	}
+	w, err := newWorld(ctx, objects, in.Kinds)
+	if err != nil {
+		return nil, err
+	}
+	w.absent = in.Objects == nil
+	if in.Wasm {
+		if err := p.compute(ctx, t, w, b, in); err != nil {
+			w.close()
+			return nil, err
+		}
+	}
+	w.bind(ctx, t, b, ui.ManifestPermissions(p.Manifest))
+	panel := &Panel{Template: t, Dialog: in.Dialog, bindings: b, world: w}
+	if in.state != "" {
+		panel.force(ctx, in.state)
+	}
+	panel.Result = w.evaluate(ctx, t, in.Dialog, b, in.state == "loading")
+	return panel, nil
+}
+
+func (p *Plugin) objects(dir, file string) ([]map[string]any, error) {
+	src, err := p.readFile(dir, file)
+	if err != nil {
+		return nil, err
+	}
+	out, err := Objects(src)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", file, err)
+	}
+	return out, nil
+}
+
+// bindings are what in says, without what the world has to answer.
+func (p *Plugin) bindings(t *ui.Template, in Inputs, about map[string]any) (*ui.Bindings, error) {
+	if in.Dialog != "" && obj(t.Raw, "dialogs")[in.Dialog] == nil {
+		return nil, fmt.Errorf("%s has no dialog %s", templateName(t), in.Dialog)
+	}
+	b := &ui.Bindings{Tabs: in.Tabs, Missing: in.Missing}
+	b.Params, _ = whole(in.Params).(map[string]any)
+	b.Input, _ = whole(in.Input).(map[string]any)
+	for id, f := range in.Forms {
+		values, _ := whole(f.Values).(map[string]any)
+		held, ok := t.UpdateForm(in.Dialog, id, ui.FormValues{}, f.Rev, values)
+		if !ok {
+			return nil, fmt.Errorf("forms: %s has no form %q", templateName(t), id)
+		}
+		if b.Forms == nil {
+			b.Forms = map[string]ui.FormValues{}
+		}
+		b.Forms[id] = held
+	}
+	h := in.Host
+	settings, _ := whole(h.Settings).(map[string]any)
+	b.Host = ui.Host{
+		ClusterID: orElse(h.ClusterID, contextID), ClusterName: orElse(h.ClusterName, contextName), ReadOnly: h.ReadOnly,
+		Namespaces: h.Namespaces, Now: now, Plugin: p.Manifest.Name, PluginVersion: p.Manifest.Version,
+		Settings: p.settings(settings), Locale: h.Locale, GVR: orElse(h.GVR, t.GVR), Capabilities: h.Capabilities, Version: "v1.31.2",
+	}
+	if h.Now != "" {
+		at, err := time.Parse(time.RFC3339, h.Now)
+		if err != nil {
+			return nil, fmt.Errorf("host.now: %w", err)
+		}
+		b.Host.Now = at
+	}
+	if about != nil {
+		if err := p.about(t, b, about, in.Output, in.StaleFor); err != nil {
+			return nil, err
+		}
+	}
+	for name, d := range in.Data {
+		r := ui.DataResult{Value: whole(d.Value), Error: d.Error, Incomplete: d.Incomplete}
+		switch d.State {
+		case "", "ready":
+			r.State = ui.DataReady
+		case "error":
+			r.State = ui.DataError
+		case "unavailable":
+			r.State = ui.DataUnavailable
+		case "pending":
+			r.State = ui.DataPending
+		default:
+			return nil, fmt.Errorf("data.%s.state: %s is not ready, pending, error or unavailable", name, d.State)
+		}
+		if d.StaleFor != "" {
+			since, err := time.ParseDuration(d.StaleFor)
+			if err != nil {
+				return nil, fmt.Errorf("data.%s.staleFor: %w", name, err)
+			}
+			r.Since = b.Host.Now.Add(-since)
+		}
+		if b.Data == nil {
+			b.Data = map[string]ui.DataResult{}
+		}
+		b.Data[name] = r
+	}
+	for name, v := range in.Views {
+		if b.Views == nil {
+			b.Views = map[string]ui.ViewSummary{}
+		}
+		sums, _ := whole(v.Sums).(map[string]any)
+		b.Views[name] = ui.ViewSummary{Count: v.Count, Facets: v.Facets, Sums: sums, State: orElse(v.State, "live")}
+	}
+	for k, v := range in.Tables {
+		if b.Tables == nil {
+			b.Tables = map[string]ui.TableState{}
+		}
+		b.Tables[k] = ui.TableState{Total: v.Total, Offset: v.Offset, Count: v.Count, Expanded: v.Expanded}
+	}
+	return b, nil
+}
+
+// globalSlots have a kind and no object.
+var globalSlots = []string{"listBanner", "createForm"}
+
+// about makes b that of obj, whose plugins.<key> is the output of the plugin's
+// enricher.
+func (p *Plugin) about(t *ui.Template, b *ui.Bindings, obj map[string]any, state, staleFor string) error {
+	outputs, _ := obj["plugins"].(map[string]any)
+	value, given := outputs[t.OwnKey]
+	b.Object, b.Output = raw(obj), ui.Output{State: ui.OutputFresh, Value: value}
+	if state == "" && !given && p.enriches(t.GVR) {
+		state = "pending"
+	}
+	switch state {
+	case "", "fresh":
+	case "stale":
+		since, err := time.ParseDuration(orElse(staleFor, "5s"))
+		if err != nil {
+			return fmt.Errorf("staleFor: %w", err)
+		}
+		b.Output.State, b.Output.StaleSince = ui.OutputStale, b.Host.Now.Add(-since)
+	case "pending":
+		b.Output = ui.Output{State: ui.OutputPending}
+	case "error":
+		b.Output = ui.Output{State: ui.OutputError, Reason: "the enricher timed out"}
+	case "unavailable":
+		b.Output = ui.Output{State: ui.OutputUnavailable}
+	default:
+		return fmt.Errorf("output: %s is not fresh, stale, pending, error or unavailable", state)
+	}
+	return nil
+}
+
+func (p *Plugin) enriches(gvr string) bool {
+	e := p.Manifest.Extensions
+	return e != nil && e.Enrichers != nil && slices.Contains(e.Enrichers.Gvrs, gvr)
+}
+
+// settings are given over the defaults of the plugin's settings.
+func (p *Plugin) settings(given map[string]any) map[string]any {
+	out := map[string]any{}
+	if e := p.Manifest.Extensions; e != nil && e.Settings != nil {
+		schema, _ := whole(e.Settings.Schema).(map[string]any)
+		for name, prop := range obj(schema, "properties") {
+			if m, ok := prop.(map[string]any); ok && m["default"] != nil {
+				out[name] = m["default"]
+			}
+		}
+	}
+	for name, v := range given {
+		out[name] = v
+	}
+	return out
+}
+
+// Action is an action of a panel and what it would do. Nothing here does it.
+type Action struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+	Kind  string `json:"kind"`
+	// Row is the object of the view table's row that it was resolved for.
+	Row      string  `json:"row,omitempty"`
+	Mutates  bool    `json:"mutates,omitempty"`
+	Disabled string  `json:"disabled,omitempty"`
+	Target   *ui.Ref `json:"target,omitempty"`
+	// Effect is what klados does for it, without what is sensitive.
+	Effect map[string]any `json:"effect,omitempty"`
+	// Success is what happens when it was done.
+	Success *ui.Success `json:"onSuccess,omitempty"`
+	Error   string      `json:"error,omitempty"`
+}
+
+// Actions resolves every action that the panel shows, in the order of its model.
+func (p *Panel) Actions(ctx context.Context) []Action {
+	var out []Action
+	if p.Model == nil {
+		return out
+	}
+	var m node
+	if err := json.Unmarshal(p.JSON, &m); err != nil {
+		return out
+	}
+	var walk func(v any, table string)
+	walk = func(v any, table string) {
+		switch v := v.(type) {
+		case node:
+			if str(v, "t") == "action" {
+				if a, ok := p.action(ctx, v, table); ok {
+					out = append(out, a)
+				}
+				return
+			}
+			if str(v, "t") == "table" && str(v, "source") == "view" {
+				table = str(v, "k")
+			}
+			keys := make([]string, 0, len(v))
+			for key := range v {
+				keys = append(keys, key)
+			}
+			slices.Sort(keys)
+			for _, key := range keys {
+				walk(v[key], table)
+			}
+		case []any:
+			for _, i := range v {
+				walk(i, table)
+			}
+		}
+	}
+	walk(m, "")
+	return out
+}
+
+// action resolves an action of the model; one of the rows of a view table for the
+// first row of it. false: it is klados' own, as opening a row is.
+func (p *Panel) action(ctx context.Context, n node, table string) (Action, bool) {
+	var row *ui.Row
+	a := Action{Key: str(n, "k"), Label: str(n, "label"), Kind: str(n, "kind")}
+	if t, ok := p.Tables[table]; ok && !p.world.absent {
+		if o := p.world.firstRow(ctx, t.Query); o != nil {
+			row = p.row(o)
+			a.Row = subject(o)
+		}
+	}
+	a = p.resolve(ctx, a, row)
+	return a, a.Error != ui.ErrNoAction.Error()
+}
+
+func (p *Panel) row(o map[string]any) *ui.Row {
+	return &ui.Row{Object: raw(o), Output: ui.Output{State: ui.OutputFresh, Value: obj(o, "plugins")[p.Template.OwnKey]}}
+}
+
+func (p *Panel) resolve(ctx context.Context, a Action, row *ui.Row) Action {
+	r, err := ui.ResolveAction(ctx, p.Template, p.Dialog, p.bindings, a.Key, row)
+	if err != nil {
+		a.Error = err.Error()
+		return a
+	}
+	a.Label, a.Kind, a.Mutates, a.Target = r.Label, r.Kind, r.Mutates, r.Target
+	if r.Disabled {
+		a.Disabled = orElse(r.DisabledReason, "disabled")
+	}
+	if !r.Form.OK() {
+		a.Error = "the form is not in order: " + strings.Join(append(fieldErrors(r.Form.Fields), r.Form.Errors...), "; ")
+	}
+	effect, _ := whole(r.Effect).(map[string]any)
+	delete(effect, "kind")
+	for id := range p.sensitive() {
+		hide(effect, []string{"input", id})
+	}
+	for _, at := range r.Secret {
+		hide(effect, append([]string{"patch", "body"}, at...))
+		hide(effect, append([]string{"apply", "object"}, at...))
+	}
+	for _, at := range r.SecretUndo {
+		hide(effect, append([]string{"patch", "undo"}, at...))
+	}
+	if len(effect) > 0 {
+		a.Effect = effect
+	}
+	if s := r.Succeeded(ctx, nil); s.Toast != "" || s.Then != nil || len(s.Refresh) > 0 || s.Close || s.Stay {
+		a.Success = &s
+	}
+	return a
+}
+
+// sensitive are the ids of the inputs that the panel masks.
+func (p *Panel) sensitive() map[string]bool {
+	var m any
+	_ = json.Unmarshal(p.JSON, &m)
+	out := map[string]bool{}
+	var walk func(any)
+	walk = func(v any) {
+		switch v := v.(type) {
+		case node:
+			if v["sensitive"] == true {
+				out[str(v, "id")] = true
+			}
+			for _, x := range v {
+				walk(x)
+			}
+		case []any:
+			for _, x := range v {
+				walk(x)
+			}
+		}
+	}
+	walk(m)
+	return out
+}
+
+func fieldErrors(fields map[string]string) []string {
+	var out []string
+	for id, says := range fields {
+		out = append(out, id+": "+says)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// hide puts dots where something sensitive stands.
+func hide(v any, at []string) {
+	if l, ok := v.([]any); ok {
+		if i, err := strconv.Atoi(at[0]); err == nil && i < len(l) {
+			if len(at) == 1 {
+				l[i] = "•••"
+			} else {
+				hide(l[i], at[1:])
+			}
+		}
+		return
+	}
+	m, ok := v.(map[string]any)
+	if !ok || m[at[0]] == nil {
+		return
+	}
+	if len(at) == 1 {
+		m[at[0]] = "•••"
+		return
+	}
+	hide(m[at[0]], at[1:])
+}
+
+func metadata(o map[string]any, key string) string { return str(obj(o, "metadata"), key) }
+
+// whole is v with whole numbers as int64, as the engine has them.
+func whole(v any) any {
+	js, err := json.Marshal(v)
+	if err != nil {
+		return nil
+	}
+	var out any
+	_ = utiljson.Unmarshal(js, &out)
+	return out
+}
+
+func mergePatch(dst, patch map[string]any) map[string]any {
+	out := make(map[string]any, len(dst))
+	for k, v := range dst {
+		out[k] = v
+	}
+	for k, v := range patch {
+		into, isMap := out[k].(map[string]any)
+		with, isPatch := v.(map[string]any)
+		switch {
+		case v == nil:
+			delete(out, k)
+		case isMap && isPatch:
+			out[k] = mergePatch(into, with)
+		default:
+			out[k] = v
+		}
+	}
+	return out
+}
+
+func orElse(s, other string) string {
+	if s == "" {
+		return other
+	}
+	return s
+}

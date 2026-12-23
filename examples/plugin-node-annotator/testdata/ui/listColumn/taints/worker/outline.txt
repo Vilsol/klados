@@ -1,0 +1,3 @@
+listColumn "Taints"
+  value: 1 taint (error) {Ready}
+  button "Show the taints": dialog

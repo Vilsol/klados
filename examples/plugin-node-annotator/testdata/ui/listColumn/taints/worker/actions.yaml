@@ -1,0 +1,5 @@
+- effect:
+    dialog: taints
+  key: value:show-the-taints
+  kind: dialog
+  label: Show the taints

@@ -52,6 +52,33 @@ func checkCompileCost(wasm []byte) error {
 	return nil
 }
 
+// functionSizes counts the functions of a module and gives the size of the
+// largest one.
+func functionSizes(wasm []byte) (count, largest int) {
+	const codeSection = 10
+	r := wasmReader(wasm[min(8, len(wasm)):])
+	for len(r) > 0 {
+		id := r[0]
+		r = r[1:]
+		body, err := r.sized()
+		if err != nil {
+			return count, largest
+		}
+		if id != codeSection {
+			continue
+		}
+		n, _ := body.uint()
+		for range n {
+			fn, err := body.sized()
+			if err != nil {
+				return count, largest
+			}
+			count, largest = count+1, max(largest, len(fn))
+		}
+	}
+	return count, largest
+}
+
 type wasmReader []byte
 
 func (r *wasmReader) uint() (uint64, error) {

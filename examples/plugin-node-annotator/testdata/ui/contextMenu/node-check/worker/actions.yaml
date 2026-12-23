@@ -1,0 +1,17 @@
+- effect:
+    patch:
+      body:
+        metadata:
+          annotations:
+            klados.io/checked-at: "2026-12-20T12:00:00Z"
+      type: merge
+  key: action:mark-checked
+  kind: patch
+  label: Mark checked
+  mutates: true
+  onSuccess:
+    toast: Marked worker-c as checked
+  target:
+    gvr: core.v1.nodes
+    kind: Node
+    name: worker-c

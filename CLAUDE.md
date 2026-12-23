@@ -50,6 +50,11 @@ nix run .#native
 # no output is hand-edited, function signatures are `tsType` in the schema):
 mise run generate:plugin-types
 
+# Rewrite docs/plugin-ui (reference and gallery of templates) after editing
+# schemas/ui.v1.json, the function tables of docs/PLUGIN_UI.md 5.3 or the
+# conformance suite; internal/plugin/author/reference's test compares them.
+mise run docs:plugin-ui
+
 # Type-check frontend:
 cd frontend && pnpm check
 # ...and with the type errors it misses in .ts files (1 min; ci runs both):
@@ -67,7 +72,8 @@ mise run ci
 # ...and report every failure rather than stopping at the first:
 mise run --continue-on-error ci
 
-# The merge gate: ci, spike:check, native:check, e2e:migration and e2e:browser
+# The merge gate: ci, spike:check, native:check, e2e:migration, e2e:browser and
+# e2e:preview
 # one after another, reporting every failure. Run it before merging to main.
 mise run gate
 # Its parts that ci leaves out (each also runs alone):
@@ -77,6 +83,7 @@ mise run native:check    # builds, vets and tests the native client, headless
 mise run native:bench    # the native list at 4K over 100,000 pods, headless
 mise run e2e:migration   # old config and session files, built binary
 mise run e2e:browser     # headless Chromium, fake cluster
+mise run e2e:preview     # klados plugin preview --serve, headless Chromium
 
 # Go — packages that don't need CGO (fast)
 go test ./internal/config/ ./internal/session/ ./internal/cluster/ ./internal/server/ ./internal/realtime/... -v
@@ -163,7 +170,7 @@ API same-origin.
 | `fakecluster/` | `--fake-cluster`: points the process at a synthetic API server alone, for `serve`, the desktop app and the native client |
 | `ui/`, `native/` | The native client, see "Native client" |
 | `volumebrowser/` | Helper pods that mount a volume claim. Each klados holds a lock file while it lives (`sessions.go`), by which another one tells pods in use from leftovers; what has no file is only deleted when the user says so |
-| `plugin/` | Plugin system: wazero Wasm runtime, manifest validation, permission enforcement, Wasm enrichers in the realtime projection, hot reload via fsnotify. Nothing of a plugin runs before the user agreed to its permissions (`consent.go`, `services/plugin_consent.go`; kept in `plugins.json` beside `config.json`): a test that puts a plugin into the plugins folder does so before the first start of its sandbox. See [PLUGIN_ARCHITECTURE.md](PLUGIN_ARCHITECTURE.md) for full spec. |
+| `plugin/` | Plugin system: wazero Wasm runtime, manifest validation, permission enforcement, Wasm enrichers in the realtime projection, hot reload via fsnotify. `author/` is behind `klados plugin check/preview/test/init`; the page of the preview is `frontend/src/preview`. Nothing of a plugin runs before the user agreed to its permissions (`consent.go`, `services/plugin_consent.go`; kept in `plugins.json` beside `config.json`): a test that puts a plugin into the plugins folder does so before the first start of its sandbox. See [PLUGIN_ARCHITECTURE.md](PLUGIN_ARCHITECTURE.md) for full spec. |
 
 ### GVR format
 

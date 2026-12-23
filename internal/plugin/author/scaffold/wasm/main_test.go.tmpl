@@ -1,0 +1,22 @@
+//go:build !wasip1
+
+package main_test
+
+import (
+	"testing"
+
+	"github.com/Vilsol/klados-plugin-sdk/uitest"
+)
+
+// The cases in testdata, with the klados of $KLADOS or of the PATH.
+func TestPlugin(t *testing.T) {
+	uitest.Build(t, ".")
+	uitest.Run(t, ".")
+}
+
+func TestHealth_Crashing(t *testing.T) {
+	uitest.Build(t, ".")
+	panel := uitest.Evaluate(t, ".", "detailTab/health", "crashing")
+	panel.Says(t, "1 container not ready")
+	panel.Says(t, "Raise resources.limits.memory")
+}
