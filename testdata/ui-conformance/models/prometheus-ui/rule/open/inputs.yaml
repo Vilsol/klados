@@ -1,0 +1,4 @@
+object: prometheusrule.yaml
+tables: {"2[shop.rules].0.0": {expanded: ["ShopErrorRateHigh0"]}}
+metrics:
+  'ALERTS{alertstate=~"firing|pending"}': {series: []}

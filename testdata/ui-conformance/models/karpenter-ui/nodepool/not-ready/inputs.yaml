@@ -1,0 +1,5 @@
+object: nodepool.yaml
+patch:
+  spec: {limits: null, disruption: null, weight: null}
+  status: {resources: null, conditions: [{type: Ready, status: "False", reason: NodeClassReadinessUnknown, message: "NodeClass default is not found on the cluster", lastTransitionTime: "2026-12-20T10:00:00Z"}]}
+views: {claims: {count: 0, facets: {ready: {}, drifted: {}}}}

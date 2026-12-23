@@ -1,0 +1,82 @@
+# Row 37 of docs/PLUGIN_UI.md, section 12: a KEDA ScaledObject.
+schema: ui/1.0
+slot: detailTab
+id: scaledobject
+label: Scaling
+gvr: keda.sh.v1alpha1.scaledobjects
+data:
+  hpa:
+    lookup: {gvr: autoscaling.v2.horizontalpodautoscalers, namespace: metadata.namespace, name: "status.?hpaName.orValue('keda-hpa-' + metadata.name)"}
+let:
+  annotations: "metadata.?annotations.orValue({})"
+  paused: "let.annotations[?'autoscaling.keda.sh/paused'].orValue('') == 'true' || 'autoscaling.keda.sh/paused-replicas' in let.annotations"
+  most: "spec.?maxReplicaCount.orValue(100)"
+blocks:
+  - when: let.paused
+    callout:
+      tone: warn
+      title: Scaling is paused
+      body: "${let.annotations[?'autoscaling.keda.sh/paused-replicas'].optMap(n, 'KEDA keeps ' + n + ' replicas.').orValue('KEDA keeps the number of replicas as it is.')}"
+  - when: "conditionStatus(self, 'Fallback') == 'True'"
+    callout: {tone: error, title: KEDA cannot read a metric and uses the fallback, body: "${condition(self, 'Fallback').?message.orValue('')}"}
+  - fields:
+      items:
+        - label: Replicas
+          value:
+            meter: {value: "data.hpa.?status.?currentReplicas.orValue(0)", max: let.most}
+            markers: [{at: "data.hpa.?status.?desiredReplicas.orValue(0)", label: desired}]
+            thresholds: []
+        - {label: Range, value: "string(spec.?minReplicaCount.orValue(0)) + ' to ' + string(let.most)"}
+        - {label: Target, value: {ref: "{'apiVersion': spec.scaleTargetRef.?apiVersion.orValue('apps/v1'), 'kind': spec.scaleTargetRef.?kind.orValue('Deployment'), 'namespace': metadata.namespace, 'name': spec.scaleTargetRef.name}", showKind: true}}
+        - {label: HPA, value: {ref: "data.hpa == null ? {} : ref('autoscaling.v2.horizontalpodautoscalers', metadata.namespace, data.hpa.metadata.name)", empty: Not created}}
+        - {label: Polling interval, value: {duration: "spec.?pollingInterval.orValue(30)"}}
+        - {label: Cooldown, value: {duration: "spec.?cooldownPeriod.orValue(300)"}}
+        - {label: Last active, value: {time: "status.?lastActiveTime.orValue('')", empty: never}}
+  - table:
+      title: Triggers
+      rows: spec.triggers
+      columns:
+        - {label: Type, value: {badge: row.type, tone: neutral}}
+        - {label: Name, value: "row.?name.orValue('')"}
+        - {label: Settings, value: {labels: row.metadata, filterLink: false}}
+        - {label: Authentication, value: {ref: "has(row.authenticationRef) ? {'group': 'keda.sh', 'kind': row.authenticationRef.?kind.orValue('TriggerAuthentication'), 'namespace': metadata.namespace, 'name': row.authenticationRef.name} : {}"}}
+  - when: "size(status.?health.orValue({})) > 0"
+    table:
+      title: Health of the metrics
+      rows: "status.health.transformList(name, h, {'name': name, 'status': h.?status.orValue(''), 'failures': h.?numberOfFailures.orValue(0)})"
+      columns:
+        - {label: Metric, value: {text: row.name, mono: true, maxLines: 0}}
+        - {label: Status, value: {badge: row.status, tone: "row.status == 'Happy' ? 'ok' : row.status == 'Failing' ? 'error' : 'neutral'"}}
+        - {label: Failures in a row, value: {number: row.failures}}
+  - conditions: null
+    # With nothing to do a trigger is not active, which is no problem.
+    polarity: {Active: neutral, Fallback: negative, Paused: negative}
+  - actions:
+      - id: pause
+        label: Pause
+        icon: pause
+        when: "!let.paused"
+        dialog: pause
+      - id: resume
+        label: Resume
+        icon: play
+        intent: primary
+        when: let.paused
+        patch: {body: "{'metadata': {'annotations': {'autoscaling.keda.sh/paused': null, 'autoscaling.keda.sh/paused-replicas': null}}}"}
+dialogs:
+  pause:
+    title: "Pause the scaling of ${metadata.name}"
+    size: s
+    form:
+      inputs:
+        - id: how
+          label: Meanwhile
+          type: select
+          style: radio
+          options: [{value: keep, label: Keep the replicas as they are}, {value: set, label: Set a number of replicas}]
+          default: "'keep'"
+        - {id: replicas, label: Replicas, type: number, min: 0, max: 1000, default: "0", required: true, when: input.how == 'set'}
+    submit:
+      label: Pause
+      patch:
+        body: "{'metadata': {'annotations': input.how == 'set' ? {'autoscaling.keda.sh/paused-replicas': string(input.replicas)} : {'autoscaling.keda.sh/paused': 'true'}}}"

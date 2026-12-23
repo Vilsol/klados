@@ -1,0 +1,14 @@
+{
+  "model": "model/1.0",
+  "slot": "page",
+  "template": "status",
+  "label": "Cluster autoscaler",
+  "blocks": [
+    {
+      "t": "emptyState",
+      "k": "0",
+      "state": "error",
+      "error": "data source status failed: configmaps \"cluster-autoscaler-status\" is forbidden: User \"dev\" cannot get resource \"configmaps\" in API group \"\" in the namespace \"kube-system\""
+    }
+  ]
+}

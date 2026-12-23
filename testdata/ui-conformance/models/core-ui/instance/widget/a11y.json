@@ -73,7 +73,6 @@
     {"role":"tab","name":"Metadata","selected":true},
     {"role":"tab","name":"Related","selected":false},
     {"role":"tab","name":"Events","selected":false},
-    {"role":"tab","name":"Drift","selected":false},
     {"role":"tab","name":"YAML","selected":false}
   ]},
   {"role":"tabpanel","name":"Metadata","children":[

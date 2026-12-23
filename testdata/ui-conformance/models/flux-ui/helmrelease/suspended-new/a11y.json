@@ -1,0 +1,40 @@
+[
+  {"role":"field","name":"State","children":[
+    "Suspended",
+    {"role":"button","name":"Copy Suspended"}
+  ]},
+  {"role":"field","name":"Chart","children":[
+    "web",
+    {"role":"button","name":"Copy web"}
+  ]},
+  {"role":"field","name":"Version","children":[
+    "1.5.x",
+    {"role":"button","name":"Copy 1.5.x"}
+  ]},
+  {"role":"field","name":"Interval","children":[
+    "10m",
+    {"role":"button","name":"Copy 10m"}
+  ]},
+  {"role":"field","name":"Source","children":[
+    {"role":"link","name":"HelmRepository example"},
+    {"role":"button","name":"Copy example"}
+  ]},
+  {"role":"field","name":"Release","children":[
+    "shop/web",
+    {"role":"button","name":"Copy shop/web"}
+  ]},
+  {"role":"field","name":"Last attempt","children":[
+    "—"
+  ]},
+  {"role":"field","name":"Failures","children":[
+    "0",
+    {"role":"button","name":"Copy 0"}
+  ]},
+  {"role":"button","name":"Reconcile","description":"It is suspended","disabled":true},
+  {"role":"button","name":"Resume","description":"Changes helmreleases web at once"},
+  {"role":"region","name":"History","children":[
+    {"role":"heading","name":"History","level":3},
+    "Nothing was released yet"
+  ]},
+  "No conditions"
+]

@@ -16,8 +16,25 @@
       "items": []
     },
     {
-      "t": "tabs",
+      "t": "section",
       "k": "2",
+      "title": "Changed since it was applied",
+      "blocks": [
+        {
+          "t": "diff",
+          "k": "2.0",
+          "language": "yaml",
+          "left": "size: 5\n",
+          "right": "size: 3\n",
+          "leftLabel": "Last applied",
+          "rightLabel": "Live",
+          "mode": "split"
+        }
+      ]
+    },
+    {
+      "t": "tabs",
+      "k": "3",
       "tabs": [
         {
           "id": "metadata",
@@ -25,7 +42,7 @@
           "blocks": [
             {
               "t": "metadata",
-              "k": "2/metadata.0",
+              "k": "3/metadata.0",
               "for": {
                 "gvr": "example.com.v1.widgets",
                 "kind": "Widget",
@@ -43,11 +60,6 @@
         {
           "id": "events",
           "label": "Events",
-          "state": "pending"
-        },
-        {
-          "id": "drift",
-          "label": "Drift",
           "state": "pending"
         },
         {

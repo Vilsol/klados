@@ -1,0 +1,4 @@
+[
+  "No cluster-autoscaler",
+  "The ConfigMap cluster-autoscaler-status is not in kube-system."
+]

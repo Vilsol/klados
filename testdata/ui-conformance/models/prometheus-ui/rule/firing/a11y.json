@@ -1,0 +1,83 @@
+[
+  {"role":"note","name":"2 alerts firing","children":[
+    {"role":"img","name":"Error"},
+    "2 alerts firing",
+    "ShopErrorRateHigh"
+  ]},
+  {"role":"region","name":"shop.rules","description":"Every 1m","children":[
+    {"role":"heading","name":"shop.rules","level":3,"children":[
+      {"role":"button","name":"shop.rules","expanded":true}
+    ]},
+    "Every 1m",
+    {"role":"grid","name":"Table","children":[
+      {"role":"row","children":[
+        {"role":"columnheader","children":[
+          "Details"
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Rule"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"State"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Severity"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"For"}
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          {"role":"button","name":"Details of ShopErrorRateHigh","expanded":false}
+        ]},
+        {"role":"gridcell","children":[
+          "ShopErrorRateHigh"
+        ]},
+        {"role":"gridcell","children":[
+          "Firing"
+        ]},
+        {"role":"gridcell","children":[
+          "critical"
+        ]},
+        {"role":"gridcell","children":[
+          "10m"
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          {"role":"button","name":"Details of ShopQueueLong","expanded":false}
+        ]},
+        {"role":"gridcell","children":[
+          "ShopQueueLong"
+        ]},
+        {"role":"gridcell","children":[
+          "Pending"
+        ]},
+        {"role":"gridcell","children":[
+          "warning"
+        ]},
+        {"role":"gridcell","children":[
+          "30m"
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          {"role":"button","name":"Details of job:http_requests:rate5m","expanded":false}
+        ]},
+        {"role":"gridcell","children":[
+          "job:http_requests:rate5m"
+        ]},
+        {"role":"gridcell","children":[
+          "—"
+        ]},
+        {"role":"gridcell","children":[
+          "—"
+        ]},
+        {"role":"gridcell","children":[
+          "—"
+        ]}
+      ]}
+    ]}
+  ]}
+]

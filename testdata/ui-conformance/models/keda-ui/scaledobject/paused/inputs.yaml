@@ -1,0 +1,7 @@
+object: scaledobject.yaml
+patch: {metadata: {annotations: {autoscaling.keda.sh/paused-replicas: "0"}}, status: {hpaName: null, lastActiveTime: null, health: null, conditions: [{type: Paused, status: "True", reason: ScaledObjectPaused, message: ScaledObject is paused}]}}
+data: {hpa: {value: null}}
+kinds:
+  apps.v1.deployments: {kind: Deployment, namespaced: true}
+  autoscaling.v2.horizontalpodautoscalers: {kind: HorizontalPodAutoscaler, namespaced: true}
+  keda.sh.v1alpha1.triggerauthentications: {kind: TriggerAuthentication, namespaced: true}

@@ -1,0 +1,41 @@
+[
+  {"role":"group","children":[
+    {"role":"group","name":"Failures Loading","children":[
+      {"role":"img","name":"Loading","busy":true},
+      "Failures"
+    ]},
+    {"role":"group","name":"Warnings Loading","children":[
+      {"role":"img","name":"Loading","busy":true},
+      "Warnings"
+    ]},
+    {"role":"group","name":"Passes Loading","children":[
+      {"role":"img","name":"Loading","busy":true},
+      "Passes"
+    ]},
+    {"role":"group","name":"Failures of cluster-wide objects Loading","children":[
+      {"role":"img","name":"Loading","busy":true},
+      "Failures of cluster-wide objects"
+    ]}
+  ]},
+  {"role":"img","name":"Loading","busy":true},
+  {"role":"searchbox","name":"Search Table"},
+  {"role":"grid","name":"Table","busy":true,"children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"ascending","children":[
+        {"role":"button","name":"Kind"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Name"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Namespace"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Fail"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Warn"}
+      ]}
+    ]}
+  ]}
+]

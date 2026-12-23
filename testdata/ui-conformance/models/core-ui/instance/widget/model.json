@@ -52,7 +52,7 @@
     },
     {
       "t": "tabs",
-      "k": "2",
+      "k": "3",
       "tabs": [
         {
           "id": "metadata",
@@ -60,7 +60,7 @@
           "blocks": [
             {
               "t": "metadata",
-              "k": "2/metadata.0",
+              "k": "3/metadata.0",
               "for": {
                 "gvr": "example.com.v1.widgets",
                 "kind": "Widget",
@@ -78,11 +78,6 @@
         {
           "id": "events",
           "label": "Events",
-          "state": "pending"
-        },
-        {
-          "id": "drift",
-          "label": "Drift",
           "state": "pending"
         },
         {

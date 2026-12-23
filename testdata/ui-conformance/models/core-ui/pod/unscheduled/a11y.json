@@ -110,9 +110,6 @@
         ]},
         {"role":"columnheader","sort":"none","children":[
           {"role":"button","name":"Message"}
-        ]},
-        {"role":"columnheader","children":[
-          "Last transition"
         ]}
       ]},
       {"role":"row","children":[
@@ -127,9 +124,6 @@
         ]},
         {"role":"gridcell","children":[
           "0/3 nodes are available: 3 Insufficient cpu."
-        ]},
-        {"role":"gridcell","children":[
-          "—"
         ]}
       ]}
     ]}

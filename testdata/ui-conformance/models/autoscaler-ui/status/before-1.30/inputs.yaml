@@ -1,0 +1,1 @@
+data: {status: {value: {metadata: {name: cluster-autoscaler-status, namespace: kube-system}, data: {status: "Cluster-autoscaler status at 2026-12-20 11:59:50.1 +0000 UTC:\nCluster-wide:\n  Health:      Healthy (ready=8 unready=0)\n"}}}}

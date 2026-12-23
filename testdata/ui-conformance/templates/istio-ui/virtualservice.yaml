@@ -1,0 +1,76 @@
+# Row 31 of docs/PLUGIN_UI.md, section 12: an Istio VirtualService.
+schema: ui/1.0
+slot: detailTab
+id: virtualservice
+label: Routes
+gvr: networking.istio.io.v1.virtualservices
+data:
+  rules:
+    lookupAll: {gvr: networking.istio.io.v1.destinationrules, namespace: metadata.namespace}
+let:
+  messages: "status.?validationMessages.orValue([])"
+blocks:
+  - repeat: let.messages
+    as: m
+    blocks:
+      - callout:
+          tone: "{'ERROR': 'error', 'WARNING': 'warn'}[?m.?level.orValue('')].orValue('info')"
+          title: "${m.?type.?code.orValue('')} ${m.?type.?name.orValue('')}"
+          body: "${m.?message.orValue('')}"
+          actions: [{label: What this means, external: "m.?documentationUrl.orValue('')", when: has(m.documentationUrl)}]
+  - fields:
+      items:
+        - {label: Hosts, value: {chips: "spec.?hosts.orValue([])"}}
+        - label: Gateways
+          value:
+            chips: "spec.?gateways.orValue(['mesh'])"
+            item:
+              text: "item == 'mesh' ? 'every sidecar (mesh)' : item"
+              ref: "item == 'mesh' ? {} : ref('networking.istio.io.v1.gateways', item.contains('/') ? item.split('/')[0] : metadata.namespace, item.split('/')[size(item.split('/')) - 1])"
+  - section:
+      title: HTTP
+      blocks:
+        - repeat: "spec.?http.orValue([])"
+          as: route
+          empty: No HTTP routes
+          blocks:
+            - card:
+                title: "${route.?name.orValue('Route ' + string(index + 1))}"
+                blocks:
+                  - when: has(route.match)
+                    fields:
+                      items:
+                        - label: Matches
+                          value:
+                            chips: route.match
+                            item: {text: "item.?uri.?prefix.optMap(p, p + '*').or(item.?uri.?exact).or(item.?uri.?regex).or(item.?name).orValue('other rules')"}
+                  - when: "route.?match.orValue([]).exists(m, size(m) > 1 || !has(m.uri))"
+                    code: route.match
+                    title: All that it matches
+                    maxLines: 10
+                  - when: has(route.redirect)
+                    fields: {items: [{label: Redirects to, value: "route.redirect.?authority.orValue('') + route.redirect.?uri.orValue('')"}]}
+                  - when: "size(route.?route.orValue([])) > 0"
+                    table:
+                      rows: route.route
+                      let:
+                        # reviews, or reviews.shop.svc.cluster.local
+                        host: row.destination.host.split('.')
+                        rule: "sources.rules.state == 'ready' ? data.rules.filter(r, r.spec.host.split('.')[0] == row.destination.host.split('.')[0])[?0].orValue({}) : {}"
+                        subset: "row.destination.?subset.orValue('')"
+                      columns:
+                        - {label: Service, value: {ref: "{'gvr': 'core.v1.services', 'namespace': let.host[?1].orValue(metadata.namespace), 'name': let.host[0], 'text': row.destination.host}"}}
+                        - {label: Subset, value: {text: let.subset, tone: "sources.rules.state == 'ready' && let.subset != '' && !let.rule.?spec.?subsets.orValue([]).exists(s, s.name == let.subset) ? 'error' : 'neutral'"}}
+                        - {label: Labels, value: {labels: "let.rule.?spec.?subsets.orValue([]).filter(s, s.name == let.subset)[?0].?labels.orValue({})", filterLink: false}}
+                        - label: Weight
+                          value:
+                            meter: {value: "row.?weight.orValue(100)", max: "100"}
+                            label: "${row.?weight.orValue(100)}%"
+                            thresholds: []
+                  - when: has(route.timeout) || has(route.retries) || has(route.fault)
+                    fields:
+                      layout: inline
+                      items:
+                        - {label: Timeout, value: {duration: route.timeout}, when: has(route.timeout)}
+                        - {label: Retries, value: {number: route.retries.attempts}, when: has(route.retries)}
+                        - {label: Injected faults, value: {badge: "route.fault.transformList(k, v, k).join(', ')", tone: warn}, when: has(route.fault)}

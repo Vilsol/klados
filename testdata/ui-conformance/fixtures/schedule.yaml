@@ -1,0 +1,5 @@
+apiVersion: velero.io/v1
+kind: Schedule
+metadata: {name: nightly, namespace: velero, uid: be000000-0000-4000-8000-000000000005, creationTimestamp: "2026-10-01T00:00:00Z"}
+spec: {schedule: 0 2 * * *, template: {ttl: 720h0m0s, includedNamespaces: [shop, billing]}}
+status: {phase: Enabled, lastBackup: "2026-12-20T02:00:00Z"}

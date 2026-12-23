@@ -1,0 +1,7 @@
+[
+  "Its status, which this version does not write as YAML plain",
+  {"role":"button","name":"Copy Its status, which this version does not write as YAML"},
+  {"role":"group","name":"Its status, which this version does not write as YAML","children":[
+    {"role":"code","name":"Cluster-autoscaler status at 2026-12-20 11:59:50.1 +0000 UTC:\nCluster-wide:\n  Health:      Healthy (ready=8 unready=0)"}
+  ]}
+]

@@ -1,0 +1,66 @@
+# Row 24 of docs/PLUGIN_UI.md, section 12: a Helm release, as a page of the plugin:
+# /c/<cluster>/p/helm-ui/release?namespace=shop&name=web. klados keeps the Secret of
+# a release without its content, so a data function reads and unpacks it.
+schema: ui/1.0
+slot: page
+id: release
+label: "${params.?name.orValue('Helm release')}"
+icon: package
+data:
+  history: {fn: history, args: {namespace: "params.?namespace.orValue('')", name: "params.?name.orValue('')"}}
+  shown: {fn: revision, args: {namespace: "params.?namespace.orValue('')", name: "params.?name.orValue('')", revision: "params.?revision.orValue('')"}}
+  before: {fn: revision, args: {namespace: "params.?namespace.orValue('')", name: "params.?name.orValue('')", revision: "params.?compare.orValue('')"}, when: "params.?compare.orValue('') != ''"}
+blocks:
+  - when: "params.?name.orValue('') == ''"
+    emptyState: {icon: package, title: No release is chosen, body: Open one from the list of releases.}
+  - when: "params.?name.orValue('') != ''"
+    group:
+      blocks:
+        - fields:
+            layout: inline
+            items:
+              - {label: Status, value: {badge: data.shown.status, tone: "{'deployed': 'ok', 'failed': 'error', 'superseded': 'neutral'}[?data.shown.status].orValue('info')"}}
+              - {label: Chart, value: "data.shown.chart + ' ' + data.shown.version"}
+              - {label: App version, value: "data.shown.?appVersion.orValue('')"}
+              - {label: Revision, value: {number: data.shown.revision}}
+              - {label: Updated, value: {time: data.shown.updated}}
+        - when: "data.shown.status == 'failed'"
+          callout: {tone: error, title: The last action failed, body: "${data.shown.?description.orValue('')}"}
+        - when: "params.?compare.orValue('') != ''"
+          section:
+            title: "Changes since revision ${params.compare}"
+            actions:
+              - {label: Close, navigate: {to: page, page: release, params: {namespace: params.namespace, name: params.name}}}
+            blocks:
+              - diff: {left: data.before.manifest, right: data.shown.manifest}
+                leftLabel: "Revision ${data.before.revision}"
+                rightLabel: "Revision ${data.shown.revision}"
+                mode: unified
+        - tabs:
+            - id: history
+              label: History
+              blocks:
+                - table:
+                    rows: data.history
+                    rowKey: string(row.revision)
+                    defaultSort: {column: revision, desc: true}
+                    empty: No revisions
+                    columns:
+                      - {label: Revision, value: {number: row.revision}, align: start}
+                      - {label: Status, value: {badge: row.status, tone: "{'deployed': 'ok', 'failed': 'error'}[?row.status].orValue('neutral')"}}
+                      - {label: Chart version, value: {text: row.version, mono: true}}
+                      - {label: Updated, value: {time: row.updated}}
+                      - {label: Description, value: {text: "row.?description.orValue('')", maxLines: 0}}
+                    rowActions:
+                      - {id: show, label: Show, navigate: {to: page, page: release, params: {namespace: params.namespace, name: params.name, revision: string(row.revision)}}}
+                      - id: compare
+                        label: Compare
+                        navigate: {to: page, page: release, params: {namespace: params.namespace, name: params.name, revision: "params.?revision.orValue('')", compare: string(row.revision)}}
+            - id: values
+              label: Values
+              blocks:
+                - {code: data.shown.values, language: yaml}
+            - id: manifest
+              label: Manifest
+              blocks:
+                - {code: data.shown.manifest, language: yaml, maxLines: 60}

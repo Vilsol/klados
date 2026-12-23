@@ -1,0 +1,127 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "chain",
+  "label": "Issuing",
+  "blocks": [
+    {
+      "t": "section",
+      "k": "2",
+      "title": "Chain",
+      "blocks": [
+        {
+          "t": "tree",
+          "k": "2.0",
+          "nodes": [
+            {
+              "k": "cert-manager.io.v1.certificates|shop|shop-tls",
+              "label": "Certificate shop-tls",
+              "value": {
+                "t": "badge",
+                "text": "Ready",
+                "tone": "ok"
+              },
+              "ref": {
+                "gvr": "cert-manager.io.v1.certificates",
+                "kind": "Certificate",
+                "namespace": "shop",
+                "name": "shop-tls",
+                "text": "shop-tls"
+              }
+            }
+          ],
+          "expandDepth": 4
+        }
+      ]
+    },
+    {
+      "t": "repeat",
+      "k": "3",
+      "total": 0,
+      "items": [],
+      "empty": "No CertificateRequest belongs to this Certificate"
+    },
+    {
+      "t": "section",
+      "k": "4",
+      "title": "What the Secret holds",
+      "blocks": [
+        {
+          "t": "fields",
+          "k": "4.1",
+          "layout": "grid",
+          "items": [
+            {
+              "label": "Secret",
+              "value": {
+                "t": "ref",
+                "text": "shop-tls",
+                "ref": {
+                  "gvr": "core.v1.secrets",
+                  "namespace": "shop",
+                  "name": "shop-tls",
+                  "text": "shop-tls",
+                  "served": true
+                },
+                "copy": "shop-tls"
+              }
+            },
+            {
+              "label": "Subject",
+              "value": {
+                "t": "text",
+                "text": "CN=shop.example.com",
+                "maxLines": 0,
+                "copy": "CN=shop.example.com"
+              }
+            },
+            {
+              "label": "Issued by",
+              "value": {
+                "t": "text",
+                "text": "CN=R11,O=Let's Encrypt,C=US",
+                "maxLines": 0,
+                "copy": "CN=R11,O=Let's Encrypt,C=US"
+              }
+            },
+            {
+              "label": "Serial number",
+              "value": {
+                "t": "text",
+                "text": "04:9a:be:11:77",
+                "mono": true,
+                "copy": "04:9a:be:11:77"
+              }
+            },
+            {
+              "label": "Names",
+              "value": {
+                "t": "chips",
+                "items": [
+                  {
+                    "text": "shop.example.com"
+                  },
+                  {
+                    "text": "www.shop.example.com"
+                  },
+                  {
+                    "text": "api.shop.example.com"
+                  }
+                ]
+              }
+            },
+            {
+              "label": "Expires",
+              "value": {
+                "t": "time",
+                "at": "2027-01-14T12:00:00Z",
+                "format": "both",
+                "copy": "2027-01-14T12:00:00Z"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

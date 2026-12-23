@@ -1,0 +1,4 @@
+object: schedule.yaml
+patch: {spec: {paused: true}, status: {lastBackup: null}}
+views: {backups: {count: 0}}
+host: {readOnly: true, clusterName: prod}

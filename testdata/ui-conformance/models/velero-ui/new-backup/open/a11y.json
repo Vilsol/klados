@@ -1,0 +1,22 @@
+[
+  {"role":"group","name":"Name","children":[
+    "Name",
+    {"role":"textbox","name":"Name","required":true}
+  ]},
+  {"role":"group","name":"Namespaces","children":[
+    "Namespaces",
+    {"role":"combobox","name":"Namespaces","description":"None chosen backs up all of them.","expanded":false,"children":[
+      "All namespaces"
+    ]},
+    "None chosen backs up all of them."
+  ]},
+  {"role":"group","name":"Keep it for","children":[
+    "Keep it for",
+    {"role":"textbox","name":"Keep it for","value":"720h"}
+  ]},
+  {"role":"group","name":"Take snapshots of the volumes","children":[
+    {"role":"switch","name":"Take snapshots of the volumes","checked":true},
+    "Take snapshots of the volumes"
+  ]},
+  {"role":"button","name":"Create backup"}
+]

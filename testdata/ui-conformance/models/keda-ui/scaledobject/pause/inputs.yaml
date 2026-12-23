@@ -1,0 +1,8 @@
+object: scaledobject.yaml
+data: {hpa: {value: {metadata: {name: keda-hpa-orders, namespace: shop}, status: {currentReplicas: 6, desiredReplicas: 6}}}}
+dialog: pause
+forms: {"": {rev: 1, values: {how: set, replicas: 2}}}
+kinds:
+  apps.v1.deployments: {kind: Deployment, namespaced: true}
+  autoscaling.v2.horizontalpodautoscalers: {kind: HorizontalPodAutoscaler, namespaced: true}
+  keda.sh.v1alpha1.triggerauthentications: {kind: TriggerAuthentication, namespaced: true}

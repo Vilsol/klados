@@ -1,0 +1,15 @@
+{
+  "model": "model/1.0",
+  "slot": "page",
+  "template": "release",
+  "label": "Helm release",
+  "blocks": [
+    {
+      "t": "emptyState",
+      "k": "0",
+      "title": "No release is chosen",
+      "body": "Open one from the list of releases.",
+      "icon": "package"
+    }
+  ]
+}

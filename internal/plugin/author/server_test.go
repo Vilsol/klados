@@ -217,7 +217,7 @@ func TestPreview_States(t *testing.T) {
 	is("empty", "  field \"CPU\": —\n  field \"Other\": gone\n  field \"Nodes\": 1\n  field \"Counted\": 1\n  button \"Mark\": patch\n")
 	is("readOnly", "  read-only: Read-only mode is on for test\n  field \"CPU\": 1500m\n  field \"Other\": n2\n  field \"Nodes\": 2\n  field \"Counted\": 2\n  button \"Mark\": patch, disabled Read-only mode is on for test\n")
 	failed, _ := outline("error")
-	testza.AssertContains(t, failed, `field "Other": (error: ui/node.yaml:15:41: data source other failed: the preview shows it so)`)
+	testza.AssertContains(t, failed, `field "Other": (error: data source other failed: the preview shows it so)`)
 	stale, r := outline("stale")
 	testza.AssertContains(t, string(r.JSON), `"state":"stale"`)
 	testza.AssertContains(t, stale, `field "Other": n2 (out of date)`)

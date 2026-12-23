@@ -1,0 +1,6 @@
+object: externalsecret.yaml
+patch: {status: {conditions: [{type: Ready, status: "False", reason: SecretSyncedError, message: "could not get secret data from provider", lastTransitionTime: "2026-12-20T11:20:00Z"}]}}
+host: {readOnly: true, clusterName: prod}
+kinds:
+  core.v1.secrets: {kind: Secret, namespaced: true}
+  external-secrets.io.v1.clustersecretstores: {kind: ClusterSecretStore}

@@ -1,0 +1,10 @@
+{"schemaVersion": 1, "name": "argo-ui", "version": "0.1.0", "displayName": "Argo UI", "minHostVersion": "0.1.0",
+  "permissions": {"resources": [
+    {"group": "argoproj.io", "version": "v1alpha1", "resource": "applications", "verbs": ["get", "patch"]},
+    {"group": "argoproj.io", "version": "v1alpha1", "resource": "rollouts", "verbs": ["patch"]},
+    {"group": "argoproj.io", "version": "v1alpha1", "resource": "analysisruns", "verbs": ["list", "watch"]},
+    {"group": "apps", "version": "v1", "resource": "deployments", "verbs": ["get"]},
+    {"group": "", "version": "v1", "resource": "services", "verbs": ["get"]},
+    {"group": "apps", "version": "v1", "resource": "replicasets", "verbs": ["list", "watch"]},
+    {"group": "", "version": "v1", "resource": "pods", "verbs": ["list", "watch"]}]},
+  "extensions": {"ui": ["ui/"]}}

@@ -1,0 +1,8 @@
+{"schemaVersion": 1, "name": "crossplane-ui", "version": "0.1.0", "displayName": "Crossplane UI", "minHostVersion": "0.1.0",
+  "permissions": {"resources": [
+    {"group": "platform.example.org", "version": "v1alpha1", "resource": "xdatabases", "verbs": ["get", "patch"]},
+    {"group": "network.example.org", "version": "v1alpha1", "resource": "xnetworks", "verbs": ["get"]},
+    {"group": "ec2.aws.upbound.io", "version": "v1beta1", "resource": "vpcs", "verbs": ["get"]},
+    {"group": "rds.aws.upbound.io", "version": "v1beta1", "resource": "instances", "verbs": ["get"]},
+    {"group": "rds.aws.upbound.io", "version": "v1beta1", "resource": "parametergroups", "verbs": ["get"]}]},
+  "extensions": {"ui": ["ui/"]}}

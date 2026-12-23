@@ -1,0 +1,20 @@
+# Row 33 of docs/PLUGIN_UI.md, section 12: a form in klados' create dialog.
+schema: ui/1.0
+slot: createForm
+id: new-backup
+label: Backup
+gvr: velero.io.v1.backups
+blocks:
+  - form:
+      id: backup
+      inputs:
+        - {id: name, label: Name, type: text, format: dns1123Subdomain, required: true}
+        - {id: namespaces, label: Namespaces, type: namespacePicker, multi: true, placeholder: All namespaces, help: None chosen backs up all of them.}
+        - {id: ttl, label: Keep it for, type: duration, default: "'720h'", min: 1h}
+        - {id: volumes, label: Take snapshots of the volumes, type: toggle, default: "true"}
+      submit:
+        label: Create backup
+        apply:
+          object: >-
+            {'apiVersion': 'velero.io/v1', 'kind': 'Backup', 'metadata': {'name': input.name, 'namespace': 'velero'},
+             'spec': {'includedNamespaces': size(input.namespaces) == 0 ? ['*'] : input.namespaces, 'ttl': input.ttl, 'snapshotVolumes': input.volumes}}

@@ -1,0 +1,10 @@
+apiVersion: wgpolicyk8s.io/v1alpha2
+kind: PolicyReport
+metadata: {name: 6b1f0c52-0000-4000-8000-000000000015, namespace: shop, uid: a9000000-0000-4000-8000-000000000001, creationTimestamp: "2026-12-19T09:00:00Z", labels: {app.kubernetes.io/managed-by: kyverno}}
+scope: {apiVersion: apps/v1, kind: Deployment, namespace: shop, name: web, uid: 6b1f0c52-0000-4000-8000-000000000015}
+summary: {pass: 2, fail: 1, warn: 1, error: 0, skip: 0}
+results:
+  - {policy: require-probes, rule: readiness, result: pass, scored: true, source: kyverno, message: "validation rule 'readiness' passed."}
+  - {policy: disallow-latest-tag, rule: require-image-tag, result: pass, severity: medium, category: Best Practices, scored: true, source: kyverno, message: "validation rule 'require-image-tag' passed."}
+  - {policy: require-run-as-nonroot, rule: run-as-non-root, result: fail, severity: high, category: Pod Security Standards (Restricted), scored: true, source: kyverno, message: "validation error: Running as root is not allowed. Either the field spec.securityContext.runAsNonRoot must be set to true, or each container must set it. rule run-as-non-root failed at path /spec/template/spec/securityContext/runAsNonRoot/"}
+  - {policy: require-requests-limits, rule: validate-resources, result: warn, severity: low, scored: false, source: kyverno, message: "validation warning: CPU and memory limits are recommended."}

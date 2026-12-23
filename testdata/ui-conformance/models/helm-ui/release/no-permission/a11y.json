@@ -1,0 +1,34 @@
+[
+  {"role":"field","name":"Status","children":[
+    {"role":"img","name":"Error","description":"data source shown failed: secrets is forbidden: User \"dev\" cannot list resource \"secrets\" in API group \"\" in the namespace \"shop\""}
+  ]},
+  {"role":"field","name":"Chart","children":[
+    {"role":"img","name":"Error","description":"data source shown failed: secrets is forbidden: User \"dev\" cannot list resource \"secrets\" in API group \"\" in the namespace \"shop\""}
+  ]},
+  {"role":"field","name":"App version","children":[
+    {"role":"img","name":"Error","description":"data source shown failed: secrets is forbidden: User \"dev\" cannot list resource \"secrets\" in API group \"\" in the namespace \"shop\""}
+  ]},
+  {"role":"field","name":"Revision","children":[
+    {"role":"img","name":"Error","description":"data source shown failed: secrets is forbidden: User \"dev\" cannot list resource \"secrets\" in API group \"\" in the namespace \"shop\""}
+  ]},
+  {"role":"field","name":"Updated","children":[
+    {"role":"img","name":"Error","description":"data source shown failed: secrets is forbidden: User \"dev\" cannot list resource \"secrets\" in API group \"\" in the namespace \"shop\""}
+  ]},
+  {"role":"note","name":"This part could not be shown","description":"data source shown failed: secrets is forbidden: User \"dev\" cannot list resource \"secrets\" in API group \"\" in the namespace \"shop\"","children":[
+    "This part could not be shown",
+    "data source shown failed: secrets is forbidden: User \"dev\" cannot list resource \"secrets\" in API group \"\" in the namespace \"shop\"",
+    "Plugin example"
+  ]},
+  {"role":"tablist","children":[
+    {"role":"tab","name":"History","selected":true},
+    {"role":"tab","name":"Values","selected":false},
+    {"role":"tab","name":"Manifest","selected":false}
+  ]},
+  {"role":"tabpanel","name":"History","children":[
+    {"role":"note","name":"This part could not be shown","description":"data source history failed: secrets is forbidden: User \"dev\" cannot list resource \"secrets\" in API group \"\" in the namespace \"shop\"","children":[
+      "This part could not be shown",
+      "data source history failed: secrets is forbidden: User \"dev\" cannot list resource \"secrets\" in API group \"\" in the namespace \"shop\"",
+      "Plugin example"
+    ]}
+  ]}
+]

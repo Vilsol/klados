@@ -1,0 +1,65 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "scaledobject#pause",
+  "label": "Scaling",
+  "dialog": {
+    "t": "dialog",
+    "k": "dialog:pause",
+    "title": "Pause the scaling of orders",
+    "size": "s",
+    "blocks": [],
+    "inputs": [
+      {
+        "t": "input",
+        "k": "dialog:pause:how",
+        "id": "how",
+        "type": "select",
+        "label": "Meanwhile",
+        "value": "set",
+        "options": [
+          {
+            "value": "keep",
+            "label": "Keep the replicas as they are"
+          },
+          {
+            "value": "set",
+            "label": "Set a number of replicas"
+          }
+        ],
+        "style": "radio"
+      },
+      {
+        "t": "input",
+        "k": "dialog:pause:replicas",
+        "id": "replicas",
+        "type": "number",
+        "label": "Replicas",
+        "value": 2,
+        "required": true,
+        "min": 0,
+        "max": 1000,
+        "step": 1,
+        "integer": true
+      }
+    ],
+    "submit": {
+      "t": "action",
+      "k": "dialog:pause:submit:pause",
+      "id": "pause",
+      "label": "Pause",
+      "kind": "patch",
+      "intent": "default",
+      "mutates": true,
+      "target": {
+        "gvr": "keda.sh.v1alpha1.scaledobjects",
+        "kind": "ScaledObject",
+        "namespace": "shop",
+        "name": "orders"
+      }
+    },
+    "submitLabel": "Pause",
+    "cancelLabel": "Cancel",
+    "inputRev": 1
+  }
+}

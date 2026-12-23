@@ -1,0 +1,11 @@
+apiVersion: velero.io/v1
+kind: Backup
+metadata: {name: nightly-20261220, namespace: velero, uid: be000000-0000-4000-8000-000000000001, creationTimestamp: "2026-12-20T02:00:00Z", labels: {velero.io/schedule-name: nightly, velero.io/storage-location: default}}
+spec: {includedNamespaces: [shop, billing], storageLocation: default, ttl: 720h0m0s, snapshotVolumes: true}
+status:
+  phase: Completed
+  formatVersion: 1.1.0
+  startTimestamp: "2026-12-20T02:00:00Z"
+  completionTimestamp: "2026-12-20T02:06:12Z"
+  expiration: "2027-01-19T02:00:00Z"
+  progress: {itemsBackedUp: 412, totalItems: 412}

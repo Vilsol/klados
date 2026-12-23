@@ -1,0 +1,10 @@
+object: certificate.yaml
+objects: []
+data:
+  x509: {value: {subject: "CN=shop.example.com", issuer: "CN=R11,O=Let's Encrypt,C=US", serial: "04:9a:be:11:77", dnsNames: [shop.example.com, www.shop.example.com, api.shop.example.com], notAfter: "2027-01-14T12:00:00Z"}}
+kinds:
+  core.v1.secrets: {kind: Secret, namespaced: true}
+  cert-manager.io.v1.certificates: {kind: Certificate, namespaced: true}
+  cert-manager.io.v1.certificaterequests: {kind: CertificateRequest, namespaced: true}
+  acme.cert-manager.io.v1.orders: {kind: Order, namespaced: true}
+  acme.cert-manager.io.v1.challenges: {kind: Challenge, namespaced: true}

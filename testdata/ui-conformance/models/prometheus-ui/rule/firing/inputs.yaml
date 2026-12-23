@@ -1,0 +1,8 @@
+object: prometheusrule.yaml
+metrics:
+  'ALERTS{alertstate=~"firing|pending"}':
+    series:
+      - {labels: {alertname: ShopErrorRateHigh, alertstate: firing, severity: critical, instance: a}, values: [1]}
+      - {labels: {alertname: ShopErrorRateHigh, alertstate: firing, severity: critical, instance: b}, values: [1]}
+      - {labels: {alertname: ShopQueueLong, alertstate: pending, severity: warning}, values: [1]}
+      - {labels: {alertname: SomebodyElses, alertstate: firing, severity: critical}, values: [1]}

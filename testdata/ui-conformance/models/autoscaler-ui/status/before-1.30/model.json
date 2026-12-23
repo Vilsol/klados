@@ -1,0 +1,16 @@
+{
+  "model": "model/1.0",
+  "slot": "page",
+  "template": "status",
+  "label": "Cluster autoscaler",
+  "blocks": [
+    {
+      "t": "code",
+      "k": "1",
+      "title": "Its status, which this version does not write as YAML",
+      "text": "Cluster-autoscaler status at 2026-12-20 11:59:50.1 +0000 UTC:\nCluster-wide:\n  Health:      Healthy (ready=8 unready=0)\n",
+      "language": "text",
+      "maxLines": 30
+    }
+  ]
+}

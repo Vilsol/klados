@@ -353,8 +353,7 @@
                 "type",
                 "status",
                 "reason",
-                "message",
-                "lastTransitionTime"
+                "message"
               ],
               "rows": [
                 {

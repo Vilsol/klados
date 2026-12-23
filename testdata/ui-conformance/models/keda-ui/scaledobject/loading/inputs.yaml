@@ -1,0 +1,5 @@
+object: scaledobject.yaml
+kinds:
+  apps.v1.deployments: {kind: Deployment, namespaced: true}
+  autoscaling.v2.horizontalpodautoscalers: {kind: HorizontalPodAutoscaler, namespaced: true}
+  keda.sh.v1alpha1.triggerauthentications: {kind: TriggerAuthentication, namespaced: true}

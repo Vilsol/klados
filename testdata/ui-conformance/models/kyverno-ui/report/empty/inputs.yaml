@@ -1,0 +1,6 @@
+object: policyreport.yaml
+patch: {scope: null, summary: null, results: null}
+kinds:
+  apps.v1.deployments: {kind: Deployment, namespaced: true}
+  wgpolicyk8s.io.v1alpha2.policyreports: {kind: PolicyReport, namespaced: true}
+  wgpolicyk8s.io.v1alpha2.clusterpolicyreports: {kind: ClusterPolicyReport}

@@ -1,0 +1,18 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata: {name: shop, namespace: monitoring, uid: 90000000-0000-4000-8000-000000000001, creationTimestamp: "2026-11-01T00:00:00Z"}
+spec:
+  groups:
+    - name: shop.rules
+      interval: 1m
+      rules:
+        - alert: ShopErrorRateHigh
+          expr: sum(rate(http_requests_total{job="web",code=~"5.."}[5m])) / sum(rate(http_requests_total{job="web"}[5m])) > 0.05
+          for: 10m
+          labels: {severity: critical}
+          annotations: {summary: Many requests fail, description: "More than **5%** of the requests to `web` fail.", runbook_url: "https://runbooks.example.com/shop-errors"}
+        - alert: ShopQueueLong
+          expr: max(orders_queue_length) > 1000
+          for: 30m
+          labels: {severity: warning}
+        - {record: "job:http_requests:rate5m", expr: "sum by (job) (rate(http_requests_total[5m]))"}

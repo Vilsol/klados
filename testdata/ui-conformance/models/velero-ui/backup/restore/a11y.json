@@ -1,0 +1,28 @@
+[
+  {"role":"dialog","name":"Restore nightly-20261220","children":[
+    {"role":"heading","name":"Restore nightly-20261220","level":2},
+    {"role":"group","name":"Name","children":[
+      "Name",
+      {"role":"textbox","name":"Name","required":true,"value":"nightly-20261220-restore"}
+    ]},
+    {"role":"group","name":"Namespaces","children":[
+      "Namespaces",
+      {"role":"combobox","name":"Namespaces","description":"None chosen restores all that the backup has.","expanded":false,"children":[
+        "shop"
+      ]},
+      {"role":"button","name":"Clear Namespaces","description":"Clear (Delete)"},
+      "None chosen restores all that the backup has."
+    ]},
+    {"role":"group","name":"Objects that exist already","children":[
+      "Objects that exist already",
+      {"role":"radiogroup","name":"Objects that exist already","children":[
+        {"role":"radio","name":"Objects that exist already Leave them as they are","checked":true},
+        "Leave them as they are",
+        {"role":"radio","name":"Update them to the backup","checked":false},
+        "Update them to the backup"
+      ]}
+    ]},
+    {"role":"button","name":"Cancel"},
+    {"role":"button","name":"Restore"}
+  ]}
+]

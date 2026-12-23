@@ -1,0 +1,69 @@
+{
+  "model": "model/1.0",
+  "slot": "createForm",
+  "template": "new-backup",
+  "label": "Backup",
+  "blocks": [
+    {
+      "t": "form",
+      "k": "0",
+      "id": "backup",
+      "layout": "stack",
+      "inputs": [
+        {
+          "t": "input",
+          "k": "0:name",
+          "id": "name",
+          "type": "text",
+          "label": "Name",
+          "required": true,
+          "error": "This field is required.",
+          "maxLength": 1024,
+          "format": "dns1123Subdomain"
+        },
+        {
+          "t": "input",
+          "k": "0:namespaces",
+          "id": "namespaces",
+          "type": "namespacePicker",
+          "label": "Namespaces",
+          "help": "None chosen backs up all of them.",
+          "placeholder": "All namespaces",
+          "multi": true
+        },
+        {
+          "t": "input",
+          "k": "0:ttl",
+          "id": "ttl",
+          "type": "duration",
+          "label": "Keep it for",
+          "value": "720h",
+          "min": "1h"
+        },
+        {
+          "t": "input",
+          "k": "0:volumes",
+          "id": "volumes",
+          "type": "toggle",
+          "label": "Take snapshots of the volumes",
+          "value": true
+        }
+      ],
+      "submit": {
+        "t": "action",
+        "k": "0:submit:create-backup",
+        "id": "create-backup",
+        "label": "Create backup",
+        "kind": "apply",
+        "intent": "default",
+        "mutates": true
+      },
+      "inputRev": 0
+    }
+  ],
+  "draft": {
+    "gvr": "velero.io.v1.backups",
+    "rev": 0,
+    "yaml": "apiVersion: velero.io/v1\nkind: Backup\nmetadata:\n  name: \"\"\n  namespace: velero\nspec:\n  includedNamespaces:\n  - '*'\n  snapshotVolumes: true\n  ttl: 720h\n"
+  }
+}

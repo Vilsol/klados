@@ -1,0 +1,128 @@
+[
+  {"role":"field","name":"Hosts","children":[
+    {"role":"list","children":[
+      {"role":"listitem","children":[
+        "reviews.shop.svc.cluster.local"
+      ]},
+      {"role":"listitem","children":[
+        "reviews.example.com"
+      ]}
+    ]}
+  ]},
+  {"role":"field","name":"Gateways","children":[
+    {"role":"list","children":[
+      {"role":"listitem","children":[
+        "every sidecar (mesh)"
+      ]},
+      {"role":"listitem","children":[
+        {"role":"link","name":"istio-ingress/public"}
+      ]}
+    ]}
+  ]},
+  {"role":"region","name":"HTTP","children":[
+    {"role":"heading","name":"HTTP","level":3},
+    {"role":"article","name":"canary","children":[
+      {"role":"heading","name":"canary","level":4},
+      {"role":"field","name":"Matches","children":[
+        {"role":"list","children":[
+          {"role":"listitem","children":[
+            "/reviews*"
+          ]},
+          {"role":"listitem","children":[
+            "other rules"
+          ]}
+        ]}
+      ]},
+      "All that it matches yaml",
+      {"role":"button","name":"Copy All that it matches"},
+      {"role":"group","name":"All that it matches","children":[
+        {"role":"code","name":"- uri:\n    prefix: /reviews\n- headers:\n    end-user:\n      exact: tester"}
+      ]},
+      {"role":"grid","name":"Table","children":[
+        {"role":"row","children":[
+          {"role":"columnheader","sort":"none","children":[
+            {"role":"button","name":"Service"}
+          ]},
+          {"role":"columnheader","sort":"none","children":[
+            {"role":"button","name":"Subset"}
+          ]},
+          {"role":"columnheader","children":[
+            "Labels"
+          ]},
+          {"role":"columnheader","sort":"none","children":[
+            {"role":"button","name":"Weight"}
+          ]}
+        ]},
+        {"role":"row","children":[
+          {"role":"gridcell","children":[
+            {"role":"link","name":"reviews"}
+          ]},
+          {"role":"gridcell","children":[
+            "v2"
+          ]},
+          {"role":"gridcell","children":[
+            "—"
+          ]},
+          {"role":"gridcell","children":[
+            {"role":"meter","name":"Weight","value":20}
+          ]}
+        ]},
+        {"role":"row","children":[
+          {"role":"gridcell","children":[
+            {"role":"link","name":"reviews.shop.svc.cluster.local"}
+          ]},
+          {"role":"gridcell","children":[
+            "v1"
+          ]},
+          {"role":"gridcell","children":[
+            "—"
+          ]},
+          {"role":"gridcell","children":[
+            {"role":"meter","name":"Weight","value":80}
+          ]}
+        ]}
+      ]},
+      {"role":"field","name":"Timeout","children":[
+        "2s",
+        {"role":"button","name":"Copy 2s"}
+      ]},
+      {"role":"field","name":"Retries","children":[
+        "3",
+        {"role":"button","name":"Copy 3"}
+      ]}
+    ]},
+    {"role":"article","name":"Route 2","children":[
+      {"role":"heading","name":"Route 2","level":4},
+      {"role":"grid","name":"Table","children":[
+        {"role":"row","children":[
+          {"role":"columnheader","sort":"none","children":[
+            {"role":"button","name":"Service"}
+          ]},
+          {"role":"columnheader","sort":"none","children":[
+            {"role":"button","name":"Subset"}
+          ]},
+          {"role":"columnheader","children":[
+            "Labels"
+          ]},
+          {"role":"columnheader","sort":"none","children":[
+            {"role":"button","name":"Weight"}
+          ]}
+        ]},
+        {"role":"row","children":[
+          {"role":"gridcell","children":[
+            {"role":"link","name":"reviews"}
+          ]},
+          {"role":"gridcell","children":[
+            "v3"
+          ]},
+          {"role":"gridcell","children":[
+            "—"
+          ]},
+          {"role":"gridcell","children":[
+            {"role":"meter","name":"Weight","value":100}
+          ]}
+        ]}
+      ]}
+    ]}
+  ]}
+]

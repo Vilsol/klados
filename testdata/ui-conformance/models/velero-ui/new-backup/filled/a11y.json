@@ -1,0 +1,23 @@
+[
+  {"role":"group","name":"Name","children":[
+    "Name",
+    {"role":"textbox","name":"Name","required":true,"value":"Before Upgrade"}
+  ]},
+  {"role":"group","name":"Namespaces","children":[
+    "Namespaces",
+    {"role":"combobox","name":"Namespaces","description":"None chosen backs up all of them.","expanded":false,"children":[
+      "shop"
+    ]},
+    {"role":"button","name":"Clear Namespaces","description":"Clear (Delete)"},
+    "None chosen backs up all of them."
+  ]},
+  {"role":"group","name":"Keep it for","children":[
+    "Keep it for",
+    {"role":"textbox","name":"Keep it for","value":"10m"}
+  ]},
+  {"role":"group","name":"Take snapshots of the volumes","children":[
+    {"role":"switch","name":"Take snapshots of the volumes","checked":false},
+    "Take snapshots of the volumes"
+  ]},
+  {"role":"button","name":"Create backup"}
+]

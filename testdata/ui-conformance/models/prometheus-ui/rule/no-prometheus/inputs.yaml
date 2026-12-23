@@ -1,0 +1,3 @@
+object: prometheusrule.yaml
+metrics:
+  'ALERTS{alertstate=~"firing|pending"}': {unavailable: "This cluster has no Prometheus that klados knows"}
