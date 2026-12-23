@@ -19,6 +19,7 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -27,6 +28,7 @@ import (
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/ui/backend"
 	"github.com/Vilsol/klados/internal/ui/editor"
+	"github.com/Vilsol/klados/internal/ui/editor/schema"
 )
 
 // Body is what the view is made of.
@@ -94,12 +96,19 @@ type View struct {
 	begin bool
 	// saved: what there is was read by saving it.
 	saved bool
+
+	schema atomic.Pointer[schema.Schema] // nil until it is there
+	asked  bool                          // for it
 }
 
 // Options of a View.
 type Options struct {
-	// Changed runs whenever something the View returns has changed.
-	Changed func()
+	// Changed runs whenever something the View returns has changed, Recheck when the
+	// Linter would now find something else.
+	Changed, Recheck func()
+	// Kind of the object, "Pod", whose schema completes, explains and checks the
+	// text. "" for none.
+	Kind string
 	// Locked is why the object cannot be changed, "" if it can. Without it, it
 	// cannot.
 	Locked func() string

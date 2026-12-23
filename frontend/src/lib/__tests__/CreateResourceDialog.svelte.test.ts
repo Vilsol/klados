@@ -4,6 +4,7 @@ import {tick} from "svelte";
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({
   CreateResource: vi.fn().mockResolvedValue({}),
+  TryCreateResource: vi.fn(),
   GetTemplates: vi
     .fn()
     .mockResolvedValue([
@@ -20,6 +21,8 @@ vi.mock("$lib/stores/notification.svelte", () => ({
   notificationStore: {push: vi.fn()},
 }));
 
+import {Code, ConnectError} from "@connectrpc/connect";
+import {TryCreateResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
 import CreateResourceDialog from "$lib/components/CreateResourceDialog.svelte";
 import {clusterStore, type KubeContext} from "$lib/stores/cluster.svelte";
 
@@ -69,6 +72,16 @@ describe("CreateResourceDialog", () => {
     await waitFor(() => {
       expect(screen.getByText("Template")).toBeTruthy();
     });
+  });
+
+  it("says of what was not tried that it can be created", async () => {
+    vi.mocked(TryCreateResource).mockRejectedValue(new ConnectError("not tried: who knows", Code.FailedPrecondition));
+    render(CreateResourceDialog, {props: {open: true, ctxName: "test-ctx", gvr: "core.v1.pods"}});
+    await tick();
+    const check = () => screen.getAllByRole("button").find((b) => b.textContent?.trim() === "Check") as HTMLButtonElement;
+    await waitFor(() => expect(check().disabled).toBe(false));
+    check().click();
+    await waitFor(() => expect(screen.getByText("It was not tried: who knows. You can create it all the same.")).toBeTruthy());
   });
 
   it("names the cluster it creates in, and refuses once that cluster left the list", async () => {

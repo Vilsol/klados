@@ -23,6 +23,8 @@ type objectAPI struct {
 	mu      sync.Mutex
 	objects map[string]map[string]any
 	forbid  bool
+	// hidden are the paths that the user may not read, broken those that fail.
+	hidden, broken []string
 	// calls are all but those klados makes by itself, writes those of them
 	// that are none to read; changed has the uid of every object a write was
 	// done to, and "new" for one it made.
@@ -113,7 +115,9 @@ func (a *objectAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.URL.Path == "/version":
 		reply(200, map[string]any{"gitVersion": "v1.35.0"})
-	case ok && a.forbid:
+	case slices.Contains(a.broken, r.URL.Path):
+		reply(500, apiStatus(500, "InternalError", "broken"))
+	case ok && a.forbid, slices.Contains(a.hidden, r.URL.Path):
 		reply(403, apiStatus(403, "Forbidden", ""))
 	case r.Method != http.MethodGet:
 		got, status := a.write(r)

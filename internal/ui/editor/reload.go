@@ -5,24 +5,38 @@ import (
 	"strings"
 
 	"github.com/Vilsol/klados/internal/ui/editor/diff"
+	"github.com/Vilsol/klados/internal/ui/editor/text"
 )
 
 // Reload replaces the text by a newer version of it, and keeps what the reader
 // had: the line they look at in its place on screen, the folds, and the
 // selection, each where the lines it is about are still there.
-func (s *Session) Reload(newer string) { s.renew(newer, s.Doc.Load) }
+func (s *Session) Reload(newer string) {
+	if old := s.Doc.Text().String(); old != newer {
+		s.renew(newer, linesOf(old, newer), s.Doc.Load)
+	}
+}
 
 // Rebase is Reload as a step that can be undone.
 func (s *Session) Rebase(newer string) {
-	s.renew(newer, func(t string) { s.Doc.SetText(t, "rebase") })
+	if old := s.Doc.Text().String(); old != newer {
+		s.renew(newer, linesOf(old, newer), func(t string) { s.Doc.SetText(t, "rebase") })
+	}
 }
 
-func (s *Session) renew(newer string, set func(string)) {
-	old := s.Doc.Text().String()
-	if old == newer {
-		return
+// Reformat is Rebase for a text that has the same lines, but for their spaces.
+func (s *Session) Reformat(newer string) {
+	if s.Doc.Text().String() != newer {
+		s.renew(newer, func(line int) (int, bool) { return line, true }, func(t string) { s.Doc.SetText(t, "format") })
 	}
-	to := lineMap(diff.Lines(strings.Split(old, "\n"), strings.Split(newer, "\n")))
+}
+
+func linesOf(old, newer string) func(int) (int, bool) {
+	return lineMap(diff.Lines(strings.Split(old, "\n"), strings.Split(newer, "\n")))
+}
+
+// renew has set make newer the text. to is lineMap.
+func (s *Session) renew(newer string, to func(line int) (now int, same bool), set func(string)) {
 
 	// The first line on screen that is still there stays where it is.
 	v := &s.View
@@ -44,6 +58,9 @@ func (s *Session) renew(newer string, set func(string)) {
 	find := func(off int) place {
 		line, col := s.Doc.Text().Pos(off)
 		at, same := to(line)
+		if same {
+			col -= text.Indent(s.Doc.Text().Line(line))
+		}
 		return place{at, col, same}
 	}
 	type ends struct{ anchor, head place }
@@ -65,11 +82,16 @@ func (s *Session) renew(newer string, set func(string)) {
 
 	kept := make([]Selection, len(sels))
 	r := s.Doc.Text()
+	offset := func(p place) int {
+		if p.same {
+			p.col += text.Indent(r.Line(p.line))
+		}
+		return r.Offset(p.line, p.col)
+	}
 	for i, sel := range sels {
-		head := r.Offset(sel.head.line, sel.head.col)
-		kept[i] = Caret(head)
+		kept[i] = Caret(offset(sel.head))
 		if sel.anchor.same && sel.head.same {
-			kept[i].Anchor = r.Offset(sel.anchor.line, sel.anchor.col)
+			kept[i].Anchor = offset(sel.anchor)
 		}
 	}
 	s.Doc.SetSelections(kept, primary)

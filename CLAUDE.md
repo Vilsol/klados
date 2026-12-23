@@ -237,7 +237,7 @@ The resource list is `internal/ui/list` (rows, columns, scroll position, selecti
 
 The page of the events is the list of `core.v1.events` with an `events.Stream` (`internal/ui/events`) under it, which filters, groups and counts all of them off the UI goroutine and holds no View while the page is hidden; `internal/native/app/events.go` and `widgets/timeline` draw it (plan 7.9.1).
 
-The YAML of an object is `internal/ui/yamlview` (reading, and in `edit.go` editing: which version an edit is made from, saving, what changed meanwhile) over `internal/ui/editor` (the text) and `internal/ui/yamledit` (parse, merge, compare), drawn by `internal/native/widgets/yamlview`. What somebody typed, there or into a form of a template, is never thrown away without asking: whatever closes the object goes through `shell.Options.Stay` (`internal/native/app/unsaved.go`). The texts hold the values of Secrets: never log them.
+The YAML of an object is `internal/ui/yamlview` (reading, and in `edit.go` editing: which version an edit is made from, saving, what changed meanwhile) over `internal/ui/editor` (the text) and `internal/ui/yamledit` (parse, check, format, merge, compare), drawn by `internal/native/widgets/yamlview`. What somebody typed, there or into a form of a template, is never thrown away without asking: whatever closes the object goes through `shell.Options.Stay` (`internal/native/app/unsaved.go`). The texts hold the values of Secrets: never log them.
 
 Charts are `internal/ui/chart` (gaps, scales, thinning, the time range and cursor that a page shares: `Span`) drawn by `internal/native/widgets/chart`; `internal/ui/usage` is what an object uses, read only while its Metrics tab or a `chart` block is on the screen.
 

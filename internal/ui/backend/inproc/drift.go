@@ -25,9 +25,9 @@ func (b *Backend) ReadDrift(ctx context.Context, ref realtime.ObjectRef, fn func
 		}
 		_, all, _ := yamledit.Drift(obj, true)
 		var errs [3]error
-		out.Applied, errs[0] = encode(applied)
-		out.Now, errs[1] = encode(now)
-		out.All, errs[2] = encode(all)
+		out.Applied, errs[0] = yamledit.Encode(applied)
+		out.Now, errs[1] = yamledit.Encode(now)
+		out.All, errs[2] = yamledit.Encode(all)
 		out.Unset = unset
 		return out, errors.Join(errs[:]...)
 	}, fn)

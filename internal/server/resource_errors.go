@@ -6,6 +6,8 @@ import (
 
 	"connectrpc.com/connect/v2"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+
+	"github.com/Vilsol/klados/internal/services"
 )
 
 // apiError carries an error from the Kubernetes API server to the client
@@ -48,6 +50,9 @@ func apiErrorCode(err error) connect.Code {
 		return connect.CodeInternal
 	case errors.Is(err, context.Canceled):
 		return connect.CodeCanceled
+	}
+	if _, untried := errors.AsType[*services.UntriedError](err); untried {
+		return connect.CodeFailedPrecondition
 	}
 	return connect.CodeUnknown
 }

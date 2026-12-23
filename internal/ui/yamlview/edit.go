@@ -12,6 +12,7 @@ import (
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/ui/backend"
 	"github.com/Vilsol/klados/internal/ui/editor"
+	"github.com/Vilsol/klados/internal/ui/editor/schema"
 	"github.com/Vilsol/klados/internal/ui/editor/text"
 	"github.com/Vilsol/klados/internal/ui/yamledit"
 )
@@ -86,7 +87,8 @@ func (v *View) start() {
 	base := v.read
 	base.Text = v.text()
 	v.edit = &edit{base: base, newest: base}
-	v.Session.SetLinter(lint)
+	v.Session.SetLinter(v.lint)
+	v.wantSchema()
 	v.Session.Doc.Begin() // an undo ends here
 }
 
@@ -274,12 +276,32 @@ func (v *View) refused(err error) {
 	v.catchUp()
 }
 
-func lint(t string) ([]editor.Diagnostic, error) {
-	_, err := yamledit.Parse(t)
-	if at, is := errors.AsType[*yamledit.Error](err); is {
-		return []editor.Diagnostic{editor.LineProblem(text.New(t), at.Line, at.Text)}, nil
+// lint is the Linter of an edit.
+func (v *View) lint(t string) ([]editor.Diagnostic, error) {
+	docs, wrong := yamledit.CheckOne(t)
+	return schema.Validate(text.New(t), docs, wrong, func(string, string) *schema.Schema { return v.schema.Load() }), nil
+}
+
+// wantSchema reads the schema of the kind, once.
+func (v *View) wantSchema() {
+	if v.asked || v.opt.Kind == "" {
+		return
 	}
-	return nil, err
+	v.asked = true
+	v.backend.Schema(v.ctx, cluster.ContextID(v.ref.Context), backend.Kind{GVR: v.ref.GVR, Kind: v.opt.Kind}, func(got map[string]any, err error) {
+		if s := schema.OfKind(got); err == nil && s != nil {
+			v.schema.Store(s)
+			v.opt.Recheck()
+		}
+	})
+}
+
+// Help is the completion and the hover of the text.
+func (v *View) Help() editor.Completer {
+	return &schema.Completer{For: func(string, string) *schema.Schema {
+		v.wantSchema()
+		return v.schema.Load()
+	}}
 }
 
 // named is how many fields a Notice names.

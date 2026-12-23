@@ -1,10 +1,7 @@
 package schema
 
 import (
-	"errors"
 	"fmt"
-	"io"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,62 +11,41 @@ import (
 	"github.com/Vilsol/klados/internal/ui/editor"
 	"github.com/Vilsol/klados/internal/ui/editor/text"
 	"github.com/Vilsol/klados/internal/ui/editor/yamlsyn"
+	"github.com/Vilsol/klados/internal/ui/yamledit"
 )
 
-// MaxValidateBytes bounds what Validate parses: a full YAML parse of tens
-// of megabytes takes seconds and hundreds of megabytes of nodes, which a
-// background check on every edit cannot afford. Larger documents are
-// highlighted but not validated (ErrTooLarge).
-const MaxValidateBytes = 4 << 20
+const (
+	// MaxValidateBytes bounds the text whose objects Validate looks at, and
+	// mostProblems what it finds.
+	MaxValidateBytes = 4 << 20
+	mostProblems     = 500
+)
 
-// ErrTooLarge is returned for documents over MaxValidateBytes.
-var ErrTooLarge = errors.New("too large to validate")
-
-var lineRe = regexp.MustCompile(`line (\d+)`)
-
-// Validate parses every document of text and checks each against the
-// schema pick chooses for its apiVersion and kind (nil: syntax only). It
-// reports YAML syntax errors, values of the wrong type, values outside an
-// enum, missing required fields, duplicate keys, and fields the schema
-// does not know (as warnings: the API server drops or rejects them,
-// depending on its field validation setting).
-func Validate(src string, pick func(apiVersion, kind string) *Schema) ([]editor.Diagnostic, error) {
-	if len(src) > MaxValidateBytes {
-		return nil, ErrTooLarge
+// Validate has the problems of a text: what is wrong with it, as yamledit.Check
+// says, and of its objects what does not go with the schema that pick chooses for
+// the apiVersion and kind of each, nil for none. Those are values of the wrong type, values outside an enum, missing required
+// fields, but not of an object that is Partial, and fields that the schema does not
+// know (as warnings: the API server drops or rejects them, depending on its field
+// validation setting).
+func Validate(r text.Rope, docs []yamledit.Doc, wrong []yamledit.Error, pick func(apiVersion, kind string) *Schema) []editor.Diagnostic {
+	v := &validator{r: r}
+	for _, e := range wrong {
+		v.out = append(v.out, editor.LineProblem(r, e.Line, e.Text))
 	}
-	v := &validator{r: text.New(src)}
-	dec := yaml.NewDecoder(strings.NewReader(src))
-	for {
-		var doc yaml.Node
-		err := dec.Decode(&doc)
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			v.syntax(err)
-			break
-		}
-		if len(doc.Content) == 0 {
-			continue
-		}
-		root := doc.Content[0]
-		if pick == nil {
-			continue
-		}
-		api, kind := field(root, "apiVersion"), field(root, "kind")
-		if sch := pick(api, kind); sch != nil {
-			v.sch = sch
-			v.walk(root, root, sch.Root(), "")
+	if r.Len() > MaxValidateBytes {
+		docs = nil
+	}
+	for _, doc := range docs {
+		if v.sch = pick(field(doc.Node, "apiVersion"), field(doc.Node, "kind")); v.sch != nil {
+			v.partial = doc.Partial
+			v.walk(doc.Node, doc.Node, v.sch.Root(), "")
 		}
 	}
 	slices.SortStableFunc(v.out, func(a, b editor.Diagnostic) int { return a.From - b.From })
-	return v.out, nil
+	return v.out
 }
 
 func field(m *yaml.Node, key string) string {
-	if m.Kind != yaml.MappingNode {
-		return ""
-	}
 	for i := 0; i+1 < len(m.Content); i += 2 {
 		if m.Content[i].Value == key {
 			return m.Content[i+1].Value
@@ -82,6 +58,8 @@ type validator struct {
 	r   text.Rope
 	sch *Schema
 	out []editor.Diagnostic
+
+	partial bool
 }
 
 // span is the byte range of a node: a scalar's token on its line, or the
@@ -101,21 +79,11 @@ func (v *validator) span(n *yaml.Node) (int, int) {
 }
 
 func (v *validator) add(n *yaml.Node, sev editor.Severity, msg string) {
-	a, b := v.span(n)
-	v.out = append(v.out, editor.Diagnostic{From: a, To: b, Severity: sev, Message: msg})
-}
-
-func (v *validator) syntax(err error) {
-	msg := strings.TrimPrefix(err.Error(), "yaml: ")
-	line := v.r.Lines() - 1
-	if m := lineRe.FindStringSubmatch(msg); m != nil {
-		if l, e := strconv.Atoi(m[1]); e == nil {
-			line = max(0, min(l-1, v.r.Lines()-1))
-		}
-		msg = strings.TrimSpace(strings.TrimPrefix(strings.Replace(msg, m[0], "", 1), ":"))
+	if len(v.out) >= mostProblems {
+		return
 	}
-	a := v.r.LineStart(line)
-	v.out = append(v.out, editor.Diagnostic{From: a + text.Indent(v.r.Line(line)), To: v.r.LineEnd(line), Severity: editor.SevError, Message: "YAML: " + msg})
+	a, b := v.span(n)
+	v.out = append(v.out, editor.Diagnostic{From: a, To: b, Severity: sev, Message: editor.Brief(msg)})
 }
 
 // kindOf is a node's JSON type.
@@ -154,7 +122,7 @@ func accepts(types []string, got string) bool {
 // walk checks n against schema node s; at is where to report problems
 // about n as a whole (its key, or n itself).
 func (v *validator) walk(n, at *yaml.Node, s Node, path string) {
-	for n.Kind == yaml.AliasNode && n.Alias != nil {
+	if n.Kind == yaml.AliasNode {
 		n = n.Alias
 	}
 	sch := v.sch
@@ -172,10 +140,6 @@ func (v *validator) walk(n, at *yaml.Node, s Node, path string) {
 		seen := map[string]bool{}
 		for i := 0; i+1 < len(n.Content); i += 2 {
 			k, val := n.Content[i], n.Content[i+1]
-			if seen[k.Value] {
-				v.add(k, editor.SevError, fmt.Sprintf("duplicate key %q", k.Value))
-				continue
-			}
 			seen[k.Value] = true
 			child := sch.Child(s, yamlsyn.PathElem{Key: k.Value})
 			p := join(path, k.Value)
@@ -188,7 +152,7 @@ func (v *validator) walk(n, at *yaml.Node, s Node, path string) {
 			v.walk(val, k, child, p)
 		}
 		for _, req := range sch.Required(s) {
-			if !seen[req] {
+			if !seen[req] && !v.partial {
 				v.add(at, editor.SevError, fmt.Sprintf("%s: missing required field %q", orRoot(path), req))
 			}
 		}
