@@ -85,8 +85,18 @@ describe("roomFor", () => {
       text("Namespaced"),
     );
     const columns = ["Operations", "API Groups", "Resources", "Scope"].map((c) => column(c));
-    expect(room([rules], columns, 405)).toMatchObject({beside: ["Operations", "Scope"], below: ["API Groups", "Resources"]});
+    expect(room([rules], columns, 405)).toMatchObject({beside: ["Operations", "API Groups", "Scope"], below: ["Resources"]});
     expect(room([row({t: "chips", items: [{text: "*"}]}, text("*"), text("pods"), text("*"))], columns, 405).below).toEqual([]);
+  });
+
+  it("lets short texts wrap before it moves them", () => {
+    const rule = row(text("apps", {maxLines: 0}), text("URLs: /metrics, /healthz/*", {maxLines: 0}), text("get, list, watch", {maxLines: 0}), text("web-tls, web", {maxLines: 0}));
+    expect(room([rule], ["API Groups", "Resources", "Verbs", "Resource Names"].map((c) => column(c)), 431).below).toEqual([]);
+  });
+
+  it("has a bar beside its numbers in the drawer", () => {
+    const usage = row(text("persistentvolumeclaims", {mono: true, maxLines: 0}), text("3800m", {mono: true}), text("4", {mono: true}), {t: "meter", value: 3.8, max: 4, fraction: 0.95, label: "95%"} as Value);
+    expect(room([usage], ["Resource", "Used", "Hard", "Usage"].map((c) => column(c)), 431).below).toEqual([]);
   });
 
   it("never moves the first column, and moves actions like a column", () => {

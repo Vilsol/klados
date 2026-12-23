@@ -72,14 +72,16 @@
 
   // Columns that do not fit beside the others stand below them in each row.
   let box = $state(0);
-  const room = $derived(roomFor(shownColumns, rows, box, LEAD * leads, hasActions));
+  // The user may have chosen another size of text; the widths are those of 16 px.
+  const scale = () => (Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16;
+  const room = $derived(roomFor(shownColumns, rows, box / scale(), LEAD * leads, hasActions));
   const folded = $derived(room.below.length > 0);
   const columns = $derived([...room.beside, ...room.below].flatMap((id) => shownColumns.filter(({column}) => column.id === id)));
   const isBelow = (id: string) => folded && room.below.includes(id);
   const cellsOf = (row: TableRow) => (folded ? columns.filter(({column, index}) => !isBelow(column.id) || row.cells[index]?.state !== "empty") : columns);
   /** A row that is no table row for CSS is none for some browsers' accessibility trees either. */
   const as = (role: "row" | "rowgroup") => (folded ? role : undefined);
-  const tracks = $derived(folded ? `grid-template-columns: ${`${LEAD}px `.repeat(leads)}${room.shares.map((n) => `minmax(0, ${n}fr)`).join(" ")}` : undefined);
+  const tracks = $derived(folded ? `grid-template-columns: ${`${LEAD / 16}rem `.repeat(leads)}${room.shares.map((n) => `minmax(0, ${n}fr)`).join(" ")}` : undefined);
   const nameWidth = $derived(`${Math.min(16, Math.max(0, ...columns.filter(({column}) => isBelow(column.id)).map(({column}) => column.label.length))) * 0.92}ch`);
 
   // The host evaluates only the open rows: tell it which when one lacks its

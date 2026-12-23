@@ -3163,9 +3163,10 @@ spec left a choice, or the renderer differs:
    **No room.** When the columns do not fit beside each other, as in the drawer, the
    widest go below the row, one line each with their name, never the first
    column, until the rest fits (`columns-below.ts`). A text that wraps
-   (`maxLines` other than 1) needs 240 px, so a message is never one word wide.
-   Nothing is behind an edge, a line without a value is left out, and the names in
-   the header's second line still sort.
+   (`maxLines` other than 1) needs its longest word and a third of its length, up to
+   240 px, so a message is never one word wide. Nothing is behind an edge, a line
+   without a value is left out, and the names in the header's second line still
+   sort.
 2. **Paged tables** are drawn as rows tables until T14 brings `SetPanelWindow`.
    Any table with more rows than it was sent says how many are missing, and
    that sorting and search see only the rows here.
