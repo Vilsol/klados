@@ -103,6 +103,10 @@ export type Metric = {
    */
   usage?: "cpu" | "memory";
   /**
+   * usage: a series for each container of the object, with its name as the label container, instead of the sum.
+   */
+  by?: "container";
+  /**
    * This interface was referenced by `undefined`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
    */
@@ -268,6 +272,7 @@ export type Block = {
   terminal?: TerminalSpec;
   related?: SelfOnly;
   metadata?: SelfOnly1;
+  overview?: SelfOnly2;
   yaml?: YamlSpec;
   form?: FormSpec;
   actions?: Actions5;
@@ -437,6 +442,7 @@ export type Block1 = {
   terminal?: TerminalSpec;
   related?: SelfOnly;
   metadata?: SelfOnly1;
+  overview?: SelfOnly2;
   yaml?: YamlSpec;
   form?: FormSpec;
   actions?: Actions5;
@@ -713,6 +719,9 @@ export type Action = {
    */
   saveSettings?: true;
   /**
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
    * This interface was referenced by `undefined`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
    *
@@ -1045,6 +1054,9 @@ export type Action1 = {
    *
    * This interface was referenced by `undefined`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
    */
   [k: string]: unknown;
 } & {
@@ -1334,6 +1346,9 @@ export type Action3 = {
    */
   saveSettings?: true;
   /**
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
    * This interface was referenced by `undefined`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
    *
@@ -1971,6 +1986,9 @@ export type Action4 = {
    *
    * This interface was referenced by `undefined`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
    */
   [k: string]: unknown;
 } & {
@@ -2003,46 +2021,8 @@ export type SparklineSource = {
 } & {
   [k: string]: unknown;
 };
-export type ValueObject1 = {
-  [k: string]: unknown;
-};
 /**
- * A trend under the value.
- */
-export type SparklineSource1 = {
-  /**
-   * A name expressions read (let, data, views, inputs, params, repeat variables): a CEL identifier.
-   */
-  metric?: string;
-  /**
-   * The object's metrics-server usage.
-   */
-  usage?: "cpu" | "memory";
-  /**
-   * A list of numbers.
-   */
-  series?: string;
-  /**
-   * This interface was referenced by `undefined`'s JSON-Schema definition
-   * via the `patternProperty` "^x-".
-   *
-   * This interface was referenced by `undefined`'s JSON-Schema definition
-   * via the `patternProperty` "^x-".
-   */
-  [k: string]: unknown;
-} & (
-  | {
-      [k: string]: unknown;
-    }
-  | {
-      [k: string]: unknown;
-    }
-  | {
-      [k: string]: unknown;
-    }
-);
-/**
- * Makes the tile a link.
+ * What a click on a chip without a ref does; takes what a value's onClick takes.
  */
 export type Action5 = {
   /**
@@ -2328,6 +2308,39 @@ export type Action5 = {
    *
    * This interface was referenced by `undefined`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   */
+  [k: string]: unknown;
+} & {
+  [k: string]: unknown;
+};
+export type ValueObject1 = {
+  [k: string]: unknown;
+};
+/**
+ * A trend under the value.
+ */
+export type SparklineSource1 = {
+  /**
+   * A name expressions read (let, data, views, inputs, params, repeat variables): a CEL identifier.
+   */
+  metric?: string;
+  /**
+   * The object's metrics-server usage.
+   */
+  usage?: "cpu" | "memory";
+  /**
+   * A list of numbers.
+   */
+  series?: string;
+  /**
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
    */
   [k: string]: unknown;
 } & (
@@ -2340,59 +2353,9 @@ export type Action5 = {
   | {
       [k: string]: unknown;
     }
-  | {
-      [k: string]: unknown;
-    }
-  | {
-      [k: string]: unknown;
-    }
-  | {
-      [k: string]: unknown;
-    }
-  | {
-      [k: string]: unknown;
-    }
-  | {
-      [k: string]: unknown;
-    }
-  | {
-      [k: string]: unknown;
-    }
-  | {
-      [k: string]: unknown;
-    }
-  | {
-      [k: string]: unknown;
-    }
-  | {
-      [k: string]: unknown;
-    }
-  | {
-      [k: string]: unknown;
-    }
 );
 /**
- * Buttons in the header.
- */
-export type Actions1 = Action[];
-/**
- * The content.
- */
-export type Blocks1 = Block[];
-/**
- * The blocks.
- */
-export type Blocks2 = Block[];
-/**
- * The content.
- */
-export type Blocks3 = Block[];
-/**
- * The cells.
- */
-export type Blocks4 = Block[];
-/**
- * An action (section 4.10): label, exactly one kind key (open, navigate, copy, external, download, refresh, dialog, openPanel, command, patch, apply, delete, saveSettings) and the shared fields. Host-performed patch, apply and delete mutate; command declares mutates.
+ * Makes the tile a link.
  */
 export type Action6 = {
   /**
@@ -2678,181 +2641,72 @@ export type Action6 = {
    *
    * This interface was referenced by `undefined`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
-   */
-  [k: string]: unknown;
-} & {
-  [k: string]: unknown;
-};
-/**
- * Buttons in the footer.
- */
-export type Actions2 = Action[];
-/**
- * The body.
- */
-export type Blocks5 = Block[];
-/**
- * repeat: blocks per item.
- */
-export type Blocks6 = Block[];
-/**
- * table.
- */
-export type TableSpec = {
-  /**
-   * The name of a declared view, or an inline view.
-   */
-  view?: Ident | View;
-  /**
-   * A list; row is bound in columns.
-   */
-  rows?: string;
-  /**
-   * Keep the rows on the host and serve windows (rows only).
-   */
-  paged?: boolean;
-  let?: Let2;
-  /**
-   * At most 16.
    *
-   * @minItems 1
-   * @maxItems 16
-   */
-  columns:
-    | [Column]
-    | [Column, Column]
-    | [Column, Column, Column]
-    | [Column, Column, Column, Column]
-    | [Column, Column, Column, Column, Column]
-    | [Column, Column, Column, Column, Column, Column]
-    | [Column, Column, Column, Column, Column, Column, Column]
-    | [Column, Column, Column, Column, Column, Column, Column, Column]
-    | [Column, Column, Column, Column, Column, Column, Column, Column, Column]
-    | [Column, Column, Column, Column, Column, Column, Column, Column, Column, Column]
-    | [Column, Column, Column, Column, Column, Column, Column, Column, Column, Column, Column]
-    | [Column, Column, Column, Column, Column, Column, Column, Column, Column, Column, Column, Column]
-    | [Column, Column, Column, Column, Column, Column, Column, Column, Column, Column, Column, Column, Column]
-    | [Column, Column, Column, Column, Column, Column, Column, Column, Column, Column, Column, Column, Column, Column]
-    | [
-        Column,
-        Column,
-        Column,
-        Column,
-        Column,
-        Column,
-        Column,
-        Column,
-        Column,
-        Column,
-        Column,
-        Column,
-        Column,
-        Column,
-        Column
-      ]
-    | [
-        Column,
-        Column,
-        Column,
-        Column,
-        Column,
-        Column,
-        Column,
-        Column,
-        Column,
-        Column,
-        Column,
-        Column,
-        Column,
-        Column,
-        Column,
-        Column
-      ];
-  /**
-   * Prose with ${expr} interpolation; $${ writes a literal ${.
-   */
-  title?: string;
-  /**
-   * Prose with ${expr} interpolation; $${ writes a literal ${.
-   */
-  footer?: string;
-  /**
-   * Shown with no rows.
-   */
-  empty?:
-    | Text
-    | {
-        emptyState: EmptyStateSpec1;
-        /**
-         * This interface was referenced by `undefined`'s JSON-Schema definition
-         * via the `patternProperty` "^x-".
-         */
-        [k: string]: unknown;
-      };
-  /**
-   * The initial sort. Default: the first column of a view; rows stand in the order of their list.
-   */
-  defaultSort?: {
-    /**
-     * A column id.
-     */
-    column: string;
-    /**
-     * Descending.
-     */
-    desc?: boolean;
-    /**
-     * This interface was referenced by `undefined`'s JSON-Schema definition
-     * via the `patternProperty` "^x-".
-     */
-    [k: string]: unknown;
-  };
-  /**
-   * A search box. Default: true for view and paged sources.
-   */
-  search?: boolean;
-  /**
-   * Row selection.
-   */
-  select?: "none" | "single" | "multi";
-  /**
-   * One CEL expression.
-   */
-  rowKey?: string;
-  onRowClick?: Action7;
-  /**
-   * Per-row actions, row bound; two inline, the rest in a menu.
-   *
-   * @maxItems 6
-   */
-  rowActions?:
-    | []
-    | [Action]
-    | [Action, Action]
-    | [Action, Action, Action]
-    | [Action, Action, Action, Action]
-    | [Action, Action, Action, Action, Action]
-    | [Action, Action, Action, Action, Action, Action];
-  bulkActions?: Actions3;
-  /**
-   * Blocks shown when a row opens, row bound (rows and paged sources).
-   */
-  expand?: {
-    blocks: Blocks7;
-    /**
-     * This interface was referenced by `undefined`'s JSON-Schema definition
-     * via the `patternProperty` "^x-".
-     */
-    [k: string]: unknown;
-  };
-  /**
    * This interface was referenced by `undefined`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
    */
   [k: string]: unknown;
-} & {
-  [k: string]: unknown;
-};
+} & (
+  | {
+      [k: string]: unknown;
+    }
+  | {
+      [k: string]: unknown;
+    }
+  | {
+      [k: string]: unknown;
+    }
+  | {
+      [k: string]: unknown;
+    }
+  | {
+      [k: string]: unknown;
+    }
+  | {
+      [k: string]: unknown;
+    }
+  | {
+      [k: string]: unknown;
+    }
+  | {
+      [k: string]: unknown;
+    }
+  | {
+      [k: string]: unknown;
+    }
+  | {
+      [k: string]: unknown;
+    }
+  | {
+      [k: string]: unknown;
+    }
+  | {
+      [k: string]: unknown;
+    }
+  | {
+      [k: string]: unknown;
+    }
+);
+/**
+ * Buttons in the header.
+ */
+export type Actions1 = Action[];
+/**
+ * The content.
+ */
+export type Blocks1 = Block[];
+/**
+ * The blocks.
+ */
+export type Blocks2 = Block[];
+/**
+ * The content.
+ */
+export type Blocks3 = Block[];
+/**
+ * The cells.
+ */
+export type Blocks4 = Block[];
 /**
  * An action (section 4.10): label, exactly one kind key (open, navigate, copy, external, download, refresh, dialog, openPanel, command, patch, apply, delete, saveSettings) and the shared fields. Host-performed patch, apply and delete mutate; command declares mutates.
  */
@@ -3140,38 +2994,109 @@ export type Action7 = {
    *
    * This interface was referenced by `undefined`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
    */
   [k: string]: unknown;
 } & {
   [k: string]: unknown;
 };
 /**
- * Run once per selected row (at most 100 a run); needs select: multi.
+ * Buttons in the footer.
  */
-export type Actions3 = Action[];
+export type Actions2 = Action[];
 /**
- * The blocks.
+ * The body.
  */
-export type Blocks7 = Block[];
+export type Blocks5 = Block[];
 /**
- * list.
+ * repeat: blocks per item.
  */
-export type ListSpec = {
+export type Blocks6 = Block[];
+/**
+ * table.
+ */
+export type TableSpec = {
   /**
-   * The items.
+   * The name of a declared view, or an inline view.
    */
-  items?: string;
+  view?: Ident | View;
   /**
-   * A name expressions read (let, data, views, inputs, params, repeat variables): a CEL identifier.
+   * A list; row is bound in columns.
    */
-  view?: string;
-  item: ListItem;
+  rows?: string;
   /**
-   * Items shown.
+   * Keep the rows on the host and serve windows (rows only).
    */
-  max?: number;
+  paged?: boolean;
+  let?: Let2;
   /**
-   * Shown with no items.
+   * At most 16.
+   *
+   * @minItems 1
+   * @maxItems 16
+   */
+  columns:
+    | [Column]
+    | [Column, Column]
+    | [Column, Column, Column]
+    | [Column, Column, Column, Column]
+    | [Column, Column, Column, Column, Column]
+    | [Column, Column, Column, Column, Column, Column]
+    | [Column, Column, Column, Column, Column, Column, Column]
+    | [Column, Column, Column, Column, Column, Column, Column, Column]
+    | [Column, Column, Column, Column, Column, Column, Column, Column, Column]
+    | [Column, Column, Column, Column, Column, Column, Column, Column, Column, Column]
+    | [Column, Column, Column, Column, Column, Column, Column, Column, Column, Column, Column]
+    | [Column, Column, Column, Column, Column, Column, Column, Column, Column, Column, Column, Column]
+    | [Column, Column, Column, Column, Column, Column, Column, Column, Column, Column, Column, Column, Column]
+    | [Column, Column, Column, Column, Column, Column, Column, Column, Column, Column, Column, Column, Column, Column]
+    | [
+        Column,
+        Column,
+        Column,
+        Column,
+        Column,
+        Column,
+        Column,
+        Column,
+        Column,
+        Column,
+        Column,
+        Column,
+        Column,
+        Column,
+        Column
+      ]
+    | [
+        Column,
+        Column,
+        Column,
+        Column,
+        Column,
+        Column,
+        Column,
+        Column,
+        Column,
+        Column,
+        Column,
+        Column,
+        Column,
+        Column,
+        Column,
+        Column
+      ];
+  /**
+   * Prose with ${expr} interpolation; $${ writes a literal ${.
+   */
+  title?: string;
+  /**
+   * Prose with ${expr} interpolation; $${ writes a literal ${.
+   */
+  footer?: string;
+  /**
+   * Shown with no rows.
    */
   empty?:
     | Text
@@ -3184,6 +3109,66 @@ export type ListSpec = {
         [k: string]: unknown;
       };
   /**
+   * The initial sort. Default: the first column of a view; rows stand in the order of their list.
+   */
+  defaultSort?: {
+    /**
+     * A column id.
+     */
+    column: string;
+    /**
+     * Descending.
+     */
+    desc?: boolean;
+    /**
+     * This interface was referenced by `undefined`'s JSON-Schema definition
+     * via the `patternProperty` "^x-".
+     */
+    [k: string]: unknown;
+  };
+  /**
+   * A search box. Default: true for view and paged sources.
+   */
+  search?: boolean;
+  /**
+   * Row selection.
+   */
+  select?: "none" | "single" | "multi";
+  /**
+   * One CEL expression.
+   */
+  rowKey?: string;
+  /**
+   * rows without paged: how many are shown first; "Show N more" has the rest.
+   */
+  max?: number;
+  onRowClick?: Action8;
+  /**
+   * Per-row actions, row bound; two inline, the rest in a menu.
+   *
+   * @maxItems 6
+   */
+  rowActions?:
+    | []
+    | [Action]
+    | [Action, Action]
+    | [Action, Action, Action]
+    | [Action, Action, Action, Action]
+    | [Action, Action, Action, Action, Action]
+    | [Action, Action, Action, Action, Action, Action];
+  bulkActions?: Actions3;
+  /**
+   * Blocks shown when a row opens, row bound (rows and paged sources).
+   */
+  expand?: {
+    blocks: Blocks7;
+    /**
+     * This interface was referenced by `undefined`'s JSON-Schema definition
+     * via the `patternProperty` "^x-".
+     */
+    [k: string]: unknown;
+  };
+  /**
    * This interface was referenced by `undefined`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
    */
@@ -3191,10 +3176,6 @@ export type ListSpec = {
 } & {
   [k: string]: unknown;
 };
-/**
- * A value (section 4.3): a map with one value-type key, or a bare string, which is {text: <the string as CEL>}.
- */
-export type Value = string | ValueObject;
 /**
  * An action (section 4.10): label, exactly one kind key (open, navigate, copy, external, download, refresh, dialog, openPanel, command, patch, apply, delete, saveSettings) and the shared fields. Host-performed patch, apply and delete mutate; command declares mutates.
  */
@@ -3444,6 +3425,354 @@ export type Action8 = {
    */
   saveSettings?: true;
   /**
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   */
+  [k: string]: unknown;
+} & {
+  [k: string]: unknown;
+};
+/**
+ * Run once per selected row (at most 100 a run); needs select: multi.
+ */
+export type Actions3 = Action[];
+/**
+ * The blocks.
+ */
+export type Blocks7 = Block[];
+/**
+ * list.
+ */
+export type ListSpec = {
+  /**
+   * The items.
+   */
+  items?: string;
+  /**
+   * A name expressions read (let, data, views, inputs, params, repeat variables): a CEL identifier.
+   */
+  view?: string;
+  item: ListItem;
+  /**
+   * Items shown.
+   */
+  max?: number;
+  /**
+   * Shown with no items.
+   */
+  empty?:
+    | Text
+    | {
+        emptyState: EmptyStateSpec1;
+        /**
+         * This interface was referenced by `undefined`'s JSON-Schema definition
+         * via the `patternProperty` "^x-".
+         */
+        [k: string]: unknown;
+      };
+  /**
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   */
+  [k: string]: unknown;
+} & {
+  [k: string]: unknown;
+};
+/**
+ * A value (section 4.3): a map with one value-type key, or a bare string, which is {text: <the string as CEL>}.
+ */
+export type Value = string | ValueObject;
+/**
+ * An action (section 4.10): label, exactly one kind key (open, navigate, copy, external, download, refresh, dialog, openPanel, command, patch, apply, delete, saveSettings) and the shared fields. Host-performed patch, apply and delete mutate; command declares mutates.
+ */
+export type Action9 = {
+  /**
+   * Default: the label, slugged.
+   */
+  id?: string;
+  /**
+   * Prose with ${expr} interpolation; $${ writes a literal ${.
+   */
+  label: string;
+  /**
+   * Its icon.
+   */
+  icon?:
+    | "activity"
+    | "archive"
+    | "arrow-down"
+    | "arrow-left"
+    | "arrow-right"
+    | "arrow-up"
+    | "ban"
+    | "bell"
+    | "book"
+    | "book-open"
+    | "box"
+    | "boxes"
+    | "braces"
+    | "bug"
+    | "calendar"
+    | "calendar-clock"
+    | "chart-bar"
+    | "chart-line"
+    | "chart-pie"
+    | "check"
+    | "chevron-down"
+    | "chevron-right"
+    | "circle"
+    | "circle-alert"
+    | "circle-check"
+    | "circle-dashed"
+    | "circle-dot"
+    | "circle-pause"
+    | "circle-play"
+    | "circle-question-mark"
+    | "circle-stop"
+    | "circle-x"
+    | "clipboard"
+    | "clipboard-check"
+    | "clock"
+    | "cloud"
+    | "code"
+    | "cog"
+    | "container"
+    | "copy"
+    | "cpu"
+    | "database"
+    | "download"
+    | "external-link"
+    | "eye"
+    | "eye-off"
+    | "file"
+    | "file-code"
+    | "file-text"
+    | "flag"
+    | "folder"
+    | "funnel"
+    | "gauge"
+    | "git-branch"
+    | "git-compare"
+    | "git-fork"
+    | "git-merge"
+    | "git-pull-request"
+    | "globe"
+    | "hard-drive"
+    | "hash"
+    | "heart-pulse"
+    | "history"
+    | "hourglass"
+    | "info"
+    | "key"
+    | "key-round"
+    | "layers"
+    | "layout-dashboard"
+    | "layout-grid"
+    | "library"
+    | "link"
+    | "list"
+    | "list-checks"
+    | "list-tree"
+    | "loader"
+    | "lock"
+    | "lock-open"
+    | "memory-stick"
+    | "message-square"
+    | "minus"
+    | "monitor"
+    | "network"
+    | "package"
+    | "pause"
+    | "pencil"
+    | "play"
+    | "plug"
+    | "plus"
+    | "power"
+    | "refresh-cw"
+    | "rotate-ccw"
+    | "route"
+    | "save"
+    | "scale"
+    | "scroll"
+    | "search"
+    | "server"
+    | "settings"
+    | "shield"
+    | "shield-alert"
+    | "shield-check"
+    | "shield-off"
+    | "square-terminal"
+    | "tag"
+    | "tags"
+    | "terminal"
+    | "timer"
+    | "trash-2"
+    | "trending-down"
+    | "trending-up"
+    | "triangle-alert"
+    | "undo-2"
+    | "unlink"
+    | "upload"
+    | "user"
+    | "users"
+    | "waypoints"
+    | "webhook"
+    | "workflow"
+    | "wrench"
+    | "x"
+    | "zap";
+  /**
+   * Default: danger for delete, else default.
+   */
+  intent?: string;
+  /**
+   * Hides the action; checked again when it runs.
+   */
+  when?: string;
+  /**
+   * Disables it; both or neither with disabledReason.
+   */
+  disabledWhen?: string;
+  /**
+   * Prose with ${expr} interpolation; $${ writes a literal ${.
+   */
+  disabledReason?: string;
+  /**
+   * Ask first. delete always confirms.
+   */
+  confirm?:
+    | Text
+    | {
+        /**
+         * Prose with ${expr} interpolation; $${ writes a literal ${.
+         */
+        title: string;
+        /**
+         * Prose with ${expr} interpolation; $${ writes a literal ${.
+         */
+        body?: string;
+        /**
+         * Prose with ${expr} interpolation; $${ writes a literal ${.
+         */
+        confirmLabel?: string;
+        /**
+         * Text the user must type to confirm.
+         */
+        typeToConfirm?: string;
+        /**
+         * Show what will change: a patch's changed paths, an apply's YAML.
+         */
+        preview?: boolean;
+        /**
+         * This interface was referenced by `undefined`'s JSON-Schema definition
+         * via the `patternProperty` "^x-".
+         */
+        [k: string]: unknown;
+      };
+  /**
+   * Default: the panel's object; row in row actions.
+   */
+  target?: string;
+  /**
+   * Required on command; true for patch, apply and delete.
+   */
+  mutates?: boolean;
+  onSuccess?: OnSuccess;
+  /**
+   * open: the object.
+   */
+  open?: string;
+  /**
+   * open: where.
+   */
+  in?: "drawer" | "page";
+  navigate?: NavigateSpec;
+  /**
+   * copy: the text.
+   */
+  copy?: string;
+  /**
+   * external: the http(s) URL.
+   */
+  external?: string;
+  download?: DownloadSpec;
+  /**
+   * refresh: data sources to run again.
+   */
+  refresh?: true | [Ident, ...Ident[]];
+  /**
+   * dialog: a dialog of this template.
+   */
+  dialog?: string;
+  params?: CelArgs2;
+  /**
+   * openPanel: the host panel.
+   */
+  openPanel?: "logs" | "terminal" | "portForward" | "yaml" | "edit";
+  /**
+   * openPanel: the container.
+   */
+  container?: string;
+  /**
+   * openPanel: the port to forward.
+   */
+  port?: string;
+  /**
+   * command: the Wasm command.
+   */
+  command?: string;
+  args?: CelArgs3;
+  undo?: CommandUndo;
+  patch?: PatchSpec;
+  apply?: ApplySpec;
+  delete?: DeleteSpec;
+  /**
+   * saveSettings: save the form as the plugin's settings.
+   */
+  saveSettings?: true;
+  /**
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
    * This interface was referenced by `undefined`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
    *
@@ -3845,313 +4174,6 @@ export type CelList = string;
 /**
  * An action (section 4.10): label, exactly one kind key (open, navigate, copy, external, download, refresh, dialog, openPanel, command, patch, apply, delete, saveSettings) and the shared fields. Host-performed patch, apply and delete mutate; command declares mutates.
  */
-export type Action9 = {
-  /**
-   * Default: the label, slugged.
-   */
-  id?: string;
-  /**
-   * Prose with ${expr} interpolation; $${ writes a literal ${.
-   */
-  label: string;
-  /**
-   * Its icon.
-   */
-  icon?:
-    | "activity"
-    | "archive"
-    | "arrow-down"
-    | "arrow-left"
-    | "arrow-right"
-    | "arrow-up"
-    | "ban"
-    | "bell"
-    | "book"
-    | "book-open"
-    | "box"
-    | "boxes"
-    | "braces"
-    | "bug"
-    | "calendar"
-    | "calendar-clock"
-    | "chart-bar"
-    | "chart-line"
-    | "chart-pie"
-    | "check"
-    | "chevron-down"
-    | "chevron-right"
-    | "circle"
-    | "circle-alert"
-    | "circle-check"
-    | "circle-dashed"
-    | "circle-dot"
-    | "circle-pause"
-    | "circle-play"
-    | "circle-question-mark"
-    | "circle-stop"
-    | "circle-x"
-    | "clipboard"
-    | "clipboard-check"
-    | "clock"
-    | "cloud"
-    | "code"
-    | "cog"
-    | "container"
-    | "copy"
-    | "cpu"
-    | "database"
-    | "download"
-    | "external-link"
-    | "eye"
-    | "eye-off"
-    | "file"
-    | "file-code"
-    | "file-text"
-    | "flag"
-    | "folder"
-    | "funnel"
-    | "gauge"
-    | "git-branch"
-    | "git-compare"
-    | "git-fork"
-    | "git-merge"
-    | "git-pull-request"
-    | "globe"
-    | "hard-drive"
-    | "hash"
-    | "heart-pulse"
-    | "history"
-    | "hourglass"
-    | "info"
-    | "key"
-    | "key-round"
-    | "layers"
-    | "layout-dashboard"
-    | "layout-grid"
-    | "library"
-    | "link"
-    | "list"
-    | "list-checks"
-    | "list-tree"
-    | "loader"
-    | "lock"
-    | "lock-open"
-    | "memory-stick"
-    | "message-square"
-    | "minus"
-    | "monitor"
-    | "network"
-    | "package"
-    | "pause"
-    | "pencil"
-    | "play"
-    | "plug"
-    | "plus"
-    | "power"
-    | "refresh-cw"
-    | "rotate-ccw"
-    | "route"
-    | "save"
-    | "scale"
-    | "scroll"
-    | "search"
-    | "server"
-    | "settings"
-    | "shield"
-    | "shield-alert"
-    | "shield-check"
-    | "shield-off"
-    | "square-terminal"
-    | "tag"
-    | "tags"
-    | "terminal"
-    | "timer"
-    | "trash-2"
-    | "trending-down"
-    | "trending-up"
-    | "triangle-alert"
-    | "undo-2"
-    | "unlink"
-    | "upload"
-    | "user"
-    | "users"
-    | "waypoints"
-    | "webhook"
-    | "workflow"
-    | "wrench"
-    | "x"
-    | "zap";
-  /**
-   * Default: danger for delete, else default.
-   */
-  intent?: string;
-  /**
-   * Hides the action; checked again when it runs.
-   */
-  when?: string;
-  /**
-   * Disables it; both or neither with disabledReason.
-   */
-  disabledWhen?: string;
-  /**
-   * Prose with ${expr} interpolation; $${ writes a literal ${.
-   */
-  disabledReason?: string;
-  /**
-   * Ask first. delete always confirms.
-   */
-  confirm?:
-    | Text
-    | {
-        /**
-         * Prose with ${expr} interpolation; $${ writes a literal ${.
-         */
-        title: string;
-        /**
-         * Prose with ${expr} interpolation; $${ writes a literal ${.
-         */
-        body?: string;
-        /**
-         * Prose with ${expr} interpolation; $${ writes a literal ${.
-         */
-        confirmLabel?: string;
-        /**
-         * Text the user must type to confirm.
-         */
-        typeToConfirm?: string;
-        /**
-         * Show what will change: a patch's changed paths, an apply's YAML.
-         */
-        preview?: boolean;
-        /**
-         * This interface was referenced by `undefined`'s JSON-Schema definition
-         * via the `patternProperty` "^x-".
-         */
-        [k: string]: unknown;
-      };
-  /**
-   * Default: the panel's object; row in row actions.
-   */
-  target?: string;
-  /**
-   * Required on command; true for patch, apply and delete.
-   */
-  mutates?: boolean;
-  onSuccess?: OnSuccess;
-  /**
-   * open: the object.
-   */
-  open?: string;
-  /**
-   * open: where.
-   */
-  in?: "drawer" | "page";
-  navigate?: NavigateSpec;
-  /**
-   * copy: the text.
-   */
-  copy?: string;
-  /**
-   * external: the http(s) URL.
-   */
-  external?: string;
-  download?: DownloadSpec;
-  /**
-   * refresh: data sources to run again.
-   */
-  refresh?: true | [Ident, ...Ident[]];
-  /**
-   * dialog: a dialog of this template.
-   */
-  dialog?: string;
-  params?: CelArgs2;
-  /**
-   * openPanel: the host panel.
-   */
-  openPanel?: "logs" | "terminal" | "portForward" | "yaml" | "edit";
-  /**
-   * openPanel: the container.
-   */
-  container?: string;
-  /**
-   * openPanel: the port to forward.
-   */
-  port?: string;
-  /**
-   * command: the Wasm command.
-   */
-  command?: string;
-  args?: CelArgs3;
-  undo?: CommandUndo;
-  patch?: PatchSpec;
-  apply?: ApplySpec;
-  delete?: DeleteSpec;
-  /**
-   * saveSettings: save the form as the plugin's settings.
-   */
-  saveSettings?: true;
-  /**
-   * This interface was referenced by `undefined`'s JSON-Schema definition
-   * via the `patternProperty` "^x-".
-   *
-   * This interface was referenced by `undefined`'s JSON-Schema definition
-   * via the `patternProperty` "^x-".
-   *
-   * This interface was referenced by `undefined`'s JSON-Schema definition
-   * via the `patternProperty` "^x-".
-   *
-   * This interface was referenced by `undefined`'s JSON-Schema definition
-   * via the `patternProperty` "^x-".
-   *
-   * This interface was referenced by `undefined`'s JSON-Schema definition
-   * via the `patternProperty` "^x-".
-   *
-   * This interface was referenced by `undefined`'s JSON-Schema definition
-   * via the `patternProperty` "^x-".
-   *
-   * This interface was referenced by `undefined`'s JSON-Schema definition
-   * via the `patternProperty` "^x-".
-   *
-   * This interface was referenced by `undefined`'s JSON-Schema definition
-   * via the `patternProperty` "^x-".
-   *
-   * This interface was referenced by `undefined`'s JSON-Schema definition
-   * via the `patternProperty` "^x-".
-   *
-   * This interface was referenced by `undefined`'s JSON-Schema definition
-   * via the `patternProperty` "^x-".
-   *
-   * This interface was referenced by `undefined`'s JSON-Schema definition
-   * via the `patternProperty` "^x-".
-   *
-   * This interface was referenced by `undefined`'s JSON-Schema definition
-   * via the `patternProperty` "^x-".
-   *
-   * This interface was referenced by `undefined`'s JSON-Schema definition
-   * via the `patternProperty` "^x-".
-   */
-  [k: string]: unknown;
-} & {
-  [k: string]: unknown;
-};
-/**
- * actions: a row of buttons.
- */
-export type Actions5 = Action[];
-export type Block2 = {
-  [k: string]: unknown;
-};
-/**
- * Content above the form.
- */
-export type Blocks = Block[];
-/**
- * Content above the inputs.
- */
-export type Blocks8 = Block[];
-/**
- * An action (section 4.10): label, exactly one kind key (open, navigate, copy, external, download, refresh, dialog, openPanel, command, patch, apply, delete, saveSettings) and the shared fields. Host-performed patch, apply and delete mutate; command declares mutates.
- */
 export type Action10 = {
   /**
    * Default: the label, slugged.
@@ -4436,15 +4458,29 @@ export type Action10 = {
    *
    * This interface was referenced by `undefined`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
    */
   [k: string]: unknown;
 } & {
   [k: string]: unknown;
 };
 /**
- * The content of page, overviewCard, detailTab, listBanner, settings and createForm.
+ * actions: a row of buttons.
  */
-export type Blocks9 = Block[];
+export type Actions5 = Action[];
+export type Block2 = {
+  [k: string]: unknown;
+};
+/**
+ * Content above the form.
+ */
+export type Blocks = Block[];
+/**
+ * Content above the inputs.
+ */
+export type Blocks8 = Block[];
 /**
  * An action (section 4.10): label, exactly one kind key (open, navigate, copy, external, download, refresh, dialog, openPanel, command, patch, apply, delete, saveSettings) and the shared fields. Host-performed patch, apply and delete mutate; command declares mutates.
  */
@@ -4732,19 +4768,18 @@ export type Action11 = {
    *
    * This interface was referenced by `undefined`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
    */
   [k: string]: unknown;
 } & {
   [k: string]: unknown;
 };
 /**
- * A kind as group.version.resource; the core group is written core.
+ * The content of page, overviewCard, detailTab, listBanner, settings and createForm.
  */
-export type Gvr = string;
-/**
- * A template or page id: lowercase letters, digits and hyphens.
- */
-export type TemplateId = string;
+export type Blocks9 = Block[];
 /**
  * An action (section 4.10): label, exactly one kind key (open, navigate, copy, external, download, refresh, dialog, openPanel, command, patch, apply, delete, saveSettings) and the shared fields. Host-performed patch, apply and delete mutate; command declares mutates.
  */
@@ -5032,11 +5067,22 @@ export type Action12 = {
    *
    * This interface was referenced by `undefined`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
    */
   [k: string]: unknown;
 } & {
   [k: string]: unknown;
 };
+/**
+ * A kind as group.version.resource; the core group is written core.
+ */
+export type Gvr = string;
+/**
+ * A template or page id: lowercase letters, digits and hyphens.
+ */
+export type TemplateId = string;
 /**
  * An action (section 4.10): label, exactly one kind key (open, navigate, copy, external, download, refresh, dialog, openPanel, command, patch, apply, delete, saveSettings) and the shared fields. Host-performed patch, apply and delete mutate; command declares mutates.
  */
@@ -5324,6 +5370,304 @@ export type Action13 = {
    *
    * This interface was referenced by `undefined`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   */
+  [k: string]: unknown;
+} & {
+  [k: string]: unknown;
+};
+/**
+ * An action (section 4.10): label, exactly one kind key (open, navigate, copy, external, download, refresh, dialog, openPanel, command, patch, apply, delete, saveSettings) and the shared fields. Host-performed patch, apply and delete mutate; command declares mutates.
+ */
+export type Action14 = {
+  /**
+   * Default: the label, slugged.
+   */
+  id?: string;
+  /**
+   * Prose with ${expr} interpolation; $${ writes a literal ${.
+   */
+  label: string;
+  /**
+   * Its icon.
+   */
+  icon?:
+    | "activity"
+    | "archive"
+    | "arrow-down"
+    | "arrow-left"
+    | "arrow-right"
+    | "arrow-up"
+    | "ban"
+    | "bell"
+    | "book"
+    | "book-open"
+    | "box"
+    | "boxes"
+    | "braces"
+    | "bug"
+    | "calendar"
+    | "calendar-clock"
+    | "chart-bar"
+    | "chart-line"
+    | "chart-pie"
+    | "check"
+    | "chevron-down"
+    | "chevron-right"
+    | "circle"
+    | "circle-alert"
+    | "circle-check"
+    | "circle-dashed"
+    | "circle-dot"
+    | "circle-pause"
+    | "circle-play"
+    | "circle-question-mark"
+    | "circle-stop"
+    | "circle-x"
+    | "clipboard"
+    | "clipboard-check"
+    | "clock"
+    | "cloud"
+    | "code"
+    | "cog"
+    | "container"
+    | "copy"
+    | "cpu"
+    | "database"
+    | "download"
+    | "external-link"
+    | "eye"
+    | "eye-off"
+    | "file"
+    | "file-code"
+    | "file-text"
+    | "flag"
+    | "folder"
+    | "funnel"
+    | "gauge"
+    | "git-branch"
+    | "git-compare"
+    | "git-fork"
+    | "git-merge"
+    | "git-pull-request"
+    | "globe"
+    | "hard-drive"
+    | "hash"
+    | "heart-pulse"
+    | "history"
+    | "hourglass"
+    | "info"
+    | "key"
+    | "key-round"
+    | "layers"
+    | "layout-dashboard"
+    | "layout-grid"
+    | "library"
+    | "link"
+    | "list"
+    | "list-checks"
+    | "list-tree"
+    | "loader"
+    | "lock"
+    | "lock-open"
+    | "memory-stick"
+    | "message-square"
+    | "minus"
+    | "monitor"
+    | "network"
+    | "package"
+    | "pause"
+    | "pencil"
+    | "play"
+    | "plug"
+    | "plus"
+    | "power"
+    | "refresh-cw"
+    | "rotate-ccw"
+    | "route"
+    | "save"
+    | "scale"
+    | "scroll"
+    | "search"
+    | "server"
+    | "settings"
+    | "shield"
+    | "shield-alert"
+    | "shield-check"
+    | "shield-off"
+    | "square-terminal"
+    | "tag"
+    | "tags"
+    | "terminal"
+    | "timer"
+    | "trash-2"
+    | "trending-down"
+    | "trending-up"
+    | "triangle-alert"
+    | "undo-2"
+    | "unlink"
+    | "upload"
+    | "user"
+    | "users"
+    | "waypoints"
+    | "webhook"
+    | "workflow"
+    | "wrench"
+    | "x"
+    | "zap";
+  /**
+   * Default: danger for delete, else default.
+   */
+  intent?: string;
+  /**
+   * Hides the action; checked again when it runs.
+   */
+  when?: string;
+  /**
+   * Disables it; both or neither with disabledReason.
+   */
+  disabledWhen?: string;
+  /**
+   * Prose with ${expr} interpolation; $${ writes a literal ${.
+   */
+  disabledReason?: string;
+  /**
+   * Ask first. delete always confirms.
+   */
+  confirm?:
+    | Text
+    | {
+        /**
+         * Prose with ${expr} interpolation; $${ writes a literal ${.
+         */
+        title: string;
+        /**
+         * Prose with ${expr} interpolation; $${ writes a literal ${.
+         */
+        body?: string;
+        /**
+         * Prose with ${expr} interpolation; $${ writes a literal ${.
+         */
+        confirmLabel?: string;
+        /**
+         * Text the user must type to confirm.
+         */
+        typeToConfirm?: string;
+        /**
+         * Show what will change: a patch's changed paths, an apply's YAML.
+         */
+        preview?: boolean;
+        /**
+         * This interface was referenced by `undefined`'s JSON-Schema definition
+         * via the `patternProperty` "^x-".
+         */
+        [k: string]: unknown;
+      };
+  /**
+   * Default: the panel's object; row in row actions.
+   */
+  target?: string;
+  /**
+   * Required on command; true for patch, apply and delete.
+   */
+  mutates?: boolean;
+  onSuccess?: OnSuccess;
+  /**
+   * open: the object.
+   */
+  open?: string;
+  /**
+   * open: where.
+   */
+  in?: "drawer" | "page";
+  navigate?: NavigateSpec;
+  /**
+   * copy: the text.
+   */
+  copy?: string;
+  /**
+   * external: the http(s) URL.
+   */
+  external?: string;
+  download?: DownloadSpec;
+  /**
+   * refresh: data sources to run again.
+   */
+  refresh?: true | [Ident, ...Ident[]];
+  /**
+   * dialog: a dialog of this template.
+   */
+  dialog?: string;
+  params?: CelArgs2;
+  /**
+   * openPanel: the host panel.
+   */
+  openPanel?: "logs" | "terminal" | "portForward" | "yaml" | "edit";
+  /**
+   * openPanel: the container.
+   */
+  container?: string;
+  /**
+   * openPanel: the port to forward.
+   */
+  port?: string;
+  /**
+   * command: the Wasm command.
+   */
+  command?: string;
+  args?: CelArgs3;
+  undo?: CommandUndo;
+  patch?: PatchSpec;
+  apply?: ApplySpec;
+  delete?: DeleteSpec;
+  /**
+   * saveSettings: save the form as the plugin's settings.
+   */
+  saveSettings?: true;
+  /**
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
    */
   [k: string]: unknown;
 } & {
@@ -5528,7 +5872,7 @@ export interface UITemplate {
    * A value (section 4.3): a map with one value-type key, or a bare string, which is {text: <the string as CEL>}.
    */
   value?: string | ValueObject;
-  action?: Action11;
+  action?: Action12;
   /**
    * contextMenu: a submenu of actions instead of one action.
    *
@@ -5562,7 +5906,7 @@ export interface UITemplate {
     | [DialogStep, DialogStep, DialogStep, DialogStep, DialogStep, DialogStep]
     | [DialogStep, DialogStep, DialogStep, DialogStep, DialogStep, DialogStep, DialogStep]
     | [DialogStep, DialogStep, DialogStep, DialogStep, DialogStep, DialogStep, DialogStep, DialogStep];
-  submit?: Action12;
+  submit?: Action13;
   /**
    * Prose with ${expr} interpolation; $${ writes a literal ${.
    */
@@ -5595,7 +5939,7 @@ export interface UITemplate {
    * command: ask the user to pick an object of gvr first; the action targets it.
    */
   target?: "picker";
-  onClick?: Action13;
+  onClick?: Action14;
   /**
    * Author notes and tool data; ignored.
    *
@@ -5755,7 +6099,7 @@ export interface Dialog {
     | [DialogStep, DialogStep, DialogStep, DialogStep, DialogStep, DialogStep]
     | [DialogStep, DialogStep, DialogStep, DialogStep, DialogStep, DialogStep, DialogStep]
     | [DialogStep, DialogStep, DialogStep, DialogStep, DialogStep, DialogStep, DialogStep, DialogStep];
-  submit?: Action10;
+  submit?: Action11;
   /**
    * Prose with ${expr} interpolation; $${ writes a literal ${.
    */
@@ -6430,6 +6774,7 @@ export interface ChipItem {
    * An object the chip links to.
    */
   ref?: string;
+  onClick?: Action5;
   /**
    * This interface was referenced by `ChipItem`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
@@ -6482,7 +6827,7 @@ export interface StatItem {
    */
   tone?: string;
   sparkline?: SparklineSource1;
-  onClick?: Action5;
+  onClick?: Action6;
   /**
    * This interface was referenced by `StatItem`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
@@ -6749,7 +7094,7 @@ export interface CardSpec {
    * Drawn in the header.
    */
   badge?: string | ValueObject;
-  onClick?: Action6;
+  onClick?: Action7;
   /**
    * The user can collapse it to its header.
    */
@@ -7106,7 +7451,7 @@ export interface ListItem {
    * An object the item opens.
    */
   ref?: string;
-  onClick?: Action8;
+  onClick?: Action9;
   actions?: Actions4;
   /**
    * This interface was referenced by `ListItem`'s JSON-Schema definition
@@ -7630,6 +7975,9 @@ export interface SelfOnly {
    *
    * This interface was referenced by `SelfOnly1`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `SelfOnly2`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
    */
   [k: string]: unknown;
 }
@@ -7646,6 +7994,29 @@ export interface SelfOnly1 {
    * via the `patternProperty` "^x-".
    *
    * This interface was referenced by `SelfOnly1`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `SelfOnly2`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   */
+  [k: string]: unknown;
+}
+/**
+ * overview: the host's overview of the object.
+ */
+export interface SelfOnly2 {
+  /**
+   * Only self is allowed.
+   */
+  for?: "self";
+  /**
+   * This interface was referenced by `SelfOnly`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `SelfOnly1`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   *
+   * This interface was referenced by `SelfOnly2`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
    */
   [k: string]: unknown;
@@ -7683,7 +8054,7 @@ export interface FormSpec {
    * @maxItems 40
    */
   inputs: [Input, ...Input[]];
-  submit?: Action9;
+  submit?: Action10;
   /**
    * Prose with ${expr} interpolation; $${ writes a literal ${.
    */

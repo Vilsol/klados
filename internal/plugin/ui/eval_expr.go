@@ -466,6 +466,9 @@ func (ev *ev) inputsOf(e *Expr, s *bind) (res, bool) {
 			}
 			continue
 		}
+		if slices.Contains(e.Sources, name) {
+			continue // it asks sources.<name> itself whether there is something
+		}
 		if r, bad := ev.dataBlocked(e, name); bad {
 			return r, true
 		}

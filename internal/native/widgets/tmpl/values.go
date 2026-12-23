@@ -586,6 +586,8 @@ func (at Place) chips(id string, d *model.ValueChips, says string) gui.View {
 				ID: part, Role: gui.AccessRoleLink, Says: panelview.Clean(chip.Text), More: tip, Color: t.Fill, Border: t.Line, Radius: 4, Padding: gui.NewPadding(1, 6, 1, 6),
 				Do: func(w *gui.Window) { open(w, ref) },
 			}.View(at, at.In(at.Width-14).Silent(chip.Text, Ink{Size: small, Color: t.Text}, false))}
+		} else if chip.OnClick != nil && at.Panel.actions.Can(chip.OnClick) {
+			cfg.Content = []gui.View{at.action(part, chip.OnClick, panelview.Clean(chip.Text), tip, at.badge(chip.Text, tone, false, "", Ink{Size: small}))}
 		} else {
 			cfg.Content = []gui.View{at.badge(chip.Text, tone, false, tip, Ink{Size: small})}
 			if tip != "" {

@@ -31,6 +31,7 @@ import (
 	"github.com/Vilsol/klados/internal/plugin/types"
 	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/resource"
 )
 
 const (
@@ -62,6 +63,16 @@ type Config struct {
 	Functions *plugin.DataFunctions
 	// Metrics answers queries; nil for none. It may wait.
 	Metrics Metrics
+	// Descriptors has the overview fields; nil for none.
+	Descriptors Descriptors
+}
+
+// Descriptors is what klados and the plugins say of each kind.
+type Descriptors interface {
+	// Descriptor may be nil.
+	Descriptor(gvr string) *resource.Descriptor
+	// OnColumnsChanged calls fn with a kind whose descriptor changed.
+	OnColumnsChanged(fn func(gvr string)) (cancel func())
 }
 
 // Plugins is the plugin service as the manager needs it.

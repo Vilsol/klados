@@ -88,8 +88,13 @@ func (r *Registry) MergeDescriptorOver(gvr string, builtin *resource.Descriptor,
 				continue
 			}
 			d = r.shown(d)
+			fields := slices.Clone(d.OverviewFields)
+			for i := range fields {
+				fields[i].Plugin = p.Manifest.Name
+			}
 			if out == nil {
 				c := *d
+				c.OverviewFields = fields
 				if out = &c; len(d.Columns) == 0 {
 					out.Columns = slices.Clone(own)
 				}
@@ -97,7 +102,7 @@ func (r *Registry) MergeDescriptorOver(gvr string, builtin *resource.Descriptor,
 				if len(d.Columns) > 0 {
 					out.Columns = d.Columns
 				}
-				out.OverviewFields = append(slices.Clone(out.OverviewFields), d.OverviewFields...)
+				out.OverviewFields = append(slices.Clone(out.OverviewFields), fields...)
 			}
 		}
 	}

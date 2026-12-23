@@ -59,7 +59,9 @@ func TestBuiltinModels_ManyEntries(t *testing.T) {
 	for i := range cidrs {
 		cidrs[i] = map[string]any{"ipBlock": map[string]any{"cidr": fmt.Sprintf("10.%d.%d.0/24", i/250, i%250)}}
 	}
+	pod := largePod(100)
 	objects := map[string]map[string]any{
+		"overview":      {"metadata": pod["metadata"], "spec": pod["spec"], "status": pod["status"]},
 		"sc-parameters": {"parameters": quantities},
 		"conditions":    {"status": map[string]any{"conditions": conditions}},
 		"resourcequota": {"status": map[string]any{"hard": quantities, "used": quantities}},
@@ -116,7 +118,9 @@ func TestBuiltinModels_ManyEntries(t *testing.T) {
 		t.Run(tmpl.ID, func(t *testing.T) {
 			obj, ok := objects[tmpl.ID]
 			testza.AssertTrue(t, ok, "no object with many entries for "+tmpl.ID)
-			obj["metadata"] = map[string]any{"name": "many", "namespace": "shop"}
+			if obj["metadata"] == nil {
+				obj["metadata"] = map[string]any{"name": "many", "namespace": "shop"}
+			}
 			r := Evaluate(context.Background(), tmpl, &Bindings{Object: obj, Data: data, Host: Host{Plugin: App, Now: fixedNow, Capabilities: []string{"portForward"}}})
 			if r.Model == nil {
 				t.Fatalf("no model: %s", r.Message)

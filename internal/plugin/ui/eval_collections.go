@@ -148,7 +148,7 @@ func (ev *ev) rowsTable(b *Block, t *pnode, s *bind, k string, paged bool, e *el
 		return 0
 	}
 	total := len(list)
-	sh := ev.shows(k, total, MaxRows)
+	sh := ev.shows(k, total, t.litInt("max", MaxRows))
 	from, to := 0, min(total, sh.limit)
 	if paged {
 		if total > MaxPagedRows {

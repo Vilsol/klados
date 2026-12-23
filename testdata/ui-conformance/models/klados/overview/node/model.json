@@ -1,0 +1,116 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "overview",
+  "label": "Overview",
+  "blocks": [
+    {
+      "t": "section",
+      "k": "0",
+      "title": "Details",
+      "blocks": [
+        {
+          "t": "overview",
+          "k": "0.0",
+          "for": {
+            "kind": "Node",
+            "name": "worker-1"
+          },
+          "items": [
+            {
+              "label": "Status",
+              "value": {
+                "t": "badge",
+                "text": "Ready",
+                "tone": "ok",
+                "copy": "Ready"
+              }
+            },
+            {
+              "label": "Pods",
+              "value": {
+                "t": "text",
+                "text": "1,110",
+                "copy": "1,110"
+              }
+            },
+            {
+              "label": "Unschedulable",
+              "value": {
+                "t": "text",
+                "text": "false",
+                "copy": "false"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": "repeat",
+      "k": "1",
+      "total": 0,
+      "items": []
+    },
+    {
+      "t": "section",
+      "k": "3",
+      "title": "Labels (0)",
+      "blocks": [
+        {
+          "t": "text",
+          "k": "3.1",
+          "text": "No labels",
+          "tone": "neutral"
+        }
+      ],
+      "actions": [
+        {
+          "t": "action",
+          "k": "3:add-label",
+          "id": "add-label",
+          "label": "Add label",
+          "kind": "dialog",
+          "intent": "default",
+          "icon": "plus",
+          "mutates": false,
+          "dialog": "label",
+          "params": {
+            "key": "",
+            "value": ""
+          }
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "4",
+      "title": "Annotations (0)",
+      "blocks": [
+        {
+          "t": "text",
+          "k": "4.1",
+          "text": "No annotations",
+          "tone": "neutral"
+        }
+      ],
+      "actions": [
+        {
+          "t": "action",
+          "k": "4:add-annotation",
+          "id": "add-annotation",
+          "label": "Add annotation",
+          "kind": "dialog",
+          "intent": "default",
+          "icon": "plus",
+          "mutates": false,
+          "dialog": "annotation",
+          "params": {
+            "key": "",
+            "value": ""
+          }
+        }
+      ]
+    }
+  ]
+}

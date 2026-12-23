@@ -1,0 +1,1236 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "overview",
+  "label": "Overview",
+  "blocks": [
+    {
+      "t": "section",
+      "k": "0",
+      "title": "Details",
+      "blocks": [
+        {
+          "t": "overview",
+          "k": "0.0",
+          "for": {
+            "gvr": "core.v1.pods",
+            "kind": "Pod",
+            "namespace": "shop",
+            "name": "web-7d9f6c-x2x9k"
+          },
+          "owner": {
+            "gvr": "apps.v1.replicasets",
+            "group": "apps",
+            "kind": "ReplicaSet",
+            "namespace": "shop",
+            "name": "web-7d9f6c",
+            "text": "web-7d9f6c",
+            "served": true
+          },
+          "items": [
+            {
+              "label": "Node",
+              "value": {
+                "t": "ref",
+                "text": "worker-1",
+                "ref": {
+                  "gvr": "core.v1.nodes",
+                  "name": "worker-1"
+                },
+                "copy": "worker-1"
+              }
+            },
+            {
+              "label": "Status",
+              "value": {
+                "t": "badge",
+                "text": "Running",
+                "tone": "ok",
+                "copy": "Running"
+              }
+            },
+            {
+              "label": "Pod IP",
+              "value": {
+                "t": "text",
+                "text": "10.0.3.7",
+                "copy": "10.0.3.7"
+              }
+            },
+            {
+              "label": "Service Account",
+              "value": {
+                "t": "ref",
+                "text": "web",
+                "ref": {
+                  "gvr": "core.v1.serviceaccounts",
+                  "namespace": "shop",
+                  "name": "web"
+                },
+                "copy": "web"
+              }
+            },
+            {
+              "label": "Age",
+              "value": {
+                "t": "time",
+                "at": "2026-12-19T12:00:00Z",
+                "format": "relative",
+                "copy": "2026-12-19T12:00:00Z"
+              }
+            },
+            {
+              "label": "Restarts",
+              "value": {
+                "t": "text",
+                "text": "2",
+                "copy": "2"
+              }
+            },
+            {
+              "label": "Team",
+              "value": {
+                "t": "text",
+                "state": "empty",
+                "empty": "—"
+              },
+              "plugin": "teams"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": "repeat",
+      "k": "1",
+      "total": 3,
+      "items": [
+        {
+          "k": "Containers",
+          "blocks": [
+            {
+              "t": "section",
+              "k": "1[Containers].0",
+              "title": "Containers (2)",
+              "collapsible": true,
+              "blocks": [
+                {
+                  "t": "repeat",
+                  "k": "1[Containers].0.0",
+                  "total": 2,
+                  "items": [
+                    {
+                      "k": "app",
+                      "blocks": [
+                        {
+                          "t": "group",
+                          "k": "1[Containers].0.0[app].0",
+                          "blocks": [
+                            {
+                              "t": "card",
+                              "k": "1[Containers].0.0[app].0.0",
+                              "title": "app",
+                              "badge": {
+                                "t": "badge",
+                                "text": "Running",
+                                "tone": "ok",
+                                "tooltip": "Ready"
+                              },
+                              "blocks": [
+                                {
+                                  "t": "tabs",
+                                  "k": "1[Containers].0.0[app].0.0.1",
+                                  "tabs": [
+                                    {
+                                      "id": "details",
+                                      "label": "Details",
+                                      "state": "pending"
+                                    },
+                                    {
+                                      "id": "env",
+                                      "label": "Environment",
+                                      "badge": {
+                                        "t": "number",
+                                        "text": "8",
+                                        "value": 8
+                                      },
+                                      "state": "pending"
+                                    },
+                                    {
+                                      "id": "mounts",
+                                      "label": "Mounts",
+                                      "badge": {
+                                        "t": "number",
+                                        "text": "5",
+                                        "value": 5
+                                      },
+                                      "blocks": [
+                                        {
+                                          "t": "table",
+                                          "k": "1[Containers].0.0[app].0.0.1/mounts.0",
+                                          "source": "rows",
+                                          "total": 5,
+                                          "columns": [
+                                            {
+                                              "id": "path",
+                                              "label": "Path",
+                                              "align": "start",
+                                              "width": "auto"
+                                            },
+                                            {
+                                              "id": "sub-path",
+                                              "label": "Sub-path",
+                                              "align": "start",
+                                              "width": "auto"
+                                            },
+                                            {
+                                              "id": "access",
+                                              "label": "Access",
+                                              "align": "start",
+                                              "width": "auto"
+                                            },
+                                            {
+                                              "id": "from",
+                                              "label": "From",
+                                              "align": "start",
+                                              "width": "auto"
+                                            },
+                                            {
+                                              "id": "volume",
+                                              "label": "Volume",
+                                              "align": "start",
+                                              "width": "auto"
+                                            }
+                                          ],
+                                          "rows": [
+                                            {
+                                              "k": "0",
+                                              "cells": [
+                                                {
+                                                  "t": "text",
+                                                  "text": "/var/lib/web",
+                                                  "mono": true,
+                                                  "maxLines": 0,
+                                                  "copy": "/var/lib/web",
+                                                  "sort": "/var/lib/web"
+                                                },
+                                                {
+                                                  "t": "text",
+                                                  "state": "empty",
+                                                  "mono": true,
+                                                  "empty": "—"
+                                                },
+                                                {
+                                                  "t": "text",
+                                                  "text": "read and write",
+                                                  "sort": "read and write"
+                                                },
+                                                {
+                                                  "t": "ref",
+                                                  "text": "web-data",
+                                                  "ref": {
+                                                    "gvr": "core.v1.persistentvolumeclaims",
+                                                    "namespace": "shop",
+                                                    "name": "web-data",
+                                                    "text": "web-data",
+                                                    "served": true
+                                                  },
+                                                  "showKind": true,
+                                                  "sort": "web-data"
+                                                },
+                                                {
+                                                  "t": "text",
+                                                  "text": "data (persistentVolumeClaim)",
+                                                  "sort": "data (persistentVolumeClaim)"
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "k": "1",
+                                              "cells": [
+                                                {
+                                                  "t": "text",
+                                                  "text": "/etc/web/site.yaml",
+                                                  "mono": true,
+                                                  "maxLines": 0,
+                                                  "copy": "/etc/web/site.yaml",
+                                                  "sort": "/etc/web/site.yaml"
+                                                },
+                                                {
+                                                  "t": "text",
+                                                  "text": "site.yaml",
+                                                  "mono": true,
+                                                  "sort": "site.yaml"
+                                                },
+                                                {
+                                                  "t": "text",
+                                                  "text": "read only",
+                                                  "sort": "read only"
+                                                },
+                                                {
+                                                  "t": "ref",
+                                                  "text": "site",
+                                                  "ref": {
+                                                    "gvr": "core.v1.configmaps",
+                                                    "namespace": "shop",
+                                                    "name": "site",
+                                                    "text": "site",
+                                                    "served": true
+                                                  },
+                                                  "showKind": true,
+                                                  "sort": "site"
+                                                },
+                                                {
+                                                  "t": "text",
+                                                  "text": "config (configMap)",
+                                                  "sort": "config (configMap)"
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "k": "2",
+                                              "cells": [
+                                                {
+                                                  "t": "text",
+                                                  "text": "/tmp",
+                                                  "mono": true,
+                                                  "maxLines": 0,
+                                                  "copy": "/tmp",
+                                                  "sort": "/tmp"
+                                                },
+                                                {
+                                                  "t": "text",
+                                                  "state": "empty",
+                                                  "mono": true,
+                                                  "empty": "—"
+                                                },
+                                                {
+                                                  "t": "text",
+                                                  "text": "read and write",
+                                                  "sort": "read and write"
+                                                },
+                                                {
+                                                  "t": "ref",
+                                                  "state": "empty",
+                                                  "showKind": true,
+                                                  "empty": "—"
+                                                },
+                                                {
+                                                  "t": "text",
+                                                  "text": "tmp (emptyDir)",
+                                                  "sort": "tmp (emptyDir)"
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "k": "3",
+                                              "cells": [
+                                                {
+                                                  "t": "text",
+                                                  "text": "/host/log",
+                                                  "mono": true,
+                                                  "maxLines": 0,
+                                                  "copy": "/host/log",
+                                                  "sort": "/host/log"
+                                                },
+                                                {
+                                                  "t": "text",
+                                                  "state": "empty",
+                                                  "mono": true,
+                                                  "empty": "—"
+                                                },
+                                                {
+                                                  "t": "text",
+                                                  "text": "read only",
+                                                  "sort": "read only"
+                                                },
+                                                {
+                                                  "t": "ref",
+                                                  "state": "empty",
+                                                  "showKind": true,
+                                                  "empty": "—"
+                                                },
+                                                {
+                                                  "t": "text",
+                                                  "text": "hostPath /var/log",
+                                                  "sort": "hostPath /var/log"
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "k": "4",
+                                              "cells": [
+                                                {
+                                                  "t": "text",
+                                                  "text": "/gone",
+                                                  "mono": true,
+                                                  "maxLines": 0,
+                                                  "copy": "/gone",
+                                                  "sort": "/gone"
+                                                },
+                                                {
+                                                  "t": "text",
+                                                  "state": "empty",
+                                                  "mono": true,
+                                                  "empty": "—"
+                                                },
+                                                {
+                                                  "t": "text",
+                                                  "text": "read and write",
+                                                  "sort": "read and write"
+                                                },
+                                                {
+                                                  "t": "ref",
+                                                  "state": "empty",
+                                                  "showKind": true,
+                                                  "empty": "—"
+                                                },
+                                                {
+                                                  "t": "text",
+                                                  "text": "gone",
+                                                  "sort": "gone"
+                                                }
+                                              ]
+                                            }
+                                          ],
+                                          "search": false,
+                                          "select": "none",
+                                          "empty": "Nothing to show"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ],
+                              "actions": [
+                                {
+                                  "t": "action",
+                                  "k": "1[Containers].0.0[app].0.0:logs",
+                                  "id": "logs",
+                                  "label": "Logs",
+                                  "kind": "openPanel",
+                                  "intent": "default",
+                                  "icon": "scroll",
+                                  "mutates": false,
+                                  "target": {
+                                    "gvr": "core.v1.pods",
+                                    "kind": "Pod",
+                                    "namespace": "shop",
+                                    "name": "web-7d9f6c-x2x9k"
+                                  },
+                                  "panel": "logs",
+                                  "container": "app"
+                                },
+                                {
+                                  "t": "action",
+                                  "k": "1[Containers].0.0[app].0.0:shell",
+                                  "id": "shell",
+                                  "label": "Shell",
+                                  "kind": "openPanel",
+                                  "intent": "default",
+                                  "icon": "terminal",
+                                  "mutates": false,
+                                  "target": {
+                                    "gvr": "core.v1.pods",
+                                    "kind": "Pod",
+                                    "namespace": "shop",
+                                    "name": "web-7d9f6c-x2x9k"
+                                  },
+                                  "panel": "terminal",
+                                  "container": "app"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "k": "metrics",
+                      "blocks": [
+                        {
+                          "t": "group",
+                          "k": "1[Containers].0.0[metrics].0",
+                          "blocks": [
+                            {
+                              "t": "card",
+                              "k": "1[Containers].0.0[metrics].0.0",
+                              "title": "metrics",
+                              "badge": {
+                                "t": "badge",
+                                "text": "Running",
+                                "tone": "ok",
+                                "tooltip": "Ready"
+                              },
+                              "blocks": [
+                                {
+                                  "t": "tabs",
+                                  "k": "1[Containers].0.0[metrics].0.0.1",
+                                  "tabs": [
+                                    {
+                                      "id": "details",
+                                      "label": "Details",
+                                      "blocks": [
+                                        {
+                                          "t": "fields",
+                                          "k": "1[Containers].0.0[metrics].0.0.1/details.0",
+                                          "layout": "stack",
+                                          "items": [
+                                            {
+                                              "label": "Image",
+                                              "value": {
+                                                "t": "text",
+                                                "text": "registry.example.com/metrics:2",
+                                                "mono": true,
+                                                "maxLines": 0,
+                                                "copy": "registry.example.com/metrics:2"
+                                              }
+                                            },
+                                            {
+                                              "label": "Running for",
+                                              "value": {
+                                                "t": "duration",
+                                                "since": "2026-12-19T12:00:30Z",
+                                                "precision": 2
+                                              }
+                                            },
+                                            {
+                                              "label": "CPU",
+                                              "value": {
+                                                "t": "text",
+                                                "text": "uses 4m · no limit",
+                                                "copy": "uses 4m · no limit"
+                                              }
+                                            },
+                                            {
+                                              "label": "Memory",
+                                              "value": {
+                                                "t": "text",
+                                                "text": "uses 20 MiB · requests 32Mi · no limit",
+                                                "copy": "uses 20 MiB · requests 32Mi · no limit"
+                                              }
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ],
+                              "actions": [
+                                {
+                                  "t": "action",
+                                  "k": "1[Containers].0.0[metrics].0.0:logs",
+                                  "id": "logs",
+                                  "label": "Logs",
+                                  "kind": "openPanel",
+                                  "intent": "default",
+                                  "icon": "scroll",
+                                  "mutates": false,
+                                  "target": {
+                                    "gvr": "core.v1.pods",
+                                    "kind": "Pod",
+                                    "namespace": "shop",
+                                    "name": "web-7d9f6c-x2x9k"
+                                  },
+                                  "panel": "logs",
+                                  "container": "metrics"
+                                },
+                                {
+                                  "t": "action",
+                                  "k": "1[Containers].0.0[metrics].0.0:shell",
+                                  "id": "shell",
+                                  "label": "Shell",
+                                  "kind": "openPanel",
+                                  "intent": "default",
+                                  "icon": "terminal",
+                                  "mutates": false,
+                                  "target": {
+                                    "gvr": "core.v1.pods",
+                                    "kind": "Pod",
+                                    "namespace": "shop",
+                                    "name": "web-7d9f6c-x2x9k"
+                                  },
+                                  "panel": "terminal",
+                                  "container": "metrics"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "k": "Sidecars",
+          "blocks": [
+            {
+              "t": "section",
+              "k": "1[Sidecars].0",
+              "title": "Sidecars",
+              "collapsible": true,
+              "blocks": [
+                {
+                  "t": "repeat",
+                  "k": "1[Sidecars].0.0",
+                  "total": 1,
+                  "items": [
+                    {
+                      "k": "proxy",
+                      "blocks": [
+                        {
+                          "t": "group",
+                          "k": "1[Sidecars].0.0[proxy].0",
+                          "blocks": [
+                            {
+                              "t": "card",
+                              "k": "1[Sidecars].0.0[proxy].0.0",
+                              "title": "proxy",
+                              "badge": {
+                                "t": "badge",
+                                "text": "Running",
+                                "tone": "ok",
+                                "tooltip": "Ready"
+                              },
+                              "blocks": [
+                                {
+                                  "t": "tabs",
+                                  "k": "1[Sidecars].0.0[proxy].0.0.1",
+                                  "tabs": [
+                                    {
+                                      "id": "details",
+                                      "label": "Details",
+                                      "blocks": [
+                                        {
+                                          "t": "fields",
+                                          "k": "1[Sidecars].0.0[proxy].0.0.1/details.0",
+                                          "layout": "stack",
+                                          "items": [
+                                            {
+                                              "label": "Image",
+                                              "value": {
+                                                "t": "text",
+                                                "text": "registry.example.com/proxy:1.9",
+                                                "mono": true,
+                                                "maxLines": 0,
+                                                "copy": "registry.example.com/proxy:1.9"
+                                              }
+                                            },
+                                            {
+                                              "label": "Running for",
+                                              "value": {
+                                                "t": "duration",
+                                                "since": "2026-12-19T12:00:21Z",
+                                                "precision": 2
+                                              }
+                                            },
+                                            {
+                                              "label": "Ports",
+                                              "value": {
+                                                "t": "chips",
+                                                "items": [
+                                                  {
+                                                    "text": "15001/TCP",
+                                                    "onClick": {
+                                                      "t": "action",
+                                                      "k": "1[Sidecars].0.0[proxy].0.0.1/details.0.11.0:forward",
+                                                      "id": "forward",
+                                                      "label": "Forward port 15001",
+                                                      "kind": "openPanel",
+                                                      "intent": "default",
+                                                      "mutates": false,
+                                                      "target": {
+                                                        "gvr": "core.v1.pods",
+                                                        "kind": "Pod",
+                                                        "namespace": "shop",
+                                                        "name": "web-7d9f6c-x2x9k"
+                                                      },
+                                                      "panel": "portForward",
+                                                      "port": 15001
+                                                    }
+                                                  }
+                                                ]
+                                              }
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ],
+                              "actions": [
+                                {
+                                  "t": "action",
+                                  "k": "1[Sidecars].0.0[proxy].0.0:logs",
+                                  "id": "logs",
+                                  "label": "Logs",
+                                  "kind": "openPanel",
+                                  "intent": "default",
+                                  "icon": "scroll",
+                                  "mutates": false,
+                                  "target": {
+                                    "gvr": "core.v1.pods",
+                                    "kind": "Pod",
+                                    "namespace": "shop",
+                                    "name": "web-7d9f6c-x2x9k"
+                                  },
+                                  "panel": "logs",
+                                  "container": "proxy"
+                                },
+                                {
+                                  "t": "action",
+                                  "k": "1[Sidecars].0.0[proxy].0.0:shell",
+                                  "id": "shell",
+                                  "label": "Shell",
+                                  "kind": "openPanel",
+                                  "intent": "default",
+                                  "icon": "terminal",
+                                  "mutates": false,
+                                  "target": {
+                                    "gvr": "core.v1.pods",
+                                    "kind": "Pod",
+                                    "namespace": "shop",
+                                    "name": "web-7d9f6c-x2x9k"
+                                  },
+                                  "panel": "terminal",
+                                  "container": "proxy"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "k": "Init containers",
+          "blocks": [
+            {
+              "t": "section",
+              "k": "1[Init containers].0",
+              "title": "Init containers",
+              "collapsible": true,
+              "collapsed": true,
+              "blocks": [
+                {
+                  "t": "repeat",
+                  "k": "1[Init containers].0.0",
+                  "total": 1,
+                  "items": [
+                    {
+                      "k": "migrate",
+                      "blocks": [
+                        {
+                          "t": "group",
+                          "k": "1[Init containers].0.0[migrate].0",
+                          "blocks": [
+                            {
+                              "t": "card",
+                              "k": "1[Init containers].0.0[migrate].0.0",
+                              "title": "migrate",
+                              "badge": {
+                                "t": "badge",
+                                "text": "Completed (exit 0)",
+                                "tone": "ok"
+                              },
+                              "blocks": [
+                                {
+                                  "t": "tabs",
+                                  "k": "1[Init containers].0.0[migrate].0.0.1",
+                                  "tabs": [
+                                    {
+                                      "id": "details",
+                                      "label": "Details",
+                                      "blocks": [
+                                        {
+                                          "t": "fields",
+                                          "k": "1[Init containers].0.0[migrate].0.0.1/details.0",
+                                          "layout": "stack",
+                                          "items": [
+                                            {
+                                              "label": "Image",
+                                              "value": {
+                                                "t": "text",
+                                                "text": "registry.example.com/shop/migrate:4.2.0",
+                                                "mono": true,
+                                                "maxLines": 0,
+                                                "copy": "registry.example.com/shop/migrate:4.2.0"
+                                              }
+                                            },
+                                            {
+                                              "label": "Exit",
+                                              "value": {
+                                                "t": "text",
+                                                "text": "exit 0 · success",
+                                                "copy": "exit 0 · success"
+                                              }
+                                            },
+                                            {
+                                              "label": "Ended",
+                                              "value": {
+                                                "t": "time",
+                                                "at": "2026-12-19T12:00:20Z",
+                                                "format": "relative",
+                                                "copy": "2026-12-19T12:00:20Z"
+                                              }
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ],
+                              "actions": [
+                                {
+                                  "t": "action",
+                                  "k": "1[Init containers].0.0[migrate].0.0:logs",
+                                  "id": "logs",
+                                  "label": "Logs",
+                                  "kind": "openPanel",
+                                  "intent": "default",
+                                  "icon": "scroll",
+                                  "mutates": false,
+                                  "target": {
+                                    "gvr": "core.v1.pods",
+                                    "kind": "Pod",
+                                    "namespace": "shop",
+                                    "name": "web-7d9f6c-x2x9k"
+                                  },
+                                  "panel": "logs",
+                                  "container": "migrate"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "2",
+      "title": "Conditions",
+      "blocks": [
+        {
+          "t": "conditions",
+          "k": "2.0",
+          "columns": [
+            "type",
+            "status",
+            "reason",
+            "message",
+            "lastTransitionTime"
+          ],
+          "rows": [
+            {
+              "type": "Ready",
+              "status": "True",
+              "lastTransitionTime": "2026-12-19T12:00:40Z",
+              "tone": "ok"
+            },
+            {
+              "type": "PodScheduled",
+              "status": "True",
+              "lastTransitionTime": "2026-12-19T12:00:00Z",
+              "tone": "ok"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "3",
+      "title": "Labels (2)",
+      "blocks": [
+        {
+          "t": "table",
+          "k": "3.0",
+          "source": "rows",
+          "total": 2,
+          "columns": [
+            {
+              "id": "key",
+              "label": "Key",
+              "align": "start",
+              "width": "auto"
+            },
+            {
+              "id": "value",
+              "label": "Value",
+              "align": "start",
+              "width": "auto"
+            }
+          ],
+          "rows": [
+            {
+              "k": "app.kubernetes.io/name",
+              "cells": [
+                {
+                  "t": "text",
+                  "text": "app.kubernetes.io/name",
+                  "mono": true,
+                  "maxLines": 0,
+                  "copy": "app.kubernetes.io/name",
+                  "sort": "app.kubernetes.io/name"
+                },
+                {
+                  "t": "text",
+                  "text": "web",
+                  "mono": true,
+                  "maxLines": 0,
+                  "copy": "web",
+                  "sort": "web"
+                }
+              ],
+              "actions": [
+                {
+                  "t": "action",
+                  "k": "3.0[app.kubernetes.io/name]:edit",
+                  "id": "edit",
+                  "label": "Edit app.kubernetes.io/name",
+                  "kind": "dialog",
+                  "intent": "default",
+                  "icon": "pencil",
+                  "mutates": false,
+                  "dialog": "label",
+                  "params": {
+                    "key": "app.kubernetes.io/name",
+                    "value": "web"
+                  }
+                },
+                {
+                  "t": "action",
+                  "k": "3.0[app.kubernetes.io/name]:remove",
+                  "id": "remove",
+                  "label": "Remove app.kubernetes.io/name",
+                  "kind": "patch",
+                  "intent": "default",
+                  "icon": "trash-2",
+                  "mutates": true,
+                  "confirm": {
+                    "title": "Remove the label app.kubernetes.io/name?"
+                  },
+                  "undo": true,
+                  "target": {
+                    "gvr": "core.v1.pods",
+                    "kind": "Pod",
+                    "namespace": "shop",
+                    "name": "web-7d9f6c-x2x9k"
+                  }
+                }
+              ]
+            },
+            {
+              "k": "pod-template-hash",
+              "cells": [
+                {
+                  "t": "text",
+                  "text": "pod-template-hash",
+                  "mono": true,
+                  "maxLines": 0,
+                  "copy": "pod-template-hash",
+                  "sort": "pod-template-hash"
+                },
+                {
+                  "t": "text",
+                  "text": "7d9f6c",
+                  "mono": true,
+                  "maxLines": 0,
+                  "copy": "7d9f6c",
+                  "sort": "7d9f6c"
+                }
+              ],
+              "actions": [
+                {
+                  "t": "action",
+                  "k": "3.0[pod-template-hash]:edit",
+                  "id": "edit",
+                  "label": "Edit pod-template-hash",
+                  "kind": "dialog",
+                  "intent": "default",
+                  "icon": "pencil",
+                  "mutates": false,
+                  "dialog": "label",
+                  "params": {
+                    "key": "pod-template-hash",
+                    "value": "7d9f6c"
+                  }
+                },
+                {
+                  "t": "action",
+                  "k": "3.0[pod-template-hash]:remove",
+                  "id": "remove",
+                  "label": "Remove pod-template-hash",
+                  "kind": "patch",
+                  "intent": "default",
+                  "icon": "trash-2",
+                  "mutates": true,
+                  "confirm": {
+                    "title": "Remove the label pod-template-hash?"
+                  },
+                  "undo": true,
+                  "target": {
+                    "gvr": "core.v1.pods",
+                    "kind": "Pod",
+                    "namespace": "shop",
+                    "name": "web-7d9f6c-x2x9k"
+                  }
+                }
+              ]
+            }
+          ],
+          "search": false,
+          "select": "none",
+          "empty": "Nothing to show"
+        }
+      ],
+      "actions": [
+        {
+          "t": "action",
+          "k": "3:add-label",
+          "id": "add-label",
+          "label": "Add label",
+          "kind": "dialog",
+          "intent": "default",
+          "icon": "plus",
+          "mutates": false,
+          "dialog": "label",
+          "params": {
+            "key": "",
+            "value": ""
+          }
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "4",
+      "title": "Annotations (2)",
+      "blocks": [
+        {
+          "t": "table",
+          "k": "4.0",
+          "source": "rows",
+          "total": 2,
+          "columns": [
+            {
+              "id": "key",
+              "label": "Key",
+              "align": "start",
+              "width": "auto"
+            },
+            {
+              "id": "value",
+              "label": "Value",
+              "align": "start",
+              "width": "auto"
+            }
+          ],
+          "rows": [
+            {
+              "k": "example.com/note",
+              "cells": [
+                {
+                  "t": "text",
+                  "text": "example.com/note",
+                  "mono": true,
+                  "maxLines": 0,
+                  "copy": "example.com/note",
+                  "sort": "example.com/note"
+                },
+                {
+                  "t": "text",
+                  "text": "Restarted by hand after the release of the 18th, see the ticket",
+                  "mono": true,
+                  "maxLines": 0,
+                  "copy": "Restarted by hand after the release of the 18th, see the ticket",
+                  "sort": "Restarted by hand after the release of the 18th, see the ticket"
+                }
+              ],
+              "actions": [
+                {
+                  "t": "action",
+                  "k": "4.0[example.com/note]:edit",
+                  "id": "edit",
+                  "label": "Edit example.com/note",
+                  "kind": "dialog",
+                  "intent": "default",
+                  "icon": "pencil",
+                  "mutates": false,
+                  "dialog": "annotation",
+                  "params": {
+                    "key": "example.com/note",
+                    "value": "Restarted by hand after the release of the 18th, see the ticket"
+                  }
+                },
+                {
+                  "t": "action",
+                  "k": "4.0[example.com/note]:remove",
+                  "id": "remove",
+                  "label": "Remove example.com/note",
+                  "kind": "patch",
+                  "intent": "default",
+                  "icon": "trash-2",
+                  "mutates": true,
+                  "confirm": {
+                    "title": "Remove the annotation example.com/note?"
+                  },
+                  "undo": true,
+                  "target": {
+                    "gvr": "core.v1.pods",
+                    "kind": "Pod",
+                    "namespace": "shop",
+                    "name": "web-7d9f6c-x2x9k"
+                  }
+                }
+              ]
+            },
+            {
+              "k": "prometheus.io/scrape",
+              "cells": [
+                {
+                  "t": "text",
+                  "text": "prometheus.io/scrape",
+                  "mono": true,
+                  "maxLines": 0,
+                  "copy": "prometheus.io/scrape",
+                  "sort": "prometheus.io/scrape"
+                },
+                {
+                  "t": "text",
+                  "text": "true",
+                  "mono": true,
+                  "maxLines": 0,
+                  "copy": "true",
+                  "sort": "true"
+                }
+              ],
+              "actions": [
+                {
+                  "t": "action",
+                  "k": "4.0[prometheus.io/scrape]:edit",
+                  "id": "edit",
+                  "label": "Edit prometheus.io/scrape",
+                  "kind": "dialog",
+                  "intent": "default",
+                  "icon": "pencil",
+                  "mutates": false,
+                  "dialog": "annotation",
+                  "params": {
+                    "key": "prometheus.io/scrape",
+                    "value": "true"
+                  }
+                },
+                {
+                  "t": "action",
+                  "k": "4.0[prometheus.io/scrape]:remove",
+                  "id": "remove",
+                  "label": "Remove prometheus.io/scrape",
+                  "kind": "patch",
+                  "intent": "default",
+                  "icon": "trash-2",
+                  "mutates": true,
+                  "confirm": {
+                    "title": "Remove the annotation prometheus.io/scrape?"
+                  },
+                  "undo": true,
+                  "target": {
+                    "gvr": "core.v1.pods",
+                    "kind": "Pod",
+                    "namespace": "shop",
+                    "name": "web-7d9f6c-x2x9k"
+                  }
+                }
+              ]
+            }
+          ],
+          "search": false,
+          "select": "none",
+          "empty": "Nothing to show"
+        }
+      ],
+      "actions": [
+        {
+          "t": "action",
+          "k": "4:add-annotation",
+          "id": "add-annotation",
+          "label": "Add annotation",
+          "kind": "dialog",
+          "intent": "default",
+          "icon": "plus",
+          "mutates": false,
+          "dialog": "annotation",
+          "params": {
+            "key": "",
+            "value": ""
+          }
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "5",
+      "title": "Tolerations (3)",
+      "collapsible": true,
+      "blocks": [
+        {
+          "t": "list",
+          "k": "5.0",
+          "total": 3,
+          "items": [
+            {
+              "k": "0",
+              "title": "node.kubernetes.io/not-ready Exists — NoExecute (300s)"
+            },
+            {
+              "k": "1",
+              "title": "gpu =true — All"
+            },
+            {
+              "k": "2",
+              "title": "* Exists — All"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "6",
+      "title": "Finalizers",
+      "blocks": [
+        {
+          "t": "list",
+          "k": "6.0",
+          "total": 1,
+          "items": [
+            {
+              "k": "0",
+              "title": "example.com/drain-connections"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

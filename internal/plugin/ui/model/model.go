@@ -2040,6 +2040,88 @@ func (j *BlockMetadata) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// The host's overview of an object. owner is what controls it, else its first
+// owner; the renderer follows it to its own owners, and puts the overviewField
+// templates of plugins among the items.
+type BlockOverview struct {
+	// Error corresponds to the JSON schema field "error".
+	Error *ErrorText `json:"error,omitempty"`
+
+	// For corresponds to the JSON schema field "for".
+	For *Ref `json:"for,omitempty"`
+
+	// Items corresponds to the JSON schema field "items".
+	Items []BlockOverviewItemsElem `json:"items,omitempty"`
+
+	// K corresponds to the JSON schema field "k".
+	K Key `json:"k"`
+
+	// Owner corresponds to the JSON schema field "owner".
+	Owner *Ref `json:"owner,omitempty"`
+
+	// State corresponds to the JSON schema field "state".
+	State *State `json:"state,omitempty"`
+
+	// T corresponds to the JSON schema field "t".
+	T string `json:"t"`
+}
+
+type BlockOverviewItemsElem struct {
+	// Label corresponds to the JSON schema field "label".
+	Label string `json:"label"`
+
+	// Whose descriptor has the field; empty for klados' own.
+	Plugin *string `json:"plugin,omitempty"`
+
+	// Value corresponds to the JSON schema field "value".
+	Value Value `json:"value"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *BlockOverviewItemsElem) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["label"]; raw != nil && !ok {
+		return fmt.Errorf("field label in BlockOverviewItemsElem: required")
+	}
+	if _, ok := raw["value"]; raw != nil && !ok {
+		return fmt.Errorf("field value in BlockOverviewItemsElem: required")
+	}
+	type Plain BlockOverviewItemsElem
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = BlockOverviewItemsElem(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *BlockOverview) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["k"]; raw != nil && !ok {
+		return fmt.Errorf("field k in BlockOverview: required")
+	}
+	if _, ok := raw["t"]; raw != nil && !ok {
+		return fmt.Errorf("field t in BlockOverview: required")
+	}
+	type Plain BlockOverview
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.T != "overview" {
+		return fmt.Errorf("field %s: must be equal to %s", "t", "overview")
+	}
+	*j = BlockOverview(plain)
+	return nil
+}
+
 // The host's related panel.
 type BlockRelated struct {
 	// Error corresponds to the JSON schema field "error".
@@ -3130,6 +3212,9 @@ func (j *BlockYaml) UnmarshalJSON(value []byte) error {
 
 // One chip.
 type Chip struct {
+	// OnClick corresponds to the JSON schema field "onClick".
+	OnClick *Action `json:"onClick,omitempty"`
+
 	// Ref corresponds to the JSON schema field "ref".
 	Ref *Ref `json:"ref,omitempty"`
 

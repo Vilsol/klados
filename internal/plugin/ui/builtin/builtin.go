@@ -17,7 +17,7 @@ import (
 	"github.com/Vilsol/klados/internal/plugin/ui"
 )
 
-//go:embed *.yaml
+//go:embed *.yaml fragments/*.yaml
 var files embed.FS
 
 // Set is the templates, loaded once.
@@ -26,10 +26,11 @@ var Set = sync.OnceValue(func() *ui.Set { return ui.Load(ui.Input{App: files}) }
 // What the templates may do besides reading what the user may read. One that
 // does more fails TestTemplatesDoWhatTheyMay, and RunAction refuses it.
 var (
-	// writes are the kinds that a verb may change.
-	writes = map[string][]string{}
+	// writes are the kinds that a verb may change, "*" for all: the overview edits
+	// labels and annotations.
+	writes = map[string][]string{"patch": {"*"}}
 	// panels are those of the app that they open.
-	panels = []string{"portForward"}
+	panels = []string{"portForward", "logs", "terminal"}
 )
 
 // What they have besides, where a plugin has its module: code of the binary
@@ -45,7 +46,7 @@ var (
 
 // Allows is what a manifest's permissions are for a plugin (ui.Permissions).
 func Allows(gvr, verb string) bool {
-	return slices.Contains([]string{"get", "list", "watch"}, verb) || slices.Contains(writes[verb], gvr)
+	return slices.Contains([]string{"get", "list", "watch"}, verb) || slices.Contains(writes[verb], gvr) || slices.Contains(writes[verb], "*")
 }
 
 // Opens tells whether a template may open that panel of the app.

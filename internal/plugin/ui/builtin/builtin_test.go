@@ -61,7 +61,7 @@ func TestTemplatesDoWhatTheyMay(t *testing.T) {
 	}
 	testza.AssertGreater(t, opens, 0, "the port-forward button of a Service")
 	testza.AssertGreater(t, commands, 0, "the drain of a node")
-	testza.AssertFalse(t, Allows("core.v1.pods", "delete") || Allows("core.v1.pods", "") || Opens("logs"))
+	testza.AssertFalse(t, Allows("core.v1.pods", "delete") || Allows("core.v1.pods", "") || Opens("edit"))
 }
 
 // Every template is the panel of a kind, and of that one.

@@ -35,7 +35,9 @@ type MetricQuery struct {
 	Context string
 	// Query is PromQL; without it, Usage (cpu or memory) is that of Target.
 	Query, Usage string
-	Target       ObjectRef
+	// By is container for the Usage of each, else it is their sum.
+	By     string
+	Target ObjectRef
 	// Minutes is how far back it goes, 0 for now only.
 	Minutes int
 	// Refresh is how often it is asked, which the answer does not depend on.
@@ -44,7 +46,7 @@ type MetricQuery struct {
 
 // Identity is the same for queries with the same answer.
 func (q MetricQuery) Identity() string {
-	return strings.Join([]string{"metric", q.Context, strconv.Itoa(q.Minutes), q.Usage, q.Target.GVR, q.Target.Namespace, q.Target.Name, q.Query}, "|")
+	return strings.Join([]string{"metric", q.Context, strconv.Itoa(q.Minutes), q.Usage + q.By, q.Target.GVR, q.Target.Namespace, q.Target.Name, q.Query}, "|")
 }
 
 // MostSeries is how many series of the answer klados takes.
@@ -146,6 +148,7 @@ func (ev *ev) metricQuery(q MetricQuery, m *pnode, s *bind) (MetricQuery, res) {
 		if of == nil || of.GVR == "" {
 			return q, res{st: stUnavailable, msg: "there is no object whose usage could be shown"}
 		}
+		q.By = m.litString("by")
 		q.Target = ObjectRef{Context: q.Context, GVR: of.GVR, Namespace: of.Namespace, Name: of.Name}
 		return q, res{}
 	}

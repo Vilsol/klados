@@ -140,6 +140,7 @@ type Template struct {
 	// Words. FragmentRaw holds each included fragment the same way.
 	Raw         map[string]any
 	FragmentRaw map[string]map[string]any
+	overview    bool // it has an overview block
 
 	planOnce sync.Once
 	plan     *plan

@@ -72,10 +72,11 @@ type Marker struct {
 
 // Chip is one item of a chips value.
 type Chip struct {
-	Text    string `json:"text"`
-	Tone    string `json:"tone,omitzero"`
-	Tooltip string `json:"tooltip,omitzero"`
-	Ref     *Ref   `json:"ref,omitzero"`
+	Text    string  `json:"text"`
+	Tone    string  `json:"tone,omitzero"`
+	Tooltip string  `json:"tooltip,omitzero"`
+	Ref     *Ref    `json:"ref,omitzero"`
+	OnClick *Action `json:"onClick,omitzero"`
 }
 
 // LabelItem is one key=value of a labels value.
@@ -194,6 +195,7 @@ type Block struct {
 	Layout      string        `json:"layout,omitzero"`
 	MinWidth    string        `json:"minWidth,omitzero"`
 	For         *Ref          `json:"for,omitzero"`
+	Owner       *Ref          `json:"owner,omitzero"`
 	Pod         *Ref          `json:"pod,omitzero"`
 	Selector    *Selector     `json:"selector,omitzero"`
 	Container   string        `json:"container,omitzero"`
@@ -308,6 +310,13 @@ type FieldItem struct {
 	Label string `json:"label"`
 	Value *Value `json:"value"`
 	Help  string `json:"help,omitzero"`
+}
+
+// OverviewItem is a field of an overview block.
+type OverviewItem struct {
+	Label  string `json:"label"`
+	Value  *Value `json:"value"`
+	Plugin string `json:"plugin,omitzero"`
 }
 
 type StatItem struct {

@@ -56,7 +56,7 @@ type caseInputs struct {
 		// Incomplete is why the value may lack some.
 		Incomplete string `json:"incomplete"`
 	} `json:"data"`
-	// Metrics are answers by their query, or by "usage cpu": the values of each
+	// Metrics are answers by their query, or by "usage cpu" and "usage cpu by container": the values of each
 	// series are a minute apart, the last one from host.now.
 	Metrics map[string]struct {
 		Series []struct {
@@ -86,6 +86,14 @@ type caseInputs struct {
 		Rev    uint32         `json:"rev"`
 		Values map[string]any `json:"values"`
 	} `json:"forms"`
+	Overview []struct {
+		Label  string `json:"label"`
+		Plugin string `json:"plugin"`
+		Expr   string `json:"expr"`
+		As     string `json:"as"`
+		Value  any    `json:"value"`
+		State  string `json:"state"`
+	} `json:"overview"`
 	Params  map[string]any `json:"params"`
 	Dialog  string         `json:"dialog"`
 	Missing []string       `json:"missing"`
@@ -159,6 +167,9 @@ func mergePatch(dst map[string]any, patch map[string]any) map[string]any {
 func caseBindings(t testing.TB, tmpl *Template, plugin, version string, in caseInputs) (*Bindings, string) {
 	t.Helper()
 	b := &Bindings{Params: in.Params, Input: in.Input, Tabs: in.Tabs, Missing: in.Missing}
+	for _, f := range in.Overview {
+		b.Overview = append(b.Overview, OverviewField{Label: f.Label, Plugin: f.Plugin, Expr: f.Expr, As: f.As, Value: normalise(f.Value), State: f.State})
+	}
 	if in.Kinds != nil {
 		b.Kinds = in.Kinds
 	}
@@ -249,7 +260,12 @@ func caseBindings(t testing.TB, tmpl *Template, plugin, version string, in caseI
 			}
 			answers[query] = a
 		}
-		of := func(q MetricQuery) *MetricAnswer { return answers[orText(q.Query, "usage "+q.Usage)] }
+		of := func(q MetricQuery) *MetricAnswer {
+			if q.By != "" {
+				return answers["usage "+q.Usage+" by "+q.By]
+			}
+			return answers[orText(q.Query, "usage "+q.Usage)]
+		}
 		for _, r := range Sources(t.Context(), tmpl, b) {
 			if r.Kind == "metric" && r.Failed == nil {
 				if b.Data == nil {

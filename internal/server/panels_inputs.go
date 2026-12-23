@@ -30,7 +30,17 @@ func newPanelManager(ctx context.Context, hub *Hub, deps Deps, caps Capabilities
 
 		Functions: deps.Plugin.Functions(),
 		Metrics:   deps.Metrics,
+
+		Descriptors: panelDescriptors{deps.Realtime},
 	})
+}
+
+type panelDescriptors struct{ rt *Realtime }
+
+func (d panelDescriptors) Descriptor(gvr string) *resource.Descriptor { return d.rt.Descriptor(gvr) }
+
+func (d panelDescriptors) OnColumnsChanged(fn func(gvr string)) (cancel func()) {
+	return d.rt.Columns.OnColumnsChanged(fn)
 }
 
 // panelPlugins are the plugins, and klados' own panels as one more, ui.App,
