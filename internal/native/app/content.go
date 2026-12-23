@@ -1,11 +1,14 @@
 package app
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/go-gui-org/go-gui/gui"
 
 	"github.com/Vilsol/klados/internal/native/look"
+	"github.com/Vilsol/klados/internal/plugin/ui"
+	"github.com/Vilsol/klados/internal/ui/detail"
 	"github.com/Vilsol/klados/internal/ui/shell"
 )
 
@@ -22,10 +25,28 @@ func (a *App) listShown() bool {
 	return !instead
 }
 
+// showOverview makes the overview that of the cluster on screen, while it is the
+// place.
+func (a *App) showOverview() {
+	o := a.sh.Cluster()
+	if a.overview != nil && a.overview.page.o != o {
+		a.overview.close()
+		a.overview = nil
+	}
+	if o != nil && a.overview == nil {
+		a.pages++
+		a.overview = a.openSlot(&page{o: o, n: a.pages}, detail.Tab{ID: "cluster", Label: "Overview", Plugin: ui.App}, pageSlot, fmt.Sprintf("overview:%d", a.pages))
+	}
+}
+
 // main is the list, or what there is to say in its place.
 func (a *App) main(w *gui.Window, c *look.Colors) gui.View {
 	if p, ok := a.sh.Page(); ok {
 		return a.pageView(p, c)
+	}
+	if a.overview != nil {
+		a.overview.width = a.room
+		return a.overview.View(w)
 	}
 	l := a.sh.List()
 	if l == nil || a.list == nil {

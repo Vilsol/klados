@@ -30,6 +30,11 @@ const (
 // eventStream is the page of the events, which is in no group.
 var eventStream = state.SidebarKind{GVR: events.GVR, Label: "Event Stream", Available: true}
 
+// Overview stands for a kind in the Place that is the overview of the cluster.
+const Overview = "overview"
+
+var overview = state.SidebarKind{GVR: Overview, Label: "Overview", Available: true}
+
 // Sidebar is what is open in the sidebar, what it is filtered for, and where its
 // cursor is.
 type Sidebar struct {
@@ -159,6 +164,7 @@ func (b *Sidebar) list(snap *state.Snapshot) []SideRow {
 		}
 		return []SideRow{r}
 	}
+	out = append(out, kinds([]state.SidebarKind{overview}, 0)...)
 	if favorites := kinds(b.favorites(snap), 1); len(favorites) > 0 && len(words) == 0 {
 		for i := range favorites {
 			favorites[i].Key = "favorite:" + favorites[i].GVR
@@ -190,7 +196,7 @@ func (b *Sidebar) favorites(snap *state.Snapshot) []state.SidebarKind {
 	if len(b.Favorites) == 0 {
 		return nil
 	}
-	known := map[string]state.SidebarKind{eventStream.GVR: eventStream}
+	known := map[string]state.SidebarKind{eventStream.GVR: eventStream, Overview: overview}
 	for _, g := range snap.Groups {
 		for _, k := range g.Kinds {
 			known[k.GVR] = k
@@ -226,7 +232,7 @@ func groupOf(gvr string) string {
 
 // Reveal opens what a kind lies in, and puts the cursor on it.
 func (b *Sidebar) Reveal(snap *state.Snapshot, gvr string) {
-	if gvr == eventStream.GVR {
+	if gvr == eventStream.GVR || gvr == Overview {
 		b.Cursor = "kind:" + gvr
 		return
 	}

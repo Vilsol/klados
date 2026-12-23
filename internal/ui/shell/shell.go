@@ -91,8 +91,10 @@ type Shell struct {
 	scope  context.Context
 	lists  []*List
 	object *Object
-	notice string
-	said   string
+	// cluster stands for the cluster in its overview, nil elsewhere.
+	cluster *Object
+	notice  string
+	said    string
 	// down: the cluster on screen is unreachable.
 	down bool
 	// looked has the contexts that were looked through for leftovers since they
@@ -277,6 +279,9 @@ func (s *Shell) OpenObject(o ObjectID) {
 	}
 	was := p.Object
 	p.Object = o
+	if p.GVR == Overview {
+		p.GVR = o.GVR // it has no room beside it
+	}
 	if was != (ObjectID{}) && was.GVR == p.GVR && o.GVR == p.GVR && !p.Full {
 		s.replace(p)
 		return
@@ -372,12 +377,23 @@ func (s *Shell) show() {
 	snap, p := s.Snapshot(), s.Place()
 	if snap.Scope != s.scope {
 		// Its end ended all of them.
-		s.scope, s.lists, s.object = snap.Scope, nil, nil
+		s.scope, s.lists, s.object, s.cluster = snap.Scope, nil, nil, nil
 	}
 	if snap.Active == "" || snap.Active != p.Context {
 		return
 	}
-	s.showList(p.GVR, snap)
+	switch {
+	case p.GVR != Overview:
+		s.showList(p.GVR, snap)
+		if s.cluster != nil {
+			s.cluster.cancel()
+			s.cluster = nil
+		}
+	case s.cluster == nil:
+		ctx, cancel := context.WithCancel(s.scope)
+		kc, _ := s.active()
+		s.cluster = &Object{ID: ObjectID{GVR: Overview, Name: kc.DisplayName}, Ref: realtime.ObjectRef{Context: string(p.Context)}, Kind: "cluster", Ctx: ctx, cancel: cancel}
+	}
 	if s.object != nil && s.object.ID != p.Object {
 		s.object.cancel()
 		s.object = nil
@@ -406,10 +422,18 @@ func (s *Shell) showList(gvr string, snap *state.Snapshot) {
 
 // List is the one on screen, nil for none.
 func (s *Shell) List() *List {
-	if s.Place().Context == "" || len(s.lists) == 0 {
+	if p := s.Place(); p.Context == "" || p.GVR == Overview || len(s.lists) == 0 {
 		return nil
 	}
 	return s.lists[0]
+}
+
+// Cluster is what the overview is about, nil while it is not the place.
+func (s *Shell) Cluster() *Object {
+	if s.Place().GVR != Overview {
+		return nil
+	}
+	return s.cluster
 }
 
 // Object is the one that is open, nil for none.
@@ -422,8 +446,11 @@ func (s *Shell) Object() *Object {
 
 // Label is what a kind is called: as in the sidebar, or its Kind.
 func (s *Shell) Label(gvr string) string {
-	if gvr == eventStream.GVR {
+	switch gvr {
+	case eventStream.GVR:
 		return eventStream.Label
+	case Overview:
+		return overview.Label
 	}
 	snap := s.Snapshot()
 	for _, g := range snap.Groups {

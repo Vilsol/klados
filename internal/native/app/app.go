@@ -80,6 +80,7 @@ type App struct {
 	// page is the open object, nil for none, and held what stays on screen
 	// while it loads. chosen is the tab of each kind, as the user left it.
 	page     *page
+	overview *panelTab // of the cluster, nil while it is not the place
 	pages    int
 	held     held
 	chosen   map[string]string
@@ -230,6 +231,7 @@ func (a *App) changed(w *gui.Window) {
 			a.list.Changed(w)
 		}
 	}
+	a.showOverview()
 	a.showPage(w)
 	if a.listOf != nil && a.listOf.Table != nil && a.page == nil {
 		a.listOf.Table.SetOpened("")
@@ -261,6 +263,9 @@ func (a *App) Close(w *gui.Window) {
 	}
 	if a.page != nil {
 		a.page.close()
+	}
+	if a.overview != nil {
+		a.overview.close()
 	}
 	a.release()
 	if a.end != nil {

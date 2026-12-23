@@ -257,9 +257,9 @@ func (s *Shell) Event(o *Object) []byte {
 // it, "" for nothing.
 func (s *Shell) PhaseOf(o *Object) (detail.Phase, string) { return o.Seen.State(s.down) }
 
-// Site is where the panels of the open object stand.
-func (s *Shell) Site() *detail.Site {
-	return &detail.Site{Reads: s.b, Object: s.object.Ref, Served: s.served, Down: func() bool { return s.down }}
+// Site is where the panels of o stand, an open object or the cluster.
+func (s *Shell) Site(o *Object) *detail.Site {
+	return &detail.Site{Reads: s.b, Object: o.Ref, Served: s.served, Down: func() bool { return s.down }}
 }
 
 // OwnersOf are those of an object that is or was open.

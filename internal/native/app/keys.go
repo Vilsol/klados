@@ -273,8 +273,12 @@ func (a *App) homeID() string {
 	case a.listShown():
 		return listID + ":rows"
 	}
-	if page, ok := a.sh.Page(); ok && page.Connect != "" {
+	page, instead := a.sh.Page()
+	switch {
+	case instead && page.Connect != "":
 		return pageButton
+	case !instead && a.overview != nil:
+		return a.overview.FocusID()
 	}
 	return pageID
 }

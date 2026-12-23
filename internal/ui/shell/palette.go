@@ -162,6 +162,7 @@ func (s *Shell) kindCommands(snap *state.Snapshot) []Command {
 			out = append(out, Command{Title: k.Label, Detail: groupOf(k.GVR), Kind: "Kind", Group: group, Do: func() { s.OpenKind(k.GVR) }})
 		}
 	}
+	add(overview, "")
 	for _, g := range snap.Groups {
 		for _, k := range g.Kinds {
 			add(k, "")

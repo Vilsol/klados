@@ -20,7 +20,7 @@ import (
 
 // site is where the panels of the tab stand, with what their plugin may see.
 func (t *panelTab) site() *detail.Site {
-	s := t.a.sh.Site()
+	s := t.a.sh.Site(t.page.o)
 	if name := t.tab.Plugin; name != "" && name != ui.App {
 		access := t.a.b.PluginAccess(name)
 		s.Plugin, s.Access = name, &access

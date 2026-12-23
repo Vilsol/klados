@@ -8,9 +8,12 @@ import (
 
 	"github.com/MarvinJWendt/testza"
 	"github.com/go-gui-org/go-gui/gui"
+	"github.com/go-gui-org/go-gui/gui/backend/soft"
 
+	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/ui/detail"
+	"github.com/Vilsol/klados/internal/ui/shell"
 	"github.com/Vilsol/klados/internal/ui/uitest"
 )
 
@@ -108,4 +111,73 @@ func TestAUserAtAnOverview(t *testing.T) {
 		edits(u, "every key", "Logs") // the first button after the variables of the first container
 		u.until("its logs", func() bool { return r.page.on == detail.Logs })
 	})
+}
+
+// The overview of a cluster is a place: its numbers lead to the lists behind
+// them, with the filter set, and back.
+func TestAUserAtTheOverviewOfACluster(t *testing.T) {
+	r := open(t, uitest.New(t, all()), 1280, 1600)
+	r.sh.OpenCluster(r.id("prod"))
+	r.rows(30)
+	r.patch(synthetic.GVRPods, map[string]any{"status": map[string]any{"phase": "Failed", "reason": "Evicted"}})
+	u := sit(t, r.w)
+	u.client = r
+	u.check("what needs attention", func(u *user) {
+		u.click("treeitem", "Overview")
+		u.sees("group", "Overview of cluster prod")
+		u.until("the pod", func() bool { return strings.Contains(u.outline(), "Pods with a problem") })
+	})
+	u.check("the number leads to the list", func(u *user) {
+		u.press("Tab")
+		u.click("link", "Pods with a problem")
+		r.rows(1)
+		testza.AssertEqual(u, "column:status=Evicted", r.sh.List().Table.Filter())
+	})
+	u.check("and back", func(u *user) {
+		u.press("Alt+Left")
+		u.sees("group", "Overview of cluster prod")
+	})
+	u.check("the outage is said", func(u *user) {
+		prod := r.m.Clusters["prod"]
+		prod.Net.Refuse()
+		u.until("the page", func() bool { return strings.Contains(u.outline(), "Retry now") })
+		prod.Net.Restore()
+		u.sees("group", "Overview of cluster prod")
+	})
+}
+
+// How the two overviews look (NATIVE_SCREENSHOTS).
+func TestScreensOfOverviews(t *testing.T) {
+	if os.Getenv("NATIVE_SCREENSHOTS") == "" {
+		t.Skip("NATIVE_SCREENSHOTS names no directory")
+	}
+	for theme, th := range map[string]gui.Theme{"dark": look.ThemeDark, "light": look.ThemeLight} {
+		clusters := all()
+		clusters["prod"].Count[synthetic.GVRNodes] = 3
+		r := open(t, uitest.New(t, clusters), 1600, 1700)
+		r.w.SetTheme(th)
+		_, err := soft.NewRenderer(r.w, 1)
+		testza.AssertNoError(t, err)
+		r.sh.OpenCluster(r.id("prod"))
+		r.rows(30)
+		r.until("the kinds", func() bool { return r.sh.Snapshot().KindsKnown })
+		r.patch(synthetic.GVRPods, podOf(t))
+		for _, gvr := range []string{synthetic.GVRPods, synthetic.GVRDeployments, synthetic.GVRNodes, gvrWidgets} {
+			r.sh.OpenKind(gvr)
+			r.until("the rows", func() bool { return r.list != nil && r.sh.List().GVR == gvr && r.list.T.Total() > 0 })
+			r.sh.OpenObject(r.nth(gvr, 0))
+			r.until(gvr, func() bool {
+				return r.page != nil && r.held.page == nil && r.page.on == detail.Overview && settled(r.tab())
+			})
+			name := gvr[strings.LastIndexByte(gvr, '.')+1:] + "-" + theme
+			r.shot(name+"-beside", 1)
+			r.sh.SetFull(true)
+			r.shot(name+"-full", 1)
+			r.sh.SetFull(false)
+		}
+		r.sh.OpenKind(shell.Overview)
+		r.until("the overview", func() bool { return r.overview != nil && r.overview.ready() })
+		r.settle()
+		r.shot("cluster-"+theme, 1)
+	}
 }

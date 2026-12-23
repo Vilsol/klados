@@ -25,7 +25,12 @@ import (
 	"github.com/Vilsol/klados/internal/ui/shell"
 )
 
-const detailTab = "detailTab"
+// The slots that this window draws: a tab of an object, and the overview of a
+// cluster.
+const (
+	detailTab = "detailTab"
+	pageSlot  = "page"
+)
 
 // panelTab is a tab that the renderer of templates draws: a template of
 // klados', whose model the panel manager evaluates, or one that klados makes
@@ -34,6 +39,7 @@ type panelTab struct {
 	a     *App
 	page  *page
 	tab   detail.Tab
+	slot  string
 	id    string
 	p     *tmpl.Panel
 	width float32
@@ -56,11 +62,15 @@ type madeOf struct {
 }
 
 func (a *App) openPanel(p *page, tab detail.Tab) *panelTab {
+	return a.openSlot(p, tab, detailTab, fmt.Sprintf("object:%d-%s", p.n, tab.ID))
+}
+
+func (a *App) openSlot(p *page, tab detail.Tab, slot, id string) *panelTab {
 	o := p.o
-	t := &panelTab{a: a, page: p, tab: tab, id: fmt.Sprintf("object:%d-%s", p.n, tab.ID)}
+	t := &panelTab{a: a, page: p, tab: tab, slot: slot, id: id}
 	t.p = tmpl.New(o.Ctx, tmpl.Options{
 		ID: t.id + "-panel", Plugin: tab.Plugin, Site: t.site(), Tools: t.tools(), Said: true, Tell: a.toasts.Tell, Host: panelview.NewHost(a.ctx, a.b, t.off, t.shown),
-		Memory: a.panels.Memory(panelview.Scope{Kind: tab.Plugin + "/" + detailTab + "/" + tab.ID + " " + o.ID.GVR, Object: o.Ref.Context + "/" + o.ID.Namespace + "/" + o.ID.Name}),
+		Memory: a.panels.Memory(panelview.Scope{Kind: tab.Plugin + "/" + slot + "/" + tab.ID + " " + o.ID.GVR, Object: o.Ref.Context + "/" + o.ID.Namespace + "/" + o.ID.Name}),
 		Handlers: tmpl.Handlers{
 			Open: func(_ *gui.Window, ref *model.Ref) { a.openRef(ref) }, External: a.openLink, Filter: func(_ *gui.Window, gvr, key, value string) { a.sh.OpenFiltered(gvr, "label:"+key+"="+value) },
 			Action: t.do, SelectTab: t.selectTab, Text: t.text,
@@ -99,10 +109,11 @@ func (t *panelTab) look(shown bool) {
 
 func (t *panelTab) request() realtime.PanelRequest {
 	ref := t.page.o.Ref
-	return realtime.PanelRequest{
-		Plugin: t.tab.Plugin, Slot: detailTab, TemplateID: t.tab.ID, Context: ref.Context, Host: t.host,
-		Target: &realtime.PanelTarget{GVR: ref.GVR, Namespace: ref.Namespace, Name: ref.Name}, Caps: realtime.RendererCaps{Model: "model/1.0", Missing: tmpl.Missing()},
+	req := realtime.PanelRequest{Plugin: t.tab.Plugin, Slot: t.slot, TemplateID: t.tab.ID, Context: ref.Context, Host: t.host, Caps: realtime.RendererCaps{Model: "model/1.0", Missing: tmpl.Missing()}}
+	if t.slot == detailTab {
+		req.Target = &realtime.PanelTarget{GVR: ref.GVR, Namespace: ref.Namespace, Name: ref.Name}
 	}
+	return req
 }
 
 func (t *panelTab) see(st realtime.PanelState) {
@@ -177,8 +188,8 @@ func (t *panelTab) close() { t.p.Close() }
 // shown names the state on screen, for an action.
 func (t *panelTab) shown() (services.ActionRequest, bool) {
 	return services.ActionRequest{
-		Plugin: t.tab.Plugin, Slot: detailTab, Template: t.tab.ID, Context: t.page.o.Ref.Context, Revision: t.state.Revision, TargetUID: t.state.TargetUID,
-	}, t.a.page == t.page && t.live != nil && t.state.Revision != 0
+		Plugin: t.tab.Plugin, Slot: t.slot, Template: t.tab.ID, Context: t.page.o.Ref.Context, Revision: t.state.Revision, TargetUID: t.state.TargetUID,
+	}, (t.a.page == t.page || t.a.overview == t) && t.live != nil && t.state.Revision != 0
 }
 
 // off says why nothing can be changed here.
@@ -307,7 +318,7 @@ func (t *panelTab) note() (string, bool) {
 	case t.broken != nil:
 		return "This view cannot be read: " + t.broken.Error(), false
 	case t.state.Status == realtime.PanelStale, t.state.Status == realtime.PanelError:
-		if phase, _ := t.a.sh.PhaseOf(t.page.o); phase == detail.Live || !t.ready() {
+		if phase, _ := t.a.sh.PhaseOf(t.page.o); phase == detail.Live || !t.ready() || t.slot == pageSlot {
 			return t.state.Message, false
 		} // else the page says so already
 	}
@@ -375,13 +386,13 @@ func (t *panelTab) navigate(w *gui.Window, n *model.ActionNavigate, notYet func(
 	case "events":
 		a.sh.OpenEvents(panelview.Or(n.Search, ""), len(n.Types) == 1 && n.Types[0] == "Warning")
 	case "tab":
-		if a.page.has(id) {
+		if a.page != nil && a.page.has(id) {
 			a.choose(w, id)
 		} else {
 			notYet("the tab " + id)
 		}
 	case "overview":
-		notYet("the overview of a cluster")
+		a.sh.OpenKind(shell.Overview)
 	default:
 		notYet("the pages of plugins")
 	}
