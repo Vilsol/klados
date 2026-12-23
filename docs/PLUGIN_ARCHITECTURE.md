@@ -203,6 +203,17 @@ The question says what the plugin may read and change, by kind, the most dangero
 
 **Writes in the background.** A plugin changes a cluster only while a user waits for what they clicked: a palette command, or the first call of a template's command. In a lifecycle event, a watch handler (also of a watch that a command started), `plugin_init` and the later steps of an operation it needs `permissions.backgroundWrites` besides the verb or `exec`. Without it: `k8s.patch refused: no user asked for it, and the plugin may not change clusters by itself (permission backgroundWrites)`, a line in the log, and a warning on the plugin's card. It needs `minHostVersion` 2.3.0; an older klados refuses a manifest that has the field.
 
+### Several klados, one plugins folder
+
+The desktop app, the native client, `klados serve` and `klados plugin` of one user share the plugins folder, `plugins.json`, the plugins' data directories and the compilation cache. The rule is the same for all of them:
+
+- **One klados at a time owns a plugin** (`plugin.Owner`): the first that loads it, until it ends. That is a lock on `$XDG_DATA_HOME/klados/plugin-owners/<name>.lock`, which the system lets go of with the process, however that ends. Only a plugin with `storage`, `wasi.filesystem` or `backgroundWrites` has an owner; anything else can run twice.
+- **Another klados runs the plugin, too, and changes nothing that both would.** `storage.get` has what the owner stored, also what it stores later (settings that were changed there take effect here); `storage.set` and `storage.delete` fail, and so does saving settings, with "another klados on this computer has this plugin open"; `/data` is read-only; a write that no user asked for is refused, as the owner's instance does it. The plugin's card says so. Within 2 seconds of the owner's end the plugin is loaded anew as the owner.
+- **What a user says of a plugin holds in all of them**: the consent, and whether it is disabled, are in `plugins.json` (`plugin.Consents`), which is read each time and changed under a lock. Each klados watches that file and the plugins folder, so a plugin that one installs, upgrades, disables, enables or uninstalls changes in the others within a second. What the owner has not saved yet when another klados upgrades the plugin is kept.
+- **The compilation cache** loses only what no klados started with for a day.
+
+Until 2.3.0 the disabled plugins were in `config.json`; the first start takes them over. A klados from before this rule takes no lock: beside one, the last to save a plugin's storage wins.
+
 ### Decided for the owner
 
 Each is the safe default where the specification left it open.

@@ -20,6 +20,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
+	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/session"
@@ -150,6 +151,39 @@ func harmless(t *testing.T, opt Options) {
 	testza.AssertEqual(t, before, after)
 	testza.AssertEqual(t, int32(0), n.writes.Load())
 	testza.AssertEqual(t, int32(0), n.scans.Load())
+}
+
+// Beside a desktop app that has the same plugins open, the client changes
+// nothing that they stored, and what is done to them here is kept where the
+// desktop app sees it, too.
+func TestStart_WithPluginsBesideTheDesktopApp(t *testing.T) {
+	n := newNeighbour(t)
+	before := n.files(t)
+	theirs, err := plugin.Own("notes")
+	testza.AssertNoError(t, err)
+	defer theirs.Release()
+
+	s, err := Start(context.Background(), Options{Plugins: true})
+	testza.AssertNoError(t, err)
+	infos := s.Plugin.ListPlugins()
+	testza.AssertLen(t, infos, 1)
+	testza.AssertEqual(t, "active", infos[0].Status)
+	testza.AssertLen(t, infos[0].ConflictWarnings, 1)
+	note, err := s.Plugin.GetPluginStorageKey("notes", "note")
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, "the desktop app's", note)
+	testza.AssertErrorIs(t, s.Plugin.SetPluginStorageKey("notes", "note", "x"), plugin.ErrNotOwner)
+	testza.AssertNoError(t, s.Plugin.DisablePlugin("notes"))
+	s.Close()
+
+	after := n.files(t)
+	testza.AssertContains(t, after["config/klados/plugins.json"], `"disabled": [
+    "notes"
+  ]`)
+	for _, own := range []string{nativeState, "config/klados/plugins.json", "config/klados/plugins.json.lock", "data/klados/plugin-owners/notes.lock"} {
+		delete(after, own)
+	}
+	testza.AssertEqual(t, before, after)
 }
 
 // Both ways a write can come: through a service, and past them all straight

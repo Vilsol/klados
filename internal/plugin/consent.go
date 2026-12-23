@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -15,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/gofrs/flock"
 
 	"github.com/Vilsol/klados/internal/plugin/types"
 	"github.com/Vilsol/klados/internal/statefile"
@@ -160,19 +163,26 @@ func ComponentsDigest(dir string) (string, error) {
 	return "sha256:" + hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// Consents is the file with the consent to each plugin, by name. The app and
-// `klados plugin` share it, so it is read each time. When both change it at once
-// one change is lost, and its plugin asks again.
+// Consents is the file with what the user said of each plugin, by name: the
+// consent, and whether it is disabled. Every klados on the computer shares it, so
+// it is read each time, and changed under a lock.
 type Consents struct {
 	path string
 	mu   sync.Mutex
 	// unsaved is what could not be written, for as long as klados runs.
-	unsaved map[string]Consent
+	unsaved *consentFile
 }
 
 type consentFile struct {
 	SchemaVersion int                `json:"schemaVersion"`
 	Plugins       map[string]Consent `json:"plugins"`
+	// Disabled is nil until AdoptDisabled.
+	Disabled []string `json:"disabled"`
+}
+
+func (f consentFile) clone() consentFile {
+	f.Plugins, f.Disabled = maps.Clone(f.Plugins), slices.Clone(f.Disabled)
+	return f
 }
 
 // NewConsents has the consents in configDir, klados' folder of settings.
@@ -191,26 +201,64 @@ func (c *Consents) Get(name string) (Consent, bool) {
 func (c *Consents) All() map[string]Consent {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	all, _ := c.read()
-	return all
+	f, _ := c.read()
+	return f.Plugins
 }
 
-func (c *Consents) read() (map[string]Consent, error) {
-	if c.unsaved != nil {
-		return maps.Clone(c.unsaved), nil
+// Disabled names the plugins that the user turned off.
+func (c *Consents) Disabled() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	f, _ := c.read()
+	return f.Disabled
+}
+
+// SetDisabled turns a plugin off, or on again. The error is that of Update.
+func (c *Consents) SetDisabled(name string, off bool) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.update(func(f *consentFile, _ error) {
+		f.Disabled = append([]string{}, slices.DeleteFunc(f.Disabled, func(n string) bool { return n == name })...)
+		if off {
+			f.Disabled = append(f.Disabled, name)
+		}
+	})
+}
+
+// AdoptDisabled takes over the plugins that config.json had as disabled, when
+// this file never had any.
+func (c *Consents) AdoptDisabled(names []string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if f, _ := c.read(); f.Disabled != nil {
+		return nil
 	}
+	return c.update(func(f *consentFile, _ error) {
+		if f.Disabled == nil {
+			f.Disabled = append([]string{}, names...)
+		}
+	})
+}
+
+// Path is the file.
+func (c *Consents) Path() string { return c.path }
+
+func (c *Consents) read() (consentFile, error) {
+	if c.unsaved != nil {
+		return c.unsaved.clone(), nil
+	}
+	f := consentFile{Plugins: map[string]Consent{}}
 	data, err := os.ReadFile(c.path)
 	if err != nil {
-		return map[string]Consent{}, err
+		return f, err
 	}
-	var f consentFile
 	if err := json.Unmarshal(data, &f); err != nil {
-		return map[string]Consent{}, fmt.Errorf("%s is corrupt: %w", c.path, err)
+		return consentFile{Plugins: map[string]Consent{}}, fmt.Errorf("%s is corrupt: %w", c.path, err)
 	}
 	if f.Plugins == nil {
 		f.Plugins = map[string]Consent{}
 	}
-	return f.Plugins, nil
+	return f, nil
 }
 
 // Update changes the consents. An error says that they could not be written:
@@ -218,36 +266,48 @@ func (c *Consents) read() (map[string]Consent, error) {
 func (c *Consents) Update(fn func(map[string]Consent)) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.update(func(all map[string]Consent, _ error) { fn(all) })
+	return c.update(func(f *consentFile, _ error) { fn(f.Plugins) })
 }
 
-func (c *Consents) update(fn func(all map[string]Consent, readErr error)) error {
+// lockWait is how long a change waits for one of another klados, which takes
+// milliseconds.
+const lockWait = 2 * time.Second
+
+func (c *Consents) update(fn func(f *consentFile, readErr error)) error {
 	if err := os.MkdirAll(filepath.Dir(c.path), 0o750); err != nil {
 		return c.keep(fn, err)
 	}
-	all, err := c.read()
+	lock := flock.New(c.path+".lock", flock.SetPermissions(0o600))
+	ctx, cancel := context.WithTimeout(context.Background(), lockWait)
+	defer cancel()
+	// Without it a change that another klados makes just now can be lost, which
+	// is better than losing this one for certain.
+	_, _ = lock.TryLockContext(ctx, 10*time.Millisecond)
+	defer func() { _ = lock.Close() }()
+	f, err := c.read()
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		if _, aside := statefile.SetAside(c.path); aside != nil {
 			return c.keep(fn, errors.Join(err, aside))
 		}
 	}
-	fn(all, err)
-	data, err := json.MarshalIndent(consentFile{SchemaVersion: 1, Plugins: all}, "", "  ")
+	fn(&f, err)
+	f.SchemaVersion = 1
+	data, err := json.MarshalIndent(f, "", "  ")
 	if err != nil {
 		return err
 	}
 	if err := statefile.Write(c.path, data, 0o600); err != nil {
-		c.unsaved = all
+		c.unsaved = &f
 		return err
 	}
 	c.unsaved = nil
 	return nil
 }
 
-func (c *Consents) keep(fn func(map[string]Consent, error), cause error) error {
-	all, err := c.read()
-	fn(all, err)
-	c.unsaved = all
+func (c *Consents) keep(fn func(*consentFile, error), cause error) error {
+	f, err := c.read()
+	fn(&f, err)
+	c.unsaved = &f
 	return cause
 }
 
@@ -259,7 +319,8 @@ func (c *Consents) Adopt(l *Loader, dirs []string) error {
 	if _, err := c.read(); !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	return c.update(func(all map[string]Consent, readErr error) {
+	return c.update(func(f *consentFile, readErr error) {
+		all := f.Plugins
 		if !errors.Is(readErr, fs.ErrNotExist) {
 			return // another klados was faster
 		}

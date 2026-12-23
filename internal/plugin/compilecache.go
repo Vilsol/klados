@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/Vilsol/slox"
 	"github.com/tetratelabs/wazero"
@@ -58,9 +59,13 @@ func probeWritable(dir string) error {
 	return os.Remove(f.Name())
 }
 
-// PruneCompilationCache removes the cached modules no runtime used since
-// SetCompilationCacheDir, and those of other host generations. Call it once
-// the installed plugins have loaded.
+// cacheKept is how long a cached module stays without a start that uses it. Two
+// klados share the cache, maybe of two versions and with other plugins on, and
+// neither may take what the other is about to load.
+const cacheKept = 24 * time.Hour
+
+// PruneCompilationCache removes the cached modules that no klados started with
+// for cacheKept. Call it once the installed plugins have loaded.
 func PruneCompilationCache() error {
 	diskCache.mu.Lock()
 	base, used := diskCache.base, diskCache.used
@@ -76,7 +81,8 @@ func PruneCompilationCache() error {
 			return
 		}
 		for _, e := range entries {
-			if e.IsDir() && !keep(e.Name()) {
+			fi, err := e.Info()
+			if err == nil && e.IsDir() && !keep(e.Name()) && time.Since(fi.ModTime()) > cacheKept {
 				errs = append(errs, os.RemoveAll(filepath.Join(dir, e.Name())))
 			}
 		}
@@ -110,6 +116,8 @@ func cacheFor(ctx context.Context, pluginName string, wasm []byte) moduleCache {
 		return moduleCache{cache: wazero.NewCompilationCache()}
 	}
 	diskCache.used[key] = true
+	now := time.Now()
+	_ = os.Chtimes(dir, now, now)
 	return moduleCache{cache: c, dir: dir}
 }
 

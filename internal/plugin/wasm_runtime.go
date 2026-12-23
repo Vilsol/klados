@@ -279,7 +279,7 @@ func newWasmRuntime(ctx context.Context, wasmBytes []byte, pluginName string, pe
 		if err := os.MkdirAll(dataDir, 0o700); err != nil {
 			return fail(fmt.Errorf("creating data directory: %w", err))
 		}
-		modCfg = modCfg.WithFSConfig(wazero.NewFSConfig().(sysfs.FSConfig).WithSysFSMount(newDataFS(dataDir), "/data"))
+		modCfg = modCfg.WithFSConfig(wazero.NewFSConfig().(sysfs.FSConfig).WithSysFSMount(dataMount(dataDir, perms.second), "/data"))
 	}
 
 	initCtx, cancel := context.WithTimeout(base, limits.InitTimeout)

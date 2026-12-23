@@ -80,7 +80,7 @@ func TestCompilationCachePersistsCompiledModules(t *testing.T) {
 }
 
 // Entries are per module bytes and per host generation; pruning drops
-// what no loaded plugin used and other generations.
+// what no klados started with for a day, and leaves what another one uses.
 func TestCompilationCacheIsKeyedAndPruned(t *testing.T) {
 	dir := t.TempDir()
 	testza.AssertNoError(t, useCacheDir(t, dir))
@@ -89,15 +89,28 @@ func TestCompilationCacheIsKeyedAndPruned(t *testing.T) {
 	testza.AssertNoError(t, os.MkdirAll(stale, 0o700))
 	unused := filepath.Join(gen, "bbbb")
 	testza.AssertNoError(t, os.MkdirAll(unused, 0o700))
+	others := []string{filepath.Join(dir, "host-0.0.2-abi1", "cccc"), filepath.Join(gen, "dddd")}
+	for _, d := range others {
+		testza.AssertNoError(t, os.MkdirAll(d, 0o700))
+	}
+	old := time.Now().Add(-25 * time.Hour)
+	for _, d := range []string{filepath.Dir(stale), unused} {
+		testza.AssertNoError(t, os.Chtimes(d, old, old))
+	}
 
 	loadAndClose(t, guestWasm(t))
 	loadAndClose(t, tagged(guestWasm(t), "other build"))
 	testza.AssertLen(t, cacheFiles(t, gen), 2)
 
 	testza.AssertNoError(t, plugin.PruneCompilationCache())
-	testza.AssertEqual(t, gen, onlyEntry(t, dir))
-	_, err := os.Stat(unused)
-	testza.AssertTrue(t, os.IsNotExist(err))
+	for _, d := range []string{stale, unused} {
+		_, err := os.Stat(d)
+		testza.AssertTrue(t, os.IsNotExist(err), d)
+	}
+	for _, d := range others {
+		_, err := os.Stat(d)
+		testza.AssertNoError(t, err)
+	}
 	testza.AssertLen(t, cacheFiles(t, gen), 2)
 }
 

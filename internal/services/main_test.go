@@ -17,6 +17,9 @@ import (
 var goEnv []string
 
 func TestMain(m *testing.M) {
+	if os.Getenv(secondEnv) != "" {
+		os.Exit(secondKlados()) // on the folders of the test that started it
+	}
 	goEnv = captureGoEnv()
 	testenv.Main(m)
 }

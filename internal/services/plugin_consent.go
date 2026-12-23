@@ -275,7 +275,12 @@ func (s *PluginService) adoptConsents() error {
 	if err != nil {
 		return err
 	}
-	return s.consents.Adopt(s.loader, dirs)
+	if err := s.consents.Adopt(s.loader, dirs); err != nil {
+		return err
+	}
+	var disabled []string
+	s.appService.Config().Read(func(c *config.Config) { disabled = slices.Clone(c.DisabledPlugins) })
+	return s.consents.AdoptDisabled(disabled)
 }
 
 func (s *PluginService) open(q *pluginQuestion) PluginAnswer {
@@ -574,9 +579,7 @@ func (s *PluginService) install(q *pluginQuestion, components bool) (PluginAnswe
 	defer reloaded()
 	if _, listed := s.dir(name); listed {
 		s.appService.Emit("plugin:reloading", map[string]string{"name": name})
-		if err := s.unloadPlugin(name, false); err != nil {
-			slox.Warn(s.ctx, "plugin unload failed during an upgrade", "plugin", name, "error", err)
-		}
+		s.unlist(name)
 		s.mu.Lock()
 		delete(s.storages, name)
 		s.mu.Unlock()

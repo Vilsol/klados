@@ -29,6 +29,15 @@ type dataFS struct {
 	dir string
 }
 
+// dataMount is what the guest gets at /data; readOnly in a klados that does not
+// own the plugin.
+func dataMount(dir string, readOnly bool) experimentalsys.FS {
+	if readOnly {
+		return &sysfs.ReadFS{FS: newDataFS(dir)}
+	}
+	return newDataFS(dir)
+}
+
 func newDataFS(dir string) experimentalsys.FS {
 	return &dataFS{FS: sysfs.DirFS(dir), dir: dir}
 }

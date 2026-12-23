@@ -2,7 +2,7 @@ package plugin
 
 import (
 	"context"
-	"github.com/sasha-s/go-deadlock"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +10,7 @@ import (
 
 	"github.com/Vilsol/slox"
 	"github.com/fsnotify/fsnotify"
+	"github.com/sasha-s/go-deadlock"
 )
 
 // PluginWatcher watches plugin directories for changes and triggers reloads
@@ -17,6 +18,10 @@ import (
 type PluginWatcher struct {
 	watcher   *fsnotify.Watcher
 	onReload  func(name string)
+	onStorage func(name string)
+	folder    string // the plugins folder, "" until WatchFolder
+	consents  string
+	onFolder  func()
 	dirs      map[string]string // pluginDir → pluginName
 	debounces map[string]*time.Timer
 	stopped   bool
@@ -38,6 +43,18 @@ func NewPluginWatcher(ctx context.Context, onReload func(name string)) (*PluginW
 		ctx:       ctx,
 		done:      make(chan struct{}),
 	}, nil
+}
+
+// OnStorage has fn called when a plugin's storage was written, by whichever
+// klados. Call it before Start.
+func (w *PluginWatcher) OnStorage(fn func(name string)) { w.onStorage = fn }
+
+// WatchFolder has fn called after plugins came to or went from the plugins
+// folder, or what the user said of one (Consents.Path) changed: by another
+// klados, the command line, or by hand. Call it before Start.
+func (w *PluginWatcher) WatchFolder(folder, consents string, fn func()) error {
+	w.folder, w.consents, w.onFolder = folder, consents, fn
+	return errors.Join(w.watcher.Add(folder), w.watcher.Add(filepath.Dir(consents)))
 }
 
 // Watch adds a plugin directory and all its subdirectories to the watch list.
@@ -120,19 +137,31 @@ func (w *PluginWatcher) handleEvent(event fsnotify.Event) {
 		}
 	}
 
-	// Ignore runtime-written files that must not trigger a reload.
 	base := filepath.Base(event.Name)
-	if base == "storage.json" {
-		return
+	if event.Name == w.consents && w.consents != "" || filepath.Dir(event.Name) == w.folder && !strings.HasPrefix(base, ".") {
+		w.soon("", w.onFolder)
 	}
 
 	name, ok := w.pluginForPath(event.Name)
 	if !ok {
 		return
 	}
+	switch {
+	case strings.HasPrefix(base, "."+storageFile):
+		return // being written
+	case base == storageFile:
+		if w.onStorage != nil && !event.Op.Has(fsnotify.Remove) {
+			w.onStorage(name)
+		}
+		return
+	}
 
 	slox.Debug(w.ctx, "plugin file changed, scheduling reload", "plugin", name, "file", event.Name, "op", event.Op)
+	w.soon(name, func() { w.onReload(name) })
+}
 
+// soon calls fn once nothing asked for it again for a while.
+func (w *PluginWatcher) soon(name string, fn func()) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.stopped {
@@ -151,7 +180,7 @@ func (w *PluginWatcher) handleEvent(event fsnotify.Event) {
 		}
 		w.mu.Unlock()
 		if current {
-			w.onReload(name)
+			fn()
 		}
 	})
 	w.debounces[name] = timer
