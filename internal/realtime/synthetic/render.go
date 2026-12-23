@@ -213,13 +213,18 @@ func (c *Cluster) renderNamespace(b []byte, o object, meta bool) []byte {
 }
 
 var (
-	bareTemplate        = newForm(`{"apiVersion":"{{apiVersion}}","kind":"{{kind}}","metadata":{"name":"{{name}}","namespace":"{{namespace}}","uid":"{{uid}}","resourceVersion":"{{rv}}","creationTimestamp":"{{created}}"}}`)
+	bareTemplate  = newForm(`{"apiVersion":"{{apiVersion}}","kind":"{{kind}}","metadata":{"name":"{{name}}","namespace":"{{namespace}}","uid":"{{uid}}","resourceVersion":"{{rv}}","creationTimestamp":"{{created}}"}}`)
+	claimTemplate = newForm(`{"apiVersion":"v1","kind":"PersistentVolumeClaim","metadata":{"name":"{{name}}","namespace":"{{namespace}}","uid":"{{uid}}","resourceVersion":"{{rv}}","creationTimestamp":"{{created}}"},` +
+		`"spec":{"accessModes":["ReadWriteOnce"],"volumeName":"pv-{{name}}","resources":{"requests":{"storage":"1Gi"}}},"status":{"phase":"Bound","accessModes":["ReadWriteOnce"],"capacity":{"storage":"1Gi"}}}`)
 	bareClusterTemplate = newForm(`{"apiVersion":"{{apiVersion}}","kind":"{{kind}}","metadata":{"name":"{{name}}","uid":"{{uid}}","resourceVersion":"{{rv}}","creationTimestamp":"{{created}}"}}`)
 )
 
 func (c *Cluster) renderBare(b []byte, o object, meta bool) []byte {
 	k, v := kinds[o.kind], c.values(o)
 	v["apiVersion"], v["kind"] = k.apiVersion(), k.kind
+	if k.kind == "PersistentVolumeClaim" && !meta {
+		return claimTemplate.render(b, v, meta)
+	}
 	if k.namespaced {
 		return bareTemplate.render(b, v, meta)
 	}

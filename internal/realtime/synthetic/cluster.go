@@ -382,8 +382,12 @@ type Cluster struct {
 	stats sync.Map
 	// Bodies written with PUT, by kind and index (replace).
 	replaced map[[2]int]replacedObject
-	// made are the objects that a POST made, by madeKey.
-	made map[string][]byte
+	// made has the index of every object that a POST made, by madeKey, and
+	// named what those are called, by kind and index.
+	made  map[string]int
+	named sync.Map // [2]int to [2]string: namespace, name
+	// Whether named holds anything.
+	naming atomic.Bool
 	// Whether replaced holds anything, without mu.
 	replacing atomic.Bool
 	// Closed by ReleaseFull: the end of Config.HoldFull.
@@ -414,7 +418,7 @@ func New(cfg Config) *Cluster {
 		wake:       make(chan struct{}),
 		forbidden:  map[int]bool{},
 		replaced:   map[[2]int]replacedObject{},
-		made:       map[string][]byte{},
+		made:       map[string]int{},
 		released:   make(chan struct{}),
 	}
 	c.rv = 1000
@@ -443,6 +447,9 @@ func (c *Cluster) Changes() int64 { return c.changes.Load() }
 func (c *Cluster) Lists() int64 { return c.lists.Load() }
 
 func (c *Cluster) namespace(kind, index int) string {
+	if own, ok := c.ownName(kind, index); ok {
+		return own[0]
+	}
 	switch kind {
 	case kindEvents:
 		index %= max(1, c.cfg.count(GVRPods))
@@ -556,44 +563,63 @@ func (c *Cluster) replace(o object, name string, body map[string]any) ([]byte, e
 	return stored, nil
 }
 
-// replacement is the body a PUT stored for o, while o is still that version.
+// replacement is the body a PUT stored for o, while o is still that version. One
+// that a POST made has no other.
 func (c *Cluster) replacement(o object) ([]byte, bool) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	r, ok := c.replaced[[2]int{o.kind, o.index}]
-	return r.body, ok && r.rv == o.rv
+	c.mu.Unlock()
+	if !ok || r.rv == o.rv {
+		return r.body, ok
+	}
+	if _, own := c.ownName(o.kind, o.index); !own {
+		return nil, false
+	}
+	var body map[string]any
+	_ = json.Unmarshal(r.body, &body)
+	body["metadata"].(map[string]any)["resourceVersion"] = strconv.FormatUint(o.rv, 10)
+	out, _ := json.Marshal(body)
+	return out, true
 }
 
-// create stores body as an object of its own, as a POST does: GET by name returns
-// it. Lists and watches have the generated objects only.
+// create adds body as an object of its own, as a POST does. What becomes of it is
+// for a PATCH or a PUT to say.
 func (c *Cluster) create(kind int, namespace string, body map[string]any, dryRun bool) (map[string]any, error) {
 	meta, _ := body["metadata"].(map[string]any)
 	name, _ := meta["name"].(string)
 	if name == "" {
 		return nil, apierrors.NewBadRequest("metadata.name is missing")
 	}
-	key := madeKey(kind, namespace, name)
-	if _, exists := c.get(kind, namespace, name); exists || c.madeObject(key) != nil {
+	if _, exists := c.get(kind, namespace, name); exists {
 		return nil, apierrors.NewAlreadyExists(schemaGR(kinds[kind].resource), name)
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	meta["uid"] = "made-" + key
-	meta["resourceVersion"] = strconv.FormatUint(c.rv, 10)
-	if !dryRun {
-		c.made[key], _ = json.Marshal(body)
+	if dryRun {
+		return body, nil
 	}
-	return body, nil
+	c.mu.Lock()
+	i := len(c.entries[kind])
+	c.entries[kind] = append(c.entries[kind], entry{})
+	c.made[madeKey(kind, namespace, name)] = i
+	c.named.Store([2]int{kind, i}, [2]string{namespace, name})
+	c.naming.Store(true)
+	c.mu.Unlock()
+	err := c.mutate(kinds[kind].gvr, i, func(_ int, e *entry) watch.EventType {
+		meta["uid"], meta["resourceVersion"] = uid(kind, i, 0), strconv.FormatUint(c.rv, 10)
+		meta["creationTimestamp"] = time.Now().UTC().Format(time.RFC3339)
+		if namespace != "" {
+			meta["namespace"] = namespace
+		}
+		stored, _ := json.Marshal(body)
+		c.replaced[[2]int{kind, i}] = replacedObject{rv: c.rv, body: stored}
+		c.replacing.Store(true)
+		e.alive = true
+		return watch.Added
+	})
+	return body, err
 }
 
 func madeKey(kind int, namespace, name string) string {
 	return strconv.Itoa(kind) + "/" + namespace + "/" + name
-}
-
-func (c *Cluster) madeObject(key string) []byte {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.made[key]
 }
 
 // Delete deletes object i of gvr; watches see it.
@@ -648,7 +674,22 @@ func (c *Cluster) Name(gvr string, i int) string {
 	return c.name(k, i)
 }
 
+// ownName is the namespace and the name of an object that a POST made.
+func (c *Cluster) ownName(kind, i int) ([2]string, bool) {
+	if !c.naming.Load() {
+		return [2]string{}, false
+	}
+	own, ok := c.named.Load([2]int{kind, i})
+	if !ok {
+		return [2]string{}, false
+	}
+	return own.([2]string), true
+}
+
 func (c *Cluster) name(kind, i int) string {
+	if own, ok := c.ownName(kind, i); ok {
+		return own[1]
+	}
 	if kind == kindSecrets {
 		if r, ok := c.helmRelease(i); ok {
 			return r.name()
@@ -845,6 +886,12 @@ func (c *Cluster) page(q query, start, limit int) (objs []object, rv uint64, nex
 
 // get returns the object of kind with that name, if it exists.
 func (c *Cluster) get(kind int, namespace, name string) (object, bool) {
+	c.mu.Lock()
+	if i, ok := c.made[madeKey(kind, namespace, name)]; ok {
+		defer c.mu.Unlock()
+		return c.objectAt(kind, i), c.entries[kind][i].alive
+	}
+	c.mu.Unlock()
 	prefix := kinds[kind].prefix + "-"
 	if kind == kindNamespaces {
 		prefix = "ns-"
