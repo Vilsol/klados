@@ -371,6 +371,59 @@ func TestReadsOnly_RefusesTheWritesOfItsCallsAlone(t *testing.T) {
 	testza.AssertNoError(t, m.Serve(context.Background(), Request{Context: id, Write: "deleting a resource"}, remove))
 }
 
+// What only tries a write out passes where nothing may be written, if it says so
+// and is one: the API server is told to store nothing, and sees it itself.
+func TestDryRuns_PassWhereWritesDoNot(t *testing.T) {
+	var got []string
+	outage := clustertest.Serve(t, &countingAPI{api: syntheticAPI(), hold: func(r *http.Request) {
+		if r.Method != http.MethodGet {
+			got = append(got, r.Method+" "+r.URL.Path+"?"+r.URL.RawQuery)
+		}
+	}})
+	m := NewManager(func(string, any) {}, nil, noopLogger())
+	m.QuickMonitorForTest()
+	m.RefuseWrites()
+	t.Setenv("KUBECONFIG", clustertest.Kubeconfig(t, "{}", map[string]string{"prod": outage.URL()}))
+	testza.AssertNoError(t, m.LoadKubeconfigs(nil))
+	id := string(onlyID(t, m, "prod"))
+	bg := context.Background()
+	testza.AssertNoError(t, m.Connect(bg, id))
+	t.Cleanup(func() { _ = m.DisconnectAll() })
+	conn, err := m.GetConnection(id)
+	testza.AssertNoError(t, err)
+	create := func(dryRun ...string) func(context.Context) error {
+		return func(ctx context.Context) error {
+			req := conn.Clientset.CoreV1().RESTClient().Post().Namespace("ns-000").Resource("pods").SetHeader("Content-Type", "application/json").Body([]byte(`{"kind":"Pod","apiVersion":"v1","metadata":{"name":"x"}}`))
+			for _, v := range dryRun {
+				req.Param("dryRun", v)
+			}
+			return req.Do(ctx).Error()
+		}
+	}
+	through := func(sub string) func(context.Context) error {
+		return func(ctx context.Context) error {
+			return conn.Clientset.CoreV1().RESTClient().Post().Namespace("ns-000").Resource("pods").Name("pod-0000000").SubResource(sub).Param("dryRun", "All").Do(ctx).Error()
+		}
+	}
+	refused := func(err error) bool {
+		_, ok := errors.AsType[*WriteRefusedError](err)
+		return ok
+	}
+	for name, ctx := range map[string]context.Context{"plain": DryRuns(bg), "under ReadsOnly": DryRuns(ReadsOnly(bg)), "before it": ReadsOnly(DryRuns(bg))} {
+		testza.AssertNoError(t, create("All")(ctx), name)
+		testza.AssertTrue(t, refused(create()(ctx)), name)
+		testza.AssertTrue(t, refused(create("Some")(ctx)), name)
+		testza.AssertTrue(t, refused(create("All", "Some")(ctx)), name)
+		testza.AssertTrue(t, refused(through("exec")(ctx)), name)
+		testza.AssertTrue(t, refused(through("proxy")(ctx)), name)
+	}
+	testza.AssertNoError(t, m.Serve(ReadsOnly(bg), Request{Context: id}, func(ctx context.Context) error { return create("All")(DryRuns(ctx)) }))
+	testza.AssertTrue(t, refused(create("All")(bg)), "it does not say so")
+	testza.AssertTrue(t, refused(create("All")(Writing(bg, nil))), "it says that it writes")
+	const sent = "POST /api/v1/namespaces/ns-000/pods?dryRun=All"
+	testza.AssertEqual(t, []string{sent, sent, sent, sent}, got)
+}
+
 // A write that nobody named goes to no cluster, whoever sends it: a service
 // that calls a client itself, one that a read passes through, or a library.
 func TestGate_AWriteMustBeNamed(t *testing.T) {

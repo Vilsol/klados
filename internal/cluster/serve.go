@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptrace"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -26,12 +27,15 @@ import (
 //     the operation's calls was answered or sent a write; then it waits.
 //
 // Whatever its mark, no write is ever sent twice, and none is sent that was
-// not named as one: by Request.Write, or by Writing.
+// not named as one: by Request.Write, or by Writing. What only tries a write out
+// (DryRuns) is none.
 type manner struct {
 	failFast bool
 	op       *operation
 	// reads: see ReadsOnly.
 	reads bool
+	// dryRuns: see DryRuns.
+	dryRuns bool
 	// writes and allowed: see Writing.
 	writes  bool
 	allowed func() error
@@ -79,6 +83,16 @@ func Writing(ctx context.Context, allowed func() error) context.Context {
 func ReadsOnly(ctx context.Context) context.Context {
 	m := mannerOf(ctx)
 	m.reads = true
+	return m.mark(ctx)
+}
+
+// DryRuns returns the context of calls that ask the API server what a write would
+// do (dryRun=All), which changes nothing: the gate lets those pass as reads,
+// also after Manager.RefuseWrites and under ReadsOnly. One that lacks dryRun=All
+// is a write as any other.
+func DryRuns(ctx context.Context) context.Context {
+	m := mannerOf(ctx)
+	m.dryRuns = true
 	return m.mark(ctx)
 }
 
@@ -154,6 +168,13 @@ func isWrite(req *http.Request) bool {
 		return false
 	}
 	return !strings.Contains(req.URL.Path, "/apis/authorization.k8s.io/")
+}
+
+// isDryRun: the API server is told to store nothing. What only passes through it
+// may not know of that: a request for a pod, a service or a node (proxy).
+func isDryRun(req *http.Request) bool {
+	return slices.Equal(req.URL.Query()["dryRun"], []string{"All"}) &&
+		!opensTunnel(req) && !slices.Contains(strings.Split(req.URL.Path, "/"), "proxy")
 }
 
 // opensTunnel: a shell, an attach or a port-forward, which is a GET when it
