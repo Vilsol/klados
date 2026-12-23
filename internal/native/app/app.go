@@ -95,8 +95,9 @@ type App struct {
 	panels   *panelview.Session
 	toasts   tmpl.Toasts
 
-	w   *gui.Window
-	now func() time.Time
+	w         *gui.Window
+	now       func() time.Time
+	shortcuts []shortcut
 
 	overlay overlay
 	// change is asked about, or being done, in a dialog; nil for none.

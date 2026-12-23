@@ -113,7 +113,7 @@ func (a *App) filters(w *gui.Window, c *look.Colors) gui.View {
 		}
 	}
 	keys := a.pickerKeys(&p.Cursor, len(found), height)
-	says, hint := "Find a saved filter", "Enter: use it  ·  F2: rename  ·  Shift+Delete: delete"
+	says, hint := "Find a saved filter", "Enter: use it  ·  "+a.hint([2]string{"rename-filter", "rename"}, [2]string{"delete-filter", "delete"})
 	switch {
 	case p.Renamed != nil:
 		says, hint = "Another name for "+p.Renamed.Name, "Enter: rename  ·  Escape: leave it as it is"

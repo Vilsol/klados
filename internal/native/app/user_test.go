@@ -373,7 +373,7 @@ func (u *user) wheel(role, name string, notches float32) {
 	u.settle()
 }
 
-var keys = map[string]gui.KeyCode{
+var keyNames = map[string]gui.KeyCode{
 	"Backspace": gui.KeyBackspace, "Delete": gui.KeyDelete, "Down": gui.KeyDown, "End": gui.KeyEnd, "Enter": gui.KeyEnter, "Escape": gui.KeyEscape,
 	"F2": gui.KeyF2, "F3": gui.KeyF3, "F5": gui.KeyF5, "F6": gui.KeyF6, "F10": gui.KeyF10, "Home": gui.KeyHome, "Left": gui.KeyLeft, "PageDown": gui.KeyPageDown, "PageUp": gui.KeyPageUp,
 	"Right": gui.KeyRight, "Space": gui.KeySpace, "Tab": gui.KeyTab, "Up": gui.KeyUp,
@@ -389,7 +389,7 @@ func (u *user) press(chords ...string) {
 			mods |= map[string]gui.Modifier{"Ctrl": gui.ModCtrl, "Alt": gui.ModAlt, "Shift": gui.ModShift}[m]
 		}
 		last := parts[len(parts)-1]
-		code, ok := keys[last]
+		code, ok := keyNames[last]
 		if !ok && len(last) == 1 {
 			code = gui.KeyCode(last[0])
 		} else if !ok {

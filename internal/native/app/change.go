@@ -397,21 +397,3 @@ func (a *App) copyNames(w *gui.Window, objects []realtime.ObjectKey) {
 	w.SetClipboard(strings.Join(names, "\n"))
 	a.sh.Say("Copied " + counted(len(names), "name"))
 }
-
-// onListKey has the keys that are about what is picked in the list, or its
-// selected row.
-func (a *App) onListKey(e *gui.Event, w *gui.Window) bool {
-	if id := w.FocusID(); !a.listShown() || (id != listID+":rows" && !strings.HasPrefix(id, picksID)) {
-		return false
-	}
-	switch {
-	case e.KeyCode == gui.KeyDelete && e.Modifiers == 0:
-		a.ask(w, services.BulkDelete, a.sh.List().Chosen())
-	case e.KeyCode == gui.KeyC && e.Modifiers == gui.ModCtrl|gui.ModShift:
-		a.copyNames(w, a.sh.List().Chosen())
-	default:
-		return false
-	}
-	w.InvalidateLayout()
-	return true
-}

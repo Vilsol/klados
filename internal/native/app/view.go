@@ -1,6 +1,8 @@
 package app
 
 import (
+	"strings"
+
 	"github.com/go-gui-org/go-gui/gui"
 
 	"github.com/Vilsol/klados/internal/native/look"
@@ -88,7 +90,7 @@ func (a *App) header(w *gui.Window, c *look.Colors) gui.View {
 	}
 	content = append(content, look.Gap())
 	if width >= narrowWindow {
-		content = append(content, look.Button{ID: "header:find", Icon: gui.IconSearch, Label: "Find…   Ctrl+K", Says: "Find a kind, a cluster or a command", Do: a.togglePalette}.View(c))
+		content = append(content, look.Button{ID: "header:find", Icon: gui.IconSearch, Label: strings.TrimSpace("Find…   " + a.keyOf("command-palette")), Says: "Find a kind, an object, a cluster or a command", Do: a.togglePalette}.View(c))
 	}
 	tone := list.Warn
 	if a.sh.AllowsWrites() {
@@ -186,9 +188,9 @@ func (a *App) status(w *gui.Window, c *look.Colors) gui.View {
 			A11YCfg: gui.A11YCfg{A11YLabel: said}, Content: []gui.View{look.Strong(look.CutMiddle(w, said, 12, true, max(float32(width)-360, 200)), c.Fg, 12)},
 		}))
 	} else if width, _ := w.WindowSize(); width >= narrowWindow {
-		hint := "? for the keys"
+		hint := a.hint([2]string{"shortcut-help", "the keys"})
 		if !a.sh.AllowsWrites() {
-			hint = "Read-only: nothing here changes a cluster  ·  " + hint
+			hint = strings.TrimSuffix("Read-only: nothing here changes a cluster  ·  "+hint, "  ·  ")
 		}
 		content = append(content, look.Gap(), look.Small(hint, c.Muted))
 	}
