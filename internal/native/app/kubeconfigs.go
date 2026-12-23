@@ -16,6 +16,7 @@ import (
 	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/session"
 	"github.com/Vilsol/klados/internal/ui/backend"
+	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/shell"
 )
 
@@ -27,6 +28,8 @@ type clusterList struct {
 	read      bool
 	order     string
 	favorites []string
+	// table has the columns, nil until they are read.
+	table *list.Table
 	// problems are shown if they are open, or, before the user said, if there is
 	// one with a file.
 	problems, said bool
@@ -36,6 +39,9 @@ func (a *App) readClusterList() {
 	if l := &a.clusters; !l.read {
 		l.read = true
 		a.svc.Session.Read(func(s *session.Session) { l.order, l.favorites = s.ContextOrder, slices.Clone(s.FavoriteContexts) })
+		if l.order == "" && a.clusterTable().Sort().ColumnID != "" {
+			l.order = shell.ByColumn // that of config.json
+		}
 	}
 }
 
@@ -52,10 +58,9 @@ func (a *App) toggleCluster(id cluster.ContextID) {
 
 func (a *App) orderClusters(w *gui.Window) {
 	var all []shell.Command
-	for _, o := range [][2]string{{"", "By name"}, {shell.ByState, "The connected ones first"}, {shell.ByFile, "As in the kubeconfigs"}} {
+	for _, o := range [][2]string{{shell.ByName, "By name"}, {shell.ByState, "The connected ones first"}, {shell.ByFile, "As in the kubeconfigs"}} {
 		all = append(all, shell.Command{Title: o[1], Do: func() {
-			a.clusters.order = o[0]
-			a.svc.Session.Update(func(s *session.Session) { s.ContextOrder = o[0] })
+			a.setClusterOrder(o[0])
 		}})
 	}
 	p := a.sh.OpenChoice(all)

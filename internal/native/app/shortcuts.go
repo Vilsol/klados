@@ -90,7 +90,7 @@ func (a *App) commandList() []command {
 		{id: "rename-filter", group: resources, title: "Rename the saved filter", keys: "F2", anywhere: true, when: a.onOwnFilter, do: a.renameFilter},
 		{id: "delete-filter", group: resources, title: "Delete the saved filter", keys: "Shift+Delete", anywhere: true, inText: true, when: a.onOwnFilter, do: a.deleteFilter},
 		{id: "drop-word", group: resources, title: "Take the last word out of the filter", keys: "Backspace", inText: true, when: func() bool { return a.listShown() && a.list.WordBefore() }, do: func(w *gui.Window) { a.list.DropWord(w) }},
-		{id: "columns", group: resources, title: "Choose columns", keys: "Alt+O", when: a.listShown, do: a.openColumns},
+		{id: "columns", group: resources, title: "Choose columns", keys: "Alt+O", when: func() bool { return a.listShown() || a.onClusters() }, do: a.openColumns},
 		{id: "latest-events", group: resources, title: "Jump to the latest events", keys: "Alt+E", when: a.eventsPaused, do: a.followEvents},
 
 		{id: "whole", group: inObject, title: "Give the object, or the bottom panel, all the room, or take it back", keys: "Alt+Enter", when: func() bool { return a.sh.Object() != nil || a.canSizeBottom() }, do: func(w *gui.Window) {

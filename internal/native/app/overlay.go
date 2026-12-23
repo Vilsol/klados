@@ -81,7 +81,7 @@ func (a *App) openNamespaces(w *gui.Window) {
 }
 
 func (a *App) openColumns(w *gui.Window) {
-	a.openOverlay(w, overlay{kind: overColumns, columns: shell.OpenColumns(a.sh.List().Table.Layout())})
+	a.openOverlay(w, overlay{kind: overColumns, columns: shell.OpenColumns(a.columnsTable().Layout())})
 }
 
 // closeOverlay gives the keyboard back to what had it.
@@ -367,11 +367,10 @@ func (a *App) atNamespace() string {
 
 func (a *App) columns(w *gui.Window, c *look.Colors) gui.View {
 	p := a.overlay.columns
-	l := a.sh.List()
-	if l == nil || l.Table == nil {
+	t := a.columnsTable()
+	if t == nil {
 		return overBox("over:columns", "Choose columns", 460, c, look.Small("There is no list", c.Muted))
 	}
-	t := l.Table
 	found := p.Rows(t.Layout())
 	p.Move(0, len(found))
 	width, height := overSize(w, len(found))
@@ -415,17 +414,17 @@ func (a *App) columns(w *gui.Window, c *look.Colors) gui.View {
 			return overLine("over:row-"+strconv.Itoa(i), col.Title+", "+note, i == p.At, col.Shown, c, func(*gui.Window) { toggle(i) }, line...)
 		}))
 	}
-	compact := a.sh.Compact()
+	foot := []gui.View{look.Button{ID: "over:reset", Label: "Reset", Says: "Reset the columns, their widths and the sort", Do: func(w *gui.Window) {
+		t.ResetColumns()
+		a.openColumns(w)
+	}}.View(c)}
+	if !a.onClusters() {
+		compact := a.sh.Compact()
+		foot = append(foot, look.Button{ID: "over:compact", Label: "Compact rows", On: compact, Do: func(*gui.Window) { a.sh.SetCompact(!compact) }}.View(c))
+	}
 	return overBox("over:columns", "Choose columns", width, c, append(content, gui.Row(gui.ContainerCfg{
 		Sizing: gui.FillFit, Padding: gui.NewPadding(4, 8, 2, 8), Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle,
-		Content: []gui.View{
-			look.Button{ID: "over:reset", Label: "Reset", Says: "Reset the columns, their widths and the sort", Do: func(w *gui.Window) {
-				t.ResetColumns()
-				a.openColumns(w)
-			}}.View(c),
-			look.Button{ID: "over:compact", Label: "Compact rows", On: compact, Do: func(*gui.Window) { a.sh.SetCompact(!compact) }}.View(c),
-			look.Gap(), look.Text("Enter, Space or a click: show or hide", c.Muted, 11),
-		},
+		Content: append(foot, look.Gap(), look.Text("Enter, Space or a click: show or hide", c.Muted, 11)),
 	}))...)
 }
 

@@ -9,10 +9,18 @@ import (
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/native/look"
+	core "github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/shell"
 )
 
-const clusterRow = 48
+const (
+	clusterRow = 48
+	// clusterGap is between the cells, and clusterSide what is beside the columns: the
+	// dot, the buttons and the gaps.
+	clusterGap  = 10
+	clusterSide = 40
+	clusterDot  = 9
+)
 
 func (a *App) onClusters() bool { return a.sh.Place() == shell.Place{} }
 
@@ -21,6 +29,9 @@ func (a *App) clusterPage(w *gui.Window, c *look.Colors) gui.View {
 	snap := a.sh.Snapshot()
 	a.readClusterList()
 	list := shell.Clusters(snap.Contexts, a.clusters.filter, a.clusters.order, a.clusters.favorites)
+	if a.clusters.order == shell.ByColumn {
+		shell.SortClusters(list, a.clusterTable().Sort(), a.clusters.favorites)
+	}
 	at := &a.clusters.at
 	at.Move(0, len(list))
 	width, _ := w.WindowSize()
@@ -35,6 +46,7 @@ func (a *App) clusterPage(w *gui.Window, c *look.Colors) gui.View {
 		}}.View(c))
 	}
 	head = append(head, look.Gap(), look.Button{ID: "clusters:order", Label: "Order…", Says: "Order of the clusters", Do: a.orderClusters}.View(c),
+		look.Button{ID: "clusters:columns", Label: "Columns", Says: "Choose columns", Do: a.openColumns}.View(c),
 		look.Button{ID: "clusters:add", Icon: gui.IconPlus, Label: "Add…", Says: "Add a kubeconfig", Do: a.addKubeconfig}.View(c))
 	content := []gui.View{gui.Row(gui.ContainerCfg{
 		Sizing: gui.FillFixed, Height: look.Room(38), Padding: gui.NewPadding(8, 12, 2, 12), Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Clip: true, Content: head,
@@ -58,7 +70,7 @@ func (a *App) clusterPage(w *gui.Window, c *look.Colors) gui.View {
 					switch {
 					case k == gui.KeyEscape && a.clusters.filter != "":
 						a.clusters.filter = ""
-					case k == gui.KeyEscape, k == gui.KeyTab:
+					case k == gui.KeyEscape:
 						w.SetFocus(clusterID)
 					default:
 						return a.moveCluster(k, list, w)
@@ -66,7 +78,7 @@ func (a *App) clusterPage(w *gui.Window, c *look.Colors) gui.View {
 					return true
 				})},
 			})},
-		}), look.Rule(c), a.clusterRows(w, c, list))
+		}), a.clusterRows(w, c, list))
 	}
 	return gui.Column(gui.ContainerCfg{
 		Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true, Content: content,
@@ -116,6 +128,11 @@ func (a *App) clusterRows(w *gui.Window, c *look.Colors, list []cluster.KubeCont
 	focused := w.IsFocus(clusterID) || w.IsFocus(clusterBox)
 	width, _ := w.WindowSize()
 	at := &a.clusters.at
+	larger := look.Room(100) / 100 // the text, and so the columns
+	cols, widths, without := shell.ClusterCells(a.clusterTable(), (float32(width)-clusterSide-look.Room(clusterButtons))/larger, clusterGap/larger)
+	for i := range widths {
+		widths[i] *= larger
+	}
 	var body gui.View
 	if len(list) == 0 {
 		body = message("clusters:nomatch", "No cluster matches this filter", false, c, look.Text("No cluster matches this filter", c.Fg, 14))
@@ -124,11 +141,11 @@ func (a *App) clusterRows(w *gui.Window, c *look.Colors, list []cluster.KubeCont
 			Color: c.Bg, A11YCfg: gui.A11YCfg{A11YLabel: "Clusters"},
 			ItemKey: func(i int) string { return string(list[i].ID) },
 			ItemView: func(i int, _ float32) gui.View {
-				return a.clusterRow(w, c, list[i], float32(width), focused && i == at.At)
+				return a.clusterRow(w, c, list[i], cols, widths, without, focused && i == at.At)
 			},
 		})
 	}
-	return gui.Column(gui.ContainerCfg{
+	return gui.Column(gui.ContainerCfg{Sizing: gui.FillFill, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Content: []gui.View{a.clusterTitles(w, c, cols, widths), look.Rule(c), gui.Column(gui.ContainerCfg{
 		ID: clusterID, Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true,
 		Focusable: true, A11YRole: gui.AccessRoleList, A11YCfg: gui.A11YCfg{A11YLabel: "Clusters"},
 		OnKeyDown: func(ctx gui.EventCtx) {
@@ -176,49 +193,48 @@ func (a *App) clusterRows(w *gui.Window, c *look.Colors, list []cluster.KubeCont
 			}
 		},
 		Content: []gui.View{body},
-	})
+	})}})
 }
 
-func (a *App) clusterRow(w *gui.Window, c *look.Colors, kc cluster.KubeContext, width float32, cursor bool) gui.View {
+// clusterButtons is the room of those at the end of a row.
+const clusterButtons = 175
+
+// clusterRow is a context with the columns that have a place; what those without one
+// would say of its cluster and user is under its name.
+func (a *App) clusterRow(w *gui.Window, c *look.Colors, kc cluster.KubeContext, cols []core.Column, widths []float32, without []string, cursor bool) gui.View {
 	conn := shell.ConnectionOf(kc)
 	id := string(kc.ID)
-	const (
-		buttons  = 160
-		versions = 210
-	)
-	room := width - 88 - look.Room(buttons)
-	nameWidth, states := room*0.42, room*0.58
-	wide := width >= 900
-	if wide {
-		states -= versions
-	}
-	cell := func(width float32, content ...gui.View) gui.View {
-		return gui.Column(gui.ContainerCfg{
-			Sizing: gui.FixedFit, Width: width, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(2), SizeBorder: gui.NoBorder, Clip: true, Content: content,
-		})
-	}
 	about := "cluster " + kc.Cluster + " · user " + kc.User
+	var under []string
 	if kc.SourceLabel != "" { // another one has its name
-		about = home(kc.SourcePath) + " · " + about
+		under = append(under, home(kc.SourcePath))
+		about = under[0] + " · " + about
 	}
-	state := []gui.View{look.Badge(conn.Label, c.Tones[conn.Tone])}
-	if conn.Message != "" {
-		state = append(state, look.Text(look.Cut(w, conn.Message, 11, false, states-12), c.Muted, 11))
-	}
-	content := []gui.View{
-		look.Dot(dotOf(c, conn.Tone), 9),
-		cell(nameWidth, look.Strong(look.CutMiddle(w, kc.DisplayName, 14, true, nameWidth-12), c.Fg, 14), look.Text(look.Cut(w, about, 11, false, nameWidth-12), c.Muted, 11)),
-		cell(states, state...),
-	}
-	if wide {
-		version := []gui.View{}
-		if kc.ServerVersion != "" {
-			version = append(version, look.Small(look.Cut(w, kc.ServerVersion, 12, false, versions-12), c.Fg))
+	for _, column := range without {
+		if text := shell.ClusterCell(kc, column); text != "" && (column == "Cluster" || column == "User") {
+			under = append(under, strings.ToLower(column)+" "+text)
 		}
-		if kc.Provider != "" {
-			version = append(version, look.Text(look.Cut(w, kc.Provider, 11, false, versions-12), c.Muted, 11))
+	}
+	content := []gui.View{look.Dot(dotOf(c, conn.Tone), clusterDot)}
+	for i, col := range cols {
+		room, lines := widths[i]-8, []gui.View{}
+		switch text := shell.ClusterCell(kc, col.ID); {
+		case col.ID == core.NameID:
+			lines = append(lines, look.Strong(look.CutMiddle(w, text, 14, true, room), c.Fg, 14))
+			if len(under) > 0 {
+				lines = append(lines, look.Text(look.Cut(w, strings.Join(under, " · "), 11, false, room), c.Muted, 11))
+			}
+		case col.ID == "Status":
+			lines = append(lines, look.Badge(conn.Label, c.Tones[conn.Tone]))
+			if conn.Message != "" {
+				lines = append(lines, look.Text(look.Cut(w, conn.Message, 11, false, room), c.Muted, 11))
+			}
+		case text != "":
+			lines = append(lines, look.Text(look.Cut(w, text, 13, false, room), c.Fg, 13))
 		}
-		content = append(content, cell(versions, version...))
+		content = append(content, gui.Column(gui.ContainerCfg{
+			Sizing: gui.FixedFit, Width: widths[i], Padding: gui.PaddingNone, Spacing: gui.SpacingPx(2), SizeBorder: gui.NoBorder, Clip: true, Content: lines,
+		}))
 	}
 	button := look.Button{ID: "clusters:connect-" + id, Label: "Connect", Says: "Connect " + kc.DisplayName, MinWidth: 90, Do: func(*gui.Window) { a.sh.Store.Connect(kc.ID) }}
 	if conn.Up {
@@ -240,7 +256,7 @@ func (a *App) clusterRow(w *gui.Window, c *look.Colors, kc cluster.KubeContext, 
 	}
 	return gui.Row(gui.ContainerCfg{
 		ID: "clusters:row-" + id, Sizing: gui.FillFixed, Height: look.Room(clusterRow), Color: c.Bg, ColorBorder: border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(0),
-		Padding: gui.NewPadding(0, 11, 0, 11), Spacing: gui.SpacingPx(10), VAlign: gui.VAlignMiddle, Clip: true,
+		Padding: gui.NewPadding(0, 11, 0, 11), Spacing: gui.SpacingPx(clusterGap), VAlign: gui.VAlignMiddle, Clip: true,
 		Hover:    gui.HoverStyle{Color: c.Hover, Cursor: gui.CursorPointingHand},
 		A11YRole: gui.AccessRoleListItem, A11YState: access, A11YCfg: gui.A11YCfg{A11YLabel: kc.DisplayName, A11YDescription: strings.TrimSpace(conn.Label+" "+conn.Message) + "  ·  " + about},
 		Content: content,

@@ -121,6 +121,9 @@ func (s *Shell) Page() (Page, bool) {
 const (
 	ByState = "state" // the connected ones first
 	ByFile  = "file"  // as in the kubeconfigs
+	ByName  = "name"  // as "", chosen
+	// ByColumn is that of a column (SortClusters).
+	ByColumn = "column"
 )
 
 // Clusters are the contexts that have the words of filter in their name,
