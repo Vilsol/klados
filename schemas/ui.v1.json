@@ -87,6 +87,11 @@
       "description": "A kind as group.version.resource; the core group is written core.",
       "examples": ["apps.v1.deployments", "core.v1.pods", "kustomize.toolkit.fluxcd.io.v1.kustomizations"]
     },
+    "GvrOrCel": {
+      "type": "string", "minLength": 1, "maxLength": 4096, "x-cel": "string", "x-gvr": true,
+      "description": "A kind as group.version.resource, written out; anything else is a CEL expression yielding one.",
+      "examples": ["apps.v1.deployments", "spec.group + '.' + let.version + '.' + spec.names.plural"]
+    },
     "GvrOrAny": {
       "type": "string",
       "pattern": "^(\\*|[a-z0-9]([a-z0-9.-]*[a-z0-9])?\\.v[0-9]+((alpha|beta)[0-9]+)?\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)$",
@@ -1480,7 +1485,7 @@
       "dependentSchemas": { "to": { "$ref": "#/$defs/NavigateRules" } },
       "properties": {
         "to": { "enum": ["list", "page", "overview", "events", "tab"], "description": "list of a kind, a page of this plugin, the cluster overview, the events page, or a tab of the panel's object." },
-        "gvr": { "$ref": "#/$defs/Gvr", "description": "list: the kind." },
+        "gvr": { "$ref": "#/$defs/GvrOrCel", "description": "list: the kind, or a CEL expression for it." },
         "namespaces": { "$ref": "#/$defs/CelList", "description": "list, events: namespaces to select." },
         "labelSelector": { "$ref": "#/$defs/CelString", "description": "list: a label filter." },
         "search": { "$ref": "#/$defs/Text", "description": "list, events: search text." },

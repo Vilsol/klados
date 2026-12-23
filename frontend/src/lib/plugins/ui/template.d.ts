@@ -5932,7 +5932,7 @@ export interface NavigateSpec {
    */
   to: "list" | "page" | "overview" | "events" | "tab";
   /**
-   * list: the kind.
+   * list: the kind, or a CEL expression for it.
    */
   gvr?: string;
   /**

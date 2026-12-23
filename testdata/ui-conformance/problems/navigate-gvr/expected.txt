@@ -1,0 +1,1 @@
+ui/tab.yaml:7:49: warning: /blocks/0/actions/0/navigate/gvr: `pods.v1` is not a GVR, so it is compiled as an expression that reads the field pods; write a GVR as apps.v1.deployments, or core.v1.pods for the core group

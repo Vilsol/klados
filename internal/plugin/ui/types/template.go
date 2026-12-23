@@ -2341,6 +2341,27 @@ func (j *GvrOrAny) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// A kind as group.version.resource, written out; anything else is a CEL expression
+// yielding one.
+type GvrOrCel string
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *GvrOrCel) UnmarshalJSON(value []byte) error {
+	type Plain GvrOrCel
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "", 1)
+	}
+	if utf8.RuneCountInString(string(plain)) > 4096 {
+		return fmt.Errorf("field %s length: must be <= %d", "", 4096)
+	}
+	*j = GvrOrCel(plain)
+	return nil
+}
+
 // UnmarshalJSON implements json.Unmarshaler.
 func (j *Gvr) UnmarshalJSON(value []byte) error {
 	type Plain Gvr
@@ -3392,8 +3413,8 @@ type NavigateRules interface{}
 
 // A place in the app.
 type NavigateSpec struct {
-	// list: the kind.
-	Gvr *Gvr `json:"gvr,omitempty"`
+	// list: the kind, or a CEL expression for it.
+	Gvr *GvrOrCel `json:"gvr,omitempty"`
 
 	// list: a label filter.
 	LabelSelector *CelString `json:"labelSelector,omitempty"`

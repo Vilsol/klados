@@ -1,0 +1,60 @@
+{
+  "apiVersion": "apiextensions.k8s.io/v1",
+  "kind": "CustomResourceDefinition",
+  "metadata": {
+    "name": "widgets.example.com",
+    "uid": "6b1f0c52-0000-4000-8000-000000000018",
+    "resourceVersion": "1000",
+    "creationTimestamp": "2026-12-19T09:00:00Z"
+  },
+  "spec": {
+    "group": "example.com",
+    "scope": "Namespaced",
+    "names": {
+      "plural": "widgets",
+      "singular": "widget",
+      "kind": "Widget",
+      "listKind": "WidgetList"
+    },
+    "versions": [
+      {
+        "name": "v1",
+        "served": true,
+        "storage": false,
+        "schema": {
+          "openAPIV3Schema": {
+            "type": "object"
+          }
+        }
+      },
+      {
+        "name": "v1beta1",
+        "served": true,
+        "storage": true
+      },
+      {
+        "name": "v1alpha1",
+        "served": false,
+        "storage": false,
+        "deprecated": true,
+        "deprecationWarning": "example.com/v1alpha1 Widget is deprecated; use example.com/v1"
+      }
+    ]
+  },
+  "status": {
+    "acceptedNames": {
+      "plural": "widgets",
+      "kind": "Widget"
+    },
+    "storedVersions": [
+      "v1beta1"
+    ],
+    "conditions": [
+      {
+        "type": "Established",
+        "status": "True",
+        "reason": "InitialNamesAccepted"
+      }
+    ]
+  }
+}

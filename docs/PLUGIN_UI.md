@@ -1014,6 +1014,12 @@ Versions: everything in this section is `ui/1.0` unless it is marked
   Anything that is not one of the enum's words is compiled as CEL:
   `tone: "x > 0 ? 'error' : 'ok'"`. This removes the spike's
   double-quoting trap (`tone: "'neutral'"`).
+- **A GVR or an expression** is taken by `navigate.gvr`: what is written like a GVR
+  (`apps.v1.deployments`) is that kind, everything else an expression that gives
+  one. It has to be a GVR when the action is drawn and when it runs
+  (`realtime.ParseGVR`); what is not makes the action an error of the template and
+  leads nowhere, and null disables it. Every other `gvr` is a constant, because the
+  loader checks permissions for it.
 - **Tones**: `neutral`, `ok`, `warn`, `error`, `info`. When no tone is
   given, the element is drawn in the default colour, which is different
   from `neutral` (muted) [spike]. `ok` is green, not the accent colour,
@@ -1282,6 +1288,11 @@ A link to a Kubernetes object.
   convention.
 - **Unknown kind:** a kind that is not on the cluster draws plain text with
   the tooltip "Kind X is not served by this cluster".
+- **Scope:** the namespace of a kind that has none is dropped, here and in every
+  other reference (`open`, `target`, a chip's `ref`, `navigate.namespaces`), so a
+  template may always pass the one of its object. In a list or a view table, whose
+  cells the engine computes, the window does it at the click, and finds the GVR of
+  a reference that has only a kind.
 - **Permissions:** none. A ref only links; the app shows the object with the
   user's own credentials, as for any object.
 
@@ -4269,7 +4280,7 @@ schema decided as follows. These notes are part of the contract.
    element's unless it carries its own.
 2. **Markers.** A string holding one CEL expression carries `x-cel: <type>`;
    prose carries `x-text: true`; a field that takes bare words or CEL lists
-   its words in `x-words`; PromQL templates carry `x-promql`; the bare-string
+   its words in `x-words`; one that takes a GVR or CEL carries `x-gvr`; PromQL templates carry `x-promql`; the bare-string
    value carries `x-shorthand: text`; `markdown` carries `x-cel-if: expr`.
    The loader finds every expression by these markers.
 3. **A CEL field takes a string.** A YAML literal (`when: true`, `max: 3` on a

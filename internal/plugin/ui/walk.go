@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -399,6 +400,13 @@ type siteOpts struct {
 	words  []string
 }
 
+var (
+	// gvrConstant is $defs/Gvr: whoever writes one out means the kind.
+	gvrConstant = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]*[a-z0-9])?\.v[0-9]+((alpha|beta)[0-9]+)?\.[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
+	// gvrLike is what a mistyped one may look like.
+	gvrLike = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*$`)
+)
+
 // scalar handles a string the schema marks as an expression or as text.
 func (w *tw) scalar(n *node, m map[string]any, path []string, sc scope, owner, key string) {
 	s, ok := n.str()
@@ -422,6 +430,14 @@ func (w *tw) scalar(n *node, m map[string]any, path []string, sc scope, owner, k
 		return
 	}
 	if typ, ok := m["x-cel"].(string); ok {
+		if m["x-gvr"] == true {
+			if gvrConstant.MatchString(s) {
+				return
+			}
+			if root, _, _ := strings.Cut(s, "."); gvrLike.MatchString(s) && !sc.isItem(root) && !slices.Contains(reservedNames, root) && !slices.Contains([]string{"metadata", "spec", "status"}, root) {
+				w.problem(n, 0, path, 3, SeverityWarning, fmt.Sprintf("%s is not a GVR, so it is compiled as an expression that reads the field %s", quoteWord(s), root), "write a GVR as apps.v1.deployments, or core.v1.pods for the core group")
+			}
+		}
 		if words, ok := m["x-words"].([]any); ok {
 			var ws []string
 			for _, x := range words {
@@ -569,7 +585,7 @@ func (w *tw) compileSite(n *node, path []string, src, want string, sc scope, o s
 		return nil
 	}
 	if c.cost > limit {
-		w.problem(n, offsetPlus(0, o.offset), path, 3, SeverityWarning, fmt.Sprintf("its worst case may cost %d, over the limit of %d for this place, with 100-item lists; at run time it fails when it really does", c.cost, limit), "filter or cap the lists it walks (x[0:50], .filter first), or move the work into let")
+		w.problem(n, offsetPlus(0, o.offset), path, 3, SeverityWarning, fmt.Sprintf("its worst case may cost %d, over the limit of %d for this place, with 100-item lists; at run time it fails when it really does", c.cost, limit), "filter or cap the lists it walks (.filter first), or move the work into let")
 	}
 	cell := sc.cell
 	if sc.object && !sc.cell && !o.list {

@@ -1,0 +1,166 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "crd",
+  "label": "CRD",
+  "blocks": [
+    {
+      "t": "repeat",
+      "k": "0",
+      "total": 1,
+      "items": [
+        {
+          "k": "0",
+          "blocks": [
+            {
+              "t": "actions",
+              "k": "0[0].0",
+              "align": "start",
+              "actions": [
+                {
+                  "t": "action",
+                  "k": "0[0].0:view-instances",
+                  "id": "view-instances",
+                  "label": "View Instances",
+                  "kind": "navigate",
+                  "intent": "default",
+                  "icon": "list",
+                  "mutates": false,
+                  "navigate": {
+                    "to": "list",
+                    "gvr": "example.com.v1.widgets"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": "table",
+      "k": "1",
+      "source": "rows",
+      "title": "Versions",
+      "total": 3,
+      "columns": [
+        {
+          "id": "name",
+          "label": "Name",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "served",
+          "label": "Served",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "storage",
+          "label": "Storage",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "deprecated",
+          "label": "Deprecated",
+          "align": "start",
+          "width": "auto"
+        }
+      ],
+      "rows": [
+        {
+          "k": "0",
+          "cells": [
+            {
+              "t": "text",
+              "text": "v1alpha1",
+              "mono": true,
+              "sort": "v1alpha1"
+            },
+            {
+              "t": "badge",
+              "text": "False",
+              "tone": "error",
+              "sort": "False"
+            },
+            {
+              "t": "badge",
+              "text": "True",
+              "tone": "ok",
+              "sort": "True"
+            },
+            {
+              "t": "badge",
+              "state": "empty",
+              "tone": "warn",
+              "empty": "—"
+            }
+          ]
+        },
+        {
+          "k": "1",
+          "cells": [
+            {
+              "t": "text",
+              "text": "v1",
+              "mono": true,
+              "sort": "v1"
+            },
+            {
+              "t": "badge",
+              "text": "True",
+              "tone": "ok",
+              "sort": "True"
+            },
+            {
+              "t": "badge",
+              "text": "False",
+              "tone": "neutral",
+              "sort": "False"
+            },
+            {
+              "t": "badge",
+              "state": "empty",
+              "tone": "warn",
+              "empty": "—"
+            }
+          ]
+        },
+        {
+          "k": "2",
+          "cells": [
+            {
+              "t": "text",
+              "text": "v2",
+              "mono": true,
+              "sort": "v2"
+            },
+            {
+              "t": "badge",
+              "text": "True",
+              "tone": "ok",
+              "sort": "True"
+            },
+            {
+              "t": "badge",
+              "text": "False",
+              "tone": "neutral",
+              "sort": "False"
+            },
+            {
+              "t": "badge",
+              "state": "empty",
+              "tone": "warn",
+              "empty": "—"
+            }
+          ]
+        }
+      ],
+      "search": false,
+      "select": "none",
+      "empty": "No versions"
+    }
+  ]
+}
