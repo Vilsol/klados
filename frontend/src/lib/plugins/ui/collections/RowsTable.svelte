@@ -350,7 +350,7 @@
                 <td
                   role="gridcell"
                   tabindex={stopCol === leads + c ? 0 : -1}
-                  class="{CELL} {under ? 'flex items-baseline gap-2 py-0.5' : `py-1.5 ${alignOf(column)}`} break-words"
+                  class="{CELL} {under ? 'flex items-baseline gap-2 py-0.5' : `py-1.5 ${alignOf(column)}`} {folded && room.beside.length === 1 ? '[overflow-wrap:anywhere]' : 'break-words'}"
                   style:grid-column={under ? "1 / -1" : undefined}
                   style:max-width={folded ? undefined : `${columnWidth(column) ?? MOST}px`}
                   >{#if under}<span dir="auto" class="shrink-0 text-xs text-muted" style:min-width={nameWidth}>{column.label}</span>{" "}{/if}{#if value}{#if under}<div

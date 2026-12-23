@@ -271,6 +271,9 @@ func (at Place) stats(id string, d *model.BlockStats) gui.View {
 		in := inside.In(cell.Width - 26)
 		in.Ink = Ink{Size: 22, Bold: true, Color: at.tint(string(panelview.Or(s.Tone, "")), gui.Color{})}
 		label, value := title(&s.Label), valueOf(s.Value)
+		if in.width(in.spoken(value), in.style(in.Ink)) > in.Width {
+			in.Ink.Size = medium
+		}
 		content := []gui.View{in.Value(part, value, label)}
 		says := label + " " + in.spoken(value)
 		if s.Sub != nil {

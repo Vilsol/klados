@@ -85,7 +85,7 @@ describe("badge", () => {
     ];
     for (const [id, cls] of cases) {
       const span = draw(id).container.querySelector("span") as HTMLElement;
-      expect(span.className).toBe(`px-1.5 py-0.5 text-xs rounded border ${cls}`);
+      expect(span.className).toBe(`inline-block max-w-full px-1.5 py-0.5 text-xs rounded border ${cls}`);
       expect(span.textContent).toBe((fx(id).value as {text: string}).text);
     }
     expect(draw("badge-error").container.querySelector("span")?.title).toBe("Back-off pulling image");

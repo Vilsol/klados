@@ -38,7 +38,7 @@
 {#snippet fold(label?: string)}
   <button
     type="button"
-    class="inline-flex items-start gap-1 min-h-6 max-w-full text-start cursor-pointer rounded-sm hover:text-muted focus-visible:outline-2 focus-visible:outline-accent"
+    class="inline-flex items-start gap-1 min-h-6 min-w-6 max-w-full text-start cursor-pointer rounded-sm hover:text-muted focus-visible:outline-2 focus-visible:outline-accent"
     aria-expanded={open}
     aria-controls="{id}-body"
     aria-label={label}

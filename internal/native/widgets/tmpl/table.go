@@ -836,7 +836,7 @@ func (g *grid) named() (widest float32) {
 			widest = max(widest, g.at.width(title(&g.r.Table.Columns[i].Label), g.at.style(Ink{}))+1)
 		}
 	}
-	return min(widest, 112, g.room/3)
+	return min(widest, 112, g.room*2/5)
 }
 
 // whole is a value of a line below the row, where a text has room for all its lines.
