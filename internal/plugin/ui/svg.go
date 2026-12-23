@@ -120,6 +120,16 @@ type svgRun struct {
 
 var errSVGSize = errors.New("its svg has no width and height and no viewBox")
 
+// Drawing is an SVG file of a plugin, written anew as that of a picture is, "" if
+// klados would draw nothing of it.
+func Drawing(src string) string {
+	p, err := readPicture(src)
+	if err != nil || strings.HasSuffix(p.svg, `font-family="sans-serif"></svg>`) {
+		return ""
+	}
+	return p.svg
+}
+
 // readPicture reads an SVG and writes it anew.
 func readPicture(src string) (*picture, error) {
 	if len(src) > MaxPicture {

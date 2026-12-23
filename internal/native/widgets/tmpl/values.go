@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	_ "image/png" // for image.DecodeConfig; the toolkit brings WebP
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,6 +15,7 @@ import (
 	"github.com/go-gui-org/go-gui/gui"
 
 	"github.com/Vilsol/klados/internal/native/look"
+	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/plugin/ui/model"
 	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/panelview"
@@ -680,6 +682,20 @@ func sizeOf(file string) image.Config {
 	return size
 }
 
+// drawing is an SVG file as klados writes it, "" if it is not to be drawn.
+func drawing(file string) string {
+	f, err := os.Open(file)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	src, err := io.ReadAll(io.LimitReader(f, ui.MaxPicture+1))
+	if err != nil {
+		return ""
+	}
+	return ui.Drawing(string(src))
+}
+
 func (at Place) image(d *model.ValueImage, more string) gui.View {
 	src, alt := panelview.Or(d.Src, ""), panelview.Clean(panelview.Or(d.Alt, ""))
 	file := ""
@@ -693,13 +709,20 @@ func (at Place) image(d *model.ValueImage, more string) gui.View {
 	if height == 0 {
 		height = 32
 	}
+	none := func() gui.View {
+		return at.Line(alt, Ink{Size: at.Ink.Size, Color: at.Colors.Muted}, "This image cannot be shown")
+	}
 	info := gui.A11YCfg{A11YLabel: alt, A11YDescription: more}
 	if strings.EqualFold(filepath.Ext(file), ".svg") {
-		return gui.Svg(gui.SvgCfg{FileName: file, Width: height, Height: height, Sizing: gui.FixedFixed, NoAnimate: true, Padding: gui.PaddingNone, A11YCfg: info})
+		svg := memo(at, d, "svg", func() string { return at.ink(drawing(file)) })
+		if svg == "" {
+			return none()
+		}
+		return gui.Svg(gui.SvgCfg{SvgData: svg, Width: height, Height: height, Sizing: gui.FixedFixed, NoAnimate: true, Padding: gui.PaddingNone, A11YCfg: info})
 	}
 	shape := memo(at, d, "size", func() image.Config { return sizeOf(file) })
 	if shape.Width == 0 {
-		return at.Line(alt, Ink{Size: at.Ink.Size, Color: at.Colors.Muted}, "This image cannot be shown")
+		return none()
 	}
 	width := min(height*float32(shape.Width)/float32(shape.Height), at.Width)
 	return gui.Image(gui.ImageCfg{Src: file, Width: width, Height: width * float32(shape.Height) / float32(shape.Width), A11YCfg: info})

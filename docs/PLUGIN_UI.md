@@ -1460,9 +1460,10 @@ A label or annotation map.
 
 - **Sources:** no remote URLs. A remote image tells a third party that the
   user opened this object, and it can change after review.
-- **SVG** is not sanitised yet (`picture` is, 4.4.9): in an `<img>` a browser runs no script
-  and loads nothing, and the server answers with `Content-Security-Policy: sandbox` for one that is
-  opened by itself. go-gui knows no scripts, but has no bound on what a file costs it.
+- **SVG:** in an `<img>` a browser runs no script and loads nothing, and the server answers with
+  `Content-Security-Policy: sandbox` for one that is opened by itself. go-gui has no bound on what
+  a file costs it, so the native client draws what the SVG of a `picture` may have (4.4.9), and the
+  `alt` when nothing is left.
 - **Web:** `<img>` from `/plugins/<name>/assets/…` (same origin, behind
   the token). **go-gui:** `Image`, `Svg`.
 
@@ -5173,7 +5174,7 @@ templates, one mistake each with the exact message, is
   reload slow. A template's cost limit follows its place (cells 1,000;
   lists 100,000; paged rows 1,000,000; the rest 10,000); the static
   estimate assumes 100 items and 1,024 characters and only warns. An image
-  is at most 512 KiB; sanitising SVG is T46's.
+  is at most 512 KiB.
 - **Outcome.** A template with an error is refused; warnings (a word that
   is no word of its field but reads as a field name; a high static cost)
   do not refuse it. The plugin stays active with its other templates and
