@@ -65,7 +65,7 @@ func TestAHostilePluginStaysInItsPlace(t *testing.T) {
 	inside("headerWidget:evil-h-widget", 24)
 	inside("statusBar:evil-s-widget", 24)
 	inside("banner:evil-b-body", 112)
-	u.sees("button", "Find a kind, a cluster or a command")
+	u.sees("button", "Find a kind, an object, a cluster or a command")
 	u.sees("text", "Native preview, changes clusters")
 	testza.AssertNotContains(t, u.outline(), "\u202e")
 
