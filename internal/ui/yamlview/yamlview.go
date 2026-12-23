@@ -78,6 +78,7 @@ type View struct {
 
 	managed bool
 	reading context.CancelFunc // nil while no read is under way
+	came    bool               // the watch has it since the read began
 	err     error              // of the last read
 	read    backend.YAML       // without its Text
 	readAt  time.Time
@@ -136,11 +137,13 @@ func (v *View) load() {
 		v.reading()
 	}
 	ctx, cancel := context.WithCancel(v.ctx)
-	v.reading = cancel
+	v.reading, v.came = cancel, false
 	v.backend.ReadYAML(ctx, v.ref, v.managed, func(y backend.YAML, err error) {
 		cancel()
 		v.reading, v.err = nil, err
 		switch {
+		case err != nil && v.came:
+			v.load() // what was in its way may be over
 		case err != nil:
 			v.begin = false
 		case v.edit != nil:
@@ -184,6 +187,7 @@ func (v *View) follow(o backend.Object) {
 	case realtime.StateForbidden, realtime.StateUnsupported, realtime.StateTooLarge, realtime.StateInvalidQuery, realtime.StateError:
 		v.unwatched = true
 	}
+	v.came = v.came || v.there() && !was
 	if v.err != nil && v.reading == nil && v.there() && (!was || unreachable(v.err) || apierrors.IsNotFound(v.err)) {
 		// What was in the way of the read is over.
 		if v.err = nil; v.Session == nil {
