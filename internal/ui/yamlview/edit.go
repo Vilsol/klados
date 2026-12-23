@@ -208,10 +208,10 @@ func (v *View) move(to string) {
 // Theirs is what changed in the cluster since the version that the text was
 // made from, and Mine what the user changed in it.
 func (v *View) Theirs() []yamledit.Line {
-	return yamledit.Compare(v.edit.base.Text, v.edit.newest.Text)
+	return yamledit.Compare(v.edit.base.Text, v.edit.newest.Text, false)
 }
 
-func (v *View) Mine() []yamledit.Line { return yamledit.Compare(v.edit.base.Text, v.text()) }
+func (v *View) Mine() []yamledit.Line { return yamledit.Compare(v.edit.base.Text, v.text(), false) }
 
 // Save sends the text to the cluster, one at a time, and ends the edit when it
 // is there. The user can go on typing meanwhile: that is an edit of what was

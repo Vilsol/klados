@@ -49,7 +49,7 @@ func TestLogsByKeyboard(t *testing.T) {
 	log := "Log of pod " + name
 	u.press("End", "Enter")
 	u.sees("group", "Overview of Pod "+name)
-	u.press("Ctrl+PageUp")
+	u.press("Ctrl+PageUp", "Ctrl+PageUp")
 	u.isAt("textarea", "YAML of Pod "+name)
 	u.press("Alt+L")
 	u.reads("textarea", log, "1,000 lines, following. an error")

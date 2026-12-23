@@ -1,13 +1,10 @@
 package yamlview
 
 import (
-	"strings"
-
 	"github.com/go-gui-org/go-gui/gui"
 
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/native/widgets/editor"
-	coreeditor "github.com/Vilsol/klados/internal/ui/editor"
 	"github.com/Vilsol/klados/internal/ui/yamledit"
 	core "github.com/Vilsol/klados/internal/ui/yamlview"
 )
@@ -99,7 +96,7 @@ func (v *View) compare(w *gui.Window, of side) {
 		if of == theirs {
 			lines = v.Model.Theirs()
 		}
-		v.show(of, lines)
+		v.show(w, of, lines)
 	}
 	if of != was {
 		if w.IsFocus(v.id("text")) || w.IsFocus(v.id("changes")) {
@@ -109,30 +106,13 @@ func (v *View) compare(w *gui.Window, of side) {
 	}
 }
 
-func (v *View) show(of side, lines []yamledit.Line) {
-	var text strings.Builder
-	marks := make([]editor.Mark, len(lines))
-	for i, l := range lines {
-		switch {
-		case l.Old == 0 && l.New == 0:
-			l.Text = "⋯"
-		case l.New == 0:
-			marks[i] = editor.Mark{Number: l.Old, Sign: '-'}
-		case l.Old == 0:
-			marks[i] = editor.Mark{Number: l.New, Sign: '+'}
-		default:
-			marks[i] = editor.Mark{Number: l.New, Sign: ' '}
-		}
-		text.WriteString(l.Text)
-		if i < len(lines)-1 {
-			text.WriteByte('\n')
-		}
-	}
-	if v.changes.of == of && v.changes.text.S.Doc.Text().String() == text.String() {
+func (v *View) show(w *gui.Window, of side, lines []yamledit.Line) {
+	if v.changes.of == of {
+		v.changes.lines = lines
+		v.changes.text.SetLines(w, lines)
 		return
 	}
-	v.changes = changes{of: of, lines: lines, text: editor.New(coreeditor.NewSession(text.String()), editor.Options{ID: v.id("changes"), Label: "Changes of " + v.name()})}
-	v.changes.text.Marks = marks
+	v.changes = changes{of: of, lines: lines, text: editor.NewDiff(lines, editor.Options{ID: v.id("changes"), Label: "Changes of " + v.name()})}
 }
 
 // changesBar says whose changes these are.
@@ -141,16 +121,7 @@ func (v *View) changesBar(c *look.Colors) gui.View {
 	if v.changes.of == theirs {
 		says = "What changed in the cluster since the version that you edit."
 	}
-	added, removed := 0, 0
-	for _, l := range v.changes.lines {
-		switch {
-		case l.Old == 0 && l.New != 0:
-			added++
-		case l.New == 0 && l.Old != 0:
-			removed++
-		}
-	}
-	if added+removed == 0 {
+	if len(v.changes.lines) == 0 {
 		says = "Nothing is changed."
 	}
 	return look.Strip(v.id("changes-bar"), c,

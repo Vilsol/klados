@@ -233,16 +233,18 @@ func (v *View) Body() Body {
 }
 
 // Problem says why there is no text.
-func (v *View) Problem() Problem {
+func (v *View) Problem() Problem { return problemOf(v.err, v.ref.Name, v.down()) }
+
+func problemOf(err error, name string, down bool) Problem {
 	switch {
-	case v.err == nil:
+	case err == nil:
 		return Problem{}
-	case v.down():
-		return Problem{"Cluster unreachable", v.err.Error() + ". The object is read once the cluster answers."}
-	case apierrors.IsNotFound(v.err):
-		return Problem{"Not found", v.ref.Name + " is not in the cluster."}
+	case down:
+		return Problem{"Cluster unreachable", err.Error() + ". The object is read once the cluster answers."}
+	case apierrors.IsNotFound(err):
+		return Problem{"Not found", name + " is not in the cluster."}
 	}
-	return Problem{"Could not read " + v.ref.Name, v.err.Error()}
+	return Problem{"Could not read " + name, err.Error()}
 }
 
 // Notice says how good the text is.

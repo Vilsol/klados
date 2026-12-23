@@ -43,6 +43,7 @@ import (
 	"github.com/Vilsol/klados/internal/native/look"
 	core "github.com/Vilsol/klados/internal/ui/editor"
 	"github.com/Vilsol/klados/internal/ui/editor/yamlsyn"
+	"github.com/Vilsol/klados/internal/ui/yamledit"
 )
 
 const (
@@ -78,8 +79,8 @@ type Editor struct {
 	blink  int // the caret is off while it is odd
 	// preedit is what an input method composes at the caret.
 	preedit string
-	// Marks make the lines those of a comparison.
-	Marks []Mark
+	// lines are those of a comparison (NewDiff).
+	lines []yamledit.Line
 
 	c        *look.Colors
 	syntax   *syntax
@@ -289,6 +290,9 @@ func (e *Editor) View(w *gui.Window) gui.View {
 		content = append(content, e.hbar.View(e.c, e.drawn))
 	}
 	state, says := gui.AccessStateReadOnly, strconv.Itoa(e.S.Doc.Text().Lines())+" lines"
+	if e.lines != nil {
+		says = Counted(e.lines)
+	}
 	if e.editable {
 		state, says = 0, says+". Escape, then Tab, leaves the text"
 	}
@@ -358,10 +362,9 @@ func (e *Editor) layout() {
 func (e *Editor) left() float32 { return e.S.View.CharWidth / 2 }
 
 func (e *Editor) gutterWidth() float32 {
-	last := e.S.Doc.Text().Lines()
-	for _, m := range e.Marks {
-		last = max(last, m.Number)
+	if e.lines != nil {
+		return 2*float32(e.numbers())*e.S.View.CharWidth + 3*numberPad + foldWidth
 	}
-	digits := max(3, len(strconv.Itoa(last)))
+	digits := max(3, len(strconv.Itoa(e.S.Doc.Text().Lines())))
 	return float32(digits)*e.S.View.CharWidth + 2*numberPad + foldWidth
 }

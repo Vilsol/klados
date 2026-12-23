@@ -130,6 +130,10 @@ type Backend interface {
 	// metadata.managedFields.
 	ReadYAML(ctx context.Context, ref realtime.ObjectRef, managedFields bool, fn func(YAML, error))
 
+	// ReadDrift reads the object as ReadYAML does, and gives what became of the
+	// configuration that it was last applied with (yamledit.Drift), once.
+	ReadDrift(ctx context.Context, ref realtime.ObjectRef, fn func(Drift, error))
+
 	// ReadPart reads the object as ReadYAML does, and gives what is at a path in
 	// it, "" for all of it, as a code block of a template shows it, once.
 	ReadPart(ctx context.Context, ref realtime.ObjectRef, path string, fn func(Part, error))
@@ -311,6 +315,16 @@ type YAML struct {
 	Text string
 	// UID and ResourceVersion of the object read, to tell whether a
 	// realtime.Record is a newer version, or another object of that name.
+	UID, ResourceVersion string
+}
+
+// Drift is an object beside what it was last applied with, as YAML.
+type Drift struct {
+	// Applied is that configuration, "" if it has none. Now is what the object
+	// has of the fields in it, and All what it has at all, with the Unset ones
+	// beside those.
+	Applied, Now, All    string
+	Unset                int
 	UID, ResourceVersion string
 }
 

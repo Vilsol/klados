@@ -29,6 +29,28 @@ func (s *Shell) Export(format string, choose func(ctx context.Context, name stri
 	})
 }
 
+// SaveText writes a text into the file that choose names, and says so. The file
+// is for the user alone, as the text may have the values of Secrets.
+func (s *Shell) SaveText(name, text string, choose func(ctx context.Context, name string) (string, error), failed func(error)) {
+	go func() {
+		path, err := choose(s.ctx, name)
+		if err == nil && path != "" {
+			if err = os.WriteFile(path, []byte(text), 0o600); err == nil {
+				err = os.Chmod(path, 0o600) // it may have been there
+			}
+		}
+		s.post(func() {
+			switch {
+			case s.ctx.Err() != nil:
+			case err != nil:
+				failed(err)
+			case path != "":
+				s.Say("Saved to " + atHome(path))
+			}
+		})
+	}()
+}
+
 // atHome is a path as a shell writes it.
 func atHome(path string) string {
 	home, err := os.UserHomeDir()

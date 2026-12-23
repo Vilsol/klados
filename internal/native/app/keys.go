@@ -16,6 +16,7 @@ const (
 	listID     = "list:kind"
 	yamlID     = "object:yaml"
 	logsID     = "object:logs"
+	driftID    = "object:drift"
 	sideID     = "side:rows"
 	sideFilter = "side:filter"
 	clusterID  = "clusters:rows"
@@ -275,7 +276,7 @@ func (a *App) inText(w *gui.Window) bool {
 		return true
 	}
 	switch id := w.FocusID(); id {
-	case sideFilter, clusterBox, inputID, listID + ":filter", yamlID + ":text:find", yamlID + ":text:line":
+	case sideFilter, clusterBox, inputID, listID + ":filter", yamlID + ":text:find", yamlID + ":text:line", driftID + ":text:find", driftID + ":text:line":
 		return true
 	}
 	return false

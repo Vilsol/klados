@@ -150,6 +150,8 @@ func (a *App) openTab(w *gui.Window, p *page, t detail.Tab) tab {
 		p.edit = a.takeGoal(p).edit
 		a.yaml = a.openYAML(w, p.o)
 		return a.yaml
+	case detail.Drift:
+		return yamlview.OpenDrift(p.o.Ctx, w, a.b, p.o.Ref, driftID, p.o.Kind)
 	case detail.Logs:
 		return a.openLogs(w, p)
 	case detail.Terminal:
@@ -343,6 +345,8 @@ func (a *App) object(w *gui.Window, c *look.Colors, width float32) gui.View {
 func (a *App) tabView(w *gui.Window, t tab, width float32) gui.View {
 	switch t := t.(type) {
 	case *yamlview.View:
+		t.Width = width
+	case *yamlview.Drift:
 		t.Width = width
 	case *podlogs.View:
 		t.Width = width
