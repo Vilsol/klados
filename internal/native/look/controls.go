@@ -1,6 +1,9 @@
 package look
 
 import (
+	"context"
+	"time"
+
 	"github.com/go-gui-org/go-glyph"
 	"github.com/go-gui-org/go-gui/gui"
 
@@ -191,6 +194,18 @@ func Strip(id string, c *Colors, content ...gui.View) gui.View {
 		ID: id, Sizing: gui.FillFit, Color: c.Surface, Padding: gui.NewPadding(5, 10, 5, 10), Spacing: gui.SpacingPx(6),
 		SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), VAlign: gui.VAlignMiddle, Clip: true, Content: content,
 	})
+}
+
+// After runs functions on the UI goroutine after a while, until ctx ends.
+func After(ctx context.Context, w *gui.Window) func(d time.Duration, fn func()) {
+	return func(d time.Duration, fn func()) {
+		var stop func() bool
+		timer := time.AfterFunc(d, func() {
+			stop()
+			w.QueueCommand(func(*gui.Window) { fn() })
+		})
+		stop = context.AfterFunc(ctx, func() { timer.Stop() })
+	}
 }
 
 // Rule is a line between two parts of a column.

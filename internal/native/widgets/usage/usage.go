@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/go-gui-org/go-gui/gui"
 
@@ -67,10 +66,7 @@ func Open(ctx context.Context, w *gui.Window, reads usage.Reads, ref realtime.Ob
 			v.refill()
 			w.InvalidateLayout()
 		},
-		After: func(d time.Duration, fn func()) {
-			timer := time.AfterFunc(d, func() { w.QueueCommand(func(*gui.Window) { fn() }) })
-			context.AfterFunc(ctx, func() { timer.Stop() })
-		},
+		After: look.After(ctx, w),
 	})
 	return v
 }
@@ -166,6 +162,9 @@ func (v *View) bar(c *look.Colors) gui.View {
 				w.InvalidateLayout()
 			}}.View(c))
 		}
+	}
+	if len(content) > 0 {
+		content = append(content, gui.Row(gui.ContainerCfg{Sizing: gui.FixedFixed, Width: 10, Height: 1, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder}))
 	}
 	label, tells := "min: 0", "The axes begin at zero"
 	if v.opt.Shown.Auto {

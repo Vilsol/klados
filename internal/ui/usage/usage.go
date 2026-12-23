@@ -21,6 +21,16 @@ type Range struct {
 
 var Ranges = []Range{{"15m", 15}, {"1h", 60}, {"6h", 360}, {"24h", 1440}, {"7d", 10_080}}
 
+// Minutes are those of the range of that label, 0 if there is none.
+func Minutes(label string) int {
+	for _, r := range Ranges {
+		if r.Label == label {
+			return r.Minutes
+		}
+	}
+	return 0
+}
+
 const (
 	often, seldom = 15 * time.Second, time.Minute
 	// kept is how many values of metrics-server, which has only the present
@@ -74,9 +84,12 @@ func New(reads Reads, ref realtime.ObjectRef, opt Options) *Feed {
 	return &Feed{reads: reads, ref: ref, opt: opt, minutes: opt.Minutes}
 }
 
+// Reading says whether it is between Start and Stop.
+func (f *Feed) Reading() bool { return f.ctx != nil && f.ctx.Err() == nil }
+
 // Start reads until Stop, or until ctx ends.
 func (f *Feed) Start(ctx context.Context) {
-	if f.ctx != nil && f.ctx.Err() == nil || ctx.Err() != nil {
+	if f.Reading() || ctx.Err() != nil {
 		return
 	}
 	f.ctx, f.stop = context.WithCancel(ctx)
@@ -97,7 +110,7 @@ func (f *Feed) begin() {
 	if f.cancel != nil {
 		f.cancel()
 	}
-	if f.ctx == nil || f.ctx.Err() != nil || f.Body() == NoSource {
+	if !f.Reading() || f.Body() == NoSource {
 		return
 	}
 	f.run, f.cancel = context.WithCancel(f.ctx)

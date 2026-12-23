@@ -1,6 +1,9 @@
 package chart
 
 import (
+	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/go-gui-org/go-gui/gui"
@@ -107,12 +110,17 @@ func (v *View) drawBars(dc *gui.DrawContext, c *look.Colors, shapes []core.Shape
 	}
 }
 
-// drawLimits are the dashed lines with their names on them, but for one that
-// would be on another.
+// drawLimits are the dashed lines with their names on them, those of one height
+// together. A name that would be on another is left to the legend.
 func (v *View) drawLimits(dc *gui.DrawContext, c *look.Colors) {
 	style := look.StrongStyle(c.Fg, 10)
 	high := dc.FontHeight(style)
-	var named []float32
+	type name struct {
+		y     float32
+		texts []string
+		color gui.Color
+	}
+	var names []name
 	right, top, bottom := gutter+v.plotW(), float32(above), above+v.plotH()
 	for _, l := range v.c.Limits {
 		color, last := inkOf(l.Tone, c), float32(-1)
@@ -130,20 +138,30 @@ func (v *View) drawLimits(dc *gui.DrawContext, c *look.Colors) {
 		if last < 0 {
 			continue
 		}
-		y, free := last-high-1, true
+		if i := slices.IndexFunc(names, func(n name) bool { return n.y == last && n.color == color }); i >= 0 {
+			names[i].texts = append(names[i].texts, l.Label)
+		} else {
+			names = append(names, name{last, []string{l.Label}, color})
+		}
+	}
+	var used []float32
+	for _, n := range names {
+		y := n.y - high - 1
 		if y < 0 {
-			y = last + 2
+			y = n.y + 2
 		}
-		for _, other := range named {
-			free = free && (y+high < other || y > other+high)
+		if slices.ContainsFunc(used, func(other float32) bool { return y+high >= other && y <= other+high }) {
+			continue
 		}
-		if free {
-			style.Color = color
-			width := dc.TextWidth(l.Label, style)
-			dc.FilledRect(right-width-6, y, width+4, high, c.Bg.WithOpacity(0.8))
-			dc.Text(look.Snap(dc, right-width-4), look.Snap(dc, y), l.Label, style)
-			named = append(named, y)
+		text := strings.Join(n.texts, ", ")
+		if len(n.texts) > 2 {
+			text = fmt.Sprintf("%s and %d more", n.texts[0], len(n.texts)-1)
 		}
+		style.Color = n.color
+		width := dc.TextWidth(text, style)
+		dc.FilledRect(right-width-6, y, width+4, high, c.Bg.WithOpacity(0.65))
+		dc.Text(look.Snap(dc, right-width-4), look.Snap(dc, y), text, style)
+		used = append(used, y)
 	}
 }
 

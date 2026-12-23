@@ -136,11 +136,13 @@ type Panel struct {
 	hosts   map[hostKey]*hosted
 	shown   map[string]uint64  // the frame in which a Tool was drawn last, by its FocusID
 	views   map[string]*viewed // tables over views, by block
-	longs   map[string]*long   // texts that were read, by block
-	wishes  map[string]*wish   // more of a list, by its k
-	spots   map[string]*spot   // of parts whose place matters
-	focus   string             // what had the keyboard when it was looked at last
-	asked   map[string]string  // the tab that was asked for, by block
+	charts  map[string]*charted
+	usages  map[int]*used     // what the charts of a range show of the object
+	longs   map[string]*long  // texts that were read, by block
+	wishes  map[string]*wish  // more of a list, by its k
+	spots   map[string]*spot  // of parts whose place matters
+	focus   string            // what had the keyboard when it was looked at last
+	asked   map[string]string // the tab that was asked for, by block
 	tip     tip
 	// What a panel keeps until it closes: its actions, what the user did to its
 	// tables and trees, the open menu, the question on the screen, and where the keyboard
@@ -184,7 +186,7 @@ func New(ctx context.Context, opt Options) *Panel {
 	}
 	p := &Panel{
 		ctx: ctx, opt: opt, used: map[string]int{}, memo: map[memoKey]*memoized{},
-		secrets: map[string]*secret{}, hosts: map[hostKey]*hosted{}, shown: map[string]uint64{}, views: map[string]*viewed{}, longs: map[string]*long{}, wishes: map[string]*wish{}, spots: map[string]*spot{}, asked: map[string]string{}, tables: map[string]*panelview.TableState{}, trees: map[string]*panelview.TreeState{}, stops: map[string]kept{}, forms: map[string]*formView{},
+		secrets: map[string]*secret{}, hosts: map[hostKey]*hosted{}, shown: map[string]uint64{}, views: map[string]*viewed{}, longs: map[string]*long{}, charts: map[string]*charted{}, usages: map[int]*used{}, wishes: map[string]*wish{}, spots: map[string]*spot{}, asked: map[string]string{}, tables: map[string]*panelview.TableState{}, trees: map[string]*panelview.TreeState{}, stops: map[string]kept{}, forms: map[string]*formView{},
 	}
 	p.actions = panelview.NewActions(p.window())
 	return p
@@ -419,6 +421,7 @@ func (p *Panel) forget() {
 			v.rest()
 		}
 	}
+	p.restUsages(p.frame)
 	for key, h := range p.hosts {
 		switch {
 		case h.frame == p.frame:
