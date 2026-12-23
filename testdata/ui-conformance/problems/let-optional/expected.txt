@@ -1,0 +1,1 @@
+ui/tab.yaml:9:14: /blocks/1/text: let.first is an optional, in which .? finds no fields; end the let with .orValue({})

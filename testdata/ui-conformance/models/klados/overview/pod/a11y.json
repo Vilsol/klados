@@ -168,12 +168,6 @@
         {"role":"columnheader","sort":"none","children":[
           {"role":"button","name":"Status"}
         ]},
-        {"role":"columnheader","children":[
-          "Reason"
-        ]},
-        {"role":"columnheader","children":[
-          "Message"
-        ]},
         {"role":"columnheader","sort":"none","children":[
           {"role":"button","name":"Last transition"}
         ]}
@@ -186,12 +180,6 @@
           "True"
         ]},
         {"role":"gridcell","children":[
-          "—"
-        ]},
-        {"role":"gridcell","children":[
-          "—"
-        ]},
-        {"role":"gridcell","children":[
           {"role":"time","at":"2026-12-19T12:00:40Z"}
         ]}
       ]},
@@ -201,12 +189,6 @@
         ]},
         {"role":"gridcell","children":[
           "True"
-        ]},
-        {"role":"gridcell","children":[
-          "—"
-        ]},
-        {"role":"gridcell","children":[
-          "—"
         ]},
         {"role":"gridcell","children":[
           {"role":"time","at":"2026-12-19T12:00:00Z"}

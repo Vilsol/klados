@@ -473,6 +473,19 @@ func typeFixFor(want string) string {
 	return ""
 }
 
+// pastLets are the let names of which an expression reads a field that may be missing: let.x.?field.
+func pastLets(a *cel.Ast) (names []string) {
+	ast.PreOrderVisit(ast.NavigateAST(a.NativeRep()), ast.NewExprVisitor(func(e ast.Expr) {
+		if e.Kind() != ast.CallKind || e.AsCall().FunctionName() != "_?._" && e.AsCall().FunctionName() != "_[?_]" {
+			return
+		}
+		if of := e.AsCall().Args()[0]; of.Kind() == ast.SelectKind && of.AsSelect().Operand().Kind() == ast.IdentKind && of.AsSelect().Operand().AsIdent() == LetVariable {
+			names = append(names, of.AsSelect().FieldName())
+		}
+	}))
+	return names
+}
+
 // walkSelects visits every field selection on an identifier chain: for
 // host.cluster.name it calls f with ["host", "cluster", "name"] and the
 // expression id. Index expressions with a constant string key count as

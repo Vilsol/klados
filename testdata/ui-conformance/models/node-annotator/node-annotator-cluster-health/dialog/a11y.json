@@ -56,7 +56,7 @@
             ]}
           ]},
           {"role":"gridcell","children":[
-            "1.00"
+            "1"
           ]}
         ]},
         {"role":"row","children":[
@@ -74,7 +74,7 @@
             ]}
           ]},
           {"role":"gridcell","children":[
-            "1.00"
+            "1"
           ]}
         ]}
       ]}

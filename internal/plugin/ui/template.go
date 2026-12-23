@@ -47,6 +47,8 @@ type tw struct {
 	src       []byte
 	root      *node
 	lineCache []string
+	// optional has the let names whose value may be none.
+	optional map[string]bool
 	// prefix is the pointer under which a fragment's expressions are kept:
 	// <include site>/@<fragment>.
 	prefix   string

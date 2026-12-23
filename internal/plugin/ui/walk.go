@@ -620,7 +620,7 @@ func (w *tw) compileSite(n *node, path []string, src, want string, sc scope, o s
 	if c.cost > limit {
 		advice := "filter or cap the lists it walks (.filter first), or move the work into let"
 		if len(path) > 0 && path[0] == nLet {
-			advice = "filter or cap the lists it walks (.filter first), or do it where one item is drawn: a let of the block in a repeat, or of the table"
+			advice = "filter or cap the lists it walks (.filter first), look things up by key (let.byName[?key], after a groupBy) and not with in or exists, or do it where one item is drawn: a let of the block in a repeat, or of the table"
 		}
 		w.problem(n, offsetPlus(0, o.offset), path, 3, SeverityWarning, fmt.Sprintf("its worst case may cost %d, over the limit of %d for this place, with 100-item lists; at run time it fails when it really does", c.cost, limit), advice)
 	}
@@ -632,6 +632,12 @@ func (w *tw) compileSite(n *node, path []string, src, want string, sc scope, o s
 				cell = false
 			}
 		}
+	}
+	if len(path) > 1 && path[len(path)-2] == nLet {
+		if w.optional == nil {
+			w.optional = map[string]bool{}
+		}
+		w.optional[path[len(path)-1]] = c.out.TypeName() == "optional_type"
 	}
 	line, col := w.pos(n, offsetPlus(0, o.offset))
 	e := &Expr{Source: src, Type: want, Line: line, Col: col, Program: c.prg, CostLimit: limit, Reads: c.free, Cell: cell, Invocation: sc.invocation, Guards: sc.guards,
@@ -672,6 +678,11 @@ func (w *tw) chains(n *node, path []string, src string, c *compiled, sc scope, o
 	report := func(name, msg, fix string) {
 		w.problem(n, offsetPlus(identOffset(src, name), o.offset), path, 3, SeverityError, msg, fix)
 		ok = false
+	}
+	for _, name := range pastLets(c.parsed.Ast) {
+		if w.optional[name] {
+			report(nLet, fmt.Sprintf("let.%s is an optional, in which .? finds no fields", name), "end the let with .orValue({})")
+		}
 	}
 	identChains(c.parsed.Ast, func(chain []string, _ int64, _ bool) {
 		if chain[0] == LetVariable {

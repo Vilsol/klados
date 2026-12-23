@@ -193,8 +193,14 @@ func (s *bind) ResolveName(name string) (any, bool) {
 		return nil, false
 	}
 	v, ok := s.self[name]
+	if !ok && (name == "status" || name == "spec") {
+		// So that status.?phase.orValue('') of an object without a status is ''.
+		return noFields, true
+	}
 	return v, ok
 }
+
+var noFields = map[string]any{}
 
 func (s *bind) Parent() interpreter.Activation { return nil }
 
@@ -545,7 +551,7 @@ func (ev *ev) relay(e *Expr, r res) res {
 		return ev.fail(e, stError, r.msg, "input")
 	}
 	if r.st == stUnavailable {
-		return res{st: stUnavailable, msg: r.msg}
+		return res{st: stUnavailable, msg: r.msg, source: r.source}
 	}
 	return res{st: r.st}
 }

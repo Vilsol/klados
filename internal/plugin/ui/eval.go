@@ -293,7 +293,9 @@ type ev struct {
 	// outputBlocked is the state of expressions that read plugin output
 	// that is not there; outputStale marks those that read outdated output.
 	outputBlocked res
-	outputStale   bool
+	// untold is why the last block could not tell whether it is shown.
+	untold      string
+	outputStale bool
 
 	cost    uint64
 	stopMsg string

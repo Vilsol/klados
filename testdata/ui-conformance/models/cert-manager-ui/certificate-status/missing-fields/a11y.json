@@ -10,7 +10,8 @@
     "—"
   ]},
   {"role":"field","name":"Revision","children":[
-    "—"
+    "0",
+    {"role":"button","name":"Copy 0"}
   ]},
   {"role":"region","name":"Validity","children":[
     {"role":"heading","name":"Validity","level":3},
