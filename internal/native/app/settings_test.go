@@ -318,3 +318,21 @@ func TestShots_Settings(t *testing.T) {
 		}
 	}
 }
+
+// A cluster that is read-only for what is kept for its name says so, whatever is set.
+func TestSettings_ReadOnlyForAHeldName(t *testing.T) {
+	m := uitest.New(t, two())
+	m.AllowWrites = true
+	desktop(t, `{"schemaVersion":1,"kubeconfigPaths":["/nowhere/work.yaml"],"heldContextNames":["prod"],"heldContexts":{"prod":{"doubt":["/nowhere/work.yaml"]}},"legacyContexts":{"prod":{"cluster":{"readOnly":true}}}}`)
+	u := start(t, m)
+	u.sees("group", "Kept for prod, from before contexts had ids: read-only…")
+	u.click("button", "What to do with prod")
+	u.types("settings")
+	u.press("Enter")
+	u.sees("group", "It is read-only all the same…")
+	u.click("button", "Settings of: prod")
+	u.types("staging")
+	u.press("Enter")
+	u.sees("button", "Settings of: staging")
+	u.misses("group", "It is read-only all the same…")
+}

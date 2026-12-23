@@ -751,7 +751,7 @@ func TestRead_CannotWrite(t *testing.T) {
 	deps, err := server.Bootstrap(context.Background(), hub, c.svc.Settings, c.svc.Session, server.Capabilities{Mode: "desktop", NoPlugins: true})
 	testza.AssertNoError(t, err)
 	defer deps.Shutdown()
-	b := New(&boot.Services{Deps: deps, Hub: hub, Session: c.svc.Session}, c.Post)
+	b := New(&boot.Services{Deps: deps, Hub: hub, Settings: c.svc.Settings, Session: c.svc.Session}, c.Post)
 	defer b.Close()
 	c.svc = nil
 	id := string(c.id("a"))

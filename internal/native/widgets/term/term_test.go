@@ -362,3 +362,19 @@ func TestHidden(t *testing.T) {
 		t.Fatal("not there when it is shown again")
 	}
 }
+
+// The text of terminals and logs is as large as the size of the window's text says.
+func TestTextSize(t *testing.T) {
+	t.Cleanup(func() { gui.SetTheme(gui.ThemeDark) })
+	win, _, _, _ := newTestTerminal(t, 600, 300)
+	var p Painter
+	height := func(size int) float32 {
+		win.SetTheme(look.Theme(true, size, look.Own{}))
+		p.Setup(win, FontSize)
+		return p.CellH
+	}
+	usual := height(look.UsualSize)
+	if large := height(2 * look.UsualSize); large < 1.8*usual || large > 2.2*usual {
+		t.Fatalf("a row is %.0f high, and %.0f with text twice as large", usual, large)
+	}
+}

@@ -353,6 +353,13 @@ func (a *App) settingLine(w *gui.Window, c *look.Colors, l prefs.Line) setLine {
 	if m.Query != "" {
 		out.title = s.Page + ": " + s.Title
 	}
+	if s.Path == "readOnly" {
+		if !a.b.AllowsWrites() {
+			out.help += " This client was started read-only: every cluster is, whatever is set."
+		} else if m.Of != "" && a.b.ReadOnly(m.Of) && !a.b.Settings(m.Of).ReadOnly {
+			out.locked = "It is read-only all the same: settings that are kept for its name, and apply to no context yet, say so. The list of clusters has them"
+		}
+	}
 	switch {
 	case s.Choices != nil:
 		out.first = setID + s.ID() + ":" + l.Choices[max(l.On, 0)].Label
