@@ -31,7 +31,7 @@ func (l *List) origin(pinned bool) float32 {
 func (l *List) drawHead(dc *gui.DrawContext, pinned bool) {
 	l.Draws++
 	dc.FilledRect(0, dc.Height-1, dc.Width, 1, l.c.Border)
-	if pinned {
+	if pinned && l.ticks() {
 		l.drawTick(dc, 0, dc.Height-1, l.pickedMark())
 	}
 	sort := l.T.Sort()
@@ -45,7 +45,7 @@ func (l *List) drawHead(dc *gui.DrawContext, pinned bool) {
 		}
 		sorted := c.ID == sort.ColumnID
 		style := l.head
-		if sorted || (i == l.headOver && !l.edgeOver) {
+		if sorted || (i == l.headOver && !l.edgeOver && !c.Unsorted) {
 			style.Color = l.c.Fg
 		}
 		if c.ID == l.focusedCol {
@@ -151,7 +151,9 @@ func (l *List) drawBody(dc *gui.DrawContext, pinned bool) {
 			if l.T.IsPicked(r.Key.UID) {
 				m = marked
 			}
-			l.drawTick(dc, y, h, m)
+			if l.ticks() {
+				l.drawTick(dc, y, h, m)
+			}
 			if r.Key.UID == l.T.Opened() {
 				dc.FilledRect(0, y, 3, h, l.c.Accent)
 			}
@@ -194,6 +196,9 @@ func (l *List) drawCell(dc *gui.DrawContext, r *core.Row, col core.Column, c *co
 	case core.Containers:
 		l.drawContainers(dc, c, left, y, x+w-2, h)
 		return
+	case core.Chips:
+		l.drawChips(dc, c, left, y, room, h)
+		return
 	case core.Loading:
 		dc.FilledRoundedRect(left, y+h/2-5, min(64, room), 10, 4, l.c.Placeholder)
 		return
@@ -202,7 +207,11 @@ func (l *List) drawCell(dc *gui.DrawContext, r *core.Row, col core.Column, c *co
 		by := y + h/2 - 3
 		dc.FilledRoundedRect(left, by, bar, 6, 3, l.c.Placeholder)
 		if c.Fraction > 0 {
-			dc.FilledRoundedRect(left, by, max(bar*c.Fraction, 6), 6, 3, l.ink(l.c.Accent))
+			color := l.c.Accent
+			if c.Tone != core.NoTone {
+				color = l.c.Tones[c.Tone].Text
+			}
+			dc.FilledRoundedRect(left, by, max(bar*c.Fraction, 6), 6, 3, l.ink(color))
 		}
 		left, room = left+bar+8, room-bar-8
 	}
@@ -220,22 +229,27 @@ func (l *List) drawCell(dc *gui.DrawContext, r *core.Row, col core.Column, c *co
 	if room <= 0 || c.Text == "" {
 		return
 	}
-	style := l.body
-	switch c.Kind {
-	case core.Age, core.Pending, core.NotLoaded, core.Unavailable:
+	style, measure := l.body, l.measure
+	if c.Mono {
+		style, measure = l.mono, l.measureMono
+	}
+	switch {
+	case c.Link:
+		style.Color = l.c.Link
+	case c.Tone != core.NoTone && c.Kind != core.Progress:
+		style.Color = l.c.Tones[c.Tone].Text
+	case c.Kind == core.Age, c.Kind == core.Pending, c.Kind == core.NotLoaded, c.Kind == core.Unavailable:
 		style.Color = l.c.Muted
-	case core.Failed:
-		style.Color = l.c.Tones[core.Bad].Text
 	}
 	if l.T.Status().Stale {
 		style.Color = l.c.Muted
 	}
-	text := c.Fit(room, l.measure)
+	text := c.Fit(room, measure)
 	switch col.Align {
 	case resource.AlignRight:
-		left += max(room-l.measure(text), 0)
+		left += max(room-measure(text), 0)
 	case resource.AlignCenter:
-		left += max(room-l.measure(text), 0) / 2
+		left += max(room-measure(text), 0) / 2
 	}
 	dc.Text(look.Snap(dc, left), look.Snap(dc, y+(h-l.bodyH)/2), text, style)
 }
@@ -243,10 +257,44 @@ func (l *List) drawCell(dc *gui.DrawContext, r *core.Row, col core.Column, c *co
 func (l *List) drawBadge(dc *gui.DrawContext, c *core.Cell, col core.Column, left, y, room, h float32) {
 	text := c.Fit(room-2*badgePad, l.measureSmall)
 	w := l.measureSmall(text) + 2*badgePad
-	if col.Align == resource.AlignRight {
+	switch col.Align {
+	case resource.AlignRight:
 		left += max(room-w, 0)
+	case resource.AlignCenter:
+		left += max(room-w, 0) / 2
 	}
 	tone := l.c.Tones[c.Tone]
+	if c.Dot {
+		dc.FilledCircle(left+dot/2, y+h/2, dot/2, l.ink(tone.Text))
+		style := l.small
+		dc.Text(look.Snap(dc, left+2*badgePad), look.Snap(dc, y+(h-l.smallH)/2), text, style)
+		return
+	}
+	l.drawBox(dc, text, left, y, w, h, tone)
+}
+
+// drawChips draws the texts of a list next to each other, as many as there is
+// room for.
+func (l *List) drawChips(dc *gui.DrawContext, c *core.Cell, left, y, room, h float32) {
+	const gap, more = 4, 18 // the room of a …
+	for i, text := range c.Parts {
+		here := room
+		if i < len(c.Parts)-1 {
+			here -= more
+		}
+		if text = core.Cut(text, here-2*badgePad, l.measureSmall); i > 0 && text != c.Parts[i] {
+			style := l.small
+			style.Color = l.c.Muted
+			dc.Text(look.Snap(dc, left), look.Snap(dc, y+(h-l.smallH)/2), "…", style)
+			return
+		}
+		w := l.measureSmall(text) + 2*badgePad
+		l.drawBox(dc, text, left, y, w, h, l.c.Tones[core.Neutral])
+		left, room = left+w+gap, room-w-gap
+	}
+}
+
+func (l *List) drawBox(dc *gui.DrawContext, text string, left, y, w, h float32, tone look.Tone) {
 	left, top := look.Snap(dc, left), look.Snap(dc, y+(h-badgeH)/2)
 	dc.FilledRoundedRect(left, top, w, badgeH, 4, l.ink(tone.Fill))
 	dc.RoundedRect(left+0.5, top+0.5, w-1, badgeH-1, 4, l.ink(tone.Line), 1)
@@ -336,6 +384,10 @@ func (l *List) natural(col int) float32 {
 			need = float32(len(cell.Containers))*squareAt + 2*groupGap
 		case core.Progress:
 			need = l.measure(cell.Text)*1.7 + 8
+		case core.Chips:
+			for _, text := range cell.Parts {
+				need += l.measureSmall(text) + 2*badgePad + 4
+			}
 		default:
 			need = l.measure(cell.Text)
 		}

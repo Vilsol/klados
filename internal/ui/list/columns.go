@@ -149,6 +149,9 @@ func (l *Layout) index(id string) int {
 	return slices.IndexFunc(l.Shown, func(c Column) bool { return c.ID == id })
 }
 
+// Shows says whether a column does.
+func (l *Layout) Shows(id string) bool { return l.index(id) >= 0 }
+
 // Pinned is how many columns are.
 func (l *Layout) Pinned() (n int) {
 	for _, c := range l.Shown {

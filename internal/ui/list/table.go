@@ -218,6 +218,9 @@ func (t *Table) SetFilter(text string) {
 // The rows are still those of the last filter that could.
 func (t *Table) Refused() string { return t.refused }
 
+// Searched is the filter last asked for.
+func (t *Table) Searched() realtime.Filter { return t.filter }
+
 func (t *Table) askFilter() {
 	t.filterAt = time.Time{}
 	f, refused := search.Filter(search.Read(t.filterText))

@@ -3,6 +3,7 @@ package list
 import (
 	"github.com/go-gui-org/go-gui/gui"
 
+	"github.com/Vilsol/klados/internal/realtime"
 	core "github.com/Vilsol/klados/internal/ui/list"
 )
 
@@ -23,6 +24,9 @@ const (
 	partly
 	marked
 )
+
+// ticks says whether there are boxes to pick rows with.
+func (l *List) ticks() bool { return l.T.Picking() == core.PickMany }
 
 // drawTick draws a box to tick in the gutter of a line that is h high.
 func (l *List) drawTick(dc *gui.DrawContext, y, h float32, m mark) {
@@ -53,6 +57,9 @@ func (l *List) pickedMark() mark {
 // pickAll is the shape behind the box in the header.
 func (l *List) pickAll() gui.View {
 	says, state := "Select all "+core.Count(l.T.Total())+" that match", gui.AccessStateNone
+	if l.T.Total() == 0 {
+		says = "Select all rows"
+	}
 	if l.T.PickedCount() > 0 {
 		says, state = "Clear the selection", gui.AccessStateChecked
 	}
@@ -110,6 +117,17 @@ func (l *List) OpenMenu(w *gui.Window) {
 	}
 }
 
+// OpenMenuOf opens the menu of an object on screen.
+func (l *List) OpenMenuOf(w *gui.Window, of realtime.ObjectKey) {
+	l.T.Rows(func(i int, _ float32, r *core.Row) {
+		if r != nil && r.Key.UID == of.UID {
+			l.T.Select(i)
+		}
+	})
+	l.again(w)
+	w.QueueCommand(l.OpenMenu)
+}
+
 // OpenPicksMenu opens the menu of what is picked, at one of its rows.
 func (l *List) OpenPicksMenu(w *gui.Window) {
 	l.T.SelectPicked()
@@ -131,14 +149,14 @@ func (l *List) onPick(e *gui.Event, w *gui.Window) bool {
 	mods := e.Modifiers & (gui.ModCtrl | gui.ModAlt | gui.ModShift | gui.ModSuper)
 	move, moves := moves[e.KeyCode]
 	switch {
-	case e.KeyCode == gui.KeyA && mods == gui.ModCtrl:
+	case e.KeyCode == gui.KeyA && mods == gui.ModCtrl && l.ticks():
 		l.T.PickAll()
-	case e.KeyCode == gui.KeySpace && mods == 0:
+	case e.KeyCode == gui.KeySpace && mods == 0 && l.T.Picking() != core.PickNone:
 		if _, ok := l.T.SelectedInList(); !ok {
 			l.T.Move(core.Down)
 		}
 		l.T.PickSelected()
-	case moves && mods == gui.ModShift:
+	case moves && mods == gui.ModShift && l.ticks():
 		l.T.MovePicking(move)
 	case e.KeyCode == gui.KeyMenu, e.KeyCode == gui.KeyF10 && mods == gui.ModShift:
 		w.QueueCommand(l.OpenMenu)
