@@ -36,6 +36,13 @@ const (
 
 var errSVGComplex = errors.New("its shapes are too complex to draw: they cross themselves too often, or have too many corners")
 
+// svgCost is what was counted.
+type svgCost struct {
+	drawn, points, letters, work, pieces int
+	// painted is in pixels, with those that are painted again.
+	painted float64
+}
+
 type svgPoint struct{ x, y float64 }
 
 type svgLine struct{ a, b svgPoint }

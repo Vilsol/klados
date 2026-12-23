@@ -101,11 +101,8 @@ type svgElement struct {
 }
 
 type svgReader struct {
-	shapes, texts  bytes.Buffer
-	drawn, points  int
-	letters        int
-	work, pieces   int
-	painted        float64 // pixels, with those painted again
+	shapes, texts bytes.Buffer
+	svgCost
 	dashes         float64
 	left           map[string]bool
 	run            *svgRun
@@ -675,20 +672,25 @@ func (r *svgReader) draw(p *svgPath, l *svgLook) {
 			s.p[j], s.p[j+1] = x, y
 		}
 	}
-	outlines := p.outlines(maxSVGPoints - r.points)
+	outlines, before := p.outlines(maxSVGPoints-r.points), r.svgCost
 	corners, crossed := r.charge(outlines, fill.color != "", width)
+	twice := corners > 0 && crossed && !l.evenOdd
+	if twice {
+		r.svgCost = before
+		r.charge(slices.Concat(outlines, outlines), true, 0)
+		r.charge(outlines, false, width)
+	}
 	if r.tooMuch() != nil {
 		return
 	}
 	r.drawn++
 	b, d := &r.shapes, p.write()
 	evenOdd := l.evenOdd
-	switch {
-	case evenOdd, corners == 0:
-	case !crossed:
+	if !crossed && corners > maxSVGEars {
 		// Filled alike by both rules, and by go-gui faster by this one.
-		evenOdd = corners > maxSVGEars
-	default:
+		evenOdd = true
+	}
+	if twice {
 		// With its outline twice it is filled the same, and go-gui does not take it
 		// for one that does not cross itself.
 		b.WriteString(`<path d="` + d + d + `"`)

@@ -300,6 +300,8 @@ func svgOf(b []byte) string {
 func FuzzPictureChoices(f *testing.F) {
 	f.Add([]byte("\x00\x00\x00"))
 	f.Add([]byte("\x01\x01\x02\x01\x13\x02\x14\x02\x01\x03\x00\x04\x00\x02\x01\x02\x01\x0a\x02\x03\x04\x05\x06\x07"))
+	// Just under what is too complex, until its outline was written twice.
+	f.Add([]byte("\x17\x17\x17\x17\x17\x17\x17\xfa\x00\x17\xfa91%1201Y1%1611"))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		src := svgOf(b)
 		p, err := readPicture(src)
