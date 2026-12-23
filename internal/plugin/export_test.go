@@ -70,3 +70,5 @@ func NewWithoutExports(ctx context.Context) *WasmRuntime { return &WasmRuntime{n
 
 // QueuedCalls is how many calls wait for the executor.
 func (r *WasmRuntime) QueuedCalls() int { return len(r.calls) }
+
+func NotRunForTest(err error) error { return notRun{err} }
