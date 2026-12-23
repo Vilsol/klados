@@ -30,7 +30,8 @@ want=$(cat ${patches[@]} go.mod go.sum "$0" | sha256sum | cut -d' ' -f1)
 if [ "$(cat "$work/stamp" 2>/dev/null)" != "$want" ]; then
 	rm -rf "$work"
 	mkdir -p "$work"
-	# go resolves a modfile's relative paths against go.mod's directory.
+	# go resolves a modfile's relative paths against go.mod's directory. The
+	# binary says what they are, so they are not absolute.
 	cp go.mod "$work/build.mod"
 	cp go.sum "$work/build.sum"
 	for name in "${modules[@]}"; do
@@ -41,7 +42,7 @@ if [ "$(cat "$work/stamp" 2>/dev/null)" != "$want" ]; then
 		for p in ${patches[$name]}; do
 			patch -s -p1 -d "$work/$name" <"$p" >&2
 		done
-		printf '\nreplace %s => %s\n' "$module" "$work/$name" >>"$work/build.mod"
+		printf '\nreplace %s => ../../bin/native-gogui/%s\n' "$module" "$name" >>"$work/build.mod"
 	done
 	echo "$want" >"$work/stamp"
 fi

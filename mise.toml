@@ -447,6 +447,11 @@ env -u KUBECONFIG -u DISPLAY -u WAYLAND_DISPLAY HOME="$sandbox" XDG_CONFIG_HOME=
   go test -run '^$' -bench . -benchtime 2000x -timeout 15m -modfile "$modfile" ./widgets/list ./widgets/logview ./widgets/chart ./app
 '''
 
+[tasks."native:packages"]
+description = "Build the AppImage, deb and rpm of the native client into bin/packages (Linux on amd64; VERSION=0.0.1)"
+depends = ["generate:proto"]
+run = 'nix shell --inputs-from . nixpkgs#nfpm nixpkgs#squashfsTools nixpkgs#patchelf nixpkgs#desktop-file-utils -c internal/native/packaging/build.sh'
+
 # Native UI spikes (spikes/nativeui/README.md): nested Go modules that use the
 # realtime engine in process. Not part of ci or the shipped binary.
 # spike:check, a part of the merge gate, covers all but Gio and Qt, which need
