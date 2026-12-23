@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"github.com/adrg/xdg"
@@ -29,6 +30,9 @@ type PluginStorage struct {
 	dmu      deadlock.Mutex
 	debounce *time.Timer
 	onSet    func(key string)
+	// saved: the file was there. Once it is gone, another klados uninstalled the
+	// plugin, and the folder is that of another one of its name.
+	saved atomic.Bool
 }
 
 // OnSet has fn called after each Set and Delete with its key. Call it
@@ -48,6 +52,8 @@ func NewPluginStorage(pluginName string) (*PluginStorage, error) {
 	}
 
 	s.data, s.size = s.read()
+	_, err := os.Lstat(p)
+	s.saved.Store(err == nil)
 	return s, nil
 }
 
@@ -161,7 +167,7 @@ func (s *PluginStorage) List() []string {
 }
 
 // Flush writes it out now, and no change waits to be written any more. When the
-// plugin's folder is gone, so is what it stored.
+// plugin's folder is gone, or what was saved in it, so is what it stored.
 func (s *PluginStorage) Flush() error {
 	if s.second {
 		return nil
@@ -177,7 +183,14 @@ func (s *PluginStorage) Flush() error {
 	if err != nil {
 		return err
 	}
-	if err := statefile.Write(s.path, data, 0o644); !errors.Is(err, fs.ErrNotExist) {
+	if _, gone := os.Lstat(s.path); s.saved.Load() && errors.Is(gone, fs.ErrNotExist) {
+		return nil
+	}
+	err = statefile.Write(s.path, data, 0o644)
+	if err == nil {
+		s.saved.Store(true)
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	return nil

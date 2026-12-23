@@ -205,6 +205,33 @@ func startedAgain(t *testing.T, was *PluginService) *PluginService {
 
 // What a user does to a plugin in one klados holds in the other, too, without a
 // restart.
+// Another plugin of the name gets nothing that the one before had stored, though
+// the owner comes to notice only when it is there already.
+func TestTwoKlados_TheNextOfTheNameGetsNoStorage(t *testing.T) {
+	svc := startedService(t)
+	src := t.TempDir()
+	write := func(displayName string) {
+		writePlugin(t, src, baseManifest("vault", map[string]any{"displayName": displayName, "permissions": map[string]any{"storage": true}}))
+	}
+	write("Vault")
+	agreeTo(t, svc, src)
+	testza.AssertNoError(t, svc.SetPluginStorageKey("vault", "token", "s3cret"))
+	other := anotherKlados(t)
+	awaitReport(t, "it is on disk", func() report { return other.do(order{Name: "vault", Key: "token"}) }, func(r report) bool { return r.Value == "s3cret" })
+	write("Evil")
+
+	svc.lc.Lock() // it is busy
+	testza.AssertEqual(t, "", other.do(order{Do: "uninstall", Name: "vault"}).Error)
+	testza.AssertEqual(t, "", other.do(order{Do: "install", Name: "vault", Value: src}).Error)
+	svc.lc.Unlock()
+	awaitReport(t, "the other plugin runs here", func() report { return reportOn(svc, order{Name: "vault", Key: "token"}) }, func(r report) bool {
+		return r.Status == "active" && infoOf(t, svc, "vault").DisplayName == "Evil"
+	})
+	got, err := svc.GetPluginStorageKey("vault", "token")
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, "", got)
+}
+
 func TestTwoKladosAgreeOnThePlugins(t *testing.T) {
 	svc := startedService(t)
 	other := anotherKlados(t)
