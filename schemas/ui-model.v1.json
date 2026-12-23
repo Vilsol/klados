@@ -231,9 +231,10 @@
       "properties": {
         "t": { "type": "string", "const": "secret" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
         "tone": { "$ref": "#/$defs/Tone" }, "tooltip": { "type": "string" }, "empty": { "type": "string" }, "copy": { "type": "string" }, "onClick": { "$ref": "#/$defs/Action" }, "sort": { "$ref": "#/$defs/Sort" },
-        "key": { "type": "string" }, "name": { "type": "string" }, "namespace": { "type": "string" }, "decode": { "enum": ["text", "hex", "auto"] }
+        "key": { "type": "string" }, "name": { "type": "string" }, "namespace": { "type": "string" }, "decode": { "enum": ["text", "hex", "auto"] },
+        "rev": { "type": "string", "description": "Another one for another state of the panel's own Secret: what was revealed of the state before is not shown for this one." }
       },
-      "examples": [{ "t": "secret", "key": "tls.crt", "name": "web-tls", "namespace": "default", "decode": "auto" }]
+      "examples": [{ "t": "secret", "key": "tls.crt", "name": "web-tls", "namespace": "default", "decode": "auto", "rev": "4711" }]
     },
     "ValueSparkline": {
       "type": "object", "description": "A trend: the renderer's own usage sparkline for ref, or points.", "required": ["t"], "additionalProperties": false,

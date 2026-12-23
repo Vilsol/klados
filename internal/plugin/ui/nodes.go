@@ -143,6 +143,7 @@ type ValueDetail struct {
 	Name          string      `json:"name,omitzero"`
 	Namespace     string      `json:"namespace,omitzero"`
 	Decode        string      `json:"decode,omitzero"`
+	Rev           string      `json:"rev,omitzero"`
 	Usage         string      `json:"usage,omitzero"`
 	Points        []float64   `json:"points,omitzero"`
 	Unit          string      `json:"unit,omitzero"`

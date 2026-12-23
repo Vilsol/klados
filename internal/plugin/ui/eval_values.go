@@ -965,11 +965,10 @@ func (ev *ev) labelsValue(v *Value, n *pnode, s *bind, vc valueCtx, e *el) {
 func (ev *ev) secretValue(v *Value, n *pnode, s *bind, e *el) {
 	m := n.child("secret")
 	v.d().Decode = orText(n.litString("decode"), "auto")
-	if ev.t.GVR == "core.v1.secrets" {
-		if meta, ok := s.self["metadata"].(map[string]any); ok {
-			v.d().Name, _ = meta["name"].(string)
-			v.d().Namespace, _ = meta["namespace"].(string)
-		}
+	meta, own := s.self["metadata"].(map[string]any)
+	if own = own && ev.t.GVR == "core.v1.secrets"; own {
+		v.d().Name, _ = meta["name"].(string)
+		v.d().Namespace, _ = meta["namespace"].(string)
 	}
 	for _, k := range []string{"key", "name", "namespace"} {
 		f := m.get(k)
@@ -992,7 +991,12 @@ func (ev *ev) secretValue(v *Value, n *pnode, s *bind, e *el) {
 	}
 	if v.d().Key == "" || v.d().Name == "" {
 		v.State = stateEmpty
+		return
 	}
+	if own && v.d().Name == meta["name"] && v.d().Namespace == meta["namespace"] {
+		v.d().Rev, _ = meta["resourceVersion"].(string)
+	}
+	ev.secrets = append(ev.secrets, SecretKey{v.d().Namespace, v.d().Name, v.d().Key})
 }
 
 func (ev *ev) sparklineValue(v *Value, sp *pnode, s *bind, e *el) {

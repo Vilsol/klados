@@ -737,6 +737,10 @@ export interface ValueSecret {
   name?: string;
   namespace?: string;
   decode?: "text" | "hex" | "auto";
+  /**
+   * Another one for another state of the panel's own Secret: what was revealed of the state before is not shown for this one.
+   */
+  rev?: string;
 }
 /**
  * A trend: the renderer's own usage sparkline for ref, or points.

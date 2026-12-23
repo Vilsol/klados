@@ -183,7 +183,7 @@ var (
 			"OnClusterConnected",
 		"LogService":     "StartLogStream",
 		"MetricsService": "GetResourceMetrics GetNamespaceMetrics GetListMetrics GetPluginMetrics RedetectSources",
-		"PluginService":  "OpenObjectStream",
+		"PluginService":  "OpenObjectStream RevealSecret",
 		"ResourceService": "ListResources ListResourcesWithVersion GetResource GetResourceRaw ListAPIResources GetRolloutHistory " +
 			"GetTemplates GetAllTemplateGVRs",
 		"SchemaService": "GetSchema",

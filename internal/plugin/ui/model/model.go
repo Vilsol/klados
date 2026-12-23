@@ -7426,6 +7426,10 @@ type ValueSecret struct {
 	// OnClick corresponds to the JSON schema field "onClick".
 	OnClick *Action `json:"onClick,omitempty"`
 
+	// Another one for another state of the panel's own Secret: what was revealed of
+	// the state before is not shown for this one.
+	Rev *string `json:"rev,omitempty"`
+
 	// Sort corresponds to the JSON schema field "sort".
 	Sort Sort `json:"sort,omitempty"`
 

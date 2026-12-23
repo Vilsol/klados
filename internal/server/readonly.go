@@ -133,6 +133,7 @@ var readOnlySafe = map[string]bool{
 	kladosv1connect.PluginServiceRunActionProcedure:                   true,
 	kladosv1connect.PluginServicePreviewActionProcedure:               true,
 	kladosv1connect.PluginServicePanelTextProcedure:                   true,
+	kladosv1connect.PluginServiceRevealSecretProcedure:                true,
 	kladosv1connect.PluginServiceListRecentActionsProcedure:           true,
 	kladosv1connect.PluginServiceListOperationsProcedure:              true,
 	kladosv1connect.PluginServiceCancelOperationProcedure:             true,
