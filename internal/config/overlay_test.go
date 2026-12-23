@@ -1,0 +1,88 @@
+package config
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/MarvinJWendt/testza"
+	"github.com/adrg/xdg"
+)
+
+// layered is the config.json of a user, with over on it.
+func layered(t *testing.T, file string, over Overlay) (*Layered, *Config, string) {
+	t.Helper()
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	xdg.Reload()
+	t.Cleanup(xdg.Reload)
+	path := filepath.Join(xdg.ConfigHome, "klados", "config.json")
+	testza.AssertNoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	testza.AssertNoError(t, os.WriteFile(path, []byte(file), 0o600))
+	cfg, err := LoadDetached()
+	testza.AssertNoError(t, err)
+	l, err := Layer(cfg, over)
+	testza.AssertNoError(t, err)
+	return l, cfg, path
+}
+
+func TestLayered_ValueByValue(t *testing.T) {
+	const file = `{"schemaVersion":1,"theme":"dark","fontSize":14,"volumeBrowser":{"image":"busybox"},"clusters":{"k1":{"compactRows":true,"metrics":{"prometheusUrl":"http://one"}}},"futureThing":{"a":12345678901234567890}}`
+	l, cfg, path := layered(t, file, Overlay{
+		"":   {"theme": json.RawMessage(`"light"`), "volumeBrowser/resources/limits/cpu": json.RawMessage(`"1"`), "fontSize": json.RawMessage(`"large"`)},
+		"k1": {"compactRows": json.RawMessage(`null`)},
+	})
+	testza.AssertEqual(t, "light", cfg.Theme)
+	testza.AssertEqual(t, 14, cfg.FontSize, "one that is no value is left out")
+	testza.AssertEqual(t, "busybox", cfg.VolumeBrowser.Image, "nobody changed it")
+	testza.AssertEqual(t, "1", cfg.VolumeBrowser.Resources.Limits["cpu"])
+	testza.AssertFalse(t, cfg.ResolveForCluster("k1").CompactRows)
+	testza.AssertEqual(t, "http://one", cfg.ResolveForCluster("k1").Metrics.PrometheusURL)
+
+	testza.AssertEqual(t, Value{Now: json.RawMessage(`"light"`), File: json.RawMessage(`"dark"`), Own: true}, l.Get("", "theme"))
+	testza.AssertEqual(t, Value{File: json.RawMessage(`true`), Own: true}, l.Get("k1", "compactRows"))
+	testza.AssertEqual(t, Value{Now: json.RawMessage(`14`), File: json.RawMessage(`14`)}, l.Get("", "fontSize"))
+	testza.AssertEqual(t, Value{}, l.Get("k2", "compactRows"))
+
+	testza.AssertNoError(t, l.Set("k2", "columnPrefs/core.v1.pods", &GVRColumnPrefs{Order: []string{"Name"}}))
+	testza.AssertEqual(t, []string{"Name"}, cfg.ResolveForCluster("k2").ColumnPrefs["core.v1.pods"].Order)
+	testza.AssertEqual(t, []string{"columnPrefs/core.v1.pods"}, l.Paths("k2", "columnPrefs"))
+	testza.AssertNotNil(t, l.Set("", "theme", 7))
+	testza.AssertEqual(t, "light", cfg.Theme)
+
+	for _, r := range [][2]string{{"", "theme"}, {"", "volumeBrowser/resources/limits/cpu"}, {"k1", "compactRows"}, {"k2", "columnPrefs/core.v1.pods"}} {
+		testza.AssertNoError(t, l.Reset(r[0], r[1]))
+	}
+	testza.AssertEqual(t, "dark", cfg.Theme)
+	testza.AssertNil(t, cfg.VolumeBrowser.Resources)
+	testza.AssertTrue(t, cfg.ResolveForCluster("k1").CompactRows)
+	testza.AssertNil(t, cfg.Clusters["k2"])
+	now, err := os.ReadFile(path)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, file, string(now))
+}
+
+// What protects in config.json stays, whatever this client has.
+func TestLayered_OnlyStricter(t *testing.T) {
+	no, yes := json.RawMessage("false"), json.RawMessage("true")
+	l, cfg, _ := layered(t, `{"schemaVersion":1,"clusters":{"prod":{"readOnly":true},"dev":{"readOnly":false}}}`, Overlay{
+		"prod": {"readOnly": no}, "dev": {"readOnly": yes, "volumeBrowser/readOnly": yes},
+	})
+	testza.AssertTrue(t, cfg.ResolveForCluster("prod").ReadOnly)
+	testza.AssertTrue(t, cfg.ResolveForCluster("dev").ReadOnly)
+	testza.AssertTrue(t, *cfg.ResolveForCluster("dev").VolumeBrowser.ReadOnly)
+	testza.AssertTrue(t, l.Get("prod", "readOnly").Locked)
+	testza.AssertNotNil(t, l.Set("prod", "readOnly", false))
+	testza.AssertNotNil(t, l.Set("prod", "readOnly", nil))
+	testza.AssertTrue(t, cfg.ResolveForCluster("prod").ReadOnly)
+
+	// All but one, which config.json has as writable.
+	testza.AssertNoError(t, l.Set("", "readOnly", true))
+	testza.AssertTrue(t, cfg.ResolveForCluster("other").ReadOnly)
+	testza.AssertNoError(t, l.Set("other", "readOnly", false))
+	testza.AssertFalse(t, cfg.ResolveForCluster("other").ReadOnly)
+
+	l, cfg, _ = layered(t, `{"schemaVersion":1,"readOnly":true}`, Overlay{"": {"readOnly": no}, "a": {"readOnly": no}})
+	testza.AssertTrue(t, cfg.ResolveForCluster("a").ReadOnly)
+	testza.AssertTrue(t, l.Get("a", "readOnly").Locked)
+}
