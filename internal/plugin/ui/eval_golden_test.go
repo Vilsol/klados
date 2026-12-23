@@ -66,6 +66,7 @@ type caseInputs struct {
 		Count    int      `json:"count"`
 		Expanded []string `json:"expanded"`
 	} `json:"tables"`
+	Kinds kinds             `json:"kinds"`
 	Tabs  map[string]string `json:"tabs"`
 	Input map[string]any    `json:"input"`
 	Forms map[string]struct {
@@ -76,6 +77,25 @@ type caseInputs struct {
 	Dialog  string         `json:"dialog"`
 	Missing []string       `json:"missing"`
 }
+
+// kinds is what a cluster serves: the kind and scope of each GVR.
+type kinds map[string]struct {
+	Kind       string `json:"kind"`
+	Namespaced bool   `json:"namespaced"`
+}
+
+func (k kinds) Resolve(group, kind string) (string, bool) {
+	for gvr, r := range k {
+		if r.Kind == kind && strings.HasPrefix(gvr, orText(group, "core")+".v") {
+			return gvr, true
+		}
+	}
+	return "", false
+}
+
+func (k kinds) Served(gvr string) bool { return k[gvr].Kind != "" }
+
+func (k kinds) ClusterScoped(gvr string) bool { return k.Served(gvr) && !k[gvr].Namespaced }
 
 // fixedNow is the host's clock in every case that does not set one.
 var fixedNow = time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
@@ -126,6 +146,9 @@ func mergePatch(dst map[string]any, patch map[string]any) map[string]any {
 func caseBindings(t testing.TB, tmpl *Template, plugin, version string, in caseInputs) (*Bindings, string) {
 	t.Helper()
 	b := &Bindings{Params: in.Params, Input: in.Input, Tabs: in.Tabs, Missing: in.Missing}
+	if in.Kinds != nil {
+		b.Kinds = in.Kinds
+	}
 	for id, f := range in.Forms {
 		if b.Forms == nil {
 			b.Forms = map[string]FormValues{}

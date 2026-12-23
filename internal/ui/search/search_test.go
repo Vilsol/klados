@@ -18,11 +18,13 @@ func terms(words []Word) (out []Term) {
 }
 
 func FuzzRead(f *testing.F) {
-	for _, c := range cases(f).Queries {
+	g := cases(f)
+	columns := Columns(g.Columns)
+	for _, c := range g.Queries {
 		f.Add(c.Input)
 	}
 	f.Fuzz(func(t *testing.T, s string) {
-		words := Read(s)
+		words := Read(s, columns)
 		at := 0
 		for _, w := range words {
 			i := strings.Index(s[at:], w.Text)
@@ -35,13 +37,13 @@ func FuzzRead(f *testing.F) {
 			}
 		}
 		// The box says the same, and still does when it is read again.
-		var b Box
+		b := Box{Columns: columns}
 		b.Set(s)
-		if again := Read(b.Query()); !reflect.DeepEqual(terms(again), terms(words)) {
+		if again := Read(b.Query(), columns); !reflect.DeepEqual(terms(again), terms(words)) {
 			t.Fatalf("%q reads %+v, in the box as %q %+v", s, terms(words), b.Query(), terms(again))
 		}
 		// So it does if it is typed, with a frame after each character.
-		var slow Box
+		slow := Box{Columns: columns}
 		for _, r := range s {
 			slow.Text += string(r)
 			slow.Settle()
@@ -54,14 +56,16 @@ func FuzzRead(f *testing.F) {
 
 // FuzzChoose: whatever is offered says, once chosen, what it was offered as.
 func FuzzChoose(f *testing.F) {
-	for _, c := range cases(f).Suggest {
+	g := cases(f)
+	for _, c := range g.Suggest {
 		f.Add(c.Text, "web")
 	}
+	f.Add("-column:status=", "")
 	f.Add("ann:note=", `{"a": "it's"}`)
 	f.Add("a -ann:note=x", `say "hi", (you)\`)
 	f.Add("ns:", "")
 	f.Fuzz(func(t *testing.T, s, value string) {
-		var b Box
+		b := Box{Columns: Columns(g.Columns)}
 		b.Set(s)
 		before := len(b.Words)
 		_, word := b.typing()
@@ -69,13 +73,13 @@ func FuzzChoose(f *testing.F) {
 		if ask == nil {
 			for i, o := range b.Offers {
 				c := b
-				if c.Choose(i); !strings.HasSuffix(c.Text, o.Value) {
+				if c.Choose(i); !o.Note && !strings.HasSuffix(c.Text, o.Value) && !strings.HasSuffix(c.Text, "column:"+o.Value+"=") {
 					t.Fatalf("%q and %q make %q", s, o.Value, c.Text)
 				}
 			}
 			return
 		}
-		if b.Answer(ask, []realtime.FacetValue{{Value: value}}); len(b.Offers) == 0 {
+		if b.Answer(ask, realtime.FacetResult{Values: []realtime.FacetValue{{Value: value}}}); len(b.Offers) == 0 {
 			return
 		}
 		b.Choose(0)
@@ -91,6 +95,12 @@ func FuzzChoose(f *testing.F) {
 			want.Type = Namespace
 		case realtime.FacetLabelValue:
 			want.Type, want.Value = Label, ask.Key+"="+value
+		case realtime.FacetCell:
+			key, _, _ := strings.Cut(strings.TrimLeft(word[strings.Index(word, ":")+1:], `"'`), "=")
+			want.Type, want.Value, want.cell = ByColumn, key+"="+value, ask.Key
+			if value == "" {
+				want.Value, want.Negated = key, !want.Negated
+			}
 		default:
 			want.Type, want.Value = Annotation, ask.Key+"="+value
 		}
@@ -125,7 +135,7 @@ func TestBox_Quotes(t *testing.T) {
 
 	b.Set(`ann:note=`)
 	ask := b.Suggest()
-	b.Answer(ask, []realtime.FacetValue{{Value: "two words", Count: 2}, {Value: `"it's"`, Count: 1}})
+	b.Answer(ask, realtime.FacetResult{Values: []realtime.FacetValue{{Value: "two words", Count: 2}, {Value: `"it's"`, Count: 1}}})
 	testza.AssertEqual(t, []Suggestion{{Value: "two words", Count: 2}}, b.Offers, "no quotes fit around the other")
 	b.Choose(0)
 	testza.AssertEqual(t, `ann:"note=two words" `, b.Query())
@@ -144,13 +154,13 @@ func TestBox_Offers(t *testing.T) {
 	b.Text = "l:"
 	first := b.Suggest()
 	testza.AssertEqual(t, 0, len(b.Offers), "those before were qualifiers")
-	b.Answer(first, []realtime.FacetValue{{Value: "app", Count: 9}, {Value: "Tier", Count: 3}, {Value: "team", Count: 2}})
+	b.Answer(first, realtime.FacetResult{Values: []realtime.FacetValue{{Value: "app", Count: 9}, {Value: "Tier", Count: 3}, {Value: "team", Count: 2}}})
 	b.Text = "l:t"
 	second := b.Suggest()
 	testza.AssertEqual(t, []string{"Tier", "team"}, values(b.Offers), "what still fits stays until the answer")
-	b.Answer(first, []realtime.FacetValue{{Value: "late"}})
+	b.Answer(first, realtime.FacetResult{Values: []realtime.FacetValue{{Value: "late"}}})
 	testza.AssertEqual(t, []string{"Tier", "team"}, values(b.Offers))
-	b.Answer(second, []realtime.FacetValue{{Value: "Tier", Count: 3}})
+	b.Answer(second, realtime.FacetResult{Values: []realtime.FacetValue{{Value: "Tier", Count: 3}}})
 	testza.AssertEqual(t, []string{"Tier"}, values(b.Offers))
 	b.Text = "l:t="
 	b.Suggest()

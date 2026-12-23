@@ -27,8 +27,9 @@ type List struct {
 	filter string // for the Table, once there is one
 }
 
-// source is a backend.List that is not live while its cluster is unreachable. A
-// watch that nothing comes from any more does not know that it is dead.
+// source is a backend.List that says so while its cluster is unreachable. A
+// watch that nothing comes from any more does not know that it is dead, and one
+// that was cut says only that.
 type source struct {
 	backend.List
 	down *bool
@@ -37,7 +38,7 @@ type source struct {
 func (s source) Status() realtime.Status {
 	st := s.List.Status()
 	switch st.State {
-	case realtime.StateLive, realtime.StatePartial, realtime.StatePolling:
+	case realtime.StateLive, realtime.StatePartial, realtime.StatePolling, realtime.StateRelisting, realtime.StateError:
 		if *s.down {
 			return realtime.Status{State: realtime.StateDisconnected, Details: st.Details}
 		}

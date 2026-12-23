@@ -44,7 +44,7 @@ func installed(t *testing.T, names ...string) string {
 
 // slowPlugin makes the load of one plugin wait until release is closed. The
 // others are loaded before, so theirs take no time.
-func slowPlugin(t *testing.T, svc *PluginService, name string, release <-chan struct{}) {
+func slowPlugin(t *testing.T, svc *PluginService, name string, release <-chan struct{}) (began <-chan struct{}) {
 	t.Helper()
 	dir := filepath.Join(xdg.DataHome, "klados", "plugins")
 	loader, err := plugin.NewLoader(dir)
@@ -56,13 +56,17 @@ func slowPlugin(t *testing.T, svc *PluginService, name string, release <-chan st
 		p, err := loader.LoadPlugin(d)
 		loaded[d] = loadResult{d, p, err}
 	}
+	loading := make(chan struct{})
+	begin := sync.OnceFunc(func() { close(loading) })
 	svc.loadFn = func(dir string) (*plugin.LoadedPlugin, error) {
 		if filepath.Base(dir) == name {
+			begin()
 			<-release
 		}
 		return loaded[dir].p, loaded[dir].err
 	}
 	svc.loadWait = time.Second
+	return loading
 }
 
 // A plugin that does not finish loading keeps neither klados nor the other
@@ -106,9 +110,10 @@ func TestDisablingAPluginThatIsStillLoading(t *testing.T) {
 	svc, _ := newTestPluginService(t)
 	installed(t, "slow")
 	release := make(chan struct{})
-	slowPlugin(t, svc, "slow", release)
+	began := slowPlugin(t, svc, "slow", release)
 	testza.AssertNoError(t, svc.Startup(t.Context()))
 	t.Cleanup(func() { _ = svc.Shutdown() })
+	<-began
 	testza.AssertNoError(t, svc.DisablePlugin("slow"))
 	close(release)
 	svc.adopt(loadResult{dir: filepath.Join(svc.pluginsDir, "slow"), p: mustLoad(t, svc, "slow")})

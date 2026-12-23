@@ -48,7 +48,9 @@ func (a *App) openLink(w *gui.Window, uri string) {
 func (a *App) terminalShown() bool { return a.page != nil && a.page.on == detail.Terminal }
 
 // shellHasKeys says whether all keys are those of a shell.
-func (a *App) shellHasKeys(w *gui.Window) bool { return a.terminalShown() && a.term.view.Grabs(w) }
+func (a *App) shellHasKeys(w *gui.Window) bool {
+	return a.terminalShown() && a.term.view.Grabs(w) || a.panelGrabs(w)
+}
 
 // termComes says whether the terminal is what the user came to see, and there.
 func (a *App) termComes() bool {

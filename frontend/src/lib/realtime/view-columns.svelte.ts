@@ -13,6 +13,7 @@ import {ColumnSettings, GVRColumnPrefs, SortPrefs} from "$api/github.com/Vilsol/
 import {type AlignType, type ColumnDef, defaultAlign, descriptorRegistry, type RenderType} from "../registry/index";
 import {type RegisteredListColumn, slotRegistry} from "../plugins/slots.svelte.js";
 import {COLUMN_ALIGN, viewColumnWidth} from "../plugins/ui/collections/column-width";
+import type {TemplateEntry} from "../plugins/template-entry";
 import type {TableColumn} from "../plugins/ui/model";
 import type {ListSort} from "./view-store.svelte";
 
@@ -26,6 +27,7 @@ export interface ViewColumn {
   plugin?: RegisteredListColumn;
   /** A plugin's listColumn template: its cells have ids of their own. */
   template?: TableColumn;
+  entry?: TemplateEntry;
   /** false: the header does not sort. */
   sortable?: boolean;
   /** The header stands where the cells do. */
@@ -168,7 +170,8 @@ export class ViewColumns {
     for (const p of slotRegistry.getListColumns(this.#gvr)) {
       pool.push({id: p.columnId, name: p.label, renderType: "plugin", align: "left", width: p.width, plugin: p});
     }
-    for (const {plugin, id, column} of slotRegistry.getTemplates("listColumn", this.#gvr)) {
+    for (const entry of slotRegistry.getTemplates("listColumn", this.#gvr)) {
+      const {plugin, id, column} = entry;
       if (column) {
         pool.push({
           id: `${plugin}/${id}`,
@@ -180,6 +183,7 @@ export class ViewColumns {
           hidden: column.hidden,
           sortable: column.sort !== undefined,
           template: column,
+          entry,
         });
       }
     }

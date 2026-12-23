@@ -18,6 +18,7 @@ var actionStatuses = map[services.ActionStatus]kladosv1.PluginRunActionResponse_
 	services.ActionRefused:   kladosv1.PluginRunActionResponse_STATUS_REFUSED,
 	services.ActionFailed:    kladosv1.PluginRunActionResponse_STATUS_ERROR,
 	services.ActionUncertain: kladosv1.PluginRunActionResponse_STATUS_UNCERTAIN,
+	services.ActionRunning:   kladosv1.PluginRunActionResponse_STATUS_RUNNING,
 }
 
 var actionRefusals = map[services.RefusalCode]kladosv1.PluginRunActionResponse_Refusal{
@@ -67,6 +68,17 @@ func (h *PluginHandler) ListRecentActions(ctx context.Context, req *kladosv1.Plu
 	return jsonResponse(h.svc.RecentActions(req.GetName()))
 }
 
+func (h *PluginHandler) ListOperations(context.Context, *kladosv1.EmptyRequest) (*kladosv1.JsonResponse, error) {
+	return jsonResponse(h.svc.Operations())
+}
+
+func (h *PluginHandler) CancelOperation(_ context.Context, req *kladosv1.PluginOperationRequest) (*kladosv1.EmptyResponse, error) {
+	if err := h.svc.CancelOperation(req.GetId()); err != nil {
+		return nil, connect.NewError(connect.CodeNotFound, err.Error()).WithCause(err)
+	}
+	return &kladosv1.EmptyResponse{}, nil
+}
+
 func actionRequest(ctx context.Context, req *kladosv1.PluginRunActionRequest) services.ActionRequest {
 	p := req.GetPanel()
 	in := services.ActionRequest{
@@ -92,7 +104,7 @@ func actionRequest(ctx context.Context, req *kladosv1.PluginRunActionRequest) se
 }
 
 func actionResponse(res services.ActionResult) (*kladosv1.PluginRunActionResponse, error) {
-	out := &kladosv1.PluginRunActionResponse{Status: actionStatuses[res.Status], Refusal: actionRefusals[res.Refusal], Message: res.Message, FieldErrors: res.FieldErrors}
+	out := &kladosv1.PluginRunActionResponse{Status: actionStatuses[res.Status], Refusal: actionRefusals[res.Refusal], Message: res.Message, FieldErrors: res.FieldErrors, OperationId: res.Operation}
 	if res.Undo != nil {
 		out.UndoSeconds = uint32(res.Undo.Seconds)
 	}

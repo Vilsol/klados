@@ -14,6 +14,7 @@ import (
 
 const (
 	gvrEvents = "core.v1.events"
+	gvrPods   = "core.v1.pods"
 	// most is how many events or children a block holds, as in the web app.
 	most = 500
 	// chain is how many owners are looked up, one from the other.
@@ -63,24 +64,62 @@ func (s *Site) Allowed(block string, ref *model.Ref) (to realtime.ObjectRef, own
 	if ref.Namespace != nil {
 		to.Namespace = *ref.Namespace
 	}
-	if to == s.Object {
-		return to, true, ""
-	}
+	own = to == s.Object
 	gvr, verbs := gvrEvents, []string{"list", "watch"}
-	switch block {
-	case Events:
-	case Code:
+	switch {
+	case block == Logs || block == Terminal: // of the panel's own pod, too
+		if refused = s.Pods(block); refused == "" && to.GVR != gvrPods {
+			refused = to.GVR + " is not a pod"
+		}
+		return to, own, refused
+	case own:
+		return to, true, ""
+	case block == Events:
+	case block == Code || block == YAML:
 		gvr, verbs = to.GVR, []string{"get"}
 	default:
 		return to, false, fmt.Sprintf("a %s block shows only the panel's own object", block)
 	}
+	return to, false, s.denies(gvr, verbs...)
+}
+
+// View says why a table over a view of that kind may show nothing, "" if it may
+// be opened: with the panel's cluster, whatever the model says.
+func (s *Site) View(gvr string) (refused string) {
+	switch {
+	case s == nil || s.Object.Context == "":
+		return "this place shows no cluster"
+	case gvr == "":
+		return "it names no kind"
+	}
+	return s.denies(gvr, "list", "watch")
+}
+
+func (s *Site) denies(gvr string, verbs ...string) string {
 	for _, verb := range verbs {
 		if s.Access != nil && !s.Access.AllowsResource(gvr, verb) {
-			return to, false, fmt.Sprintf("plugin %q is not permitted to %s %s", s.Plugin, verb, gvr)
+			return fmt.Sprintf("plugin %q is not permitted to %s %s", s.Plugin, verb, gvr)
 		}
 	}
-	return to, false, ""
+	return ""
 }
+
+// Pods is why a block with the logs or the shells of pods shows none, "" if it
+// may.
+func (s *Site) Pods(block string) string {
+	switch {
+	case s == nil || s.Object.Context == "":
+		return "this place shows no cluster"
+	case s.Access != nil && block == Logs && !s.Access.AllowsLogs():
+		return fmt.Sprintf("plugin %q is not permitted to read logs", s.Plugin)
+	case s.Access != nil && block == Terminal && !s.Access.AllowsExec():
+		return fmt.Sprintf("plugin %q is not permitted to open shells", s.Plugin)
+	}
+	return ""
+}
+
+// Edits is why the objects of a kind cannot be edited here, "" if they can.
+func (s *Site) Edits(gvr string) string { return s.denies(gvr, "update") }
 
 // Owner is an object that owns the one before it. Its GVR is "" if the cluster
 // does not serve its kind.
@@ -164,8 +203,9 @@ func (h *Host) Stop() {
 	}
 }
 
-// Name is that of the object.
-func (h *Host) Name() string { return h.to.Name }
+// To is the object, and Name its name.
+func (h *Host) To() realtime.ObjectRef { return h.to }
+func (h *Host) Name() string           { return h.to.Name }
 
 // Block is the type of the block.
 func (h *Host) Block() string { return h.block }
@@ -177,7 +217,8 @@ func (h *Host) State() (Phase, string) { return h.Object.State(h.Down()) }
 func (h *Host) Down() bool { return h.site.Down != nil && h.site.Down() }
 
 func (h *Host) see(rec *realtime.Record) {
-	if h.block == Code {
+	switch h.block {
+	case Code, YAML, Logs, Terminal:
 		return
 	}
 	if h.block != Events {

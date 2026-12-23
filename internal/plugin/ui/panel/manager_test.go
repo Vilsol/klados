@@ -139,6 +139,8 @@ func (k fakeKinds) Served(gvr string) bool {
 	return false
 }
 
+func (k fakeKinds) ClusterScoped(string) bool { return false }
+
 // Each input causes an evaluation of the panels that can see it, and of no
 // other.
 func TestEvaluatesForWhatTheTemplateReads(t *testing.T) {

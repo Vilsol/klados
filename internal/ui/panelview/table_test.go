@@ -125,3 +125,22 @@ func TestConditions(t *testing.T) {
 	testza.AssertEqual(t, Empty, r.Cell(0, 4).State)
 	testza.AssertEqual(t, "No conditions", r.Table.Empty)
 }
+
+func TestBeside(t *testing.T) {
+	columns := []Width{{100, 400}, {60, 60}, {240, 900}, {80, 120}}
+	for _, c := range []struct {
+		room          float32
+		beside, below []int
+	}{
+		{480, []int{0, 1, 2, 3}, nil},
+		{479, []int{0, 1, 3}, []int{2}},
+		{200, []int{0, 1}, []int{2, 3}},
+		{50, []int{0}, []int{1, 2, 3}},
+	} {
+		beside, below := Beside(columns, c.room)
+		testza.AssertEqual(t, c.beside, beside, c.room)
+		testza.AssertEqual(t, c.below, below, c.room)
+	}
+	beside, below := Beside(nil, 100)
+	testza.AssertEqual(t, 0, len(beside)+len(below))
+}

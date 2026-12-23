@@ -96,6 +96,10 @@ var kinds = []kindInfo{
 	bare("", "v1", "services", "Service", "svc", true),
 	bare("", "v1", "endpoints", "Endpoints", "svc", true),
 	bare("example.com", "v1", "widgets", "Widget", "widget", true),
+	bare("apps", "v1", "statefulsets", "StatefulSet", "set", true),
+	bare("batch", "v1", "cronjobs", "CronJob", "cron", true),
+	bare("batch", "v1", "jobs", "Job", "job", true),
+	bare("", "v1", "persistentvolumeclaims", "PersistentVolumeClaim", "claim", true),
 }
 
 func bare(group, version, resource, kind, prefix string, namespaced bool) kindInfo {

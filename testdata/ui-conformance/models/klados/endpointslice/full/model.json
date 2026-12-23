@@ -281,6 +281,7 @@
               "text": "Node/worker-3",
               "ref": {
                 "kind": "Node",
+                "namespace": "shop",
                 "name": "worker-3",
                 "text": "Node/worker-3"
               },

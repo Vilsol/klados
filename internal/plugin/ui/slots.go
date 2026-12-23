@@ -102,5 +102,26 @@ func (ev *ev) listColumn(label string) *TableColumn {
 	c.Sort = ev.sortCell(root, c.Cell, &ids)
 	sortable := c.Sort != ""
 	c.Sortable = &sortable
+	if v := root.get("value"); v.node != nil {
+		c.OnClick = ev.cellClick(v.node.child("onClick"))
+	}
 	return c
+}
+
+// cellClick tells that a cell can be clicked. What the click does is that of the
+// row's object: a panel of the template opened for it has the action.
+func (ev *ev) cellClick(n *pnode) *Action {
+	if n == nil {
+		return nil
+	}
+	label, ok := constant(n.get("label"))
+	id := n.litString("id")
+	if id == "" {
+		raw, _ := n.get("label").raw.(string)
+		id = slug(raw)
+	}
+	if !ok {
+		label = ev.t.ID
+	}
+	return &Action{T: "action", K: "value:" + id, ID: id, Label: label, Kind: actionKindOf(n)}
 }

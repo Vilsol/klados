@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -132,37 +133,92 @@ type Change struct {
 	// Err is why nothing was begun.
 	Err error
 
+	// Asked about on the page of an object (Shell.Act).
+	act act
+	// Revisions are those to roll back to, the newest first, which is the one
+	// that is there; Revision is the one the user chose.
+	Revisions []services.RolloutRevision
+	Revision  int64
+	// Size is the new one of a volume, Now what it has.
+	Size, Now string
+
 	s         *Shell
 	id        cluster.ContextID
 	gvr       string
-	table     *list.Table
+	table     *list.Table // nil on the page of an object
+	object    *Object     // nil in a list
 	goes      []services.Dependents
 	goesErr   error
 	asking    bool
+	wrong     string // why it cannot be done
 	endAsking context.CancelFunc
 	stop      func()
 }
 
 // Ask is the question whether to do op to objects of the list on screen.
 func (s *Shell) Ask(op services.BulkOp, objects []realtime.ObjectKey) *Change {
-	l, id := s.List(), s.Place().Context
+	l := s.List()
 	if l == nil || len(objects) == 0 || s.ReadOnly() != "" {
 		return nil
 	}
+	c, ctx := s.change(op, l.GVR, objects)
+	c.table = l.Table
+	c.ask(ctx)
+	return c
+}
+
+// change is one that nothing was asked for yet. The context is that of the
+// question.
+func (s *Shell) change(op services.BulkOp, gvr string, objects []realtime.ObjectKey) (*Change, context.Context) {
+	id := s.Place().Context
 	kc, _ := s.Snapshot().Context(id)
 	ctx, cancel := context.WithCancel(s.ctx)
-	c := &Change{
+	return &Change{
 		Op: op, Objects: objects, Cluster: kc.DisplayName, Propagation: metav1.DeletePropagationBackground, Pairs: make([][2]string, 1),
-		s: s, id: id, gvr: l.GVR, table: l.Table, endAsking: cancel, stop: func() {},
+		s: s, id: id, gvr: gvr, endAsking: cancel, stop: func() {},
+	}, ctx
+}
+
+// ask finds out what the question needs.
+func (c *Change) ask(ctx context.Context) {
+	answered := func() {
+		c.asking = false
+		c.s.opt.Changed()
 	}
-	if op == services.BulkDelete {
+	switch c.Op {
+	case services.BulkDelete:
 		c.asking = true
-		s.b.Dependents(ctx, id, l.GVR, c.targets(), func(goes []services.Dependents, err error) {
-			c.goes, c.goesErr, c.asking = goes, err, false
-			s.opt.Changed()
+		c.s.b.Dependents(ctx, c.id, c.gvr, c.targets(), func(goes []services.Dependents, err error) {
+			c.goes, c.goesErr = goes, err
+			answered()
+		})
+	case services.BulkRollback:
+		c.asking = true
+		c.s.b.Revisions(ctx, c.object.Ref, func(all []services.RolloutRevision, err error) {
+			c.setRevisions(all, err)
+			answered()
+		})
+	case services.BulkScale:
+		if c.object != nil {
+			c.Replicas = bodyOf(c.object).replicas()
+			c.Now = c.Replicas
+		}
+	case services.BulkExpand:
+		b := bodyOf(c.object)
+		c.Now = cmp.Or(b.Status.Capacity.Storage, b.Spec.Resources.Requests.Storage)
+		if b.Spec.StorageClassName == "" {
+			return
+		}
+		c.asking = true
+		class := realtime.ObjectRef{Context: string(c.id), GVR: storageClasses, Name: b.Spec.StorageClassName}
+		c.s.b.ReadYAML(ctx, class, false, func(y backend.YAML, err error) {
+			// One that cannot be read may allow it: the cluster says.
+			if err == nil && !allowsExpansion(y.Text) {
+				c.wrong = "This StorageClass does not allow volume expansion"
+			}
+			answered()
 		})
 	}
-	return c
 }
 
 func (c *Change) targets() []services.BulkTarget {
@@ -181,15 +237,19 @@ func (c *Change) Title() string {
 		services.BulkAnnotate: {"Edit annotations of ", "Edit annotations"},
 		services.BulkScale:    {"Scale ", "Scale"},
 		services.BulkRestart:  {"Restart ", "Restart"},
+		services.BulkRollback: {"Rollback "}, services.BulkCordon: {"Cordon "}, services.BulkTrigger: {"Trigger "}, services.BulkSuspend: {"Suspend "}, services.BulkExpand: {"Expand PVC "},
 	}[c.Op]
 	if len(c.Objects) == 1 {
-		return words[0] + c.Objects[0].Name
+		return cmp.Or(c.act.title, words[0]) + c.Objects[0].Name
 	}
 	return words[1] + " in " + c.Cluster
 }
 
 // Verb is on the button that does it.
 func (c *Change) Verb() string {
+	if c.act.verb != "" {
+		return c.act.verb
+	}
 	switch c.Op {
 	case services.BulkDelete:
 		return "Delete"
@@ -207,6 +267,9 @@ func (c *Change) About() string {
 		return list.Count(len(c.Objects)) + " objects, exactly as selected now. Objects replaced by a same-named one before this runs are left alone."
 	}
 	what := nameOf(c.Objects[0]) + " in cluster " + c.Cluster + "."
+	if c.act.says != "" {
+		return c.s.KindOf(c.gvr) + " " + what + " " + c.act.says
+	}
 	switch c.Op {
 	case services.BulkDelete:
 		return "Deletes " + what + " This cannot be undone."
@@ -299,7 +362,7 @@ func (c *Change) ToTick() string {
 func (c *Change) Owns() bool {
 	group := c.gvr[:strings.Index(c.gvr, ".v")]
 	switch {
-	case c.Op != services.BulkDelete:
+	case c.Op != services.BulkDelete, c.act.says != "": // that says what becomes of them
 		return false
 	case group == "apps", group == "batch", c.gvr == "core.v1.replicationcontrollers":
 		return true
@@ -310,7 +373,14 @@ func (c *Change) Owns() bool {
 // Goes says what else is deleted, as far as that is known; busy while it is
 // being found out.
 func (c *Change) Goes() (text string, busy bool) {
-	if c.asking {
+	switch {
+	case c.Op == services.BulkRollback && c.asking:
+		return "Reading the history…", true
+	case c.Op == services.BulkExpand && c.asking:
+		return "Checking storage class…", true
+	case c.Op != services.BulkDelete:
+		return "", false
+	case c.asking:
 		return "Finding out what goes with it…", true
 	}
 	if c.goesErr != nil {
@@ -332,7 +402,7 @@ func (c *Change) Goes() (text string, busy bool) {
 		return "", false
 	}
 	verb := "Goes with it: "
-	if c.Propagation == metav1.DeletePropagationOrphan && c.Owns() {
+	if c.Propagation == metav1.DeletePropagationOrphan && (c.Owns() || c.act.says != "") {
 		verb = "Stays behind: "
 	}
 	return verb + strings.Join(kinds, ", "), false
@@ -340,7 +410,7 @@ func (c *Change) Goes() (text string, busy bool) {
 
 // CanRun says whether nothing is missing.
 func (c *Change) CanRun() bool {
-	if c.Running || c.Finished || strings.TrimSpace(c.Typed) != c.Expected() || (c.ToTick() != "" && !c.Understood) {
+	if c.Running || c.Finished || c.wrong != "" || strings.TrimSpace(c.Typed) != c.Expected() || (c.ToTick() != "" && !c.Understood) {
 		return false
 	}
 	set, remove := c.pairs()
@@ -350,6 +420,10 @@ func (c *Change) CanRun() bool {
 		return len(set)+len(remove) > 0
 	case services.BulkScale:
 		return err == nil
+	case services.BulkRollback:
+		return !c.asking && c.Revision != 0
+	case services.BulkExpand:
+		return !c.asking && strings.TrimSpace(c.Size) != ""
 	}
 	return true
 }
@@ -390,6 +464,10 @@ func (c *Change) Run() {
 		req.Replicas = &n
 	case services.BulkLabel, services.BulkAnnotate:
 		req.Set, req.Remove = c.pairs()
+	case services.BulkRollback:
+		req.Revision = c.Revision
+	case services.BulkExpand:
+		req.Size = strings.TrimSpace(c.Size)
 	}
 	// Under the ctx of the window: it goes on, and is told, wherever the user is.
 	c.stop = c.s.b.Change(c.s.ctx, c.Op, req, func(so []services.BulkResult) {
@@ -397,7 +475,9 @@ func (c *Change) Run() {
 		c.s.opt.Changed()
 	}, func(all []services.BulkResult, err error) {
 		c.Results, c.Err, c.Running, c.Finished = all, err, false, true
-		c.table.Unpick()
+		if c.table != nil {
+			c.table.Unpick()
+		}
 		c.s.Say(c.Outcome())
 	})
 }
@@ -432,18 +512,25 @@ func (c *Change) Progress() string {
 	return fmt.Sprintf("%s of %s  ·  %s", list.Count(len(c.Results)), list.Count(len(c.Objects)), strings.Join(c.counts(true), "  ·  "))
 }
 
-// Outcome is what became of it all in a line.
-func (c *Change) Outcome() string {
+// Doing says what is being done.
+func (c *Change) Doing() string {
 	what := map[services.BulkOp]string{
 		services.BulkDelete: "Deleting ", services.BulkLabel: "Changing the labels of ", services.BulkAnnotate: "Changing the annotations of ",
-		services.BulkScale: "Scaling ", services.BulkRestart: "Restarting ",
+		services.BulkScale: "Scaling ", services.BulkRestart: "Restarting ", services.BulkPause: "Pausing the rollout of ", services.BulkResume: "Resuming the rollout of ",
+		services.BulkRollback: "Rolling back ", services.BulkCordon: "Cordoning ", services.BulkUncordon: "Uncordoning ", services.BulkExpand: "Expanding ",
+		services.BulkTrigger: "Triggering ", services.BulkSuspend: "Suspending ", services.BulkUnsuspend: "Resuming ",
 	}[c.Op]
 	if len(c.Objects) == 1 {
 		what += c.Objects[0].Name
 	} else {
 		what += list.Count(len(c.Objects)) + " objects"
 	}
-	what += " in " + c.Cluster + ": "
+	return what + " in " + c.Cluster
+}
+
+// Outcome is what became of it all in a line.
+func (c *Change) Outcome() string {
+	what := c.Doing() + ": "
 	if c.Err != nil {
 		return what + c.Err.Error()
 	}
@@ -487,6 +574,9 @@ func (c *Change) Problems() []Problem {
 			continue
 		case "replaced":
 			text = "replaced since selection, not touched"
+			if c.object != nil {
+				text = "another object has taken its name, which was not touched"
+			}
 		case "not begun":
 			text = "not begun"
 		}

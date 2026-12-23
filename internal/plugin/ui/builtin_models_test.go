@@ -89,6 +89,9 @@ func TestBuiltinModels_ManyEntries(t *testing.T) {
 		"ingress": {"spec": map[string]any{"rules": list(n, func(i int) map[string]any {
 			return map[string]any{"host": fmt.Sprintf("shop-%d.example.com", i), "http": map[string]any{"paths": []any{map[string]any{"path": "/", "backend": map[string]any{"service": map[string]any{"name": names[i]}}}}}}
 		})}},
+		"crd": {"spec": map[string]any{"group": "example.com", "names": map[string]any{"plural": "widgets"}, "versions": list(n, func(i int) map[string]any {
+			return map[string]any{"name": fmt.Sprintf("v%d", i+1), "served": true, "storage": i == n-1}
+		})}},
 		"configmap":      {"data": quantities, "binaryData": quantities},
 		"serviceaccount": {"secrets": list(n, named), "imagePullSecrets": list(n, named)},
 		"service":        {"spec": map[string]any{"selector": quantities, "ports": list(n, func(i int) map[string]any { return map[string]any{"port": int64(i + 1)} })}},

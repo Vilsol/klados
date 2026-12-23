@@ -18,11 +18,12 @@ func (t *Table) MaxTop() float64 {
 func (t *Table) Top() float64 { return t.top }
 
 // ScrollBy scrolls by dy pixels: at once, or, for the notches of a wheel, over
-// the next frames.
-func (t *Table) ScrollBy(dy float64, eased bool) {
+// the next frames. It says whether there was anywhere to go.
+func (t *Table) ScrollBy(dy float64, eased bool) bool {
 	if !eased {
+		from := t.top
 		t.scrollTo(t.top + dy)
-		return
+		return t.top != from
 	}
 	from := t.top
 	if t.easing {
@@ -36,6 +37,7 @@ func (t *Table) ScrollBy(dy float64, eased bool) {
 	}
 	t.keyboard = false
 	t.version++
+	return t.easing
 }
 
 // ScrollTo scrolls to top at once.

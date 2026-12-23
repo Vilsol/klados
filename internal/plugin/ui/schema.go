@@ -204,7 +204,7 @@ func (s *schemas) resolve(m map[string]any) map[string]any {
 func hasOwn(m map[string]any) bool {
 	for k := range m {
 		switch k {
-		case "$ref", "description", "examples", "default":
+		case "$ref", "description", "examples", "default", "x-since":
 		default:
 			return true
 		}

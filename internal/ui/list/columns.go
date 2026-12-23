@@ -27,6 +27,11 @@ type Column struct {
 	Fixed bool
 	// Pinned columns come first and do not scroll sideways.
 	Pinned bool
+	// Unsorted: there is no order by it.
+	Unsorted bool
+	// From makes the cells of a column that a template describes; Type is not
+	// used then.
+	From Reader
 }
 
 // Layout is the columns of a kind as the user has them, and the sort. The
@@ -144,6 +149,9 @@ func (l *Layout) index(id string) int {
 	return slices.IndexFunc(l.Shown, func(c Column) bool { return c.ID == id })
 }
 
+// Shows says whether a column does.
+func (l *Layout) Shows(id string) bool { return l.index(id) >= 0 }
+
 // Pinned is how many columns are.
 func (l *Layout) Pinned() (n int) {
 	for _, c := range l.Shown {
@@ -225,6 +233,9 @@ func (t *Table) Layout() *Layout { return &t.lay }
 func (t *Table) SetLayout(l Layout) {
 	l.Sort = t.lay.Sort
 	t.lay = l
+	if t.filterText != "" && t.filterAt.IsZero() {
+		t.filterAt = t.clock() // it may name one of them
+	}
 	t.arrange()
 }
 

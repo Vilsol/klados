@@ -62,6 +62,8 @@ const (
 	maxHostRequestBytes = 1 << 20
 	maxLogMessageBytes  = 4 << 10
 	maxWatches          = 16
+	// maxNameBytes bounds what a write names, which is kept for the result.
+	maxNameBytes = 1 << 10
 )
 
 type method func(ctx context.Context, req request) any
@@ -82,6 +84,8 @@ type hostAPI struct {
 	// waited is set while somebody waits for what the call in progress answers.
 	waited      *waited
 	pendingResp []byte
+	// onCall sees each call as it goes over the wire; for tests.
+	onCall func(method string, req, resp []byte)
 
 	mu      sync.Mutex
 	watches map[int64]*pluginWatch
@@ -218,6 +222,9 @@ func (h *hostAPI) hostCall(ctx context.Context, mod api.Module, stack []uint64) 
 			}
 		}
 		resp = h.dispatch(ctx, string(methodBytes), reqBytes)
+		if h.onCall != nil {
+			h.onCall(string(methodBytes), reqBytes, resp)
+		}
 	}
 	if len(resp) > h.rt.limits.MaxResponseBytes {
 		resp = errorJSON(fmt.Sprintf("response exceeds %d bytes", h.rt.limits.MaxResponseBytes))
@@ -272,6 +279,9 @@ func (h *hostAPI) dispatch(ctx context.Context, name string, reqBytes []byte) []
 			return errorJSON("malformed request: " + err.Error())
 		}
 	}
+	if writeMethods[name] && max(len(req.GVR), len(req.Namespace), len(req.name(name)), len(req.Pod)) > maxNameBytes {
+		return marshal(h.refused(name, h.scope, request{}, fmt.Errorf("%s refused: it names something longer than %d bytes", name, maxNameBytes)))
+	}
 	m, ok := h.methods[name]
 	if !ok {
 		err := errors.New("method not available: " + name)
@@ -282,7 +292,11 @@ func (h *hostAPI) dispatch(ctx context.Context, name string, reqBytes []byte) []
 	}
 	ctx, done := h.callContext(ctx)
 	defer done()
-	b, err := json.Marshal(m(ctx, req))
+	return marshal(m(ctx, req))
+}
+
+func marshal(resp any) []byte {
+	b, err := json.Marshal(resp)
 	if err != nil {
 		return errorJSON(err.Error())
 	}

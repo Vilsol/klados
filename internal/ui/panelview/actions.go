@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/plugin/ui/model"
 	"github.com/Vilsol/klados/internal/services"
 )
@@ -51,6 +52,22 @@ type Window struct {
 	After func(d time.Duration, fn func()) (stop func())
 	// Changed: something here has to be drawn again.
 	Changed func()
+	// Close is what an action does that ends what it is in, nil for nothing.
+	Close func()
+}
+
+// Refusal is why a submit was not done: Message for all of it, Fields by input.
+type Refusal struct {
+	Message string
+	Fields  map[string]string
+}
+
+// SubmitEnd is how a submit ended. None of them: the user said no.
+type SubmitEnd struct {
+	Done    *ui.Success
+	Refused *Refusal
+	// Uncertain is what is known of one that may have taken effect.
+	Uncertain string
 }
 
 const (
@@ -131,7 +148,20 @@ func whyOff(a *model.Action) string {
 
 // Running says whether that action of that row, which its key names, is under
 // way, a question about it included.
-func (r *Actions) Running(a *model.Action) bool { return r.running[string(a.K)] }
+func (r *Actions) Running(a *model.Action) bool { return r.RunningRow(a, nil) }
+
+// RunningRow is Running for a row of a view table, whose actions have one key for
+// all rows.
+func (r *Actions) RunningRow(a *model.Action, row *services.ActionRow) bool {
+	return r.running[clickKey(a, row)]
+}
+
+func clickKey(a *model.Action, row *services.ActionRow) string {
+	if row == nil {
+		return string(a.K)
+	}
+	return string(a.K) + " " + row.UID
+}
 
 // Busy says whether any is.
 func (r *Actions) Busy() bool { return len(r.running) > 0 }
@@ -140,11 +170,16 @@ func (r *Actions) Busy() bool { return len(r.running) > 0 }
 type click struct {
 	label, key string
 	first      services.ActionRequest
+	// done is told how a submit ended.
+	done func(SubmitEnd)
 }
 
 // Run does what the user chose.
-func (r *Actions) Run(a *model.Action) {
-	if r.Off(a) != "" || r.Running(a) || !r.Can(a) {
+func (r *Actions) Run(a *model.Action) { r.RunRow(a, nil) }
+
+// RunRow is Run for a row of a view table.
+func (r *Actions) RunRow(a *model.Action, row *services.ActionRow) {
+	if r.Off(a) != "" || r.RunningRow(a, row) || !r.Can(a) {
 		return
 	}
 	if !needsHost(a) {
@@ -155,8 +190,37 @@ func (r *Actions) Run(a *model.Action) {
 	if !ok {
 		return
 	}
-	req.Invocation, req.Action = rand.Text(), string(a.K)
-	r.start(&click{label: Plain(Head(a.Label, 80)), key: string(a.K), first: req})
+	req.Invocation, req.Action, req.Row = rand.Text(), string(a.K), row
+	r.start(&click{label: Plain(Head(a.Label, 80)), key: clickKey(a, row), first: req})
+}
+
+// Submit runs the action of a form with its values. What klados refuses is the
+// form's to show; the rest is told as of every action.
+func (r *Actions) Submit(a *model.Action, values map[string]any, done func(SubmitEnd)) {
+	if r.Running(a) {
+		return
+	}
+	refuse := func(why string) { done(SubmitEnd{Refused: &Refusal{Message: why}}) }
+	if why := r.Off(a); why != "" {
+		refuse(why)
+		return
+	}
+	var req services.ActionRequest
+	ok := false
+	if r.w.Host != nil {
+		req, ok = r.w.Host.Shown()
+	}
+	if !ok {
+		refuse("There is nothing here now that this could be done to. Nothing was sent.")
+		return
+	}
+	input, err := json.Marshal(values)
+	if err != nil {
+		refuse(err.Error())
+		return
+	}
+	req.Invocation, req.Action, req.Input = rand.Text(), string(a.K), input
+	r.start(&click{label: Plain(Head(a.Label, 80)), key: string(a.K), first: req, done: done})
 }
 
 func (r *Actions) start(c *click) {
@@ -165,10 +229,37 @@ func (r *Actions) start(c *click) {
 	r.send(c, c.first, nil)
 }
 
-func (r *Actions) end(c *click) {
+func (r *Actions) end(c *click, how SubmitEnd) {
 	delete(r.running, c.key)
+	if c.done != nil {
+		c.done(how)
+	}
 	r.w.Changed()
 }
+
+// ended is how a submit ended that klados answered.
+func (c *click) ended(res *services.ActionResult) (how SubmitEnd) {
+	switch res.Status {
+	case services.ActionDone, services.ActionSent:
+		how.Done = &res.Success
+	case services.ActionRefused, services.ActionFailed:
+		how.Refused = &Refusal{Message: Plain(res.Message), Fields: map[string]string{}}
+		for id, text := range res.FieldErrors {
+			how.Refused.Fields[id] = Plain(text)
+		}
+		if res.Message == "" && len(res.FieldErrors) == 0 {
+			how.Refused.Message = c.label + ": not done"
+		}
+	case services.ActionConfirm:
+	default:
+		if how.Uncertain = Plain(res.Message); how.Uncertain == "" {
+			how.Uncertain = noAnswer
+		}
+	}
+	return how
+}
+
+const noAnswer = "No answer came."
 
 // send asks klados, for a yes to q if there is one, and goes on with what it
 // says.
@@ -180,8 +271,8 @@ func (r *Actions) send(c *click, req services.ActionRequest, q *Question) {
 		stop()
 		switch {
 		case err != nil:
-			r.end(c)
-			r.w.Tell(Toast{Tone: "warn", Text: c.label + " may have taken effect", Details: "No answer came.", For: longToast, Button: "Ask again", Do: func() {
+			r.end(c, SubmitEnd{Uncertain: noAnswer})
+			r.w.Tell(Toast{Tone: "warn", Text: c.label + " may have taken effect", Details: noAnswer, For: longToast, Button: "Ask again", Do: func() {
 				if !r.running[c.key] {
 					r.running[c.key] = true
 					r.send(c, req, q)
@@ -194,8 +285,11 @@ func (r *Actions) send(c *click, req services.ActionRequest, q *Question) {
 			q.Problem = Plain(res.Message)
 			r.ask(q)
 		default:
-			r.end(c)
-			r.report(c, &res)
+			how := c.ended(&res)
+			r.end(c, how)
+			if c.done == nil || how.Refused == nil {
+				r.report(c, &res)
+			}
 		}
 	})
 }
@@ -233,6 +327,9 @@ func (r *Actions) report(c *click, res *services.ActionResult) {
 			}
 			r.w.Tell(toast)
 		}
+		if res.Success.Close && c.done == nil && r.w.Close != nil {
+			r.w.Close()
+		}
 		if res.Success.Then != nil {
 			r.perform(performed(c, res.Success.Then))
 		}
@@ -249,7 +346,7 @@ func (r *Actions) report(c *click, res *services.ActionResult) {
 	case services.ActionConfirm:
 		r.w.Tell(Toast{Tone: "warn", Text: c.label + ": the question about it cannot be shown. Nothing was done.", For: longToast})
 	default:
-		r.w.Tell(Toast{Tone: "warn", Text: c.label + " may have taken effect", Details: message("No answer came."), For: longToast})
+		r.w.Tell(Toast{Tone: "warn", Text: c.label + " may have taken effect", Details: message(noAnswer), For: longToast})
 	}
 }
 
@@ -361,7 +458,7 @@ func (q *Question) Verb() string {
 
 func (r *Actions) ask(q *Question) {
 	if r.closed {
-		r.end(q.click)
+		r.end(q.click, SubmitEnd{})
 		return
 	}
 	r.asked = append(r.asked, q)
@@ -396,7 +493,7 @@ func (r *Actions) Preview(q *Question) {
 		q.Asking, q.Changes = false, res.Preview
 		if q.Changes == nil {
 			if q.NoPreview = Plain(res.Message); err != nil || q.NoPreview == "" {
-				q.NoPreview = "No answer came."
+				q.NoPreview = noAnswer
 			}
 		}
 		r.w.Changed()
@@ -412,7 +509,7 @@ func (r *Actions) Answer(q *Question, yes bool) {
 	}
 	r.asked = slices.Delete(r.asked, i, i+1)
 	if !yes {
-		r.end(q.click)
+		r.end(q.click, SubmitEnd{})
 		return
 	}
 	req := q.click.first

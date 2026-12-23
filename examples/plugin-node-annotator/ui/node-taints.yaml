@@ -9,4 +9,17 @@ value:
   badge: "plural(plugins.nodeAnnotator.taintCount, 'taint')"
   tone: "plugins.nodeAnnotator.taintCount > 0 ? 'error' : 'neutral'"
   tooltip: plugins.nodeAnnotator.readinessSummary
+  # A click is about the node of the row.
+  onClick: {label: Show the taints, dialog: taints}
 sortBy: plugins.nodeAnnotator.taintCount
+dialogs:
+  taints:
+    title: "Taints of ${metadata.name}"
+    blocks:
+      - table:
+          rows: spec.?taints.orValue([])
+          empty: No taints
+          columns:
+            - {label: Key, value: {text: row.key, maxLines: 0}}
+            - {label: Value, value: row.value}
+            - {label: Effect, value: {badge: row.effect, tone: neutral}}

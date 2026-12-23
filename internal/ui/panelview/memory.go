@@ -43,6 +43,18 @@ func (m Memory) Open(k string, first bool) bool {
 // SetOpen opens or closes section k.
 func (m Memory) SetOpen(k string, open bool) { m.s.chosen[m.section(k)] = open }
 
+// CardOpen says whether card k is open, which belongs to one object: its cards
+// come from a repeat.
+func (m Memory) CardOpen(k string, first bool) bool {
+	if open, ok := m.s.chosen[m.of("card", k)].(bool); ok {
+		return open
+	}
+	return first
+}
+
+// SetCardOpen opens or closes card k.
+func (m Memory) SetCardOpen(k string, open bool) { m.s.chosen[m.of("card", k)] = open }
+
 // Tab is the tab chosen in block k, "" for none.
 func (m Memory) Tab(k string) string {
 	id, _ := m.s.chosen[m.of("tab", k)].(string)

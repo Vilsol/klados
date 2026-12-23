@@ -213,7 +213,7 @@ func (at Place) listing(id string, t listing) gui.View {
 			}
 			w.InvalidateLayout()
 		}))
-		if !framed && t.version != "" {
+		if !framed && t.version != "" && t.text != "" {
 			below[0] = at.fit(4, below[0], at.copySign(id, "the whole text", copies))
 		}
 	}

@@ -343,18 +343,8 @@ func (at Place) section(k string, d *model.BlockSection) gui.View {
 		cfg.A11YRole, cfg.A11YLabel, cfg.A11YDescription = gui.AccessRoleGroup, panelview.Clean(name), panelview.Clean(panelview.Or(d.Description, ""))
 		text := func(at Place) gui.View { return at.Silent(shown, ink, true) }
 		if folds {
-			state, arrow := gui.AccessStateNone, "chevron-right"
-			if open {
-				state, arrow = gui.AccessStateExpanded, "chevron-down"
-			}
 			room := in.In(in.Width - 24)
-			head = append(head, in.heading(name, Press{
-				ID: id + ":fold", Role: gui.AccessRoleButton, Says: panelview.Clean(name), State: state, Padding: gui.NewPadding(2, 2, 2, 0),
-				Do: func(w *gui.Window) {
-					m.SetOpen(k, !open)
-					w.InvalidateLayout()
-				},
-			}.View(in, in.Icon(arrow, "", 14, c.Muted), room.sized(min(room.Width, at.width(shown, at.style(ink))+1), text(room)))))
+			head = append(head, in.heading(name, in.fold(id, name, open, func() { m.SetOpen(k, !open) }, room.sized(min(room.Width, at.width(shown, at.style(ink))+1), text(room)))))
 		} else {
 			head = append(head, in.heading(name, text(in)))
 		}
@@ -379,6 +369,21 @@ func (at Place) section(k string, d *model.BlockSection) gui.View {
 		cfg.Content = append(cfg.Content, in.column(16, in.Blocks(d.Blocks)...))
 	}
 	return gui.Column(cfg)
+}
+
+// fold is the button that opens and closes a section or a card.
+func (at Place) fold(id, says string, open bool, do func(), content ...gui.View) gui.View {
+	state, arrow := gui.AccessStateNone, "chevron-right"
+	if open {
+		state, arrow = gui.AccessStateExpanded, "chevron-down"
+	}
+	return Press{
+		ID: id + ":fold", Role: gui.AccessRoleButton, Says: panelview.Clean(says), State: state, Padding: gui.NewPadding(2, 2, 2, 0),
+		Do: func(w *gui.Window) {
+			do()
+			w.InvalidateLayout()
+		},
+	}.View(at, append([]gui.View{at.Icon(arrow, "", 14, at.Colors.Muted)}, content...)...)
 }
 
 func (at Place) tabs(k string, d *model.BlockTabs) gui.View {
@@ -497,30 +502,45 @@ func (at Place) grid(d *model.BlockGrid) gui.View {
 }
 
 func (at Place) card(k string, d *model.BlockCard) gui.View {
-	c := at.Colors
+	c, m := at.Colors, at.Memory()
 	id := at.ID(k)
 	color, in := at.surface()
 	in = in.In(at.Width - 26)
 	in.Level = min(at.Level+1, 6)
 	name := title(d.Title)
+	folds, linked := panelview.Or(d.Collapsible, false), d.OnClick != nil && at.Panel.actions.Can(d.OnClick)
+	open := !folds || m.CardOpen(k, !panelview.Or(d.Collapsed, false))
+	turn := func() { m.SetCardOpen(k, !open) }
 	room := in
 	var head []gui.View
+	if folds && linked { // the title keeps its click
+		room = room.In(room.Width - 24)
+		head = append(head, in.fold(id, "Details of "+name, open, turn))
+	}
 	if icon := panelview.Or(d.Icon, ""); icon != "" {
 		room = room.In(room.Width - 24)
 		head = append(head, at.Icon(icon, "", 16, c.Muted))
 	}
 	badge := valueOf(d.Badge)
+	side := float32(0)
 	if badge != nil {
-		room = room.In(room.Width / 2)
+		in := room
+		in.Ink.Size = small
+		side = min(in.natural(badge)+2, room.Width/2)
+		room = room.In(room.Width - side - 8)
 	}
 	ink := Ink{Size: medium, Bold: true}
 	text := room.Silent(name, ink, true)
-	if d.OnClick != nil && at.Panel.actions.Can(d.OnClick) {
+	switch {
+	case linked:
 		ink.Color = c.Link
 		if at.Panel.actions.Off(d.OnClick) != "" {
 			ink.Color = c.Muted
 		}
 		text = at.action(id+":title", d.OnClick, panelview.Clean(name), "", room.sized(min(room.Width, at.width(name, at.style(ink))+1), room.Silent(name, ink, true)))
+	case folds:
+		in := room.In(room.Width - 20)
+		text = room.fold(id, name, open, turn, in.sized(min(in.Width, at.width(name, at.style(ink))+1), in.Silent(name, ink, true)))
 	}
 	titles := []gui.View{room.heading(name, text)}
 	if d.Subtitle != nil {
@@ -528,11 +548,14 @@ func (at Place) card(k string, d *model.BlockCard) gui.View {
 	}
 	head = append(head, room.sized(room.Width, titles...))
 	if badge != nil {
-		head = append(head, gui.Row(bare(gui.ContainerCfg{HAlign: gui.HAlignEnd, Content: []gui.View{room.In(room.Width-8).Value(id+":badge", badge, name)}})))
+		head = append(head, gui.Row(bare(gui.ContainerCfg{HAlign: gui.HAlignEnd, Content: []gui.View{room.In(side).Value(id+":badge", badge, name)}})))
 	}
-	content := append([]gui.View{gui.Row(bare(gui.ContainerCfg{Spacing: gui.SpacingPx(8), Content: head}))}, in.Blocks(d.Blocks)...)
-	if actions := actionsBlock(k, d.Actions...); actions != nil {
-		content = append(content, in.Block(actions))
+	content := []gui.View{gui.Row(bare(gui.ContainerCfg{Spacing: gui.SpacingPx(8), Content: head}))}
+	if open {
+		content = append(content, in.Blocks(d.Blocks)...)
+		if actions := actionsBlock(k, d.Actions...); actions != nil {
+			content = append(content, in.Block(actions))
+		}
 	}
 	return gui.Column(gui.ContainerCfg{
 		ID: id, Sizing: gui.FillFill, Color: color, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(8), Padding: gui.PadAll(12), Spacing: gui.SpacingPx(12),

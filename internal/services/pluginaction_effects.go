@@ -56,6 +56,9 @@ type actionCall struct {
 	// Context is the id of the cluster.
 	Context    string
 	Invocation string
+	// request and subject are for an operation that it goes on as.
+	request *ActionRequest
+	subject string
 }
 
 // ActionOutcome is what running an action came to.
@@ -296,8 +299,9 @@ func runCommand(ctx context.Context, s *PluginService, c *actionCall) (ActionOut
 	case plugin.NotRun(err):
 		return ActionOutcome{}, refusal(RefusedPlugin, "plugin %q did not run it: %s", c.plugin, err)
 	}
-	for _, fn := range ans.Refresh {
-		_ = s.functions.Invalidate(c.plugin, fn, nil)
+	if err == nil && ans.Operation != nil {
+		return ActionOutcome{}, s.goOn(c, call, ans)
 	}
+	s.invalidateFunctions(c.plugin, ans.Refresh)
 	return commandOutcome(fatesOf(c.writes.Close()), c.mutates, ans, err)
 }

@@ -13,12 +13,17 @@ import (
 	"github.com/go-gui-org/go-gui/gui/backend/soft"
 	"github.com/go-gui-org/go-gui/gui/svg"
 
+	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/native/look/looktest"
+	"github.com/Vilsol/klados/internal/native/widgets/podshell"
 	"github.com/Vilsol/klados/internal/plugin/ui/model"
+	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/testenv"
+	"github.com/Vilsol/klados/internal/ui/backend"
 	"github.com/Vilsol/klados/internal/ui/detail/detailtest"
+	"github.com/Vilsol/klados/internal/ui/panelview"
 )
 
 func TestMain(m *testing.M) { testenv.Main(m) }
@@ -61,6 +66,78 @@ type rig struct {
 	klados    klados
 	toasts    Toasts
 	cluster   *detailtest.Cluster
+	opened    []*toolStub
+}
+
+// toolStub is a log or an editor, which are tested with the window (app).
+type toolStub struct {
+	id      string
+	unsaved bool
+	rests   bool
+	ctx     context.Context
+	locked  func() string
+}
+
+func (s *toolStub) Draw(*gui.Window, float32) gui.View {
+	return gui.Row(bare(gui.ContainerCfg{ID: s.id, Sizing: gui.FillFill, Focusable: true}))
+}
+func (s *toolStub) Tall() bool                            { return true }
+func (s *toolStub) FocusID() string                       { return s.id }
+func (s *toolStub) Types(*gui.Window) bool                { return false }
+func (s *toolStub) Escape(*gui.Window) bool               { return false }
+func (s *toolStub) Shortcut(*gui.Event, *gui.Window) bool { return false }
+func (s *toolStub) Unsaved() bool                         { return s.unsaved }
+func (s *toolStub) Rest(on bool)                          { s.rests = on }
+
+type shellStub struct {
+	*podshell.Tab
+	toolStub
+}
+
+func (s *shellStub) Draw(w *gui.Window, width float32) gui.View {
+	s.Width = width
+	return s.Tab.View(w)
+}
+func (s *shellStub) Tall() bool                                { return false }
+func (s *shellStub) FocusID() string                           { return s.Tab.FocusID() }
+func (s *shellStub) Types(w *gui.Window) bool                  { return s.Tab.Types(w) }
+func (s *shellStub) Escape(w *gui.Window) bool                 { return s.Tab.Escape(w) }
+func (s *shellStub) Shortcut(e *gui.Event, w *gui.Window) bool { return s.Tab.Shortcut(e, w) }
+
+// pods is a backend for shells that nobody opens.
+type pods struct {
+	backend.Backend
+	c *detailtest.Cluster
+}
+
+func (p pods) WatchObject(ctx context.Context, ref realtime.ObjectRef, fn func(backend.Object)) {
+	p.c.WatchObject(ctx, ref, fn)
+}
+func (pods) WatchContexts(context.Context, func([]cluster.KubeContext)) {}
+
+func (r *rig) tools() Tools {
+	stub := func(ctx context.Context, id string, locked func() string) Tool {
+		s := &toolStub{id: id, ctx: ctx, locked: locked}
+		r.opened = append(r.opened, s)
+		return s
+	}
+	return Tools{
+		Logs: func(ctx context.Context, _ *gui.Window, id string, _ realtime.ObjectRef, _ *model.BlockLogs) Tool {
+			return stub(ctx, id, nil)
+		},
+		YAML: func(ctx context.Context, _ *gui.Window, id string, _ realtime.ObjectRef, locked func() string) Tool {
+			return stub(ctx, id, locked)
+		},
+		Shell: func(ctx context.Context, w *gui.Window, id string, of realtime.ObjectRef, d *model.BlockTerminal) Tool {
+			tab := podshell.New(ctx, w, pods{c: r.cluster}, podshell.Options{ID: "shells", Refused: func() string { return "" }, Changed: w.InvalidateLayout}).Tab(ctx, of)
+			tab.ID, tab.Fits = id, true
+			if len(d.Command) > 0 {
+				tab.Model.Command = d.Command[0]
+			}
+			tab.Model.Choose(panelview.Or(d.Container, ""))
+			return &shellStub{Tab: tab}
+		},
+	}
 }
 
 // klados answers the actions of a panel when the test says so.
@@ -103,8 +180,12 @@ func newRigIn(t testing.TB, width, height int, data, dir string) *rig {
 	var err error
 	r.cluster, err = detailtest.Load(dir, func(fn func()) { r.w.QueueCommand(func(*gui.Window) { fn() }) })
 	testza.AssertNoError(t, err)
+	site := r.cluster.Site("example")
+	if site.Object.Context == "" {
+		site.Object.Context, site.Access = "k0a1b2c3d4e", nil // only tables over a view read there
+	}
 	r.p = New(context.Background(), Options{
-		ID: "panel", Plugin: "example", Site: r.cluster.Site("example"), Host: &r.klados, Tell: r.toasts.Tell, Now: func() time.Time { return r.now },
+		ID: "panel", Plugin: "example", Site: site, Tools: r.tools(), Host: &r.klados, Tell: r.toasts.Tell, Now: func() time.Time { return r.now },
 		Handlers: Handlers{
 			Open:      func(_ *gui.Window, ref *model.Ref) { did("open " + ref.Name) },
 			External:  func(_ *gui.Window, url string) { did("external " + url) },

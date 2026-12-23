@@ -83,6 +83,7 @@ type App struct {
 	tabsOf   func(*resource.Descriptor) []detail.Tab // detail.Tabs
 	entering bool                                    // its tab is to get the keyboard once there is something in it
 	yaml     *yamlview.View                          // of page, once it was shown
+	goal     goal
 	logs     logsTab
 	term     terminalTab
 	panels   *panelview.Session
@@ -94,6 +95,15 @@ type App struct {
 	overlay overlay
 	// change is asked about, or being done, in a dialog; nil for none.
 	change *shell.Change
+	// doing are those that were begun without a question, until they end.
+	doing []*shell.Change
+	// more is the menu of the actions that the toolbar has no room for.
+	more look.Menu
+	// toSize: the dialog's field for a size is to get the keyboard once it is
+	// there.
+	toSize bool
+	// dialog is that of a template, nil for none.
+	dialog *dialog
 	// question is asked about an edit, nil for none.
 	question *question
 	// waiting is one to ask once change is over.
@@ -187,6 +197,7 @@ func (a *App) changed(w *gui.Window) {
 	if a.change != nil && a.change.Clean() {
 		a.leaveChange(w)
 	}
+	a.ended(w)
 	if l := a.sh.List(); l != a.listOf || (l != nil && a.list == nil && l.Table != nil) {
 		if a.list != nil {
 			a.list.Close()
@@ -213,6 +224,9 @@ func (a *App) changed(w *gui.Window) {
 func (a *App) Close(w *gui.Window) {
 	if a.list != nil {
 		a.list.Close()
+	}
+	if a.dialog != nil {
+		a.dialog.close()
 	}
 	if a.page != nil {
 		a.page.close()

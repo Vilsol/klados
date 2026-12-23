@@ -1,0 +1,1 @@
+ui/col.yaml:10:54: warning: /blocks/0/table/columns/0/value/onClick: a value in a view table has no onClick; use onRowClick or rowActions

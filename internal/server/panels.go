@@ -162,9 +162,6 @@ func (g *PanelGate) checkTemplate(req realtime.PanelRequest) (load uint64, tmpl 
 	default:
 		return 0, nil, realtime.Errorf(realtime.CodeUnavailable, "plugin %q is not running: %s", req.Plugin, info.Error)
 	}
-	if req.Slot == "listColumn" {
-		return 0, nil, realtime.Errorf(realtime.CodeInvalidArgument, "listColumn templates are list cells, not panels")
-	}
 	// A template's dialog is a panel of its own, "<template>#<dialog>".
 	id, dialog, isDialog := strings.Cut(req.TemplateID, "#")
 	tmpl = plugins[i].UI.Template(req.Slot, id)
@@ -196,7 +193,9 @@ var slotTargets = map[string]int{
 	"headerWidget": slotGlobal, "settings": slotGlobal,
 	"listBanner": slotKind, "createForm": slotKind,
 	"detailTab": slotObject, "overviewField": slotObject, "contextMenu": slotObject, "objectAction": slotObject,
-	"command": slotAny,
+	// The cells need no panel: this is one that was clicked.
+	"listColumn": slotObject,
+	"command":    slotAny,
 }
 
 // maxPanelParams bounds the params of a page or dialog.

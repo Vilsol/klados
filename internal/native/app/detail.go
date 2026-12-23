@@ -48,9 +48,10 @@ type page struct {
 	n    int // of the pages of the window: no two share an ID, nor a place
 	tabs []detail.Tab
 	open map[string]tab
-	on   string // the one that is shown
-	was  string // the one before
-	edit bool   // the YAML, which is open, is to be edited once it was read
+	on   string   // the one that is shown
+	was  string   // the one before
+	edit bool     // the YAML, which is open, is to be edited once it was read
+	bar  []string // the IDs on its toolbar, in their order
 }
 
 func (p *page) has(id string) bool {
@@ -91,7 +92,14 @@ func (a *App) showPage(w *gui.Window) {
 	o := a.sh.Object()
 	if p := a.page; p != nil && p.o != o {
 		if a.yaml != nil && a.yaml.Model.Unsaved() {
-			a.orphaned(w, a.yaml, p.o)
+			a.orphaned(w, a.yaml)
+		}
+		for _, t := range p.open {
+			if t, ok := t.(*panelTab); ok {
+				if edit, ok := t.p.Unsaved().(yamlTool); ok {
+					a.orphaned(w, edit.View)
+				}
+			}
 		}
 		if o != nil {
 			a.hold(w, p, a.tab())
@@ -139,19 +147,21 @@ func (a *App) show(w *gui.Window, id string) {
 func (a *App) openTab(w *gui.Window, p *page, t detail.Tab) tab {
 	switch t.ID {
 	case detail.YAML:
+		p.edit = a.takeGoal(p).edit
 		a.yaml = a.openYAML(w, p.o)
 		return a.yaml
 	case detail.Logs:
 		return a.openLogs(w, p)
 	case detail.Terminal:
 		a.term.view = a.term.shells.Tab(p.o.Ctx, p.o.Ref)
+		a.term.view.Model.Choose(a.takeGoal(p).container)
 		return a.term.view
 	}
 	return a.openPanel(p, t)
 }
 
 func (a *App) openLogs(w *gui.Window, p *page) *podlogs.View {
-	a.logs.view = podlogs.Open(p.o.Ctx, w, a.b, p.o.Ref, podlogs.Options{ID: logsID, Shown: &a.logs.shown, Changed: func() {
+	a.logs.view = podlogs.Open(p.o.Ctx, w, a.b, p.o.Ref, podlogs.Options{ID: logsID, Container: a.takeGoal(p).container, Shown: &a.logs.shown, Changed: func() {
 		if a.page == p && a.logsShown() {
 			w.InvalidateLayout()
 		}
@@ -385,7 +395,7 @@ func (a *App) pane(w *gui.Window, c *look.Colors, p *page, on string, content gu
 			VAlign: gui.VAlignMiddle, Clip: true, Content: content,
 		})
 	}
-	parts := []gui.View{line(34, head), line(24, where)}
+	parts := append([]gui.View{line(34, head), line(24, where)}, a.toolbar(w, c, p, width)...)
 	if text, tone := a.pageNote(o); text != "" {
 		parts = append(parts, note("object:note", text, tone, c))
 	}

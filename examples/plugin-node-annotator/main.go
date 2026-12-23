@@ -55,6 +55,43 @@ func init() {
 	})
 
 	sdk.RegisterEnricher("core.v1.nodes", enrichNode)
+	sdk.OnOperation("check-nodes", checkNodes)
+}
+
+const checkedAt = "klados.io/checked-at"
+
+// checkNodes marks every node that nobody marked before, in 20 steps or so: the
+// user sees how it goes and can cancel it, and the enricher runs in between.
+func checkNodes(req sdk.ActionRequest) (sdk.StepFunc, error) {
+	nodes, err := sdk.K8s.List("core.v1.nodes", "")
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, node := range nodes {
+		meta, _ := node["metadata"].(map[string]any)
+		annotations, _ := meta["annotations"].(map[string]any)
+		if name, _ := meta["name"].(string); annotations[checkedAt] == nil {
+			names = append(names, name)
+		}
+	}
+	total, each := len(names), len(names)/20+1
+	mark := sdk.Patch{Body: map[string]any{"metadata": map[string]any{"annotations": map[string]any{checkedAt: req.Args["at"]}}}}
+	return func(s sdk.Step) (sdk.Outcome, error) {
+		if s.Cancelled {
+			return sdk.Done(sdk.ActionResult{Message: fmt.Sprintf("%d of %d nodes are left", len(names), total)}), nil
+		}
+		for range min(each, len(names)) {
+			if _, err := sdk.K8s.Patch("core.v1.nodes", "", names[0], mark); err != nil {
+				return sdk.Outcome{}, err
+			}
+			names = names[1:]
+		}
+		if len(names) == 0 {
+			return sdk.Done(sdk.ActionResult{Message: "Every node is marked as checked"}), nil
+		}
+		return sdk.GoOn(sdk.Progress{Message: "Next is " + names[0], Done: total - len(names), Total: total}), nil
+	}, nil
 }
 
 // enrichNode's result is stored as plugins.nodeAnnotator; the descriptor and

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"image"
 	_ "image/png" // for image.DecodeConfig; the toolkit brings WebP
-	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -208,46 +207,21 @@ func (at Place) short(v *panelview.Value) (text, more string) {
 		return panelview.Or(d.Text, text), ""
 	case *model.ValueDuration:
 		precision := min(max(panelview.Or(d.Precision, 2), 1), 4)
-		now := at.Now()
-		var live time.Duration
+		var until time.Time
 		switch {
 		case d.Since != nil:
-			live = now.Sub(*d.Since)
+			text, until = panelview.Live(*d.Since, at.Now(), true, precision)
 		case d.Until != nil:
-			live = d.Until.Sub(now)
+			text, until = panelview.Live(*d.Until, at.Now(), false, precision)
 		case d.Text != nil:
 			return *d.Text, ""
 		default:
 			return panelview.Duration(panelview.Or(d.Seconds, 0), precision), ""
 		}
-		text = panelview.Duration(live.Seconds(), precision)
-		if d.Since != nil || live > 0 {
-			at.Until(now.Add(turns(live, d.Since != nil, precision)))
-		}
+		at.Until(until)
 		return text, ""
 	}
 	return "", ""
-}
-
-// turns is how long a live duration goes on to read as it does. Its last unit
-// is that of seconds until the ones before it fill the precision.
-func turns(d time.Duration, up bool, precision int) time.Duration {
-	units := []time.Duration{24 * time.Hour, time.Hour, time.Minute, time.Second}
-	last := time.Second
-	for i, u := range units {
-		if d >= u {
-			last = units[min(i+precision-1, len(units)-1)]
-			break
-		}
-	}
-	rest := d % last
-	if rest < 0 {
-		rest += last
-	}
-	if up {
-		return last - rest
-	}
-	return rest + time.Millisecond
 }
 
 // plain is the value by its type.
@@ -427,12 +401,16 @@ func (at Place) time(d *model.ValueTime, more string, k Ink) gui.View {
 
 const (
 	gaugeWidth  = 128
+	leastGauge  = 32
 	gaugeHeight = 6
 )
 
 // gauge is a bar and the text beside it, which says the same.
 func (at Place) gauge(info gui.ContainerCfg, fraction float64, color gui.Color, marks []float64, label string) gui.View {
-	width := min(gaugeWidth, at.Width/2)
+	// The bar gives way to its text, down to what can still be read; those above
+	// each other are as long as each other.
+	text := max(at.width(label, at.style(Ink{})), at.width("100%", at.style(Ink{}))) + 1
+	width := max(min(gaugeWidth, at.Width-8-text), min(leastGauge, at.Width/2))
 	part := float32(panelview.Percent(fraction)) / 100
 	c := at.Colors
 	info.Sizing, info.Width, info.Height, info.A11YRole = gui.FixedFixed, width, gaugeHeight+4, gui.AccessRoleProgressBar
@@ -479,15 +457,8 @@ func meterLabel(d *model.ValueMeter) string {
 func (at Place) meter(d *model.ValueMeter, tone, name, more string) gui.View {
 	low, high, value := panelview.Or(d.Min, 0), panelview.Or(d.Max, 1), panelview.Or(d.Value, 0)
 	fraction := panelview.Or(d.Fraction, (value-low)/(high-low))
-	reached := math.Inf(-1)
-	thresholds := d.Thresholds
-	if thresholds == nil {
-		thresholds = []model.ValueMeterThresholdsElem{{At: 0.7, Tone: "warn"}, {At: 0.9, Tone: "error"}}
-	}
-	for _, t := range thresholds {
-		if fraction >= t.At && t.At >= reached {
-			reached, tone = t.At, string(t.Tone)
-		}
+	if reached := panelview.Reached(d.Thresholds, fraction); reached != "" {
+		tone = reached
 	}
 	label := meterLabel(d)
 	if name == "" {
@@ -602,6 +573,9 @@ func (at Place) chips(id string, d *model.ValueChips, says string) gui.View {
 			cfg.Sizing, cfg.Width, cfg.Height, cfg.Color, cfg.Radius = gui.FixedFixed, 10, 10, at.solid(tone), gui.RadiusPx(2)
 			out = append(out, at.Tip(part, tip, gui.Row(bare(cfg))))
 			continue
+		}
+		if tip == "" && at.In(at.Width-14).cutShort(chip.Text, Ink{Size: small}) {
+			tip = panelview.Clean(chip.Text)
 		}
 		if ref := chip.Ref; ref != nil && panelview.Or(ref.Served, true) && open != nil {
 			if tip == "" {

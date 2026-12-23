@@ -184,7 +184,8 @@ slot: listColumn
 id: taints
 label: Taints
 gvr: core.v1.nodes
-value: {quantity: "string(size(spec.taints))", when: has(spec.taints), tooltip: plugins.cells.why}
+value: {quantity: "string(size(spec.taints))", when: has(spec.taints), tooltip: plugins.cells.why, onClick: {label: Edit, dialog: edit, params: {n: size(spec.taints)}, when: metadata.name != 'x'}}
+dialogs: {edit: {title: Edit, blocks: [{text: metadata.name}]}}
 `
 
 // A list column's cells are those its Slot names; it needs no permission, as

@@ -1069,6 +1069,16 @@ What the native client does otherwise:
   (the web only has the first). Enter or Down without suggestions goes to the
   rows, and so does the cross that clears.
 - `-ns:a,b` is one word in the box, not two.
+- `column:status=Running` (`col:`), as on the web since T13: the columns are
+  offered, then their values with the counts of the rows that the other words
+  leave, and what is in none. The counts follow the rows while they are offered,
+  four times a second at the most; the web asks once. A column that the list has
+  not, or `column:status=` without a value, is refused at the box and the rows
+  stay; the web leaves the second out and sends the first, for the server to refuse.
+  When a column goes, a filter by it is refused, and it is in order again when the
+  column comes back (`TestTable_FilterByAColumnThatIsGone`).
+- What is chosen puts the caret behind it. The toolkit left it where it was, so
+  what was typed after a chosen `namespace:` went into the middle of the word.
 
 The filter goes out 150 ms after the last key, as in the web. The table's
 owner has to `Poll` at `Wake` for that, as for everything else. Suggestions are
@@ -1153,8 +1163,8 @@ renderer tasks that make the conformance suite real (T21 to T24, T36).
 |---|---|---|---|
 | N4.1 to N4.12 (cut into tasks, and what is done: 7.7.1) | go-gui template renderer for the `ui/1.0` vocabulary, from `spikes/pluginui/gogui/render`, joining the conformance suite as its third runner (12 tasks, the plugin UI plan's figure) | `internal/native/widgets/tmpl/`, `testdata/ui-conformance/` | plugin UI T7, T8, T11, T36 |
 | N4.13 | Detail frame: page and drawer, tab bar from `detailPanels`, template tabs and host blocks, the deleted-object banner. **Done** (7.7.3) | app | N4.1 |
-| N4.14 | Object actions toolbar and dialogs (scale, rollback, drain, expand, the four deletes, cordon, cron); `objectAction` templates where an action is a patch | app | N2.1, plugin UI T15, T16 |
-| N4.15 | Host blocks in the renderer: events and related on the list widget, yaml and diff on the editor; logs and terminal placeholders until stage 5 | tmpl, widgets | N4.13 |
+| N4.14 | Object actions toolbar and dialogs (scale, rollback, drain, expand, the four deletes, cordon, cron); `objectAction` templates where an action is a patch. **Done** (7.7.4) but for drain, which waits for operations (N4.22), and the templates, as the client loads no plugins | `internal/native/app/toolbar.go`, `internal/ui/shell/actions.go`, `internal/services/bulk.go` | N2.1, plugin UI T15, T16 |
+| N4.15 | Host blocks in the renderer: events, related, metadata, code and yaml, logs, terminal. **Done** (7.7.1), but for the log of several pods | tmpl, widgets | N4.13 |
 | N4.16 to N4.23 (cut into tasks, and what is done: 7.7.2) | Built-in templates for the 27 (a) rows (8 tasks). Shared with the web app, which renders them with its own renderer; each replaces a Svelte panel there | `internal/plugin/ui/builtin/`, `frontend/src/lib/components/panels/` removals | plugin UI T21 to T24, T27, T29 |
 | N4.24 | Native checks 20, 28 and 50 on the full detail frame | checks | N4.13 to N4.23 |
 
@@ -1164,7 +1174,7 @@ Parallel: three renderer tasks at a time with one template-authoring task.
 element it advertises; the web app shows the built-in templates in place of
 the old panels with its browser checks green; detail checks green.
 
-#### 7.7.1 The template renderer, as built (N4.1 to N4.7, N4.9), and the rest
+#### 7.7.1 The template renderer, as built (N4.1 to N4.9), and the rest
 
 | Task | What | State |
 |---|---|---|
@@ -1175,14 +1185,11 @@ the old panels with its browser checks green; detail checks green.
 | N4.5 | The third runner of the conformance suite, the native gallery, the benchmark | done |
 | N4.6 | `actions`: buttons and menu, confirmation, progress, result and undo over RunAction, and the `Action` handler behind every `onClick` (`panelview/actions.go`; `actions.go`, `menu.go`, `question.go`, `toasts.go`) | done; bulk actions wait for the protocol |
 | N4.7 | `table` with rows (sort, filter, windows, expanded rows, `paged`) and `conditions`, which is one (`panelview/table.go`, `table.go`) | done; a paged table is drawn as one with rows until `SetPanelWindow` (T14) |
-| N4.8 | `table` over a view, on `widgets/list`; registers as `viewTable` | open |
+| N4.8 | `table` over a view (`viewTable`): the app's list in a panel (`panelview/viewtable.go`, `viewcell.go`; `viewtable.go`) | done; bulk actions wait for the protocol |
 | N4.9 | `list`, `steps`, `timeline` (`collections.go`), `tree` | done; a `tree` with `roots` only, as its sources are T44's |
-| N4.10 | `form` with the 15 inputs, and the `dialog` of a model | open |
-| N4.11 | Host blocks: `metadata`, `related`, `events` (`host.go`, `internal/ui/detail`), code with a `source` (`code.go`), `yaml`, `logs` and `terminal`. This is N4.15 | the first four done (7.7.3); the others open: `yaml` on `widgets/yamlview`, `logs` on `widgets/podlogs` |
+| N4.10 | `form` with the 15 inputs, and the `dialog` of a model with its steps (`panelview/forms*.go`; `form*.go`, `dialog.go`; the window: `app/dialog.go`) | done; a `code` input has no completion or checks from its `schema`, and dates are typed, without a calendar |
+| N4.11 | Host blocks: `metadata`, `related`, `events` (`host.go`, `internal/ui/detail`), code with a `source` (`code.go`), `yaml`, `logs` and `terminal` (`tools.go`, `app/paneltools.go`). This is N4.15 | done; the log of several pods (`logs.selector`) says that it is not there yet |
 | N4.12 | `chart` (this is N6.5) | open, stage 6 |
-
-N4.8, N4.10 and the rest of N4.11 can run at the same time: each adds a file of its own to
-`widgets/tmpl` and registers its blocks there. N4.13 needs none of them.
 
 **How to add a block.** In a new file:
 
@@ -1222,13 +1229,57 @@ rows, focus. The order is kept for the session, the rest until the panel closes.
 - The keyboard is at a cell, which is the one stop of the table. While its row is
   scrolled out of sight an empty shape stands in for it, so its keys still work.
 - Widths come from the four longest texts of each column. What is left goes to
-  the columns without a width of their own; what lacks comes from them, and then
-  the table scrolls sideways, its header with it (`ScrollLinkX`).
-- A column whose texts wrap (`maxLines: 0`, the message of `conditions`) keeps 240 px:
-  some words in every line, and the rest of the table a scroll away.
+  the columns without a width of their own.
+- **No room** (`panelview.Beside`): what lacks comes first from the columns that can
+  give some, down to their least width: a text that wraps to its longest word and a
+  third of its length, up to 240 px, a meter to its label and a bar of 32 px. Then the
+  widest columns go below each row, as on the web: a line each, with their name, never
+  the first column. Their names stand in a second line of the header and sort, a line
+  without a value is left out, and the arrows go through the cells that a row has. So
+  nothing scrolls sideways.
 - `Handlers.OpenRows` is told which rows are open. No message takes it to the
   host yet, so whoever has none sets none, and a row without blocks cannot open.
 - Bulk actions show, off, with the reason: RunAction has no field for rows.
+
+**A table over a view** (`viewed` in `viewtable.go`) is the list of 7.5 in a panel,
+`List.Rows` on a `core.Table`, with the head, the bulk bar and the words around it
+of the tables with rows. The engine has the rows, whatever their number.
+
+- **Cells.** A column brings its own reader (`list.Column.From`, a
+  `panelview.ViewCell`), which makes a cell of its parts as `column-cell.ts` does.
+  On a canvas chips are boxes, a meter is a bar with its text, "since" counts on,
+  and a secret is dots. Tooltips, the icon of `bool` and `icon`, images and
+  sparklines are not drawn there: the text or "—" stands for them.
+- **The query** is that of the model, for the panel's own cluster whatever the
+  model names, and only if the plugin may list the kind (`Site.View`). With it go
+  what the user searches for, as in the box of the lists, and the order, which the
+  session keeps. A new model, other namespaces or a search ask for another one;
+  the rows stay until it is answered. A selector that this client does not know
+  is an error, not a table of other objects.
+- **While nobody looks** (another tab, a closed section, `Panel.Rest`) there is no
+  View and no timer. Who comes back finds the rows and the place where they were
+  (`Table.Resume`). All tables and counts of one kind share one list and watch. Two
+  tables with the same query share the View; `views.<v>.count` has one without an
+  order of its own, as on the web.
+- **Size.** As high as its rows, from 3 to 12, then it scrolls. At its ends, and
+  where nothing is to scroll, the wheel turns the page. The first column stays in
+  sight; the others are at least as wide as their values need, else they scroll
+  sideways.
+- **What a row does.** A click and Enter run `onRowClick`, by default its object is
+  opened; a click on a reference or a link in a cell goes there. The first two
+  `rowActions` are buttons at the end of the row, fewer where they would take more
+  than a third of the width. The menu of the row (right button, "…", Shift+F10) has
+  all of them, with the reason for one that is off, and also what the cells lead to
+  and what can be copied of them. All of it goes by the UID and the version of the
+  row, also if it moved meanwhile.
+- **Keyboard.** Tab stops at the search, the menu of the columns, the rows and the
+  titles; the buttons in the rows are no stops, as the menu has them. The arrows
+  move by row, not by cell. `/` and Ctrl+F go to the search, Enter from there to the
+  rows. With `select`, Space picks; with `multi` also Shift, Ctrl+A and the boxes.
+- **Below it** stands how many items there are or were found, and what is not right
+  with them ("Partial", "Cluster unreachable: …"). Without rows the reason
+  is in their place, or the template's `empty`.
+- An item of go-gui's menus may have no colon in its ID: it does nothing then.
 
 **Texts** (`Place.listing`, for `code` with a text and with a `source`):
 
@@ -1250,6 +1301,30 @@ rows, focus. The order is kept for the session, the rest until the panel closes.
   since a watch lacks `binaryData`: when the block is drawn, which in a closed
   section is when it is opened, and again for another resource version, and when the
   cluster is back.
+
+**Logs, terminals and YAML** (`Place.tool`) are widgets of the window
+(`widgets/podlogs`, `podshell`, `yamlview`), which `tmpl.Options.Tools` opens; the
+renderer has their caption, height, permission and end.
+
+- 60% of the window, 256 px at least; a terminal without a shell is as high as what
+  it says. The caption is klados' word on what is shown.
+- *A shell* opens on a click only, and is one of the window's: it runs on after the
+  panel, and the Terminal tab of its pod and Alt+S have it. On the web it ends with its
+  block. A block shows the shells that were opened like its own (with its `command`,
+  or without one); of two blocks with the same one the second says "It is shown above".
+- *A log* rests while nobody looks (`podlogs.View.Rest`), and goes on behind its last
+  line. `tail` has no meaning here: older lines come when the user scrolls to them.
+- *An editor* opens to read, with Edit, if the plugin may update the kind and the
+  cluster is not read-only; else the object is static text. The values of a Secret are
+  read on a click. One that is open stays when editing is no longer allowed, and does
+  not save. With something typed it outlives its block, is asked about before the page
+  closes, and the text can be taken along when the cluster goes away.
+- *Keys*: `Panel.Tool` is the one that has the keyboard, and gets the keys that its tab
+  would; a shell gets all of them (`App.panelGrabs`). Out: Ctrl+Shift+M, then Tab, and
+  Escape, then Tab.
+- A dialog has none of them, and says so.
+
+**A card** that folds is remembered for each object, a section for each kind.
 
 **More of a list** (`more.go`, PLUGIN_UI.md 4.2.1): "Show N more" calls
 `Handlers.SelectTab` with the key of the list and `next`. The keyboard goes from the
@@ -1298,13 +1373,55 @@ content = append(content, toasts.Views(w)...)                           // last 
   window. The binary loads no plugins (7.7.3), and klados' own templates have no
   action yet, so nobody can click any of it there.
 
+**Forms and dialogs** do what PLUGIN_UI.md 4.8.4 and 4.9.1 say. `panelview.Form` and
+`panelview.Dialog` have the drafts, what goes to klados and when, what is wrong and
+where, and the step shown. What the window checks while somebody types are klados'
+own checks (`ui.CheckInput`), so both say it in the same words.
+
+```go
+opt.Input = live.SetInput        // backend.Panel: what is typed, answered by a model with its inputRev
+opt.Sources = tmpl.Sources{…}    // namespaces, objects of a view, a file from the disk
+opt.Frame = &tmpl.Frame{…}       // only for the panel of a dialog: its window
+panel.Reopened()                 // the panel was opened again: it gets what was typed once more
+```
+
+- **A control** gets a `control`: its field, ID, name, description (what is wrong, why
+  it is off, its help), and whether it hides its text. A new input type is a case in
+  `control.draw`. The ID of a field is that of what is around it, and all that is in it
+  begins with that and a ":", by which `follow` knows which field has the keyboard.
+- **A dialog** is one of the toolkit's, which has one at a time: for klados' question, or
+  a file dialog that the toolkit draws itself, it goes aside, and its picture stays under
+  the question. "Discard what you entered?" is asked inside it.
+- **Read-only**, as this client is unless told otherwise: inputs can be filled in, and
+  the submit is off, with the reason. The web has everything off. An input that the
+  template disables stays off, for which klados gives its reason and not that of the
+  cluster.
+- **A secret** is bullets on the screen and for a screen reader (go-gui gave the text
+  itself to the accessibility bus: `patches/0003-password-name.patch`), and is not
+  copied while it is hidden. The eye shows it for a minute.
+- **Typed and not sent**: a form in a tab is asked about before the object is closed
+  (`App.stays`), as an edit of the YAML is; the web drops it.
+- What the keyboard comes to is scrolled into sight, in every panel (`Panel.sight`):
+  the toolkit does not.
+- Ctrl+Enter submits from anywhere in a form. It is a command of the window, since a
+  text of several lines would take it.
+- Enter in the list of a `resourcePicker` waits for the search it belongs to, so it
+  cannot take an object of the search before.
+
+`TestAUserAtAForm` fills in every type with the keyboard and submits it to a synthetic
+cluster; `TestAUserAtADialogOfATemplate` does a flow, with its question and undo.
+As the binary loads no plugins (7.7.3) and klados' own templates have no form, nobody
+sees one there yet.
+
 **What the toolkit forces** (the comment above `TestConformance` is the list the
 test applies): fewer roles, no heading levels, no separators, no state that is
 "not expanded" or "not checked"; a paragraph is one text with its links after it;
 removed and added lines have "−" and "+" in the text; a tile reads value first;
 the order of a column is in the description of its button; a cell of a table has
-the name of what is in it; the current step is a selected one. 131 of the
-162 models pass whole; what the others lack is N4.8, N4.10 and the rest of N4.11.
+the name of what is in it; the current step is a selected one; what is chosen in a
+list is in the description of its button; the title of a column of a view table also
+says which one it is. A table is held to its file with room for all its columns. All
+171 models pass whole.
 
 **The suite has no model** with an `icon`, `image`, `labels` or `secret` value
 (only `values.svelte.test.ts` and the tests of `widgets/tmpl` check them). Both
@@ -1329,11 +1446,19 @@ list, without what a GPU does (`-bench Panel`; load average 10 on 12 threads):
 compare with the one before, on the UI goroutine, for each update that changes
 something: `Decode` could move off it. The same model again costs nothing.
 
+**A table over 100,000 pods** of which 100 change each second (`-bench ViewTable`, 4K,
+2 threads, load average 29 to 51 on 12): 0.9 ms a frame while it scrolls (p95 7.9),
+where the list of the same pods alone in the window takes 10.8 (p95 25). It has 12
+rows on screen, the list 56.
+
 **Pictures**: `NATIVE_SCREENSHOTS=<dir>` with `TestGallery` in the shell with
 fonts, every model at 280 and 1,280 px in both themes and at 3,840 px dark, to
 hold against those of `mise run ui:gallery`; `TestGalleryOfActions` adds an open
 menu, a question with its preview, and the toasts, `TestGalleryOfMore` the states of
-long texts and lists.
+long texts and lists, `TestGalleryOfForms` a list to choose from and a refused form,
+`TestGalleryOfViewTables` every type of value in a view table, `TestGalleryOfDialogs`
+(in `app`) a dialog in the window, and `TestScreensOfViewTables` (in `app`) a view
+table of a plugin.
 
 #### 7.7.2 The built-in templates: the way they are shipped, and the 27 rows
 
@@ -1344,9 +1469,9 @@ lines of YAML with its cases.
 | Task | Rows | State, and what it needs |
 |---|---|---|
 | N4.16 | The way of shipping; A12 StorageClass parameters, A18 ResourceQuota, A19 LimitRange, A20 HPA, A21 PDB, A23 Conditions | done |
-| N4.17 | A07 Node conditions, A09 RBAC rules, A10 Role binding, A14 CRD summary, A22 Webhook configurations | done but for A14: `navigate` to a kind that the object names |
+| N4.17 | A07 Node conditions, A09 RBAC rules, A10 Role binding, A14 CRD summary, A22 Webhook configurations | done |
 | N4.18 | A02 Deployment details, A04 Ingress rules, A16 NetworkPolicy rules, A17 EndpointSlice addresses | done; A02 was in no descriptor and is a new tab, Details |
-| N4.19 | A03 Service endpoints, A13 CSI driver capabilities, A25 Validation warning banner | A03 done, live where the Svelte panel asked once; A13 and A25 open: A25 needs a slot above the tab bar |
+| N4.19 | A03 Service endpoints, A13 CSI driver capabilities, A25 Validation warning banner | A03 done, live where the Svelte panel asked once; A13 and A25 open: A25 needs a slot above the tab bar (below) |
 | N4.20 | A05 ConfigMap data, A06 Secret data, A15 CRD schema browser | A05 done; A06 and A15 open: A06 needs the `secret` value (T24) on the native side, A15 the live form (T27) |
 | N4.21 | A11 ServiceAccount, A24 Pod diagnosis banner | A11 done; A24 open: a slot above the tab bar, `events` as data |
 | N4.22 | A08 Node drain, A27 Plugin settings | open; operations (6.3, T18) and the `settings` slot (T27) |
@@ -1362,9 +1487,44 @@ N4.23 named is done: more of a list on demand, long texts outside the model,
 `openPanel` for klados' own templates (`docs/PLUGIN_UI.md` 3.4.1, 4.2.1, 4.4.7,
 4.10.5).
 
+**A slot above the tab bar** (A24, A25) is not in the slot table of
+`docs/PLUGIN_UI.md` 4.11, so it is a decision before it is a task: may plugins have
+it, or only klados? What it takes, whichever it is:
+
+- **The slot**, `detailBanner`: about an object, `gvr` or `*`, with the blocks of a
+  `listBanner` (text, callout, actions) and, for A24, `events`. A line in `slot` and
+  `SlotRules` of `schemas/ui.v1.json`, `objectSlots`, `gvrSlots` and
+  `slotBlockKinds` of `internal/plugin/ui`, and `slotTargets` of the panel gate. For
+  plugins also a limit, a mark that says whose it is, and a way to put it away, as a
+  `listBanner` has: it stands over every tab of klados' own.
+- **Which kinds have one.** A descriptor names tabs only (`detailPanels`). klados'
+  own banners need a list like it, and the loader an order among them.
+- **The web app**: `PluginBanners.svelte` does the same for lists; a `BannerPanel` for
+  an object above the tabs in `ResourceDetail.svelte`, open with the page, as high
+  as what is in it and not there at all while its blocks are absent, so that the
+  tabs do not jump. `navigate: {to: tab}` is what leads to Overview and Events.
+- **A25** is then a template of ten lines: a `callout` over the conditions that
+  `findWarnings` picks. Its table of positive and negative types is a second one
+  beside that of the Conditions tab (`internal/celenv/conditions.go`): one of them
+  has to go first, or banner and tab disagree on a type.
+- **A24**: its events are `events: {types: [Warning], compact: true}`, under a `when`,
+  so that only an unhealthy pod holds a view of them. What is wrong with the pod
+  (`podDiagnosis` in `containers.ts`) belongs in the pod enricher: too much for a
+  `let`, and the list then says the same as the banner.
+- **The native client**: a band above the tabs of `internal/native/app/detail.go`
+  drawn by the template renderer, and the same rule for when it is there.
+
 The native renderer draws these three whole (7.7.1). **`openPanel: portForward`** needs
 nothing: the client has no port-forwards and says so in
 `host.cluster.capabilities`, so the button is not there.
+
+What the native renderer has to add since:
+
+- **View tables and list columns:** `openPanel` in `rowActions` or `onRowClick` goes to
+  RunAction with the row, like a dialog: only `perform.target` is the row's object.
+  A `listColumn` with `column.onClick` (4.17) waits for plugins in the client.
+- **`navigate.gvr`** and references without the namespace of a cluster-scoped kind:
+  nothing, the model has the result.
 
 #### 7.7.3 The page of an object, as built (N4.13, N4.11 in part)
 
@@ -1386,8 +1546,8 @@ host blocks.
   `internal/plugin/ui/builtin` is a tab. **A tab that the window draws** is a line
   in `labels` (`detail/tabs.go`) and one in `openTab` (`app/detail.go`).
 - Left out, as they are not there yet: metrics, aggregate logs, drain, drift,
-  and the open panels of N4.17 to N4.21. So are the toolbar (N4.14) and the banners
-  above the tabs (N4.19, N4.21).
+  and the open panels of N4.17 to N4.21. So are the banners above the tabs (N4.19,
+  N4.21).
 - Overview, Events and Related are models that klados makes itself, so all of
   them are one kind of tab, with the renderer's focus, tooltips and copy buttons.
   `OverviewModel` goes when N4.23 makes a template of it.
@@ -1427,17 +1587,21 @@ Toasts are the window's, so they outlive the page.
 **Keys.** Ctrl+PgDn and Ctrl+PgUp go through the tabs, the arrows on the bar too,
 Enter in the list goes into the tab, Ctrl+E edits the YAML from any tab.
 
+**Where a template leads.** `openPanel` with `logs`, `terminal`, `yaml` or `edit` goes to
+that tab of the page of its target, on the container it names; `open` in a `page` gives
+the object the whole page; a link opens the browser. Port-forwards, the logs of
+several pods, the overview of a cluster and the pages of plugins are not there yet,
+and a toast says so.
+
 **What loading plugins would need**, which `boot.Options.Plugins` does for tests
 only: an answer to two processes sharing one plugin's storage (the comment of
-`internal/ui/boot`); `Site.Access` from the manifest, as the blocks check it; their tabs
-in the bar, by `order` and after `when` (`ui.Slot.Depends` takes an open panel to
-know); the other slots; images (`Handlers.Asset`); forms and dialogs (N4.10).
+`internal/ui/boot`); their tabs in the bar, by `order` and after `when`
+(`ui.Slot.Depends` takes an open panel to know); the other slots; images (`Handlers.Asset`).
 
 **Otherwise than on the web.** Namespace, node, service account, service and
 volume of an overview are links, and badges have the colour of their word. A
 label is no link to a search, and labels are not edited here yet. Containers are a
-table, without env, mounts and port-forwards (N4.23). A link to a web page is
-copied, as the toolkit cannot open a browser.
+table, without env, mounts and port-forwards (N4.23).
 
 **Measured** (`-bench Open`, 1920 x 1080 over 10,000 pods of which 100 change
 each second, load average 30 on 12 threads), from the click on a row to the frame with the content,
@@ -1449,6 +1613,45 @@ Window/scroll-beside`, load average 21), a frame with the overview takes 2.9 ms
 (p95 5.4), with the YAML 2.8 (6.6): the page's own part is 0.3 ms.
 
 **Pictures**: `NATIVE_SCREENSHOTS=<dir>` with `TestScreensOfPages`.
+
+#### 7.7.4 The actions of an object, as built (N4.14)
+
+`internal/ui/shell/actions.go` has what a kind's actions are, ask and say, with the
+words of `ActionsToolbar.svelte` (`TestActions_AreTheWebApps` reads it: change
+both); `internal/native/app/toolbar.go` draws them. The dialog is that of 7.5.2.
+
+- **There are** pause and resume a rollout, rollback, scale, restart, cordon,
+  uncordon, expand, trigger, suspend and resume a CronJob, delete, force delete,
+  and the two deletes of a Job. Pause, resume and uncordon ask nothing, as on the
+  web.
+- **Not there:** drain (N4.22), browsing a volume (stage 5), `objectAction`
+  templates (no plugins are loaded). "Edit YAML" of a custom kind is Ctrl+E.
+- **One way to write.** Each is an op of `services.Bulk`, through `Backend.Change`,
+  and is about the UID that was on screen. A patch has it, so the API server
+  refuses it for another object of the name; a rollback, a trigger and an expand
+  look at the object first and compare. A rollback of a Deployment also patches by
+  the UID it read, for the web too. The replicas of a custom kind go through its
+  scale subresource, which knows no UID: the version that was read stands for it.
+- **Off, with the reason**, when nothing may be changed, the cluster cannot be
+  reached, the object is gone, or by the action's `DisabledWhen`. Such a button can
+  be reached and says why, by a tooltip and to a screen reader; the reason that they
+  all have is beside them once.
+- **While it is done** the bar and the status line say so and the actions are off,
+  so nothing is sent twice. What went well is in the status line; what did not is in
+  the dialog or, for those without one, in a toast, which also says that a write
+  may still take effect.
+- **Keys.** Tab and the arrows go through the bar, Home and End to its ends. What
+  has no room is in the menu More…, and the last delete always has room. The palette
+  has all of them while the object is open ("Restart: Deployment web").
+- **Otherwise than on the web, on purpose:** a rollback chooses from the history,
+  with dates and images; every question names the cluster; the deletes count what
+  goes along; a StorageClass that says nothing of expansion does not allow it, which
+  is what Kubernetes makes of it; after a delete the page stays and says so.
+- **The same as on the web, and wrong in both:** "Resume Rollout" and "Uncordon"
+  are on for an object that never had `spec.paused` or `spec.unschedulable`, as
+  `DisabledWhen` is false where the field is missing. They change nothing then.
+
+**Pictures**: `NATIVE_SCREENSHOTS=<dir>` with `TestScreensOfToolbar`.
 
 ### 7.8 Stage 5: terminal, logs, bottom panel, pop-outs
 

@@ -101,7 +101,7 @@ func (c *Cluster) serves(kind int) bool { return kind < kindBare || c.cfg.BareKi
 func (c *Cluster) bareGroups() []kindInfo {
 	var out []kindInfo
 	for i, k := range kinds {
-		if i >= kindBare && c.serves(i) && k.group != "" && !slices.ContainsFunc(out, func(o kindInfo) bool { return o.group == k.group }) {
+		if i >= kindBare && c.serves(i) && k.group != "" && k.group != "apps" && !slices.ContainsFunc(out, func(o kindInfo) bool { return o.group == k.group }) {
 			out = append(out, k)
 		}
 	}

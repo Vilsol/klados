@@ -128,6 +128,8 @@ const (
 	ActionFailed ActionStatus = "error"
 	// ActionUncertain: the answer was lost; it may still take effect.
 	ActionUncertain ActionStatus = "uncertain"
+	// ActionRunning: it goes on as an Operation, which tells how it ends.
+	ActionRunning ActionStatus = "running"
 )
 
 type RefusalCode string
@@ -192,6 +194,8 @@ type ActionResult struct {
 	Undo *ActionUndo
 	// Preview is PreviewAction's answer.
 	Preview *ActionPreview
+	// Operation is the ID of the Operation it goes on as, or was.
+	Operation string
 }
 
 // ActionConfirmation is the question the user must agree to. Everything but
@@ -469,8 +473,13 @@ func (s *PluginService) runAction(ctx context.Context, req *ActionRequest, inv *
 	}
 
 	c.exact = inv.offer != nil && inv.offer.previewed
-	if c.effect.acts && !s.actions.start(inv, req.subject()) {
-		return *refused(RefusedBusy, "this action was just started"), nil
+	if c.effect.acts {
+		switch subject := req.subject(); {
+		case s.operates(subject):
+			return *refused(RefusedBusy, "this action still runs"), nil
+		case !s.actions.start(inv, subject):
+			return *refused(RefusedBusy, "this action was just started"), nil
+		}
 	}
 	c.writes = &plugin.Writes{}
 	r := cluster.Request{Context: req.Context}
@@ -486,10 +495,12 @@ func (s *PluginService) runAction(ctx context.Context, req *ActionRequest, inv *
 		if begun.Swap(true) {
 			return ActionOutcome{}, context.Canceled
 		}
-		return c.effect.run(ctx, s, &actionCall{checkedAction: c, Context: id, Invocation: req.Invocation})
+		return c.effect.run(ctx, s, &actionCall{checkedAction: c, Context: id, Invocation: req.Invocation, request: req, subject: inv.subject})
 	})
-	// The guest may still run. What it has not sent by now it never does.
-	c.writes.Close()
+	// The guest may still run.
+	if op := s.answered(inv, c.writes); op != "" {
+		return ActionResult{Status: ActionRunning, Operation: op}, nil
+	}
 	switch {
 	case err == nil:
 		res := s.succeeded(ctx, c, out)
@@ -1149,6 +1160,12 @@ func (s *PluginService) logAction(ctx context.Context, preview bool, req *Action
 	if preview {
 		line = "plugin action preview"
 	}
+	if res.Operation != "" {
+		args = append(args, "operation", res.Operation)
+		if res.Status != ActionRunning {
+			line = "plugin operation"
+		}
+	}
 	if c != nil {
 		r := RecentAction{
 			Time: began, Action: c.act.ID, Kind: c.act.Kind, Context: req.Context, Cluster: s.clusterName(req.Context), Changes: c.changes(),
@@ -1173,7 +1190,7 @@ func (s *PluginService) logAction(ctx context.Context, preview bool, req *Action
 		if r.Undo {
 			args = append(args, "undoes", req.Undoes)
 		}
-		if c.mutates && res.Status != ActionConfirm && !preview {
+		if c.mutates && res.Status != ActionConfirm && res.Status != ActionRunning && !preview {
 			s.recent.add(req.Plugin, r)
 		}
 		if !c.effect.acts {

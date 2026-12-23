@@ -251,6 +251,8 @@ func TestSource_IsNotLiveWhileTheClusterIsDown(t *testing.T) {
 	testza.AssertEqual(t, realtime.StateLive, src.Status().State)
 	down = true
 	testza.AssertEqual(t, realtime.StateDisconnected, src.Status().State)
+	src.List = fixedStatus{SourceState: realtime.StateError}
+	testza.AssertEqual(t, realtime.StateDisconnected, src.Status().State)
 	src.List = fixedStatus{SourceState: realtime.StateForbidden}
 	testza.AssertEqual(t, realtime.StateForbidden, src.Status().State)
 }

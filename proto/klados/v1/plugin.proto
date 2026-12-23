@@ -25,6 +25,13 @@ service PluginService {
   // The newest 100 actions of a plugin that changed a cluster, or were to, the
   // newest first (services.RecentAction).
   rpc ListRecentActions(PluginNameRequest) returns (JsonResponse);
+  // The operations of plugins (docs/PLUGIN_UI.md, 6.3), of all of them: those
+  // that run, and the newest 20 that ended, the newest first
+  // (services.Operation). The event plugin:operations says that they changed.
+  rpc ListOperations(EmptyRequest) returns (JsonResponse);
+  // CancelOperation has an operation stop when the step in progress is done.
+  // It says nothing of one that ended, or is cancelled already.
+  rpc CancelOperation(PluginOperationRequest) returns (EmptyResponse);
   rpc ReloadPluginManual(PluginNameRequest) returns (EmptyResponse);
   rpc EnablePlugin(PluginNameRequest) returns (EmptyResponse);
   rpc DisablePlugin(PluginNameRequest) returns (EmptyResponse);
@@ -65,6 +72,10 @@ message PluginInvokeCommandRequest {
 
 message PluginNameRequest {
   string name = 1;
+}
+
+message PluginOperationRequest {
+  string id = 1;
 }
 
 message PluginInstallRequest {
@@ -199,6 +210,9 @@ message PluginRunActionResponse {
     STATUS_ERROR = 5;
     // The answer was lost: it may still take effect.
     STATUS_UNCERTAIN = 6;
+    // It goes on as an operation (operation_id). ListOperations tells how it
+    // goes and ends, and what onSuccess had to say.
+    STATUS_RUNNING = 7;
   }
   enum Refusal {
     REFUSAL_UNSPECIFIED = 0;
@@ -265,4 +279,6 @@ message PluginRunActionResponse {
   // REFUSAL_INPUT what klados' checks found, and message has what is wrong with
   // the form as a whole; with STATUS_ERROR what the plugin says.
   map<string, string> field_errors = 9;
+  // With STATUS_RUNNING.
+  string operation_id = 10;
 }

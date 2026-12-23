@@ -122,6 +122,7 @@ async function startServer({spec, state, port = 0, env = {}}) {
   const {addr, api, twinApi} = await ready;
   const contexts = await listContexts(addr);
   const named = contexts.filter((c) => c.name === CTX);
+  lastServer = {log: () => log};
   return {
     addr,
     api,
@@ -182,6 +183,10 @@ async function check(name, fn) {
   } catch (e) {
     results.push({name, ok: false, ms: Date.now() - t0, error: e});
     console.log(`FAIL ${name} (${((Date.now() - t0) / 1000).toFixed(1)}s)\n     ${String(e?.message ?? e).split("\n").slice(0, 12).join("\n     ")}`);
+    const said = lastServer?.log().split("\n").filter((l) => / (WARN|ERR|WRN|ERROR) |cluster status/.test(l)).slice(-12) ?? [];
+    if (said.length > 0) {
+      console.log(`     the server said:\n       ${said.map((l) => l.slice(0, 300)).join("\n       ")}`);
+    }
     if (args.artifacts && currentPage) {
       mkdirSync(args.artifacts, {recursive: true});
       const base = join(args.artifacts, name.replace(/[^a-z0-9]+/gi, "-"));
@@ -201,6 +206,8 @@ function skip(name, reason) {
 }
 
 let currentPage;
+/** The server started last, for what a failed check tells. */
+let lastServer;
 
 function assert(cond, msg) {
   if (!cond) {
@@ -334,7 +341,17 @@ const totalText = (page) => page.locator("[data-total]").textContent();
 
 async function waitTotal(page, n, timeout = 60_000) {
   const want = `${n.toLocaleString("en-US")} items`;
-  await until(`total ${want}`, async () => (await totalText(page))?.trim() === want, timeout);
+  await until(
+    `total ${want}`,
+    async () => {
+      const has = (await totalText(page))?.trim();
+      if (has !== want) {
+        throw new Error(`${has}, ${await page.evaluate(() => document.querySelector("[data-phase]")?.dataset.phase)}`);
+      }
+      return true;
+    },
+    timeout,
+  );
 }
 
 /** Rows rendered in the window: index, name and whether skeletons remain. */
@@ -922,6 +939,7 @@ async function pluginChecks(browser) {
   }
   await templateChecks(browser);
   await windowChecks(browser);
+  await operationChecks(browser);
   await dialogChecks(browser);
 }
 
@@ -1012,6 +1030,15 @@ async function templateChecks(browser) {
       await page.getByText("Taints", {exact: true}).last().waitFor();
       await page.keyboard.press("Escape");
       await page.mouse.click(1, 999);
+    });
+
+    await check("a click on a template column's cell opens its dialog for the node of the row", async () => {
+      await page.locator("[role=grid] [data-row-index]").filter({hasText: first}).getByRole("button", {name: "2 taints"}).click();
+      const dialog = page.getByRole("dialog", {name: new RegExp(`Taints of ${first}`)});
+      await dialog.getByText("dedicated").waitFor();
+      assert((await page.locator("[data-live-detail]").count()) === 0, "the click opened the row too");
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({state: "detached"});
     });
 
     await check("a template tab and field stand among the app's own and follow the object", async () => {
@@ -1158,6 +1185,9 @@ async function windowChecks(browser) {
       await page.getByText(`Marked ${first} as checked`).waitFor();
       assert(await checked(first), "the node has no annotation");
       await plugin().getByText("Never checked (2)").waitFor();
+      // A page has no object of its own: the panel can only be the row's.
+      await plugin().locator("[data-row-index]").filter({hasText: second}).getByRole("button", {name: "Edit YAML"}).click();
+      await page.locator(".cm-content").filter({hasText: `name: ${second}`}).waitFor();
 
       await page.reload();
       await markWindow();
@@ -1280,6 +1310,57 @@ async function windowChecks(browser) {
       await plugin("h1").waitFor({timeout: 60_000});
       await widget("statusBar").getByText("Node Annotator v0.1.0").waitFor();
       assert(await page.evaluate(() => window.__sameWindow), "the page was loaded anew");
+    });
+  } finally {
+    await page.context().close();
+    await server.stop();
+  }
+}
+
+/**
+ * An operation of a plugin (docs/PLUGIN_UI.md, 6.3): the node-annotator example
+ * marks 60 nodes in 15 steps.
+ */
+async function operationChecks(browser) {
+  const state = join(root, "state-operation");
+  installAnnotator(join(state, "data", "klados", "plugins", "node-annotator"));
+  const server = await startServer({spec: "pods=20,nodes=60,churn=0", state});
+  const page = await newPage(browser, server);
+  const pagePath = `/c/${server.ctx}/p/node-annotator/nodes`;
+  const plugin = page.locator('[data-plugin-page="template:node-annotator/page/nodes"]');
+  try {
+    await check("an operation shows how it goes on every page, and can be cancelled", async () => {
+      await page.goto(`http://${server.addr}/#${pagePath}`);
+      const operation = page.getByRole("region", {name: "Operations of plugins"}).getByRole("article", {name: "Check all nodes"});
+      const start = async () => {
+        await plugin.getByRole("button", {name: "Check all nodes"}).click();
+        await page.getByRole("alertdialog").getByRole("button", {name: "Run", exact: true}).click();
+        await operation.getByRole("progressbar").waitFor();
+      };
+      await start();
+      await operation.getByText("The plugin says:").waitFor();
+      await page.evaluate((ctx) => {
+        location.hash = `/c/${ctx}/core.v1.pods`;
+      }, server.ctx);
+      await until("it goes on elsewhere", async () => Number(await operation.getByRole("progressbar").getAttribute("aria-valuenow")) > 15);
+      await operation.getByRole("button", {name: "Cancel Check all nodes"}).click();
+      await until("the result", async () => (await operation.getByRole("progressbar").count()) === 0);
+      const result = await operation.locator("p").last().textContent();
+      assert(/^Changed \d+ nodes: .* It ended early: it was cancelled\. The plugin says: \d+ of \d+ nodes are left$/.test(result), result);
+      await operation.getByRole("button", {name: "Dismiss Check all nodes"}).click();
+      await operation.waitFor({state: "detached"});
+
+      // On the plugin's page, and of a cluster that turns read-only.
+      await page.goto(`http://${server.addr}/#${pagePath}`);
+      await start();
+      await setReadOnly(page, server.ctx, true);
+      await operation.getByText(/^Changed \d+ nodes: .*read-only/).waitFor();
+      await page.evaluate(() => {
+        location.hash = "/plugins";
+      });
+      await page.locator('[data-plugin="node-annotator"]').getByText(/it was cancelled/).waitFor();
+      await operation.getByRole("button", {name: "Dismiss Check all nodes"}).click();
+      await setReadOnly(page, server.ctx, false);
     });
   } finally {
     await page.context().close();
@@ -1791,6 +1872,68 @@ async function panelChecks(browser) {
       await until("the new binding", async () => (await row("RoleBinding")) === "RoleBinding|binding-0000000");
       await patch(CLUSTER_BINDING, subjects("someone-else"));
       await panel.getByText("No bindings for the whole cluster").waitFor();
+    });
+
+    const drawer = async (gvr, name, label) => {
+      await openList(page, gvr);
+      await page.locator('[role=grid] [data-col="Name"]').filter({hasText: name}).click();
+      const button = page.locator("button").filter({hasText: new RegExp(`^\\s*${label}\\s*$`)});
+      await button.waitFor();
+      await button.click();
+      await panel.waitFor();
+    };
+    const hash = () => page.evaluate(() => decodeURIComponent(location.hash));
+
+    await check("nothing of a table is behind the drawer's edge, and a condition's message can be read", async () => {
+      const message = "stat /tmp/kustomization-3141592653/deploy/overlays/production: no such file or directory; the controller tries it again in five minutes";
+      await patch(NODE, {status: {conditions: [{type: "NetworkUnavailable", status: "False", reason: "KustomizationPathNotFoundInSource", message, lastTransitionTime: "2026-01-01T00:00:00Z"}]}});
+      await drawer("core.v1.nodes", "node-0000000", "Conditions");
+      const text = panel.getByText(message);
+      await text.waitFor();
+      const [cell, box] = [await text.boundingBox(), await panel.getByRole("grid", {name: "Conditions"}).boundingBox()];
+      assert(cell.width >= 240 && cell.x + cell.width <= box.x + box.width, `the message has ${JSON.stringify(cell)} of ${JSON.stringify(box)}`);
+      assert(await panel.getByRole("grid", {name: "Conditions"}).evaluate((g) => g.parentElement.scrollWidth <= g.parentElement.clientWidth), "the table scrolls sideways");
+      await page.keyboard.press("Escape");
+    });
+
+    await check("a webhook with long rules shows its scope in the drawer, folds, and stays folded", async () => {
+      const rule = {operations: ["CREATE", "UPDATE", "DELETE", "CONNECT"], apiGroups: ["networking.k8s.io", "gateway.networking.k8s.io"], resources: ["ingresses", "httproutes", "customresourcedefinitions"], scope: "Namespaced"};
+      await patch("/apis/admissionregistration.k8s.io/v1/validatingwebhookconfigurations/webhooks-0000000", {webhooks: ["one", "two"].map((n) => ({name: `${n}.example.com`, failurePolicy: "Fail", rules: [rule]}))});
+      await drawer("admissionregistration.k8s.io.v1.validatingwebhookconfigurations", "webhooks-0000000", "Webhooks");
+      const scope = panel.getByText("Namespaced");
+      await scope.first().waitFor();
+      const [cell, box] = [await scope.first().boundingBox(), await panel.getByRole("grid").first().boundingBox()];
+      assert(cell.x + cell.width <= box.x + box.width, "the scope is behind the edge");
+      await panel.getByRole("button", {name: "one.example.com"}).click();
+      await until("one card folded", async () => (await scope.count()) === 1);
+      await page.keyboard.press("Escape");
+      await drawer("admissionregistration.k8s.io.v1.validatingwebhookconfigurations", "webhooks-0000000", "Webhooks");
+      await until("it stayed so", async () => (await scope.count()) === 1);
+      await page.keyboard.press("Escape");
+    });
+
+    await check("a RoleBinding leads to its ClusterRole, and a CRD to the list of its kind", async () => {
+      await patch(BINDING, {roleRef: {apiGroup: "rbac.authorization.k8s.io", kind: "ClusterRole", name: "clusterrole-0000000"}});
+      await open("rbac.authorization.k8s.io.v1.rolebindings", "ns-000/binding-0000000", "Binding");
+      await panel.getByRole("link", {name: "ClusterRole/clusterrole-0000000"}).click();
+      await until("the page of the role", async () => (await hash()).endsWith("/rbac.authorization.k8s.io.v1.clusterroles/_/clusterrole-0000000"));
+      await tab("Rules").waitFor();
+      await patch("/apis/apiextensions.k8s.io/v1/customresourcedefinitions/crd-0000000", fixture("crd"));
+      await open("apiextensions.k8s.io.v1.customresourcedefinitions", "_/crd-0000000", "CRD");
+      await panel.getByRole("button", {name: "View Instances"}).click();
+      await until("the list", async () => (await hash()).endsWith("/example.com.v1beta1.widgets"));
+    });
+
+    await check("all 1,000 peers of a network policy's rule can be shown", async () => {
+      const from = Array.from({length: 1000}, (_, i) => ({ipBlock: {cidr: `10.${Math.floor(i / 250)}.${i % 250}.0/24`}}));
+      await patch(POLICY, {spec: {podSelector: {}, policyTypes: ["Ingress"], ingress: [{from}]}});
+      await open("networking.k8s.io.v1.networkpolicies", "ns-000/policy-0000000", "Rules");
+      const peers = panel.locator("tbody li").filter({hasText: "/24"});
+      for (const [more, shown] of [["Show 200 more", 400], ["Show 400 more", 800], ["Show 200 more", 1000]]) {
+        await panel.getByRole("button", {name: more}).click();
+        await until(`${shown} peers`, async () => (await peers.count()) === shown);
+      }
+      await panel.getByText("10.3.249.0/24").waitFor();
     });
 
     await check("a Service's endpoints follow the cluster, and klados serve offers no port-forward", async () => {

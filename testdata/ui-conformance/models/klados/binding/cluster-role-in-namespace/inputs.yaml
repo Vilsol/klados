@@ -1,3 +1,6 @@
 object: klados/rolebinding.json
 patch:
   roleRef: {kind: ClusterRole, name: view}
+kinds:
+  rbac.authorization.k8s.io.v1.clusterroles: {kind: ClusterRole}
+  core.v1.serviceaccounts: {kind: ServiceAccount, namespaced: true}

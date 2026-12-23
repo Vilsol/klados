@@ -532,6 +532,12 @@ type BlockCard struct {
 	// Blocks corresponds to the JSON schema field "blocks".
 	Blocks []Block `json:"blocks,omitempty"`
 
+	// The initial state.
+	Collapsed *bool `json:"collapsed,omitempty"`
+
+	// Collapsible corresponds to the JSON schema field "collapsible".
+	Collapsible *bool `json:"collapsible,omitempty"`
+
 	// Error corresponds to the JSON schema field "error".
 	Error *ErrorText `json:"error,omitempty"`
 
@@ -5999,6 +6005,10 @@ type TableColumn struct {
 
 	// Label corresponds to the JSON schema field "label".
 	Label string `json:"label"`
+
+	// listColumn: a click on a cell does this, by its label; the panel of the
+	// template, opened for the row's object, has the action itself.
+	OnClick *Action `json:"onClick,omitempty"`
 
 	// view: the view column id to sort by; absent for a column that has no order.
 	Sort *string `json:"sort,omitempty"`

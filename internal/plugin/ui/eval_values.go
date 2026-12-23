@@ -706,6 +706,9 @@ func (ev *ev) ref(e *Expr, x any) (*Ref, error) {
 	if err := e.CheckTarget(r); err != nil {
 		return nil, err
 	}
+	if ev.clusterScoped(r.GVR) {
+		r.Namespace = ""
+	}
 	if err := checkNames("ref", r.GVR, r.Group, r.Kind, r.Namespace, r.Name); err != nil {
 		return nil, err
 	}
@@ -714,6 +717,10 @@ func (ev *ev) ref(e *Expr, x any) (*Ref, error) {
 	}
 	r.Text = ev.out(r.Text)
 	return r, nil
+}
+
+func (ev *ev) clusterScoped(gvr string) bool {
+	return gvr != "" && ev.in.Kinds != nil && ev.in.Kinds.ClusterScoped(gvr)
 }
 
 // anyRef reads a ref map {gvr | group+kind | apiVersion+kind, namespace?,

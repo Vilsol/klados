@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -33,7 +34,8 @@ import (
 //   - expanded, selected, checked and disabled only when true: its states are
 //     flags, and one that is not set says nothing. The current step is selected.
 //   - the order of a column is in the description of its button: it has no state
-//     for it.
+//     for it. A table over a view, which is the list of the app, says there too that
+//     a column is not sorted or stays in sight, and which one it is.
 //   - a cell of a grid has the name of what is in it, because the keyboard stops
 //     at it and the toolkit names nothing by its content.
 //   - a paragraph with links or code in it is one text, and its links follow:
@@ -44,6 +46,22 @@ import (
 //     button.
 //   - the table of events has a name, because the keyboard stops at it; and it is
 //     drawn where it has room, the short list below that.
+//   - what is in a field is a text in it; the file's list of the units of a
+//     quantity is a menu that is closed; and what a list of choices has now is in
+//     its description.
+//   - a radio button or a check box has its label as its name, and no text beside it.
+//   - "pressed" is not said.
+//   - on a read-only cluster the inputs of a form can be filled in here, so that
+//     the preview shows what a form does: they are not off, and the submit has the
+//     reason. This one is klados' choice and not the toolkit's.
+//   - strings that YAML has to quote are in ' here and in " there: each has the
+//     writer of its app.
+//   - a log and an editor are tools of the app, which the file leaves out; so is
+//     what stands in for the log of several pods. The hint how to leave an editor
+//     is there only with an editor.
+//   - what there is to choose for a shell is the window's own: the container and
+//     the shells are buttons with both in their name, and "Connect" says what it
+//     opens.
 //   - a tile's label comes after its value, as it is on the screen: there is no
 //     order but that. The name of the tile has all three in the file's order.
 const suite = "../../../../testdata/ui-conformance"
@@ -52,14 +70,16 @@ var toolkit = map[string]string{
 	"region": "Group", "article": "Group", "note": "Group", "status": "Group", "tabpanel": "Group", "field": "Group", "blockquote": "Group", "row": "Group", "group": "Group",
 	"text": "StaticText", "code": "StaticText", "tablist": "Tab", "tab": "TabItem", "meter": "ProgressBar", "progressbar": "ProgressBar", "table": "Grid",
 	"cell": "GridCell", "columnheader": "GridCell", "button": "Button", "link": "Link", "img": "Image", "heading": "Heading", "list": "List", "listitem": "ListItem",
-	"grid": "Grid", "gridcell": "GridCell", "checkbox": "Checkbox", "searchbox": "TextField",
+	"grid": "Grid", "gridcell": "GridCell", "checkbox": "Checkbox", "searchbox": "TextField", "dialog": "Dialog", "textbox": "TextField", "spinbutton": "TextField",
+	"switch": "Switch", "radio": "Radio", "radiogroup": "RadioGroup", "combobox": "ComboBox",
 }
 
 var roleNames = map[gui.AccessRole]string{
 	gui.AccessRoleGroup: "Group", gui.AccessRoleStaticText: "StaticText", gui.AccessRoleTab: "Tab", gui.AccessRoleTabItem: "TabItem", gui.AccessRoleProgressBar: "ProgressBar",
 	gui.AccessRoleGrid: "Grid", gui.AccessRoleGridCell: "GridCell", gui.AccessRoleButton: "Button", gui.AccessRoleLink: "Link", gui.AccessRoleImage: "Image",
 	gui.AccessRoleHeading: "Heading", gui.AccessRoleList: "List", gui.AccessRoleListItem: "ListItem",
-	gui.AccessRoleCheckbox: "Checkbox", gui.AccessRoleTextField: "TextField",
+	gui.AccessRoleCheckbox: "Checkbox", gui.AccessRoleTextField: "TextField", gui.AccessRoleTextArea: "TextField", gui.AccessRoleDialog: "Dialog",
+	gui.AccessRoleSwitchToggle: "Switch", gui.AccessRoleRadioButton: "Radio", gui.AccessRoleRadioGroup: "RadioGroup", gui.AccessRoleComboBox: "ComboBox",
 }
 
 // item is a word of the page, or a node as one line with what it holds.
@@ -72,7 +92,7 @@ type item struct {
 var word = regexp.MustCompile(`[\pL\pN]+|[^\pL\pN\s]`)
 
 func words(s string) (out []item) {
-	for _, w := range word.FindAllString(s, -1) {
+	for _, w := range word.FindAllString(strings.ReplaceAll(s, "'", `"`), -1) {
 		out = append(out, item{word: w})
 	}
 	return out
@@ -101,17 +121,86 @@ func when(yes any, state string) string {
 	return ""
 }
 
+// fillable is a read-only form whose inputs are not off.
+func fillable(nodes []any) (out []any) {
+	const why = "Read-only mode is on for prod"
+	for _, n := range nodes {
+		m, ok := n.(map[string]any)
+		if !ok {
+			if n != why {
+				out = append(out, n)
+			}
+			continue
+		}
+		switch {
+		case m["role"] == "note":
+			out = append(out, n)
+			continue
+		case m["description"] == why:
+			delete(m, "description")
+			delete(m, "disabled")
+		case m["role"] == "textbox":
+			delete(m, "disabled")
+		case m["disabled"] == true:
+			m["description"] = why
+		}
+		if children, ok := m["children"].([]any); ok {
+			m["children"] = fillable(children)
+		}
+		out = append(out, n)
+	}
+	return out
+}
+
+// shells brings the choice of one to the words of the window.
+func shells(nodes []any) []any {
+	button := func(name string, is map[string]any) any {
+		out := map[string]any{"role": "button", "name": name}
+		maps.Copy(out, is)
+		return out
+	}
+	on := map[string]any{"selected": true}
+	var caption, names []any
+	container, runs := "", ""
+	for i, n := range nodes {
+		m, ok := n.(map[string]any)
+		switch {
+		case !ok && i == 0:
+			caption = append(caption, n)
+		case !ok:
+		case m["role"] == "combobox":
+			container = nodes[i+1].(string)
+		case m["role"] == "code":
+			runs = m["name"].(string)
+			caption = append(caption, "Runs "+runs)
+		case m["pressed"] == true:
+			runs = m["name"].(string)
+			names = append(names, button("Shell: "+runs, on))
+		case m["pressed"] == false:
+			names = append(names, button("Shell: "+m["name"].(string), nil))
+		case m["name"] == "Connect":
+			none := map[string]any{"role": "group", "name": nothingRuns, "children": []any{nothingRuns, button("Open "+runs+" in "+container, on)}}
+			return slices.Concat(caption, names, []any{"in", button("Container: "+container, nil), none})
+		}
+	}
+	return nodes
+}
+
+const nothingRuns = "Nothing runs in the pod until you open a shell. What you do there changes the container."
+
 // leaves have a name and nothing else to say.
-var leaves = []string{"Button", "Link", "Image", "TabItem", "ProgressBar", "Checkbox", "TextField"}
+var leaves = []string{"Button", "Link", "Image", "TabItem", "ProgressBar", "Checkbox", "TextField", "Switch", "Radio", "ComboBox"}
 
 // expected is what a11y.json says, for this toolkit.
 func expected(nodes []any, tile bool) (out []item) {
 	nodes = paragraphs(nodes)
+	label := "" // of the choice before
 	for _, n := range nodes {
 		if s, ok := n.(string); ok {
-			if !tile {
+			if !tile && s != label {
 				out = append(out, words(s)...)
 			}
+			label = ""
 			continue
 		}
 		m := n.(map[string]any)
@@ -161,7 +250,33 @@ func expected(nodes []any, tile bool) (out []item) {
 		if v, ok := m["value"].(float64); ok {
 			value = &v
 		}
-		i := item{word: line(kind, str("name"), str("description"), value, when(m["expanded"], "expanded"), when(m["selected"] == true || m["current"] == true, "selected"), when(m["checked"], "checked"), when(m["disabled"], "disabled"), when(m["busy"], "busy"))}
+		name, description := str("name"), str("description")
+		switch role {
+		case "textbox", "spinbutton":
+			description = strings.TrimSpace(str("value") + " " + description)
+		case "combobox":
+			if _, ok := m["expanded"]; !ok { // the list of units
+				children = nil
+				break
+			}
+			for _, c := range slices.Backward(children) {
+				description = strings.TrimSpace(c.(string) + " " + description)
+			}
+		case "radio":
+			label = name
+			for i := range nodes[:len(nodes)-1] {
+				if next, ok := nodes[i+1].(string); ok && reflect.DeepEqual(nodes[i], n) {
+					name, label = next, next
+				}
+			}
+		}
+		if role == "region" {
+			children = shells(children)
+			if len(children) > 1 && reflect.DeepEqual(children[1], map[string]any{"role": "button", "name": "Show the values and edit"}) {
+				children[0] = strings.TrimSuffix(children[0].(string), leavesYAML)
+			}
+		}
+		i := item{word: line(kind, name, description, value, when(m["required"], "required"), when(m["invalid"], "invalid"), when(m["expanded"], "expanded"), when(m["selected"] == true || m["current"] == true, "selected"), when(m["checked"], "checked"), when(m["disabled"], "disabled"), when(m["busy"], "busy"))}
 		if !slices.Contains(leaves, kind) {
 			i.children = expected(children, role == "group" && tiles(nodes))
 		}
@@ -175,11 +290,17 @@ func tiles(nodes []any) bool {
 	for _, n := range nodes {
 		m, ok := n.(map[string]any)
 		name, _ := m["name"].(string)
-		if !ok || m["role"] != "group" || name == "" || strings.HasPrefix(name, "Code") || name == "Table" {
+		if !ok || m["role"] != "group" || name == "" || strings.HasPrefix(name, "Code") || name == "Table" || isField(m) {
 			return false
 		}
 	}
 	return true
+}
+
+// isField: the group is an input, whose first two parts are its label and its control.
+func isField(m map[string]any) bool {
+	children, _ := m["children"].([]any)
+	return len(children) > 1 && (children[0] == m["name"] || children[1] == m["name"])
 }
 
 // paragraphs joins the pieces of a text with links and code in it.
@@ -225,6 +346,9 @@ func paragraphs(nodes []any) (out []any) {
 // moment is a time in words, which may say the clock after them.
 var moment = regexp.MustCompile(`^(in \d+ (?:second|minute|hour|day)s?|\d+ (?:second|minute|hour|day)s? ago)(?:, .*)?$`)
 
+// columnTitle is what the title of a column of a list says of it.
+var columnTitle = regexp.MustCompile(`^(not sorted|sorted (?:up|down)wards)(?:, pinned)?, column \d+ of \d+$`)
+
 func wasText(n any) bool { _, ok := n.(string); return ok }
 
 // heard is what the toolkit tells a screen reader.
@@ -246,11 +370,15 @@ func heard(nodes []gui.A11yNode, parent int, tile bool) (out []item) {
 			n.Label = ""
 		}
 		n.Description = strings.TrimSuffix(n.Description, ", updating")
+		if m := columnTitle.FindStringSubmatch(n.Description); m != nil && role == "Button" {
+			n.Description = map[string]string{"sorted upwards": "sorted ascending", "sorted downwards": "sorted descending"}[m[1]]
+		}
 		if (role == "Image" || role == "StaticText") && n.Label == "" || role == "Button" && n.Label == "Help" || n.Role == gui.AccessRoleScrollBar {
 			continue // decoration; what the description of the field says; the toolkit's own
 		}
 		if role == "StaticText" {
 			switch {
+			case n.Label == severalLog:
 			case moment.MatchString(n.Label):
 				out = append(out, item{word: "time " + moment.FindStringSubmatch(n.Label)[1]})
 			case moment.MatchString(n.Description):
@@ -267,7 +395,13 @@ func heard(nodes []gui.A11yNode, parent int, tile bool) (out []item) {
 			v := float64(n.ValueNum)
 			value = &v
 		}
-		it := item{word: line(role, n.Label, n.Description, value, has(gui.AccessStateExpanded, "expanded"), has(gui.AccessStateSelected, "selected"), has(gui.AccessStateChecked, "checked"), has(gui.AccessStateDisabled, "disabled"), has(gui.AccessStateBusy, "busy"))}
+		if role == "TextField" && i+1 < len(nodes) && nodes[i+1].ParentIdx == i && nodes[i+1].Label != n.Label {
+			n.Description = strings.TrimSpace(nodes[i+1].Label + " " + n.Description)
+		}
+		if role == "ComboBox" && strings.HasPrefix(n.Label, "Unit of ") {
+			n.Description = ""
+		}
+		it := item{word: line(role, n.Label, n.Description, value, has(gui.AccessStateRequired, "required"), has(gui.AccessStateInvalid, "invalid"), has(gui.AccessStateExpanded, "expanded"), has(gui.AccessStateSelected, "selected"), has(gui.AccessStateChecked, "checked"), has(gui.AccessStateDisabled, "disabled"), has(gui.AccessStateBusy, "busy"))}
 		switch {
 		case role == "GridCell":
 			it.word = line(role, "", "", nil)
@@ -371,9 +505,12 @@ func TestConformance(t *testing.T) {
 			testza.AssertNoError(t, err)
 			var want []any
 			testza.AssertNoError(t, json.Unmarshal(golden, &want))
-			width := 320
-			if strings.HasPrefix(name, "render/host-") {
-				width = 900
+			if text := string(data); strings.Contains(text, `"readOnly": {`) && strings.Contains(text, `"inputs": [`) {
+				want = fillable(want)
+			}
+			width := 1800 // the file has every table with room for its columns
+			if strings.Contains(string(data), `"t": "diff"`) {
+				width = 320 // but both sides of a diff in one
 			}
 			r := newRigIn(t, width, 800, string(data), dir)
 			a, b := expected(want, false), heard(r.desk.nodes, 0, false)
@@ -382,7 +519,7 @@ func TestConformance(t *testing.T) {
 			}
 			missing := missingIn(b)
 			for _, kind := range missing {
-				testza.AssertContains(t, append(Missing(), "dialog", "viewTable"), kind)
+				testza.AssertContains(t, append(Missing(), "dialog"), kind)
 			}
 			if len(missing) == 0 {
 				whole++

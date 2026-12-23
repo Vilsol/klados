@@ -23,6 +23,9 @@ func Strong(s string, c gui.Color, size float32) gui.View {
 // StrongStyle is that of Strong.
 func StrongStyle(c gui.Color, size float32) gui.TextStyle { return style(c, size, true) }
 
+// PlainStyle is that of Text.
+func PlainStyle(c gui.Color, size float32) gui.TextStyle { return style(c, size, false) }
+
 func style(c gui.Color, size float32, bold bool) gui.TextStyle {
 	s := gui.CurrentTheme().TextStyleBody
 	s.Color, s.Size = c, size
@@ -58,6 +61,14 @@ func CutMiddle(w *gui.Window, s string, size float32, bold bool, width float32) 
 		}
 	}
 	return Cut(w, s, size, bold, width)
+}
+
+// Width is how wide a line of text for a bar is.
+func Width(w *gui.Window, s string) float32 {
+	if tm := w.TextMeasurer(); tm != nil {
+		return tm.TextWidth(s, style(gui.Color{}, small, false))
+	}
+	return float32(len(s)) * small * 0.6
 }
 
 // Icon is a sign of go-gui's icon font.
@@ -97,9 +108,14 @@ type Button struct {
 	Says string
 	// On: it is a switch that is on, or the thing to do now.
 	On bool
-	// Danger: what it does cannot be undone.
+	// Danger: what it does cannot be undone. Outlined is for one beside a worse
+	// one or a plainer one.
 	Danger   bool
+	Outlined bool
 	Disabled bool
+	// Off is why it does nothing now. Unlike one that is Disabled it can be
+	// reached, and says so.
+	Off      string
 	MinWidth float32
 	// Icon stands before the Label.
 	Icon string
@@ -112,10 +128,13 @@ type Button struct {
 func (b Button) View(c *Colors) gui.View {
 	colors := gui.ColorSet{Base: c.Bg, Hover: c.Hover, Click: c.Hover, Focus: c.Bg, Border: c.Border, BorderFocus: c.Accent}
 	ink := c.Fg
-	if b.Danger && !b.Disabled {
+	off := b.Disabled || b.Off != ""
+	if b.Danger && b.Outlined && !off {
+		colors.Border, ink = c.Tones[list.Bad].Line, c.Tones[list.Bad].Text
+	} else if b.Danger && !off {
 		colors = gui.ColorSet{Base: Danger, Hover: DangerHot, Click: DangerHot, Focus: Danger, Border: Danger, BorderFocus: c.Fg}
 		ink = White
-	} else if b.On && !b.Disabled {
+	} else if b.On && !off {
 		colors = gui.ColorSet{Base: c.Fill, Hover: c.FillHot, Click: c.FillHot, Focus: c.Fill, Border: c.Fill, BorderFocus: c.Fg}
 		ink = White
 	}
@@ -123,7 +142,7 @@ func (b Button) View(c *Colors) gui.View {
 		clear := c.Surface.WithOpacity(0)
 		colors.Base, colors.Focus, colors.Border = clear, clear, clear
 	}
-	if b.Disabled {
+	if off {
 		ink = c.Muted.WithOpacity(0.5)
 	}
 	var content []gui.View
@@ -137,18 +156,33 @@ func (b Button) View(c *Colors) gui.View {
 	if b.On {
 		state = gui.AccessStateSelected
 	}
+	if b.Off != "" {
+		state |= gui.AccessStateDisabled
+	}
 	if b.Says == "" {
 		b.Says = b.Label
 	}
 	return gui.Button(gui.ButtonCfg{
 		ID: b.ID, Disabled: b.Disabled, MinWidth: b.MinWidth, Colors: colors, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4),
-		Padding: gui.NewPadding(4, 10, 4, 10), A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: b.Says},
+		Padding: gui.NewPadding(4, 10, 4, 10), A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: b.Says, A11YDescription: b.Off},
 		Content: content,
 		OnClick: func(ctx gui.EventCtx) {
-			b.Do(ctx.Window)
-			ctx.Consume()
+			if ctx.Consume(); b.Off == "" {
+				b.Do(ctx.Window)
+			}
 		},
 	})
+}
+
+// Tip shows text below what has the keyboard or the pointer, if there is one.
+func Tip(w *gui.Window, id, text string, view gui.View) gui.View {
+	if text == "" || (!w.IsFocus(id) && !w.IsHovered(id)) {
+		return view
+	}
+	return gui.Column(gui.ContainerCfg{Sizing: gui.FitFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Spacing: gui.NoSpacing, Content: []gui.View{view, gui.Tooltip(gui.TooltipCfg{
+		ID: id + ":tip", Anchor: gui.Some(gui.FloatBottomLeft), TieOff: gui.Some(gui.FloatTopLeft), OffsetY: gui.SomeF(4), FloatZIndex: 10,
+		Content: []gui.View{gui.Text(gui.TextCfg{Text: text, TextStyle: style(Current().Fg, small, false), Mode: gui.TextModeWrap})},
+	})}})
 }
 
 // Strip is a bar across the width of what it belongs to.
