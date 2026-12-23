@@ -153,6 +153,17 @@ func TestGaps(t *testing.T) {
 	testza.AssertEqual(t, []Point{{0, 1}, {15, 2}, {30, 4}}, c.Series[0].Points, "in order, the later of two, no infinities")
 }
 
+// A line goes on to the edge of what is shown, and not beyond.
+func TestCut(t *testing.T) {
+	c := New(Data{Series: []Series{line("a", 0, 10, 0, 10, 20, none, 40)}})
+	testza.AssertEqual(t, [][]Point{{{5, 5}, {10, 10}, {12, 12}}}, c.Shapes(Range{5, 12}, 100, all)[0].Runs)
+	testza.AssertEqual(t, [][]Point{{{2, 2}, {8, 8}}}, c.Shapes(Range{2, 8}, 100, all)[0].Runs, "between two samples")
+	testza.AssertEqual(t, [][]Point{{{40, 40}}}, c.Shapes(Range{25, 45}, 100, all)[0].Runs)
+	testza.AssertLen(t, c.Shapes(Range{25, 35}, 100, all)[0].Runs, 0)
+	c.Kind = Bar
+	testza.AssertEqual(t, [][]Point{{{10, 10}}}, c.Shapes(Range{5, 12}, 100, all)[0].Runs)
+}
+
 func TestValues(t *testing.T) {
 	d := Data{Unit: Cores, FromZero: true, Series: []Series{line("a", 0, 15, 0.1, 0.2, 0.4)}, Limits: []Limit{{Label: "Limit", Points: []Point{{0, 0.5}}}}}
 	r := Range{0, 30}

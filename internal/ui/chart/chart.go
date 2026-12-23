@@ -163,21 +163,43 @@ func (c *Chart) Shapes(r Range, px int, hidden func(series int) bool) []Shape {
 		}
 		shape := Shape{Series: i}
 		for _, run := range c.runs(within(s.Points, r)) {
-			shape.Runs = append(shape.Runs, Thin(run, r, px))
+			if run = c.cut(run, r); len(run) > 0 {
+				shape.Runs = append(shape.Runs, Thin(run, r, px))
+			}
 		}
 		out = append(out, shape)
 	}
 	return out
 }
 
+// cut ends a run at the edges of r, on the line to what is beyond them.
+func (c *Chart) cut(run []Point, r Range) []Point {
+	out := make([]Point, 0, len(run))
+	edge := func(t float64) {
+		if v := c.between(run, t); c.Kind != Bar && finite(v) && (len(out) == 0 || out[len(out)-1].T < t) {
+			out = append(out, Point{t, v})
+		}
+	}
+	edge(r.From)
+	for _, p := range run {
+		if p.T >= r.From && p.T <= r.To && (len(out) == 0 || out[len(out)-1].T < p.T) {
+			out = append(out, p)
+		}
+	}
+	edge(r.To)
+	return out
+}
+
 // stack puts the series on each other, at the times that any of them has a
 // sample: one without has what lies between its own.
 func (c *Chart) stack(r Range, px int, hidden func(series int) bool) []Shape {
-	var times []float64
+	times := []float64{r.From, r.To}
 	for i, s := range c.Series {
 		if !hidden(i) {
-			for _, p := range within(s.Points, r) {
-				times = append(times, p.T)
+			for _, p := range s.Points {
+				if p.T > r.From && p.T < r.To {
+					times = append(times, p.T)
+				}
 			}
 		}
 	}
@@ -250,11 +272,7 @@ func (c *Chart) runs(points []Point) (out [][]Point) {
 // Values is the axis of the values for what is in r.
 func (c *Chart) Values(r Range, hidden func(series int) bool) Range {
 	lo, hi := math.Inf(1), math.Inf(-1)
-	see := func(p Point) {
-		if p.T >= r.From && p.T <= r.To {
-			lo, hi = min(lo, p.V), max(hi, p.V)
-		}
-	}
+	see := func(p Point) { lo, hi = min(lo, p.V), max(hi, p.V) }
 	for _, s := range c.Shapes(r, math.MaxInt, hidden) {
 		for _, run := range s.Runs {
 			for _, p := range run {
