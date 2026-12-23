@@ -89,6 +89,25 @@ describe("Header", () => {
     vi.mocked(Events.On).mockReturnValue(vi.fn());
   });
 
+  it("shows no drain that ended when an older answer comes last", async () => {
+    const handlers = new Map<string, () => void>();
+    vi.mocked(Events.On).mockImplementation(((name: string, cb: () => void) => {
+      handlers.set(name, cb);
+      return vi.fn();
+    }) as unknown as typeof Events.On);
+    let answer: (nodes: string[]) => void = () => {};
+    vi.mocked(ListActive).mockImplementationOnce(() => new Promise((r) => (answer = r)) as never);
+    clusterStore.activeContext = "ka";
+    render(Header);
+    await waitFor(() => expect(handlers.has("drain:ka:updated")).toBe(true));
+    handlers.get("drain:ka:updated")?.();
+    await new Promise((r) => setTimeout(r));
+    answer(["node-a"]);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText(/Draining/)).toBeNull();
+    vi.mocked(Events.On).mockReturnValue(vi.fn());
+  });
+
   it("does not show the drains of the cluster viewed before", async () => {
     let answerA: (nodes: string[]) => void = () => {};
     vi.mocked(ListActive).mockImplementationOnce(() => new Promise((r) => (answerA = r)) as never);

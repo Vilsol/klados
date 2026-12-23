@@ -30,8 +30,8 @@ const RETRY_MAX_MS = 5000;
  * be replaced with every page, which lost what was said meanwhile.
  *
  * What is said while there is no stream is lost, too: "events:open" says when
- * there is one, the first time and after each interruption, for whoever has to
- * read the state again then.
+ * there is one, and "events:missed" that it is not the first, for whoever has
+ * to read the state again then.
  */
 class EventMux {
 	private topics = new Map<string, Set<EventCallback>>();
@@ -75,6 +75,7 @@ class EventMux {
 	}
 
 	private async listen() {
+		let again = false;
 		for (let backoff = RETRY_FIRST_MS; ; backoff = Math.min(backoff * 2, RETRY_MAX_MS)) {
 			try {
 				let open = false;
@@ -84,6 +85,8 @@ class EventMux {
 						// The server's first batch is empty and says that it listens.
 						open = true;
 						this.say("events:open", () => null);
+						if (again) this.say("events:missed", () => null);
+						again = true;
 					}
 					for (const ev of batch.events) {
 						this.say(ev.name, () => fromJsonBytes(ev.payloadJson));

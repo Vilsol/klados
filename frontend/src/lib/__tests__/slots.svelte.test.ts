@@ -94,6 +94,16 @@ describe("SlotRegistry", () => {
     expect(slotRegistry.getDetailTabs("apps.v1.deployments")).toHaveLength(0);
   });
 
+  it("has no tab of a plugin that went, though an older answer comes last", async () => {
+    let answer: (tabs: never) => void = () => {};
+    vi.mocked(GetPluginDetailTabs).mockImplementationOnce(() => new Promise((r) => (answer = r)) as never);
+    const before = slotRegistry.initFromBackend();
+    await slotRegistry.initFromBackend();
+    answer([{pluginName: "p1", gvr: "apps.v1.deployments", id: "tab1", label: "Old", component: "ui.js"}] as never);
+    await before;
+    expect(slotRegistry.getDetailTabs("apps.v1.deployments")).toHaveLength(0);
+  });
+
   it("registerCommand adds to commands list", () => {
     slotRegistry.registerCommand({pluginName: "p", id: "cmd", label: "Do Thing", perms: {} as PermsSummary, action: vi.fn()});
     expect(slotRegistry.getCommands()).toHaveLength(1);

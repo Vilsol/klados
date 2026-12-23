@@ -216,7 +216,9 @@ class ClusterStore {
     // One after the other, so that the last click holds.
     this.savingReadOnly = this.savingReadOnly
       .then(() => SetReadOnly(enabled))
-      .catch((e) => log.error("Failed to save read-only state", {error: String(e)}));
+      .catch((e) => {
+        log.error("Failed to save read-only state", {error: String(e)});
+      });
     await this.savingReadOnly;
   }
 

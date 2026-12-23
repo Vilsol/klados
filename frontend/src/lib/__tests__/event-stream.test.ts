@@ -122,12 +122,15 @@ describe("Events", () => {
 
   it("says when it listens, and again after a stream that ended", async () => {
     const open = vi.fn();
+    const missed = vi.fn();
     Events.On("events:open", open);
+    Events.On("events:missed", missed);
     await settle();
     expect(open).not.toHaveBeenCalled();
     hub.subs[0].send();
     await settle();
     expect(open).toHaveBeenCalledTimes(1);
+    expect(missed).not.toHaveBeenCalled();
     hub.subs[0].end();
     await vi.advanceTimersByTimeAsync(500);
     expect(hub.open()).toHaveLength(1);
@@ -135,5 +138,6 @@ describe("Events", () => {
     hub.open()[0].send();
     await settle();
     expect(open).toHaveBeenCalledTimes(2);
+    expect(missed).toHaveBeenCalledTimes(1);
   });
 });

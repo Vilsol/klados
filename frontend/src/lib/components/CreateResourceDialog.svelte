@@ -221,7 +221,7 @@
     lastSchemaGvr = gvr;
     GetSchema(ctxName, gvr, "")
       .then((schema) => {
-        if (view && schema && Object.keys(schema).length > 0) {
+        if (view && selectedGvr === gvr && schema && Object.keys(schema).length > 0) {
           currentSchema = schema;
           const doc = view.state.doc.toString();
           initEditor(doc, schema);
