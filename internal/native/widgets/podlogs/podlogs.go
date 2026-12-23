@@ -196,7 +196,7 @@ func toneColor(c *look.Colors, t model.Tone) gui.Color {
 
 func wrapped(text string, color gui.Color, size, width float32, align gui.TextAlignment) gui.View {
 	style := gui.CurrentTheme().TextStyleBody
-	style.Color, style.Size, style.Align = color, size, align
+	style.Color, style.Size, style.Align = color, look.Size(size), align
 	return gui.Column(gui.ContainerCfg{
 		Sizing: gui.FillFit, MaxWidth: width, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder,
 		Content: []gui.View{gui.Text(gui.TextCfg{Text: text, TextStyle: style, Mode: gui.TextModeWrap, Sizing: gui.FillFit})},
@@ -322,7 +322,7 @@ func (v *View) containers(w *gui.Window, c *look.Colors) gui.View {
 
 func (v *View) toggle(id, label, says string, ink gui.Color, on bool, set func(bool)) gui.View {
 	style := gui.CurrentTheme().TextStyleBody
-	style.Size, style.Color = 12, ink
+	style.Size, style.Color = look.Size(12), ink
 	return gui.Row(gui.ContainerCfg{
 		Sizing: gui.FitFit, Padding: gui.NewPadding(0, 8, 0, 0), SizeBorder: gui.NoBorder,
 		Content: []gui.View{gui.Toggle(gui.ToggleCfg{

@@ -21,6 +21,8 @@ const (
 	// which is the window's to do: Act does not know it.
 	Claims = "core.v1.persistentvolumeclaims"
 	Browse = "browse-volume"
+	// Forward is the window's to do too.
+	Forward = "forward-port"
 )
 
 // Action is one of those on the page of an object.
@@ -120,6 +122,9 @@ func (s *Shell) Actions(o *Object) []Action {
 		}
 		out = append(out, a)
 	}
+	if CanForward(o.ID.GVR) {
+		out = append(out, Action{Name: Forward, Label: "Forward Port", Off: cmp.Or(s.NoForwards(), s.away(o))})
+	}
 	slices.SortStableFunc(out, func(a, b Action) int {
 		switch {
 		case a.Deletes == b.Deletes:
@@ -137,6 +142,11 @@ func (s *Shell) Off(o *Object) string {
 	if why := s.Locked(o.ID.GVR); why != "" {
 		return why
 	}
+	return s.away(o)
+}
+
+// away is why an object cannot be used now, "" if it can.
+func (s *Shell) away(o *Object) string {
 	switch phase, message := s.PhaseOf(o); {
 	case s.down:
 		return "the cluster cannot be reached"

@@ -75,6 +75,28 @@ func (c Chord) String() string {
 	return out.String() + strings.ToUpper(c.Key)
 }
 
+// Written is the chord as config.json has it.
+func (c Chord) Written() string {
+	var out strings.Builder
+	for _, m := range []struct {
+		on   bool
+		name string
+	}{{c.Ctrl, "Control+"}, {c.Alt, "Alt+"}, {c.Shift, "Shift+"}, {c.Super, "Meta+"}} {
+		if m.on {
+			out.WriteString(m.name)
+		}
+	}
+	return out.String() + c.Key
+}
+
+// Unusable is why no command can have it, "" if one can.
+func (c Chord) Unusable() string {
+	if c.needed() {
+		return c.String() + " is what lists and buttons need"
+	}
+	return ""
+}
+
 // held says whether it is more than a key, or one with Shift.
 func (c Chord) held() bool { return c.Ctrl || c.Alt || c.Super }
 
@@ -150,7 +172,7 @@ func Resolve(all []Binding, own map[string]string) []Resolved {
 		case taken[c] != "":
 			out[i].Problem = says + " is that of “" + taken[c] + "” already"
 		case c.needed():
-			out[i].Problem = says + " is what lists and buttons need"
+			out[i].Problem = c.Unusable()
 		default:
 			out[i].Chords, out[i].Own, taken[c] = []Chord{c}, true, b.Title
 		}

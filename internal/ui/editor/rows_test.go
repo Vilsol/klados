@@ -226,6 +226,27 @@ func TestReload(t *testing.T) {
 	testza.AssertEqual(t, []string{""}, shown(s))
 }
 
+// The lines are the same ones with other spaces: what is selected, folded and on
+// screen stays, and one undo brings the spaces back.
+func TestReformat(t *testing.T) {
+	src := "a:\n    b:\n        - c\n        - dee\n    e: |\n        f\n"
+	s := open(src)
+	s.View.Height = 60
+	s.Fold(line(s, "    e: |"), true)
+	s.Doc.SelectRange(at(s, "- c", 2), at(s, "- dee", 5))
+	s.View.ScrollY = 27
+	s.Reformat("a:\n  b:\n    - c\n    - dee\n  e: |\n    f\n")
+	testza.AssertEqual(t, "c\n    - dee", s.Doc.SelectedText())
+	testza.AssertTrue(t, s.Folded(line(s, "  e: |")))
+	testza.AssertEqual(t, 27.0, s.View.ScrollY)
+	testza.AssertTrue(t, s.Doc.Undo())
+	testza.AssertEqual(t, src, s.Doc.Text().String())
+	testza.AssertEqual(t, "c\n        - dee", s.Doc.SelectedText())
+	testza.AssertFalse(t, s.Doc.CanUndo())
+	s.Reformat(src)
+	testza.AssertFalse(t, s.Doc.CanUndo(), "nothing to do is no step")
+}
+
 // The end of a very long text is drawn as well as its start: rows a line
 // apart, and a scroll by half a pixel seen.
 func TestViewport_AMillionLines(t *testing.T) {

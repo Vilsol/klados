@@ -2,6 +2,7 @@ package editor
 
 import (
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -284,11 +285,21 @@ func (s *Session) Problems() []Diagnostic {
 // LineProblem is a Diagnostic about a line of r, counted from 1, or about all of
 // it if there is no such line.
 func LineProblem(r text.Rope, line int, says string) Diagnostic {
+	says = Brief(says)
 	if line < 1 || line > r.Lines() {
 		return Diagnostic{Message: says}
 	}
 	t, start := r.Line(line-1), r.LineStart(line-1)
 	return Diagnostic{From: start + text.Indent(t), To: start + len(t), Message: says}
+}
+
+// Brief cuts what is said of a text, which may have a name of megabytes in it.
+func Brief(says string) string {
+	const most = 300
+	if len(says) <= most {
+		return says
+	}
+	return strings.ToValidUTF8(says[:most], "") + "…"
 }
 
 // SetScalar replaces the value of the key at path (as KeyPath prints it,

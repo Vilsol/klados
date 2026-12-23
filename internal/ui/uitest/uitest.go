@@ -22,6 +22,7 @@ import (
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/cluster/clustertest"
 	"github.com/Vilsol/klados/internal/fakecluster/podexec"
+	"github.com/Vilsol/klados/internal/fakecluster/podforward"
 	"github.com/Vilsol/klados/internal/fakecluster/podlogs"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/ui/boot"
@@ -171,7 +172,7 @@ func (c *Cluster) Wrap(wrap func(api http.Handler) http.Handler) {
 }
 
 func (c *Cluster) handler() http.Handler {
-	return c.Shells.Handler(c.Logs.Handler(c.pods.handler(c.API.Handler())))
+	return podforward.Handler(c.Shells.Handler(c.Logs.Handler(c.pods.handler(c.API.Handler()))))
 }
 
 // Machine is a user's machine: directories of its own, a kubeconfig, the

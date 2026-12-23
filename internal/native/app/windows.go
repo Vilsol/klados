@@ -267,7 +267,7 @@ func (p *popped) view(w *gui.Window) gui.View {
 	mark := Mark(writes)
 	name := look.CutMiddle(w, a.nameOf(p.t), 13, true, max(float32(width)-330, 60))
 	head := gui.Row(gui.ContainerCfg{
-		ID: "pop:bar", Sizing: gui.FillFixed, Height: headerHeight, Color: c.Surface, Padding: gui.NewPadding(0, 12, 0, 12), Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder,
+		ID: "pop:bar", Sizing: gui.FillFixed, Height: look.Room(headerHeight), Color: c.Surface, Padding: gui.NewPadding(0, 12, 0, 12), Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder,
 		Radius: gui.RadiusPx(0), VAlign: gui.VAlignMiddle, Clip: true, A11YRole: gui.AccessRoleToolbar, A11YCfg: gui.A11YCfg{A11YLabel: "Header"}, Content: []gui.View{
 			look.Icon(p.t.icon, c.Muted, 13), look.Strong(name, c.Fg, 13), look.Gap(),
 			look.Button{ID: "pop:back", Icon: gui.IconArrowDown, Label: "Put back", Says: "Put it back into the bottom panel", Do: func(*gui.Window) { p.leave() }}.View(c),

@@ -318,7 +318,7 @@ async function cuttableProxy(addr) {
 const pageContext = new WeakMap();
 
 /** Opens the cluster list and clicks the context (by default the fake cluster's) into its overview. */
-async function newPage(browser, server, {addr, ctx = server.ctx} = {}) {
+async function newPage(browser, server, {addr, ctx = server.ctx, first = async () => {}} = {}) {
   if (!ctx) {
     throw new Error("no context id to open: pass one when several contexts share the name");
   }
@@ -328,6 +328,7 @@ async function newPage(browser, server, {addr, ctx = server.ctx} = {}) {
   pageContext.set(page, ctx);
   page.on("pageerror", (e) => console.log(`     [pageerror] ${e.message}`));
   await page.goto(`http://${addr ?? server.addr}/#/`);
+  await first(page);
   await page.locator(`[data-context-id="${ctx}"]`).click();
   await until("cluster connected", () => page.evaluate((id) => location.hash === `#/c/${id}`, ctx));
   await page.waitForSelector("text=Pods", {timeout: 30_000});
@@ -3499,14 +3500,21 @@ async function clusterLoadingSettingChecks(browser) {
   };
   writeConfig(state, {clusters: {[CTX]: kept}});
   const server = await startServer({spec: "pods=300,churn=0", state, env: {KLADOS_LOG_LEVEL: "debug"}});
-  const page = await newPage(browser, server);
   const configFile = join(state, "config", "klados", "config.json");
+  // Before the cluster is opened: its first page has all pods, which the list then takes over.
+  const turnOn = async (page) => {
+    await page.locator(`[data-context-id="${server.ctx}"]`).waitFor();
+    await page.evaluate((hash) => {
+      location.hash = hash;
+    }, `/settings/clusters/${server.ctx}`);
+    await page.getByRole("radiogroup", {name: "Metadata first"}).getByLabel("On", {exact: true}).check();
+    await until("the setting in the config file", () => readFileSync(configFile, "utf8").includes('"metadataFirst"'), 10_000);
+    assert(!(await servedStats(server))["pods list metadata"], "pods were listed as metadata before the cluster was opened");
+    await page.goBack();
+  };
+  const page = await newPage(browser, server, {first: turnOn});
   try {
     await check("metadata first turned on in a cluster's settings loads its next list metadata first and keeps its saved filters and column preferences", async () => {
-      await page.evaluate((hash) => {
-        location.hash = hash;
-      }, `/settings/clusters/${server.ctx}`);
-      await page.getByRole("radiogroup", {name: "Metadata first"}).getByLabel("On", {exact: true}).check();
       // config.json keeps cluster settings by context id: the file written
       // above in the old format (by name) was moved to the id and backed up.
       const saved = await until("the override in the config file", () => {
@@ -3524,7 +3532,6 @@ async function clusterLoadingSettingChecks(browser) {
       assert(saved.realtime.loading.fullSweep === undefined, `fullSweep saved as ${saved.realtime.loading.fullSweep}`);
       assert(isDeepStrictEqual(saved.columnPrefs, kept.columnPrefs), `column preferences now ${JSON.stringify(saved.columnPrefs)}`);
       assert(isDeepStrictEqual(saved.savedFilters, kept.savedFilters), `saved filters now ${JSON.stringify(saved.savedFilters)}`);
-      assert(!(await servedStats(server))["pods list metadata"], "pods were listed as metadata before the list opened");
       await openPods(page);
       await waitTotal(page, 300, 60_000);
       await until("a metadata pods list", async () => (await servedStats(server))["pods list metadata"]?.requests === 1, 30_000);
@@ -4108,7 +4115,35 @@ async function helmChecks(browser) {
 // Clusters that are down beside one that is not. The browser has six
 // connections to the app: while calls to a dead cluster waited for it, a few
 // visits used them all and no page of any cluster loaded for minutes.
+/** The page of a cluster asks for what it needs before the Connect of the same click is through. */
+async function overtakenConnectCheck(browser) {
+  const server = await startServer({spec: "pods=200,churn=0", state: join(root, "state-overtaken")});
+  const context = await browser.newContext({viewport: {width: 1600, height: 1000}});
+  const page = await context.newPage();
+  currentPage = page;
+  pageContext.set(page, server.ctx);
+  try {
+    await check("a cluster whose page is there before its connection still loads its resources and lists", async () => {
+      await page.route("**/klados.v1.ClusterService/Connect", async (route) => {
+        await sleep(700);
+        await route.continue();
+      });
+      const activated = page.waitForResponse((r) => r.url().endsWith("ClusterService/Activate"));
+      await page.goto(`http://${server.addr}/#/`);
+      await page.locator(`[data-context-id="${server.ctx}"]`).click();
+      assert(!(await activated).ok(), "Activate came after the connection: this proves nothing");
+      await until("the cluster watched", () => logLines(server, "cluster monitoring activated", "").length > 0, 10_000);
+      await openPods(page);
+      await waitTotal(page, 200, 20_000);
+    });
+  } finally {
+    await context.close();
+    await server.stop();
+  }
+}
+
 async function outageChecks(browser) {
+  await overtakenConnectCheck(browser);
   const state = join(root, "state-outage");
   mkdirSync(state, {recursive: true});
   // Leads to the fake cluster, once that has an address.

@@ -12,6 +12,7 @@ import (
 	"github.com/Vilsol/slox"
 	"github.com/go-gui-org/go-gui/gui"
 
+	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/native/widgets/list"
 	"github.com/Vilsol/klados/internal/plugin/ui/model"
@@ -42,15 +43,15 @@ type slotPanel struct {
 
 // added is what plugins have open in the window.
 type added struct {
-	header, status, banners, menu, commands, badges, page, cards, fields, acts slots
-	shown                                                                      []*slotPanel // all of them
+	header, status, banners, menu, commands, badges, page, cards, fields, acts, settings slots
+	shown                                                                                []*slotPanel // all of them
 	// tended have no place any more, and something under way.
 	tended []*slotPanel
 	away   map[string]bool // the banners that the user put away
 	again  time.Time       // when a frame is on its way (lookAgain)
 	// sideOpen are the groups in the sidebar whose entries were in sight.
 	sideOpen map[string]bool
-	wasUp    bool
+	was      cluster.ConnectionStatus // of the cluster on screen
 	// ups counts how often the cluster on screen came up, and frames those that
 	// were drawn.
 	ups, frames int
@@ -114,6 +115,9 @@ func (a *App) openSlot(place string, e plugins.Entry, of about) *slotPanel {
 	p := &slotPanel{e: e, id: place + ":" + strings.ReplaceAll(e.Plugin+"."+e.ID, ":", "-"), end: end}
 	at := a.sh.Place()
 	p.opened = opened{a: a, ctx: ctx, about: of.object, off: p.locked, req: realtime.PanelRequest{Plugin: e.Plugin, Slot: e.Slot.Slot, TemplateID: e.ID, Context: string(at.Context)}}
+	if p.ofNoCluster() {
+		p.req.Context = ""
+	}
 	if o := of.object; o != (shell.ObjectID{}) {
 		p.req.Target = &realtime.PanelTarget{GVR: o.GVR, Namespace: o.Namespace, Name: o.Name}
 	} else if of.kind != "" {
@@ -130,7 +134,15 @@ func (a *App) openSlot(place string, e plugins.Entry, of about) *slotPanel {
 	return p
 }
 
-func (p *slotPanel) locked() string { return p.a.sh.ReadOnly() }
+// ofNoCluster: it is about the settings of the plugin.
+func (p *slotPanel) ofNoCluster() bool { return p.e.Slot.Slot == plugins.Settings }
+
+func (p *slotPanel) locked() string {
+	if p.ofNoCluster() {
+		return ""
+	}
+	return p.a.sh.ReadOnly()
+}
 
 func (p *slotPanel) close() {
 	p.guarded(func() { p.p.Close() })
@@ -147,7 +159,7 @@ func (a *App) up() bool {
 
 // looks has the template evaluated: somebody sees it, or what stands for it.
 func (p *slotPanel) looks() {
-	if p.frame = p.a.added.frames; !p.a.up() {
+	if p.frame = p.a.added.frames; !p.a.up() && !p.ofNoCluster() {
 		return
 	}
 	if p.state.Ended != nil && p.ups != p.a.added.ups {
@@ -256,8 +268,10 @@ func (a *App) settleSlots(w *gui.Window) {
 // slotsChanged takes in that the plugins, or the connection, are others now:
 // what a plugin had goes with it, also where nobody looks.
 func (a *App) slotsChanged() {
-	if up := a.up(); up != a.added.wasUp {
-		if a.added.wasUp = up; up {
+	snap := a.sh.Snapshot()
+	// Also from connecting to connected: what was asked too early ended.
+	if kc, _ := snap.Context(snap.Active); kc.Status != a.added.was {
+		if a.added.was = kc.Status; shell.ConnectionOf(kc).Up {
 			a.added.ups++
 		}
 	}
@@ -266,7 +280,7 @@ func (a *App) slotsChanged() {
 			p.close()
 		}
 	}
-	for _, s := range []*slots{&a.added.header, &a.added.status, &a.added.banners, &a.added.menu, &a.added.commands, &a.added.badges, &a.added.page, &a.added.cards, &a.added.fields, &a.added.acts} {
+	for _, s := range []*slots{&a.added.header, &a.added.status, &a.added.banners, &a.added.menu, &a.added.commands, &a.added.badges, &a.added.page, &a.added.cards, &a.added.fields, &a.added.acts, &a.added.settings} {
 		s.list = slices.DeleteFunc(s.list, func(p *slotPanel) bool { return !slices.Contains(a.added.shown, p) })
 	}
 }
@@ -307,7 +321,7 @@ func (a *App) widgets(w *gui.Window, c *look.Colors, s *slots, slot string, room
 			value = look.Tip(w, p.id+":why", why, look.Strong("!", c.Tones[toneBad].Text, 12))
 		}
 		out = append(out, gui.Row(bareRow(gui.ContainerCfg{
-			ID: p.id + "-widget", Sizing: gui.FitFixed, MaxWidth: width, Height: 24, Padding: gui.NewPadding(0, 6, 0, 6), Spacing: gui.SpacingPx(5), VAlign: gui.VAlignMiddle, Clip: true,
+			ID: p.id + "-widget", Sizing: gui.FitFixed, MaxWidth: width, Height: look.Room(24), Padding: gui.NewPadding(0, 6, 0, 6), Spacing: gui.SpacingPx(5), VAlign: gui.VAlignMiddle, Clip: true,
 			A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: p.label(), A11YDescription: strings.TrimSuffix(plugins.Mark(p.e.Plugin)+". "+p.trouble(), ". ")}, Content: []gui.View{markOf(c), value},
 		})))
 		room -= width + 8
@@ -350,7 +364,7 @@ func (a *App) bannersOver(w *gui.Window, c *look.Colors, gvr string, width float
 			A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: p.label(), A11YDescription: plugins.Mark(p.e.Plugin)},
 			AmendLayout: func(ctx gui.EventCtx) { p.height = ctx.Layout.Shape.Height }, Content: []gui.View{
 				markOf(c),
-				gui.Column(bareRow(gui.ContainerCfg{ID: p.id + "-body", Sizing: gui.FillFit, MaxHeight: 112, Scrollable: true, Content: []gui.View{body}})),
+				gui.Column(bareRow(gui.ContainerCfg{ID: p.id + "-body", Sizing: gui.FillFit, MaxHeight: look.Room(112), Scrollable: true, Content: []gui.View{body}})),
 				look.Button{ID: p.id + "-away", Label: "×", Says: "Put away " + p.label(), Bare: true, Do: func(*gui.Window) { a.added.away[key] = true; a.home = true }}.View(c),
 			},
 		}))
@@ -743,6 +757,9 @@ func (a *App) sideGroups() []shell.SideGroup {
 // sideShows says whether the row leads to what is on screen.
 func (a *App) sideShows(r shell.SideRow, gvr string) bool {
 	at := a.sh.Place().Plugin
+	if r.To != "" {
+		return r.To == a.sh.Place().Page && r.Forward == ""
+	}
 	if r.Page != (shell.PluginPage{}) {
 		return at.Plugin == r.Page.Plugin && at.ID == r.Page.ID
 	}

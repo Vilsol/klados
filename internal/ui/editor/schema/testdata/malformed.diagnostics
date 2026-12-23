@@ -1,1 +1,5 @@
-5:4-16 error YAML: mapping values are not allowed in this context
+5:4-16 error mapping values are not allowed in this context
+8:5-28 error did not find expected ',' or ']'
+9:7-27 error found unexpected end of stream
+11:2-15 error found a tab character that violates indentation
+12:1-18 error could not find expected ':'

@@ -7,6 +7,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/go-gui-org/go-gui/gui"
+
+	core "github.com/Vilsol/klados/internal/ui/editor"
+	"github.com/Vilsol/klados/internal/ui/yamledit"
 )
 
 const (
@@ -144,6 +147,24 @@ func (e *Editor) change(w *gui.Window, fn func() bool) bool {
 	}
 	e.again(w)
 	return true
+}
+
+// Format gives the text the spaces of yamledit.Format, as one step, unless it is
+// another one by then. Options.Say says why it cannot.
+func (e *Editor) Format(w *gui.Window) {
+	version, all := e.S.Doc.TextVersion(), e.S.Doc.Text()
+	go func() {
+		now, err := yamledit.Format(all.String())
+		w.QueueCommand(func(w *gui.Window) {
+			switch {
+			case !e.editable || e.S.Doc.TextVersion() != version:
+			case err != nil:
+				e.opt.Say("Not formatted: " + core.Brief(err.Error()))
+			default:
+				e.change(w, func() bool { e.S.Reformat(now); return true })
+			}
+		})
+	}()
 }
 
 // Recheck has the text checked again after what it is checked against changed.

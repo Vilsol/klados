@@ -12,6 +12,7 @@ import (
 	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/ui/backend"
+	"github.com/Vilsol/klados/internal/ui/yamledit"
 )
 
 func (b *Backend) ReadPart(ctx context.Context, ref realtime.ObjectRef, path string, fn func(backend.Part, error)) {
@@ -59,7 +60,7 @@ func PartOf(object []byte, gvr, path string) (backend.Part, error) {
 	switch {
 	case !isText:
 		part.Language = "yaml"
-		if text, err = encode(at); err != nil {
+		if text, err = yamledit.Encode(at); err != nil {
 			return backend.Part{}, err
 		}
 	case gvr == "core.v1.configmaps" && strings.HasPrefix(strings.TrimPrefix(path, "."), "binaryData"):

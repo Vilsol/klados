@@ -365,7 +365,7 @@ func (a *App) tabBar(w *gui.Window, p *page, on string, c *look.Colors, width fl
 			says := "Open in the bottom panel"
 			to = []gui.View{look.Tip(w, id, says+", where it stays while you go elsewhere (Alt+J)", look.Button{ID: id, Icon: gui.IconArrowDown, Says: says, Bare: true, Do: a.toBottom}.View(c))}
 		}
-		items = append(items, gui.Row(gui.ContainerCfg{Sizing: gui.FixedFixed, Width: room, Height: high, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Content: to}))
+		items = append(items, gui.Row(gui.ContainerCfg{Sizing: gui.FixedFixed, Width: room, Height: look.Room(high), Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Content: to}))
 	}
 	return []gui.View{gui.Wrap(gui.ContainerCfg{
 		ID: "object:tabs", Sizing: gui.FixedFit, Width: width, Padding: gui.NewPadding(0, 8, 0, 4), Spacing: gui.SpacingPx(2), SizeBorder: gui.NoBorder,
@@ -445,12 +445,13 @@ func (a *App) pane(w *gui.Window, c *look.Colors, p *page, on string, content gu
 	if a.sh.Place().Full {
 		full, says = "Beside the list", "Put the object beside the list"
 	}
-	name := look.Cut(w, o.ID.Name, 14, true, max(width-250, 80))
-	head := []gui.View{
-		look.Strong(name, c.Fg, 14),
-		look.Button{ID: "object:copy", Label: "Copy name", Bare: true, Do: func(w *gui.Window) { w.SetClipboard(o.ID.Name) }}.View(c),
-		look.Gap(),
+	room := width - look.Room(250)
+	copies := []gui.View{look.Button{ID: "object:copy", Label: "Copy name", Bare: true, Do: func(w *gui.Window) { w.SetClipboard(o.ID.Name) }}.View(c)}
+	if room < 80 { // large text; the menu of the row copies it too
+		room, copies = room+look.Room(90), nil
 	}
+	head := []gui.View{look.Strong(look.Cut(w, o.ID.Name, 14, true, max(room, 80)), c.Fg, 14)}
+	head = append(append(head, copies...), look.Gap())
 	if a.room >= narrowContent {
 		head = append(head, look.Button{ID: "object:full", Label: full, Says: says, Do: func(*gui.Window) { a.sh.SetFull(!a.sh.Place().Full) }}.View(c))
 	}
@@ -474,7 +475,7 @@ func (a *App) pane(w *gui.Window, c *look.Colors, p *page, on string, content gu
 	}
 	line := func(height float32, content []gui.View) gui.View {
 		return gui.Row(gui.ContainerCfg{
-			Sizing: gui.FillFixed, Height: height, Padding: gui.NewPadding(0, 8, 0, 12), Spacing: gui.SpacingPx(6), SizeBorder: gui.NoBorder,
+			Sizing: gui.FillFixed, Height: look.Room(height), Padding: gui.NewPadding(0, 8, 0, 12), Spacing: gui.SpacingPx(6), SizeBorder: gui.NoBorder,
 			VAlign: gui.VAlignMiddle, Clip: true, Content: content,
 		})
 	}

@@ -195,6 +195,8 @@ type SavedPortForward struct {
 	TargetName string `json:"targetName"`
 	TargetGVR  string `json:"targetGVR,omitempty"`
 	LocalPort  int    `json:"localPort"`
+	// Address is the local one it listens on, "" for the loopback ones.
+	Address    string `json:"address,omitempty"`
 	RemotePort int    `json:"remotePort"`
 	Enabled    bool   `json:"enabled"`
 }

@@ -49,6 +49,9 @@ type Place struct {
 	Full   bool
 	// Plugin is shown in the place of all that, the zero one for nothing.
 	Plugin PluginPage
+	// Page is a page of klados' own there, "" for none. The cluster and its list
+	// stay as they are meanwhile.
+	Page string
 }
 
 // PluginPage is a page of a plugin, with its params as JSON; without a Plugin
@@ -68,6 +71,12 @@ func (s *Shell) OpenPlugin(p PluginPage) {
 	}
 }
 
+// The pages.
+const (
+	Settings = "settings"
+	Forwards = "forwards"
+)
+
 // Options of a Shell.
 type Options struct {
 	// Changed runs after something the Shell returns changed, News when only
@@ -81,6 +90,9 @@ type Options struct {
 	// Leftovers runs when helper pods of a volume browser were found that the
 	// user is to be asked about.
 	Leftovers func(*Leftovers)
+	// OpenForward runs for a port-forward that is to be opened in the browser, once
+	// it listens, and ForwardEnded for one that ended by itself.
+	OpenForward, ForwardEnded func(backend.Forward)
 	// RowHeight and CompactRowHeight of the lists, by the user's settings.
 	RowHeight, CompactRowHeight float32
 	// Gutter of the lists (list.Options).
@@ -124,6 +136,10 @@ type Shell struct {
 	looked    map[cluster.ContextID]bool
 	leftovers []*Leftovers
 	exports   []*Exporting
+	// forwards are the port-forwards of the contexts that were on screen, and toOpen
+	// the IDs of those that the browser is to open.
+	forwards map[cluster.ContextID][]backend.Forward
+	toOpen   map[string]bool
 }
 
 // New is the state of a window over b, until ctx ends.
@@ -131,6 +147,7 @@ func New(ctx context.Context, b backend.Backend, post backend.Post, opt Options)
 	s := &Shell{
 		ctx: ctx, b: b, post: post, opt: opt, places: []Place{{}},
 		left: map[cluster.ContextID]backend.Left{}, looked: map[cluster.ContextID]bool{}, recent: map[cluster.ContextID][]string{},
+		forwards: map[cluster.ContextID][]backend.Forward{}, toOpen: map[string]bool{},
 	}
 	maps.Copy(s.recent, b.Saved().Recent)
 	maps.Copy(s.left, b.Saved().Left)
@@ -196,7 +213,13 @@ func (s *Shell) complete(p Place) Place {
 		if p.Plugin == ManagePlugins {
 			return Place{Plugin: p.Plugin}
 		}
-		return Place{}
+		if p.Page == Forwards {
+			p.Page = ""
+		}
+		return Place{Page: p.Page}
+	}
+	if p.Page != "" {
+		p.Object, p.Full = ObjectID{}, false
 	}
 	if p.GVR == "" {
 		p.GVR = cmp.Or(s.left[p.Context].GVR, s.Place().GVR, firstKind)
@@ -303,7 +326,7 @@ func (s *Shell) OpenObject(o ObjectID) {
 		return
 	}
 	was := p.Object
-	p.Object = o
+	p.Object, p.Page = o, ""
 	if p.Plugin != (PluginPage{}) {
 		p.Plugin, p.Full = PluginPage{}, true // there is no list beside it
 	}
@@ -312,6 +335,22 @@ func (s *Shell) OpenObject(o ObjectID) {
 		return
 	}
 	s.Go(p)
+}
+
+// OpenPage shows one of the pages.
+func (s *Shell) OpenPage(page string) {
+	p := s.Place()
+	s.Go(Place{Context: p.Context, GVR: p.GVR, Page: page})
+}
+
+// ClosePage goes back to where the user was before it.
+func (s *Shell) ClosePage() {
+	p := s.Place()
+	if s.at > 0 && s.places[s.at-1].Page == "" {
+		s.Back()
+	} else if p.Page != "" {
+		s.Go(Place{Context: p.Context, GVR: p.GVR})
+	}
 }
 
 // CloseObject goes back to the list.
@@ -342,7 +381,7 @@ func (s *Shell) arrive() {
 // Keep keeps how the context on screen is now, for the next run.
 func (s *Shell) Keep() {
 	p := s.Place()
-	if p.Context == "" || s.returning != nil {
+	if p.Context == "" || p.Page != "" || s.returning != nil {
 		return
 	}
 	now := backend.Left{GVR: p.GVR, Full: p.Full, Object: realtime.ObjectRef{GVR: p.Object.GVR, Namespace: p.Object.Namespace, Name: p.Object.Name}}
@@ -407,6 +446,8 @@ func (s *Shell) show() {
 	if snap.Active == "" || snap.Active != p.Context {
 		return
 	}
+	s.followForwards(p.Context)
+	s.Sidebar.forwards = s.Forwards
 	if p.Plugin == (PluginPage{}) {
 		s.showList(p.GVR, snap)
 	}

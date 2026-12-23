@@ -289,7 +289,8 @@ func TestWhereATemplateLeads(t *testing.T) {
 	back()
 
 	more("Forward it")
-	u.sees("group", "This preview does not show port-forwards yet")
+	u.sees("dialog", "Forward a port of Pod "+pod(0))
+	u.press("Escape")
 	more("The cluster")
 	u.sees("group", "Overview of cluster prod")
 	u.press("Alt+Left")

@@ -36,6 +36,7 @@ func logReader(t testing.TB) (*user, *uitest.Cluster, *podlogs.Container) {
 	prod.SetPod(t, 0, func(*corev1.Pod) {})
 	u := start(t, m)
 	u.click("item", "prod")
+	u.reads("grid", "Pods", "3 items, Live") // in their order
 	u.sees("item", name)
 	return u, prod, app
 }

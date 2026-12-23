@@ -12,6 +12,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/validation/field"
+
+	"github.com/Vilsol/klados/internal/services"
 )
 
 func TestAPIErrorCodes(t *testing.T) {
@@ -47,6 +49,7 @@ func TestAPIErrorCodes(t *testing.T) {
 		{"wrapped", fmt.Errorf("updating x: %w", apierrors.NewConflict(pods, "p", errors.New("modified"))), connect.CodeAborted},
 		{"deadline", fmt.Errorf("getting x: %w", context.DeadlineExceeded), connect.CodeDeadlineExceeded},
 		{"canceled", context.Canceled, connect.CodeCanceled},
+		{"untried", fmt.Errorf("x: %w", &services.UntriedError{Why: "why"}), connect.CodeFailedPrecondition},
 		{"plain error", errors.New(`not connected to "ctx"`), connect.CodeUnknown},
 	}
 	for _, tc := range cases {

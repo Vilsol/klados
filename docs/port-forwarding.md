@@ -326,6 +326,18 @@ it:
   context, so a dial hanging on a dead network ignored cancellation. The tunnel
   uses its own dialer that binds the request to the tunnel's context, and
   disconnect and shutdown stop all of a context's forwards in parallel.
+- **A taken port says who has it**, if that can be known: another forward of this
+  klados, or, on Linux, the program and its process by `/proc` (`holder.go`), but
+  not one of another user.
+- **An address of its own** (`address`, empty for the loopback ones). Whoever
+  offers it asks first when it is one that others reach (`ForwardDraft.Reach`);
+  the web app does not offer it.
+- **The native client** (`Manager.OnlyWhenAsked`, `docs/NATIVE_PORT_PLAN.md`
+  7.10.2) runs beside the desktop app and would fight it for the ports. Its
+  forwards are its own, in `session-native.json`; one runs from when the user
+  starts it until they stop it, disconnect the cluster or quit, and no start and no
+  connect starts one. An outage is no disconnect: the forward comes back with the
+  cluster. The forwards of `config.json` are only shown.
 - **Off in `klados serve`**: a forward would bind the server's loopback, which
   a remote browser cannot reach. The server creates no manager, so saved
   forwards never start on connect, and the port-forward RPCs refuse changes

@@ -1,7 +1,6 @@
 package app
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -206,16 +205,21 @@ func TestChecks47To60(t *testing.T) {
 func TestCheck56(t *testing.T) {
 	m := twins(t)
 	m.AllowWrites = true
-	svc := m.Boot(t)
-	var id string
-	for _, kc := range svc.Cluster.ListContexts() {
-		if kc.DisplayName == first {
-			id = string(kc.ID)
-		}
-	}
-	svc.Close()
-	configured(t, m, fmt.Sprintf(`{"clusters":{%q:{"readOnly":true}}}`, id))
 	u := start(t, m)
+	u.press("Ctrl+,")
+	u.click("button", "Settings of: All clusters")
+	u.types(first)
+	u.press("Enter")
+	u.click("button", "Read-only: On")
+	u.noID()
+	u.click("button", "Settings of: "+first)
+	u.types(twin)
+	u.press("Enter")
+	u.sees("button", "Settings of: "+twin)
+	u.reads("group", "Read-only", "As for all clusters")
+	u.noID()
+	u.press("Escape")
+
 	u.click("item", first)
 	u.counts(30)
 	u.press("Alt+N")

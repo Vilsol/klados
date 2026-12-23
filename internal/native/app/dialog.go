@@ -367,11 +367,19 @@ func readFile(path string, most int) ([]byte, error) {
 // form submits the form that has the keyboard, nil for none.
 func (a *App) form() func(*gui.Window) {
 	switch {
+	case a.sheet != nil:
+		return a.sheet.submit()
 	case a.dialog != nil && a.dialog.up:
 		return a.dialog.p.AtForm(a.w)
 	case a.draft != nil:
 		return a.draft.submit()
-	case a.modal() || a.page == nil:
+	case a.modal():
+		return nil
+	}
+	if p := a.settingsPanel(); p != nil {
+		return p.p.AtForm(a.w)
+	}
+	if a.page == nil {
 		return nil
 	}
 	if t, ok := a.tab().(*panelTab); ok {

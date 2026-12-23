@@ -16,7 +16,7 @@ func (a *App) beside() bool { return !a.sh.Place().Full && a.room >= narrowConte
 
 // listShown says whether there are rows to give the keyboard to.
 func (a *App) listShown() bool {
-	if a.list == nil || (a.page != nil && !a.beside()) {
+	if a.list == nil || a.sh.Place().Page != "" || (a.page != nil && !a.beside()) {
 		return false
 	}
 	_, instead := a.sh.Page()
@@ -25,6 +25,9 @@ func (a *App) listShown() bool {
 
 // main is the list, or what there is to say in its place.
 func (a *App) main(w *gui.Window, c *look.Colors) gui.View {
+	if a.onForwards() {
+		return a.forwardsPage(w, c)
+	}
 	if p, ok := a.sh.Page(); ok {
 		return a.pageView(p, c)
 	}
@@ -50,7 +53,7 @@ func (a *App) main(w *gui.Window, c *look.Colors) gui.View {
 		Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true,
 		Content: append(append([]gui.View{
 			gui.Row(gui.ContainerCfg{
-				Sizing: gui.FillFixed, Height: 34, Padding: gui.NewPadding(8, 12, 0, 12), Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder,
+				Sizing: gui.FillFixed, Height: look.Room(34), Padding: gui.NewPadding(8, 12, 0, 12), Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder,
 				VAlign: gui.VAlignMiddle, Clip: true, Content: head,
 			}),
 		}, a.bannersOver(w, c, l.GVR, width)...), a.list.View(w)),
@@ -68,7 +71,7 @@ func (a *App) loadDetails(w *gui.Window) {
 // listTools are the buttons above the rows.
 func (a *App) listTools() []look.Button {
 	tools := []look.Button{{ID: "list:filters", Icon: gui.IconBookmark, Says: "Saved filters", Do: a.openFilters}, a.exportButton()}
-	if a.room < narrowList {
+	if a.room < look.Room(narrowList) {
 		return tools
 	}
 	return append(tools, look.Button{ID: "list:create", Icon: gui.IconPlus, Says: "Create an object of this kind", Disabled: !a.kindsKnown() || a.sh.Place().GVR == helm.VirtualGVR, Do: a.createHere})

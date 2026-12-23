@@ -52,9 +52,12 @@ func reportOn(svc *PluginService, o order) report {
 	if err != nil {
 		r.Error = err.Error()
 	}
-	for _, info := range svc.ListPlugins() {
+	for _, info := range svc.DescribePlugins() {
 		if info.Name == o.Name {
-			r.Status, r.Second = info.Status, slices.Contains(info.ConflictWarnings, secondText)
+			r.Status, r.Second = info.Status, info.Second
+			if told := slices.Contains(info.ConflictWarnings, secondText); told != info.Second {
+				r.Error += fmt.Sprintf("second: %v, told: %v", info.Second, told)
+			}
 		}
 	}
 	r.Value, _ = svc.GetPluginStorageKey(o.Name, o.Key)

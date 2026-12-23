@@ -1,6 +1,9 @@
 package editor
 
 import (
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,6 +20,8 @@ const (
 	helpLength = 600
 	// hintAfter is how long the pointer has to stay on a word.
 	hintAfter = 500 * time.Millisecond
+	mostLinks = 3
+	linkRow   = 20
 )
 
 // hint is what is known of the word under the pointer.
@@ -120,12 +125,46 @@ func (e *Editor) help(w *gui.Window) []gui.View {
 		return []gui.View{e.offered(w)}
 	case e.hint.shown:
 		lines := float32(strings.Count(e.hint.text, "\n") + 1 + len(e.hint.text)/60)
+		content := []gui.View{e.prose(e.hint.text, e.c.Fg)}
+		for i, url := range e.links() {
+			content = append(content, e.link(w, i, url))
+		}
 		return []gui.View{e.float(w, gui.ContainerCfg{
-			ID: e.id("hint"), Padding: gui.PadAll(8), A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: e.hint.text},
-			Content: []gui.View{e.prose(e.hint.text, e.c.Fg)},
-		}, e.hint.x, e.hint.y, 16+15*lines)}
+			ID: e.id("hint"), Padding: gui.PadAll(8), Spacing: gui.SpacingPx(2), A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: e.hint.text}, Content: content,
+			OnMouseMove: func(ctx gui.EventCtx) { // it stays, so that its links can be reached
+				ctx.Window.SetMouseCursorArrow()
+				ctx.Consume()
+			},
+		}, e.hint.x, e.hint.y, 16+15*lines+linkRow*float32(len(content)-1))}
 	}
 	return nil
+}
+
+var link = regexp.MustCompile(`https?://[^\s"'<>()]*[^\s"'<>().,;:]`)
+
+// links are those of the hint.
+func (e *Editor) links() []string {
+	if e.opt.Open == nil {
+		return nil
+	}
+	all := link.FindAllString(e.hint.text, -1)
+	slices.Sort(all)
+	all = slices.Compact(all)
+	return all[:min(len(all), mostLinks)]
+}
+
+func (e *Editor) link(w *gui.Window, n int, url string) gui.View {
+	clear := e.c.Surface.WithOpacity(0)
+	return gui.Button(gui.ButtonCfg{
+		ID: e.id("link-" + strconv.Itoa(n)), Sizing: gui.FitFixed, Height: linkRow - 2, Padding: gui.NewPadding(0, 4, 0, 4), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(3),
+		Colors:   gui.ColorSet{Base: clear, Hover: e.c.Hover, Click: e.c.Hover, Focus: clear, Border: clear, BorderFocus: e.c.Accent},
+		A11YRole: gui.AccessRoleLink, A11YCfg: gui.A11YCfg{A11YLabel: url}, Content: []gui.View{look.Small(look.CutMiddle(w, url, 12, false, helpWidth-30), e.c.Link)},
+		OnClick: func(ctx gui.EventCtx) {
+			e.opt.Open(ctx.Window, url)
+			e.noHint(ctx.Window)
+			ctx.Consume()
+		},
+	})
 }
 
 func (e *Editor) offered(w *gui.Window) gui.View {
@@ -144,7 +183,7 @@ func (e *Editor) offered(w *gui.Window) gui.View {
 		code := e.style
 		code.Color = c.Fg
 		content = append(content, gui.Row(gui.ContainerCfg{
-			ID: e.id("offer-" + item.Label), Sizing: gui.FillFixed, Height: offerRow, Color: color, Padding: gui.NewPadding(0, 8, 0, 8), Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(2),
+			ID: e.id("offer-" + item.Label), Sizing: gui.FillFixed, Height: look.Room(offerRow), Color: color, Padding: gui.NewPadding(0, 8, 0, 8), Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(2),
 			VAlign: gui.VAlignMiddle, Clip: true, A11YRole: gui.AccessRoleListItem, A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: item.Label, A11YDescription: detail},
 			Content: []gui.View{gui.Text(gui.TextCfg{Text: item.Label, TextStyle: code}), look.Gap(), look.Small(detail, c.Muted)},
 			OnClick: func(ctx gui.EventCtx) {
@@ -158,7 +197,7 @@ func (e *Editor) offered(w *gui.Window) gui.View {
 			},
 		}))
 	}
-	height := float32(len(content))*offerRow + 8
+	height := float32(len(content))*look.Room(offerRow) + 8
 	if doc := p.Filtered[p.Selected].Doc; doc != "" {
 		content = append(content, look.Rule(c), gui.Row(gui.ContainerCfg{
 			ID: e.id("offer"), Sizing: gui.FillFit, Padding: gui.PadAll(6), SizeBorder: gui.NoBorder, A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive,
@@ -174,6 +213,9 @@ func (e *Editor) offered(w *gui.Window) gui.View {
 
 // pointAt has the hint follow the pointer.
 func (e *Editor) pointAt(w *gui.Window, x, y float32) {
+	if past := y - e.hint.y; e.hint.shown && (past >= 0 && past < 4 || past < -e.S.View.LineHeight && past > -e.S.View.LineHeight-4) {
+		return // on its way to the hint
+	}
 	row := e.S.View.LineAt(y, e.S.Rows.Count())
 	text := ""
 	if e.popup == nil && e.S.Rows.Count() > 0 && y < e.S.View.LineY(e.S.Rows.Count()) {

@@ -5,10 +5,9 @@ import (
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/native/look"
+	text "github.com/Vilsol/klados/internal/native/widgets/editor"
 	"github.com/Vilsol/klados/internal/native/widgets/yamlview"
-	"github.com/Vilsol/klados/internal/ui/backend"
 	"github.com/Vilsol/klados/internal/ui/detail"
-	"github.com/Vilsol/klados/internal/ui/editor/schema"
 	"github.com/Vilsol/klados/internal/ui/shell"
 )
 
@@ -35,33 +34,26 @@ type question struct {
 
 // modal says whether a dialog has the window.
 func (a *App) modal() bool {
-	return a.change != nil || a.question != nil || a.dialog != nil || a.draft != nil || a.w.DialogIsVisible()
+	return a.change != nil || a.question != nil || a.dialog != nil || a.draft != nil || a.sheet != nil || a.w.DialogIsVisible()
 }
 
 func (a *App) openYAML(w *gui.Window, o *shell.Object) *yamlview.View {
 	name := o.Kind + " " + o.ID.Name
 	return yamlview.Open(o.Ctx, w, a.b, o.Ref, yamlview.Options{
-		ID: yamlID, Kind: o.Kind, Window: a.ctx, Locked: func() string { return a.sh.Locked(o.ID.GVR) }, Late: a.savedLate(name), Export: a.saveYAML(o.ID.Name), Help: a.helpFor(o),
+		ID: yamlID, Kind: o.Kind, Window: a.ctx, Locked: func() string { return a.sh.Locked(o.ID.GVR) }, Late: a.savedLate(name), Export: a.saveYAML(o.ID.Name), Open: a.openLink, Say: a.sh.Say,
 		Discard: func(w *gui.Window, then func()) { a.discard(w, then) },
 	})
 }
 
-// helpFor is the schema of the kind of an object, which is read when it is first
-// needed.
-func (a *App) helpFor(o *shell.Object) *schema.Completer {
-	var known *schema.Schema
-	asked := false
-	return &schema.Completer{For: func(string, string) *schema.Schema {
-		if !asked {
-			asked = true
-			a.b.Schema(o.Ctx, cluster.ContextID(o.Ref.Context), backend.Kind{GVR: o.ID.GVR, Kind: o.Kind}, func(got map[string]any, err error) {
-				if err == nil {
-					known = schema.OfKind(got)
-				}
-			})
-		}
-		return known
-	}}
+// edited is the text that is being changed, nil for none.
+func (a *App) edited() *text.Editor {
+	switch f := a.draft; {
+	case f != nil && f.text.Editable() && f.leaves == nil:
+		return f.text
+	case f == nil && !a.modal() && a.yaml != nil && a.page.on == detail.YAML:
+		return a.yaml.Edited()
+	}
+	return nil
 }
 
 // canEdit says whether there is a text to edit, or one that is being edited.
@@ -250,6 +242,21 @@ func (a *App) quit(w *gui.Window) {
 	}
 	if a.draft != nil {
 		a.leaveDraft(w, func() { a.quit(w) })
+		return
+	}
+	for _, p := range a.added.settings.list {
+		if !p.p.Typed() {
+			continue
+		}
+		page := ofPlugin + p.e.Plugin
+		a.asks(w, &question{title: "Discard what you entered?", text: "The settings of the plugin " + a.settingsTitle(page) + " have changes that are not saved.", keep: "Keep editing", lose: "Discard", done: func(lose bool) {
+			if lose {
+				p.p.Close()
+				a.quit(w)
+			} else {
+				a.openSettings("", page)
+			}
+		}})
 		return
 	}
 	end := func() {

@@ -77,7 +77,7 @@ func (e *Editor) draw(dc *gui.DrawContext) {
 		start := doc.LineStart(r.Line)
 		for _, p := range problems {
 			if p.From <= start+r.To && p.To >= start+r.From {
-				e.drawWave(dc, r, p.From-start, p.To-start, y+v.LineHeight-2)
+				e.drawWave(dc, r, p.From-start, p.To-start, y+v.LineHeight-2, e.inkOf(p))
 			}
 		}
 		for _, m := range matches {

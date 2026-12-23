@@ -28,7 +28,7 @@ func newStuckTunnel(t *testing.T) *stuckTunnel {
 	return s
 }
 
-func (s *stuckTunnel) run(ctx context.Context, _ *cluster.Connection, _, _ string, _, _ int, _ func(uint16)) error {
+func (s *stuckTunnel) run(ctx context.Context, _ *cluster.Connection, _, _ string, _ endpoint, _ int, _ func(uint16)) error {
 	s.entered <- struct{}{}
 	<-ctx.Done()
 	s.cancelled <- struct{}{}
@@ -154,7 +154,7 @@ func TestTunnelDialHonoursCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- defaultRunTunnel(ctx, conn, "default", "p", 0, 80, func(uint16) {})
+		done <- defaultRunTunnel(ctx, conn, "default", "p", endpoint{}, 80, func(uint16) {})
 	}()
 	testza.AssertTrue(t, receive(accepted, 1), "the tunnel did not dial")
 	cancel()

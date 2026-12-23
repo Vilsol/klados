@@ -11,6 +11,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/ui/editor"
 	"github.com/Vilsol/klados/internal/ui/editor/text"
+	"github.com/Vilsol/klados/internal/ui/yamledit"
 )
 
 var update = flag.Bool("update", false, "rewrite golden files")
@@ -143,11 +144,7 @@ func TestDiagnosticsGolden(t *testing.T) {
 			k := kind
 			p = func(string, string) *Schema { return load(t, k) }
 		}
-		ds, err := Validate(string(src), p)
-		if err != nil {
-			t.Fatal(err)
-		}
-		r := text.New(string(src))
+		r, ds := check(string(src), p)
 		var b strings.Builder
 		for _, d := range ds {
 			l, c := r.Pos(d.From)
@@ -157,13 +154,15 @@ func TestDiagnosticsGolden(t *testing.T) {
 	}
 }
 
+func check(src string, pick func(string, string) *Schema) (text.Rope, []editor.Diagnostic) {
+	r := text.New(src)
+	docs, wrong := yamledit.Check(src)
+	return r, Validate(r, docs, wrong, pick)
+}
+
 func diags(t *testing.T, kind, src string) []string {
 	t.Helper()
-	ds, err := Validate(src, func(string, string) *Schema { return load(t, kind) })
-	if err != nil {
-		t.Fatal(err)
-	}
-	r := text.New(src)
+	r, ds := check(src, func(string, string) *Schema { return load(t, kind) })
 	var out []string
 	for _, d := range ds {
 		out = append(out, fmt.Sprintf("%s %q: %s", d.Severity, r.Slice(d.From, d.To), d.Message))
@@ -184,12 +183,16 @@ func TestValidateCases(t *testing.T) {
 			[]string{`error "maybe": spec.hostNetwork: expected boolean, got string`, `error "1": spec.nodeSelector.disk: expected string, got integer`}},
 		{"Pod", "kind: Pod\nspec:\n  containers: []\n  restartPolicyy: Always\n",
 			[]string{`warning "restartPolicyy": unknown field "restartPolicyy" in spec`}},
-		{"Pod", "kind: Pod\nkind: Pod\n", []string{`error "kind": duplicate key "kind"`}},
+		{"Pod", "kind: Pod\nkind: Pod\n", []string{`error "kind: Pod": mapping key "kind" already defined at line 1`}},
 		{"Pod", "kind: Pod\nspec:\n  containers:\n  - name: a\n    resources: {limits: {cpu: 1, memory: 1Gi}}\n    ports: [{containerPort: 80, name: http}]\n", nil},
 		{"Certificate", "kind: Certificate\nspec:\n  secretName: s\n  issuerRef: {name: x}\n  privateKey: {algorithm: DSA}\n",
 			[]string{`error "DSA": spec.privateKey.algorithm: "DSA" is not one of ECDSA, Ed25519, RSA`}},
 		{"Certificate", "kind: Certificate\nspec:\n  secretName: s\n", []string{`error "spec": spec: missing required field "issuerRef"`}},
-		{"Pod", "kind: Pod\nmetadata:\n  name: x\n   labels: oops\n", []string{`error "labels: oops": YAML: mapping values are not allowed in this context`}},
+		// With an error of the syntax the rest is checked all the same, but nothing is
+		// missing that may only be left out.
+		{"Pod", "kind: Pod\nspec:\n  containers:\n  - name: x: y\n    imagee: z\n  hostNetwork: 1\n",
+			[]string{`error "- name: x: y": mapping values are not allowed in this context`, `warning "imagee": unknown field "imagee" in spec.containers[0]`, `error "1": spec.hostNetwork: expected boolean, got integer`}},
+		{"Pod", "kind: Pod\nmetadata:\n  name: x\n   labels: oops\n", []string{`error "labels: oops": mapping values are not allowed in this context`}},
 	}
 	for _, c := range cases {
 		got := diags(t, c.kind, c.src)
@@ -197,9 +200,20 @@ func TestValidateCases(t *testing.T) {
 			t.Errorf("%q:\n got  %q\n want %q", c.src, got, c.want)
 		}
 	}
-	if _, err := Validate(strings.Repeat("a: b\n", MaxValidateBytes/4), nil); err != ErrTooLarge {
+	if ds := diags(t, "Pod", "kind: 1\nb: |\n"+strings.Repeat("  b\n", MaxValidateBytes/4)); ds != nil {
 		t.Fatal("large documents are not validated")
 	}
+	if ds := diags(t, "Pod", "kind: Pod\nspec:\n  containers: []\n"+manyFields(2*mostProblems)); len(ds) != mostProblems {
+		t.Fatal(len(ds))
+	}
+}
+
+func manyFields(n int) string {
+	var b strings.Builder
+	for i := range n {
+		fmt.Fprintf(&b, "a%d: 1\n", i)
+	}
+	return b.String()
 }
 
 func TestCompleteAndHover(t *testing.T) {
@@ -238,7 +252,7 @@ func BenchmarkValidatePod(b *testing.B) {
 	src, _ := os.ReadFile(filepath.Join("..", "testdata", "pod.yaml"))
 	p := func(string, string) *Schema { return load(b, "Pod") }
 	for b.Loop() {
-		_, _ = Validate(string(src), p)
+		check(string(src), p)
 	}
 }
 
@@ -247,7 +261,7 @@ func BenchmarkValidate1MB(b *testing.B) {
 	p := func(string, string) *Schema { return load(b, "Deployment") }
 	b.SetBytes(int64(len(src)))
 	for b.Loop() {
-		_, _ = Validate(src, p)
+		check(src, p)
 	}
 }
 

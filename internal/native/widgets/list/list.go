@@ -327,7 +327,7 @@ func (l *List) View(w *gui.Window) gui.View {
 
 // Height is what Rows needs to show so many of them.
 func (l *List) Height(rows int) float32 {
-	h := headerHeight + float32(rows)*l.T.RowHeight()
+	h := look.Room(headerHeight) + float32(rows)*l.T.RowHeight()
 	if size, across := l.across(); across > size && size > 0 {
 		h += look.BarWidth
 	}
@@ -452,7 +452,7 @@ func (l *List) grid(w *gui.Window) gui.View {
 
 	header := stack(gui.ContainerCfg{
 		Sizing:      gui.FillFixed,
-		Height:      headerHeight,
+		Height:      look.Room(headerHeight),
 		AmendLayout: l.placeTitles,
 		Content: []gui.View{
 			l.menu(w),

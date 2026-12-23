@@ -1,0 +1,249 @@
+package config
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/Vilsol/slox"
+)
+
+// Overlay is what a klados that never writes config.json (LoadDetached) keeps
+// over it, value by value: by context id, "" for all, and by the path of a value,
+// the value that holds instead. The path is that in config.json, with a "/"
+// between its parts ("volumeBrowser/image"), and for a context that in its entry
+// of "clusters". null is a value too: nothing is set there.
+type Overlay map[string]map[string]json.RawMessage
+
+// protects are the paths of settings that keep the user from doing harm. An
+// Overlay can switch them on, and off only where config.json does not have them on.
+var protects = []string{"readOnly", "volumeBrowser/readOnly", "volumeBrowser/promptBeforeSpawn"}
+
+// columns is before a kind whose columns are set. null there hides also those that
+// are for all contexts.
+const columns = "columnPrefs/"
+
+// Layered is a Config with an Overlay over it. The Config has the values that
+// hold, so whoever reads it needs to know nothing of this.
+type Layered struct {
+	cfg *Config
+
+	mu   sync.Mutex
+	file map[string]any
+	over Overlay
+}
+
+// Layer puts over on cfg, which is as config.json has it. What cannot be used of
+// it is left out.
+func Layer(cfg *Config, over Overlay) (*Layered, error) {
+	l := &Layered{cfg: cfg, over: Overlay{}}
+	cfg.mu.Lock()
+	file, err := cfg.treeLocked()
+	cfg.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	l.file = file
+	for _, id := range slices.Sorted(maps.Keys(over)) {
+		for _, path := range slices.Sorted(maps.Keys(over[id])) {
+			if err := l.Set(id, path, over[id][path]); err != nil {
+				slox.Warn(context.Background(), "a setting of this client cannot be used", "context", id, "path", path, "error", err)
+			}
+		}
+	}
+	return l, nil
+}
+
+// Value is what is known of one setting.
+type Value struct {
+	// Now is the one that holds, and File that of config.json; nil for none.
+	Now, File json.RawMessage
+	// Own: the Overlay has one.
+	Own bool
+	// Locked: config.json protects with it, which the Overlay cannot undo.
+	Locked bool
+}
+
+// Get is the setting at path of a context, or, with "", of all.
+func (l *Layered) Get(id, path string) Value {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	own, has := l.over[id][path]
+	v := Value{File: raw(find(l.file, at(id, path))), Own: has, Locked: l.locked(id, path)}
+	if v.Now = v.File; has {
+		v.Now = own
+	}
+	if string(v.Now) == "null" {
+		v.Now = nil
+	}
+	return v
+}
+
+// Set has value hold from now on, nil for that nothing is set. What config.json has
+// too is not kept, so that it goes on to follow that. It is refused if config.json
+// protects from it, or if it is no value for that path.
+func (l *Layered) Set(id, path string, value any) error {
+	text, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.locked(id, path) && string(text) != "true" {
+		return fmt.Errorf("config.json has %s on", path)
+	}
+	if err := l.put(id, path, text); err != nil {
+		return err
+	}
+	if file := raw(find(l.file, at(id, path))); bytes.Equal(file, text) || file == nil && string(text) == "null" && !strings.HasPrefix(path, columns) {
+		delete(l.over[id], path)
+		return nil
+	}
+	if l.over[id] == nil {
+		l.over[id] = map[string]json.RawMessage{}
+	}
+	l.over[id][path] = text
+	return nil
+}
+
+// Reset goes back to what config.json has.
+func (l *Layered) Reset(id, path string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if err := l.put(id, path, raw(find(l.file, at(id, path)))); err != nil {
+		return err
+	}
+	delete(l.over[id], path)
+	return nil
+}
+
+// Paths are those that have a value below a path of one or more parts, or had one
+// in config.json.
+func (l *Layered) Paths(id, below string) []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	all := map[string]bool{}
+	in, _ := find(l.file, at(id, below)).(map[string]any)
+	for name := range in {
+		all[below+"/"+name] = true
+	}
+	for path := range l.over[id] {
+		if strings.HasPrefix(path, below+"/") {
+			all[path] = true
+		}
+	}
+	return slices.Sorted(maps.Keys(all))
+}
+
+// locked says whether config.json has a protection on: its own value for the
+// context, or else that for all.
+func (l *Layered) locked(id, path string) bool {
+	if !slices.Contains(protects, path) {
+		return false
+	}
+	on := find(l.file, at(id, path))
+	if on == nil {
+		on = find(l.file, at("", path))
+	}
+	return on == true
+}
+
+func (l *Layered) put(id, path string, value json.RawMessage) error {
+	var v any
+	if value != nil {
+		if err := decode(value, &v); err != nil {
+			return err
+		}
+	}
+	c := l.cfg
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	tree, err := c.treeLocked()
+	if err != nil {
+		return err
+	}
+	place(tree, at(id, path), v)
+	if name, ok := strings.CutPrefix(path, columns); ok && string(value) == "null" {
+		place(tree, at(id, "columnPrefs"), withNull(find(tree, at(id, "columnPrefs")), name))
+	}
+	data, err := json.Marshal(tree)
+	if err != nil {
+		return err
+	}
+	if err := c.replaceLocked(data); err != nil {
+		return err
+	}
+	return c.saveLocked()
+}
+
+func (c *Config) treeLocked() (map[string]any, error) {
+	data, err := c.currentLocked()
+	if err != nil {
+		return nil, err
+	}
+	tree := map[string]any{}
+	return tree, decode(data, &tree)
+}
+
+func decode(data []byte, to any) error {
+	d := json.NewDecoder(bytes.NewReader(data))
+	d.UseNumber()
+	return d.Decode(to)
+}
+
+func at(id, path string) []string {
+	parts := strings.Split(path, "/")
+	if id != "" {
+		return append([]string{"clusters", id}, parts...)
+	}
+	return parts
+}
+
+func find(in any, path []string) any {
+	for _, name := range path {
+		object, _ := in.(map[string]any)
+		in = object[name]
+	}
+	return in
+}
+
+// place puts v there, or, if it is nil, nothing, and no object around it that has
+// nothing else.
+func place(in map[string]any, path []string, v any) {
+	if len(path) == 1 {
+		if in[path[0]] = v; v == nil {
+			delete(in, path[0])
+		}
+		return
+	}
+	next, _ := in[path[0]].(map[string]any)
+	if next == nil {
+		next = map[string]any{}
+	}
+	in[path[0]] = next
+	if place(next, path[1:], v); len(next) == 0 {
+		delete(in, path[0])
+	}
+}
+
+func withNull(in any, name string) map[string]any {
+	object, _ := in.(map[string]any)
+	if object == nil {
+		object = map[string]any{}
+	}
+	object[name] = nil
+	return object
+}
+
+func raw(v any) json.RawMessage {
+	if v == nil {
+		return nil
+	}
+	data, _ := json.Marshal(v) // it was JSON
+	return data
+}

@@ -3673,8 +3673,8 @@ Example: 4.8.3.
    inputs come to as YAML (`draft`), and the dialog shows it beside the form, or below it in
    a narrow window. The dialog's own button creates it, the way of any
    other object: with what the user may do, not the plugin. The form's submit button is
-   not drawn. "Check" asks the cluster with a dry run (`TryCreateResource`); the
-   native client always does before it asks.
+   not drawn. "Check" asks the cluster with a dry run (`TryCreateResource`), or
+   says why it cannot be tried; the native client always does before it asks.
 2. **Which side wins.** While the form leads, the YAML follows it and cannot be edited. The
    user takes it over ("YAML", "Edit the YAML"); from then on the form changes nothing of
    it, and leads again only after they agree to lose what they wrote.
@@ -3687,9 +3687,7 @@ Example: 4.8.3.
 5. **`steps`** have their own last button, which goes the way of 4 as well.
 6. **Bounds:** an object of at most 256 KiB as YAML, one form that leads.
 
-**What the native client lacks:** its settings page of a plugin (it can open the panel: slot
-`settings`, no context; ask `Panel.Typed` before leaving), the list of plugins' create forms
-(`App.createForms`), and creating an object with a `sensitive` value.
+**What the native client lacks:** creating an object with a `sensitive` value.
 
 ---
 

@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-gui-org/go-gui/gui"
 
+	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/native/widgets/editor"
 	core "github.com/Vilsol/klados/internal/ui/editor"
 	"github.com/Vilsol/klados/internal/ui/list"
@@ -185,7 +186,7 @@ func (k control) code(at Place) gui.View {
 		border = at.Colors.Accent
 	}
 	return gui.Column(bare(gui.ContainerCfg{
-		Sizing: gui.FixedFixed, Width: at.Width, Height: float32(rows*lineHeight + 40), SizeBorder: gui.BorderPx(1), ColorBorder: border, Radius: gui.RadiusPx(4), Clip: true, Padding: gui.PadAll(1),
+		Sizing: gui.FixedFixed, Width: at.Width, Height: float32(rows)*look.Room(lineHeight) + 40, SizeBorder: gui.BorderPx(1), ColorBorder: border, Radius: gui.RadiusPx(4), Clip: true, Padding: gui.PadAll(1),
 		Content: []gui.View{stated{b.View(at.Window), k.states()}},
 	}))
 }

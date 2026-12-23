@@ -181,3 +181,36 @@ func TestChecks37To41(t *testing.T) {
 		})
 	}
 }
+
+// Check 46: metadata first, turned on for one cluster on its page of the settings,
+// is how its next list loads, and the filters and columns stay as they are.
+func TestCheck46(t *testing.T) {
+	cfg := uitest.Pods(30)
+	cfg.HoldFull = "pods"
+	m := uitest.New(t, map[string]synthetic.Config{"prod": cfg, "staging": uitest.Pods(7)})
+	configured(t, m, `{"savedFilters":{"core.v1.pods":[{"name":"First namespace","search":"ns:ns-000"}]},
+		"columnPrefs":{"core.v1.pods":{"columns":{},"order":["Name","Restarts"],"sort":{"column":"Name","direction":"asc"}}}}`)
+	u := start(t, m)
+	u.press("Ctrl+,")
+	u.click("button", "Settings of: All clusters")
+	u.types("prod")
+	u.press("Enter")
+	u.click("item", "List loading")
+	u.click("button", "Metadata first: On")
+	u.press("Escape")
+	u.click("item", "prod")
+	u.reads("grid", "Pods", "30 items, Loading details 0 of 30")
+	u.reads("button", "Name", "sorted upwards")
+	u.press("Alt+F")
+	u.sees("item", "First namespace…")
+	u.press("Escape")
+	m.Clusters["prod"].API.ReleaseFull()
+	u.counts(30)
+	_, release := m.Clusters["staging"].Hold(inFull)
+	u.press("Alt+C")
+	u.types("staging")
+	u.press("Enter")
+	u.reads("grid", "Pods", " 0 items, ") // it has no names before the rest
+	release()
+	u.counts(7)
+}

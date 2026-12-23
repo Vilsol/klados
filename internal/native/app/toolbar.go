@@ -125,7 +125,7 @@ func (a *App) toolbar(w *gui.Window, c *look.Colors, p *page, width float32) []g
 		}))
 	}
 	return []gui.View{gui.Row(gui.ContainerCfg{
-		ID: "object:toolbar", Sizing: gui.FixedFixed, Width: width, Height: 34, Padding: gui.NewPadding(0, 8, 0, 12), Spacing: gui.SpacingPx(gap), SizeBorder: gui.NoBorder,
+		ID: "object:toolbar", Sizing: gui.FixedFixed, Width: width, Height: look.Room(34), Padding: gui.NewPadding(0, 8, 0, 12), Spacing: gui.SpacingPx(gap), SizeBorder: gui.NoBorder,
 		VAlign: gui.VAlignMiddle, A11YRole: gui.AccessRoleToolbar, A11YCfg: gui.A11YCfg{A11YLabel: "Actions"}, Content: slices.Concat(plain, []gui.View{look.Gap()}, deletes),
 	})}
 }
@@ -184,6 +184,10 @@ func (a *App) act(w *gui.Window, p *page, act shell.Action) {
 	}
 	if act.Name == shell.Browse && act.Off == "" {
 		a.browse(w, p.o.Ref)
+		return
+	}
+	if act.Name == shell.Forward && act.Off == "" {
+		a.forward(w, p.o.Ref, 0)
 		return
 	}
 	c, why := a.sh.Act(p.o, act)

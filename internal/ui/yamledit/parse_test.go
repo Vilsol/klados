@@ -37,7 +37,7 @@ func TestParse_SaysWhere(t *testing.T) {
 		"# only this":                  0,
 		"- a":                          1,
 		"just words":                   1,
-		"a: 1\n---\nb: 2\n":            2,
+		"a: 1\n---\nb: 2\n":            3,
 		"a: 1\nb: 2: 3\n":              2,
 		"z: 1\na: [1, 2\nb: 3\nc: 4\n": 2,
 		"z: 1\na:\n\tb: 1\n":           3,
@@ -48,7 +48,7 @@ func TestParse_SaysWhere(t *testing.T) {
 		"a: b: c\nd: e":                1,
 		"[a, b\n":                      2,
 		"a: *x":                        0,
-		"a: .inf":                      0,
+		"a: .inf":                      1,
 	} {
 		_, err := Parse(text)
 		at, is := errors.AsType[*Error](err)

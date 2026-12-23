@@ -86,6 +86,7 @@ func TestCreate_WithAFormOfAPlugin(t *testing.T) {
 		}
 	}
 	u.sees("dialog", "New ConfigMap in prod")
+	u.sees("button", "Template ConfigMap") // which moves the others
 	u.click("button", "Maintenance note, a form of the plugin node-annotator")
 	testza.AssertEqual(t, "core.v1.configmaps", b.opened[0].Target.GVR)
 	u.sees("group", "Form of the plugin node-annotator")

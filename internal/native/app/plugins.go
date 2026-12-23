@@ -45,6 +45,12 @@ func (a *App) followPlugins(w *gui.Window) {
 		}
 		a.changed(w)
 	})
+	a.createForms = func(gvr string) (out []createForm) {
+		for _, e := range a.plugins.In(plugins.CreateForm, gvr) {
+			out = append(out, createForm{Plugin: e.Plugin, ID: e.ID, Label: e.Label})
+		}
+		return out
+	}
 	if a.b.LoadsPlugins() {
 		a.b.OnTopics(a.ctx, []string{"plugin:error", "plugin:asks"}, func(e realtime.TopicEvent) {
 			var of struct{ Name, Error string }
@@ -269,6 +275,9 @@ func (a *App) pluginCard(w *gui.Window, card plugins.Card, c *look.Colors, width
 		acts = append(acts, button("Enable", "Enable", change(backend.EnablePlugin)))
 	} else {
 		acts = append(acts, button("Reload", "Reload", change(backend.ReloadPlugin)), button("Disable", "Disable", change(backend.DisablePlugin)))
+	}
+	if slices.ContainsFunc(a.plugins.In(plugins.Settings, ""), func(e plugins.Entry) bool { return e.Plugin == name }) {
+		acts = append(acts, button("Settings…", "Settings of", func(*gui.Window) { a.openSettings("", ofPlugin+name) }))
 	}
 	acts = append(acts, button("Uninstall…", "Uninstall", func(w *gui.Window) { a.uninstall(w, name) }))
 	open := a.manages.open[name]

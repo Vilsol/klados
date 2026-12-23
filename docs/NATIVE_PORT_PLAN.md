@@ -880,6 +880,8 @@ the plugin UI plan and can run while it proceeds.
   Go code, so no format conflict). The native build writes its UI session
   to `session-native.json` until the cut-over, because two processes saving
   `session.json` on a 500 ms debounce would overwrite each other [proposed].
+- **Settings changed in the native client** lie over `config.json` until then, in
+  `session-native.json`: 7.10.2 has the rules, and how to take them back.
 - **The cut-over** follows the default-engine plan's shape: flip the default
   build to native with the webview behind a tag for one release (N8.9), then
   delete Wails (N8.10).
@@ -928,7 +930,7 @@ in the filter box. **The owner's go or no-go for the full port is here**
 | N2.11 | **Done** (7.5.3), but for the sparkline column (C02). Cell renderers: badge, age, progress, containers with state colours, controlledBy, plugin cell states | `internal/native/widgets/list/`, `internal/ui/list/` | N2.5 |
 | N2.12 | **Done** (7.5.3). Export the filtered view; portal code moved to `internal/desktop/portal` | `internal/desktop/portal/`, `internal/realtime/export/`, `cmd/`, `internal/native/app/export.go` | N2.1 |
 | N2.13 | **Done** (`NATIVE_PARITY.md`). Native checks 7 to 9, 15, 17 to 19, 32 to 34 | checks | N2.6 to N2.12 |
-| N2.14 | **Done**, but for 46, whose setting has no screen yet. Native checks 20 to 27, 36 to 46 (slow loads, load plans) | checks | N2.10 |
+| N2.14 | **Done**. Native checks 20 to 27, 36 to 46 (slow loads, load plans) | checks | N2.10 |
 
 Parallel: {N2.1, N2.3, N2.8}, then {N2.2, N2.4, N2.9}, {N2.5, N2.10, N2.12},
 {N2.6, N2.11}, {N2.7, N2.13, N2.14}.
@@ -941,13 +943,10 @@ Parallel: {N2.1, N2.3, N2.8}, then {N2.2, N2.4, N2.9}, {N2.5, N2.10, N2.12},
   changed there first. The columns of plugins are among those of the kind's
   descriptor, so they need nothing of their own.
 - **Where they are kept.** The client starts with what `config.json` says and
-  keeps what the user changes in `session-native.json` (`columns` by context
-  and GVR, where `null` is "reset"; `compactRows` by context, `""` for all). At
-  the start that is laid over the settings of this process, so
-  `Backend.Settings` is the one place to read. When this becomes the main app:
-  load the config with `config.Load`, let `SaveColumns` and `SaveCompactRows`
-  write only it, take over what the session has once, and drop the two fields.
-  Then decide on the key: the web app reads and writes `columnPrefs[gvr]` for
+  keeps what the user changes in `session-native.json`, with all other settings
+  and by the rules of 7.10.2, which also says what to do when this becomes the
+  main app (`columnPrefs/<gvr>`, where `null` is "reset"). `Backend.Settings` is
+  the one place to read. Then decide on the key: the web app reads and writes `columnPrefs[gvr]` for
   all clusters and ignores `clusters[id].columnPrefs`, which is what the native
   client changes.
 - **With the mouse.** Drag a title to move its column (held at the edge it
@@ -1025,7 +1024,7 @@ Parallel: {N2.1, N2.3, N2.8}, then {N2.2, N2.4, N2.9}, {N2.5, N2.10, N2.12},
   single delete carries the UID, and has Force and the propagation; restart is
   offered for many; the counts of what goes along are new; a scale has no
   number to begin with.
-- Items of plugins in the row menu are in 7.10.1. Logs and terminal come with stage 5, and the
+- Items of plugins in the row menu are in 7.10.3. Logs and terminal come with stage 5, and the
   reference that kubectl takes is not in the web app either. A kind that cannot
   be deleted or patched is found out by the API server's answer: the discovery
   does not keep the verbs. An outcome that comes after the window was closed is
@@ -1137,8 +1136,8 @@ are in 7.5.3.
 | N3.2 | **Done** in N1.6, folds carried through an edit in N3.1. Folding and indent guides | `internal/ui/editor/`, widget | 1 |
 | N3.3 | **Done in N1.6** (`internal/ui/editor/rows.go`). Word wrap | editor core, widget | N3.2 |
 | N3.4 | **Done** (7.6.2). Unified diff; the Drift tab; copy and export buttons | `internal/ui/yamledit/drift.go`, `internal/ui/yamlview/drift.go`, widgets | N3.1 |
-| N3.5 | **Done** with N3.1, but for links in hover. Context menu, autoscroll while selecting, caret blink, links in hover | widget | 1 |
-| N3.6 | Lint: recovery after the first syntax error | `internal/ui/editor/schema/` | 1 |
+| N3.5 | **Done** with N3.1. Context menu, autoscroll while selecting, caret blink, links in hover | widget | 1 |
+| N3.6 | **Done** (7.6.1). Lint: recovery after the first syntax error | `internal/ui/yamledit/check.go` | 1 |
 | N3.7 | **Done** (7.6.3). Apply manifest dialog (file through the portal, paste) | `internal/ui/manifest/`, `internal/native/app/draft.go` | N3.1, N2.12 |
 | N3.8 | **Done** (7.6.3). Create resource dialog (templates, schema completion) | the same, `internal/ui/editor/schema/`, `widgets/editor/help.go` | N3.1 |
 | N3.9 | Native checks 29, 31, 53 (**done**, `internal/native/app/edit_test.go`), 59; the editor's golden and fuzz tests in CI | checks | N3.1 to N3.8 |
@@ -1180,20 +1179,36 @@ Parallel: {N3.1, N3.2, N3.5}, {N3.3, N3.4, N3.6}, {N3.7, N3.8}, N3.9.
   left, and the status bar says what became of it.
 - **Problems.** The YAML is checked 300 ms after the last key, off the UI
   goroutine; the line and the message show below the text, F8 goes to the next.
+  Every error of the syntax is found, not only the first (`yamledit.Check`): what
+  the YAML package cannot read is read again field by field and item by item, down
+  to the smallest piece that is wrong, so nothing is said of what only follows from
+  another error. What is left is checked against the schema of the kind, as in the
+  dialog of 7.6.3; unknown fields are warnings, and while there is an error of the
+  syntax no field is said to be missing. At most 100 errors of the syntax and 500
+  problems are said.
   A field that the API server names is marked in the same way. All else that it
   says is in the banner.
-- **Otherwise than in the web app, on purpose:** "Put mine on top" merges by
+- **Format** (Alt+Shift+F, the palette, the menu of the text; also in the dialog of
+  7.6.3) gives each line the indentation that klados writes itself
+  (`yamledit.Format`). Only spaces change, so comments, order, texts, long numbers and
+  anchors stay as they are, and undo takes it back in one step. It reads the text
+  before and after, and refuses one with an error, or that would not say the same
+  (`FuzzFormat`). It works off the UI goroutine (0.3 s for 1 MB); taking its text over
+  costs 0.8 ms then.
+- **Otherwise than in the web app, on purpose:** Format there writes the object anew,
+  without comments. "Put mine on top" merges by
   line, so that what others changed stays; the web's Refresh only moves the
   version, and a save then takes their changes back. Where both changed the
   same lines the user's stay, and the banner says so. The banner comes while
   typing, not at the save. Cancel asks. `0644` is 420, as for kubectl, where the
   web sends 644; long integers keep their digits.
-- **Missing:** checks against the schema in this tab (completion and hover are
-  there since N3.8), more than the first syntax error (N3.6), Format, and
-  drafts: an edit does not survive the end of the client.
+- **Missing:** drafts: an edit does not survive the end of the client.
 - **What it costs** at 4K, from the key to the frame, p95: 0.6 ms in 1 MB, 2 ms
   with folds and wrapped lines, 0.6 ms in 20 MB (`BenchmarkEditor/…/type`). A new
-  version of an object of 1 MB takes 2 ms to compare and merge.
+  version of an object of 1 MB takes 2 ms to compare and merge. The check takes
+  1.4 s for 20 MB in the background, up to 3.3 s with errors in it
+  (`BenchmarkCheck`), and 1 MB made to be slow takes half a second
+  (`TestCheck_Hostile`). Against a schema only texts of up to 4 MB are checked.
 
 #### 7.6.2 Drift and diffs, as built (N3.4)
 
@@ -1250,17 +1265,25 @@ Parallel: {N3.1, N3.2, N3.5}, {N3.3, N3.4, N3.6}, {N3.7, N3.8}, N3.9.
 - **Read-only clusters** have all but the last step, which says why. The gate of the
   connection lets dry runs pass for that, if the call says that it is one
   (`cluster.DryRuns`) and the request has `dryRun=All`; the previews of plugins
-  stay refused there, as before. A kind that another API server than the cluster's
-  own serves (an APIService) is never tried: that one may take no notice of
-  `dryRun` and write (`AppService.keepsDryRuns`).
+  stay refused there, as before.
+- **Not tried.** A kind that another API server than the cluster's own serves (an
+  APIService) is never tried, whoever may write: that one may take no notice of
+  `dryRun` and write. klados' built-in groups are known to be the cluster's own. For
+  another it reads the APIService of the group and version, or else the
+  CustomResourceDefinition; a user who may read neither gets no trial either
+  (`AppService.keepsDryRuns`, `UntriedError`). Such an object is "not tried", with the
+  reason; the question and its button count them, and show all that would be sent.
+  An apply says whether there is one already, and takes nothing over from others.
 - **Nothing typed is lost** without a question: Escape (twice, from within the text),
   Cancel and closing the window ask. With the dialog the text is gone, and it is in no log.
 - **Completion** (Ctrl+Space, or as one types) and hover come from
-  `SchemaService.GetSchema`, read once per kind; the YAML tab has them too.
+  `SchemaService.GetSchema`, read once per kind; the YAML tab has them too. The
+  links of what a hover says are below it, three at most, and open in the browser;
+  the pointer can go there.
 - **Otherwise than in the web app, on purpose:** the trial and its diff, the checks,
   who manages what, any number of objects in a new text too, and after a create the
   object opens.
-- **Missing:** links in the hover; a kind whose CustomResourceDefinition is in the same
+- **Missing:** a kind whose CustomResourceDefinition is in the same
   text has to be applied after it; the discovery does not keep the verbs, so kinds
   that cannot be created are offered too.
 
@@ -1716,7 +1739,7 @@ that tab of the page of its target, on the container it names; `open` in a `page
 the object the whole page; a link opens the browser. Port-forwards
 and the overview of a cluster are not there yet, and a toast says so.
 
-**Plugins** and their slots are in 7.10.1.
+**Plugins** and their slots are in 7.10.3.
 
 **Measured** (`-bench Open`, 1920 x 1080 over 10,000 pods of which 100 change
 each second, load average 30 on 12 threads), from the click on a row to the frame with the content,
@@ -1739,7 +1762,7 @@ both); `internal/native/app/toolbar.go` draws them. The dialog is that of 7.5.2.
   uncordon, expand, trigger, suspend and resume a CronJob, delete, force delete,
   and the two deletes of a Job. Pause, resume and uncordon ask nothing, as on the
   web.
-- `objectAction` templates of plugins stand among them (7.10.1). Drain is a tab (N4.22).
+- `objectAction` templates of plugins stand among them (7.10.3). Drain is a tab (N4.22).
   "Browse Volume" of a claim is the window's own (7.8.3). "Edit YAML" of a custom kind is Ctrl+E.
 - **One way to write.** Each is an op of `services.Bulk`, through `Backend.Change`,
   and is about the UID that was on screen. A patch has it, so the API server
@@ -2215,18 +2238,18 @@ state and warnings of the last hour, nodes, capacity, use over time, control pla
 | Task | What | Depends on |
 |---|---|---|
 | N7.1 | **Done**, but for plugin commands (N7.13). Command palette (contexts by display name, kinds, actions, plugin commands) | 2 |
-| N7.2 | **Done**, but for changing the keys here (N7.3). Shortcut registry with focus modes, help dialog, keybinding settings | 1 |
-| N7.3 | Settings: general and appearance (theme, accent, font size, container colours) | 1 |
-| N7.4 | Settings: cluster (read-only, realtime loading, Prometheus, favourites, remove a kubeconfig) | N2.1 |
-| N7.5 | Settings: columns, filters, volume browser, cluster list | N2.4, N2.9 |
-| N7.6 | Plugin management page. **Done** (7.10.1) | 1 |
-| N7.7 | Plugin settings through the `settings` slot | plugin UI T32 |
-| N7.8 | Port-forwards page, dialog and sidebar section | N2.1 |
-| N7.9 | Cluster list complete: kubeconfig issues, import dialog, twins | N2.12 |
-| N7.10 | **Done**; a drain is among the operations over the window (7.10.1). Header: cluster switcher, namespaces, connection, active drains | 1 |
-| N7.11 | **Done**, plugin entries too (7.10.1). Sidebar complete: CRD tree, plugin entries, resize, collapse | 1 |
+| N7.2 | **Done.** Shortcut registry with focus modes, help dialog, keybinding settings | 1 |
+| N7.3 | **Done.** Settings: general and appearance (theme, accent, font size, container colours) | 1 |
+| N7.4 | **Done**, but for the display name, which nothing uses. Settings: cluster (read-only, realtime loading, Prometheus, favourites, remove a kubeconfig) | N2.1 |
+| N7.5 | **Done**, but for lists with klados' columns instead of a plugin's (N7.6). Settings: columns, filters, volume browser, cluster list | N2.4, N2.9 |
+| N7.6 | Plugin management page. **Done** (7.10.3) | 1 |
+| N7.7 | **Done** (7.10.2), but for plugins that have only a schema. Plugin settings through the `settings` slot | plugin UI T32 |
+| N7.8 | **Done.** Port-forwards page, dialog and sidebar section | N2.1 |
+| N7.9 | **Done**, but for its columns. Cluster list complete: kubeconfig issues, import dialog, twins | N2.12 |
+| N7.10 | **Done**; a drain is among the operations over the window (7.10.3). Header: cluster switcher, namespaces, connection, active drains | 1 |
+| N7.11 | **Done**, plugin entries too (7.10.3). Sidebar complete: CRD tree, plugin entries, resize, collapse | 1 |
 | N7.12 | **Done.** Session restore of tabs; toasts; theme switching while running | 1 |
-| N7.13 | Plugin slots as templates. **Done** (7.10.1) | plugin UI T31 |
+| N7.13 | Plugin slots as templates. **Done** (7.10.3) | plugin UI T31 |
 | N7.14 | **Done** (`identity_test.go`). Native checks 47, 49, 51, 56, 60 (the identity checks not covered earlier) | N7.1, N7.9 |
 | N7.15 | **Done** (`helm_test.go`). Native checks 48, 54, 61 to 63 (palette, Helm) | N7.1 |
 
@@ -2240,7 +2263,7 @@ conflicts end is `internal/ui/keys`). `commandList` is the one registry: the hel
 the palette and the hints come from it, `widgetGroups` beside it says which keys a
 part of the window has for itself. An `id` is the web app's where that has the
 command, as config.json keeps the user's keys (`keybindings`) under it: they are
-used and shown here, and changed in the desktop app. The user's choice of a key comes before klados'
+used here, and changed on the page “Keys” of the settings. The user's choice of a key comes before klados'
 own; the help says what lost its key, and why one of the user's cannot be used.
 None works in a shell. In a text those work that the text has no use for; over a
 picker or a dialog only those that say so. A key that a part of the window has a use
@@ -2277,16 +2300,85 @@ kept by theme is kept under its name, so nothing keeps the old look:
 `TestAppearance_SwitchedWhileRunning` compares the window with one started so, pixel by pixel.
 
 **Differs from the web app**: news of what went well is in the status bar and not a
-toast; the text size changes texts and not the room around them.
+toast.
 
-**Missing**: the text of templates (`Place.style` in `widgets/tmpl`), logs and shells does
-not follow the text size: a `look.Size` where they set one is all it takes. The accent colour
-(N7.3). Not tried: a screen, a real screen reader, a change of the system's colours.
+Not tried: a screen, a real screen reader, a change of the system's colours.
 
-**Gate.** All 55 H checks green; every route, panel and dialog of section 2 has
+#### 7.10.2 Settings, port-forwards and the list of clusters (N7.3 to N7.5, N7.8, N7.9)
+
+**The rule for settings** until the owner decides on the cut-over. A desktop app that
+runs beside this client saves the whole of `config.json`, so this client reads it, at
+the start, and never writes it. What is changed here is an overlay
+(`config.Overlay`, `settings` in `session-native.json`): by context id, or `""` for
+all, and by the path of the value in `config.json`, the value that holds instead. So:
+
+- A value that nobody changed here is that of `config.json`, also when the desktop
+  app changes it later (from the next start on). One that is made what `config.json`
+  has is no change any more, and `null` says that nothing is set.
+- What protects (`readOnly`, and of the volume browser `readOnly` and
+  `promptBeforeSpawn`) can only be made stricter: where `config.json` has it on, for
+  the cluster or for all, only `true` counts, whatever the overlay says. The page
+  says so instead of offering it.
+- Each line of the page says where its value comes from, and has “As in config.json”.
+
+**To reverse it**, once this client owns `config.json`: load it with `config.Load`
+instead of `LoadDetached`, write the values of `Services.Layers` into it once, append
+`filters`, `portForwards` and `kubeconfigPaths` of the session to `savedFilters`,
+`portForwards` and `kubeconfigPaths`, and have `Backend.SaveSetting` call
+`Config.Update`. Nothing else knows of the overlay: who reads a setting reads it from
+the config. The copies of kubeconfigs in `kubeconfigs-native` can stay there.
+
+**The page** (`Ctrl+,`, the button in the header, the palette) is made from a list,
+`prefs.All` (`internal/ui/prefs`): a new setting is one line with its path, words,
+default, and choices or a way to read what is typed. `TestAll_FitsTheConfig` finds one
+that `config.json` does not have. It is for all clusters or for one, a search goes over
+all pages, and a change holds at once; what is no value says why, and what held goes on
+to. The pages of the keys, columns and saved filters are lists of their own
+(`app/settinglists.go`). A key that another command has can be taken from it.
+
+**The settings of a plugin** (`app/pluginsettings.go`) are its template for the `settings`
+slot, on a page of its own below klados' own, also from the button “Settings…” on the page
+of plugins. They are about no cluster and are no part of the overlay: a plugin's settings
+are in what it stored, which every klados on the computer shares and one of them owns
+(`plugin.Owner`). So the form saves with the plugin's own action (`saveSettings`), through
+its schema. In a klados that is not the owner the page says so (`PluginInfo.Second`), a
+save is refused with the reason, and what was typed stays until the other klados is gone
+and this one takes over. What was typed is kept while the client runs, and Quit asks. They
+can be set in a client that was started read-only: no cluster changes.
+
+**An accent** makes a theme of its own (`look.Own`): the shades that text is on, or in,
+are made as light or dark as 4.5:1 takes. That of a cluster holds while it is on screen.
+**Text** goes from 10 to 32 pixels (the web app: 24), and what has text in it grows with
+it (`look.Room`): `TestTextSize_EverythingStaysInItsPlace` finds text that is cut off
+from 80 to 200 %.
+
+**Port-forwards** (`docs/port-forwarding.md`) start from the toolbar and the menu of a
+pod, a Service or a workload, from a template (`openPanel: portForward`) and from their
+page (Alt+P), which is also in the sidebar with those that run. The dialog has the ports
+of the object, the local port and the address, and asks before it listens where others
+reach it. They need `--allow-writes`: the gate of a client that only reads refuses the
+request that opens a tunnel, although it changes no object. Those of `config.json` are
+shown, and “Make one here…” begins with what they say.
+
+**The list of clusters** has favourites (Ctrl+D) first, by name, by state or as in the
+kubeconfigs; twins say their file. What is wrong with a file is said over it, and what
+is kept under a name and applies to no context (`KUBECONFIG_IDENTITY.md`, parked state)
+is shown with that Apply to… and Discard are in the desktop app: they change its
+`config.json`. “Add…” takes a file or a pasted text; a copy goes to
+`$XDG_CONFIG_HOME/klados/kubeconfigs-native`, readable by the user alone, and is deleted
+when it is removed. Only what was added here can be removed here.
+
+**Missing**, against the web app: the settings of a plugin that has a schema for them and no
+template (no plugin in this repository; the desktop app draws those); the columns of the list of clusters; the display name
+of a cluster, which the web app keeps and nothing uses; WebGL for the terminal, which
+there is none of here; traffic of a port-forward, which the web app does not have either.
+**Differs**: “At the start” is obeyed here, while the desktop app keeps
+`startupBehavior` and does not read it. The theme of an open dialog stays until it closes.
+
+**Gate.** All 55 H checks green (they are: `NATIVE_PARITY.md`); every route, panel and dialog of section 2 has
 a native counterpart or a recorded reason not to.
 
-#### 7.10.1 Plugins, as built (N7.6, N7.13, and what N2.7 and 7.7.3 left)
+#### 7.10.3 Plugins, as built (N7.6, N7.13, and what N2.7 and 7.7.3 left)
 
 `--plugins` loads them. What a user sees, slot by slot, is in PLUGIN_ARCHITECTURE.md,
 "The native client"; the rule for two processes is there, too, and in the package
@@ -2325,7 +2417,8 @@ comment of `internal/ui/boot`, with how to make the flag the default.
   on the computer.
 - **Cards of plugins** stand below klados' own overview of the cluster, side by side as far as
   there is room.
-- **Not there:** `settings` (N7.7), `createForm`, JavaScript.
+- **Not there:** JavaScript. The `settings` slot is in 7.10.2, `createForm` in the dialog of
+  a new object.
 
 **Tests.** `slots_test.go` (a plugin with a template in each slot, as its user has it),
 `annotator_test.go` (the example, with its program and an operation), `plugins_test.go` (the

@@ -1,6 +1,7 @@
 package services
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -40,6 +41,8 @@ type AppService struct {
 	emit                 func(string, any)
 	on                   func(string, func([]byte)) func()
 	noPortForwarding     bool
+	askedForwards        bool
+	imports              string // the name of importsDir, "" for the usual one
 	forcedReadOnly       bool
 	// servedBy has, for a servedBy, whether the cluster's own API server serves
 	// it (keepsDryRuns).
@@ -66,6 +69,21 @@ func NewAppService(cfg *config.Config, sess *session.Session, ctx context.Contex
 // manager is created, so saved forwards never start on cluster connect.
 func (a *AppService) DisablePortForwarding() {
 	a.noPortForwarding = true
+}
+
+// ForwardOnlyWhenAsked is portforward.Manager.OnlyWhenAsked, and must be called
+// before Startup too.
+func (a *AppService) ForwardOnlyWhenAsked() { a.askedForwards = true }
+
+// ImportInto has kubeconfigs imported into another folder of klados: of those in it
+// an import replaces the older copies, and a removal deletes the file.
+func (a *AppService) ImportInto(folder string) { a.imports = folder }
+
+// Imported says whether a kubeconfig is one that was imported into that folder.
+func (a *AppService) Imported(path string) bool { return filepath.Dir(path) == a.importsDir() }
+
+func (a *AppService) importsDir() string {
+	return filepath.Join(xdg.ConfigHome, "klados", cmp.Or(a.imports, "kubeconfigs"))
 }
 
 // ForceReadOnly makes every cluster read-only for the whole run, whatever the
@@ -105,6 +123,9 @@ func (a *AppService) Startup(ctx context.Context) error {
 	a.execManager.SetGuard(a.execGuard)
 	if !a.noPortForwarding {
 		a.portForwardManager = portforward.NewManager(a.clusterMgr, a.config, a.Emit, a.ctx)
+		if a.askedForwards {
+			a.portForwardManager.OnlyWhenAsked()
+		}
 		a.clusterMgr.OnConnect(a.portForwardManager.ConnectContext)
 		a.clusterMgr.OnDisconnect(a.portForwardManager.DisconnectContext)
 		a.clusterMgr.OnRecovery(a.portForwardManager.KickContext)
@@ -118,8 +139,7 @@ func (a *AppService) Startup(ctx context.Context) error {
 	}
 	a.wireContextState(extraPaths())
 
-	importsDir := filepath.Join(xdg.ConfigHome, "klados", "kubeconfigs")
-	if err := a.clusterMgr.WatchKubeconfigs(a.ctx, importsDir, extraPaths, a.reconnectChangedContexts); err != nil {
+	if err := a.clusterMgr.WatchKubeconfigs(a.ctx, a.importsDir(), extraPaths, a.reconnectChangedContexts); err != nil {
 		slox.Warn(a.ctx, "kubeconfig file watching unavailable", "error", err)
 	}
 
