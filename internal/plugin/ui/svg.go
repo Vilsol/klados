@@ -29,7 +29,6 @@ const (
 	// maxPictureSide is how wide and how high a drawing may be, in pixels.
 	maxPictureSide = 4096
 	maxSVGShapes   = 5_000
-	maxSVGPoints   = 50_000
 	maxSVGDepth    = 32
 	// maxSVGDashes bounds the pieces of all dashed lines.
 	maxSVGDashes  = 20_000
@@ -104,6 +103,9 @@ type svgElement struct {
 type svgReader struct {
 	shapes, texts  bytes.Buffer
 	drawn, points  int
+	letters        int
+	work, pieces   int
+	painted        float64 // pixels, with those painted again
 	dashes         float64
 	left           map[string]bool
 	run            *svgRun
@@ -162,11 +164,15 @@ func readPicture(src string) (*picture, error) {
 				}
 				continue
 			}
-			if r.start(t); r.drawn > maxSVGShapes || r.points > maxSVGPoints {
-				return nil, fmt.Errorf("its svg has more than %d shapes, or %d points in them", maxSVGShapes, maxSVGPoints)
+			r.start(t)
+			if err := r.tooMuch(); err != nil {
+				return nil, err
 			}
 		case xml.EndElement:
 			r.end()
+			if err := r.tooMuch(); err != nil {
+				return nil, err
+			}
 			r.depth--
 			done = r.depth == 0
 		case xml.CharData:
@@ -605,6 +611,9 @@ func (r *svgReader) write() {
 		return
 	}
 	r.drawn++
+	letters := utf8.RuneCountInString(text)
+	r.letters += letters
+	r.painted += float64(letters) * size * size * 0.6
 	b := &r.texts
 	b.WriteString(`<text x="` + svgNum(x) + `" y="` + svgNum(y) + `" font-size="` + svgNum(size) + `"`)
 	if l.mono {
@@ -655,47 +664,44 @@ func (r *svgReader) draw(p *svgPath, l *svgLook) {
 	if l.hidden || len(p.segs) < 2 || fill.color == "" && stroke.color == "" {
 		return
 	}
-	if r.points += len(p.segs); r.points > maxSVGPoints {
-		return
-	}
-	length := 0.0
-	var fx, fy, sx, sy float64
-	var d []byte
-	for _, s := range p.segs {
-		for i := 0; i < s.points(); i++ {
-			x, y := l.at.apply(s.p[2*i], s.p[2*i+1])
+	for i := range p.segs {
+		s := &p.segs[i]
+		for j := 0; j < 2*s.points(); j += 2 {
+			x, y := l.at.apply(s.p[j], s.p[j+1])
 			if x, y = svgRound(x), svgRound(y); !svgInRange(x, y) {
 				r.leave("a shape out of range")
 				return
 			}
-			s.p[2*i], s.p[2*i+1] = x, y
-			if s.op != 'M' {
-				length += math.Hypot(x-fx, y-fy)
-			}
-			fx, fy = x, y
-		}
-		switch s.op {
-		case 'M':
-			sx, sy = fx, fy
-		case 'Z':
-			length += math.Hypot(sx-fx, sy-fy)
-			fx, fy = sx, sy
-		}
-		d = append(d, s.op)
-		for i, v := range s.p[:2*s.points()] {
-			if i > 0 {
-				d = append(d, ' ')
-			}
-			d = strconv.AppendFloat(d, v, 'f', -1, 64)
+			s.p[j], s.p[j+1] = x, y
 		}
 	}
+	outlines := p.outlines(maxSVGPoints - r.points)
+	corners, crossed := r.charge(outlines, fill.color != "", width)
+	if r.tooMuch() != nil {
+		return
+	}
 	r.drawn++
-	b := &r.shapes
-	b.WriteString(`<path d="`)
-	b.Write(d)
-	b.WriteByte('"')
+	b, d := &r.shapes, p.write()
+	evenOdd := l.evenOdd
+	switch {
+	case evenOdd, corners == 0:
+	case !crossed:
+		// Filled alike by both rules, and by go-gui faster by this one.
+		evenOdd = corners > maxSVGEars
+	default:
+		// With its outline twice it is filled the same, and go-gui does not take it
+		// for one that does not cross itself.
+		b.WriteString(`<path d="` + d + d + `"`)
+		fill.write(b, "fill")
+		b.WriteString("/>")
+		if fill = (svgPaint{}); stroke.color == "" {
+			return
+		}
+		r.drawn++
+	}
+	b.WriteString(`<path d="` + d + `"`)
 	fill.write(b, "fill")
-	if l.evenOdd && fill.color != "" {
+	if evenOdd && fill.color != "" {
 		b.WriteString(` fill-rule="evenodd"`)
 	}
 	if stroke.color != "" {
@@ -707,15 +713,22 @@ func (r *svgReader) draw(p *svgPath, l *svgLook) {
 		if l.lineJoin != "miter" {
 			b.WriteString(` stroke-linejoin="` + l.lineJoin + `"`)
 		}
-		r.dashed(b, l, by, length)
+		r.dashed(b, l, by, outlines)
 	}
 	b.WriteString("/>")
 }
 
-// dashed writes how a line of a length is dashed, if it is.
-func (r *svgReader) dashed(b *bytes.Buffer, l *svgLook, by, length float64) {
+// dashed writes how a line is dashed, if it is.
+func (r *svgReader) dashed(b *bytes.Buffer, l *svgLook, by float64, outlines [][]svgPoint) {
 	if len(l.dashes) == 0 {
 		return
+	}
+	length := 0.0
+	for _, o := range outlines {
+		for i, p := range o {
+			q := o[(i+1)%len(o)]
+			length += math.Hypot(p.x-q.x, p.y-q.y)
+		}
 	}
 	cycle, parts := 0.0, make([]string, len(l.dashes))
 	for i, n := range l.dashes {

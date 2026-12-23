@@ -25,6 +25,9 @@ var conformanceManifests = map[string]string{
 	"gateway-ui": `{"schemaVersion": 1, "name": "gateway-ui", "version": "0.1.0", "displayName": "Gateway UI", "minHostVersion": "0.1.0",
 		"permissions": {"resources": [{"group": "gateway.networking.k8s.io", "version": "v1", "resource": "httproutes", "verbs": ["get", "list", "watch"]}, {"group": "", "version": "v1", "resource": "services", "verbs": ["get"]}]},
 		"extensions": {"ui": ["ui/"]}}`,
+	"load-ui": `{"schemaVersion": 1, "name": "load-ui", "version": "0.1.0", "displayName": "Load UI", "minHostVersion": "0.1.0",
+		"permissions": {"resources": [{"group": "", "version": "v1", "resource": "pods", "verbs": ["list"]}]},
+		"extensions": {"ui": ["ui/"], "enrichers": {"wasm": "plugin.wasm", "gvrs": ["core.v1.nodes"]}, "data": [{"name": "load"}, {"name": "profile"}]}}`,
 	"crossplane-ui": `{"schemaVersion": 1, "name": "crossplane-ui", "version": "0.1.0", "displayName": "Crossplane UI", "minHostVersion": "0.1.0",
 		"permissions": {"resources": [
 			{"group": "platform.example.org", "version": "v1alpha1", "resource": "xdatabases", "verbs": ["get", "patch"]},
@@ -80,7 +83,7 @@ func TestConformanceTemplatesLoadClean(t *testing.T) {
 			}
 		})
 	}
-	testza.AssertEqual(t, 19, total)
+	testza.AssertEqual(t, 20, total)
 }
 
 // The complete plugin of section 13 loads clean, with its manifest.

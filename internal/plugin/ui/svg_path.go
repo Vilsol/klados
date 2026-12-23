@@ -31,6 +31,22 @@ type svgPath struct {
 	bad bool
 }
 
+// write is the d of the path.
+func (p *svgPath) write() string {
+	var d []byte
+	for i := range p.segs {
+		s := &p.segs[i]
+		d = append(d, s.op)
+		for j, v := range s.p[:2*s.points()] {
+			if j > 0 {
+				d = append(d, ' ')
+			}
+			d = strconv.AppendFloat(d, v, 'f', -1, 64)
+		}
+	}
+	return string(d)
+}
+
 func (p *svgPath) add(op byte, n ...float64) {
 	s := svgSeg{op: op}
 	copy(s.p[:], n)
