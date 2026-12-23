@@ -20,14 +20,22 @@ import (
 // read through Options.Site; what they decide is in internal/ui/detail.
 func init() {
 	Register("metadata", func(at Place, b *panelview.Block) gui.View {
-		return at.host(b.Key, "metadata", "Metadata of ", b.V.(*model.BlockMetadata).For, Place.metadata)
+		return at.host(b.Key, "metadata", "Metadata of ", "", b.V.(*model.BlockMetadata).For, Place.metadata)
 	})
 	Register("related", func(at Place, b *panelview.Block) gui.View {
-		return at.host(b.Key, detail.Related, "Related to ", b.V.(*model.BlockRelated).For, Place.related)
+		return at.host(b.Key, detail.Related, "Related to ", "", b.V.(*model.BlockRelated).For, Place.related)
 	})
 	Register("events", func(at Place, b *panelview.Block) gui.View {
 		d := b.V.(*model.BlockEvents)
-		return at.host(b.Key, detail.Events, "Events of ", d.For, func(at Place, id string, h *hosted) []gui.View { return at.events(id, h, d) })
+		return at.host(b.Key, detail.Events, "Events of ", "", d.For, func(at Place, id string, h *hosted) []gui.View { return at.events(id, h, d) })
+	})
+	Register("codeSource", func(at Place, b *panelview.Block) gui.View {
+		d := b.V.(*model.BlockCode)
+		path := ""
+		if d.SourcePath != nil {
+			path = ": " + panelview.Plain(*d.SourcePath)
+		}
+		return at.host(b.Key, detail.Code, "", path, d.Source, func(at Place, id string, h *hosted) []gui.View { return at.source(id, h, b, d) })
 	})
 }
 
@@ -43,11 +51,14 @@ type hosted struct {
 	// What the user chose: only warnings, and the annotations shown in full.
 	warnings bool
 	open     map[string]bool
+	// fell: the cluster went away, and what could not be read is to be read when
+	// it is back.
+	fell bool
 }
 
 // host draws a block about an object once there is one, and keeps it when the
 // cluster or the object goes away.
-func (at Place) host(k, block, label string, ref *model.Ref, draw func(at Place, id string, h *hosted) []gui.View) gui.View {
+func (at Place) host(k, block, before, after string, ref *model.Ref, draw func(at Place, id string, h *hosted) []gui.View) gui.View {
 	p, muted := at.Panel, Ink{Size: small, Color: at.Colors.Muted}
 	to, own, refused := p.opt.Site.Allowed(block, ref)
 	if refused != "" {
@@ -70,7 +81,7 @@ func (at Place) host(k, block, label string, ref *model.Ref, draw func(at Place,
 		return at.Text(because("Not available", detail.Absent(phase, message, to.Name)), muted)
 	}
 	id := at.ID(k)
-	label += panelview.Plain(to.Name)
+	label := before + panelview.Plain(to.Name) + after
 	var content []gui.View
 	if !own {
 		// klados' own word on what is shown: a title of the template may name
@@ -99,6 +110,11 @@ func (p *Panel) Settled() bool {
 	}
 	for _, h := range p.hosts {
 		if !h.settled() {
+			return false
+		}
+	}
+	for _, l := range p.longs {
+		if l.Busy() {
 			return false
 		}
 	}

@@ -24,7 +24,11 @@ const (
 type Reads interface {
 	WatchObject(ctx context.Context, ref realtime.ObjectRef, fn func(backend.Object))
 	OpenList(ctx context.Context, id cluster.ContextID, gvr string, q backend.Query, changed func()) backend.List
+	ReadPart(ctx context.Context, ref realtime.ObjectRef, path string, fn func(backend.Part, error))
 }
+
+// Code is the block that shows an object, or a part of it, as text.
+const Code = "code"
 
 // Site is where a panel stands: its host blocks read that context and no other,
 // a model cannot name one.
@@ -62,12 +66,17 @@ func (s *Site) Allowed(block string, ref *model.Ref) (to realtime.ObjectRef, own
 	if to == s.Object {
 		return to, true, ""
 	}
-	if block != Events {
+	gvr, verbs := gvrEvents, []string{"list", "watch"}
+	switch block {
+	case Events:
+	case Code:
+		gvr, verbs = to.GVR, []string{"get"}
+	default:
 		return to, false, fmt.Sprintf("a %s block shows only the panel's own object", block)
 	}
-	for _, verb := range []string{"list", "watch"} {
-		if s.Access != nil && !s.Access.AllowsResource(gvrEvents, verb) {
-			return to, false, fmt.Sprintf("plugin %q is not permitted to %s %s", s.Plugin, verb, gvrEvents)
+	for _, verb := range verbs {
+		if s.Access != nil && !s.Access.AllowsResource(gvr, verb) {
+			return to, false, fmt.Sprintf("plugin %q is not permitted to %s %s", s.Plugin, verb, gvr)
 		}
 	}
 	return to, false, ""
@@ -138,6 +147,12 @@ func (h *Host) Start(ctx context.Context) {
 	})
 }
 
+// ReadPart reads what is at a path of the object as it is in the cluster: a
+// watch lacks what is large (backend.Backend.WatchObject).
+func (h *Host) ReadPart(ctx context.Context, path string, fn func(backend.Part, error)) {
+	h.site.Reads.ReadPart(ctx, h.to, path, fn)
+}
+
 // Running says whether it follows the object.
 func (h *Host) Running() bool { return h.ctx != nil && h.ctx.Err() == nil }
 
@@ -149,6 +164,9 @@ func (h *Host) Stop() {
 	}
 }
 
+// Name is that of the object.
+func (h *Host) Name() string { return h.to.Name }
+
 // Block is the type of the block.
 func (h *Host) Block() string { return h.block }
 
@@ -159,6 +177,9 @@ func (h *Host) State() (Phase, string) { return h.Object.State(h.Down()) }
 func (h *Host) Down() bool { return h.site.Down != nil && h.site.Down() }
 
 func (h *Host) see(rec *realtime.Record) {
+	if h.block == Code {
+		return
+	}
 	if h.block != Events {
 		h.Meta = MetaOf(rec)
 		h.own(h.ctx, 0, rec.Namespace, h.Meta.Owners)

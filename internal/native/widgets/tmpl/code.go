@@ -11,6 +11,7 @@ import (
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/native/widgets/editor"
 	"github.com/Vilsol/klados/internal/plugin/ui/model"
+	"github.com/Vilsol/klados/internal/ui/backend"
 	core "github.com/Vilsol/klados/internal/ui/editor"
 	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/panelview"
@@ -22,11 +23,8 @@ func init() {
 }
 
 func (at Place) codeBlock(b *panelview.Block, d *model.BlockCode) gui.View {
-	k := string(b.Key)
-	t := listing{
-		of: b, k: k, title: panelview.Plain(title(d.Title)), language: panelview.Or(d.Language, ""), most: max(panelview.Or(d.MaxLines, 30), 1), wrap: panelview.Or(d.Wrap, false),
-		text: panelview.Or(d.Text, ""), version: panelview.Version(d), size: panelview.Or(d.Size, 0), lines: panelview.Or(d.Lines, 0),
-	}
+	k, t := b.Key, at.listed(b, d)
+	t.text, t.version, t.size, t.lines = panelview.Or(d.Text, ""), panelview.Version(d), panelview.Or(d.Size, 0), panelview.Or(d.Lines, 0)
 	if ask := at.Handlers().Text; ask != nil {
 		t.read = func(done func(string, error)) { ask(k, done) }
 	}
@@ -34,6 +32,10 @@ func (at Place) codeBlock(b *panelview.Block, d *model.BlockCode) gui.View {
 		t.cut = panelview.Or(d.Truncated, false)
 	}
 	return at.listing(at.ID(k), t)
+}
+
+func (at Place) listed(b *panelview.Block, d *model.BlockCode) listing {
+	return listing{of: b, k: b.Key, title: panelview.Plain(title(d.Title)), language: panelview.Or(d.Language, ""), most: max(panelview.Or(d.MaxLines, 30), 1), wrap: panelview.Or(d.Wrap, false)}
 }
 
 // listing is a text as a code block shows it.
@@ -60,6 +62,7 @@ type long struct {
 	shows  string
 	lines  int // of the version counted
 	counts string
+	part   backend.Part // what else there is to say of one from a source
 }
 
 func (p *Panel) long(k string) *long {
@@ -72,6 +75,43 @@ func (p *Panel) long(k string) *long {
 	return l
 }
 
+// source is an object, or the part of it at a path, as text that follows the
+// cluster. It is read by itself: a watch lacks binaryData.
+func (at Place) source(id string, h *hosted, b *panelview.Block, d *model.BlockCode) []gui.View {
+	p, muted := at.Panel, Ink{Color: at.Colors.Muted}
+	l := p.long(b.Key)
+	if h.Down() {
+		h.fell = true
+	} else if h.fell {
+		h.fell = false
+		l.Again()
+	}
+	path := panelview.Or(d.SourcePath, "")
+	t := at.listed(b, d)
+	t.version = h.Object.Record.UID + " " + h.Object.Record.ResourceVersion
+	t.read = func(done func(string, error)) {
+		h.ReadPart(p.ctx, path, func(part backend.Part, err error) {
+			if err == nil {
+				l.part = part
+			}
+			done(part.Text, err)
+		})
+	}
+	if l.Of != "" && !l.part.Found {
+		l.Want(t.version, t.read, func() { p.w.InvalidateLayout() })
+		return []gui.View{at.Text(panelview.Plain(h.Name()+" has nothing at "+path)+".", muted)}
+	}
+	t.cut = l.part.Truncated
+	if t.language == "" || l.part.Language == "base64" {
+		t.language = l.part.Language
+	}
+	out := []gui.View{at.listing(id, t)}
+	if l.part.Hidden {
+		out = append(out, at.Text("The values of a Secret are not shown here.", muted))
+	}
+	return out
+}
+
 // maxSheet is the length up to which a text is laid out whole. A longer one is
 // shown by the editor, which looks only at the lines on the screen.
 const maxSheet = 16 << 10
@@ -79,7 +119,7 @@ const maxSheet = 16 << 10
 func (at Place) listing(id string, t listing) gui.View {
 	p, h, c := at.Panel, at.Handlers(), at.Colors
 	redraw := func() { p.w.InvalidateLayout() }
-	open, of := at.Memory().ShowAll(t.k), t.of
+	open, of, known := at.Memory().ShowAll(t.k), t.of, t.size
 	text, whole := t.text, t.version == ""
 	var l *long
 	if !whole {
@@ -101,6 +141,9 @@ func (at Place) listing(id string, t listing) gui.View {
 				l.lines, l.counts = panelview.Lines(l.Text), l.Of
 			}
 			t.lines = l.lines
+		}
+		if whole && t.size == 0 {
+			t.size = len(l.Text)
 		}
 	} else {
 		t.lines, t.size = panelview.Lines(text), len(text)
@@ -181,8 +224,8 @@ func (at Place) listing(id string, t listing) gui.View {
 		return at.column(4, append([]gui.View{body}, below...)...)
 	}
 	size, language := "", t.language
-	if t.version != "" && t.size > 0 {
-		size = panelview.Unit(float64(t.size), "bytes")
+	if known > 0 {
+		size = panelview.Unit(float64(known), "bytes")
 	}
 	if language == "text" {
 		language = "plain"

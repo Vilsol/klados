@@ -132,3 +132,44 @@ func TestOneLongLine(t *testing.T) {
 	r.click("panel:c:all")
 	testza.AssertTrue(t, r.hears(gui.AccessRoleButton, "Show all 97.7 KiB") != nil)
 }
+
+// A part of an object is read when somebody looks at it, again when the object
+// changes, and by itself when the cluster is back.
+func TestCodeOfAnObject(t *testing.T) {
+	config := func(version, icon string) string {
+		return fmt.Sprintf(`{"metadata":{"namespace":"shop","name":"app","uid":"u-cm","resourceVersion":%q},"binaryData":{"icon.png":%q}}`, version, icon)
+	}
+	r := newRigIn(t, 600, 600, page(`{"t":"section","k":"0","title":"icon.png (binary)","collapsible":true,"collapsed":true,"blocks":[
+		{"t":"code","k":"0.0","title":"icon.png","language":"text","wrap":true,"maxLines":15,"source":{"gvr":"core.v1.configmaps","namespace":"shop","name":"app"},"sourcePath":"binaryData['icon.png']"}]}`), suite+"/render/code")
+	r.p.opt.Site.Down = func() bool { return r.cluster.State == "down" }
+	r.cluster.Set("core.v1.configmaps", config("1", "AAEC"))
+	testza.AssertEqual(t, []int{0, 0}, []int{r.cluster.Read, r.cluster.Watched()})
+
+	changed := func() {
+		r.cluster.Changed()
+		r.frames(6)
+	}
+	r.click("panel:0:fold")
+	r.frames(6)
+	testza.AssertTrue(t, r.reads("AAEC") && r.reads("base64"), r.outline())
+	testza.AssertEqual(t, []int{1, 1}, []int{r.cluster.Read, r.cluster.Watched()})
+	changed()
+	testza.AssertEqual(t, 1, r.cluster.Read, "the same version")
+	r.click("panel:0.0:copy")
+	testza.AssertEqual(t, []string{"copy AAEC"}, r.done)
+
+	r.cluster.State = "down"
+	r.cluster.Set("core.v1.configmaps", config("2", "BBBB"))
+	changed()
+	testza.AssertTrue(t, r.reads("AAEC") && r.reads("It could not be read: the cluster cannot be reached"), r.outline())
+	r.cluster.State = ""
+	changed()
+	testza.AssertTrue(t, r.reads("BBBB") && !strings.Contains(r.outline(), "could not be read"), r.outline())
+
+	r.cluster.Set("core.v1.configmaps", `{"metadata":{"namespace":"shop","name":"app","uid":"u-cm","resourceVersion":"3"}}`)
+	changed()
+	testza.AssertTrue(t, r.reads("app has nothing at binaryData['icon.png']."), r.outline())
+
+	r.click("panel:0:fold")
+	testza.AssertEqual(t, 0, r.cluster.Watched())
+}

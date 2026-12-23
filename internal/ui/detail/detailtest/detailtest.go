@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,6 +17,7 @@ import (
 	"github.com/Vilsol/klados/internal/plugin/types"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/ui/backend"
+	"github.com/Vilsol/klados/internal/ui/backend/inproc"
 	"github.com/Vilsol/klados/internal/ui/detail"
 )
 
@@ -29,6 +31,8 @@ type Cluster struct {
 	// State is "down", "forbidden", "syncing" or "", which is live.
 	State   string
 	Objects map[string][]json.RawMessage
+	// Read counts the reads of ReadPart.
+	Read int
 	// Post hands over what a watch gives (backend.Post).
 	Post func(func())
 
@@ -122,9 +126,9 @@ func (c *Cluster) add(ctx context.Context, run func()) {
 }
 
 type named struct {
-	UID, Namespace, Name string
-	Labels, Annotations  map[string]string
-	OwnerReferences      []struct{ UID string }
+	UID, Namespace, Name, ResourceVersion string
+	Labels, Annotations                   map[string]string
+	OwnerReferences                       []struct{ UID string }
 }
 
 func meta(object []byte) named {
@@ -136,7 +140,7 @@ func meta(object []byte) named {
 func (c *Cluster) records(gvr string, is func(named, []byte) bool) (out []*realtime.Record) {
 	for _, o := range c.Objects[gvr] {
 		if m := meta(o); is(m, o) {
-			out = append(out, &realtime.Record{UID: m.UID, Namespace: m.Namespace, Name: m.Name, Version: c.version, Labels: m.Labels, Annotations: m.Annotations, Object: o})
+			out = append(out, &realtime.Record{UID: m.UID, Namespace: m.Namespace, Name: m.Name, ResourceVersion: m.ResourceVersion, Version: c.version, Labels: m.Labels, Annotations: m.Annotations, Object: o})
 		}
 	}
 	return out
@@ -155,6 +159,20 @@ func (c *Cluster) WatchObject(ctx context.Context, ref realtime.ObjectRef, fn fu
 			o.Record = found[0]
 		}
 		fn(o)
+	})
+}
+
+func (c *Cluster) ReadPart(ctx context.Context, ref realtime.ObjectRef, path string, fn func(backend.Part, error)) {
+	c.Read++
+	c.Post(func() {
+		if ctx.Err() != nil {
+			return
+		}
+		part, err := backend.Part{}, errors.New("the cluster cannot be reached")
+		if found := c.records(ref.GVR, func(m named, _ []byte) bool { return m.Name == ref.Name && m.Namespace == ref.Namespace }); c.State != "down" && len(found) > 0 {
+			part, err = inproc.PartOf(found[0].Object, ref.GVR, path)
+		}
+		fn(part, err)
 	})
 }
 
