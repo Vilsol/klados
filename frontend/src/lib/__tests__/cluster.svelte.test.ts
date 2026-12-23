@@ -60,7 +60,7 @@ import {
   ListKubeconfigIssues,
   GetActiveNamespace,
 } from "$api/github.com/Vilsol/klados/internal/services/clusterservice";
-import {SetLastActiveContext} from "$api/github.com/Vilsol/klados/internal/services/appservice";
+import {SetLastActiveContext, SetReadOnly} from "$api/github.com/Vilsol/klados/internal/services/appservice";
 import {GetConfig} from "$api/github.com/Vilsol/klados/internal/services/configservice.js";
 import {Events} from "@wailsio/runtime";
 
@@ -95,6 +95,7 @@ describe("clusterStore", () => {
     (clusterStore as unknown as {connectingTimer: unknown}).connectingTimer = undefined;
     (clusterStore as unknown as {autoRestore: boolean}).autoRestore = true;
     (clusterStore as unknown as {popout: boolean}).popout = false;
+    (clusterStore as unknown as {activated: string | null}).activated = null;
   });
 
   it("loadContexts populates contexts and status, keyed by id", async () => {
@@ -260,6 +261,124 @@ describe("clusterStore", () => {
     expect(mockedSetLastActive).not.toHaveBeenCalledWith("kB");
   });
 
+  it("activates a cluster that is left and opened again at once, whatever the server is slow with", async () => {
+    const server = {activated: null as string | null};
+    let finishDeactivate: () => void = () => {};
+    mockedActivate.mockImplementation((async (id: string) => {
+      server.activated = id;
+    }) as never);
+    mockedDeactivate.mockImplementation((async (id: string) => {
+      if (id === "kA") {
+        await new Promise<void>((r) => (finishDeactivate = r));
+      }
+      if (server.activated === id) {
+        server.activated = null;
+      }
+    }) as never);
+    try {
+      await clusterStore.setActiveContext("kA");
+      const switches = [clusterStore.setActiveContext("kB"), clusterStore.setActiveContext("kA")];
+      await new Promise((r) => setTimeout(r));
+      finishDeactivate();
+      await Promise.all(switches);
+      expect(server.activated).toBe("kA");
+    } finally {
+      mockedActivate.mockReset().mockResolvedValue(undefined as never);
+      mockedDeactivate.mockReset().mockResolvedValue(undefined as never);
+    }
+  });
+
+  it("keeps the status that a cluster told while an older list was on its way", async () => {
+    const listed = (status: number) => [{id: "k1", name: "prod", status}] as never;
+    mockedListContexts.mockResolvedValue(listed(ConnectionStatus.StatusError));
+    await clusterStore.loadContexts();
+    let answer: (list: never) => void = () => {};
+    mockedListContexts.mockImplementationOnce(() => new Promise((r) => (answer = r)) as never);
+    const loading = clusterStore.loadContexts();
+    invokeStatusHandler("k1", "connected");
+    answer(listed(ConnectionStatus.StatusError));
+    await loading;
+    expect(clusterStore.connectionStatus.k1).toBe("connected");
+  });
+
+  it("keeps the contexts of the newest list, whichever answer comes last", async () => {
+    let answer: (list: never) => void = () => {};
+    mockedListContexts.mockImplementationOnce(() => new Promise((r) => (answer = r)) as never);
+    const first = clusterStore.loadContexts();
+    mockedListContexts.mockResolvedValue([{id: "kNew", name: "new", status: ConnectionStatus.StatusDisconnected}] as never);
+    await clusterStore.loadContexts();
+    answer([] as never);
+    await first;
+    expect(clusterStore.contexts.map((c) => c.id)).toEqual(["kNew"]);
+  });
+
+  it("is read-only as the user last clicked, whatever is on its way", async () => {
+    mockedListContexts.mockResolvedValue([] as never);
+    let answer: (cfg: never) => void = () => {};
+    vi.mocked(GetConfig).mockImplementationOnce(() => new Promise((r) => (answer = r)) as never);
+    const loading = clusterStore.loadContexts();
+    await vi.waitFor(() => expect(GetConfig).toHaveBeenCalled());
+    let save: () => void = () => {};
+    vi.mocked(SetReadOnly).mockImplementationOnce(() => new Promise<void>((r) => (save = r)) as never);
+    const clicks = [clusterStore.setReadOnly(false), clusterStore.setReadOnly(true)];
+    await vi.waitFor(() => expect(SetReadOnly).toHaveBeenCalledExactlyOnceWith(false));
+    answer({readOnly: false} as never);
+    await loading;
+    expect(clusterStore.isReadOnly).toBe(true);
+    save();
+    await Promise.all(clicks);
+    expect(SetReadOnly).toHaveBeenLastCalledWith(true);
+    clusterStore.isReadOnly = false;
+  });
+
+  it("hears the clusters while the rest of a list is loaded", async () => {
+    mockedListContexts.mockResolvedValue([{id: "k1", name: "prod", status: ConnectionStatus.StatusError}] as never);
+    let answer: (cfg: never) => void = () => {};
+    vi.mocked(GetConfig).mockImplementationOnce(() => new Promise((r) => (answer = r)) as never);
+    const loading = clusterStore.loadContexts();
+    await vi.waitFor(() => expect(GetConfig).toHaveBeenCalled());
+    invokeStatusHandler("k1", "connected");
+    answer({readOnly: false} as never);
+    await loading;
+    expect(clusterStore.connectionStatus.k1).toBe("connected");
+  });
+
+  it("activates the cluster on screen, too, when a list says first that it is connected", async () => {
+    mockedListContexts.mockResolvedValue([{id: "k1", name: "prod", status: ConnectionStatus.StatusDisconnected}] as never);
+    await clusterStore.loadContexts();
+    mockedActivate.mockRejectedValueOnce(new Error("not connected to prod"));
+    await clusterStore.setActiveContext("k1");
+    mockedActivate.mockClear();
+    mockedListContexts.mockResolvedValue([{id: "k1", name: "prod", status: ConnectionStatus.StatusConnected}] as never);
+    await clusterStore.loadContexts();
+    expect(mockedActivate).toHaveBeenCalledExactlyOnceWith("k1");
+  });
+
+  it("keeps the namespace that the user picks while the saved one is read", async () => {
+    mockedListContexts.mockResolvedValue([{id: "k1", name: "a", status: ConnectionStatus.StatusConnected}] as never);
+    await clusterStore.setActiveContext("k1");
+    let answer: (ns: string) => void = () => {};
+    vi.mocked(GetActiveNamespace).mockImplementationOnce(() => new Promise((r) => (answer = r)) as never);
+    const loading = clusterStore.loadContexts();
+    await vi.waitFor(() => expect(GetActiveNamespace).toHaveBeenCalledWith("k1"));
+    await clusterStore.setNamespaces("k1", []);
+    answer("saved-before");
+    await loading;
+    expect(clusterStore.getSelectedNamespaces("k1")).toEqual([]);
+  });
+
+  it("reads everything again when the server is heard again after an interruption", async () => {
+    (clusterStore as unknown as {openUnsub: unknown}).openUnsub = null;
+    mockedListContexts.mockResolvedValue([{id: "k1", name: "a", status: ConnectionStatus.StatusConnected}] as never);
+    await clusterStore.loadContexts();
+    mockedActivate.mockClear();
+    mockedListContexts.mockResolvedValue([{id: "k1", name: "a", status: ConnectionStatus.StatusError}] as never);
+    const open = mockedEventsOn.mock.calls.find((c) => c[0] === "events:open");
+    (open?.[1] as () => void)();
+    await vi.waitFor(() => expect(clusterStore.connectionStatus.k1).toBe("error"));
+    expect(mockedActivate).toHaveBeenCalledExactlyOnceWith("k1");
+  });
+
   it("names the held parked settings that make a context read-only", async () => {
     mockedListContexts.mockResolvedValue([
       {id: "k1", name: "prod", status: ConnectionStatus.StatusDisconnected},
@@ -317,7 +436,7 @@ describe("clusterStore", () => {
   });
 
   it("setActiveContext activates new and deactivates previous", async () => {
-    clusterStore.activeContext = "ctx1";
+    await clusterStore.setActiveContext("ctx1");
 
     await clusterStore.setActiveContext("ctx2");
 
@@ -337,7 +456,8 @@ describe("clusterStore", () => {
   });
 
   it("setActiveContext(null) deactivates current and persists empty", async () => {
-    clusterStore.activeContext = "ctx1";
+    await clusterStore.setActiveContext("ctx1");
+    mockedActivate.mockClear();
 
     await clusterStore.setActiveContext(null);
 
