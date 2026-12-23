@@ -155,7 +155,9 @@ func TestClusterPage(t *testing.T) {
 	ctx, api, deps, id := builtinWorldOf(t, synthetic.Config{Count: map[string]int{synthetic.GVRPods: 30, synthetic.GVRNodes: 2, synthetic.GVRDeployments: 3}, BareKinds: 1, Namespaces: 1, History: 1024}, Capabilities{Mode: "server", NoPlugins: true})
 	_, err := deps.App.ClusterManager().DiscoverResources(id)
 	testza.AssertNoError(t, err)
-	node := func(i int, body string) { patch(t, api.Handler(), "/api/v1/nodes/"+api.Name(synthetic.GVRNodes, i), body) }
+	node := func(i int, body string) {
+		patch(t, api.Handler(), "/api/v1/nodes/"+api.Name(synthetic.GVRNodes, i), body)
+	}
 	node(0, `{"status":{"allocatable":{"cpu":"4","memory":"8Gi","pods":"110"},"conditions":[{"type":"Ready","status":"True"}],"nodeInfo":{"kubeletVersion":"v1.31.2"}}}`)
 	node(1, `{"spec":{"unschedulable":true},"status":{"allocatable":{"cpu":"4","memory":"8Gi","pods":"110"},"conditions":[{"type":"Ready","status":"False"}],"nodeInfo":{"kubeletVersion":"v1.30.1"}}}`)
 	view := localPanel(ctx, t, deps.Panels, realtime.PanelRequest{Plugin: ui.App, Slot: "page", TemplateID: "cluster", Context: id, Caps: realtime.RendererCaps{Model: "model/1.0"}})

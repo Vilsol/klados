@@ -21,8 +21,8 @@ import (
 	"github.com/Vilsol/klados/internal/plugin/types"
 	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/realtime"
-	"github.com/Vilsol/klados/internal/resource"
 	"github.com/Vilsol/klados/internal/realtime/realtimetest"
+	"github.com/Vilsol/klados/internal/resource"
 	"github.com/Vilsol/klados/internal/testenv"
 )
 
