@@ -369,7 +369,7 @@ type Trial struct {
 }
 
 // Kept names a version of an object.
-type Kept struct{ UID, ResourceVersion string }
+type Kept struct{ Name, UID, ResourceVersion string }
 
 // Part is an object, or a part of it, as text for a code block
 // (docs/PLUGIN_UI.md 4.4.7).

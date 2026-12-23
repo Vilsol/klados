@@ -54,7 +54,7 @@ func namespaceOf(m backend.Manifest) string {
 
 func kept(obj map[string]any) backend.Kept {
 	u := unstructured.Unstructured{Object: obj}
-	return backend.Kept{UID: string(u.GetUID()), ResourceVersion: u.GetResourceVersion()}
+	return backend.Kept{Name: u.GetName(), UID: string(u.GetUID()), ResourceVersion: u.GetResourceVersion()}
 }
 
 func (b *Backend) Send(ctx context.Context, id cluster.ContextID, m backend.Manifest, force bool, fn func(backend.Kept, error)) {

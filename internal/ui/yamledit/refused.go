@@ -3,6 +3,7 @@ package yamledit
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
@@ -138,4 +139,22 @@ func lineOf(n *yaml.Node, field string) int {
 		}
 	}
 	return line
+}
+
+// Reason is what an error says to a user: of an answer of the API server only
+// its message.
+func Reason(err error) string {
+	if refused, is := errors.AsType[*Refused](err); is {
+		first := refused.At[0]
+		says := first.Error()
+		if more := len(refused.At) - 1; more > 0 {
+			says += fmt.Sprintf(", and %d more", more)
+		}
+		return says
+	}
+	var status apierrors.APIStatus
+	if errors.As(err, &status) && status.Status().Message != "" {
+		return status.Status().Message
+	}
+	return err.Error()
 }

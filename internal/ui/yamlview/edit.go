@@ -296,7 +296,7 @@ func (v *View) editNotice(at string) Notice {
 	case e.saving:
 		return Notice{Quiet, "Saving…"}
 	case uncertain:
-		return Notice{Warn, "It is not known whether this was saved: " + reason(e.err) + ". What you typed stays here"}
+		return Notice{Warn, "It is not known whether this was saved: " + yamledit.Reason(e.err) + ". What you typed stays here"}
 	case v.down():
 		return Notice{Warn, "Cluster unreachable. What you typed stays here, and can be saved once it answers"}
 	case v.gone():
@@ -316,7 +316,7 @@ func (v *View) editNotice(at string) Notice {
 	case before != "" && v.reading != nil:
 		return Notice{Warn, "Not saved. It changed in the cluster: reading what"}
 	case e.err != nil:
-		return Notice{Bad, "Not saved: " + reason(e.err)}
+		return Notice{Bad, "Not saved: " + yamledit.Reason(e.err)}
 	case v.Locked() != "":
 		return Notice{Warn, "It cannot be saved: " + v.Locked()}
 	case e.clashes > 0:
@@ -325,22 +325,4 @@ func (v *View) editNotice(at string) Notice {
 		return Notice{Quiet, "On top of the version of " + at + " now"}
 	}
 	return Notice{Quiet, "Editing the version of " + at}
-}
-
-// reason is what an error says to a user: of an answer of the API server only
-// its message.
-func reason(err error) string {
-	if refused, is := errors.AsType[*yamledit.Refused](err); is {
-		first := refused.At[0]
-		says := first.Error()
-		if more := len(refused.At) - 1; more > 0 {
-			says += fmt.Sprintf(", and %d more", more)
-		}
-		return says
-	}
-	var status apierrors.APIStatus
-	if errors.As(err, &status) && status.Status().Message != "" {
-		return status.Status().Message
-	}
-	return err.Error()
 }

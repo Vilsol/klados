@@ -1,0 +1,403 @@
+package manifest
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/MarvinJWendt/testza"
+
+	"github.com/Vilsol/klados/internal/realtime/synthetic"
+	"github.com/Vilsol/klados/internal/testenv"
+	"github.com/Vilsol/klados/internal/ui/backend"
+	"github.com/Vilsol/klados/internal/ui/backend/inproc"
+	"github.com/Vilsol/klados/internal/ui/uitest"
+)
+
+func TestMain(m *testing.M) { testenv.Main(m) }
+
+// writer is somebody with a Draft for cluster a.
+type writer struct {
+	*uitest.Loop
+	*Draft
+	t      *testing.T
+	a      *uitest.Cluster
+	made   []*Item
+	locked string
+}
+
+func write(t *testing.T, allowed bool, opt Options) *writer {
+	t.Helper()
+	cfg := uitest.Pods(3)
+	cfg.Count[synthetic.GVRDeployments] = 2
+	cfg.Count["core.v1.secrets"] = 2
+	m := uitest.New(t, map[string]synthetic.Config{"a": cfg})
+	m.AllowWrites = allowed
+	svc := m.Boot(t)
+	svc.App.ClusterManager().QuickMonitorForTest()
+	w := &writer{Loop: uitest.NewLoop(), t: t, a: m.Clusters["a"]}
+	be := inproc.New(svc, w.Post)
+	ctx, end := context.WithCancel(context.Background())
+	t.Cleanup(func() { end(); be.Close(); svc.Close() })
+	be.Connect(w.a.ID)
+	be.Activate(w.a.ID)
+	opt.Backend, opt.Post, opt.Window, opt.Context = be, w.Post, ctx, w.a.ID
+	opt.Changed, opt.Recheck = func() {}, func() {}
+	opt.Locked = func() string { return w.locked }
+	opt.Made = func(items []*Item) { w.made = items }
+	if opt.Namespace == "" {
+		opt.Namespace = "ns-000"
+	}
+	w.Draft = Open(ctx, opt)
+	w.Until(t, "what the cluster serves", func() bool { k := w.known.Load(); return k.kinds != nil && k.namespaces != nil })
+	return w
+}
+
+func (w *writer) types(text string) {
+	w.Session.Doc.SelectAll()
+	w.Session.Doc.Paste(text)
+}
+
+// problems are those of the Linter, by line.
+func (w *writer) problems() (out []string) {
+	w.t.Helper()
+	found, err := w.lint(w.text())
+	testza.AssertNoError(w.t, err)
+	for _, p := range found {
+		out = append(out, strings.TrimSpace(w.Session.Doc.Text().Line(w.Session.Doc.Text().LineOf(p.From)))+": "+p.Message)
+	}
+	return out
+}
+
+func (w *writer) checked() {
+	w.t.Helper()
+	w.Check()
+	w.Until(w.t, "the check", func() bool { return w.Stage == Asking })
+}
+
+func (w *writer) sent() {
+	w.t.Helper()
+	w.Send()
+	w.Until(w.t, "the end", func() bool { return w.Stage == Done })
+}
+
+func (w *writer) says() (out []string) {
+	for _, i := range w.Items {
+		out = append(out, i.Title()+" "+i.Says())
+	}
+	return out
+}
+
+const several = `# a comment
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app-0000000
+  namespace: ns-000
+spec:
+  replicas: 9
+---
+apiVersion: v1
+kind: List
+items:
+  - apiVersion: v1
+    kind: Pod
+    metadata:
+      name: fresh
+    spec:
+      priority: 1
+  - apiVersion: v1
+    kind: Node
+    metadata:
+      name: n
+      namespace: ns-000
+      managedFields: []
+`
+
+const (
+	theDeployment = "/apis/apps/v1/namespaces/ns-000/deployments/app-0000000"
+	thePod        = "/api/v1/namespaces/ns-000/pods/fresh"
+	theNode       = "/api/v1/nodes/n"
+)
+
+// Nothing is changed by the check, and then each object goes out once.
+func TestApply(t *testing.T) {
+	w := write(t, true, Options{})
+	testza.AssertEqual(t, "there is nothing in it yet", w.Unready())
+	testza.AssertFalse(t, w.Unsent())
+	w.types(several)
+	testza.AssertTrue(t, w.Unsent())
+	testza.AssertLen(t, w.problems(), 0)
+	w.checked()
+	testza.AssertEqual(t, []string{"Deployment ns-000/app-0000000 would be changed", "Pod ns-000/fresh would be created", "Node n would be created"}, w.says())
+	testza.AssertEqual(t, "2 new, 1 changed", w.Summary())
+	testza.AssertLen(t, w.a.Writes(), 0)
+	tries := w.a.Tries()
+	slices.Sort(tries)
+	testza.AssertEqual(t, []string{"PATCH " + thePod + " (dry run)", "PATCH " + theNode + " (dry run)", "PATCH " + theDeployment + " (dry run)"}, tries)
+	w.sent()
+	testza.AssertEqual(t, "2 created, 1 changed", w.Summary())
+	testza.AssertEqual(t, []string{"PATCH " + theDeployment, "PATCH " + thePod, "PATCH " + theNode}, w.a.Writes())
+	testza.AssertLen(t, w.made, 3)
+	testza.AssertFalse(t, w.Unsent(), "nothing is lost with it")
+	w.Send()
+	testza.AssertEqual(t, Done, w.Stage)
+
+	// Applied once more, nothing changes.
+	w.Back()
+	w.checked()
+	testza.AssertEqual(t, "3 as they are", w.Summary())
+	w.sent()
+	testza.AssertEqual(t, "3 unchanged", w.Summary())
+}
+
+// What is wrong is found before the cluster is asked, with its line.
+func TestProblems(t *testing.T) {
+	w := write(t, true, Options{})
+	w.types("apiVersion: v1\nkind: Pod\n  name: x\n")
+	testza.AssertEqual(t, []string{"name: x: mapping values are not allowed in this context"}, w.problems())
+	w.Check()
+	w.Until(t, "the check", func() bool { return w.Stage == Writing })
+	testza.AssertEqual(t, "This cannot be read: line 3: mapping values are not allowed in this context", w.Trouble)
+	w.types("# nothing\n---\n")
+	w.Check()
+	w.Until(t, "the check", func() bool { return w.Stage == Writing })
+	testza.AssertEqual(t, "This cannot be read: there is no object in it", w.Trouble)
+
+	w.types(`kind: Pod
+---
+apiVersion: example.org/v1
+kind: Foo
+metadata: {name: x}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: x
+  namespace: nowhere
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  labels: {}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: twice
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: twice
+  namespace: ns-000
+`)
+	want := []string{
+		"kind: Pod: apiVersion is missing",
+		"kind: Foo: the cluster has no Foo in example.org/v1",
+		"namespace: nowhere: there is no namespace nowhere in the cluster",
+		"metadata:: metadata.name is missing",
+		"apiVersion: v1: it is the same object as that of line 18",
+	}
+	testza.AssertEqual(t, want, w.problems())
+	w.checked()
+	testza.AssertEqual(t, "1 new, 5 refused", w.Summary())
+	testza.AssertEqual(t, []string{"PATCH /api/v1/namespaces/ns-000/pods/twice (dry run)"}, w.a.Tries())
+	testza.AssertLen(t, w.Sendable(), 1)
+}
+
+// An object whose namespace comes with it cannot be tried, and goes out after it.
+func TestApply_WithItsNamespace(t *testing.T) {
+	w := write(t, true, Options{})
+	w.types("apiVersion: v1\nkind: Pod\nmetadata: {name: x, namespace: ours}\n---\napiVersion: v1\nkind: Namespace\nmetadata: {name: ours}\n")
+	testza.AssertLen(t, w.problems(), 0)
+	w.checked()
+	testza.AssertEqual(t, []string{"Namespace ours would be created", "Pod ours/x not tried: its namespace is made with it"}, w.says())
+	w.sent()
+	testza.AssertEqual(t, []string{"PATCH /api/v1/namespaces/ours", "PATCH /api/v1/namespaces/ours/pods/x"}, w.a.Writes())
+}
+
+// status answers requests that match with a failure.
+func (w *writer) status(code int, body string, match func(*http.Request) bool) {
+	w.a.Wrap(func(api http.Handler) http.Handler {
+		return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+			if !match(r) {
+				api.ServeHTTP(rw, r)
+				return
+			}
+			rw.Header().Set("Content-Type", "application/json")
+			rw.WriteHeader(code)
+			_, _ = io.WriteString(rw, body)
+		})
+	})
+}
+
+func isDry(r *http.Request) bool { return r.URL.Query().Get("dryRun") != "" }
+
+// What the cluster refuses is left out, at its line; the rest can go.
+func TestApply_Refused(t *testing.T) {
+	w := write(t, true, Options{})
+	w.status(422, `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"Invalid","code":422,"message":"it is invalid","details":{"causes":[{"reason":"FieldValueInvalid","message":"must be positive","field":"spec.priority"}]}}`, func(r *http.Request) bool {
+		return r.Method == http.MethodPatch && r.URL.Path == thePod
+	})
+	w.types(several)
+	w.checked()
+	testza.AssertEqual(t, "Pod ns-000/fresh is left out: line 19: spec.priority: must be positive", w.says()[1])
+	w.Back()
+	testza.AssertEqual(t, "spec.priority: must be positive", w.Session.Problems()[0].Message)
+	w.checked()
+	w.sent()
+	testza.AssertEqual(t, "1 created, 1 changed, 1 refused", w.Summary())
+	testza.AssertTrue(t, w.Unsent(), "what was refused is still to be sent")
+	testza.AssertNil(t, w.made)
+	testza.AssertEqual(t, []string{"PATCH " + theDeployment, "PATCH " + theNode}, w.a.Writes())
+}
+
+// The fields of others are left to them, unless the user takes them.
+func TestApply_FieldsOfOthers(t *testing.T) {
+	w := write(t, true, Options{})
+	w.status(409, `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"Conflict","code":409,"message":"Apply failed with 2 conflicts","details":{"causes":[{"reason":"FieldManagerConflict","message":"conflict with \"hpa\" using apps/v1","field":".spec.replicas"},{"reason":"FieldManagerConflict","message":"conflict with \"hpa\" using apps/v1","field":".spec.paused"}]}}`, func(r *http.Request) bool {
+		return r.Method == http.MethodPatch && r.URL.Path == theDeployment && r.URL.Query().Get("force") != "true"
+	})
+	w.types(several)
+	w.checked()
+	testza.AssertEqual(t, "Deployment ns-000/app-0000000 would change what others manage: hpa: spec.replicas, spec.paused", w.says()[0])
+	testza.AssertEqual(t, 2, w.Conflicts())
+	testza.AssertLen(t, w.Sendable(), 2)
+	w.sent()
+	testza.AssertEqual(t, "Deployment ns-000/app-0000000 is left out: it has fields that others manage", w.says()[0])
+	w.Back()
+	w.checked()
+	w.Force = true
+	testza.AssertLen(t, w.Sendable(), 3)
+	w.sent()
+	testza.AssertEqual(t, "1 changed, 2 unchanged", w.Summary())
+}
+
+// Only what was asked about is taken over: fields that somebody took since are
+// not.
+func TestApply_TakenSince(t *testing.T) {
+	w := write(t, true, Options{})
+	w.types(several)
+	w.checked()
+	w.status(409, `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"Conflict","code":409,"message":"Apply failed with 1 conflict"}`, func(r *http.Request) bool {
+		return r.Method == http.MethodPatch && r.URL.Path == theDeployment && r.URL.Query().Get("force") != "true"
+	})
+	w.Force = true
+	w.sent()
+	testza.AssertEqual(t, "Deployment ns-000/app-0000000 failed: Apply failed with 1 conflict", w.says()[0])
+	testza.AssertEqual(t, "2 created, 1 failed", w.Summary())
+}
+
+func TestApply_StopAndOutage(t *testing.T) {
+	w := write(t, true, Options{})
+	w.types(several)
+	w.checked()
+	held, release := w.a.Hold(func(r *http.Request) bool { return r.Method == http.MethodPatch && !isDry(r) })
+	w.Send()
+	<-held
+	testza.AssertTrue(t, w.Unsent())
+	w.Back()
+	testza.AssertEqual(t, Sending, w.Stage, "not while something is on its way")
+	w.Stop()
+	release()
+	w.Until(t, "the end", func() bool { return w.Stage == Done })
+	testza.AssertEqual(t, "1 changed, 2 not sent", w.Summary())
+	testza.AssertLen(t, w.a.Writes(), 1)
+
+	// The cluster goes away with an object on its way: that one may be there.
+	w.Back()
+	w.checked()
+	held, release = w.a.Hold(func(r *http.Request) bool { return r.Method == http.MethodPatch && !isDry(r) })
+	defer release()
+	w.Send()
+	<-held
+	w.a.Net.Refuse()
+	w.Until(t, "the end", func() bool { return w.Stage == Done })
+	testza.AssertEqual(t, "1 uncertain, 2 not sent", w.Summary())
+	testza.AssertLen(t, w.a.Writes(), 2, "none is sent twice")
+	w.Back()
+	w.Check()
+	w.Until(t, "the check", func() bool { return w.Stage == Writing })
+	testza.AssertContains(t, w.Trouble, "The cluster could not be asked: ")
+	testza.AssertEqual(t, several, w.text())
+}
+
+// Where nothing may be written all but the last step is there.
+func TestApply_ReadOnly(t *testing.T) {
+	w := write(t, false, Options{})
+	w.locked = "it is read-only"
+	w.types(several)
+	w.checked()
+	testza.AssertEqual(t, "2 new, 1 changed", w.Summary())
+	w.Send()
+	testza.AssertEqual(t, Asking, w.Stage)
+	w.locked = "" // the services still know
+	w.sent()
+	testza.AssertEqual(t, "3 not sent", w.Summary())
+	testza.AssertContains(t, w.says()[0], "is read-only")
+	testza.AssertLen(t, w.a.Writes(), 0)
+}
+
+func TestCreate(t *testing.T) {
+	kind := backend.Kind{GVR: synthetic.GVRDeployments, Kind: "Deployment", Namespaced: true}
+	w := write(t, true, Options{Create: true, Kind: kind, Namespace: "ns-001"})
+	w.Until(t, "the templates", func() bool { return w.Templates != nil })
+	testza.AssertContains(t, w.text(), "metadata:\n  name: \"\"\n  namespace: ns-001\n")
+	testza.AssertFalse(t, w.Unsent(), "nobody typed it")
+	testza.AssertEqual(t, []string{`name: "": metadata.name is missing`}, w.problems())
+
+	doc := w.Session.Doc
+	at := strings.Index(w.text(), `name: ""`) + len(`name: "`)
+	doc.SetCursor(at, false)
+	doc.Type("web")
+	testza.AssertTrue(t, w.Unsent())
+	typed := w.text()
+	w.Use(1)
+	testza.AssertFalse(t, w.Unsent())
+	testza.AssertEqual(t, 1, w.Template)
+	doc.Undo()
+	testza.AssertEqual(t, typed, w.text(), "what was typed can be brought back")
+	w.checked()
+	testza.AssertEqual(t, []string{"Deployment ns-001/web would be created"}, w.says())
+	w.sent()
+	testza.AssertEqual(t, "web", w.made[0].Name)
+	const all = "POST /apis/apps/v1/namespaces/ns-001/deployments"
+	testza.AssertEqual(t, []string{all}, w.a.Writes())
+	testza.AssertEqual(t, []string{all + " (dry run)"}, w.a.Tries())
+
+	w.Back()
+	w.checked()
+	testza.AssertContains(t, w.says()[0], "is left out: ")
+	testza.AssertContains(t, w.says()[0], "already exists")
+}
+
+func TestFilled(t *testing.T) {
+	bare := "apiVersion: \"\"\nkind: \"\"\nmetadata:\n  name: \"\"\nspec: {}\n"
+	testza.AssertEqual(t, "apiVersion: example.org/v1\nkind: Foo\nmetadata:\n  name: \"\"\n  namespace: shop\nspec: {}\n",
+		filled(bare, backend.Kind{GVR: "example.org.v1.foos", Kind: "Foo", Namespaced: true}, "shop"))
+	testza.AssertEqual(t, "apiVersion: v1\nkind: Node\nmetadata:\n  name: \"\"\nspec: {}\n", filled(bare, backend.Kind{GVR: "core.v1.nodes", Kind: "Node"}, "shop"))
+}
+
+const openAPI = `{"openapi":"3.0.0","components":{"schemas":{"io.k8s.api.apps.v1.Deployment":{"type":"object","description":"A Deployment.","properties":{"apiVersion":{"type":"string"},"kind":{"type":"string"},"metadata":{"type":"object","properties":{"name":{"type":"string"},"namespace":{"type":"string"}}},"spec":{"type":"object","properties":{"replicas":{"type":"integer","description":"How many pods there are to be."}}}},"x-kubernetes-group-version-kind":[{"group":"apps","kind":"Deployment","version":"v1"}]}}}}`
+
+// The schema of the cluster checks the text, completes it and explains it.
+func TestSchema(t *testing.T) {
+	w := write(t, true, Options{})
+	w.status(200, openAPI, func(r *http.Request) bool { return r.URL.Path == "/openapi/v3/apis/apps/v1" })
+	w.types("apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: x\nspec:\n  replicas: many\n  \n")
+	w.problems()
+	w.Until(t, "the schema", func() bool { return w.known.Load().schemas != nil })
+	testza.AssertLen(t, w.problems(), 1)
+	testza.AssertContains(t, w.problems()[0], "replicas: many: ")
+	text := w.text()
+	help := w.Help()
+	testza.AssertContains(t, help.Hover(w.Session, strings.Index(text, "replicas")), "How many pods there are to be.")
+	w.types("apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: x\nspec:\n  ")
+	list := help.Complete(w.Session, len(w.text()))
+	testza.AssertEqual(t, "replicas", list.Items[0].Label)
+}
