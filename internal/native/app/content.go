@@ -38,7 +38,8 @@ func (a *App) main(w *gui.Window, c *look.Colors) gui.View {
 	if a.page != nil {
 		width -= a.besideWidth() + gripWidth
 	}
-	head := []gui.View{look.Strong(a.sh.Label(l.GVR), c.Fg, 15), look.Small(apiOf(l.GVR), c.Muted), look.Gap()}
+	head := []gui.View{look.Strong(a.sh.Label(l.GVR), c.Fg, 15), look.Small(apiOf(l.GVR), c.Muted)}
+	head = append(append(head, a.columnsOf(c, l)...), look.Gap())
 	if l.Table.PickedCount() > 0 {
 		head = a.picksBar(c, l, width)
 	} else if l.DetailsToLoad() {

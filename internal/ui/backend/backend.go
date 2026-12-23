@@ -255,6 +255,10 @@ type Backend interface {
 	// RunCommand has the program of a plugin do one of its commands on a cluster,
 	// and says why it could not begin, once.
 	RunCommand(ctx context.Context, id cluster.ContextID, plugin, command string, fn func(error))
+	// UseKladosColumns has the lists of a kind show klados' own columns and not
+	// those that a plugin chose, or the plugin's again, for as long as the client
+	// runs.
+	UseKladosColumns(gvr string, on bool)
 	// CancelOperation has an operation stop after the step in progress.
 	CancelOperation(id string)
 

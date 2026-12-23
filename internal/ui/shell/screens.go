@@ -125,6 +125,14 @@ func (s *Shell) PluginsChanged() {
 	}
 }
 
+// ColumnsOf is the plugin that chose the columns of the list, "" for klados.
+func (l *List) ColumnsOf() string {
+	if l.desc == nil || l.desc.KladosColumns {
+		return ""
+	}
+	return l.desc.Plugin
+}
+
 // PluginColumn is the one of that ID in the list, if a plugin added it.
 func (l *List) PluginColumn(id string) (panelview.PluginColumn, bool) {
 	i := slices.IndexFunc(l.added, func(c panelview.PluginColumn) bool { return c.ID == id })

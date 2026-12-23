@@ -10,7 +10,9 @@ import (
 	"github.com/adrg/xdg"
 	"github.com/go-gui-org/go-gui/gui"
 
+	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/plugin"
+	"github.com/Vilsol/klados/internal/ui/plugins"
 	"github.com/Vilsol/klados/internal/ui/shell"
 	"github.com/Vilsol/klados/internal/ui/uitest"
 )
@@ -29,7 +31,8 @@ var kit = pluginFiles{
 	"ui/command.yaml": "schema: ui/1.0\nslot: command\nid: go\nkeywords: [voyage]\naction: {label: Open the kit, navigate: {to: page, page: all, params: {zone: \"'eu'\"}}}\n",
 	"ui/pick.yaml":    "schema: ui/1.0\nslot: command\nid: pick\ngvr: core.v1.pods\ntarget: picker\naction:\n  label: Mark a pod\n  patch: {body: \"{'metadata': {'labels': {'mark': 'picked'}}}\"}\n",
 	"ui/entry.yaml":   "schema: ui/1.0\nslot: sidebarEntry\nid: all\nviews:\n  pods: {gvr: core.v1.pods}\nentry: {category: Workloads, label: Kit page, to: {page: all}, badge: {badge: \"string(views.pods.count) + ' pods'\"}}\n",
-	"ui/page.yaml":    "schema: ui/1.0\nslot: page\nid: all\nlabel: Everything\nviews:\n  pods: {gvr: core.v1.pods}\nblocks:\n  - text: \"zone ${params.?zone.orValue('none')} has ${string(views.pods.count)} pods\"\n",
+	"ui/page.yaml":    "schema: ui/1.0\nslot: page\nid: all\nlabel: Everything\nviews:\n  pods: {gvr: core.v1.pods}\nblocks:\n  - text: \"zone ${params.?zone.orValue('none')} has ${string(views.pods.count)} pods\"\n  - fields: {items: [{label: Logo, value: {image: assets/logo.svg, alt: The kit}}]}\n",
+	"assets/logo.svg": `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></svg>`,
 	"ui/header.yaml":  "schema: ui/1.0\nslot: headerWidget\nid: head\nlabel: Kit head\nviews:\n  pods: {gvr: core.v1.pods}\nvalue: {text: \"'kit: ' + string(views.pods.count)\"}\nonClick: {label: Open it, navigate: {to: page, page: all}}\n",
 	"ui/status.yaml":  "schema: ui/1.0\nslot: statusBar\nid: state\nlabel: Kit state\nvalue: {text: \"'kit v' + host.plugin.version\"}\n",
 	"ui/banner.yaml":  "schema: ui/1.0\nslot: listBanner\nid: many\nlabel: Kit notice\ngvr: core.v1.pods\nblocks:\n  - callout: {tone: warn, title: Kit has something to say}\n",
@@ -41,6 +44,7 @@ func kitted(t testing.TB, writes bool) (*user, *uitest.Cluster) {
 	m.AllowWrites = writes
 	u := start(t, m)
 	u.click("item", "prod")
+	u.sees("group", "Kit notice") // which moves the list
 	u.click("button", "Name")
 	u.wait("item", pod(0), "in view", func(h thing) bool { return !h.hidden })
 	return u, m.Clusters["prod"]
@@ -71,7 +75,13 @@ func TestAUserWithAPlugin(t *testing.T) {
 		u.click("treeitem", "Kit page. "+from)
 		u.isAt("group", "Page Everything")
 		u.reads("group", "Page Everything", from)
-		u.sees("text", "zone none has "+"30 pods")
+		u.sees("text", "zone none has 30 pods")
+		u.sees("image", "The kit")
+		for _, p := range u.client.added.shown {
+			if p.e.Slot.Slot == plugins.ListBanner {
+				testza.AssertTrue(t, p.req.Host.Hidden, "what nobody sees is at rest")
+			}
+		}
 		u.press("Alt+Left")
 		u.sees("item", pod(0))
 	})
@@ -79,7 +89,7 @@ func TestAUserWithAPlugin(t *testing.T) {
 		u.press("Ctrl+K")
 		u.types("voyage")
 		u.press("Enter")
-		u.sees("text", "zone eu has "+"30 pods")
+		u.sees("text", "zone eu has 30 pods")
 		u.press("Alt+Left")
 	})
 	u.check("one that asks which object", func(u *user) {
@@ -144,3 +154,46 @@ func TestAPluginThatIsLoadedAnew(t *testing.T) {
 }
 
 func pageOf(name, id string) shell.PluginPage { return shell.PluginPage{Plugin: name, ID: id} }
+
+// Pictures of the slots, with NATIVE_SCREENSHOTS=<dir>.
+func TestScreensOfSlots(t *testing.T) {
+	if os.Getenv("NATIVE_SCREENSHOTS") == "" {
+		t.Skip("NATIVE_SCREENSHOTS is not set")
+	}
+	for _, size := range []struct {
+		name  string
+		width int
+	}{{"wide", 1400}, {"narrow", 760}} {
+		m := installed(t, uitest.New(t, two()), map[string]pluginFiles{"kit": kit})
+		m.AllowWrites = true
+		r := open(t, m, size.width, 860)
+		u := sit(t, r.w)
+		u.client = r
+		u.click("item", "prod")
+		u.sees("group", "Kit notice")
+		for theme, th := range map[string]gui.Theme{"dark": look.ThemeDark, "light": look.ThemeLight} {
+			r.w.SetTheme(th)
+			u.settle()
+			name := size.name + "-" + theme
+			r.sh.Sidebar.Toggle("plugins:Workloads")
+			u.settle()
+			r.shot("slots-list-"+name, 1)
+			u.click("item", "pod-0000029")
+			u.sees("button", "Restart")
+			r.shot("slots-object-"+name, 1)
+			u.press("Escape")
+			r.sh.OpenPlugin(pageOf("kit", "all"))
+			u.sees("group", "Page Everything")
+			r.shot("slots-page-"+name, 1)
+			u.press("Alt+Left", "Ctrl+K")
+			u.types("kit")
+			r.shot("slots-palette-"+name, 1)
+			u.press("Escape")
+			u.clickWith(gui.MouseRight, "item", "pod-0000028")
+			r.shot("slots-menu-"+name, 1)
+			u.press("Escape")
+			r.sh.Sidebar.Toggle("plugins:Workloads")
+		}
+		r.close()
+	}
+}

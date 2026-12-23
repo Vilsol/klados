@@ -104,3 +104,7 @@ func (b *Backend) RunCommand(ctx context.Context, id cluster.ContextID, plugin, 
 func (b *Backend) CancelOperation(id string) {
 	b.spawn(func() { _ = b.plugin.CancelOperation(id) }) // one that is not known any more has ended
 }
+
+func (b *Backend) UseKladosColumns(gvr string, on bool) {
+	b.spawn(func() { _ = b.plugin.UseKladosColumns(gvr, on) }) // nothing is saved here, which is all that could fail
+}

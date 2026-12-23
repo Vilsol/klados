@@ -74,14 +74,14 @@ func (l *List) drawHead(dc *gui.DrawContext, pinned bool) {
 		dc.Text(look.Snap(dc, tx), y, title, style)
 		if c.Plugin != "" {
 			mark := gui.CurrentTheme().TextStyleIconSmall
-			mark.Color, mark.Size = l.c.Muted, 10
+			mark.Color, mark.Size = l.c.Muted, 13
 			mx := tx + width + 4
 			if c.Align == resource.AlignRight {
 				mx = tx - markWidth
 			} else {
 				width += markWidth
 			}
-			dc.Text(look.Snap(dc, mx), y+2, gui.IconPlug, mark)
+			dc.Text(look.Snap(dc, mx), y+1, gui.IconPlug, mark)
 		}
 		if sorted {
 			ax, ay := tx+width+6, dc.Height/2

@@ -270,7 +270,7 @@ func (a *App) slotsChanged() {
 // toolkit has no name for this kind of text.
 func markOf(c *look.Colors) gui.View {
 	style := gui.CurrentTheme().TextStyleIconSmall
-	style.Color, style.Size = c.Muted, 11
+	style.Color, style.Size = c.Muted, 14
 	return gui.RTF(gui.RTFCfg{Mode: gui.TextModeSingleLine, RichText: gui.RichText{Runs: []gui.RichTextRun{gui.RichRun(gui.IconPlug, style)}}})
 }
 
@@ -335,6 +335,21 @@ func (a *App) bannersOver(w *gui.Window, c *look.Colors, gvr string, width float
 		}))
 	}
 	return out
+}
+
+// columnsOf says that a plugin chose the columns of a list.
+func (a *App) columnsOf(c *look.Colors, l *shell.List) []gui.View {
+	of := l.ColumnsOf()
+	if of == "" {
+		return nil
+	}
+	return []gui.View{gui.Row(bareRow(gui.ContainerCfg{
+		ID: "list:columns-of", Sizing: gui.FitFit, Spacing: gui.SpacingPx(5), VAlign: gui.VAlignMiddle, A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: "The plugin " + of + " chose the columns"},
+		Content: []gui.View{markOf(c), look.Small("Columns by "+of, c.Muted), look.Button{ID: "list:own-columns", Label: "Show klados' own", Bare: true, Do: func(w *gui.Window) {
+			a.b.UseKladosColumns(l.GVR, true)
+			a.list.Focus(w)
+		}}.View(c)},
+	}))}
 }
 
 // pluginTabs puts the tabs of plugins among a kind's own, whose orders are 100,

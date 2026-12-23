@@ -69,6 +69,12 @@ func TestAUserWithTheNodeAnnotator(t *testing.T) {
 		u.reads("button", "Taints", "from the plugin node-annotator")
 		u.reads("item", node, "Taints 0 taints")
 	})
+	u.check("it chose the columns, which can be klados' own again", func(u *user) {
+		u.sees("group", "The plugin node-annotator chose the columns")
+		u.click("button", "Show klados' own")
+		u.misses("group", "The plugin node-annotator chose the columns")
+		u.sees("button", "Roles")
+	})
 	u.check("a click on a cell is about the node of its row", func(u *user) {
 		row, column := u.point("item", node), u.point("button", "Taints")
 		u.mouse(gui.EventMouseMove, gui.MouseInvalid, column.x, row.y)

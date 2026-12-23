@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -50,7 +51,7 @@ func (t *opened) draws(id string, tools tmpl.Tools, memory panelview.Scope) {
 		ID: id, Plugin: t.req.Plugin, Site: t.place, Tools: tools, Said: true, Tell: a.toasts.Tell, Host: panelview.NewHost(a.ctx, a.b, t.off, t.shown), Memory: a.panels.Memory(memory),
 		Handlers: tmpl.Handlers{
 			Open: func(_ *gui.Window, ref *model.Ref) { a.openRef(ref) }, External: a.openLink, Filter: func(_ *gui.Window, gvr, key, value string) { a.sh.OpenFiltered(gvr, "label:"+key+"="+value) },
-			Action: t.do, SelectTab: t.selectTab, Text: t.text,
+			Action: t.do, SelectTab: t.selectTab, Text: t.text, Asset: t.asset,
 		},
 		Input: func(in realtime.PanelInput) {
 			if t.live != nil {
@@ -59,6 +60,16 @@ func (t *opened) draws(id string, tools tmpl.Tools, memory panelview.Scope) {
 		},
 		Sources: a.sources(nil),
 	})
+}
+
+// asset is the file of an image that the plugin brought.
+func (t *opened) asset(src string) string {
+	rel, ok := strings.CutPrefix(src, "/plugins/"+t.req.Plugin+"/")
+	p, known := t.a.plugins.Plugin(t.req.Plugin)
+	if !ok || !known || !strings.HasPrefix(rel, "assets/") || !filepath.IsLocal(rel) {
+		return ""
+	}
+	return filepath.Join(p.Dir, rel)
 }
 
 // look opens the template at the first look, and tells it since then whether

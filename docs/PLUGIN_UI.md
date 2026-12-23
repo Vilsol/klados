@@ -3346,6 +3346,9 @@ The browser checks of the `plugins` group run all five slots with
 Both of these have klados' mark (4.18) beside them: an action may be called "Restart", like
 klados' own.
 
+The native client has the same slots; where each stands there, and what it does otherwise,
+is in PLUGIN_ARCHITECTURE.md, "The native client".
+
 ### 4.18 Slots about no object in the web app (T31)
 
 Code: `PluginSidebarGroup`, `PluginWidgets`, `PluginCards` and `PluginBanners.svelte` in
@@ -5739,7 +5742,7 @@ Wave 1 is `ui/1.0`; wave 2 is `ui/1.1`.
 | T16 | Host mutations: `patch`, `apply`, `delete`, `ifUnchanged`, preview diff, undo, audit, recent actions. **Done** (4.10.6) | `internal/services/pluginaction_effects.go` | T15 |
 | T17 | Wasm data functions: `plugin_data`, cache, invalidation, `ui.invalidate`. **Done** (6.1) | `internal/plugin/datafn.go`, `host_api.go`, `ui/panel/functions.go` | T2 |
 | T18 | Wasm actions: `plugin_action`, targets, results, write tracking, `mutates` enforcement, `k8s.patch`. **Done** (6.2) | `internal/plugin/action.go`, `host_api.go`, `internal/services/plugin_writes.go` | T2 |
-| T19 | Operations. **Done** (6.3); the native client's drawing is missing | `internal/plugin/operation.go`, `internal/services/pluginaction_operation.go`, `frontend/src/lib/stores/operations.svelte.ts` | T18, T15 |
+| T19 | Operations. **Done** (6.3), on both frontends | `internal/plugin/operation.go`, `internal/services/pluginaction_operation.go`, `frontend/src/lib/stores/operations.svelte.ts` | T18, T15 |
 | T20 | Go SDK and `host_api.v1.json` for T17 to T19. **Done** (6.1 to 6.3) | `sdk/go`, `schemas/host_api.v1.json` | T17, T18 |
 | T21 | Web values as leaf components (no imports from `plugins/` or `realtime/`); `ViewCell` uses them; `formatAge` for the future; icon set | `frontend/src/lib/plugins/ui/values/`, `ViewCell.svelte`, `utils/age.ts` | T2 |
 | T22 | Web display blocks and containers | `frontend/src/lib/plugins/ui/blocks/` | T21 |

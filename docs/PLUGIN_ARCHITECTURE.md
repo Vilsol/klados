@@ -191,7 +191,7 @@ A plugin is code of a stranger. klados runs none before the user agreed to what 
 
 The question says what the plugin may read and change, by kind, the most dangerous first (`plugin.Grants`; docs/PLUGIN_UI.md, 7.4), and what of it nothing in the plugin uses. A no throws the staged files away: the installed version, its storage and its consent stay as they were. A yes installs the files that were looked at, whatever became of where they came from. When what the question compared changed meanwhile (another upgrade, files on disk), nothing is installed and klados asks again. A plugin whose files do not load is not installed.
 
-**What is kept.** `plugins.json`, beside `config.json`, has for each plugin its folder, name, version, source, the permissions, the digest of the manifest and of the JavaScript that were agreed to (`plugin.Consent`). Nothing that a plugin reaches writes it: not its archive, its storage, its `/data` or its templates. JavaScript that the user trusts with the whole of klados can answer a question for the user, and the text of that switch says so. Uninstalling a plugin removes its consent. A file that is corrupt is moved aside, and agrees to nothing.
+**What is kept.** `plugins.json`, beside `config.json`, has which plugins are disabled, and for each plugin its folder, name, version, source, the permissions, the digest of the manifest and of the JavaScript that were agreed to (`plugin.Consent`). Nothing that a plugin reaches writes it: not its archive, its storage, its `/data` or its templates. JavaScript that the user trusts with the whole of klados can answer a question for the user, and the text of that switch says so. Uninstalling a plugin removes its consent. A file that is corrupt is moved aside, and agrees to nothing.
 
 **At each load** the manifest on disk is held to the consent. A plugin that nobody agreed to, or whose manifest asks for more by now, is listed as "Off until you agree" (status `asks`), and nothing but its manifest is read. So is a folder with the name of an agreed plugin in its manifest and another folder name; it takes neither the name nor the storage. Other changes of the files on disk are not asked about: whoever can write there can replace klados itself. The digest that is kept is not a signature: klados does not know who made a plugin.
 
@@ -212,7 +212,7 @@ The desktop app, the native client, `klados serve` and `klados plugin` of one us
 - **What a user says of a plugin holds in all of them**: the consent, and whether it is disabled, are in `plugins.json` (`plugin.Consents`), which is read each time and changed under a lock. Each klados watches that file and the plugins folder, so a plugin that one installs, upgrades, disables, enables or uninstalls changes in the others within a second. What the owner has not saved yet when another klados upgrades the plugin is kept.
 - **The compilation cache** loses only what no klados started with for a day.
 
-Until 2.3.0 the disabled plugins were in `config.json`; the first start takes them over. A klados from before this rule takes no lock: beside one, the last to save a plugin's storage wins.
+The disabled plugins were in `config.json` once; the first start takes them over. A klados from before this rule takes no lock: beside one, the last to save a plugin's storage wins.
 
 ### Decided for the owner
 
@@ -231,7 +231,29 @@ Each is the safe default where the specification left it open.
 
 ### The native client
 
-It loads no plugins of its own today. Once it does, it calls `InstallPlugin`, `ReviewPlugin`, `AgreeToPlugin` and `DeclinePlugin` as the web app does and draws `PluginQuestion` as it comes: the plugin's own words apart from klados', the focus on Cancel. It runs no components, so it never offers to trust them. A button, menu entry or palette row whose action has `mutates` and no `confirm` says what it changes at once (`changesAtOnce` in `frontend/src/lib/plugins/ui/actions/state.ts`), as its description; the conformance files leave that out until then. A list whose descriptor has `plugin` and not `kladosColumns` has the mark, with `UseKladosColumns` behind it.
+`klados-native --plugins` loads the plugins of the same folder, beside a desktop app that has them open, too (see "Several klados, one plugins folder"); without the flag it loads none, and its plugins page says so. How to make it the default is in the package comment of `internal/ui/boot`.
+
+**The page** (palette: "Manage plugins"; `internal/ui/plugins/page.go`, `internal/native/app/plugins.go`) has what that of the web has: status, "Not confirmed", errors, warnings, what each may do, installing from a file or a registry with a login, upgrade, reload, disable, uninstall, development, and the operations. `PluginQuestion` is drawn as it comes: klados' words first, the plugin's own in a box that says so, the keyboard on Cancel. A yes is not taken for the first half second, nor from a key that is held down, here as for the question of an action (on the web only the latter has this). JavaScript components never run here: the client offers no trust in them, a yes leaves the trust that the user gave in the desktop app, and the card says how many parts are missing.
+
+**The slots** (`internal/native/app/slots.go`):
+
+| Slot | Where it is |
+|---|---|
+| `detailTab` | The tab bar, by `order` among the kind's own (100, 200, …); one with a `when` or a `${}` in its label comes and goes |
+| `overviewField` | Under "From plugins", below klados' own overview |
+| `listColumn` | A column of the list, under the id `<plugin>/<id>`, with its order, width, sort, filter (`column:`) and click |
+| `contextMenu` | Last in the row menu, by `group`; `actions` are lines of their own, as the toolkit's menus have no sub-menu that can be read |
+| `objectAction` | The toolbar, after klados' own actions that destroy nothing |
+| `command` | The palette; with `target: picker` it asks for the object next |
+| `sidebarEntry`, `page` | Groups below klados' own; a page takes the place of the list and is in the history |
+| `headerWidget`, `statusBar` | On one line of 24 px, at most 224 wide, as far as there is room |
+| `listBanner` | Above the list, at most 112 px high, until the user puts it away |
+
+Not there: `overviewCard` (the client has no page about a cluster), `settings`, `createForm`, and port-forwards. The declarative `sidebar` and `commands` of a manifest are there; whatever is a `component` without a template of its id is not.
+
+Each entry has klados' mark, a plug, and "From the plugin `<name>`" for a screen reader. A list whose columns a plugin's descriptor chose says so, with "Show klados' own" (until the client ends, as it does not write `config.json`). What nobody looks at is hidden from the panel manager and asks for nothing. What a plugin adds goes at once when it is disabled, uninstalled or broken, and stays open while it is loaded anew. A panic in drawing a template is logged and stays in its place.
+
+A button, menu entry or palette row whose action has `mutates` and no `confirm` says what it changes at once (`panelview.ChangesAtOnce`, `changesAtOnce` in `actions/state.ts`), and the conformance files compare it.
 
 ---
 

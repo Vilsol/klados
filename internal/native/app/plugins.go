@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/plugin"
+	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/ui/backend"
 	"github.com/Vilsol/klados/internal/ui/list"
@@ -44,6 +46,18 @@ func (a *App) followPlugins(w *gui.Window) {
 		}
 		a.changed(w)
 	})
+	if a.b.LoadsPlugins() {
+		a.b.OnTopics(a.ctx, []string{"plugin:error", "plugin:asks"}, func(e realtime.TopicEvent) {
+			var of struct{ Name, Error string }
+			switch _ = json.Unmarshal(e.Payload, &of); {
+			case of.Name == "":
+			case e.Name == "plugin:asks":
+				a.tell(w, "warn", "The plugin "+of.Name+" is off until you agree to what it may do", "")
+			default:
+				a.tell(w, "bad", "The plugin "+of.Name+" failed", panelview.Head(panelview.Clean(of.Error), 500))
+			}
+		})
+	}
 	a.manage = plugins.Manage(a.ctx, a.b, a.plugins, plugins.Options{
 		Changed: w.InvalidateLayout, Tell: func(tone, text, details string) { a.tell(w, tone, text, details) }, Asks: func() { a.askPlugin(w) },
 	})
