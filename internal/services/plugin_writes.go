@@ -384,10 +384,7 @@ func trueFirst[T any](list []T, is func(T) bool) {
 // plugin says of it. mutates: it might have. err is why there is no answer of the
 // plugin.
 func commandOutcome(w writesOf, mutates bool, ans plugin.ActionAnswer, err error) (ActionOutcome, error) {
-	saw := summary(w.done, didWords)
-	if saw != "" {
-		saw = strings.ToUpper(saw[:1]) + saw[1:]
-	}
+	saw := sentenceOf(summary(w.done, didWords))
 	after := func(msg string) string {
 		if saw == "" {
 			return msg

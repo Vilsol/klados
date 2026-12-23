@@ -12,7 +12,7 @@ import {toJsonBytes} from "$lib/transport/clients";
 
 const none = new Uint8Array();
 const panel = {pluginName: "p", slot: "detailTab", templateId: "t", context: "k1", revision: 7n, targetUid: "u1"};
-const answer = (over: object) => ({status: 1, refusal: 0, message: "", confirmationJson: none, performJson: none, successJson: none, undoSeconds: 0, previewJson: none, fieldErrors: {}, ...over});
+const answer = (over: object) => ({status: 1, refusal: 0, message: "", confirmationJson: none, performJson: none, successJson: none, undoSeconds: 0, previewJson: none, fieldErrors: {}, operationId: "", ...over});
 
 describe("RunAction", () => {
   beforeEach(() => runAction.mockReset());
@@ -20,7 +20,7 @@ describe("RunAction", () => {
   it("sends the click and reads the answer", async () => {
     runAction.mockResolvedValue(answer({performJson: toJsonBytes({kind: "copy", text: "web"}), successJson: toJsonBytes({toast: "Copied"})}));
     const res = await RunAction({invocation: "i", panel, action: "0:name", input: {n: 1}});
-    expect(res).toEqual({status: "ok", refusal: "", message: "", confirmation: null, perform: {kind: "copy", text: "web"}, success: {toast: "Copied"}, undoSeconds: 0, fieldErrors: {}});
+    expect(res).toEqual({status: "ok", refusal: "", message: "", confirmation: null, perform: {kind: "copy", text: "web"}, success: {toast: "Copied"}, undoSeconds: 0, fieldErrors: {}, operation: ""});
     expect(runAction).toHaveBeenCalledWith({invocationId: "i", panel, action: "0:name", row: undefined, inputJson: toJsonBytes({n: 1}), confirms: "", typed: ""});
   });
 
@@ -50,7 +50,7 @@ describe("RunAction", () => {
       return out;
     };
     expect(await words("status", PluginRunActionResponse_Status)).toEqual({
-      OK: "ok", SENT: "sent", CONFIRM: "confirm", REFUSED: "refused", ERROR: "error", UNCERTAIN: "uncertain",
+      OK: "ok", SENT: "sent", CONFIRM: "confirm", REFUSED: "refused", ERROR: "error", UNCERTAIN: "uncertain", RUNNING: "running",
     });
     const refusals = await words("refusal", PluginRunActionResponse_Refusal);
     for (const [name, word] of Object.entries(refusals)) {

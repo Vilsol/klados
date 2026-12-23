@@ -141,11 +141,13 @@ type TableSort struct {
 }
 
 // SortOf is the order the user chose, else the template's.
-func (r *Rows) SortOf(m Memory, k string) TableSort {
+func (r *Rows) SortOf(m Memory, k string) TableSort { return sortOf(m, k, r.Table) }
+
+func sortOf(m Memory, k string, t *model.BlockTable) TableSort {
 	if chosen, ok := m.s.chosen[m.of("sort", k)].(TableSort); ok {
 		return chosen
 	}
-	if d := r.Table.DefaultSort; d != nil {
+	if d := t.DefaultSort; d != nil {
 		return TableSort{d.Column, Or(d.Desc, false)}
 	}
 	return TableSort{}

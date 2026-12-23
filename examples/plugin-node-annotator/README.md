@@ -41,6 +41,10 @@ Opens an **Annotations** tab on any node's detail drawer showing:
 
 `ui/node-check.yaml` and `ui/node-menu.yaml` set the annotation `klados.io/checked-at` with a patch that klados itself makes, which is why the manifest asks for `patch` on nodes. The button asks first. The row menu also has **Copy Node Name**.
 
+### Check all nodes (page "Node overview")
+
+`check-nodes` in `main.go` is an operation (`sdk.OnOperation`): it marks a few nodes with each step. klados shows how it goes at the bottom right, with **Cancel**, also when the user goes to another page.
+
 ### In the window
 
 - **Header** — how many nodes are ready, which leads to the page below. **Status bar** — the plugin's version

@@ -80,12 +80,28 @@ func (s *Site) Allowed(block string, ref *model.Ref) (to realtime.ObjectRef, own
 	default:
 		return to, false, fmt.Sprintf("a %s block shows only the panel's own object", block)
 	}
+	return to, false, s.denies(gvr, verbs...)
+}
+
+// View says why a table over a view of that kind may show nothing, "" if it may
+// be opened: with the panel's cluster, whatever the model says.
+func (s *Site) View(gvr string) (refused string) {
+	switch {
+	case s == nil || s.Object.Context == "":
+		return "this place shows no cluster"
+	case gvr == "":
+		return "it names no kind"
+	}
+	return s.denies(gvr, "list", "watch")
+}
+
+func (s *Site) denies(gvr string, verbs ...string) string {
 	for _, verb := range verbs {
-		if refused = s.denied(gvr, verb); refused != "" {
-			return to, false, refused
+		if s.Access != nil && !s.Access.AllowsResource(gvr, verb) {
+			return fmt.Sprintf("plugin %q is not permitted to %s %s", s.Plugin, verb, gvr)
 		}
 	}
-	return to, false, ""
+	return ""
 }
 
 // Pods is why a block with the logs or the shells of pods shows none, "" if it
@@ -103,14 +119,7 @@ func (s *Site) Pods(block string) string {
 }
 
 // Edits is why the objects of a kind cannot be edited here, "" if they can.
-func (s *Site) Edits(gvr string) string { return s.denied(gvr, "update") }
-
-func (s *Site) denied(gvr, verb string) string {
-	if s.Access == nil || s.Access.AllowsResource(gvr, verb) {
-		return ""
-	}
-	return fmt.Sprintf("plugin %q is not permitted to %s %s", s.Plugin, verb, gvr)
-}
+func (s *Site) Edits(gvr string) string { return s.denies(gvr, "update") }
 
 // Owner is an object that owns the one before it. Its GVR is "" if the cluster
 // does not serve its kind.

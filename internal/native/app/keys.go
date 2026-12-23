@@ -357,9 +357,14 @@ func (a *App) keepFocus(w *gui.Window) {
 	a.home = false
 	if id != to {
 		a.sent = true
+		// The pane of an object keeps the keyboard until its tab is there. Who
+		// clicked on a button of it meanwhile stays there.
+		waited := id == objectPane && a.page != nil
 		w.QueueCommand(func(w *gui.Window) {
 			a.sent = false
-			w.SetFocus(to)
+			if now := w.FocusID(); !waited || now == id || now == "" {
+				w.SetFocus(to)
+			}
 			w.InvalidateLayout()
 		})
 	}

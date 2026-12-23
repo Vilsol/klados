@@ -124,6 +124,40 @@ func Duration(seconds float64, precision int) string {
 	return b.String()
 }
 
+// Live is the time since a moment, or until one, as a duration, and when that
+// reads otherwise.
+func Live(at, now time.Time, since bool, precision int) (text string, until time.Time) {
+	d := at.Sub(now)
+	if since {
+		d = -d
+	}
+	if since || d > 0 {
+		until = now.Add(turns(d, since, precision))
+	}
+	return Duration(d.Seconds(), precision), until
+}
+
+// turns is how long a live duration goes on to read as it does. Its last unit
+// is that of seconds until the ones before it fill the precision.
+func turns(d time.Duration, up bool, precision int) time.Duration {
+	units := []time.Duration{day, time.Hour, time.Minute, time.Second}
+	last := time.Second
+	for i, u := range units {
+		if d >= u {
+			last = units[min(i+precision-1, len(units)-1)]
+			break
+		}
+	}
+	rest := d % last
+	if rest < 0 {
+		rest += last
+	}
+	if up {
+		return last - rest
+	}
+	return rest + time.Millisecond
+}
+
 // Percent of a fraction, 0 to 100.
 func Percent(f float64) int {
 	if math.IsNaN(f) {

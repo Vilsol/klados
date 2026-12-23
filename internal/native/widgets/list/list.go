@@ -62,6 +62,25 @@ type Options struct {
 	// Facets asks the source for the values that the filter box offers; nil
 	// offers none. A newer call may replace one that has no answer yet.
 	Facets func([]realtime.FacetRequest, func([]realtime.FacetResult))
+
+	// The rest is for Rows, where the owner draws what is around them.
+
+	// Box is the ID of the box to filter in, which / and Ctrl+F go to, "" for
+	// none.
+	Box string
+	// OnCell is told of a click on a cell first, and says whether it was for it.
+	OnCell func(w *gui.Window, row realtime.ObjectKey, column string) bool
+	// Side draws the right end of each row, which does not scroll sideways, if it
+	// has a Width.
+	Side *Side
+}
+
+// Side is what stands at the right end of the rows. Pointer only: whatever it
+// does is in the menu of the row too.
+type Side struct {
+	Title string
+	Width float32
+	Row   func(realtime.ObjectKey) gui.View
 }
 
 // List is the widget. It belongs to the UI goroutine.
@@ -79,10 +98,12 @@ type List struct {
 	smallH float32
 	headH  float32
 
-	// measure and measureSmall are the widths of a string in body and small.
-	measure, measureSmall func(string) float32
+	// measure, measureSmall and measureMono are the widths of a string in body,
+	// small and mono.
+	measure, measureSmall, measureMono func(string) float32
 
 	window  *gui.Window
+	bare    bool // drawn by Rows
 	focused bool
 	version uint64 // of what is drawn but is not the Table's
 	bodyY   float32
@@ -152,6 +173,9 @@ func New(t *core.Table, opt Options) *List {
 	return l
 }
 
+// SetLabel says what is listed from now on.
+func (l *List) SetLabel(label string) { l.opt.Label = label }
+
 func (l *List) id(part string) string { return l.opt.ID + ":" + part }
 
 // Changed takes in what is new at the source, and draws if that shows. Call it
@@ -194,15 +218,23 @@ func (l *List) wake(w *gui.Window) {
 	})
 }
 
+// Rest does nothing by itself until the List is drawn again.
+func (l *List) Rest() {
+	if l.timer != nil {
+		l.timer.Stop()
+		l.timer = nil
+	}
+	l.timeAt = time.Time{}
+	if l.counting != nil {
+		l.counting.Stop()
+		l.counting = nil
+	}
+}
+
 // Close stops the timer. The List is not to be used afterwards.
 func (l *List) Close() {
 	l.closed = true
-	if l.timer != nil {
-		l.timer.Stop()
-	}
-	if l.counting != nil {
-		l.counting.Stop()
-	}
+	l.Rest()
 }
 
 // Focus gives the rows the keyboard.
@@ -210,13 +242,20 @@ func (l *List) Focus(w *gui.Window) { w.SetFocus(l.id("rows")) }
 
 // FocusFilter gives it to the filter box.
 func (l *List) FocusFilter(w *gui.Window) {
-	w.SetFocus(l.id("filter"))
+	id := l.id("filter")
+	if l.bare {
+		id = l.opt.Box
+	}
+	w.SetFocus(id)
 	w.InvalidateLayout()
 }
 
 // Shortcut handles the keys that work wherever the focus is: / and Ctrl+F go
 // to the filter box. The owner passes on what nothing else took.
 func (l *List) Shortcut(e *gui.Event, w *gui.Window) bool {
+	if l.bare && l.opt.Box == "" {
+		return false
+	}
 	if (e.Type == gui.EventKeyDown && e.KeyCode == gui.KeyF && e.Modifiers == gui.ModCtrl) ||
 		(e.Type == gui.EventChar && e.CharCode == '/') {
 		l.FocusFilter(w)
@@ -247,6 +286,7 @@ func (l *List) setStyles(w *gui.Window) {
 	l.c = look.Current()
 	l.body = gui.TextStyle{Family: theme.TextStyleBody.Family, Size: fontSize, Color: l.c.Fg}
 	l.small, l.head = l.body, l.body
+	l.mono = gui.TextStyle{Family: theme.TextStyleCodeSmall.Family, Size: fontSize - 1, Color: l.c.Fg}
 	l.small.Size, l.head.Size = smallSize, smallSize
 	l.head.Color, l.head.LetterSpacing = l.c.Muted, 0.5
 	width := func(style gui.TextStyle) func(string) float32 {
@@ -261,12 +301,40 @@ func (l *List) setStyles(w *gui.Window) {
 		}
 		return tm.FontHeight(style)
 	}
-	l.measure, l.measureSmall = width(l.body), width(l.small)
+	l.measure, l.measureSmall, l.measureMono = width(l.body), width(l.small), width(l.mono)
 	l.bodyH, l.smallH, l.headH = height(l.body), height(l.small), height(l.head)
 }
 
 // View is the widget, as large as there is room.
 func (l *List) View(w *gui.Window) gui.View {
+	l.prepare(w)
+	return gui.Column(gui.ContainerCfg{
+		Sizing:     gui.FillFill,
+		Color:      l.c.Bg,
+		Padding:    gui.PaddingNone,
+		Spacing:    gui.NoSpacing,
+		SizeBorder: gui.NoBorder,
+		Content:    []gui.View{l.toolbar(), l.grid(w)},
+	})
+}
+
+// Height is what Rows needs to show so many of them.
+func (l *List) Height(rows int) float32 {
+	h := headerHeight + float32(rows)*l.T.RowHeight()
+	if size, across := l.across(); across > size && size > 0 {
+		h += look.BarWidth
+	}
+	return h
+}
+
+// Rows is the header and the rows alone, without a colour behind them.
+func (l *List) Rows(w *gui.Window) gui.View {
+	l.bare = true
+	l.prepare(w)
+	return l.grid(w)
+}
+
+func (l *List) prepare(w *gui.Window) {
 	l.window = w
 	l.setStyles(w)
 	if f := w.IsFocus(l.id("rows")); f != l.focused {
@@ -279,14 +347,6 @@ func (l *List) View(w *gui.Window) gui.View {
 		w.QueueCommand(func(w *gui.Window) { w.InvalidateLayout() })
 	}
 	l.wake(w)
-	return gui.Column(gui.ContainerCfg{
-		Sizing:     gui.FillFill,
-		Color:      l.c.Bg,
-		Padding:    gui.PaddingNone,
-		Spacing:    gui.NoSpacing,
-		SizeBorder: gui.NoBorder,
-		Content:    []gui.View{l.toolbar(), l.grid(w)},
-	})
 }
 
 func (l *List) text(s string, style gui.TextStyle, c gui.Color) gui.View {
@@ -372,7 +432,7 @@ func (l *List) grid(w *gui.Window) gui.View {
 		Content: []gui.View{
 			l.menu(w),
 			l.titles(),
-			halves("head", canvas(gui.DrawCanvasCfg{ID: "corner", Sizing: gui.FixedFill, Width: look.BarWidth, OnDraw: l.drawCorner}),
+			halves("head", canvas(gui.DrawCanvasCfg{ID: "corner", Sizing: gui.FixedFill, Width: l.sideWidth() + look.BarWidth, OnDraw: l.drawCorner}),
 				gui.DrawCanvasCfg{OnClick: l.onHeadPress, OnMouseMove: l.onHeadMove, OnMouseLeave: l.onHeadLeave, OnMouseScroll: l.onWheel}, l.drawHead),
 		},
 	})
@@ -382,7 +442,7 @@ func (l *List) grid(w *gui.Window) gui.View {
 		Content: []gui.View{
 			l.rowMenu(w),
 			l.rows(),
-			halves("body", l.vbar.View(l.c, version), gui.DrawCanvasCfg{
+			halves("body", l.side(l.vbar.View(l.c, version)), gui.DrawCanvasCfg{
 				OnClick: l.onPress, OnMouseMove: l.onMove, OnMouseLeave: l.onLeave, OnMouseScroll: l.onWheel,
 			}, l.drawBody),
 			l.message(),
@@ -392,16 +452,18 @@ func (l *List) grid(w *gui.Window) gui.View {
 	if size, across := l.across(); across > size && size > 0 {
 		content = append(content, l.hbar.View(l.c, version))
 	}
-	state := gui.AccessStateNone
+	state, says := gui.AccessStateNone, core.Count(l.T.Total())+" items, "+l.T.Status().Label
 	if l.T.Body() <= core.BodyLoading {
-		state = gui.AccessStateBusy
+		if state = gui.AccessStateBusy; l.bare {
+			says = ""
+		}
 	}
 	return gui.Column(gui.ContainerCfg{
 		ID:         l.id("rows"),
 		Focusable:  true,
 		A11YRole:   gui.AccessRoleGrid,
 		A11YState:  state,
-		A11YCfg:    gui.A11YCfg{A11YLabel: l.opt.Label, A11YDescription: core.Count(l.T.Total()) + " items, " + l.T.Status().Label},
+		A11YCfg:    gui.A11YCfg{A11YLabel: l.opt.Label, A11YDescription: says},
 		Sizing:     gui.FillFill,
 		Padding:    gui.PaddingNone,
 		Spacing:    gui.NoSpacing,
@@ -451,6 +513,10 @@ func bare(content []gui.View) gui.View {
 	})
 }
 
+func none() gui.View {
+	return gui.Row(gui.ContainerCfg{Sizing: gui.FixedFixed, Width: 0, Height: 0, Padding: gui.PaddingNone})
+}
+
 // message is what stands in place of rows.
 func (l *List) message() gui.View {
 	var title, text string
@@ -460,11 +526,13 @@ func (l *List) message() gui.View {
 		title = "No resources found"
 		if l.T.Filtered() {
 			title, clear = "No resources match this filter", true
+		} else if l.bare {
+			return none() // the owner has the words for it
 		}
 	case core.BodyStatus:
 		title, text = l.T.Status().Label, l.T.Status().Message
 	default:
-		return gui.Row(gui.ContainerCfg{Sizing: gui.FixedFixed, Width: 0, Height: 0, Padding: gui.PaddingNone})
+		return none()
 	}
 	content := []gui.View{l.text(title, l.body, l.c.Fg)}
 	if text != "" {
@@ -500,7 +568,7 @@ func (l *List) placeRows(ctx gui.EventCtx) {
 	}
 	s := stack.Shape
 	l.bodyY = s.Y
-	if w, h := s.Width-look.BarWidth, s.Height; w != l.width || h != l.height {
+	if w, h := s.Width-look.BarWidth-l.sideWidth(), s.Height; w != l.width || h != l.height {
 		l.width, l.height = w, h
 		l.T.Frame(w, h)
 		ctx.Window.InvalidateLayout() // the columns are placed by the width
@@ -522,15 +590,26 @@ func (l *List) placeTitles(ctx gui.EventCtx) {
 	if len(stack.Children) < 2 {
 		return
 	}
-	titles := stack.Children[1].Children
+	cells := stack.Children[1].Children
 	l.headX, l.headY = stack.Shape.X, stack.Shape.Y
-	if all := len(l.T.Columns()); all < len(titles) {
-		sh := titles[all].Shape
-		sh.X, sh.Y, sh.Width, sh.Height = l.headX, l.headY, Gutter, stack.Shape.Height
+	place := func(cell *gui.Layout, from, to float32) {
+		parts := []*gui.Shape{cell.Shape}
+		for i := range cell.Children {
+			parts = append(parts, cell.Children[i].Shape)
+		}
+		for _, sh := range parts {
+			sh.X, sh.Y, sh.Width, sh.Height = l.headX+from, l.headY, to-from, stack.Shape.Height
+		}
 	}
-	for i := range min(len(titles), len(l.T.Columns())) {
-		sh := titles[i].Shape
+	if l.ticks() && len(cells) > 0 {
+		place(&cells[0], 0, Gutter)
+		cells = cells[1:]
+	}
+	for i := range min(len(cells), len(l.T.Columns())) {
 		from, to := l.titleSpan(i)
-		sh.X, sh.Y, sh.Width, sh.Height = l.headX+from, l.headY, to-from, stack.Shape.Height
+		place(&cells[i], from, to)
+	}
+	if i := len(l.T.Columns()); i < len(cells) {
+		place(&cells[i], l.width, l.width+l.sideWidth())
 	}
 }

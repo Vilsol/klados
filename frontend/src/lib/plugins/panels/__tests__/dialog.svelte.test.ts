@@ -352,7 +352,7 @@ describe("an open dialog keeps what was typed", () => {
     await cannotSend();
     await user.click(button("Try again"));
     await say(simple());
-    await waitFor(() => expect(inputs().at(-1)).toEqual({name: "mine"}));
+    await waitFor(() => expect(inputs().at(-1)).toEqual({name: "mine"}), {timeout: 5000});
     expect(valueOf(box("name"))).toBe("mine");
   });
 

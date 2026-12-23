@@ -28,6 +28,7 @@
   import VolumeBrowserDialog from "$lib/components/VolumeBrowserDialog.svelte";
   import VolumeBrowserCollisionDialog from "$lib/components/VolumeBrowserCollisionDialog.svelte";
   import OrphanCleanupToast from "$lib/components/OrphanCleanupToast.svelte";
+  import PluginOperations from "$lib/components/PluginOperations.svelte";
   import {volumeBrowserStore} from "$lib/stores/volumeBrowser.svelte";
   import {notificationStore} from "$lib/stores/notification.svelte";
   import {focusedPVC} from "$lib/utils/focusedPVC";
@@ -415,4 +416,8 @@
   {/if}
   <OrphanCleanupToast />
 {/if}
-<Notification />
+<Notification>
+  {#if !panelId}
+    <PluginOperations />
+  {/if}
+</Notification>

@@ -117,6 +117,9 @@ func (p *Panel) Rest() {
 			h.tool.Rest(true)
 		}
 	}
+	for _, v := range p.views {
+		v.rest()
+	}
 }
 
 func (h *hosted) end() {
@@ -133,6 +136,11 @@ func (p *Panel) Settled() bool {
 	}
 	for _, h := range p.hosts {
 		if !h.settled() {
+			return false
+		}
+	}
+	for _, v := range p.views {
+		if v.frame == p.frame && v.l.T.Body() <= list.BodyLoading {
 			return false
 		}
 	}

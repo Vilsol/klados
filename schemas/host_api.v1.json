@@ -325,7 +325,19 @@
         "target": { "oneOf": [{ "$ref": "#/$defs/Target" }, { "type": "null" }], "description": "A write to it that finds another object of its name is refused" },
         "args": { "type": "object" },
         "input": { "type": "object", "description": "The form's values" },
-        "settings": { "type": "object", "description": "The plugin's settings" }
+        "settings": { "type": "object", "description": "The plugin's settings" },
+        "operation": { "$ref": "#/$defs/OperationStep" }
+      }
+    },
+    "OperationStep": {
+      "type": "object",
+      "description": "Since host 2.2.0: the call goes on with a command that answered running (docs/PLUGIN_UI.md, 6.3). The rest of the request is that of the first call",
+      "required": ["id", "step", "cancel"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "description": "The id in the first answer" },
+        "step": { "type": "integer", "minimum": 1, "description": "How many calls came before" },
+        "cancel": { "type": "boolean", "description": "The operation is over, and this is the last call: clean up. message is shown, running means ok" }
       }
     },
     "ActionResponse": {
@@ -333,11 +345,21 @@
       "description": "What the command says. What the user is told goes first by the writes that the host saw",
       "required": ["status"],
       "properties": {
-        "status": { "type": "string", "enum": ["ok", "error", "sent"], "description": "sent: it ran, and has nothing to tell about how it went" },
+        "status": { "type": "string", "enum": ["ok", "error", "sent", "running"], "description": "sent: it ran, and has nothing to tell about how it went. running, since host 2.2.0: call it again, for operation; data and fieldErrors are not read" },
         "message": { "type": "string" },
         "fieldErrors": { "type": "object", "additionalProperties": { "type": "string" }, "description": "With error, by the id of the form's input" },
         "data": { "type": "object", "description": "At most 64 KiB; bound as result in onSuccess" },
-        "refresh": { "type": "array", "items": { "type": "string" }, "description": "Data functions whose results are out of date" }
+        "refresh": { "type": "array", "items": { "type": "string" }, "description": "Data functions whose results are out of date" },
+        "operation": {
+          "type": "object",
+          "description": "With running: how it goes",
+          "properties": {
+            "id": { "type": "string", "maxLength": 256, "description": "What the plugin calls it. That of the first answer comes with every call" },
+            "message": { "type": "string", "description": "For the user, who sees the first 300 bytes" },
+            "fraction": { "type": "number", "minimum": 0, "maximum": 1, "description": "How much is done; left out when it is not known" },
+            "next": { "type": "string", "description": "How long the next call can wait, as 2s or 1m30s; a second at least" }
+          }
+        }
       }
     },
     "ClusterEvent": {

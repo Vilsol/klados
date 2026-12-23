@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "displayName": "Node Annotator",
   "description": "Enriches nodes with taint count and readiness summary (plugins.nodeAnnotator). Demonstrates all SDK capabilities.",
-  "minHostVersion": "0.1.0",
+  "minHostVersion": "2.2.0",
   "permissions": {
     "resources": [
       {

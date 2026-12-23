@@ -422,6 +422,23 @@ func TestActionMakesNoMoreThanSoManyWrites(t *testing.T) {
 }
 
 // Whoever gave up while the call was in the queue was told that nothing is done.
+// What it names is kept until it is answered, so it is no longer than a name.
+func TestActionWritesNameNoNovels(t *testing.T) {
+	r := newActionRig(t, everyWrite, plugin.Limits{}, nil)
+	long := strings.Repeat("x", 1<<19)
+	call := do(true, nil, map[string]any{"gvr": "core.v1.configmaps", "ns": "default", "name": long}, "create", "update", "patch", "delete")
+	_, err := r.Action(t.Context(), call)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, 0, len(r.k8s.take()))
+	list := call.Writes.Close()
+	testza.AssertEqual(t, 4, len(list))
+	for _, w := range list {
+		testza.AssertTrue(t, w.Refused)
+		testza.AssertEqual(t, w.Method+" refused: it names something longer than 1024 bytes", w.Err.Error())
+		testza.AssertEqual(t, "", w.Name)
+	}
+}
+
 func TestActionThatWaitedInTheQueueDoesNotRunLater(t *testing.T) {
 	a := newActionRig(t, everyWrite, plugin.Limits{}, nil)
 	a.storage.Delete("ran")

@@ -18,8 +18,12 @@
   import {ConfirmDialog} from "@klados/ui";
   import {notificationStore} from "$lib/stores/notification.svelte.js";
   import {serverMessage} from "$lib/utils/errors";
+  import {operationsStore} from "$lib/stores/operations.svelte";
+  import PluginOperation from "$lib/components/PluginOperation.svelte";
 
   const OCI_PREFIX_RE = /^oci:\/\//;
+  /** How many operations of a plugin are listed. */
+  const OPERATIONS = 5;
 
   interface ResourcePerm {
     group: string;
@@ -353,6 +357,9 @@
                     {/each}
                   </div>
                 {/if}
+                {#each operationsStore.list.filter((op) => op.plugin === plugin.name).slice(0, OPERATIONS) as op (op.id)}
+                  <div class="mt-1 max-w-md"><PluginOperation {op} /></div>
+                {/each}
               </div>
 
               <!-- Actions -->
