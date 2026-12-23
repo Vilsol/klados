@@ -1,0 +1,10 @@
+text "Clusters"
+text "2 contexts in your kubeconfigs"
+textbox "Filter: name, cluster, user or file"
+list "Clusters" focused
+item "prod" (not connected) selected
+button "Connect prod"
+item "staging" (not connected)
+button "Connect staging"
+text "2 clusters"
+text "Read-only: nothing here changes a cluster  ·  ?: the keys"

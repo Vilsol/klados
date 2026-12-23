@@ -1,0 +1,29 @@
+splitter "Width of the sidebar" (232 pixels. Left and Right change it, Home makes it as it was at first)
+group "Pod pod-0000000"
+text "pod-0000000"
+button "Copy name"
+button "Put the object beside the list"
+button "Close the object"
+text "Pod"
+text "in"
+link "Namespace ns-000"
+text "of"
+text "ReplicaSet app-0000000-7d9c8b6f5"
+toolbar "Actions"
+group "Not possible: this preview was started without --allow-writes" live
+button "Delete" (this preview was started without --allow-writes) disabled
+button "Force Delete" (this preview was started without --allow-writes) disabled
+role-28 "What to show of the pod"
+tab "Overview"
+tab "Logs"
+tab "Terminal"
+tab "Events"
+tab "Metrics"
+tab "YAML"
+tab "Drift" selected
+group "No last applied configuration. kubectl apply keeps what it was given in an annotation of the object, and drift is what differs from that. This object has none: it was made in another way, or with kubectl apply --server-side." focused
+text "No last applied configuration"
+text "kubectl apply keeps what it was given in an annotation of the object, and drift is what differs from that. This object has none: it was made in another way, or with kubectl apply --server-side."
+link "Connection: connected. What can be done"
+text "·  Kubernetes v1.35.0-klados-synthetic"
+text "Read-only: nothing here changes a cluster  ·  ?: the keys"

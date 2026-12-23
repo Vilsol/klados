@@ -1,0 +1,5 @@
+dialog "Find a kind, an object, a cluster or a command"
+list "Matches"
+heading "Navigate"
+item "Pods, Kind " selected
+item "Deployments, Kind apps"

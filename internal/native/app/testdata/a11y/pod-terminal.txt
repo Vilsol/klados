@@ -1,0 +1,30 @@
+group "Pod pod-0000000" focused
+text "pod-0000000"
+button "Copy name"
+button "Give the object the whole page"
+button "Close the object"
+text "Pod"
+text "in"
+link "Namespace ns-000"
+text "of"
+text "ReplicaSet app-0000000-7d9c8b6f5"
+toolbar "Actions"
+group "Not possible: this preview was started without --allow-writes" live
+text "Not possible: this preview was started wit…"
+button "Delete" (this preview was started without --allow-writes) disabled
+button "Force Delete" (this preview was started without --allow-writes) disabled
+role-28 "What to show of the pod"
+tab "Overview"
+tab "Logs"
+tab "Terminal" selected
+tab "Events"
+tab "Metrics"
+tab "YAML"
+tab "Drift"
+button "Open in the bottom panel"
+button "Shell: bash" selected
+button "Shell: sh"
+button "Shell: zsh"
+text "in"
+button "Container: app"
+group "No shell can be opened: this preview was started without --allow-writes" live
