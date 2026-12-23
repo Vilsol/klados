@@ -17,10 +17,12 @@ import (
 	"github.com/Vilsol/klados/internal/ui/uitest"
 )
 
-var minuteAgo = time.Now().Add(-time.Minute)
+// minuteAgo is set by happened: the tests before may have taken minutes.
+var minuteAgo time.Time
 
 // happened are events of the 50 minutes before minuteAgo.
 func happened() (out []uitest.Event) {
+	minuteAgo = time.Now().Add(-time.Minute)
 	reasons := []string{"Pulled", "Created", "Started", "Scheduled"}
 	for i := range 100 {
 		e := uitest.Event{
