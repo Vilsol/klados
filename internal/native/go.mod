@@ -2,9 +2,10 @@
 // klados everybody builds has no trace of the toolkit in go.mod (the default
 // and headless builds, Nix's vendorHash, the Docker image, CI).
 //
-// go-gui needs the fixes in spikes/nativeui/*/patches. gogui.sh builds
-// against a patched copy. Once the fork of docs/NATIVE_PORT_PLAN.md 5.2
-// exists, one line here replaces that, and gogui.sh sees it:
+// go-gui and go-glyph need the fixes in spikes/nativeui/*/patches and patches.
+// gogui.sh builds against patched copies. Once the forks of
+// docs/NATIVE_PORT_PLAN.md 5.2 exist, a line for each here replaces that, and
+// gogui.sh sees it:
 //
 //	replace github.com/go-gui-org/go-gui => github.com/Vilsol/go-gui v0.101.0-klados.1
 //

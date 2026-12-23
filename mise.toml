@@ -273,7 +273,7 @@ run = '''
 #!/usr/bin/env bash
 trap 'exit 130' INT
 failed=
-for t in ci spike:check native:check e2e:migration e2e:browser e2e:preview; do
+for t in ci spike:check native:check native:budget e2e:migration e2e:browser e2e:preview; do
   mise run --continue-on-error "$t" || failed+=" $t"
 done
 if [ -n "$failed" ]; then
@@ -445,6 +445,25 @@ env -u KUBECONFIG -u DISPLAY -u WAYLAND_DISPLAY HOME="$sandbox" XDG_CONFIG_HOME=
   XDG_STATE_HOME="$sandbox/.local/state" XDG_DATA_HOME="$sandbox/.local/share" XDG_CACHE_HOME="$sandbox/.cache" \
   DBUS_SESSION_BUS_ADDRESS="unix:path=$sandbox/no-bus" KLADOS_LOG_LEVEL=warn \
   go test -run '^$' -bench . -benchtime 2000x -timeout 15m -modfile "$modfile" ./widgets/list ./widgets/logview ./widgets/chart ./app
+'''
+
+# Allocations and the best of several rounds, so that it holds on a busy machine;
+# the limits are in internal/native/budget/limits.txt.
+[tasks."native:budget"]
+description = "Check the native client against its budgets of time, allocations and memory, headless (under a minute, not in ci)"
+depends = ["generate:proto"]
+dir = "internal/native"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+export GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" GOPATH="$(go env GOPATH)" GOMAXPROCS="${GOMAXPROCS:-4}" CGO_ENABLED=0
+sandbox="$(mktemp -d)"; trap 'rm -rf "$sandbox"' EXIT
+modfile="$(./gogui.sh)"
+env -u KUBECONFIG -u DISPLAY -u WAYLAND_DISPLAY HOME="$sandbox" XDG_CONFIG_HOME="$sandbox/.config" \
+  XDG_STATE_HOME="$sandbox/.local/state" XDG_DATA_HOME="$sandbox/.local/share" XDG_CACHE_HOME="$sandbox/.cache" \
+  DBUS_SESSION_BUS_ADDRESS="unix:path=$sandbox/no-bus" KLADOS_LOG_LEVEL=error NATIVE_BUDGET=1 \
+  go test -count 1 -p 1 -run '^TestBudget' -v -timeout 10m -modfile "$modfile" ./widgets/editor ./app |
+  grep --line-buffered -E ' of |BUDGET|limits.txt|^(--- FAIL|FAIL|ok|panic)|waited in vain'
 '''
 
 [tasks."native:packages"]
