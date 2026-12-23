@@ -23,7 +23,7 @@ var markdown = goldmark.New(goldmark.WithExtensions(extension.Table)).Parser()
 
 const (
 	// markdownWork is the work of reading Markdown, for each byte.
-	markdownWork = 20
+	markdownWork = 100
 	// maxRichDepth is how deep lists and quotes go, and emphasis in emphasis.
 	maxRichDepth = 12
 	// maxMarkdownWork bounds what goldmark does again and again for the same
@@ -35,10 +35,7 @@ const (
 // markdownDoc reads src. What it would take too long to read stays as it is
 // written.
 func (ev *ev) markdownDoc(src string) *RichText {
-	if !ev.spendOn(src, markdownWork) {
-		return &RichText{Blocks: []RichBlock{}}
-	}
-	if hardMarkdown(src) {
+	if !ev.spendOn(src, markdownWork) || hardMarkdown(src) {
 		ev.notice("A text is too intricate to lay out, and shown as it is written.")
 		return ev.plainDoc(src)
 	}

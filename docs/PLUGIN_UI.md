@@ -1528,9 +1528,9 @@ Rich text for descriptions, help, alert annotations and CRD field docs.
 - **Bounds:** 32 KiB (`maxLength`, at most 1 MiB); lists and quotes 12 deep; its parts count
   among the 5,000 of a model. goldmark takes seconds for some texts of 32 KiB that are made
   for it (3.6 s for a table of 2,000 columns) and cannot be stopped, so klados first counts what it
-  would compare again and again (brackets, stars, markers of a line, cells). A text that is over it
-  is shown as it is written, and the view says so; ordinary texts are far below. 32 KiB of prose take
-  under a millisecond.
+  would compare again and again (brackets, stars, markers of a line, cells). A text that is over it, or longer than about 330 KiB,
+  is shown as it is written, and the view says so; ordinary texts are far below. 32 KiB of ordinary Markdown took 2 to 5 ms
+  (12-thread machine under load), each time the panel is evaluated.
 - **Web:** `RichText`. **go-gui:** `widgets/tmpl/text.go`. go-gui's own `Markdown` widget is not used,
   because it parses for itself and fetches mermaid diagrams remotely.
 
