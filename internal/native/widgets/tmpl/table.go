@@ -94,9 +94,8 @@ func (at Place) table(k string, d *model.BlockTable, name string) gui.View {
 		out = append(out, g.body(sort))
 	}
 	muted := Ink{Color: c.Muted}
-	if n := r.Missing(); n > 0 {
-		out = append(out, at.Text(fmt.Sprintf("%s more not shown. Sorting and search see only the %s rows here.", list.Count(n), list.Count(len(d.Rows))), muted))
-	}
+	missing := r.Missing()
+	out = append(out, at.more(k, id, len(d.Rows), &missing, d.Next, ". Sorting and search see only the "+list.Count(len(d.Rows))+" rows here.")...)
 	if n := len(d.Columns) - maxColumns; n > 0 {
 		out = append(out, at.Text(fmt.Sprintf("%s more columns not shown", list.Count(n)), muted))
 	}

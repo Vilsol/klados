@@ -64,7 +64,8 @@ type Handlers struct {
 	// dialog, openPanel. Everything else is the Host's.
 	Action func(*gui.Window, *model.Action)
 	// SelectTab says that the user chose a tab the model has no blocks for: the
-	// host evaluates only the chosen one.
+	// host evaluates only the chosen one. For a list, k, id is the number of
+	// entries to show (next).
 	SelectTab func(k, id string)
 	// OpenRows says which rows of a table are open, by their k, when one lacks
 	// its blocks or was closed: the host evaluates only those of open rows.
@@ -126,6 +127,7 @@ type Panel struct {
 	secrets map[string]*secret
 	hosts   map[hostKey]*hosted
 	longs   map[string]*long  // texts that were read, by block
+	wishes  map[string]*wish  // more of a list, by its k
 	asked   map[string]string // the tab that was asked for, by block
 	tip     tip
 	// What a panel keeps until it closes: its actions, what the user did to its
@@ -166,7 +168,7 @@ func New(ctx context.Context, opt Options) *Panel {
 	}
 	p := &Panel{
 		ctx: ctx, opt: opt, used: map[string]int{}, memo: map[memoKey]*memoized{},
-		secrets: map[string]*secret{}, hosts: map[hostKey]*hosted{}, longs: map[string]*long{}, asked: map[string]string{}, tables: map[string]*panelview.TableState{}, trees: map[string]*panelview.TreeState{}, stops: map[string]kept{},
+		secrets: map[string]*secret{}, hosts: map[hostKey]*hosted{}, longs: map[string]*long{}, wishes: map[string]*wish{}, asked: map[string]string{}, tables: map[string]*panelview.TableState{}, trees: map[string]*panelview.TreeState{}, stops: map[string]kept{},
 	}
 	p.actions = panelview.NewActions(p.window())
 	return p
@@ -486,7 +488,7 @@ func (at Place) Blocks(blocks []model.Block) []gui.View {
 				}
 			case *model.BlockRepeat:
 				if b.State == "" {
-					out = append(out, at.repeat(v)...)
+					out = append(out, at.repeat(b.Key, v)...)
 					continue
 				}
 			}

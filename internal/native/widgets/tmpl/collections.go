@@ -9,7 +9,6 @@ import (
 
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/plugin/ui/model"
-	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/panelview"
 )
 
@@ -20,28 +19,19 @@ func init() {
 	Register("timeline", func(at Place, b *panelview.Block) gui.View { return at.timeline(b.Key, b.V.(*model.BlockTimeline)) })
 }
 
-// maxDrawn bounds what is drawn of a collection that does not scroll by itself;
-// the host sends no more than 200.
-const maxDrawn = 500
-
-// more says how many there are besides those drawn.
-func (at Place) more(more *int, n int) []gui.View {
-	left := panelview.Or(more, 0) + max(n-maxDrawn, 0)
-	if left <= 0 {
-		return nil
-	}
-	return []gui.View{at.Text(list.Count(left)+" more not shown", Ink{Color: at.Colors.Muted})}
-}
+// maxDrawn bounds what is drawn of a list; the host sends no more.
+const maxDrawn = 2000
 
 func (at Place) listOf(content ...gui.View) gui.View {
 	return at.group(gui.ContainerCfg{A11YRole: gui.AccessRoleList}, content...)
 }
 
 func (at Place) list(k string, d *model.BlockList) gui.View {
-	if len(d.Items) == 0 {
-		return at.column(8, append(at.empty(d.Empty), at.more(d.More, 0)...)...)
-	}
 	id, items := at.ID(k), d.Items[:min(len(d.Items), maxDrawn)]
+	more := at.more(k, id, len(items), d.More, d.Next, "")
+	if len(items) == 0 {
+		return at.column(8, append(at.empty(d.Empty), more...)...)
+	}
 	names := memo(at, d, "names", func() []string { return panelview.Names(len(items), func(i int) string { return string(items[i].K) }) })
 	title := func(i int) string { return id + ":" + names[i] + ":title" }
 	// The arrows go from title to title of those that lead somewhere.
@@ -52,14 +42,18 @@ func (at Place) list(k string, d *model.BlockList) gui.View {
 		}
 	}
 	at.keep(id, stops)
-	rows := make([]gui.View, 0, 2*len(items))
+	rows, seam := make([]gui.View, 0, 2*len(items)), at.seam(k, id, len(items))
 	for i := range items {
 		if i > 0 {
 			rows = append(rows, gui.Row(bare(gui.ContainerCfg{Sizing: gui.FillFixed, Height: 1, Color: at.Colors.Border.WithOpacity(0.6)})))
 		}
-		rows = append(rows, at.item(id+":"+names[i], title(i), &items[i], stops))
+		row := at.item(id+":"+names[i], title(i), &items[i], stops)
+		if i == seam {
+			row = at.began(k, id, len(items), gui.FillFit, row)
+		}
+		rows = append(rows, row)
 	}
-	return at.column(8, append([]gui.View{at.listOf(rows...)}, at.more(d.More, len(d.Items))...)...)
+	return at.column(8, append([]gui.View{at.listOf(rows...)}, more...)...)
 }
 
 // leads says whether the title of an item is a link.
@@ -281,12 +275,13 @@ func (at Place) onRail(in Place, last bool, texts ...gui.View) gui.View {
 // colours the mark only: the text says what happened.
 func (at Place) timeline(k string, d *model.BlockTimeline) gui.View {
 	c := at.Colors
-	if len(d.Items) == 0 {
-		return at.column(8, append([]gui.View{at.Text("Nothing to show", Ink{Color: c.Muted})}, at.more(d.More, 0)...)...)
-	}
 	id, items := at.ID(k), d.Items[:min(len(d.Items), maxDrawn)]
+	more := at.more(k, id, len(items), d.More, d.Next, "")
+	if len(items) == 0 {
+		return at.column(8, append([]gui.View{at.Text("Nothing to show", Ink{Color: c.Muted})}, more...)...)
+	}
 	names := memo(at, d, "names", func() []string { return panelview.Names(len(items), func(i int) string { return string(items[i].K) }) })
-	views := make([]gui.View, len(items))
+	views, seam := make([]gui.View, len(items)), at.seam(k, id, len(items))
 	for i := range items {
 		item := &items[i]
 		tone, last := string(panelview.Or(item.Tone, "neutral")), i == len(items)-1
@@ -315,8 +310,11 @@ func (at Place) timeline(k string, d *model.BlockTimeline) gui.View {
 			sign = at.Icon(*item.Icon, "", 14, at.tint(tone, c.Fg))
 		}
 		views[i] = gui.Row(bare(gui.ContainerCfg{Spacing: gui.SpacingPx(12), A11YRole: gui.AccessRoleListItem, Content: []gui.View{at.rail(16, sign, last), at.onRail(in, last, texts...)}}))
+		if i == seam {
+			views[i] = at.began(k, id, len(items), gui.FillFit, views[i])
+		}
 	}
-	return at.column(8, append([]gui.View{at.listOf(views...)}, at.more(d.More, len(d.Items))...)...)
+	return at.column(8, append([]gui.View{at.listOf(views...)}, more...)...)
 }
 
 // tree is one in the way of a file tree: the arrows go up and down, open and

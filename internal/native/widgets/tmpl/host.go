@@ -188,7 +188,7 @@ func (at Place) metadata(id string, h *hosted) []gui.View {
 				Content: []gui.View{in.fitted(panelview.Clean(s), mono)},
 			}))
 		}
-		return at.items(id+":chips", "", 6, items, 0)
+		return at.items(id+":chips", "", 6, items, rest{})
 	}
 	part := func(title string, content gui.View) gui.View { return at.column(6, at.headed(title), content) }
 
