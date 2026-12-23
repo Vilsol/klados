@@ -170,6 +170,10 @@ func TestCodeOfAnObject(t *testing.T) {
 	changed()
 	testza.AssertTrue(t, r.reads("app has nothing at binaryData['icon.png']."), r.outline())
 
-	r.click("panel:0:fold")
+	r.set(page(`{"t":"code","k":"0.0","source":{"gvr":"core.v1.configmaps","namespace":"shop","name":"app"},"sourcePath":"metadata.uid"}`))
+	r.frames(6)
+	testza.AssertTrue(t, r.reads("u-cm"), r.outline())
+	r.set(page(`{"t":"text","k":"0","text":"none"}`))
+	r.frames(2)
 	testza.AssertEqual(t, 0, r.cluster.Watched())
 }

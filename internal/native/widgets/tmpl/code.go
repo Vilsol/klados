@@ -35,13 +35,13 @@ func (at Place) codeBlock(b *panelview.Block, d *model.BlockCode) gui.View {
 }
 
 func (at Place) listed(b *panelview.Block, d *model.BlockCode) listing {
-	return listing{of: b, k: b.Key, title: panelview.Plain(title(d.Title)), language: panelview.Or(d.Language, ""), most: max(panelview.Or(d.MaxLines, 30), 1), wrap: panelview.Or(d.Wrap, false)}
+	return listing{of: b, k: b.Key, kept: b.Key, title: panelview.Plain(title(d.Title)), language: panelview.Or(d.Language, ""), most: max(panelview.Or(d.MaxLines, 30), 1), wrap: panelview.Or(d.Wrap, false)}
 }
 
 // listing is a text as a code block shows it.
 type listing struct {
-	of              any // what of the model it is
-	k               string
+	of              any    // what of the model it is
+	k, kept         string // the block, and what its long is kept as
 	title, language string
 	most            int // lines at first
 	wrap            bool
@@ -79,15 +79,16 @@ func (p *Panel) long(k string) *long {
 // cluster. It is read by itself: a watch lacks binaryData.
 func (at Place) source(id string, h *hosted, b *panelview.Block, d *model.BlockCode) []gui.View {
 	p, muted := at.Panel, Ink{Color: at.Colors.Muted}
-	l := p.long(b.Key)
+	path := panelview.Or(d.SourcePath, "")
+	t := at.listed(b, d)
+	t.kept = b.Key + " " + panelview.Or(d.Source.Gvr, "") + " " + panelview.Or(d.Source.Namespace, "") + " " + d.Source.Name + " " + path // another part is another text
+	l := p.long(t.kept)
 	if h.Down() {
 		h.fell = true
 	} else if h.fell {
 		h.fell = false
 		l.Again()
 	}
-	path := panelview.Or(d.SourcePath, "")
-	t := at.listed(b, d)
 	t.version = h.Object.Record.UID + " " + h.Object.Record.ResourceVersion
 	t.read = func(done func(string, error)) {
 		h.ReadPart(p.ctx, path, func(part backend.Part, err error) {
@@ -123,7 +124,7 @@ func (at Place) listing(id string, t listing) gui.View {
 	text, whole := t.text, t.version == ""
 	var l *long
 	if !whole {
-		l = p.long(t.k)
+		l = p.long(t.kept)
 		if wanted := open || t.text == ""; wanted {
 			// Of one with nothing in the model, when its room comes into view.
 			if t.text != "" || l.Of != "" || p.spot(id+":awaited").near {
@@ -168,7 +169,7 @@ func (at Place) listing(id string, t listing) gui.View {
 		body = in.awaited(id, t, l.Failure == "")
 	case all && whole && (len(text) > maxSheet || t.lines > maxCode):
 		if l == nil {
-			if l = p.long(t.k); l.Text != text {
+			if l = p.long(t.kept); l.Text != text {
 				l.Text, l.Of, l.shows = text, "model", ""
 			}
 		}
