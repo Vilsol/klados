@@ -33,7 +33,7 @@
           "User"
         ]},
         {"role":"gridcell","children":[
-          {"role":"link","name":"jane@example.com","description":"User"}
+          {"role":"text","name":"jane@example.com","description":"Kind User is not served by this cluster"}
         ]},
         {"role":"gridcell","children":[
           "—"
@@ -44,7 +44,7 @@
           "Group"
         ]},
         {"role":"gridcell","children":[
-          {"role":"link","name":"system:serviceaccounts:build","description":"Group"}
+          {"role":"text","name":"system:serviceaccounts:build","description":"Kind Group is not served by this cluster"}
         ]},
         {"role":"gridcell","children":[
           "—"

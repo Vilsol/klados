@@ -1,0 +1,33 @@
+[
+  "Versions",
+  {"role":"grid","name":"Versions","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Name"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Served"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Storage"}
+      ]},
+      {"role":"columnheader","children":[
+        "Deprecated"
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "v1"
+      ]},
+      {"role":"gridcell","children":[
+        "False"
+      ]},
+      {"role":"gridcell","children":[
+        "True"
+      ]},
+      {"role":"gridcell","children":[
+        "—"
+      ]}
+    ]}
+  ]}
+]

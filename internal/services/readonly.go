@@ -37,7 +37,9 @@ import (
 //   - the steps of a Helm action that was let through (wholeAction): stopped
 //     between two, it would leave the release half changed.
 //
-// Cancelling a drain changes nothing on the cluster.
+// Cancelling a drain changes nothing on the cluster. Cancelling an operation of a
+// plugin does no more than its next step would have: the plugin may clean up, and
+// each write of that is checked as any of it.
 // TestServiceMethods_EveryOneIsClassified has every method.
 
 // ReadOnlyError refuses a change to a read-only cluster. Cluster is its

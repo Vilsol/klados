@@ -15,10 +15,12 @@
             "t": "ref",
             "text": "ClusterRole/view",
             "ref": {
+              "gvr": "rbac.authorization.k8s.io.v1.clusterroles",
               "group": "rbac.authorization.k8s.io",
               "kind": "ClusterRole",
               "name": "view",
-              "text": "ClusterRole/view"
+              "text": "ClusterRole/view",
+              "served": true
             },
             "copy": "ClusterRole/view"
           }
@@ -68,10 +70,12 @@
                   "t": "ref",
                   "text": "ci",
                   "ref": {
+                    "gvr": "core.v1.serviceaccounts",
                     "kind": "ServiceAccount",
                     "namespace": "build",
                     "name": "ci",
-                    "text": "ci"
+                    "text": "ci",
+                    "served": true
                   },
                   "sort": "ci"
                 },
@@ -98,8 +102,10 @@
                     "group": "rbac.authorization.k8s.io",
                     "kind": "User",
                     "name": "jane@example.com",
-                    "text": "jane@example.com"
+                    "text": "jane@example.com",
+                    "served": false
                   },
+                  "tooltip": "Kind User is not served by this cluster",
                   "sort": "jane@example.com"
                 },
                 {
@@ -125,8 +131,10 @@
                     "group": "rbac.authorization.k8s.io",
                     "kind": "Group",
                     "name": "system:serviceaccounts:build",
-                    "text": "system:serviceaccounts:build"
+                    "text": "system:serviceaccounts:build",
+                    "served": false
                   },
+                  "tooltip": "Kind Group is not served by this cluster",
                   "sort": "system:serviceaccounts:build"
                 },
                 {

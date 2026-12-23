@@ -23,6 +23,7 @@ package sdk
 import (
 	"encoding/json"
 	"strconv"
+	"time"
 
 	"github.com/Vilsol/klados-plugin-sdk/internal"
 )
@@ -131,6 +132,62 @@ var actionHandlers = map[string]func(ActionRequest) (ActionResult, error){}
 // palette are OnCommand's.
 func OnAction(id string, fn func(ActionRequest) (ActionResult, error)) {
 	actionHandlers[id] = fn
+}
+
+// Step is one call of an operation.
+type Step struct {
+	// N counts the calls before this one.
+	N int
+	// Cancelled: the operation is over, because the user cancelled it, it took too
+	// long, or a change was refused. This is the last call: undo or let go of what
+	// is half done. The user sees the Message of a Done, and no GoOn is followed.
+	Cancelled bool
+}
+
+// Progress is how an operation goes, for the user.
+type Progress struct {
+	Message string
+	// Done of Total are done, when Total is known.
+	Done, Total int
+	// Next is how long the next step can wait, a second at least.
+	Next time.Duration
+	// Refresh names data functions whose results are out of date now.
+	Refresh []string
+}
+
+// Outcome is what a step came to: GoOn or Done. The zero value is a Done.
+type Outcome struct {
+	more   *Progress
+	result ActionResult
+}
+
+// GoOn has the step function called again.
+func GoOn(p Progress) Outcome { return Outcome{more: &p} }
+
+// Done ends the operation.
+func Done(r ActionResult) Outcome { return Outcome{result: r} }
+
+// StepFunc does the next part of an operation. It must return within seconds:
+// klados stops a plugin whose call takes 10, and shows how the operation goes
+// between two calls only. What it needs to know from one call to the next it keeps
+// in its closure, which the SDK forgets when the operation is over. An error ends
+// the operation.
+type StepFunc func(s Step) (Outcome, error)
+
+var (
+	operationHandlers = map[string]func(ActionRequest) (StepFunc, error){}
+	// operations are those that go on, by the invocation that began them.
+	operations = map[string]StepFunc{}
+)
+
+// OnOperation registers a handler for a command of a template's action that takes
+// longer than one call, a drain say. It returns the function that does the work,
+// which is called at once and then until it says that it is done. The user sees
+// how it goes and can cancel it. klados ends it after 30 minutes or 1,000 steps;
+// an operation does not survive klados or a reload of the plugin, and is never
+// begun again by itself. Needs minHostVersion 2.2.0.
+func OnOperation(id string, begin func(ActionRequest) (StepFunc, error)) {
+	operationHandlers[id] = begin
 }
 
 // ClusterEvent is the payload of the lifecycle events.
@@ -485,17 +542,47 @@ func dispatchAction(ptr, length uint32) uint64 {
 	failed := func(msg string) uint64 {
 		return answer(result{Status: "error", ActionResult: ActionResult{Message: msg}})
 	}
-	var req ActionRequest
-	if err := json.Unmarshal(internal.Take(ptr, length), &req); err != nil {
-		return failed("decoding the request: " + err.Error())
-	}
-	if fn, ok := actionHandlers[req.ID]; ok {
-		res, err := fn(req)
+	ended := func(res ActionResult, err error) uint64 {
 		if err != nil {
 			res.Message = err.Error()
 			return answer(result{"error", res})
 		}
 		return answer(result{"ok", res})
+	}
+	var call struct {
+		ActionRequest
+		Operation *struct {
+			Step   int  `json:"step"`
+			Cancel bool `json:"cancel"`
+		} `json:"operation"`
+	}
+	if err := json.Unmarshal(internal.Take(ptr, length), &call); err != nil {
+		return failed("decoding the request: " + err.Error())
+	}
+	req := call.ActionRequest
+	if begin, ok := operationHandlers[req.ID]; ok {
+		step, s := operations[req.InvocationID], Step{}
+		delete(operations, req.InvocationID)
+		if call.Operation != nil {
+			s.N, s.Cancelled = call.Operation.Step, call.Operation.Cancel
+		} else {
+			var err error
+			if step, err = begin(req); err != nil {
+				return failed(err.Error())
+			}
+		}
+		if step == nil {
+			return failed("the operation " + strconv.Quote(req.ID) + " has nothing to do")
+		}
+		out, err := step(s)
+		if err != nil || out.more == nil || s.Cancelled {
+			return ended(out.result, err)
+		}
+		operations[req.InvocationID] = step
+		return answer(running(*out.more))
+	}
+	if fn, ok := actionHandlers[req.ID]; ok {
+		return ended(fn(req))
 	}
 	fn, ok := commandHandlers[req.ID]
 	switch {
@@ -506,6 +593,14 @@ func dispatchAction(ptr, length uint32) uint64 {
 	}
 	fn(CommandRequest{ID: req.ID, Context: req.Context, ContextName: req.ContextName})
 	return answer(result{Status: "sent"})
+}
+
+func running(p Progress) map[string]any {
+	op := map[string]any{"message": p.Message, "next": p.Next.String()}
+	if p.Total > 0 {
+		op["fraction"] = float64(p.Done) / float64(p.Total)
+	}
+	return map[string]any{"status": "running", "operation": op, "refresh": p.Refresh}
 }
 
 func answer(v any) uint64 {

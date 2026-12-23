@@ -1,0 +1,2 @@
+object: klados/pdb.json
+patch: {spec: {selector: null}}

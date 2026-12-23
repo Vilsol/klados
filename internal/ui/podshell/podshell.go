@@ -12,6 +12,7 @@
 package podshell
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -85,6 +86,8 @@ func New(ctx context.Context, b backend.Backend, opt Options) *Shells {
 // Session is a shell that was opened.
 type Session struct {
 	In backend.Container
+	// command is that of the Tab that opened it.
+	command string
 	// Shell is its name.
 	Shell string
 	Term  *term.Terminal
@@ -300,6 +303,11 @@ func (x *Session) containerSays() string {
 // Tab is the Terminal tab of a pod: what to open in it, and what is open.
 type Tab struct {
 	*Shells
+	// Command is what is opened here in place of a shell of the user's choice, ""
+	// for none. Only: of the sessions of the pod, those that were opened like
+	// that are shown.
+	Command   string
+	Only      bool
 	ref       realtime.ObjectRef
 	docked    bool
 	pod       pods.Pod
@@ -367,11 +375,15 @@ func (t *Tab) Waits() string {
 	return text
 }
 
-// Begin opens the shell of that Name in the container, BeginWith another one.
-func (t *Tab) Begin() *Session { return t.BeginWith(t.Name) }
+// Next is what Begin opens in the container; BeginWith opens another one.
+func (t *Tab) Next() string { return cmp.Or(t.Command, t.Name) }
+
+func (t *Tab) Begin() *Session { return t.BeginWith(t.Next()) }
 
 func (t *Tab) BeginWith(shell string) *Session {
-	return t.open(backend.Container{Context: cluster.ContextID(t.ref.Context), Namespace: t.ref.Namespace, Pod: t.ref.Name, Name: t.container}, shell, t.pod, t.docked)
+	x := t.open(backend.Container{Context: cluster.ContextID(t.ref.Context), Namespace: t.ref.Namespace, Pod: t.ref.Name, Name: t.container}, shell, t.pod, t.docked)
+	x.command = t.Command
+	return x
 }
 
 // Sessions are the shells of the pod that are in this tab, Elsewhere those in its
@@ -382,7 +394,7 @@ func (t *Tab) Elsewhere() []*Session { return t.in(!t.docked) }
 func (t *Tab) in(docked bool) []*Session {
 	var out []*Session
 	for _, x := range t.all {
-		if x.Docked == docked && string(x.In.Context) == t.ref.Context && x.In.Namespace == t.ref.Namespace && x.In.Pod == t.ref.Name {
+		if x.Docked == docked && string(x.In.Context) == t.ref.Context && x.In.Namespace == t.ref.Namespace && x.In.Pod == t.ref.Name && (!t.Only || x.command == t.Command) {
 			out = append(out, x)
 		}
 	}

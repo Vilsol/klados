@@ -36,8 +36,8 @@ type command struct {
 	do    func(*gui.Window)
 	// when says whether there is something to do; nil is always.
 	when func() bool
-	// anywhere: also while a picker is open.
-	anywhere bool
+	// anywhere: also while a picker is open. inDialog: also in a dialog.
+	anywhere, inDialog bool
 }
 
 func ctrl(k gui.KeyCode) gui.Shortcut { return gui.Shortcut{Key: k, Modifiers: gui.ModCtrl} }
@@ -49,6 +49,10 @@ func (a *App) commandList() []command {
 		{title: "Find a kind, a cluster or a command", keys: "Ctrl+K", key: ctrl(gui.KeyK), anywhere: true, do: a.togglePalette},
 		{title: "Switch cluster", keys: "Alt+C", key: alt(gui.KeyC), do: a.openSwitcher},
 		{title: "Choose namespaces", keys: "Alt+N", key: alt(gui.KeyN), when: inCluster, do: a.openNamespaces},
+		{title: "Make the namespace a favourite, or no longer", keys: "Ctrl+D", key: ctrl(gui.KeyD), anywhere: true, when: func() bool { return a.atNamespace() != "" }, do: func(*gui.Window) { a.sh.ToggleFavorite(a.atNamespace()) }},
+		{title: "Choose or save a filter", keys: "Alt+F", key: alt(gui.KeyF), when: a.listShown, do: a.openFilters},
+		{title: "Rename the saved filter", keys: "F2", key: gui.Shortcut{Key: gui.KeyF2}, anywhere: true, when: a.onOwnFilter, do: a.renameFilter},
+		{title: "Delete the saved filter", keys: "Shift+Delete", key: gui.Shortcut{Key: gui.KeyDelete, Modifiers: gui.ModShift}, anywhere: true, when: a.onOwnFilter, do: a.deleteFilter},
 		{title: "Choose columns", keys: "Alt+O", key: alt(gui.KeyO), when: a.listShown, do: a.openColumns},
 		{title: "Show the list of clusters", keys: "Alt+Home", key: alt(gui.KeyHome), do: func(*gui.Window) { a.sh.Go(shell.Place{}) }},
 		{title: "Go back", keys: "Alt+Left", key: alt(gui.KeyLeft), when: func() bool { return a.sh.CanGoBack() }, do: func(*gui.Window) { a.sh.Back() }},
@@ -75,6 +79,7 @@ func (a *App) commandList() []command {
 		{title: "Go to the next part of the window", keys: "F6", key: gui.Shortcut{Key: gui.KeyF6}, do: func(w *gui.Window) { a.nextPane(w, 1) }},
 		{title: "Go to the part of the window before", keys: "Shift+F6", key: gui.Shortcut{Key: gui.KeyF6, Modifiers: gui.ModShift}, do: func(w *gui.Window) { a.nextPane(w, -1) }},
 		{title: "Take the last word out of the filter", keys: "Backspace", key: gui.Shortcut{Key: gui.KeyBackspace}, when: func() bool { return a.listShown() && a.list.WordBefore() }, do: func(w *gui.Window) { a.list.DropWord(w) }},
+		{title: "Submit the form, or go to its next step", keys: "Ctrl+Enter", key: ctrl(gui.KeyEnter), inDialog: true, when: func() bool { return a.form() != nil }, do: func(w *gui.Window) { a.form()(w) }},
 		{title: "Quit", keys: "Ctrl+Q", key: ctrl(gui.KeyQ), anywhere: true, do: a.quit},
 	}
 }
@@ -86,7 +91,7 @@ func (a *App) commands(w *gui.Window) {
 		err := w.RegisterCommand(gui.Command{
 			ID: "app:" + c.title, Label: c.title, Shortcut: c.key, Global: true,
 			CanExecute: func(w *gui.Window) bool {
-				return !a.shellHasKeys(w) && (c.anywhere || a.overlay.kind == noOverlay) && !a.modal() && (c.when == nil || c.when())
+				return !a.shellHasKeys(w) && (c.anywhere || a.overlay.kind == noOverlay) && (c.inDialog || !a.modal()) && (c.when == nil || c.when())
 			},
 			Execute: func(_ *gui.Event, w *gui.Window) {
 				c.do(w)
@@ -127,6 +132,17 @@ func (a *App) offered(w *gui.Window) []shell.Command {
 			}
 			add(title, "", func(w *gui.Window) { a.ask(w, op.Do, a.sh.List().Chosen()) })
 		}
+	}
+	out = append(out, a.offerFilters(w)...)
+	if a.canExport() {
+		add("Export the list as YAML", "", a.exportAs("yaml"))
+		add("Export the list as JSON", "", a.exportAs("json"))
+	}
+	if a.detailsToLoad() {
+		add("Load details", "", a.loadDetails)
+	}
+	if a.hasFilter() {
+		add("Save the filter", "", a.nameFilter)
 	}
 	if a.listShown() {
 		add("Reset the columns", "", func(*gui.Window) { a.sh.List().Table.ResetColumns() })
@@ -171,6 +187,8 @@ func (a *App) onEvent(e *gui.Event, w *gui.Window) {
 				a.answer(w, false)
 			} else if a.change != nil {
 				a.leaveChange(w)
+			} else if a.dialog != nil {
+				a.leaveDialog(func() {})
 			}
 			e.IsHandled = true
 		}

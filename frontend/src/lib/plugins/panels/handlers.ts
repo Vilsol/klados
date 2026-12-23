@@ -3,6 +3,7 @@ import {copyText} from "@klados/ui";
 import {GetResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
 import {paths} from "$lib/paths";
 import {handSearch} from "$lib/realtime/list-search";
+import {descriptorRegistry} from "$lib/registry";
 import {bottomPanelStore} from "$lib/stores/bottom-panel.svelte";
 import {clusterStore} from "$lib/stores/cluster.svelte";
 import {notificationStore} from "$lib/stores/notification.svelte";
@@ -40,7 +41,15 @@ function toList(context: string, gvr: string, search: string): void {
   push(paths.list(context, gvr));
 }
 
-function open(at: PanelAt, {gvr = "", namespace = "", name = ""}: Ref, page = false): void {
+/** Opens the object of a reference, which may be one that a list's cell holds: with a kind only, or a namespace too many. */
+export function open(at: Pick<PanelAt, "context" | "onopenresource">, ref: Ref, page = false): void {
+  const {name = ""} = ref;
+  const gvr = ref.gvr || descriptorRegistry.gvrOf(ref);
+  if (!gvr) {
+    notificationStore.push(`Kind ${ref.kind ?? ""} is not served by this cluster`, "warning");
+    return;
+  }
+  const namespace = descriptorRegistry.isClusterScoped(gvr) ? "" : (ref.namespace ?? "");
   if (page || !at.onopenresource) {
     push(paths.detail(at.context, gvr, namespace, name));
   } else {

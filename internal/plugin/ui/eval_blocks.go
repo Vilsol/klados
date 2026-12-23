@@ -544,6 +544,15 @@ func (ev *ev) diff(n *pnode, s *bind, k string) *Block {
 	return ev.failed(b, &e)
 }
 
+func (ev *ev) collapsed(n *pnode, s *bind, e *el) bool {
+	f := n.get("collapsed")
+	if f == nil || f.expr == nil {
+		return false
+	}
+	r := ev.eval(f.expr, s)
+	return e.opt(r) && r.v == true
+}
+
 func (ev *ev) section(sec *pnode, s *bind, k string) *Block {
 	b := &Block{T: "section", K: k, Collapsible: sec.litBool("collapsible", false)}
 	var e el
@@ -557,11 +566,7 @@ func (ev *ev) section(sec *pnode, s *bind, k string) *Block {
 			b.Description = ev.out(r.str())
 		}
 	}
-	if f := sec.get("collapsed"); f != nil && f.expr != nil {
-		if r := ev.eval(f.expr, s); e.opt(r) {
-			b.Collapsed = r.v == true
-		}
-	}
+	b.Collapsed = ev.collapsed(sec, s, &e)
 	if e.failed() {
 		return ev.failed(b, &e)
 	}
@@ -632,7 +637,7 @@ func (ev *ev) columns(n *pnode, s *bind, k string) *Block {
 }
 
 func (ev *ev) card(c *pnode, s *bind, k string) *Block {
-	b := &Block{T: "card", K: k, Icon: c.litString("icon")}
+	b := &Block{T: "card", K: k, Icon: c.litString("icon"), Collapsible: c.litBool("collapsible", false)}
 	var e el
 	if r := ev.text(c.get("title"), s); e.take(r) {
 		b.Title = ev.out(r.str())
@@ -642,6 +647,7 @@ func (ev *ev) card(c *pnode, s *bind, k string) *Block {
 			b.Subtitle = ev.out(r.str())
 		}
 	}
+	b.Collapsed = ev.collapsed(c, s, &e)
 	if e.failed() {
 		return ev.failed(b, &e)
 	}

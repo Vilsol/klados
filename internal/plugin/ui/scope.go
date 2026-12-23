@@ -38,7 +38,7 @@ var reservedNames = []string{nSelf, nPlugins, nLet, nData, nSources, nViews, nHo
 
 // Slots by scope (section 4.11).
 var (
-	objectSlots = map[string]bool{"detailTab": true, "overviewField": true, "contextMenu": true, "objectAction": true}
+	objectSlots = map[string]bool{"detailTab": true, "overviewField": true, "contextMenu": true, "objectAction": true, "listColumn": true}
 	gvrSlots    = map[string]bool{"detailTab": true, "overviewField": true, "listColumn": true, "contextMenu": true, "objectAction": true, "listBanner": true, "createForm": true}
 )
 

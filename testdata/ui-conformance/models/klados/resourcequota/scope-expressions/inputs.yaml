@@ -1,0 +1,5 @@
+object: klados/resourcequota.json
+patch:
+  spec:
+    scopes: null
+    scopeSelector: {matchExpressions: [{scopeName: PriorityClass, operator: In, values: [high, urgent]}, {scopeName: Terminating, operator: DoesNotExist}, {scopeName: BestEffort, operator: Exists}]}

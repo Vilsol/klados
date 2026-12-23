@@ -11,6 +11,7 @@ package shell
 import (
 	"cmp"
 	"context"
+	"maps"
 	"slices"
 	"strings"
 
@@ -75,6 +76,7 @@ type Shell struct {
 	places []Place // the last ones, and those gone back from
 	at     int
 	kinds  map[cluster.ContextID]string
+	recent map[cluster.ContextID][]string // namespaces, the last used first
 
 	// Of scope. lists starts with the one shown last.
 	scope  context.Context
@@ -92,7 +94,11 @@ type Shell struct {
 
 // New is the state of a window over b, until ctx ends.
 func New(ctx context.Context, b backend.Backend, post backend.Post, opt Options) *Shell {
-	s := &Shell{ctx: ctx, b: b, opt: opt, places: []Place{{}}, kinds: map[cluster.ContextID]string{}, looked: map[cluster.ContextID]bool{}}
+	s := &Shell{
+		ctx: ctx, b: b, opt: opt, places: []Place{{}},
+		kinds: map[cluster.ContextID]string{}, looked: map[cluster.ContextID]bool{}, recent: map[cluster.ContextID][]string{},
+	}
+	maps.Copy(s.recent, b.Saved().Recent)
 	for id, gvr := range b.Saved().Kinds {
 		s.kinds[id] = gvr
 	}

@@ -1,0 +1,131 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "pdb",
+  "label": "Budget",
+  "blocks": [
+    {
+      "t": "section",
+      "k": "0",
+      "title": "Budget",
+      "blocks": [
+        {
+          "t": "fields",
+          "k": "0.0",
+          "layout": "stack",
+          "items": [
+            {
+              "label": "Selector",
+              "value": {
+                "t": "text",
+                "text": "No pods",
+                "copy": "No pods"
+              }
+            },
+            {
+              "label": "Min Available",
+              "value": {
+                "t": "text",
+                "text": "2",
+                "mono": true,
+                "copy": "2"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "1",
+      "title": "Health",
+      "blocks": [
+        {
+          "t": "fields",
+          "k": "1.0",
+          "layout": "stack",
+          "items": [
+            {
+              "label": "Healthy pods",
+              "value": {
+                "t": "meter",
+                "value": 3,
+                "fraction": 0.75,
+                "max": 4,
+                "label": "3 / 4",
+                "thresholds": [],
+                "tone": "ok"
+              }
+            }
+          ]
+        },
+        {
+          "t": "stats",
+          "k": "1.1",
+          "items": [
+            {
+              "label": "Expected",
+              "value": {
+                "t": "number",
+                "text": "4",
+                "value": 4
+              }
+            },
+            {
+              "label": "Healthy",
+              "value": {
+                "t": "number",
+                "text": "3",
+                "value": 3
+              }
+            },
+            {
+              "label": "Desired",
+              "value": {
+                "t": "number",
+                "text": "2",
+                "value": 2
+              }
+            },
+            {
+              "label": "Disruptions Allowed",
+              "value": {
+                "t": "number",
+                "text": "1",
+                "value": 1
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "2",
+      "title": "Conditions",
+      "blocks": [
+        {
+          "t": "conditions",
+          "k": "2.0",
+          "columns": [
+            "type",
+            "status",
+            "reason",
+            "message",
+            "lastTransitionTime"
+          ],
+          "rows": [
+            {
+              "type": "DisruptionAllowed",
+              "status": "True",
+              "reason": "SufficientPods",
+              "lastTransitionTime": "2026-12-19T09:00:00Z",
+              "observedGeneration": 1,
+              "tone": "ok"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

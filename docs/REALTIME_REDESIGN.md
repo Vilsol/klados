@@ -1596,6 +1596,8 @@ Not demand: scrolling, opening the drawer (a single-object Store, 22.8), bulk ac
 | Final metadata step (Helm release Secrets) | `LIVE` | nothing extra | `UNAVAILABLE` as today: "–" | sorted |
 | Done | `LIVE` | as today | values | "sorted by <column>" flash once if the sort was deferred |
 
+The native client says the same in the same words (`internal/ui/list/status.go`), but its placeholder does not shimmer, as an animation would draw frames all the time.
+
 Details progress goes out with the same once-a-second limit as `synced`, and the end of details (`details_pending` reaching 0) is sent like `LIVE`: only after a WindowState computed after it, so the chip never says "done" over rows that still shimmer (section 7.8, "Statuses never overtake their rows").
 
 ### 22.10 Secrets

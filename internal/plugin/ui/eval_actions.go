@@ -3,6 +3,8 @@ package ui
 import (
 	"slices"
 	"sort"
+
+	"github.com/Vilsol/klados/internal/realtime"
 )
 
 // Actions (section 4.10). The model carries what a renderer draws and, for
@@ -293,8 +295,26 @@ func (ev *ev) payload(a *Action, n *pnode, s *bind, e *el) {
 		}
 	case "navigate":
 		nv := n.child("navigate")
-		out := &Navigate{To: nv.litString("to"), GVR: nv.litString("gvr"), Page: nv.litString("page"), Tab: nv.litString("tab")}
-		if f := nv.get("namespaces"); f != nil && f.expr != nil {
+		out := &Navigate{To: nv.litString("to"), Page: nv.litString("page"), Tab: nv.litString("tab")}
+		if f := nv.get("gvr"); f != nil && f.expr == nil {
+			out.GVR = nv.litString("gvr")
+		} else if f != nil {
+			r := ev.eval(f.expr, s)
+			if !e.take(r) {
+				return
+			}
+			if isEmpty(r.v) {
+				a.Disabled, a.DisabledReason = true, "Nothing to open"
+				return
+			}
+			gvr, _ := r.v.(string)
+			if _, err := realtime.ParseGVR(gvr); err != nil {
+				e.take(ev.fail(f.expr, stError, describeValue(r.v)+" is no GVR", "type"))
+				return
+			}
+			out.GVR = ev.ident(gvr)
+		}
+		if f := nv.get("namespaces"); f != nil && f.expr != nil && !ev.clusterScoped(out.GVR) {
 			if r := ev.eval(f.expr, s); e.take(r) {
 				if list, ok := r.v.([]any); ok {
 					for _, x := range list {

@@ -84,6 +84,7 @@ type App struct {
 	tabsOf   func(*resource.Descriptor) []detail.Tab // detail.Tabs
 	entering bool                                    // its tab is to get the keyboard once there is something in it
 	yaml     *yamlview.View                          // of page, once it was shown
+	goal     goal
 	logs     logsTab
 	term     terminalTab
 	bottom   *bottom.Panel[*bottomTab]
@@ -104,6 +105,8 @@ type App struct {
 	// toSize: the dialog's field for a size is to get the keyboard once it is
 	// there.
 	toSize bool
+	// dialog is that of a template, nil for none.
+	dialog *dialog
 	// question is asked about an edit, nil for none.
 	question *question
 	// waiting is one to ask once change is over.
@@ -206,7 +209,7 @@ func (a *App) changed(w *gui.Window) {
 			a.list = nil
 		}
 		if a.listOf = l; l != nil && l.Table != nil {
-			a.list = list.New(l.Table, list.Options{ID: listID, Label: a.sh.Label(l.GVR), OnOpen: a.openRow, OnColumns: a.openColumns, Menu: a.rowMenu, OnMenu: a.onRowMenu, Facets: l.Facets})
+			a.list = list.New(l.Table, list.Options{ID: listID, Label: a.sh.Label(l.GVR), OnOpen: a.openRow, OnColumns: a.openColumns, Tools: a.listTools, Menu: a.rowMenu, OnMenu: a.onRowMenu, Facets: l.Facets})
 			a.list.Changed(w)
 		}
 	}
@@ -226,6 +229,9 @@ func (a *App) changed(w *gui.Window) {
 func (a *App) Close(w *gui.Window) {
 	if a.list != nil {
 		a.list.Close()
+	}
+	if a.dialog != nil {
+		a.dialog.close()
 	}
 	if a.page != nil {
 		a.page.close()

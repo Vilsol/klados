@@ -13,8 +13,9 @@
 //     file was at the start.
 //   - config.json is read once and never written (config.LoadDetached): each
 //     process saves the whole file, so the older one would undo the other's
-//     changes. A change made here lasts until exit, and one made in the
-//     desktop app shows after a restart.
+//     changes. A change made here lasts until exit, but for the columns, the
+//     saved filters and the favourite namespaces, which are in the session, and
+//     one made in the desktop app shows after a restart.
 //   - session.json is not used; the state of this client is in
 //     session-native.json (session.LoadNative). So the clusters it connects
 //     to by itself at start are those it was left with, not the desktop app's.

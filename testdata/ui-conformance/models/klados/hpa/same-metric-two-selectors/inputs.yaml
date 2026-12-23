@@ -1,0 +1,12 @@
+object: klados/hpa.json
+patch:
+  spec:
+    behavior: null
+    metrics:
+      - {type: External, external: {metric: {name: queue_depth, selector: {matchLabels: {queue: orders}}}, target: {type: AverageValue, averageValue: "30"}}}
+      - {type: External, external: {metric: {name: queue_depth, selector: {matchLabels: {queue: mails}, matchExpressions: [{key: tier, operator: NotIn, values: [test]}]}}, target: {type: AverageValue, averageValue: "50"}}}
+  status:
+    conditions: null
+    currentMetrics:
+      - {type: External, external: {metric: {name: queue_depth, selector: {matchLabels: {queue: orders}}}, current: {averageValue: "11"}}}
+      - {type: External, external: {metric: {name: queue_depth, selector: {matchLabels: {queue: mails}, matchExpressions: [{key: tier, operator: NotIn, values: [test]}]}}, current: {averageValue: "22"}}}

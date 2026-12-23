@@ -159,9 +159,12 @@ func TestMemory(t *testing.T) {
 	web.SetOpen("0", false)
 	web.SetTab("1", "tls")
 	web.SetShowAll("2", true)
+	web.SetCardOpen("3", false)
 	testza.AssertFalse(t, db.Open("0", true))
 	testza.AssertEqual(t, "", db.Tab("1"))
 	testza.AssertEqual(t, "tls", web.Tab("1"))
 	testza.AssertFalse(t, db.ShowAll("2"))
+	testza.AssertFalse(t, web.CardOpen("3", true))
+	testza.AssertTrue(t, db.CardOpen("3", true))
 	testza.AssertTrue(t, s.Memory(web.scope).ShowAll("2"))
 }

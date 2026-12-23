@@ -89,6 +89,22 @@ func question(danger bool) services.ActionResult {
 	}}
 }
 
+// The actions of a view table have one key for all of its rows.
+func TestActions_OfARow(t *testing.T) {
+	b := newBench()
+	one, two := &services.ActionRow{Name: "a", UID: "u1", Version: 3}, &services.ActionRow{Name: "b", UID: "u2", Version: 4}
+	b.RunRow(patch, one)
+	b.RunRow(patch, one)
+	b.RunRow(patch, two)
+	testza.AssertLen(t, b.runs, 2)
+	testza.AssertEqual(t, *one, *b.runs[0].Row)
+	testza.AssertTrue(t, b.RunningRow(patch, one))
+	testza.AssertFalse(t, b.Running(patch))
+	b.answer(services.ActionResult{Status: services.ActionDone}, nil) // of the last
+	testza.AssertFalse(t, b.RunningRow(patch, two))
+	testza.AssertTrue(t, b.RunningRow(patch, one))
+}
+
 func TestActions_OneClickRunsOnce(t *testing.T) {
 	b := newBench()
 	b.Actions.Run(patch)
@@ -300,4 +316,44 @@ func TestToasts(t *testing.T) {
 	shown, until = ts.At(now.Add(20 * time.Second))
 	testza.AssertLen(t, shown, 0)
 	testza.AssertTrue(t, until.IsZero())
+}
+
+func TestSubmit(t *testing.T) {
+	b := newBench()
+	a := &model.Action{Id: "scale", K: "0:submit:scale", Label: "Scale", Kind: model.ActionKindPatch, Mutates: true}
+	var ends []SubmitEnd
+	submit := func() { b.Submit(a, map[string]any{"n": 3}, func(end SubmitEnd) { ends = append(ends, end) }) }
+	last := func() SubmitEnd { return ends[len(ends)-1] }
+
+	submit()
+	submit() // it runs
+	testza.AssertLen(t, b.runs, 1)
+	testza.AssertEqual(t, `{"n":3}`, string(b.runs[0].Input))
+	b.answer(services.ActionResult{Status: services.ActionRefused, Refusal: services.RefusedInput, FieldErrors: map[string]string{"n": "Too many\u202e."}}, nil)
+	testza.AssertEqual(t, Refusal{Fields: map[string]string{"n": "Too many."}}, *last().Refused)
+	testza.AssertLen(t, b.toasts, 0, "the form shows it")
+
+	submit()
+	b.answer(services.ActionResult{Status: services.ActionConfirm, Confirmation: &services.ActionConfirmation{ID: "q"}}, nil)
+	b.Answer(b.Asking(), false)
+	testza.AssertEqual(t, SubmitEnd{}, last())
+	submit()
+	b.answer(services.ActionResult{Status: services.ActionConfirm, Confirmation: &services.ActionConfirmation{ID: "q"}}, nil)
+	b.Answer(b.Asking(), true)
+	testza.AssertEqual(t, `{"n":3}`, string(b.runs[len(b.runs)-1].Input), "a yes has the values too")
+	b.answer(services.ActionResult{Status: services.ActionDone, Success: ui.Success{Toast: "Scaled", Stay: true}}, nil)
+	testza.AssertTrue(t, last().Done.Stay)
+	testza.AssertEqual(t, "Scaled", b.toast(t).Text)
+	submit()
+	b.answer(services.ActionResult{Status: services.ActionUncertain, Message: "the answer was lost"}, nil)
+	testza.AssertEqual(t, "the answer was lost", last().Uncertain)
+
+	n := len(b.runs)
+	b.off = "read-only"
+	submit()
+	testza.AssertEqual(t, "read-only", last().Refused.Message)
+	b.off, b.none = "", true
+	submit()
+	testza.AssertContains(t, last().Refused.Message, "Nothing was sent")
+	testza.AssertLen(t, b.runs, n)
 }

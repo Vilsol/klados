@@ -101,7 +101,7 @@ func (a *App) logsBelow(w *gui.Window, ref realtime.ObjectRef) *bottomTab {
 		return t
 	}
 	t := a.logsTabOf(ref)
-	return t.shows(a.readLogs(w, ref, t.id))
+	return t.shows(a.readLogs(w, ref, t.id, ""))
 }
 
 // shellsBelow is the tab with the shells of a pod that are in the bottom panel.

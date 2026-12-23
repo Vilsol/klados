@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -56,6 +57,18 @@ type ActionCall struct {
 	Settings string
 	// Writes notes what the guest changes while it runs.
 	Writes *Writes
+	// Operation is set for a step after the first.
+	Operation *OperationStep
+}
+
+// OperationStep is a call that goes on with what a command began.
+type OperationStep struct {
+	// ID is what the guest calls it.
+	ID string `json:"id"`
+	// Step counts the calls before this one.
+	Step int `json:"step"`
+	// Cancel: it is over, and this is the last call.
+	Cancel bool `json:"cancel"`
 }
 
 // ActionAnswer is what the guest says of it. Writes says what it did.
@@ -69,6 +82,17 @@ type ActionAnswer struct {
 	Data        map[string]any
 	// Refresh names data functions whose results are out of date.
 	Refresh []string
+	// Operation is set when the command is to be called again.
+	Operation *OperationAnswer
+}
+
+// OperationAnswer is how an operation goes. Message has what the plugin says of it.
+type OperationAnswer struct {
+	ID string
+	// Fraction is how much is done, nil when the plugin does not know.
+	Fraction *float64
+	// Next is how long the next step can wait.
+	Next time.Duration
 }
 
 // Writes are the calls of a guest that change a cluster, as they come.
@@ -138,6 +162,18 @@ func (w *Writes) Close() []HostWrite {
 	defer w.mu.Unlock()
 	w.closed = true
 	return slices.Clone(w.list)
+}
+
+// Continue ends the command as Close does, and goes on with an operation, whose
+// writes have those of the command before them. False when it was closed already.
+func (w *Writes) Continue() (*Writes, bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed {
+		return nil, false
+	}
+	w.closed = true
+	return &Writes{list: slices.Clone(w.list)}, true
 }
 
 type letOutKey struct{}
@@ -214,10 +250,14 @@ func (r *WasmRuntime) Action(ctx context.Context, c ActionCall) (ActionAnswer, e
 	if r.action == nil {
 		return ActionAnswer{}, notRun{fmt.Errorf("plugin %s does not export plugin_action", r.name)}
 	}
-	payload, err := json.Marshal(map[string]any{
+	req := map[string]any{
 		"id": c.ID, "invocationId": c.Invocation, "context": c.Context, "contextName": r.hapi.contextName(c.Context),
 		"target": c.Target, "args": orEmpty(c.Args), "input": orEmpty(c.Input), "settings": settingsJSON(c.Settings),
-	})
+	}
+	if c.Operation != nil {
+		req["operation"] = c.Operation
+	}
+	payload, err := json.Marshal(req)
 	if err != nil {
 		return ActionAnswer{}, notRun{err}
 	}
@@ -263,6 +303,12 @@ func parseAnswer(out []byte) (ActionAnswer, error) {
 		FieldErrors map[string]string `json:"fieldErrors"`
 		Data        json.RawMessage   `json:"data"`
 		Refresh     []string          `json:"refresh"`
+		Operation   struct {
+			ID       string   `json:"id"`
+			Message  string   `json:"message"`
+			Fraction *float64 `json:"fraction"`
+			Next     string   `json:"next"`
+		} `json:"operation"`
 	}
 	if err := json.Unmarshal(out, &a); err != nil {
 		return ActionAnswer{}, errors.New("plugin_action answered with no valid JSON")
@@ -275,8 +321,20 @@ func parseAnswer(out []byte) (ActionAnswer, error) {
 	case "error":
 		ans.Failed = true
 	case "running":
-		// Operations are T19's (docs/PLUGIN_UI.md, 6.3).
-		ans.Failed, ans.Message = true, "it began an operation, which this klados does not run yet"
+		op := &OperationAnswer{ID: a.Operation.ID, Fraction: a.Operation.Fraction}
+		if op.Fraction != nil {
+			*op.Fraction = min(max(*op.Fraction, 0), 1)
+		}
+		if a.Operation.Next != "" {
+			var err error
+			if op.Next, err = time.ParseDuration(a.Operation.Next); err != nil {
+				return ans, fmt.Errorf("plugin_action answered with the next step in %.40q", a.Operation.Next)
+			}
+		}
+		if len(op.ID) > maxOperationID {
+			return ans, fmt.Errorf("plugin_action answered with an operation id of more than %d bytes", maxOperationID)
+		}
+		return ActionAnswer{Message: cmp.Or(a.Operation.Message, a.Message), Refresh: a.Refresh, Operation: op}, nil
 	default:
 		return ans, fmt.Errorf("plugin_action answered with the status %.40q", a.Status)
 	}

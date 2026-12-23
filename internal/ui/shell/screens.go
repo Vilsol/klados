@@ -27,8 +27,9 @@ type List struct {
 	filter string // for the Table, once there is one
 }
 
-// source is a backend.List that is not live while its cluster is unreachable. A
-// watch that nothing comes from any more does not know that it is dead.
+// source is a backend.List that says so while its cluster is unreachable. A
+// watch that nothing comes from any more does not know that it is dead, and one
+// that was cut says only that.
 type source struct {
 	backend.List
 	down *bool
@@ -37,7 +38,7 @@ type source struct {
 func (s source) Status() realtime.Status {
 	st := s.List.Status()
 	switch st.State {
-	case realtime.StateLive, realtime.StatePartial, realtime.StatePolling:
+	case realtime.StateLive, realtime.StatePartial, realtime.StatePolling, realtime.StateRelisting, realtime.StateError:
 		if *s.down {
 			return realtime.Status{State: realtime.StateDisconnected, Details: st.Details}
 		}
@@ -193,6 +194,21 @@ func (s *Shell) OwnersOf(o *Object) []Owner {
 		out = append(out, own)
 	}
 	return out
+}
+
+// OwnerOf is the controller of an object of the list on screen, if the cluster
+// serves its kind.
+func (s *Shell) OwnerOf(row realtime.ObjectKey) (Owner, bool) {
+	ref, ok := s.List().Table.Owner(row.UID)
+	if !ok {
+		return Owner{}, false
+	}
+	k, ok := s.served(ref.APIVersion, ref.Kind)
+	own := Owner{Kind: ref.Kind, Name: ref.Name, ID: ObjectID{GVR: k.GVR, Name: ref.Name}}
+	if k.Namespaced {
+		own.ID.Namespace = row.Namespace
+	}
+	return own, ok
 }
 
 // served finds a kind by what a reference says, in another version of its

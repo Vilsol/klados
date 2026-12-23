@@ -182,6 +182,10 @@ var readsSecrets = map[string]bool{
 
 // childScope is the scope of key (declared by owner) inside map parent.
 func (w *tw) childScope(owner, key string, parent *node, sc scope, path []string) (scope, bool) {
+	if w.slot == "listColumn" && (owner == "" && key == "dialogs" || key == "onClick") {
+		// A click is about the object of its row: it is evaluated as in a panel.
+		return scope{where: "a list column's click", object: true, gvr: w.gvr, host: true}, false
+	}
 	switch owner {
 	case "":
 		if w.prefix != "" {

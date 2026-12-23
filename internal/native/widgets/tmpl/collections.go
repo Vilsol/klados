@@ -385,7 +385,7 @@ func (at Place) tree(k string, d *model.BlockTree) gui.View {
 		})
 	}
 	out := []gui.View{at.group(gui.ContainerCfg{ID: id + ":tree", A11YRole: gui.AccessRoleTree, A11YCfg: gui.A11YCfg{A11YLabel: "Tree"}},
-		at.scrolls(list, ground, gui.PaddingNone, tableHeight, len(lines), stop, func(i int) string { return t.Branches[lines[i]].Name }, func(i int) gui.View {
+		at.scrolls(list, ground, tableHeight, len(lines), stop, func(i int) string { return t.Branches[lines[i]].Name }, func(i int) gui.View {
 			n := lines[i]
 			return at.branch(info(i), &t.Branches[n], s.Open(t, n), i == stop, func(w *gui.Window) {
 				s.SetOpen(t, n, !s.Open(t, n))

@@ -15,6 +15,8 @@ export interface PanelScope {
 export interface PanelMemory {
   sectionOpen: (k: string) => boolean | undefined;
   setSectionOpen: (k: string, open: boolean) => void;
+  cardOpen: (k: string) => boolean | undefined;
+  setCardOpen: (k: string, open: boolean) => void;
   tab: (k: string) => string | undefined;
   setTab: (k: string, id: string) => void;
   showAll: (k: string) => boolean;
@@ -36,6 +38,8 @@ export function panelMemory(scope?: PanelScope): PanelMemory {
   return {
     sectionOpen: (k) => choices.get(kind(k)) as boolean | undefined,
     setSectionOpen: (k, open) => choices.set(kind(k), open),
+    cardOpen: (k) => choices.get(object("card", k)) as boolean | undefined,
+    setCardOpen: (k, open) => choices.set(object("card", k), open),
     tab: (k) => choices.get(object("tab", k)) as string | undefined,
     setTab: (k, id) => choices.set(object("tab", k), id),
     showAll: (k) => choices.get(object("all", k)) === true,

@@ -54,6 +54,7 @@ type Backend struct {
 	volumes     *services.VolumeBrowserService
 	writes      bool
 	saved       backend.Saved
+	filters     map[string]map[string][]config.SavedFilter // of the session
 	connections *connections
 	saves       saves
 }
@@ -71,12 +72,21 @@ func New(svc *boot.Services, post backend.Post) *Backend {
 	}
 	b.ctx, b.cancel = context.WithCancel(svc.App.Ctx())
 	b.panels = panel.NewLocal(b.ctx, svc.Panels, post)
-	b.saved = backend.Saved{Namespaces: map[cluster.ContextID][]string{}, Kinds: map[cluster.ContextID]string{}}
+	b.saved = backend.Saved{Namespaces: map[cluster.ContextID][]string{}, Kinds: map[cluster.ContextID]string{}, Recent: map[cluster.ContextID][]string{}}
 	var columns map[string]map[string]*config.GVRColumnPrefs
 	var compact map[string]bool
+	var favorites map[string][]string
+	b.filters = map[string]map[string][]config.SavedFilter{}
 	b.session.Read(func(s *session.Session) {
 		b.saved.Active = cluster.ContextID(s.LastActiveContext)
 		columns, compact = maps.Clone(s.Columns), maps.Clone(s.CompactRows)
+		favorites = maps.Clone(s.FavoriteNamespaces)
+		for id, kinds := range s.Filters {
+			b.filters[id] = maps.Clone(kinds)
+		}
+		for id, namespaces := range s.RecentNamespaces {
+			b.saved.Recent[cluster.ContextID(id)] = namespaces
+		}
 		for _, t := range s.OpenTabs {
 			b.saved.Kinds[cluster.ContextID(t.ClusterContext)] = t.GVR
 		}
@@ -91,6 +101,9 @@ func New(svc *boot.Services, post backend.Post) *Backend {
 	}
 	for id, on := range compact {
 		setCompactRows(b.settings, id, on)
+	}
+	for id, namespaces := range favorites {
+		setFavorites(b.settings, id, namespaces)
 	}
 	b.connections = newConnections(b, svc.Cluster)
 	b.spawn(b.connections.run)
@@ -481,6 +494,64 @@ func setCompactRows(settings *config.Config, id string, compact bool) {
 		return
 	}
 	change(settings, id, func(p *config.ClusterPrefs) { p.CompactRows = &compact })
+}
+
+func setFavorites(settings *config.Config, id string, namespaces []string) {
+	change(settings, id, func(p *config.ClusterPrefs) { p.FavoriteNS = namespaces })
+}
+
+func (b *Backend) SaveFavorites(id cluster.ContextID, namespaces []string) {
+	setFavorites(b.settings, string(id), namespaces)
+	b.keep(id, func(s *session.Session, key string) { put(&s.FavoriteNamespaces, key, namespaces) })
+}
+
+func (b *Backend) SaveRecent(id cluster.ContextID, namespaces []string) {
+	b.keep(id, func(s *session.Session, key string) { put(&s.RecentNamespaces, key, namespaces) })
+}
+
+// keep changes what the session has of a context, "" for all.
+func (b *Backend) keep(id cluster.ContextID, fn func(s *session.Session, key string)) {
+	b.saves.add(func() {
+		key, ok := "", true
+		if id != "" {
+			key, ok = b.app.StateContextID(string(id))
+		}
+		if ok {
+			b.session.Update(func(s *session.Session) { fn(s, key) })
+		}
+	})
+}
+
+func put[V any](m *map[string]V, key string, v V) {
+	if *m == nil {
+		*m = map[string]V{}
+	}
+	(*m)[key] = v
+}
+
+func (b *Backend) Filters(id cluster.ContextID, gvr string) []backend.Filter {
+	var out []backend.Filter
+	add := func(filters []config.SavedFilter, own, everywhere bool) {
+		for _, f := range filters {
+			out = append(out, backend.Filter{SavedFilter: f, Own: own, Everywhere: everywhere})
+		}
+	}
+	all := b.settings.ResolveForCluster("").SavedFilters[gvr]
+	add(all, false, true)
+	add(b.settings.ResolveForCluster(string(id)).SavedFilters[gvr][len(all):], false, false)
+	add(b.filters[""][gvr], true, true)
+	add(b.filters[string(id)][gvr], true, false)
+	return out
+}
+
+func (b *Backend) SaveFilters(id cluster.ContextID, gvr string, filters []config.SavedFilter) {
+	set := func(m *map[string]map[string][]config.SavedFilter, key string) {
+		kinds := maps.Clone((*m)[key])
+		put(&kinds, gvr, filters)
+		put(m, key, kinds)
+	}
+	set(&b.filters, string(id))
+	b.keep(id, func(s *session.Session, key string) { set(&s.Filters, key) })
 }
 
 // change changes the settings of one context. That cannot fail: they are not

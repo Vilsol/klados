@@ -313,7 +313,11 @@ func (a *App) rowMenu(row realtime.ObjectKey) []gui.MenuItemCfg {
 		items = append(items, gui.MenuSubtitle(counted(many, "object")+" selected"), gui.MenuItemText("names", "Copy the names"))
 	} else {
 		items = append(items,
-			gui.MenuItemText("open", "Open"), gui.MenuItemText("yaml", "View YAML beside the list"), gui.MenuSeparator(),
+			gui.MenuItemText("open", "Open"), gui.MenuItemText("yaml", "View YAML beside the list"))
+		if own, ok := a.sh.OwnerOf(row); ok {
+			items = append(items, gui.MenuItemText("owner", "Go to "+own.Kind+" "+look.CutMiddle(a.w, own.Name, 13, false, 260)))
+		}
+		items = append(items, gui.MenuSeparator(),
 			gui.MenuItemText("names", "Copy name"), gui.MenuItemText("copy-yaml", "Copy YAML"))
 		if l.GVR == podsGVR {
 			items = append(items, gui.MenuSeparator(), gui.MenuItemText("logs", "Logs in the bottom panel"), gui.MenuItemText("terminal", "Terminal in the bottom panel"))
@@ -361,6 +365,10 @@ func (a *App) onRowMenu(w *gui.Window, what string, row realtime.ObjectKey) {
 	case "open":
 		a.sh.OpenObject(id)
 		a.sh.SetFull(true)
+	case "owner":
+		if own, ok := a.sh.OwnerOf(row); ok {
+			a.sh.OpenObject(own.ID)
+		}
 	case "yaml":
 		l.Table.SetOpened(row.UID)
 		a.chosen[l.GVR] = detail.YAML

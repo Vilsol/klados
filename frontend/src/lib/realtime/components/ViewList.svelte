@@ -36,6 +36,10 @@
   import {markCached} from "../cache-marks";
   import type {RealtimeClient, Scheduler} from "../client";
   import {contextClient} from "../index";
+  import {open} from "$lib/plugins/panels/handlers";
+  import {renderer} from "$lib/plugins/panels/renderer.svelte";
+  import type {TemplateEntry} from "$lib/plugins/template-entry";
+  import type {Ref} from "$lib/plugins/ui/model";
   import {takeSearch} from "../list-search";
   import type {RowPreview} from "../row-preview";
   import {facetSuggestions, filterColumns, filterTerms, type FilterTermInit, suggestionRequest} from "../search";
@@ -391,19 +395,17 @@
 
   // What a ref, a link or a label in a template column does.
   const valueHandlers = {
-    onopen: ({gvr: kind = "", namespace = "", name = ""}: {gvr?: string; namespace?: string; name?: string}, e: MouseEvent) => {
-      if (onopenresource && !(e.ctrlKey || e.metaKey)) {
-        onopenresource(kind, namespace, name);
-      } else {
-        push(paths.detail(contextName, kind, namespace, name));
-      }
-    },
+    onopen: (ref: Ref, e: MouseEvent) => open({context: contextName, onopenresource}, ref, e.ctrlKey || e.metaKey),
     onexternal: (url: string) => void openLink(url),
     oncopy: copyText,
     onfilter: (_gvr: string, key: string, value: string) => {
       searchQuery = `label:${key}=${value} `;
     },
   };
+
+  function press(row: Row, entry: TemplateEntry) {
+    renderer.use()?.runCell({entry, at: objectOf(row), uid: row.uid, client, label: entry.column?.onClick?.label ?? entry.label});
+  }
 
   // menuRow derives from ctxMenu, so a menu action reads its row before closing the menu.
   function fromMenu(action: (row: Row, e: MouseEvent) => void): (e: MouseEvent) => void {
@@ -679,7 +681,7 @@
       ownerResolvable={(ref) => !!clusterStore.resolveOwnerGVR(ref.apiVersion, ref.kind)}
       onlogs={(container) => void openPanel(row, "logs", container)}
       pluginHost={column.plugin || column.template ? {row, store, gvr, context: contextName} : undefined}
-      valueHandlers={column.template && valueHandlers}
+      valueHandlers={column.template && {...valueHandlers, onaction: () => column.entry && press(row, column.entry)}}
       details={row.fidelity === ObjectFidelity.METADATA ? cellDetails : undefined}
     />
   {/snippet}

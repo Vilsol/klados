@@ -47,6 +47,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/plugin/ui/model"
+	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/ui/detail"
 	"github.com/Vilsol/klados/internal/ui/panelview"
 )
@@ -92,12 +93,19 @@ type Options struct {
 	Host panelview.ActionHost
 	// Tell shows news about them, wherever the user is by then (Toasts.Tell).
 	Tell func(*gui.Window, panelview.Toast)
+	// Input gives klados what is typed into a form (backend.Panel.SetInput);
+	// without one the form has only the checks that a window can do.
+	Input   func(realtime.PanelInput)
+	Sources Sources
+	// Frame is the window of a dialog that the panel is in, nil for none.
+	Frame *Frame
 	// Memory is where the user's choices are kept; the zero one keeps them for
 	// as long as the panel.
 	Memory panelview.Memory
 	// Site is where the panel stands, for its host blocks; without one they show
 	// nothing.
-	Site *detail.Site
+	Site  *detail.Site
+	Tools Tools
 	// Said: whoever draws the panel says how it stands with its object, so its
 	// blocks do not say it again.
 	Said bool
@@ -126,11 +134,13 @@ type Panel struct {
 	frame   uint64
 	secrets map[string]*secret
 	hosts   map[hostKey]*hosted
-	longs   map[string]*long  // texts that were read, by block
-	wishes  map[string]*wish  // more of a list, by its k
-	spots   map[string]*spot  // of parts whose place matters
-	focus   string            // what had the keyboard when it was looked at last
-	asked   map[string]string // the tab that was asked for, by block
+	shown   map[string]uint64  // the frame in which a Tool was drawn last, by its FocusID
+	views   map[string]*viewed // tables over views, by block
+	longs   map[string]*long   // texts that were read, by block
+	wishes  map[string]*wish   // more of a list, by its k
+	spots   map[string]*spot   // of parts whose place matters
+	focus   string             // what had the keyboard when it was looked at last
+	asked   map[string]string  // the tab that was asked for, by block
 	tip     tip
 	// What a panel keeps until it closes: its actions, what the user did to its
 	// tables and trees, the open menu, the question on the screen, and where the keyboard
@@ -140,8 +150,12 @@ type Panel struct {
 	trees   map[string]*panelview.TreeState
 	menu    string
 	asking  *panelview.Question
+	sighted string // what had the keyboard when it was brought into sight
 	stops   map[string]kept
 	reveal  reveal
+	forms   map[string]*formView // by the key of the block
+	dialog  *dialogView
+	aside   bool // the dialog that the panel is in made room for a question
 	// copied is the code whose copy button says so, since copiedAt.
 	copied   string
 	copiedAt time.Time
@@ -170,7 +184,7 @@ func New(ctx context.Context, opt Options) *Panel {
 	}
 	p := &Panel{
 		ctx: ctx, opt: opt, used: map[string]int{}, memo: map[memoKey]*memoized{},
-		secrets: map[string]*secret{}, hosts: map[hostKey]*hosted{}, longs: map[string]*long{}, wishes: map[string]*wish{}, spots: map[string]*spot{}, asked: map[string]string{}, tables: map[string]*panelview.TableState{}, trees: map[string]*panelview.TreeState{}, stops: map[string]kept{},
+		secrets: map[string]*secret{}, hosts: map[hostKey]*hosted{}, shown: map[string]uint64{}, views: map[string]*viewed{}, longs: map[string]*long{}, wishes: map[string]*wish{}, spots: map[string]*spot{}, asked: map[string]string{}, tables: map[string]*panelview.TableState{}, trees: map[string]*panelview.TreeState{}, stops: map[string]kept{}, forms: map[string]*formView{},
 	}
 	p.actions = panelview.NewActions(p.window())
 	return p
@@ -185,15 +199,30 @@ func (p *Panel) window() panelview.Window {
 				p.opt.Tell(p.w, t)
 			}
 		},
-		After: func(d time.Duration, fn func()) (stop func()) {
-			t := time.AfterFunc(d, func() { p.w.QueueCommand(func(*gui.Window) { fn() }) })
-			return func() { t.Stop() }
-		},
+		After: p.after,
+	}
+	if f := p.opt.Frame; f != nil {
+		out.Close = f.Done
 	}
 	if do := p.opt.Handlers.Action; do != nil {
 		out.Do = func(a *model.Action) { do(p.w, a) }
 	}
 	return out
+}
+
+func (p *Panel) after(d time.Duration, fn func()) (stop func()) {
+	on, w := true, p.w
+	t := time.AfterFunc(d, func() {
+		w.QueueCommand(func(*gui.Window) {
+			if on {
+				fn()
+			}
+		})
+	})
+	return func() {
+		on = false
+		t.Stop()
+	}
 }
 
 // Set shows a model, the JSON that the host evaluated. What it has in common
@@ -226,7 +255,20 @@ func (p *Panel) Set(w *gui.Window, data []byte) error {
 func (p *Panel) Close() {
 	p.closed = true
 	p.Rest()
+	for key, h := range p.hosts {
+		h.end()
+		delete(p.hosts, key)
+	}
+	for _, v := range p.views {
+		v.l.Close()
+	}
 	clear(p.secrets)
+	for k := range p.forms {
+		p.closeForm(k)
+	}
+	if p.dialog != nil {
+		p.dialog.close()
+	}
 	p.actions.Close()
 	p.ask()
 	if p.timer != nil {
@@ -239,6 +281,9 @@ func (p *Panel) View(w *gui.Window) gui.View {
 	p.w, p.now, p.wake = w, p.opt.Now(), time.Time{}
 	clear(p.used)
 	p.settleMenu(w)
+	if w.FocusID() != p.sighted {
+		p.sighted = ""
+	}
 	width := p.Width
 	if width == 0 {
 		width = p.width
@@ -285,7 +330,7 @@ func (at Place) panel() (out []gui.View) {
 	case m.Actions != nil:
 		out = append(out, at.Block(actionsBlock("panel", m.Actions...)))
 	case m.Dialog != nil:
-		out = append(out, at.unknown("dialog"))
+		out = append(out, at.dialog(m.Dialog))
 	}
 	for i, notice := range m.Notices {
 		out = append(out, at.group(gui.ContainerCfg{ID: at.ID(fmt.Sprintf("notice-%d", i)), A11YRole: gui.AccessRoleGroup},
@@ -354,6 +399,11 @@ func (p *Panel) forget() {
 			delete(p.secrets, id)
 		}
 	}
+	for k, v := range p.forms {
+		if v.frame != p.frame {
+			p.closeForm(k)
+		}
+	}
 	for k, l := range p.longs {
 		if l.frame != p.frame && l.editor == nil { // else the reader comes back to it
 			delete(p.longs, k)
@@ -364,9 +414,18 @@ func (p *Panel) forget() {
 			delete(p.spots, id)
 		}
 	}
+	for _, v := range p.views {
+		if v.frame != p.frame {
+			v.rest()
+		}
+	}
 	for key, h := range p.hosts {
-		if h.frame != p.frame {
-			h.Stop()
+		switch {
+		case h.frame == p.frame:
+		case h.tool != nil && h.tool.Unsaved():
+			h.tool.Rest(true) // until the block is there again, or the panel closes
+		default:
+			h.end()
 			delete(p.hosts, key)
 		}
 	}
@@ -524,6 +583,9 @@ func (at Place) Block(b *panelview.Block) (view gui.View) {
 			view = at.failure(err)
 		}
 	}()
+	if v, ok := b.V.(*model.BlockForm); ok && p.forms[b.Key] != nil {
+		return at.form(b, v)
+	}
 	switch b.State {
 	case panelview.Pending:
 		return at.skeleton(b.Type, b.Key)
@@ -630,6 +692,8 @@ func (at Place) skeleton(kind, key string) gui.View {
 	switch kind {
 	case "text":
 		content = bar(at.Width*2/3, 12)
+	case "input":
+		content = bar(at.Width, 30)
 	case "fields":
 		content = at.cells(columnsFor(at.Width, 160, 24, 3), 24, 12, func(int, Place) []gui.View { return []gui.View{pair(bar(64, 12), bar(112, 12))} }, 3)
 	case "stats":

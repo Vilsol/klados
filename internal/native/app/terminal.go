@@ -51,7 +51,7 @@ func (a *App) terminalShown() bool { return a.page != nil && a.page.on == detail
 
 // shellHasKeys says whether all keys are those of a shell.
 func (a *App) shellHasKeys(w *gui.Window) bool {
-	return a.terminalShown() && a.term.view.Grabs(w) || a.belowGrabs(w)
+	return a.terminalShown() && a.term.view.Grabs(w) || a.panelGrabs(w) || a.belowGrabs(w)
 }
 
 // termComes says whether the terminal is what the user came to see, and there.

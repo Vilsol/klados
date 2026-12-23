@@ -58,8 +58,8 @@ func (b *Backend) OpenList(ctx context.Context, id cluster.ContextID, gvr string
 }
 
 // shown is d with the columns a list shows, as the frontend's registry has
-// them: those of d, or the ones every kind has, and the controller before the
-// age.
+// them: those of d but for the cells of templates, or the ones every kind has,
+// and the controller before the age.
 func shown(gvr string, d *resource.Descriptor) *resource.Descriptor {
 	out := resource.Descriptor{Columns: resource.FallbackColumns}
 	if d != nil {
@@ -67,13 +67,14 @@ func shown(gvr string, d *resource.Descriptor) *resource.Descriptor {
 	} else if parsed, err := resource.ParseGVR(gvr); err == nil {
 		out.Group, out.Version, out.Resource = parsed.Group, parsed.Version, parsed.Resource
 	}
+	out.Columns = slices.DeleteFunc(slices.Clone(out.Columns), func(c resource.Column) bool { return c.TemplateOf != "" })
 	owner := resource.ControlledByColumn
 	if !slices.ContainsFunc(out.Columns, func(c resource.Column) bool { return c.ColumnID() == owner.ColumnID() }) {
 		at := slices.IndexFunc(out.Columns, func(c resource.Column) bool { return c.RenderType == resource.RenderAge })
 		if at < 0 {
 			at = len(out.Columns)
 		}
-		out.Columns = slices.Insert(slices.Clone(out.Columns), at, owner)
+		out.Columns = slices.Insert(out.Columns, at, owner)
 	}
 	return &out
 }
@@ -100,11 +101,7 @@ func (l *list) ask(q backend.Query) {
 // ends. A View that replaces another is handed over once it has an answer; the
 // other is let go of only then, so the Stores they share stay.
 func (l *list) hold(ctx context.Context, cancel context.CancelFunc, q backend.Query, replaces bool) {
-	view, release, err := l.b.views.Acquire(l.b.ctx, realtime.Query{
-		Scope:  realtime.Scope{Context: string(l.id), GVR: l.gvr, Namespaces: q.Namespaces, FieldSelector: q.FieldSelector},
-		Filter: q.Filter,
-		Sort:   q.Sort,
-	})
+	view, release, err := l.b.views.Acquire(l.b.ctx, viewQuery(l.id, l.gvr, q))
 	if err != nil {
 		l.b.deliver(ctx, func() { l.take(nil, cancel, failed(err)) })
 		<-ctx.Done()

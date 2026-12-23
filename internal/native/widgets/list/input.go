@@ -74,18 +74,34 @@ func (l *List) open(w *gui.Window, key realtime.ObjectKey) {
 }
 
 func (l *List) onPress(ctx gui.EventCtx) {
+	l.noTip(ctx.Window)
 	l.Focus(ctx.Window)
 	ctx.Consume()
 	row, e := l.T.RowAt(ctx.Event.MouseY), ctx.Event
 	switch {
-	case e.Modifiers.Has(gui.ModShift):
+	case e.Modifiers.Has(gui.ModShift) && l.ticks():
 		l.T.PickTo(row)
-	case e.Modifiers.Has(gui.ModCtrl), ctx.Layout.Shape.ID == l.id("body-pinned") && e.MouseX < Gutter:
+	case e.Modifiers.Has(gui.ModCtrl) && l.T.Picking() != core.PickNone, l.ticks() && ctx.Layout.Shape.ID == l.id("body-pinned") && e.MouseX < Gutter:
 		l.T.Pick(row)
+	case l.onCell(row, ctx):
 	default:
 		l.press(row, ctx.Window)
 	}
 	l.again(ctx.Window)
+}
+
+// onCell offers a click to the cell under it.
+func (l *List) onCell(row int, ctx gui.EventCtx) bool {
+	if l.opt.OnCell == nil {
+		return false
+	}
+	x := ctx.Event.MouseX
+	if ctx.Layout.Shape.ID != l.id("body-pinned") {
+		x += l.T.PinnedWidth()
+	}
+	col, _ := l.columnUnder(x)
+	key, ok := l.T.Select(row)
+	return ok && col >= 0 && l.opt.OnCell(ctx.Window, key, l.T.Columns()[col].ID)
 }
 
 // onRowAction is a press of the shape behind a row, which only assistive
@@ -105,6 +121,7 @@ func (l *List) press(row int, w *gui.Window) {
 }
 
 func (l *List) onMove(ctx gui.EventCtx) {
+	l.pointAt(ctx)
 	before := l.T.Version()
 	l.T.Point(ctx.Event.MouseY)
 	if l.T.Version() != before {
@@ -116,6 +133,7 @@ func (l *List) onLeave(ctx gui.EventCtx) {
 	// Between the two canvases of the rows it leaves one and enters the other.
 	ctx.Window.QueueCommand(func(w *gui.Window) {
 		if !w.IsHovered(l.id("body-pinned")) && !w.IsHovered(l.id("body-main")) {
+			l.noTip(w)
 			before := l.T.Version()
 			l.T.Point(-1)
 			if l.T.Version() != before {
@@ -131,17 +149,20 @@ func (l *List) onWheel(ctx gui.EventCtx) {
 	if e.Modifiers.Has(gui.ModShift) && dx == 0 {
 		dx, dy = dy, 0
 	}
-	ctx.Consume()
+	l.noTip(ctx.Window)
 	before, line := l.T.Version(), gui.CurrentTheme().ScrollMultiplier
 	if dx != 0 {
 		l.T.ScrollLeft(-dx * line)
 	}
-	if dy != 0 {
-		l.T.ScrollBy(-float64(dy*line), !e.ScrollPrecise)
+	moved := l.T.Version() != before
+	if dy != 0 && l.T.ScrollBy(-float64(dy*line), !e.ScrollPrecise) {
+		moved = true
 	}
-	if l.T.Version() != before {
-		l.again(ctx.Window)
+	if !moved {
+		return // at its end: what is around it scrolls
 	}
+	ctx.Consume()
+	l.again(ctx.Window)
 }
 
 // drag follows the pointer until the button is released. at is told where the
@@ -213,7 +234,7 @@ func (l *List) onHeadMove(ctx gui.EventCtx) {
 	col, atEdge := l.columnAt(ctx)
 	if atEdge {
 		ctx.Window.SetMouseCursorEW()
-	} else if col >= 0 {
+	} else if col >= 0 && !l.T.Columns()[col].Unsorted {
 		ctx.Window.SetMouseCursorPointingHand()
 	}
 	if col != l.headOver || atEdge != l.edgeOver {
@@ -231,7 +252,7 @@ func (l *List) onHeadLeave(ctx gui.EventCtx) {
 
 func (l *List) onHeadPress(ctx gui.EventCtx) {
 	ctx.Consume()
-	if l.inPinned(ctx) && ctx.Event.MouseX < Gutter {
+	if l.ticks() && l.inPinned(ctx) && ctx.Event.MouseX < Gutter {
 		l.T.PickAll()
 		l.again(ctx.Window)
 		return

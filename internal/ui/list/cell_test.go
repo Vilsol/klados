@@ -84,7 +84,7 @@ func TestContainersCell(t *testing.T) {
 		{Name: "a", Group: "init", State: "completed", Message: "done"},
 		{Name: "b", Group: "main", State: "crashloop", Restarts: 4},
 	}, c.Containers)
-	testza.AssertEqual(t, "a completed, b crashloop", c.Text)
+	testza.AssertEqual(t, "a done, b crashloop, restarted ×4", c.Text)
 }
 
 func TestFraction(t *testing.T) {

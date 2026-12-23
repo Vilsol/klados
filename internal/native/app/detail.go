@@ -96,7 +96,14 @@ func (a *App) showPage(w *gui.Window) {
 	o := a.sh.Object()
 	if p := a.page; p != nil && p.o != o {
 		if a.yaml != nil && a.yaml.Model.Unsaved() {
-			a.orphaned(w, a.yaml, p.o)
+			a.orphaned(w, a.yaml)
+		}
+		for _, t := range p.open {
+			if t, ok := t.(*panelTab); ok {
+				if edit, ok := t.p.Unsaved().(yamlTool); ok {
+					a.orphaned(w, edit.View)
+				}
+			}
 		}
 		if o != nil {
 			a.hold(w, p, a.tab())
@@ -144,27 +151,29 @@ func (a *App) show(w *gui.Window, id string) {
 func (a *App) openTab(w *gui.Window, p *page, t detail.Tab) tab {
 	switch t.ID {
 	case detail.YAML:
+		p.edit = a.takeGoal(p).edit
 		a.yaml = a.openYAML(w, p.o)
 		return a.yaml
 	case detail.Logs:
 		return a.openLogs(w, p)
 	case detail.Terminal:
 		a.term.view = a.term.shells.Tab(p.o.Ctx, p.o.Ref)
+		a.term.view.Model.Choose(a.takeGoal(p).container)
 		return a.term.view
 	}
 	return a.openPanel(p, t)
 }
 
 func (a *App) openLogs(w *gui.Window, p *page) *podlogs.View {
-	a.logs.view, p.endLogs = a.readLogs(w, p.o.Ref, logsID)
+	a.logs.view, p.endLogs = a.readLogs(w, p.o.Ref, logsID, a.takeGoal(p).container)
 	return a.logs.view
 }
 
 // readLogs reads the logs of a pod until end is called: they may leave the page
-// they were opened on.
-func (a *App) readLogs(w *gui.Window, ref realtime.ObjectRef, id string) (v *podlogs.View, end context.CancelFunc) {
+// they were opened on. container is the one to begin with, "" for the first.
+func (a *App) readLogs(w *gui.Window, ref realtime.ObjectRef, id, container string) (v *podlogs.View, end context.CancelFunc) {
 	ctx, end := context.WithCancel(a.ctx)
-	v = podlogs.Open(ctx, w, a.b, ref, podlogs.Options{ID: id, Shown: &a.logs.shown, Changed: func() {
+	v = podlogs.Open(ctx, w, a.b, ref, podlogs.Options{ID: id, Container: container, Shown: &a.logs.shown, Changed: func() {
 		if a.tab() == tab(v) || a.belowTab() == tab(v) {
 			w.InvalidateLayout()
 		}

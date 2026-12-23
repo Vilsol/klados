@@ -16,6 +16,7 @@
 package podshell
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strconv"
@@ -120,9 +121,12 @@ func (s *Shells) SetSize(px int) {
 type Tab struct {
 	Model *model.Tab
 	// Width is the room there will be.
-	Width  float32
+	Width float32
+	// ID takes the place of that of the Shells where there is more than one Tab
+	// on screen. Fits: without a shell the tab is as high as what it says.
+	ID     string
+	Fits   bool
 	s      *Shells
-	own    string // its ID
 	docked bool
 	menu   look.Menu // of the containers
 }
@@ -130,12 +134,12 @@ type Tab struct {
 // Tab shows the shells of a pod on its page, until ctx ends. They stay after
 // that.
 func (s *Shells) Tab(ctx context.Context, ref realtime.ObjectRef) *Tab {
-	return &Tab{Model: s.Model.Tab(ctx, ref), s: s, own: s.opt.ID}
+	return &Tab{Model: s.Model.Tab(ctx, ref), s: s}
 }
 
 // Docked shows those that are in the bottom panel.
 func (s *Shells) Docked(ctx context.Context, ref realtime.ObjectRef, id string) *Tab {
-	return &Tab{Model: s.Model.Docked(ctx, ref), s: s, own: id, docked: true}
+	return &Tab{Model: s.Model.Docked(ctx, ref), ID: id, s: s, docked: true}
 }
 
 // Close ends the shells of the tab, and forgets them.
@@ -145,7 +149,8 @@ func (t *Tab) Close() {
 	}
 }
 
-func (t *Tab) id(part string) string { return t.own + ":" + part }
+func (t *Tab) all() string           { return cmp.Or(t.ID, t.s.opt.ID) }
+func (t *Tab) id(part string) string { return t.all() + ":" + part }
 
 // term is the terminal on screen, nil for none.
 func (t *Tab) term() *term.Terminal {
@@ -155,16 +160,22 @@ func (t *Tab) term() *term.Terminal {
 	return nil
 }
 
+// termOf is the terminal of a shell. Its ID says where the shell is, and not which
+// Tab asks: on the page of its pod several may, of which one is to draw it.
 func (t *Tab) termOf(x *model.Session) *term.Terminal {
+	at := t.s.opt.ID
+	if t.docked {
+		at = t.ID
+	}
 	if there, ok := t.s.terms.Load(x); ok {
 		on := there.(*terminal)
-		on.SetID(t.id(on.n))
+		on.SetID(at + ":" + on.n)
 		return on.Terminal
 	}
 	t.s.last++
 	n := strconv.Itoa(t.s.last)
 	on := term.New(x.Term, term.Options{
-		ID: t.id(n), Label: x.Title() + " of pod " + x.In.Pod, CursorBlink: true,
+		ID: at + ":" + n, Label: x.Title() + " of pod " + x.In.Pod, CursorBlink: true,
 		Says:  func() string { says, _ := x.Says(); return says },
 		Input: x.Input, OnResize: x.Resize,
 		OnOpenLink: t.s.opt.OnLink,
@@ -226,7 +237,7 @@ func (t *Tab) View(w *gui.Window) gui.View {
 	c := look.Current()
 	x := t.Model.Shown()
 	what, more := t.choice(w, c)
-	var content []gui.View
+	sizing, content := gui.FillFill, []gui.View{}
 	if x != nil && t.docked && t.Width >= oneLine {
 		content = append(content, t.sessions(w, c, append(what, more...)...), look.Rule(c))
 	} else {
@@ -246,10 +257,13 @@ func (t *Tab) View(w *gui.Window) gui.View {
 			Sizing: gui.FillFill, Color: c.Bg, Padding: gui.NewPadding(4, 0, 0, 8), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Content: []gui.View{on.View(w)},
 		}), look.Rule(c), t.foot(w, c, x, on))
 	} else {
-		content = append(content, t.none(c))
+		if t.Fits {
+			sizing = gui.FillFit
+		}
+		content = append(content, t.none(c, sizing))
 	}
 	return gui.Column(gui.ContainerCfg{
-		ID: t.own, Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing,
+		ID: t.all(), Sizing: sizing, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing,
 		SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true, Content: content,
 	})
 }
@@ -264,7 +278,11 @@ func (t *Tab) choice(w *gui.Window, c *look.Colors) (content, more []gui.View) {
 			label = k.Label()
 		}
 	}
-	for _, name := range model.Names {
+	names := model.Names
+	if t.Model.Command != "" {
+		names, content = nil, append(content, look.Small("Runs "+t.Model.Command, c.Fg))
+	}
+	for _, name := range names {
 		content = append(content, look.Button{ID: t.id("shell-" + name), Label: name, Says: "Shell: " + name, On: name == t.Model.Name, Do: func(*gui.Window) {
 			t.Model.Name = name
 		}}.View(c))
@@ -283,7 +301,7 @@ func (t *Tab) choice(w *gui.Window, c *look.Colors) (content, more []gui.View) {
 	return content, more
 }
 
-func (t *Tab) next() string { return t.Model.Name + " in " + t.Model.Container() }
+func (t *Tab) next() string { return t.Model.Next() + " in " + t.Model.Container() }
 
 // sessions are the shells of the pod, after what else is in their line.
 func (t *Tab) sessions(w *gui.Window, c *look.Colors, before ...gui.View) gui.View {
@@ -369,7 +387,7 @@ func inkOf(c *look.Colors, tone list.Tone) gui.Color {
 func (t *Tab) over(x *model.Session, c *look.Colors) gui.View {
 	says, tone := x.Says()
 	again, name := "Open it again", x.Shell
-	if x.Missing() {
+	if x.Missing() && t.Model.Command == "" {
 		name = other(x.Shell)
 		again = "Open " + name + " instead"
 	}
@@ -379,7 +397,9 @@ func (t *Tab) over(x *model.Session, c *look.Colors) gui.View {
 		Content: []gui.View{
 			wrapped(says, inkOf(c, tone), 12, 0, gui.TextAlignLeft),
 			look.Button{ID: t.id("again"), Label: again, Disabled: !t.canBegin(), Do: func(w *gui.Window) {
-				t.Model.Name = name
+				if t.Model.Command == "" {
+					t.Model.Name = name
+				}
 				t.Model.Choose(x.In.Name)
 				t.begin(w)
 			}}.View(c),
@@ -418,7 +438,7 @@ func (t *Tab) foot(w *gui.Window, c *look.Colors, x *model.Session, on *term.Ter
 }
 
 // none is the tab of a pod without a shell.
-func (t *Tab) none(c *look.Colors) gui.View {
+func (t *Tab) none(c *look.Colors, sizing gui.Sizing) gui.View {
 	says, note, tone := "Nothing runs in the pod until you open a shell. What you do there changes the container.", "", list.Info
 	if why := t.s.opt.Refused(); why != "" {
 		says = "No shell can be opened: " + why
@@ -440,7 +460,7 @@ func (t *Tab) none(c *look.Colors) gui.View {
 		content = append(content, look.Button{ID: t.id("elsewhere"), Label: label, Do: func(w *gui.Window) { t.s.opt.OnGo(w, there[len(there)-1]) }}.View(c))
 	}
 	return gui.Column(gui.ContainerCfg{
-		ID: t.id("none"), Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PadAll(24), Spacing: gui.SpacingPx(12), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
+		ID: t.id("none"), Sizing: sizing, Color: c.Bg, Padding: gui.PadAll(24), Spacing: gui.SpacingPx(12), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
 		HAlign: gui.HAlignCenter, VAlign: gui.VAlignMiddle, A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: says, A11YDescription: note}, Content: content,
 	})
 }
