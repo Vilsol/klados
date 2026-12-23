@@ -199,6 +199,36 @@ func TestToolbar_Restart(t *testing.T) {
 	testza.AssertContains(t, s.list()[0], "kubectl.kubernetes.io/restartedAt")
 }
 
+// What the page has to show comes while a question is there: afterwards the
+// keyboard is where it was all the same.
+func TestToolbar_KeepsTheKeyboardWhenTheTabComes(t *testing.T) {
+	u, _ := at(t, deployments, true, nil)
+	id := u.client.page.o.ID
+	u.click("tab", "YAML")
+	u.sees("textarea", "YAML of Deployment "+id.Name)
+	u.press("Escape", "Escape")
+	u.misses("toolbar", "Actions")
+	held, release := u.client.m.Clusters["prod"].Hold(func(r *http.Request) bool {
+		return r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/deployments/"+id.Name)
+	})
+	u.client.sh.OpenObject(id)
+	u.until("the read", func() bool {
+		u.look()
+		return len(held) > 0
+	})
+	u.click("button", "Delete")
+	u.sees("dialog", "Delete "+id.Name)
+	release()
+	u.until("the YAML", func() bool { u.look(); return u.client.yaml != nil && u.client.yaml.HasText() })
+	u.press("Escape")
+	u.misses("dialog", "…")
+	u.settle()
+	u.isAt("button", "Delete")
+	u.press("Left")
+	u.sees("button", "Delete")
+	u.isAt("button", "What else can be done")
+}
+
 // history answers for the ReplicaSets of a Deployment.
 func history(c *uitest.Cluster, uid string, revisions ...int) {
 	var items []string

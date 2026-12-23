@@ -336,9 +336,10 @@ func (a *App) keepFocus(w *gui.Window) {
 	if strings.HasPrefix(id, picksID) && (!a.listShown() || a.sh.List().Table.PickedCount() == 0) {
 		a.home = true // the bar is gone, with the button that had it
 	}
-	if to != a.lastHome && a.wasHome && !a.shellHasKeys(w) {
+	if to != a.lastHome && a.wasHome && (id == a.lastHome || id == "") && !a.shellHasKeys(w) {
 		// What the user came to has changed: a list took the place of the
-		// button that connects. What is typed into a shell stays there.
+		// button that connects. What is typed into a shell stays there, and so
+		// does the keyboard on what the user went to meanwhile.
 		a.home = true
 	}
 	a.lastHome, a.wasHome = to, id == to || a.home || a.sent
