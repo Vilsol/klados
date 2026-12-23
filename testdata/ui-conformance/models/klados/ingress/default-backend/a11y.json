@@ -1,0 +1,10 @@
+[
+  {"role":"field","name":"Default Backend","children":[
+    {"role":"link","name":"fallback:80"},
+    {"role":"button","name":"Copy fallback:80"}
+  ]},
+  {"role":"region","name":"Rules","children":[
+    {"role":"heading","name":"Rules","level":3},
+    "No rules"
+  ]}
+]

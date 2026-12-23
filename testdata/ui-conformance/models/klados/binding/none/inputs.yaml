@@ -1,0 +1,2 @@
+object: klados/rolebinding.json
+patch: {roleRef: null, subjects: null}

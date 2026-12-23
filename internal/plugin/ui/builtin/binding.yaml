@@ -1,0 +1,22 @@
+schema: ui/1.0
+slot: detailTab
+id: binding
+gvr: "*"
+label: Binding
+blocks:
+  - when: "self.?roleRef.?name.hasValue()"
+    fields:
+      items:
+        # With a namespace, a link to a ClusterRole finds nothing.
+        - {label: Role Reference, value: {ref: "refOf(roleRef, roleRef.?kind.orValue('') == 'Role' ? metadata.?namespace.orValue('') : '')"}}
+  - section:
+      title: Subjects
+      blocks:
+        - table:
+            rows: "self.?subjects.orValue([])"
+            empty: No subjects
+            columns:
+              - {label: Kind, value: {text: row.kind}}
+              # A link for an account; User and Group are no kinds that a cluster serves, so they are plain text.
+              - {label: Name, value: {ref: "{'group': row.?apiGroup.orValue(''), 'kind': row.kind, 'namespace': row.?namespace.orValue(''), 'name': row.name, 'text': row.name}"}}
+              - {label: Namespace, value: {text: row.namespace, maxLines: 0}}

@@ -1,0 +1,64 @@
+{
+  "apiVersion": "rbac.authorization.k8s.io/v1",
+  "kind": "ClusterRole",
+  "metadata": {
+    "name": "operator",
+    "uid": "6b1f0c52-0000-4000-8000-000000000017",
+    "resourceVersion": "1000",
+    "creationTimestamp": "2026-12-19T09:00:00Z"
+  },
+  "rules": [
+    {
+      "apiGroups": [
+        ""
+      ],
+      "resources": [
+        "pods",
+        "pods/log"
+      ],
+      "verbs": [
+        "get",
+        "list",
+        "watch"
+      ]
+    },
+    {
+      "apiGroups": [
+        "",
+        "apps"
+      ],
+      "resources": [
+        "secrets",
+        "deployments"
+      ],
+      "resourceNames": [
+        "web-tls",
+        "web"
+      ],
+      "verbs": [
+        "get",
+        "update"
+      ]
+    },
+    {
+      "apiGroups": [
+        "*"
+      ],
+      "resources": [
+        "*"
+      ],
+      "verbs": [
+        "*"
+      ]
+    },
+    {
+      "nonResourceURLs": [
+        "/metrics",
+        "/healthz/*"
+      ],
+      "verbs": [
+        "get"
+      ]
+    }
+  ]
+}

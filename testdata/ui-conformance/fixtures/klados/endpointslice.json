@@ -1,0 +1,80 @@
+{
+  "apiVersion": "discovery.k8s.io/v1",
+  "kind": "EndpointSlice",
+  "metadata": {
+    "name": "web-7kx2p",
+    "uid": "6b1f0c52-0000-4000-8000-000000000019",
+    "resourceVersion": "1000",
+    "creationTimestamp": "2026-12-19T09:00:00Z",
+    "namespace": "shop",
+    "labels": {
+      "kubernetes.io/service-name": "web"
+    }
+  },
+  "addressType": "IPv4",
+  "ports": [
+    {
+      "name": "http",
+      "port": 8080,
+      "protocol": "TCP"
+    },
+    {
+      "name": "",
+      "port": 9090,
+      "protocol": "UDP"
+    }
+  ],
+  "endpoints": [
+    {
+      "addresses": [
+        "10.0.1.12"
+      ],
+      "nodeName": "worker-1",
+      "conditions": {
+        "ready": true,
+        "serving": true,
+        "terminating": false
+      },
+      "targetRef": {
+        "kind": "Pod",
+        "namespace": "shop",
+        "name": "web-7d4b9c6f5d-x2x9q"
+      }
+    },
+    {
+      "addresses": [
+        "10.0.2.31"
+      ],
+      "nodeName": "worker-2",
+      "conditions": {
+        "ready": false,
+        "serving": true,
+        "terminating": true
+      },
+      "targetRef": {
+        "kind": "Pod",
+        "namespace": "shop",
+        "name": "web-7d4b9c6f5d-p8k4z"
+      }
+    },
+    {
+      "addresses": [
+        "10.0.3.7",
+        "10.0.3.8"
+      ],
+      "conditions": {},
+      "targetRef": {
+        "kind": "Node",
+        "name": "worker-3"
+      }
+    },
+    {
+      "addresses": [
+        "10.0.4.9"
+      ],
+      "conditions": {
+        "ready": false
+      }
+    }
+  ]
+}

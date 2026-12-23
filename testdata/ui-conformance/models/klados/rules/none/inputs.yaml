@@ -1,0 +1,2 @@
+object: klados/clusterrole.json
+patch: {rules: null}

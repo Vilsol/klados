@@ -112,6 +112,11 @@ the next.
 - **`when`, `let` and values** have a tenth of the budget of `rows`, `repeat` and
   `chips`: a `filter` over 1,000 rules is too expensive in a `let` and is not in
   `rows`. So is work for each item: map the list first, then write the item.
+- **A link to a cluster-scoped object** (a ClusterRole, a Node) has to come
+  without a namespace: nothing drops it, and the drawer finds nothing.
+- **A link in a table** is a `ref`: a kind that the cluster does not serve, as the
+  User of a binding, is plain text. A text with `onClick` looks like any other
+  text on the web, and reads as another role in the native client.
 - **A long word** (a URL) in `fields` wraps only without its copy button:
   `maxLines: 0, copy: false`.
 - **One block that holds everything**, as a `repeat` at the top, is dropped whole

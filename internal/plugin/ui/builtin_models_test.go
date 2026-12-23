@@ -70,6 +70,9 @@ func TestBuiltinModels_ManyEntries(t *testing.T) {
 		"hpa": {"spec": map[string]any{"metrics": list(100, metric("target", map[string]any{"type": "AverageValue", "averageValue": "1"}))},
 			"status": map[string]any{"currentMetrics": list(100, metric("current", map[string]any{"averageValue": "1"})), "conditions": conditions}},
 		"node": {"spec": map[string]any{"taints": list(n, func(i int) map[string]any { return map[string]any{"key": names[i], "effect": "NoSchedule"} })}, "status": map[string]any{"conditions": conditions}},
+		"binding": {"roleRef": map[string]any{"kind": "ClusterRole", "name": "view"}, "subjects": list(n, func(i int) map[string]any {
+			return map[string]any{"kind": "ServiceAccount", "name": names[i], "namespace": "shop"}
+		})},
 		"webhooks": {"webhooks": list(n, func(i int) map[string]any {
 			return map[string]any{"name": names[i], "failurePolicy": "Fail", "rules": []any{map[string]any{"operations": []any{"CREATE"}, "apiGroups": []any{"*"}, "resources": names[:3]}}}
 		})},
@@ -77,6 +80,15 @@ func TestBuiltinModels_ManyEntries(t *testing.T) {
 		"netpol": {"spec": map[string]any{"podSelector": selector, "ingress": append(list(n, func(i int) map[string]any {
 			return map[string]any{"from": []any{map[string]any{"podSelector": selector}}, "ports": []any{map[string]any{"port": i}}}
 		}), map[string]any{"from": cidrs}), "egress": []any{map[string]any{"to": cidrs}}}},
+		"rules": {"rules": list(n, func(i int) map[string]any {
+			return map[string]any{"apiGroups": []any{"example.com"}, "resources": names[:20], "verbs": []any{"get", "list"}}
+		})},
+		"endpointslice": {"endpoints": list(n, func(i int) map[string]any {
+			return map[string]any{"addresses": []any{fmt.Sprintf("10.0.%d.%d", i/250, i%250)}, "nodeName": names[i], "targetRef": map[string]any{"kind": "Pod", "name": names[i]}}
+		})},
+		"ingress": {"spec": map[string]any{"rules": list(n, func(i int) map[string]any {
+			return map[string]any{"host": fmt.Sprintf("shop-%d.example.com", i), "http": map[string]any{"paths": []any{map[string]any{"path": "/", "backend": map[string]any{"service": map[string]any{"name": names[i]}}}}}}
+		})}},
 		"configmap":      {"data": quantities, "binaryData": quantities},
 		"serviceaccount": {"secrets": list(n, named), "imagePullSecrets": list(n, named)},
 		"service":        {"spec": map[string]any{"selector": quantities, "ports": list(n, func(i int) map[string]any { return map[string]any{"port": int64(i + 1)} })}},

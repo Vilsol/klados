@@ -20,14 +20,10 @@
   import LogsPanel from "./panels/LogsPanel.svelte";
   import TerminalPanel from "./panels/TerminalPanel.svelte";
   import AggregateLogsPanel from "./panels/AggregateLogsPanel.svelte";
-  import IngressPanel from "./panels/IngressPanel.svelte";
   import NodeDrainTab from "./panels/NodeDrainTab.svelte";
-  import RulesPanel from "./panels/RulesPanel.svelte";
-  import BindingPanel from "./panels/BindingPanel.svelte";
   import CSICapabilitiesPanel from "./panels/CSICapabilitiesPanel.svelte";
   import CRDPanel from "./panels/CRDPanel.svelte";
   import CRDSchemaPanel from "./panels/CRDSchemaPanel.svelte";
-  import EndpointSlicePanel from "./panels/EndpointSlicePanel.svelte";
   import MetadataPanel from "./panels/MetadataPanel.svelte";
   import DriftPanel from "./panels/DriftPanel.svelte";
   import ActionsToolbar from "./panels/ActionsToolbar.svelte";
@@ -53,16 +49,12 @@
     ["logs", LogsPanel as PanelComponent],
     ["terminal", TerminalPanel as PanelComponent],
     ["aggregate-logs", AggregateLogsPanel as PanelComponent],
-    ["ingress", IngressPanel as PanelComponent],
     ["secret", LiveSecretPanel as PanelComponent],
     ["drain", NodeDrainTab as PanelComponent],
-    ["rules", RulesPanel as PanelComponent],
-    ["binding", BindingPanel as PanelComponent],
     ["csi-capabilities", CSICapabilitiesPanel as PanelComponent],
     ["crd", CRDPanel as PanelComponent],
     ["crd-schema", CRDSchemaPanel as PanelComponent],
     ["metrics", MetricsTab as PanelComponent],
-    ["endpointslice", EndpointSlicePanel as PanelComponent],
     ["metadata", MetadataPanel as PanelComponent],
     ["drift", DriftPanel as PanelComponent],
     ["related", LiveRelatedPanel as PanelComponent],
@@ -377,9 +369,9 @@
           <PanelCmp {obj} {ctxName} {namespace} {name} initialContainer={panelContainer} />
         {:else if panel === 'service'}
           <PanelCmp {obj} {ctxName} />
-        {:else if panel === 'ingress' || panel === 'configmap' || panel === 'secret' || panel === 'rules'}
+        {:else if panel === 'configmap' || panel === 'secret'}
           <div class="overflow-auto h-full"><PanelCmp {obj} /></div>
-        {:else if panel === 'serviceaccount' || panel === 'binding'}
+        {:else if panel === 'serviceaccount'}
           <div class="overflow-auto h-full"><PanelCmp {obj} {ctxName} /></div>
         {:else if panel === 'csi-capabilities'}
           <div class="overflow-auto h-full"><PanelCmp {obj} {ctxName} /></div>
@@ -389,8 +381,6 @@
           <div class="h-full"><PanelCmp {obj} /></div>
         {:else if panel === 'metrics'}
           <PanelCmp {obj} {ctxName} {gvr} {namespace} {name} />
-        {:else if panel === 'endpointslice'}
-          <div class="overflow-auto h-full"><PanelCmp {obj} {ctxName} /></div>
         {:else if panel === 'metadata'}
           <div class="overflow-auto h-full"><PanelCmp {obj} /></div>
         {:else if panel === 'related'}

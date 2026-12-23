@@ -1,0 +1,55 @@
+[
+  {"role":"field","name":"Role Reference","children":[
+    {"role":"link","name":"ClusterRole/view"},
+    {"role":"button","name":"Copy ClusterRole/view"}
+  ]},
+  {"role":"region","name":"Subjects","children":[
+    {"role":"heading","name":"Subjects","level":3},
+    {"role":"grid","name":"Table","children":[
+      {"role":"row","children":[
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Kind"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Name"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Namespace"}
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "ServiceAccount"
+        ]},
+        {"role":"gridcell","children":[
+          {"role":"link","name":"ci","description":"ServiceAccount"}
+        ]},
+        {"role":"gridcell","children":[
+          "build"
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "User"
+        ]},
+        {"role":"gridcell","children":[
+          {"role":"link","name":"jane@example.com","description":"User"}
+        ]},
+        {"role":"gridcell","children":[
+          "—"
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "Group"
+        ]},
+        {"role":"gridcell","children":[
+          {"role":"link","name":"system:serviceaccounts:build","description":"Group"}
+        ]},
+        {"role":"gridcell","children":[
+          "—"
+        ]}
+      ]}
+    ]}
+  ]}
+]

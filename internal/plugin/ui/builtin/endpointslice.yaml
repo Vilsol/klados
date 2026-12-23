@@ -1,0 +1,33 @@
+schema: ui/1.0
+slot: detailTab
+id: endpointslice
+gvr: discovery.k8s.io.v1.endpointslices
+label: Addresses
+blocks:
+  - fields:
+      items:
+        - {label: Address Type, value: {text: "self.?addressType.orValue('')", mono: true}}
+  - when: "size(self.?ports.orValue([])) > 0"
+    table:
+      title: Ports
+      rows: ports
+      columns:
+        - {label: Name, value: {text: row.name, mono: true, maxLines: 0}}
+        - {label: Port, align: start, value: {text: "string(row.port)", mono: true}}
+        - {label: Protocol, value: {text: row.protocol, mono: true}}
+  - when: "size(self.?endpoints.orValue([])) > 0"
+    table:
+      title: Addresses
+      rows: endpoints
+      # What a condition that is not there means: ready, serving as it is ready, not terminating.
+      let:
+        ready: "row.?conditions.?ready.orValue(true)"
+        serving: "row.?conditions.?serving.orValue(let.ready)"
+        terminating: "row.?conditions.?terminating.orValue(false)"
+      columns:
+        - {label: Address, value: {text: "row.?addresses.orValue([]).join(', ')", mono: true, maxLines: 0}}
+        - {label: Node, value: {text: row.nodeName, mono: true, maxLines: 0}}
+        - {label: Ready, value: {badge: "let.ready ? 'True' : 'False'"}}
+        - {label: Serving, value: {badge: "let.serving ? 'True' : 'False'"}}
+        - {label: Terminating, value: {badge: "let.terminating ? 'True' : 'False'", tone: "let.terminating ? 'warn' : 'neutral'"}}
+        - {label: Target Ref, value: {ref: "!row.?targetRef.?name.hasValue() ? {} : row.targetRef.?kind.orValue('') == 'Pod' ? ref('core.v1.pods', row.targetRef.?namespace.orValue(metadata.?namespace.orValue('')), row.targetRef.name) : refOf(row.targetRef)"}}

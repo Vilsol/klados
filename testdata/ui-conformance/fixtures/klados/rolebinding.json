@@ -1,0 +1,33 @@
+{
+  "apiVersion": "rbac.authorization.k8s.io/v1",
+  "kind": "RoleBinding",
+  "metadata": {
+    "name": "deployers",
+    "uid": "6b1f0c52-0000-4000-8000-000000000012",
+    "resourceVersion": "1000",
+    "creationTimestamp": "2026-12-19T09:00:00Z",
+    "namespace": "shop"
+  },
+  "roleRef": {
+    "apiGroup": "rbac.authorization.k8s.io",
+    "kind": "Role",
+    "name": "deployer"
+  },
+  "subjects": [
+    {
+      "kind": "ServiceAccount",
+      "name": "ci",
+      "namespace": "build"
+    },
+    {
+      "kind": "User",
+      "apiGroup": "rbac.authorization.k8s.io",
+      "name": "jane@example.com"
+    },
+    {
+      "kind": "Group",
+      "apiGroup": "rbac.authorization.k8s.io",
+      "name": "system:serviceaccounts:build"
+    }
+  ]
+}

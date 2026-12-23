@@ -1,0 +1,44 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "rules",
+  "label": "Rules",
+  "blocks": [
+    {
+      "t": "table",
+      "k": "0",
+      "source": "rows",
+      "total": 0,
+      "columns": [
+        {
+          "id": "api-groups",
+          "label": "API Groups",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "resources",
+          "label": "Resources",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "verbs",
+          "label": "Verbs",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "resource-names",
+          "label": "Resource Names",
+          "align": "start",
+          "width": "auto"
+        }
+      ],
+      "rows": [],
+      "search": false,
+      "select": "none",
+      "empty": "No rules"
+    }
+  ]
+}
