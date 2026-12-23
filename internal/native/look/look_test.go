@@ -36,6 +36,11 @@ func TestContrast(t *testing.T) {
 		for what, under := range map[string]gui.Color{"selected text": c.TextSelected, "match": c.Match, "match now": c.MatchNow} {
 			check("fg on "+what, c.Fg, under)
 		}
+		for i, color := range c.Series {
+			if got := min(Contrast(color, c.Bg), Contrast(color, c.Surface)); got < 3 {
+				t.Errorf("%s: series %d has %.2f", name, i, got)
+			}
+		}
 		check("white on fill", White, c.Fill)
 		check("white on hot fill", White, c.FillHot)
 	}

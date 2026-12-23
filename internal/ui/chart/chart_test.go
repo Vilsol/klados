@@ -238,9 +238,12 @@ func TestAt(t *testing.T) {
 	_, ok = c.At(1, 5, func(int) bool { return true })
 	testza.AssertFalse(t, ok)
 
-	next, _ := c.Step(28, 1, all)
+	testza.AssertEqual(t, []Point{{10, 0.5}, {30, 1}}, c.Limits[0].Steps(Range{10, 100}))
+	testza.AssertLen(t, Limit{}.Steps(Range{10, 100}), 0)
+
+	next, _ := c.Move(28, 1, all)
 	testza.AssertEqual(t, 45.0, next)
-	last, _ := c.Step(28, 100, all)
+	last, _ := c.Move(28, 100, all)
 	testza.AssertEqual(t, 45.0, last)
 	testza.AssertEqual(t, []float64{45, 30, 15}, c.Times(Range{10, 50}, all))
 }

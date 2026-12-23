@@ -46,9 +46,20 @@ type Colors struct {
 	// ANSI are the colours that programs ask for by number: readable on Bg, but
 	// for black.
 	ANSI [16]gui.Color
+	// Series are the lines and areas of a chart, in this order: 3:1 on Bg and
+	// Surface, and neighbours differ for who is colour-blind, too. No chart tells
+	// them apart by colour alone.
+	Series [8]gui.Color
 	// Behind text of a terminal or a log: what is selected, what a search
 	// found, and the match it is at.
 	TextSelected, Match, MatchNow gui.Color
+}
+
+func series(hex ...int) (out [8]gui.Color) {
+	for i, h := range hex {
+		out[i] = gui.Hex(h)
+	}
+	return out
 }
 
 func hexes(hex ...int) (out [16]gui.Color) {
@@ -92,6 +103,7 @@ var (
 			0x1e293b, 0xf26161, 0x22c55e, 0xeab308, 0x5b9bf8, 0xb873f9, 0x06b6d4, 0xcbd5e1,
 			0x8593a8, 0xf87171, 0x4ade80, 0xfacc15, 0x60a5fa, 0xc084fc, 0x22d3ee, 0xf8fafc,
 		),
+		Series:       series(0x338ced, 0xe76624, 0x00a888, 0xd28e05, 0xe24d8b, 0x0aac23, 0x9887ef, 0xeb6263),
 		TextSelected: gui.Hex(0x254a8f), Match: gui.Hex(0x57471a), MatchNow: gui.Hex(0x8a5a00),
 	}
 	Light = Colors{
@@ -118,6 +130,7 @@ var (
 			0x0f172a, 0xb91c1c, 0x166534, 0x854d0e, 0x1d4ed8, 0x7e22ce, 0x0e6f8a, 0x526074,
 			0x64707f, 0xc81e1e, 0x15803d, 0x92580a, 0x2563eb, 0x9333ea, 0x0b7285, 0x334155,
 		),
+		Series:       series(0x257de0, 0xd95f1a, 0x009a80, 0xb07a00, 0xd9538c, 0x008a17, 0x6a4ce2, 0xdd3d3e),
 		TextSelected: gui.Hex(0xbfdbfe), Match: gui.Hex(0xfdeeb0), MatchNow: gui.Hex(0xfcc94f),
 	}
 )

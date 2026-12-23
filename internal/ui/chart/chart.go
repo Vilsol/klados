@@ -360,6 +360,21 @@ func (l Limit) at(t float64) float64 {
 	return l.Points[max(i-1, 0)].V
 }
 
+// Steps are its values in r, each from its time on.
+func (l Limit) Steps(r Range) []Point {
+	first := l.at(r.From)
+	if !finite(first) {
+		return nil
+	}
+	out := []Point{{r.From, first}}
+	for _, p := range l.Points {
+		if p.T > r.From && p.T < r.To && p.V != out[len(out)-1].V {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 func nearest(points []Point, t float64) (Point, bool) {
 	if len(points) == 0 {
 		return Point{}, false
@@ -388,9 +403,11 @@ func (c *Chart) Times(r Range, hidden func(series int) bool) []float64 {
 	return slices.Compact(out)
 }
 
-// Step is the sample by samples after the one nearest to t, which is where the
-// cursor goes.
-func (c *Chart) Step(t float64, by int, hidden func(series int) bool) (float64, bool) {
+// Step is the time between two samples, usually.
+func (c *Chart) Step() float64 { return c.step }
+
+// Move is the time of the sample that is so many after the one nearest to t.
+func (c *Chart) Move(t float64, by int, hidden func(series int) bool) (float64, bool) {
 	times := c.Times(Range{math.Inf(-1), math.Inf(1)}, hidden)
 	if len(times) == 0 {
 		return 0, false
