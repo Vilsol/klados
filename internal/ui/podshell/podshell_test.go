@@ -262,3 +262,23 @@ func TestFlood(t *testing.T) {
 	x.Input([]byte("exit 5\r"))
 	r.gone()
 }
+
+// A pod's shells are on its page or in the bottom panel, each in one of them.
+func TestDock(t *testing.T) {
+	r := prepare(t, true)
+	first, second := r.begin(), r.begin()
+	r.Show(first)
+	down := r.Shells.Docked(t.Context(), r.ref)
+	testza.AssertNil(t, down.Shown())
+	r.Until(t, "the pod", func() bool { return down.Container() != "" })
+	there := down.Begin()
+	r.Dock()
+	testza.AssertNil(t, r.Shown())
+	testza.AssertEqual(t, []*Session{first, second, there}, down.Sessions())
+	testza.AssertEqual(t, down.Sessions(), r.Elsewhere())
+	testza.AssertTrue(t, down.Shown() == first)
+	testza.AssertEqual(t, 3, r.Open())
+
+	again := r.begin()
+	testza.AssertTrue(t, r.Shown() == again && down.Shown() == first)
+}

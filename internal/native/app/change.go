@@ -315,6 +315,9 @@ func (a *App) rowMenu(row realtime.ObjectKey) []gui.MenuItemCfg {
 		items = append(items,
 			gui.MenuItemText("open", "Open"), gui.MenuItemText("yaml", "View YAML beside the list"), gui.MenuSeparator(),
 			gui.MenuItemText("names", "Copy name"), gui.MenuItemText("copy-yaml", "Copy YAML"))
+		if l.GVR == podsGVR {
+			items = append(items, gui.MenuSeparator(), gui.MenuItemText("logs", "Logs in the bottom panel"), gui.MenuItemText("terminal", "Terminal in the bottom panel"))
+		}
 	}
 	why := a.sh.ReadOnly()
 	items = append(items, gui.MenuSeparator())
@@ -340,7 +343,12 @@ func (a *App) onRowMenu(w *gui.Window, what string, row realtime.ObjectKey) {
 		return
 	}
 	id := shell.ObjectID{GVR: l.GVR, Namespace: row.Namespace, Name: row.Name}
+	ref := realtime.ObjectRef{Context: string(a.sh.Place().Context), GVR: l.GVR, Namespace: row.Namespace, Name: row.Name}
 	switch what {
+	case "logs":
+		a.goBelow(w, a.logsBelow(w, ref))
+	case "terminal":
+		a.goBelow(w, a.shellsBelow(ref))
 	case "open":
 		a.sh.OpenObject(id)
 		a.sh.SetFull(true)

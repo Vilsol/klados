@@ -2,6 +2,9 @@
 // Terminal tab of a pod, without their drawing. What a shell wrote is in a
 // term.Terminal.
 //
+// A pod has such a tab on its page and may have one in the bottom panel. Each of
+// its shells is in one of them (Tab.Dock).
+//
 // A shell belongs to the window and not to the tab it was opened in: it runs on
 // while another tab, object or cluster is on screen, until it ends, the user
 // closes it, or the window is gone. One that has ended stays, with what it wrote
@@ -85,6 +88,8 @@ type Session struct {
 	// Shell is its name.
 	Shell string
 	Term  *term.Terminal
+	// Docked: it is in the bottom panel, not on the page of its pod.
+	Docked bool
 
 	all *Shells
 	// nr tells it from others of that name in that container.
@@ -135,8 +140,8 @@ func (s *Shells) Close(x *Session) {
 	s.opt.Changed()
 }
 
-func (s *Shells) open(in backend.Container, pod pods.Pod) *Session {
-	x := &Session{In: in, Shell: s.Name, all: s, ready: make(chan struct{}), pod: pod, before: pod}
+func (s *Shells) open(in backend.Container, pod pods.Pod, docked bool) *Session {
+	x := &Session{In: in, Shell: s.Name, Docked: docked, all: s, ready: make(chan struct{}), pod: pod, before: pod}
 	for taken := true; taken; {
 		x.nr++
 		taken = slices.ContainsFunc(s.all, func(y *Session) bool { return y.In == in && y.Shell == x.Shell && y.nr == x.nr })
@@ -296,14 +301,35 @@ func (x *Session) containerSays() string {
 type Tab struct {
 	*Shells
 	ref       realtime.ObjectRef
+	docked    bool
 	pod       pods.Pod
 	container string
 }
 
-// Tab follows the pod until ctx ends.
+// Tab is the one on the page of a pod, which it follows until ctx ends.
 func (s *Shells) Tab(ctx context.Context, ref realtime.ObjectRef) *Tab {
-	t := &Tab{Shells: s, ref: ref}
-	s.b.WatchObject(ctx, ref, func(o backend.Object) {
+	return s.tab(ctx, &Tab{Shells: s, ref: ref})
+}
+
+// Docked is the one in the bottom panel.
+func (s *Shells) Docked(ctx context.Context, ref realtime.ObjectRef) *Tab {
+	return s.tab(ctx, &Tab{Shells: s, ref: ref, docked: true})
+}
+
+// Dock moves the shells of the page to the bottom panel. The one that was on
+// screen is so there.
+func (t *Tab) Dock() {
+	on := t.Shown()
+	for _, x := range t.Sessions() {
+		x.Docked = true
+	}
+	if on != nil {
+		t.Show(on)
+	}
+}
+
+func (s *Shells) tab(ctx context.Context, t *Tab) *Tab {
+	s.b.WatchObject(ctx, t.ref, func(o backend.Object) {
 		if !t.pod.Read(o) {
 			return
 		}
@@ -343,14 +369,18 @@ func (t *Tab) Waits() string {
 
 // Begin opens a shell in the container.
 func (t *Tab) Begin() *Session {
-	return t.open(backend.Container{Context: cluster.ContextID(t.ref.Context), Namespace: t.ref.Namespace, Pod: t.ref.Name, Name: t.container}, t.pod)
+	return t.open(backend.Container{Context: cluster.ContextID(t.ref.Context), Namespace: t.ref.Namespace, Pod: t.ref.Name, Name: t.container}, t.pod, t.docked)
 }
 
-// Sessions are the shells of the pod, and Shown the one on screen, nil for none.
-func (t *Tab) Sessions() []*Session {
+// Sessions are the shells of the pod that are in this tab, Elsewhere those in its
+// other one, and Shown the one on screen, nil for none.
+func (t *Tab) Sessions() []*Session  { return t.in(t.docked) }
+func (t *Tab) Elsewhere() []*Session { return t.in(!t.docked) }
+
+func (t *Tab) in(docked bool) []*Session {
 	var out []*Session
 	for _, x := range t.all {
-		if string(x.In.Context) == t.ref.Context && x.In.Namespace == t.ref.Namespace && x.In.Pod == t.ref.Name {
+		if x.Docked == docked && string(x.In.Context) == t.ref.Context && x.In.Namespace == t.ref.Namespace && x.In.Pod == t.ref.Name {
 			out = append(out, x)
 		}
 	}

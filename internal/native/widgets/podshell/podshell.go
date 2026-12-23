@@ -16,6 +16,7 @@ package podshell
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -30,11 +31,16 @@ import (
 	model "github.com/Vilsol/klados/internal/ui/podshell"
 )
 
-const smallest, largest = 8, 24 // sizes of the font, as in the web app
+const (
+	smallest, largest = 8, 24 // sizes of the font, as in the web app
+	// oneLine is the width from which a tab in the bottom panel has everything
+	// above the terminal in one line.
+	oneLine = 900
+)
 
 // Options of Shells.
 type Options struct {
-	// ID is unique in the window, and the start of the IDs in it.
+	// ID is unique in the window, and the start of the IDs in the tab of a page.
 	ID string
 	// Refused is why no shell may be opened in the cluster on screen, "" for
 	// nothing.
@@ -45,6 +51,8 @@ type Options struct {
 	OnFontSize func(int)
 	// OnLink opens a page of the web that the user has clicked with Ctrl.
 	OnLink func(w *gui.Window, uri string)
+	// OnGo goes to a shell of the pod that is in its other tab.
+	OnGo func(*gui.Window, *model.Session)
 	// Changed runs after something changed, to draw again.
 	Changed func()
 }
@@ -54,10 +62,15 @@ type Shells struct {
 	Model *model.Shells
 	opt   Options
 	size  int
-	// terms has the *term.Terminal of each *model.Session. What a shell writes
-	// is told on a goroutine of its own.
+	// terms has the *terminal of each *model.Session. What a shell writes is
+	// told on a goroutine of its own.
 	terms sync.Map
 	last  int
+}
+
+type terminal struct {
+	*term.Terminal
+	n string // part of its ID, wherever it is
 }
 
 // New has no shell yet. All that will be opened end with ctx.
@@ -70,7 +83,7 @@ func New(ctx context.Context, w *gui.Window, b backend.Backend, opt Options) *Sh
 		Changed: opt.Changed,
 		Written: func(x *model.Session) {
 			if t, ok := s.terms.Load(x); ok {
-				t.(*term.Terminal).Wake()
+				t.(*terminal).Wake()
 			}
 		},
 		After: func(d time.Duration, fn func()) {
@@ -83,24 +96,9 @@ func New(ctx context.Context, w *gui.Window, b backend.Backend, opt Options) *Sh
 // Hide has all terminals out of sight, until one is drawn.
 func (s *Shells) Hide() {
 	s.terms.Range(func(_, t any) bool {
-		t.(*term.Terminal).Hide()
+		t.(*terminal).Hide()
 		return true
 	})
-}
-
-func (s *Shells) term(x *model.Session) *term.Terminal {
-	if t, ok := s.terms.Load(x); ok {
-		return t.(*term.Terminal)
-	}
-	s.last++
-	t := term.New(x.Term, term.Options{
-		ID: s.opt.ID + ":" + strconv.Itoa(s.last), Label: x.Title() + " of pod " + x.In.Pod, CursorBlink: true,
-		Says:  func() string { says, _ := x.Says(); return says },
-		Input: x.Input, OnResize: x.Resize,
-		OnOpenLink: s.opt.OnLink,
-	})
-	s.terms.Store(x, t)
-	return t
 }
 
 func (s *Shells) close(x *model.Session) {
@@ -121,24 +119,57 @@ func (s *Shells) SetSize(px int) {
 type Tab struct {
 	Model *model.Tab
 	// Width is the room there will be.
-	Width float32
-	s     *Shells
-	menu  look.Menu // of the containers
+	Width  float32
+	s      *Shells
+	own    string // its ID
+	docked bool
+	menu   look.Menu // of the containers
 }
 
-// Tab shows the shells of a pod, until ctx ends. They stay after that.
+// Tab shows the shells of a pod on its page, until ctx ends. They stay after
+// that.
 func (s *Shells) Tab(ctx context.Context, ref realtime.ObjectRef) *Tab {
-	return &Tab{Model: s.Model.Tab(ctx, ref), s: s}
+	return &Tab{Model: s.Model.Tab(ctx, ref), s: s, own: s.opt.ID}
 }
 
-func (t *Tab) id(part string) string { return t.s.opt.ID + ":" + part }
+// Docked shows those that are in the bottom panel.
+func (s *Shells) Docked(ctx context.Context, ref realtime.ObjectRef, id string) *Tab {
+	return &Tab{Model: s.Model.Docked(ctx, ref), s: s, own: id, docked: true}
+}
+
+// Close ends the shells of the tab, and forgets them.
+func (t *Tab) Close() {
+	for _, x := range t.Model.Sessions() {
+		t.s.close(x)
+	}
+}
+
+func (t *Tab) id(part string) string { return t.own + ":" + part }
 
 // term is the terminal on screen, nil for none.
 func (t *Tab) term() *term.Terminal {
 	if x := t.Model.Shown(); x != nil {
-		return t.s.term(x)
+		return t.termOf(x)
 	}
 	return nil
+}
+
+func (t *Tab) termOf(x *model.Session) *term.Terminal {
+	if there, ok := t.s.terms.Load(x); ok {
+		on := there.(*terminal)
+		on.SetID(t.id(on.n))
+		return on.Terminal
+	}
+	t.s.last++
+	n := strconv.Itoa(t.s.last)
+	on := term.New(x.Term, term.Options{
+		ID: t.id(n), Label: x.Title() + " of pod " + x.In.Pod, CursorBlink: true,
+		Says:  func() string { says, _ := x.Says(); return says },
+		Input: x.Input, OnResize: x.Resize,
+		OnOpenLink: t.s.opt.OnLink,
+	})
+	t.s.terms.Store(x, &terminal{on, n})
+	return on
 }
 
 // Grabs says whether all keys are those of the shell on screen.
@@ -179,19 +210,28 @@ func (t *Tab) canBegin() bool {
 }
 
 func (t *Tab) begin(w *gui.Window) {
-	t.s.term(t.Model.Begin())
+	t.termOf(t.Model.Begin())
 	t.Focus(w)
 }
 
 // View is the tab, as large as there is room.
 func (t *Tab) View(w *gui.Window) gui.View {
 	c := look.Current()
-	content := []gui.View{t.choice(w, c), look.Rule(c)}
-	if x := t.Model.Shown(); x != nil {
-		on := t.s.term(x)
+	x := t.Model.Shown()
+	what, more := t.choice(w, c)
+	var content []gui.View
+	if x != nil && t.docked && t.Width >= oneLine {
+		content = append(content, t.sessions(w, c, append(what, more...)...), look.Rule(c))
+	} else {
+		content = append(content, look.Strip(t.id("bar"), c, append(append(what, look.Gap()), more...)...), look.Rule(c))
+		if x != nil {
+			content = append(content, t.sessions(w, c), look.Rule(c))
+		}
+	}
+	if x != nil {
+		on := t.termOf(x)
 		on.Over = x.Ended()
 		on.SetFontSize(float32(t.s.size))
-		content = append(content, t.sessions(w, c), look.Rule(c))
 		if x.Ended() {
 			content = append(content, t.over(x, c), look.Rule(c))
 		}
@@ -202,13 +242,14 @@ func (t *Tab) View(w *gui.Window) gui.View {
 		content = append(content, t.none(c))
 	}
 	return gui.Column(gui.ContainerCfg{
-		ID: t.s.opt.ID, Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing,
+		ID: t.own, Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing,
 		SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true, Content: content,
 	})
 }
 
-// choice is what is opened: a shell in a container.
-func (t *Tab) choice(w *gui.Window, c *look.Colors) gui.View {
+// choice is what is opened, a shell in a container, and the button for another
+// one.
+func (t *Tab) choice(w *gui.Window, c *look.Colors) (content, more []gui.View) {
 	all, label := t.Model.Containers(), "No container"
 	items := make([]gui.MenuItemCfg, len(all))
 	for i, k := range all {
@@ -216,7 +257,6 @@ func (t *Tab) choice(w *gui.Window, c *look.Colors) gui.View {
 			label = k.Label()
 		}
 	}
-	var content []gui.View
 	for _, name := range model.Names {
 		content = append(content, look.Button{ID: t.id("shell-" + name), Label: name, Says: "Shell: " + name, On: name == t.Model.Name, Do: func(*gui.Window) {
 			t.Model.Name = name
@@ -225,21 +265,21 @@ func (t *Tab) choice(w *gui.Window, c *look.Colors) gui.View {
 	// Last, because it gets its width only once the pod is known.
 	content = append(content, look.Small("in", c.Muted), t.menu.View(w, c, look.Button{
 		ID: t.id("container"), Label: look.Cut(w, label, 12, false, 160) + "  ▾", Says: "Container: " + label, Disabled: len(all) < 2,
-	}, items, func(_ *gui.Window, name string) { t.Model.Choose(name) }), look.Gap())
+	}, items, func(_ *gui.Window, name string) { t.Model.Choose(name) }))
 	if t.Model.Shown() != nil {
 		says := "Open another shell: " + t.next()
 		if why := t.s.opt.Refused(); why != "" {
 			says = "No shell can be opened: " + why
 		}
-		content = append(content, look.Button{ID: t.id("begin"), Icon: gui.IconPlus, Label: "New shell", Says: says, Disabled: !t.canBegin(), Do: t.begin}.View(c))
+		more = append(more, look.Button{ID: t.id("begin"), Icon: gui.IconPlus, Label: "New shell", Says: says, Disabled: !t.canBegin(), Do: t.begin}.View(c))
 	}
-	return look.Strip(t.id("bar"), c, content...)
+	return content, more
 }
 
 func (t *Tab) next() string { return t.Model.Name + " in " + t.Model.Container() }
 
-// sessions are the shells of the pod.
-func (t *Tab) sessions(w *gui.Window, c *look.Colors) gui.View {
+// sessions are the shells of the pod, after what else is in their line.
+func (t *Tab) sessions(w *gui.Window, c *look.Colors, before ...gui.View) gui.View {
 	shown := t.Model.Shown()
 	var chips []gui.View
 	for i, x := range t.Model.Sessions() {
@@ -292,9 +332,9 @@ func (t *Tab) sessions(w *gui.Window, c *look.Colors) gui.View {
 	return gui.Row(gui.ContainerCfg{
 		ID: t.id("sessions"), Sizing: gui.FillFit, Color: c.Surface, Padding: gui.NewPadding(4, 6, 4, 10), Spacing: gui.SpacingPx(6), SizeBorder: gui.NoBorder,
 		Radius: gui.RadiusPx(0), VAlign: gui.VAlignMiddle, A11YRole: gui.AccessRoleTab, A11YCfg: gui.A11YCfg{A11YLabel: "Shells of the pod"},
-		Content: append([]gui.View{gui.Row(gui.ContainerCfg{
+		Content: slices.Concat(before, []gui.View{gui.Row(gui.ContainerCfg{
 			Sizing: gui.FillFit, Wrap: true, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(4), SizeBorder: gui.NoBorder, Content: chips,
-		})}, tools...),
+		})}, tools),
 	})
 }
 
@@ -384,6 +424,13 @@ func (t *Tab) none(c *look.Colors) gui.View {
 	}
 	if t.s.opt.Refused() == "" {
 		content = append(content, look.Button{ID: t.id("begin"), Label: "Open " + t.next(), On: true, Disabled: !t.canBegin(), Do: t.begin}.View(c))
+	}
+	if there := t.Model.Elsewhere(); len(there) > 0 {
+		label := "Go to the shell in the bottom panel"
+		if t.docked {
+			label = "Go to the shell on the page of the pod"
+		}
+		content = append(content, look.Button{ID: t.id("elsewhere"), Label: label, Do: func(w *gui.Window) { t.s.opt.OnGo(w, there[len(there)-1]) }}.View(c))
 	}
 	return gui.Column(gui.ContainerCfg{
 		ID: t.id("none"), Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PadAll(24), Spacing: gui.SpacingPx(12), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),

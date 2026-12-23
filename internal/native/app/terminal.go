@@ -8,6 +8,7 @@ import (
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/session"
 	"github.com/Vilsol/klados/internal/ui/detail"
+	model "github.com/Vilsol/klados/internal/ui/podshell"
 	"github.com/Vilsol/klados/internal/ui/shell"
 )
 
@@ -29,6 +30,7 @@ func (a *App) newShells(w *gui.Window) {
 	a.term.shells = podshell.New(a.ctx, w, a.b, podshell.Options{
 		ID: "object:terminal", Refused: a.sh.ReadOnly, OnLink: a.openLink, FontSize: size,
 		Changed:    w.InvalidateLayout,
+		OnGo:       a.goToShell,
 		OnFontSize: func(px int) { a.svc.Session.Update(func(s *session.Session) { s.TerminalFontSize = px }) },
 	})
 }
@@ -48,7 +50,9 @@ func (a *App) openLink(w *gui.Window, uri string) {
 func (a *App) terminalShown() bool { return a.page != nil && a.page.on == detail.Terminal }
 
 // shellHasKeys says whether all keys are those of a shell.
-func (a *App) shellHasKeys(w *gui.Window) bool { return a.terminalShown() && a.term.view.Grabs(w) }
+func (a *App) shellHasKeys(w *gui.Window) bool {
+	return a.terminalShown() && a.term.view.Grabs(w) || a.belowGrabs(w)
+}
 
 // termComes says whether the terminal is what the user came to see, and there.
 func (a *App) termComes() bool {
@@ -60,16 +64,16 @@ func (a *App) hasTerminal() bool { return a.page.has(detail.Terminal) }
 
 func (a *App) showTerminal(w *gui.Window) { a.choose(w, detail.Terminal) }
 
-// goToShell shows a pod with a shell of it.
-func (a *App) goToShell(w *gui.Window, i int) {
-	all := a.term.shells.Model.All()
-	if i >= len(all) {
+// goToShell shows a shell: in the bottom panel if it is there, or else its pod.
+func (a *App) goToShell(w *gui.Window, x *model.Session) {
+	a.term.shells.Model.Show(x)
+	ref := realtime.ObjectRef{Context: string(x.In.Context), GVR: podsGVR, Namespace: x.In.Namespace, Name: x.In.Pod}
+	if x.Docked {
+		a.goBelow(w, a.shellsBelow(ref))
 		return
 	}
-	x := all[i]
-	a.term.shells.Model.Show(x)
 	a.chosen[podsGVR] = detail.Terminal
-	a.term.come = realtime.ObjectRef{Context: string(x.In.Context), GVR: podsGVR, Namespace: x.In.Namespace, Name: x.In.Pod}
+	a.term.come = ref
 	a.sh.Go(shell.Place{
 		Context: x.In.Context, GVR: podsGVR, Object: shell.ObjectID{GVR: podsGVR, Namespace: x.In.Namespace, Name: x.In.Pod}, Full: a.sh.Place().Full,
 	})
@@ -81,12 +85,15 @@ func (a *App) goToShell(w *gui.Window, i int) {
 // openShells lists the shells of the window.
 func (a *App) openShells(w *gui.Window) {
 	var all []shell.Command
-	for i, x := range a.term.shells.Model.All() {
-		kind := "Open"
+	for _, x := range a.term.shells.Model.All() {
+		kind, where := "Open", x.Where()
 		if x.Ended() {
 			kind = "Ended"
 		}
-		all = append(all, shell.Command{Title: x.Title(), Detail: x.Where(), Kind: kind, Do: func() { a.goToShell(w, i) }})
+		if x.Docked {
+			where += ", in the bottom panel"
+		}
+		all = append(all, shell.Command{Title: x.Title(), Detail: where, Kind: kind, Do: func() { a.goToShell(w, x) }})
 	}
 	a.openOverlay(w, overlay{kind: overPalette, palette: a.sh.OpenChoice(all)})
 }

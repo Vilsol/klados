@@ -23,6 +23,7 @@ import (
 	"github.com/Vilsol/klados/internal/session"
 	"github.com/Vilsol/klados/internal/ui/backend/inproc"
 	"github.com/Vilsol/klados/internal/ui/boot"
+	"github.com/Vilsol/klados/internal/ui/bottom"
 	"github.com/Vilsol/klados/internal/ui/detail"
 	"github.com/Vilsol/klados/internal/ui/panelview"
 	"github.com/Vilsol/klados/internal/ui/shell"
@@ -85,6 +86,8 @@ type App struct {
 	yaml     *yamlview.View                          // of page, once it was shown
 	logs     logsTab
 	term     terminalTab
+	bottom   *bottom.Panel[*bottomTab]
+	below    below
 	panels   *panelview.Session
 	toasts   tmpl.Toasts
 
@@ -182,6 +185,7 @@ func (a *App) init(w *gui.Window) {
 		},
 	})
 	a.newShells(w)
+	a.newBottom()
 	a.commands(w)
 	w.SetView(a.view)
 }

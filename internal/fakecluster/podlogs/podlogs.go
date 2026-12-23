@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -26,6 +27,7 @@ type Logs struct {
 	mu         sync.Mutex
 	containers map[string]*Container
 	last       time.Time
+	reading    atomic.Int32
 }
 
 func New() *Logs { return &Logs{began: time.Now(), containers: map[string]*Container{}} }
@@ -42,6 +44,9 @@ func (l *Logs) Handler(next http.Handler) http.Handler {
 		l.serve(w, r, p[3], p[5])
 	})
 }
+
+// Reading is how many logs are being read now.
+func (l *Logs) Reading() int { return int(l.reading.Load()) }
 
 // Container is one that a test writes for.
 type Container struct {
@@ -261,6 +266,8 @@ func (l *Logs) open(namespace, pod, container string, previous bool) (source, *m
 }
 
 func (l *Logs) serve(w http.ResponseWriter, r *http.Request, namespace, pod string) {
+	l.reading.Add(1)
+	defer l.reading.Add(-1)
 	q := r.URL.Query()
 	src, refused := l.open(namespace, pod, q.Get("container"), q.Get("previous") == "true")
 	if refused != nil {

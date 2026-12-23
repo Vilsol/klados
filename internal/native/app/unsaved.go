@@ -14,11 +14,12 @@ import (
 
 const questionID = "question:"
 
-// question is asked before what somebody typed is given up.
+// question is asked before what somebody typed, or a shell, is given up.
 type question struct {
 	title, text string
 	keep, lose  string // the buttons
-	// of is the edit, and done runs with the answer.
+	// of is the edit, nil if it is about something else, and done runs with the
+	// answer.
 	of   *yamlview.View
 	done func(lose bool)
 }
@@ -118,7 +119,7 @@ func (a *App) settleQuestion(w *gui.Window) {
 		a.waiting = nil
 		w.QueueCommand(func(w *gui.Window) { a.asks(w, q) })
 	}
-	if q := a.question; q != nil && q.of == a.yaml && !q.of.Model.Unsaved() {
+	if q := a.question; q != nil && q.of != nil && q.of == a.yaml && !q.of.Model.Unsaved() {
 		w.QueueCommand(func(w *gui.Window) {
 			if a.question == q {
 				a.answer(w, true)

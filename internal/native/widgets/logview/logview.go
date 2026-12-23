@@ -120,6 +120,9 @@ func New(v *core.View, opt Options) *Log {
 
 func (l *Log) id(part string) string { return l.opt.ID + ":" + part }
 
+// SetID is for a log that goes to another part of the window.
+func (l *Log) SetID(id string) { l.opt.ID, l.vbar.ID, l.hbar.ID = id, id+":vbar", id+":hbar" }
+
 // Focus gives the log the keyboard.
 func (l *Log) Focus(w *gui.Window) { w.SetFocus(l.opt.ID) }
 

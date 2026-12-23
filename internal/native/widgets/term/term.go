@@ -116,6 +116,14 @@ func New(t *core.Terminal, opt Options) *Terminal {
 // ID is the widget's focus ID.
 func (w *Terminal) ID() string { return w.opt.ID }
 
+// SetID is for a terminal that goes to another part of the window. It is new
+// there: all keys are the program's.
+func (w *Terminal) SetID(id string) {
+	if id != w.opt.ID {
+		w.opt.ID, w.bar.ID, w.leaves = id, id+":vbar", false
+	}
+}
+
 // Wake asks for a frame after output was written to the terminal; safe
 // from any goroutine and cheap to call per read (wake-ups coalesce until
 // the frame runs).

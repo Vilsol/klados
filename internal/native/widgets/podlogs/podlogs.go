@@ -75,6 +75,12 @@ func Open(ctx context.Context, w *gui.Window, b backend.Backend, ref realtime.Ob
 
 func (v *View) id(part string) string { return v.opt.ID + ":" + part }
 
+// SetID is for a log that goes to another part of the window, as it is.
+func (v *View) SetID(id string) {
+	v.opt.ID = id
+	v.log.SetID(v.id("text"))
+}
+
 // SetFontSize changes the size of the text.
 func (v *View) SetFontSize(px int) { v.log.Size = float32(px) }
 

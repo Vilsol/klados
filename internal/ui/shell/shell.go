@@ -107,6 +107,15 @@ func (s *Shell) Ready() bool {
 	return snap.Loaded && snap.Active == s.Place().Context
 }
 
+// CatchUp takes in, before a frame, that the active context is another one, if
+// the news of that is still on its way: there is nothing to draw in between.
+func (s *Shell) CatchUp() {
+	if snap := s.Snapshot(); snap.Loaded && snap.Active != s.Place().Context {
+		s.follow()
+		s.opt.Changed()
+	}
+}
+
 // Place is where the user is.
 func (s *Shell) Place() Place { return s.places[s.at] }
 
