@@ -36,48 +36,56 @@ blocks:
             - id: details
               label: Details
               blocks:
-                - fields:
-                    layout: stack
-                    items:
-                      - {label: Image, value: {text: "params.c.?image.orValue('')", mono: true, maxLines: 0}}
-                      - {label: Running for, when: has(let.state.running), value: {since: let.state.running.startedAt}}
-                      - label: Exit
-                        when: has(let.state.terminated)
-                        value: {text: "'exit ' + string(let.ended.?exitCode.orValue(0)) + ' · ' + (let.ended.?reason.orValue('') == 'OOMKilled' ? 'SIGKILL, out of memory' : let.codes[?let.ended.?exitCode.orValue(0)].orValue('unknown code'))"}
-                      - {label: Restarts, when: "params.s.?restartCount.orValue(0) > 0", value: {number: params.s.restartCount, tone: warn}}
-                      - label: Last exit
-                        when: size(let.last) > 0
-                        value: {text: "let.last.?reason.orValue('Terminated') + ' (exit ' + string(let.last.?exitCode.orValue(0)) + ' · ' + (let.last.?reason.orValue('') == 'OOMKilled' ? 'SIGKILL, out of memory' : let.codes[?let.last.?exitCode.orValue(0)].orValue('unknown code')) + ')'", tone: error, maxLines: 0}
-                      - {label: Ended, when: "has(let.last.finishedAt) || has(let.ended.finishedAt)", value: {time: "let.ended.?finishedAt.orValue(let.last.?finishedAt.orValue(null))"}}
-                      - label: CPU
-                        when: "size(let.cpu) > 0 && 'cpu' in let.limits"
-                        value: {meter: {value: "let.cpu[0].v", max: string(let.limits.cpu)}, unit: cpu, label: "${formatQuantity(let.cpu[0].v, 'cores')} of ${let.limits.cpu}${'cpu' in let.requests ? ', requests ' + string(let.requests.cpu) : ''}"}
-                      - label: CPU
-                        when: "!(size(let.cpu) > 0 && 'cpu' in let.limits) && (size(let.cpu) > 0 || 'cpu' in let.requests || 'cpu' in let.limits)"
-                        value: "[size(let.cpu) > 0 ? 'uses ' + formatQuantity(let.cpu[0].v, 'cores') : '', 'cpu' in let.requests ? 'requests ' + string(let.requests.cpu) : '', 'cpu' in let.limits ? 'limit ' + string(let.limits.cpu) : 'no limit'].filter(x, x != '').join(' · ')"
-                      - label: Memory
-                        when: "size(let.memory) > 0 && 'memory' in let.limits"
-                        value: {meter: {value: "let.memory[0].v", max: string(let.limits.memory)}, unit: bytes, label: "${formatQuantity(let.memory[0].v, 'binary')} of ${let.limits.memory}${'memory' in let.requests ? ', requests ' + string(let.requests.memory) : ''}"}
-                      - label: Memory
-                        when: "!(size(let.memory) > 0 && 'memory' in let.limits) && (size(let.memory) > 0 || 'memory' in let.requests || 'memory' in let.limits)"
-                        value: "[size(let.memory) > 0 ? 'uses ' + formatQuantity(let.memory[0].v, 'binary') : '', 'memory' in let.requests ? 'requests ' + string(let.requests.memory) : '', 'memory' in let.limits ? 'limit ' + string(let.limits.memory) : 'no limit'].filter(x, x != '').join(' · ')"
-                      - label: Disk
-                        when: "'ephemeral-storage' in let.requests || 'ephemeral-storage' in let.limits"
-                        value: "['ephemeral-storage' in let.requests ? 'requests ' + string(let.requests['ephemeral-storage']) : '', 'ephemeral-storage' in let.limits ? 'limit ' + string(let.limits['ephemeral-storage']) : 'no limit'].filter(x, x != '').join(' · ')"
-                      - label: Ports
-                        when: size(params.c.?ports.orValue([])) > 0
-                        value:
-                          chips: params.c.ports
-                          max: 50
-                          item:
-                            text: "string(item.containerPort) + (has(item.hostPort) ? ':' + string(item.hostPort) : '') + '/' + item.?protocol.orValue('TCP') + (item.?name.orValue('') == '' ? '' : ' ' + item.name)"
-                            onClick: {id: forward, label: "Forward port ${string(item.containerPort)}", openPanel: portForward, port: item.containerPort, when: "'portForward' in host.cluster.capabilities && has(let.state.running)"}
-                      - label: Probes
-                        when: "has(params.c.livenessProbe) || has(params.c.readinessProbe) || has(params.c.startupProbe)"
-                        value:
-                          chips: "[['liveness', params.c.?livenessProbe.orValue(null)], ['readiness', params.c.?readinessProbe.orValue(null)], ['startup', params.c.?startupProbe.orValue(null)]].filter(p, p[1] != null)"
-                          item:
-                            text: "item[0] + ' ' + (has(item[1].httpGet) ? (item[1].httpGet.?scheme.orValue('HTTP') == 'HTTPS' ? 'HTTPS' : 'HTTP') + ' :' + string(item[1].httpGet.port) + item[1].httpGet.?path.orValue('') : has(item[1].tcpSocket) ? 'TCP :' + string(item[1].tcpSocket.port) : has(item[1].grpc) ? 'gRPC :' + string(item[1].grpc.port) : has(item[1].exec) ? 'exec' : 'probe')"
+                - columns:
+                    - width: 1
+                      blocks:
+                        - fields:
+                            layout: stack
+                            items:
+                              - {label: Image, value: {text: "params.c.?image.orValue('')", mono: true, maxLines: 0}}
+                              - {label: Running for, when: has(let.state.running), value: {since: let.state.running.startedAt}}
+                              - label: Exit
+                                when: has(let.state.terminated)
+                                value: {text: "'exit ' + string(let.ended.?exitCode.orValue(0)) + ' · ' + (let.ended.?reason.orValue('') == 'OOMKilled' ? 'SIGKILL, out of memory' : let.codes[?let.ended.?exitCode.orValue(0)].orValue('unknown code'))"}
+                              - {label: Restarts, when: "params.s.?restartCount.orValue(0) > 0", value: {number: params.s.restartCount, tone: warn}}
+                              - label: Last exit
+                                when: size(let.last) > 0
+                                value: {text: "let.last.?reason.orValue('Terminated') + ' (exit ' + string(let.last.?exitCode.orValue(0)) + ' · ' + (let.last.?reason.orValue('') == 'OOMKilled' ? 'SIGKILL, out of memory' : let.codes[?let.last.?exitCode.orValue(0)].orValue('unknown code')) + ')'", tone: error, maxLines: 0}
+                              - {label: Ended, when: "has(let.last.finishedAt) || has(let.ended.finishedAt)", value: {time: "let.ended.?finishedAt.orValue(let.last.?finishedAt.orValue(null))"}}
+                    - width: 1
+                      blocks:
+                        - fields:
+                            layout: stack
+                            items:
+                              - label: CPU
+                                when: "size(let.cpu) > 0 && 'cpu' in let.limits"
+                                value: {meter: {value: "let.cpu[0].v", max: string(let.limits.cpu)}, unit: cpu, label: "${formatQuantity(let.cpu[0].v, 'cores')} of ${let.limits.cpu}${'cpu' in let.requests ? ', requests ' + string(let.requests.cpu) : ''}"}
+                              - label: CPU
+                                when: "!(size(let.cpu) > 0 && 'cpu' in let.limits) && (size(let.cpu) > 0 || 'cpu' in let.requests || 'cpu' in let.limits)"
+                                value: "[size(let.cpu) > 0 ? 'uses ' + formatQuantity(let.cpu[0].v, 'cores') : '', 'cpu' in let.requests ? 'requests ' + string(let.requests.cpu) : '', 'cpu' in let.limits ? 'limit ' + string(let.limits.cpu) : 'no limit'].filter(x, x != '').join(' · ')"
+                              - label: Memory
+                                when: "size(let.memory) > 0 && 'memory' in let.limits"
+                                value: {meter: {value: "let.memory[0].v", max: string(let.limits.memory)}, unit: bytes, label: "${formatQuantity(let.memory[0].v, 'binary')} of ${let.limits.memory}${'memory' in let.requests ? ', requests ' + string(let.requests.memory) : ''}"}
+                              - label: Memory
+                                when: "!(size(let.memory) > 0 && 'memory' in let.limits) && (size(let.memory) > 0 || 'memory' in let.requests || 'memory' in let.limits)"
+                                value: "[size(let.memory) > 0 ? 'uses ' + formatQuantity(let.memory[0].v, 'binary') : '', 'memory' in let.requests ? 'requests ' + string(let.requests.memory) : '', 'memory' in let.limits ? 'limit ' + string(let.limits.memory) : 'no limit'].filter(x, x != '').join(' · ')"
+                              - label: Disk
+                                when: "'ephemeral-storage' in let.requests || 'ephemeral-storage' in let.limits"
+                                value: "['ephemeral-storage' in let.requests ? 'requests ' + string(let.requests['ephemeral-storage']) : '', 'ephemeral-storage' in let.limits ? 'limit ' + string(let.limits['ephemeral-storage']) : 'no limit'].filter(x, x != '').join(' · ')"
+                              - label: Ports
+                                when: size(params.c.?ports.orValue([])) > 0
+                                value:
+                                  chips: params.c.ports
+                                  max: 50
+                                  item:
+                                    text: "(has(item.hostPort) ? string(item.hostPort) + ':' : '') + string(item.containerPort) + '/' + item.?protocol.orValue('TCP') + (item.?name.orValue('') == '' ? '' : ' ' + item.name)"
+                                    onClick: {id: forward, label: "Forward port ${string(item.containerPort)}", openPanel: portForward, port: item.containerPort, when: "'portForward' in host.cluster.capabilities && has(let.state.running)"}
+                              - label: Probes
+                                when: "has(params.c.livenessProbe) || has(params.c.readinessProbe) || has(params.c.startupProbe)"
+                                value:
+                                  chips: "[['liveness', params.c.?livenessProbe.orValue(null)], ['readiness', params.c.?readinessProbe.orValue(null)], ['startup', params.c.?startupProbe.orValue(null)]].filter(p, p[1] != null)"
+                                  item:
+                                    text: "item[0] + ' ' + (has(item[1].httpGet) ? (item[1].httpGet.?scheme.orValue('HTTP') == 'HTTPS' ? 'HTTPS' : 'HTTP') + ' :' + string(item[1].httpGet.port) + item[1].httpGet.?path.orValue('') : has(item[1].tcpSocket) ? 'TCP :' + string(item[1].tcpSocket.port) : has(item[1].grpc) ? 'gRPC :' + string(item[1].grpc.port) : has(item[1].exec) ? 'exec' : 'probe')"
             - id: env
               label: Environment
               badge: {number: size(let.env) + size(let.envFrom)}

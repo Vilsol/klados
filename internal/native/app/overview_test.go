@@ -1,0 +1,111 @@
+package app
+
+import (
+	"encoding/json"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/MarvinJWendt/testza"
+	"github.com/go-gui-org/go-gui/gui"
+
+	"github.com/Vilsol/klados/internal/realtime/synthetic"
+	"github.com/Vilsol/klados/internal/ui/detail"
+	"github.com/Vilsol/klados/internal/ui/uitest"
+)
+
+// podOf is what the suite's pod has besides its name and place.
+func podOf(t testing.TB) map[string]any {
+	data, err := os.ReadFile("../../../testdata/ui-conformance/fixtures/klados/pod.json")
+	testza.AssertNoError(t, err)
+	var pod map[string]any
+	testza.AssertNoError(t, json.Unmarshal(data, &pod))
+	meta := pod["metadata"].(map[string]any)
+	return map[string]any{"metadata": map[string]any{"labels": meta["labels"], "annotations": meta["annotations"]}, "spec": pod["spec"], "status": pod["status"]}
+}
+
+// The page of an object comes with all that is known of it: no frame shows it
+// without its fields and containers.
+func TestTheOverviewComesWhole(t *testing.T) {
+	r := openOn(t, synthetic.GVRPods, 0)
+	next := r.nth(synthetic.GVRPods, 1)
+	r.sh.OpenObject(next)
+	for r.page.o.ID != next || r.held.page != nil || !settled(r.tab()) {
+		if r.page.o.ID == next && r.held.page == nil {
+			testza.AssertTrue(t, r.shows("ns-001") && r.shows("payments"), "a page without its content")
+		}
+		r.settle()
+	}
+	testza.AssertTrue(t, r.shows("ns-001") && r.shows("payments"))
+}
+
+// edits presses a button after a cell, that of its row.
+func edits(u *user, key, does string) {
+	u.Helper()
+	u.until(does+" "+key, func() bool {
+		row := false
+		for _, h := range u.look() {
+			row = row || h.role == "gridcell" && h.Label == key
+			if row && h.role == "button" && h.Label == does {
+				u.mouse(gui.EventMouseMove, gui.MouseLeft, h.x, h.y)
+				u.mouse(gui.EventMouseDown, gui.MouseLeft, h.x, h.y)
+				u.mouse(gui.EventMouseUp, gui.MouseLeft, h.x, h.y)
+				return true
+			}
+		}
+		return false
+	})
+}
+
+func TestAUserAtAnOverview(t *testing.T) {
+	m := uitest.New(t, all())
+	m.AllowWrites = true
+	r := open(t, m, 1280, 2400)
+	r.sh.OpenCluster(r.id("prod"))
+	r.rows(30)
+	r.patch(synthetic.GVRPods, podOf(t))
+	r.sh.OpenObject(r.nth(synthetic.GVRPods, 0))
+	r.until("the overview", func() bool {
+		return r.page != nil && r.held.page == nil && r.page.on == detail.Overview && settled(r.tab()) && r.shows("OOMKilled")
+	})
+	u := sit(t, r.w)
+	u.client = r
+
+	u.check("where the variables of a container come from", func(u *user) {
+		u.click("tab", "Environment 8")
+		u.until("the variables", func() bool { return strings.Contains(u.outline(), "key password") })
+		testza.AssertContains(u, u.outline(), "every key")
+	})
+	u.check("a label is added, changed and removed, and nothing else is", func(u *user) {
+		u.click("button", "Add label")
+		u.sees("dialog", "Add a label")
+		u.types("example.com/team")
+		u.press("Tab")
+		u.types("shop")
+		u.press("Enter")
+		u.misses("dialog", "Add a label")
+		edits(u, "example.com/team", "Edit")
+		u.sees("dialog", "Edit the label example.com/team")
+		u.press("Ctrl+A")
+		u.types("billing")
+		// Not so soon after the first, which would be a click too many.
+		u.until("the dialog to close", func() bool {
+			u.press("Enter")
+			return !strings.Contains(u.outline(), "Edit the label")
+		})
+		u.until("the new value", func() bool { return strings.Contains(u.outline(), "billing") })
+		edits(u, "example.com/team", "Remove")
+		u.sees("dialog", "Remove the label example.com/team?")
+		u.until("the label to go", func() bool {
+			if strings.Contains(u.outline(), "Remove the label") {
+				u.press("Enter")
+			}
+			return !strings.Contains(u.outline(), "billing")
+		})
+		testza.AssertContains(u, u.outline(), "pod-template-hash")
+	})
+	u.check("the logs of a container", func(u *user) {
+		edits(u, "every key", "Logs") // the first button after the variables of the first container
+		u.until("its logs", func() bool { return r.page.on == detail.Logs })
+	})
+}

@@ -61,9 +61,9 @@ blocks:
               - {label: Key, value: {text: row.key, mono: true, maxLines: 0, copy: true}}
               - {label: Value, value: {text: row.value, mono: true, maxLines: 0, copy: true}}
             rowActions:
-              - {id: edit, label: "Edit ${row.key}", icon: pencil, dialog: label, params: {key: row.key, value: row.value}, disabledWhen: host.cluster.readOnly, disabledReason: "Read-only mode is on for ${host.cluster.name}"}
+              - {id: edit, label: Edit, icon: pencil, dialog: label, params: {key: row.key, value: row.value}, disabledWhen: host.cluster.readOnly, disabledReason: "Read-only mode is on for ${host.cluster.name}"}
               - id: remove
-                label: "Remove ${row.key}"
+                label: Remove
                 icon: trash-2
                 target: self
                 patch: {body: "{'metadata': {'labels': {row.key: null}}}", undo: {body: "{'metadata': {'labels': {row.key: row.value}}}"}}
@@ -88,9 +88,9 @@ blocks:
               - {label: Key, value: {text: row.key, mono: true, maxLines: 0, copy: true}}
               - {label: Value, value: {text: row.value, mono: true, maxLines: 0, copy: true}}
             rowActions:
-              - {id: edit, label: "Edit ${row.key}", icon: pencil, dialog: annotation, params: {key: row.key, value: row.value}, disabledWhen: host.cluster.readOnly, disabledReason: "Read-only mode is on for ${host.cluster.name}"}
+              - {id: edit, label: Edit, icon: pencil, dialog: annotation, params: {key: row.key, value: row.value}, disabledWhen: host.cluster.readOnly, disabledReason: "Read-only mode is on for ${host.cluster.name}"}
               - id: remove
-                label: "Remove ${row.key}"
+                label: Remove
                 icon: trash-2
                 target: self
                 patch: {body: "{'metadata': {'annotations': {row.key: null}}}", undo: {body: "{'metadata': {'annotations': {row.key: row.value}}}"}}

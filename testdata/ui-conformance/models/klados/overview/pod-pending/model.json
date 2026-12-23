@@ -98,66 +98,89 @@
                                       "label": "Details",
                                       "blocks": [
                                         {
-                                          "t": "fields",
+                                          "t": "columns",
                                           "k": "1[Containers].0.0[app].0.0.1/details.0",
-                                          "layout": "stack",
-                                          "items": [
+                                          "columns": [
                                             {
-                                              "label": "Image",
-                                              "value": {
-                                                "t": "text",
-                                                "text": "registry.example.com/shop/web:4.2.0",
-                                                "mono": true,
-                                                "maxLines": 0,
-                                                "copy": "registry.example.com/shop/web:4.2.0"
-                                              }
+                                              "width": 1,
+                                              "blocks": [
+                                                {
+                                                  "t": "fields",
+                                                  "k": "1[Containers].0.0[app].0.0.1/details.0.c0.0",
+                                                  "layout": "stack",
+                                                  "items": [
+                                                    {
+                                                      "label": "Image",
+                                                      "value": {
+                                                        "t": "text",
+                                                        "text": "registry.example.com/shop/web:4.2.0",
+                                                        "mono": true,
+                                                        "maxLines": 0,
+                                                        "copy": "registry.example.com/shop/web:4.2.0"
+                                                      }
+                                                    }
+                                                  ]
+                                                }
+                                              ]
                                             },
                                             {
-                                              "label": "CPU",
-                                              "value": {
-                                                "t": "text",
-                                                "text": "requests 100m · limit 500m",
-                                                "copy": "requests 100m · limit 500m"
-                                              }
-                                            },
-                                            {
-                                              "label": "Memory",
-                                              "value": {
-                                                "t": "text",
-                                                "text": "requests 128Mi · limit 256Mi",
-                                                "copy": "requests 128Mi · limit 256Mi"
-                                              }
-                                            },
-                                            {
-                                              "label": "Ports",
-                                              "value": {
-                                                "t": "chips",
-                                                "items": [
-                                                  {
-                                                    "text": "8080/TCP http"
-                                                  },
-                                                  {
-                                                    "text": "9090:19090/UDP"
-                                                  }
-                                                ]
-                                              }
-                                            },
-                                            {
-                                              "label": "Probes",
-                                              "value": {
-                                                "t": "chips",
-                                                "items": [
-                                                  {
-                                                    "text": "liveness HTTP :8080/healthz"
-                                                  },
-                                                  {
-                                                    "text": "readiness TCP :8080"
-                                                  },
-                                                  {
-                                                    "text": "startup exec"
-                                                  }
-                                                ]
-                                              }
+                                              "width": 1,
+                                              "blocks": [
+                                                {
+                                                  "t": "fields",
+                                                  "k": "1[Containers].0.0[app].0.0.1/details.0.c1.0",
+                                                  "layout": "stack",
+                                                  "items": [
+                                                    {
+                                                      "label": "CPU",
+                                                      "value": {
+                                                        "t": "text",
+                                                        "text": "requests 100m · limit 500m",
+                                                        "copy": "requests 100m · limit 500m"
+                                                      }
+                                                    },
+                                                    {
+                                                      "label": "Memory",
+                                                      "value": {
+                                                        "t": "text",
+                                                        "text": "requests 128Mi · limit 256Mi",
+                                                        "copy": "requests 128Mi · limit 256Mi"
+                                                      }
+                                                    },
+                                                    {
+                                                      "label": "Ports",
+                                                      "value": {
+                                                        "t": "chips",
+                                                        "items": [
+                                                          {
+                                                            "text": "8080/TCP http"
+                                                          },
+                                                          {
+                                                            "text": "19090:9090/UDP"
+                                                          }
+                                                        ]
+                                                      }
+                                                    },
+                                                    {
+                                                      "label": "Probes",
+                                                      "value": {
+                                                        "t": "chips",
+                                                        "items": [
+                                                          {
+                                                            "text": "liveness HTTP :8080/healthz"
+                                                          },
+                                                          {
+                                                            "text": "readiness TCP :8080"
+                                                          },
+                                                          {
+                                                            "text": "startup exec"
+                                                          }
+                                                        ]
+                                                      }
+                                                    }
+                                                  ]
+                                                }
+                                              ]
                                             }
                                           ]
                                         }
@@ -236,27 +259,50 @@
                                       "label": "Details",
                                       "blocks": [
                                         {
-                                          "t": "fields",
+                                          "t": "columns",
                                           "k": "1[Containers].0.0[metrics].0.0.1/details.0",
-                                          "layout": "stack",
-                                          "items": [
+                                          "columns": [
                                             {
-                                              "label": "Image",
-                                              "value": {
-                                                "t": "text",
-                                                "text": "registry.example.com/metrics:2",
-                                                "mono": true,
-                                                "maxLines": 0,
-                                                "copy": "registry.example.com/metrics:2"
-                                              }
+                                              "width": 1,
+                                              "blocks": [
+                                                {
+                                                  "t": "fields",
+                                                  "k": "1[Containers].0.0[metrics].0.0.1/details.0.c0.0",
+                                                  "layout": "stack",
+                                                  "items": [
+                                                    {
+                                                      "label": "Image",
+                                                      "value": {
+                                                        "t": "text",
+                                                        "text": "registry.example.com/metrics:2",
+                                                        "mono": true,
+                                                        "maxLines": 0,
+                                                        "copy": "registry.example.com/metrics:2"
+                                                      }
+                                                    }
+                                                  ]
+                                                }
+                                              ]
                                             },
                                             {
-                                              "label": "Memory",
-                                              "value": {
-                                                "t": "text",
-                                                "text": "requests 32Mi · no limit",
-                                                "copy": "requests 32Mi · no limit"
-                                              }
+                                              "width": 1,
+                                              "blocks": [
+                                                {
+                                                  "t": "fields",
+                                                  "k": "1[Containers].0.0[metrics].0.0.1/details.0.c1.0",
+                                                  "layout": "stack",
+                                                  "items": [
+                                                    {
+                                                      "label": "Memory",
+                                                      "value": {
+                                                        "t": "text",
+                                                        "text": "requests 32Mi · no limit",
+                                                        "copy": "requests 32Mi · no limit"
+                                                      }
+                                                    }
+                                                  ]
+                                                }
+                                              ]
                                             }
                                           ]
                                         }

@@ -146,162 +146,185 @@
                                       "label": "Details",
                                       "blocks": [
                                         {
-                                          "t": "fields",
+                                          "t": "columns",
                                           "k": "1[Containers].0.0[app].0.0.1/details.0",
-                                          "layout": "stack",
-                                          "items": [
+                                          "columns": [
                                             {
-                                              "label": "Image",
-                                              "value": {
-                                                "t": "text",
-                                                "text": "registry.example.com/shop/web:4.2.0",
-                                                "mono": true,
-                                                "maxLines": 0,
-                                                "copy": "registry.example.com/shop/web:4.2.0"
-                                              }
-                                            },
-                                            {
-                                              "label": "Running for",
-                                              "value": {
-                                                "t": "duration",
-                                                "since": "2026-12-20T09:30:00Z",
-                                                "precision": 2
-                                              }
-                                            },
-                                            {
-                                              "label": "Restarts",
-                                              "value": {
-                                                "t": "number",
-                                                "text": "2",
-                                                "value": 2,
-                                                "tone": "warn",
-                                                "copy": "2"
-                                              }
-                                            },
-                                            {
-                                              "label": "Last exit",
-                                              "value": {
-                                                "t": "text",
-                                                "text": "OOMKilled (exit 137 · SIGKILL, out of memory)",
-                                                "maxLines": 0,
-                                                "tone": "error",
-                                                "copy": "OOMKilled (exit 137 · SIGKILL, out of memory)"
-                                              }
-                                            },
-                                            {
-                                              "label": "Ended",
-                                              "value": {
-                                                "t": "time",
-                                                "at": "2026-12-20T09:29:58Z",
-                                                "format": "relative",
-                                                "copy": "2026-12-20T09:29:58Z"
-                                              }
-                                            },
-                                            {
-                                              "label": "CPU",
-                                              "value": {
-                                                "t": "meter",
-                                                "value": 0.12,
-                                                "fraction": 0.24,
-                                                "max": 0.5,
-                                                "label": "120m of 500m, requests 100m",
-                                                "thresholds": [
-                                                  {
-                                                    "at": 0.7,
-                                                    "tone": "warn"
-                                                  },
-                                                  {
-                                                    "at": 0.9,
-                                                    "tone": "error"
-                                                  }
-                                                ]
-                                              }
-                                            },
-                                            {
-                                              "label": "Memory",
-                                              "value": {
-                                                "t": "meter",
-                                                "value": 201326592,
-                                                "fraction": 0.75,
-                                                "max": 268435456,
-                                                "label": "192 MiB of 256Mi, requests 128Mi",
-                                                "thresholds": [
-                                                  {
-                                                    "at": 0.7,
-                                                    "tone": "warn"
-                                                  },
-                                                  {
-                                                    "at": 0.9,
-                                                    "tone": "error"
-                                                  }
-                                                ],
-                                                "tone": "warn"
-                                              }
-                                            },
-                                            {
-                                              "label": "Ports",
-                                              "value": {
-                                                "t": "chips",
-                                                "items": [
-                                                  {
-                                                    "text": "8080/TCP http",
-                                                    "onClick": {
-                                                      "t": "action",
-                                                      "k": "1[Containers].0.0[app].0.0.1/details.0.11.0:forward",
-                                                      "id": "forward",
-                                                      "label": "Forward port 8080",
-                                                      "kind": "openPanel",
-                                                      "intent": "default",
-                                                      "mutates": false,
-                                                      "target": {
-                                                        "gvr": "core.v1.pods",
-                                                        "kind": "Pod",
-                                                        "namespace": "shop",
-                                                        "name": "web-7d9f6c-x2x9k"
-                                                      },
-                                                      "panel": "portForward",
-                                                      "port": 8080
+                                              "width": 1,
+                                              "blocks": [
+                                                {
+                                                  "t": "fields",
+                                                  "k": "1[Containers].0.0[app].0.0.1/details.0.c0.0",
+                                                  "layout": "stack",
+                                                  "items": [
+                                                    {
+                                                      "label": "Image",
+                                                      "value": {
+                                                        "t": "text",
+                                                        "text": "registry.example.com/shop/web:4.2.0",
+                                                        "mono": true,
+                                                        "maxLines": 0,
+                                                        "copy": "registry.example.com/shop/web:4.2.0"
+                                                      }
+                                                    },
+                                                    {
+                                                      "label": "Running for",
+                                                      "value": {
+                                                        "t": "duration",
+                                                        "since": "2026-12-20T09:30:00Z",
+                                                        "precision": 2
+                                                      }
+                                                    },
+                                                    {
+                                                      "label": "Restarts",
+                                                      "value": {
+                                                        "t": "number",
+                                                        "text": "2",
+                                                        "value": 2,
+                                                        "tone": "warn",
+                                                        "copy": "2"
+                                                      }
+                                                    },
+                                                    {
+                                                      "label": "Last exit",
+                                                      "value": {
+                                                        "t": "text",
+                                                        "text": "OOMKilled (exit 137 · SIGKILL, out of memory)",
+                                                        "maxLines": 0,
+                                                        "tone": "error",
+                                                        "copy": "OOMKilled (exit 137 · SIGKILL, out of memory)"
+                                                      }
+                                                    },
+                                                    {
+                                                      "label": "Ended",
+                                                      "value": {
+                                                        "t": "time",
+                                                        "at": "2026-12-20T09:29:58Z",
+                                                        "format": "relative",
+                                                        "copy": "2026-12-20T09:29:58Z"
+                                                      }
                                                     }
-                                                  },
-                                                  {
-                                                    "text": "9090:19090/UDP",
-                                                    "onClick": {
-                                                      "t": "action",
-                                                      "k": "1[Containers].0.0[app].0.0.1/details.0.11.1:forward",
-                                                      "id": "forward",
-                                                      "label": "Forward port 9090",
-                                                      "kind": "openPanel",
-                                                      "intent": "default",
-                                                      "mutates": false,
-                                                      "target": {
-                                                        "gvr": "core.v1.pods",
-                                                        "kind": "Pod",
-                                                        "namespace": "shop",
-                                                        "name": "web-7d9f6c-x2x9k"
-                                                      },
-                                                      "panel": "portForward",
-                                                      "port": 9090
-                                                    }
-                                                  }
-                                                ]
-                                              }
+                                                  ]
+                                                }
+                                              ]
                                             },
                                             {
-                                              "label": "Probes",
-                                              "value": {
-                                                "t": "chips",
-                                                "items": [
-                                                  {
-                                                    "text": "liveness HTTP :8080/healthz"
-                                                  },
-                                                  {
-                                                    "text": "readiness TCP :8080"
-                                                  },
-                                                  {
-                                                    "text": "startup exec"
-                                                  }
-                                                ]
-                                              }
+                                              "width": 1,
+                                              "blocks": [
+                                                {
+                                                  "t": "fields",
+                                                  "k": "1[Containers].0.0[app].0.0.1/details.0.c1.0",
+                                                  "layout": "stack",
+                                                  "items": [
+                                                    {
+                                                      "label": "CPU",
+                                                      "value": {
+                                                        "t": "meter",
+                                                        "value": 0.12,
+                                                        "fraction": 0.24,
+                                                        "max": 0.5,
+                                                        "label": "120m of 500m, requests 100m",
+                                                        "thresholds": [
+                                                          {
+                                                            "at": 0.7,
+                                                            "tone": "warn"
+                                                          },
+                                                          {
+                                                            "at": 0.9,
+                                                            "tone": "error"
+                                                          }
+                                                        ]
+                                                      }
+                                                    },
+                                                    {
+                                                      "label": "Memory",
+                                                      "value": {
+                                                        "t": "meter",
+                                                        "value": 201326592,
+                                                        "fraction": 0.75,
+                                                        "max": 268435456,
+                                                        "label": "192 MiB of 256Mi, requests 128Mi",
+                                                        "thresholds": [
+                                                          {
+                                                            "at": 0.7,
+                                                            "tone": "warn"
+                                                          },
+                                                          {
+                                                            "at": 0.9,
+                                                            "tone": "error"
+                                                          }
+                                                        ],
+                                                        "tone": "warn"
+                                                      }
+                                                    },
+                                                    {
+                                                      "label": "Ports",
+                                                      "value": {
+                                                        "t": "chips",
+                                                        "items": [
+                                                          {
+                                                            "text": "8080/TCP http",
+                                                            "onClick": {
+                                                              "t": "action",
+                                                              "k": "1[Containers].0.0[app].0.0.1/details.0.c1.0.5.0:forward",
+                                                              "id": "forward",
+                                                              "label": "Forward port 8080",
+                                                              "kind": "openPanel",
+                                                              "intent": "default",
+                                                              "mutates": false,
+                                                              "target": {
+                                                                "gvr": "core.v1.pods",
+                                                                "kind": "Pod",
+                                                                "namespace": "shop",
+                                                                "name": "web-7d9f6c-x2x9k"
+                                                              },
+                                                              "panel": "portForward",
+                                                              "port": 8080
+                                                            }
+                                                          },
+                                                          {
+                                                            "text": "19090:9090/UDP",
+                                                            "onClick": {
+                                                              "t": "action",
+                                                              "k": "1[Containers].0.0[app].0.0.1/details.0.c1.0.5.1:forward",
+                                                              "id": "forward",
+                                                              "label": "Forward port 9090",
+                                                              "kind": "openPanel",
+                                                              "intent": "default",
+                                                              "mutates": false,
+                                                              "target": {
+                                                                "gvr": "core.v1.pods",
+                                                                "kind": "Pod",
+                                                                "namespace": "shop",
+                                                                "name": "web-7d9f6c-x2x9k"
+                                                              },
+                                                              "panel": "portForward",
+                                                              "port": 9090
+                                                            }
+                                                          }
+                                                        ]
+                                                      }
+                                                    },
+                                                    {
+                                                      "label": "Probes",
+                                                      "value": {
+                                                        "t": "chips",
+                                                        "items": [
+                                                          {
+                                                            "text": "liveness HTTP :8080/healthz"
+                                                          },
+                                                          {
+                                                            "text": "readiness TCP :8080"
+                                                          },
+                                                          {
+                                                            "text": "startup exec"
+                                                          }
+                                                        ]
+                                                      }
+                                                    }
+                                                  ]
+                                                }
+                                              ]
                                             }
                                           ]
                                         }
@@ -400,43 +423,66 @@
                                       "label": "Details",
                                       "blocks": [
                                         {
-                                          "t": "fields",
+                                          "t": "columns",
                                           "k": "1[Containers].0.0[metrics].0.0.1/details.0",
-                                          "layout": "stack",
-                                          "items": [
+                                          "columns": [
                                             {
-                                              "label": "Image",
-                                              "value": {
-                                                "t": "text",
-                                                "text": "registry.example.com/metrics:2",
-                                                "mono": true,
-                                                "maxLines": 0,
-                                                "copy": "registry.example.com/metrics:2"
-                                              }
+                                              "width": 1,
+                                              "blocks": [
+                                                {
+                                                  "t": "fields",
+                                                  "k": "1[Containers].0.0[metrics].0.0.1/details.0.c0.0",
+                                                  "layout": "stack",
+                                                  "items": [
+                                                    {
+                                                      "label": "Image",
+                                                      "value": {
+                                                        "t": "text",
+                                                        "text": "registry.example.com/metrics:2",
+                                                        "mono": true,
+                                                        "maxLines": 0,
+                                                        "copy": "registry.example.com/metrics:2"
+                                                      }
+                                                    },
+                                                    {
+                                                      "label": "Running for",
+                                                      "value": {
+                                                        "t": "duration",
+                                                        "since": "2026-12-19T12:00:30Z",
+                                                        "precision": 2
+                                                      }
+                                                    }
+                                                  ]
+                                                }
+                                              ]
                                             },
                                             {
-                                              "label": "Running for",
-                                              "value": {
-                                                "t": "duration",
-                                                "since": "2026-12-19T12:00:30Z",
-                                                "precision": 2
-                                              }
-                                            },
-                                            {
-                                              "label": "CPU",
-                                              "value": {
-                                                "t": "text",
-                                                "text": "uses 4m · no limit",
-                                                "copy": "uses 4m · no limit"
-                                              }
-                                            },
-                                            {
-                                              "label": "Memory",
-                                              "value": {
-                                                "t": "text",
-                                                "text": "uses 20 MiB · requests 32Mi · no limit",
-                                                "copy": "uses 20 MiB · requests 32Mi · no limit"
-                                              }
+                                              "width": 1,
+                                              "blocks": [
+                                                {
+                                                  "t": "fields",
+                                                  "k": "1[Containers].0.0[metrics].0.0.1/details.0.c1.0",
+                                                  "layout": "stack",
+                                                  "items": [
+                                                    {
+                                                      "label": "CPU",
+                                                      "value": {
+                                                        "t": "text",
+                                                        "text": "uses 4m · no limit",
+                                                        "copy": "uses 4m · no limit"
+                                                      }
+                                                    },
+                                                    {
+                                                      "label": "Memory",
+                                                      "value": {
+                                                        "t": "text",
+                                                        "text": "uses 20 MiB · requests 32Mi · no limit",
+                                                        "copy": "uses 20 MiB · requests 32Mi · no limit"
+                                                      }
+                                                    }
+                                                  ]
+                                                }
+                                              ]
                                             }
                                           ]
                                         }
@@ -535,55 +581,78 @@
                                       "label": "Details",
                                       "blocks": [
                                         {
-                                          "t": "fields",
+                                          "t": "columns",
                                           "k": "1[Sidecars].0.0[proxy].0.0.1/details.0",
-                                          "layout": "stack",
-                                          "items": [
+                                          "columns": [
                                             {
-                                              "label": "Image",
-                                              "value": {
-                                                "t": "text",
-                                                "text": "registry.example.com/proxy:1.9",
-                                                "mono": true,
-                                                "maxLines": 0,
-                                                "copy": "registry.example.com/proxy:1.9"
-                                              }
-                                            },
-                                            {
-                                              "label": "Running for",
-                                              "value": {
-                                                "t": "duration",
-                                                "since": "2026-12-19T12:00:21Z",
-                                                "precision": 2
-                                              }
-                                            },
-                                            {
-                                              "label": "Ports",
-                                              "value": {
-                                                "t": "chips",
-                                                "items": [
-                                                  {
-                                                    "text": "15001/TCP",
-                                                    "onClick": {
-                                                      "t": "action",
-                                                      "k": "1[Sidecars].0.0[proxy].0.0.1/details.0.11.0:forward",
-                                                      "id": "forward",
-                                                      "label": "Forward port 15001",
-                                                      "kind": "openPanel",
-                                                      "intent": "default",
-                                                      "mutates": false,
-                                                      "target": {
-                                                        "gvr": "core.v1.pods",
-                                                        "kind": "Pod",
-                                                        "namespace": "shop",
-                                                        "name": "web-7d9f6c-x2x9k"
-                                                      },
-                                                      "panel": "portForward",
-                                                      "port": 15001
+                                              "width": 1,
+                                              "blocks": [
+                                                {
+                                                  "t": "fields",
+                                                  "k": "1[Sidecars].0.0[proxy].0.0.1/details.0.c0.0",
+                                                  "layout": "stack",
+                                                  "items": [
+                                                    {
+                                                      "label": "Image",
+                                                      "value": {
+                                                        "t": "text",
+                                                        "text": "registry.example.com/proxy:1.9",
+                                                        "mono": true,
+                                                        "maxLines": 0,
+                                                        "copy": "registry.example.com/proxy:1.9"
+                                                      }
+                                                    },
+                                                    {
+                                                      "label": "Running for",
+                                                      "value": {
+                                                        "t": "duration",
+                                                        "since": "2026-12-19T12:00:21Z",
+                                                        "precision": 2
+                                                      }
                                                     }
-                                                  }
-                                                ]
-                                              }
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "width": 1,
+                                              "blocks": [
+                                                {
+                                                  "t": "fields",
+                                                  "k": "1[Sidecars].0.0[proxy].0.0.1/details.0.c1.0",
+                                                  "layout": "stack",
+                                                  "items": [
+                                                    {
+                                                      "label": "Ports",
+                                                      "value": {
+                                                        "t": "chips",
+                                                        "items": [
+                                                          {
+                                                            "text": "15001/TCP",
+                                                            "onClick": {
+                                                              "t": "action",
+                                                              "k": "1[Sidecars].0.0[proxy].0.0.1/details.0.c1.0.5.0:forward",
+                                                              "id": "forward",
+                                                              "label": "Forward port 15001",
+                                                              "kind": "openPanel",
+                                                              "intent": "default",
+                                                              "mutates": false,
+                                                              "target": {
+                                                                "gvr": "core.v1.pods",
+                                                                "kind": "Pod",
+                                                                "namespace": "shop",
+                                                                "name": "web-7d9f6c-x2x9k"
+                                                              },
+                                                              "panel": "portForward",
+                                                              "port": 15001
+                                                            }
+                                                          }
+                                                        ]
+                                                      }
+                                                    }
+                                                  ]
+                                                }
+                                              ]
                                             }
                                           ]
                                         }
@@ -682,36 +751,51 @@
                                       "label": "Details",
                                       "blocks": [
                                         {
-                                          "t": "fields",
+                                          "t": "columns",
                                           "k": "1[Init containers].0.0[migrate].0.0.1/details.0",
-                                          "layout": "stack",
-                                          "items": [
+                                          "columns": [
                                             {
-                                              "label": "Image",
-                                              "value": {
-                                                "t": "text",
-                                                "text": "registry.example.com/shop/migrate:4.2.0",
-                                                "mono": true,
-                                                "maxLines": 0,
-                                                "copy": "registry.example.com/shop/migrate:4.2.0"
-                                              }
+                                              "width": 1,
+                                              "blocks": [
+                                                {
+                                                  "t": "fields",
+                                                  "k": "1[Init containers].0.0[migrate].0.0.1/details.0.c0.0",
+                                                  "layout": "stack",
+                                                  "items": [
+                                                    {
+                                                      "label": "Image",
+                                                      "value": {
+                                                        "t": "text",
+                                                        "text": "registry.example.com/shop/migrate:4.2.0",
+                                                        "mono": true,
+                                                        "maxLines": 0,
+                                                        "copy": "registry.example.com/shop/migrate:4.2.0"
+                                                      }
+                                                    },
+                                                    {
+                                                      "label": "Exit",
+                                                      "value": {
+                                                        "t": "text",
+                                                        "text": "exit 0 · success",
+                                                        "copy": "exit 0 · success"
+                                                      }
+                                                    },
+                                                    {
+                                                      "label": "Ended",
+                                                      "value": {
+                                                        "t": "time",
+                                                        "at": "2026-12-19T12:00:20Z",
+                                                        "format": "relative",
+                                                        "copy": "2026-12-19T12:00:20Z"
+                                                      }
+                                                    }
+                                                  ]
+                                                }
+                                              ]
                                             },
                                             {
-                                              "label": "Exit",
-                                              "value": {
-                                                "t": "text",
-                                                "text": "exit 0 · success",
-                                                "copy": "exit 0 · success"
-                                              }
-                                            },
-                                            {
-                                              "label": "Ended",
-                                              "value": {
-                                                "t": "time",
-                                                "at": "2026-12-19T12:00:20Z",
-                                                "format": "relative",
-                                                "copy": "2026-12-19T12:00:20Z"
-                                              }
+                                              "width": 1,
+                                              "blocks": []
                                             }
                                           ]
                                         }
@@ -835,7 +919,7 @@
                   "t": "action",
                   "k": "3.0[app.kubernetes.io/name]:edit",
                   "id": "edit",
-                  "label": "Edit app.kubernetes.io/name",
+                  "label": "Edit",
                   "kind": "dialog",
                   "intent": "default",
                   "icon": "pencil",
@@ -850,7 +934,7 @@
                   "t": "action",
                   "k": "3.0[app.kubernetes.io/name]:remove",
                   "id": "remove",
-                  "label": "Remove app.kubernetes.io/name",
+                  "label": "Remove",
                   "kind": "patch",
                   "intent": "default",
                   "icon": "trash-2",
@@ -893,7 +977,7 @@
                   "t": "action",
                   "k": "3.0[pod-template-hash]:edit",
                   "id": "edit",
-                  "label": "Edit pod-template-hash",
+                  "label": "Edit",
                   "kind": "dialog",
                   "intent": "default",
                   "icon": "pencil",
@@ -908,7 +992,7 @@
                   "t": "action",
                   "k": "3.0[pod-template-hash]:remove",
                   "id": "remove",
-                  "label": "Remove pod-template-hash",
+                  "label": "Remove",
                   "kind": "patch",
                   "intent": "default",
                   "icon": "trash-2",
@@ -1000,7 +1084,7 @@
                   "t": "action",
                   "k": "4.0[example.com/note]:edit",
                   "id": "edit",
-                  "label": "Edit example.com/note",
+                  "label": "Edit",
                   "kind": "dialog",
                   "intent": "default",
                   "icon": "pencil",
@@ -1015,7 +1099,7 @@
                   "t": "action",
                   "k": "4.0[example.com/note]:remove",
                   "id": "remove",
-                  "label": "Remove example.com/note",
+                  "label": "Remove",
                   "kind": "patch",
                   "intent": "default",
                   "icon": "trash-2",
@@ -1058,7 +1142,7 @@
                   "t": "action",
                   "k": "4.0[prometheus.io/scrape]:edit",
                   "id": "edit",
-                  "label": "Edit prometheus.io/scrape",
+                  "label": "Edit",
                   "kind": "dialog",
                   "intent": "default",
                   "icon": "pencil",
@@ -1073,7 +1157,7 @@
                   "t": "action",
                   "k": "4.0[prometheus.io/scrape]:remove",
                   "id": "remove",
-                  "label": "Remove prometheus.io/scrape",
+                  "label": "Remove",
                   "kind": "patch",
                   "intent": "default",
                   "icon": "trash-2",
