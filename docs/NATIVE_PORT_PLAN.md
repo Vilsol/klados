@@ -630,8 +630,8 @@ cmd/native.go                //go:build native — boots the services in process
 
 | Platform | Build | Runtime needs | Packaging |
 |---|---|---|---|
-| Linux | `CGO_ENABLED=0`, cross-compiles from anywhere [source: README] | Loaded by soname at run time: libwayland-client, libwayland-egl, libEGL (glvnd), libxkbcommon, libdecor and a plugin, libgbm [spike; source: `docs/deployment.md` of go-gui]. Fonts found by scanning `XDG_DATA_DIRS`, `~/.local/share/fonts`, `/usr/share/fonts`; no fontconfig | The existing nfpm deb/rpm and AppImage tasks (`build/linux/Taskfile.yml`) with those libraries as dependencies instead of GTK and WebKitGTK |
-| NixOS | `buildGoModule` with `CGO_ENABLED=0`: no `gtk3`, `webkitgtk_4_1`, `wrapGAppsHook3`, and no `pnpmDeps` for the desktop package | As built in N1.9: wayland, libxkbcommon, libglvnd and libdecor (without its GTK plugin) on the binary's run path (`-ldflags -r`), not in `LD_LIBRARY_PATH`, which exec credential plugins and the browser would inherit; the GL driver through glvnd; DejaVu on `XDG_DATA_DIRS`; `gsettings` with its schema and dconf on `PATH` | `packages.native` during the port; `packages.default` after. The frontend's share of Nix upkeep (five `fix(nix)` commits since June for `pnpmDeps` hashes, pnpm pinning and code generation) leaves the desktop package |
+| Linux | `CGO_ENABLED=0`, cross-compiles from anywhere [source: README] | Loaded by soname at run time: libwayland-client, libwayland-egl, libEGL (glvnd), libxkbcommon, libdecor and a plugin, libgbm [spike; source: `docs/deployment.md` of go-gui]. Its own fonts are in the binary (6.5); the system's are found by scanning `XDG_DATA_DIRS`, `~/.local/share/fonts`, `/usr/share/fonts` and the directories that fontconfig's files name | The existing nfpm deb/rpm and AppImage tasks (`build/linux/Taskfile.yml`) with those libraries as dependencies instead of GTK and WebKitGTK |
+| NixOS | `buildGoModule` with `CGO_ENABLED=0`: no `gtk3`, `webkitgtk_4_1`, `wrapGAppsHook3`, and no `pnpmDeps` for the desktop package | As built in N1.9: wayland, libxkbcommon, libglvnd and libdecor (without its GTK plugin) on the binary's run path (`-ldflags -r`), not in `LD_LIBRARY_PATH`, which exec credential plugins and the browser would inherit; the GL driver through glvnd; `gsettings` with its schema and dconf on `PATH` | `packages.native` during the port; `packages.default` after. The frontend's share of Nix upkeep (five `fix(nix)` commits since June for `pnpmDeps` hashes, pnpm pinning and code generation) leaves the desktop package |
 | macOS | Metal, cgo-free, **arm64 only** [source] | none | The existing `.app` bundle, codesign and notarise tasks (`build/darwin`); the universal (Intel) build is dropped (decision 7) |
 | Windows | Win32 and WGL, cgo-free; a CPU renderer when no OpenGL context is usable [source] | none (no WebView2 runtime) [inferred] | The existing NSIS task (`build/windows`) |
 
@@ -654,9 +654,6 @@ What to know:
   `nix run .#native --override-input nixpkgs nixpkgs`.
 - libdecor draws window frames on GNOME only; it comes without its GTK plugin,
   which would add 175 MB.
-- The fonts are DejaVu. go-glyph does not follow a `fonts` directory that is a
-  symlink, which is what a NixOS profile has, so CJK and emoji are missing until
-  N8.5.
 
 ---
 
@@ -771,7 +768,7 @@ None of these is known to be true. Each is checked early in the stages.
 | IME | go-gui: text-input-v3 on Wayland, IBus on X11; the editor and terminal spikes wired preedit and commit; never exercised; no surrounding text on Wayland | [spike] |
 | Internationalisation | The app is English only; plugin strings get `t()` tables later (plugin UI T49) | [count] |
 | Bidi | go-text's bidi is incomplete (issue #316); the editor has no RTL | [spike] |
-| Fonts | No fontconfig. go-glyph scans font directories; with no fonts there it draws no text and logs nothing. CJK and emoji need Noto on the search path | [spike] |
+| Fonts | go-glyph as released scans font directories, without fontconfig; with no fonts there it draws no text and logs nothing. klados brings its own (6.5) | [spike], N8.5 |
 
 ### 6.2 What the shell spike should tell (assumed, not seen)
 
@@ -803,13 +800,45 @@ becomes harder.
    The terminal and log view may follow in a later release; xterm's screen
    reader mode is off by default today.
 5. IME commits CJK text in inputs and the editor on Wayland and X11 (owner).
-6. Fonts: a UI font and JetBrains Mono embedded (the web app bundles
-   JetBrains Mono already), system directories for fallback, and a visible
-   warning when no font is found [proposed; go-gui loads custom fonts per its
-   README, not verified with embedded files].
+6. Fonts: a UI font and JetBrains Mono embedded, system directories for
+   fallback, and a visible warning when no font is found. **Done** (6.5).
 
 Until the bar is met, the webview build stays the default and the released
 one.
+
+### 6.5 Fonts, as built (N8.5)
+
+- `internal/native/fonts` embeds **Inter** 4.1 for the interface and **JetBrains
+  Mono NL** 2.304 for code, each regular, bold, italic and bold italic: the two
+  families of the web app, both under the SIL Open Font License 1.1 (the licences
+  lie beside the files). They add 1.5 MB to the binary. `look`'s themes name
+  them, and importing the package is all it takes; there are no temporary files.
+- `make.py` makes the files from the projects' releases, whose checksums are
+  those of nixpkgs, the same bytes every time. All characters stay. What goes:
+  hinting instructions, which go-glyph does not run; Inter's contextual
+  alternates, which draw `->` as an arrow. Inter's digits are the ones of one
+  width, so a number that counts does not move what is beside it. The NL cut of
+  JetBrains Mono has no ligatures: a column of a terminal or an editor is a
+  character.
+- Everything is drawn **and measured** with them, whatever is installed; a font
+  of the system comes in for a character that they lack (CJK, emoji, icons of a
+  Nerd Font). go-glyph cannot do that by itself, so there is a patch of it
+  (`internal/native/patches/go-glyph`, applied by `gogui.sh` as those of go-gui
+  are): fonts in memory that come first and take part in the fallback; the scan of the
+  system's fonts in the background, for which only the first text that needs one
+  waits; links to directories are followed, and the directories in
+  fontconfig's files are read (on NixOS nothing else says where fonts are); a hook
+  for a character that no font has. With the 22 font packages of the owner's
+  machine the client starts as fast as with none and takes 17 MB more.
+- A character that no font has is said once in the window, as a toast, and once
+  in the log: the kind of character ("Han"), and not the character, which may be
+  a part of a Secret.
+- Tests, each in a process of its own with a search path of its own
+  (`fonts_test.go`): text is drawn with no font on the system; a character that
+  only a font of the system has, found through links and through fontconfig;
+  every character in the client's own texts and every icon that it uses is in
+  what is embedded, but for the four scan lines of the VT100.
+- To look at: `NATIVE_SCREENSHOTS=<dir>`, `TestScreensOfFonts` (100%, 150%, 200%).
 
 ---
 
@@ -2305,7 +2334,7 @@ folder. **Pictures**: `NATIVE_SCREENSHOTS=<dir>` with `TestScreensOfPlugins` and
 | N8.2 | Caret and selection events; an Orca smoke script for the owner | N8.1 |
 | N8.3 | Keyboard-only audit; accessibility projection goldens for every screen | 7 |
 | N8.4 | IME fixes from the owner's tests (Wayland and X11) | owner's test |
-| N8.5 | Embedded fonts, fallback check, no-font warning | 1 |
+| N8.5 | **Done** (6.5). Embedded fonts, fallback check, no-font warning | 1 |
 | N8.6 | Linux packages (AppImage, deb, rpm with the dlopen libraries) | 7 |
 | N8.7 | macOS arm64 and Windows packages; the release workflow; one run on each platform | N8.6 |
 | N8.8 | Performance budget guard in CI (8.5) | 2 |
@@ -2396,8 +2425,7 @@ shell spike should confirm.
 - With the race detector the big cluster of checks 1 to 5 has 5,000 pods;
   `native:test` runs them again without it over 100,000.
 - A failure leaves `bin/native-checks/<test>.png` and `.txt` (the
-  accessibility tree). The picture has text only where fonts are found: run
-  the test in `nix develop "path:$PWD/spikes/nativeui#gogui"`.
+  accessibility tree).
 - They run in `native:check`, a part of `mise run gate`, not in `ci`.
 
 ### 8.5 Performance budgets [proposed, from measured numbers]
@@ -2451,7 +2479,7 @@ Ranked by how likely they are times how much they would cost.
 | 5 | **Untested platforms and hardware:** macOS (arm64 only), Windows, AMD and Intel GPUs, X11, fractional scale, mixed-scale monitors | N8.7 runs on each; ask for testers; the webview build stays the release until then |
 | 6 | **Read-only bypass** by an in-process client | Closed by N2.1 and N2.2: the services guard themselves, and the gate refuses a write that nobody named (3.2). The client is read-only as a whole unless started with `--allow-writes` (7.5.2) |
 | 7 | **Two frontends grow apart** if serve keeps being developed | Decision 2 (1b) |
-| 8 | **Fonts**: no fontconfig, so missing glyphs or no text on systems without fonts in scanned directories | N8.5 |
+| 8 | **Fonts**: no fontconfig, so missing glyphs or no text on systems without fonts in scanned directories | **Closed by N8.5**: text no longer depends on the system; what no font has is said (6.5) |
 | 9 | **The native check harness** may not cope with dialogs, overlays and several windows in go-gui's test window | **Retired by N1.8**: it does (8.4, with what it cannot show) |
 | 10 | **Two processes** (webview and native) sharing state files during the port | A separate session file (7.3); no simultaneous writes to `config.json` from two UIs [inferred: config writes are user actions, rare] |
 

@@ -16,6 +16,7 @@ import (
 	"github.com/go-gui-org/go-gui/gui"
 	"github.com/go-gui-org/go-gui/gui/backend"
 
+	"github.com/Vilsol/klados/internal/native/fonts"
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/native/widgets/list"
 	"github.com/Vilsol/klados/internal/native/widgets/tmpl"
@@ -106,6 +107,8 @@ type App struct {
 	manage      *plugins.Manager
 	manages     managing
 	added       added
+	// fontMissed: it was said that no font has some characters.
+	fontMissed bool
 
 	w         *gui.Window
 	now       func() time.Time
@@ -194,6 +197,7 @@ func (a *App) init(w *gui.Window) {
 	a.ctx, a.end = ctx, end
 	a.b = inproc.New(a.svc, post)
 	a.dress(w)
+	fonts.OnMissing(func(kind string) { a.missesFont(w, kind) })
 	a.sh = shell.New(ctx, a.b, post, shell.Options{
 		RowHeight: list.RowHeight, CompactRowHeight: list.CompactRowHeight, Gutter: list.Gutter,
 		Changed:   func() { a.changed(w) },
@@ -220,6 +224,19 @@ func (a *App) init(w *gui.Window) {
 	a.newRestore()
 	a.commands(w)
 	w.SetView(a.view)
+}
+
+// missesFont says once that text on screen has characters that no font can draw.
+func (a *App) missesFont(w *gui.Window, kind string) {
+	if a.fontMissed {
+		return
+	}
+	a.fontMissed = true
+	slox.Warn(a.ctx, "no font on this system has some of the characters to be drawn", "first", kind)
+	// This is in the middle of a frame.
+	w.QueueCommand(func(w *gui.Window) {
+		a.tell(w, "warn", "Some characters cannot be shown", "No font on this system has them; the first were of the kind: "+kind+". Install fonts that do, such as Noto Sans CJK or Noto Color Emoji, and start klados again.")
+	})
 }
 
 // changed makes the widgets those of what is on screen.

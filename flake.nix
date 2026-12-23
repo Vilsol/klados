@@ -181,7 +181,6 @@
              , libxkbcommon
              , libglvnd
              , libdecor
-             , dejavu_fonts
              , glib
              , dconf
              , gsettings-desktop-schemas
@@ -264,16 +263,14 @@
                   })
                 ];
 
-                # go-gui asks gsettings for the system's theme and scans
-                # XDG_DATA_DIRS for fonts (no fontconfig).
+                # go-gui asks gsettings for the system's theme.
                 postInstall = ''
                   mv $out/bin/native $out/bin/klados-native
                   makeWrapper ${lib.getBin glib}/bin/gsettings $out/libexec/klados-native/gsettings \
                     --set GSETTINGS_SCHEMA_DIR ${glib.getSchemaPath gsettings-desktop-schemas} \
                     --set GIO_EXTRA_MODULES ${lib.getLib dconf}/lib/gio/modules
                   wrapProgram $out/bin/klados-native \
-                    --prefix PATH : $out/libexec/klados-native \
-                    --suffix XDG_DATA_DIRS : ${dejavu_fonts}/share
+                    --prefix PATH : $out/libexec/klados-native
                   install -Dm644 ../../build/appicon.png \
                     $out/share/icons/hicolor/512x512/apps/klados-native.png
                 '';

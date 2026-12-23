@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-gui-org/go-gui/gui"
 
+	"github.com/Vilsol/klados/internal/native/fonts"
 	"github.com/Vilsol/klados/internal/ui/list"
 )
 
@@ -147,6 +148,7 @@ func theme(name string, base gui.Theme, c *Colors) gui.Theme {
 	cfg := base.Cfg
 	cfg.Name = name
 	cfg.TextStyleDef.Color = c.Fg
+	cfg.TextStyleDef.Family, cfg.MonoFontFamily = fonts.Sans, fonts.Mono
 	cfg.ColorBackground, cfg.ColorPanel, cfg.ColorInterior = c.Bg, c.Surface, c.Bg
 	cfg.ColorHover, cfg.ColorFocus, cfg.ColorActive = c.Hover, c.Hover, c.Hover
 	cfg.ColorBorder, cfg.ColorBorderFocus, cfg.ColorSeparator = c.Border, c.Accent, c.Border

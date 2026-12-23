@@ -409,9 +409,7 @@ description = "Measure the start-up of the packaged native client, cold and warm
 depends = ["native:package"]
 run = 'nix develop "path:$PWD/spikes/nativeui#verify" -c internal/native/startup.sh'
 
-# NATIVE_SCREENSHOTS=<dir> keeps the windows as the CPU renderer draws them,
-# which needs fonts on XDG_DATA_DIRS (nix develop "path:$PWD/spikes/nativeui#gogui").
-# So does the picture that a failed check leaves in bin/native-checks, for its text.
+# NATIVE_SCREENSHOTS=<dir> keeps the windows as the CPU renderer draws them.
 [tasks."native:test"]
 description = "Test the native client: internal/ui and, headless, internal/native (race detector, sandboxed)"
 depends = ["generate:proto"]
@@ -432,8 +430,7 @@ sb go test -race -timeout 10m -modfile "$(./gogui.sh)" ./...
 CGO_ENABLED=0 sb go test -timeout 5m -modfile "$(./gogui.sh)" -run '^TestChecks1To5$' ./app
 '''
 
-# Needs the fonts of the nix shell, as the pictures above do. Build times are
-# those of the CPU; what a GPU does with a frame is not in them.
+# Build times are those of the CPU; what a GPU does with a frame is not in them.
 [tasks."native:bench"]
 description = "Benchmark the native list, log and window at 4K over 100,000 synthetic pods, headless (about 4 minutes, not in ci)"
 depends = ["generate:proto"]
@@ -441,13 +438,12 @@ dir = "internal/native"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
-export GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" GOPATH="$(go env GOPATH)" GOMAXPROCS="${GOMAXPROCS:-4}"
+export GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" GOPATH="$(go env GOPATH)" GOMAXPROCS="${GOMAXPROCS:-4}" CGO_ENABLED=0
 sandbox="$(mktemp -d)"; trap 'rm -rf "$sandbox"' EXIT
 modfile="$(./gogui.sh)"
 env -u KUBECONFIG -u DISPLAY -u WAYLAND_DISPLAY HOME="$sandbox" XDG_CONFIG_HOME="$sandbox/.config" \
   XDG_STATE_HOME="$sandbox/.local/state" XDG_DATA_HOME="$sandbox/.local/share" XDG_CACHE_HOME="$sandbox/.cache" \
   DBUS_SESSION_BUS_ADDRESS="unix:path=$sandbox/no-bus" KLADOS_LOG_LEVEL=warn \
-  nix develop "path:$PWD/../../spikes/nativeui#gogui" -c \
   go test -run '^$' -bench . -benchtime 2000x -timeout 15m -modfile "$modfile" ./widgets/list ./widgets/logview ./widgets/chart ./app
 '''
 
