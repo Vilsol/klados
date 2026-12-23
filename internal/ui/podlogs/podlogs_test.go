@@ -125,6 +125,24 @@ func TestLastLinesThenFollow(t *testing.T) {
 	r.reads("one", "two", "three")
 }
 
+// A log that nobody looks at reads nothing, and goes on where it was.
+func TestRest(t *testing.T) {
+	r := prepare(t).open(Options{})
+	r.app.Write("one")
+	r.reads("one")
+	r.Rest(true)
+	r.app.Write("two")
+	r.waits("CrashLoopBackOff", "") // news of the pod begin nothing either
+	r.Until(t, "the news", func() bool { c, _ := r.pod.Container("app"); return c.State.Waiting != nil })
+	testza.AssertEqual(t, []string{"one"}, r.text())
+	testza.AssertNotNil(t, r.run)
+	r.restarted(0)
+	r.Rest(false)
+	r.reads("one", "two")
+	r.app.Write("three")
+	r.reads("one", "two", "three")
+}
+
 // Older lines come when they are asked for, up to the first one, and what is
 // followed meanwhile stays whole.
 func TestOlder(t *testing.T) {

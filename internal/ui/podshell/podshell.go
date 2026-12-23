@@ -9,6 +9,7 @@
 package podshell
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -135,8 +136,8 @@ func (s *Shells) Close(x *Session) {
 	s.opt.Changed()
 }
 
-func (s *Shells) open(in backend.Container, pod pods.Pod) *Session {
-	x := &Session{In: in, Shell: s.Name, all: s, ready: make(chan struct{}), pod: pod, before: pod}
+func (s *Shells) open(in backend.Container, shell string, pod pods.Pod) *Session {
+	x := &Session{In: in, Shell: shell, all: s, ready: make(chan struct{}), pod: pod, before: pod}
 	for taken := true; taken; {
 		x.nr++
 		taken = slices.ContainsFunc(s.all, func(y *Session) bool { return y.In == in && y.Shell == x.Shell && y.nr == x.nr })
@@ -145,7 +146,7 @@ func (s *Shells) open(in backend.Container, pod pods.Pod) *Session {
 	var ctx, watched context.Context
 	ctx, x.cancel = context.WithCancel(s.ctx)
 	watched, x.unwatch = context.WithCancel(s.ctx)
-	x.sh = s.b.OpenShell(ctx, in, s.Name, x, x.end)
+	x.sh = s.b.OpenShell(ctx, in, shell, x, x.end)
 	close(x.ready)
 	s.b.WatchObject(watched, realtime.ObjectRef{Context: string(in.Context), GVR: "core.v1.pods", Namespace: in.Namespace, Name: in.Pod}, func(o backend.Object) {
 		if x.pod.Read(o); x.before.UID == "" {
@@ -295,6 +296,9 @@ func (x *Session) containerSays() string {
 // Tab is the Terminal tab of a pod: what to open in it, and what is open.
 type Tab struct {
 	*Shells
+	// Command is what runs here in place of a shell of the user's choice, and
+	// then only that is shown, "" for none.
+	Command   string
 	ref       realtime.ObjectRef
 	pod       pods.Pod
 	container string
@@ -341,16 +345,18 @@ func (t *Tab) Waits() string {
 	return text
 }
 
-// Begin opens a shell in the container.
+// Next is what Begin opens in the container.
+func (t *Tab) Next() string { return cmp.Or(t.Command, t.Name) }
+
 func (t *Tab) Begin() *Session {
-	return t.open(backend.Container{Context: cluster.ContextID(t.ref.Context), Namespace: t.ref.Namespace, Pod: t.ref.Name, Name: t.container}, t.pod)
+	return t.open(backend.Container{Context: cluster.ContextID(t.ref.Context), Namespace: t.ref.Namespace, Pod: t.ref.Name, Name: t.container}, t.Next(), t.pod)
 }
 
 // Sessions are the shells of the pod, and Shown the one on screen, nil for none.
 func (t *Tab) Sessions() []*Session {
 	var out []*Session
 	for _, x := range t.all {
-		if string(x.In.Context) == t.ref.Context && x.In.Namespace == t.ref.Namespace && x.In.Pod == t.ref.Name {
+		if string(x.In.Context) == t.ref.Context && x.In.Namespace == t.ref.Namespace && x.In.Pod == t.ref.Name && (t.Command == "" || x.Shell == t.Command) {
 			out = append(out, x)
 		}
 	}

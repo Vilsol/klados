@@ -117,6 +117,21 @@ func TestShell(t *testing.T) {
 	testza.AssertLen(t, r.All(), 0)
 }
 
+// A tab with a command opens and shows only that; the shells are still those of
+// the window.
+func TestCommand(t *testing.T) {
+	r := prepare(t, true)
+	x := r.begin()
+	only := *r.Tab
+	only.Command = "zsh"
+	testza.AssertNil(t, only.Shown())
+	y := only.Begin()
+	testza.AssertEqual(t, "zsh in app", y.Title())
+	testza.AssertEqual(t, []*Session{y}, only.Sessions())
+	testza.AssertEqual(t, []*Session{x, y}, r.Sessions())
+	testza.AssertEqual(t, "bash", r.Next(), "what the user chose stays")
+}
+
 func TestClosedShellIsGoneFromTheContainer(t *testing.T) {
 	r := prepare(t, true)
 	x := r.begin()
