@@ -80,7 +80,7 @@ func Connect(t testing.TB, addr string) *dbus.Conn {
 // Portal answers FileChooser calls the way xdg-desktop-portal does: it
 // returns the request handle, then emits Response on it.
 type Portal struct {
-	// Code and URIs are the answer.
+	// Code and URIs are the answer; Answer changes them.
 	Code uint32
 	URIs []string
 
@@ -102,10 +102,18 @@ func (p *Portal) Seen() Seen {
 	return Seen{Calls: append([]string(nil), p.calls...), LastOpts: p.lastOpts}
 }
 
+// Answer has the next dialogs answered so.
+func (p *Portal) Answer(code uint32, uris ...string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.Code, p.URIs = code, uris
+}
+
 func (p *Portal) respond(method string, sender dbus.Sender, opts map[string]dbus.Variant) (dbus.ObjectPath, *dbus.Error) {
 	p.mu.Lock()
 	p.calls = append(p.calls, method)
 	p.lastOpts = opts
+	code, uris := p.Code, p.URIs
 	p.mu.Unlock()
 	var token string
 	_ = opts["handle_token"].Store(&token)
@@ -113,7 +121,7 @@ func (p *Portal) respond(method string, sender dbus.Sender, opts map[string]dbus
 		strings.ReplaceAll(strings.TrimPrefix(string(sender), ":"), ".", "_") + "/" + token)
 	go func() {
 		time.Sleep(20 * time.Millisecond)
-		_ = p.conn.Emit(request, response, p.Code, map[string]dbus.Variant{"uris": dbus.MakeVariant(p.URIs)})
+		_ = p.conn.Emit(request, response, code, map[string]dbus.Variant{"uris": dbus.MakeVariant(uris)})
 	}()
 	return request, nil
 }

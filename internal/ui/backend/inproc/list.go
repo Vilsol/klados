@@ -100,11 +100,7 @@ func (l *list) ask(q backend.Query) {
 // ends. A View that replaces another is handed over once it has an answer; the
 // other is let go of only then, so the Stores they share stay.
 func (l *list) hold(ctx context.Context, cancel context.CancelFunc, q backend.Query, replaces bool) {
-	view, release, err := l.b.views.Acquire(l.b.ctx, realtime.Query{
-		Scope:  realtime.Scope{Context: string(l.id), GVR: l.gvr, Namespaces: q.Namespaces, FieldSelector: q.FieldSelector},
-		Filter: q.Filter,
-		Sort:   q.Sort,
-	})
+	view, release, err := l.b.views.Acquire(l.b.ctx, viewQuery(l.id, l.gvr, q))
 	if err != nil {
 		l.b.deliver(ctx, func() { l.take(nil, cancel, failed(err)) })
 		<-ctx.Done()

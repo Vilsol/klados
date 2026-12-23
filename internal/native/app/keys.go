@@ -122,6 +122,10 @@ func (a *App) offered(w *gui.Window) []shell.Command {
 		}
 	}
 	out = append(out, a.offerFilters(w)...)
+	if a.canExport() {
+		add("Export the list as YAML", "", a.exportAs("yaml"))
+		add("Export the list as JSON", "", a.exportAs("json"))
+	}
 	if a.detailsToLoad() {
 		add("Load details", "", a.loadDetails)
 	}

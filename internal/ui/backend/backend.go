@@ -56,6 +56,7 @@ import (
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/logs"
 	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/realtime/export"
 	"github.com/Vilsol/klados/internal/resource"
 	"github.com/Vilsol/klados/internal/services"
 )
@@ -101,6 +102,13 @@ type Backend interface {
 	// there at once, empty, and ends with ctx: it then returns nothing.
 	// The kind is a GVR as in Kind.
 	OpenList(ctx context.Context, id cluster.ContextID, gvr string, q Query, changed func()) List
+
+	// Export writes all objects that a list with q has into a file, as "yaml" or
+	// "json", once they have loaded with their details, and says what it wrote,
+	// or why not, once. choose is asked where to, off the UI goroutine: "" is
+	// nowhere, and name what to offer. Values that the lists do not keep
+	// (realtime.Redacted) are not written either. ctx is that of the window.
+	Export(ctx context.Context, id cluster.ContextID, gvr string, q Query, format string, choose func(ctx context.Context, name string) (path string, err error), fn func(Exported, error))
 
 	// WatchObject follows one object by its name, from the cache a list of
 	// its kind shares: large and secret values are missing (see
@@ -366,6 +374,16 @@ type List interface {
 	// request. A newer
 	// call replaces one that was not answered yet.
 	Facets(reqs []realtime.FacetRequest, fn func([]realtime.FacetResult))
+}
+
+// Exported is what Export wrote.
+type Exported struct {
+	// Path is that of the file, "" if the user chose none.
+	Path string
+	export.Counts
+	// State is StatePartial or StateDisconnected if objects may be missing, and
+	// Details why parts of them are, StateUnspecified if none.
+	State, Details realtime.SourceState
 }
 
 // Filter is a saved filter of a kind.

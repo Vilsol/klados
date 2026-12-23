@@ -201,6 +201,8 @@ func (a *App) palette(w *gui.Window, c *look.Colors) gui.View {
 	says, placeholder := "Find a kind, a cluster or a command", "Find a kind, a cluster or a command"
 	if p.ClustersOnly {
 		says, placeholder = "Switch cluster", "Switch to a cluster"
+	} else if p.Says != "" {
+		says, placeholder = p.Says, p.Says
 	} else if p.Only {
 		says, placeholder = "Shells", "Go to a shell"
 	}

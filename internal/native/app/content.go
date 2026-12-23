@@ -63,7 +63,7 @@ func (a *App) loadDetails(w *gui.Window) {
 
 // listTools are the buttons above the rows.
 func (a *App) listTools() []look.Button {
-	return []look.Button{{ID: "list:filters", Icon: gui.IconBookmark, Says: "Saved filters", Do: a.openFilters}}
+	return []look.Button{{ID: "list:filters", Icon: gui.IconBookmark, Says: "Saved filters", Do: a.openFilters}, a.exportButton()}
 }
 
 // apiOf is the apiVersion of a GVR.

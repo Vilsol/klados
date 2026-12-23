@@ -11,6 +11,7 @@ import (
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/realtime/export"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/resource"
 	"github.com/Vilsol/klados/internal/testenv"
@@ -653,4 +654,11 @@ func TestConnectionOf(t *testing.T) {
 	} {
 		testza.AssertEqual(t, c.want, ConnectionOf(cluster.KubeContext{Status: c.status, Problem: c.problem}))
 	}
+}
+
+func TestNotes(t *testing.T) {
+	testza.AssertEqual(t, "", notes(synthetic.GVRPods, backend.Exported{State: realtime.StateLive}))
+	testza.AssertEqual(t, " (values of 1 Secret redacted, 2 metadata only)", notes(synthetic.GVRSecrets, backend.Exported{Counts: export.Counts{Redacted: 1, Partial: 2}}))
+	testza.AssertEqual(t, " (binary values of 2 ConfigMaps redacted, 3 skipped, details forbidden, list was partial)",
+		notes(synthetic.GVRConfigMaps, backend.Exported{Counts: export.Counts{Redacted: 2, Skipped: 3}, Details: realtime.StateForbidden, State: realtime.StatePartial}))
 }

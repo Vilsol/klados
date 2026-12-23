@@ -178,9 +178,10 @@ func (a *App) status(w *gui.Window, c *look.Colors) gui.View {
 	}
 	content = append(content, a.openShellsLink(w, c)...)
 	if said := a.sh.Said(); said != "" {
+		width, _ := w.WindowSize()
 		content = append(content, gui.Row(gui.ContainerCfg{
 			ID: "status:said", Sizing: gui.FitFit, Padding: gui.NewPadding(0, 0, 0, 10), SizeBorder: gui.NoBorder, A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive,
-			A11YCfg: gui.A11YCfg{A11YLabel: said}, Content: []gui.View{look.Strong(said, c.Fg, 12)},
+			A11YCfg: gui.A11YCfg{A11YLabel: said}, Content: []gui.View{look.Strong(look.CutMiddle(w, said, 12, true, max(float32(width)-360, 200)), c.Fg, 12)},
 		}))
 	} else if width, _ := w.WindowSize(); width >= narrowWindow {
 		hint := "? for the keys"

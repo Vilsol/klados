@@ -32,6 +32,8 @@ type Palette struct {
 	ClustersOnly bool
 	// Only: it has the commands it was opened with, and nothing else.
 	Only bool
+	// Says is what it is for, if not for any of that.
+	Says string
 
 	query    string
 	commands []Command
