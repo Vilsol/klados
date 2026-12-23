@@ -1,0 +1,19 @@
+[
+  {"role":"article","name":"Draining worker-1","children":[
+    {"role":"heading","name":"Draining worker-1","level":3},
+    {"role":"field","name":"Pods gone","children":[
+      {"role":"progressbar","name":"Pods gone","value":38}
+    ]},
+    {"role":"field","name":"Pods with emptyDir data","children":[
+      "stay on the node",
+      {"role":"button","name":"Copy stay on the node"}
+    ]},
+    {"role":"button","name":"Cancel drain"}
+  ]},
+  "Log log",
+  {"role":"button","name":"Copy Log"},
+  {"role":"group","name":"Log","children":[
+    {"role":"code","name":"node/node-1 cordoned\nevicting pod shop/web-1\npod/web-1 evicted"}
+  ]},
+  "40 older lines are not shown"
+]

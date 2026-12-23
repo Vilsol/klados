@@ -1,0 +1,3 @@
+object: klados/node.json
+data:
+  drain: {state: pending}

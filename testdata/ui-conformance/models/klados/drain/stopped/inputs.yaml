@@ -1,0 +1,5 @@
+object: klados/node.json
+host: {readOnly: true, clusterName: prod}
+data:
+  drain:
+    value: {"known": true, "active": false, "keepEmptyDir": false, "pods": 8, "gone": 6, "outcome": "read-only", "message": "Cluster prod is read-only: draining is refused. The node stays cordoned.", "left": [], "log": "", "dropped": 0, "plan": {"evict": 2, "emptyDir": [], "refuses": "", "problem": ""}}

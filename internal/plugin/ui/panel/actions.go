@@ -226,14 +226,21 @@ func (e *evaluation) Now() (*ui.Bindings, bool) {
 	select {
 	case e.in.asks <- ask{e, answer}:
 	case <-e.ctx.Done():
-		return nil, false
+		return e.nextNow()
 	}
 	select {
 	case b := <-answer:
 		return b, b != nil
 	case <-e.ctx.Done():
-		return nil, false
+		return e.nextNow()
 	}
+}
+
+func (e *evaluation) nextNow() (*ui.Bindings, bool) {
+	if next := e.next.Load(); next != nil {
+		return next.Now()
+	}
+	return nil, false
 }
 
 // Refresh implements services.LivePanel. Lookups follow the cluster and have
@@ -262,6 +269,9 @@ var (
 func (e *evaluation) Row(ctx context.Context, table string, row services.ActionRow) (ui.Row, bool, error) {
 	tables := e.tablesOf.Load()
 	if e.ctx.Err() != nil {
+		if next := e.next.Load(); next != nil {
+			return next.Row(ctx, table, row)
+		}
 		return ui.Row{}, false, errClosed
 	}
 	if tables == nil || (*tables)[table].Query == nil {

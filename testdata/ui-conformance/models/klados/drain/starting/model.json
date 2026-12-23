@@ -1,0 +1,44 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "drain",
+  "label": "Drain",
+  "blocks": [
+    {
+      "t": "card",
+      "k": "0",
+      "title": "Draining worker-1",
+      "blocks": [
+        {
+          "t": "actions",
+          "k": "0.1",
+          "align": "start",
+          "actions": [
+            {
+              "t": "action",
+              "k": "0.1:cancel",
+              "id": "cancel",
+              "label": "Cancel drain",
+              "kind": "command",
+              "intent": "default",
+              "mutates": false,
+              "target": {
+                "gvr": "core.v1.nodes",
+                "kind": "Node",
+                "name": "worker-1"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": "code",
+      "k": "4",
+      "title": "Log",
+      "text": "node/node-1 cordoned\n",
+      "language": "log",
+      "maxLines": 15
+    }
+  ]
+}

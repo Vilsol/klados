@@ -1,0 +1,78 @@
+schema: ui/1.0
+slot: detailTab
+id: drain
+gvr: core.v1.nodes
+label: Drain
+data:
+  # Of klados itself (internal/services/pluginaction_drain.go).
+  drain: {fn: drain}
+let:
+  d: data.drain
+  plan: "data.drain.?plan.orValue(null)"
+  loses: "let.plan == null ? [] : let.plan.emptyDir"
+blocks:
+  - when: let.d.active
+    card:
+      title: "Draining ${metadata.name}"
+      blocks:
+        - fields:
+            layout: stack
+            items:
+              - label: Pods gone
+                when: let.d.pods > 0
+                value: {progress: "double(let.d.gone) / double(let.d.pods)", label: "${let.d.gone} of ${let.d.pods}"}
+              - {label: Pods with emptyDir data, when: let.d.keepEmptyDir, value: "'stay on the node'"}
+        - actions:
+            - {id: cancel, label: Cancel drain, command: cancelDrain, mutates: false, onSuccess: {toast: The drain stops}}
+  - when: let.d.known && !let.d.active
+    callout:
+      tone: "let.d.outcome == 'succeeded' ? 'ok' : let.d.outcome == 'cancelled' ? 'info' : let.d.outcome == 'failed' ? 'error' : 'warn'"
+      title: "${{'succeeded': 'Drained', 'failed': 'The drain failed', 'cancelled': 'The drain was cancelled', 'read-only': 'The drain stopped: read-only', 'disconnected': 'The drain stopped: disconnected'}[let.d.outcome]}"
+      body: "${let.d.message}${let.d.keepEmptyDir ? ' Pods with emptyDir data were left on it.' : ''}"
+  - when: size(let.d.left) > 0
+    table:
+      title: "Pods left (${size(let.d.left)})"
+      rows: let.d.left
+      columns:
+        - {label: Pod, value: {ref: "ref('core.v1.pods', row.namespace, row.name)"}}
+        - {label: Namespace, value: row.namespace}
+        - {label: Why, value: {text: row.reason, maxLines: 0}}
+  - when: "!let.d.active && let.plan != null"
+    section:
+      title: Drain this node
+      blocks:
+        - when: let.plan.problem != ''
+          callout: {tone: warn, title: Its pods are not known, body: "${let.plan.problem}"}
+        - when: let.plan.refuses != ''
+          callout: {tone: warn, title: The drain would stop before it evicts a pod, body: "${let.plan.refuses}"}
+        - when: let.plan.problem == ''
+          text: "Lets no new pods onto the node, and evicts ${let.plan.evict} ${let.plan.evict == 1 ? 'pod' : 'pods'}. Pods of DaemonSets stay, and disruption budgets are kept. It gives up after 5 minutes."
+        - when: size(let.loses) > 0
+          callout:
+            tone: warn
+            title: "${size(let.loses)} ${size(let.loses) == 1 ? 'pod has' : 'pods have'} data in emptyDir volumes"
+            body: An eviction deletes this data for good.
+        - when: size(let.loses) > 0
+          table:
+            title: Pods with emptyDir data
+            rows: let.loses
+            columns:
+              - {label: Pod, value: {ref: "ref('core.v1.pods', row.namespace, row.name)"}}
+              - {label: Namespace, value: row.namespace}
+        - form:
+            id: options
+            inputs:
+              - id: keepEmptyDir
+                type: toggle
+                style: checkbox
+                label: Leave pods with emptyDir data on the node
+                default: "false"
+            submit: {id: drain, label: "Drain ${metadata.name}", command: drain, mutates: true, intent: danger, confirm: "Drain ${metadata.name}?"}
+  - when: let.d.log != ''
+    code: let.d.log
+    title: Log
+    language: log
+    maxLines: 15
+  - when: let.d.dropped > 0
+    text: "${let.d.dropped} older lines are not shown"
+    tone: neutral

@@ -1811,7 +1811,7 @@ async function drawerChecks(browser) {
 // klados' own panels that are templates (docs/BUILTIN_PANELS.md), with the
 // objects of the conformance suite: at once, live, and after a delete.
 async function panelChecks(browser) {
-  const server = await startServer({spec: "pods=1,churn=0,namespaces=1,configmaps=1,secrets=1,bare_kinds=1"});
+  const server = await startServer({spec: "pods=6,nodes=2,churn=0,namespaces=1,configmaps=1,secrets=1,bare_kinds=1"});
   const page = await newPage(browser, server);
   const patch = async (path, body) => {
     const res = await fetch(`${server.api}${path}`, {method: "PATCH", headers: {"Content-Type": "application/merge-patch+json"}, body: JSON.stringify(body)});
@@ -1897,6 +1897,33 @@ async function panelChecks(browser) {
       await page.getByRole("textbox", {name: "Find a field"}).fill("field0499");
       await until("all twenty of them", async () => (await nodes.count()) === 39);
       await page.keyboard.press("Escape");
+    });
+
+    await check("a drain says which data it deletes, asks, and leaves the node empty but for the pods that the user keeps", async () => {
+      const pods = async () => (await (await fetch(`${server.api}/api/v1/pods`)).json()).items.filter((p) => p.spec.nodeName === "node-0000000").map((p) => p.metadata.name);
+      const [keeps] = await pods();
+      assert(keeps, "no pod on the node");
+      await patch(`/api/v1/namespaces/ns-000/pods/${keeps}`, {spec: {volumes: [{name: "scratch", emptyDir: {}}]}});
+      const node = `Drain node-0000000`;
+      const drain = async () => {
+        await page.getByRole("button", {name: node, exact: true}).click();
+        const question = page.getByRole("alertdialog");
+        const text = await question.innerText();
+        await question.getByRole("button", {name: node, exact: true}).click();
+        return text;
+      };
+      await page.evaluate(([ctx]) => { location.hash = `#/c/${ctx}/core.v1.nodes/_/node-0000000`; }, [server.ctx]);
+      await tab("Drain").last().click();
+      await page.getByText("1 pod has data in emptyDir volumes").waitFor();
+      await page.getByRole("checkbox", {name: "Leave pods with emptyDir data on the node"}).click();
+      const kept = await drain();
+      assert(kept.includes(`1 pod with emptyDir data stay there: ns-000/${keeps}`), kept);
+      await page.getByText("Pods with emptyDir data were left on it").waitFor();
+      assert((await pods()).join() === keeps, `left: ${await pods()}`);
+      await page.getByRole("checkbox", {name: "Leave pods with emptyDir data on the node"}).setChecked(false);
+      const all = await drain();
+      assert(all.includes(`This deletes the emptyDir data of 1 pod: ns-000/${keeps}`), all);
+      await until("an empty node", async () => (await pods()).length === 0);
     });
 
     await check("a network policy without rules denies, in the drawer with the click, and its rules appear as they are written", async () => {

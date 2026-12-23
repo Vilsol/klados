@@ -110,7 +110,7 @@
 </script>
 
 {#if lines.length === 0}
-  <Empty empty={block.empty} />
+  {#if block.empty}<Empty empty={block.empty} />{/if}
 {:else}
   <div bind:this={root} role="tree" aria-label="Tree" class="flex flex-col text-sm">
     {#each lines as { node, depth, open }, i (node.k)}

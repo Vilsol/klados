@@ -178,6 +178,7 @@ var (
 	readMethods = map[string]string{
 		"Bulk":           "Dependents",
 		"AppService":     "GetClusterHealth",
+		"DrainService":   "Plan",
 		"ClusterService": "ListNamespaces GetClusterInfo",
 		"HelmService": "GetValues GetManifest GetHistory GetNotes GetHooks GetOwnedResources DiffRevisions GetReleasePermissions " +
 			"OnClusterConnected",
@@ -202,7 +203,7 @@ var (
 			"SetInsecureSkipTLSVerify GetColumnPrefs SetColumnPrefs DeleteColumnPrefs GetCompactRows SetCompactRows SetRealtimeLoading GetConfig " +
 			"GetResolvedPrefs SetAccentColor SetContainerStateColors SetFontSize SetStartupBehavior SetKeybinding ResetKeybindings GetClusterPrefs " +
 			"SetClusterPrefs UpdateClusterSettings DeleteClusterPrefs GetSavedFilters SetSavedFilters SetVolumeBrowser SetClusterSavedFilters",
-		"DrainService":   "Startup Shutdown OnChange Report CancelDrain IsActive ListActive",
+		"DrainService":   "Startup Shutdown OnChange OnReport Report CancelDrain IsActive ListActive",
 		"ExecService":    "Startup Shutdown CloseExecSession",
 		"HelmService":    "Startup Shutdown Backend HasReleases",
 		"LogService":     "Startup Shutdown StopLogStream",
@@ -210,7 +211,7 @@ var (
 		"PluginService": "Startup Shutdown ActivePlugin WarnPlugin Disable Enrichment Functions SetRealtime MergeDescriptor ReloadPlugin ReloadPluginManual EnablePlugin DisablePlugin " +
 			"UninstallPlugin InstallPlugin PackPlugin EmitClusterEvent SaveRegistryCredentials AddInsecureRegistry GetPluginStorageKey " +
 			"SetPluginStorageKey DeletePluginStorageKey ListPluginStorageKeys ListPlugins GetPluginDescriptors GetPluginSidebarEntries " +
-			"GetPluginDetailTabs GetPluginCommands SetActionPanels RecentActions Operations CancelOperation PanelText GetPluginOverviewFields GetPluginListColumns GetPluginContextMenuItems GetPluginHeaderWidgets " +
+			"GetPluginDetailTabs GetPluginCommands SetActionPanels SetDrain RecentActions Operations CancelOperation PanelText GetPluginOverviewFields GetPluginListColumns GetPluginContextMenuItems GetPluginHeaderWidgets " +
 			"GetPluginStatusBarWidgets GetPluginMetricQueries GetPluginSettings SetPluginSettings GetPluginSettingsSchema",
 		"PortForwardService":   "Startup Shutdown StopForward ListForwards RemoveSavedPortForward ListSavedPortForwards",
 		"ResourceService":      "Startup Shutdown For GetDescriptors Registry EnricherRegistry Engine TemplateRegistry",

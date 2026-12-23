@@ -1,0 +1,15 @@
+[
+  {"role":"region","name":"Drain this node","children":[
+    {"role":"heading","name":"Drain this node","level":3},
+    {"role":"note","name":"Its pods are not known","children":[
+      {"role":"img","name":"Warning"},
+      "Its pods are not known",
+      "the cluster does not let you read the list of its pods"
+    ]},
+    {"role":"group","name":"Leave pods with emptyDir data on the node","children":[
+      {"role":"checkbox","name":"Leave pods with emptyDir data on the node","checked":false},
+      "Leave pods with emptyDir data on the node"
+    ]},
+    {"role":"button","name":"Drain worker-1"}
+  ]}
+]

@@ -60,6 +60,7 @@ func (c *Cluster) Handler() http.Handler {
 		})
 		mux.HandleFunc("/apis/"+k.apiVersion()+"/", c.serveResource)
 	}
+	mux.HandleFunc("POST /api/v1/namespaces/{namespace}/pods/{name}/eviction", c.evict)
 	mux.HandleFunc("GET /api/v1", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, c.resourceList("v1", "")) })
 	mux.HandleFunc("GET /apis/apps/v1", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, c.resourceList("apps/v1", "apps"))
@@ -119,7 +120,22 @@ func (c *Cluster) resourceList(groupVersion, group string) map[string]any {
 			"verbs": []string{"get", "list", "watch", "delete"},
 		})
 	}
+	if groupVersion == "v1" {
+		resources = append(resources, map[string]any{"name": "pods/eviction", "singularName": "", "kind": "Eviction", "group": "policy", "version": "v1", "namespaced": true, "verbs": []string{"create"}})
+	}
 	return map[string]any{"kind": "APIResourceList", "apiVersion": "v1", "groupVersion": groupVersion, "resources": resources}
+}
+
+// evict has a pod leave at once: no budget is asked, and none has a grace period.
+func (c *Cluster) evict(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	o, found := c.get(kindPods, r.PathValue("namespace"), name)
+	if !found {
+		writeStatus(w, apierrors.NewNotFound(schemaGR("pods"), name))
+		return
+	}
+	_ = c.Delete(GVRPods, o.index)
+	writeJSON(w, http.StatusCreated, map[string]any{"kind": "Status", "apiVersion": "v1", "status": "Success"})
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
@@ -277,7 +293,8 @@ func (c *Cluster) serveResource(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusCreated, stored)
-	case r.Method == http.MethodPatch && name != "" && r.Header.Get("Content-Type") == string(types.MergePatchType):
+	case r.Method == http.MethodPatch && name != "" && slices.Contains([]string{string(types.MergePatchType), string(types.StrategicMergePatchType)}, r.Header.Get("Content-Type")):
+		// A strategic one is that of a cordon, which has no lists.
 		o, found := c.get(kind, namespace, name)
 		if !found {
 			writeStatus(w, apierrors.NewNotFound(schemaGR(k.resource), name))

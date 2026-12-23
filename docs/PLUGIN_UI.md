@@ -2887,8 +2887,9 @@ first two.
 
 **klados' own templates** (`@klados`, `docs/BUILTIN_PANELS.md`) go the same way,
 with every check and question. They have no manifest: what they may do besides
-reading is a list in the binary (`builtin.Allows`, `builtin.Opens`), today to open
-a port-forward and nothing else. RunAction takes the templates of that name from
+reading is a list in the binary (`builtin.Allows`, `builtin.Opens`, `builtin.Commands`), today to open
+a port-forward and to drain a node. Their questions are klados' words: no box says
+that a plugin says it. RunAction takes the templates of that name from
 the binary before it asks for any plugin; no manifest can have the name; and a
 revision is good only for the panel, template and plugin it was made for. So
 nothing on disk passes for klados, nor klados' panel for a plugin's.
@@ -4155,6 +4156,32 @@ which `ci:plugin-types` runs: every request and answer of `plugin_action`,
 `plugin_data` and the host calls of a plugin built with the SDK.
 
 ---
+
+#### 6.3.1 klados' own operations (as built)
+
+klados' own templates have no module. In its place they have code of the binary
+(`internal/services/pluginaction_drain.go`), which `builtin.Commands` and
+`builtin.Functions` name: commands, which are effects of RunAction like the others
+(4.10.5), with their own words in the question, and data functions behind the same
+engine as a plugin's (6.1). No plugin can have either.
+
+The Drain tab of a node is the one that uses them. `drain` starts the
+`DrainService`'s drain as an operation: the click is answered `running`, every
+window sees it where operations are, and it is cancelled there or on the tab. All
+that is sent goes the way that it did before, so read-only in the middle, an
+outage, a second drain of the node and an eviction that got no answer are what
+they were (`internal/services/drain.go`).
+
+- **What is lost is said first.** The tab lists the pods whose `emptyDir` data an
+  eviction deletes, and offers to leave them on the node. The question names them
+  again, from a list made at the click; when another pod has such data by the time
+  of the yes, klados asks again.
+- **What would stop it** before the first eviction, as a pod without a controller,
+  stands on the tab too.
+
+A form's first change gives its window an evaluation of its own. A click on what
+was on screen until then is about that one: it is not refused as of a view that was
+closed.
 
 ## 7. Security and trust
 

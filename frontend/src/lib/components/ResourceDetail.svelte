@@ -20,7 +20,6 @@
   import LogsPanel from "./panels/LogsPanel.svelte";
   import TerminalPanel from "./panels/TerminalPanel.svelte";
   import AggregateLogsPanel from "./panels/AggregateLogsPanel.svelte";
-  import NodeDrainTab from "./panels/NodeDrainTab.svelte";
   import MetadataPanel from "./panels/MetadataPanel.svelte";
   import DriftPanel from "./panels/DriftPanel.svelte";
   import ActionsToolbar from "./panels/ActionsToolbar.svelte";
@@ -45,7 +44,6 @@
     ["logs", LogsPanel as PanelComponent],
     ["terminal", TerminalPanel as PanelComponent],
     ["aggregate-logs", AggregateLogsPanel as PanelComponent],
-    ["drain", NodeDrainTab as PanelComponent],
     ["metrics", MetricsTab as PanelComponent],
     ["metadata", MetadataPanel as PanelComponent],
     ["drift", DriftPanel as PanelComponent],

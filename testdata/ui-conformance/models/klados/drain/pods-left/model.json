@@ -1,0 +1,231 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "drain",
+  "label": "Drain",
+  "blocks": [
+    {
+      "t": "callout",
+      "k": "1",
+      "title": "The drain failed",
+      "body": "The pods did not leave within 5m0s. The node stays cordoned.",
+      "tone": "error"
+    },
+    {
+      "t": "table",
+      "k": "2",
+      "source": "rows",
+      "title": "Pods left (2)",
+      "total": 2,
+      "columns": [
+        {
+          "id": "pod",
+          "label": "Pod",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "namespace",
+          "label": "Namespace",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "why",
+          "label": "Why",
+          "align": "start",
+          "width": "auto"
+        }
+      ],
+      "rows": [
+        {
+          "k": "0",
+          "cells": [
+            {
+              "t": "ref",
+              "text": "db-0",
+              "ref": {
+                "gvr": "core.v1.pods",
+                "namespace": "shop",
+                "name": "db-0",
+                "text": "db-0"
+              },
+              "sort": "db-0"
+            },
+            {
+              "t": "text",
+              "text": "shop",
+              "sort": "shop"
+            },
+            {
+              "t": "text",
+              "text": "Not evicted: the disruption budget db needs 1 healthy pod and has 1 currently",
+              "maxLines": 0,
+              "sort": "Not evicted: the disruption budget db needs 1 healthy pod and has 1 currently"
+            }
+          ]
+        },
+        {
+          "k": "1",
+          "cells": [
+            {
+              "t": "ref",
+              "text": "cache-1",
+              "ref": {
+                "gvr": "core.v1.pods",
+                "namespace": "shop",
+                "name": "cache-1",
+                "text": "cache-1"
+              },
+              "sort": "cache-1"
+            },
+            {
+              "t": "text",
+              "text": "shop",
+              "sort": "shop"
+            },
+            {
+              "t": "text",
+              "text": "Evicted, but still on the node",
+              "maxLines": 0,
+              "sort": "Evicted, but still on the node"
+            }
+          ]
+        }
+      ],
+      "search": false,
+      "select": "none",
+      "empty": "Nothing to show"
+    },
+    {
+      "t": "section",
+      "k": "3",
+      "title": "Drain this node",
+      "blocks": [
+        {
+          "t": "text",
+          "k": "3.2",
+          "text": "Lets no new pods onto the node, and evicts 2 pods. Pods of DaemonSets stay, and disruption budgets are kept. It gives up after 5 minutes."
+        },
+        {
+          "t": "callout",
+          "k": "3.3",
+          "title": "2 pods have data in emptyDir volumes",
+          "body": "An eviction deletes this data for good.",
+          "tone": "warn"
+        },
+        {
+          "t": "table",
+          "k": "3.4",
+          "source": "rows",
+          "title": "Pods with emptyDir data",
+          "total": 2,
+          "columns": [
+            {
+              "id": "pod",
+              "label": "Pod",
+              "align": "start",
+              "width": "auto"
+            },
+            {
+              "id": "namespace",
+              "label": "Namespace",
+              "align": "start",
+              "width": "auto"
+            }
+          ],
+          "rows": [
+            {
+              "k": "0",
+              "cells": [
+                {
+                  "t": "ref",
+                  "text": "db-0",
+                  "ref": {
+                    "gvr": "core.v1.pods",
+                    "namespace": "shop",
+                    "name": "db-0",
+                    "text": "db-0"
+                  },
+                  "sort": "db-0"
+                },
+                {
+                  "t": "text",
+                  "text": "shop",
+                  "sort": "shop"
+                }
+              ]
+            },
+            {
+              "k": "1",
+              "cells": [
+                {
+                  "t": "ref",
+                  "text": "cache-1",
+                  "ref": {
+                    "gvr": "core.v1.pods",
+                    "namespace": "shop",
+                    "name": "cache-1",
+                    "text": "cache-1"
+                  },
+                  "sort": "cache-1"
+                },
+                {
+                  "t": "text",
+                  "text": "shop",
+                  "sort": "shop"
+                }
+              ]
+            }
+          ],
+          "search": false,
+          "select": "none",
+          "empty": "Nothing to show"
+        },
+        {
+          "t": "form",
+          "k": "3.5",
+          "id": "options",
+          "layout": "stack",
+          "inputs": [
+            {
+              "t": "input",
+              "k": "3.5:keepEmptyDir",
+              "id": "keepEmptyDir",
+              "type": "toggle",
+              "label": "Leave pods with emptyDir data on the node",
+              "value": false,
+              "style": "checkbox"
+            }
+          ],
+          "submit": {
+            "t": "action",
+            "k": "3.5:submit:drain",
+            "id": "drain",
+            "label": "Drain worker-1",
+            "kind": "command",
+            "intent": "danger",
+            "mutates": true,
+            "confirm": {
+              "title": "Drain worker-1?"
+            },
+            "target": {
+              "gvr": "core.v1.nodes",
+              "kind": "Node",
+              "name": "worker-1"
+            }
+          },
+          "inputRev": 0
+        }
+      ]
+    },
+    {
+      "t": "code",
+      "k": "4",
+      "title": "Log",
+      "text": "node/node-1 cordoned\nERROR: the pods did not leave\n",
+      "language": "log",
+      "maxLines": 15
+    }
+  ]
+}

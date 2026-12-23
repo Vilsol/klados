@@ -300,6 +300,8 @@ type checkedAction struct {
 	submitted []string
 	// writes are what a command changes while it runs.
 	writes *plugin.Writes
+	// drain is what one would do.
+	drain *DrainPlan
 }
 
 const (
@@ -681,7 +683,11 @@ func (c *checkedAction) token() string {
 	if p := c.act.Effect.Patch; p != nil && p.IfUnchanged && c.undoOf == nil {
 		version = c.targetVersion
 	}
-	b, _ := json.Marshal([]any{c.act.Does(), c.act.Confirm, c.targetUID, version, c.creates})
+	var loses []DrainPod
+	if c.drain != nil {
+		loses = c.drain.EmptyDir
+	}
+	b, _ := json.Marshal([]any{c.act.Does(), c.act.Confirm, c.targetUID, version, c.creates, loses})
 	return string(b)
 }
 
@@ -792,7 +798,11 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 	}
 
 	c := &checkedAction{act: act, at: at, plugin: req.Plugin, shown: shown, runtime: rt, manifest: lp.Manifest, allowed: s.allowed(lp), opens: s.app.opens, asked: drawn.Confirm != nil, submitted: submitted}
-	if c.effect, ok = actionEffects[act.Kind]; !ok {
+	c.effect, ok = actionEffects[act.Kind]
+	if req.Plugin == ui.App && act.Kind == "command" {
+		c.effect, ok = appEffects[act.Effect.Command]
+	}
+	if !ok {
 		return c, refusal(RefusedUnsupported, "%s actions are not supported", act.Kind)
 	}
 	if why := c.effect.check(); why != "" {
@@ -931,6 +941,11 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 		}
 		if c.effect.cannot != nil {
 			if err := c.effect.cannot(&c); err != nil {
+				return &c, err
+			}
+		}
+		if c.effect.look != nil {
+			if err := c.effect.look(ctx, s, &c); err != nil {
 				return &c, err
 			}
 		}

@@ -232,7 +232,7 @@ client hand-builds none of them. `docs/PLUGIN_UI.md` section 12, rows 11 to
 | A05 | ConfigMap data | 1 | 71 | object only | Template, `code` block |
 | A06 | Secret data with reveal and copy | 3 | 254 | `RevealSecret` (values come from the API server, not the cache) | Template `secret` value (row 17); reveal fetches from the server |
 | A07 | Node conditions | 1 | 62 | object only | Template, `conditions` |
-| A08 | Node drain progress | 1 | 135 | `GetReport`, `CancelDrain`, drain topics | Template over an operation (6.3 of the plugin UI spec), or a small native view if operations are late |
+| A08 | Node drain progress | 1 | 135 | the data function `drain` | Template over an operation (6.3.1 of the plugin UI spec) |
 | A09 | RBAC rules | 1 | 40 | object only | Template |
 | A10 | Role binding | 1 | 70 | object only | Template |
 | A11 | ServiceAccount tokens and secrets | 1 | 127 | `ListResources` | Template with `lookupAll` |
@@ -1453,8 +1453,8 @@ panel.Reopened()                 // the panel was opened again: it gets what was
 
 `TestAUserAtAForm` fills in every type with the keyboard and submits it to a synthetic
 cluster; `TestAUserAtADialogOfATemplate` does a flow, with its question and undo.
-As the binary loads no plugins (7.7.3) and klados' own templates have no form, nobody
-sees one there yet.
+As the binary loads no plugins (7.7.3), the forms that people see there are those of
+klados' own: the Schema tab of a CRD, and the Drain tab of a node.
 
 **What the toolkit forces** (the comment above `TestConformance` is the list the
 test applies): fewer roles, no heading levels, no separators, no state that is
@@ -1466,7 +1466,7 @@ list is in the description of its button; the title of a column of a view table 
 says which one it is. A table is held to its file with room for all its columns. All
 171 models pass whole.
 
-**The suite has no model** with an `icon`, `image`, `labels` or `secret` value
+**The suite has no model** with an `icon`, `image` or `labels` value
 (only `values.svelte.test.ts` and the tests of `widgets/tmpl` check them). Both
 renderers need one; its `a11y.json` is the web renderer's to write.
 
@@ -1517,7 +1517,7 @@ lines of YAML with its cases.
 | N4.19 | A03 Service endpoints, A13 CSI driver capabilities, A25 Validation warning banner | A03 and A13 done, live where the Svelte panels asked once; A25 open: it needs a slot above the tab bar (below) |
 | N4.20 | A05 ConfigMap data, A06 Secret data, A15 CRD schema browser | done; A15 shows the fields as a tree, where the Svelte panel had the JSON of the schema |
 | N4.21 | A11 ServiceAccount, A24 Pod diagnosis banner | A11 done; A24 open: a slot above the tab bar, `events` as data |
-| N4.22 | A08 Node drain, A27 Plugin settings | open; operations (6.3, T18) and the `settings` slot (T27) |
+| N4.22 | A08 Node drain, A27 Plugin settings | A08 done, as an operation of klados' own (PLUGIN_UI.md 6.3.1); A27 open: the `settings` slot (T27) |
 | N4.23 | A01 Overview tab | open, last: overview fields of descriptors and plugins in one block, `labels` with `patch`, container cards with `openPanel`; `RunAction` for `@klados` |
 
 A26, the cluster overview page, is N6.6. N4.17, N4.18 and N4.19 can run at the
@@ -1667,7 +1667,7 @@ both); `internal/native/app/toolbar.go` draws them. The dialog is that of 7.5.2.
   uncordon, expand, trigger, suspend and resume a CronJob, delete, force delete,
   and the two deletes of a Job. Pause, resume and uncordon ask nothing, as on the
   web.
-- **Not there:** drain (N4.22), `objectAction` templates (no plugins are loaded).
+- **Not there:** `objectAction` templates (no plugins are loaded). Drain is a tab (N4.22).
   "Browse Volume" of a claim is the window's own (7.8.3). "Edit YAML" of a custom kind is Ctrl+E.
 - **One way to write.** Each is an op of `services.Bulk`, through `Backend.Change`,
   and is about the UID that was on screen. A patch has it, so the API server

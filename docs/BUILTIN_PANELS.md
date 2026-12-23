@@ -20,10 +20,12 @@ the next.
   manifest, may read what the user may, cannot be disabled, and is there where
   plugins are off, as in the native client.
 - **What they may do** besides reading what the user may is a list in
-  `builtin.go` (`writes`, `panels`): now to open the port-forward dialog, and no
-  change of a cluster. Their actions run through RunAction with the checks and the
+  `builtin.go` (`writes`, `panels`, `Commands`): now to open the port-forward
+  dialog, and to drain a node. Their actions run through RunAction with the checks and the
   question of a plugin's (`docs/PLUGIN_UI.md`, 4.10.5). A template that needs more
-  adds a line there, which is what a reviewer looks at. They run no commands.
+  adds a line there, which is what a reviewer looks at. A command, or a data
+  function (`Functions`), is Go in `internal/services/pluginaction_drain.go`, where a
+  plugin has a module (`docs/PLUGIN_UI.md`, 6.3.1).
 - **Protection.** No manifest can have the name `@klados`, and the gate and
   RunAction ask klados' own set before anything on disk. A plugin's tab of the same `id`
   stands beside klados' own and never in its place. The rule of 9.4, by which a
