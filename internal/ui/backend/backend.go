@@ -276,6 +276,9 @@ type Panel interface {
 	// SetHost replaces what the window adds: its namespaces, the chosen tabs,
 	// and whether it shows the panel. A hidden one is not evaluated.
 	SetHost(host realtime.PanelHost)
+	// SetInput takes what was typed into a form of it; the answer is a model with
+	// its Rev as the form's inputRev.
+	SetInput(in realtime.PanelInput)
 }
 
 // YAML is an object as a user reads and edits it, all values in it.

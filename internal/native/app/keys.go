@@ -35,8 +35,8 @@ type command struct {
 	do    func(*gui.Window)
 	// when says whether there is something to do; nil is always.
 	when func() bool
-	// anywhere: also while a picker is open.
-	anywhere bool
+	// anywhere: also while a picker is open. inDialog: also in a dialog.
+	anywhere, inDialog bool
 }
 
 func ctrl(k gui.KeyCode) gui.Shortcut { return gui.Shortcut{Key: k, Modifiers: gui.ModCtrl} }
@@ -63,6 +63,7 @@ func (a *App) commandList() []command {
 		{title: "Go to the next part of the window", keys: "F6", key: gui.Shortcut{Key: gui.KeyF6}, do: func(w *gui.Window) { a.nextPane(w, 1) }},
 		{title: "Go to the part of the window before", keys: "Shift+F6", key: gui.Shortcut{Key: gui.KeyF6, Modifiers: gui.ModShift}, do: func(w *gui.Window) { a.nextPane(w, -1) }},
 		{title: "Take the last word out of the filter", keys: "Backspace", key: gui.Shortcut{Key: gui.KeyBackspace}, when: func() bool { return a.listShown() && a.list.WordBefore() }, do: func(w *gui.Window) { a.list.DropWord(w) }},
+		{title: "Submit the form, or go to its next step", keys: "Ctrl+Enter", key: ctrl(gui.KeyEnter), inDialog: true, when: func() bool { return a.form() != nil }, do: func(w *gui.Window) { a.form()(w) }},
 		{title: "Quit", keys: "Ctrl+Q", key: ctrl(gui.KeyQ), anywhere: true, do: a.quit},
 	}
 }
@@ -74,7 +75,7 @@ func (a *App) commands(w *gui.Window) {
 		err := w.RegisterCommand(gui.Command{
 			ID: "app:" + c.title, Label: c.title, Shortcut: c.key, Global: true,
 			CanExecute: func(w *gui.Window) bool {
-				return !a.shellHasKeys(w) && (c.anywhere || a.overlay.kind == noOverlay) && !a.modal() && (c.when == nil || c.when())
+				return !a.shellHasKeys(w) && (c.anywhere || a.overlay.kind == noOverlay) && (c.inDialog || !a.modal()) && (c.when == nil || c.when())
 			},
 			Execute: func(_ *gui.Event, w *gui.Window) {
 				c.do(w)
@@ -154,6 +155,8 @@ func (a *App) onEvent(e *gui.Event, w *gui.Window) {
 				a.answer(w, false)
 			} else if a.change != nil {
 				a.leaveChange(w)
+			} else if a.dialog != nil {
+				a.leaveDialog(func() {})
 			}
 			e.IsHandled = true
 		}

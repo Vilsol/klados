@@ -18,13 +18,15 @@ const questionID = "question:"
 type question struct {
 	title, text string
 	keep, lose  string // the buttons
-	// of is the edit, and done runs with the answer.
+	// of is the edit, nil for a form, and done runs with the answer.
 	of   *yamlview.View
 	done func(lose bool)
 }
 
 // modal says whether a dialog has the window.
-func (a *App) modal() bool { return a.change != nil || a.question != nil || a.w.DialogIsVisible() }
+func (a *App) modal() bool {
+	return a.change != nil || a.question != nil || a.dialog != nil || a.w.DialogIsVisible()
+}
 
 func (a *App) openYAML(w *gui.Window, o *shell.Object) *yamlview.View {
 	name := o.Kind + " " + o.ID.Name
@@ -51,16 +53,40 @@ func (a *App) canEdit() bool {
 	return a.yaml.HasText() && (a.yaml.Model.Editing() || a.yaml.Model.Locked() == "")
 }
 
-// stays asks about an edit that would be lost; again runs once it may be.
+// stays asks about an edit or a form that would be lost; again runs once it may
+// be.
 func (a *App) stays(w *gui.Window, again func()) bool {
 	if a.yaml == nil || !a.yaml.Model.Unsaved() {
-		return false
+		return a.formStays(w, again)
 	}
 	a.discard(w, func() {
 		a.yaml.Model.Cancel()
 		again()
 	})
 	return true
+}
+
+func (a *App) formStays(w *gui.Window, again func()) bool {
+	if a.page == nil {
+		return false
+	}
+	for _, open := range a.page.open {
+		t, ok := open.(*panelTab)
+		if !ok || !t.p.Typed() {
+			continue
+		}
+		before := w.FocusID()
+		a.asks(w, &question{title: "Discard what you entered?", text: "What you entered in " + t.tab.Label + " of " + t.page.o.Kind + " " + t.page.o.ID.Name + " was not sent.", keep: "Keep editing", lose: "Discard", done: func(lose bool) {
+			if lose {
+				t.p.Close()
+				again()
+			} else {
+				w.SetFocus(before)
+			}
+		}})
+		return true
+	}
+	return false
 }
 
 func (a *App) discard(w *gui.Window, then func()) {
@@ -118,7 +144,7 @@ func (a *App) settleQuestion(w *gui.Window) {
 		a.waiting = nil
 		w.QueueCommand(func(w *gui.Window) { a.asks(w, q) })
 	}
-	if q := a.question; q != nil && q.of == a.yaml && !q.of.Model.Unsaved() {
+	if q := a.question; q != nil && q.of != nil && q.of == a.yaml && !q.of.Model.Unsaved() {
 		w.QueueCommand(func(w *gui.Window) {
 			if a.question == q {
 				a.answer(w, true)
@@ -163,6 +189,10 @@ func (a *App) disconnect(w *gui.Window, id cluster.ContextID) {
 
 // quit closes the window, once nothing would be lost with it.
 func (a *App) quit(w *gui.Window) {
+	if a.dialog != nil {
+		a.leaveDialog(func() { a.quit(w) })
+		return
+	}
 	if !a.stays(w, w.Close) {
 		w.Close()
 	}

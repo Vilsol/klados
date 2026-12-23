@@ -19,22 +19,35 @@ const (
 )
 
 // ask puts the question of klados on the screen, or takes an answered one away.
-// While the window has another dialog it waits.
+// While the window has another dialog it waits; the one that the panel is in
+// makes room for it, and comes back.
 func (p *Panel) ask() {
-	if p.w == nil || p.actions.Asking() == p.asking {
+	settled := func() bool { return p.actions.Asking() == p.asking && (p.asking != nil || !p.aside) }
+	if p.w == nil || settled() {
 		return
 	}
 	p.w.QueueCommand(func(w *gui.Window) {
-		q := p.actions.Asking()
-		if q == p.asking {
+		if settled() {
 			return
 		}
+		q := p.actions.Asking()
 		if p.asking != nil {
 			p.asking = nil
 			w.DialogDismiss()
 			w.InvalidateLayout()
 		}
-		if q == nil || w.DialogIsVisible() {
+		if q == nil {
+			if p.aside {
+				p.aside = false
+				p.opt.Frame.Back(w)
+			}
+			return
+		}
+		if p.opt.Frame != nil && !p.aside {
+			p.aside = true
+			p.opt.Frame.Aside(w)
+		}
+		if w.DialogIsVisible() {
 			return
 		}
 		p.asking = q

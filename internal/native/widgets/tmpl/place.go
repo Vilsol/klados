@@ -323,10 +323,39 @@ func (at Place) outline(id string) func(gui.EventCtx) {
 		if !ctx.Window.IsFocus(id) {
 			return
 		}
+		at.Panel.sight(ctx)
 		s := ctx.Layout.Shape
 		const out = 2
 		s.X, s.Y, s.Width, s.Height = s.X-out, s.Y-out, s.Width+2*out, s.Height+2*out
 		s.SizeBorder, s.ColorBorder, s.Radius = 1.5, accent, s.Radius+out
+	}
+}
+
+// sight scrolls what the keyboard just came to into sight. What the pointer is
+// on stays where it is, or the click would miss it.
+func (p *Panel) sight(ctx gui.EventCtx) {
+	w, s := ctx.Window, ctx.Layout.Shape
+	if p.sighted == w.FocusID() {
+		return
+	}
+	if p.sighted = w.FocusID(); w.IsHovered(s.ID) {
+		return
+	}
+	for up := ctx.Layout.Parent; up != nil; up = up.Parent {
+		box := up.Shape
+		if !box.Scrollable {
+			continue
+		}
+		const edge = 8
+		above, below := box.Y+edge-s.Y, s.Y+s.Height-(box.Y+box.Height-edge)
+		if above > 0 || below > 0 {
+			by, id := max(above, -below), box.ID
+			w.QueueCommand(func(w *gui.Window) {
+				w.ScrollVerticalBy(id, by)
+				w.InvalidateLayout()
+			})
+		}
+		return
 	}
 }
 

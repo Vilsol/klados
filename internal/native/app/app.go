@@ -101,6 +101,8 @@ type App struct {
 	// toSize: the dialog's field for a size is to get the keyboard once it is
 	// there.
 	toSize bool
+	// dialog is that of a template, nil for none.
+	dialog *dialog
 	// question is asked about an edit, nil for none.
 	question *question
 	// waiting is one to ask once change is over.
@@ -221,6 +223,9 @@ func (a *App) changed(w *gui.Window) {
 func (a *App) Close(w *gui.Window) {
 	if a.list != nil {
 		a.list.Close()
+	}
+	if a.dialog != nil {
+		a.dialog.close()
 	}
 	if a.page != nil {
 		a.page.close()

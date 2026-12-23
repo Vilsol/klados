@@ -35,7 +35,7 @@ type user struct {
 
 // roles are the names of roles in a check, most of them ARIA's.
 var roles = map[string]gui.AccessRole{
-	"button": gui.AccessRoleButton, "checkbox": gui.AccessRoleCheckbox, "combobox": gui.AccessRoleComboBox, "dialog": gui.AccessRoleDialog,
+	"button": gui.AccessRoleButton, "radio": gui.AccessRoleRadioButton, "radiogroup": gui.AccessRoleRadioGroup, "switch": gui.AccessRoleSwitchToggle, "checkbox": gui.AccessRoleCheckbox, "combobox": gui.AccessRoleComboBox, "dialog": gui.AccessRoleDialog,
 	"grid": gui.AccessRoleGrid, "gridcell": gui.AccessRoleGridCell, "group": gui.AccessRoleGroup, "image": gui.AccessRoleImage, "item": gui.AccessRoleListItem,
 	"link": gui.AccessRoleLink, "list": gui.AccessRoleList, "menu": gui.AccessRoleMenu, "menuitem": gui.AccessRoleMenuItem, "radio": gui.AccessRoleRadioButton,
 	"scrollbar": gui.AccessRoleScrollBar, "splitter": gui.AccessRoleSplitter, "tab": gui.AccessRoleTabItem, "text": gui.AccessRoleStaticText, "textarea": gui.AccessRoleTextArea,
@@ -51,6 +51,8 @@ type desk struct {
 	clipboard string
 	// saveTo answers the next save dialog, which asked for saveName.
 	saveTo, saveName string
+	// openFrom answers the next open dialog.
+	openFrom string
 	// opened are the pages that were opened in the browser.
 	opened chan string
 	// pictured: the failure has its picture.
@@ -76,6 +78,10 @@ func (d *desk) A11ySync(nodes []gui.A11yNode, count, focused int) {
 func (d *desk) OpenURI(uri string) error {
 	d.opened <- uri
 	return nil
+}
+
+func (d *desk) ShowOpenDialog(_, _ string, _ []string, _ bool) gui.PlatformDialogResult {
+	return gui.PlatformDialogResult{Status: gui.DialogOK, Paths: []gui.PlatformPath{{Path: d.openFrom}}}
 }
 
 func (d *desk) ShowSaveDialog(_, _, name, _ string, _ []string, _ bool) gui.PlatformDialogResult {
@@ -252,7 +258,7 @@ func (u *user) wait(role, name, how string, is func(thing) bool) thing {
 		for i, h := range all {
 			// The items and tables of a template are named by what is in them.
 			holds := (h.role == "item" || h.role == "grid") && i+1 < len(all) && all[i+1].ParentIdx == i
-			if h.Label == "" && !holds && slices.Contains([]string{"button", "checkbox", "grid", "item", "link", "menuitem", "textarea", "textbox", "treeitem"}, h.role) {
+			if h.Label == "" && !holds && slices.Contains([]string{"button", "checkbox", "combobox", "radio", "switch", "grid", "item", "link", "menuitem", "textarea", "textbox", "treeitem"}, h.role) {
 				u.Fatalf("a %s has no name; on screen:\n%s", h.role, u.outline())
 			}
 			// What a line of text says is on the text in it too.

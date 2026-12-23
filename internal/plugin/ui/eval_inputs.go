@@ -253,10 +253,13 @@ func (r *formRun) input(f *fieldRun, k string, readOnly bool) *FormInput {
 			}
 		}
 	}
-	if readOnly {
-		in.Disabled, in.DisabledReason = true, ev.readOnly().Reason
-	} else if e.take(f.off) && f.off.v == true {
+	switch off := f.off.ok() && f.off.v == true; {
+	case off:
 		in.Disabled, in.DisabledReason = true, text("disabledReason")
+	case readOnly:
+		in.Disabled, in.DisabledReason = true, ev.readOnly().Reason
+	default:
+		e.take(f.off)
 	}
 	intp := func(key string) *int {
 		if n.has(key) {
@@ -344,13 +347,15 @@ func (ev *ev) echo(v any) any {
 
 func echoes(v any) bool { return celenv.SizeOf(v, MaxStringBytes) <= MaxStringBytes }
 
+const required = "This field is required."
+
 // problem is what is wrong with the value of an input, or "". The template's
 // rules are asked last, of a value that reads as its type; of none at all,
 // where the type has no empty value, there is nothing to ask.
 func (r *formRun) problem(in *FormInput, n *pnode, v any) string {
 	if isEmptyValue(v) {
 		if in.Required {
-			return "This field is required."
+			return required
 		}
 	} else if !r.ev.spendOn(v, 1) {
 		return "This is too large to be checked."
@@ -366,6 +371,20 @@ func (r *formRun) problem(in *FormInput, n *pnode, v any) string {
 		}
 	}
 	return ""
+}
+
+// CheckInput is what is wrong with the value of an input by its type and bounds,
+// or "", for a renderer in the same process. Its pattern and the rules of the
+// template are asked by the evaluation alone.
+func CheckInput(in FormInput, v any) string {
+	if isEmptyValue(v) {
+		if in.Required {
+			return required
+		}
+		return ""
+	}
+	in.Pattern = ""
+	return (*ev)(nil).valueProblem(&in, v)
 }
 
 func (ev *ev) valueProblem(in *FormInput, v any) string {

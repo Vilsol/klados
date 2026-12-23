@@ -2258,7 +2258,10 @@ the panel closes.**
 
 **Disabled** controls stay in the tab order (`aria-disabled`), so that their
 reason can be read. A read-only form shows its reason once, above the fields,
-and as each control's description.
+and as each control's description. The native client lets the user fill such a form in,
+and only the submit is off: it is read-only unless it is told otherwise, and nobody
+could try a form there. So `disabledReason` of an input that the template disables is
+the template's, on a read-only cluster too.
 
 **Colours.** `destructive` as text, and white on `accent` and `destructive`,
 are below 4.5:1 in the app's theme. Inputs mix them darker or lighter; the
@@ -2319,6 +2322,8 @@ of the values alone:
 and `format`; the rules of `validate` in order. Then, if every input is in order,
 the form's own `validate`, whose messages are the form's `errors`.
 
+- A renderer in this process asks the same code while the user types
+  (`ui.CheckInput`), but for `pattern` and the rules.
 - `pattern` is not anchored, as `matches()` is not: write `^…$`.
 - Rules are not asked of a value that is null. They are asked of empty text and
   empty lists: write `input.a == '' || …` for an optional one.
@@ -2465,7 +2470,7 @@ it came from:
 | Another object gets the name | stays, with the dialog as it was drawn for the first | never: the request has the UID that the action was clicked for, and RunAction refuses any other (`object`) |
 | The object is deleted | stays | no, with the reason; nor when another takes its name |
 | The cluster is down | stays, and Next works | RunAction refuses it (`unavailable`) |
-| Read-only comes on | stays, read-only | no; again when it goes off |
+| Read-only comes on | stays, read-only (in the native client it can still be changed) | no; again when it goes off |
 | The plugin is loaded anew | stays, also in the server's gate, as far as the new form has the inputs | yes |
 | The plugin, its template or the dialog goes | stays to be read and copied | no; "Try again" opens it anew |
 | The template's `when` turns false | stays | no, until it is true |
@@ -2473,7 +2478,9 @@ it came from:
 | The connection to klados breaks | stays, and is sent again | when it is back |
 | The page is left | stays if something was typed, else the dialog closes | yes |
 
-**What a renderer has to do** (the native client: N4.10):
+**What a renderer has to do** (in the native client:
+`internal/ui/panelview/forms_dialog.go`, `internal/native/widgets/tmpl/dialog.go` and
+`internal/native/app/dialog.go`):
 
 1. Open the panel `<template>#<dialog>` with `params` and the target of the panel that the
    action was in, and note that panel's `target_uid`. Every request of the dialog has
