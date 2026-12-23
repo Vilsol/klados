@@ -21,7 +21,7 @@ func (a *App) clusterPage(w *gui.Window, c *look.Colors) gui.View {
 	at.Move(0, len(list))
 	head := []gui.View{look.Strong("Clusters", c.Fg, 15), look.Small(counted(len(snap.Contexts), "context")+" in your kubeconfigs", c.Muted)}
 	content := []gui.View{gui.Row(gui.ContainerCfg{
-		Sizing: gui.FillFixed, Height: 34, Padding: gui.NewPadding(8, 12, 0, 12), Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Clip: true, Content: head,
+		Sizing: gui.FillFixed, Height: look.Room(34), Padding: gui.NewPadding(8, 12, 0, 12), Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Clip: true, Content: head,
 	})}
 	if n := a.sh.Notice(); n != "" {
 		content = append(content, a.note("clusters:notice", n, c.Tones[4], c))
@@ -112,7 +112,7 @@ func (a *App) clusterRows(w *gui.Window, c *look.Colors, list []cluster.KubeCont
 	if len(list) == 0 {
 		body = message("clusters:nomatch", "No cluster matches this filter", false, c, look.Text("No cluster matches this filter", c.Fg, 14))
 	} else {
-		body = rows("clusters:list", len(list), clusterRow, gui.VirtualListCfg{
+		body = rows("clusters:list", len(list), look.Room(clusterRow), gui.VirtualListCfg{
 			Color: c.Bg, A11YCfg: gui.A11YCfg{A11YLabel: "Clusters"},
 			ItemKey: func(i int) string { return string(list[i].ID) },
 			ItemView: func(i int, _ float32) gui.View {
@@ -219,7 +219,7 @@ func (a *App) clusterRow(w *gui.Window, c *look.Colors, kc cluster.KubeContext, 
 		access = gui.AccessStateSelected
 	}
 	return gui.Row(gui.ContainerCfg{
-		ID: "clusters:row-" + id, Sizing: gui.FillFixed, Height: clusterRow, Color: c.Bg, ColorBorder: border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(0),
+		ID: "clusters:row-" + id, Sizing: gui.FillFixed, Height: look.Room(clusterRow), Color: c.Bg, ColorBorder: border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(0),
 		Padding: gui.NewPadding(0, 11, 0, 11), Spacing: gui.SpacingPx(10), VAlign: gui.VAlignMiddle, Clip: true,
 		Hover:    gui.HoverStyle{Color: c.Hover, Cursor: gui.CursorPointingHand},
 		A11YRole: gui.AccessRoleListItem, A11YState: access, A11YCfg: gui.A11YCfg{A11YLabel: kc.DisplayName, A11YDescription: strings.TrimSpace(conn.Label + " " + conn.Message)},

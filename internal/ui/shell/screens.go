@@ -118,6 +118,22 @@ func (s *Shell) rowHeight(compact bool) float32 {
 	return s.opt.RowHeight
 }
 
+// SetRowHeights is for larger or smaller text.
+func (s *Shell) SetRowHeights(row, compact float32) {
+	s.opt.RowHeight, s.opt.CompactRowHeight = row, compact
+	s.SettingsChanged()
+}
+
+// SettingsChanged takes in what is set for the rows of the lists.
+func (s *Shell) SettingsChanged() {
+	compact := s.b.Settings(s.Snapshot().Active).CompactRows
+	for _, l := range s.lists {
+		if l.Table != nil {
+			l.Table.SetRowHeight(s.rowHeight(compact))
+		}
+	}
+}
+
 // Compact says whether the rows of the lists are the lower ones.
 func (s *Shell) Compact() bool {
 	l := s.List()
@@ -127,11 +143,7 @@ func (s *Shell) Compact() bool {
 // SetCompact changes the rows of every list.
 func (s *Shell) SetCompact(compact bool) {
 	s.b.SaveCompactRows(s.Snapshot().Active, compact)
-	for _, l := range s.lists {
-		if l.Table != nil {
-			l.Table.SetRowHeight(s.rowHeight(compact))
-		}
-	}
+	s.SettingsChanged()
 	s.opt.Changed()
 }
 

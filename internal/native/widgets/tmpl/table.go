@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-gui-org/go-gui/gui"
 
+	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/plugin/ui/model"
 	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/panelview"
@@ -585,7 +586,7 @@ func (g *grid) body(sort panelview.TableSort) gui.View {
 			below = append(below, g.title(i, sort))
 		}
 	}
-	head := []gui.View{gui.Row(bare(gui.ContainerCfg{Sizing: gui.FillFixed, Height: headHeight, Content: titles}))}
+	head := []gui.View{gui.Row(bare(gui.ContainerCfg{Sizing: gui.FillFixed, Height: look.Room(headHeight), Content: titles}))}
 	if len(below) > 0 {
 		head = append(head, gui.Wrap(bare(gui.ContainerCfg{Sizing: gui.FixedFit, Width: g.room, Padding: gui.NewPadding(0, 0, 4, 0), Content: below})))
 	}
@@ -593,7 +594,7 @@ func (g *grid) body(sort panelview.TableSort) gui.View {
 	if len(g.order) == 0 {
 		parts = append(parts, at.group(gui.ContainerCfg{Padding: gui.PadAll(12)}, at.In(at.Width-26).Text("No row matches the search", Ink{Color: c.Muted})))
 	} else {
-		parts = append(parts, at.scrolls(g.list(), ground, tableHeight-headHeight, len(g.order), stop,
+		parts = append(parts, at.scrolls(g.list(), ground, tableHeight-look.Room(headHeight), len(g.order), stop,
 			func(i int) string { return g.r.Names[g.order[i]] },
 			func(i int) gui.View { return g.row(i, i == stop, inside) },
 			bare(gui.ContainerCfg{

@@ -68,7 +68,7 @@ func (a *App) header(w *gui.Window, c *look.Colors) gui.View {
 		}.View(c))
 	}
 	return gui.Row(gui.ContainerCfg{
-		ID: "header:bar", Sizing: gui.FillFixed, Height: headerHeight, Color: c.Surface, Padding: gui.NewPadding(0, 12, 0, 8), Spacing: gui.SpacingPx(8),
+		ID: "header:bar", Sizing: gui.FillFixed, Height: look.Room(headerHeight), Color: c.Surface, Padding: gui.NewPadding(0, 12, 0, 8), Spacing: gui.SpacingPx(8),
 		SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), VAlign: gui.VAlignMiddle, Clip: true, A11YRole: gui.AccessRoleToolbar,
 		A11YCfg: gui.A11YCfg{A11YLabel: "Header"}, Content: append(append(content, look.Gap()), right...),
 	})

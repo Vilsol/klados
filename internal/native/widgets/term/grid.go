@@ -41,10 +41,11 @@ type Painter struct {
 	run  []byte
 }
 
-// Setup makes the Painter fit the window, the theme and the size of the font,
-// and is true if anything of it is not as it was.
+// Setup makes the Painter fit the window, the theme with its text size, and the
+// size of the font, and is true if anything of it is not as it was.
 func (p *Painter) Setup(w *gui.Window, size float32) bool {
 	theme, tm := gui.CurrentTheme(), w.TextMeasurer()
+	size = look.Size(size)
 	key, scale := theme.Name, max(w.BackingScale, 1)
 	if tm != nil {
 		key += "+"

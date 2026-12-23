@@ -145,7 +145,7 @@ func (a *App) sidebar(w *gui.Window, c *look.Colors, width float32) gui.View {
 			Sizing: gui.FillFill, Padding: gui.PadAll(12), SizeBorder: gui.NoBorder, Content: []gui.View{look.Small("No kind has that in its name", c.Muted)},
 		}))
 	} else {
-		content = append(content, rows("side:list", len(list), sideRow, gui.VirtualListCfg{
+		content = append(content, rows("side:list", len(list), look.Room(sideRow), gui.VirtualListCfg{
 			Color: c.Surface, A11YCfg: gui.A11YCfg{A11YLabel: "Kinds"},
 			ItemKey: func(i int) string { return list[i].Key },
 			ItemView: func(i int, _ float32) gui.View {
@@ -259,7 +259,7 @@ func (a *App) sideRow(w *gui.Window, c *look.Colors, r shell.SideRow, width floa
 		border = c.Accent
 	}
 	cfg := gui.ContainerCfg{
-		ID: "side:" + r.Key, Sizing: gui.FillFixed, Height: sideRow, Color: bg, ColorBorder: border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(0),
+		ID: "side:" + r.Key, Sizing: gui.FillFixed, Height: look.Room(sideRow), Color: bg, ColorBorder: border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(0),
 		Padding: gui.NewPadding(0, 14, 0, indent), Spacing: gui.SpacingPx(6), VAlign: gui.VAlignMiddle, Clip: true,
 		A11YRole: role, A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: content,
 		OnClick: func(ctx gui.EventCtx) {

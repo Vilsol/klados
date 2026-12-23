@@ -2,12 +2,12 @@ package tmpl
 
 import (
 	"fmt"
-	"math"
 	"slices"
 	"strings"
 
 	"github.com/go-gui-org/go-gui/gui"
 
+	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/plugin/ui/model"
 	"github.com/Vilsol/klados/internal/ui/panelview"
 )
@@ -433,9 +433,9 @@ func (k control) list(at Place, pk *picker, find string, items []panelview.Choic
 	if n == 0 {
 		content = append(content, in.group(gui.ContainerCfg{ID: k.id + "-status", Padding: gui.PadAll(8), A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: pk.from.Status()}}, in.In(in.Width-16).Silent(pk.from.Status(), Ink{Color: c.Muted}, true)))
 	} else {
-		first := int(max(-at.Window.ScrollVerticalOffset(list), 0) / pickRow)
+		first := int(max(-at.Window.ScrollVerticalOffset(list), 0) / look.Room(pickRow))
 		pk.from.See(max(first-pickRows, 0), 4*pickRows)
-		most := min(float32(pickRows*pickRow), float32(math.Max(float64(height)/2-60, pickRow)))
+		most := min(pickRows*look.Room(pickRow), max(float32(height)/2-60, look.Room(pickRow)))
 		content = append(content, gui.VirtualList(gui.VirtualListCfg{
 			ID: list, Sizing: gui.FillFit, MaxHeight: most, Color: c.Bg, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Padding: gui.PaddingNone, FocusDisabled: true,
 			A11YCfg: gui.A11YCfg{A11YLabel: k.name}, ItemCount: n,
@@ -514,9 +514,9 @@ func (at Place) pickLine(id string, it panelview.Choice, on, now bool, do func(*
 		sign = append(sign, at.Icon("check", "", 14, c.Fg))
 	}
 	in := at.In(at.Width - 14 - 16 - 24)
-	texts, high := []gui.View{in.Silent(it.Label, Ink{Size: medium}, false)}, float32(pickRow)
+	texts, high := []gui.View{in.Silent(it.Label, Ink{Size: medium}, false)}, look.Room(pickRow)
 	if it.More != "" {
-		texts, high = append(texts, in.Silent(it.More, Ink{Color: c.Muted}, false)), pickHigh
+		texts, high = append(texts, in.Silent(it.More, Ink{Color: c.Muted}, false)), look.Room(pickHigh)
 	}
 	return gui.Row(gui.ContainerCfg{
 		ID: id, Sizing: gui.FillFixed, Height: high, Color: color, Radius: gui.RadiusPx(4), SizeBorder: gui.NoBorder, Padding: gui.NewPadding(0, 14, 0, 6), Spacing: gui.SpacingPx(6), VAlign: gui.VAlignMiddle, Clip: true,

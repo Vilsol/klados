@@ -188,7 +188,7 @@ func (v *View) toolbar(w *gui.Window, c *look.Colors, n model.Notice) gui.View {
 	log := v.Model.Log
 	toggle := func(id, label string, on bool, set func(bool)) gui.View {
 		style := gui.CurrentTheme().TextStyleBody
-		style.Size, style.Color = 12, c.Muted
+		style.Size, style.Color = look.Size(12), c.Muted
 		return gui.Row(gui.ContainerCfg{
 			Sizing: gui.FitFit, Padding: gui.NewPadding(0, 8, 0, 0), SizeBorder: gui.NoBorder,
 			Content: []gui.View{gui.Toggle(gui.ToggleCfg{

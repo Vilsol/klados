@@ -48,7 +48,7 @@ func (a *App) main(w *gui.Window, c *look.Colors) gui.View {
 		Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true,
 		Content: []gui.View{
 			gui.Row(gui.ContainerCfg{
-				Sizing: gui.FillFixed, Height: 34, Padding: gui.NewPadding(8, 12, 0, 12), Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder,
+				Sizing: gui.FillFixed, Height: look.Room(34), Padding: gui.NewPadding(8, 12, 0, 12), Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder,
 				VAlign: gui.VAlignMiddle, Clip: true, Content: head,
 			}),
 			a.list.View(w),

@@ -183,7 +183,7 @@ func (a *App) init(w *gui.Window) {
 	a.b = inproc.New(a.svc, post)
 	a.dress(w)
 	a.sh = shell.New(ctx, a.b, post, shell.Options{
-		RowHeight: list.RowHeight, CompactRowHeight: list.CompactRowHeight, Gutter: list.Gutter,
+		RowHeight: look.Room(list.RowHeight), CompactRowHeight: look.Room(list.CompactRowHeight), Gutter: list.Gutter,
 		Changed:   func() { a.changed(w) },
 		Stay:      func(again func()) bool { return a.stays(w, again) },
 		Leftovers: func(l *shell.Leftovers) { a.tellLeftovers(w, l) },
@@ -233,7 +233,9 @@ func (a *App) changed(w *gui.Window) {
 		a.listOf.Table.SetOpened("")
 	}
 	if p := a.sh.Place(); p != a.seen {
-		a.arrived(w, a.seen, p)
+		if a.arrived(w, a.seen, p); a.seen.Context != p.Context {
+			a.dress(w) // the cluster may have an accent of its own
+		}
 		a.seen = p
 	}
 	a.comeBackBelow(w)

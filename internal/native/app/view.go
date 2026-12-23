@@ -135,7 +135,7 @@ func (a *App) status(w *gui.Window, c *look.Colors) gui.View {
 		content = append(content, look.Gap(), look.Small(hint, c.Muted))
 	}
 	return gui.Row(gui.ContainerCfg{
-		ID: "status:bar", Sizing: gui.FillFixed, Height: statusHeight, Color: c.Surface, Padding: gui.NewPadding(0, 12, 0, 12), Spacing: gui.SpacingPx(6),
+		ID: "status:bar", Sizing: gui.FillFixed, Height: look.Room(statusHeight), Color: c.Surface, Padding: gui.NewPadding(0, 12, 0, 12), Spacing: gui.SpacingPx(6),
 		SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), VAlign: gui.VAlignMiddle, Clip: true, Content: content,
 	})
 }
