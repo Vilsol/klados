@@ -74,7 +74,7 @@ func New(svc *boot.Services, post backend.Post) *Backend {
 	}
 	b.ctx, b.cancel = context.WithCancel(svc.App.Ctx())
 	b.panels = panel.NewLocal(b.ctx, svc.Panels, post)
-	b.saved = backend.Saved{Namespaces: map[cluster.ContextID][]string{}, Kinds: map[cluster.ContextID]string{}, Recent: map[cluster.ContextID][]string{}}
+	b.saved = backend.Saved{Namespaces: map[cluster.ContextID][]string{}, Left: map[cluster.ContextID]backend.Left{}, Recent: map[cluster.ContextID][]string{}}
 	var columns map[string]map[string]*config.GVRColumnPrefs
 	var compact map[string]bool
 	var favorites map[string][]string
@@ -90,7 +90,11 @@ func New(svc *boot.Services, post backend.Post) *Backend {
 			b.saved.Recent[cluster.ContextID(id)] = namespaces
 		}
 		for _, t := range s.OpenTabs {
-			b.saved.Kinds[cluster.ContextID(t.ClusterContext)] = t.GVR
+			left := backend.Left{GVR: t.GVR, Filter: t.Filter, Top: t.ScrollPosition}
+			if o := t.Object; o != nil {
+				left.Object, left.Tab, left.Full = realtime.ObjectRef{GVR: o.GVR, Namespace: o.Namespace, Name: o.Name}, o.Tab, o.Full
+			}
+			b.saved.Left[cluster.ContextID(t.ClusterContext)] = left
 		}
 	})
 	for id, namespaces := range b.session.NamespaceSelections() {
@@ -428,16 +432,20 @@ func (b *Backend) SaveNamespaces(id cluster.ContextID, namespaces []string) {
 	})
 }
 
-// SaveKind keeps one tab for each context, its list.
-func (b *Backend) SaveKind(id cluster.ContextID, gvr string) {
+// SaveLeft keeps one tab for each context, its list.
+func (b *Backend) SaveLeft(id cluster.ContextID, left backend.Left) {
+	tab := session.TabState{GVR: left.GVR, Filter: left.Filter, ScrollPosition: left.Top}
+	if o := left.Object; o.GVR != "" {
+		tab.Object = &session.OpenObject{GVR: o.GVR, Namespace: o.Namespace, Name: o.Name, Tab: left.Tab, Full: left.Full}
+	}
 	b.saves.add(func() {
 		key, ok := b.app.StateContextID(string(id))
 		if !ok {
 			return
 		}
 		b.session.Update(func(s *session.Session) {
-			s.OpenTabs = append(slices.DeleteFunc(s.OpenTabs, func(t session.TabState) bool { return t.ClusterContext == key }),
-				session.TabState{ClusterContext: key, GVR: gvr})
+			tab.ClusterContext = key
+			s.OpenTabs = append(slices.DeleteFunc(s.OpenTabs, func(t session.TabState) bool { return t.ClusterContext == key }), tab)
 		})
 	})
 }

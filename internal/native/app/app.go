@@ -98,6 +98,8 @@ type App struct {
 	w         *gui.Window
 	now       func() time.Time
 	shortcuts []shortcut
+	// logsLeft were open in the bottom panel in the last run, and are not yet.
+	logsLeft []session.BottomLog
 
 	overlay overlay
 	// change is asked about, or being done, in a dialog; nil for none.
@@ -185,6 +187,7 @@ func (a *App) init(w *gui.Window) {
 		Changed:   func() { a.changed(w) },
 		Stay:      func(again func()) bool { return a.stays(w, again) },
 		Leftovers: func(l *shell.Leftovers) { a.tellLeftovers(w, l) },
+		Tab:       a.tabToKeep,
 		News: func(l *shell.List) {
 			if l == a.listOf && a.list != nil {
 				a.list.Changed(w)
@@ -195,6 +198,7 @@ func (a *App) init(w *gui.Window) {
 	a.newSide()
 	a.newShells(w)
 	a.newBottom()
+	a.newRestore()
 	a.commands(w)
 	w.SetView(a.view)
 }
@@ -232,12 +236,18 @@ func (a *App) changed(w *gui.Window) {
 		a.arrived(w, a.seen, p)
 		a.seen = p
 	}
+	a.comeBackBelow(w)
+	a.sh.Keep()
 	w.InvalidateLayout()
 }
 
 // Close ends the client after its window w: first what is on screen, then the
 // backend. The window's size is kept in session-native.json.
 func (a *App) Close(w *gui.Window) {
+	if a.sh != nil {
+		a.sh.Keep()
+		a.keepBelow()
+	}
 	if a.list != nil {
 		a.list.Close()
 	}

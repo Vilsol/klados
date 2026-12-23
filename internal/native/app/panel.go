@@ -301,7 +301,11 @@ func (a *App) openRef(ref *model.Ref) {
 }
 
 func (a *App) tell(w *gui.Window, tone, text, details string) {
-	a.toasts.Tell(w, panelview.Toast{Tone: tone, Text: text, Details: details, For: 6 * time.Second})
+	toast := panelview.Toast{Tone: tone, Text: text, Details: details, For: 6 * time.Second}
+	if tone == "error" {
+		toast.Button, toast.Do = "Copy", func() { w.SetClipboard(strings.TrimSpace(text + "\n" + details)) }
+	}
+	a.toasts.Tell(w, toast)
 }
 
 // do is what an action does by itself, without a change of the cluster.

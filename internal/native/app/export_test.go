@@ -87,3 +87,13 @@ func TestExport_WithThePortal(t *testing.T) {
 	u.client.shot("export-failed", 1)
 	u.sees("group", "The export failed. open /no/such/folder/pods.yaml: no such file or directory")
 }
+
+// What went wrong can be taken along, as in the web app.
+func TestErrors_CanBeCopied(t *testing.T) {
+	u := start(t, uitest.New(t, two()))
+	u.client.tell(u.w, "error", "The export failed", "no space left on device")
+	u.sees("group", "The export failed. no space left on device")
+	u.click("button", "Copy")
+	testza.AssertEqual(t, "The export failed\nno space left on device", u.desk.clipboard)
+	u.misses("group", "The export failed. no space left on device")
+}

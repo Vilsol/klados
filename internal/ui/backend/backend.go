@@ -251,13 +251,13 @@ type Backend interface {
 	// that no other method gives.
 	OnTopics(ctx context.Context, topics []string, fn func(realtime.TopicEvent))
 
-	// Saved is what SaveActive, SaveNamespaces and SaveKind kept in the last
+	// Saved is what SaveActive, SaveNamespaces and SaveLeft kept in the last
 	// run of the client. klados connects the active context by itself at the
 	// start if it was connected.
 	Saved() Saved
 	SaveActive(id cluster.ContextID)
 	SaveNamespaces(id cluster.ContextID, namespaces []string)
-	SaveKind(id cluster.ContextID, gvr string)
+	SaveLeft(id cluster.ContextID, left Left)
 
 	// Settings are those of the user for the context, "" for the ones that
 	// hold for all: as config.json had them at the start, and what SaveColumns
@@ -494,6 +494,19 @@ type Filter struct {
 	Everywhere bool
 }
 
+// Left is how the user left a context.
+type Left struct {
+	// GVR is the kind that was listed, Filter the text over the list, and Top how
+	// far it was scrolled.
+	GVR, Filter string
+	Top         float64
+	// Object was open, its GVR is "" for none and its Context empty; Tab is which
+	// one of it, and Full that it had the whole page.
+	Object realtime.ObjectRef
+	Tab    string
+	Full   bool
+}
+
 // Saved is what the client remembers of its last run.
 type Saved struct {
 	// Active is the context that was on screen, "" for none. It may not be
@@ -501,8 +514,8 @@ type Saved struct {
 	Active cluster.ContextID
 	// Namespaces has the selected ones of every context that had not all.
 	Namespaces map[cluster.ContextID][]string
-	// Kinds has the GVR of the list looked at last, by context.
-	Kinds map[cluster.ContextID]string
+	// Left has how every context was left.
+	Left map[cluster.ContextID]Left
 	// Recent has the namespaces used last, by context, the last one first.
 	Recent map[cluster.ContextID][]string
 }
