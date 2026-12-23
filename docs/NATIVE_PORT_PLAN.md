@@ -1171,14 +1171,14 @@ the old panels with its browser checks green; detail checks green.
 | N4.1 | The model without drawing (`internal/ui/panelview`) and the frame of a panel (`widgets/tmpl/panel.go`, `place.go`): states, IDs, tooltips, focus, panics, ticking | done |
 | N4.2 | The 17 value types (`values.go`) and the 123 icons | done |
 | N4.3 | Containers and display blocks: section, group, tabs, columns, grid, card, repeat, text, markdown, callout, emptyState, fields, stats (`blocks.go`, `text.go`) | done |
-| N4.4 | code with a text, and diff (`code.go`) | done |
+| N4.4 | code with a text, long texts, code with a source, and diff (`panelview/long.go`, `code.go`) | done |
 | N4.5 | The third runner of the conformance suite, the native gallery, the benchmark | done |
 | N4.6 | `actions`: buttons and menu, confirmation, progress, result and undo over RunAction, and the `Action` handler behind every `onClick` (`panelview/actions.go`; `actions.go`, `menu.go`, `question.go`, `toasts.go`) | done; bulk actions wait for the protocol |
 | N4.7 | `table` with rows (sort, filter, windows, expanded rows, `paged`) and `conditions`, which is one (`panelview/table.go`, `table.go`) | done; a paged table is drawn as one with rows until `SetPanelWindow` (T14) |
 | N4.8 | `table` over a view, on `widgets/list`; registers as `viewTable` | open |
 | N4.9 | `list`, `steps`, `timeline` (`collections.go`), `tree` | done; a `tree` with `roots` only, as its sources are T44's |
 | N4.10 | `form` with the 15 inputs, and the `dialog` of a model | open |
-| N4.11 | Host blocks: `metadata`, `related`, `events` (`host.go`, `internal/ui/detail`), code with a `source`, `yaml`, `logs` and `terminal`. This is N4.15 | the first three done (7.7.3); the others open: `yaml` on `widgets/yamlview`, `logs` on `widgets/podlogs` |
+| N4.11 | Host blocks: `metadata`, `related`, `events` (`host.go`, `internal/ui/detail`), code with a `source` (`code.go`), `yaml`, `logs` and `terminal`. This is N4.15 | the first four done (7.7.3); the others open: `yaml` on `widgets/yamlview`, `logs` on `widgets/podlogs` |
 | N4.12 | `chart` (this is N6.5) | open, stage 6 |
 
 N4.8, N4.10 and the rest of N4.11 can run at the same time: each adds a file of its own to
@@ -1224,9 +1224,47 @@ rows, focus. The order is kept for the session, the rest until the panel closes.
 - Widths come from the four longest texts of each column. What is left goes to
   the columns without a width of their own; what lacks comes from them, and then
   the table scrolls sideways, its header with it (`ScrollLinkX`).
+- A column whose texts wrap (`maxLines: 0`, the message of `conditions`) keeps 240 px:
+  some words in every line, and the rest of the table a scroll away.
 - `Handlers.OpenRows` is told which rows are open. No message takes it to the
   host yet, so whoever has none sets none, and a row without blocks cannot open.
 - Bulk actions show, off, with the reason: RunAction has no field for rows.
+
+**Texts** (`Place.listing`, for `code` with a text and with a `source`):
+
+- With a title, a header has it, the size of a long text, the language and Copy,
+  which says "Copied" for a moment.
+- *The whole* of a long text, or of an object's part, is `panelview.LongText`: read
+  when it is wanted ("Show all", Copy, or a block with nothing in the model that
+  came into view), once, and again when the version is another. The last one stays
+  until the new one is there. `Handlers.Text` is `Backend.PanelText` with the
+  revision on screen; `app/panel.go` asks again by itself if the state went on
+  meanwhile, and `Panel.Set` lets one that was late be asked for again. A failure
+  says why and has "Try again"; nothing is copied then.
+- Past 16 KiB, or 3,000 lines, all of it is shown by `widgets/editor`, read-only:
+  it looks only at the lines on the screen, so 1 MiB takes 0.1 ms of a frame, and 4 to
+  6 ms once to open. It has line numbers, search and the keys of the YAML tab. TOML,
+  INI and shell have no colours there (`editor.Options.Plain`), only in the first
+  lines.
+- *A source* is followed as every host block, and read with `Backend.ReadPart`,
+  since a watch lacks `binaryData`: when the block is drawn, which in a closed
+  section is when it is opened, and again for another resource version, and when the
+  cluster is back.
+
+**More of a list** (`more.go`, PLUGIN_UI.md 4.2.1): "Show N more" calls
+`Handlers.SelectTab` with the key of the list and `next`. The keyboard goes from the
+button to the first of the entries that came (`Place.seam`), which is where the
+reader is; a table scrolls by itself, so there it stays on the button.
+
+**Long lists** (`spot.go`): of a `repeat`, `list` or `timeline` with more than 40 entries
+those more than a screen away from the window are empty room as high as they were,
+20 at a time. 2,000 of them took 20 to 90 ms of every frame, and take 1 to 2 now.
+A screen reader finds them when it scrolls, as the rows of a table. The cells of a
+grid are all drawn, and so are chips and labels: 2,000 take 10 to 14 ms.
+
+**The keyboard and the page.** The toolkit does not scroll to what Tab reaches; the
+panel does (`Panel.revealFocus`). Only what has the keyboard gets a key, never what is
+around it: `Place.Keys` is how the title of an item gets those of its list.
 
 **A tree** (`panelview.Tree`) has one stop for the keyboard and the arrows of a file
 tree; the level of a node is in its description. The web does not draw one, and
@@ -1265,8 +1303,8 @@ test applies): fewer roles, no heading levels, no separators, no state that is
 "not expanded" or "not checked"; a paragraph is one text with its links after it;
 removed and added lines have "−" and "+" in the text; a tile reads value first;
 the order of a column is in the description of its button; a cell of a table has
-the name of what is in it; the current step is a selected one. 83 of the models
-pass whole; what the others lack is N4.8, N4.10 and the rest of N4.11.
+the name of what is in it; the current step is a selected one. 131 of the
+162 models pass whole; what the others lack is N4.8, N4.10 and the rest of N4.11.
 
 **The suite has no model** with an `icon`, `image`, `labels` or `secret` value
 (only `values.svelte.test.ts` and the tests of `widgets/tmpl` check them). Both
@@ -1275,8 +1313,8 @@ renderers need one; its `a11y.json` is the web renderer's to write.
 **Different from the web on purpose.** Skeletons do not pulse, since that would
 have the window drawn all the time. Code has the colours of the native YAML
 editor. Only code and diffs can be selected with the mouse; the rest has its
-copy buttons. Code past 3,000 lines is not drawn (the web draws all): that much
-takes 3 ms of every frame, and the YAML tab is made for it. Times read
+copy buttons. Of a diff no more than 3,000 lines are drawn (the web draws all): that much
+takes 3 ms of every frame. Times read
 "20 Dec 2026, 14:00:00", as there is no locale. Characters that turn the
 direction of a text are dropped where klados' words follow in the same line, and
 in all of a question. The words of a plugin are never the title or the button of a
@@ -1294,7 +1332,8 @@ something: `Decode` could move off it. The same model again costs nothing.
 **Pictures**: `NATIVE_SCREENSHOTS=<dir>` with `TestGallery` in the shell with
 fonts, every model at 280 and 1,280 px in both themes and at 3,840 px dark, to
 hold against those of `mise run ui:gallery`; `TestGalleryOfActions` adds an open
-menu, a question with its preview, and the toasts.
+menu, a question with its preview, and the toasts, `TestGalleryOfMore` the states of
+long texts and lists.
 
 #### 7.7.2 The built-in templates: the way they are shipped, and the 27 rows
 
@@ -1323,21 +1362,9 @@ N4.23 named is done: more of a list on demand, long texts outside the model,
 `openPanel` for klados' own templates (`docs/PLUGIN_UI.md` 3.4.1, 4.2.1, 4.4.7,
 4.10.5).
 
-What the native renderer has to add for these three panels:
-
-- **`code` with a `title`:** a header with the title, `size`, the language (`plain`
-  for `text`) and a button "Copy <title>"; the block is named by its title. Until
-  then `configmap/full`, `one-key` and `more-lines` of the conformance suite fail
-  in `native:check`: nothing else of the suite does.
-- **Long texts** (`size`): "Show all" and Copy ask `PluginService.PanelText`, in
-  process, with the revision of the state shown; again when `sum` is another. Now it
-  draws the beginning and says that the text is longer.
-- **More** (`next`, 4.2.1): "Show N more" of `repeat`, `list`, `timeline`, a table
-  of rows, chips and labels puts `next` under the block's `k` into the panel's
-  `PanelHost.Tabs`. Now it says how many are missing.
-- **`code.source`** (`binaryData` of a ConfigMap), which it lacks as before.
-- **`openPanel: portForward`:** nothing. The client has no port-forwards and says so
-  in `host.cluster.capabilities`, so the button is not there.
+The native renderer draws these three whole (7.7.1). **`openPanel: portForward`** needs
+nothing: the client has no port-forwards and says so in
+`host.cluster.capabilities`, so the button is not there.
 
 #### 7.7.3 The page of an object, as built (N4.13, N4.11 in part)
 

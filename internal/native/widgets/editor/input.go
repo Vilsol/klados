@@ -93,6 +93,8 @@ func (e *Editor) key(ev *gui.Event, w *gui.Window) bool {
 	case k == gui.KeyD && !shift && !alt:
 		d.SelectNextOccurrence()
 		e.S.RevealPrimary()
+	case e.opt.Plain:
+		return false
 	case k == gui.KeyLeftBracket && alt:
 		e.S.FoldAll()
 		e.S.View.Clamp(e.S.Rows.Count())
@@ -133,7 +135,8 @@ func (e *Editor) Shortcut(ev *gui.Event, w *gui.Window) bool {
 	return true
 }
 
-func (e *Editor) scroll(w *gui.Window, x, y float64) {
+// scroll goes to a place, and reports whether that is another one.
+func (e *Editor) scroll(w *gui.Window, x, y float64) bool {
 	v := &e.S.View
 	wasX, wasY := v.ScrollX, v.ScrollY
 	v.ScrollX, v.ScrollY = float32(x), y
@@ -141,20 +144,24 @@ func (e *Editor) scroll(w *gui.Window, x, y float64) {
 		v.ScrollX = 0
 	}
 	v.Clamp(e.S.Rows.Count())
-	if v.ScrollX != wasX || v.ScrollY != wasY {
+	moved := v.ScrollX != wasX || v.ScrollY != wasY
+	if moved {
 		e.again(w)
 	}
+	return moved
 }
 
 // onWheel scrolls by rows, by parts of one on a touchpad; with Shift sideways.
+// At the end of the text it is for the page around it.
 func (e *Editor) onWheel(ctx gui.EventCtx) {
 	dx, dy := ctx.Event.ScrollX, ctx.Event.ScrollY
 	if ctx.Event.Modifiers.Has(gui.ModShift) && dx == 0 {
 		dx, dy = dy, 0
 	}
-	ctx.Consume()
 	v := &e.S.View
-	e.scroll(ctx.Window, float64(v.ScrollX-dx*v.CharWidth*3), v.ScrollY-float64(dy*v.LineHeight))
+	if e.scroll(ctx.Window, float64(v.ScrollX-dx*v.CharWidth*3), v.ScrollY-float64(dy*v.LineHeight)) {
+		ctx.Consume()
+	}
 }
 
 func (e *Editor) offsetAt(x, y float32) int { return e.S.OffsetAt(x-e.left(), y) }
@@ -206,7 +213,7 @@ func (e *Editor) onGutter(ctx gui.EventCtx) {
 	x, y := ctx.Event.MouseX, ctx.Event.MouseY
 	d := e.S.Doc
 	r := e.S.Rows.At(e.S.View.LineAt(y, e.S.Rows.Count()))
-	if x >= e.gutterWidth()-foldWidth {
+	if !e.opt.Plain && x >= e.gutterWidth()-foldWidth {
 		if e.S.Fold(r.Line, r.Hides == 0) {
 			e.S.View.Clamp(e.S.Rows.Count())
 			e.again(ctx.Window)
@@ -221,7 +228,7 @@ func (e *Editor) onGutter(ctx gui.EventCtx) {
 }
 
 func (e *Editor) onGutterMove(ctx gui.EventCtx) {
-	if ctx.Event.MouseX >= e.gutterWidth()-foldWidth {
+	if !e.opt.Plain && ctx.Event.MouseX >= e.gutterWidth()-foldWidth {
 		ctx.Window.SetMouseCursorPointingHand()
 	} else {
 		ctx.Window.SetMouseCursorArrow()

@@ -35,7 +35,7 @@ func init() {
 		return at.column(16, at.Blocks(b.V.(*model.BlockGroup).Blocks)...)
 	})
 	Register("repeat", func(at Place, b *panelview.Block) gui.View {
-		return at.column(16, at.repeat(b.V.(*model.BlockRepeat))...)
+		return at.column(16, at.repeat(b.Key, b.V.(*model.BlockRepeat))...)
 	})
 	Register("tabs", func(at Place, b *panelview.Block) gui.View { return at.tabs(b.Key, b.V.(*model.BlockTabs)) })
 	Register("columns", func(at Place, b *panelview.Block) gui.View { return at.columns(b.V.(*model.BlockColumns)) })
@@ -129,23 +129,33 @@ func (at Place) empty(e model.Empty) []gui.View {
 	return nil
 }
 
-func (at Place) repeat(d *model.BlockRepeat) []gui.View {
+func (at Place) repeat(k string, d *model.BlockRepeat) []gui.View {
+	id, n := at.ID(k), len(d.Items)
+	seam := at.seam(k, id, n)
+	entry := func(i int) []gui.View {
+		blocks := at.Blocks(d.Items[i].Blocks)
+		if i == seam && len(blocks) > 0 {
+			blocks[0] = at.began(k, id, n, gui.FillFit, blocks[0])
+		}
+		return blocks
+	}
 	var out []gui.View
-	for _, item := range d.Items {
-		out = append(out, at.Blocks(item.Blocks)...)
-	}
-	if len(d.Items) == 0 {
-		out = at.empty(d.Empty)
-	}
-	if n := panelview.Or(d.More, 0); n > 0 {
-		note := at.Text(strconv.Itoa(n)+" more not shown", Ink{Color: at.Colors.Muted})
-		if at.notes != nil {
-			*at.notes = append(*at.notes, note)
-		} else {
-			out = append(out, note)
+	if at.notes == nil {
+		out = at.parts(id, n, -1, 16, entry)
+	} else { // each block is a cell
+		for i := range n {
+			out = append(out, entry(i)...)
 		}
 	}
-	return out
+	if n == 0 {
+		out = at.empty(d.Empty)
+	}
+	more := at.more(k, id, n, d.More, d.Next, "")
+	if at.notes != nil {
+		*at.notes = append(*at.notes, more...)
+		return out
+	}
+	return append(out, more...)
 }
 
 func (at Place) fields(id string, d *model.BlockFields) gui.View {

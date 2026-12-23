@@ -1090,6 +1090,8 @@ template does nothing for it.
   `PanelHost.tabs`, beside its chosen tabs. It gets an evaluation of its own over
   the inputs that it shares (14.2.4), so nobody else's panel grows. The entries
   come below those that are there, with their keys, so the reader keeps the place.
+- **The keyboard.** On the web it stays on the button, which goes below the new
+  entries. In the native client it goes to the first of them.
 - **Bounds.** At most 2,000 entries of a list, 64 choices of a window, and the
   model's own limits (5.6), of which such a list leaves 1,000 elements and 64 KiB
   to the rest of the view. Where a bound stops it, the view says how many fit. More
@@ -1532,8 +1534,8 @@ Read-only code or YAML.
 - **Values the cache does not keep** (`binaryData` of a ConfigMap) are read by a
   `source` with a `path` when the block is on screen. In a collapsed `section`
   that is when the user opens it. Such a value is shown and copied as base64.
-- **Web:** static lines, coloured by the editor's parsers (4.14). **go-gui:** the editor
-  spike in read-only mode.
+- **Web:** static lines, coloured by the editor's parsers (4.14). **go-gui:** a
+  text; all of a long one in the editor of the YAML tab, read-only.
 
 #### 4.4.8 `diff`
 
@@ -3113,6 +3115,8 @@ T22's. Where this differs from 4.4.7 and 4.7, or they left a choice:
    `code`, of the object the cluster has, without `managedFields`. An open
    editor stays, with what was typed, when editing is no longer allowed, and
    does not save.
+   `code` with a `source` reads the object again for each version the Session shows, and
+   again after an outage in the native client; on the web the next version does.
 6. **Secrets** (7.2): `yaml` and `code.source` show keys, not values. `yaml`
    with `editable` has a button that opens the editor with them.
 7. **`terminal.command`** takes one word: `OpenExecSession` has no arguments.

@@ -121,6 +121,10 @@ type Backend interface {
 	// metadata.managedFields.
 	ReadYAML(ctx context.Context, ref realtime.ObjectRef, managedFields bool, fn func(YAML, error))
 
+	// ReadPart reads the object as ReadYAML does, and gives what is at a path in
+	// it, "" for all of it, as a code block of a template shows it, once.
+	ReadPart(ctx context.Context, ref realtime.ObjectRef, path string, fn func(Part, error))
+
 	// ReadLog reads the lines of a container's log before a place in it
 	// (logs.Streamer.ReadPage), and gives them, or why not, once.
 	ReadLog(ctx context.Context, pod logs.Pod, page logs.PageOptions, fn func(logs.Page, error))
@@ -172,6 +176,11 @@ type Backend interface {
 	// change that a question is about, and changes nothing.
 	RunAction(ctx context.Context, req services.ActionRequest, fn func(services.ActionResult))
 	PreviewAction(ctx context.Context, req services.ActionRequest, fn func(services.ActionResult))
+
+	// PanelText gives all of a long text of a panel's state, whose model has the
+	// beginning of it, or why not, once. A *services.ActionRefusal with
+	// RefusedRevision says that another state took that one's place.
+	PanelText(ctx context.Context, req services.PanelTextRequest, fn func(string, error))
 
 	// OnTopics gives every event published from now on on the named topics
 	// (CLAUDE.md, "Events"), one after another, none skipped. It is for news
@@ -268,6 +277,21 @@ type YAML struct {
 	// UID and ResourceVersion of the object read, to tell whether a
 	// realtime.Record is a newer version, or another object of that name.
 	UID, ResourceVersion string
+}
+
+// Part is an object, or a part of it, as text for a code block
+// (docs/PLUGIN_UI.md 4.4.7).
+type Part struct {
+	// Found: there is something at the path.
+	Found bool
+	Text  string
+	// Language is "yaml", "text" for a string, or "base64" for a value that is
+	// no text.
+	Language string
+	// Truncated: there is more than is shown of a text.
+	Truncated bool
+	// Hidden: a Secret's values were left out.
+	Hidden bool
 }
 
 // Query is what a List shows and in which order.

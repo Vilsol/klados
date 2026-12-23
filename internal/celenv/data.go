@@ -175,33 +175,42 @@ func parsePath(p string) ([]pathStep, error) {
 // none when any step is missing or of another shape. A malformed path is
 // an error.
 func dig(v, path ref.Val) ref.Val {
-	steps, err := parsePath(string(path.(types.String)))
-	if err != nil {
-		return errorf("dig: %v", err)
-	}
 	cur, e := toNative(unopt(v))
 	if e != nil {
 		return errorf("dig: %v", e)
 	}
+	at, found, err := Dig(cur, string(path.(types.String)))
+	switch {
+	case err != nil:
+		return errorf("dig: %v", err)
+	case !found:
+		return types.OptionalNone
+	}
+	return types.OptionalOf(types.DefaultTypeAdapter.NativeToValue(at))
+}
+
+// Dig is dig for a value as JSON decodes to.
+func Dig(cur any, path string) (at any, found bool, err error) {
+	steps, err := parsePath(path)
+	if err != nil {
+		return nil, false, err
+	}
 	for _, s := range steps {
 		switch c := cur.(type) {
 		case map[string]any:
-			if s.isIdx {
-				return types.OptionalNone
-			}
 			next, ok := c[s.key]
-			if !ok {
-				return types.OptionalNone
+			if s.isIdx || !ok {
+				return nil, false, nil
 			}
 			cur = next
 		case []any:
 			if !s.isIdx || s.index >= len(c) {
-				return types.OptionalNone
+				return nil, false, nil
 			}
 			cur = c[s.index]
 		default:
-			return types.OptionalNone
+			return nil, false, nil
 		}
 	}
-	return types.OptionalOf(types.DefaultTypeAdapter.NativeToValue(cur))
+	return cur, true, nil
 }
