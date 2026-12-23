@@ -14,9 +14,6 @@ import (
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/yaml"
 
 	"github.com/Vilsol/slox"
@@ -124,7 +121,7 @@ func (s *PluginService) PreviewAction(ctx context.Context, req ActionRequest) (r
 	dry, cancel := context.WithTimeout(ctx, previewTime)
 	defer cancel()
 	after, err := Ask(dry, s.appService, cluster.Request{Context: req.Context, Write: c.effect.what}, func(ctx context.Context, id string) (map[string]any, error) {
-		if !s.keepsDryRuns(ctx, id, c.kind()) {
+		if keeps, _ := s.appService.keepsDryRuns(ctx, id, c.kind()); !keeps {
 			return nil, errNoDryRun
 		}
 		return c.write(ctx, s, id, metav1.DryRunAll)
@@ -135,46 +132,6 @@ func (s *PluginService) PreviewAction(ctx context.Context, req ActionRequest) (r
 	p, held := c.preview(after, err)
 	s.actions.previewed(&req, offer, held)
 	return ActionResult{Status: ActionDone, Preview: p}
-}
-
-var (
-	errNoDryRun = errors.New("the kind is served by an API server that may not know dry runs")
-
-	apiServices = schema.GroupVersionResource{Group: "apiregistration.k8s.io", Version: "v1", Resource: "apiservices"}
-	crds        = schema.GroupVersionResource{Group: "apiextensions.k8s.io", Version: "v1", Resource: "customresourcedefinitions"}
-)
-
-type servedBy struct {
-	conn *cluster.Connection
-	gv   schema.GroupVersion
-}
-
-// keepsDryRuns: the cluster's own API server serves the kind. Another one, for
-// which there is an APIService with a service, may take no notice of dryRun and
-// write; neither its answer nor its schema tells. A user who may not read that
-// gets no dry run of kinds that klados does not know to be built in, or custom.
-func (s *PluginService) keepsDryRuns(ctx context.Context, id string, gvr schema.GroupVersionResource) bool {
-	if gvr.Group == "" || scheme.Scheme.IsGroupRegistered(gvr.Group) {
-		return true
-	}
-	conn, err := s.appService.ClusterManager().GetConnection(id)
-	if err != nil {
-		return false
-	}
-	key := servedBy{conn, gvr.GroupVersion()}
-	if own, ok := s.servedBy.Load(key); ok {
-		return own.(bool)
-	}
-	api, err := conn.Dynamic.Resource(apiServices).Get(ctx, gvr.Version+"."+gvr.Group, metav1.GetOptions{})
-	if err != nil {
-		_, err = conn.Dynamic.Resource(crds).Get(ctx, gvr.Resource+"."+gvr.Group, metav1.GetOptions{})
-		return err == nil
-	}
-	service, _, _ := unstructured.NestedFieldNoCopy(api.Object, "spec", "service")
-	if _, known := s.servedBy.LoadOrStore(key, service == nil); !known {
-		context.AfterFunc(conn.Context(), func() { s.servedBy.Delete(key) })
-	}
-	return service == nil
 }
 
 // previews says whether there is a preview: "" for none, "offer", or "show"

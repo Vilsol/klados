@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/Vilsol/slox"
@@ -86,7 +88,8 @@ type pluginQuestion struct {
 	p      *plugin.LoadedPlugin
 	staged *plugin.Staged
 	source string
-	// about is what the answer holds for: the manifest, and what is installed.
+	// about is what the answer holds for: the manifest, the JavaScript, and what is
+	// installed.
 	about string
 }
 
@@ -323,13 +326,19 @@ func (s *PluginService) question(p *plugin.LoadedPlugin, staged *plugin.Staged, 
 			now = err.Error()
 		}
 	}
-	about, err := json.Marshal([]any{digest, dir, now, had})
+	code := ""
+	if p.Components() > 0 {
+		if code, err = plugin.ComponentsDigest(p.Dir); err != nil {
+			code = err.Error()
+		}
+	}
+	about, err := json.Marshal([]any{digest, code, dir, now, had})
 	if err != nil {
 		return nil, err
 	}
 	q := &pluginQuestion{p: p, staged: staged, source: source, about: string(about)}
 	q.PluginQuestion = PluginQuestion{
-		Kind: QuestionInstall, Name: m.Name, DisplayName: plainLine(m.DisplayName, 80), Version: plainLine(m.Version, 40), Source: plainLine(source, 200), Scope: plugin.GrantScope,
+		Kind: QuestionInstall, Name: m.Name, DisplayName: plainLine(m.DisplayName, 80), Version: versionWords(m.Version), Source: plainLine(source, 200), Scope: plugin.GrantScope,
 	}
 	if m.Description != nil {
 		q.Description = plainLine(*m.Description, 300)
@@ -341,10 +350,7 @@ func (s *PluginService) question(p *plugin.LoadedPlugin, staged *plugin.Staged, 
 	q.Grants = plugin.Grants(p, keys, had.Permissions)
 	trusted := had.Components != ""
 	if n := p.Components(); n > 0 {
-		if trusted {
-			code, err := plugin.ComponentsDigest(p.Dir)
-			trusted = err == nil && (code == had.Components || had.Development && staged == nil)
-		}
+		trusted = trusted && (code == had.Components || had.Development && staged == nil)
 		q.Components = &ComponentsQuestion{Count: n, Trusted: trusted, Text: componentsText}
 	}
 	says := func(format string, args ...any) { q.Reasons = append(q.Reasons, fmt.Sprintf(format, args...)) }
@@ -368,7 +374,7 @@ func (s *PluginService) question(p *plugin.LoadedPlugin, staged *plugin.Staged, 
 		return q, nil
 	}
 	q.Kind = QuestionUpgrade
-	q.From = plainLine(old.Version, 40)
+	q.From = versionWords(old.Version)
 	from, errFrom := semver.ParseTolerant(old.Version)
 	to, errTo := semver.ParseTolerant(m.Version)
 	switch {
@@ -427,6 +433,18 @@ func (s *PluginService) installedAs(name string) (dir string, m *types.ManifestV
 		return "", nil, fmt.Errorf("the folder %s has something else in it; remove that first", dir)
 	}
 	return dir, nil, nil
+}
+
+var plainVersion = regexp.MustCompile(`^[0-9A-Za-z.+~_-]*$`)
+
+// versionWords is a version as it stands in klados' own sentences. A manifest may
+// have any text there, which is quoted.
+func versionWords(version string) string {
+	version = plainLine(version, 40)
+	if plainVersion.MatchString(version) {
+		return version
+	}
+	return strconv.Quote(version)
 }
 
 func sourceWords(source string) string {

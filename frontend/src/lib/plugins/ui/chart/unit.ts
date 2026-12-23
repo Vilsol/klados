@@ -87,8 +87,13 @@ export function ticks(unit: Unit, from: number, to: number, n: number): Tick[] {
     [size, after, name] = [0.01, digits(step * 100), "%"];
   }
   const out: Tick[] = [];
-  for (let k = Math.ceil(from / step - 1e-9); k * step <= to + step * 1e-9; k++) {
-    const at = k * step;
+  const first = Math.ceil(from / step - 1e-9);
+  for (let i = 0; i <= n; i++) {
+    const at = (first + i) * step;
+    // There are no numbers between two very large ones.
+    if (at > to + step * 1e-9 || at <= (out.at(-1)?.at ?? Number.NEGATIVE_INFINITY)) {
+      break;
+    }
     out.push({at, label: at === 0 ? "0" : number(at / size, after) + name});
   }
   return out;

@@ -14,6 +14,7 @@ import (
 	jsonschema "github.com/santhosh-tekuri/jsonschema/v6"
 	"golang.org/x/text/language"
 	"golang.org/x/text/message"
+	"k8s.io/apimachinery/pkg/util/validation"
 	k8syaml "sigs.k8s.io/yaml"
 
 	"github.com/Vilsol/klados/internal/celenv"
@@ -187,7 +188,28 @@ func (l *Loader) Manifest(dir string) (*types.ManifestV1Json, error) {
 	if err := json.Unmarshal(data, &manifest); err != nil {
 		return nil, fmt.Errorf("unmarshaling manifest: %w", err)
 	}
+	if err := checkAsked(manifest.Permissions); err != nil {
+		return nil, err
+	}
 	return &manifest, nil
+}
+
+// checkAsked bounds what a plugin asks for to what somebody can read before they
+// agree to it. The names are as long as the API server allows.
+func checkAsked(p *types.Permissions) error {
+	const most = 200
+	if p == nil {
+		return nil
+	}
+	if n := len(p.Resources); n > most {
+		return fmt.Errorf("it asks for %d kinds; at most %d are allowed", n, most)
+	}
+	for _, r := range p.Resources {
+		if n := max(len(r.Group), len(r.Resource), len(r.Version)); n > validation.DNS1123SubdomainMaxLength {
+			return fmt.Errorf("no kind has a name of %d letters", n)
+		}
+	}
+	return nil
 }
 
 // Disabled is the entry of a plugin that is not to be loaded: what its

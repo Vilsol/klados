@@ -100,8 +100,13 @@ func (u Unit) Ticks(r Range, n int) []Tick {
 	}
 	label := u.labels(max(math.Abs(r.From), math.Abs(r.To)), step)
 	var out []Tick
-	for k := math.Ceil(r.From/step - 1e-9); k*step <= r.To+step*1e-9; k++ {
-		out = append(out, Tick{k * step, label(k * step)})
+	first := math.Ceil(r.From/step - 1e-9)
+	for i := range n + 1 {
+		at := (first + float64(i)) * step
+		if at > r.To+step*1e-9 || i > 0 && at <= out[i-1].At { // there are no numbers between two very large ones
+			break
+		}
+		out = append(out, Tick{at, label(at)})
 	}
 	return out
 }

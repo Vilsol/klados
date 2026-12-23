@@ -62,9 +62,9 @@ func TestAHostilePluginStaysInItsPlace(t *testing.T) {
 		width, height := u.w.WindowSize()
 		testza.AssertTrue(t, at.right <= float32(width) && at.bottom <= float32(height) && at.bottom-at.y <= most, fmt.Sprintf("%s: %+v", id, at))
 	}
-	inside("headerWidget:evil-h-widget", 24)
-	inside("statusBar:evil-s-widget", 24)
-	inside("banner:evil-b-body", 112)
+	inside("headerWidget:evil.h-widget", 24)
+	inside("statusBar:evil.s-widget", 24)
+	inside("banner:evil.b-body", 112)
 	u.sees("button", "Find a kind, an object, a cluster or a command")
 	u.sees("text", "Native preview, changes clusters")
 	testza.AssertNotContains(t, u.outline(), "\u202e")
@@ -147,4 +147,34 @@ func TestAPanicOfOnePluginStaysThere(t *testing.T) {
 	u.sees("item", pod(0))
 	u.click("item", pod(1))
 	u.sees("tab", "Kit view")
+}
+
+// Two things of one ID have the keyboard together: a plugin that chooses its
+// names well would get the keys that are for a button of another one.
+func TestNoPluginHasTheIDOfAnother(t *testing.T) {
+	widget := func(name, id string) pluginFiles {
+		return pluginFiles{
+			"manifest.json": `{"schemaVersion": 1, "name": "` + name + `", "version": "1.0.0", "displayName": "P", "minHostVersion": "2.0.0", "extensions": {"ui": ["ui/"]}}`,
+			"ui/h.yaml":     "schema: ui/1.0\nslot: headerWidget\nid: " + id + "\nlabel: Of " + name + "\nvalue: {text: \"'x'\"}\n",
+		}
+	}
+	u := start(t, installed(t, uitest.New(t, two()), map[string]pluginFiles{"aa": widget("aa", "b-c"), "aa-b": widget("aa-b", "c")}))
+	u.click("item", "prod")
+	u.sees("group", "Of aa")
+	u.sees("group", "Of aa-b")
+	seen := map[string]int{}
+	var count func(l *gui.Layout)
+	count = func(l *gui.Layout) {
+		if l.Shape != nil && strings.HasPrefix(l.Shape.ID, "headerWidget:") {
+			seen[l.Shape.ID]++
+		}
+		for i := range l.Children {
+			count(&l.Children[i])
+		}
+	}
+	count(u.w.TestRender(nil))
+	for id, n := range seen {
+		testza.AssertEqual(t, 1, n, id)
+	}
+	testza.AssertTrue(t, len(seen) >= 2)
 }

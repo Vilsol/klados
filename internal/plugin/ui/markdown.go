@@ -11,6 +11,7 @@ import (
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
 	extast "github.com/yuin/goldmark/extension/ast"
+	"github.com/yuin/goldmark/parser"
 	mdhtml "github.com/yuin/goldmark/renderer/html"
 	"github.com/yuin/goldmark/text"
 	"github.com/yuin/goldmark/util"
@@ -19,7 +20,37 @@ import (
 // Markdown (docs/PLUGIN_UI.md 4.4.2): CommonMark and the tables of GitHub, read into
 // the rich text that both renderers draw. HTML is text here.
 
-var markdown = goldmark.New(goldmark.WithExtensions(extension.Table)).Parser()
+var markdown = goldmark.New(goldmark.WithExtensions(extension.Table), goldmark.WithParserOptions(parser.WithInlineParsers(util.Prioritized(codeSpans{parser.NewCodeSpanParser()}, 50)))).Parser()
+
+// codeSpans is goldmark's parser of `code`. That one looks through the rest of the
+// block for each run of backticks that nothing closes: minutes for 256 KiB. This one
+// does it once for each length of a run.
+type codeSpans struct{ parser.InlineParser }
+
+// openSpans are the lengths that nothing closes in the rest of the block.
+type openSpans struct {
+	block   ast.Node
+	lengths map[int]bool
+}
+
+var openSpansKey = parser.NewContextKey()
+
+func (p codeSpans) Parse(parent ast.Node, block text.Reader, pc parser.Context) ast.Node {
+	open, _ := pc.Get(openSpansKey).(*openSpans)
+	if open == nil || open.block != parent {
+		open = &openSpans{parent, map[int]bool{}}
+		pc.Set(openSpansKey, open)
+	}
+	line, segment := block.PeekLine()
+	n := len(line) - len(bytes.TrimLeft(line, "`"))
+	if open.lengths[n] {
+		block.Advance(n)
+		return ast.NewTextSegment(segment.WithStop(segment.Start + n))
+	}
+	node := p.InlineParser.Parse(parent, block, pc)
+	open.lengths[n] = node.Kind() == ast.KindText
+	return node
+}
 
 const (
 	// markdownWork is the work of reading Markdown, for each byte.

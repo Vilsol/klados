@@ -90,9 +90,6 @@ type PluginService struct {
 	operations operations
 	// drain is what the Drain tab shows and starts (SetDrain).
 	drain *DrainService
-	// servedBy has, for a servedBy, whether the cluster's own API server serves
-	// it (keepsDryRuns).
-	servedBy sync.Map
 }
 
 func NewPluginService(appSvc *AppService, resourceSvc *ResourceService) *PluginService {
@@ -863,6 +860,9 @@ func (s *PluginService) runtimeStarted(p *plugin.LoadedPlugin, res startResult) 
 func (s *PluginService) failPlugin(name string, err error) {
 	dir, _ := s.dir(name)
 	slox.Error(s.ctx, "plugin failed to load", "plugin", name, "dir", dir, "error", err.Error())
+	if tr := s.resourceSvc.TemplateRegistry(); tr != nil {
+		tr.UnregisterPlugin(name)
+	}
 	s.registry.Deactivate(name)
 	s.registry.SetStatus(name, plugin.StatusErrored, err.Error())
 }
@@ -1230,6 +1230,10 @@ func (s *PluginService) UninstallPlugin(name string) error {
 
 	s.forget(name)
 	delete(s.unadopted, dir)
+	// Before the files, which may not go: another klados runs it still.
+	if c, ok := s.consent(name); ok && c.Dir == filepath.Base(dir) {
+		s.keep(func(all map[string]plugin.Consent) { delete(all, name) })
+	}
 	if err := plugin.Remove(dir); err != nil {
 		return fmt.Errorf("removing plugin dir: %w", err)
 	}
@@ -1237,9 +1241,6 @@ func (s *PluginService) UninstallPlugin(name string) error {
 		return fmt.Errorf("removing plugin data dir: %w", err)
 	}
 
-	if c, ok := s.consent(name); ok && c.Dir == filepath.Base(dir) {
-		s.keep(func(all map[string]plugin.Consent) { delete(all, name) })
-	}
 	if slices.Contains(s.disabledPlugins(), name) {
 		s.setDisabled(name, false) // that was about the one that is gone
 	}

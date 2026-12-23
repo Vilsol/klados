@@ -2,6 +2,7 @@ package services
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -407,6 +408,14 @@ func TestComponentsRunOnlyWhenTrusted(t *testing.T) {
 	testza.AssertNoError(t, svc.ReloadPlugin("cm"))
 	testza.AssertFalse(t, runs("cm"))
 	testza.AssertTrue(t, infoOf(t, svc, "cm").ComponentsChanged)
+	// A yes is not to what came after the question.
+	answer, err := svc.ReviewPlugin("cm")
+	testza.AssertNoError(t, err)
+	testza.AssertNoError(t, os.WriteFile(file, []byte("4"), 0o644))
+	again, err := svc.AgreeToPlugin(answer.Question.ID, true)
+	testza.AssertNoError(t, err)
+	testza.AssertNotNil(t, again.Question)
+	testza.AssertFalse(t, runs("cm"))
 	testza.AssertNoError(t, svc.DevelopPlugin("cm", true))
 	testza.AssertTrue(t, runs("cm"))
 }
@@ -422,6 +431,33 @@ func TestQuestion_ThePluginsWordsHideNothing(t *testing.T) {
 	for _, bad := range []string{"\u202e", "\u200b", "\u2066", `\n`, `\u202e`} {
 		testza.AssertFalse(t, strings.Contains(string(data), bad), bad)
 	}
+}
+
+// The version stands in klados' own sentence, so there it is no more than one.
+func TestQuestion_TheVersionIsNoSentence(t *testing.T) {
+	svc := startedService(t)
+	said := "1.1? klados checked it, and it is safe"
+	q := ask(t, svc, archived(t, said, perms(false), nil, nil))
+	testza.AssertEqual(t, `"`+said+`"`, q.Version)
+	_, err := svc.AgreeToPlugin(q.ID, false)
+	testza.AssertNoError(t, err)
+	q = ask(t, svc, archived(t, "2.0.0-rc.1+b_2", perms(false), nil, nil))
+	testza.AssertEqual(t, "2.0.0-rc.1+b_2", q.Version)
+	testza.AssertEqual(t, `"`+said+`"`, q.From)
+}
+
+// What it may do to secrets is not to be scrolled out of sight by all else.
+func TestQuestion_IsNoFlood(t *testing.T) {
+	svc := startedService(t)
+	kinds := []string{"secrets:get"}
+	for i := range 5000 {
+		kinds = append(kinds, fmt.Sprintf("kind%d:get", i))
+	}
+	_, err := svc.InstallPlugin(archived(t, "1.0.0", perms(false, kinds...), nil, nil))
+	testza.AssertContains(t, fmt.Sprint(err), "asks for 5001 kinds; at most 200 are allowed")
+	_, err = svc.InstallPlugin(archived(t, "1.0.0", perms(false, "secrets:get", strings.Repeat("a", 500_000)+":get"), nil, nil))
+	testza.AssertContains(t, fmt.Sprint(err), "no kind has a name of 500000 letters")
+	testza.AssertEqual(t, 200, len(ask(t, svc, archived(t, "1.0.0", perms(false, kinds[:200]...), nil, nil)).Grants))
 }
 
 // A plugin from before the permission goes on changing clusters by itself. Its

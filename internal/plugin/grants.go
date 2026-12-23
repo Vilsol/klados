@@ -209,11 +209,13 @@ func templateUses(p *LoadedPlugin) usedKeys {
 	}
 	for gvr, list := range fields {
 		slices.Sort(list)
-		switch list = slices.Compact(list); {
-		case anyField[gvr]:
+		// The names are the plugin's: they are not to fill the question.
+		const most = 1000
+		switch names := strings.Join(slices.Compact(list), ", "); {
+		case anyField[gvr] || len(names) > most:
 			out.fields[gvr] = []string{"its panels change any field"}
-		case len(list) > 0:
-			out.fields[gvr] = []string{"its panels change " + strings.Join(list, ", ")}
+		case names != "":
+			out.fields[gvr] = []string{"its panels change " + names}
 		}
 	}
 	return out
