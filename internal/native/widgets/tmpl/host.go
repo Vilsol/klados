@@ -1,0 +1,514 @@
+package tmpl
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/go-gui-org/go-gui/gui"
+
+	"github.com/Vilsol/klados/internal/native/look"
+	"github.com/Vilsol/klados/internal/plugin/ui/model"
+	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/ui/detail"
+	"github.com/Vilsol/klados/internal/ui/list"
+	"github.com/Vilsol/klados/internal/ui/panelview"
+)
+
+// Host blocks: what klados itself knows of an object (PLUGIN_UI.md 4.15). They
+// read through Options.Site; what they decide is in internal/ui/detail.
+func init() {
+	Register("metadata", func(at Place, b *panelview.Block) gui.View {
+		return at.host(b.Key, "metadata", "Metadata of ", b.V.(*model.BlockMetadata).For, Place.metadata)
+	})
+	Register("related", func(at Place, b *panelview.Block) gui.View {
+		return at.host(b.Key, detail.Related, "Related to ", b.V.(*model.BlockRelated).For, Place.related)
+	})
+	Register("events", func(at Place, b *panelview.Block) gui.View {
+		d := b.V.(*model.BlockEvents)
+		return at.host(b.Key, detail.Events, "Events of ", d.For, func(at Place, id string, h *hosted) []gui.View { return at.events(id, h, d) })
+	})
+}
+
+type hostKey struct {
+	k, block string
+	to       realtime.ObjectRef
+}
+
+// hosted is a host block of the panel.
+type hosted struct {
+	*detail.Host
+	frame uint64
+	// What the user chose: only warnings, and the annotations shown in full.
+	warnings bool
+	open     map[string]bool
+}
+
+// host draws a block about an object once there is one, and keeps it when the
+// cluster or the object goes away.
+func (at Place) host(k, block, label string, ref *model.Ref, draw func(at Place, id string, h *hosted) []gui.View) gui.View {
+	p, muted := at.Panel, Ink{Size: small, Color: at.Colors.Muted}
+	to, own, refused := p.opt.Site.Allowed(block, ref)
+	if refused != "" {
+		return at.Text(because("Not available", refused), muted)
+	}
+	key := hostKey{k, block, to}
+	h := p.hosts[key]
+	if h == nil {
+		h = &hosted{Host: p.opt.Site.Open(p.ctx, block, to, func() { p.w.InvalidateLayout() }), open: map[string]bool{}}
+		p.hosts[key] = h
+	}
+	h.Start(p.ctx)
+	h.frame = p.frame
+	phase, message := h.State()
+	switch {
+	case h.Object.Record != nil:
+	case phase == detail.Loading:
+		return at.skeleton(block, k)
+	default:
+		return at.Text(because("Not available", detail.Absent(phase, message, to.Name)), muted)
+	}
+	id := at.ID(k)
+	label += panelview.Plain(to.Name)
+	var content []gui.View
+	if !own {
+		// klados' own word on what is shown: a title of the template may name
+		// another object.
+		content = append(content, at.Text(label, muted))
+	}
+	if notice := detail.Notice(phase, message, to.Name); notice != "" && !(own && p.opt.Said) {
+		content = append(content, at.group(gui.ContainerCfg{ID: id + ":notice", A11YRole: gui.AccessRoleGroup}, at.Text(notice, Ink{Size: small, Color: at.Colors.Tones[list.Warn].Text})))
+	}
+	return at.group(gui.ContainerCfg{ID: id, Spacing: gui.SpacingPx(12), A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: label}}, append(content, draw(at, id, h)...)...)
+}
+
+// Rest stops what the panel reads by itself, for as long as nobody looks at it:
+// View goes on with it. What it showed stays.
+func (p *Panel) Rest() {
+	for _, h := range p.hosts {
+		h.Stop()
+	}
+}
+
+// Settled says whether everything that the last View began to read is there,
+// or known not to come.
+func (p *Panel) Settled() bool {
+	if p.model == nil {
+		return false
+	}
+	for _, h := range p.hosts {
+		if !h.settled() {
+			return false
+		}
+	}
+	return true
+}
+
+func (h *hosted) settled() bool {
+	if phase, _ := h.State(); h.Object.Record == nil {
+		return phase != detail.Loading
+	}
+	is := func(r detail.Rest) bool { return r.Known || r.Now(h.Down()).Label != "" }
+	for _, g := range h.Related {
+		if !is(g.Rest) {
+			return false
+		}
+	}
+	return h.Total > 0 || h.Block() != detail.Events || is(h.EventsRest)
+}
+
+// pressed is a button that looks like a link, on one line.
+func (at Place) pressed(id, label, more string, off string, do func(*gui.Window)) gui.View {
+	ink := Ink{Size: small, Color: at.Colors.Link}
+	if off != "" {
+		ink.Color, more = at.Colors.Fg, off
+	}
+	return Press{ID: id, Role: gui.AccessRoleButton, Says: label, More: more, Off: off != "", Hot: at.Colors.Hover, Radius: 3, Padding: gui.NewPadding(1, 3, 1, 3), Do: do}.
+		View(at, at.In(at.Width-6).Silent(label, ink, false))
+}
+
+func (at Place) opens(id, label, more string, to realtime.ObjectRef) gui.View {
+	open := at.Handlers().Open
+	if open == nil {
+		return at.Line(label, Ink{Size: small}, more)
+	}
+	return at.pressed(id, label, more, "", func(w *gui.Window) { open(w, refTo(to)) })
+}
+
+func refTo(to realtime.ObjectRef) *model.Ref {
+	return &model.Ref{Gvr: &to.GVR, Namespace: &to.Namespace, Name: to.Name}
+}
+
+func (at Place) wrap(gap float32, content ...gui.View) gui.View {
+	return gui.Wrap(bare(gui.ContainerCfg{Sizing: gui.FixedFit, Width: at.Width, Spacing: gui.SpacingPx(gap), VAlign: gui.VAlignMiddle, Content: content}))
+}
+
+// owners is the line of those that own the object, one after the other.
+func (at Place) owners(id string, h *hosted) []gui.View {
+	if len(h.Owners) == 0 {
+		return nil
+	}
+	c := at.Colors
+	line := []gui.View{at.fit(0, at.Line("Owners", Ink{Size: small, Color: c.Muted}, ""))}
+	for i, o := range h.Owners {
+		if i > 0 {
+			line = append(line, at.Icon("chevron-right", "", 12, c.Muted))
+		}
+		name, part := panelview.Plain(o.Kind+" "+o.Ref.Name), id+":owner"+strconv.Itoa(i)
+		if o.Ref.GVR == "" {
+			line = append(line, at.pressed(part, name, "", "This cluster does not serve "+panelview.Plain(o.Kind), nil))
+			continue
+		}
+		where := o.Kind + "/"
+		if o.Ref.Namespace != "" {
+			where += o.Ref.Namespace + "/"
+		}
+		line = append(line, at.opens(part, name, panelview.Plain(where+o.Ref.Name), o.Ref))
+	}
+	return []gui.View{at.wrap(4, line...)}
+}
+
+func (at Place) headed(title string) gui.View {
+	return at.heading(title, at.Silent(title, Ink{Size: medium, Bold: true}, true))
+}
+
+// longValue is how much of an annotation is shown at first.
+const longValue = 120
+
+func (at Place) metadata(id string, h *hosted) []gui.View {
+	c, m := at.Colors, &h.Meta
+	mono, muted := Ink{Size: small, Mono: true}, Ink{Size: small, Color: c.Muted}
+	chips := func(texts []string) gui.View {
+		items := make([]gui.View, len(texts))
+		in := at.In(at.Width - 14)
+		for i, s := range texts {
+			items[i] = gui.Row(bare(gui.ContainerCfg{
+				Sizing: gui.FitFit, Color: at.boxFill(list.Neutral), ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4), Padding: gui.NewPadding(2, 6, 2, 6), A11YRole: gui.AccessRoleListItem,
+				Content: []gui.View{in.fitted(panelview.Clean(s), mono)},
+			}))
+		}
+		return at.items(id+":chips", "", 6, items, 0)
+	}
+	part := func(title string, content gui.View) gui.View { return at.column(6, at.headed(title), content) }
+
+	out := at.owners(id, h)
+	if len(m.Labels) == 0 {
+		out = append(out, part("Labels", at.Text("No labels.", muted)))
+	} else {
+		texts := make([]string, len(m.Labels))
+		for i, l := range m.Labels {
+			texts[i] = l.Key + "=" + l.Value
+		}
+		out = append(out, part("Labels", chips(texts)))
+	}
+	if len(m.Annotations) == 0 {
+		out = append(out, part("Annotations", at.Text("No annotations.", muted)))
+	} else {
+		keys := min(at.Width/3, 256)
+		rows := make([]gui.View, len(m.Annotations))
+		cell := func(width float32, content ...gui.View) gui.View {
+			return gui.Column(bare(gui.ContainerCfg{Sizing: gui.FixedFit, Width: width, Padding: gui.PadAll(6), Spacing: gui.SpacingPx(4), A11YRole: gui.AccessRoleGridCell, Content: content}))
+		}
+		for i, a := range m.Annotations {
+			in := at.In(at.Width - keys - 12)
+			text, more := panelview.Head(a.Value, maxText), []gui.View(nil)
+			if len([]rune(a.Value)) > longValue {
+				open, does, state := h.open[a.Key], "expand", gui.AccessStateNone
+				if open {
+					does, state = "collapse", gui.AccessStateExpanded
+				} else {
+					text = strings.TrimRight(string([]rune(a.Value)[:longValue]), " ") + " …"
+				}
+				more = append(more, at.fit(0, Press{ID: id + ":more-" + strconv.Itoa(i), Role: gui.AccessRoleButton, Says: does, State: state, Hot: c.Hover, Radius: 3, Padding: gui.NewPadding(1, 3, 1, 3), Do: func(w *gui.Window) {
+					h.open[a.Key] = !open
+					w.InvalidateLayout()
+				}}.View(at, at.Silent(does, Ink{Size: small, Color: c.Link}, false))))
+			}
+			rows[i] = at.column(0, gui.Row(bare(gui.ContainerCfg{A11YRole: gui.AccessRoleGroup, Content: []gui.View{
+				cell(keys, at.In(keys-12).Text(a.Key, Ink{Size: small, Mono: true, Color: c.Muted})), cell(at.Width-keys, append([]gui.View{in.Text(text, mono)}, more...)...),
+			}})), at.line())
+		}
+		out = append(out, part("Annotations", at.group(gui.ContainerCfg{A11YRole: gui.AccessRoleGrid}, rows...)))
+	}
+	if len(m.Finalizers) > 0 {
+		out = append(out, part("Finalizers", chips(m.Finalizers)))
+	}
+	return out
+}
+
+// fitted is a text as wide as it is, and wrapped if there is no room for that.
+func (at Place) fitted(text string, k Ink) gui.View {
+	if at.width(text, at.style(k)) <= at.Width {
+		return at.fit(0, at.Line(text, k, ""))
+	}
+	return at.sized(at.Width, at.Text(text, k))
+}
+
+// ill is what is wrong with a list, for beside its title.
+func (at Place) ill(id string, r detail.Rest) []gui.View {
+	if r.Label == "" {
+		return nil
+	}
+	return []gui.View{at.Tip(id, r.Message, at.stop(id, true, gui.ContainerCfg{}, at.labelled(r.Label, r.Label, Ink{Size: small, Color: at.Colors.Tones[list.Warn].Text}, r.Message)))}
+}
+
+// high is the most a list of a host block takes before it scrolls inside
+// itself.
+func (at Place) high() float32 {
+	if at.Panel.High > 0 {
+		return at.Panel.High
+	}
+	return tableHeight
+}
+
+func (at Place) related(id string, h *hosted) []gui.View {
+	c := at.Colors
+	muted := Ink{Size: small, Color: c.Muted}
+	out := at.owners(id, h)
+	if len(h.Related) == 0 {
+		return append(out, at.Text("No known child kinds for this resource.", muted))
+	}
+	found, settled := false, true
+	var kinds []string
+	var blocked []gui.View
+	for i, g := range h.Related {
+		rest := g.Rest.Now(h.Down())
+		kinds = append(kinds, g.GVR[strings.LastIndexByte(g.GVR, '.')+1:])
+		settled = settled && (rest.Known || rest.Blocked)
+		if rest.Blocked {
+			blocked = append(blocked, at.Text(g.GVR+": "+rest.Message, Ink{Size: small, Color: c.Tones[list.Bad].Text}))
+		}
+		if len(g.Rows) == 0 {
+			continue
+		}
+		found = true
+		part := id + ":" + strconv.Itoa(i)
+		title := fmt.Sprintf("%s (%s)", g.GVR, list.Count(g.Total))
+		content := append([]gui.View{at.fit(0, at.headed(title))}, at.ill(part+":ill", rest)...)
+		rows := at.virtual(part+":rows", len(g.Rows), func(i int) string { return g.Rows[i].UID }, func(i int) gui.View {
+			row := g.Rows[i]
+			name := row.Name
+			if row.Namespace != "" {
+				name = row.Namespace + "/" + name
+			}
+			return gui.Row(bare(gui.ContainerCfg{A11YRole: gui.AccessRoleListItem, Content: []gui.View{
+				at.opens(part+":"+row.UID, panelview.Plain(name), "", realtime.ObjectRef{Context: at.Panel.opt.Site.Object.Context, GVR: g.GVR, Namespace: row.Namespace, Name: row.Name}),
+			}}))
+		})
+		parts := []gui.View{at.wrap(8, content...), at.listOf(rows)}
+		if n := g.Total - len(g.Rows); n > 0 {
+			parts = append(parts, at.Text(list.Count(n)+" more not shown", muted))
+		}
+		out = append(out, at.column(6, parts...))
+	}
+	if !found {
+		says := "Looking for related resources…"
+		if settled {
+			says = "No related resources found."
+		}
+		out = append(out, at.column(4, at.Text(says, muted), at.Text("Klados looks for "+strings.Join(kinds, ", ")+" owned by this resource.", Ink{Size: small, Color: c.Muted})))
+	}
+	return append(out, blocked...)
+}
+
+// virtual are n parts below each other of which those on the screen are built.
+func (at Place) virtual(id string, n int, key func(int) string, row func(int) gui.View) gui.View {
+	return noList{gui.VirtualList(gui.VirtualListCfg{
+		ID: id, Sizing: gui.FillFit, MaxHeight: at.high(), Color: gui.ColorTransparent, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Padding: gui.PaddingNone, FocusDisabled: true, OverscanPx: rowHeight,
+		ItemCount: n, ItemKey: key, ItemView: func(i int, _ float32) gui.View { return row(i) },
+	})}
+}
+
+// eventColumns are the columns of the table of events; the message has what the
+// others leave.
+var eventColumns = []struct {
+	name  string
+	width float32
+}{{"Type", 92}, {"Reason", 128}, {"Message", 0}, {"Count", 52}, {"First seen", 84}, {"Last seen", 84}, {"Source", 128}}
+
+// eventTable is how wide a panel is that has room for the table.
+const eventTable = 720
+
+func (at Place) events(id string, h *hosted, d *model.BlockEvents) []gui.View {
+	c, muted := at.Colors, Ink{Size: small, Color: at.Colors.Muted}
+	rest := h.EventsRest.Now(h.Down())
+	types := make([]string, len(d.Types))
+	for i, t := range d.Types {
+		types[i] = string(t)
+	}
+	all := h.Chosen(types...)
+	switch {
+	case rest.Blocked:
+		return []gui.View{at.Text(rest.Message, Ink{Size: medium, Color: c.Tones[list.Bad].Text})}
+	case len(all) == 0 && !rest.Known:
+		return []gui.View{at.Text("Loading events…", muted)}
+	case len(all) == 0:
+		return []gui.View{at.Text("No events found.", muted)}
+	}
+	total, chosen := len(all), all
+	if len(types) == 0 {
+		total = h.Total
+	}
+	warnings := h.Chosen("Warning")
+	if len(types) > 0 && types[0] != "Warning" {
+		warnings = nil
+	}
+	compact := panelview.Or(d.Compact, false)
+	if h.warnings && !compact {
+		chosen = warnings
+	}
+	shown := chosen
+	if limit := panelview.Or(d.Limit, 0); limit > 0 && limit < len(chosen) {
+		shown = chosen[:limit]
+	}
+	key := func(i int) string { return shown[i].UID }
+	short := func() []gui.View {
+		out := []gui.View{at.listOf(at.virtual(id+":rows", len(shown), key, func(i int) gui.View { return at.eventLine(id, &shown[i]) }))}
+		if n := len(chosen) - len(shown); n > 0 {
+			out = append(out, at.Text(list.Count(n)+" older not shown", Ink{Size: small, Color: c.Muted}))
+		}
+		return out
+	}
+	if compact {
+		return short()
+	}
+	says := counted(total, "event")
+	if len(shown) < len(chosen) {
+		says += ", the newest " + strconv.Itoa(len(shown)) + " shown"
+	}
+	head := []gui.View{at.fit(0, at.Line(says, muted, ""))}
+	if n := len(warnings); n > 0 {
+		t, label, state := c.Tones[list.Warn], "Warnings "+strconv.Itoa(n), gui.AccessStateNone
+		press := Press{ID: id + ":warnings", Role: gui.AccessRoleButton, Says: label, Border: c.Border, Hot: c.Hover, Radius: 4, Padding: gui.NewPadding(2, 8, 2, 8), Do: func(w *gui.Window) {
+			h.warnings = !h.warnings
+			w.InvalidateLayout()
+		}}
+		ink := Ink{Size: small, Color: c.Muted}
+		if h.warnings {
+			state, press.Border, press.Color, ink.Color = gui.AccessStateSelected, t.Line, look.Over(t.Fill, c.Bg), t.Text
+		}
+		press.State = state
+		head = append(head, press.View(at, at.Silent(label, ink, false)))
+	}
+	out := []gui.View{at.wrap(8, append(head, at.ill(id+":ill", rest)...)...)}
+	if at.Width < eventTable {
+		return append(out, short()...)
+	}
+
+	widths := make([]float32, len(eventColumns))
+	left := at.Width - 2
+	for i, col := range eventColumns {
+		widths[i] = col.width
+		left -= col.width
+	}
+	cell := func(i int, content ...gui.View) gui.View {
+		if widths[i] == 0 {
+			return gui.Column(bare(gui.ContainerCfg{Sizing: gui.FixedFit, Width: left, Padding: gui.NewPadding(6, cellPad, 6, cellPad), A11YRole: gui.AccessRoleGridCell, Content: content}))
+		}
+		return gui.Column(bare(gui.ContainerCfg{Sizing: gui.FixedFit, Width: widths[i], Clip: true, Padding: gui.NewPadding(6, cellPad, 6, cellPad), A11YRole: gui.AccessRoleGridCell, Content: content}))
+	}
+	in := func(i int) Place { return at.In(max(widths[i], left*float32(1-min(int(widths[i]), 1))) - 2*cellPad) }
+	titles := make([]gui.View, len(eventColumns))
+	for i, col := range eventColumns {
+		titles[i] = cell(i, in(i).Line(col.name, Ink{Size: small, Color: c.Muted}, ""))
+	}
+	rows := id + ":rows"
+	table := gui.Column(bare(gui.ContainerCfg{
+		ID: id + ":table", Focusable: true, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4), Clip: true, A11YRole: gui.AccessRoleGrid, A11YCfg: gui.A11YCfg{A11YLabel: eventsLabel},
+		OnKeyDown: at.scrollKeys(rows), AmendLayout: at.outline(id + ":table"),
+		Content: []gui.View{
+			gui.Row(bare(gui.ContainerCfg{A11YRole: gui.AccessRoleGroup, Color: c.Surface, Content: titles})), at.line(),
+			at.virtual(rows, len(shown), key, func(i int) gui.View {
+				e := &shown[i]
+				reason, fill := Ink{Size: small, Mono: true, Color: c.Muted}, gui.ColorTransparent
+				if e.Warning {
+					reason.Color, fill = c.Tones[list.Warn].Text, c.Tones[list.Warn].Fill.WithOpacity(0.35)
+				}
+				return at.column(0, gui.Row(bare(gui.ContainerCfg{A11YRole: gui.AccessRoleGroup, Color: fill, Content: []gui.View{
+					cell(0, in(0).eventType(e)), cell(1, in(1).Text(e.Reason, reason)), cell(2, in(2).message(id, e)), cell(3, in(3).Line(list.Count(e.Count), Ink{Size: small}, "")),
+					cell(4, in(4).moment(e.First)), cell(5, in(5).moment(e.Last)), cell(6, in(6).Line(panelview.Plain(e.Source), Ink{Size: small, Color: c.Muted}, "")),
+				}})), at.line())
+			}),
+		},
+	}))
+	return append(out, table)
+}
+
+// eventsLabel names the table, since the keyboard stops at it.
+const eventsLabel = "Events"
+
+func counted(n int, what string) string {
+	if n != 1 {
+		what += "s"
+	}
+	return list.Count(n) + " " + what
+}
+
+// scrollKeys scroll a list whose rows are no stops.
+func (at Place) scrollKeys(id string) func(gui.EventCtx) {
+	page := at.high() - 2*rowHeight
+	by := map[gui.KeyCode]float32{gui.KeyDown: rowHeight, gui.KeyUp: -rowHeight, gui.KeyPageDown: page, gui.KeyPageUp: -page, gui.KeyHome: -1e6, gui.KeyEnd: 1e6}
+	return func(ctx gui.EventCtx) {
+		if d, ok := by[ctx.Event.KeyCode]; ok && ctx.Event.Modifiers == 0 {
+			ctx.Window.ScrollVerticalBy(id, -d)
+			ctx.Consume()
+		}
+	}
+}
+
+func (at Place) eventType(e *detail.Event) gui.View {
+	tone := "neutral"
+	if e.Warning {
+		tone = "warn"
+	}
+	return at.badge(e.Type(), tone, false, "", Ink{Size: small})
+}
+
+func (at Place) moment(when time.Time) gui.View {
+	if when.IsZero() {
+		return at.Line("—", Ink{Size: small, Color: at.Colors.Muted}, "")
+	}
+	return at.time(&model.ValueTime{At: &when}, "", Ink{Size: small, Color: at.Colors.Muted})
+}
+
+// message is that of an event; the objects it names can be opened.
+func (at Place) message(id string, e *detail.Event) gui.View {
+	ink := Ink{Size: small}
+	if at.Handlers().Open == nil || len(e.Names) == 0 && e.Other == nil {
+		return at.Text(panelview.Head(e.Message, maxText), ink)
+	}
+	var parts []gui.View
+	from := 0
+	say := func(to int) {
+		if text := strings.TrimSpace(e.Message[from:to]); text != "" {
+			parts = append(parts, at.fitted(text, ink))
+		}
+	}
+	link := func(n *detail.Named) {
+		parts = append(parts, at.opens(id+":"+e.UID+":"+strconv.Itoa(len(parts)), panelview.Plain(n.Text), "", n.Ref))
+	}
+	for i := range e.Names {
+		n := &e.Names[i]
+		say(n.From)
+		link(n)
+		from = n.To
+	}
+	say(len(e.Message))
+	if e.Other != nil {
+		link(e.Other)
+	}
+	return at.wrap(3, parts...)
+}
+
+// eventLine is an event where there is no room for the table.
+func (at Place) eventLine(id string, e *detail.Event) gui.View {
+	c := at.Colors
+	reason := Ink{Size: small, Mono: true}
+	if e.Warning {
+		reason.Color = c.Tones[list.Warn].Text
+	}
+	return gui.Column(bare(gui.ContainerCfg{A11YRole: gui.AccessRoleListItem, Padding: gui.NewPadding(4, 0, 6, 0), Spacing: gui.SpacingPx(2), Content: []gui.View{
+		at.wrap(8, at.fit(0, at.eventType(e)), at.fit(0, at.Line(e.Reason, reason, ""))), at.message(id, e), at.fit(0, at.moment(e.Last)),
+	}}))
+}

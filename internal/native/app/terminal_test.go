@@ -36,7 +36,7 @@ func operator(t *testing.T) (*user, *uitest.Cluster, string) {
 	prod.SetPod(t, 0, func(*corev1.Pod) {})
 	_, name := prod.Pod(0)
 	u.click("item", name)
-	u.sees("textarea", "YAML of Pod "+name)
+	u.sees("group", "Overview of Pod "+name)
 	return u, prod, name
 }
 
@@ -100,7 +100,9 @@ func TestShellByKeyboard(t *testing.T) {
 	u.isAt("textarea", bash)
 	u.press("Ctrl+Shift+M")
 	u.sees("group", "Tab leaves the terminal now, and Klados has its keys. Ctrl+Shift+M: back to the shell")
-	u.press("Alt+T", "Alt+L")
+	u.press("Alt+T")
+	u.sees("group", "The shell gets all keys. Ctrl+Shift+M, then Tab: leave it")
+	u.press("Ctrl+Shift+M", "Alt+L")
 	u.isAt("textarea", "Log of pod "+name)
 	u.press("Alt+T")
 	u.isAt("textarea", bash)

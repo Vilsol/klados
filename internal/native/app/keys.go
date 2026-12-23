@@ -55,9 +55,11 @@ func (a *App) commandList() []command {
 		{title: "Show or hide the sidebar", keys: "Ctrl+B", key: ctrl(gui.KeyB), when: inCluster, do: a.toggleSidebar},
 		{title: "Give the object the whole page, or put it beside the list", keys: "Alt+Enter", key: alt(gui.KeyEnter), when: func() bool { return a.sh.Object() != nil }, do: func(*gui.Window) { a.sh.SetFull(!a.sh.Place().Full) }},
 		{title: "Edit the YAML of the object, or stop editing it", keys: "Ctrl+E", key: ctrl(gui.KeyE), when: a.canEdit, do: a.editYAML},
-		{title: "Show the logs of the pod, or its YAML", keys: "Alt+L", key: alt(gui.KeyL), when: a.hasLogs, do: func(w *gui.Window) { a.showLogs(w, !a.logsShown()) }},
-		{title: "Show the terminal of the pod", keys: "Alt+T", key: alt(gui.KeyT), when: a.hasLogs, do: a.showTerminal},
+		{title: "Show the logs of the pod, or what was there before", keys: "Alt+L", key: alt(gui.KeyL), when: a.hasLogs, do: func(w *gui.Window) { a.showLogs(w, !a.logsShown()) }},
+		{title: "Show the terminal of the pod", keys: "Alt+T", key: alt(gui.KeyT), when: a.hasTerminal, do: a.showTerminal},
 		{title: "Go to an open shell", keys: "Alt+S", key: alt(gui.KeyS), when: a.hasShells, do: a.openShells},
+		{title: "Go to the next tab of the object", keys: "Ctrl+PgDn", key: ctrl(gui.KeyPageDown), when: a.hasTabs, do: func(w *gui.Window) { a.stepTab(w, 1) }},
+		{title: "Go to the tab before", keys: "Ctrl+PgUp", key: ctrl(gui.KeyPageUp), when: a.hasTabs, do: func(w *gui.Window) { a.stepTab(w, -1) }},
 		{title: "Go to the next part of the window", keys: "F6", key: gui.Shortcut{Key: gui.KeyF6}, do: func(w *gui.Window) { a.nextPane(w, 1) }},
 		{title: "Go to the part of the window before", keys: "Shift+F6", key: gui.Shortcut{Key: gui.KeyF6, Modifiers: gui.ModShift}, do: func(w *gui.Window) { a.nextPane(w, -1) }},
 		{title: "Take the last word out of the filter", keys: "Backspace", key: gui.Shortcut{Key: gui.KeyBackspace}, when: func() bool { return a.listShown() && a.list.WordBefore() }, do: func(w *gui.Window) { a.list.DropWord(w) }},
@@ -149,7 +151,7 @@ func (a *App) onEvent(e *gui.Event, w *gui.Window) {
 		if e.Type == gui.EventKeyDown && e.KeyCode == gui.KeyEscape {
 			if a.question != nil {
 				a.answer(w, false)
-			} else {
+			} else if a.change != nil {
 				a.leaveChange(w)
 			}
 			e.IsHandled = true
@@ -210,7 +212,10 @@ func (a *App) onKey(e *gui.Event, w *gui.Window) bool {
 	if a.onListKey(e, w) {
 		return true
 	}
-	inYAML := a.yaml != nil && (a.sh.Place().Full || !a.beside() || strings.HasPrefix(w.FocusID(), "object:"))
+	if a.onTabKey(e, w) {
+		return true
+	}
+	inYAML := a.page != nil && (a.sh.Place().Full || !a.beside() || strings.HasPrefix(w.FocusID(), "object:"))
 	if inYAML && a.tab().Shortcut(e, w) {
 		return true
 	}
@@ -219,7 +224,7 @@ func (a *App) onKey(e *gui.Event, w *gui.Window) bool {
 		return true
 	}
 	// Read the object again also from beside it.
-	return a.yaml != nil && a.tab().Shortcut(e, w)
+	return a.page != nil && a.tab().Shortcut(e, w)
 }
 
 // escape closes what is on top: the sidebar over a narrow window, a filter,
@@ -228,7 +233,7 @@ func (a *App) escape(w *gui.Window) bool {
 	switch id := w.FocusID(); {
 	case a.overThere:
 		a.overThere, a.home = false, true
-	case strings.HasPrefix(id, "object:") && a.yaml != nil && a.tab().Escape(w):
+	case strings.HasPrefix(id, "object:") && a.page != nil && a.tab().Escape(w):
 	case id == sideID && a.sh.Sidebar.Filter != "":
 		a.sh.Sidebar.Filter = ""
 	case id == sideID:
@@ -247,7 +252,7 @@ func (a *App) escape(w *gui.Window) bool {
 }
 
 func (a *App) inText(w *gui.Window) bool {
-	if a.yaml != nil && a.tab().Types(w) {
+	if a.page != nil && a.tab().Types(w) {
 		return true
 	}
 	switch id := w.FocusID(); id {
@@ -275,7 +280,7 @@ func (a *App) openRow(w *gui.Window, key realtime.ObjectKey) {
 		return
 	}
 	id := shell.ObjectID{GVR: l.GVR, Namespace: key.Namespace, Name: key.Name}
-	if o := a.sh.Object(); o != nil && o.ID == id && a.yaml != nil {
+	if o := a.sh.Object(); o != nil && o.ID == id && a.page != nil {
 		a.tab().Focus(w)
 		return
 	}
@@ -305,7 +310,7 @@ func (a *App) homeID() string {
 		return clusterID
 	case a.termComes():
 		return a.term.view.FocusID()
-	case a.yaml != nil && (!a.beside() || !a.listShown() || p.Object.GVR != p.GVR):
+	case a.page != nil && (!a.beside() || !a.listShown() || p.Object.GVR != p.GVR):
 		if t := a.tab(); t.HasText() {
 			return t.FocusID()
 		}
@@ -325,6 +330,7 @@ func (a *App) keepFocus(w *gui.Window) {
 	if a.modal() {
 		return // the dialog keeps it
 	}
+	a.home = a.home || a.termComes()
 	id, to := w.FocusID(), a.homeID()
 	if strings.HasPrefix(id, picksID) && (!a.listShown() || a.sh.List().Table.PickedCount() == 0) {
 		a.home = true // the bar is gone, with the button that had it
@@ -337,7 +343,7 @@ func (a *App) keepFocus(w *gui.Window) {
 	a.lastHome, a.wasHome = to, id == to || a.home || a.sent
 	if a.termComes() && id == to {
 		// It is there. From now on the keyboard goes where it goes.
-		a.term.come = false
+		a.term.come = realtime.ObjectRef{}
 		a.home, a.lastHome, a.wasHome = false, a.homeID(), false
 	}
 	if id != "" && !a.home {
@@ -363,10 +369,10 @@ func (a *App) nextPane(w *gui.Window, by int) {
 		if a.sideShown(w) {
 			panes = append(panes, sideID)
 		}
-		if a.listShown() && (a.yaml == nil || a.beside()) {
+		if a.listShown() && (a.page == nil || a.beside()) {
 			panes = append(panes, listID+":rows")
 		}
-		if a.yaml != nil && a.tab().HasText() {
+		if a.page != nil && a.tab().HasText() {
 			panes = append(panes, a.tab().FocusID())
 		}
 	}

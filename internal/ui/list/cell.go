@@ -152,14 +152,14 @@ func (f *formatter) cell(rec *realtime.Record, col Column) Cell {
 			return Cell{Text: owner.Kind}
 		}
 	}
-	text := cellText(c)
+	text := CellText(c)
 	switch col.Type {
 	case resource.RenderBadge:
 		if text != "" {
 			return Cell{Kind: Badge, Text: text, Tone: ToneOf(text)}
 		}
 	case resource.RenderAge:
-		if at, ok := cellTime(c); ok {
+		if at, ok := CellTime(c); ok {
 			return Cell{Kind: Age, at: at}
 		}
 	case resource.RenderProgress:
@@ -170,7 +170,8 @@ func (f *formatter) cell(rec *realtime.Record, col Column) Cell {
 	return Cell{Text: text}
 }
 
-func cellText(c realtime.Cell) string {
+// CellText is what a cell says, as it is, "" for nothing.
+func CellText(c realtime.Cell) string {
 	switch c.Kind() {
 	case realtime.CellString:
 		return c.Str()
@@ -195,7 +196,8 @@ func cellText(c realtime.Cell) string {
 	return ""
 }
 
-func cellTime(c realtime.Cell) (time.Time, bool) {
+// CellTime is the moment that a cell names.
+func CellTime(c realtime.Cell) (time.Time, bool) {
 	switch c.Kind() {
 	case realtime.CellTime:
 		return c.Time(), true

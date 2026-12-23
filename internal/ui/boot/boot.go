@@ -64,6 +64,9 @@ type Options struct {
 	// AllowWrites lets the user change clusters that are not read-only in
 	// their settings.
 	AllowWrites bool
+	// Plugins loads them, which only tests do: the client draws none of their
+	// tabs, and would share their storage with a running desktop app.
+	Plugins bool
 }
 
 // Start boots the services. Close stops them.
@@ -82,7 +85,7 @@ func Start(ctx context.Context, opt Options) (*Services, error) {
 		Mode:           "desktop",
 		PortForwarding: false,
 		ReadOnly:       !opt.AllowWrites,
-		NoPlugins:      true,
+		NoPlugins:      !opt.Plugins,
 		NoOrphanScan:   true,
 	})
 	if err != nil {

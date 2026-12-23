@@ -10,6 +10,7 @@ import (
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/services"
+	"github.com/Vilsol/klados/internal/ui/detail"
 	"github.com/Vilsol/klados/internal/ui/shell"
 )
 
@@ -320,8 +321,12 @@ func (a *App) onRowMenu(w *gui.Window, what string, row realtime.ObjectKey) {
 		a.sh.SetFull(true)
 	case "yaml":
 		l.Table.SetOpened(row.UID)
+		a.chosen[l.GVR] = detail.YAML
 		a.sh.OpenObject(id)
 		a.sh.SetFull(false)
+		if a.page.has(detail.YAML) && a.page.on != detail.YAML {
+			a.show(w, detail.YAML)
+		}
 	case "names":
 		a.copyNames(w, l.ChosenWith(row))
 	case "copy-yaml":

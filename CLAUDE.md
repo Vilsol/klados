@@ -230,6 +230,8 @@ The window is `internal/ui/shell` (places with back and forward, the lists that 
 
 Shells in containers are `internal/ui/podshell`, one set for the window, drawn by `internal/native/widgets/podshell` over the terminal core `internal/ui/term`. While a shell has the keyboard no key is klados' own (`App.shellHasKeys`), but for Ctrl+Shift+M. What a program writes is hostile input: it changes nothing outside its terminal, and whatever it can make klados keep has a bound.
 
+The page of an object is `internal/ui/detail` (tabs, states, overview, what host blocks read) drawn by `internal/native/app/detail.go` and `panel.go`: tabs are the kind's `detailPanels` in the web app's order, each opened when it is first shown and at rest while hidden. klados' own templates (`docs/BUILTIN_PANELS.md`) become tabs by themselves; a tab that the window draws is a line in `detail/tabs.go` and one in `openTab`.
+
 Tests render headless in go-gui's test window (`gui.NewTestWindow`). A check of the whole client is a user's steps, by role and name in the accessibility tree (`internal/native/app/user_test.go`; plan 8.4). Never open the client's window on the session's display from a test or an agent.
 
 ### Frontend (`frontend/src/`)

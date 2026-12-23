@@ -61,6 +61,7 @@ func TestAWholeSession(t *testing.T) {
 
 	u.click("button", "Name")
 	u.press("Home", "Enter")
+	u.click("tab", "YAML")
 	u.click("textarea", "YAML of Pod "+pod(0))
 	u.press("Ctrl+A", "Ctrl+C", "Ctrl+F")
 	u.types("image")

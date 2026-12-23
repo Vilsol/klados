@@ -5,18 +5,22 @@ import (
 
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/native/widgets/podshell"
+	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/session"
+	"github.com/Vilsol/klados/internal/ui/detail"
 	"github.com/Vilsol/klados/internal/ui/shell"
 )
 
-// terminalTab is the tab beside the logs of a pod, and the shells of the window.
+// podsGVR is the kind that has shells.
+const podsGVR = "core.v1.pods"
+
+// terminalTab is what the terminals of every pod share.
 type terminalTab struct {
-	// on: the user looks at terminals, whatever pod they go to.
-	on     bool
 	shells *podshell.Shells
 	view   *podshell.Tab // of the pod on screen, once it was shown
-	// come: the user came to see it, so it gets the keyboard once it is there.
-	come bool
+	// come is the pod whose shell the user went to: its terminal gets the
+	// keyboard once it is there.
+	come realtime.ObjectRef
 }
 
 func (a *App) newShells(w *gui.Window) {
@@ -24,10 +28,7 @@ func (a *App) newShells(w *gui.Window) {
 	a.svc.Session.Read(func(s *session.Session) { size = s.TerminalFontSize })
 	a.term.shells = podshell.New(a.ctx, w, a.b, podshell.Options{
 		ID: "object:terminal", Refused: a.sh.ReadOnly, OnLink: a.openLink, FontSize: size,
-		Changed: func() {
-			a.openTerminal()
-			w.InvalidateLayout()
-		},
+		Changed:    w.InvalidateLayout,
 		OnFontSize: func(px int) { a.svc.Session.Update(func(s *session.Session) { s.TerminalFontSize = px }) },
 	})
 }
@@ -44,36 +45,20 @@ func (a *App) openLink(w *gui.Window, uri string) {
 
 // terminalShown says whether a terminal is on screen, or what there is to say in
 // its place.
-func (a *App) terminalShown() bool { return a.term.on && a.term.view != nil && a.hasLogs() }
+func (a *App) terminalShown() bool { return a.page != nil && a.page.on == detail.Terminal }
 
 // shellHasKeys says whether all keys are those of a shell.
-func (a *App) shellHasKeys(w *gui.Window) bool {
-	return a.yaml != nil && a.terminalShown() && a.term.view.Grabs(w)
-}
-
-func (a *App) openTerminal() {
-	if !a.term.on || a.yaml == nil || !a.hasLogs() {
-		return
-	}
-	if a.term.view == nil {
-		o := a.sh.Object()
-		a.term.view = a.term.shells.Tab(o.Ctx, o.Ref)
-	}
-	a.home = a.home || a.termComes()
-}
+func (a *App) shellHasKeys(w *gui.Window) bool { return a.terminalShown() && a.term.view.Grabs(w) }
 
 // termComes says whether the terminal is what the user came to see, and there.
 func (a *App) termComes() bool {
-	return a.term.come && a.yaml != nil && a.terminalShown() && a.term.view.HasText()
+	return a.terminalShown() && a.page.o.Ref == a.term.come && a.term.view.HasText()
 }
 
-func (a *App) showTerminal(w *gui.Window) {
-	a.term.on, a.term.come, a.logs.on = true, true, false
-	if a.openTerminal(); !a.termComes() {
-		w.SetFocus(objectPane)
-	}
-	w.InvalidateLayout()
-}
+// hasTerminal says whether the open object can have shells.
+func (a *App) hasTerminal() bool { return a.page.has(detail.Terminal) }
+
+func (a *App) showTerminal(w *gui.Window) { a.choose(w, detail.Terminal) }
 
 // goToShell shows a pod with a shell of it.
 func (a *App) goToShell(w *gui.Window, i int) {
@@ -83,10 +68,14 @@ func (a *App) goToShell(w *gui.Window, i int) {
 	}
 	x := all[i]
 	a.term.shells.Model.Show(x)
+	a.chosen[podsGVR] = detail.Terminal
+	a.term.come = realtime.ObjectRef{Context: string(x.In.Context), GVR: podsGVR, Namespace: x.In.Namespace, Name: x.In.Pod}
 	a.sh.Go(shell.Place{
 		Context: x.In.Context, GVR: podsGVR, Object: shell.ObjectID{GVR: podsGVR, Namespace: x.In.Namespace, Name: x.In.Pod}, Full: a.sh.Place().Full,
 	})
-	a.showTerminal(w)
+	if a.page != nil && a.page.o.Ref == a.term.come {
+		a.showTerminal(w) // of the page that was open
+	}
 }
 
 // openShells lists the shells of the window.

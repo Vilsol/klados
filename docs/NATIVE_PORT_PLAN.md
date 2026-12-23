@@ -1152,7 +1152,7 @@ renderer tasks that make the conformance suite real (T21 to T24, T36).
 | Task | What | Files | Depends on |
 |---|---|---|---|
 | N4.1 to N4.12 (cut into tasks, and what is done: 7.7.1) | go-gui template renderer for the `ui/1.0` vocabulary, from `spikes/pluginui/gogui/render`, joining the conformance suite as its third runner (12 tasks, the plugin UI plan's figure) | `internal/native/widgets/tmpl/`, `testdata/ui-conformance/` | plugin UI T7, T8, T11, T36 |
-| N4.13 | Detail frame: page and drawer, tab bar from `detailPanels`, template tabs and host blocks, the deleted-object banner | app | N4.1 |
+| N4.13 | Detail frame: page and drawer, tab bar from `detailPanels`, template tabs and host blocks, the deleted-object banner. **Done** (7.7.3) | app | N4.1 |
 | N4.14 | Object actions toolbar and dialogs (scale, rollback, drain, expand, the four deletes, cordon, cron); `objectAction` templates where an action is a patch | app | N2.1, plugin UI T15, T16 |
 | N4.15 | Host blocks in the renderer: events and related on the list widget, yaml and diff on the editor; logs and terminal placeholders until stage 5 | tmpl, widgets | N4.13 |
 | N4.16 to N4.23 (cut into tasks, and what is done: 7.7.2) | Built-in templates for the 27 (a) rows (8 tasks). Shared with the web app, which renders them with its own renderer; each replaces a Svelte panel there | `internal/plugin/ui/builtin/`, `frontend/src/lib/components/panels/` removals | plugin UI T21 to T24, T27, T29 |
@@ -1178,10 +1178,10 @@ the old panels with its browser checks green; detail checks green.
 | N4.8 | `table` over a view, on `widgets/list`; registers as `viewTable` | open |
 | N4.9 | `list`, `steps`, `timeline` (`collections.go`), `tree` | done; a `tree` with `roots` only, as its sources are T44's |
 | N4.10 | `form` with the 15 inputs, and the `dialog` of a model | open |
-| N4.11 | Host blocks: `metadata`, `related`, `events`, code with a `source`, `yaml`; `logs` and `terminal` say that they come in stage 5. This is N4.15 | open; the last three need N3.1 |
+| N4.11 | Host blocks: `metadata`, `related`, `events` (`host.go`, `internal/ui/detail`), code with a `source`, `yaml`, `logs` and `terminal`. This is N4.15 | the first three done (7.7.3); the others open: `yaml` on `widgets/yamlview`, `logs` on `widgets/podlogs` |
 | N4.12 | `chart` (this is N6.5) | open, stage 6 |
 
-N4.8, N4.10 and N4.11 can run at the same time: each adds a file of its own to
+N4.8, N4.10 and the rest of N4.11 can run at the same time: each adds a file of its own to
 `widgets/tmpl` and registers its blocks there. N4.13 needs none of them.
 
 **How to add a block.** In a new file:
@@ -1235,7 +1235,7 @@ the suite has none, so only `TestTree` and `TestTreeKeys` check it.
 **Actions.** `panelview.Actions` is the web's `ActionRunner`: what needs no klados
 is done by the window (`Handlers.Action`), everything else goes to an
 `ActionHost`, `panelview.NewHost` over `Backend.RunAction` and `PreviewAction`.
-The ctx is the window's. What the screen of a panel (N4.13) has to do:
+The ctx is the window's. What the screen of a panel does (`app/panel.go`):
 
 ```go
 opt.Host = panelview.NewHost(windowCtx, backend, shell.ReadOnly, shown) // shown: the ActionRequest of the PanelState on screen
@@ -1256,16 +1256,17 @@ content = append(content, toasts.Views(w)...)                           // last 
   answer came the same click is sent again after 1 and 3 s, then the toast offers
   to ask again. In this process an answer always comes.
 - `TestRunAction_EndToEnd` does it with klados' services, a plugin that has a
-  template only, and a synthetic cluster. The binary loads no plugins yet
-  (`Capabilities.NoPlugins`), so nobody can click any of it there.
+  template only, and a synthetic cluster; `TestAnActionOfAPanel` does it in the
+  window. The binary loads no plugins (7.7.3), and klados' own templates have no
+  action yet, so nobody can click any of it there.
 
 **What the toolkit forces** (the comment above `TestConformance` is the list the
 test applies): fewer roles, no heading levels, no separators, no state that is
 "not expanded" or "not checked"; a paragraph is one text with its links after it;
 removed and added lines have "−" and "+" in the text; a tile reads value first;
 the order of a column is in the description of its button; a cell of a table has
-the name of what is in it; the current step is a selected one. 62 of the models
-pass whole; what the others lack is N4.8, N4.10 and N4.11.
+the name of what is in it; the current step is a selected one. 83 of the models
+pass whole; what the others lack is N4.8, N4.10 and the rest of N4.11.
 
 **The suite has no model** with an `icon`, `image`, `labels` or `secret` value
 (only `values.svelte.test.ts` and the tests of `widgets/tmpl` check them). Both
@@ -1320,6 +1321,90 @@ list of bare kinds of the fake cluster (lines added) and in
 engine work they name, which is of three sorts and can be done first, by itself:
 the window message of `repeat` and tables (T14), `filter` on `lookupAll`, and
 `RunAction` for klados' own templates.
+
+#### 7.7.3 The page of an object, as built (N4.13, N4.11 in part)
+
+`internal/ui/detail` decides (tabs, states, the overview's model, what host blocks
+read) and has no toolkit; `internal/native/app/detail.go` is the page and its bar,
+`app/panel.go` a tab that the template renderer draws, `widgets/tmpl/host.go` the
+host blocks.
+
+**Tabs** are the `detailPanels` of the kind in the web app's order:
+
+| Kinds | Tabs |
+|---|---|
+| Pods | Overview, Logs, Events, YAML |
+| ResourceQuotas, LimitRanges, HPAs, PodDisruptionBudgets, StorageClasses | Overview, the template (Usage, Limits, Scaling, Budget, Parameters), Events, YAML |
+| Custom and other kinds without a descriptor | Overview, YAML, Events, Conditions, Related |
+| Every other kind | Overview, Events, YAML |
+
+- **A new built-in template** needs nothing here: a file of its ID in
+  `internal/plugin/ui/builtin` is a tab. **A tab that the window draws** is a line
+  in `labels` (`detail/tabs.go`) and one in `openTab` (`app/detail.go`).
+- Left out, as they are not there yet: terminal, metrics, aggregate logs, drain, drift,
+  and the panels of N4.17 to N4.21. So are the toolbar (N4.14) and the banners
+  above the tabs (N4.19, N4.21).
+- Overview, Events and Related are models that klados makes itself, so all of
+  them are one kind of tab, with the renderer's focus, tooltips and copy buttons.
+  `OverviewModel` goes when N4.23 makes a template of it.
+
+**A tab** is opened when it is first shown, which for a template means through the
+gate (`Backend.OpenPanel`), told `Hidden` when another is chosen, and closed with
+the object. While it is hidden it is not evaluated, its host blocks watch nothing
+(`Panel.Rest`) and its overview is not made anew. What it showed stays, and so
+does its place. The next object of a kind opens on the tab that the kind was left
+with, but at the top. (The web app begins each object on its first tab.)
+
+**Nothing flashes.** The old object or tab stays on screen for up to 100 ms, until
+the new one has what it is there for (`settled`). After that comes the new page,
+empty, and 150 ms after it began the skeletons.
+
+**States.** The object is followed by name (`detail.Followed`), which keeps the
+last there was:
+
+| State | What the page does |
+|---|---|
+| Deleted | A line says so, everything stays, actions are off with that reason |
+| Another one of the name | Shows the new one, and a line says that it is new. Events and children are those of the new one |
+| Not there, or not permitted | The tabs say why; YAML and logs ask for themselves |
+| Cluster down | A line says that this is the last known state; it goes on by itself |
+| A panel that ended | The reason and "Try again" in its tab; the others go on |
+
+**Host blocks** decide as 4.15 of the plugin UI plan has them. Events are a table
+from 720 px on and the short list below (560 on the web), drawn on
+`gui.VirtualList` and not on `widgets/list`: a canvas has no cells for a screen
+reader, which the suite asks for, and there are 500 rows at the most. Owners are
+followed, not read once.
+
+**Actions.** The question is a dialog over the scrim. While it is open the
+window's own keys and dialogs wait, and afterwards the keyboard is where it was.
+Toasts are the window's, so they outlive the page.
+
+**Keys.** Ctrl+PgDn and Ctrl+PgUp go through the tabs, the arrows on the bar too,
+Enter in the list goes into the tab, Ctrl+E edits the YAML from any tab.
+
+**What loading plugins would need**, which `boot.Options.Plugins` does for tests
+only: an answer to two processes sharing one plugin's storage (the comment of
+`internal/ui/boot`); `Site.Access` from the manifest, as the blocks check it; their tabs
+in the bar, by `order` and after `when` (`ui.Slot.Depends` takes an open panel to
+know); the other slots; images (`Handlers.Asset`); forms and dialogs (N4.10).
+
+**Otherwise than on the web.** Namespace, node, service account, service and
+volume of an overview are links, and badges have the colour of their word. A
+label is no link to a search, and labels are not edited here yet. Containers are a
+table, without env, mounts and port-forwards (N4.23). A link to a web page is
+copied, as the toolkit cannot open a browser.
+
+**Measured** (`-bench Open`, 1920 x 1080 over 10,000 pods of which 100 change
+each second, load average 30 on 12 threads), from the click on a row to the frame with the content,
+without a GPU: overview 8.4 ms (p95 17), events 6.4 (12), YAML 5.9 (13), a
+template 2.5 (5.1). The web app needs 4 to 14. More than 50 requests a second
+wait for klados' own rate limit, so events of many objects in a row take 40 ms.
+At 4K beside a list of 100,000 pods that is scrolled and changes (`-bench
+Window/scroll-beside`, load average 21), a frame with the overview takes 2.9 ms
+(p95 5.4), with the YAML 2.8 (6.6): the page's own part is 0.3 ms.
+
+**Pictures**: `NATIVE_SCREENSHOTS=<dir>` with `TestScreensOfPages`.
 
 ### 7.8 Stage 5: terminal, logs, bottom panel, pop-outs
 

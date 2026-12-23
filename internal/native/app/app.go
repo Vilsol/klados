@@ -9,6 +9,7 @@ package app
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/Vilsol/slox"
 	"github.com/go-gui-org/go-gui/gui"
@@ -16,10 +17,14 @@ import (
 
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/native/widgets/list"
+	"github.com/Vilsol/klados/internal/native/widgets/tmpl"
 	"github.com/Vilsol/klados/internal/native/widgets/yamlview"
+	"github.com/Vilsol/klados/internal/resource"
 	"github.com/Vilsol/klados/internal/session"
 	"github.com/Vilsol/klados/internal/ui/backend/inproc"
 	"github.com/Vilsol/klados/internal/ui/boot"
+	"github.com/Vilsol/klados/internal/ui/detail"
+	"github.com/Vilsol/klados/internal/ui/panelview"
 	"github.com/Vilsol/klados/internal/ui/shell"
 )
 
@@ -69,10 +74,22 @@ type App struct {
 	// The widgets of the list and the object on screen.
 	listOf *shell.List
 	list   *list.List
-	yamlOf *shell.Object
-	yaml   *yamlview.View
-	logs   logsTab
-	term   terminalTab
+	// page is the open object, nil for none, and held what stays on screen
+	// while it loads. chosen is the tab of each kind, as the user left it.
+	page     *page
+	pages    int
+	held     held
+	chosen   map[string]string
+	tabsOf   func(*resource.Descriptor) []detail.Tab // detail.Tabs
+	entering bool                                    // its tab is to get the keyboard once there is something in it
+	yaml     *yamlview.View                          // of page, once it was shown
+	logs     logsTab
+	term     terminalTab
+	panels   *panelview.Session
+	toasts   tmpl.Toasts
+
+	w   *gui.Window
+	now func() time.Time
 
 	overlay overlay
 	// change is asked about, or being done, in a dialog; nil for none.
@@ -107,7 +124,7 @@ func Run(ctx context.Context, svc *boot.Services, title string) {
 
 // New is the client over running services. Close ends it.
 func New(svc *boot.Services, title string) *App {
-	return &App{svc: svc, title: title, sideWidth: 232, home: true}
+	return &App{svc: svc, title: title, sideWidth: 232, home: true, chosen: map[string]string{}, tabsOf: detail.Tabs, panels: panelview.NewSession(), now: time.Now}
 }
 
 // WindowCfg is the main window.
@@ -132,6 +149,7 @@ func (a *App) WindowCfg() gui.WindowCfg {
 }
 
 func (a *App) init(w *gui.Window) {
+	a.w = w
 	slox.Debug(a.svc.App.Ctx(), "startup", "at", "window")
 	gui.SetTheme(look.ThemeDark)
 	switch a.svc.Settings.ResolveForCluster("").Theme {
@@ -179,25 +197,14 @@ func (a *App) changed(w *gui.Window) {
 			a.list.Changed(w)
 		}
 	}
-	if o := a.sh.Object(); o != a.yamlOf {
-		if a.yaml != nil && a.yaml.Model.Unsaved() {
-			a.orphaned(w, a.yaml, a.yamlOf)
-		}
-		a.yaml = nil
-		if a.yamlOf = o; o != nil {
-			a.yaml = a.openYAML(w, o)
-		}
-		a.logs.view, a.term.view = nil, nil
-	}
-	a.openLogs(w)
-	if a.listOf != nil && a.listOf.Table != nil && a.yamlOf == nil {
+	a.showPage(w)
+	if a.listOf != nil && a.listOf.Table != nil && a.page == nil {
 		a.listOf.Table.SetOpened("")
 	}
 	if p := a.sh.Place(); p != a.seen {
 		a.arrived(w, a.seen, p)
 		a.seen = p
 	}
-	a.openTerminal()
 	w.InvalidateLayout()
 }
 
@@ -207,6 +214,10 @@ func (a *App) Close(w *gui.Window) {
 	if a.list != nil {
 		a.list.Close()
 	}
+	if a.page != nil {
+		a.page.close()
+	}
+	a.release()
 	if a.end != nil {
 		a.end()
 		a.b.Close()

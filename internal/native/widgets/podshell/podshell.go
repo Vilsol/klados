@@ -151,6 +151,9 @@ func (t *Tab) Grabs(w *gui.Window) bool {
 // the button that opens one.
 func (t *Tab) HasText() bool { return t.term() != nil || t.canBegin() }
 
+// Settled says whether the tab has what it is there for, or why not.
+func (t *Tab) Settled() bool { return t.HasText() || t.s.opt.Refused() != "" }
+
 // FocusID is what has the keyboard then.
 func (t *Tab) FocusID() string {
 	if on := t.term(); on != nil {
