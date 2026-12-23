@@ -60,7 +60,8 @@ the next.
    branch in the markup and its tests. Its label stays; a test compares it with
    the template's.
 6. **Look at it**, beside the old one: the page and the drawer (500 px), dark
-   and light. A table wider than the drawer hides its last column.
+   and light. What a table has no room for stands below each row
+   (`docs/PLUGIN_UI.md`, 4.16): give a text that may be long `maxLines: 0`.
    `klados serve --fake-cluster pods=20,bare_kinds=2` serves the kinds with a
    panel, empty; `PATCH` a fixture into one (`panelChecks` in `e2e/browser.mjs`
    does). A kind that is missing there is a line in
@@ -128,7 +129,6 @@ the next.
 |---|---|---|
 | CRD summary (A14) | "View Instances" leads to the list of a kind that the object names; the `gvr` of `navigate` is a constant | An expression for it. The rest of the panel is a table |
 | Webhook configurations (A22) | A card does not fold, as the old ones did | `collapsible` for `card` |
-| Node conditions (A07), any `conditions` | In the drawer the message has the width of its longest word, beside a reason that does not break | A least width for the message in both renderers |
 | any | A table that searches and sorts more than the rows it shows | T14 (`paged`) |
 | any | More than 2,000 entries of a list, or than fit in a model (a ConfigMap of some 1,900 keys) | a window that moves |
 | any | A `list` of a View; a filter over more than 20,000 objects of a kind | |

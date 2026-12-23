@@ -1336,6 +1336,10 @@ What the native renderer has to add for these three panels:
   of rows, chips and labels puts `next` under the block's `k` into the panel's
   `PanelHost.Tabs`. Now it says how many are missing.
 - **`code.source`** (`binaryData` of a ConfigMap), which it lacks as before.
+- **A table without room for its columns** (`rows` and `conditions`): the widest go
+  below the row, a line each with their name (4.16, "No room"; the widths are in
+  `columns-below.ts`). The accessibility tree of the suite is that of a table with
+  room, and stays.
 - **`openPanel: portForward`:** nothing. The client has no port-forwards and says so
   in `host.cluster.capabilities`, so the button is not there.
 
