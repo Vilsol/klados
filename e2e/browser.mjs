@@ -2669,11 +2669,8 @@ async function secretsPlanChecks(browser) {
       const drawer = page.locator("[role=dialog]");
       await drawer.locator("[data-live-detail]").waitFor({timeout: 30_000});
       await drawer.getByRole("button", {name: "Data", exact: true}).click();
-      const secret = drawer.locator("[data-live-secret]");
-      await secret.waitFor({timeout: 30_000});
-      await until("the release key", async () => (await secret.locator("span.font-medium.font-mono").allTextContents()).map((t) => t.trim()).includes("release"), 30_000);
-      const keys = (await secret.locator("span.font-medium.font-mono").allTextContents()).map((t) => t.trim());
-      assert(keys.length === 1, `keys shown: ${keys}`);
+      await drawer.getByText("Data (1 key)", {exact: true}).waitFor({timeout: 30_000});
+      await drawer.getByText("release", {exact: true}).waitFor();
       // Opening it downloads that one Secret's payload, once (section 22.10).
       const served = payloadBytes(await servedStats(server)) - before;
       console.log(`     Helm payload bytes served for the drawer: ${served}`);
