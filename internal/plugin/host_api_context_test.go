@@ -177,7 +177,7 @@ func newHostFixture(t *testing.T) *hostFixture {
 	ctx := slox.Into(t.Context(), slog.New(slog.NewJSONHandler(lockedBuffer{f.logMu, f.log}, nil)))
 	gvr := types.ResourcePermission{Group: "", Version: "v1", Resource: "configmaps", Verbs: []types.ResourcePermissionVerbsElem{"get", "list", "create", "update", "delete", "watch"}}
 	yes := true
-	perms := NewPermissionSet(&types.Permissions{Resources: []types.ResourcePermission{gvr}, Exec: &yes, Logs: &yes})
+	perms := NewPermissionSet(&types.Permissions{Resources: []types.ResourcePermission{gvr}, Exec: &yes, Logs: &yes, BackgroundWrites: &yes})
 	conns := connections{f.contexts}
 	f.h = newHostAPI(ctx, &WasmRuntime{name: "test-plugin"}, perms, nil, HostAPIDeps{
 		K8s:         f.k8s,
@@ -437,7 +437,7 @@ func TestHostAPI_AKindHasOneSpelling(t *testing.T) {
 	registry := resource.NewTemplateRegistry()
 	deps := f.h.deps
 	deps.TemplateRegistry = registry
-	h := newHostAPI(f.h.ctx, &WasmRuntime{name: "test-plugin"}, NewPermissionSet(&types.Permissions{Resources: []types.ResourcePermission{secrets}}), nil, deps)
+	h := newHostAPI(f.h.ctx, &WasmRuntime{name: "test-plugin"}, NewPermissionSet(&types.Permissions{Resources: []types.ResourcePermission{secrets}, BackgroundWrites: new(true)}), nil, deps)
 	for _, gvr := range append(realtimetest.SecretSpellings, "core.v1.namespaces/default/secrets", "x/../../api.v1.secrets") {
 		for _, method := range []string{"k8s.list", "k8s.get", "k8s.create", "k8s.update", "k8s.delete", "k8s.watch", "register_template"} {
 			b, _ := json.Marshal(map[string]any{"context": "kdev0000001", "gvr": gvr, "namespace": "default", "name": "db", "object": map[string]any{}})

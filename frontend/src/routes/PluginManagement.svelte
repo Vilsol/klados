@@ -12,6 +12,14 @@
     InstallPluginArchive,
     SaveRegistryCredentials,
     AddInsecureRegistry,
+    ReviewPlugin,
+    AgreeToPlugin,
+    DeclinePlugin,
+    TrustPluginComponents,
+    DevelopPlugin,
+    type PluginAnswer,
+    type PluginGrant,
+    type PluginQuestion,
   } from "$api/github.com/Vilsol/klados/internal/services/pluginservice.js";
   import {BrowsePluginFile} from "$api/github.com/Vilsol/klados/internal/services/appservice.js";
   import {capabilitiesStore} from "$lib/stores/capabilities.svelte.js";
@@ -20,26 +28,12 @@
   import {serverMessage} from "$lib/utils/errors";
   import {operationsStore} from "$lib/stores/operations.svelte";
   import PluginOperation from "$lib/components/PluginOperation.svelte";
+  import PluginConsent from "$lib/components/PluginConsent.svelte";
+  import PluginGrants from "$lib/components/PluginGrants.svelte";
 
   const OCI_PREFIX_RE = /^oci:\/\//;
   /** How many operations of a plugin are listed. */
   const OPERATIONS = 5;
-
-  interface ResourcePerm {
-    group: string;
-    version: string;
-    resource: string;
-    verbs: string[];
-  }
-
-  interface PermsSummary {
-    resources?: ResourcePerm[];
-    logs?: boolean;
-    exec?: boolean;
-    storage?: boolean;
-    events?: boolean;
-    wasi?: string[];
-  }
 
   interface PluginInfo {
     name: string;
@@ -50,11 +44,22 @@
     error?: string;
     conflictWarnings?: string[];
     dir?: string;
-    permissions?: PermsSummary;
+    /** What it may do, in klados' words. */
+    grants?: PluginGrant[];
+    /** False for one from before klados asked. */
+    confirmed?: boolean;
+    development?: boolean;
+    /** How many parts of it are JavaScript of its own, and whether that runs. */
+    components?: number;
+    componentsRun?: boolean;
+    componentsChanged?: boolean;
   }
 
   let plugins = $state<PluginInfo[]>([]);
   let failed = $derived(plugins.filter((p) => p.status === "errored"));
+  let asking = $derived(plugins.filter((p) => p.status === "asks"));
+  let question = $state.raw<PluginQuestion | null>(null);
+  let agreeing = $state(false);
   let expandedPerms = $state<Record<string, boolean>>({});
   let uninstallTarget = $state<string | null>(null);
   let confirmOpen = $state(false);
@@ -87,6 +92,8 @@
     switch (status) {
       case "active":
         return "text-green-500";
+      case "asks":
+        return "text-yellow-500";
       case "disabled":
         return "text-muted";
       case "errored":
@@ -118,6 +125,61 @@
     });
   }
 
+  /** Goes on with what klados answered: it asks, or it is done. */
+  async function take(answer: PluginAnswer) {
+    question = answer.question ?? null;
+    if (answer.installed) {
+      const {name, version, from} = answer.installed;
+      notificationStore.success(from ? `Upgraded ${name} from ${from} to ${version}` : `Installed ${name} ${version}`);
+    }
+    if (!question) {
+      await loadPlugins();
+    }
+  }
+
+  async function agree(components: boolean) {
+    if (!question) {
+      return;
+    }
+    agreeing = true;
+    try {
+      const distrusts = question.components?.trusted && !components;
+      await take(await AgreeToPlugin(question.id, components));
+      if (distrusts && !question) {
+        location.reload();
+      }
+    } catch (err) {
+      question = null;
+      notificationStore.error("The plugin was not changed", serverMessage(err));
+      await loadPlugins();
+    } finally {
+      agreeing = false;
+    }
+  }
+
+  async function decline() {
+    const id = question?.id;
+    question = null;
+    if (id) {
+      await DeclinePlugin(id);
+    }
+  }
+
+  const review = (name: string) => withLoading(name, async () => take(await ReviewPlugin(name)));
+
+  const distrust = (name: string) =>
+    withLoading(name, async () => {
+      await TrustPluginComponents(name, false);
+      // What ran in this window goes on until it is loaded anew.
+      location.reload();
+    });
+
+  const develop = (name: string, on: boolean) =>
+    withLoading(name, async () => {
+      await DevelopPlugin(name, on);
+      await loadPlugins();
+    });
+
   async function reloadPlugin(name: string) {
     await withLoading(name, async () => {
       await ReloadPluginManual(name);
@@ -141,11 +203,10 @@
     registryLoading = true;
     registryError = "";
     try {
-      await InstallPlugin(ref);
+      const answer = await InstallPlugin(ref);
       registryRef = "";
       showAuthForm = false;
-      notificationStore.success("Plugin installed", ref.split("/").pop() ?? ref);
-      await loadPlugins();
+      await take(answer);
     } catch (err: unknown) {
       if (err instanceof Error && err.message.includes("authentication required")) {
         authHost = ref.replace(OCI_PREFIX_RE, "").split("/")[0];
@@ -166,14 +227,13 @@
       if (authInsecure) {
         await AddInsecureRegistry(authHost);
       }
-      await InstallPlugin(ref);
+      const answer = await InstallPlugin(ref);
       showAuthForm = false;
       authUsername = "";
       authPassword = "";
       authInsecure = false;
       registryRef = "";
-      notificationStore.success("Plugin installed", ref.split("/").pop() ?? ref);
-      await loadPlugins();
+      await take(answer);
     } catch (err: unknown) {
       if (err instanceof Error && err.message.includes("authentication required")) {
         registryError = "Credentials rejected — verify and try again";
@@ -200,8 +260,7 @@
       if (!path) {
         return;
       }
-      await InstallPlugin(path);
-      notificationStore.success("Plugin installed", path.split("/").pop() ?? path);
+      await take(await InstallPlugin(path));
     } catch (err) {
       notificationStore.error("Install failed", serverMessage(err));
     } finally {
@@ -218,8 +277,7 @@
     installing = true;
     try {
       const data = new Uint8Array(await file.arrayBuffer());
-      await InstallPluginArchive(data, file.name);
-      notificationStore.success("Plugin installed", file.name);
+      await take(await InstallPluginArchive(data, file.name));
     } catch (err) {
       notificationStore.error("Install failed", serverMessage(err));
     } finally {
@@ -327,6 +385,13 @@
           <p class="text-muted mt-0.5">The message on each one says what to do; reload it with its reload button once that is done.</p>
         </div>
       {/if}
+      {#if asking.length > 0}
+        <div role="alert" class="mb-3 rounded-lg border border-yellow-500/40 bg-yellow-500/10 px-4 py-3 text-xs">
+          <p class="font-medium">
+            {asking.length === 1 ? "1 plugin is" : `${asking.length} plugins are`} off until you agree to what {asking.length === 1 ? "it" : "they"} may do.
+          </p>
+        </div>
+      {/if}
       <div class="flex flex-col gap-3">
         {#each plugins as plugin (plugin.name)}
           <div
@@ -345,13 +410,32 @@
                   {#if plugin.version}
                     <span class="text-xs text-muted">v{plugin.version}</span>
                   {/if}
-                  <span class="text-xs font-medium {statusColor(plugin.status)} capitalize"> {plugin.status} </span>
+                  <span class="text-xs font-medium {statusColor(plugin.status)} capitalize"> {plugin.status === "asks" ? "Off until you agree" : plugin.status} </span>
+                  {#if plugin.status === "active" && plugin.confirmed === false}
+                    <span class="text-xs rounded border border-border px-1 text-muted" title="It was installed before klados asked for your consent">Not confirmed</span>
+                  {/if}
+                  {#if plugin.development}
+                    <span class="text-xs rounded border border-border px-1 text-muted" title="klados asks nothing when its files change on disk">Development</span>
+                  {/if}
                 </div>
                 {#if plugin.description}
                   <p class="text-xs text-muted mt-0.5 truncate">{plugin.description}</p>
                 {/if}
                 {#if plugin.error && plugin.status === 'errored'}
                   <p class="text-xs text-red-500 mt-1 font-mono break-all">{plugin.error}</p>
+                {/if}
+                {#if plugin.error && plugin.status === 'asks'}
+                  <p class="text-xs mt-1">{plugin.error}</p>
+                {/if}
+                {#if plugin.componentsRun}
+                  <p class="text-xs text-destructive mt-1" data-plugin-components="run">
+                    This plugin's UI runs with full access to klados: {plugin.components === 1 ? "a part" : `${plugin.components} parts`} of it {plugin.components === 1 ? "is" : "are"} JavaScript that nothing limits.
+                  </p>
+                {:else if plugin.components && plugin.status === "active"}
+                  <p class="text-xs text-muted mt-1" data-plugin-components="off">
+                    {plugin.componentsChanged ? "Its JavaScript is off, as it is not what you trusted." : "Its JavaScript is off."}
+                    {plugin.components === 1 ? "A part" : `${plugin.components} parts`} of its UI {plugin.components === 1 ? "is" : "are"} missing.
+                  </p>
                 {/if}
                 {#if plugin.conflictWarnings && plugin.conflictWarnings.length > 0}
                   <div class="mt-1 flex flex-col gap-0.5">
@@ -367,6 +451,16 @@
 
               <!-- Actions -->
               <div class="flex items-center gap-1 shrink-0">
+                {#if plugin.status === "asks" || (plugin.status === "active" && plugin.confirmed === false)}
+                  <button
+                    type="button"
+                    onclick={() => review(plugin.name)}
+                    disabled={loadingActions[plugin.name]}
+                    class="text-xs px-2 py-1 rounded border border-border bg-surface-hover font-medium hover:opacity-90 transition-opacity disabled:opacity-50"
+                  >
+                    Look and agree…
+                  </button>
+                {/if}
                 <!-- Enable/Disable toggle -->
                 <button
                   type="button"
@@ -419,38 +513,31 @@
                 Permissions
               </button>
               {#if expandedPerms[plugin.name]}
-                <div class="px-4 pb-3 text-xs text-muted space-y-1">
-                  {#if !plugin.permissions}
-                    <p class="italic text-muted/60">No permissions declared.</p>
-                  {:else}
-                    {@const p = plugin.permissions}
-                    {#if p.resources && p.resources.length > 0}
-                      <div>
-                        <span class="font-medium text-fg">Resources:</span>
-                        {#each p.resources as r}
-                          <div class="ml-2 font-mono">{r.group}/{r.version}/{r.resource} [{r.verbs.join(', ')}]</div>
-                        {/each}
-                      </div>
-                    {/if}
-                    {#if p.logs || p.exec || p.storage || p.events}
-                      <div class="flex flex-wrap gap-1 mt-0.5">
-                        {#if p.logs}
-                          <span class="bg-surface border border-border rounded px-1">logs</span>
-                        {/if}
-                        {#if p.exec}
-                          <span class="bg-surface border border-border rounded px-1">exec</span>
-                        {/if}
-                        {#if p.storage}
-                          <span class="bg-surface border border-border rounded px-1">storage</span>
-                        {/if}
-                        {#if p.events}
-                          <span class="bg-surface border border-border rounded px-1">events</span>
-                        {/if}
-                      </div>
-                    {/if}
-                    {#if p.wasi && p.wasi.length > 0}
-                      <div><span class="font-medium text-fg">WASI:</span> {p.wasi.join(', ')}</div>
-                    {/if}
+                <div class="px-4 pb-3 text-xs text-muted space-y-2">
+                  <PluginGrants grants={plugin.grants ?? []} />
+                  {#if plugin.components && plugin.status === "active"}
+                    <button
+                      type="button"
+                      onclick={() => (plugin.componentsRun ? distrust : review)(plugin.name)}
+                      disabled={loadingActions[plugin.name]}
+                      class="text-xs px-2 py-1 rounded border border-border hover:bg-surface-hover transition-colors disabled:opacity-50"
+                    >
+                      {plugin.componentsRun ? "Turn its JavaScript off" : "Trust its JavaScript…"}
+                    </button>
+                  {/if}
+                  {#if plugin.status !== "errored" && plugin.status !== "asks" || plugin.development}
+                    <label class="flex items-start gap-2">
+                      <input
+                        type="checkbox"
+                        class="mt-0.5"
+                        checked={plugin.development ?? false}
+                        disabled={loadingActions[plugin.name]}
+                        onchange={(e) => develop(plugin.name, e.currentTarget.checked)}
+                      >
+                      <span>
+                        I develop this plugin: run it whatever its files on this computer come to ask for, without asking me. Whoever can change its folder can then do all that a plugin can.
+                      </span>
+                    </label>
                   {/if}
                   {#if plugin.dir}
                     <p class="mt-1 font-mono text-muted/60 truncate" title={plugin.dir}>{plugin.dir}</p>
@@ -472,3 +559,7 @@
   confirmLabel="Uninstall"
   onconfirm={confirmUninstall}
 />
+
+{#if question}
+  <PluginConsent {question} busy={agreeing} onagree={agree} ondecline={decline} />
+{/if}

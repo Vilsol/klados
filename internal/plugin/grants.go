@@ -54,8 +54,8 @@ var clusterWide = map[string]bool{
 func Grants(p *LoadedPlugin, keys, had []string) []Grant {
 	uses := templateUses(p)
 	program := hasWasm(p.Manifest)
-	// Code may use what klados cannot see.
-	hidden := program || p.Components() > 0
+	// Code may use what klados cannot see, and templates that were not loaded.
+	hidden := program || p.Components() > 0 || p.UI == nil && p.Manifest.Extensions != nil && len(p.Manifest.Extensions.Ui) > 0
 	var out []Grant
 	add := func(rank int, level GrantLevel, text string, says []string, keys ...string) {
 		g := Grant{Text: text, Level: level, Keys: keys, Uses: says, rank: rank}

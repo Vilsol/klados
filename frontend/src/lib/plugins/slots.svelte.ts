@@ -369,5 +369,13 @@ if (typeof window !== "undefined") {
     }
   });
 
+  Events.On("plugin:asks", (wailsEvent: unknown) => {
+    const name = (wailsEvent as {data?: {name?: string}} | undefined)?.data?.name;
+    slotRegistry.loadPlugins();
+    if (name) {
+      notificationStore.push(`Plugin "${name}" is off until you agree to what it may do`, "warning");
+    }
+  });
+
   slotRegistry.initFromBackend();
 }

@@ -1,7 +1,14 @@
 import {describe, it, expect, vi, beforeEach} from "vitest";
 import {render, screen, waitFor, fireEvent} from "@testing-library/svelte";
 
-const {mockInstallPlugin, mockListPlugins, mockSaveRegistryCredentials, mockAddInsecureRegistry, mockBrowsePluginFile} = vi.hoisted(() => ({
+const {consent, mockInstallPlugin, mockListPlugins, mockSaveRegistryCredentials, mockAddInsecureRegistry, mockBrowsePluginFile} = vi.hoisted(() => ({
+  consent: {
+    ReviewPlugin: vi.fn(),
+    AgreeToPlugin: vi.fn(),
+    DeclinePlugin: vi.fn().mockResolvedValue(undefined),
+    TrustPluginComponents: vi.fn().mockResolvedValue(undefined),
+    DevelopPlugin: vi.fn().mockResolvedValue(undefined),
+  },
   mockInstallPlugin: vi.fn(),
   mockListPlugins: vi.fn().mockResolvedValue([]),
   mockSaveRegistryCredentials: vi.fn().mockResolvedValue(undefined),
@@ -10,6 +17,7 @@ const {mockInstallPlugin, mockListPlugins, mockSaveRegistryCredentials, mockAddI
 }));
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/pluginservice.js", () => ({
+  ...consent,
   InstallPlugin: mockInstallPlugin,
   ListPlugins: mockListPlugins,
   SaveRegistryCredentials: mockSaveRegistryCredentials,
@@ -51,7 +59,7 @@ describe("PluginManagement — registry install", () => {
   });
 
   it("happy path: InstallPlugin resolves and plugins reload", async () => {
-    mockInstallPlugin.mockResolvedValue(undefined);
+    mockInstallPlugin.mockResolvedValue({installed: {name: "plugin", version: "1.0.0"}});
     render(PluginManagement);
 
     const input = screen.getByPlaceholderText("ghcr.io/owner/plugin:v1");
@@ -65,7 +73,7 @@ describe("PluginManagement — registry install", () => {
   });
 
   it("normalises bare ref by prepending oci://", async () => {
-    mockInstallPlugin.mockResolvedValue(undefined);
+    mockInstallPlugin.mockResolvedValue({installed: {name: "plugin", version: "1.0.0"}});
     render(PluginManagement);
 
     const input = screen.getByPlaceholderText("ghcr.io/owner/plugin:v1");
@@ -88,7 +96,7 @@ describe("PluginManagement — registry install", () => {
   });
 
   it("submitCredentials calls SaveRegistryCredentials then retries InstallPlugin", async () => {
-    mockInstallPlugin.mockRejectedValueOnce(new Error("authentication required")).mockResolvedValueOnce(undefined);
+    mockInstallPlugin.mockRejectedValueOnce(new Error("authentication required")).mockResolvedValueOnce({installed: {name: "plugin", version: "1.0.0"}});
     render(PluginManagement);
 
     const input = screen.getByPlaceholderText("ghcr.io/owner/plugin:v1");
@@ -109,7 +117,7 @@ describe("PluginManagement — registry install", () => {
   });
 
   it("calls AddInsecureRegistry when insecure checkbox is checked", async () => {
-    mockInstallPlugin.mockRejectedValueOnce(new Error("authentication required")).mockResolvedValueOnce(undefined);
+    mockInstallPlugin.mockRejectedValueOnce(new Error("authentication required")).mockResolvedValueOnce({installed: {name: "plugin", version: "1.0.0"}});
     render(PluginManagement);
 
     const input = screen.getByPlaceholderText("ghcr.io/owner/plugin:v1");
@@ -163,5 +171,84 @@ describe("PluginManagement — failed plugins", () => {
     render(PluginManagement);
     await waitFor(() => expect(screen.getByText("Hello")).toBeTruthy());
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("PluginManagement — consent", () => {
+  const question = {
+    id: "q1",
+    kind: "upgrade",
+    name: "cm",
+    displayName: "Cert UI",
+    version: "2.0.0",
+    from: "1.0.0",
+    reasons: ["It asks for more than you agreed to."],
+    scope: "On every cluster:",
+    grants: [
+      {text: "Reads secrets, with the passwords and keys in them", level: "danger", keys: ["core.v1.secrets:get"], new: true},
+      {text: "Reads pods", level: "read", keys: ["core.v1.pods:get", "core.v1.pods:list"], unused: ["core.v1.pods:list"]},
+    ],
+    components: {count: 1, trusted: false, text: "It can do all that you can do in klados."},
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockListPlugins.mockResolvedValue([{name: "cm", version: "1.0.0", displayName: "Cert UI", status: "active", confirmed: false}]);
+    mockInstallPlugin.mockResolvedValue({question});
+  });
+
+  async function install() {
+    render(PluginManagement);
+    await fireEvent.input(screen.getByPlaceholderText("ghcr.io/owner/plugin:v1"), {target: {value: "ghcr.io/o/cm:v2"}});
+    await fireEvent.click(screen.getByText("Install"));
+    return screen.findByRole("dialog", {name: "Upgrade the plugin cm from 1.0.0 to 2.0.0?"});
+  }
+
+  it("asks with klados' words, the focus on Cancel and the JavaScript off", async () => {
+    const dialog = await install();
+    expect(dialog.textContent).toContain("It asks for more than you agreed to.");
+    expect(dialog.querySelector('[data-grant="danger"]')?.textContent).toContain("Reads secrets, with the passwords and keys in them");
+    expect(dialog.querySelector('[data-grant="danger"]')?.textContent).toContain("New");
+    expect(dialog.querySelector('[data-grant="read"]')?.textContent).not.toContain("New");
+    expect(dialog.textContent).toContain("Nothing in the plugin uses list.");
+    expect((screen.getByRole("checkbox", {name: /Trust its JavaScript/}) as HTMLInputElement).checked).toBe(false);
+    await waitFor(() => expect(document.activeElement?.textContent?.trim()).toBe("Cancel"));
+
+    await fireEvent.click(screen.getByRole("button", {name: "Cancel"}));
+    await waitFor(() => expect(consent.DeclinePlugin).toHaveBeenCalledWith("q1"));
+    expect(consent.AgreeToPlugin).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("agrees, and asks again when klados does", async () => {
+    consent.AgreeToPlugin.mockResolvedValueOnce({question: {...question, id: "q2", kind: "downgrade", from: "3.0.0"}});
+    consent.AgreeToPlugin.mockResolvedValueOnce({installed: {name: "cm", version: "2.0.0", from: "3.0.0"}});
+    await install();
+    await fireEvent.click(screen.getByRole("button", {name: "Agree and upgrade"}));
+    expect(consent.AgreeToPlugin).toHaveBeenLastCalledWith("q1", false);
+    await screen.findByRole("dialog", {name: "Replace the plugin cm 3.0.0 with 2.0.0?"});
+    await fireEvent.click(screen.getByRole("checkbox", {name: /Trust its JavaScript/}));
+    await fireEvent.click(screen.getByRole("button", {name: "Agree and replace"}));
+    expect(consent.AgreeToPlugin).toHaveBeenLastCalledWith("q2", true);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("offers to confirm what is there from before, and what waits", async () => {
+    consent.ReviewPlugin.mockResolvedValue({question: {...question, kind: "review", from: undefined}});
+    mockListPlugins.mockResolvedValue([
+      {name: "cm", version: "1.0.0", displayName: "Cert UI", status: "active", confirmed: false, components: 1, componentsRun: true},
+      {name: "new", version: "1.0.0", displayName: "New", status: "asks", confirmed: false, error: "Nobody has agreed yet to what it may do."},
+      {name: "ok", version: "1.0.0", displayName: "Ok", status: "active", confirmed: true, components: 2, componentsRun: false},
+    ]);
+    render(PluginManagement);
+    expect((await screen.findByRole("alert")).textContent).toContain("1 plugin is off until you agree");
+    expect(screen.getAllByText("Not confirmed").length).toBe(1);
+    expect(screen.getByText(/runs with full access to klados/)).toBeTruthy();
+    expect(screen.getByText(/Its JavaScript is off\./)).toBeTruthy();
+    const buttons = screen.getAllByRole("button", {name: "Look and agree…"});
+    expect(buttons.length).toBe(2);
+    await fireEvent.click(buttons[1]);
+    expect(consent.ReviewPlugin).toHaveBeenCalledWith("new");
+    await screen.findByRole("dialog", {name: "May the plugin cm 2.0.0 do this?"});
   });
 });

@@ -40,10 +40,10 @@ type PluginService struct {
 	watcher     *plugin.PluginWatcher
 	pluginsDir  string
 	// consents has what the user agreed that each plugin may do.
-	consents    *plugin.Consents
-	off         bool
+	consents *plugin.Consents
+	off      bool
 	// installs: nothing is loaded (NewPluginInstaller).
-	installs bool
+	installs    bool
 	ctx         context.Context
 	pullFn      func(ref, destDir string, opts plugin.RemoteOpts) error
 	loadFn      func(dir string) (*plugin.LoadedPlugin, error)
@@ -631,6 +631,7 @@ func (s *PluginService) startRuntime(p *plugin.LoadedPlugin) *pluginStart {
 		Invalidate: func(fn string, args json.RawMessage) error {
 			return s.functions.Invalidate(name, fn, args)
 		},
+		Warn: func(text string) { s.WarnPlugin(name, text) },
 	}
 	ctx, cancel := context.WithCancel(s.ctx)
 	start := &pluginStart{cancel: cancel, done: make(chan startResult, 1)}
@@ -1178,12 +1179,22 @@ func (s *PluginService) ListPlugins() []plugin.PluginInfo {
 		return nil
 	}
 	infos := s.registry.GetPlugins()
+	all := map[string]plugin.Consent{}
 	if s.consents != nil {
-		all := s.consents.All()
-		for i, info := range infos {
-			if c, ok := all[info.Name]; ok && c.Dir == filepath.Base(info.Dir) {
-				infos[i].Confirmed, infos[i].Development = c.Confirmed, c.Development
+		all = s.consents.All()
+	}
+	for i := range infos {
+		info := &infos[i]
+		c, ok := all[info.Name]
+		if ok = ok && c.Dir == filepath.Base(info.Dir); ok {
+			info.Confirmed, info.Development = c.Confirmed, c.Development
+		}
+		if p := s.registry.GetLoadedPlugin(info.Name); p != nil {
+			keys := plugin.PermissionKeys(p.Manifest.Permissions)
+			if ok && slices.Contains(c.Permissions, plugin.KeyBackgroundWrites) && !slices.Contains(keys, plugin.KeyBackgroundWrites) {
+				keys = append(keys, plugin.KeyBackgroundWrites)
 			}
+			info.Grants = plugin.Grants(p, keys, keys)
 		}
 	}
 	return infos

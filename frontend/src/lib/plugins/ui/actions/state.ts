@@ -33,3 +33,13 @@ export function whyOff(action: Action): string | undefined {
   }
   return action.state === "error" || action.state === "unavailable" ? action.error || "Not available now" : undefined;
 }
+
+/** klados' word on an action that changes the cluster and has no question of its own; undefined for the others. */
+export function changesAtOnce(action: Action): string | undefined {
+  if (!action.mutates || action.confirm || whyOff(action)) {
+    return undefined;
+  }
+  const {target} = action;
+  const what = target ? `${target.gvr.split(".").at(-1)} ${target.name}` : "the cluster";
+  return action.kind === "command" ? `The plugin's program may change ${what} at once` : `Changes ${what} at once`;
+}

@@ -4,7 +4,7 @@
   import {Icon} from "../values";
   import type {RowObject} from "./host";
   import Spinner from "./Spinner.svelte";
-  import {whyOff} from "./state";
+  import {changesAtOnce, whyOff} from "./state";
   import {BUTTON, NORMAL, SMALL} from "./styles";
 
   // One action as a button. Off or running, it keeps its place in the tab
@@ -28,7 +28,7 @@
   class="{BUTTON[action.intent ?? 'default']} {size}"
   aria-disabled={off || running ? "true" : undefined}
   aria-busy={running ? "true" : undefined}
-  title={off}
+  title={off ?? changesAtOnce(action)}
   data-action={action.id}
   onclick={(e) => {
     e.stopPropagation();
