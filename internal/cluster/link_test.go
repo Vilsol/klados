@@ -39,6 +39,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/cluster/clustertest"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
+	"github.com/Vilsol/klados/internal/testenv"
 )
 
 // eventLog records what a Manager emits, in order.
@@ -82,12 +83,7 @@ func (l *eventLog) statuses(id string) []string {
 // eventually waits for cond; a loaded machine only makes it take longer.
 func eventually(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	for deadline := time.Now().Add(30 * time.Second); !cond(); {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	testenv.Eventually(t, what, cond)
 }
 
 type linkFixture struct {
