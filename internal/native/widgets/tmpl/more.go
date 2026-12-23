@@ -55,7 +55,7 @@ func (at Place) more(k, id string, shown int, more, next *int, note string) []gu
 	case wish != nil:
 		// The button went with the last of them: who used it goes on from here.
 		all := "All " + list.Count(shown) + " are shown"
-		return []gui.View{at.stop(id, at.Window.IsFocus(id), gui.ContainerCfg{A11YRole: gui.AccessRoleStaticText, A11YCfg: gui.A11YCfg{A11YLabel: all}}, at.Silent(all, muted, true))}
+		return []gui.View{at.stop(id, at.Window.IsFocus(id), gui.ContainerCfg{A11YRole: gui.AccessRoleStaticText, A11YCfg: gui.A11YCfg{A11YLabel: all}}, at.Silent(all, muted, false))}
 	}
 	return nil
 }

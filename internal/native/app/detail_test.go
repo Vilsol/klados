@@ -29,7 +29,7 @@ const gvrBudgets, gvrWidgets = "policy.v1.poddisruptionbudgets", "example.com.v1
 // all is a cluster with every kind that has a panel, and some nodes.
 func all() map[string]synthetic.Config {
 	cfg := uitest.Pods(30)
-	cfg.BareKinds = 2
+	cfg.BareKinds, cfg.Count[synthetic.GVRConfigMaps] = 2, 1
 	return map[string]synthetic.Config{"prod": cfg}
 }
 
@@ -298,9 +298,14 @@ func (r *rig) fill(gvr, fixture string) {
 	var body map[string]any
 	testza.AssertNoError(r, json.Unmarshal(data, &body))
 	delete(body, "metadata")
-	data, err = json.Marshal(body)
-	testza.AssertNoError(r, err)
+	r.patch(gvr, body)
+}
 
+// patch changes the first object of a kind.
+func (r *rig) patch(gvr string, body map[string]any) {
+	r.Helper()
+	data, err := json.Marshal(body)
+	testza.AssertNoError(r, err)
 	id := r.nth(gvr, 0)
 	g, err := resource.ParseGVR(gvr)
 	testza.AssertNoError(r, err)
