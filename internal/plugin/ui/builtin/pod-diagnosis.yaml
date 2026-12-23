@@ -57,7 +57,7 @@ blocks:
             title: "${let.cause}${let.first.?name.orValue('') != '' && self.?status.?reason.orValue('') == '' && let.cause != 'Unschedulable' ? ': ' + let.first.name : ''}"
             body: "${let.says == '' ? '' : let.says + '\\n'}${let.first.?lastState.?terminated.?exitCode.hasValue() ? 'It ended ' + string(let.first.?restartCount.orValue(0)) + ' times, last with exit code ' + string(let.first.lastState.terminated.exitCode) + '. ' : ''}${let.todo}${size(let.bad) > 1 ? '\\n' + string(size(let.bad)) + ' of ' + string(size(let.statuses)) + ' containers have a problem.' : ''}"
             actions:
-              - {id: logs, label: Logs, icon: scroll, openPanel: logs, container: let.first.name, when: "let.first.?containerID.orValue('') != '' || has(let.first.lastState.terminated)"}
-              - {id: containers, label: Containers, navigate: {to: tab, tab: overview}}
-              - {id: events, label: Events, navigate: {to: tab, tab: events}}
+              - {id: logs, label: View logs, icon: scroll, openPanel: logs, container: let.first.name, when: "let.first.?containerID.orValue('') != '' || has(let.first.lastState.terminated)"}
+              - {id: containers, label: View containers, navigate: {to: tab, tab: overview}}
+              - {id: events, label: View events, navigate: {to: tab, tab: events}}
         - events: {types: [Warning], compact: true, limit: 3}

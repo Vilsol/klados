@@ -115,3 +115,14 @@ func BenchmarkOverview(b *testing.B) {
 		})
 	}
 }
+
+func BenchmarkDiagnosis(b *testing.B) {
+	set := Load(Input{App: os.DirFS("builtin")})
+	tmpl := set.Templates[slices.IndexFunc(set.Templates, func(t *Template) bool { return t.ID == "pod-diagnosis" })]
+	in := overviewOf(largePod(3))
+	for b.Loop() {
+		if r := Evaluate(context.Background(), tmpl, in); r.Message != "" {
+			b.Fatal(r.Message)
+		}
+	}
+}

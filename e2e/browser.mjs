@@ -1128,8 +1128,6 @@ async function templateChecks(browser) {
   installAnnotator(plugin, (file) => file.startsWith("node-"));
   const server = await startServer({spec: "pods=20,nodes=3,churn=0", state});
   const page = await newPage(browser, server);
-  const scripts = [];
-  page.on("request", (r) => r.resourceType() === "script" && scripts.push(new URL(r.url()).pathname));
   await page.evaluate(() => {
     window.__sameWindow = true;
   });
@@ -1155,14 +1153,21 @@ async function templateChecks(browser) {
   let first;
 
   try {
-    await check("a page without templates loads nothing of the template renderer", async () => {
+    await check("the list of clusters loads nothing of the template renderer, which the first page of one needs", async () => {
+      const fresh = await (await browser.newContext()).newPage();
+      const loaded = [];
+      fresh.on("request", (r) => /\/assets\/panels-.*\.js$/.test(new URL(r.url()).pathname) && loaded.push(r.url()));
+      await fresh.goto(`http://${server.addr}/#/`);
+      const cluster = fresh.locator(`[data-context-id="${server.ctx}"]`);
+      await cluster.waitFor();
+      await fresh.waitForTimeout(500);
+      assert(loaded.length === 0, `loaded ${loaded}`);
+      await cluster.click();
+      await fresh.locator('[data-plugin-page="cluster"]').waitFor();
+      assert(loaded.length === 1, `loaded ${loaded}`);
+      await fresh.context().close();
       await openPods(page);
       await waitTotal(page, 20);
-      const row = page.locator('[role=grid] [data-row-index="0"] [data-col="Name"]');
-      await row.click();
-      await page.getByRole("button", {name: "Events", exact: true}).waitFor();
-      assert(scripts.length === 0, `loaded ${scripts}`);
-      await page.keyboard.press("Escape");
     });
 
     await check("a template column shows, sorts and follows its object", async () => {
@@ -1170,7 +1175,6 @@ async function templateChecks(browser) {
       await waitTotal(page, 3);
       [first] = await names();
       await until("no taints", async () => (await cell(first)) === "0 taints", 60_000);
-      assert(scripts.length > 0, "the renderer came with the page, not with the first template");
       await node(first, (o) => {
         o.spec = {...o.spec, taints: [{key: "dedicated", value: "gpu", effect: "NoSchedule"}, {key: "maintenance", effect: "NoExecute"}]};
       });
@@ -2149,6 +2153,45 @@ async function panelChecks(browser) {
       await page.getByRole("alertdialog").or(page.getByRole("dialog", {name: /Remove the label/})).getByRole("button", {name: "Remove"}).click();
       await until("the label to go", async () => isDeepStrictEqual((await read()).metadata.labels, before.metadata.labels));
       await page.keyboard.press("Escape");
+    });
+
+    await check("what is wrong with a pod stands above its tabs, on every one, until it is over", async () => {
+      const path = "/api/v1/namespaces/ns-000/pods/pod-0000004";
+      const {status: fine} = await (await fetch(`${server.api}${path}`)).json();
+      await openPods(page);
+      await page.locator('[role=grid] [data-uid] [data-col="Name"]', {hasText: "pod-0000004"}).click();
+      const banner = page.locator("[data-object-banner]");
+      await page.locator('[data-template-tab="overview"]').waitFor();
+      assert((await banner.count()) === 0, "a banner for a pod that is fine");
+      await patch(path, {status: {containerStatuses: [{name: "app", ready: false, restartCount: 4, containerID: "c://1", state: {waiting: {reason: "CrashLoopBackOff"}}, lastState: {terminated: {exitCode: 137, reason: "OOMKilled"}}}]}});
+      await banner.getByText("OOMKilled: app").waitFor();
+      await banner.getByText(/Raise the limit/).waitFor();
+      await tab("YAML").click();
+      assert(await banner.isVisible(), "gone with the Overview");
+      await banner.getByRole("button", {name: "View containers"}).click();
+      await page.locator('[data-template-tab="overview"]:visible').waitFor();
+      await patch(path, {status: fine});
+      await until("the banner to go", async () => (await banner.count()) === 0);
+      await page.keyboard.press("Escape");
+    });
+
+    await check("the numbers of a cluster's overview are those of the lists that they lead to", async () => {
+      await patch("/api/v1/namespaces/ns-000/pods/pod-0000003", {status: {phase: "Failed", reason: "Evicted"}});
+      await patch(NODE, {spec: {unschedulable: true}});
+      await page.getByRole("button", {name: "Overview", exact: true}).first().click();
+      const view = page.locator('[data-plugin-page="cluster"]');
+      const tile = (name) => view.getByRole("button", {name}).or(view.getByRole("link", {name})).first();
+      await view.getByText("Pods with a problem").waitFor();
+      await tile(/^Pods with a problem|Pods with a problem/).click();
+      await waitTotal(page, 1);
+      await page.goBack();
+      await view.getByText("Cordoned").waitFor();
+      await tile(/Cordoned/).click();
+      await waitTotal(page, 1);
+      await patch(NODE, {spec: {unschedulable: false}});
+      await waitTotal(page, 0);
+      await page.goBack();
+      await until("no cordoned node", async () => !(await view.innerText()).includes("Cordoned"));
     });
 
     await check("a quota's Usage tab in the drawer has its content with the click, and follows the quota", async () => {

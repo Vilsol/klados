@@ -16,7 +16,7 @@
           "t": "action",
           "k": "0:events",
           "id": "events",
-          "label": "Events",
+          "label": "View events",
           "kind": "navigate",
           "intent": "default",
           "mutates": false,
