@@ -56,6 +56,34 @@ func fieldsOf(k string, pairs ...string) string {
 	return fmt.Sprintf(`{"t":"fields","k":%q,"items":[%s]}`, k, strings.Join(items, ","))
 }
 
+// A card folds to its header, by mouse and keyboard, and stays so.
+func TestFoldACard(t *testing.T) {
+	model := func(phase string) string {
+		return page(`{"t":"card","k":"0","title":"web","collapsible":true,"badge":{"t":"badge","text":"` + phase + `"},"actions":[{"kind":"copy","label":"Copy"}],"blocks":[{"t":"text","k":"0.0","text":"inside"}]},
+			{"t":"card","k":"1","title":"db","collapsible":true,"collapsed":true,"onClick":{"kind":"navigate","label":"Open"},"blocks":[{"t":"text","k":"1.0","text":"hidden"}]}`)
+	}
+	r := newRig(t, 600, 400, model("Waiting"))
+	testza.AssertTrue(t, r.reads("inside"))
+	testza.AssertTrue(t, r.hears(gui.AccessRoleButton, "web").State.Has(gui.AccessStateExpanded))
+	r.click("panel:0:fold")
+	testza.AssertFalse(t, r.reads("inside"))
+	testza.AssertNil(t, r.hears(gui.AccessRoleButton, "Copy"))
+	testza.AssertFalse(t, r.hears(gui.AccessRoleButton, "web").State.Has(gui.AccessStateExpanded))
+	r.set(model("Running"))
+	r.frames(2)
+	testza.AssertTrue(t, r.reads("Running"))
+	testza.AssertFalse(t, r.reads("inside"))
+	r.key("panel:0:fold", gui.KeyEnter)
+	testza.AssertTrue(t, r.reads("inside"))
+
+	testza.AssertFalse(t, r.reads("hidden"))
+	testza.AssertNotNil(t, r.hears(gui.AccessRoleLink, "db")) // the title still leads there
+	r.key("panel:1:fold", gui.KeySpace)
+	testza.AssertTrue(t, r.reads("hidden"))
+	testza.AssertTrue(t, r.hears(gui.AccessRoleButton, "Details of db").State.Has(gui.AccessStateExpanded))
+	testza.AssertEqual(t, 0, len(r.done))
+}
+
 // An update leaves what the user did, and works out only what is new.
 func TestUpdate(t *testing.T) {
 	model := func(phase string) string {
