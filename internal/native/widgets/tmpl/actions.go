@@ -9,6 +9,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/plugin/ui/model"
+	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/panelview"
 )
@@ -34,6 +35,10 @@ type actionBar struct {
 	more  string // the name of the menu
 	// blocked is why none of them can run.
 	blocked string
+	// row of a view table that they are for, and menu what opens its menu, which
+	// has all of them: these buttons are no stops of the Tab key.
+	row  *services.ActionRow
+	menu func(*gui.Window)
 }
 
 // shown are the actions that something here runs, in their order.
@@ -73,7 +78,7 @@ func (b actionBar) width(at Place, a *model.Action) float32 {
 	if b.small {
 		w -= 8
 	}
-	if panelview.Or(a.Icon, "") != "" || at.Panel.actions.Running(a) {
+	if panelview.Or(a.Icon, "") != "" || at.Panel.actions.RunningRow(a, b.row) {
 		w += 20
 	}
 	return min(w, at.Width)
@@ -116,7 +121,11 @@ func (at Place) actions(b actionBar) gui.View {
 		stops = append(stops, id)
 		put(b.button(at, id, a), b.width(at, a))
 	}
-	if len(shown) > b.inline {
+	if len(shown) > b.inline && b.menu != nil {
+		put(Press{
+			ID: b.id + ":more", Role: gui.AccessRoleButton, Says: panelview.Head(panelview.Plain(b.more), 200), Border: c.Border, Hot: c.Hover, Radius: 4, Sizing: gui.FixedFixed, Width: moreWidthSmall, Height: 24, Skip: true, Do: b.menu,
+		}.View(at, at.svg(ellipsisIcon, "", 14, c.Fg)), moreWidthSmall)
+	} else if len(shown) > b.inline {
 		rest := shown[b.inline:]
 		items := make([]choice, len(rest))
 		busy := false
@@ -141,7 +150,9 @@ func (at Place) actions(b actionBar) gui.View {
 		stops = append(stops, press.ID)
 		put(at.menu(press, items, content...), width)
 	}
-	at.keep(b.id, stops)
+	if b.menu == nil {
+		at.keep(b.id, stops)
+	}
 	align, sizing := gui.HAlignLeft, gui.FitFit
 	if b.end {
 		align, sizing = gui.HAlignRight, gui.FillFit
@@ -157,10 +168,10 @@ func (at Place) actions(b actionBar) gui.View {
 // reason can be read there, and the focus is not lost.
 func (b actionBar) button(at Place, id string, a *model.Action) gui.View {
 	c, run := at.Colors, at.Panel.actions
-	off, busy := b.off(at, a), run.Running(a)
+	off, busy := b.off(at, a), run.RunningRow(a, b.row)
 	press := Press{
 		ID: id, Role: gui.AccessRoleButton, Says: panelview.Clean(title(&a.Label)), More: off, Off: off != "" || busy, Radius: 4, Border: c.Border, Hot: c.Hover, Gap: 6,
-		Padding: gui.NewPadding(6, 12, 6, 12), Do: func(*gui.Window) { run.Run(a) },
+		Padding: gui.NewPadding(6, 12, 6, 12), Skip: b.menu != nil, Do: func(*gui.Window) { run.RunRow(a, b.row) },
 	}
 	ink := b.ink()
 	ink.Color = c.Fg

@@ -33,7 +33,8 @@ import (
 //   - expanded, selected, checked and disabled only when true: its states are
 //     flags, and one that is not set says nothing. The current step is selected.
 //   - the order of a column is in the description of its button: it has no state
-//     for it.
+//     for it. A table over a view, which is the list of the app, says there too that
+//     a column is not sorted or stays in sight, and which one it is.
 //   - a cell of a grid has the name of what is in it, because the keyboard stops
 //     at it and the toolkit names nothing by its content.
 //   - a paragraph with links or code in it is one text, and its links follow:
@@ -225,6 +226,9 @@ func paragraphs(nodes []any) (out []any) {
 // moment is a time in words, which may say the clock after them.
 var moment = regexp.MustCompile(`^(in \d+ (?:second|minute|hour|day)s?|\d+ (?:second|minute|hour|day)s? ago)(?:, .*)?$`)
 
+// columnTitle is what the title of a column of a list says of it.
+var columnTitle = regexp.MustCompile(`^(not sorted|sorted (?:up|down)wards)(?:, pinned)?, column \d+ of \d+$`)
+
 func wasText(n any) bool { _, ok := n.(string); return ok }
 
 // heard is what the toolkit tells a screen reader.
@@ -246,6 +250,9 @@ func heard(nodes []gui.A11yNode, parent int, tile bool) (out []item) {
 			n.Label = ""
 		}
 		n.Description = strings.TrimSuffix(n.Description, ", updating")
+		if m := columnTitle.FindStringSubmatch(n.Description); m != nil && role == "Button" {
+			n.Description = map[string]string{"sorted upwards": "sorted ascending", "sorted downwards": "sorted descending"}[m[1]]
+		}
 		if (role == "Image" || role == "StaticText") && n.Label == "" || role == "Button" && n.Label == "Help" || n.Role == gui.AccessRoleScrollBar {
 			continue // decoration; what the description of the field says; the toolkit's own
 		}
@@ -382,7 +389,7 @@ func TestConformance(t *testing.T) {
 			}
 			missing := missingIn(b)
 			for _, kind := range missing {
-				testza.AssertContains(t, append(Missing(), "dialog", "viewTable"), kind)
+				testza.AssertContains(t, append(Missing(), "dialog"), kind)
 			}
 			if len(missing) == 0 {
 				whole++

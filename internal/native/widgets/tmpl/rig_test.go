@@ -103,8 +103,12 @@ func newRigIn(t testing.TB, width, height int, data, dir string) *rig {
 	var err error
 	r.cluster, err = detailtest.Load(dir, func(fn func()) { r.w.QueueCommand(func(*gui.Window) { fn() }) })
 	testza.AssertNoError(t, err)
+	site := r.cluster.Site("example")
+	if site.Object.Context == "" {
+		site.Object.Context, site.Access = "k0a1b2c3d4e", nil // only tables over a view read there
+	}
 	r.p = New(context.Background(), Options{
-		ID: "panel", Plugin: "example", Site: r.cluster.Site("example"), Host: &r.klados, Tell: r.toasts.Tell, Now: func() time.Time { return r.now },
+		ID: "panel", Plugin: "example", Site: site, Host: &r.klados, Tell: r.toasts.Tell, Now: func() time.Time { return r.now },
 		Handlers: Handlers{
 			Open:      func(_ *gui.Window, ref *model.Ref) { did("open " + ref.Name) },
 			External:  func(_ *gui.Window, url string) { did("external " + url) },

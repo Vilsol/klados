@@ -79,6 +79,9 @@ func NewViewTable(t *model.BlockTable) (*ViewTable, error) {
 	return v, nil
 }
 
+// Columns are the names of the columns in a Table, in the template's order.
+func (v *ViewTable) Columns() []string { return v.columns }
+
 // ColumnWidths are those of 4.6.1.
 var ColumnWidths = map[model.TableColumnWidth]float32{
 	model.TableColumnWidthXs: 64, model.TableColumnWidthS: 96, model.TableColumnWidthM: 160, model.TableColumnWidthL: 256, model.TableColumnWidthXl: 384,
@@ -124,8 +127,12 @@ func (v *ViewTable) Layout(sort TableSort) list.Layout {
 	return l
 }
 
-// SortOf is the order the user chose, else the template's.
+// SortOf is the order the user chose, else the template's; SetSort keeps the one
+// they choose.
 func (v *ViewTable) SortOf(m Memory, k string) TableSort { return sortOf(m, k, v.Table) }
+func (v *ViewTable) SetSort(m Memory, k string, s realtime.Sort) {
+	m.s.chosen[m.of("sort", k)] = TableSort{s.ColumnID, s.Descending}
+}
 
 // Ask is the query for what the user searches for and sorts by.
 func (v *ViewTable) Ask(sort realtime.Sort, search realtime.Filter) backend.Query {
