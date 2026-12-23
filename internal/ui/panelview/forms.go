@@ -94,6 +94,7 @@ type Field struct {
 	row       int
 	gone      bool
 	hostError string
+	refused   bool // that is what a submit said
 	left      bool
 	seeded    bool
 	initial   any
@@ -166,7 +167,7 @@ func (f *Field) Edit(d Draft, typed bool) {
 	if f.Disabled() {
 		return
 	}
-	f.Draft, f.Edited, f.hostError = d, true, ""
+	f.Draft, f.Edited, f.hostError, f.refused = d, true, "", false
 	f.left = f.left || !typed
 	f.judge()
 	f.form.changed(f, typed)
@@ -290,6 +291,7 @@ func (f *Field) apply(in *model.Input, judged bool) {
 		f.Draft, f.own = *f.own, nil
 	}
 	if judged {
+		f.refused = false
 		f.hostError = string(Or(in.Error, ""))
 	}
 	f.judge()
@@ -469,6 +471,11 @@ func Invalid(fields []*Field) (out []*Field) {
 // Attempt shows all that is wrong, and says whether nothing stops a submit.
 func (f *Form) Attempt() bool {
 	f.Attempted, f.refusal = true, nil
+	for _, field := range f.Fields {
+		if field.refused {
+			field.hostError, field.refused = "", false
+		}
+	}
 	return len(Invalid(f.Fields)) == 0
 }
 
@@ -481,7 +488,7 @@ func (f *Form) Refuse(r Refusal) {
 	}
 	for _, id := range slices.Sorted(maps.Keys(r.Fields)) {
 		if field := f.Field(id); field != nil {
-			field.hostError = r.Fields[id]
+			field.hostError, field.refused = r.Fields[id], true
 		} else {
 			f.refusal = append(f.refusal, r.Fields[id])
 		}

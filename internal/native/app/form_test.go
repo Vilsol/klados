@@ -1,13 +1,17 @@
 package app
 
 import (
+	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
 	"github.com/go-gui-org/go-gui/gui"
+	"github.com/go-gui-org/go-gui/gui/backend/soft"
 
+	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 )
 
@@ -408,4 +412,92 @@ func TestAFormWhereNothingMayBeChanged(t *testing.T) {
 	u.press("Escape", "Tab", "Enter")
 	u.misses("dialog", "…")
 	testza.AssertLen(t, prod.Writes(), 0)
+}
+
+// What was typed into a form is not thrown away without a question.
+func TestAFormThatWasNotSent(t *testing.T) {
+	u, prod := templated(t, true, dialogTab)
+	u.click("textbox", "Aside")
+	u.press("Escape")
+	u.misses("textbox", "Aside") // nothing was typed
+	u.click("item", pod(0))
+	u.click("textbox", "Aside")
+	u.types("abc")
+	u.press("Escape")
+	u.sees("dialog", "Discard what you entered?")
+	u.press("Enter")
+	u.misses("dialog", "…")
+	u.isAt("textbox", "Aside")
+	u.press("Enter")
+	u.sees("group", "Changed "+pod(0)+" (pods)")
+	testza.AssertEqual(t, 1, patched(prod))
+	u.press("Escape")
+	u.misses("textbox", "Aside")
+}
+
+// A dialog that is closed while its submit runs asks nothing, and its end is
+// told in a toast.
+func TestADialogThatIsClosedWhileItRuns(t *testing.T) {
+	u, prod := templated(t, true, strings.Replace(dialogTab, "      confirm: {title: \"Really?\", preview: true}\n", "", 1))
+	held, release := prod.Hold(func(r *http.Request) bool { return r.Method == http.MethodPatch })
+	u.click("button", "Annotate")
+	u.isAt("textbox", "Text")
+	u.types("hello")
+	u.press("Enter")
+	u.isAt("button", "Save")
+	u.press("Enter")
+	u.until("the request", func() bool { return len(held) > 0 })
+	u.sees("button", "Working…")
+	u.press("Escape")
+	u.misses("dialog", "…")
+	u.misses("group", "Discard what you entered?")
+	release()
+	u.sees("group", "Changed "+pod(0)+" (pods)")
+	u.sees("text", "note: hello")
+}
+
+// What a dialog looks like (NATIVE_SCREENSHOTS), and that it is in the window.
+func TestGalleryOfDialogs(t *testing.T) {
+	for name, size := range map[string][2]int{"wide": {1280, 800}, "narrow": {500, 420}} {
+		for _, theme := range []gui.Theme{look.ThemeDark, look.ThemeLight} {
+			u, _ := templatedAt(t, true, dialogTab, size[0], size[1])
+			u.w.SetTheme(theme)
+			shoot := func(state string) {
+				u.settle()
+				page := u.w.TestRender(nil)
+				s := page.Children[len(page.Children)-1].Shape
+				testza.AssertTrue(t, s.X >= 0 && s.Y >= 0 && s.X+s.Width <= float32(size[0]) && s.Y+s.Height <= float32(size[1]), name, state)
+				if dir := os.Getenv("NATIVE_SCREENSHOTS"); dir != "" {
+					testza.AssertNoError(t, soft.RenderToPNG(u.w, 1, filepath.Join(dir, "dialog-"+state+"-"+name+"-"+theme.Name+".png")))
+				}
+			}
+			if os.Getenv("NATIVE_SCREENSHOTS") != "" { // which gives the window real fonts
+				_, err := soft.RenderToImage(u.w, 1)
+				testza.AssertNoError(t, err)
+			}
+			u.isAt("group", "Mark of Pod "+pod(0))
+			u.click("button", "Annotate")
+			u.isAt("textbox", "Text")
+			shoot("first")
+			u.press("Tab", "Space")
+			u.wait("group", "Step 1 of 3: What", "there", func(thing) bool { return true })
+			u.press("Ctrl+Enter")
+			u.sees("text", "This field is required.")
+			shoot("missing")
+			u.types("hello")
+			u.press("Enter")
+			u.isAt("textarea", "Why")
+			u.press("Ctrl+Enter")
+			u.isAt("button", "Save")
+			shoot("last")
+			u.press("Escape")
+			shoot("leaving")
+			u.press("Escape")
+			u.isAt("button", "Save")
+			u.press("Enter")
+			u.sees("dialog", "Change Pod ns-000/"+pod(0)+"?")
+			u.sees("group", "The cluster checked this. What changes:")
+			shoot("asked")
+		}
+	}
 }

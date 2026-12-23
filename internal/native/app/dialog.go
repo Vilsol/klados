@@ -67,7 +67,9 @@ func (a *App) openDialog(t *panelTab, act *model.Action) {
 		Handlers: tmpl.Handlers{
 			Open:     func(_ *gui.Window, ref *model.Ref) { away(func() { a.openRef(ref) }) },
 			External: a.external,
-			Filter:   func(_ *gui.Window, gvr, key, value string) { away(func() { a.sh.OpenFiltered(gvr, "label:"+key+"="+value) }) },
+			Filter: func(_ *gui.Window, gvr, key, value string) {
+				away(func() { a.sh.OpenFiltered(gvr, "label:"+key+"="+value) })
+			},
 			Action: func(w *gui.Window, act *model.Action) {
 				if act.Kind == model.ActionKindExternal {
 					t.do(w, act)
@@ -162,7 +164,8 @@ func (a *App) settleDialog(w *gui.Window) {
 	})
 }
 
-const dialogPad = 18
+// dialogPad is around the panel, which leaves a little room by itself.
+const dialogPad = 15
 
 func (d *dialog) width(w *gui.Window) float32 {
 	width, _ := w.WindowSize()
@@ -265,7 +268,7 @@ func (d *dialog) view(w *gui.Window) gui.View {
 		content = append(content, note("dialog:stale", d.state.Message, list.Warn, c))
 	}
 	// What follows is the plugin's, whatever it says it is.
-	content = append(content, look.Small("Plugin "+panelview.Plain(d.req.Plugin), c.Muted))
+	content = append(content, gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.NewPadding(0, 3, 0, 3), SizeBorder: gui.NoBorder, Content: []gui.View{look.Small("Plugin "+panelview.Plain(d.req.Plugin), c.Muted)}}))
 	// What the user may not see any more is kept, and not shown.
 	if withdrawn := d.state.Status == realtime.PanelError && len(d.state.Model) == 0; d.drawn && !withdrawn {
 		content = append(content, d.p.View(w))

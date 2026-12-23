@@ -86,7 +86,11 @@ func (p *Panel) DialogWidth() float32 {
 	return cmp.Or(dialogWidths[size], dialogWidths[model.DialogSizeM])
 }
 
-const dialogID = "dialog"
+const (
+	dialogID = "dialog"
+	// ringRoom is around what scrolls, for the line around what has the keyboard.
+	ringRoom = 3
+)
 
 // dialog is that of a template: its blocks, its form or the steps of its flow,
 // and its buttons.
@@ -116,6 +120,7 @@ func (at Place) dialog(m *model.Dialog) gui.View {
 	blocked := ""
 	if frame != nil {
 		blocked = frame.Blocked()
+		at = at.In(at.Width - 2*ringRoom)
 	}
 	if blocked != "" && d.Checking {
 		d.Stop()
@@ -163,13 +168,13 @@ func (at Place) dialog(m *model.Dialog) gui.View {
 		return at.group(gui.ContainerCfg{Spacing: gui.SpacingPx(12), A11YRole: gui.AccessRoleDialog, A11YCfg: gui.A11YCfg{A11YLabel: name}}, out...)
 	}
 	_, height := at.Window.WindowSize()
-	out = append(out, at.group(gui.ContainerCfg{ID: v.id + ":body", Spacing: gui.SpacingPx(12), Padding: gui.PadAll(3), MaxHeight: max(float32(height)*0.85-190, 90), Scrollable: true, ScrollMode: gui.ScrollVerticalOnly}, body...))
+	body = []gui.View{at.group(gui.ContainerCfg{ID: v.id + ":body", Spacing: gui.SpacingPx(12), Padding: gui.PadAll(ringRoom), MaxHeight: max(float32(height)*0.85-190, 90), Scrollable: true, ScrollMode: gui.ScrollVerticalOnly}, body...)}
+	below := at.dialogButtons(d, blocked, result != nil)
 	if d.leaving != nil {
-		out = append(out, at.leaveQuestion(d))
-	} else {
-		out = append(out, at.dialogButtons(d, blocked, result != nil))
+		below = at.leaveQuestion(d)
 	}
-	return at.group(gui.ContainerCfg{Spacing: gui.SpacingPx(12)}, out...)
+	sides := gui.ContainerCfg{Spacing: gui.SpacingPx(12), Padding: gui.NewPadding(0, ringRoom, 0, ringRoom)}
+	return gui.Column(bare(gui.ContainerCfg{Spacing: gui.SpacingPx(9), Content: []gui.View{at.group(sides, out...), body[0], at.group(sides, below)}}))
 }
 
 // focusStep has the keyboard in the first field of the step, or where the step
@@ -256,7 +261,7 @@ func (at Place) dialogButtons(d *dialogView, blocked string, saved bool) gui.Vie
 		}
 		buttons = append(buttons, half.formButton(v.id+":forward", label, or(blocked, d.off(p)), panelview.Or(m.Submit.Intent, "") == model.ActionIntentDanger, true, d.Running, panelview.Or(m.Submit.Icon, ""), forward))
 	}
-	row := gui.Row(bare(gui.ContainerCfg{Spacing: gui.SpacingPx(8), HAlign: gui.HAlignRight, Content: buttons}))
+	row := gui.Row(bare(gui.ContainerCfg{HAlign: gui.HAlignRight, Content: []gui.View{at.fit(8, buttons...), v.told()}}))
 	if why == "" {
 		return row
 	}

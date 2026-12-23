@@ -44,6 +44,7 @@ type formView struct {
 	// without a submit.
 	enter func(*gui.Window)
 	busy  bool
+	sent  int // the edits that the last submit had
 	// said is what a screen reader hears of a submit that did not work.
 	said  string
 	frame uint64
@@ -149,7 +150,7 @@ func (at Place) form(b *panelview.Block, d *model.BlockForm) gui.View {
 			label = "Working…"
 		}
 		out = append(out, gui.Row(bare(gui.ContainerCfg{HAlign: gui.HAlignRight, Content: []gui.View{
-			at.formButton(id+":submit", label, v.off(submit), panelview.Or(submit.Intent, "") == model.ActionIntentDanger, true, v.busy, panelview.Or(submit.Icon, ""), v.enter),
+			at.formButton(id+":submit", label, v.off(submit), panelview.Or(submit.Intent, "") == model.ActionIntentDanger, true, v.busy, panelview.Or(submit.Icon, ""), v.enter), v.told(),
 		}})))
 	}
 	return at.group(gui.ContainerCfg{Spacing: gui.SpacingPx(16)}, out...)
@@ -175,6 +176,17 @@ func (p *Panel) AtForm(w *gui.Window) func(*gui.Window) {
 	return nil
 }
 
+// Typed says whether something was typed into a form of the panel that could be
+// submitted and was not.
+func (p *Panel) Typed() bool {
+	for _, v := range p.forms {
+		if v.enter != nil && v.form.ReadOnly == "" && v.form.Dirty() && v.form.Edits != v.sent {
+			return true
+		}
+	}
+	return false
+}
+
 func (v *formView) submit(w *gui.Window, a *model.Action) {
 	if v.busy || v.off(a) != "" || !v.p.actions.Can(a) {
 		return
@@ -185,8 +197,11 @@ func (v *formView) submit(w *gui.Window, a *model.Action) {
 		return
 	}
 	v.busy, v.said = true, ""
+	edits := v.form.Edits
 	v.p.actions.Submit(a, v.form.ShownValues(), func(end panelview.SubmitEnd) {
-		v.busy = false
+		if v.busy = false; end.Done != nil {
+			v.sent = edits
+		}
 		if end.Refused == nil {
 			v.form.Attempted = false
 			return
@@ -248,10 +263,15 @@ func (v *formView) errors(at Place, errors []string) (out []gui.View) {
 		}
 		out = append(out, at.box(list.Bad, gui.ContainerCfg{}, in.group(gui.ContainerCfg{A11YRole: gui.AccessRoleList, Spacing: gui.SpacingPx(4)}, lines...)))
 	}
-	if v.said != "" {
-		out = append(out, gui.Row(bare(gui.ContainerCfg{ID: v.id + ":said", Sizing: gui.FixedFixed, A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: v.said}})))
-	}
 	return out
+}
+
+// told is what a screen reader hears, without a place on the screen.
+func (v *formView) told() gui.View {
+	if v.said == "" {
+		return gui.Row(bare(gui.ContainerCfg{Sizing: gui.FixedFixed}))
+	}
+	return gui.Row(bare(gui.ContainerCfg{ID: v.id + ":said", Sizing: gui.FixedFixed, A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: v.said}}))
 }
 
 // formButton is one below a form.
@@ -290,6 +310,8 @@ func (v *formView) place(field string) string {
 var wide = []model.InputType{model.InputTypeTextarea, model.InputTypeCode, model.InputTypeKeyValue, model.InputTypeStringList}
 
 func (v *formView) fields(at Place, fields []*panelview.Field, grid bool) gui.View {
+	all := len(fields)
+	fields = fields[:min(all, maxDrawn)]
 	v.follow(at.Window, fields)
 	columns := 1
 	if grid {
@@ -309,6 +331,9 @@ func (v *formView) fields(at Place, fields []*panelview.Field, grid bool) gui.Vi
 		some := fields[i:n]
 		lines = append(lines, at.cells(columns, 16, 16, func(i int, at Place) []gui.View { return []gui.View{v.field(at, some[i])} }, len(some)))
 		i = n
+	}
+	if all > maxDrawn {
+		lines = append(lines, at.Text(list.Count(all-maxDrawn)+" more inputs are not shown", Ink{Color: at.Colors.Muted}))
 	}
 	v.settleFocus(at.Window)
 	return at.column(16, lines...)
