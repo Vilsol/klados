@@ -43,8 +43,10 @@ buf generate
 mise run native:run
 mise run native:run -- --fake-cluster pods=1000,churn=10
 mise run native:run -- --plugins      # with the installed plugins
-# ...as a Nix package with its libraries and fonts (`mise run native:startup` times it):
+# ...as a Nix package with its libraries (`mise run native:startup` times it):
 nix run .#native
+# ...as an AppImage, a deb and an rpm in bin/packages:
+mise run native:packages
 
 # Regenerate plugin types from JSON Schemas (required after editing schemas/;
 # no output is hand-edited, function signatures are `tsType` in the schema):
@@ -72,14 +74,16 @@ mise run ci
 # ...and report every failure rather than stopping at the first:
 mise run --continue-on-error ci
 
-# The merge gate: ci, spike:check, native:check, e2e:migration, e2e:browser and
-# e2e:preview
+# The merge gate: ci, spike:check, native:check, native:budget, e2e:migration,
+# e2e:browser and e2e:preview
 # one after another, reporting every failure. Run it before merging to main.
 mise run gate
 # Its parts that ci leaves out (each also runs alone):
 mise run spike:check     # builds the go-gui spikes, tests spike:core and
                          # spike:pluginui: they import internal/
 mise run native:check    # builds, vets and tests the native client, headless
+mise run native:budget   # its times, allocations and memory against
+                         # internal/native/budget/limits.txt
 mise run native:bench    # the native list at 4K over 100,000 pods, headless
 mise run e2e:migration   # old config and session files, built binary
 mise run e2e:browser     # headless Chromium, fake cluster
@@ -227,7 +231,7 @@ To test an outage use `clustertest.Serve` with `Manager.QuickMonitorForTest`; te
 
 ### Native client
 
-A preview of a native desktop UI on go-gui (`docs/NATIVE_PORT_PLAN.md`, stage 2; what it has of the web app, feature by feature: `docs/NATIVE_PARITY.md`), read-only unless started with `--allow-writes`, which runs beside the desktop app. `internal/ui` is everything that does not draw (its package comment says what belongs where) and may not depend on a toolkit (`TestToolkitFree`); it is part of the main module and of `ci`. `internal/native` draws with go-gui and has the binary. It is a **Go module of its own**, so the main `go.mod` has no toolkit in it; after a change of the main `go.mod` run `(cd internal/native && go mod tidy)` (`native:check` says so). go-gui is patched: build and test through `mise run native:build` / `native:test`, or with `-modfile "$(./gogui.sh)"` in `internal/native`. Once the fork exists, a `replace` line in `internal/native/go.mod` is all it takes.
+A preview of a native desktop UI on go-gui (`docs/NATIVE_PORT_PLAN.md`, stage 2; what it has of the web app, feature by feature: `docs/NATIVE_PARITY.md`), read-only unless started with `--allow-writes`, which runs beside the desktop app. `internal/ui` is everything that does not draw (its package comment says what belongs where) and may not depend on a toolkit (`TestToolkitFree`); it is part of the main module and of `ci`. `internal/native` draws with go-gui and has the binary. It is a **Go module of its own**, so the main `go.mod` has no toolkit in it; after a change of the main `go.mod` run `(cd internal/native && go mod tidy)` (`native:check` says so). go-gui and go-glyph are patched: build and test through `mise run native:build` / `native:test`, or with `-modfile "$(./gogui.sh)"` in `internal/native`. Once the fork exists, a `replace` line in `internal/native/go.mod` is all it takes.
 
 `internal/ui/boot` starts the services in process and is what keeps the client harmless beside the running app; its package comment lists everything the two share. Every cluster is read-only unless `boot.Options.AllowWrites` (`--allow-writes`) is set, and then those that the settings say: `server.Capabilities.ReadOnly` → `AppService.ForceReadOnly`, which makes `AppService.ReadOnly` always true and has the gate of every connection refuse all but reads and dry runs (`cluster.Manager.RefuseWrites`). `config.json` is read and never written (`config.LoadDetached`: changes stay in memory), and its state is `session-native.json`. What the user changes of the settings is in there too, as an overlay over `config.json`, value by value and by its path in it (`config.Overlay`, `Backend.SaveSetting`): never add a session field for a setting. What protects (read-only) can only be made stricter by it. Its port-forwards and the kubeconfigs added in it are its own: those of `config.json` are shown and never started, and its forwards run only from when the user starts them, with `--allow-writes`. Plugins load with `--plugins` only.
 
@@ -245,7 +249,7 @@ Applying a manifest and creating an object is `internal/ui/manifest` (the text, 
 
 Logs are `internal/ui/podlogs` (which containers are read, of one pod or of all that a workload or a selector finds, and going on behind the last line after whatever ended it) over `internal/ui/logview` (lines by time with where they are from, formats, search, selection), drawn by the widgets of the same names. The log of a page that is not on screen is not read (`Rest`); one in the bottom panel or a window of its own is. A tab of the bottom panel can be in a window of its own (`internal/native/app/windows.go`): all windows are drawn on one goroutine, so whatever invalidates the main window for something that several may show calls `App.redraw`.
 
-The window is `internal/ui/shell` (places with back and forward, the lists that stay open, the open object, sidebar rows, pickers, what to say about a connection; no toolkit) drawn by `internal/native/app`. The settings are a list, `prefs.All` (`internal/ui/prefs`): a new one is a line there, for whoever reads it from the config. A height with text in it is `look.Room(px)`, so that it stays in its place when the text is larger (`TestTextSize_EverythingStaysInItsPlace`). A small dialog with fields is a `sheet` (`app/sheet.go`). `commandList` in its `shortcuts.go` is the registry of shortcuts, from which the help, the palette and the hints come: a new key goes there, or into `widgetGroups` if a widget has it for itself, and an `id` stays, as config.json keeps the user's keys under it. Rules there: an ID that code addresses has a ":" (go-gui scopes the others by what they lie in); the keyboard is always somewhere, `homeID` says where on each screen, so a new screen or overlay adds a case; colours, themes, scroll bar and buttons come from `internal/native/look`, whose test checks contrast, and text sizes from its `Size`, so that they follow the user's. klados' own patches of go-gui are in `internal/native/patches`, beside those of the spikes. The last cluster, how each cluster was left (`openTabs`: list, filter, scroll place, object and tab), the sidebar, colours and text size and the window's size are in `session-native.json`.
+The window is `internal/ui/shell` (places with back and forward, the lists that stay open, the open object, sidebar rows, pickers, what to say about a connection; no toolkit) drawn by `internal/native/app`. The settings are a list, `prefs.All` (`internal/ui/prefs`): a new one is a line there, for whoever reads it from the config. A height with text in it is `look.Room(px)`, so that it stays in its place when the text is larger (`TestTextSize_EverythingStaysInItsPlace`). A small dialog with fields is a `sheet` (`app/sheet.go`). `commandList` in its `shortcuts.go` is the registry of shortcuts, from which the help, the palette and the hints come: a new key goes there, or into `widgetGroups` if a widget has it for itself, and an `id` stays, as config.json keeps the user's keys under it. Rules there: an ID that code addresses has a ":" (go-gui scopes the others by what they lie in); the keyboard is always somewhere, `homeID` says where on each screen, so a new screen or overlay adds a case; colours, themes, scroll bar and buttons come from `internal/native/look`, whose test checks contrast, and text sizes from its `Size`, so that they follow the user's. All text is in the fonts of `internal/native/fonts`, which are embedded; the system's are for characters that those lack, and a character of the client's own must be in them. klados' own patches of go-gui and go-glyph are in `internal/native/patches`, beside those of the spikes. The last cluster, how each cluster was left (`openTabs`: list, filter, scroll place, object and tab), the sidebar, colours and text size and the window's size are in `session-native.json`.
 
 Shells in containers are `internal/ui/podshell`, one set for the window, drawn by `internal/native/widgets/podshell` over the terminal core `internal/ui/term`. While a shell has the keyboard no key is klados' own (`App.shellHasKeys`), but for Ctrl+Shift+M. What a program writes is hostile input: it changes nothing outside its terminal, and whatever it can make klados keep has a bound.
 
@@ -255,7 +259,7 @@ Logs and shells can stay in the bottom panel (`internal/ui/bottom`, `app/bottom.
 
 Plugins: `internal/ui/plugins` is what is known of them and what their page does, `internal/native/app/slots.go` where their templates show (plan 7.10.3 says how to add a slot), `pluginsettings.go` their settings, which are in what the plugin stored and not in the overlay. Several klados may run one plugin from one folder, for every frontend: the first owns it by a lock (`plugin.Owner`) and has its storage, `/data` and background writes, the others read; what the user says of a plugin (consent, disabled) is in `plugins.json`, which each klados follows (`PluginService.sync`).
 
-Tests render headless in go-gui's test window (`gui.NewTestWindow`). A check of the whole client is a user's steps, by role and name in the accessibility tree (`internal/native/app/user_test.go`; plan 8.4). Never open the client's window on the session's display from a test or an agent.
+Tests render headless in go-gui's test window (`gui.NewTestWindow`). A check of the whole client is a user's steps, by role and name in the accessibility tree (`internal/native/app/user_test.go`; plan 8.4). What each screen has in that tree is in `app/testdata/a11y`: after a change that is meant, `-run TestAccessibility -update`, and read the diff. Never open the client's window on the session's display from a test or an agent.
 
 ### Frontend (`frontend/src/`)
 

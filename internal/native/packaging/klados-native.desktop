@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Klados (native preview)
+Comment=Kubernetes desktop client, read-only preview
+Exec=klados-native
+Icon=klados-native
+StartupWMClass=klados-native
+Categories=Development;
+Keywords=kubernetes;k8s;
+Terminal=false
