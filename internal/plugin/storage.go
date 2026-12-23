@@ -36,9 +36,18 @@ type PluginStorage struct {
 func (s *PluginStorage) OnSet(fn func(key string)) { s.onSet = fn }
 
 func NewPluginStorage(pluginName string) (*PluginStorage, error) {
+	return StorageOf(pluginName, "")
+}
+
+// StorageOf is the storage of the plugin that is installed in dir. Is that where
+// it is kept, the folder is not made: when it is gone, another klados has
+// uninstalled the plugin, and nothing of it is to come back.
+func StorageOf(pluginName, installed string) (*PluginStorage, error) {
 	dir := filepath.Join(xdg.DataHome, "klados", "plugins", pluginName)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, err
+	if installed != dir {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return nil, err
+		}
 	}
 
 	p := filepath.Join(dir, storageFile)

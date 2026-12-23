@@ -110,11 +110,23 @@ func (w *PluginWatcher) Stop() {
 	_ = w.watcher.Close()
 }
 
+// lookEvery is how often the folder and the consents are looked at besides: a
+// notification can get lost, and some file systems send none.
+const lookEvery = 2 * time.Second
+
 func (w *PluginWatcher) loop() {
+	look := time.NewTicker(lookEvery)
+	defer look.Stop()
+	last := w.changedAt()
 	for {
 		select {
 		case <-w.done:
 			return
+		case <-look.C:
+			if now := w.changedAt(); now != last {
+				last = now
+				w.soon("", w.onFolder)
+			}
 		case event, ok := <-w.watcher.Events:
 			if !ok {
 				return
@@ -127,6 +139,19 @@ func (w *PluginWatcher) loop() {
 			slox.Warn(w.ctx, "plugin watcher error", "error", err)
 		}
 	}
+}
+
+// changedAt is when plugins last came or went, and when a consent changed.
+func (w *PluginWatcher) changedAt() (at [2]time.Time) {
+	if w.onFolder == nil {
+		return at
+	}
+	for i, path := range []string{w.folder, w.consents} {
+		if fi, err := os.Stat(path); err == nil {
+			at[i] = fi.ModTime()
+		}
+	}
+	return at
 }
 
 func (w *PluginWatcher) handleEvent(event fsnotify.Event) {

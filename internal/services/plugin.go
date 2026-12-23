@@ -758,7 +758,7 @@ func (s *PluginService) startRuntime(p *plugin.LoadedPlugin) *pluginStart {
 	if perms.AllowsStorage() {
 		st, err := plugin.NewSecondStorage(name), error(nil)
 		if !perms.IsSecond() {
-			st, err = plugin.NewPluginStorage(name)
+			st, err = plugin.StorageOf(name, p.Dir)
 		}
 		if err != nil {
 			slox.Warn(s.ctx, "plugin storage init failed", "plugin", name, "error", err)
@@ -1230,7 +1230,7 @@ func (s *PluginService) UninstallPlugin(name string) error {
 
 	s.forget(name)
 	delete(s.unadopted, dir)
-	if err := os.RemoveAll(dir); err != nil {
+	if err := plugin.Remove(dir); err != nil {
 		return fmt.Errorf("removing plugin dir: %w", err)
 	}
 	if err := os.RemoveAll(data); err != nil {
