@@ -46,18 +46,19 @@ func TestPanelShareKeyCoversEveryInput(t *testing.T) {
 				v.Set(reflect.ValueOf([]byte(`{"a":1}`)))
 			}
 		case reflect.Map:
-			v.Set(reflect.ValueOf(map[string]string{"b0": "x"}))
+			v.Set(reflect.MakeMap(v.Type()))
+			v.SetMapIndex(reflect.ValueOf("b0"), reflect.Zero(v.Type().Elem()))
 		default:
 			t.Fatalf("%s: no way to change a %s", path, v.Kind())
 		}
 		key := r.ShareKey()
-		if other, ok := seen[key]; ok != (path == ".Host.Hidden" || path == ".Host.Tabs") {
+		if other, ok := seen[key]; ok != (path == ".Host.Hidden" || path == ".Host.Tabs" || path == ".Host.Tables") {
 			t.Errorf("%s: shares its key with %q: %t", path, other, ok)
 		}
 		seen[key] = path
 	}
 	walk("", func(r *PanelRequest) reflect.Value { return reflect.ValueOf(r).Elem() })
-	if fields != 15 {
+	if fields != 16 {
 		t.Errorf("%d fields checked", fields)
 	}
 	none := base()

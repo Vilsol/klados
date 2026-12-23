@@ -44,7 +44,7 @@ type agreeableAPI struct {
 	wrote []string
 }
 
-// writes are the writes that arrived, access reviews aside; forget starts anew.
+// writes are the writes that arrived, access reviews and dry runs aside; forget starts anew.
 func (a *agreeableAPI) writes() []string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -116,7 +116,7 @@ func (a *agreeableAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return "", nil
 	}
 	gv, rest := groupVersion()
-	if r.Method != http.MethodGet && !strings.HasPrefix(gv, "authorization.k8s.io/") {
+	if r.Method != http.MethodGet && r.URL.Query().Get("dryRun") != "All" && !strings.HasPrefix(gv, "authorization.k8s.io/") {
 		a.mu.Lock()
 		a.wrote = append(a.wrote, r.Method+" "+r.URL.Path)
 		a.mu.Unlock()

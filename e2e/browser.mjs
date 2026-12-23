@@ -1449,6 +1449,70 @@ async function windowChecks(browser) {
       await setReadOnly(page, server.ctx, false);
     });
 
+    await check("a plugin's settings page is its form: the schema's rules at the field, and a question before unsaved changes go", async () => {
+      const settings = "/settings/plugins/node-annotator";
+      const saved = async () => JSON.parse((await clusterRPC(page, "PluginService/GetPluginSettings", {name: "node-annotator"})).value ?? "{}");
+      await page.goto(`http://${server.addr}/#${settings}`);
+      const form = page.locator("[data-plugin-settings=node-annotator]");
+      const seconds = form.getByRole("spinbutton", {name: "Refresh interval"});
+      await seconds.waitFor();
+      await until("the schema's default", async () => (await seconds.inputValue()) === "30");
+      assert(await form.getByRole("radio", {name: /Ready$/}).isChecked(), "the schema's default is not chosen");
+
+      await seconds.fill("3");
+      await form.getByRole("button", {name: "Save"}).click();
+      await form.getByText("The plugin's settings do not allow this: minimum: got 3, want 5").first().waitFor();
+      assert(Object.keys(await saved()).length === 0, "saved all the same");
+
+      await page.locator('button:has-text("General")').first().click();
+      const question = page.getByRole("alertdialog", {name: "Discard changes?"});
+      await question.getByRole("button", {name: "Keep editing"}).click();
+      await at(settings);
+      assert((await seconds.inputValue()) === "3", "what was typed is gone");
+      await seconds.fill("45");
+      await form.getByRole("button", {name: "Save"}).click();
+      await page.getByText("Saved the settings of node-annotator").waitFor();
+      assert((await saved()).refreshInterval === 45, JSON.stringify(await saved()));
+      await page.locator('button:has-text("General")').first().click();
+      await at("/settings");
+    });
+
+    await check("a plugin's form in the create dialog makes the YAML, which the user may take over", async () => {
+      await page.goto(`http://${server.addr}/#/c/${server.ctx}/core.v1.configmaps`);
+      await page.getByRole("button", {name: "Create", exact: true}).click();
+      const dialog = page.getByRole("dialog", {name: /Create Resource/});
+      const form = dialog.locator("[data-create-form]");
+      const yaml = async () => (await dialog.locator(".cm-content").innerText()).replaceAll("\u00a0", " ");
+      const create = dialog.getByRole("button", {name: "Create", exact: true});
+      await dialog.getByRole("button", {name: "Maintenance note Plugin node-annotator"}).click();
+      await until("the YAML of the form", async () => (await yaml()).includes("name: maintenance"));
+      assert((await dialog.locator(".cm-content").getAttribute("contenteditable")) === "false", "the YAML can be edited while the form leads");
+      assert((await form.getByRole("button", {name: "Create note"}).count()) === 0, "the form has a button of its own");
+      await create.click();
+      await form.getByText("This field is required.").first().waitFor();
+      await form.getByRole("textbox", {name: "Note"}).fill("Disk is swapped\non Monday");
+      await form.getByRole("combobox", {name: "Namespace"}).click();
+      await page.getByRole("option", {name: "ns-000"}).first().click();
+      await until("what was typed", async () => (await yaml()).includes("on Monday") && (await yaml()).includes("namespace: ns-000"));
+      await dialog.getByRole("button", {name: "Check", exact: true}).click();
+      await dialog.getByText("The cluster would create it.").waitFor();
+
+      await dialog.getByRole("button", {name: "YAML", exact: true}).click();
+      await dialog.locator(".cm-content").click();
+      await page.keyboard.press("Control+Home");
+      await page.keyboard.type("# mine\n");
+      page.once("dialog", (d) => d.dismiss());
+      await dialog.getByRole("button", {name: "Maintenance note Plugin node-annotator"}).click();
+      assert((await yaml()).startsWith("# mine"), "the form took back the YAML without being told to");
+      page.once("dialog", (d) => d.accept());
+      await dialog.getByRole("button", {name: "Maintenance note Plugin node-annotator"}).click();
+      await until("the form leads again", async () => !(await yaml()).includes("# mine") && (await yaml()).includes("on Monday"));
+      await create.click();
+      await dialog.waitFor({state: "hidden"});
+      const made = await (await fetch(`${server.api}/api/v1/namespaces/ns-000/configmaps/maintenance`)).json();
+      assert(made.data?.note === "Disk is swapped\non Monday" && made.data.urgent === "false", JSON.stringify(made));
+    });
+
     await check("a disabled plugin leaves the window at once, and comes back, without a reload", async () => {
       await page.goto(`http://${server.addr}/#${pagePath}`);
       await plugin("h1").waitFor();
@@ -2331,6 +2395,30 @@ async function panelChecks(browser) {
         await until(`${shown} peers`, async () => (await peers.count()) === shown);
       }
       await panel.getByText("10.3.249.0/24").waitFor();
+    });
+
+    await check("1,200 subjects of a binding are searched and sorted on the server, and a page keeps its rows", async () => {
+      const users = (from, n) => Array.from({length: n}, (_, i) => ({kind: "User", apiGroup: "rbac.authorization.k8s.io", name: `user-${from + i}`}));
+      const binding = "/apis/rbac.authorization.k8s.io/v1/namespaces/ns-000/rolebindings/binding-0000000";
+      const first = (name) => until(`${name} is the first`, async () => ((await panel.locator("[data-row]").first().textContent()) ?? "").includes(name));
+      await patch(binding, {subjects: users(0, 1200)});
+      await open("rbac.authorization.k8s.io.v1.rolebindings", "ns-000/binding-0000000", "Binding");
+      await panel.getByText("Rows 1 to 100 of 1,200").waitFor();
+      await panel.getByRole("button", {name: "Next rows"}).click();
+      await panel.getByText("Rows 101 to 200 of 1,200").waitFor();
+      await patch(binding, {subjects: [...users(5000, 5), ...users(0, 1200)]});
+      await panel.getByText("Rows 106 to 205 of 1,205").waitFor();
+      await first("user-100");
+      await panel.getByRole("searchbox").fill("USER-11");
+      await panel.getByText("111 of 1,205").waitFor();
+      await first("user-11");
+      await panel.getByRole("button", {name: "Name", exact: true}).click();
+      await panel.getByRole("button", {name: "Name", exact: true}).click();
+      await first("user-1199");
+      await panel.getByRole("button", {name: "Last rows"}).click();
+      await panel.getByText("Rows 101 to 111 of 111").waitFor();
+      await panel.getByRole("searchbox").fill("nobody");
+      await panel.getByText("No row matches the search").waitFor();
     });
 
     await check("a Service's endpoints follow the cluster, and klados serve offers no port-forward", async () => {

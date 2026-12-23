@@ -1296,7 +1296,7 @@ the old panels with its browser checks green; detail checks green.
 | N4.4 | code with a text, long texts, code with a source, and diff (`panelview/long.go`, `code.go`) | done |
 | N4.5 | The third runner of the conformance suite, the native gallery, the benchmark | done |
 | N4.6 | `actions`: buttons and menu, confirmation, progress, result and undo over RunAction, and the `Action` handler behind every `onClick` (`panelview/actions.go`; `actions.go`, `menu.go`, `question.go`, `toasts.go`) | done; bulk actions wait for the protocol |
-| N4.7 | `table` with rows (sort, filter, windows, expanded rows, `paged`) and `conditions`, which is one (`panelview/table.go`, `table.go`) | done; a paged table is drawn as one with rows until `SetPanelWindow` (T14) |
+| N4.7 | `table` with rows (sort, filter, windows, expanded rows, `paged`) and `conditions`, which is one (`panelview/table.go`, `table.go`) | done, with pages (T14) |
 | N4.8 | `table` over a view (`viewTable`): the app's list in a panel (`panelview/viewtable.go`, `viewcell.go`; `viewtable.go`) | done; bulk actions wait for the protocol |
 | N4.9 | `list`, `steps`, `timeline` (`collections.go`), `tree` | done; a `tree` with `roots` only, as its sources are T44's |
 | N4.10 | `form` with the 15 inputs, and the `dialog` of a model with its steps (`panelview/forms*.go`; `form*.go`, `dialog.go`; the window: `app/dialog.go`) | done; a `code` input has no completion or checks from its `schema`, and dates are typed, without a calendar |

@@ -52,7 +52,7 @@ func (t *opened) draws(id string, tools tmpl.Tools, memory panelview.Scope) {
 		ID: id, Plugin: t.req.Plugin, Site: t.place, Tools: tools, Said: true, Tell: a.toasts.Tell, Host: panelview.NewHost(a.ctx, a.b, t.off, t.shown), Memory: a.panels.Memory(memory),
 		Handlers: tmpl.Handlers{
 			Open: func(_ *gui.Window, ref *model.Ref) { a.openRef(ref) }, External: a.openLink, Filter: func(_ *gui.Window, gvr, key, value string) { a.sh.OpenFiltered(gvr, "label:"+key+"="+value) },
-			Action: t.do, SelectTab: t.selectTab, Text: t.text, Asset: t.asset,
+			Action: t.do, SelectTab: t.selectTab, OpenRows: t.openRows, Page: t.turn, Text: t.text, Asset: t.asset,
 			Reveal: func(secret *model.ValueSecret, copies bool, done func(string, error)) {
 				a.reveal(t.ctx, t.shown, secret, copies, done)
 			},
@@ -79,7 +79,7 @@ func (t *opened) asset(src string) string {
 // look opens the template at the first look, and tells it since then whether
 // anybody looks.
 func (t *opened) look(shown bool) {
-	host := realtime.PanelHost{Namespaces: t.a.sh.Snapshot().Selected, Locale: "en", Hidden: !shown, Tabs: t.req.Host.Tabs}
+	host := realtime.PanelHost{Namespaces: t.a.sh.Snapshot().Selected, Locale: "en", Hidden: !shown, Tabs: t.req.Host.Tabs, Tables: t.req.Host.Tables}
 	if t.req.Plugin == "" || t.live != nil && t.req.Host.Hidden == host.Hidden && slices.Equal(t.req.Host.Namespaces, host.Namespaces) || t.live == nil && (!shown || t.state.Ended != nil) {
 		return
 	}
@@ -129,12 +129,36 @@ func (t *opened) selectTab(k, id string) {
 	t.live.SetHost(t.req.Host)
 }
 
-// with is tabs with another one chosen in block k: klados has the old ones.
-func with(tabs map[string]string, k, id string) map[string]string {
-	out := map[string]string{}
-	maps.Copy(out, tabs)
-	out[k] = id
+func (t *opened) openRows(k string, rows []string) { t.table(expanded(t.req.Host.Tables, k, rows)) }
+
+func (t *opened) turn(k string, page panelview.Page) { t.table(turned(t.req.Host.Tables, k, page)) }
+
+func (t *opened) table(tables map[string]realtime.PanelTable) {
+	if t.live != nil {
+		t.req.Host.Tables = tables
+		t.live.SetHost(t.req.Host)
+	}
+}
+
+// with is what a window chose, by block, with another choice in block k: klados
+// has the old one.
+func with[T any](all map[string]T, k string, choice T) map[string]T {
+	out := map[string]T{}
+	maps.Copy(out, all)
+	out[k] = choice
 	return out
+}
+
+func expanded(tables map[string]realtime.PanelTable, k string, rows []string) map[string]realtime.PanelTable {
+	t := tables[k]
+	t.Expanded = rows
+	return with(tables, k, t)
+}
+
+func turned(tables map[string]realtime.PanelTable, k string, page panelview.Page) map[string]realtime.PanelTable {
+	t := tables[k]
+	t.Offset, t.Count, t.Sort, t.Search, t.Again = page.Offset, panelview.PageSize, page.Sort, page.Search, page.Again
+	return with(tables, k, t)
 }
 
 // text reads a long text of the state on screen.

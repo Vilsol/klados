@@ -26,6 +26,7 @@ type Model struct {
 	Actions  []*Action `json:"actions,omitzero"`
 	Entry    *Entry    `json:"entry,omitzero"`
 	Dialog   *Dialog   `json:"dialog,omitzero"`
+	Draft    *Draft    `json:"draft,omitzero"`
 }
 
 // ReadOnly says a cluster is in read-only mode.
@@ -411,6 +412,7 @@ type TableRow struct {
 type Window struct {
 	Offset int `json:"offset"`
 	Count  int `json:"count"`
+	Found  int `json:"found"`
 }
 
 // ViewRef is what a view table's renderer opens: a realtime ViewQuery in

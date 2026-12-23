@@ -1,0 +1,54 @@
+{
+  "model": "model/1.0",
+  "slot": "settings",
+  "template": "settings",
+  "blocks": [
+    {
+      "t": "form",
+      "k": "0",
+      "id": "main",
+      "layout": "stack",
+      "inputs": [
+        {
+          "t": "input",
+          "k": "0:interval",
+          "id": "interval",
+          "type": "number",
+          "label": "Refresh interval",
+          "value": 30,
+          "step": 1,
+          "integer": true
+        },
+        {
+          "t": "input",
+          "k": "0:useToken",
+          "id": "useToken",
+          "type": "toggle",
+          "label": "Use a token",
+          "value": true
+        },
+        {
+          "t": "input",
+          "k": "0:token",
+          "id": "token",
+          "type": "text",
+          "label": "Token",
+          "required": true,
+          "error": "This field is required.",
+          "sensitive": true,
+          "maxLength": 1024
+        }
+      ],
+      "submit": {
+        "t": "action",
+        "k": "0:submit:save",
+        "id": "save",
+        "label": "Save",
+        "kind": "saveSettings",
+        "intent": "default",
+        "mutates": false
+      },
+      "inputRev": 0
+    }
+  ]
+}

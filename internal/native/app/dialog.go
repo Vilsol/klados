@@ -82,6 +82,8 @@ func (a *App) openDialog(t *opened, act *model.Action) {
 				}
 			},
 			SelectTab: d.selectTab,
+			OpenRows:  func(k string, rows []string) { d.table(expanded(d.req.Host.Tables, k, rows)) },
+			Page:      func(k string, page panelview.Page) { d.table(turned(d.req.Host.Tables, k, page)) },
 			Reveal: func(secret *model.ValueSecret, copies bool, done func(string, error)) {
 				a.reveal(d.ctx, d.shown, secret, copies, done)
 			},
@@ -111,6 +113,13 @@ func (d *dialog) input(in realtime.PanelInput) {
 func (d *dialog) selectTab(k, id string) {
 	if d.live != nil && d.req.Host.Tabs[k] != id {
 		d.req.Host.Tabs = with(d.req.Host.Tabs, k, id)
+		d.live.SetHost(d.req.Host)
+	}
+}
+
+func (d *dialog) table(tables map[string]realtime.PanelTable) {
+	if d.live != nil {
+		d.req.Host.Tables = tables
 		d.live.SetHost(d.req.Host)
 	}
 }

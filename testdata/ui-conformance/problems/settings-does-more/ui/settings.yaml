@@ -1,0 +1,12 @@
+schema: ui/1.0
+slot: settings
+id: main
+label: Settings
+blocks:
+  - form:
+      id: main
+      inputs:
+        - {id: name, label: Name, type: text}
+      submit:
+        label: Save
+        apply: {object: "{'apiVersion': 'apps/v1', 'kind': 'Deployment', 'metadata': {'name': input.name}}"}

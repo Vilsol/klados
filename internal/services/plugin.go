@@ -71,6 +71,9 @@ type PluginService struct {
 	quitting context.Context
 	quit     context.CancelFunc
 
+	// settingsMu is held from reading the settings to writing them back.
+	settingsMu sync.Mutex
+
 	mu sync.RWMutex
 	// announcing: Startup has told how many plugins there are, so whoever
 	// changes that from now on tells it.

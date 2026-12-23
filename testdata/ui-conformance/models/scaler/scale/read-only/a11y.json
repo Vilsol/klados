@@ -51,7 +51,7 @@
   ]},
   {"role":"group","name":"Approval token","children":[
     "Approval token",
-    {"role":"textbox","name":"Approval token","disabled":true},
+    {"role":"textbox","name":"Approval token","description":"Read-only mode is on for prod","disabled":true},
     {"role":"button","name":"Show Approval token","pressed":false},
     "Read-only mode is on for prod"
   ]},

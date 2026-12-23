@@ -32,6 +32,7 @@ const handlers = {
   reveal: async () => "",
   actionHost: {shown: () => undefined, run: async () => ({status: "ok" as const})},
   onexpandrows: () => undefined,
+  onpage: () => undefined,
 };
 
 describe("conformance models", () => {

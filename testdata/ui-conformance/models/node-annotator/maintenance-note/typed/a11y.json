@@ -1,0 +1,22 @@
+[
+  "A note for whoever looks at the nodes while you work on them.",
+  {"role":"group","name":"Name","children":[
+    "Name",
+    {"role":"textbox","name":"Name","required":true,"value":"swap"}
+  ]},
+  {"role":"group","name":"Namespace","children":[
+    "Namespace",
+    {"role":"combobox","name":"Namespace","expanded":false,"required":true,"children":[
+      "shop"
+    ]}
+  ]},
+  {"role":"group","name":"Note","children":[
+    "Note",
+    {"role":"textbox","name":"Note","required":true,"value":"Disk is swapped\non Monday"}
+  ]},
+  {"role":"group","name":"Urgent","children":[
+    {"role":"switch","name":"Urgent","checked":true},
+    "Urgent"
+  ]},
+  {"role":"button","name":"Create note"}
+]

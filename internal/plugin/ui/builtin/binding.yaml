@@ -13,6 +13,8 @@ blocks:
       blocks:
         - table:
             rows: "self.?subjects.orValue([])"
+            paged: true
+            rowKey: "[row.kind, row.?namespace.orValue(''), row.name].join('/')"
             empty: No subjects
             columns:
               - {label: Kind, value: {text: row.kind}}

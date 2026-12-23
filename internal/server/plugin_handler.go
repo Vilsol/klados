@@ -210,7 +210,7 @@ func (h *PluginHandler) GetPluginMetricQueries(ctx context.Context, req *kladosv
 }
 
 func (h *PluginHandler) GetPluginSettings(ctx context.Context, req *kladosv1.PluginNameRequest) (*kladosv1.PluginSettingsResponse, error) {
-	val, err := h.svc.GetPluginSettings(req.GetName())
+	val, err := h.svc.PluginSettingsForUser(req.GetName())
 	if err != nil {
 		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
 	}

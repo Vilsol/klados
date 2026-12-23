@@ -57,22 +57,23 @@ func (p panelPlugins) Plugin(name string) (panel.Plugin, bool) {
 		return panel.Plugin{}, false
 	}
 	allows, functions := ui.ManifestPermissions(m), map[string]types.DataFunction{}
+	var defaults map[string]any
 	if m.Extensions != nil {
+		if m.Extensions.Settings != nil {
+			defaults = services.SettingDefaults(m.Extensions.Settings.Schema)
+		}
 		for _, f := range m.Extensions.Data {
 			functions[f.Name] = f
 		}
 	}
-	return panel.Plugin{Version: m.Version, UI: set, Allows: allows, Metrics: m.Permissions != nil && m.Permissions.Metrics != nil && *m.Permissions.Metrics, Functions: functions, Enriches: func(gvr string) bool {
+	return panel.Plugin{Version: m.Version, UI: set, Allows: allows, Metrics: m.Permissions != nil && m.Permissions.Metrics != nil && *m.Permissions.Metrics, Functions: functions, SettingDefaults: defaults, Enriches: func(gvr string) bool {
 		return m.Extensions != nil && m.Extensions.Enrichers != nil && slices.Contains(m.Extensions.Enrichers.Gvrs, gvr) && allows(gvr, "get")
 	}}, true
 }
 
-func (p panelPlugins) Settings(name string) map[string]any {
-	var out map[string]any
-	if s, err := p.GetPluginSettings(name); err != nil || json.Unmarshal([]byte(s), &out) != nil {
-		return nil
-	}
-	return out
+func (p panelPlugins) Settings(name string) (map[string]any, []string) {
+	_, set, _ := p.ActivePlugin(name)
+	return p.ShownSettings(name, set)
 }
 
 func (p panelPlugins) WatchSettings(_ string, fn func()) func() {

@@ -148,25 +148,29 @@
           "id": "kind",
           "label": "Kind",
           "align": "start",
-          "width": "auto"
+          "width": "auto",
+          "sortable": true
         },
         {
           "id": "name",
           "label": "Name",
           "align": "start",
-          "width": "auto"
+          "width": "auto",
+          "sortable": true
         },
         {
           "id": "namespace",
           "label": "Namespace",
           "align": "start",
-          "width": "auto"
+          "width": "auto",
+          "sortable": true
         },
         {
           "id": "api-version",
           "label": "API version",
           "align": "start",
-          "width": "auto"
+          "width": "auto",
+          "sortable": true
         }
       ],
       "rows": [
@@ -306,9 +310,10 @@
       ],
       "window": {
         "offset": 0,
-        "count": 4
+        "count": 4,
+        "found": 4
       },
-      "search": true,
+      "search": false,
       "select": "none",
       "empty": "Nothing applied yet"
     },
