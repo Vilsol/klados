@@ -1,0 +1,30 @@
+# What the Rollout of rollout.yaml owns.
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata: {name: checkout-5f6d, namespace: shop, uid: rs1, annotations: {rollout.argoproj.io/revision: "1"}, ownerReferences: [{apiVersion: argoproj.io/v1alpha1, kind: Rollout, name: checkout, uid: r0000000-0000-4000-8000-000000000001}]}
+status: {replicas: 1}
+---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata: {name: checkout-8c7b, namespace: shop, uid: rs2, annotations: {rollout.argoproj.io/revision: "2"}, ownerReferences: [{apiVersion: argoproj.io/v1alpha1, kind: Rollout, name: checkout, uid: r0000000-0000-4000-8000-000000000001}]}
+status: {replicas: 2}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: checkout-5f6d-abcde, namespace: shop, uid: p1, ownerReferences: [{apiVersion: apps/v1, kind: ReplicaSet, name: checkout-5f6d, uid: rs1}]}
+status: {phase: Running}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: checkout-8c7b-fghij, namespace: shop, uid: p2, ownerReferences: [{apiVersion: apps/v1, kind: ReplicaSet, name: checkout-8c7b, uid: rs2}]}
+status: {phase: Running}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: checkout-8c7b-klmno, namespace: shop, uid: p3, ownerReferences: [{apiVersion: apps/v1, kind: ReplicaSet, name: checkout-8c7b, uid: rs2}]}
+status: {phase: Pending}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisRun
+metadata: {name: checkout-8c7b-2-3, namespace: shop, uid: ar1, ownerReferences: [{apiVersion: argoproj.io/v1alpha1, kind: Rollout, name: checkout, uid: r0000000-0000-4000-8000-000000000001}]}
+status: {phase: Running}

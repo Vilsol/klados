@@ -29,7 +29,7 @@ import (
 
 // Vocabulary is the newest version of the vocabulary this klados knows
 // (schemas.vocabulary; a test compares them).
-const Vocabulary = "ui/1.0"
+const Vocabulary = "ui/1.1"
 
 type schemas struct {
 	template, fragment *jsonschema.Schema

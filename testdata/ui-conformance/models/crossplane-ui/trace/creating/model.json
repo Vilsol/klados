@@ -1,0 +1,303 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "trace",
+  "label": "Composition",
+  "blocks": [
+    {
+      "t": "conditions",
+      "k": "0",
+      "columns": [
+        "type",
+        "status",
+        "reason",
+        "message",
+        "lastTransitionTime"
+      ],
+      "rows": [
+        {
+          "type": "Synced",
+          "status": "True",
+          "reason": "ReconcileSuccess",
+          "lastTransitionTime": "2026-12-20T11:30:00Z",
+          "tone": "ok"
+        },
+        {
+          "type": "Ready",
+          "status": "False",
+          "reason": "Creating",
+          "message": "Unready resources: db",
+          "lastTransitionTime": "2026-12-20T11:30:00Z",
+          "tone": "error"
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "1",
+      "title": "Composed resources",
+      "blocks": [
+        {
+          "t": "tree",
+          "k": "1.0",
+          "nodes": [
+            {
+              "k": "platform.example.org.v1alpha1.xdatabases||orders-7k2pq",
+              "label": "XDatabase/orders-7k2pq",
+              "value": {
+                "t": "badge",
+                "text": "Creating",
+                "tone": "warn"
+              },
+              "ref": {
+                "gvr": "platform.example.org.v1alpha1.xdatabases",
+                "kind": "XDatabase",
+                "name": "orders-7k2pq",
+                "text": "orders-7k2pq"
+              },
+              "children": [
+                {
+                  "k": "network.example.org.v1alpha1.xnetworks||orders-7k2pq-net",
+                  "label": "XNetwork/orders-7k2pq-net",
+                  "value": {
+                    "t": "badge",
+                    "text": "Ready",
+                    "tone": "ok"
+                  },
+                  "ref": {
+                    "gvr": "network.example.org.v1alpha1.xnetworks",
+                    "group": "network.example.org",
+                    "kind": "XNetwork",
+                    "name": "orders-7k2pq-net",
+                    "text": "XNetwork/orders-7k2pq-net",
+                    "served": true
+                  },
+                  "children": [
+                    {
+                      "k": "ec2.aws.upbound.io.v1beta1.vpcs||orders-7k2pq-vpc",
+                      "label": "VPC/orders-7k2pq-vpc",
+                      "value": {
+                        "t": "badge",
+                        "text": "Ready",
+                        "tone": "ok"
+                      },
+                      "ref": {
+                        "gvr": "ec2.aws.upbound.io.v1beta1.vpcs",
+                        "group": "ec2.aws.upbound.io",
+                        "kind": "VPC",
+                        "name": "orders-7k2pq-vpc",
+                        "text": "VPC/orders-7k2pq-vpc",
+                        "served": true
+                      }
+                    }
+                  ]
+                },
+                {
+                  "k": "rds.aws.upbound.io.v1beta1.instances||orders-7k2pq-db",
+                  "label": "Instance/orders-7k2pq-db",
+                  "value": {
+                    "t": "badge",
+                    "text": "Creating",
+                    "tone": "warn"
+                  },
+                  "ref": {
+                    "gvr": "rds.aws.upbound.io.v1beta1.instances",
+                    "group": "rds.aws.upbound.io",
+                    "kind": "Instance",
+                    "name": "orders-7k2pq-db",
+                    "text": "Instance/orders-7k2pq-db",
+                    "served": true
+                  }
+                },
+                {
+                  "k": "kubernetes.crossplane.io.v1alpha2.objects||orders-7k2pq-secret",
+                  "label": "Object orders-7k2pq-secret",
+                  "ref": {
+                    "gvr": "kubernetes.crossplane.io.v1alpha2.objects",
+                    "group": "kubernetes.crossplane.io",
+                    "kind": "Object",
+                    "name": "orders-7k2pq-secret",
+                    "text": "Object/orders-7k2pq-secret",
+                    "served": true
+                  },
+                  "tone": "warn",
+                  "detail": "kubernetes.crossplane.io.v1alpha2.objects is not declared by the plugin (a lookup needs get)"
+                },
+                {
+                  "k": "rds.aws.upbound.io.v1beta1.parametergroups||orders-7k2pq-params",
+                  "label": "ParameterGroup orders-7k2pq-params",
+                  "ref": {
+                    "gvr": "rds.aws.upbound.io.v1beta1.parametergroups",
+                    "group": "rds.aws.upbound.io",
+                    "kind": "ParameterGroup",
+                    "name": "orders-7k2pq-params",
+                    "text": "ParameterGroup/orders-7k2pq-params",
+                    "served": true
+                  },
+                  "tone": "warn",
+                  "detail": "Does not exist"
+                }
+              ]
+            }
+          ],
+          "expandDepth": 3
+        }
+      ]
+    },
+    {
+      "t": "table",
+      "k": "2",
+      "source": "rows",
+      "title": "Resource references",
+      "total": 5,
+      "columns": [
+        {
+          "id": "kind",
+          "label": "Kind",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "name",
+          "label": "Name",
+          "align": "start",
+          "width": "auto"
+        }
+      ],
+      "rows": [
+        {
+          "k": "0",
+          "cells": [
+            {
+              "t": "text",
+              "text": "XNetwork",
+              "sort": "XNetwork"
+            },
+            {
+              "t": "ref",
+              "text": "XNetwork/orders-7k2pq-net",
+              "ref": {
+                "gvr": "network.example.org.v1alpha1.xnetworks",
+                "group": "network.example.org",
+                "kind": "XNetwork",
+                "name": "orders-7k2pq-net",
+                "text": "XNetwork/orders-7k2pq-net",
+                "served": true
+              },
+              "sort": "XNetwork/orders-7k2pq-net"
+            }
+          ]
+        },
+        {
+          "k": "1",
+          "cells": [
+            {
+              "t": "text",
+              "text": "Instance",
+              "sort": "Instance"
+            },
+            {
+              "t": "ref",
+              "text": "Instance/orders-7k2pq-db",
+              "ref": {
+                "gvr": "rds.aws.upbound.io.v1beta1.instances",
+                "group": "rds.aws.upbound.io",
+                "kind": "Instance",
+                "name": "orders-7k2pq-db",
+                "text": "Instance/orders-7k2pq-db",
+                "served": true
+              },
+              "sort": "Instance/orders-7k2pq-db"
+            }
+          ]
+        },
+        {
+          "k": "2",
+          "cells": [
+            {
+              "t": "text",
+              "text": "Object",
+              "sort": "Object"
+            },
+            {
+              "t": "ref",
+              "text": "Object/orders-7k2pq-secret",
+              "ref": {
+                "gvr": "kubernetes.crossplane.io.v1alpha2.objects",
+                "group": "kubernetes.crossplane.io",
+                "kind": "Object",
+                "name": "orders-7k2pq-secret",
+                "text": "Object/orders-7k2pq-secret",
+                "served": true
+              },
+              "sort": "Object/orders-7k2pq-secret"
+            }
+          ]
+        },
+        {
+          "k": "3",
+          "cells": [
+            {
+              "t": "text",
+              "text": "ParameterGroup",
+              "sort": "ParameterGroup"
+            },
+            {
+              "t": "ref",
+              "text": "ParameterGroup/orders-7k2pq-params",
+              "ref": {
+                "gvr": "rds.aws.upbound.io.v1beta1.parametergroups",
+                "group": "rds.aws.upbound.io",
+                "kind": "ParameterGroup",
+                "name": "orders-7k2pq-params",
+                "text": "ParameterGroup/orders-7k2pq-params",
+                "served": true
+              },
+              "sort": "ParameterGroup/orders-7k2pq-params"
+            }
+          ]
+        },
+        {
+          "k": "4",
+          "cells": [
+            {
+              "t": "text",
+              "text": "Role",
+              "sort": "Role"
+            },
+            {
+              "t": "ref",
+              "state": "error",
+              "error": "ui/trace.yaml:25:38: refOf: a reference needs a kind and a name"
+            }
+          ]
+        }
+      ],
+      "search": false,
+      "select": "none",
+      "empty": "Nothing composed yet"
+    },
+    {
+      "t": "actions",
+      "k": "3",
+      "align": "start",
+      "actions": [
+        {
+          "t": "action",
+          "k": "3:pause",
+          "id": "pause",
+          "label": "Pause",
+          "kind": "patch",
+          "intent": "default",
+          "mutates": true,
+          "undo": true,
+          "target": {
+            "gvr": "platform.example.org.v1alpha1.xdatabases",
+            "kind": "XDatabase",
+            "name": "orders-7k2pq"
+          }
+        }
+      ]
+    }
+  ]
+}

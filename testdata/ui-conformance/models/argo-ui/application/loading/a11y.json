@@ -1,0 +1,111 @@
+[
+  {"role":"field","name":"Sync","children":[
+    "OutOfSync",
+    {"role":"button","name":"Copy OutOfSync"}
+  ]},
+  {"role":"field","name":"Health","children":[
+    "Degraded",
+    {"role":"button","name":"Copy Degraded"}
+  ]},
+  {"role":"field","name":"Revision","children":[
+    "4f2a9c1",
+    {"role":"button","name":"Copy 4f2a9c1"}
+  ]},
+  {"role":"field","name":"Repository","children":[
+    {"role":"link","name":"git.example.com/shop.git","description":"https://git.example.com/shop.git"},
+    {"role":"button","name":"Copy https://git.example.com/shop.git"}
+  ]},
+  {"role":"region","name":"Managed objects","children":[
+    {"role":"heading","name":"Managed objects","level":3},
+    {"role":"button","name":"As a list","pressed":false},
+    {"role":"group","name":"Graph","children":[
+      {"role":"link","name":"Application shop Degraded"},
+      {"role":"link","name":"Deployment checkout"},
+      {"role":"link","name":"Deployment worker"},
+      {"role":"link","name":"Service checkout"},
+      {"role":"link","name":"Ingress checkout"}
+    ]}
+  ]},
+  "Resources",
+  {"role":"grid","name":"Resources","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Kind"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Name"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Sync"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Health"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "Deployment"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"link","name":"checkout","description":"Deployment"}
+      ]},
+      {"role":"gridcell","children":[
+        "Synced"
+      ]},
+      {"role":"gridcell","children":[
+        "Degraded"
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "Deployment"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"link","name":"worker","description":"Deployment"}
+      ]},
+      {"role":"gridcell","children":[
+        "OutOfSync"
+      ]},
+      {"role":"gridcell","children":[
+        "Missing"
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "Service"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"link","name":"checkout","description":"Service"}
+      ]},
+      {"role":"gridcell","children":[
+        "Synced"
+      ]},
+      {"role":"gridcell","children":[
+        "Healthy"
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "Ingress"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"link","name":"checkout","description":"Ingress"}
+      ]},
+      {"role":"gridcell","children":[
+        "Synced"
+      ]},
+      {"role":"gridcell","children":[
+        "Healthy"
+      ]}
+    ]}
+  ]},
+  {"role":"region","name":"History","children":[
+    {"role":"heading","name":"History","level":3},
+    "Nothing to show"
+  ]},
+  {"role":"button","name":"Sync"},
+  {"role":"button","name":"Refresh","description":"Changes applications shop at once"},
+  {"role":"note","children":[
+    "Not everything was read yet."
+  ]}
+]

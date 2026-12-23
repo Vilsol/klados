@@ -32,6 +32,9 @@ type caseInputs struct {
 	// is a JSON merge patch over it (null deletes).
 	Object string         `json:"object"`
 	Patch  map[string]any `json:"patch"`
+	// Objects are fixtures with the other objects of the cluster, a document each:
+	// lookups, trees and graphs find them. Without any they are loading.
+	Objects []string `json:"objects"`
 	// Output is the plugin output's state: fresh (default), stale, pending,
 	// error, unavailable. Its value is the fixture's plugins.<key>; StaleFor
 	// is how long a stale value has been outdated at host.now.
@@ -340,6 +343,27 @@ func assertValidModel(t testing.TB, js []byte) {
 	}
 }
 
+// clusterOf is the cluster with the objects of a case.
+func clusterOf(t testing.TB, in caseInputs) *objects {
+	t.Helper()
+	o := &objects{t: t, kinds: in.Kinds, byGVR: map[string][]map[string]any{}}
+	for _, file := range in.Objects {
+		src, err := os.ReadFile(conformanceDir(t, "fixtures", file))
+		testza.AssertNoError(t, err)
+		for _, doc := range strings.Split(string(src), "\n---\n") {
+			obj := readValue(t, []byte(doc)).(map[string]any)
+			group, _, grouped := strings.Cut(obj["apiVersion"].(string), "/")
+			if !grouped {
+				group = ""
+			}
+			gvr, ok := in.Kinds.Resolve(group, obj["kind"].(string))
+			testza.AssertTrue(t, ok, obj["kind"])
+			o.byGVR[gvr] = append(o.byGVR[gvr], obj)
+		}
+	}
+	return o
+}
+
 func marshalModel(t testing.TB, m *Model) []byte {
 	t.Helper()
 	js, err := json.MarshalIndent(m, "", "  ")
@@ -371,11 +395,20 @@ func runModelCases(t *testing.T, dir string, tmpl *Template, plugin, version str
 			var in caseInputs
 			testza.AssertNoError(t, k8syaml.UnmarshalStrict(src, &in))
 			b, dialog := caseBindings(t, tmpl, plugin, version, in)
+			evaluate := func() *Result {
+				if dialog != "" {
+					return EvaluateDialog(context.Background(), tmpl, dialog, b)
+				}
+				return Evaluate(context.Background(), tmpl, b)
+			}
 			var r *Result
-			if dialog != "" {
-				r = EvaluateDialog(context.Background(), tmpl, dialog, b)
+			if in.Objects == nil {
+				r = evaluate()
 			} else {
-				r = Evaluate(context.Background(), tmpl, b)
+				perms := ManifestPermissions(manifest(t, orText(conformanceManifests[plugin], specSnippetManifest)))
+				cluster := clusterOf(t, in)
+				b.Data = ResolveSources(context.Background(), Sources(context.Background(), tmpl, b), cluster, perms)
+				r = WithReads(context.Background(), b, cluster, perms, evaluate)
 			}
 			if r.Model == nil {
 				t.Fatalf("no model: status %d %s", r.Status, r.Message)

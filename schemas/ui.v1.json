@@ -734,6 +734,7 @@
         "logs": { "$ref": "#/$defs/LogsSpec", "description": "logs: the host's log viewer." },
         "chart": { "$ref": "#/$defs/ChartSpec", "description": "chart: a metrics chart." },
         "terminal": { "$ref": "#/$defs/TerminalSpec", "description": "terminal: a shell, on a click." },
+        "graph": { "$ref": "#/$defs/GraphSpec", "description": "graph: things and the lines between them." },
         "related": { "$ref": "#/$defs/SelfOnly", "description": "related: the host's related panel." },
         "metadata": { "$ref": "#/$defs/SelfOnly", "description": "metadata: the host's metadata view." },
         "overview": { "$ref": "#/$defs/SelfOnly", "description": "overview: the host's overview of the object." },
@@ -751,7 +752,7 @@
         { "required": ["columns"], "not": { "required": ["conditions"] } },
         { "required": ["grid"] }, { "required": ["card"] }, { "required": ["repeat"] },
         { "required": ["table"] }, { "required": ["list"] }, { "required": ["tree"] }, { "required": ["conditions"] }, { "required": ["timeline"] }, { "required": ["steps"] },
-        { "required": ["events"] }, { "required": ["logs"] }, { "required": ["chart"] }, { "required": ["terminal"] }, { "required": ["related"] }, { "required": ["metadata"] }, { "required": ["overview"] }, { "required": ["yaml"] },
+        { "required": ["events"] }, { "required": ["logs"] }, { "required": ["chart"] }, { "required": ["terminal"] }, { "required": ["graph"] }, { "required": ["related"] }, { "required": ["metadata"] }, { "required": ["overview"] }, { "required": ["yaml"] },
         { "required": ["form"] }, { "required": ["actions"] }, { "required": ["include"] }
       ],
       "dependentSchemas": {
@@ -781,6 +782,7 @@
         "logs": { "$ref": "#/$defs/BlockLogs" },
         "chart": { "$ref": "#/$defs/BlockChart" },
         "terminal": { "$ref": "#/$defs/BlockTerminal" },
+        "graph": { "$ref": "#/$defs/BlockGraph" },
         "related": { "$ref": "#/$defs/BlockRelated" },
         "metadata": { "$ref": "#/$defs/BlockMetadata" },
         "overview": { "$ref": "#/$defs/BlockOverview" },
@@ -1134,30 +1136,56 @@
     },
     "BlockTree": {
       "x-element": "tree", "x-since": "1.0",
-      "description": "A tree from an expression: roots, and children per node. Host sources (ownership, references) are ui/1.1. Object form. Accessibility: tree and treeitem. go-gui: Tree.",
+      "description": "A tree from an expression: roots, and children per node; or of what klados finds: the fields of a schema, or objects that belong together (ui/1.1). Object form. Accessibility: tree and treeitem. go-gui: Tree.",
       "$ref": "#/$defs/BlockShared", "required": ["tree"], "unevaluatedProperties": false,
       "properties": { "tree": { "$ref": "#/$defs/TreeSpec", "description": "The tree." } },
       "examples": [{ "tree": { "roots": "spec.?resourceRefs.orValue([])", "node": { "label": "${item.kind}/${item.name}" } } }]
     },
     "TreeSpec": {
       "type": "object", "description": "A tree, exactly one of roots, with node, or source.", "additionalProperties": false, "patternProperties": { "^x-": {} },
-      "oneOf": [{ "required": ["roots", "node"] }, { "required": ["source"], "not": { "anyOf": [{ "required": ["children"] }, { "required": ["node"] }] } }],
+      "oneOf": [{ "required": ["roots", "node"], "not": { "required": ["source"] } }, { "required": ["source"], "not": { "anyOf": [{ "required": ["roots"] }, { "required": ["children"] }] } }],
+      "if": { "properties": { "source": { "required": ["schema"] } }, "required": ["source"] }, "then": { "properties": { "node": false } },
       "properties": {
         "source": { "$ref": "#/$defs/TreeSource", "description": "What klados makes the nodes of." },
         "roots": { "$ref": "#/$defs/CelList", "description": "The top-level nodes." },
         "children": { "$ref": "#/$defs/CelList", "description": "A node's children, item bound." },
-        "node": { "$ref": "#/$defs/TreeNode", "description": "How each node draws, item bound." },
+        "node": { "$ref": "#/$defs/TreeNode", "description": "How each node draws, item bound. Of ownership and references, item is the object; without a node its kind and name are drawn, and it opens the object." },
         "expandDepth": { "type": "integer", "minimum": 0, "default": 1, "description": "Levels open at first." },
         "maxNodes": { "type": "integer", "minimum": 1, "maximum": 2000, "default": 500, "description": "Nodes drawn at most." },
         "empty": { "$ref": "#/$defs/Empty", "default": "Nothing to show", "description": "Shown with no rows." }
       }
     },
     "TreeSource": {
-      "type": "object", "description": "The fields of an OpenAPI schema with their types, those of a list or a map being those of what it holds. Below expandDepth they are read when the user opens the field above.", "required": ["schema"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "type": "object", "description": "What klados makes the nodes of, exactly one of: the fields of an OpenAPI schema, the objects that others own, or those that others name.", "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "oneOf": [{ "required": ["schema"] }, { "required": ["ownership"] }, { "required": ["references"] }],
+      "if": { "required": ["search"] }, "then": { "required": ["schema"] },
       "properties": {
-        "schema": { "$ref": "#/$defs/CelMap", "description": "The schema, as in a CustomResourceDefinition." },
-        "search": { "$ref": "#/$defs/CelString", "description": "Only the fields with this in their name, or at the end of their path, in the fields around them." }
+        "schema": { "$ref": "#/$defs/CelMap", "description": "The fields of an OpenAPI schema, as in a CustomResourceDefinition, with their types, those of a list or a map being those of what it holds. Below expandDepth they are read when the user opens the field above." },
+        "search": { "$ref": "#/$defs/CelString", "description": "With schema: only the fields with this in their name, or at the end of their path, in the fields around them." },
+        "ownership": { "$ref": "#/$defs/OwnershipSource", "description": "An object, what it owns, and what that owns." },
+        "references": { "$ref": "#/$defs/ReferencesSource", "description": "An object, those it names, and those that they name." }
       }
+    },
+    "OwnershipSource": {
+      "x-since": "1.1",
+      "type": "object", "description": "An object and what it owns, by metadata.ownerReferences, kept up to date.", "required": ["root", "kinds"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": {
+        "root": { "$ref": "#/$defs/CelRef", "description": "The object it begins with. Another than self needs get on its kind, which has to be a constant." },
+        "kinds": { "type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": true, "items": { "$ref": "#/$defs/Gvr" }, "description": "The kinds of what is owned, in the order in which they are drawn. Each needs list and watch." },
+        "depth": { "type": "integer", "minimum": 1, "maximum": 4, "description": "Levels below the root; as many as there are kinds when left out, at most 4." }
+      },
+      "examples": [{ "root": "self", "kinds": ["apps.v1.replicasets", "core.v1.pods"] }]
+    },
+    "ReferencesSource": {
+      "x-since": "1.1",
+      "type": "object", "description": "An object and those that it names, node by node, kept up to date. Each kind needs get; an object of another kind is drawn with the reason why it was not read.", "required": ["root", "follow"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": {
+        "root": { "$ref": "#/$defs/CelRef", "description": "The object it begins with. Another than self needs get on its kind, which has to be a constant." },
+        "follow": { "$ref": "#/$defs/CelList", "description": "The refs of the objects that belong below the object that is item." },
+        "owned": { "type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": true, "items": { "$ref": "#/$defs/Gvr" }, "description": "Also what each object owns, of these kinds, as of ownership. Each needs list and watch." },
+        "depth": { "type": "integer", "minimum": 1, "maximum": 5, "default": 5, "description": "Levels below the root." }
+      },
+      "examples": [{ "root": "self", "follow": "item.?spec.resourceRefs.orValue([])" }]
     },
     "TreeNode": {
       "type": "object", "description": "A tree node.", "required": ["label"], "additionalProperties": false, "patternProperties": { "^x-": {} },
@@ -1302,6 +1330,45 @@
     "ChartMarker": {
       "type": "object", "description": "A horizontal line.", "required": ["value", "label"], "additionalProperties": false, "patternProperties": { "^x-": {} },
       "properties": { "value": { "$ref": "#/$defs/Cel", "description": "Where." }, "label": { "$ref": "#/$defs/Text", "description": "What." }, "tone": { "$ref": "#/$defs/Tone", "description": "Its tone." } }
+    },
+    "BlockGraph": {
+      "x-element": "graph", "x-since": "1.1",
+      "description": "Things and the lines between them, in layers along the direction of the lines. klados lays it out, so it is the same everywhere. Object form. Accessibility: the arrows go from node to node, Enter opens the object of one, and a button shows the graph as a list of the nodes with their lines. Web: SVG. go-gui: DrawCanvas.",
+      "$ref": "#/$defs/BlockShared", "required": ["graph"], "unevaluatedProperties": false,
+      "properties": { "graph": { "$ref": "#/$defs/GraphSpec", "description": "The graph." } },
+      "examples": [{ "graph": { "nodes": "[{'id': 'gateway'}, {'id': 'route'}]", "node": { "id": "item.id", "label": "${item.id}" }, "edges": "[{'from': 'gateway', 'to': 'route'}]" } }]
+    },
+    "GraphSpec": {
+      "type": "object", "description": "A graph, exactly one of nodes, with node, or source.", "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "oneOf": [{ "required": ["nodes", "node"], "not": { "required": ["source"] }, "properties": { "node": { "$ref": "#/$defs/GraphNode", "required": ["id"] } } }, { "required": ["source"], "not": { "anyOf": [{ "required": ["nodes"] }, { "required": ["edges"] }] }, "properties": { "node": { "$ref": "#/$defs/GraphNode", "properties": { "id": false } } } }],
+      "properties": {
+        "nodes": { "$ref": "#/$defs/CelList", "description": "What there is." },
+        "node": { "$ref": "#/$defs/GraphNode", "description": "How each node draws, item bound. Of a source, item is the object; without a node its kind and name are drawn, and it opens the object." },
+        "edges": { "$ref": "#/$defs/CelList", "description": "The lines: a list of {from, to, label?}, by the ids of the nodes; at most 1,000." },
+        "source": { "$ref": "#/$defs/GraphSource", "description": "The objects that klados finds, with a line to each from what it was found by." },
+        "layout": { "enum": ["layered-lr", "layered-tb"], "default": "layered-lr", "description": "The direction of the lines: to the right, or down." },
+        "maxNodes": { "type": "integer", "minimum": 1, "maximum": 300, "default": 150, "description": "Nodes drawn at most." },
+        "empty": { "$ref": "#/$defs/Empty", "default": "Nothing to show", "description": "Shown with no nodes." }
+      }
+    },
+    "GraphSource": {
+      "type": "object", "description": "As of a tree, exactly one of them.", "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "oneOf": [{ "required": ["ownership"] }, { "required": ["references"] }],
+      "properties": {
+        "ownership": { "$ref": "#/$defs/OwnershipSource", "description": "An object, what it owns, and what that owns." },
+        "references": { "$ref": "#/$defs/ReferencesSource", "description": "An object, those it names, and those that they name." }
+      }
+    },
+    "GraphNode": {
+      "type": "object", "description": "A node of a graph.", "required": ["label"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": {
+        "id": { "$ref": "#/$defs/CelString", "description": "What edges call it. Of several nodes with one id the first is drawn." },
+        "label": { "$ref": "#/$defs/Text", "description": "Its label." },
+        "group": { "$ref": "#/$defs/Text", "description": "Small text above the label: what kind of thing it is." },
+        "badge": { "$ref": "#/$defs/Value", "description": "A value beside the group." },
+        "ref": { "$ref": "#/$defs/CelRef", "description": "An object it opens." },
+        "tone": { "$ref": "#/$defs/Tone", "description": "Its tone." }
+      }
     },
     "BlockTerminal": {
       "x-element": "terminal", "x-since": "1.0",

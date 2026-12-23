@@ -6,6 +6,227 @@
 
 What the templates of the [conformance suite](../PLUGIN_UI.md#145-the-conformance-suite) tell the user, case by case: the outline that `klados plugin test` compares and a screen reader reads. `mise run ui:gallery` draws the same models as pictures into `frontend/gallery/out`, wide and narrow, dark and light.
 
+## argo-ui: application
+
+```yaml
+# Row 27 of docs/PLUGIN_UI.md, section 12: an Argo CD Application, with the graph
+# of what it manages down to the pods.
+schema: ui/1.1
+slot: detailTab
+id: application
+label: Argo CD
+gvr: argoproj.io.v1alpha1.applications
+blocks:
+  - fields:
+      layout: inline
+      items:
+        - {label: Sync, value: {badge: "status.?sync.status.orValue('Unknown')"}}
+        - {label: Health, value: {badge: "status.?health.status.orValue('Unknown')"}}
+        - {label: Revision, value: {text: "status.?sync.revision.orValue('')", mono: true}}
+        - {label: Repository, value: {link: spec.source.repoURL}}
+  - when: "has(status.operationState)"
+    section:
+      title: Last operation
+      blocks:
+        - steps: "[{'label': 'Started', 'detail': ''}, {'label': 'Sync', 'detail': status.operationState.?message.orValue('')}, {'label': 'Finished', 'detail': ''}]"
+          current: "status.operationState.phase == 'Running' ? 1 : status.operationState.phase == 'Succeeded' ? 3 : 1"
+          failed: "status.operationState.phase in ['Failed', 'Error']"
+          item: {label: "${item.label}", detail: "${item.detail}"}
+        - fields:
+            items:
+              - {label: Phase, value: {badge: status.operationState.phase}}
+              - {label: Started, value: {time: status.operationState.startedAt}}
+  - section:
+      title: Managed objects
+      blocks:
+        - graph:
+            source:
+              references:
+                root: self
+                follow: "item.kind == 'Application' ? item.status.?resources.orValue([]).map(r, {'group': r.?group.orValue(''), 'kind': r.kind, 'namespace': r.?namespace.orValue(''), 'name': r.name}) : []"
+                owned: [apps.v1.replicasets, core.v1.pods]
+            node:
+              group: "${item.kind}"
+              label: "${item.metadata.name}"
+              badge: {badge: "item.kind == 'Pod' ? item.status.phase : item.kind == 'Application' ? item.status.health.status : ''"}
+              tone: "item.kind == 'Pod' ? toneOf(item.status.phase) : ''"
+  - table:
+      title: Resources
+      rows: "status.?resources.orValue([])"
+      columns:
+        - {label: Kind, value: {text: row.kind}}
+        - {label: Name, value: {ref: "{'group': row.?group.orValue(''), 'kind': row.kind, 'namespace': row.?namespace.orValue(''), 'name': row.name}"}}
+        - {label: Sync, value: {badge: "row.?status.orValue('')"}}
+        - {label: Health, value: {badge: "row.?health.status.orValue('')"}}
+  - section:
+      title: History
+      blocks:
+        - timeline:
+            items: "status.?history.orValue([])"
+            item: {time: item.deployedAt, title: "${item.revision}", body: "by ${item.?initiatedBy.username.orValue('automation')}"}
+  - actions:
+      - id: refresh
+        label: Refresh
+        patch: {body: "{'metadata': {'annotations': {'argocd.argoproj.io/refresh': 'normal'}}}"}
+      - id: sync
+        label: Sync
+        intent: primary
+        patch: {body: "{'operation': {'initiatedBy': {'username': 'klados'}, 'sync': {'revision': status.?sync.revision.orValue('')}}}"}
+        confirm: {title: "Sync ${metadata.name}?", preview: true}
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/argo-ui/application/degraded">degraded</a></summary>
+
+```text
+detailTab "Argo CD"
+  field "Sync": OutOfSync (warn)
+  field "Health": Degraded (warn)
+  field "Revision": 4f2a9c1
+  field "Repository": git.example.com/shop.git <https://git.example.com/shop.git>
+  section "Last operation"
+    step "Started": done
+    step "Sync": done, successfully synced (all tasks run)
+    step "Finished": done
+    field "Phase": Succeeded (ok)
+    field "Started": 2026-12-20T11:40:00Z
+  section "Managed objects"
+    node "Application shop Degraded (warn)"
+      line to "checkout"
+      line to "worker"
+      line to "checkout"
+      line to "checkout"
+    node "Deployment checkout"
+      line to "checkout-6d5f7c9b8"
+      line to "checkout-7c4b9d6f5"
+    node "Deployment worker": Does not exist, warn
+    node "Service checkout"
+    node "Ingress checkout": networking.k8s.io.v1.ingresses is not declared by the plugin (a lookup needs get), warn
+    node "ReplicaSet checkout-6d5f7c9b8"
+    node "ReplicaSet checkout-7c4b9d6f5"
+      line to "checkout-7c4b9d6f5-k2x8p"
+      line to "checkout-7c4b9d6f5-zq4lw"
+    node "Pod checkout-7c4b9d6f5-k2x8p Running (ok)": ok
+    node "Pod checkout-7c4b9d6f5-zq4lw Failed (error)": error
+  table "Resources": Kind | Name | Sync | Health
+    row: Deployment | checkout | Synced (ok) | Degraded (warn)
+    row: Deployment | worker | OutOfSync (warn) | Missing (error)
+    row: Service | checkout | Synced (ok) | Healthy (ok)
+    row: Ingress | checkout | Synced (ok) | Healthy (ok)
+  section "History"
+    entry "4f2a9c1": 2026-12-20T11:40:12Z, by ada
+    entry "9b01c77": 2026-12-19T09:12:00Z, by automation
+  button "Refresh": patch
+  button "Sync": patch, asks Sync shop?
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/argo-ui/application/loading">loading</a></summary>
+
+```text
+detailTab "Argo CD"
+  field "Sync": OutOfSync (warn)
+  field "Health": Degraded (warn)
+  field "Revision": 4f2a9c1
+  field "Repository": git.example.com/shop.git <https://git.example.com/shop.git>
+  section "Managed objects"
+    node "Application shop Degraded (warn)"
+      line to "checkout"
+      line to "worker"
+      line to "checkout"
+      line to "checkout"
+    node "Deployment checkout"
+    node "Deployment worker"
+    node "Service checkout"
+    node "Ingress checkout"
+  table "Resources": Kind | Name | Sync | Health
+    row: Deployment | checkout | Synced (ok) | Degraded (warn)
+    row: Deployment | worker | OutOfSync (warn) | Missing (error)
+    row: Service | checkout | Synced (ok) | Healthy (ok)
+    row: Ingress | checkout | Synced (ok) | Healthy (ok)
+  section "History"
+  button "Refresh": patch
+  button "Sync": patch, asks Sync shop?
+  note: Not everything was read yet.
+```
+
+</details>
+
+## argo-ui: rollout
+
+```yaml
+# Row 28 of docs/PLUGIN_UI.md, section 12: an Argo Rollout, with the tree of its
+# revisions.
+schema: ui/1.1
+slot: detailTab
+id: rollout
+label: Rollout
+gvr: argoproj.io.v1alpha1.rollouts
+blocks:
+  - when: "has(spec.strategy.canary)"
+    steps: spec.strategy.canary.steps
+    current: "status.?currentStepIndex.orValue(0)"
+    failed: "status.?abort.orValue(false)"
+    item: {label: "${has(item.setWeight) ? 'Weight ' + string(item.setWeight) + '%' : has(item.pause) ? 'Pause' : 'Analysis'}"}
+  - fields:
+      items:
+        - {label: Canary weight, value: {meter: {value: "status.?canary.weights.canary.weight.orValue(0)", max: "100"}}}
+        - {label: Phase, value: {badge: "status.?phase.orValue('Unknown')"}}
+  - section:
+      title: Revisions
+      blocks:
+        - tree:
+            source: {ownership: {root: self, kinds: [apps.v1.replicasets, core.v1.pods, argoproj.io.v1alpha1.analysisruns], depth: 2}}
+            expandDepth: 2
+            node:
+              label: "${item.kind == 'ReplicaSet' ? 'Revision ' + item.metadata.annotations['rollout.argoproj.io/revision'] : item.metadata.name}"
+              value: {text: "item.kind == 'ReplicaSet' ? plural(item.status.replicas, 'pod') : item.kind == 'Rollout' ? '' : item.status.phase"}
+              tone: "item.kind == 'Pod' ? toneOf(item.status.phase) : ''"
+            empty: No revisions
+  - actions:
+      - id: promote
+        label: Promote
+        intent: primary
+        when: "has(status.pauseConditions)"
+        patch: {subresource: status, body: "{'status': {'pauseConditions': null, 'currentStepIndex': status.currentStepIndex + 1}}"}
+        confirm: "Go on with the next step of ${metadata.name}?"
+      - id: abort
+        label: Abort
+        intent: danger
+        when: "!status.?abort.orValue(false)"
+        patch: {subresource: status, body: "{'status': {'abort': true}}"}
+        confirm: "Abort the rollout of ${metadata.name}?"
+      - id: restart
+        label: Restart
+        patch: {body: "{'spec': {'restartAt': string(host.now)}}"}
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/argo-ui/rollout/canary">canary</a></summary>
+
+```text
+detailTab "Rollout"
+  step "Weight 20%": done
+  step "Pause": done
+  step "Weight 50%": current
+  step "Analysis": pending
+  step "Weight 100%": pending
+  field "Canary weight": 20% 20 / 100
+  field "Phase": Paused (warn)
+  section "Revisions"
+    node "checkout"
+      node "Revision 1": 1 pod
+        node "checkout-5f6d-abcde": Running, ok
+      node "Revision 2": 2 pods
+        node "checkout-8c7b-fghij": Running, ok
+        node "checkout-8c7b-klmno": Pending, info
+      node "checkout-8c7b-2-3": Running
+  button "Promote": patch, asks Go on with the next step of checkout?
+  button "Abort": patch, asks Abort the rollout of checkout?
+  button "Restart": patch
+```
+
+</details>
+
 ## cert-manager-ui: certificate-status
 
 ```yaml
@@ -238,6 +459,70 @@ detailTab "Certificate"
   button "Renew": patch, asks Renew certificate shop-tls? cert-manager issues a new certificate now and replaces the one in Secret shop-tls.
   button "Open Secret": open
   button "Copy DNS names": copy
+```
+
+</details>
+
+## crossplane-ui: trace
+
+```yaml
+# Row 36 of docs/PLUGIN_UI.md, section 12: a Crossplane composite resource, with
+# the tree that "crossplane beta trace" prints.
+schema: ui/1.1
+slot: detailTab
+id: trace
+label: Composition
+gvr: platform.example.org.v1alpha1.xdatabases
+blocks:
+  - conditions: null
+    polarity: {Synced: positive}
+  - section:
+      title: Composed resources
+      blocks:
+        - tree:
+            source: {references: {root: self, follow: "item.?spec.resourceRefs.orValue([]).filter(r, has(r.name)).map(r, refOf(r))"}}
+            expandDepth: 3
+            node:
+              label: "${item.kind}/${item.metadata.name}"
+              value: {badge: "conditionStatus(item, 'Ready') == 'True' ? 'Ready' : condition(item, 'Ready').?reason.orValue('Waiting')", tone: "conditionStatus(item, 'Ready') == 'True' ? 'ok' : 'warn'"}
+  - table:
+      title: Resource references
+      rows: "spec.?resourceRefs.orValue([])"
+      columns:
+        - {label: Kind, value: {text: row.kind}}
+        - {label: Name, value: {ref: refOf(row)}}
+      empty: Nothing composed yet
+  - actions:
+      - id: pause
+        label: Pause
+        when: "metadata.?annotations['crossplane.io/paused'].orValue('') != 'true'"
+        patch: {body: "{'metadata': {'annotations': {'crossplane.io/paused': 'true'}}}", undo: {body: "{'metadata': {'annotations': {'crossplane.io/paused': null}}}"}}
+      - id: resume
+        label: Resume
+        when: "metadata.?annotations['crossplane.io/paused'].orValue('') == 'true'"
+        patch: {body: "{'metadata': {'annotations': {'crossplane.io/paused': null}}}"}
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/crossplane-ui/trace/creating">creating</a></summary>
+
+```text
+detailTab "Composition"
+  condition "Synced": True, ReconcileSuccess, 2026-12-20T11:30:00Z
+  condition "Ready": False, Creating, Unready resources: db, 2026-12-20T11:30:00Z
+  section "Composed resources"
+    node "XDatabase/orders-7k2pq": Creating (warn)
+      node "XNetwork/orders-7k2pq-net": Ready (ok)
+        node "VPC/orders-7k2pq-vpc": Ready (ok)
+      node "Instance/orders-7k2pq-db": Creating (warn)
+      node "Object orders-7k2pq-secret": kubernetes.crossplane.io.v1alpha2.objects is not declared by the plugin (a lookup needs get), warn
+      node "ParameterGroup orders-7k2pq-params": Does not exist, warn
+  table "Resource references": Kind | Name
+    row: XNetwork | XNetwork/orders-7k2pq-net
+    row: Instance | Instance/orders-7k2pq-db
+    row: Object | Object/orders-7k2pq-secret
+    row: ParameterGroup | ParameterGroup/orders-7k2pq-params
+    row: Role | (error: ui/trace.yaml:25:38: refOf: a reference needs a kind and a name)
+  button "Pause": patch
 ```
 
 </details>
@@ -497,6 +782,96 @@ detailTab "Flux"
     row: Ingress | checkout | shop | networking.k8s.io/v1
   button "Resume": patch
   button "Open source": open
+```
+
+</details>
+
+## gateway-ui: gateway
+
+```yaml
+# Row 30 of docs/PLUGIN_UI.md, section 12: a Gateway, with the graph of the routes
+# attached to it and the Services that they lead to, also those that are missing.
+schema: ui/1.1
+slot: detailTab
+id: gateway
+label: Routing
+gvr: gateway.networking.k8s.io.v1.gateways
+data:
+  routes:
+    lookupAll:
+      gvr: gateway.networking.k8s.io.v1.httproutes
+      filter: "item.spec.?parentRefs.orValue([]).exists(p, p.name == args.name && p.?namespace.orValue(item.metadata.namespace) == args.namespace)"
+    args: {name: metadata.name, namespace: metadata.namespace}
+blocks:
+  - table:
+      title: Listeners
+      rows: spec.listeners
+      let: {state: "status.?listeners.orValue([]).filter(l, l.name == row.name)"}
+      columns:
+        - {label: Name, value: {text: row.name}}
+        - {label: Port, value: {number: row.port}}
+        - {label: Protocol, value: {text: row.protocol}}
+        - {label: Hostname, value: {text: "row.?hostname.orValue('*')"}}
+        - {label: Routes, value: {number: "size(let.state) == 0 ? 0 : let.state[0].attachedRoutes"}}
+      expand:
+        blocks:
+          - {conditions: "size(let.state) == 0 ? [] : let.state[0].conditions"}
+  - section:
+      title: Topology
+      blocks:
+        - graph:
+            source:
+              references:
+                root: self
+                follow: >-
+                  item.kind == 'Gateway' ? data.routes.map(r, ref('gateway.networking.k8s.io.v1.httproutes', r.metadata.namespace, r.metadata.name))
+                  : item.kind == 'HTTPRoute' ? item.spec.?rules.orValue([]).map(u, u.?backendRefs.orValue([])).flatten().map(b, refOf(b, item.metadata.namespace))
+                  : []
+            node:
+              group: "${item.kind}"
+              label: "${item.metadata.name}"
+              badge:
+                badge: "item.kind == 'Gateway' ? (isTrue(item, 'Programmed') ? 'Programmed' : 'Not programmed') : item.kind == 'HTTPRoute' ? (item.status.parents.all(p, isTrue({'status': p}, 'Accepted')) ? 'Accepted' : 'Refused') : ''"
+                tone: "item.kind == 'HTTPRoute' && !item.status.parents.all(p, isTrue({'status': p}, 'Accepted')) ? 'error' : 'ok'"
+  - repeat: data.routes
+    as: route
+    key: route.metadata.name
+    empty: No routes
+    blocks:
+      - section:
+          title: "${route.metadata.name}"
+          collapsible: true
+          blocks:
+            - repeat: route.status.parents
+              as: parent
+              blocks: [{conditions: parent.conditions}]
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/gateway-ui/gateway/routes">routes</a></summary>
+
+```text
+detailTab "Routing"
+  table "Listeners": Name | Port | Protocol | Hostname | Routes
+    row: http | 80 | HTTP | * | 1
+    row: https | 443 | HTTPS | *.shop.example.com | 2
+      condition "ResolvedRefs": False, InvalidCertificateRef, Secret shop-tls not found, 2026-12-20T10:00:00Z
+  section "Topology"
+    node "Gateway public Programmed (ok)"
+      line to "api"
+      line to "web"
+    node "HTTPRoute api Accepted (ok)"
+      line to "api-canary"
+      line to "api"
+    node "HTTPRoute web Refused (error)"
+      line to "api"
+      line to "web"
+    node "Service api-canary": Does not exist, warn
+    node "Service api"
+    node "Service web"
+  section "api"
+    condition "Accepted": True, Accepted, 2026-12-20T10:00:10Z
+  section "web"
+    condition "Accepted": False, NotAllowedByListeners, No listener allows routes from the namespace shop, 2026-12-20T10:00:10Z
 ```
 
 </details>

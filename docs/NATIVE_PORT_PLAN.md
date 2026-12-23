@@ -275,9 +275,9 @@ client hand-builds none of them. `docs/PLUGIN_UI.md` section 12, rows 11 to
 | C02 | Sparkline list column | 1 | 96 | list metrics | A cell painter in the list widget |
 | C03 | Event severity timeline with brush. **Done** (7.9.1) | 1 | 221 | the events View | A small canvas widget with a draggable range |
 
-Not in today's app, so not counted, but needed by the plugin vocabulary
-later: a graph (plugin UI wave 2, T42 and T43) and the `picture` block (T46,
-go-gui `Svg`). The editor spike's split diff covers the diff view.
+Not in today's app, so not counted, but needed by the plugin vocabulary:
+a graph (plugin UI wave 2, **done**: `widgets/tmpl/graph.go`, PLUGIN_UI.md 4.7.5) and
+later the `picture` block (T46, go-gui `Svg`). The editor spike's split diff covers the diff view.
 
 ### 2.6 (d) Shell, chrome and screens: 18 rows, 75 files, 9,782 lines
 
@@ -1321,7 +1321,7 @@ the old panels with its browser checks green; detail checks green.
 | N4.6 | `actions`: buttons and menu, confirmation, progress, result and undo over RunAction, and the `Action` handler behind every `onClick` (`panelview/actions.go`; `actions.go`, `menu.go`, `question.go`, `toasts.go`) | done; bulk actions wait for the protocol |
 | N4.7 | `table` with rows (sort, filter, windows, expanded rows, `paged`) and `conditions`, which is one (`panelview/table.go`, `table.go`) | done, with pages (T14) |
 | N4.8 | `table` over a view (`viewTable`): the app's list in a panel (`panelview/viewtable.go`, `viewcell.go`; `viewtable.go`) | done; bulk actions wait for the protocol |
-| N4.9 | `list`, `steps`, `timeline` (`collections.go`), `tree` | done; a `tree` with `roots` only, as its sources are T44's |
+| N4.9 | `list`, `steps`, `timeline` (`collections.go`), `tree`, `graph` (`graph.go`) | done |
 | N4.10 | `form` with the 15 inputs, and the `dialog` of a model with its steps (`panelview/forms*.go`; `form*.go`, `dialog.go`; the window: `app/dialog.go`) | done; a `code` input has no completion or checks from its `schema`, and dates are typed, without a calendar |
 | N4.11 | Host blocks: `metadata`, `related`, `events` (`host.go`, `internal/ui/detail`), code with a `source` (`code.go`), `yaml`, `logs` and `terminal` (`tools.go`, `app/paneltools.go`). This is N4.15 | done |
 | N4.12 | `chart` (this is N6.5; `chart.go`, 7.9.2) | done |
@@ -1477,8 +1477,10 @@ panel does (`Panel.revealFocus`). Only what has the keyboard gets a key, never w
 around it: `Place.Keys` is how the title of an item gets those of its list.
 
 **A tree** (`panelview.Tree`) has one stop for the keyboard and the arrows of a file
-tree; the level of a node is in its description. The web does not draw one, and
-the suite has none, so only `TestTree` and `TestTreeKeys` check it.
+tree; the level of a node is in its description. **A graph** has one stop, too: the arrows
+follow its lines (`panelview.Along`). Its lines are on canvases of at most 500 curves, because the toolkit
+drops a canvas with more than 200,000 triangles of a colour without a word, and are drawn again only when
+they changed or the keyboard went to another node.
 
 **Actions.** `panelview.Actions` is the web's `ActionRunner`: what needs no klados
 is done by the window (`Handlers.Action`), everything else goes to an

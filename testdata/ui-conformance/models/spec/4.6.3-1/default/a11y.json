@@ -1,0 +1,18 @@
+[
+  {"role":"tree","name":"Tree","children":[
+    {"role":"treeitem","name":"checkout","expanded":true,"selected":false,"children":[
+      {"role":"link","name":"checkout","description":"Rollout"}
+    ]},
+    {"role":"treeitem","name":"checkout-5f6d","expanded":false,"selected":false,"children":[
+      {"role":"link","name":"checkout-5f6d","description":"ReplicaSet"}
+    ]},
+    {"role":"treeitem","name":"checkout-8c7b","expanded":false,"selected":false,"children":[
+      {"role":"link","name":"checkout-8c7b","description":"ReplicaSet"}
+    ]}
+  ]},
+  {"role":"tree","name":"Tree","children":[
+    {"role":"treeitem","name":"Rollout checkout","selected":false,"children":[
+      {"role":"link","name":"Rollout checkout"}
+    ]}
+  ]}
+]

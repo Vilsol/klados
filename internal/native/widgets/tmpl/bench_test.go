@@ -59,7 +59,7 @@ func texts2000(phase string) string {
 //
 //	go test -run '^$' -bench Panel -benchtime 200x -modfile "$(./gogui.sh)" ./widgets/tmpl
 func BenchmarkPanel(b *testing.B) {
-	for name, model := range map[string]func(string) string{"40 fields": fields40, "500 labels": labels500, "3000 lines of code": code3000, "200 rows of 16 columns": rows200, "2000 texts": texts2000} {
+	for name, model := range map[string]func(string) string{"40 fields": fields40, "500 labels": labels500, "3000 lines of code": code3000, "200 rows of 16 columns": rows200, "2000 texts": texts2000, "graph of 300 nodes": manyNodes} {
 		b.Run(name, func(b *testing.B) {
 			r := newRig(b, 3840, 2160, model("Running"))
 			if _, err := soft.RenderToImage(r.w, 1); err != nil {

@@ -1,0 +1,31 @@
+# What is in the cluster of application.yaml. Its Deployment worker is missing.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: checkout, namespace: shop, uid: d1}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: checkout, namespace: shop, uid: s1}
+---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata: {name: checkout-6d5f7c9b8, namespace: shop, uid: rs1, ownerReferences: [{apiVersion: apps/v1, kind: Deployment, name: checkout, uid: d1}]}
+---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata: {name: checkout-7c4b9d6f5, namespace: shop, uid: rs2, ownerReferences: [{apiVersion: apps/v1, kind: Deployment, name: checkout, uid: d1}]}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: checkout-7c4b9d6f5-k2x8p, namespace: shop, uid: p1, ownerReferences: [{apiVersion: apps/v1, kind: ReplicaSet, name: checkout-7c4b9d6f5, uid: rs2}]}
+status: {phase: Running}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: checkout-7c4b9d6f5-zq4lw, namespace: shop, uid: p2, ownerReferences: [{apiVersion: apps/v1, kind: ReplicaSet, name: checkout-7c4b9d6f5, uid: rs2}]}
+status: {phase: Failed}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: someone-else, namespace: shop, uid: p3, ownerReferences: [{apiVersion: apps/v1, kind: ReplicaSet, name: other, uid: rs9}]}
+status: {phase: Running}

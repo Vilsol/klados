@@ -1,0 +1,66 @@
+[
+  {"role":"list","children":[
+    {"role":"listitem","children":[
+      {"role":"img","name":"Done"},
+      "Weight 20%"
+    ]},
+    {"role":"listitem","children":[
+      {"role":"img","name":"Done"},
+      "Pause"
+    ]},
+    {"role":"listitem","current":true,"children":[
+      {"role":"img","name":"In progress"},
+      "Weight 50%"
+    ]},
+    {"role":"listitem","children":[
+      {"role":"img","name":"Not started"},
+      "Analysis"
+    ]},
+    {"role":"listitem","children":[
+      {"role":"img","name":"Not started"},
+      "Weight 100%"
+    ]}
+  ]},
+  {"role":"field","name":"Canary weight","children":[
+    {"role":"meter","name":"Canary weight","value":20}
+  ]},
+  {"role":"field","name":"Phase","children":[
+    "Paused",
+    {"role":"button","name":"Copy Paused"}
+  ]},
+  {"role":"region","name":"Revisions","children":[
+    {"role":"heading","name":"Revisions","level":3},
+    {"role":"tree","name":"Tree","children":[
+      {"role":"treeitem","name":"checkout","expanded":true,"selected":false,"children":[
+        {"role":"link","name":"checkout","description":"Rollout"}
+      ]},
+      {"role":"treeitem","name":"Revision 1","description":"1 pod","expanded":true,"selected":false,"children":[
+        {"role":"link","name":"Revision 1","description":"ReplicaSet"},
+        "1 pod"
+      ]},
+      {"role":"treeitem","name":"checkout-5f6d-abcde","description":"Running","selected":false,"children":[
+        {"role":"link","name":"checkout-5f6d-abcde","description":"Pod"},
+        "Running"
+      ]},
+      {"role":"treeitem","name":"Revision 2","description":"2 pods","expanded":true,"selected":false,"children":[
+        {"role":"link","name":"Revision 2","description":"ReplicaSet"},
+        "2 pods"
+      ]},
+      {"role":"treeitem","name":"checkout-8c7b-fghij","description":"Running","selected":false,"children":[
+        {"role":"link","name":"checkout-8c7b-fghij","description":"Pod"},
+        "Running"
+      ]},
+      {"role":"treeitem","name":"checkout-8c7b-klmno","description":"Pending","selected":false,"children":[
+        {"role":"link","name":"checkout-8c7b-klmno","description":"Pod"},
+        "Pending"
+      ]},
+      {"role":"treeitem","name":"checkout-8c7b-2-3","description":"Running","selected":false,"children":[
+        {"role":"link","name":"checkout-8c7b-2-3","description":"AnalysisRun"},
+        "Running"
+      ]}
+    ]}
+  ]},
+  {"role":"button","name":"Promote"},
+  {"role":"button","name":"Abort"},
+  {"role":"button","name":"Restart","description":"Changes rollouts checkout at once"}
+]

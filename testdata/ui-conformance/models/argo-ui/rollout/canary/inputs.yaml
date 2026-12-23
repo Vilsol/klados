@@ -1,0 +1,8 @@
+object: rollout.yaml
+patch: {status: {phase: Paused, canary: {weights: {canary: {weight: 20}}}, pauseConditions: [{reason: CanaryPauseStep}]}}
+objects: [rollout-objects.yaml]
+kinds:
+  argoproj.io.v1alpha1.rollouts: {kind: Rollout, namespaced: true}
+  argoproj.io.v1alpha1.analysisruns: {kind: AnalysisRun, namespaced: true}
+  apps.v1.replicasets: {kind: ReplicaSet, namespaced: true}
+  core.v1.pods: {kind: Pod, namespaced: true}

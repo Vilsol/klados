@@ -247,7 +247,13 @@ func (w *world) bind(ctx context.Context, t *ui.Template, b *ui.Bindings, perms 
 
 // evaluate gives the panel for b, with the sizes of its tables where its words
 // have them.
-func (w *world) evaluate(ctx context.Context, t *ui.Template, dialog string, b *ui.Bindings, loading bool) *ui.Result {
+func (w *world) evaluate(ctx context.Context, t *ui.Template, dialog string, b *ui.Bindings, perms ui.Permissions, loading bool) *ui.Result {
+	evaluate := func(ctx context.Context, t *ui.Template, dialog string, b *ui.Bindings) *ui.Result {
+		if w.absent || loading {
+			return evaluate(ctx, t, dialog, b)
+		}
+		return ui.WithReads(ctx, b, w, perms, func() *ui.Result { return evaluate(ctx, t, dialog, b) })
+	}
 	r := evaluate(ctx, t, dialog, b)
 	for k, table := range r.Tables {
 		if w.absent || loading || !table.Total || b.Tables[k].Total != nil {

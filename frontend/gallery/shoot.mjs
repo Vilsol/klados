@@ -104,7 +104,7 @@ try {
       problems.push(...(await page.evaluate(inspect)).map((p) => `${at}: ${p}`));
       if (process.env.ALL_SHOTS || width === 1280) {
         const names = (await page.getAttribute("[data-gallery]", "data-gallery")).split(" ");
-        for (const name of names.filter((n) => n.startsWith("render/") || n.includes("-ui/"))) {
+        for (const name of names.filter((n) => n.startsWith("render/") || n.includes("-ui/") || n.startsWith("models/spec/4.7.5"))) {
           await page.locator(`[data-case="${name}"]`).screenshot({path: join(out, `${name.replaceAll("/", ".")}-${at}.png`)});
         }
       }

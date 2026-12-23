@@ -154,6 +154,7 @@ type Panel struct {
 	actions *panelview.Actions
 	tables  map[string]*panelview.TableState
 	trees   map[string]*panelview.TreeState
+	graphs  map[string]*graphed
 	menu    string
 	asking  *panelview.Question
 	sighted string // what had the keyboard when it was brought into sight
@@ -190,7 +191,7 @@ func New(ctx context.Context, opt Options) *Panel {
 	}
 	p := &Panel{
 		ctx: ctx, opt: opt, used: map[string]int{}, memo: map[memoKey]*memoized{},
-		secrets: map[string]*secret{}, hosts: map[hostKey]*hosted{}, shown: map[string]uint64{}, views: map[string]*viewed{}, longs: map[string]*long{}, charts: map[string]*charted{}, spans: map[string]*shared{}, wishes: map[string]*wish{}, spots: map[string]*spot{}, asked: map[string]string{}, tables: map[string]*panelview.TableState{}, trees: map[string]*panelview.TreeState{}, stops: map[string]kept{}, forms: map[string]*formView{},
+		secrets: map[string]*secret{}, hosts: map[hostKey]*hosted{}, shown: map[string]uint64{}, views: map[string]*viewed{}, longs: map[string]*long{}, charts: map[string]*charted{}, spans: map[string]*shared{}, wishes: map[string]*wish{}, spots: map[string]*spot{}, asked: map[string]string{}, tables: map[string]*panelview.TableState{}, trees: map[string]*panelview.TreeState{}, graphs: map[string]*graphed{}, stops: map[string]kept{}, forms: map[string]*formView{},
 	}
 	p.actions = panelview.NewActions(p.window())
 	return p

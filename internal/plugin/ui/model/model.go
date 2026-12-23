@@ -1666,6 +1666,51 @@ func (j *BlockForm) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// A graph as klados laid it out.
+type BlockGraph struct {
+	// Empty corresponds to the JSON schema field "empty".
+	Empty Empty `json:"empty,omitempty"`
+
+	// Error corresponds to the JSON schema field "error".
+	Error *ErrorText `json:"error,omitempty"`
+
+	// Graph corresponds to the JSON schema field "graph".
+	Graph *Graph `json:"graph,omitempty"`
+
+	// K corresponds to the JSON schema field "k".
+	K Key `json:"k"`
+
+	// State corresponds to the JSON schema field "state".
+	State *State `json:"state,omitempty"`
+
+	// T corresponds to the JSON schema field "t".
+	T string `json:"t"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *BlockGraph) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["k"]; raw != nil && !ok {
+		return fmt.Errorf("field k in BlockGraph: required")
+	}
+	if _, ok := raw["t"]; raw != nil && !ok {
+		return fmt.Errorf("field t in BlockGraph: required")
+	}
+	type Plain BlockGraph
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.T != "graph" {
+		return fmt.Errorf("field %s: must be equal to %s", "t", "graph")
+	}
+	*j = BlockGraph(plain)
+	return nil
+}
+
 // Auto-filled cells.
 type BlockGrid struct {
 	// Blocks corresponds to the JSON schema field "blocks".
@@ -5487,6 +5532,212 @@ type Empty interface{}
 
 // The first line of the failure, for state error or unavailable.
 type ErrorText string
+
+// Where everything is, in pixels from the upper left corner. All boxes have one
+// size.
+type Graph struct {
+	// BoxHeight corresponds to the JSON schema field "boxHeight".
+	BoxHeight int `json:"boxHeight"`
+
+	// BoxWidth corresponds to the JSON schema field "boxWidth".
+	BoxWidth int `json:"boxWidth"`
+
+	// Edges corresponds to the JSON schema field "edges".
+	Edges []GraphEdge `json:"edges"`
+
+	// Height corresponds to the JSON schema field "height".
+	Height int `json:"height"`
+
+	// Layout corresponds to the JSON schema field "layout".
+	Layout GraphLayout `json:"layout"`
+
+	// In the order in which one reads them.
+	Nodes []GraphNode `json:"nodes"`
+
+	// Width corresponds to the JSON schema field "width".
+	Width int `json:"width"`
+}
+
+// A line with an arrow at its end.
+type GraphEdge struct {
+	// With a label: its middle, x and y.
+	At []int `json:"at,omitempty"`
+
+	// The place of a node in nodes.
+	From int `json:"from"`
+
+	// Label corresponds to the JSON schema field "label".
+	Label *string `json:"label,omitempty"`
+
+	// Cubic Bézier curves: x and y of the start, and for each curve of its two
+	// control points and its end.
+	Path []int `json:"path"`
+
+	// To corresponds to the JSON schema field "to".
+	To int `json:"to"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *GraphEdge) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["from"]; raw != nil && !ok {
+		return fmt.Errorf("field from in GraphEdge: required")
+	}
+	if _, ok := raw["path"]; raw != nil && !ok {
+		return fmt.Errorf("field path in GraphEdge: required")
+	}
+	if _, ok := raw["to"]; raw != nil && !ok {
+		return fmt.Errorf("field to in GraphEdge: required")
+	}
+	type Plain GraphEdge
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.At != nil && len(plain.At) < 2 {
+		return fmt.Errorf("field %s length: must be >= %d", "at", 2)
+	}
+	if len(plain.At) > 2 {
+		return fmt.Errorf("field %s length: must be <= %d", "at", 2)
+	}
+	if 0 > plain.From {
+		return fmt.Errorf("field %s: must be >= %v", "from", 0)
+	}
+	if plain.Path != nil && len(plain.Path) < 8 {
+		return fmt.Errorf("field %s length: must be >= %d", "path", 8)
+	}
+	if 0 > plain.To {
+		return fmt.Errorf("field %s: must be >= %v", "to", 0)
+	}
+	*j = GraphEdge(plain)
+	return nil
+}
+
+type GraphLayout string
+
+const GraphLayoutLayeredLr GraphLayout = "layered-lr"
+const GraphLayoutLayeredTb GraphLayout = "layered-tb"
+
+var enumValues_GraphLayout = []interface{}{
+	"layered-lr",
+	"layered-tb",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *GraphLayout) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_GraphLayout {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_GraphLayout, v)
+	}
+	*j = GraphLayout(v)
+	return nil
+}
+
+// A box, its upper left corner at x and y.
+type GraphNode struct {
+	// Badge corresponds to the JSON schema field "badge".
+	Badge Value `json:"badge,omitempty"`
+
+	// Why its object could not be read.
+	Detail *string `json:"detail,omitempty"`
+
+	// Group corresponds to the JSON schema field "group".
+	Group *string `json:"group,omitempty"`
+
+	// K corresponds to the JSON schema field "k".
+	K Key `json:"k"`
+
+	// Label corresponds to the JSON schema field "label".
+	Label string `json:"label"`
+
+	// Ref corresponds to the JSON schema field "ref".
+	Ref *Ref `json:"ref,omitempty"`
+
+	// Tone corresponds to the JSON schema field "tone".
+	Tone *Tone `json:"tone,omitempty"`
+
+	// X corresponds to the JSON schema field "x".
+	X int `json:"x"`
+
+	// Y corresponds to the JSON schema field "y".
+	Y int `json:"y"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *GraphNode) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["k"]; raw != nil && !ok {
+		return fmt.Errorf("field k in GraphNode: required")
+	}
+	if _, ok := raw["label"]; raw != nil && !ok {
+		return fmt.Errorf("field label in GraphNode: required")
+	}
+	if _, ok := raw["x"]; raw != nil && !ok {
+		return fmt.Errorf("field x in GraphNode: required")
+	}
+	if _, ok := raw["y"]; raw != nil && !ok {
+		return fmt.Errorf("field y in GraphNode: required")
+	}
+	type Plain GraphNode
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = GraphNode(plain)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *Graph) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["boxHeight"]; raw != nil && !ok {
+		return fmt.Errorf("field boxHeight in Graph: required")
+	}
+	if _, ok := raw["boxWidth"]; raw != nil && !ok {
+		return fmt.Errorf("field boxWidth in Graph: required")
+	}
+	if _, ok := raw["edges"]; raw != nil && !ok {
+		return fmt.Errorf("field edges in Graph: required")
+	}
+	if _, ok := raw["height"]; raw != nil && !ok {
+		return fmt.Errorf("field height in Graph: required")
+	}
+	if _, ok := raw["layout"]; raw != nil && !ok {
+		return fmt.Errorf("field layout in Graph: required")
+	}
+	if _, ok := raw["nodes"]; raw != nil && !ok {
+		return fmt.Errorf("field nodes in Graph: required")
+	}
+	if _, ok := raw["width"]; raw != nil && !ok {
+		return fmt.Errorf("field width in Graph: required")
+	}
+	type Plain Graph
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = Graph(plain)
+	return nil
+}
 
 // A resolved input: its current value, constraints the renderer checks before
 // submit, and the host's field error.

@@ -47,6 +47,9 @@ type Bindings struct {
 	// Metrics holds what is known of the answers to the queries of charts, by
 	// MetricQuery.Identity. One with no entry is pending.
 	Metrics map[string]*MetricAnswer
+	// Reads holds what is known of the objects that trees and graphs walk
+	// through, by SourceRequest.Key. One with no entry is pending.
+	Reads map[string]DataResult
 	// Views holds the declared views' summaries, by name; a declared view
 	// with no entry is pending.
 	Views map[string]ViewSummary
@@ -201,6 +204,10 @@ type Result struct {
 	Tables map[string]ViewTable
 	// Metrics are the queries of its charts, by their identity.
 	Metrics map[string]MetricQuery
+	// Reads are the objects and lists that its trees and graphs walk through, by
+	// their key. Their answers (Resolve) belong in Bindings.Reads, and may lead to
+	// more.
+	Reads map[string]SourceRequest
 	// Windows are the paged tables, by their model key, as they were drawn.
 	Windows map[string]TableState
 	// Texts are the long texts, whole, by the key of their code block (size).
@@ -281,6 +288,8 @@ type ev struct {
 	dataStale map[string]bool
 	// queries are what its charts ask for.
 	queries map[string]MetricQuery
+	// reads are what its trees and graphs walk through.
+	reads map[string]SourceRequest
 	// outputBlocked is the state of expressions that read plugin output
 	// that is not there; outputStale marks those that read outdated output.
 	outputBlocked res
@@ -351,7 +360,7 @@ func evaluate(ctx context.Context, t *Template, in *Bindings, dialog string, noM
 	}()
 	res := ev.template(dialog)
 	res.Diagnostics, res.Cost, res.Tables = ev.diags, ev.cost, ev.tables
-	res.Texts, res.Secrets, res.Metrics, res.Windows = ev.texts, ev.secrets, ev.queries, ev.windows
+	res.Texts, res.Secrets, res.Metrics, res.Reads, res.Windows = ev.texts, ev.secrets, ev.queries, ev.reads, ev.windows
 	if ev.stopMsg != "" {
 		late := ev.stopMsg == overTime
 		if ev.asked && !late {

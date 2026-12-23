@@ -363,7 +363,7 @@ func keysOf(n *node) []string {
 var (
 	elementPrefix = map[string]string{"Block": "Block", "ValueObject": "Value", "Action": "Action", "DataSource": "Data"}
 	elementKeys   = map[string][]string{
-		"Block":       {"include", "text", "markdown", "callout", "emptyState", "fields", "stats", "code", "source", "diff", "section", "group", "tabs", "conditions", "columns", "grid", "card", "repeat", "table", "list", "tree", "timeline", "steps", "events", "logs", "chart", "terminal", "related", "metadata", "overview", "yaml", "form", "actions"},
+		"Block":       {"include", "text", "markdown", "callout", "emptyState", "fields", "stats", "code", "source", "diff", "section", "group", "tabs", "conditions", "columns", "grid", "card", "repeat", "table", "list", "tree", "timeline", "steps", "events", "logs", "chart", "terminal", "graph", "related", "metadata", "overview", "yaml", "form", "actions"},
 		"ValueObject": {"link", "badge", "time", "duration", "since", "until", "number", "quantity", "bool", "progress", "value", "timeRange", "meter", "ref", "chips", "labels", "icon", "image", "secret", "sparkline", "text"},
 		"Action":      {"open", "navigate", "copy", "external", "download", "refresh", "dialog", "openPanel", "command", "patch", "apply", "delete", "saveSettings"},
 		"DataSource":  {"fn", "lookup", "lookupAll", "metric", "const"},
@@ -469,6 +469,8 @@ func listSite(owner, key string) bool {
 		owner == "ValueChips" && key == "chips",
 		strings.HasPrefix(owner, "Input") && key == "options",
 		owner == "TreeSpec" && (key == "roots" || key == "children"),
+		owner == "GraphSpec" && (key == "nodes" || key == "edges"),
+		owner == "ReferencesSource" && key == "follow",
 		owner == "TimelineSpec" && key == "items",
 		owner == "BlockSteps" && key == "steps",
 		owner == "ListSpec" && key == "items",
