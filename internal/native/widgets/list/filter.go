@@ -17,6 +17,8 @@ import (
 const (
 	offerHeight = 28
 	offerRows   = 9
+	// explainWidth is the least room for why something is wrong.
+	explainWidth = 260
 	// recount is how often the counts of values follow the rows.
 	recount = 250 * time.Millisecond
 )
@@ -46,7 +48,7 @@ func (l *List) filterBox(w *gui.Window) gui.View {
 	case l.typing:
 		border = l.c.Accent
 	}
-	width := max(min(680, l.width-320-40*float32(len(l.tools()))), 140) // room for the count, the status and the buttons
+	width := l.boxWidth()
 	var words []gui.View
 	for i, word := range b.Words {
 		words = append(words, l.word(w, i, word, min(width-70, 260)))
@@ -95,6 +97,18 @@ func (l *List) filterBox(w *gui.Window) gui.View {
 	return gui.Column(gui.ContainerCfg{
 		Sizing: gui.FixedFit, Width: width, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(4), SizeBorder: gui.NoBorder, Content: column,
 	})
+}
+
+// boxRoom is what the count, the status and the buttons leave to the filter
+// box, and to why something is wrong with the rows.
+func (l *List) boxRoom() float32 { return l.width - 320 - 40*float32(len(l.tools())) }
+
+func (l *List) boxWidth() float32 {
+	room := l.boxRoom()
+	if l.explains() {
+		room -= explainWidth
+	}
+	return max(min(680, room), 180)
 }
 
 // word is a finished word, in the colour of what it is about.

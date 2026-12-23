@@ -3,6 +3,7 @@ package list
 import (
 	"encoding/json"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -376,6 +377,13 @@ func (f *formatter) row(rec *realtime.Record, cols []Column) *Row {
 			for _, s := range [...]string{", ", col.Title, " ", c.Text} {
 				label.WriteString(s)
 			}
+		}
+	}
+	if rec.MetadataOnly {
+		if slices.ContainsFunc(r.Cells, func(c Cell) bool { return c.Kind == Loading }) {
+			label.WriteString(", details on their way")
+		} else if slices.ContainsFunc(r.Cells, func(c Cell) bool { return c.Kind == NotLoaded }) {
+			label.WriteString(", details not loaded")
 		}
 	}
 	r.Label = label.String()

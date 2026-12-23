@@ -39,7 +39,7 @@ func (a *App) main(w *gui.Window, c *look.Colors) gui.View {
 		}
 		head = a.picksBar(c, l, width)
 	} else if l.DetailsToLoad() {
-		head = append(head, look.Button{ID: "list:details", Label: "Load details", Says: "Load the values that are missing in this list", On: true, Do: func(*gui.Window) { l.LoadDetails() }}.View(c))
+		head = append(head, look.Button{ID: "list:details", Label: "Load details", Says: "Load the values that are missing in this list", On: true, Do: a.loadDetails}.View(c))
 	}
 	return gui.Column(gui.ContainerCfg{
 		Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true,
@@ -51,6 +51,14 @@ func (a *App) main(w *gui.Window, c *look.Colors) gui.View {
 			a.list.View(w),
 		},
 	})
+}
+
+func (a *App) detailsToLoad() bool { return a.listShown() && a.sh.List().DetailsToLoad() }
+
+// loadDetails gives the keyboard back to the rows: the button goes.
+func (a *App) loadDetails(w *gui.Window) {
+	a.sh.List().LoadDetails()
+	a.list.Focus(w)
 }
 
 // listTools are the buttons above the rows.

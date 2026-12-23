@@ -312,7 +312,7 @@ func (l *List) toolbar() gui.View {
 	st := t.Status()
 	tone := l.c.Tones[st.Tone]
 	content = append(content,
-		gui.Row(gui.ContainerCfg{
+		look.Tip(l.window, l.id("status"), st.Message, gui.Row(gui.ContainerCfg{
 			ID:         l.id("status"),
 			Sizing:     gui.FitFit,
 			Color:      tone.Fill,
@@ -321,10 +321,10 @@ func (l *List) toolbar() gui.View {
 			Padding:    gui.NewPadding(2, 7, 2, 7),
 			A11YCfg:    gui.A11YCfg{A11YLabel: st.Label, A11YDescription: st.Message},
 			Content:    []gui.View{l.text(st.Label, l.small, tone.Text)},
-		}),
+		})),
 	)
-	if st.Message != "" && (st.Stale && t.Body() == core.BodyRows || st.Label == "Partial") {
-		content = append(content, l.text(st.Message, l.small, l.c.Muted))
+	if room := l.boxRoom() - l.boxWidth(); l.explains() && room > 60 {
+		content = append(content, l.text(look.Cut(l.window, line(st.Message), smallSize, false, room), l.small, l.c.Muted))
 	}
 	if t.Provisional() {
 		content = append(content, l.text("in load order", l.small, l.c.Muted))
@@ -345,6 +345,13 @@ func (l *List) toolbar() gui.View {
 		Clip:       true,
 		Content:    content,
 	})
+}
+
+// explains says whether the message of the status is there to be read, and not
+// only a tip.
+func (l *List) explains() bool {
+	st, body := l.T.Status(), l.T.Body()
+	return st.Message != "" && (st.Stale && body == core.BodyRows || !st.Stale && st.Tone == core.Warn)
 }
 
 func (l *List) tools() []look.Button {

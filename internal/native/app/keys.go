@@ -122,6 +122,9 @@ func (a *App) offered(w *gui.Window) []shell.Command {
 		}
 	}
 	out = append(out, a.offerFilters(w)...)
+	if a.detailsToLoad() {
+		add("Load details", "", a.loadDetails)
+	}
 	if a.hasFilter() {
 		add("Save the filter", "", a.nameFilter)
 	}
