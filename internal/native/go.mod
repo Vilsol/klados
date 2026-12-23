@@ -2,9 +2,10 @@
 // klados everybody builds has no trace of the toolkit in go.mod (the default
 // and headless builds, Nix's vendorHash, the Docker image, CI).
 //
-// go-gui needs the fixes in spikes/nativeui/*/patches. gogui.sh builds
-// against a patched copy. Once the fork of docs/NATIVE_PORT_PLAN.md 5.2
-// exists, one line here replaces that, and gogui.sh sees it:
+// go-gui and go-glyph need the fixes in spikes/nativeui/*/patches and patches.
+// gogui.sh builds against patched copies. Once the forks of
+// docs/NATIVE_PORT_PLAN.md 5.2 exist, a line for each here replaces that, and
+// gogui.sh sees it:
 //
 //	replace github.com/go-gui-org/go-gui => github.com/Vilsol/go-gui v0.101.0-klados.1
 //
@@ -18,6 +19,7 @@ require (
 	github.com/Vilsol/klados v0.0.0
 	github.com/Vilsol/slox v0.0.1
 	github.com/adrg/xdg v0.5.3
+	github.com/ebitengine/purego v0.11.3
 	github.com/go-gui-org/go-glyph v1.31.0
 	github.com/go-gui-org/go-gui v0.101.0
 	github.com/sasha-s/go-deadlock v0.3.9
@@ -57,7 +59,6 @@ require (
 	github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc // indirect
 	github.com/dlclark/regexp2/v2 v2.14.0 // indirect
 	github.com/dylibso/observe-sdk/go v0.0.0-20240819160327-2d926c5d788a // indirect
-	github.com/ebitengine/purego v0.11.3 // indirect
 	github.com/emicklei/go-restful/v3 v3.13.0 // indirect
 	github.com/evanphx/json-patch/v5 v5.9.11 // indirect
 	github.com/exponent-io/jsonpath v0.0.0-20210407135951-1de76d718b3f // indirect

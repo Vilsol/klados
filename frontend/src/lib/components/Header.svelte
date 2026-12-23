@@ -7,6 +7,7 @@
   import {push} from "svelte-spa-router";
   import PluginWidgets from "$lib/plugins/PluginWidgets.svelte";
   import {Events, System} from "@wailsio/runtime";
+  import {Order} from "$lib/utils/order";
   import {ListActive} from "$api/github.com/Vilsol/klados/internal/services/drainservice.js";
 
   const isMac = System.IsMac();
@@ -30,25 +31,32 @@
       return;
     }
 
-    const load = () =>
-      ListActive(currentCtx).then(
+    const order = new Order();
+    const load = () => {
+      const newest = order.ask();
+      return ListActive(currentCtx).then(
         (nodes: string[]) => {
           // An answer for the context viewed before is not this one's.
-          if (clusterStore.activeContext === currentCtx) {
+          if (newest() && clusterStore.activeContext === currentCtx) {
             activeDrains = nodes ?? [];
           }
         },
         () => {
           // The context left the list; its route says so.
-          if (clusterStore.activeContext === currentCtx) {
+          if (newest() && clusterStore.activeContext === currentCtx) {
             activeDrains = [];
           }
         },
       );
+    };
     load();
 
-    const unsub = Events.On(`drain:${currentCtx}:updated`, load);
-    return unsub;
+    const unsubs = [Events.On(`drain:${currentCtx}:updated`, load), Events.On("events:missed", load)];
+    return () => {
+      for (const unsub of unsubs) {
+        unsub();
+      }
+    };
   });
 </script>
 

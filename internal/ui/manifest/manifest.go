@@ -164,7 +164,9 @@ func Open(ctx context.Context, opt Options) *Draft {
 				d.Trouble = "There is no template: " + yamledit.Reason(err)
 			} else {
 				d.Templates = got
-				d.Use(0)
+				if d.Template = -1; !d.Unsent() {
+					d.Use(0)
+				}
 			}
 			opt.Changed()
 		})
@@ -562,7 +564,9 @@ func (d *Draft) schemaOf(apiVersion, kind string) *schema.Schema {
 	}
 	d.wanted[of.GVR] = true
 	d.opt.Backend.Schema(d.ctx, d.opt.Context, of, func(got map[string]any, err error) {
-		if s := schema.OfKind(got); err == nil && s != nil {
+		if err != nil {
+			delete(d.wanted, of.GVR) // for whoever needs it next
+		} else if s := schema.OfKind(got); s != nil {
 			d.learn(func(k *known) { k.schemas = with(k.schemas, of.GVR, s) })
 		}
 	})

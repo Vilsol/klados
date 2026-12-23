@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/helm"
 	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/ui/backend"
@@ -494,8 +495,10 @@ func (s *Shell) Object() *Object {
 
 // Label is what a kind is called: as in the sidebar, or its Kind.
 func (s *Shell) Label(gvr string) string {
-	if gvr == eventStream.GVR {
-		return eventStream.Label
+	for _, k := range []state.SidebarKind{eventStream, helmReleases} {
+		if k.GVR == gvr {
+			return k.Label
+		}
 	}
 	snap := s.Snapshot()
 	for _, g := range snap.Groups {
@@ -517,6 +520,9 @@ func (s *Shell) KindOf(gvr string) string {
 }
 
 func kind(snap *state.Snapshot, gvr string) (backend.Kind, bool) {
+	if gvr == helm.VirtualGVR {
+		return backend.Kind{GVR: gvr, Kind: helm.VirtualKind, Namespaced: true}, true
+	}
 	i := slices.IndexFunc(snap.Kinds, func(k backend.Kind) bool { return k.GVR == gvr })
 	if i < 0 {
 		return backend.Kind{}, false

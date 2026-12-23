@@ -1,0 +1,14 @@
+dialog "Upgrade the plugin notes from 1.0.0 to 1.1.0?"
+group "What it may do"
+text "It asks for more than you agreed to."
+text "On every cluster that klados is connected to, in every namespace, with your own access:"
+text "•"
+text "Reads the logs of every container  (new)"
+text "Nothing in the plugin uses logs."
+text "•"
+text "Keeps data on this computer, in a storage of its own"
+text "Nothing in the plugin uses storage."
+group "The plugin says"
+text "“Notes of klados”: Keeps notes."
+button "Cancel" focused
+button "Agree and upgrade" disabled

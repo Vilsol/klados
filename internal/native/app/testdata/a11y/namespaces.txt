@@ -1,0 +1,6 @@
+dialog "Choose namespaces"
+textbox "Find a namespace" focused
+list "Matches"
+item "All namespaces" selected
+item "ns-000"
+text "Enter: only this one  ·  Space or a click: one more, or one less  ·  Ctrl+D: favourite"

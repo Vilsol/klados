@@ -11,6 +11,7 @@ import (
 
 	"github.com/MarvinJWendt/testza"
 	"github.com/go-gui-org/go-gui/gui"
+	corev1 "k8s.io/api/core/v1"
 
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
@@ -286,6 +287,30 @@ func TestRowMenu(t *testing.T) {
 	u.sees("dialog", "Edit labels in prod")
 	u.press("Escape")
 	testza.AssertLen(t, prod.Writes(), 0)
+}
+
+// As a click on these cells does in the web app, where here one opens the row.
+func TestRowMenu_ItsNamespaceAndItsContainers(t *testing.T) {
+	u, prod := writer(t, few())
+	prod.SetPod(t, 1, func(*corev1.Pod) {})
+	namespace, name := prod.Pod(1)
+	prod.Logs.Container(namespace, name, "app").Write("of the app")
+	prod.Logs.Container(namespace, name, "sidecar").Write("of the sidecar")
+	for _, container := range []string{"sidecar", "app"} {
+		u.clickWith(gui.MouseRight, "item", name)
+		u.point("menuitem", "Logs of a container")
+		u.settle()
+		u.click("menuitem", container)
+		u.sees("tab", "Logs of "+name+", "+container+", prod")
+		u.reads("textarea", "Log of pod "+name, "of the "+container)
+	}
+	u.clickWith(gui.MouseRight, "item", name)
+	u.click("menuitem", "Show only namespace "+namespace)
+	u.sees("button", "Namespaces: "+namespace)
+	u.counts(1)
+	u.clickWith(gui.MouseRight, "item", name)
+	u.sees("menuitem", "Copy name")
+	u.misses("menuitem", "Show only namespace "+namespace)
 }
 
 // In a corner the menu is in the window as a whole.

@@ -1,0 +1,6 @@
+dialog "Scale app-0000000"
+text "Deployment ns-000/app-0000000 in cluster prod."
+text "Replicas"
+textbox "Replicas" focused
+button "Cancel"
+button "Scale" selected

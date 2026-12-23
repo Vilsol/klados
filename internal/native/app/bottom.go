@@ -12,6 +12,7 @@ import (
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/native/widgets/podlogs"
 	"github.com/Vilsol/klados/internal/native/widgets/podshell"
+	"github.com/Vilsol/klados/internal/native/widgets/yamlview"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/session"
 	"github.com/Vilsol/klados/internal/ui/bottom"
@@ -139,6 +140,22 @@ func (a *App) shellsBelow(ref realtime.ObjectRef) *bottomTab {
 			return strconv.Itoa(n) + " shells still run in it. They end with the tab, and so does what runs in them."
 		}
 	}
+	return t
+}
+
+// yamlBelow is the tab with the YAML of an object, only to be read: it is edited
+// on the page of the object.
+func (a *App) yamlBelow(w *gui.Window, ref realtime.ObjectRef) *bottomTab {
+	if t := a.belowOf("YAML", ref); t != nil {
+		return t
+	}
+	t := a.newTab(gui.IconFile, "YAML", ref)
+	kind := a.sh.KindOf(ref.GVR)
+	ctx, end := context.WithCancel(a.ctx)
+	t.tab, t.end = yamlview.Open(ctx, w, a.b, ref, yamlview.Options{
+		ID: t.id, Kind: kind, Export: a.saveYAML(ref.Name), Open: a.openLink, Say: a.sh.Say, Locked: func() string { return "it is edited on the page of the object" },
+	}), end
+	t.container = func() string { return kind }
 	return t
 }
 
@@ -396,7 +413,7 @@ func (a *App) belowView(w *gui.Window, c *look.Colors, width float32) gui.View {
 		return gui.Column(gui.ContainerCfg{
 			Sizing: gui.FillFill, Padding: gui.PadAll(16), Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, HAlign: gui.HAlignCenter, VAlign: gui.VAlignMiddle, Content: []gui.View{
 				look.Strong("Nothing is open here", c.Fg, 14),
-				para("Logs and shells in this panel stay while you go elsewhere. Alt+J brings those of the pod on screen here, and so does the menu of a pod in its list.", c.Muted),
+				para("Logs, shells and YAML in this panel stay while you go elsewhere. Alt+J brings the logs or the shells of the pod on screen here, and the menu of a row in a list opens them here, too.", c.Muted),
 			},
 		})
 	}

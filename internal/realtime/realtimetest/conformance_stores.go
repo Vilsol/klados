@@ -922,15 +922,14 @@ func runScopeConformance(t *testing.T, fixture func(*testing.T) *StoresFixture) 
 		if k := keysOf(c); len(k) != 1 || k[0].Namespace != "" {
 			t.Fatalf("keys %v", k)
 		}
-		f.Push(Key(""), func(s realtime.Sink) { s.SetStatus(realtime.Status{State: realtime.StateForbidden}) })
-		select {
-		case <-changed:
-		case <-time.After(30 * time.Second):
-			t.Fatal("Coverage did not announce the re-resolution")
-		}
-		if k := keysOf(c); len(k) != 2 || c.Current().Partial == "" {
-			t.Fatalf("keys %v partial %q", k, c.Current().Partial)
-		}
+		// SetAccess may be heard of after the 403, which retries the list: its new
+		// Source refuses again, as in the app.
+		Eventually(t, "the Coverage to announce the re-resolution", func() bool {
+			if src, err := f.Sources.Latest(Key("")); err == nil {
+				_ = src.Do(func(s realtime.Sink) { s.SetStatus(realtime.Status{State: realtime.StateForbidden}) })
+			}
+			return len(changed) > 0 && len(keysOf(c)) == 2 && c.Current().Partial != ""
+		})
 	})
 
 	t.Run("scope: a known cluster-wide denial skips the cluster-wide list", func(t *testing.T) {

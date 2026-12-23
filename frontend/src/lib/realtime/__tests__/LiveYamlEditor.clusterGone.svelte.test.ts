@@ -15,6 +15,8 @@ vi.mock("@klados/ui", () => ({
 }));
 vi.mock("@klados/ui/notification", () => ({notificationStore: {error: notifyError, success: vi.fn(), push: vi.fn()}}));
 
+import {GetResourceRaw} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
+import {clusterStore} from "$lib/stores/cluster.svelte";
 import LiveYamlEditor from "../components/detail/LiveYamlEditor.svelte";
 
 const handed = () => editorProps.current;
@@ -33,6 +35,17 @@ describe("LiveYamlEditor", () => {
     render(LiveYamlEditor, {props});
     await waitFor(() => expect(handed()).not.toBeNull());
     expect(handed()?.saveDisabledReason).toBe("");
+  });
+
+  it("reads an object again that could not be read, when its cluster is back", async () => {
+    editorProps.current = null;
+    clusterStore.connectionStatus = {kb: "error"};
+    vi.mocked(GetResourceRaw).mockRejectedValueOnce(new Error('cluster "prod" is unreachable'));
+    const {findByText} = render(LiveYamlEditor, {props});
+    await findByText(/is unreachable/);
+    clusterStore.connectionStatus = {kb: "connected"};
+    await waitFor(() => expect(handed()).not.toBeNull());
+    clusterStore.connectionStatus = {};
   });
 
   // The server refuses a save on a read-only cluster; the editor hands on

@@ -6,7 +6,7 @@ vi.unmock("@wailsio/runtime");
 type Batch = {events: {name: string; payloadJson: Uint8Array}[]};
 
 const {streams, mockListForwards, mockStartForward} = vi.hoisted(() => ({
-  streams: [] as {topics: string[]; push: (b: unknown) => void; signal: AbortSignal}[],
+  streams: [] as {push: (b: unknown) => void}[],
   mockListForwards: vi.fn(),
   mockStartForward: vi.fn(),
 }));
@@ -21,19 +21,18 @@ vi.mock("$lib/transport/clients", () => {
     toJsonBytes: (v: unknown) => enc.encode(JSON.stringify(v)),
     app: {openURL: () => Promise.resolve({})},
     events: {
-      subscribe({topics}: {topics: string[]}, {signal}: {signal: AbortSignal}) {
+      subscribe() {
         const queue: unknown[] = [{events: []}];
         let wake: (() => void) | null = null;
-        streams.push({topics, signal, push: (b) => (queue.push(b), wake?.())});
+        streams.push({push: (b) => (queue.push(b), wake?.())});
         return (async function* () {
-          while (!signal.aborted) {
+          for (;;) {
             if (queue.length) {
               yield queue.shift() as Batch;
               continue;
             }
             await new Promise<void>((r) => {
               wake = r;
-              signal.addEventListener("abort", () => r(), {once: true});
             });
           }
         })();
@@ -70,9 +69,7 @@ import {sessionStore} from "$lib/stores/session.svelte";
 function emit(name: string, data: unknown) {
   const payloadJson = new TextEncoder().encode(JSON.stringify(data));
   for (const s of streams) {
-    if (!s.signal.aborted && s.topics.includes(name)) {
-      s.push({events: [{name, payloadJson}]});
-    }
+    s.push({events: [{name, payloadJson}]});
   }
 }
 
@@ -96,7 +93,7 @@ describe("Sidebar port forwards over the real event shim", () => {
     clusterStore.activeContext = "venus";
     render(Sidebar);
     await waitFor(() => expect(screen.getByText("No active forwards")).toBeTruthy());
-    await waitFor(() => expect(streams.some((s) => !s.signal.aborted && s.topics.includes("portforward:venus:updated"))).toBe(true));
+    await waitFor(() => expect(streams).toHaveLength(1));
 
     const offPage = Events.On("portforward:venus:updated", () => {});
     await new Promise((r) => setTimeout(r, 10));

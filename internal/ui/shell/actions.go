@@ -139,7 +139,7 @@ func (s *Shell) Actions(o *Object) []Action {
 
 // Off is why nothing can be done to an object now, "" if it can.
 func (s *Shell) Off(o *Object) string {
-	if why := s.ReadOnly(); why != "" {
+	if why := s.Locked(o.ID.GVR); why != "" {
 		return why
 	}
 	return s.away(o)

@@ -282,7 +282,7 @@ func newWasmRuntime(ctx context.Context, wasmBytes []byte, pluginName string, pe
 		modCfg = modCfg.WithFSConfig(wazero.NewFSConfig().(sysfs.FSConfig).WithSysFSMount(dataMount(dataDir, perms.second), "/data"))
 	}
 
-	initCtx, cancel := context.WithTimeout(base, limits.InitTimeout)
+	initCtx, cancel := withBudget(base, limits.InitTimeout)
 	defer cancel()
 	defer context.AfterFunc(ctx, cancel)()
 	mod, err := rt.InstantiateModule(initCtx, compiled, modCfg)
@@ -671,7 +671,7 @@ func enrichRequest(contextID, gvr string, object []byte) []byte {
 // result is a (ptr << 32 | len) buffer the guest allocated; it is copied out
 // and freed. Executor only.
 func (r *WasmRuntime) invoke(timeout time.Duration, name string, fn api.Function, input []byte, packed bool) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(r.guestCtx, timeout)
+	ctx, cancel := withBudget(r.guestCtx, timeout)
 	defer cancel()
 
 	res, err := r.alloc.Call(ctx, uint64(len(input)))

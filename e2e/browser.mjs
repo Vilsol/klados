@@ -4132,9 +4132,33 @@ async function overtakenConnectCheck(browser) {
       await page.goto(`http://${server.addr}/#/`);
       await page.locator(`[data-context-id="${server.ctx}"]`).click();
       assert(!(await activated).ok(), "Activate came after the connection: this proves nothing");
-      await until("the cluster watched", () => logLines(server, "cluster monitoring activated", "").length > 0, 10_000);
       await openPods(page);
       await waitTotal(page, 200, 20_000);
+      await until("the cluster watched", () => logLines(server, "cluster monitoring activated", "").length > 0, 10_000);
+    });
+
+    // The browser has six connections to the app, and each stream keeps one.
+    await check("a window has one event stream, however fast its pages change", async () => {
+      const streams = new Set();
+      page.on("request", (r) => r.url().endsWith("EventService/Subscribe") && streams.add(r));
+      for (const over of ["requestfinished", "requestfailed"]) {
+        page.on(over, (r) => streams.delete(r));
+      }
+      let nth = 0;
+      await page.route("**/klados.v1.EventService/Subscribe", async (route) => {
+        await sleep(nth++ % 2 === 0 ? 150 : 0);
+        await route.continue().catch(() => undefined);
+      });
+      await page.reload();
+      for (const path of ["core.v1.nodes", "port-forwards", "core.v1.events", "core.v1.pods", "port-forwards", "core.v1.pods"]) {
+        await page.evaluate((hash) => {
+          location.hash = hash;
+        }, `/c/${server.ctx}/${path}`);
+        await sleep(40);
+      }
+      await waitTotal(page, 200, 20_000);
+      await sleep(500);
+      assert(streams.size === 1, `${streams.size} event streams are open`);
     });
   } finally {
     await context.close();

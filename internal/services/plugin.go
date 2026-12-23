@@ -841,10 +841,7 @@ func (s *PluginService) runtimeStarted(p *plugin.LoadedPlugin, res startResult) 
 	s.mu.Lock()
 	s.runtimes[name] = rt
 	s.mu.Unlock()
-	rt.OnDegrade(func(reason string) {
-		s.registry.SetStatus(name, plugin.StatusErrored, reason)
-		s.appService.Emit("plugin:error", map[string]string{"name": name, "error": reason})
-	})
+	rt.OnDegrade(func(reason string) { s.degraded(name, rt, reason) })
 
 	s.functions.SetPlugin(name, rt, func() string {
 		settings, _ := s.GetPluginSettings(name)
@@ -852,6 +849,20 @@ func (s *PluginService) runtimeStarted(p *plugin.LoadedPlugin, res startResult) 
 	})
 	for _, gvr := range s.enrichment.SetPlugin(name, rt, ec.Gvrs, perms) {
 		s.registry.AddConflictWarning(name, fmt.Sprintf("enricher for %s refused: the plugin lacks get permission on it", gvr))
+	}
+}
+
+// degraded has the plugin's entry say that rt broke, unless the plugin was
+// reloaded before this came: it runs again then.
+func (s *PluginService) degraded(name string, rt *plugin.WasmRuntime, reason string) {
+	s.mu.RLock()
+	current := s.runtimes[name] == rt
+	if current {
+		s.registry.SetStatus(name, plugin.StatusErrored, reason)
+	}
+	s.mu.RUnlock()
+	if current {
+		s.appService.Emit("plugin:error", map[string]string{"name": name, "error": reason})
 	}
 }
 
@@ -1302,8 +1313,12 @@ func (s *PluginService) GetPluginStorageKey(pluginName, key string) (string, err
 	return val, nil
 }
 
-// SetPluginStorageKey sets a storage value for the named plugin.
+// SetPluginStorageKey sets a storage value for the named plugin. Like every
+// change of what a plugin stored it waits while the plugin is reloaded, after
+// which the storage is another one: that of the owner, if klados took over.
 func (s *PluginService) SetPluginStorageKey(pluginName, key, value string) error {
+	s.lc.Lock()
+	defer s.lc.Unlock()
 	st, ok := s.storage(pluginName)
 	if !ok {
 		return fmt.Errorf("no storage for plugin %q", pluginName)
@@ -1313,6 +1328,8 @@ func (s *PluginService) SetPluginStorageKey(pluginName, key, value string) error
 
 // DeletePluginStorageKey deletes a storage key for the named plugin.
 func (s *PluginService) DeletePluginStorageKey(pluginName, key string) error {
+	s.lc.Lock()
+	defer s.lc.Unlock()
 	st, ok := s.storage(pluginName)
 	if !ok {
 		return fmt.Errorf("no storage for plugin %q", pluginName)
@@ -1344,12 +1361,9 @@ func (s *PluginService) DescribePlugins() []plugin.PluginInfo {
 	if s.consents != nil {
 		all = s.consents.All()
 	}
-	s.mu.Lock()
-	perms := maps.Clone(s.pluginPerms)
-	s.mu.Unlock()
 	for i := range infos {
 		info := &infos[i]
-		info.Second = perms[info.Name].IsSecond()
+		info.Second = slices.Contains(info.ConflictWarnings, secondText)
 		c, ok := all[info.Name]
 		if ok = ok && c.Dir == filepath.Base(info.Dir); ok {
 			info.Confirmed, info.Development = c.Confirmed, c.Development
@@ -1464,6 +1478,8 @@ func (s *PluginService) GetPluginSettings(name string) (string, error) {
 }
 
 func (s *PluginService) SetPluginSettings(name string, settingsJSON string) error {
+	s.lc.Lock()
+	defer s.lc.Unlock()
 	st, ok := s.storage(name)
 	if !ok {
 		return fmt.Errorf("plugin %q not found", name)

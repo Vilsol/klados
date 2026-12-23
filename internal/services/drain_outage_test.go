@@ -14,6 +14,7 @@ import (
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/cluster/clustertest"
 	"github.com/Vilsol/klados/internal/config"
+	"github.com/Vilsol/klados/internal/testenv"
 )
 
 // drainAPI is the part of an API server a drain of node1 with two pods uses.
@@ -88,11 +89,7 @@ type drainFixture struct {
 
 func drainEventually(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	for deadline := time.Now().Add(30 * time.Second); !cond(); time.Sleep(5 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-	}
+	testenv.Eventually(t, what, cond)
 }
 
 // drainInOutage starts a drain, lets it evict both pods, and takes the

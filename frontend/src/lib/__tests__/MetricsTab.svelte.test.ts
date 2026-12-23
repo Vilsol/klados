@@ -145,4 +145,16 @@ describe("MetricsTab", () => {
     (found as (e: {data: unknown}) => void)({data: makeCapability({prometheus: true})});
     await findByText("prometheus");
   });
+
+  it("keeps a source that was found while the first answer was on its way", async () => {
+    let answer: (cap: unknown) => void = () => {};
+    mockGetCapabilities.mockReturnValue(new Promise((r) => (answer = r)));
+    const MetricsTab = (await import("$lib/components/charts/MetricsTab.svelte")).default;
+    const {findByText} = render(MetricsTab, {props: defaultProps});
+    await waitFor(() => expect(mockGetCapabilities).toHaveBeenCalled());
+    mockGetResourceMetrics.mockResolvedValue({...makeResponse(), source: "prometheus"});
+    (vi.mocked(Events.On).mock.calls[0][1] as (e: {data: unknown}) => void)({data: makeCapability({prometheus: true})});
+    answer(makeCapability({metricsServer: false}));
+    await findByText("prometheus");
+  });
 });

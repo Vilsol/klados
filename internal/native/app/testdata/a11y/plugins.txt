@@ -1,0 +1,17 @@
+group "Plugins" focused
+textbox "Install from a registry: ghcr.io/owner/plugin:v1"
+button "Install" disabled
+button "Install a plugin from a file"
+group "Plugin notes" (Active)
+text "Notes of klados"
+text "notes"
+text "1.0.0"
+text "Active"
+text "Not confirmed"
+text "Keeps notes."
+text "It was installed before klados asked what it may do. Look at that and agree."
+button "Look at what notes may do, and agree" selected
+button "Reload notes"
+button "Disable notes"
+button "Uninstall notes"
+button "What notes may do"

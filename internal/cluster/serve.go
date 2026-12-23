@@ -39,6 +39,8 @@ type manner struct {
 	// writes and allowed: see Writing.
 	writes  bool
 	allowed func() error
+	// streams: see asItComes.
+	streams bool
 }
 
 type mannerKey struct{}
@@ -93,6 +95,15 @@ func ReadsOnly(ctx context.Context) context.Context {
 func DryRuns(ctx context.Context) context.Context {
 	m := mannerOf(ctx)
 	m.dryRuns = true
+	return m.mark(ctx)
+}
+
+// asItComes is FailFast for reads whose caller goes on with an answer while it
+// arrives, and by itself after one that breaks off: the realtime lists, which
+// show their first rows early.
+func asItComes(ctx context.Context) context.Context {
+	m := mannerOf(ctx)
+	m.failFast, m.streams = true, true
 	return m.mark(ctx)
 }
 

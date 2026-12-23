@@ -3,6 +3,7 @@ package plugin
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,6 +24,7 @@ type PluginWatcher struct {
 	consents  string
 	onFolder  func()
 	dirs      map[string]string // pluginDir → pluginName
+	stores    map[string]string // pluginName → the file of what it stored
 	debounces map[string]*time.Timer
 	stopped   bool
 	mu        deadlock.Mutex
@@ -39,6 +41,7 @@ func NewPluginWatcher(ctx context.Context, onReload func(name string)) (*PluginW
 		watcher:   w,
 		onReload:  onReload,
 		dirs:      make(map[string]string),
+		stores:    make(map[string]string),
 		debounces: make(map[string]*time.Timer),
 		ctx:       ctx,
 		done:      make(chan struct{}),
@@ -62,6 +65,7 @@ func (w *PluginWatcher) Watch(pluginName, pluginDir string) error {
 	slox.Debug(w.ctx, "plugin watcher watching", "plugin", pluginName, "dir", pluginDir)
 	w.mu.Lock()
 	w.dirs[pluginDir] = pluginName
+	w.stores[pluginName] = filepath.Join(DataDir(pluginName), storageFile)
 	w.mu.Unlock()
 	return w.watchRecursive(pluginDir)
 }
@@ -81,6 +85,7 @@ func (w *PluginWatcher) watchRecursive(dir string) error {
 // Unwatch removes a plugin's directory from the watch list.
 func (w *PluginWatcher) Unwatch(pluginDir string) {
 	w.mu.Lock()
+	delete(w.stores, w.dirs[pluginDir])
 	delete(w.dirs, pluginDir)
 	w.mu.Unlock()
 
@@ -110,14 +115,15 @@ func (w *PluginWatcher) Stop() {
 	_ = w.watcher.Close()
 }
 
-// lookEvery is how often the folder and the consents are looked at besides: a
-// notification can get lost, and some file systems send none.
+// lookEvery is how often the folder, the consents and what is stored are looked
+// at besides: a notification can get lost, or be of the moment before a plugin is
+// watched, and some file systems send none.
 const lookEvery = 2 * time.Second
 
 func (w *PluginWatcher) loop() {
 	look := time.NewTicker(lookEvery)
 	defer look.Stop()
-	last := w.changedAt()
+	last, stored := w.changedAt(), map[string]os.FileInfo{}
 	for {
 		select {
 		case <-w.done:
@@ -127,6 +133,7 @@ func (w *PluginWatcher) loop() {
 				last = now
 				w.soon("", w.onFolder)
 			}
+			w.lookAtStorages(stored)
 		case event, ok := <-w.watcher.Events:
 			if !ok {
 				return
@@ -152,6 +159,27 @@ func (w *PluginWatcher) changedAt() (at [2]time.Time) {
 		}
 	}
 	return at
+}
+
+// lookAtStorages tells of the files that are others than those in last.
+func (w *PluginWatcher) lookAtStorages(last map[string]os.FileInfo) {
+	if w.onStorage == nil {
+		return
+	}
+	w.mu.Lock()
+	stores := maps.Clone(w.stores)
+	w.mu.Unlock()
+	for name, path := range stores {
+		now, err := os.Stat(path)
+		if err != nil {
+			delete(last, name)
+			continue
+		}
+		was := last[name]
+		if last[name] = now; was == nil || !os.SameFile(was, now) || !was.ModTime().Equal(now.ModTime()) {
+			w.onStorage(name)
+		}
+	}
 }
 
 func (w *PluginWatcher) handleEvent(event fsnotify.Event) {
