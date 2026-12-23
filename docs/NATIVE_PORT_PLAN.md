@@ -271,7 +271,7 @@ client hand-builds none of them. `docs/PLUGIN_UI.md` section 12, rows 11 to
 
 | # | What | Files | Lines | Depends on today | Native path |
 |---|---|---|---|---|---|
-| C01 | Metrics tab and charts: uPlot line charts, threshold lines, shared zoom, time range | 5 | 959 | `GetResourceMetrics`, `GetPluginMetrics`, `GetCapabilities` (metrics) | A chart widget on `DrawCanvas`. go-gui has no chart widget; go-charts exists in its organisation, not checked. Also the `chart` block of the template vocabulary |
+| C01 | Metrics tab and charts: uPlot line charts, threshold lines, shared zoom, time range | 5 | 959 | `GetResourceMetrics`, `GetPluginMetrics`, `GetCapabilities` (metrics) | **Done** (7.9.2): a chart widget on `DrawCanvas`, also for the `chart` block of the template vocabulary |
 | C02 | Sparkline list column | 1 | 96 | list metrics | A cell painter in the list widget |
 | C03 | Event severity timeline with brush | 1 | 221 | the events View | A small canvas widget with a draggable range |
 
@@ -1189,7 +1189,7 @@ the old panels with its browser checks green; detail checks green.
 | N4.9 | `list`, `steps`, `timeline` (`collections.go`), `tree` | done; a `tree` with `roots` only, as its sources are T44's |
 | N4.10 | `form` with the 15 inputs, and the `dialog` of a model with its steps (`panelview/forms*.go`; `form*.go`, `dialog.go`; the window: `app/dialog.go`) | done; a `code` input has no completion or checks from its `schema`, and dates are typed, without a calendar |
 | N4.11 | Host blocks: `metadata`, `related`, `events` (`host.go`, `internal/ui/detail`), code with a `source` (`code.go`), `yaml`, `logs` and `terminal` (`tools.go`, `app/paneltools.go`). This is N4.15 | done; the log of several pods (`logs.selector`) says that it is not there yet |
-| N4.12 | `chart` (this is N6.5) | open, stage 6 |
+| N4.12 | `chart` (this is N6.5; `chart.go`, 7.9.2) | done, but for PromQL, which klados has no source for yet (plugin UI T25) |
 
 **How to add a block.** In a new file:
 
@@ -1537,15 +1537,16 @@ host blocks.
 
 | Kinds | Tabs |
 |---|---|
-| Pods | Overview, Logs, Terminal, Events, YAML |
-| ResourceQuotas, LimitRanges, HPAs, PodDisruptionBudgets, StorageClasses | Overview, the template (Usage, Limits, Scaling, Budget, Parameters), Events, YAML |
+| Pods | Overview, Logs, Terminal, Events, Metrics, YAML |
+| Deployments, StatefulSets, DaemonSets, Nodes | Overview, Events, Metrics, YAML |
+| ResourceQuotas, LimitRanges, HPAs, PodDisruptionBudgets, StorageClasses | Overview, the template (Usage, Limits, Scaling, Budget, Parameters), Events, YAML; HPAs have Metrics, too |
 | Custom and other kinds without a descriptor | Overview, YAML, Events, Conditions, Related |
 | Every other kind | Overview, Events, YAML |
 
 - **A new built-in template** needs nothing here: a file of its ID in
   `internal/plugin/ui/builtin` is a tab. **A tab that the window draws** is a line
   in `labels` (`detail/tabs.go`) and one in `openTab` (`app/detail.go`).
-- Left out, as they are not there yet: metrics, aggregate logs, drain, drift,
+- Left out, as they are not there yet: aggregate logs, drain, drift,
   and the open panels of N4.17 to N4.21. So are the banners above the tabs (N4.19,
   N4.21).
 - Overview, Events and Related are models that klados makes itself, so all of
@@ -1811,11 +1812,81 @@ Done: N5.1, N5.2, N5.3 and, but for the download, N5.4 (below).
 |---|---|---|---|
 | N6.1 | Events page: list widget, toolbar, detail side panel | app | 2 |
 | N6.2 | Severity timeline with a brush (C03) | `internal/native/widgets/timeline/` | N6.1 |
-| N6.3 | Chart widget: lines, thresholds, shared zoom and cursor (C01) | `internal/native/widgets/chart/` | 1 |
-| N6.4 | Chart widget: time range, units, hover values | same | N6.3 |
-| N6.5 | Metrics tab, and the `chart` block in the template renderer | app, tmpl | N6.4, N4.1 |
+| N6.3 | Chart widget: lines, thresholds, shared zoom and cursor (C01). **Done** (7.9.2) | `internal/native/widgets/chart/`, `internal/ui/chart` | 1 |
+| N6.4 | Chart widget: time range, units, hover values. **Done** (7.9.2) | same | N6.3 |
+| N6.5 | Metrics tab, and the `chart` block in the template renderer. **Done** (7.9.2), but for PromQL in templates (plugin UI T25) | `internal/ui/usage`, `internal/native/widgets/usage`, tmpl | N6.4, N4.1 |
 | N6.6 | Cluster overview as a built-in template with charts | template, app | N6.5 |
 | N6.7 | Native check 55; events and related tabs finished | checks | N6.1 |
+
+#### 7.9.2 Charts and the Metrics tab, as built (N6.3 to N6.5)
+
+`internal/ui/chart` has a chart without its drawing, `internal/native/widgets/chart`
+draws it. `internal/ui/usage` is what an object uses (sources, intervals, which
+charts), `internal/native/widgets/usage` the tab.
+
+**A chart** is given a `chart.Data` (title, unit, kind, series, limits, marks) and
+a `chart.Span`, which is the time shown and the cursor: the charts that share a
+Span zoom and read together.
+
+```go
+v := chart.New(id, &span)      // once
+v.Set(data); span.SetAll(all)  // whenever there is something new
+v.View(w, width)               // each frame
+```
+
+- **Kinds**: line, area, stacked area, bar. A stacked series without a sample at the
+  time of another has what lies between its own.
+- **Gaps.** Samples on a grid (Prometheus) have one where a sample is missing. Others
+  (metrics-server) have one where nothing came for four times the usual while. A
+  sample alone is a dot.
+- **Scales.** Values at 1, 2 or 5 with zeros, bytes at powers of two, all labels of an axis
+  in one unit; times round by the clock of the user, also on the days it is
+  changed, with the date at midnight. "min: 0" has room for the limits, "auto" is as narrow
+  as the values.
+- **Long series** keep the first, last, least and greatest sample of each pixel.
+- **Told apart** by colour (`look.Colors.Series`, 3:1 or more on the backgrounds,
+  neighbours checked for colour-blindness) and by dashes. A series keeps its look
+  when others come and go. Limits have their name on the line.
+- **The pointer**: the cursor goes to the nearest samples, the legend has the values
+  there, the title the time and what happened then (an OOM kill, an event). Dragging
+  zooms, a second click or "Reset zoom" shows all. The wheel scrolls the page.
+- **Keys**: arrows, Ctrl+arrows, Home and End move the cursor, + and - zoom, Shift+arrows
+  move what is shown, 0 or Escape shows all.
+- **Screen readers** get an image with a summary (last, least and greatest value of
+  each series, limits, events), which says the values while the keys move the
+  cursor, and "Table" makes a table of the samples.
+- The lines are on one canvas and what moves on another over it, so moving the
+  pointer draws no line again.
+
+**The Metrics tab** has the charts, ranges and intervals of the web's: CPU and memory with
+requests, limits and events, the same for each container (or pod, of a workload; 10
+at first, the web has all), and the metrics of plugins, which only tests load. 15
+minutes and 1 hour are read every 15 s, longer ranges every minute, each time
+after the answer before. Only while the tab is on the screen: `Feed.Stop` cancels what is
+under way, for which the reads of `services.MetricsService` take the context of who
+asks. The chosen range stays for the next object, which the web forgets. Without
+Prometheus the values of metrics-server are collected while the tab is open, 60 of
+each; without either the tab says what to install. "No sources" is said only
+once klados has looked for them (`Manager.MetricsKnown`).
+
+**The `chart` block** (`widgets/tmpl/chart.go`): data points, `usage` (the sum of the
+object's containers), markers, all kinds and units. Charts of one `range` share the
+read, the zoom, the cursor and the choice of another range. A series with a `query` is
+"not available" with klados' reason until T25. The conformance suite has no case
+with a chart, as its files are written by the web renderer, which has none yet;
+`TestChartOfUsage` and `TestChartOfData` check it.
+
+**Missing**: the overview page (N6.6); sparklines in lists and in values with `usage`; a
+chart cannot be saved as a picture. Not tried: a real Prometheus, a real screen reader,
+a GPU.
+
+**Measured** (`-bench Charts`, six charts of five series with 2,000 samples each at 4K,
+view, layout and render list, without what a GPU does; load average 15 on 12
+threads, `GOMAXPROCS=2`): a frame in which nothing changed 0.63 ms (p95 0.84), one for a move of
+the pointer 0.78 (1.1), one with new samples in a chart 1.6 (2.1). At rest none is drawn.
+
+**Pictures**: `NATIVE_SCREENSHOTS=<dir>` with `TestScreensOfMetrics` (in `app`),
+`TestScreens` (in `widgets/chart`) and `TestGalleryOfCharts` (in `widgets/tmpl`).
 
 ### 7.10 Stage 7: app screens and chrome to parity
 
