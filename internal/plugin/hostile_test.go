@@ -225,3 +225,14 @@ func TestNewRuntime_RefusesAModuleThatTakesTooMuchToCompile(t *testing.T) {
 		_ = checkCompileCost(module(3, 20, 10)[:n]) // it reads no further than there is
 	}
 }
+
+func TestPull_StopsAtItsLimit(t *testing.T) {
+	ref, opts := newMockReg(t).ociRef("test-plugin", "v0.1.0"), RemoteOpts{Insecure: true}
+	testza.AssertNoError(t, PushToRegistry(makeTestArchive(t), ref, opts))
+	was := maxUnpacked
+	maxUnpacked = 100
+	t.Cleanup(func() { maxUnpacked = was })
+	dest := t.TempDir()
+	testza.AssertErrorIs(t, PullFromRegistry(ref, dest, opts), errUnpacked)
+	testza.AssertEqual(t, []string{"."}, listTree(t, dest))
+}
