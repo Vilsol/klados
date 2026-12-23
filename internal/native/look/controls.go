@@ -108,8 +108,10 @@ type Button struct {
 	Says string
 	// On: it is a switch that is on, or the thing to do now.
 	On bool
-	// Danger: what it does cannot be undone.
+	// Danger: what it does cannot be undone. Outlined is for one beside a worse
+	// one or a plainer one.
 	Danger   bool
+	Outlined bool
 	Disabled bool
 	// Off is why it does nothing now. Unlike one that is Disabled it can be
 	// reached, and says so.
@@ -127,7 +129,9 @@ func (b Button) View(c *Colors) gui.View {
 	colors := gui.ColorSet{Base: c.Bg, Hover: c.Hover, Click: c.Hover, Focus: c.Bg, Border: c.Border, BorderFocus: c.Accent}
 	ink := c.Fg
 	off := b.Disabled || b.Off != ""
-	if b.Danger && !off {
+	if b.Danger && b.Outlined && !off {
+		colors.Border, ink = c.Tones[list.Bad].Line, c.Tones[list.Bad].Text
+	} else if b.Danger && !off {
 		colors = gui.ColorSet{Base: Danger, Hover: DangerHot, Click: DangerHot, Focus: Danger, Border: Danger, BorderFocus: c.Fg}
 		ink = White
 	} else if b.On && !off {

@@ -257,7 +257,7 @@ func TestToolbar_Expand(t *testing.T) {
 	u.press("Escape")
 	u.client.give(classes, fields{"allowVolumeExpansion": true})
 	u.click("button", "Expand")
-	u.click("textbox", "New size, e.g. 20Gi")
+	u.isAt("textbox", "New size, e.g. 20Gi")
 	u.off("button", "Expand")
 	u.types("5Gi")
 	u.press("Enter")
@@ -266,7 +266,7 @@ func TestToolbar_Expand(t *testing.T) {
 	u.press("Enter")
 	testza.AssertLen(t, s.list(), 0)
 	u.click("button", "Expand")
-	u.click("textbox", "New size, e.g. 20Gi")
+	u.isAt("textbox", "New size, e.g. 20Gi")
 	u.types("20Gi")
 	u.press("Enter")
 	u.sees("group", "Expanding "+u.name()+" in prod: 1 done")
@@ -512,7 +512,9 @@ func TestScreensOfToolbar(t *testing.T) {
 		shot("gone")
 
 		u, shot = screen(cronJobs, true, fields{"spec": fields{"suspend": false}})
-		u.w.SetFocus(actID + "resume")
+		off := u.wait("button", "Resume", "in view", func(h thing) bool { return !h.hidden })
+		u.mouse(gui.EventMouseMove, gui.MouseInvalid, off.x, off.y)
+		u.settle()
 		shot("tip")
 		prod := u.client.m.Clusters["prod"]
 		held, release := prod.Hold(func(r *http.Request) bool { return r.Method == http.MethodPatch })

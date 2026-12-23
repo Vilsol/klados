@@ -67,7 +67,7 @@ func (a *App) toolbar(w *gui.Window, c *look.Colors, p *page, width float32) []g
 	for _, act := range all {
 		id := actID + act.Name
 		p.bar = append(p.bar, id)
-		b := look.Button{ID: id, Label: act.Label, Off: act.Off, Danger: act.Deletes, Do: func(w *gui.Window) { a.act(w, p, act) }}
+		b := look.Button{ID: id, Label: act.Label, Off: act.Off, Danger: act.Deletes, Outlined: act.Name != "delete", Do: func(w *gui.Window) { a.act(w, p, act) }}
 		view := b.View(c)
 		if why == "" || told != says {
 			view = look.Tip(w, id, act.Off, view)

@@ -40,7 +40,7 @@ func (a *App) ask(w *gui.Window, op services.BulkOp, objects []realtime.ObjectKe
 
 // openChange opens the dialog of a change.
 func (a *App) openChange(w *gui.Window, c *shell.Change) {
-	a.change = c
+	a.change, a.toSize = c, c.Op == services.BulkExpand
 	// The dangerous button never has the keyboard first.
 	focus := changeOut
 	switch {
@@ -175,6 +175,10 @@ func (a *App) changeQuestion(w *gui.Window, c *look.Colors, ch *shell.Change) []
 		}
 	case services.BulkExpand:
 		if !busy {
+			if a.toSize && w.FocusID() == changeOut {
+				w.QueueCommand(func(w *gui.Window) { w.SetFocus(changeID + "size") })
+			}
+			a.toSize = false
 			if ch.Now != "" {
 				out = append(out, wrapped("Current size: "+ch.Now, c.Muted, 13))
 			}

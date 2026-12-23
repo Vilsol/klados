@@ -98,6 +98,9 @@ type App struct {
 	doing []*shell.Change
 	// more is the menu of the actions that the toolbar has no room for.
 	more look.Menu
+	// toSize: the dialog's field for a size is to get the keyboard once it is
+	// there.
+	toSize bool
 	// question is asked about an edit, nil for none.
 	question *question
 	// waiting is one to ask once change is over.
