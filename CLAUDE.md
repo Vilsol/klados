@@ -45,6 +45,8 @@ mise run native:run -- --fake-cluster pods=1000,churn=10
 mise run native:run -- --plugins      # with the installed plugins
 # ...as a Nix package with its libraries (`mise run native:startup` times it):
 nix run .#native
+# ...as an AppImage, a deb and an rpm in bin/packages:
+mise run native:packages
 
 # Regenerate plugin types from JSON Schemas (required after editing schemas/;
 # no output is hand-edited, function signatures are `tsType` in the schema):
@@ -72,14 +74,16 @@ mise run ci
 # ...and report every failure rather than stopping at the first:
 mise run --continue-on-error ci
 
-# The merge gate: ci, spike:check, native:check, e2e:migration, e2e:browser and
-# e2e:preview
+# The merge gate: ci, spike:check, native:check, native:budget, e2e:migration,
+# e2e:browser and e2e:preview
 # one after another, reporting every failure. Run it before merging to main.
 mise run gate
 # Its parts that ci leaves out (each also runs alone):
 mise run spike:check     # builds the go-gui spikes, tests spike:core and
                          # spike:pluginui: they import internal/
 mise run native:check    # builds, vets and tests the native client, headless
+mise run native:budget   # its times, allocations and memory against
+                         # internal/native/budget/limits.txt
 mise run native:bench    # the native list at 4K over 100,000 pods, headless
 mise run e2e:migration   # old config and session files, built binary
 mise run e2e:browser     # headless Chromium, fake cluster
@@ -255,7 +259,7 @@ Logs and shells can stay in the bottom panel (`internal/ui/bottom`, `app/bottom.
 
 Plugins: `internal/ui/plugins` is what is known of them and what their page does, `internal/native/app/slots.go` where their templates show (plan 7.10.1 says how to add a slot). Several klados may run one plugin from one folder, for every frontend: the first owns it by a lock (`plugin.Owner`) and has its storage, `/data` and background writes, the others read; what the user says of a plugin (consent, disabled) is in `plugins.json`, which each klados follows (`PluginService.sync`).
 
-Tests render headless in go-gui's test window (`gui.NewTestWindow`). A check of the whole client is a user's steps, by role and name in the accessibility tree (`internal/native/app/user_test.go`; plan 8.4). Never open the client's window on the session's display from a test or an agent.
+Tests render headless in go-gui's test window (`gui.NewTestWindow`). A check of the whole client is a user's steps, by role and name in the accessibility tree (`internal/native/app/user_test.go`; plan 8.4). What each screen has in that tree is in `app/testdata/a11y`: after a change that is meant, `-run TestAccessibility -update`, and read the diff. Never open the client's window on the session's display from a test or an agent.
 
 ### Frontend (`frontend/src/`)
 

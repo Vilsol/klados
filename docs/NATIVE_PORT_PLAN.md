@@ -630,7 +630,7 @@ cmd/native.go                //go:build native — boots the services in process
 
 | Platform | Build | Runtime needs | Packaging |
 |---|---|---|---|
-| Linux | `CGO_ENABLED=0`, cross-compiles from anywhere [source: README] | Loaded by soname at run time: libwayland-client, libwayland-egl, libEGL (glvnd), libxkbcommon, libdecor and a plugin, libgbm [spike; source: `docs/deployment.md` of go-gui]. Its own fonts are in the binary (6.5); the system's are found by scanning `XDG_DATA_DIRS`, `~/.local/share/fonts`, `/usr/share/fonts` and the directories that fontconfig's files name | The existing nfpm deb/rpm and AppImage tasks (`build/linux/Taskfile.yml`) with those libraries as dependencies instead of GTK and WebKitGTK |
+| Linux | `CGO_ENABLED=0`, cross-compiles from anywhere [source: README] | Loaded by soname at run time: libwayland-client, libwayland-egl, libEGL (glvnd), libxkbcommon, libdecor and a plugin, libgbm [spike; source: `docs/deployment.md` of go-gui]. Its own fonts are in the binary (6.5); the system's are found by scanning `XDG_DATA_DIRS`, `~/.local/share/fonts`, `/usr/share/fonts` and the directories that fontconfig's files name | Packages of its own (below, N8.6), beside the nfpm and AppImage tasks of the Wails app (`build/linux/Taskfile.yml`) |
 | NixOS | `buildGoModule` with `CGO_ENABLED=0`: no `gtk3`, `webkitgtk_4_1`, `wrapGAppsHook3`, and no `pnpmDeps` for the desktop package | As built in N1.9: wayland, libxkbcommon, libglvnd and libdecor (without its GTK plugin) on the binary's run path (`-ldflags -r`), not in `LD_LIBRARY_PATH`, which exec credential plugins and the browser would inherit; the GL driver through glvnd; `gsettings` with its schema and dconf on `PATH` | `packages.native` during the port; `packages.default` after. The frontend's share of Nix upkeep (five `fix(nix)` commits since June for `pnpmDeps` hashes, pnpm pinning and code generation) leaves the desktop package |
 | macOS | Metal, cgo-free, **arm64 only** [source] | none | The existing `.app` bundle, codesign and notarise tasks (`build/darwin`); the universal (Intel) build is dropped (decision 7) |
 | Windows | Win32 and WGL, cgo-free; a CPU renderer when no OpenGL context is usable [source] | none (no WebView2 runtime) [inferred] | The existing NSIS task (`build/windows`) |
@@ -654,6 +654,34 @@ What to know:
   `nix run .#native --override-input nixpkgs nixpkgs`.
 - libdecor draws window frames on GNOME only; it comes without its GTK plugin,
   which would add 175 MB.
+
+**The Linux packages as built in N8.6** (`mise run native:packages`,
+`internal/native/packaging`): a deb and an rpm of 34 MB and an AppImage of 31 MB,
+for amd64, in `bin/packages`. nfpm, squashfs-tools and the AppImage runtime come
+from nixpkgs or by checksum through Nix; nothing needs root. What to know:
+
+- The binary is linked with nothing but glibc, and asks for no version of a
+  symbol of it. It says nothing of the machine that built it (`-trimpath`, and
+  `gogui.sh` replaces modules by relative paths).
+- What it opens at run time (`dlopen`) is declared as dependencies: libwayland-client,
+  libwayland-egl, libxkbcommon and libEGL; libdecor, `xdg-open` and `gsettings` are
+  recommended. The rpm names sonames, which Fedora and openSUSE both provide.
+- The AppImage has libwayland-client, libwayland-egl, libxkbcommon and libffi with
+  it, from nixpkgs, and uses them only where the system has none
+  (`bundled_linux.go`): the GL driver is built against the system's. They need
+  glibc 2.38 (Ubuntu 24.04, Debian 13, Fedora 39); before that a system without
+  its own gets X11. Never in it: libEGL and drivers; nor libdecor, which is no use
+  without a plugin that needs Pango or GTK, and which Xwayland brings along.
+- Without libEGL there is no Wayland, only X11 with the CPU renderer, for which
+  the client needs glibc alone. With neither an X server nor libEGL it ends with a
+  panic of go-gui that says so.
+- All three have the menu entry, the icon, the licences of klados, of the fonts
+  and, in one file, of every Go module in the binary.
+- Not signed, and not in the release workflow: that is N8.7.
+- Checked by unpacking, by what the binaries ask the loader for, and by starting
+  the packed clients in a container that has glibc and nothing else (bubblewrap;
+  X11 with Xvfb, and the AppImage on a headless Weston with Mesa and no Wayland
+  libraries of the system). Not checked: an installation by apt or dnf.
 
 ---
 
@@ -711,7 +739,7 @@ lowers the bus-factor risk. It does not lower the churn risk.
 | Question | Policy |
 |---|---|
 | Where | A fork repository (`Vilsol/go-gui`) with a `klados` branch: an upstream tag plus carried patches, tagged `vX.Y.Z-klados.N`, used through a `replace` in `go.mod`. Nix and CI fetch it like any module. Needs one push by the owner (decision 5) |
-| What is carried | Only bug fixes and hooks klados needs, each also sent upstream as an issue or a pull request. Today: the Wayland initial-configure fix and the presented-frame hook (`spikes/nativeui/gogui/patches/`). Later: the AT-SPI `Text` interface (6.2). Goal: zero carried patches |
+| What is carried | Only bug fixes and hooks klados needs, each also sent upstream as an issue or a pull request. Today: the Wayland initial-configure fix and the presented-frame hook (`spikes/nativeui/gogui/patches/`), what is in `internal/native/patches`, and fonts of the application in go-glyph (6.5), which wants a fork of its own. Later: the AT-SPI `Text` interface (6.2). Goal: zero carried patches |
 | Settings klados forces | No network access from the toolkit: go-gui's markdown fetches mermaid diagrams from a remote service by default (`gui/markdown_mermaid.go`, plugin UI spec 1.4); klados turns that off and a test checks it |
 | Taking upstream | Not on every release. One task per upgrade, about every 4 to 6 weeks or when a fix is needed: rebase the branch on the new tag, read the breaking entries of the changelog against the widget surface lists (the editor and terminal READMEs list every go-gui API they touch), run the native checks, the conformance suite and the toolkit-free test, regenerate the screenshot gallery |
 | Who reviews | An independent review agent reads the upstream diff for the touched surface and for anything that opens network, file or process access. The owner reads the summary and runs a 4K smoke test before the bump merges |
@@ -2332,12 +2360,12 @@ folder. **Pictures**: `NATIVE_SCREENSHOTS=<dir>` with `TestScreensOfPlugins` and
 |---|---|---|
 | N8.1 | AT-SPI `Text` interface in the fork for custom widgets (editor first); sent upstream | 3 |
 | N8.2 | Caret and selection events; an Orca smoke script for the owner | N8.1 |
-| N8.3 | Keyboard-only audit; accessibility projection goldens for every screen | 7 |
+| N8.3 | Keyboard-only audit. **Done** (8.4): accessibility projection goldens for every screen | 7 |
 | N8.4 | IME fixes from the owner's tests (Wayland and X11) | owner's test |
 | N8.5 | **Done** (6.5). Embedded fonts, fallback check, no-font warning | 1 |
-| N8.6 | Linux packages (AppImage, deb, rpm with the dlopen libraries) | 7 |
+| N8.6 | **Done** (3.7). Linux packages (AppImage, deb, rpm with the dlopen libraries) | 7 |
 | N8.7 | macOS arm64 and Windows packages; the release workflow; one run on each platform | N8.6 |
-| N8.8 | Performance budget guard in CI (8.5) | 2 |
+| N8.8 | **Done** (8.5), in the gate instead of CI. Performance budget guard | 2 |
 | N8.9 | Flip: native becomes the default desktop build, the webview behind a tag for one release; soak | all, the bar of 6.4 |
 | N8.10 | Delete Wails, the desktop HTTP server path, the GTK dialog code; update `CLAUDE.md` and the docs | N8.9 and the owner's go |
 
@@ -2428,6 +2456,21 @@ shell spike should confirm.
   accessibility tree).
 - They run in `native:check`, a part of `mise run gate`, not in `ci`.
 
+**Goldens of the accessibility tree** (the first half of N8.3, `a11y_test.go`):
+`u.says("columns", "", "")` compares what a screen reader has of a screen, or of
+one thing on it, with `internal/native/app/testdata/a11y/columns.txt`, a line for
+each thing in view: role, name, what it says of itself, its states and where the
+keyboard is. Times, ages and ports are taken out, what surrounds every screen is
+only in `list.txt`, and rows after the second are left out. 33 screens: clusters,
+the list and what opens over it, every tab of a pod, a deployment with its
+dialogs, an edit, events, applying, creating, plugins, a shell and the bottom
+panel. A lost role or name, or a button that went, is a line that changes. After a
+change that is meant: `go test -run TestAccessibility -modfile "$(./gogui.sh)"
+./app -update` in `internal/native`, and read the diff. Texts on a button or a tab
+are not in them, as its name counts; icons there are characters for private use,
+which go-gui hands to a screen reader as text (for N8.1). Still without a golden:
+the volume browser, drains, windows of their own.
+
 ### 8.5 Performance budgets [proposed, from measured numbers]
 
 | Scenario | Budget | Basis |
@@ -2437,7 +2480,34 @@ shell spike should confirm.
 | Terminal full-screen redraw | build p95 ≤ 4 ms at 4K | [spike] 2.62 ms p95 at 202x48 under Xvfb; owner numbers missing |
 | Log view, a million lines | filter ≤ 200 ms; page build p95 ≤ 3 ms | [spike] 108 to 115 ms; 2.12 ms |
 | Start-up to the cluster list | ≤ 1 s | 117 ms warm, 458 ms cold (below) |
-| CI guard (no GPU) | build time and allocations per frame under the CPU renderer within 30% of a stored baseline | regression guard only; GPU pacing is the owner's run at each gate |
+| Guard without a GPU | `internal/native/budget/limits.txt` (below) | regression guard only; GPU pacing is the owner's run at each gate |
+
+**The guard as built in N8.8** (`mise run native:budget`, 40 s and the
+compilation; a part of `mise run gate`, not of `ci`) measures in go-gui's test
+window, with real text: the start to the list of clusters; the heap with 100,000
+pods open; a frame of their list at 4K, scrolled and redrawn; the click on a pod to
+its page, on Overview and YAML; a key in a text of 1 MB. For each it takes
+allocations, KiB, CPU time and time by the clock, and for the list the number of
+draw commands, and compares them with `limits.txt`, whose head says how the limits
+were chosen. A failure names what, how much and the limit:
+
+    OVER BUDGET: list/scroll/allocs took 7470.1 allocations, and the limit is 6300 (internal/native/budget/limits.txt)
+
+(five needless strings for each cell).
+
+- Allocations and commands are what finds a regression: within 1% from run to run
+  for a frame, a fifth for a page, whatever else the machine does. Limits are a third
+  above.
+- Times find what became several times slower. Two things made the guard fail on a
+  busy machine, until they were changed: the median of a round (now it is the
+  fastest of all, and the CPU time of the best round), and the short monitor of the
+  tests, which took the load for an outage and had 100,000 pods listed again. The
+  requests for pods are a budget too, so that would be seen.
+- As it is now it held in 20 runs in a row: 15 on the owner's machine while other
+  work kept the load between 11 and 37, and 5 on two cores with two busy loops on
+  the same two, which made a run last up to three minutes, and a frame no longer.
+- A new scenario is a `TestBudget_…` with `budget.Steps` or `budget.Check`, and its
+  lines in `limits.txt`.
 
 **Start-up as measured in N1.9** (`mise run native:startup`: the Nix package
 under Xvfb, CPU renderer, median of 7, from exec to the frame on screen, on the
