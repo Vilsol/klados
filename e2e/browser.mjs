@@ -1177,8 +1177,11 @@ async function templateChecks(browser) {
       await until("the tainted node first", async () => (await names())[0] === first);
       await page.getByRole("button", {name: "Manage columns"}).click();
       await page.getByText("Taints", {exact: true}).last().waitFor();
-      await page.keyboard.press("Escape");
-      await page.mouse.click(1, 999);
+      // The picker listens for the click outside from its next task on.
+      await until("the picker closed", async () => {
+        await page.mouse.click(1, 999);
+        return (await page.getByPlaceholder("Filter…").count()) === 0;
+      });
     });
 
     await check("a click on a template column's cell opens its dialog for the node of the row", async () => {
