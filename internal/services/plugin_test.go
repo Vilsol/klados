@@ -58,6 +58,7 @@ func newTestPluginService(t *testing.T) (*PluginService, *config.Config) {
 	svc.loader = loader
 	svc.registry = plugin.NewRegistry(context.Background())
 	svc.pluginsDir = pluginsDir
+	svc.consents = plugin.NewConsents(filepath.Join(xdg.ConfigHome, "klados"))
 	svc.ctx = context.Background()
 	// Startup returns with every plugin loaded, however slow the machine.
 	svc.startupWait, svc.loadWait = time.Hour, time.Hour
@@ -70,7 +71,7 @@ func TestInstallPlugin_OCI_AuthError(t *testing.T) {
 		return plugin.ErrAuthRequired
 	}
 
-	err := svc.InstallPlugin("oci://ghcr.io/test/plugin:v1")
+	_, err := svc.InstallPlugin("oci://ghcr.io/test/plugin:v1")
 	testza.AssertTrue(t, errors.Is(err, plugin.ErrAuthRequired))
 }
 
@@ -82,8 +83,7 @@ func TestInstallPlugin_OCI_Success(t *testing.T) {
 		return os.WriteFile(filepath.Join(pluginDir, "manifest.json"), []byte(minimalManifest), 0o644)
 	}
 
-	err := svc.InstallPlugin("oci://ghcr.io/test/plugin:v1")
-	testza.AssertNoError(t, err)
+	agreeTo(t, svc, "oci://ghcr.io/test/plugin:v1")
 	testza.AssertTrue(t, svc.pluginDirs["test-plugin"] != "")
 }
 
@@ -99,7 +99,7 @@ func TestInstallPlugin_OCI_InsecureFlag(t *testing.T) {
 		return plugin.ErrAuthRequired // stop after opts captured
 	}
 
-	_ = svc.InstallPlugin("oci://localhost:5000/foo/bar:v1")
+	_, _ = svc.InstallPlugin("oci://localhost:5000/foo/bar:v1")
 	testza.AssertTrue(t, capturedOpts.Insecure)
 }
 
@@ -173,11 +173,10 @@ func TestInstallPlugin_ReinstallKeepsHotReload(t *testing.T) {
 	w.Start()
 	t.Cleanup(w.Stop)
 
-	testza.AssertNoError(t, svc.InstallPlugin(packTestPlugin(t, "0.1.0")))
+	agreeTo(t, svc, packTestPlugin(t, "0.1.0"))
 	testza.AssertEqual(t, "0.1.0", svc.registry.GetLoadedPlugin("test-plugin").Manifest.Version)
 
-	testza.AssertNoError(t, svc.InstallPlugin(packTestPlugin(t, "0.2.0")))
-	awaitReload(t, svc, reloads)
+	agreeTo(t, svc, packTestPlugin(t, "0.2.0"))
 	testza.AssertEqual(t, "0.2.0", svc.registry.GetLoadedPlugin("test-plugin").Manifest.Version)
 
 	manifestPath := filepath.Join(svc.pluginsDir, "test-plugin", "manifest.json")
@@ -186,30 +185,13 @@ func TestInstallPlugin_ReinstallKeepsHotReload(t *testing.T) {
 	testza.AssertEqual(t, "0.3.0", svc.registry.GetLoadedPlugin("test-plugin").Manifest.Version)
 }
 
-func TestFindNewPluginDir_SkipsStagingLeftovers(t *testing.T) {
-	svc, _ := newTestPluginService(t)
-	for _, leftover := range []string{".install-123", ".install-123.old"} {
-		dir := filepath.Join(svc.pluginsDir, leftover)
-		testza.AssertNoError(t, os.MkdirAll(dir, 0o755))
-		testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(minimalManifest), 0o644))
-	}
-
-	_, err := svc.findNewPluginDir()
-	testza.AssertNotNil(t, err)
-
-	testza.AssertNoError(t, os.MkdirAll(filepath.Join(svc.pluginsDir, "test-plugin"), 0o755))
-	testza.AssertNoError(t, os.WriteFile(filepath.Join(svc.pluginsDir, "test-plugin", "manifest.json"), []byte(minimalManifest), 0o644))
-	dir, err := svc.findNewPluginDir()
-	testza.AssertNoError(t, err)
-	testza.AssertEqual(t, filepath.Join(svc.pluginsDir, "test-plugin"), dir)
-}
-
 func TestReloadPlugin_KeepsPendingStorageWrites(t *testing.T) {
 	svc, _ := newTestPluginService(t)
 	dir := filepath.Join(svc.pluginsDir, "test-plugin")
 	testza.AssertNoError(t, os.MkdirAll(dir, 0o755))
 	manifest := `{"schemaVersion":1,"name":"test-plugin","version":"0.1.0","displayName":"Test Plugin","minHostVersion":"1.0.0","permissions":{"storage":true}}`
 	testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(manifest), 0o644))
+	agreeOnDisk(t, svc)
 	p, err := svc.loader.LoadPlugin(dir)
 	testza.AssertNoError(t, err)
 	testza.AssertNoError(t, svc.registry.Register(p, svc.resourceSvc.Registry()))
@@ -226,7 +208,7 @@ func TestReloadPlugin_KeepsPendingStorageWrites(t *testing.T) {
 
 func TestUninstallPlugin_RemovesDataDir(t *testing.T) {
 	svc, _ := newTestPluginService(t)
-	testza.AssertNoError(t, svc.InstallPlugin(packTestPlugin(t, "0.1.0")))
+	agreeTo(t, svc, packTestPlugin(t, "0.1.0"))
 	data := plugin.DataDir("test-plugin")
 	testza.AssertNoError(t, os.MkdirAll(data, 0o700))
 	testza.AssertNoError(t, os.WriteFile(filepath.Join(data, "x"), []byte("x"), 0o600))

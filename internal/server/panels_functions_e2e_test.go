@@ -66,6 +66,7 @@ func installGuests(t *testing.T, names ...string) {
 	t.Helper()
 	t.Cleanup(xdg.Reload)
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	xdg.Reload()
 	wasm := filepath.Join(t.TempDir(), "plugin.wasm")
 	build := exec.Command("go", "build", "-buildmode=c-shared", "-o", wasm, ".")

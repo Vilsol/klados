@@ -73,7 +73,7 @@ func TestUninstall_LeavesNothingForTheNextOfTheName(t *testing.T) {
 		return err
 	}
 
-	testza.AssertNoError(t, svc.InstallPlugin(archive))
+	agreeTo(t, svc, archive)
 	testza.AssertFalse(t, strings.Contains(watch().Error(), "may not watch"))
 	testza.AssertNoError(t, svc.SetPluginStorageKey("vault-ui", "token", "s3cret"))
 	testza.AssertNoError(t, svc.UninstallPlugin("vault-ui"))
@@ -81,7 +81,7 @@ func TestUninstall_LeavesNothingForTheNextOfTheName(t *testing.T) {
 	_, err = svc.GetPluginStorageKey("vault-ui", "token")
 	testza.AssertNotNil(t, err)
 
-	testza.AssertNoError(t, svc.InstallPlugin(archive))
+	agreeTo(t, svc, archive)
 	time.Sleep(700 * time.Millisecond) // a change was written out half a second after it was made
 	_, err = os.Stat(filepath.Join(xdg.DataHome, "klados", "plugins", "vault-ui", "storage.json"))
 	testza.AssertTrue(t, os.IsNotExist(err))
@@ -98,6 +98,6 @@ func TestSettingsSchema_ReadsNoFile(t *testing.T) {
 		"permissions": map[string]any{"storage": true},
 		"extensions":  map[string]any{"settings": map[string]any{"schema": map[string]any{"$ref": "file://" + file}}},
 	}))
-	testza.AssertNoError(t, svc.InstallPlugin(src))
+	agreeTo(t, svc, src)
 	testza.AssertNoError(t, svc.SetPluginSettings("reader", `{"a": 1}`))
 }

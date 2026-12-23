@@ -566,6 +566,7 @@ func (w *tw) needVerbs(n *node, path []string, gvr, what string, verbs ...string
 		}
 	}
 	if len(missing) == 0 {
+		w.useVerbs(gvr, what, verbs)
 		return
 	}
 	group := parsed.Group
@@ -595,6 +596,7 @@ func quoteList(vs []string) string {
 
 func (w *tw) needFlag(n *node, path []string, flag, what string) {
 	if w.p.flag(flag) {
+		w.tmpl.use(Use{Permission: flag, What: what})
 		return
 	}
 	w.problem(n, -1, path, 5, SeverityError, fmt.Sprintf("%s needs permissions.%s", what, flag), fmt.Sprintf("set \"%s\": true under permissions in manifest.json", flag))
@@ -751,10 +753,21 @@ func (w *tw) dataRefs(list *node, path []string) {
 
 // targetVerbs requires the verb of a patch or delete on its target's kind.
 func (w *tw) targetVerbs(n *node, path []string, sc scope, kind, parentOwner, key string) {
-	verb := kind
 	what := "a " + kind + " action"
+	needs := func(at *node, path []string, gvr string) {
+		w.needVerbs(at, path, gvr, what, kind)
+		if kind == "patch" && gvr != "" && gvr != "*" {
+			w.patches(n, gvr)
+		}
+	}
 	if t := n.get("target"); t != nil {
-		w.refKind(t, append(slices.Clone(path), "target"), sc, what, verb)
+		at := append(slices.Clone(path), "target")
+		w.refKind(t, at, sc, what, kind)
+		if src, ok := t.str(); ok {
+			// The object that is shown may be read without a verb, not changed.
+			g, _ := w.constRef(src, sc)
+			needs(t, at, g)
+		}
 		return
 	}
 	switch {
@@ -763,11 +776,11 @@ func (w *tw) targetVerbs(n *node, path []string, sc scope, kind, parentOwner, ke
 			w.problem(n, -1, path, 5, SeverityError, fmt.Sprintf("%s in a rows table has no object to act on", what), "give it target: ref('<gvr>', namespace, name)")
 			return
 		}
-		w.needVerbs(n.keyNode(kind), append(slices.Clone(path), kind), sc.rowGVR, what, verb)
+		needs(n.keyNode(kind), append(slices.Clone(path), kind), sc.rowGVR)
 	case sc.object && sc.gvr == "*":
 		// Reported by checkAction.
 	case sc.object:
-		w.needVerbs(n.keyNode(kind), append(slices.Clone(path), kind), sc.gvr, what, verb)
+		needs(n.keyNode(kind), append(slices.Clone(path), kind), sc.gvr)
 	default:
 		w.problem(n, -1, path, 5, SeverityError, fmt.Sprintf("%s here has no object to act on: %s shows none", what, describeSlot(w.slot)), "give it target: ref('<gvr>', namespace, name)")
 	}

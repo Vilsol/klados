@@ -130,6 +130,8 @@ type Template struct {
 	Words map[string]string
 	// OwnKey is the plugin's key under plugins (Input.OwnKey).
 	OwnKey string
+	// Uses is what it does with the plugin's permissions.
+	Uses []Use
 	// Raw is the template as written (after fallbacks replaced blocks this
 	// host lacks): maps, lists, and scalars that are string, bool,
 	// json.Number or nil. Its pointers are the keys of Exprs, Texts and

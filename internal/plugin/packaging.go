@@ -25,7 +25,10 @@ const (
 	ociLayoutVersion     = "1.0.0"
 )
 
-const storageFile = "storage.json"
+const (
+	storageFile    = "storage.json"
+	previousSuffix = ".old"
+)
 
 // maxUnpacked bounds what an archive unpacks to: its largest file (MaxWasm)
 // and room for the others.
@@ -377,7 +380,7 @@ func activatePlugin(staging, dest string) error {
 		return nil
 	}
 
-	previous := staging + ".old"
+	previous := staging + previousSuffix
 	if err := rename(dest, previous); err != nil {
 		return fmt.Errorf("moving previous install aside: %w", err)
 	}

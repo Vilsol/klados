@@ -207,7 +207,7 @@ func TestPluginNamesGoByDirectoryOrder(t *testing.T) {
 	testza.AssertEqual(t, "1.0.0", svc.registry.GetLoadedPlugin("same").Manifest.Version)
 	status, msg := statusOf(svc, "b")
 	testza.AssertEqual(t, string(plugin.StatusErrored), status)
-	testza.AssertContains(t, msg, "already registered")
+	testza.AssertContains(t, msg, `another plugin is called "same"`)
 }
 
 // announced are the plugin counts the frontend was told of.

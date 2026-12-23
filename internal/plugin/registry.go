@@ -20,6 +20,8 @@ const (
 	StatusActive   PluginStatus = "active"
 	StatusDisabled PluginStatus = "disabled"
 	StatusErrored  PluginStatus = "errored"
+	// StatusAsks: off until the user agrees to what it asks for.
+	StatusAsks PluginStatus = "asks"
 )
 
 type SidebarEntry struct {
@@ -126,6 +128,17 @@ type PluginInfo struct {
 	ConflictWarnings []string      `json:"conflictWarnings,omitempty"`
 	Dir              string        `json:"dir"`
 	Permissions      *PermsSummary `json:"permissions,omitempty"`
+	// Confirmed: the user looked at the permissions and agreed. Not for a plugin
+	// from before klados asked.
+	Confirmed bool `json:"confirmed"`
+	// Development: klados asks nothing when its files change on disk.
+	Development bool `json:"development,omitempty"`
+	// Components is how many parts of it are JavaScript of its own.
+	Components int `json:"components,omitempty"`
+	// ComponentsRun: that JavaScript runs, with the whole of klados.
+	ComponentsRun bool `json:"componentsRun,omitempty"`
+	// ComponentsChanged: it does not, as it is not what the user trusted.
+	ComponentsChanged bool `json:"componentsChanged,omitempty"`
 	// UI is the outcome of loading the plugin's templates: each file and
 	// every problem with its place (docs/PLUGIN_UI.md, 10.6).
 	UI *ui.Set `json:"ui,omitempty"`
@@ -205,7 +218,7 @@ func (r *Registry) Register(p *LoadedPlugin, descReg *resource.Registry) error {
 		}
 		perms := derefPermsSummary(buildPermsSummary(p.Manifest.Permissions))
 		for _, dt := range p.Manifest.Extensions.DetailTabs {
-			if replaced(p.UI, "detailTab", dt.Id, dt.Gvr) {
+			if p.NoComponents || replaced(p.UI, "detailTab", dt.Id, dt.Gvr) {
 				continue
 			}
 			r.detailTabs = append(r.detailTabs, DetailTabEntry{
@@ -218,7 +231,7 @@ func (r *Registry) Register(p *LoadedPlugin, descReg *resource.Registry) error {
 			})
 		}
 		for _, cmd := range p.Manifest.Extensions.Commands {
-			if p.UI.Template("command", cmd.Id) != nil {
+			if p.UI.Template("command", cmd.Id) != nil || p.NoComponents && cmd.Component != nil {
 				continue
 			}
 			r.commands = append(r.commands, CommandEntry{
@@ -235,7 +248,7 @@ func (r *Registry) Register(p *LoadedPlugin, descReg *resource.Registry) error {
 			if of.Gvr != nil {
 				gvr = *of.Gvr
 			}
-			if replaced(p.UI, "overviewField", of.Id, gvr) {
+			if p.NoComponents || replaced(p.UI, "overviewField", of.Id, gvr) {
 				continue
 			}
 			r.overviewFields = append(r.overviewFields, OverviewFieldEntry{
@@ -243,7 +256,7 @@ func (r *Registry) Register(p *LoadedPlugin, descReg *resource.Registry) error {
 			})
 		}
 		for _, lc := range listColumns {
-			if !replaced(p.UI, "listColumn", lc.ID, lc.GVR) {
+			if !p.NoComponents && !replaced(p.UI, "listColumn", lc.ID, lc.GVR) {
 				r.listColumns = append(r.listColumns, lc)
 			}
 		}
@@ -252,7 +265,7 @@ func (r *Registry) Register(p *LoadedPlugin, descReg *resource.Registry) error {
 			if cm.Gvr != nil {
 				gvr = *cm.Gvr
 			}
-			if replaced(p.UI, "contextMenu", cm.Id, gvr) {
+			if p.NoComponents || replaced(p.UI, "contextMenu", cm.Id, gvr) {
 				continue
 			}
 			r.contextMenuItems = append(r.contextMenuItems, ContextMenuEntry{
@@ -260,7 +273,7 @@ func (r *Registry) Register(p *LoadedPlugin, descReg *resource.Registry) error {
 			})
 		}
 		for _, hw := range p.Manifest.Extensions.HeaderWidgets {
-			if p.UI.Template("headerWidget", hw.Id) != nil {
+			if p.NoComponents || p.UI.Template("headerWidget", hw.Id) != nil {
 				continue
 			}
 			r.headerWidgets = append(r.headerWidgets, HeaderWidgetEntry{
@@ -268,7 +281,7 @@ func (r *Registry) Register(p *LoadedPlugin, descReg *resource.Registry) error {
 			})
 		}
 		for _, sb := range p.Manifest.Extensions.StatusBar {
-			if p.UI.Template("statusBar", sb.Id) != nil {
+			if p.NoComponents || p.UI.Template("statusBar", sb.Id) != nil {
 				continue
 			}
 			r.statusBarWidgets = append(r.statusBarWidgets, StatusBarEntry{
@@ -572,6 +585,10 @@ func toPluginInfo(p *LoadedPlugin) PluginInfo {
 		Dir:              p.Dir,
 		Permissions:      buildPermsSummary(p.Manifest.Permissions),
 		UI:               p.UI,
+
+		Components:        p.Components(),
+		ComponentsRun:     p.Components() > 0 && !p.NoComponents,
+		ComponentsChanged: p.ComponentsChanged,
 	}
 }
 

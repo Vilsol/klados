@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -48,7 +49,7 @@ func (h *PluginHandler) UninstallPlugin(ctx context.Context, req *kladosv1.Plugi
 	return emptyResponse(h.svc.UninstallPlugin(req.GetName()))
 }
 
-func (h *PluginHandler) InstallPlugin(ctx context.Context, req *kladosv1.PluginInstallRequest) (*kladosv1.EmptyResponse, error) {
+func (h *PluginHandler) InstallPlugin(ctx context.Context, req *kladosv1.PluginInstallRequest) (*kladosv1.PluginConsentResponse, error) {
 	m := req
 	if len(m.GetArchiveData()) > 0 {
 		name := filepath.Base(m.GetArchiveName())
@@ -64,9 +65,47 @@ func (h *PluginHandler) InstallPlugin(ctx context.Context, req *kladosv1.PluginI
 		if err := os.WriteFile(tmp, m.GetArchiveData(), 0o600); err != nil {
 			return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 		}
-		return emptyResponse(h.svc.InstallPlugin(tmp))
+		return consentResponse(h.svc.InstallPlugin(tmp))
 	}
-	return emptyResponse(h.svc.InstallPlugin(m.GetPath()))
+	return consentResponse(h.svc.InstallPlugin(m.GetPath()))
+}
+
+func consentResponse(answer services.PluginAnswer, err error) (*kladosv1.PluginConsentResponse, error) {
+	if err != nil {
+		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
+	}
+	resp := &kladosv1.PluginConsentResponse{}
+	if answer.Question != nil {
+		resp.QuestionJson, err = json.Marshal(answer.Question)
+	}
+	if err == nil && answer.Installed != nil {
+		resp.InstalledJson, err = json.Marshal(answer.Installed)
+	}
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+	}
+	return resp, nil
+}
+
+func (h *PluginHandler) ReviewPlugin(ctx context.Context, req *kladosv1.PluginNameRequest) (*kladosv1.PluginConsentResponse, error) {
+	return consentResponse(h.svc.ReviewPlugin(req.GetName()))
+}
+
+func (h *PluginHandler) AgreeToPlugin(ctx context.Context, req *kladosv1.PluginAgreeRequest) (*kladosv1.PluginConsentResponse, error) {
+	return consentResponse(h.svc.AgreeToPlugin(req.GetId(), req.GetComponents()))
+}
+
+func (h *PluginHandler) DeclinePlugin(ctx context.Context, req *kladosv1.PluginQuestionRequest) (*kladosv1.EmptyResponse, error) {
+	h.svc.DeclinePlugin(req.GetId())
+	return emptyResponse(nil)
+}
+
+func (h *PluginHandler) TrustPluginComponents(ctx context.Context, req *kladosv1.PluginSwitchRequest) (*kladosv1.EmptyResponse, error) {
+	return emptyResponse(h.svc.TrustPluginComponents(req.GetName(), req.GetOn()))
+}
+
+func (h *PluginHandler) DevelopPlugin(ctx context.Context, req *kladosv1.PluginSwitchRequest) (*kladosv1.EmptyResponse, error) {
+	return emptyResponse(h.svc.DevelopPlugin(req.GetName(), req.GetOn()))
 }
 
 func (h *PluginHandler) PackPlugin(ctx context.Context, req *kladosv1.PluginPackRequest) (*kladosv1.PluginPackResponse, error) {

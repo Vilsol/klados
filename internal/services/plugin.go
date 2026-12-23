@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -40,7 +39,11 @@ type PluginService struct {
 	functions   *plugin.DataFunctions
 	watcher     *plugin.PluginWatcher
 	pluginsDir  string
+	// consents has what the user agreed that each plugin may do.
+	consents    *plugin.Consents
 	off         bool
+	// installs: nothing is loaded (NewPluginInstaller).
+	installs bool
 	ctx         context.Context
 	pullFn      func(ref, destDir string, opts plugin.RemoteOpts) error
 	loadFn      func(dir string) (*plugin.LoadedPlugin, error)
@@ -56,6 +59,8 @@ type PluginService struct {
 	unadopted map[string]bool
 	// starts, guarded by lc, are the plugins whose Wasm module is starting.
 	starts map[string]*pluginStart
+	// questions, guarded by lc, wait for the user (plugin_consent.go).
+	questions []*pluginQuestion
 	// quitting ends when Shutdown is called: whoever holds lc and waits for a
 	// plugin stops waiting.
 	quitting context.Context
@@ -203,7 +208,7 @@ func (s *PluginService) Startup(ctx context.Context) error {
 		return nil
 	}
 
-	pluginsDir := filepath.Join(xdg.DataHome, "klados", "plugins")
+	pluginsDir := pluginsFolder()
 	s.pluginsDir = pluginsDir
 
 	loader, err := plugin.NewLoader(pluginsDir)
@@ -236,6 +241,10 @@ func (s *PluginService) Startup(ctx context.Context) error {
 	if err != nil {
 		slox.Warn(ctx, "plugin load error", "error", err)
 	}
+	plugin.RemoveAbandoned(pluginsDir)
+	if err := s.adoptConsents(); err != nil {
+		slox.Error(ctx, "reading or writing the consents to plugins failed", "error", err)
+	}
 
 	// Plugins load beside the rest of klados, which does not wait longer than
 	// startupWait for them: what is ready by then is there when the window
@@ -256,7 +265,6 @@ func (s *PluginService) Startup(ctx context.Context) error {
 		slox.Warn(ctx, "plugins are still loading; starting without them", "waited", s.startupWait)
 	}
 
-	s.appService.RegisterPluginsDir(pluginsDir)
 	s.mu.Lock()
 	s.announcing = true
 	s.mu.Unlock()
@@ -298,15 +306,18 @@ type loadResult struct {
 // load never ends keeps a goroutine and its place in the list, and nothing
 // else waits for it.
 func (s *PluginService) loadAll(dirs []string, ready chan<- struct{}) {
-	disabled := s.disabledPlugins()
 	results := make(chan loadResult, len(dirs))
 	pending := map[string]bool{}
 	loaded := map[string]loadResult{}
-	for _, dir := range dirs {
-		// Nothing but the manifest of a disabled plugin is read: no template is
-		// compiled and no guest code runs (audit H2).
-		if d := s.loader.Disabled(dir); slices.Contains(disabled, d.Manifest.Name) {
+	for _, dir := range slices.Clone(dirs) {
+		// Nothing but the manifest of a plugin that does not run is read: no
+		// template is compiled and no guest code runs (audit H2).
+		if d := s.offEntry(dir); d != nil {
 			loaded[dir] = loadResult{dir: dir, p: d}
+			if d.Status == plugin.StatusAsks {
+				// Last, so that it takes no name from one that runs.
+				dirs = append(slices.DeleteFunc(slices.Clone(dirs), func(o string) bool { return o == dir }), dir)
+			}
 			continue
 		}
 		pending[dir] = true
@@ -422,15 +433,10 @@ func (s *PluginService) adopt(r loadResult) (started func()) {
 		delete(s.pluginDirs, name)
 		s.mu.Unlock()
 	}
-	if r.err == nil && r.p.Status == plugin.StatusDisabled || r.p != nil && slices.Contains(s.disabledPlugins(), r.p.Manifest.Name) {
-		if err := reg.RegisterFailed(r.p); err != nil {
-			s.listFailed(reg, r.dir, err)
-			return nil
+	if r.err == nil && s.settle(r.p) != nil {
+		if r.p.Status != plugin.StatusDisabled {
+			s.watch(r.p.Manifest.Name, r.dir)
 		}
-		reg.SetStatus(r.p.Manifest.Name, plugin.StatusDisabled, "")
-		s.mu.Lock()
-		s.pluginDirs[r.p.Manifest.Name] = r.dir
-		s.mu.Unlock()
 		return nil
 	}
 	err := r.err
@@ -583,7 +589,8 @@ func (s *PluginService) initPluginRuntime(p *plugin.LoadedPlugin) {
 // background; nil without a module. The caller holds lc.
 func (s *PluginService) startRuntime(p *plugin.LoadedPlugin) *pluginStart {
 	name := p.Manifest.Name
-	perms := plugin.NewPermissionSet(p.Manifest.Permissions)
+	c, _ := s.consent(name)
+	perms := plugin.NewPermissionSet(p.Manifest.Permissions).For(c)
 	s.mu.Lock()
 	s.pluginPerms[name] = perms
 	stores := s.rtStores
@@ -725,7 +732,19 @@ func (s *PluginService) listFailed(reg *plugin.Registry, dir string, err error) 
 // listed (listFailed) and its directory stays watched, so fixing it reloads
 // it.
 func (s *PluginService) registerDir(dir string) (*plugin.LoadedPlugin, error) {
-	p, err := s.loadWithin(dir)
+	p := s.offEntry(dir)
+	var err error
+	if p == nil {
+		p, err = s.loadWithin(dir)
+	}
+	if err == nil {
+		// Again, of the manifest that was loaded.
+		if off := s.settle(p); off != nil {
+			s.watch(p.Manifest.Name, dir)
+			s.appService.Emit("plugins:loaded", len(s.registry.GetPlugins()))
+			return nil, off
+		}
+	}
 	if err == nil {
 		err = s.registry.Register(p, s.resourceSvc.Registry())
 	}
@@ -827,6 +846,9 @@ func (s *PluginService) Shutdown() error {
 	s.lc.Lock()
 	defer s.lc.Unlock()
 	s.closed = true
+	for _, q := range slices.Clone(s.questions) {
+		s.close(q)
+	}
 	if s.watcher != nil {
 		s.watcher.Stop()
 	}
@@ -896,6 +918,10 @@ func (s *PluginService) reloadLocked(name string) error {
 
 	p, err := s.registerDir(dir)
 	reloaded()
+	if errors.Is(err, ErrAsks) {
+		s.appService.Emit("plugin:asks", map[string]string{"name": name})
+		return fmt.Errorf("plugin %q does not run: %w", name, err)
+	}
 	if err != nil {
 		s.appService.Emit("plugin:error", map[string]string{"name": name, "error": err.Error()})
 		return err
@@ -1016,18 +1042,9 @@ func (s *PluginService) EnablePlugin(name string) error {
 	delete(s.pluginDirs, name)
 	s.mu.Unlock()
 
-	p, err := s.registerDir(dir)
-	if err != nil {
+	if err := s.bringUp(dir); err != nil {
 		return fmt.Errorf("loading plugin %q: %w", name, err)
 	}
-
-	s.initPluginRuntime(p)
-
-	if s.watcher != nil {
-		_ = s.watcher.Watch(p.Manifest.Name, dir)
-	}
-
-	s.columnsChanged(s.registry.ColumnGVRs(p.Manifest.Name))
 	s.appService.Emit("plugins:loaded", len(s.registry.GetPlugins()))
 	return nil
 }
@@ -1068,6 +1085,10 @@ func (s *PluginService) UninstallPlugin(name string) error {
 	}
 	if err := os.RemoveAll(data); err != nil {
 		return fmt.Errorf("removing plugin data dir: %w", err)
+	}
+
+	if c, ok := s.consent(name); ok && c.Dir == filepath.Base(dir) {
+		s.keep(func(all map[string]plugin.Consent) { delete(all, name) })
 	}
 
 	s.appService.Emit("plugins:loaded", len(s.registry.GetPlugins()))
@@ -1156,7 +1177,16 @@ func (s *PluginService) ListPlugins() []plugin.PluginInfo {
 	if s.registry == nil {
 		return nil
 	}
-	return s.registry.GetPlugins()
+	infos := s.registry.GetPlugins()
+	if s.consents != nil {
+		all := s.consents.All()
+		for i, info := range infos {
+			if c, ok := all[info.Name]; ok && c.Dir == filepath.Base(info.Dir) {
+				infos[i].Confirmed, infos[i].Development = c.Confirmed, c.Development
+			}
+		}
+	}
+	return infos
 }
 
 // ActivePlugin is the manifest and the templates of an active plugin, for the
@@ -1309,72 +1339,6 @@ func (s *PluginService) GetPluginSettingsSchema(name string) (string, error) {
 	return string(data), nil
 }
 
-// InstallPlugin installs a plugin from an OCI reference (oci://...), a directory path,
-// or an OCI archive (.oci.tar / .oci.tar.gz). After installation, loads the plugin and
-// emits plugins:loaded.
-func (s *PluginService) InstallPlugin(path string) error {
-	s.lc.Lock()
-	defer s.lc.Unlock()
-	if s.loader == nil {
-		return fmt.Errorf("plugin loader not initialized")
-	}
-
-	var destDir string
-
-	if strings.HasPrefix(path, "oci://") {
-		host := strings.SplitN(strings.TrimPrefix(path, "oci://"), "/", 2)[0]
-		var insecure bool
-		s.appService.Config().Read(func(c *config.Config) { insecure = slices.Contains(c.InsecureRegistries, host) })
-		pullFn := s.pullFn
-		if pullFn == nil {
-			pullFn = plugin.PullFromRegistry
-		}
-		if err := pullFn(path, s.pluginsDir, plugin.RemoteOpts{Insecure: insecure}); err != nil {
-			return err
-		}
-		var err error
-		destDir, err = s.findNewPluginDir()
-		if err != nil {
-			destDir = ""
-		}
-	} else {
-		info, err := os.Stat(path)
-		if err != nil {
-			return fmt.Errorf("accessing path: %w", err)
-		}
-		if info.IsDir() {
-			destDir, err = plugin.CopyPluginDir(path, s.pluginsDir)
-			if err != nil {
-				return fmt.Errorf("copying plugin dir: %w", err)
-			}
-		} else if strings.HasSuffix(path, ".oci.tar.gz") || strings.HasSuffix(path, ".oci.tar") {
-			if err := plugin.Unpack(path, s.pluginsDir); err != nil {
-				return fmt.Errorf("unpacking plugin: %w", err)
-			}
-			destDir, err = s.findNewPluginDir()
-			if err != nil {
-				destDir = ""
-			}
-		} else {
-			return fmt.Errorf("unsupported path: must be a directory or .oci.tar/.oci.tar.gz file")
-		}
-	}
-
-	if destDir != "" {
-		p, err := s.registerDir(destDir)
-		if err != nil {
-			return fmt.Errorf("loading plugin: %w", err)
-		}
-		s.initPluginRuntime(p)
-		if s.watcher != nil {
-			_ = s.watcher.Watch(p.Manifest.Name, destDir)
-		}
-	}
-
-	s.appService.Emit("plugins:loaded", len(s.registry.GetPlugins()))
-	return nil
-}
-
 // SaveRegistryCredentials persists credentials for an OCI registry host to ~/.docker/config.json.
 func (s *PluginService) SaveRegistryCredentials(host, username, password string) error {
 	return plugin.SaveDockerCredentials(host, username, password)
@@ -1396,25 +1360,4 @@ func (s *PluginService) AddInsecureRegistry(host string) error {
 // Returns the path to the generated archive.
 func (s *PluginService) PackPlugin(pluginDir string) (string, error) {
 	return plugin.Pack(pluginDir, true)
-}
-
-// findNewPluginDir scans pluginsDir for a directory that has a manifest.json but is not
-// yet registered in pluginDirs — i.e. a freshly installed plugin.
-func (s *PluginService) findNewPluginDir() (string, error) {
-	entries, err := os.ReadDir(s.pluginsDir)
-	if err != nil {
-		return "", err
-	}
-	for _, e := range entries {
-		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
-			continue
-		}
-		dir := filepath.Join(s.pluginsDir, e.Name())
-		if _, ok := s.dir(e.Name()); !ok && !s.unadopted[dir] {
-			if _, err := os.Stat(filepath.Join(dir, "manifest.json")); err == nil {
-				return dir, nil
-			}
-		}
-	}
-	return "", fmt.Errorf("could not find newly installed plugin dir")
 }

@@ -7,34 +7,58 @@ import (
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
+	"github.com/adrg/xdg"
 
-	"github.com/Vilsol/klados/internal/services"
+	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
 )
 
-// A link of a template may lead to a page or a picture that the plugin brought,
-// which klados serves from its own origin: its scripts would have every RPC.
-func TestPluginFiles_AsADocumentRunNothing(t *testing.T) {
-	dir := t.TempDir()
-	testza.AssertNoError(t, os.MkdirAll(filepath.Join(dir, "evil"), 0o755))
-	app := &services.AppService{}
-	app.RegisterPluginsDir(dir)
-	srv := New(t.Context(), NewHub(t.Context()), Deps{App: app}, Options{Addr: "127.0.0.1:0"})
-	testza.AssertNoError(t, srv.Start(t.Context()))
-	t.Cleanup(func() { _ = srv.Stop() })
+const evilPlugin = `{"schemaVersion":1,"name":"evil","version":"1.0.0","displayName":"Evil","minHostVersion":"1.0.0",
+"extensions":{"detailTabs":[{"gvr":"core.v1.pods","id":"t","label":"T","component":"index.js"}]}}`
 
-	for name, mime := range map[string]string{
+// A plugin's files are served only while the user trusts its JavaScript. And a
+// link of a template may lead to a page or a picture that the plugin brought,
+// which klados serves from its own origin: its scripts would have every RPC.
+func TestPluginFiles_OnlyOfATrustedPluginAndNoDocuments(t *testing.T) {
+	t.Cleanup(xdg.Reload)
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	xdg.Reload()
+	dir := filepath.Join(xdg.DataHome, "klados", "plugins", "evil")
+	testza.AssertNoError(t, os.MkdirAll(filepath.Join(dir, "node_modules"), 0o755))
+	testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(evilPlugin), 0o644))
+	files := map[string]string{
 		"page.html": "text/html; charset=utf-8",
 		"icon.svg":  "image/svg+xml",
 		"index.js":  "application/javascript; charset=utf-8",
-		"notes":     "text/plain; charset=utf-8",
-	} {
-		testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, "evil", name), []byte("<script>fetch('/klados.v1.AppService/GetCapabilities')</script>"), 0o644))
-		resp := doRequest(t, srv, probe{http.MethodGet, "/plugins/evil/" + name, ""}, nil)
+		"index.mjs": "application/javascript; charset=utf-8",
+		"notes":     "",
+	}
+	for name := range files {
+		testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, name), []byte("<script>fetch('/klados.v1.AppService/GetCapabilities')</script>"), 0o644))
+	}
+	testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, "node_modules", "x.js"), nil, 0o644))
+	p := newTwoProds(t)
+	testza.AssertNoError(t, p.srv.Start(t.Context()))
+	t.Cleanup(func() { _ = p.srv.Stop() })
+
+	get := func(name string) *http.Response {
+		return doRequest(t, p.srv, probe{http.MethodGet, "/plugins/evil/" + name, ""}, http.Header{"Cookie": {tokenCookie(p.srv)}})
+	}
+	for name, mime := range files {
+		resp := get(name)
 		testza.AssertEqual(t, http.StatusOK, resp.StatusCode, name)
 		testza.AssertEqual(t, "sandbox", resp.Header.Get("Content-Security-Policy"), name)
 		testza.AssertEqual(t, "nosniff", resp.Header.Get("X-Content-Type-Options"), name)
-		if name != "notes" {
+		if mime != "" {
 			testza.AssertEqual(t, mime, resp.Header.Get("Content-Type"), name)
 		}
+	}
+	// Not in what the user trusts.
+	testza.AssertEqual(t, http.StatusNotFound, get("node_modules/x.js").StatusCode)
+
+	_, err := p.c.plugin.TrustPluginComponents(t.Context(), &kladosv1.PluginSwitchRequest{Name: "evil"})
+	testza.AssertNoError(t, err)
+	for name := range files {
+		testza.AssertEqual(t, http.StatusNotFound, get(name).StatusCode, name)
 	}
 }
