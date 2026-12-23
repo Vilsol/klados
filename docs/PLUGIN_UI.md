@@ -2603,6 +2603,7 @@ saw), audit, and offer undo. What a plugin may not write is in 4.10.6.
   | `sent` | A command that does not say how it went. The toast has what klados saw it change, if anything: "Deleted db (pods). The plugin does not say how it went" |
   | `refused` | A warning toast that names the refusal ("Read-only mode is on for prod"; "Not permitted: patch on kustomizations"). Nothing happened. The refusals `object`, `changed`, `gone`, `disabled`, `revision` and `reloaded` mean that the view is out of date: it is already updating. `evaluation` means that the template failed or took too long, which nothing will change by itself |
   | `uncertain` | An error toast that says it may still take effect; never offered as "try again" |
+  | `running` | Nothing at the control: it goes on as an operation, which has its own place (6.3) |
 
 - **Progress and cancellation** exist only where they are honest:
   - host patches, applies and deletes are one API call each: no progress,
@@ -2649,8 +2650,8 @@ view table's rows (with the `version` that the view's window had for it), the
 form's values, and with a confirmation the id of the question and what the user
 typed.
 
-**The answer** is `ok`, `sent`, `confirm`, `refused` with a code, `error` or
-`uncertain`. An RPC error tells nothing about what happened; the same
+**The answer** is `ok`, `sent`, `confirm`, `refused` with a code, `error`,
+`uncertain`, or `running` with the id of an operation (6.3). An RPC error tells nothing about what happened; the same
 request again does. `perform` is what the frontend must do now (open,
 navigate, copy, open a link), with the values evaluated now, not those of the
 model.
@@ -3851,7 +3852,7 @@ returns a result. `plugin_command` stays for old modules.
 request:  {"id": "renew", "invocationId": "a1b2…", "context": "<id>", "contextName": "prod",
            "target": {"gvr", "namespace", "name", "uid", "resourceVersion"},
            "args": {...}, "input": {...form values...}, "settings": {...},
-           "operation": {"id": "...", "step": 3, "cancel": false}}           // operations only, 6.3
+           "operation": {"id": "...", "step": 3, "cancel": false}}           // from the second call of an operation, 6.3
 response: {"status": "ok" | "error" | "sent" | "running",
            "message": "...", "fieldErrors": {"inputId": "..."},
            "data": <≤ 64 KiB, bound as `result` in onSuccess>,
@@ -3962,7 +3963,8 @@ does all the rest, as for any effect (4.10.5).
   - *A patch and an update* answer with the object only when the plugin may `get` it.
 - **A module without `plugin_action`** loads as before. Its commands run as those of
   the palette, and one that has a target, arguments or form values is `unsupported`.
-- `running` is an `error` until T19.
+- `running` begins an operation (6.3). In `onSuccess` of one only `toast` and
+  `refresh` count: when it ends, the user may be anywhere.
 - `field_errors` is in the RPC's answer (`PluginRunActionResponse`); the `$api` facade does
   not pass it on yet, which belongs with the forms (T29).
 
@@ -4009,6 +4011,105 @@ because enrichment shares it.
 
 Writes made in any step follow the rules of 6.2, and a refusal in any step
 ends the operation as `refused`.
+
+**As built (T19).** `internal/plugin/operation.go` (`Operations`) calls the plugin,
+for how long and how often; `internal/services/pluginaction_operation.go` decides what
+it may do and says what it came to. RunAction answers `running` with the operation's id,
+once the first call did; everything before that is as for any command, the question
+too. A palette command (`plugin_command`) has no answer, so it begins none.
+
+| Bound | | Past it |
+|---|---|---|
+| Time | 30 minutes, outages included | it ends |
+| Calls | 1,000, and 10 s for each as for any command | it ends; one that does not return is stopped, which degrades the plugin |
+| Between two | `next`, 1 s at least | |
+| Of one plugin | 4 at a time | the fifth ends at once, with what its first call did |
+| Of all plugins | 16 at a time | the same |
+| Share of the executor | one step at a time for all operations of a plugin, then a rest for as long as it took | they wait. So enrichers and data functions have at least half |
+| Writes | 1,000 for the whole operation; a kind, namespace or name of 1 KiB, as for any command | the next ones are refused, which ends it |
+| Text | 300 bytes of `message` are kept; 256 KiB an answer | an `error`; five within a minute degrade the plugin |
+| The same action on the same object | once at a time | the click is `refused` (`busy`) |
+| Ended ones | the last 20 of all plugins are listed, until klados ends | the oldest is forgotten; the log has them all |
+
+**How it ends**, and what the user reads. The first word is what klados saw it do, in
+all steps together, as for a command: "Changed 3 nodes: a, b, c. …".
+
+| What happens | Status | Last call (`cancel: true`) | |
+|---|---|---|---|
+| The plugin says `ok`, `sent` or `error` | that | no | `ok`: the toast and the refresh of `onSuccess`. Field errors are not shown |
+| Cancel | `cancelled` | yes, it may write | takes effect after the step in progress; if that says that it is done, it is done |
+| 30 minutes, 1,000 calls, too many operations | `error` | yes, it may write | "It ended early: …" |
+| A write was refused, in any step | `refused` when nothing was changed, else `error` | yes, it may write what it may | |
+| The cluster turns read-only | the same | yes, its writes are refused | within half a second, also while it waits. One with `mutates: false` goes on |
+| The cluster is disconnected | `error` | yes, it can write nothing | the calls of the step in progress end at once |
+| The cluster does not answer | it waits (`waits`), and goes on when it does | | no step begins meanwhile |
+| The plugin is disabled, uninstalled, updated or reloaded, which is also how its permissions change | `error` | no | unloading waits for the step in progress, whose calls end at once |
+| A step traps or does not return | `error` | no | with all operations of the plugin |
+| klados ends | `error`, in the log | no | nothing begins again after a start |
+| The answer to a write was lost, whatever else happened | `uncertain` | | "No answer came to this, which may still take effect: deleting b (pods)" |
+
+- **The answers** besides `running` are those of a command. The `id` is the plugin's
+  own; that of the first answer comes with every call, and may be missing:
+  `invocationId`, target, arguments and form values are the same in all of them too.
+  `refresh` counts in every answer. `fraction` is held to 0 to 1.
+- **The last call** is for cleaning up. Its `message` is shown after klados' words, and
+  whatever else it answers is not followed.
+- **Nobody is left alone with one.** When a click was answered before the plugin said
+  that it goes on (the cluster went down meanwhile), no operation begins: the plugin
+  gets the last call, and can write nothing in it.
+- **The log** has a line `plugin action` for the click, with `result=running`, and one
+  `plugin operation` for the end, both with the operation's id; the last names what was
+  written. "Recent actions" has only the end.
+
+**For a frontend.** `PluginService.Operations()` lists those of all plugins, the
+newest first (`services.Operation`), and `CancelOperation(id)`; over the wire
+`ListOperations` and `CancelOperation`. The event `plugin:operations`, without a
+payload, says that something changed: read the list again. `label` and `message` are the
+plugin's words and must look it; `title`, `cluster`, `target`, `did`, `waits` and
+`result` are klados'.
+
+- *Web:* a card for each at the bottom right, above the toasts (`PluginOperations.svelte`),
+  in the main window and on every page of it: progress, what was changed, Cancel, then the
+  result. What went well leaves after 10 s, the rest when it is dismissed. Every window
+  and every client of `serve` shows them, because each may cancel them; one that ended
+  before a window opened is only on the page of its plugin, which has the last five. A
+  screen reader hears of the beginning and the end, and finds the rest at the progress
+  bar.
+- *Native*, when it runs plugins: for the status `running` say nothing at the control
+  (the action is over, and it is `busy` until the operation ends); follow
+  `plugin:operations` with `AppService.On`, and read `Operations()` then and at the
+  start; draw a card for each that runs, on every screen, with Cancel; keep the result until
+  it is dismissed, unless it is `ok`; announce beginning and end once.
+
+**Go SDK (T20).** `sdk.OnOperation` keeps what the plugin needs between two calls in a
+closure, and forgets it with the last:
+
+```go
+sdk.OnOperation("check-nodes", func(req sdk.ActionRequest) (sdk.StepFunc, error) {
+    names, err := uncheckedNodes()
+    if err != nil { return nil, err }
+    total := len(names)
+    return func(s sdk.Step) (sdk.Outcome, error) {
+        if s.Cancelled {                       // the last call, whatever the reason
+            return sdk.Done(sdk.ActionResult{Message: fmt.Sprintf("%d of %d nodes are left", len(names), total)}), nil
+        }
+        if len(names) == 0 { return sdk.Done(sdk.ActionResult{Message: "Every node is marked"}), nil }
+        if err := mark(names[0]); err != nil { return sdk.Outcome{}, err }
+        names = names[1:]
+        return sdk.GoOn(sdk.Progress{Message: "Next: …", Done: total - len(names), Total: total}), nil
+    }, nil
+})
+```
+
+The first step runs in the first call, so what is done at once is an ordinary command.
+The zero `Outcome` is a `Done`: what was forgotten ends the operation and does not go on
+for good. It needs `minHostVersion` 2.2.0; an older klados answers "it began an
+operation, which this klados does not run yet" after the first step.
+`examples/plugin-node-annotator` has the whole of it ("Check all nodes").
+
+`schemas/host_api.v1.json` is held to what goes over the wire by `TestHostAPISchema`,
+which `ci:plugin-types` runs: every request and answer of `plugin_action`,
+`plugin_data` and the host calls of a plugin built with the SDK.
 
 ---
 
@@ -4124,7 +4225,7 @@ On top of the expression limits in 5.6:
 | Action invocations per plugin per window | 5 per second (not enforced yet; the same action again within 0.5 s is refused, 4.10.5) |
 | Previews of an action | 4 at a time for a client, 5 s each |
 | Bulk action targets | 100 per run |
-| Operations per plugin | 4 running |
+| Operations | 4 running for a plugin, 16 for all; 30 minutes, 1,000 steps (6.3) |
 | Start of klados | waits at most 5 s for plugins; one that takes over 2 s to load is listed as loading and starts when it is done |
 
 Of a disabled plugin only the manifest is read, so disabling one always
@@ -5598,8 +5699,8 @@ Wave 1 is `ui/1.0`; wave 2 is `ui/1.1`.
 | T16 | Host mutations: `patch`, `apply`, `delete`, `ifUnchanged`, preview diff, undo, audit, recent actions. **Done** (4.10.6) | `internal/services/pluginaction_effects.go` | T15 |
 | T17 | Wasm data functions: `plugin_data`, cache, invalidation, `ui.invalidate`. **Done** (6.1) | `internal/plugin/datafn.go`, `host_api.go`, `ui/panel/functions.go` | T2 |
 | T18 | Wasm actions: `plugin_action`, targets, results, write tracking, `mutates` enforcement, `k8s.patch`. **Done** (6.2) | `internal/plugin/action.go`, `host_api.go`, `internal/services/plugin_writes.go` | T2 |
-| T19 | Operations (6.3) | `internal/plugin/`, frontend toast | T18, T15 |
-| T20 | Go SDK and `host_api.v1.json` for T17 to T19 | `sdk/go`, `schemas/host_api.v1.json` | T17, T18 |
+| T19 | Operations. **Done** (6.3); the native client's drawing is missing | `internal/plugin/operation.go`, `internal/services/pluginaction_operation.go`, `frontend/src/lib/stores/operations.svelte.ts` | T18, T15 |
+| T20 | Go SDK and `host_api.v1.json` for T17 to T19. **Done** (6.1 to 6.3) | `sdk/go`, `schemas/host_api.v1.json` | T17, T18 |
 | T21 | Web values as leaf components (no imports from `plugins/` or `realtime/`); `ViewCell` uses them; `formatAge` for the future; icon set | `frontend/src/lib/plugins/ui/values/`, `ViewCell.svelte`, `utils/age.ts` | T2 |
 | T22 | Web display blocks and containers | `frontend/src/lib/plugins/ui/blocks/` | T21 |
 | T23 | Web collections (rows tables, view tables through `ViewTable`, list, conditions, timeline, steps), actions, confirmations, toasts. **Done** (4.16) | `frontend/src/lib/plugins/ui/` | T21, T12 |

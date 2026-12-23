@@ -34,6 +34,17 @@ blocks:
           onClick: {label: Show them, navigate: {to: page, page: nodes, params: {checked: "'never'"}}}
         - {label: CPU, value: {quantity: views.nodes.sums.cpu, unit: cpu}}
         - {label: Memory, value: {quantity: views.nodes.sums.memory, unit: bytes}}
+  - actions:
+      # An operation: its Wasm module marks a few nodes with each step.
+      - id: check-nodes
+        label: Check all nodes
+        icon: check
+        command: check-nodes
+        mutates: true
+        args: {at: string(host.now)}
+        disabledWhen: "views.nodes.facets.checked[?'false'].orValue(0) == 0"
+        disabledReason: Every node is marked already
+        confirm: {title: "Mark all nodes as checked?", body: "Each that nobody marked gets the annotation klados.io/checked-at.", confirmLabel: Check all nodes}
   - when: "params.?checked.orValue('') == 'never'"
     table:
       title: "Never checked (${total})"

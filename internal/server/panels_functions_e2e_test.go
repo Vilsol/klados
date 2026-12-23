@@ -11,9 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect/v2"
 	"github.com/MarvinJWendt/testza"
 	"github.com/adrg/xdg"
 
+	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
 	"github.com/Vilsol/klados/internal/cluster/clustertest"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/plugin"
@@ -44,6 +46,8 @@ blocks:
         args: {do: "['patch', 'note']", body: "{'metadata': {'labels': {'seen': 'yes'}}}", note: "'by ' + metadata.name"}
         onSuccess: {toast: "it has ${result.patched.metadata.labels.seen}", refresh: [p]}
       - {id: flood, label: Flood, command: act-flood, mutates: false}
+      - {id: tidy, label: Tidy, command: work, mutates: true, args: {pods: "['-', '-']"}, onSuccess: {toast: "${string(result.pods)} looked at", refresh: [p]}}
+      - {id: endless, label: Endless, command: endless, mutates: false, args: {say: "'on and on'", times: "1"}}
 `, "hang": `schema: ui/1.0
 slot: detailTab
 id: hang
@@ -179,6 +183,48 @@ func TestPluginFunctionsEndToEnd(t *testing.T) {
 		return res.Refusal != services.RefusedBusy
 	})
 	testza.AssertEqual(t, services.ActionDone, res.Status, res.Message)
+
+	// Operations go on after their answer; every client hears of them.
+	h := &PluginHandler{svc: deps.Plugin}
+	operation := func(id string) (op services.Operation) {
+		list, err := h.ListOperations(ctx, nil)
+		testza.AssertNoError(t, err)
+		var all []services.Operation
+		testza.AssertNoError(t, json.Unmarshal(list.GetResultJson(), &all))
+		i := slices.IndexFunc(all, func(o services.Operation) bool { return o.ID == id })
+		if i < 0 {
+			t.Fatalf("operation %q is not listed", id)
+		}
+		return all[i]
+	}
+	changed := make(chan struct{}, 1)
+	defer hub.On("plugin:operations", func([]byte) {
+		select {
+		case changed <- struct{}{}:
+		default:
+		}
+	})()
+	until := func(id string, is func(services.Operation) bool) services.Operation {
+		for !is(operation(id)) {
+			select {
+			case <-changed:
+			case <-ctx.Done():
+				t.Fatalf("it did not come to that: %+v", operation(id))
+			}
+		}
+		return operation(id)
+	}
+	ended := func(op services.Operation) bool { return op.Status != services.ActionRunning }
+	tidy, endless := click(client.last, "guest-a", "tidy"), click(other.last, "guest-b", "endless")
+	testza.AssertEqual(t, services.ActionRunning, tidy.Status, tidy.Message)
+	testza.AssertEqual(t, services.ActionRunning, endless.Status, endless.Message)
+	testza.AssertEqual(t, "Nothing was changed. The plugin says: 2 looked at", until(tidy.Operation, ended).Result)
+	testza.AssertEqual(t, "on and on", until(endless.Operation, func(op services.Operation) bool { return op.Steps > 1 }).Message)
+	_, err = h.CancelOperation(ctx, &kladosv1.PluginOperationRequest{Id: endless.Operation})
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, services.ActionCancelled, until(endless.Operation, ended).Status)
+	_, err = h.CancelOperation(ctx, &kladosv1.PluginOperationRequest{Id: "nothing"})
+	testza.AssertEqual(t, connect.CodeNotFound, connect.CodeOf(err))
 
 	// One that hangs is stopped, with all that is its plugin's.
 	hangs := localPanel(ctx, t, deps.Panels, panelOf("guest-a", "hang"))
