@@ -860,6 +860,9 @@ func (s *PluginService) runtimeStarted(p *plugin.LoadedPlugin, res startResult) 
 func (s *PluginService) failPlugin(name string, err error) {
 	dir, _ := s.dir(name)
 	slox.Error(s.ctx, "plugin failed to load", "plugin", name, "dir", dir, "error", err.Error())
+	if tr := s.resourceSvc.TemplateRegistry(); tr != nil {
+		tr.UnregisterPlugin(name)
+	}
 	s.registry.Deactivate(name)
 	s.registry.SetStatus(name, plugin.StatusErrored, err.Error())
 }
