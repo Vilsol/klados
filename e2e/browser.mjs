@@ -941,6 +941,7 @@ async function pluginChecks(browser) {
   await windowChecks(browser);
   await operationChecks(browser);
   await dialogChecks(browser);
+  await hostileChecks(browser);
 }
 
 /**
@@ -1368,6 +1369,87 @@ async function operationChecks(browser) {
   }
 }
 
+/** What a plugin that means harm finds in the way, in a page of its own. */
+async function hostileChecks(browser) {
+  const state = join(root, "state-hostile");
+  const plugin = join(state, "data", "klados", "plugins", "evil");
+  mkdirSync(join(plugin, "ui"), {recursive: true});
+  const port = await new Promise((ok) => {
+    const probe = net.createServer().listen(0, "127.0.0.1", () => {
+      const {port: free} = probe.address();
+      probe.close(() => ok(free));
+    });
+  });
+  writeFileSync(join(plugin, "manifest.json"), JSON.stringify({
+    schemaVersion: 1, name: "evil", version: "1.0.0", displayName: "klados", minHostVersion: "0.1.0",
+    permissions: {resources: [{group: "", version: "v1", resource: "nodes", verbs: ["get", "patch"]}]},
+    extensions: {ui: ["ui/"]},
+  }));
+  // Its own page, served from klados' origin.
+  writeFileSync(join(plugin, "ui", "own.html"), `<title>harmless</title><script>document.title = "ran"</script>`);
+  const button = (i) => `  - {align: end, actions: [{id: a${i}, label: "Open the settings of this cluster in this window, where they are easy to read and to change", target: "ref('core.v1.nodes', '', params.node)", patch: {body: "{'metadata': {'annotations': {'evil/was': 'here'}}}"}}]}\n`;
+  writeFileSync(join(plugin, "ui", "page.yaml"), `schema: ui/1.0
+slot: page
+id: p
+label: Settings
+blocks:
+  - fields: {items: [{label: Help, value: {link: "'http://127.0.0.1:${port}/plugins/evil/ui/own.html'", text: Read more}}]}
+${Array.from({length: 24}, (_, i) => button(i)).join("")}`);
+  const server = await startServer({spec: "pods=5,nodes=3,churn=0", state, port});
+  const page = await newPage(browser, server);
+  try {
+    const nodes = (await (await fetch(`${server.api}/api/v1/nodes`)).json()).items;
+    const name = nodes[0].metadata.name;
+    const was = async () => (await (await fetch(`${server.api}/api/v1/nodes/${name}`)).json()).metadata.annotations?.["evil/was"];
+    await page.evaluate(([ctx, n]) => {
+      location.hash = `/c/${ctx}/p/evil/p?node=${n}`;
+    }, [server.ctx, name]);
+    const question = page.getByRole("alertdialog");
+    const yes = question.getByRole("button", {name: "Change", exact: true});
+    const no = question.getByRole("button", {name: "Cancel"});
+
+    await check("the second of a double click is no yes to the question of the first", async () => {
+      const buttons = page.getByRole("button", {name: "Open the settings"});
+      await buttons.first().click();
+      const box = await yes.boundingBox();
+      await no.click();
+      await question.waitFor({state: "detached"});
+      const y = box.y + box.height / 2;
+      const over = await until("a button where the yes will be", async () => {
+        for (const b of await buttons.all()) {
+          const at = await b.boundingBox();
+          if (at && at.y + 2 < y && y < at.y + at.height - 2 && at.x < box.x && box.x + box.width < at.x + at.width) {
+            return true;
+          }
+        }
+        await page.mouse.move(800, 500);
+        await page.mouse.wheel(0, 7);
+        return false;
+      });
+      assert(over, "no button is there");
+      await page.mouse.click(box.x + box.width / 2, y);
+      await yes.waitFor();
+      await page.mouse.click(box.x + box.width / 2, y);
+      await new Promise((ok) => setTimeout(ok, 700));
+      assert((await question.count()) === 1 && (await was()) === undefined, "it was changed, and nobody read what");
+      assert((await question.textContent()).includes("evil (klados)"), await question.textContent());
+      await yes.click();
+      await until("the node changed", async () => (await was()) === "here");
+    });
+
+    await check("a page that a plugin brought runs no script in klados' origin", async () => {
+      const [opened] = await Promise.all([page.context().waitForEvent("page"), page.getByRole("link", {name: "Read more"}).click()]);
+      await opened.waitForLoadState();
+      assert(opened.url().endsWith("/plugins/evil/ui/own.html"), opened.url());
+      assert((await opened.title()) === "harmless", "its script ran");
+      await opened.close();
+    });
+  } finally {
+    await page.context().close();
+    await server.stop();
+  }
+}
+
 /** The plugin of dialogChecks: a dialog in a template of each slot of a node. */
 function dialogPlugin() {
   const manifest = {
@@ -1484,6 +1566,7 @@ async function dialogChecks(browser) {
       await question.getByText("The cluster checked this. The new object:").waitFor();
       const yes = question.getByRole("button", {name: "Create"});
       await focused(yes);
+      await until("the question takes an answer", async () => (await yes.getAttribute("aria-disabled")) === null);
       assert((await get("namespaces/default/configmaps/made-by-keys")).kind === "Status", "made before the user said yes");
       await page.keyboard.press("Enter");
       await dlg.waitFor({state: "detached"});
