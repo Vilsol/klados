@@ -186,11 +186,11 @@
       "examples": [{ "t": "link", "url": "https://example.com/docs", "text": "example.com/docs", "safe": true }]
     },
     "ValueChips": {
-      "type": "object", "description": "Chips; more counts the items past max.", "required": ["t"], "additionalProperties": false,
+      "type": "object", "description": "Chips; more counts the items that are not here, k names it when more can be asked for.", "required": ["t"], "additionalProperties": false,
       "properties": {
         "t": { "type": "string", "const": "chips" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
         "tone": { "$ref": "#/$defs/Tone" }, "tooltip": { "type": "string" }, "empty": { "type": "string" }, "copy": { "type": "string" }, "onClick": { "$ref": "#/$defs/Action" }, "sort": { "$ref": "#/$defs/Sort" },
-        "items": { "type": "array", "items": { "$ref": "#/$defs/Chip" } }, "more": { "type": "integer", "minimum": 0 }, "variant": { "enum": ["chip", "square"] }
+        "items": { "type": "array", "items": { "$ref": "#/$defs/Chip" } }, "more": { "type": "integer", "minimum": 0 }, "next": { "type": "integer", "minimum": 1, "description": "How many to ask for to see more of them; without it no more can be shown." }, "variant": { "enum": ["chip", "square"] }
       },
       "examples": [{ "t": "chips", "items": [{ "text": "dedicated:NoSchedule", "tone": "warn" }] }]
     },
@@ -204,7 +204,7 @@
         "t": { "type": "string", "const": "labels" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
         "tone": { "$ref": "#/$defs/Tone" }, "tooltip": { "type": "string" }, "empty": { "type": "string" }, "copy": { "type": "string" }, "onClick": { "$ref": "#/$defs/Action" }, "sort": { "$ref": "#/$defs/Sort" },
         "items": { "type": "array", "items": { "type": "object", "required": ["key", "value"], "additionalProperties": false, "properties": { "key": { "type": "string" }, "value": { "type": "string" } } } },
-        "more": { "type": "integer", "minimum": 0 }, "filterLink": { "type": "boolean" }, "gvr": { "type": "string" }
+        "more": { "type": "integer", "minimum": 0 }, "next": { "type": "integer", "minimum": 1, "description": "How many to ask for to see more of them; without it no more can be shown." }, "filterLink": { "type": "boolean" }, "gvr": { "type": "string" }
       },
       "examples": [{ "t": "labels", "items": [{ "key": "app", "value": "web" }], "filterLink": true, "gvr": "core.v1.pods" }]
     },
@@ -335,10 +335,10 @@
       "examples": [{ "t": "stats", "k": "s", "items": [{ "label": "Ready", "value": { "t": "number", "value": 12, "text": "12" }, "sub": "of 14" }] }]
     },
     "BlockCode": {
-      "type": "object", "description": "Read-only code; truncated when cut at 1 MiB.", "required": ["t", "k"], "additionalProperties": false,
+      "type": "object", "description": "Read-only code. text is the beginning of a long one (size): the whole is fetched for the state shown (PanelText).", "required": ["t", "k"], "additionalProperties": false,
       "properties": {
         "t": { "type": "string", "const": "code" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
-        "text": { "type": "string" }, "language": { "type": "string" }, "maxLines": { "type": "integer" }, "wrap": { "type": "boolean" }, "truncated": { "type": "boolean" }, "source": { "$ref": "#/$defs/Ref", "description": "Another object, shown live as YAML." }, "sourcePath": { "type": "string", "description": "source: only the part of it at this path, as dig reads one." }
+        "text": { "type": "string" }, "language": { "type": "string" }, "title": { "type": "string", "description": "What the text is: a file name, a key." }, "size": { "type": "integer", "minimum": 1, "description": "The bytes of the whole text, when text is not all of it." }, "lines": { "type": "integer", "minimum": 1, "description": "The lines of the whole text, with size." }, "sum": { "type": "string", "description": "With size: another one for another whole text." }, "maxLines": { "type": "integer" }, "wrap": { "type": "boolean" }, "truncated": { "type": "boolean" }, "source": { "$ref": "#/$defs/Ref", "description": "Another object, shown live as YAML." }, "sourcePath": { "type": "string", "description": "source: only the part of it at this path, as dig reads one." }
       },
       "examples": [{ "t": "code", "k": "c", "text": "replicas: 3\n", "language": "yaml", "maxLines": 30 }]
     },
@@ -389,11 +389,11 @@
       }
     },
     "BlockRepeat": {
-      "type": "object", "description": "One group of blocks per item, keyed; more counts the items past max.", "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "required": ["items"] }, "additionalProperties": false,
+      "type": "object", "description": "One group of blocks per item, keyed; more counts the items that are not here.", "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "required": ["items"] }, "additionalProperties": false,
       "properties": {
         "t": { "type": "string", "const": "repeat" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
         "items": { "type": "array", "items": { "type": "object", "required": ["k", "blocks"], "additionalProperties": false, "properties": { "k": { "$ref": "#/$defs/Key" }, "blocks": { "type": "array", "items": { "$ref": "#/$defs/Block" } } } } },
-        "total": { "type": "integer", "minimum": 0 }, "more": { "type": "integer", "minimum": 0 }, "empty": { "$ref": "#/$defs/Empty" }
+        "total": { "type": "integer", "minimum": 0 }, "more": { "type": "integer", "minimum": 0 }, "next": { "type": "integer", "minimum": 1, "description": "How many to ask for to see more of them; without it no more can be shown." }, "empty": { "$ref": "#/$defs/Empty" }
       }
     },
     "BlockTable": {
@@ -406,6 +406,7 @@
         "title": { "type": "string" }, "footer": { "type": "string" }, "total": { "type": "integer", "minimum": 0 },
         "columns": { "type": "array", "items": { "$ref": "#/$defs/TableColumn" } },
         "rows": { "type": "array", "items": { "$ref": "#/$defs/TableRow" } },
+        "more": { "type": "integer", "minimum": 0, "description": "rows: how many are not here." }, "next": { "type": "integer", "minimum": 1, "description": "How many to ask for to see more of them; without it no more can be shown." },
         "window": { "type": "object", "required": ["offset", "count"], "additionalProperties": false, "properties": { "offset": { "type": "integer", "minimum": 0 }, "count": { "type": "integer", "minimum": 0 } }, "description": "paged: which rows these are." },
         "view": { "type": "object", "required": ["query"], "additionalProperties": false, "description": "view: what to open.", "properties": { "query": { "type": "object", "description": "A realtime ViewQuery in protobuf JSON." }, "columnIds": { "type": "array", "items": { "type": "string" }, "description": "Every view column id the columns read (columns[].cell.parts and columns[].sort), once each; the query asks for the same." } } },
         "defaultSort": { "type": "object", "required": ["column"], "additionalProperties": false, "properties": { "column": { "type": "string" }, "desc": { "type": "boolean" } } },
@@ -568,7 +569,7 @@
       "properties": {
         "t": { "type": "string", "const": "list" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
         "items": { "type": "array", "items": { "type": "object", "required": ["k", "title"], "additionalProperties": false, "properties": { "k": { "$ref": "#/$defs/Key" }, "title": { "type": "string" }, "subtitle": { "type": "string" }, "icon": { "type": "string" }, "accessories": { "type": "array", "items": { "$ref": "#/$defs/Value" } }, "ref": { "$ref": "#/$defs/Ref" }, "onClick": { "$ref": "#/$defs/Action" }, "actions": { "type": "array", "items": { "$ref": "#/$defs/Action" } } } } },
-        "total": { "type": "integer", "minimum": 0 }, "more": { "type": "integer", "minimum": 0 }, "empty": { "$ref": "#/$defs/Empty" }
+        "total": { "type": "integer", "minimum": 0 }, "more": { "type": "integer", "minimum": 0 }, "next": { "type": "integer", "minimum": 1, "description": "How many to ask for to see more of them; without it no more can be shown." }, "empty": { "$ref": "#/$defs/Empty" }
       }
     },
     "BlockTree": {
@@ -595,7 +596,7 @@
       "properties": {
         "t": { "type": "string", "const": "timeline" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
         "items": { "type": "array", "items": { "type": "object", "required": ["k", "time", "title"], "additionalProperties": false, "properties": { "k": { "$ref": "#/$defs/Key" }, "time": { "type": "string", "format": "date-time" }, "title": { "type": "string" }, "body": { "type": "string" }, "tone": { "$ref": "#/$defs/Tone" }, "icon": { "type": "string" }, "ref": { "$ref": "#/$defs/Ref" } } } },
-        "order": { "enum": ["desc", "asc"] }, "more": { "type": "integer", "minimum": 0 }
+        "order": { "enum": ["desc", "asc"] }, "more": { "type": "integer", "minimum": 0 }, "next": { "type": "integer", "minimum": 1, "description": "How many to ask for to see more of them; without it no more can be shown." }
       }
     },
     "BlockSteps": {
@@ -686,7 +687,7 @@
         "dialog": { "type": "string", "description": "dialog: the dialog id." },
         "params": { "type": "object", "description": "dialog: its resolved params." },
         "panel": { "enum": ["logs", "terminal", "portForward", "yaml", "edit"], "description": "openPanel: the host panel." },
-        "container": { "type": "string", "description": "openPanel: the container." }
+        "container": { "type": "string", "description": "openPanel: the container." }, "port": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "openPanel: the port to forward." }
       },
       "examples": [{ "t": "action", "k": "a0", "id": "reconcile-now", "label": "Reconcile now", "kind": "patch", "intent": "primary", "mutates": true, "disabled": true, "disabledReason": "Read-only mode is on for test", "readOnly": true }]
     },

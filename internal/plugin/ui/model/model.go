@@ -71,6 +71,9 @@ type Action struct {
 	// dialog: its resolved params.
 	Params ActionParams `json:"params,omitempty"`
 
+	// openPanel: the port to forward.
+	Port *int `json:"port,omitempty"`
+
 	// ReadOnly corresponds to the JSON schema field "readOnly".
 	ReadOnly *bool `json:"readOnly,omitempty"`
 
@@ -366,6 +369,12 @@ func (j *Action) UnmarshalJSON(value []byte) error {
 	var plain Plain
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
+	}
+	if plain.Port != nil && 65535 < *plain.Port {
+		return fmt.Errorf("field %s: must be <= %v", "port", 65535)
+	}
+	if plain.Port != nil && 1 > *plain.Port {
+		return fmt.Errorf("field %s: must be >= %v", "port", 1)
 	}
 	if plain.T != "action" {
 		return fmt.Errorf("field %s: must be equal to %s", "t", "action")
@@ -932,7 +941,8 @@ func (j *BlockChart) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// Read-only code; truncated when cut at 1 MiB.
+// Read-only code. text is the beginning of a long one (size): the whole is fetched
+// for the state shown (PanelText).
 type BlockCode struct {
 	// Error corresponds to the JSON schema field "error".
 	Error *ErrorText `json:"error,omitempty"`
@@ -943,8 +953,14 @@ type BlockCode struct {
 	// Language corresponds to the JSON schema field "language".
 	Language *string `json:"language,omitempty"`
 
+	// The lines of the whole text, with size.
+	Lines *int `json:"lines,omitempty"`
+
 	// MaxLines corresponds to the JSON schema field "maxLines".
 	MaxLines *int `json:"maxLines,omitempty"`
+
+	// The bytes of the whole text, when text is not all of it.
+	Size *int `json:"size,omitempty"`
 
 	// Another object, shown live as YAML.
 	Source *Ref `json:"source,omitempty"`
@@ -955,11 +971,17 @@ type BlockCode struct {
 	// State corresponds to the JSON schema field "state".
 	State *State `json:"state,omitempty"`
 
+	// With size: another one for another whole text.
+	Sum *string `json:"sum,omitempty"`
+
 	// T corresponds to the JSON schema field "t".
 	T string `json:"t"`
 
 	// Text corresponds to the JSON schema field "text".
 	Text *string `json:"text,omitempty"`
+
+	// What the text is: a file name, a key.
+	Title *string `json:"title,omitempty"`
 
 	// Truncated corresponds to the JSON schema field "truncated".
 	Truncated *bool `json:"truncated,omitempty"`
@@ -984,6 +1006,12 @@ func (j *BlockCode) UnmarshalJSON(value []byte) error {
 	var plain Plain
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
+	}
+	if plain.Lines != nil && 1 > *plain.Lines {
+		return fmt.Errorf("field %s: must be >= %v", "lines", 1)
+	}
+	if plain.Size != nil && 1 > *plain.Size {
+		return fmt.Errorf("field %s: must be >= %v", "size", 1)
 	}
 	if plain.T != "code" {
 		return fmt.Errorf("field %s: must be equal to %s", "t", "code")
@@ -1765,6 +1793,9 @@ type BlockList struct {
 	// More corresponds to the JSON schema field "more".
 	More *int `json:"more,omitempty"`
 
+	// How many to ask for to see more of them; without it no more can be shown.
+	Next *int `json:"next,omitempty"`
+
 	// State corresponds to the JSON schema field "state".
 	State *State `json:"state,omitempty"`
 
@@ -1841,6 +1872,9 @@ func (j *BlockList) UnmarshalJSON(value []byte) error {
 	}
 	if plain.More != nil && 0 > *plain.More {
 		return fmt.Errorf("field %s: must be >= %v", "more", 0)
+	}
+	if plain.Next != nil && 1 > *plain.Next {
+		return fmt.Errorf("field %s: must be >= %v", "next", 1)
 	}
 	if plain.T != "list" {
 		return fmt.Errorf("field %s: must be equal to %s", "t", "list")
@@ -2072,7 +2106,7 @@ func (j *BlockRelated) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// One group of blocks per item, keyed; more counts the items past max.
+// One group of blocks per item, keyed; more counts the items that are not here.
 type BlockRepeat struct {
 	// Empty corresponds to the JSON schema field "empty".
 	Empty Empty `json:"empty,omitempty"`
@@ -2088,6 +2122,9 @@ type BlockRepeat struct {
 
 	// More corresponds to the JSON schema field "more".
 	More *int `json:"more,omitempty"`
+
+	// How many to ask for to see more of them; without it no more can be shown.
+	Next *int `json:"next,omitempty"`
 
 	// State corresponds to the JSON schema field "state".
 	State *State `json:"state,omitempty"`
@@ -2147,6 +2184,9 @@ func (j *BlockRepeat) UnmarshalJSON(value []byte) error {
 	}
 	if plain.More != nil && 0 > *plain.More {
 		return fmt.Errorf("field %s: must be >= %v", "more", 0)
+	}
+	if plain.Next != nil && 1 > *plain.Next {
+		return fmt.Errorf("field %s: must be >= %v", "next", 1)
 	}
 	if plain.T != "repeat" {
 		return fmt.Errorf("field %s: must be equal to %s", "t", "repeat")
@@ -2466,6 +2506,12 @@ type BlockTable struct {
 	// K corresponds to the JSON schema field "k".
 	K Key `json:"k"`
 
+	// rows: how many are not here.
+	More *int `json:"more,omitempty"`
+
+	// How many to ask for to see more of them; without it no more can be shown.
+	Next *int `json:"next,omitempty"`
+
 	// OnRowClick corresponds to the JSON schema field "onRowClick".
 	OnRowClick *Action `json:"onRowClick,omitempty"`
 
@@ -2678,6 +2724,12 @@ func (j *BlockTable) UnmarshalJSON(value []byte) error {
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
 	}
+	if plain.More != nil && 0 > *plain.More {
+		return fmt.Errorf("field %s: must be >= %v", "more", 0)
+	}
+	if plain.Next != nil && 1 > *plain.Next {
+		return fmt.Errorf("field %s: must be >= %v", "next", 1)
+	}
 	if plain.T != "table" {
 		return fmt.Errorf("field %s: must be equal to %s", "t", "table")
 	}
@@ -2878,6 +2930,9 @@ type BlockTimeline struct {
 	// More corresponds to the JSON schema field "more".
 	More *int `json:"more,omitempty"`
 
+	// How many to ask for to see more of them; without it no more can be shown.
+	Next *int `json:"next,omitempty"`
+
 	// Order corresponds to the JSON schema field "order".
 	Order *BlockTimelineOrder `json:"order,omitempty"`
 
@@ -2984,6 +3039,9 @@ func (j *BlockTimeline) UnmarshalJSON(value []byte) error {
 	}
 	if plain.More != nil && 0 > *plain.More {
 		return fmt.Errorf("field %s: must be >= %v", "more", 0)
+	}
+	if plain.Next != nil && 1 > *plain.Next {
+		return fmt.Errorf("field %s: must be >= %v", "next", 1)
 	}
 	if plain.T != "timeline" {
 		return fmt.Errorf("field %s: must be equal to %s", "t", "timeline")
@@ -6431,7 +6489,8 @@ func (j *ValueBool) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// Chips; more counts the items past max.
+// Chips; more counts the items that are not here, k names it when more can be
+// asked for.
 type ValueChips struct {
 	// Copy corresponds to the JSON schema field "copy".
 	Copy *string `json:"copy,omitempty"`
@@ -6450,6 +6509,9 @@ type ValueChips struct {
 
 	// More corresponds to the JSON schema field "more".
 	More *int `json:"more,omitempty"`
+
+	// How many to ask for to see more of them; without it no more can be shown.
+	Next *int `json:"next,omitempty"`
 
 	// OnClick corresponds to the JSON schema field "onClick".
 	OnClick *Action `json:"onClick,omitempty"`
@@ -6519,6 +6581,9 @@ func (j *ValueChips) UnmarshalJSON(value []byte) error {
 	}
 	if plain.More != nil && 0 > *plain.More {
 		return fmt.Errorf("field %s: must be >= %v", "more", 0)
+	}
+	if plain.Next != nil && 1 > *plain.Next {
+		return fmt.Errorf("field %s: must be >= %v", "next", 1)
 	}
 	if plain.T != "chips" {
 		return fmt.Errorf("field %s: must be equal to %s", "t", "chips")
@@ -6784,6 +6849,9 @@ type ValueLabels struct {
 	// More corresponds to the JSON schema field "more".
 	More *int `json:"more,omitempty"`
 
+	// How many to ask for to see more of them; without it no more can be shown.
+	Next *int `json:"next,omitempty"`
+
 	// OnClick corresponds to the JSON schema field "onClick".
 	OnClick *Action `json:"onClick,omitempty"`
 
@@ -6848,6 +6916,9 @@ func (j *ValueLabels) UnmarshalJSON(value []byte) error {
 	}
 	if plain.More != nil && 0 > *plain.More {
 		return fmt.Errorf("field %s: must be >= %v", "more", 0)
+	}
+	if plain.Next != nil && 1 > *plain.Next {
+		return fmt.Errorf("field %s: must be >= %v", "next", 1)
 	}
 	if plain.T != "labels" {
 		return fmt.Errorf("field %s: must be equal to %s", "t", "labels")

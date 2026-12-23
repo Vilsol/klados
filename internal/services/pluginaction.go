@@ -53,7 +53,9 @@ type ShownPanel struct {
 	Template *ui.Template
 	// Then are the inputs that state was evaluated with.
 	Then *ui.Bindings
-	Live LivePanel
+	// Texts are the long texts of that state, whole (ui.Result).
+	Texts map[string]string
+	Live  LivePanel
 }
 
 // LivePanel is the panel as it goes on. Its methods may be called at any
@@ -270,6 +272,8 @@ type checkedAction struct {
 	manifest *types.ManifestV1Json
 	// allowed: the plugin's manifest declares the verb on the kind.
 	allowed func(gvr, verb string) bool
+	// opens: klados' own templates may open that panel of the app.
+	opens func(panel string) bool
 	// current is the target of an action that changes the cluster, read just
 	// now, with targetUID and targetVersion; empty when creates. It holds what
 	// a template may not see.
@@ -789,7 +793,7 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 		return c.checkVerbs()
 	}
 
-	c := &checkedAction{act: act, at: at, plugin: req.Plugin, shown: shown, runtime: rt, manifest: lp.Manifest, allowed: ui.ManifestPermissions(lp.Manifest), asked: drawn.Confirm != nil, submitted: submitted}
+	c := &checkedAction{act: act, at: at, plugin: req.Plugin, shown: shown, runtime: rt, manifest: lp.Manifest, allowed: s.allowed(lp), opens: s.app.opens, asked: drawn.Confirm != nil, submitted: submitted}
 	if c.effect, ok = actionEffects[act.Kind]; !ok {
 		return c, refusal(RefusedUnsupported, "%s actions are not supported", act.Kind)
 	}
@@ -949,9 +953,28 @@ func (s *PluginService) connected(id string) error {
 	return nil
 }
 
+// appTemplates are klados' own templates (package builtin), and what they may
+// do. Tests have others.
+type appTemplates struct {
+	ui     *ui.Set
+	allows ui.Permissions
+	opens  func(panel string) bool
+}
+
+func (s *PluginService) allowed(lp *plugin.LoadedPlugin) ui.Permissions {
+	if lp.Manifest.Name == ui.App {
+		return s.app.allows
+	}
+	return ui.ManifestPermissions(lp.Manifest)
+}
+
 // runningPlugin is the load of a plugin that is installed, enabled and
-// running.
+// running. That of klados itself comes from nowhere else than the binary: no
+// plugin on disk is asked for under its name.
 func (s *PluginService) runningPlugin(name string) (*plugin.LoadedPlugin, error) {
+	if name == ui.App {
+		return &plugin.LoadedPlugin{Manifest: &types.ManifestV1Json{Name: ui.App}, UI: s.app.ui, Status: plugin.StatusActive}, nil
+	}
 	if s.registry == nil {
 		return nil, refusal(RefusedPlugin, "plugins are not loaded")
 	}

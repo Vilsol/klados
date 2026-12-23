@@ -1,0 +1,5 @@
+object: klados/serviceaccount.json
+patch: {secrets: null, imagePullSecrets: null, automountServiceAccountToken: false}
+data:
+  roleBindings: {value: []}
+  clusterRoleBindings: {value: []}

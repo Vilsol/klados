@@ -53,6 +53,7 @@ type fakePanel struct {
 	template *ui.Template
 	then     *ui.Bindings
 	now      *ui.Bindings
+	texts    map[string]string
 }
 
 func (p *fakePanels) Shown(rev uint64) (ShownPanel, bool) {
@@ -62,7 +63,7 @@ func (p *fakePanels) Shown(rev uint64) (ShownPanel, bool) {
 	if f == nil {
 		return ShownPanel{}, false
 	}
-	return ShownPanel{Request: f.req, TargetUID: f.uid, Template: f.template, Then: f.then, Live: f}, true
+	return ShownPanel{Request: f.req, TargetUID: f.uid, Template: f.template, Then: f.then, Texts: f.texts, Live: f}, true
 }
 
 func (f *fakePanel) Now() (*ui.Bindings, bool) {

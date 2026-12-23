@@ -333,6 +333,7 @@ Text fields such as `label` are prose with `${expr}` interpolation (section
 | `plugins.<ownKey>` | map | per-object slots, view rows | This plugin's enricher output for the object. Other plugins' keys are refused at load |
 | `let.<name>` | dyn | the template | Named values from `let` |
 | `data.<name>` | dyn | the template | A data source's result (section 3.4) |
+| `sources.<name>` | map | the template | `{state, complete, problem}` of a data source: whether anything is missing in `data.<name>` (3.4.1) |
 | `views.<name>` | map | the template | `{count, facets, sums, state}` of a declared view (section 4.6.1) |
 | `host` | map | everywhere except view rows | See below |
 | `input.<id>` | dyn | inside forms and dialogs, and blocks next to a live form | The current form values (section 4.8) |
@@ -381,7 +382,7 @@ A template's `data` map names the inputs that are not the object itself.
 |---|---|---|---|---|
 | `fn` | `{fn: clusterHealth, args: {ns: metadata.namespace}}` | The Wasm data function's JSON result (section 6.1) | On `ui.invalidate`, on `refresh`, on target change if `dependsOn: object` | A Wasm module with `plugin_data` |
 | `lookup` | `{lookup: {gvr: core.v1.secrets, namespace: metadata.namespace, name: spec.secretName}}` | The other object (stripped), or `null` | Yes, through an object watch | `get` on that GVR |
-| `lookupAll` | `{lookupAll: {gvr: apps.v1.replicasets, namespace: …, ownerUid: metadata.uid}, max: 100}` | A list of objects, at most `max` (≤ 500) | Yes, through a View | `list` and `watch` on that GVR |
+| `lookupAll` | `{lookupAll: {gvr: apps.v1.replicasets, namespace: …, ownerUid: metadata.uid}, max: 100}` | A list of objects, at most `max` (≤ 500); with a `filter`, of those it wants (3.4.1) | Yes, through a View | `list` and `watch` on that GVR |
 | `metric` | `{metric: {query: 'ALERTS{alertname="${spec.alert}"}', type: instant}}` | Prometheus instant or range result, or metrics-server usage | Re-queried every `refresh` (default 30 s, minimum 10 s) | `extensions.metrics`-style declaration; the cluster's Prometheus |
 | `const` | `{const: {...}}` | The literal | n/a | nothing |
 
@@ -396,6 +397,46 @@ Rules:
 - **`when` on a source.** A source may have a `when` (CEL over the object
   and `host`). When it is false the source is not fetched, and `data.<name>`
   is `null`.
+
+#### 3.4.1 `filter`, and whether all were read
+
+```yaml
+data:
+  bindings:
+    lookupAll:
+      gvr: rbac.authorization.k8s.io.v1.clusterrolebindings
+      filter: "item.?subjects.orValue([]).exists(s, s.kind == 'ServiceAccount' && s.name == args.name)"
+    args: {name: metadata.name}
+blocks:
+  - table:
+      rows: data.bindings
+      columns: [{label: Name, value: row.metadata.name}]
+      empty: "${sources.bindings.complete ? 'No bindings' : 'None found, but not all could be read'}"
+```
+
+- **`filter`** is CEL that the host evaluates for each object of the kind,
+  before `max`. It reads the object as `item`, and `args`, whose expressions
+  read what the arguments of any source do. Nothing else is bound: so it runs
+  again for the objects that changed, and for all of them only when an argument
+  did. For what the API or the engine can select (a namespace, an owner, labels)
+  use those: they are cheaper.
+- **`sources.<name>`** tells of a data source, whatever became of it: `state`
+  (`pending`, `ready`, `error`, `unavailable`, or `off` when its `when` is
+  false), `complete` and `problem`. An expression that reads only it takes no
+  state of the source, unlike one that reads `data.<name>`.
+- **`complete`** is true when nothing is missing in what `data.<name>` gives. It
+  is false for a kind that is not read to its end yet, or in part only
+  (some namespaces are forbidden), for more than `max` objects, more than a
+  filter may be asked about, and objects that it failed for. `problem` says
+  which, and the view says it below its content by itself. So a list that is
+  empty may still have no answer: say "none" only when it is `complete`.
+- What was read whole stays so while the cluster is away; the panel says that it
+  may be old.
+- **Cost.** A filter reads the shared Store of the kind; no panel lists it again.
+  It runs aside from the panel, in the plugin's turns of 5 ms, once per version of
+  an object. One pass costs at most what an evaluation of a panel may and reads at
+  most 64 MiB; what is left is for the next, after a rest of nine times as long.
+  At most 20,000 objects of a kind are asked about. One object may cost 100,000.
 
 ### 3.5 Who evaluates what, and where
 
@@ -1036,6 +1077,25 @@ in `gui/` of go-gui v0.101.0 that the element maps to. Where an element
 names no renderer, both draw it as text in the surrounding layout (`span`
 on the web, `Text` in a `Row` or `Column` in go-gui).
 
+#### 4.2.1 More than fits
+
+`repeat`, `list`, `timeline`, a table of `rows`, `chips` and `labels` show their
+`max` first (at most 200; a table 200) and offer the rest: "Show 200 more". The
+template does nothing for it.
+
+- **In the model** `more` says how many entries are missing, and `next` how many
+  to ask for to see more: as many again as there are, 200 at least. Without `next`
+  no more can be shown. A value with `next` has a `k`.
+- **A window asks** by putting `next`, as text, under the key of the list into
+  `PanelHost.tabs`, beside its chosen tabs. It gets an evaluation of its own over
+  the inputs that it shares (14.2.4), so nobody else's panel grows. The entries
+  come below those that are there, with their keys, so the reader keeps the place.
+- **Bounds.** At most 2,000 entries of a list, 64 choices of a window, and the
+  model's own limits (5.6), of which such a list leaves 1,000 elements and 64 KiB
+  to the rest of the view. Where a bound stops it, the view says how many fit. More
+  that is too expensive to draw leaves the list as the template shows it and says
+  so; it never counts against the template.
+
 ### 4.3 Value types
 
 Value types appear in `fields`, table cells, `stats`, chips, overview
@@ -1258,7 +1318,7 @@ A list of short items.
 |---|---|---|
 | `chips` | `CEL<list>` | required |
 | `item` | `{text: CEL, tone?, tooltip?, ref?}` with `item` bound | `{text: item}` |
-| `max` | int | 20; then a "+N more" button expands the list |
+| `max` | int | 20; then a "+N more" button (4.2.1) |
 | `variant` | `chip`, `square` | `chip`. `square` draws small coloured squares, the container-state marks of the pod list; it requires `item.tooltip` |
 
 ```yaml
@@ -1453,12 +1513,25 @@ Read-only code or YAML.
 |---|---|---|
 | `code` | `CEL<string or any>`; non-strings are serialised as YAML with stable key order | one of `code`, `source` |
 | `source` | `{ref: CEL<ref>, path?: CEL<string>}`: another object, live, or the part of it at `path` (written as `dig` takes it) | |
-| `language` | `yaml`, `json`, `toml`, `shell`, `ini`, `text`, `log` | `yaml` for objects, else `text` |
+| `title` | text | none; what the text is (a file name, a key), above it with the language, its size when it is long, and Copy |
+| `language` | `yaml`, `json`, `toml`, `shell`, `ini`, `text`, `log`, `auto` | `yaml` for objects, else `text`. `auto` goes by the end of `title` (`.yaml`, `.sh`, …), then by how the text begins |
 | `maxLines` | int | 30, then "Show all" |
 | `wrap` | bool | `false` |
 
 - **Limits:** at most 1 MiB; a longer text is truncated with a notice. A
   `source` needs `get` on that kind.
+- **Long texts stay out of the model.** One of more than 16 KiB, and every one
+  once those in the model take 128 KiB, is there with its first `maxLines` lines,
+  or none, and `size`, `lines` and `sum`, which is another one for another text.
+  Whoever shows all of it, or copies it, fetches it for the state on screen:
+  `PluginService.PanelText` with the block's `k` and what RunAction takes of a
+  panel. NotFound means that this state is gone; the next model has the text again.
+  Of a block with no lines in the model the renderer keeps the height and fetches
+  it when it comes into view. A panel keeps at most 4 MiB of such texts, for as
+  long as its states are known (14.2.4), and says so when there are more.
+- **Values the cache does not keep** (`binaryData` of a ConfigMap) are read by a
+  `source` with a `path` when the block is on screen. In a collapsed `section`
+  that is when the user opens it. Such a value is shown and copied as base64.
 - **Web:** static lines, coloured by the editor's parsers (4.14). **go-gui:** the editor
   spike in read-only mode.
 
@@ -1583,7 +1656,7 @@ It auto-fills cards in rows. **go-gui:** `Row` with wrap.
 | `repeat` | `CEL<list>` | required |
 | `as` | identifier | `item`; `index` is bound too |
 | `key` | `CEL` | `index`; give one when items reorder |
-| `max` | int, at most 200 | 50; then "Show N more" |
+| `max` | int, at most 200 | 50; then "Show N more" (4.2.1) |
 | `blocks` | blocks | required |
 | `empty` | text or `emptyState` | none |
 
@@ -1601,8 +1674,8 @@ A table has exactly one source:
 
 - **`view`**: a host realtime View. It is live, virtualised and unbounded.
   Its columns are cells.
-- **`rows`**: a list expression. It holds at most 200 rows, drawn as
-  given. Each row's cells carry a typed sort key, so the renderer sorts
+- **`rows`**: a list expression, drawn as given: 200 rows, then more on demand
+  (4.2.1). Each row's cells carry a typed sort key, so the renderer sorts
   small tables itself.
 - **`rows` with `paged: true`**: at most 10,000 rows. The host keeps the
   evaluated list and serves windows of it, with sort and search on the
@@ -2433,7 +2506,7 @@ it came from:
 | `download` | `download: {content: CEL<string> or a data source name, filename: text, mime}`; at most 16 MiB | Desktop: the native save dialog through the host. Serve: a blob download | nothing. There is no download from a URL: the host does not fetch URLs for plugins |
 | `refresh` | `refresh: [data names]` or `true` | Runs the data sources again | nothing |
 | `dialog` | `dialog: <id>`, `params: map of CEL` | Opens a dialog of this template | nothing |
-| `openPanel` | `openPanel: logs, terminal, portForward, yaml or edit`; `container?` | Opens the host's own panel for the target | `logs` → `permissions.logs`; `terminal` → `permissions.exec`; `portForward` is desktop only (`GetCapabilities`) |
+| `openPanel` | `openPanel: logs, terminal, portForward, yaml or edit`; `container?`; `port?` for `portForward` | Opens the host's own panel for the target | `logs` → `permissions.logs`; `terminal` → `permissions.exec`; `portForward` is desktop only (`GetCapabilities`) |
 | `command` | `command: <id>`, `args: map of CEL`, `mutates` (required) | Runs a Wasm command with a target and a result (6.2) | the module; writes need verbs |
 | `patch` | `patch: {body: CEL<map or list>, type: merge or json (merge), subresource: "", status or scale (""), ifUnchanged: bool (false), undo?: {body: CEL}}` | The host patches the target with field manager `klados-plugin-<name>` | `patch` verb (new) on the GVR; read-only refused |
 | `apply` | `apply: {object: CEL<map>, mode: create or serverSide (create)}` | The host creates or server-side-applies the object | `create` (and `patch` for serverSide) on its GVR |
@@ -2720,8 +2793,22 @@ their preconditions:
 - it changes only the object with the call's `targetUID`, and where the call
   `creates`, none that got the name meanwhile.
 
-**Where the rest goes.** T24, T26 and T32 have openPanel, download and
-saveSettings. Bulk
+**Panels of the app** (`openPanel`). The renderer opens `logs`, `terminal`, `yaml`
+and `edit` by itself when the action asks nothing. A `portForward` always goes
+through RunAction, whose `perform` names the target and the `port`; the renderer
+opens the app's own dialog with them, in which the user starts it or not.
+RunAction holds a plugin to `permissions.logs` and `permissions.exec` for the
+first two.
+
+**klados' own templates** (`@klados`, `docs/BUILTIN_PANELS.md`) go the same way,
+with every check and question. They have no manifest: what they may do besides
+reading is a list in the binary (`builtin.Allows`, `builtin.Opens`), today to open
+a port-forward and nothing else. RunAction takes the templates of that name from
+the binary before it asks for any plugin; no manifest can have the name; and a
+revision is good only for the panel, template and plugin it was made for. So
+nothing on disk passes for klados, nor klados' panel for a plugin's.
+
+**Where the rest goes.** T26 and T32 have download and saveSettings. Bulk
 actions are `unsupported`: they need a list of rows in the request (field 5 is
 kept for it) and one question for all of them.
 
@@ -2976,9 +3063,8 @@ Code: `frontend/src/lib/plugins/ui/blocks/`. Where the spec left a choice:
 14. **Not there yet.** The app has no density setting and no translations;
     11.2 and 11.3 have nothing to follow. `picture` is not in the schema.
 15. **Schema gaps.** An error block does not say whether a data source
-    failed, so Retry (4.2) cannot be offered. `repeat` says how many more
-    there are, but no message asks for them: "N more not shown" is text.
-    `fields` and `stats` items have no `k`; the label stands in for it.
+    failed, so Retry (4.2) cannot be offered. `fields` and `stats` items have
+    no `k`; the label stands in for it.
 
 ### 4.15 Renderer notes (web host blocks, T24)
 
@@ -3424,9 +3510,12 @@ roughly in proportion is [inferred].
 | Depth of the lists, maps and optionals an expression builds | 24 (every expression) | Load error |
 | Work of checking an expression's types: the overloads tried times the type variables found, halved | 10,000,000, one or two seconds at the most (every expression); 30 KB of ordinary conditions is a fifth of it. A plugin's list columns together: twice that | Load error; for the columns of a manifest or descriptor, the plugin does not load |
 | Elements of a template, fragments expanded | 50,000 | Load error |
+| Entries of one list that a window asks for | 2,000 | It says how many there are, and offers no more (4.2.1) |
+| Filter of a `lookupAll` | 100,000 an object; 2,000,000 and 64 MiB a pass; 20,000 objects | `sources.<name>.complete` is false, and the view says why (3.4.1) |
 | Nodes in a resolved model | 5,000 | Content past the limit is cut, with a notice |
 | Resolved model size | 512 KiB of JSON | same |
-| One string in the model | 64 KiB (`code` and `diff`: 1 MiB) | Truncated with a notice |
+| One string in the model | 64 KiB (`diff`: 1 MiB) | Truncated with a notice |
+| One text of `code`, all of a panel's long ones | 1 MiB, 4 MiB; in the model 16 and 128 KiB | Fetched when it is shown (4.4.7); past 1 MiB truncated with a notice |
 | Template file | 256 KiB; 2 MiB and 256 files of templates and fragments per plugin | Load error |
 
 - **Static estimates.** At load, `Env.EstimateCost` with a size estimator
@@ -3968,7 +4057,7 @@ On top of the expression limits in 5.6:
 | Views opened by templates, per window | 16 |
 | Lookups per panel | 32 objects |
 | Values in forms | 8 MiB per panel, 64 MiB for all windows; 10,000 entries of a list or map |
-| `lookupAll` items | 500 per source |
+| `lookupAll` items | 500 per source; a filter is asked about 20,000 at most, in a tenth of a processor (3.4.1) |
 | Data function calls per plugin | 10 per second (beyond that, calls are coalesced) |
 | Action invocations per plugin per window | 5 per second (not enforced yet; the same action again within 0.5 s is refused, 4.10.5) |
 | Previews of an action | 4 at a time for a client, 5 s each |
@@ -5288,6 +5377,7 @@ over a synthetic cluster, a Session and a client in process at once:
   made.
   - *Chosen tabs* (T30) come in `PanelHost.tabs` and are such an addition: the
     state there is stays until the one for them.
+  - *More of a list* (4.2.1) comes the same way, in `PanelHost.tabs`.
   - *What T14 adds:* the window, sort and search of each paged table in `own`,
     bound as `Bindings.Tables` in `evaluate`. Scrolling need not evaluate: the
     evaluation keeps the list it evaluated and counts it in `shownState.size`,

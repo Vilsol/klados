@@ -1618,7 +1618,7 @@ async function drawerChecks(browser) {
 // klados' own panels that are templates (docs/BUILTIN_PANELS.md), with the
 // objects of the conformance suite: at once, live, and after a delete.
 async function panelChecks(browser) {
-  const server = await startServer({spec: "pods=1,churn=0,namespaces=1,bare_kinds=1"});
+  const server = await startServer({spec: "pods=1,churn=0,namespaces=1,configmaps=1,bare_kinds=1"});
   const page = await newPage(browser, server);
   const patch = async (path, body) => {
     const res = await fetch(`${server.api}${path}`, {method: "PATCH", headers: {"Content-Type": "application/merge-patch+json"}, body: JSON.stringify(body)});
@@ -1632,6 +1632,9 @@ async function panelChecks(browser) {
   const POLICY = "/apis/networking.k8s.io/v1/namespaces/ns-000/networkpolicies/policy-0000000";
   const NODE = "/api/v1/nodes/node-0000000";
   const WIDGET = "/apis/example.com/v1/namespaces/ns-000/widgets/widget-0000000";
+  const CONFIG = "/api/v1/namespaces/ns-000/configmaps/config-0000000";
+  const BINDING = "/apis/rbac.authorization.k8s.io/v1/namespaces/ns-000/rolebindings/binding-0000000";
+  const CLUSTER_BINDING = "/apis/rbac.authorization.k8s.io/v1/clusterrolebindings/clusterbinding-0000000";
   const tab = (name) => page.getByRole("button", {name, exact: true});
   const row = (first) => page.evaluate((text) => {
     const cells = [...document.querySelectorAll("[data-template-tab] tbody tr")].map((r) => [...r.querySelectorAll("td")].map((c) => c.innerText.trim()));
@@ -1699,6 +1702,80 @@ async function panelChecks(browser) {
       await page.getByText("This object no longer exists in the cluster.").waitFor();
       assert((await row("Ready"))?.startsWith("Ready|False|OutOfPaint"), "the panel lost what it showed");
       assert((await page.locator("[data-panel-note]").count()) === 0, "the panel says it a second time");
+    });
+
+    const open = async (gvr, name, label) => {
+      await page.evaluate((hash) => {
+        location.hash = hash;
+      }, `/c/${server.ctx}/${gvr}/${name}`);
+      await tab(label).waitFor();
+      await page.waitForTimeout(500);
+      return await atClick(label);
+    };
+    const panel = page.locator("[data-template-tab]:visible");
+
+    await check("a ConfigMap of 1,000 keys, one of them 1 MB, shows all of it, a part at a time", async () => {
+      const large = `${"a line of 32 bytes in a log file\n".repeat(31_000)}the last line`;
+      const data = Object.fromEntries(Array.from({length: 1000}, (_, i) => [`key-${String(i).padStart(4, "0")}`, `value ${i}`]));
+      const old = Object.keys((await (await fetch(server.api + CONFIG)).json()).data ?? {}).map((k) => [k, null]);
+      await patch(CONFIG, {data: {...Object.fromEntries(old), ...data, "a-large.log": large}, binaryData: {"logo.png": Buffer.from("not a picture").toString("base64")}});
+      await page.evaluate(() => {
+        // Not the clipboard of the machine.
+        document.execCommand = () => false;
+        navigator.clipboard.writeText = async (text) => {
+          window.copied = text;
+        };
+      });
+      const text = await open("core.v1.configmaps", "ns-000/config-0000000", "Data");
+      assert(/^data \(1,001 keys\)/i.test(text) && text.includes("value 0") && /binary data \(1 key\)/i.test(text), `with the click: ${JSON.stringify(text.slice(0, 200))}`);
+      assert(!text.includes("the last line"), "the large value came with the panel");
+
+      await panel.getByRole("button", {name: "Copy a-large.log"}).click();
+      await until("the whole copy", async () => (await page.evaluate(() => window.copied)) === large);
+      await panel.getByRole("button", {name: "Show all 31001 lines"}).click();
+      await until("the end of the value", async () => (await panel.getByRole("group", {name: "a-large.log"}).innerText()).includes("the last line"));
+      await panel.getByRole("button", {name: "Show the first 15 lines"}).click();
+
+      const last = panel.getByRole("group", {name: "key-0198"});
+      for (const [button, keys] of [["Show 200 more", 400], ["Show 400 more", 800], ["Show 201 more", 1001]]) {
+        const more = panel.getByRole("button", {name: button});
+        await more.scrollIntoViewIfNeeded();
+        const before = keys === 400 ? await last.boundingBox() : undefined;
+        await more.click();
+        await until(`${keys} keys`, async () => (await panel.locator("section").first().getByRole("group").count()) === keys);
+        if (before) {
+          assert(Math.abs((await last.boundingBox()).y - before.y) < 2, "what the reader looked at moved");
+        }
+      }
+      assert((await panel.getByRole("group", {name: "key-0999"}).innerText()).includes("value 999"), "the last key");
+      await patch(CONFIG, {data: {"key-0999": "changed"}});
+      await until("the change of the last key", async () => (await panel.getByRole("group", {name: "key-0999"}).innerText()).includes("changed"));
+
+      await panel.getByRole("button", {name: "logo.png (binary)"}).click();
+      await until("the binary value", async () => (await panel.getByRole("group", {name: "logo.png"}).innerText()).includes(Buffer.from("not a picture").toString("base64")));
+    });
+
+    await check("a ServiceAccount's bindings are found among all, and none is said only when there is none", async () => {
+      const subjects = (name) => ({subjects: [{kind: "User", name: "eve"}, {kind: "ServiceAccount", name, namespace: "ns-000"}]});
+      await patch(BINDING, subjects("someone-else"));
+      await patch(CLUSTER_BINDING, subjects("account-0000000"));
+      const text = await open("core.v1.serviceaccounts", "ns-000/account-0000000", "Token & Secrets");
+      assert(text.includes("Automount Token") && text.includes("No image pull secrets"), `with the click: ${JSON.stringify(text)}`);
+      await until("the binding of the cluster", async () => (await row("ClusterRoleBinding")) === "ClusterRoleBinding|clusterbinding-0000000");
+      await panel.getByText("No bindings in this namespace").waitFor();
+      await patch(BINDING, subjects("account-0000000"));
+      await until("the new binding", async () => (await row("RoleBinding")) === "RoleBinding|binding-0000000");
+      await patch(CLUSTER_BINDING, subjects("someone-else"));
+      await panel.getByText("No bindings for the whole cluster").waitFor();
+    });
+
+    await check("a Service's endpoints follow the cluster, and klados serve offers no port-forward", async () => {
+      await patch("/api/v1/namespaces/ns-000/services/svc-0000000", fixture("service"));
+      const text = await open("core.v1.services", "ns-000/svc-0000000", "Endpoints");
+      assert(text.includes("8080") && text.includes("tier") && text.includes("No endpoints"), `with the click: ${JSON.stringify(text)}`);
+      await patch("/api/v1/namespaces/ns-000/endpoints/svc-0000000", {subsets: [{addresses: [{ip: "10.0.0.4", targetRef: {kind: "Pod", name: "web-abcde"}}]}]});
+      await panel.getByText("web-abcde").waitFor();
+      assert((await panel.getByRole("button", {name: /Forward port/}).count()) === 0, "a button that can do nothing");
     });
   } finally {
     await page.context().close();

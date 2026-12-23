@@ -1,0 +1,13 @@
+[
+  {"role":"field","name":"Selector","children":[
+    "No selector"
+  ]},
+  {"role":"region","name":"Endpoints","children":[
+    {"role":"heading","name":"Endpoints","level":3},
+    {"role":"note","name":"This part could not be shown","description":"service.yaml:33:21: data source endpoints failed: Not permitted: get on core.v1.endpoints","children":[
+      "This part could not be shown",
+      "service.yaml:33:21: data source endpoints failed: Not permitted: get on core.v1.endpoints",
+      "Plugin example"
+    ]}
+  ]}
+]

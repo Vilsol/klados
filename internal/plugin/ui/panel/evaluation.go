@@ -150,7 +150,8 @@ func (e *evaluation) step() (retry time.Time) {
 				return time.Time{}
 			}
 			in.trim()
-			// What one window typed must not take the template from the others.
+			// What one window typed must not take the template from the others. More
+			// of a list that is too expensive never comes here (ui.MaxShown).
 			if e.strikes >= maxStrikes && (o == nil || len(o.forms) == 0) {
 				in.m.switchOff(in.req, in.tmpl.File)
 			}

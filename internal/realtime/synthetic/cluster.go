@@ -93,6 +93,8 @@ var kinds = []kindInfo{
 	bare("discovery.k8s.io", "v1", "endpointslices", "EndpointSlice", "slice", true),
 	bare("apiextensions.k8s.io", "v1", "customresourcedefinitions", "CustomResourceDefinition", "crd", false),
 	bare("admissionregistration.k8s.io", "v1", "validatingwebhookconfigurations", "ValidatingWebhookConfiguration", "webhooks", false),
+	bare("", "v1", "services", "Service", "svc", true),
+	bare("", "v1", "endpoints", "Endpoints", "svc", true),
 	bare("example.com", "v1", "widgets", "Widget", "widget", true),
 }
 

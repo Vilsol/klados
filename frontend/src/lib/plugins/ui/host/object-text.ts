@@ -32,6 +32,10 @@ export function objectText(obj: Record<string, unknown>, gvr: string, path?: str
   if (part === undefined || part === null) {
     return {text: undefined, language: "text", truncated: false, hidden};
   }
+  // Not a text, and it is copied as the cluster has it.
+  if (gvr === "core.v1.configmaps" && path?.startsWith("binaryData")) {
+    return {text: String(part), language: "base64", truncated: false, hidden};
+  }
   const text = typeof part === "string" ? part : stringify(part, {sortMapEntries: true, indentSeq: true, lineWidth: 0});
   return {text: text.slice(0, MAX), language: typeof part === "string" ? "text" : "yaml", truncated: text.length > MAX, hidden};
 }

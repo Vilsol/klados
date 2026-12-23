@@ -1,6 +1,7 @@
 <script lang="ts">
   import BlockValue from "../blocks/BlockValue.svelte";
   import {uniqueKeys} from "../blocks/share";
+  import ShowMore from "../blocks/ShowMore.svelte";
   import type {BlockTimeline} from "../model";
   import {Icon, TONE_FILL, TONE_TEXT} from "../values";
 
@@ -37,4 +38,4 @@
 {:else}
   <p class="text-xs text-muted">Nothing to show</p>
 {/if}
-{#if block.more}<p class="text-xs text-muted">{block.more.toLocaleString()} more not shown</p>{/if}
+<ShowMore k={block.k} shown={block.items?.length ?? 0} more={block.more} next={block.next} />

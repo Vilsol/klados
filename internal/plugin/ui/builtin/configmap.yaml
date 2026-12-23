@@ -1,0 +1,42 @@
+schema: ui/1.0
+slot: detailTab
+id: configmap
+gvr: core.v1.configmaps
+label: Data
+let:
+  keys: size(self.?data.orValue({}))
+  binaryKeys: size(self.?binaryData.orValue({}))
+blocks:
+  - when: let.keys + let.binaryKeys == 0
+    text: No data
+  - when: let.keys > 0
+    section:
+      title: "Data (${let.keys} ${let.keys == 1 ? 'key' : 'keys'})"
+      blocks:
+        - repeat: "self.data.transformList(k, v, k)"
+          key: item
+          max: 200
+          blocks:
+            - code: self.data[item]
+              title: "${item}"
+              language: auto
+              maxLines: 15
+  - when: let.binaryKeys > 0
+    section:
+      title: "Binary Data (${let.binaryKeys} ${let.binaryKeys == 1 ? 'key' : 'keys'})"
+      blocks:
+        # The cache has the keys only: a value is read when its section is opened.
+        - repeat: "self.binaryData.transformList(k, v, k)"
+          key: item
+          max: 200
+          blocks:
+            - section:
+                title: "${item} (binary)"
+                collapsible: true
+                collapsed: "true"
+                blocks:
+                  - source: {ref: "ref('core.v1.configmaps', metadata.namespace, metadata.name)", path: "\"binaryData['\" + item + \"']\""}
+                    title: "${item}"
+                    language: text
+                    wrap: true
+                    maxLines: 15

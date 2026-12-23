@@ -9,6 +9,7 @@
   import {getPanel, getPlacement, setPlacement} from "../blocks/context";
   import Empty from "../blocks/Empty.svelte";
   import {uniqueKeys} from "../blocks/share";
+  import ShowMore from "../blocks/ShowMore.svelte";
   import type {Action, BlockTable, TableColumn, TableRow} from "../model";
   import BulkBar from "./BulkBar.svelte";
   import CheckBox from "./CheckBox.svelte";
@@ -301,10 +302,12 @@
       {#if shown.length === 0}<p class="p-3 text-xs text-muted">No row matches the search</p>{/if}
     </div>
   {/if}
-  {#if missing > 0}
-    <p class="text-xs text-muted">
-      {missing.toLocaleString()} more not shown. Sorting and search see only the {rows.length.toLocaleString()} rows here.
-    </p>
-  {/if}
+  <ShowMore
+    k={block.k}
+    shown={rows.length}
+    more={missing}
+    next={block.next}
+    note=". Sorting and search see only the {rows.length.toLocaleString()} rows here."
+  />
   {#if block.footer}<p dir="auto" class="text-xs text-muted break-words">{block.footer}</p>{/if}
 </div>

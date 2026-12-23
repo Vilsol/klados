@@ -1,0 +1,240 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "service",
+  "label": "Endpoints",
+  "blocks": [
+    {
+      "t": "fields",
+      "k": "0",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "Selector",
+          "value": {
+            "t": "labels",
+            "items": [
+              {
+                "key": "app",
+                "value": "web"
+              },
+              {
+                "key": "tier",
+                "value": "front"
+              }
+            ],
+            "filterLink": false
+          }
+        }
+      ]
+    },
+    {
+      "t": "table",
+      "k": "1",
+      "source": "rows",
+      "title": "Ports",
+      "total": 3,
+      "columns": [
+        {
+          "id": "name",
+          "label": "Name",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "port",
+          "label": "Port",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "protocol",
+          "label": "Protocol",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "target",
+          "label": "Target",
+          "align": "start",
+          "width": "auto"
+        }
+      ],
+      "rows": [
+        {
+          "k": "0",
+          "cells": [
+            {
+              "t": "text",
+              "text": "http",
+              "sort": "http"
+            },
+            {
+              "t": "text",
+              "text": "8080",
+              "mono": true,
+              "sort": 8080
+            },
+            {
+              "t": "text",
+              "text": "TCP",
+              "sort": "TCP"
+            },
+            {
+              "t": "text",
+              "text": "http",
+              "mono": true,
+              "sort": "http"
+            }
+          ],
+          "actions": [
+            {
+              "t": "action",
+              "k": "1[0]:forward",
+              "id": "forward",
+              "label": "Forward port 8080",
+              "kind": "openPanel",
+              "intent": "default",
+              "icon": "external-link",
+              "mutates": false,
+              "target": {
+                "gvr": "core.v1.services",
+                "kind": "Service",
+                "namespace": "shop",
+                "name": "web"
+              },
+              "panel": "portForward",
+              "port": 8080
+            }
+          ]
+        },
+        {
+          "k": "1",
+          "cells": [
+            {
+              "t": "text",
+              "text": "metrics",
+              "sort": "metrics"
+            },
+            {
+              "t": "text",
+              "text": "9090",
+              "mono": true,
+              "sort": 9090
+            },
+            {
+              "t": "text",
+              "text": "TCP",
+              "sort": "TCP"
+            },
+            {
+              "t": "text",
+              "text": "9090",
+              "mono": true,
+              "sort": "9090"
+            }
+          ],
+          "actions": [
+            {
+              "t": "action",
+              "k": "1[1]:forward",
+              "id": "forward",
+              "label": "Forward port 9090",
+              "kind": "openPanel",
+              "intent": "default",
+              "icon": "external-link",
+              "mutates": false,
+              "target": {
+                "gvr": "core.v1.services",
+                "kind": "Service",
+                "namespace": "shop",
+                "name": "web"
+              },
+              "panel": "portForward",
+              "port": 9090
+            }
+          ]
+        },
+        {
+          "k": "2",
+          "cells": [
+            {
+              "t": "text",
+              "state": "empty",
+              "empty": "—"
+            },
+            {
+              "t": "text",
+              "text": "53",
+              "mono": true,
+              "sort": 53
+            },
+            {
+              "t": "text",
+              "text": "UDP",
+              "sort": "UDP"
+            },
+            {
+              "t": "text",
+              "text": "—",
+              "mono": true,
+              "sort": "—"
+            }
+          ],
+          "actions": [
+            {
+              "t": "action",
+              "k": "1[2]:forward",
+              "id": "forward",
+              "label": "Forward port 53",
+              "kind": "openPanel",
+              "intent": "default",
+              "icon": "external-link",
+              "mutates": false,
+              "target": {
+                "gvr": "core.v1.services",
+                "kind": "Service",
+                "namespace": "shop",
+                "name": "web"
+              },
+              "panel": "portForward",
+              "port": 53
+            }
+          ]
+        }
+      ],
+      "search": false,
+      "select": "none",
+      "empty": "Nothing to show"
+    },
+    {
+      "t": "section",
+      "k": "2",
+      "title": "Endpoints",
+      "blocks": [
+        {
+          "t": "list",
+          "k": "2.0",
+          "total": 3,
+          "items": [
+            {
+              "k": "0",
+              "title": "web-7d4b9c-abcde",
+              "subtitle": "10.0.0.4"
+            },
+            {
+              "k": "1",
+              "title": "10.0.0.9",
+              "subtitle": "10.0.0.9"
+            },
+            {
+              "k": "2",
+              "title": "web-7d4b9c-fghij",
+              "subtitle": "10.0.1.4"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

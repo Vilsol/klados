@@ -1,0 +1,28 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "example",
+  "notices": [
+    "Only 20000 of the 35000 clusterrolebindings were searched."
+  ],
+  "blocks": [
+    {
+      "t": "table",
+      "k": "0",
+      "source": "rows",
+      "total": 0,
+      "columns": [
+        {
+          "id": "name",
+          "label": "Name",
+          "align": "start",
+          "width": "auto"
+        }
+      ],
+      "rows": [],
+      "search": false,
+      "select": "none",
+      "empty": "None found, but not all could be read"
+    }
+  ]
+}

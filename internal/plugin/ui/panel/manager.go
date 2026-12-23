@@ -152,7 +152,7 @@ var _ realtime.Panels = (*Manager)(nil)
 func New(ctx context.Context, cfg Config) *Manager {
 	m := &Manager{cfg: cfg, inputs: map[string]*inputs{}, plugins: map[string]*pluginState{}, turns: make(chan struct{}, max(1, runtime.GOMAXPROCS(0)/2))}
 	m.ctx, m.cancel = context.WithCancel(context.WithoutCancel(ctx))
-	m.sources = sources{ctx: m.ctx, cfg: cfg, held: map[string]*source{}}
+	m.sources = sources{ctx: m.ctx, cfg: cfg, m: m, held: map[string]*source{}}
 	return m
 }
 
@@ -429,6 +429,24 @@ func (m *Manager) compute(ctx context.Context, left *time.Duration, fn func(ctx 
 	fn(ctx)
 	*left -= time.Since(start)
 	return ctx.Err() == nil
+}
+
+// turn runs fn in the turn of req's plugin and in one of those that all plugins
+// share; false when ctx ended first.
+func (m *Manager) turn(ctx context.Context, req realtime.PanelRequest, fn func()) bool {
+	done, ok := m.takeTurn(ctx, req)
+	if !ok {
+		return false
+	}
+	defer done()
+	select {
+	case m.turns <- struct{}{}:
+	case <-ctx.Done():
+		return false
+	}
+	defer func() { <-m.turns }()
+	fn()
+	return true
 }
 
 // templateKey names the template of one load: a window may still show that of

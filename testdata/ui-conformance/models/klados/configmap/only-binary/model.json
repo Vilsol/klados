@@ -1,0 +1,51 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "configmap",
+  "label": "Data",
+  "blocks": [
+    {
+      "t": "section",
+      "k": "2",
+      "title": "Binary Data (1 key)",
+      "blocks": [
+        {
+          "t": "repeat",
+          "k": "2.0",
+          "total": 1,
+          "items": [
+            {
+              "k": "favicon.ico",
+              "blocks": [
+                {
+                  "t": "section",
+                  "k": "2.0[favicon.ico].0",
+                  "title": "favicon.ico (binary)",
+                  "collapsible": true,
+                  "collapsed": true,
+                  "blocks": [
+                    {
+                      "t": "code",
+                      "k": "2.0[favicon.ico].0.0",
+                      "source": {
+                        "gvr": "core.v1.configmaps",
+                        "namespace": "shop",
+                        "name": "web-config",
+                        "text": "web-config"
+                      },
+                      "sourcePath": "binaryData['favicon.ico']",
+                      "title": "favicon.ico",
+                      "language": "text",
+                      "maxLines": 15,
+                      "wrap": true
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

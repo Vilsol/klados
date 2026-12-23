@@ -1,0 +1,4 @@
+object: klados/service.json
+host: {capabilities: [portForward]}
+data:
+  endpoints: {state: pending}

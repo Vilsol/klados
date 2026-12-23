@@ -132,6 +132,7 @@ type ValueDetail struct {
 	Safe          *bool       `json:"safe,omitzero"`
 	Items         any         `json:"items,omitzero"`
 	More          int         `json:"more,omitzero"`
+	Next          int         `json:"next,omitzero"`
 	FilterLink    *bool       `json:"filterLink,omitzero"`
 	GVR           string      `json:"gvr,omitzero"`
 	Icon          string      `json:"icon,omitzero"`
@@ -184,6 +185,9 @@ type Block struct {
 	RightLabel  string        `json:"rightLabel,omitzero"`
 	Mode        string        `json:"mode,omitzero"`
 	Truncated   bool          `json:"truncated,omitzero"`
+	Size        int           `json:"size,omitzero"`
+	Lines       int           `json:"lines,omitzero"`
+	Sum         string        `json:"sum,omitzero"`
 	Collapsible bool          `json:"collapsible,omitzero"`
 	Collapsed   bool          `json:"collapsed,omitzero"`
 	Layout      string        `json:"layout,omitzero"`
@@ -224,6 +228,7 @@ type Block struct {
 	Order       string        `json:"order,omitzero"`
 	Orientation string        `json:"orientation,omitzero"`
 	More        int           `json:"more,omitzero"`
+	Next        int           `json:"next,omitzero"`
 	Inputs      []*FormInput  `json:"inputs,omitzero"`
 	Submit      *Action       `json:"submit,omitzero"`
 	Live        bool          `json:"live,omitzero"`
@@ -486,6 +491,7 @@ type Action struct {
 	Params         map[string]any `json:"params,omitzero"`
 	Panel          string         `json:"panel,omitzero"`
 	Container      string         `json:"container,omitzero"`
+	Port           int            `json:"port,omitzero"`
 }
 
 type Confirm struct {

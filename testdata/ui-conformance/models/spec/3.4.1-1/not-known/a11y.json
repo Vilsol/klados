@@ -1,0 +1,6 @@
+[
+  "None found, but not all could be read",
+  {"role":"note","children":[
+    "Only 20000 of the 35000 clusterrolebindings were searched."
+  ]}
+]

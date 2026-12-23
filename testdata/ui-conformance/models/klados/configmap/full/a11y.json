@@ -1,0 +1,48 @@
+[
+  {"role":"region","name":"Data (6 keys)","children":[
+    {"role":"heading","name":"Data (6 keys)","level":3},
+    "app.yaml yaml",
+    {"role":"button","name":"Copy app.yaml"},
+    {"role":"group","name":"app.yaml","children":[
+      {"role":"code","name":"replicas: 3\nlogLevel: info\nfeatures:\n  search: true"}
+    ]},
+    "empty plain",
+    {"role":"button","name":"Copy empty"},
+    {"role":"group","name":"empty","children":[
+      {"role":"code","name":""}
+    ]},
+    "greeting plain",
+    {"role":"button","name":"Copy greeting"},
+    {"role":"group","name":"greeting","children":[
+      {"role":"code","name":"hello world"}
+    ]},
+    "server.toml toml",
+    {"role":"button","name":"Copy server.toml"},
+    {"role":"group","name":"server.toml","children":[
+      {"role":"code","name":"[server]\nport = 8080"}
+    ]},
+    "settings.json json",
+    {"role":"button","name":"Copy settings.json"},
+    {"role":"group","name":"settings.json","children":[
+      {"role":"code","name":"{\"theme\": \"dark\", \"beta\": false}"}
+    ]},
+    "start.sh shell",
+    {"role":"button","name":"Copy start.sh"},
+    {"role":"group","name":"start.sh","children":[
+      {"role":"code","name":"#!/bin/sh\nset -e\nexec /app --port \"$PORT\""}
+    ]}
+  ]},
+  {"role":"region","name":"Binary Data (2 keys)","children":[
+    {"role":"heading","name":"Binary Data (2 keys)","level":3},
+    {"role":"region","name":"favicon.ico (binary)","children":[
+      {"role":"heading","name":"favicon.ico (binary)","level":4,"children":[
+        {"role":"button","name":"favicon.ico (binary)","expanded":false}
+      ]}
+    ]},
+    {"role":"region","name":"logo.png (binary)","children":[
+      {"role":"heading","name":"logo.png (binary)","level":4,"children":[
+        {"role":"button","name":"logo.png (binary)","expanded":false}
+      ]}
+    ]}
+  ]}
+]

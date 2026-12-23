@@ -6,7 +6,8 @@ import type {ValueHandlers} from "../values";
 import type {FormRefusal} from "../inputs/host";
 import type {ActionAnswer, ActionHost, ActionPerform, ActionPreview, ActionQuestion, ActionRequest} from "./host";
 import {askApart} from "./question-apart";
-import {needsHost, whyOff} from "./state";
+import {openPortForward} from "./port-forward";
+import {isForward, needsHost, whyOff} from "./state";
 
 const STILL_RUNNING_MS = 15_000;
 const LONG_TOAST_MS = 10_000;
@@ -251,6 +252,13 @@ export class ActionRunner {
   async #perform(action: Action | (Action & ActionPerform)): Promise<void> {
     const on = this.#on();
     if (whyOff(action)) {
+      return;
+    }
+    if (isForward(action)) {
+      const context = on.actionHost?.shown()?.context;
+      if (context) {
+        await openPortForward(context, action);
+      }
       return;
     }
     if (action.kind !== "copy" || !on.oncopy) {

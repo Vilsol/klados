@@ -18,6 +18,10 @@ service PluginService {
   // take seconds, so the question is shown without waiting for it. A client has
   // four at a time (REFUSAL_BUSY).
   rpc PreviewAction(PluginRunActionRequest) returns (PluginRunActionResponse);
+  // PanelText gives a text that the model shows only the beginning of (a code
+  // block's size) for the state of a panel that is on screen. NotFound: that
+  // state is not known any more; ask for that of the next one.
+  rpc PanelText(PluginPanelTextRequest) returns (PluginPanelTextResponse);
   // The newest 100 actions of a plugin that changed a cluster, or were to, the
   // newest first (services.RecentAction).
   rpc ListRecentActions(PluginNameRequest) returns (JsonResponse);
@@ -160,6 +164,16 @@ message PluginPanelState {
   string context = 4;
   uint64 revision = 5;
   string target_uid = 6;
+}
+
+message PluginPanelTextRequest {
+  PluginPanelState panel = 1;
+  // The block's key (k) in the model.
+  string key = 2;
+}
+
+message PluginPanelTextResponse {
+  string text = 1;
 }
 
 message PluginActionRow {

@@ -2,7 +2,10 @@ import {beforeEach, describe, expect, it, vi} from "vitest";
 import {notificationStore} from "$lib/stores/notification.svelte";
 import type {Action} from "../../model";
 import type {ActionAnswer, ActionRequest} from "../host";
+import {openPortForward} from "../port-forward";
 import {ActionRunner} from "../runner.svelte";
+
+vi.mock("../port-forward", () => ({openPortForward: vi.fn(async () => undefined)}));
 
 const patch = (over: Partial<Action> = {}): Action => ({t: "action", k: "0:sync", id: "sync", label: "Sync", kind: "patch", mutates: true, ...over});
 const question = {id: "q1", facts: {plugin: "flux-ui", cluster: "prod", effect: "Changes the object."}, label: "Sync", title: "Sync apps?"};
@@ -55,6 +58,19 @@ beforeEach(() => {
 });
 
 describe("ActionRunner", () => {
+  it("opens a port-forward for what the server says, not the model", async () => {
+    const {runner, requests, answer, on} = setup();
+    runner.run(patch({kind: "openPanel", mutates: false, panel: "portForward", port: 80}));
+    await settle();
+    expect(openPortForward).not.toHaveBeenCalled();
+    expect(requests).toHaveLength(1);
+    const target = {gvr: "core.v1.services", namespace: "shop", name: "web"};
+    await answer({status: "ok", perform: {kind: "openPanel", panel: "portForward", port: 8080, target}});
+    expect(openPortForward).toHaveBeenCalledExactlyOnceWith("k1", expect.objectContaining({port: 8080, target}));
+    expect(on.onaction).not.toHaveBeenCalled();
+    expect(toasts()).toEqual([]);
+  });
+
   it("sends what was clicked in which state, once while it runs", async () => {
     const {runner, requests, answer, update} = setup();
     runner.run(patch());

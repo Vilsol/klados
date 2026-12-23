@@ -1,0 +1,4 @@
+object: klados/serviceaccount.json
+data:
+  roleBindings: {value: [], incomplete: Only 20000 of the 35000 rolebindings were searched.}
+  clusterRoleBindings: {state: error, error: "Not permitted: list on rbac.authorization.k8s.io.v1.clusterrolebindings"}

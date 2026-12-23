@@ -49,9 +49,12 @@ type Expr struct {
 	// Data, Lets and Views name the data sources, let names and views the
 	// expression reads (data.<name>, let.<name>, views.<name>); "" means
 	// one chosen at run time (data[x]), that is any of them.
-	Data  []string `json:"data,omitempty"`
-	Lets  []string `json:"lets,omitempty"`
-	Views []string `json:"views,omitempty"`
+	Data []string `json:"data,omitempty"`
+	// Sources names those it reads something about (sources.<name>), which
+	// their state does not keep from evaluating.
+	Sources []string `json:"sources,omitempty"`
+	Lets    []string `json:"lets,omitempty"`
+	Views   []string `json:"views,omitempty"`
 	// Host names the fields of host it reads, two levels deep ("now",
 	// "cluster.name"); "" means all of it.
 	Host []string `json:"host,omitempty"`

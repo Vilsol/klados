@@ -20,13 +20,10 @@
   import LogsPanel from "./panels/LogsPanel.svelte";
   import TerminalPanel from "./panels/TerminalPanel.svelte";
   import AggregateLogsPanel from "./panels/AggregateLogsPanel.svelte";
-  import ServicePanel from "./panels/ServicePanel.svelte";
   import IngressPanel from "./panels/IngressPanel.svelte";
-  import ConfigMapPanel from "./panels/ConfigMapPanel.svelte";
   import NodeDrainTab from "./panels/NodeDrainTab.svelte";
   import RulesPanel from "./panels/RulesPanel.svelte";
   import BindingPanel from "./panels/BindingPanel.svelte";
-  import ServiceAccountPanel from "./panels/ServiceAccountPanel.svelte";
   import CSICapabilitiesPanel from "./panels/CSICapabilitiesPanel.svelte";
   import CRDPanel from "./panels/CRDPanel.svelte";
   import CRDSchemaPanel from "./panels/CRDSchemaPanel.svelte";
@@ -56,14 +53,11 @@
     ["logs", LogsPanel as PanelComponent],
     ["terminal", TerminalPanel as PanelComponent],
     ["aggregate-logs", AggregateLogsPanel as PanelComponent],
-    ["service", ServicePanel as PanelComponent],
     ["ingress", IngressPanel as PanelComponent],
-    ["configmap", ConfigMapPanel as PanelComponent],
     ["secret", LiveSecretPanel as PanelComponent],
     ["drain", NodeDrainTab as PanelComponent],
     ["rules", RulesPanel as PanelComponent],
     ["binding", BindingPanel as PanelComponent],
-    ["serviceaccount", ServiceAccountPanel as PanelComponent],
     ["csi-capabilities", CSICapabilitiesPanel as PanelComponent],
     ["crd", CRDPanel as PanelComponent],
     ["crd-schema", CRDSchemaPanel as PanelComponent],

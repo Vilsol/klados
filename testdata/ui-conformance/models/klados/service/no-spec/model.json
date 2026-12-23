@@ -1,0 +1,36 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "service",
+  "label": "Endpoints",
+  "blocks": [
+    {
+      "t": "fields",
+      "k": "0",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "Selector",
+          "value": {
+            "t": "labels",
+            "state": "empty",
+            "empty": "No selector"
+          }
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "2",
+      "title": "Endpoints",
+      "blocks": [
+        {
+          "t": "list",
+          "k": "2.0",
+          "state": "error",
+          "error": "service.yaml:33:21: data source endpoints failed: Not permitted: get on core.v1.endpoints"
+        }
+      ]
+    }
+  ]
+}

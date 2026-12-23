@@ -4,6 +4,9 @@ import {isWebUrl} from "../values/format";
 /** What the window does by itself; everything else is the server's. */
 const LOCAL = new Set<Action["kind"]>(["open", "navigate", "copy", "external", "dialog", "openPanel"]);
 
+/** It ends in a change of what klados does, so the server says what is forwarded, not the model. */
+export const isForward = (action: Pick<Action, "kind" | "panel">): boolean => action.kind === "openPanel" && action.panel === "portForward";
+
 /**
  * Whether a click goes to the server: when the action does something there,
  * when it asks first (the server asks, not the model), and when the model
@@ -11,6 +14,7 @@ const LOCAL = new Set<Action["kind"]>(["open", "navigate", "copy", "external", "
  */
 export const needsHost = (action: Action, ofRow = false): boolean =>
   !LOCAL.has(action.kind) ||
+  isForward(action) ||
   (action.kind === "dialog" && ofRow) ||
   action.confirm !== undefined ||
   (action.kind === "open" && !action.ref) ||

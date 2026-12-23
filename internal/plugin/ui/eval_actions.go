@@ -339,6 +339,16 @@ func (ev *ev) payload(a *Action, n *pnode, s *bind, e *el) {
 	case "openPanel":
 		a.Panel = n.litString("openPanel")
 		a.Container = str("container")
+		if f := n.get("port"); f != nil && f.expr != nil {
+			if r := ev.eval(f.expr, s); e.take(r) {
+				port, ok := toFloat(r.v)
+				if ok = ok && port >= 1 && port <= 65535 && port == float64(int(port)); !ok {
+					e.take(ev.fail(f.expr, stError, describeValue(r.v)+" is no port", "type"))
+					return
+				}
+				a.Port = int(port)
+			}
+		}
 	}
 }
 
