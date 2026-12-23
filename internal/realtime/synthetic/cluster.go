@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"maps"
 	"math/rand/v2"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -616,6 +617,35 @@ func (c *Cluster) create(kind int, namespace string, body map[string]any, dryRun
 		return watch.Added
 	})
 	return body, err
+}
+
+// apply is what a server-side apply comes to here, where nobody manages fields: a
+// merge patch, or a create.
+func (c *Cluster) apply(kind int, namespace, name string, body map[string]any, dryRun bool) (stored map[string]any, created bool, err error) {
+	o, found := c.get(kind, namespace, name)
+	if !found {
+		stored, err = c.create(kind, namespace, body, dryRun)
+		return stored, true, err
+	}
+	current, replaced := c.replacement(o)
+	if !replaced {
+		current = c.render(nil, o, false, nil)
+	}
+	var before map[string]any
+	if err := errors.Join(json.Unmarshal(current, &before), json.Unmarshal(current, &stored)); err != nil {
+		return nil, false, err
+	}
+	mergePatch(stored, body)
+	if dryRun || reflect.DeepEqual(before, stored) {
+		return stored, false, nil
+	}
+	kept, err := c.replace(o, name, stored)
+	if err != nil {
+		return nil, false, err
+	}
+	stored = nil
+	err = json.Unmarshal(kept, &stored)
+	return stored, false, err
 }
 
 func madeKey(kind int, namespace, name string) string {

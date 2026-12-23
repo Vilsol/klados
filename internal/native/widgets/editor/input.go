@@ -34,7 +34,9 @@ func (e *Editor) onKey(ctx gui.EventCtx) {
 		return
 	}
 	left := e.leaves
-	if e.change(w, func() bool { return e.key(ev, w) || (e.editable && e.editKey(ev, w)) || e.Shortcut(ev, w) }) {
+	if e.change(w, func() bool {
+		return (e.editable && e.offerKey(ev)) || e.key(ev, w) || (e.editable && e.editKey(ev, w)) || e.Shortcut(ev, w)
+	}) {
 		ctx.Consume()
 	}
 	if left && !modifier(ev.KeyCode) {
@@ -146,6 +148,7 @@ func (e *Editor) scroll(w *gui.Window, x, y float64) bool {
 	v.Clamp(e.S.Rows.Count())
 	moved := v.ScrollX != wasX || v.ScrollY != wasY
 	if moved {
+		e.noHint(w)
 		e.again(w)
 	}
 	return moved
@@ -168,6 +171,8 @@ func (e *Editor) offsetAt(x, y float32) int { return e.S.OffsetAt(x-e.left(), y)
 
 func (e *Editor) onPress(ctx gui.EventCtx) {
 	ctx.Consume()
+	e.popup = nil
+	e.noHint(ctx.Window)
 	e.Focus(ctx.Window)
 	x, y := ctx.Event.MouseX, ctx.Event.MouseY
 	d := e.S.Doc
@@ -213,7 +218,7 @@ func (e *Editor) onGutter(ctx gui.EventCtx) {
 	x, y := ctx.Event.MouseX, ctx.Event.MouseY
 	d := e.S.Doc
 	r := e.S.Rows.At(e.S.View.LineAt(y, e.S.Rows.Count()))
-	if !e.opt.Plain && x >= e.gutterWidth()-foldWidth {
+	if e.folds() && x >= e.gutterWidth()-foldWidth {
 		if e.S.Fold(r.Line, r.Hides == 0) {
 			e.S.View.Clamp(e.S.Rows.Count())
 			e.again(ctx.Window)
@@ -227,8 +232,11 @@ func (e *Editor) onGutter(ctx gui.EventCtx) {
 	e.startDrag(ctx.Window, d.LineRange, from, to, 0, y)
 }
 
+// folds says whether there are arrows beside the lines.
+func (e *Editor) folds() bool { return !e.opt.Plain && e.lines == nil }
+
 func (e *Editor) onGutterMove(ctx gui.EventCtx) {
-	if !e.opt.Plain && ctx.Event.MouseX >= e.gutterWidth()-foldWidth {
+	if e.folds() && ctx.Event.MouseX >= e.gutterWidth()-foldWidth {
 		ctx.Window.SetMouseCursorPointingHand()
 	} else {
 		ctx.Window.SetMouseCursorArrow()
@@ -236,6 +244,7 @@ func (e *Editor) onGutterMove(ctx gui.EventCtx) {
 }
 
 func (e *Editor) onMove(ctx gui.EventCtx) {
+	e.pointAt(ctx.Window, ctx.Event.MouseX, ctx.Event.MouseY)
 	r := e.S.Rows.At(e.S.View.LineAt(ctx.Event.MouseY, e.S.Rows.Count()))
 	if at, width, ok := e.foldMark(r); ok && ctx.Event.MouseX >= at && ctx.Event.MouseX < at+width {
 		ctx.Window.SetMouseCursorPointingHand()

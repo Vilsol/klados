@@ -50,6 +50,7 @@ func TestWithTheKeyboardAlone(t *testing.T) {
 	r.reads("overview")
 	r.focused(listRows)
 	r.key(gui.KeyPageUp, gui.ModCtrl)
+	r.key(gui.KeyPageUp, gui.ModCtrl)
 	r.until("the YAML", func() bool { return r.yaml != nil && r.yaml.HasText() })
 	r.focused(yamlText)
 	r.key(gui.KeyF6, gui.ModShift)

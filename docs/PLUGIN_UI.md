@@ -2010,8 +2010,10 @@ the permission for the data shown.
   app shows.
 - **Accessibility:** `role="img"` with a summary, plus a host-provided
   "Show as table" toggle.
-- **Web:** `MetricsChart` (uPlot). **go-gui:** a line chart on `DrawCanvas`,
-  to be written: about 400 lines [inferred].
+- **Web:** `MetricsChart` (uPlot), with T25. **go-gui: done** (`widgets/tmpl/chart.go`,
+  NATIVE_PORT_PLAN.md 7.9.2), for `data` and `usage`; a `query` is `unavailable` until
+  T25. `usage` is the sum of the object's containers. The charts of a panel that
+  have the same `range` share the zoom, the cursor and the range the user chooses.
 
 #### 4.7.4 `terminal`
 

@@ -271,7 +271,7 @@ client hand-builds none of them. `docs/PLUGIN_UI.md` section 12, rows 11 to
 
 | # | What | Files | Lines | Depends on today | Native path |
 |---|---|---|---|---|---|
-| C01 | Metrics tab and charts: uPlot line charts, threshold lines, shared zoom, time range | 5 | 959 | `GetResourceMetrics`, `GetPluginMetrics`, `GetCapabilities` (metrics) | A chart widget on `DrawCanvas`. go-gui has no chart widget; go-charts exists in its organisation, not checked. Also the `chart` block of the template vocabulary |
+| C01 | Metrics tab and charts: uPlot line charts, threshold lines, shared zoom, time range | 5 | 959 | `GetResourceMetrics`, `GetPluginMetrics`, `GetCapabilities` (metrics) | **Done** (7.9.2): a chart widget on `DrawCanvas`, also for the `chart` block of the template vocabulary |
 | C02 | Sparkline list column | 1 | 96 | list metrics | A cell painter in the list widget |
 | C03 | Event severity timeline with brush. **Done** (7.9.1) | 1 | 221 | the events View | A small canvas widget with a draggable range |
 
@@ -896,7 +896,7 @@ safe on real clusters before the read-only guard moves (3.2).
 | N1.3 | **Done** (3.3). Client state v0: contexts with connection state and display names, active context, namespaces, kinds | `internal/ui/state/` | N1.2 |
 | N1.4 | **Done.** List core into the product from `spikes/nativeui/core` (`Table`, `Rows`, `Selection`, cell text) with its tests | `internal/ui/list/` | N1.1 |
 | N1.5 | **Done** (package comment of `widgets/list`; the shell of N1.7 wires it): rows on canvases instead of a tree of cells, anchored rows, column resize. `mise run native:bench` measures it. List widget into the product from the spike: sort, filter, keyboard, live rows | `internal/native/widgets/list/` | N1.4 |
-| N1.6 | **Done**, with folding, indent guides and word wrap, which stage 3 had (N3.2, N3.3), autoscroll while selecting (N3.5) and the copy button (N3.4). Editor core moved, widget in read-only mode, viewer of one object. Not moved yet: `completion.go`, `schema` and the demo's `objedit`; `diff` moved, because a refresh finds the reader's place with it | `internal/ui/editor/…`, `internal/ui/yamlview/`, `internal/native/widgets/editor/`, `internal/native/widgets/yamlview/`, `internal/native/look/` | N1.1 |
+| N1.6 | **Done**, with folding, indent guides and word wrap, which stage 3 had (N3.2, N3.3), autoscroll while selecting (N3.5) and the copy button (N3.4). Editor core moved, widget in read-only mode, viewer of one object. `completion.go` and `schema` moved in N3.8; `diff` moved, because a refresh finds the reader's place with it | `internal/ui/editor/…`, `internal/ui/yamlview/`, `internal/native/widgets/editor/`, `internal/native/widgets/yamlview/`, `internal/native/look/` | N1.1 |
 | N1.7 | **Done.** Shell v0: cluster list, sidebar of kinds, list screen, object view with YAML, status bar; also a command palette, cluster and namespace pickers, back and forward, links to the owner and the namespace. `mise run native:bench` measures the whole window too. The mouse's back and forward buttons need a go-gui patch (`internal/native/patches`) | `internal/ui/shell/`, `internal/native/app/` | N1.3, N1.5, N1.6 |
 | N1.8 | **Done** (8.4). Native check harness and checks 1 to 6; also one session that uses everything the client has, writes to no cluster and leaves the files of the desktop app byte for byte as they were | `internal/native/app/user_test.go`, `checks_test.go`, `session_test.go` | N1.7 |
 | N1.9 | **Done** (3.7, 8.5). Nix `packages.native` with the libraries, fonts, `gsettings`, a menu entry and an icon; `mise run native:startup` measures the start of that package. A restart had the last cluster asked everything twice (discovery, access, the search for Prometheus), which `TestStart_AsksWhatItNeeds` now rules out | `flake.nix`, `internal/native/startup.sh`, `internal/native/app/startup.go` | N1.7 |
@@ -1137,11 +1137,11 @@ are in 7.5.3.
 | N3.1 | **Done** (7.6.1). Editable YAML tab: save, conflict banner, Refresh, Apply (the spike's `objedit`), unsaved-edit guard on navigation | `internal/ui/yamlview/edit.go`, `internal/ui/yamledit/`, app | N2.1 |
 | N3.2 | **Done** in N1.6, folds carried through an edit in N3.1. Folding and indent guides | `internal/ui/editor/`, widget | 1 |
 | N3.3 | **Done in N1.6** (`internal/ui/editor/rows.go`). Word wrap | editor core, widget | N3.2 |
-| N3.4 | Unified diff (N3.1 has one of the lines that changed, `yamledit.Compare` and `editor.Mark`); the Drift tab; copy and export buttons | editor, app | N3.1 |
-| N3.5 | **Done** with N3.1, but for links in hover, which need the schema (N3.8). Context menu, autoscroll while selecting, caret blink, links in hover | widget | 1 |
+| N3.4 | **Done** (7.6.2). Unified diff; the Drift tab; copy and export buttons | `internal/ui/yamledit/drift.go`, `internal/ui/yamlview/drift.go`, widgets | N3.1 |
+| N3.5 | **Done** with N3.1, but for links in hover. Context menu, autoscroll while selecting, caret blink, links in hover | widget | 1 |
 | N3.6 | Lint: recovery after the first syntax error | `internal/ui/editor/schema/` | 1 |
-| N3.7 | Apply manifest dialog (file through the portal, paste) | app | N3.1, N2.12 |
-| N3.8 | Create resource dialog (templates, schema completion) | app | N3.1 |
+| N3.7 | **Done** (7.6.3). Apply manifest dialog (file through the portal, paste) | `internal/ui/manifest/`, `internal/native/app/draft.go` | N3.1, N2.12 |
+| N3.8 | **Done** (7.6.3). Create resource dialog (templates, schema completion) | the same, `internal/ui/editor/schema/`, `widgets/editor/help.go` | N3.1 |
 | N3.9 | Native checks 29, 31, 53 (**done**, `internal/native/app/edit_test.go`), 59; the editor's golden and fuzz tests in CI | checks | N3.1 to N3.8 |
 
 Parallel: {N3.1, N3.2, N3.5}, {N3.3, N3.4, N3.6}, {N3.7, N3.8}, N3.9.
@@ -1189,12 +1189,81 @@ Parallel: {N3.1, N3.2, N3.5}, {N3.3, N3.4, N3.6}, {N3.7, N3.8}, N3.9.
   same lines the user's stay, and the banner says so. The banner comes while
   typing, not at the save. Cancel asks. `0644` is 420, as for kubectl, where the
   web sends 644; long integers keep their digits.
-- **Missing:** completion, hover and checks against the schema, which are still
-  in the spike (N3.8), more than the first syntax error (N3.6), Format and
-  Export (N3.4), and drafts: an edit does not survive the end of the client.
+- **Missing:** checks against the schema in this tab (completion and hover are
+  there since N3.8), more than the first syntax error (N3.6), Format, and
+  drafts: an edit does not survive the end of the client.
 - **What it costs** at 4K, from the key to the frame, p95: 0.6 ms in 1 MB, 2 ms
   with folds and wrapped lines, 0.6 ms in 20 MB (`BenchmarkEditor/…/type`). A new
   version of an object of 1 MB takes 2 ms to compare and merge.
+
+#### 7.6.2 Drift and diffs, as built (N3.4)
+
+- **The diff** is `editor.NewDiff` over `yamledit.Compare`: the numbers of both
+  sides, "+" and "-", and how many lines are left out where they are the same.
+  "Your changes" and "What changed" of an edit, the Drift tab and the trial of a
+  manifest are the same widget. Copy takes it as `diff -u` writes it.
+- **The Drift tab** is the last one of every kind (the web app has it for custom
+  kinds only, and hides it where nothing was applied). It reads the object, as
+  the caches do not keep the annotation of `kubectl apply`, and again after each
+  change but one of the status alone.
+- **Left out** are the status and what the server writes in metadata, as in the web
+  app, and also every field that the configuration does not set: the defaults,
+  but a label that somebody added too. "What was not applied (n)" counts these and
+  shows them. Items of a list are matched by their key; one that nobody applied, a
+  sidecar say, is always shown.
+- **Not compared:** quantities in another writing (`1000m` and `1`) differ. An
+  object applied on the server side only has no such configuration, and the tab
+  says so.
+- **Export** in the YAML tab saves what is on screen, an edit too, where the portal
+  says, or in the downloads folder, readable for the user only.
+
+#### 7.6.3 Applying a manifest and creating an object, as built (N3.7, N3.8)
+
+`internal/ui/manifest` is the state (its package comment has the steps),
+`Backend.Try` and `Send` the requests, `internal/native/app/draft.go` the dialog.
+
+- **To open it:** Ctrl+O applies a manifest, Ctrl+N asks for a kind and creates an
+  object of it, and "+" beside a list one of its kind. The dialog stays with the
+  cluster it was opened for.
+- **The text** is pasted, opened from a file (the portal, or the toolkit's own dialog
+  where there is none; 16 MB at most), or begins as a template in the namespace of
+  the selection (`default` if that is not one). What replaces it is undone by
+  Ctrl+Z. It may have any number of objects, also in a `List`, as an export has.
+- **Checks as one types:** syntax, `apiVersion`, `kind` and `metadata.name`, kinds
+  and namespaces that the cluster does not have, an object that is there twice, and
+  the schema of each kind. Each problem has its line.
+- **Check** (Ctrl+Enter) asks the cluster about each object, four at a time, with
+  dry runs: `GET` and `PATCH …?dryRun=All` for an apply, `POST …?dryRun=All` with
+  strict field validation for a create. What comes back is shown object by object,
+  with a diff. One that the cluster refuses, or that has a problem, is left out and
+  says why; the others can still go. An object in a namespace that the text itself
+  makes cannot be tried, and is sent after it.
+- **The question** names the cluster and the number of objects. No key but the button
+  sends anything. Then they go out one after another, one request each
+  (`PATCH` with the field manager `klados`, or `POST`), and say what became of them:
+  created, changed, so already, failed, uncertain, not sent. Stop, a cluster that
+  goes down and one that became read-only end it before the next. None is ever sent
+  twice; "Back to the text" and Check show what is there by then.
+- **Fields of others.** The web app always takes them over (`force`). Here the trial
+  names them and who manages them, their objects are left out, and one tick takes
+  the fields over. Only what was named is forced: a conflict that is new since is a
+  failure.
+- **Read-only clusters** have all but the last step, which says why. The gate of the
+  connection lets dry runs pass for that, if the call says that it is one
+  (`cluster.DryRuns`) and the request has `dryRun=All`; the previews of plugins
+  stay refused there, as before.
+- **Nothing typed is lost** without a question: Escape (twice, from within the text),
+  Cancel and closing the window ask. With the dialog the text is gone, and it is in no log.
+- **Completion** (Ctrl+Space, or as one types) and hover come from
+  `SchemaService.GetSchema`, read once per kind; the YAML tab has them too.
+- **Otherwise than in the web app, on purpose:** the trial and its diff, the checks,
+  who manages what, any number of objects in a new text too, and after a create the
+  object opens.
+- **Missing:** links in the hover; a kind whose CustomResourceDefinition is in the same
+  text has to be applied after it; the discovery does not keep the verbs, so kinds
+  that cannot be created are offered too.
+
+**Pictures**: `NATIVE_SCREENSHOTS=<dir>` with `TestScreensOfDraft` and `TestDrift`.
 
 ### 7.7 Stage 4: detail pages through templates
 
@@ -1232,7 +1301,7 @@ the old panels with its browser checks green; detail checks green.
 | N4.9 | `list`, `steps`, `timeline` (`collections.go`), `tree` | done; a `tree` with `roots` only, as its sources are T44's |
 | N4.10 | `form` with the 15 inputs, and the `dialog` of a model with its steps (`panelview/forms*.go`; `form*.go`, `dialog.go`; the window: `app/dialog.go`) | done; a `code` input has no completion or checks from its `schema`, and dates are typed, without a calendar |
 | N4.11 | Host blocks: `metadata`, `related`, `events` (`host.go`, `internal/ui/detail`), code with a `source` (`code.go`), `yaml`, `logs` and `terminal` (`tools.go`, `app/paneltools.go`). This is N4.15 | done; the log of several pods (`logs.selector`) says that it is not there yet |
-| N4.12 | `chart` (this is N6.5) | open, stage 6 |
+| N4.12 | `chart` (this is N6.5; `chart.go`, 7.9.2) | done, but for PromQL, which klados has no source for yet (plugin UI T25) |
 
 **How to add a block.** In a new file:
 
@@ -1580,15 +1649,16 @@ host blocks.
 
 | Kinds | Tabs |
 |---|---|
-| Pods | Overview, Logs, Terminal, Events, YAML |
-| ResourceQuotas, LimitRanges, HPAs, PodDisruptionBudgets, StorageClasses | Overview, the template (Usage, Limits, Scaling, Budget, Parameters), Events, YAML |
-| Custom and other kinds without a descriptor | Overview, YAML, Events, Conditions, Related |
-| Every other kind | Overview, Events, YAML |
+| Pods | Overview, Logs, Terminal, Events, Metrics, YAML, Drift |
+| Deployments, StatefulSets, DaemonSets, Nodes | Overview, the template if there is one (Details), Events, Metrics, YAML, Drift |
+| ResourceQuotas, LimitRanges, HPAs, PodDisruptionBudgets, StorageClasses | Overview, the template (Usage, Limits, Scaling, Budget, Parameters), Events, YAML, Drift; HPAs have Metrics, too |
+| Custom and other kinds without a descriptor | Overview, YAML, Events, Conditions, Related, Drift |
+| Every other kind | Overview, Events, YAML, Drift |
 
 - **A new built-in template** needs nothing here: a file of its ID in
   `internal/plugin/ui/builtin` is a tab. **A tab that the window draws** is a line
   in `labels` (`detail/tabs.go`) and one in `openTab` (`app/detail.go`).
-- Left out, as they are not there yet: metrics, aggregate logs, drain, drift,
+- Left out, as they are not there yet: aggregate logs, drain,
   and the open panels of N4.17 to N4.21. So are the banners above the tabs (N4.19,
   N4.21).
 - Overview, Events and Related are models that klados makes itself, so all of
@@ -1855,7 +1925,7 @@ Done: N5.1, N5.2, N5.3, N5.7, N5.9 and, but for the download, N5.4 (below).
   or cluster and in the list of clusters, and says so when its cluster goes away.
   Hidden, it draws nothing; a log is still read, since the cluster may not have its
   lines later, within the bounds of 7.8.1.
-- **Moving there.** Alt+J, or "To bottom panel" beside the tabs of a pod, moves the Logs or
+- **Moving there.** Alt+J, or the arrow down beside the tabs of a pod (it has its room on every tab), moves the Logs or
   the Terminal tab as it is: the same view, with its lines, its place, its search and
   its shells. The page goes back to what it showed before. The menu of a pod in a list
   opens them there too. A shell is on the page of its pod, in the Terminal tab or in a
@@ -1909,9 +1979,9 @@ Done: N5.1, N5.2, N5.3, N5.7, N5.9 and, but for the download, N5.4 (below).
 |---|---|---|---|
 | N6.1 | **Done** (7.9.1). Events page: list widget, toolbar, detail side panel | `internal/ui/events/`, `internal/native/app/events.go` | 2 |
 | N6.2 | **Done** (7.9.1). Severity timeline with a brush (C03) | `internal/native/widgets/timeline/` | N6.1 |
-| N6.3 | Chart widget: lines, thresholds, shared zoom and cursor (C01) | `internal/native/widgets/chart/` | 1 |
-| N6.4 | Chart widget: time range, units, hover values | same | N6.3 |
-| N6.5 | Metrics tab, and the `chart` block in the template renderer | app, tmpl | N6.4, N4.1 |
+| N6.3 | Chart widget: lines, thresholds, shared zoom and cursor (C01). **Done** (7.9.2) | `internal/native/widgets/chart/`, `internal/ui/chart` | 1 |
+| N6.4 | Chart widget: time range, units, hover values. **Done** (7.9.2) | same | N6.3 |
+| N6.5 | Metrics tab, and the `chart` block in the template renderer. **Done** (7.9.2), but for PromQL in templates (plugin UI T25) | `internal/ui/usage`, `internal/native/widgets/usage`, tmpl | N6.4, N4.1 |
 | N6.6 | Cluster overview as a built-in template with charts | template, app | N6.5 |
 | N6.7 | Native check 55; events and related tabs finished | checks | N6.1 |
 
@@ -1962,6 +2032,76 @@ Done: N5.1, N5.2, N5.3, N5.7, N5.9 and, but for the download, N5.4 (below).
   its UID. "Warning" is red here and in the timeline, amber elsewhere.
 - **Missing:** the filters are not kept between runs, and cannot be saved. The list has
   no export.
+
+#### 7.9.2 Charts and the Metrics tab, as built (N6.3 to N6.5)
+
+`internal/ui/chart` has a chart without its drawing, `internal/native/widgets/chart`
+draws it. `internal/ui/usage` is what an object uses (sources, intervals, which
+charts), `internal/native/widgets/usage` the tab.
+
+**A chart** is given a `chart.Data` (title, unit, kind, series, limits, marks) and
+a `chart.Span`, which is the time shown and the cursor: the charts that share a
+Span zoom and read together.
+
+```go
+v := chart.New(id, &span)      // once
+v.Set(data); span.SetAll(all)  // whenever there is something new
+v.View(w, width)               // each frame
+```
+
+- **Kinds**: line, area, stacked area, bar. A stacked series without a sample at the
+  time of another has what lies between its own.
+- **Gaps.** Samples on a grid (Prometheus) have one where a sample is missing. Others
+  (metrics-server) have one where nothing came for four times the usual while. A
+  sample alone is a dot.
+- **Scales.** Values at 1, 2 or 5 with zeros, bytes at powers of two, all labels of an axis
+  in one unit; times round by the clock of the user, also on the days it is
+  changed, with the date at midnight. "min: 0" has room for the limits, "auto" is as narrow
+  as the values.
+- **Long series** keep the first, last, least and greatest sample of each pixel.
+- **Told apart** by colour (`look.Colors.Series`, 3:1 or more on the backgrounds,
+  neighbours checked for colour-blindness) and by dashes. A series keeps its look
+  when others come and go. Limits have their name on the line.
+- **The pointer**: the cursor goes to the nearest samples, the legend has the values
+  there, the title the time and what happened then (an OOM kill, an event). Dragging
+  zooms, a second click or "Reset zoom" shows all. The wheel scrolls the page.
+- **Keys**: arrows, Ctrl+arrows, Home and End move the cursor, + and - zoom, Shift+arrows
+  move what is shown, 0 or Escape shows all.
+- **Screen readers** get an image with a summary (last, least and greatest value of
+  each series, limits, events), which says the values while the keys move the
+  cursor, and "Table" makes a table of the samples.
+- The lines are on one canvas and what moves on another over it, so moving the
+  pointer draws no line again.
+
+**The Metrics tab** has the charts, ranges and intervals of the web's: CPU and memory with
+requests, limits and events, the same for each container (or pod, of a workload; 10
+at first, the web has all), and the metrics of plugins, which only tests load. 15
+minutes and 1 hour are read every 15 s, longer ranges every minute, each time
+after the answer before. Only while the tab is on the screen: `Feed.Stop` cancels what is
+under way, for which the reads of `services.MetricsService` take the context of who
+asks. The chosen range stays for the next object, which the web forgets. Without
+Prometheus the values of metrics-server are collected while the tab is open, 60 of
+each; without either the tab says what to install. "No sources" is said only
+once klados has looked for them (`Manager.MetricsKnown`).
+
+**The `chart` block** (`widgets/tmpl/chart.go`): data points, `usage` (the sum of the
+object's containers), markers, all kinds and units. Charts of one `range` share the
+read, the zoom, the cursor and the choice of another range. A series with a `query` is
+"not available" with klados' reason until T25. The conformance suite has no case
+with a chart, as its files are written by the web renderer, which has none yet;
+`TestChartOfUsage` and `TestChartOfData` check it.
+
+**Missing**: the overview page (N6.6); sparklines in lists and in values with `usage`; a
+chart cannot be saved as a picture. Not tried: a real Prometheus, a real screen reader,
+a GPU.
+
+**Measured** (`-bench Charts`, six charts of five series with 2,000 samples each at 4K,
+view, layout and render list, without what a GPU does; load average 15 on 12
+threads, `GOMAXPROCS=2`): a frame in which nothing changed 0.63 ms (p95 0.84), one for a move of
+the pointer 0.78 (1.1), one with new samples in a chart 1.6 (2.1). At rest none is drawn.
+
+**Pictures**: `NATIVE_SCREENSHOTS=<dir>` with `TestScreensOfMetrics` (in `app`),
+`TestScreens` (in `widgets/chart`) and `TestGalleryOfCharts` (in `widgets/tmpl`).
 
 ### 7.10 Stage 7: app screens and chrome to parity
 

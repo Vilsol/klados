@@ -15,6 +15,7 @@ import (
 	"github.com/Vilsol/klados/internal/ui/detail"
 	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/panelview"
+	"github.com/Vilsol/klados/internal/ui/usage"
 )
 
 // Host blocks: what klados itself knows of an object (PLUGIN_UI.md 4.15). They
@@ -111,6 +112,7 @@ func (at Place) host(k, block, before, after string, ref *model.Ref, draw func(a
 // Rest stops what the panel reads by itself, for as long as nobody looks at it:
 // View goes on with it. What it showed stays.
 func (p *Panel) Rest() {
+	p.restUsages(0)
 	for _, h := range p.hosts {
 		h.Stop()
 		if h.tool != nil {
@@ -141,6 +143,11 @@ func (p *Panel) Settled() bool {
 	}
 	for _, v := range p.views {
 		if v.frame == p.frame && v.l.T.Body() <= list.BodyLoading {
+			return false
+		}
+	}
+	for _, u := range p.usages {
+		if u.frame == p.frame && u.feed.Body() == usage.Loading {
 			return false
 		}
 	}

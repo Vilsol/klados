@@ -33,6 +33,10 @@
 //	                       selection
 //	internal/ui/podlogs    the logs of a pod: what is read, older lines,
 //	                       restarts, outages
+//	internal/ui/chart      a chart of values over time: gaps, scales, ticks, what
+//	                       the cursor reads, the time that a page shares
+//	internal/ui/usage      the metrics of an object: where they are from, when
+//	                       they are read again, the charts of the Metrics tab
 //	internal/native        a Go module of its own: the go-gui half and the
 //	                       binary (app/ has the window and screens, widgets/ the
 //	                       widgets, look/ what those share)

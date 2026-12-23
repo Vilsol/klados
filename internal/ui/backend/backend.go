@@ -55,11 +55,13 @@ import (
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/logs"
+	"github.com/Vilsol/klados/internal/metrics"
 	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/export"
 	"github.com/Vilsol/klados/internal/resource"
 	"github.com/Vilsol/klados/internal/services"
+	"github.com/Vilsol/klados/internal/ui/yamledit"
 )
 
 // Post runs fn on the UI goroutine, soon, after what was posted before. It may
@@ -130,6 +132,10 @@ type Backend interface {
 	// metadata.managedFields.
 	ReadYAML(ctx context.Context, ref realtime.ObjectRef, managedFields bool, fn func(YAML, error))
 
+	// ReadDrift reads the object as ReadYAML does, and gives what became of the
+	// configuration that it was last applied with (yamledit.Drift), once.
+	ReadDrift(ctx context.Context, ref realtime.ObjectRef, fn func(Drift, error))
+
 	// ReadPart reads the object as ReadYAML does, and gives what is at a path in
 	// it, "" for all of it, as a code block of a template shows it, once.
 	ReadPart(ctx context.Context, ref realtime.ObjectRef, path string, fn func(Part, error))
@@ -145,6 +151,15 @@ type Backend interface {
 	// that goes down ends it with a *cluster.UnavailableError, or, if its
 	// connection broke before that was known, with what that says.
 	FollowLog(ctx context.Context, pod logs.Pod, opts logs.LogOptions, fn func(logs.Batch), ended func(error))
+
+	// WatchMetrics gives what the cluster has metrics from; nothing until that
+	// was looked for, once the context has been active.
+	WatchMetrics(ctx context.Context, id cluster.ContextID, fn func(metrics.MetricsCapability))
+	// ReadMetrics reads what an object used in the last minutes
+	// (services.MetricsService.GetResourceMetrics), once, and ReadPluginMetrics
+	// what plugins ask Prometheus about it, by the name of the plugin.
+	ReadMetrics(ctx context.Context, ref realtime.ObjectRef, minutes int, fn func(*metrics.MetricsResponse, error))
+	ReadPluginMetrics(ctx context.Context, ref realtime.ObjectRef, minutes int, fn func(map[string][]metrics.MetricResult, error))
 
 	// AllowsWrites says whether the client was started to change clusters at
 	// all; without it every cluster is ReadOnly. ReadOnly says whether this one
@@ -171,6 +186,22 @@ type Backend interface {
 	// not this one (*yamledit.Error). *yamledit.Refused says what the cluster
 	// found fault with, by line. ctx is that of the window (see above).
 	SaveYAML(ctx context.Context, ref realtime.ObjectRef, base YAML, text string, managedFields bool, fn func(YAML, error))
+
+	// Try asks the cluster what Send would do, and gives that, or what is wrong
+	// with the object, once. It changes nothing (a dry run), so it is there for a
+	// cluster that is read-only too. An error that names fields has them as
+	// metav1 causes.
+	Try(ctx context.Context, id cluster.ContextID, m Manifest, fn func(Trial, error))
+	// Send creates the object, or applies it, and gives it as the cluster keeps it,
+	// or why not, once. If that would change fields that others manage, the
+	// cluster refuses it (apierrors.IsConflict) but with force. ctx is that of the
+	// window (see above).
+	Send(ctx context.Context, id cluster.ContextID, m Manifest, force bool, fn func(Kept, error))
+	// Templates are texts to begin an object of a kind with, at least one, once.
+	Templates(ctx context.Context, id cluster.ContextID, kind Kind, fn func([]resource.Template, error))
+	// Schema gives the JSON Schema of a kind, with all that it refers to under
+	// "definitions", or why there is none, once.
+	Schema(ctx context.Context, id cluster.ContextID, kind Kind, fn func(map[string]any, error))
 
 	// OpenShell runs a shell ("bash") in a container until ctx ends, which is
 	// that of the window. out gets what it writes, on a goroutine of its own
@@ -337,6 +368,42 @@ type YAML struct {
 	// realtime.Record is a newer version, or another object of that name.
 	UID, ResourceVersion string
 }
+
+// Drift is an object beside what it was last applied with, as YAML.
+type Drift struct {
+	// Applied is that configuration, "" if it has none. Now is what the object
+	// has of the fields in it, and All what it has at all, with the Unset ones
+	// beside those.
+	Applied, Now, All    string
+	Unset                int
+	UID, ResourceVersion string
+}
+
+// Manifest is an object that a user wrote down.
+type Manifest struct {
+	GVR    string
+	Object map[string]any
+	// Create: there must be none of its name yet. Otherwise it is applied, by the
+	// cluster (server-side apply), whether there is one or not.
+	Create bool
+}
+
+// Trial is what sending a Manifest would do.
+type Trial struct {
+	// Exists: there is one of its name, which would be changed.
+	Exists bool
+	// Lines are what would be different, all of a new object, nil if nothing
+	// would.
+	Lines []yamledit.Line
+	// Conflicts are the fields to be changed that others manage. The Lines have
+	// them taken over.
+	Conflicts []services.FieldConflict
+	// Kept is the object as it is.
+	Kept
+}
+
+// Kept names a version of an object.
+type Kept struct{ Name, UID, ResourceVersion string }
 
 // Part is an object, or a part of it, as text for a code block
 // (docs/PLUGIN_UI.md 4.4.7).

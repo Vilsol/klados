@@ -22,22 +22,29 @@ const (
 	Events   = "events"
 	Related  = "related"
 	YAML     = "yaml"
+	Drift    = "drift"
 	Logs     = "logs"
 	Terminal = "terminal"
+	Metrics  = "metrics"
 )
 
 // labels are the tabs that the window draws itself.
-var labels = map[string]string{Overview: "Overview", Events: "Events", Related: "Related", YAML: "YAML", Logs: "Logs", Terminal: "Terminal"}
+var labels = map[string]string{Overview: "Overview", Events: "Events", Related: "Related", YAML: "YAML", Drift: "Drift", Logs: "Logs", Terminal: "Terminal", Metrics: "Metrics"}
 
-// Tabs are those of a kind, in the order of its descriptor. Labels, containers
-// and metadata are parts of the overview. A panel that is neither the window's
+// Tabs are those of a kind, in the order of its descriptor, and drift, which the
+// web app has for custom kinds only. Labels, containers and metadata are parts
+// of the overview. A panel that is neither the window's
 // nor a template yet is left out; the web app has it.
 func Tabs(d *resource.Descriptor) []Tab {
 	if d.Group == "" && d.Resource == "events" {
 		return []Tab{{ID: Overview, Label: "Details"}, {ID: YAML, Label: labels[YAML]}} // as in the web app's drawer
 	}
 	var out []Tab
-	for _, id := range d.DetailPanels {
+	panels := d.DetailPanels
+	if len(panels) > 0 && !slices.Contains(panels, Drift) {
+		panels = append(slices.Clone(panels), Drift)
+	}
+	for _, id := range panels {
 		if label, ok := labels[id]; ok {
 			out = append(out, Tab{ID: id, Label: label})
 		} else if label := templateLabel(id); label != "" {

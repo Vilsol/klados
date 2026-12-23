@@ -4,6 +4,8 @@ import (
 	"strconv"
 
 	"github.com/go-gui-org/go-gui/gui"
+
+	"github.com/Vilsol/klados/internal/native/look"
 )
 
 // spot is where a part of the panel was laid out last.
@@ -44,7 +46,7 @@ func (p *Panel) near(s *spot) bool {
 func (p *Panel) placed(s *spot) func(gui.EventCtx) {
 	return func(ctx gui.EventCtx) {
 		l, focus := ctx.Layout, ctx.Window.FocusID()
-		if up := scroller(l.Parent); up != nil {
+		if up := look.Scroller(l.Parent); up != nil {
 			s.pane = pane{up.Shape.ID, ctx.Window.ScrollVerticalOffset(up.Shape.ID), up.Shape.Y, up.Shape.Height}
 		} else {
 			_, height := ctx.Window.WindowSize()
@@ -58,42 +60,6 @@ func (p *Panel) placed(s *spot) func(gui.EventCtx) {
 		if p.near(s) != s.near {
 			ctx.Window.QueueCommand(func(w *gui.Window) { w.InvalidateLayout() })
 		}
-	}
-}
-
-// scroller is what l scrolls up and down in, l itself or something around it.
-func scroller(l *gui.Layout) *gui.Layout {
-	for ; l != nil; l = l.Parent {
-		if s := l.Shape; s.Scrollable && s.ScrollMode != gui.ScrollHorizontalOnly {
-			return l
-		}
-	}
-	return nil
-}
-
-// revealFocus scrolls to what got the keyboard, if that is out of sight: the toolkit
-// does not. What scrolls by itself inside the panel sees to its own parts.
-func (p *Panel) revealFocus(w *gui.Window, panel *gui.Layout) {
-	focus := w.FocusID()
-	if focus == p.focus {
-		return
-	}
-	p.focus = focus
-	around := scroller(panel.Parent)
-	to, in := panel.FindByID(focus)
-	if !in || around == nil {
-		return
-	}
-	for up := scroller(to.Parent); up != nil && up != around; up = scroller(up.Parent) {
-		to = up
-	}
-	const room = 4 // for the line around it
-	s, v := to.Shape, around.Shape
-	above, below := v.Y+v.Padding.Top+room-s.Y, s.Y+s.Height+room-(v.Y+v.Height-v.Padding.Bottom)
-	if by := min(below, -above); below > 0 && by > 0 {
-		w.QueueCommand(func(w *gui.Window) { w.ScrollVerticalBy(v.ID, -by) })
-	} else if by := min(above, -below); above > 0 && by > 0 {
-		w.QueueCommand(func(w *gui.Window) { w.ScrollVerticalBy(v.ID, by) })
 	}
 }
 

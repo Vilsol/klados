@@ -143,7 +143,9 @@ func (s *MetricsService) GetCapabilities(clusterCtx string) metrics.MetricsCapab
 	return s.appService.ClusterManager().GetMetricsCapability(clusterCtx)
 }
 
-func (s *MetricsService) GetResourceMetrics(clusterCtx, gvr, namespace, name string, rangeMinutes int) (*metrics.MetricsResponse, error) {
+// GetResourceMetrics is the usage of an object, from Prometheus over the last
+// minutes, or as it is now from metrics-server.
+func (s *MetricsService) GetResourceMetrics(ctx context.Context, clusterCtx, gvr, namespace, name string, rangeMinutes int) (*metrics.MetricsResponse, error) {
 	cap := s.GetCapabilities(clusterCtx)
 	if !cap.HasPrometheus && !cap.HasMetricsServer {
 		return nil, s.noSource(clusterCtx)
@@ -152,7 +154,6 @@ func (s *MetricsService) GetResourceMetrics(clusterCtx, gvr, namespace, name str
 	if err != nil {
 		return nil, fmt.Errorf("getting connection: %w", err)
 	}
-	ctx := conn.Context()
 	vars := queryVars(ctx, conn, gvr, namespace, name)
 
 	var fromPrometheus *metrics.MetricsResponse
@@ -419,7 +420,7 @@ func nodesByHost(ctx context.Context, conn *cluster.Connection, found []metrics.
 	return hosts, nil
 }
 
-func (s *MetricsService) GetPluginMetrics(clusterCtx, gvr, namespace, name string, rangeMinutes int) (map[string][]metrics.MetricResult, error) {
+func (s *MetricsService) GetPluginMetrics(ctx context.Context, clusterCtx, gvr, namespace, name string, rangeMinutes int) (map[string][]metrics.MetricResult, error) {
 	if s.pluginSvc == nil {
 		return map[string][]metrics.MetricResult{}, nil
 	}
@@ -454,9 +455,9 @@ func (s *MetricsService) GetPluginMetrics(clusterCtx, gvr, namespace, name strin
 	results := make(map[string][]metrics.MetricResult)
 	for _, q := range queries {
 		promQL := metrics.SubstituteVars(q.Query, vars)
-		series, qerr := provider.QueryRange(s.ctx, promQL, start, end, step)
+		series, qerr := provider.QueryRange(ctx, promQL, start, end, step)
 		if qerr != nil {
-			slox.Warn(s.ctx, "plugin metric query failed", "plugin", q.PluginName, "query", q.Name, "error", qerr)
+			slox.Warn(ctx, "plugin metric query failed", "plugin", q.PluginName, "query", q.Name, "error", qerr)
 			continue
 		}
 		results[q.PluginName] = append(results[q.PluginName], metrics.MetricResult{

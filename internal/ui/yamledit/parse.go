@@ -8,6 +8,7 @@
 package yamledit
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -33,6 +34,18 @@ func (e *Error) Error() string {
 	return fmt.Sprintf("line %d: %s", e.Line, e.Text)
 }
 
+// Doc is one object of a text.
+type Doc struct {
+	Object map[string]any
+	// Line is where it begins, from 1.
+	Line int
+	node *yaml.Node
+}
+
+// Line of a field, named as in Refused, or of the nearest one around it that is
+// there; that of the object if there is none.
+func (d *Doc) LineOf(field string) int { return cmp.Or(lineOf(d.node, field), d.Line) }
+
 // Parse reads a text that is one object, with values as the web app's editor
 // reads them: yes and 2024-01-01 are strings, and so is every key. As kubectl
 // has it, and not the web app, 0644 is octal, and a number too long for a
@@ -46,15 +59,68 @@ func Parse(text string) (map[string]any, error) {
 	case err != nil:
 		return nil, broken(err)
 	}
-	root := doc.Content[0]
-	if root.Kind != yaml.MappingNode {
-		return nil, &Error{root.Line, "this is not an object"}
+	obj, err := valuesOf(doc.Content[0])
+	if err != nil {
+		return nil, err
 	}
 	switch err := dec.Decode(&more); {
 	case err == nil:
 		return nil, &Error{more.Line, "a second object begins here, and only one can be saved"}
 	case !errors.Is(err, io.EOF):
 		return nil, broken(err)
+	}
+	return obj, nil
+}
+
+// ParseAll reads a text with any number of objects, as Parse reads one, and the
+// items of a list as objects of their own. The error is an *Error; docs are
+// those before it.
+func ParseAll(text string) (docs []Doc, err error) {
+	dec := yaml.NewDecoder(strings.NewReader(text))
+	for {
+		var doc yaml.Node
+		switch err := dec.Decode(&doc); {
+		case errors.Is(err, io.EOF):
+			return docs, nil
+		case err != nil:
+			return docs, broken(err)
+		}
+		root := doc.Content[0]
+		if root.ShortTag() == "!!null" {
+			continue // a comment between two "---"
+		}
+		obj, err := valuesOf(root)
+		if err != nil {
+			return docs, err
+		}
+		if kind, _ := obj["kind"].(string); strings.HasSuffix(kind, "List") {
+			if items := valueOf(root, "items"); items != nil && items.Kind == yaml.SequenceNode {
+				for _, item := range items.Content {
+					obj, err := valuesOf(item)
+					if err != nil {
+						return docs, err
+					}
+					docs = append(docs, Doc{obj, item.Line, item})
+				}
+				continue
+			}
+		}
+		docs = append(docs, Doc{obj, root.Line, root})
+	}
+}
+
+func valueOf(m *yaml.Node, key string) *yaml.Node {
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == key {
+			return m.Content[i+1]
+		}
+	}
+	return nil
+}
+
+func valuesOf(root *yaml.Node) (map[string]any, error) {
+	if root.Kind != yaml.MappingNode {
+		return nil, &Error{root.Line, "this is not an object"}
 	}
 	asStrings(root)
 	var read map[string]any

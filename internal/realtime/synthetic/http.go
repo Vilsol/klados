@@ -308,6 +308,21 @@ func (c *Cluster) serveResource(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(stored)
+	case r.Method == http.MethodPatch && name != "" && r.Header.Get("Content-Type") == string(types.ApplyPatchType):
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeStatus(w, apierrors.NewBadRequest(err.Error()))
+			return
+		}
+		stored, created, err := c.apply(kind, namespace, name, body, q.Get("dryRun") != "")
+		switch {
+		case err != nil:
+			writeStatus(w, err)
+		case created:
+			writeJSON(w, http.StatusCreated, stored)
+		default:
+			writeJSON(w, http.StatusOK, stored)
+		}
 	case r.Method == http.MethodDelete && name != "":
 		o, found := c.get(kind, namespace, name)
 		if !found {

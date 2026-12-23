@@ -7,7 +7,6 @@ import (
 
 	"github.com/Vilsol/klados/internal/native/look"
 	core "github.com/Vilsol/klados/internal/ui/editor"
-	"github.com/Vilsol/klados/internal/ui/list"
 )
 
 // foot is the line under the text: what is wrong with it, and where the caret
@@ -82,42 +81,6 @@ func (e *Editor) nextProblem(w *gui.Window, back bool) {
 	e.S.RevealPrimary()
 	e.S.CenterPrimary()
 	e.again(w)
-}
-
-// Mark makes a line one of a comparison.
-type Mark struct {
-	// Number is the one the line has in its own text, 0 for a gap.
-	Number int
-	// Sign is '+' for a line that is only in the new text, '-' for one that is
-	// only in the old one, or ' '.
-	Sign byte
-}
-
-func (e *Editor) markColor(line int) (gui.Color, bool) {
-	if line < len(e.Marks) {
-		switch e.Marks[line].Sign {
-		case '+':
-			return e.c.Tones[list.OK].Text, true
-		case '-':
-			return e.c.Bad, true
-		}
-	}
-	return gui.Color{}, false
-}
-
-// drawMark draws the number and the sign of a line beside it.
-func (e *Editor) drawMark(dc *gui.DrawContext, r core.Row, y float32, style gui.TextStyle) {
-	if !r.First() || r.Line >= len(e.Marks) || e.Marks[r.Line].Number == 0 {
-		return
-	}
-	if color, ok := e.markColor(r.Line); ok {
-		dc.FilledRect(0, y, dc.Width-1, e.S.View.LineHeight, color.WithOpacity(0.13))
-		style.Color = color
-	}
-	n, v := strconv.Itoa(e.Marks[r.Line].Number), &e.S.View
-	y = look.Snap(dc, y+(v.LineHeight-e.fontH)/2)
-	dc.Text(dc.Width-foldWidth-numberPad-float32(len(n))*v.CharWidth, y, n, style)
-	dc.Text(dc.Width-foldWidth+2, y, string(e.Marks[r.Line].Sign), style)
 }
 
 // drawWave underlines what of bytes from to to of a line is on a row.

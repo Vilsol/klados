@@ -105,10 +105,11 @@ type Connection struct {
 	MetricsCapability metrics.MetricsCapability
 	// metricsRun numbers the detections and settings of MetricsCapability;
 	// the latest to start wins.
-	metricsRun  int
-	Permissions PermissionSet
-	cancel      context.CancelFunc
-	connCtx     context.Context
+	metricsRun   int
+	metricsKnown bool
+	Permissions  PermissionSet
+	cancel       context.CancelFunc
+	connCtx      context.Context
 	// entry is what the connection was resolved from; nil in-cluster.
 	entry *contextEntry
 	// Set while activated.
@@ -465,7 +466,7 @@ func (m *Manager) SetRateLimits(qps float32, burst int) {
 // RefuseWrites makes the gate of every connection made from now on refuse
 // what is not a read (WriteRefusedError), whoever sends it: services, Helm,
 // a plugin, a clean-up. Access reviews, which are POSTs that change nothing,
-// pass. Call it before the first Connect; there is no way back.
+// pass, and so do dry runs (DryRuns). Call it before the first Connect; there is no way back.
 func (m *Manager) RefuseWrites() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -1125,7 +1126,7 @@ func (m *Manager) detectMetrics(ctx context.Context, conn *Connection) {
 	m.mu.Lock()
 	latest := m.connections[conn.ID] == conn && conn.metricsRun == run
 	if latest {
-		conn.MetricsCapability = cap
+		conn.MetricsCapability, conn.metricsKnown = cap, true
 	}
 	m.mu.Unlock()
 	if !latest {
@@ -1371,9 +1372,18 @@ func (m *Manager) SetMetricsCapability(contextRef string, cap metrics.MetricsCap
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if conn, ok := m.connectionLocked(contextRef); ok {
-		conn.MetricsCapability = cap
+		conn.MetricsCapability, conn.metricsKnown = cap, true
 		conn.metricsRun++
 	}
+}
+
+// MetricsKnown says whether the metric sources of the context were looked for:
+// before that GetMetricsCapability has none.
+func (m *Manager) MetricsKnown(contextRef string) bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	conn, ok := m.connectionLocked(contextRef)
+	return ok && conn.metricsKnown
 }
 
 func (m *Manager) ListNamespaces(ctx context.Context, contextName string) ([]string, error) {

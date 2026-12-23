@@ -13,6 +13,7 @@ package yamlview
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/go-gui-org/go-gui/gui"
@@ -21,11 +22,12 @@ import (
 	"github.com/Vilsol/klados/internal/native/widgets/editor"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/ui/backend"
+	coreeditor "github.com/Vilsol/klados/internal/ui/editor"
 	core "github.com/Vilsol/klados/internal/ui/yamlview"
 )
 
-// copied is how long the button says that the text was copied.
-const copied = 2 * time.Second
+// copiedFor is how long the button says that the text was copied.
+const copiedFor = 2 * time.Second
 
 // twoLines is the width from which the bar has everything in one.
 const twoLines = 760
@@ -43,6 +45,10 @@ type Options struct {
 	Locked  func() string
 	Late    func(error)
 	Discard func(w *gui.Window, then func())
+	// Export saves the text in a file.
+	Export func(w *gui.Window, text string)
+	// Help completes and explains the text.
+	Help coreeditor.Completer
 }
 
 // View is the widget. It belongs to the UI goroutine.
@@ -52,13 +58,10 @@ type View struct {
 	// where one is too short.
 	Width float32
 	opt   Options
-	ctx   context.Context
 
 	text  *editor.Editor // nil until the object was read
 	focus bool           // it is to have the keyboard once it is there
-	// copies counts what was copied, so that only the last one's end is one.
-	copies int
-	copied bool
+	copy  copied
 
 	changes changes // shown in place of the text
 }
@@ -66,7 +69,7 @@ type View struct {
 // Open shows the object in w, until ctx ends. The backend's functions run on
 // w's goroutine, as those of a backend.Post over w.QueueCommand do.
 func Open(ctx context.Context, w *gui.Window, b backend.Backend, ref realtime.ObjectRef, opt Options) *View {
-	v := &View{opt: opt, ctx: ctx}
+	v := &View{opt: opt, copy: copied{ctx: ctx}}
 	v.Model = core.Open(ctx, b, ref, core.Options{Changed: func() { v.changed(w) }, Locked: opt.Locked, Window: opt.Window, Late: opt.Late})
 	return v
 }
@@ -80,7 +83,7 @@ func (v *View) changed(w *gui.Window) {
 	case v.text != nil:
 		v.text.Changed(w)
 	case v.Model.Session != nil:
-		v.text = editor.New(v.Model.Session, editor.Options{ID: v.id("text"), Label: "YAML of " + v.name(), OnEdit: w.InvalidateLayout})
+		v.text = editor.New(v.Model.Session, editor.Options{ID: v.id("text"), Label: "YAML of " + v.name(), OnEdit: w.InvalidateLayout, Help: v.opt.Help})
 		if v.focus {
 			w.QueueCommand(v.text.Focus)
 		}
@@ -163,28 +166,13 @@ func (v *View) Edit(w *gui.Window) {
 // View is the widget, as large as there is room.
 func (v *View) View(w *gui.Window) gui.View {
 	c := look.Current()
-	body := func(content ...gui.View) gui.View {
-		return gui.Column(gui.ContainerCfg{
-			ID: v.id("message"), Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PadAll(24), Spacing: gui.SpacingPx(10),
-			SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), HAlign: gui.HAlignCenter, VAlign: gui.VAlignMiddle, Content: content,
-		})
-	}
 	var content []gui.View
 	switch v.Model.Body() {
 	case core.Loading:
-		content = append(content, body(look.Text("Reading "+v.Model.Ref().Name+" from the cluster…", c.Muted, 14)))
+		content = append(content, message(v.opt.ID, c, "", "Reading "+v.Model.Ref().Name+" from the cluster…"))
 	case core.Failed:
 		p := v.Model.Problem()
-		content = append(content, body(
-			look.Text(p.Title, c.Fg, 16),
-			gui.Column(gui.ContainerCfg{
-				Sizing: gui.FixedFit, Width: 560, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder,
-				Content: []gui.View{gui.Text(gui.TextCfg{
-					Text: p.Text, TextStyle: centered(c.Muted), Mode: gui.TextModeWrap, Sizing: gui.FillFit,
-				})},
-			}),
-			look.Button{ID: v.id("retry"), Label: "Try again", Do: func(*gui.Window) { v.Model.Refresh() }}.View(c),
-		))
+		content = append(content, message(v.opt.ID, c, p.Title, p.Text, look.Button{ID: v.id("retry"), Label: "Try again", Do: func(*gui.Window) { v.Model.Refresh() }}.View(c)))
 	case core.Text:
 		content = append(content, v.toolbar(c))
 		if n := v.Model.Notice(); v.Model.Editing() && n.Tone != core.Quiet {
@@ -197,9 +185,30 @@ func (v *View) View(w *gui.Window) gui.View {
 			content = append(content, v.text.View(w))
 		}
 	}
+	return page(v.opt.ID, content...)
+}
+
+func page(id string, content ...gui.View) gui.View {
 	return gui.Column(gui.ContainerCfg{
-		ID: v.opt.ID, Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing,
+		ID: id, Sizing: gui.FillFill, Color: look.Current().Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing,
 		SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true, Content: content,
+	})
+}
+
+// message stands in for a text that is not there. It can have the keyboard.
+func message(id string, c *look.Colors, title, text string, do ...gui.View) gui.View {
+	var content []gui.View
+	if title != "" {
+		content = append(content, look.Text(title, c.Fg, 16))
+	}
+	content = append(content, gui.Column(gui.ContainerCfg{
+		Sizing: gui.FillFit, MaxWidth: 560, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder,
+		Content: []gui.View{gui.Text(gui.TextCfg{Text: text, TextStyle: centered(c.Muted), Mode: gui.TextModeWrap, Sizing: gui.FillFit})},
+	}))
+	return gui.Column(gui.ContainerCfg{
+		ID: id + ":message", Focusable: true, FocusSkip: true, Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PadAll(24), Spacing: gui.SpacingPx(10),
+		SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), HAlign: gui.HAlignCenter, VAlign: gui.VAlignMiddle,
+		A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: strings.TrimPrefix(title+". "+text, ". ")}, Content: append(content, do...),
 	})
 }
 
@@ -240,57 +249,83 @@ func (v *View) toolbar(c *look.Colors) gui.View {
 		}
 		first = append(first, edit.View(c), refresh.View(c))
 	}
-	copyText := look.Button{ID: v.id("copy"), Label: "Copy", MinWidth: 62, Do: v.copy}
-	if v.copied {
-		copyText.Label = "Copied"
-	}
-	toggle := func(id, label string, on bool, set func(w *gui.Window, on bool)) gui.View {
-		style := gui.CurrentTheme().TextStyleBody
-		style.Size, style.Color = 12, c.Muted
-		return gui.Row(gui.ContainerCfg{
-			Sizing: gui.FitFit, Padding: gui.NewPadding(0, 8, 0, 0), SizeBorder: gui.NoBorder,
-			Content: []gui.View{gui.Toggle(gui.ToggleCfg{
-				ID: v.id(id), Label: label, Selected: on, TextStyleLabel: style, Size: gui.SomeF(14), Radius: gui.RadiusPx(3),
-				OnClick: func(ctx gui.EventCtx) {
-					set(ctx.Window, !on)
-					ctx.Consume()
-				},
-			})},
-		})
-	}
 	var toggles []gui.View
 	if !editing {
-		toggles = append(toggles, toggle("managed", "Hide managedFields", !v.Model.ManagedFields(), func(_ *gui.Window, hide bool) { v.Model.SetManagedFields(!hide) }))
+		toggles = append(toggles, toggle(c, v.id("managed"), "Hide managedFields", !v.Model.ManagedFields(), func(_ *gui.Window, hide bool) { v.Model.SetManagedFields(!hide) }))
 	}
 	toggles = append(toggles,
-		toggle("guides", "Indent guides", v.text.Guides(), v.text.SetGuides),
-		toggle("wrap", "Word wrap", v.text.Wrap(), v.text.SetWrap),
+		toggle(c, v.id("guides"), "Indent guides", v.text.Guides(), v.text.SetGuides),
+		toggle(c, v.id("wrap"), "Word wrap", v.text.Wrap(), v.text.SetWrap),
 	)
-	first = append(first, gui.Row(gui.ContainerCfg{
-		ID: v.id("notice"), Sizing: gui.FillFit, Padding: gui.NewPadding(0, 4, 0, 4), SizeBorder: gui.NoBorder, Clip: true,
-		A11YRole: gui.AccessRoleStaticText, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: n.Text},
-		Content: []gui.View{look.Small(n.Text, toneColor(c, n.Tone))},
-	}))
-	if !v.narrow() {
-		return look.Strip(v.id("bar"), c, append(append(first, toggles...), copyText.View(c))...)
+	first = append(first, line(v.id("notice"), n.Text, toneColor(c, n.Tone)))
+	last := []gui.View{v.copy.button(c, v.id("copy"), func(w *gui.Window) { v.copy.take(w, v.text.S.Doc.Text().String()) })}
+	if v.opt.Export != nil {
+		last = append(last, look.Button{ID: v.id("export"), Label: "Export", Says: "Save the YAML in a file", Do: func(w *gui.Window) { v.opt.Export(w, v.text.S.Doc.Text().String()) }}.View(c))
 	}
+	if !v.narrow() {
+		return look.Strip(v.id("bar"), c, append(append(first, toggles...), last...)...)
+	}
+	return twoStrips(v.opt.ID, c, append(first, last...), toggles)
+}
+
+func twoStrips(id string, c *look.Colors, first, second []gui.View) gui.View {
 	return gui.Column(gui.ContainerCfg{
 		Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder,
-		Content: []gui.View{look.Strip(v.id("bar"), c, append(first, copyText.View(c))...), look.Strip(v.id("bar-2"), c, toggles...)},
+		Content: []gui.View{look.Strip(id+":bar", c, first...), look.Strip(id+":bar-2", c, second...)},
 	})
 }
 
-// copy takes all of the text, and says so for a moment.
-func (v *View) copy(w *gui.Window) {
-	w.SetClipboard(v.Model.Session.Doc.Text().String())
-	v.copies++
-	v.copied = true
-	mine := v.copies
+// line is what there is to say, on one line of a bar.
+func line(id, text string, ink gui.Color) gui.View {
+	return gui.Row(gui.ContainerCfg{
+		ID: id, Sizing: gui.FillFit, Padding: gui.NewPadding(0, 4, 0, 4), SizeBorder: gui.NoBorder, Clip: true,
+		A11YRole: gui.AccessRoleStaticText, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: text},
+		Content: []gui.View{look.Small(text, ink)},
+	})
+}
+
+func toggle(c *look.Colors, id, label string, on bool, set func(w *gui.Window, on bool)) gui.View {
+	style := gui.CurrentTheme().TextStyleBody
+	style.Size, style.Color = 12, c.Muted
+	return gui.Row(gui.ContainerCfg{
+		Sizing: gui.FitFit, Padding: gui.NewPadding(0, 8, 0, 0), SizeBorder: gui.NoBorder,
+		Content: []gui.View{gui.Toggle(gui.ToggleCfg{
+			ID: id, Label: label, Selected: on, TextStyleLabel: style, Size: gui.SomeF(14), Radius: gui.RadiusPx(3),
+			OnClick: func(ctx gui.EventCtx) {
+				set(ctx.Window, !on)
+				ctx.Consume()
+			},
+		})},
+	})
+}
+
+// copied is a button that copies, and says so for a moment. ctx is that of what
+// it is in.
+type copied struct {
+	ctx context.Context
+	// n counts what was copied, so that only the last one's end is one.
+	n  int
+	is bool
+}
+
+func (b *copied) button(c *look.Colors, id string, do func(*gui.Window)) gui.View {
+	label := "Copy"
+	if b.is {
+		label = "Copied"
+	}
+	return look.Button{ID: id, Label: label, MinWidth: 62, Do: do}.View(c)
+}
+
+func (b *copied) take(w *gui.Window, text string) {
+	w.SetClipboard(text)
+	b.n++
+	b.is = true
+	mine := b.n
 	w.InvalidateLayout()
-	time.AfterFunc(copied, func() {
+	time.AfterFunc(copiedFor, func() {
 		w.QueueCommand(func(w *gui.Window) {
-			if v.copies == mine && v.ctx.Err() == nil {
-				v.copied = false
+			if b.n == mine && b.ctx.Err() == nil {
+				b.is = false
 				w.InvalidateLayout()
 			}
 		})

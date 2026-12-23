@@ -23,7 +23,7 @@ func (h *MetricsHandler) GetCapabilities(ctx context.Context, req *kladosv1.Cont
 
 func (h *MetricsHandler) GetResourceMetrics(ctx context.Context, req *kladosv1.MetricsResourceRequest) (*kladosv1.JsonResponse, error) {
 	m := req
-	result, err := h.svc.GetResourceMetrics(m.GetContext(), m.GetGvr(), m.GetNamespace(), m.GetName(), int(m.GetRangeMinutes()))
+	result, err := h.svc.GetResourceMetrics(ctx, m.GetContext(), m.GetGvr(), m.GetNamespace(), m.GetName(), int(m.GetRangeMinutes()))
 	if err != nil {
 		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
 	}
@@ -50,7 +50,7 @@ func (h *MetricsHandler) GetListMetrics(ctx context.Context, req *kladosv1.Metri
 
 func (h *MetricsHandler) GetPluginMetrics(ctx context.Context, req *kladosv1.MetricsResourceRequest) (*kladosv1.JsonResponse, error) {
 	m := req
-	result, err := h.svc.GetPluginMetrics(m.GetContext(), m.GetGvr(), m.GetNamespace(), m.GetName(), int(m.GetRangeMinutes()))
+	result, err := h.svc.GetPluginMetrics(ctx, m.GetContext(), m.GetGvr(), m.GetNamespace(), m.GetName(), int(m.GetRangeMinutes()))
 	if err != nil {
 		return nil, connect.NewError(connect.CodeUnknown, err.Error()).WithCause(err)
 	}

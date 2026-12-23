@@ -99,7 +99,8 @@ func TestAnActionOfAPanel(t *testing.T) {
 	u.press("Escape")
 	u.misses("dialog", "…")
 	u.isAt("button", "Mark it")
-	before := patched(prod) // the preview is one that changes nothing
+	before := patched(prod)
+	testza.AssertLen(t, prod.Tries(), 1, "the preview changes nothing")
 
 	u.press("Space")
 	u.sees("group", "The cluster checked this. What changes:")
@@ -107,9 +108,9 @@ func TestAnActionOfAPanel(t *testing.T) {
 	u.misses("dialog", "…")
 	u.sees("button", "Undo")
 	u.isAt("button", "Mark it")
-	testza.AssertEqual(t, before+2, patched(prod))
+	testza.AssertEqual(t, before+1, patched(prod))
 	u.click("button", "Undo")
-	u.until("the undo", func() bool { return patched(prod) == before+3 })
+	u.until("the undo", func() bool { return patched(prod) == before+2 })
 	u.click("button", "Its events")
 	u.sees("group", "Events of Pod "+pod(0))
 }

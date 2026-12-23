@@ -305,6 +305,39 @@ func (e *ResourceEngine) Apply(ctx context.Context, contextName, gvr string, obj
 	return result, nil
 }
 
+// ServerSideApply applies obj as Apply does, by opts, and answers with the stored
+// object, without enrichers.
+func (e *ResourceEngine) ServerSideApply(ctx context.Context, contextName, gvr string, obj map[string]any, opts metav1.PatchOptions) (map[string]any, error) {
+	u := &unstructured.Unstructured{Object: obj}
+	client, err := e.client(ctx, contextName, gvr, u.GetNamespace())
+	if err != nil {
+		return nil, err
+	}
+	data, err := u.MarshalJSON()
+	if err != nil {
+		return nil, err
+	}
+	opts.FieldManager = "klados"
+	stored, err := client.Patch(ctx, u.GetName(), types.ApplyPatchType, data, opts)
+	if err != nil {
+		return nil, err
+	}
+	return stored.Object, nil
+}
+
+// TryCreate is a dry run of Create.
+func (e *ResourceEngine) TryCreate(ctx context.Context, contextName, gvr, namespace string, obj map[string]any) (map[string]any, error) {
+	client, err := e.client(ctx, contextName, gvr, namespace)
+	if err != nil {
+		return nil, err
+	}
+	made, err := client.Create(ctx, &unstructured.Unstructured{Object: obj}, metav1.CreateOptions{DryRun: []string{metav1.DryRunAll}, FieldValidation: metav1.FieldValidationStrict})
+	if err != nil {
+		return nil, err
+	}
+	return made.Object, nil
+}
+
 func (e *ResourceEngine) Create(ctx context.Context, contextName, gvr, namespace string, obj map[string]any) (map[string]any, error) {
 	client, err := e.client(ctx, contextName, gvr, namespace)
 	if err != nil {

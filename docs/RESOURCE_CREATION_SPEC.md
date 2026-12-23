@@ -5,6 +5,10 @@ Klados has a basic `CreateResourceDialog` with a hardcoded YAML skeleton and cli
 
 ## Decisions
 
+The native client has both dialogs in another way: one dialog that tries everything out
+before it asks, and takes over fields of other managers only when told to. See 7.6.3 of
+`NATIVE_PORT_PLAN.md`.
+
 **Hybrid template resolution: curated → plugin → schema-generated fallback**
 Builtin resources get hand-curated templates that include the fields users actually need (not just schema-required fields). Plugins can register additional templates for any GVR. For GVRs with no curated or plugin templates, a skeleton is auto-generated from the cluster's OpenAPI schema. This gives good DX for common types and automatic coverage for everything else (including CRDs).
 

@@ -18,6 +18,7 @@ import (
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/native/widgets/list"
 	"github.com/Vilsol/klados/internal/native/widgets/tmpl"
+	"github.com/Vilsol/klados/internal/native/widgets/usage"
 	"github.com/Vilsol/klados/internal/native/widgets/yamlview"
 	"github.com/Vilsol/klados/internal/resource"
 	"github.com/Vilsol/klados/internal/session"
@@ -87,6 +88,7 @@ type App struct {
 	yaml     *yamlview.View                          // of page, once it was shown
 	goal     goal
 	logs     logsTab
+	usage    usage.Shown // of the charts of every object
 	term     terminalTab
 	bottom   *bottom.Panel[*bottomTab]
 	below    below
@@ -108,6 +110,9 @@ type App struct {
 	toSize bool
 	// dialog is that of a template, nil for none.
 	dialog *dialog
+	// draft is a manifest that is applied, or an object that is created, nil for
+	// none.
+	draft *draft
 	// question is asked about an edit, nil for none.
 	question *question
 	// waiting is one to ask once change is over.
@@ -240,6 +245,9 @@ func (a *App) Close(w *gui.Window) {
 	}
 	if a.dialog != nil {
 		a.dialog.close()
+	}
+	if a.draft != nil {
+		a.draft.end()
 	}
 	if a.page != nil {
 		a.page.close()
