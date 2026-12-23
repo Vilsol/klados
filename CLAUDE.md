@@ -281,6 +281,8 @@ This repo uses plain git. At the end of every unit of work (bugfix, feature, sma
 
 - **Svelte 5 runes** (`$state`, `$derived`, `$effect`, `$props`) — class-based stores exported as singletons. Never use `.svelte.ts` extension for non-reactive files (the Vite Svelte plugin treats any `.svelte.*` import as a component).
 - **Tailwind v4** custom tokens: `bg`, `fg`, `muted`, `border`, `accent`, `surface`, `surface-hover`, `destructive`. Dark mode via `.dark` on `<html>`.
+- **Requests of one click have no order**, and an answer can come after a newer one or after an event. What reads the same state again uses `Order` (`$lib/utils/order`); what depends on a connection is made right when that comes, not only asked for once. A test holds the answers back by hand (`cluster.svelte.test.ts`, `overtaken_test.go`).
+- **Waiting in Go tests**: `testenv.Eventually`, whose 30 s do not count a machine that stands still.
 - **Logging**: `slox.Info/Warn/Error(ctx, msg, key, val...)` — context carries the logger. Structs store `ctx context.Context` (not `*slog.Logger`).
 - **Tests**: `testza` for Go assertions, `vitest` + `@testing-library/svelte` for frontend. Frontend tests mock `@wailsio/runtime` (in `setup.ts`) and must also mock any binding they import transitively.
 - **Bindings facades**: JS files at `frontend/src/api/...` — import with `.js` extension (ESM pattern). Update the facade with the proto and handler after any service change.
