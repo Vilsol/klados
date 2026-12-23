@@ -296,7 +296,7 @@ func TestChecks30And35(t *testing.T) {
 	u.press("Ctrl+A", "Ctrl+C")
 	testza.AssertContains(t, u.desk.clipboard, "kind: Secret")
 	testza.AssertNotContains(t, u.desk.clipboard, "data: {}")
-	u.misses("button", "Edit")
+	u.off("button", "Edit: it is edited on the page of the object")
 
 	u.client.sh.OpenKind(pods)
 	u.counts(30)
@@ -309,6 +309,7 @@ func TestChecks30And35(t *testing.T) {
 	u.sees("tab", "YAML of "+secret+", Secret, prod")
 	must(t, m.Clusters["prod"].API.Update(pods, 3))
 	u.sees("text", "Changed since it was read at…")
+	u.client.shot("bottom-yaml", 1)
 	u.press("Ctrl+W")
 	u.isAt("textarea", "YAML of Secret "+secret)
 	u.press("Ctrl+W")

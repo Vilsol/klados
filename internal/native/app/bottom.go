@@ -152,7 +152,9 @@ func (a *App) yamlBelow(w *gui.Window, ref realtime.ObjectRef) *bottomTab {
 	t := a.newTab(gui.IconFile, "YAML", ref)
 	kind := a.sh.KindOf(ref.GVR)
 	ctx, end := context.WithCancel(a.ctx)
-	t.tab, t.end = yamlview.Open(ctx, w, a.b, ref, yamlview.Options{ID: t.id, Kind: kind, Export: a.saveYAML(ref.Name)}), end
+	t.tab, t.end = yamlview.Open(ctx, w, a.b, ref, yamlview.Options{
+		ID: t.id, Kind: kind, Export: a.saveYAML(ref.Name), Locked: func() string { return "it is edited on the page of the object" },
+	}), end
 	t.container = func() string { return kind }
 	return t
 }
