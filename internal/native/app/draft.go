@@ -119,7 +119,7 @@ func (a *App) openDraft(w *gui.Window, create bool, kind backend.Kind) {
 		},
 		Made: func(items []*manifest.Item) { f.made(w, items) },
 	})
-	f.text = text.New(f.m.Session, text.Options{ID: draftText, Label: f.title(), Help: f.m.Help(), OnEdit: w.InvalidateLayout, Say: func(what string) {
+	f.text = text.New(f.m.Session, text.Options{ID: draftText, Label: f.title(), Help: f.m.Help(), OnEdit: w.InvalidateLayout, Open: a.openLink, Say: func(what string) {
 		f.m.Trouble = what
 		w.InvalidateLayout()
 	}})

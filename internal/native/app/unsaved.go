@@ -40,7 +40,7 @@ func (a *App) modal() bool {
 func (a *App) openYAML(w *gui.Window, o *shell.Object) *yamlview.View {
 	name := o.Kind + " " + o.ID.Name
 	return yamlview.Open(o.Ctx, w, a.b, o.Ref, yamlview.Options{
-		ID: yamlID, Kind: o.Kind, Window: a.ctx, Locked: a.sh.ReadOnly, Late: a.savedLate(name), Export: a.saveYAML(o.ID.Name), Say: a.sh.Say,
+		ID: yamlID, Kind: o.Kind, Window: a.ctx, Locked: a.sh.ReadOnly, Late: a.savedLate(name), Export: a.saveYAML(o.ID.Name), Open: a.openLink, Say: a.sh.Say,
 		Discard: func(w *gui.Window, then func()) { a.discard(w, then) },
 	})
 }

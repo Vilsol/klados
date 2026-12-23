@@ -67,6 +67,8 @@ type Options struct {
 	Plain bool
 	// OnEdit runs after the user changed the text.
 	OnEdit func()
+	// Open opens a link of what Help says. Without it that has none.
+	Open func(w *gui.Window, url string)
 	// Say tells the user why the text was not formatted. Without it the menu does
 	// not offer that.
 	Say func(string)

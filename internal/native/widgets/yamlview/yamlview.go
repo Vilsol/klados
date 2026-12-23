@@ -46,6 +46,8 @@ type Options struct {
 	Discard func(w *gui.Window, then func())
 	// Export saves the text in a file.
 	Export func(w *gui.Window, text string)
+	// Open opens a link of what the schema says.
+	Open func(w *gui.Window, url string)
 	// Say tells the user why the text was not formatted.
 	Say func(string)
 }
@@ -82,7 +84,7 @@ func (v *View) changed(w *gui.Window) {
 	case v.text != nil:
 		v.text.Changed(w)
 	case v.Model.Session != nil:
-		v.text = editor.New(v.Model.Session, editor.Options{ID: v.id("text"), Label: "YAML of " + v.name(), OnEdit: w.InvalidateLayout, Help: v.Model.Help(), Say: v.opt.Say})
+		v.text = editor.New(v.Model.Session, editor.Options{ID: v.id("text"), Label: "YAML of " + v.name(), OnEdit: w.InvalidateLayout, Help: v.Model.Help(), Open: v.opt.Open, Say: v.opt.Say})
 		if v.focus {
 			w.QueueCommand(v.text.Focus)
 		}

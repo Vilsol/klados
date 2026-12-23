@@ -1136,7 +1136,7 @@ are in 7.5.3.
 | N3.2 | **Done** in N1.6, folds carried through an edit in N3.1. Folding and indent guides | `internal/ui/editor/`, widget | 1 |
 | N3.3 | **Done in N1.6** (`internal/ui/editor/rows.go`). Word wrap | editor core, widget | N3.2 |
 | N3.4 | **Done** (7.6.2). Unified diff; the Drift tab; copy and export buttons | `internal/ui/yamledit/drift.go`, `internal/ui/yamlview/drift.go`, widgets | N3.1 |
-| N3.5 | **Done** with N3.1, but for links in hover. Context menu, autoscroll while selecting, caret blink, links in hover | widget | 1 |
+| N3.5 | **Done** with N3.1. Context menu, autoscroll while selecting, caret blink, links in hover | widget | 1 |
 | N3.6 | **Done** (7.6.1). Lint: recovery after the first syntax error | `internal/ui/yamledit/check.go` | 1 |
 | N3.7 | **Done** (7.6.3). Apply manifest dialog (file through the portal, paste) | `internal/ui/manifest/`, `internal/native/app/draft.go` | N3.1, N2.12 |
 | N3.8 | **Done** (7.6.3). Create resource dialog (templates, schema completion) | the same, `internal/ui/editor/schema/`, `widgets/editor/help.go` | N3.1 |
@@ -1277,11 +1277,13 @@ Parallel: {N3.1, N3.2, N3.5}, {N3.3, N3.4, N3.6}, {N3.7, N3.8}, N3.9.
 - **Nothing typed is lost** without a question: Escape (twice, from within the text),
   Cancel and closing the window ask. With the dialog the text is gone, and it is in no log.
 - **Completion** (Ctrl+Space, or as one types) and hover come from
-  `SchemaService.GetSchema`, read once per kind; the YAML tab has them too.
+  `SchemaService.GetSchema`, read once per kind; the YAML tab has them too. The
+  links of what a hover says are below it, three at most, and open in the browser;
+  the pointer can go there.
 - **Otherwise than in the web app, on purpose:** the trial and its diff, the checks,
   who manages what, any number of objects in a new text too, and after a create the
   object opens.
-- **Missing:** links in the hover; a kind whose CustomResourceDefinition is in the same
+- **Missing:** a kind whose CustomResourceDefinition is in the same
   text has to be applied after it; the discovery does not keep the verbs, so kinds
   that cannot be created are offered too.
 
