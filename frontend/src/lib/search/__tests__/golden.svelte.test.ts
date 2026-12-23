@@ -9,7 +9,7 @@ import {type FilterTermInit, filterColumns, filterTerms, suggestionRequest} from
 import {parseSearch} from "../parser";
 
 const not = (negated?: boolean) => (negated ? "-" : "");
-const columns = filterColumns(cases.columns);
+const columns = filterColumns(cases.columns as Parameters<typeof filterColumns>[0]);
 const said = (t: FilterTermInit) =>
   `${not(t.negated)}${FilterTerm_Field[t.field ?? 0]} ${t.field === FilterTerm_Field.CELL ? `${t.key}: ${t.values?.join(" | ")}` : t.value}`;
 const short = (s: string) => (s.length > 60 ? `${s.slice(0, 60)}…` : s);
