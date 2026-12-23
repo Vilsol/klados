@@ -166,7 +166,7 @@ describe("a click on a cell of a template column", () => {
     expect(last(session, "ready")).toMatchObject({plugin: "p", slot: "listColumn", context: "k1", target: {gvr: PODS, namespace: "default", name: "pod-0000001"}});
     answer(session, value({dialog: "d", params: {n: 1}}), uid);
     await waitFor(() => expect(last(session, "ready#d")).toMatchObject({slot: "listColumn", target: {name: "pod-0000001"}}));
-    answer(session, {dialog: {k: "dialog:d", id: "d", title: "Edit pod-0000001"}} as Partial<PanelModel>, uid, "ready#d");
+    answer(session, {dialog: {t: "dialog", k: "dialog:d", title: "Edit pod-0000001"}}, uid, "ready#d");
     await screen.findByRole("dialog", {name: /Edit pod-0000001/});
     await waitFor(() => expect(session.of("closePanel").map((m) => m.panelId)).toContain(session.of("openPanel")[0].panelId));
   });

@@ -1805,10 +1805,10 @@ async function panelChecks(browser) {
       await panel.getByText("No bindings for the whole cluster").waitFor();
     });
 
-    const drawer = async (gvr, label) => {
+    const drawer = async (gvr, name, label) => {
       await openList(page, gvr);
-      await page.locator('[role=grid] [data-row-index="0"] [data-col="Name"]').click();
-      const button = page.locator("button").filter({hasText: new RegExp(`^${label}$`)});
+      await page.locator('[role=grid] [data-col="Name"]').filter({hasText: name}).click();
+      const button = page.locator("button").filter({hasText: new RegExp(`^\\s*${label}\\s*$`)});
       await button.waitFor();
       await button.click();
       await panel.waitFor();
@@ -1818,7 +1818,7 @@ async function panelChecks(browser) {
     await check("nothing of a table is behind the drawer's edge, and a condition's message can be read", async () => {
       const message = "stat /tmp/kustomization-3141592653/deploy/overlays/production: no such file or directory; the controller tries it again in five minutes";
       await patch(NODE, {status: {conditions: [{type: "NetworkUnavailable", status: "False", reason: "KustomizationPathNotFoundInSource", message, lastTransitionTime: "2026-01-01T00:00:00Z"}]}});
-      await drawer("core.v1.nodes", "Conditions");
+      await drawer("core.v1.nodes", "node-0000000", "Conditions");
       const text = panel.getByText(message);
       await text.waitFor();
       const [cell, box] = [await text.boundingBox(), await panel.getByRole("grid", {name: "Conditions"}).boundingBox()];
@@ -1830,7 +1830,7 @@ async function panelChecks(browser) {
     await check("a webhook with long rules shows its scope in the drawer, folds, and stays folded", async () => {
       const rule = {operations: ["CREATE", "UPDATE", "DELETE", "CONNECT"], apiGroups: ["networking.k8s.io", "gateway.networking.k8s.io"], resources: ["ingresses", "httproutes", "customresourcedefinitions"], scope: "Namespaced"};
       await patch("/apis/admissionregistration.k8s.io/v1/validatingwebhookconfigurations/webhooks-0000000", {webhooks: ["one", "two"].map((n) => ({name: `${n}.example.com`, failurePolicy: "Fail", rules: [rule]}))});
-      await drawer("admissionregistration.k8s.io.v1.validatingwebhookconfigurations", "Webhooks");
+      await drawer("admissionregistration.k8s.io.v1.validatingwebhookconfigurations", "webhooks-0000000", "Webhooks");
       const scope = panel.getByText("Namespaced");
       await scope.first().waitFor();
       const [cell, box] = [await scope.first().boundingBox(), await panel.getByRole("grid").first().boundingBox()];
@@ -1838,7 +1838,7 @@ async function panelChecks(browser) {
       await panel.getByRole("button", {name: "one.example.com"}).click();
       await until("one card folded", async () => (await scope.count()) === 1);
       await page.keyboard.press("Escape");
-      await drawer("admissionregistration.k8s.io.v1.validatingwebhookconfigurations", "Webhooks");
+      await drawer("admissionregistration.k8s.io.v1.validatingwebhookconfigurations", "webhooks-0000000", "Webhooks");
       await until("it stayed so", async () => (await scope.count()) === 1);
       await page.keyboard.press("Escape");
     });
