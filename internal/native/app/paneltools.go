@@ -43,7 +43,7 @@ func (t *panelTab) tools() tmpl.Tools {
 		},
 		Shell: func(ctx context.Context, _ *gui.Window, id string, of realtime.ObjectRef, d *model.BlockTerminal) tmpl.Tool {
 			s := a.term.shells.Tab(ctx, of)
-			s.ID, s.Fits = id, true
+			s.ID, s.Fits, s.Model.Only = id, true, true
 			if len(d.Command) > 0 {
 				s.Model.Command = d.Command[0]
 			}

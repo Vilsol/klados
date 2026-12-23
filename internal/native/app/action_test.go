@@ -17,7 +17,7 @@ import (
 
 const (
 	marker = `{"schemaVersion":1,"name":"marker","version":"0.1.0","displayName":"Marker","minHostVersion":"0.1.0",
-	"permissions":{"resources":[{"group":"","version":"v1","resource":"pods","verbs":["get","list","watch","patch"]}]},"extensions":{"ui":["ui/"]}}`
+	"permissions":{"logs":true,"exec":true,"resources":[{"group":"","version":"v1","resource":"pods","verbs":["get","list","watch","patch","update"]}]},"extensions":{"ui":["ui/"]}}`
 	markerTab = `schema: ui/1.0
 slot: detailTab
 id: mark

@@ -83,6 +83,8 @@ func New(ctx context.Context, b backend.Backend, opt Options) *Shells {
 // Session is a shell that was opened.
 type Session struct {
 	In backend.Container
+	// command is that of the Tab that opened it.
+	command string
 	// Shell is its name.
 	Shell string
 	Term  *term.Terminal
@@ -296,9 +298,11 @@ func (x *Session) containerSays() string {
 // Tab is the Terminal tab of a pod: what to open in it, and what is open.
 type Tab struct {
 	*Shells
-	// Command is what runs here in place of a shell of the user's choice, and
-	// then only that is shown, "" for none.
+	// Command is what is opened here in place of a shell of the user's choice, ""
+	// for none. Only: of the sessions of the pod, those that were opened like
+	// that are shown.
 	Command   string
+	Only      bool
 	ref       realtime.ObjectRef
 	pod       pods.Pod
 	container string
@@ -349,14 +353,16 @@ func (t *Tab) Waits() string {
 func (t *Tab) Next() string { return cmp.Or(t.Command, t.Name) }
 
 func (t *Tab) Begin() *Session {
-	return t.open(backend.Container{Context: cluster.ContextID(t.ref.Context), Namespace: t.ref.Namespace, Pod: t.ref.Name, Name: t.container}, t.Next(), t.pod)
+	x := t.open(backend.Container{Context: cluster.ContextID(t.ref.Context), Namespace: t.ref.Namespace, Pod: t.ref.Name, Name: t.container}, t.Next(), t.pod)
+	x.command = t.Command
+	return x
 }
 
 // Sessions are the shells of the pod, and Shown the one on screen, nil for none.
 func (t *Tab) Sessions() []*Session {
 	var out []*Session
 	for _, x := range t.all {
-		if string(x.In.Context) == t.ref.Context && x.In.Namespace == t.ref.Namespace && x.In.Pod == t.ref.Name && (t.Command == "" || x.Shell == t.Command) {
+		if string(x.In.Context) == t.ref.Context && x.In.Namespace == t.ref.Namespace && x.In.Pod == t.ref.Name && (!t.Only || x.command == t.Command) {
 			out = append(out, x)
 		}
 	}

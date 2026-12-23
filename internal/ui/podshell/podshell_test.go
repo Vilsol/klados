@@ -122,12 +122,13 @@ func TestShell(t *testing.T) {
 func TestCommand(t *testing.T) {
 	r := prepare(t, true)
 	x := r.begin()
-	only := *r.Tab
-	only.Command = "zsh"
+	only, shells := *r.Tab, *r.Tab
+	only.Command, only.Only, shells.Only = "zsh", true, true
 	testza.AssertNil(t, only.Shown())
 	y := only.Begin()
 	testza.AssertEqual(t, "zsh in app", y.Title())
 	testza.AssertEqual(t, []*Session{y}, only.Sessions())
+	testza.AssertEqual(t, []*Session{x}, shells.Sessions())
 	testza.AssertEqual(t, []*Session{x, y}, r.Sessions())
 	testza.AssertEqual(t, "bash", r.Next(), "what the user chose stays")
 }
