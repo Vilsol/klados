@@ -114,7 +114,7 @@ func TestApply_ProblemsAndLeaving(t *testing.T) {
 	// With nothing in it nothing is asked.
 	u.press("Ctrl+O")
 	testza.AssertEqual(t, "", u.manifest())
-	u.press("Escape", "Tab", "Escape")
+	u.press("Escape", "Escape")
 	u.misses("dialog", "…")
 }
 

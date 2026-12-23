@@ -96,6 +96,9 @@ func TestAWholeSession(t *testing.T) {
 		u.press("Ctrl+K")
 		u.types(c.Title)
 		u.press("Enter", "Escape")
+		if u.client.draft != nil {
+			u.press("Escape")
+		}
 		if u.client.sh.Place().Context == "" {
 			u.click("item", "prod")
 		}

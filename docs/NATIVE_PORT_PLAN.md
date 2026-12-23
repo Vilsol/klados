@@ -1253,8 +1253,8 @@ Parallel: {N3.1, N3.2, N3.5}, {N3.3, N3.4, N3.6}, {N3.7, N3.8}, N3.9.
   connection lets dry runs pass for that, if the call says that it is one
   (`cluster.DryRuns`) and the request has `dryRun=All`; the previews of plugins
   stay refused there, as before.
-- **Nothing typed is lost** without a question: Escape, Cancel and closing the window
-  ask. With the dialog the text is gone, and it is in no log.
+- **Nothing typed is lost** without a question: Escape (twice, from within the text),
+  Cancel and closing the window ask. With the dialog the text is gone, and it is in no log.
 - **Completion** (Ctrl+Space, or as one types) and hover come from
   `SchemaService.GetSchema`, read once per kind; the YAML tab has them too.
 - **Otherwise than in the web app, on purpose:** the trial and its diff, the checks,

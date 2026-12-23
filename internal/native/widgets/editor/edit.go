@@ -36,7 +36,7 @@ func (e *Editor) editKey(ev *gui.Event, w *gui.Window) bool {
 	ctrl, shift, alt := pressed(ev)
 	d := e.S.Doc
 	switch k := ev.KeyCode; {
-	case k == gui.KeyEscape:
+	case k == gui.KeyEscape && !e.leaves: // once more, it is for what the text is in
 		e.leaves = true
 	case k == gui.KeyTab && !ctrl && !alt:
 		if e.leaves {
