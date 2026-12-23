@@ -3981,7 +3981,7 @@ too. A palette command (`plugin_command`) has no answer, so it begins none.
 | Of one plugin | 4 at a time | the fifth ends at once, with what its first call did |
 | Of all plugins | 16 at a time | the same |
 | Share of the executor | one step at a time for all operations of a plugin, then a rest for as long as it took | they wait. So enrichers and data functions have at least half |
-| Writes | 1,000 for the whole operation | the next ones are refused, which ends it |
+| Writes | 1,000 for the whole operation; a kind, namespace or name of 1 KiB, as for any command | the next ones are refused, which ends it |
 | Text | 300 bytes of `message` are kept; 256 KiB an answer | an `error`; five within a minute degrade the plugin |
 | The same action on the same object | once at a time | the click is `refused` (`busy`) |
 | Ended ones | the last 20 of all plugins are listed, until klados ends | the oldest is forgotten; the log has them all |
@@ -3991,7 +3991,7 @@ all steps together, as for a command: "Changed 3 nodes: a, b, c. …".
 
 | What happens | Status | Last call (`cancel: true`) | |
 |---|---|---|---|
-| The plugin says `ok`, `sent` or `error` | that | no | `onSuccess`'s toast and refresh, `refresh`, field errors dropped |
+| The plugin says `ok`, `sent` or `error` | that | no | `ok`: the toast and the refresh of `onSuccess`. Field errors are not shown |
 | Cancel | `cancelled` | yes, it may write | takes effect after the step in progress; if that says that it is done, it is done |
 | 30 minutes, 1,000 calls, too many operations | `error` | yes, it may write | "It ended early: …" |
 | A write was refused, in any step | `refused` when nothing was changed, else `error` | yes, it may write what it may | |
@@ -4005,8 +4005,8 @@ all steps together, as for a command: "Changed 3 nodes: a, b, c. …".
 
 - **The answers** besides `running` are those of a command. The `id` is the plugin's
   own; that of the first answer comes with every call, and may be missing:
-  `invocationId` is the same in all of them too, as are target, arguments, form values
-  and `mutates`. `refresh` counts in every answer. `fraction` is held to 0 to 1.
+  `invocationId`, target, arguments and form values are the same in all of them too.
+  `refresh` counts in every answer. `fraction` is held to 0 to 1.
 - **The last call** is for cleaning up. Its `message` is shown after klados' words, and
   whatever else it answers is not followed.
 - **Nobody is left alone with one.** When a click was answered before the plugin said
