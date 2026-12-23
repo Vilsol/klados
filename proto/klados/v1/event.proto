@@ -3,8 +3,8 @@ syntax = "proto3";
 package klados.v1;
 
 // EventService is the push plane of the split server. It replaces the Wails
-// event bus: each frontend Events.On(topic) opens one Subscribe stream
-// (multiplexed over HTTP/2), and cancelling the stream unsubscribes.
+// event bus: a window has one Subscribe stream of every topic, from which its
+// Events.On(topic) listeners are served.
 //
 // Events are coalesced server-side into batches (flush-window based) so a
 // burst of Kubernetes watch events becomes one frame instead of N.
@@ -25,6 +25,7 @@ message PublishResponse {}
 message SubscribeRequest {
   // Exact event names, e.g. "status:{ctx}:connection", "portforward:{ctx}:updated".
   // Topics are opaque strings matched exactly — same semantics as Events.On.
+  // "*" alone is every event.
   repeated string topics = 1;
 }
 

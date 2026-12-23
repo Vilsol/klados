@@ -17,29 +17,35 @@ export interface WailsEvent {
 // biome-ignore lint/suspicious/noExplicitAny: callbacks declare narrowed payload shapes
 type EventCallback = (ev: any) => void;
 
+/** The topic of the server's hub (AllTopics in internal/server/hub.go) that gets every event. */
+const ALL_TOPICS = "*";
+const RETRY_FIRST_MS = 500;
+const RETRY_MAX_MS = 5000;
+
 /**
  * All Events.On subscriptions share ONE Connect server-stream. Browsers only
  * get HTTP/2 over TLS; on plain HTTP/1.1 each held-open stream eats one of
  * the ~6 connections per origin, so per-topic streams starve every other
- * request. Instead, when the topic set changes the mux opens a replacement
- * stream carrying the full set and only tears the old one down once the new
- * one is live (the server acks with an empty first batch) — make-before-
- * break, so no watch events fall in the gap. Duplicates during the overlap
- * are harmless: watch applies are keyed upserts/deletes.
+ * request. It carries every topic: a stream of only those listened to had to
+ * be replaced with every page, which lost what was said meanwhile.
+ *
+ * What is said while there is no stream is lost, too: "events:open" says when
+ * there is one, the first time and after each interruption, for whoever has to
+ * read the state again then.
  */
 class EventMux {
 	private topics = new Map<string, Set<EventCallback>>();
-	private current: AbortController | null = null;
-	private reopenScheduled = false;
-	private generation = 0;
-	private backoff = 500;
+	private listening = false;
 
 	on(name: string, cb: EventCallback): () => void {
+		if (!this.listening) {
+			this.listening = true;
+			void this.listen();
+		}
 		let set = this.topics.get(name);
 		if (!set) {
 			set = new Set();
 			this.topics.set(name, set);
-			this.scheduleReopen();
 		}
 		set.add(cb);
 
@@ -49,66 +55,45 @@ class EventMux {
 			callbacks.delete(cb);
 			if (callbacks.size === 0) {
 				this.topics.delete(name);
-				this.scheduleReopen();
 			}
 		};
 	}
 
-	// Coalesce bursts of subscription changes (page mounts register several
-	// topics in one tick) into a single stream reopen. A microtask coalesces
-	// same-tick subscriptions without adding wall-clock latency — important
-	// because a subscribe-then-immediately-await-reply handshake (pop-out
-	// panels) must get its subscription live as fast as possible.
-	private scheduleReopen() {
-		if (this.reopenScheduled) return;
-		this.reopenScheduled = true;
-		queueMicrotask(() => {
-			this.reopenScheduled = false;
-			this.reopen();
-		});
+	private say(name: string, data: () => unknown) {
+		const callbacks = this.topics.get(name);
+		if (!callbacks) return;
+		const payload = { name, data: data() };
+		for (const cb of [...callbacks]) {
+			try {
+				cb(payload);
+			} catch (e) {
+				// Of one listener: the others hear this and what follows.
+				// biome-ignore lint/suspicious/noConsole: main.ts forwards console output to the server log
+				console.error(`events: a listener of ${name} failed`, e);
+			}
+		}
 	}
 
-	private reopen() {
-		const gen = ++this.generation;
-		const names = Array.from(this.topics.keys());
-
-		if (names.length === 0) {
-			this.current?.abort();
-			this.current = null;
-			return;
-		}
-
-		const ac = new AbortController();
-		const previous = this.current;
-		this.current = ac;
-
-		(async () => {
-			while (!ac.signal.aborted && gen === this.generation) {
-				try {
-					const stream = events.subscribe({ topics: names }, { signal: ac.signal });
-					let acked = false;
-					for await (const batch of stream) {
-						this.backoff = 500;
-						if (!acked) {
-							// New stream is live — retire the one it replaces.
-							acked = true;
-							previous?.abort();
-						}
-						for (const ev of batch.events) {
-							const callbacks = this.topics.get(ev.name);
-							if (!callbacks) continue;
-							const payload = { name: ev.name, data: fromJsonBytes(ev.payloadJson) };
-							for (const cb of callbacks) cb(payload);
-						}
+	private async listen() {
+		for (let backoff = RETRY_FIRST_MS; ; backoff = Math.min(backoff * 2, RETRY_MAX_MS)) {
+			try {
+				let open = false;
+				for await (const batch of events.subscribe({ topics: [ALL_TOPICS] })) {
+					backoff = RETRY_FIRST_MS;
+					if (!open) {
+						// The server's first batch is empty and says that it listens.
+						open = true;
+						this.say("events:open", () => null);
 					}
-				} catch {
-					// aborted or transport error — fall through to backoff/retry
+					for (const ev of batch.events) {
+						this.say(ev.name, () => fromJsonBytes(ev.payloadJson));
+					}
 				}
-				if (ac.signal.aborted || gen !== this.generation) return;
-				await new Promise((r) => setTimeout(r, this.backoff));
-				this.backoff = Math.min(this.backoff * 2, 5000);
+			} catch {
+				// transport error: fall through to backoff/retry
 			}
-		})();
+			await new Promise((r) => setTimeout(r, backoff));
+		}
 	}
 }
 

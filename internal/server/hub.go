@@ -29,6 +29,9 @@ const (
 	maxPending = 16384
 	// maxBatch bounds a single flush so one frame can't grow unboundedly.
 	maxBatch = 2048
+	// AllTopics subscribes to every topic: a page that listens to more while it
+	// is open needs no other stream for it, between which events would be lost.
+	AllTopics = "*"
 )
 
 // subscriber owns a mutex-guarded pending queue drained by Run. Emit never
@@ -64,7 +67,8 @@ func NewHub(ctx context.Context) *Hub {
 	}
 }
 
-// Emit publishes an event to every subscriber of the exact topic name.
+// Emit publishes an event to every subscriber of the exact topic name or of
+// AllTopics.
 // Signature matches the emitEvent closures threaded through the codebase.
 func (h *Hub) Emit(name string, data any) {
 	var payload []byte
@@ -79,9 +83,10 @@ func (h *Hub) Emit(name string, data any) {
 	ev := Event{Name: name, PayloadJSON: payload}
 
 	h.mu.RLock()
-	subs := h.subs[name]
-	for s := range subs {
-		s.enqueue(ev)
+	for _, topic := range []string{name, AllTopics} {
+		for s := range h.subs[topic] {
+			s.enqueue(ev)
+		}
 	}
 	locals := h.locals[name]
 	handlers := make([]func([]byte), 0, len(locals))

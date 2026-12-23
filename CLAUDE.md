@@ -188,7 +188,7 @@ Adding a new resource type requires: a `Descriptor` in `internal/resource/builti
 
 ### Events
 
-Frontend code still imports `Events` from `@wailsio/runtime`, but a Vite alias resolves that to `src/lib/transport/wails-runtime.ts`, which backs `Events.On(topic)` with one Connect server-stream per subscription (auto-reconnect with backoff) and `Events.Emit` with `EventService.Publish`. Callbacks receive `{ name, data }` — always unwrap with `wailsEvent.data`. `Events.On()` returns an unsubscribe function. On the server these topics go through `server.Hub` (coalesces bursts, ~75ms); they are small UI events (`status:`, `cluster:`, `discovery:`, `portforward:`, `config:updated`, ...), never list data.
+Frontend code still imports `Events` from `@wailsio/runtime`, but a Vite alias resolves that to `src/lib/transport/wails-runtime.ts`, which backs every `Events.On(topic)` of a window with one Connect server-stream of all topics (auto-reconnect with backoff; the local topic `events:open` says when it listens, first and again: what was said before is lost, so read the state then) and `Events.Emit` with `EventService.Publish`. Callbacks receive `{ name, data }` — always unwrap with `wailsEvent.data`. `Events.On()` returns an unsubscribe function. On the server these topics go through `server.Hub` (coalesces bursts, ~75ms); they are small UI events (`status:`, `cluster:`, `discovery:`, `portforward:`, `config:updated`, ...), never list data.
 
 ### Context ids
 
