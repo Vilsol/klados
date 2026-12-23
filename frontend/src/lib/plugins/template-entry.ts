@@ -17,7 +17,9 @@ export type TemplateSlot =
   | "listBanner"
   | "command"
   | "statusBar"
-  | "headerWidget";
+  | "headerWidget"
+  | "settings"
+  | "createForm";
 
 /** A template of an active plugin, as ListPlugins tells it (ui.Slot in internal/plugin/ui/slots.go). */
 export interface TemplateEntry {

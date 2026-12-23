@@ -1,0 +1,7 @@
+- effect:
+    navigate:
+      page: nodes
+      to: page
+  key: onClick:open-the-node-overview
+  kind: navigate
+  label: Open the node overview

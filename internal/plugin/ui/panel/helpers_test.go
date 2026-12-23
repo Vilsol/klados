@@ -138,10 +138,10 @@ func (w *world) Plugin(name string) (Plugin, bool) {
 	return p, ok
 }
 
-func (w *world) Settings(string) map[string]any {
+func (w *world) Settings(string) (map[string]any, []string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.settings
+	return w.settings, nil
 }
 
 func (w *world) WatchSettings(_ string, fn func()) func() { return w.settingsSubs.add(fn) }
@@ -227,7 +227,7 @@ func (f fakeWatch) Current() (*realtime.Record, realtime.Status) {
 func (f fakeWatch) Subscribe(fn func()) func() { return f.o.add(fn) }
 
 func (f fakeObjects) Watch(_ context.Context, ref realtime.ObjectRef, _ realtime.Fidelity, cells []string) (realtime.ObjectWatch, func(), error) {
-	testza.AssertEqual(f.t, cellsOf(f.overview()), cells, "a panel requires no cells but those that it shows")
+	testza.AssertEqual(f.t, fieldCells(f.overview()), cells, "a panel requires no cells but those that it shows")
 	o := f.object(ref)
 	f.locked(func() { o.holds++; f.watched++ })
 	return fakeWatch{f.world, o}, sync.OnceFunc(func() { f.locked(func() { o.holds-- }) }), nil

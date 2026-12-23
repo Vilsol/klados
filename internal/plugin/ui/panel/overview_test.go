@@ -38,7 +38,7 @@ func TestOverviewFields(t *testing.T) {
 		w.fields = []resource.OverviewField{{Label: "Status", Expr: "status.statusDisplay", RenderType: resource.RenderBadge}, {Label: "Restarts", Expr: "status.restartCount", Plugin: "slow"}}
 		var set *realtime.ColumnSet
 		put := func(cells ...realtime.Cell) {
-			set = realtime.NewColumnSet(realtime.NextVersion(), cellsOf(w.overview()))
+			set = realtime.NewColumnSet(realtime.NextVersion(), fieldCells(w.overview()))
 			rec := &realtime.Record{UID: "u1", Namespace: "shop", Name: "web", Version: realtime.NextVersion(), Columns: set, Cells: cells,
 				Object: []byte(`{"metadata": {"name": "web", "namespace": "shop", "uid": "u1"}}`)}
 			w.set(pod("web"), rec, realtime.StateLive, "")

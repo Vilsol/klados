@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/MarvinJWendt/testza"
 
@@ -107,11 +108,11 @@ func TestConformanceModels(t *testing.T) {
 					check(e)
 				}
 			case map[string]any:
-				// A point of a chart has its time there.
-				if _, point := v["v"]; point {
-					return
+				kind, ok := v["t"].(string)
+				if _, err := time.Parse(time.RFC3339, kind); err == nil {
+					ok = false // a point of a chart
 				}
-				if kind, ok := v["t"].(string); ok && kind != "action" && kind != "dialog" && kind != "input" {
+				if ok && kind != "action" && kind != "dialog" && kind != "input" {
 					_, block := blockTypes[kind]
 					_, value := valueTypes[kind]
 					testza.AssertTrue(t, block || value, name+": "+kind)

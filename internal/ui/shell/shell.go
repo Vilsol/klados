@@ -16,9 +16,11 @@ import (
 	"strings"
 
 	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/ui/backend"
 	"github.com/Vilsol/klados/internal/ui/events"
+	"github.com/Vilsol/klados/internal/ui/panelview"
 	"github.com/Vilsol/klados/internal/ui/state"
 )
 
@@ -44,6 +46,25 @@ type Place struct {
 	// is none.
 	Object ObjectID
 	Full   bool
+	// Plugin is shown in the place of all that, the zero one for nothing.
+	Plugin PluginPage
+}
+
+// PluginPage is a page of a plugin, with its params as JSON; without a Plugin
+// it is the one that manages them.
+type PluginPage struct{ Plugin, ID, Params string }
+
+// ManagePlugins is that page. It needs no cluster.
+var ManagePlugins = PluginPage{ID: "manage"}
+
+// ClusterOverview is klados' own page of the active context.
+var ClusterOverview = PluginPage{Plugin: ui.App, ID: "cluster"}
+
+// OpenPlugin shows a page of a plugin for the active context, or ManagePlugins.
+func (s *Shell) OpenPlugin(p PluginPage) {
+	if at := s.Place(); at.Context != "" || p == ManagePlugins {
+		s.Go(Place{Context: at.Context, GVR: at.GVR, Plugin: p})
+	}
 }
 
 // Options of a Shell.
@@ -63,6 +84,8 @@ type Options struct {
 	RowHeight, CompactRowHeight float32
 	// Gutter of the lists (list.Options).
 	Gutter float32
+	// Columns are those that plugins add to the lists of a kind, nil for none.
+	Columns func(gvr string) []panelview.PluginColumn
 	// Tab is the tab of the open object that the next run is to open it with, ""
 	// for the first one.
 	Tab func() string
@@ -91,10 +114,8 @@ type Shell struct {
 	scope  context.Context
 	lists  []*List
 	object *Object
-	// cluster stands for the cluster in its overview, nil elsewhere.
-	cluster *Object
-	notice  string
-	said    string
+	notice string
+	said   string
 	// down: the cluster on screen is unreachable.
 	down bool
 	// looked has the contexts that were looked through for leftovers since they
@@ -171,6 +192,9 @@ func (s *Shell) Go(p Place) {
 // one on screen now.
 func (s *Shell) complete(p Place) Place {
 	if p.Context == "" {
+		if p.Plugin == ManagePlugins {
+			return Place{Plugin: p.Plugin}
+		}
 		return Place{}
 	}
 	if p.GVR == "" {
@@ -279,8 +303,8 @@ func (s *Shell) OpenObject(o ObjectID) {
 	}
 	was := p.Object
 	p.Object = o
-	if p.GVR == Overview {
-		p.GVR = o.GVR // it has no room beside it
+	if p.Plugin != (PluginPage{}) {
+		p.Plugin, p.Full = PluginPage{}, true // there is no list beside it
 	}
 	if was != (ObjectID{}) && was.GVR == p.GVR && o.GVR == p.GVR && !p.Full {
 		s.replace(p)
@@ -377,22 +401,13 @@ func (s *Shell) show() {
 	snap, p := s.Snapshot(), s.Place()
 	if snap.Scope != s.scope {
 		// Its end ended all of them.
-		s.scope, s.lists, s.object, s.cluster = snap.Scope, nil, nil, nil
+		s.scope, s.lists, s.object = snap.Scope, nil, nil
 	}
 	if snap.Active == "" || snap.Active != p.Context {
 		return
 	}
-	switch {
-	case p.GVR != Overview:
+	if p.Plugin == (PluginPage{}) {
 		s.showList(p.GVR, snap)
-		if s.cluster != nil {
-			s.cluster.cancel()
-			s.cluster = nil
-		}
-	case s.cluster == nil:
-		ctx, cancel := context.WithCancel(s.scope)
-		kc, _ := s.active()
-		s.cluster = &Object{ID: ObjectID{GVR: Overview, Name: kc.DisplayName}, Ref: realtime.ObjectRef{Context: string(p.Context)}, Kind: "cluster", Ctx: ctx, cancel: cancel}
 	}
 	if s.object != nil && s.object.ID != p.Object {
 		s.object.cancel()
@@ -422,18 +437,10 @@ func (s *Shell) showList(gvr string, snap *state.Snapshot) {
 
 // List is the one on screen, nil for none.
 func (s *Shell) List() *List {
-	if p := s.Place(); p.Context == "" || p.GVR == Overview || len(s.lists) == 0 {
+	if p := s.Place(); p.Context == "" || p.Plugin != (PluginPage{}) || len(s.lists) == 0 {
 		return nil
 	}
 	return s.lists[0]
-}
-
-// Cluster is what the overview is about, nil while it is not the place.
-func (s *Shell) Cluster() *Object {
-	if s.Place().GVR != Overview {
-		return nil
-	}
-	return s.cluster
 }
 
 // Object is the one that is open, nil for none.
@@ -446,11 +453,8 @@ func (s *Shell) Object() *Object {
 
 // Label is what a kind is called: as in the sidebar, or its Kind.
 func (s *Shell) Label(gvr string) string {
-	switch gvr {
-	case eventStream.GVR:
+	if gvr == eventStream.GVR {
 		return eventStream.Label
-	case Overview:
-		return overview.Label
 	}
 	snap := s.Snapshot()
 	for _, g := range snap.Groups {

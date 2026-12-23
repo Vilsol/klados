@@ -150,11 +150,15 @@ func TestPanelGateRefusesWhatIsNotInstalledEnabledOrLoaded(t *testing.T) {
 			r.Slot, r.TemplateID, r.Target, r.Params = "page", "home", nil, []byte(params)
 		})
 	}
-	for name, tc := range map[string]struct {
+	type refused struct {
 		req  realtime.PanelRequest
 		code realtime.ErrorCode
 		text string
-	}{
+	}
+	table := func(of realtime.PanelTable, text string) refused {
+		return refused{with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Host.Tables = map[string]realtime.PanelTable{"b0": of} }), realtime.CodeInvalidArgument, text}
+	}
+	for name, tc := range map[string]refused{
 		"unknown context":       {nodeTab("p", "k9"), realtime.CodeNotFound, `unknown cluster context "k9"`},
 		"not connected":         {nodeTab("p", "k3"), realtime.CodeUnavailable, "cluster ctx-k3 is not connected"},
 		"not installed":         {nodeTab("nope", "k1"), realtime.CodeNotFound, `plugin "nope" is not installed`},
@@ -197,6 +201,17 @@ func TestPanelGateRefusesWhatIsNotInstalledEnabledOrLoaded(t *testing.T) {
 		"long tab": {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) {
 			r.Host.Tabs = map[string]string{"b0": strings.Repeat("x", realtime.MaxPanelTabLen+1)}
 		}), realtime.CodeInvalidArgument, "512 bytes"},
+		"too many tables": {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) {
+			r.Host.Tables = map[string]realtime.PanelTable{}
+			for i := range realtime.MaxPanelTables + 1 {
+				r.Host.Tables[fmt.Sprint(i)] = realtime.PanelTable{}
+			}
+		}), realtime.CodeInvalidArgument, "32 tables"},
+		"too many rows": table(realtime.PanelTable{Count: realtime.MaxPanelRows + 1}, "200 rows"),
+		"row -1":        table(realtime.PanelTable{Offset: -1}, "200 rows"),
+		"too many open": table(realtime.PanelTable{Expanded: make([]string, realtime.MaxPanelRows+1)}, "200 rows"),
+		"long search":   table(realtime.PanelTable{Search: strings.Repeat("x", realtime.MaxPanelTabLen+1)}, "512 bytes"),
+		"long row":      table(realtime.PanelTable{Expanded: []string{strings.Repeat("x", 5000)}}, "4096 for a row"),
 	} {
 		_, err := g.Open(context.Background(), tc.req, func() {})
 		testza.AssertEqual(t, tc.code, realtime.CodeOf(err), name)

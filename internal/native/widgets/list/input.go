@@ -120,7 +120,17 @@ func (l *List) press(row int, w *gui.Window) {
 	l.again(w)
 }
 
+// Aimed says whether the pointer is on the rows, and moved a moment ago: what
+// moves the rows now has a click meet another one.
+func (l *List) Aimed(w *gui.Window, now time.Time) bool {
+	return (w.IsHovered(l.id("body-pinned")) || w.IsHovered(l.id("body-main"))) && now.Sub(l.movedAt) < AimTime
+}
+
+// AimTime is how long a pointer that rests may still be about to click.
+const AimTime = 3 * time.Second
+
 func (l *List) onMove(ctx gui.EventCtx) {
+	l.movedAt = time.Now()
 	l.pointAt(ctx)
 	before := l.T.Version()
 	l.T.Point(ctx.Event.MouseY)

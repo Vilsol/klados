@@ -1,0 +1,264 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "paged-table",
+  "label": "Paged table",
+  "blocks": [
+    {
+      "t": "table",
+      "k": "0",
+      "source": "paged",
+      "title": "Inventory (3,412)",
+      "total": 3412,
+      "search": true,
+      "window": {
+        "offset": 100,
+        "count": 4,
+        "found": 3412
+      },
+      "columns": [
+        {
+          "id": "name",
+          "label": "Name",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "state",
+          "label": "State",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "pruned",
+          "label": "Pruned",
+          "align": "start",
+          "width": "auto",
+          "sortable": false
+        }
+      ],
+      "rows": [
+        {
+          "k": "apps_Deployment/shop/web-100",
+          "cells": [
+            {
+              "t": "text",
+              "text": "web-100",
+              "sort": "web-100"
+            },
+            {
+              "t": "badge",
+              "text": "Ready",
+              "tone": "ok",
+              "sort": "x"
+            },
+            {
+              "t": "icon",
+              "icon": "check",
+              "label": "Pruned"
+            }
+          ],
+          "actions": [
+            {
+              "t": "action",
+              "k": "0[apps_Deployment/shop/web-100]:copy",
+              "id": "copy",
+              "label": "Copy",
+              "kind": "copy",
+              "mutates": false
+            }
+          ],
+          "expandable": true
+        },
+        {
+          "k": "apps_Deployment/shop/web-101",
+          "cells": [
+            {
+              "t": "text",
+              "text": "web-101",
+              "sort": "web-101"
+            },
+            {
+              "t": "badge",
+              "text": "Ready",
+              "tone": "ok",
+              "sort": "x"
+            },
+            {
+              "t": "icon",
+              "icon": "check",
+              "label": "Pruned"
+            }
+          ],
+          "actions": [
+            {
+              "t": "action",
+              "k": "0[apps_Deployment/shop/web-101]:copy",
+              "id": "copy",
+              "label": "Copy",
+              "kind": "copy",
+              "mutates": false
+            }
+          ],
+          "expandable": true
+        },
+        {
+          "k": "apps_Deployment/shop/web-102",
+          "cells": [
+            {
+              "t": "text",
+              "text": "web-102",
+              "sort": "web-102"
+            },
+            {
+              "t": "badge",
+              "text": "Failed",
+              "tone": "error",
+              "sort": "x"
+            },
+            {
+              "t": "icon",
+              "icon": "check",
+              "label": "Pruned"
+            }
+          ],
+          "actions": [
+            {
+              "t": "action",
+              "k": "0[apps_Deployment/shop/web-102]:copy",
+              "id": "copy",
+              "label": "Copy",
+              "kind": "copy",
+              "mutates": false
+            }
+          ],
+          "expandable": true,
+          "expanded": [
+            {
+              "t": "text",
+              "k": "0[apps_Deployment/shop/web-102]/0",
+              "text": "Applied by the last reconciliation"
+            }
+          ]
+        },
+        {
+          "k": "apps_Deployment/shop/web-103",
+          "cells": [
+            {
+              "t": "text",
+              "text": "web-103",
+              "sort": "web-103"
+            },
+            {
+              "t": "badge",
+              "text": "Ready",
+              "tone": "ok",
+              "sort": "x"
+            },
+            {
+              "t": "icon",
+              "icon": "check",
+              "label": "Pruned"
+            }
+          ],
+          "actions": [
+            {
+              "t": "action",
+              "k": "0[apps_Deployment/shop/web-103]:copy",
+              "id": "copy",
+              "label": "Copy",
+              "kind": "copy",
+              "mutates": false
+            }
+          ],
+          "expandable": true
+        }
+      ],
+      "select": "none",
+      "empty": "Nothing is applied",
+      "defaultSort": {
+        "column": "name"
+      }
+    },
+    {
+      "t": "table",
+      "k": "1",
+      "source": "paged",
+      "title": "Nothing found",
+      "total": 12,
+      "search": true,
+      "window": {
+        "offset": 0,
+        "count": 0,
+        "found": 0
+      },
+      "columns": [
+        {
+          "id": "name",
+          "label": "Name",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "state",
+          "label": "State",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "pruned",
+          "label": "Pruned",
+          "align": "start",
+          "width": "auto",
+          "sortable": false
+        }
+      ],
+      "rows": [],
+      "select": "none",
+      "empty": "Nothing is applied"
+    },
+    {
+      "t": "table",
+      "k": "2",
+      "source": "paged",
+      "title": "Nothing there",
+      "total": 0,
+      "search": true,
+      "window": {
+        "offset": 0,
+        "count": 0,
+        "found": 0
+      },
+      "columns": [
+        {
+          "id": "name",
+          "label": "Name",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "state",
+          "label": "State",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "pruned",
+          "label": "Pruned",
+          "align": "start",
+          "width": "auto",
+          "sortable": false
+        }
+      ],
+      "rows": [],
+      "select": "none",
+      "empty": "Nothing is applied"
+    }
+  ]
+}

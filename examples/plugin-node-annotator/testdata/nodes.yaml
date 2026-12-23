@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: List
+items:
+  - apiVersion: v1
+    kind: Node
+    metadata: {name: worker-a, uid: a, creationTimestamp: "2026-12-01T00:00:00Z"}
+    spec: {taints: [{key: node-role.kubernetes.io/control-plane, effect: NoSchedule}, {key: dedicated, value: gpu, effect: NoSchedule}]}
+    status: {capacity: {cpu: "4", memory: 16Gi}, conditions: [{type: Ready, status: "True"}]}
+  - apiVersion: v1
+    kind: Node
+    metadata: {name: worker-b, uid: b, creationTimestamp: "2026-12-10T00:00:00Z", annotations: {klados.io/checked-at: "2026-12-19T12:00:00Z"}}
+    spec: {unschedulable: true}
+    status: {capacity: {cpu: "8", memory: 32Gi}, conditions: [{type: Ready, status: "False", reason: KubeletNotReady}]}

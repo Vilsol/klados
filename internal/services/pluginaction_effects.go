@@ -110,7 +110,7 @@ func verbs(v ...string) func(*ui.ResolvedAction) []string {
 
 // actionEffects is the one place that says what an action of each kind does.
 // Those without run are refused as not supported yet, after every check:
-// download is T26's (docs/PLUGIN_UI.md, 14.3) and saveSettings T32's.
+// download is T26's (docs/PLUGIN_UI.md, 14.3).
 var actionEffects = effectTable(map[string]actionEffect{
 	"open":      {what: "opening an object", run: perform},
 	"navigate":  {what: "navigating", run: perform},
@@ -135,7 +135,7 @@ var actionEffects = effectTable(map[string]actionEffect{
 			return []string{"create"}
 		},
 	},
-	"saveSettings": {what: "saving settings", acts: true},
+	"saveSettings": {what: "saving settings", acts: true, run: saveSettings},
 })
 
 func (e actionEffect) changes(a *ui.ResolvedAction) bool { return e.mutates != nil && e.mutates(a) }

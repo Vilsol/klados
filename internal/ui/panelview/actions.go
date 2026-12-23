@@ -146,6 +146,24 @@ func whyOff(a *model.Action) string {
 	return why
 }
 
+// ChangesAtOnce is klados' word on an action that changes a cluster and has no
+// question of its own, "" for the others. The web app has the same
+// (actions/state.ts).
+func ChangesAtOnce(a *model.Action) string {
+	if !a.Mutates || a.Confirm != nil || whyOff(a) != "" {
+		return ""
+	}
+	what := "the cluster"
+	if t := a.Target; t != nil && t.Name != "" {
+		gvr := Or(t.Gvr, "")
+		what = strings.TrimSpace(Plain(gvr[strings.LastIndexByte(gvr, '.')+1:]) + " " + Plain(t.Name))
+	}
+	if a.Kind == model.ActionKindCommand {
+		return "The plugin's program may change " + what + " at once"
+	}
+	return "Changes " + what + " at once"
+}
+
 // Running says whether that action of that row, which its key names, is under
 // way, a question about it included.
 func (r *Actions) Running(a *model.Action) bool { return r.RunningRow(a, nil) }
@@ -339,8 +357,7 @@ func (r *Actions) report(c *click, res *services.ActionResult) {
 			text = c.label + ": sent. The plugin does not say how it ends."
 		}
 		r.w.Tell(Toast{Tone: "info", Text: text, For: shortToast})
-	case services.ActionRunning:
-		r.w.Tell(Toast{Tone: "info", Text: c.label + " goes on", For: shortToast})
+	case services.ActionRunning: // the window shows the operation, and how it ends
 	case services.ActionRefused:
 		r.w.Tell(Toast{Tone: "warn", Text: c.label + ": " + message("not allowed"), For: longToast})
 	case services.ActionFailed:
@@ -397,6 +414,9 @@ type Question struct {
 	Asking    bool
 	Changes   *services.ActionPreview
 	NoPreview string
+	// Read: it has been on the screen for as long as it takes to read it. Until
+	// then a yes is the second of two clicks, or a key that was still down.
+	Read bool
 
 	click *click
 }

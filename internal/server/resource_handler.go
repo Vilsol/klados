@@ -98,6 +98,16 @@ func (h *ResourceHandler) CreateResource(ctx context.Context, req *kladosv1.Muta
 	return jsonResponse(result)
 }
 
+func (h *ResourceHandler) TryCreateResource(ctx context.Context, req *kladosv1.MutateResourceRequest) (*kladosv1.EmptyResponse, error) {
+	m := req
+	var obj map[string]any
+	if err := json.Unmarshal(m.GetObjectJson(), &obj); err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+	}
+	_, err := h.svc.For(ctx).TryCreate(m.GetContext(), m.GetGvr(), m.GetNamespace(), obj)
+	return apiEmpty(err)
+}
+
 func (h *ResourceHandler) UpdateResource(ctx context.Context, req *kladosv1.MutateResourceRequest) (*kladosv1.JsonResponse, error) {
 	m := req
 	var obj map[string]any

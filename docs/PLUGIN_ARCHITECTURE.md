@@ -140,7 +140,7 @@ cert-manager-1.0.0.oci.tar.gz
         ├── <manifest>              references layers below
         ├── <config>                plugin manifest.json
         ├── <layer-wasm>            plugin.wasm
-        └── <layer-ui>              ui/ directory as tar
+        └── <layer-ui>              ui/ and assets/ as tar
 ```
 
 On import, the host detects compression by checking gzip magic bytes (`1f 8b`) and handles both formats transparently.
@@ -161,6 +161,17 @@ Same artifact structure, pushed to any OCI-compliant registry (GHCR, Docker Hub,
 Media type versions are independent from manifest schema versions. Media type versions change when the packaging structure changes; manifest schema versions change when manifest content changes.
 
 ### CLI Commands
+
+For authors, all without a cluster and apart from klados' settings ([plugin-ui](plugin-ui/README.md)):
+
+```
+klados plugin init ./my-plugin                           → a plugin that works, with test cases; --wasm adds a module in Go
+klados plugin check ./my-plugin                          → all that klados would say of it; --watch, --json, --strict
+klados plugin preview ./my-plugin --serve                → its templates in the browser, in every state
+klados plugin test ./my-plugin                           → the cases in testdata/; --update writes what is expected
+```
+
+An archive has `manifest.json`, the module, `ui/`, `assets/` and `descriptors/`, and nothing else of the folder.
 
 ```
 klados plugin pack ./cert-manager/                      → cert-manager-1.0.0.oci.tar.gz
@@ -189,9 +200,9 @@ A plugin is code of a stranger. klados runs none before the user agreed to what 
 | replaces an older version and asks for nothing that the user has not agreed to | installs it without a question, and says so |
 | asks for a permission more; is older, or klados cannot tell; comes from another registry repository, or from a file while the installed one came from a registry (or the other way round); calls itself something else (`displayName`); has other JavaScript than the user trusted | asks, says which of these it is, and marks what is new |
 
-The question says what the plugin may read and change, by kind, the most dangerous first (`plugin.Grants`; docs/PLUGIN_UI.md, 7.4), and what of it nothing in the plugin uses. A no throws the staged files away: the installed version, its storage and its consent stay as they were. A yes installs the files that were looked at, whatever became of where they came from. When what the question compared changed meanwhile (another upgrade, files on disk), nothing is installed and klados asks again. A plugin whose files do not load is not installed.
+The question says what the plugin may read and change, by kind, the most dangerous first (`plugin.Grants`; docs/PLUGIN_UI.md, 7.4), and what of it nothing in the plugin uses. So that nothing drowns in it, a manifest may ask for at most 200 kinds, and a version that is more than letters, digits and `.+~_-` stands in quotes. A no throws the staged files away: the installed version, its storage and its consent stay as they were. A yes installs the files that were looked at, whatever became of where they came from. When what the question compared changed meanwhile (another upgrade, the manifest or the JavaScript on disk), nothing is installed and klados asks again. A plugin whose files do not load is not installed.
 
-**What is kept.** `plugins.json`, beside `config.json`, has for each plugin its folder, name, version, source, the permissions, the digest of the manifest and of the JavaScript that were agreed to (`plugin.Consent`). Nothing that a plugin reaches writes it: not its archive, its storage, its `/data` or its templates. JavaScript that the user trusts with the whole of klados can answer a question for the user, and the text of that switch says so. Uninstalling a plugin removes its consent. A file that is corrupt is moved aside, and agrees to nothing.
+**What is kept.** `plugins.json`, beside `config.json`, has which plugins are disabled, and for each plugin its folder, name, version, source, the permissions, the digest of the manifest and of the JavaScript that were agreed to (`plugin.Consent`). Nothing that a plugin reaches writes it: not its archive, its storage, its `/data` or its templates. JavaScript that the user trusts with the whole of klados can answer a question for the user, and the text of that switch says so. Uninstalling a plugin removes its consent. A file that is corrupt is moved aside, and agrees to nothing.
 
 **At each load** the manifest on disk is held to the consent. A plugin that nobody agreed to, or whose manifest asks for more by now, is listed as "Off until you agree" (status `asks`), and nothing but its manifest is read. So is a folder with the name of an agreed plugin in its manifest and another folder name; it takes neither the name nor the storage. Other changes of the files on disk are not asked about: whoever can write there can replace klados itself. The digest that is kept is not a signature: klados does not know who made a plugin.
 
@@ -202,6 +213,17 @@ The question says what the plugin may read and change, by kind, the most dangero
 **JavaScript components** run in klados' own window with every RPC of klados, whatever the permissions say. They are off for a new plugin: its component slots are not registered and `/plugins/<name>/…` serves nothing, until the user trusts them, for the `.js` and `.mjs` files as they are then. While they run, the plugin's card says "This plugin's UI runs with full access to klados". Turning them off loads the window anew, as what ran in it would go on.
 
 **Writes in the background.** A plugin changes a cluster only while a user waits for what they clicked: a palette command, or the first call of a template's command. In a lifecycle event, a watch handler (also of a watch that a command started), `plugin_init` and the later steps of an operation it needs `permissions.backgroundWrites` besides the verb or `exec`. Without it: `k8s.patch refused: no user asked for it, and the plugin may not change clusters by itself (permission backgroundWrites)`, a line in the log, and a warning on the plugin's card. It needs `minHostVersion` 2.3.0; an older klados refuses a manifest that has the field.
+
+### Several klados, one plugins folder
+
+The desktop app, the native client, `klados serve` and `klados plugin` of one user share the plugins folder, `plugins.json`, the plugins' data directories and the compilation cache. The rule is the same for all of them:
+
+- **One klados at a time owns a plugin** (`plugin.Owner`): the first that loads it, until it ends. That is a lock on `$XDG_DATA_HOME/klados/plugin-owners/<name>.lock`, which the system lets go of with the process, however that ends. Only a plugin with `storage`, `wasi.filesystem` or `backgroundWrites` has an owner; anything else can run twice.
+- **Another klados runs the plugin, too, and changes nothing that both would.** `storage.get` has what the owner stored, also what it stores later (settings that were changed there take effect here); `storage.set` and `storage.delete` fail, and so does saving settings, with "another klados on this computer has this plugin open"; `/data` is read-only; a write that no user asked for is refused, as the owner's instance does it. The plugin's card says so. Within 2 seconds of the owner's end the plugin is loaded anew as the owner.
+- **What a user says of a plugin holds in all of them**: the consent, and whether it is disabled, are in `plugins.json` (`plugin.Consents`), which is read each time and changed under a lock. Each klados watches that file and the plugins folder, so a plugin that one installs, upgrades, disables, enables or uninstalls changes in the others within a second. What the owner has not saved yet when another klados upgrades the plugin is kept. When another one uninstalled it, nothing is written any more: a plugin of the same name that came meanwhile starts empty.
+- **The compilation cache** loses only what no klados started with for a day.
+
+The disabled plugins were in `config.json` once; the first start takes them over. A klados from before this rule takes no lock: beside one, the last to save a plugin's storage wins.
 
 ### Decided for the owner
 
@@ -220,7 +242,29 @@ Each is the safe default where the specification left it open.
 
 ### The native client
 
-It loads no plugins of its own today. Once it does, it calls `InstallPlugin`, `ReviewPlugin`, `AgreeToPlugin` and `DeclinePlugin` as the web app does and draws `PluginQuestion` as it comes: the plugin's own words apart from klados', the focus on Cancel. It runs no components, so it never offers to trust them. A button, menu entry or palette row whose action has `mutates` and no `confirm` says what it changes at once (`changesAtOnce` in `frontend/src/lib/plugins/ui/actions/state.ts`), as its description; the conformance files leave that out until then. A list whose descriptor has `plugin` and not `kladosColumns` has the mark, with `UseKladosColumns` behind it.
+`klados-native --plugins` loads the plugins of the same folder, beside a desktop app that has them open, too (see "Several klados, one plugins folder"); without the flag it loads none, and its plugins page says so. How to make it the default is in the package comment of `internal/ui/boot`.
+
+**The page** (palette: "Manage plugins"; `internal/ui/plugins/page.go`, `internal/native/app/plugins.go`) has what that of the web has: status, "Not confirmed", errors, warnings, what each may do, installing from a file or a registry with a login, upgrade, reload, disable, uninstall, development, and the operations. `PluginQuestion` is drawn as it comes: klados' words first, the plugin's own in a box that says so, the keyboard on Cancel. A yes is not taken for the first half second, nor from a key that is held down, here as for the question of an action (on the web only the latter has this). JavaScript components never run here: the client offers no trust in them, a yes leaves the trust that the user gave in the desktop app, and the card says how many parts are missing.
+
+**The slots** (`internal/native/app/slots.go`):
+
+| Slot | Where it is |
+|---|---|
+| `detailTab` | The tab bar, by `order` among the kind's own (100, 200, …); one with a `when` or a `${}` in its label comes and goes |
+| `overviewField` | Under "From plugins", below klados' own overview |
+| `listColumn` | A column of the list, under the id `<plugin>/<id>`, with its order, width, sort, filter (`column:`) and click |
+| `contextMenu` | Last in the row menu, by `group`; `actions` are lines of their own, as the toolkit's menus have no sub-menu that can be read |
+| `objectAction` | The toolbar, after klados' own actions that destroy nothing |
+| `command` | The palette; with `target: picker` it asks for the object next |
+| `sidebarEntry`, `page` | Groups below klados' own; a page takes the place of the list and is in the history |
+| `headerWidget`, `statusBar` | On one line of 24 px, at most 224 wide, as far as there is room |
+| `listBanner` | Above the list, at most 112 px high, until the user puts it away |
+
+Not there: `overviewCard` (the client has no page about a cluster), `settings`, `createForm`, and port-forwards. The declarative `sidebar` and `commands` of a manifest are there; whatever is a `component` without a template of its id is not.
+
+Each entry has klados' mark, a plug, and "From the plugin `<name>`" for a screen reader. A list whose columns a plugin's descriptor chose says so, with "Show klados' own" (until the client ends, as it does not write `config.json`). What nobody looks at is hidden from the panel manager and asks for nothing. What a plugin adds goes at once when it is disabled, uninstalled or broken, and stays open while it is loaded anew. A panic in drawing a template is logged and stays in its place.
+
+A button, menu entry or palette row whose action has `mutates` and no `confirm` says what it changes at once (`panelview.ChangesAtOnce`, `changesAtOnce` in `actions/state.ts`), and the conformance files compare it.
 
 ---
 
@@ -330,6 +374,8 @@ Dispatched via `host_call` with a method name string. The method table is **buil
 
 - **Names, for one release.** A request may still pass a context name instead of an id, as before ids. It is accepted only when exactly one loaded context has that name, and each use is logged at WARN as `plugin passed a cluster context name` with `plugin`, `contextName` and `contextId`, at most once per plugin and name every 10 minutes. A later release accepts ids only.
 - **Errors the plugin sees.** A reference no loaded or connected context has is `unknown cluster context "<ref>"`; a name that several kubeconfig files define is `cluster context name "<name>" is ambiguous: several kubeconfig files define it; pass the context id`. Nothing is called in either case.
+
+**Settings.** `extensions.settings.schema` says what settings there are, and klados makes a form of it. A template of the slot `settings` takes that form's place (docs/PLUGIN_UI.md, 4.19); what it saves is checked against the same schema and kept in the same place. A setting that the template takes as `sensitive` is given to the plugin's program (`settings.get`, `plugin_data`, `plugin_action`) and to nothing else: no template, window or log has it.
 
 **Read-only clusters.** On a cluster in read-only mode (the global setting, or the cluster's own, which wins; while the context's name is held, also the parked entry's: `AppService.ReadOnly`, docs/KUBECONFIG_IDENTITY.md "Parked state and held names"), the host refuses every call that can change the cluster or a pod: `k8s.create`, `k8s.update`, `k8s.patch`, `k8s.delete` and `exec.open`, with `<method> refused: cluster "<name>" (<id>) is read-only`. The check is made on each call, against the cluster that call acts on. Reads (`k8s.list`, `k8s.get`, `k8s.watch`, `logs.stream`), storage, settings and `register_template` (a template in the app, not a cluster write) are not affected. **Commands run on a read-only cluster** like on any other: a command that only reads works, and one that writes gets the error above on each write, so a command needs no declaration to be safe, and a Wasm plugin cannot change a read-only cluster whatever it does. The host API offers no port-forwarding. Frontend plugin UIs run in the app's origin and are not confined by this (see "Plugin Context (Frontend)"), but every app RPC that changes a cluster is refused on the server for a read-only cluster (docs/KUBECONFIG_IDENTITY.md, "Read-only on the server"): a UI plugin's `ctx.exec.open` and any write it makes through the app's services reject with `<action> refused: cluster "<name>" is read-only` (Connect code `permission_denied`), for example `opening a shell refused: …`.
 
@@ -708,7 +754,7 @@ The plugin management UI displays:
 
 | Purpose | Package |
 |---|---|
-| Go guest SDK | `sdk/go` (module `github.com/Vilsol/klados-plugin-sdk`; use a `replace` directive until it is published) |
+| Go guest SDK | `sdk/go` (module `github.com/Vilsol/klados-plugin-sdk`; use a `replace` directive until it is published). Its package `uitest` runs a plugin's cases from Go tests |
 | TypeScript types and Vite helper | `sdk/js` (`@klados/plugin-sdk`): `PluginContext`, `ListColumnProps`, `ContextMenuItemProps`, `DetailTabProps`, `createPluginViteConfig` |
 
 The Go SDK:
@@ -761,6 +807,8 @@ func init() {
 ```
 internal/plugin/
 ├── loader.go           # Scan plugin dirs, validate manifest, load descriptors
+├── check.go            # What klados would say of a plugin before it runs (klados plugin check)
+├── author/             # Test cases, preview, init and the reference of templates
 ├── registry.go         # Loaded plugins and their extension points
 ├── columns.go          # List columns as Projector columns; MergeDescriptor
 ├── wasm_runtime.go     # Module lifecycle, the executor, limits and breaker
@@ -784,8 +832,8 @@ frontend/src/lib/plugins/
 └── types/              # Generated from the schemas
 examples/
 ├── plugin-node-annotator/  # Enricher, descriptor, list column, tabs, commands, metrics
-├── plugin-cert-manager/    # Descriptors only
-└── hello-plugin/           # A detail tab using ctx.k8s
+├── plugin-cert-manager/    # Descriptors and a detail tab with an action, no program
+└── hello-plugin/           # A detail tab with a live table, no program
 ```
 
 ---
@@ -803,25 +851,24 @@ A plugin built before ABI 2 fails at load with "built for an older plugin ABI (v
 
 `examples/plugin-node-annotator` was migrated this way.
 
-Rebuilding and reinstalling the examples from the repository root (Go 1.26 and Node from `mise.toml`; TinyGo is not needed). Archive installs replace `$XDG_DATA_HOME/klados/plugins/<manifest name>` wholesale, keeping its `storage.json`; run them with the app closed. The first install of each asks (a script adds `--allow`), and the Svelte components of `hello-plugin` stay off until they are trusted on the plugins page:
+Rebuilding and reinstalling the examples from the repository root (Go 1.26 and Node from `mise.toml`; TinyGo is not needed). Archive installs replace `$XDG_DATA_HOME/klados/plugins/<manifest name>` wholesale, keeping its `storage.json`; run them with the app closed. The first install of each asks (a script adds `--allow`):
 
 ```bash
 mise install
 (cd frontend && pnpm install --frozen-lockfile && pnpm build)
 mise exec -- go build -tags headless -o bin/klados .
 (cd examples/plugin-node-annotator && mise trust && mise run build)
-(cd examples/hello-plugin && mise exec -- npm ci && mise exec -- npm run build)
 for p in plugin-node-annotator hello-plugin plugin-cert-manager; do bin/klados plugin pack examples/$p; done
 bin/klados plugin install examples/plugin-node-annotator/node-annotator-0.1.0.oci.tar.gz
-bin/klados plugin install examples/hello-plugin/hello-plugin-0.1.0.oci.tar.gz
-bin/klados plugin install examples/plugin-cert-manager/cert-manager-1.0.0.oci.tar.gz
+bin/klados plugin install examples/hello-plugin/hello-plugin-0.2.0.oci.tar.gz
+bin/klados plugin install examples/plugin-cert-manager/cert-manager-1.1.0.oci.tar.gz
 ```
 
 An old copy in a directory not named after its manifest (`plugins/plugin-cert-manager` for `cert-manager`) is replaced where it is; of two copies the second does not load, so remove one.
 
 ## Example Plugin
 
-`examples/plugin-node-annotator` is the template for plugin authors: an enricher writing `plugins.nodeAnnotator.{taintCount, readinessSummary}`, a descriptor reading it in a column and an overview field, templates for every slot but the settings and create forms, among them a page with its sidebar entry, two commands and a button that patches the node, storage and an event handler. `mise run build:go` builds it, `mise run test` builds it and runs it against a stub host, and `internal/plugin`'s `TestExampleNodeAnnotator` loads it through the real loader, registry, runtime and Projector.
+`examples/plugin-node-annotator` is the template for plugin authors: an enricher writing `plugins.nodeAnnotator.{taintCount, readinessSummary}`, a descriptor reading it in a column and an overview field, templates for every slot but the settings and create forms, among them a page with its sidebar entry, two commands and a button that patches the node, storage and an event handler. `mise run build:go` builds it, `mise run test` builds it and runs its cases in `testdata/` (`uitest`), `cmd`'s `TestExamples` does so for every example in CI, and `internal/plugin`'s `TestExampleNodeAnnotator` loads it through the real loader, registry, runtime and Projector.
 
 ---
 

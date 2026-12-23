@@ -1,14 +1,11 @@
 package app
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/go-gui-org/go-gui/gui"
 
 	"github.com/Vilsol/klados/internal/native/look"
-	"github.com/Vilsol/klados/internal/plugin/ui"
-	"github.com/Vilsol/klados/internal/ui/detail"
 	"github.com/Vilsol/klados/internal/ui/shell"
 )
 
@@ -25,28 +22,10 @@ func (a *App) listShown() bool {
 	return !instead
 }
 
-// showOverview makes the overview that of the cluster on screen, while it is the
-// place.
-func (a *App) showOverview() {
-	o := a.sh.Cluster()
-	if a.overview != nil && a.overview.page.o != o {
-		a.overview.close()
-		a.overview = nil
-	}
-	if o != nil && a.overview == nil {
-		a.pages++
-		a.overview = a.openSlot(&page{o: o, n: a.pages}, detail.Tab{ID: "cluster", Label: "Overview", Plugin: ui.App}, pageSlot, fmt.Sprintf("overview:%d", a.pages))
-	}
-}
-
 // main is the list, or what there is to say in its place.
 func (a *App) main(w *gui.Window, c *look.Colors) gui.View {
 	if p, ok := a.sh.Page(); ok {
 		return a.pageView(p, c)
-	}
-	if a.overview != nil {
-		a.overview.width = a.room
-		return a.overview.View(w)
 	}
 	l := a.sh.List()
 	if l == nil || a.list == nil {
@@ -55,25 +34,25 @@ func (a *App) main(w *gui.Window, c *look.Colors) gui.View {
 	if l.Events != nil {
 		return a.eventsView(w, c, l)
 	}
-	head := []gui.View{look.Strong(a.sh.Label(l.GVR), c.Fg, 15), look.Small(apiOf(l.GVR), c.Muted), look.Gap()}
+	width := a.room
+	if a.page != nil {
+		width -= a.besideWidth() + gripWidth
+	}
+	head := []gui.View{look.Strong(a.sh.Label(l.GVR), c.Fg, 15), look.Small(apiOf(l.GVR), c.Muted)}
+	head = append(append(head, a.columnsOf(c, l)...), look.Gap())
 	if l.Table.PickedCount() > 0 {
-		width := a.room
-		if a.page != nil {
-			width -= a.besideWidth() + gripWidth
-		}
 		head = a.picksBar(c, l, width)
 	} else if l.DetailsToLoad() {
 		head = append(head, look.Button{ID: "list:details", Label: "Load details", Says: "Load the values that are missing in this list", On: true, Do: a.loadDetails}.View(c))
 	}
 	return gui.Column(gui.ContainerCfg{
 		Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true,
-		Content: []gui.View{
+		Content: append(append([]gui.View{
 			gui.Row(gui.ContainerCfg{
 				Sizing: gui.FillFixed, Height: 34, Padding: gui.NewPadding(8, 12, 0, 12), Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder,
 				VAlign: gui.VAlignMiddle, Clip: true, Content: head,
 			}),
-			a.list.View(w),
-		},
+		}, a.bannersOver(w, c, l.GVR, width)...), a.list.View(w)),
 	})
 }
 

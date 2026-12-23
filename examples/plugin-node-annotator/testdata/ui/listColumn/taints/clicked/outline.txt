@@ -1,0 +1,4 @@
+listColumn "Taints"
+  dialog "Taints of worker-c"
+    table: Key | Value | Effect
+      row: spot | — | NoExecute

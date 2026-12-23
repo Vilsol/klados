@@ -16,7 +16,7 @@ import (
 // canonicalRequest checks what a window says of itself, that it draws a model
 // major klados produces, and brings it into the form ShareKey compares.
 func canonicalRequest(req realtime.PanelRequest, versions []string) (realtime.PanelRequest, error) {
-	if req.Plugin == "" || req.Slot == "" || req.TemplateID == "" || req.Context == "" {
+	if req.Plugin == "" || req.Slot == "" || req.TemplateID == "" || req.Context == "" && !aboutNoCluster(req) {
 		return req, realtime.Errorf(realtime.CodeInvalidArgument, "a panel needs a plugin, slot, template id and context")
 	}
 	major, ok := modelMajor(req.Caps.Model)
@@ -50,6 +50,9 @@ var localeTag = regexp.MustCompile(`^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8}){0,8}$`)
 
 const defaultLocale = "en"
 
+// maxRowKey is the longest key of a row that a window can open.
+const maxRowKey = 4 << 10
+
 func canonicalHost(host realtime.PanelHost) (realtime.PanelHost, error) {
 	host.Locale = cmp.Or(host.Locale, defaultLocale)
 	if !localeTag.MatchString(host.Locale) {
@@ -73,6 +76,18 @@ func canonicalHost(host realtime.PanelHost) (realtime.PanelHost, error) {
 		}
 	}
 	host.Tabs = maps.Clone(host.Tabs)
+	if len(host.Tables) > realtime.MaxPanelTables {
+		return host, realtime.Errorf(realtime.CodeInvalidArgument, "host.tables takes at most %d tables", realtime.MaxPanelTables)
+	}
+	for k, t := range host.Tables {
+		if max(len(k), len(t.Sort), len(t.Search)) > realtime.MaxPanelTabLen || slices.ContainsFunc(t.Expanded, func(row string) bool { return len(row) > maxRowKey }) {
+			return host, realtime.Errorf(realtime.CodeInvalidArgument, "host.tables takes at most %d bytes for a table, its order or its search, and %d for a row", realtime.MaxPanelTabLen, maxRowKey)
+		}
+		if t.Offset < 0 || t.Count < 0 || t.Count > realtime.MaxPanelRows || len(t.Expanded) > realtime.MaxPanelRows {
+			return host, realtime.Errorf(realtime.CodeInvalidArgument, "host.tables takes at most %d rows of a table", realtime.MaxPanelRows)
+		}
+	}
+	host.Tables = maps.Clone(host.Tables)
 	return host, nil
 }
 

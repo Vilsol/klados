@@ -95,7 +95,6 @@
     ]}
   ]},
   "Inventory (2 objects)",
-  {"role":"searchbox","name":"Search Inventory (2 objects)"},
   {"role":"grid","name":"Inventory (2 objects)","children":[
     {"role":"row","children":[
       {"role":"columnheader","sort":"none","children":[
@@ -140,7 +139,7 @@
       ]}
     ]}
   ]},
-  {"role":"button","name":"Reconcile now"},
+  {"role":"button","name":"Reconcile now","description":"Changes kustomizations apps at once"},
   {"role":"button","name":"Suspend"},
   {"role":"button","name":"Open source"}
 ]

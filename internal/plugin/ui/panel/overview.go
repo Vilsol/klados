@@ -19,7 +19,7 @@ func (in *inputs) overviewFields() []resource.OverviewField {
 	return nil
 }
 
-func cellsOf(fields []resource.OverviewField) []string {
+func fieldCells(fields []resource.OverviewField) []string {
 	var ids []string
 	for _, f := range fields {
 		ids = append(ids, f.Cell())

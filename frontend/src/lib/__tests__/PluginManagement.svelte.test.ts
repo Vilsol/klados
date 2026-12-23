@@ -220,15 +220,37 @@ describe("PluginManagement — consent", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  /** A yes, once klados takes one. */
+  async function agree(name: string) {
+    const yes = await screen.findByRole("button", {name});
+    await waitFor(() => expect(yes.getAttribute("aria-disabled")).toBeNull());
+    await fireEvent.click(yes);
+  }
+
+  it("takes no yes that nobody can have read, nor one from a held key", async () => {
+    consent.AgreeToPlugin.mockResolvedValue({installed: {name: "cm", version: "2.0.0", from: "1.0.0"}});
+    await install();
+    const yes = screen.getByRole("button", {name: "Agree and upgrade"});
+    await fireEvent.click(yes);
+    expect(consent.AgreeToPlugin).not.toHaveBeenCalled();
+    await waitFor(() => expect(yes.getAttribute("aria-disabled")).toBeNull());
+    expect(await fireEvent.keyDown(yes, {key: "Enter", repeat: true})).toBe(false);
+    expect(await fireEvent.keyDown(yes, {key: "Enter"})).toBe(true);
+    await fireEvent.click(yes);
+    expect(consent.AgreeToPlugin).toHaveBeenCalledTimes(1);
+  });
+
   it("agrees, and asks again when klados does", async () => {
     consent.AgreeToPlugin.mockResolvedValueOnce({question: {...question, id: "q2", kind: "downgrade", from: "3.0.0"}});
     consent.AgreeToPlugin.mockResolvedValueOnce({installed: {name: "cm", version: "2.0.0", from: "3.0.0"}});
     await install();
-    await fireEvent.click(screen.getByRole("button", {name: "Agree and upgrade"}));
+    await agree("Agree and upgrade");
     expect(consent.AgreeToPlugin).toHaveBeenLastCalledWith("q1", false);
     await screen.findByRole("dialog", {name: "Replace the plugin cm 3.0.0 with 2.0.0?"});
     await fireEvent.click(screen.getByRole("checkbox", {name: /Trust its JavaScript/}));
     await fireEvent.click(screen.getByRole("button", {name: "Agree and replace"}));
+    expect(consent.AgreeToPlugin).toHaveBeenCalledTimes(1); // it is another question
+    await agree("Agree and replace");
     expect(consent.AgreeToPlugin).toHaveBeenLastCalledWith("q2", true);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });

@@ -124,6 +124,7 @@ export interface PanelModel {
   actions?: Action[];
   entry?: SidebarEntry;
   dialog?: Dialog;
+  draft?: Draft;
 }
 /**
  * The target cluster is in read-only mode: mutating actions are disabled and forms that mutate show a callout and disable their inputs.
@@ -982,7 +983,7 @@ export interface BlockRepeat {
   empty?: Empty;
 }
 /**
- * A table. source rows: rows are here, cells carry sort keys. paged: a window of rows held on the host (SetPanelWindow). view: the renderer opens view.query with OpenView and draws each column as its cell says.
+ * A table. source rows: rows are here, cells carry sort keys. paged: a window of rows held on the host, which sorts and searches them (PanelHost.tables). view: the renderer opens view.query with OpenView and draws each column as its cell says.
  */
 export interface BlockTable {
   t: "table";
@@ -1004,11 +1005,12 @@ export interface BlockTable {
    */
   next?: number;
   /**
-   * paged: which rows these are.
+   * paged: which rows these are, of how many that the search leaves.
    */
   window?: {
     offset: number;
     count: number;
+    found: number;
   };
   /**
    * view: what to open.
@@ -1049,7 +1051,7 @@ export interface TableColumn {
   width?: "xs" | "s" | "m" | "l" | "xl" | "auto";
   hidden?: boolean;
   /**
-   * view: whether sort is set.
+   * view and paged: whether the rows can be sorted by it.
    */
   sortable?: boolean;
   /**
@@ -2147,4 +2149,14 @@ export interface Dialog {
   cancelLabel?: string;
   readOnly?: ReadOnly;
   inputRev?: number;
+}
+/**
+ * createForm: the object that the inputs come to, for the create dialog. rev is the inputRev of the values it was made of; masked: values typed as sensitive stand as dots in it, so it can be read and not edited; error: why there is none.
+ */
+export interface Draft {
+  gvr: string;
+  rev: number;
+  yaml?: string;
+  masked?: boolean;
+  error?: ErrorText;
 }

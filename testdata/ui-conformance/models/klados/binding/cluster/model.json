@@ -33,31 +33,34 @@
         {
           "t": "table",
           "k": "1.0",
-          "source": "rows",
+          "source": "paged",
           "total": 1,
           "columns": [
             {
               "id": "kind",
               "label": "Kind",
               "align": "start",
-              "width": "auto"
+              "width": "auto",
+              "sortable": true
             },
             {
               "id": "name",
               "label": "Name",
               "align": "start",
-              "width": "auto"
+              "width": "auto",
+              "sortable": true
             },
             {
               "id": "namespace",
               "label": "Namespace",
               "align": "start",
-              "width": "auto"
+              "width": "auto",
+              "sortable": true
             }
           ],
           "rows": [
             {
-              "k": "0",
+              "k": "Group//system:masters",
               "cells": [
                 {
                   "t": "text",
@@ -84,6 +87,11 @@
               ]
             }
           ],
+          "window": {
+            "offset": 0,
+            "count": 1,
+            "found": 1
+          },
           "search": false,
           "select": "none",
           "empty": "No subjects"

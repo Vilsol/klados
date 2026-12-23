@@ -1,0 +1,2 @@
+statusBar "Node Annotator"
+  value: Node Annotator v0.1.0

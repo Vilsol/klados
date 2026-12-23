@@ -1,57 +1,32 @@
 package app
 
 import (
-	"cmp"
-	"context"
-	"errors"
 	"fmt"
-	"maps"
 	"strings"
-	"time"
 
 	"github.com/go-gui-org/go-gui/gui"
 
 	"github.com/Vilsol/klados/internal/native/look"
-	"github.com/Vilsol/klados/internal/native/widgets/tmpl"
-	"github.com/Vilsol/klados/internal/plugin/ui"
-	"github.com/Vilsol/klados/internal/plugin/ui/model"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/resource"
-	"github.com/Vilsol/klados/internal/services"
-	"github.com/Vilsol/klados/internal/ui/backend"
 	"github.com/Vilsol/klados/internal/ui/detail"
 	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/panelview"
-	"github.com/Vilsol/klados/internal/ui/shell"
+	"github.com/Vilsol/klados/internal/ui/plugins"
 )
 
-// The slots that this window draws: a tab of an object, what stands above its
-// tabs, and the overview of a cluster.
-const (
-	detailTab  = "detailTab"
-	bannerSlot = "detailBanner"
-	pageSlot   = "page"
-)
+// bannerSlot is what klados says above the tabs of an object.
+const bannerSlot = "detailBanner"
 
 // panelTab is a tab that the renderer of templates draws: a template of
 // klados', whose model the panel manager evaluates, or one that klados makes
 // itself: what an event says, the events, what is related.
 type panelTab struct {
-	a     *App
-	page  *page
+	opened
 	tab   detail.Tab
-	slot  string
 	id    string
-	p     *tmpl.Panel
 	width float32
-
-	// Of a template.
-	live  backend.Panel // nil until it is opened, and once it ended
-	host  realtime.PanelHost
-	state realtime.PanelState
-
-	of     madeOf
-	broken error // the last model cannot be read
+	of    madeOf
 }
 
 // madeOf is all that the page of an event says something of.
@@ -63,138 +38,33 @@ type madeOf struct {
 }
 
 func (a *App) openPanel(p *page, tab detail.Tab) *panelTab {
-	return a.openSlot(p, tab, detailTab, fmt.Sprintf("object:%d-%s", p.n, tab.ID))
+	return a.openPanelIn(plugins.DetailTab, p, tab, fmt.Sprintf("object:%d-%s", p.n, tab.ID))
 }
 
-func (a *App) openSlot(p *page, tab detail.Tab, slot, id string) *panelTab {
+func (a *App) openPanelIn(slot string, p *page, tab detail.Tab, id string) *panelTab {
 	o := p.o
-	t := &panelTab{a: a, page: p, tab: tab, slot: slot, id: id}
-	t.p = tmpl.New(o.Ctx, tmpl.Options{
-		ID: t.id + "-panel", Plugin: tab.Plugin, Site: t.site(), Tools: t.tools(), Said: true, Tell: a.toasts.Tell, Host: panelview.NewHost(a.ctx, a.b, t.off, t.shown),
-		Memory: a.panels.Memory(panelview.Scope{Kind: tab.Plugin + "/" + slot + "/" + tab.ID + " " + o.ID.GVR, Object: o.Ref.Context + "/" + o.ID.Namespace + "/" + o.ID.Name}),
-		Handlers: tmpl.Handlers{
-			Open: func(_ *gui.Window, ref *model.Ref) { a.openRef(ref) }, External: a.openLink, Filter: func(_ *gui.Window, gvr, key, value string) { a.sh.OpenFiltered(gvr, "label:"+key+"="+value) },
-			Action: t.do, SelectTab: t.selectTab, Text: t.text,
-			Reveal: func(secret *model.ValueSecret, copies bool, done func(string, error)) {
-				a.reveal(t.page.o.Ctx, t.shown, secret, copies, done)
-			},
-		},
-		Input: func(in realtime.PanelInput) {
-			if t.live != nil {
-				t.live.SetInput(in)
-			}
-		},
-		Sources: a.sources(nil),
-	})
+	t := &panelTab{tab: tab, id: id}
+	t.opened = opened{a: a, ctx: o.Ctx, page: p, about: o.ID, off: t.locked, req: realtime.PanelRequest{
+		Plugin: tab.Plugin, Slot: slot, TemplateID: tab.TemplateID(), Context: o.Ref.Context, Target: &realtime.PanelTarget{GVR: o.Ref.GVR, Namespace: o.Ref.Namespace, Name: o.Ref.Name},
+	}}
+	t.place = t.site()
+	t.draws(t.id+"-panel", t.tools(), panelview.Scope{Kind: tab.Plugin + "/" + slot + "/" + tab.ID + " " + o.ID.GVR, Object: o.Ref.Context + "/" + o.ID.Namespace + "/" + o.ID.Name})
 	if tab.ID == detail.Events || tab.ID == detail.Related {
 		_ = t.p.Set(a.w, detail.Panel(tab.ID, o.Ref)) // klados' own
 	}
 	return t
 }
 
-// Slot of a template: opened at the first look, and told since then whether
-// anybody looks.
-func (t *panelTab) look(shown bool) {
-	host := realtime.PanelHost{Namespaces: t.a.sh.Snapshot().Selected, Locale: "en", Hidden: !shown, Tabs: t.host.Tabs}
-	if t.tab.Plugin == "" || t.live != nil && t.host.Hidden == host.Hidden || t.live == nil && (!shown || t.state.Ended != nil) {
-		return
-	}
-	t.host = host
-	if t.live != nil {
-		t.live.SetHost(host)
-		return
-	}
-	t.live = t.a.b.OpenPanel(t.page.o.Ctx, t.request(), t.see)
-	t.p.Reopened()
-}
-
-func (t *panelTab) request() realtime.PanelRequest {
-	ref := t.page.o.Ref
-	req := realtime.PanelRequest{Plugin: t.tab.Plugin, Slot: t.slot, TemplateID: t.tab.ID, Context: ref.Context, Host: t.host, Caps: realtime.RendererCaps{Model: "model/1.0", Missing: tmpl.Missing()}}
-	if t.slot != pageSlot {
-		req.Target = &realtime.PanelTarget{GVR: ref.GVR, Namespace: ref.Namespace, Name: ref.Name}
-	}
-	return req
-}
-
-func (t *panelTab) see(st realtime.PanelState) {
-	if t.state = st; st.Ended != nil {
-		t.live = nil
-	} else if len(st.Model) > 0 {
-		t.broken = t.p.Set(t.a.w, st.Model)
-	}
-	t.a.w.InvalidateLayout()
-}
-
-// selectTab asks for the blocks of a tab inside the panel.
-func (t *panelTab) selectTab(k, id string) {
-	if t.live == nil || t.host.Tabs[k] == id {
-		return
-	}
-	t.host.Tabs = with(t.host.Tabs, k, id)
-	t.live.SetHost(t.host)
-}
-
-// with is tabs with another one chosen in block k: klados has the old ones.
-func with(tabs map[string]string, k, id string) map[string]string {
-	out := map[string]string{}
-	maps.Copy(out, tabs)
-	out[k] = id
-	return out
-}
-
-// text reads a long text of the state on screen.
-func (t *panelTab) text(k string, done func(string, error)) {
-	t.a.readText(t.page.o.Ctx, t.request(), func() uint64 { return t.state.Revision }, k, done)
-}
-
-// readText reads one of the state that a panel shows.
-func (a *App) readText(ctx context.Context, of realtime.PanelRequest, shown func() uint64, k string, done func(string, error)) {
-	revision := shown()
-	a.b.PanelText(ctx, services.PanelTextRequest{Plugin: of.Plugin, Slot: of.Slot, Template: of.TemplateID, Context: of.Context, Revision: revision, Key: k}, func(text string, err error) {
-		if refusal, ok := errors.AsType[*services.ActionRefusal](err); ok && refusal.Code == services.RefusedRevision && shown() != revision {
-			a.readText(ctx, of, shown, k, done) // of the state that came meanwhile
-			return
-		}
-		done(text, err)
-	})
-}
-
-// reveal reads a value of a Secret of the state that a panel shows, or shows
-// meanwhile.
-func (a *App) reveal(ctx context.Context, shown func() (services.ActionRequest, bool), secret *model.ValueSecret, copies bool, done func(string, error)) {
-	of, _ := shown()
-	a.b.RevealSecret(ctx, services.SecretRequest{
-		Plugin: of.Plugin, Slot: of.Slot, Template: of.Template, Context: of.Context, Revision: of.Revision, TargetUID: of.TargetUID, Copy: copies,
-		Secret: ui.SecretKey{Namespace: panelview.Or(secret.Namespace, ""), Name: panelview.Or(secret.Name, ""), Key: panelview.Or(secret.Key, "")},
-	}, func(value string, err error) {
-		if refusal, ok := errors.AsType[*services.ActionRefusal](err); ok && refusal.Code == services.RefusedRevision {
-			if now, ok := shown(); ok && now.Revision != of.Revision {
-				a.reveal(ctx, shown, secret, copies, done)
-				return
-			}
-		}
-		done(value, err)
-	})
-}
-
 // rest does no more work until the next View.
 func (t *panelTab) rest() {
-	t.look(false)
+	t.look(t.tab.Depends) // nothing else says when such a tab comes or goes
 	t.p.Rest()
 }
 
 func (t *panelTab) close() { t.p.Close() }
 
-// shown names the state on screen, for an action.
-func (t *panelTab) shown() (services.ActionRequest, bool) {
-	return services.ActionRequest{
-		Plugin: t.tab.Plugin, Slot: t.slot, Template: t.tab.ID, Context: t.page.o.Ref.Context, Revision: t.state.Revision, TargetUID: t.state.TargetUID,
-	}, (t.a.page == t.page || t.a.overview == t) && t.live != nil && t.state.Revision != 0
-}
-
-// off says why nothing can be changed here.
-func (t *panelTab) off() string {
+// locked says why nothing can be changed here.
+func (t *panelTab) locked() string {
 	if phase, _ := t.a.sh.PhaseOf(t.page.o); phase == detail.Gone {
 		return gone
 	}
@@ -289,11 +159,14 @@ func (t *panelTab) View(w *gui.Window) gui.View {
 		t.p.High = max(float32(height)-250, 200)
 	}
 	content := []gui.View{t.p.View(w)}
+	if t.tab.ID == detail.Overview {
+		content = append(content, t.a.fieldsOf(w, c, o, t.p.Width)...)
+	}
 	if text, again := t.note(); text != "" {
 		n := note(t.id+"-note", text, list.Warn, c)
 		if again {
 			n = note(t.id+"-note", text, list.Bad, c, look.Button{ID: t.id + "-again", Label: "Try again", Do: func(w *gui.Window) {
-				t.state = realtime.PanelState{}
+				t.again()
 				w.InvalidateLayout()
 			}}.View(c))
 		}
@@ -319,145 +192,9 @@ func (t *panelTab) note() (string, bool) {
 	case t.broken != nil:
 		return "This view cannot be read: " + t.broken.Error(), false
 	case t.state.Status == realtime.PanelStale, t.state.Status == realtime.PanelError:
-		if phase, _ := t.a.sh.PhaseOf(t.page.o); phase == detail.Live || !t.ready() || t.slot == pageSlot {
+		if phase, _ := t.a.sh.PhaseOf(t.page.o); phase == detail.Live || !t.ready() {
 			return t.state.Message, false
 		} // else the page says so already
 	}
 	return "", false
-}
-
-func (a *App) openRef(ref *model.Ref) {
-	if gvr := panelview.Or(ref.Gvr, ""); gvr != "" && ref.Name != "" {
-		a.sh.OpenObject(shell.ObjectID{GVR: gvr, Namespace: panelview.Or(ref.Namespace, ""), Name: ref.Name})
-	}
-}
-
-func (a *App) tell(w *gui.Window, tone, text, details string) {
-	toast := panelview.Toast{Tone: tone, Text: text, Details: details, For: 6 * time.Second}
-	if tone == "error" {
-		toast.Button, toast.Do = "Copy", func() { w.SetClipboard(strings.TrimSpace(text + "\n" + details)) }
-	}
-	a.toasts.Tell(w, toast)
-}
-
-// do is what an action does by itself, without a change of the cluster.
-func (t *panelTab) do(w *gui.Window, act *model.Action) {
-	a, notYet := t.a, func(what string) { t.a.tell(w, "warn", "This preview does not show "+what+" yet", "") }
-	switch act.Kind {
-	case model.ActionKindOpen:
-		if act.Ref != nil {
-			a.openRef(act.Ref)
-			if panelview.Or(act.In, "") == model.ActionInPage {
-				a.sh.SetFull(true)
-			}
-		}
-	case model.ActionKindExternal:
-		a.openLink(w, panelview.Or(act.Url, ""))
-	case model.ActionKindNavigate:
-		if n := act.Navigate; n != nil {
-			t.navigate(w, n, notYet)
-		}
-	case model.ActionKindOpenPanel:
-		t.openPanel(w, act, notYet)
-	case model.ActionKindDialog:
-		a.openDialog(t, act)
-	default:
-		notYet("this")
-	}
-}
-
-func (t *panelTab) navigate(w *gui.Window, n *model.ActionNavigate, notYet func(string)) {
-	a := t.a
-	if n.Namespaces != nil {
-		a.sh.SelectNamespaces(n.Namespaces...)
-	}
-	switch id := panelview.Or(n.Tab, ""); string(n.To) {
-	case "list":
-		var words []string
-		for _, term := range strings.Split(panelview.Or(n.LabelSelector, ""), ",") {
-			if term = strings.TrimSpace(term); term != "" && !strings.ContainsAny(term, " ()") {
-				if key, value, not := strings.Cut(term, "!="); not {
-					words = append(words, "-label:"+key+"="+value)
-				} else {
-					words = append(words, "label:"+strings.Replace(term, "==", "=", 1))
-				}
-			}
-		}
-		a.sh.OpenFiltered(panelview.Or(n.Gvr, t.page.o.ID.GVR), strings.Join(append(words, panelview.Or(n.Search, "")), " "))
-	case "events":
-		a.sh.OpenEvents(panelview.Or(n.Search, ""), len(n.Types) == 1 && n.Types[0] == "Warning")
-	case "tab":
-		if a.page != nil && a.page.has(id) {
-			a.choose(w, id)
-		} else {
-			notYet("the tab " + id)
-		}
-	case "overview":
-		a.sh.OpenKind(shell.Overview)
-	default:
-		notYet("the pages of plugins")
-	}
-}
-
-// openPanel goes to the tab of an object that has what the template asks for:
-// the window has no other place for it.
-func (t *panelTab) openPanel(w *gui.Window, act *model.Action, notYet func(string)) {
-	a, panel, of := t.a, panelview.Or(act.Panel, ""), t.page.o.ID
-	if ref := cmp.Or(act.Target, act.Ref); ref != nil {
-		of = shell.ObjectID{GVR: panelview.Or(ref.Gvr, of.GVR), Namespace: panelview.Or(ref.Namespace, ""), Name: ref.Name}
-	}
-	id := ""
-	switch panel {
-	case model.ActionPanelLogs:
-		if id = detail.LogsOf(of.GVR); id == "" {
-			notYet("the logs of such an object")
-			return
-		}
-	case model.ActionPanelTerminal:
-		if id = detail.Terminal; of.GVR != podsGVR {
-			notYet("shells of anything but a pod")
-			return
-		}
-	case model.ActionPanelYaml, model.ActionPanelEdit:
-		id = detail.YAML
-	default:
-		notYet("port-forwards")
-		return
-	}
-	a.goal = goal{of: of, container: panelview.Or(act.Container, ""), edit: panel == model.ActionPanelEdit}
-	if of != t.page.o.ID {
-		a.chosen[of.GVR] = id
-		a.sh.OpenObject(of)
-		return
-	}
-	a.choose(w, id)
-	switch g := a.goal; {
-	case g.of != of: // the tab was opened with it
-	case g.edit:
-		a.editYAML(w)
-	case g.container == "":
-	case id == detail.Logs:
-		a.logs.view.Model.Show(g.container)
-	case id == detail.AggregateLogs: // of all its containers
-	case id == detail.Terminal:
-		a.term.view.Model.Choose(g.container)
-	}
-	a.goal = goal{}
-}
-
-// goal is what an openPanel wants of the tab that it opens.
-type goal struct {
-	of        shell.ObjectID
-	container string
-	edit      bool
-}
-
-// takeGoal is that of a page, once.
-func (a *App) takeGoal(p *page) goal {
-	if a.goal.of != p.o.ID {
-		return goal{}
-	}
-	g := a.goal
-	a.goal = goal{}
-	return g
 }

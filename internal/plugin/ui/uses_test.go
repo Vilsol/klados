@@ -33,6 +33,7 @@ func TestPatchFields(t *testing.T) {
 		`[{'op': 'move', 'from': '/data/a', 'path': '/data/b'}]`:                                                         "data.a, data.b",
 		`[{'op': 'move', 'path': '/data/b'}]`:                                                                            "any",
 		`[{'op': 'remove', 'path': '/data/' + input.key}]`:                                                               "any",
+		`[{'op': input.op, 'path': '/data/b', 'from': '/spec/template'}]`:                                                "any",
 		`input.ops`: "any",
 	} {
 		fields, ok := patchFields(src, true)

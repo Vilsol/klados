@@ -131,7 +131,7 @@ func TestBuiltinModels_ManyEntries(t *testing.T) {
 			assertValidModel(t, r.JSON)
 			testza.AssertLen(t, r.Diagnostics, 0)
 			testza.AssertGreater(t, len(r.Model.Blocks), 0, "all of it is cut")
-			testza.AssertTrue(t, len(r.Model.Notices) > 0 || bytes.Contains(r.JSON, []byte(`"more":`)), "nothing says that there is more")
+			testza.AssertTrue(t, len(r.Model.Notices) > 0 || bytes.Contains(r.JSON, []byte(`"more":`)) || bytes.Contains(r.JSON, []byte(`"window":{"offset":0,"count":100,"found":`)), "nothing says that there is more")
 		})
 	}
 }

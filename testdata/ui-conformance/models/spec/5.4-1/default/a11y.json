@@ -1,5 +1,4 @@
 [
-  {"role":"searchbox","name":"Search Table"},
   {"role":"grid","name":"Table","children":[
     {"role":"row","children":[
       {"role":"columnheader","sort":"none","children":[

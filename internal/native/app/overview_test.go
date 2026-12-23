@@ -187,8 +187,10 @@ func TestScreensOfOverviews(t *testing.T) {
 			r.shot(name+"-full", 1)
 			r.sh.SetFull(false)
 		}
-		r.sh.OpenKind(shell.Overview)
-		r.until("the overview", func() bool { return r.overview != nil && r.overview.ready() })
+		r.sh.OpenPlugin(shell.ClusterOverview)
+		r.until("all its lists", func() bool {
+			return len(r.added.page.list) > 0 && r.added.page.list[0].model() != nil && !strings.Contains(string(r.added.page.list[0].state.Model), `"pending"`)
+		})
 		r.settle()
 		r.shot("cluster-"+theme, 1)
 	}

@@ -448,9 +448,13 @@ func TestSidebar(t *testing.T) {
 
 	b.Filter = "cert ORD"
 	testza.AssertEqual(t, []string{"0 Custom Resources", "1 cert-manager.io", "2 acme", "3 Order"}, labels(rows()))
-	gvr, ok := First(rows())
+	first, ok := First(rows())
 	testza.AssertTrue(t, ok)
-	testza.AssertEqual(t, "acme.cert-manager.io.v1.orders", gvr)
+	testza.AssertEqual(t, "acme.cert-manager.io.v1.orders", first.GVR)
+	b.Filter = "overv"
+	first, ok = First(rows())
+	testza.AssertTrue(t, ok)
+	testza.AssertEqual(t, ClusterOverview, first.Page)
 	b.Filter = "job"
 	_, ok = First(rows())
 	testza.AssertFalse(t, ok, "not served")

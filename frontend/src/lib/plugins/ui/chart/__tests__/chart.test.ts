@@ -24,6 +24,17 @@ describe("a chart", () => {
     expect(format("", undefined)).toBe("—");
   });
 
+  // Between two very large numbers there is none to put a line at, and a loop to find one has no end.
+  it("ends its axis whatever the values are", () => {
+    for (const unit of ["", "cpu", "bytes", "ratio"] as Parameters<typeof ticks>[0][]) {
+      for (const v of [1e15, 1e16, 1e17, -1e17, 1e300, Number.MAX_VALUE, Number.MIN_VALUE]) {
+        for (const by of [1, 16, 64, Math.abs(v)]) {
+          expect(ticks(unit, v - 1, v + by, 5).length).toBeLessThan(8);
+        }
+      }
+    }
+  });
+
   it("has round ticks in one unit", () => {
     const labels = (...a: Parameters<typeof ticks>) => ticks(...a).map((t) => t.label);
     expect(labels("cpu", 0, 0.5, 5)).toEqual(["0", "100m", "200m", "300m", "400m", "500m"]);

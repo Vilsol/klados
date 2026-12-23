@@ -1,0 +1,16 @@
+detailTab "Annotations"
+  section "This Node"
+    field "Readiness": Ready (ok)
+    field "Taint Count": 1
+    field "Checked": never
+  section "Usage"
+    chart: area, auto, 1h
+      series "CPU": 3 points
+      series "Requested": 3 points
+    chart: line, auto, 1h
+      series "Memory": 3 points
+  tab "Taints": 1, open
+    table: Key | Value | Effect
+      row: spot | — | NoExecute (error)
+  tab "Images": 0
+  tab "All Nodes"

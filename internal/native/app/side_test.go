@@ -71,14 +71,14 @@ func TestSidebar_WithManyKinds(t *testing.T) {
 	u.until("the kinds", func() bool { return u.client.sh.Snapshot().KindsKnown })
 	side, snap := &u.client.sh.Sidebar, u.client.sh.Snapshot()
 	for _, r := range side.Rows(snap) {
-		if r.GVR == "" && !r.Open {
+		if !r.Leaf() && !r.Open {
 			side.Toggle(r.Key)
 		}
 	}
 	for again := true; again; {
 		again = false
 		for _, r := range side.Rows(snap) {
-			if r.GVR == "" && !r.Open {
+			if !r.Leaf() && !r.Open {
 				side.Toggle(r.Key)
 				again = true
 			}

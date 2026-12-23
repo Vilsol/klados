@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/MarvinJWendt/testza"
+	"github.com/yuin/goldmark/text"
 )
 
 func richOf(t testing.TB, src string) (*RichText, []string) {
@@ -80,6 +81,19 @@ func TestMarkdownMadeToBeSlow(t *testing.T) {
 	} {
 		testza.AssertFalse(t, hardMarkdown(src), name)
 	}
+}
+
+// goldmark looks for the end of each of these runs of backticks to the end of the
+// text: two minutes, which nothing can stop.
+func TestMarkdownOfUnclosedCode(t *testing.T) {
+	began := time.Now()
+	doc := markdown.Parse(text.NewReader([]byte(repeated("\\```\n", 256<<10))))
+	testza.AssertTrue(t, time.Since(began) < 10*time.Second, time.Since(began))
+	testza.AssertEqual(t, 1, doc.ChildCount())
+
+	blocks, _ := richOf(t, "`a ``b` c``\n\n`d")
+	testza.AssertEqual(t, []RichInline{{Kind: "code", Text: "a ``b"}, {Kind: "text", Text: " c``"}}, blocks.Blocks[0].Inlines)
+	testza.AssertEqual(t, []RichInline{{Kind: "text", Text: "`d"}}, blocks.Blocks[1].Inlines)
 }
 
 func TestMarkdownIsBounded(t *testing.T) {

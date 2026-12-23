@@ -70,3 +70,14 @@ func visible(s string) string {
 		return r
 	}, s)
 }
+
+// Printable is a plugin's text for a terminal: its lines, without what would
+// move the cursor or hide a part.
+func Printable(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r != '\n' && unicode.In(r, unicode.C) {
+			return -1
+		}
+		return r
+	}, s)
+}

@@ -2,6 +2,7 @@ package shell
 
 import (
 	"context"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/Vilsol/klados/internal/ui/detail"
 	"github.com/Vilsol/klados/internal/ui/events"
 	"github.com/Vilsol/klados/internal/ui/list"
+	"github.com/Vilsol/klados/internal/ui/panelview"
 	"github.com/Vilsol/klados/internal/ui/state"
 )
 
@@ -30,6 +32,7 @@ type List struct {
 	// filter and top are for the Table, once there is one.
 	filter string
 	top    float64
+	added  []panelview.PluginColumn
 }
 
 // place is what the next run is to come back to.
@@ -82,7 +85,7 @@ func (s *Shell) openList(gvr string, snap *state.Snapshot) *List {
 		}
 		l.desc = d
 		prefs := s.b.Settings(snap.Active)
-		columns := list.Columns(d, prefs.ColumnPrefs[gvr])
+		columns := s.layout(l, prefs)
 		if l.Table != nil {
 			l.Table.SetLayout(columns)
 		} else {
@@ -111,6 +114,54 @@ func (s *Shell) openList(gvr string, snap *state.Snapshot) *List {
 	return l
 }
 
+// layout is that of the kind with the columns of plugins, as the user has them.
+func (s *Shell) layout(l *List, prefs config.ResolvedPrefs) list.Layout {
+	l.added = nil
+	if s.opt.Columns != nil {
+		l.added = s.opt.Columns(l.GVR)
+	}
+	d := l.desc
+	if len(l.added) > 0 {
+		more := *d
+		more.Columns = slices.Clone(d.Columns)
+		for _, c := range l.added {
+			more.Columns = append(slices.DeleteFunc(more.Columns, func(o resource.Column) bool { return o.ColumnID() == c.ID }), c.Column)
+		}
+		d = &more
+	}
+	columns := list.Columns(d, prefs.ColumnPrefs[l.GVR])
+	for _, c := range l.added {
+		c.Dress(&columns)
+	}
+	return columns
+}
+
+// PluginsChanged takes in that plugins add other columns now.
+func (s *Shell) PluginsChanged() {
+	for _, l := range s.lists {
+		if l.Table != nil && l.Events == nil && !reflect.DeepEqual(l.added, s.opt.Columns(l.GVR)) {
+			l.Table.SetLayout(s.layout(l, s.b.Settings(s.Snapshot().Active)))
+		}
+	}
+}
+
+// ColumnsOf is the plugin that chose the columns of the list, "" for klados.
+func (l *List) ColumnsOf() string {
+	if l.desc == nil || l.desc.KladosColumns {
+		return ""
+	}
+	return l.desc.Plugin
+}
+
+// PluginColumn is the one of that ID in the list, if a plugin added it.
+func (l *List) PluginColumn(id string) (panelview.PluginColumn, bool) {
+	i := slices.IndexFunc(l.added, func(c panelview.PluginColumn) bool { return c.ID == id })
+	if i < 0 {
+		return panelview.PluginColumn{}, false
+	}
+	return l.added[i], true
+}
+
 func (s *Shell) rowHeight(compact bool) float32 {
 	if compact {
 		return s.opt.CompactRowHeight
@@ -137,6 +188,16 @@ func (s *Shell) SetCompact(compact bool) {
 
 func (l *List) ask(sort realtime.Sort, filter realtime.Filter) {
 	q := l.src.Query()
+	// The engine knows the columns of templates by their cells.
+	if c, ok := l.PluginColumn(sort.ColumnID); ok {
+		sort.ColumnID = c.Sort
+	}
+	for i, t := range filter.Terms {
+		if c, ok := l.PluginColumn(t.Key); ok && t.Field == realtime.FilterCell {
+			filter.Terms = slices.Clone(filter.Terms)
+			filter.Terms[i].Key = c.Cell.Parts[c.Cell.Main]
+		}
+	}
 	q.Sort, q.Filter = sort, filter
 	l.src.SetQuery(q)
 	l.Table.SetSource(l.src)
@@ -257,9 +318,10 @@ func (s *Shell) Event(o *Object) []byte {
 // it, "" for nothing.
 func (s *Shell) PhaseOf(o *Object) (detail.Phase, string) { return o.Seen.State(s.down) }
 
-// Site is where the panels of o stand, an open object or the cluster.
-func (s *Shell) Site(o *Object) *detail.Site {
-	return &detail.Site{Reads: s.b, Object: o.Ref, Served: s.served, Down: func() bool { return s.down }}
+// Site is where the panels about an object of the cluster on screen stand, the
+// zero one for those about none.
+func (s *Shell) Site(about ObjectID) *detail.Site {
+	return &detail.Site{Reads: s.b, Object: s.ref(about), Served: s.served, Down: func() bool { return s.down }}
 }
 
 // OwnersOf are those of an object that is or was open.

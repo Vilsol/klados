@@ -1,0 +1,37 @@
+[
+  {"role":"group","name":"Refresh interval","children":[
+    "Refresh interval",
+    {"role":"spinbutton","name":"Refresh interval","description":"Seconds between two looks at a node","value":"45"},
+    "Seconds between two looks at a node"
+  ]},
+  {"role":"group","name":"Show the taint count","children":[
+    {"role":"switch","name":"Show the taint count","checked":false},
+    "Show the taint count"
+  ]},
+  {"role":"group","name":"A node is healthy when it is","children":[
+    "A node is healthy when it is",
+    {"role":"radiogroup","name":"A node is healthy when it is","children":[
+      {"role":"radio","name":"There","checked":false},
+      "There",
+      {"role":"radio","name":"A node is healthy when it is Ready","checked":true},
+      "Ready",
+      {"role":"radio","name":"Ready, and under no pressure","checked":false},
+      "Ready, and under no pressure"
+    ]}
+  ]},
+  {"role":"group","name":"Highlight color","children":[
+    "Highlight color",
+    {"role":"textbox","name":"Highlight color"}
+  ]},
+  {"role":"group","name":"Report with a token","children":[
+    {"role":"switch","name":"Report with a token","checked":true},
+    "Report with a token"
+  ]},
+  {"role":"group","name":"Token","children":[
+    "Token",
+    {"role":"textbox","name":"Token","description":"Saved. Type to replace it."},
+    {"role":"button","name":"Show Token","pressed":false},
+    "Saved. Type to replace it."
+  ]},
+  {"role":"button","name":"Save"}
+]

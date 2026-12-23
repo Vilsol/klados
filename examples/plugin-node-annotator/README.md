@@ -66,6 +66,10 @@ When Prometheus is available, adds three charts below the built-in CPU/Memory gr
 
 These are declarative — no Wasm or UI code required, just the `metrics` field in `manifest.json`.
 
+## Settings and a form for a new object
+
+`ui/settings.yaml` is the plugin's settings page: a form over `extensions.settings.schema`. `ui/create-note.yaml` adds "Maintenance note" to klados' create dialog for ConfigMaps: klados shows the YAML that the form comes to, and creates it. The `Images` tab of a node is a `paged` table, which klados sorts and searches as a whole.
+
 ## Building
 
 Requires [mise](https://mise.jdx.dev/).
@@ -74,9 +78,13 @@ Requires [mise](https://mise.jdx.dev/).
 mise run build:go   # dist/plugin.wasm, a WASI reactor (go build -buildmode=c-shared)
 mise run build:ui   # ui/*.js (the templates need no build)
 mise run build      # both
-mise run test       # builds the plugin and runs its enricher against a stub host
+mise run check      # all that klados would say of it
+mise run test       # its cases in testdata: templates, enricher and command
+mise run preview    # its templates in the browser, over a fake cluster
 mise run pack       # OCI archive for sideloading
 ```
+
+They run the klados of this repository, `bin/klados` (`go build -tags headless -o bin/klados .`).
 
 ## Installing
 
@@ -91,7 +99,7 @@ cp -r . ~/.local/share/klados/plugins/node-annotator
 
 The plugin declares the following permissions in `manifest.json`:
 
-- `resources`: `core/v1/nodes` — list, get, watch (used by the detail tab to load all nodes)
+- `resources`: `core/v1/nodes` — list, get, watch (used by the detail tab to load all nodes); `core/v1/configmaps` — create (the maintenance note in the create dialog)
 - `storage`: key/value storage (the annotation prefix and the last taint report)
 - `events`: lifecycle events (`cluster:connected` is logged)
 

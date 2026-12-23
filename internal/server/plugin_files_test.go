@@ -55,6 +55,9 @@ func TestPluginFiles_OnlyOfATrustedPluginAndNoDocuments(t *testing.T) {
 	}
 	// Not in what the user trusts.
 	testza.AssertEqual(t, http.StatusNotFound, get("node_modules/x.js").StatusCode)
+	// As a file system that takes both for the same would have it.
+	testza.AssertNoError(t, os.Rename(filepath.Join(dir, "node_modules"), filepath.Join(dir, "Node_Modules")))
+	testza.AssertEqual(t, http.StatusNotFound, get("Node_Modules/x.js").StatusCode)
 
 	_, err := p.c.plugin.TrustPluginComponents(t.Context(), &kladosv1.PluginSwitchRequest{Name: "evil"})
 	testza.AssertNoError(t, err)

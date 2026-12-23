@@ -3127,7 +3127,7 @@ export type TableSpec = {
     [k: string]: unknown;
   };
   /**
-   * A search box. Default: true for view and paged sources.
+   * A search box. Default: true for a view, and for a paged table of more than 20 rows.
    */
   search?: boolean;
   /**

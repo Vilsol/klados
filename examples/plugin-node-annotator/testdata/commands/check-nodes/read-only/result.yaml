@@ -1,0 +1,7 @@
+failed: true
+message: 'k8s.patch refused: cluster "test" (k0a1b2c3d4e) is read-only'
+writes:
+- gvr: core.v1.nodes
+  method: k8s.patch
+  name: worker-a
+  refused: 'k8s.patch refused: cluster "test" (k0a1b2c3d4e) is read-only'

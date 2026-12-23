@@ -1,0 +1,22 @@
+[
+  "A note for whoever looks at the nodes while you work on them.",
+  {"role":"group","name":"Name","children":[
+    "Name",
+    {"role":"textbox","name":"Name","required":true,"value":"maintenance"}
+  ]},
+  {"role":"group","name":"Namespace","children":[
+    "Namespace",
+    {"role":"combobox","name":"Namespace","expanded":false,"required":true,"children":[
+      "Where"
+    ]}
+  ]},
+  {"role":"group","name":"Note","children":[
+    "Note",
+    {"role":"textbox","name":"Note","required":true}
+  ]},
+  {"role":"group","name":"Urgent","children":[
+    {"role":"switch","name":"Urgent","checked":false},
+    "Urgent"
+  ]},
+  {"role":"button","name":"Create note"}
+]

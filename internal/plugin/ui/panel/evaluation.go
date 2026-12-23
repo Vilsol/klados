@@ -26,11 +26,17 @@ const (
 )
 
 // own is what one window adds to the inputs: the values of its forms, by form
-// id, and its chosen tabs (the window, sort and search of a paged table are
-// T14's).
+// id, its chosen tabs, and what it shows of tables.
 type own struct {
 	forms map[string]ui.FormValues
-	tabs  map[string]string
+	// typed is another number for each change of forms.
+	typed  uint64
+	tabs   map[string]string
+	tables map[string]realtime.PanelTable
+}
+
+func (o *own) equal(p *own) bool {
+	return o == p || o != nil && p != nil && o.typed == p.typed && maps.Equal(o.tabs, p.tabs) && maps.EqualFunc(o.tables, p.tables, realtime.PanelTable.Equal)
 }
 
 // bind puts what the window adds into b.
@@ -64,7 +70,11 @@ type evaluation struct {
 	// Which inputs it was last made with, rev 0 for none.
 	saw    uint64
 	sawOwn *own
-	tables map[string]string // the views of its tables that it counts
+	// The paged tables as they were drawn, and what they keep of the inputs with
+	// this window's forms.
+	windows map[string]ui.TableState
+	kept    *ui.Kept
+	tables  map[string]string // the views of its tables that it counts
 	// The queries of its charts, by their identity.
 	queries map[string]ui.MetricQuery
 	uid     string
@@ -110,6 +120,10 @@ func (e *evaluation) adopt() {
 	if from := e.from; from != nil {
 		e.uid, e.model, e.modelUID, e.result, e.drawn = from.uid, from.model, from.modelUID, from.result, from.drawn
 		e.strikes, e.late, e.retry, e.tables, e.queries = from.strikes, from.late, from.retry, from.tables, from.queries
+		if o := e.own.Load(); from.sawOwn != nil && o != nil && from.saw == e.in.rev && from.sawOwn.typed == o.typed {
+			e.kept, e.saw, e.sawOwn = from.kept, from.saw, from.sawOwn
+		}
+		e.windows = from.windows
 		e.from = nil
 	}
 }
@@ -119,7 +133,7 @@ func (e *evaluation) adopt() {
 func (e *evaluation) retire() {
 	e.in.m.shown.replace(e.remembered)
 	e.bindings, e.drawn, e.result, e.model, e.remembered, e.from, e.tables, e.queries = nil, nil, nil, nil, nil, nil, nil, nil
-	e.sawOwn = nil
+	e.sawOwn, e.windows, e.kept = nil, nil, nil
 	e.own.Store(nil)
 	e.tablesOf.Store(nil)
 	last := *e.state.Load()
@@ -178,18 +192,35 @@ func (e *evaluation) evaluate(o *own) bool {
 	defer done()
 	m.evaluations.Add(1)
 	in.last = time.Now()
+	in.began = in.last
+	if e.saw != in.rev || o != nil && (e.sawOwn == nil || e.sawOwn.typed != o.typed) {
+		e.kept = nil
+	}
+	was := e.sawOwn
 	e.saw, e.sawOwn = in.rev, o
 	shared, ok := in.bind(e)
 	b := *shared.b
 	b.Host.Now = in.last
 	o.bind(&b)
+	if o != nil && len(o.forms) > 0 {
+		if e.kept == nil {
+			e.kept = &ui.Kept{}
+		}
+		b.Kept = e.kept
+	}
+	tables := e.asked(was, o)
 	var res *ui.Result
 	switch {
 	case shared.failed != nil:
 		res = &ui.Result{Status: ui.StatusError, Message: shared.failed.Error()}
 	case ok:
 		left := in.room - shared.spent
-		m.compute(e.ctx, &left, func(ctx context.Context) { res = e.draw(ctx, &b, shared.declared) })
+		for done := -1; res == nil || res.Late && b.Kept.Progress() > done && e.ctx.Err() == nil; left = max(left, Deadline) {
+			done = b.Kept.Progress()
+			if !m.compute(e.ctx, &left, func(ctx context.Context) { res = e.draw(ctx, &b, tables, shared.declared) }) && res == nil {
+				break
+			}
+		}
 	}
 	if e.ctx.Err() != nil {
 		return false
@@ -211,6 +242,11 @@ func (e *evaluation) evaluate(o *own) bool {
 		e.strikes = 0
 	}
 	m.logFailures(in.req, res.Diagnostics)
+	e.windows = res.Windows
+	for k, w := range res.Windows {
+		w.Keys = nil // for an action it stays where it is
+		b.Tables[k] = w
+	}
 	e.result, e.drawn = res, &b
 	e.tablesOf.Store(&res.Tables)
 	return true
@@ -226,8 +262,27 @@ func (e *evaluation) wasLate() {
 	e.in.room = min(2*e.in.room, maxRoom)
 }
 
+// asked are the tables as o has them. A window that the user has not moved goes
+// with its rows.
+func (e *evaluation) asked(was, o *own) map[string]ui.TableState {
+	if o == nil {
+		return nil
+	}
+	out := map[string]ui.TableState{}
+	for k, t := range o.tables {
+		st := ui.TableState{Offset: t.Offset, Count: t.Count, Sort: t.Sort, Search: t.Search, Expanded: t.Expanded}
+		if drawn, ok := e.windows[k]; ok && was != nil && t.Offset > 0 {
+			if old := was.tables[k]; old.Offset == t.Offset && old.Count == t.Count && old.Sort == t.Sort && old.Search == t.Search && old.Again == t.Again {
+				st.Offset, st.Keys = drawn.Offset, drawn.Keys
+			}
+		}
+		out[k] = st
+	}
+	return out
+}
+
 // draw evaluates the template, with the sizes of the view tables it shows.
-func (e *evaluation) draw(ctx context.Context, b *ui.Bindings, declared map[string]bool) *ui.Result {
+func (e *evaluation) draw(ctx context.Context, b *ui.Bindings, tables map[string]ui.TableState, declared map[string]bool) *ui.Result {
 	in := e.in
 	evaluate := func() *ui.Result {
 		if in.dialog != "" {
@@ -235,7 +290,8 @@ func (e *evaluation) draw(ctx context.Context, b *ui.Bindings, declared map[stri
 		}
 		return ui.Evaluate(ctx, in.tmpl, b)
 	}
-	b.Tables, b.Metrics = in.counts.totals(e.tables), in.answers()
+	totals := in.counts.totals(e.tables)
+	b.Tables, b.Metrics = with(totals, tables), in.answers()
 	res := evaluate()
 	if res.Late {
 		return res
@@ -258,11 +314,18 @@ func (e *evaluation) draw(ctx context.Context, b *ui.Bindings, declared map[stri
 		}
 	}
 	// The model names the views and the queries; what is open elsewhere is known already.
-	if t := in.counts.totals(e.tables); res.Model != nil && (known || !reflect.DeepEqual(t, b.Tables)) {
-		b.Tables, b.Metrics = t, in.answers()
+	if t := in.counts.totals(e.tables); res.Model != nil && (known || !reflect.DeepEqual(t, totals)) {
+		b.Tables, b.Metrics = with(t, tables), in.answers()
 		res = evaluate()
 	}
 	return res
+}
+
+func with(totals, tables map[string]ui.TableState) map[string]ui.TableState {
+	out := map[string]ui.TableState{}
+	maps.Copy(out, tables)
+	maps.Copy(out, totals)
+	return out
 }
 
 // show is the state for the last result.

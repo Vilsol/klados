@@ -1,0 +1,28 @@
+- disabled: A renewal is already in progress
+  key: 5:renew
+  kind: patch
+  label: Renew
+  mutates: true
+  target:
+    gvr: cert-manager.io.v1.certificates
+    kind: Certificate
+    name: shop-tls
+    namespace: shop
+- effect:
+    in: drawer
+    ref:
+      gvr: core.v1.secrets
+      name: shop-tls
+      namespace: shop
+      text: shop-tls
+  key: 5:open-secret
+  kind: open
+  label: Open Secret
+- effect:
+    text: |-
+      shop.example.com
+      www.shop.example.com
+      api.shop.example.com
+  key: 5:copy-dns
+  kind: copy
+  label: Copy DNS names

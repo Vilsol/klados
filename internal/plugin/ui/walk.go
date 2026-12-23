@@ -771,6 +771,8 @@ func (w *tw) chains(n *node, path []string, src string, c *compiled, sc scope, o
 			switch {
 			case !known:
 				report(root, fmt.Sprintf("host.%s is not a host field", next), orHint(didYouMean(next, sortedKeys(hostFields)), "host has: "+strings.Join(sortedKeys(hostFields), ", ")))
+			case w.slot == "settings" && (next == "cluster" || next == "namespaces"):
+				report(root, "host."+next+" is not bound in a settings template: it shows no cluster", "read host.settings")
 			case next == "gvr" && w.slot != "listBanner" && w.slot != "createForm":
 				report(root, "host.gvr is bound only in listBanner and createForm templates", "this template's kind is "+w.gvr)
 			case next == "now" && !w.tick && !sc.invocation:

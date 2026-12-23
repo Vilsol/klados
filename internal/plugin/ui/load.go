@@ -780,7 +780,7 @@ func (p *pluginLoad) plugin() {
 	seen := map[slotID]string{}
 	perKind := map[string]int{}
 	perSlot := map[string]int{}
-	limits := map[string]int{"page": MaxPages, "overviewCard": MaxOverviewCards, "statusBar": MaxStatusBar, "headerWidget": MaxHeaderWidgets}
+	limits := map[string]int{"page": MaxPages, "overviewCard": MaxOverviewCards, "statusBar": MaxStatusBar, "headerWidget": MaxHeaderWidgets, "settings": 1}
 	for _, rel := range p.order {
 		f := p.files[rel]
 		if f.unparsed || f.slot == "" || f.id == "" {
@@ -897,6 +897,7 @@ func (p *pluginLoad) walkTemplate(f *tfile) *Template {
 	if f.gvr == "*" && root.has("views") {
 		w.keyProblem(root, "views", nil, 5, SeverityError, "a template for every kind (gvr: \"*\") may show only its own object, so it declares no views", "give the template one kind")
 	}
+	w.checkSettings(root)
 	sc := w.panelScope(root)
 	if l := root.get("let"); l != nil && l.kind == mapNode && f.slot != "listColumn" {
 		sc = sc.withLets(keysOf(l))

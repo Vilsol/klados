@@ -1,0 +1,24 @@
+# The plugin's settings page. Values, defaults and rules are those of
+# extensions.settings.schema in the manifest; an input is a setting by its id.
+schema: ui/1.0
+slot: settings
+id: settings
+label: Settings
+blocks:
+  - form:
+      id: settings
+      inputs:
+        - {id: refreshInterval, label: Refresh interval, type: number, help: "Seconds between two looks at a node"}
+        - {id: showTaintCount, label: Show the taint count, type: toggle}
+        - id: healthThreshold
+          label: A node is healthy when it is
+          type: select
+          style: radio
+          options:
+            - {value: any, label: There}
+            - {value: ready, label: Ready}
+            - {value: ready-no-pressure, label: "Ready, and under no pressure"}
+        - {id: highlightColor, label: Highlight color, type: text}
+        - {id: useToken, label: Report with a token, type: toggle}
+        - {id: token, label: Token, type: text, sensitive: true, required: true, when: input.useToken}
+      submit: {label: Save, saveSettings: true}

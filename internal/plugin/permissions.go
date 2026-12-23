@@ -13,6 +13,7 @@ type PermissionSet struct {
 	// background: the user lets it change clusters by itself, though its
 	// manifest is from before it had to ask for that.
 	background bool
+	second     bool
 }
 
 func NewPermissionSet(p *types.Permissions) PermissionSet {
@@ -25,10 +26,26 @@ func (ps PermissionSet) For(c Consent) PermissionSet {
 	return ps
 }
 
+// Second is the set in a klados that does not own the plugin (Owner): its data
+// directory is there to be read, and what it changes in clusters by itself, the
+// other klados has it change already.
+func (ps PermissionSet) Second() PermissionSet {
+	ps.second = true
+	return ps
+}
+
+func (ps PermissionSet) IsSecond() bool { return ps.second }
+
+// NeedsOwner tells whether two klados running the plugin would undo each other's
+// changes, or make them twice.
+func (ps PermissionSet) NeedsOwner() bool {
+	return ps.AllowsStorage() || ps.AllowsWasi("filesystem") || ps.AllowsBackgroundWrites()
+}
+
 // AllowsBackgroundWrites tells whether the plugin may change a cluster when no
 // user waits for it.
 func (ps PermissionSet) AllowsBackgroundWrites() bool {
-	return ps.background || ps.p != nil && ps.p.BackgroundWrites != nil && *ps.p.BackgroundWrites
+	return !ps.second && (ps.background || ps.p != nil && ps.p.BackgroundWrites != nil && *ps.p.BackgroundWrites)
 }
 
 func (ps PermissionSet) AllowsLogs() bool {

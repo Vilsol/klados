@@ -9,6 +9,7 @@
   import {registryLoaded} from "$lib/registry/loaded.svelte";
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import PluginBanners from "$lib/plugins/PluginBanners.svelte";
+  import {Pointing} from "$lib/plugins/pointing.svelte";
   import ColumnsOfPlugin from "$lib/plugins/ColumnsOfPlugin.svelte";
   import {renderer} from "$lib/plugins/panels/renderer.svelte";
   import {createResourceStore as globalCreateStore} from "$lib/stores/createResource.svelte";
@@ -66,6 +67,7 @@
 
   let selected = $state.raw<Selection | null>(null);
   let drawerHost = $state<HTMLDivElement | undefined>();
+  const pointing = new Pointing();
   const selectedDescriptor = $derived(selected && registryLoaded() ? descriptorRegistry.get(selected.gvr) : descriptor);
 
   // The watched object, only while it is the selected one: a late state of an earlier selection never shows.
@@ -229,9 +231,9 @@
     </button>
   </div>
 
-  <PluginBanners context={ctxName} {gvr} />
+  <PluginBanners context={ctxName} {gvr} aimed={pointing.aimed} />
   {#if descriptor}<ColumnsOfPlugin {descriptor} />{/if}
-  <div class="flex-1 overflow-hidden relative" bind:this={drawerHost}>
+  <div class="flex-1 overflow-hidden relative" bind:this={drawerHost} {@attach pointing.over}>
     {#if descriptor}
       {#key `${ctxName}/${gvr}`}
         <ViewList

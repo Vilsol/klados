@@ -47,7 +47,7 @@ func TestAUserAtToolsOfATemplate(t *testing.T) {
 
 	u.click("button", "Search the log")
 	u.types("hel/b?")
-	testza.AssertEqual(t, "mark", u.client.page.on, "it is typed")
+	testza.AssertEqual(t, "marker/mark", u.client.page.on, "it is typed")
 	u.press("Escape")
 	u.isAt("textarea", log)
 	u.press("Tab")
@@ -63,7 +63,7 @@ func TestAUserAtToolsOfATemplate(t *testing.T) {
 	u.types("echo a/b?")
 	u.press("Ctrl+K")
 	u.reads("textarea", bash, "$ echo a/b?")
-	testza.AssertEqual(t, "mark", u.client.page.on)
+	testza.AssertEqual(t, "marker/mark", u.client.page.on)
 	u.misses("dialog", "…")
 	u.press("Ctrl+Shift+M", "Tab")
 	testza.AssertNotEqual(t, bash, u.at(), "the keyboard is out of it")
@@ -143,7 +143,7 @@ func TestToolsInTheirThreePlaces(t *testing.T) {
 	testza.AssertEqual(t, "terminal", u.client.page.on)
 	has("page", "two")
 	u.press("Ctrl+Shift+M", "Alt+J")
-	testza.AssertEqual(t, "mark", u.client.page.on)
+	testza.AssertEqual(t, "marker/mark", u.client.page.on)
 	has("bottom panel", "three")
 	testza.AssertEqual(t, 1, prod.Shells.Running())
 
@@ -207,7 +207,7 @@ func TestEditingTheYAMLOfATemplate(t *testing.T) {
 	u.sees("textarea", text)
 	u.click("button", "Edit")
 	u.isAt("textarea", text)
-	doc := u.client.page.open["mark"].(*panelTab).p.Tool(u.client.w).(yamlTool).Model.Session.Doc
+	doc := u.client.page.open["marker/mark"].(*panelTab).p.Tool(u.client.w).(yamlTool).Model.Session.Doc
 	u.press("Ctrl+Home")
 	u.types("# mine?")
 	u.press("Enter")

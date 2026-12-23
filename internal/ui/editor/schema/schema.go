@@ -181,37 +181,44 @@ func (s *Schema) At(path yamlsyn.Path) Node {
 	return n
 }
 
+// maxFollowed is how far a schema is followed, which may have itself in it.
+const maxFollowed = 16
+
 // Types lists the JSON types a node allows ("integer", "string", ...);
 // empty means any. x-kubernetes-int-or-string allows both.
 func (s *Schema) Types(n Node) []string {
-	n = s.resolve(n)
 	var out []string
-	switch t := n["type"].(type) {
-	case string:
-		out = append(out, t)
-	case []any:
-		for _, v := range t {
-			if ts, ok := v.(string); ok {
-				out = append(out, ts)
-			}
+	add := func(t any) {
+		if ts, ok := t.(string); ok && !slices.Contains(out, ts) {
+			out = append(out, ts)
 		}
 	}
-	if b, _ := n["x-kubernetes-int-or-string"].(bool); b {
-		out = []string{"integer", "string"}
-	}
-	for _, br := range s.branches(n) {
-		for _, t := range s.Types(br) {
-			if !slices.Contains(out, t) {
-				out = append(out, t)
+	nodes := []Node{s.resolve(n)}
+	for i := 0; i < len(nodes) && i < 10*maxFollowed; i++ {
+		n = nodes[i]
+		if b, _ := n["x-kubernetes-int-or-string"].(bool); b {
+			add("integer")
+			add("string")
+		} else if list, ok := n["type"].([]any); ok {
+			for _, t := range list {
+				add(t)
 			}
+		} else {
+			add(n["type"])
 		}
+		nodes = append(nodes, s.branches(n)...)
 	}
 	return out
 }
 
 // TypeName is a short type for the completion popup: "string",
 // "[]Container", "map[string]string", "Quantity".
-func (s *Schema) TypeName(n Node) string {
+func (s *Schema) TypeName(n Node) string { return s.typeName(n, 0) }
+
+func (s *Schema) typeName(n Node, depth int) string {
+	if depth == maxFollowed {
+		return "…"
+	}
 	n = s.resolve(n)
 	name := ""
 	if ref, ok := n["x-ref"].(string); ok {
@@ -224,12 +231,12 @@ func (s *Schema) TypeName(n Node) string {
 	switch {
 	case len(types) == 1 && types[0] == "array":
 		if items, ok := n["items"].(map[string]any); ok {
-			return "[]" + s.TypeName(items)
+			return "[]" + s.typeName(items, depth+1)
 		}
 		return "array"
 	case len(types) == 1 && types[0] == "object" && name == "":
 		if ap, ok := n["additionalProperties"].(map[string]any); ok {
-			return "map[string]" + s.TypeName(ap)
+			return "map[string]" + s.typeName(ap, depth+1)
 		}
 		return "object"
 	case name != "":

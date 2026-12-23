@@ -220,6 +220,19 @@ export class FormState {
     return this.fields.length > 0 && [...this.#all.values()].some((f) => f.edited);
   }
 
+  #savedAt = $state(-1);
+
+  /** The user put something in since the last submit that went well. */
+  get unsaved(): boolean {
+    return this.dirty && this.edits !== this.#savedAt;
+  }
+
+  /** The submit went well. */
+  saved(): void {
+    this.attempted = false;
+    this.#savedAt = this.edits;
+  }
+
   /** Takes a new model, or returns false: one computed from older values than the last sent changes nothing but read-only. */
   apply(model: FormModel): boolean {
     return untrack(() => {

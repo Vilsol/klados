@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 
@@ -20,7 +21,16 @@ type SideRow struct {
 	Open      bool
 	GVR       string
 	Available bool
+	// Plugin is whose the row is, "" for klados' own, and Page what it leads to
+	// if not to a kind.
+	Plugin string
+	Page   PluginPage
 }
+
+// Leaf says whether the row leads somewhere, and is not to be opened and closed.
+func (r SideRow) Leaf() bool { return r.GVR != "" || r.Page != (PluginPage{}) }
+
+func (r SideRow) leads() bool { return r.Page != (PluginPage{}) || r.GVR != "" && r.Available }
 
 const (
 	customKey    = "group:Custom Resources"
@@ -29,11 +39,6 @@ const (
 
 // eventStream is the page of the events, which is in no group.
 var eventStream = state.SidebarKind{GVR: events.GVR, Label: "Event Stream", Available: true}
-
-// Overview stands for a kind in the Place that is the overview of the cluster.
-const Overview = "overview"
-
-var overview = state.SidebarKind{GVR: Overview, Label: "Overview", Available: true}
 
 // Sidebar is what is open in the sidebar, what it is filtered for, and where its
 // cursor is.
@@ -49,11 +54,30 @@ type Sidebar struct {
 	// Kept runs after a change of Open or Favorites, if not nil.
 	Kept func()
 
+	// plugins are the rows of plugins, each group with what is in it, below klados'
+	// own.
+	plugins []SideGroup
 	// rows are for snap and filter, nil once something else changed.
 	rows   []SideRow
 	snap   *state.Snapshot
 	filter string
 }
+
+// SideGroup is one of plugins. No name makes it one of klados'.
+type SideGroup struct {
+	Name    string
+	Entries []SideRow
+}
+
+// SetPlugins has these rows of plugins from now on.
+func (b *Sidebar) SetPlugins(groups []SideGroup) {
+	if !reflect.DeepEqual(groups, b.plugins) {
+		b.plugins, b.rows = groups, nil
+	}
+}
+
+// IsOpen says whether the group of that key shows what is in it.
+func (b *Sidebar) IsOpen(key string) bool { return b.isOpen(key) || b.Filter != "" }
 
 func (b *Sidebar) isOpen(key string) bool {
 	if open, ok := b.Open[key]; ok {
@@ -107,18 +131,15 @@ func (b *Sidebar) Kind(snap *state.Snapshot) string {
 }
 
 // Type filters for one more letter from the tree itself, "" for one less, and
-// has the cursor on the first kind that is found.
+// has the cursor on the first thing that is found.
 func (b *Sidebar) Type(snap *state.Snapshot, letter string) {
 	if r := []rune(b.Filter); letter != "" {
 		b.Filter += letter
 	} else if len(r) > 0 {
 		b.Filter = string(r[:len(r)-1])
 	}
-	for _, r := range b.Rows(snap) {
-		if r.GVR != "" && r.Available {
-			b.Cursor = r.Key
-			return
-		}
+	if r, ok := First(b.Rows(snap)); ok {
+		b.Cursor = r.Key
 	}
 }
 
@@ -164,7 +185,9 @@ func (b *Sidebar) list(snap *state.Snapshot) []SideRow {
 		}
 		return []SideRow{r}
 	}
-	out = append(out, kinds([]state.SidebarKind{overview}, 0)...)
+	if !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains("overview", w) }) {
+		out = append(out, SideRow{Key: "page:overview", Label: "Overview", Page: ClusterOverview, Available: true})
+	}
 	if favorites := kinds(b.favorites(snap), 1); len(favorites) > 0 && len(words) == 0 {
 		for i := range favorites {
 			favorites[i].Key = "favorite:" + favorites[i].GVR
@@ -175,6 +198,11 @@ func (b *Sidebar) list(snap *state.Snapshot) []SideRow {
 		out = append(out, add(SideRow{Key: "group:" + g.Name, Label: g.Name, Title: true}, func() []SideRow { return kinds(g.Kinds, 1) })...)
 	}
 	stream := kinds([]state.SidebarKind{eventStream}, 0)
+	for _, g := range b.plugins {
+		stream = append(stream, add(SideRow{Key: "plugins:" + g.Name, Label: g.Name, Title: true, Plugin: g.Entries[0].Plugin}, func() []SideRow {
+			return slices.DeleteFunc(slices.Clone(g.Entries), func(r SideRow) bool { return !matches(state.SidebarKind{GVR: r.GVR, Label: r.Label}) })
+		})...)
+	}
 	if len(snap.Custom) == 0 {
 		return append(out, stream...)
 	}
@@ -196,7 +224,7 @@ func (b *Sidebar) favorites(snap *state.Snapshot) []state.SidebarKind {
 	if len(b.Favorites) == 0 {
 		return nil
 	}
-	known := map[string]state.SidebarKind{eventStream.GVR: eventStream, Overview: overview}
+	known := map[string]state.SidebarKind{eventStream.GVR: eventStream}
 	for _, g := range snap.Groups {
 		for _, k := range g.Kinds {
 			known[k.GVR] = k
@@ -232,7 +260,7 @@ func groupOf(gvr string) string {
 
 // Reveal opens what a kind lies in, and puts the cursor on it.
 func (b *Sidebar) Reveal(snap *state.Snapshot, gvr string) {
-	if gvr == eventStream.GVR || gvr == Overview {
+	if gvr == eventStream.GVR {
 		b.Cursor = "kind:" + gvr
 		return
 	}
@@ -282,7 +310,7 @@ func (b *Sidebar) Out(rows []SideRow) {
 	}
 	i := b.At(rows)
 	r := rows[i]
-	if b.Cursor = r.Key; r.GVR == "" && r.Open && b.Filter == "" {
+	if b.Cursor = r.Key; !r.Leaf() && r.Open && b.Filter == "" {
 		b.set(r.Key, false)
 		return
 	}
@@ -301,7 +329,7 @@ func (b *Sidebar) In(rows []SideRow) {
 	i := b.At(rows)
 	r := rows[i]
 	switch b.Cursor = r.Key; {
-	case r.GVR != "":
+	case r.Leaf():
 	case !r.Open:
 		b.set(r.Key, true)
 	default:
@@ -309,12 +337,11 @@ func (b *Sidebar) In(rows []SideRow) {
 	}
 }
 
-// First is the first kind that can be listed: what Enter in the filter opens.
-func First(rows []SideRow) (gvr string, ok bool) {
-	for _, r := range rows {
-		if r.GVR != "" && r.Available {
-			return r.GVR, true
-		}
+// First is the first row that leads somewhere: what Enter in the filter opens.
+func First(rows []SideRow) (SideRow, bool) {
+	i := slices.IndexFunc(rows, SideRow.leads)
+	if i < 0 {
+		return SideRow{}, false
 	}
-	return "", false
+	return rows[i], true
 }

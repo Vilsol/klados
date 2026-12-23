@@ -118,6 +118,10 @@ the next.
   chips: "sel.?matchLabels.orValue({}).transformList(k, v, k + '=' + v) + sel.?matchExpressions.orValue([]).map(e, selectorString({'matchExpressions': [e]}))"
   copy: selectorString(sel)
   ```
+- **A table that may be long** (rules, subjects, addresses) has `paged: true`, and a `rowKey`
+  if its rows have a name: it is sorted and searched as a whole, a page at a time, and
+  a page keeps its rows (`docs/PLUGIN_UI.md`, 4.6.1). It has a line to search in from 21
+  rows on.
 - **An empty list** is not in the object: the API server leaves it out. "Not
   written" and "none" are one case, and a NetworkPolicy's is a denial. A field
   that the API server fills in (`policyTypes`) needs its default in the template
@@ -154,7 +158,6 @@ the next.
 
 | Panel | What is missing | What would do |
 |---|---|---|
-| any | A table that searches and sorts more than the rows it shows | T14 (`paged`) |
 | any | More than 2,000 entries of a list, or than fit in a model (a ConfigMap of some 1,900 keys) | a window that moves |
 | any | A `list` of a View; a filter over more than 20,000 objects of a kind | |
 | any | A block shows one value only as a field with a label or in a tile: a lone row of chips has a label where the old panel had a heading | nothing; the label says the same |

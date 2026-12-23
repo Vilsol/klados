@@ -13,7 +13,7 @@ import (
 // read why.
 type choice struct {
 	name, label, icon string // name is unique in the menu
-	off               string
+	off, hint         string // hint is said of one that is on
 	danger, busy      bool
 	// checks: it is a switch, which is on or not, and leaves the menu open.
 	checks, on bool
@@ -99,7 +99,7 @@ func (at Place) menu(open Press, items []choice, content ...gui.View) gui.View {
 		}
 		lines[i] = Press{
 			ID: line(i), Role: gui.AccessRoleMenuItem, Says: panelview.Clean(panelview.Head(it.label, maxTitle)), State: state, Off: it.off != "" || it.busy, Skip: i > 0,
-			Tells: it.off, Width: width - 2, Sizing: gui.FixedFit, Padding: gui.NewPadding(6, 12, 6, 12), Hot: c.Hover, Left: true, Top: true, Gap: 8, Line: true,
+			Tells: or(it.off, it.hint), Width: width - 2, Sizing: gui.FixedFit, Padding: gui.NewPadding(6, 12, 6, 12), Hot: c.Hover, Left: true, Top: true, Gap: 8, Line: true,
 			Do: func(w *gui.Window) {
 				if !it.checks {
 					leave(w)

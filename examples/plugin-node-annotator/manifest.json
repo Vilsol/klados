@@ -12,6 +12,12 @@
         "version": "v1",
         "resource": "nodes",
         "verbs": ["list", "get", "watch", "patch"]
+      },
+      {
+        "group": "",
+        "version": "v1",
+        "resource": "configmaps",
+        "verbs": ["create"]
       }
     ],
     "metrics": true,

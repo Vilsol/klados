@@ -1,6 +1,7 @@
 package detail
 
 import (
+	"cmp"
 	"slices"
 
 	"github.com/Vilsol/klados/internal/plugin/ui"
@@ -15,7 +16,15 @@ type Tab struct {
 	// Plugin is whose template of that ID the tab is, ui.App for klados' own; ""
 	// for a tab that the window makes itself.
 	Plugin string
+	// Template is the ID of that template, if it is not the ID.
+	Template string
+	// Depends: only the open template says whether the tab is there, and what it
+	// is called.
+	Depends bool
 }
+
+// TemplateID is that of the template that the tab is.
+func (t Tab) TemplateID() string { return cmp.Or(t.Template, t.ID) }
 
 const (
 	Overview = "overview"

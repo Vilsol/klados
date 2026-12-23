@@ -168,3 +168,17 @@ func copyFile(src, dest string) error {
 	_, err = io.Copy(out, in)
 	return err
 }
+
+// Remove deletes the folder of a plugin. It goes in one step first, so that
+// another klados that is saving something of the plugin finds none.
+func Remove(dir string) error {
+	trash, err := os.MkdirTemp(filepath.Dir(dir), stagingPattern)
+	if err != nil {
+		return os.RemoveAll(dir)
+	}
+	defer os.RemoveAll(trash)
+	if err := os.Rename(dir, filepath.Join(trash, "removed")); err != nil {
+		return os.RemoveAll(dir)
+	}
+	return os.RemoveAll(trash)
+}

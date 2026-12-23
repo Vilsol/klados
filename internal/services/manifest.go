@@ -7,6 +7,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/resource"
 )
 
 // Trial is what applying an object would do.
@@ -26,6 +27,9 @@ type FieldConflict struct{ Field, Manager string }
 func (s *ResourceService) TryApply(contextName, gvr string, obj map[string]any) (Trial, error) {
 	ctx := cluster.DryRuns(s.ctx)
 	var t Trial
+	if err := s.canTry(contextName, gvr); err != nil {
+		return t, err
+	}
 	namespace, name := namesOf(obj)
 	live, err := s.engine.GetRaw(ctx, contextName, gvr, namespace, name)
 	if err != nil && !errors.IsNotFound(err) {
@@ -55,7 +59,23 @@ func (s *ResourceService) ApplyObject(contextName, gvr string, obj map[string]an
 // TryCreate asks the cluster what CreateResource would make, which makes
 // nothing. A field that the kind does not have is an error.
 func (s *ResourceService) TryCreate(contextName, gvr, namespace string, obj map[string]any) (map[string]any, error) {
+	if err := s.canTry(contextName, gvr); err != nil {
+		return nil, err
+	}
 	return s.engine.TryCreate(cluster.DryRuns(s.ctx), contextName, gvr, namespace, obj)
+}
+
+// canTry refuses a trial that would write. Where the user may not know whether it
+// would, a read-only cluster gets none.
+func (s *ResourceService) canTry(contextName, gvr string) error {
+	kind, err := resource.ParseGVR(gvr)
+	if err != nil {
+		return err
+	}
+	if keeps, known := s.appService.keepsDryRuns(s.ctx, contextName, kind); !keeps && (known || s.appService.ReadOnly(contextName)) {
+		return errNoDryRun
+	}
+	return nil
 }
 
 func namesOf(obj map[string]any) (namespace, name string) {

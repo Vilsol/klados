@@ -209,11 +209,13 @@ func templateUses(p *LoadedPlugin) usedKeys {
 	}
 	for gvr, list := range fields {
 		slices.Sort(list)
-		switch list = slices.Compact(list); {
-		case anyField[gvr]:
+		// The names are the plugin's: they are not to fill the question.
+		const most = 1000
+		switch names := strings.Join(slices.Compact(list), ", "); {
+		case anyField[gvr] || len(names) > most:
 			out.fields[gvr] = []string{"its panels change any field"}
-		case len(list) > 0:
-			out.fields[gvr] = []string{"its panels change " + strings.Join(list, ", ")}
+		case names != "":
+			out.fields[gvr] = []string{"its panels change " + names}
 		}
 	}
 	return out
@@ -227,36 +229,44 @@ func HasComponents(m *types.ManifestV1Json) bool {
 
 // Components is how many parts of the plugin are JavaScript of its own, which
 // klados runs only when the user trusts it. A template takes the place of one.
-func (p *LoadedPlugin) Components() int {
+func (p *LoadedPlugin) Components() int { return len(p.componentFiles()) }
+
+// component is one of those parts: its place in the manifest, and its file.
+type component struct{ pointer, file string }
+
+func (p *LoadedPlugin) componentFiles() []component {
 	e := p.Manifest.Extensions
 	if e == nil {
-		return 0
+		return nil
 	}
-	n := 0
-	count := func(slot, id, gvr string) {
+	var out []component
+	add := func(list, slot string, i int, id, gvr, file string) {
 		if !replaced(p.UI, slot, id, gvr) {
-			n++
+			out = append(out, component{fmt.Sprintf("/extensions/%s/%d/component", list, i), file})
 		}
 	}
-	for _, d := range e.DetailTabs {
-		count("detailTab", d.Id, d.Gvr)
+	for i, d := range e.DetailTabs {
+		add("detailTabs", "detailTab", i, d.Id, d.Gvr, d.Component)
 	}
-	for _, c := range e.ListColumns {
-		count("listColumn", c.Id, c.Gvr)
+	for i, c := range e.ListColumns {
+		add("listColumns", "listColumn", i, c.Id, c.Gvr, c.Component)
 	}
-	for slot, refs := range map[string][]types.ComponentRef{"overviewField": e.OverviewFields, "contextMenu": e.ContextMenu, "headerWidget": e.HeaderWidgets, "statusBar": e.StatusBar} {
-		for _, c := range refs {
+	for _, l := range []struct {
+		list, slot string
+		refs       []types.ComponentRef
+	}{{"overviewFields", "overviewField", e.OverviewFields}, {"contextMenu", "contextMenu", e.ContextMenu}, {"headerWidgets", "headerWidget", e.HeaderWidgets}, {"statusBar", "statusBar", e.StatusBar}} {
+		for i, c := range l.refs {
 			gvr := ""
 			if c.Gvr != nil {
 				gvr = *c.Gvr
 			}
-			count(slot, c.Id, gvr)
+			add(l.list, l.slot, i, c.Id, gvr, c.Component)
 		}
 	}
-	for _, c := range e.Commands {
+	for i, c := range e.Commands {
 		if c.Component != nil && p.UI.Template("command", c.Id) == nil {
-			n++
+			out = append(out, component{fmt.Sprintf("/extensions/commands/%d/component", i), *c.Component})
 		}
 	}
-	return n
+	return out
 }

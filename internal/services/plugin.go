@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -59,12 +60,19 @@ type PluginService struct {
 	unadopted map[string]bool
 	// starts, guarded by lc, are the plugins whose Wasm module is starting.
 	starts map[string]*pluginStart
+	// owners, guarded by lc, are the plugins this klados has the storage of, and
+	// waits those that it takes over once another klados lets go of them.
+	owners map[string]*plugin.Owner
+	waits  map[string]context.CancelFunc
 	// questions, guarded by lc, wait for the user (plugin_consent.go).
 	questions []*pluginQuestion
 	// quitting ends when Shutdown is called: whoever holds lc and waits for a
 	// plugin stops waiting.
 	quitting context.Context
 	quit     context.CancelFunc
+
+	// settingsMu is held from reading the settings to writing them back.
+	settingsMu sync.Mutex
 
 	mu sync.RWMutex
 	// announcing: Startup has told how many plugins there are, so whoever
@@ -85,9 +93,6 @@ type PluginService struct {
 	operations operations
 	// drain is what the Drain tab shows and starts (SetDrain).
 	drain *DrainService
-	// servedBy has, for a servedBy, whether the cluster's own API server serves
-	// it (keepsDryRuns).
-	servedBy sync.Map
 }
 
 func NewPluginService(appSvc *AppService, resourceSvc *ResourceService) *PluginService {
@@ -96,6 +101,8 @@ func NewPluginService(appSvc *AppService, resourceSvc *ResourceService) *PluginS
 		quitting:    quitting,
 		quit:        quit,
 		starts:      map[string]*pluginStart{},
+		owners:      map[string]*plugin.Owner{},
+		waits:       map[string]context.CancelFunc{},
 		appService:  appSvc,
 		resourceSvc: resourceSvc,
 		enrichment:  plugin.NewEnrichment(context.Background()),
@@ -116,8 +123,7 @@ func NewPluginService(appSvc *AppService, resourceSvc *ResourceService) *PluginS
 
 // Disable must be called before Startup: no plugin is loaded, and nothing in
 // the plugins directory, the plugins' storage and data or the Wasm compilation
-// cache is read, written, pruned or watched. For a second klados beside one
-// that uses them: storage is saved whole, so the last to save would win.
+// cache is read, written, pruned or watched.
 func (s *PluginService) Disable() { s.off = true }
 
 // Enrichment runs plugin enrichers on the realtime path. Whoever builds the
@@ -259,7 +265,6 @@ func (s *PluginService) Startup(ctx context.Context) error {
 		slox.Warn(ctx, "plugin watcher init failed", "error", err)
 	} else {
 		s.watcher = watcher
-		watcher.Start()
 	}
 	dirs, err := loader.Dirs()
 	if err != nil {
@@ -268,6 +273,18 @@ func (s *PluginService) Startup(ctx context.Context) error {
 	plugin.RemoveAbandoned(pluginsDir)
 	if err := s.adoptConsents(); err != nil {
 		slox.Error(ctx, "reading or writing the consents to plugins failed", "error", err)
+	}
+	if s.watcher != nil {
+		watcher.OnStorage(func(name string) {
+			if st, ok := s.storage(name); ok {
+				st.Reread()
+			}
+		})
+		err := errors.Join(os.MkdirAll(pluginsDir, 0o750), watcher.WatchFolder(pluginsDir, s.consents.Path(), s.sync))
+		if err != nil {
+			slox.Warn(ctx, "what other klados do to the plugins shows after a restart only", "error", err)
+		}
+		watcher.Start()
 	}
 
 	// Plugins load beside the rest of klados, which does not wait longer than
@@ -412,10 +429,127 @@ func (s *PluginService) pruneCache() {
 }
 
 func (s *PluginService) disabledPlugins() []string {
-	var out []string
-	s.appService.Config().Read(func(c *config.Config) { out = slices.Clone(c.DisabledPlugins) })
-	return out
+	if s.consents == nil {
+		return nil
+	}
+	return s.consents.Disabled()
 }
+
+func (s *PluginService) setDisabled(name string, off bool) {
+	if err := s.consents.SetDisabled(name, off); err != nil {
+		slox.Error(s.ctx, "that a plugin is enabled or disabled could not be saved; it holds until klados ends", "plugin", name, "error", err)
+	}
+}
+
+// sync takes over what another klados, the command line or the user did to the
+// plugins folder, and what was said of the plugins in it (Consents).
+func (s *PluginService) sync() {
+	s.lc.Lock()
+	defer s.lc.Unlock()
+	if s.closed {
+		return
+	}
+	dirs, err := s.loader.Dirs()
+	if err != nil {
+		slox.Warn(s.ctx, "reading the plugins folder failed", "error", err)
+		return
+	}
+	s.mu.RLock()
+	known := maps.Clone(s.pluginDirs)
+	s.mu.RUnlock()
+	for name, dir := range known {
+		if !slices.Contains(dirs, dir) {
+			s.forget(name)
+		}
+	}
+	for _, dir := range dirs {
+		if s.unadopted[dir] {
+			continue // klados is still starting
+		}
+		name, ok := s.nameOf(dir)
+		if ok && !s.differs(dir, name) {
+			continue
+		}
+		if ok {
+			s.unlist(name)
+		}
+		if err := s.bringUp(dir); err != nil {
+			slox.Warn(s.ctx, "loading a plugin failed", "dir", dir, "error", err)
+		}
+	}
+	s.announce()
+}
+
+// differs tells whether a listed plugin runs, or does not, otherwise than the
+// user said by now.
+func (s *PluginService) differs(dir, name string) bool {
+	p := s.registry.GetLoadedPlugin(name)
+	if p == nil {
+		return false
+	}
+	c, _ := s.consent(name)
+	switch off := slices.Contains(s.disabledPlugins(), name); {
+	case off || p.Status == plugin.StatusDisabled:
+		return !off || p.Status != plugin.StatusDisabled
+	case p.Status == plugin.StatusAsks || s.asks(dir, p.Manifest) != "":
+		return p.Status != plugin.StatusAsks || s.asks(dir, p.Manifest) == ""
+	}
+	return p.Components() > 0 && (c.Components != "") != (!p.NoComponents || p.ComponentsChanged)
+}
+
+// forget drops a plugin whose folder is gone.
+func (s *PluginService) forget(name string) {
+	s.unlist(name)
+	s.mu.Lock()
+	delete(s.storages, name)
+	s.mu.Unlock()
+	s.owners[name].Release()
+	delete(s.owners, name)
+}
+
+func (s *PluginService) unlist(name string) {
+	if err := s.unloadPlugin(name, false); err != nil {
+		slox.Warn(s.ctx, "plugin unload failed", "plugin", name, "error", err)
+	}
+}
+
+// own is what the plugin may do here: everything, or, when another klados has it
+// open, nothing that both would do. Then this one takes over when that one ends.
+// The caller holds lc.
+func (s *PluginService) own(name string, perms plugin.PermissionSet) plugin.PermissionSet {
+	if !perms.NeedsOwner() || s.owners[name] != nil {
+		return perms
+	}
+	owner, err := plugin.Own(name)
+	if !errors.Is(err, plugin.ErrNotOwner) {
+		if err != nil {
+			slox.Warn(s.ctx, "klados cannot tell whether another klados has the plugin open; if one has, the last to save its storage wins", "plugin", name, "error", err)
+		}
+		s.owners[name] = owner
+		return perms
+	}
+	s.WarnPlugin(name, secondText)
+	ctx, cancel := context.WithCancel(s.quitting)
+	s.waits[name] = cancel
+	go func() {
+		if !plugin.AwaitOwnerless(ctx, name, ownerPoll) {
+			return
+		}
+		s.lc.Lock()
+		defer s.lc.Unlock()
+		if ctx.Err() == nil {
+			if err := s.reloadLocked(name); err != nil {
+				slox.Warn(s.ctx, "taking over a plugin failed", "plugin", name, "error", err)
+			}
+		}
+	}()
+	return perms.Second()
+}
+
+const (
+	secondText = "Another klados on this computer has this plugin open. Until that one closes, the plugin reads here what it stored there, stores nothing, and changes no cluster by itself."
+	ownerPoll  = 2 * time.Second
+)
 
 // adoptPending lists a plugin that is still loading.
 func (s *PluginService) adoptPending(dir string) {
@@ -614,7 +748,7 @@ func (s *PluginService) initPluginRuntime(p *plugin.LoadedPlugin) {
 func (s *PluginService) startRuntime(p *plugin.LoadedPlugin) *pluginStart {
 	name := p.Manifest.Name
 	c, _ := s.consent(name)
-	perms := plugin.NewPermissionSet(p.Manifest.Permissions).For(c)
+	perms := s.own(name, plugin.NewPermissionSet(p.Manifest.Permissions).For(c))
 	s.mu.Lock()
 	s.pluginPerms[name] = perms
 	stores := s.rtStores
@@ -622,7 +756,10 @@ func (s *PluginService) startRuntime(p *plugin.LoadedPlugin) *pluginStart {
 
 	var stor *plugin.PluginStorage
 	if perms.AllowsStorage() {
-		st, err := plugin.NewPluginStorage(name)
+		st, err := plugin.NewSecondStorage(name), error(nil)
+		if !perms.IsSecond() {
+			st, err = plugin.StorageOf(name, p.Dir)
+		}
 		if err != nil {
 			slox.Warn(s.ctx, "plugin storage init failed", "plugin", name, "error", err)
 		} else {
@@ -726,6 +863,9 @@ func (s *PluginService) runtimeStarted(p *plugin.LoadedPlugin, res startResult) 
 func (s *PluginService) failPlugin(name string, err error) {
 	dir, _ := s.dir(name)
 	slox.Error(s.ctx, "plugin failed to load", "plugin", name, "dir", dir, "error", err.Error())
+	if tr := s.resourceSvc.TemplateRegistry(); tr != nil {
+		tr.UnregisterPlugin(name)
+	}
 	s.registry.Deactivate(name)
 	s.registry.SetStatus(name, plugin.StatusErrored, err.Error())
 }
@@ -908,6 +1048,9 @@ func (s *PluginService) Shutdown() error {
 			slox.Warn(s.ctx, "plugin storage flush failed", "plugin", name, "error", err)
 		}
 	}
+	for _, o := range s.owners {
+		o.Release()
+	}
 	s.enrichment.Close()
 	s.functions.Close()
 	return nil
@@ -936,10 +1079,13 @@ func (s *PluginService) reloadLocked(name string) error {
 		return fmt.Errorf("plugin dir not found for %q", name)
 	}
 
-	reloaded := s.registry.Reloading(name)
-	if err := s.unloadPlugin(name, false); err != nil {
-		slox.Warn(s.ctx, "plugin unload failed during reload", "plugin", name, "error", err)
+	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
+		s.forget(name)
+		s.announce()
+		return nil
 	}
+	reloaded := s.registry.Reloading(name)
+	s.unlist(name)
 
 	p, err := s.registerDir(dir)
 	reloaded()
@@ -973,6 +1119,10 @@ func (s *PluginService) unloadPlugin(name string, keepEntry bool) error {
 		// Whoever waits for it finds that it is no longer wanted.
 		start.cancel()
 		delete(s.starts, name)
+	}
+	if stop := s.waits[name]; stop != nil {
+		stop()
+		delete(s.waits, name)
 	}
 
 	s.mu.Lock()
@@ -1021,19 +1171,11 @@ func (s *PluginService) DisablePlugin(name string) error {
 	if s.registry == nil {
 		return fmt.Errorf("plugin registry not initialized")
 	}
+	s.setDisabled(name, true)
 	if err := s.unloadPlugin(name, true); err != nil {
 		return err
 	}
 	s.registry.SetStatus(name, plugin.StatusDisabled, "")
-
-	_ = s.appService.Config().Update(func(c *config.Config) {
-		for _, n := range c.DisabledPlugins {
-			if n == name {
-				return
-			}
-		}
-		c.DisabledPlugins = append(c.DisabledPlugins, name)
-	})
 
 	s.appService.Emit("plugins:loaded", len(s.registry.GetPlugins()))
 	return nil
@@ -1051,15 +1193,7 @@ func (s *PluginService) EnablePlugin(name string) error {
 		return fmt.Errorf("plugin dir not found for %q", name)
 	}
 
-	_ = s.appService.Config().Update(func(c *config.Config) {
-		filtered := c.DisabledPlugins[:0]
-		for _, n := range c.DisabledPlugins {
-			if n != name {
-				filtered = append(filtered, n)
-			}
-		}
-		c.DisabledPlugins = filtered
-	})
+	s.setDisabled(name, false)
 
 	// Remove the disabled entry so Register won't see a duplicate.
 	s.registry.Remove(name)
@@ -1097,29 +1231,21 @@ func (s *PluginService) UninstallPlugin(name string) error {
 		return fmt.Errorf("plugin %q is not in the plugins folder: nothing was removed", name)
 	}
 
-	if err := s.unloadPlugin(name, false); err != nil {
-		slox.Warn(s.ctx, "plugin unload failed during uninstall", "plugin", name, "error", err)
-	}
-
-	s.mu.Lock()
-	delete(s.storages, name)
-	s.mu.Unlock()
+	s.forget(name)
 	delete(s.unadopted, dir)
-	if err := os.RemoveAll(dir); err != nil {
+	// Before the files, which may not go: another klados runs it still.
+	if c, ok := s.consent(name); ok && c.Dir == filepath.Base(dir) {
+		s.keep(func(all map[string]plugin.Consent) { delete(all, name) })
+	}
+	if err := plugin.Remove(dir); err != nil {
 		return fmt.Errorf("removing plugin dir: %w", err)
 	}
 	if err := os.RemoveAll(data); err != nil {
 		return fmt.Errorf("removing plugin data dir: %w", err)
 	}
 
-	if c, ok := s.consent(name); ok && c.Dir == filepath.Base(dir) {
-		s.keep(func(all map[string]plugin.Consent) { delete(all, name) })
-	}
 	if slices.Contains(s.disabledPlugins(), name) {
-		// That was about the one that is gone.
-		_ = s.appService.Config().Update(func(c *config.Config) {
-			c.DisabledPlugins = slices.DeleteFunc(c.DisabledPlugins, func(n string) bool { return n == name })
-		})
+		s.setDisabled(name, false) // that was about the one that is gone
 	}
 
 	s.appService.Emit("plugins:loaded", len(s.registry.GetPlugins()))
@@ -1191,8 +1317,7 @@ func (s *PluginService) DeletePluginStorageKey(pluginName, key string) error {
 	if !ok {
 		return fmt.Errorf("no storage for plugin %q", pluginName)
 	}
-	st.Delete(key)
-	return nil
+	return st.Delete(key)
 }
 
 // ListPluginStorageKeys returns all storage keys for the named plugin.

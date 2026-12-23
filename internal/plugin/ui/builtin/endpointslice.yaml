@@ -19,6 +19,8 @@ blocks:
     table:
       title: Addresses
       rows: endpoints
+      paged: true
+      rowKey: "row.?addresses.orValue([]).join(',')"
       # What a condition that is not there means: ready, serving as it is ready, not terminating.
       let:
         ready: "row.?conditions.?ready.orValue(true)"

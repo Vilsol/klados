@@ -24,6 +24,13 @@ type question struct {
 	// with the answer.
 	of   *yamlview.View
 	done func(lose bool)
+	// body stands in the place of text, in the room it is given, and wide gives
+	// it more.
+	body func(width float32) []gui.View
+	wide bool
+	// careful: the second button does something that nobody may do by accident.
+	// It is off until read, and never takes a key that is held down.
+	careful, read bool
 }
 
 // modal says whether a dialog has the window.
@@ -145,11 +152,21 @@ func (a *App) asks(w *gui.Window, q *question) {
 }
 
 func (q *question) open(w *gui.Window, view func(*gui.Window) gui.View) {
+	if q.careful {
+		look.After(w)(look.ReadTime, func() {
+			q.read = true
+			w.InvalidateLayout()
+		})
+	}
 	c := look.Current()
 	width, _ := w.WindowSize()
+	most := float32(440)
+	if q.wide {
+		most = 560
+	}
 	w.Dialog(gui.DialogCfg{
 		DialogType: gui.DialogCustom, A11YCfg: gui.A11YCfg{A11YLabel: q.title}, FocusID: questionID + "keep", CustomView: view, EscapeDisabled: true,
-		Width: min(440, float32(width)-24), Padding: gui.PadAll(18), Color: c.Surface, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(8),
+		Width: min(most, float32(width)-24), Padding: gui.PadAll(18), Color: c.Surface, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(8),
 	})
 	w.InvalidateLayout()
 }
@@ -178,24 +195,30 @@ func (a *App) answer(w *gui.Window, lose bool) {
 	w.InvalidateLayout()
 }
 
-func (a *App) questionView(*gui.Window) gui.View {
+func (a *App) questionView(w *gui.Window) gui.View {
 	if a.question == nil {
 		return box(gui.FitFit, look.Current().Surface)
 	}
-	return a.question.view(a.answer)
+	return a.question.view(w, a.answer)
 }
 
-func (q *question) view(answer func(w *gui.Window, lose bool)) gui.View {
+func (q *question) view(w *gui.Window, answer func(w *gui.Window, lose bool)) gui.View {
 	c := look.Current()
+	text := wrapped(q.text, c.Muted, 13)
+	if q.body != nil {
+		width, height := w.WindowSize()
+		text = gui.Column(gui.ContainerCfg{ID: questionID + "body", Sizing: gui.FillFit, MaxHeight: max(float32(height)-190, 90), Scrollable: true, Focusable: true, Padding: gui.NewPadding(0, 10, 0, 0), Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
+			A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: "What it may do"}, Content: q.body(min(560, float32(width)-24) - 46)})
+	}
 	return gui.Column(gui.ContainerCfg{
 		Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(12), SizeBorder: gui.NoBorder,
 		Content: []gui.View{
 			wrappedStrong(q.title, c.Fg, 15),
-			wrapped(q.text, c.Muted, 13),
+			text,
 			gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, Content: []gui.View{
 				look.Gap(),
 				look.Button{ID: questionID + "keep", Label: q.keep, Do: func(w *gui.Window) { answer(w, false) }}.View(c),
-				look.Button{ID: questionID + "lose", Label: q.lose, Danger: !q.harmless, On: q.harmless, Do: func(w *gui.Window) { answer(w, true) }}.View(c),
+				look.Button{ID: questionID + "lose", Label: q.lose, Danger: !q.harmless, On: q.harmless && !q.careful, Careful: q.careful, Disabled: q.careful && !q.read, Do: func(w *gui.Window) { answer(w, true) }}.View(c),
 			}}),
 		},
 	})

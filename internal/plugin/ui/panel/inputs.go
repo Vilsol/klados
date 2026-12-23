@@ -92,7 +92,9 @@ type inputs struct {
 	// passing of time made until at too.
 	rev uint64
 	at  time.Time
-	// The last evaluation, and how long the next may take.
+	// When the last evaluation began, from when on what changes counts the time to
+	// the next, and how long that may take.
+	began time.Time
 	last  time.Time
 	room  time.Duration
 	bound bound
@@ -167,13 +169,22 @@ func (in *inputs) run() {
 			in.asked = append(in.asked, a)
 		}
 		// Who asks does not wait for the next turn of a panel that keeps
-		// changing.
-		if rest := time.Until(in.last.Add(Interval)); rest > 0 && len(in.asked) == 0 {
+		// changing, nor what a user does for the rest after a long one.
+		for len(in.asked) == 0 {
+			from := in.last
+			if in.changed.Load()&changedWindow != 0 {
+				from = in.began
+			}
+			rest := time.Until(from.Add(Interval))
+			if rest <= 0 {
+				break
+			}
 			timer.Reset(rest)
 			select {
 			case <-in.ctx.Done():
 				return
 			case <-timer.C:
+			case <-in.wake:
 			case a := <-in.asks:
 				in.asked = append(in.asked, a)
 			}
@@ -198,12 +209,12 @@ func (in *inputs) end() {
 func (in *inputs) watch() {
 	cfg := in.m.cfg
 	in.cancels = append(in.cancels, cfg.Clusters.Watch(in.req.Context, in.pokes(changedFacts)))
-	if in.deps.ReadsHost("settings") {
+	if in.readsSettings() {
 		in.cancels = append(in.cancels, cfg.Plugins.WatchSettings(in.req.Plugin, in.pokes(changedSettings)))
 	}
 	in.host = ui.Host{
 		ClusterID: in.req.Context, Namespaces: in.req.Host.Namespaces, Locale: in.req.Host.Locale,
-		Plugin: in.req.Plugin, PluginVersion: in.plugin.Version,
+		Plugin: in.req.Plugin, PluginVersion: in.plugin.Version, SettingDefaults: in.plugin.SettingDefaults,
 	}
 	if t := in.req.Target; t != nil {
 		in.host.GVR = t.GVR
@@ -356,6 +367,10 @@ func (in *inputs) outdated() []time.Time {
 	return out
 }
 
+func (in *inputs) readsSettings() bool {
+	return in.req.Slot == "settings" || in.deps.ReadsHost("settings")
+}
+
 func (in *inputs) aboutObject() bool { return in.req.Target != nil && in.req.Target.Name != "" }
 
 // refresh reads the inputs that may have changed, and tells whether the
@@ -369,17 +384,17 @@ func (in *inputs) refresh(what uint32) bool {
 		differs = !reflect.DeepEqual(in.visible(host), in.visible(in.host)) || in.kinds.changed(cfg.Clusters.Kinds(in.req.Context))
 		in.host, in.trouble = host, f.Trouble
 	}
-	if what&changedSettings != 0 && in.deps.ReadsHost("settings") {
-		s := cfg.Plugins.Settings(in.req.Plugin)
-		differs = differs || !reflect.DeepEqual(s, in.host.Settings)
-		in.host.Settings = s
+	if what&changedSettings != 0 && in.readsSettings() {
+		s, secrets := cfg.Plugins.Settings(in.req.Plugin)
+		differs = differs || !reflect.DeepEqual(s, in.host.Settings) || !slices.Equal(secrets, in.host.SecretsSaved)
+		in.host.Settings, in.host.SecretsSaved = s, secrets
 	}
 	if what&changedObject != 0 && in.aboutObject() {
 		t, fields := in.req.Target, in.overviewFields()
 		if in.object == nil || !slices.Equal(fields, in.fields) {
 			before := in.object
-			in.object = in.m.sources.object(ui.ObjectRef{Context: in.req.Context, GVR: t.GVR, Namespace: t.Namespace, Name: t.Name}, cellsOf(fields), in.pokes(changedObject))
-			in.object.own = cellsOf(slices.DeleteFunc(slices.Clone(fields), func(f resource.OverviewField) bool { return f.Plugin != "" }))
+			in.object = in.m.sources.object(ui.ObjectRef{Context: in.req.Context, GVR: t.GVR, Namespace: t.Namespace, Name: t.Name}, fieldCells(fields), in.pokes(changedObject))
+			in.object.own = fieldCells(slices.DeleteFunc(slices.Clone(fields), func(f resource.OverviewField) bool { return f.Plugin != "" }))
 			in.fields, differs = fields, true
 			if before != nil {
 				in.m.sources.stop(before)
@@ -482,7 +497,7 @@ func (in *inputs) bind(e *evaluation) (bound, bool) {
 		return in.bound, true
 	}
 	in.at = time.Now()
-	b := &ui.Bindings{Host: in.host, Output: in.output, Params: in.params, Missing: in.req.Caps.Missing}
+	b := &ui.Bindings{Host: in.host, Output: in.output, Params: in.params, Missing: in.req.Caps.Missing, Kept: &ui.Kept{}}
 	b.Host.Now = in.at
 	out, left := bound{rev: in.rev, b: b, declared: map[string]bool{}}, in.room
 	if in.object != nil {

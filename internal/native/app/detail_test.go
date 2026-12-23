@@ -134,15 +134,15 @@ func TestATemplateTab(t *testing.T) {
 	r.click("object:tab-pdb")
 	r.reads("pdb")
 	budget := r.tab().(*panelTab)
-	testza.AssertFalse(t, budget.host.Hidden)
+	testza.AssertFalse(t, budget.req.Host.Hidden)
 	testza.AssertNil(t, budget.state.Ended)
 	testza.AssertTrue(t, len(budget.state.Model) > 0)
 
 	r.click("object:tab-events")
 	r.reads(detail.Events)
-	testza.AssertTrue(t, budget.host.Hidden)
+	testza.AssertTrue(t, budget.req.Host.Hidden)
 	r.click("object:tab-pdb")
-	testza.AssertFalse(t, budget.host.Hidden)
+	testza.AssertFalse(t, budget.req.Host.Hidden)
 	testza.AssertEqual(t, budget, r.tab(), "it stays open")
 
 	// The next object of the kind has the same tab, with a panel of its own.
