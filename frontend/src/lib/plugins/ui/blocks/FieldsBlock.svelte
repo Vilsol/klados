@@ -1,14 +1,14 @@
 <script lang="ts" module>
   // grid is the overview's: label over value, one to three columns by the
-  // block's own width. stack is label beside value.
+  // block's own width. stack is label beside value, where both have room.
   const LIST = {
     grid: "grid grid-cols-1 @sm:grid-cols-2 @2xl:grid-cols-3 gap-x-6 gap-y-3 text-xs",
-    stack: "grid grid-cols-[fit-content(45%)_minmax(0,1fr)] gap-x-6 gap-y-1 text-xs",
+    stack: "grid grid-cols-1 gap-y-3 @2xs:grid-cols-[fit-content(45%)_minmax(0,1fr)] @2xs:gap-x-6 @2xs:gap-y-1 text-xs",
     inline: "flex flex-wrap gap-x-8 gap-y-3 text-sm",
   };
   const ITEM = {
     grid: "min-w-0",
-    stack: "min-w-0 grid grid-cols-subgrid col-span-2 items-baseline",
+    stack: "min-w-0 @2xs:grid @2xs:grid-cols-subgrid @2xs:col-span-2 items-baseline",
     inline: "min-w-0 max-w-full",
   };
 </script>

@@ -56,13 +56,15 @@
   <div class="flex items-start gap-2 min-w-0">
     {#if block.collapsible && linked}{@render fold(`Details of ${block.title}`)}{/if}
     {#if block.icon}<Icon name={block.icon} size="m" class="text-muted mt-0.5" />{/if}
-    <div class="min-w-0 flex-1">
-      <svelte:element this={headingTag(placement.level)} id="{id}-title" dir="auto" class="text-sm font-medium break-words"
-        >{#if block.collapsible && !linked}{@render fold()}{:else}<ActionLink action={block.onClick}>{block.title}</ActionLink>{/if}</svelte:element
-      >
-      {#if block.subtitle}<p dir="auto" class="text-xs text-muted break-words">{block.subtitle}</p>{/if}
+    <div class="flex min-w-0 flex-1 flex-wrap items-start gap-x-2 gap-y-1">
+      <div class="min-w-0 grow basis-32">
+        <svelte:element this={headingTag(placement.level)} id="{id}-title" dir="auto" class="text-sm font-medium break-words"
+          >{#if block.collapsible && !linked}{@render fold()}{:else}<ActionLink action={block.onClick}>{block.title}</ActionLink>{/if}</svelte:element
+        >
+        {#if block.subtitle}<p dir="auto" class="text-xs text-muted break-words">{block.subtitle}</p>{/if}
+      </div>
+      {#if block.badge}<div class="max-w-full [overflow-wrap:anywhere]"><BlockValue value={block.badge} name={block.title} /></div>{/if}
     </div>
-    {#if block.badge}<div class="shrink-0 max-w-1/2 [overflow-wrap:anywhere]"><BlockValue value={block.badge} name={block.title} /></div>{/if}
   </div>
   {#if block.collapsible}
     <div id="{id}-body" hidden={!open}>{#if open}<div class="flex flex-col gap-3">{@render body()}</div>{/if}</div>

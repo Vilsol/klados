@@ -34,46 +34,51 @@ func TestGallery(t *testing.T) {
 	pictures := os.Getenv("NATIVE_SCREENSHOTS") != ""
 	defer gui.SetTheme(gui.CurrentTheme())
 	cases(t, func(name, dir string, data []byte) {
-		name = strings.ReplaceAll(strings.TrimPrefix(name, "render/"), "/", "_")
-		for _, width := range []int{280, 1280, 3840} {
-			for _, theme := range []gui.Theme{look.ThemeDark, look.ThemeLight} {
-				if width == 3840 && theme.Name == look.ThemeLight.Name {
-					continue
+		t.Run(name, func(t *testing.T) { gallery(t, name, dir, data, pictures) })
+	})
+}
+
+func gallery(t *testing.T, name, dir string, data []byte, pictures bool) {
+	t.Helper()
+	name = strings.ReplaceAll(strings.TrimPrefix(name, "render/"), "/", "_")
+	for _, width := range []int{280, 1280, 3840} {
+		for _, theme := range []gui.Theme{look.ThemeDark, look.ThemeLight} {
+			if width == 3840 && theme.Name == look.ThemeLight.Name {
+				continue
+			}
+			gui.SetTheme(theme)
+			r := newRigIn(t, width, 800, string(data), dir)
+			page := r.w.TestRender(nil)
+			bottom := float32(0)
+			walk(page, true, func(s *gui.Shape, _ bool) {
+				if s.ID == "page" {
+					bottom = 0
+					return
 				}
-				gui.SetTheme(theme)
-				r := newRigIn(t, width, 800, string(data), dir)
-				page := r.w.TestRender(nil)
-				bottom := float32(0)
-				walk(page, true, func(s *gui.Shape, _ bool) {
-					if s.ID == "page" {
-						bottom = 0
-						return
+				bottom = max(bottom, s.Y+s.Height)
+			})
+			panel := &page.Children[0]
+			if panel.Shape.ID == "page" {
+				panel = &panel.Children[0]
+			}
+			walk(panel, false, func(s *gui.Shape, clipped bool) {
+				if right := s.X + s.Width; !clipped && right > panel.Shape.X+r.p.Width+0.5 {
+					text := ""
+					if s.TC != nil {
+						text = s.TC.Text
 					}
-					bottom = max(bottom, s.Y+s.Height)
-				})
-				panel := &page.Children[0]
-				if panel.Shape.ID == "page" {
-					panel = &panel.Children[0]
+					t.Errorf("%s at %d: %s %q ends %.0f px outside", name, width, s.ID, text, right-panel.Shape.X-r.p.Width)
 				}
-				walk(panel, false, func(s *gui.Shape, clipped bool) {
-					if right := s.X + s.Width; !clipped && right > panel.Shape.X+r.p.Width+0.5 {
-						text := ""
-						if s.TC != nil {
-							text = s.TC.Text
-						}
-						t.Errorf("%s at %d: %s %q ends %.0f px outside", name, width, s.ID, text, right-panel.Shape.X-r.p.Width)
-					}
-				})
-				if pictures {
-					r = newRigIn(t, width, int(min(max(bottom+16, 60), 4000)), string(data), dir)
-					r.now = noon.Add(flash) // what loads shows its bars
-					r.w.InvalidateLayout()
-					r.frames(2)
-					r.shoot(fmt.Sprintf("%s-%d-%s", name, width, strings.TrimPrefix(theme.Name, "klados-")))
-				}
+			})
+			if pictures {
+				r = newRigIn(t, width, int(min(max(bottom+16, 60), 4000)), string(data), dir)
+				r.now = noon.Add(flash) // what loads shows its bars
+				r.w.InvalidateLayout()
+				r.frames(2)
+				r.shoot(fmt.Sprintf("%s-%d-%s", name, width, strings.TrimPrefix(theme.Name, "klados-")))
 			}
 		}
-	})
+	}
 }
 
 // What an action brings up, in the states that the model has none of: running,

@@ -412,9 +412,13 @@ const (
 // gauge is a bar and the text beside it, which says the same.
 func (at Place) gauge(info gui.ContainerCfg, fraction float64, color gui.Color, marks []float64, label string) gui.View {
 	// The bar gives way to its text, down to what can still be read; those above
-	// each other are as long as each other.
+	// each other are as long as each other. Without room for both the text is under it.
 	text := max(at.width(label, at.style(Ink{})), at.width("100%", at.style(Ink{}))) + 1
-	width := max(min(gaugeWidth, at.Width-8-text), min(leastGauge, at.Width/2))
+	width := min(gaugeWidth, at.Width-8-text)
+	under := width < leastGauge
+	if under {
+		width = min(gaugeWidth, at.Width)
+	}
 	part := float32(panelview.Percent(fraction)) / 100
 	c := at.Colors
 	info.Sizing, info.Width, info.Height, info.A11YRole = gui.FixedFixed, width, gaugeHeight+4, gui.AccessRoleProgressBar
@@ -426,6 +430,9 @@ func (at Place) gauge(info gui.ContainerCfg, fraction float64, color gui.Color, 
 		content = append(content, at.put(float32(panelview.Percent(m))/100*(width-2), 0, at.bar(2, gaugeHeight+4, c.Fg)))
 	}
 	info.Content = content
+	if under {
+		return at.column(2, gui.Canvas(bare(info)), at.Silent(label, Ink{Size: small, Color: c.Muted}, true))
+	}
 	return at.fit(8, gui.Canvas(bare(info)), at.In(at.Width-width-8).Silent(label, Ink{Size: small, Color: c.Muted}, false))
 }
 

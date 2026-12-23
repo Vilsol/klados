@@ -354,7 +354,7 @@
                   style:grid-column={under ? "1 / -1" : undefined}
                   style:max-width={folded ? undefined : `${columnWidth(column) ?? MOST}px`}
                   >{#if under}<span dir="auto" class="shrink-0 text-xs text-muted" style:min-width={nameWidth}>{column.label}</span>{" "}{/if}{#if value}{#if under}<div
-                        class="min-w-0 flex-1"><BlockValue {value} name={column.label} table /></div>{:else}<BlockValue {value} name={column.label} table />{/if}{/if}</td
+                        class="min-w-0 flex-1 [&_.truncate]:inline [&_.truncate]:whitespace-normal [&_.truncate]:[overflow-wrap:anywhere]"><BlockValue {value} name={column.label} table /></div>{:else}<BlockValue {value} name={column.label} table />{/if}{/if}</td
                 >
               {/each}
               {#if hasActions}

@@ -199,6 +199,9 @@ func (at Place) markedFields(id string, d *model.BlockFields, plugin func(i int)
 	}
 	switch panelview.Or(d.Layout, model.BlockFieldsLayoutGrid) {
 	case model.BlockFieldsLayoutStack:
+		if at.Width < 288 { // no room for both: as a grid of one column
+			break
+		}
 		// The labels are as wide as the widest of them, up to a share.
 		beside := memo(at, d, "labels", func() float32 {
 			widest := float32(0)
@@ -533,12 +536,16 @@ func (at Place) card(k string, d *model.BlockCard) gui.View {
 		head = append(head, at.Icon(icon, "", 16, c.Muted))
 	}
 	badge := valueOf(d.Badge)
-	side := float32(0)
+	side, under := float32(0), false
 	if badge != nil {
 		in := room
 		in.Ink.Size = small
-		side = min(in.natural(badge)+2, room.Width/2)
-		room = room.In(room.Width - side - 8)
+		side = in.natural(badge) + 2
+		if under = room.Width-side-8 < 128; under { // too little is left for the title
+			side = min(side, room.Width)
+		} else {
+			room = room.In(room.Width - side - 8)
+		}
 	}
 	ink := Ink{Size: medium, Bold: true}
 	text := room.Silent(name, ink, true)
@@ -557,8 +564,11 @@ func (at Place) card(k string, d *model.BlockCard) gui.View {
 	if d.Subtitle != nil {
 		titles = append(titles, room.Text(title(d.Subtitle), Ink{Color: c.Muted}))
 	}
+	if under {
+		titles = append(titles, room.In(side).Value(id+":badge", badge, name))
+	}
 	head = append(head, room.sized(room.Width, titles...))
-	if badge != nil {
+	if badge != nil && !under {
 		head = append(head, gui.Row(bare(gui.ContainerCfg{HAlign: gui.HAlignEnd, Content: []gui.View{room.In(side).Value(id+":badge", badge, name)}})))
 	}
 	content := []gui.View{gui.Row(bare(gui.ContainerCfg{Spacing: gui.SpacingPx(8), Content: head}))}
