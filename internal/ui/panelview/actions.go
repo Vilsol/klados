@@ -258,7 +258,7 @@ func (r *Actions) end(c *click, how SubmitEnd) {
 // ended is how a submit ended that klados answered.
 func (c *click) ended(res *services.ActionResult) (how SubmitEnd) {
 	switch res.Status {
-	case services.ActionDone, services.ActionSent:
+	case services.ActionDone, services.ActionSent, services.ActionRunning:
 		how.Done = &res.Success
 	case services.ActionRefused, services.ActionFailed:
 		how.Refused = &Refusal{Message: Plain(res.Message), Fields: map[string]string{}}
@@ -357,6 +357,7 @@ func (r *Actions) report(c *click, res *services.ActionResult) {
 			text = c.label + ": sent. The plugin does not say how it ends."
 		}
 		r.w.Tell(Toast{Tone: "info", Text: text, For: shortToast})
+	case services.ActionRunning: // the window shows the operation, and how it ends
 	case services.ActionRefused:
 		r.w.Tell(Toast{Tone: "warn", Text: c.label + ": " + message("not allowed"), For: longToast})
 	case services.ActionFailed:

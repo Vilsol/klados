@@ -322,12 +322,12 @@ func (a *App) uninstall(w *gui.Window, name string) {
 // away, nil where it stays.
 func (a *App) operation(op services.Operation, seen func(), c *look.Colors) gui.View {
 	id, running := "operation:"+op.ID, op.Status == services.ActionRunning
-	of := op.Title + " · " + op.Cluster
+	of := "Plugin " + op.Title + " · " + op.Cluster
 	if op.Target != nil {
 		of += " · " + op.Target.Name
 	}
 	label := panelview.Head(panelview.Plain(op.Label), 100)
-	head := []gui.View{gui.Column(bareRow(gui.ContainerCfg{Sizing: gui.FillFit, Spacing: gui.SpacingPx(1), Content: []gui.View{wrappedStrong(label, c.Fg, 12), wrapped(plugins.Mark(op.Plugin)+" · "+panelview.Head(panelview.Plain(of), 200), c.Muted, 11)}}))}
+	head := []gui.View{gui.Column(bareRow(gui.ContainerCfg{Sizing: gui.FillFit, Spacing: gui.SpacingPx(1), Content: []gui.View{wrappedStrong(label, c.Fg, 12), wrapped(panelview.Head(panelview.Plain(of), 200), c.Muted, 11)}}))}
 	content := []gui.View{}
 	edge := c.Border
 	if running {

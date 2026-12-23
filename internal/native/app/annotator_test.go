@@ -97,6 +97,8 @@ func TestAUserWithTheNodeAnnotator(t *testing.T) {
 		u.sees("button", "Cancel Check all nodes")
 		u.client.sh.OpenKind(synthetic.GVRPods)
 		u.sees("grid", "Pods")
+		u.client.shot("operation", 1)
+		testza.AssertNotContains(t, u.outline(), "may have taken effect", "that it goes on is no doubt about it")
 		u.click("button", "Cancel Check all nodes")
 		u.sees("group", "Check all nodes, …")
 		u.click("button", "Dismiss Check all nodes")

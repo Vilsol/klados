@@ -181,6 +181,8 @@ func TestScreensOfSlots(t *testing.T) {
 			u.click("item", "pod-0000029")
 			u.sees("button", "Restart")
 			r.shot("slots-object-"+name, 1)
+			r.w.ScrollVerticalTo(r.tab().FocusID(), -5000)
+			r.shot("slots-fields-"+name, 1)
 			u.press("Escape")
 			r.sh.OpenPlugin(pageOf("kit", "all"))
 			u.sees("group", "Page Everything")
