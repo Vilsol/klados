@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"encoding/json"
+	"fmt"
 	"github.com/sasha-s/go-deadlock"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 type PluginStorage struct {
 	mu       deadlock.RWMutex
 	data     map[string]string
+	size     int
 	path     string
 	dmu      deadlock.Mutex
 	debounce *time.Timer
@@ -41,6 +43,9 @@ func NewPluginStorage(pluginName string) (*PluginStorage, error) {
 	if err == nil {
 		_ = json.Unmarshal(data, &s.data)
 	}
+	for k, v := range s.data {
+		s.size += len(k) + len(v)
+	}
 
 	return s, nil
 }
@@ -52,16 +57,35 @@ func (s *PluginStorage) Get(key string) (string, bool) {
 	return v, ok
 }
 
-func (s *PluginStorage) Set(key, value string) {
+// maxStorage bounds the keys and values of one plugin: they are in memory, and
+// all of them are written out after a change.
+const maxStorage = 16 << 20
+
+// Set fails when the storage is full and this does not make it smaller.
+func (s *PluginStorage) Set(key, value string) error {
 	s.mu.Lock()
+	was, had := s.data[key]
+	grows := len(value) - len(was)
+	if !had {
+		grows += len(key)
+	}
+	if grows > 0 && s.size+grows > maxStorage {
+		s.mu.Unlock()
+		return fmt.Errorf("the plugin's storage is full: at most %d MiB", maxStorage>>20)
+	}
 	s.data[key] = value
+	s.size += grows
 	s.mu.Unlock()
 	s.changed(key)
+	return nil
 }
 
 func (s *PluginStorage) Delete(key string) {
 	s.mu.Lock()
-	delete(s.data, key)
+	if was, had := s.data[key]; had {
+		s.size -= len(key) + len(was)
+		delete(s.data, key)
+	}
 	s.mu.Unlock()
 	s.changed(key)
 }
@@ -83,7 +107,13 @@ func (s *PluginStorage) List() []string {
 	return keys
 }
 
+// Flush writes it out now, and no change waits to be written any more.
 func (s *PluginStorage) Flush() error {
+	s.dmu.Lock()
+	if s.debounce != nil {
+		s.debounce.Stop()
+	}
+	s.dmu.Unlock()
 	s.mu.RLock()
 	data, err := json.MarshalIndent(s.data, "", "  ")
 	s.mu.RUnlock()

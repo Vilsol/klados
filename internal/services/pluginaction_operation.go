@@ -149,7 +149,7 @@ func (s *PluginService) goOn(c *actionCall, call plugin.ActionCall, first plugin
 	}
 	op := &operation{
 		Operation: Operation{
-			ID: rand.Text(), Plugin: c.plugin, Title: orWords(plainLine(c.manifest.DisplayName, 100), c.plugin), Label: orWords(plainLine(c.act.Label, 100), c.act.ID),
+			ID: rand.Text(), Plugin: c.plugin, Title: pluginLabel(c.manifest), Label: orWords(plainLine(c.act.Label, 100), c.act.ID),
 			Context: c.Context, Cluster: s.clusterName(c.Context), Target: c.act.Target, Status: ActionRunning, Started: time.Now(),
 		},
 		invocation: c.Invocation, subject: c.subject,

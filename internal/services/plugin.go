@@ -927,6 +927,7 @@ func (s *PluginService) unloadPlugin(name string, keepEntry bool) error {
 	s.mu.Lock()
 	rt, hasRT := s.runtimes[name]
 	delete(s.runtimes, name)
+	delete(s.pluginPerms, name)
 	st, hasST := s.storages[name]
 	dir, hasDir := s.pluginDirs[name]
 	s.mu.Unlock()
@@ -1052,6 +1053,9 @@ func (s *PluginService) UninstallPlugin(name string) error {
 		slox.Warn(s.ctx, "plugin unload failed during uninstall", "plugin", name, "error", err)
 	}
 
+	s.mu.Lock()
+	delete(s.storages, name)
+	s.mu.Unlock()
 	delete(s.unadopted, dir)
 	if err := os.RemoveAll(dir); err != nil {
 		return fmt.Errorf("removing plugin dir: %w", err)
@@ -1120,8 +1124,7 @@ func (s *PluginService) SetPluginStorageKey(pluginName, key, value string) error
 	if !ok {
 		return fmt.Errorf("no storage for plugin %q", pluginName)
 	}
-	st.Set(key, value)
-	return nil
+	return st.Set(key, value)
 }
 
 // DeletePluginStorageKey deletes a storage key for the named plugin.
@@ -1263,6 +1266,8 @@ func (s *PluginService) SetPluginSettings(name string, settingsJSON string) erro
 			if err == nil {
 				if err := json.Unmarshal(schemaBytes, &schemaDoc); err == nil {
 					compiler := jsonschema.NewCompiler()
+					// A $ref reads no file.
+					compiler.UseLoader(jsonschema.SchemeURLLoader{})
 					if err := compiler.AddResource("settings.json", schemaDoc); err == nil {
 						schema, err := compiler.Compile("settings.json")
 						if err == nil {
@@ -1280,8 +1285,7 @@ func (s *PluginService) SetPluginSettings(name string, settingsJSON string) erro
 		}
 	}
 
-	st.Set("settings", settingsJSON)
-	return nil
+	return st.Set("settings", settingsJSON)
 }
 
 func (s *PluginService) GetPluginSettingsSchema(name string) (string, error) {

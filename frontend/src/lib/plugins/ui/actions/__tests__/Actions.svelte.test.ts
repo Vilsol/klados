@@ -89,10 +89,30 @@ describe("actions", () => {
     await fireEvent.click(within(dialog).getByRole("button", {name: "Delete", description: /has to be typed first/}));
     expect(h.run).toHaveBeenCalledTimes(1);
     await fireEvent.input(input, {target: {value: "db"}});
+    await waitFor(() => expect(within(dialog).getByRole("button", {name: "Delete"}).getAttribute("aria-disabled")).toBeNull());
     await fireEvent.keyDown(input, {key: "Enter"});
     await waitFor(() => expect(h.run).toHaveBeenCalledTimes(2));
     expect(h.run.mock.calls[1][0]).toEqual({...h.run.mock.calls[0][0], agreed: {question: "q1", typed: "db"}});
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  });
+
+  it("takes no yes from the click or the key that brought the question up", async () => {
+    vi.useFakeTimers();
+    try {
+      const h = host({status: "confirm", question: {id: "q1", facts: {plugin: "example", cluster: "prod", kind: "command", effect: "Runs the plugin's own code."}, label: "Open", title: "Open?"}});
+      render(Panel, {model: model([action("Open")]), actionHost: h});
+      await fireEvent.click(screen.getByRole("button", {name: "Open"}));
+      await vi.advanceTimersByTimeAsync(300);
+      const run = screen.getByRole("button", {name: "Run"});
+      await fireEvent.click(run);
+      expect(await fireEvent.keyDown(run, {key: "Enter", repeat: true})).toBe(false);
+      expect(h.run).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(300);
+      await fireEvent.click(run);
+      expect(h.run).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("shows what the cluster says would change, once the question is open, and does not wait for it", async () => {
@@ -106,7 +126,7 @@ describe("actions", () => {
     expect(h.preview).toHaveBeenCalledTimes(1);
     expect(h.preview.mock.calls[0][0]).toEqual({...h.run.mock.calls[0][0], agreed: {question: "q1", typed: ""}});
     within(dialog).getByText("Asking the cluster what would change…");
-    expect(within(dialog).getByRole("button", {name: "Change"}).getAttribute("aria-disabled")).toBeNull();
+    await waitFor(() => expect(within(dialog).getByRole("button", {name: "Change"}).getAttribute("aria-disabled")).toBeNull());
     told({
       outcome: "checked",
       changes: [

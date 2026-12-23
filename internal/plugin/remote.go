@@ -9,7 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 
+	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"oras.land/oras-go/v2"
 	"oras.land/oras-go/v2/content/oci"
 	"oras.land/oras-go/v2/registry/remote"
@@ -131,7 +133,15 @@ func PullFromRegistry(ref, pluginsDir string, opts RemoteOpts) error {
 	}
 
 	ctx := context.Background()
-	if _, err := oras.Copy(ctx, repo, tag, store, tag, oras.DefaultCopyOptions); err != nil {
+	copyOpts := oras.DefaultCopyOptions
+	var size atomic.Int64
+	copyOpts.PreCopy = func(_ context.Context, desc ocispec.Descriptor) error {
+		if desc.Size > maxUnpacked || size.Add(desc.Size) > maxUnpacked {
+			return errUnpacked
+		}
+		return nil
+	}
+	if _, err := oras.Copy(ctx, repo, tag, store, tag, copyOpts); err != nil {
 		if isAuthError(err) {
 			return ErrAuthRequired
 		}
@@ -155,6 +165,9 @@ func PushToRegistry(archivePath, ref string, opts RemoteOpts) error {
 	defer os.RemoveAll(tempDir)
 
 	for name, data := range entries {
+		if !filepath.IsLocal(filepath.FromSlash(name)) {
+			return fmt.Errorf("invalid tar entry path %q", name)
+		}
 		dest := filepath.Join(tempDir, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(dest), 0o750); err != nil {
 			return fmt.Errorf("creating parent for %s: %w", name, err)

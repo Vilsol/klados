@@ -322,6 +322,10 @@ func (s *Server) registerStreams(mux *http.ServeMux) {
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		}
 		w.Header().Set("Access-Control-Allow-Origin", "*")
+		// Opened by itself, as a link can, a page or an SVG of a plugin would run
+		// its scripts in klados' origin. Imports and images do not look at this.
+		w.Header().Set("Content-Security-Policy", "sandbox")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
 		http.ServeFileFS(w, r, os.DirFS(dir), rel)
 	})
 }

@@ -241,6 +241,11 @@ describe("ref", () => {
 });
 
 describe("link", () => {
+  it("says where it leads, whatever its text and tooltip say", () => {
+    const {getByRole} = render(Value, {value: {t: "link", text: "github.com/Vilsol/klados", tooltip: "https://github.com/Vilsol/klados", url: "https://evil.example/", safe: true}});
+    expect(getByRole("link").title).toBe("https://github.com/Vilsol/klados\nhttps://evil.example/");
+  });
+
   it("is an anchor that opens a new tab, or goes through the host when it can", () => {
     const plain = draw("link").getByRole("link", {name: "example.com/docs/runbook"});
     expect(plain.getAttribute("href")).toBe("https://example.com/docs/runbook");

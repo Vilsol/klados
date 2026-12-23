@@ -187,6 +187,7 @@ Plugins run in **wazero** (pure Go, no CGO) with WASI preview 1 support. Each pl
 | Per-call deadline (data function) | 250 ms, or its `timeout`, at most 2 s | Same |
 | `_initialize` + `plugin_init` deadline | 5 s | The load fails; startup never waits longer |
 | Guest memory | 128 MiB (2048 pages) | `memory.grow` fails, the guest traps, the plugin is degraded |
+| A function of the module | 256 KiB of code; its bytes times its locals (and what its widest type has) 50 million | The plugin does not load: compiling takes time and memory in the square of both, and cannot be stopped |
 | Result size (enrich, data function, action) | 256 KiB; an action's `data` 64 KiB | The call fails (a soft failure) |
 | Host call request / response | 1 MiB / 16 MiB | The call returns an error to the guest |
 | Background queue | 262,144 keys | Latest wins per key; on overflow everything is requeued once the queue has drained below half |
@@ -220,6 +221,8 @@ host_call(method_ptr, method_len, req_ptr, req_len) -> resp_len   // i32
 host_read_response(buf_ptr, buf_len)                              // copies the pending response
 host_log(level, msg_ptr, msg_len)                                 // 0 debug, 1 info, 2 warn, 3 error
 ```
+
+What a guest logs, with `host_log` or on stdout and stderr, is written in one line without control characters, at most 1,000 lines in 10 s.
 
 **Plugin functions (exported by the plugin):**
 
@@ -266,10 +269,10 @@ Dispatched via `host_call` with a method name string. The method table is **buil
 | `ui.invalidate` | `{fn?, args?}`: results of the plugin's data functions are out of date; refused within a data function | always |
 | `k8s.watch` | `{context?, gvr, namespace?}` → `{watchId}` | `watch` |
 | `k8s.unwatch` | `{watchId}` | `watch` |
-| `register_template` | `{gvr, name, description, content}` | `create` (checked against the template's GVR) |
+| `register_template` | `{gvr, name, description, content}` | `create` (checked against the template's GVR); 100 for one load |
 | `storage.get` / `storage.set` / `storage.delete` / `storage.list` | `{key, value?}` | `permissions.storage` |
 | `settings.get` / `settings.set` | `{value?}`; a data function cannot change the settings, also not as the storage key `settings` | `permissions.storage` |
-| `logs.stream` | `{context?, pod, namespace, container, follow, previous, tailLines}` → `{streamId}` | `permissions.logs` |
+| `logs.stream` | `{context?, pod, namespace, container, follow, previous, tailLines}` → `{streamId}`, 16 in 10 s | `permissions.logs` |
 | `exec.open` | `{context?, pod, namespace, container, command}` → `{sessionId}`; refused on a read-only cluster | `permissions.exec` |
 | `event.subscribe` | `{event}` | `permissions.events`; only the lifecycle events below |
 
@@ -364,6 +367,10 @@ The enrichment keeps the **last output of each object per plugin** (`internal/pl
 ### Descriptor Registration
 
 Plugin descriptors (YAML files referenced in `extensions.descriptors`) follow the built-in descriptor format (columns with CEL expressions, `id`, `sortExpr`, `inputs`, overview fields, actions). When a plugin has a descriptor for a GVR, its columns **replace** the built-in columns of that GVR and its overview fields are **added** after the built-in ones (on the server, which computes them, and in the frontend, which lists them).
+
+`actions` may name `delete`, `restart` and `scale`. These are klados' own: they have its labels and questions, and the plugin needs no permission for them. Any other is left out with a warning on the plugin's page.
+
+All that a plugin has computed for each object of a kind (columns with their `sortExpr` and `inputs`, overview fields, `disabledWhen`) is at most 200 expressions; one with more does not load.
 
 **`loadPlan`** (docs/REALTIME_REDESIGN.md section 22.3). A descriptor for a GVR that has no built-in descriptor (the plugin's own CRDs) may declare how the list loads it: steps that partition the kind by a field selector, each loaded in full or as metadata only, and an opt-out of the metadata-first setting. For a built-in GVR the plugin's `loadPlan` is ignored, so a plugin cannot make pods load as metadata.
 
@@ -612,7 +619,7 @@ If two plugins register sidebar entries with the same label, both are shown. Ent
 
 All plugin storage is Go-managed, persisted to disk following XDG conventions. No browser localStorage is used.
 
-**Backend (Wasm):** `host_call("storage.get", ...)` / `host_call("storage.set", ...)` — routed to a file-backed key-value store at `$XDG_DATA_HOME/klados/plugins/{name}/storage.json`.
+**Backend (Wasm):** `host_call("storage.get", ...)` / `host_call("storage.set", ...)` — routed to a file-backed key-value store at `$XDG_DATA_HOME/klados/plugins/{name}/storage.json`. It holds 16 MiB, keys included; past that a `set` that makes it larger fails.
 
 **Frontend (UI):** `ctx.storage.get(key)` / `ctx.storage.set(key, value)` — RPCs to the same Go-managed store.
 

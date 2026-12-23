@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/blang/semver/v4"
@@ -66,8 +68,8 @@ func (e *LoadError) Unwrap() error { return e.Err }
 
 // Failed is the entry a plugin that cannot load keeps in the plugin list:
 // errored with err, contributing nothing. Its name, version and display
-// name come from manifest.json when that much of it parses, else the name
-// is the directory's.
+// name come from manifest.json when that much of it parses; a name that is
+// missing or not allowed is the directory's.
 func Failed(dir string, err error) *LoadedPlugin {
 	m := &types.ManifestV1Json{Name: filepath.Base(dir)}
 	if data, rerr := ReadFile(filepath.Join(dir, "manifest.json"), maxManifest); rerr == nil {
@@ -78,7 +80,8 @@ func Failed(dir string, err error) *LoadedPlugin {
 			Description *string `json:"description"`
 		}
 		if json.Unmarshal(data, &id) == nil {
-			if id.Name != "" {
+			// The name becomes part of paths.
+			if pluginNamePattern.MatchString(id.Name) {
 				m.Name = id.Name
 			}
 			m.Version, m.DisplayName, m.Description = id.Version, id.DisplayName, id.Description
@@ -237,27 +240,43 @@ func (l *Loader) LoadPlugin(dir string) (*LoadedPlugin, error) {
 // of it.
 const maxColumnCheckWork = 2 * celenv.MaxCheckWork
 
+// maxCellsPerKind bounds what the columns of a plugin add to each object of a
+// kind, which is computed and kept for every object of every list.
+const maxCellsPerKind = 200
+
 func checkColumnWork(m *types.ManifestV1Json, descriptors []*resource.Descriptor) error {
-	var cols []resource.Column
+	var exprs []string
+	cells := map[string]int{}
+	add := func(gvr string, more ...string) {
+		for _, expr := range more {
+			if expr != "" {
+				exprs = append(exprs, expr)
+				cells[gvr]++
+			}
+		}
+	}
+	columns := func(gvr string, cols ...resource.Column) {
+		for _, c := range cols {
+			add(gvr, append(slices.Collect(maps.Values(c.Inputs)), c.Expr, c.SortExpr)...)
+		}
+	}
 	if m.Extensions != nil {
 		for _, lc := range m.Extensions.ListColumns {
-			cols = append(cols, toListColumnEntry(m.Name, lc).Column())
+			columns(lc.Gvr, toListColumnEntry(m.Name, lc).Column())
 		}
 	}
-	var exprs []string
 	for _, d := range descriptors {
-		cols = append(cols, d.Columns...)
+		columns(d.GVR(), d.Columns...)
 		for _, f := range d.OverviewFields {
-			exprs = append(exprs, f.Expr)
+			add(d.GVR(), f.Expr)
 		}
 		for _, a := range d.Actions {
-			exprs = append(exprs, a.DisabledWhen)
+			add(d.GVR(), a.DisabledWhen)
 		}
 	}
-	for _, c := range cols {
-		exprs = append(exprs, c.Expr, c.SortExpr)
-		for _, in := range c.Inputs {
-			exprs = append(exprs, in)
+	for gvr, n := range cells {
+		if n > maxCellsPerKind {
+			return fmt.Errorf("its columns, overview fields and actions of %s have %d expressions; at most %d are allowed", gvr, n, maxCellsPerKind)
 		}
 	}
 	work := int64(0)
