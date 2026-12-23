@@ -679,7 +679,7 @@ func (g *grid) title(i int, sort panelview.TableSort) gui.View {
 		Sizing: gui.FixedFill, Width: g.width[i], Padding: gui.NewPadding(0, cellPad, 0, cellPad), HAlign: g.align(i), VAlign: gui.VAlignMiddle, A11YRole: gui.AccessRoleGridCell,
 	})
 	if i >= g.beside {
-		cfg.Sizing, cfg.Width, cfg.Height = gui.FitFixed, 0, 24
+		cfg.Sizing, cfg.Width, cfg.Height = gui.FitFixed, 0, look.Room(24)
 	}
 	ink := Ink{Color: c.Muted, Bold: true}
 	switch g.columns[i] {
