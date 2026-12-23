@@ -4,14 +4,11 @@ package inproc
 
 import (
 	"context"
-	"errors"
 	"maps"
 	"reflect"
 	"slices"
-	"strings"
 	"sync"
 
-	"gopkg.in/yaml.v3"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/util/json"
 
@@ -24,6 +21,7 @@ import (
 	"github.com/Vilsol/klados/internal/session"
 	"github.com/Vilsol/klados/internal/ui/backend"
 	"github.com/Vilsol/klados/internal/ui/boot"
+	"github.com/Vilsol/klados/internal/ui/yamledit"
 )
 
 // Backend implements backend.Backend. Everything that may take time runs on
@@ -292,19 +290,11 @@ func toYAML(obj map[string]any, managedFields bool) (backend.YAML, error) {
 	if !managedFields {
 		unstructured.RemoveNestedField(u.Object, "metadata", "managedFields")
 	}
-	text, err := encode(u.Object)
+	text, err := yamledit.Encode(u.Object)
 	if err != nil {
 		return backend.YAML{}, err
 	}
 	return backend.YAML{Text: text, UID: string(u.GetUID()), ResourceVersion: u.GetResourceVersion()}, nil
-}
-
-func encode(v any) (string, error) {
-	var text strings.Builder
-	enc := yaml.NewEncoder(&text)
-	enc.SetIndent(2)
-	err := errors.Join(enc.Encode(v), enc.Close())
-	return text.String(), err
 }
 
 func (b *Backend) WatchNamespaces(ctx context.Context, id cluster.ContextID, fn func(backend.Namespaces)) {

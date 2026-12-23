@@ -467,7 +467,12 @@ func (f *draft) items(w *gui.Window, c *look.Colors, width, height float32) []gu
 		buttons = []look.Button{back}
 	case manifest.Asking:
 		title = verb + " " + objects(n) + " " + map[bool]string{true: "in", false: "to"}[m.Create()] + " " + f.cluster + "?"
-		do := look.Button{ID: draftID + "send", Label: verb + " " + objects(n), On: true, Off: m.Locked(), Do: func(*gui.Window) { m.Send() }}
+		label := verb + " " + objects(n)
+		untried := m.Untried()
+		if untried > 0 {
+			label += ", " + map[bool]string{true: "untried", false: fmt.Sprint(untried, " untried")}[untried == n]
+		}
+		do := look.Button{ID: draftID + "send", Label: label, On: true, Off: m.Locked(), Do: func(*gui.Window) { m.Send() }}
 		if n == 0 {
 			title, do.Off = "None of it can be sent to "+f.cluster, "there is nothing that can be sent"
 		}
@@ -493,6 +498,9 @@ func (f *draft) items(w *gui.Window, c *look.Colors, width, height float32) []gu
 	if n := m.Conflicts(); n > 0 && m.Stage == manifest.Asking {
 		content = append(content, f.force(c, n))
 	}
+	if n := m.Untried(); n > 0 && m.Stage == manifest.Asking {
+		content = append(content, live(draftID+"untried", untriedNote(n), c.Tones[list.Warn].Text))
+	}
 	if len(m.Items) > 0 {
 		f.at = min(f.at, len(m.Items)-1)
 		shown := min(len(m.Items), max(int(height*0.35/draftRow), 2))
@@ -502,6 +510,13 @@ func (f *draft) items(w *gui.Window, c *look.Colors, width, height float32) []gu
 		content = append(content, look.Gap())
 	}
 	return append(content, f.buttons(c, why, buttons...))
+}
+
+func untriedNote(n int) string {
+	if n == 1 {
+		return "1 object was not tried, so nobody checked what it changes. It would be sent as it is shown."
+	}
+	return fmt.Sprint(n, " objects were not tried, so nobody checked what they change. They would be sent as they are shown.")
 }
 
 func (f *draft) force(c *look.Colors, n int) gui.View {
@@ -522,7 +537,7 @@ func sign(i *manifest.Item) (string, list.Tone) {
 	switch i.State {
 	case manifest.Ready:
 		switch {
-		case i.Untried != "":
+		case i.Trial.Untried != "":
 			return "?", list.Info
 		case !i.Trial.Exists:
 			return "+", list.OK
@@ -604,8 +619,18 @@ func (f *draft) what(w *gui.Window, c *look.Colors, i *manifest.Item) gui.View {
 			live(draftID+"why", i.Title()+" "+i.Says(), c.Muted),
 		}})
 	}
+	untried := i.Trial.Untried != ""
 	if f.of != i {
-		f.of, f.diff = i, text.NewDiff(i.Trial.Lines, text.Options{ID: draftID + "diff", Label: "Changes of " + i.Title()})
+		label := "Changes of "
+		if untried {
+			label = "What would be sent of "
+		}
+		f.of, f.diff = i, text.NewDiff(i.Trial.Lines, text.Options{ID: draftID + "diff", Label: label + i.Title()})
+	}
+	if untried {
+		return gui.Column(gui.ContainerCfg{Sizing: gui.FillFill, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Content: []gui.View{
+			note(draftID+"why", i.Title()+" "+i.Says(), list.Info, c), f.diff.View(w),
+		}})
 	}
 	if len(i.Trial.Conflicts) == 0 {
 		return f.diff.View(w)

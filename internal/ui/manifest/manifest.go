@@ -77,10 +77,9 @@ type Item struct {
 	Line  int
 	State State
 	Err   error
-	// Trial is what it would change, unless Untried says why the cluster was not
-	// asked.
-	Trial   backend.Trial
-	Untried string
+	// Trial is what it would change, unless its Untried says why the cluster was
+	// not asked.
+	Trial backend.Trial
 
 	object map[string]any
 	doc    *yamledit.Doc
@@ -242,17 +241,23 @@ func (d *Draft) begin() {
 	ctx, text, k := d.trial, d.text(), d.known.Load()
 	go func() {
 		docs, err := yamledit.ParseAll(text)
+		items, _ := k.items(docs)
+		for _, item := range items {
+			if item.Trial.Untried != "" {
+				item.Trial.Lines, _ = yamledit.Whole(item.object)
+			}
+		}
 		d.opt.Post(func() {
 			if ctx.Err() == nil {
-				d.read(docs, err, k)
+				d.read(items, err)
 			}
 		})
 	}()
 }
 
-func (d *Draft) read(docs []yamledit.Doc, err error, k *known) {
+func (d *Draft) read(items []*Item, err error) {
 	defer d.opt.Changed()
-	if err == nil && len(docs) == 0 {
+	if err == nil && len(items) == 0 {
 		err = &yamledit.Error{Text: "there is no object in it"}
 	}
 	if err != nil {
@@ -260,7 +265,7 @@ func (d *Draft) read(docs []yamledit.Doc, err error, k *known) {
 		d.Trouble = "This cannot be read: " + err.Error()
 		return
 	}
-	d.Items, _ = k.items(docs)
+	d.Items = items
 	d.try()
 }
 
@@ -270,7 +275,7 @@ func (d *Draft) try() {
 		if item.State != Waiting || item.asked {
 			continue
 		}
-		if item.Untried != "" {
+		if item.Trial.Untried != "" {
 			item.State = Ready
 			continue
 		}
@@ -338,6 +343,16 @@ func (d *Draft) Back() {
 	}
 	d.Stage, d.Items, d.Trouble, d.busy, d.waits = Writing, nil, "", 0, false
 	d.opt.Changed()
+}
+
+// Untried is how many of the Items to be sent the cluster was not asked about.
+func (d *Draft) Untried() (n int) {
+	for _, item := range d.Sendable() {
+		if item.Trial.Untried != "" {
+			n++
+		}
+	}
+	return n
 }
 
 // Conflicts are the fields of others that the Items would change.
@@ -441,7 +456,7 @@ func (i *Item) word() string {
 	switch i.State {
 	case Ready:
 		switch {
-		case i.Untried != "":
+		case i.Trial.Untried != "":
 			return "not tried"
 		case !i.Trial.Exists:
 			return "new"
@@ -478,8 +493,10 @@ func (i *Item) Says() string {
 		return "on its way"
 	case Ready:
 		switch {
-		case i.Untried != "":
-			return "not tried: " + i.Untried
+		case i.Trial.Untried != "" && i.Trial.Exists:
+			return "not tried, and there is one already: " + i.Trial.Untried
+		case i.Trial.Untried != "":
+			return "not tried: " + i.Trial.Untried
 		case !i.Trial.Exists:
 			return "would be created"
 		case len(i.Trial.Conflicts) > 0:

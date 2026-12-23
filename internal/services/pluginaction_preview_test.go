@@ -358,8 +358,8 @@ func TestPreview_NoDryRunForAnotherAPIServer(t *testing.T) {
 		reads   int
 	}{
 		"the cluster's own": {map[string]map[string]any{api: {"spec": map[string]any{"group": "x.io"}}}, PreviewChecked, 1},
-		"another":           {map[string]map[string]any{api: {"spec": map[string]any{"service": map[string]any{"name": "s"}}}, crd: {}}, PreviewUnchecked, 1},
-		"a custom resource": {map[string]map[string]any{crd: {}}, PreviewChecked, 4},
+		"another":           {map[string]map[string]any{api: {"spec": map[string]any{"service": map[string]any{"name": "s"}}}, crd: servedCRD("v1")}, PreviewUnchecked, 1},
+		"a custom resource": {map[string]map[string]any{crd: servedCRD("v1")}, PreviewChecked, 4},
 		"not known":         {nil, PreviewUnchecked, 4},
 	} {
 		d := newWriter(t, "pods:"+allVerbs+" x.io|widgets:"+allVerbs, `- {label: A, target: "ref('x.io.v1.widgets', 'default', 'w')", patch: {body: "{'spec': {'a': 1}}"}}`)

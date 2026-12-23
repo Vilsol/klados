@@ -145,6 +145,16 @@ func Compare(old, now string, whole bool) []Line {
 	return out
 }
 
+// Whole has all lines of an object, as one that is compared with nothing.
+func Whole(obj map[string]any) ([]Line, error) {
+	text, err := Encode(obj)
+	var out []Line
+	for i, line := range linesOf(text) {
+		out = append(out, Line{Old: i + 1, New: i + 1, Text: line})
+	}
+	return out, err
+}
+
 func linesOf(text string) []string {
 	if text == "" {
 		return nil

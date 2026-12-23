@@ -2,6 +2,7 @@ package inproc
 
 import (
 	"context"
+	"errors"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -22,10 +23,14 @@ func (b *Backend) Try(ctx context.Context, id cluster.ContextID, m backend.Manif
 		} else {
 			t, err = s.TryApply(id, m.GVR, runtime.DeepCopyJSON(m.Object))
 		}
+		is := kept(t.Live)
+		if untried, no := errors.AsType[*services.UntriedError](err); no {
+			sent, err := yamledit.Whole(m.Object)
+			return backend.Trial{Untried: untried.Why, Exists: t.Live != nil, Lines: sent, Kept: is}, err
+		}
 		if err != nil {
 			return backend.Trial{}, err
 		}
-		is := kept(t.Live)
 		before, err := settings(t.Live)
 		if err != nil {
 			return backend.Trial{}, err
@@ -45,7 +50,7 @@ func settings(obj map[string]any) (string, error) {
 	for _, field := range []string{"managedFields", "resourceVersion", "uid", "generation", "creationTimestamp"} {
 		unstructured.RemoveNestedField(u.Object, "metadata", field)
 	}
-	return encode(u.Object)
+	return yamledit.Encode(u.Object)
 }
 
 func namespaceOf(m backend.Manifest) string {

@@ -92,7 +92,7 @@ func (k *known) items(docs []yamledit.Doc) (out []*Item, wrong []yamledit.Error)
 		case seen[id] != 0:
 			why = fmt.Sprintf("it is the same object as that of line %d", seen[id])
 		case item.Namespace != "" && made[item.Namespace] && !k.namespaces[item.Namespace]:
-			item.Untried = "its namespace is made with it"
+			item.Trial.Untried = "its namespace is made with it"
 		case item.Namespace != "" && k.namespaces != nil && !k.namespaces[item.Namespace]:
 			field, why = "metadata.namespace", fmt.Sprintf("there is no namespace %s in the cluster", item.Namespace)
 		}

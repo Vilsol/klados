@@ -109,6 +109,15 @@ func ParseAll(text string) (docs []Doc, err error) {
 	}
 }
 
+// Encode writes a value as klados shows it.
+func Encode(v any) (string, error) {
+	var text strings.Builder
+	enc := yaml.NewEncoder(&text)
+	enc.SetIndent(2)
+	err := errors.Join(enc.Encode(v), enc.Close())
+	return text.String(), err
+}
+
 func valueOf(m *yaml.Node, key string) *yaml.Node {
 	for i := 0; i+1 < len(m.Content); i += 2 {
 		if m.Content[i].Value == key {

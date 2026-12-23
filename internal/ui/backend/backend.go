@@ -461,6 +461,9 @@ type Manifest struct {
 
 // Trial is what sending a Manifest would do.
 type Trial struct {
+	// Untried is why the cluster was not asked, and Lines then all that would be
+	// sent. "" if it was.
+	Untried string
 	// Exists: there is one of its name, which would be changed.
 	Exists bool
 	// Lines are what would be different, all of a new object, nil if nothing

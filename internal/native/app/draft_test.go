@@ -118,6 +118,77 @@ func TestApply_ProblemsAndLeaving(t *testing.T) {
 	u.misses("dialog", "…")
 }
 
+const widget = `apiVersion: example.com/v1
+kind: Widget
+metadata:
+  name: w
+  namespace: ns-000
+spec:
+  size: 1
+`
+
+// hidden answers as an API server that does not say who serves what.
+func hidden(api http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/apis/apiregistration.k8s.io/") || strings.HasPrefix(r.URL.Path, "/apis/apiextensions.k8s.io/v1/customresourcedefinitions/") {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = io.WriteString(w, `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"Forbidden","code":403,"message":"you may not"}`)
+			return
+		}
+		api.ServeHTTP(w, r)
+	})
+}
+
+func withWidgets() map[string]synthetic.Config {
+	prod := uitest.Pods(30)
+	prod.BareKinds = 1
+	return map[string]synthetic.Config{"prod": prod}
+}
+
+// What cannot be tried is not, and the question says so and shows it.
+func TestApply_Untried(t *testing.T) {
+	const why = "not tried: klados may not read whether the cluster's own API server serves example.com/v1, and asking another one might already write"
+	u, prod := writer(t, withWidgets())
+	prod.Wrap(hidden)
+	u.desk.clipboard = widget + "---\n" + twoObjects
+	u.press("Ctrl+O", "Ctrl+V", "Ctrl+Enter")
+	u.sees("group", "Apply 3 objects to prod?")
+	u.reads("item", "Widget ns-000/w", why)
+	u.sees("group", "1 object was not tried, so nobody checked what it changes. It would be sent as it is shown.")
+	u.sees("group", "Widget ns-000/w "+why)
+	u.sees("textarea", "What would be sent of Widget ns-000/w")
+	testza.AssertLen(t, prod.Writes(), 0)
+	testza.AssertLen(t, prod.Tries(), 2)
+	u.client.shot("apply-untried", 1)
+	u.press("Ctrl+Enter", "Enter")
+	testza.AssertLen(t, prod.Writes(), 0)
+	u.click("button", "Apply 3 objects, 1 untried")
+	u.sees("group", "Applied in prod")
+	u.reads("item", "Widget ns-000/w", "created")
+	testza.AssertLen(t, prod.Writes(), 3)
+}
+
+// The same is said on a read-only cluster, and to who creates an object.
+func TestCreate_Untried(t *testing.T) {
+	m := uitest.New(t, withWidgets())
+	u, prod := start(t, m), m.Clusters["prod"]
+	prod.Wrap(hidden)
+	u.click("item", "prod")
+	u.reads("grid", "Pods", "Live")
+	u.press("Ctrl+N")
+	u.types("widget")
+	u.press("Enter")
+	u.until("the template", func() bool { u.look(); return strings.Contains(u.manifest(), "kind: Widget") })
+	u.client.draft.put(u.w, widget)
+	u.press("Ctrl+Enter")
+	u.sees("group", "Create 1 object in prod?")
+	u.sees("group", "1 object was not tried, …")
+	u.off("button", "Create 1 object, untried")
+	testza.AssertLen(t, prod.Tries(), 0)
+	testza.AssertLen(t, prod.Writes(), 0)
+}
+
 // Without --allow-writes all is there but the last step.
 func TestApply_ReadOnly(t *testing.T) {
 	m := uitest.New(t, two())

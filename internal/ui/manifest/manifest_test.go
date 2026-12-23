@@ -33,7 +33,7 @@ func write(t *testing.T, allowed bool, opt Options) *writer {
 	t.Helper()
 	cfg := uitest.Pods(3)
 	cfg.Count[synthetic.GVRDeployments] = 2
-	cfg.Count["core.v1.secrets"] = 2
+	cfg.Count["core.v1.secrets"], cfg.BareKinds = 2, 1
 	m := uitest.New(t, map[string]synthetic.Config{"a": cfg})
 	m.AllowWrites = allowed
 	svc := m.Boot(t)
@@ -230,6 +230,7 @@ func TestApply_WithItsNamespace(t *testing.T) {
 	testza.AssertLen(t, w.problems(), 0)
 	w.checked()
 	testza.AssertEqual(t, []string{"Namespace ours would be created", "Pod ours/x not tried: its namespace is made with it"}, w.says())
+	testza.AssertContains(t, shown(w.Items[1]), "|kind: Pod|")
 	w.sent()
 	testza.AssertEqual(t, []string{"PATCH /api/v1/namespaces/ours", "PATCH /api/v1/namespaces/ours/pods/x"}, w.a.Writes())
 }
@@ -354,6 +355,46 @@ func TestApply_ReadOnly(t *testing.T) {
 	testza.AssertEqual(t, "3 not sent", w.Summary())
 	testza.AssertContains(t, w.says()[0], "is read-only")
 	testza.AssertLen(t, w.a.Writes(), 0)
+}
+
+const widget = "apiVersion: example.com/v1\nkind: Widget\nmetadata:\n  name: w\nspec:\n  size: 1\n"
+
+// theirs has another API server than the cluster's own serve the Widgets.
+func (w *writer) theirs() {
+	w.status(200, `{"apiVersion":"apiregistration.k8s.io/v1","kind":"APIService","metadata":{"name":"v1.example.com"},"spec":{"service":{"name":"s","namespace":"n"}}}`,
+		func(r *http.Request) bool { return strings.HasSuffix(r.URL.Path, "/apiservices/v1.example.com") })
+}
+
+// What cannot be tried says why, with all that would be sent, and can be sent.
+func TestApply_Untried(t *testing.T) {
+	w := write(t, true, Options{})
+	w.theirs()
+	w.types(several + "---\n" + widget)
+	w.checked()
+	const all = "Widget ns-000/w not tried: another API server than the cluster's own serves example.com/v1, and asking that one might already write"
+	testza.AssertEqual(t, all, w.says()[3])
+	testza.AssertEqual(t, "2 new, 1 changed, 1 not tried", w.Summary())
+	testza.AssertEqual(t, 1, w.Untried())
+	testza.AssertEqual(t, 3, len(w.a.Tries()), "%v", w.a.Tries())
+	testza.AssertEqual(t, "apiVersion: example.com/v1|kind: Widget|metadata:|  name: w|  namespace: ns-000|spec:|  size: 1", shown(w.Items[3]))
+	w.sent()
+	testza.AssertEqual(t, "PATCH /apis/example.com/v1/namespaces/ns-000/widgets/w", w.a.Writes()[3])
+	testza.AssertEqual(t, "3 created, 1 changed", w.Summary())
+
+	// The one that is there now is read, and that is all.
+	w.Back()
+	w.types(widget)
+	w.checked()
+	testza.AssertContains(t, w.says()[0], "Widget ns-000/w not tried, and there is one already: ")
+	testza.AssertEqual(t, 4, len(w.a.Writes()))
+}
+
+func shown(i *Item) string {
+	var out []string
+	for _, l := range i.Trial.Lines {
+		out = append(out, l.Text)
+	}
+	return strings.Join(out, "|")
 }
 
 func TestCreate(t *testing.T) {

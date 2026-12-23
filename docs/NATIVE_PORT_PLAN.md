@@ -1249,9 +1249,15 @@ Parallel: {N3.1, N3.2, N3.5}, {N3.3, N3.4, N3.6}, {N3.7, N3.8}, N3.9.
 - **Read-only clusters** have all but the last step, which says why. The gate of the
   connection lets dry runs pass for that, if the call says that it is one
   (`cluster.DryRuns`) and the request has `dryRun=All`; the previews of plugins
-  stay refused there, as before. A kind that another API server than the cluster's
-  own serves (an APIService) is never tried: that one may take no notice of
-  `dryRun` and write (`AppService.keepsDryRuns`).
+  stay refused there, as before.
+- **Not tried.** A kind that another API server than the cluster's own serves (an
+  APIService) is never tried, whoever may write: that one may take no notice of
+  `dryRun` and write. klados' built-in groups are known to be the cluster's own. For
+  another it reads the APIService of the group and version, or else the
+  CustomResourceDefinition; a user who may read neither gets no trial either
+  (`AppService.keepsDryRuns`, `UntriedError`). Such an object is "not tried", with the
+  reason; the question and its button count them, and show all that would be sent.
+  An apply says whether there is one already, and takes nothing over from others.
 - **Nothing typed is lost** without a question: Escape (twice, from within the text),
   Cancel and closing the window ask. With the dialog the text is gone, and it is in no log.
 - **Completion** (Ctrl+Space, or as one types) and hover come from

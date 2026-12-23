@@ -2,6 +2,7 @@
   import {Dialog} from "bits-ui";
   import {Combobox, cmYamlExtensions} from "@klados/ui";
   import {onDestroy, tick} from "svelte";
+  import {Code, ConnectError} from "@connectrpc/connect";
   import {EditorView, hoverTooltip} from "@codemirror/view";
   import {Compartment, EditorState} from "@codemirror/state";
   import {linter} from "@codemirror/lint";
@@ -330,7 +331,10 @@
       }
       found = parsed ? {good: true, text: "The cluster would create it."} : {good: false, text: "Invalid YAML"};
     } catch (e: unknown) {
-      found = {good: false, text: `The cluster would not create it: ${serverMessage(e)}`};
+      const untried = e instanceof ConnectError && e.code === Code.FailedPrecondition;
+      found = untried
+        ? {good: true, text: `It was ${serverMessage(e)}. You can create it all the same.`}
+        : {good: false, text: `The cluster would not create it: ${serverMessage(e)}`};
     } finally {
       saving = false;
     }
