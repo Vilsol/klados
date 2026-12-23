@@ -12,6 +12,7 @@ export {default as FieldPanel} from "./FieldPanel.svelte";
 export {default as MenuPanel} from "./MenuPanel.svelte";
 export {default as PagePanel} from "./PagePanel.svelte";
 export {default as PickObject} from "./PickObject.svelte";
+export {default as SettingsPanel} from "./SettingsPanel.svelte";
 export {default as TabPanel} from "./TabPanel.svelte";
 export {default as ToolbarPanel} from "./ToolbarPanel.svelte";
 export {default as WidgetPanel} from "./WidgetPanel.svelte";

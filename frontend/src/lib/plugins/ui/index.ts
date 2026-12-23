@@ -9,6 +9,7 @@ import "./inputs/register";
 export type {ActionAnswer, ActionHost, ActionQuestion, ActionRequest, QuestionFacts, ShownPanel} from "./actions/host";
 export {panelActions} from "./actions/panel-host";
 export {default as Panel} from "./blocks/Panel.svelte";
+export type {OpenForm} from "./inputs/host";
 export type {PanelHandlers, PanelPlace, TablePage} from "./blocks/context";
 export type {PanelScope} from "./blocks/memory";
 export type {FormHandlers, FormSources} from "./inputs/host";

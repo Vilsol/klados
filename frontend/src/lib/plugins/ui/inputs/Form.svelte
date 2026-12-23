@@ -23,6 +23,8 @@
     host?.closed?.(block.id);
   });
 
+  $effect(() => untrack(() => host?.opened)?.({state: form, complain}));
+
   const submit = $derived(block.live ? undefined : block.submit);
   const blocked = $derived(submit?.disabled === true || form.readOnly !== undefined);
   const reason = $derived(form.readOnly?.reason ?? submit?.disabledReason);
@@ -65,7 +67,7 @@
         form.refuse(refusal);
         await complain();
       } else {
-        form.attempted = false;
+        form.saved();
         announcement = "";
       }
     } catch (err) {

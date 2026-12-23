@@ -10,6 +10,9 @@
   import {getLogger} from "$lib/logger";
   import TemplateProblems, {type TemplateFailure, type TemplateLoad} from "./TemplateProblems.svelte";
 
+  import {renderer} from "$lib/plugins/panels/renderer.svelte";
+  import {slotRegistry} from "$lib/plugins/slots.svelte";
+
   const log = getLogger("settings");
 
   interface Props {
@@ -17,6 +20,9 @@
   }
 
   let {pluginName}: Props = $props();
+
+  const entry = $derived(slotRegistry.templates.find((t) => t.slot === "settings" && t.plugin === pluginName));
+  const SettingsPanel = $derived(entry && renderer.use()?.SettingsPanel);
 
   let schema = $state<Record<string, unknown> | null>(null);
   let values = $state<Record<string, unknown>>({});
@@ -62,6 +68,12 @@
 
   {#if loading}
     <p class="text-sm text-muted-foreground">Loading settings...</p>
+  {:else if entry}
+    {#if SettingsPanel}{#key entry.key}<SettingsPanel {entry} />{/key}
+    {:else if renderer.failed}
+      <p role="alert" class="text-sm text-destructive">
+        This page could not be loaded. <button type="button" class="underline" onclick={() => renderer.retry()}>Try again</button>
+      </p>{/if}
   {:else if !schema}
     <p class="text-sm text-muted-foreground">This plugin has no configurable settings.</p>
   {:else}

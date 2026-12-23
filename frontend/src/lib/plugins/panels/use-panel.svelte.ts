@@ -8,6 +8,7 @@ import {slotRegistry} from "../slots.svelte.js";
 import {APP, type TemplateEntry} from "../template-entry";
 import type {Action} from "../ui/model";
 import {type PanelHandlers, type TablePage, type PanelPlace, type PanelScope, panelActions, panelForms} from "../ui";
+import type {FormHost} from "../ui/inputs/host";
 import {appSources} from "../ui/inputs/app-sources.svelte";
 import {handlersAt, type PanelAt} from "./handlers";
 import {type DialogRequest, openDialog} from "./open-dialog";
@@ -46,6 +47,8 @@ export interface PanelUse {
   params?: Record<string, unknown>;
   /** The template's dialog of that id, for the object with uid only. */
   dialog?: {id: string; params?: Record<string, unknown>; uid?: string};
+  /** A form of it is drawn; returns what to do when it is no more. */
+  onform?: FormHost["opened"];
 }
 
 /** What an action of a panel runs with. */
@@ -78,7 +81,8 @@ export function usePanel(use: () => PanelUse): OpenPanel {
   // One string, so that an equal target is no change.
   const targetKey = $derived(JSON.stringify([plugin, slot, templateId, at.context, at.gvr, at.namespace, at.name, use().params]));
   const cluster = $derived(clusterStore.connectionStatus[at.context] ?? "disconnected");
-  const offline = $derived(!at.name && cluster === "disconnected");
+  // A plugin's settings are about no cluster.
+  const offline = $derived(at.context !== "" && !at.name && cluster === "disconnected");
   let chosen = $state.raw<{key: string; tabs: Record<string, string>; tables: Record<string, Table>}>({key: "", tabs: {}, tables: {}});
   const choice = () => (chosen.key === targetKey ? chosen : {key: targetKey, tabs: {}, tables: {}});
   const table = (k: string, change: Table) => {
@@ -159,7 +163,7 @@ export function usePanel(use: () => PanelUse): OpenPanel {
   });
   // Gone with it is what was revealed.
   const visible = $derived((use().visible ?? use().shown) && !windowHidden());
-  const forms = $derived({host: panelForms(store), sources: appSources(client, at.context)});
+  const forms = $derived({host: {...panelForms(store), opened: use().onform}, sources: appSources(client, at.context)});
   const handlers = $derived<PanelHandlers>({
     ...handlersAt(
       plugin,
