@@ -3518,7 +3518,7 @@ their arguments.
 | Signature | Example | Result |
 |---|---|---|
 | `cores(dyn) -> double` | `cores('250m')` | `0.25` |
-| `bytes(dyn) -> int` | `bytes('1Gi')` | `1073741824` |
+| `byteCount(dyn) -> int` | `byteCount('1Gi')` | `1073741824` |
 | `ratio(a, b) -> double` | `ratio(status.used.cpu, status.hard.cpu)` | quantities or numbers; 0 when b is 0 |
 | `percent(a, b) -> int` | `percent(3, 4)` | `75` |
 | `formatQuantity(dyn, string unit = 'auto') -> string` | `formatQuantity('1536Mi')` | `"1.5 GiB"` |

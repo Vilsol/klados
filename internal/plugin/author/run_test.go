@@ -176,6 +176,8 @@ items:
   field "First": n1
   table "2 cordoned": Name
     rows: of core.v1.nodes
+    row: n1
+    row: n2
     button "Uncordon": patch
     button "Open": open
   when empty: Nothing to show

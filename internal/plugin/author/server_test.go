@@ -201,7 +201,7 @@ func TestPreview_States(t *testing.T) {
 	outline := func(state string) (out string, r *ui.Result) {
 		t.Helper()
 		testza.AssertNoError(t, v.With(t.Context(), Look{Template: "detailTab/node", Subject: "Node n1", State: state}, func(p *Panel) (err error) {
-			out, err = p.Outline()
+			out, err = p.Outline(t.Context())
 			r = p.Result
 			return err
 		}))

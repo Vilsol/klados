@@ -8,11 +8,14 @@ import (
 	"io/fs"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
+	"time"
 
 	k8syaml "sigs.k8s.io/yaml"
 
 	"github.com/Vilsol/klados/internal/plugin/ui"
+	"github.com/Vilsol/klados/internal/realtime"
 )
 
 // Outcome is one case of `klados plugin test`.
@@ -97,7 +100,7 @@ func (p *Plugin) look(ctx context.Context, c Case, o *Outcome) (map[string]strin
 
 // texts are what is compared with the files of a case.
 func (p *Panel) texts(ctx context.Context) (map[string]string, error) {
-	outline, err := p.Outline()
+	outline, err := p.Outline(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -120,7 +123,7 @@ func (p *Panel) texts(ctx context.Context) (map[string]string, error) {
 }
 
 // Outline is what the panel tells the user, also when it is not there.
-func (p *Panel) Outline() (string, error) {
+func (p *Panel) Outline(ctx context.Context) (string, error) {
 	switch {
 	case p.Hidden:
 		return "hidden: its when is false\n", nil
@@ -128,7 +131,86 @@ func (p *Panel) Outline() (string, error) {
 		word := map[ui.Status]string{ui.StatusPending: "loading", ui.StatusError: "error", ui.StatusUnavailable: "unavailable"}[p.Status]
 		return fmt.Sprintf("%s: %s\n", orElse(word, "nothing"), p.Message), nil
 	}
-	return Outline(p.JSON)
+	return outlineWith(p.JSON, func(view node, columns []node) []string { return p.rowTexts(ctx, view, columns) })
+}
+
+// maxRowTexts is how many rows of a view table an outline has.
+const maxRowTexts = 20
+
+// rowTexts are the rows of a view table, as their cells read.
+func (p *Panel) rowTexts(ctx context.Context, view node, columns []node) []string {
+	if p.world.absent {
+		return nil
+	}
+	var ids []string
+	for _, c := range columns {
+		cell := obj(c, "cell")
+		ids = append(ids, str(obj(cell, "parts"), str(cell, "main")), str(obj(cell, "parts"), "tone"))
+	}
+	asked := slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return id == "" })
+	rows, err := p.world.rows(ctx, namespaced(obj(view, "query")), asked)
+	if err != nil {
+		return []string{"(error: " + err.Error() + ")"}
+	}
+	var out []string
+	for _, r := range rows[:min(len(rows), maxRowTexts)] {
+		texts, next := make([]string, len(columns)), 0
+		take := func(id string) (c realtime.Cell) {
+			if id != "" {
+				c = r.Cells[next]
+				next++
+			}
+			return c
+		}
+		for i, c := range columns {
+			texts[i] = cellText(obj(c, "cell"), take(ids[2*i]))
+			if tone := take(ids[2*i+1]); tone.Str() != "" && tone.Str() != "neutral" && !tone.IsState() {
+				texts[i] += " (" + tone.Str() + ")"
+			}
+		}
+		out = append(out, strings.Join(texts, " | "))
+	}
+	return out
+}
+
+// cellText is a cell as both renderers write it, but for times.
+func cellText(column node, c realtime.Cell) string {
+	options := obj(column, "options")
+	switch c.Kind() {
+	case realtime.CellPending:
+		return "(loading)"
+	case realtime.CellUnavailable:
+		return "(unavailable)"
+	case realtime.CellError:
+		return "(error)"
+	}
+	var v any
+	switch c.Kind() {
+	case realtime.CellString:
+		v = c.Str()
+	case realtime.CellInt:
+		v = c.Int()
+	case realtime.CellDouble:
+		v = c.Double()
+	case realtime.CellBool:
+		v = c.Bool()
+	case realtime.CellTime:
+		v = c.Time().Format(time.RFC3339)
+	case realtime.CellJSON:
+		v = string(c.JSON())
+	}
+	if ui.CellEmpty(v) {
+		return orElse(str(options, "empty"), "—")
+	}
+	switch str(column, "t") {
+	case "number":
+		return ui.CellNumber(v, str(options, "format"), -1)
+	case "quantity":
+		if text, _, err := ui.CellQuantity(v, str(options, "unit"), str(options, "base")); err == nil {
+			return text
+		}
+	}
+	return fmt.Sprint(v)
 }
 
 func (p *Plugin) compare(o *Outcome, names []string, got map[string]string, update bool) error {

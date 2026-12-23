@@ -46,6 +46,11 @@ node_modules/.bin/json2ts -i schemas/ui-model.v1.json -o "$web/ui/model.d.ts"
 node frontend/scripts/ui-icons.mjs "$web/ui/values/icons.ts"
 '''
 
+# The test that compares them runs in ci:go-test.
+[tasks."docs:plugin-ui"]
+description = "Write the reference and the gallery of plugin UI templates (docs/plugin-ui) from the schema and the conformance suite"
+run = "CGO_ENABLED=0 go test ./internal/plugin/author/reference -run '^TestPages$' -count=1 -update"
+
 [tasks."generate:proto"]
 description = "Generate ConnectRPC code into gen/ and frontend/src/gen/"
 run = "buf generate"

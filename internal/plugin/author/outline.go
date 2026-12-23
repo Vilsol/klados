@@ -14,12 +14,15 @@ import (
 
 // Outline is a model (schemas/ui-model.v1.json) in the order and the words that a
 // user is told it in: a line for each thing with a role, below what holds it.
-func Outline(model []byte) (string, error) {
+func Outline(model []byte) (string, error) { return outlineWith(model, nil) }
+
+// outlineWith has the rows of view tables besides, which a model does not have.
+func outlineWith(model []byte, rows func(view node, columns []node) []string) (string, error) {
 	var m node
 	if err := json.Unmarshal(model, &m); err != nil {
 		return "", err
 	}
-	o := &outline{}
+	o := &outline{rows: rows}
 	o.model(m)
 	return o.b.String(), nil
 }
@@ -29,6 +32,7 @@ type node = map[string]any
 type outline struct {
 	b     strings.Builder
 	depth int
+	rows  func(view node, columns []node) []string
 }
 
 // line writes a role, its name and what is said besides, without the empty parts.
@@ -259,6 +263,11 @@ func (o *outline) table(b node) {
 	o.in(func() {
 		if v := obj(b, "view"); v != nil {
 			o.line("rows", "", "of "+str(obj(v, "query"), "gvr"))
+			if o.rows != nil {
+				for _, r := range o.rows(v, columns) {
+					o.line("row", "", r)
+				}
+			}
 		}
 		for _, r := range nodes(b, "rows") {
 			cells := nodes(r, "cells")
@@ -403,12 +412,15 @@ func (o *outline) value(v node) string {
 		if f, ok := v["fraction"].(float64); ok {
 			text = fmt.Sprintf("%.0f%%", 100*f)
 		}
+		if r := obj(v, "timeRange"); r != nil {
+			text = str(r, "start") + " to " + str(r, "end")
+		}
 		text = join(" ", text, str(v, "label"))
 	case "ref":
 		if r := obj(v, "ref"); text == "" {
 			text = ref(r)
-		} else if v["showKind"] == true {
-			text = join(" ", str(r, "kind"), text)
+		} else if kind := str(r, "kind"); v["showKind"] == true && !strings.HasPrefix(text, kind+"/") {
+			text = join(" ", kind, text)
 		}
 	case "link":
 		text = join(" ", text, "<"+str(v, "url")+">")

@@ -313,6 +313,21 @@ type Row struct {
 	Cells     []json.RawMessage `json:"cells"`
 }
 
+// namespaced is the query of a model that was JSON, as the evaluator writes it.
+func namespaced(query map[string]any) map[string]any {
+	names, ok := query["namespaces"].([]any)
+	if !ok {
+		return query
+	}
+	out := maps.Clone(query)
+	list := make([]string, len(names))
+	for i, n := range names {
+		list[i] = fmt.Sprint(n)
+	}
+	out["namespaces"] = list
+	return out
+}
+
 // Rows gives the first rows of a view table of the panel, by the query of its
 // model.
 func (p *Panel) Rows(ctx context.Context, query map[string]any, ids []string) ([]Row, error) {
@@ -320,14 +335,7 @@ func (p *Panel) Rows(ctx context.Context, query map[string]any, ids []string) ([
 	if p.world.absent {
 		return out, nil
 	}
-	if list, ok := query["namespaces"].([]any); ok {
-		names := []string{}
-		for _, n := range list {
-			names = append(names, fmt.Sprint(n))
-		}
-		query["namespaces"] = names
-	}
-	rows, err := p.world.rows(ctx, query, ids)
+	rows, err := p.world.rows(ctx, namespaced(query), ids)
 	if err != nil {
 		return nil, err
 	}
@@ -433,7 +441,7 @@ type Print struct {
 
 // Print says all of what is there.
 func (p *Panel) Print(ctx context.Context, l Look) (*Print, error) {
-	outline, err := p.Outline()
+	outline, err := p.Outline(ctx)
 	if err != nil {
 		return nil, err
 	}
