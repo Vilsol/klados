@@ -298,7 +298,7 @@ func (p *Panel) View(w *gui.Window) gui.View {
 	return contained{p, gui.Column(gui.ContainerCfg{
 		Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(16), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Content: content,
 		AmendLayout: func(ctx gui.EventCtx) {
-			p.revealFocus(w, ctx.Layout)
+			look.RevealFocus(w, ctx.Layout, &p.focus)
 			if width := ctx.Layout.Shape.Width; width != p.width {
 				if p.width = width; p.Width == 0 {
 					w.QueueCommand(func(w *gui.Window) { w.InvalidateLayout() })

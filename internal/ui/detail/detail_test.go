@@ -28,7 +28,7 @@ func ids(tabs []detail.Tab) (out []string) {
 
 func TestTabs(t *testing.T) {
 	of := func(panels ...string) []string { return ids(detail.Tabs(&resource.Descriptor{DetailPanels: panels})) }
-	testza.AssertEqual(t, []string{"overview", "logs", "terminal", "events", "yaml"}, of("overview", "containers", "logs", "terminal", "labels", "events", "metrics", "yaml"), "in the order of the kind, without what is a part of the overview or not there yet")
+	testza.AssertEqual(t, []string{"overview", "logs", "terminal", "events", "metrics", "yaml"}, of("overview", "containers", "logs", "terminal", "labels", "events", "metrics", "yaml"), "in the order of the kind, without what is a part of the overview or not there yet")
 	testza.AssertEqual(t, []string{"overview", "yaml", "events", "conditions", "related"}, of("overview", "yaml", "events", "conditions", "metadata", "related", "drift", "status"))
 	testza.AssertEqual(t, []string{"yaml"}, of(), "events have no page in the web app")
 	tabs := detail.Tabs(&resource.Descriptor{DetailPanels: []string{"overview", "hpa"}})

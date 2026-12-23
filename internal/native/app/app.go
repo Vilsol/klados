@@ -18,6 +18,7 @@ import (
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/native/widgets/list"
 	"github.com/Vilsol/klados/internal/native/widgets/tmpl"
+	"github.com/Vilsol/klados/internal/native/widgets/usage"
 	"github.com/Vilsol/klados/internal/native/widgets/yamlview"
 	"github.com/Vilsol/klados/internal/resource"
 	"github.com/Vilsol/klados/internal/session"
@@ -85,6 +86,7 @@ type App struct {
 	yaml     *yamlview.View                          // of page, once it was shown
 	goal     goal
 	logs     logsTab
+	usage    usage.Shown // of the charts of every object
 	term     terminalTab
 	panels   *panelview.Session
 	toasts   tmpl.Toasts

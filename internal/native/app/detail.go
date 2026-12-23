@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/native/widgets/podlogs"
 	"github.com/Vilsol/klados/internal/native/widgets/podshell"
+	"github.com/Vilsol/klados/internal/native/widgets/usage"
 	"github.com/Vilsol/klados/internal/native/widgets/yamlview"
 	"github.com/Vilsol/klados/internal/ui/detail"
 	"github.com/Vilsol/klados/internal/ui/list"
@@ -156,6 +158,9 @@ func (a *App) openTab(w *gui.Window, p *page, t detail.Tab) tab {
 		a.term.view = a.term.shells.Tab(p.o.Ctx, p.o.Ref)
 		a.term.view.Model.Choose(a.takeGoal(p).container)
 		return a.term.view
+	case detail.Metrics:
+		o := p.o
+		return usage.Open(o.Ctx, w, a.b, o.Ref, usage.Options{ID: fmt.Sprintf("object:%d-metrics", p.n), Label: "Metrics of " + o.Kind + " " + o.ID.Name, Shown: &a.usage})
 	}
 	return a.openPanel(p, t)
 }
@@ -322,8 +327,15 @@ func (a *App) object(w *gui.Window, c *look.Colors, width float32) gui.View {
 		a.release()
 	}
 	for _, other := range p.open {
-		if other, ok := other.(*panelTab); ok && other != t {
-			other.rest()
+		switch other := other.(type) {
+		case *panelTab:
+			if other != t {
+				other.rest()
+			}
+		case *usage.View:
+			if other != t {
+				other.Rest()
+			}
 		}
 	}
 	if p.edit && a.yaml.HasText() {
@@ -348,6 +360,8 @@ func (a *App) tabView(w *gui.Window, t tab, width float32) gui.View {
 		t.Width = width
 		t.SetFontSize(a.term.shells.Size())
 	case *podshell.Tab:
+		t.Width = width
+	case *usage.View:
 		t.Width = width
 	case *panelTab:
 		t.width = width

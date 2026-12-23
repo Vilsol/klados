@@ -5,6 +5,7 @@
 package chart
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"strings"
@@ -40,6 +41,8 @@ type View struct {
 	ID     string
 	Span   *core.Span
 	Height float32 // of the canvas
+	// Name is for a screen reader, where the title is not enough.
+	Name string
 
 	c       *core.Chart
 	slots   map[string]int // the look of a series, whoever else comes and goes
@@ -94,6 +97,8 @@ func (v *View) Set(d core.Data) {
 	}
 	v.look = nil // draw it again
 }
+
+func (v *View) name() string { return cmp.Or(v.Name, v.c.Title) }
 
 func (v *View) hidden(i int) bool { return v.off[v.c.Series[i].Name] }
 
@@ -157,7 +162,7 @@ func (v *View) View(w *gui.Window, width float32) gui.View {
 	}
 	return gui.Column(gui.ContainerCfg{
 		ID: v.ID + ":chart", Sizing: gui.FixedFit, Width: width, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(2), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
-		A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: v.c.Title}, Content: content,
+		A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: v.name()}, Content: content,
 	})
 }
 
@@ -177,22 +182,22 @@ func (v *View) plot() gui.View {
 		}
 	}
 	return gui.Stack(gui.ContainerCfg{
-		ID: v.ID, Focusable: true, OnKeyDown: v.onKey, A11YRole: gui.AccessRoleImage, A11YCfg: gui.A11YCfg{A11YLabel: v.c.Title, A11YDescription: says},
+		ID: v.ID, Focusable: true, OnKeyDown: v.onKey, A11YRole: gui.AccessRoleImage, A11YCfg: gui.A11YCfg{A11YLabel: v.name(), A11YDescription: says},
 		Sizing: gui.FillFixed, Height: v.Height, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true,
 		Content: []gui.View{gui.DrawCanvas(lines), gui.DrawCanvas(over)},
 	})
 }
 
 func (v *View) head(w *gui.Window, c *look.Colors) gui.View {
-	kind, says := "Table", "Show "+v.c.Title+" as a table"
+	kind, says := "Table", "Show "+v.name()+" as a table"
 	if v.table {
-		kind, says = "Chart", "Show "+v.c.Title+" as a chart"
+		kind, says = "Chart", "Show "+v.name()+" as a chart"
 	}
 	room := v.width - 70
 	var buttons []gui.View
 	if v.Span.Zoomed() {
 		room -= 90
-		buttons = append(buttons, look.Button{ID: v.ID + ":reset", Label: "Reset zoom", Bare: true, Do: v.reset}.View(c))
+		buttons = append(buttons, look.Button{ID: v.ID + ":reset", Label: "Reset zoom", Says: "Reset zoom of " + v.name(), Bare: true, Do: v.reset}.View(c))
 	}
 	buttons = append(buttons, look.Button{ID: v.ID + ":table", Label: kind, Says: says, Bare: true, Do: func(w *gui.Window) {
 		v.table = !v.table
@@ -264,7 +269,7 @@ func (v *View) legend(w *gui.Window, c *look.Colors) gui.View {
 		}))
 	}
 	if left := len(v.c.Series) - keys; left > 0 {
-		items = append(items, look.Button{ID: v.ID + ":more", Label: fmt.Sprintf("%d more", left), Says: fmt.Sprintf("Show %d more series of %s", left, v.c.Title), Bare: true, Do: func(w *gui.Window) {
+		items = append(items, look.Button{ID: v.ID + ":more", Label: fmt.Sprintf("%d more", left), Says: fmt.Sprintf("Show %d more series of %s", left, v.name()), Bare: true, Do: func(w *gui.Window) {
 			v.allKeys = true
 			w.InvalidateLayout()
 		}}.View(c))
@@ -347,7 +352,7 @@ func (v *View) values(w *gui.Window, c *look.Colors) gui.View {
 	rows := v.Height - rowH - 1
 	content = append(content, gui.VirtualList(gui.VirtualListCfg{
 		ID: v.ID + ":rows", Sizing: gui.FillFixed, Height: rows, ItemCount: len(times), Color: c.Bg, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
-		A11YCfg:    gui.A11YCfg{A11YLabel: "Values of " + v.c.Title},
+		A11YCfg:    gui.A11YCfg{A11YLabel: "Values of " + v.name()},
 		ItemHeight: func(int, float32) float32 { return rowH },
 		ItemKey:    func(i int) string { return fmt.Sprint(times[i]) },
 		ItemView: func(i int, _ float32) gui.View {
@@ -363,6 +368,6 @@ func (v *View) values(w *gui.Window, c *look.Colors) gui.View {
 	}))
 	return gui.Column(gui.ContainerCfg{
 		ID: v.ID + ":values", Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
-		A11YRole: gui.AccessRoleGrid, A11YCfg: gui.A11YCfg{A11YLabel: v.c.Title, A11YDescription: fmt.Sprintf("%d rows, the newest first", len(times))}, Content: content,
+		A11YRole: gui.AccessRoleGrid, A11YCfg: gui.A11YCfg{A11YLabel: v.name(), A11YDescription: fmt.Sprintf("%d rows, the newest first", len(times))}, Content: content,
 	})
 }
