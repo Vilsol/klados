@@ -47,6 +47,8 @@ export interface SubmitEnd {
 }
 
 const runKey = (action: Action, rows?: Rows): string => JSON.stringify([action.k, rows?.row?.uid]);
+/** A label among klados' words in a toast: it neither turns them around nor pushes them out. */
+const inWords = (label: string) => label.replace(/[\p{C}\p{Zl}\p{Zp}]/gu, "").slice(0, 100);
 const pause = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 
 /**
@@ -119,7 +121,8 @@ export class ActionRunner {
     return end;
   }
 
-  async #run(action: Action, rows: Rows & Pick<ActionRequest, "input">, report: Report): Promise<void> {
+  async #run(drawn: Action, rows: Rows & Pick<ActionRequest, "input">, report: Report): Promise<void> {
+    const action = {...drawn, label: inWords(drawn.label)};
     const key = runKey(action, rows);
     if (whyOff(action) || this.#running.has(key)) {
       return;

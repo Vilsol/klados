@@ -152,6 +152,14 @@ describe("ActionRunner", () => {
     expect(toasts()).toEqual([["success", "Synced"]]);
   });
 
+  it("keeps a label from turning klados' words around", async () => {
+    const {runner, answer} = setup();
+    void runner.run(patch({label: `${String.fromCharCode(0x202e)}Sync\n${"x".repeat(5000)}`}));
+    await settle();
+    await answer({status: "refused", refusal: "readOnly", message: "Read-only mode is on for prod"});
+    expect(toasts()).toEqual([["warning", `Sync${"x".repeat(96)}: Read-only mode is on for prod`]]);
+  });
+
   it("does nothing when the user says no", async () => {
     const {runner, requests, answer} = setup();
     runner.run(patch());
