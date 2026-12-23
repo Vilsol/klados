@@ -37,6 +37,7 @@ package boot
 import (
 	"context"
 	"fmt"
+	"maps"
 
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/server"
@@ -54,6 +55,8 @@ type Services struct {
 	Hub *server.Hub
 	// Settings is config.json as it was at the start (detached).
 	Settings *config.Config
+	// Layers is what this client has over Settings, value by value.
+	Layers *config.Layered
 	// Session is session-native.json.
 	Session *session.Session
 	// AllowsWrites is Options.AllowWrites.
@@ -95,7 +98,15 @@ func Start(ctx context.Context, opt Options) (*Services, error) {
 		cancel()
 		return nil, err
 	}
-	return &Services{Deps: deps, Hub: hub, Settings: cfg, Session: sess, AllowsWrites: opt.AllowWrites, cancel: cancel}, nil
+	// Now that what config.json has of a context is under its id.
+	var own config.Overlay
+	sess.Read(func(s *session.Session) { own = maps.Clone(s.Settings) })
+	layers, err := config.Layer(cfg, own)
+	if err != nil {
+		cancel()
+		return nil, fmt.Errorf("reading the settings: %w", err)
+	}
+	return &Services{Deps: deps, Hub: hub, Settings: cfg, Layers: layers, Session: sess, AllowsWrites: opt.AllowWrites, cancel: cancel}, nil
 }
 
 // Close stops the services in reverse start order, which disconnects every

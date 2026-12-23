@@ -29,18 +29,25 @@ type Session struct {
 	// Only the native client keeps these, always with an ActiveNamespaces
 	// entry.
 	SelectedNamespaces map[string][]string `json:"selectedNamespaces,omitempty"`
-	// Columns has what the user changed of the columns of a kind, by context
-	// and GVR; nil is that they went back to those of the kind. CompactRows is
-	// by context, "" for all without an entry. Only the native client keeps
-	// these, over what config.json says, which it does not write.
-	Columns     map[string]map[string]*config.GVRColumnPrefs `json:"columns,omitempty"`
-	CompactRows map[string]bool                              `json:"compactRows,omitempty"`
+	// Settings is what the user changed over config.json, which the native client
+	// does not write, by context id ("" for all) and path. The next four were it in
+	// older builds (takeOver).
+	Settings           config.Overlay                               `json:"settings,omitempty"`
+	Columns            map[string]map[string]*config.GVRColumnPrefs `json:"columns,omitempty"`
+	CompactRows        map[string]bool                              `json:"compactRows,omitempty"`
+	FavoriteNamespaces map[string][]string                          `json:"favoriteNamespaces,omitempty"`
+	Theme              string                                       `json:"theme,omitempty"`
 	// Filters are the saved filters made there, by context, "" for all, and
-	// GVR. FavoriteNamespaces and RecentNamespaces are by context, the last
-	// used one first. Only the native client keeps these too.
-	Filters            map[string]map[string][]config.SavedFilter `json:"filters,omitempty"`
-	FavoriteNamespaces map[string][]string                        `json:"favoriteNamespaces,omitempty"`
-	RecentNamespaces   map[string][]string                        `json:"recentNamespaces,omitempty"`
+	// GVR. RecentNamespaces are by context, the last used one first.
+	// PortForwards are by context too, and KubeconfigPaths the files that were
+	// added there. FavoriteContexts are at the top of the list of clusters, whose
+	// order is ContextOrder. Only the native client keeps these.
+	Filters          map[string]map[string][]config.SavedFilter `json:"filters,omitempty"`
+	RecentNamespaces map[string][]string                        `json:"recentNamespaces,omitempty"`
+	PortForwards     map[string][]config.SavedPortForward       `json:"portForwards,omitempty"`
+	KubeconfigPaths  []string                                   `json:"kubeconfigPaths,omitempty"`
+	FavoriteContexts []string                                   `json:"favoriteContexts,omitempty"`
+	ContextOrder     string                                     `json:"contextOrder,omitempty"`
 	OpenTabs           []TabState                                 `json:"openTabs"`
 	ActiveTab          int                                        `json:"activeTab"`
 	SidebarCollapsed   bool                                       `json:"sidebarCollapsed"`
@@ -52,10 +59,6 @@ type Session struct {
 	// client keeps these too.
 	SidebarOpen   map[string]bool `json:"sidebarOpen,omitempty"`
 	FavoriteKinds []string        `json:"favoriteKinds,omitempty"`
-	// Theme and FontSize are those chosen in the native client over the
-	// settings, "" and 0 for none.
-	Theme    string `json:"theme,omitempty"`
-	FontSize int    `json:"fontSize,omitempty"`
 	// BottomPanel is that of the native client, nil until it was opened.
 	BottomPanel *BottomPanel `json:"bottomPanel,omitempty"`
 	BottomLogs  []BottomLog  `json:"bottomLogs,omitempty"`
@@ -152,7 +155,55 @@ func Load() (*Session, error) { return load(file) }
 
 // LoadNative reads session-native.json, the native client's own state: both
 // clients may run at once, and each saves its whole session.
-func LoadNative() (*Session, error) { return load(nativeFile) }
+func LoadNative() (*Session, error) {
+	s, err := load(nativeFile)
+	if err == nil {
+		s.takeOver()
+	}
+	return s, err
+}
+
+// takeOver moves the settings that older builds of the native client had in
+// fields of their own.
+func (s *Session) takeOver() {
+	keep := func(id, path string, value any) {
+		if text, err := json.Marshal(value); err == nil {
+			s.KeepSetting(id, path, text)
+		}
+	}
+	for id, kinds := range s.Columns {
+		for gvr, prefs := range kinds {
+			keep(id, "columnPrefs/"+gvr, prefs)
+		}
+	}
+	for id, on := range s.CompactRows {
+		keep(id, "compactRows", on)
+	}
+	for id, namespaces := range s.FavoriteNamespaces {
+		keep(id, "favoriteNamespaces", namespaces)
+	}
+	if s.Theme != "" {
+		keep("", "theme", s.Theme)
+	}
+	s.Columns, s.CompactRows, s.FavoriteNamespaces, s.Theme = nil, nil, nil, ""
+}
+
+// KeepSetting has a value in Settings, nil for none.
+func (s *Session) KeepSetting(id, path string, value json.RawMessage) {
+	if value == nil {
+		if delete(s.Settings[id], path); len(s.Settings[id]) == 0 {
+			delete(s.Settings, id)
+		}
+		return
+	}
+	if s.Settings == nil {
+		s.Settings = config.Overlay{}
+	}
+	if s.Settings[id] == nil {
+		s.Settings[id] = map[string]json.RawMessage{}
+	}
+	s.Settings[id][path] = value
+}
 
 func load(name string) (*Session, error) {
 	p, err := sessionPath(name)

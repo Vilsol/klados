@@ -50,6 +50,11 @@ func TestLayered_ValueByValue(t *testing.T) {
 	testza.AssertNotNil(t, l.Set("", "theme", 7))
 	testza.AssertEqual(t, "light", cfg.Theme)
 
+	testza.AssertNoError(t, l.Set("", "fontSize", 15))
+	testza.AssertTrue(t, l.Get("", "fontSize").Own)
+	testza.AssertNoError(t, l.Set("", "fontSize", 14))
+	testza.AssertFalse(t, l.Get("", "fontSize").Own, "as in config.json")
+
 	for _, r := range [][2]string{{"", "theme"}, {"", "volumeBrowser/resources/limits/cpu"}, {"k1", "compactRows"}, {"k2", "columnPrefs/core.v1.pods"}} {
 		testza.AssertNoError(t, l.Reset(r[0], r[1]))
 	}

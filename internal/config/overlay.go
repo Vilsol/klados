@@ -24,6 +24,10 @@ type Overlay map[string]map[string]json.RawMessage
 // Overlay can switch them on, and off only where config.json does not have them on.
 var protects = []string{"readOnly", "volumeBrowser/readOnly", "volumeBrowser/promptBeforeSpawn"}
 
+// columns is before a kind whose columns are set. null there hides also those that
+// are for all contexts.
+const columns = "columnPrefs/"
+
 // Layered is a Config with an Overlay over it. The Config has the values that
 // hold, so whoever reads it needs to know nothing of this.
 type Layered struct {
@@ -80,8 +84,9 @@ func (l *Layered) Get(id, path string) Value {
 	return v
 }
 
-// Set has value hold from now on, nil for that nothing is set. It is refused if
-// config.json protects from it, or if it is no value for that path.
+// Set has value hold from now on, nil for that nothing is set. What config.json has
+// too is not kept, so that it goes on to follow that. It is refused if config.json
+// protects from it, or if it is no value for that path.
 func (l *Layered) Set(id, path string, value any) error {
 	text, err := json.Marshal(value)
 	if err != nil {
@@ -94,6 +99,10 @@ func (l *Layered) Set(id, path string, value any) error {
 	}
 	if err := l.put(id, path, text); err != nil {
 		return err
+	}
+	if file := raw(find(l.file, at(id, path))); bytes.Equal(file, text) || file == nil && string(text) == "null" && !strings.HasPrefix(path, columns) {
+		delete(l.over[id], path)
+		return nil
 	}
 	if l.over[id] == nil {
 		l.over[id] = map[string]json.RawMessage{}
@@ -159,6 +168,9 @@ func (l *Layered) put(id, path string, value json.RawMessage) error {
 		return err
 	}
 	place(tree, at(id, path), v)
+	if name, ok := strings.CutPrefix(path, columns); ok && string(value) == "null" {
+		place(tree, at(id, "columnPrefs"), withNull(find(tree, at(id, "columnPrefs")), name))
+	}
 	data, err := json.Marshal(tree)
 	if err != nil {
 		return err
@@ -217,6 +229,15 @@ func place(in map[string]any, path []string, v any) {
 	if place(next, path[1:], v); len(next) == 0 {
 		delete(in, path[0])
 	}
+}
+
+func withNull(in any, name string) map[string]any {
+	object, _ := in.(map[string]any)
+	if object == nil {
+		object = map[string]any{}
+	}
+	object[name] = nil
+	return object
 }
 
 func raw(v any) json.RawMessage {

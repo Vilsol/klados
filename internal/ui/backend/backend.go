@@ -260,9 +260,17 @@ type Backend interface {
 	SaveLeft(id cluster.ContextID, left Left)
 
 	// Settings are those of the user for the context, "" for the ones that
-	// hold for all: as config.json had them at the start, and what SaveColumns
-	// and SaveCompactRows changed since then, also in the runs before.
+	// hold for all: as config.json had them at the start, and what the
+	// functions below changed since then, also in the runs before.
 	Settings(id cluster.ContextID) config.ResolvedPrefs
+	// Setting is one of them, by its path in config.json (config.Overlay), and
+	// where it comes from. SettingPaths are the paths below one that have a value.
+	Setting(id cluster.ContextID, path string) config.Value
+	SettingPaths(id cluster.ContextID, below string) []string
+	// SaveSetting has another value from now on, nil for that nothing is set, or
+	// says why it cannot be. ResetSetting goes back to what config.json has.
+	SaveSetting(id cluster.ContextID, path string, value any) error
+	ResetSetting(id cluster.ContextID, path string)
 	// SaveColumns keeps the columns of a kind as the user has them in the
 	// context; nil are those of the kind.
 	SaveColumns(id cluster.ContextID, gvr string, prefs *config.GVRColumnPrefs)
