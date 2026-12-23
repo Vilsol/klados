@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -25,6 +26,27 @@ const (
 )
 
 const storageFile = "storage.json"
+
+// maxUnpacked bounds what an archive unpacks to: its largest file (MaxWasm)
+// and room for the others.
+var maxUnpacked int64 = 2 * MaxWasm
+
+// unpackBudget is what may still be unpacked. A few megabytes of gzip, or a
+// sparse tar entry, become as much as their author likes.
+type unpackBudget int64
+
+func (b *unpackBudget) read(entry io.Reader) ([]byte, error) {
+	const header = 512
+	if *b -= header; *b >= 0 {
+		data, err := io.ReadAll(io.LimitReader(entry, int64(*b)+1))
+		if *b -= unpackBudget(len(data)); *b >= 0 {
+			return data, err
+		}
+	}
+	return nil, errUnpacked
+}
+
+var errUnpacked = errors.New("it unpacks to more than a plugin may have")
 
 var rename = os.Rename
 
@@ -247,6 +269,7 @@ func readArchiveEntries(archivePath string) (map[string][]byte, error) {
 	}
 
 	entries := map[string][]byte{}
+	left := unpackBudget(maxUnpacked)
 	for {
 		hdr, err := tr.Next()
 		if err == io.EOF {
@@ -255,7 +278,7 @@ func readArchiveEntries(archivePath string) (map[string][]byte, error) {
 		if err != nil {
 			return nil, fmt.Errorf("reading tar entry: %w", err)
 		}
-		data, err := io.ReadAll(tr)
+		data, err := left.read(tr)
 		if err != nil {
 			return nil, fmt.Errorf("reading tar data for %s: %w", hdr.Name, err)
 		}
@@ -307,6 +330,7 @@ func stagePlugin(manifest ociManifest, blobs func(digest string) []byte, configD
 		return fmt.Errorf("writing manifest.json: %w", err)
 	}
 
+	left := unpackBudget(maxUnpacked)
 	for _, layer := range manifest.Layers {
 		data, err := verifiedBlob(blobs, layer)
 		if err != nil {
@@ -328,7 +352,7 @@ func stagePlugin(manifest ociManifest, blobs func(digest string) []byte, configD
 				return fmt.Errorf("writing wasm: %w", err)
 			}
 		case mediaTypeUI, mediaTypeDescriptors:
-			if err := extractTarGz(data, root); err != nil {
+			if err := extractTarGz(data, root, &left); err != nil {
 				return fmt.Errorf("extracting layer %s: %w", layer.MediaType, err)
 			}
 		}
@@ -460,7 +484,7 @@ func writeTarEntry(tw *tar.Writer, name string, data []byte) error {
 	return nil
 }
 
-func extractTarGz(data []byte, root *os.Root) error {
+func extractTarGz(data []byte, root *os.Root, left *unpackBudget) error {
 	gr, err := gzip.NewReader(bytes.NewReader(data))
 	if err != nil {
 		return fmt.Errorf("creating gzip reader: %w", err)
@@ -479,6 +503,10 @@ func extractTarGz(data []byte, root *os.Root) error {
 		if !filepath.IsLocal(hdr.Name) {
 			return fmt.Errorf("invalid tar entry path %q", hdr.Name)
 		}
+		content, err := left.read(tr)
+		if err != nil {
+			return err
+		}
 		switch hdr.Typeflag {
 		case tar.TypeDir:
 			if err := root.MkdirAll(hdr.Name, 0o750); err != nil {
@@ -486,10 +514,6 @@ func extractTarGz(data []byte, root *os.Root) error {
 			}
 		case tar.TypeReg:
 			if err := root.MkdirAll(filepath.Dir(hdr.Name), 0o750); err != nil {
-				return err
-			}
-			content, err := io.ReadAll(tr)
-			if err != nil {
 				return err
 			}
 			if err := root.WriteFile(hdr.Name, content, 0o640); err != nil {

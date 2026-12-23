@@ -3,6 +3,7 @@ package inproc
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -537,7 +538,7 @@ func TestTopics(t *testing.T) {
 func TestSaved_SurvivesARestart(t *testing.T) {
 	m := uitest.New(t, two())
 	c := start(t, m)
-	testza.AssertEqual(t, backend.Saved{Namespaces: map[cluster.ContextID][]string{}, Kinds: map[cluster.ContextID]string{}}, c.Saved())
+	testza.AssertEqual(t, backend.Saved{Namespaces: map[cluster.ContextID][]string{}, Kinds: map[cluster.ContextID]string{}, Recent: map[cluster.ContextID][]string{}}, c.Saved())
 	c.connected("a", "b")
 	a, b := c.id("a"), c.id("b")
 	c.SaveActive(a)
@@ -556,7 +557,7 @@ func TestSaved_SurvivesARestart(t *testing.T) {
 	defer next.Close()
 	again := New(next, uitest.NewLoop().Post)
 	defer again.Close()
-	testza.AssertEqual(t, backend.Saved{Active: b, Namespaces: map[cluster.ContextID][]string{a: {"ns-000", "ns-002"}, b: {"ns-001"}},
+	testza.AssertEqual(t, backend.Saved{Active: b, Recent: map[cluster.ContextID][]string{}, Namespaces: map[cluster.ContextID][]string{a: {"ns-000", "ns-002"}, b: {"ns-001"}},
 		Kinds: map[cluster.ContextID]string{a: "apps.v1.deployments", b: "core.v1.nodes"}}, again.Saved())
 }
 
@@ -600,6 +601,55 @@ func TestSaveColumns_SurvivesARestart(t *testing.T) {
 	holds(again)
 	again.SaveCompactRows(b, true)
 	testza.AssertTrue(t, again.Settings(b).CompactRows)
+	again.Close()
+}
+
+func TestFilters_OfTheSettingsAndTheUsersOwn(t *testing.T) {
+	const pods = synthetic.GVRPods
+	m := uitest.New(t, two())
+	c := start(t, m)
+	c.connected("a", "b")
+	a, b := c.id("a"), c.id("b")
+	named := func(names ...string) []config.SavedFilter {
+		var out []config.SavedFilter
+		for _, n := range names {
+			out = append(out, config.SavedFilter{Name: n, Search: n})
+		}
+		return out
+	}
+	configure := func(cfg *config.Config) {
+		cfg.SavedFilters = map[string][]config.SavedFilter{pods: named("everywhere")}
+		cfg.Clusters = map[string]*config.ClusterPrefs{string(a): {SavedFilters: map[string][]config.SavedFilter{pods: named("here")}, FavoriteNS: []string{"theirs"}}}
+	}
+	testza.AssertNoError(t, c.settings.Update(configure))
+	c.SaveFilters("", pods, named("mine"))
+	c.SaveFilters(a, pods, named("mine, here", "another"))
+	c.SaveFilters(a, pods, named("mine, here"))
+	c.SaveFavorites(a, []string{"ns-002"})
+	c.SaveRecent(b, []string{"ns-001", "ns-000"})
+	names := func(b2 *Backend, id cluster.ContextID) []string {
+		var out []string
+		for _, f := range b2.Filters(id, pods) {
+			out = append(out, fmt.Sprint(f.Name, " ", f.Own, " ", f.Everywhere))
+		}
+		return out
+	}
+	holds := func(b2 *Backend) {
+		t.Helper()
+		testza.AssertEqual(t, []string{"everywhere false true", "here false false", "mine true true", "mine, here true false"}, names(b2, a))
+		testza.AssertEqual(t, []string{"everywhere false true", "mine true true"}, names(b2, b))
+		testza.AssertLen(t, b2.Filters(a, "core.v1.nodes"), 0)
+		testza.AssertEqual(t, []string{"ns-002"}, b2.Settings(a).FavoriteNS)
+	}
+	holds(c.Backend)
+	c.stop()
+
+	next := m.Boot(t)
+	defer next.Close()
+	testza.AssertNoError(t, next.Settings.Update(configure))
+	again := New(next, uitest.NewLoop().Post)
+	holds(again)
+	testza.AssertEqual(t, []string{"ns-001", "ns-000"}, again.Saved().Recent[b])
 	again.Close()
 }
 

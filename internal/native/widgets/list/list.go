@@ -54,6 +54,8 @@ type Options struct {
 	// OnColumns has the user choose the columns (T.Layout, T.ShowColumn); nil
 	// is no button for it.
 	OnColumns func(*gui.Window)
+	// Tools are more buttons, before that for the columns; nil is none.
+	Tools func() []look.Button
 	// Menu has the items of the menu of a row, asked for while it is open, and
 	// OnMenu does what was chosen. The right button opens it, the Menu key and
 	// Shift+F10; nil is none.
@@ -112,6 +114,7 @@ type List struct {
 
 	vbar, hbar look.Bar
 
+	tip    tip
 	box    search.Box
 	filled string // the Table's filter when it was the box's
 	typing bool   // the box has the keyboard
@@ -228,6 +231,9 @@ func (l *List) Rest() {
 	if l.counting != nil {
 		l.counting.Stop()
 		l.counting = nil
+	}
+	if l.tip.timer != nil {
+		l.tip.timer.Stop()
 	}
 }
 
@@ -370,7 +376,7 @@ func (l *List) toolbar() gui.View {
 	st := t.Status()
 	tone := l.c.Tones[st.Tone]
 	content = append(content,
-		gui.Row(gui.ContainerCfg{
+		look.Tip(l.window, l.id("status"), st.Message, gui.Row(gui.ContainerCfg{
 			ID:         l.id("status"),
 			Sizing:     gui.FitFit,
 			Color:      tone.Fill,
@@ -379,16 +385,20 @@ func (l *List) toolbar() gui.View {
 			Padding:    gui.NewPadding(2, 7, 2, 7),
 			A11YCfg:    gui.A11YCfg{A11YLabel: st.Label, A11YDescription: st.Message},
 			Content:    []gui.View{l.text(st.Label, l.small, tone.Text)},
-		}),
+		})),
 	)
-	if st.Message != "" && (st.Stale && t.Body() == core.BodyRows || st.Label == "Partial") {
-		content = append(content, l.text(st.Message, l.small, l.c.Muted))
+	if room := l.boxRoom() - l.boxWidth(); l.explains() && room > 60 {
+		content = append(content, l.text(look.Cut(l.window, line(st.Message), smallSize, false, room), l.small, l.c.Muted))
 	}
 	if t.Provisional() {
 		content = append(content, l.text("in load order", l.small, l.c.Muted))
 	}
 	if l.opt.OnColumns != nil {
-		content = append(content, look.Gap(), l.columnsButton(l.c))
+		content = append(content, look.Gap())
+		for _, b := range l.tools() {
+			content = append(content, b.View(l.c))
+		}
+		content = append(content, l.columnsButton(l.c))
 	}
 	return gui.Row(gui.ContainerCfg{
 		Sizing:     gui.FillFit,
@@ -399,6 +409,20 @@ func (l *List) toolbar() gui.View {
 		Clip:       true,
 		Content:    content,
 	})
+}
+
+// explains says whether the message of the status is there to be read, and not
+// only a tip.
+func (l *List) explains() bool {
+	st, body := l.T.Status(), l.T.Body()
+	return st.Message != "" && (st.Stale && body == core.BodyRows || !st.Stale && st.Tone == core.Warn)
+}
+
+func (l *List) tools() []look.Button {
+	if l.opt.Tools == nil {
+		return nil
+	}
+	return l.opt.Tools()
 }
 
 func (l *List) grid(w *gui.Window) gui.View {
@@ -439,14 +463,14 @@ func (l *List) grid(w *gui.Window) gui.View {
 	body := stack(gui.ContainerCfg{
 		Sizing:      gui.FillFill,
 		AmendLayout: l.placeRows,
-		Content: []gui.View{
+		Content: append([]gui.View{
 			l.rowMenu(w),
 			l.rows(),
 			halves("body", l.side(l.vbar.View(l.c, version)), gui.DrawCanvasCfg{
 				OnClick: l.onPress, OnMouseMove: l.onMove, OnMouseLeave: l.onLeave, OnMouseScroll: l.onWheel,
 			}, l.drawBody),
 			l.message(),
-		},
+		}, l.tipView()...),
 	})
 	content := []gui.View{header, body}
 	if size, across := l.across(); across > size && size > 0 {

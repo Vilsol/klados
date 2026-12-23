@@ -1,7 +1,6 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,11 +16,11 @@ import (
 
 	"github.com/Vilsol/slox"
 	"google.golang.org/protobuf/encoding/protojson"
-	"sigs.k8s.io/yaml"
 
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
 	"github.com/Vilsol/klados/internal/logs"
 	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/realtime/export"
 )
 
 // Log downloads stream server side instead of through the live-view socket:
@@ -191,7 +190,6 @@ type ViewExport struct {
 }
 
 const (
-	exportChunk         = 1000
 	exportStateHeader   = "X-Klados-Export-State"
 	exportSkippedHeader = "X-Klados-Export-Skipped"
 	// Objects written as metadata only (a final metadata step, or details
@@ -227,7 +225,7 @@ func parseExportRequest(r *http.Request) (exportRequest, error) {
 }
 
 func (req exportRequest) filename() string {
-	return fmt.Sprintf("%s-%s.%s", req.query.GetGvr(), time.Now().UTC().Format("2006-01-02T15-04-05"), req.format)
+	return export.FileName(req.query.GetGvr(), req.format)
 }
 
 func (req exportRequest) contentType() string {
@@ -261,6 +259,28 @@ func exportQuery(q *kladosv1.ViewQuery) realtime.Query {
 	return out
 }
 
+func exportCode(st realtime.Status, err error) int {
+	switch {
+	case errors.Is(err, export.ErrNotLoaded):
+		return http.StatusGatewayTimeout
+	case realtime.CodeOf(err) == realtime.CodeInvalidArgument:
+		return http.StatusBadRequest
+	}
+	switch st.State {
+	case realtime.StateForbidden:
+		return http.StatusForbidden
+	case realtime.StateUnsupported:
+		return http.StatusNotFound
+	case realtime.StateInvalidQuery:
+		return http.StatusBadRequest
+	case realtime.StateTooLarge:
+		return http.StatusServiceUnavailable
+	case realtime.StateError:
+		return http.StatusBadGateway
+	}
+	return http.StatusInternalServerError
+}
+
 func stateName(s realtime.SourceState) string {
 	return strings.TrimPrefix(kladosv1.SourceState(s).String(), "SOURCE_STATE_")
 }
@@ -272,44 +292,10 @@ func (e *ViewExport) open(w http.ResponseWriter, r *http.Request, req exportRequ
 		http.Error(w, "realtime engine not available", http.StatusServiceUnavailable)
 		return nil, nil
 	}
-	view, release, err := e.views.Acquire(e.ctx, exportQuery(req.query))
-	if err != nil {
-		code := http.StatusInternalServerError
-		if realtime.CodeOf(err) == realtime.CodeInvalidArgument {
-			code = http.StatusBadRequest
-		}
-		http.Error(w, err.Error(), code)
-		return nil, nil
-	}
-	// An export is demand for details (section 22.9).
 	slox.Debug(e.ctx, "rt.view.upgrade", "reason", "export", "context", req.query.GetContext(), "gvr", req.query.GetGvr())
-	view.Upgrade()
-	st, err := e.settle(r.Context(), view)
+	view, release, st, err := export.Export{Views: e.views, Timeout: e.Timeout, MaxWait: e.MaxWait}.Open(r.Context(), e.ctx, exportQuery(req.query))
 	if err != nil {
-		release()
-		if loading(st.State) {
-			http.Error(w, "view did not finish syncing: "+st.Message, http.StatusGatewayTimeout)
-		} else {
-			http.Error(w, fmt.Sprintf("the list's details are still loading (%d of %d objects of this kind pending)", st.Details.Pending, st.Details.Pending+st.Details.Loaded), http.StatusGatewayTimeout)
-		}
-		return nil, nil
-	}
-	code := 0
-	switch st.State {
-	case realtime.StateForbidden:
-		code = http.StatusForbidden
-	case realtime.StateUnsupported:
-		code = http.StatusNotFound
-	case realtime.StateInvalidQuery:
-		code = http.StatusBadRequest
-	case realtime.StateTooLarge:
-		code = http.StatusServiceUnavailable
-	case realtime.StateError:
-		code = http.StatusBadGateway
-	}
-	if code != 0 {
-		release()
-		http.Error(w, st.Message, code)
+		http.Error(w, err.Error(), exportCode(st, err))
 		return nil, nil
 	}
 	if st.State == realtime.StatePartial || st.State == realtime.StateDisconnected {
@@ -319,65 +305,6 @@ func (e *ViewExport) open(w http.ResponseWriter, r *http.Request, req exportRequ
 		w.Header().Set(exportDetailsHeader, stateName(st.Details.State))
 	}
 	return view, release
-}
-
-func loading(s realtime.SourceState) bool {
-	return s == realtime.StateSyncing || s == realtime.StateRelisting || s == realtime.StateUnspecified
-}
-
-// settle waits until the View has loaded and, when its rows are complete,
-// its details are no longer pending or have stopped loading (Details.State:
-// the export then holds metadata objects, counted).
-func (e *ViewExport) settle(ctx context.Context, view realtime.View) (realtime.Status, error) {
-	changed := make(chan struct{}, 1)
-	cancel := view.Subscribe(func() {
-		select {
-		case changed <- struct{}{}:
-		default:
-		}
-	})
-	defer cancel()
-	idle := time.NewTimer(e.Timeout)
-	defer idle.Stop()
-	capped := time.NewTimer(e.MaxWait)
-	defer capped.Stop()
-	best := view.Status()
-	for {
-		st := view.Status()
-		complete := st.State == realtime.StateLive || st.State == realtime.StatePartial || st.State == realtime.StatePolling
-		detailsLoading := st.Details.Pending > 0 && st.Details.State == realtime.StateUnspecified
-		if !loading(st.State) && !(complete && detailsLoading) {
-			return st, nil
-		}
-		var moved bool
-		if best, moved = advance(best, st); moved {
-			idle.Reset(e.Timeout)
-		}
-		select {
-		case <-changed:
-		case <-idle.C:
-			return st, context.DeadlineExceeded
-		case <-capped.C:
-			return st, context.DeadlineExceeded
-		case <-ctx.Done():
-			return st, ctx.Err()
-		}
-	}
-}
-
-// advance folds st into best, the marks of progress so far, and reports
-// whether st is progress: another state, or a count past its mark (more
-// synced, loaded or details loaded, fewer details pending). Counts going
-// back and forth are not progress.
-func advance(best, st realtime.Status) (realtime.Status, bool) {
-	moved := st.State != best.State || st.Synced > best.Synced || st.Loaded > best.Loaded ||
-		st.Details.Loaded > best.Details.Loaded || st.Details.Pending < best.Details.Pending
-	best.State = st.State
-	best.Synced = max(best.Synced, st.Synced)
-	best.Loaded = max(best.Loaded, st.Loaded)
-	best.Details.Loaded = max(best.Details.Loaded, st.Details.Loaded)
-	best.Details.Pending = min(best.Details.Pending, st.Details.Pending)
-	return best, moved
 }
 
 func (e *ViewExport) Download(w http.ResponseWriter, r *http.Request) {
@@ -396,14 +323,14 @@ func (e *ViewExport) Download(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": req.filename()}))
 	w.Header().Set("Trailer", exportSkippedHeader+", "+exportPartialHeader+", "+exportRedactedHeader)
-	n, err := writeExport(w, view, req.format, realtime.Redacted(req.query.GetGvr()))
+	n, err := export.Write(w, view, req.format, req.query.GetGvr())
 	if err != nil {
 		slox.Warn(e.ctx, "view export interrupted", "gvr", req.query.GetGvr(), "error", err)
 		panic(http.ErrAbortHandler)
 	}
-	w.Header().Set(exportSkippedHeader, strconv.Itoa(n.skipped))
-	w.Header().Set(exportPartialHeader, strconv.Itoa(n.partial))
-	w.Header().Set(exportRedactedHeader, strconv.Itoa(n.redacted))
+	w.Header().Set(exportSkippedHeader, strconv.Itoa(n.Skipped))
+	w.Header().Set(exportPartialHeader, strconv.Itoa(n.Partial))
+	w.Header().Set(exportRedactedHeader, strconv.Itoa(n.Redacted))
 }
 
 func (e *ViewExport) Save(w http.ResponseWriter, r *http.Request) {
@@ -422,14 +349,14 @@ func (e *ViewExport) Save(w http.ResponseWriter, r *http.Request) {
 	}
 	defer release()
 
-	var counts exportCounts
+	var counts export.Counts
 	var done chan struct{}
 	path, ok := saveAs(e.ctx, w, e.desktop, req.filename(), func() (io.ReadCloser, error) {
 		pr, pw := io.Pipe()
 		done = make(chan struct{})
 		go func() {
 			defer close(done)
-			n, err := writeExport(pw, view, req.format, realtime.Redacted(req.query.GetGvr()))
+			n, err := export.Write(pw, view, req.format, req.query.GetGvr())
 			counts = n
 			_ = pw.CloseWithError(err)
 		}()
@@ -442,7 +369,7 @@ func (e *ViewExport) Save(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	res := map[string]any{"path": path, "skipped": counts.skipped, "partial": counts.partial, "redacted": counts.redacted}
+	res := map[string]any{"path": path, "skipped": counts.Skipped, "partial": counts.Partial, "redacted": counts.Redacted}
 	if state := w.Header().Get(exportStateHeader); state != "" {
 		res["state"] = state
 	}
@@ -450,89 +377,4 @@ func (e *ViewExport) Save(w http.ResponseWriter, r *http.Request) {
 		res["details"] = state
 	}
 	writeSaved(w, res)
-}
-
-type exportCounts struct {
-	// Records without a stored object (rows-only Stores), left out.
-	skipped int
-	// Metadata-only Records, written as their metadata object.
-	partial int
-	// Objects written with a non-empty redacted field (its values blanked).
-	redacted int
-}
-
-// hasRedactedValues reports whether object holds a key in one of the
-// top-level fields whose values the Stores blank.
-func hasRedactedValues(object []byte, fields []string) bool {
-	var top map[string]json.RawMessage
-	if json.Unmarshal(object, &top) != nil {
-		return false
-	}
-	for _, f := range fields {
-		var values map[string]json.RawMessage
-		if raw, ok := top[f]; ok && json.Unmarshal(raw, &values) == nil && len(values) > 0 {
-			return true
-		}
-	}
-	return false
-}
-
-// writeExport writes view's objects in order, exportChunk keys per write.
-// Records gone since Keys are dropped. redacted names the GVR's blanked
-// fields (realtime.Redacted).
-func writeExport(w io.Writer, view realtime.View, format string, redacted []string) (n exportCounts, err error) {
-	keys, _, _ := view.Keys(0, 0)
-	var buf bytes.Buffer
-	written := 0
-	if format == "json" {
-		buf.WriteString("[")
-	}
-	for i, k := range keys {
-		rec := view.Get(k.UID)
-		if rec != nil && rec.Object != nil {
-			if rec.MetadataOnly {
-				n.partial++
-			} else if len(redacted) > 0 && hasRedactedValues(rec.Object, redacted) {
-				n.redacted++
-			}
-		}
-		switch {
-		case rec == nil:
-		case rec.Object == nil:
-			n.skipped++
-		case format == "json":
-			if written > 0 {
-				buf.WriteString(",")
-			}
-			buf.WriteString("\n  ")
-			if err := json.Indent(&buf, rec.Object, "  ", "  "); err != nil {
-				return n, fmt.Errorf("object %s/%s: %w", k.Namespace, k.Name, err)
-			}
-			written++
-		default:
-			y, err := yaml.JSONToYAML(rec.Object)
-			if err != nil {
-				return n, fmt.Errorf("object %s/%s: %w", k.Namespace, k.Name, err)
-			}
-			if written > 0 {
-				buf.WriteString("---\n")
-			}
-			buf.Write(y)
-			written++
-		}
-		if (i+1)%exportChunk == 0 {
-			if _, err := w.Write(buf.Bytes()); err != nil {
-				return n, err
-			}
-			buf.Reset()
-		}
-	}
-	if format == "json" {
-		if written > 0 {
-			buf.WriteString("\n")
-		}
-		buf.WriteString("]\n")
-	}
-	_, err = w.Write(buf.Bytes())
-	return n, err
 }

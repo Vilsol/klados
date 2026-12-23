@@ -196,6 +196,21 @@ func (s *Shell) OwnersOf(o *Object) []Owner {
 	return out
 }
 
+// OwnerOf is the controller of an object of the list on screen, if the cluster
+// serves its kind.
+func (s *Shell) OwnerOf(row realtime.ObjectKey) (Owner, bool) {
+	ref, ok := s.List().Table.Owner(row.UID)
+	if !ok {
+		return Owner{}, false
+	}
+	k, ok := s.served(ref.APIVersion, ref.Kind)
+	own := Owner{Kind: ref.Kind, Name: ref.Name, ID: ObjectID{GVR: k.GVR, Name: ref.Name}}
+	if k.Namespaced {
+		own.ID.Namespace = row.Namespace
+	}
+	return own, ok
+}
+
 // served finds a kind by what a reference says, in another version of its
 // group if the one it names is not served.
 func (s *Shell) served(apiVersion, name string) (backend.Kind, bool) {

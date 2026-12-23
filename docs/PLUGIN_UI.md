@@ -2735,7 +2735,7 @@ The question (`services.ActionConfirmation`):
 | Field | Whose word | |
 |---|---|---|
 | `id` | host | goes back as `confirms` |
-| `plugin`, `cluster`, `target`, `targetUid` | host | `targetUid` is missing when the object does not exist yet |
+| `plugin`, `cluster`, `target`, `targetUid` | host | `plugin` begins with the plugin's `name`, which no two have: "flux-ui (Flux UI)"; `targetUid` is missing when the object does not exist yet |
 | `effect.text` | host | all that happens, in one sentence: "Deletes the object, and then everything that it owns." |
 | `effect.kind`, `count`, `creates`, `mode`, `subresource`, `propagation`, `command` | host | the same as fields; `count` is missing when klados cannot know it (a command) |
 | `danger` | host | `true` for every `delete`, and for an `intent: danger` |
@@ -2745,6 +2745,9 @@ The question (`services.ActionConfirmation`):
 A renderer must draw all of the host's words, above the plugin's texts and
 apart from them, and the plugin's texts as the plugin's. It must never put
 `title` or `confirmLabel` where the user expects the app to speak.
+It takes no yes in the first 0.5 s, nor from a key that is held down: the plugin
+chose where the click was that brought the question up, and a second one was not for
+it.
 
 A question waits 10 minutes; confirming a forgotten one asks again. At most 64
 wait, because each keeps the state of its panel; past that the oldest is
@@ -3332,6 +3335,9 @@ The browser checks of the `plugins` group run all five slots with
    place rather than beside the menu. The question and the toast outlive the
    menu.
 5. **`objectAction`** stands after the app's own actions that destroy nothing.
+
+Both of these have klados' mark (4.18) beside them: an action may be called "Restart", like
+klados' own.
 
 ### 4.18 Slots about no object in the web app (T31)
 

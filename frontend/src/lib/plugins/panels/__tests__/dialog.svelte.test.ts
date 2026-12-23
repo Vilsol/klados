@@ -350,9 +350,11 @@ describe("an open dialog keeps what was typed", () => {
     session.send({case: "subError", value: {kind: SubKind.PANEL, id: opened()?.panelId ?? 0, code: ErrorCode.NOT_FOUND, message: 'plugin "p" is not installed'}});
     expect(await screen.findByText('plugin "p" is not installed')).toBeTruthy();
     await cannotSend();
+    const before = opened();
     await user.click(button("Try again"));
+    await waitFor(() => expect(opened()).not.toBe(before));
     await say(simple());
-    await waitFor(() => expect(inputs().at(-1)).toEqual({name: "mine"}), {timeout: 5000});
+    await waitFor(() => expect(inputs().at(-1)).toEqual({name: "mine"}));
     expect(valueOf(box("name"))).toBe("mine");
   });
 

@@ -12,7 +12,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 
 	"github.com/Vilsol/slox"
 
@@ -140,15 +139,7 @@ func parseData(out []byte) (json.RawMessage, error) {
 
 // plainMessage is a guest's text in one line, without what a user cannot see.
 func plainMessage(s string) string {
-	s = strings.Map(func(r rune) rune {
-		switch {
-		case unicode.IsSpace(r):
-			return ' '
-		case unicode.In(r, unicode.C):
-			return -1
-		}
-		return r
-	}, s)
+	s = visible(s)
 	if len(s) > 500 {
 		s = strings.ToValidUTF8(s[:500], "") + "…"
 	}

@@ -927,6 +927,7 @@ func (s *PluginService) unloadPlugin(name string, keepEntry bool) error {
 	s.mu.Lock()
 	rt, hasRT := s.runtimes[name]
 	delete(s.runtimes, name)
+	delete(s.pluginPerms, name)
 	st, hasST := s.storages[name]
 	dir, hasDir := s.pluginDirs[name]
 	s.mu.Unlock()
@@ -1047,16 +1048,25 @@ func (s *PluginService) UninstallPlugin(name string) error {
 	if !ok {
 		return fmt.Errorf("plugin dir not found for %q", name)
 	}
+	// Whatever a name or a directory became: no more than a plugin's own two
+	// folders are ever removed.
+	data := plugin.DataDir(name)
+	if filepath.Dir(dir) != filepath.Clean(s.pluginsDir) || filepath.Dir(data) != filepath.Dir(plugin.DataDir("name")) {
+		return fmt.Errorf("plugin %q is not in the plugins folder: nothing was removed", name)
+	}
 
 	if err := s.unloadPlugin(name, false); err != nil {
 		slox.Warn(s.ctx, "plugin unload failed during uninstall", "plugin", name, "error", err)
 	}
 
+	s.mu.Lock()
+	delete(s.storages, name)
+	s.mu.Unlock()
 	delete(s.unadopted, dir)
 	if err := os.RemoveAll(dir); err != nil {
 		return fmt.Errorf("removing plugin dir: %w", err)
 	}
-	if err := os.RemoveAll(plugin.DataDir(name)); err != nil {
+	if err := os.RemoveAll(data); err != nil {
 		return fmt.Errorf("removing plugin data dir: %w", err)
 	}
 
@@ -1120,8 +1130,7 @@ func (s *PluginService) SetPluginStorageKey(pluginName, key, value string) error
 	if !ok {
 		return fmt.Errorf("no storage for plugin %q", pluginName)
 	}
-	st.Set(key, value)
-	return nil
+	return st.Set(key, value)
 }
 
 // DeletePluginStorageKey deletes a storage key for the named plugin.
@@ -1263,6 +1272,8 @@ func (s *PluginService) SetPluginSettings(name string, settingsJSON string) erro
 			if err == nil {
 				if err := json.Unmarshal(schemaBytes, &schemaDoc); err == nil {
 					compiler := jsonschema.NewCompiler()
+					// A $ref reads no file.
+					compiler.UseLoader(jsonschema.SchemeURLLoader{})
 					if err := compiler.AddResource("settings.json", schemaDoc); err == nil {
 						schema, err := compiler.Compile("settings.json")
 						if err == nil {
@@ -1280,8 +1291,7 @@ func (s *PluginService) SetPluginSettings(name string, settingsJSON string) erro
 		}
 	}
 
-	st.Set("settings", settingsJSON)
-	return nil
+	return st.Set("settings", settingsJSON)
 }
 
 func (s *PluginService) GetPluginSettingsSchema(name string) (string, error) {

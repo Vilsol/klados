@@ -1,6 +1,7 @@
 package list
 
 import (
+	"cmp"
 	"regexp"
 	"strconv"
 	"strings"
@@ -46,7 +47,18 @@ const (
 	quiet = 150 * time.Millisecond
 )
 
-var computing = regexp.MustCompile(`^computing (\d+) rows?$`)
+var (
+	computing = regexp.MustCompile(`^computing (\d+) rows?$`)
+	waiting   = regexp.MustCompile(`^Filter waits for details: (\d+) of (\d+)$`)
+)
+
+// noDetails is why the details of the rows do not load, in the web app's words.
+var noDetails = map[realtime.SourceState][2]string{
+	realtime.StateError:        {"Details failing", "The cluster returned an error while loading details; trying again"},
+	realtime.StateForbidden:    {"Details forbidden", "You are not allowed to read these objects in full"},
+	realtime.StateDisconnected: {"Details paused", "The cluster is unreachable; the details load when it is back"},
+	realtime.StateTooLarge:     {"Details too large", "The objects are too large to keep in full"},
+}
 
 // statusOf puts st into words.
 func statusOf(st realtime.Status) Status {
@@ -72,6 +84,11 @@ func statusOf(st realtime.Status) Status {
 		if m := computing.FindStringSubmatch(st.Message); m != nil {
 			n, _ := strconv.Atoi(m[1])
 			s.Label = "Computing " + Count(n) + " rows…"
+		} else if m := waiting.FindStringSubmatch(st.Message); m != nil {
+			done, _ := strconv.Atoi(m[1])
+			all, _ := strconv.Atoi(m[2])
+			s.Label = "Filter waits for details " + Count(done) + " of " + Count(all)
+			s.Message = "The filter reads columns that load with the details; what matches appears as they arrive"
 		} else if loaded := max(int(st.Loaded), st.Synced); st.Expected > 0 {
 			s.Label = "Syncing " + Count(min(loaded, int(st.Expected))) + " of " + Count(int(st.Expected))
 		} else if loaded > 0 {
@@ -100,14 +117,29 @@ func statusOf(st realtime.Status) Status {
 	if s.Stale || st.State == realtime.StateSyncing || st.State == realtime.StateUnspecified {
 		return s
 	}
-	d := st.Details
+	d, rows := st.Details, s
 	switch {
 	case d.State != realtime.StateUnspecified && d.State != realtime.StateSyncing && d.State != realtime.StateLive:
-		s.Label, s.Message, s.Tone = "Details not loading", d.Message, Warn
+		why, ok := noDetails[d.State]
+		if !ok {
+			why = [2]string{"Details not loading", "The lists that bring the details do not load"}
+		}
+		s.Label, s.Message, s.Tone = why[0], cmp.Or(d.Message, why[1]), Warn
 	case d.Pending > 0 && d.OnDemand:
-		s.Label, s.Message, s.Tone = "Details not loaded", "Sort by a column without values to load them", Neutral
+		s.Label, s.Message, s.Tone = "Details not loaded", "Columns that need the whole object load on demand: with Load details, or when you sort or filter by one", Neutral
 	case d.Pending > 0:
-		s.Label, s.Tone = "Loading details "+Count(int(d.Loaded))+" of "+Count(int(d.Loaded+d.Pending)), Info
+		s.Label, s.Message, s.Tone = "Loading details "+Count(int(d.Loaded))+" of "+Count(int(d.Loaded+d.Pending)), "The rows are complete; the columns that need the whole object are filling in", Info
+	default:
+		return s
+	}
+	if st.State != realtime.StateLive {
+		s.Label = rows.Label + " · " + s.Label
+		if rows.Message != "" {
+			s.Message += ". " + rows.Message
+		}
+		if rows.Tone == Warn {
+			s.Tone = Warn
+		}
 	}
 	return s
 }

@@ -339,6 +339,9 @@
               <div class="flex-1 min-w-0">
                 <div class="flex items-center gap-2 flex-wrap">
                   <span class="font-medium text-sm">{plugin.displayName || plugin.name}</span>
+                  {#if plugin.displayName && plugin.displayName !== plugin.name}
+                    <span class="text-xs text-muted font-mono" title="Its name, which klados puts at what it adds">{plugin.name}</span>
+                  {/if}
                   {#if plugin.version}
                     <span class="text-xs text-muted">v{plugin.version}</span>
                   {/if}

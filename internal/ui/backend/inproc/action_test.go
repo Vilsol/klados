@@ -152,7 +152,7 @@ func TestRunAction_EndToEnd(t *testing.T) {
 	w.Run(w.action())
 	w.loop.Until(t, "the question", func() bool { return w.Asking() != nil })
 	q := w.Asking()
-	testza.AssertEqual(t, "Marker", q.Plugin)
+	testza.AssertEqual(t, "marker (Marker)", q.Plugin)
 	testza.AssertContains(t, q.Facts()[1].Text, w.pod.Namespace+"/"+w.pod.Name)
 	w.Opened(q)
 	w.loop.Until(t, "the preview", func() bool { return !q.Asking })

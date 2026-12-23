@@ -33,14 +33,20 @@ type Session struct {
 	// and GVR; nil is that they went back to those of the kind. CompactRows is
 	// by context, "" for all without an entry. Only the native client keeps
 	// these, over what config.json says, which it does not write.
-	Columns          map[string]map[string]*config.GVRColumnPrefs `json:"columns,omitempty"`
-	CompactRows      map[string]bool                              `json:"compactRows,omitempty"`
-	OpenTabs         []TabState                                   `json:"openTabs"`
-	ActiveTab        int                                          `json:"activeTab"`
-	SidebarCollapsed bool                                         `json:"sidebarCollapsed"`
-	TerminalFontSize int                                          `json:"terminalFontSize"`
-	SidebarWidth     int                                          `json:"sidebarWidth,omitempty"`
-	Window           WindowState                                  `json:"window"`
+	Columns     map[string]map[string]*config.GVRColumnPrefs `json:"columns,omitempty"`
+	CompactRows map[string]bool                              `json:"compactRows,omitempty"`
+	// Filters are the saved filters made there, by context, "" for all, and
+	// GVR. FavoriteNamespaces and RecentNamespaces are by context, the last
+	// used one first. Only the native client keeps these too.
+	Filters            map[string]map[string][]config.SavedFilter `json:"filters,omitempty"`
+	FavoriteNamespaces map[string][]string                        `json:"favoriteNamespaces,omitempty"`
+	RecentNamespaces   map[string][]string                        `json:"recentNamespaces,omitempty"`
+	OpenTabs           []TabState                                 `json:"openTabs"`
+	ActiveTab          int                                        `json:"activeTab"`
+	SidebarCollapsed   bool                                       `json:"sidebarCollapsed"`
+	TerminalFontSize   int                                        `json:"terminalFontSize"`
+	SidebarWidth       int                                        `json:"sidebarWidth,omitempty"`
+	Window             WindowState                                `json:"window"`
 	// LegacyContexts is per-context state parked under a context name, by
 	// that name (parked.go).
 	LegacyContexts map[string]*LegacyContext `json:"legacyContexts,omitempty"`

@@ -375,7 +375,7 @@ func (u *user) wheel(role, name string, notches float32) {
 
 var keys = map[string]gui.KeyCode{
 	"Backspace": gui.KeyBackspace, "Delete": gui.KeyDelete, "Down": gui.KeyDown, "End": gui.KeyEnd, "Enter": gui.KeyEnter, "Escape": gui.KeyEscape,
-	"F3": gui.KeyF3, "F5": gui.KeyF5, "F6": gui.KeyF6, "F10": gui.KeyF10, "Home": gui.KeyHome, "Left": gui.KeyLeft, "PageDown": gui.KeyPageDown, "PageUp": gui.KeyPageUp,
+	"F2": gui.KeyF2, "F3": gui.KeyF3, "F5": gui.KeyF5, "F6": gui.KeyF6, "F10": gui.KeyF10, "Home": gui.KeyHome, "Left": gui.KeyLeft, "PageDown": gui.KeyPageDown, "PageUp": gui.KeyPageUp,
 	"Right": gui.KeyRight, "Space": gui.KeySpace, "Tab": gui.KeyTab, "Up": gui.KeyUp,
 }
 

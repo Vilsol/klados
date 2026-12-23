@@ -324,7 +324,7 @@ func TestScreens(t *testing.T) {
 			name          string
 			width, height int
 			scale         float32
-		}{{"1280", 1280, 800, 1}, {"4k", 1920, 1080, 2}} {
+		}{{"narrow", 620, 480, 1}, {"1280", 1280, 800, 1}, {"4k", 1920, 1080, 2}} {
 			t.Run(theme+size.name, func(t *testing.T) {
 				m := uitest.New(t, two())
 				m.Clusters["prod"].Wrap(func(api http.Handler) http.Handler { return uitest.CustomKinds(60, api) })
@@ -354,7 +354,30 @@ func TestScreens(t *testing.T) {
 				r.key(gui.KeyN, gui.ModAlt)
 				r.key(gui.KeyDown, 0)
 				r.key(gui.KeySpace, 0)
+				r.key(gui.KeyD, gui.ModCtrl)
 				shot("07-namespaces")
+				r.key(gui.KeyEscape, 0)
+				if size.name == "narrow" {
+					r.sh.CloseObject()
+					r.settle()
+				}
+				r.sh.SaveFilter("Web pods in production", "label:app=web -ns:kube-system", true)
+				r.sh.SaveFilter("Crashing", "column:status=CrashLoopBackOff", false)
+				r.typed("/ns:ns-001 pod")
+				r.key(gui.KeyF, gui.ModAlt)
+				r.key(gui.KeyDown, 0)
+				shot("19-filters")
+				r.key(gui.KeyF2, 0)
+				shot("20-filter-name")
+				r.key(gui.KeyEscape, 0)
+				r.key(gui.KeyEscape, 0)
+				r.openExport(r.w)
+				r.settle()
+				shot("21-export")
+				r.key(gui.KeyEscape, 0)
+				if size.name == "narrow" {
+					return
+				}
 				r.key(gui.KeyEscape, 0)
 				r.key(gui.KeyO, gui.ModAlt)
 				shot("15-columns")

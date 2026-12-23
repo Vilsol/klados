@@ -65,6 +65,14 @@ const text = (t: string): Partial<PanelModel> => ({blocks: [{t: "text", k: "0", 
 const tabNames = () => [...document.querySelectorAll("button")].map((b) => b.textContent?.trim()).filter((t) => ["Overview", "Conditions", "Drain", "Schema", "one", "two", "Named"].includes(t ?? ""));
 const tab = (name: string) => screen.getByRole("button", {name});
 
+/** The yes of a question, once it takes one. */
+const yes = (name: string) =>
+  waitFor(() => {
+    const button = screen.getByRole("button", {name});
+    expect(button.getAttribute("aria-disabled")).toBeNull();
+    return button;
+  });
+
 describe("template tabs", () => {
   it("stand among the app's by order, for their kind only, and cost nothing until one is shown", async () => {
     const use = vi.spyOn(renderer, "use");
@@ -248,6 +256,7 @@ describe("template actions", () => {
     expect(screen.getByRole("button", {name: "Cordon"})).toHaveProperty("disabled", true);
     await show("one", {action: cordon});
     await waitFor(() => expect(screen.getByRole("button", {name: "Cordon"})).toHaveProperty("disabled", false));
+    expect(screen.getByRole("button", {name: "Cordon"}).closest("[data-template-action]")?.querySelector("[data-plugin-mark]")?.getAttribute("title")).toBe("From the plugin p");
 
     RunAction.mockResolvedValueOnce({
       status: "confirm",
@@ -258,7 +267,7 @@ describe("template actions", () => {
     screen.getByText("Patches the node.");
     expect(RunAction.mock.lastCall?.[0]).toMatchObject({panel: {pluginName: "p", slot: "objectAction", templateId: "one", context: "k1", revision, targetUid: "u1"}, action: "action"});
     RunAction.mockResolvedValueOnce({status: "ok", success: {toast: "Cordoned"}});
-    await fireEvent.click(screen.getByRole("button", {name: "Change"}));
+    await fireEvent.click(await yes("Change"));
     await waitFor(() => expect(RunAction.mock.lastCall?.[0]).toMatchObject({confirms: "q1"}));
   });
 

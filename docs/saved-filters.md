@@ -113,3 +113,17 @@ The `[▾ Saved]` dropdown should:
 ## Settings UI
 
 Filters are managed in `/settings/filters` (`FilterSettings.svelte`). The settings page reads/writes global filters via `ConfigService.SetSavedFilters()`. Per-cluster filters can be managed via `ConfigService.SetClusterSavedFilters()` (the scope toggle in the settings UI).
+
+## The native client
+
+It offers what `config.json` has, and never writes that file. What the user saves
+there is in `session-native.json`, by context (`""` for all) and GVR, with the
+whole text in `search`:
+
+```jsonc
+{"filters": {"": {"core.v1.pods": [{"name": "erroring", "search": "label:app=web CrashLoop"}]}}}
+```
+
+`backend.Backend.Filters` gives both kinds, `internal/ui/shell/filters.go` has
+the rules, and `internal/ui/search/saved.go` turns a filter into the text of the
+filter box.
