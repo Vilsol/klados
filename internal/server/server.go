@@ -318,7 +318,10 @@ func (s *Server) registerStreams(mux *http.ServeMux) {
 			dir, ok = s.deps.Plugin.ComponentsDir(r.PathValue("name"))
 		}
 		file := r.PathValue("file")
-		if !ok || strings.Contains("/"+file+"/", "/node_modules/") {
+		// It is not in what the user trusts (plugin.ComponentsDigest), and macOS and
+		// Windows find it by any case.
+		unseen := func(folder string) bool { return strings.EqualFold(folder, "node_modules") }
+		if !ok || slices.ContainsFunc(strings.Split(file, "/"), unseen) {
 			http.NotFound(w, r)
 			return
 		}
