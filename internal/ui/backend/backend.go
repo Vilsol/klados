@@ -322,7 +322,9 @@ type List interface {
 	// LoadDetails loads what the rows lack while Status().Details.OnDemand.
 	LoadDetails()
 	// Facets counts label keys, namespaces and so on over the list without
-	// its filter, for suggestions, and gives one result per request. A newer
+	// its filter, for suggestions, and the values of a cell over the rows that
+	// the filter leaves without its terms on that cell. It gives one result per
+	// request. A newer
 	// call replaces one that was not answered yet.
 	Facets(reqs []realtime.FacetRequest, fn func([]realtime.FacetResult))
 }

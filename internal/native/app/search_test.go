@@ -92,6 +92,77 @@ func TestTheFilterBox(t *testing.T) {
 	})
 }
 
+// By the values of a column: which there are, how many rows of those that the
+// other words leave have each, and what is not known.
+func TestTheFilterBox_ByAColumn(t *testing.T) {
+	m := uitest.New(t, map[string]synthetic.Config{"prod": uitest.Pods(90)})
+	u := start(t, m)
+	api := m.Clusters["prod"].API
+	u.client.give(pods, fields{"status": fields{"phase": "Failed", "reason": "Evicted", "containerStatuses": nil}})
+	u.click("item", "prod")
+	u.counts(90)
+
+	u.check("the qualifier, the column and the value, by the keys", func(u *user) {
+		u.press("Ctrl+F")
+		u.types("col")
+		u.reads("item", "column:", "Filter by a column's value")
+		u.press("Tab")
+		u.sees("item", "status")
+		u.sees("item", "restarts")
+		u.types("stat")
+		u.misses("item", "restarts")
+		u.press("Tab")
+		u.reads("item", "Running", "89 objects")
+		u.reads("item", "Evicted", "1 objects")
+		u.press("Down", "Enter")
+		u.sees("button", "Remove col:status=Evicted")
+		u.counts(1)
+		u.isAt("textbox", filter)
+	})
+
+	u.check("another value is an alternative", func(u *user) {
+		u.types("col:status=")
+		u.reads("item", "Running", "89 objects") // its own words apart
+		u.press("Enter")
+		u.sees("button", "Remove col:status=Running")
+		u.counts(90)
+		u.click("button", "Remove col:status=Evicted")
+		u.counts(89)
+		u.click("button", "Clear")
+		u.counts(90)
+	})
+
+	u.check("the counts are of what the other words leave, and follow the rows", func(u *user) {
+		u.types("/ns:ns-000 col:status=")
+		u.reads("item", "Running", "29 objects")
+		must(t, api.Delete(pods, 3))
+		u.reads("item", "Running", "28 objects")
+		u.press("Down")
+		must(t, api.Delete(pods, 6))
+		u.reads("item", "Running", "27 objects")
+		u.press("Enter")
+		u.sees("button", "Remove col:status=Evicted")
+		u.counts(1)
+	})
+
+	u.check("- negates, a column alone is any value, and one that is not there is said", func(u *user) {
+		u.click("button", "Clear")
+		u.types("/-col:status=Evicted ")
+		u.sees("button", "Remove -col:status=Evicted")
+		u.counts(87)
+		u.press("Backspace")
+		u.types("-col:status ")
+		u.counts(0)
+		u.press("Backspace")
+		u.types("col:status ")
+		u.counts(88)
+		u.types("col:nope=")
+		u.off("item", "This list has no column nope")
+		u.sees("group", "This list has no column nope")
+		u.counts(88)
+	})
+}
+
 // TestTheFilterBox_Pictures leaves pictures in NATIVE_SCREENSHOTS, if set.
 func TestTheFilterBox_Pictures(t *testing.T) {
 	out := os.Getenv("NATIVE_SCREENSHOTS")
@@ -123,4 +194,8 @@ func TestTheFilterBox_Pictures(t *testing.T) {
 	shoot("refused")
 	u.press("Escape")
 	shoot("refused-only")
+	u.press("Escape")
+	u.types("col:status=Running col:ready=")
+	u.sees("item", "2/2")
+	shoot("column")
 }

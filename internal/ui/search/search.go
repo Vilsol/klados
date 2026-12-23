@@ -6,7 +6,8 @@
 // A query is words with spaces between them, and a row has to match them all: a
 // part of the name, "a part with spaces", name:, namespace:, label: or
 // annotation: (n:, ns:, l:, ann:) before a value, and - before what must not
-// match. What a View cannot do (OR, parentheses, lists) is refused with a reason;
+// match. column:status=Running (col:) is about the value of a column: several
+// of one column are alternatives, and column:status is any. What a View cannot do (OR, parentheses, lists) is refused with a reason;
 // the web app leaves it out without a word.
 package search
 
@@ -24,17 +25,21 @@ const (
 	Namespace  = "namespace"
 	Label      = "label"
 	Annotation = "annotation"
+	ByColumn   = "column"
 )
 
 var qualifiers = map[string]string{
 	"name": Name, "n": Name, "namespace": Namespace, "ns": Namespace,
 	"label": Label, "l": Label, "tag": Label, "annotation": Annotation, "ann": Annotation,
+	"column": ByColumn, "col": ByColumn,
 }
 
 // Term is one thing that a row must match, or must not.
 type Term struct {
 	Type, Value string
 	Negated     bool
+
+	cell string // of ByColumn
 }
 
 // Word is a part of a query.
@@ -58,7 +63,7 @@ func (w Word) Label() string {
 	if t.Negated {
 		not = "-"
 	}
-	if short, ok := map[string]string{Name: "n:", Namespace: "ns:", Label: "l:", Annotation: "ann:"}[t.Type]; ok {
+	if short, ok := map[string]string{Name: "n:", Namespace: "ns:", Label: "l:", Annotation: "ann:", ByColumn: "col:"}[t.Type]; ok {
 		return not + short + t.Value
 	}
 	return not + t.Value
@@ -67,11 +72,26 @@ func (w Word) Label() string {
 // Filter is what words ask of a View, or why they cannot.
 func Filter(words []Word) (f realtime.Filter, refused string) {
 	field := map[string]realtime.FilterField{Namespace: realtime.FilterNamespace, Label: realtime.FilterLabel, Annotation: realtime.FilterAnnotation}
+	type column struct {
+		cell    string
+		negated bool
+	}
+	columns := map[column]int{}
 	for _, w := range words {
 		if w.Refused != "" {
 			return realtime.Filter{}, w.Refused
 		}
 		for _, t := range w.Terms {
+			if t.Type == ByColumn {
+				term := t.cellTerm()
+				if i, ok := columns[column{term.Key, term.Negated}]; ok {
+					f.Terms[i].Values = append(f.Terms[i].Values, term.Values...)
+					continue
+				}
+				columns[column{term.Key, term.Negated}] = len(f.Terms)
+				f.Terms = append(f.Terms, term)
+				continue
+			}
 			term := realtime.FilterTerm{Field: realtime.FilterName, Value: t.Value, Negated: t.Negated}
 			if to, ok := field[t.Type]; ok {
 				term.Field = to
@@ -82,13 +102,13 @@ func Filter(words []Word) (f realtime.Filter, refused string) {
 	return f, ""
 }
 
-// Read takes a query apart.
-func Read(s string) []Word {
+// Read takes a query apart, on a list with these columns.
+func Read(s string, columns []Column) []Word {
 	tokens := scan(s)
 	typing := lastPart(s, tokens)
 	out := make([]Word, len(tokens))
 	for i, t := range tokens {
-		out[i] = t.word(s[t.start:t.end], t.start < typing)
+		out[i] = t.word(s[t.start:t.end], t.start < typing, columns)
 	}
 	return out
 }
@@ -198,7 +218,7 @@ func scan(s string) []token {
 	}
 }
 
-func (t token) word(text string, done bool) Word {
+func (t token) word(text string, done bool, columns []Column) Word {
 	w := Word{Text: text, Done: done}
 	term := func(kind, value string) Word {
 		w.Terms = append(w.Terms, Term{Type: kind, Value: value, Negated: t.negated})
@@ -233,9 +253,9 @@ func (t token) word(text string, done bool) Word {
 	}
 	values := split(value)
 	if len(values) < 2 {
-		return term(kind, unquote(value))
+		values = []string{value}
 	}
-	if !t.negated {
+	if len(values) > 1 && !t.negated {
 		example := value
 		if strings.ContainsAny(value, `"'`) {
 			example = "…,…"
@@ -244,7 +264,14 @@ func (t token) word(text string, done bool) Word {
 		return w
 	}
 	for _, v := range values {
-		w = term(kind, unquote(v))
+		if kind == ByColumn {
+			if w = w.columnTerm(unquote(v), t.negated, columns); w.Refused != "" {
+				w.Terms = nil
+				return w
+			}
+		} else {
+			w = term(kind, unquote(v))
+		}
 	}
 	return w
 }

@@ -197,13 +197,21 @@ func (t *Table) SetFilter(text string) {
 	t.filterText, t.filterAt = text, t.clock().Add(typing)
 }
 
+// FilterColumns are those that the filter box takes values of.
+func (t *Table) FilterColumns() []search.Column {
+	if t.lay.kind == nil {
+		return nil
+	}
+	return search.Columns(t.lay.kind.Columns)
+}
+
 // Refused is why the text of the filter box cannot be asked for, "" if it can.
 // The rows are still those of the last filter that could.
 func (t *Table) Refused() string { return t.refused }
 
 func (t *Table) askFilter() {
 	t.filterAt = time.Time{}
-	f, refused := search.Filter(search.Read(t.filterText))
+	f, refused := search.Filter(search.Read(t.filterText, t.FilterColumns()))
 	if refused != t.refused {
 		t.refused = refused
 		t.version++

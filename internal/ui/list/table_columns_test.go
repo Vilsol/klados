@@ -7,6 +7,7 @@ import (
 	"github.com/MarvinJWendt/testza"
 
 	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/resource"
 )
 
 // fixedSource has the same Records at every read, whatever is newest.
@@ -60,6 +61,35 @@ func TestTable_ColumnThatComesBackShowsInRowsReadWithoutIt(t *testing.T) {
 	row := table.rows[0]
 	cell()
 	testza.AssertTrue(t, row == table.rows[0], "nothing changed: the row is not formatted again")
+}
+
+// A filter by a column goes with the column: it is said that there is none, the
+// rows stay, and once the column is back the filter is in order again.
+func TestTable_FilterByAColumnThatIsGone(t *testing.T) {
+	now := noon
+	kind := func(names ...string) Layout {
+		d := &resource.Descriptor{}
+		for _, n := range names {
+			d.Columns = append(d.Columns, resource.Column{Name: n, RenderType: resource.RenderText})
+		}
+		return Columns(d, nil)
+	}
+	var asked []realtime.Filter
+	table := New(Options{Layout: kind("Name", "Status"), Now: func() time.Time { return now }, Query: func(_ realtime.Sort, f realtime.Filter) { asked = append(asked, f) }})
+	table.SetSource(fixedSource{})
+	table.SetFilter("column:status=Running")
+	now = now.Add(typing)
+	table.Poll()
+	want := []realtime.Filter{{Terms: []realtime.FilterTerm{{Field: realtime.FilterCell, Key: "Status", Values: []string{"Running"}}}}}
+	testza.AssertEqual(t, want, asked)
+
+	table.SetLayout(kind("Name"))
+	table.Poll()
+	testza.AssertEqual(t, "This list has no column status", table.Refused())
+	table.SetLayout(kind("Name", "Status"))
+	table.Poll()
+	testza.AssertEqual(t, "", table.Refused())
+	testza.AssertEqual(t, want, asked)
 }
 
 func BenchmarkTableReadUnchanged(b *testing.B) {

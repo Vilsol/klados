@@ -1,8 +1,10 @@
 package list
 
 import (
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-gui-org/go-gui/gui"
 
@@ -15,13 +17,16 @@ import (
 const (
 	offerHeight = 28
 	offerRows   = 9
+	// recount is how often the counts of values follow the rows.
+	recount = 250 * time.Millisecond
 )
 
 // filterBox is the box with its finished words and, below, what is wrong with
 // them and what could come next.
 func (l *List) filterBox(w *gui.Window) gui.View {
 	b := &l.box
-	if text := l.T.Filter(); text != l.filled {
+	if text, columns := l.T.Filter(), l.T.FilterColumns(); text != l.filled || !slices.Equal(columns, b.Columns) {
+		b.Columns = columns
 		b.Set(text)
 		l.filled = text
 	}
@@ -49,7 +54,7 @@ func (l *List) filterBox(w *gui.Window) gui.View {
 	placeholder, faint, bg := "", l.body, l.c.Bg
 	faint.Color = l.c.Muted
 	if len(words) == 0 {
-		placeholder = look.Cut(w, "Filter: name, ns:…, label:…   ( / )", fontSize, false, width-24)
+		placeholder = look.Cut(w, "Filter: name, ns:…, label:…, column:…   ( / )", fontSize, false, width-24)
 	}
 	// The box has the focus ring; that of the input is cut off.
 	words = append(words, gui.Row(gui.ContainerCfg{
@@ -110,6 +115,8 @@ func (l *List) word(w *gui.Window, i int, word search.Word, width float32) gui.V
 			tone = l.c.Tones[core.OK]
 		case search.Name:
 			tone = l.c.Tones[core.Warn]
+		case search.ByColumn:
+			tone = l.c.Teal
 		}
 	}
 	style := l.small
@@ -167,8 +174,14 @@ func (l *List) offer(w *gui.Window, i int, width float32) gui.View {
 	if i == l.box.At {
 		bg, state = l.c.Selected, gui.AccessStateSelected
 	}
+	if o.Note {
+		return gui.Row(gui.ContainerCfg{
+			ID: l.id("offer-" + strconv.Itoa(i)), Sizing: gui.FillFixed, Height: offerHeight, SizeBorder: gui.NoBorder, Padding: gui.NewPadding(0, 14, 0, 8), VAlign: gui.VAlignMiddle, Clip: true,
+			A11YRole: gui.AccessRoleListItem, A11YState: gui.AccessStateDisabled, A11YCfg: gui.A11YCfg{A11YLabel: o.Value}, Content: []gui.View{l.text(o.Value, l.small, l.c.Muted)},
+		})
+	}
 	more := o.About
-	if more == "" {
+	if o.Count > 0 {
 		more = core.Count(o.Count)
 		says = more + " objects"
 	}
@@ -204,16 +217,35 @@ func (l *List) filterChanged(w *gui.Window) {
 func (l *List) suggest(w *gui.Window) {
 	ask := l.box.Suggest()
 	w.QueueCommand(func(w *gui.Window) { w.ScrollIndexIntoView(l.id("offers"), 0) })
-	switch {
-	case ask == nil:
-		return
-	case l.opt.Facets == nil:
-		l.box.Answer(ask, nil)
+	if ask != nil {
+		l.values(w, ask)
+	}
+}
+
+func (l *List) values(w *gui.Window, ask *realtime.FacetRequest) {
+	if l.opt.Facets == nil {
+		l.box.Answer(ask, realtime.FacetResult{})
 		return
 	}
 	l.opt.Facets([]realtime.FacetRequest{*ask}, func(got []realtime.FacetResult) {
-		l.box.Answer(ask, got[0].Values)
+		l.box.Answer(ask, got[0])
 		w.InvalidateLayout()
+	})
+}
+
+// count asks for the values of a column again, in a moment, while they are
+// offered and the rows change.
+func (l *List) count(w *gui.Window) {
+	if l.counting != nil || l.closed || l.box.Again() == nil {
+		return
+	}
+	l.counting = time.AfterFunc(recount, func() {
+		w.QueueCommand(func(w *gui.Window) {
+			l.counting = nil
+			if ask := l.box.Again(); ask != nil && !l.closed {
+				l.values(w, ask)
+			}
+		})
 	})
 }
 
@@ -221,6 +253,15 @@ func (l *List) choose(w *gui.Window, i int) {
 	l.box.Choose(i)
 	l.filterChanged(w)
 	l.FocusFilter(w)
+	// The caret goes behind what was not typed: by the key for that, as the
+	// toolkit has no other way, once the input has the text.
+	w.QueueCommand(func(w *gui.Window) {
+		w.QueueCommand(func(w *gui.Window) {
+			if w.IsFocus(l.id("filter")) {
+				w.EventFn(&gui.Event{Type: gui.EventKeyDown, KeyCode: gui.KeyEnd})
+			}
+		})
+	})
 }
 
 func (l *List) drop(w *gui.Window, i int) {
@@ -259,7 +300,7 @@ func (l *List) onFilterKey(ctx gui.EventCtx) {
 		return
 	}
 	b, w := &l.box, ctx.Window
-	open := len(b.Offers) > 0
+	open := len(b.Offers) > 0 && !b.Offers[0].Note
 	switch key := ctx.Event.KeyCode; {
 	case open && (key == gui.KeyDown || key == gui.KeyUp):
 		if key == gui.KeyDown {

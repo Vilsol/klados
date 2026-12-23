@@ -47,7 +47,7 @@ func TestTheFilterBox(t *testing.T) {
 	// With nothing typed the qualifiers are offered, none is taken by itself.
 	r.l.FocusFilter(r.w)
 	r.w.FrameFn()
-	testza.AssertEqual(t, []string{"label:", "annotation:", "name:", "namespace:"}, r.offered())
+	testza.AssertEqual(t, []string{"label:", "annotation:", "name:", "namespace:", "column:"}, r.offered())
 	r.press(gui.KeyEnter)
 	testza.AssertTrue(t, r.w.IsFocus("list:rows"))
 	testza.AssertEqual(t, 0, len(r.offered()))
@@ -72,7 +72,7 @@ func TestTheFilterBox(t *testing.T) {
 	r.until("its pods", func() bool { return r.l.T.Total() == 20 })
 
 	// Escape: first the suggestions, then the filter, then the box.
-	testza.AssertEqual(t, 4, len(r.offered()))
+	testza.AssertEqual(t, 5, len(r.offered()))
 	r.press(gui.KeyEscape)
 	testza.AssertEqual(t, 0, len(r.offered()))
 	r.box("ns:"+last, "")
