@@ -169,6 +169,9 @@ func TestScreensOfOverviews(t *testing.T) {
 			r.until(gvr, func() bool {
 				return r.page != nil && r.held.page == nil && r.page.on == detail.Overview && settled(r.tab())
 			})
+			if gvr == synthetic.GVRPods {
+				r.see("OOMKilled")
+			}
 			name := gvr[strings.LastIndexByte(gvr, '.')+1:] + "-" + theme
 			r.shot(name+"-beside", 1)
 			r.sh.SetFull(true)

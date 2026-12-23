@@ -515,7 +515,7 @@ func (in *inputs) bind(e *evaluation) (bound, bool) {
 				in.counts.views[key].tally(in.tallies[v.Name])
 			}
 		}
-		b.Views = in.counts.summaries(in.deps.Views, keys, in.tallies)
+		b.Views = in.counts.summaries(in.deps.Views, keys, in.tallies, in.req.Plugin == ui.App)
 	}
 	out.spent = in.room - left
 	in.bound = out
