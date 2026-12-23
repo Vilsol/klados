@@ -34,6 +34,8 @@ const (
 	Failed
 	// Chips are the texts of Parts, next to each other.
 	Chips
+	// Spark is Text behind a line of what it was before.
+	Spark
 )
 
 // Tone is what a value means for its reader, and so its colour.
@@ -82,8 +84,12 @@ type Cell struct {
 	Tone Tone
 	// Fraction of a Progress, 0 to 1.
 	Fraction float32
+	// Line of a Spark: x and y in turn, 0 to 1 and upwards. Do not change it.
+	Line []float32
 	// Parts of a Chips; Text has all of them.
 	Parts []string
+	// Tip says more than what follows from the Kind.
+	Tip string
 	// Mono is a Text in the font of code, Link one that leads somewhere, Dot a
 	// Badge that is a dot before its text.
 	Mono, Link, Dot bool
@@ -424,7 +430,7 @@ func (f *formatter) row(rec *realtime.Record, cols []Column) *Row {
 		says := c.Text
 		if c.Kind == Failed {
 			says = "evaluation failed"
-		} else if (c.Kind >= Pending && c.Kind != Chips) || c.turns() || (col.From != nil && says == rec.Name) {
+		} else if (c.Kind >= Pending && c.Kind < Chips) || c.turns() || (col.From != nil && says == rec.Name) {
 			says = ""
 		}
 		if col.ID != NameID && says != "" {
@@ -452,7 +458,7 @@ func (r *Row) looksLike(o *Row) bool {
 	for i := range r.Cells {
 		a, b := &r.Cells[i], &o.Cells[i]
 		if a.Kind != b.Kind || !a.at.Equal(b.at) || a.Terminating != b.Terminating || (!a.turns() && (a.Text != b.Text || a.Fraction != b.Fraction)) || len(a.Containers) != len(b.Containers) ||
-			a.Tone != b.Tone || a.Link != b.Link || !slices.Equal(a.Parts, b.Parts) {
+			a.Tone != b.Tone || a.Link != b.Link || !slices.Equal(a.Parts, b.Parts) || !slices.Equal(a.Line, b.Line) {
 			return false
 		}
 		for j := range a.Containers {

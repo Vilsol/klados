@@ -70,6 +70,10 @@ type Options struct {
 	// Save keeps what the user changed of the Layout; nil goes back to that of
 	// the kind.
 	Save func(*config.GVRColumnPrefs)
+	// Seen is told of the objects on screen when the rows are drawn, and says when
+	// it is to be told again at the latest, the zero time for never. Nil is
+	// nobody.
+	Seen func(now time.Time, rows []realtime.ObjectKey) (again time.Time)
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
 	// Top is how far to scroll once there are so many rows.
@@ -99,6 +103,9 @@ type Table struct {
 	follows        bool
 	column         func(*Column)
 	left           float32
+
+	tell   func(time.Time, []realtime.ObjectKey) time.Time // Options.Seen
+	tellAt time.Time
 
 	now      time.Time
 	openedAt time.Time
@@ -144,7 +151,7 @@ type Table struct {
 func New(o Options) *Table {
 	t := &Table{
 		query: o.Query, save: o.Save, clock: o.Now, column: o.Column, rowH: float64(o.RowHeight), gutter: o.Gutter, picking: o.Picking, follows: o.Follows, begin: o.Top,
-		byUID: map[string]*Row{}, old: map[string]*Row{}, placed: map[string]int{}, pointer: -1,
+		tell: o.Seen, byUID: map[string]*Row{}, old: map[string]*Row{}, placed: map[string]int{}, pointer: -1,
 	}
 	if t.clock == nil {
 		t.clock = time.Now
@@ -293,6 +300,11 @@ func (t *Table) Poll() bool {
 	t.dropGone()
 	t.tick()
 	t.noteBody()
+	if !t.tellAt.IsZero() && !t.now.Before(t.tellAt) {
+		// Whoever wants to know is told once the rows are drawn, if they are.
+		t.tellAt = time.Time{}
+		t.version++
+	}
 	return t.version != before
 }
 
@@ -334,6 +346,9 @@ func (t *Table) Wake() time.Time {
 	}
 	if t.Body() == BodyBlank {
 		sooner(t.openedAt.Add(quiet))
+	}
+	if !t.tellAt.IsZero() {
+		sooner(t.tellAt)
 	}
 	for _, r := range t.onScreen() {
 		for i := range r.Cells {
@@ -385,6 +400,13 @@ func (t *Table) Frame(width, height float32) bool {
 	t.dropGone()
 	t.tick()
 	t.noteBody()
+	if t.tell != nil {
+		var keys []realtime.ObjectKey
+		for _, r := range t.onScreen() {
+			keys = append(keys, r.Key)
+		}
+		t.tellAt = t.tell(t.now, keys)
+	}
 	return t.easing
 }
 

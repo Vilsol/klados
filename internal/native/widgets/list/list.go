@@ -144,6 +144,8 @@ type List struct {
 	timeAt time.Time
 	closed bool
 
+	points []float32 // of the line that is drawn
+
 	// Draws counts the canvases drawn, for tests.
 	Draws int
 }

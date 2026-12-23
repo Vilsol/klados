@@ -176,6 +176,9 @@ type Backend interface {
 	// (services.MetricsService.GetResourceMetrics), once, and ReadPluginMetrics
 	// what plugins ask Prometheus about it, by the name of the plugin.
 	ReadMetrics(ctx context.Context, ref realtime.ObjectRef, minutes int, fn func(*metrics.MetricsResponse, error))
+	// ReadRowMetrics reads that of some rows of the list of pods or nodes, by the
+	// name of the row (services.MetricsService.GetRowMetrics).
+	ReadRowMetrics(ctx context.Context, id cluster.ContextID, gvr string, rows []realtime.ObjectKey, fn func(map[realtime.ObjectKey][]metrics.MetricResult, error))
 	ReadPluginMetrics(ctx context.Context, ref realtime.ObjectRef, minutes int, fn func(map[string][]metrics.MetricResult, error))
 
 	// AllowsWrites says whether the client was started to change clusters at
