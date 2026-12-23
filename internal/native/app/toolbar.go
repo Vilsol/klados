@@ -185,6 +185,9 @@ func (a *App) ended(w *gui.Window) {
 			if problems := c.Problems(); len(problems) > 0 {
 				toast.Details = problems[0].Text
 			}
+			if len(c.Objects) > 1 {
+				toast.Button, toast.Do = "Show what happened", func() { a.showChange(w, c) }
+			}
 			a.toasts.Tell(w, toast)
 		}
 		return c.Finished

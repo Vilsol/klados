@@ -1,6 +1,10 @@
 package app
 
 import (
+	"strconv"
+	"strings"
+	"time"
+
 	"github.com/go-gui-org/go-gui/gui"
 
 	"github.com/Vilsol/klados/internal/native/look"
@@ -21,6 +25,8 @@ const (
 	maxSide       = 480
 	minObject     = 340
 	minList       = 260
+
+	doubleClick = 400 * time.Millisecond
 )
 
 func (a *App) view(w *gui.Window) gui.View {
@@ -31,7 +37,6 @@ func (a *App) view(w *gui.Window) gui.View {
 	}
 	width, _ := w.WindowSize()
 	if a.room = float32(width); a.sideShown(w) {
-		a.sideWidth = min(max(a.sideWidth, minSide), maxSide)
 		a.room -= a.sideWidth + gripWidth
 	}
 	a.term.shells.Hide()
@@ -64,69 +69,6 @@ func box(sizing gui.Sizing, color gui.Color, content ...gui.View) gui.View {
 	})
 }
 
-func (a *App) header(w *gui.Window, c *look.Colors) gui.View {
-	icon := func(id, sign, says string, enabled bool, do func()) gui.View {
-		return look.Button{ID: "header:" + id, Icon: sign, Says: says, Bare: true, Disabled: !enabled, Do: func(*gui.Window) { do() }}.View(c)
-	}
-	width, _ := w.WindowSize()
-	// What the rest of the bar leaves to the name of the cluster and the
-	// namespaces: the mark is on every screen.
-	names := float32(width) - 380
-	if width >= narrowWindow {
-		names -= 130
-	}
-	snap := a.sh.Snapshot()
-	content := []gui.View{
-		icon("back", gui.IconArrowLeft, "Go back", a.sh.CanGoBack(), a.sh.Back),
-		icon("forward", gui.IconArrowRight, "Go forward", a.sh.CanGoForward(), a.sh.Forward),
-		a.clusterButton(w, c, min(names*0.6, 320)),
-	}
-	if snap.Active != "" {
-		content = append(content, look.Button{
-			ID: "header:namespaces", Label: look.Cut(w, a.sh.Selection(), 12, false, min(names*0.4, 200)) + "  ▾", Says: "Namespaces: " + a.sh.Selection(), Do: a.openNamespaces,
-		}.View(c))
-	}
-	content = append(content, look.Gap())
-	if width >= narrowWindow {
-		content = append(content, look.Button{ID: "header:find", Icon: gui.IconSearch, Label: "Find…   Ctrl+K", Says: "Find a kind, a cluster or a command", Do: a.togglePalette}.View(c))
-	}
-	tone := list.Warn
-	if a.sh.AllowsWrites() {
-		tone = list.Bad
-	}
-	content = append(content, look.Badge(Mark(a.sh.AllowsWrites()), c.Tones[tone]))
-	return gui.Row(gui.ContainerCfg{
-		ID: "header:bar", Sizing: gui.FillFixed, Height: headerHeight, Color: c.Surface, Padding: gui.NewPadding(0, 12, 0, 8), Spacing: gui.SpacingPx(8),
-		SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), VAlign: gui.VAlignMiddle, Clip: true, A11YRole: gui.AccessRoleToolbar,
-		A11YCfg: gui.A11YCfg{A11YLabel: "Header"}, Content: content,
-	})
-}
-
-// clusterButton says which cluster is on screen, and switches.
-func (a *App) clusterButton(w *gui.Window, c *look.Colors, room float32) gui.View {
-	label, says, dot := "Clusters", "Switch cluster", c.Muted
-	snap := a.sh.Snapshot()
-	if kc, ok := snap.Context(snap.Active); ok {
-		conn := shell.ConnectionOf(kc)
-		label, dot = kc.DisplayName, dotOf(c, conn.Tone)
-		says = "Cluster " + label + ", " + conn.Label + ". Switch cluster"
-	}
-	return gui.Button(gui.ButtonCfg{
-		ID: "header:cluster", Padding: gui.NewPadding(4, 10, 4, 10), SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4),
-		Colors:  gui.ColorSet{Base: c.Bg, Hover: c.Hover, Click: c.Hover, Focus: c.Bg, Border: c.Border, BorderFocus: c.Accent},
-		A11YCfg: gui.A11YCfg{A11YLabel: says},
-		Content: []gui.View{
-			look.Dot(dot, 8),
-			look.Strong(look.CutMiddle(w, label, 13, true, room), c.Fg, 13),
-			look.Small("▾", c.Muted),
-		},
-		OnClick: func(ctx gui.EventCtx) {
-			a.openSwitcher(ctx.Window)
-			ctx.Consume()
-		},
-	})
-}
-
 // dotOf is the colour of a sign without words.
 func dotOf(c *look.Colors, t list.Tone) gui.Color {
 	switch t {
@@ -145,7 +87,7 @@ func dotOf(c *look.Colors, t list.Tone) gui.Color {
 func (a *App) banner(b shell.Banner, c *look.Colors) gui.View {
 	t := c.Tones[b.Tone]
 	style := gui.CurrentTheme().TextStyleBody
-	style.Color, style.Size = t.Text, 12
+	style.Color, style.Size = t.Text, look.Size(12)
 	content := []gui.View{gui.Column(gui.ContainerCfg{
 		Sizing: gui.FillFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder,
 		Content: []gui.View{gui.Text(gui.TextCfg{Text: b.Text, TextStyle: style, Mode: gui.TextModeWrap, Sizing: gui.FillFit})},
@@ -165,7 +107,7 @@ func (a *App) status(w *gui.Window, c *look.Colors) gui.View {
 	var content []gui.View
 	if kc, ok := snap.Context(snap.Active); ok {
 		conn := shell.ConnectionOf(kc)
-		content = append(content, look.Dot(dotOf(c, conn.Tone), 7), look.Small(conn.Label, c.Muted))
+		content = append(content, look.Dot(dotOf(c, conn.Tone), 7), a.link("status:connection", conn.Label, "Connection: "+conn.Label+". What can be done", c, func() { a.openConnection(w) }))
 		if kc.ServerVersion != "" {
 			content = append(content, look.Small("·  Kubernetes "+kc.ServerVersion, c.Muted))
 		}
@@ -186,9 +128,9 @@ func (a *App) status(w *gui.Window, c *look.Colors) gui.View {
 			A11YCfg: gui.A11YCfg{A11YLabel: said}, Content: []gui.View{look.Strong(look.CutMiddle(w, said, 12, true, max(float32(width)-360, 200)), c.Fg, 12)},
 		}))
 	} else if width, _ := w.WindowSize(); width >= narrowWindow {
-		hint := "? for the keys"
+		hint := a.hint([2]string{"shortcut-help", "the keys"})
 		if !a.sh.AllowsWrites() {
-			hint = "Read-only: nothing here changes a cluster  ·  " + hint
+			hint = strings.TrimSuffix("Read-only: nothing here changes a cluster  ·  "+hint, "  ·  ")
 		}
 		content = append(content, look.Gap(), look.Small(hint, c.Muted))
 	}
@@ -212,7 +154,7 @@ func (a *App) body(w *gui.Window, c *look.Colors) gui.View {
 	}
 	var parts []gui.View
 	if a.sideShown(w) {
-		parts = append(parts, a.sidebar(w, c, a.sideWidth), a.gripView("side:grip", c, func(x float32) { a.sideWidth = x - gripWidth/2 }))
+		parts = append(parts, a.sidebar(w, c, a.sideWidth), a.gripView(w, sideGrip, c, "Width of the sidebar", a.sideWidth, 1, a.sizeSide, sideWidth))
 	}
 	return row(append(parts, a.overBottom(w, c, a.room, a.content))...)
 }
@@ -226,9 +168,8 @@ func (a *App) content(w *gui.Window, c *look.Colors) gui.View {
 	if !a.beside() {
 		return a.object(w, c, a.room)
 	}
-	width, _ := w.WindowSize()
 	size := a.besideWidth()
-	return row(main, a.gripView("object:grip", c, func(x float32) { a.objectWidth = float32(width) - x - gripWidth/2 }), a.object(w, c, size))
+	return row(main, a.gripView(w, objectGrip, c, "Width of the object", size, -1, func(width float32) { a.objectWidth = width }, a.room/2), a.object(w, c, size))
 }
 
 // besideWidth is that of an object beside its list.
@@ -254,6 +195,7 @@ func (a *App) toggleSidebar(w *gui.Window) {
 		a.overThere = !a.overThere
 	} else {
 		a.sh.Sidebar.Hidden = !a.sh.Sidebar.Hidden
+		a.keepSide()
 	}
 	if !a.sideShown(w) {
 		a.home = true
@@ -262,18 +204,51 @@ func (a *App) toggleSidebar(w *gui.Window) {
 	}
 }
 
-// gripView is a line that is dragged to size what is beside it.
-func (a *App) gripView(id string, c *look.Colors, to func(x float32)) gui.View {
+// gripView is the line between two parts of the window, to size one of them by
+// with the mouse or the keyboard: the one to its left if side is 1, to its right
+// if -1. A second click makes that as wide as it was at first.
+func (a *App) gripView(w *gui.Window, id string, c *look.Colors, says string, width, side float32, to func(float32), first float32) gui.View {
 	color := c.Border
-	if a.grip == id {
+	if a.grip == id || w.IsFocus(id) {
 		color = c.Accent
 	}
 	return gui.Row(gui.ContainerCfg{
-		ID: id, Sizing: gui.FixedFill, Width: gripWidth, Color: c.Bg, Padding: gui.NewPadding(0, 2, 0, 2),
+		ID: id, Focusable: true, Sizing: gui.FixedFill, Width: gripWidth, Color: c.Bg, Padding: gui.NewPadding(0, 2, 0, 2),
 		SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Hover: gui.HoverStyle{Color: c.Accent, Cursor: gui.CursorResizeEW}, A11YRole: gui.AccessRoleSplitter,
-		A11YCfg:     gui.A11YCfg{A11YLabel: "Drag to resize"},
-		Content:     []gui.View{box(gui.FillFill, color)},
-		OnMouseDown: a.drags(id, func(e *gui.Event) { to(e.MouseX) }),
+		A11YCfg: gui.A11YCfg{A11YLabel: says, A11YDescription: strconv.Itoa(int(width)) + " pixels. Left and Right change it, Home makes it as it was at first"},
+		Content: []gui.View{box(gui.FillFill, color)},
+		OnMouseDown: func(ctx gui.EventCtx) {
+			now := a.now()
+			again := a.gripped == id && now.Sub(a.grippedAt) < doubleClick
+			if a.gripped, a.grippedAt = id, now; again {
+				to(first)
+				ctx.Consume()
+				return
+			}
+			from := width + gripWidth/2 // the middle of the line
+			if side < 0 {
+				window, _ := ctx.Window.WindowSize()
+				from = float32(window) - from
+			}
+			a.drags(id, func(e *gui.Event) { to(width + side*(e.MouseX-from)) })(ctx)
+		},
+		OnKeyDown: func(ctx gui.EventCtx) {
+			if ctx.Event.Modifiers != 0 {
+				return
+			}
+			switch ctx.Event.KeyCode {
+			case gui.KeyLeft:
+				to(width - side*gripStep)
+			case gui.KeyRight:
+				to(width + side*gripStep)
+			case gui.KeyHome:
+				to(first)
+			default:
+				return
+			}
+			ctx.Consume()
+			ctx.Window.InvalidateLayout()
+		},
 	})
 }
 

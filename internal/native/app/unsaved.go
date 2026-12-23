@@ -202,6 +202,17 @@ func (a *App) disconnect(w *gui.Window, id cluster.ContextID) {
 
 // quit closes the window, once nothing would be lost with it.
 func (a *App) quit(w *gui.Window) {
+	if len(a.doing) > 0 {
+		a.asks(w, &question{
+			title: "Quit now?", text: a.doing[0].Doing() + " goes on. What is not begun yet will not be done.", keep: "Stay", lose: "Quit",
+			done: func(lose bool) {
+				if lose {
+					w.Close()
+				}
+			},
+		})
+		return
+	}
 	if a.dialog != nil {
 		a.leaveDialog(func() { a.quit(w) })
 		return

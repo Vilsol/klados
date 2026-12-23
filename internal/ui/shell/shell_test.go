@@ -461,6 +461,54 @@ func TestSidebar(t *testing.T) {
 	b.Out(rows())
 }
 
+func TestSidebar_FavouritesAndTyping(t *testing.T) {
+	snap := snapshot()
+	kept := 0
+	b := Sidebar{Kept: func() { kept++ }}
+	rows := func() []SideRow { return b.Rows(snap) }
+	b.ToggleFavorite("acme.cert-manager.io.v1.orders")
+	b.ToggleFavorite("core.v1.pods")
+	b.ToggleFavorite("gone.example.com.v1.things")
+	testza.AssertEqual(t, 3, kept)
+	testza.AssertEqual(t, []string{"0 Favourites", "1 Order", "1 Pods", "0 Workloads", "1 Pods", "1 Jobs", "0 Config", "0 Custom Resources", "0 Event Stream"}, labels(rows()))
+	testza.AssertTrue(t, &rows()[0] == &rows()[0], "nothing changed, and nothing is made again")
+
+	b.Move(rows(), 2)
+	testza.AssertEqual(t, "core.v1.pods", b.Kind(snap))
+	b.ToggleFavorite("core.v1.pods")
+	testza.AssertEqual(t, "kind:core.v1.pods", rows()[b.At(rows())].Key)
+	b.Out(rows())
+	b.Out(rows())
+	testza.AssertEqual(t, map[string]bool{"group:Workloads": false}, b.Open)
+
+	b.Type(snap, "o")
+	b.Type(snap, "r")
+	b.Type(snap, "d")
+	testza.AssertEqual(t, "acme.cert-manager.io.v1.orders", b.Kind(snap))
+	testza.AssertEqual(t, []string{"0 Custom Resources", "1 cert-manager.io", "2 acme", "3 Order"}, labels(rows()))
+	b.Type(snap, "")
+	testza.AssertEqual(t, "or", b.Filter)
+}
+
+func BenchmarkSidebar(b *testing.B) {
+	snap := &state.Snapshot{}
+	for i := range 200 {
+		n := state.Node{Label: fmt.Sprint("group", i), Suffix: fmt.Sprint("group", i)}
+		for j := range 10 {
+			n.Kinds = append(n.Kinds, state.SidebarKind{GVR: fmt.Sprintf("group%d.v1.kind%ds", i, j), Label: fmt.Sprint("Kind", j), Available: true})
+		}
+		snap.Custom = append(snap.Custom, n)
+	}
+	side := Sidebar{Open: map[string]bool{customKey: true}}
+	for _, n := range snap.Custom {
+		side.Open["node:"+n.Suffix] = true
+	}
+	for b.Loop() {
+		side.rows = nil
+		side.Rows(snap)
+	}
+}
+
 func TestNamespaces_FavouritesAndTheLastUsedFirst(t *testing.T) {
 	m := uitest.New(t, map[string]synthetic.Config{"a": uitest.Pods(30), "b": uitest.Pods(7)})
 	w := open(t, m)
@@ -590,7 +638,7 @@ func TestCursor(t *testing.T) {
 func TestPalette(t *testing.T) {
 	commands := []Command{{Title: "Certificate", Detail: "cert-manager.io"}, {Title: "Pods"}, {Title: "PodDisruptionBudgets"}, {Title: "prod · work.yaml"}, {Title: "Go back"}, {Title: "HPAs"}}
 	find := func(q string) (out []string) {
-		for _, c := range search(commands, q) {
+		for _, c := range grouped(search(entries(commands), q), false, q == "") {
 			out = append(out, c.Title)
 		}
 		return out
@@ -615,8 +663,8 @@ func TestPalette_HasTheKindsAndClusters(t *testing.T) {
 		}
 		return out
 	}
-	testza.AssertEqual(t, []string{"a", "b", "Quit"}, titles())
-	w.Found(p)[1].Do()
+	testza.AssertEqual(t, []string{"Quit", "a", "b"}, titles())
+	w.Found(p)[2].Do()
 	testza.AssertEqual(t, w.id("b"), w.Place().Context)
 	p.SetQuery("deploy")
 	testza.AssertEqual(t, "Deployments", titles()[0])

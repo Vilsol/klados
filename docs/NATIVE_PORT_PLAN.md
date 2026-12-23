@@ -2107,8 +2107,8 @@ the pointer 0.78 (1.1), one with new samples in a chart 1.6 (2.1). At rest none 
 
 | Task | What | Depends on |
 |---|---|---|
-| N7.1 | Command palette (contexts by display name, kinds, actions, plugin commands) | 2 |
-| N7.2 | Shortcut registry with focus modes, help dialog, keybinding settings | 1 |
+| N7.1 | **Done**, but for plugin commands (N7.13). Command palette (contexts by display name, kinds, actions, plugin commands) | 2 |
+| N7.2 | **Done**, but for changing the keys here (N7.3). Shortcut registry with focus modes, help dialog, keybinding settings | 1 |
 | N7.3 | Settings: general and appearance (theme, accent, font size, container colours) | 1 |
 | N7.4 | Settings: cluster (read-only, realtime loading, Prometheus, favourites, remove a kubeconfig) | N2.1 |
 | N7.5 | Settings: columns, filters, volume browser, cluster list | N2.4, N2.9 |
@@ -2116,15 +2116,65 @@ the pointer 0.78 (1.1), one with new samples in a chart 1.6 (2.1). At rest none 
 | N7.7 | Plugin settings through the `settings` slot | plugin UI T32 |
 | N7.8 | Port-forwards page, dialog and sidebar section | N2.1 |
 | N7.9 | Cluster list complete: kubeconfig issues, import dialog, twins | N2.12 |
-| N7.10 | Header: cluster switcher, namespaces, connection, active drains | 1 |
-| N7.11 | Sidebar complete: CRD tree, plugin entries, resize, collapse | 1 |
-| N7.12 | Session restore of tabs; toasts; theme switching while running | 1 |
+| N7.10 | **Done**, but for drains, which the client cannot start yet. Header: cluster switcher, namespaces, connection, active drains | 1 |
+| N7.11 | **Done**, but for plugin entries (N7.13). Sidebar complete: CRD tree, plugin entries, resize, collapse | 1 |
+| N7.12 | **Done.** Session restore of tabs; toasts; theme switching while running | 1 |
 | N7.13 | Plugin global slots as templates: header widget, status bar, command | plugin UI T31 |
 | N7.14 | Native checks 47, 49, 51, 56, 60 (the identity checks not covered earlier) | N7.1, N7.9 |
 | N7.15 | Native checks 48, 54, 61 to 63 (palette, Helm) | N7.1 |
 
 All in `internal/native/app/` and `internal/ui/state/`. Three agents per
 group of mostly separate screens.
+
+#### 7.10.1 The frame of the window (N7.1, N7.2, N7.10 to N7.12)
+
+**Shortcuts** (`internal/native/app/shortcuts.go`; what a chord is and how
+conflicts end is `internal/ui/keys`). `commandList` is the one registry: the help,
+the palette and the hints come from it, `widgetGroups` beside it says which keys a
+part of the window has for itself. An `id` is the web app's where that has the
+command, as config.json keeps the user's keys (`keybindings`) under it: they are
+used and shown here, and changed in the desktop app. The user's choice of a key comes before klados'
+own; the help says what lost its key, and why one of the user's cannot be used.
+None works in a shell. In a text those work that the text has no use for; over a
+picker or a dialog only those that say so. A key that a part of the window has a use
+for too (`/`, Ctrl+F, Delete, Ctrl+A, Ctrl+Shift+C) goes to that first.
+`TestKeys_NoTwoCommandsHaveTheSame` finds a conflict.
+
+**The palette** (`internal/ui/shell/palette.go`) has the headings of the web app in
+its order, with objects of the open list, places and saved filters among them. What
+the web app finds is found; as here the best match is chosen by Enter, the group of the
+best match comes first, where the web app keeps its order. Before anything is typed it
+has the first 20 of each group. Measured: a search through 1,000 contexts and 2,000
+kinds takes 0.2 ms (`BenchmarkPalette`).
+
+**The header** (`header.go`) has a button for a connection that is not as it should
+be, with its cause and what can be done, also behind the word in the status bar; and
+one for what goes on: changes (the dialog of a bulk change can be put aside while it
+runs) and exports, with progress and the way back. Quitting asks while a change goes on.
+
+**The sidebar** keeps its width, what is open in it and whether it is there. It has
+favourites (Ctrl+D or the star), which the web app does not have. Typing in the tree
+filters it. Its rows are made again only when something changes: 0.34 ms for 2,000
+kinds, all open (`BenchmarkSidebar`).
+
+**The next start** is where the last run ended: list, filter, scroll place, object and
+its tab, whole page or not, and the logs of the bottom panel. Nothing is connected for
+that, an object of a disconnected cluster does not come back, and a terminal comes back
+as the first tab, as it would start a shell. A crash loses at most what
+was filtered and scrolled since the last step.
+
+**Colours and text size** are switched while it runs (palette; Ctrl++, Ctrl+-,
+Ctrl+0) and kept in `session-native.json` over the settings. `look.Theme` makes a
+theme for a text size, and every text takes its size from it (`look.Size`); what is
+kept by theme is kept under its name, so nothing keeps the old look:
+`TestAppearance_SwitchedWhileRunning` compares the window with one started so, pixel by pixel.
+
+**Differs from the web app**: news of what went well is in the status bar and not a
+toast; the text size changes texts and not the room around them.
+
+**Missing**: the text of templates (`Place.style` in `widgets/tmpl`), logs and shells does
+not follow the text size: a `look.Size` where they set one is all it takes. The accent colour
+(N7.3). Not tried: a screen, a real screen reader, a change of the system's colours.
 
 **Gate.** All 55 H checks green; every route, panel and dialog of section 2 has
 a native counterpart or a recorded reason not to.

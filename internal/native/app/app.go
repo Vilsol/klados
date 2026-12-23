@@ -95,8 +95,11 @@ type App struct {
 	panels   *panelview.Session
 	toasts   tmpl.Toasts
 
-	w   *gui.Window
-	now func() time.Time
+	w         *gui.Window
+	now       func() time.Time
+	shortcuts []shortcut
+	// logsLeft were open in the bottom panel in the last run, and are not yet.
+	logsLeft []session.BottomLog
 
 	overlay overlay
 	// change is asked about, or being done, in a dialog; nil for none.
@@ -126,6 +129,9 @@ type App struct {
 	// overThere: the sidebar is shown over a window too narrow for it.
 	overThere bool
 	grip      string // what is being dragged
+	// gripped was pressed last, at grippedAt.
+	gripped   string
+	grippedAt time.Time
 	// room is that of the list and the object, which the sidebar leaves.
 	room float32
 }
@@ -143,7 +149,7 @@ func Run(ctx context.Context, svc *boot.Services, title string) {
 
 // New is the client over running services. Close ends it.
 func New(svc *boot.Services, title string) *App {
-	return &App{svc: svc, title: title, sideWidth: 232, home: true, chosen: map[string]string{}, tabsOf: detail.Tabs, panels: panelview.NewSession(), now: time.Now}
+	return &App{svc: svc, title: title, home: true, chosen: map[string]string{}, tabsOf: detail.Tabs, panels: panelview.NewSession(), now: time.Now}
 }
 
 // WindowCfg is the main window.
@@ -171,23 +177,17 @@ func (a *App) init(w *gui.Window) {
 	a.w = w
 	slox.Debug(a.svc.App.Ctx(), "startup", "at", "window")
 	gui.SetTheme(look.ThemeDark)
-	switch a.svc.Settings.ResolveForCluster("").Theme {
-	case "light":
-		w.SetTheme(look.ThemeLight)
-	case "dark":
-		w.SetTheme(look.ThemeDark)
-	default:
-		w.FollowSystemAppearance(look.ThemeLight, look.ThemeDark)
-	}
 	post := func(fn func()) { w.QueueCommand(func(*gui.Window) { fn() }) }
 	ctx, end := context.WithCancel(a.svc.App.Ctx())
 	a.ctx, a.end = ctx, end
 	a.b = inproc.New(a.svc, post)
+	a.dress(w)
 	a.sh = shell.New(ctx, a.b, post, shell.Options{
 		RowHeight: list.RowHeight, CompactRowHeight: list.CompactRowHeight, Gutter: list.Gutter,
 		Changed:   func() { a.changed(w) },
 		Stay:      func(again func()) bool { return a.stays(w, again) },
 		Leftovers: func(l *shell.Leftovers) { a.tellLeftovers(w, l) },
+		Tab:       a.tabToKeep,
 		News: func(l *shell.List) {
 			if l == a.listOf && a.list != nil {
 				a.list.Changed(w)
@@ -195,8 +195,10 @@ func (a *App) init(w *gui.Window) {
 			}
 		},
 	})
+	a.newSide()
 	a.newShells(w)
 	a.newBottom()
+	a.newRestore()
 	a.commands(w)
 	w.SetView(a.view)
 }
@@ -234,12 +236,18 @@ func (a *App) changed(w *gui.Window) {
 		a.arrived(w, a.seen, p)
 		a.seen = p
 	}
+	a.comeBackBelow(w)
+	a.sh.Keep()
 	w.InvalidateLayout()
 }
 
 // Close ends the client after its window w: first what is on screen, then the
 // backend. The window's size is kept in session-native.json.
 func (a *App) Close(w *gui.Window) {
+	if a.sh != nil {
+		a.sh.Keep()
+		a.keepBelow()
+	}
 	if a.list != nil {
 		a.list.Close()
 	}

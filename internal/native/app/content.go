@@ -100,7 +100,7 @@ func (a *App) pageView(p shell.Page, c *look.Colors) gui.View {
 
 func para(s string, color gui.Color) gui.View {
 	style := gui.CurrentTheme().TextStyleBody
-	style.Color, style.Size, style.Align = color, 13, gui.TextAlignCenter
+	style.Color, style.Size, style.Align = color, look.Size(13), gui.TextAlignCenter
 	return gui.Column(gui.ContainerCfg{
 		Sizing: gui.FillFit, MaxWidth: 560, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder,
 		Content: []gui.View{gui.Text(gui.TextCfg{Text: s, TextStyle: style, Mode: gui.TextModeWrap, Sizing: gui.FillFit})},

@@ -72,6 +72,8 @@ type Options struct {
 	Save func(*config.GVRColumnPrefs)
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
+	// Top is how far to scroll once there are so many rows.
+	Top float64
 }
 
 type Table struct {
@@ -80,6 +82,7 @@ type Table struct {
 	save  func(*config.GVRColumnPrefs)
 	clock func() time.Time
 
+	begin      float64 // Options.Top, until it is there
 	lay        Layout
 	filterText string
 	filterAt   time.Time // when to ask for it; zero: that is done
@@ -140,7 +143,7 @@ type Table struct {
 // New is a Table without a source, which shows nothing yet.
 func New(o Options) *Table {
 	t := &Table{
-		query: o.Query, save: o.Save, clock: o.Now, column: o.Column, rowH: float64(o.RowHeight), gutter: o.Gutter, picking: o.Picking, follows: o.Follows,
+		query: o.Query, save: o.Save, clock: o.Now, column: o.Column, rowH: float64(o.RowHeight), gutter: o.Gutter, picking: o.Picking, follows: o.Follows, begin: o.Top,
 		byUID: map[string]*Row{}, old: map[string]*Row{}, placed: map[string]int{}, pointer: -1,
 	}
 	if t.clock == nil {
@@ -286,6 +289,7 @@ func (t *Table) Poll() bool {
 	if t.dirty && !t.now.Before(t.readAt.Add(pace)) {
 		t.read()
 	}
+	t.comeBack()
 	t.dropGone()
 	t.tick()
 	t.noteBody()
@@ -352,6 +356,15 @@ func (t *Table) tick() {
 	}
 }
 
+// comeBack scrolls to Options.Top, once all rows that the filter finds are there:
+// before that more would come above, and take the place along.
+func (t *Table) comeBack() {
+	if t.begin > 0 && t.total > 0 && !t.waiting && t.filterAt.IsZero() && (t.shown.state == realtime.StateLive || t.shown.state == realtime.StatePolling) {
+		t.scrollTo(t.begin)
+		t.read()
+	}
+}
+
 // Frame prepares what a viewport of this size shows. Call it before reading
 // the rows, each time they are drawn. It reports whether the list is still
 // moving, so that another frame should follow.
@@ -368,6 +381,7 @@ func (t *Table) Frame(width, height float32) bool {
 	if t.src != nil && (!t.covered() || (t.dirty && !t.now.Before(t.readAt.Add(pace)))) {
 		t.read()
 	}
+	t.comeBack()
 	t.dropGone()
 	t.tick()
 	t.noteBody()
