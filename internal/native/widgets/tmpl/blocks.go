@@ -130,15 +130,22 @@ func (at Place) empty(e model.Empty) []gui.View {
 }
 
 func (at Place) repeat(k string, d *model.BlockRepeat) []gui.View {
-	var out []gui.View
 	id, n := at.ID(k), len(d.Items)
 	seam := at.seam(k, id, n)
-	for i, item := range d.Items {
-		blocks := at.Blocks(item.Blocks)
+	entry := func(i int) []gui.View {
+		blocks := at.Blocks(d.Items[i].Blocks)
 		if i == seam && len(blocks) > 0 {
 			blocks[0] = at.began(k, id, n, gui.FillFit, blocks[0])
 		}
-		out = append(out, blocks...)
+		return blocks
+	}
+	var out []gui.View
+	if at.notes == nil {
+		out = at.parts(id, n, -1, 16, entry)
+	} else { // each block is a cell
+		for i := range n {
+			out = append(out, entry(i)...)
+		}
 	}
 	if n == 0 {
 		out = at.empty(d.Empty)

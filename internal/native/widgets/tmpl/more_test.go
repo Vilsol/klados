@@ -95,3 +95,67 @@ func TestNoMore(t *testing.T) {
 	r = newRig(t, 600, 600, entries("list", 2, 5, 0))
 	testza.AssertTrue(t, r.reads("3 more not shown") && r.hears(gui.AccessRoleButton, "Show 2 more") == nil)
 }
+
+// Of a long list what is far from the screen is room, and nobody can tell.
+func TestLongList(t *testing.T) {
+	const tabs = 199 // from the first
+	for _, kind := range []string{"repeat", "list", "timeline"} {
+		t.Run(kind, func(t *testing.T) {
+			r := newRig(t, 600, 400, entries(kind, 1000, 1000, 0))
+			size := func() float32 {
+				l, ok := r.w.TestRender(nil).FindByID("page")
+				testza.AssertTrue(t, ok)
+				return l.Children[0].Shape.Height
+			}
+			text := func(i int) bool { return strings.Contains(r.outline(), fmt.Sprintf("entry %d\n", i)) }
+			high := size()
+			testza.AssertTrue(t, text(0) && !text(500) && len(r.desk.nodes) < 500, len(r.desk.nodes))
+
+			// A jump shows what is there in its first frame.
+			r.w.ScrollVerticalTo("page", -high/2)
+			r.w.InvalidateLayout()
+			testza.AssertTrue(t, r.w.FrameFn())
+			testza.AssertTrue(t, text(500) && !text(0) && !text(999))
+			testza.AssertEqual(t, high, size())
+
+			// The keyboard goes through all of them.
+			r.w.ScrollVerticalTo("page", 0)
+			r.w.InvalidateLayout()
+			r.frames(2)
+			seen := map[string]bool{}
+			for range tabs + 1 {
+				r.w.EventFn(&gui.Event{Type: gui.EventKeyDown, KeyCode: gui.KeyTab})
+				r.frames(1)
+				seen[r.w.FocusID()] = true
+			}
+			testza.AssertTrue(t, len(seen) > tabs, len(seen))
+			testza.AssertTrue(t, text(tabs), r.w.FocusID())
+			r.frames(2)
+			to, _ := r.w.TestRender(nil).FindByID(r.w.FocusID())
+			testza.AssertInRange(t, to.Shape.Y, 0, 400-to.Shape.Height, "on the screen")
+		})
+	}
+}
+
+// The arrows go from title to title of a list, and End to the last, drawn or not.
+func TestLongListKeys(t *testing.T) {
+	r := newRig(t, 600, 400, entries("list", 1000, 1000, 0))
+	r.key("panel:0:0:title:open", gui.KeyEnd)
+	r.frames(3)
+	testza.AssertEqual(t, "panel:0:999:title:open", r.w.FocusID())
+	testza.AssertTrue(t, strings.Contains(r.outline(), "entry 999\n"))
+	to, ok := r.w.TestRender(nil).FindByID("panel:0:999:title:open")
+	testza.AssertTrue(t, ok && to.Shape.Y > 0 && to.Shape.Y < 400)
+	r.key("panel:0:999:title:open", gui.KeyHome)
+	r.frames(3)
+	testza.AssertInRange(t, r.w.ScrollVerticalOffset("page"), -20, 0)
+}
+
+// outline is all that a screen reader is told, by line.
+func (r *rig) outline() string {
+	var b strings.Builder
+	for _, n := range r.desk.nodes {
+		b.WriteString(n.Label + "\n")
+	}
+	return b.String()
+}

@@ -85,7 +85,10 @@ func (at Place) listing(id string, t listing) gui.View {
 	if !whole {
 		l = p.long(t.k)
 		if wanted := open || t.text == ""; wanted {
-			l.Want(t.version, t.read, redraw)
+			// Of one with nothing in the model, when its room comes into view.
+			if t.text != "" || l.Of != "" || p.spot(id+":awaited").near {
+				l.Want(t.version, t.read, redraw)
+			}
 			whole = l.Of != "" // the last one until the new one is there
 		} else {
 			whole = l.Of == t.version
@@ -199,7 +202,7 @@ func (at Place) awaited(id string, t listing, comes bool) gui.View {
 	in := at.In(at.Width - 26)
 	lines := max(min(t.lines, t.most), 1)
 	s := memo(in, t.of, "awaited", func() sheet { return in.sheet(make([]panelview.Row, lines), false) })
-	cfg := gui.ContainerCfg{ID: id + ":awaited", Sizing: gui.FixedFit, Width: at.Width, Padding: gui.NewPadding(9, 13, 9, 13)}
+	cfg := gui.ContainerCfg{ID: id + ":awaited", AmendLayout: at.Panel.placed(at.Panel.spot(id + ":awaited")), Sizing: gui.FixedFit, Width: at.Width, Padding: gui.NewPadding(9, 13, 9, 13)}
 	blank := gui.RTF(gui.RTFCfg{RichText: gui.RichText{Runs: s.runs}, Mode: gui.TextModeMultiline})
 	if !comes {
 		return at.group(cfg, blank)

@@ -42,17 +42,19 @@ func (at Place) list(k string, d *model.BlockList) gui.View {
 		}
 	}
 	at.keep(id, stops)
-	rows, seam := make([]gui.View, 0, 2*len(items)), at.seam(k, id, len(items))
-	for i := range items {
+	seam := at.seam(k, id, len(items))
+	focus := at.Window.FocusID()
+	stop := slices.IndexFunc(names, func(name string) bool { return strings.HasPrefix(focus, id+":"+name+":") })
+	rows := at.parts(id, len(items), stop, 0, func(i int) (out []gui.View) {
 		if i > 0 {
-			rows = append(rows, gui.Row(bare(gui.ContainerCfg{Sizing: gui.FillFixed, Height: 1, Color: at.Colors.Border.WithOpacity(0.6)})))
+			out = append(out, gui.Row(bare(gui.ContainerCfg{Sizing: gui.FillFixed, Height: 1, Color: at.Colors.Border.WithOpacity(0.6)})))
 		}
 		row := at.item(id+":"+names[i], title(i), &items[i], stops)
 		if i == seam {
 			row = at.began(k, id, len(items), gui.FillFit, row)
 		}
-		rows = append(rows, row)
-	}
+		return append(out, row)
+	})
 	return at.column(8, append([]gui.View{at.listOf(rows...)}, more...)...)
 }
 
@@ -103,6 +105,13 @@ func (at Place) item(id, titleID string, d *model.BlockListItemsElem, stops []st
 	}
 	ink := Ink{Size: medium}
 	var text gui.View
+	in.Keys = func(ctx gui.EventCtx) {
+		if to, ok := step(ctx.Event.KeyCode, slices.Index(stops, ctx.Window.FocusID()), len(stops)); ok {
+			ctx.Window.SetFocus(stops[to])
+			ctx.Window.InvalidateLayout()
+			ctx.Consume()
+		}
+	}
 	switch {
 	case d.OnClick != nil && at.Panel.actions.Can(d.OnClick):
 		ink.Color = c.Link
@@ -136,17 +145,6 @@ func (at Place) item(id, titleID string, d *model.BlockListItemsElem, stops []st
 	}
 	cfg := bare(gui.ContainerCfg{
 		ID: id, Padding: gui.NewPadding(6, 0, 6, 0), Spacing: gui.SpacingPx(12), A11YRole: gui.AccessRoleListItem, Content: content,
-		OnKeyDown: func(ctx gui.EventCtx) {
-			focus, w := ctx.Window.FocusID(), ctx.Window
-			if focus != titleID+leadSuffix(d) {
-				return
-			}
-			if to, ok := step(ctx.Event.KeyCode, slices.Index(stops, focus), len(stops)); ok {
-				w.SetFocus(stops[to])
-				w.InvalidateLayout()
-				ctx.Consume()
-			}
-		},
 	})
 	if apart {
 		cfg.Spacing = gui.SpacingPx(4)
@@ -281,8 +279,8 @@ func (at Place) timeline(k string, d *model.BlockTimeline) gui.View {
 		return at.column(8, append([]gui.View{at.Text("Nothing to show", Ink{Color: c.Muted})}, more...)...)
 	}
 	names := memo(at, d, "names", func() []string { return panelview.Names(len(items), func(i int) string { return string(items[i].K) }) })
-	views, seam := make([]gui.View, len(items)), at.seam(k, id, len(items))
-	for i := range items {
+	seam := at.seam(k, id, len(items))
+	views := at.parts(id, len(items), -1, 0, func(i int) []gui.View {
 		item := &items[i]
 		tone, last := string(panelview.Or(item.Tone, "neutral")), i == len(items)-1
 		in := at.In(at.Width - 28)
@@ -309,11 +307,12 @@ func (at Place) timeline(k string, d *model.BlockTimeline) gui.View {
 		if item.Icon != nil {
 			sign = at.Icon(*item.Icon, "", 14, at.tint(tone, c.Fg))
 		}
-		views[i] = gui.Row(bare(gui.ContainerCfg{Spacing: gui.SpacingPx(12), A11YRole: gui.AccessRoleListItem, Content: []gui.View{at.rail(16, sign, last), at.onRail(in, last, texts...)}}))
+		view := gui.Row(bare(gui.ContainerCfg{Spacing: gui.SpacingPx(12), A11YRole: gui.AccessRoleListItem, Content: []gui.View{at.rail(16, sign, last), at.onRail(in, last, texts...)}}))
 		if i == seam {
-			views[i] = at.began(k, id, len(items), gui.FillFit, views[i])
+			view = at.began(k, id, len(items), gui.FillFit, view)
 		}
-	}
+		return []gui.View{view}
+	})
 	return at.column(8, append([]gui.View{at.listOf(views...)}, more...)...)
 }
 

@@ -128,6 +128,8 @@ type Panel struct {
 	hosts   map[hostKey]*hosted
 	longs   map[string]*long  // texts that were read, by block
 	wishes  map[string]*wish  // more of a list, by its k
+	spots   map[string]*spot  // of parts whose place matters
+	focus   string            // what had the keyboard when it was looked at last
 	asked   map[string]string // the tab that was asked for, by block
 	tip     tip
 	// What a panel keeps until it closes: its actions, what the user did to its
@@ -168,7 +170,7 @@ func New(ctx context.Context, opt Options) *Panel {
 	}
 	p := &Panel{
 		ctx: ctx, opt: opt, used: map[string]int{}, memo: map[memoKey]*memoized{},
-		secrets: map[string]*secret{}, hosts: map[hostKey]*hosted{}, longs: map[string]*long{}, wishes: map[string]*wish{}, asked: map[string]string{}, tables: map[string]*panelview.TableState{}, trees: map[string]*panelview.TreeState{}, stops: map[string]kept{},
+		secrets: map[string]*secret{}, hosts: map[hostKey]*hosted{}, longs: map[string]*long{}, wishes: map[string]*wish{}, spots: map[string]*spot{}, asked: map[string]string{}, tables: map[string]*panelview.TableState{}, trees: map[string]*panelview.TreeState{}, stops: map[string]kept{},
 	}
 	p.actions = panelview.NewActions(p.window())
 	return p
@@ -251,6 +253,7 @@ func (p *Panel) View(w *gui.Window) gui.View {
 	return contained{p, gui.Column(gui.ContainerCfg{
 		Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(16), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Content: content,
 		AmendLayout: func(ctx gui.EventCtx) {
+			p.revealFocus(w, ctx.Layout)
 			if width := ctx.Layout.Shape.Width; width != p.width {
 				if p.width = width; p.Width == 0 {
 					w.QueueCommand(func(w *gui.Window) { w.InvalidateLayout() })
@@ -352,8 +355,13 @@ func (p *Panel) forget() {
 		}
 	}
 	for k, l := range p.longs {
-		if l.frame != p.frame {
+		if l.frame != p.frame && l.editor == nil { // else the reader comes back to it
 			delete(p.longs, k)
+		}
+	}
+	for id, s := range p.spots {
+		if s.frame != p.frame {
+			delete(p.spots, id)
 		}
 	}
 	for key, h := range p.hosts {
@@ -431,6 +439,8 @@ type Place struct {
 	Ink Ink
 	// Short: times are, as in the cells of a table.
 	Short bool
+	// Keys are those of a Press that has none of its own.
+	Keys  func(gui.EventCtx)
 	Panel *Panel
 	// notes takes what a repeat says below its items, where those are cells.
 	notes *[]gui.View
