@@ -32,6 +32,8 @@ type Column struct {
 	// From makes the cells of a column that a template describes; Type is not
 	// used then.
 	From Reader
+	// Plugin is whose template that is.
+	Plugin string
 	// Grows: the room that is left in a wide window is for this column, while
 	// it has no width of the user's.
 	Grows bool

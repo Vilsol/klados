@@ -118,7 +118,9 @@ func (l *Loader) Load() ([]*LoadedPlugin, []error) {
 	return plugins, errs
 }
 
-// Dirs lists the directories of the installed plugins, by name.
+// Dirs lists the directories of the installed plugins, by name. One that has
+// nothing but klados' own storage is none: a plugin was there, or is called
+// otherwise than its folder.
 func (l *Loader) Dirs() ([]string, error) {
 	entries, err := os.ReadDir(l.pluginsDir)
 	if os.IsNotExist(err) {
@@ -129,11 +131,17 @@ func (l *Loader) Dirs() ([]string, error) {
 	}
 	var dirs []string
 	for _, entry := range entries {
-		if entry.IsDir() && !strings.HasPrefix(entry.Name(), ".") {
-			dirs = append(dirs, filepath.Join(l.pluginsDir, entry.Name()))
+		dir := filepath.Join(l.pluginsDir, entry.Name())
+		if entry.IsDir() && !strings.HasPrefix(entry.Name(), ".") && !onlyStorage(dir) {
+			dirs = append(dirs, dir)
 		}
 	}
 	return dirs, nil
+}
+
+func onlyStorage(dir string) bool {
+	files, err := os.ReadDir(dir)
+	return err == nil && len(files) == 1 && files[0].Name() == storageFile
 }
 
 // Limits on the files of a plugin; a template's are the ui package's.

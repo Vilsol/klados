@@ -7,20 +7,30 @@
   import PanelNote from "./PanelNote.svelte";
   import {usePanel} from "./use-panel.svelte";
 
-  // A listBanner template. It stands there once there is something in it, so
-  // that the list below is moved at most once.
-  let {entry, at, onclose}: {entry: TemplateEntry; at: PanelAt; onclose: () => void} = $props();
+  // A listBanner template. It stands there once there is something in it. That
+  // moves the list below, so it comes and goes only while nobody aims at a row.
+  let {entry, at, aimed = false, onclose}: {entry: TemplateEntry; at: PanelAt; aimed?: boolean; onclose: () => void} = $props();
   const panel = usePanel(() => ({entry, at, shown: true}));
   const {store} = panel;
   const filled = $derived((store.model?.blocks?.length ?? 0) > 0);
   const failed = $derived(["error", "failed", "unavailable"].includes(store.status.phase));
+  let room = $state(false);
+  let height = $state(0);
+  $effect.pre(() => {
+    if (!aimed) {
+      room = filled || failed;
+    }
+  });
 </script>
 
-{#if filled || failed}
+{#if room && !(filled || failed)}
+  <div class="shrink-0" style:height="{height}px"></div>
+{:else if room}
   <aside
     class="shrink-0 border-b border-border px-4 py-2 flex items-center gap-3"
     aria-label={store.model?.label || entry.label || entry.id}
     data-plugin-banner={entry.key}
+    bind:offsetHeight={height}
   >
     <PluginMark plugin={entry.plugin} />
     <div class="flex-1 min-w-0 max-h-28 overflow-auto">

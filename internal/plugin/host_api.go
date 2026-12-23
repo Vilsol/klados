@@ -510,7 +510,9 @@ func (h *hostAPI) buildMethods() map[string]method {
 			if err := h.keepsSettings("storage.delete", req.Key); err != nil {
 				return errResp(err)
 			}
-			st.Delete(req.Key)
+			if err := st.Delete(req.Key); err != nil {
+				return errResp(err)
+			}
 			return map[string]any{"ok": true}
 		}
 		m["storage.list"] = func(context.Context, request) any {

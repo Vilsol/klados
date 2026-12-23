@@ -55,6 +55,7 @@ type Backend struct {
 	metrics     *services.MetricsService
 	schema      *services.SchemaService
 	writes      bool
+	plugins     bool
 	saved       backend.Saved
 	filters     map[string]map[string][]config.SavedFilter // of the session
 	connections *connections
@@ -68,7 +69,7 @@ var _ backend.Backend = (*Backend)(nil)
 func New(svc *boot.Services, post backend.Post) *Backend {
 	b := &Backend{
 		post: post, app: svc.App, resource: svc.Resource, plugin: svc.Plugin, hub: svc.Hub, rt: svc.Realtime, session: svc.Session, settings: svc.Settings,
-		bulk: services.NewBulkForApp(svc.App), writes: svc.AllowsWrites,
+		bulk: services.NewBulkForApp(svc.App), writes: svc.AllowsWrites, plugins: svc.LoadsPlugins,
 		views: svc.Realtime.Views, objects: svc.Realtime.Objects,
 		saves: saves{wake: newPoker()}, exec: svc.Exec, volumes: svc.VolumeBrowser, metrics: svc.Metrics, schema: svc.Schema,
 	}

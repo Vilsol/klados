@@ -2,18 +2,26 @@ package plugin
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
-	"github.com/sasha-s/go-deadlock"
+	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"time"
 
 	"github.com/adrg/xdg"
+	"github.com/sasha-s/go-deadlock"
+
+	"github.com/Vilsol/klados/internal/statefile"
 )
 
 // PluginStorage is a thread-safe, debounced key-value store backed by a JSON file.
 // Each plugin gets its own isolated storage at $XDG_DATA_HOME/klados/plugins/{name}/storage.json.
 type PluginStorage struct {
+	// second: another klados owns the plugin (Owner). What that one stores is
+	// read (Reread), and nothing is changed.
+	second   bool
 	mu       deadlock.RWMutex
 	data     map[string]string
 	size     int
@@ -39,15 +47,52 @@ func NewPluginStorage(pluginName string) (*PluginStorage, error) {
 		path: p,
 	}
 
-	data, err := os.ReadFile(p)
-	if err == nil {
-		_ = json.Unmarshal(data, &s.data)
-	}
-	for k, v := range s.data {
-		s.size += len(k) + len(v)
-	}
-
+	s.data, s.size = s.read()
 	return s, nil
+}
+
+// NewSecondStorage is the storage of a plugin that another klados owns.
+func NewSecondStorage(pluginName string) *PluginStorage {
+	s := &PluginStorage{second: true, path: filepath.Join(xdg.DataHome, "klados", "plugins", pluginName, storageFile)}
+	s.data, s.size = s.read()
+	return s
+}
+
+func (s *PluginStorage) read() (data map[string]string, size int) {
+	if raw, err := os.ReadFile(s.path); err == nil {
+		_ = json.Unmarshal(raw, &data)
+	}
+	if data == nil {
+		data = map[string]string{}
+	}
+	for k, v := range data {
+		size += len(k) + len(v)
+	}
+	return data, size
+}
+
+// Reread takes over what the klados that owns the plugin stored since.
+func (s *PluginStorage) Reread() {
+	if !s.second {
+		return
+	}
+	data, size := s.read()
+	s.mu.Lock()
+	was := s.data
+	s.data, s.size = data, size
+	s.mu.Unlock()
+	if s.onSet == nil {
+		return
+	}
+	for k, v := range data {
+		if before, had := was[k]; !had || before != v {
+			s.onSet(k)
+		}
+	}
+	maps.DeleteFunc(was, func(k, _ string) bool { _, still := data[k]; return still })
+	for k := range was {
+		s.onSet(k)
+	}
 }
 
 func (s *PluginStorage) Get(key string) (string, bool) {
@@ -61,8 +106,12 @@ func (s *PluginStorage) Get(key string) (string, bool) {
 // all of them are written out after a change.
 const maxStorage = 16 << 20
 
-// Set fails when the storage is full and this does not make it smaller.
+// Set fails when the storage is full and this does not make it smaller, or when
+// another klados owns the plugin.
 func (s *PluginStorage) Set(key, value string) error {
+	if s.second {
+		return ErrNotOwner
+	}
 	s.mu.Lock()
 	was, had := s.data[key]
 	grows := len(value) - len(was)
@@ -80,7 +129,10 @@ func (s *PluginStorage) Set(key, value string) error {
 	return nil
 }
 
-func (s *PluginStorage) Delete(key string) {
+func (s *PluginStorage) Delete(key string) error {
+	if s.second {
+		return ErrNotOwner
+	}
 	s.mu.Lock()
 	if was, had := s.data[key]; had {
 		s.size -= len(key) + len(was)
@@ -88,6 +140,7 @@ func (s *PluginStorage) Delete(key string) {
 	}
 	s.mu.Unlock()
 	s.changed(key)
+	return nil
 }
 
 func (s *PluginStorage) changed(key string) {
@@ -107,8 +160,12 @@ func (s *PluginStorage) List() []string {
 	return keys
 }
 
-// Flush writes it out now, and no change waits to be written any more.
+// Flush writes it out now, and no change waits to be written any more. When the
+// plugin's folder is gone, so is what it stored.
 func (s *PluginStorage) Flush() error {
+	if s.second {
+		return nil
+	}
 	s.dmu.Lock()
 	if s.debounce != nil {
 		s.debounce.Stop()
@@ -120,7 +177,10 @@ func (s *PluginStorage) Flush() error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(s.path, data, 0o644)
+	if err := statefile.Write(s.path, data, 0o644); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 func (s *PluginStorage) saveDebounced() {

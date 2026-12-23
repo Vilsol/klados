@@ -1024,9 +1024,7 @@ Parallel: {N2.1, N2.3, N2.8}, then {N2.2, N2.4, N2.9}, {N2.5, N2.10, N2.12},
   single delete carries the UID, and has Force and the propagation; restart is
   offered for many; the counts of what goes along are new; a scale has no
   number to begin with.
-- **Missing:** items of plugins in the row menu. A kind's descriptor has none (they
-  are in the plugins' manifests), and this client loads no plugins; stage 6 or
-  the plugin plan brings them. Logs and terminal come with stage 5, and the
+- Items of plugins in the row menu are in 7.10.1. Logs and terminal come with stage 5, and the
   reference that kubectl takes is not in the web app either. A kind that cannot
   be deleted or patched is found out by the API server's answer: the discovery
   does not keep the verbs. An outcome that comes after the window was closed is
@@ -1482,8 +1480,7 @@ content = append(content, toasts.Views(w)...)                           // last 
   to ask again. In this process an answer always comes.
 - `TestRunAction_EndToEnd` does it with klados' services, a plugin that has a
   template only, and a synthetic cluster; `TestAnActionOfAPanel` does it in the
-  window. The binary loads no plugins (7.7.3), and klados' own templates have no
-  action yet, so nobody can click any of it there.
+  window.
 
 **Forms and dialogs** do what PLUGIN_UI.md 4.8.4 and 4.9.1 say. `panelview.Form` and
 `panelview.Dialog` have the drafts, what goes to klados and when, what is wrong and
@@ -1522,8 +1519,8 @@ panel.Reopened()                 // the panel was opened again: it gets what was
 
 `TestAUserAtAForm` fills in every type with the keyboard and submits it to a synthetic
 cluster; `TestAUserAtADialogOfATemplate` does a flow, with its question and undo.
-As the binary loads no plugins (7.7.3), the forms that people see there are those of
-klados' own: the Schema tab of a CRD, and the Drain tab of a node.
+The forms that people see there are those of klados' own, the Schema tab of a CRD and the
+Drain tab of a node, and with `--plugins` those of plugins.
 
 **What the toolkit forces** (the comment above `TestConformance` is the list the
 test applies): fewer roles, no heading levels, no separators, no state that is
@@ -1702,14 +1699,10 @@ Enter in the list goes into the tab, Ctrl+E edits the YAML from any tab.
 
 **Where a template leads.** `openPanel` with `logs`, `terminal`, `yaml` or `edit` goes to
 that tab of the page of its target, on the container it names; `open` in a `page` gives
-the object the whole page; a link opens the browser. Port-forwards,
-the overview of a cluster and the pages of plugins are not there yet,
-and a toast says so.
+the object the whole page; a link opens the browser. Port-forwards
+and the overview of a cluster are not there yet, and a toast says so.
 
-**What loading plugins would need**, which `boot.Options.Plugins` does for tests
-only: an answer to two processes sharing one plugin's storage (the comment of
-`internal/ui/boot`); their tabs in the bar, by `order` and after `when`
-(`ui.Slot.Depends` takes an open panel to know); the other slots; images (`Handlers.Asset`).
+**Plugins** and their slots are in 7.10.1.
 
 **Otherwise than on the web.** Namespace, node, service account, service and
 volume of an overview are links, and badges have the colour of their word. A
@@ -1737,7 +1730,7 @@ both); `internal/native/app/toolbar.go` draws them. The dialog is that of 7.5.2.
   uncordon, expand, trigger, suspend and resume a CronJob, delete, force delete,
   and the two deletes of a Job. Pause, resume and uncordon ask nothing, as on the
   web.
-- **Not there:** `objectAction` templates (no plugins are loaded). Drain is a tab (N4.22).
+- `objectAction` templates of plugins stand among them (7.10.1). Drain is a tab (N4.22).
   "Browse Volume" of a claim is the window's own (7.8.3). "Edit YAML" of a custom kind is Ctrl+E.
 - **One way to write.** Each is an op of `services.Bulk`, through `Backend.Change`,
   and is about the UID that was on screen. A patch has it, so the API server
@@ -2190,14 +2183,14 @@ the pointer 0.78 (1.1), one with new samples in a chart 1.6 (2.1). At rest none 
 | N7.3 | Settings: general and appearance (theme, accent, font size, container colours) | 1 |
 | N7.4 | Settings: cluster (read-only, realtime loading, Prometheus, favourites, remove a kubeconfig) | N2.1 |
 | N7.5 | Settings: columns, filters, volume browser, cluster list | N2.4, N2.9 |
-| N7.6 | Plugin management page | 1 |
+| N7.6 | Plugin management page. **Done** (7.10.1) | 1 |
 | N7.7 | Plugin settings through the `settings` slot | plugin UI T32 |
 | N7.8 | Port-forwards page, dialog and sidebar section | N2.1 |
 | N7.9 | Cluster list complete: kubeconfig issues, import dialog, twins | N2.12 |
-| N7.10 | **Done**, but for drains, which the client cannot start yet. Header: cluster switcher, namespaces, connection, active drains | 1 |
-| N7.11 | **Done**, but for plugin entries (N7.13). Sidebar complete: CRD tree, plugin entries, resize, collapse | 1 |
+| N7.10 | **Done**; a drain is among the operations over the window (7.10.1). Header: cluster switcher, namespaces, connection, active drains | 1 |
+| N7.11 | **Done**, plugin entries too (7.10.1). Sidebar complete: CRD tree, plugin entries, resize, collapse | 1 |
 | N7.12 | **Done.** Session restore of tabs; toasts; theme switching while running | 1 |
-| N7.13 | Plugin global slots as templates: header widget, status bar, command | plugin UI T31 |
+| N7.13 | Plugin slots as templates. **Done** (7.10.1), but for the overview card, which has no page yet | plugin UI T31 |
 | N7.14 | Native checks 47, 49, 51, 56, 60 (the identity checks not covered earlier) | N7.1, N7.9 |
 | N7.15 | Native checks 48, 54, 61 to 63 (palette, Helm) | N7.1 |
 
@@ -2256,6 +2249,51 @@ not follow the text size: a `look.Size` where they set one is all it takes. The 
 
 **Gate.** All 55 H checks green; every route, panel and dialog of section 2 has
 a native counterpart or a recorded reason not to.
+
+#### 7.10.1 Plugins, as built (N7.6, N7.13, and what N2.7 and 7.7.3 left)
+
+`--plugins` loads them. What a user sees, slot by slot, is in PLUGIN_ARCHITECTURE.md,
+"The native client"; the rule for two processes is there, too, and in the package
+comment of `internal/ui/boot`, with how to make the flag the default.
+
+- **Where.** `internal/ui/plugins` has what is known of the plugins (`Store`) and what
+  the page does (`Manager`), without a toolkit; `internal/native/app/plugins.go` draws the
+  page, `slots.go` everything else. `Backend.WatchPlugins` and what stands below it are
+  the way to the services.
+- **One kind of panel.** `opened` (`app/opened.go`) is a template in the window, whether a
+  tab of klados' own, a plugin's, or any other slot: it opens it through the gate, tells
+  it whether anybody looks, runs what its actions do by themselves (open, navigate,
+  dialog, …) and has its images. `slotPanel` is one in a slot.
+- **A new slot** asks `slotsIn` for its panels in each frame, with what they are about,
+  calls `looks` on those that are in sight, and draws in `drawn`, which keeps a panic
+  there. `settleSlots` rests the others at the end of the frame. The entry goes by itself
+  when the plugin does.
+- **Actions that are elsewhere** (a menu, the toolbar, the palette, a click on a cell) are
+  run through the panel that has them (`Panel.Run`), which is kept until the question, the
+  answer and the toast are over (`tended`), though its menu is gone.
+- **Operations** stand over the window at the bottom left, on every page, with cancel and
+  result: those of plugins with whose they are, and klados' own (a drain) without a
+  mark, also without `--plugins`.
+- **The palette** has the commands of plugins under a heading of their own with the mark.
+  They are no part of the registry of shortcuts (`commandList`), so none has a key or
+  can take one.
+- **A Secret** is shown in a plugin's panel only if its manifest has `get` on secrets
+  (`PluginService.RevealSecret`), and is forgotten when the panel rests.
+- **List columns** are part of the Layout (`list.Column.From`), known to the settings as
+  `<plugin>/<id>` and to the engine by their cells.
+- **A question** takes no yes for half a second (`look.ReadTime`) and none from a key that
+  is held down (`look.NoRepeat`).
+- **Otherwise than on the web:** overview fields stand below klados' own overview and not
+  among its fields; the actions of a sub-menu are lines of the menu; a command says what
+  it changes in its row and not in a tooltip; a disabled plugin is one for every klados
+  on the computer.
+- **Not there:** the overview card, `settings` (N7.7), `createForm`, JavaScript.
+
+**Tests.** `slots_test.go` (a plugin with a template in each slot, as its user has it),
+`annotator_test.go` (the example, with its program and an operation), `plugins_test.go` (the
+page), `hostile_test.go`; `internal/services/plugin_two_test.go` runs two processes on one
+folder. **Pictures**: `NATIVE_SCREENSHOTS=<dir>` with `TestScreensOfPlugins` and
+`TestScreensOfSlots`.
 
 ### 7.11 Stage 8: ship readiness and cut-over
 

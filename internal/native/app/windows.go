@@ -209,11 +209,11 @@ func (p *popped) close() {
 			p.entering = true
 		}
 	})
-	p.question.open(p.w, func(*gui.Window) gui.View {
+	p.question.open(p.w, func(w *gui.Window) gui.View {
 		if p.question == nil {
 			return box(gui.FitFit, look.Current().Surface)
 		}
-		return p.question.view(p.answer)
+		return p.question.view(w, p.answer)
 	})
 }
 

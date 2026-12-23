@@ -94,6 +94,8 @@ var podGet = map[string]any{"resources": []any{map[string]any{"group": "", "vers
 // with one message saying why, and one "plugin failed to load" log line.
 func TestPluginsThatFailToLoadStayListed(t *testing.T) {
 	svc, _ := newTestPluginService(t)
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	xdg.Reload()
 	pluginsDir := filepath.Join(xdg.DataHome, "klados", "plugins")
 	t.Cleanup(func() { _ = os.RemoveAll(pluginsDir) })
 
