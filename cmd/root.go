@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"embed"
+	"errors"
 	"fmt"
 	"os"
 
@@ -38,7 +39,9 @@ func Execute(assets embed.FS) {
 	root.AddCommand(newServeCmd(assets))
 
 	if err := root.Execute(); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		if _, printed := errors.AsType[exitCode](err); !printed {
+			fmt.Fprintln(os.Stderr, err)
+		}
+		os.Exit(exitStatus(err))
 	}
 }

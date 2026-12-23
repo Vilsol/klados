@@ -87,18 +87,23 @@ func printQuestion(w io.Writer, q *services.PluginQuestion) {
 	for _, r := range q.Reasons {
 		fmt.Fprintf(w, "* %s\n", r)
 	}
-	if len(q.Grants) == 0 {
+	printGrants(w, q.Grants, q.From != "")
+}
+
+// printGrants says what a plugin asks for; upgrade marks what is new.
+func printGrants(w io.Writer, grants []plugin.Grant, upgrade bool) {
+	if len(grants) == 0 {
 		fmt.Fprintln(w, "It asks for no permissions.")
 		return
 	}
-	fmt.Fprintf(w, "\n%s\n", q.Scope)
-	for _, g := range q.Grants {
+	fmt.Fprintf(w, "\n%s\n", plugin.GrantScope)
+	for _, g := range grants {
 		mark := " "
 		if g.Level == plugin.LevelDanger {
 			mark = "!"
 		}
 		fmt.Fprintf(w, "%s %s", mark, g.Text)
-		if g.New && q.From != "" {
+		if g.New && upgrade {
 			fmt.Fprint(w, " [new]")
 		}
 		fmt.Fprintf(w, "  (%s)\n", strings.Join(g.Keys, ", "))

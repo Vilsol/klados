@@ -321,3 +321,20 @@ func invalidUTF8(src []byte) (line, col int) {
 	}
 	return line, col
 }
+
+// Locate is where in a YAML or JSON document the value at a JSON pointer stands;
+// zeroes when it is not there.
+func Locate(src []byte, pointer string) (line, col int) {
+	root, _ := parseYAML(src)
+	if root == nil {
+		return 0, 0
+	}
+	n := root
+	if pointer = strings.Trim(pointer, "/"); pointer != "" {
+		n = root.at(strings.Split(pointer, "/"))
+	}
+	if n == nil {
+		return 0, 0
+	}
+	return n.line, n.col
+}
