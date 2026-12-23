@@ -369,6 +369,8 @@ Plugin descriptors (YAML files referenced in `extensions.descriptors`) follow th
 
 `actions` may name `delete`, `restart` and `scale`. These are klados' own: they have its labels and questions, and the plugin needs no permission for them. Any other is left out with a warning on the plugin's page.
 
+All that a plugin has computed for each object of a kind (columns with their `sortExpr` and `inputs`, overview fields, `disabledWhen`) is at most 200 expressions; one with more does not load.
+
 **`loadPlan`** (docs/REALTIME_REDESIGN.md section 22.3). A descriptor for a GVR that has no built-in descriptor (the plugin's own CRDs) may declare how the list loads it: steps that partition the kind by a field selector, each loaded in full or as metadata only, and an opt-out of the metadata-first setting. For a built-in GVR the plugin's `loadPlan` is ignored, so a plugin cannot make pods load as metadata.
 
 ```yaml

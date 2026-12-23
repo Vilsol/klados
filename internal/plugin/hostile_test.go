@@ -170,3 +170,25 @@ func TestRegister_ADescriptorOffersOnlyWhatActsOnItsObject(t *testing.T) {
 	testza.AssertEqual(t, []resource.Action{{Name: "restart", Label: "Restart"}}, r.GetDescriptors()[0].Actions)
 	testza.AssertEqual(t, 2, len(r.GetPlugins()[0].ConflictWarnings))
 }
+
+// Thousands of columns of pods took gigabytes for a thousand pods.
+func TestLoadPlugin_BoundsTheCellsOfAKind(t *testing.T) {
+	load := func(n int) error {
+		dir := t.TempDir()
+		cols := make([]map[string]any, n)
+		for i := range cols {
+			cols[i] = map[string]any{"id": "c" + strconv.Itoa(i), "gvr": "core.v1.pods", "label": "c", "component": "c.js", "expr": "metadata.name"}
+		}
+		data, err := json.Marshal(map[string]any{"schemaVersion": 1, "name": "evil", "version": "1.0.0", "displayName": "e", "minHostVersion": "0.1.0", "extensions": map[string]any{"listColumns": cols}})
+		testza.AssertNoError(t, err)
+		writeFile(t, dir, "manifest.json", string(data))
+		l, err := NewLoader(t.TempDir())
+		testza.AssertNoError(t, err)
+		_, err = l.LoadPlugin(dir)
+		return err
+	}
+	testza.AssertNoError(t, load(200))
+	err := load(201)
+	testza.AssertNotNil(t, err)
+	testza.AssertContains(t, err.Error(), "core.v1.pods have 201 expressions")
+}
