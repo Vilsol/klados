@@ -121,7 +121,7 @@ func (ev *ev) bindSource(name string, src *pnode, s *bind) {
 			ev.blockSource(name, ev.wrongQuery(q.query, r.Error))
 			return
 		}
-		ev.blockSource(name, res{st: stError, msg: "data source " + name + " failed: " + orText(r.Error, "unknown error")})
+		ev.blockSource(name, res{st: stError, msg: "data source " + name + " failed: " + orText(r.Error, "unknown error"), source: true})
 	case DataUnavailable:
 		ev.blockSource(name, res{st: stUnavailable, msg: "data source " + name + " is unavailable: " + orText(r.Error, "unknown reason")})
 	default:

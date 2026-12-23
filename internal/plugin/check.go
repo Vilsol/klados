@@ -186,7 +186,10 @@ func (c *checker) plugin(ctx context.Context, m *types.ManifestV1Json) {
 	c.register(ctx, p)
 	c.r.Asks = append(c.r.Asks, Grants(p, PermissionKeys(m.Permissions), nil)...)
 	c.r.JavaScript = p.Components()
-	c.unused(m)
+	// What a template that does not load would use is not known.
+	if !slices.ContainsFunc(c.r.Problems, func(p ui.Problem) bool { return p.Severity == ui.SeverityError }) {
+		c.unused(m)
+	}
 	c.unpacked(m)
 	c.components(p)
 	if hasWasm(m) {

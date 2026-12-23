@@ -465,7 +465,7 @@ func (ev *ev) bindOutput(out Output, hasObject bool) {
 			ev.outputStale = true
 		}
 	case OutputError:
-		ev.outputBlocked = res{st: stError, msg: "the plugin's output for this object failed: " + orText(out.Reason, "unknown error")}
+		ev.outputBlocked = res{st: stError, msg: "the plugin's output for this object failed: " + orText(out.Reason, "unknown error"), source: true}
 	case OutputUnavailable:
 		ev.outputBlocked = res{st: stUnavailable, msg: fmt.Sprintf("plugin %s is unavailable for this kind", h.Plugin)}
 	default:
@@ -596,7 +596,9 @@ func (ev *ev) lets(n *pnode, s *bind) *bind {
 			if c.letSt == nil {
 				c.letSt = map[string]res{}
 			}
-			r.msg = "let." + name + ": " + r.msg
+			if !r.source {
+				r.msg = "let." + name + ": " + r.msg
+			}
 			c.letSt[name] = r
 			delete(c.lets, name)
 			continue

@@ -51,6 +51,8 @@ type res struct {
 	st    status
 	msg   string
 	stale bool
+	// source: what the expression reads failed, which is no fault of the template.
+	source bool
 }
 
 func (r res) ok() bool { return r.st == stOK }
@@ -528,13 +530,18 @@ func (ev *ev) dataBlocked(e *Expr, name string) (res, bool) {
 	if !ok {
 		return res{}, false
 	}
-	return ev.relay(e, res{st: r.st, msg: r.msg}), true
+	return ev.relay(e, res{st: r.st, msg: r.msg, source: r.source}), true
 }
 
 // relay passes an input's state on to an expression that reads it: an
-// error is positioned at the reading expression too.
+// error is positioned at the reading expression too. That a source failed says
+// itself why, and is read by users: its place is for the diagnostics only.
 func (ev *ev) relay(e *Expr, r res) res {
 	if r.st == stError {
+		if r.source {
+			ev.fail(e, stError, r.msg, "input")
+			return r
+		}
 		return ev.fail(e, stError, r.msg, "input")
 	}
 	if r.st == stUnavailable {

@@ -2334,7 +2334,7 @@ components. Only `self` is allowed.
 | `id` | identifier | required |
 | `inputs` | list of input, at most 40 | required |
 | `submit` | action (`patch`, `apply`, `command` or `saveSettings`) | required unless `live` |
-| `submitLabel` | text | "Apply" |
+| `submitLabel` | text | the label of `submit`, else "Apply" |
 | `live` | bool | `false`. A live form has no submit; its values are bound as `input.<id>` for the other blocks of the panel. Use it for a "Warnings only" toggle or a version selector |
 | `validate` | list of `{rule: CEL<bool>, message: text}` over several inputs; asked once every input is in order | none |
 | `layout` | `stack`, `grid` | `stack` |
@@ -2670,7 +2670,7 @@ with a form 19 ms of CPU and 14 ms p50, 10 of them 3.2 and 2.3.
 | `form` | a form (4.8.1) of `inputs`, `layout` and `validate` | none |
 | `steps` | list of `{id, title: text, inputs, blocks?, when?, validate?}`, at most 8 | none; a multi-step flow |
 | `submit` | action | required with `form` or `steps` |
-| `submitLabel`, `cancelLabel` | text | "Apply"; "Cancel", or "Close" without a `submit` |
+| `submitLabel`, `cancelLabel` | text | the label of `submit`, else "Apply"; "Cancel", or "Close" without a `submit` |
 
 - **Steps.** Values persist across steps. Next validates the current step
   on the host. Back never loses values. Cancel discards everything, after a

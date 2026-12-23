@@ -1,0 +1,6 @@
+schema: ui/1.0
+slot: detailTab
+id: tab
+gvr: core.v1.pods
+blocks:
+  - text: "${spec.containers.map(c, c.name).join('\n')}"

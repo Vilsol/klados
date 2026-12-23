@@ -1,0 +1,1 @@
+ui/tab.yaml:6:11: /blocks/0/text: syntax error: a line break inside a string; in double quotes YAML makes a line break of \n: write \\n

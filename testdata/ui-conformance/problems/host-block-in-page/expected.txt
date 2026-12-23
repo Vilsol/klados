@@ -1,0 +1,1 @@
+ui/overview.yaml:5:5: /blocks/0/events: events shows what belongs to an object, and a page template shows none; give it for: ref('<gvr>', namespace, name)

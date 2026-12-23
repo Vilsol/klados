@@ -618,7 +618,11 @@ func (w *tw) compileSite(n *node, path []string, src, want string, sc scope, o s
 		return nil
 	}
 	if c.cost > limit {
-		w.problem(n, offsetPlus(0, o.offset), path, 3, SeverityWarning, fmt.Sprintf("its worst case may cost %d, over the limit of %d for this place, with 100-item lists; at run time it fails when it really does", c.cost, limit), "filter or cap the lists it walks (.filter first), or move the work into let")
+		advice := "filter or cap the lists it walks (.filter first), or move the work into let"
+		if len(path) > 0 && path[0] == nLet {
+			advice = "filter or cap the lists it walks (.filter first), or do it where one item is drawn: a let of the block in a repeat, or of the table"
+		}
+		w.problem(n, offsetPlus(0, o.offset), path, 3, SeverityWarning, fmt.Sprintf("its worst case may cost %d, over the limit of %d for this place, with 100-item lists; at run time it fails when it really does", c.cost, limit), advice)
 	}
 	cell := sc.cell
 	if sc.object && !sc.cell && !o.list {

@@ -36,6 +36,15 @@ var conformanceManifests = map[string]string{
 	"cert-manager-ui": `{"schemaVersion": 1, "name": "cert-manager-ui", "version": "0.1.0", "displayName": "cert-manager UI", "minHostVersion": "0.1.0",
 		"permissions": {"resources": [{"group": "cert-manager.io", "version": "v1", "resource": "certificates", "verbs": ["get", "list", "watch", "patch"]}]},
 		"extensions": {"ui": ["ui/"]}}`,
+	"core-ui": `{"schemaVersion": 1, "name": "core-ui", "version": "0.1.0", "displayName": "Core UI", "minHostVersion": "0.1.0",
+		"permissions": {"logs": true, "exec": true, "resources": [
+			{"group": "", "version": "v1", "resource": "pods", "verbs": ["list", "watch"]},
+			{"group": "", "version": "v1", "resource": "nodes", "verbs": ["patch"]},
+			{"group": "", "version": "v1", "resource": "persistentvolumeclaims", "verbs": ["patch"]},
+			{"group": "storage.k8s.io", "version": "v1", "resource": "storageclasses", "verbs": ["get"]},
+			{"group": "apps", "version": "v1", "resource": "deployments", "verbs": ["patch"]},
+			{"group": "apps", "version": "v1", "resource": "replicasets", "verbs": ["list", "watch"]}]},
+		"extensions": {"ui": ["ui/"]}}`,
 	"flux-ui": `{"schemaVersion": 1, "name": "flux-ui", "version": "0.3.0", "displayName": "Flux UI", "minHostVersion": "0.1.0",
 		"permissions": {"resources": [{"group": "kustomize.toolkit.fluxcd.io", "version": "v1", "resource": "kustomizations", "verbs": ["list", "watch", "get", "patch"]}]},
 		"extensions": {"ui": ["ui/"]}}`,
@@ -80,7 +89,7 @@ func TestConformanceTemplatesLoadClean(t *testing.T) {
 			}
 		})
 	}
-	testza.AssertEqual(t, 19, total)
+	testza.AssertEqual(t, 24, total)
 }
 
 // The complete plugin of section 13 loads clean, with its manifest.

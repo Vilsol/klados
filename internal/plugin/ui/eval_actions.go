@@ -173,6 +173,11 @@ func (ev *ev) drawAction(n *pnode, s *bind, k string, ac actionCtx) *Action {
 		ev.payload(a, n, s, &e)
 	}
 	if e.failed() {
+		if a.Disabled && !a.ReadOnly {
+			// Why it is off says more than what it could not have read to run.
+			a.Confirm = nil
+			return a
+		}
 		return ev.failedAction(a, &e)
 	}
 	return a

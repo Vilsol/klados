@@ -254,7 +254,7 @@ func TestPluginOutputStates(t *testing.T) {
 	b.Output = Output{State: OutputPending}
 	eq(t, `{"t":"badge","state":"pending"}`, evalValue(t, value, b))
 	b.Output = Output{State: OutputError, Reason: "trap"}
-	eq(t, `{"t":"badge","state":"error","error":"ui/t.yaml:9:26: the plugin's output for this object failed: trap"}`, evalValue(t, value, b))
+	eq(t, `{"t":"badge","state":"error","error":"the plugin's output for this object failed: trap"}`, evalValue(t, value, b))
 	b.Output = Output{State: OutputUnavailable}
 	eq(t, `{"t":"badge","state":"unavailable","error":"plugin test-plugin is unavailable for this kind"}`, evalValue(t, value, b))
 	b.Output = Output{State: OutputStale, Value: map[string]any{"state": "Ready"}, StaleSince: fixedNow.Add(-time.Second)}

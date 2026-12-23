@@ -53,7 +53,7 @@
   >
   <select
     aria-label="Unit of {field.input.label}"
-    aria-describedby={describedby}
+    aria-describedby={field.disabled ? describedby : undefined}
     aria-disabled={field.disabled || undefined}
     disabled={field.disabled}
     class="{CONTROL} {edge(false)} disabled:bg-surface-hover/50 disabled:text-muted disabled:cursor-not-allowed"
