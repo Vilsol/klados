@@ -25,7 +25,7 @@ var conformanceManifests = map[string]string{
 		"permissions": {"resources": [{"group": "apps", "version": "v1", "resource": "deployments", "verbs": ["patch"]}, {"group": "", "version": "v1", "resource": "configmaps", "verbs": ["get", "create"]}]},
 		"extensions": {"ui": ["ui/"]}}`,
 	"node-annotator": `{"schemaVersion": 1, "name": "node-annotator", "version": "0.1.0", "displayName": "Node Annotator", "minHostVersion": "0.1.0",
-		"permissions": {"resources": [{"group": "", "version": "v1", "resource": "nodes", "verbs": ["get", "list", "watch"]}]},
+		"permissions": {"resources": [{"group": "", "version": "v1", "resource": "nodes", "verbs": ["get", "list", "watch"]}, {"group": "", "version": "v1", "resource": "configmaps", "verbs": ["create"]}], "storage": true},
 		"extensions": {"ui": ["ui/"], "enrichers": {"wasm": "plugin.wasm", "gvrs": ["core.v1.nodes"]}, "data": [{"name": "clusterHealth"}]}}`,
 }
 
@@ -59,7 +59,7 @@ func TestConformanceTemplatesLoadClean(t *testing.T) {
 			}
 		})
 	}
-	testza.AssertEqual(t, 12, total)
+	testza.AssertEqual(t, 14, total)
 }
 
 // The complete plugin of section 13 loads clean, with its manifest.
@@ -87,7 +87,7 @@ func TestSpecCompletePluginLoadsClean(t *testing.T) {
 
 // specSnippetManifest grants what the spec's smaller examples read and do.
 const specSnippetManifest = `{"schemaVersion": 1, "name": "spec-examples", "version": "0.1.0", "displayName": "Spec", "minHostVersion": "0.1.0",
-	"permissions": {"logs": true, "exec": true, "metrics": true, "resources": [
+	"permissions": {"logs": true, "exec": true, "metrics": true, "storage": true, "resources": [
 		{"group": "rbac.authorization.k8s.io", "version": "v1", "resource": "clusterrolebindings", "verbs": ["list", "watch"]},
 		{"group": "", "version": "v1", "resource": "nodes", "verbs": ["get", "list", "watch", "patch"]},
 		{"group": "", "version": "v1", "resource": "secrets", "verbs": ["get"]},
@@ -122,6 +122,7 @@ var specSnippets = map[string]specSnippet{
 	"4.6.1#1":  {"templateBody", "page", "", "", ""},
 	"4.6.6#1":  {"blocks", "detailTab", "argoproj.io.v1alpha1.rollouts", "", ""},
 	"4.8.3#1":  {"templateBody", "", "", "", ""},
+	"4.19#1":   {"templateBody", "", "", "", ""},
 	"4.10.2#1": {"actions", "detailTab", "kustomize.toolkit.fluxcd.io.v1.kustomizations", "", ""},
 	"5.4#1":    {"blocks", "detailTab", "kustomize.toolkit.fluxcd.io.v1.kustomizations", "", ""},
 }

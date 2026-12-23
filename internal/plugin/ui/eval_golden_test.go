@@ -37,15 +37,18 @@ type caseInputs struct {
 	Output   string `json:"output"`
 	StaleFor string `json:"staleFor"`
 	Host     struct {
-		ClusterID    string         `json:"clusterId"`
-		ClusterName  string         `json:"clusterName"`
-		ReadOnly     bool           `json:"readOnly"`
-		Namespaces   []string       `json:"namespaces"`
-		Now          string         `json:"now"`
-		Locale       string         `json:"locale"`
-		GVR          string         `json:"gvr"`
-		Settings     map[string]any `json:"settings"`
-		Capabilities []string       `json:"capabilities"`
+		ClusterID   string         `json:"clusterId"`
+		ClusterName string         `json:"clusterName"`
+		ReadOnly    bool           `json:"readOnly"`
+		Namespaces  []string       `json:"namespaces"`
+		Now         string         `json:"now"`
+		Locale      string         `json:"locale"`
+		GVR         string         `json:"gvr"`
+		Settings    map[string]any `json:"settings"`
+		// Those of the settings' schema, and the secret ones that are saved.
+		SettingDefaults map[string]any `json:"settingDefaults"`
+		SecretsSaved    []string       `json:"secretsSaved"`
+		Capabilities    []string       `json:"capabilities"`
 	} `json:"host"`
 	Data map[string]struct {
 		State    string `json:"state"`
@@ -64,6 +67,8 @@ type caseInputs struct {
 		Total    *int     `json:"total"`
 		Offset   int      `json:"offset"`
 		Count    int      `json:"count"`
+		Sort     string   `json:"sort"`
+		Search   string   `json:"search"`
 		Expanded []string `json:"expanded"`
 	} `json:"tables"`
 	Kinds kinds             `json:"kinds"`
@@ -159,7 +164,7 @@ func caseBindings(t testing.TB, tmpl *Template, plugin, version string, in caseI
 	}
 	h := in.Host
 	b.Host = Host{ClusterID: orText(h.ClusterID, "k0a1b2c3d4e"), ClusterName: orText(h.ClusterName, "test"), ReadOnly: h.ReadOnly,
-		Namespaces: h.Namespaces, Now: fixedNow, Plugin: plugin, PluginVersion: version, Settings: h.Settings, Locale: h.Locale,
+		Namespaces: h.Namespaces, Now: fixedNow, Plugin: plugin, PluginVersion: version, Settings: h.Settings, SettingDefaults: h.SettingDefaults, SecretsSaved: h.SecretsSaved, Locale: h.Locale,
 		GVR: h.GVR, Capabilities: h.Capabilities, Version: "v1.31.2"}
 	if h.Now != "" {
 		now, err := time.Parse(time.RFC3339, h.Now)
@@ -227,7 +232,7 @@ func caseBindings(t testing.TB, tmpl *Template, plugin, version string, in caseI
 	if len(in.Tables) > 0 {
 		b.Tables = map[string]TableState{}
 		for k, v := range in.Tables {
-			b.Tables[k] = TableState{Total: v.Total, Offset: v.Offset, Count: v.Count, Expanded: v.Expanded}
+			b.Tables[k] = TableState{Total: v.Total, Offset: v.Offset, Count: v.Count, Sort: v.Sort, Search: v.Search, Expanded: v.Expanded}
 		}
 	}
 	return b, in.Dialog

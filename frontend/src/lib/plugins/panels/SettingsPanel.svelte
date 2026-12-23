@@ -1,5 +1,5 @@
 <script lang="ts">
-  import {guardLeaving} from "$lib/utils/leave-guard.svelte";
+  import {guardLeaving} from "$lib/utils/leave-guard";
   import type {TemplateEntry} from "../template-entry";
   import type {OpenForm} from "../ui";
   import DiscardChanges from "./DiscardChanges.svelte";
@@ -23,12 +23,14 @@
   }));
 
   let leave = $state.raw<(() => void) | undefined>();
-  guardLeaving(
-    () => forms.some((f) => f.state.unsaved),
-    (go) => {
-      leave = go;
-    },
-  );
+  const unsaved = $derived(forms.some((f) => f.state.unsaved));
+  $effect(() => {
+    if (unsaved) {
+      return guardLeaving((go) => {
+        leave = go;
+      });
+    }
+  });
 </script>
 
 <div class="flex flex-col gap-3" data-plugin-settings={entry.plugin}>

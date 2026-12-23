@@ -11,7 +11,7 @@ blocks:
       id: note
       inputs:
         - {id: name, label: Name, type: text, format: dns1123Subdomain, required: true, default: "'maintenance'"}
-        - {id: namespace, label: Namespace, type: namespacePicker, required: true}
+        - {id: namespace, label: Namespace, type: namespacePicker, required: true, placeholder: Where}
         - {id: note, label: Note, type: textarea, required: true, maxLength: 500}
         - {id: urgent, label: Urgent, type: toggle}
       submit:

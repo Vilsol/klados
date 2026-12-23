@@ -1,0 +1,23 @@
+# A form in klados' create dialog, for ConfigMaps. The plugin proposes the object;
+# the user sees its YAML, and klados creates it.
+schema: ui/1.0
+slot: createForm
+id: maintenance-note
+label: Maintenance note
+gvr: core.v1.configmaps
+blocks:
+  - text: A note for whoever looks at the nodes while you work on them.
+  - form:
+      id: note
+      inputs:
+        - {id: name, label: Name, type: text, format: dns1123Subdomain, required: true, default: "'maintenance'"}
+        - {id: namespace, label: Namespace, type: namespacePicker, required: true, placeholder: Where}
+        - {id: note, label: Note, type: textarea, required: true, maxLength: 500}
+        - {id: urgent, label: Urgent, type: toggle}
+      submit:
+        label: Create note
+        apply:
+          object: >-
+            {'apiVersion': 'v1', 'kind': 'ConfigMap',
+             'metadata': {'name': input.name, 'namespace': input.namespace, 'labels': {'node-annotator.klados.io/note': 'true'}},
+             'data': {'note': input.note, 'urgent': string(input.urgent)}}

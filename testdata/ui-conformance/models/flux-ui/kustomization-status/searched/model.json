@@ -1,0 +1,282 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "kustomization-status",
+  "label": "Flux",
+  "blocks": [
+    {
+      "t": "fields",
+      "k": "0",
+      "layout": "inline",
+      "items": [
+        {
+          "label": "Ready",
+          "value": {
+            "t": "badge",
+            "text": "Ready",
+            "tone": "ok",
+            "copy": "Ready"
+          }
+        },
+        {
+          "label": "Revision",
+          "value": {
+            "t": "text",
+            "text": "main@sha1:4f2c9e1a7b3d5c8e0f1a2b3c4d5e6f708192a3b4",
+            "mono": true,
+            "copy": "main@sha1:4f2c9e1a7b3d5c8e0f1a2b3c4d5e6f708192a3b4"
+          }
+        },
+        {
+          "label": "Source",
+          "value": {
+            "t": "ref",
+            "text": "GitRepository/flux-system",
+            "ref": {
+              "kind": "GitRepository",
+              "namespace": "flux-system",
+              "name": "flux-system",
+              "text": "GitRepository/flux-system"
+            },
+            "showKind": true,
+            "copy": "GitRepository/flux-system"
+          }
+        },
+        {
+          "label": "Interval",
+          "value": {
+            "t": "duration",
+            "text": "10m",
+            "seconds": 600,
+            "copy": "10m"
+          }
+        }
+      ]
+    },
+    {
+      "t": "fields",
+      "k": "2",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "Path",
+          "value": {
+            "t": "text",
+            "text": "./clusters/prod/apps",
+            "mono": true,
+            "copy": "./clusters/prod/apps"
+          }
+        },
+        {
+          "label": "Prune",
+          "value": {
+            "t": "bool",
+            "text": "Yes",
+            "value": true,
+            "copy": "Yes"
+          }
+        },
+        {
+          "label": "Target namespace",
+          "value": {
+            "t": "text",
+            "text": "shop",
+            "copy": "shop"
+          }
+        },
+        {
+          "label": "Depends on",
+          "value": {
+            "t": "chips",
+            "items": [
+              {
+                "text": "flux-system/infrastructure"
+              },
+              {
+                "text": "cert-manager/cert-manager"
+              }
+            ]
+          }
+        },
+        {
+          "label": "Last reconciled",
+          "value": {
+            "t": "time",
+            "at": "2026-12-15T11:52:10Z",
+            "format": "relative",
+            "copy": "2026-12-15T11:52:10Z"
+          }
+        }
+      ]
+    },
+    {
+      "t": "conditions",
+      "k": "3",
+      "columns": [
+        "type",
+        "status",
+        "reason",
+        "message",
+        "lastTransitionTime"
+      ],
+      "rows": [
+        {
+          "type": "Ready",
+          "status": "True",
+          "reason": "ReconciliationSucceeded",
+          "message": "Applied revision: main@sha1:4f2c9e1a7b3d5c8e0f1a2b3c4d5e6f708192a3b4",
+          "lastTransitionTime": "2026-12-15T11:52:10Z",
+          "tone": "ok"
+        },
+        {
+          "type": "Healthy",
+          "status": "True",
+          "reason": "Succeeded",
+          "message": "Health check passed in 4.2s",
+          "lastTransitionTime": "2026-12-15T11:52:14Z",
+          "tone": "ok"
+        }
+      ]
+    },
+    {
+      "t": "table",
+      "k": "4",
+      "source": "paged",
+      "title": "Inventory (4 objects)",
+      "total": 4,
+      "columns": [
+        {
+          "id": "kind",
+          "label": "Kind",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "name",
+          "label": "Name",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "namespace",
+          "label": "Namespace",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "api-version",
+          "label": "API version",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        }
+      ],
+      "rows": [
+        {
+          "k": "0",
+          "cells": [
+            {
+              "t": "text",
+              "text": "Deployment",
+              "sort": "Deployment"
+            },
+            {
+              "t": "ref",
+              "text": "checkout",
+              "ref": {
+                "group": "apps",
+                "kind": "Deployment",
+                "namespace": "shop",
+                "name": "checkout",
+                "text": "checkout"
+              },
+              "sort": "checkout"
+            },
+            {
+              "t": "text",
+              "text": "shop",
+              "tone": "neutral",
+              "sort": "shop"
+            },
+            {
+              "t": "text",
+              "text": "apps/v1",
+              "tone": "neutral",
+              "sort": "apps/v1"
+            }
+          ]
+        }
+      ],
+      "window": {
+        "offset": 0,
+        "count": 1,
+        "found": 1
+      },
+      "search": false,
+      "select": "none",
+      "empty": "Nothing applied yet"
+    },
+    {
+      "t": "actions",
+      "k": "5",
+      "align": "start",
+      "actions": [
+        {
+          "t": "action",
+          "k": "5:reconcile",
+          "id": "reconcile",
+          "label": "Reconcile now",
+          "kind": "patch",
+          "intent": "primary",
+          "mutates": true,
+          "target": {
+            "gvr": "kustomize.toolkit.fluxcd.io.v1.kustomizations",
+            "kind": "Kustomization",
+            "namespace": "flux-system",
+            "name": "apps"
+          }
+        },
+        {
+          "t": "action",
+          "k": "5:suspend",
+          "id": "suspend",
+          "label": "Suspend",
+          "kind": "patch",
+          "intent": "default",
+          "mutates": true,
+          "confirm": {
+            "title": "Suspend apps?",
+            "body": "Flux stops applying changes from GitRepository/flux-system until it is resumed.",
+            "preview": true
+          },
+          "undo": true,
+          "target": {
+            "gvr": "kustomize.toolkit.fluxcd.io.v1.kustomizations",
+            "kind": "Kustomization",
+            "namespace": "flux-system",
+            "name": "apps"
+          }
+        },
+        {
+          "t": "action",
+          "k": "5:open-source",
+          "id": "open-source",
+          "label": "Open source",
+          "kind": "open",
+          "intent": "default",
+          "mutates": false,
+          "ref": {
+            "kind": "GitRepository",
+            "namespace": "flux-system",
+            "name": "flux-system",
+            "text": "GitRepository/flux-system"
+          },
+          "in": "drawer"
+        }
+      ]
+    }
+  ]
+}

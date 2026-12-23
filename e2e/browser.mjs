@@ -1449,7 +1449,7 @@ async function windowChecks(browser) {
 
     await check("a plugin's settings page is its form: the schema's rules at the field, and a question before unsaved changes go", async () => {
       const settings = "/settings/plugins/node-annotator";
-      const saved = async () => JSON.parse((await clusterRPC(page, "PluginService/GetPluginSettings", {name: "node-annotator"})).settingsJson ?? "{}");
+      const saved = async () => JSON.parse((await clusterRPC(page, "PluginService/GetPluginSettings", {name: "node-annotator"})).value ?? "{}");
       await page.goto(`http://${server.addr}/#${settings}`);
       const form = page.locator("[data-plugin-settings=node-annotator]");
       const seconds = form.getByRole("spinbutton", {name: "Refresh interval"});

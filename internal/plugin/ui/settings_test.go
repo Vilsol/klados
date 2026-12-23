@@ -23,7 +23,7 @@ blocks:
         - {id: unit, label: Unit, type: select, options: [GiB, MiB]}
         - {id: every, label: Every, type: number, min: 1, max: 60, default: "5"}
         - {id: useToken, label: Use a token, type: toggle}
-        - {id: token, label: Token, type: text, sensitive: true, required: true, placeholder: abc, when: input.useToken}
+        - {id: token, label: Token, type: text, sensitive: true, required: true, help: From the server, when: input.useToken}
       submit: {label: Save, saveSettings: true}
 `
 
@@ -72,13 +72,13 @@ func TestSettingsForm(t *testing.T) {
 	b.Host.SettingDefaults = map[string]any{"unit": "MiB", "every": 10.0, "useToken": true}
 	in = formOf(t, tm, b)
 	testza.AssertEqual(t, []any{"MiB", int64(10), true}, []any{in["unit"].Value, in["every"].Value, in["useToken"].Value})
-	testza.AssertEqual(t, []any{"abc", true, "This field is required."}, []any{in["token"].Placeholder, in["token"].Required, in["token"].Error})
+	testza.AssertEqual(t, []any{"From the server", true, "This field is required."}, []any{in["token"].Help, in["token"].Required, in["token"].Error})
 
 	b.Host.Settings = map[string]any{"unit": "GiB", "every": "often"}
 	b.Host.SecretsSaved = []string{"token"}
 	in = formOf(t, tm, b)
 	testza.AssertEqual(t, []any{"GiB", int64(10)}, []any{in["unit"].Value, in["every"].Value}, "a value of another type is not taken")
-	testza.AssertEqual(t, []any{"Saved. Type to replace it.", false, ""}, []any{in["token"].Placeholder, in["token"].Required, in["token"].Error})
+	testza.AssertEqual(t, []any{"Saved. Type to replace it. From the server", false, ""}, []any{in["token"].Help, in["token"].Required, in["token"].Error})
 
 	b.Forms = map[string]FormValues{"main": {Rev: 1, Values: map[string]any{"unit": "MiB", "token": "s3cret"}}}
 	in = formOf(t, tm, b)

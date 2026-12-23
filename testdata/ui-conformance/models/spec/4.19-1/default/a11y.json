@@ -1,0 +1,16 @@
+[
+  {"role":"group","name":"Refresh interval","children":[
+    "Refresh interval",
+    {"role":"spinbutton","name":"Refresh interval","value":"30"}
+  ]},
+  {"role":"group","name":"Use a token","children":[
+    {"role":"switch","name":"Use a token","checked":true},
+    "Use a token"
+  ]},
+  {"role":"group","name":"Token","children":[
+    "Token",
+    {"role":"textbox","name":"Token","required":true},
+    {"role":"button","name":"Show Token","pressed":false}
+  ]},
+  {"role":"button","name":"Save"}
+]

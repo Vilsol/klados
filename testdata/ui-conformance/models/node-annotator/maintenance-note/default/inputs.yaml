@@ -1,0 +1,2 @@
+# The object that the inputs come to stands in the model, as YAML.
+host: {gvr: core.v1.configmaps}

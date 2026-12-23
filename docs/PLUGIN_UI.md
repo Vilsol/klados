@@ -471,7 +471,6 @@ message OpenPanel {
   RendererCaps caps = 7;           // vocabulary version and missing elements (section 9.2)
 }
 message UpdatePanelInput { uint32 panel_id = 1; uint32 input_rev = 2; bytes input_json = 3; }
-message SetPanelWindow   { uint32 panel_id = 1; string table_key = 2; Window window = 3; Sort sort = 4; string search = 5; }
 message ClosePanel       { uint32 panel_id = 1; }
 
 // Server → client, latest wins
@@ -490,8 +489,9 @@ message PanelState {
   `cel:` column ids. The renderer opens it with `OpenView`, as the list does.
   Virtualisation, sort, search, selection and facets therefore come from the
   existing engine.
-- **Paged rows** (section 4.6.1) use `SetPanelWindow`. The host keeps the
-  evaluated list and returns windows of it.
+- **Paged rows** (section 4.6.1): the window, order and search that a user
+  chose are in `PanelHost.tables`. The host keeps the evaluated list and has
+  that window of it in the model.
 - **Actions** are a unary RPC:
 
   ```
@@ -657,7 +657,7 @@ over 3.6), `internal/realtime/panels.go`, `internal/realtime/session/panels.go`,
   renderers, for bytes that do not matter at these sizes. The one case
   that matters is an unpaged 200-row table under a fast rollout: about
   1.1 MB/s at the ceiling, which flow control caps to what the window
-  acks. Paged rows (T14) keep larger tables out of the model; should serve
+  acks. Pages (T14) keep the rest of larger tables out of the model; should serve
   mode over a slow link need more, the additive form is replacing blocks by
   their `k`, behind a feature of its own.
 - **Revision names a state**, not a position: every change of any panel
@@ -739,7 +739,13 @@ over 3.6), `internal/realtime/panels.go`, `internal/realtime/session/panels.go`,
   answer's revision is `inputRev` in the form of the model and not a field of
   `PanelState`, because a panel may hold several forms; so field 6 of it and
   field 9 of `OpenPanel` are not used.
-- **Reserved.** Client 20 `SetPanelWindow` and server 16 `PanelRows` (T14),
+- **Tables** (T14): `PanelHost.tables`, by the table's key, has the window, the
+  order, the search and the open rows (4.6.1). They come like the chosen tabs
+  and with them, so a reconnect needs nothing of its own. The rows are in the
+  model: a page of 100 is about 40 KiB, and a click on a row, which names a
+  revision, needs no second kind of state.
+- **Reserved.** Client 20 and server 16 were kept for messages of T14 that it does
+  not need;
   server 17 `PanelActionResult`, only if an action's outcome must reach the window
   rather than RunAction's caller (T15, T19).
 - **Trust.** The frontend store parses `model_json` with `JSON.parse` into
@@ -818,8 +824,8 @@ and spec example are goldens in `testdata/ui-conformance/models/`
   text sorts by its first 256 bytes),
   their resolved row actions and `onClick` (`TableRow.onClick` is new in the
   model schema). A paged table keeps at most 10,000 rows and draws the
-  window of `Bindings.Tables[k]` (default 0 and 100, at most 200 rows);
-  sort and search on the host are T14's. A view table carries its
+  window of `Bindings.Tables[k]` (default 0 and 100, at most 200 rows) of those
+  that its search leaves, in its order (`eval_paged.go`, 4.6.1). A view table carries its
   `ViewQuery` (context, gvr, namespaces defaulting to `host.namespaces`,
   `FIELD_LABEL` terms for equality selectors, `FIELD_OWNER_UID`,
   `filter.cel`, `fieldSelector`) and, for each column, how to draw it from
@@ -1717,9 +1723,8 @@ A table has exactly one source:
   (4.2.1). Each row's cells carry a typed sort key, so the renderer sorts
   small tables itself.
 - **`rows` with `paged: true`**: at most 10,000 rows. The host keeps the
-  evaluated list and serves windows of it, with sort and search on the
-  server (`SetPanelWindow`). This is for Flux inventories and PolicyReport
-  results.
+  evaluated list, sorts and searches all of it, and sends a page of 100. This is
+  for Flux inventories and PolicyReport results; "A paged table as built" below.
 
 | Field | Type | Default |
 |---|---|---|
@@ -1731,7 +1736,7 @@ A table has exactly one source:
 | `footer` | text; `total` bound | none |
 | `empty` | text or `emptyState` | "Nothing to show" |
 | `defaultSort` | `{column: id, desc: bool}` | views: the first column. `rows`: none, the order of the list |
-| `search` | bool | `true` for view and paged sources |
+| `search` | bool | `true` for a view, and for a paged table of more than 20 rows |
 | `select` | `none`, `single`, `multi` | `none` |
 | `rowKey` | `CEL` | `metadata.uid` for views, else `index` |
 | `onRowClick` | non-mutating action, `row` bound | views: `open` the row object. Others: none |
@@ -1868,11 +1873,43 @@ longer say what a drawn value has), and one id per column with the rest left
 to the renderer (what the model did first: a renderer could not tell a badge
 from a time).
 
+**A paged table as built (T14).** Code: `internal/plugin/ui/eval_paged.go`, `rows.go`;
+`collections/RowsTable.svelte` and `Pager.svelte`; `widgets/tmpl/table.go`.
+
+- **What a user has.** A page of 100 rows, "Rows 101 to 200 of 3,412" with buttons for the
+  first, previous, next and last, the headers to sort by and a line to search in. The rest is
+  a table of rows: keys, open rows, actions, columns that go below in a drawer. Pages
+  and no endless scrolling, because rows have different heights, and because a page is
+  whole for find-in-page and a screen reader.
+- **Sort and search** are over all rows, by the cells as they are drawn: `sortBy` or the
+  value's own order, with the numbers in texts read as numbers; every word of the search
+  in some cell, in any case. No pattern, at most 512 bytes and 16 words. Both renderers
+  leave that to the host, which has one order for both.
+- **A page keeps its rows.** When rows come or go before it, the window moves with those it
+  has (by the median of how far they moved), so nothing shifts under the reader;
+  `window.offset` of the model says where it is. The first page stays the first. It needs
+  `rowKey`: without one a row is its place in the list. `PanelTable.again` asks for the same
+  place anew.
+- **What it costs.** The list is evaluated once per change of the inputs (cost at
+  most 1,000,000). The first sort by a column, and the first search, go through the cells of every
+  row, once per change: with five columns and 10,000 rows 20 to 28 ms and 104 to
+  123 ms, and every later page, order or search 1 to 5 ms (of a data source of 100,000 rows,
+  of which 10,000 are kept; a Ryzen 5 7600X with a load of 18). They keep 1 to 6 MiB.
+- **Bounds.** Going through the rows for an order, and for a search, has a budget of its own: a
+  cost of 4,000,000 (at most a quarter of a second) and 16 MiB. Where that ends, the rows
+  from there on are left out of sorted and searched pages, and the view says so. It never
+  counts against the template. It is done in turns of an evaluation's time (5.6), between
+  which other plugins have theirs, and after a long one what changes on the cluster waits
+  ten times as long; a user's click does not.
+- **What windows share.** The list, the orders and the texts are of the inputs, for all
+  windows. Windows that chose the same share the evaluation itself.
+- **Selecting** is on the page: bulk actions for rows (4.10.5) are not there yet.
+
 - **Accessibility:** `role="grid"` with row and column headers. Arrow keys
   move between cells. Enter runs `onRowClick`; Space toggles selection.
   Sortable headers are buttons with `aria-sort`.
-- **Web:** the realtime `ViewTable` for view and paged sources; a small
-  `Table` for rows.
+- **Web:** the realtime `ViewTable` for view sources; a small `Table` for rows,
+  paged ones too.
 - **go-gui:** the list of the native client for a view (NATIVE_PORT_PLAN.md
   7.7.1), whose arrows move by row; a table on `gui.VirtualList` for rows, whose arrows
   move by cell.
@@ -2901,7 +2938,7 @@ the binary before it asks for any plugin; no manifest can have the name; and a
 revision is good only for the panel, template and plugin it was made for. So
 nothing on disk passes for klados, nor klados' panel for a plugin's.
 
-**Where the rest goes.** T26 and T32 have download and saveSettings. Bulk
+**Where the rest goes.** T26 has download, 4.19 saveSettings. Bulk
 actions are `unsupported`: they need a list of rows in the request (field 5 is
 kept for it) and one question for all of them.
 
@@ -3231,8 +3268,7 @@ spec left a choice, or the renderer differs:
    240 px, so a message is never one word wide. Nothing is behind an edge, a line
    without a value is left out, and the names in the header's second line still
    sort.
-2. **Paged tables** are drawn as rows tables until T14 brings `SetPanelWindow`.
-   Any table with more rows than it was sent says how many are missing, and
+2. **Paged tables** are rows tables with pages (4.6.1). Any other table with more rows than it was sent says how many are missing, and
    that sorting and search see only the rows here.
 3. **Keyboard.** A rows table has one tab stop, moved by the arrows, Home, End,
    Page Up and Page Down, with Ctrl for the ends of the table; the controls in
@@ -3451,6 +3487,69 @@ for screen readers. However long the text beside it is, it stays in view.
 A card and a banner whose blocks are all absent are not drawn: a template's own `when`
 cannot read a view, a block's can.
 
+### 4.19 Settings and create forms (T32)
+
+Code: `internal/plugin/ui/settings.go`, `eval_draft.go`, `internal/services/pluginsettings.go`;
+`panels/SettingsPanel.svelte`, `CreatePanel.svelte`, `CreateResourceDialog.svelte`;
+`internal/native/app/draftform.go`. `examples/plugin-node-annotator` has one of each.
+
+**`settings`**: forms over the plugin's settings, one template per plugin, on its settings page.
+A plugin without one keeps the form that klados makes of `extensions.settings.schema`.
+
+```yaml
+slot: settings
+id: settings
+blocks:
+  - form:
+      id: main
+      inputs:
+        - {id: interval, label: Refresh interval, type: number}
+        - {id: useToken, label: Use a token, type: toggle}
+        - {id: token, label: Token, type: text, sensitive: true, required: true, when: input.useToken}
+      submit: {label: Save, saveSettings: true}
+```
+
+1. **An input is the setting of its id.** It begins with what is saved, else with the
+   schema's `default`, else with its own.
+2. **Saving** goes through `SetPluginSettings`, the one place that saves settings, which
+   checks them against the schema. What that has against a setting stands at its
+   input. A setting whose input is hidden is removed; one that the form has no input for
+   stays.
+3. **A secret setting** is one with a `sensitive` input. Only the plugin's program gets its
+   value: no template reads it in `host.settings`, no window and no log has it, and the input
+   says "Saved. Type to replace it." Left empty it stays. To remove one, hide its input: a
+   toggle and `when`, as above.
+4. **It does nothing else.** Its panel is about no cluster (`OpenPanel.context` is empty), so
+   there is no `data`, `views`, `dialogs`, picker, `host.cluster` or `host.namespaces`, and
+   no action but `saveSettings`, `copy` and `external`. The loader says so, and RunAction
+   refuses the rest. The plugin needs `permissions.storage`.
+5. **Unsaved changes** are asked about before another page of the app, and before a reload.
+
+**`createForm`**: a form in klados' create dialog, beside "YAML", for the kind of its `gvr`.
+Example: 4.8.3.
+
+1. **The template proposes, the user creates.** The model has the object that the
+   inputs come to as YAML (`draft`), and the dialog shows it beside the form, or below it in
+   a narrow window. The dialog's own button creates it, the way of any
+   other object: with what the user may do, not the plugin. The form's submit button is
+   not drawn. "Check" asks the cluster with a dry run (`TryCreateResource`); the
+   native client always does before it asks.
+2. **Which side wins.** While the form leads, the YAML follows it and cannot be edited. The
+   user takes it over ("YAML", "Edit the YAML"); from then on the form changes nothing of
+   it, and leads again only after they agree to lose what they wrote.
+3. **The kind** that `apply` makes must be `gvr`, a constant, and the manifest must declare
+   `create` on it. The dialog names the kind and whose form it is; the template has a
+   label and its blocks.
+4. **A `sensitive` input** stands as "•••" in the YAML, which can then be read only. klados
+   makes the object on the server with the plugin's `apply` (4.10.6), after its question.
+   Such an object needs the plugin's permission at that moment too.
+5. **`steps`** have their own last button, which goes the way of 4 as well.
+6. **Bounds:** an object of at most 256 KiB as YAML, one form that leads.
+
+**What the native client lacks:** its settings page of a plugin (it can open the panel: slot
+`settings`, no context; ask `Panel.Typed` before leaving), the list of plugins' create forms
+(`App.createForms`), and creating an object with a `sensitive` value.
+
 ---
 
 ## 5. The expression language
@@ -3624,6 +3723,9 @@ roughly in proportion is [inferred].
 | Depth of the lists, maps and optionals an expression builds | 24 (every expression) | Load error |
 | Work of checking an expression's types: the overloads tried times the type variables found, halved | 10,000,000, one or two seconds at the most (every expression); 30 KB of ordinary conditions is a fifth of it. A plugin's list columns together: twice that | Load error; for the columns of a manifest or descriptor, the plugin does not load |
 | Elements of a template, fragments expanded | 50,000 | Load error |
+| Rows of a paged table | 10,000 kept, 200 in a window | It says that the rest is not shown |
+| Going through a paged table's rows, for an order and for a search each | Cost 4,000,000, 16 MiB | Sorted and searched pages leave out the rows from there on, and say so (4.6.1) |
+| YAML of a createForm's object | 256 KiB | The dialog says why there is none (4.19) |
 | Entries of one list that a window asks for | 2,000 | It says how many there are, and offers no more (4.2.1) |
 | Filter of a `lookupAll` | 100,000 an object; 2,000,000 and 64 MiB a pass; 20,000 objects | `sources.<name>.complete` is false, and the view says why (3.4.1) |
 | Nodes in a resolved model | 5,000 | Content past the limit is cut, with a notice |
@@ -5641,10 +5743,12 @@ over a synthetic cluster, a Session and a client in process at once:
   - *Chosen tabs* (T30) come in `PanelHost.tabs` and are such an addition: the
     state there is stays until the one for them.
   - *More of a list* (4.2.1) comes the same way, in `PanelHost.tabs`.
-  - *What T14 adds:* the window, sort and search of each paged table in `own`,
-    bound as `Bindings.Tables` in `evaluate`. Scrolling need not evaluate: the
-    evaluation keeps the list it evaluated and counts it in `shownState.size`,
-    and `step` cuts another window of it when only that changed.
+  - *Windows of tables* (4.6.1) come in `PanelHost.tables`, and are bound as
+    `Bindings.Tables`. `ui.Kept` has what the paged tables know of their rows, for all
+    evaluations over one state of the inputs; a window with a form that was
+    filled in has its own. A page is an evaluation of the template without
+    its lists, and counted in `shownState.size`.
+  - Windows whose additions are equal, forms aside, share the evaluation.
 - **Hidden panels are not evaluated.** While every window hides a panel its
   goroutine only notes what changed, and reads nothing. It evaluates when a
   window shows it, or when an action asks for the inputs (`Now`). A panel that
@@ -5795,7 +5899,7 @@ Wave 1 is `ui/1.0`; wave 2 is `ui/1.1`.
 | T11 | Panel manager: sharing, coalescing, `tick`, an API for a client in process, the inputs of RunAction. **Done** (14.2.4) | `internal/plugin/ui/panel/`, `internal/server/panels_inputs.go` | T8, T10 |
 | T12 | View tables: `cel:` column ids on Views; structured scope terms. **Done** (14.2.3): template cells in the column set from the plugin's load, the incremental backfill | `internal/realtime/view/`, `engine/` | T0, T3 |
 | T13 | Facets on cells (`KIND_CELL`); `views.<v>.count` and `facets` | `proto`, `internal/realtime/view/` | T12 |
-| T14 | Paged rows: windows, sort and search on the server | `internal/plugin/ui/`, session | T11 |
+| T14 | Paged rows: windows, sort and search on the server. **Done** (4.6.1) | `internal/plugin/ui/eval_paged.go`, `panel/`, `RowsTable.svelte`, `widgets/tmpl/table.go` | T11 |
 | T15 | `RunAction`: re-resolution, read-only and disabled checks, handler and `$api` facade (4.10.5) | `proto/klados/v1/plugin.proto`, `internal/server/plugin_handler.go`, `internal/services/pluginaction*.go`, `internal/plugin/ui/resolve.go`, `frontend/src/api/…` | T8 |
 | T16 | Host mutations: `patch`, `apply`, `delete`, `ifUnchanged`, preview diff, undo, audit, recent actions. **Done** (4.10.6) | `internal/services/pluginaction_effects.go` | T15 |
 | T17 | Wasm data functions: `plugin_data`, cache, invalidation, `ui.invalidate`. **Done** (6.1) | `internal/plugin/datafn.go`, `host_api.go`, `ui/panel/functions.go` | T2 |
@@ -5813,7 +5917,7 @@ Wave 1 is `ui/1.0`; wave 2 is `ui/1.1`.
 | T29 | Dialogs and multi-step flows, server and web. **Done** (4.9.1) | `internal/plugin/ui/eval_host.go`, `eval_forms.go`, `frontend/src/lib/plugins/ui/dialog/`, `panels/PluginDialog.svelte`, `open-dialog.ts` | T27, T28 |
 | T30 | Slots: detailTab, overviewField, listColumn (Projector columns), contextMenu, objectAction. **Done** (4.17) | `internal/plugin/columns.go`, `internal/plugin/ui/slots.go`, `frontend/src/lib/plugins/panels/`, `ResourceDetail.svelte` | T11, T23 |
 | T31 | Slots: command, statusBar, headerWidget, sidebarEntry, page route, overviewCard, listBanner. **Done** (4.18) | `internal/plugin/ui/slots.go`, `frontend/src/lib/plugins/`, frontend routes and layout | T30 |
-| T32 | Slots: settings form, createForm with YAML preview | `PluginSettings.svelte`, `CreateResourceDialog` | T29 |
+| T32 | Slots: settings form, createForm with YAML preview. **Done** (4.19) | `internal/plugin/ui/settings.go`, `eval_draft.go`, `internal/services/pluginsettings.go`, `PluginSettings.svelte`, `CreateResourceDialog.svelte`, `internal/native/app/draftform.go` | T29 |
 | T33 | `secret` value: reveal flow and audit (done: 4.3.16) | `internal/plugin/ui/`, frontend | T21, T15 |
 | T34 | CLI: `klados plugin check [--watch]`, `preview [--serve]` | `cmd/` (from `spikes/pluginui/cmd/preview`) | T6, T8 |
 | T35 | CLI: `klados plugin test`, `init --ui`; SDK `uitest` | `cmd/`, `sdk/go` | T34 |

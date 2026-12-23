@@ -1,0 +1,4 @@
+# The paged inventory, sorted and searched on the host.
+object: kustomization.yaml
+tables:
+  "4": {sort: "-name", search: "de SHOP"}

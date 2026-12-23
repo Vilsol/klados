@@ -94,6 +94,8 @@ interface Computed {
 }
 
 const squash = (s: string) => s.replace(/\s+/g, " ").trim();
+const said = (el: Element | null | undefined) =>
+  squash([...(el?.childNodes ?? [])].map((n) => (n instanceof Element && n.getAttribute("aria-hidden") === "true" ? "" : (n.textContent ?? ""))).join(""));
 
 function compute(root: HTMLElement): Map<Element, Computed> {
   const found = new Map<Element, Computed>();
@@ -116,7 +118,7 @@ function compute(root: HTMLElement): Map<Element, Computed> {
   }
   // Masked text has no role by the rules, but is read as a text box.
   for (const el of root.querySelectorAll<HTMLInputElement>("input[type=password]")) {
-    found.set(el, {role: "textbox", name: squash(el.labels?.[0]?.textContent ?? ""), description: ""});
+    found.set(el, {role: "textbox", name: said(el.labels?.[0]), description: (el.getAttribute("aria-describedby") ?? "").split(" ").map((id) => said(document.getElementById(id))).join(" ").trim()});
   }
   return found;
 }

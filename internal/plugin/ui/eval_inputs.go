@@ -254,7 +254,7 @@ func (r *formRun) input(f *fieldRun, k string, readOnly bool) *FormInput {
 		}
 	}
 	if r.savedSecret(f) {
-		in.Required, in.Placeholder = false, ev.out("Saved. Type to replace it.")
+		in.Required, in.Help = false, ev.out(strings.TrimSpace("Saved. Type to replace it. "+in.Help))
 	}
 	switch off := f.off.ok() && f.off.v == true; {
 	case off:
