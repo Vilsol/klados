@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/ui/backend"
 	"github.com/Vilsol/klados/internal/ui/events"
@@ -55,6 +56,9 @@ type PluginPage struct{ Plugin, ID, Params string }
 
 // ManagePlugins is that page. It needs no cluster.
 var ManagePlugins = PluginPage{ID: "manage"}
+
+// ClusterOverview is klados' own page of the active context.
+var ClusterOverview = PluginPage{Plugin: ui.App, ID: "cluster"}
 
 // OpenPlugin shows a page of a plugin for the active context, or ManagePlugins.
 func (s *Shell) OpenPlugin(p PluginPage) {
@@ -278,6 +282,14 @@ func (s *Shell) OpenFiltered(gvr, filter string) {
 			l.Table.SetFilter(filter)
 			s.opt.Changed()
 		}
+	}
+}
+
+// OpenEvents shows the events of the cluster with that text, all or the warnings.
+func (s *Shell) OpenEvents(text string, warnings bool) {
+	s.OpenKind(events.GVR)
+	if l := s.List(); l != nil && l.Events != nil {
+		l.FilterEvents(events.Filter{Text: text, HideNormal: warnings})
 	}
 }
 

@@ -327,7 +327,7 @@ func TestTotal_AddsWhatThereIsAtEachTime(t *testing.T) {
 			{Points: []metrics.TimeSeriesPoint{{Timestamp: 1, Value: 1}, {Timestamp: 2, Value: 1}}}, {Points: []metrics.TimeSeriesPoint{{Timestamp: 2, Value: 2}}},
 		}},
 	}
-	total := metrics.Total(results, "cpu")
+	total := metrics.Usage(results, "cpu", "")
 	testza.AssertEqual(t, []metrics.TimeSeriesPoint{{Timestamp: 1, Value: 1}, {Timestamp: 2, Value: 3}}, total[0].Points)
-	testza.AssertEqual(t, 0, len(metrics.Total(results[:1], "cpu")))
+	testza.AssertEqual(t, 0, len(metrics.Usage(results[:1], "cpu", "")))
 }

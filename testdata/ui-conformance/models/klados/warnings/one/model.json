@@ -1,0 +1,31 @@
+{
+  "model": "model/1.0",
+  "slot": "detailBanner",
+  "template": "warnings",
+  "label": "Warnings",
+  "blocks": [
+    {
+      "t": "callout",
+      "k": "0",
+      "title": "A condition of the object says that something is wrong",
+      "body": "DiskPressure: kubelet has disk pressure",
+      "live": true,
+      "tone": "warn",
+      "actions": [
+        {
+          "t": "action",
+          "k": "0:events",
+          "id": "events",
+          "label": "View events",
+          "kind": "navigate",
+          "intent": "default",
+          "mutates": false,
+          "navigate": {
+            "to": "tab",
+            "tab": "events"
+          }
+        }
+      ]
+    }
+  ]
+}

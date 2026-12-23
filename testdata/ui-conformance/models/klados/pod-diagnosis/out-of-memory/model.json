@@ -1,0 +1,83 @@
+{
+  "model": "model/1.0",
+  "slot": "detailBanner",
+  "template": "pod-diagnosis",
+  "label": "Diagnosis",
+  "blocks": [
+    {
+      "t": "group",
+      "k": "0",
+      "blocks": [
+        {
+          "t": "callout",
+          "k": "0.0",
+          "title": "OOMKilled: app",
+          "body": "It ended 3 times, last with exit code 137. The container took more memory than its limit, and was ended. Raise the limit, or find what takes the memory.\n2 of 3 containers have a problem.",
+          "live": true,
+          "tone": "error",
+          "actions": [
+            {
+              "t": "action",
+              "k": "0.0:logs",
+              "id": "logs",
+              "label": "View logs",
+              "kind": "openPanel",
+              "intent": "default",
+              "icon": "scroll",
+              "mutates": false,
+              "target": {
+                "gvr": "core.v1.pods",
+                "kind": "Pod",
+                "namespace": "shop",
+                "name": "web-7d9f6c-x2x9k"
+              },
+              "panel": "logs",
+              "container": "app"
+            },
+            {
+              "t": "action",
+              "k": "0.0:containers",
+              "id": "containers",
+              "label": "View containers",
+              "kind": "navigate",
+              "intent": "default",
+              "mutates": false,
+              "navigate": {
+                "to": "tab",
+                "tab": "overview"
+              }
+            },
+            {
+              "t": "action",
+              "k": "0.0:events",
+              "id": "events",
+              "label": "View events",
+              "kind": "navigate",
+              "intent": "default",
+              "mutates": false,
+              "navigate": {
+                "to": "tab",
+                "tab": "events"
+              }
+            }
+          ]
+        },
+        {
+          "t": "events",
+          "k": "0.1",
+          "for": {
+            "gvr": "core.v1.pods",
+            "kind": "Pod",
+            "namespace": "shop",
+            "name": "web-7d9f6c-x2x9k"
+          },
+          "types": [
+            "Warning"
+          ],
+          "limit": 3,
+          "compact": true
+        }
+      ]
+    }
+  ]
+}

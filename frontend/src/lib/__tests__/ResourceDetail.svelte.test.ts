@@ -1,5 +1,5 @@
 import {describe, it, expect, vi} from "vitest";
-import {render, screen} from "@testing-library/svelte";
+import {render, screen, waitFor} from "@testing-library/svelte";
 import type {DescriptorDef} from "$lib/registry/index";
 
 // Mock all service bindings used by child components
@@ -57,7 +57,7 @@ const deployDescriptor: DescriptorDef = {
   kind: "",
   gvr: "apps.v1.deployments",
   columns: [],
-  overviewFields: [{label: "Namespace", expr: "metadata.namespace", renderType: "text"}],
+  overviewFields: [],
   detailPanels: ["overview", "events"],
   actions: [
     {name: "scale", label: "Scale"},
@@ -76,7 +76,7 @@ function renderDetail(over: Record<string, unknown> = {}) {
   return render(LiveDetailHarness, {
     props: {
       component: ResourceDetail,
-      live: fakeLiveDetail({Namespace: "default"}),
+      live: fakeLiveDetail(),
       childProps: {obj, descriptor: deployDescriptor, ctxName: "ctx", gvr: "apps.v1.deployments", namespace: "default", name: "my-deploy", ...over},
     },
   });
@@ -89,10 +89,11 @@ describe("ResourceDetail", () => {
     expect(screen.getByText("Events")).toBeTruthy();
   });
 
-  it("shows Overview panel by default", () => {
-    renderDetail();
-    expect(screen.getByText("Namespace")).toBeTruthy();
-  });
+  it("shows the Overview by default, a template", async () => {
+    await import("$lib/plugins/panels"); // the chunk that the app loads with the first panel
+    const {container} = renderDetail();
+    await waitFor(() => expect(container.querySelector('[data-template-tab="overview"]')).toBeTruthy());
+  }, 60_000);
 
   it("renders actions toolbar when actions are defined", () => {
     renderDetail();
@@ -103,7 +104,7 @@ describe("ResourceDetail", () => {
 
   it("hides actions and says so when the object was deleted", () => {
     renderDetail({deleted: true});
-    expect(screen.getByRole("status").textContent).toMatch(/no longer exists/);
+    expect(screen.getByText(/no longer exists/)).toBeTruthy();
     expect(screen.queryByText("Delete")).toBeNull();
   });
 

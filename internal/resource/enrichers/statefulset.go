@@ -13,5 +13,6 @@ func (e *StatefulSetEnricher) Enrich(_ string, obj *unstructured.Unstructured) e
 	desired, _, _ := unstructured.NestedInt64(obj.Object, "spec", "replicas")
 
 	_ = unstructured.SetNestedField(obj.Object, fmt.Sprintf("%d/%d", ready, desired), "status", "readyDisplay")
+	_ = unstructured.SetNestedField(obj.Object, workloadStatus(ready, desired), "status", "statusDisplay")
 	return nil
 }

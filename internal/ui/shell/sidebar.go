@@ -30,6 +30,8 @@ type SideRow struct {
 // Leaf says whether the row leads somewhere, and is not to be opened and closed.
 func (r SideRow) Leaf() bool { return r.GVR != "" || r.Page != (PluginPage{}) }
 
+func (r SideRow) leads() bool { return r.Page != (PluginPage{}) || r.GVR != "" && r.Available }
+
 const (
 	customKey    = "group:Custom Resources"
 	favoritesKey = "group:Favourites"
@@ -129,18 +131,15 @@ func (b *Sidebar) Kind(snap *state.Snapshot) string {
 }
 
 // Type filters for one more letter from the tree itself, "" for one less, and
-// has the cursor on the first kind that is found.
+// has the cursor on the first thing that is found.
 func (b *Sidebar) Type(snap *state.Snapshot, letter string) {
 	if r := []rune(b.Filter); letter != "" {
 		b.Filter += letter
 	} else if len(r) > 0 {
 		b.Filter = string(r[:len(r)-1])
 	}
-	for _, r := range b.Rows(snap) {
-		if r.GVR != "" && r.Available {
-			b.Cursor = r.Key
-			return
-		}
+	if r, ok := First(b.Rows(snap)); ok {
+		b.Cursor = r.Key
 	}
 }
 
@@ -185,6 +184,9 @@ func (b *Sidebar) list(snap *state.Snapshot) []SideRow {
 			return append([]SideRow{r}, in()...)
 		}
 		return []SideRow{r}
+	}
+	if !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains("overview", w) }) {
+		out = append(out, SideRow{Key: "page:overview", Label: "Overview", Page: ClusterOverview, Available: true})
 	}
 	if favorites := kinds(b.favorites(snap), 1); len(favorites) > 0 && len(words) == 0 {
 		for i := range favorites {
@@ -335,12 +337,11 @@ func (b *Sidebar) In(rows []SideRow) {
 	}
 }
 
-// First is the first kind that can be listed: what Enter in the filter opens.
-func First(rows []SideRow) (gvr string, ok bool) {
-	for _, r := range rows {
-		if r.GVR != "" && r.Available {
-			return r.GVR, true
-		}
+// First is the first row that leads somewhere: what Enter in the filter opens.
+func First(rows []SideRow) (SideRow, bool) {
+	i := slices.IndexFunc(rows, SideRow.leads)
+	if i < 0 {
+		return SideRow{}, false
 	}
-	return "", false
+	return rows[i], true
 }

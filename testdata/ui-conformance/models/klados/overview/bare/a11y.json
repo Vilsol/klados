@@ -1,0 +1,15 @@
+[
+  {"role":"region","name":"Details","children":[
+    {"role":"heading","name":"Details","level":3}
+  ]},
+  {"role":"region","name":"Labels (0)","children":[
+    {"role":"heading","name":"Labels (0)","level":3},
+    {"role":"button","name":"Add label"},
+    "No labels."
+  ]},
+  {"role":"region","name":"Annotations (0)","children":[
+    {"role":"heading","name":"Annotations (0)","level":3},
+    {"role":"button","name":"Add annotation"},
+    "No annotations."
+  ]}
+]

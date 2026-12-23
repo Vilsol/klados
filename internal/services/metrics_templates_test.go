@@ -31,6 +31,14 @@ func TestAskMetrics(t *testing.T) {
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, []metrics.TimeSeriesPoint{{Timestamp: 1700000000, Value: 0.2}, {Timestamp: 1700000015, Value: 0.75}}, got[0].Points, "of all containers")
 
+	usage.By = "container"
+	got, err = f.AskMetrics(t.Context(), usage, bounds)
+	testza.AssertNoError(t, err)
+	testza.AssertLen(t, got, 2)
+	testza.AssertEqual(t, "sidecar", got[1].Labels["container"])
+	testza.AssertEqual(t, 0.5, got[1].Points[1].Value)
+	usage.By = ""
+
 	usage.Target.Name = "gone"
 	got, err = f.AskMetrics(t.Context(), usage, bounds)
 	testza.AssertNoError(t, err)

@@ -6,7 +6,7 @@
 
 A block is a part of a panel, one under the other. Its type is the key that it has.
 
-[text](#text) · [markdown](#markdown) · [callout](#callout) · [emptyState](#emptystate) · [fields](#fields) · [stats](#stats) · [code](#code) · [diff](#diff) · [section](#section) · [group](#group) · [tabs](#tabs) · [columns](#columns) · [grid](#grid) · [card](#card) · [repeat](#repeat) · [table](#table) · [list](#list) · [tree](#tree) · [conditions](#conditions) · [timeline](#timeline) · [steps](#steps) · [events](#events) · [logs](#logs) · [chart](#chart) · [graph](#graph) · [terminal](#terminal) · [related](#related) · [metadata](#metadata) · [yaml](#yaml) · [form](#form) · [actions](#actions)
+[text](#text) · [markdown](#markdown) · [callout](#callout) · [emptyState](#emptystate) · [fields](#fields) · [stats](#stats) · [code](#code) · [diff](#diff) · [section](#section) · [group](#group) · [tabs](#tabs) · [columns](#columns) · [grid](#grid) · [card](#card) · [repeat](#repeat) · [table](#table) · [list](#list) · [tree](#tree) · [conditions](#conditions) · [timeline](#timeline) · [steps](#steps) · [events](#events) · [logs](#logs) · [chart](#chart) · [graph](#graph) · [terminal](#terminal) · [related](#related) · [metadata](#metadata) · [overview](#overview) · [yaml](#yaml) · [form](#form) · [actions](#actions)
 
 ## Fields of all
 
@@ -471,6 +471,7 @@ A table with exactly one source: view (a live, virtualised realtime View whose c
 | `table.search` | boolean |  | A search box. Default: true for a view, and for a paged table of more than 20 rows. |
 | `table.select` | `none` \| `single` \| `multi` | `none` | Row selection. |
 | `table.rowKey` | CEL |  | Default: metadata.uid for views, else index. |
+| `table.max` | integer | `200` | rows without paged: how many are shown first; "Show N more" has the rest. |
 | `table.onRowClick` | [action](actions.md) |  | A non-mutating action, row bound. Default for views: open the row object. |
 | `table.rowActions` | list of [action](actions.md) |  | Per-row actions, row bound; two inline, the rest in a menu. |
 | `table.bulkActions` | list of [actions](actions.md) |  | Run once per selected row (at most 100 a run); needs select: multi. |
@@ -850,6 +851,24 @@ metadata: {}
 
 ```text
 metadata: of Widget shop/web
+```
+
+## overview
+
+The host's overview: the owner chain, and the overview fields that the kind has from klados and from plugins. Object form. Since ui/1.0.
+
+| Field | Type | Default | |
+|---|---|---|---|
+| `overview` | object |  | Always the panel's object. |
+| `overview.for` | `self` | `self` | Only self is allowed. |
+
+```yaml
+overview: {}
+```
+
+```text
+overview: of Widget shop/web
+  button "Shop shop": open
 ```
 
 ## yaml

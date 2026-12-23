@@ -37,12 +37,12 @@ func CountOnce(ctx context.Context, views realtime.Views, columns realtime.Proje
 	for c.waits() {
 		select {
 		case <-ctx.Done():
-			return c.summaries(names, keys, tallies)
+			return c.summaries(names, keys, tallies, false)
 		case <-changed:
 			c.look()
 		}
 	}
-	return c.summaries(names, keys, tallies)
+	return c.summaries(names, keys, tallies, false)
 }
 
 func poke(changed chan struct{}) {

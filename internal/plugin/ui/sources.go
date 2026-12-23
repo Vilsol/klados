@@ -746,6 +746,8 @@ type Deps struct {
 	Tick time.Duration
 	// Input: an expression reads input (a form's values).
 	Input bool
+	// Overview: it shows the overview fields of the object (Bindings.Overview).
+	Overview bool
 	// Data and Views name the sources and declared views it reads.
 	Data, Views []string
 	// Host names the fields of host it reads (Expr.Host). Whatever it reads,
@@ -767,7 +769,7 @@ func (d Deps) ReadsHost(field string) bool {
 
 // Deps lists what t reads.
 func (t *Template) Deps() Deps {
-	var d Deps
+	d := Deps{Overview: t.overview}
 	data, views, host := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, e := range t.Exprs {
 		for _, r := range e.Reads {

@@ -257,6 +257,9 @@ func (p *Panel) Set(w *gui.Window, data []byte) error {
 	return nil
 }
 
+// Blank says whether nothing is in it.
+func (p *Panel) Blank() bool { return p.model == nil || len(p.model.Blocks) == 0 }
+
 // Close ends the panel's timers, forgets the Secrets it shows, and says no to
 // its questions. An action that runs goes on, and its news still comes.
 func (p *Panel) Close() {

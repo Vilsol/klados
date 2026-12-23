@@ -1,0 +1,407 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "overview",
+  "label": "Overview",
+  "blocks": [
+    {
+      "t": "section",
+      "k": "0",
+      "title": "Details",
+      "blocks": [
+        {
+          "t": "overview",
+          "k": "0.0",
+          "for": {
+            "kind": "Pod",
+            "namespace": "shop",
+            "name": "web-7d9f6c-x2x9k"
+          },
+          "items": [
+            {
+              "label": "Node",
+              "value": {
+                "t": "text",
+                "state": "empty",
+                "empty": "—"
+              }
+            },
+            {
+              "label": "Status",
+              "value": {
+                "t": "badge",
+                "text": "Pending",
+                "tone": "info",
+                "copy": "Pending"
+              }
+            },
+            {
+              "label": "Slow",
+              "value": {
+                "t": "text",
+                "state": "pending"
+              }
+            },
+            {
+              "label": "Broken",
+              "value": {
+                "t": "text",
+                "state": "unavailable"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": "repeat",
+      "k": "1",
+      "total": 1,
+      "items": [
+        {
+          "k": "Containers",
+          "blocks": [
+            {
+              "t": "section",
+              "k": "1[Containers].0",
+              "title": "Containers (2)",
+              "collapsible": true,
+              "blocks": [
+                {
+                  "t": "repeat",
+                  "k": "1[Containers].0.0",
+                  "total": 2,
+                  "items": [
+                    {
+                      "k": "app",
+                      "blocks": [
+                        {
+                          "t": "group",
+                          "k": "1[Containers].0.0[app].0",
+                          "blocks": [
+                            {
+                              "t": "card",
+                              "k": "1[Containers].0.0[app].0.0",
+                              "title": "app",
+                              "badge": {
+                                "t": "badge",
+                                "text": "Unknown",
+                                "tone": "neutral"
+                              },
+                              "blocks": [
+                                {
+                                  "t": "tabs",
+                                  "k": "1[Containers].0.0[app].0.0.1",
+                                  "tabs": [
+                                    {
+                                      "id": "details",
+                                      "label": "Details",
+                                      "blocks": [
+                                        {
+                                          "t": "columns",
+                                          "k": "1[Containers].0.0[app].0.0.1/details.0",
+                                          "columns": [
+                                            {
+                                              "width": 1,
+                                              "blocks": [
+                                                {
+                                                  "t": "fields",
+                                                  "k": "1[Containers].0.0[app].0.0.1/details.0.c0.0",
+                                                  "layout": "stack",
+                                                  "items": [
+                                                    {
+                                                      "label": "Image",
+                                                      "value": {
+                                                        "t": "text",
+                                                        "text": "registry.example.com/shop/web:4.2.0",
+                                                        "mono": true,
+                                                        "maxLines": 0,
+                                                        "copy": "registry.example.com/shop/web:4.2.0"
+                                                      }
+                                                    }
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "width": 1,
+                                              "blocks": [
+                                                {
+                                                  "t": "fields",
+                                                  "k": "1[Containers].0.0[app].0.0.1/details.0.c1.0",
+                                                  "layout": "stack",
+                                                  "items": [
+                                                    {
+                                                      "label": "CPU",
+                                                      "value": {
+                                                        "t": "text",
+                                                        "text": "requests 100m · limit 500m",
+                                                        "copy": "requests 100m · limit 500m"
+                                                      }
+                                                    },
+                                                    {
+                                                      "label": "Memory",
+                                                      "value": {
+                                                        "t": "text",
+                                                        "text": "requests 128Mi · limit 256Mi",
+                                                        "copy": "requests 128Mi · limit 256Mi"
+                                                      }
+                                                    },
+                                                    {
+                                                      "label": "Ports",
+                                                      "value": {
+                                                        "t": "chips",
+                                                        "items": [
+                                                          {
+                                                            "text": "8080/TCP http"
+                                                          },
+                                                          {
+                                                            "text": "19090:9090/UDP"
+                                                          }
+                                                        ]
+                                                      }
+                                                    },
+                                                    {
+                                                      "label": "Probes",
+                                                      "value": {
+                                                        "t": "chips",
+                                                        "items": [
+                                                          {
+                                                            "text": "liveness HTTP :8080/healthz"
+                                                          },
+                                                          {
+                                                            "text": "readiness TCP :8080"
+                                                          },
+                                                          {
+                                                            "text": "startup exec"
+                                                          }
+                                                        ]
+                                                      }
+                                                    }
+                                                  ]
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "id": "env",
+                                      "label": "Environment",
+                                      "badge": {
+                                        "t": "number",
+                                        "text": "8",
+                                        "value": 8
+                                      },
+                                      "state": "pending"
+                                    },
+                                    {
+                                      "id": "mounts",
+                                      "label": "Mounts",
+                                      "badge": {
+                                        "t": "number",
+                                        "text": "5",
+                                        "value": 5
+                                      },
+                                      "state": "pending"
+                                    }
+                                  ]
+                                }
+                              ],
+                              "actions": [
+                                {
+                                  "t": "action",
+                                  "k": "1[Containers].0.0[app].0.0:logs",
+                                  "id": "logs",
+                                  "label": "Logs",
+                                  "kind": "openPanel",
+                                  "intent": "default",
+                                  "icon": "scroll",
+                                  "mutates": false,
+                                  "target": {
+                                    "kind": "Pod",
+                                    "namespace": "shop",
+                                    "name": "web-7d9f6c-x2x9k"
+                                  },
+                                  "panel": "logs",
+                                  "container": "app"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "k": "metrics",
+                      "blocks": [
+                        {
+                          "t": "group",
+                          "k": "1[Containers].0.0[metrics].0",
+                          "blocks": [
+                            {
+                              "t": "card",
+                              "k": "1[Containers].0.0[metrics].0.0",
+                              "title": "metrics",
+                              "badge": {
+                                "t": "badge",
+                                "text": "Unknown",
+                                "tone": "neutral"
+                              },
+                              "blocks": [
+                                {
+                                  "t": "tabs",
+                                  "k": "1[Containers].0.0[metrics].0.0.1",
+                                  "tabs": [
+                                    {
+                                      "id": "details",
+                                      "label": "Details",
+                                      "blocks": [
+                                        {
+                                          "t": "columns",
+                                          "k": "1[Containers].0.0[metrics].0.0.1/details.0",
+                                          "columns": [
+                                            {
+                                              "width": 1,
+                                              "blocks": [
+                                                {
+                                                  "t": "fields",
+                                                  "k": "1[Containers].0.0[metrics].0.0.1/details.0.c0.0",
+                                                  "layout": "stack",
+                                                  "items": [
+                                                    {
+                                                      "label": "Image",
+                                                      "value": {
+                                                        "t": "text",
+                                                        "text": "registry.example.com/metrics:2",
+                                                        "mono": true,
+                                                        "maxLines": 0,
+                                                        "copy": "registry.example.com/metrics:2"
+                                                      }
+                                                    }
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "width": 1,
+                                              "blocks": [
+                                                {
+                                                  "t": "fields",
+                                                  "k": "1[Containers].0.0[metrics].0.0.1/details.0.c1.0",
+                                                  "layout": "stack",
+                                                  "items": [
+                                                    {
+                                                      "label": "Memory",
+                                                      "value": {
+                                                        "t": "text",
+                                                        "text": "requests 32Mi · no limit",
+                                                        "copy": "requests 32Mi · no limit"
+                                                      }
+                                                    }
+                                                  ]
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ],
+                              "actions": [
+                                {
+                                  "t": "action",
+                                  "k": "1[Containers].0.0[metrics].0.0:logs",
+                                  "id": "logs",
+                                  "label": "Logs",
+                                  "kind": "openPanel",
+                                  "intent": "default",
+                                  "icon": "scroll",
+                                  "mutates": false,
+                                  "target": {
+                                    "kind": "Pod",
+                                    "namespace": "shop",
+                                    "name": "web-7d9f6c-x2x9k"
+                                  },
+                                  "panel": "logs",
+                                  "container": "metrics"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "3",
+      "title": "Labels (0)",
+      "blocks": [
+        {
+          "t": "text",
+          "k": "3.1",
+          "text": "No labels.",
+          "tone": "neutral"
+        }
+      ],
+      "actions": [
+        {
+          "t": "action",
+          "k": "3:add-label",
+          "id": "add-label",
+          "label": "Add label",
+          "kind": "dialog",
+          "intent": "default",
+          "icon": "plus",
+          "mutates": false,
+          "dialog": "label",
+          "params": {
+            "key": "",
+            "value": ""
+          }
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "4",
+      "title": "Annotations (0)",
+      "blocks": [
+        {
+          "t": "text",
+          "k": "4.1",
+          "text": "No annotations.",
+          "tone": "neutral"
+        }
+      ],
+      "actions": [
+        {
+          "t": "action",
+          "k": "4:add-annotation",
+          "id": "add-annotation",
+          "label": "Add annotation",
+          "kind": "dialog",
+          "intent": "default",
+          "icon": "plus",
+          "mutates": false,
+          "dialog": "annotation",
+          "params": {
+            "key": "",
+            "value": ""
+          }
+        }
+      ]
+    }
+  ]
+}

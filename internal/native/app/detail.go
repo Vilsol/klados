@@ -14,8 +14,11 @@ import (
 	"github.com/Vilsol/klados/internal/native/widgets/podshell"
 	"github.com/Vilsol/klados/internal/native/widgets/usage"
 	"github.com/Vilsol/klados/internal/native/widgets/yamlview"
+	"github.com/Vilsol/klados/internal/plugin/ui"
+	"github.com/Vilsol/klados/internal/plugin/ui/builtin"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/ui/detail"
+	"github.com/Vilsol/klados/internal/ui/events"
 	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/plugins"
 	"github.com/Vilsol/klados/internal/ui/shell"
@@ -53,9 +56,12 @@ type page struct {
 	n    int // of the pages of the window: no two share an ID, nor a place
 	tabs []detail.Tab
 	open map[string]tab
-	on   string // the one that is shown
-	was  string // the one before
-	edit bool   // the YAML, which is open, is to be edited once it was read
+	// banner is what klados says of the object above its tabs, nil until its kind is
+	// known.
+	banner *panelTab
+	on     string // the one that is shown
+	was    string // the one before
+	edit   bool   // the YAML, which is open, is to be edited once it was read
 	// endLogs ends the reading of the logs, nil while none are open here.
 	endLogs context.CancelFunc
 	bar     []string // the IDs on its toolbar, in their order
@@ -128,6 +134,9 @@ func (a *App) showPage(w *gui.Window) {
 		return
 	}
 	p.tabs = a.pluginTabs(p, a.tabsOf(o.Detail.Descriptor))
+	if p.banner == nil && len(o.Detail.Descriptor.DetailPanels) > 0 && o.ID.GVR != events.GVR {
+		p.banner = a.openPanelIn(bannerSlot, p, detail.Tab{ID: builtin.Banner(o.ID.GVR), Label: "Diagnosis", Plugin: ui.App}, fmt.Sprintf("object:%d-banner", p.n))
+	}
 	if !p.has(p.on) {
 		on := a.chosen[o.ID.GVR]
 		if !p.has(on) {
@@ -206,6 +215,9 @@ func (p *page) close() {
 		if t, ok := t.(*panelTab); ok {
 			t.close()
 		}
+	}
+	if p.banner != nil {
+		p.banner.close()
 	}
 }
 
@@ -470,11 +482,32 @@ func (a *App) pane(w *gui.Window, c *look.Colors, p *page, on string, content gu
 	if text, tone := a.pageNote(o); text != "" {
 		parts = append(parts, note("object:note", text, tone, c))
 	}
+	if p.banner != nil {
+		parts = append(parts, p.banner.above(w, c, width)...)
+	}
 	return gui.Column(gui.ContainerCfg{
 		ID: objectPane, Focusable: true, FocusSkip: true, Sizing: gui.FixedFill, Width: width, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder,
 		Radius: gui.RadiusPx(0), Clip: true, A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: o.Kind + " " + o.ID.Name},
 		Content: append(append(parts, a.tabBar(w, p, on, c, width)...), look.Rule(c), content),
 	})
+}
+
+// above is the panel between the head of an object and its tabs, and no more than
+// what is in it: nothing for one that is fine, or gone.
+func (t *panelTab) above(w *gui.Window, c *look.Colors, width float32) []gui.View {
+	if phase, _ := t.a.sh.PhaseOf(t.page.o); phase == detail.Gone {
+		t.rest()
+		return nil
+	}
+	if t.look(true); t.p.Blank() {
+		return nil
+	}
+	_, height := w.WindowSize()
+	t.p.Width = width - 24
+	return []gui.View{gui.Column(gui.ContainerCfg{
+		ID: t.id, Sizing: gui.FillFit, MaxHeight: float32(height) * 0.4, Scrollable: true, ScrollMode: gui.ScrollVerticalOnly, Padding: gui.NewPadding(6, 12, 6, 12), Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
+		A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: "What is wrong with " + t.page.o.Kind + " " + t.page.o.ID.Name}, Content: []gui.View{t.p.View(w)},
+	})}
 }
 
 const gone = "This object no longer exists in the cluster. Actions are disabled."

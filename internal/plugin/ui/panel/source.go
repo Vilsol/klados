@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -54,10 +55,15 @@ func objectKey(ref ui.ObjectRef) string {
 	return ui.SourceRequest{Kind: "lookup", Lookup: ref}.Identity()
 }
 
-// object follows one object; changed runs after it may have changed.
-func (s *sources) object(ref ui.ObjectRef, changed func()) *reading {
-	return s.read(objectKey(ref), changed, func() (*source, error) {
-		w, release, err := s.cfg.Objects.Watch(s.ctx, realtime.ObjectRef(ref), realtime.FidelityFull, nil)
+// object follows one object, with those cells; changed runs after it may have
+// changed.
+func (s *sources) object(ref ui.ObjectRef, cells []string, changed func()) *reading {
+	key := objectKey(ref)
+	if len(cells) > 0 {
+		key += "\x00" + strings.Join(cells, "\x00")
+	}
+	r := s.read(key, changed, func() (*source, error) {
+		w, release, err := s.cfg.Objects.Watch(s.ctx, realtime.ObjectRef(ref), realtime.FidelityFull, cells)
 		if err != nil {
 			return nil, err
 		}
@@ -69,6 +75,8 @@ func (s *sources) object(ref ui.ObjectRef, changed func()) *reading {
 			return []*realtime.Record{rec}, st, ""
 		}}, nil
 	})
+	r.cells = cells
+	return r
 }
 
 // list follows the objects a lookupAll of the panel of req names, through a View
@@ -192,6 +200,8 @@ type reading struct {
 	recs   []*realtime.Record
 	st     realtime.Status
 	why    string // it lacks some of what was asked for
+	cells  []string
+	own    []string // those of cells that klados computes itself, at once
 	// Set, and nothing else, when what was asked cannot be followed.
 	refused error
 }
@@ -204,8 +214,8 @@ func (s *sources) stop(r *reading) {
 	s.drop(r.src)
 }
 
-// look reads the source again, and tells whether something else than the
-// cells of its Records is new.
+// look reads the source again, and tells whether its Records are new, or those
+// of their cells that it was asked for.
 func (r *reading) look() bool {
 	if r.refused != nil {
 		return false
@@ -217,7 +227,11 @@ func (r *reading) look() bool {
 	same := why == r.why && st.State == r.st.State && st.Message == r.st.Message && len(recs) == len(r.recs)
 	for i := 0; same && i < len(recs); i++ {
 		a, b := recs[i], r.recs[i]
-		same = a == b || a.UID == b.UID && a.Fidelity() == b.Fidelity() && bytes.Equal(a.Object, b.Object)
+		same = a == b || a.UID == b.UID && a.Fidelity() == b.Fidelity() && bytes.Equal(a.Object, b.Object) && !slices.ContainsFunc(r.cells, func(id string) bool {
+			was, had := b.Cell(id)
+			is, has := a.Cell(id)
+			return is != was || has != had
+		})
 	}
 	r.recs, r.st, r.why = recs, st, why
 	return !same
@@ -270,6 +284,8 @@ func (r *reading) failure(gvr string) error {
 			return fmt.Errorf("there are too many objects of %s to read them whole", gvr)
 		case f != realtime.FidelityFull:
 			// The watch has asked for more.
+			return ui.ErrPending
+		case slices.ContainsFunc(r.own, func(id string) bool { c, _ := rec.Cell(id); return c.Kind() == realtime.CellPending }):
 			return ui.ErrPending
 		}
 	}

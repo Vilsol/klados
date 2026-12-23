@@ -147,6 +147,14 @@ func (o *outline) block(b node) {
 				}
 			})
 		}
+	case "overview":
+		o.line(t, title, "of "+ref(obj(b, "for")))
+		o.in(func() {
+			if owner := obj(b, "owner"); owner != nil {
+				o.line("button", join(" ", str(owner, "kind"), str(owner, "name")), "open")
+			}
+			o.block(node{"t": "fields", "items": b["items"]})
+		})
 	case "code":
 		o.line("code", title, str(b, "language"))
 		o.in(func() { o.text(str(b, "text")) })
@@ -287,6 +295,10 @@ func (o *outline) table(b node) {
 					o.line("row", "", r)
 				}
 			}
+		}
+		if w := obj(b, "window"); number(w, "count") < number(w, "found") {
+			from := number(w, "offset")
+			o.line("page", "", fmt.Sprintf("rows %d to %d of %d", from+1, from+number(w, "count"), number(w, "found")))
 		}
 		for _, r := range nodes(b, "rows") {
 			cells := nodes(r, "cells")

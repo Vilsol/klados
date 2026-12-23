@@ -281,6 +281,7 @@ A list of short items; after max, a "+N more" button. Web: Chip. go-gui: Row of 
 | `item.tone` | `neutral` \| `ok` \| `warn` \| `error` \| `info` or CEL → string |  | Its tone. |
 | `item.tooltip` | CEL → string |  | Its tooltip; the accessible name of a square chip. |
 | `item.ref` | CEL → ref |  | An object the chip links to. |
+| `item.onClick` | [action](actions.md) |  | What a click on a chip without a ref does; takes what a value's onClick takes. |
 | `max` | integer | `20` | Items before "+N more". |
 | `variant` | `chip` \| `square` | `chip` | square draws small coloured squares and requires item.tooltip. |
 

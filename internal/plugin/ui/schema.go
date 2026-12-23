@@ -626,8 +626,8 @@ func slotContent(slot string) string {
 		return "a sidebarEntry template holds entry"
 	case "page", "overviewCard", "listBanner", "settings":
 		return fmt.Sprintf("a %s template holds blocks", slot)
-	case "detailTab":
-		return "a detailTab template holds gvr and blocks"
+	case "detailTab", "detailBanner":
+		return fmt.Sprintf("a %s template holds gvr and blocks", slot)
 	case "overviewField":
 		return "an overviewField template holds gvr and value"
 	case "listColumn":

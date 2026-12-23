@@ -29,6 +29,9 @@ type Bindings struct {
 	// Output is this plugin's enricher output for Object (plugins.<own>).
 	Output Output
 	Host   Host
+	// Overview holds the overview fields of Object, for a template that shows
+	// them (Deps.Overview).
+	Overview []OverviewField
 	// Params are a page's route params or a dialog's params.
 	Params map[string]any
 	// Forms holds what the window has put into its forms, by form id; "" for

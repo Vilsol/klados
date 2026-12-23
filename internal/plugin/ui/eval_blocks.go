@@ -12,7 +12,7 @@ import (
 // block), so they stay the same across updates; inside repeat they carry
 // the item's key.
 
-var blockKeys = []string{"include", "text", "markdown", "callout", "emptyState", "fields", "stats", "code", "source", "diff", "section", "group", "tabs", "conditions", "columns", "grid", "card", "repeat", "table", "list", "tree", "timeline", "steps", "events", "logs", "chart", "terminal", "graph", "related", "metadata", "yaml", "form", "actions"}
+var blockKeys = []string{"include", "text", "markdown", "callout", "emptyState", "fields", "stats", "code", "source", "diff", "section", "group", "tabs", "conditions", "columns", "grid", "card", "repeat", "table", "list", "tree", "timeline", "steps", "events", "logs", "chart", "terminal", "graph", "related", "metadata", "overview", "yaml", "form", "actions"}
 
 func blockType(n *pnode) string {
 	for _, k := range blockKeys {
@@ -177,7 +177,7 @@ func (ev *ev) block(n *pnode, s *bind, parent, k string, keys map[string]bool) *
 		return ev.timeline(n.child("timeline"), s, k)
 	case "steps":
 		return ev.steps(n, s, k)
-	case "events", "logs", "chart", "terminal", "related", "metadata", "yaml":
+	case "events", "logs", "chart", "terminal", "related", "metadata", "overview", "yaml":
 		return ev.hostBlock(t, n, s, k)
 	case "form":
 		return ev.form(n.child("form"), s, k)

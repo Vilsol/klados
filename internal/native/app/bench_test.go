@@ -38,7 +38,7 @@ func BenchmarkWindow(b *testing.B) {
 		return r.list != nil && r.list.T.Total() == 100_000 && !r.list.T.Provisional() && r.sh.Snapshot().KindsKnown
 	})
 	for _, row := range r.sh.Sidebar.Rows(r.sh.Snapshot()) {
-		if !row.Open && row.GVR == "" {
+		if !row.Open && !row.Leaf() {
 			r.sh.Sidebar.Toggle(row.Key)
 		}
 	}

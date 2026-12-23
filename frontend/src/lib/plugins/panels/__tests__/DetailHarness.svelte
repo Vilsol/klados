@@ -11,7 +11,7 @@
   let {client, node, panels = ["overview", "events", "related"], deleted = false, onopenresource}: {client: RealtimeClient; node: KubernetesResource; panels?: string[]; deleted?: boolean; onopenresource?: (gvr: string, namespace: string, name: string) => void} = $props();
   // svelte-ignore state_referenced_locally
   provideClient(client);
-  setLiveDetail(fakeLiveDetail({Status: "Ready", Kernel: "6.1"}));
+  setLiveDetail(fakeLiveDetail());
   // svelte-ignore state_referenced_locally
   const descriptor = {
     group: "",
@@ -20,10 +20,7 @@
     kind: "Node",
     gvr: "core.v1.nodes",
     columns: [],
-    overviewFields: [
-      {label: "Status", expr: "", renderType: "text"},
-      {label: "Kernel", expr: "", renderType: "text"},
-    ],
+    overviewFields: [],
     detailPanels: panels,
     actions: [],
   } as unknown as DescriptorDef;

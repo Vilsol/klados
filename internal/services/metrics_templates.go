@@ -41,7 +41,7 @@ func (s *MetricsService) usage(ctx context.Context, id string, q ui.MetricQuery)
 		} else if err == nil {
 			found, err = provider.QueryBuiltinInstant(ctx, of.GVR, vars)
 		}
-		if total := metrics.Total(found, q.Usage); len(total) > 0 || !sources.HasMetricsServer {
+		if total := metrics.Usage(found, q.Usage, q.By); len(total) > 0 || !sources.HasMetricsServer {
 			return total, err
 		}
 	}
@@ -49,5 +49,5 @@ func (s *MetricsService) usage(ctx context.Context, id string, q ui.MetricQuery)
 	if err != nil {
 		return nil, err
 	}
-	return metrics.Total(resp.Metrics, q.Usage), nil
+	return metrics.Usage(resp.Metrics, q.Usage, q.By), nil
 }

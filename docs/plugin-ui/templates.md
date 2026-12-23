@@ -9,7 +9,7 @@ A klados plugin UI template (docs/PLUGIN_UI.md, sections 3 and 4): one contribut
 | Field | Type | Default | |
 |---|---|---|---|
 | `schema` | [SchemaVersion](shapes.md#schemaversion) |  | Required. The vocabulary version the file needs: ui/1 or ui/1.N (section 9). The schema accepts any minor of major 1; the loader refuses a file that uses an element this host does not know, naming the version it needs. |
-| `slot` | `sidebarEntry` \| `page` \| `overviewCard` \| `detailTab` \| `overviewField` \| `listColumn` \| `listBanner` \| `contextMenu` \| `objectAction` \| `command` \| `statusBar` \| `headerWidget` \| `settings` \| `createForm` |  | Required. Where the contribution goes (section 4.11). The slot decides which content key the template takes: blocks, value, action or entry. |
+| `slot` | `sidebarEntry` \| `page` \| `overviewCard` \| `detailTab` \| `detailBanner` \| `overviewField` \| `listColumn` \| `listBanner` \| `contextMenu` \| `objectAction` \| `command` \| `statusBar` \| `headerWidget` \| `settings` \| `createForm` |  | Required. Where the contribution goes (section 4.11). The slot decides which content key the template takes: blocks, value, action or entry. |
 | `id` | [TemplateId](shapes.md#templateid) |  | Required. Unique per plugin and slot. |
 | `label` | text |  | Tab title, column header, menu label or page title. Default: per slot. |
 | `icon` | icon name |  | Shown where the slot shows icons. |

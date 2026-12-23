@@ -255,7 +255,7 @@ func (t *opened) navigate(w *gui.Window, n *model.ActionNavigate, notYet func(st
 		}
 		a.sh.OpenFiltered(panelview.Or(n.Gvr, t.about.GVR), strings.Join(append(words, panelview.Or(n.Search, "")), " "))
 	case "events":
-		a.sh.OpenKind("core.v1.events")
+		a.sh.OpenEvents(panelview.Or(n.Search, ""), len(n.Types) == 1 && n.Types[0] == "Warning")
 	case "tab":
 		if own := t.req.Plugin + "/" + id; a.page.has(own) || t.page == nil && a.plugins.Known {
 			if _, ok := a.plugins.Find(t.req.Plugin, plugins.DetailTab, id); ok {
@@ -272,7 +272,7 @@ func (t *opened) navigate(w *gui.Window, n *model.ActionNavigate, notYet func(st
 			notYet("the tab " + id)
 		}
 	case "overview":
-		notYet("the overview of a cluster")
+		a.sh.OpenPlugin(shell.ClusterOverview)
 	default:
 		a.openPage(t.req.Plugin, panelview.Or(n.Page, ""), n.Params)
 	}

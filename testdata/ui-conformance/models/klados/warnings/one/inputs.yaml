@@ -1,0 +1,19 @@
+{
+ "object": "klados/node.json",
+ "patch": {
+  "status": {
+   "conditions": [
+    {
+     "type": "Ready",
+     "status": "True"
+    },
+    {
+     "type": "DiskPressure",
+     "status": "True",
+     "reason": "KubeletHasDiskPressure",
+     "message": "kubelet has disk pressure"
+    }
+   ]
+  }
+ }
+}

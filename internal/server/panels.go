@@ -200,7 +200,7 @@ var slotTargets = map[string]int{
 	"sidebarEntry": slotGlobal, "page": slotGlobal, "overviewCard": slotGlobal, "statusBar": slotGlobal,
 	"headerWidget": slotGlobal, "settings": slotGlobal,
 	"listBanner": slotKind, "createForm": slotKind,
-	"detailTab": slotObject, "overviewField": slotObject, "contextMenu": slotObject, "objectAction": slotObject,
+	"detailTab": slotObject, "detailBanner": slotObject, "overviewField": slotObject, "contextMenu": slotObject, "objectAction": slotObject,
 	// The cells need no panel: this is one that was clicked.
 	"listColumn": slotObject,
 	"command":    slotAny,

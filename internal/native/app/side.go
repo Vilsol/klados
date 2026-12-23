@@ -127,11 +127,15 @@ func (a *App) sidebar(w *gui.Window, c *look.Colors, width float32) gui.View {
 			Content: []gui.View{a.input(sideFilter, "Filter kinds", side.Filter, func(t string) {
 				side.Filter, side.Cursor = t, ""
 			}, func(w *gui.Window) {
-				if gvr, ok := shell.First(side.Rows(snap)); ok {
+				if r, ok := shell.First(side.Rows(snap)); ok {
 					side.Filter = ""
 					a.overThere = false
-					a.sh.OpenKind(gvr)
-					side.Reveal(snap, gvr)
+					if side.Cursor = r.Key; r.Page != (shell.PluginPage{}) {
+						a.sh.OpenPlugin(r.Page)
+					} else {
+						a.sh.OpenKind(r.GVR)
+						side.Reveal(snap, r.GVR)
+					}
 					reveal(w, "side:list", side.At(side.Rows(snap)))
 				}
 			}, func(k gui.KeyCode, w *gui.Window) bool {

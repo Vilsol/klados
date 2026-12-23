@@ -1,3 +1,14 @@
 object: ../../../../worker-c.yaml
 objects: [../../../../nodes.yaml]
 wasm: true
+# What Prometheus answers: a value for each minute, the last one of now.
+metrics:
+  usage cpu:
+    series:
+      - values: [2.1, 2.4, 3.2]
+  usage memory:
+    series:
+      - values: [8589934592, 9663676416, 9126805504]
+  sum(kube_pod_container_resource_requests{resource="cpu",node="worker-c"}):
+    series:
+      - values: [6, 6, 6.5]

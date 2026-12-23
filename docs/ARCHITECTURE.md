@@ -274,7 +274,7 @@ App
     ├── ViewListPage (generic — a server-side View of a GVR, renders its cells)
     │   └── ViewList → ViewTable
     ├── LiveResourceDetailPage → LiveResourceDetail → ResourceDetail (generic shell, descriptor defines panels)
-    │   ├── OverviewPanel (type-specific computed fields)
+    │   ├── Overview tab (template overview.yaml)
     │   ├── YAMLEditor (CodeMirror 6)
     │   ├── LiveEventsPanel
     │   ├── LogsPanel (xterm.js via WebSocket)

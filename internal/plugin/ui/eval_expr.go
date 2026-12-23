@@ -466,6 +466,9 @@ func (ev *ev) inputsOf(e *Expr, s *bind) (res, bool) {
 			}
 			continue
 		}
+		if slices.Contains(e.Sources, name) {
+			continue // it asks sources.<name> itself whether there is something
+		}
 		if r, bad := ev.dataBlocked(e, name); bad {
 			return r, true
 		}
@@ -493,6 +496,9 @@ func (ev *ev) inputsOf(e *Expr, s *bind) (res, bool) {
 		if _, ok := ev.views[name]; !ok {
 			return res{st: stPending}, true
 		}
+		if why := viewBlocked(ev.in.Views[name]); why != "" && !strings.Contains(e.Source, "views."+name+".state") {
+			return res{st: stUnavailable, msg: why}, true
+		}
 	}
 	for _, t := range e.Tallies {
 		if slices.ContainsFunc(ev.pendingTallies, func(p string) bool { return tallyReads(t, p) }) {
@@ -503,6 +509,18 @@ func (ev *ev) inputsOf(e *Expr, s *bind) (res, bool) {
 		return ev.relay(e, ev.outputBlocked), true
 	}
 	return res{}, false
+}
+
+// viewBlocked is why a view without rows says nothing of how many there are, ""
+// if it does. An expression that asks for its state decides itself.
+func viewBlocked(v ViewSummary) string {
+	if v.Count > 0 {
+		return ""
+	}
+	return map[string]string{
+		"forbidden": "You are not permitted to list these", "unsupported": "The cluster does not serve this kind",
+		"error": "These cannot be read now", "disconnected": "The cluster cannot be reached",
+	}[v.State]
 }
 
 func (ev *ev) dataBlocked(e *Expr, name string) (res, bool) {

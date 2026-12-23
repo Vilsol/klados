@@ -159,7 +159,7 @@ func (ev *ev) rowsTable(b *Block, t *pnode, columns []TableColumn, s *bind, k st
 			return 0
 		}
 		total = len(list)
-		sh = ev.shows(k, total, MaxRows)
+		sh = ev.shows(k, total, t.litInt("max", MaxRows))
 		to = min(total, sh.limit)
 	}
 	expanded := map[string]bool{}

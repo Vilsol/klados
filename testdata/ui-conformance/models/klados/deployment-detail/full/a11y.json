@@ -3,20 +3,20 @@
     {"role":"heading","name":"Replicas","level":3},
     {"role":"group","children":[
       {"role":"group","name":"Desired 4","children":[
-        "Desired",
-        "4"
+        "4",
+        "Desired"
       ]},
       {"role":"group","name":"Ready 3","children":[
-        "Ready",
-        "3"
+        "3",
+        "Ready"
       ]},
       {"role":"group","name":"Available 3","children":[
-        "Available",
-        "3"
+        "3",
+        "Available"
       ]},
       {"role":"group","name":"Updated 2","children":[
-        "Updated",
-        "2"
+        "2",
+        "Updated"
       ]}
     ]}
   ]},

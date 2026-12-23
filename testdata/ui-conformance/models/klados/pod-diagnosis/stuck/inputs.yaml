@@ -1,0 +1,24 @@
+{
+ "object": "klados/pod.json",
+ "host": {
+  "gvr": "core.v1.pods"
+ },
+ "patch": {
+  "status": {
+   "phase": "Pending",
+   "initContainerStatuses": null,
+   "containerStatuses": [
+    {
+     "name": "app",
+     "ready": false,
+     "restartCount": 0,
+     "state": {
+      "waiting": {
+       "reason": "ContainerCreating"
+      }
+     }
+    }
+   ]
+  }
+ }
+}

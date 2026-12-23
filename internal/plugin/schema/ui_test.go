@@ -27,7 +27,7 @@ func defs(t *testing.T, doc []byte) map[string]map[string]any {
 // The 1.0 vocabulary of section 4: value types, blocks, inputs and actions
 // are the $defs named Value*, Block*, Input* and Action* that carry
 // x-element. The (1.1) elements are absent (section 9.2).
-var elementCounts = map[string]int{"Value": 17, "Block": 31, "Input": 15, "Action": 13}
+var elementCounts = map[string]int{"Value": 17, "Block": 32, "Input": 15, "Action": 13}
 
 func TestUIElementsAreDocumented(t *testing.T) {
 	counts := map[string]int{}

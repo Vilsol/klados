@@ -23,6 +23,7 @@ func init() {
 	Register("metadata", func(at Place, b *panelview.Block) gui.View {
 		return at.host(b.Key, "metadata", "Metadata of ", "", b.V.(*model.BlockMetadata).For, Place.metadata)
 	})
+	Register("overview", func(at Place, b *panelview.Block) gui.View { return at.overview(b.Key, b.V.(*model.BlockOverview)) })
 	Register("related", func(at Place, b *panelview.Block) gui.View {
 		return at.host(b.Key, detail.Related, "Related to ", "", b.V.(*model.BlockRelated).For, Place.related)
 	})
@@ -73,14 +74,7 @@ func (at Place) host(k, block, before, after string, ref *model.Ref, draw func(a
 	if refused != "" {
 		return at.Text(because("Not available", refused), muted)
 	}
-	key := hostKey{k, block, to}
-	h := p.hosts[key]
-	if h == nil {
-		h = &hosted{Host: p.opt.Site.Open(p.ctx, block, to, func() { p.w.InvalidateLayout() }), open: map[string]bool{}}
-		p.hosts[key] = h
-	}
-	h.Start(p.ctx)
-	h.frame = p.frame
+	h := p.host(hostKey{k, block, to})
 	phase, message := h.State()
 	switch {
 	case h.Object.Record != nil:
@@ -107,6 +101,45 @@ func (at Place) host(k, block, before, after string, ref *model.Ref, draw func(a
 		content = append(content, at.group(gui.ContainerCfg{ID: id + ":notice", A11YRole: gui.AccessRoleGroup}, at.Text(notice, Ink{Size: small, Color: at.Colors.Tones[list.Warn].Text})))
 	}
 	return at.group(gui.ContainerCfg{ID: id, Spacing: gui.SpacingPx(12), A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: label}}, append(content, body...)...)
+}
+
+// host is what follows the object of a host block, from now on.
+func (p *Panel) host(key hostKey) *hosted {
+	h := p.hosts[key]
+	if h == nil {
+		h = &hosted{Host: p.opt.Site.Open(p.ctx, key.block, key.to, func() { p.w.InvalidateLayout() }), open: map[string]bool{}}
+		p.hosts[key] = h
+	}
+	h.Start(p.ctx)
+	h.frame = p.frame
+	return h
+}
+
+// overview is what the model says of the object, with the owners of its owner
+// once they are read.
+func (at Place) overview(k string, d *model.BlockOverview) gui.View {
+	var parts []gui.View
+	if d.Owner != nil {
+		owners := []detail.Owner{{Kind: panelview.Or(d.Owner.Kind, ""), Ref: realtime.ObjectRef{Name: d.Owner.Name, Namespace: panelview.Or(d.Owner.Namespace, "")}}}
+		if panelview.Or(d.Owner.Served, true) {
+			owners[0].Ref.GVR = panelview.Or(d.Owner.Gvr, "")
+		}
+		if to, _, refused := at.Panel.opt.Site.Allowed("overview", d.For); refused == "" {
+			owners[0].Ref.Context = to.Context
+			if h := at.Panel.host(hostKey{k, "overview", to}); len(h.Owners) > 0 {
+				owners = h.Owners
+			}
+		}
+		parts = at.owners(at.ID(k), owners)
+	}
+	fields := memo(at, d, "fields", func() *model.BlockFields {
+		f := &model.BlockFields{K: d.K, T: "fields"}
+		for _, i := range d.Items {
+			f.Items = append(f.Items, model.BlockFieldsItemsElem{Label: i.Label, Value: i.Value})
+		}
+		return f
+	})
+	return at.column(12, append(parts, at.markedFields(at.ID(k), fields, func(i int) string { return panelview.Or(d.Items[i].Plugin, "") }))...)
 }
 
 // Rest stops what the panel reads by itself, for as long as nobody looks at it:
@@ -204,13 +237,13 @@ func (at Place) wrap(gap float32, content ...gui.View) gui.View {
 }
 
 // owners is the line of those that own the object, one after the other.
-func (at Place) owners(id string, h *hosted) []gui.View {
-	if len(h.Owners) == 0 {
+func (at Place) owners(id string, owners []detail.Owner) []gui.View {
+	if len(owners) == 0 {
 		return nil
 	}
 	c := at.Colors
 	line := []gui.View{at.fit(0, at.Line("Owners", Ink{Size: small, Color: c.Muted}, ""))}
-	for i, o := range h.Owners {
+	for i, o := range owners {
 		if i > 0 {
 			line = append(line, at.Icon("chevron-right", "", 12, c.Muted))
 		}
@@ -251,7 +284,7 @@ func (at Place) metadata(id string, h *hosted) []gui.View {
 	}
 	part := func(title string, content gui.View) gui.View { return at.column(6, at.headed(title), content) }
 
-	out := at.owners(id, h)
+	out := at.owners(id, h.Owners)
 	if len(m.Labels) == 0 {
 		out = append(out, part("Labels", at.Text("No labels.", muted)))
 	} else {
@@ -324,7 +357,7 @@ func (at Place) high() float32 {
 func (at Place) related(id string, h *hosted) []gui.View {
 	c := at.Colors
 	muted := Ink{Size: small, Color: c.Muted}
-	out := at.owners(id, h)
+	out := at.owners(id, h.Owners)
 	if len(h.Related) == 0 {
 		return append(out, at.Text("No known child kinds for this resource.", muted))
 	}

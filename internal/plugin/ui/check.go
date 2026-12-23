@@ -106,6 +106,8 @@ func (w *tw) check(elem string, n *node, path []string, sc scope, parentOwner, k
 		w.checkImage(n, path)
 	case "ValueSecret":
 		w.needVerbs(n.get("secret"), append(slices.Clone(path), "secret"), "core.v1.secrets", "a secret value", "get")
+	case "BlockOverview":
+		w.tmpl.overview = true
 	case "BlockLogs":
 		w.needFlag(n.get("logs"), append(slices.Clone(path), "logs"), "logs", "a logs block")
 	case "BlockTerminal":
@@ -755,7 +757,7 @@ func (w *tw) checkAction(elem string, n *node, path []string, sc scope, parentOw
 	if os := n.get("onSuccess"); os != nil {
 		w.dataRefs(os.get("refresh"), append(slices.Clone(path), "onSuccess", "refresh"))
 	}
-	if w.gvr == "*" && mutates && kind != "command" {
+	if w.gvr == "*" && mutates && kind != "command" && w.p.in.App == nil {
 		w.problem(n, -1, path, 5, SeverityError, fmt.Sprintf("a %s action is not allowed in a template for every kind (gvr: \"*\"): its verbs cannot be checked", kind), "give the template one kind")
 	}
 }
@@ -817,6 +819,7 @@ func (w *tw) knownPage(n *node, path []string) {
 var slotBlockKinds = map[string][]string{
 	"overviewCard": {"text", "callout", "fields", "stats", "chart", "list", "table", "actions"},
 	"listBanner":   {"text", "callout", "actions"},
+	"detailBanner": {"text", "callout", "actions", "events", "group"},
 	"createForm":   {"form", "text", "callout", "fields", "code"},
 	"settings":     {"form", "text", "callout"},
 }

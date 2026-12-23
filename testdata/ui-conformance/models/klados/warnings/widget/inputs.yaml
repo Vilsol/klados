@@ -1,0 +1,23 @@
+{
+ "object": "klados/widget.json",
+ "patch": {
+  "status": {
+   "conditions": [
+    {
+     "type": "Ready",
+     "status": "False",
+     "reason": "OutOfPaint",
+     "message": "There is no paint left"
+    },
+    {
+     "type": "Paused",
+     "status": "False"
+    },
+    {
+     "type": "Stalled",
+     "status": "True"
+    }
+   ]
+  }
+ }
+}

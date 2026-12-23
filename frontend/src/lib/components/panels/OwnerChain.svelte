@@ -2,55 +2,69 @@
   import {ChevronRight, Link2} from "lucide-svelte";
   import {getOwnerReferences, gvrFromAPIVersion} from "$lib/kubernetes/owners";
   import {GetResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
+  import {clusterStore} from "$lib/stores/cluster.svelte";
   import {push} from "svelte-spa-router";
   import {paths} from "$lib/paths";
-
-  interface Props {
-    contextName: string;
-    obj: Record<string, unknown>;
-    onopenresource?: (gvr: string, namespace: string, name: string) => void;
-  }
-  let {contextName, obj, onopenresource}: Props = $props();
 
   interface ChainNode {
     gvr: string;
     namespace: string;
     name: string;
     kind: string;
+    /** false when the cluster does not serve the kind. */
+    served?: boolean;
+  }
+  /** The owner of obj, or the first one itself. */
+  interface Props {
+    contextName: string;
+    obj?: Record<string, unknown>;
+    first?: {gvr?: string; namespace?: string; name: string; kind?: string; served?: boolean};
+    onopenresource?: (gvr: string, namespace: string, name: string) => void;
+  }
+  let {contextName, obj, first, onopenresource}: Props = $props();
+
+  function ownerOf(of: Record<string, unknown> | null | undefined): ChainNode | undefined {
+    const refs = getOwnerReferences(of);
+    const owner = refs.find((r) => r.controller) ?? refs[0];
+    if (!owner) return undefined;
+    const kind = clusterStore.resolveOwnerGVR(owner.apiVersion, owner.kind);
+    const gvr = kind ?? gvrFromAPIVersion(owner.apiVersion, owner.kind);
+    const namespace = (of as {metadata?: {namespace?: string}}).metadata?.namespace ?? "";
+    return {gvr, namespace, name: owner.name, kind: owner.kind};
   }
 
-  let chain = $state<ChainNode[]>([]);
+  // The first owner stands there at once, its own owners follow as they are read:
+  // again when it changes or when a read failed, not with every version of the
+  // object.
+  const start = $derived(first ? {gvr: first.gvr ?? "", namespace: first.namespace ?? "", name: first.name, kind: first.kind ?? "", served: first.served} : ownerOf(obj));
+  let further = $state<ChainNode[]>([]);
+  const chain = $derived(start ? [start, ...further] : []);
 
-  // The owners the chain was read for: it is read again when they change or
-  // when a read failed, not with every version of the object.
   let readFor = "";
   let seq = 0;
 
   $effect(() => {
-    const currentObj = obj;
+    const from = start;
     const ctx = contextName;
-    const key = JSON.stringify([ctx, (obj as any)?.metadata?.namespace, getOwnerReferences(obj)]);
-    if (key === readFor) return;
+    const key = JSON.stringify([ctx, from]);
+    if (!ctx || key === readFor) return;
     readFor = key;
+    further = [];
     const mine = ++seq;
     (async () => {
       const result: ChainNode[] = [];
-      let current: Record<string, unknown> | null = currentObj;
-      for (let depth = 0; depth < 5; depth++) {
-        const refs = getOwnerReferences(current);
-        if (refs.length === 0) break;
-        const controller = refs.find((r) => r.controller) ?? refs[0];
-        const parentGvr = gvrFromAPIVersion(controller.apiVersion, controller.kind);
-        const parentNs = (current as any)?.metadata?.namespace ?? "";
-        result.push({gvr: parentGvr, namespace: parentNs, name: controller.name, kind: controller.kind});
+      let current = from;
+      while (current?.gvr && current.served !== false && result.length < 4) {
         try {
-          current = await GetResource(ctx, parentGvr, parentNs, controller.name) as Record<string, unknown>;
+          const owner = (await GetResource(ctx, current.gvr, current.namespace, current.name)) as Record<string, unknown>;
+          current = ownerOf(owner);
         } catch {
           if (mine === seq) readFor = "";
           break;
         }
+        if (current) result.push(current);
       }
-      if (mine === seq) chain = result;
+      if (mine === seq) further = result;
     })();
   });
 
@@ -74,6 +88,7 @@
         {/if}
         <button
           type="button"
+          disabled={n.served === false}
           class="group flex items-center gap-1.5 px-1.5 py-0.5 rounded border border-border bg-bg hover:border-accent hover:bg-surface-hover transition-colors min-w-0 max-w-[180px]"
           onclick={() => navigate(n)}
           title="{n.kind}/{n.namespace ? `${n.namespace}/` : ''}{n.name}"

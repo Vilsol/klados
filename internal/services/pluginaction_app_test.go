@@ -109,10 +109,11 @@ func TestRunAction_OpenPanel(t *testing.T) {
 
 func TestBuiltinTemplatesMayDoLittle(t *testing.T) {
 	testza.AssertTrue(t, builtin.Allows(podsGVR, "list"))
-	for _, verb := range []string{"create", "update", "patch", "delete"} {
+	// patch is for labels and annotations (TestTemplatesDoWhatTheyMay).
+	for _, verb := range []string{"create", "update", "delete"} {
 		testza.AssertFalse(t, builtin.Allows(podsGVR, verb), verb)
 	}
-	testza.AssertFalse(t, builtin.Opens("terminal"))
+	testza.AssertFalse(t, builtin.Opens("edit"))
 }
 
 func TestPanelText(t *testing.T) {

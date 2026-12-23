@@ -75,6 +75,7 @@ A Prometheus instant or range result, or metrics-server usage. Needs permissions
 | `metric.type` | `instant` \| `range` | `instant` | instant: a list of {labels, t, v}. range: a list of {labels, points: [{t, v}]}. |
 | `metric.range` | `15m` \| `1h` \| `6h` \| `24h` \| `7d` | `1h` | range: the window. |
 | `metric.usage` | `cpu` \| `memory` |  | What the panel's object uses in all, from Prometheus or metrics-server, instead of a query. |
+| `metric.by` | `container` |  | usage: a series for each container of the object, with its name as the label container, instead of the sum. |
 | `refresh` | [Duration](shapes.md#duration) | `30s` | Re-query period, at least 10s. |
 
 ```yaml
@@ -244,6 +245,7 @@ A place in the app.
 | `namespaces` | CEL → list |  | list, events: namespaces to select. |
 | `labelSelector` | CEL → string |  | list: a label filter. |
 | `search` | text |  | list, events: search text. |
+| `types` | list of `Normal` \| `Warning` |  | events: only those. |
 | `page` | [TemplateId](shapes.md#templateid) |  | page: this plugin's page. |
 | `params` | map of name → CEL |  | page: its params. |
 | `tab` | [Id](shapes.md#id) |  | tab: the tab id. |

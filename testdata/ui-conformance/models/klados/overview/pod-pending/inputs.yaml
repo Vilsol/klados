@@ -1,0 +1,10 @@
+object: klados/pod.json
+patch:
+  metadata: {labels: null, annotations: null, finalizers: null, ownerReferences: null}
+  spec: {nodeName: null, tolerations: null, initContainers: null}
+  status: null
+overview:
+  - {label: Node, expr: spec.nodeName, as: text, value: null}
+  - {label: Status, expr: status.statusDisplay, as: badge, value: Pending}
+  - {label: Slow, expr: x, as: text, state: pending}
+  - {label: Broken, expr: y, as: text, state: unavailable}

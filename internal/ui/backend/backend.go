@@ -417,7 +417,7 @@ type Detail struct {
 }
 
 // OverviewCell names the cell of an overview field in a Record.
-func OverviewCell(f resource.OverviewField) string { return "overview:" + f.Label }
+func OverviewCell(f resource.OverviewField) string { return f.Cell() }
 
 // ActionCell names the cell that is true while an action cannot be done.
 func ActionCell(a resource.Action) string { return "action:" + a.Name }
