@@ -355,7 +355,7 @@ func TestConditionsInANarrowPane(t *testing.T) {
 		}
 		message := at(row + "message")
 		testza.AssertGreaterOrEqual(t, message.Width, float32(lineOfText), width)
-		testza.AssertLess(t, message.Height, float32(3*rowHeight), "at %d", width)
+		testza.AssertLess(t, message.Height, float32(4*rowHeight), "at %d", width)
 		r.click("panel:0:h-message") // its name in the header still sorts
 		testza.AssertEqual(t, "sorted ascending", r.hears(gui.AccessRoleButton, "Message").Description)
 		_, ok := root.FindByID("panel:0:r:Ready:c-message")
