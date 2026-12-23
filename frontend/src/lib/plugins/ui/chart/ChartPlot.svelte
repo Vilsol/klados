@@ -92,7 +92,12 @@
     {/each}
     {#each timeTicks(shown.from, shown.to, Math.floor(w / 80)) as t (t.at)}
       <line x1={x(t.at)} x2={x(t.at)} y1={TOP + h} y2={TOP + h + 4} class="stroke-border" />
-      <text x={Math.min(Math.max(x(t.at), LEFT + 14), LEFT + w + RIGHT - t.label.length * 3)} y={TOP + h + 14} text-anchor="middle" class="fill-muted">
+      <text
+        x={Math.min(Math.max(x(t.at), LEFT + 14), LEFT + w + RIGHT - t.label.length * 3)}
+        y={TOP + h + 14}
+        text-anchor="middle"
+        class="fill-muted"
+      >
         {t.label}
       </text>
     {/each}
