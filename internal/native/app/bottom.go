@@ -52,6 +52,8 @@ type bottomTab struct {
 	container func() string
 	// cluster is what that was called last.
 	cluster string
+	// left: it is from the last run, and nobody has looked at it since.
+	left bool
 	// end closes what is in it, and loses says what that would end, "" for
 	// nothing.
 	end   func()
@@ -328,9 +330,11 @@ func bottomRoom(w *gui.Window) float32 {
 // for that.
 func (a *App) overBottom(w *gui.Window, c *look.Colors, width float32, above func(*gui.Window, *look.Colors) gui.View) gui.View {
 	a.dressWindows()
+	// A log that somebody put here is read also while it is hidden: its pod may
+	// be gone when they look. One of the last run waits for that look.
 	for _, t := range a.bottom.Tabs() {
-		if v, ok := t.tab.(*podlogs.View); ok && v != a.belowTab() {
-			v.Model.Rest(true)
+		if t.left = t.left && t.tab != a.belowTab(); t.left {
+			t.tab.(*podlogs.View).Model.Rest(true)
 		}
 	}
 	if !a.bottom.Shown() {

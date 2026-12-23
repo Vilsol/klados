@@ -37,6 +37,12 @@ func (a *App) dress(w *gui.Window) {
 	default:
 		w.FollowSystemAppearance(light, dark)
 	}
+	for _, p := range a.popped {
+		if p.w != nil {
+			p.w.SetTheme(w.Theme())
+			p.redraw()
+		}
+	}
 }
 
 // setTheme and setTextSize hold in this client from now on. What the settings

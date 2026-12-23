@@ -1843,10 +1843,12 @@ display can show of N5.8.
   ephemeral ones, in the order of time; new lines are counted while the user reads
   further up; 500,000 lines in
   place of 50,000; words that name a level are coloured from the start.
-- **Hidden,** a log is not read, whether its tab is behind another one, in the closed
-  bottom panel or behind the page: that costs nothing, and it goes on behind its last
-  line when somebody looks. What the cluster has no more by then is missing: of a pod
-  that was deleted meanwhile, or beyond a rotation, which a note in the log says.
+- **Hidden,** the log of a page is not read: that costs nothing, and it goes on behind
+  its last line when somebody looks. What the cluster has no more by then is missing:
+  of a pod that was deleted meanwhile, or beyond a rotation, which a note in the log
+  says. In the bottom panel and in a window of its own a log is read also while it is
+  hidden, since somebody put it there to keep it; one that is back from the last run
+  is read from the first look on.
 - **Missing:** the container from the list's containers column.
   A screen reader gets the number of lines and the last line in view, or the one
   that was found, as the log's description, not every line.
@@ -1925,7 +1927,7 @@ display can show of N5.8.
   is a helper pod from the wish for it to its end, `app/volume.go` its tab.
 - **A tab belongs to the window.** What it shows goes on behind another object, kind
   or cluster and in the list of clusters, and says so when its cluster goes away.
-  Hidden, it draws nothing, and a log is not read (7.8.1).
+  Hidden, it draws nothing; a log goes on being read (7.8.1).
 - **Moving there.** Alt+J, or the arrow down beside the tabs of a pod (it has its room on every tab), moves the Logs or
   the Terminal tab as it is: the same view, with its lines, its place, its search and
   its shells. The page goes back to what it showed before. The menu of a pod in a list

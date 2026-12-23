@@ -13,6 +13,7 @@ import (
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/native/widgets/podlogs"
 	"github.com/Vilsol/klados/internal/native/widgets/podshell"
+	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/session"
 )
 
@@ -137,9 +138,9 @@ func TestLogsInTheBottomPanel(t *testing.T) {
 	for i := range 50 {
 		app.Write(fmt.Sprint("hidden ", i))
 	}
-	// Nobody looks, so nothing is read; the lines are there when somebody does.
-	u.until("the end of the reading", func() bool { return prod.Logs.Reading() == 0 })
-	testza.AssertEqual(t, 2001, below.S.Len())
+	// Nobody looks, so nothing is drawn; the lines are read all the same.
+	u.until("the hidden lines", func() bool { return below.S.Len() == 2051 })
+	u.settle()
 	drawn := 0
 	for range 20 {
 		if u.w.FrameFn() {
@@ -229,6 +230,26 @@ func TestTabsOfTheBottomPanel(t *testing.T) {
 	u.sees("text", "Nothing is open here")
 	u.click("button", "Close the bottom panel")
 	u.misses("group", "Bottom panel")
+}
+
+// A log was put there to be kept: what a pod says while nobody looks is there
+// afterwards, also when the pod is not.
+func TestAHiddenLogOfTheBottomPanelIsRead(t *testing.T) {
+	u, prod, app := logReader(t)
+	app.Write("hello")
+	_, name := prod.Pod(0)
+	u.clickWith(gui.MouseRight, "item", name)
+	u.click("menuitem", "Logs in the bottom panel")
+	u.reads("textarea", "Log of pod "+name, "hello")
+	u.press("Ctrl+J")
+	u.misses("textarea", "Log of pod "+name)
+	app.Write("the last words")
+	log := u.client.bottom.Tabs()[0].tab.(*podlogs.View)
+	u.until("the line", func() bool { return log.Model.Log.S.Len() == 2 })
+	must(t, prod.API.Delete(synthetic.GVRPods, 0))
+	u.misses("item", name)
+	u.press("Ctrl+J")
+	u.reads("textarea", "Log of pod "+name, "the last words")
 }
 
 // How high it is, by mouse and by keyboard, and what is kept of that.

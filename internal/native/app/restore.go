@@ -41,7 +41,9 @@ func (a *App) comeBackBelow(w *gui.Window) {
 	open := a.bottom.Open()
 	for _, l := range logs {
 		if kc, ok := snap.Context(cluster.ContextID(l.ClusterContext)); ok && kc.Status != cluster.StatusDisconnected {
-			a.bottom.Go(a.logsBelow(w, realtime.ObjectRef{Context: l.ClusterContext, GVR: podsGVR, Namespace: l.Namespace, Name: l.Pod}))
+			t := a.logsBelow(w, realtime.ObjectRef{Context: l.ClusterContext, GVR: podsGVR, Namespace: l.Namespace, Name: l.Pod})
+			t.left = true
+			a.bottom.Go(t)
 		}
 	}
 	a.bottom.SetOpen(open)
