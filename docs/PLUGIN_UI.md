@@ -3163,6 +3163,9 @@ T22's. Where this differs from 4.4.7 and 4.7, or they left a choice:
     the app's own detail page still loads it at start.
 13. **Height.** Logs, an open shell and the editor take 60% of the window and
     what the panel has left, if whoever draws it gives it a height.
+14. **In the native client** (`widgets/tmpl/tools.go`; `docs/NATIVE_PORT_PLAN.md` 7.7.1): a
+    shell outlives its block, the editor opens to read and has a button to edit,
+    `logs.selector` says that it is not there yet, and `logs.tail` does nothing.
 
 ### 4.16 Renderer notes (web collections and actions, T23)
 

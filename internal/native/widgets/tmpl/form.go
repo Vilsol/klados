@@ -183,7 +183,7 @@ func (p *Panel) Typed() bool {
 			return true
 		}
 	}
-	return false
+	return p.Unsaved() != nil
 }
 
 func (v *formView) submit(w *gui.Window, a *model.Action) {

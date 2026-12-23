@@ -83,6 +83,7 @@ type App struct {
 	tabsOf   func(*resource.Descriptor) []detail.Tab // detail.Tabs
 	entering bool                                    // its tab is to get the keyboard once there is something in it
 	yaml     *yamlview.View                          // of page, once it was shown
+	goal     goal
 	logs     logsTab
 	term     terminalTab
 	panels   *panelview.Session

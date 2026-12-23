@@ -54,6 +54,14 @@ import (
 //   - on a read-only cluster the inputs of a form can be filled in here, so that
 //     the preview shows what a form does: they are not off, and the submit has the
 //     reason. This one is klados' choice and not the toolkit's.
+//   - strings that YAML has to quote are in ' here and in " there: each has the
+//     writer of its app.
+//   - a log and an editor are tools of the app, which the file leaves out; so is
+//     what stands in for the log of several pods. The hint how to leave an editor
+//     is there only with an editor.
+//   - what there is to choose for a shell is the window's own: the container and
+//     the shells are buttons with both in their name, and "Connect" says what it
+//     opens.
 //   - a tile's label comes after its value, as it is on the screen: there is no
 //     order but that. The name of the tile has all three in the file's order.
 const suite = "../../../../testdata/ui-conformance"
@@ -84,7 +92,7 @@ type item struct {
 var word = regexp.MustCompile(`[\pL\pN]+|[^\pL\pN\s]`)
 
 func words(s string) (out []item) {
-	for _, w := range word.FindAllString(s, -1) {
+	for _, w := range word.FindAllString(strings.ReplaceAll(s, "'", `"`), -1) {
 		out = append(out, item{word: w})
 	}
 	return out
@@ -143,6 +151,42 @@ func fillable(nodes []any) (out []any) {
 	}
 	return out
 }
+
+// shells brings the choice of one to the words of the window.
+func shells(nodes []any) []any {
+	button := func(name string, is map[string]any) any {
+		out := map[string]any{"role": "button", "name": name}
+		maps.Copy(out, is)
+		return out
+	}
+	on := map[string]any{"selected": true}
+	var caption, names []any
+	container, runs := "", ""
+	for i, n := range nodes {
+		m, ok := n.(map[string]any)
+		switch {
+		case !ok && i == 0:
+			caption = append(caption, n)
+		case !ok:
+		case m["role"] == "combobox":
+			container = nodes[i+1].(string)
+		case m["role"] == "code":
+			runs = m["name"].(string)
+			caption = append(caption, "Runs "+runs)
+		case m["pressed"] == true:
+			runs = m["name"].(string)
+			names = append(names, button("Shell: "+runs, on))
+		case m["pressed"] == false:
+			names = append(names, button("Shell: "+m["name"].(string), nil))
+		case m["name"] == "Connect":
+			none := map[string]any{"role": "group", "name": nothingRuns, "children": []any{nothingRuns, button("Open "+runs+" in "+container, on)}}
+			return slices.Concat(caption, names, []any{"in", button("Container: "+container, nil), none})
+		}
+	}
+	return nodes
+}
+
+const nothingRuns = "Nothing runs in the pod until you open a shell. What you do there changes the container."
 
 // leaves have a name and nothing else to say.
 var leaves = []string{"Button", "Link", "Image", "TabItem", "ProgressBar", "Checkbox", "TextField", "Switch", "Radio", "ComboBox"}
@@ -224,6 +268,12 @@ func expected(nodes []any, tile bool) (out []item) {
 				if next, ok := nodes[i+1].(string); ok && reflect.DeepEqual(nodes[i], n) {
 					name, label = next, next
 				}
+			}
+		}
+		if role == "region" {
+			children = shells(children)
+			if len(children) > 1 && reflect.DeepEqual(children[1], map[string]any{"role": "button", "name": "Show the values and edit"}) {
+				children[0] = strings.TrimSuffix(children[0].(string), leavesYAML)
 			}
 		}
 		i := item{word: line(kind, name, description, value, when(m["required"], "required"), when(m["invalid"], "invalid"), when(m["expanded"], "expanded"), when(m["selected"] == true || m["current"] == true, "selected"), when(m["checked"], "checked"), when(m["disabled"], "disabled"), when(m["busy"], "busy"))}
@@ -328,6 +378,7 @@ func heard(nodes []gui.A11yNode, parent int, tile bool) (out []item) {
 		}
 		if role == "StaticText" {
 			switch {
+			case n.Label == severalLog:
 			case moment.MatchString(n.Label):
 				out = append(out, item{word: "time " + moment.FindStringSubmatch(n.Label)[1]})
 			case moment.MatchString(n.Description):
@@ -457,9 +508,9 @@ func TestConformance(t *testing.T) {
 			if text := string(data); strings.Contains(text, `"readOnly": {`) && strings.Contains(text, `"inputs": [`) {
 				want = fillable(want)
 			}
-			width := 320
-			if strings.HasPrefix(name, "render/host-") {
-				width = 900
+			width := 1800 // the file has every table with room for its columns
+			if strings.Contains(string(data), `"t": "diff"`) {
+				width = 320 // but both sides of a diff in one
 			}
 			r := newRigIn(t, width, 800, string(data), dir)
 			a, b := expected(want, false), heard(r.desk.nodes, 0, false)
