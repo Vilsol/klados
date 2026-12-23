@@ -18,7 +18,7 @@
     if (v?.t === "sparkline" && !v.state && !v.points) {
       return {t: "sparkline", state: "unavailable", error: "lists do not draw usage yet"};
     }
-    return v;
+    return v && column.onClick ? {...v, onClick: column.onClick} : v;
   });
 </script>
 

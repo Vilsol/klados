@@ -296,6 +296,17 @@ class DescriptorRegistry {
     return out;
   }
 
+  /** The GVR of a reference that names its kind only, as the list cells of a template hold it. */
+  gvrOf({group, apiVersion, kind}: {group?: string; apiVersion?: string; kind?: string}): string | undefined {
+    const g = group || (apiVersion?.includes("/") ? apiVersion.split("/")[0] : "") || "core";
+    return [...this.discovery.values()].find((r) => r.kind === kind && r.gvr.split(".").slice(0, -2).join(".") === g)?.gvr;
+  }
+
+  isClusterScoped(gvr: string): boolean {
+    const served = this.discovery.get(gvr);
+    return served ? !served.namespaced : (this.get(gvr).clusterScoped ?? false);
+  }
+
   /** Called by Sidebar after each discovery event to update the set of available GVRs. */
   setAvailableGVRs(gvrs: string[]): void {
     this.availableGVRs = new Set(gvrs);

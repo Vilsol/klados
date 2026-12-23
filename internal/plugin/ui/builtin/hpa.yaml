@@ -39,14 +39,15 @@ blocks:
               type: "row.?type.orValue('')"
               field: "let.fields[?let.type].orValue('')"
               about: "row[?let.field].orValue({})"
+              selector: "selectorString(let.about.?metric.?selector.orValue({}))"
               target: "let.about.?target.orValue({})"
               current: >-
                 self.?status.?currentMetrics.orValue([]).filter(c, c.?type.orValue('') == let.type
                 && c[?let.field].?name == let.about.?name && c[?let.field].?container == let.about.?container
-                && c[?let.field].?metric.?name == let.about.?metric.?name)[?0][?let.field].?current.orValue({})
+                && c[?let.field].?metric.?name == let.about.?metric.?name && c[?let.field].?metric.?selector == let.about.?metric.?selector)[?0][?let.field].?current.orValue({})
             columns:
               - {label: Type, value: {badge: let.type, tone: neutral}}
-              - {label: Name, value: {text: "let.about.?name.or(let.about.?metric.?name).orValue('')", mono: true}}
+              - {label: Name, value: {text: "let.about.?name.or(let.about.?metric.?name).orValue('') + (let.selector == '' ? '' : '{' + let.selector + '}')", mono: true, maxLines: 0}}
               - label: Target
                 align: start
                 value: {text: "has(let.target.averageUtilization) ? string(let.target.averageUtilization) + '%' : string(let.target.?averageValue.or(let.target.?value).orValue(''))", mono: true}

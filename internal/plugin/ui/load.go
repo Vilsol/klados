@@ -793,7 +793,7 @@ func (p *pluginLoad) plugin() {
 			continue
 		}
 		seen[k] = rel
-		if objectSlots[f.slot] || f.slot == "listColumn" {
+		if objectSlots[f.slot] {
 			perKind[f.gvr]++
 			if perKind[f.gvr] > MaxPerObjectPerKind {
 				p.add(Problem{File: rel, Line: 1, Column: 1, Path: "/", Message: fmt.Sprintf("the plugin has more than %d per-object templates for %s", MaxPerObjectPerKind, f.gvr), Fix: "merge some into one tab", Severity: SeverityError, Pass: 4})

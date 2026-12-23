@@ -1,0 +1,4 @@
+object: klados/crd.json
+patch:
+  spec:
+    versions: [{name: v1alpha1, served: false, storage: true}, {name: v1, served: true, storage: false}, {name: v2, served: true, storage: false}]

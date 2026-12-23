@@ -334,6 +334,7 @@ func TestContainers(t *testing.T) {
   - group: {blocks: [{text: grouped}]}
   - section: {title: S, collapsible: true, collapsed: "true", blocks: [{text: inside}]}
   - card: {title: C, subtitle: sub, blocks: [{text: in card}]}
+  - card: {title: D, collapsible: true, collapsed: "size(['x']) == 1", blocks: [{text: in card}]}
 `)
 	b := baseBindings()
 	b.Object = nil
@@ -347,6 +348,8 @@ func TestContainers(t *testing.T) {
 	testza.AssertEqual(t, "group", r.Model.Blocks[3].T)
 	testza.AssertTrue(t, r.Model.Blocks[4].Collapsed)
 	testza.AssertEqual(t, "sub", r.Model.Blocks[5].Subtitle)
+	testza.AssertFalse(t, r.Model.Blocks[5].Collapsible)
+	eq(t, `{"t":"card","k":"6","title":"D","collapsible":true,"collapsed":true,"blocks":[{"t":"text","k":"6.0","text":"in card"}]}`, jsonOf(t, r.Model.Blocks[6]))
 }
 
 // A rows table: typed sort keys, sortBy, a per-row let, row actions with
@@ -613,4 +616,83 @@ func TestLocale(t *testing.T) {
 	eq(t, `{"t":"text","text":"12.345"}`, evalValue(t, "{text: spec.count}", b))
 	eq(t, `{"t":"number","text":"0,43","value":0.4256}`, evalValue(t, "{number: spec.ratio}", b))
 	testza.AssertTrue(t, strings.HasPrefix(evalValue(t, "{text: spec.flag}", b), `{"t":"text","text":"true"`))
+}
+
+// A kind without namespaces has none in a link, whatever the template wrote;
+// one of which the scope is not known keeps what it wrote.
+func TestClusterScopedRefs(t *testing.T) {
+	const group = "rbac.authorization.k8s.io"
+	served := kinds{
+		group + ".v1.clusterroles": {Kind: "ClusterRole"},
+		group + ".v1.roles":        {Kind: "Role", Namespaced: true},
+	}
+	tm := tmpl(t, "detailTab", "core.v1.pods", `blocks:
+  - fields:
+      items:
+        - {label: A, value: {ref: "refOf({'apiGroup': '`+group+`', 'kind': 'ClusterRole', 'name': 'view'}, metadata.namespace)"}}
+        - {label: B, value: {ref: "refOf({'apiGroup': '`+group+`', 'kind': 'Role', 'name': 'view'}, metadata.namespace)"}}
+        - {label: C, value: {chips: "[ref('`+group+`.v1.clusterroles', metadata.namespace, 'view')]", item: {text: item.name, ref: item}}}
+  - actions:
+      - {label: D, open: "ref('`+group+`.v1.clusterroles', metadata.namespace, 'view')"}
+      - {label: E, navigate: {to: list, gvr: `+group+`.v1.clusterroles, namespaces: "[metadata.namespace]"}}
+      - {label: F, navigate: {to: list, gvr: `+group+`.v1.roles, namespaces: "[metadata.namespace]"}}
+`)
+	namespaces := func(k Kinds) (out []string) {
+		b := baseBindings()
+		b.Kinds = k
+		blocks := Evaluate(context.Background(), tm, b).Model.Blocks
+		items, actions := blocks[0].Items.([]FieldItem), blocks[1].Actions
+		return []string{items[0].Value.Ref.Namespace, items[1].Value.Ref.Namespace, items[2].Value.d().Items.([]Chip)[0].Ref.Namespace,
+			actions[0].Ref.Namespace, strings.Join(actions[1].Navigate.Namespaces, ","), strings.Join(actions[2].Navigate.Namespaces, ",")}
+	}
+	testza.AssertEqual(t, []string{"", "shop", "", "", "", "shop"}, namespaces(served))
+	testza.AssertEqual(t, []string{"shop", "shop", "shop", "shop", "shop", "shop"}, namespaces(nil))
+}
+
+// Navigate leads to the kind that an expression gives, or nowhere.
+func TestNavigateGVR(t *testing.T) {
+	for _, c := range []struct{ gvr, want, off, err string }{
+		{"apps.v1.deployments", "apps.v1.deployments", "", ""},
+		{"spec.group + '.v1beta1.' + 'widgets'", "example.com.v1beta1.widgets", "", ""},
+		{"spec.?nothing", "", "Nothing to open", ""},
+		{"spec.group", "", "", `"example.com" is no GVR`},
+		{"spec.group + '/v1/widgets'", "", "", `"example.com/v1/widgets" is no GVR`},
+		{"spec.group + '.v1.widgets/../secrets'", "", "", `"example.com.v1.widgets/../secrets" is no GVR`},
+		{"spec", "", "", "a map is no GVR"},
+	} {
+		tm := tmpl(t, "detailTab", "core.v1.pods", "blocks:\n  - actions: [{label: Go, navigate: {to: list, gvr: \""+c.gvr+"\"}}]\n")
+		b := baseBindings()
+		b.Object["spec"] = map[string]any{"group": "example.com"}
+		r := Evaluate(context.Background(), tm, b)
+		assertValidModel(t, r.JSON)
+		a := r.Model.Blocks[0].Actions[0]
+		gvr := ""
+		if a.Navigate != nil {
+			gvr = a.Navigate.GVR
+		}
+		testza.AssertEqual(t, []any{c.want, c.off != "" || c.err != "", true, len(r.Diagnostics) > 0},
+			[]any{gvr, a.Disabled, strings.Contains(a.DisabledReason, orText(c.off, c.err)), c.err != ""}, c.gvr, a.DisabledReason)
+	}
+}
+
+// The click of a list's cell: the column only says that there is one, a panel of
+// the template for the row's object what it does, and to which object.
+func TestListColumnClick(t *testing.T) {
+	tm := tmpl(t, "listColumn", "core.v1.pods", `value:
+  text: metadata.name
+  onClick: {label: "Scale ${metadata.name}", dialog: scale, params: {of: metadata.name}, when: metadata.name != 'other'}
+dialogs:
+  scale: {title: "Scale ${metadata.name} on ${host.cluster.name}", form: {inputs: [{id: to, type: text, label: To}]}, submit: {label: Scale, patch: {body: "{'metadata': {'annotations': {'to': input.to}}}"}}}
+`)
+	eq(t, `{"t":"action","k":"value:scale-metadata-name","id":"scale-metadata-name","label":"t","kind":"dialog","mutates":false}`, jsonOf(t, tm.slot().Column.OnClick))
+	r := Evaluate(context.Background(), tm, baseBindings())
+	assertValidModel(t, r.JSON)
+	a := r.Model.Value.OnClick
+	testza.AssertEqual(t, []any{"value:scale-metadata-name", "Scale web-1", "scale", map[string]any{"of": "web-1"}}, []any{a.K, a.Label, a.Dialog, a.Params})
+	d := EvaluateDialog(context.Background(), tm, "scale", baseBindings())
+	testza.AssertEqual(t, "web-1", d.Model.Dialog.Submit.Target.Name)
+
+	tm = tmpl(t, "listColumn", "core.v1.pods", "value: {badge: status.phase, onClick: {label: Logs, openPanel: logs, container: \"spec.containers[0].name\"}}\n")
+	a = Evaluate(context.Background(), tm, baseBindings()).Model.Value.OnClick
+	testza.AssertEqual(t, []string{"openPanel", "logs", "web-1"}, []string{a.Kind, a.Panel, a.Target.Name})
 }

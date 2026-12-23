@@ -162,7 +162,7 @@ func TestPanelGateRefusesWhatIsNotInstalledEnabledOrLoaded(t *testing.T) {
 		"failed to load":        {nodeTab("broken", "k1"), realtime.CodeUnavailable, `plugin "broken" is not running: bad manifest`},
 		"undeclared template":   {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.TemplateID = "other" }), realtime.CodeNotFound, `no detailTab template "other"`},
 		"other slot":            {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Slot = "overviewField" }), realtime.CodeNotFound, "no overviewField template"},
-		"list column":           {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Slot, r.TemplateID = "listColumn", "col" }), realtime.CodeInvalidArgument, "list cells"},
+		"list column":           {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Slot, r.TemplateID, r.Target = "listColumn", "col", nil }), realtime.CodeInvalidArgument, "needs the object"},
 		"other kind":            {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Target.GVR = "core.v1.pods" }), realtime.CodeInvalidArgument, "is for core.v1.nodes, not core.v1.pods"},
 		"no object":             {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Target = nil }), realtime.CodeInvalidArgument, "needs the object"},
 		"global with object":    {with(nodeTab("p", "k1"), func(r *realtime.PanelRequest) { r.Slot, r.TemplateID = "statusBar", "status" }), realtime.CodeInvalidArgument, "not about one object"},

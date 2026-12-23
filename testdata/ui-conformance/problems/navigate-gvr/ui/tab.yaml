@@ -1,0 +1,7 @@
+schema: ui/1.0
+slot: detailTab
+id: tab
+gvr: apps.v1.deployments
+blocks:
+  - actions:
+      - {label: Pods, navigate: {to: list, gvr: pods.v1}}

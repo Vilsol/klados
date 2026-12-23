@@ -50,7 +50,7 @@ describe("a list with more", () => {
     const onselecttab = vi.fn();
     const chips = {t: "chips" as const, k: "0.0", items: [{text: "a"}], more: 4, next: 5};
     render(Panel, {model: panel({t: "fields", k: "0", items: [{label: "Chips", value: chips}]}), onselecttab});
-    await fireEvent.click(screen.getByRole("button", {name: "+4 more"}));
+    await fireEvent.click(screen.getByRole("button", {name: "Show 4 more"}));
     expect(onselecttab).toHaveBeenCalledWith("0.0", "5");
   });
 });

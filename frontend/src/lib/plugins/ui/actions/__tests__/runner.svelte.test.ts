@@ -314,4 +314,16 @@ describe("ActionRunner", () => {
     expect(on.onaction).toHaveBeenLastCalledWith(expect.objectContaining({kind: "dialog", dialog: "d", params: {of: "db"}}));
     expect(toasts()).toEqual([]);
   });
+
+  it("opens the app's panel for the row of a view table, which only the server can name", async () => {
+    const {runner, on, answer} = setup();
+    const logs = patch({kind: "openPanel", panel: "logs", mutates: false});
+    runner.run(logs, {row: {name: "db", uid: "u2", version: 3n}});
+    expect(on.onaction).not.toHaveBeenCalled();
+    const target = {gvr: "core.v1.pods", namespace: "shop", name: "db"};
+    await answer({status: "ok", perform: {kind: "openPanel", panel: "logs", target}});
+    expect(on.onaction).toHaveBeenLastCalledWith(expect.objectContaining({panel: "logs", target}));
+    runner.run({...logs, target});
+    expect(on.onaction).toHaveBeenCalledTimes(2);
+  });
 });

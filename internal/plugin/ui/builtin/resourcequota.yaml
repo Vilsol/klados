@@ -4,16 +4,18 @@ id: resourcequota
 gvr: core.v1.resourcequotas
 label: Usage
 let:
-  scopes: >-
-    self.?spec.?scopes.orValue([])
-    + self.?spec.?scopeSelector.?matchExpressions.orValue([]).map(e, e.?scopeName.or(e.?operator).orValue(''))
   hard: "self.?status.?hard.orValue({})"
   used: "self.?status.?used.orValue({})"
 blocks:
-  - when: size(let.scopes) > 0
+  - when: "size(self.?spec.?scopes.orValue([])) + size(self.?spec.?scopeSelector.?matchExpressions.orValue([])) > 0"
     fields:
       items:
-        - {label: Scopes, value: {chips: let.scopes}}
+        - label: Scopes
+          value:
+            chips: >-
+              self.?spec.?scopes.orValue([])
+              + self.?spec.?scopeSelector.?matchExpressions.orValue([]).map(e, !has(e.scopeName) ? e.?operator.orValue('')
+              : selectorString({'matchExpressions': [{'key': e.scopeName, 'operator': e.?operator.orValue('Exists'), 'values': e.?values.orValue([])}]}))
   - when: size(let.hard) == 0
     text: No usage reported yet
   - when: size(let.hard) > 0

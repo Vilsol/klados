@@ -10,12 +10,13 @@ export const isForward = (action: Pick<Action, "kind" | "panel">): boolean => ac
 /**
  * Whether a click goes to the server: when the action does something there,
  * when it asks first (the server asks, not the model), and when the model
- * lacks where it leads, as with what an action reads of a view table's row.
+ * lacks where it leads, as with what an action reads of a view table's row, or
+ * the row itself.
  */
 export const needsHost = (action: Action, ofRow = false): boolean =>
   !LOCAL.has(action.kind) ||
   isForward(action) ||
-  (action.kind === "dialog" && ofRow) ||
+  ((action.kind === "dialog" || action.kind === "openPanel") && ofRow) ||
   action.confirm !== undefined ||
   (action.kind === "open" && !action.ref) ||
   (action.kind === "navigate" && !action.navigate) ||

@@ -94,8 +94,15 @@ func TestBuiltinPanelEndToEnd(t *testing.T) {
 	testza.AssertNoError(t, api.Delete(widgets, 1))
 	view.until(realtime.PanelError, "OutOfPaint")
 
+	// The link of a RoleBinding to a ClusterRole, which has no namespace.
+	patch(t, api.Handler(), "/apis/rbac.authorization.k8s.io/v1/namespaces/ns-000/rolebindings/binding-0000000", `{"roleRef":{"apiGroup":"rbac.authorization.k8s.io","kind":"ClusterRole","name":"clusterrole-0000000"}}`)
+	req.TemplateID, req.Target = "binding", &realtime.PanelTarget{GVR: "rbac.authorization.k8s.io.v1.rolebindings", Namespace: "ns-000", Name: "binding-0000000"}
+	_, err := deps.App.ClusterManager().DiscoverResources(id)
+	testza.AssertNoError(t, err)
+	localPanel(ctx, t, deps.Panels, req).until(realtime.PanelLive, `"kind":"ClusterRole","name":"clusterrole-0000000"`)
+
 	req.TemplateID, req.Target = "nothing", &realtime.PanelTarget{GVR: widgets, Namespace: "ns-000", Name: "widget-0000000"}
-	_, err := deps.Panels.Open(ctx, req, func() {})
+	_, err = deps.Panels.Open(ctx, req, func() {})
 	testza.AssertEqual(t, realtime.CodeNotFound, realtime.CodeOf(err))
 	req.TemplateID, req.Target.GVR = "pdb", widgets
 	_, err = deps.Panels.Open(ctx, req, func() {})

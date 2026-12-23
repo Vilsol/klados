@@ -30,4 +30,4 @@ blocks:
         - {label: Ready, value: {badge: "let.ready ? 'True' : 'False'"}}
         - {label: Serving, value: {badge: "let.serving ? 'True' : 'False'"}}
         - {label: Terminating, value: {badge: "let.terminating ? 'True' : 'False'", tone: "let.terminating ? 'warn' : 'neutral'"}}
-        - {label: Target Ref, value: {ref: "!row.?targetRef.?name.hasValue() ? {} : row.targetRef.?kind.orValue('') == 'Pod' ? ref('core.v1.pods', row.targetRef.?namespace.orValue(metadata.?namespace.orValue('')), row.targetRef.name) : refOf(row.targetRef)"}}
+        - {label: Target Ref, value: {ref: "!row.?targetRef.?name.hasValue() ? {} : row.targetRef.?kind.orValue('') == 'Pod' ? ref('core.v1.pods', row.targetRef.?namespace.orValue(metadata.?namespace.orValue('')), row.targetRef.name) : refOf(row.targetRef, metadata.?namespace.orValue(''))"}}

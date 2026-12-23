@@ -385,6 +385,7 @@
       "properties": {
         "t": { "type": "string", "const": "card" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
         "title": { "type": "string" }, "subtitle": { "type": "string" }, "icon": { "type": "string" }, "badge": { "$ref": "#/$defs/Value" }, "onClick": { "$ref": "#/$defs/Action" },
+        "collapsible": { "type": "boolean" }, "collapsed": { "type": "boolean", "description": "The initial state." },
         "actions": { "type": "array", "items": { "$ref": "#/$defs/Action" } }, "blocks": { "type": "array", "items": { "$ref": "#/$defs/Block" } }
       }
     },
@@ -423,7 +424,8 @@
       "properties": { "id": { "type": "string" }, "label": { "type": "string" }, "align": { "enum": ["start", "end", "center"] }, "width": { "enum": ["xs", "s", "m", "l", "xl", "auto"] }, "hidden": { "type": "boolean" },
         "sortable": { "type": "boolean", "description": "view: whether sort is set." },
         "cell": { "$ref": "#/$defs/ColumnCell", "description": "view: how to draw a row's value." },
-        "sort": { "type": "string", "description": "view: the view column id to sort by; absent for a column that has no order." }
+        "sort": { "type": "string", "description": "view: the view column id to sort by; absent for a column that has no order." },
+        "onClick": { "$ref": "#/$defs/Action", "description": "listColumn: a click on a cell does this, by its label; the panel of the template, opened for the row's object, has the action itself." }
       },
       "examples": [
         { "id": "state", "label": "State", "align": "start", "width": "auto", "sortable": true, "sort": "cel:status.phase", "cell": { "t": "badge", "main": "badge", "parts": { "badge": "cel:status.phase", "tone": "cel:toneOf(status.phase)" }, "options": { "empty": "—", "variant": "pill" } } }

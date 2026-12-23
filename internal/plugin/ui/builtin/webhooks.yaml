@@ -6,11 +6,13 @@ label: Webhooks
 blocks:
   - repeat: "self.?webhooks.orValue([])"
     as: hook
+    key: "hook.?name.orValue('')"
     max: 200
     empty: No webhooks defined.
     blocks:
       - card:
           title: "${hook.?name.orValue('webhook-' + string(index))}"
+          collapsible: true
           badge: {badge: hook.failurePolicy, tone: "{'Fail': 'error', 'Ignore': 'warn'}[?hook.failurePolicy].orValue('neutral')", when: has(hook.failurePolicy)}
           blocks:
             - let: {service: "hook.?clientConfig.?service.orValue({})", url: "hook.?clientConfig.?url.orValue('')"}

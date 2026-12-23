@@ -5932,7 +5932,7 @@ export interface NavigateSpec {
    */
   to: "list" | "page" | "overview" | "events" | "tab";
   /**
-   * list: the kind.
+   * list: the kind, or a CEL expression for it.
    */
   gvr?: string;
   /**
@@ -6707,6 +6707,14 @@ export interface CardSpec {
    */
   badge?: string | ValueObject;
   onClick?: Action6;
+  /**
+   * The user can collapse it to its header.
+   */
+  collapsible?: boolean;
+  /**
+   * The initial state only; the user's choice is kept per object.
+   */
+  collapsed?: string;
   actions?: Actions2;
   blocks?: Blocks5;
   /**

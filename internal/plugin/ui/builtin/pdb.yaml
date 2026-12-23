@@ -4,7 +4,7 @@ id: pdb
 gvr: policy.v1.poddisruptionbudgets
 label: Budget
 let:
-  selector: "self.?spec.?selector.?matchLabels.orValue({})"
+  selector: "self.?spec.?selector.orValue({})"
   expected: "self.?status.?expectedPods.orValue(0)"
   healthy: "self.?status.?currentHealthy.orValue(0)"
   allowed: "self.?status.?disruptionsAllowed.orValue(0)"
@@ -13,8 +13,16 @@ blocks:
       title: Budget
       blocks:
         - fields:
+            layout: stack
             items:
-              - {label: Selector, value: {labels: let.selector, filterLink: false}, when: size(let.selector) > 0}
+              - label: Selector
+                value:
+                  chips: "let.selector.?matchLabels.orValue({}).transformList(k, v, k + '=' + v) + let.selector.?matchExpressions.orValue([]).map(e, selectorString({'matchExpressions': [e]}))"
+                  max: 200
+                  copy: selectorString(let.selector)
+                when: selectorString(let.selector) != ''
+              # An empty selector is all pods, none at all is no pod.
+              - {label: Selector, value: "self.?spec.?selector.hasValue() ? 'All pods in namespace' : 'No pods'", when: "self.?spec.hasValue() && selectorString(let.selector) == ''"}
               - {label: Min Available, value: {text: spec.minAvailable, mono: true}, when: "self.?spec.?minAvailable.hasValue() || !self.?spec.?maxUnavailable.hasValue()"}
               - {label: Max Unavailable, value: {text: spec.maxUnavailable, mono: true}, when: "!self.?spec.?minAvailable.hasValue() && self.?spec.?maxUnavailable.hasValue()"}
   - section:

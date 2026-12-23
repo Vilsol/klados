@@ -12,7 +12,7 @@
         {
           "t": "fields",
           "k": "0.0",
-          "layout": "grid",
+          "layout": "stack",
           "items": [
             {
               "label": "Min Available",

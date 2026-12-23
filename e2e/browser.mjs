@@ -1014,6 +1014,15 @@ async function templateChecks(browser) {
       await page.mouse.click(1, 999);
     });
 
+    await check("a click on a template column's cell opens its dialog for the node of the row", async () => {
+      await page.locator("[role=grid] [data-row-index]").filter({hasText: first}).getByRole("button", {name: "2 taints"}).click();
+      const dialog = page.getByRole("dialog", {name: new RegExp(`Taints of ${first}`)});
+      await dialog.getByText("dedicated").waitFor();
+      assert((await page.locator("[data-live-detail]").count()) === 0, "the click opened the row too");
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({state: "detached"});
+    });
+
     await check("a template tab and field stand among the app's own and follow the object", async () => {
       await page.locator('[role=grid] [data-row-index="0"] [data-col="Name"]').click();
       await page.locator('[data-template-field]').filter({hasText: "2 taints"}).waitFor();
@@ -1158,6 +1167,9 @@ async function windowChecks(browser) {
       await page.getByText(`Marked ${first} as checked`).waitFor();
       assert(await checked(first), "the node has no annotation");
       await plugin().getByText("Never checked (2)").waitFor();
+      // A page has no object of its own: the panel can only be the row's.
+      await plugin().locator("[data-row-index]").filter({hasText: second}).getByRole("button", {name: "Edit YAML"}).click();
+      await page.locator(".cm-content").filter({hasText: `name: ${second}`}).waitFor();
 
       await page.reload();
       await markWindow();
@@ -1791,6 +1803,68 @@ async function panelChecks(browser) {
       await until("the new binding", async () => (await row("RoleBinding")) === "RoleBinding|binding-0000000");
       await patch(CLUSTER_BINDING, subjects("someone-else"));
       await panel.getByText("No bindings for the whole cluster").waitFor();
+    });
+
+    const drawer = async (gvr, name, label) => {
+      await openList(page, gvr);
+      await page.locator('[role=grid] [data-col="Name"]').filter({hasText: name}).click();
+      const button = page.locator("button").filter({hasText: new RegExp(`^\\s*${label}\\s*$`)});
+      await button.waitFor();
+      await button.click();
+      await panel.waitFor();
+    };
+    const hash = () => page.evaluate(() => decodeURIComponent(location.hash));
+
+    await check("nothing of a table is behind the drawer's edge, and a condition's message can be read", async () => {
+      const message = "stat /tmp/kustomization-3141592653/deploy/overlays/production: no such file or directory; the controller tries it again in five minutes";
+      await patch(NODE, {status: {conditions: [{type: "NetworkUnavailable", status: "False", reason: "KustomizationPathNotFoundInSource", message, lastTransitionTime: "2026-01-01T00:00:00Z"}]}});
+      await drawer("core.v1.nodes", "node-0000000", "Conditions");
+      const text = panel.getByText(message);
+      await text.waitFor();
+      const [cell, box] = [await text.boundingBox(), await panel.getByRole("grid", {name: "Conditions"}).boundingBox()];
+      assert(cell.width >= 240 && cell.x + cell.width <= box.x + box.width, `the message has ${JSON.stringify(cell)} of ${JSON.stringify(box)}`);
+      assert(await panel.getByRole("grid", {name: "Conditions"}).evaluate((g) => g.parentElement.scrollWidth <= g.parentElement.clientWidth), "the table scrolls sideways");
+      await page.keyboard.press("Escape");
+    });
+
+    await check("a webhook with long rules shows its scope in the drawer, folds, and stays folded", async () => {
+      const rule = {operations: ["CREATE", "UPDATE", "DELETE", "CONNECT"], apiGroups: ["networking.k8s.io", "gateway.networking.k8s.io"], resources: ["ingresses", "httproutes", "customresourcedefinitions"], scope: "Namespaced"};
+      await patch("/apis/admissionregistration.k8s.io/v1/validatingwebhookconfigurations/webhooks-0000000", {webhooks: ["one", "two"].map((n) => ({name: `${n}.example.com`, failurePolicy: "Fail", rules: [rule]}))});
+      await drawer("admissionregistration.k8s.io.v1.validatingwebhookconfigurations", "webhooks-0000000", "Webhooks");
+      const scope = panel.getByText("Namespaced");
+      await scope.first().waitFor();
+      const [cell, box] = [await scope.first().boundingBox(), await panel.getByRole("grid").first().boundingBox()];
+      assert(cell.x + cell.width <= box.x + box.width, "the scope is behind the edge");
+      await panel.getByRole("button", {name: "one.example.com"}).click();
+      await until("one card folded", async () => (await scope.count()) === 1);
+      await page.keyboard.press("Escape");
+      await drawer("admissionregistration.k8s.io.v1.validatingwebhookconfigurations", "webhooks-0000000", "Webhooks");
+      await until("it stayed so", async () => (await scope.count()) === 1);
+      await page.keyboard.press("Escape");
+    });
+
+    await check("a RoleBinding leads to its ClusterRole, and a CRD to the list of its kind", async () => {
+      await patch(BINDING, {roleRef: {apiGroup: "rbac.authorization.k8s.io", kind: "ClusterRole", name: "clusterrole-0000000"}});
+      await open("rbac.authorization.k8s.io.v1.rolebindings", "ns-000/binding-0000000", "Binding");
+      await panel.getByRole("link", {name: "ClusterRole/clusterrole-0000000"}).click();
+      await until("the page of the role", async () => (await hash()).endsWith("/rbac.authorization.k8s.io.v1.clusterroles/_/clusterrole-0000000"));
+      await tab("Rules").waitFor();
+      await patch("/apis/apiextensions.k8s.io/v1/customresourcedefinitions/crd-0000000", fixture("crd"));
+      await open("apiextensions.k8s.io.v1.customresourcedefinitions", "_/crd-0000000", "CRD");
+      await panel.getByRole("button", {name: "View Instances"}).click();
+      await until("the list", async () => (await hash()).endsWith("/example.com.v1beta1.widgets"));
+    });
+
+    await check("all 1,000 peers of a network policy's rule can be shown", async () => {
+      const from = Array.from({length: 1000}, (_, i) => ({ipBlock: {cidr: `10.${Math.floor(i / 250)}.${i % 250}.0/24`}}));
+      await patch(POLICY, {spec: {podSelector: {}, policyTypes: ["Ingress"], ingress: [{from}]}});
+      await open("networking.k8s.io.v1.networkpolicies", "ns-000/policy-0000000", "Rules");
+      const peers = panel.locator("tbody li").filter({hasText: "/24"});
+      for (const [more, shown] of [["Show 200 more", 400], ["Show 400 more", 800], ["Show 200 more", 1000]]) {
+        await panel.getByRole("button", {name: more}).click();
+        await until(`${shown} peers`, async () => (await peers.count()) === shown);
+      }
+      await panel.getByText("10.3.249.0/24").waitFor();
     });
 
     await check("a Service's endpoints follow the cluster, and klados serve offers no port-forward", async () => {

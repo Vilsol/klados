@@ -10,21 +10,22 @@
       "total": 2,
       "items": [
         {
-          "k": "0",
+          "k": "pods.guard.example.com",
           "blocks": [
             {
               "t": "card",
-              "k": "0[0].0",
+              "k": "0[pods.guard.example.com].0",
               "title": "pods.guard.example.com",
               "badge": {
                 "t": "badge",
                 "text": "Fail",
                 "tone": "error"
               },
+              "collapsible": true,
               "blocks": [
                 {
                   "t": "fields",
-                  "k": "0[0].0.0",
+                  "k": "0[pods.guard.example.com].0.0",
                   "layout": "stack",
                   "items": [
                     {
@@ -92,7 +93,7 @@
                 },
                 {
                   "t": "table",
-                  "k": "0[0].0.1",
+                  "k": "0[pods.guard.example.com].0.1",
                   "source": "rows",
                   "title": "Match Rules",
                   "total": 2,
@@ -195,7 +196,7 @@
                 },
                 {
                   "t": "table",
-                  "k": "0[0].0.2",
+                  "k": "0[pods.guard.example.com].0.2",
                   "source": "rows",
                   "title": "Match Conditions",
                   "total": 2,
@@ -262,21 +263,22 @@
           ]
         },
         {
-          "k": "1",
+          "k": "audit.guard.example.com",
           "blocks": [
             {
               "t": "card",
-              "k": "0[1].0",
+              "k": "0[audit.guard.example.com].0",
               "title": "audit.guard.example.com",
               "badge": {
                 "t": "badge",
                 "text": "Ignore",
                 "tone": "warn"
               },
+              "collapsible": true,
               "blocks": [
                 {
                   "t": "fields",
-                  "k": "0[1].0.0",
+                  "k": "0[audit.guard.example.com].0.0",
                   "layout": "stack",
                   "items": [
                     {
@@ -308,7 +310,7 @@
                 },
                 {
                   "t": "table",
-                  "k": "0[1].0.1",
+                  "k": "0[audit.guard.example.com].0.1",
                   "source": "rows",
                   "title": "Match Rules",
                   "total": 1,

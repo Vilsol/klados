@@ -32,9 +32,10 @@
   );
 </script>
 
-<span class="inline-flex max-w-full items-center gap-2">
+<!-- In a table the bar gives way before the column does: with a width of its own it would not. -->
+<span class="{table ? 'flex w-full' : 'inline-flex max-w-full'} items-center gap-2">
   <span
-    class="relative inline-block h-1.5 {table ? 'w-16' : 'w-32'} min-w-8 rounded-full bg-surface-hover"
+    class="relative inline-block h-1.5 {table ? 'basis-16' : 'w-32'} min-w-8 rounded-full bg-surface-hover"
     role="meter"
     aria-label={name ?? label}
     aria-valuemin={value.min ?? 0}
@@ -48,5 +49,5 @@
       <span class="absolute -top-0.5 -bottom-0.5 w-0.5 bg-fg" style="left: {percent(m.at)}%" aria-hidden="true" data-marker={m.label}></span>
     {/each}
   </span>
-  <span class="min-w-0 text-xs text-muted tabular-nums" aria-hidden="true">{label}</span>
+  <span class="{table ? 'min-w-min' : 'min-w-0'} text-xs text-muted tabular-nums" aria-hidden="true">{label}</span>
 </span>

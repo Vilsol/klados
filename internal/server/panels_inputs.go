@@ -233,3 +233,7 @@ func (k panelKinds) Resolve(group, kind string) (string, bool) {
 func (k panelKinds) Served(gvr string) bool {
 	return slices.ContainsFunc(k.served, func(r cluster.APIResource) bool { return r.GVR == gvr }) || !k.info.Discovered(k.context, gvr)
 }
+
+func (k panelKinds) ClusterScoped(gvr string) bool {
+	return slices.ContainsFunc(k.served, func(r cluster.APIResource) bool { return r.GVR == gvr && !r.Namespaced })
+}

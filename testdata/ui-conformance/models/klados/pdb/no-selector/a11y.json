@@ -1,0 +1,76 @@
+[
+  {"role":"region","name":"Budget","children":[
+    {"role":"heading","name":"Budget","level":3},
+    {"role":"field","name":"Selector","children":[
+      "No pods",
+      {"role":"button","name":"Copy No pods"}
+    ]},
+    {"role":"field","name":"Min Available","children":[
+      "2",
+      {"role":"button","name":"Copy 2"}
+    ]}
+  ]},
+  {"role":"region","name":"Health","children":[
+    {"role":"heading","name":"Health","level":3},
+    {"role":"field","name":"Healthy pods","children":[
+      {"role":"meter","name":"Healthy pods","value":3}
+    ]},
+    {"role":"group","children":[
+      {"role":"group","name":"Expected 4","children":[
+        "Expected",
+        "4"
+      ]},
+      {"role":"group","name":"Healthy 3","children":[
+        "Healthy",
+        "3"
+      ]},
+      {"role":"group","name":"Desired 2","children":[
+        "Desired",
+        "2"
+      ]},
+      {"role":"group","name":"Disruptions Allowed 1","children":[
+        "Disruptions Allowed",
+        "1"
+      ]}
+    ]}
+  ]},
+  {"role":"region","name":"Conditions","children":[
+    {"role":"heading","name":"Conditions","level":3},
+    {"role":"grid","name":"Conditions","children":[
+      {"role":"row","children":[
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Type"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Status"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Reason"}
+        ]},
+        {"role":"columnheader","children":[
+          "Message"
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Last transition"}
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "DisruptionAllowed"
+        ]},
+        {"role":"gridcell","children":[
+          "True"
+        ]},
+        {"role":"gridcell","children":[
+          "SufficientPods"
+        ]},
+        {"role":"gridcell","children":[
+          "—"
+        ]},
+        {"role":"gridcell","children":[
+          {"role":"time","at":"2026-12-19T09:00:00Z"}
+        ]}
+      ]}
+    ]}
+  ]}
+]

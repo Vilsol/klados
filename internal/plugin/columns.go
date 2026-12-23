@@ -195,6 +195,10 @@ func collectTemplateCells(p *LoadedPlugin, load string) []templateCell {
 				continue
 			}
 			gvr := t.GVR
+			if t.Slot == "listColumn" && (strings.HasPrefix(key, "/dialogs/") || strings.Contains(key, "/onClick/")) {
+				// Evaluated for the one row that is clicked.
+				continue
+			}
 			if t.Slot != "listColumn" {
 				var ok bool
 				if gvr, ok = cellGVR(doc, frags, key); !ok || !perms.AllowsResource(gvr, "list") || !perms.AllowsResource(gvr, "watch") {

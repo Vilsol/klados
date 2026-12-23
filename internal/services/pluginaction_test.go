@@ -665,6 +665,7 @@ blocks:
       rowActions:
         - {label: Suspend, patch: {body: "{'spec': {'suspend': !row.spec.suspend}}"}, when: "row.spec.?kind.orValue('') != 'x'"}
         - {label: Pause, patch: {body: "{'spec': {'suspend': true}}"}, disabledWhen: row.spec.suspend == 'never', disabledReason: "${row.spec.suspend}"}
+        - {label: Editor, openPanel: yaml}
         - {label: Peer, target: "ref('core.v1.pods', 'default', row.spec.peer)", patch: {body: "{'spec': {}}"}}
       bulkActions:
         - {label: Kill, delete: {}}
@@ -699,6 +700,8 @@ func TestRunAction_ViewRows(t *testing.T) {
 	assertRefused(t, RefusedUnsupported, again(func(r *ActionRequest) { r.Action = "0:bulk:kill" }))
 	res = again(func(r *ActionRequest) { r.Action = "0:onRowClick:go" })
 	testza.AssertEqual(t, "db", res.Perform.Text, res.Message)
+	res = again(func(r *ActionRequest) { r.Action = "0:row:editor" })
+	testza.AssertEqual(t, []string{"yaml", "core.v1.pods", "db"}, []string{res.Perform.Panel, res.Perform.Target.GVR, res.Perform.Target.Name}, res.Message)
 	res = again(func(r *ActionRequest) { r.Action = "0:row:peer" })
 	testza.AssertEqual(t, ActionConfirm, res.Status, res.Message)
 	testza.AssertEqual(t, "web", res.Confirmation.Target.Name)
@@ -928,6 +931,33 @@ blocks:
 		}
 	}
 	assertRefused(t, RefusedNoAction, d.run(d.open("detailTab", "tab#a", "0:open", pod("web", "u1", nil))))
+}
+
+// The click of a list's cell is an action of a panel for the row's object: what
+// its dialog submits has every check of one, and changes that object.
+func TestRunAction_ListColumn(t *testing.T) {
+	d := newDoor(t, map[string]string{"col": `schema: ui/1.0
+slot: listColumn
+id: col
+label: Col
+gvr: core.v1.pods
+value:
+  text: metadata.name
+  onClick: {label: Edit, dialog: edit}
+dialogs:
+  edit: {title: Edit, form: {inputs: [{id: a, type: text, label: A}]}, submit: {label: Save, patch: {body: "{'spec': {'suspend': true}}"}}}
+`})
+	web := pod("web", "u1", nil)
+	res := d.run(d.open("listColumn", "col", "value:edit", web))
+	testza.AssertEqual(t, []string{"dialog", "edit"}, []string{res.Perform.Kind, res.Perform.Dialog}, res.Message)
+	res = d.run(d.open("listColumn", "col#edit", "dialog:edit:submit:save", web))
+	testza.AssertEqual(t, ActionDone, res.Status, res.Message)
+	testza.AssertEqual(t, []string{"web", "u1"}, []string{d.did[0].act.Target.Name, d.did[0].targetUID})
+
+	req := d.open("listColumn", "col#edit", "dialog:edit:submit:save", web)
+	d.api.put(podPath("web"), pod("web", "u2", nil))
+	assertRefused(t, RefusedObject, d.run(req), "another object of the name")
+	testza.AssertEqual(t, 1, len(d.did))
 }
 
 // Of a row's Secret a template sees no value either, also after the Secret was

@@ -712,7 +712,8 @@ over 3.6), `internal/realtime/panels.go`, `internal/realtime/session/panels.go`,
   and stops panics itself. The gate checks the renderer's model major and the
   bounds of the window's inputs and brings the request into the form
   `ShareKey` compares. It lets a request through when the plugin is installed
-  and active, `(slot, id)` is a template it declares (not `listColumn`; a
+  and active, `(slot, id)` is a template it declares (a `listColumn` for the object
+  of a row that was clicked; a
   dialog is `<id>#<dialog>`), the context is known and connected, and the
   request has the shape of its slot: object slots name an object of the
   template's `gvr` (`*` any kind), `listBanner` and `createForm` only the
@@ -1014,6 +1015,12 @@ Versions: everything in this section is `ui/1.0` unless it is marked
   Anything that is not one of the enum's words is compiled as CEL:
   `tone: "x > 0 ? 'error' : 'ok'"`. This removes the spike's
   double-quoting trap (`tone: "'neutral'"`).
+- **A GVR or an expression** is taken by `navigate.gvr`: what is written like a GVR
+  (`apps.v1.deployments`) is that kind, everything else an expression that gives
+  one. It has to be a GVR when the action is drawn and when it runs
+  (`realtime.ParseGVR`); what is not makes the action an error of the template and
+  leads nowhere, and null disables it. Every other `gvr` is a constant, because the
+  loader checks permissions for it.
 - **Tones**: `neutral`, `ok`, `warn`, `error`, `info`. When no tone is
   given, the element is drawn in the default colour, which is different
   from `neutral` (muted) [spike]. `ok` is green, not the accent colour,
@@ -1045,7 +1052,7 @@ Versions: everything in this section is `ui/1.0` unless it is marked
 | `tooltip` | `CEL<string>` | none | Extra description, reachable by hover and keyboard focus |
 | `empty` | text | `—` | Shown when the value is `null`, `""` or an empty list |
 | `copy` | `bool` or `CEL<string>` | `true` inside `fields`, `false` elsewhere | A copy button; `true` copies the displayed text |
-| `onClick` | action | none | Only `open`, `navigate`, `external`, `copy`, `dialog` or `openPanel`; makes the value a link |
+| `onClick` | action | none | Only `open`, `navigate`, `external`, `copy`, `dialog` or `openPanel`; makes the value a link. In a `listColumn` it is about the object of the row (4.17) |
 
 **On every block:** `when`, `let` (scoped to the block), `key` (`CEL`, for
 blocks inside `repeat`), and `fallback` (a block used by a renderer that
@@ -1080,8 +1087,9 @@ on the web, `Text` in a `Row` or `Column` in go-gui).
 #### 4.2.1 More than fits
 
 `repeat`, `list`, `timeline`, a table of `rows`, `chips` and `labels` show their
-`max` first (at most 200; a table 200) and offer the rest: "Show 200 more". The
-template does nothing for it.
+`max` first (at most 200; a table 200) and offer the rest: "Show 200 more", with "of
+800" when that is not all, in chips and labels as in blocks. The template does
+nothing for it.
 
 - **In the model** `more` says how many entries are missing, and `next` how many
   to ask for to see more: as many again as there are, 200 at least. Without `next`
@@ -1284,6 +1292,11 @@ A link to a Kubernetes object.
   convention.
 - **Unknown kind:** a kind that is not on the cluster draws plain text with
   the tooltip "Kind X is not served by this cluster".
+- **Scope:** the namespace of a kind that has none is dropped, here and in every
+  other reference (`open`, `target`, a chip's `ref`, `navigate.namespaces`), so a
+  template may always pass the one of its object. In a list or a view table, whose
+  cells the engine computes, the window does it at the click, and finds the GVR of
+  a reference that has only a kind.
 - **Permissions:** none. A ref only links; the app shows the object with the
   user's own credentials, as for any object.
 
@@ -1627,6 +1640,8 @@ It auto-fills cards in rows. **go-gui:** `Row` with wrap.
 | `icon` | icon name | none |
 | `badge` | value | none; drawn in the header |
 | `onClick` | non-mutating action | none; makes the title a link (the card body is not one big link) |
+| `collapsible` | bool | `false`; the user can fold the card to its header |
+| `collapsed` | `CEL<bool>` | `false`; the initial state only. The user's choice is kept per object for the session, by the card's key: give the `repeat` around it a `key` |
 | `actions` | list of action | none; drawn in the footer |
 | `blocks` | blocks | none |
 
@@ -1648,7 +1663,9 @@ It auto-fills cards in rows. **go-gui:** `Row` with wrap.
                       - {label: Backend, value: {ref: "{'gvr': 'core.v1.services', 'namespace': metadata.namespace, 'name': row.backend.service.name}"}}
 ```
 
-- **Accessibility:** an `article` with a heading.
+- **Accessibility:** an `article` with a heading. In one that folds the title is a
+  button with `aria-expanded`; when the title is a link, a button "Details of
+  <title>" stands before it. The badge stays when it is folded, the actions go.
 - **go-gui:** `Column` with a border.
 
 #### 4.5.7 `repeat`
@@ -3156,6 +3173,13 @@ spec left a choice, or the renderer differs:
    of 16 columns add about 250 ms of script to the first draw on a busy
    machine, sorting them takes 40 ms. Past 36 rem a table scrolls inside
    itself, under its header.
+   **No room.** When the columns do not fit beside each other, as in the drawer, the
+   widest go below the row, one line each with their name, never the first
+   column, until the rest fits (`columns-below.ts`). A text that wraps
+   (`maxLines` other than 1) needs its longest word and a third of its length, up to
+   240 px, so a message is never one word wide. Nothing is behind an edge, a line
+   without a value is left out, and the names in the header's second line still
+   sort.
 2. **Paged tables** are drawn as rows tables until T14 brings `SetPanelWindow`.
    Any table with more rows than it was sent says how many are missing, and
    that sorting and search see only the rows here.
@@ -3193,7 +3217,8 @@ spec left a choice, or the renderer differs:
    messages.
 2. **What needs no server.** Open, navigate, copy, external, dialog and
    openPanel go to the panel's `onaction` (`oncopy`) at once when the model
-   has all of it and no confirmation. Everything else goes to the server. A
+   has all of it and no confirmation. For a view table's row it never has: a dialog
+   lacks its params, `openPanel` the target, which is the row's object. Everything else goes to the server. A
    kind that nothing handles is not drawn.
 3. **Questions** come from the server only; the model's `confirm` just sends an
    action to it that would otherwise need no server.
@@ -3281,8 +3306,15 @@ The browser checks of the `plugins` group run all five slots with
    they outlast a change of the expression. It needs no permission: like a tab
    it reads the objects that the user looks at. It is of one kind and has
    neither a `when` nor a `${}` in its label, because a list has the same columns for
-   every object and cluster: the loader refuses them, and warns of `onClick`,
-   `item` and texts with `${}` in the value, as in a view table. The search bar
+   every object and cluster: the loader refuses them, and warns of `item` and texts
+   with `${}` in the value, as in a view table. **A click** (`onClick`) is about the
+   object of its row, and so are the template's `dialogs`. The column only says that
+   there is one and what it is called (`column.onClick`; the id, when the label has a
+   `${}`); its expressions are no cells. The click opens a panel of the template for
+   that object (slot `listColumn`), whose model has the action at `value.onClick`, and
+   runs it there, with every check of 4.10.5. When the panel is about another UID than
+   the row, has no action or one that is off, a toast says so. A click on a cell
+   without a value is one on the row. The search bar
    filters by it as by the app's own columns, `column:<plugin>/<id>=<value>`, when
    its value is a text, badge, number, quantity or bool (its main field, not the
    tone or the tooltip); a click on a `labels` value searches for the label.
@@ -4270,7 +4302,7 @@ schema decided as follows. These notes are part of the contract.
    element's unless it carries its own.
 2. **Markers.** A string holding one CEL expression carries `x-cel: <type>`;
    prose carries `x-text: true`; a field that takes bare words or CEL lists
-   its words in `x-words`; PromQL templates carry `x-promql`; the bare-string
+   its words in `x-words`; one that takes a GVR or CEL carries `x-gvr`; PromQL templates carry `x-promql`; the bare-string
    value carries `x-shorthand: text`; `markdown` carries `x-cel-if: expr`.
    The loader finds every expression by these markers.
 3. **A CEL field takes a string.** A YAML literal (`when: true`, `max: 3` on a

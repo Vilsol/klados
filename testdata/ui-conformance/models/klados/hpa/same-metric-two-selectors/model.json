@@ -1,0 +1,167 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "hpa",
+  "label": "Scaling",
+  "blocks": [
+    {
+      "t": "fields",
+      "k": "0",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "Scale Target",
+          "value": {
+            "t": "ref",
+            "text": "Deployment/web",
+            "ref": {
+              "group": "apps",
+              "kind": "Deployment",
+              "namespace": "shop",
+              "name": "web",
+              "text": "Deployment/web"
+            },
+            "copy": "Deployment/web"
+          }
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "1",
+      "title": "Replicas",
+      "blocks": [
+        {
+          "t": "fields",
+          "k": "1.0",
+          "layout": "stack",
+          "items": [
+            {
+              "label": "current: 4 (desired: 6)",
+              "value": {
+                "t": "meter",
+                "value": 4,
+                "fraction": 0.25,
+                "min": 2,
+                "max": 10,
+                "label": "min: 2, max: 10",
+                "thresholds": [],
+                "markers": [
+                  {
+                    "at": 0.5,
+                    "label": "desired"
+                  }
+                ],
+                "tone": "info"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "2",
+      "title": "Metrics",
+      "blocks": [
+        {
+          "t": "table",
+          "k": "2.0",
+          "source": "rows",
+          "total": 2,
+          "columns": [
+            {
+              "id": "type",
+              "label": "Type",
+              "align": "start",
+              "width": "auto"
+            },
+            {
+              "id": "name",
+              "label": "Name",
+              "align": "start",
+              "width": "auto"
+            },
+            {
+              "id": "target",
+              "label": "Target",
+              "align": "start",
+              "width": "auto"
+            },
+            {
+              "id": "current",
+              "label": "Current",
+              "align": "start",
+              "width": "auto"
+            }
+          ],
+          "rows": [
+            {
+              "k": "0",
+              "cells": [
+                {
+                  "t": "badge",
+                  "text": "External",
+                  "tone": "neutral",
+                  "sort": "External"
+                },
+                {
+                  "t": "text",
+                  "text": "queue_depth{queue=orders}",
+                  "mono": true,
+                  "maxLines": 0,
+                  "sort": "queue_depth{queue=orders}"
+                },
+                {
+                  "t": "text",
+                  "text": "30",
+                  "mono": true,
+                  "sort": "30"
+                },
+                {
+                  "t": "text",
+                  "text": "11",
+                  "mono": true,
+                  "sort": "11"
+                }
+              ]
+            },
+            {
+              "k": "1",
+              "cells": [
+                {
+                  "t": "badge",
+                  "text": "External",
+                  "tone": "neutral",
+                  "sort": "External"
+                },
+                {
+                  "t": "text",
+                  "text": "queue_depth{queue=mails,tier notin (test)}",
+                  "mono": true,
+                  "maxLines": 0,
+                  "sort": "queue_depth{queue=mails,tier notin (test)}"
+                },
+                {
+                  "t": "text",
+                  "text": "50",
+                  "mono": true,
+                  "sort": "50"
+                },
+                {
+                  "t": "text",
+                  "text": "22",
+                  "mono": true,
+                  "sort": "22"
+                }
+              ]
+            }
+          ],
+          "search": false,
+          "select": "none",
+          "empty": "Nothing to show"
+        }
+      ]
+    }
+  ]
+}

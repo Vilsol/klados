@@ -1,0 +1,4 @@
+object: klados/pdb.json
+patch:
+  spec:
+    selector: {matchLabels: null, matchExpressions: [{key: app, operator: In, values: [web, api]}, {key: canary, operator: DoesNotExist}]}

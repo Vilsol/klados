@@ -60,7 +60,8 @@ the next.
    branch in the markup and its tests. Its label stays; a test compares it with
    the template's.
 6. **Look at it**, beside the old one: the page and the drawer (500 px), dark
-   and light. A table wider than the drawer hides its last column.
+   and light. What a table has no room for stands below each row
+   (`docs/PLUGIN_UI.md`, 4.16): give a text that may be long `maxLines: 0`.
    `klados serve --fake-cluster pods=20,bare_kinds=2` serves the kinds with a
    panel, empty; `PATCH` a fixture into one (`panelChecks` in `e2e/browser.mjs`
    does). A kind that is missing there is a line in
@@ -112,13 +113,15 @@ the next.
 - **`when`, `let` and values** have a tenth of the budget of `rows`, `repeat` and
   `chips`: a `filter` over 1,000 rules is too expensive in a `let` and is not in
   `rows`. So is work for each item: map the list first, then write the item.
-- **A link to a cluster-scoped object** (a ClusterRole, a Node) has to come
-  without a namespace: nothing drops it, and the drawer finds nothing.
+- **A link needs no thought about scope:** pass the object's namespace on, and the
+  host drops it for a kind without namespaces (a ClusterRole, a Node).
 - **A link in a table** is a `ref`: a kind that the cluster does not serve, as the
   User of a binding, is plain text. A text with `onClick` looks like any other
   text on the web, and reads as another role in the native client.
 - **A long word** (a URL) in `fields` wraps only without its copy button:
   `maxLines: 0, copy: false`.
+- **The first of a list** with work in it: `repeat: "[?(…).first()]"` has the larger
+  budget and an item to name (`crd.yaml`).
 - **One block that holds everything**, as a `repeat` at the top, is dropped whole
   when the model is over 512 KiB: what is cut is cut by blocks of the top level.
 
@@ -126,9 +129,7 @@ the next.
 
 | Panel | What is missing | What would do |
 |---|---|---|
-| CRD summary (A14) | "View Instances" leads to the list of a kind that the object names; the `gvr` of `navigate` is a constant | An expression for it. The rest of the panel is a table |
-| Webhook configurations (A22) | A card does not fold, as the old ones did | `collapsible` for `card` |
-| Node conditions (A07), any `conditions` | In the drawer the message has the width of its longest word, beside a reason that does not break | A least width for the message in both renderers |
+| Validation warning (A25), pod diagnosis (A24) | They stand above the tab bar, where no slot is | `docs/NATIVE_PORT_PLAN.md`, 7.7.2, "A slot above the tab bar" |
 | any | A table that searches and sorts more than the rows it shows | T14 (`paged`) |
 | any | More than 2,000 entries of a list, or than fit in a model (a ConfigMap of some 1,900 keys) | a window that moves |
 | any | A `list` of a View; a filter over more than 20,000 objects of a kind | |
