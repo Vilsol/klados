@@ -166,6 +166,23 @@ func (r *rig) answer(res services.ActionResult) {
 	r.frames(3)
 }
 
+// read lets the question on the screen be read for as long as klados wants.
+func (r *rig) read() {
+	r.Helper()
+	for late := time.Now().Add(time.Minute); !r.p.asking.Read; time.Sleep(5 * time.Millisecond) {
+		testza.AssertTrue(r, time.Now().Before(late))
+		r.frames(1)
+	}
+	r.frames(1)
+}
+
+// agree is a yes to it.
+func (r *rig) agree() {
+	r.Helper()
+	r.read()
+	r.key("panel:question:yes", gui.KeyEnter)
+}
+
 func newRig(t testing.TB, width, height int, data string) *rig {
 	t.Helper()
 	return newRigIn(t, width, height, data, "")

@@ -78,7 +78,7 @@
         {"role":"time","at":"2026-12-20T09:00:00Z"}
       ]},
       {"role":"gridcell","children":[
-        {"role":"button","name":"Restart"},
+        {"role":"button","name":"Restart","description":"Changes the cluster at once"},
         {"role":"button","name":"Logs"},
         {"role":"button","name":"More actions for checkout-6d5f","expanded":false}
       ]}
@@ -121,5 +121,5 @@
   "Backups",
   "No backup yet",
   "Velero makes one every night.",
-  {"role":"button","name":"Back up now"}
+  {"role":"button","name":"Back up now","description":"The plugin's program may change the cluster at once"}
 ]

@@ -230,8 +230,31 @@ func TestHostileQuestion(t *testing.T) {
 			t.Fatalf("it turns the text around: %q", text[:min(len(text), 60)])
 		}
 	}
-	r.key("panel:question:yes", gui.KeyEnter)
+	r.agree()
 	testza.AssertEqual(t, "q1", r.klados.runs[1].Confirms)
+}
+
+// Nobody answers a question that they have not read: not with the second of two
+// clicks, nor with a key that was still down.
+func TestQuestionTakesNoEarlyYes(t *testing.T) {
+	r := newRig(t, 400, 500, page(`{"t":"actions","k":"0","actions":[{"t":"action","k":"0:a","id":"a","label":"Sync","kind":"patch","mutates":true}]}`))
+	r.click("panel:0:0.a")
+	q := question(false)
+	q.Confirmation.PluginTexts.TypeToConfirm = ""
+	r.answer(q)
+	yes := "panel:question:yes"
+	testza.AssertNoError(t, r.w.TestClick(yes))
+	r.key(yes, gui.KeyEnter)
+	testza.AssertLen(t, r.klados.runs, 1)
+	r.read()
+	for _, key := range []gui.KeyCode{gui.KeyEnter, gui.KeySpace} {
+		r.w.EventFn(&gui.Event{Type: gui.EventKeyDown, KeyCode: key, KeyRepeat: true})
+		r.w.EventFn(&gui.Event{Type: gui.EventKeyUp, KeyCode: key})
+		r.frames(2)
+	}
+	testza.AssertLen(t, r.klados.runs, 1)
+	r.agree()
+	testza.AssertLen(t, r.klados.runs, 2)
 }
 
 // conditionsOf are the conditions of a pod, one of them with nothing to say.

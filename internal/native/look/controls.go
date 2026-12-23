@@ -123,7 +123,20 @@ type Button struct {
 	Icon string
 	// Bare: without a border, until the pointer or the keyboard is on it.
 	Bare bool
-	Do   func(*gui.Window)
+	// Careful: a key that is held down is no press of it.
+	Careful bool
+	Do      func(*gui.Window)
+}
+
+// ReadTime is how long a question of klados takes no yes: what brought it up may
+// be the first of two clicks, or a key that is still down.
+const ReadTime = 500 * time.Millisecond
+
+// NoRepeat takes the keys that are held down.
+func NoRepeat(ctx gui.EventCtx) {
+	if ctx.Event.KeyRepeat {
+		ctx.Consume()
+	}
 }
 
 // View is the button in the colours c.
@@ -163,6 +176,23 @@ func (b Button) View(c *Colors) gui.View {
 	}
 	if b.Says == "" {
 		b.Says = b.Label
+	}
+	if b.Careful {
+		return gui.Row(gui.ContainerCfg{
+			ID: b.ID, Sizing: gui.FitFit, Disabled: b.Disabled, Focusable: true, ClickOnEnter: true, ClickOnSpace: true, OnKeyDown: NoRepeat,
+			Color: colors.Base, ColorBorder: colors.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4), Padding: gui.NewPadding(4, 10, 4, 10),
+			Spacing: gui.SpacingPx(6), VAlign: gui.VAlignMiddle, Hover: gui.HoverStyle{Color: colors.Hover, Cursor: gui.CursorPointingHand},
+			A11YRole: gui.AccessRoleButton, A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: b.Says, A11YDescription: b.Off}, Content: content,
+			AmendLayout: func(ctx gui.EventCtx) {
+				if ctx.Window.IsFocus(b.ID) {
+					ctx.Layout.Shape.ColorBorder = colors.BorderFocus
+				}
+			},
+			OnClick: func(ctx gui.EventCtx) {
+				ctx.Consume()
+				b.Do(ctx.Window)
+			},
+		})
 	}
 	return gui.Button(gui.ButtonCfg{
 		ID: b.ID, Disabled: b.Disabled, MinWidth: b.MinWidth, Colors: colors, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4),

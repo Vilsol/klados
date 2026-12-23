@@ -141,7 +141,7 @@
     ]}
   ]},
   "2 more not shown. Sorting and search see only the 2 rows here.",
-  {"role":"button","name":"Reconcile now"},
+  {"role":"button","name":"Reconcile now","description":"Changes kustomizations apps at once"},
   {"role":"button","name":"Suspend"},
   {"role":"button","name":"Open source"}
 ]
