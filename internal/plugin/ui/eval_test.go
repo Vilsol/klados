@@ -674,3 +674,25 @@ func TestNavigateGVR(t *testing.T) {
 			[]any{gvr, a.Disabled, strings.Contains(a.DisabledReason, orText(c.off, c.err)), c.err != ""}, c.gvr, a.DisabledReason)
 	}
 }
+
+// The click of a list's cell: the column only says that there is one, a panel of
+// the template for the row's object what it does, and to which object.
+func TestListColumnClick(t *testing.T) {
+	tm := tmpl(t, "listColumn", "core.v1.pods", `value:
+  text: metadata.name
+  onClick: {label: "Scale ${metadata.name}", dialog: scale, params: {of: metadata.name}, when: metadata.name != 'other'}
+dialogs:
+  scale: {title: "Scale ${metadata.name} on ${host.cluster.name}", form: {inputs: [{id: to, type: text, label: To}]}, submit: {label: Scale, patch: {body: "{'metadata': {'annotations': {'to': input.to}}}"}}}
+`)
+	eq(t, `{"t":"action","k":"value:scale-metadata-name","id":"scale-metadata-name","label":"t","kind":"dialog","mutates":false}`, jsonOf(t, tm.slot().Column.OnClick))
+	r := Evaluate(context.Background(), tm, baseBindings())
+	assertValidModel(t, r.JSON)
+	a := r.Model.Value.OnClick
+	testza.AssertEqual(t, []any{"value:scale-metadata-name", "Scale web-1", "scale", map[string]any{"of": "web-1"}}, []any{a.K, a.Label, a.Dialog, a.Params})
+	d := EvaluateDialog(context.Background(), tm, "scale", baseBindings())
+	testza.AssertEqual(t, "web-1", d.Model.Dialog.Submit.Target.Name)
+
+	tm = tmpl(t, "listColumn", "core.v1.pods", "value: {badge: status.phase, onClick: {label: Logs, openPanel: logs, container: \"spec.containers[0].name\"}}\n")
+	a = Evaluate(context.Background(), tm, baseBindings()).Model.Value.OnClick
+	testza.AssertEqual(t, []string{"openPanel", "logs", "web-1"}, []string{a.Kind, a.Panel, a.Target.Name})
+}

@@ -15,3 +15,4 @@ export {default as PickObject} from "./PickObject.svelte";
 export {default as TabPanel} from "./TabPanel.svelte";
 export {default as ToolbarPanel} from "./ToolbarPanel.svelte";
 export {default as WidgetPanel} from "./WidgetPanel.svelte";
+export {runCell} from "./run-cell";

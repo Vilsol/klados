@@ -333,6 +333,8 @@ type TableColumn struct {
 	// Cell and Sort: a view table, whose cells are the engine's.
 	Cell *ColumnCell `json:"cell,omitzero"`
 	Sort string      `json:"sort,omitzero"`
+	// OnClick: the cells of a list's column can be clicked.
+	OnClick *Action `json:"onClick,omitzero"`
 }
 
 // ColumnCell is how a view table's column draws a row: the type of its

@@ -47,6 +47,7 @@ blocks:
           icon: check
           patch: {body: "{'metadata': {'annotations': {'klados.io/checked-at': string(host.now)}}}"}
           onSuccess: {toast: "Marked ${row.metadata.name} as checked"}
+        - {label: Edit YAML, openPanel: yaml}
   - when: "params.?checked.orValue('') != 'never'"
     tabs:
       - id: nodes

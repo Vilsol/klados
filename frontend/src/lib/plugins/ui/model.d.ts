@@ -1063,6 +1063,7 @@ export interface TableColumn {
    * view: the view column id to sort by; absent for a column that has no order.
    */
   sort?: string;
+  onClick?: Action1;
 }
 /**
  * A text. Also what a renderer without the column's own type gets: main is then the part of that type.
@@ -1472,6 +1473,109 @@ export interface ColumnSparkline {
   };
 }
 /**
+ * A resolved action. open carries ref and in. Client-side kinds (open, navigate, copy, external, refresh, dialog, openPanel) carry what the renderer needs; the rest run through RunAction and carry nothing of their effect. A disabled action stays visible with disabledReason; readOnly is set when read-only mode disabled it.
+ */
+export interface Action1 {
+  t: "action";
+  k: Key;
+  state?: State;
+  error?: ErrorText;
+  id: string;
+  label: string;
+  kind:
+    | "open"
+    | "navigate"
+    | "copy"
+    | "external"
+    | "download"
+    | "refresh"
+    | "dialog"
+    | "openPanel"
+    | "command"
+    | "patch"
+    | "apply"
+    | "delete"
+    | "saveSettings";
+  intent?: "default" | "primary" | "danger";
+  icon?: string;
+  mutates: boolean;
+  disabled?: boolean;
+  disabledReason?: string;
+  readOnly?: boolean;
+  confirm?: Confirm;
+  /**
+   * The host offers Undo after success.
+   */
+  undo?: boolean;
+  target?: Ref;
+  ref?: Ref;
+  /**
+   * open: where.
+   */
+  in?: "drawer" | "page";
+  /**
+   * navigate: the resolved place.
+   */
+  navigate?: {
+    to: "list" | "page" | "overview" | "events" | "tab";
+    gvr?: string;
+    namespaces?: string[];
+    labelSelector?: string;
+    search?: string;
+    page?: string;
+    params?: {
+      [k: string]: unknown;
+    };
+    tab?: string;
+  };
+  /**
+   * copy: the text.
+   */
+  text?: string;
+  /**
+   * external: the URL.
+   */
+  url?: string;
+  /**
+   * external: false for any scheme but http(s); draw it disabled.
+   */
+  safe?: boolean;
+  /**
+   * download: the suggested name; the content comes from RunAction.
+   */
+  filename?: string;
+  /**
+   * download: its media type.
+   */
+  mime?: string;
+  /**
+   * refresh: the sources; empty means all.
+   */
+  refresh?: string[];
+  /**
+   * dialog: the dialog id.
+   */
+  dialog?: string;
+  /**
+   * dialog: its resolved params.
+   */
+  params?: {
+    [k: string]: unknown;
+  };
+  /**
+   * openPanel: the host panel.
+   */
+  panel?: "logs" | "terminal" | "portForward" | "yaml" | "edit";
+  /**
+   * openPanel: the container.
+   */
+  container?: string;
+  /**
+   * openPanel: the port to forward.
+   */
+  port?: number;
+}
+/**
  * A row of a rows or paged table.
  */
 export interface TableRow {
@@ -1481,7 +1585,7 @@ export interface TableRow {
    * This row's resolved row actions.
    */
   actions?: Action[];
-  onClick?: Action1;
+  onClick?: Action2;
   expandable?: boolean;
   /**
    * The expand blocks, once the row is open.
@@ -1491,7 +1595,7 @@ export interface TableRow {
 /**
  * A resolved action. open carries ref and in. Client-side kinds (open, navigate, copy, external, refresh, dialog, openPanel) carry what the renderer needs; the rest run through RunAction and carry nothing of their effect. A disabled action stays visible with disabledReason; readOnly is set when read-only mode disabled it.
  */
-export interface Action1 {
+export interface Action2 {
   t: "action";
   k: Key;
   state?: State;

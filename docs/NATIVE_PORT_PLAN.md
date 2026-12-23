@@ -1343,6 +1343,11 @@ What the native renderer has to add for these three panels:
   below the row, a line each with their name (4.16, "No room"; the widths are in
   `columns-below.ts`). The accessibility tree of the suite is that of a table with
   room, and stays.
+- **View tables and list columns:** `openPanel` in `rowActions` or `onRowClick` goes to
+  RunAction with the row, like a dialog: only `perform.target` is the row's object.
+  A `listColumn` with `column.onClick` (4.17) waits for plugins in the client.
+- **`navigate.gvr`** and references without the namespace of a cluster-scoped kind:
+  nothing, the model has the result.
 - **`openPanel: portForward`:** nothing. The client has no port-forwards and says so
   in `host.cluster.capabilities`, so the button is not there.
 

@@ -6006,6 +6006,10 @@ type TableColumn struct {
 	// Label corresponds to the JSON schema field "label".
 	Label string `json:"label"`
 
+	// listColumn: a click on a cell does this, by its label; the panel of the
+	// template, opened for the row's object, has the action itself.
+	OnClick *Action `json:"onClick,omitempty"`
+
 	// view: the view column id to sort by; absent for a column that has no order.
 	Sort *string `json:"sort,omitempty"`
 

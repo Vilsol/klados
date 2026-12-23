@@ -712,7 +712,8 @@ over 3.6), `internal/realtime/panels.go`, `internal/realtime/session/panels.go`,
   and stops panics itself. The gate checks the renderer's model major and the
   bounds of the window's inputs and brings the request into the form
   `ShareKey` compares. It lets a request through when the plugin is installed
-  and active, `(slot, id)` is a template it declares (not `listColumn`; a
+  and active, `(slot, id)` is a template it declares (a `listColumn` for the object
+  of a row that was clicked; a
   dialog is `<id>#<dialog>`), the context is known and connected, and the
   request has the shape of its slot: object slots name an object of the
   template's `gvr` (`*` any kind), `listBanner` and `createForm` only the
@@ -1051,7 +1052,7 @@ Versions: everything in this section is `ui/1.0` unless it is marked
 | `tooltip` | `CEL<string>` | none | Extra description, reachable by hover and keyboard focus |
 | `empty` | text | `—` | Shown when the value is `null`, `""` or an empty list |
 | `copy` | `bool` or `CEL<string>` | `true` inside `fields`, `false` elsewhere | A copy button; `true` copies the displayed text |
-| `onClick` | action | none | Only `open`, `navigate`, `external`, `copy`, `dialog` or `openPanel`; makes the value a link |
+| `onClick` | action | none | Only `open`, `navigate`, `external`, `copy`, `dialog` or `openPanel`; makes the value a link. In a `listColumn` it is about the object of the row (4.17) |
 
 **On every block:** `when`, `let` (scoped to the block), `key` (`CEL`, for
 blocks inside `repeat`), and `fallback` (a block used by a renderer that
@@ -1086,8 +1087,9 @@ on the web, `Text` in a `Row` or `Column` in go-gui).
 #### 4.2.1 More than fits
 
 `repeat`, `list`, `timeline`, a table of `rows`, `chips` and `labels` show their
-`max` first (at most 200; a table 200) and offer the rest: "Show 200 more". The
-template does nothing for it.
+`max` first (at most 200; a table 200) and offer the rest: "Show 200 more", with "of
+800" when that is not all, in chips and labels as in blocks. The template does
+nothing for it.
 
 - **In the model** `more` says how many entries are missing, and `next` how many
   to ask for to see more: as many again as there are, 200 at least. Without `next`
@@ -3204,7 +3206,8 @@ spec left a choice, or the renderer differs:
    messages.
 2. **What needs no server.** Open, navigate, copy, external, dialog and
    openPanel go to the panel's `onaction` (`oncopy`) at once when the model
-   has all of it and no confirmation. Everything else goes to the server. A
+   has all of it and no confirmation. For a view table's row it never has: a dialog
+   lacks its params, `openPanel` the target, which is the row's object. Everything else goes to the server. A
    kind that nothing handles is not drawn.
 3. **Questions** come from the server only; the model's `confirm` just sends an
    action to it that would otherwise need no server.
@@ -3292,8 +3295,15 @@ The browser checks of the `plugins` group run all five slots with
    they outlast a change of the expression. It needs no permission: like a tab
    it reads the objects that the user looks at. It is of one kind and has
    neither a `when` nor a `${}` in its label, because a list has the same columns for
-   every object and cluster: the loader refuses them, and warns of `onClick`,
-   `item` and texts with `${}` in the value, as in a view table. The search bar
+   every object and cluster: the loader refuses them, and warns of `item` and texts
+   with `${}` in the value, as in a view table. **A click** (`onClick`) is about the
+   object of its row, and so are the template's `dialogs`. The column only says that
+   there is one and what it is called (`column.onClick`; the id, when the label has a
+   `${}`); its expressions are no cells. The click opens a panel of the template for
+   that object (slot `listColumn`), whose model has the action at `value.onClick`, and
+   runs it there, with every check of 4.10.5. When the panel is about another UID than
+   the row, has no action or one that is off, a toast says so. A click on a cell
+   without a value is one on the row. The search bar
    filters by it as by the app's own columns, `column:<plugin>/<id>=<value>`, when
    its value is a text, badge, number, quantity or bool (its main field, not the
    tone or the tooltip); a click on a `labels` value searches for the label.

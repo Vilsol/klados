@@ -41,7 +41,8 @@ function toList(context: string, gvr: string, search: string): void {
   push(paths.list(context, gvr));
 }
 
-function open(at: PanelAt, ref: Ref, page = false): void {
+/** Opens the object of a reference, which may be one that a list's cell holds: with a kind only, or a namespace too many. */
+export function open(at: Pick<PanelAt, "context" | "onopenresource">, ref: Ref, page = false): void {
   const {name = ""} = ref;
   const gvr = ref.gvr || descriptorRegistry.gvrOf(ref);
   if (!gvr) {

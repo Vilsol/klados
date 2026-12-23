@@ -1,6 +1,10 @@
 schema: ui/1.0
-slot: listColumn
-id: col
-label: Col
+slot: detailTab
+id: tab
 gvr: apps.v1.deployments
-value: {text: metadata.name, onClick: {label: Copy, copy: metadata.name}}
+views: {all: {gvr: apps.v1.deployments}}
+blocks:
+  - table:
+      view: all
+      columns:
+        - {label: Name, value: {text: metadata.name, onClick: {label: Copy, copy: metadata.name}}}

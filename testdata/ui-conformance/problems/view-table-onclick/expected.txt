@@ -1,1 +1,1 @@
-ui/col.yaml:6:30: warning: /value/onClick: a value in a list column has no onClick; a click on the row opens the object; a contextMenu template can do more
+ui/col.yaml:10:54: warning: /blocks/0/table/columns/0/value/onClick: a value in a view table has no onClick; use onRowClick or rowActions

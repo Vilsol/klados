@@ -1,11 +1,12 @@
-import {fireEvent, render, screen, waitFor} from "@testing-library/svelte";
+import {cleanup, fireEvent, render, screen, waitFor} from "@testing-library/svelte";
+import type {ComponentProps} from "svelte";
 import {afterEach, beforeAll, describe, expect, it, vi} from "vitest";
 import {PanelStatus} from "../../../../gen/klados/v1/realtime_pb";
 import {FakeScheduler, type FakeSession, FakeServer, tick} from "$lib/realtime/__tests__/fake";
 import {rows, ScriptedView} from "$lib/realtime/__tests__/scripted-view";
 import {RealtimeClient} from "$lib/realtime/client";
 import type {TemplateEntry} from "../../template-entry";
-import type {PanelModel, TableColumn} from "../../ui/model";
+import type {Action, PanelModel, TableColumn} from "../../ui/model";
 
 const {RunAction, prefs} = vi.hoisted(() => ({RunAction: vi.fn(), prefs: {value: null as unknown}}));
 vi.mock("$api/github.com/Vilsol/klados/internal/services/pluginservice.js", async (original) => ({
@@ -24,6 +25,8 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", asyn
 
 import ViewList from "$lib/realtime/components/ViewList.svelte";
 import {SetColumnPrefs} from "$api/github.com/Vilsol/klados/internal/services/configservice.js";
+import {bottomPanelStore} from "$lib/stores/bottom-panel.svelte";
+import {notificationStore} from "$lib/stores/notification.svelte";
 import {slotRegistry} from "../../slots.svelte.js";
 
 const PODS = "core.v1.pods";
@@ -63,7 +66,7 @@ const ready: TableColumn = {
   cell: {t: "badge", main: "badge", parts: {badge: "cel:x", tone: "cel:toneOf(x)"}, options: {empty: "—", variant: "pill"}},
 };
 
-async function mount() {
+async function mount(props: Partial<ComponentProps<typeof ViewList>> = {}) {
   const server = new FakeServer();
   const scheduler = new FakeScheduler();
   const client = new RealtimeClient({transport: server.transport, scheduler, random: () => 0.5});
@@ -72,7 +75,7 @@ async function mount() {
   const session = await server.session(0);
   session.welcome(45, ["panels", "model/1.0"]);
   await tick();
-  const {container} = render(ViewList, {contextName: "k1", gvr: PODS, client, scheduler, searchDebounceMs: 0});
+  const {container} = render(ViewList, {contextName: "k1", gvr: PODS, client, scheduler, searchDebounceMs: 0, ...props});
   await session.waitFor("openView");
   const data = rows(3).map((r, i) => ({...r, cells: {...r.cells, "cel:x": {v: {case: "s" as const, value: `ready ${i}`}}, "cel:toneOf(x)": {v: {case: "s" as const, value: "ok"}}}}));
   const view = new ScriptedView(session, session.of("openView")[0]?.viewId ?? 0, data);
@@ -87,7 +90,7 @@ async function mount() {
     }
   };
   await push();
-  return {session, container, push, query: () => (session.of("updateView").at(-1) ?? session.of("openView").at(-1))?.query};
+  return {session, container, data, push, query: () => (session.of("updateView").at(-1) ?? session.of("openView").at(-1))?.query};
 }
 
 const headers = (c: HTMLElement) => [...c.querySelectorAll("[data-header-col]")].map((h) => h.getAttribute("data-header-col"));
@@ -132,6 +135,62 @@ describe("template columns", () => {
     expect(session.of("updateView")).toHaveLength(asked);
     slotRegistry.templates = [];
     await waitFor(() => expect(headers(container)).not.toContain("p/ready"));
+  });
+});
+
+describe("a click on a cell of a template column", () => {
+  const press: Action = {t: "action", k: "value:edit", id: "edit", label: "Edit", kind: "dialog", mutates: false};
+  const cell = (c: HTMLElement) => c.querySelector('[data-row-index="1"] [data-col="p/ready"] button') as HTMLElement;
+  const last = (session: FakeSession, templateId: string) => session.of("openPanel").filter((m) => m.templateId === templateId).at(-1);
+  function answer(session: FakeSession, over: Partial<PanelModel>, targetUid: string, templateId = "ready") {
+    const {panelId = 0} = last(session, templateId) ?? {};
+    const modelJson = new TextEncoder().encode(JSON.stringify({model: "model/1.0", slot: "listColumn", template: templateId, ...over}));
+    session.send({case: "panelState", value: {panelId, revision: BigInt(panelId), status: PanelStatus.LIVE, targetUid, modelJson}});
+  }
+  const value = (over: Partial<Action>) => ({value: {t: "badge" as const, text: "ready 1", onClick: {...press, ...over}}});
+  async function clicked(onopenresource = vi.fn()) {
+    slotRegistry.templates = [entry("listColumn", "ready", {column: {...ready, onClick: press}})];
+    const at = await mount({onopenresource});
+    await waitFor(() => expect(cell(at.container)).toBeTruthy());
+    expect(at.session.of("openPanel")).toHaveLength(0);
+    await fireEvent.click(cell(at.container));
+    await waitFor(() => expect(at.session.of("openPanel")).toHaveLength(1));
+    // The click is the cell's, not the row's.
+    expect(onopenresource).not.toHaveBeenCalled();
+    const uid = at.data[1].uid;
+    return {...at, uid, onopenresource};
+  }
+
+  it("opens the dialog of its template for the object of its row", async () => {
+    const {session, uid} = await clicked();
+    expect(last(session, "ready")).toMatchObject({plugin: "p", slot: "listColumn", context: "k1", target: {gvr: PODS, namespace: "default", name: "pod-0000001"}});
+    answer(session, value({dialog: "d", params: {n: 1}}), uid);
+    await waitFor(() => expect(last(session, "ready#d")).toMatchObject({slot: "listColumn", target: {name: "pod-0000001"}}));
+    answer(session, {dialog: {k: "dialog:d", id: "d", title: "Edit pod-0000001"}} as Partial<PanelModel>, uid, "ready#d");
+    await screen.findByRole("dialog", {name: /Edit pod-0000001/});
+    await waitFor(() => expect(session.of("closePanel").map((m) => m.panelId)).toContain(session.of("openPanel")[0].panelId));
+  });
+
+  it("opens the app's panel for the object of its row", async () => {
+    const {session, uid} = await clicked();
+    const tabs = vi.spyOn(bottomPanelStore, "addTab").mockImplementation(() => undefined as never);
+    answer(session, value({kind: "openPanel", panel: "yaml", target: {gvr: PODS, namespace: "default", name: "pod-0000001"}}), uid);
+    await waitFor(() => expect(tabs).toHaveBeenCalledWith(expect.objectContaining({kind: "yaml", name: "pod-0000001", ctxName: "k1"})));
+  });
+
+  it("does nothing for another object of the name, one that it is not for, or when it is off, and says so", async () => {
+    const toast = vi.spyOn(notificationStore, "push");
+    for (const [model, uid, why] of [
+      [value({dialog: "d"}), "other", "pod-0000001 is not the object you clicked any more"],
+      [{value: {t: "badge", text: "x"}}, undefined, "Not for pod-0000001"],
+      [value({dialog: "d", disabled: true, disabledReason: "Read-only mode is on"}), undefined, "Read-only mode is on"],
+    ] as [Partial<PanelModel>, string | undefined, string][]) {
+      const at = await clicked();
+      answer(at.session, model, uid ?? at.uid);
+      await waitFor(() => expect(toast).toHaveBeenLastCalledWith(`Edit: ${why}`, "warning"));
+      expect(last(at.session, "ready#d")).toBeUndefined();
+      cleanup();
+    }
   });
 });
 
