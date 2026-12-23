@@ -36,6 +36,27 @@ func TestUninstall_RefusedPluginRemovesNothingElse(t *testing.T) {
 	testza.AssertEqual(t, "evil", plugins[0].Name)
 }
 
+// Should a name or a directory ever get past the loader, nothing outside is
+// removed for it.
+func TestUninstall_NeverLeavesThePluginsFolder(t *testing.T) {
+	svc, _ := newTestPluginService(t)
+	testza.AssertNoError(t, svc.Startup(t.Context()))
+	t.Cleanup(func() { _ = svc.Shutdown() })
+	victim := t.TempDir()
+	inside := filepath.Join(svc.pluginsDir, "p")
+	testza.AssertNoError(t, os.MkdirAll(inside, 0o700))
+	for name, dir := range map[string]string{"p": victim, "../../../victim": inside, "..": inside, "": inside, "q": svc.pluginsDir} {
+		svc.pluginDirs[name] = dir
+		err := svc.UninstallPlugin(name)
+		testza.AssertNotNil(t, err, name)
+		testza.AssertContains(t, err.Error(), "nothing was removed", name)
+	}
+	for _, dir := range []string{victim, inside} {
+		_, err := os.Stat(dir)
+		testza.AssertNoError(t, err)
+	}
+}
+
 // Another plugin may be installed under the name.
 func TestUninstall_LeavesNothingForTheNextOfTheName(t *testing.T) {
 	svc, _ := newTestPluginService(t)

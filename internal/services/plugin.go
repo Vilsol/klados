@@ -1048,6 +1048,12 @@ func (s *PluginService) UninstallPlugin(name string) error {
 	if !ok {
 		return fmt.Errorf("plugin dir not found for %q", name)
 	}
+	// Whatever a name or a directory became: no more than a plugin's own two
+	// folders are ever removed.
+	data := plugin.DataDir(name)
+	if filepath.Dir(dir) != filepath.Clean(s.pluginsDir) || filepath.Dir(data) != filepath.Dir(plugin.DataDir("name")) {
+		return fmt.Errorf("plugin %q is not in the plugins folder: nothing was removed", name)
+	}
 
 	if err := s.unloadPlugin(name, false); err != nil {
 		slox.Warn(s.ctx, "plugin unload failed during uninstall", "plugin", name, "error", err)
@@ -1060,7 +1066,7 @@ func (s *PluginService) UninstallPlugin(name string) error {
 	if err := os.RemoveAll(dir); err != nil {
 		return fmt.Errorf("removing plugin dir: %w", err)
 	}
-	if err := os.RemoveAll(plugin.DataDir(name)); err != nil {
+	if err := os.RemoveAll(data); err != nil {
 		return fmt.Errorf("removing plugin data dir: %w", err)
 	}
 
