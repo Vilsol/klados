@@ -169,6 +169,35 @@ func (s *Shell) rowHeight(compact bool) float32 {
 	return s.opt.RowHeight
 }
 
+// SetRowHeights is for larger or smaller text.
+func (s *Shell) SetRowHeights(row, compact float32) {
+	s.opt.RowHeight, s.opt.CompactRowHeight = row, compact
+	s.SettingsChanged()
+}
+
+// SettingsChanged takes in what is set for the rows of the lists.
+func (s *Shell) SettingsChanged() {
+	compact := s.b.Settings(s.Snapshot().Active).CompactRows
+	for _, l := range s.lists {
+		if l.Table != nil {
+			l.Table.SetRowHeight(s.rowHeight(compact))
+		}
+	}
+}
+
+// Reopen has the open list of a kind begin anew, with what is set for it now.
+func (s *Shell) Reopen(gvr string) {
+	for i, l := range s.lists {
+		if l.GVR == gvr {
+			l.cancel()
+			s.lists = slices.Delete(slices.Clone(s.lists), i, i+1)
+			break
+		}
+	}
+	s.show()
+	s.opt.Changed()
+}
+
 // Compact says whether the rows of the lists are the lower ones.
 func (s *Shell) Compact() bool {
 	l := s.List()
@@ -178,11 +207,7 @@ func (s *Shell) Compact() bool {
 // SetCompact changes the rows of every list.
 func (s *Shell) SetCompact(compact bool) {
 	s.b.SaveCompactRows(s.Snapshot().Active, compact)
-	for _, l := range s.lists {
-		if l.Table != nil {
-			l.Table.SetRowHeight(s.rowHeight(compact))
-		}
-	}
+	s.SettingsChanged()
 	s.opt.Changed()
 }
 

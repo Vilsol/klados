@@ -40,6 +40,9 @@ type Backend struct {
 	wg     sync.WaitGroup
 
 	app         *services.AppService
+	clusters    *services.ClusterService
+	theirs      map[string][]config.SavedPortForward // boot.Services.TheirForwards
+	theirPaths  []string
 	resource    *services.ResourceService
 	plugin      *services.PluginService
 	hub         *server.Hub
@@ -49,6 +52,7 @@ type Backend struct {
 	panels      *panel.Local
 	session     *session.Session
 	settings    *config.Config
+	layers      *config.Layered
 	bulk        *services.Bulk
 	exec        *services.ExecService
 	volumes     *services.VolumeBrowserService
@@ -68,7 +72,7 @@ var _ backend.Backend = (*Backend)(nil)
 // services are closed.
 func New(svc *boot.Services, post backend.Post) *Backend {
 	b := &Backend{
-		post: post, app: svc.App, resource: svc.Resource, plugin: svc.Plugin, hub: svc.Hub, rt: svc.Realtime, session: svc.Session, settings: svc.Settings,
+		post: post, app: svc.App, clusters: svc.Cluster, theirs: svc.TheirForwards, theirPaths: svc.TheirPaths, resource: svc.Resource, plugin: svc.Plugin, hub: svc.Hub, rt: svc.Realtime, session: svc.Session, settings: svc.Settings, layers: svc.Layers,
 		bulk: services.NewBulkForApp(svc.App), writes: svc.AllowsWrites, plugins: svc.LoadsPlugins,
 		views: svc.Realtime.Views, objects: svc.Realtime.Objects,
 		saves: saves{wake: newPoker()}, exec: svc.Exec, volumes: svc.VolumeBrowser, metrics: svc.Metrics, schema: svc.Schema,
@@ -76,14 +80,9 @@ func New(svc *boot.Services, post backend.Post) *Backend {
 	b.ctx, b.cancel = context.WithCancel(svc.App.Ctx())
 	b.panels = panel.NewLocal(b.ctx, svc.Panels, post)
 	b.saved = backend.Saved{Namespaces: map[cluster.ContextID][]string{}, Left: map[cluster.ContextID]backend.Left{}, Recent: map[cluster.ContextID][]string{}}
-	var columns map[string]map[string]*config.GVRColumnPrefs
-	var compact map[string]bool
-	var favorites map[string][]string
 	b.filters = map[string]map[string][]config.SavedFilter{}
 	b.session.Read(func(s *session.Session) {
 		b.saved.Active = cluster.ContextID(s.LastActiveContext)
-		columns, compact = maps.Clone(s.Columns), maps.Clone(s.CompactRows)
-		favorites = maps.Clone(s.FavoriteNamespaces)
 		for id, kinds := range s.Filters {
 			b.filters[id] = maps.Clone(kinds)
 		}
@@ -101,20 +100,10 @@ func New(svc *boot.Services, post backend.Post) *Backend {
 	for id, namespaces := range b.session.NamespaceSelections() {
 		b.saved.Namespaces[cluster.ContextID(id)] = namespaces
 	}
-	for id, kinds := range columns {
-		for gvr, prefs := range kinds {
-			setColumns(b.settings, id, gvr, prefs)
-		}
-	}
-	for id, on := range compact {
-		setCompactRows(b.settings, id, on)
-	}
-	for id, namespaces := range favorites {
-		setFavorites(b.settings, id, namespaces)
-	}
 	b.connections = newConnections(b, svc.Cluster)
 	b.spawn(b.connections.run)
 	b.spawn(func() { b.saves.run(b.ctx) })
+	b.spawn(func() { b.keepForwards(b.ctx) })
 	return b
 }
 
@@ -403,14 +392,6 @@ func (b *Backend) WatchContexts(ctx context.Context, fn func([]cluster.KubeConte
 	})
 }
 
-func (b *Backend) WatchKubeconfigErrors(ctx context.Context, fn func([]cluster.SourceError)) {
-	b.watch(ctx, func(ctx context.Context) {
-		p := newPoker()
-		defer b.connections.subscribe(p)()
-		follow(ctx, b, p, func() []cluster.SourceError { return b.app.ClusterManager().Issues().Errors }, deepEqual, fn)
-	})
-}
-
 func (b *Backend) Connect(id cluster.ContextID)    { b.connections.ask(id, true) }
 func (b *Backend) Disconnect(id cluster.ContextID) { b.connections.ask(id, false) }
 func (b *Backend) Activate(id cluster.ContextID)   { b.connections.activate(id) }
@@ -451,69 +432,50 @@ func (b *Backend) SaveLeft(id cluster.ContextID, left backend.Left) {
 	})
 }
 
-// SaveColumns changes the settings of this process, which are not written
+func (b *Backend) Setting(id cluster.ContextID, path string) config.Value {
+	return b.layers.Get(string(id), path)
+}
+
+func (b *Backend) SettingPaths(id cluster.ContextID, below string) []string {
+	return b.layers.Paths(string(id), below)
+}
+
+// SaveSetting changes the settings of this process, which are not written
 // (config.LoadDetached), and keeps the change in the session.
+func (b *Backend) SaveSetting(id cluster.ContextID, path string, value any) error {
+	if err := b.layers.Set(string(id), path, value); err != nil {
+		return err
+	}
+	now := b.layers.Get(string(id), path)
+	text := now.Now
+	if !now.Own {
+		text = nil
+	} else if text == nil {
+		text = []byte("null")
+	}
+	b.keep(id, func(s *session.Session, key string) { s.KeepSetting(key, path, text) })
+	return nil
+}
+
+func (b *Backend) ResetSetting(id cluster.ContextID, path string) {
+	if err := b.layers.Reset(string(id), path); err == nil {
+		b.keep(id, func(s *session.Session, key string) { s.KeepSetting(key, path, nil) })
+	}
+}
+
 func (b *Backend) SaveColumns(id cluster.ContextID, gvr string, prefs *config.GVRColumnPrefs) {
-	setColumns(b.settings, string(id), gvr, prefs)
-	b.saves.add(func() {
-		key, ok := b.app.StateContextID(string(id))
-		if !ok {
-			return
-		}
-		b.session.Update(func(s *session.Session) {
-			if s.Columns == nil {
-				s.Columns = map[string]map[string]*config.GVRColumnPrefs{}
-			}
-			if s.Columns[key] == nil {
-				s.Columns[key] = map[string]*config.GVRColumnPrefs{}
-			}
-			s.Columns[key][gvr] = prefs
-		})
-	})
+	_ = b.SaveSetting(id, "columnPrefs/"+gvr, prefs)
 }
 
 func (b *Backend) SaveCompactRows(id cluster.ContextID, compact bool) {
-	key := ""
-	b.settings.Read(func(c *config.Config) {
-		if p := c.Clusters[string(id)]; p != nil && p.CompactRows != nil {
-			key = string(id)
-		}
-	})
-	setCompactRows(b.settings, key, compact)
-	b.saves.add(func() {
-		b.session.Update(func(s *session.Session) {
-			if s.CompactRows == nil {
-				s.CompactRows = map[string]bool{}
-			}
-			s.CompactRows[key] = compact
-		})
-	})
-}
-
-func setColumns(settings *config.Config, id, gvr string, prefs *config.GVRColumnPrefs) {
-	change(settings, id, func(p *config.ClusterPrefs) {
-		if p.ColumnPrefs == nil {
-			p.ColumnPrefs = map[string]*config.GVRColumnPrefs{}
-		}
-		p.ColumnPrefs[gvr] = prefs
-	})
-}
-
-func setCompactRows(settings *config.Config, id string, compact bool) {
-	if id == "" {
-		_ = settings.Update(func(c *config.Config) { c.CompactRows = compact })
-		return
+	if b.Setting(id, "compactRows").Now == nil {
+		id = ""
 	}
-	change(settings, id, func(p *config.ClusterPrefs) { p.CompactRows = &compact })
-}
-
-func setFavorites(settings *config.Config, id string, namespaces []string) {
-	change(settings, id, func(p *config.ClusterPrefs) { p.FavoriteNS = namespaces })
+	_ = b.SaveSetting(id, "compactRows", compact)
 }
 
 func (b *Backend) SaveFavorites(id cluster.ContextID, namespaces []string) {
-	setFavorites(b.settings, string(id), namespaces)
-	b.keep(id, func(s *session.Session, key string) { put(&s.FavoriteNamespaces, key, namespaces) })
+	_ = b.SaveSetting(id, "favoriteNamespaces", namespaces)
 }
 
 func (b *Backend) SaveRecent(id cluster.ContextID, namespaces []string) {
@@ -575,20 +537,6 @@ func (b *Backend) SaveFilters(id cluster.ContextID, gvr string, filters []config
 	}
 	set(&b.filters, string(id))
 	b.keep(id, func(s *session.Session, key string) { set(&s.Filters, key) })
-}
-
-// change changes the settings of one context. That cannot fail: they are not
-// written.
-func change(settings *config.Config, id string, fn func(*config.ClusterPrefs)) {
-	_ = settings.Update(func(c *config.Config) {
-		if c.Clusters == nil {
-			c.Clusters = map[string]*config.ClusterPrefs{}
-		}
-		if c.Clusters[id] == nil {
-			c.Clusters[id] = &config.ClusterPrefs{}
-		}
-		fn(c.Clusters[id])
-	})
 }
 
 func (b *Backend) Settings(id cluster.ContextID) config.ResolvedPrefs {

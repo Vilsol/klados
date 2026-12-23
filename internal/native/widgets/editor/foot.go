@@ -33,7 +33,7 @@ func (e *Editor) foot() gui.View {
 	}
 	at := strconv.Itoa(line+1) + ":" + strconv.Itoa(doc.DisplayCol(doc.Primary().Head)+1)
 	return gui.Row(gui.ContainerCfg{
-		ID: e.id("foot"), Sizing: gui.FillFixed, Height: 26, Color: e.c.Surface, Padding: gui.NewPadding(0, 10, 0, 10), Spacing: gui.SpacingPx(8),
+		ID: e.id("foot"), Sizing: gui.FillFixed, Height: look.Room(26), Color: e.c.Surface, Padding: gui.NewPadding(0, 10, 0, 10), Spacing: gui.SpacingPx(8),
 		SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), VAlign: gui.VAlignMiddle, Clip: true,
 		Content: append(append([]gui.View{gui.Row(gui.ContainerCfg{
 			ID: e.id("says"), Sizing: gui.FillFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Clip: true,

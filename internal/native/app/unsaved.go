@@ -35,7 +35,7 @@ type question struct {
 
 // modal says whether a dialog has the window.
 func (a *App) modal() bool {
-	return a.change != nil || a.question != nil || a.dialog != nil || a.draft != nil || a.w.DialogIsVisible()
+	return a.change != nil || a.question != nil || a.dialog != nil || a.draft != nil || a.sheet != nil || a.w.DialogIsVisible()
 }
 
 func (a *App) openYAML(w *gui.Window, o *shell.Object) *yamlview.View {
@@ -250,6 +250,21 @@ func (a *App) quit(w *gui.Window) {
 	}
 	if a.draft != nil {
 		a.leaveDraft(w, func() { a.quit(w) })
+		return
+	}
+	for _, p := range a.added.settings.list {
+		if !p.p.Typed() {
+			continue
+		}
+		page := ofPlugin + p.e.Plugin
+		a.asks(w, &question{title: "Discard what you entered?", text: "The settings of the plugin " + a.settingsTitle(page) + " have changes that are not saved.", keep: "Keep editing", lose: "Discard", done: func(lose bool) {
+			if lose {
+				p.p.Close()
+				a.quit(w)
+			} else {
+				a.openSettings("", page)
+			}
+		}})
 		return
 	}
 	end := func() {

@@ -116,7 +116,8 @@ type scriptedTunnel struct {
 	maxLive int
 }
 
-func (s *scriptedTunnel) run(ctx context.Context, _ *cluster.Connection, _, pod string, localPort, remotePort int, onReady func(uint16)) error {
+func (s *scriptedTunnel) run(ctx context.Context, _ *cluster.Connection, _, pod string, local endpoint, remotePort int, onReady func(uint16)) error {
+	localPort := local.port
 	s.mu.Lock()
 	step := liveStep
 	if len(s.steps) > 0 {
@@ -189,7 +190,7 @@ func newHarness(t *testing.T, objs ...runtime.Object) *harness {
 		h.evMu.Unlock()
 	}, ctx)
 	h.m.tunnel = h.tun.run
-	h.m.checkPort = func(int) error { return nil }
+	h.m.checkPort = func(endpoint) error { return nil }
 	h.m.backoffMin = 5 * time.Millisecond
 	h.m.backoffMax = 40 * time.Millisecond
 	h.m.stableAfter = time.Hour

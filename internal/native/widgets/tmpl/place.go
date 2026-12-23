@@ -8,6 +8,7 @@ import (
 	"github.com/go-gui-org/go-glyph"
 	"github.com/go-gui-org/go-gui/gui"
 
+	"github.com/Vilsol/klados/internal/native/look"
 	rows "github.com/Vilsol/klados/internal/native/widgets/list"
 	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/panelview"
@@ -33,8 +34,8 @@ func (at Place) style(k Ink) gui.TextStyle {
 	if k.Mono {
 		s = theme.TextStyleCodeSmall
 	}
-	if s.Size, s.Color = k.Size, k.Color; s.Size == 0 {
-		s.Size = small
+	if s.Size, s.Color = look.Size(k.Size), k.Color; s.Size == 0 {
+		s.Size = look.Size(small)
 	}
 	if !k.Color.IsSet() {
 		s.Color = at.Colors.Fg

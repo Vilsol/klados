@@ -109,6 +109,8 @@ func (a *App) onEvent(e *gui.Event, w *gui.Window) {
 				a.leaveDialog(func() {})
 			} else if a.draft != nil {
 				a.draft.escape(w)
+			} else if a.sheet != nil {
+				a.closeSheet(w)
 			}
 			e.IsHandled = true
 		}
@@ -190,7 +192,11 @@ func (a *App) escape(w *gui.Window) bool {
 	case a.sh.Object() != nil:
 		a.sh.CloseObject()
 	case a.clearRange():
-	case a.sh.Place().Context == "" && a.clusters.filter != "":
+	case a.onSettings() && a.prefs.Query != "":
+		a.prefs.Query = ""
+	case a.onSettings():
+		a.sh.ClosePage()
+	case a.onClusters() && a.clusters.filter != "":
 		a.clusters.filter = ""
 	default:
 		return false
@@ -204,17 +210,23 @@ func (a *App) inText(w *gui.Window) bool {
 		return true
 	}
 	switch id := w.FocusID(); id {
-	case sideFilter, clusterBox, inputID, listID + ":filter", yamlID + ":text:find", yamlID + ":text:line", driftID + ":text:find", driftID + ":text:line":
+	case setSearch, sideFilter, clusterBox, inputID, listID + ":filter", yamlID + ":text:find", yamlID + ":text:line", driftID + ":text:find", driftID + ":text:line":
 		return true
 	}
-	return false
+	if p := a.settingsPanel(); p != nil && p.p.AtForm(w) != nil {
+		return true
+	}
+	return strings.HasPrefix(w.FocusID(), setID+"field-")
 }
 
 func (a *App) focusFilter(w *gui.Window) {
 	switch {
 	case w.FocusID() == sideID:
 		w.SetFocus(sideFilter)
-	case a.sh.Place().Context == "":
+	case a.onSettings():
+		a.bottom.Whole = false
+		w.SetFocus(setSearch)
+	case a.onClusters():
 		a.bottom.Whole = false
 		w.SetFocus(clusterBox)
 	case a.listShown():
@@ -264,7 +276,17 @@ func (a *App) homeID() string {
 		return a.belowFocus()
 	case p.Plugin != (shell.PluginPage{}):
 		return a.pluginFocus()
-	case p.Context == "":
+	case a.onSettings():
+		if a.prefs.key != "" {
+			return setID + "key-" + a.prefs.key // it waits for them
+		}
+		if a.prefs.narrow(a.w) || a.prefs.Query != "" {
+			return setSearch
+		}
+		return setNav
+	case a.onForwards():
+		return fwdRows
+	case a.onClusters():
 		return clusterID
 	case a.termComes():
 		return a.term.view.FocusID()
@@ -330,16 +352,24 @@ func (a *App) keepFocus(w *gui.Window) {
 func (a *App) nextPane(w *gui.Window, by int) {
 	var panes []string
 	whole := a.bottom.Whole
-	if p := a.sh.Place(); p.Context == "" {
+	p := a.sh.Place()
+	if a.onSettings() {
+		panes = []string{a.homeID()}
+	} else if p.Context == "" {
 		if panes = []string{clusterBox, clusterID}; p.Plugin != (shell.PluginPage{}) {
 			panes = []string{pluginsID}
 		}
+	}
+	if a.onSettings() || p.Context == "" {
 		if whole {
 			panes = nil
 		}
 	} else {
 		if a.sideShown(w) {
 			panes = append(panes, sideID)
+		}
+		if a.onForwards() && !whole {
+			panes = append(panes, fwdRows)
 		}
 		if p.Plugin != (shell.PluginPage{}) && !whole {
 			panes = append(panes, a.pluginFocus())

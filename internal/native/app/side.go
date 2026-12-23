@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-gui-org/go-gui/gui"
 
+	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/session"
 	"github.com/Vilsol/klados/internal/ui/plugins"
@@ -61,8 +62,21 @@ func (a *App) favorite() (namespace, gvr string) {
 	return "", ""
 }
 
+// atCluster is the cluster that the keys are at in their list, "" for none.
+func (a *App) atCluster() cluster.ContextID {
+	if a.overlay.kind != noOverlay || a.w.FocusID() != clusterID {
+		return ""
+	}
+	if l := shell.Clusters(a.sh.Snapshot().Contexts, a.clusters.filter, a.clusters.order, a.clusters.favorites); a.clusters.at.At < len(l) {
+		return l[a.clusters.at.At].ID
+	}
+	return ""
+}
+
 func (a *App) toggleFavorite(*gui.Window) {
-	if namespace, gvr := a.favorite(); namespace != "" {
+	if id := a.atCluster(); id != "" {
+		a.toggleCluster(id)
+	} else if namespace, gvr := a.favorite(); namespace != "" {
 		a.sh.ToggleFavorite(namespace)
 	} else {
 		a.sh.Sidebar.ToggleFavorite(gvr)
@@ -97,18 +111,14 @@ func (a *App) sidebar(w *gui.Window, c *look.Colors, width float32) gui.View {
 	focused := w.IsFocus(sideID)
 	at := side.At(list)
 	shown := a.sh.Place().GVR
-	if a.sh.Place().Plugin != (shell.PluginPage{}) {
+	if a.sh.Place().Plugin != (shell.PluginPage{}) || a.sh.Place().Page != "" {
 		shown = ""
 	}
-	click := func(i int, w *gui.Window) {
-		if i >= len(list) {
-			return
-		}
-		r := list[i]
-		side.Cursor = r.Key
+	open := func(r shell.SideRow) {
 		switch {
-		case !r.Leaf():
-			side.Toggle(r.Key)
+		case r.To != "":
+			a.overThere, a.home = false, true
+			a.forwardTo(r.Forward)
 		case r.Page != (shell.PluginPage{}):
 			a.overThere = false
 			a.sh.OpenPlugin(r.Page)
@@ -119,6 +129,17 @@ func (a *App) sidebar(w *gui.Window, c *look.Colors, width float32) gui.View {
 			}
 			a.sh.OpenKind(r.GVR)
 		}
+	}
+	click := func(i int, w *gui.Window) {
+		if i >= len(list) {
+			return
+		}
+		r := list[i]
+		if side.Cursor = r.Key; r.Leaf() {
+			open(r)
+		} else {
+			side.Toggle(r.Key)
+		}
 		w.InvalidateLayout()
 	}
 	content := []gui.View{
@@ -128,12 +149,9 @@ func (a *App) sidebar(w *gui.Window, c *look.Colors, width float32) gui.View {
 				side.Filter, side.Cursor = t, ""
 			}, func(w *gui.Window) {
 				if r, ok := shell.First(side.Rows(snap)); ok {
-					side.Filter = ""
-					a.overThere = false
-					if side.Cursor = r.Key; r.Page != (shell.PluginPage{}) {
-						a.sh.OpenPlugin(r.Page)
-					} else {
-						a.sh.OpenKind(r.GVR)
+					side.Filter, side.Cursor = "", r.Key
+					open(r)
+					if r.GVR != "" {
 						side.Reveal(snap, r.GVR)
 					}
 					reveal(w, "side:list", side.At(side.Rows(snap)))
@@ -157,7 +175,7 @@ func (a *App) sidebar(w *gui.Window, c *look.Colors, width float32) gui.View {
 			Sizing: gui.FillFill, Padding: gui.PadAll(12), SizeBorder: gui.NoBorder, Content: []gui.View{look.Small("No kind has that in its name", c.Muted)},
 		}))
 	} else {
-		content = append(content, rows("side:list", len(list), sideRow, gui.VirtualListCfg{
+		content = append(content, rows("side:list", len(list), look.Room(sideRow), gui.VirtualListCfg{
 			Color: c.Surface, A11YCfg: gui.A11YCfg{A11YLabel: "Kinds"},
 			ItemKey: func(i int) string { return list[i].Key },
 			ItemView: func(i int, _ float32) gui.View {
@@ -223,6 +241,10 @@ func (a *App) sideRow(w *gui.Window, c *look.Colors, r shell.SideRow, width floa
 	ink, size, bold := c.Fg, float32(13), false
 	role, state := gui.AccessRoleTreeItem, gui.AccessStateNone
 	var content []gui.View
+	if r.Forward != "" {
+		content = append(content, look.Dot(dotOf(c, r.Tone), 7))
+		room -= 14
+	}
 	if !r.Leaf() {
 		sign := "▸"
 		if r.Open {
@@ -247,6 +269,9 @@ func (a *App) sideRow(w *gui.Window, c *look.Colors, r shell.SideRow, width floa
 		content = append(content, look.Text(label, ink, size))
 	}
 	says := r.Label
+	if r.State != "" {
+		says += ", " + r.State
+	}
 	starID := "side:star-" + r.Key
 	if favorite := a.sh.Sidebar.IsFavorite(r.GVR); r.GVR != "" && r.Plugin == "" && (cursor || w.IsHovered("side:"+r.Key) || w.IsHovered(starID)) {
 		star, does := gui.IconStarO, "Make "+r.Label+" a favourite"
@@ -280,7 +305,7 @@ func (a *App) sideRow(w *gui.Window, c *look.Colors, r shell.SideRow, width floa
 		border = c.Accent
 	}
 	cfg := gui.ContainerCfg{
-		ID: "side:" + r.Key, Sizing: gui.FillFixed, Height: sideRow, Color: bg, ColorBorder: border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(0),
+		ID: "side:" + r.Key, Sizing: gui.FillFixed, Height: look.Room(sideRow), Color: bg, ColorBorder: border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(0),
 		Padding: gui.NewPadding(0, 14, 0, indent), Spacing: gui.SpacingPx(6), VAlign: gui.VAlignMiddle, Clip: true,
 		A11YRole: role, A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: content,
 		OnClick: func(ctx gui.EventCtx) {

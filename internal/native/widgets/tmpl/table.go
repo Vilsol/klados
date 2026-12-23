@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-gui-org/go-gui/gui"
 
+	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/plugin/ui/model"
 	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/panelview"
@@ -656,13 +657,13 @@ func (g *grid) body(sort panelview.TableSort) gui.View {
 			below = append(below, g.title(i, sort))
 		}
 	}
-	head := []gui.View{gui.Row(bare(gui.ContainerCfg{Sizing: gui.FillFixed, Height: headHeight, Content: titles}))}
+	head := []gui.View{gui.Row(bare(gui.ContainerCfg{Sizing: gui.FillFixed, Height: look.Room(headHeight), Content: titles}))}
 	if len(below) > 0 {
 		head = append(head, gui.Wrap(bare(gui.ContainerCfg{Sizing: gui.FixedFit, Width: g.room, Padding: gui.NewPadding(0, 0, 4, 0), Content: below})))
 	}
 	parts := []gui.View{gui.Column(bare(gui.ContainerCfg{A11YRole: gui.AccessRoleGroup, Content: head})), at.line()}
 	if len(g.order) > 0 {
-		parts = append(parts, at.scrolls(g.list(), ground, tableHeight-headHeight, len(g.order), stop,
+		parts = append(parts, at.scrolls(g.list(), ground, tableHeight-look.Room(headHeight), len(g.order), stop,
 			func(i int) string { return g.r.Names[g.order[i]] },
 			func(i int) gui.View { return g.row(i, i == stop, inside) },
 			bare(gui.ContainerCfg{
@@ -751,7 +752,7 @@ func (g *grid) title(i int, sort panelview.TableSort) gui.View {
 		Sizing: gui.FixedFill, Width: g.width[i], Padding: gui.NewPadding(0, cellPad, 0, cellPad), HAlign: g.align(i), VAlign: gui.VAlignMiddle, A11YRole: gui.AccessRoleGridCell,
 	})
 	if i >= g.beside {
-		cfg.Sizing, cfg.Width, cfg.Height = gui.FitFixed, 0, 24
+		cfg.Sizing, cfg.Width, cfg.Height = gui.FitFixed, 0, look.Room(24)
 	}
 	ink := Ink{Color: c.Muted, Bold: true}
 	switch g.columns[i] {
@@ -780,7 +781,7 @@ func (g *grid) title(i int, sort panelview.TableSort) gui.View {
 			}
 		}
 		text := in.In(in.Width - 14)
-		cfg.Content = []gui.View{Press{ID: g.id + ":h-" + g.r.Columns[g.index[i]], Role: gui.AccessRoleButton, Says: panelview.Clean(name), Tells: tells, Height: 24, Sizing: gui.FitFixed, Do: func(w *gui.Window) {
+		cfg.Content = []gui.View{Press{ID: g.id + ":h-" + g.r.Columns[g.index[i]], Role: gui.AccessRoleButton, Says: panelview.Clean(name), Tells: tells, Height: look.Room(24), Sizing: gui.FitFixed, Do: func(w *gui.Window) {
 			g.r.SetSort(g.at.Memory(), g.k, column.Id)
 			w.InvalidateLayout()
 		}}.View(in, text.Silent(name, ink, false), sign)}

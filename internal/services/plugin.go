@@ -1344,8 +1344,12 @@ func (s *PluginService) DescribePlugins() []plugin.PluginInfo {
 	if s.consents != nil {
 		all = s.consents.All()
 	}
+	s.mu.Lock()
+	perms := maps.Clone(s.pluginPerms)
+	s.mu.Unlock()
 	for i := range infos {
 		info := &infos[i]
+		info.Second = perms[info.Name].IsSecond()
 		c, ok := all[info.Name]
 		if ok = ok && c.Dir == filepath.Base(info.Dir); ok {
 			info.Confirmed, info.Development = c.Confirmed, c.Development

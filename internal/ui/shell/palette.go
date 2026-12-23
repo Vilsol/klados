@@ -157,7 +157,7 @@ func (s *Shell) offers(p *Palette, snap *state.Snapshot) []Command {
 		}
 		all = append(append(all, s.placeCommands(snap)...), p.commands...)
 	}
-	for _, kc := range Clusters(snap.Contexts, "") {
+	for _, kc := range Clusters(snap.Contexts, "", "", nil) {
 		c := ConnectionOf(kc)
 		detail := c.Label
 		if kc.ID == snap.Active {
@@ -216,7 +216,7 @@ func (s *Shell) placeCommands(snap *state.Snapshot) (out []Command) {
 		kc, ok := snap.Context(p.Context)
 		full := p
 		p.Full = false
-		if !ok || seen[p] || seen[full] {
+		if !ok || p.Page != "" || seen[p] || seen[full] {
 			continue
 		}
 		seen[p] = true

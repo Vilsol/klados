@@ -144,7 +144,7 @@ func (e *Editor) offered(w *gui.Window) gui.View {
 		code := e.style
 		code.Color = c.Fg
 		content = append(content, gui.Row(gui.ContainerCfg{
-			ID: e.id("offer-" + item.Label), Sizing: gui.FillFixed, Height: offerRow, Color: color, Padding: gui.NewPadding(0, 8, 0, 8), Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(2),
+			ID: e.id("offer-" + item.Label), Sizing: gui.FillFixed, Height: look.Room(offerRow), Color: color, Padding: gui.NewPadding(0, 8, 0, 8), Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(2),
 			VAlign: gui.VAlignMiddle, Clip: true, A11YRole: gui.AccessRoleListItem, A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: item.Label, A11YDescription: detail},
 			Content: []gui.View{gui.Text(gui.TextCfg{Text: item.Label, TextStyle: code}), look.Gap(), look.Small(detail, c.Muted)},
 			OnClick: func(ctx gui.EventCtx) {
@@ -158,7 +158,7 @@ func (e *Editor) offered(w *gui.Window) gui.View {
 			},
 		}))
 	}
-	height := float32(len(content))*offerRow + 8
+	height := float32(len(content))*look.Room(offerRow) + 8
 	if doc := p.Filtered[p.Selected].Doc; doc != "" {
 		content = append(content, look.Rule(c), gui.Row(gui.ContainerCfg{
 			ID: e.id("offer"), Sizing: gui.FillFit, Padding: gui.PadAll(6), SizeBorder: gui.NoBorder, A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive,

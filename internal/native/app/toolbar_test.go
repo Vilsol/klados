@@ -124,10 +124,10 @@ func TestToolbar_ActionsOfKinds(t *testing.T) {
 		gvr  string
 		want []string
 	}{
-		{deployments, []string{"Pause Rollout", "Resume Rollout", "Rollback", "Scale", "Restart", "Delete"}},
-		{"apps.v1.statefulsets", []string{"Rollback", "Scale", "Restart", "Delete"}},
-		{pods, []string{"Delete", "Force Delete"}},
-		{jobs, []string{"Delete (Cascade)", "Delete (Orphan Pods)", "Delete"}},
+		{deployments, []string{"Pause Rollout", "Resume Rollout", "Rollback", "Scale", "Restart", "Forward Port", "Delete"}},
+		{"apps.v1.statefulsets", []string{"Rollback", "Scale", "Restart", "Forward Port", "Delete"}},
+		{pods, []string{"Forward Port", "Delete", "Force Delete"}},
+		{jobs, []string{"Forward Port", "Delete (Cascade)", "Delete (Orphan Pods)", "Delete"}},
 		{cronJobs, []string{"Trigger Now", "Suspend", "Resume", "Delete"}},
 		{synthetic.GVRNodes, []string{"Cordon", "Uncordon", "Delete"}},
 		{claims, []string{"Browse Volume", "Expand", "Delete"}},

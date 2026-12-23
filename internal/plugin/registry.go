@@ -131,6 +131,9 @@ type PluginInfo struct {
 	Permissions      *PermsSummary `json:"permissions,omitempty"`
 	// Grants says what it may do.
 	Grants []Grant `json:"grants,omitempty"`
+	// Second: another klados owns the plugin (Owner), so nothing that it stores,
+	// its settings neither, can be changed here.
+	Second bool `json:"second,omitempty"`
 	// Confirmed: the user looked at the permissions and agreed. Not for a plugin
 	// from before klados asked.
 	Confirmed bool `json:"confirmed"`

@@ -149,7 +149,7 @@ func overBox(id, says string, width float32, c *look.Colors, content ...gui.View
 // overSize is the width of an overlay and how many rows it has room for.
 func overSize(w *gui.Window, count int) (width float32, rows int) {
 	ww, wh := w.WindowSize()
-	return min(overWidth, float32(ww)-24), max(min(count, overRows, (wh-150)/overRow), 1)
+	return min(overWidth, float32(ww)-24), max(min(count, overRows, int(float32(wh-150)/look.Room(overRow))), 1)
 }
 
 // pickerKeys are the keys of a line that filters a list below it.
@@ -181,7 +181,7 @@ func overLine(id, says string, cursor, selected bool, c *look.Colors, do func(*g
 		state = gui.AccessStateSelected
 	}
 	return gui.Row(gui.ContainerCfg{
-		ID: id, Sizing: gui.FillFixed, Height: overRow, Color: bg, Radius: gui.RadiusPx(4), SizeBorder: gui.NoBorder, Padding: gui.NewPadding(0, 18, 0, 10),
+		ID: id, Sizing: gui.FillFixed, Height: look.Room(overRow), Color: bg, Radius: gui.RadiusPx(4), SizeBorder: gui.NoBorder, Padding: gui.NewPadding(0, 18, 0, 10),
 		Spacing: gui.SpacingPx(8), VAlign: gui.VAlignMiddle, Clip: true, Hover: gui.HoverStyle{Color: c.Hover, Cursor: gui.CursorPointingHand},
 		A11YRole: gui.AccessRoleListItem, A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: content,
 		OnClick: func(ctx gui.EventCtx) {
@@ -199,14 +199,14 @@ func overHeading(title string, c *look.Colors) gui.View {
 		content = append(content, markOf(c))
 	}
 	return gui.Row(gui.ContainerCfg{
-		ID: "over:group-" + title, Sizing: gui.FillFixed, Height: overRow, Color: c.Surface, Padding: gui.NewPadding(6, 18, 0, 10), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
+		ID: "over:group-" + title, Sizing: gui.FillFixed, Height: look.Room(overRow), Color: c.Surface, Padding: gui.NewPadding(6, 18, 0, 10), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
 		VAlign: gui.VAlignMiddle, Clip: true, A11YRole: gui.AccessRoleHeading, A11YCfg: gui.A11YCfg{A11YLabel: title}, Spacing: gui.SpacingPx(5), Content: content,
 	})
 }
 
 func overRowsView(count int, height int, c *look.Colors, key func(int) string, view func(int) gui.View) gui.View {
-	return rows(overList, count, overRow, gui.VirtualListCfg{
-		Sizing: gui.FillFixed, Height: float32(height * overRow), Color: c.Surface, A11YCfg: gui.A11YCfg{A11YLabel: "Matches"},
+	return rows(overList, count, look.Room(overRow), gui.VirtualListCfg{
+		Sizing: gui.FillFixed, Height: float32(height) * look.Room(overRow), Color: c.Surface, A11YCfg: gui.A11YCfg{A11YLabel: "Matches"},
 		ItemKey: key, ItemView: func(i int, _ float32) gui.View { return view(i) },
 	})
 }

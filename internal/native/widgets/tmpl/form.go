@@ -661,7 +661,7 @@ func (at Place) textBox(b textBox) gui.View {
 		OnKeyDown: b.keys,
 	}
 	if b.rows > 0 {
-		cfg.Mode, cfg.Scrollable, cfg.Sizing, cfg.Height = gui.InputMultiline, true, gui.FixedFixed, float32(b.rows*lineHeight+14)
+		cfg.Mode, cfg.Scrollable, cfg.Sizing, cfg.Height = gui.InputMultiline, true, gui.FixedFixed, float32(b.rows)*look.Room(lineHeight)+14
 	} else {
 		cfg.OnEnter = func(ctx gui.EventCtx) {
 			if ctx.Consume(); b.enter != nil {

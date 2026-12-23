@@ -3687,9 +3687,7 @@ Example: 4.8.3.
 5. **`steps`** have their own last button, which goes the way of 4 as well.
 6. **Bounds:** an object of at most 256 KiB as YAML, one form that leads.
 
-**What the native client lacks:** its settings page of a plugin (it can open the panel: slot
-`settings`, no context; ask `Panel.Typed` before leaving), the list of plugins' create forms
-(`App.createForms`), and creating an object with a `sensitive` value.
+**What the native client lacks:** creating an object with a `sensitive` value.
 
 ---
 

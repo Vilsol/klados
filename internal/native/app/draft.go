@@ -106,7 +106,7 @@ func (a *App) openDraft(w *gui.Window, create bool, kind backend.Kind) {
 	kc, _ := snap.Context(id)
 	ctx, end := context.WithCancel(a.ctx)
 	f := &draft{a: a, id: id, cluster: kc.DisplayName, end: end}
-	if create && a.createForms != nil {
+	if create {
 		f.forms = a.createForms(kind.GVR)
 	}
 	f.m = manifest.Open(ctx, manifest.Options{
@@ -218,6 +218,9 @@ func (f *draft) changed(w *gui.Window) {
 		return
 	}
 	f.text.Changed(w)
+	if f.led() {
+		f.maker.write() // the template of the kind came after it
+	}
 	if f.m.Stage != f.stage {
 		if f.stage = f.m.Stage; f.stage != manifest.Sending {
 			f.at = 0
@@ -495,8 +498,8 @@ func (f *draft) items(w *gui.Window, c *look.Colors, width, height float32) []gu
 	}
 	if len(m.Items) > 0 {
 		f.at = min(f.at, len(m.Items)-1)
-		shown := min(len(m.Items), max(int(height*0.35/draftRow), 2))
-		content = append(content, f.list(w, c, width, float32(shown)*draftRow))
+		shown := min(len(m.Items), max(int(height*0.35/look.Room(draftRow)), 2))
+		content = append(content, f.list(w, c, width, float32(shown)*look.Room(draftRow)))
 		content = append(content, f.framed(c, f.what(w, c, m.Items[f.at])))
 	} else {
 		content = append(content, look.Gap())
@@ -549,7 +552,7 @@ func sign(i *manifest.Item) (string, list.Tone) {
 func (f *draft) list(w *gui.Window, c *look.Colors, width, height float32) gui.View {
 	items := f.m.Items
 	focused := w.IsFocus(draftItems)
-	view := rows(draftID+"rows", len(items), draftRow, gui.VirtualListCfg{
+	view := rows(draftID+"rows", len(items), look.Room(draftRow), gui.VirtualListCfg{
 		Sizing: gui.FillFixed, Height: height, Color: c.Bg, A11YCfg: gui.A11YCfg{A11YLabel: "Objects"}, ItemKey: strconv.Itoa,
 		ItemView: func(n int, _ float32) gui.View {
 			item := items[n]
@@ -564,7 +567,7 @@ func (f *draft) list(w *gui.Window, c *look.Colors, width, height float32) gui.V
 			ink := c.Tones[tone].Text
 			title := look.CutMiddle(w, item.Title(), 13, false, width*0.45)
 			return gui.Row(gui.ContainerCfg{
-				ID: draftID + "item-" + strconv.Itoa(n), Sizing: gui.FillFixed, Height: draftRow, Color: bg, Padding: gui.NewPadding(0, 10, 0, 10), Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
+				ID: draftID + "item-" + strconv.Itoa(n), Sizing: gui.FillFixed, Height: look.Room(draftRow), Color: bg, Padding: gui.NewPadding(0, 10, 0, 10), Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
 				VAlign: gui.VAlignMiddle, Clip: true, A11YRole: gui.AccessRoleListItem, A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: item.Title(), A11YDescription: item.Says()},
 				Content: []gui.View{
 					gui.Row(gui.ContainerCfg{Sizing: gui.FixedFit, Width: 12, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Content: []gui.View{look.Strong(mark, ink, 13)}}),

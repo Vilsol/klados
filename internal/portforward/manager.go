@@ -1,6 +1,7 @@
 package portforward
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/Vilsol/slox"
@@ -52,28 +54,38 @@ const (
 )
 
 type ForwardSpec struct {
-	ID          string        `json:"id"`
-	ContextName string        `json:"contextName"`
-	Namespace   string        `json:"namespace"`
-	TargetKind  TargetKind    `json:"targetKind"`
-	TargetName  string        `json:"targetName"`
-	TargetGVR   string        `json:"targetGVR,omitempty"`
-	LocalPort   int           `json:"localPort"`
-	RemotePort  int           `json:"remotePort"`
-	Enabled     bool          `json:"enabled"`
-	Status      ForwardStatus `json:"status"`
-	PodName     string        `json:"podName,omitempty"`
-	PodPort     int           `json:"podPort,omitempty"`
-	Error       string        `json:"error,omitempty"`
+	ID          string     `json:"id"`
+	ContextName string     `json:"contextName"`
+	Namespace   string     `json:"namespace"`
+	TargetKind  TargetKind `json:"targetKind"`
+	TargetName  string     `json:"targetName"`
+	TargetGVR   string     `json:"targetGVR,omitempty"`
+	LocalPort   int        `json:"localPort"`
+	// Address is the local one it listens on, "" for the loopback ones.
+	Address    string        `json:"address,omitempty"`
+	RemotePort int           `json:"remotePort"`
+	Enabled    bool          `json:"enabled"`
+	Status     ForwardStatus `json:"status"`
+	PodName    string        `json:"podName,omitempty"`
+	PodPort    int           `json:"podPort,omitempty"`
+	Error      string        `json:"error,omitempty"`
 }
 
 type ConnectionProvider interface {
 	GetConnection(contextName string) (*cluster.Connection, error)
 }
 
+// endpoint is where a forward listens.
+type endpoint struct {
+	address string // "" for the loopback ones
+	port    int    // 0 for any that is free
+}
+
+func (s ForwardSpec) local() endpoint { return endpoint{s.Address, s.LocalPort} }
+
 // tunnelFunc runs one port-forward tunnel: it calls onReady with the bound
 // local port once listening, then blocks until the tunnel drops or ctx ends.
-type tunnelFunc func(ctx context.Context, conn *cluster.Connection, namespace, podName string, localPort, remotePort int, onReady func(uint16)) error
+type tunnelFunc func(ctx context.Context, conn *cluster.Connection, namespace, podName string, local endpoint, remotePort int, onReady func(uint16)) error
 
 type supervisor struct {
 	cancel context.CancelFunc
@@ -106,12 +118,19 @@ type Manager struct {
 	ctx       context.Context
 
 	tunnel      tunnelFunc
-	checkPort   func(port int) error
+	checkPort   func(local endpoint) error
 	backoffMin  time.Duration
 	backoffMax  time.Duration
 	stableAfter time.Duration
 	stopTimeout time.Duration
+	// onlyAsked is OnlyWhenAsked.
+	onlyAsked bool
 }
+
+// OnlyWhenAsked has a forward run only from the moment a user starts it until its
+// cluster is disconnected: a connect starts none, and a disconnect disables them.
+// Call it before the first connect.
+func (m *Manager) OnlyWhenAsked() { m.onlyAsked = true }
 
 func NewManager(connMgr ConnectionProvider, cfg *config.Config, emitEvent func(string, any), ctx context.Context) *Manager {
 	return &Manager{
@@ -140,7 +159,7 @@ func (m *Manager) Start(spec ForwardSpec) (ForwardSpec, error) {
 		return ForwardSpec{}, err
 	}
 	if spec.TargetKind == TargetKindPod || spec.TargetKind == TargetKindStatefulPod {
-		stable, err := classifyPodTarget(m.ctx, conn, spec.Namespace, spec.TargetName)
+		stable, err := classifyPodTarget(cluster.FailFast(m.ctx), conn, spec.Namespace, spec.TargetName)
 		if err != nil {
 			return ForwardSpec{}, err
 		}
@@ -154,7 +173,7 @@ func (m *Manager) Start(spec ForwardSpec) (ForwardSpec, error) {
 		}
 	}
 	if spec.LocalPort != 0 {
-		if err := m.checkPort(spec.LocalPort); err != nil {
+		if err := m.checkPort(spec.local()); err != nil {
 			return ForwardSpec{}, err
 		}
 	}
@@ -166,6 +185,7 @@ func (m *Manager) Start(spec ForwardSpec) (ForwardSpec, error) {
 		TargetName: spec.TargetName,
 		TargetGVR:  spec.TargetGVR,
 		LocalPort:  spec.LocalPort,
+		Address:    spec.Address,
 		RemotePort: spec.RemotePort,
 		Enabled:    true,
 	}); err != nil {
@@ -185,7 +205,7 @@ func (m *Manager) Enable(ctxID, id string) (ForwardSpec, error) {
 	}
 	if !m.running(id) && saved.LocalPort != 0 {
 		if _, err := m.connMgr.GetConnection(ctxID); err == nil {
-			if err := m.checkPort(saved.LocalPort); err != nil {
+			if err := m.checkPort(specFromSaved(ctxID, saved).local()); err != nil {
 				return ForwardSpec{}, err
 			}
 		}
@@ -306,6 +326,19 @@ func (m *Manager) ListForwards(ctxID string) []ForwardSpec {
 	return result
 }
 
+// ForwardStates is ListForwards with those that are stopped.
+func (m *Manager) ForwardStates(ctxID string) []ForwardSpec {
+	saved := m.ListSavedForwards(ctxID)
+	_, connErr := m.connMgr.GetConnection(ctxID)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]ForwardSpec, len(saved))
+	for i, s := range saved {
+		out[i] = m.stateLocked(ctxID, s, connErr)
+	}
+	return out
+}
+
 func (m *Manager) stateLocked(ctxID string, s config.SavedPortForward, connErr error) ForwardSpec {
 	if f, ok := m.forwards[s.ID]; ok && f.spec.ContextName == ctxID {
 		spec := f.spec
@@ -336,6 +369,10 @@ func (m *Manager) get(ctxID, id string) ForwardSpec {
 // ConnectContext starts a supervisor for every enabled saved forward of a
 // context that just connected.
 func (m *Manager) ConnectContext(ctxID string) {
+	if m.onlyAsked {
+		m.publish(ctxID)
+		return
+	}
 	for _, s := range m.ListSavedForwards(ctxID) {
 		if s.Enabled {
 			m.ensure(ctxID, s.ID)
@@ -355,6 +392,13 @@ func (m *Manager) DisconnectContext(ctxID string) {
 		}
 	}
 	m.mu.Unlock()
+	if m.onlyAsked {
+		_ = m.cfg.Update(func(c *config.Config) {
+			for i := range c.PortForwards[ctxID] {
+				c.PortForwards[ctxID][i].Enabled = false
+			}
+		})
+	}
 	m.haltAll(ids)
 	m.publish(ctxID)
 }
@@ -503,7 +547,7 @@ func (m *Manager) supervise(ctx context.Context, sup *supervisor, id string) {
 		// A taken local port is not transient: client-go dials the API server
 		// before it listens, so wait for the port locally instead of redialing.
 		if spec.LocalPort != 0 {
-			if err := m.checkPort(spec.LocalPort); err != nil {
+			if err := m.checkPort(spec.local()); err != nil {
 				if !portBusy {
 					slox.Warn(m.ctx, "port-forward local port in use", "id", id, "port", spec.LocalPort, "error", err)
 				}
@@ -559,7 +603,7 @@ func (m *Manager) supervise(ctx context.Context, sup *supervisor, id string) {
 		tunnelCtx, restart := context.WithCancel(ctx)
 		m.enterTunnel(sup, id, restart)
 		tunnelAttempt := attempt
-		tunnelErr := m.tunnel(tunnelCtx, conn, spec.Namespace, tgt.pod, spec.LocalPort, tgt.port, func(port uint16) {
+		tunnelErr := m.tunnel(tunnelCtx, conn, spec.Namespace, tgt.pod, spec.local(), tgt.port, func(port uint16) {
 			m.markActive(sup, id, tunnelAttempt, int(port))
 		})
 		restarted := tunnelCtx.Err() != nil
@@ -844,6 +888,7 @@ func specFromSaved(ctxID string, s config.SavedPortForward) ForwardSpec {
 		TargetName:  s.TargetName,
 		TargetGVR:   s.TargetGVR,
 		LocalPort:   s.LocalPort,
+		Address:     s.Address,
 		RemotePort:  s.RemotePort,
 		Enabled:     s.Enabled,
 	}
@@ -859,6 +904,9 @@ func validate(spec ForwardSpec) error {
 	if spec.LocalPort < 0 || spec.LocalPort > 65535 {
 		return fmt.Errorf("invalid local port %d", spec.LocalPort)
 	}
+	if spec.Address != "" && net.ParseIP(spec.Address) == nil {
+		return fmt.Errorf("%s is no IP address", spec.Address)
+	}
 	switch spec.TargetKind {
 	case TargetKindPod, TargetKindStatefulPod:
 	case TargetKindSelector:
@@ -871,10 +919,15 @@ func validate(spec ForwardSpec) error {
 	return nil
 }
 
-func localPortFree(port int) error {
-	l, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+func localPortFree(local endpoint) error {
+	l, err := net.Listen("tcp", net.JoinHostPort(cmp.Or(local.address, "127.0.0.1"), strconv.Itoa(local.port)))
+	if errors.Is(err, syscall.EADDRINUSE) {
+		if by := holder(local.port); by != "" {
+			return fmt.Errorf("local port %d is not available: %s has it", local.port, by)
+		}
+	}
 	if err != nil {
-		return fmt.Errorf("local port %d is not available: %w", port, err)
+		return fmt.Errorf("local port %d is not available: %w", local.port, err)
 	}
 	return l.Close()
 }

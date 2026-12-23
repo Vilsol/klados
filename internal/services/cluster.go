@@ -19,7 +19,6 @@ import (
 	"github.com/Vilsol/klados/internal/metrics"
 	"github.com/Vilsol/klados/internal/session"
 	"github.com/Vilsol/slox"
-	"github.com/adrg/xdg"
 	"k8s.io/client-go/tools/clientcmd"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 )
@@ -351,7 +350,7 @@ func (c *ClusterService) ImportKubeconfigContent(content string) ([]cluster.Kube
 	}
 	newIDs := contextIdentities(parsed)
 
-	dir := filepath.Join(xdg.ConfigHome, "klados", "kubeconfigs")
+	dir := c.appService.importsDir()
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}

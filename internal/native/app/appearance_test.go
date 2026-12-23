@@ -100,6 +100,11 @@ func TestAppearance_SwitchedWhileRunning(t *testing.T) {
 		{"dark", `{"theme":"light"}`, `{"theme":"dark"}`, command("use dark colours")},
 		{"larger text", `{"theme":"dark"}`, `{"theme":"dark","fontSize":18}`, func(u *user) { u.press("Ctrl+=", "Ctrl+=") }},
 		{"smaller text", `{"theme":"dark","fontSize":14}`, `{"theme":"dark","fontSize":12}`, func(u *user) { u.press("Ctrl+=", "Ctrl+0", "Ctrl+-", "Ctrl+-") }},
+		{"own colours", `{"theme":"dark"}`, `{"theme":"dark","accentColor":"#ec4899","containerStateColors":{"healthy":"#06b6d4"}}`, func(u *user) {
+			testza.AssertNoError(u, u.client.b.SaveSetting("", "accentColor", "#ec4899"))
+			testza.AssertNoError(u, u.client.b.SaveSetting("", "containerStateColors/healthy", "#06b6d4"))
+			u.client.settingsChanged(u.w)
+		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			wantTexts, want := seen(c.like, nil)

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/ui/backend"
 	"github.com/Vilsol/klados/internal/ui/list"
 )
@@ -116,9 +117,15 @@ func (s *Shell) Page() (Page, bool) {
 	return Page{}, false
 }
 
+// The orders of the list of clusters, besides that by name.
+const (
+	ByState = "state" // the connected ones first
+	ByFile  = "file"  // as in the kubeconfigs
+)
+
 // Clusters are the contexts that have the words of filter in their name,
-// cluster, user or file, by name.
-func Clusters(list []cluster.KubeContext, filter string) []cluster.KubeContext {
+// cluster, user or file, in an order, "" for by name, but the favourites first.
+func Clusters(list []cluster.KubeContext, filter, order string, favorites []string) []cluster.KubeContext {
 	words := strings.Fields(strings.ToLower(filter))
 	var out []cluster.KubeContext
 	for _, kc := range list {
@@ -127,10 +134,50 @@ func Clusters(list []cluster.KubeContext, filter string) []cluster.KubeContext {
 			out = append(out, kc)
 		}
 	}
+	last := func(first bool) int {
+		if first {
+			return 0
+		}
+		return 1
+	}
 	slices.SortStableFunc(out, func(a, b cluster.KubeContext) int {
+		by := last(slices.Contains(favorites, string(a.ID))) - last(slices.Contains(favorites, string(b.ID)))
+		if by == 0 && order == ByState {
+			by = last(ConnectionOf(a).Up) - last(ConnectionOf(b).Up)
+		}
+		if by != 0 || order == ByFile {
+			return by
+		}
 		return cmp.Or(strings.Compare(strings.ToLower(a.DisplayName), strings.ToLower(b.DisplayName)), strings.Compare(string(a.ID), string(b.ID)))
 	})
 	return out
+}
+
+// Kept says what is kept under a name of contexts and applies to none, by kind and
+// number, never by value.
+func Kept(p services.ParkedContext) string {
+	var out []string
+	add := func(n int, one, many string) {
+		if n == 1 {
+			out = append(out, one)
+		} else if n > 1 {
+			out = append(out, list.Count(n)+" "+many)
+		}
+	}
+	yes := func(b bool) int { return map[bool]int{true: 1}[b] }
+	protects := yes(slices.Contains(p.Settings.Settings, "readOnly"))
+	add(protects, "read-only", "")
+	add(len(p.Settings.Settings)-protects, "a cluster setting", "cluster settings")
+	add(yes(p.Settings.PrometheusURL), "a Prometheus address", "")
+	add(p.Settings.Forwards, "a port-forward", "port-forwards")
+	add(yes(p.Session.Namespace), "a namespace", "")
+	add(p.Session.Tabs, "an open tab", "open tabs")
+	add(yes(p.Settings.StartupCluster), "the cluster at the start", "")
+	add(yes(p.Session.Connected), "a connection", "")
+	if len(out) == 0 {
+		return "nothing but the name"
+	}
+	return strings.Join(out, ", ")
 }
 
 // Selection is what the namespaces selected are called.

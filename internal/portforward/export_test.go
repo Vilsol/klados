@@ -9,8 +9,9 @@ import (
 // UseLiveTestTunnel replaces the SPDY tunnel with one that is ready at once
 // and stays up until stopped, for tests outside this package.
 func UseLiveTestTunnel(m *Manager) {
-	m.checkPort = func(int) error { return nil }
-	m.tunnel = func(ctx context.Context, _ *cluster.Connection, _, _ string, localPort, _ int, onReady func(uint16)) error {
+	m.checkPort = func(endpoint) error { return nil }
+	m.tunnel = func(ctx context.Context, _ *cluster.Connection, _, _ string, local endpoint, _ int, onReady func(uint16)) error {
+		localPort := local.port
 		if localPort == 0 {
 			localPort = 40123
 		}
