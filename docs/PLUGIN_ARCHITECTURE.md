@@ -669,6 +669,18 @@ func init() {
         _, err := sdk.K8s.Patch(t.GVR, t.Namespace, t.Name, sdk.Patch{Body: map[string]any{"spec": map[string]any{"restartAt": req.Args["at"]}}})
         return sdk.ActionResult{Refresh: []string{"podCount"}}, err
     })
+    // What takes longer than one call goes on step by step, with progress and Cancel (docs/PLUGIN_UI.md, 6.3).
+    sdk.OnOperation("restart-all", func(req sdk.ActionRequest) (sdk.StepFunc, error) {
+        names, err := deployments()
+        return func(s sdk.Step) (sdk.Outcome, error) {
+            if s.Cancelled || len(names) == 0 {
+                return sdk.Done(sdk.ActionResult{}), nil
+            }
+            err := restart(names[0])
+            names = names[1:]
+            return sdk.GoOn(sdk.Progress{Next: 2 * time.Second}), err
+        }, err
+    })
     sdk.OnEvent("cluster:connected", func(payload []byte) {})
     stop, err := sdk.K8s.Watch("core.v1.pods", "", func(ev sdk.WatchEvent) {})
 }
@@ -679,7 +691,7 @@ func init() {
 | Toolchain | Build | Notes |
 |---|---|---|
 | Go std | `GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared` | First-class; about 3 MB. The SDK yields to the Go scheduler before each export returns so the collector can finish between calls |
-| TinyGo | `tinygo build -target=wasip1 -buildmode=c-shared` | Not supported by the current SDK: TinyGo 0.40 needs Go ≤ 1.25, and an SDK build of the test guest traps on its first call (not investigated) |
+| TinyGo | `tinygo build -target=wasip1 -buildmode=c-shared` | Not checked in CI, whose Go is 1.26: TinyGo 0.40 needs Go ≤ 1.25. With 1.25.7 and TinyGo 0.40.1 the test guest's commands, data functions and operations work (tried by hand) |
 | Any WASI compiler | reactor exporting the functions above | Rust, C, AssemblyScript, ... |
 
 ---
@@ -698,6 +710,7 @@ internal/plugin/
 ├── watch.go            # Wasm k8s.watch over Store.Subscribe
 ├── enrichment.go       # Enrichers: Store attachments, outputs, Projector wrapper
 ├── objectstream.go     # Capped object stream for frontend ctx.k8s.watch
+├── operation.go        # Commands that go on: steps, limits, cancel
 ├── storage.go          # File-backed per-plugin key-value store
 ├── watcher.go          # fsnotify hot reload
 ├── testdata/guest/     # SDK-built hostile and well-behaved test guests

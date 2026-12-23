@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"time"
@@ -242,12 +243,15 @@ func (s *PluginService) operationResult(c *checkedAction, ans plugin.ActionAnswe
 	if errors.Is(ended, errWasRefused) {
 		ended = nil
 	}
+	if ro, ok := errors.AsType[*ReadOnlyError](ended); ok {
+		if len(fates.done)+len(fates.lost) == 0 {
+			return failure(ro)
+		}
+		ended = fmt.Errorf("cluster %q is read-only now", ro.Cluster)
+	}
 	out, err := commandOutcome(fates, c.mutates, ans, ended)
 	if err == nil {
 		return s.succeeded(s.ctx, c, out)
-	}
-	if ro, ok := errors.AsType[*ReadOnlyError](ended); ok && len(fates.done)+len(fates.lost) == 0 {
-		return failure(ro)
 	}
 	res := failure(err)
 	if ended == nil {
