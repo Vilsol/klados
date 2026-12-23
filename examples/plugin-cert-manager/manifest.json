@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "name": "cert-manager",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "displayName": "Cert-Manager",
   "description": "Certificate lifecycle management for Kubernetes",
   "minHostVersion": "2.0.0",
@@ -12,24 +12,13 @@
         "group": "cert-manager.io",
         "version": "v1",
         "resource": "certificates",
-        "verbs": ["list", "get", "watch"]
-      },
-      {
-        "group": "cert-manager.io",
-        "version": "v1",
-        "resource": "issuers",
-        "verbs": ["list", "get", "watch"]
-      },
-      {
-        "group": "cert-manager.io",
-        "version": "v1",
-        "resource": "clusterissuers",
-        "verbs": ["list", "get", "watch"]
+        "verbs": ["patch"]
       }
     ]
   },
 
   "extensions": {
+    "ui": ["ui/"],
     "descriptors": [
       "descriptors/certificate.yaml",
       "descriptors/issuer.yaml",

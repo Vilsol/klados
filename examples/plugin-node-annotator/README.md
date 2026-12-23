@@ -73,9 +73,13 @@ Requires [mise](https://mise.jdx.dev/).
 mise run build:go   # dist/plugin.wasm, a WASI reactor (go build -buildmode=c-shared)
 mise run build:ui   # ui/*.js (the templates need no build)
 mise run build      # both
-mise run test       # builds the plugin and runs its enricher against a stub host
+mise run check      # all that klados would say of it
+mise run test       # its cases in testdata: templates, enricher and command
+mise run preview    # its templates in the browser, over a fake cluster
 mise run pack       # OCI archive for sideloading
 ```
+
+They run the klados of this repository, `bin/klados` (`go build -tags headless -o bin/klados .`).
 
 ## Installing
 

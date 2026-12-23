@@ -1,0 +1,49 @@
+- effect:
+    navigate:
+      page: nodes
+      params:
+        checked: never
+      to: page
+  key: 0:2:show-them
+  kind: navigate
+  label: Show them
+- effect:
+    args:
+      at: "2026-12-20T12:00:00Z"
+    command: check-nodes
+  key: 1:check-nodes
+  kind: command
+  label: Check all nodes
+  mutates: true
+- effect:
+    patch:
+      body:
+        metadata:
+          annotations:
+            klados.io/checked-at: "2026-12-20T12:00:00Z"
+      type: merge
+  key: 2:row:mark-checked
+  kind: patch
+  label: Mark checked
+  mutates: true
+  onSuccess:
+    toast: Marked worker-a as checked
+  row: Node worker-a
+  target:
+    gvr: core.v1.nodes
+    kind: Node
+    name: worker-a
+- effect:
+    panel: yaml
+    target:
+      gvr: core.v1.nodes
+      kind: Node
+      name: worker-a
+  key: 2:row:edit-yaml
+  kind: openPanel
+  label: Edit YAML
+  row: Node worker-a
+  target:
+    gvr: core.v1.nodes
+    kind: Node
+    name: worker-a

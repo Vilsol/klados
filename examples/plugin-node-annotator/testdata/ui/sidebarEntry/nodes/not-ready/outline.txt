@@ -1,0 +1,2 @@
+sidebarEntry
+  entry "Node overview": in Fleet, 1/2 (error), opens nodes
