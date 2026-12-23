@@ -129,6 +129,7 @@ the next.
 
 | Panel | What is missing | What would do |
 |---|---|---|
+| Validation warning (A25), pod diagnosis (A24) | They stand above the tab bar, where no slot is | `docs/NATIVE_PORT_PLAN.md`, 7.7.2, "A slot above the tab bar" |
 | any | A table that searches and sorts more than the rows it shows | T14 (`paged`) |
 | any | More than 2,000 entries of a list, or than fit in a model (a ConfigMap of some 1,900 keys) | a window that moves |
 | any | A `list` of a View; a filter over more than 20,000 objects of a kind | |

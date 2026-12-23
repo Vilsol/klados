@@ -1307,7 +1307,7 @@ lines of YAML with its cases.
 | N4.16 | The way of shipping; A12 StorageClass parameters, A18 ResourceQuota, A19 LimitRange, A20 HPA, A21 PDB, A23 Conditions | done |
 | N4.17 | A07 Node conditions, A09 RBAC rules, A10 Role binding, A14 CRD summary, A22 Webhook configurations | done |
 | N4.18 | A02 Deployment details, A04 Ingress rules, A16 NetworkPolicy rules, A17 EndpointSlice addresses | done; A02 was in no descriptor and is a new tab, Details |
-| N4.19 | A03 Service endpoints, A13 CSI driver capabilities, A25 Validation warning banner | A03 done, live where the Svelte panel asked once; A13 and A25 open: A25 needs a slot above the tab bar |
+| N4.19 | A03 Service endpoints, A13 CSI driver capabilities, A25 Validation warning banner | A03 done, live where the Svelte panel asked once; A13 and A25 open: A25 needs a slot above the tab bar (below) |
 | N4.20 | A05 ConfigMap data, A06 Secret data, A15 CRD schema browser | A05 done; A06 and A15 open: A06 needs the `secret` value (T24) on the native side, A15 the live form (T27) |
 | N4.21 | A11 ServiceAccount, A24 Pod diagnosis banner | A11 done; A24 open: a slot above the tab bar, `events` as data |
 | N4.22 | A08 Node drain, A27 Plugin settings | open; operations (6.3, T18) and the `settings` slot (T27) |
@@ -1322,6 +1322,33 @@ N4.23 named is done: more of a list on demand, long texts outside the model,
 `filter` on `lookupAll` with `sources.<name>.complete`, and `RunAction` with
 `openPanel` for klados' own templates (`docs/PLUGIN_UI.md` 3.4.1, 4.2.1, 4.4.7,
 4.10.5).
+
+**A slot above the tab bar** (A24, A25) is not in the slot table of
+`docs/PLUGIN_UI.md` 4.11, so it is a decision before it is a task: may plugins have
+it, or only klados? What it takes, whichever it is:
+
+- **The slot**, `detailBanner`: about an object, `gvr` or `*`, with the blocks of a
+  `listBanner` (text, callout, actions) and, for A24, `events`. A line in `slot` and
+  `SlotRules` of `schemas/ui.v1.json`, `objectSlots`, `gvrSlots` and
+  `slotBlockKinds` of `internal/plugin/ui`, and `slotTargets` of the panel gate. For
+  plugins also a limit, a mark that says whose it is, and a way to put it away, as a
+  `listBanner` has: it stands over every tab of klados' own.
+- **Which kinds have one.** A descriptor names tabs only (`detailPanels`). klados'
+  own banners need a list like it, and the loader an order among them.
+- **The web app**: `PluginBanners.svelte` does the same for lists; a `BannerPanel` for
+  an object above the tabs in `ResourceDetail.svelte`, open with the page, as high
+  as what is in it and not there at all while its blocks are absent, so that the
+  tabs do not jump. `navigate: {to: tab}` is what leads to Overview and Events.
+- **A25** is then a template of ten lines: a `callout` over the conditions that
+  `findWarnings` picks. Its table of positive and negative types is a second one
+  beside that of the Conditions tab (`internal/celenv/conditions.go`): one of them
+  has to go first, or banner and tab disagree on a type.
+- **A24**: its events are `events: {types: [Warning], compact: true}`, under a `when`,
+  so that only an unhealthy pod holds a view of them. What is wrong with the pod
+  (`podDiagnosis` in `containers.ts`) belongs in the pod enricher: too much for a
+  `let`, and the list then says the same as the banner.
+- **The native client**: a band above the tabs of `internal/native/app/detail.go`
+  drawn by the template renderer, and the same rule for when it is there.
 
 What the native renderer has to add for these three panels:
 
