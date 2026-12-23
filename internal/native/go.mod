@@ -22,6 +22,7 @@ require (
 	github.com/ebitengine/purego v0.11.3
 	github.com/go-gui-org/go-glyph v1.31.0
 	github.com/go-gui-org/go-gui v0.101.0
+	github.com/godbus/dbus/v5 v5.2.4
 	github.com/sasha-s/go-deadlock v0.3.9
 	k8s.io/api v0.36.1
 	k8s.io/apimachinery v0.36.1
@@ -87,7 +88,6 @@ require (
 	github.com/go-pdf/fpdf v0.9.0 // indirect
 	github.com/go-text/typesetting v0.3.5 // indirect
 	github.com/gobwas/glob v0.2.3 // indirect
-	github.com/godbus/dbus/v5 v5.2.4 // indirect
 	github.com/gofrs/flock v0.13.0 // indirect
 	github.com/google/btree v1.1.3 // indirect
 	github.com/google/cel-go v0.27.0 // indirect

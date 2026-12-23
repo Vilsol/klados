@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/go-gui-org/go-gui/gui"
 	"github.com/go-gui-org/go-gui/gui/backend/soft"
@@ -185,7 +186,7 @@ func (u *user) look() []thing {
 			return
 		}
 		shown := view.and(areaOf(s))
-		if s.A11YRole != gui.AccessRoleNone {
+		if s.A11YRole != gui.AccessRoleNone && !isIcon(s) {
 			h := thing{A11yNode: u.desk.nodes[len(out)], focused: len(out) == u.desk.focus, x: (shown.x + shown.right) / 2, y: (shown.y + shown.bottom) / 2}
 			h.hidden = !shown.has(h.x, h.y) || (u.w.DialogIsVisible() && layer < len(layers.Children)-1)
 			for _, above := range layers.Children[layer+1:] {
@@ -210,6 +211,12 @@ func (u *user) look() []thing {
 		walk(&layers.Children[i], i, area{0, 0, float32(width), float32(height)})
 	}
 	return out
+}
+
+// isIcon reports whether s is an icon, a character for private use, which is not in
+// the accessibility tree.
+func isIcon(s *gui.Shape) bool {
+	return s.A11YRole == gui.AccessRoleStaticText && s.TC != nil && s.TC.Text != "" && strings.TrimFunc(s.TC.Text, func(r rune) bool { return unicode.Is(unicode.Co, r) }) == ""
 }
 
 // outline is the accessibility tree in words, without what is part of a name.
