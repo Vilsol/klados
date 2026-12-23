@@ -265,8 +265,7 @@ func (v *View) draw(dc *gui.DrawContext, c *look.Colors, focused bool) {
 	tl, n := v.tl, len(v.tl.Bins)
 	at := func(i int) float32 { return look.Snap(dc, dc.Width*float32(i)/float32(n)) }
 	if known := tl.Oldest.Sub(tl.From); known > 0 && !tl.Oldest.IsZero() {
-		// Before the oldest event nothing is known.
-		dc.FilledRect(0, 0, dc.Width*float32(known)/float32(tl.To.Sub(tl.From)), barsHeight, c.Hover)
+		hatch(dc, dc.Width*float32(known)/float32(tl.To.Sub(tl.From)), c.Border) // nothing is known of it
 	}
 	first, last := min(v.brush.From, v.brush.At), max(v.brush.From, v.brush.At)
 	if v.on {
@@ -314,6 +313,16 @@ func (v *View) draw(dc *gui.DrawContext, c *look.Colors, focused bool) {
 		dc.RoundedRect(0.75, 0.75, dc.Width-1.5, barsHeight-0.5, 3, c.Accent, 1.5)
 	}
 	v.axis(dc, c)
+}
+
+// hatch draws slanted lines over what is left of x.
+func hatch(dc *gui.DrawContext, x float32, color gui.Color) {
+	const apart = 9
+	for from := float32(-barsHeight); from < x; from += apart {
+		left, right := max(from, 0), min(from+barsHeight, x)
+		dc.Line(left, barsHeight-(left-from), right, barsHeight-(right-from), color, 1)
+	}
+	dc.FilledRect(look.Snap(dc, x), 0, 1, barsHeight, color)
 }
 
 func (v *View) axis(dc *gui.DrawContext, c *look.Colors) {

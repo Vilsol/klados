@@ -260,7 +260,7 @@ client hand-builds none of them. `docs/PLUGIN_UI.md` section 12, rows 11 to
 | B01 | List page: table, cells, selection, bulk bar and dialog, column picker, view options, smart search, saved filters | 14 | 3,067 | realtime View and object watch; `DeleteResource`, `GetResource(Raw)`, `GetListMetrics`, saved filter RPCs; 9 stores | list (`spikes/nativeui/gogui`, `core`) | From the spike README's "rough edges" and the inventory: no anchored windows (rows shift under churn); fixed column widths, no resize, reorder, pin or hide; PageUp/PageDown move 10 rows; containers drawn without state colours; no selection, bulk delete, row menu, smart search, saved filters, export, namespace filter, details chip and "Load details", plugin cell states, sparkline column |
 | B02 | Events tab of an object | 2 | 172 | a View of events by `involvedObject.uid` | list | A compact list on the list widget |
 | B03 | Related tab | 2 | 145 | owner-UID Views | list | Grouped lists on the list widget |
-| B04 | Events page without the timeline | 3 | 728 | `ViewObjects`, a severity `cel:` filter, columns store | list | Toolbar, detail side panel, newest-N window |
+| B04 | Events page without the timeline. **Done** (7.9.1) | 3 | 728 | `ViewObjects`, a severity `cel:` filter, columns store | list | Toolbar, detail side panel, newest-N window |
 | B05 | YAML tab and editor | 5 | 851 | `GetResourceRaw`, `UpdateResourceRaw`, `GetSchema` | editor (`spikes/nativeui/editor`) | Its table: folding, word wrap, indent guides, unified diff, copy and export buttons, context menu, link in hover, autoscroll and caret blink missing; syntax-error recovery partial; IME untested; screen reader access missing |
 | B06 | Drift tab | 2 | 105 | object only | editor's split diff | Unified mode; the tab itself |
 | B07 | Logs tab and log viewer | 4 | 1,170 | `StartLogStream`, `StopLogStream`, WebSocket `/ws/logs/{id}` | log view (`spikes/nativeui/terminal/logview`) | Its table: containers choice, previous, tail and full history, download are partial; history paging, format highlighting, restart follow, pop-out missing |
@@ -273,7 +273,7 @@ client hand-builds none of them. `docs/PLUGIN_UI.md` section 12, rows 11 to
 |---|---|---|---|---|---|
 | C01 | Metrics tab and charts: uPlot line charts, threshold lines, shared zoom, time range | 5 | 959 | `GetResourceMetrics`, `GetPluginMetrics`, `GetCapabilities` (metrics) | A chart widget on `DrawCanvas`. go-gui has no chart widget; go-charts exists in its organisation, not checked. Also the `chart` block of the template vocabulary |
 | C02 | Sparkline list column | 1 | 96 | list metrics | A cell painter in the list widget |
-| C03 | Event severity timeline with brush | 1 | 221 | the events View | A small canvas widget with a draggable range |
+| C03 | Event severity timeline with brush. **Done** (7.9.1) | 1 | 221 | the events View | A small canvas widget with a draggable range |
 
 Not in today's app, so not counted, but needed by the plugin vocabulary
 later: a graph (plugin UI wave 2, T42 and T43) and the `picture` block (T46,
@@ -1809,13 +1809,60 @@ Done: N5.1, N5.2, N5.3 and, but for the download, N5.4 (below).
 
 | Task | What | Files | Depends on |
 |---|---|---|---|
-| N6.1 | Events page: list widget, toolbar, detail side panel | app | 2 |
-| N6.2 | Severity timeline with a brush (C03) | `internal/native/widgets/timeline/` | N6.1 |
+| N6.1 | **Done** (7.9.1). Events page: list widget, toolbar, detail side panel | `internal/ui/events/`, `internal/native/app/events.go` | 2 |
+| N6.2 | **Done** (7.9.1). Severity timeline with a brush (C03) | `internal/native/widgets/timeline/` | N6.1 |
 | N6.3 | Chart widget: lines, thresholds, shared zoom and cursor (C01) | `internal/native/widgets/chart/` | 1 |
 | N6.4 | Chart widget: time range, units, hover values | same | N6.3 |
 | N6.5 | Metrics tab, and the `chart` block in the template renderer | app, tmpl | N6.4, N4.1 |
 | N6.6 | Cluster overview as a built-in template with charts | template, app | N6.5 |
 | N6.7 | Native check 55; events and related tabs finished | checks | N6.1 |
+
+#### 7.9.1 The page of the events, as built (N6.1, N6.2)
+
+- **Where it is.** "Event Stream" is the last row of the sidebar, as in the web
+  app, and in the palette. Its place is the list of `core.v1.events`, so history,
+  namespaces, columns and the last kind of a cluster are those of any list.
+- **Who filters.** The engine has the events sorted; `events.Stream`
+  (`internal/ui/events`) filters, groups and counts them, over all there are and
+  not the newest 500 of the web app. The timeline needs every event anyway, and
+  a range, a text or a group then costs no View and no CEL over 50,000 objects. It
+  does so on a goroutine of its own, five times a second at the most: 4 to 10 ms
+  for 50,000. It is the `backend.List` under the page's `list.Table`, whose rows
+  stay until there is an answer.
+- **Following.** At the top, sorted by last seen, the list shows what comes; the
+  pointer holds no row there (`list.Options.Follows`). A selected row does, and so
+  does the first one of a list that was scrolled: then the page says "Paused, 12
+  above", and "Jump to latest" (Alt+J) goes on.
+- **The timeline** reaches back to the oldest event that the cluster has, and says
+  when that was; what is left of it is hatched, for nothing is known of it. If a
+  few events are far older than the others (one in a hundred), it begins after
+  them and says how many there are and since when. 60 to 100 steps of 30 seconds
+  to a day. It counts events by when they were last seen: when a repeated event was
+  seen before that, nobody knows.
+- **Its range.** Drag over it, drag an end or the whole, click for one step. With the
+  keyboard (Shift+F6 from the rows): Left and Right choose a step, with Shift they
+  take in more or less, Home and End, Enter goes to the rows. Escape has all of the
+  time again, there and in the rows.
+- **An event** opens beside the list as any object does, with the tabs of the web
+  app's drawer (Details, YAML). Details has links to the object, to what controls
+  that, and to the objects that the message names, and says when the object is gone
+  or another one has its name.
+- **Times and counts** are those of kubectl (`enrichers.EventEnricher`, for the web
+  app's columns too): events of the `events.k8s.io` API have no `lastTimestamp` and no
+  `count`, and sorted last before.
+- **Hidden it holds no View**: on another page, and while an object has the whole
+  window. Filters, range and place are there again afterwards, as long as the list
+  is among the three that are kept.
+- **What it costs** at 4K, with 50,000 events and 100 new ones a second
+  (`BenchmarkEvents`, 2 threads, load average 33 to 45 on 12): a frame of 1.2 ms (p95 1.6)
+  while it follows, 1.6 (2.3) while it scrolls, 1.0 (1.6) while a range is chosen, 1.5
+  (2.0) with an event beside it. The list of 100,000 pods took 2.8 (5.8) to scroll in the
+  same run.
+- **Otherwise than in the web app:** a range is applied when the button is released, and
+  with each key. A group opens its last event. Groups go by the name of the object, not
+  its UID. "Warning" is red here and in the timeline, amber elsewhere.
+- **Missing:** the filters are not kept between runs, and cannot be saved. The list has
+  no export.
 
 ### 7.10 Stage 7: app screens and chrome to parity
 

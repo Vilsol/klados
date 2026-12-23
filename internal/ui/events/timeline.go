@@ -220,13 +220,16 @@ func (t *Timeline) Ticks(apart float64, loc *time.Location) (out []Tick) {
 
 // Since says how far back the events go, as far as that is known.
 func (a *Answer) Since(now time.Time) string {
-	t := a.Timeline
-	if t.Oldest.IsZero() {
+	t, reading := a.Timeline, a.status.State == realtime.StateSyncing || a.status.State == realtime.StateUnspecified
+	switch {
+	case t.Oldest.IsZero() && reading:
+		return "Reading the events…"
+	case t.Oldest.IsZero():
 		return ""
 	}
 	oldest := Moment(t.Oldest.Truncate(time.Second), now)
 	switch {
-	case a.status.State == realtime.StateSyncing || a.status.State == realtime.StateUnspecified:
+	case reading:
 		return "So far back to " + oldest + "; more events are on their way"
 	case a.status.State == realtime.StatePartial:
 		return "Back to " + oldest + ", the oldest event that you may see"

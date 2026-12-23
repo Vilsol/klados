@@ -139,7 +139,9 @@ func (l *List) setNamespaces(selected []string) {
 // filter stay until there is an answer to the new one.
 func (l *List) FilterEvents(f events.Filter) {
 	l.Events.SetFilter(f)
-	l.Table.SetSource(l.src)
+	if l.Table != nil {
+		l.Table.SetSource(l.src)
+	}
 }
 
 // ShowEvents says whether the list on screen can be seen: the page of the events

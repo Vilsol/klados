@@ -281,7 +281,9 @@ func find(rows []row, uid string, near int) int {
 func Column(c *list.Column) {
 	switch c.ID {
 	case kindOf:
-		c.From = typeCells{}
+		if c.From = (typeCells{}); !c.Fixed {
+			c.Width = 92 // for the word in any font
+		}
 	case reason:
 		c.From = reasonCells{}
 	case message:

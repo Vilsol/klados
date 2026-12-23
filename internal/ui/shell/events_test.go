@@ -49,6 +49,18 @@ func TestEvents_ThePageKeepsWhatItShowedAndHoldsNoViewWhileItIsHidden(t *testing
 	testza.AssertTrue(t, l.Events.Filter().HideNormal)
 }
 
+func TestEvents_OpenedForAText(t *testing.T) {
+	w := open(t, uitest.New(t, withEvents(60)))
+	w.OpenCluster(w.id("a"))
+	w.rows(30)
+	w.OpenFiltered(events.GVR, "backoff")
+	w.until("those with it", func() bool {
+		l := w.List()
+		return l.Table != nil && l.Events.Answer().All == 60 && l.Table.Total() > 0 && l.Table.Total() < 60
+	})
+	testza.AssertEqual(t, "backoff", w.List().Events.Filter().Text)
+}
+
 func TestEvents_InThePalette(t *testing.T) {
 	w := open(t, uitest.New(t, withEvents(3)))
 	w.OpenCluster(w.id("a"))

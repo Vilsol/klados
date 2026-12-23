@@ -107,7 +107,11 @@ func (a *App) eventsView(w *gui.Window, c *look.Colors, l *shell.List) gui.View 
 		})
 	}
 	st := t.Status()
-	head := []gui.View{look.Strong(a.sh.Label(l.GVR), c.Fg, 15), a.eventsSay("count", eventsCount(out, f), list.NoTone, c), a.eventsSay("status", st.Label, st.Tone, c)}
+	head := []gui.View{look.Strong(a.sh.Label(l.GVR), c.Fg, 15)}
+	if t.Body() == list.BodyRows || t.Body() == list.BodyEmpty {
+		head = append(head, a.eventsSay("count", eventsCount(out, f), list.NoTone, c)) // it is known
+	}
+	head = append(head, a.eventsSay("status", st.Label, st.Tone, c))
 	if st.Message != "" && t.Body() != list.BodyStatus {
 		head = append(head, look.Small(st.Message, c.Muted))
 	}
@@ -228,15 +232,14 @@ func (a *App) noEvents(c *look.Colors, t *list.Table, f events.Filter) gui.View 
 	if len(a.sh.Snapshot().Selected) > 0 {
 		title = "No events in " + a.sh.Selection()
 	}
-	content := []gui.View{}
+	more := look.Small(text, c.Muted)
 	if f.Narrow() {
 		title, text = "No events match what you filter by", ""
-		content = append(content, look.Button{ID: eventsID + "all", Label: "Show all events", Do: a.allEvents}.View(c))
+		more = look.Button{ID: eventsID + "all", Label: "Show all events", Do: a.allEvents}.View(c)
 	}
-	content = append([]gui.View{look.Strong(title, c.Fg, 14), look.Small(text, c.Muted)}, content...)
 	return gui.Column(gui.ContainerCfg{
 		ID: eventsID + "none", Sizing: gui.FillFill, Padding: gui.NewPadding(80, 20, 20, 20), Spacing: gui.SpacingPx(10), SizeBorder: gui.NoBorder, HAlign: gui.HAlignCenter,
-		A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: title + ". " + text}, Content: content,
+		A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: title + ". " + text}, Content: []gui.View{look.Strong(title, c.Fg, 14), more},
 	})
 }
 
