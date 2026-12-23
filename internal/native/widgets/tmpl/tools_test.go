@@ -87,7 +87,7 @@ func TestTheHeightOfATool(t *testing.T) {
 	}
 	testza.AssertInRange(t, box().Height, float32(479), float32(481))
 	testza.AssertGreater(t, box().Y, float32(800))
-	r.w.SetFocus("panel:0:log")
+	r.key("panel:0:log", gui.KeyLeft)
 	r.frames(4)
 	testza.AssertLessOrEqual(t, box().Y+box().Height, float32(801))
 }
