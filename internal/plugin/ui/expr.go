@@ -55,6 +55,10 @@ type Expr struct {
 	Sources []string `json:"sources,omitempty"`
 	Lets    []string `json:"lets,omitempty"`
 	Views   []string `json:"views,omitempty"`
+	// Tallies names the facets and sums of views it reads
+	// ("nodes.facets.ready"); with "" for a part chosen at run time, or not at
+	// all because the whole map is read.
+	Tallies []string `json:"-"`
 	// Host names the fields of host it reads, two levels deep ("now",
 	// "cluster.name"); "" means all of it.
 	Host []string `json:"host,omitempty"`
@@ -424,7 +428,7 @@ func typeFits(want string, t *cel.Type) bool {
 	case "duration":
 		return k == types.DurationKind || k == types.StringKind
 	case "quantity":
-		return k == types.StringKind || k == types.IntKind || k == types.DoubleKind || k == types.UintKind || k == types.OpaqueKind && strings.Contains(t.TypeName(), "Quantity")
+		return k == types.StringKind || k == types.IntKind || k == types.DoubleKind || k == types.UintKind || strings.Contains(t.TypeName(), "Quantity")
 	case "list":
 		return k == types.ListKind
 	case "map", "ref":

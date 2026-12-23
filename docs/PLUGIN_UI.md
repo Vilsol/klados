@@ -334,7 +334,7 @@ Text fields such as `label` are prose with `${expr}` interpolation (section
 | `let.<name>` | dyn | the template | Named values from `let` |
 | `data.<name>` | dyn | the template | A data source's result (section 3.4) |
 | `sources.<name>` | map | the template | `{state, complete, problem}` of a data source: whether anything is missing in `data.<name>` (3.4.1) |
-| `views.<name>` | map | the template | `{count, facets, sums, state}` of a declared view (section 4.6.1) |
+| `views.<name>` | map | the template | `{count, facets, sums, missing, state}` of a declared view (section 4.6.1) |
 | `host` | map | everywhere except view rows | See below |
 | `input.<id>` | dyn | inside forms and dialogs, and blocks next to a live form | The current form values (section 4.8) |
 | `params.<name>` | dyn | pages, dialogs, fragments | Values passed in by a route, an action or an include |
@@ -1723,8 +1723,8 @@ A view:
 | `names` | `CEL<list<string>>` | none |
 | `fieldSelector` | only the selectors the engine allow-lists (`involvedObject.uid=…` for Events) | none |
 | `filter` | `CEL<bool>` over the row only, the same for every panel | none |
-| `facets` | map of name → `CEL` over the row | none; `views.<v>.facets.<name>` is a map of value → count (top 50) |
-| `sums` | map of name → `CEL<number or quantity>` over the row | none; `views.<v>.sums.<name>` **(1.1)** |
+| `facets` | map of name → `CEL` over the row | none; `views.<v>.facets.<name>` is a map of value → count (top 50), and `views.<v>.missing.<name>` how many rows it leaves out |
+| `sums` | map of name → `CEL<number or quantity>` over the row | none; `views.<v>.sums.<name>`, and `views.<v>.missing.<name>` how many rows it leaves out |
 
 How a view maps onto the engine:
 
@@ -1734,8 +1734,27 @@ How a view maps onto the engine:
   `FIELD_NAME` already exist in `realtime.proto`. So no expression is
   compiled per object.
 - `filter`, `facets` and `sums` read only the row. They are cells.
-- Facets on a cell need a new `FacetRequest.KIND_CELL`. Sums need a new
-  aggregate. Both are tasks T13 and T45.
+- `count`, `facets`, `sums` and `missing` are over the rows of the view: its
+  scope and its `filter`. They follow every change, and cost a change the same
+  whatever the number of rows, so a badge or a status bar can stand on them. One
+  view with a facet does the work of a filtered view per value.
+- **A facet's values** are texts: a text of at most 256 bytes as it is, numbers
+  and booleans written out (`facets.ready[?'true'].orValue(0)`), and `''` for an
+  empty text and for null. `?` and `orValue` are needed: a value that no row has
+  is not in the map.
+- **A sum** is an int, a double when one of the cells is one, or a quantity
+  (`"1500m"`) when one of them is: give it to `number` or `quantity`. It is exact;
+  a sum of doubles is rounded once, at the end. A null or empty cell adds nothing.
+- **What is missing.** `missing.<name>` counts the rows that the map or the sum
+  leaves out, whatever the reason: the cell is still being computed, failed or is
+  unavailable, a facet's value is not among the 50 most frequent, is a list, a time
+  or a longer text, a sum's is no number. A value that stands on them can say so:
+  `sub: "${views.pods.missing.cpu > 0 ? 'without ' + plural(views.pods.missing.cpu, 'pod') : ''}"`.
+  An expression that reads a facet or a sum of which no row is known yet is
+  pending, like one that reads a view that has not loaded. While a view loads,
+  its `state` is `syncing` and the numbers grow.
+- **More than 10,000 distinct values** of a facet (a name, a UID) are not counted:
+  the map is empty, and `missing` is every row.
 
 ```yaml
 views:
@@ -3253,8 +3272,9 @@ The browser checks of the `plugins` group run all five slots with
    neither a `when` nor a `${}` in its label, because a list has the same columns for
    every object and cluster: the loader refuses them, and warns of `onClick`,
    `item` and texts with `${}` in the value, as in a view table. The search bar
-   filters by name, namespace, labels and annotations, and by no column, the
-   app's or a plugin's, until T13; a click on a `labels` value searches for it.
+   filters by it as by the app's own columns, `column:<plugin>/<id>=<value>`, when
+   its value is a text, badge, number, quantity or bool (its main field, not the
+   tone or the tooltip); a click on a `labels` value searches for the label.
    A `sparkline` needs T25 and reads "not available".
 4. **`contextMenu`** opens its panels with the menu, for the row under the
    pointer, also when others are selected: `RunAction` has no field for several.
@@ -3333,9 +3353,6 @@ for screen readers. However long the text beside it is, it stays in view.
 
 A card and a banner whose blocks are all absent are not drawn: a template's own `when`
 cannot read a view, a block's can.
-
-**Not there yet:** the counts of the examples are filtered views, because a view's
-`facets` need T13.
 
 ---
 
@@ -4234,9 +4251,9 @@ model) and the manifest additions implement sections 3 to 9 (tasks T1 and
 T2). Where this document was silent, ambiguous or self-contradictory, the
 schema decided as follows. These notes are part of the contract.
 
-1. **Wave 2 is absent.** `picture`, `graph`, tree `source` (row 28 of
-   section 12 marks `ownership` as 1.1 too) and view `sums` are not in the
-   schema, so a file that uses them fails until a host adds them. `schema`
+1. **Wave 2 is absent**, but for view `sums`, which came before any host with
+   `ui/1.0` was released and are part of it. `picture`, `graph` and tree `source`
+   (row 28 of section 12 marks `ownership` as 1.1 too) are not in the schema, so a file that uses them fails until a host adds them. `schema`
    accepts any `ui/1.N`; the loader refuses a file that uses an element the
    host lacks (9.2). Elements carry `x-since`; a field inherits its
    element's unless it carries its own.
@@ -4427,7 +4444,7 @@ templates, one mistake each with the exact message, is
 - **Scopes.** A template's `when` and `label` read the object, `host` and
   `params`; data sources and a view's `namespaces`, `labelSelector`,
   `ownerUid` and `names` the same. A `let` entry reads the entries written
-  before it. A view table's columns, `rowKey`, `filter` and `facets` are
+  before it. A view table's columns, `rowKey`, `filter`, `facets` and `sums` are
   cells: `self` and `row` are the row object, bare names its fields, plus
   `plugins.<own>`; nothing else, so `let` on a view table is an error (the
   schema says so: `TableSpec.dependentSchemas.let`). Its
@@ -4643,7 +4660,7 @@ How sure each part is:
 | 26 | Flux HelmRelease | `readiness()`; history `timeline` (`status.history`); failure counters; reconcile, force and reset annotations and suspend as `patch`; paged inventory | no | Fits |
 | 27 | Argo CD Application | sync and health badges; operation state as `steps` and fields; `status.resources` as a table of refs; history `timeline`; refresh (annotation `patch`); sync (`patch` of `operation`, `confirm.preview`); managed-resource graph | no | Fits (1.1: graph with `ownership`). The live tree with pod health and the desired-state diff come from the Argo CD API server, not the cluster [source]. No plugin can reach them without network access; that is not a UI gap |
 | 28 | Argo Rollouts Rollout | `steps` (canary steps by `currentStepIndex`); `meter` for weights; abort, retry and promote (`patch` on `status`); restart (`patch spec.restartAt`); revisions tree | no | Fits (1.1: tree `ownership`) |
-| 29 | Kyverno PolicyReport | summary `stats`; results as a paged table with severity tone; `ref` to the scope; namespace and cluster summaries over thousands of reports | no | Fits (1.1: view `sums`) |
+| 29 | Kyverno PolicyReport | summary `stats`; results as a paged table with severity tone; `ref` to the scope; namespace and cluster summaries over thousands of reports | no | Fits |
 | 30 | Gateway API Gateway and HTTPRoute | listeners table with `expand` → conditions; route `parents` as `repeat` → conditions; topology graph of Gateway → routes → Services (`lookupAll` of routes filtered by `parentRefs` in a panel expression) | no | Fits (1.1: graph) |
 | 31 | Istio VirtualService | hosts chips; HTTP routes table with destination refs and weight meters; gateway refs; `validationMessages` when present | optional: an analysis like `istioctl analyze`, which runs client-side [source] | Fits |
 | 32 | PrometheusRule with alert state | groups as `repeat` → rules table; alert state from a `metric` data source (`ALERTS{alertname="…"}`) joined by name; annotations as `markdown`; `runbook_url` as `external` | no | Fits. The CRD has no firing state; it needs Prometheus [source] |
@@ -4656,9 +4673,8 @@ How sure each part is:
 
 ### 12.4 Result
 
-- **38 of 38 UIs (100%) need no custom UI code.** 33 fit `ui/1.0`. 5 need
-  second-wave elements: graph (rows 27, 30), tree sources (28, 36) and
-  view sums (29).
+- **38 of 38 UIs (100%) need no custom UI code.** 34 fit `ui/1.0`. 4 need
+  second-wave elements: graph (rows 27, 30) and tree sources (28, 36).
 - **None needs the escape hatch.** That is no proof that no plugin ever
   will: the "may need it" list in 8.1 names real cases.
 - **Plugin logic (Wasm) is needed** by 3 UIs: Node drain, Helm release and
@@ -5215,7 +5231,7 @@ backfill, is `REALTIME_REDESIGN.md` 6.3.1. This is recommendation (a) of
 **How template cells reach the column set.** When a plugin registers, the
 registry collects its template cells. Each is the expression of a view
 table's column (`value` and its parts, `sortBy`) or `rowKey`, or a view's
-`filter` or facet, in a template or a fragment it includes. The registry
+`filter`, facet or sum, in a template or a fragment it includes. The registry
 keeps one per kind and expression, in source order. `MergeDescriptor`, which
 the realtime Projector already reads, appends them to the kind's columns as
 `cel:<expr>` with the plugin's load number, and `ColumnGVRs` names their
@@ -5424,8 +5440,7 @@ over a synthetic cluster, a Session and a client in process at once:
 
 Beyond the evaluator's part of the plan: `ui.Views` and `Result.Tables` name
 the views whose size a template shows, so `views.<v>.count` and `state`, and
-`total` in a view table's title and footer work. `views.<v>.facets` is empty
-until T13.
+`total` in a view table's title and footer work. Facets and sums: 14.2.5.
 
 Not there yet:
 
@@ -5455,6 +5470,63 @@ panel that each have input: 10 cost 2.3 ms and 1.5 ms p50, 100 cost 14 ms and 10
 ms. Hidden panels cost nothing.
 
 A Session adds up to its tick of 50 ms; the spike had 2 to 5 ms for one panel.
+
+#### 14.2.5 T13 and T45 as built (2026-12-23)
+
+Code: `internal/realtime/view/facets.go` and `sum.go`, the `FilterCell` conditions in
+`member.go`; `internal/plugin/ui/tallies.go`, `panel/counts.go`;
+`frontend/src/lib/realtime/search.ts`. The engine's side is
+`REALTIME_REDESIGN.md` 6.7.1.
+
+- **One mechanism**: a tally, kept by the View like the facet tables of labels
+  were. The first request scans the rows once; every later change of a row takes
+  the old cell back and counts the new one. A tally that nobody has read for a
+  minute, through 100 changes that would have told him of it, is dropped.
+- **Over which rows**: a facet of a cell is over the rows that pass the View's
+  filter, its own `FIELD_CELL` terms on that cell apart ("the values of this
+  column under the other filters"). A template's view has no such terms, so for
+  it that is the view's rows. The kinds for labels, annotations and namespaces
+  stay over the scope. Sums are over the rows.
+- **What a template pays for**: the panel manager asks for the facets and sums
+  that its expressions name (`Expr.Tallies`), not for all that are declared; a
+  `views.<v>.facets[x]` or a whole map asks for all of them. They come from the
+  one View that the count comes from. The loader refuses a name that the view does
+  not declare. A hidden panel reads nothing, so what it asked for ends with the
+  rule above.
+- **Cells**: `sums` are cells of the kind from the plugin's load on, as `filter`
+  and `facets` are, within the same 24 per kind.
+- **Secrets**: a cell is computed from the object as the cache keeps it, without
+  a Secret's values, so there is nothing of them to count or to add up.
+- **`FilterTerm.values`** is there now, for `FIELD_CELL`: the two terms that 14.2.3
+  misses (`names`, `in` with several values) can use it.
+- **Plugin output**: a cell that reads `plugins.<own>` is null until the plugin has
+  enriched the object (14.2.3), so a facet counts it as `''` and a sum as nothing until
+  then, not as missing.
+- **Not in the protocol**: sums reach a renderer as values of a panel, so the
+  Session has no message for them.
+
+**Measured** (`BenchmarkCellTallies`, 100,000 rows, `GOMAXPROCS=3`, load average
+30 from other work):
+
+| | first request | a request | per change of the counted cell |
+|---|---|---|---|
+| nothing asked for | | | 6.3 µs, 320 B (the move in the index) |
+| facet, 20 values | 12 ms | 3 µs | 5.8 µs, 320 B |
+| sum of ints | 14 ms | 0.2 µs | 6.4 µs, 366 B |
+| sum of quantities | 37 ms | 0.9 µs | 6.5 µs, 320 B |
+
+A View that nobody asked is as before: `BenchmarkIndexBuild`, `Reposition` and
+`FilterChange` against the build before it allocate the same to within 0.1 %, and their
+times differ by less than two runs of one build do. The first scan holds the View's
+lock, once. The whole engine with a list of 100,000 pods open and nothing asked for
+(`TestLoad`, 59 changes a second, `GOMAXPROCS=3`, load average 6 to 8, three runs in turn):
+
+| | before | after |
+|---|---|---|
+| Heap per object, end to end | 6,899 to 6,900 B | 6,899 to 6,900 B |
+| First load; its CPU | 6.9 to 7.8 s; 19.2 to 21.0 s | 7.2 to 7.4 s; 19.9 to 20.5 s |
+| Peak heap of the first load | 1,346 to 1,358 MB | 1,354 to 1,418 MB |
+| Churn | 0.03 cores | 0.03 cores |
 
 ### 14.3 Tasks
 
@@ -5507,7 +5579,7 @@ Wave 1 is `ui/1.0`; wave 2 is `ui/1.1`.
 | T42 | Graph: layered layout on the host, model | `internal/plugin/ui/graph/` | T7 |
 | T43 | Graph: web renderer and outline alternative | frontend | T42, T22 |
 | T44 | Tree sources `ownership` and `references` | `internal/plugin/ui/` | T12, T8 |
-| T45 | View `sums` | `internal/realtime/view/`, proto | T13 |
+| T45 | View `sums` | `internal/realtime/view/` | T13 |
 | T46 | `picture`: SVG sanitiser, block, regions | `internal/plugin/ui/svg.go`, frontend | T17, T22 |
 | T47 | Rows 11 to 24 of section 12 as conformance fixtures | `testdata/ui-conformance/` | T36 |
 | T48 | Rows 25 to 38 of section 12 as conformance fixtures | same | T36 |

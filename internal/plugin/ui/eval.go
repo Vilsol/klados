@@ -112,6 +112,15 @@ const StaleAfter = 2 * time.Second
 type ViewSummary struct {
 	Count  int
 	Facets map[string]map[string]int
+	// Sums holds int64, float64, or a quantity's text.
+	Sums map[string]any
+	// Missing is, for a facet or a sum, how many rows it leaves out: the cell
+	// is not known, or is no number, or its value is not among the most
+	// frequent. For one name of both, the larger.
+	Missing map[string]int
+	// Pending names the facets and sums ("facets.ready") that are not known
+	// at all yet: what reads them waits.
+	Pending []string
 	// State is the view's state word ("live", "syncing", …) as the engine
 	// reports it.
 	State string
@@ -238,6 +247,8 @@ type ev struct {
 	data    map[string]any
 	sources map[string]any
 	views   map[string]any
+	// pendingTallies are the facets and sums not known yet ("nodes.facets.ready").
+	pendingTallies []string
 	// dataSt holds the sources that did not resolve; dataOrder all names.
 	dataSt    map[string]res
 	dataOrder []string
@@ -377,7 +388,18 @@ func newEv(ctx context.Context, t *Template, in *Bindings) *ev {
 			}
 			facets[f] = m
 		}
-		ev.views[name] = map[string]any{"count": int64(v.Count), "facets": facets, "state": v.State}
+		missing := map[string]any{}
+		for n, rows := range v.Missing {
+			missing[n] = int64(rows)
+		}
+		sums := v.Sums
+		if sums == nil {
+			sums = map[string]any{}
+		}
+		ev.views[name] = map[string]any{"count": int64(v.Count), "facets": facets, "sums": sums, "missing": missing, "state": v.State}
+		for _, p := range v.Pending {
+			ev.pendingTallies = append(ev.pendingTallies, name+"."+p)
+		}
 	}
 	if len(in.Missing) > 0 {
 		ev.missing = map[string]bool{}

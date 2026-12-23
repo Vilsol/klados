@@ -31,7 +31,7 @@
     },
     "views": {
       "type": "object",
-      "description": "Live lists of other objects, readable as views.<name> ({count, facets, state}) and usable as table and list sources (section 4.6.1).",
+      "description": "Live lists of other objects, readable as views.<name> ({count, facets, sums, missing, state}) and usable as table and list sources (section 4.6.1).",
       "patternProperties": { "^[A-Za-z_][A-Za-z0-9_]{0,62}$": { "$ref": "#/$defs/View" } },
       "additionalProperties": false,
       "goJSONSchema": { "type": "map[string]View" }
@@ -292,7 +292,7 @@
     },
     "View": {
       "type": "object",
-      "description": "A host realtime View (section 4.6.1). Scope fields may read the panel's object and become constant filter terms; filter and facets read only the row and are cells.",
+      "description": "A host realtime View (section 4.6.1). Scope fields may read the panel's object and become constant filter terms; filter, facets and sums read only the row and are cells.",
       "required": ["gvr"],
       "additionalProperties": false,
       "patternProperties": { "^x-": {} },
@@ -304,7 +304,8 @@
         "names": { "$ref": "#/$defs/CelList", "description": "Only these names." },
         "fieldSelector": { "$ref": "#/$defs/Text", "description": "Only selectors the engine allow-lists, such as involvedObject.uid=${metadata.uid} for Events." },
         "filter": { "$ref": "#/$defs/CelBool", "description": "Rows to keep; reads the row only." },
-        "facets": { "type": "object", "description": "Counts by value: views.<v>.facets.<name> is a map of value to count (top 50).", "patternProperties": { "^[A-Za-z_][A-Za-z0-9_]{0,62}$": { "$ref": "#/$defs/Cel" } }, "additionalProperties": false, "goJSONSchema": { "type": "map[string]Cel" } }
+        "facets": { "type": "object", "description": "Counts by value: views.<v>.facets.<name> is a map of value to count (top 50); views.<v>.missing.<name> is how many rows it leaves out.", "patternProperties": { "^[A-Za-z_][A-Za-z0-9_]{0,62}$": { "$ref": "#/$defs/Cel" } }, "additionalProperties": false, "goJSONSchema": { "type": "map[string]Cel" } },
+        "sums": { "type": "object", "description": "Sums over the rows of a number or a quantity: views.<v>.sums.<name>, exact, a quantity when one of them is; views.<v>.missing.<name> is how many rows it leaves out.", "patternProperties": { "^[A-Za-z_][A-Za-z0-9_]{0,62}$": { "$ref": "#/$defs/CelQuantity" } }, "additionalProperties": false, "goJSONSchema": { "type": "map[string]CelQuantity" } }
       },
       "examples": [{ "gvr": "core.v1.nodes", "facets": { "ready": "conditionStatus(self, 'Ready')" } }]
     },

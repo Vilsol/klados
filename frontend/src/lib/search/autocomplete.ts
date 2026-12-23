@@ -2,6 +2,10 @@ export interface Suggestion {
   value: string;
   count?: number;
   description?: string;
+  /** The whole word it stands for, not and qualifier included; a space at the end finishes it. */
+  word?: string;
+  /** Says something about the list; nothing to choose. */
+  note?: boolean;
 }
 
 const QUALIFIERS = [

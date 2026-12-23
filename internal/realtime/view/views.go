@@ -3,8 +3,9 @@
 //
 // Views with the same normalised scope and sort form a family. A family owns
 // one goroutine, the subscriptions to its Stores, the scoped Records, the
-// base order (every scoped Record, sorted) and the facet tables; each member
-// adds a filter and, unless it has none, its own order. A Store change costs
+// base order (every scoped Record, sorted) and the tallies of its facets; each
+// member adds a filter and, unless it has none, its own order and the tallies
+// of the cells of its rows. A Store change costs
 // O(log n) per family plus O(log n) per member it matches. A new filter on an
 // existing family is built by one ordered scan of the base, or of a member
 // whose filter it narrows (typing more of a name), with no sorting.
@@ -106,20 +107,27 @@ func scopeKey(s realtime.Scope, sort realtime.Sort) string {
 // filters share a member.
 func normalFilter(f realtime.Filter) (realtime.Filter, string) {
 	terms := slices.Clone(f.Terms)
+	for i := range terms {
+		terms[i].Values = slices.Compact(slices.Sorted(slices.Values(terms[i].Values)))
+	}
 	slices.SortFunc(terms, func(a, b realtime.FilterTerm) int {
-		if c := cmp.Compare(a.Field, b.Field); c != 0 {
-			return c
-		}
-		if c := strings.Compare(a.Value, b.Value); c != 0 {
-			return c
-		}
-		return cmp.Compare(btoi(a.Negated), btoi(b.Negated))
+		return cmp.Or(cmp.Compare(a.Field, b.Field), strings.Compare(a.Value, b.Value), strings.Compare(a.Key, b.Key),
+			slices.Compare(a.Values, b.Values), cmp.Compare(btoi(a.Negated), btoi(b.Negated)))
 	})
-	terms = slices.Compact(terms)
+	terms = slices.CompactFunc(terms, sameTerm)
 	if len(terms) == 0 {
 		terms = nil
 	}
-	return realtime.Filter{Terms: terms, CEL: f.CEL}, fmt.Sprintf("%v|%q", terms, f.CEL)
+	var key strings.Builder
+	for _, t := range terms {
+		fmt.Fprintf(&key, "%d %t %q %q %q|", t.Field, t.Negated, t.Value, t.Key, t.Values)
+	}
+	fmt.Fprintf(&key, "%q", f.CEL)
+	return realtime.Filter{Terms: terms, CEL: f.CEL}, key.String()
+}
+
+func sameTerm(a, b realtime.FilterTerm) bool {
+	return a.Field == b.Field && a.Value == b.Value && a.Negated == b.Negated && a.Key == b.Key && slices.Equal(a.Values, b.Values)
 }
 
 func btoi(b bool) int {
@@ -353,9 +361,8 @@ type family struct {
 	d *famDiag
 
 	// The bound Stores that take backfill focus (realtime.BackfillFocus),
-	// for any goroutine; lastCols is the set the family goroutine saw last.
-	focusTo  atomic.Pointer[[]realtime.BackfillFocus]
-	lastCols *realtime.ColumnSet
+	// for any goroutine.
+	focusTo atomic.Pointer[[]realtime.BackfillFocus]
 	// The column set changed, also when it is lastCols again: what a window
 	// shows of the same Records may have (realtime.Record.Cell).
 	colsChanged atomic.Bool
@@ -368,7 +375,9 @@ type family struct {
 	// Scoped Records whose sort cell is pending for a backfill, and for
 	// details (Record.MetadataOnly).
 	sortPending, sortDetails int
-	facets                   facets
+	tallies                  tallies
+	// The set the family goroutine saw last.
+	lastCols *realtime.ColumnSet
 	// The order in use: arrival until settled, then sorter.
 	cur         sorter
 	provisional bool
@@ -614,7 +623,7 @@ func (f *family) detailsWaitIn(scoped map[string]*realtime.Record, members []*me
 			if m.reqErr != nil {
 				continue
 			}
-			if ok, _ := m.matches(r); ok {
+			if ok, _ := m.matches(r, ""); ok {
 				n++
 				break
 			}
@@ -623,7 +632,7 @@ func (f *family) detailsWaitIn(scoped map[string]*realtime.Record, members []*me
 	return n
 }
 
-// demand upgrades the bound Stores while the View's sort or a member's CEL
+// demand upgrades the bound Stores while the View's sort or a member's
 // filter waits for details a Store loads on demand, and after any such
 // demand or View.Upgrade (realtime.View, "Demand").
 func (f *family) demand(members []*member) {
@@ -685,16 +694,26 @@ func (f *family) step() {
 		if f.lastCols != nil {
 			f.focusWindows(members)
 		}
+		f.mu.Lock()
 		f.lastCols = cols
+		f.tallies.recolumn(cols)
+		for _, m := range members {
+			m.tallies.recolumn(cols)
+		}
+		f.mu.Unlock()
 	}
 	sortDef := defOf(cols, f.sortID)
 	recount := sortDef != f.sortDef
 	f.sortDef = sortDef
 	for _, m := range members {
-		if m.celID != "" {
-			def := defOf(cols, m.celID)
-			recount = recount || (m.built && def != m.celDef)
-			m.celDef = def
+		for i := range m.conds {
+			c := &m.conds[i]
+			if def := defOf(cols, c.id); def != c.def {
+				recount = recount || m.built
+				f.mu.Lock()
+				c.def = def
+				f.mu.Unlock()
+			}
 		}
 	}
 
@@ -976,11 +995,21 @@ func (f *family) rebuild(scoped map[string]*realtime.Record, s sorter, members [
 	lap(&rs.filter)
 
 	f.mu.RLock()
-	keys := slices.Collect(maps.Keys(f.facets.tables))
+	scopeTallies, ownTallies, nTallies := maps.Clone(f.tallies), map[*member]tallies{}, len(f.tallies)
+	for _, m := range members {
+		if len(m.tallies) > 0 && m.reqErr == nil {
+			ownTallies[m] = maps.Clone(m.tallies)
+			nTallies += len(m.tallies)
+		}
+	}
 	f.mu.RUnlock()
-	tables := map[facetKey]*facetTable{}
-	for _, k := range keys {
-		tables[k] = countFacet(k, base)
+	for k, t := range scopeTallies {
+		scopeTallies[k] = tallyOf(k, base, f.lastCols, nil).insteadOf(t)
+	}
+	for m, ts := range ownTallies {
+		for k, t := range ts {
+			ts[k] = m.tally(k, base, next[m].idx).insteadOf(t)
+		}
 	}
 	lap(&rs.facetTime)
 
@@ -989,8 +1018,10 @@ func (f *family) rebuild(scoped map[string]*realtime.Record, s sorter, members [
 	flipped := provisional != f.provisional
 	f.scoped, f.base, f.sortPending, f.sortDetails = scoped, base, sortPending, sortDetails
 	f.cur, f.provisional = s, provisional
-	f.facets.tables = tables
+	f.tallies = scopeTallies
+	f.tallies.expire(time.Now())
 	for _, m := range members {
+		m.tallies = ownTallies[m]
 		switch {
 		case m.reqErr != nil:
 			m.changed = m.changed || !m.built
@@ -1005,7 +1036,7 @@ func (f *family) rebuild(scoped map[string]*realtime.Record, s sorter, members [
 	}
 	f.mu.Unlock()
 	if f.d != nil {
-		f.logf("rt.view.rebuild", "cause", cause, "rows", len(entries), "members", len(members), "facets", len(keys),
+		f.logf("rt.view.rebuild", "cause", cause, "rows", len(entries), "members", len(members), "facets", nTallies,
 			"provisional", provisional, "settled", f.settled, "waited_for_details", f.waited,
 			"sort_pending", sortPending, "sort_details", sortDetails, "collect_ms", realtime.Ms(rs.collect), "sort_ms", realtime.Ms(rs.sort),
 			"filter_ms", realtime.Ms(rs.filter), "facets_ms", realtime.Ms(rs.facetTime), "total_ms", realtime.Ms(time.Since(t0)))
@@ -1073,6 +1104,7 @@ func (f *family) apply(changes []realtime.Change, members []*member) {
 		}
 		f.move(old, nw, members)
 	}
+	f.tallies.expire(time.Now())
 }
 
 // move replaces old with nw (either may be nil) everywhere. f.mu held.
@@ -1097,7 +1129,9 @@ func (f *family) move(old, nw *realtime.Record, members []*member) {
 	if nw == nil && f.cur.seq != nil {
 		delete(f.cur.seq, old.UID)
 	}
-	f.facets.update(old, nw)
+	for _, t := range f.tallies {
+		t.replace(old, nw)
+	}
 	for _, m := range members {
 		switch {
 		case !m.built || m.reqErr != nil:
@@ -1114,6 +1148,7 @@ func (f *family) move(old, nw *realtime.Record, members []*member) {
 			}
 			m.pend = m.pend.add(nc).sub(oc)
 			moveIn(m.idx, om, nm, same, &oe, ne)
+			m.retally(old, nw, om, nm)
 			m.changed = m.changed || om || nm
 		}
 	}
@@ -1175,7 +1210,7 @@ func (f *family) recount(members []*member) {
 			sortDetails++
 		}
 		for _, m := range members {
-			if m.built && m.celID != "" && m.reqErr == nil {
+			if m.built && len(m.conds) > 0 && m.reqErr == nil {
 				_, c := m.check(r)
 				pend[m] = pend[m].add(c)
 			}
@@ -1184,7 +1219,7 @@ func (f *family) recount(members []*member) {
 	f.mu.Lock()
 	f.sortPending, f.sortDetails = sortPending, sortDetails
 	for _, m := range members {
-		if m.built && m.celID != "" && m.reqErr == nil {
+		if m.built && len(m.conds) > 0 && m.reqErr == nil {
 			m.pend = pend[m]
 		}
 	}
@@ -1216,7 +1251,7 @@ func (f *family) buildNew(members []*member) {
 		}
 		idx, pending := m.filterFrom(parent.blocks, parent.Len(), f.cur)
 		f.mu.Lock()
-		m.idx, m.pend, m.built, m.changed = idx, pending, true, true
+		m.idx, m.pend, m.built, m.changed, m.tallies = idx, pending, true, true, nil
 		f.syncProvisional(members)
 		f.mu.Unlock()
 		if f.d != nil {
@@ -1245,7 +1280,7 @@ func implies(a, b realtime.Filter) bool {
 	for _, t := range b.Terms {
 		ok := false
 		for _, u := range a.Terms {
-			if u == t || (t.Field == realtime.FilterName && u.Field == realtime.FilterName && !t.Negated && !u.Negated &&
+			if sameTerm(u, t) || (t.Field == realtime.FilterName && u.Field == realtime.FilterName && !t.Negated && !u.Negated &&
 				strings.Contains(strings.ToLower(u.Value), strings.ToLower(t.Value))) {
 				ok = true
 				break
@@ -1286,6 +1321,9 @@ func (f *family) publish(members []*member, cells bool) int {
 			}
 			m.status = st
 		}
+		if m.changed {
+			m.tallies.expire(now)
+		}
 		if m.changed || (cells && m.built) {
 			m.version++
 			m.changed = false
@@ -1308,6 +1346,11 @@ func (f *family) statusOf(m *member, worst realtime.Status) realtime.Status {
 	}
 	if f.covState.Status.State != realtime.StateUnspecified {
 		return f.covState.Status
+	}
+	for _, c := range m.conds {
+		if c.term != nil && !c.def.has {
+			return realtime.Status{State: realtime.StateInvalidQuery, Message: fmt.Sprintf("there is no column %q", c.id)}
+		}
 	}
 	st := worst
 	if st.State == realtime.StateLive && f.covState.Partial != "" {

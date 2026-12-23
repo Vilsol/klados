@@ -833,7 +833,7 @@ func (p *pluginLoad) walkTemplate(f *tfile) *Template {
 	t := &Template{File: f.rel, Slot: f.slot, ID: f.id, GVR: f.gvr, Version: f.version, OwnKey: p.ownKey,
 		Exprs: map[string]*Expr{}, Texts: map[string]*Text{}, Words: map[string]string{}}
 	st := &tstate{p: p, s: p.s, slot: f.slot, gvr: f.gvr, id: f.id, tmpl: t, seen: map[string]bool{}, schemaBad: map[string]bool{},
-		data: map[string]*node{}, views: map[string]string{}, dialogs: map[string]bool{}}
+		data: map[string]*node{}, views: map[string]string{}, tallies: map[string][]string{}, dialogs: map[string]bool{}}
 	for k := range f.schemaBad {
 		st.schemaBad[f.rel+"\x00"+k] = true
 	}
@@ -850,6 +850,11 @@ func (p *pluginLoad) walkTemplate(f *tfile) *Template {
 				g = "?"
 			}
 			st.views[k.raw] = g
+			for _, kind := range []string{"facets", "sums"} {
+				for _, name := range v.vals[i].get(kind).keysOrNil() {
+					st.tallies[k.raw] = append(st.tallies[k.raw], kind+"."+name)
+				}
+			}
 		}
 	}
 	for _, k := range root.get("dialogs").keysOrNil() {

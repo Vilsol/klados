@@ -4,13 +4,12 @@ id: nodes
 label: Checked nodes
 icon: list-checks
 views:
-  checked: {gvr: core.v1.nodes, filter: "'klados.io/checked-at' in metadata.?annotations.orValue({})"}
-  never: {gvr: core.v1.nodes, filter: "!('klados.io/checked-at' in metadata.?annotations.orValue({}))"}
+  nodes: {gvr: core.v1.nodes, facets: {checked: "'klados.io/checked-at' in metadata.?annotations.orValue({})"}}
 blocks:
   - fields:
       layout: inline
       items:
-        - {label: Checked, value: {number: views.checked.count}}
-        - {label: Never, value: {number: views.never.count}}
+        - {label: Checked, value: {number: "views.nodes.facets.checked[?'true'].orValue(0)"}}
+        - {label: Never, value: {number: "views.nodes.facets.checked[?'false'].orValue(0)"}}
   - actions:
       - {label: Show those never checked, navigate: {to: page, page: nodes, params: {checked: "'never'"}}}

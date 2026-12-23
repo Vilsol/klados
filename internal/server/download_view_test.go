@@ -76,6 +76,11 @@ func TestViewExport_FilteredJSONIsTheStoredObjectsInViewOrder(t *testing.T) {
 	}
 }
 
+func TestViewExport_FiltersByCell(t *testing.T) {
+	q := exportQuery(podsQuery(&kladosv1.FilterTerm{Field: kladosv1.FilterTerm_FIELD_CELL, Key: "Status", Values: []string{"Running"}}))
+	testza.AssertEqual(t, []realtime.FilterTerm{{Field: realtime.FilterCell, Key: "Status", Values: []string{"Running"}}}, q.Filter.Terms)
+}
+
 func TestViewExport_FilteredYAML(t *testing.T) {
 	e, store := refExport(t, exportPods...)
 	q := podsQuery(&kladosv1.FilterTerm{Field: kladosv1.FilterTerm_FIELD_NAME, Value: "web"})

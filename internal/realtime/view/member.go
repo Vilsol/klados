@@ -2,6 +2,7 @@ package view
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -15,7 +16,8 @@ type member struct {
 	fam    *family
 	key    string
 	filter realtime.Filter
-	celID  string
+	// The filter's conditions on cells: its CEL and its FilterCell terms.
+	conds []cellCond
 	// all is set for a member without a filter, which reads the base order.
 	all        bool
 	lowered    []string
@@ -27,8 +29,6 @@ type member struct {
 	idle      *time.Timer
 	idleSince time.Time
 
-	// Owned by the family goroutine.
-	celDef cellDef
 	// The member's own demand (View.Upgrade, or its CEL filter waiting for
 	// details): the family upgrades every Store it binds.
 	demanded atomic.Bool
@@ -40,12 +40,55 @@ type member struct {
 	pend    counts
 	version uint64
 	status  realtime.Status
+	// What was asked for of the rows the filter lets through.
+	tallies tallies
 
 	subs notifier
 
 	// The last window served with rows, for backfill focus: its offset in
 	// the high 32 bits, its limit in the low; 0 for none.
 	lastWindow atomic.Uint64
+}
+
+// cellCond is a condition of a filter on one cell.
+type cellCond struct {
+	id string
+	// The FilterCell term; nil for the filter's CEL, which must be true.
+	term *realtime.FilterTerm
+	// Guarded as built is.
+	def cellDef
+}
+
+func (c *cellCond) holds(cell realtime.Cell) bool {
+	if c.term != nil {
+		return c.term.Holds(cell) != c.term.Negated
+	}
+	return cell.Kind() == realtime.CellBool && cell.Bool()
+}
+
+// check reports whether r meets c, and why that is not known yet.
+func (c *cellCond) check(r *realtime.Record) (bool, pendKind) {
+	i, has := r.Columns.Index(c.id)
+	if !has || i >= len(r.Cells) {
+		if c.def.has {
+			return false, pendBackfill
+		}
+		return false, pendNone
+	}
+	cell := r.Cells[i]
+	switch {
+	case cell.Kind() == realtime.CellPending:
+		if r.MetadataOnly {
+			return false, pendDetails
+		}
+		return false, pendBackfill
+	case c.def.superseded(r.Columns, i):
+		// Kept where its old value put it, so an index never loses a row it
+		// still holds, but counted.
+		return c.holds(cell), pendBackfill
+	default:
+		return c.holds(cell), pendNone
+	}
 }
 
 // pendKind says why a cell a View reads is not known yet.
@@ -61,7 +104,7 @@ const (
 
 // counts are a member's Records held back by pending cells.
 type counts struct {
-	// CEL cell pending for a backfill, or for details.
+	// A cell of the filter pending for a backfill, or for details.
 	cel, celDetails int
 	// Matching Records whose sort cell is pending for details.
 	sortDetails int
@@ -83,11 +126,27 @@ func newMember(f *family, filter realtime.Filter, key string) *member {
 	m := &member{fam: f, key: key, filter: filter, all: len(filter.Terms) == 0 && filter.CEL == "",
 		status: realtime.Status{State: realtime.StateSyncing, Since: time.Now()}}
 	m.lower()
+	m.conditions()
 	if filter.CEL != "" {
-		m.celID = realtime.CELCellID(filter.CEL)
-		m.releaseReq, m.reqErr = f.views.proj.Require(f.scope.GVR, []string{m.celID})
+		m.releaseReq, m.reqErr = f.views.proj.Require(f.scope.GVR, []string{realtime.CELCellID(filter.CEL)})
 	}
 	return m
+}
+
+func (m *member) conditions() {
+	for i := range m.filter.Terms {
+		if t := &m.filter.Terms[i]; t.Field == realtime.FilterCell {
+			m.conds = append(m.conds, cellCond{id: t.Key, term: t})
+		}
+	}
+	if m.filter.CEL != "" {
+		m.conds = append(m.conds, cellCond{id: realtime.CELCellID(m.filter.CEL)})
+	}
+}
+
+// filtersOn reports whether the filter has terms on the cell id.
+func (m *member) filtersOn(id string) bool {
+	return slices.ContainsFunc(m.conds, func(c cellCond) bool { return c.term != nil && c.id == id })
 }
 
 func (m *member) lower() {
@@ -104,47 +163,42 @@ func (m *member) release() {
 }
 
 // matches reports whether r passes the filter, and why that is not known yet
-// when its CEL cell is still to be computed.
-func (m *member) matches(r *realtime.Record) (bool, pendKind) {
+// when a cell it is about is still to be computed. The filter's terms on the
+// cell but ("" for none) are left out.
+func (m *member) matches(r *realtime.Record, but string) (bool, pendKind) {
 	for i, t := range m.filter.Terms {
-		if t.Field == realtime.FilterName {
+		switch {
+		case t.Field == realtime.FilterCell:
+		case t.Field == realtime.FilterName:
 			// FilterTerm.Matches, with the term lowered once per member.
 			if strings.Contains(strings.ToLower(r.Name), m.lowered[i]) == t.Negated {
 				return false, pendNone
 			}
-		} else if !t.Matches(r) {
+		case !t.Matches(r):
 			return false, pendNone
 		}
 	}
-	if m.celID == "" {
-		return true, pendNone
-	}
-	i, has := r.Columns.Index(m.celID)
-	if !has || i >= len(r.Cells) {
-		if m.celDef.has {
-			return false, pendBackfill
+	all, wait := true, pendNone
+	for i := range m.conds {
+		c := &m.conds[i]
+		if but != "" && c.term != nil && c.id == but {
+			continue
 		}
-		return false, pendNone
-	}
-	c := r.Cells[i]
-	switch {
-	case c.Kind() == realtime.CellPending:
-		if r.MetadataOnly {
-			return false, pendDetails
+		ok, p := c.check(r)
+		if !ok && p == pendNone {
+			return false, pendNone
 		}
-		return false, pendBackfill
-	case m.celDef.superseded(r.Columns, i):
-		// Kept where its old value put it, so an index never loses a row it
-		// still holds, but counted.
-		return c.Kind() == realtime.CellBool && c.Bool(), pendBackfill
-	default:
-		return c.Kind() == realtime.CellBool && c.Bool(), pendNone
+		all = all && ok
+		if wait == pendNone {
+			wait = p
+		}
 	}
+	return all, wait
 }
 
 // check is matches with what r adds to the member's counts.
 func (m *member) check(r *realtime.Record) (bool, counts) {
-	ok, p := m.matches(r)
+	ok, p := m.matches(r, "")
 	var c counts
 	switch p {
 	case pendBackfill:
@@ -253,55 +307,117 @@ func (m *member) Get(uid string) *realtime.Record {
 }
 
 func (m *member) Facets(reqs []realtime.FacetRequest) []realtime.FacetResult {
-	f := m.fam
-	keys := make([]facetKey, len(reqs))
+	keys := make([]tallyKey, len(reqs))
 	for i, req := range reqs {
-		keys[i] = facetKey{kind: req.Kind}
-		if req.Kind == realtime.FacetLabelValue || req.Kind == realtime.FacetAnnotationValue {
+		keys[i].kind = req.Kind
+		switch req.Kind {
+		case realtime.FacetLabelValue, realtime.FacetAnnotationValue, realtime.FacetCell:
 			keys[i].key = req.Key
 		}
 	}
-	var t time.Time
-	if f.d != nil {
-		t = time.Now()
+	out := make([]realtime.FacetResult, len(reqs))
+	m.read(keys, func(i int, t *tally) { out[i] = t.result(reqs[i]) })
+	return out
+}
+
+func (m *member) Sums(ids []string) []realtime.SumResult {
+	keys := make([]tallyKey, len(ids))
+	for i, id := range ids {
+		keys[i] = tallyKey{kind: tallySum, key: id}
 	}
+	out := make([]realtime.SumResult, len(ids))
+	m.read(keys, func(i int, t *tally) {
+		out[i] = realtime.SumResult{Value: t.sum.value(), Rows: t.rows, Rest: t.rest}
+	})
+	return out
+}
+
+// read calls fn with the tally of each key, building those there are not.
+func (m *member) read(keys []tallyKey, fn func(i int, t *tally)) {
+	f := m.fam
+	now := time.Now()
 	f.mu.RLock()
-	missing := false
-	for _, k := range keys {
-		missing = missing || f.facets.tables[k] == nil
-	}
-	if f.d != nil {
-		defer func() {
-			f.logf("rt.view.facets", "member", m.key, "requests", len(reqs), "computed", missing, "facets_ms", realtime.Ms(time.Since(t)))
-		}()
-	}
+	missing := slices.ContainsFunc(keys, func(k tallyKey) bool { return (*m.talliesOf(k))[k] == nil })
 	if missing {
-		// The first request for a facet scans the scope once, on every core
-		// and under the write lock (readers wait for it, once); the family
-		// goroutine keeps the table current from then on.
+		// The first request scans the rows once, on every core and under the
+		// write lock (readers wait for it, once); the family goroutine keeps
+		// the tally current from then on.
 		f.mu.RUnlock()
 		f.mu.Lock()
 		for _, k := range keys {
-			if f.facets.tables[k] == nil {
-				f.facets.insert(k, countFacet(k, f.base))
+			if ts := m.talliesOf(k); (*ts)[k] == nil {
+				t := m.tally(k, f.base, m.order())
+				t.lastRead.Store(now.UnixNano())
+				ts.insert(t)
 			}
 		}
 		f.mu.Unlock()
 		f.mu.RLock()
 	}
-	defer f.mu.RUnlock()
-	out := make([]realtime.FacetResult, len(reqs))
-	now := f.facets.clock.Add(1)
-	for i, req := range reqs {
-		t := f.facets.tables[keys[i]]
+	for i, k := range keys {
+		t := (*m.talliesOf(k))[k]
 		if t == nil {
-			// Evicted by a concurrent request for many other facets.
-			t = countFacet(keys[i], f.base)
+			// Evicted by a concurrent request for many others.
+			t = m.tally(k, f.base, m.order())
 		}
-		t.lastUsed.Store(now)
-		out[i] = t.result(req)
+		t.lastRead.Store(now.UnixNano())
+		t.missed.Store(0)
+		fn(i, t)
 	}
-	return out
+	f.mu.RUnlock()
+	if f.d != nil {
+		f.logf("rt.view.facets", "member", m.key, "requests", len(keys), "computed", missing, "facets_ms", realtime.Ms(time.Since(now)))
+	}
+}
+
+// talliesOf is where the tally for k is kept: with the family, whose scope it
+// is over, or with the member, over its rows. The family lock must be held,
+// as for tally.
+func (m *member) talliesOf(k tallyKey) *tallies {
+	if k.ofCell() && !m.all {
+		return &m.tallies
+	}
+	return &m.fam.tallies
+}
+
+// tally counts k, where base is the family's order and own the member's.
+func (m *member) tally(k tallyKey, base, own *order) *tally {
+	f := m.fam
+	if m.talliesOf(k) == &f.tallies {
+		return tallyOf(k, base, f.lastCols, nil)
+	}
+	if k.kind == realtime.FacetCell && m.filtersOn(k.key) {
+		return tallyOf(k, base, f.lastCols, func(r *realtime.Record) bool {
+			ok, _ := m.matches(r, k.key)
+			return ok
+		})
+	}
+	return tallyOf(k, own, f.lastCols, nil)
+}
+
+// retally follows the change of old to nw, which the member had and has when
+// had and has say so.
+func (m *member) retally(old, nw *realtime.Record, had, has bool) {
+	for k, t := range m.tallies {
+		h, s := had, has
+		if k.kind == realtime.FacetCell && m.filtersOn(k.key) {
+			h, s = false, false
+			if old != nil {
+				h, _ = m.matches(old, k.key)
+			}
+			if nw != nil {
+				s, _ = m.matches(nw, k.key)
+			}
+		}
+		o, n := old, nw
+		if !h {
+			o = nil
+		}
+		if !s {
+			n = nil
+		}
+		t.replace(o, n)
+	}
 }
 
 func (m *member) Subscribe(fn func()) func() { return m.subs.subscribe(fn) }

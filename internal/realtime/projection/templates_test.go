@@ -70,7 +70,7 @@ func pod(uid string, n int64) *unstructured.Unstructured {
 // with a sort:cel: alias, self and row bound to the object.
 func TestTemplateCellsJoinTheSet(t *testing.T) {
 	p, tm := newTemplated()
-	exprs := []string{"self.metadata.name", "row.spec.n * 2", "size(self.metadata.labels)", "metadata.namespace", "plugins.p.x", "self"}
+	exprs := []string{"self.metadata.name", "row.spec.n * 2", "size(self.metadata.labels)", "metadata.namespace", "plugins.p.x", "self", "quantity('1Gi')"}
 	tm.set("p#1", exprs...)
 	p.Invalidate(gvr)
 	cols := p.Columns(gvr)
@@ -89,6 +89,7 @@ func TestTemplateCellsJoinTheSet(t *testing.T) {
 	testza.AssertEqual(t, "ns", cellOf(cols, cells, "cel:metadata.namespace").Str())
 	testza.AssertEqual(t, "out", cellOf(cols, cells, "cel:plugins.p.x").Str())
 	testza.AssertEqual(t, realtime.CellJSON, cellOf(cols, cells, "cel:self").Kind())
+	testza.AssertEqual(t, realtime.JSONCell([]byte(`"1Gi"`)), cellOf(cols, cells, "cel:quantity('1Gi')"), "as View.Sums reads it")
 
 	// A metadata object has no plugin output and no whole object: those
 	// cells wait for details; metadata-only ones are computed.

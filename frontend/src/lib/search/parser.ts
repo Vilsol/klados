@@ -12,8 +12,9 @@ const KLADOS_OPTIONS = {
     {name: "annotation", aliases: ["ann"], type: "string" as const, allowNegation: true},
     {name: "name", aliases: ["n"], type: "string" as const, allowNegation: true},
     {name: "namespace", aliases: ["ns"], type: "string" as const, allowNegation: true},
+    {name: "column", aliases: ["col"], type: "string" as const, allowNegation: true},
   ],
-  operatorsAllowed: ["label", "annotation", "name", "namespace"],
+  operatorsAllowed: ["label", "annotation", "name", "namespace", "column"],
 };
 
 // The library is made for mail: it throws on its own qualifiers ("is:x"), which are
@@ -27,6 +28,14 @@ function mark(input: string): string {
   return input
     .replace(WORDS, (word) => (word.endsWith(":") && !QUALIFIERS.has(word.toLowerCase()) ? `${word.slice(0, -1)}${MARK}:` : word))
     .replaceAll("-(", `-${MARK} (`);
+}
+
+/** A qualifier's value as the parser reads it back: quotes have no escapes there. */
+export function quoted(value: string): string {
+  if (!/[\s"'(),]/.test(value)) {
+    return value;
+  }
+  return value.includes('"') ? `'${value}'` : `"${value}"`;
 }
 
 export function parseSearch(input: string): SearchTerm[] {

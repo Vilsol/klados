@@ -3,14 +3,22 @@ package panel
 import (
 	"context"
 	"encoding/json"
+	"maps"
+	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/realtime"
 )
 
-// maxViews bounds the views one panel counts (docs/PLUGIN_UI.md 7.5).
-const maxViews = 16
+const (
+	// maxViews bounds the views one panel counts (docs/PLUGIN_UI.md 7.5).
+	maxViews = 16
+	// maxFacetValues are the values of a facet a template sees, the most
+	// frequent ones (docs/PLUGIN_UI.md 4.6.1).
+	maxFacetValues = 50
+)
 
 // counts are the views whose sizes a panel shows, for all of its evaluations: those its expressions read
 // (views.<name>) and those of tables whose title says how many rows there are.
@@ -23,13 +31,79 @@ type counted struct {
 	stop  func()
 	total int
 	state realtime.SourceState
+	// The cells whose values are counted, and those that are added up, with
+	// what came of it.
+	facetIDs, sumIDs []string
+	facets           []realtime.FacetResult
+	sums             []realtime.SumResult
 }
 
 func (c *counted) look() bool {
-	total, state := c.view.Window(realtime.WindowRequest{}).Total, c.view.Status().State
-	same := total == c.total && state == c.state
-	c.total, c.state = total, state
-	return !same
+	was := *c
+	c.total, c.state = c.view.Window(realtime.WindowRequest{}).Total, c.view.Status().State
+	if len(c.facetIDs) > 0 {
+		reqs := make([]realtime.FacetRequest, len(c.facetIDs))
+		for i, id := range c.facetIDs {
+			reqs[i] = realtime.FacetRequest{Kind: realtime.FacetCell, Key: id, Limit: maxFacetValues}
+		}
+		c.facets = c.view.Facets(reqs)
+	}
+	if len(c.sumIDs) > 0 {
+		c.sums = c.view.Sums(c.sumIDs)
+	}
+	return c.total != was.total || c.state != was.state || !reflect.DeepEqual(c.facets, was.facets) || !reflect.DeepEqual(c.sums, was.sums)
+}
+
+// tally also counts and adds up the cells of t.
+func (c *counted) tally(t ui.Tallies) {
+	add := func(ids *[]string, more map[string]string) {
+		for _, name := range slices.Sorted(maps.Keys(more)) {
+			if !slices.Contains(*ids, more[name]) {
+				*ids = append(*ids, more[name])
+			}
+		}
+	}
+	n := len(c.facetIDs) + len(c.sumIDs)
+	add(&c.facetIDs, t.Facets)
+	add(&c.sumIDs, t.Sums)
+	if len(c.facetIDs)+len(c.sumIDs) > n {
+		c.look()
+	}
+}
+
+// summary is c as a template sees it that calls its cells by t's names.
+func (c *counted) summary(t ui.Tallies) ui.ViewSummary {
+	out := ui.ViewSummary{Count: c.total, State: strings.ToLower(realtime.StateName(c.state)),
+		Facets: map[string]map[string]int{}, Sums: map[string]any{}, Missing: map[string]int{}}
+	left := func(kind, name string, rows, missing, pending int) {
+		out.Missing[name] = max(out.Missing[name], missing)
+		if pending > 0 && pending == rows {
+			out.Pending = append(out.Pending, kind+"."+name)
+		}
+	}
+	for name, id := range t.Facets {
+		f := c.facets[slices.Index(c.facetIDs, id)]
+		values, missing := map[string]int{}, f.Rows
+		for _, v := range f.Values {
+			values[v.Value] = v.Count
+			missing -= v.Count
+		}
+		out.Facets[name] = values
+		left("facets", name, f.Rows, missing, f.Rest.Pending)
+	}
+	for name, id := range t.Sums {
+		s := c.sums[slices.Index(c.sumIDs, id)]
+		switch s.Value.Kind() {
+		case realtime.CellInt:
+			out.Sums[name] = s.Value.Int()
+		case realtime.CellDouble:
+			out.Sums[name] = s.Value.Double()
+		default:
+			out.Sums[name] = s.Value.Str()
+		}
+		left("sums", name, s.Rows, s.Rest.Pending+s.Rest.Unavailable+s.Rest.Error+s.Rest.Other, s.Rest.Pending)
+	}
+	return out
 }
 
 func (c *counts) look() (differs bool) {
@@ -82,7 +156,7 @@ func (c *counts) keep(now map[string]bool) {
 
 // summaries are the declared views' as far as they are known; keys says which
 // view each name is, and lacks those that cannot be opened.
-func (c *counts) summaries(names []string, keys map[string]string) map[string]ui.ViewSummary {
+func (c *counts) summaries(names []string, keys map[string]string, tallies map[string]ui.Tallies) map[string]ui.ViewSummary {
 	out := make(map[string]ui.ViewSummary, len(names))
 	for _, name := range names {
 		v := c.views[keys[name]]
@@ -90,7 +164,7 @@ func (c *counts) summaries(names []string, keys map[string]string) map[string]ui
 		case v == nil:
 			out[name] = ui.ViewSummary{State: "error"}
 		case v.total > 0 || !loadingFirst(v.state):
-			out[name] = ui.ViewSummary{Count: v.total, State: strings.ToLower(realtime.StateName(v.state))}
+			out[name] = v.summary(tallies[name])
 		}
 	}
 	return out

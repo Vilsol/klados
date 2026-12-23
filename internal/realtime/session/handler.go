@@ -405,8 +405,12 @@ func (s *session) sendWelcome() error {
 // ViewStatus.details_*, LoadDetails and object fidelities.
 const FeatureLoadDetails = "load_details"
 
+// FeatureCellFacets in Welcome.features: FacetRequest.KIND_CELL and
+// FilterTerm.FIELD_CELL.
+const FeatureCellFacets = "cell_facets"
+
 func (s *session) features() []string {
-	out := []string{FeatureLoadDetails}
+	out := []string{FeatureLoadDetails, FeatureCellFacets}
 	if s.h.backend.ObjectStreams != nil {
 		out = append(out, "object_stream")
 	}
