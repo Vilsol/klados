@@ -26,7 +26,8 @@ vi.mock("$lib/stores/notification.svelte", () => ({
 import {Code, ConnectError} from "@connectrpc/connect";
 import {stateExtensions} from "codemirror-json-schema";
 import {GetSchema} from "$api/github.com/Vilsol/klados/internal/services/schemaservice.js";
-import {TryCreateResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
+import {EditorView} from "@codemirror/view";
+import {GetTemplates, TryCreateResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
 import CreateResourceDialog from "$lib/components/CreateResourceDialog.svelte";
 import {clusterStore, type KubeContext} from "$lib/stores/cluster.svelte";
 
@@ -85,6 +86,28 @@ describe("CreateResourceDialog", () => {
       expect(stateExtensions).not.toHaveBeenCalledWith({title: "Pod"});
     } finally {
       vi.mocked(GetSchema).mockReset().mockResolvedValue({} as never);
+      vi.useFakeTimers();
+    }
+  });
+
+  it("keeps what was written while the schema and the templates were on their way", async () => {
+    vi.useRealTimers();
+    try {
+      let schema: (schema: unknown) => void = () => {};
+      let templates: (list: unknown) => void = () => {};
+      vi.mocked(GetSchema).mockReturnValueOnce(new Promise((r) => (schema = r)) as never);
+      vi.mocked(GetTemplates).mockReturnValueOnce(new Promise((r) => (templates = r)) as never);
+      render(CreateResourceDialog, {props: {open: true, ctxName: "test-ctx", gvr: "core.v1.pods"}});
+      const editor = () => EditorView.findFromDOM(document.querySelector(".cm-editor") as HTMLElement);
+      await waitFor(() => expect(editor()).toBeTruthy());
+      editor()?.dispatch({changes: {from: 0, insert: "kind: Mine"}});
+      vi.mocked(stateExtensions).mockClear();
+      schema({title: "Pod"});
+      await waitFor(() => expect(stateExtensions).toHaveBeenCalled());
+      templates([{gvr: "core.v1.pods", name: "Basic Pod", description: "", content: "kind: Pod", source: "builtin"}]);
+      await new Promise((r) => setTimeout(r));
+      expect(editor()?.state.doc.toString()).toBe("kind: Mine");
+    } finally {
       vi.useFakeTimers();
     }
   });

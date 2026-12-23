@@ -181,7 +181,9 @@
             return;
           }
           templates = t;
-          if (t.length > 0) {
+          selectedTemplateName = "";
+          // Not over what was written while they were on their way.
+          if (t.length > 0 && !editorDirty) {
             loadTemplate(t[0]);
           }
         })
@@ -224,7 +226,9 @@
         if (view && selectedGvr === gvr && schema && Object.keys(schema).length > 0) {
           currentSchema = schema;
           const doc = view.state.doc.toString();
+          const written = editorDirty;
           initEditor(doc, schema);
+          editorDirty = written;
         }
       })
       .catch((e) => log.warn("Failed to fetch schema for autocomplete", {error: String(e)}));
