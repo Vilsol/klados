@@ -1138,11 +1138,11 @@ are in 7.5.3.
 | N3.1 | **Done** (7.6.1). Editable YAML tab: save, conflict banner, Refresh, Apply (the spike's `objedit`), unsaved-edit guard on navigation | `internal/ui/yamlview/edit.go`, `internal/ui/yamledit/`, app | N2.1 |
 | N3.2 | **Done** in N1.6, folds carried through an edit in N3.1. Folding and indent guides | `internal/ui/editor/`, widget | 1 |
 | N3.3 | **Done in N1.6** (`internal/ui/editor/rows.go`). Word wrap | editor core, widget | N3.2 |
-| N3.4 | Unified diff (N3.1 has one of the lines that changed, `yamledit.Compare` and `editor.Mark`); the Drift tab; copy and export buttons | editor, app | N3.1 |
-| N3.5 | **Done** with N3.1, but for links in hover, which need the schema (N3.8). Context menu, autoscroll while selecting, caret blink, links in hover | widget | 1 |
+| N3.4 | **Done** (7.6.2). Unified diff; the Drift tab; copy and export buttons | `internal/ui/yamledit/drift.go`, `internal/ui/yamlview/drift.go`, widgets | N3.1 |
+| N3.5 | **Done** with N3.1, but for links in hover. Context menu, autoscroll while selecting, caret blink, links in hover | widget | 1 |
 | N3.6 | Lint: recovery after the first syntax error | `internal/ui/editor/schema/` | 1 |
-| N3.7 | Apply manifest dialog (file through the portal, paste) | app | N3.1, N2.12 |
-| N3.8 | Create resource dialog (templates, schema completion) | app | N3.1 |
+| N3.7 | **Done** (7.6.3). Apply manifest dialog (file through the portal, paste) | `internal/ui/manifest/`, `internal/native/app/draft.go` | N3.1, N2.12 |
+| N3.8 | **Done** (7.6.3). Create resource dialog (templates, schema completion) | the same, `internal/ui/editor/schema/`, `widgets/editor/help.go` | N3.1 |
 | N3.9 | Native checks 29, 31, 53 (**done**, `internal/native/app/edit_test.go`), 59; the editor's golden and fuzz tests in CI | checks | N3.1 to N3.8 |
 
 Parallel: {N3.1, N3.2, N3.5}, {N3.3, N3.4, N3.6}, {N3.7, N3.8}, N3.9.
@@ -1190,12 +1190,81 @@ Parallel: {N3.1, N3.2, N3.5}, {N3.3, N3.4, N3.6}, {N3.7, N3.8}, N3.9.
   same lines the user's stay, and the banner says so. The banner comes while
   typing, not at the save. Cancel asks. `0644` is 420, as for kubectl, where the
   web sends 644; long integers keep their digits.
-- **Missing:** completion, hover and checks against the schema, which are still
-  in the spike (N3.8), more than the first syntax error (N3.6), Format and
-  Export (N3.4), and drafts: an edit does not survive the end of the client.
+- **Missing:** checks against the schema in this tab (completion and hover are
+  there since N3.8), more than the first syntax error (N3.6), Format, and
+  drafts: an edit does not survive the end of the client.
 - **What it costs** at 4K, from the key to the frame, p95: 0.6 ms in 1 MB, 2 ms
   with folds and wrapped lines, 0.6 ms in 20 MB (`BenchmarkEditor/…/type`). A new
   version of an object of 1 MB takes 2 ms to compare and merge.
+
+#### 7.6.2 Drift and diffs, as built (N3.4)
+
+- **The diff** is `editor.NewDiff` over `yamledit.Compare`: the numbers of both
+  sides, "+" and "-", and how many lines are left out where they are the same.
+  "Your changes" and "What changed" of an edit, the Drift tab and the trial of a
+  manifest are the same widget. Copy takes it as `diff -u` writes it.
+- **The Drift tab** is the last one of every kind (the web app has it for custom
+  kinds only, and hides it where nothing was applied). It reads the object, as
+  the caches do not keep the annotation of `kubectl apply`, and again after each
+  change but one of the status alone.
+- **Left out** are the status and what the server writes in metadata, as in the web
+  app, and also every field that the configuration does not set: the defaults,
+  but a label that somebody added too. "What was not applied (n)" counts these and
+  shows them. Items of a list are matched by their key; one that nobody applied, a
+  sidecar say, is always shown.
+- **Not compared:** quantities in another writing (`1000m` and `1`) differ. An
+  object applied on the server side only has no such configuration, and the tab
+  says so.
+- **Export** in the YAML tab saves what is on screen, an edit too, where the portal
+  says, or in the downloads folder, readable for the user only.
+
+#### 7.6.3 Applying a manifest and creating an object, as built (N3.7, N3.8)
+
+`internal/ui/manifest` is the state (its package comment has the steps),
+`Backend.Try` and `Send` the requests, `internal/native/app/draft.go` the dialog.
+
+- **To open it:** Ctrl+O applies a manifest, Ctrl+N asks for a kind and creates an
+  object of it, and "+" beside a list one of its kind. The dialog stays with the
+  cluster it was opened for.
+- **The text** is pasted, opened from a file (the portal, or the toolkit's own dialog
+  where there is none; 16 MB at most), or begins as a template in the namespace of
+  the selection (`default` if that is not one). What replaces it is undone by
+  Ctrl+Z. It may have any number of objects, also in a `List`, as an export has.
+- **Checks as one types:** syntax, `apiVersion`, `kind` and `metadata.name`, kinds
+  and namespaces that the cluster does not have, an object that is there twice, and
+  the schema of each kind. Each problem has its line.
+- **Check** (Ctrl+Enter) asks the cluster about each object, four at a time, with
+  dry runs: `GET` and `PATCH …?dryRun=All` for an apply, `POST …?dryRun=All` with
+  strict field validation for a create. What comes back is shown object by object,
+  with a diff. One that the cluster refuses, or that has a problem, is left out and
+  says why; the others can still go. An object in a namespace that the text itself
+  makes cannot be tried, and is sent after it.
+- **The question** names the cluster and the number of objects. No key but the button
+  sends anything. Then they go out one after another, one request each
+  (`PATCH` with the field manager `klados`, or `POST`), and say what became of them:
+  created, changed, so already, failed, uncertain, not sent. Stop, a cluster that
+  goes down and one that became read-only end it before the next. None is ever sent
+  twice; "Back to the text" and Check show what is there by then.
+- **Fields of others.** The web app always takes them over (`force`). Here the trial
+  names them and who manages them, their objects are left out, and one tick takes
+  the fields over. Only what was named is forced: a conflict that is new since is a
+  failure.
+- **Read-only clusters** have all but the last step, which says why. The gate of the
+  connection lets dry runs pass for that, if the call says that it is one
+  (`cluster.DryRuns`) and the request has `dryRun=All`; the previews of plugins
+  stay refused there, as before.
+- **Nothing typed is lost** without a question: Escape, Cancel and closing the window
+  ask. With the dialog the text is gone, and it is in no log.
+- **Completion** (Ctrl+Space, or as one types) and hover come from
+  `SchemaService.GetSchema`, read once per kind; the YAML tab has them too.
+- **Otherwise than in the web app, on purpose:** the trial and its diff, the checks,
+  who manages what, any number of objects in a new text too, and after a create the
+  object opens.
+- **Missing:** links in the hover; a kind whose CustomResourceDefinition is in the same
+  text has to be applied after it; the discovery does not keep the verbs, so kinds
+  that cannot be created are offered too.
+
+**Pictures**: `NATIVE_SCREENSHOTS=<dir>` with `TestScreensOfDraft` and `TestDrift`.
 
 ### 7.7 Stage 4: detail pages through templates
 
@@ -1581,15 +1650,15 @@ host blocks.
 
 | Kinds | Tabs |
 |---|---|
-| Pods | Overview, Logs, Terminal, Events, YAML |
-| ResourceQuotas, LimitRanges, HPAs, PodDisruptionBudgets, StorageClasses | Overview, the template (Usage, Limits, Scaling, Budget, Parameters), Events, YAML |
-| Custom and other kinds without a descriptor | Overview, YAML, Events, Conditions, Related |
-| Every other kind | Overview, Events, YAML |
+| Pods | Overview, Logs, Terminal, Events, YAML, Drift |
+| ResourceQuotas, LimitRanges, HPAs, PodDisruptionBudgets, StorageClasses | Overview, the template (Usage, Limits, Scaling, Budget, Parameters), Events, YAML, Drift |
+| Custom and other kinds without a descriptor | Overview, YAML, Events, Conditions, Related, Drift |
+| Every other kind | Overview, Events, YAML, Drift |
 
 - **A new built-in template** needs nothing here: a file of its ID in
   `internal/plugin/ui/builtin` is a tab. **A tab that the window draws** is a line
   in `labels` (`detail/tabs.go`) and one in `openTab` (`app/detail.go`).
-- Left out, as they are not there yet: metrics, aggregate logs, drain, drift,
+- Left out, as they are not there yet: metrics, aggregate logs, drain,
   and the open panels of N4.17 to N4.21. So are the banners above the tabs (N4.19,
   N4.21).
 - Overview, Events and Related are models that klados makes itself, so all of
