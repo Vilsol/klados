@@ -122,6 +122,7 @@ async function startServer({spec, state, port = 0, env = {}}) {
   const {addr, api, twinApi} = await ready;
   const contexts = await listContexts(addr);
   const named = contexts.filter((c) => c.name === CTX);
+  lastServer = {log: () => log};
   return {
     addr,
     api,
@@ -182,6 +183,10 @@ async function check(name, fn) {
   } catch (e) {
     results.push({name, ok: false, ms: Date.now() - t0, error: e});
     console.log(`FAIL ${name} (${((Date.now() - t0) / 1000).toFixed(1)}s)\n     ${String(e?.message ?? e).split("\n").slice(0, 12).join("\n     ")}`);
+    const said = lastServer?.log().split("\n").filter((l) => / (WARN|ERR|WRN|ERROR) |cluster status/.test(l)).slice(-12) ?? [];
+    if (said.length > 0) {
+      console.log(`     the server said:\n       ${said.map((l) => l.slice(0, 300)).join("\n       ")}`);
+    }
     if (args.artifacts && currentPage) {
       mkdirSync(args.artifacts, {recursive: true});
       const base = join(args.artifacts, name.replace(/[^a-z0-9]+/gi, "-"));
@@ -201,6 +206,8 @@ function skip(name, reason) {
 }
 
 let currentPage;
+/** The server started last, for what a failed check tells. */
+let lastServer;
 
 function assert(cond, msg) {
   if (!cond) {
@@ -334,7 +341,17 @@ const totalText = (page) => page.locator("[data-total]").textContent();
 
 async function waitTotal(page, n, timeout = 60_000) {
   const want = `${n.toLocaleString("en-US")} items`;
-  await until(`total ${want}`, async () => (await totalText(page))?.trim() === want, timeout);
+  await until(
+    `total ${want}`,
+    async () => {
+      const has = (await totalText(page))?.trim();
+      if (has !== want) {
+        throw new Error(`${has}, ${await page.evaluate(() => document.querySelector("[data-phase]")?.dataset.phase)}`);
+      }
+      return true;
+    },
+    timeout,
+  );
 }
 
 /** Rows rendered in the window: index, name and whether skeletons remain. */
