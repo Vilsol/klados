@@ -417,7 +417,7 @@ var maskable = []model.InputType{
 	model.InputTypeText, model.InputTypeTextarea, model.InputTypeDuration, model.InputTypeNumber, model.InputTypeQuantity, model.InputTypeKeyValue, model.InputTypeStringList, model.InputTypeCode,
 }
 
-// revealFor is how long a sensitive text shows, as a value of a Secret does.
+// revealFor is how long a sensitive text shows.
 const revealFor = time.Minute
 
 // field is an input with its label, what is wrong with it and its help.

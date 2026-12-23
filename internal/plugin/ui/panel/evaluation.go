@@ -56,6 +56,9 @@ type evaluation struct {
 	shown    atomic.Bool
 	tablesOf atomic.Pointer[map[string]ui.ViewTable]
 
+	// next is what a window went on with that added something of its own. A click
+	// on a state of this one, when nobody holds it any more, is about that.
+	next atomic.Pointer[evaluation]
 	// The evaluation its window had before, until it is adopted.
 	from *evaluation
 	// Which inputs it was last made with, rev 0 for none.

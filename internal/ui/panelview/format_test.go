@@ -1,6 +1,7 @@
 package panelview
 
 import (
+	"encoding/base64"
 	"strings"
 	"testing"
 	"time"
@@ -71,15 +72,25 @@ func TestNumbers(t *testing.T) {
 }
 
 func TestSecret(t *testing.T) {
-	text, ok := Secret("aHVudGVyMg==", "auto")
-	testza.AssertEqual(t, "hunter2", text)
-	testza.AssertTrue(t, ok)
-	text, ok = Secret("/wA=", "auto")
-	testza.AssertEqual(t, "ff 00", text)
-	testza.AssertFalse(t, ok)
-	text, ok = Secret("%", "text")
-	testza.AssertEqual(t, "(not base64)", text)
-	testza.AssertFalse(t, ok)
+	b64 := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+	testza.AssertEqual(t, SecretText{Text: "hunter2", IsText: true}, Secret(b64("hunter2"), "auto"))
+	testza.AssertEqual(t, SecretText{IsText: true}, Secret("", "auto"))
+	testza.AssertEqual(t, SecretText{Text: "ff 00", Note: "Not text, 2 bytes. Copy gives its base64"}, Secret("/wA=", "auto"))
+	testza.AssertEqual(t, SecretText{Text: "61", Note: "Not text, 1 byte. Copy gives its base64"}, Secret(b64("a"), "hex"))
+	testza.AssertEqual(t, SecretText{Text: "(not base64)"}, Secret("%", "text"))
+
+	long := Secret(b64(strings.Repeat("0123456789abcdef", 1<<16)), "auto")
+	testza.AssertEqual(t, "This is the beginning of 1,048,576 bytes. Copy gives all of it", long.Note)
+	testza.AssertTrue(t, len(long.Text) <= secretBytes+len("…"))
+	lines := Secret(b64(strings.Repeat("a\n", 5000)), "auto")
+	testza.AssertEqual(t, secretLines, strings.Count(lines.Text, "a"))
+	testza.AssertNotEqual(t, "", lines.Note)
+	all := strings.Repeat("a\n", secretLines)
+	testza.AssertEqual(t, SecretText{Text: all, IsText: true}, Secret(b64(all), "auto"))
+
+	for _, c := range [][3]string{{"hunter2", "auto", "hunter2"}, {"\xff\x00", "auto", b64("\xff\x00")}, {"a", "hex", b64("a")}, {"a\xff", "text", "a\uFFFD"}} {
+		testza.AssertEqual(t, c[2], SecretCopy(b64(c[0]), c[1]))
+	}
 }
 
 func TestText(t *testing.T) {

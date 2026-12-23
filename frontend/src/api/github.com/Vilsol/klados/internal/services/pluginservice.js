@@ -195,6 +195,18 @@ export function PanelText(panel, key) {
 }
 
 /**
+ * A value of a Secret, in base64, that the state `panel` names offers to reveal.
+ * Only for the user's click: the server writes down each call. `copy` says that
+ * it goes to the clipboard and is not shown.
+ * @param {Parameters<typeof RunAction>[0]["panel"]} panel
+ * @param {{namespace?: string, name?: string, key?: string, copy: boolean}} secret
+ * @returns {Promise<string>}
+ */
+export function RevealSecret(panel, secret) {
+    return plugin.revealSecret({ panel, ...secret }).then((r) => r.base64);
+}
+
+/**
  * A plugin's newest 100 actions that changed a cluster, or were to, the newest first.
  * @returns {Promise<RecentAction[]>}
  */

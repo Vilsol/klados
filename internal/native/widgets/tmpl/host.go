@@ -114,6 +114,7 @@ func (at Place) host(k, block, before, after string, ref *model.Ref, draw func(a
 // View goes on with it. What it showed stays.
 func (p *Panel) Rest() {
 	p.restUsages(0)
+	clear(p.secrets)
 	for _, h := range p.hosts {
 		h.Stop()
 		if h.tool != nil {

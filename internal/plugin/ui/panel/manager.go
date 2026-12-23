@@ -358,6 +358,7 @@ func (h *handle) addLocked(o *own) {
 	}
 	e := was.in.newEvaluationLocked(h.own)
 	e.from = was
+	was.next.Store(e)
 	e.state.Store(was.state.Load())
 	h.leaveLocked()
 	h.holdLocked(e)

@@ -30,6 +30,8 @@ export interface PanelUse {
   at: PanelAt;
   /** On screen, or needed to tell whether there is anything to show. */
   shown: boolean;
+  /** The user can see it; without it, when shown. */
+  visible?: boolean;
   /** The window's client; else the one of the components above. */
   client?: RealtimeClient;
   /** A page's, from its address. */
@@ -141,6 +143,8 @@ export function usePanel(use: () => PanelUse): OpenPanel {
     client,
     label,
   });
+  // Gone with it is what was revealed.
+  const visible = $derived((use().visible ?? use().shown) && !windowHidden());
   const forms = $derived({host: panelForms(store), sources: appSources(client, at.context)});
   const handlers = $derived<PanelHandlers>({
     ...handlersAt(
@@ -149,6 +153,7 @@ export function usePanel(use: () => PanelUse): OpenPanel {
       (action) => void openDialog(asked(action)),
     ),
     actionHost,
+    reveal: visible ? actionHost.secret : undefined,
     forms,
     onselecttab: (k, id) => {
       const {[k]: _, ...rest} = chosen.key === targetKey ? chosen.tabs : {};

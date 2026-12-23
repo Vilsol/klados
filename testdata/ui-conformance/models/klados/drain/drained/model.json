@@ -1,0 +1,70 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "drain",
+  "label": "Drain",
+  "blocks": [
+    {
+      "t": "callout",
+      "k": "1",
+      "title": "Drained",
+      "body": "Every pod to evict left the node (8). The node stays cordoned.",
+      "tone": "ok"
+    },
+    {
+      "t": "section",
+      "k": "3",
+      "title": "Drain this node",
+      "blocks": [
+        {
+          "t": "text",
+          "k": "3.2",
+          "text": "Lets no new pods onto the node, and evicts 0 pods. Pods of DaemonSets stay, and disruption budgets are kept. It gives up after 5 minutes."
+        },
+        {
+          "t": "form",
+          "k": "3.5",
+          "id": "options",
+          "layout": "stack",
+          "inputs": [
+            {
+              "t": "input",
+              "k": "3.5:keepEmptyDir",
+              "id": "keepEmptyDir",
+              "type": "toggle",
+              "label": "Leave pods with emptyDir data on the node",
+              "value": false,
+              "style": "checkbox"
+            }
+          ],
+          "submit": {
+            "t": "action",
+            "k": "3.5:submit:drain",
+            "id": "drain",
+            "label": "Drain worker-1",
+            "kind": "command",
+            "intent": "danger",
+            "mutates": true,
+            "confirm": {
+              "title": "Drain worker-1?"
+            },
+            "target": {
+              "gvr": "core.v1.nodes",
+              "kind": "Node",
+              "name": "worker-1"
+            }
+          },
+          "inputRev": 0
+        }
+      ]
+    },
+    {
+      "t": "code",
+      "k": "4",
+      "title": "Log",
+      "text": "node/node-1 cordoned\nevicting pod shop/web-1\npod/web-1 evicted\n",
+      "language": "log",
+      "maxLines": 15
+    }
+  ]
+}

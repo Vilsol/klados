@@ -1,6 +1,7 @@
 <script lang="ts">
   import {AlertDialog} from "bits-ui";
   import {onMount} from "svelte";
+  import {APP} from "../../template-entry";
   import ActionPreview from "./ActionPreview.svelte";
   import {questionTitle, questionVerb, targetText} from "./question";
   import type {Asking} from "./runner.svelte";
@@ -13,12 +14,14 @@
   const id = $props.id();
   const q = $derived(asking.question);
   const danger = $derived(q.facts.danger === true);
+  // klados' own templates speak for klados.
+  const own = $derived(q.facts.plugin === APP);
   const facts = $derived(
     [
       ["Change", q.facts.effect],
       ["Object", targetText(q.facts)],
       ["Cluster", q.facts.cluster],
-      ["Plugin", q.facts.plugin],
+      ["Plugin", own ? undefined : q.facts.plugin],
     ].filter(([, text]) => text),
   );
   let typed = $state("");
@@ -53,7 +56,7 @@
         (input ?? (danger ? cancel : ok))?.focus();
       }}
     >
-      <AlertDialog.Title dir="auto" class="text-base font-semibold break-words">{questionTitle(q.facts)}</AlertDialog.Title>
+      <AlertDialog.Title dir="auto" class="text-base font-semibold break-words">{own ? q.title : questionTitle(q.facts)}</AlertDialog.Title>
       <AlertDialog.Description>
         <div role="group" aria-labelledby="{id}-facts" class="rounded border-s-4 bg-surface px-3 py-2 text-xs {danger ? 'border-destructive' : 'border-accent'}">
           <p id="{id}-facts" class="font-semibold mb-1">What klados will do</p>
@@ -63,12 +66,12 @@
         </div>
       </AlertDialog.Description>
       <ActionPreview {asking} />
-      <div role="group" aria-labelledby="{id}-says" class="flex flex-col gap-0.5 rounded border-s-4 border-muted/50 bg-surface px-3 py-2 text-sm" data-plugin-says>
+      {#if !own}<div role="group" aria-labelledby="{id}-says" class="flex flex-col gap-0.5 rounded border-s-4 border-muted/50 bg-surface px-3 py-2 text-sm" data-plugin-says>
         <p id="{id}-says" class="text-xs text-muted">The plugin says</p>
         <p dir="auto" class="font-semibold break-words">{q.title}</p>
         {#if q.body}<p dir="auto" class="break-words whitespace-pre-line">{q.body}</p>{/if}
         <p class="text-xs text-muted break-words">It calls this “<bdi>{q.confirmLabel || q.label}</bdi>”.</p>
-      </div>
+      </div>{/if}
       {#if q.typeToConfirm}
         <div class="flex flex-col gap-1">
           <label for="{id}-typed" class="text-xs">Type <code class="font-mono font-semibold break-all select-all">{q.typeToConfirm}</code> to confirm</label>
@@ -101,7 +104,7 @@
           aria-disabled={ready ? undefined : "true"}
           aria-describedby={told ? undefined : `${id}-first`}
           onkeydown={(e) => e.repeat && e.preventDefault()}
-          onclick={confirm}>{questionVerb(q.facts)}</button
+          onclick={confirm}>{own ? q.label : questionVerb(q.facts)}</button
         >
         {#if !told}<span id="{id}-first" class="sr-only">What is asked for has to be typed first</span>{/if}
       </div>

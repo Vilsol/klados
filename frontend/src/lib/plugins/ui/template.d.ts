@@ -3492,6 +3492,49 @@ export type Action8 = {
  */
 export type Actions4 = Action[];
 /**
+ * tree.
+ */
+export type TreeSpec = {
+  source?: TreeSource;
+  /**
+   * The top-level nodes.
+   */
+  roots?: string;
+  /**
+   * A node's children, item bound.
+   */
+  children?: string;
+  node?: TreeNode;
+  /**
+   * Levels open at first.
+   */
+  expandDepth?: number;
+  /**
+   * Nodes drawn at most.
+   */
+  maxNodes?: number;
+  /**
+   * Shown with no rows.
+   */
+  empty?:
+    | Text
+    | {
+        emptyState: EmptyStateSpec1;
+        /**
+         * This interface was referenced by `undefined`'s JSON-Schema definition
+         * via the `patternProperty` "^x-".
+         */
+        [k: string]: unknown;
+      };
+  /**
+   * This interface was referenced by `undefined`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   */
+  [k: string]: unknown;
+} & {
+  [k: string]: unknown;
+};
+/**
  * logs: the host's log viewer.
  */
 export type LogsSpec = {
@@ -7072,28 +7115,19 @@ export interface ListItem {
   [k: string]: unknown;
 }
 /**
- * tree.
+ * What klados makes the nodes of.
  */
-export interface TreeSpec {
+export interface TreeSource {
   /**
-   * The top-level nodes.
+   * The schema, as in a CustomResourceDefinition.
    */
-  roots: string;
+  schema: string;
   /**
-   * A node's children, item bound.
+   * One CEL expression yielding a string.
    */
-  children?: string;
-  node: TreeNode;
+  search?: string;
   /**
-   * Levels open at first.
-   */
-  expandDepth?: number;
-  /**
-   * Nodes drawn at most.
-   */
-  maxNodes?: number;
-  /**
-   * This interface was referenced by `TreeSpec`'s JSON-Schema definition
+   * This interface was referenced by `TreeSource`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
    */
   [k: string]: unknown;

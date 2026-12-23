@@ -1,0 +1,14 @@
+[
+  {"role":"group","name":"Version","children":[
+    "Version",
+    {"role":"combobox","name":"Version","expanded":false,"required":true,"children":[
+      "Choose…"
+    ]}
+  ]},
+  {"role":"group","name":"Find a field","children":[
+    "Find a field",
+    {"role":"textbox","name":"Find a field","description":"Its name, or the end of its path: template.spec"},
+    "Its name, or the end of its path: template.spec"
+  ]},
+  "No version is served"
+]

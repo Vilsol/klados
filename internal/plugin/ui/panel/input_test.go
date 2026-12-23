@@ -137,6 +137,25 @@ func TestInputIsTheWindowsOwn(t *testing.T) {
 }
 
 // The window that types closes, or the others do.
+// The first change of a form gives the window an evaluation of its own. A click on
+// what it showed until then is about the same panel, unless that is closed.
+func TestNowOutlivesTheFirstInput(t *testing.T) {
+	scene(t, map[string]string{"t": "blocks:\n  - text: \"${status.phase}\"\n" + echoForm}, func(t *testing.T, w *world) {
+		w.put(pod("web"), "u1", phase("1"))
+		win := w.open(tab("t", "web"))
+		synctest.Wait()
+		shown, _ := w.m.Shown(win.Current().Revision)
+		win.input(1, typed("x"))
+		now, ok := shown.Live.Now()
+		testza.AssertTrue(t, ok)
+		testza.AssertNotNil(t, now.Object)
+		win.Close()
+		synctest.Wait()
+		_, ok = shown.Live.Now()
+		testza.AssertFalse(t, ok)
+	})
+}
+
 func TestInputWindowsCloseInAnyOrder(t *testing.T) {
 	scene(t, map[string]string{"t": "blocks:\n" + echoForm}, func(t *testing.T, w *world) {
 		w.put(pod("web"), "u1", phase("Running"))
