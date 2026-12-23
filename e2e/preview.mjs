@@ -66,6 +66,11 @@ try {
   await page.getByRole("alertdialog").getByRole("button", {name: "Run"}).click();
   await page.getByRole("region", {name: "Actions"}).getByText('"command": "check-nodes"').waitFor();
 
+  // Nor does one of the browser's own do anything.
+  await nav.getByRole("button", {name: "Copy Node Name contextMenu"}).click();
+  await stage.getByRole("button", {name: "Copy Node Name"}).click();
+  await page.getByRole("region", {name: "Actions"}).getByText('"text": "node-0000000"').waitFor();
+
   // A dialog opens in place.
   await nav.getByRole("button", {name: /Taints listColumn/}).click();
   await stage.getByRole("button").first().click();

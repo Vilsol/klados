@@ -430,11 +430,13 @@ const maxFakeObjects = 5_000
 // Print is a look as text or JSON.
 type Print struct {
 	Look
-	Model   json.RawMessage `json:"model,omitempty"`
-	Hidden  bool            `json:"hidden,omitempty"`
-	Message string          `json:"message,omitempty"`
-	Outline string          `json:"outline"`
-	Actions []Action        `json:"actions"`
+	Model json.RawMessage `json:"model,omitempty"`
+	// Now is the host's clock, which the drawn ages go by.
+	Now     time.Time `json:"now"`
+	Hidden  bool      `json:"hidden,omitempty"`
+	Message string    `json:"message,omitempty"`
+	Outline string    `json:"outline"`
+	Actions []Action  `json:"actions"`
 	// Failed are the expressions that failed.
 	Failed []ui.Diagnostic `json:"failed"`
 }
@@ -445,7 +447,7 @@ func (p *Panel) Print(ctx context.Context, l Look) (*Print, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &Print{Look: l, Model: p.JSON, Hidden: p.Hidden, Message: p.Message, Outline: outline, Actions: p.Actions(ctx), Failed: p.Diagnostics}
+	out := &Print{Look: l, Model: p.JSON, Now: p.bindings.Host.Now, Hidden: p.Hidden, Message: p.Message, Outline: outline, Actions: p.Actions(ctx), Failed: p.Diagnostics}
 	if out.Actions == nil {
 		out.Actions = []Action{}
 	}

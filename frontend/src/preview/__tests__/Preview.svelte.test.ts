@@ -38,6 +38,7 @@ vi.mock("../api", () => ({
         },
       ],
     },
+    now: "2026-12-20T12:00:00Z",
     outline: "the outline",
     failed: [],
   })),

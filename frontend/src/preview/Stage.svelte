@@ -121,7 +121,7 @@
     onexpandrows: (k, open) => {
       expanded = {...expanded, [k]: open};
     },
-    oncopy: (text) => navigator.clipboard.writeText(text),
+    oncopy: async (text) => onwould({key: "", label: text, kind: "copy", effect: {text}}),
     onopen: (ref) => onwould({key: "", label: ref.text ?? ref.name ?? "", kind: "open", target: ref}),
     onexternal: (url) => onwould({key: "", label: url, kind: "external", effect: {url}}),
     onfilter: (gvr, key, value) =>
@@ -152,7 +152,7 @@
   <p class="text-sm text-muted">Nothing: no block of it is shown here.</p>
 {:else if seen?.model}
   <svelte:boundary>
-    <Panel model={seen.model} {plugin} place={fixture.place} {...handlers} />
+    <Panel model={seen.model} now={Date.parse(seen.now)} {plugin} place={fixture.place} {...handlers} />
     {#snippet failed(error, reset)}
       <p role="alert" class="text-sm text-destructive">
         The renderer failed: {String(error)} <button type="button" class="underline" onclick={reset}>Try again</button>

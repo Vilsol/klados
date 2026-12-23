@@ -47,6 +47,7 @@ export interface Look {
 
 export interface Seen {
   model?: PanelModel;
+  now: string;
   hidden?: boolean;
   message?: string;
   outline: string;
