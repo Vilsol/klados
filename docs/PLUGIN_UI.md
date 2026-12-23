@@ -5428,7 +5428,15 @@ Code: `internal/realtime/view/facets.go` and `sum.go`, the `FilterCell` conditio
 A View that nobody asked is as before: `BenchmarkIndexBuild`, `Reposition` and
 `FilterChange` against the build before it allocate the same to within 0.1 %, and their
 times differ by less than two runs of one build do. The first scan holds the View's
-lock, once.
+lock, once. The whole engine with a list of 100,000 pods open and nothing asked for
+(`TestLoad`, 59 changes a second, `GOMAXPROCS=3`, load average 6 to 8, three runs in turn):
+
+| | before | after |
+|---|---|---|
+| Heap per object, end to end | 6,899 to 6,900 B | 6,899 to 6,900 B |
+| First load; its CPU | 6.9 to 7.8 s; 19.2 to 21.0 s | 7.2 to 7.4 s; 19.9 to 20.5 s |
+| Peak heap of the first load | 1,346 to 1,358 MB | 1,354 to 1,418 MB |
+| Churn | 0.03 cores | 0.03 cores |
 
 ### 14.3 Tasks
 
