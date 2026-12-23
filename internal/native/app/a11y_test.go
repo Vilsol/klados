@@ -28,7 +28,7 @@ var changing = []struct {
 	{regexp.MustCompile(`\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(\.\d+)?Z?`), "‹date›"},
 	{regexp.MustCompile(`\b\d\d:\d\d(:\d\d)?\b`), "‹time›"},
 	{regexp.MustCompile(`\b(\d+(s|m|h|d|mo|y))+( ago)?\b|\b\d+ (second|minute|hour|day|month|year)s? ago\b`), "‹age›"},
-	{regexp.MustCompile(`127\.0\.0\.1:\d+`), "‹address›"},
+	{regexp.MustCompile(`\b127(\.\d+){3}:\d+`), "‹address›"},
 	{regexp.MustCompile(`(following\. ).*\)`), "$1‹line›)"},
 }
 
