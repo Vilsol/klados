@@ -1174,7 +1174,7 @@ Parallel: three renderer tasks at a time with one template-authoring task.
 element it advertises; the web app shows the built-in templates in place of
 the old panels with its browser checks green; detail checks green.
 
-#### 7.7.1 The template renderer, as built (N4.1 to N4.7, N4.9), and the rest
+#### 7.7.1 The template renderer, as built (N4.1 to N4.9), and the rest
 
 | Task | What | State |
 |---|---|---|
@@ -1185,13 +1185,13 @@ the old panels with its browser checks green; detail checks green.
 | N4.5 | The third runner of the conformance suite, the native gallery, the benchmark | done |
 | N4.6 | `actions`: buttons and menu, confirmation, progress, result and undo over RunAction, and the `Action` handler behind every `onClick` (`panelview/actions.go`; `actions.go`, `menu.go`, `question.go`, `toasts.go`) | done; bulk actions wait for the protocol |
 | N4.7 | `table` with rows (sort, filter, windows, expanded rows, `paged`) and `conditions`, which is one (`panelview/table.go`, `table.go`) | done; a paged table is drawn as one with rows until `SetPanelWindow` (T14) |
-| N4.8 | `table` over a view, on `widgets/list`; registers as `viewTable` | open |
+| N4.8 | `table` over a view (`viewTable`): the app's list in a panel (`panelview/viewtable.go`, `viewcell.go`; `viewtable.go`) | done; bulk actions wait for the protocol |
 | N4.9 | `list`, `steps`, `timeline` (`collections.go`), `tree` | done; a `tree` with `roots` only, as its sources are T44's |
 | N4.10 | `form` with the 15 inputs, and the `dialog` of a model with its steps (`panelview/forms*.go`; `form*.go`, `dialog.go`; the window: `app/dialog.go`) | done; a `code` input has no completion or checks from its `schema`, and dates are typed, without a calendar |
 | N4.11 | Host blocks: `metadata`, `related`, `events` (`host.go`, `internal/ui/detail`), code with a `source` (`code.go`), `yaml`, `logs` and `terminal`. This is N4.15 | the first four done (7.7.3); the others open: `yaml` on `widgets/yamlview`, `logs` on `widgets/podlogs` |
 | N4.12 | `chart` (this is N6.5) | open, stage 6 |
 
-N4.8 and the rest of N4.11 can run at the same time: each adds a file of its own to
+The rest of N4.11 adds files of its own to
 `widgets/tmpl` and registers its blocks there. N4.13 needs none of them.
 
 **How to add a block.** In a new file:
@@ -1239,6 +1239,46 @@ rows, focus. The order is kept for the session, the rest until the panel closes.
 - `Handlers.OpenRows` is told which rows are open. No message takes it to the
   host yet, so whoever has none sets none, and a row without blocks cannot open.
 - Bulk actions show, off, with the reason: RunAction has no field for rows.
+
+**A table over a view** (`viewed` in `viewtable.go`) is the list of 7.5 in a panel,
+`List.Rows` on a `core.Table`, with the head, the bulk bar and the words around it
+of the tables with rows. The engine has the rows, whatever their number.
+
+- **Cells.** A column brings its own reader (`list.Column.From`, a
+  `panelview.ViewCell`), which makes a cell of its parts as `column-cell.ts` does.
+  On a canvas chips are boxes, a meter is a bar with its text, "since" counts on,
+  and a secret is dots. Tooltips, the icon of `bool` and `icon`, images and
+  sparklines are not drawn there: the text or "—" stands for them.
+- **The query** is that of the model, for the panel's own cluster whatever the
+  model names, and only if the plugin may list the kind (`Site.View`). With it go
+  what the user searches for, as in the box of the lists, and the order, which the
+  session keeps. A new model, other namespaces or a search ask for another one;
+  the rows stay until it is answered. A selector that this client does not know
+  is an error, not a table of other objects.
+- **While nobody looks** (another tab, a closed section, `Panel.Rest`) there is no
+  View and no timer. Who comes back finds the rows and the place where they were
+  (`Table.Resume`). All tables and counts of one kind share one list and watch. Two
+  tables with the same query share the View; `views.<v>.count` has one without an
+  order of its own, as on the web.
+- **Size.** As high as its rows, from 3 to 12, then it scrolls. At its ends, and
+  where nothing is to scroll, the wheel turns the page. The first column stays in
+  sight; the others are at least as wide as their values need, else they scroll
+  sideways.
+- **What a row does.** A click and Enter run `onRowClick`, by default its object is
+  opened; a click on a reference or a link in a cell goes there. The first two
+  `rowActions` are buttons at the end of the row, fewer where they would take more
+  than a third of the width. The menu of the row (right button, "…", Shift+F10) has
+  all of them, with the reason for one that is off, and also what the cells lead to
+  and what can be copied of them. All of it goes by the UID and the version of the
+  row, also if it moved meanwhile.
+- **Keyboard.** Tab stops at the search, the menu of the columns, the rows and the
+  titles; the buttons in the rows are no stops, as the menu has them. The arrows
+  move by row, not by cell. `/` and Ctrl+F go to the search, Enter from there to the
+  rows. With `select`, Space picks; with `multi` also Shift, Ctrl+A and the boxes.
+- **Below it** stands how many items there are or were found, and what is not right
+  with them ("Partial", "Cluster unreachable: …"). Without rows the reason
+  is in their place, or the template's `empty`.
+- An item of go-gui's menus may have no colon in its ID: it does nothing then.
 
 **Texts** (`Place.listing`, for `code` with a text and with a `source`):
 
@@ -1354,8 +1394,9 @@ test applies): fewer roles, no heading levels, no separators, no state that is
 removed and added lines have "−" and "+" in the text; a tile reads value first;
 the order of a column is in the description of its button; a cell of a table has
 the name of what is in it; the current step is a selected one; what is chosen in a
-list is in the description of its button. 143 of the 162 models pass whole; what the
-others lack is N4.8 and the rest of N4.11.
+list is in the description of its button; the title of a column of a view table also
+says which one it is. What the models that do not pass whole lack is the rest of
+N4.11.
 
 **The suite has no model** with an `icon`, `image`, `labels` or `secret` value
 (only `values.svelte.test.ts` and the tests of `widgets/tmpl` check them). Both
@@ -1380,12 +1421,19 @@ list, without what a GPU does (`-bench Panel`; load average 10 on 12 threads):
 compare with the one before, on the UI goroutine, for each update that changes
 something: `Decode` could move off it. The same model again costs nothing.
 
+**A table over 100,000 pods** of which 100 change each second (`-bench ViewTable`, 4K,
+2 threads, load average 29 to 51 on 12): 0.9 ms a frame while it scrolls (p95 7.9),
+where the list of the same pods alone in the window takes 10.8 (p95 25). It has 12
+rows on screen, the list 56.
+
 **Pictures**: `NATIVE_SCREENSHOTS=<dir>` with `TestGallery` in the shell with
 fonts, every model at 280 and 1,280 px in both themes and at 3,840 px dark, to
 hold against those of `mise run ui:gallery`; `TestGalleryOfActions` adds an open
 menu, a question with its preview, and the toasts, `TestGalleryOfMore` the states of
 long texts and lists, `TestGalleryOfForms` a list to choose from and a refused form,
-and `TestGalleryOfDialogs` (in `app`) a dialog in the window.
+`TestGalleryOfViewTables` every type of value in a view table, `TestGalleryOfDialogs`
+(in `app`) a dialog in the window, and `TestScreensOfViewTables` (in `app`) a view
+table of a plugin.
 
 #### 7.7.2 The built-in templates: the way they are shipped, and the 27 rows
 

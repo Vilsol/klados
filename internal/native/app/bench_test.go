@@ -3,10 +3,12 @@ package app
 import (
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/MarvinJWendt/testza"
+	"github.com/go-gui-org/go-gui/gui"
 	"github.com/go-gui-org/go-gui/gui/backend/soft"
 
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
@@ -60,26 +62,57 @@ func BenchmarkWindow(b *testing.B) {
 			if bench.setup != nil {
 				bench.setup()
 			}
-			r.settle()
-			var build []time.Duration
-			b.ResetTimer()
-			for i := range b.N {
-				bench.step(i)
-				r.w.InvalidateLayout()
-				if r.w.FrameFn() {
-					t := r.w.Timings()
-					build = append(build, t.ViewGen+t.LayoutArrange+t.RenderBuild)
-				}
-			}
-			slices.Sort(build)
-			if n := len(build); n > 0 {
-				b.ReportMetric(float64(build[n/2].Microseconds()), "µs-p50")
-				b.ReportMetric(float64(build[n*95/100].Microseconds()), "µs-p95")
-				b.ReportMetric(float64(build[n-1].Microseconds()), "µs-max")
-			}
-			b.ReportMetric(0, "ns/op")
+			r.frames(b, bench.step)
 		})
 	}
+}
+
+// frames reports what a frame costs after each step.
+func (r *rig) frames(b *testing.B, step func(i int)) {
+	r.settle()
+	var build []time.Duration
+	b.ResetTimer()
+	for i := range b.N {
+		step(i)
+		r.w.InvalidateLayout()
+		if r.w.FrameFn() {
+			t := r.w.Timings()
+			build = append(build, t.ViewGen+t.LayoutArrange+t.RenderBuild)
+		}
+	}
+	slices.Sort(build)
+	if n := len(build); n > 0 {
+		b.ReportMetric(float64(build[n/2].Microseconds()), "µs-p50")
+		b.ReportMetric(float64(build[n*95/100].Microseconds()), "µs-p95")
+		b.ReportMetric(float64(build[n-1].Microseconds()), "µs-max")
+	}
+	b.ReportMetric(0, "ns/op")
+}
+
+// BenchmarkViewTable is BenchmarkWindow for a page with a table over all of the
+// pods, and for the list of the same pods, which it may not take longer than.
+func BenchmarkViewTable(b *testing.B) {
+	cfg := uitest.Pods(100_000)
+	cfg.Churn = 100
+	r := openTabler(b, uitest.New(b, map[string]synthetic.Config{"prod": cfg}), strings.ReplaceAll(tablerTab, "[metadata.namespace]", "[]"), 3840, 2160)
+	_, err := soft.NewRenderer(r.w, 1)
+	testza.AssertNoError(b, err)
+	r.sh.OpenCluster(r.id("prod"))
+	r.until("the rows", func() bool { return r.list != nil && r.list.T.Total() == 100_000 && !r.list.T.Provisional() })
+	notch := func(i int) { r.wheelAt(1920, 500, []float32{1, -1}[i/500%2]) }
+	b.Run("list", func(b *testing.B) { r.frames(b, notch) })
+	r.chosen[synthetic.GVRPods] = "pods"
+	r.sh.OpenObject(r.nth(synthetic.GVRPods, 0))
+	r.sh.SetFull(true)
+	r.see("The end")
+	r.see("100,000 items")
+	b.Run("table", func(b *testing.B) { r.frames(b, notch) })
+	b.Run("table-redraw", func(b *testing.B) { r.frames(b, func(int) {}) })
+}
+
+// wheelAt turns the wheel by notches there, without easing, as a touchpad does.
+func (r *rig) wheelAt(x, y, notches float32) {
+	r.w.EventFn(&gui.Event{Type: gui.EventMouseScroll, MouseX: x, MouseY: y, ScrollY: -notches, ScrollPrecise: true})
 }
 
 // BenchmarkOpen is the time from the click on a row to the frame that has the

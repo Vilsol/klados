@@ -25,6 +25,15 @@ type picks struct {
 	looked time.Time
 }
 
+// Picking is how many rows the user can pick.
+type Picking uint8
+
+const (
+	PickMany Picking = iota
+	PickOne
+	PickNone
+)
+
 // To look for manyPicks in a list that changes all the time would cost too
 // much, so that waits for picksPace.
 const (
@@ -74,13 +83,16 @@ func (t *Table) Pick(i int) {
 // PickSelected picks the selected row, or no longer.
 func (t *Table) PickSelected() {
 	key, ok := t.SelectedInList()
-	if !ok {
+	if !ok || t.picking == PickNone {
 		return
 	}
 	keys := t.picked()
 	if _, in := keys[key.UID]; in {
 		delete(keys, key.UID)
 	} else {
+		if t.picking == PickOne {
+			clear(keys)
+		}
 		keys[key.UID] = key
 	}
 	t.picks.base, t.picks.from, t.picks.fromAt = maps.Clone(keys), key.UID, t.sel.index
@@ -101,7 +113,7 @@ func (t *Table) SelectPicked() {
 // PickTo picks the rows from the one picked last, or the selected one, to row
 // i, in place of the last such range, and selects row i.
 func (t *Table) PickTo(i int) {
-	if r := t.at(i); r != nil {
+	if r := t.at(i); r != nil && t.picking == PickMany {
 		t.startRange()
 		t.setSelected(r.Key, i)
 		t.pickRange(r.Key)
@@ -120,6 +132,9 @@ func (t *Table) MovePicking(m Move) (key realtime.ObjectKey, ok bool) {
 // PickAll picks all that the query finds, loaded or not. If something is
 // picked it picks nothing.
 func (t *Table) PickAll() {
+	if t.picking != PickMany {
+		return
+	}
 	if !t.filterAt.IsZero() {
 		t.askFilter() // what was typed last counts
 	}

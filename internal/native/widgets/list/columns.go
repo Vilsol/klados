@@ -44,18 +44,36 @@ func (l *List) titles() gui.View {
 		}
 	}
 	stop := max(l.columnOf(l.lastCol), 0)
-	out := make([]gui.View, len(cols))
+	out := make([]gui.View, 0, len(cols)+2)
+	if l.ticks() {
+		out = append(out, headCell("", l.pickAll()))
+	}
 	for i, c := range cols {
-		out[i] = gui.Row(gui.ContainerCfg{
+		cfg := gui.ContainerCfg{
 			ID: l.titled[i].id, Sizing: gui.FixedFixed, Width: 1, Height: 1, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder,
 			Focusable: true, FocusSkip: i != stop,
 			A11YRole:  gui.AccessRoleButton,
 			A11YCfg:   gui.A11YCfg{A11YLabel: c.Title, A11YDescription: l.titled[i].says},
 			OnClick:   l.titled[i].click,
 			OnKeyDown: l.titled[i].key,
-		})
+		}
+		if c.Unsorted {
+			cfg.A11YRole = gui.AccessRoleStaticText
+		}
+		out = append(out, headCell("", gui.Row(cfg)))
 	}
-	return bare(append(out, l.pickAll()))
+	if l.sideWidth() > 0 {
+		out = append(out, headCell(l.opt.Side.Title))
+	}
+	return gui.Column(gui.ContainerCfg{
+		Sizing: gui.FillFill, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Clip: true, A11YRole: gui.AccessRoleGroup, Content: out,
+	})
+}
+
+func headCell(name string, content ...gui.View) gui.View {
+	return gui.Row(gui.ContainerCfg{
+		Sizing: gui.FixedFixed, Width: 1, Height: 1, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, A11YRole: gui.AccessRoleGridCell, A11YCfg: gui.A11YCfg{A11YLabel: name}, Content: content,
+	})
 }
 
 func (l *List) titleID(column string) string { return l.titlePrefix + column }
@@ -67,6 +85,9 @@ func (l *List) say(i int, c core.Column) string {
 		if s.Descending {
 			order = "sorted downwards"
 		}
+	}
+	if c.Unsorted {
+		order = "cannot be sorted"
 	}
 	if c.Pinned {
 		order += ", pinned"
@@ -154,9 +175,10 @@ func (l *List) menu(w *gui.Window) gui.View {
 	var items []gui.MenuItemCfg
 	if i := l.columnOf(l.menuCol); i >= 0 && w.IsFocus(gui.ScopeID(id, "popup")) {
 		c := l.T.Columns()[i]
-		items = []gui.MenuItemCfg{
-			gui.MenuItemText("asc", "Sort ascending"), gui.MenuItemText("desc", "Sort descending"), gui.MenuItemText("fit", "Fit to what it shows"),
+		if !c.Unsorted {
+			items = append(items, gui.MenuItemText("asc", "Sort ascending"), gui.MenuItemText("desc", "Sort descending"))
 		}
+		items = append(items, gui.MenuItemText("fit", "Fit to what it shows"))
 		if !c.Pinned {
 			items = append(items, gui.MenuSeparator(), gui.MenuItemText("pin", "Pin column"))
 		} else if c.ID != core.NameID {

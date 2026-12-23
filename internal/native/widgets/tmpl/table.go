@@ -45,10 +45,6 @@ const (
 	toDo     = "do"
 )
 
-var columnWidths = map[model.TableColumnWidth]float32{
-	model.TableColumnWidthXs: 64, model.TableColumnWidthS: 96, model.TableColumnWidthM: 160, model.TableColumnWidthL: 256, model.TableColumnWidthXl: maxCell,
-}
-
 // grid is one frame of a table.
 type grid struct {
 	at    Place
@@ -184,7 +180,7 @@ func (g *grid) layout() {
 }
 
 func (g *grid) auto(i int) bool {
-	return g.index[i] >= 0 && columnWidths[panelview.Or(g.r.Table.Columns[g.index[i]].Width, "")] == 0
+	return g.index[i] >= 0 && panelview.ColumnWidths[panelview.Or(g.r.Table.Columns[g.index[i]].Width, "")] == 0
 }
 
 // naturally is how wide the columns of a table would be, by the longest texts
@@ -196,7 +192,7 @@ func (at Place) naturally(r *panelview.Rows) []float32 {
 	out := make([]float32, len(r.Table.Columns))
 	for c := range out[:min(len(out), maxColumns)] {
 		column := &r.Table.Columns[c]
-		if w := columnWidths[panelview.Or(column.Width, "")]; w > 0 {
+		if w := panelview.ColumnWidths[panelview.Or(column.Width, "")]; w > 0 {
 			out[c] = w
 			continue
 		}
@@ -353,26 +349,43 @@ func (g *grid) column() string {
 func (g *grid) head() []gui.View {
 	at, d, s := g.at, g.r.Table, g.s
 	hides := slices.ContainsFunc(d.Columns, func(c model.TableColumn) bool { return panelview.Or(c.Hidden, false) })
-	name := title(d.Title)
-	search := panelview.Or(d.Search, false) && len(d.Rows) > 0
-	if name == "" && !search && !hides {
+	var search *string
+	found := ""
+	if panelview.Or(d.Search, false) && len(d.Rows) > 0 {
+		if search = &s.Search; s.Search != "" {
+			found = fmt.Sprintf("%s of %s", list.Count(len(g.order)), list.Count(len(d.Rows)))
+		}
+	}
+	var chooser gui.View
+	if hides {
+		n := min(len(d.Columns), maxColumns)
+		chooser = at.chooser(g.id, n, func(i int) string { return title(&d.Columns[i].Label) }, func(i int) string { return g.r.Columns[i] },
+			func(i int) bool { return s.Shown(g.r, i) }, func(i int, on bool) { s.Show(g.r, i, on) })
+	}
+	return at.tableHead(g.id, title(d.Title), g.label, found, search, nil, chooser)
+}
+
+// tableHead is what stands above a table: its title, how many rows were found, the
+// line to search in, if there is one, and the menu of its columns, if it hides
+// any.
+func (at Place) tableHead(id, name, label, found string, search *string, enter func(gui.EventCtx), chooser gui.View) []gui.View {
+	if name == "" && search == nil && chooser == nil {
 		return nil
 	}
 	const wide = 192
 	var controls []gui.View
 	room := float32(0)
-	if search {
-		if s.Search != "" {
-			found := fmt.Sprintf("%s of %s", list.Count(len(g.order)), list.Count(len(d.Rows)))
+	if search != nil {
+		if found != "" {
 			room += at.width(found, at.style(Ink{})) + 8
-			controls = append(controls, gui.Row(bare(gui.ContainerCfg{ID: g.id + ":found", Sizing: gui.FitFit, A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, Content: []gui.View{at.Line(found, Ink{Color: at.Colors.Muted}, "")}})))
+			controls = append(controls, gui.Row(bare(gui.ContainerCfg{ID: id + ":found", Sizing: gui.FitFit, A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, Content: []gui.View{at.Line(found, Ink{Color: at.Colors.Muted}, "")}})))
 		}
 		room += wide
-		controls = append(controls, at.sized(min(wide, at.Width-34), at.search(g.id+":search", "Search "+g.label, &s.Search)))
+		controls = append(controls, at.sized(min(wide, at.Width-34), at.search(id+":search", "Search "+label, search, enter)))
 	}
-	if hides {
+	if chooser != nil {
 		room += 34
-		controls = append(controls, g.chooser())
+		controls = append(controls, chooser)
 	}
 	in := at.In(at.Width - room - 8)
 	if name != "" && in.Width < 128 {
@@ -381,15 +394,14 @@ func (g *grid) head() []gui.View {
 	return []gui.View{at.row(8, append([]gui.View{in.sized(in.Width, in.Text(name, Ink{Size: medium}))}, controls...)...)}
 }
 
-// chooser is the menu of the columns.
-func (g *grid) chooser() gui.View {
-	c, d := g.at.Colors, g.r.Table
-	n := min(len(d.Columns), maxColumns)
+// chooser is the menu of the n columns of a table.
+func (at Place) chooser(id string, n int, label, name func(int) string, shown func(int) bool, show func(i int, on bool)) gui.View {
+	c := at.Colors
 	items := make([]choice, n)
 	on := 0
 	for i := range n {
-		items[i] = choice{name: g.r.Columns[i], label: title(&d.Columns[i].Label), checks: true, on: g.s.Shown(g.r, i)}
-		items[i].do = func(*gui.Window) { g.s.Show(g.r, i, !items[i].on) }
+		items[i] = choice{name: name(i), label: label(i), checks: true, on: shown(i)}
+		items[i].do = func(*gui.Window) { show(i, !items[i].on) }
 		if items[i].on {
 			on++
 		}
@@ -399,9 +411,9 @@ func (g *grid) chooser() gui.View {
 			items[i].off = "One column stays"
 		}
 	}
-	return g.at.menu(Press{
-		ID: g.id + ":columns", Role: gui.AccessRoleButton, Says: "Columns", Border: c.Border, Hot: c.Hover, Radius: 4, Sizing: gui.FixedFixed, Width: 26, Height: 26,
-	}, items, g.at.svg(columnsIcon, "", 14, c.Fg))
+	return at.menu(Press{
+		ID: id + ":columns", Role: gui.AccessRoleButton, Says: "Columns", Border: c.Border, Hot: c.Hover, Radius: 4, Sizing: gui.FixedFixed, Width: 26, Height: 26,
+	}, items, at.svg(columnsIcon, "", 14, c.Fg))
 }
 
 // Of Lucide, but not in the vocabulary: columns-3, arrow-up-down and ellipsis.
@@ -411,8 +423,8 @@ const (
 	ellipsisIcon = `<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>`
 )
 
-// search is a line that filters what is below it.
-func (at Place) search(id, says string, text *string) gui.View {
+// search is a line that filters what is below it, where enter leads, if set.
+func (at Place) search(id, says string, text *string, enter func(gui.EventCtx)) gui.View {
 	c := at.Colors
 	style, faint := at.style(Ink{}), at.style(Ink{Color: c.Muted})
 	return gui.Input(gui.InputCfg{
@@ -423,6 +435,7 @@ func (at Place) search(id, says string, text *string) gui.View {
 			*text = typed
 			ctx.Window.InvalidateLayout()
 		},
+		OnEnter: enter,
 		OnKeyDown: func(ctx gui.EventCtx) {
 			if ctx.Event.KeyCode == gui.KeyEscape && *text != "" {
 				*text = ""
@@ -433,25 +446,30 @@ func (at Place) search(id, says string, text *string) gui.View {
 	})
 }
 
-// bulk is what can be done with the selected rows.
 func (g *grid) bulk() gui.View {
-	at, c := g.at, g.at.Colors
-	actions := g.r.Table.BulkActions
-	n := len(g.s.SelectedOf(g.r, g.order))
-	if n == 0 || len(actions) == 0 || !g.selects() {
+	if !g.selects() {
+		return nil
+	}
+	return g.at.bulk(g.id, g.r.Table.BulkActions, len(g.s.SelectedOf(g.r, g.order)), g.s.Unselect)
+}
+
+// bulk is what can be done with n selected rows.
+func (at Place) bulk(id string, actions []model.Action, n int, clear func()) gui.View {
+	c := at.Colors
+	if n == 0 || len(actions) == 0 {
 		return nil
 	}
 	count := list.Count(n) + " selected"
 	in := at.In(at.Width - 18 - at.width(count, at.style(Ink{})) - 70)
 	return gui.Wrap(bare(gui.ContainerCfg{
-		ID: g.id + ":picked", Color: c.Hover, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4), Padding: gui.NewPadding(4, 8, 4, 8), Spacing: gui.SpacingPx(8), VAlign: gui.VAlignMiddle,
+		ID: id + ":picked", Color: c.Hover, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4), Padding: gui.NewPadding(4, 8, 4, 8), Spacing: gui.SpacingPx(8), VAlign: gui.VAlignMiddle,
 		Content: []gui.View{
 			gui.Row(bare(gui.ContainerCfg{Sizing: gui.FitFit, A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, Content: []gui.View{at.Line(count, Ink{}, "")}})),
-			Press{ID: g.id + ":clear", Role: gui.AccessRoleButton, Says: "Clear", Border: c.Border, Hot: c.Bg, Radius: 4, Padding: gui.NewPadding(4, 8, 4, 8), Do: func(w *gui.Window) {
-				g.s.Unselect()
+			Press{ID: id + ":clear", Role: gui.AccessRoleButton, Says: "Clear", Border: c.Border, Hot: c.Bg, Radius: 4, Padding: gui.NewPadding(4, 8, 4, 8), Do: func(w *gui.Window) {
+				clear()
 				w.InvalidateLayout()
 			}}.View(at, at.Icon("x", "", 12, c.Fg), at.Silent("Clear", Ink{}, false)),
-			in.actions(actionBar{id: g.id + ":bulk", actions: actions, inline: 3, small: in.Width > 300, more: "More actions", blocked: bulkOff}),
+			in.actions(actionBar{id: id + ":bulk", actions: actions, inline: 3, small: in.Width > 300, more: "More actions", blocked: bulkOff}),
 		},
 	}))
 }

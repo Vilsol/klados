@@ -100,6 +100,9 @@ func (p *Panel) Rest() {
 	for _, h := range p.hosts {
 		h.Stop()
 	}
+	for _, v := range p.views {
+		v.rest()
+	}
 }
 
 // Settled says whether everything that the last View began to read is there,
@@ -110,6 +113,11 @@ func (p *Panel) Settled() bool {
 	}
 	for _, h := range p.hosts {
 		if !h.settled() {
+			return false
+		}
+	}
+	for _, v := range p.views {
+		if v.frame == p.frame && v.l.T.Body() <= list.BodyLoading {
 			return false
 		}
 	}
