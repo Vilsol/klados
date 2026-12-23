@@ -262,7 +262,7 @@ func newWasmRuntime(ctx context.Context, wasmBytes []byte, pluginName string, pe
 		return fail(err)
 	}
 
-	logWriter := &pluginLogWriter{ctx: base, pluginName: pluginName}
+	logWriter := &pluginLogWriter{log: r.hapi.log}
 	modCfg := wazero.NewModuleConfig().
 		WithName(pluginName).
 		WithStdout(logWriter).
@@ -908,10 +908,9 @@ func (q *latestQueue) compact() {
 // pluginLogWriter routes Wasm stdout/stderr to slox line by line, cutting
 // lines at maxLogLine so a guest cannot make the host buffer without bound.
 type pluginLogWriter struct {
-	ctx        context.Context
-	pluginName string
-	mu         sync.Mutex
-	buf        bytes.Buffer
+	log *guestLog
+	mu  sync.Mutex
+	buf bytes.Buffer
 }
 
 const maxLogLine = 4 << 10
@@ -933,7 +932,7 @@ func (w *pluginLogWriter) Write(p []byte) (int, error) {
 			break
 		}
 		if w.buf.Len() > 0 {
-			slox.Info(w.ctx, w.buf.String(), "plugin", w.pluginName)
+			w.log.line(slox.Info, w.buf.String())
 		}
 		w.buf.Reset()
 		p = p[idx+1:]

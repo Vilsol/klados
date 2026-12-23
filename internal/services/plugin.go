@@ -1120,8 +1120,7 @@ func (s *PluginService) SetPluginStorageKey(pluginName, key, value string) error
 	if !ok {
 		return fmt.Errorf("no storage for plugin %q", pluginName)
 	}
-	st.Set(key, value)
-	return nil
+	return st.Set(key, value)
 }
 
 // DeletePluginStorageKey deletes a storage key for the named plugin.
@@ -1280,8 +1279,7 @@ func (s *PluginService) SetPluginSettings(name string, settingsJSON string) erro
 		}
 	}
 
-	st.Set("settings", settingsJSON)
-	return nil
+	return st.Set("settings", settingsJSON)
 }
 
 func (s *PluginService) GetPluginSettingsSchema(name string) (string, error) {

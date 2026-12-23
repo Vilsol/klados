@@ -221,6 +221,8 @@ host_read_response(buf_ptr, buf_len)                              // copies the 
 host_log(level, msg_ptr, msg_len)                                 // 0 debug, 1 info, 2 warn, 3 error
 ```
 
+What a guest logs, with `host_log` or on stdout and stderr, is written in one line without control characters, at most 1,000 lines in 10 s.
+
 **Plugin functions (exported by the plugin):**
 
 ```
@@ -266,10 +268,10 @@ Dispatched via `host_call` with a method name string. The method table is **buil
 | `ui.invalidate` | `{fn?, args?}`: results of the plugin's data functions are out of date; refused within a data function | always |
 | `k8s.watch` | `{context?, gvr, namespace?}` → `{watchId}` | `watch` |
 | `k8s.unwatch` | `{watchId}` | `watch` |
-| `register_template` | `{gvr, name, description, content}` | `create` (checked against the template's GVR) |
+| `register_template` | `{gvr, name, description, content}` | `create` (checked against the template's GVR); 100 for one load |
 | `storage.get` / `storage.set` / `storage.delete` / `storage.list` | `{key, value?}` | `permissions.storage` |
 | `settings.get` / `settings.set` | `{value?}`; a data function cannot change the settings, also not as the storage key `settings` | `permissions.storage` |
-| `logs.stream` | `{context?, pod, namespace, container, follow, previous, tailLines}` → `{streamId}` | `permissions.logs` |
+| `logs.stream` | `{context?, pod, namespace, container, follow, previous, tailLines}` → `{streamId}`, 16 in 10 s | `permissions.logs` |
 | `exec.open` | `{context?, pod, namespace, container, command}` → `{sessionId}`; refused on a read-only cluster | `permissions.exec` |
 | `event.subscribe` | `{event}` | `permissions.events`; only the lifecycle events below |
 
@@ -612,7 +614,7 @@ If two plugins register sidebar entries with the same label, both are shown. Ent
 
 All plugin storage is Go-managed, persisted to disk following XDG conventions. No browser localStorage is used.
 
-**Backend (Wasm):** `host_call("storage.get", ...)` / `host_call("storage.set", ...)` — routed to a file-backed key-value store at `$XDG_DATA_HOME/klados/plugins/{name}/storage.json`.
+**Backend (Wasm):** `host_call("storage.get", ...)` / `host_call("storage.set", ...)` — routed to a file-backed key-value store at `$XDG_DATA_HOME/klados/plugins/{name}/storage.json`. It holds 16 MiB, keys included; past that a `set` that makes it larger fails.
 
 **Frontend (UI):** `ctx.storage.get(key)` / `ctx.storage.set(key, value)` — RPCs to the same Go-managed store.
 

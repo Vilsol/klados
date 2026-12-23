@@ -64,6 +64,8 @@ const (
 	maxWatches          = 16
 	// maxNameBytes bounds what a write names, which is kept for the result.
 	maxNameBytes = 1 << 10
+	// maxTemplates bounds register_template for one load of a plugin.
+	maxTemplates = 100
 )
 
 type method func(ctx context.Context, req request) any
@@ -75,6 +77,7 @@ type hostAPI struct {
 	storage *PluginStorage
 	deps    HostAPIDeps
 	methods map[string]method
+	log     *guestLog
 
 	// Executor only: the cluster context of the call in progress and the
 	// response the guest has not read yet.
@@ -95,7 +98,7 @@ type hostAPI struct {
 }
 
 func newHostAPI(ctx context.Context, rt *WasmRuntime, perms PermissionSet, storage *PluginStorage, deps HostAPIDeps) *hostAPI {
-	h := &hostAPI{ctx: ctx, rt: rt, perms: perms, storage: storage, deps: deps, watches: map[int64]*pluginWatch{}, warned: map[string]time.Time{}}
+	h := &hostAPI{ctx: ctx, rt: rt, perms: perms, storage: storage, deps: deps, log: newGuestLog(ctx, rt.name), watches: map[int64]*pluginWatch{}, warned: map[string]time.Time{}}
 	h.methods = h.buildMethods()
 	return h
 }
@@ -189,17 +192,11 @@ func (h *hostAPI) hostLog(_ context.Context, mod api.Module, stack []uint64) {
 	if !ok {
 		return
 	}
-	msg := string(b)
-	switch level {
-	case 0:
-		slox.Debug(h.ctx, msg, "plugin", h.rt.name)
-	case 1:
-		slox.Info(h.ctx, msg, "plugin", h.rt.name)
-	case 2:
-		slox.Warn(h.ctx, msg, "plugin", h.rt.name)
-	default:
-		slox.Error(h.ctx, msg, "plugin", h.rt.name)
+	log := slox.Error
+	if level < 3 {
+		log = []logFunc{slox.Debug, slox.Info, slox.Warn}[level]
 	}
+	h.log.line(log, string(b))
 }
 
 func (h *hostAPI) hostCall(ctx context.Context, mod api.Module, stack []uint64) {
@@ -402,9 +399,13 @@ func (h *hostAPI) buildMethods() map[string]method {
 		}
 	}
 	if verbs["create"] && h.deps.TemplateRegistry != nil {
+		registered := 0
 		m["register_template"] = func(_ context.Context, req request) any {
 			if !h.perms.AllowsResource(req.GVR, "create") {
 				return errResp(fmt.Errorf("permission denied: create on %s", req.GVR))
+			}
+			if registered++; registered > maxTemplates {
+				return errResp(fmt.Errorf("at most %d templates per plugin", maxTemplates))
 			}
 			h.deps.TemplateRegistry.RegisterPlugin(h.rt.name, resource.Template{
 				GVR: req.GVR, Name: req.Name, Description: req.Description, Content: req.Content, Source: "plugin:" + h.rt.name,
@@ -413,7 +414,12 @@ func (h *hostAPI) buildMethods() map[string]method {
 		}
 	}
 	if h.perms.AllowsLogs() && h.deps.LogStreamer != nil {
+		// Each has a connection and a buffer until somebody comes for it, or nobody does.
+		streams := quota{n: 16, per: 10 * time.Second}
 		m["logs.stream"] = func(_ context.Context, req request) any {
+			if ok, _ := streams.take(); !ok {
+				return errResp(fmt.Errorf("at most %d log streams in %s", streams.n, streams.per))
+			}
 			c, err := h.contextFor(req)
 			if err != nil {
 				return errResp(err)
@@ -491,7 +497,9 @@ func (h *hostAPI) buildMethods() map[string]method {
 			if err := h.keepsSettings("storage.set", req.Key); err != nil {
 				return errResp(err)
 			}
-			st.Set(req.Key, req.Value)
+			if err := st.Set(req.Key, req.Value); err != nil {
+				return errResp(err)
+			}
 			return map[string]any{"ok": true}
 		}
 		m["storage.delete"] = func(_ context.Context, req request) any {
@@ -518,7 +526,9 @@ func (h *hostAPI) buildMethods() map[string]method {
 			if err := h.keepsSettings("settings.set", "settings"); err != nil {
 				return errResp(err)
 			}
-			st.Set("settings", req.Value)
+			if err := st.Set("settings", req.Value); err != nil {
+				return errResp(err)
+			}
 			return map[string]any{"ok": true}
 		}
 	}

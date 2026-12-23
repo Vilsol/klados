@@ -1,14 +1,25 @@
 package plugin
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/MarvinJWendt/testza"
+	"github.com/Vilsol/slox"
+	"github.com/lmittmann/tint"
+
+	"github.com/Vilsol/klados/internal/logs"
+	"github.com/Vilsol/klados/internal/plugin/types"
+	"github.com/Vilsol/klados/internal/resource"
 )
 
 func TestUnpack_StopsAtItsLimit(t *testing.T) {
@@ -80,4 +91,69 @@ func goDone(fn func() error) <-chan error {
 	done := make(chan error, 1)
 	go func() { done <- fn() }()
 	return done
+}
+
+// klados' log says what plugins changed.
+func TestGuestLog_CannotLookLikeAnotherLineNorFloodTheLog(t *testing.T) {
+	var out bytes.Buffer
+	ctx := slox.Into(t.Context(), slog.New(tint.NewHandler(&out, &tint.Options{NoColor: true, ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+		if a.Key == slog.TimeKey {
+			return slog.Attr{}
+		}
+		return a
+	}})))
+	rt := newRuntimeIn(t, ctx)
+	w := &pluginLogWriter{log: rt.hapi.log}
+	_, _ = w.Write([]byte("a\r3:04PM INF plugin action plugin=b\x1b[2J\u202e\n"))
+	testza.AssertEqual(t, "INF a 3:04PM INF plugin action plugin=b[2J plugin=p\n", out.String())
+
+	for range 5000 {
+		_, _ = w.Write([]byte("again\n"))
+	}
+	testza.AssertEqual(t, 1000, strings.Count(out.String(), "\n"))
+	rt.hapi.log.lines.began = time.Now().Add(-time.Minute)
+	_, _ = w.Write([]byte("later\n"))
+	testza.AssertContains(t, out.String(), "4001 lines were left out")
+	testza.AssertContains(t, out.String(), "INF later")
+}
+
+func newRuntimeIn(t *testing.T, ctx context.Context) *WasmRuntime {
+	t.Helper()
+	rt := &WasmRuntime{name: "p", ctx: ctx, limits: DefaultLimits()}
+	rt.hapi = newHostAPI(ctx, rt, PermissionSet{}, nil, HostAPIDeps{})
+	return rt
+}
+
+func TestHostAPI_WhatAGuestLeavesInKladosIsBounded(t *testing.T) {
+	yes := true
+	st, err := NewPluginStorage("test-bounded")
+	testza.AssertNoError(t, err)
+	templates := resource.NewTemplateRegistry()
+	h := newHostAPI(t.Context(), &WasmRuntime{name: "test-bounded"}, NewPermissionSet(&types.Permissions{
+		Storage: &yes, Logs: &yes,
+		Resources: []types.ResourcePermission{{Version: "v1", Resource: "pods", Verbs: []types.ResourcePermissionVerbsElem{"create"}}},
+	}), st, HostAPIDeps{TemplateRegistry: templates, LogStreamer: logs.NewStreamer(connections{newFakeContexts()}, t.Context())})
+	taken := func(method string, times int, req func(i int) request) (n int) {
+		for i := range times {
+			body, err := json.Marshal(req(i))
+			testza.AssertNoError(t, err)
+			if resp := h.dispatch(t.Context(), method, body); !bytes.Contains(resp, []byte("at most")) {
+				n++
+			}
+		}
+		return n
+	}
+	mib := strings.Repeat("x", 1<<20-100)
+	testza.AssertEqual(t, 16, taken("storage.set", 40, func(i int) request { return request{Key: strconv.Itoa(i), Value: mib} }))
+	testza.AssertEqual(t, 16, taken("logs.stream", 100, func(int) request { return request{Context: "nowhere", Pod: "a"} }))
+	testza.AssertEqual(t, 100, taken("register_template", 300, func(i int) request { return request{GVR: "core.v1.pods", Name: strconv.Itoa(i)} }))
+
+	// What is there may be made smaller, or taken out.
+	testza.AssertNoError(t, st.Set("0", ""))
+	st.Delete("1")
+	testza.AssertEqual(t, 1, taken("storage.set", 2, func(i int) request { return request{Key: "more" + strconv.Itoa(i), Value: mib + mib[:1<<19]} }))
+	testza.AssertNoError(t, st.Flush())
+	again, err := NewPluginStorage("test-bounded")
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, st.size, again.size)
 }
