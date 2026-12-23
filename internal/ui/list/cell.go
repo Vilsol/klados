@@ -3,6 +3,7 @@ package list
 import (
 	"encoding/json"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -31,6 +32,8 @@ const (
 	NotLoaded
 	Unavailable
 	Failed
+	// Chips are the texts of Parts, next to each other.
+	Chips
 )
 
 // Tone is what a value means for its reader, and so its colour.
@@ -79,17 +82,39 @@ type Cell struct {
 	Tone Tone
 	// Fraction of a Progress, 0 to 1.
 	Fraction float32
+	// Parts of a Chips; Text has all of them.
+	Parts []string
+	// Mono is a Text in the font of code, Link one that leads somewhere, Dot a
+	// Badge that is a dot before its text.
+	Mono, Link, Dot bool
 	// Containers of a Containers cell, faded when the pod is Terminating.
 	Containers  []Container
 	Terminating bool
 
-	at    time.Time // of an Age
+	at    time.Time // of an Age, or of what turn is about
 	until time.Time // when Text of an Age is no longer right
+	turn  func(c *Cell, now time.Time) (until time.Time)
+
+	turned bool // turn was asked: a zero until is never
 
 	fitted   string
 	fitWidth float32
 	fitText  string
 }
+
+// Reader makes the cells of a column that is more than one cell of a Record.
+type Reader interface {
+	Cell(rec *realtime.Record) Cell
+}
+
+// Turning is c with what turn makes of it as time goes by. at is what that
+// is about: two cells of one column that have the same show the same.
+func Turning(c Cell, at time.Time, turn func(c *Cell, now time.Time) (until time.Time)) Cell {
+	c.at, c.turn = at, turn
+	return c
+}
+
+func (c *Cell) turns() bool { return c.Kind == Age || c.turn != nil }
 
 // formatter makes cells of Records.
 type formatter struct {
@@ -123,19 +148,20 @@ func decoded[T any](known *map[string]T, raw string, decode func([]byte) T) T {
 
 // cell formats the cell of rec for col.
 func (f *formatter) cell(rec *realtime.Record, col Column) Cell {
+	if col.From != nil {
+		c := col.From.Cell(rec)
+		if c.Kind == Pending {
+			return f.pending(rec)
+		}
+		return c
+	}
 	c, ok := rec.Cell(col.ID)
 	if !ok {
 		return Cell{Kind: Unavailable, Text: "—"}
 	}
 	switch c.Kind() {
 	case realtime.CellPending:
-		switch {
-		case !rec.MetadataOnly:
-			return Cell{Kind: Pending, Text: "…"}
-		case f.details.OnDemand:
-			return Cell{Kind: NotLoaded, Text: "–"}
-		}
-		return Cell{Kind: Loading}
+		return f.pending(rec)
 	case realtime.CellUnavailable:
 		return Cell{Kind: Unavailable, Text: "—"}
 	case realtime.CellError:
@@ -168,6 +194,16 @@ func (f *formatter) cell(rec *realtime.Record, col Column) Cell {
 		}
 	}
 	return Cell{Text: text}
+}
+
+func (f *formatter) pending(rec *realtime.Record) Cell {
+	switch {
+	case !rec.MetadataOnly:
+		return Cell{Kind: Pending, Text: "…"}
+	case f.details.OnDemand:
+		return Cell{Kind: NotLoaded, Text: "–"}
+	}
+	return Cell{Kind: Loading}
 }
 
 // CellText is what a cell says, as it is, "" for nothing.
@@ -277,11 +313,18 @@ func Cut(s string, width float32, measure func(string) float32) string {
 	return strings.TrimRight(s[:ends[lo]], " ") + "…"
 }
 
-// tick brings the text of an Age up to now.
-func (c *Cell) tick(now time.Time) {
-	if c.Kind == Age && !now.Before(c.until) {
+// tick brings what turns up to now, and says whether it changed.
+func (c *Cell) tick(now time.Time) bool {
+	if !c.turns() || now.Before(c.until) || c.turn != nil && c.until.IsZero() && c.turned {
+		return false
+	}
+	text, fraction := c.Text, c.Fraction
+	if c.turn != nil {
+		c.until, c.turned = c.turn(c, now), true
+	} else {
 		c.Text, c.until = age(c.at, now)
 	}
+	return c.Text != text || c.Fraction != fraction
 }
 
 const day = 24 * time.Hour
@@ -372,7 +415,7 @@ func (f *formatter) row(rec *realtime.Record, cols []Column) *Row {
 	for i, col := range cols {
 		c := f.cell(rec, col)
 		r.Cells[i] = c
-		if col.ID != NameID && c.Text != "" && c.Kind != Age && c.Kind < Pending {
+		if col.ID != NameID && c.Text != "" && (col.From == nil || c.Text != rec.Name) && !c.turns() && (c.Kind < Pending || c.Kind == Chips) {
 			for _, s := range [...]string{", ", col.Title, " ", c.Text} {
 				label.WriteString(s)
 			}
@@ -389,7 +432,8 @@ func (r *Row) looksLike(o *Row) bool {
 	}
 	for i := range r.Cells {
 		a, b := &r.Cells[i], &o.Cells[i]
-		if a.Kind != b.Kind || !a.at.Equal(b.at) || a.Terminating != b.Terminating || (a.Kind != Age && a.Text != b.Text) || len(a.Containers) != len(b.Containers) {
+		if a.Kind != b.Kind || !a.at.Equal(b.at) || a.Terminating != b.Terminating || (!a.turns() && (a.Text != b.Text || a.Fraction != b.Fraction)) || len(a.Containers) != len(b.Containers) ||
+			a.Tone != b.Tone || a.Link != b.Link || !slices.Equal(a.Parts, b.Parts) {
 			return false
 		}
 		for j := range a.Containers {

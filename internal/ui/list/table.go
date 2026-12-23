@@ -58,6 +58,8 @@ type Options struct {
 	RowHeight float32
 	// Gutter is room before the first column, which does not scroll sideways.
 	Gutter float32
+	// Picking is how many rows the user can pick.
+	Picking Picking
 	// Query asks the source's owner for another query. It may call SetSource.
 	Query func(realtime.Sort, realtime.Filter)
 	// Save keeps what the user changed of the Layout; nil goes back to that of
@@ -85,6 +87,7 @@ type Table struct {
 	viewW, viewH   float32
 	rowH           float64
 	gutter         float32
+	picking        Picking
 	left           float32
 
 	now      time.Time
@@ -93,6 +96,7 @@ type Table struct {
 	dirty    bool // the source has news
 	waiting  bool // for the answer to a new query
 	swapped  bool // the source is a new one
+	resumed  bool // it is one for the same rows, and has not answered yet
 	answered bool // the source has answered the query
 	complete bool // it had all rows of the query once
 	filtered bool // the query it answered has a filter
@@ -129,7 +133,7 @@ type Table struct {
 // New is a Table without a source, which shows nothing yet.
 func New(o Options) *Table {
 	t := &Table{
-		query: o.Query, save: o.Save, clock: o.Now, lay: o.Layout, rowH: float64(o.RowHeight), gutter: o.Gutter,
+		query: o.Query, save: o.Save, clock: o.Now, lay: o.Layout, rowH: float64(o.RowHeight), gutter: o.Gutter, picking: o.Picking,
 		byUID: map[string]*Row{}, old: map[string]*Row{}, placed: map[string]int{}, pointer: -1,
 	}
 	if t.clock == nil {
@@ -146,9 +150,22 @@ func New(o Options) *Table {
 // the new one answers.
 func (t *Table) SetSource(src Source) {
 	t.src = src
-	t.waiting, t.swapped, t.dirty = true, true, true
+	t.waiting, t.swapped, t.resumed, t.dirty = true, true, false, true
 	t.readAt = time.Time{}
 }
+
+// Resume gives the Table a source for the query it has, after a while in which
+// nobody looked: the rows and the place on screen stay.
+func (t *Table) Resume(src Source) {
+	if !t.answered || t.waiting {
+		t.SetSource(src)
+		return
+	}
+	t.src, t.resumed, t.dirty, t.readAt = src, true, true, time.Time{}
+}
+
+// Picking is how many rows the user can pick.
+func (t *Table) Picking() Picking { return t.picking }
 
 // Columns are those that show, in order, the pinned ones first. Do not change
 // them.
@@ -179,7 +196,7 @@ func (t *Table) ToggleSort(id string) {
 // SortBy sorts by a column.
 func (t *Table) SortBy(id string, descending bool) {
 	s := realtime.Sort{ColumnID: id, Descending: descending}
-	if s == t.lay.Sort {
+	if i := t.lay.index(id); s == t.lay.Sort || i >= 0 && t.lay.Shown[i].Unsorted {
 		return
 	}
 	t.lay.Sort = s
@@ -223,7 +240,7 @@ func (t *Table) Filtered() bool { return t.filtered }
 
 func (t *Table) ask() {
 	t.version++
-	t.waiting, t.dirty = true, true
+	t.waiting, t.resumed, t.dirty = true, false, true
 	if t.query != nil {
 		t.query(t.lay.Sort, t.filter)
 	}
@@ -297,7 +314,7 @@ func (t *Table) Wake() time.Time {
 	}
 	for _, r := range t.onScreen() {
 		for i := range r.Cells {
-			if c := &r.Cells[i]; c.Kind == Age && !c.until.IsZero() {
+			if c := &r.Cells[i]; !c.until.IsZero() {
 				sooner(c.until)
 			}
 		}
@@ -305,16 +322,11 @@ func (t *Table) Wake() time.Time {
 	return at
 }
 
-// tick brings the ages on screen up to date.
+// tick brings what turns on screen up to date.
 func (t *Table) tick() {
 	for _, r := range t.onScreen() {
 		for i := range r.Cells {
-			c := &r.Cells[i]
-			if c.Kind != Age {
-				continue
-			}
-			text := c.Text
-			if c.tick(t.now); c.Text != text {
+			if r.Cells[i].tick(t.now) {
 				t.version++
 			}
 		}
@@ -398,8 +410,12 @@ func (t *Table) read() {
 	pending := t.waiting && !t.swapped
 	if tells {
 		pending = p.Pending()
+		if t.resumed && pending {
+			return
+		}
 		t.waiting = t.waiting || pending
 	}
+	t.resumed = false
 	status := t.src.Status() // before the rows: it never promises more than they hold
 	loading := !t.complete
 	details := t.format.details.Pending > 0 && !t.format.details.OnDemand
