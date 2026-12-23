@@ -481,8 +481,8 @@ func (f *Form) Refuse(r Refusal) {
 }
 
 // Wrong is all that is wrong and shown, for a screen reader.
-func (f *Form) Wrong(fields []*Field) string {
-	texts := f.Errors()
+func Wrong(errors []string, fields []*Field) string {
+	texts := slices.Clone(errors)
 	for _, field := range fields {
 		if p, _ := field.Shown(); p != "" {
 			texts = append(texts, Plain(field.Input.Label)+": "+p)

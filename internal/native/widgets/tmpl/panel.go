@@ -47,6 +47,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/plugin/ui/model"
+	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/ui/detail"
 	"github.com/Vilsol/klados/internal/ui/panelview"
 )
@@ -88,6 +89,12 @@ type Options struct {
 	Host panelview.ActionHost
 	// Tell shows news about them, wherever the user is by then (Toasts.Tell).
 	Tell func(*gui.Window, panelview.Toast)
+	// Input gives klados what is typed into a form (backend.Panel.SetInput);
+	// without one the form has only the checks that a window can do.
+	Input   func(realtime.PanelInput)
+	Sources Sources
+	// Frame is the window of a dialog that the panel is in, nil for none.
+	Frame *Frame
 	// Memory is where the user's choices are kept; the zero one keeps them for
 	// as long as the panel.
 	Memory panelview.Memory
@@ -134,6 +141,8 @@ type Panel struct {
 	asking  *panelview.Question
 	stops   map[string]kept
 	reveal  reveal
+	forms   map[string]*formView // by the key of the block
+	dialog  *dialogView
 	w       *gui.Window
 
 	// Made counts what was worked out and not only drawn again, for tests.
@@ -159,7 +168,7 @@ func New(ctx context.Context, opt Options) *Panel {
 	}
 	p := &Panel{
 		ctx: ctx, opt: opt, used: map[string]int{}, memo: map[memoKey]*memoized{},
-		secrets: map[string]*secret{}, hosts: map[hostKey]*hosted{}, asked: map[string]string{}, tables: map[string]*panelview.TableState{}, trees: map[string]*panelview.TreeState{}, stops: map[string]kept{},
+		secrets: map[string]*secret{}, hosts: map[hostKey]*hosted{}, asked: map[string]string{}, tables: map[string]*panelview.TableState{}, trees: map[string]*panelview.TreeState{}, stops: map[string]kept{}, forms: map[string]*formView{},
 	}
 	p.actions = panelview.NewActions(p.window())
 	return p
@@ -174,15 +183,30 @@ func (p *Panel) window() panelview.Window {
 				p.opt.Tell(p.w, t)
 			}
 		},
-		After: func(d time.Duration, fn func()) (stop func()) {
-			t := time.AfterFunc(d, func() { p.w.QueueCommand(func(*gui.Window) { fn() }) })
-			return func() { t.Stop() }
-		},
+		After: p.after,
+	}
+	if f := p.opt.Frame; f != nil {
+		out.Close = f.Done
 	}
 	if do := p.opt.Handlers.Action; do != nil {
 		out.Do = func(a *model.Action) { do(p.w, a) }
 	}
 	return out
+}
+
+func (p *Panel) after(d time.Duration, fn func()) (stop func()) {
+	on := true
+	t := time.AfterFunc(d, func() {
+		p.w.QueueCommand(func(*gui.Window) {
+			if on {
+				fn()
+			}
+		})
+	})
+	return func() {
+		on = false
+		t.Stop()
+	}
 }
 
 // Set shows a model, the JSON that the host evaluated. What it has in common
@@ -210,6 +234,12 @@ func (p *Panel) Close() {
 	p.closed = true
 	p.Rest()
 	clear(p.secrets)
+	for k := range p.forms {
+		p.closeForm(k)
+	}
+	if p.dialog != nil {
+		p.dialog.close()
+	}
 	p.actions.Close()
 	p.ask()
 	if p.timer != nil {
@@ -267,7 +297,7 @@ func (at Place) panel() (out []gui.View) {
 	case m.Actions != nil:
 		out = append(out, at.Block(actionsBlock("panel", m.Actions...)))
 	case m.Dialog != nil:
-		out = append(out, at.unknown("dialog"))
+		out = append(out, at.dialog(m.Dialog))
 	}
 	for i, notice := range m.Notices {
 		out = append(out, at.group(gui.ContainerCfg{ID: at.ID(fmt.Sprintf("notice-%d", i)), A11YRole: gui.AccessRoleGroup},
@@ -334,6 +364,11 @@ func (p *Panel) forget() {
 	for id, s := range p.secrets {
 		if s.frame != p.frame {
 			delete(p.secrets, id)
+		}
+	}
+	for k, v := range p.forms {
+		if v.frame != p.frame {
+			p.closeForm(k)
 		}
 	}
 	for key, h := range p.hosts {
@@ -494,6 +529,9 @@ func (at Place) Block(b *panelview.Block) (view gui.View) {
 			view = at.failure(err)
 		}
 	}()
+	if v, ok := b.V.(*model.BlockForm); ok && p.forms[b.Key] != nil {
+		return at.form(b, v)
+	}
 	switch b.State {
 	case panelview.Pending:
 		return at.skeleton(b.Type, b.Key)

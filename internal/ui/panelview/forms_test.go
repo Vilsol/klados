@@ -283,7 +283,7 @@ func TestTheSubmitOfADialog(t *testing.T) {
 	testza.AssertEqual(t, map[string]any{"name": "x"}, values)
 	end(SubmitEnd{Refused: &Refusal{Message: "No.", Fields: map[string]string{"name": "Taken.", "gone": "What?"}}})
 	testza.AssertEqual(t, "name", d.Step().Id)
-	testza.AssertEqual(t, "No. What? Name: Taken.", d.Form.Wrong(d.Fields()))
+	testza.AssertEqual(t, "No. What? Name: Taken.", Wrong(d.Errors(), d.Fields()))
 	submit()
 	end(SubmitEnd{Uncertain: "Lost."})
 	testza.AssertTrue(t, d.Uncertain == "Lost." && d.Dirty())
