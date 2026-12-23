@@ -28,9 +28,9 @@ func (a *App) clusterPage(w *gui.Window, c *look.Colors) gui.View {
 	if n := a.sh.Notice(); n != "" {
 		content = append(content, a.note("clusters:notice", n, c.Tones[4], c))
 	}
-	for i, e := range snap.KubeconfigErrors {
+	for i, e := range snap.Issues.Errors {
 		if i == 3 {
-			content = append(content, a.note("clusters:errors", counted(len(snap.KubeconfigErrors)-i, "more problem")+" in the kubeconfigs", c.Tones[5], c))
+			content = append(content, a.note("clusters:errors", counted(len(snap.Issues.Errors)-i, "more problem")+" in the kubeconfigs", c.Tones[5], c))
 			break
 		}
 		what := e.Path

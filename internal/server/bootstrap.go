@@ -21,6 +21,12 @@ func Bootstrap(ctx context.Context, hub *Hub, cfg *config.Config, sess *session.
 	if caps.ReadOnly {
 		appSvc.ForceReadOnly()
 	}
+	if caps.AskedForwards {
+		appSvc.ForwardOnlyWhenAsked()
+	}
+	if caps.Imports != "" {
+		appSvc.ImportInto(caps.Imports)
+	}
 	clusterSvc := services.NewClusterService(appSvc, sess)
 	configSvc := services.NewConfigService(ctx, cfg)
 	configSvc.SetAppService(appSvc)

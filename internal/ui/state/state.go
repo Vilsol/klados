@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 
 	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/ui/backend"
 )
 
@@ -22,8 +23,9 @@ type Snapshot struct {
 	// Contexts of the kubeconfigs in load order, each with the state of its
 	// connection (Status, Problem) and its DisplayName.
 	Contexts []cluster.KubeContext
-	// KubeconfigErrors is what in the kubeconfigs could not be loaded.
-	KubeconfigErrors []cluster.SourceError
+	// Issues is what in the kubeconfigs could not be loaded, and what is kept for
+	// contexts and applies to none.
+	Issues services.KubeconfigIssues
 
 	// Active is the context on screen, "" for none. It is always one of
 	// Contexts, connected or not.
@@ -94,8 +96,8 @@ func New(ctx context.Context, b backend.Backend, post backend.Post, changed func
 	s.endScope = end
 	s.snapshot.Store(&Snapshot{Scope: scope, Groups: groups(nil)})
 	b.WatchContexts(ctx, s.setContexts)
-	b.WatchKubeconfigErrors(ctx, func(errs []cluster.SourceError) {
-		s.update(func(n *Snapshot) { n.KubeconfigErrors = errs })
+	b.WatchIssues(ctx, func(issues services.KubeconfigIssues) {
+		s.update(func(n *Snapshot) { n.Issues = issues })
 	})
 	return s
 }

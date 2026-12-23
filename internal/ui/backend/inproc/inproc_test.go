@@ -666,13 +666,13 @@ func TestFilters_OfTheSettingsAndTheUsersOwn(t *testing.T) {
 	testza.AssertEqual(t, []string{"ns-001", "ns-000"}, again.Saved().Recent[b])
 }
 
-func TestWatchKubeconfigErrors(t *testing.T) {
+func TestWatchIssues(t *testing.T) {
 	m := uitest.New(t, two())
 	good, err := os.ReadFile(m.Kubeconfig)
 	testza.AssertNoError(t, err)
 	c := start(t, m)
 	var errs []cluster.SourceError
-	c.WatchKubeconfigErrors(t.Context(), func(e []cluster.SourceError) { errs = e })
+	c.WatchIssues(t.Context(), func(i services.KubeconfigIssues) { errs = i.Errors })
 	testza.AssertNoError(t, os.WriteFile(m.Kubeconfig, []byte("contexts: ["), 0o600))
 	c.Until(t, "the broken file", func() bool { return len(errs) == 1 })
 	testza.AssertEqual(t, m.Kubeconfig, errs[0].Path)

@@ -1,6 +1,7 @@
 package portforward
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -14,7 +15,7 @@ import (
 )
 
 // defaultRunTunnel is the tunnel layer: one SPDY port-forward to podName.
-func defaultRunTunnel(ctx context.Context, conn *cluster.Connection, namespace, podName string, localPort, remotePort int, onReady func(uint16)) error {
+func defaultRunTunnel(ctx context.Context, conn *cluster.Connection, namespace, podName string, local endpoint, remotePort int, onReady func(uint16)) error {
 	url := conn.Clientset.CoreV1().RESTClient().Post().
 		Resource("pods").
 		Namespace(namespace).
@@ -28,7 +29,7 @@ func defaultRunTunnel(ctx context.Context, conn *cluster.Connection, namespace, 
 	}
 	dialer := &ctxDialer{ctx: ctx, conn: conn, upgrader: upgrader, client: &http.Client{Transport: transport}, url: url.String()}
 
-	ports := []string{fmt.Sprintf("%d:%d", localPort, remotePort)}
+	ports := []string{fmt.Sprintf("%d:%d", local.port, remotePort)}
 
 	stopCh := make(chan struct{})
 	readyCh := make(chan struct{})
@@ -43,7 +44,7 @@ func defaultRunTunnel(ctx context.Context, conn *cluster.Connection, namespace, 
 		}
 	}()
 
-	fw, err := portforward.New(dialer, ports, stopCh, readyCh, io.Discard, io.Discard)
+	fw, err := portforward.NewOnAddresses(dialer, []string{cmp.Or(local.address, "localhost")}, ports, stopCh, readyCh, io.Discard, io.Discard)
 	if err != nil {
 		return fmt.Errorf("creating port-forwarder: %w", err)
 	}

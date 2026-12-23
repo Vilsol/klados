@@ -130,7 +130,7 @@ func harmless(t *testing.T, opt Options) {
 	// The desktop app's last cluster is not connected to.
 	_, err = s.App.ClusterManager().GetConnection(n.id)
 	testza.AssertNotNil(t, err)
-	testza.AssertNil(t, s.App.PortForwardManager())
+	testza.AssertLen(t, s.TheirForwards[n.id], 1, "shown, and not started")
 	testza.AssertLen(t, s.Plugin.ListPlugins(), 0)
 	// Its settings are used.
 	testza.AssertEqual(t, "auto", s.Settings.ResolveForCluster(n.id).VolumeBrowser.OrphanCleanupOnStartup)
@@ -138,7 +138,9 @@ func harmless(t *testing.T, opt Options) {
 	testza.AssertNoError(t, s.Cluster.Connect(n.id))
 	testza.AssertNoError(t, s.Cluster.Activate(n.id))
 	<-n.probed
+	testza.AssertLen(t, s.App.PortForwardManager().ForwardStates(n.id), 0)
 	testza.AssertNoError(t, s.Config.SetTheme("light"))
+	testza.AssertNoError(t, s.Layers.Set("", "fontSize", 20))
 	s.Close()
 
 	after := n.files(t)

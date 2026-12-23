@@ -40,6 +40,9 @@ type Backend struct {
 	wg     sync.WaitGroup
 
 	app         *services.AppService
+	clusters    *services.ClusterService
+	theirs      map[string][]config.SavedPortForward // boot.Services.TheirForwards
+	theirPaths  []string
 	resource    *services.ResourceService
 	plugin      *services.PluginService
 	hub         *server.Hub
@@ -68,7 +71,7 @@ var _ backend.Backend = (*Backend)(nil)
 // services are closed.
 func New(svc *boot.Services, post backend.Post) *Backend {
 	b := &Backend{
-		post: post, app: svc.App, resource: svc.Resource, plugin: svc.Plugin, hub: svc.Hub, rt: svc.Realtime, session: svc.Session, settings: svc.Settings, layers: svc.Layers,
+		post: post, app: svc.App, clusters: svc.Cluster, theirs: svc.TheirForwards, theirPaths: svc.TheirPaths, resource: svc.Resource, plugin: svc.Plugin, hub: svc.Hub, rt: svc.Realtime, session: svc.Session, settings: svc.Settings, layers: svc.Layers,
 		bulk: services.NewBulkForApp(svc.App), writes: svc.AllowsWrites,
 		views: svc.Realtime.Views, objects: svc.Realtime.Objects,
 		saves: saves{wake: newPoker()}, exec: svc.Exec, volumes: svc.VolumeBrowser, metrics: svc.Metrics, schema: svc.Schema,
@@ -99,6 +102,7 @@ func New(svc *boot.Services, post backend.Post) *Backend {
 	b.connections = newConnections(b, svc.Cluster)
 	b.spawn(b.connections.run)
 	b.spawn(func() { b.saves.run(b.ctx) })
+	b.spawn(func() { b.keepForwards(b.ctx) })
 	return b
 }
 
@@ -384,14 +388,6 @@ func (b *Backend) WatchContexts(ctx context.Context, fn func([]cluster.KubeConte
 		p := newPoker()
 		defer b.connections.subscribe(p)()
 		follow(ctx, b, p, b.connections.current, deepEqual, fn)
-	})
-}
-
-func (b *Backend) WatchKubeconfigErrors(ctx context.Context, fn func([]cluster.SourceError)) {
-	b.watch(ctx, func(ctx context.Context) {
-		p := newPoker()
-		defer b.connections.subscribe(p)()
-		follow(ctx, b, p, func() []cluster.SourceError { return b.app.ClusterManager().Issues().Errors }, deepEqual, fn)
 	})
 }
 

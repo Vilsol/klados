@@ -21,6 +21,12 @@ type Capabilities struct {
 	Mode           string // "desktop" | "server"
 	// ReadOnly makes every cluster read-only (services.AppService.ForceReadOnly).
 	ReadOnly bool
+	// AskedForwards starts a port-forward only when the user says so, and none by a
+	// connect (portforward.Manager.OnlyWhenAsked).
+	AskedForwards bool
+	// Imports is the folder beside config.json that kubeconfigs are imported into,
+	// "" for "kubeconfigs".
+	Imports string
 	// NoPlugins loads none (services.PluginService.Disable).
 	NoPlugins bool
 	// NoOrphanScan: a new connection does not set off the search for volume

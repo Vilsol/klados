@@ -57,6 +57,7 @@ import (
 	"github.com/Vilsol/klados/internal/logs"
 	"github.com/Vilsol/klados/internal/metrics"
 	"github.com/Vilsol/klados/internal/plugin"
+	"github.com/Vilsol/klados/internal/portforward"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/export"
 	"github.com/Vilsol/klados/internal/resource"
@@ -76,8 +77,18 @@ type Backend interface {
 	// the state of its connection and what is wrong with it (Status, Problem).
 	WatchContexts(ctx context.Context, fn func([]cluster.KubeContext))
 
-	// WatchKubeconfigErrors gives what in the kubeconfigs could not be loaded.
-	WatchKubeconfigErrors(ctx context.Context, fn func([]cluster.SourceError))
+	// WatchIssues gives what in the kubeconfigs could not be loaded, and what
+	// klados keeps under names of contexts and applies to none. What becomes of
+	// the latter is decided in the desktop app: it is in its config.json.
+	WatchIssues(ctx context.Context, fn func(services.KubeconfigIssues))
+	// AddKubeconfig adds a file, or a copy of a text that klados keeps, and gives
+	// the number of contexts that are new, or why it cannot be used, once. This
+	// client alone knows of it. An import that has all of an older one takes its
+	// place. RemoveKubeconfig takes out one that was added here (OwnKubeconfig),
+	// with what is set for its contexts, and deletes it if it is a copy.
+	AddKubeconfig(ctx context.Context, from NewKubeconfig, fn func(int, error))
+	RemoveKubeconfig(ctx context.Context, path string, fn func(error))
+	OwnKubeconfig(path string) (own, imported bool)
 
 	// Connect connects the context, or, if it has a connection, asks its
 	// cluster again now ("Retry now"). Disconnect ends the connection. What
@@ -246,6 +257,18 @@ type Backend interface {
 	// RefusedRevision says that another state took that one's place.
 	PanelText(ctx context.Context, req services.PanelTextRequest, fn func(string, error))
 
+	// WatchForwards gives the port-forwards of a context: those of this client,
+	// then those of config.json, which are the desktop app's and never run here.
+	WatchForwards(ctx context.Context, id cluster.ContextID, fn func([]Forward))
+	// ForwardPorts reads the TCP ports of a pod, a Service or a workload, once.
+	ForwardPorts(ctx context.Context, ref realtime.ObjectRef, fn func([]ForwardPort, error))
+	// StartForward makes a port-forward and gives it, or why not, once: it runs
+	// from then on (portforward.Manager), whatever becomes of ctx, until it is
+	// stopped or its cluster is disconnected. ChangeForward stops one, starts it
+	// again or removes it. ctx is that of the window.
+	StartForward(ctx context.Context, f portforward.ForwardSpec, fn func(portforward.ForwardSpec, error))
+	ChangeForward(ctx context.Context, id cluster.ContextID, forward string, to ForwardChange, fn func(error))
+
 	// OnTopics gives every event published from now on on the named topics
 	// (CLAUDE.md, "Events"), one after another, none skipped. It is for news
 	// that no other method gives.
@@ -292,6 +315,31 @@ type Backend interface {
 	// context, "" for those of all.
 	SaveFilters(id cluster.ContextID, gvr string, filters []config.SavedFilter)
 }
+
+// NewKubeconfig is one to add: a file where it is, or a text.
+type NewKubeconfig struct{ Path, Text string }
+
+// Forward is a port-forward.
+type Forward struct {
+	portforward.ForwardSpec
+	// Own: it is this client's.
+	Own bool
+}
+
+// ForwardPort is a port of an object that can be forwarded, 0 for none.
+type ForwardPort struct {
+	Port            int
+	Name, Container string
+}
+
+// ForwardChange is what ChangeForward does.
+type ForwardChange int
+
+const (
+	RunForward ForwardChange = iota
+	StopForward
+	RemoveForward
+)
 
 // ProblemKubeconfig is the Problem of a context whose kubeconfig entry cannot
 // be used: Connect failed without asking the cluster.

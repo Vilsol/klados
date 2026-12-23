@@ -15,7 +15,7 @@ import (
 func busyPort(h *harness) *atomic.Bool {
 	var busy atomic.Bool
 	busy.Store(true)
-	h.m.checkPort = func(int) error {
+	h.m.checkPort = func(endpoint) error {
 		if busy.Load() {
 			return errors.New("local port 18080 is not available: address already in use")
 		}

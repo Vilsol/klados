@@ -62,9 +62,9 @@ func TestSupervisor(t *testing.T) {
 			},
 		},
 		{
-			name:  "reconnecting shows the drop reason",
-			objs:  []runtime.Object{makePod("api-7f9c-x2", "Running", true, time.Now())},
-			fwd:   config.SavedPortForward{ID: "f", TargetKind: "pod", TargetName: "api-7f9c-x2"},
+			name: "reconnecting shows the drop reason",
+			objs: []runtime.Object{makePod("api-7f9c-x2", "Running", true, time.Now())},
+			fwd:  config.SavedPortForward{ID: "f", TargetKind: "pod", TargetName: "api-7f9c-x2"},
 			// The retry dials but never becomes ready.
 			steps: []tunnelStep{{ready: true, block: true, release: release, err: errors.New("connection reset by peer")}, {block: true}},
 			during: func(h *harness) {
@@ -261,7 +261,7 @@ func TestLateReadyFromDeadTunnelIsIgnored(t *testing.T) {
 	h := newHarness(t, makePod("p", "Running", true, time.Now()))
 	h.m.backoffMin = time.Hour
 	late := make(chan func(uint16), 1)
-	h.m.tunnel = func(_ context.Context, _ *cluster.Connection, _, _ string, _, _ int, onReady func(uint16)) error {
+	h.m.tunnel = func(_ context.Context, _ *cluster.Connection, _, _ string, _ endpoint, _ int, onReady func(uint16)) error {
 		late <- onReady
 		return errors.New("dial failed")
 	}
@@ -345,7 +345,7 @@ func TestStart(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t, sts, plain)
 			if tc.portErr != nil {
-				h.m.checkPort = func(int) error { return tc.portErr }
+				h.m.checkPort = func(endpoint) error { return tc.portErr }
 			}
 			tc.spec.ContextName = "ctx1"
 			tc.spec.Namespace = "default"
@@ -464,4 +464,25 @@ func TestPublish_TopicsUnderID(t *testing.T) {
 	testza.AssertFalse(t, spec.Enabled)
 	testza.AssertEqual(t, "kprod", spec.ContextName)
 	testza.AssertTrue(t, got["portforward:kprod:updated"] != nil)
+}
+
+// In a client that runs beside the desktop app a forward runs only from the moment
+// the user starts it until its cluster is disconnected.
+func TestOnlyWhenAsked(t *testing.T) {
+	h := newHarness(t, makePod("web", "Running", true, time.Now()))
+	h.m.OnlyWhenAsked()
+	h.save(config.SavedPortForward{ID: "a", TargetKind: "pod", TargetName: "web", LocalPort: 8080})
+	testza.AssertNoError(t, h.m.Disable("ctx1", "a"))
+	h.m.ConnectContext("ctx1")
+	testza.AssertEqual(t, StatusStopped, h.state("a").Status)
+	_, err := h.m.Enable("ctx1", "a")
+	testza.AssertNoError(t, err)
+	h.waitStatus("a", StatusActive)
+	h.m.DisconnectContext("ctx1")
+	h.m.ConnectContext("ctx1")
+	states := h.m.ForwardStates("ctx1")
+	testza.AssertLen(t, states, 1)
+	testza.AssertEqual(t, StatusStopped, states[0].Status)
+	testza.AssertEqual(t, 1, h.tun.callCount())
+	testza.AssertLen(t, h.lastSnapshot(), 0)
 }
