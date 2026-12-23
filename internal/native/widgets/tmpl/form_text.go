@@ -235,11 +235,15 @@ func (k control) file(at Place) gui.View {
 				w.InvalidateLayout()
 			}}.View(at, at.Icon("x", "", 14, c.Muted)))
 		}
-	} else if f.Input.Accept != nil {
-		in := at.In(max(room, 60))
-		line = append(line, in.sized(in.Width, in.Line(strings.Join(f.Input.Accept, ", ")+", at most "+size(panelview.MaxFile(f.Input)), Ink{Color: c.Muted}, "")))
 	}
 	out := []gui.View{at.row(8, line...)}
+	if f.Draft.File == nil {
+		hint := "At most " + size(panelview.MaxFile(f.Input))
+		if len(f.Input.Accept) > 0 {
+			hint = panelview.Head(panelview.Plain(strings.Join(f.Input.Accept, ", ")), 200) + ", at most " + size(panelview.MaxFile(f.Input))
+		}
+		out = append(out, at.Text(hint, Ink{Color: c.Muted}))
+	}
 	if why := v.files[f.ID]; why != "" {
 		out = append(out, at.live(k.id+"-refused", why, c.Bad))
 	}

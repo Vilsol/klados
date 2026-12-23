@@ -632,6 +632,8 @@ func (at Place) skeleton(kind, key string) gui.View {
 	switch kind {
 	case "text":
 		content = bar(at.Width*2/3, 12)
+	case "input":
+		content = bar(at.Width, 30)
 	case "fields":
 		content = at.cells(columnsFor(at.Width, 160, 24, 3), 24, 12, func(int, Place) []gui.View { return []gui.View{pair(bar(64, 12), bar(112, 12))} }, 3)
 	case "stats":

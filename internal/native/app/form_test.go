@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"github.com/go-gui-org/go-gui/gui/backend/soft"
 
 	"github.com/Vilsol/klados/internal/native/look"
+	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 )
 
@@ -389,6 +391,37 @@ func TestADialogWhoseObjectIsGone(t *testing.T) {
 	u.sees("text", "kept")
 	u.press("Enter")
 	u.sees("group", "Step 1 of 2: What")
+}
+
+// What was typed stays, whatever becomes of the plugin and the object.
+func TestADialogKeepsWhatWasTyped(t *testing.T) {
+	u, prod := templated(t, true, dialogTab)
+	u.click("button", "Annotate")
+	u.isAt("textbox", "Text")
+	u.types("kept")
+	d := u.client.dialog
+	u.check("the plugin goes and comes back", func(u *user) {
+		d.see(realtime.PanelState{Ended: errors.New("the plugin marker was disabled")})
+		u.sees("text", "the plugin marker was disabled")
+		u.sees("text", "kept")
+		u.reads("button", "Next", "the plugin marker was disabled")
+		u.click("button", "Try again")
+		u.misses("text", "the plugin marker was disabled")
+		u.sees("text", "kept")
+		u.click("textbox", "Text")
+		u.press("Enter")
+		u.sees("text", "Will say kept from "+pod(0)) // klados has it again
+	})
+	u.check("another object gets the name", func(u *user) {
+		st := d.state
+		st.TargetUID = "another"
+		d.see(st)
+		u.sees("text", pod(0)+" was deleted, and another object has its name now. What you entered stays here, and is not sent to the new one.")
+		u.sees("text", "Will say kept from "+pod(0))
+		u.reads("button", "Save", "another object")
+		u.press("Ctrl+Enter")
+		testza.AssertEqual(t, 0, patched(prod))
+	})
 }
 
 // Read-only, which this client is unless it was started otherwise: everything

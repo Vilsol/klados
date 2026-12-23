@@ -216,6 +216,9 @@ func (a *App) Close(w *gui.Window) {
 	if a.list != nil {
 		a.list.Close()
 	}
+	if a.dialog != nil {
+		a.dialog.close()
+	}
 	if a.page != nil {
 		a.page.close()
 	}

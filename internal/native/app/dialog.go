@@ -27,8 +27,7 @@ import (
 // becomes of the object, the cluster and the plugin.
 type dialog struct {
 	a     *App
-	from  *panelTab // that the action was in
-	name  string    // the action's, for as long as the dialog has no title
+	name  string // the action's, for as long as the dialog has no title
 	req   realtime.PanelRequest
 	uid   string // the object it was opened for: nothing is sent to another one
 	p     *tmpl.Panel
@@ -50,9 +49,14 @@ type dialog struct {
 // late is when a dialog is shown without its model.
 const late = 150 * time.Millisecond
 
+// openDialog opens one for an action of t, in place of the one that is open.
 func (a *App) openDialog(t *panelTab, act *model.Action) {
+	if a.dialog != nil {
+		a.leaveDialog(func() { a.openDialog(t, act) })
+		return
+	}
 	req, _ := t.shown()
-	d := &dialog{a: a, from: t, name: panelview.Plain(act.Label), uid: req.TargetUID, since: a.now()}
+	d := &dialog{a: a, name: panelview.Plain(act.Label), uid: req.TargetUID, since: a.now()}
 	d.req = t.request()
 	d.req.TemplateID += "#" + panelview.Or(act.Dialog, "")
 	if act.Params != nil {
