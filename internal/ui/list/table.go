@@ -60,6 +60,9 @@ type Options struct {
 	Gutter float32
 	// Picking is how many rows the user can pick.
 	Picking Picking
+	// Follows: the newest rows come first. At the top only a selected row holds
+	// its place, not the one under the pointer.
+	Follows bool
 	// Query asks the source's owner for another query. It may call SetSource.
 	Query func(realtime.Sort, realtime.Filter)
 	// Save keeps what the user changed of the Layout; nil goes back to that of
@@ -88,6 +91,7 @@ type Table struct {
 	rowH           float64
 	gutter         float32
 	picking        Picking
+	follows        bool
 	left           float32
 
 	now      time.Time
@@ -133,7 +137,7 @@ type Table struct {
 // New is a Table without a source, which shows nothing yet.
 func New(o Options) *Table {
 	t := &Table{
-		query: o.Query, save: o.Save, clock: o.Now, lay: o.Layout, rowH: float64(o.RowHeight), gutter: o.Gutter, picking: o.Picking,
+		query: o.Query, save: o.Save, clock: o.Now, lay: o.Layout, rowH: float64(o.RowHeight), gutter: o.Gutter, picking: o.Picking, follows: o.Follows,
 		byUID: map[string]*Row{}, old: map[string]*Row{}, placed: map[string]int{}, pointer: -1,
 	}
 	if t.clock == nil {
@@ -540,7 +544,7 @@ func (t *Table) hold(off int) []realtime.Anchor {
 	first, end := t.window()
 	pin := -1
 	switch {
-	case t.pointer >= 0 && !t.keyboard:
+	case t.pointer >= 0 && !t.keyboard && !(t.follows && t.top <= 0):
 		pin = t.RowAt(t.pointer)
 	case t.sel.valid:
 		pin = t.indexOf(t.sel.key.UID)

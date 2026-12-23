@@ -111,6 +111,7 @@ func (s *Shell) kindCommands(snap *state.Snapshot) []Command {
 		}
 	}
 	in(snap.Custom)
+	add(eventStream)
 	return out
 }
 

@@ -65,9 +65,10 @@ type Shell struct {
 	Store   *state.Store
 	Sidebar Sidebar
 
-	ctx context.Context
-	b   backend.Backend
-	opt Options
+	ctx  context.Context
+	b    backend.Backend
+	post backend.Post
+	opt  Options
 
 	places []Place // the last ones, and those gone back from
 	at     int
@@ -85,7 +86,7 @@ type Shell struct {
 
 // New is the state of a window over b, until ctx ends.
 func New(ctx context.Context, b backend.Backend, post backend.Post, opt Options) *Shell {
-	s := &Shell{ctx: ctx, b: b, opt: opt, places: []Place{{}}, kinds: map[cluster.ContextID]string{}}
+	s := &Shell{ctx: ctx, b: b, post: post, opt: opt, places: []Place{{}}, kinds: map[cluster.ContextID]string{}}
 	for id, gvr := range b.Saved().Kinds {
 		s.kinds[id] = gvr
 	}
@@ -351,6 +352,9 @@ func (s *Shell) Object() *Object {
 
 // Label is what a kind is called: as in the sidebar, or its Kind.
 func (s *Shell) Label(gvr string) string {
+	if gvr == eventStream.GVR {
+		return eventStream.Label
+	}
 	snap := s.Snapshot()
 	for _, g := range snap.Groups {
 		for _, k := range g.Kinds {
