@@ -367,6 +367,8 @@ The enrichment keeps the **last output of each object per plugin** (`internal/pl
 
 Plugin descriptors (YAML files referenced in `extensions.descriptors`) follow the built-in descriptor format (columns with CEL expressions, `id`, `sortExpr`, `inputs`, overview fields, actions). When a plugin has a descriptor for a GVR, its columns **replace** the built-in columns of that GVR and its overview fields are **added** after the built-in ones (on the server, which computes them, and in the frontend, which lists them).
 
+`actions` may name `delete`, `restart` and `scale`. These are klados' own: they have its labels and questions, and the plugin needs no permission for them. Any other is left out with a warning on the plugin's page.
+
 **`loadPlan`** (docs/REALTIME_REDESIGN.md section 22.3). A descriptor for a GVR that has no built-in descriptor (the plugin's own CRDs) may declare how the list loads it: steps that partition the kind by a field selector, each loaded in full or as metadata only, and an opt-out of the metadata-first setting. For a built-in GVR the plugin's `loadPlan` is ignored, so a plugin cannot make pods load as metadata.
 
 ```yaml

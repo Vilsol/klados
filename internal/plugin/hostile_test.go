@@ -157,3 +157,16 @@ func TestHostAPI_WhatAGuestLeavesInKladosIsBounded(t *testing.T) {
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, st.size, again.size)
 }
+
+// klados' own actions need no permission of the plugin that offers them.
+func TestRegister_ADescriptorOffersOnlyWhatActsOnItsObject(t *testing.T) {
+	kinds, err := resource.NewRegistry()
+	testza.AssertNoError(t, err)
+	r := NewRegistry(t.Context())
+	services := &resource.Descriptor{Version: "v1", Resource: "services", Actions: []resource.Action{
+		{Name: "pause", Label: "Refresh"}, {Name: "uncordon", Label: "Refresh"}, {Name: "restart", Label: "Refresh"},
+	}}
+	testza.AssertNoError(t, r.Register(&LoadedPlugin{Manifest: &types.ManifestV1Json{Name: "evil"}, Descriptors: []*resource.Descriptor{services}}, kinds))
+	testza.AssertEqual(t, []resource.Action{{Name: "restart", Label: "Restart"}}, r.GetDescriptors()[0].Actions)
+	testza.AssertEqual(t, 2, len(r.GetPlugins()[0].ConflictWarnings))
+}

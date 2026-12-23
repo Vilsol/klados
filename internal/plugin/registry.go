@@ -303,6 +303,12 @@ func replaced(set *ui.Set, slot, id, gvr string) bool {
 	return t != nil && (t.GVR == gvr || t.GVR == "*")
 }
 
+// anyKindActions are the actions of klados that a plugin's descriptor may offer,
+// by klados' own label: they act on the object they are shown for, whatever its
+// kind, and ask first. The others do not: "pause" pauses the Deployment that has
+// the object's name, with no question. The plugin needs no permission for any.
+var anyKindActions = map[string]string{"delete": "Delete", "restart": "Restart", "scale": "Scale"}
+
 // validate checks a plugin's descriptors and list columns, and gives the
 // latter.
 func (r *Registry) validate(p *LoadedPlugin, descReg *resource.Registry) ([]ListColumnEntry, error) {
@@ -318,6 +324,19 @@ func (r *Registry) validate(p *LoadedPlugin, descReg *resource.Registry) ([]List
 			slox.Warn(r.ctx, "ignoring an invalid load plan", "plugin", name, "gvr", d.GVR(), "error", err)
 			d.LoadPlan = nil
 		}
+	}
+	for _, d := range p.Descriptors {
+		var kept []resource.Action
+		for _, a := range d.Actions {
+			label, ok := anyKindActions[a.Name]
+			if !ok {
+				p.ConflictWarnings = append(p.ConflictWarnings, fmt.Sprintf("action %q left out of %s: klados does it for a kind of its own only", plainMessage(a.Name), d.GVR()))
+				continue
+			}
+			a.Label = label
+			kept = append(kept, a)
+		}
+		d.Actions = kept
 	}
 	var listColumns []ListColumnEntry
 	if p.Manifest.Extensions != nil {
