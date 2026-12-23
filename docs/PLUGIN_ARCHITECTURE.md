@@ -236,7 +236,7 @@ plugin_data(ptr, len) -> u64            // optional: a data function, packed as 
 plugin_action(ptr, len) -> u64          // optional: a command of a template's action, packed
 ```
 
-`plugin_data` and `plugin_action` came with host 2.1.0 and are an addition to ABI 2: a module without them loads and runs as before. A plugin that needs them, or `ui.invalidate` or `k8s.patch`, says `"minHostVersion": "2.1.0"`: an older klados then refuses it with "requires host >= 2.1.0". Built with the current SDK and without that line it loads there too, and only what needs them does not work.
+`plugin_data` and `plugin_action` came with host 2.1.0 and are an addition to ABI 2: a module without them loads and runs as before. A plugin that needs them, or `ui.invalidate` or `k8s.patch`, says `"minHostVersion": "2.1.0"`: an older klados then refuses it with "requires host >= 2.1.0". Built with the current SDK and without that line it loads there too, and only what needs them does not work. Host 2.2.0 added operations in the same way: the status `running` of `plugin_action`.
 
 ABI version: the host checks `plugin_abi_version` before anything else (`internal/plugin/version.go`, `ABIVersion`). A module without the export was built for ABI 1, the one before this; a module reporting another version was built for another klados. Either way the load fails before any guest code runs, the plugin is shown as errored with "built for an older plugin ABI (version N), which this klados cannot run, so the plugin is switched off. Rebuild it with the current klados plugin SDK (ABI 2) and reinstall it, or install a release of it built for ABI 2; then reload it here" (or "newer than this klados supports ... Update klados"), and it contributes nothing: no descriptors, columns, tabs or enrichers. Every incompatible ABI change bumps `ABIVersion` and the SDK's constant together.
 
@@ -248,7 +248,7 @@ Memory ownership: for every export call the host allocates the input with `plugi
 | `plugin_on_event` | `{"event": "<name>", "payload": <json>}` |
 | `plugin_command` | `{"id": "<command id>", "context": "<context id>", "contextName": "<kubeconfig context name>"}` |
 | `plugin_data` | `{"fn", "context", "contextName", "target": {"gvr", "namespace", "name", "uid", "resourceVersion"} or null, "args": {...}, "settings": {...}}` → `{"data": <any>}` or `{"error": "…"}` (docs/PLUGIN_UI.md, 6.1) |
-| `plugin_action` | `{"id", "invocationId", "context", "contextName", "target" or null, "args": {...}, "input": {...}, "settings": {...}}` → `{"status": "ok", "error" or "sent", "message", "fieldErrors", "data", "refresh"}` (docs/PLUGIN_UI.md, 6.2) |
+| `plugin_action` | `{"id", "invocationId", "context", "contextName", "target" or null, "args": {...}, "input": {...}, "settings": {...}, "operation"?: {"id", "step", "cancel"}}` → `{"status": "ok", "error", "sent" or "running", "message", "fieldErrors", "data", "refresh", "operation"?: {"id", "message", "fraction", "next"}}` (docs/PLUGIN_UI.md, 6.2; `operation` 6.3) |
 
 Modules must be **WASI reactors**: `_initialize` is called once, `main` never. Build standard Go plugins with `GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared`. A TinyGo command module (exporting `_start`) is run once with `proc_exit(0)` ignored.
 

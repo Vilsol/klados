@@ -922,6 +922,7 @@ async function pluginChecks(browser) {
   }
   await templateChecks(browser);
   await windowChecks(browser);
+  await operationChecks(browser);
   await dialogChecks(browser);
 }
 
@@ -1280,6 +1281,57 @@ async function windowChecks(browser) {
       await plugin("h1").waitFor({timeout: 60_000});
       await widget("statusBar").getByText("Node Annotator v0.1.0").waitFor();
       assert(await page.evaluate(() => window.__sameWindow), "the page was loaded anew");
+    });
+  } finally {
+    await page.context().close();
+    await server.stop();
+  }
+}
+
+/**
+ * An operation of a plugin (docs/PLUGIN_UI.md, 6.3): the node-annotator example
+ * marks 60 nodes in 15 steps.
+ */
+async function operationChecks(browser) {
+  const state = join(root, "state-operation");
+  installAnnotator(join(state, "data", "klados", "plugins", "node-annotator"));
+  const server = await startServer({spec: "pods=20,nodes=60,churn=0", state});
+  const page = await newPage(browser, server);
+  const pagePath = `/c/${server.ctx}/p/node-annotator/nodes`;
+  const plugin = page.locator('[data-plugin-page="template:node-annotator/page/nodes"]');
+  try {
+    await check("an operation shows how it goes on every page, and can be cancelled", async () => {
+      await page.goto(`http://${server.addr}/#${pagePath}`);
+      const operation = page.getByRole("region", {name: "Operations of plugins"}).getByRole("article", {name: "Check all nodes"});
+      const start = async () => {
+        await plugin.getByRole("button", {name: "Check all nodes"}).click();
+        await page.getByRole("alertdialog").getByRole("button", {name: "Run", exact: true}).click();
+        await operation.getByRole("progressbar").waitFor();
+      };
+      await start();
+      await operation.getByText("The plugin says:").waitFor();
+      await page.evaluate((ctx) => {
+        location.hash = `/c/${ctx}/core.v1.pods`;
+      }, server.ctx);
+      await until("it goes on elsewhere", async () => Number(await operation.getByRole("progressbar").getAttribute("aria-valuenow")) > 15);
+      await operation.getByRole("button", {name: "Cancel Check all nodes"}).click();
+      await until("the result", async () => (await operation.getByRole("progressbar").count()) === 0);
+      const result = await operation.locator("p").last().textContent();
+      assert(/^Changed \d+ nodes: .* It ended early: it was cancelled\. The plugin says: \d+ of \d+ nodes are left$/.test(result), result);
+      await operation.getByRole("button", {name: "Dismiss Check all nodes"}).click();
+      await operation.waitFor({state: "detached"});
+
+      // On the plugin's page, and of a cluster that turns read-only.
+      await page.goto(`http://${server.addr}/#${pagePath}`);
+      await start();
+      await setReadOnly(page, server.ctx, true);
+      await operation.getByText(/^Changed \d+ nodes: .*read-only/).waitFor();
+      await page.evaluate(() => {
+        location.hash = "/plugins";
+      });
+      await page.locator('[data-plugin="node-annotator"]').getByText(/it was cancelled/).waitFor();
+      await operation.getByRole("button", {name: "Dismiss Check all nodes"}).click();
+      await setReadOnly(page, server.ctx, false);
     });
   } finally {
     await page.context().close();
