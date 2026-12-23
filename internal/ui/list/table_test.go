@@ -635,7 +635,15 @@ func TestBeginsScrolled(t *testing.T) {
 		table.Frame(800, 50)
 		testza.AssertEqual(t, 0.0, table.Top())
 		testza.AssertEqual(t, top, table.Place())
+		r.view.SetStatus(realtime.Status{State: realtime.StatePartial})
 		table.SetSource(r.view)
+		table.Frame(800, 50)
+		testza.AssertEqual(t, 0.0, table.Top(), "more rows may come above")
+		r.view.SetStatus(realtime.Status{State: realtime.StateLive})
+		table.Changed()
+		r.now = r.now.Add(time.Second)
+		table.Poll()
+		r.now = r.now.Add(time.Second)
 		table.Frame(800, 50)
 		return table
 	}

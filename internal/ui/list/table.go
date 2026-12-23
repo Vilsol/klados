@@ -356,10 +356,10 @@ func (t *Table) tick() {
 	}
 }
 
-// comeBack scrolls to Options.Top, once there are enough rows or all, and those
-// that the filter finds.
+// comeBack scrolls to Options.Top, once all rows that the filter finds are there:
+// before that more would come above, and take the place along.
 func (t *Table) comeBack() {
-	if t.begin > 0 && t.total > 0 && !t.waiting && t.filterAt.IsZero() && (t.shown.state == realtime.StateLive || t.MaxTop() >= t.begin) {
+	if t.begin > 0 && t.total > 0 && !t.waiting && t.filterAt.IsZero() && (t.shown.state == realtime.StateLive || t.shown.state == realtime.StatePolling) {
 		t.scrollTo(t.begin)
 		t.read()
 	}

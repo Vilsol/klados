@@ -311,7 +311,8 @@ func TestCloseAndComeBack(t *testing.T) {
 	release()
 	r = open(t, m, 0, 0)
 	testza.AssertEqual(t, 900, r.WindowCfg().Width)
-	testza.AssertEqual(t, shell.Place{Context: id, GVR: synthetic.GVRDeployments}, r.sh.Place())
+	testza.AssertEqual(t, shell.Place{Context: id, GVR: synthetic.GVRDeployments, Object: shell.ObjectID{GVR: synthetic.GVRPods, Namespace: "ns-001", Name: "pod-0000001"}}, r.sh.Place())
+	r.sh.CloseObject()
 	r.rows(1)
 	r.focused(listRows)
 }

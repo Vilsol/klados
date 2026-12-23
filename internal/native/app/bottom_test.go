@@ -308,7 +308,7 @@ func TestSizeOfTheBottomPanel(t *testing.T) {
 	})
 	u.client.close()
 	again := start(t, u.client.m)
-	again.sees("text", "Nothing is open here")
+	again.sees("textarea", log) // that was open
 	testza.AssertEqual(t, 160, int(again.wait("group", "Bottom panel", "there", func(thing) bool { return true }).H))
 }
 
