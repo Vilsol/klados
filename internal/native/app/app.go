@@ -86,8 +86,7 @@ type App struct {
 	pages  int
 	held   held
 	chosen map[string]string
-	// createForms are the forms that plugins have for new objects of a kind; nil:
-	// the client has no plugins.
+	// createForms are the forms that plugins have for new objects of a kind.
 	createForms func(gvr string) []createForm
 	makerPanel  panelOpener                             // nil: the backend's
 	tabsOf      func(*resource.Descriptor) []detail.Tab // detail.Tabs

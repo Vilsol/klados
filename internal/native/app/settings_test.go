@@ -159,11 +159,13 @@ func TestSettings_WhereItStarts(t *testing.T) {
 func TestTextSize_EverythingStaysInItsPlace(t *testing.T) {
 	t.Cleanup(func() { gui.SetTheme(look.ThemeDark) })
 	t.Setenv("NATIVE_SCREENSHOTS", t.TempDir()) // texts are measured with the font
-	m := uitest.New(t, two())
+	m := installed(t, uitest.New(t, two()), map[string]pluginFiles{"kit": kit, "tuned": tuned})
 	settings(t, `{"schemaVersion":1,"theme":"dark"}`)
 	u := start(t, m)
 	u.click("item", "prod")
 	u.reads("grid", "Pods", "Live")
+	u.sees("group", "Kit notice")
+	u.sees("text", "kit: 30")
 	u.click("item", "pod-0000029")
 	u.sees("group", "Overview of Pod pod-0000029")
 	check := func(where string, size int) {
@@ -201,9 +203,17 @@ func TestTextSize_EverythingStaysInItsPlace(t *testing.T) {
 		check("the namespaces", size)
 		u.press("Escape", "Ctrl+,")
 		check("the settings", size)
-		u.press("Escape", "Alt+Home")
+		u.client.openSettings("", ofPlugin+"tuned")
+		u.sees("textbox", "Every")
+		check("the settings of a plugin", size)
+		u.toPlugins()
+		check("the plugins", size)
+		u.client.sh.OpenPlugin(pageOf("kit", "all"))
+		u.sees("text", "zone none has 30 pods")
+		check("a page of a plugin", size)
+		u.press("Alt+Home")
 		check("the clusters", size)
-		u.press("Alt+Left")
+		u.press("Alt+Left", "Alt+Left", "Alt+Left", "Alt+Left")
 		u.reads("grid", "Pods", "Live")
 	}
 }

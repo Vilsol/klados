@@ -42,8 +42,8 @@ type slotPanel struct {
 
 // added is what plugins have open in the window.
 type added struct {
-	header, status, banners, menu, commands, badges, page, fields, acts slots
-	shown                                                               []*slotPanel // all of them
+	header, status, banners, menu, commands, badges, page, fields, acts, settings slots
+	shown                                                                         []*slotPanel // all of them
 	// tended have no place any more, and something under way.
 	tended []*slotPanel
 	away   map[string]bool // the banners that the user put away
@@ -114,6 +114,9 @@ func (a *App) openSlot(place string, e plugins.Entry, of about) *slotPanel {
 	p := &slotPanel{e: e, id: place + ":" + strings.ReplaceAll(e.Plugin+"."+e.ID, ":", "-"), end: end}
 	at := a.sh.Place()
 	p.opened = opened{a: a, ctx: ctx, about: of.object, off: p.locked, req: realtime.PanelRequest{Plugin: e.Plugin, Slot: e.Slot.Slot, TemplateID: e.ID, Context: string(at.Context)}}
+	if p.ofNoCluster() {
+		p.req.Context = ""
+	}
 	if o := of.object; o != (shell.ObjectID{}) {
 		p.req.Target = &realtime.PanelTarget{GVR: o.GVR, Namespace: o.Namespace, Name: o.Name}
 	} else if of.kind != "" {
@@ -130,7 +133,15 @@ func (a *App) openSlot(place string, e plugins.Entry, of about) *slotPanel {
 	return p
 }
 
-func (p *slotPanel) locked() string { return p.a.sh.ReadOnly() }
+// ofNoCluster: it is about the settings of the plugin.
+func (p *slotPanel) ofNoCluster() bool { return p.e.Slot.Slot == plugins.Settings }
+
+func (p *slotPanel) locked() string {
+	if p.ofNoCluster() {
+		return ""
+	}
+	return p.a.sh.ReadOnly()
+}
 
 func (p *slotPanel) close() {
 	p.guarded(func() { p.p.Close() })
@@ -147,7 +158,7 @@ func (a *App) up() bool {
 
 // looks has the template evaluated: somebody sees it, or what stands for it.
 func (p *slotPanel) looks() {
-	if p.frame = p.a.added.frames; !p.a.up() {
+	if p.frame = p.a.added.frames; !p.a.up() && !p.ofNoCluster() {
 		return
 	}
 	if p.state.Ended != nil && p.ups != p.a.added.ups {
@@ -266,7 +277,7 @@ func (a *App) slotsChanged() {
 			p.close()
 		}
 	}
-	for _, s := range []*slots{&a.added.header, &a.added.status, &a.added.banners, &a.added.menu, &a.added.commands, &a.added.badges, &a.added.page, &a.added.fields, &a.added.acts} {
+	for _, s := range []*slots{&a.added.header, &a.added.status, &a.added.banners, &a.added.menu, &a.added.commands, &a.added.badges, &a.added.page, &a.added.fields, &a.added.acts, &a.added.settings} {
 		s.list = slices.DeleteFunc(s.list, func(p *slotPanel) bool { return !slices.Contains(a.added.shown, p) })
 	}
 }

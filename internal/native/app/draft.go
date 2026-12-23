@@ -106,7 +106,7 @@ func (a *App) openDraft(w *gui.Window, create bool, kind backend.Kind) {
 	kc, _ := snap.Context(id)
 	ctx, end := context.WithCancel(a.ctx)
 	f := &draft{a: a, id: id, cluster: kc.DisplayName, end: end}
-	if create && a.createForms != nil {
+	if create {
 		f.forms = a.createForms(kind.GVR)
 	}
 	f.m = manifest.Open(ctx, manifest.Options{

@@ -370,7 +370,13 @@ func (a *App) form() func(*gui.Window) {
 		return a.dialog.p.AtForm(a.w)
 	case a.draft != nil:
 		return a.draft.submit()
-	case a.modal() || a.page == nil:
+	case a.modal():
+		return nil
+	}
+	if p := a.settingsPanel(); p != nil {
+		return p.p.AtForm(a.w)
+	}
+	if a.page == nil {
 		return nil
 	}
 	if t, ok := a.tab().(*panelTab); ok {

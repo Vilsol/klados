@@ -30,6 +30,8 @@ const (
 	StatusBar     = "statusBar"
 	OverviewCard  = "overviewCard"
 	ListBanner    = "listBanner"
+	CreateForm    = "createForm"
+	Settings      = "settings"
 )
 
 // Entry is a template of a plugin that runs.

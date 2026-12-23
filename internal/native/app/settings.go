@@ -22,6 +22,7 @@ const (
 	// Below this width the pages are behind a button.
 	narrowSettings = 720
 	setNavRow      = 30
+	setNavWidth    = 170
 	setField       = 340
 )
 
@@ -64,7 +65,7 @@ func (a *App) openSettings(of cluster.ContextID, page string) {
 	if of != a.prefs.Of {
 		a.prefs.For(of)
 	}
-	pages := prefs.Pages(of != "")
+	pages := a.settingPages()
 	if a.prefs.page = page; !slices.Contains(pages, page) {
 		a.prefs.page = pages[0]
 	}
@@ -120,7 +121,7 @@ func (a *App) settingsView(w *gui.Window, c *look.Colors) gui.View {
 	m := &a.prefs
 	width, _ := w.WindowSize()
 	wide := float32(width) >= narrowSettings
-	pages := prefs.Pages(m.Of != "")
+	pages := a.settingPages()
 	if !slices.Contains(pages, m.page) {
 		m.page = pages[0]
 	}
@@ -128,10 +129,10 @@ func (a *App) settingsView(w *gui.Window, c *look.Colors) gui.View {
 	of := a.settingsOf()
 	head := []gui.View{look.Strong("Settings", c.Fg, 15), look.Button{ID: setID + "of", Label: look.CutMiddle(w, of, 12, false, 220) + "  ▾", Says: "Settings of: " + of, Do: a.chooseSettings}.View(c)}
 	if !wide && m.Query == "" {
-		head = append(head, look.Button{ID: setID + "page", Label: m.page + "  ▾", Says: "Page: " + m.page, Do: func(w *gui.Window) {
+		head = append(head, look.Button{ID: setID + "page", Label: a.settingsTitle(m.page) + "  ▾", Says: "Page: " + a.settingsTitle(m.page), Do: func(w *gui.Window) {
 			var all []shell.Command
 			for _, p := range pages {
-				all = append(all, shell.Command{Title: p, Do: func() { a.toSettings(p) }})
+				all = append(all, shell.Command{Title: a.settingsTitle(p), Do: func() { a.toSettings(p) }})
 			}
 			choice := a.sh.OpenChoice(all)
 			choice.Says = "Go to a page of the settings"
@@ -168,7 +169,7 @@ func (a *App) settingsView(w *gui.Window, c *look.Colors) gui.View {
 	}
 	lines := a.settingLines(w, c)
 	var content []gui.View
-	title := m.page
+	title := a.settingsTitle(m.page)
 	if m.Query != "" {
 		title = counted(len(lines), "setting") + " found"
 	}
@@ -182,8 +183,16 @@ func (a *App) settingsView(w *gui.Window, c *look.Colors) gui.View {
 	for _, l := range lines {
 		content = append(content, a.settingView(w, c, l))
 	}
+	name, ofPlugin := strings.CutPrefix(m.page, ofPlugin)
+	if ofPlugin = ofPlugin && m.Query == ""; ofPlugin {
+		room := float32(width) - 60
+		if wide {
+			room -= look.Room(setNavWidth)
+		}
+		content = append(content, a.pluginSettings(w, c, name, room)...)
+	}
 	body := []gui.View{gui.Column(gui.ContainerCfg{
-		ID: setBody, Sizing: gui.FillFill, Scrollable: true, Color: c.Bg, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
+		ID: setBody, Focusable: ofPlugin, Sizing: gui.FillFill, Scrollable: true, Color: c.Bg, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
 		A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: title}, Content: []gui.View{gui.Column(gui.ContainerCfg{
 			Sizing: gui.FillFit, Padding: gui.NewPadding(14, 24, 40, 20), Spacing: gui.SpacingPx(10), SizeBorder: gui.NoBorder, Content: content,
 		})},
@@ -245,6 +254,10 @@ func comesIntoView(id *string) func(gui.EventCtx) {
 
 // intoSettings gives the keyboard to the first thing on the page.
 func (a *App) intoSettings(w *gui.Window) {
+	if a.settingsPanel() != nil {
+		w.SetFocus(setBody)
+		return
+	}
 	if lines := a.settingLines(w, look.Current()); len(lines) > 0 {
 		w.SetFocus(lines[0].first)
 	}
@@ -266,6 +279,9 @@ func (a *App) settingsNav(w *gui.Window, c *look.Colors, pages []string) gui.Vie
 	at, focused := slices.Index(pages, a.prefs.page), w.IsFocus(setNav)
 	var items []gui.View
 	for i, p := range pages {
+		if strings.HasPrefix(p, ofPlugin) && !strings.HasPrefix(pages[i-1], ofPlugin) {
+			items = append(items, gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.NewPadding(12, 10, 4, 14), SizeBorder: gui.NoBorder, Content: []gui.View{look.Strong("Plugins", c.Muted, 12)}}))
+		}
 		ink, bg, border, state := c.Fg, c.Surface, c.Surface, gui.AccessStateNone
 		if i == at {
 			ink, bg, state = c.Link, c.Hover, gui.AccessStateSelected
@@ -275,8 +291,8 @@ func (a *App) settingsNav(w *gui.Window, c *look.Colors, pages []string) gui.Vie
 		}
 		items = append(items, gui.Row(gui.ContainerCfg{
 			ID: setID + "page-" + p, Sizing: gui.FillFixed, Height: look.Room(setNavRow), Color: bg, ColorBorder: border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(0), Padding: gui.NewPadding(0, 10, 0, 14),
-			VAlign: gui.VAlignMiddle, Clip: true, Hover: gui.HoverStyle{Color: c.Hover, Cursor: gui.CursorPointingHand}, A11YRole: gui.AccessRoleListItem, A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: p},
-			Content: []gui.View{look.Text(p, ink, 13)},
+			VAlign: gui.VAlignMiddle, Clip: true, Hover: gui.HoverStyle{Color: c.Hover, Cursor: gui.CursorPointingHand}, A11YRole: gui.AccessRoleListItem, A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: a.settingsTitle(p)},
+			Content: []gui.View{look.Text(look.Cut(w, a.settingsTitle(p), 13, false, look.Room(setNavWidth)-26), ink, 13)},
 			OnClick: func(ctx gui.EventCtx) {
 				a.toSettings(p)
 				ctx.Consume()
@@ -284,7 +300,7 @@ func (a *App) settingsNav(w *gui.Window, c *look.Colors, pages []string) gui.Vie
 		}))
 	}
 	return gui.Column(gui.ContainerCfg{
-		ID: setNav, Sizing: gui.FixedFill, Width: look.Room(170), Color: c.Surface, Padding: gui.NewPadding(8, 0, 8, 0), Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
+		ID: setNav, Sizing: gui.FixedFill, Width: look.Room(setNavWidth), Color: c.Surface, Padding: gui.NewPadding(8, 0, 8, 0), Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
 		Focusable: true, A11YRole: gui.AccessRoleList, A11YCfg: gui.A11YCfg{A11YLabel: "Pages of the settings"}, Content: items,
 		OnKeyDown: func(ctx gui.EventCtx) {
 			switch k := ctx.Event.KeyCode; {
@@ -334,7 +350,7 @@ func (a *App) settingLines(w *gui.Window, c *look.Colors) []setLine {
 	for _, p := range []struct {
 		page  string
 		lines func(*gui.Window, *look.Colors) []setLine
-	}{{prefs.Columns, a.columnLines}, {prefs.Filters, a.filterLines}, {prefs.Keys, a.keyLines}} {
+	}{{prefs.Columns, a.columnLines}, {prefs.Filters, a.filterLines}, {prefs.Keys, a.keyLines}, {ofPlugin, a.pluginLines}} {
 		if m.Query == "" && m.page != p.page || p.page == prefs.Keys && m.Of != "" {
 			continue
 		}

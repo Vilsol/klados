@@ -163,10 +163,6 @@ func (b *Sidebar) Rows(snap *state.Snapshot) []SideRow {
 	return b.rows
 }
 
-func (b *Sidebar) list(snap *state.Snapshot) []SideRow {
-	return append(b.kinds(snap), b.forwardRows()...)
-}
-
 // forwardRows are the page of the port-forwards, and those that run.
 func (b *Sidebar) forwardRows() []SideRow {
 	const label = "Port Forwards"
@@ -194,7 +190,7 @@ func (b *Sidebar) forwardRows() []SideRow {
 	return out
 }
 
-func (b *Sidebar) kinds(snap *state.Snapshot) []SideRow {
+func (b *Sidebar) list(snap *state.Snapshot) []SideRow {
 	out := []SideRow{}
 	words := strings.Fields(strings.ToLower(b.Filter))
 	matches := func(k state.SidebarKind) bool {
@@ -235,7 +231,7 @@ func (b *Sidebar) kinds(snap *state.Snapshot) []SideRow {
 	for _, g := range snap.Groups {
 		out = append(out, add(SideRow{Key: "group:" + g.Name, Label: g.Name, Title: true}, func() []SideRow { return kinds(g.Kinds, 1) })...)
 	}
-	stream := kinds([]state.SidebarKind{eventStream}, 0)
+	stream := append(kinds([]state.SidebarKind{eventStream}, 0), b.forwardRows()...)
 	for _, g := range b.plugins {
 		stream = append(stream, add(SideRow{Key: "plugins:" + g.Name, Label: g.Name, Title: true, Plugin: g.Entries[0].Plugin}, func() []SideRow {
 			return slices.DeleteFunc(slices.Clone(g.Entries), func(r SideRow) bool { return !matches(state.SidebarKind{GVR: r.GVR, Label: r.Label}) })

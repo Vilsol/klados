@@ -1023,7 +1023,7 @@ Parallel: {N2.1, N2.3, N2.8}, then {N2.2, N2.4, N2.9}, {N2.5, N2.10, N2.12},
   single delete carries the UID, and has Force and the propagation; restart is
   offered for many; the counts of what goes along are new; a scale has no
   number to begin with.
-- Items of plugins in the row menu are in 7.10.1. Logs and terminal come with stage 5, and the
+- Items of plugins in the row menu are in 7.10.3. Logs and terminal come with stage 5, and the
   reference that kubectl takes is not in the web app either. A kind that cannot
   be deleted or patched is found out by the API server's answer: the discovery
   does not keep the verbs. An outcome that comes after the window was closed is
@@ -1703,7 +1703,7 @@ that tab of the page of its target, on the container it names; `open` in a `page
 the object the whole page; a link opens the browser. Port-forwards
 and the overview of a cluster are not there yet, and a toast says so.
 
-**Plugins** and their slots are in 7.10.1.
+**Plugins** and their slots are in 7.10.3.
 
 **Otherwise than on the web.** Namespace, node, service account, service and
 volume of an overview are links, and badges have the colour of their word. A
@@ -1731,7 +1731,7 @@ both); `internal/native/app/toolbar.go` draws them. The dialog is that of 7.5.2.
   uncordon, expand, trigger, suspend and resume a CronJob, delete, force delete,
   and the two deletes of a Job. Pause, resume and uncordon ask nothing, as on the
   web.
-- `objectAction` templates of plugins stand among them (7.10.1). Drain is a tab (N4.22).
+- `objectAction` templates of plugins stand among them (7.10.3). Drain is a tab (N4.22).
   "Browse Volume" of a claim is the window's own (7.8.3). "Edit YAML" of a custom kind is Ctrl+E.
 - **One way to write.** Each is an op of `services.Bulk`, through `Backend.Change`,
   and is about the UID that was on screen. A patch has it, so the API server
@@ -2184,14 +2184,14 @@ the pointer 0.78 (1.1), one with new samples in a chart 1.6 (2.1). At rest none 
 | N7.3 | **Done.** Settings: general and appearance (theme, accent, font size, container colours) | 1 |
 | N7.4 | **Done**, but for the display name, which nothing uses. Settings: cluster (read-only, realtime loading, Prometheus, favourites, remove a kubeconfig) | N2.1 |
 | N7.5 | **Done**, but for lists with klados' columns instead of a plugin's (N7.6). Settings: columns, filters, volume browser, cluster list | N2.4, N2.9 |
-| N7.6 | Plugin management page. **Done** (7.10.1) | 1 |
-| N7.7 | Plugin settings through the `settings` slot | plugin UI T32 |
+| N7.6 | Plugin management page. **Done** (7.10.3) | 1 |
+| N7.7 | **Done** (7.10.2), but for plugins that have only a schema. Plugin settings through the `settings` slot | plugin UI T32 |
 | N7.8 | **Done.** Port-forwards page, dialog and sidebar section | N2.1 |
 | N7.9 | **Done**, but for its columns. Cluster list complete: kubeconfig issues, import dialog, twins | N2.12 |
-| N7.10 | **Done**; a drain is among the operations over the window (7.10.1). Header: cluster switcher, namespaces, connection, active drains | 1 |
-| N7.11 | **Done**, plugin entries too (7.10.1). Sidebar complete: CRD tree, plugin entries, resize, collapse | 1 |
+| N7.10 | **Done**; a drain is among the operations over the window (7.10.3). Header: cluster switcher, namespaces, connection, active drains | 1 |
+| N7.11 | **Done**, plugin entries too (7.10.3). Sidebar complete: CRD tree, plugin entries, resize, collapse | 1 |
 | N7.12 | **Done.** Session restore of tabs; toasts; theme switching while running | 1 |
-| N7.13 | Plugin slots as templates. **Done** (7.10.1), but for the overview card, which has no page yet | plugin UI T31 |
+| N7.13 | Plugin slots as templates. **Done** (7.10.3), but for the overview card, which has no page yet | plugin UI T31 |
 | N7.14 | Native checks 47, 49, 51, 56, 60 (the identity checks not covered earlier) | N7.1, N7.9 |
 | N7.15 | Native checks 48, 54, 61 to 63 (palette, Helm) | N7.1 |
 
@@ -2278,6 +2278,16 @@ all pages, and a change holds at once; what is no value says why, and what held 
 to. The pages of the keys, columns and saved filters are lists of their own
 (`app/settinglists.go`). A key that another command has can be taken from it.
 
+**The settings of a plugin** (`app/pluginsettings.go`) are its template for the `settings`
+slot, on a page of its own below klados' own, also from the button “Settings…” on the page
+of plugins. They are about no cluster and are no part of the overlay: a plugin's settings
+are in what it stored, which every klados on the computer shares and one of them owns
+(`plugin.Owner`). So the form saves with the plugin's own action (`saveSettings`), through
+its schema. In a klados that is not the owner the page says so (`PluginInfo.Second`), a
+save is refused with the reason, and what was typed stays until the other klados is gone
+and this one takes over. What was typed is kept while the client runs, and Quit asks. They
+can be set in a client that was started read-only: no cluster changes.
+
 **An accent** makes a theme of its own (`look.Own`): the shades that text is on, or in,
 are made as light or dark as 4.5:1 takes. That of a cluster holds while it is on screen.
 **Text** goes from 10 to 32 pixels (the web app: 24), and what has text in it grows with
@@ -2300,7 +2310,8 @@ is shown with that Apply to… and Discard are in the desktop app: they change i
 `$XDG_CONFIG_HOME/klados/kubeconfigs-native`, readable by the user alone, and is deleted
 when it is removed. Only what was added here can be removed here.
 
-**Missing**, against the web app: the columns of the list of clusters; the display name
+**Missing**, against the web app: the settings of a plugin that has a schema for them and no
+template (no plugin in this repository; the desktop app draws those); the columns of the list of clusters; the display name
 of a cluster, which the web app keeps and nothing uses; WebGL for the terminal, which
 there is none of here; traffic of a port-forward, which the web app does not have either.
 **Differs**: “At the start” is obeyed here, while the desktop app keeps
@@ -2309,7 +2320,7 @@ there is none of here; traffic of a port-forward, which the web app does not hav
 **Gate.** All 55 H checks green; every route, panel and dialog of section 2 has
 a native counterpart or a recorded reason not to.
 
-#### 7.10.1 Plugins, as built (N7.6, N7.13, and what N2.7 and 7.7.3 left)
+#### 7.10.3 Plugins, as built (N7.6, N7.13, and what N2.7 and 7.7.3 left)
 
 `--plugins` loads them. What a user sees, slot by slot, is in PLUGIN_ARCHITECTURE.md,
 "The native client"; the rule for two processes is there, too, and in the package
@@ -2346,7 +2357,8 @@ comment of `internal/ui/boot`, with how to make the flag the default.
   among its fields; the actions of a sub-menu are lines of the menu; a command says what
   it changes in its row and not in a tooltip; a disabled plugin is one for every klados
   on the computer.
-- **Not there:** the overview card, `settings` (N7.7), `createForm`, JavaScript.
+- **Not there:** the overview card, JavaScript. The `settings` slot is in 7.10.2, `createForm` in
+  the dialog of a new object.
 
 **Tests.** `slots_test.go` (a plugin with a template in each slot, as its user has it),
 `annotator_test.go` (the example, with its program and an operation), `plugins_test.go` (the

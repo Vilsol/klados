@@ -252,6 +252,21 @@ func (a *App) quit(w *gui.Window) {
 		a.leaveDraft(w, func() { a.quit(w) })
 		return
 	}
+	for _, p := range a.added.settings.list {
+		if !p.p.Typed() {
+			continue
+		}
+		page := ofPlugin + p.e.Plugin
+		a.asks(w, &question{title: "Discard what you entered?", text: "The settings of the plugin " + a.settingsTitle(page) + " have changes that are not saved.", keep: "Keep editing", lose: "Discard", done: func(lose bool) {
+			if lose {
+				p.p.Close()
+				a.quit(w)
+			} else {
+				a.openSettings("", page)
+			}
+		}})
+		return
+	}
 	end := func() {
 		loses := a.losesShells()
 		if loses == "" {

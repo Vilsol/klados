@@ -213,6 +213,9 @@ func (a *App) inText(w *gui.Window) bool {
 	case setSearch, sideFilter, clusterBox, inputID, listID + ":filter", yamlID + ":text:find", yamlID + ":text:line", driftID + ":text:find", driftID + ":text:line":
 		return true
 	}
+	if p := a.settingsPanel(); p != nil && p.p.AtForm(w) != nil {
+		return true
+	}
 	return strings.HasPrefix(w.FocusID(), setID+"field-")
 }
 

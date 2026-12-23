@@ -253,7 +253,7 @@ The page of an object is `internal/ui/detail` (tabs, states, overview, what host
 
 Logs and shells can stay in the bottom panel (`internal/ui/bottom`, `app/bottom.go`): a tab there belongs to the window, so give what it shows the ctx of the window and an `end`; a shell is on its pod's page or there, never in both. The volume browser is a tab of it (`internal/ui/volume`).
 
-Plugins: `internal/ui/plugins` is what is known of them and what their page does, `internal/native/app/slots.go` where their templates show (plan 7.10.1 says how to add a slot). Several klados may run one plugin from one folder, for every frontend: the first owns it by a lock (`plugin.Owner`) and has its storage, `/data` and background writes, the others read; what the user says of a plugin (consent, disabled) is in `plugins.json`, which each klados follows (`PluginService.sync`).
+Plugins: `internal/ui/plugins` is what is known of them and what their page does, `internal/native/app/slots.go` where their templates show (plan 7.10.3 says how to add a slot), `pluginsettings.go` their settings, which are in what the plugin stored and not in the overlay. Several klados may run one plugin from one folder, for every frontend: the first owns it by a lock (`plugin.Owner`) and has its storage, `/data` and background writes, the others read; what the user says of a plugin (consent, disabled) is in `plugins.json`, which each klados follows (`PluginService.sync`).
 
 Tests render headless in go-gui's test window (`gui.NewTestWindow`). A check of the whole client is a user's steps, by role and name in the accessibility tree (`internal/native/app/user_test.go`; plan 8.4). Never open the client's window on the session's display from a test or an agent.
 
