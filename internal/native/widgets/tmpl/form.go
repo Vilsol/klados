@@ -183,12 +183,7 @@ func (p *Panel) Typed() bool {
 			return true
 		}
 	}
-	for _, h := range p.hosts {
-		if h.tool != nil && h.tool.Unsaved() {
-			return true
-		}
-	}
-	return false
+	return p.Unsaved() != nil
 }
 
 func (v *formView) submit(w *gui.Window, a *model.Action) {

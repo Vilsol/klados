@@ -70,7 +70,7 @@ func (a *App) openDialog(t *panelTab, act *model.Action) {
 		Frame: &tmpl.Frame{Blocked: d.lost, Leave: func() { away(func() {}) }, Done: d.close, Aside: d.stepAside, Back: d.comeBack, Hidden: func() bool { return d.hidden }},
 		Handlers: tmpl.Handlers{
 			Open:     func(_ *gui.Window, ref *model.Ref) { away(func() { a.openRef(ref) }) },
-			External: a.external,
+			External: a.openLink,
 			Filter: func(_ *gui.Window, gvr, key, value string) {
 				away(func() { a.sh.OpenFiltered(gvr, "label:"+key+"="+value) })
 			},

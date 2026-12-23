@@ -193,3 +193,77 @@ func TestEditingTheYAMLOfATemplate(t *testing.T) {
 	u.sees("text", "Saved at…")
 	testza.AssertLen(t, prod.Writes(), 1)
 }
+
+const goingTab = `schema: ui/1.0
+slot: detailTab
+id: mark
+label: Mark
+gvr: core.v1.pods
+blocks:
+  - actions:
+      - {id: logs, label: Its logs, openPanel: logs, container: "'sidecar'"}
+      - {id: shell, label: Its shell, openPanel: terminal, container: "'sidecar'"}
+      - {id: edit, label: Change it, openPanel: edit}
+      - {id: other, label: Logs of another, openPanel: logs, container: "'sidecar'", target: "{'gvr': 'core.v1.pods', 'namespace': 'ns-002', 'name': 'pod-0000002'}"}
+      - {id: forward, label: Forward it, openPanel: portForward, port: "80"}
+      - {id: overview, label: The cluster, navigate: {to: overview}}
+      - {id: web, label: The docs, external: "'https://example.com/docs'"}
+  - fields:
+      items: [{label: Uid, value: metadata.uid}]
+`
+
+// What a template opens is a tab of the object's page; what this client does not
+// have yet, it says.
+func TestWhereATemplateLeads(t *testing.T) {
+	u, _ := templatedAt(t, true, goingTab, 1280, 800)
+	back := func() {
+		u.click("tab", "Mark")
+		u.sees("group", "Mark of Pod "+pod(0))
+	}
+	more := func(label string) {
+		u.click("button", "More actions")
+		u.click("menuitem", label)
+	}
+	u.click("button", "Its logs")
+	u.sees("button", "Container: sidecar")
+	u.sees("group", "Pod "+pod(0))
+	back()
+	u.click("button", "Its shell")
+	u.sees("button", "Open bash in sidecar")
+	back()
+	u.click("button", "Change it")
+	u.isAt("textarea", "YAML of Pod "+pod(0))
+	u.sees("button", "Stop editing")
+	back()
+	u.click("button", "Its logs") // the tab is open by now
+	u.sees("button", "Container: sidecar")
+	back()
+
+	more("Forward it")
+	u.sees("group", "This preview does not show port-forwards yet")
+	more("The cluster")
+	u.sees("group", "This preview does not show the overview of a cluster yet")
+	more("The docs")
+	testza.AssertEqual(t, "https://example.com/docs", <-u.desk.opened)
+	more("Logs of another")
+	u.sees("group", "Pod "+pod(2))
+	u.sees("button", "Container: sidecar")
+	u.click("item", pod(1))
+	u.sees("button", "Container: app")
+}
+
+// The cluster is gone in the middle of an edit in a template: the text can still
+// be had.
+func TestATemplateEditOfAClusterThatGoesAway(t *testing.T) {
+	u, _ := templated(t, true, editTab)
+	text := "YAML of Pod " + pod(0)
+	u.click("button", "Edit")
+	u.isAt("textarea", text)
+	u.press("Ctrl+Home")
+	u.types("# mine")
+	u.client.m.WriteKubeconfig(t, "staging")
+	u.sees("dialog", "The cluster went away while you edited")
+	u.click("button", "Copy the text")
+	u.misses("dialog", "The cluster went away while you edited")
+	testza.AssertTrue(t, strings.HasPrefix(u.desk.clipboard, "# mine"))
+}

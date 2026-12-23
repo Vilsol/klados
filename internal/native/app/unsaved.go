@@ -95,10 +95,11 @@ func (a *App) discard(w *gui.Window, then func()) {
 
 // orphaned keeps what was typed when its cluster went away: disconnected, or
 // not in the kubeconfigs any more.
-func (a *App) orphaned(w *gui.Window, yaml *yamlview.View, o *shell.Object) {
+func (a *App) orphaned(w *gui.Window, yaml *yamlview.View) {
+	of := yaml.Model.Ref()
 	a.asks(w, &question{
 		title: "The cluster went away while you edited", of: yaml,
-		text: "Your changes of " + o.Kind + " " + o.ID.Name + " cannot be saved any more. You can take the text with you.",
+		text: "Your changes of " + a.sh.KindOf(of.GVR) + " " + of.Name + " cannot be saved any more. You can take the text with you.",
 		keep: "Copy the text", lose: "Discard",
 		done: func(lose bool) {
 			if !lose {

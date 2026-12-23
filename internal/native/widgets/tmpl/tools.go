@@ -137,6 +137,17 @@ func (p *Panel) Tool(w *gui.Window) Tool {
 	return nil
 }
 
+// Unsaved is a widget with something typed that would be lost with the panel, nil
+// for none.
+func (p *Panel) Unsaved() Tool {
+	for _, h := range p.hosts {
+		if h.tool != nil && h.tool.Unsaved() {
+			return h.tool
+		}
+	}
+	return nil
+}
+
 // yaml is the object as text, and an editor where it can be edited. One that is
 // open stays when it no longer can, with what was typed, and does not save.
 func (at Place) yaml(id string, h *hosted, b *panelview.Block, d *model.BlockYaml) []gui.View {
