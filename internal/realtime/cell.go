@@ -1,8 +1,11 @@
 package realtime
 
 import (
+	"encoding/json"
 	"math"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -51,6 +54,43 @@ func BoolCell(b bool) Cell {
 		return Cell{kind: CellBool, n: 1}
 	}
 	return Cell{kind: CellBool}
+}
+
+// FacetItems are the values under which FacetItems counts c: that of
+// FacetValue, or of a list those of its items; ok is false when c, or one of
+// them, has none.
+func (c Cell) FacetItems() (vs []string, ok bool) {
+	if c.kind != CellJSON {
+		v, ok := c.FacetValue()
+		return []string{v}, ok
+	}
+	if json.Unmarshal([]byte(c.s), &vs) == nil && vs != nil {
+		return vs, !slices.ContainsFunc(vs, func(v string) bool { return len(v) > maxFacetValue })
+	}
+	var items []any
+	dec := json.NewDecoder(strings.NewReader(c.s))
+	dec.UseNumber()
+	if dec.Decode(&items) != nil || items == nil {
+		return nil, false
+	}
+	vs = make([]string, len(items))
+	for i, item := range items {
+		switch t := item.(type) {
+		case nil:
+		case string:
+			vs[i] = t
+		case json.Number:
+			vs[i] = t.String()
+		case bool:
+			vs[i] = strconv.FormatBool(t)
+		default:
+			return nil, false
+		}
+		if len(vs[i]) > maxFacetValue {
+			return nil, false
+		}
+	}
+	return vs, true
 }
 
 // maxFacetValue is the longest text that is a value to count or filter by.

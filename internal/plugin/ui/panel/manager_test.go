@@ -670,6 +670,31 @@ blocks:
 	})
 }
 
+func TestSumsByAValueAndFacetsOfLists(t *testing.T) {
+	cols := realtime.NewColumnSet(1, []string{"cel:spec.fail", "cel:metadata.namespace", "cel:spec.policies"})
+	rec := func(uid, ns string, fail int64, policies string) *realtime.Record {
+		return &realtime.Record{UID: uid, Namespace: ns, Name: uid, Columns: cols, Cells: []realtime.Cell{realtime.IntCell(fail), realtime.StringCell(ns), realtime.JSONCell([]byte(policies))}}
+	}
+	scene(t, map[string]string{"t": `views:
+  own:
+    gvr: apps.v1.deployments
+    facets: {policy: spec.policies}
+    sums: {fail: {of: spec.fail, by: metadata.namespace}}
+blocks:
+  - text: "${views.own.sums.fail.map(n, n + ' ' + string(views.own.sums.fail[n])).sort()}, ${views.own.missing.fail}"
+  - text: "${views.own.facets.policy.map(p, p + ' ' + string(views.own.facets.policy[p])).sort()}, ${views.own.missing.policy}"
+`}, func(t *testing.T, w *world) {
+		w.put(pod("web"), "u1", nil)
+		view := w.views.View("apps.v1.deployments")
+		view.SetStatus(realtime.Status{State: realtime.StateLive})
+		win := w.open(tab("t", "web"))
+		view.Set(rec("a", "shop", 2, `["tags","root","tags"]`), rec("b", "web", 1, `["root"]`), rec("c", "shop", 3, `[]`))
+		time.Sleep(Interval)
+		win.expect("live: shop 5, web 1, 0 | root 2, tags 2, 0")
+		testza.AssertEqual(t, []string{"cel:metadata.namespace", "cel:spec.fail", "cel:spec.policies"}, view.Asked())
+	})
+}
+
 // Closed while it loads, while it is evaluated, and by the manager's end.
 func TestNothingIsLeft(t *testing.T) {
 	all := map[string]string{"t": "tick: 5s\n" + strings.Replace(lookupTab, "blocks:\n",

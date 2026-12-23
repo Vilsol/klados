@@ -41,25 +41,25 @@
       "t": "table",
       "k": "1",
       "source": "rows",
-      "title": "Namespaces with objects that fail",
+      "title": "Failures by policy",
       "total": 0,
       "columns": [
         {
-          "id": "namespace",
-          "label": "Namespace",
+          "id": "policy",
+          "label": "Policy",
           "align": "start",
           "width": "auto"
         },
         {
-          "id": "objects",
-          "label": "Objects",
+          "id": "failures",
+          "label": "Failures",
           "align": "end",
           "width": "auto"
         }
       ],
       "rows": [],
       "defaultSort": {
-        "column": "objects",
+        "column": "failures",
         "desc": true
       },
       "search": false,
@@ -73,7 +73,41 @@
     },
     {
       "t": "table",
-      "k": "2",
+      "k": "3",
+      "source": "rows",
+      "title": "Failures by namespace",
+      "total": 0,
+      "columns": [
+        {
+          "id": "namespace",
+          "label": "Namespace",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "failures",
+          "label": "Failures",
+          "align": "end",
+          "width": "auto"
+        }
+      ],
+      "rows": [],
+      "defaultSort": {
+        "column": "failures",
+        "desc": true
+      },
+      "search": false,
+      "select": "none",
+      "empty": {
+        "t": "emptyState",
+        "k": "3:empty",
+        "title": "Nothing fails",
+        "icon": "check"
+      }
+    },
+    {
+      "t": "table",
+      "k": "4",
       "source": "view",
       "columns": [
         {
@@ -202,7 +236,7 @@
       "empty": "Nothing fails",
       "onRowClick": {
         "t": "action",
-        "k": "2:onRowClick",
+        "k": "4:onRowClick",
         "id": "open",
         "label": "Open",
         "kind": "open",

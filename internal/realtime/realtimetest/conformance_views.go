@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"runtime"
+	"reflect"
 	"slices"
 	"strconv"
 	"sync"
@@ -490,7 +491,7 @@ func RunViewsConformanceWithStores(t *testing.T, newViews func(*testing.T, Views
 				for _, val := range v.Facets([]realtime.FacetRequest{{Kind: realtime.FacetCell, Key: "metadata.name", Limit: 10}})[0].Values {
 					got = append(got, val.Value)
 				}
-				return slices.Equal(got, names) && v.Sums([]string{"spec.n"})[0] == realtime.SumResult{Value: realtime.IntCell(sum), Rows: rows}
+				return slices.Equal(got, names) && reflect.DeepEqual(v.Sums([]realtime.SumRequest{{Key: "spec.n"}})[0], realtime.SumResult{Value: realtime.IntCell(sum), Rows: rows})
 			})
 		}
 		n := func(uid string) int64 { c, _ := st.Get(uid).Cell("spec.n"); return c.Int() }

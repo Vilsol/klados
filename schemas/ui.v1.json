@@ -311,10 +311,15 @@
         "names": { "$ref": "#/$defs/CelList", "description": "Only these names." },
         "fieldSelector": { "$ref": "#/$defs/Text", "description": "Only selectors the engine allow-lists, such as involvedObject.uid=${metadata.uid} for Events." },
         "filter": { "$ref": "#/$defs/CelBool", "description": "Rows to keep; reads the row only." },
-        "facets": { "type": "object", "description": "Counts by value: views.<v>.facets.<name> is a map of value to count (top 50); views.<v>.missing.<name> is how many rows it leaves out.", "patternProperties": { "^[A-Za-z_][A-Za-z0-9_]{0,62}$": { "$ref": "#/$defs/Cel" } }, "additionalProperties": false, "goJSONSchema": { "type": "map[string]Cel" } },
-        "sums": { "type": "object", "description": "Sums over the rows of a number or a quantity: views.<v>.sums.<name>, exact, a quantity when one of them is; views.<v>.missing.<name> is how many rows it leaves out.", "patternProperties": { "^[A-Za-z_][A-Za-z0-9_]{0,62}$": { "$ref": "#/$defs/CelQuantity" } }, "additionalProperties": false, "goJSONSchema": { "type": "map[string]CelQuantity" } }
+        "facets": { "type": "object", "description": "Counts by value: views.<v>.facets.<name> is a map of value to count (top 50); views.<v>.missing.<name> is how many rows it leaves out. A list counts under each of its items, as often as it has it.", "patternProperties": { "^[A-Za-z_][A-Za-z0-9_]{0,62}$": { "$ref": "#/$defs/Cel" } }, "additionalProperties": false, "goJSONSchema": { "type": "map[string]Cel" } },
+        "sums": { "type": "object", "description": "Sums over the rows of a number or a quantity: views.<v>.sums.<name>, exact, a quantity when one of them is; views.<v>.missing.<name> is how many rows it leaves out. With by, a map of value to sum.", "patternProperties": { "^[A-Za-z_][A-Za-z0-9_]{0,62}$": { "oneOf": [{ "$ref": "#/$defs/CelQuantity" }, { "$ref": "#/$defs/SumBy" }] } }, "additionalProperties": false, "goJSONSchema": { "type": "map[string]interface{}" } }
       },
       "examples": [{ "gvr": "core.v1.nodes", "facets": { "ready": "conditionStatus(self, 'Ready')" } }]
+    },
+    "SumBy": {
+      "x-since": "1.1", "type": "object", "description": "A sum for each value of another cell, the 50 largest.", "required": ["of", "by"], "additionalProperties": false, "patternProperties": { "^x-": {} },
+      "properties": { "of": { "$ref": "#/$defs/CelQuantity", "description": "What to add up; reads the row only." }, "by": { "$ref": "#/$defs/Cel", "description": "The value that the rows of a sum share; reads the row only." } },
+      "examples": [{ "of": "summary.fail", "by": "metadata.namespace" }]
     },
 
     "Value": {

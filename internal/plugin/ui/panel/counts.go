@@ -16,7 +16,7 @@ const (
 	// maxViews bounds the views one panel counts (docs/PLUGIN_UI.md 7.5).
 	maxViews = 16
 	// maxFacetValues are the values of a facet a template sees, the most
-	// frequent ones (docs/PLUGIN_UI.md 4.6.1).
+	// frequent ones, and those with a sum, the largest (docs/PLUGIN_UI.md 4.6.1).
 	maxFacetValues = 50
 )
 
@@ -33,9 +33,10 @@ type counted struct {
 	state realtime.SourceState
 	// The cells whose values are counted, and those that are added up, with
 	// what came of it.
-	facetIDs, sumIDs []string
-	facets           []realtime.FacetResult
-	sums             []realtime.SumResult
+	facetIDs []string
+	sumCells []ui.SumCells
+	facets   []realtime.FacetResult
+	sums     []realtime.SumResult
 }
 
 func (c *counted) look() bool {
@@ -44,31 +45,36 @@ func (c *counted) look() bool {
 	if len(c.facetIDs) > 0 {
 		reqs := make([]realtime.FacetRequest, len(c.facetIDs))
 		for i, id := range c.facetIDs {
-			reqs[i] = realtime.FacetRequest{Kind: realtime.FacetCell, Key: id, Limit: maxFacetValues}
+			reqs[i] = realtime.FacetRequest{Kind: realtime.FacetItems, Key: id, Limit: maxFacetValues}
 		}
 		c.facets = c.view.Facets(reqs)
 	}
-	if len(c.sumIDs) > 0 {
-		c.sums = c.view.Sums(c.sumIDs)
+	if len(c.sumCells) > 0 {
+		reqs := make([]realtime.SumRequest, len(c.sumCells))
+		for i, s := range c.sumCells {
+			reqs[i] = realtime.SumRequest{Key: s.Of, By: s.By, Limit: maxFacetValues}
+		}
+		c.sums = c.view.Sums(reqs)
 	}
 	return c.total != was.total || c.state != was.state || !reflect.DeepEqual(c.facets, was.facets) || !reflect.DeepEqual(c.sums, was.sums)
 }
 
 // tally also counts and adds up the cells of t.
 func (c *counted) tally(t ui.Tallies) {
-	add := func(ids *[]string, more map[string]string) {
-		for _, name := range slices.Sorted(maps.Keys(more)) {
-			if !slices.Contains(*ids, more[name]) {
-				*ids = append(*ids, more[name])
-			}
-		}
-	}
-	n := len(c.facetIDs) + len(c.sumIDs)
-	add(&c.facetIDs, t.Facets)
-	add(&c.sumIDs, t.Sums)
-	if len(c.facetIDs)+len(c.sumIDs) > n {
+	n := len(c.facetIDs) + len(c.sumCells)
+	c.facetIDs, c.sumCells = withMore(c.facetIDs, t.Facets), withMore(c.sumCells, t.Sums)
+	if len(c.facetIDs)+len(c.sumCells) > n {
 		c.look()
 	}
+}
+
+func withMore[T comparable](have []T, more map[string]T) []T {
+	for _, name := range slices.Sorted(maps.Keys(more)) {
+		if !slices.Contains(have, more[name]) {
+			have = append(have, more[name])
+		}
+	}
+	return have
 }
 
 // summary is c as a template sees it that calls its cells by t's names. Those of
@@ -89,7 +95,7 @@ func (c *counted) summary(t ui.Tallies, own bool) ui.ViewSummary {
 	}
 	for name, id := range t.Facets {
 		f := c.facets[slices.Index(c.facetIDs, id)]
-		values, missing := map[string]int{}, f.Rows
+		values, missing := map[string]int{}, f.Rest.Pending+f.Rest.Unavailable+f.Rest.Error+f.Rest.Other+f.Counted
 		for _, v := range f.Values {
 			values[v.Value] = v.Count
 			missing -= v.Count
@@ -97,19 +103,30 @@ func (c *counted) summary(t ui.Tallies, own bool) ui.ViewSummary {
 		out.Facets[name] = values
 		left("facets", name, f.Rows, missing, f.Rest)
 	}
-	for name, id := range t.Sums {
-		s := c.sums[slices.Index(c.sumIDs, id)]
-		switch s.Value.Kind() {
-		case realtime.CellInt:
-			out.Sums[name] = s.Value.Int()
-		case realtime.CellDouble:
-			out.Sums[name] = s.Value.Double()
-		default:
-			out.Sums[name] = s.Value.Str()
+	for name, cells := range t.Sums {
+		s := c.sums[slices.Index(c.sumCells, cells)]
+		if cells.By == "" {
+			out.Sums[name] = number(s.Value)
+		} else {
+			groups := map[string]any{}
+			for _, g := range s.Groups {
+				groups[g.Value] = number(g.Sum)
+			}
+			out.Sums[name] = groups
 		}
 		left("sums", name, s.Rows, s.Rest.Pending+s.Rest.Unavailable+s.Rest.Error+s.Rest.Other, s.Rest)
 	}
 	return out
+}
+
+func number(c realtime.Cell) any {
+	switch c.Kind() {
+	case realtime.CellInt:
+		return c.Int()
+	case realtime.CellDouble:
+		return c.Double()
+	}
+	return c.Str()
 }
 
 func (c *counts) look() (differs bool) {

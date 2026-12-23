@@ -1,5 +1,5 @@
 views:
-  reports: {count: 4210, facets: {failing: {"": 4051, shop: 120, billing: 38, monitoring: 1}}, sums: {fail: 342, warn: 77, pass: 38211}}
+  reports: {count: 4210, facets: {policy: {disallow-latest-tag: 201, require-limits: 98, require-run-as-nonroot: 43}}, sums: {fail: 342, warn: 77, pass: 38211, failIn: {shop: 251, billing: 90, monitoring: 1, web: 0}}}
   cluster: {count: 61, sums: {fail: 3}}
   failing: {count: 159}
 kinds:

@@ -119,9 +119,6 @@ export type DataSource1 = {
 };
 /**
  * One CEL expression yielding a Kubernetes quantity or its string.
- *
- * This interface was referenced by `undefined`'s JSON-Schema definition
- * via the `patternProperty` "^[A-Za-z_][A-Za-z0-9_]{0,62}$".
  */
 export type CelQuantity = string;
 /**
@@ -6161,19 +6158,41 @@ export interface View {
    */
   filter?: string;
   /**
-   * Counts by value: views.<v>.facets.<name> is a map of value to count (top 50); views.<v>.missing.<name> is how many rows it leaves out.
+   * Counts by value: views.<v>.facets.<name> is a map of value to count (top 50); views.<v>.missing.<name> is how many rows it leaves out. A list counts under each of its items, as often as it has it.
    */
   facets?: {
     [k: string]: Cel;
   };
   /**
-   * Sums over the rows of a number or a quantity: views.<v>.sums.<name>, exact, a quantity when one of them is; views.<v>.missing.<name> is how many rows it leaves out.
+   * Sums over the rows of a number or a quantity: views.<v>.sums.<name>, exact, a quantity when one of them is; views.<v>.missing.<name> is how many rows it leaves out. With by, a map of value to sum.
    */
   sums?: {
-    [k: string]: CelQuantity;
+    /**
+     * This interface was referenced by `undefined`'s JSON-Schema definition
+     * via the `patternProperty` "^[A-Za-z_][A-Za-z0-9_]{0,62}$".
+     */
+    [k: string]: CelQuantity | SumBy;
   };
   /**
    * This interface was referenced by `View`'s JSON-Schema definition
+   * via the `patternProperty` "^x-".
+   */
+  [k: string]: unknown;
+}
+/**
+ * A sum for each value of another cell, the 50 largest.
+ */
+export interface SumBy {
+  /**
+   * One CEL expression yielding a Kubernetes quantity or its string.
+   */
+  of: string;
+  /**
+   * One CEL expression.
+   */
+  by: string;
+  /**
+   * This interface was referenced by `SumBy`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
    */
   [k: string]: unknown;

@@ -57,12 +57,15 @@ func (in *inputs) offer(v ui.ViewRequest) {
 		}
 		return id
 	}
-	was, now := in.tallies[v.Name], ui.Tallies{Facets: map[string]string{}, Sums: map[string]string{}}
+	was, now := in.tallies[v.Name], ui.Tallies{Facets: map[string]string{}, Sums: map[string]ui.SumCells{}}
 	for name, id := range was.Facets {
 		now.Facets[name] = cell(id)
 	}
-	for name, id := range was.Sums {
-		now.Sums[name] = cell(id)
+	for name, s := range was.Sums {
+		if s.Of = cell(s.Of); s.By != "" {
+			s.By = cell(s.By)
+		}
+		now.Sums[name] = s
 	}
 	in.tallies[v.Name] = now
 	if in.offered == nil {

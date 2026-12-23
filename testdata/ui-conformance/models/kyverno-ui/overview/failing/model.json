@@ -50,7 +50,93 @@
       "t": "table",
       "k": "1",
       "source": "rows",
-      "title": "Namespaces with objects that fail",
+      "title": "Failures by policy",
+      "total": 3,
+      "columns": [
+        {
+          "id": "policy",
+          "label": "Policy",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "failures",
+          "label": "Failures",
+          "align": "end",
+          "width": "auto"
+        }
+      ],
+      "rows": [
+        {
+          "k": "disallow-latest-tag",
+          "cells": [
+            {
+              "t": "text",
+              "text": "disallow-latest-tag",
+              "maxLines": 0,
+              "sort": "disallow-latest-tag"
+            },
+            {
+              "t": "number",
+              "text": "201",
+              "value": 201,
+              "sort": 201
+            }
+          ]
+        },
+        {
+          "k": "require-limits",
+          "cells": [
+            {
+              "t": "text",
+              "text": "require-limits",
+              "maxLines": 0,
+              "sort": "require-limits"
+            },
+            {
+              "t": "number",
+              "text": "98",
+              "value": 98,
+              "sort": 98
+            }
+          ]
+        },
+        {
+          "k": "require-run-as-nonroot",
+          "cells": [
+            {
+              "t": "text",
+              "text": "require-run-as-nonroot",
+              "maxLines": 0,
+              "sort": "require-run-as-nonroot"
+            },
+            {
+              "t": "number",
+              "text": "43",
+              "value": 43,
+              "sort": 43
+            }
+          ]
+        }
+      ],
+      "defaultSort": {
+        "column": "failures",
+        "desc": true
+      },
+      "search": false,
+      "select": "none",
+      "empty": {
+        "t": "emptyState",
+        "k": "1:empty",
+        "title": "Nothing fails",
+        "icon": "check"
+      }
+    },
+    {
+      "t": "table",
+      "k": "3",
+      "source": "rows",
+      "title": "Failures by namespace",
       "total": 3,
       "columns": [
         {
@@ -60,8 +146,8 @@
           "width": "auto"
         },
         {
-          "id": "objects",
-          "label": "Objects",
+          "id": "failures",
+          "label": "Failures",
           "align": "end",
           "width": "auto"
         }
@@ -78,14 +164,14 @@
             },
             {
               "t": "number",
-              "text": "38",
-              "value": 38,
-              "sort": 38
+              "text": "90",
+              "value": 90,
+              "sort": 90
             }
           ],
           "onClick": {
             "t": "action",
-            "k": "1[billing]:onRowClick:reports",
+            "k": "3[billing]:onRowClick:reports",
             "id": "reports",
             "label": "Reports",
             "kind": "navigate",
@@ -118,7 +204,7 @@
           ],
           "onClick": {
             "t": "action",
-            "k": "1[monitoring]:onRowClick:reports",
+            "k": "3[monitoring]:onRowClick:reports",
             "id": "reports",
             "label": "Reports",
             "kind": "navigate",
@@ -144,14 +230,14 @@
             },
             {
               "t": "number",
-              "text": "120",
-              "value": 120,
-              "sort": 120
+              "text": "251",
+              "value": 251,
+              "sort": 251
             }
           ],
           "onClick": {
             "t": "action",
-            "k": "1[shop]:onRowClick:reports",
+            "k": "3[shop]:onRowClick:reports",
             "id": "reports",
             "label": "Reports",
             "kind": "navigate",
@@ -168,21 +254,21 @@
         }
       ],
       "defaultSort": {
-        "column": "objects",
+        "column": "failures",
         "desc": true
       },
       "search": false,
       "select": "none",
       "empty": {
         "t": "emptyState",
-        "k": "1:empty",
+        "k": "3:empty",
         "title": "Nothing fails",
         "icon": "check"
       }
     },
     {
       "t": "table",
-      "k": "2",
+      "k": "4",
       "source": "view",
       "columns": [
         {
@@ -311,7 +397,7 @@
       "empty": "Nothing fails",
       "onRowClick": {
         "t": "action",
-        "k": "2:onRowClick",
+        "k": "4:onRowClick",
         "id": "open",
         "label": "Open",
         "kind": "open",

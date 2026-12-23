@@ -90,6 +90,21 @@ func (s *exactSum) merge(o *exactSum) {
 	s.nBinary += o.nBinary
 }
 
+// compare orders two sums by their values.
+func (s *exactSum) compare(o *exactSum) int {
+	if s.nDouble == 0 && o.nDouble == 0 {
+		return s.nanos.Cmp(&o.nanos)
+	}
+	return s.rat().Cmp(o.rat())
+}
+
+func (s *exactSum) rat() *big.Rat {
+	if s.nDouble == 0 {
+		return new(big.Rat).SetFrac(&s.nanos, billion)
+	}
+	return new(big.Rat).SetFloat64(s.value().Double())
+}
+
 func (s *exactSum) value() realtime.Cell {
 	if s.nDouble > 0 {
 		sum := new(big.Rat).SetFrac(&s.doubles, doubleUnit)

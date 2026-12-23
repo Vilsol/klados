@@ -311,7 +311,7 @@ func (m *member) Facets(reqs []realtime.FacetRequest) []realtime.FacetResult {
 	for i, req := range reqs {
 		keys[i].kind = req.Kind
 		switch req.Kind {
-		case realtime.FacetLabelValue, realtime.FacetAnnotationValue, realtime.FacetCell:
+		case realtime.FacetLabelValue, realtime.FacetAnnotationValue, realtime.FacetCell, realtime.FacetItems:
 			keys[i].key = req.Key
 		}
 	}
@@ -320,15 +320,13 @@ func (m *member) Facets(reqs []realtime.FacetRequest) []realtime.FacetResult {
 	return out
 }
 
-func (m *member) Sums(ids []string) []realtime.SumResult {
-	keys := make([]tallyKey, len(ids))
-	for i, id := range ids {
-		keys[i] = tallyKey{kind: tallySum, key: id}
+func (m *member) Sums(reqs []realtime.SumRequest) []realtime.SumResult {
+	keys := make([]tallyKey, len(reqs))
+	for i, req := range reqs {
+		keys[i] = tallyKey{kind: tallySum, key: req.Key, by: req.By}
 	}
-	out := make([]realtime.SumResult, len(ids))
-	m.read(keys, func(i int, t *tally) {
-		out[i] = realtime.SumResult{Value: t.sum.value(), Rows: t.rows, Rest: t.rest}
-	})
+	out := make([]realtime.SumResult, len(reqs))
+	m.read(keys, func(i int, t *tally) { out[i] = t.sums(reqs[i]) })
 	return out
 }
 

@@ -3071,7 +3071,7 @@ detailTab "Scaling"
 ```yaml
 # Row 29 of docs/PLUGIN_UI.md, section 12: all policy reports, of which a large
 # cluster has one for each object. The host counts and adds them up.
-schema: ui/1.0
+schema: ui/1.1
 slot: page
 id: overview
 label: Policy reports
@@ -3079,8 +3079,13 @@ icon: shield-check
 views:
   reports:
     gvr: wgpolicyk8s.io.v1alpha2.policyreports
-    facets: {failing: "self.?summary.?fail.orValue(0) > 0 ? metadata.namespace : ''"}
-    sums: {fail: "self.?summary.?fail.orValue(0)", warn: "self.?summary.?warn.orValue(0)", pass: "self.?summary.?pass.orValue(0)"}
+    # A policy counts as often as a report has a failure of it.
+    facets: {policy: "self.?results.orValue([]).map(r, r.result == 'fail', r.policy)"}
+    sums:
+      fail: "self.?summary.?fail.orValue(0)"
+      warn: "self.?summary.?warn.orValue(0)"
+      pass: "self.?summary.?pass.orValue(0)"
+      failIn: {of: "self.?summary.?fail.orValue(0)", by: metadata.namespace}
   cluster:
     gvr: wgpolicyk8s.io.v1alpha2.clusterpolicyreports
     sums: {fail: "self.?summary.?fail.orValue(0)"}
@@ -3088,7 +3093,8 @@ views:
     gvr: wgpolicyk8s.io.v1alpha2.policyreports
     filter: "self.?summary.?fail.orValue(0) > 0"
 let:
-  bad: "views.reports.facets.failing.transformList(ns, n, ns != '', {'namespace': ns, 'n': n})"
+  namespaces: "views.reports.sums.failIn.transformList(ns, n, n > 0, {'namespace': ns, 'n': n})"
+  policies: "views.reports.facets.policy.transformList(p, n, {'policy': p, 'n': n})"
 blocks:
   - stats:
       items:
@@ -3097,14 +3103,25 @@ blocks:
         - {label: Passes, value: {number: views.reports.sums.pass}}
         - {label: Failures of cluster-wide objects, value: {number: views.cluster.sums.fail, when: "views.cluster.state != 'forbidden'"}, tone: "views.cluster.sums.fail > 0 ? 'error' : 'neutral'"}
   - table:
-      title: Namespaces with objects that fail
-      rows: let.bad
+      title: Failures by policy
+      rows: let.policies
+      rowKey: row.policy
+      defaultSort: {column: failures, desc: true}
+      empty: {emptyState: {icon: check, title: Nothing fails}}
+      columns:
+        - {label: Policy, value: {text: row.policy, maxLines: 0}}
+        - {label: Failures, value: {number: row.n}}
+  - when: "views.reports.missing.policy > 0"
+    text: "${plural(views.reports.missing.policy, 'failure')} of other policies not shown."
+  - table:
+      title: Failures by namespace
+      rows: let.namespaces
       rowKey: row.namespace
-      defaultSort: {column: objects, desc: true}
+      defaultSort: {column: failures, desc: true}
       empty: {emptyState: {icon: check, title: Nothing fails}}
       columns:
         - {label: Namespace, value: {text: row.namespace, maxLines: 0}}
-        - {label: Objects, value: {number: row.n}}
+        - {label: Failures, value: {number: row.n}}
       onRowClick: {label: Reports, navigate: {to: list, gvr: wgpolicyk8s.io.v1alpha2.policyreports, namespaces: "[row.namespace]"}}
   - table:
       title: "Reports with failures (${total})"
@@ -3126,12 +3143,16 @@ page "Policy reports"
   field "Warnings": 77, warn
   field "Passes": 38,211
   field "Failures of cluster-wide objects": 3, error
-  table "Namespaces with objects that fail": Namespace | Objects
-    row: billing | 38
+  table "Failures by policy": Policy | Failures
+    row: disallow-latest-tag | 201
+    row: require-limits | 98
+    row: require-run-as-nonroot | 43
+  table "Failures by namespace": Namespace | Failures
+    row: billing | 90
       button "Reports": navigate
     row: monitoring | 1
       button "Reports": navigate
-    row: shop | 120
+    row: shop | 251
       button "Reports": navigate
   table: Kind | Name | Namespace | Fail | Warn
     rows: of wgpolicyk8s.io.v1alpha2.policyreports
@@ -3150,6 +3171,8 @@ page "Policy reports"
   field "Passes": (loading)
   field "Failures of cluster-wide objects": (loading)
   table: loading
+  text: loading
+  table: loading
   table: Kind | Name | Namespace | Fail | Warn
     rows: of wgpolicyk8s.io.v1alpha2.policyreports
     button "Open": open
@@ -3165,7 +3188,9 @@ page "Policy reports"
   field "Failures": 0, in 12 reports, ok
   field "Warnings": 0
   field "Passes": 48
-  table "Namespaces with objects that fail": Namespace | Objects
+  table "Failures by policy": Policy | Failures
+  empty "Nothing fails"
+  table "Failures by namespace": Namespace | Failures
   empty "Nothing fails"
   table: Kind | Name | Namespace | Fail | Warn
     rows: of wgpolicyk8s.io.v1alpha2.policyreports

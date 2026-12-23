@@ -28,6 +28,7 @@ var phaseCells = []realtime.Cell{
 	realtime.StringCell(""), {}, realtime.StateCell(realtime.CellPending), realtime.StateCell(realtime.CellError),
 	realtime.StateCell(realtime.CellUnavailable), realtime.TimeCell(time.Unix(1, 0)), realtime.JSONCell([]byte(`["a"]`)),
 	realtime.StringCell(string(make([]byte, 300))), realtime.BoolCell(true), realtime.IntCell(7), realtime.DoubleCell(0.5),
+	realtime.JSONCell([]byte(`["a","Running","a"]`)), realtime.JSONCell([]byte(`[]`)), realtime.JSONCell([]byte(`[7,true,null,""]`)), realtime.JSONCell([]byte(`[{"a":1}]`)),
 }
 
 var sizeCells = []realtime.Cell{
@@ -69,8 +70,12 @@ func TestTalliesMatchARecount(t *testing.T) {
 		{Kind: realtime.FacetCell, Key: phaseID, Limit: 50}, {Kind: realtime.FacetCell, Key: phaseID, Prefix: "r", Limit: 1},
 		{Kind: realtime.FacetCell, Key: sizeID, Limit: 3}, {Kind: realtime.FacetCell, Key: "nowhere", Limit: 3},
 		{Kind: realtime.FacetNamespace, Limit: 5},
+		{Kind: realtime.FacetItems, Key: phaseID, Limit: 4}, {Kind: realtime.FacetItems, Key: sizeID, Limit: 50}, {Kind: realtime.FacetItems, Key: "nowhere", Limit: 3},
 	}
-	sums := []string{sizeID, "spec.n", phaseID, "nowhere"}
+	sums := []realtime.SumRequest{
+		{Key: sizeID}, {Key: "spec.n"}, {Key: phaseID}, {Key: "nowhere"},
+		{Key: sizeID, By: phaseID, Limit: 3}, {Key: "spec.n", By: phaseID, Limit: 50}, {Key: phaseID, By: "spec.n", Limit: 5}, {Key: "spec.n", By: "nowhere", Limit: 5},
+	}
 	all := []string{"metadata.name", "spec.n", phaseID, sizeID}
 
 	for seed := range uint64(6) {
@@ -155,6 +160,9 @@ func TestTalliesMatchARecount(t *testing.T) {
 						testza.AssertEqual(t, len(rows), o.v.Window(realtime.WindowRequest{}).Total, step, o.q)
 						for i, got := range o.v.Facets(reqs) {
 							of := scoped
+							if reqs[i].Kind == realtime.FacetItems {
+								of = rows
+							}
 							if reqs[i].Kind == realtime.FacetCell {
 								of = slices.DeleteFunc(slices.Clone(scoped), func(r *realtime.Record) bool { return !realtimetest.PassesBut(o.q.Filter, r, reqs[i].Key) })
 							}
@@ -223,6 +231,25 @@ func TestAColumnWithTooManyValuesIsNotListed(t *testing.T) {
 	testza.AssertEqual(t, realtime.FacetRest{Other: len(recs) - 1}, m.Facets(req)[0].Rest)
 }
 
+func TestTooManyGroupsAreNotListed(t *testing.T) {
+	recs := make([]*realtime.Record, realtime.MaxFacetValues+1)
+	for i := range recs {
+		recs[i] = benchRecord(rand.New(rand.NewPCG(1, uint64(i))), i)
+		recs[i].Cells = []realtime.Cell{realtime.StringCell(fmt.Sprint("v", i)), realtime.IntCell(int64(i))}
+	}
+	f := benchFamily(recs[1:], realtime.Sort{})
+	m := &member{fam: f, all: true, built: true}
+	req := []realtime.SumRequest{{Key: "n", By: "name", Limit: 2}}
+	res := m.Sums(req)[0]
+	last := int64(realtime.MaxFacetValues)
+	testza.AssertEqual(t, []realtime.SumGroup{{Value: fmt.Sprint("v", last), Sum: realtime.IntCell(last)}, {Value: fmt.Sprint("v", last-1), Sum: realtime.IntCell(last - 1)}}, res.Groups)
+	testza.AssertTrue(t, res.Truncated)
+	f.move(nil, recs[0], []*member{m})
+	testza.AssertEqual(t, realtime.SumResult{Rows: len(recs), Truncated: true, Rest: realtime.FacetRest{Other: len(recs)}}, m.Sums(req)[0])
+	f.move(recs[0], nil, []*member{m})
+	testza.AssertEqual(t, len(recs)-1, m.Sums(req)[0].Rest.Other)
+}
+
 // What was asked for once is not kept up for ever, and what a reader follows
 // is, however rarely the View changes.
 func TestATallyNobodyReadsIsDropped(t *testing.T) {
@@ -239,7 +266,7 @@ func TestATallyNobodyReadsIsDropped(t *testing.T) {
 		}
 		testza.AssertLen(t, f.tallies, 0)
 		m.Facets(req)
-		first := f.tallies[tallyKey{realtime.FacetCell, "n"}]
+		first := f.tallies[tallyKey{realtime.FacetCell, "n", ""}]
 		for range 2 * tallyMissed {
 			time.Sleep(tallyIdle)
 			change()

@@ -1914,7 +1914,7 @@ A view:
 | `fieldSelector` | only the selectors the engine allow-lists (`involvedObject.uid=…` for Events) | none |
 | `filter` | `CEL<bool>` over the row only, the same for every panel | none |
 | `facets` | map of name → `CEL` over the row | none; `views.<v>.facets.<name>` is a map of value → count (top 50), and `views.<v>.missing.<name>` how many rows it leaves out |
-| `sums` | map of name → `CEL<number or quantity>` over the row | none; `views.<v>.sums.<name>`, and `views.<v>.missing.<name>` how many rows it leaves out |
+| `sums` | map of name → `CEL<number or quantity>` over the row, or `{of, by}` **(1.1)** | none; `views.<v>.sums.<name>`, and `views.<v>.missing.<name>` how many rows it leaves out. With `by`, a map of its values → the sum of `of` (the 50 largest) |
 
 How a view maps onto the engine:
 
@@ -1931,14 +1931,17 @@ How a view maps onto the engine:
 - **A facet's values** are texts: a text of at most 256 bytes as it is, numbers
   and booleans written out (`facets.ready[?'true'].orValue(0)`), and `''` for an
   empty text and for null. `?` and `orValue` are needed: a value that no row has
-  is not in the map.
+  is not in the map. **A list** counts under each of its items, as often as it has
+  it (`self.results.map(r, r.result == 'fail', r.policy)` counts failures by policy);
+  add `.distinct()` to count rows. An empty list is nothing to count, and not missing.
 - **A sum** is an int, a double when one of the cells is one, or a quantity
   (`"1500m"`) when one of them is: give it to `number` or `quantity`. It is exact;
   a sum of doubles is rounded once, at the end. A null or empty cell adds nothing.
 - **What is missing.** `missing.<name>` counts the rows that the map or the sum
   leaves out, whatever the reason: the cell is still being computed, failed or is
-  unavailable, a facet's value is not among the 50 most frequent, is a list, a time
-  or a longer text, a sum's is no number. A value that stands on them can say so:
+  unavailable, a facet's value is not among the 50 most frequent, is a time,
+  a map or a longer text, a sum's is no number. Of a list it counts the items whose
+  values are past the 50. A value that stands on them can say so:
   `sub: "${views.pods.missing.cpu > 0 ? 'without ' + plural(views.pods.missing.cpu, 'pod') : ''}"`.
   An expression that reads a facet or a sum of which no row is known yet is
   pending, like one that reads a view that has not loaded. While a view loads,

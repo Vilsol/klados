@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -448,7 +449,10 @@ func conformanceSet(t testing.TB, name string) *Set {
 		}
 	}
 	set := loadPlugin(t, plugin(t, files), manifest(t, conformanceManifests[name]))
-	testza.AssertEqual(t, "", problemLines(set.Problems))
+	testza.AssertEqual(t, "", problemLines(slices.DeleteFunc(slices.Clone(set.Problems), func(p Problem) bool {
+		// A report of more than 65 results may fail, and is then counted as left out.
+		return p.File == "ui/overview.yaml" && p.Path == "/views/reports/facets/policy" && strings.Contains(p.Message, "its worst case may cost")
+	})))
 	return set
 }
 

@@ -4448,6 +4448,36 @@ func (j *StepItem) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// A sum for each value of another cell, the 50 largest.
+type SumBy struct {
+	// The value that the rows of a sum share; reads the row only.
+	By Cel `json:"by"`
+
+	// What to add up; reads the row only.
+	Of CelQuantity `json:"of"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *SumBy) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["by"]; raw != nil && !ok {
+		return fmt.Errorf("field by in SumBy: required")
+	}
+	if _, ok := raw["of"]; raw != nil && !ok {
+		return fmt.Errorf("field of in SumBy: required")
+	}
+	type Plain SumBy
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = SumBy(plain)
+	return nil
+}
+
 // One tab.
 type TabEntry struct {
 	// A count or status next to the title.
@@ -5542,7 +5572,8 @@ func (j *ValueShared) UnmarshalJSON(value []byte) error {
 // are cells.
 type View struct {
 	// Counts by value: views.<v>.facets.<name> is a map of value to count (top 50);
-	// views.<v>.missing.<name> is how many rows it leaves out.
+	// views.<v>.missing.<name> is how many rows it leaves out. A list counts under
+	// each of its items, as often as it has it.
 	Facets *map[string]Cel `json:"facets,omitempty"`
 
 	// Only selectors the engine allow-lists, such as
@@ -5569,8 +5600,8 @@ type View struct {
 
 	// Sums over the rows of a number or a quantity: views.<v>.sums.<name>, exact, a
 	// quantity when one of them is; views.<v>.missing.<name> is how many rows it
-	// leaves out.
-	Sums *map[string]CelQuantity `json:"sums,omitempty"`
+	// leaves out. With by, a map of value to sum.
+	Sums *map[string]interface{} `json:"sums,omitempty"`
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
