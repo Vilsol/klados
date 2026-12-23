@@ -747,7 +747,7 @@ export interface ValueSecret {
   decode?: "text" | "hex" | "auto";
 }
 /**
- * A trend: the renderer's own usage sparkline for ref, or points.
+ * A trend: points, of the usage of the object with usage.
  */
 export interface ValueSparkline {
   t: "sparkline";
@@ -761,7 +761,6 @@ export interface ValueSparkline {
   onClick?: Action;
   sort?: Sort;
   usage?: "cpu" | "memory";
-  ref?: Ref;
   points?: number[];
   unit?: "cpu" | "bytes" | "count" | "auto";
 }

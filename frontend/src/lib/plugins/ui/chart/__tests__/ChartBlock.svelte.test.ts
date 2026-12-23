@@ -50,6 +50,20 @@ describe("a chart block", () => {
     expect(onselecttab).toHaveBeenCalledTimes(1);
   });
 
+  it("goes on with new samples", async () => {
+    const waits = chart("0", "CPU", {series: [{label: "CPU", state: "pending"}]});
+    const view = render(Panel, {model: model(waits, chart("1", "Memory"))});
+    expect(screen.queryByRole("img", {name: "CPU"})).toBeNull();
+    for (const last of [5, 6]) {
+      await view.rerender({model: model(chart("0", "CPU", {series: [{label: "CPU", points: points(1, last)}]}), chart("1", "Memory"))});
+      expect(describes(plot("CPU"))).toContain(`CPU: ${last} at the end`);
+      expect(describes(plot("Memory"))).toContain("Memory: 4 at the end");
+      expect(screen.getAllByRole("button", {name: "Show the last 1h"}).length).toBe(1);
+    }
+    await view.rerender({model: model(chart("1", "Memory"))});
+    expect(screen.getAllByRole("button", {name: "Show the last 1h"}).length).toBe(1);
+  });
+
   it("zooms to what is dragged over", async () => {
     render(Panel, {model: model(chart("0", "CPU"))});
     const cpu = plot("CPU");

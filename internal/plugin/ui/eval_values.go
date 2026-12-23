@@ -999,7 +999,18 @@ func (ev *ev) sparklineValue(v *Value, sp *pnode, s *bind, e *el) {
 	switch {
 	case sp.has("usage"):
 		v.d().Usage = sp.litString("usage")
-		v.Ref = ev.selfRef(s)
+		a, r := ev.answer(MetricQuery{Minutes: 60, Refresh: 30 * time.Second}, sp, s)
+		if !e.take(r) {
+			return
+		}
+		if len(a.Series) == 0 {
+			v.State = stateEmpty
+			return
+		}
+		points := a.Series[0].Points
+		for _, p := range points[len(points)-ev.points(len(points), sparkPointBytes):] {
+			v.d().Points = append(v.d().Points, p.Value)
+		}
 	case sp.has("series"):
 		f := sp.get("series")
 		r := ev.eval(f.expr, s)

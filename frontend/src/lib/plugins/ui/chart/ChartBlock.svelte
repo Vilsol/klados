@@ -13,26 +13,28 @@
   const RANGES = ["15m", "1h", "6h", "24h", "7d"];
 
   const panel = getPanel();
+  // Every update is another block: what depends on its key alone is not to begin anew.
+  const k = $derived(block.k);
   const key = $derived(block.rangeKey ?? `span:${block.k}`);
   const span = $derived(panel.kept(`chart ${key}`, () => new Span()));
   const chart = $derived(new Chart(block));
   const extent = $derived(chart.extent());
   $effect.pre(() => {
-    const [of, k, r] = [span, block.k, extent ?? {from: 0, to: -1}];
-    untrack(() => of.set(k, r));
+    const [of, at, r] = [span, k, extent ?? {from: 0, to: -1}];
+    untrack(() => of.set(at, r));
   });
   $effect.pre(() => {
-    const [of, k] = [span, block.k];
-    return () => untrack(() => of.leave(k));
+    const [of, at] = [span, k];
+    return () => untrack(() => of.leave(at));
   });
 
   const chosen = $derived((block.rangeKey && panel.memory.tab(block.rangeKey)) || block.range);
-  const chooses = $derived(block.rangeKey !== undefined && span.first === block.k);
+  const chooses = $derived(block.rangeKey !== undefined && span.first === k);
   const unread = $derived(chooses && chosen !== block.range ? chosen : undefined);
   $effect(() => {
-    const [k, range] = [block.rangeKey, unread];
-    if (k && range) {
-      untrack(() => panel.on.onselecttab?.(k, range));
+    const range = unread;
+    if (range) {
+      untrack(() => block.rangeKey && panel.on.onselecttab?.(block.rangeKey, range));
     }
   });
   function choose(range: string) {
@@ -72,7 +74,7 @@
     </div>
   {/if}
   {#if extent || !(waits || notes.length > 0)}
-    <ChartView k={block.k} {chart} {span} height={{s: 120, m: 200, l: 320}[block.height ?? "m"]} />
+    <ChartView {k} {chart} {span} height={{s: 120, m: 200, l: 320}[block.height ?? "m"]} />
   {:else if waits}
     <BlockState type="chart" state="pending" />
   {/if}

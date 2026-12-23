@@ -7474,7 +7474,7 @@ func (j *ValueSecret) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// A trend: the renderer's own usage sparkline for ref, or points.
+// A trend: points, of the usage of the object with usage.
 type ValueSparkline struct {
 	// Copy corresponds to the JSON schema field "copy".
 	Copy *string `json:"copy,omitempty"`
@@ -7493,9 +7493,6 @@ type ValueSparkline struct {
 
 	// Points corresponds to the JSON schema field "points".
 	Points []float64 `json:"points,omitempty"`
-
-	// Ref corresponds to the JSON schema field "ref".
-	Ref *Ref `json:"ref,omitempty"`
 
 	// Sort corresponds to the JSON schema field "sort".
 	Sort Sort `json:"sort,omitempty"`

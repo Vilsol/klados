@@ -175,6 +175,31 @@ func (ev *ev) wrongQuery(q *PromQL, msg string) res {
 	return ev.fail(&Expr{Source: q.source, Line: q.line, Col: q.col}, stError, msg, "query")
 }
 
+// answer is what is known of the answer to q for what m asks: it has Series, or
+// the reason why not. msg of a stale one is why it is.
+func (ev *ev) answer(q MetricQuery, m *pnode, s *bind) (*MetricAnswer, res) {
+	q, r := ev.metricQuery(q, m, s)
+	if !r.ok() {
+		return nil, r
+	}
+	switch a := ev.ask(q); {
+	case a == nil:
+		return nil, res{st: stPending}
+	case a.Known:
+		if r.stale = r.stale || !a.Since.IsZero() && ev.in.Host.Now.Sub(a.Since) >= StaleAfter; r.stale {
+			r.msg = a.Error
+		}
+		return a, r
+	case a.Unavailable != "":
+		return nil, res{st: stUnavailable, msg: a.Unavailable}
+	case a.Fault:
+		return nil, ev.wrongQuery(m.get("query").query, a.Error)
+	case a.Error != "":
+		return nil, res{st: stError, msg: a.Error}
+	}
+	return nil, res{st: stPending}
+}
+
 // measured are the lines of a chart's series that has a query, or the usage of the
 // object, over the last minutes.
 func (ev *ev) measured(sn *pnode, one Series, minutes int, s *bind) []*Series {
@@ -182,29 +207,8 @@ func (ev *ev) measured(sn *pnode, one Series, minutes int, s *bind) []*Series {
 	if minutes > 60 {
 		refresh = time.Minute
 	}
-	q, r := ev.metricQuery(MetricQuery{Minutes: minutes, Refresh: refresh}, sn, s)
-	var a *MetricAnswer
-	if r.ok() {
-		a = ev.ask(q)
-	}
-	one.Unit = orText(one.Unit, map[string]string{"cpu": "cpu", "memory": "bytes"}[q.Usage])
-	switch {
-	case !r.ok():
-	case a == nil:
-		r.st = stPending
-	case a.Known:
-		if r.stale = r.stale || !a.Since.IsZero() && ev.in.Host.Now.Sub(a.Since) >= StaleAfter; r.stale {
-			r.msg = a.Error
-		}
-	case a.Unavailable != "":
-		r = res{st: stUnavailable, msg: a.Unavailable}
-	case a.Fault:
-		r = ev.wrongQuery(sn.get("query").query, a.Error)
-	case a.Error != "":
-		r = res{st: stError, msg: a.Error}
-	default:
-		r.st = stPending
-	}
+	a, r := ev.answer(MetricQuery{Minutes: minutes, Refresh: refresh}, sn, s)
+	one.Unit = orText(one.Unit, map[string]string{"cpu": "cpu", "memory": "bytes"}[sn.litString("usage")])
 	if one.State, one.Error = r.st.state(), r.msg; r.stale {
 		one.State = stateStale
 	}

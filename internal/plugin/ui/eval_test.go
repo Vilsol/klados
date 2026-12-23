@@ -138,7 +138,7 @@ func TestValueTypes(t *testing.T) {
 		{"icon", "{icon: lock, label: \"Locked ${metadata.name}\"}", `{"t":"icon","label":"Locked web-1","icon":"lock"}`},
 		{"secret", "{secret: {key: \"'tls.crt'\", name: \"'web-tls'\", namespace: metadata.namespace}}", `{"t":"secret","key":"tls.crt","name":"web-tls","namespace":"shop","decode":"auto"}`},
 		{"sparkline series", "{sparkline: {series: \"[1, 2.5, 3]\"}, unit: count}", `{"t":"sparkline","points":[1,2.5,3],"unit":"count"}`},
-		{"sparkline usage", "{sparkline: {usage: cpu}}", `{"t":"sparkline","usage":"cpu","ref":{"gvr":"core.v1.pods","kind":"Pod","namespace":"shop","name":"web-1"}}`},
+		{"sparkline usage", "{sparkline: {usage: cpu}}", `{"t":"sparkline","state":"pending"}`},
 		{"value when false", "{text: spec.image, when: \"!spec.flag\"}", `absent`},
 		{"value when error", "{text: spec.image, when: \"int(spec.image) > 0\"}", `{"t":"text","state":"error","error":"ui/t.yaml:9:44: type conversion error from 'string' to 'int'"}`},
 		{"tooltip", "{text: spec.image, tooltip: \"'image ' + spec.image\"}", `{"t":"text","text":"nginx:1.27","tooltip":"image nginx:1.27"}`},
