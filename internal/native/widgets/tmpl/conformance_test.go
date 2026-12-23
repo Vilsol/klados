@@ -1,8 +1,11 @@
 package tmpl
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/png"
 	"io/fs"
 	"maps"
 	"os"
@@ -519,6 +522,15 @@ func TestConformance(t *testing.T) {
 				width = 320 // but both sides of a diff in one
 			}
 			r := newRigIn(t, width, 800, string(data), dir)
+			if strings.Contains(string(data), "/assets/") {
+				var logo bytes.Buffer
+				testza.AssertNoError(t, png.Encode(&logo, image.NewGray(image.Rect(0, 0, 16, 8))))
+				file := filepath.Join(t.TempDir(), "logo.png")
+				testza.AssertNoError(t, os.WriteFile(file, logo.Bytes(), 0o600))
+				r.p.opt.Handlers.Asset = func(string) string { return file }
+				r.w.InvalidateLayout()
+				r.frames(3)
+			}
 			a, b := expected(want, false), heard(r.desk.nodes, 0, false)
 			if !matches(a, b) {
 				t.Fatalf("the file and what is drawn differ:\n%s", difference(outline(a, ""), outline(b, "")))

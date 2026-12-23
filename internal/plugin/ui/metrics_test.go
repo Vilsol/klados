@@ -74,18 +74,18 @@ func TestChartOfQueries(t *testing.T) {
 
 	now := b.Host.Now
 	for _, c := range []struct {
-		answer MetricAnswer
+		answer *MetricAnswer
 		want   string
 	}{
-		{MetricAnswer{Known: true, Series: []metrics.TimeSeries{series("a", 1)}}, `[{"label":"Requests","unit":"count","points":[{"t":"2025-12-20T14:00:00Z","v":1}]}]`},
-		{MetricAnswer{Known: true, Series: []metrics.TimeSeries{series("a", 1), series("b")}}, `[{"label":"Requests a","unit":"count","points":[{"t":"2025-12-20T14:00:00Z","v":1}]},{"label":"Requests b","unit":"count","points":[]}]`},
-		{MetricAnswer{Known: true}, `[{"label":"Requests","unit":"count"}]`},
-		{MetricAnswer{Known: true, Series: []metrics.TimeSeries{series("a", 1)}, Since: now.Add(-time.Minute), Error: "timeout"}, `[{"label":"Requests","unit":"count","points":[{"t":"2025-12-20T14:00:00Z","v":1}],"state":"stale","error":"timeout"}]`},
-		{MetricAnswer{Unavailable: "none"}, `[{"label":"Requests","unit":"count","state":"unavailable","error":"none"}]`},
-		{MetricAnswer{Error: "wrong", Fault: true}, `[{"label":"Requests","unit":"count","state":"error","error":"ui/t.yaml:8:41: wrong"}]`},
-		{MetricAnswer{Error: "timeout"}, `[{"label":"Requests","unit":"count","state":"error","error":"timeout"}]`},
+		{&MetricAnswer{Known: true, Series: []metrics.TimeSeries{series("a", 1)}}, `[{"label":"Requests","unit":"count","points":[{"t":"2025-12-20T14:00:00Z","v":1}]}]`},
+		{&MetricAnswer{Known: true, Series: []metrics.TimeSeries{series("a", 1), series("b")}}, `[{"label":"Requests a","unit":"count","points":[{"t":"2025-12-20T14:00:00Z","v":1}]},{"label":"Requests b","unit":"count","points":[]}]`},
+		{&MetricAnswer{Known: true}, `[{"label":"Requests","unit":"count"}]`},
+		{&MetricAnswer{Known: true, Series: []metrics.TimeSeries{series("a", 1)}, Since: now.Add(-time.Minute), Error: "timeout"}, `[{"label":"Requests","unit":"count","points":[{"t":"2025-12-20T14:00:00Z","v":1}],"state":"stale","error":"timeout"}]`},
+		{&MetricAnswer{Unavailable: "none"}, `[{"label":"Requests","unit":"count","state":"unavailable","error":"none"}]`},
+		{&MetricAnswer{Error: "wrong", Fault: true}, `[{"label":"Requests","unit":"count","state":"error","error":"ui/t.yaml:8:41: wrong"}]`},
+		{&MetricAnswer{Error: "timeout"}, `[{"label":"Requests","unit":"count","state":"error","error":"timeout"}]`},
 	} {
-		b.Metrics = map[string]*MetricAnswer{keys[0]: {Known: c.answer.Known, Series: c.answer.Series, Since: c.answer.Since, Error: c.answer.Error, Fault: c.answer.Fault, Unavailable: c.answer.Unavailable}}
+		b.Metrics = map[string]*MetricAnswer{keys[0]: c.answer}
 		r := Evaluate(context.Background(), tm, b)
 		eq(t, c.want, jsonOf(t, r.Model.Blocks[0].Series))
 		testza.AssertEqual(t, c.answer.Fault, len(r.Diagnostics) == 1)

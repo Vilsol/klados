@@ -551,7 +551,7 @@ func TestDisplayBlocks(t *testing.T) {
 `)
 	r := Evaluate(context.Background(), tm, baseBindings())
 	bs := r.Model.Blocks
-	eq(t, `{"t":"markdown","k":"0","doc":{"blocks":[{"kind":"paragraph","inlines":[{"kind":"text","text":"Hello *world*"}]},{"kind":"paragraph","inlines":[{"kind":"text","text":"Second web-1"}]}]}}`, jsonOf(t, bs[0]))
+	eq(t, `{"t":"markdown","k":"0","doc":{"blocks":[{"kind":"paragraph","inlines":[{"kind":"text","text":"Hello "},{"kind":"text","text":"world","em":true}]},{"kind":"paragraph","inlines":[{"kind":"text","text":"Second web-1"}]}]}}`, jsonOf(t, bs[0]))
 	eq(t, `{"t":"callout","k":"1","title":"Not ready","body":"Running","icon":"triangle-alert","live":true,"tone":"error","actions":[{"t":"action","k":"1:copy","id":"copy","label":"Copy","kind":"copy","intent":"default","mutates":false,"text":"web-1"}]}`, jsonOf(t, bs[1]))
 	eq(t, `{"t":"emptyState","k":"2","title":"Nothing","body":"here","icon":"check"}`, jsonOf(t, bs[2]))
 	eq(t, `{"t":"code","k":"3","text":"app: web\ntier: fe\n","language":"yaml","maxLines":30}`, jsonOf(t, bs[3]))
