@@ -9,7 +9,7 @@
 * YAML editor with schema validation, diff-viewing and indent guides.
 * Window split-out for logs, terminal or editor.
 * Smart search based on name, labels, annotations and the values of any column. Search saving.
-* Plugin support via OCI for GVR visualization, feature extension, permissions, etc.
+* Plugin support via OCI for GVR visualization, feature extension, permissions, etc. ([write one](docs/plugin-ui/README.md))
 * Prometheus and metrics-server graph visualizations.
 * Port-forwarding with resilient auto-reconnection.
 * Templated resource creation.

@@ -370,7 +370,7 @@ top-level name is a field of the object. The spike found the trap: a
 misspelt `stauts.phase` is silently empty. Two mitigations:
 
 - `klados plugin check --crd <file>` type-checks every path against the
-  CRD's OpenAPI schema;
+  CRD's OpenAPI schema (not built);
 - at run time, the host warns once per template and path when a path that
   is not in the kind's schema is read (the schema comes from discovery).
 
@@ -4470,9 +4470,9 @@ takes needs no trust. For step 2, leave `Components` out in
 
 | Example | Today | After |
 |---|---|---|
-| `examples/hello-plugin` | `HelloTab.svelte` (npm build) | `ui/hello-tab.yaml`: a view table of Deployments in the object's namespace. The npm build and `package.json` go away. Already written: `spikes/pluginui/plugins/hello-plugin` |
+| `examples/hello-plugin` | `ui/hello-tab.yaml`, a view table of Deployments in the object's namespace | Done |
 | `examples/plugin-node-annotator` | 7 Svelte components | 7 templates (already written in the spike) plus the `clusterHealth` data function in `main.go`. The `ui/` npm project goes away |
-| `examples/plugin-cert-manager` | Descriptors only | Descriptors, plus the spike's Certificate tab, with Renew as a declarative status `patch` (no Wasm) |
+| `examples/plugin-cert-manager` | Descriptors, and the Certificate tab with Renew as a declarative status `patch` (no Wasm) | Done |
 
 **Descriptors.** Descriptor columns and overview fields stay; they are
 the same mechanism. A descriptor field may give `value:` (any value type
@@ -4579,12 +4579,16 @@ schema decided as follows. These notes are part of the contract.
 
 ### 10.1 Files
 
-The layout is in 3.1. `klados plugin init --ui <dir>` writes:
+The layout is in 3.1. `klados plugin init <dir>` writes (`internal/plugin/author/scaffold`):
 
-- a manifest with `extensions.ui`;
-- one detail tab template;
-- a fixture and a golden test (10.5);
-- `.vscode/settings.json` mapping `ui/**/*.yaml` to the schema.
+- a manifest with `extensions.ui` that asks for no permission;
+- two templates for pods, a detail tab and a list column;
+- their test cases with what is expected (10.5);
+- `.vscode/settings.json`, which maps the schemas in `.schemas/` to the files, so an
+  editor completes them without a network.
+
+`--wasm --sdk <klados>/sdk/go` adds a module in Go with a data function that the tab
+reads, its cases, and Go tests. The SDK has to be named until it is published.
 
 ### 10.2 Schema and generated types
 
@@ -4613,56 +4617,100 @@ The layout is in 3.1. `klados plugin init --ui <dir>` writes:
 
 ### 10.4 Preview and hot reload
 
-- **Print a model:**
-  `klados plugin preview <dir> --template detailTab/kustomization-status --object fixtures/ks.yaml [--data clusterHealth=fixtures/h.json] [--settings s.json] [--read-only]`
-  prints the resolved model and lists every expression that failed. This is
-  the spike's `cmd/preview`, which needs no cluster and no Wasm [spike].
-- **Draw it:** `--serve :5181` serves the real web renderer with the
-  fixtures as a switcher, and redraws on every save.
+- **As text:** `klados plugin preview <dir>` prints, for each template and each of
+  its cases, what a user would be told, what each action would do, and every
+  expression that failed; `--json` adds the models. `--template detailTab/pod` and
+  `--for "case running"` pick one. `--object <file>` shows the templates for the
+  objects of files and `--fake-cluster pods=50` for synthetic ones; `--data
+  health=h.json`, `--settings`, `--read-only` and `--state` set the rest.
+- **In the browser:** `--serve[=<address>]` (127.0.0.1:5181; loopback only) draws the
+  same models with the renderer of the app, and again at every save. The page
+  switches templates, what they are shown for, states, width, theme and direction,
+  and lists problems, the outline and what a click would do.
+- **States** (`loading`, `error`, `stale`, `empty`, `readOnly`) are made of the
+  evaluator's inputs: sources pending, failed or old, an object with nothing but its
+  metadata, a read-only host.
+- **Nothing happens.** Actions are resolved (`ui.ResolveAction`) and shown, with
+  sensitive values masked. There is no cluster behind it, and the process points its
+  XDG folders at empty ones first (`author.Apart`).
+- **The module** computes what is not given, when it is built and unless `--no-wasm`.
+  Its host API reads and changes objects in memory.
 - **In the app:** plugins already hot-reload on file changes
   (`PLUGIN_ARCHITECTURE.md`, "Hot Reload"). Templates reload with them, so
   an open tab redraws against the live object within the 200 ms debounce.
-  In developer mode the plugin page adds "Preview template…", which opens
-  any template against any object of its kind.
+  "Preview template…" on the plugin page is not built.
+
+**As built.** `internal/plugin/author` has it all, `cmd/plugin_*.go` are thin. Lookups,
+views, facets, sums and table rows come from the engine of the app
+(`internal/realtime/engine`) over a Source of the given objects, so a filter or a sum is
+the app's. The page is `frontend/src/preview`, a build of its own in
+`frontend/dist/preview` (`vite.preview.config.ts`): the app's start chunk talks to a
+klados server when it loads. It gets models and data as JSON and nothing else of the
+plugin, under a CSP that runs klados' own scripts only; the server refuses other hosts
+(DNS rebinding) and other origins. Blocks that klados fills in (events, YAML, …) find
+the given objects through the fixture cluster of the conformance suite.
+`mise run e2e:preview` (in `gate`) drives it in headless Chromium.
 
 ### 10.5 Testing a template
 
 ```
-ui/testdata/kustomization-status/
-├── failing/
-│   ├── object.yaml          the panel's object
-│   ├── host.json            optional: readOnly, namespaces, now, settings
-│   ├── data.json            optional: data source results by name
-│   └── model.golden.json    the expected resolved model
-└── suspended/ …
+testdata/
+├── ui/detailTab/kustomization-status/     <slot>/<id>
+│   ├── failing/
+│   │   ├── object.yaml         the panel's object (or `object:` in inputs.yaml)
+│   │   ├── inputs.yaml         optional: all else that it reads
+│   │   ├── outline.txt         what the user is told
+│   │   ├── actions.yaml        what each action would do
+│   │   └── model.json          the resolved model
+│   └── suspended/ …
+├── enrichers/<gvr>/<case>/     the Wasm module: inputs.yaml, result.yaml
+├── data/<name>/<case>/
+└── commands/<id>/<case>/       an operation is run to its end
 ```
 
-- `klados plugin test <dir>` evaluates every case and diffs it against its
-  golden; `-update` rewrites the goldens.
-- The Go SDK gets `uitest.Evaluate(t, dir, templateID, caseDir)` for
-  plugins that want this inside `go test`.
-- Data functions and commands are tested as today, with the stub host
-  (`examples/plugin-node-annotator`, `mise run test`).
+- `klados plugin test <dir>` compares what is there; `--update` writes it. A file that
+  is deleted is not compared, so a case may keep only its outline.
+- `inputs.yaml` is that of the conformance suite (14.5), and besides: `objects` (files
+  with the other objects of the cluster, which lookups and views read) and `wasm: true`
+  (the module computes what is not given). Without `objects`, lookups and views are
+  loading. The clock is 2026-12-20T12:00:00Z unless `host.now` sets it.
+- `outline.txt` has a line for each thing with a role, in reading order, with the cells
+  of view tables. It holds the names that `a11y.json` has (a test compares them over
+  the suite), in fewer words.
+- The result of a command has its message, progress, field errors and every write,
+  also one that klados refused.
+- Cases are in `testdata/` of the plugin and not in `ui/`: `klados plugin pack` takes
+  all of `ui/` along, and two slots may have templates of one id.
+- `github.com/Vilsol/klados-plugin-sdk/uitest` runs them from Go tests: `uitest.Run`
+  (each case a test), `Evaluate`, `EvaluateObject`, `Build`. It runs the klados of
+  `$KLADOS` or of the PATH, so the SDK needs nothing of klados.
 
 ### 10.6 Where errors show
 
 | When | Where |
 |---|---|
-| Load | Plugin page ("loaded with problems", with the list from 5.8); `klados plugin check`; the log once at ERROR |
+| Load | Plugin page ("loaded with problems", with the list from 5.8); `klados plugin check` (`internal/plugin/check.go`: also the manifest with places, what is asked for and not used, components, the module's exports, size and cost, files that `pack` leaves behind, and the question of the install; `--json`, `--strict`, `--watch`; exit status 1 for a problem, 2 for no plugin); the log once at ERROR |
 | Evaluation | The element's error state; the plugin page "Problems" list with counts; the log once per expression and error kind |
 | Action | A toast; field errors on forms; "Recent actions" on the plugin page; the audit log |
 | Data function | The block's error state naming the plugin; the plugin page; breaker rules as today |
 
 ### 10.7 Documentation and gallery
 
-- **Reference.** `docs/plugin-ui/` is generated from the schema. Each
-  element gets one page with its fields, defaults, the YAML example, the
-  resolved model, a screenshot from each renderer, and its accessibility
-  projection.
-- **Gallery.** The screenshots and models are the conformance fixtures
-  (14.5), so the gallery cannot drift from what renders.
-- **Recipes.** Each UI in section 12 becomes a recipe with its full
-  template. The ten spike UIs already exist as files.
+`docs/plugin-ui/` ([contents](plugin-ui/README.md)), written by
+`mise run docs:plugin-ui` (`internal/plugin/author/reference`):
+
+- **Reference.** A page for blocks, values, inputs, actions, slots, the other parts and
+  the functions. Each element has its fields, types, defaults, since when, the examples
+  of the schema, and what they tell the user. The functions are those of the tables in
+  5.3, with what their examples give.
+- **Checked.** Each example of an element is loaded and evaluated for one object while
+  the pages are written: one that fails stops it. The package's test compares the pages
+  with the files, which is the check in CI.
+- **Gallery.** The templates and models of the conformance suite (14.5) with their
+  outlines, so it cannot drift from what renders. Pictures are not in it:
+  `mise run ui:gallery` draws them.
+- **Your first plugin** is written by hand, and `TestFirstPluginGuide` follows it: it
+  runs its commands, writes its files and looks for what it says is printed.
 
 ### 10.8 Loader notes
 
@@ -5125,16 +5173,16 @@ blocks:
 
 ### 13.5 A test
 
-`ui/testdata/kustomization-status/failing/object.yaml` holds a
-Kustomization whose Ready condition is False. `host.json` holds
-`{"readOnly": true}`. The golden model shows:
+`testdata/ui/detailTab/kustomization-status/failing/object.yaml` holds a
+Kustomization whose Ready condition is False. `inputs.yaml` holds
+`host: {readOnly: true}`. The outline shows:
 
 - the callout;
 - Reconcile, Suspend and Resume present but disabled, with
   `disabledReason: "Read-only mode is on for test"`;
 - "Open source" enabled.
 
-`klados plugin test .` passes when the model matches.
+`klados plugin test .` passes when what is there matches.
 
 ### 13.6 What happens at run time
 
