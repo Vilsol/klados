@@ -191,7 +191,7 @@ func TestTheKeyboardIsNeverLost(t *testing.T) {
 	r.see("is not connected")
 	r.focused(pageButton)
 	step("connected", func() { r.key(gui.KeyEnter, 0); r.rows(1) })
-	r.focused(listRows)
+	r.until("the rows to have the keyboard", func() bool { return r.w.FocusID() == listRows })
 	step("gone", func() {
 		m.WriteKubeconfig(t, "staging")
 		r.see("not in your kubeconfigs any more")
