@@ -31,15 +31,25 @@ func (e *Editor) foot() gui.View {
 			e.Focus(w)
 		}}.View(e.c))
 	}
-	at := strconv.Itoa(line+1) + ":" + strconv.Itoa(doc.DisplayCol(doc.Primary().Head)+1)
+	col := doc.DisplayCol(doc.Primary().Head) + 1
+	at := strconv.Itoa(line+1) + ":" + strconv.Itoa(col)
+	// The text says itself what is wrong with the line of the caret.
+	state := gui.AccessStateLive
+	if e.problemOn(line) != nil {
+		state = 0
+	}
 	return gui.Row(gui.ContainerCfg{
 		ID: e.id("foot"), Sizing: gui.FillFixed, Height: look.Room(26), Color: e.c.Surface, Padding: gui.NewPadding(0, 10, 0, 10), Spacing: gui.SpacingPx(8),
 		SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), VAlign: gui.VAlignMiddle, Clip: true,
 		Content: append(append([]gui.View{gui.Row(gui.ContainerCfg{
 			ID: e.id("says"), Sizing: gui.FillFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Clip: true,
-			A11YRole: gui.AccessRoleStaticText, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: says},
+			A11YRole: gui.AccessRoleStaticText, A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: says},
 			Content: []gui.View{look.Small(says, color)},
-		})}, next...), look.Small(at, e.c.Muted)),
+		})}, next...), gui.Row(gui.ContainerCfg{
+			Sizing: gui.FitFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
+			A11YRole: gui.AccessRoleStaticText, A11YCfg: gui.A11YCfg{A11YLabel: "Line " + strconv.Itoa(line+1) + ", column " + strconv.Itoa(col)},
+			Content: []gui.View{look.Small(at, e.c.Muted)},
+		})),
 	})
 }
 

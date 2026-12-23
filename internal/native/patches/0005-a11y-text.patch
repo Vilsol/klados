@@ -890,7 +890,7 @@ new file mode 100644
 +		}
 +		x, y, right, bottom = min(x, x2), min(y, y2), max(right, x2+w2), max(bottom, y2+h2)
 +	}
-+	return rect{int32(x), int32(y), int32(right - x), int32(bottom - y)}
++	return rect{int32(x), int32(y), int32(right) - int32(x), int32(bottom) - int32(y)}
 +}
 +
 +// passage is a part of a text, as three of the methods give one.

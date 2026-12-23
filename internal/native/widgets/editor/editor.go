@@ -100,6 +100,8 @@ type Editor struct {
 
 	version uint64 // of all that is drawn, but for the session's own
 	focused bool
+	// cameTo is the version of the text when it got the keyboard.
+	cameTo uint64
 	// Where the text canvas is in the window, and its size, from the last layout.
 	x, y, width, height float32
 	// ownX and ownY is where the widget is.
@@ -263,7 +265,7 @@ func (e *Editor) View(w *gui.Window) gui.View {
 	e.window = w
 	e.setStyles(w)
 	if f := w.IsFocus(e.opt.ID); f != e.focused {
-		e.focused = f
+		e.focused, e.cameTo = f, e.S.Doc.Version()
 		e.version++
 		e.solid(w)
 	}
@@ -303,12 +305,9 @@ func (e *Editor) View(w *gui.Window) gui.View {
 	if !e.wrap {
 		content = append(content, e.hbar.View(e.c, e.drawn))
 	}
-	state, says := gui.AccessStateReadOnly, strconv.Itoa(e.S.Doc.Text().Lines())+" lines"
-	if e.lines != nil {
-		says = Counted(e.lines)
-	}
+	state := gui.AccessStateReadOnly
 	if e.editable {
-		state, says = 0, says+". Escape, then Tab, leaves the text"
+		state = 0
 	}
 	if e.editable || len(e.S.Problems()) > 0 {
 		content = append(content, e.foot())
@@ -319,7 +318,8 @@ func (e *Editor) View(w *gui.Window) gui.View {
 		Clip: true, Color: e.c.Bg,
 		A11YRole:    gui.AccessRoleTextArea,
 		A11YState:   state,
-		A11YCfg:     gui.A11YCfg{A11YLabel: e.opt.Label, A11YDescription: says},
+		A11YCfg:     gui.A11YCfg{A11YLabel: e.opt.Label, A11YDescription: e.says()},
+		A11YText:    spoken{e},
 		OnKeyDown:   e.onKey,
 		OnChar:      e.onChar,
 		AmendLayout: e.placed,

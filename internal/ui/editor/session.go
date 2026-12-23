@@ -56,6 +56,8 @@ type Session struct {
 	lintMu  sync.Mutex
 	lintGen uint64
 	lintRes *lintResult
+
+	shown *Shown // nil until somebody listens
 }
 
 // Linter checks a snapshot of the text; it runs on a goroutine, never on
