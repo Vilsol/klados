@@ -1,0 +1,2 @@
+object: core/pvc.yaml
+data: {class: {state: error, error: 'storageclasses.storage.k8s.io "fast" is forbidden: User "dev" cannot get resource "storageclasses"'}}

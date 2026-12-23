@@ -1,0 +1,107 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "pvc",
+  "label": "Volume",
+  "blocks": [
+    {
+      "t": "fields",
+      "k": "2",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "Phase",
+          "value": {
+            "t": "badge",
+            "text": "Bound",
+            "tone": "ok",
+            "copy": "Bound"
+          }
+        },
+        {
+          "label": "Size",
+          "value": {
+            "t": "quantity",
+            "text": "20 GiB",
+            "value": 21474836480,
+            "raw": "20Gi",
+            "copy": "20 GiB"
+          }
+        },
+        {
+          "label": "Requested",
+          "value": {
+            "t": "quantity",
+            "text": "20 GiB",
+            "value": 21474836480,
+            "raw": "20Gi",
+            "copy": "20 GiB"
+          }
+        },
+        {
+          "label": "Storage class",
+          "value": {
+            "t": "ref",
+            "text": "fast",
+            "ref": {
+              "gvr": "storage.k8s.io.v1.storageclasses",
+              "name": "fast",
+              "text": "fast"
+            },
+            "copy": "fast"
+          }
+        },
+        {
+          "label": "Access modes",
+          "value": {
+            "t": "chips",
+            "items": [
+              {
+                "text": "ReadWriteOnce"
+              }
+            ]
+          }
+        },
+        {
+          "label": "Volume",
+          "value": {
+            "t": "ref",
+            "text": "pvc-9c000000-0000-4000-8000-000000000001",
+            "ref": {
+              "gvr": "core.v1.persistentvolumes",
+              "name": "pvc-9c000000-0000-4000-8000-000000000001",
+              "text": "pvc-9c000000-0000-4000-8000-000000000001"
+            },
+            "copy": "pvc-9c000000-0000-4000-8000-000000000001"
+          }
+        },
+        {
+          "label": "Volume mode",
+          "value": {
+            "t": "text",
+            "text": "Filesystem",
+            "copy": "Filesystem"
+          }
+        }
+      ]
+    },
+    {
+      "t": "actions",
+      "k": "3",
+      "align": "start",
+      "actions": [
+        {
+          "t": "action",
+          "k": "3:expand",
+          "id": "expand",
+          "label": "Expand",
+          "kind": "dialog",
+          "intent": "default",
+          "icon": "gauge",
+          "mutates": false,
+          "dialog": "expand"
+        }
+      ]
+    }
+  ]
+}

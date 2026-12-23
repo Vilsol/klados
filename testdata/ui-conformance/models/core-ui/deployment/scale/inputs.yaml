@@ -1,0 +1,6 @@
+object: klados/deployment.json
+patch:
+  metadata: {annotations: {deployment.kubernetes.io/revision: "7"}}
+  spec: {template: {metadata: {labels: {app: web}}, spec: {containers: [{name: web, image: "registry.example.com/shop/web:4.3.0"}]}}}
+data: {replicasets: {value: []}}
+dialog: scale

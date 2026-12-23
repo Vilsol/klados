@@ -1,0 +1,28 @@
+# Row 18 of docs/PLUGIN_UI.md, section 12: an object of any kind.
+schema: ui/1.0
+slot: detailTab
+id: instance
+label: Everything
+gvr: "*"
+let:
+  applied: "metadata.?annotations['kubectl.kubernetes.io/last-applied-configuration'].orValue('')"
+blocks:
+  - overview: {}
+  - when: "size(self.?status.?conditions.orValue([])) > 0"
+    conditions: self.status.conditions
+  - tabs:
+      - {id: metadata, label: Metadata, blocks: [{metadata: {}}]}
+      - {id: related, label: Related, blocks: [{related: {}}]}
+      - {id: events, label: Events, blocks: [{events: {}}]}
+      - id: drift
+        label: Drift
+        blocks:
+          - when: let.applied == ''
+            text: "Nobody applied this object with kubectl, so there is nothing to compare it with."
+          - when: let.applied != ''
+            diff:
+              left: "fromJson(let.applied)[?'spec'].orValue({})"
+              right: "self.?spec.orValue({})"
+            leftLabel: Last applied
+            rightLabel: Live
+      - {id: yaml, label: YAML, blocks: [{yaml: {}}]}

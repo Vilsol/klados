@@ -1,0 +1,3 @@
+object: core/pvc.yaml
+patch: {spec: {volumeName: null, storageClassName: slow}, status: {phase: Pending, capacity: null}}
+data: {class: {value: {metadata: {name: fast}, provisioner: csi.example.com, allowVolumeExpansion: false}}}

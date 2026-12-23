@@ -1,0 +1,96 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "instance",
+  "label": "Everything",
+  "blocks": [
+    {
+      "t": "overview",
+      "k": "0",
+      "for": {
+        "gvr": "example.com.v1.widgets",
+        "kind": "Widget",
+        "namespace": "shop",
+        "name": "gadget"
+      },
+      "items": []
+    },
+    {
+      "t": "conditions",
+      "k": "1",
+      "columns": [
+        "type",
+        "status",
+        "reason",
+        "message",
+        "lastTransitionTime"
+      ],
+      "rows": [
+        {
+          "type": "Ready",
+          "status": "True",
+          "reason": "AllGood",
+          "message": "every part is in place",
+          "lastTransitionTime": "2026-12-19T09:00:00Z",
+          "tone": "ok"
+        },
+        {
+          "type": "Synced",
+          "status": "False",
+          "reason": "ApplyFailed",
+          "message": "part 7 was refused by the admission webhook: the label owner is missing",
+          "lastTransitionTime": "2026-12-19T09:00:00Z",
+          "tone": "error"
+        },
+        {
+          "type": "Stalled",
+          "status": "Unknown",
+          "lastTransitionTime": "2026-12-19T09:00:00Z",
+          "tone": "warn"
+        }
+      ]
+    },
+    {
+      "t": "tabs",
+      "k": "2",
+      "tabs": [
+        {
+          "id": "metadata",
+          "label": "Metadata",
+          "blocks": [
+            {
+              "t": "metadata",
+              "k": "2/metadata.0",
+              "for": {
+                "gvr": "example.com.v1.widgets",
+                "kind": "Widget",
+                "namespace": "shop",
+                "name": "gadget"
+              }
+            }
+          ]
+        },
+        {
+          "id": "related",
+          "label": "Related",
+          "state": "pending"
+        },
+        {
+          "id": "events",
+          "label": "Events",
+          "state": "pending"
+        },
+        {
+          "id": "drift",
+          "label": "Drift",
+          "state": "pending"
+        },
+        {
+          "id": "yaml",
+          "label": "YAML",
+          "state": "pending"
+        }
+      ]
+    }
+  ]
+}

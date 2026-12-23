@@ -1,0 +1,5 @@
+object: klados/pod.json
+host: {capabilities: [portForward]}
+metrics:
+  usage cpu: {series: [{labels: {}, values: [0.08, 0.11, 0.32, 0.14]}]}
+  usage memory: {series: [{labels: {}, values: [90000000, 95000000, 120000000, 118000000]}]}

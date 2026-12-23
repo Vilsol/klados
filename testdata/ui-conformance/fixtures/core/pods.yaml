@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: Pod
+metadata: {name: web-7d4b9c6f5d-x2x9k, namespace: shop}
+spec: {nodeName: worker-1, containers: [{name: web, resources: {requests: {cpu: 500m, memory: 1Gi}}}, {name: proxy, resources: {requests: {cpu: 100m, memory: 128Mi}}}]}
+status: {phase: Running}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: postgres-0, namespace: shop}
+spec: {nodeName: worker-1, containers: [{name: postgres, resources: {requests: {cpu: "2", memory: 12Gi}}}]}
+status: {phase: Running}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: elsewhere, namespace: shop}
+spec: {nodeName: worker-2, containers: [{name: main}]}
+status: {phase: Running}

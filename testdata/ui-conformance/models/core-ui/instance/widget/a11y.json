@@ -1,0 +1,87 @@
+[
+  {"role":"grid","name":"Conditions","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Type"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Status"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Reason"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Message"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Last transition"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "Ready"
+      ]},
+      {"role":"gridcell","children":[
+        "True"
+      ]},
+      {"role":"gridcell","children":[
+        "AllGood"
+      ]},
+      {"role":"gridcell","children":[
+        "every part is in place"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"time","at":"2026-12-19T09:00:00Z"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "Synced"
+      ]},
+      {"role":"gridcell","children":[
+        "False"
+      ]},
+      {"role":"gridcell","children":[
+        "ApplyFailed"
+      ]},
+      {"role":"gridcell","children":[
+        "part 7 was refused by the admission webhook: the label owner is missing"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"time","at":"2026-12-19T09:00:00Z"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "Stalled"
+      ]},
+      {"role":"gridcell","children":[
+        "Unknown"
+      ]},
+      {"role":"gridcell","children":[
+        "—"
+      ]},
+      {"role":"gridcell","children":[
+        "—"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"time","at":"2026-12-19T09:00:00Z"}
+      ]}
+    ]}
+  ]},
+  {"role":"tablist","children":[
+    {"role":"tab","name":"Metadata","selected":true},
+    {"role":"tab","name":"Related","selected":false},
+    {"role":"tab","name":"Events","selected":false},
+    {"role":"tab","name":"Drift","selected":false},
+    {"role":"tab","name":"YAML","selected":false}
+  ]},
+  {"role":"tabpanel","name":"Metadata","children":[
+    {"role":"region","name":"Metadata of gadget","children":[
+      {"role":"heading","name":"Labels","level":3},
+      "No labels.",
+      {"role":"heading","name":"Annotations","level":3},
+      "No annotations."
+    ]}
+  ]}
+]

@@ -1,0 +1,197 @@
+[
+  {"role":"field","name":"CPU requested","children":[
+    {"role":"img","name":"Error","description":"data source pods failed: pods is forbidden: User \"dev\" cannot list resource \"pods\" in API group \"\" at the cluster scope"}
+  ]},
+  {"role":"field","name":"Memory requested","children":[
+    {"role":"img","name":"Error","description":"data source pods failed: pods is forbidden: User \"dev\" cannot list resource \"pods\" in API group \"\" at the cluster scope"}
+  ]},
+  {"role":"field","name":"Pods","children":[
+    {"role":"img","name":"Error","description":"data source pods failed: pods is forbidden: User \"dev\" cannot list resource \"pods\" in API group \"\" at the cluster scope"}
+  ]},
+  "Capacity",
+  {"role":"grid","name":"Capacity","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Resource"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Allocatable"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Capacity"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "cpu"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"text","name":"3.92 cores","description":"3920m"}
+      ]},
+      {"role":"gridcell","children":[
+        "4"
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "ephemeral-storage"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"text","name":"92.3G","description":"92346123456"}
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"text","name":"100 GiB","description":"100Gi"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "memory"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"text","name":"30 GiB","description":"30Gi"}
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"text","name":"32 GiB","description":"32Gi"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "pods"
+      ]},
+      {"role":"gridcell","children":[
+        "110"
+      ]},
+      {"role":"gridcell","children":[
+        "110"
+      ]}
+    ]}
+  ]},
+  "Taints",
+  {"role":"grid","name":"Taints","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Key"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Value"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Effect"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "dedicated"
+      ]},
+      {"role":"gridcell","children":[
+        "gpu"
+      ]},
+      {"role":"gridcell","children":[
+        "NoSchedule"
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "node.kubernetes.io/memory-pressure"
+      ]},
+      {"role":"gridcell","children":[
+        "—"
+      ]},
+      {"role":"gridcell","children":[
+        "NoExecute"
+      ]}
+    ]}
+  ]},
+  {"role":"grid","name":"Conditions","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Type"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Status"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Reason"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Message"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Last transition"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "MemoryPressure"
+      ]},
+      {"role":"gridcell","children":[
+        "True"
+      ]},
+      {"role":"gridcell","children":[
+        "KubeletHasInsufficientMemory"
+      ]},
+      {"role":"gridcell","children":[
+        "kubelet has insufficient memory available: 312Mi of 32Gi are left, below the soft eviction threshold of 500Mi since 4 minutes"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"time","at":"2026-12-19T09:00:00Z"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "DiskPressure"
+      ]},
+      {"role":"gridcell","children":[
+        "False"
+      ]},
+      {"role":"gridcell","children":[
+        "KubeletHasNoDiskPressure"
+      ]},
+      {"role":"gridcell","children":[
+        "kubelet has no disk pressure"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"time","at":"2026-12-19T09:00:00Z"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "KernelDeadlock"
+      ]},
+      {"role":"gridcell","children":[
+        "False"
+      ]},
+      {"role":"gridcell","children":[
+        "KernelHasNoDeadlock"
+      ]},
+      {"role":"gridcell","children":[
+        "kernel has no deadlock"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"time","at":"2026-12-19T09:00:00Z"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "Ready"
+      ]},
+      {"role":"gridcell","children":[
+        "Unknown"
+      ]},
+      {"role":"gridcell","children":[
+        "NodeStatusUnknown"
+      ]},
+      {"role":"gridcell","children":[
+        "Kubelet stopped posting node status."
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"time","at":"2026-12-19T09:00:00Z"}
+      ]}
+    ]}
+  ]},
+  {"role":"img","name":"Loading","busy":true},
+  {"role":"region","name":"Events of worker-1","children":[
+    "No events found."
+  ]},
+  {"role":"button","name":"Cordon","description":"Changes nodes worker-1 at once"}
+]

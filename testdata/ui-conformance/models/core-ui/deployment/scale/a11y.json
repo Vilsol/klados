@@ -1,0 +1,12 @@
+[
+  {"role":"dialog","name":"Scale web","children":[
+    {"role":"heading","name":"Scale web","level":2},
+    {"role":"group","name":"Replicas","children":[
+      "Replicas",
+      {"role":"spinbutton","name":"Replicas","description":"3 are ready now","required":true,"value":"4"},
+      "3 are ready now"
+    ]},
+    {"role":"button","name":"Cancel"},
+    {"role":"button","name":"Scale"}
+  ]}
+]

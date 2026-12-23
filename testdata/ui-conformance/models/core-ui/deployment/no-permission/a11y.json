@@ -1,0 +1,138 @@
+[
+  {"role":"group","children":[
+    {"role":"group","name":"Ready 3 of 4","children":[
+      "3 of 4",
+      "Ready"
+    ]},
+    {"role":"group","name":"Up to date 2","children":[
+      "2",
+      "Up to date"
+    ]},
+    {"role":"group","name":"Available 3","children":[
+      "3",
+      "Available"
+    ]},
+    {"role":"group","name":"Revision 7","children":[
+      "7",
+      "Revision"
+    ]}
+  ]},
+  {"role":"field","name":"Selector","children":[
+    {"role":"list","children":[
+      {"role":"listitem","children":[
+        "app=web",
+        {"role":"button","name":"Copy app=web"}
+      ]},
+      {"role":"listitem","children":[
+        "tier=frontend",
+        {"role":"button","name":"Copy tier=frontend"}
+      ]}
+    ]}
+  ]},
+  {"role":"field","name":"Strategy","children":[
+    "RollingUpdate",
+    {"role":"button","name":"Copy RollingUpdate"}
+  ]},
+  {"role":"field","name":"Max unavailable","children":[
+    "0",
+    {"role":"button","name":"Copy 0"}
+  ]},
+  {"role":"field","name":"Max surge","children":[
+    "25%",
+    {"role":"button","name":"Copy 25%"}
+  ]},
+  {"role":"field","name":"Images","children":[
+    {"role":"list","children":[
+      {"role":"listitem","children":[
+        "registry.example.com/shop/web:4.3.0"
+      ]}
+    ]}
+  ]},
+  {"role":"button","name":"Scale"},
+  {"role":"button","name":"Restart"},
+  {"role":"button","name":"Pause","description":"Changes deployments web at once"},
+  {"role":"button","name":"More actions","expanded":false},
+  {"role":"note","name":"This part could not be shown","description":"data source replicasets failed: replicasets.apps is forbidden: User \"dev\" cannot list resource \"replicasets\" in API group \"apps\" in the namespace \"shop\"","children":[
+    "This part could not be shown",
+    "data source replicasets failed: replicasets.apps is forbidden: User \"dev\" cannot list resource \"replicasets\" in API group \"apps\" in the namespace \"shop\"",
+    "Plugin example"
+  ]},
+  {"role":"tablist","children":[
+    {"role":"tab","name":"Conditions","selected":true},
+    {"role":"tab","name":"Logs","selected":false},
+    {"role":"tab","name":"Events","selected":false},
+    {"role":"tab","name":"Usage","selected":false}
+  ]},
+  {"role":"tabpanel","name":"Conditions","children":[
+    {"role":"grid","name":"Conditions","children":[
+      {"role":"row","children":[
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Type"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Status"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Reason"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Message"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Last transition"}
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "Available"
+        ]},
+        {"role":"gridcell","children":[
+          "True"
+        ]},
+        {"role":"gridcell","children":[
+          "MinimumReplicasAvailable"
+        ]},
+        {"role":"gridcell","children":[
+          "Deployment has minimum availability."
+        ]},
+        {"role":"gridcell","children":[
+          {"role":"time","at":"2026-12-19T09:00:00Z"}
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "Progressing"
+        ]},
+        {"role":"gridcell","children":[
+          "True"
+        ]},
+        {"role":"gridcell","children":[
+          "ReplicaSetUpdated"
+        ]},
+        {"role":"gridcell","children":[
+          "ReplicaSet \"web-7d4b9c6f5d\" is progressing."
+        ]},
+        {"role":"gridcell","children":[
+          {"role":"time","at":"2026-12-19T09:00:00Z"}
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "ReplicaFailure"
+        ]},
+        {"role":"gridcell","children":[
+          "True"
+        ]},
+        {"role":"gridcell","children":[
+          "FailedCreate"
+        ]},
+        {"role":"gridcell","children":[
+          "pods \"web-7d4b9c6f5d-\" is forbidden: exceeded quota: compute, requested: limits.memory=2Gi, used: limits.memory=7Gi, limited: limits.memory=8Gi"
+        ]},
+        {"role":"gridcell","children":[
+          {"role":"time","at":"2026-12-19T09:00:00Z"}
+        ]}
+      ]}
+    ]}
+  ]}
+]

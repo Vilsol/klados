@@ -1,0 +1,55 @@
+{
+  "place": {
+    "context": "core-ui-instance-drift",
+    "access": "app",
+    "object": {
+      "gvr": "example.com.v1.widgets",
+      "name": "gadget",
+      "namespace": "shop"
+    }
+  },
+  "objects": {
+    "example.com.v1.widgets": [
+      {
+        "apiVersion": "example.com/v1",
+        "kind": "Widget",
+        "metadata": {
+          "name": "gadget",
+          "uid": "6b1f0c52-0000-4000-8000-000000000008",
+          "resourceVersion": "1000",
+          "creationTimestamp": "2026-12-19T09:00:00Z",
+          "namespace": "shop",
+          "annotations": {
+            "kubectl.kubernetes.io/last-applied-configuration": "{\"apiVersion\":\"example.com/v1\",\"kind\":\"Widget\",\"spec\":{\"size\":5}}"
+          }
+        },
+        "spec": {
+          "size": 3
+        },
+        "status": {
+          "conditions": [
+            {
+              "type": "Ready",
+              "status": "True",
+              "reason": "AllGood",
+              "message": "every part is in place",
+              "lastTransitionTime": "2026-12-19T09:00:00Z"
+            },
+            {
+              "type": "Synced",
+              "status": "False",
+              "reason": "ApplyFailed",
+              "message": "part 7 was refused by the admission webhook: the label owner is missing",
+              "lastTransitionTime": "2026-12-19T09:00:00Z"
+            },
+            {
+              "type": "Stalled",
+              "status": "Unknown",
+              "lastTransitionTime": "2026-12-19T09:00:00Z"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

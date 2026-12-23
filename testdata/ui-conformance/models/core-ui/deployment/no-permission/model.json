@@ -1,0 +1,244 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "deployment",
+  "label": "Deployment",
+  "blocks": [
+    {
+      "t": "stats",
+      "k": "1",
+      "items": [
+        {
+          "label": "Ready",
+          "value": {
+            "t": "number",
+            "text": "3",
+            "value": 3
+          },
+          "sub": "of 4",
+          "tone": "error"
+        },
+        {
+          "label": "Up to date",
+          "value": {
+            "t": "number",
+            "text": "2",
+            "value": 2
+          }
+        },
+        {
+          "label": "Available",
+          "value": {
+            "t": "number",
+            "text": "3",
+            "value": 3
+          }
+        },
+        {
+          "label": "Revision",
+          "value": {
+            "t": "number",
+            "text": "7",
+            "value": 7
+          }
+        }
+      ]
+    },
+    {
+      "t": "fields",
+      "k": "2",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "Selector",
+          "value": {
+            "t": "labels",
+            "items": [
+              {
+                "key": "app",
+                "value": "web"
+              },
+              {
+                "key": "tier",
+                "value": "frontend"
+              }
+            ],
+            "filterLink": false
+          }
+        },
+        {
+          "label": "Strategy",
+          "value": {
+            "t": "text",
+            "text": "RollingUpdate",
+            "copy": "RollingUpdate"
+          }
+        },
+        {
+          "label": "Max unavailable",
+          "value": {
+            "t": "text",
+            "text": "0",
+            "copy": "0"
+          }
+        },
+        {
+          "label": "Max surge",
+          "value": {
+            "t": "text",
+            "text": "25%",
+            "copy": "25%"
+          }
+        },
+        {
+          "label": "Images",
+          "value": {
+            "t": "chips",
+            "items": [
+              {
+                "text": "registry.example.com/shop/web:4.3.0"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "t": "actions",
+      "k": "3",
+      "align": "start",
+      "actions": [
+        {
+          "t": "action",
+          "k": "3:scale",
+          "id": "scale",
+          "label": "Scale",
+          "kind": "dialog",
+          "intent": "default",
+          "icon": "gauge",
+          "mutates": false,
+          "dialog": "scale"
+        },
+        {
+          "t": "action",
+          "k": "3:restart",
+          "id": "restart",
+          "label": "Restart",
+          "kind": "patch",
+          "intent": "default",
+          "icon": "refresh-cw",
+          "mutates": true,
+          "confirm": {
+            "title": "Replace the pods of web, a few at a time?"
+          },
+          "target": {
+            "gvr": "apps.v1.deployments",
+            "kind": "Deployment",
+            "namespace": "shop",
+            "name": "web"
+          }
+        },
+        {
+          "t": "action",
+          "k": "3:pause",
+          "id": "pause",
+          "label": "Pause",
+          "kind": "patch",
+          "intent": "default",
+          "mutates": true,
+          "target": {
+            "gvr": "apps.v1.deployments",
+            "kind": "Deployment",
+            "namespace": "shop",
+            "name": "web"
+          }
+        },
+        {
+          "t": "action",
+          "k": "3:rollback",
+          "state": "error",
+          "error": "data source replicasets failed: replicasets.apps is forbidden: User \"dev\" cannot list resource \"replicasets\" in API group \"apps\" in the namespace \"shop\"",
+          "id": "rollback",
+          "label": "Roll back",
+          "kind": "patch",
+          "mutates": true,
+          "disabled": true,
+          "disabledReason": "data source replicasets failed: replicasets.apps is forbidden: User \"dev\" cannot list resource \"replicasets\" in API group \"apps\" in the namespace \"shop\""
+        }
+      ]
+    },
+    {
+      "t": "table",
+      "k": "4",
+      "state": "error",
+      "error": "data source replicasets failed: replicasets.apps is forbidden: User \"dev\" cannot list resource \"replicasets\" in API group \"apps\" in the namespace \"shop\""
+    },
+    {
+      "t": "tabs",
+      "k": "5",
+      "tabs": [
+        {
+          "id": "conditions",
+          "label": "Conditions",
+          "blocks": [
+            {
+              "t": "conditions",
+              "k": "5/conditions.0",
+              "columns": [
+                "type",
+                "status",
+                "reason",
+                "message",
+                "lastTransitionTime"
+              ],
+              "rows": [
+                {
+                  "type": "Available",
+                  "status": "True",
+                  "reason": "MinimumReplicasAvailable",
+                  "message": "Deployment has minimum availability.",
+                  "lastTransitionTime": "2026-12-19T09:00:00Z",
+                  "lastUpdateTime": "2026-12-19T09:00:00Z",
+                  "tone": "ok"
+                },
+                {
+                  "type": "Progressing",
+                  "status": "True",
+                  "reason": "ReplicaSetUpdated",
+                  "message": "ReplicaSet \"web-7d4b9c6f5d\" is progressing.",
+                  "lastTransitionTime": "2026-12-19T09:00:00Z",
+                  "lastUpdateTime": "2026-12-19T09:00:00Z",
+                  "tone": "info"
+                },
+                {
+                  "type": "ReplicaFailure",
+                  "status": "True",
+                  "reason": "FailedCreate",
+                  "message": "pods \"web-7d4b9c6f5d-\" is forbidden: exceeded quota: compute, requested: limits.memory=2Gi, used: limits.memory=7Gi, limited: limits.memory=8Gi",
+                  "lastTransitionTime": "2026-12-19T09:00:00Z",
+                  "lastUpdateTime": "2026-12-19T09:00:00Z",
+                  "tone": "error"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "logs",
+          "label": "Logs",
+          "state": "pending"
+        },
+        {
+          "id": "events",
+          "label": "Events",
+          "state": "pending"
+        },
+        {
+          "id": "usage",
+          "label": "Usage",
+          "state": "pending"
+        }
+      ]
+    }
+  ]
+}

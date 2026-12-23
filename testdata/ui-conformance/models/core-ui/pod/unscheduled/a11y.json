@@ -1,0 +1,137 @@
+[
+  {"role":"field","name":"Phase","children":[
+    "Pending",
+    {"role":"button","name":"Copy Pending"}
+  ]},
+  {"role":"field","name":"Node","children":[
+    "Not scheduled yet"
+  ]},
+  {"role":"field","name":"Pod IP","children":[
+    "—"
+  ]},
+  {"role":"field","name":"Service account","children":[
+    {"role":"link","name":"web"},
+    {"role":"button","name":"Copy web"}
+  ]},
+  {"role":"field","name":"Controlled by","children":[
+    {"role":"link","name":"ReplicaSet web-7d9f6c"},
+    {"role":"button","name":"Copy web-7d9f6c"}
+  ]},
+  {"role":"field","name":"Quality of service","children":[
+    "—"
+  ]},
+  {"role":"field","name":"Started","children":[
+    "—"
+  ]},
+  {"role":"region","name":"Containers","children":[
+    {"role":"heading","name":"Containers","level":3},
+    {"role":"article","name":"app","children":[
+      {"role":"heading","name":"app","level":4},
+      "registry.example.com/shop/web:4.2.0",
+      "Pending",
+      {"role":"field","name":"Ready","children":[
+        "No",
+        {"role":"button","name":"Copy No"}
+      ]},
+      {"role":"field","name":"Restarts","children":[
+        "0",
+        {"role":"button","name":"Copy 0"}
+      ]},
+      {"role":"field","name":"Tag","children":[
+        "4.2.0",
+        {"role":"button","name":"Copy 4.2.0"}
+      ]},
+      {"role":"field","name":"CPU","children":[
+        "100m / 500m",
+        {"role":"button","name":"Copy 100m / 500m"}
+      ]},
+      {"role":"field","name":"Memory","children":[
+        {"role":"text","name":"128 / 256 MiB","description":"128Mi / 256Mi"},
+        {"role":"button","name":"Copy 128 / 256 MiB"}
+      ]},
+      {"role":"field","name":"Ports","children":[
+        {"role":"list","children":[
+          {"role":"listitem","children":[
+            "8080/TCP"
+          ]},
+          {"role":"listitem","children":[
+            "9090/UDP"
+          ]}
+        ]}
+      ]},
+      {"role":"button","name":"Logs"},
+      {"role":"button","name":"Shell","description":"The container does not run","disabled":true}
+    ]},
+    {"role":"article","name":"metrics","children":[
+      {"role":"heading","name":"metrics","level":4},
+      "registry.example.com/metrics:2",
+      "Pending",
+      {"role":"field","name":"Ready","children":[
+        "No",
+        {"role":"button","name":"Copy No"}
+      ]},
+      {"role":"field","name":"Restarts","children":[
+        "0",
+        {"role":"button","name":"Copy 0"}
+      ]},
+      {"role":"field","name":"Tag","children":[
+        "2",
+        {"role":"button","name":"Copy 2"}
+      ]},
+      {"role":"field","name":"CPU","children":[
+        "—"
+      ]},
+      {"role":"field","name":"Memory","children":[
+        {"role":"text","name":"32 MiB","description":"32Mi"},
+        {"role":"button","name":"Copy 32 MiB"}
+      ]},
+      {"role":"button","name":"Logs"},
+      {"role":"button","name":"Shell","description":"The container does not run","disabled":true}
+    ]}
+  ]},
+  {"role":"tablist","children":[
+    {"role":"tab","name":"Conditions","selected":true},
+    {"role":"tab","name":"Logs","selected":false},
+    {"role":"tab","name":"Events","selected":false},
+    {"role":"tab","name":"Usage","selected":false},
+    {"role":"tab","name":"YAML","selected":false}
+  ]},
+  {"role":"tabpanel","name":"Conditions","children":[
+    {"role":"grid","name":"Conditions","children":[
+      {"role":"row","children":[
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Type"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Status"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Reason"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Message"}
+        ]},
+        {"role":"columnheader","children":[
+          "Last transition"
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "PodScheduled"
+        ]},
+        {"role":"gridcell","children":[
+          "False"
+        ]},
+        {"role":"gridcell","children":[
+          "Unschedulable"
+        ]},
+        {"role":"gridcell","children":[
+          "0/3 nodes are available: 3 Insufficient cpu."
+        ]},
+        {"role":"gridcell","children":[
+          "—"
+        ]}
+      ]}
+    ]}
+  ]}
+]

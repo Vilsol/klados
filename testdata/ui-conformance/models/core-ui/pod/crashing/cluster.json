@@ -1,0 +1,50 @@
+{
+  "place": {
+    "context": "core-ui-pod-crashing",
+    "access": "app",
+    "object": {
+      "gvr": "core.v1.pods",
+      "name": "web-7d9f6c-x2x9k",
+      "namespace": "shop"
+    }
+  },
+  "objects": {
+    "core.v1.pods": [
+      {
+        "apiVersion": "v1",
+        "kind": "Pod",
+        "metadata": {
+          "name": "web-7d9f6c-x2x9k",
+          "uid": "aa11",
+          "namespace": "shop",
+          "resourceVersion": "1"
+        }
+      }
+    ],
+    "core.v1.events": [
+      {
+        "apiVersion": "v1",
+        "kind": "Event",
+        "metadata": {
+          "name": "web-7d9f6c-x2x9k.0",
+          "namespace": "shop",
+          "uid": "e-0",
+          "resourceVersion": "1"
+        },
+        "involvedObject": {
+          "apiVersion": "v1",
+          "kind": "Pod",
+          "name": "web-7d9f6c-x2x9k",
+          "uid": "aa11",
+          "namespace": "shop"
+        },
+        "type": "Warning",
+        "reason": "BackOff",
+        "message": "Back-off restarting failed container app in pod web-7d9f6c-x2x9k",
+        "count": 41,
+        "lastTimestamp": "2026-12-20T11:59:00Z",
+        "firstTimestamp": "2026-12-20T11:00:00Z"
+      }
+    ]
+  }
+}
