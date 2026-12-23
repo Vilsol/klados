@@ -172,16 +172,7 @@ func (s *MetricsService) GetResourceMetrics(ctx context.Context, clusterCtx, gvr
 		slox.Debug(ctx, "no samples from prometheus, falling back to metrics-server", "gvr", gvr, "namespace", namespace, "name", name, "error", promErr)
 	}
 
-	provider, err := s.getMetricsServerProvider(clusterCtx)
-	if err != nil {
-		return nil, err
-	}
-	var resp *metrics.MetricsResponse
-	if vars["pods"] != "" {
-		resp, err = provider.QueryWorkloadMetrics(ctx, vars)
-	} else {
-		resp, err = provider.QueryInstant(ctx, gvr, namespace, name)
-	}
+	resp, err := s.presentUsage(ctx, clusterCtx, gvr, namespace, name, vars)
 	if err != nil {
 		// Neither source knows a pod that has ended or not started yet. One of
 		// them said so without failing.
@@ -201,6 +192,18 @@ func (s *MetricsService) GetResourceMetrics(ctx context.Context, clusterCtx, gvr
 		resp.Thresholds = thresholds
 	}
 	return resp, nil
+}
+
+// presentUsage is the usage of an object from metrics-server.
+func (s *MetricsService) presentUsage(ctx context.Context, clusterCtx, gvr, namespace, name string, vars map[string]string) (*metrics.MetricsResponse, error) {
+	provider, err := s.getMetricsServerProvider(clusterCtx)
+	if err != nil {
+		return nil, err
+	}
+	if vars["pods"] != "" {
+		return provider.QueryWorkloadMetrics(ctx, vars)
+	}
+	return provider.QueryInstant(ctx, gvr, namespace, name)
 }
 
 func (s *MetricsService) noSource(clusterCtx string) error {

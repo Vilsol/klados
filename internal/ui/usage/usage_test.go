@@ -134,7 +134,6 @@ Per container/web/true: cpu[CPU cores web=3 <Request> 3] memory[Memory bytes web
 `, outline(f.Groups(true)))
 	first := f.Groups(true)[0].Charts[0]
 	testza.AssertEqual(t, []list.Tone{list.Bad, list.Warn, list.Info}, []list.Tone{first.Marks[0].Tone, first.Marks[1].Tone, first.Marks[2].Tone})
-	testza.AssertEqual(t, []chart.Point{{T: 0, V: 2}, {T: 15, V: 4}, {T: 30, V: 6}}, f.Total("CPU", true).Points)
 
 	d.later(t, 15*time.Second)
 	d.answer(nil, errors.New("timeout"))

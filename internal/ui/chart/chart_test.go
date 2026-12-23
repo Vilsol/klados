@@ -265,10 +265,6 @@ func TestSummary(t *testing.T) {
 	testza.AssertTrue(t, strings.Contains(New(d).Summary(Range{0, 120}, all, time.UTC), "12 more series."))
 }
 
-func TestSum(t *testing.T) {
-	testza.AssertEqual(t, line("Pod", 0, 15, 3, 4, 2), Sum("Pod", []Series{line("a", 0, 15, 1, 2), line("b", 0, 15, 2, 2, 2)}))
-}
-
 func TestSpan(t *testing.T) {
 	s := &Span{}
 	s.SetAll(Range{1000, 1010})

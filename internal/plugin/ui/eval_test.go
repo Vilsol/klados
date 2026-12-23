@@ -17,7 +17,7 @@ import (
 
 // evalManifest grants the kinds the unit tests read and change.
 const evalManifest = `{"schemaVersion": 1, "name": "test-plugin", "version": "1.2.3", "displayName": "Test", "minHostVersion": "0.1.0",
-	"permissions": {"logs": true, "exec": true, "resources": [
+	"permissions": {"logs": true, "exec": true, "metrics": true, "resources": [
 		{"group": "", "version": "v1", "resource": "pods", "verbs": ["get", "list", "watch", "patch", "delete", "update"]},
 		{"group": "", "version": "v1", "resource": "secrets", "verbs": ["get", "list", "watch"]},
 		{"group": "", "version": "v1", "resource": "events", "verbs": ["list", "watch"]},
@@ -581,7 +581,7 @@ func TestHostBlocks(t *testing.T) {
 	eq(t, `{"t":"logs","k":"1","pod":{"gvr":"core.v1.pods","kind":"Pod","namespace":"shop","name":"web-1","text":"web-1"},"container":"web","follow":true,"tail":500}`, jsonOf(t, r.Model.Blocks[1]))
 	testza.AssertEqual(t, "terminal", r.Model.Blocks[2].T)
 	eq(t, `{"t":"related","k":"3","for":`+self+`}`, jsonOf(t, r.Model.Blocks[3]))
-	eq(t, `{"t":"chart","k":"5","kind":"line","unit":"auto","range":"1h","min":"zero","height":"m","series":[{"label":"CPU","usage":"cpu","ref":`+self+`},{"label":"Points","points":[{"t":"2026-12-20T11:00:00Z","v":1}]}],"markers":[{"value":0.5,"label":"request"}]}`, jsonOf(t, r.Model.Blocks[5]))
+	eq(t, `{"t":"chart","k":"5","kind":"line","unit":"auto","range":"1h","min":"zero","height":"m","series":[{"label":"CPU","unit":"cpu","state":"pending"},{"label":"Points","points":[{"t":"2026-12-20T11:00:00Z","v":1}]}],"markers":[{"value":0.5,"label":"request"}]}`, jsonOf(t, r.Model.Blocks[5]))
 }
 
 // Every slot's content resolves: values, actions, entries.

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -124,12 +125,16 @@ func (f *field) strsOrNil() []string {
 	return f.strs
 }
 
-// chart resolves a chart's series: data points now; usage for the
-// renderer's own sparkline source; PromQL queries are T25's.
+// chart resolves a chart. The range that the window chose is for all charts to
+// which the template gives the same one.
 func (ev *ev) chart(b *Block, spec *pnode, s *bind, e *el) {
 	b.Kind = orText(spec.litString("kind"), "line")
 	b.Unit = orText(spec.litString("unit"), "auto")
-	b.Range = orText(spec.litString("range"), "1h")
+	given := orText(spec.litString("range"), "1h")
+	key := "range:" + given
+	if b.Range = ev.in.Tabs[key]; Ranges[b.Range] == 0 {
+		b.Range = given
+	}
 	b.Min = orText(spec.litString("min"), "zero")
 	b.Height = orText(spec.litString("height"), "m")
 	b.Series = []*Series{}
@@ -139,8 +144,11 @@ func (ev *ev) chart(b *Block, spec *pnode, s *bind, e *el) {
 			ser.Label = ev.out(r.str())
 		}
 		switch {
-		case sn.has("usage"):
-			ser.Usage, ser.Ref = sn.litString("usage"), ev.selfRef(s)
+		case sn.has("query") || sn.has("usage"):
+			if b.Series = append(b.Series, ev.measured(sn, *ser, Ranges[b.Range], s)...); slices.Contains(ev.in.Host.Capabilities, "prometheus") {
+				b.RangeKey = key
+			}
+			continue
 		case sn.has("data"):
 			f := sn.get("data")
 			r := ev.eval(f.expr, s)
@@ -163,8 +171,6 @@ func (ev *ev) chart(b *Block, spec *pnode, s *bind, e *el) {
 				}
 				ser.Points = append(ser.Points, Point{T: at.Format(time.RFC3339), V: v})
 			}
-		case sn.has("query"):
-			ser.State, ser.Error = stateUnavailable, "Prometheus queries are not available yet"
 		}
 		b.Series = append(b.Series, ser)
 	}

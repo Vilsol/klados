@@ -288,10 +288,10 @@
     "Metric": {
       "type": "object", "description": "A PromQL template, or metrics-server usage of the panel's object.", "additionalProperties": false, "patternProperties": { "^x-": {} },
       "properties": {
-        "query": { "type": "string", "x-promql": true, "description": "PromQL. ${...} may appear only inside a double-quoted label value; the host escapes the result." },
-        "type": { "enum": ["instant", "range"], "default": "instant", "description": "Instant vector or range." },
+        "query": { "type": "string", "x-promql": true, "description": "PromQL. ${...} may stand for a label's value in double quotes (of =~ and !~ too, where it is quoted), for a duration in [...] or after offset, and for a number; the host writes it so that it cannot change the query." },
+        "type": { "enum": ["instant", "range"], "default": "instant", "description": "instant: a list of {labels, t, v}. range: a list of {labels, points: [{t, v}]}." },
         "range": { "enum": ["15m", "1h", "6h", "24h", "7d"], "default": "1h", "description": "range: the window." },
-        "usage": { "enum": ["cpu", "memory"], "description": "metrics-server usage instead of a query." }
+        "usage": { "enum": ["cpu", "memory"], "description": "What the panel's object uses in all, from Prometheus or metrics-server, instead of a query." }
       },
       "oneOf": [{ "required": ["query"] }, { "required": ["usage"] }]
     },
@@ -1277,8 +1277,8 @@
       "oneOf": [{ "required": ["query"] }, { "required": ["usage"] }, { "required": ["data"] }],
       "properties": {
         "label": { "$ref": "#/$defs/Text", "description": "The legend text." },
-        "query": { "type": "string", "x-promql": true, "description": "PromQL; ${...} only inside a double-quoted label value." },
-        "usage": { "enum": ["cpu", "memory"], "description": "metrics-server usage of the panel's object." },
+        "query": { "type": "string", "x-promql": true, "description": "PromQL; ${...} where metric.query takes it. Several results are several lines, named by the labels that differ." },
+        "usage": { "enum": ["cpu", "memory"], "description": "What the panel's object uses in all, from Prometheus or metrics-server." },
         "data": { "$ref": "#/$defs/CelList", "description": "Points as a list of {t, v}." },
         "unit": { "$ref": "#/$defs/QuantityUnit", "description": "This series' unit." }
       }

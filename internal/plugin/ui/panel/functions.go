@@ -103,9 +103,9 @@ func (in *inputs) followFunctions(reqs []ui.SourceRequest) {
 	}
 }
 
-// refreshFunctions has the functions of the sources called again that an action
-// asked for since the last time.
-func (in *inputs) refreshFunctions() {
+// askAgain has the data functions called and the metrics asked for again that an
+// action named since the last time.
+func (in *inputs) askAgain() {
 	in.m.mu.Lock()
 	again := in.again
 	in.again = nil
@@ -113,6 +113,15 @@ func (in *inputs) refreshFunctions() {
 	for name, key := range in.fnKeys {
 		if f := in.fns[key]; f != nil && (again[""] || again[name]) {
 			f.watch.Refresh()
+		}
+	}
+	named := map[string]bool{}
+	for name, key := range in.metricFor {
+		named[key] = again[name]
+	}
+	for key, h := range in.metrics {
+		if again[""] || named[key] {
+			h.again()
 		}
 	}
 }

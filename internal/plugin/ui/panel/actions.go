@@ -237,7 +237,7 @@ func (e *evaluation) Now() (*ui.Bindings, bool) {
 }
 
 // Refresh implements services.LivePanel. Lookups follow the cluster and have
-// nothing to run again, data functions do; metrics come with T25.
+// nothing to run again, data functions and metrics do.
 func (e *evaluation) Refresh(sources []string) {
 	in := e.in
 	in.m.mu.Lock()

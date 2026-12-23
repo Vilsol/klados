@@ -505,7 +505,7 @@ func (w *tw) promQL(n *node, path []string, s string, sc scope) {
 	}
 	if t := w.parts(n, path, segs, places, sc); t != nil {
 		line, col := w.pos(n, 0)
-		w.tmpl.Queries[w.ptr(path)] = &PromQL{Text: *t, places: places, line: line, col: col}
+		w.tmpl.Queries[w.ptr(path)] = &PromQL{Text: *t, places: places, source: s, line: line, col: col}
 	}
 }
 

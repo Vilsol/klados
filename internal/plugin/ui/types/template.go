@@ -893,13 +893,14 @@ type ChartSeries struct {
 	// The legend text.
 	Label Text `json:"label"`
 
-	// PromQL; ${...} only inside a double-quoted label value.
+	// PromQL; ${...} where metric.query takes it. Several results are several lines,
+	// named by the labels that differ.
 	Query *string `json:"query,omitempty"`
 
 	// This series' unit.
 	Unit *QuantityUnit `json:"unit,omitempty"`
 
-	// metrics-server usage of the panel's object.
+	// What the panel's object uses in all, from Prometheus or metrics-server.
 	Usage *ChartSeriesUsage `json:"usage,omitempty"`
 }
 
@@ -3277,17 +3278,19 @@ func (j *MeterSpec) UnmarshalJSON(value []byte) error {
 
 // A PromQL template, or metrics-server usage of the panel's object.
 type Metric struct {
-	// PromQL. ${...} may appear only inside a double-quoted label value; the host
-	// escapes the result.
+	// PromQL. ${...} may stand for a label's value in double quotes (of =~ and !~
+	// too, where it is quoted), for a duration in [...] or after offset, and for a
+	// number; the host writes it so that it cannot change the query.
 	Query *string `json:"query,omitempty"`
 
 	// range: the window.
 	Range MetricRange `json:"range,omitempty"`
 
-	// Instant vector or range.
+	// instant: a list of {labels, t, v}. range: a list of {labels, points: [{t, v}]}.
 	Type MetricType `json:"type,omitempty"`
 
-	// metrics-server usage instead of a query.
+	// What the panel's object uses in all, from Prometheus or metrics-server, instead
+	// of a query.
 	Usage *MetricUsage `json:"usage,omitempty"`
 }
 

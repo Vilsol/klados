@@ -60,6 +60,8 @@ type Config struct {
 	Views    realtime.Views
 	// Functions has the results of data functions; nil for none.
 	Functions *plugin.DataFunctions
+	// Metrics answers queries; nil for none. It may wait.
+	Metrics Metrics
 }
 
 // Plugins is the plugin service as the manager needs it.
@@ -82,6 +84,8 @@ type Plugin struct {
 	// Enriches tells whether its module has output for objects of a kind, once
 	// it runs.
 	Enriches func(gvr string) bool
+	// Metrics: it may query the cluster's Prometheus.
+	Metrics bool
 	// Functions are the data functions that the manifest declares, by name.
 	Functions map[string]types.DataFunction
 }
@@ -107,7 +111,9 @@ type Facts struct {
 	ReadOnly     bool
 	Version      string
 	Capabilities []string
-	Health       map[string]any
+	// Measuring: klados has not found out yet whether there are metrics.
+	Measuring bool
+	Health    map[string]any
 	// Trouble is why nothing new comes from the cluster now (it is
 	// unreachable, the login expired), for the user; empty when it does.
 	Trouble string
@@ -127,6 +133,7 @@ type Manager struct {
 	cancel  context.CancelFunc
 	wg      sync.WaitGroup
 	sources sources
+	meters  meters
 	shown   shown
 	// turns bounds the templates that compute at once, so that the lists keep
 	// processors whatever they do.
@@ -158,6 +165,7 @@ func New(ctx context.Context, cfg Config) *Manager {
 	m := &Manager{cfg: cfg, inputs: map[string]*inputs{}, plugins: map[string]*pluginState{}, turns: make(chan struct{}, max(1, runtime.GOMAXPROCS(0)/2))}
 	m.ctx, m.cancel = context.WithCancel(context.WithoutCancel(ctx))
 	m.sources = sources{ctx: m.ctx, cfg: cfg, m: m, held: map[string]*source{}}
+	m.meters = meters{m: m, held: map[meterKey]*meter{}}
 	return m
 }
 
@@ -166,6 +174,7 @@ func (m *Manager) Close() {
 	m.mu.Lock()
 	m.cancel()
 	m.mu.Unlock()
+	m.meters.close()
 	m.wg.Wait()
 	m.shown.close()
 }

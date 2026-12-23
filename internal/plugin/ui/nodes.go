@@ -208,6 +208,7 @@ type Block struct {
 	Kind        string        `json:"kind,omitzero"`
 	Unit        string        `json:"unit,omitzero"`
 	Range       string        `json:"range,omitzero"`
+	RangeKey    string        `json:"rangeKey,omitzero"`
 	Min         string        `json:"min,omitzero"`
 	Height      string        `json:"height,omitzero"`
 	Series      []*Series     `json:"series,omitzero"`
@@ -271,8 +272,6 @@ type Selector struct {
 type Series struct {
 	Label  string  `json:"label"`
 	Unit   string  `json:"unit,omitzero"`
-	Usage  string  `json:"usage,omitzero"`
-	Ref    *Ref    `json:"ref,omitzero"`
 	Points []Point `json:"points,omitzero"`
 	State  string  `json:"state,omitzero"`
 	Error  string  `json:"error,omitzero"`

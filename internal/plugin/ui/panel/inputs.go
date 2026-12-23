@@ -76,8 +76,12 @@ type inputs struct {
 	fns    map[string]*function
 	fnKeys map[string]string
 	wants  bool
-	counts counts
-	asked  []ask
+	// The answers to its queries by their identity, and which are of data sources, by
+	// their name.
+	metrics   map[string]*metricHold
+	metricFor map[string]string
+	counts    counts
+	asked     []ask
 
 	// What may have changed while no window showed the panel.
 	noted uint32
@@ -219,7 +223,8 @@ func (in *inputs) release() {
 	for _, f := range in.fns {
 		f.watch.Close()
 	}
-	in.data, in.fns, in.fnKeys = nil, nil, nil
+	in.data, in.fns, in.fnKeys, in.metricFor = nil, nil, nil, nil
+	in.keepMetrics(nil)
 	in.counts.keep(nil)
 }
 
@@ -242,6 +247,7 @@ func (in *inputs) step(what uint32) (next time.Time) {
 	in.noted |= what
 	evals = slices.DeleteFunc(evals, func(e *evaluation) bool { return !e.shown.Load() && !in.askedFor(e) })
 	in.wantFunctions(len(evals) > 0)
+	in.wantMetrics(evals)
 	if len(evals) == 0 {
 		in.asked = nil
 		return time.Time{}
@@ -286,6 +292,9 @@ func (in *inputs) windows() []*evaluation {
 	for _, e := range gone {
 		e.retire()
 	}
+	if len(gone) > 0 {
+		in.trim()
+	}
 	return evals
 }
 
@@ -326,6 +335,11 @@ func (in *inputs) outdated() []time.Time {
 	}
 	for _, f := range in.fns {
 		if t := f.outdatedSince(); !t.IsZero() {
+			out = append(out, t)
+		}
+	}
+	for _, h := range in.metrics {
+		if t := h.outdatedSince(); !t.IsZero() {
 			out = append(out, t)
 		}
 	}
@@ -378,9 +392,12 @@ func (in *inputs) refresh(what uint32) bool {
 		for _, f := range in.fns {
 			differs = f.look() || differs
 		}
+		for _, h := range in.metrics {
+			differs = h.look() || differs
+		}
 	}
 	if what&changedRefresh != 0 {
-		in.refreshFunctions()
+		in.askAgain()
 	}
 	if what&changedViews != 0 {
 		differs = in.counts.look() || differs
@@ -493,9 +510,10 @@ func (in *inputs) count(query map[string]any, now map[string]bool) (key string) 
 	return in.counts.open(in.m.ctx, in.m.cfg.Views, query, now, in.pokes(changedViews))
 }
 
-// trim lets go of the views that no evaluation counts any more.
+// trim lets go of the views that no evaluation counts any more, and of the queries
+// that none has.
 func (in *inputs) trim() {
-	now := map[string]bool{}
+	now, asked := map[string]bool{}, in.sourceQueries()
 	maps.Copy(now, in.bound.declared)
 	in.m.mu.Lock()
 	defer in.m.mu.Unlock()
@@ -503,8 +521,12 @@ func (in *inputs) trim() {
 		for _, key := range e.tables {
 			now[key] = true
 		}
+		for key := range e.queries {
+			asked[key] = true
+		}
 	}
 	in.counts.keep(now)
+	in.keepMetrics(asked)
 }
 
 // readData follows what the data sources that the template reads name now, and
@@ -537,6 +559,7 @@ func (in *inputs) readData(ctx context.Context, b *ui.Bindings, left *time.Durat
 		}
 	}
 	in.followFunctions(reqs)
+	in.metricFor = map[string]string{}
 	out := ui.ResolveSources(ctx, reqs, readings(in.data), in.plugin.Allows)
 	for _, r := range reqs {
 		if r.Kind == "fn" || r.Kind == "metric" {
@@ -547,8 +570,11 @@ func (in *inputs) readData(ctx context.Context, b *ui.Bindings, left *time.Durat
 				out[r.Name] = ui.DataResult{State: ui.DataReady}
 			case r.Kind == "fn" && f != nil:
 				out[r.Name] = f.result(in.req.Plugin)
+			case r.Kind == "metric":
+				in.metricFor[r.Name] = in.measure(r.Metric)
+				out[r.Name] = in.metrics[r.Key].got.Result(r.Metric)
 			default:
-				out[r.Name] = ui.DataResult{State: ui.DataUnavailable, Error: "this klados has no " + r.Kind + " sources yet"}
+				out[r.Name] = ui.DataResult{State: ui.DataUnavailable, Error: "this klados has no data functions"}
 			}
 		} else if from := in.data[r.Key]; from != nil {
 			res := out[r.Name]

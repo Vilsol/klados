@@ -87,11 +87,11 @@ export type DataSource = {
  */
 export type Metric = {
   /**
-   * PromQL. ${...} may appear only inside a double-quoted label value; the host escapes the result.
+   * PromQL. ${...} may stand for a label's value in double quotes (of =~ and !~ too, where it is quoted), for a duration in [...] or after offset, and for a number; the host writes it so that it cannot change the query.
    */
   query?: string;
   /**
-   * Instant vector or range.
+   * instant: a list of {labels, t, v}. range: a list of {labels, points: [{t, v}]}.
    */
   type?: "instant" | "range";
   /**
@@ -99,7 +99,7 @@ export type Metric = {
    */
   range?: "15m" | "1h" | "6h" | "24h" | "7d";
   /**
-   * metrics-server usage instead of a query.
+   * What the panel's object uses in all, from Prometheus or metrics-server, instead of a query.
    */
   usage?: "cpu" | "memory";
   /**
@@ -3554,11 +3554,11 @@ export type ChartSeries = {
    */
   label: string;
   /**
-   * PromQL; ${...} only inside a double-quoted label value.
+   * PromQL; ${...} where metric.query takes it. Several results are several lines, named by the labels that differ.
    */
   query?: string;
   /**
-   * metrics-server usage of the panel's object.
+   * What the panel's object uses in all, from Prometheus or metrics-server.
    */
   usage?: "cpu" | "memory";
   /**
@@ -3580,11 +3580,11 @@ export type ChartSeries = {
      */
     label: string;
     /**
-     * PromQL; ${...} only inside a double-quoted label value.
+     * PromQL; ${...} where metric.query takes it. Several results are several lines, named by the labels that differ.
      */
     query?: string;
     /**
-     * metrics-server usage of the panel's object.
+     * What the panel's object uses in all, from Prometheus or metrics-server.
      */
     usage?: "cpu" | "memory";
     /**
@@ -3606,11 +3606,11 @@ export type ChartSeries = {
      */
     label: string;
     /**
-     * PromQL; ${...} only inside a double-quoted label value.
+     * PromQL; ${...} where metric.query takes it. Several results are several lines, named by the labels that differ.
      */
     query?: string;
     /**
-     * metrics-server usage of the panel's object.
+     * What the panel's object uses in all, from Prometheus or metrics-server.
      */
     usage?: "cpu" | "memory";
     /**
@@ -3632,11 +3632,11 @@ export type ChartSeries = {
      */
     label: string;
     /**
-     * PromQL; ${...} only inside a double-quoted label value.
+     * PromQL; ${...} where metric.query takes it. Several results are several lines, named by the labels that differ.
      */
     query?: string;
     /**
-     * metrics-server usage of the panel's object.
+     * What the panel's object uses in all, from Prometheus or metrics-server.
      */
     usage?: "cpu" | "memory";
     /**
@@ -3658,11 +3658,11 @@ export type ChartSeries = {
      */
     label: string;
     /**
-     * PromQL; ${...} only inside a double-quoted label value.
+     * PromQL; ${...} where metric.query takes it. Several results are several lines, named by the labels that differ.
      */
     query?: string;
     /**
-     * metrics-server usage of the panel's object.
+     * What the panel's object uses in all, from Prometheus or metrics-server.
      */
     usage?: "cpu" | "memory";
     /**
@@ -3684,11 +3684,11 @@ export type ChartSeries = {
      */
     label: string;
     /**
-     * PromQL; ${...} only inside a double-quoted label value.
+     * PromQL; ${...} where metric.query takes it. Several results are several lines, named by the labels that differ.
      */
     query?: string;
     /**
-     * metrics-server usage of the panel's object.
+     * What the panel's object uses in all, from Prometheus or metrics-server.
      */
     usage?: "cpu" | "memory";
     /**
@@ -3710,11 +3710,11 @@ export type ChartSeries = {
      */
     label: string;
     /**
-     * PromQL; ${...} only inside a double-quoted label value.
+     * PromQL; ${...} where metric.query takes it. Several results are several lines, named by the labels that differ.
      */
     query?: string;
     /**
-     * metrics-server usage of the panel's object.
+     * What the panel's object uses in all, from Prometheus or metrics-server.
      */
     usage?: "cpu" | "memory";
     /**
@@ -3736,11 +3736,11 @@ export type ChartSeries = {
      */
     label: string;
     /**
-     * PromQL; ${...} only inside a double-quoted label value.
+     * PromQL; ${...} where metric.query takes it. Several results are several lines, named by the labels that differ.
      */
     query?: string;
     /**
-     * metrics-server usage of the panel's object.
+     * What the panel's object uses in all, from Prometheus or metrics-server.
      */
     usage?: "cpu" | "memory";
     /**
