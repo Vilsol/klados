@@ -48,7 +48,7 @@ func (in *inputs) offer(v ui.ViewRequest) {
 		if key := gvr + " " + id; o.held[key] == nil {
 			release, err := d.Require(gvr, []string{id})
 			if err != nil {
-				return id // unavailable: TestClusterPage
+				return id // the template says that it is not known
 			}
 			if o.held == nil {
 				o.held = map[string]func(){}

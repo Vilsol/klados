@@ -2075,7 +2075,7 @@ wizard progress.
 
 - **Accessibility:** a list; the current step has `aria-current="step"`.
 
-### 4.7 Host features (8)
+### 4.7 Host features (9)
 
 These blocks embed something the app already has. The plugin passes
 references; the host streams the data.

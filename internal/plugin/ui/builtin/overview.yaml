@@ -47,7 +47,9 @@ blocks:
       title: Conditions
       blocks:
         - conditions: status.conditions
-  - section:
+  # A Helm release is put together from what the cluster has: nothing to patch.
+  - when: "self.?kind.orValue('') != 'HelmRelease'"
+    section:
       title: "Labels (${size(metadata.?labels.orValue({}))})"
       actions:
         - {id: add-label, label: Add label, icon: plus, dialog: label, params: {key: "''", value: "''"}, disabledWhen: host.cluster.readOnly, disabledReason: "Read-only mode is on for ${host.cluster.name}"}
@@ -71,7 +73,8 @@ blocks:
         - when: size(metadata.?labels.orValue({})) == 0
           text: No labels.
           tone: neutral
-  - let:
+  - when: "self.?kind.orValue('') != 'HelmRelease'"
+    let:
       # The cache leaves out last-applied, other sources of an object may not.
       count: "size(metadata.?annotations.orValue({})) - ('kubectl.kubernetes.io/last-applied-configuration' in metadata.?annotations.orValue({}) ? 1 : 0)"
     section:
