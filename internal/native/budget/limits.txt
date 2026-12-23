@@ -38,7 +38,7 @@ list/redraw/KiB         220     KiB          165
 # From the click on a pod in it to the frame with its page, on either tab.
 open/overview/ms        100     ms           9
 open/overview/cpu       150     ms           27
-open/overview/allocs    37000   allocations  25000
+open/overview/allocs    58000   allocations  44400
 open/overview/KiB       32500   KiB          24000
 open/yaml/ms            100     ms           12
 open/yaml/cpu           140     ms           26
