@@ -32,7 +32,6 @@ type slotPanel struct {
 	id    string
 	end   context.CancelFunc
 	frame int // the one that it was looked at last in
-	ups   int // how often the cluster had come up when it was opened
 	// then runs once, when it is known what the template says; nil for nobody
 	// waiting.
 	then func()
@@ -162,10 +161,6 @@ func (p *slotPanel) looks() {
 	if p.frame = p.a.added.frames; !p.a.up() && !p.ofNoCluster() {
 		return
 	}
-	if p.state.Ended != nil && p.ups != p.a.added.ups {
-		p.again() // it ended for the want of a connection
-	}
-	p.ups = p.a.added.ups
 	p.look(true)
 }
 
