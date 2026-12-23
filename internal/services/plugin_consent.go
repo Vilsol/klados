@@ -86,7 +86,8 @@ type pluginQuestion struct {
 	p      *plugin.LoadedPlugin
 	staged *plugin.Staged
 	source string
-	// about is what the answer holds for: the manifest, and what is installed.
+	// about is what the answer holds for: the manifest, the JavaScript, and what is
+	// installed.
 	about string
 }
 
@@ -323,7 +324,13 @@ func (s *PluginService) question(p *plugin.LoadedPlugin, staged *plugin.Staged, 
 			now = err.Error()
 		}
 	}
-	about, err := json.Marshal([]any{digest, dir, now, had})
+	code := ""
+	if p.Components() > 0 {
+		if code, err = plugin.ComponentsDigest(p.Dir); err != nil {
+			code = err.Error()
+		}
+	}
+	about, err := json.Marshal([]any{digest, code, dir, now, had})
 	if err != nil {
 		return nil, err
 	}
@@ -341,10 +348,7 @@ func (s *PluginService) question(p *plugin.LoadedPlugin, staged *plugin.Staged, 
 	q.Grants = plugin.Grants(p, keys, had.Permissions)
 	trusted := had.Components != ""
 	if n := p.Components(); n > 0 {
-		if trusted {
-			code, err := plugin.ComponentsDigest(p.Dir)
-			trusted = err == nil && (code == had.Components || had.Development && staged == nil)
-		}
+		trusted = trusted && (code == had.Components || had.Development && staged == nil)
 		q.Components = &ComponentsQuestion{Count: n, Trusted: trusted, Text: componentsText}
 	}
 	says := func(format string, args ...any) { q.Reasons = append(q.Reasons, fmt.Sprintf(format, args...)) }

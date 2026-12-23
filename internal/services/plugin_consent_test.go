@@ -407,6 +407,14 @@ func TestComponentsRunOnlyWhenTrusted(t *testing.T) {
 	testza.AssertNoError(t, svc.ReloadPlugin("cm"))
 	testza.AssertFalse(t, runs("cm"))
 	testza.AssertTrue(t, infoOf(t, svc, "cm").ComponentsChanged)
+	// A yes is not to what came after the question.
+	answer, err := svc.ReviewPlugin("cm")
+	testza.AssertNoError(t, err)
+	testza.AssertNoError(t, os.WriteFile(file, []byte("4"), 0o644))
+	again, err := svc.AgreeToPlugin(answer.Question.ID, true)
+	testza.AssertNoError(t, err)
+	testza.AssertNotNil(t, again.Question)
+	testza.AssertFalse(t, runs("cm"))
 	testza.AssertNoError(t, svc.DevelopPlugin("cm", true))
 	testza.AssertTrue(t, runs("cm"))
 }
