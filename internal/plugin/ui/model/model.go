@@ -6023,7 +6023,7 @@ type TableColumn struct {
 	// view: the view column id to sort by; absent for a column that has no order.
 	Sort *string `json:"sort,omitempty"`
 
-	// view: whether sort is set.
+	// view and paged: whether the rows can be sorted by it.
 	Sortable *bool `json:"sortable,omitempty"`
 
 	// Width corresponds to the JSON schema field "width".

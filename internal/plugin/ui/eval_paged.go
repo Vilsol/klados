@@ -19,6 +19,9 @@ const (
 	// may cost and keep: for a search, and for the order by a column.
 	maxPagedCost  = 2 * celenv.PanelCostBudget
 	maxPagedBytes = 16 << 20
+	// searchFrom: a paged table of more rows can be searched if the template does
+	// not say.
+	searchFrom = 20
 	// maxFound is how many searches of a table are kept.
 	maxFound = 8
 )

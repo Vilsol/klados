@@ -61,7 +61,7 @@
     {
       "t": "table",
       "k": "3",
-      "source": "rows",
+      "source": "paged",
       "title": "Associated Bindings (this namespace)",
       "total": 0,
       "columns": [
@@ -69,16 +69,23 @@
           "id": "kind",
           "label": "Kind",
           "align": "start",
-          "width": "m"
+          "width": "m",
+          "sortable": true
         },
         {
           "id": "name",
           "label": "Name",
           "align": "start",
-          "width": "auto"
+          "width": "auto",
+          "sortable": true
         }
       ],
       "rows": [],
+      "window": {
+        "offset": 0,
+        "count": 0,
+        "found": 0
+      },
       "search": false,
       "select": "none",
       "empty": "No bindings in this namespace"
@@ -86,7 +93,7 @@
     {
       "t": "table",
       "k": "4",
-      "source": "rows",
+      "source": "paged",
       "title": "Associated Bindings (whole cluster)",
       "total": 0,
       "columns": [
@@ -94,16 +101,23 @@
           "id": "kind",
           "label": "Kind",
           "align": "start",
-          "width": "m"
+          "width": "m",
+          "sortable": true
         },
         {
           "id": "name",
           "label": "Name",
           "align": "start",
-          "width": "auto"
+          "width": "auto",
+          "sortable": true
         }
       ],
       "rows": [],
+      "window": {
+        "offset": 0,
+        "count": 0,
+        "found": 0
+      },
       "search": false,
       "select": "none",
       "empty": "No bindings for the whole cluster"

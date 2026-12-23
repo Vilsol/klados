@@ -4204,7 +4204,8 @@ type TableSpec struct {
 	// A list; row is bound in columns.
 	Rows *CelList `json:"rows,omitempty"`
 
-	// A search box. Default: true for view and paged sources.
+	// A search box. Default: true for a view, and for a paged table of more than 20
+	// rows.
 	Search *bool `json:"search,omitempty"`
 
 	// Row selection.

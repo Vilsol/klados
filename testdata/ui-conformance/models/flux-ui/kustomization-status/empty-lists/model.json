@@ -148,7 +148,7 @@
         "count": 0,
         "found": 0
       },
-      "search": true,
+      "search": false,
       "select": "none",
       "empty": "Nothing applied yet"
     },

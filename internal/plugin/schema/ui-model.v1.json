@@ -423,7 +423,7 @@
     "TableColumn": {
       "type": "object", "description": "A table column.", "required": ["id", "label"], "additionalProperties": false,
       "properties": { "id": { "type": "string" }, "label": { "type": "string" }, "align": { "enum": ["start", "end", "center"] }, "width": { "enum": ["xs", "s", "m", "l", "xl", "auto"] }, "hidden": { "type": "boolean" },
-        "sortable": { "type": "boolean", "description": "view: whether sort is set." },
+        "sortable": { "type": "boolean", "description": "view and paged: whether the rows can be sorted by it." },
         "cell": { "$ref": "#/$defs/ColumnCell", "description": "view: how to draw a row's value." },
         "sort": { "type": "string", "description": "view: the view column id to sort by; absent for a column that has no order." },
         "onClick": { "$ref": "#/$defs/Action", "description": "listColumn: a click on a cell does this, by its label; the panel of the template, opened for the row's object, has the action itself." }

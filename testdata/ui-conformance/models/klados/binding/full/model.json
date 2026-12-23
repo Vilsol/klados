@@ -34,31 +34,34 @@
         {
           "t": "table",
           "k": "1.0",
-          "source": "rows",
+          "source": "paged",
           "total": 3,
           "columns": [
             {
               "id": "kind",
               "label": "Kind",
               "align": "start",
-              "width": "auto"
+              "width": "auto",
+              "sortable": true
             },
             {
               "id": "name",
               "label": "Name",
               "align": "start",
-              "width": "auto"
+              "width": "auto",
+              "sortable": true
             },
             {
               "id": "namespace",
               "label": "Namespace",
               "align": "start",
-              "width": "auto"
+              "width": "auto",
+              "sortable": true
             }
           ],
           "rows": [
             {
-              "k": "0",
+              "k": "ServiceAccount/build/ci",
               "cells": [
                 {
                   "t": "text",
@@ -85,7 +88,7 @@
               ]
             },
             {
-              "k": "1",
+              "k": "User//jane@example.com",
               "cells": [
                 {
                   "t": "text",
@@ -112,7 +115,7 @@
               ]
             },
             {
-              "k": "2",
+              "k": "Group//system:serviceaccounts:build",
               "cells": [
                 {
                   "t": "text",
@@ -139,6 +142,11 @@
               ]
             }
           ],
+          "window": {
+            "offset": 0,
+            "count": 3,
+            "found": 3
+          },
           "search": false,
           "select": "none",
           "empty": "No subjects"

@@ -95,7 +95,6 @@
     ]}
   ]},
   "Inventory (4 objects)",
-  {"role":"searchbox","name":"Search Inventory (4 objects)"},
   {"role":"grid","name":"Inventory (4 objects)","children":[
     {"role":"row","children":[
       {"role":"columnheader","sort":"none","children":[

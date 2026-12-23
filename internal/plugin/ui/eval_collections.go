@@ -50,9 +50,6 @@ func (ev *ev) table(t *pnode, s *bind, k string) *Block {
 		b.DefaultSort = &DefaultSort{Column: columns[0].ID}
 	}
 	paged := t.litBool("paged", false)
-	search := isView || paged
-	search = t.litBool("search", search)
-	b.Search = &search
 	var total int
 	totalKnown := true
 	rowGVR := ""
@@ -85,6 +82,8 @@ func (ev *ev) table(t *pnode, s *bind, k string) *Block {
 		}
 		total = ev.rowsTable(b, t, columns, s, k, paged, &e)
 	}
+	search := t.litBool("search", isView || paged && total > searchFrom)
+	b.Search = &search
 	if e.failed() {
 		return ev.failed(b, &e)
 	}

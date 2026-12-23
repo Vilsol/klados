@@ -1040,7 +1040,7 @@ export interface TableColumn {
   width?: "xs" | "s" | "m" | "l" | "xl" | "auto";
   hidden?: boolean;
   /**
-   * view: whether sort is set.
+   * view and paged: whether the rows can be sorted by it.
    */
   sortable?: boolean;
   /**

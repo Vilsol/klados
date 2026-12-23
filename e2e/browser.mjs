@@ -2244,6 +2244,30 @@ async function panelChecks(browser) {
       await panel.getByText("10.3.249.0/24").waitFor();
     });
 
+    await check("1,200 subjects of a binding are searched and sorted on the server, and a page keeps its rows", async () => {
+      const users = (from, n) => Array.from({length: n}, (_, i) => ({kind: "User", apiGroup: "rbac.authorization.k8s.io", name: `user-${from + i}`}));
+      const binding = "/apis/rbac.authorization.k8s.io/v1/namespaces/ns-000/rolebindings/binding-0000000";
+      const first = (name) => until(`${name} is the first`, async () => ((await panel.locator("[data-row]").first().textContent()) ?? "").includes(name));
+      await patch(binding, {subjects: users(0, 1200)});
+      await open("rbac.authorization.k8s.io.v1.rolebindings", "ns-000/binding-0000000", "Binding");
+      await panel.getByText("Rows 1 to 100 of 1,200").waitFor();
+      await panel.getByRole("button", {name: "Next rows"}).click();
+      await panel.getByText("Rows 101 to 200 of 1,200").waitFor();
+      await patch(binding, {subjects: [...users(5000, 5), ...users(0, 1200)]});
+      await panel.getByText("Rows 106 to 205 of 1,205").waitFor();
+      await first("user-100");
+      await panel.getByRole("searchbox").fill("USER-11");
+      await panel.getByText("111 of 1,205").waitFor();
+      await first("user-11");
+      await panel.getByRole("button", {name: "Name", exact: true}).click();
+      await panel.getByRole("button", {name: "Name", exact: true}).click();
+      await first("user-1199");
+      await panel.getByRole("button", {name: "Last rows"}).click();
+      await panel.getByText("Rows 101 to 111 of 111").waitFor();
+      await panel.getByRole("searchbox").fill("nobody");
+      await panel.getByText("No row matches the search").waitFor();
+    });
+
     await check("a Service's endpoints follow the cluster, and klados serve offers no port-forward", async () => {
       await patch("/api/v1/namespaces/ns-000/services/svc-0000000", fixture("service"));
       const text = await open("core.v1.services", "ns-000/svc-0000000", "Endpoints");

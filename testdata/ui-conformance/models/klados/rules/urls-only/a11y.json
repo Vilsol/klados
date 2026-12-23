@@ -1,8 +1,8 @@
 [
   {"role":"grid","name":"Table","children":[
     {"role":"row","children":[
-      {"role":"columnheader","children":[
-        "API Groups"
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"API Groups"}
       ]},
       {"role":"columnheader","sort":"none","children":[
         {"role":"button","name":"Resources"}
@@ -10,8 +10,8 @@
       {"role":"columnheader","sort":"none","children":[
         {"role":"button","name":"Verbs"}
       ]},
-      {"role":"columnheader","children":[
-        "Resource Names"
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Resource Names"}
       ]}
     ]},
     {"role":"row","children":[

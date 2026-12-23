@@ -314,7 +314,7 @@
         "count": 4,
         "found": 4
       },
-      "search": true,
+      "search": false,
       "select": "none",
       "empty": "Nothing applied yet"
     },

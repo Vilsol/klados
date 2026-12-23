@@ -241,7 +241,7 @@
         "count": 2,
         "found": 2
       },
-      "search": true,
+      "search": false,
       "select": "none",
       "empty": "Nothing applied yet"
     },
