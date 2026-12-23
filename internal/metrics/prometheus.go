@@ -199,7 +199,63 @@ func withoutURL(err error) error {
 	return err
 }
 
+// QueryError is Prometheus's refusal of a query.
+type QueryError struct {
+	Status int
+	// Type is Prometheus's word for it (bad_data, execution, timeout), "" when
+	// something before it refused.
+	Type, Message string
+}
+
+func (e *QueryError) Error() string {
+	if e.Type == "" {
+		return fmt.Sprintf("prometheus HTTP %d: %s", e.Status, e.Message)
+	}
+	return fmt.Sprintf("prometheus %s (HTTP %d): %s", e.Type, e.Status, e.Message)
+}
+
+// ErrTooLarge: the answer to a query is larger than whoever asked takes.
+var ErrTooLarge = errors.New("the answer is too large")
+
+// Bounds are what somebody else's query may take of Prometheus and of klados.
+type Bounds struct {
+	Time   time.Duration
+	Series int
+	Bytes  int64
+}
+
+// Ask runs a query of somebody else: over the last minutes in steps on a grid
+// that stays, or for now with 0 minutes. There may be one series more than
+// b.Series, which tells that there are more.
+func (p *PrometheusProvider) Ask(ctx context.Context, query string, minutes int, b Bounds) ([]TimeSeries, error) {
+	ctx, cancel := context.WithTimeout(ctx, b.Time)
+	defer cancel()
+	params := url.Values{
+		"query":   {query},
+		"timeout": {strconv.FormatFloat(b.Time.Seconds(), 'f', -1, 64) + "s"},
+		"limit":   {strconv.Itoa(b.Series + 1)}, // which older ones do not know
+	}
+	path, parse := "/api/v1/query", parseInstantResponse
+	if minutes > 0 {
+		start, end, step := Window(minutes)
+		path, parse = "/api/v1/query_range", parseMatrixResponse
+		params.Set("start", strconv.FormatInt(start.Unix(), 10))
+		params.Set("end", strconv.FormatInt(end.Unix(), 10))
+		params.Set("step", strconv.FormatFloat(step.Seconds(), 'f', -1, 64))
+	}
+	body, err := p.get(ctx, path, params, b.Bytes)
+	if err != nil {
+		return nil, err
+	}
+	series, err := parse(body)
+	return series[:min(len(series), b.Series+1)], err
+}
+
 func (p *PrometheusProvider) doGet(ctx context.Context, path string, params url.Values) ([]byte, error) {
+	return p.get(ctx, path, params, math.MaxInt64-1)
+}
+
+func (p *PrometheusProvider) get(ctx context.Context, path string, params url.Values, most int64) ([]byte, error) {
 	u := p.baseURL + path + "?" + params.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
@@ -212,17 +268,20 @@ func (p *PrometheusProvider) doGet(ctx context.Context, path string, params url.
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, most+1))
 	if err != nil {
 		return nil, fmt.Errorf("reading response: %w", err)
+	}
+	if int64(len(body)) > most {
+		return nil, ErrTooLarge
 	}
 
 	if resp.StatusCode != http.StatusOK {
 		var promErr prometheusErrorResponse
 		if json.Unmarshal(body, &promErr) == nil && promErr.Error != "" {
-			return nil, fmt.Errorf("prometheus %s (HTTP %d): %s", promErr.ErrorType, resp.StatusCode, promErr.Error)
+			return nil, &QueryError{resp.StatusCode, promErr.ErrorType, promErr.Error}
 		}
-		return nil, fmt.Errorf("prometheus HTTP %d: %s", resp.StatusCode, string(body))
+		return nil, &QueryError{Status: resp.StatusCode, Message: string(body)}
 	}
 
 	return body, nil
@@ -298,6 +357,22 @@ func parseMatrixResponse(body []byte) ([]TimeSeries, error) {
 		}
 	}
 	return series, nil
+}
+
+// parseInstantResponse reads what any query gives at one time: a vector, or a
+// number as a series without labels.
+func parseInstantResponse(body []byte) ([]TimeSeries, error) {
+	var resp struct {
+		Data prometheusData `json:"data"`
+	}
+	if json.Unmarshal(body, &resp) != nil || resp.Data.ResultType != "scalar" || len(resp.Data.Result) != 2 {
+		return parseVectorResponse(body)
+	}
+	pt, err := parseSamplePair(resp.Data.Result[0], resp.Data.Result[1])
+	if err != nil || !pt.finite() {
+		return nil, err
+	}
+	return []TimeSeries{{Points: []TimeSeriesPoint{pt}}}, nil
 }
 
 func parseVectorResponse(body []byte) ([]TimeSeries, error) {

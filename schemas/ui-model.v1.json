@@ -237,11 +237,11 @@
       "examples": [{ "t": "secret", "key": "tls.crt", "name": "web-tls", "namespace": "default", "decode": "auto", "rev": "4711" }]
     },
     "ValueSparkline": {
-      "type": "object", "description": "A trend: the renderer's own usage sparkline for ref, or points.", "required": ["t"], "additionalProperties": false,
+      "type": "object", "description": "A trend: points, of the usage of the object with usage.", "required": ["t"], "additionalProperties": false,
       "properties": {
         "t": { "type": "string", "const": "sparkline" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
         "tone": { "$ref": "#/$defs/Tone" }, "tooltip": { "type": "string" }, "empty": { "type": "string" }, "copy": { "type": "string" }, "onClick": { "$ref": "#/$defs/Action" }, "sort": { "$ref": "#/$defs/Sort" },
-        "usage": { "enum": ["cpu", "memory"] }, "ref": { "$ref": "#/$defs/Ref" }, "points": { "type": "array", "items": { "type": "number" } }, "unit": { "enum": ["cpu", "bytes", "count", "auto"] }
+        "usage": { "enum": ["cpu", "memory"] }, "points": { "type": "array", "items": { "type": "number" } }, "unit": { "enum": ["cpu", "bytes", "count", "auto"] }
       },
       "examples": [{ "t": "sparkline", "points": [1, 3, 2, 5], "unit": "count" }]
     },
@@ -284,7 +284,7 @@
         "kind": { "enum": ["paragraph", "heading", "list", "code", "quote", "rule", "table"] },
         "level": { "type": "integer", "minimum": 4, "maximum": 6 },
         "inlines": { "type": "array", "items": { "$ref": "#/$defs/RichInline" } },
-        "ordered": { "type": "boolean" },
+        "ordered": { "type": "boolean" }, "start": { "type": "integer", "description": "ordered: the first number, if it is not 1." },
         "items": { "type": "array", "items": { "type": "array", "items": { "$ref": "#/$defs/RichBlock" } }, "description": "list: each item's blocks." },
         "blocks": { "type": "array", "items": { "$ref": "#/$defs/RichBlock" }, "description": "quote: its blocks." },
         "text": { "type": "string", "description": "code: the text." },
@@ -294,11 +294,11 @@
       }
     },
     "RichInline": {
-      "type": "object", "description": "Inline text, code, a link (safe false draws plain text) or a line break.", "required": ["kind"], "additionalProperties": false,
+      "type": "object", "description": "Inline text, code, a link (safe false draws plain text), an image of the plugin's assets (text says what it shows) or a line break.", "required": ["kind"], "additionalProperties": false,
       "properties": {
-        "kind": { "enum": ["text", "code", "link", "break"] },
+        "kind": { "enum": ["text", "code", "link", "image", "break"] },
         "text": { "type": "string" }, "em": { "type": "boolean" }, "strong": { "type": "boolean" },
-        "href": { "type": "string" }, "safe": { "type": "boolean" },
+        "href": { "type": "string" }, "safe": { "type": "boolean" }, "src": { "type": "string", "description": "/plugins/<name>/assets/…" },
         "inlines": { "type": "array", "items": { "$ref": "#/$defs/RichInline" }, "description": "link: its content." }
       }
     },
@@ -624,11 +624,11 @@
       }
     },
     "BlockChart": {
-      "type": "object", "description": "A chart; series carry points or ask for the object's usage.", "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "required": ["series"] }, "additionalProperties": false,
+      "type": "object", "description": "A chart. Its series carry their points; one without any that is pending is still asked for.", "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "required": ["series"] }, "additionalProperties": false,
       "properties": {
         "t": { "type": "string", "const": "chart" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
-        "kind": { "enum": ["line", "area", "stackedArea", "bar"] }, "unit": { "enum": ["cpu", "bytes", "count", "auto", "ratio"] }, "range": { "enum": ["15m", "1h", "6h", "24h", "7d"] }, "min": { "enum": ["zero", "auto"] }, "height": { "enum": ["s", "m", "l"] },
-        "series": { "type": "array", "items": { "type": "object", "required": ["label"], "additionalProperties": false, "properties": { "label": { "type": "string" }, "unit": { "type": "string" }, "usage": { "enum": ["cpu", "memory"] }, "ref": { "$ref": "#/$defs/Ref" }, "points": { "type": "array", "items": { "type": "object", "required": ["t", "v"], "additionalProperties": false, "properties": { "t": { "type": "string", "format": "date-time" }, "v": { "type": "number" } } } }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" } } } },
+        "kind": { "enum": ["line", "area", "stackedArea", "bar"] }, "unit": { "enum": ["cpu", "bytes", "count", "auto", "ratio"] }, "range": { "enum": ["15m", "1h", "6h", "24h", "7d"], "description": "The time the series cover." }, "rangeKey": { "type": "string", "description": "The user can choose another range: the window tells the host with its tabs, under this key. Charts with the same key share the choice, the zoom and the cursor." }, "min": { "enum": ["zero", "auto"] }, "height": { "enum": ["s", "m", "l"] },
+        "series": { "type": "array", "items": { "type": "object", "required": ["label"], "additionalProperties": false, "properties": { "label": { "type": "string" }, "unit": { "type": "string" }, "points": { "type": "array", "items": { "type": "object", "required": ["t", "v"], "additionalProperties": false, "properties": { "t": { "type": "string", "format": "date-time" }, "v": { "type": "number" } } } }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" } } } },
         "markers": { "type": "array", "items": { "type": "object", "required": ["value", "label"], "additionalProperties": false, "properties": { "value": { "type": "number" }, "label": { "type": "string" }, "tone": { "$ref": "#/$defs/Tone" } } } }
       }
     },

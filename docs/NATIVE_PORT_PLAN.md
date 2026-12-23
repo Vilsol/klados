@@ -1301,7 +1301,7 @@ the old panels with its browser checks green; detail checks green.
 | N4.9 | `list`, `steps`, `timeline` (`collections.go`), `tree` | done; a `tree` with `roots` only, as its sources are T44's |
 | N4.10 | `form` with the 15 inputs, and the `dialog` of a model with its steps (`panelview/forms*.go`; `form*.go`, `dialog.go`; the window: `app/dialog.go`) | done; a `code` input has no completion or checks from its `schema`, and dates are typed, without a calendar |
 | N4.11 | Host blocks: `metadata`, `related`, `events` (`host.go`, `internal/ui/detail`), code with a `source` (`code.go`), `yaml`, `logs` and `terminal` (`tools.go`, `app/paneltools.go`). This is N4.15 | done |
-| N4.12 | `chart` (this is N6.5; `chart.go`, 7.9.2) | done, but for PromQL, which klados has no source for yet (plugin UI T25) |
+| N4.12 | `chart` (this is N6.5; `chart.go`, 7.9.2) | done |
 
 **How to add a block.** In a new file:
 
@@ -2058,7 +2058,7 @@ display can show of N5.8.
 | N6.2 | **Done** (7.9.1). Severity timeline with a brush (C03) | `internal/native/widgets/timeline/` | N6.1 |
 | N6.3 | Chart widget: lines, thresholds, shared zoom and cursor (C01). **Done** (7.9.2) | `internal/native/widgets/chart/`, `internal/ui/chart` | 1 |
 | N6.4 | Chart widget: time range, units, hover values. **Done** (7.9.2) | same | N6.3 |
-| N6.5 | Metrics tab, and the `chart` block in the template renderer. **Done** (7.9.2), but for PromQL in templates (plugin UI T25) | `internal/ui/usage`, `internal/native/widgets/usage`, tmpl | N6.4, N4.1 |
+| N6.5 | Metrics tab, and the `chart` block in the template renderer. **Done** (7.9.2) | `internal/ui/usage`, `internal/native/widgets/usage`, tmpl | N6.4, N4.1 |
 | N6.6 | Cluster overview as a built-in template with charts | template, app | N6.5 |
 | N6.7 | Native check 55; events and related tabs finished | checks | N6.1 |
 
@@ -2162,13 +2162,14 @@ each; without either the tab says what to install. "No sources" is said only
 once klados has looked for them (`Manager.MetricsKnown`).
 
 **The `chart` block** (`widgets/tmpl/chart.go`): data points, `usage` (the sum of the
-object's containers), markers, all kinds and units. Charts of one `range` share the
-read, the zoom, the cursor and the choice of another range. A series with a `query` is
-"not available" with klados' reason until T25. The conformance suite has no case
-with a chart, as its files are written by the web renderer, which has none yet;
-`TestChartOfUsage` and `TestChartOfData` check it.
+object's containers), PromQL (`query`), markers, all kinds and units. The points are in the
+model: the panel manager asks for the metrics of all panels (PLUGIN_UI.md 3.4.2), so the block
+reads nothing, and shows what the web's does. Charts of one `range` share the zoom, the
+cursor and the choice of another range, which the window tells the host like a chosen tab. A
+series that has no points says why below the chart. The conformance suite has them: `render/chart`
+(kinds, gaps, states) and `node-usage` of the node-annotator (from the template on).
 
-**Missing**: the overview page (N6.6); sparklines in lists and in values with `usage`; a
+**Missing**: the overview page (N6.6); sparklines in lists; a
 chart cannot be saved as a picture. Not tried: a real Prometheus, a real screen reader,
 a GPU.
 

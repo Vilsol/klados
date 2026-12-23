@@ -21,16 +21,6 @@ type Range struct {
 
 var Ranges = []Range{{"15m", 15}, {"1h", 60}, {"6h", 360}, {"24h", 1440}, {"7d", 10_080}}
 
-// Minutes are those of the range of that label, 0 if there is none.
-func Minutes(label string) int {
-	for _, r := range Ranges {
-		if r.Label == label {
-			return r.Minutes
-		}
-	}
-	return 0
-}
-
 const (
 	often, seldom = 15 * time.Second, time.Minute
 	// kept is how many values of metrics-server, which has only the present

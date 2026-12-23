@@ -65,7 +65,9 @@ type evaluation struct {
 	saw    uint64
 	sawOwn *own
 	tables map[string]string // the views of its tables that it counts
-	uid    string
+	// The queries of its charts, by their identity.
+	queries map[string]ui.MetricQuery
+	uid     string
 	// The newest inputs; the last result for the object with uid, and what it
 	// was drawn from.
 	bindings *ui.Bindings
@@ -107,7 +109,7 @@ func (e *evaluation) showLocked() {
 func (e *evaluation) adopt() {
 	if from := e.from; from != nil {
 		e.uid, e.model, e.modelUID, e.result, e.drawn = from.uid, from.model, from.modelUID, from.result, from.drawn
-		e.strikes, e.late, e.retry, e.tables = from.strikes, from.late, from.retry, from.tables
+		e.strikes, e.late, e.retry, e.tables, e.queries = from.strikes, from.late, from.retry, from.tables, from.queries
 		e.from = nil
 	}
 }
@@ -116,7 +118,7 @@ func (e *evaluation) adopt() {
 // remembered a while longer keeps e, to ask it whether it is open.
 func (e *evaluation) retire() {
 	e.in.m.shown.replace(e.remembered)
-	e.bindings, e.drawn, e.result, e.model, e.remembered, e.from, e.tables = nil, nil, nil, nil, nil, nil, nil
+	e.bindings, e.drawn, e.result, e.model, e.remembered, e.from, e.tables, e.queries = nil, nil, nil, nil, nil, nil, nil, nil
 	e.sawOwn = nil
 	e.own.Store(nil)
 	e.tablesOf.Store(nil)
@@ -233,7 +235,7 @@ func (e *evaluation) draw(ctx context.Context, b *ui.Bindings, declared map[stri
 		}
 		return ui.Evaluate(ctx, in.tmpl, b)
 	}
-	b.Tables = in.counts.totals(e.tables)
+	b.Tables, b.Metrics = in.counts.totals(e.tables), in.answers()
 	res := evaluate()
 	if res.Late {
 		return res
@@ -247,9 +249,17 @@ func (e *evaluation) draw(ctx context.Context, b *ui.Bindings, declared map[stri
 			}
 		}
 	}
-	// The model names the views; one that is open elsewhere has a size already.
-	if t := in.counts.totals(e.tables); res.Model != nil && !reflect.DeepEqual(t, b.Tables) {
-		b.Tables = t
+	e.queries = res.Metrics
+	known := false
+	for key, q := range e.queries {
+		if in.metrics[key] == nil {
+			in.measure(q)
+			known = known || in.metrics[key].got != nil
+		}
+	}
+	// The model names the views and the queries; what is open elsewhere is known already.
+	if t := in.counts.totals(e.tables); res.Model != nil && (known || !reflect.DeepEqual(t, b.Tables)) {
+		b.Tables, b.Metrics = t, in.answers()
 		res = evaluate()
 	}
 	return res
@@ -290,7 +300,7 @@ func (e *evaluation) behind() string {
 	if e.late > 0 {
 		return e.slow()
 	}
-	if e.in.trouble != "" && (e.in.object != nil || len(e.in.data) > 0 || len(e.in.fns) > 0 || len(e.in.counts.views) > 0) {
+	if e.in.trouble != "" && (e.in.object != nil || len(e.in.data) > 0 || len(e.in.fns) > 0 || len(e.in.metrics) > 0 || len(e.in.counts.views) > 0) {
 		return e.in.trouble
 	}
 	if e.in.object != nil {
@@ -309,6 +319,12 @@ func (e *evaluation) behind() string {
 	for _, key := range slices.Sorted(maps.Keys(e.in.fns)) {
 		if since := e.in.fns[key].outdatedSince(); !since.IsZero() && e.drawn.Host.Now.Sub(since) >= ui.StaleAfter {
 			return e.in.fns[key].trouble()
+		}
+	}
+	for _, key := range slices.Sorted(maps.Keys(e.in.metrics)) {
+		h := e.in.metrics[key]
+		if since := h.outdatedSince(); !since.IsZero() && e.drawn.Host.Now.Sub(since) >= ui.StaleAfter {
+			return "The metrics are not up to date: " + h.got.Error
 		}
 	}
 	return ""

@@ -71,7 +71,16 @@ func (at Place) richBlocks(next func() string, blocks []model.RichBlock, levels 
 			}
 			out = append(out, at.heading(panelview.TextOf(panelview.Pieces(b.Inlines)), bold.paragraph(next(), &b.Inlines)))
 		case model.RichBlockKindParagraph:
-			out = append(out, at.paragraph(next(), &b.Inlines))
+			parts := memo(at, b, "parts", func() []*model.RichBlock { return aroundImages(b) })
+			for _, part := range parts {
+				if in := part.Inlines; len(in) == 1 && in[0].Kind == model.RichInlineKindImage {
+					out = append(out, at.image(memo(at, part, "image", func() *model.ValueImage {
+						return &model.ValueImage{Src: in[0].Src, Alt: in[0].Text, Size: new(model.ValueImageSizeL)}
+					}), ""))
+				} else {
+					out = append(out, at.paragraph(next(), &part.Inlines))
+				}
+			}
 		case model.RichBlockKindList:
 			const indent = 22
 			in := at.In(at.Width - indent)
@@ -79,7 +88,7 @@ func (at Place) richBlocks(next func() string, blocks []model.RichBlock, levels 
 			for i, item := range b.Items {
 				mark := "•"
 				if panelview.Or(b.Ordered, false) {
-					mark = strconv.Itoa(i+1) + "."
+					mark = strconv.Itoa(i+panelview.Or(b.Start, 1)) + "."
 				}
 				items[i] = gui.Row(bare(gui.ContainerCfg{A11YRole: gui.AccessRoleListItem, Content: []gui.View{
 					gui.Row(bare(gui.ContainerCfg{Sizing: gui.FixedFit, Width: indent - 6, HAlign: gui.HAlignEnd, Content: []gui.View{
@@ -105,6 +114,27 @@ func (at Place) richBlocks(next func() string, blocks []model.RichBlock, levels 
 		}
 	}
 	return out
+}
+
+// aroundImages is a paragraph in parts: each image, and what stands between them.
+// One in a link or a table is only its words.
+func aroundImages(b *model.RichBlock) []*model.RichBlock {
+	parts, from := []*model.RichBlock{}, 0
+	for i, inline := range b.Inlines {
+		if inline.Kind == model.RichInlineKindImage {
+			if i > from {
+				parts = append(parts, &model.RichBlock{Inlines: b.Inlines[from:i]})
+			}
+			parts, from = append(parts, &model.RichBlock{Inlines: b.Inlines[i : i+1]}), i+1
+		}
+	}
+	if from == 0 {
+		return []*model.RichBlock{b}
+	}
+	if from < len(b.Inlines) {
+		parts = append(parts, &model.RichBlock{Inlines: b.Inlines[from:]})
+	}
+	return parts
 }
 
 // paragraph is a text with styles in it, as one text to a screen reader too;

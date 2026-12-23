@@ -99,16 +99,6 @@ func title(r metrics.MetricResult) string {
 	return r.Name + " (" + r.Unit + ")"
 }
 
-// Total is what the object uses of the CPU, or of the memory, in all.
-func (f *Feed) Total(name string, ofCPU bool) chart.Series {
-	m := memory
-	if ofCPU {
-		m = cpu
-	}
-	r, _ := m.find(f.results())
-	return chart.Sum(name, named(name, r.Series))
-}
-
 func points(in []metrics.TimeSeriesPoint) []chart.Point {
 	out := make([]chart.Point, len(in))
 	for i, p := range in {

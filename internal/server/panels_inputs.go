@@ -29,6 +29,7 @@ func newPanelManager(ctx context.Context, hub *Hub, deps Deps, caps Capabilities
 		Views:    deps.Realtime.Views,
 
 		Functions: deps.Plugin.Functions(),
+		Metrics:   deps.Metrics,
 	})
 }
 
@@ -49,7 +50,7 @@ func (p panelPlugins) list() []plugin.PluginInfo {
 
 func (p panelPlugins) Plugin(name string) (panel.Plugin, bool) {
 	if name == ui.App {
-		return panel.Plugin{UI: builtin.Set(), Allows: builtin.Allows, Functions: builtin.Functions, Enriches: func(string) bool { return false }}, true
+		return panel.Plugin{UI: builtin.Set(), Allows: builtin.Allows, Functions: builtin.Functions, Metrics: true, Enriches: func(string) bool { return false }}, true
 	}
 	m, set, ok := p.ActivePlugin(name)
 	if !ok {
@@ -61,7 +62,7 @@ func (p panelPlugins) Plugin(name string) (panel.Plugin, bool) {
 			functions[f.Name] = f
 		}
 	}
-	return panel.Plugin{Version: m.Version, UI: set, Allows: allows, Functions: functions, Enriches: func(gvr string) bool {
+	return panel.Plugin{Version: m.Version, UI: set, Allows: allows, Metrics: m.Permissions != nil && m.Permissions.Metrics != nil && *m.Permissions.Metrics, Functions: functions, Enriches: func(gvr string) bool {
 		return m.Extensions != nil && m.Extensions.Enrichers != nil && slices.Contains(m.Extensions.Enrichers.Gvrs, gvr) && allows(gvr, "get")
 	}}, true
 }
@@ -161,6 +162,7 @@ func (c *panelClusters) Facts(id string) panel.Facts {
 	if metrics.HasPrometheus {
 		f.Capabilities = append(f.Capabilities, "prometheus")
 	}
+	f.Measuring = !c.mgr.MetricsKnown(id)
 	c.mu.Lock()
 	f.Health = c.health[id]
 	c.mu.Unlock()

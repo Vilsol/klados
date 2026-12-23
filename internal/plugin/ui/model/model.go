@@ -587,7 +587,8 @@ func (j *BlockCard) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// A chart; series carry points or ask for the object's usage.
+// A chart. Its series carry their points; one without any that is pending is still
+// asked for.
 type BlockChart struct {
 	// Error corresponds to the JSON schema field "error".
 	Error *ErrorText `json:"error,omitempty"`
@@ -607,8 +608,13 @@ type BlockChart struct {
 	// Min corresponds to the JSON schema field "min".
 	Min *BlockChartMin `json:"min,omitempty"`
 
-	// Range corresponds to the JSON schema field "range".
+	// The time the series cover.
 	Range *BlockChartRange `json:"range,omitempty"`
+
+	// The user can choose another range: the window tells the host with its tabs,
+	// under this key. Charts with the same key share the choice, the zoom and the
+	// cursor.
+	RangeKey *string `json:"rangeKey,omitempty"`
 
 	// Series corresponds to the JSON schema field "series".
 	Series []BlockChartSeriesElem `json:"series,omitempty"`
@@ -797,17 +803,11 @@ type BlockChartSeriesElem struct {
 	// Points corresponds to the JSON schema field "points".
 	Points []BlockChartSeriesElemPointsElem `json:"points,omitempty"`
 
-	// Ref corresponds to the JSON schema field "ref".
-	Ref *Ref `json:"ref,omitempty"`
-
 	// State corresponds to the JSON schema field "state".
 	State *State `json:"state,omitempty"`
 
 	// Unit corresponds to the JSON schema field "unit".
 	Unit *string `json:"unit,omitempty"`
-
-	// Usage corresponds to the JSON schema field "usage".
-	Usage *BlockChartSeriesElemUsage `json:"usage,omitempty"`
 }
 
 type BlockChartSeriesElemPointsElem struct {
@@ -836,36 +836,6 @@ func (j *BlockChartSeriesElemPointsElem) UnmarshalJSON(value []byte) error {
 		return err
 	}
 	*j = BlockChartSeriesElemPointsElem(plain)
-	return nil
-}
-
-type BlockChartSeriesElemUsage string
-
-const BlockChartSeriesElemUsageCpu BlockChartSeriesElemUsage = "cpu"
-const BlockChartSeriesElemUsageMemory BlockChartSeriesElemUsage = "memory"
-
-var enumValues_BlockChartSeriesElemUsage = []interface{}{
-	"cpu",
-	"memory",
-}
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *BlockChartSeriesElemUsage) UnmarshalJSON(value []byte) error {
-	var v string
-	if err := json.Unmarshal(value, &v); err != nil {
-		return err
-	}
-	var ok bool
-	for _, expected := range enumValues_BlockChartSeriesElemUsage {
-		if reflect.DeepEqual(v, expected) {
-			ok = true
-			break
-		}
-	}
-	if !ok {
-		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_BlockChartSeriesElemUsage, v)
-	}
-	*j = BlockChartSeriesElemUsage(v)
 	return nil
 }
 
@@ -5732,6 +5702,9 @@ type RichBlock struct {
 	// Rows corresponds to the JSON schema field "rows".
 	Rows [][][]RichInline `json:"rows,omitempty"`
 
+	// ordered: the first number, if it is not 1.
+	Start *int `json:"start,omitempty"`
+
 	// code: the text.
 	Text *string `json:"text,omitempty"`
 }
@@ -5800,7 +5773,8 @@ func (j *RichBlock) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// Inline text, code, a link (safe false draws plain text) or a line break.
+// Inline text, code, a link (safe false draws plain text), an image of the
+// plugin's assets (text says what it shows) or a line break.
 type RichInline struct {
 	// Em corresponds to the JSON schema field "em".
 	Em *bool `json:"em,omitempty"`
@@ -5817,6 +5791,9 @@ type RichInline struct {
 	// Safe corresponds to the JSON schema field "safe".
 	Safe *bool `json:"safe,omitempty"`
 
+	// /plugins/<name>/assets/…
+	Src *string `json:"src,omitempty"`
+
 	// Strong corresponds to the JSON schema field "strong".
 	Strong *bool `json:"strong,omitempty"`
 
@@ -5828,6 +5805,7 @@ type RichInlineKind string
 
 const RichInlineKindBreak RichInlineKind = "break"
 const RichInlineKindCode RichInlineKind = "code"
+const RichInlineKindImage RichInlineKind = "image"
 const RichInlineKindLink RichInlineKind = "link"
 const RichInlineKindText RichInlineKind = "text"
 
@@ -5835,6 +5813,7 @@ var enumValues_RichInlineKind = []interface{}{
 	"text",
 	"code",
 	"link",
+	"image",
 	"break",
 }
 
@@ -7509,7 +7488,7 @@ func (j *ValueSecret) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// A trend: the renderer's own usage sparkline for ref, or points.
+// A trend: points, of the usage of the object with usage.
 type ValueSparkline struct {
 	// Copy corresponds to the JSON schema field "copy".
 	Copy *string `json:"copy,omitempty"`
@@ -7528,9 +7507,6 @@ type ValueSparkline struct {
 
 	// Points corresponds to the JSON schema field "points".
 	Points []float64 `json:"points,omitempty"`
-
-	// Ref corresponds to the JSON schema field "ref".
-	Ref *Ref `json:"ref,omitempty"`
 
 	// Sort corresponds to the JSON schema field "sort".
 	Sort Sort `json:"sort,omitempty"`

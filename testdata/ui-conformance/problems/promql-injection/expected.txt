@@ -1,1 +1,1 @@
-ui/tab.yaml:8:37: /blocks/0/chart/series/0/query: ${…} in a PromQL query may stand only inside a quoted label value, as {pod="${metadata.name}"}; move it into a label matcher's value; the host escapes it there
+ui/tab.yaml:8:37: /blocks/0/chart/series/0/query: ${…} can be a number here, not a name or a part of one; write the names, functions and operators of a query out

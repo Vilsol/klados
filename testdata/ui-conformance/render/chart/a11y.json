@@ -1,0 +1,67 @@
+[
+  {"role":"button","name":"Show the last 15m","pressed":false},
+  {"role":"button","name":"Show the last 1h","pressed":true},
+  {"role":"button","name":"Show the last 6h","pressed":false},
+  {"role":"button","name":"Show the last 24h","pressed":false},
+  {"role":"button","name":"Show the last 7d","pressed":false},
+  {"role":"group","name":"CPU web, CPU sidecar","children":[
+    "CPU web, CPU sidecar",
+    {"role":"button","name":"Show CPU web, CPU sidecar as a table"},
+    {"role":"img","name":"CPU web, CPU sidecar","description":"From <time> to <time>. CPU web: 280m at the end, lowest 120m, highest 310m. CPU sidecar: 20m at the end, lowest 0.5m, highest 20m. request: 500m. limit: 1."},
+    {"role":"checkbox","name":"CPU web","description":"280m","checked":true},
+    {"role":"checkbox","name":"CPU sidecar","description":"20m","checked":true},
+    "request 500m limit 1"
+  ]},
+  {"role":"group","name":"Memory","children":[
+    "Memory",
+    {"role":"button","name":"Show Memory as a table"},
+    {"role":"img","name":"Memory","description":"From <time> to <time>. Memory: 1.4 GiB at the end, lowest 64 MiB, highest 1.5 GiB."},
+    {"role":"checkbox","name":"Memory","description":"1.4 GiB","checked":true}
+  ]},
+  {"role":"group","name":"Ready, Failed","children":[
+    "Ready, Failed",
+    {"role":"button","name":"Show Ready, Failed as a table"},
+    {"role":"img","name":"Ready, Failed","description":"From <time> to <time>. Ready: 1,250 at the end, lowest 1,200, highest 1,300. Failed: 3 at the end, lowest 0, highest 3."},
+    {"role":"checkbox","name":"Ready","description":"1,250","checked":true},
+    {"role":"checkbox","name":"Failed","description":"3","checked":true}
+  ]},
+  "Failed: not up to date: Prometheus did not answer within 10s",
+  "Queries: not available: klados found no Prometheus on this cluster. Its address can be given in the cluster's settings",
+  "Broken: not available: ui/tab.yaml:8:37: Prometheus refuses the query: 1:3: parse error",
+  {"role":"group","name":"Errors, Errors","children":[
+    "Errors, Errors",
+    {"role":"button","name":"Show Errors, Errors as a table"},
+    {"role":"img","name":"Errors, Errors","description":"From <time> to <time>. Errors: 0% at the end, lowest 0%, highest 12.5%. Errors (2): 50% at the end, lowest 50%, highest 50%."},
+    {"role":"checkbox","name":"Errors","description":"0%","checked":true},
+    {"role":"checkbox","name":"Errors (2)","description":"—","checked":true}
+  ]},
+  {"role":"group","name":"Nothing","children":[
+    "Nothing",
+    {"role":"button","name":"Show Nothing as a table"},
+    {"role":"img","name":"Nothing","description":"No values."},
+    {"role":"checkbox","name":"Nothing","description":"—","checked":true}
+  ]},
+  {"role":"img","name":"Loading","busy":true},
+  "Alone: not available: no such key: spec",
+  {"role":"region","name":"Several lines","children":[
+    {"role":"heading","name":"Several lines","level":3},
+    {"role":"group","name":"Requests pod-00, Requests pod-01, Requests pod-02 and 12 more","children":[
+      "Requests pod-00, Requests pod-01, Requests pod-02 and 12 more",
+      {"role":"button","name":"Show Requests pod-00, Requests pod-01, Requests pod-02 and 12 more as a table"},
+      {"role":"img","name":"Requests pod-00, Requests pod-01, Requests pod-02 and 12 more","description":"From <time> to <time>. Requests pod-00: 1 at the end, lowest 0, highest 1. Requests pod-01: 2 at the end, lowest 1, highest 2. Requests pod-02: 3 at the end, lowest 2, highest 3. Requests pod-03: 4 at the end, lowest 3, highest 4. Requests pod-04: 5 at the end, lowest 4, highest 5. Requests pod-05: 6 at the end, lowest 5, highest 6. Requests pod-06: 7 at the end, lowest 6, highest 7. Requests pod-07: 8 at the end, lowest 7, highest 8. 7 more series."},
+      {"role":"checkbox","name":"Requests pod-00","description":"1","checked":true},
+      {"role":"checkbox","name":"Requests pod-01","description":"2","checked":true},
+      {"role":"checkbox","name":"Requests pod-02","description":"3","checked":true},
+      {"role":"checkbox","name":"Requests pod-03","description":"4","checked":true},
+      {"role":"checkbox","name":"Requests pod-04","description":"5","checked":true},
+      {"role":"checkbox","name":"Requests pod-05","description":"6","checked":true},
+      {"role":"checkbox","name":"Requests pod-06","description":"7","checked":true},
+      {"role":"checkbox","name":"Requests pod-07","description":"8","checked":true},
+      {"role":"checkbox","name":"Requests pod-08","description":"9","checked":true},
+      {"role":"checkbox","name":"Requests pod-09","description":"10","checked":true},
+      {"role":"checkbox","name":"Requests pod-10","description":"11","checked":true},
+      {"role":"checkbox","name":"Requests pod-11","description":"12","checked":true},
+      {"role":"button","name":"Show 3 more series of Requests pod-00, Requests pod-01, Requests pod-02 and 12 more"}
+    ]}
+  ]}
+]
