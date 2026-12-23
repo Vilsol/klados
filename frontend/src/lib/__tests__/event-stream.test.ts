@@ -119,7 +119,8 @@ describe("Events", () => {
   });
 
   it("goes on when a listener fails", async () => {
-    const failing = vi.spyOn(console, "error").mockImplementation(() => {});
+    const failing = vi.fn();
+    vi.stubGlobal("reportError", failing);
     const second = vi.fn();
     Events.On("a", () => {
       throw new Error("bad");
@@ -132,7 +133,6 @@ describe("Events", () => {
     expect(second).toHaveBeenCalledOnce();
     expect(failing).toHaveBeenCalledOnce();
     expect(hub.open()).toHaveLength(1);
-    failing.mockRestore();
   });
 
   it("says when it listens, and again after a stream that ended", async () => {

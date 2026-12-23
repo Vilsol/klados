@@ -79,9 +79,7 @@ class EventMux {
 			try {
 				cb(payload);
 			} catch (e) {
-				// Of one listener: the others hear this and what follows.
-				// biome-ignore lint/suspicious/noConsole: main.ts forwards console output to the server log
-				console.error(`events: a listener of ${name} failed`, e);
+				reportError(e); // of one listener: the others hear this and what follows
 			}
 		}
 	}
