@@ -110,6 +110,7 @@ func TestOperationGoesOnUntilThePluginIsDone(t *testing.T) {
 		}
 		f := follow("o1", r)
 		plugin.NewOperations().Start(t.Context(), f.OperationRun)
+		testza.AssertEqual(t, []plugin.OperationProgress{{Steps: 1, Message: "going on"}}, f.changes(), "the first call is told at once")
 		time.Sleep(time.Minute)
 		synctest.Wait()
 		// A step without a delay comes a second later; the id stays the first one.

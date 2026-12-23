@@ -97,6 +97,7 @@ type operation struct {
 }
 
 // Start goes on with run until ctx ends, whose cause is then told as the reason.
+// It tells of the first call before it returns.
 // Too many operations end it at once.
 func (o *Operations) Start(ctx context.Context, run OperationRun) {
 	op := &operation{OperationRun: run, cancelled: make(chan struct{}), done: make(chan struct{})}
@@ -108,6 +109,7 @@ func (o *Operations) Start(ctx context.Context, run OperationRun) {
 	}
 	limit := time.NewTimer(maxOperationTime)
 	op.limit = limit.C
+	op.stepped(op.First)
 	go func() {
 		defer limit.Stop()
 		ans, err := op.run()
@@ -211,7 +213,6 @@ func (op *operation) end(ans ActionAnswer, err error) {
 // run calls the plugin until it says how the operation ended.
 func (op *operation) run() (ActionAnswer, error) {
 	delay := op.First.Operation.Next
-	op.stepped(op.First)
 	for {
 		if op.progress.Steps >= maxOperationSteps {
 			return ActionAnswer{}, errOperationSteps
