@@ -9,6 +9,8 @@
   let {value, onexternal}: {value: ValueLink; onexternal?: (url: string) => void} = $props();
   const url = $derived(value.url ?? "");
   const safe = $derived(value.safe !== false && isWebUrl(url));
+  /** Always where it leads: the text and the tooltip may name another site. */
+  const title = $derived([value.tooltip, url].filter(Boolean).join("\n"));
   const text = $derived(value.text ?? (safe ? hostPath(url) : url));
 </script>
 
@@ -18,7 +20,7 @@
     target="_blank"
     rel="noopener noreferrer"
     class="inline-flex items-center gap-1 text-accent hover:underline rounded-sm focus-visible:outline-2 focus-visible:outline-accent"
-    title={value.tooltip ?? url}
+    {title}
     onclick={(e) => {
       e.stopPropagation();
       if (onexternal) {
@@ -28,5 +30,5 @@
     }}>{text}<Icon name="external-link" size="xs" /></a
   >
 {:else}
-  <span title={value.tooltip ?? url}>{text}</span>
+  <span {title}>{text}</span>
 {/if}
