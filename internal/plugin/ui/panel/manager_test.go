@@ -745,14 +745,14 @@ func TestFailuresAreLoggedOnce(t *testing.T) {
 func TestHeldUpEvaluationShowsNoOtherObjectsModel(t *testing.T) {
 	scene(t, map[string]string{"t": "blocks:\n" + refTab + "  - text: \"${metadata.uid} ${status.phase}\"\n"}, func(t *testing.T, w *world) {
 		var late atomic.Bool
-		w.locked(func() { w.kinds = lateKinds{&late} })
+		w.locked(func() { w.kinds = holdUp(&late) })
 		w.put(pod("web"), "u1", phase("a"))
 		win := w.open(tab("t", "web"))
 		win.expect("live:  | u1 a")
 		change := func(uid, p string) realtime.PanelState {
 			time.Sleep(time.Second)
 			w.put(pod("web"), uid, phase(p))
-			time.Sleep(3 * Deadline)
+			time.Sleep(3 * maxRoom)
 			synctest.Wait()
 			return win.Current()
 		}
@@ -771,7 +771,7 @@ func TestHeldUpEvaluationShowsNoOtherObjectsModel(t *testing.T) {
 		_, ok = w.m.Shown(st.Revision)
 		testza.AssertFalse(t, ok)
 		late.Store(false)
-		time.Sleep(4 * lateRetry)
+		time.Sleep(time.Minute)
 		win.expect("live:  | u2 c")
 	})
 }

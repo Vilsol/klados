@@ -46,7 +46,7 @@ func TestLateTemplateIsTriedLessAndLessOften(t *testing.T) {
 	scene(t, map[string]string{"t": bigTab}, func(t *testing.T, w *world) {
 		var late atomic.Bool
 		late.Store(true)
-		w.locked(func() { w.kinds = lateKinds{&late} })
+		w.locked(func() { w.kinds = holdUp(&late) })
 		w.put(pod("web"), "u1", bigObject(0, 300))
 		win := w.open(tab("t", "web"))
 		win.expect("loading: (none)")
@@ -55,8 +55,8 @@ func TestLateTemplateIsTriedLessAndLessOften(t *testing.T) {
 				w.put(pod("web"), "u1", bigObject(int(time.Now().UnixMilli()), 300))
 			}
 		}
-		// After 1, 2, 4, 8, 16 and 32 s, then every minute.
-		testza.AssertEqual(t, 6, w.evaluations(func() { change(64 * time.Second) }))
+		// After 0.1, 0.2, 0.4 s and so on, then every minute.
+		testza.AssertEqual(t, 9, w.evaluations(func() { change(64 * time.Second) }))
 		testza.AssertEqual(t, 5, w.evaluations(func() { change(5 * time.Minute) }))
 		win.expect("error: (none) [This view takes too long to draw (plugin test-plugin). klados goes on trying, but not often.]")
 
@@ -85,10 +85,40 @@ func TestLateTemplateIsTriedLessAndLessOften(t *testing.T) {
 		testza.AssertTrue(t, ok)
 		testza.AssertEqual(t, int64(2), b.Object["spec"].(map[string]any)["n"])
 		late.Store(false)
-		time.Sleep(lateRetry)
+		time.Sleep(time.Second)
 		synctest.Wait()
 		testza.AssertEqual(t, realtime.PanelLive, win.Current().Status)
 		testza.AssertEqual(t, 0, len(w.warnings))
+	})
+}
+
+// A view that needs more time than there is at first gets it, and is drawn less
+// often for that: what it costs stays a small part of a core.
+func TestSlowViewIsDrawnLessOften(t *testing.T) {
+	scene(t, map[string]string{"t": bigTab}, func(t *testing.T, w *world) {
+		var late atomic.Bool
+		late.Store(true)
+		busy := holdUp(&late)
+		busy.by = 5 * Deadline
+		w.locked(func() { w.kinds = busy })
+		w.put(pod("web"), "u1", bigObject(0, 300))
+		win := w.open(tab("t", "web"))
+		time.Sleep(2 * time.Second)
+		changes := func() int {
+			return w.evaluations(func() {
+				for n := range 100 {
+					w.put(pod("web"), "u1", bigObject(n, 300))
+					time.Sleep(time.Second / 10)
+					testza.AssertEqual(t, realtime.PanelLive, win.Current().Status)
+				}
+			})
+		}
+		slow := changes()
+		testza.AssertTrue(t, 5 < slow && slow <= 10, "%d evaluations of 0.1 s in 10 s", slow)
+		// The machine is quiet again.
+		late.Store(false)
+		time.Sleep(2 * time.Second)
+		testza.AssertEqual(t, 100, changes())
 	})
 }
 
@@ -124,7 +154,7 @@ func TestBusyMachineIsNoStrike(t *testing.T) {
 		t.Run(fmt.Sprint(changes), func(t *testing.T) {
 			scene(t, map[string]string{"t": bigTab}, func(t *testing.T, w *world) {
 				var late atomic.Bool
-				w.locked(func() { w.kinds = lateKinds{&late} })
+				w.locked(func() { w.kinds = holdUp(&late) })
 				w.put(pod("web"), "u1", bigObject(-1, 300))
 				win := w.open(tab("t", "web"))
 				synctest.Wait()

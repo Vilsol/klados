@@ -418,14 +418,26 @@ func (w *world) held() string {
 // what follows.
 const refTab = "  - fields: {items: [{label: Node, value: {ref: \"ref('core.v1.nodes', '', 'n')\"}}]}\n"
 
-// lateKinds holds an evaluation up in its middle, as a busy machine does.
-type lateKinds struct{ late *atomic.Bool }
+// lateKinds holds an evaluation up in its middle, as a busy machine does: for
+// twice as long as it may take, each time, or for a time.
+type lateKinds struct {
+	late *atomic.Bool
+	by   time.Duration
+	held *atomic.Int32
+}
+
+func holdUp(late *atomic.Bool) lateKinds { return lateKinds{late: late, held: &atomic.Int32{}} }
 
 func (k lateKinds) Resolve(string, string) (string, bool) { return "", false }
 
 func (k lateKinds) Served(string) bool {
-	if k.late.Load() {
-		time.Sleep(2 * Deadline)
+	switch {
+	case !k.late.Load():
+		k.held.Store(0)
+	case k.by > 0:
+		time.Sleep(k.by)
+	default:
+		time.Sleep(2 * min(Deadline<<min(k.held.Add(1)-1, 10), maxRoom))
 	}
 	return true
 }

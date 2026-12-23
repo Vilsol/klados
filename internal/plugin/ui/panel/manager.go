@@ -37,9 +37,14 @@ const (
 	// MaxPanels bounds the evaluations that exist at once, for all windows.
 	MaxPanels = 1000
 	// Interval is the least time between two evaluations of a panel, and
-	// Deadline the most one may take (docs/PLUGIN_UI.md 3.7 and 5.6).
+	// Deadline the most one may take (docs/PLUGIN_UI.md 3.7 and 5.6). One that
+	// ran out of time has twice as long the next time, up to maxRoom, and one
+	// that needed more than Deadline is followed by a rest of restFor times as
+	// long: so it is drawn, however busy the machine is, and still costs little.
 	Interval = 50 * time.Millisecond
 	Deadline = 20 * time.Millisecond
+	maxRoom  = 32 * Deadline
+	restFor  = 10
 	// maxStrikes evaluations in a row that are too expensive switch the
 	// template off until its plugin is loaded anew.
 	maxStrikes = 3
