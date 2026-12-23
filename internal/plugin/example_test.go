@@ -79,11 +79,12 @@ func TestExampleNodeAnnotator(t *testing.T) {
 	testza.AssertNoError(t, err)
 	descReg, err := resource.NewRegistry()
 	testza.AssertNoError(t, err)
+	i := slices.IndexFunc(resource.BuiltinDescriptors(), func(d *resource.Descriptor) bool { return d.GVR() == "core.v1.nodes" })
+	builtin := resource.BuiltinDescriptors()[i]
+	testza.AssertNoError(t, descReg.Register(builtin))
 	reg := plugin.NewRegistry(t.Context())
 	testza.AssertNoError(t, reg.Register(p, descReg))
 
-	i := slices.IndexFunc(resource.BuiltinDescriptors(), func(d *resource.Descriptor) bool { return d.GVR() == "core.v1.nodes" })
-	builtin := resource.BuiltinDescriptors()[i]
 	merged := reg.MergeDescriptor("core.v1.nodes", builtin)
 	var ids []string
 	for _, c := range merged.Columns {
