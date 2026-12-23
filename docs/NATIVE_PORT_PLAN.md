@@ -2029,10 +2029,11 @@ display can show of N5.8.
   main one. While it asks nothing has ended.
 - **What a flood costs** at 4K, 60 frames a second, 20 pods with 2,500 lines a second
   each (`BenchmarkManyLogs`, on 2 cores that also have the fake cluster): a frame of the
-  whole window 3.2 ms, p95 4.9 ms, and 0.8 ms to take the lines in, with 49,900 lines a
-  second taken and 137 MB of heap with 450,000 lines, on the owner's machine with a load
-  of 7 to 10 from other work. `BenchmarkFastLog` in the same minute: 3.0 and 3.8 ms; it
-  was 5.1 and 7.3 ms before the painter was given no more of a row than its text.
+  whole window 2.1 ms, p95 2.7 ms, on the owner's machine with a load of 5 from other
+  work, and 3.2 and 4.9 ms with one of 7 to 10. Taking the lines in, which that does not
+  count, is 0.8 ms a frame. 49,900 lines a second were taken, 135 MB of heap with 500,000
+  lines. `BenchmarkFastLog` beside it: 2.9 and 4.3 ms, 3.0 and 3.8 ms; it was 5.1 and
+  7.3 ms before the painter was given no more of a row than its text.
 - **Otherwise than in the web app, on purpose:** letters beside the names; pods that come
   later are there; order by time (there by arrival); containers can be switched off; one
   switch for formats and levels; JSON opens; a tab that goes into a window keeps its
