@@ -466,6 +466,20 @@ env -u KUBECONFIG -u DISPLAY -u WAYLAND_DISPLAY HOME="$sandbox" XDG_CONFIG_HOME=
   grep --line-buffered -E ' of |BUDGET|limits.txt|^(--- FAIL|FAIL|ok|panic)|waited in vain'
 '''
 
+[tasks."native:atspi"]
+description = "Read a headless window with at-spi2-core's own registry and client library, on a private bus (Linux, needs nix; not in the gate)"
+dir = "internal/native"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+p() { nix build --no-link --print-out-paths --inputs-from ../.. "nixpkgs#$1" | tail -1; }
+core="$(p at-spi2-core^out)"
+export ATSPI_REGISTRYD="$core/libexec/at-spi2-registryd" ATSPI_PYTHON="$(p python3^out)/bin/python3"
+export ATSPI_PYTHONPATH="$(echo "$(p python3Packages.pygobject3^out)"/lib/python3*/site-packages)"
+export ATSPI_TYPELIBS="$core/lib/girepository-1.0:$(p glib^out)/lib/girepository-1.0:$(p gobject-introspection-unwrapped^out)/lib/girepository-1.0"
+go test -count 1 -run '^TestLibatspi$' -v -modfile "$(./gogui.sh)" ./readertest
+'''
+
 [tasks."native:packages"]
 description = "Build the AppImage, deb and rpm of the native client into bin/packages (Linux on amd64; VERSION=0.0.1)"
 depends = ["generate:proto"]

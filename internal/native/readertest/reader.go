@@ -81,6 +81,7 @@ type desk struct {
 func (d *desk) A11yInit(cb func(action, index int)) { d.bridge.Init(d.w, cb) }
 func (d *desk) A11yDestroy()                        { d.bridge.Destroy() }
 func (d *desk) A11yAnnounce(text string)            { d.bridge.Announce(text) }
+func (d *desk) A11yListening() bool                 { return d.bridge.Listening() }
 func (d *desk) A11ySync(nodes []gui.A11yNode, count, focused int) {
 	d.bridge.Sync(nodes, count, focused)
 	d.NativePlatform.A11ySync(nodes, count, focused)
@@ -279,9 +280,54 @@ func (x Thing) Is(state int) bool {
 	return x.Call("Accessible.GetState")[0].([]uint32)[state/32]>>(state%32)&1 == 1
 }
 
+// Text is what is between two characters, up to the end for to = -1.
+func (x Thing) Text(from, to int) string {
+	x.r.Helper()
+	return x.Call("Text.GetText", int32(from), int32(to))[0].(string)
+}
+
+// Units of a text, by their number in AtspiTextGranularity.
+const (
+	Char, Word, Line, Paragraph = uint32(0), uint32(1), uint32(3), uint32(4)
+)
+
+// Around is the unit at a character, and where it begins and ends.
+func (x Thing) Around(at int, unit uint32) (string, int, int) {
+	x.r.Helper()
+	body := x.Call("Text.GetStringAtOffset", int32(at), unit)
+	return body[0].(string), int(body[1].(int32)), int(body[2].(int32))
+}
+
+// Caret and Len are the caret and the length in characters.
+func (x Thing) Caret() int { x.r.Helper(); return int(x.Get("Text.CaretOffset").(int32)) }
+func (x Thing) Len() int   { x.r.Helper(); return int(x.Get("Text.CharacterCount").(int32)) }
+
+// Box is where a character is drawn: x, y, width, height.
+func (x Thing) Box(at int) [4]int {
+	x.r.Helper()
+	b := x.Call("Text.GetCharacterExtents", int32(at), uint32(1))
+	return [4]int{int(b[0].(int32)), int(b[1].(int32)), int(b[2].(int32)), int(b[3].(int32))}
+}
+
+// AtPoint is the character at a point.
+func (x Thing) AtPoint(px, py int) int {
+	x.r.Helper()
+	return int(x.Call("Text.GetOffsetAtPoint", int32(px), int32(py), uint32(1))[0].(int32))
+}
+
+// Selection is what is selected, false for nothing.
+func (x Thing) Selection() (from, to int, ok bool) {
+	x.r.Helper()
+	if x.Call("Text.GetNSelections")[0].(int32) == 0 {
+		return 0, 0, false
+	}
+	body := x.Call("Text.GetSelection", int32(0))
+	return int(body[0].(int32)), int(body[1].(int32)), true
+}
+
 // The states that tests ask for.
 const (
-	Active, Editable, Focused, MultiLine, Selected, ReadOnly = 1, 7, 12, 17, 23, 43
+	Active, Editable, Focused, MultiLine, Selected, SingleLine, ReadOnly = 1, 7, 12, 17, 23, 26, 43
 )
 
 // Kids are what is directly in a thing.
