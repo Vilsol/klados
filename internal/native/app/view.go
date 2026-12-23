@@ -34,6 +34,7 @@ func (a *App) view(w *gui.Window) gui.View {
 		a.room -= a.sideWidth + gripWidth
 	}
 	a.term.shells.Hide()
+	a.sh.ShowEvents(a.page == nil || a.beside())
 	a.keepFocus(w)
 	a.settleQuestion(w)
 	a.settleDialog(w)

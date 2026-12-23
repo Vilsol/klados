@@ -63,6 +63,8 @@ type Options struct {
 	// Follows: the newest rows come first. At the top only a selected row holds
 	// its place, not the one under the pointer.
 	Follows bool
+	// Column changes a column of the kind for this list; nil changes none.
+	Column func(*Column)
 	// Query asks the source's owner for another query. It may call SetSource.
 	Query func(realtime.Sort, realtime.Filter)
 	// Save keeps what the user changed of the Layout; nil goes back to that of
@@ -92,6 +94,7 @@ type Table struct {
 	gutter         float32
 	picking        Picking
 	follows        bool
+	column         func(*Column)
 	left           float32
 
 	now      time.Time
@@ -137,12 +140,13 @@ type Table struct {
 // New is a Table without a source, which shows nothing yet.
 func New(o Options) *Table {
 	t := &Table{
-		query: o.Query, save: o.Save, clock: o.Now, lay: o.Layout, rowH: float64(o.RowHeight), gutter: o.Gutter, picking: o.Picking, follows: o.Follows,
+		query: o.Query, save: o.Save, clock: o.Now, column: o.Column, rowH: float64(o.RowHeight), gutter: o.Gutter, picking: o.Picking, follows: o.Follows,
 		byUID: map[string]*Row{}, old: map[string]*Row{}, placed: map[string]int{}, pointer: -1,
 	}
 	if t.clock == nil {
 		t.clock = time.Now
 	}
+	t.lay = t.own(o.Layout)
 	t.now = t.clock()
 	t.openedAt = t.now
 	t.shown = statusOf(realtime.Status{})

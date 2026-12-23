@@ -15,6 +15,7 @@ import (
 	"github.com/Vilsol/klados/internal/native/widgets/tmpl"
 	"github.com/Vilsol/klados/internal/plugin/ui/model"
 	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/resource"
 	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/ui/backend"
 	"github.com/Vilsol/klados/internal/ui/detail"
@@ -41,9 +42,16 @@ type panelTab struct {
 	host  realtime.PanelHost
 	state realtime.PanelState
 
-	of     *realtime.Record // that the overview was made of
-	by     any              // and its descriptor
-	broken error            // the last model cannot be read
+	of     madeOf
+	broken error // the last model cannot be read
+}
+
+// madeOf is all that an overview says something of.
+type madeOf struct {
+	rec, about *realtime.Record
+	phase      detail.Phase // of about
+	by         *resource.Descriptor
+	kinds      bool // what the cluster serves is known
 }
 
 func (a *App) openPanel(p *page, tab detail.Tab) *panelTab {
@@ -237,9 +245,11 @@ func (t *panelTab) View(w *gui.Window) gui.View {
 		return t.scrolls(c, message(t.id+"-absent", title+". "+text, false, c, look.Strong(title, c.Fg, 16), para(text, c.Muted)))
 	}
 	t.look(true)
-	if t.tab.ID == detail.Overview && o.Seen.Record != nil && (t.of != o.Detail.Record || t.by != any(o.Detail.Descriptor)) {
-		t.of, t.by = o.Detail.Record, o.Detail.Descriptor
-		t.broken = t.p.Set(w, detail.OverviewModel(o.Ref, o.Detail, t.a.sh.Site().Served))
+	if t.tab.ID == detail.Overview && o.Seen.Record != nil {
+		phase, _ := o.About.State(false)
+		if of := (madeOf{o.Detail.Record, o.About.Record, phase, o.Detail.Descriptor, t.a.sh.Snapshot().KindsKnown}); of != t.of {
+			t.of, t.broken = of, t.p.Set(w, t.a.sh.Overview(o))
+		}
 	}
 	_, height := w.WindowSize()
 	t.p.Width = t.width - 2*panelPad

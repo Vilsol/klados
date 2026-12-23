@@ -108,7 +108,7 @@ func Open(ctx context.Context, q backend.Query, opt Options) *Stream {
 	if opt.Now == nil {
 		opt.Now = time.Now
 	}
-	s := &Stream{ctx: ctx, opt: opt, query: q, out: &Answer{}}
+	s := &Stream{ctx: ctx, opt: opt, query: q, out: &Answer{Timeline: newTimeline(nil, opt.Now())}}
 	context.AfterFunc(ctx, func() { opt.Post(s.rest) })
 	s.Show(true)
 	return s
@@ -168,9 +168,7 @@ func (s *Stream) look() {
 		wait = 0
 	} else if !s.news {
 		// Only the time goes on.
-		if wait = 0; s.out.Timeline != nil {
-			wait = s.out.Timeline.To.Sub(now)
-		}
+		wait = s.out.Timeline.To.Sub(now)
 	}
 	if wait > 0 {
 		s.timer = time.AfterFunc(wait, func() { s.opt.Post(s.look) })
@@ -276,6 +274,40 @@ func find(rows []row, uid string, near int) int {
 		}
 	}
 	return -1
+}
+
+// Column is how the page shows a column of events: warnings stand out, and the
+// room is the message's.
+func Column(c *list.Column) {
+	switch c.ID {
+	case kindOf:
+		c.From = typeCells{}
+	case reason:
+		c.From = reasonCells{}
+	case message:
+		c.Grows = true
+	}
+}
+
+type typeCells struct{}
+
+func (typeCells) Cell(rec *realtime.Record) list.Cell {
+	c, _ := rec.Cell(kindOf)
+	if c.Str() == warning {
+		return list.Cell{Kind: list.Badge, Text: warning, Tone: list.Bad}
+	}
+	return list.Cell{Text: c.Str(), Tone: list.Neutral}
+}
+
+type reasonCells struct{}
+
+func (reasonCells) Cell(rec *realtime.Record) list.Cell {
+	c, _ := rec.Cell(reason)
+	out := list.Cell{Text: c.Str()}
+	if typ, _ := rec.Cell(kindOf); typ.Str() == warning {
+		out.Tone = list.Bad
+	}
+	return out
 }
 
 var _ list.Source = (*Stream)(nil)

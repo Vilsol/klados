@@ -19,6 +19,7 @@ const (
 	overPalette
 	overNamespaces
 	overColumns
+	overValues
 	overHelp
 )
 
@@ -27,6 +28,7 @@ type overlay struct {
 	palette    *shell.Palette
 	namespaces *shell.NamespacePicker
 	columns    *shell.ColumnPicker
+	values     *picksValues
 	// before had the keyboard when it was opened, "" for what the screen gives
 	// it to by itself.
 	before string
@@ -91,6 +93,8 @@ func (a *App) overlays(w *gui.Window, c *look.Colors) []gui.View {
 		content = a.namespaces(w, c)
 	case overColumns:
 		content = a.columns(w, c)
+	case overValues:
+		content = a.values(w, c)
 	case overHelp:
 		content = a.help(w, c)
 	default:
@@ -384,6 +388,8 @@ var keysOfWidgets = [][2]string{
 	{"/ or Ctrl+F, F3, Shift+F3", "Search the log; the next and previous line found"},
 	{"Shift+Up, Shift+Down, Ctrl+A, Ctrl+C", "Select lines of the log, or all of them; copy"},
 	{"W, T", "Wrap the lines of the log; show their times"},
+	{"Left, Right in the timeline of the events", "Choose when they were; with Shift, take in more or less"},
+	{"Escape", "Show the events of all times again"},
 	{"Mouse back, forward", "Go back, go forward"},
 }
 

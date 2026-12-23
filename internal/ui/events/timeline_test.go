@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/MarvinJWendt/testza"
+
+	"github.com/Vilsol/klados/internal/realtime"
 )
 
 var noon = time.Date(2026, 11, 1, 12, 0, 10, 0, time.UTC)
@@ -102,4 +104,37 @@ func TestRange_Words(t *testing.T) {
 	} {
 		testza.AssertEqual(t, tt[2], Range{From: at(tt[0]), To: at(tt[1])}.Words(noon))
 	}
+}
+
+func TestTimeline_Ticks(t *testing.T) {
+	labels := func(ticks []Tick) (out []string) {
+		for _, tick := range ticks {
+			out = append(out, tick.Label)
+		}
+		return out
+	}
+	hour := newTimeline(ago(0, 59*time.Minute), noon) // 11:01 to 12:01
+	testza.AssertEqual(t, []string{"11:15", "11:30", "11:45", "12:00"}, labels(hour.Ticks(12, time.UTC)))
+	testza.AssertEqual(t, 14.0, hour.Ticks(12, time.UTC)[0].At)
+	testza.AssertEqual(t, []string{"12:30", "13:00"}, labels(hour.Ticks(20, time.FixedZone("CET", 3600))))
+	day := newTimeline(ago(0, 24*time.Hour), noon)
+	testza.AssertEqual(t, []string{"31 Oct 12:00", "31 Oct 18:00", "00:00", "06:00", "12:00"}, labels(day.Ticks(20, time.UTC)))
+	testza.AssertEqual(t, []string{"31 Oct 18:00", "00:00", "06:00", "12:00"}, labels(day.Ticks(20, time.FixedZone("IST", 5*3600+1800))), "midnight is where it is there")
+	years := newTimeline(ago(0, 9000*time.Hour), noon)
+	testza.AssertTrue(t, len(years.Ticks(30, time.UTC)) >= 2)
+}
+
+func TestAnswer_SaysHowFarBackItKnows(t *testing.T) {
+	a := &Answer{status: realtime.Status{State: realtime.StateLive}}
+	a.Timeline = newTimeline(nil, noon)
+	testza.AssertEqual(t, "", a.Since(noon))
+	a.Timeline = newTimeline(ago(time.Minute, 50*time.Minute), noon)
+	testza.AssertEqual(t, "Back to 11:10:10, the oldest event that there is", a.Since(noon))
+	a.status.State = realtime.StateSyncing
+	testza.AssertContains(t, a.Since(noon), "So far back to 11:10:10")
+	a.status.State = realtime.StatePartial
+	testza.AssertContains(t, a.Since(noon), "that you may see")
+	a.status.State = realtime.StateLive
+	a.Timeline.Earlier, a.Timeline.Oldest = 2, noon.Add(-72*time.Hour)
+	testza.AssertEqual(t, "Since 11:01; 2 older events, back to 29 Oct 12:00:10, are only in the list", a.Since(noon))
 }

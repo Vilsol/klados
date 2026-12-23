@@ -81,7 +81,7 @@ func (s *Shell) openList(gvr string, snap *state.Snapshot) *List {
 	}
 	q := backend.Query{Namespaces: snap.Selected}
 	if gvr == events.GVR {
-		options.Gutter, options.Picking, options.Follows = 0, list.PickNone, true
+		options.Gutter, options.Picking, options.Follows, options.Column = 0, list.PickNone, true, events.Column
 		q.Sort = events.Newest
 		l.Events = events.Open(ctx, q, events.Options{Open: open, Post: s.post, Changed: changed})
 		l.src.List = l.Events
@@ -177,9 +177,12 @@ type Object struct {
 	// Record is the last there was. The Descriptor is nil for the first moment.
 	Seen   detail.Followed
 	Detail backend.Detail
+	// About is the object that an event is about, once the event is known.
+	About detail.Followed
 
 	cancel context.CancelFunc
 	owners []detail.OwnerRef
+	about  bool // it is followed
 }
 
 // Owner is an object that owns another. Its ID is zero if the cluster does not
@@ -202,6 +205,30 @@ func (s *Shell) openObject(id ObjectID) *Object {
 		s.opt.Changed()
 	})
 	return o
+}
+
+// followAbout follows what an event is about.
+func (s *Shell) followAbout(o *Object) {
+	if o.about {
+		return
+	}
+	if ref := detail.EventOf(o.Ref.Context, o.Seen.Record, s.served).About.Ref; ref.GVR != "" {
+		o.about = true
+		s.b.WatchObject(o.Ctx, ref, func(now backend.Object) {
+			o.About.See(now)
+			s.opt.Changed()
+		})
+	}
+}
+
+// Overview is the model of the first tab of an object that is there. Ask again
+// when o.About changed.
+func (s *Shell) Overview(o *Object) []byte {
+	if o.ID.GVR == events.GVR {
+		s.followAbout(o)
+		return detail.EventModel(o.Ref, o.Seen.Record, o.About, s.served)
+	}
+	return detail.OverviewModel(o.Ref, o.Detail, s.served)
 }
 
 // PhaseOf says how it stands with an object, and what to tell the user of

@@ -31,6 +31,9 @@ func (a *App) main(w *gui.Window, c *look.Colors) gui.View {
 	if l == nil || a.list == nil {
 		return message(pageID, "Opening the list", true, c)
 	}
+	if l.Events != nil {
+		return a.eventsView(w, c, l)
+	}
 	head := []gui.View{look.Strong(a.sh.Label(l.GVR), c.Fg, 15), look.Small(apiOf(l.GVR), c.Muted), look.Gap()}
 	if l.Table.PickedCount() > 0 {
 		width := a.room

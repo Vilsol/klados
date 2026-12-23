@@ -272,3 +272,16 @@ func BenchmarkAnswer(b *testing.B) {
 		})
 	}
 }
+
+func TestPicker(t *testing.T) {
+	known := []Choice{{"Node", 1}, {"Pod", 30}, {"Service", 2}}
+	p := OpenPicker([]string{"Pod", "Job"})
+	testza.AssertEqual(t, []Pick{{"", 0, false}, {"Pod", 30, true}, {"Job", 0, true}, {"Node", 1, false}, {"Service", 2, false}}, p.Rows(known, []string{"Pod", "Job"}))
+	testza.AssertEqual(t, []Pick{{"", 0, true}, {"Pod", 30, false}, {"Job", 0, false}, {"Node", 1, false}, {"Service", 2, false}}, p.Rows(known, nil), "no row moves")
+	p.Filter = "SER"
+	testza.AssertEqual(t, []Pick{{"Service", 2, false}}, p.Rows(known, nil))
+
+	testza.AssertEqual(t, []string{"Pod", "Node"}, Toggle([]string{"Pod"}, "Node"))
+	testza.AssertEqual(t, []string{"Node"}, Toggle([]string{"Pod", "Node"}, "Pod"))
+	testza.AssertNil(t, Toggle([]string{"Pod"}, ""))
+}

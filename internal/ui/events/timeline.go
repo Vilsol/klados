@@ -3,6 +3,9 @@ package events
 import (
 	"slices"
 	"time"
+
+	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/ui/list"
 )
 
 // Bin is the events that were last seen in one step of a Timeline.
@@ -175,4 +178,72 @@ func (t *Timeline) Count(r Range) (warnings, normal int) {
 		warnings, normal = warnings+bin.Warnings, normal+bin.Normal
 	}
 	return warnings, normal
+}
+
+// Tick is a time to write below a Timeline, At steps from its start.
+type Tick struct {
+	At    float64
+	Label string
+}
+
+var intervals = append(steps[2:len(steps):len(steps)], 48*time.Hour, 7*24*time.Hour, 14*24*time.Hour, 28*24*time.Hour)
+
+// Ticks are round times by the clock of loc, at least so many steps apart. The
+// first one of a day has its date.
+func (t *Timeline) Ticks(apart float64, loc *time.Location) (out []Tick) {
+	every := intervals[len(intervals)-1]
+	for _, d := range intervals {
+		if d >= t.Step && float64(d)/float64(t.Step) >= apart {
+			every = d
+			break
+		}
+	}
+	_, zone := t.From.In(loc).Zone()
+	offset := time.Duration(zone) * time.Second
+	day := t.To.Add(-1).In(loc)
+	for at := t.From.Add(offset).Truncate(every).Add(-offset); at.Before(t.To); at = at.Add(every) {
+		if at.Before(t.From) {
+			continue
+		}
+		local := at.In(loc)
+		label := local.Format("15:04")
+		if !sameDay(local, day) || every >= 24*time.Hour {
+			label = local.Format("2 Jan")
+			if every < 24*time.Hour && local.Hour() != 0 {
+				label = local.Format("2 Jan 15:04")
+			}
+		}
+		out = append(out, Tick{float64(at.Sub(t.From)) / float64(t.Step), label})
+	}
+	return out
+}
+
+// Since says how far back the events go, as far as that is known.
+func (a *Answer) Since(now time.Time) string {
+	t := a.Timeline
+	if t.Oldest.IsZero() {
+		return ""
+	}
+	oldest := Moment(t.Oldest.Truncate(time.Second), now)
+	switch {
+	case a.status.State == realtime.StateSyncing || a.status.State == realtime.StateUnspecified:
+		return "So far back to " + oldest + "; more events are on their way"
+	case a.status.State == realtime.StatePartial:
+		return "Back to " + oldest + ", the oldest event that you may see"
+	case t.Earlier == 1:
+		return "Since " + Moment(t.From, now) + "; one older event, of " + oldest + ", is only in the list"
+	case t.Earlier > 1:
+		return "Since " + Moment(t.From, now) + "; " + list.Count(t.Earlier) + " older events, back to " + oldest + ", are only in the list"
+	}
+	return "Back to " + oldest + ", the oldest event that there is"
+}
+
+// Said is r with what is in it.
+func (t *Timeline) Said(r Range, now time.Time) string {
+	warnings, normal := t.Count(r)
+	word := " warnings, "
+	if warnings == 1 {
+		word = " warning, "
+	}
+	return r.Words(now) + ": " + list.Count(warnings) + word + list.Count(normal) + " normal"
 }
