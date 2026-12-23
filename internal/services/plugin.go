@@ -90,9 +90,6 @@ type PluginService struct {
 	operations operations
 	// drain is what the Drain tab shows and starts (SetDrain).
 	drain *DrainService
-	// servedBy has, for a servedBy, whether the cluster's own API server serves
-	// it (keepsDryRuns).
-	servedBy sync.Map
 }
 
 func NewPluginService(appSvc *AppService, resourceSvc *ResourceService) *PluginService {

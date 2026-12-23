@@ -9,6 +9,7 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/Vilsol/slox"
@@ -40,6 +41,9 @@ type AppService struct {
 	on                   func(string, func([]byte)) func()
 	noPortForwarding     bool
 	forcedReadOnly       bool
+	// servedBy has, for a servedBy, whether the cluster's own API server serves
+	// it (keepsDryRuns).
+	servedBy sync.Map
 	// parkMu serialises the changes of parked context state (parked.go).
 	parkMu deadlock.Mutex
 	// merged are the parked entries merged by themselves in this run, for
