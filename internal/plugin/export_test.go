@@ -72,3 +72,5 @@ func NewWithoutExports(ctx context.Context) *WasmRuntime { return &WasmRuntime{n
 func (r *WasmRuntime) QueuedCalls() int { return len(r.calls) }
 
 func NotRunForTest(err error) error { return notRun{err} }
+
+var ParseAnswer = parseAnswer

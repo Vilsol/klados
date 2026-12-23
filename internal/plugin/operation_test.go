@@ -357,3 +357,66 @@ func TestOperationThatFails(t *testing.T) {
 		testza.AssertEqual(t, []string{": plugin is degraded"}, f.ended())
 	})
 }
+
+// The SDK's side of an operation, called as Operations does.
+func TestOperationOfTheSDK(t *testing.T) {
+	r := newActionRig(t, map[string][]string{"core.v1.pods": {"delete"}}, plugin.Limits{}, nil)
+	call := plugin.ActionCall{ID: "work", Invocation: "invocation-number-1", Context: kindA, Mutates: true, Writes: &plugin.Writes{}, Args: map[string]any{"pods": []any{"a", "b", "c"}}}
+	step := func(c plugin.ActionCall, n int, cancel bool) (plugin.ActionAnswer, error) {
+		if n > 0 {
+			c.Operation = &plugin.OperationStep{Step: n, Cancel: cancel}
+		}
+		return r.Action(t.Context(), c)
+	}
+	third := func(n float64) *float64 { return new(n / 3) }
+	for n, want := range []plugin.ActionAnswer{
+		{Message: "after a", Refresh: []string{"echo"}, Operation: &plugin.OperationAnswer{Fraction: third(1)}},
+		{Message: "after b", Refresh: []string{"echo"}, Operation: &plugin.OperationAnswer{Fraction: third(2)}},
+		{Message: "all is done", Data: map[string]any{"pods": int64(3)}},
+		{Failed: true, Message: `the operation "work" has nothing to do`},
+	} {
+		got, err := step(call, n, false)
+		testza.AssertNoError(t, err)
+		testza.AssertEqual(t, want, got, n)
+	}
+	testza.AssertEqual(t, []string{"k8s.delete default/a", "k8s.delete default/b", "k8s.delete default/c"}, noted(call.Writes))
+
+	// Two at once do not mix, and one that is cancelled is forgotten.
+	other := call
+	other.Invocation = "invocation-number-2"
+	for _, c := range []plugin.ActionCall{call, other} {
+		_, err := step(c, 0, false)
+		testza.AssertNoError(t, err)
+	}
+	got, _ := step(call, 1, true)
+	testza.AssertEqual(t, plugin.ActionAnswer{Message: "stopped with 2 left"}, got)
+	got, _ = step(call, 2, false)
+	testza.AssertTrue(t, got.Failed)
+	got, _ = step(other, 1, false)
+	testza.AssertEqual(t, "after b", got.Message)
+
+	call.Args = nil
+	got, _ = step(call, 0, false)
+	testza.AssertEqual(t, plugin.ActionAnswer{Failed: true, Message: "there is nothing to do"}, got)
+}
+
+func TestOperationAnswersThatAreWrong(t *testing.T) {
+	for answer, want := range map[string]string{
+		`{"status":"running"}`: "",
+		`{"status":"running","operation":{"fraction":7,"next":"-1h"}}`:               "",
+		`{"status":"running","operation":{"next":"soon"}}`:                           `the next step in "soon"`,
+		`{"status":"running","operation":{"fraction":"half"}}`:                       "no valid JSON",
+		`{"status":"running","operation":{"id":"` + strings.Repeat("x", 300) + `"}}`: "an operation id of more than 256 bytes",
+	} {
+		got, err := plugin.ParseAnswer([]byte(answer))
+		if want != "" {
+			testza.AssertContains(t, fmt.Sprint(err), want)
+			continue
+		}
+		testza.AssertNoError(t, err)
+		testza.AssertNotNil(t, got.Operation)
+		if f := got.Operation.Fraction; f != nil {
+			testza.AssertEqual(t, 1.0, *f)
+		}
+	}
+}
