@@ -194,11 +194,7 @@ func (s *PluginService) ComponentsDir(name string) (string, bool) {
 	if s.registry == nil {
 		return "", false
 	}
-	p := s.registry.GetLoadedPlugin(name)
-	if p == nil || p.Status != plugin.StatusActive || p.NoComponents {
-		return "", false
-	}
-	return p.Dir, true
+	return s.registry.ComponentsDir(name)
 }
 
 // InstallPlugin installs a plugin from an OCI reference (oci://...), a directory
@@ -361,6 +357,9 @@ func (s *PluginService) question(p *plugin.LoadedPlugin, staged *plugin.Staged, 
 		return q, nil
 	case !installed:
 		says("klados asks before a plugin runs for the first time.")
+		if left, _ := os.ReadDir(plugin.DataDir(m.Name)); len(left) > 0 && slices.Contains(keys, "wasi.filesystem") {
+			says("It gets the files that an earlier plugin of its name left in its folder.")
+		}
 		return q, nil
 	}
 	q.Kind = QuestionUpgrade
@@ -510,7 +509,7 @@ func (s *PluginService) agreeInPlace(q *pluginQuestion, components bool) error {
 		c.Development = had.Development
 	}
 	s.keep(func(all map[string]plugin.Consent) { all[name] = c })
-	if info := s.registry.GetLoadedPlugin(q.Name); info.Status == plugin.StatusActive && had.Components == c.Components {
+	if _, _, active := s.registry.Active(q.Name); active && had.Components == c.Components {
 		s.announce()
 		return nil
 	}

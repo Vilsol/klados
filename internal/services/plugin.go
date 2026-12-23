@@ -1113,6 +1113,12 @@ func (s *PluginService) UninstallPlugin(name string) error {
 	if c, ok := s.consent(name); ok && c.Dir == filepath.Base(dir) {
 		s.keep(func(all map[string]plugin.Consent) { delete(all, name) })
 	}
+	if slices.Contains(s.disabledPlugins(), name) {
+		// That was about the one that is gone.
+		_ = s.appService.Config().Update(func(c *config.Config) {
+			c.DisabledPlugins = slices.DeleteFunc(c.DisabledPlugins, func(n string) bool { return n == name })
+		})
+	}
 
 	s.appService.Emit("plugins:loaded", len(s.registry.GetPlugins()))
 	return nil
@@ -1200,7 +1206,13 @@ func (s *PluginService) ListPlugins() []plugin.PluginInfo {
 	if s.registry == nil {
 		return nil
 	}
-	infos := s.registry.GetPlugins()
+	return s.registry.GetPlugins()
+}
+
+// DescribePlugins is ListPlugins with what each plugin may do, and what the user
+// agreed to, for the plugins page.
+func (s *PluginService) DescribePlugins() []plugin.PluginInfo {
+	infos := s.ListPlugins()
 	all := map[string]plugin.Consent{}
 	if s.consents != nil {
 		all = s.consents.All()

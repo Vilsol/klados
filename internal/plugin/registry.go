@@ -418,6 +418,18 @@ func (r *Registry) Active(name string) (m *types.ManifestV1Json, set *ui.Set, ok
 	return nil, nil, false
 }
 
+// ComponentsDir is the folder of an active plugin whose JavaScript runs.
+func (r *Registry) ComponentsDir(name string) (string, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, p := range r.plugins {
+		if p.Manifest.Name == name && p.Status == StatusActive && !p.NoComponents && p.Components() > 0 {
+			return p.Dir, true
+		}
+	}
+	return "", false
+}
+
 // RegisterFailed lists a plugin that could not load (see Failed), so the
 // plugin page shows it with its error. It contributes nothing.
 func (r *Registry) RegisterFailed(p *LoadedPlugin) error {

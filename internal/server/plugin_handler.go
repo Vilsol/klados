@@ -160,7 +160,7 @@ func (h *PluginHandler) ListPluginStorageKeys(ctx context.Context, req *kladosv1
 }
 
 func (h *PluginHandler) ListPlugins(ctx context.Context, req *kladosv1.EmptyRequest) (*kladosv1.JsonResponse, error) {
-	plugins := h.svc.ListPlugins()
+	plugins := h.svc.DescribePlugins()
 	if h.panels != nil {
 		for i := range plugins {
 			plugins[i].Failures = h.panels.Failures(plugins[i].Name, plugins[i].Load)

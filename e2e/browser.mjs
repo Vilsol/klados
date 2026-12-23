@@ -6,7 +6,7 @@
 //   [--group big|config|plugins|slow|drawer|panels|plans|yaml|list|helm|identity|held|outage] [--only <check name regexp>] [--keep] [--artifacts <dir>]
 // --artifacts saves a screenshot of the page for every failed check.
 
-import {spawn} from "node:child_process";
+import {execFileSync, spawn} from "node:child_process";
 import net from "node:net";
 import {cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync} from "node:fs";
 import {createRequire} from "node:module";
@@ -942,6 +942,154 @@ async function pluginChecks(browser) {
   await operationChecks(browser);
   await dialogChecks(browser);
   await hostileChecks(browser);
+  await consentChecks(browser);
+}
+
+/** klados asks before a plugin may do what it asks for (docs/PLUGIN_ARCHITECTURE.md, "Consent"). */
+async function consentChecks(browser) {
+  const state = join(root, "state-consent");
+  const plugins = join(state, "data", "klados", "plugins");
+  const kind = (resource, ...verbs) => ({group: "", version: "v1", resource, verbs});
+  let packed = 0;
+  /** Writes a plugin called cm into dir. */
+  const write = async (dir, version, resources, extra = {}) => {
+    mkdirSync(join(dir, "ui"), {recursive: true});
+    await compileCell(join(dir, "ui"));
+    writeFileSync(join(dir, "manifest.json"), JSON.stringify({
+      schemaVersion: 1, name: "cm", version, displayName: "Cert UI", minHostVersion: "0.1.0",
+      permissions: {resources, storage: true},
+      extensions: {listColumns: [{id: "out", label: "Mine", gvr: PODS, component: "ui/cell.js", expr: "metadata.name"}], ...extra},
+    }));
+  };
+  const archive = async (...args_) => {
+    const dir = join(root, `pack-${++packed}`);
+    await write(dir, ...args_);
+    return execFileSync(args.bin, ["plugin", "pack", dir], {env: sandboxEnv(join(root, "browser")), encoding: "utf8"}).trim();
+  };
+  // One that is there from before klados asked.
+  await write(join(plugins, "cm"), "1.0.0", [kind("pods", "list")]);
+  let server = await startServer({spec: "pods=5,nodes=3,churn=0", state});
+  let page = await newPage(browser, server);
+  let scripts = [];
+  const watchScripts = () => page.on("request", (r) => r.url().includes("/plugins/cm/") && scripts.push(r.url()));
+  watchScripts();
+  const card = () => page.locator('[data-plugin="cm"]');
+  const dialog = () => page.locator("[data-plugin-question]");
+  const status = () => card().getAttribute("data-plugin-status");
+  const open = () => page.evaluate(() => {
+    location.hash = "/plugins";
+  });
+  const choose = async (file) => page.locator('input[type="file"]').first().setInputFiles(file);
+  const manifest = () => JSON.parse(readFileSync(join(plugins, "cm", "manifest.json"), "utf8"));
+  const mine = () => page.locator('[role=grid] [data-col="cm/out"] [data-plugin-value]');
+  try {
+    await check("a plugin from before klados asked goes on, is said to be not confirmed, and is agreed to with one click", async () => {
+      await openPods(page);
+      await mine().first().waitFor();
+      await open();
+      await card().getByText("Not confirmed").waitFor();
+      await card().getByText("runs with full access to klados").waitFor();
+      await card().getByRole("button", {name: "Look and agree…"}).click();
+      await dialog().getByText("It was installed before klados asked").waitFor();
+      assert((await dialog().textContent()).includes("Reads pods"), await dialog().textContent());
+      await dialog().getByRole("button", {name: "Agree", exact: true}).click();
+      await until("confirmed", async () => (await card().getByText("Not confirmed").count()) === 0);
+      assert((await status()) === "active", "it runs");
+    });
+
+    await check("an upgrade that asks for more is not installed before the yes, and not after a no", async () => {
+      await choose(await archive("2.0.0", [kind("pods", "list", "delete"), kind("secrets", "get")]));
+      await dialog().getByRole("heading", {name: "Upgrade the plugin cm from 1.0.0 to 2.0.0?"}).waitFor();
+      const grants = await dialog().locator("[data-grant]").allTextContents();
+      assert(grants[0].includes("Reads secrets, with the passwords and keys in them") && grants[0].includes("New"), grants[0]);
+      assert(grants[1].includes("Deletes pods") && !grants.at(-1).includes("New"), JSON.stringify(grants));
+      assert(manifest().version === "1.0.0", "installed before the yes");
+      await page.keyboard.press("Enter"); // the focus is on Cancel
+      await dialog().waitFor({state: "detached"});
+      assert(manifest().version === "1.0.0" && (await status()) === "active", "the no changed it");
+      await until("nothing left of it", () => readdirSync(plugins).join() === "cm");
+    });
+
+    await check("one that asks for nothing new does not ask, and an older one does", async () => {
+      await choose(await archive("1.1.0", [kind("pods", "list")]));
+      await page.getByText("Upgraded cm from 1.0.0 to 1.1.0").first().waitFor();
+      assert((await dialog().count()) === 0, "it asked");
+      await choose(await archive("1.0.0", [kind("pods", "list")]));
+      await dialog().getByText("It is older than the installed version 1.1.0.").waitFor();
+      await dialog().getByRole("button", {name: "Cancel"}).click();
+      await dialog().waitFor({state: "detached"});
+    });
+
+    await check("the JavaScript of a new plugin runs only when it is trusted", async () => {
+      await card().getByRole("button", {name: "Uninstall cm"}).click();
+      await page.getByRole("button", {name: "Uninstall", exact: true}).click();
+      await card().waitFor({state: "detached"});
+      await choose(await archive("3.0.0", [kind("pods", "list")]));
+      await dialog().getByRole("heading", {name: "Install the plugin cm 3.0.0?"}).waitFor();
+      assert(!(await dialog().getByRole("checkbox").isChecked()), "trusted by default");
+      await dialog().getByRole("button", {name: "Agree and install"}).click();
+      await card().getByText("Its JavaScript is off.").waitFor();
+      scripts = [];
+      await openPods(page);
+      await waitTotal(page, 5);
+      assert((await page.locator('[data-header-col="cm/out"]').count()) === 0 && scripts.length === 0, `it ran: ${scripts}`);
+      assert((await fetch(`http://${server.addr}/plugins/cm/ui/cell.js`)).status !== 200, "its script is served");
+      await open();
+      await card().getByRole("button", {name: "Permissions"}).click();
+      await card().getByRole("button", {name: "Trust its JavaScript…"}).click();
+      await dialog().getByText("agree to other plugins").waitFor();
+      await dialog().getByRole("checkbox").check();
+      await dialog().getByRole("button", {name: "Agree", exact: true}).click();
+      await card().getByText("runs with full access to klados").waitFor();
+      await openPods(page);
+      await mine().first().waitFor();
+    });
+
+    await check("a plugin whose permissions changed on disk is off until agreed to", async () => {
+      await page.context().close();
+      await server.stop();
+      await write(join(plugins, "cm"), "3.0.0", [kind("pods", "list", "delete")]);
+      server = await startServer({spec: "pods=5,nodes=3,churn=0", state});
+      page = await newPage(browser, server);
+      watchScripts();
+      await open();
+      await page.getByRole("alert").getByText("1 plugin is off until you agree").waitFor();
+      assert((await status()) === "asks", await status());
+      await card().getByRole("button", {name: "Look and agree…"}).click();
+      await dialog().getByText("Its files changed on disk").waitFor();
+      await dialog().getByRole("button", {name: "Agree", exact: true}).click();
+      await until("it runs", async () => (await status()) === "active");
+    });
+
+    await check("a list with the columns of a plugin says so, keeps klados' Name, and goes back to klados' columns", async () => {
+      const dir = join(plugins, "cm");
+      mkdirSync(join(dir, "descriptors"), {recursive: true});
+      writeFileSync(join(dir, "descriptors", "pods.yaml"), `group: ""
+version: v1
+resource: pods
+kind: Pod
+columns:
+  - {name: Name, expr: "'prod'", renderType: text}
+  - {name: Mood, expr: "'fine'", renderType: text}
+`);
+      await write(dir, "3.0.0", [kind("pods", "list", "delete")], {descriptors: ["descriptors/pods.yaml"]});
+      await card().getByRole("button", {name: "Reload cm"}).click();
+      const headers = () => page.evaluate(() => [...document.querySelectorAll("[data-header-col]")].map((h) => h.getAttribute("data-header-col")).join());
+      await page.evaluate((h) => {
+        location.hash = h;
+      }, `/c/${server.ctx}/${PODS}`);
+      await page.locator('[data-columns-of="cm"] [data-plugin-mark="cm"]').waitFor();
+      await until("the plugin's columns", async () => (await headers()).startsWith("Name,Namespace,Mood"));
+      const names = page.locator('[role=grid] [data-row-index] [data-col="Name"]');
+      await until("the names", async () => (await names.count()) === 5 && (await names.allTextContents()).every((n) => n.includes("pod-")));
+      await page.getByRole("button", {name: "Show klados' own"}).click();
+      await until("klados' columns", async () => (await headers()).includes("Restarts") && !(await headers()).includes("Mood"));
+      assert((await page.locator("[data-columns-of]").count()) === 0, "still marked");
+    });
+  } finally {
+    await page.context().close();
+    await server.stop();
+  }
 }
 
 /**
@@ -1437,11 +1585,11 @@ ${Array.from({length: 24}, (_, i) => button(i)).join("")}`);
       await until("the node changed", async () => (await was()) === "here");
     });
 
-    await check("a page that a plugin brought runs no script in klados' origin", async () => {
+    await check("a page that a plugin brought is not served from klados' origin", async () => {
       const [opened] = await Promise.all([page.context().waitForEvent("page"), page.getByRole("link", {name: "Read more"}).click()]);
       await opened.waitForLoadState();
       assert(opened.url().endsWith("/plugins/evil/ui/own.html"), opened.url());
-      assert((await opened.title()) === "harmless", "its script ran");
+      assert((await opened.locator("body").textContent()).includes("404"), await opened.title());
       await opened.close();
     });
   } finally {

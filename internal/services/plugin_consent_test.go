@@ -87,7 +87,7 @@ func ask(t *testing.T, svc *PluginService, path string) *PluginQuestion {
 
 func infoOf(t *testing.T, svc *PluginService, name string) plugin.PluginInfo {
 	t.Helper()
-	infos := svc.ListPlugins()
+	infos := svc.DescribePlugins()
 	i := slices.IndexFunc(infos, func(p plugin.PluginInfo) bool { return p.Name == name })
 	if i < 0 {
 		t.Fatalf("%s is not listed", name)
@@ -422,6 +422,59 @@ func TestQuestion_ThePluginsWordsHideNothing(t *testing.T) {
 	for _, bad := range []string{"\u202e", "\u200b", "\u2066", `\n`, `\u202e`} {
 		testza.AssertFalse(t, strings.Contains(string(data), bad), bad)
 	}
+}
+
+// A plugin from before the permission goes on changing clusters by itself. Its
+// next version has to ask for it.
+func TestBackgroundWritesFromBefore(t *testing.T) {
+	svc, _ := newTestPluginService(t)
+	wasm := string(guestWasm(t))
+	guest := map[string]any{"extensions": map[string]any{"enrichers": map[string]any{"wasm": "plugin.wasm", "gvrs": []any{"core.v1.pods"}}}}
+	for name, verbs := range map[string]string{"cm": "pods:get+patch", "reader": "pods:get"} {
+		dir := filepath.Join(pluginsDirOf(t), name)
+		writePlugin(t, dir, baseManifest(name, map[string]any{"permissions": perms(false, verbs), "extensions": guest["extensions"]}))
+		testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, "plugin.wasm"), []byte(wasm), 0o600))
+	}
+	testza.AssertNoError(t, svc.Startup(t.Context()))
+	t.Cleanup(func() { _ = svc.Shutdown() })
+	may := func(name string) bool { return svc.pluginPerms[name].AllowsBackgroundWrites() }
+	testza.AssertTrue(t, may("cm"))
+	testza.AssertFalse(t, may("reader"))
+	testza.AssertEqual(t, "Changes clusters by itself, without you asking for it each time", infoOf(t, svc, "cm").Grants[0].Text)
+	testza.AssertNoError(t, svc.ReloadPlugin("cm"))
+	testza.AssertTrue(t, may("cm"))
+	answer, err := svc.ReviewPlugin("cm")
+	testza.AssertNoError(t, err)
+	_, err = svc.AgreeToPlugin(answer.Question.ID, false)
+	testza.AssertNoError(t, err)
+	testza.AssertTrue(t, may("cm"))
+
+	// One that asks for it asks for nothing new; one that does not loses it.
+	asks := perms(false, "pods:get+patch")
+	asks["backgroundWrites"] = true
+	for i, permissions := range []map[string]any{asks, perms(false, "pods:get+patch")} {
+		answer, err := svc.InstallPlugin(archived(t, []string{"1.3.0", "1.4.0"}[i], permissions, guest, map[string]string{"plugin.wasm": wasm}))
+		testza.AssertNoError(t, err)
+		testza.AssertNotNil(t, answer.Installed)
+		testza.AssertEqual(t, i == 0, may("cm"))
+	}
+	testza.AssertEqual(t, []string{asksMore}, ask(t, svc, archived(t, "1.5.0", asks, guest, map[string]string{"plugin.wasm": wasm})).Reasons)
+}
+
+// Uninstalling ends everything that was said of the plugin.
+func TestUninstall_TheNextOfTheNameIsAsked(t *testing.T) {
+	svc := startedService(t)
+	files := map[string]any{"permissions": map[string]any{"wasi": map[string]any{"filesystem": true}}}
+	agreeTo(t, svc, archived(t, "1.0.0", nil, files, nil))
+	testza.AssertNoError(t, svc.DisablePlugin("cm"))
+	testza.AssertNoError(t, svc.UninstallPlugin("cm"))
+	testza.AssertEqual(t, 0, len(svc.disabledPlugins()))
+
+	// Its folder was removed by hand, and its files were not.
+	testza.AssertNoError(t, os.MkdirAll(plugin.DataDir("cm"), 0o700))
+	testza.AssertNoError(t, os.WriteFile(filepath.Join(plugin.DataDir("cm"), "token"), []byte("x"), 0o600))
+	q := ask(t, svc, archived(t, "1.0.0", nil, files, nil))
+	testza.AssertEqual(t, "It gets the files that an earlier plugin of its name left in its folder.", q.Reasons[1])
 }
 
 func TestCorruptConsentsAgreeToNothing(t *testing.T) {
