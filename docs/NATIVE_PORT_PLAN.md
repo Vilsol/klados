@@ -356,7 +356,8 @@ Each must exist natively; the row that carries it is named.
 `e2e/browser.mjs` has 65 checks. Kinds: **H**, a native headless check
 through go-gui's test window and the fake cluster in process (section 8.4);
 **B**, a backend Go test, no UI needed; **X**, does not apply to an
-in-process client. Count: **55 H, 6 B, 4 X.**
+in-process client. Count: **55 H, 6 B, 4 X.** Where each one is checked
+natively, and what came since, is in `docs/NATIVE_PARITY.md`.
 
 | # | Check (shortened) | Native |
 |---|---|---|
@@ -926,8 +927,8 @@ in the filter box. **The owner's go or no-go for the full port is here**
 | N2.10 | **Done** (7.5.3). Load plans: details chip, "Load details", metadata-first placeholder | `internal/ui/list/status.go`, `internal/native/widgets/list/` | N2.3 |
 | N2.11 | **Done** (7.5.3), but for the sparkline column (C02). Cell renderers: badge, age, progress, containers with state colours, controlledBy, plugin cell states | `internal/native/widgets/list/`, `internal/ui/list/` | N2.5 |
 | N2.12 | **Done** (7.5.3). Export the filtered view; portal code moved to `internal/desktop/portal` | `internal/desktop/portal/`, `internal/realtime/export/`, `cmd/`, `internal/native/app/export.go` | N2.1 |
-| N2.13 | Native checks 7 to 9, 15, 17 to 19, 32 to 34 | checks | N2.6 to N2.12 |
-| N2.14 | Native checks 20 to 27, 36 to 46 (slow loads, load plans) | checks | N2.10 |
+| N2.13 | **Done** (`NATIVE_PARITY.md`). Native checks 7 to 9, 15, 17 to 19, 32 to 34 | checks | N2.6 to N2.12 |
+| N2.14 | **Done**, but for 46, whose setting has no screen yet. Native checks 20 to 27, 36 to 46 (slow loads, load plans) | checks | N2.10 |
 
 Parallel: {N2.1, N2.3, N2.8}, then {N2.2, N2.4, N2.9}, {N2.5, N2.10, N2.12},
 {N2.6, N2.11}, {N2.7, N2.13, N2.14}.
@@ -1780,12 +1781,12 @@ both); `internal/native/app/toolbar.go` draws them. The dialog is that of 7.5.2.
 | N5.7 | Bottom panel: tabs, resize, sending a detail tab to it | app | N5.3, N5.4 |
 | N5.8 | Pop-out windows | app | N5.7; the shell spike |
 | N5.9 | Volume browser flow and the orphan cleanup toast | app | N5.3 |
-| N5.10 | Native checks 30, 35, 52; the terminal corpus and fuzzers in CI | checks | N5.7 |
+| N5.10 | **Done**. Native checks 30, 35, 52; the terminal corpus and fuzzers in CI | checks | N5.7 |
 
 **Gate.** Checks green; the owner's hour in vim, htop and a long log; the
 fast drag-selection lag in the log view investigated.
 
-Done: N5.1 to N5.9 (below). Left: N5.10, and what 7.8.4 says that only a real
+Done: N5.1 to N5.10 (below). Left: what 7.8.4 says that only a real
 display can show of N5.8.
 
 #### 7.8.1 Logs, as built (N5.1, N5.2, N5.4)
@@ -1850,7 +1851,7 @@ display can show of N5.8.
   says. In the bottom panel and in a window of its own a log is read also while it is
   hidden, since somebody put it there to keep it; one that is back from the last run
   is read from the first look on.
-- **Missing:** the container from the list's containers column.
+- **From the list** the menu of a pod opens its log, or that of one of its containers.
   A screen reader gets the number of lines and the last line in view, or the one
   that was found, as the log's description, not every line.
 
@@ -1970,8 +1971,9 @@ display can show of N5.8.
 - **Otherwise than in the web app, on purpose:** a shell and a log move, where the web
   opens new ones; one tab for the shells of a pod; the container and the cluster are in
   every tab; closing a tab with a shell asks. The helper pod's shell opens by itself.
-- **Missing:** YAML in the panel,
-  the dialog with options before a pod is made (`promptBeforeSpawn` asks only yes or
+- **YAML** of an object is a tab here from the menu of its row or the palette, several at
+  a time, to be read and searched; it is edited on the page of the object.
+- **Missing:** the dialog with options before a pod is made (`promptBeforeSpawn` asks only yes or
   no).
 
 **Pictures**: `NATIVE_SCREENSHOTS=<dir>` with `TestScreensOfTheBottomPanel` and
@@ -2061,7 +2063,7 @@ display can show of N5.8.
 | N6.4 | Chart widget: time range, units, hover values. **Done** (7.9.2) | same | N6.3 |
 | N6.5 | Metrics tab, and the `chart` block in the template renderer. **Done** (7.9.2) | `internal/ui/usage`, `internal/native/widgets/usage`, tmpl | N6.4, N4.1 |
 | N6.6 | **Done** (7.9.3). Cluster overview as a built-in template with charts | template, app | N6.5 |
-| N6.7 | Native check 55; events and related tabs finished | checks | N6.1 |
+| N6.7 | **Done**. Native check 55; events and related tabs finished | checks | N6.1 |
 
 #### 7.9.1 The page of the events, as built (N6.1, N6.2)
 
@@ -2225,8 +2227,8 @@ state and warnings of the last hour, nodes, capacity, use over time, control pla
 | N7.11 | **Done**, plugin entries too (7.10.1). Sidebar complete: CRD tree, plugin entries, resize, collapse | 1 |
 | N7.12 | **Done.** Session restore of tabs; toasts; theme switching while running | 1 |
 | N7.13 | Plugin slots as templates. **Done** (7.10.1) | plugin UI T31 |
-| N7.14 | Native checks 47, 49, 51, 56, 60 (the identity checks not covered earlier) | N7.1, N7.9 |
-| N7.15 | Native checks 48, 54, 61 to 63 (palette, Helm) | N7.1 |
+| N7.14 | **Done** (`identity_test.go`). Native checks 47, 49, 51, 56, 60 (the identity checks not covered earlier) | N7.1, N7.9 |
+| N7.15 | **Done** (`helm_test.go`). Native checks 48, 54, 61 to 63 (palette, Helm) | N7.1 |
 
 All in `internal/native/app/` and `internal/ui/state/`. Three agents per
 group of mostly separate screens.

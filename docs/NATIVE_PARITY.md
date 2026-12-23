@@ -1,0 +1,323 @@
+# What the native client has of the web app
+
+State of 2026-12-23 (`integrate19` and the commits of this file). Read from the
+code and shown by headless runs, not from the word "done" in
+`NATIVE_PORT_PLAN.md`. The rows are those of its section 2 (inventory of
+2026-12-20) and the browser checks of `e2e/browser.mjs`, those that came since
+included.
+
+| Word | Meaning |
+|---|---|
+| yes | A user finds it and it works; the test shows it |
+| partly | What is missing is said |
+| **no** | Not there |
+| otherwise | On purpose not the same; what is there instead is said |
+| building | Not there in this state, and another piece of work builds it now |
+| n/a | A thing of browsers, or of the web app's code, not of its users |
+
+Code is in `internal/native/app` and tests in the same folder if no folder is
+given. `ui/…` is `internal/ui/…`, `widgets/…` is `internal/native/widgets/…`.
+
+Two things hold for every "yes": it needs `--allow-writes` wherever it changes a
+cluster and `--plugins` wherever a plugin is involved, and it was seen only in
+go-gui's headless window. No row says anything of a real display, a GPU, a real
+cluster, an input method or a screen reader.
+
+## 1. Features
+
+### 1.1 Object details (A)
+
+Since the inventory all of these are templates that both frontends draw
+(`internal/plugin/ui/builtin`); the Svelte panels are gone.
+`TestTemplatesOfKinds` (`detail_test.go`) has every one on its tab with an
+object that fills it, the conformance suite compares the models.
+
+| # | Feature | Native | Where | Shown by |
+|---|---|---|---|---|
+| A01 | Overview: fields, labels and annotations with editing, owners, containers with Logs and Shell | partly: the buttons of ports say that port-forwards are not there (building) | `builtin/overview.yaml`, `opened.go` | `TestAUserAtAnOverview`, `TestLinksOfAnOverview` |
+| A02 | Deployment details | yes | `builtin/deployment-detail.yaml` | `TestTemplatesOfKinds` |
+| A03 | Service endpoints | partly: port-forward of a port (building) | `builtin/service.yaml` | the same |
+| A04 | Ingress rules | yes | `builtin/ingress.yaml` | the same |
+| A05 | ConfigMap data | yes | `builtin/configmap.yaml` | `TestAUserAtAConfigMap` |
+| A06 | Secret data, revealed and copied | yes | `builtin/secret.yaml` | `TestAUserAtASecret` |
+| A07 | Node conditions and taints | yes | `builtin/node.yaml` | `TestTemplatesOfKinds` |
+| A08 | Node drain | yes | `builtin/drain.yaml` | `TestAUserAtADrain` |
+| A09 | RBAC rules | yes | `builtin/rules.yaml` | `TestTemplatesOfKinds` |
+| A10 | Role binding | yes | `builtin/binding.yaml` | the same |
+| A11 | ServiceAccount tokens and secrets | yes | `builtin/serviceaccount.yaml` | the same |
+| A12 | StorageClass parameters | yes | `builtin/sc-parameters.yaml` | the same |
+| A13 | CSI driver capabilities | yes | `builtin/csi-capabilities.yaml` | the same |
+| A14 | CRD summary | yes | `builtin/crd.yaml` | the same |
+| A15 | CRD schema browser | yes | `builtin/crd-schema.yaml` | the same |
+| A16 | NetworkPolicy rules | yes | `builtin/netpol.yaml` | the same |
+| A17 | EndpointSlice addresses | yes | `builtin/endpointslice.yaml` | the same |
+| A18 | ResourceQuota usage | yes | `builtin/resourcequota.yaml` | the same |
+| A19 | LimitRange | yes | `builtin/limitrange.yaml` | the same |
+| A20 | HPA scaling | yes | `builtin/hpa.yaml` | the same |
+| A21 | PDB budget | yes | `builtin/pdb.yaml` | the same |
+| A22 | Webhook configurations | yes | `builtin/webhooks.yaml` | the same |
+| A23 | Conditions of any kind | yes | `builtin/conditions.yaml` | the same |
+| A24 | Pod diagnosis above the tabs | yes | `builtin/pod-diagnosis.yaml`, `detail.go` | `TestAUserAtAnOverview` |
+| A25 | Validation warnings | yes | `builtin/warnings.yaml` | conformance `render` |
+| A26 | Overview of a cluster | yes | `builtin/cluster.yaml`, `slots.go` | `TestAUserAtTheOverviewOfACluster` |
+| A27 | Settings of a plugin | building | | |
+
+### 1.2 Lists, texts, logs, shells (B)
+
+| # | Feature | Native | Where | Shown by |
+|---|---|---|---|---|
+| B01 | List: 100,000 rows, sorting, following changes | yes | `ui/list`, `widgets/list` | `TestChecks1To5`; without `-race` over 100,000 pods in `native:test` |
+| B01 | Columns: width, order, pin, hide, fit, reset | yes; Name cannot be unpinned, changes hold for one cluster | `ui/list/columns.go`, `overlay.go` | `TestColumns`, `TestColumnCases` (shared with the web) |
+| B01 | Selection, bulk bar, bulk delete | yes; more than the web: labels, scale and restart of many | `change.go`, `ui/shell/change.go` | `TestSelection`, `TestDeleteUnderChurn`, `TestScaleAndLabels` |
+| B01 | Row menu | yes; since now also "Show only namespace", the logs of one container and the YAML in the bottom panel, which are clicks on cells and menu items on the web | `change.go` | `TestRowMenu`, `TestRowMenu_ItsNamespaceAndItsContainers` |
+| B01 | A click on the namespace, the owner or a container in a row | otherwise: a click on a row opens the row; the three are in its menu | `change.go` | the same, `TestCells` |
+| B01 | Search language, suggestions, `column:` | yes | `ui/search`, `widgets/list/filter.go` | `TestGolden_*` (shared cases), `TestTheFilterBox*` |
+| B01 | Saved filters | partly: those of `config.json` are read, new ones are kept in this client only | `filters.go` | `TestSavedFilters` |
+| B01 | Export of what the filter finds, YAML and JSON | yes | `export.go` | `TestExport_*` |
+| B01 | Compact rows | yes (palette and column picker) | `keys.go` | `TestColumns` |
+| B01 | Status chip, "Load details", metadata first | yes | `ui/list/status.go` | `TestDetails_*`, `TestChecks37To41` |
+| B01 | Cells: badge, age, progress, containers, owner, plugin states | yes | `ui/list/cell.go`, `widgets/list` | `TestCells`, `TestEveryCell` |
+| B02 | Events of an object | yes | `ui/detail/events.go` | `TestCheck7`, `TestEventsBlock` |
+| B03 | Related objects | yes | `ui/detail` | `TestRelated`, `TestTabsOfKinds` |
+| B04 | Event stream | yes; filters are not kept between runs, as on the web | `events.go`, `ui/events` | `TestEvents_*` |
+| B05 | YAML: read, search, fold, wrap, managed fields, copy, save to a file | yes | `ui/yamlview`, `widgets/editor` | `TestCheck6`, `TestAWholeSession`, `TestExportOfYAML` |
+| B05 | YAML: edit, conflict, completion, hover | yes; merges by line where the web only moves the version | `unsaved.go`, `ui/yamledit` | `TestEditAndSave`, `TestEditOfWhatChanges`, `TestEdit_Completes` |
+| B05 | YAML: checks against the schema, Format | building | | |
+| B06 | Drift | yes; for every kind, where the web has it for custom ones and only if something was applied | `ui/yamlview/drift.go` | `TestDrift` |
+| B07 | Logs of a pod: containers, previous, times, from the start, search, formats | yes; keeps lines over a restart, merges all containers by time | `ui/podlogs`, `widgets/logview` | `TestLogsByKeyboard`, `TestFieldsOfALine` |
+| B07 | Download of a log | partly: all of it; the web can also save only what is on screen (here: select and copy) | `savelog.go` | `TestDownloadOfALog` |
+| B08 | Logs of a workload | yes; pods that come later are there | `ui/podlogs/set.go` | `TestLogsOfAWorkload` |
+| B09 | Terminal: containers, shells, several, search, sizes, links | yes; programs cannot reach the clipboard | `ui/podshell`, `ui/term` | `TestShellByKeyboard`, `TestWhatAProgramCannotDo`, `TestFullScreenPrograms` |
+
+### 1.3 Charts (C)
+
+| # | Feature | Native | Where | Shown by |
+|---|---|---|---|---|
+| C01 | Metrics tab: lines, limits, zoom, range, metrics of plugins | yes | `ui/chart`, `ui/usage`, `widgets/chart` | `TestMetricsByKeyboard`, `TestMetrics_*` |
+| C02 | Sparklines of CPU and memory in the lists of pods and nodes | **no** | | |
+| C03 | Timeline of the events with a range | yes | `widgets/timeline` | `TestEvents_ATimeWithTheMouse`, `TestEvents_ATimeWithTheKeyboard` |
+
+### 1.4 The window and its screens (D)
+
+| # | Feature | Native | Where | Shown by |
+|---|---|---|---|---|
+| D01 | Start where the last run ended | yes; back and forward too | `restore.go`, `ui/shell` | `TestRestore`, `TestCloseAndComeBack` |
+| D02 | Header: cluster, namespaces, connection, plugin widgets; drains under way | yes; drains are with the operations at the bottom left | `header.go` | `TestHeader_*`, `TestNamespaces`, `TestAUserWithAPlugin` |
+| D02 | Read-only switched with a click in the header | building (with the settings of clusters); the header shows it | | |
+| D03 | Sidebar: groups, custom resources, plugin entries, width, collapse | yes; filter and favourites, which the web has not | `side.go`, `ui/shell/sidebar.go` | `TestSidebar_*` (`IsTheWebApps` compares the groups) |
+| D03 | Port-forwards in the sidebar | building | | |
+| D04 | Bottom panel: logs, terminal, volume browser | yes | `bottom.go`, `ui/bottom` | `TestTabsOfTheBottomPanel`, `TestLogsInTheBottomPanel` |
+| D04 | Bottom panel: YAML | partly: since now, to be read and searched, several at a time; edited it is on the page of the object only | `bottom.go` | `TestChecks30And35` |
+| D04 | Windows of their own | partly: logs and terminals; not YAML, volumes or templates; never seen on a real display | `windows.go` | `TestLogsInAWindow`, `TestAShellInAWindow` |
+| D05 | Command palette | yes; Helm releases and the kinds that the sidebar leaves out were missing until now; objects, places and filters are more than the web has | `ui/shell/palette.go` | `TestPalette_*`, `TestChecksOfHelm` |
+| D06 | Help of the shortcuts; the user's own keys | partly: the keys of `config.json` count and are shown; they are changed in the desktop app (building) | `shortcuts.go`, `ui/keys` | `TestKeys_*` |
+| D07 | Toasts, errors to copy, leftover volume pods | yes; news of what went well are in the status bar | `overlay.go`, `volume.go` | `TestErrors_CanBeCopied`, `TestLeftoverHelperPods` |
+| D08 | Page of an object, beside the list and whole | yes | `detail.go` | `TestAPodByKeyboard`, `TestNothingFlashes`, `TestAnObjectThatGoes` |
+| D09 | The 15 actions of the toolbar | yes; drain is a tab | `toolbar.go`, `ui/shell/actions.go` | `TestToolbar_*`, `TestActions_AreTheWebApps` |
+| D10 | List of clusters: state, version, provider, connect, disconnect | yes; filter, which the web has not | `clusters.go` | `TestStates`, `TestPalette_WithManyContexts` |
+| D10 | Its columns: sorting, width, choice, namespace | building | | |
+| D10 | Import of a kubeconfig; the panel of kubeconfig problems with Apply to… and Discard of kept settings | building; what did not load is said above the list | `clusters.go` | `TestWatchKubeconfigErrors` |
+| D11 | Port-forwards: page, dialog | building; none is made, also not those that start by themselves | `ui/boot` | |
+| D12 | Management of plugins: install from a file or a registry with a login, upgrade, consent, on and off, reload, uninstall | yes; no settings yet (building) | `plugins.go`, `ui/plugins` | `TestAUserManagesAPlugin`, `TestInstallFromARegistryWithALogin` |
+| D13 | Settings: general | building | | |
+| D13 | Settings: appearance | partly: theme and text size (keys and palette), kept in this client; accent, container colours, text of templates, logs and shells building | `appearance.go` | `TestAppearance_*` |
+| D13 | Settings: columns, filters | building; both are changed at the list | | |
+| D13 | Settings: keys | building | | |
+| D13 | Settings: plugins | building | | |
+| D13 | Settings: a cluster (read-only, loading, Prometheus, namespaces, name, removal) | building; what `config.json` says counts, as it was at the start | | `TestCheck56`, `TestDetails_*` |
+| D13 | Settings: volume browser | building; what is set counts | | `TestAskBeforeAHelperPodIsMade` |
+| D14 | Apply a manifest: text, file, clipboard | yes; tries it first and shows what would change | `draft.go`, `ui/manifest` | `TestApply*` |
+| D15 | Create an object from a template, with the form of a plugin | yes | `draft.go`, `draftform.go` | `TestCreate*` |
+| D16 | Volume browser | partly: "ask before" asks yes or no; image, path, read-only, limits, node of this one pod cannot be chosen, as the web's dialog can | `volume.go`, `ui/volume` | `TestBrowseAVolume`, `TestAskBeforeAHelperPodIsMade` |
+| D17 | Buttons, inputs, menus, dialogs | yes | `look`, go-gui | all of them |
+| D18 | Light, dark, system, accent | partly: no accent (building) | `look` | `TestTheme`, `look` contrast tests |
+
+### 1.5 Logic (E), and what is not needed (F)
+
+| # | Feature | Native | Where |
+|---|---|---|---|
+| E01 | Client of the Session | n/a, in process | `ui/backend/inproc` |
+| E02 to E04 | State of lists, objects, contexts, settings | yes | `ui/list`, `ui/state`, `ui/shell` |
+| E05 | Registry of kinds, printer columns | yes, the same code | `internal/resource` |
+| E06 | Search language | yes, the same cases | `ui/search` |
+| E07, E08 | Helpers of Kubernetes and events | yes, templates and enrichers | `internal/celenv`, `ui/events` |
+| E09 | Ages, links, impact of a delete, tree of CRDs, download, clipboard, unsaved edits | yes | `ui/shell`, `ui/state/kinds.go`, `unsaved.go` |
+| E10 | Completion from schemas | yes | `ui/editor/schema` |
+| F01 | User interfaces of plugins in JavaScript | otherwise: never run; the page of the plugin says what is missing by it | `plugins.go`, `TestPluginsThatDoNotRun` |
+| F02 to F04 | Generated types, browser plumbing, transport | n/a | |
+
+### 1.6 Everywhere
+
+| Feature | Native | Shown by |
+|---|---|---|
+| Shortcuts by where the keyboard is, the user's own | yes, all 13 of the web and more than 30 others | `TestKeys_*` |
+| Colours of the states of containers, theme | partly (D13) | `TestAppearance_*` |
+| Clipboard | yes; the primary selection is missing in go-gui | `TestCopyAndPasteInAShell` |
+| File dialogs | yes: portal, then zenity or kdialog, then the downloads folder | `TestExport_WithThePortal`, `TestApply_AFile` |
+| Links in the browser | yes | `TestCopyAndLinks` |
+| Read-only clusters, while something runs too | yes; a change in the desktop app counts after a restart | `TestAClusterThatIsReadOnly`, `TestReadOnlyEndsAShell` |
+| Twins: contexts of one name | yes | `TestChecks47To60`, `TestCheck54`, `TestCheck56` |
+| Settings kept for a held name | partly: they protect (read-only, in the services); the panel to apply them is building | service tests |
+| Outages: last state, retry, no lost writes | yes | `TestAnObjectInAnOutage`, `TestStopAndAnOutage`, `TestMetrics_AnOutage` |
+| Settings shared with the desktop app | **no**: `config.json` is read once and never written | `TestStart_WritesNothing` |
+
+### 1.7 What the web app got since the inventory
+
+| Feature | Native | Shown by |
+|---|---|---|
+| Templates of plugins: tab, field, column, menu, action, command, sidebar, page, header, status bar, card, banner, form of a new object | yes | `TestAUserWithAPlugin`, `TestCreate_WithAFormOfAPlugin` |
+| Template of a plugin's settings page | building | |
+| Dialogs, forms, undo, previews of actions | yes | `form_test.go`, `panel_test.go` |
+| Charts, paged tables, tables over a view, Markdown, logs and shells in templates | yes | `TestGalleryOf*`, `TestPagedTable`, `TestAUserAtATableOverAView`, `TestAUserAtToolsOfATemplate` |
+| Operations of plugins and drains on every page | yes | `TestAUserWithTheNodeAnnotator`, `TestAUserAtADrain` |
+| Consent to a plugin, again when it asks for more, trust in its JavaScript | yes; the trust is given in the desktop app only | `TestAUserManagesAPlugin`, `TestPluginsThatDoNotRun` |
+| Filter by the values of a column | yes | `TestTheFilterBox_ByAColumn` |
+| Overview with usage, diagnosis above the tabs, overview of a cluster as templates | yes | `overview_test.go` |
+| Panel of kubeconfig problems with kept settings | building | |
+
+## 2. Browser checks
+
+"yes" is a headless native check of the same thing, by role and name or by key; the
+test is its proof. "Go" is a test of the services or the engine, which both frontends
+use. Those in bold came with this file.
+
+### 2.1 Checks 1 to 65
+
+| # | Check (shortened) | Native | Test |
+|---|---|---|---|
+| 1 to 5 | 100,000 pods; middle and end; sorts; a filter; pods that go and come | yes | `TestChecks1To5` |
+| 6 | The drawer follows its pod and shows it gone | otherwise: text does not change under its reader, a line says that there is a newer one | `TestCheck6` |
+| 7 | Events tab, namespaces | yes | **`TestCheck7`** |
+| 8 | All that a filter finds is deleted, and nothing else | yes | `TestDeleteUnderChurn` |
+| 9 | Export of the filtered view | yes | `TestExport_ToTheDownloads`, `TestExport_WithThePortal` |
+| 10 | A dropped stream reconnects | n/a: no stream in process | |
+| 11 | The heartbeat drops a silent session | Go | `internal/realtime/session` |
+| 12 | One engine, no other list | n/a | |
+| 13, 14 | The retired `newListEngine` | Go | `internal/config`, `mise run e2e:migration` |
+| 15 | F5 and Ctrl+R do not reload; what has the keyboard gets them | yes | **`TestCheck15`** |
+| 16 | In a browser tab they reload | n/a | |
+| 17 | A plugin's column after klados' own | yes | **`TestChecks17To19`** |
+| 18 | An enricher that never ends | yes; its column goes and a toast says why, where the web keeps the column with dashes | **`TestChecks17To19`** |
+| 19 | A plugin without `get` on pods gets none | yes | **`TestChecks17To19`** |
+| 20, 21 | A click on a row of a loading list; first rows early | yes | **`TestChecks20To24`** |
+| 22 to 24 | No row moves; one sort at the end, not under the pointer; never "empty" | yes | **`TestChecks20To24`** |
+| 25 | Scrolled while it loads, the first row stays | yes | **`TestCheck25`** |
+| 26 | The chip says trouble when the full sweep fails | yes | `TestDetails_Failing` |
+| 27 | Secrets live without what Helm keeps in them | yes | **`TestChecksOfHelm`** |
+| 28 | A Secret of Helm shows its key | yes | **`TestChecksOfHelm`** |
+| 29 | A label of a Secret is edited, its data stays | yes | `TestEditOfASecret` |
+| 30, 35 | YAML of a row, of a Secret too, in the bottom panel | yes; only to be read there | **`TestChecks30And35`** |
+| 31 | An edit that lost to another writer | yes | `TestEditOfWhatChanges` |
+| 32 | What failed is said in the words of the server | yes | **`TestCheck32`** |
+| 33 | The Delete key | yes | `TestDeleteOne` |
+| 34 | The row menu stays in the window | yes | `TestRowMenu_InsideTheWindow` |
+| 36 | Metadata first: cells wait | yes | `TestDetails_OnTheirWay` |
+| 37 to 41 | Nothing moves while the details come; one sort | yes | **`TestChecks37To41`** |
+| 42, 44, 45 | Details on demand: said, loaded with the button, by a sort | yes | `TestDetails_OnDemand` |
+| 43 | An open pod does not start the full sweep | yes | **`TestCheck43`** |
+| 46 | Metadata first set for one cluster keeps filters and columns | building: the setting has no screen; from `config.json` it works | `TestDetails_*` |
+| 47 | Twins are listed, told apart by their file | yes | **`TestChecks47To60`** |
+| 48 | The palette connects the one picked | yes | **`TestChecks47To60`** |
+| 49 | Each twin has its own pods | yes | **`TestChecks47To60`** |
+| 50 | A twin's pod opens, and is missing under the other | yes | **`TestChecks47To60`** |
+| 51 | A delete is for the one twin | yes | **`TestChecks47To60`** |
+| 52 | A tab of the bottom panel names its twin, and says when it is gone | yes | **`TestChecks47To60`** |
+| 53 | A save refused by a cluster that became read-only | yes | `TestEditOfAClusterThatBecomesReadOnly` |
+| 54 | A plugin's command is about the twin on screen | yes; its row did not name the cluster, now it does | **`TestCheck54`** |
+| 55 | The events of a twin show no id | yes | **`TestChecks47To60`** |
+| 56 | Favourites and read-only of one twin | yes; read-only comes from `config.json` | **`TestCheck56`** |
+| 57 | A URL with a name | Go | `internal/services` |
+| 58 | A URL with a name that two have | n/a | |
+| 59 | A manifest for a twin that left | yes | **`TestChecks47To60`** |
+| 60 | A context that is dropped while its list is open | yes | **`TestChecks47To60`** |
+| 61 to 63 | Helm releases: rows, sort, status and chart | yes; **they could not be reached at all until now** | **`TestChecksOfHelm`** |
+| 64, 65 | What the Helm view downloads, and the Secrets not | yes | **`TestChecksOfHelm`** |
+
+### 2.2 Checks that came since
+
+| Group | Check (shortened) | Native | Test |
+|---|---|---|---|
+| consent | A plugin from before klados asked is agreed to with a click | yes | `TestPluginsThatDoNotRun` |
+| consent | An upgrade that asks for more waits for a yes | yes | `TestAUserManagesAPlugin` |
+| consent | One that asks for nothing new does not ask, an older one does | Go | `internal/services` |
+| consent | JavaScript runs only when it is trusted | otherwise: never | `TestPluginsThatDoNotRun` |
+| consent | Permissions changed on disk turn a plugin off | Go | `internal/services` |
+| consent | A list with the columns of a plugin says so | yes | `TestAUserWithTheNodeAnnotator` |
+| templates | The list of clusters loads no renderer | n/a | |
+| templates | A column, a tab, a field, an action, a menu entry | yes | `TestAUserWithAPlugin` |
+| templates | A click on a cell opens a dialog about the row | yes | `TestAUserWithTheNodeAnnotator` |
+| templates | The tab chosen inside a template stays | yes | `TestTabs`, `TestScrollPlaceOfTabs` |
+| templates | Read-only turns an action off, with the reason | yes | `TestAnActionWhereNothingMayBeChanged` |
+| templates | A plugin loaded anew keeps its tab | yes | `TestAPluginThatIsLoadedAnew` |
+| templates | A plugin turned off and on | yes | `TestAUserWithAPlugin` |
+| window | Page, sidebar, header, status bar, card, notice | yes | `TestAUserWithAPlugin` |
+| window | A list filtered by a plugin's column | yes | `TestTheFilterBox_ByAColumn` (klados' column, the same code) |
+| window | Commands by a word; one that asks for its object | yes | `TestAUserWithAPlugin` |
+| window | Settings page of a plugin | building | |
+| window | A plugin's form in the create dialog | yes | `TestCreate_WithAFormOfAPlugin` |
+| metrics | Charts of a template, shared range and cursor, by keyboard | yes | `TestChartsOfARange`, `TestMetricsByKeyboard` |
+| metrics | Nothing asks Prometheus while it is hidden | yes | `TestMetrics_SlowAndHidden`, `TestALogOfATemplateRests` |
+| operations | Seen on every page, cancelled | yes | `TestAUserWithTheNodeAnnotator` |
+| hostile | The second of a double click is no yes | yes | `TestADoubleClickIsNoYes` |
+| hostile | A plugin's page is not from klados' origin | n/a | |
+| dialogs | Two steps by keyboard; Escape asks; from tab, field, menu; kept over a reload | yes | `TestAUserAtADialogOfATemplate`, `TestADialogKeepsWhatWasTyped` |
+| panels | Overview in the first frame; labels one at a time; diagnosis | yes | `TestTheOverviewComesWhole`, `TestAUserAtAnOverview` |
+| panels | Numbers of the overview of a cluster lead to their lists | yes | `TestAUserAtTheOverviewOfACluster` |
+| panels | Values of a Secret at the click only, in no log | yes | `TestAUserAtASecret` |
+| panels | A schema of 10,000 fields opens level by level | yes | `TestTreeOnDemand`, `TestTemplatesOfKinds` |
+| panels | A drain says what it deletes, and asks | yes | `TestAUserAtADrain` |
+| panels | A quota, a policy, conditions follow their object | yes | `TestATemplateTab`, `TestAnObjectThatGoes` |
+| panels | A ConfigMap of 1,000 keys, one of 1 MB | yes, 300 keys and one long value | `TestAUserAtAConfigMap` |
+| panels | Bindings of a ServiceAccount found among all | Go: the host finds them, the native side is not checked by itself | `internal/plugin/ui/builtin` |
+| panels | Narrow tables, folding, 1,000 peers, pages of 1,200 subjects | yes | `TestConditionsInANarrowPane`, `TestFoldACard`, `TestShowMore`, `TestPagedTable` |
+| panels | A binding leads to its role, a CRD to its kind | yes, links in general | `TestWhereATemplateLeads`, `TestLinksOfAnOverview` |
+| panels | Endpoints of a Service follow; port-forward where there is one | partly: port-forwards building | `TestTemplatesOfKinds` |
+| list | No title is cut in a narrow window | otherwise: titles are cut with an ellipsis and columns scroll | `TestScrollingSideways` |
+| list | A filter by the values of a column | yes | `TestTheFilterBox_ByAColumn` |
+| held | Settings kept for a held name protect both contexts | Go | `internal/services` |
+| held | The page of settings and the problems panel | building | |
+| outage | A dead cluster is shown with its cause, the live one loads | yes | `TestStates`, `TestLive_DeadBesideLive` |
+| outage | A cluster that goes silent comes back with its lists | yes | `TestAnObjectInAnOutage`, `TestStates` |
+
+## 3. What this work found and changed
+
+| Found | Now |
+|---|---|
+| The list of Helm releases could not be reached: discovery does not know it, and the palette had only the kinds of the sidebar | In the palette, with overview and YAML. Nothing offers to change a release, as nothing here could (a delete would have been answered with "not found" and counted as already gone); the web's list still offers it |
+| Kinds that the sidebar leaves out, such as Endpoints, could not be reached either | In the palette |
+| A plugin's command did not say which cluster it is about | Its row names it |
+| The YAML of an object could not stay on screen beside others | A tab of the bottom panel, to be read |
+| The clicks on a namespace and on a container of a row had no counterpart | In the menu of the row |
+
+Seen, and left as it is:
+
+- Keys pressed in the first moments after a switch of the cluster, before its list
+  is there, go nowhere. Somebody quick who types a filter then loses it.
+- A cell that has no value ("unavailable", "not loaded" for one column) is silent for
+  a screen reader; so is a plugin's cell that only repeats the name, on purpose.
+- The setting "Startup Behavior" (last session, chooser, one cluster) of the web app is stored, and nothing
+  reads it, in either client.
+
+## 4. What stands between this and the default
+
+Ranked by what a user would miss. Sizes are lines of code without tests, estimated
+from the web app's and from what the like took here; "building" is work of others
+that goes on now.
+
+| | What | Why it matters to a user | Size |
+|---|---|---|---|
+| 1 | **It is a guest beside the desktop app.** Read-only without `--allow-writes`, no plugins without `--plugins`, `config.json` read once and never written, a session of its own | Started as it is, it changes nothing. What is set in one client is not in the other, and saved filters, columns and favourites made here are not taken over. There is no step yet that makes it the only one: load the config to write it, take over `session-native.json` once, follow changes, drop the flags | 400 |
+| 2 | **Port-forwards** (building) | A daily tool. The buttons are there and say "not yet"; saved ones do not start | 800 |
+| 3 | **Settings** of the app, of clusters, of plugins (building) | Read-only of a cluster, Prometheus, keys, colours, loading can be changed only in the desktop app or the file, and count after a restart | 1,500 |
+| 4 | **Kubeconfigs**: import, columns of the cluster list, the panel of problems with kept settings (building) | A new user without `~/.kube/config` gets no further than "No clusters" | 700 |
+| 5 | **Nobody has used it on a real display for long.** Every "yes" above is from a headless window and a synthetic cluster. Open: pace on a GPU with two windows, fractional scale, X11, a window's focus, sleep and wake, real clusters with OIDC and exec plugins | A client that is right in tests and stutters, or opens its window on the wrong screen, is not usable. One to two weeks of the owner, as stage 8 says | 0, and what it finds |
+| 6 | **Input methods** (Wayland and X11) were never tried | Who writes Chinese, Japanese or Korean, or uses a compose key, may not be able to type into a filter or a text | unknown, 0 to 500 |
+| 7 | **Screen readers.** Roles and names are there and tested; the text, caret and selection of the YAML editor are not in AT-SPI, and Orca was never run | Editing YAML, the core of the app, is closed to who cannot see it. The bar of 6.4 asks for it | 600, in go-gui |
+| 8 | **Packages.** Linux and embedded fonts are building. For macOS and Windows there is no package, no run and no test | The release has all three today. Without fonts on the machine there is no text at all | 400, and a run on each |
+| 9 | **Smaller gaps in daily use**: sparklines in lists (250), YAML edited in the bottom panel and in a window of its own (150), options of one volume browser pod (200), the visible part of a log as a file (20) | Each has a way around; together they are what a user of the web app notices in the first days | 600 |
+| 10 | **Plugins with JavaScript** show nothing of it, by decision. klados' own examples have templates | Somebody with such a plugin loses its views until its author writes templates | 0; an announcement |
+
+Numbers 1 to 4 are what makes it a preview; without them it cannot be the default,
+whatever else is there. Numbers 5 to 8 are the bar of 6.4 and stage 8, and need
+people and machines more than code. The toolkit stays patched: six patches of
+go-gui, of which a fork or upstream has to take care before a release.
