@@ -16,6 +16,9 @@ service ResourceService {
   rpc DeleteResource(ResourceRefRequest) returns (EmptyResponse);
   rpc ForceDeleteResource(ResourceRefRequest) returns (EmptyResponse);
   rpc CreateResource(MutateResourceRequest) returns (JsonResponse);
+  // Asks the cluster whether it would create the object, which creates nothing.
+  // A field that the kind does not have is an error.
+  rpc TryCreateResource(MutateResourceRequest) returns (EmptyResponse);
   rpc UpdateResource(MutateResourceRequest) returns (JsonResponse);
   // The object exactly as the API server has it: no enricher or plugin
   // fields. Every read that feeds an editor, a YAML view or a copy uses it,

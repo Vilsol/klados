@@ -23,7 +23,7 @@
     host?.closed?.(block.id);
   });
 
-  $effect(() => untrack(() => host?.opened)?.({state: form, complain}));
+  $effect(() => untrack(() => host?.opened)?.({state: form, complain, submit: send}));
 
   const submit = $derived(block.live ? undefined : block.submit);
   const blocked = $derived(submit?.disabled === true || form.readOnly !== undefined);
@@ -48,20 +48,26 @@
     }
   }
 
-  async function onsubmit(e: SubmitEvent) {
+  function onsubmit(e: SubmitEvent) {
     e.preventDefault();
+    if (!host?.bare) {
+      void send();
+    }
+  }
+
+  async function send(): Promise<boolean> {
     if (!submit || blocked || busy) {
-      return;
+      return false;
     }
     if (form.attempt().length > 0) {
       await complain();
-      return;
+      return false;
     }
     busy = true;
     try {
       const refusal = await host?.submit?.({form: block.id, action: submit, values: form.shownValues()});
       if (!alive) {
-        return;
+        return !refusal;
       }
       if (refusal) {
         form.refuse(refusal);
@@ -69,6 +75,7 @@
       } else {
         form.saved();
         announcement = "";
+        return true;
       }
     } catch (err) {
       if (alive) {
@@ -78,6 +85,7 @@
     } finally {
       busy = false;
     }
+    return false;
   }
 </script>
 
@@ -109,7 +117,7 @@
     {/if}
     <Fields {form} {formId} {sources} layout={block.layout} />
     <FormErrors errors={form.errors} />
-    {#if submit}
+    {#if submit && !host?.bare}
       <div class="flex justify-end items-center gap-3">
         {#if reason && blocked && !form.readOnly}
           <p id="{formId}-submit-reason" class="text-xs text-muted">{reason}</p>

@@ -216,7 +216,7 @@ var (
 			"UninstallPlugin InstallPlugin InstallPluginWith ReviewPlugin AgreeToPlugin DeclinePlugin TrustPluginComponents DevelopPlugin UseKladosColumns ComponentsDir PackPlugin EmitClusterEvent SaveRegistryCredentials AddInsecureRegistry GetPluginStorageKey " +
 			"SetPluginStorageKey DeletePluginStorageKey ListPluginStorageKeys ListPlugins DescribePlugins GetPluginDescriptors GetPluginSidebarEntries " +
 			"GetPluginDetailTabs GetPluginCommands SetActionPanels SetDrain RecentActions Operations CancelOperation PanelText GetPluginOverviewFields GetPluginListColumns GetPluginContextMenuItems GetPluginHeaderWidgets " +
-			"GetPluginStatusBarWidgets GetPluginMetricQueries GetPluginSettings SetPluginSettings GetPluginSettingsSchema",
+			"GetPluginStatusBarWidgets GetPluginMetricQueries GetPluginSettings SetPluginSettings GetPluginSettingsSchema ShownSettings PluginSettingsForUser",
 		"PortForwardService":   "Startup Shutdown StopForward ListForwards RemoveSavedPortForward ListSavedPortForwards",
 		"ResourceService":      "Startup Shutdown For GetDescriptors Registry EnricherRegistry Engine TemplateRegistry",
 		"SchemaService":        "Startup Shutdown For",

@@ -49,6 +49,8 @@ export interface PanelUse {
   dialog?: {id: string; params?: Record<string, unknown>; uid?: string};
   /** A form of it is drawn; returns what to do when it is no more. */
   onform?: FormHost["opened"];
+  /** Its forms have no button of their own. */
+  bare?: boolean;
 }
 
 /** What an action of a panel runs with. */
@@ -163,7 +165,7 @@ export function usePanel(use: () => PanelUse): OpenPanel {
   });
   // Gone with it is what was revealed.
   const visible = $derived((use().visible ?? use().shown) && !windowHidden());
-  const forms = $derived({host: {...panelForms(store), opened: use().onform}, sources: appSources(client, at.context)});
+  const forms = $derived({host: {...panelForms(store), opened: use().onform, bare: use().bare}, sources: appSources(client, at.context)});
   const handlers = $derived<PanelHandlers>({
     ...handlersAt(
       plugin,

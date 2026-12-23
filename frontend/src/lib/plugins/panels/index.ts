@@ -8,6 +8,7 @@ export {default as BannerPanel} from "./BannerPanel.svelte";
 export {default as CardPanel} from "./CardPanel.svelte";
 export {default as Cell} from "./Cell.svelte";
 export {default as CommandPanel} from "./CommandPanel.svelte";
+export {default as CreatePanel} from "./CreatePanel.svelte";
 export {default as FieldPanel} from "./FieldPanel.svelte";
 export {default as MenuPanel} from "./MenuPanel.svelte";
 export {default as PagePanel} from "./PagePanel.svelte";

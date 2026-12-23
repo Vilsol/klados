@@ -25,6 +25,8 @@ export interface OpenForm {
   readonly state: FormState;
   /** Shows the problems there are, and goes to the first. */
   complain: () => Promise<void>;
+  /** What its button does; whether it went well. */
+  submit: () => Promise<boolean>;
 }
 
 /** The action's outcome, when it did not succeed (PLUGIN_UI.md 4.10.3). */
@@ -56,6 +58,8 @@ export interface FormHost {
   closed?: (form?: string) => void;
   /** The form is drawn, for whoever is around it; returns what to do when it is no more. */
   opened?: (form: OpenForm) => () => void;
+  /** Whoever is around the form has the button that submits it. */
+  bare?: boolean;
   /** Runs the submit action (T15, T29). Nothing, or a refusal to show. */
   submit?: (s: FormSubmit) => Promise<FormRefusal | undefined>;
 }
