@@ -14,6 +14,8 @@ func TestBudget_EndsOnTime(t *testing.T) {
 		start := time.Now()
 		ctx, cancel := withBudget(t.Context(), 250*time.Millisecond)
 		defer cancel()
+		end, _ := ctx.Deadline()
+		testza.AssertEqual(t, 250*time.Millisecond, end.Sub(start))
 		<-ctx.Done()
 		testza.AssertEqual(t, 250*time.Millisecond, time.Since(start))
 		testza.AssertEqual(t, context.DeadlineExceeded, ctx.Err())

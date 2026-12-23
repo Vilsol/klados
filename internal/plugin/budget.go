@@ -13,6 +13,7 @@ import (
 type budget struct {
 	context.Context
 	cancel context.CancelFunc
+	end    time.Time
 	tick   time.Duration
 	timer  *time.Timer
 	ticks  atomic.Int32
@@ -22,7 +23,7 @@ type budget struct {
 const budgetTicks = 10
 
 func withBudget(parent context.Context, d time.Duration) (*budget, context.CancelFunc) {
-	b := &budget{tick: d / budgetTicks}
+	b := &budget{tick: d / budgetTicks, end: time.Now().Add(d)}
 	b.Context, b.cancel = context.WithCancel(parent)
 	started := make(chan struct{})
 	b.timer = time.AfterFunc(b.tick, func() {
@@ -46,6 +47,15 @@ func (b *budget) pass() {
 	}
 	b.spent.Store(true)
 	b.cancel()
+}
+
+// Deadline is when the time is up without a pause: what the host does for a call
+// ends before (HostAPI), so that the guest can say that it came to nothing.
+func (b *budget) Deadline() (time.Time, bool) {
+	if end, ok := b.Context.Deadline(); ok && end.Before(b.end) {
+		return end, true
+	}
+	return b.end, true
 }
 
 func (b *budget) Err() error {

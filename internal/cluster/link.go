@@ -533,7 +533,7 @@ func (t *linkTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			try = req.WithContext(wire.on(ctx, op))
 		}
 		resp, err := t.send(try, p, false)
-		if err == nil && t.pooled && endsByItself(req) {
+		if err == nil && t.pooled && !how.streams && endsByItself(req) {
 			err = l.whole(ctx, resp)
 		}
 		if err == nil {
@@ -567,12 +567,12 @@ func (t *linkTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 // than any object, and than the list of a node's pods.
 const maxWhole = 4 << 20
 
-// endsByItself: a read that is no stream (a watch, a followed log, or whatever
-// a proxied server answers).
+// endsByItself: a read that is no stream (a watch, a log, or whatever a proxied
+// server answers).
 func endsByItself(req *http.Request) bool {
-	q := req.URL.Query()
-	return req.Method == http.MethodGet && !opensTunnel(req) && !q.Has("watch") && !q.Has("follow") &&
-		!slices.Contains(strings.Split(req.URL.Path, "/"), "proxy")
+	s := strings.Split(req.URL.Path, "/")
+	log := len(s) > 3 && s[len(s)-1] == "log" && s[len(s)-3] == "pods"
+	return req.Method == http.MethodGet && !opensTunnel(req) && !req.URL.Query().Has("watch") && !log && !slices.Contains(s, "proxy")
 }
 
 // whole reads the body of an answer, so that a connection that breaks in the

@@ -268,7 +268,7 @@ func (c *RealtimeConnector) API(key realtime.SourceKey) (source.API, error) {
 			break
 		}
 	}
-	api, err := source.NewRESTAPI(conn.markedConfig(FailFast), key, kind)
+	api, err := source.NewRESTAPI(conn.markedConfig(asItComes), key, kind)
 	if err != nil {
 		return nil, err
 	}

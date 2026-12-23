@@ -718,9 +718,9 @@ func TestLink_StreamsAreNotHeldBack(t *testing.T) {
 	f.await(t, StatusConnected)
 	conn, _ := f.m.GetConnection(f.id)
 	for path, before := range map[string]string{
-		"/long":                   long,
-		"/api/v1/pods?watch=true": "",
-		"/api/v1/namespaces/n/pods/p/log?follow=true":       "",
+		"/long":                           long,
+		"/api/v1/pods?watch=true":         "",
+		"/api/v1/namespaces/n/pods/p/log": "",
 		"/api/v1/namespaces/n/services/s:80/proxy/whatever": "",
 	} {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -735,6 +735,16 @@ func TestLink_StreamsAreNotHeldBack(t *testing.T) {
 		}
 		cancel()
 	}
+
+	// The lists of the realtime engine, which go through the connector.
+	cfg := conn.markedConfig(asItComes)
+	client, err := kubernetes.NewForConfig(cfg)
+	testza.AssertNoError(t, err)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	body, err := client.CoreV1().RESTClient().Get().RequestURI("/api/v1/pods").Stream(ctx)
+	testza.AssertNoError(t, err)
+	_ = body.Close()
 }
 
 // client-go sends a request again when a 429 or a 5xx says when to. A write that
