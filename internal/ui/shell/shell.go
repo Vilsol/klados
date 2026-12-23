@@ -54,6 +54,9 @@ type Options struct {
 	// may not want to, because it has something unsaved. Then nothing happens
 	// yet, and again tries once more. Nil is never.
 	Stay func(again func()) bool
+	// Leftovers runs when helper pods of a volume browser were found that the
+	// user is to be asked about.
+	Leftovers func(*Leftovers)
 	// RowHeight and CompactRowHeight of the lists, by the user's settings.
 	RowHeight, CompactRowHeight float32
 	// Gutter of the lists (list.Options).
@@ -81,11 +84,15 @@ type Shell struct {
 	said   string
 	// down: the cluster on screen is unreachable.
 	down bool
+	// looked has the contexts that were looked through for leftovers since they
+	// were connected, and leftovers what was found and is still there.
+	looked    map[cluster.ContextID]bool
+	leftovers []*Leftovers
 }
 
 // New is the state of a window over b, until ctx ends.
 func New(ctx context.Context, b backend.Backend, post backend.Post, opt Options) *Shell {
-	s := &Shell{ctx: ctx, b: b, opt: opt, places: []Place{{}}, kinds: map[cluster.ContextID]string{}}
+	s := &Shell{ctx: ctx, b: b, opt: opt, places: []Place{{}}, kinds: map[cluster.ContextID]string{}, looked: map[cluster.ContextID]bool{}}
 	for id, gvr := range b.Saved().Kinds {
 		s.kinds[id] = gvr
 	}
@@ -297,6 +304,7 @@ func (s *Shell) follow() {
 		}
 	}
 	s.show()
+	s.lookForLeftovers(snap)
 	if kc, _ := s.active(); (kc.Status == cluster.StatusError) != s.down {
 		s.down = !s.down
 		for _, l := range s.lists {

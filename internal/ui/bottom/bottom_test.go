@@ -49,17 +49,18 @@ func TestTabs(t *testing.T) {
 	testza.AssertFalse(t, p.Shown())
 	testza.AssertFalse(t, p.Whole)
 	testza.AssertEqual(t, "", p.On())
-	testza.AssertEqual(t, []kept{{300, true}, {300, false}, {300, true}, {300, false}}, *saved)
+	testza.AssertEqual(t, []kept{{0, true}, {0, false}, {0, true}, {0, false}}, *saved)
 }
 
 func TestHeight(t *testing.T) {
 	p, saved := panel(0, true)
 	testza.AssertEqual(t, float32(300), p.Height(1000))
-	testza.AssertEqual(t, float32(240), p.Height(300)) // a low window
+	testza.AssertEqual(t, float32(150), p.Height(300)) // a low window
 	testza.AssertEqual(t, float32(300), p.Height(1000))
 	testza.AssertEqual(t, float32(Lowest), p.Height(100))
 	p.SetHeight(5000, 1000)
 	testza.AssertEqual(t, float32(800), p.Height(1000))
+	testza.AssertEqual(t, float32(240), p.Height(300))
 	p.SetHeight(10, 1000)
 	testza.AssertEqual(t, float32(Lowest), p.Height(1000))
 	p.Whole = true

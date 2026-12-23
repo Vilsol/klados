@@ -6,7 +6,8 @@ package bottom
 import "slices"
 
 const (
-	// first is the height of a panel that was never sized.
+	// first is the height of a panel that was never sized, if that is no more than
+	// half of the room.
 	first = 300
 	// Lowest is the least height, and most the part of the room it may take,
 	// both as in the web app.
@@ -24,16 +25,14 @@ type Panel[T comparable] struct {
 	tabs   []T
 	on     T
 	open   bool
-	height float32
+	height float32 // 0 until it was sized
 	save   func(height int, open bool)
 }
 
-// New is a panel without tabs, as the last run left it. save keeps the height,
+// New is a panel without tabs, as the last run left it: height is 0 for one that
+// was never sized. save keeps the height,
 // and whether it is open, after each change.
 func New[T comparable](height int, open bool, save func(height int, open bool)) *Panel[T] {
-	if height == 0 {
-		height = first
-	}
 	return &Panel[T]{height: float32(height), open: open, save: save}
 }
 
@@ -94,6 +93,9 @@ func (p *Panel[T]) Remove(t T) {
 func (p *Panel[T]) Height(room float32) float32 {
 	if p.Whole {
 		return room
+	}
+	if p.height == 0 {
+		return max(min(first, room/2), Lowest)
 	}
 	return min(max(p.height, Lowest), max(room*most, Lowest))
 }

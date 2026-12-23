@@ -106,8 +106,10 @@ func (a *App) logsBelow(w *gui.Window, ref realtime.ObjectRef) *bottomTab {
 
 // shellsBelow is the tab with the shells of a pod that are in the bottom panel.
 func (a *App) shellsBelow(ref realtime.ObjectRef) *bottomTab {
-	if t := a.belowOf("Terminal", ref); t != nil {
-		return t
+	for _, t := range a.bottom.Tabs() {
+		if v, ok := t.tab.(*volumeTab); t.what == "Terminal" && t.ref == ref || ok && v.pod == ref {
+			return t
+		}
 	}
 	t := a.newTab(gui.IconTerminal, "Terminal", ref)
 	ctx, cancel := context.WithCancel(a.ctx)
@@ -124,21 +126,26 @@ func (a *App) shellsBelow(ref realtime.ObjectRef) *bottomTab {
 		cancel()
 	}
 	t.loses = func() string {
-		n := 0
-		for _, x := range v.Model.Sessions() {
-			if !x.Ended() {
-				n++
-			}
-		}
-		switch n {
+		switch n := running(v); n {
 		case 0:
 			return ""
 		case 1:
 			return "A shell still runs in it. It ends with the tab, and so does what runs in it."
+		default:
+			return strconv.Itoa(n) + " shells still run in it. They end with the tab, and so does what runs in them."
 		}
-		return strconv.Itoa(n) + " shells still run in it. They end with the tab, and so does what runs in them."
 	}
 	return t
+}
+
+// running is how many shells of a tab have not ended.
+func running(v *podshell.Tab) (n int) {
+	for _, x := range v.Model.Sessions() {
+		if !x.Ended() {
+			n++
+		}
+	}
+	return n
 }
 
 func (a *App) belowOf(what string, ref realtime.ObjectRef) *bottomTab {
@@ -357,7 +364,12 @@ func (a *App) belowView(w *gui.Window, c *look.Colors, width float32) gui.View {
 			},
 		})
 	}
-	view := a.tabView(w, t.tab, width)
+	var view gui.View
+	if v, ok := t.tab.(*volumeTab); ok {
+		view = v.view(w, c, width)
+	} else {
+		view = a.tabView(w, t.tab, width)
+	}
 	if a.below.entering && t.HasText() {
 		a.below.entering = false
 		if w.FocusID() == bottomPane {

@@ -209,6 +209,12 @@ func (t *Tab) canBegin() bool {
 	return t.s.opt.Refused() == "" && t.Model.Container() != "" && !t.Model.Gone()
 }
 
+// Open opens a shell without waiting for the user to ask for it.
+func (t *Tab) Open(shell, container string) {
+	t.Model.Choose(container)
+	t.termOf(t.Model.BeginWith(shell))
+}
+
 func (t *Tab) begin(w *gui.Window) {
 	t.termOf(t.Model.Begin())
 	t.Focus(w)

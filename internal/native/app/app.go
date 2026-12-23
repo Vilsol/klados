@@ -176,8 +176,9 @@ func (a *App) init(w *gui.Window) {
 	a.b = inproc.New(a.svc, post)
 	a.sh = shell.New(ctx, a.b, post, shell.Options{
 		RowHeight: list.RowHeight, CompactRowHeight: list.CompactRowHeight, Gutter: list.Gutter,
-		Changed: func() { a.changed(w) },
-		Stay:    func(again func()) bool { return a.stays(w, again) },
+		Changed:   func() { a.changed(w) },
+		Stay:      func(again func()) bool { return a.stays(w, again) },
+		Leftovers: func(l *shell.Leftovers) { a.tellLeftovers(w, l) },
 		News: func(l *shell.List) {
 			if l == a.listOf && a.list != nil {
 				a.list.Changed(w)

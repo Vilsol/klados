@@ -324,6 +324,13 @@ func (a *App) rowMenu(row realtime.ObjectKey) []gui.MenuItemCfg {
 	if why != "" {
 		items = append(items, gui.MenuSubtitle("Not possible: "+why))
 	}
+	if l.GVR == shell.Claims && many <= 1 {
+		if why != "" {
+			items = append(items, gui.MenuSubtitle("Browse Volume"))
+		} else {
+			items = append(items, gui.MenuItemText(shell.Browse, "Browse Volume"))
+		}
+	}
 	for _, op := range shell.Ops(l.GVR) {
 		if op.Do == services.BulkDelete && why == "" {
 			items = append(items, gui.MenuSeparator())
@@ -349,6 +356,8 @@ func (a *App) onRowMenu(w *gui.Window, what string, row realtime.ObjectKey) {
 		a.goBelow(w, a.logsBelow(w, ref))
 	case "terminal":
 		a.goBelow(w, a.shellsBelow(ref))
+	case shell.Browse:
+		a.browse(w, ref)
 	case "open":
 		a.sh.OpenObject(id)
 		a.sh.SetFull(true)

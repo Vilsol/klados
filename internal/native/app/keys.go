@@ -141,6 +141,11 @@ func (a *App) offered(w *gui.Window) []shell.Command {
 		add("Larger text in logs and terminals", "", func(*gui.Window) { shells.SetSize(shells.Size() + 1) })
 		add("Smaller text in logs and terminals", "", func(*gui.Window) { shells.SetSize(shells.Size() - 1) })
 	}
+	for _, l := range a.sh.Leftovers() {
+		if l.Verb != "" {
+			add(l.Verb+": "+l.Title, "", func(w *gui.Window) { a.cleanUp(w, l) })
+		}
+	}
 	for _, c := range a.commandList()[1:] {
 		if c.when == nil || c.when() {
 			add(c.title, c.keys, c.do)

@@ -130,7 +130,7 @@ func TestToolbar_ActionsOfKinds(t *testing.T) {
 		{jobs, []string{"Delete (Cascade)", "Delete (Orphan Pods)", "Delete"}},
 		{cronJobs, []string{"Trigger Now", "Suspend", "Resume", "Delete"}},
 		{synthetic.GVRNodes, []string{"Cordon", "Uncordon", "Delete"}},
-		{claims, []string{"Expand", "Delete"}},
+		{claims, []string{"Browse Volume", "Expand", "Delete"}},
 		{gvrWidgets, []string{"Delete"}},
 	} {
 		id := u.client.nth(kind.gvr, 0)

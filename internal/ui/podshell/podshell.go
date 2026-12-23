@@ -140,8 +140,8 @@ func (s *Shells) Close(x *Session) {
 	s.opt.Changed()
 }
 
-func (s *Shells) open(in backend.Container, pod pods.Pod, docked bool) *Session {
-	x := &Session{In: in, Shell: s.Name, Docked: docked, all: s, ready: make(chan struct{}), pod: pod, before: pod}
+func (s *Shells) open(in backend.Container, shell string, pod pods.Pod, docked bool) *Session {
+	x := &Session{In: in, Shell: shell, Docked: docked, all: s, ready: make(chan struct{}), pod: pod, before: pod}
 	for taken := true; taken; {
 		x.nr++
 		taken = slices.ContainsFunc(s.all, func(y *Session) bool { return y.In == in && y.Shell == x.Shell && y.nr == x.nr })
@@ -150,7 +150,7 @@ func (s *Shells) open(in backend.Container, pod pods.Pod, docked bool) *Session 
 	var ctx, watched context.Context
 	ctx, x.cancel = context.WithCancel(s.ctx)
 	watched, x.unwatch = context.WithCancel(s.ctx)
-	x.sh = s.b.OpenShell(ctx, in, s.Name, x, x.end)
+	x.sh = s.b.OpenShell(ctx, in, shell, x, x.end)
 	close(x.ready)
 	s.b.WatchObject(watched, realtime.ObjectRef{Context: string(in.Context), GVR: "core.v1.pods", Namespace: in.Namespace, Name: in.Pod}, func(o backend.Object) {
 		if x.pod.Read(o); x.before.UID == "" {
@@ -367,9 +367,11 @@ func (t *Tab) Waits() string {
 	return text
 }
 
-// Begin opens a shell in the container.
-func (t *Tab) Begin() *Session {
-	return t.open(backend.Container{Context: cluster.ContextID(t.ref.Context), Namespace: t.ref.Namespace, Pod: t.ref.Name, Name: t.container}, t.pod, t.docked)
+// Begin opens the shell of that Name in the container, BeginWith another one.
+func (t *Tab) Begin() *Session { return t.BeginWith(t.Name) }
+
+func (t *Tab) BeginWith(shell string) *Session {
+	return t.open(backend.Container{Context: cluster.ContextID(t.ref.Context), Namespace: t.ref.Namespace, Pod: t.ref.Name, Name: t.container}, shell, t.pod, t.docked)
 }
 
 // Sessions are the shells of the pod that are in this tab, Elsewhere those in its
