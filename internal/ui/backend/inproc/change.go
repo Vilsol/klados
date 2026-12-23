@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/services"
@@ -22,7 +23,15 @@ func (b *Backend) Dependents(ctx context.Context, id cluster.ContextID, gvr stri
 
 func (b *Backend) Change(ctx context.Context, op services.BulkOp, req services.BulkRequest, progress func([]services.BulkResult), done func([]services.BulkResult, error)) (stop func()) {
 	req.Targets = slices.Clone(req.Targets)
-	stopped, stop := context.WithCancel(context.Background())
+	// Nothing more begins once stop has returned.
+	var stopped atomic.Bool
+	var running atomic.Pointer[context.CancelFunc]
+	stop = func() {
+		stopped.Store(true)
+		if cancel := running.Load(); cancel != nil {
+			(*cancel)()
+		}
+	}
 	soFar := newest[[]services.BulkResult]{b: b, ctx: ctx, fn: progress}
 	var mu sync.Mutex
 	var ended []services.BulkResult
@@ -39,12 +48,11 @@ func (b *Backend) Change(ctx context.Context, op services.BulkOp, req services.B
 	once(ctx, b, func(ctx context.Context) answer {
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
-		defer context.AfterFunc(stopped, cancel)()
+		if running.Store(&cancel); stopped.Load() {
+			cancel()
+		}
 		results, err := b.bulk.Run(ctx, op, req)
 		return answer{results, err}
-	}, func(a answer) {
-		stop()
-		done(a.results, a.err)
-	})
+	}, func(a answer) { done(a.results, a.err) })
 	return stop
 }

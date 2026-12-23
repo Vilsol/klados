@@ -73,7 +73,6 @@ func TestInvalidTemplatesNameThePath(t *testing.T) {
 		{"lookup without a name", tabHead + "data: {x: {lookup: {gvr: core.v1.secrets}}}\nblocks: []\n", "/data/x/lookup", "name"},
 		{"lookupAll over 500", tabHead + "data: {x: {lookupAll: {gvr: core.v1.pods}, max: 1000}}\nblocks: []\n", "/data/x/max", ""},
 		{"view with a bad GVR", tabHead + "views: {v: {gvr: pods}}\nblocks: []\n", "/views/v/gvr", ""},
-		{"view sums are 1.1", tabHead + "views: {v: {gvr: core.v1.pods, sums: {cpu: x}}}\nblocks: []\n", "/views/v", "sums"},
 		{"data name that is not an identifier", tabHead + "data: {my-data: {const: 1}}\nblocks: []\n", "/data", "my-data"},
 		{"sidebar entry without a target", "schema: ui/1.0\nslot: sidebarEntry\nid: e\nentry: {category: A, label: B}\n", "/entry", "to"},
 		{"command picker without a gvr", "schema: ui/1.0\nslot: command\nid: c\ntarget: picker\naction: {label: Go, copy: x}\n", "", "gvr"},

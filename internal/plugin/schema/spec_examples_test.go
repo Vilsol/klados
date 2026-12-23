@@ -55,6 +55,7 @@ func specFences(t *testing.T) []fence {
 // How each YAML example of the spec is checked. A new example must be
 // listed here, so the spec cannot gain an example the schema never sees.
 var specExampleKinds = map[string]string{
+	"3.4.1#1":  "templateBody",
 	"4.3.1#1":  "fieldItems",
 	"4.3.2#1":  "values",
 	"4.3.3#1":  "values",
@@ -107,8 +108,8 @@ func TestSpecYAMLExamplesValidate(t *testing.T) {
 			t.Errorf("specExampleKinds lists %s, which the spec no longer has", name)
 		}
 	}
-	if count != 23 {
-		t.Errorf("the spec has %d YAML examples; this test was written for 23, update specExampleKinds", count)
+	if count != 24 {
+		t.Errorf("the spec has %d YAML examples; this test was written for 24, update specExampleKinds", count)
 	}
 }
 

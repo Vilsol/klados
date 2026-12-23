@@ -57,6 +57,7 @@ type rig struct {
 	clipboard string
 	done      []string // what the handlers were asked for
 	reveal    func(b64 string, err error)
+	texts     []func(text string, err error) // those asked for
 	klados    klados
 	toasts    Toasts
 	cluster   *detailtest.Cluster
@@ -112,7 +113,11 @@ func newRigIn(t testing.TB, width, height int, data, dir string) *rig {
 			Action:    func(_ *gui.Window, a *model.Action) { did(string(a.Kind) + " " + a.Label) },
 			SelectTab: func(k, id string) { did("tab " + k + " " + id) },
 			OpenRows:  func(k string, rows []string) { did("rows " + k + " " + strings.Join(rows, " ")) },
-			Reveal:    func(_ *model.ValueSecret, done func(string, error)) { r.reveal = done },
+			Text: func(k string, done func(string, error)) {
+				did("text " + k)
+				r.texts = append(r.texts, done)
+			},
+			Reveal: func(_ *model.ValueSecret, done func(string, error)) { r.reveal = done },
 		},
 	})
 	t.Cleanup(r.p.Close)

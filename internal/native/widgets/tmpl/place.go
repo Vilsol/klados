@@ -370,6 +370,9 @@ func (b Press) View(at Place, content ...gui.View) gui.View {
 	if b.Sizing == (gui.Sizing{}) {
 		cfg.Sizing = gui.FitFit
 	}
+	if b.Keys == nil {
+		cfg.OnKeyDown = at.Keys
+	}
 	if b.Line {
 		if cfg.AmendLayout = nil; at.Window.IsFocus(b.ID) {
 			cfg.Color = b.Hot

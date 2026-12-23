@@ -86,6 +86,21 @@ func (r *Rows) sortOf(row, column int) any {
 	return nil
 }
 
+// Wraps says whether the texts of a column take as many lines as they need.
+func (r *Rows) Wraps(column int) bool {
+	return slices.ContainsFunc(r.Table.Rows, func(row model.TableRow) bool {
+		if column >= len(row.Cells) {
+			return false
+		}
+		v, _ := row.Cells[column].(*Value)
+		if v == nil {
+			return false
+		}
+		text, ok := v.V.(*model.ValueText)
+		return ok && Or(text.MaxLines, 1) == 0
+	})
+}
+
 // Missing is how many rows the host left out.
 func (r *Rows) Missing() int { return max(Or(r.Table.Total, 0)-len(r.Table.Rows), 0) }
 
@@ -412,5 +427,9 @@ func conditionCell(c *model.BlockConditionsRowsElem, column model.BlockCondition
 			return &Value{Type: "time", Sort: text, V: &model.ValueTime{At: &at}}
 		}
 	}
-	return &Value{Type: "text", Sort: text, V: &model.ValueText{Text: &text}}
+	v := &model.ValueText{Text: &text}
+	if column == "message" {
+		v.MaxLines = new(0)
+	}
+	return &Value{Type: "text", Sort: text, V: v}
 }

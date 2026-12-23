@@ -461,7 +461,7 @@ func TestConformance(t *testing.T) {
 			}
 			missing := missingIn(b)
 			for _, kind := range missing {
-				testza.AssertContains(t, append(Missing(), "dialog", "codeSource", "viewTable"), kind)
+				testza.AssertContains(t, append(Missing(), "dialog", "viewTable"), kind)
 			}
 			if len(missing) == 0 {
 				whole++

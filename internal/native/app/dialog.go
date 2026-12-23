@@ -82,6 +82,9 @@ func (a *App) openDialog(t *panelTab, act *model.Action) {
 				}
 			},
 			SelectTab: d.selectTab,
+			Text: func(k string, done func(string, error)) {
+				a.readText(d.ctx, d.req, func() uint64 { return d.state.Revision }, k, done)
+			},
 		},
 	})
 	a.dialog = d

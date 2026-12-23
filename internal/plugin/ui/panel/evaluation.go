@@ -18,10 +18,11 @@ import (
 // always late costs next to nothing, and one that a busy machine held up is
 // back soon.
 const (
-	lateRetry    = time.Second
+	lateRetry    = 100 * time.Millisecond
 	maxLateRetry = time.Minute
-	// slowAfter such evaluations in a row the panel says that it is slow.
-	slowAfter = 3
+	// slowAfter such evaluations in a row the panel says that it is slow: the
+	// last of them had maxRoom.
+	slowAfter = 6
 )
 
 // own is what one window adds to the inputs: the values of its forms, by form
@@ -182,7 +183,7 @@ func (e *evaluation) evaluate(o *own) bool {
 	case shared.failed != nil:
 		res = &ui.Result{Status: ui.StatusError, Message: shared.failed.Error()}
 	case ok:
-		left := shared.left
+		left := in.room - shared.spent
 		m.compute(e.ctx, &left, func(ctx context.Context) { res = e.draw(ctx, &b, shared.declared) })
 	}
 	if e.ctx.Err() != nil {
@@ -194,6 +195,11 @@ func (e *evaluation) evaluate(o *own) bool {
 		return true
 	}
 	e.late, e.retry = 0, time.Time{}
+	if took := time.Since(in.last); took > Deadline {
+		in.last = in.last.Add(restFor * took)
+	} else if took < Deadline/2 {
+		in.room = Deadline
+	}
 	if res.TooExpensive {
 		e.strikes++
 	} else {
@@ -212,6 +218,7 @@ func (e *evaluation) wasLate() {
 	}
 	e.retry = now.Add(min(lateRetry<<min(e.late, 10), maxLateRetry))
 	e.late++
+	e.in.room = min(2*e.in.room, maxRoom)
 }
 
 // draw evaluates the template, with the sizes of the view tables it shows.

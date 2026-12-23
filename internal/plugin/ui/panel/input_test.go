@@ -188,7 +188,7 @@ func TestInputWaitsForAModel(t *testing.T) {
 
 		// One that comes too late is not claimed to be answered until it is.
 		var late atomic.Bool
-		w.locked(func() { w.kinds = lateKinds{&late} })
+		w.locked(func() { w.kinds = holdUp(&late) })
 		w.factsSubs.tell()
 		time.Sleep(time.Second)
 		late.Store(true)
@@ -211,7 +211,7 @@ func TestInputWaitsForAModel(t *testing.T) {
 func TestInputWaitsForALateTemplate(t *testing.T) {
 	scene(t, map[string]string{"t": "tick: 5s\nblocks:\n" + refTab + echoForm}, func(t *testing.T, w *world) {
 		var late atomic.Bool
-		w.locked(func() { w.kinds = lateKinds{&late} })
+		w.locked(func() { w.kinds = holdUp(&late) })
 		w.put(pod("web"), "u1", phase("Running"))
 		win := w.open(tab("t", "web"))
 		w.open(tab("t", "web"))
@@ -221,9 +221,9 @@ func TestInputWaitsForALateTemplate(t *testing.T) {
 		testza.AssertEqual(t, "stale 0: nothing", win.echo())
 		testza.AssertEqual(t, 0, w.evaluations(func() { win.input(1, typed("x")) }))
 		testza.AssertEqual(t, "stale 0: nothing", win.echo())
-		// Both windows' evaluations, after 1, 2, 4, 8 and 16 s; the time that
-		// passes meanwhile is a change like others.
-		testza.AssertEqual(t, 10, w.evaluations(func() { time.Sleep(33 * time.Second) }))
+		// Both windows' evaluations, less and less often; the time that passes
+		// meanwhile is a change like others.
+		testza.AssertEqual(t, 15, w.evaluations(func() { time.Sleep(33 * time.Second) }))
 		late.Store(false)
 		time.Sleep(33 * time.Second)
 		testza.AssertEqual(t, "live 1: x", win.echo())
