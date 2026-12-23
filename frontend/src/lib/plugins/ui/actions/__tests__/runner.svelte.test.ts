@@ -200,6 +200,17 @@ describe("ActionRunner", () => {
     expect(runner.asking?.question.title).toBe("b?");
   });
 
+  it("leaves an operation to those who show it", async () => {
+    const {runner, answer} = setup();
+    runner.run(patch());
+    await answer({status: "running"});
+    expect(toasts()).toEqual([]);
+    expect(runner.running(patch())).toBe(false);
+    const end = runner.submit(patch(), {});
+    await answer({status: "running"});
+    expect((await end).done?.toast).toContain("goes on");
+  });
+
   it("says how it ended", async () => {
     const {runner, answer} = setup();
     for (const a of [

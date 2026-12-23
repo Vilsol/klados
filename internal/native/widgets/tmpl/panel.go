@@ -133,11 +133,12 @@ type Panel struct {
 	frame   uint64
 	secrets map[string]*secret
 	hosts   map[hostKey]*hosted
-	longs   map[string]*long  // texts that were read, by block
-	wishes  map[string]*wish  // more of a list, by its k
-	spots   map[string]*spot  // of parts whose place matters
-	focus   string            // what had the keyboard when it was looked at last
-	asked   map[string]string // the tab that was asked for, by block
+	views   map[string]*viewed // tables over views, by block
+	longs   map[string]*long   // texts that were read, by block
+	wishes  map[string]*wish   // more of a list, by its k
+	spots   map[string]*spot   // of parts whose place matters
+	focus   string             // what had the keyboard when it was looked at last
+	asked   map[string]string  // the tab that was asked for, by block
 	tip     tip
 	// What a panel keeps until it closes: its actions, what the user did to its
 	// tables and trees, the open menu, the question on the screen, and where the keyboard
@@ -181,7 +182,7 @@ func New(ctx context.Context, opt Options) *Panel {
 	}
 	p := &Panel{
 		ctx: ctx, opt: opt, used: map[string]int{}, memo: map[memoKey]*memoized{},
-		secrets: map[string]*secret{}, hosts: map[hostKey]*hosted{}, longs: map[string]*long{}, wishes: map[string]*wish{}, spots: map[string]*spot{}, asked: map[string]string{}, tables: map[string]*panelview.TableState{}, trees: map[string]*panelview.TreeState{}, stops: map[string]kept{}, forms: map[string]*formView{},
+		secrets: map[string]*secret{}, hosts: map[hostKey]*hosted{}, views: map[string]*viewed{}, longs: map[string]*long{}, wishes: map[string]*wish{}, spots: map[string]*spot{}, asked: map[string]string{}, tables: map[string]*panelview.TableState{}, trees: map[string]*panelview.TreeState{}, stops: map[string]kept{}, forms: map[string]*formView{},
 	}
 	p.actions = panelview.NewActions(p.window())
 	return p
@@ -252,6 +253,9 @@ func (p *Panel) Set(w *gui.Window, data []byte) error {
 func (p *Panel) Close() {
 	p.closed = true
 	p.Rest()
+	for _, v := range p.views {
+		v.l.Close()
+	}
 	clear(p.secrets)
 	for k := range p.forms {
 		p.closeForm(k)
@@ -402,6 +406,11 @@ func (p *Panel) forget() {
 	for id, s := range p.spots {
 		if s.frame != p.frame {
 			delete(p.spots, id)
+		}
+	}
+	for _, v := range p.views {
+		if v.frame != p.frame {
+			v.rest()
 		}
 	}
 	for key, h := range p.hosts {

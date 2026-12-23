@@ -300,7 +300,7 @@ fi
 # Generates into a temporary directory, so it changes no file another check is
 # reading and works with uncommitted changes.
 [tasks."ci:plugin-types"]
-description = "The generated plugin types match their schemas"
+description = "The generated plugin types match their schemas, and the host API and Go SDK theirs"
 depends = ["install:frontend"]
 run = '''
 #!/usr/bin/env bash
@@ -316,6 +316,9 @@ if [ "$stale" = 1 ]; then
   echo "Generated plugin types differ from schemas/; run: mise run generate:plugin-types" >&2
   exit 1
 fi
+# Nothing is generated from host_api.v1.json: the test calls a plugin built with
+# the SDK, and holds what goes over the wire to it.
+CGO_ENABLED=0 go test ./internal/plugin/ -run '^TestHostAPISchema$'
 '''
 
 [tasks."ci:frontend-check"]

@@ -89,7 +89,8 @@ export type ActionPerform = Pick<Action, "kind" | "ref" | "in" | "navigate" | "t
 
 /** What the server answers (PLUGIN_UI.md 4.10.5). */
 export interface ActionAnswer {
-  status: "ok" | "sent" | "confirm" | "refused" | "error" | "uncertain";
+  /** running: it goes on as an operation, which the app shows (stores/operations). */
+  status: "ok" | "sent" | "confirm" | "refused" | "error" | "uncertain" | "running";
   refusal?: string;
   message?: string;
   /** What is wrong with a form's values, by input id. */

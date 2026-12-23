@@ -206,7 +206,10 @@ func (l *list) records() []*realtime.Record {
 	return out
 }
 
-func (l *list) Status() realtime.Status { return l.c.status() }
+func (l *list) Status() realtime.Status  { return l.c.status() }
+func (l *list) Pending() bool            { return false }
+func (l *list) LoadDetails()             {}
+func (l *list) SetQuery(q backend.Query) { l.q = q }
 
 func (l *list) Window(req realtime.WindowRequest) realtime.WindowResult {
 	all := l.records()

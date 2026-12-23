@@ -70,6 +70,7 @@ func templatedAt(t *testing.T, writes bool, template string, width, height int) 
 	u.click("button", "Name")
 	u.click("item", pod(0))
 	u.click("tab", "Mark")
+	u.isAt("group", "Mark of Pod "+pod(0))
 	return u, m.Clusters["prod"]
 }
 

@@ -76,6 +76,8 @@ type PluginService struct {
 
 	actions *invocations
 	recent  recentActions
+	// operations are the actions that go on.
+	operations operations
 	// servedBy has, for a servedBy, whether the cluster's own API server serves
 	// it (keepsDryRuns).
 	servedBy sync.Map
@@ -98,6 +100,7 @@ func NewPluginService(appSvc *AppService, resourceSvc *ResourceService) *PluginS
 		pluginPerms: map[string]plugin.PermissionSet{},
 		pluginDirs:  map[string]string{},
 		actions:     newInvocations(time.Now),
+		operations:  operations{engine: plugin.NewOperations()},
 		app:         appTemplates{ui: builtin.Set(), allows: builtin.Allows, opens: builtin.Opens},
 	}
 	s.functions.Warn = s.WarnPlugin
@@ -840,6 +843,7 @@ func (s *PluginService) Shutdown() error {
 	// and every plugin's plugin_destroy runs in parallel under one deadline.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(s.ctx), pluginShutdownTimeout)
 	defer cancel()
+	operationsEnded := s.operations.engine.Close()
 	var wg sync.WaitGroup
 	for name, rt := range runtimes {
 		s.enrichment.RemovePlugin(name)
@@ -850,6 +854,7 @@ func (s *PluginService) Shutdown() error {
 		})
 	}
 	wg.Wait()
+	operationsEnded()
 	// Again for what plugin_destroy wrote.
 	for name, st := range storages {
 		if err := st.Flush(); err != nil {
@@ -927,9 +932,11 @@ func (s *PluginService) unloadPlugin(name string, keepEntry bool) error {
 	s.mu.Unlock()
 
 	if hasRT {
+		ended := s.operations.engine.RemovePlugin(rt, errUnloaded)
 		if err := rt.Close(); err != nil {
 			slox.Warn(s.ctx, "plugin wasm close failed", "plugin", name, "error", err)
 		}
+		ended()
 	}
 	if hasST {
 		if err := st.Flush(); err != nil {
