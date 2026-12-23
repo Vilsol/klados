@@ -354,7 +354,7 @@ func (r *ActionRequest) check() error {
 	switch {
 	case r.Undoes != "":
 		return nil
-	case r.Plugin == "" || r.Slot == "" || r.Template == "" || r.Context == "" || r.Revision == 0 || r.Action == "":
+	case r.Plugin == "" || r.Slot == "" || r.Template == "" || r.Context == "" && r.Slot != settingsSlot || r.Revision == 0 || r.Action == "":
 		return refusal(RefusedInvalid, "the request must name the plugin, slot, template, context, revision and action")
 	case r.Row != nil && (r.Row.Name == "" || r.Row.UID == "" || r.Row.Version == 0 || len(path.IsValidPathSegmentName(r.Row.Name)) > 0 || len(path.IsValidPathSegmentName(r.Row.Namespace)) > 0):
 		return refusal(RefusedInvalid, "the row must have its object's name and uid, and its version")
@@ -495,12 +495,19 @@ func (s *PluginService) runAction(ctx context.Context, req *ActionRequest, inv *
 	// Set by the first of the effect's start and the answer: what was answered
 	// before it began never begins.
 	var begun atomic.Bool
-	out, err := Ask(ctx, s.appService, r, func(ctx context.Context, id string) (ActionOutcome, error) {
+	run := func(ctx context.Context, id string) (ActionOutcome, error) {
 		if begun.Swap(true) {
 			return ActionOutcome{}, context.Canceled
 		}
 		return c.effect.run(ctx, s, &actionCall{checkedAction: c, Context: id, Invocation: req.Invocation, request: req, subject: inv.subject})
-	})
+	}
+	var out ActionOutcome
+	var err error
+	if req.Slot == settingsSlot {
+		out, err = run(ctx, "")
+	} else {
+		out, err = Ask(ctx, s.appService, r, run)
+	}
 	// The guest may still run.
 	if op := s.answered(inv, c.writes); op != "" {
 		return ActionResult{Status: ActionRunning, Operation: op}, nil
@@ -810,6 +817,9 @@ func (s *PluginService) checkAction(ctx context.Context, req *ActionRequest, ask
 	}
 	c.mutates = c.effect.changes(act)
 
+	if req.Slot == settingsSlot {
+		return c, settingsAction(c)
+	}
 	if err := s.connected(req.Context); err != nil {
 		return c, err
 	}

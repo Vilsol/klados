@@ -20,7 +20,8 @@
     "action": { "$ref": "#/$defs/Action" },
     "actions": { "type": "array", "items": { "$ref": "#/$defs/Action" }, "description": "contextMenu: a submenu." },
     "entry": { "$ref": "#/$defs/SidebarEntry" },
-    "dialog": { "$ref": "#/$defs/Dialog" }
+    "dialog": { "$ref": "#/$defs/Dialog" },
+    "draft": { "$ref": "#/$defs/Draft" }
   },
   "examples": [
     { "model": "model/1.0", "slot": "statusBar", "template": "node-annotator-status", "value": { "t": "text", "text": "Node Annotator v1.0.0", "tone": "neutral" } }
@@ -52,6 +53,11 @@
         "text": { "type": "string", "description": "Display text." },
         "served": { "type": "boolean", "description": "false when the cluster does not serve the kind; draw plain text." }
       }
+    },
+    "Draft": {
+      "type": "object", "description": "createForm: the object that the inputs come to, for the create dialog. rev is the inputRev of the values it was made of; masked: values typed as sensitive stand as dots in it, so it can be read and not edited; error: why there is none.",
+      "required": ["gvr", "rev"], "additionalProperties": false,
+      "properties": { "gvr": { "type": "string" }, "rev": { "type": "integer", "minimum": 0 }, "yaml": { "type": "string" }, "masked": { "type": "boolean" }, "error": { "$ref": "#/$defs/ErrorText" } }
     },
     "ReadOnly": {
       "type": "object",

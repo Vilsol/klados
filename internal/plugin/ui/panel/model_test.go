@@ -98,10 +98,10 @@ func (r *restless) change() func() {
 	}
 }
 
-func (r *restless) Settings(name string) map[string]any {
-	s := r.world.Settings(name)
+func (r *restless) Settings(name string) (map[string]any, []string) {
+	s, secrets := r.world.Settings(name)
 	r.maybe()
-	return s
+	return s, secrets
 }
 
 func (r *restless) WatchSettings(name string, fn func()) func() {

@@ -16,7 +16,7 @@ import (
 // canonicalRequest checks what a window says of itself, that it draws a model
 // major klados produces, and brings it into the form ShareKey compares.
 func canonicalRequest(req realtime.PanelRequest, versions []string) (realtime.PanelRequest, error) {
-	if req.Plugin == "" || req.Slot == "" || req.TemplateID == "" || req.Context == "" {
+	if req.Plugin == "" || req.Slot == "" || req.TemplateID == "" || req.Context == "" && !aboutNoCluster(req) {
 		return req, realtime.Errorf(realtime.CodeInvalidArgument, "a panel needs a plugin, slot, template id and context")
 	}
 	major, ok := modelMajor(req.Caps.Model)

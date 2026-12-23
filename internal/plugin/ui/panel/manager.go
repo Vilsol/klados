@@ -66,8 +66,9 @@ type Config struct {
 type Plugins interface {
 	// Plugin is the active plugin of that name as it is loaded now.
 	Plugin(name string) (Plugin, bool)
-	// Settings are the plugin's settings (host.settings).
-	Settings(name string) map[string]any
+	// Settings are the plugin's settings (host.settings) but the secret ones, of
+	// which secrets has the names of those that are saved.
+	Settings(name string) (settings map[string]any, secrets []string)
 	// WatchSettings calls fn after they changed.
 	WatchSettings(name string, fn func()) (cancel func())
 	// Warn shows text on the plugin's page.
@@ -84,6 +85,8 @@ type Plugin struct {
 	Enriches func(gvr string) bool
 	// Functions are the data functions that the manifest declares, by name.
 	Functions map[string]types.DataFunction
+	// SettingDefaults are those of the settings' schema.
+	SettingDefaults map[string]any
 }
 
 func (p Plugin) function(name string) types.DataFunction {

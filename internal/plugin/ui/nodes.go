@@ -26,6 +26,7 @@ type Model struct {
 	Actions  []*Action `json:"actions,omitzero"`
 	Entry    *Entry    `json:"entry,omitzero"`
 	Dialog   *Dialog   `json:"dialog,omitzero"`
+	Draft    *Draft    `json:"draft,omitzero"`
 }
 
 // ReadOnly says a cluster is in read-only mode.

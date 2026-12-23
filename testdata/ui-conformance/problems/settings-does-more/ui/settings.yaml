@@ -1,0 +1,15 @@
+schema: ui/1.0
+slot: settings
+id: main
+label: Settings
+data:
+  nodes: {lookupAll: {gvr: core.v1.nodes}}
+blocks:
+  - text: "On ${host.cluster.name}"
+  - form:
+      id: main
+      inputs:
+        - {id: ns, label: Namespace, type: namespacePicker}
+      submit:
+        label: Save
+        apply: {object: "{'apiVersion': 'apps/v1', 'kind': 'Deployment', 'metadata': {'name': input.ns}}"}

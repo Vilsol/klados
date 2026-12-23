@@ -123,6 +123,7 @@ export interface PanelModel {
   actions?: Action[];
   entry?: SidebarEntry;
   dialog?: Dialog;
+  draft?: Draft;
 }
 /**
  * The target cluster is in read-only mode: mutating actions are disabled and forms that mutate show a callout and disable their inputs.
@@ -2112,4 +2113,14 @@ export interface Dialog {
   cancelLabel?: string;
   readOnly?: ReadOnly;
   inputRev?: number;
+}
+/**
+ * createForm: the object that the inputs come to, for the create dialog. rev is the inputRev of the values it was made of; masked: values typed as sensitive stand as dots in it, so it can be read and not edited; error: why there is none.
+ */
+export interface Draft {
+  gvr: string;
+  rev: number;
+  yaml?: string;
+  masked?: boolean;
+  error?: ErrorText;
 }

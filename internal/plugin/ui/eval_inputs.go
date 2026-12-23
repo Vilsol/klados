@@ -237,7 +237,7 @@ func (r *formRun) input(f *fieldRun, k string, readOnly bool) *FormInput {
 	case in.Sensitive:
 	case f.sent && !disabled:
 		in.Value = ev.echo(v)
-	case !e.take(f.def), n.get("default") == nil:
+	case !e.take(f.def), n.get("default") == nil && !f.set:
 	default:
 		var fits bool
 		if in.Value, fits = ev.jsonValue(v); !fits {
@@ -252,6 +252,9 @@ func (r *formRun) input(f *fieldRun, k string, readOnly bool) *FormInput {
 				in.Required = r.v == true
 			}
 		}
+	}
+	if r.savedSecret(f) {
+		in.Required, in.Placeholder = false, ev.out("Saved. Type to replace it.")
 	}
 	switch off := f.off.ok() && f.off.v == true; {
 	case off:

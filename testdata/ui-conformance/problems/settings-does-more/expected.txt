@@ -1,0 +1,6 @@
+ui/settings.yaml:1:1: /: the settings are kept in the plugin's storage, which it does not declare; add "storage": true to permissions in manifest.json
+ui/settings.yaml:5:1: /data: a settings template has no data: it shows no cluster, and does nothing but save the settings; leave it out; read host.settings
+ui/settings.yaml:6:28: /data/nodes/lookupAll/gvr: core.v1.nodes is not in permissions.resources (a lookupAll needs list and watch); add {"group": "", "version": "v1", "resource": "nodes", "verbs": ["list", "watch"]} to permissions.resources
+ui/settings.yaml:8:17: /blocks/0/text: host.cluster is not bound in a settings template: it shows no cluster; read host.settings
+ui/settings.yaml:12:38: /blocks/1/form/inputs/0/type: a settings template has no namespacePicker: it shows no cluster; take the name as text
+ui/settings.yaml:14:9: /blocks/1/form/submit: a settings template cannot have a apply action: it does nothing but save the settings; submit with saveSettings: true; beside it there may be copy and external

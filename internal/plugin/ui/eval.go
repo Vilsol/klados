@@ -81,7 +81,11 @@ type Host struct {
 	// PluginVersion is the plugin's version.
 	PluginVersion string
 	Settings      map[string]any
-	Locale        string
+	// SettingDefaults are those of the settings' schema, SecretsSaved the
+	// sensitive settings that have a value. Both are for a settings form alone.
+	SettingDefaults map[string]any
+	SecretsSaved    []string
+	Locale          string
 }
 
 // OutputState is what is known of the plugin's output for the object
@@ -290,6 +294,7 @@ type ev struct {
 
 	tables   map[string]ViewTable
 	windows  map[string]TableState
+	made     *Draft // of a createForm
 	diags    []Diagnostic
 	diagSeen map[string]bool
 	printer  *message.Printer
@@ -509,6 +514,7 @@ func (ev *ev) template(dialog string) *Result {
 	if in.Host.ReadOnly {
 		m.ReadOnly = ev.readOnly()
 	}
+	defer func() { m.Draft = ev.made }()
 	if dialog != "" {
 		m.Template = ev.t.ID + "#" + dialog
 		d := root.child("dialogs").child(dialog)

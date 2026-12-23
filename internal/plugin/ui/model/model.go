@@ -5350,6 +5350,50 @@ func (j *Dialog) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// createForm: the object that the inputs come to, for the create dialog. rev is
+// the inputRev of the values it was made of; masked: values typed as sensitive
+// stand as dots in it, so it can be read and not edited; error: why there is none.
+type Draft struct {
+	// Error corresponds to the JSON schema field "error".
+	Error *ErrorText `json:"error,omitempty"`
+
+	// Gvr corresponds to the JSON schema field "gvr".
+	Gvr string `json:"gvr"`
+
+	// Masked corresponds to the JSON schema field "masked".
+	Masked *bool `json:"masked,omitempty"`
+
+	// Rev corresponds to the JSON schema field "rev".
+	Rev int `json:"rev"`
+
+	// Yaml corresponds to the JSON schema field "yaml".
+	Yaml *string `json:"yaml,omitempty"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *Draft) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["gvr"]; raw != nil && !ok {
+		return fmt.Errorf("field gvr in Draft: required")
+	}
+	if _, ok := raw["rev"]; raw != nil && !ok {
+		return fmt.Errorf("field rev in Draft: required")
+	}
+	type Plain Draft
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if 0 > plain.Rev {
+		return fmt.Errorf("field %s: must be >= %v", "rev", 0)
+	}
+	*j = Draft(plain)
+	return nil
+}
+
 // What an empty collection shows: text, or an emptyState block.
 type Empty interface{}
 
@@ -6306,6 +6350,9 @@ type UiModelV1Json struct {
 
 	// Dialog corresponds to the JSON schema field "dialog".
 	Dialog *Dialog `json:"dialog,omitempty"`
+
+	// Draft corresponds to the JSON schema field "draft".
+	Draft *Draft `json:"draft,omitempty"`
 
 	// Entry corresponds to the JSON schema field "entry".
 	Entry *SidebarEntry `json:"entry,omitempty"`

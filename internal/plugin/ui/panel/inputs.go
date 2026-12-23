@@ -202,12 +202,12 @@ func (in *inputs) end() {
 func (in *inputs) watch() {
 	cfg := in.m.cfg
 	in.cancels = append(in.cancels, cfg.Clusters.Watch(in.req.Context, in.pokes(changedFacts)))
-	if in.deps.ReadsHost("settings") {
+	if in.readsSettings() {
 		in.cancels = append(in.cancels, cfg.Plugins.WatchSettings(in.req.Plugin, in.pokes(changedSettings)))
 	}
 	in.host = ui.Host{
 		ClusterID: in.req.Context, Namespaces: in.req.Host.Namespaces, Locale: in.req.Host.Locale,
-		Plugin: in.req.Plugin, PluginVersion: in.plugin.Version,
+		Plugin: in.req.Plugin, PluginVersion: in.plugin.Version, SettingDefaults: in.plugin.SettingDefaults,
 	}
 	if t := in.req.Target; t != nil {
 		in.host.GVR = t.GVR
@@ -343,6 +343,10 @@ func (in *inputs) outdated() []time.Time {
 	return out
 }
 
+func (in *inputs) readsSettings() bool {
+	return in.req.Slot == "settings" || in.deps.ReadsHost("settings")
+}
+
 func (in *inputs) aboutObject() bool { return in.req.Target != nil && in.req.Target.Name != "" }
 
 // refresh reads the inputs that may have changed, and tells whether the
@@ -356,10 +360,10 @@ func (in *inputs) refresh(what uint32) bool {
 		differs = !reflect.DeepEqual(in.visible(host), in.visible(in.host)) || in.kinds.changed(cfg.Clusters.Kinds(in.req.Context))
 		in.host, in.trouble = host, f.Trouble
 	}
-	if what&changedSettings != 0 && in.deps.ReadsHost("settings") {
-		s := cfg.Plugins.Settings(in.req.Plugin)
-		differs = differs || !reflect.DeepEqual(s, in.host.Settings)
-		in.host.Settings = s
+	if what&changedSettings != 0 && in.readsSettings() {
+		s, secrets := cfg.Plugins.Settings(in.req.Plugin)
+		differs = differs || !reflect.DeepEqual(s, in.host.Settings) || !slices.Equal(secrets, in.host.SecretsSaved)
+		in.host.Settings, in.host.SecretsSaved = s, secrets
 	}
 	if what&changedObject != 0 && in.aboutObject() {
 		t := in.req.Target

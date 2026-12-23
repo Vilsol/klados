@@ -292,5 +292,8 @@ func (ev *ev) dialog(d *pnode, s *bind, k string, submit *field) *Dialog {
 		errs = append(errs, ds.Errors...)
 	}
 	r.finish(errs)
+	if submit != nil {
+		ev.made = ev.draft(submit.node, r)
+	}
 	return out
 }
