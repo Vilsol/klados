@@ -420,3 +420,50 @@ func TestOperationAnswersThatAreWrong(t *testing.T) {
 		}
 	}
 }
+
+// A step that does not return is stopped, and its operation with it.
+func TestOperationThatNeverReturns(t *testing.T) {
+	r := newActionRig(t, map[string][]string{"core.v1.pods": {"delete"}}, plugin.Limits{CommandTimeout: time.Second}, nil)
+	call := plugin.ActionCall{ID: "work", Invocation: "invocation-number-1", Context: kindA, Mutates: true, Writes: &plugin.Writes{}, Args: map[string]any{"pods": []any{"a", "loop", "b"}}}
+	first, err := r.Action(t.Context(), call)
+	testza.AssertNoError(t, err)
+	f := follow("o1", r)
+	f.Call, f.First = call, first
+	over := make(chan string, 1)
+	f.Ended = func(_ plugin.ActionAnswer, err error) { over <- err.Error() }
+	o := plugin.NewOperations()
+	o.Start(t.Context(), f.OperationRun)
+	testza.AssertContains(t, <-over, "plugin_action timed out after 1s")
+	testza.AssertEqual(t, []string{"k8s.delete default/a"}, noted(call.Writes))
+	active, _ := r.State()
+	testza.AssertFalse(t, active)
+}
+
+// A step is stopped in the middle of a write: it was sent, and has no answer.
+func TestOperationIsStoppedInTheMiddleOfAWrite(t *testing.T) {
+	r := newActionRig(t, map[string][]string{"core.v1.pods": {"delete"}}, plugin.Limits{}, nil)
+	call := plugin.ActionCall{ID: "work", Invocation: "invocation-number-1", Context: kindA, Mutates: true, Writes: &plugin.Writes{}, Args: map[string]any{"pods": []any{"a", "b", "c"}}}
+	first, err := r.Action(t.Context(), call)
+	testza.AssertNoError(t, err)
+	sent := make(chan struct{})
+	r.k8s.mu.Lock()
+	r.k8s.answer = func(ctx context.Context, _ string) error {
+		testza.AssertNoError(t, plugin.LetOut(ctx))
+		close(sent)
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	r.k8s.mu.Unlock()
+	f, o := follow("o1", r), plugin.NewOperations()
+	f.Call, f.First = call, first
+	o.Start(t.Context(), f.OperationRun)
+	<-sent
+	wait := o.RemovePlugin(r, errors.New("the plugin was reloaded"))
+	testza.AssertNoError(t, r.Close())
+	wait()
+	testza.AssertEqual(t, []string{": the plugin was reloaded"}, f.ended())
+	list := call.Writes.Close()
+	testza.AssertEqual(t, 2, len(list))
+	testza.AssertTrue(t, list[1].Sent)
+	testza.AssertNotNil(t, list[1].Err)
+}

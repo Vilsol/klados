@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
@@ -215,6 +216,36 @@ func TestOperation_LostWrite(t *testing.T) {
 	op := d.until(d.begin("tidy"), ended)
 	testza.AssertEqual(t, ActionUncertain, op.Status)
 	testza.AssertContains(t, op.Result, "No answer came to this, which may still take effect: deleting b (pods)")
+}
+
+// Whoever clicked was told that it ended early, so no operation begins
+// of it, and what its plugin does to clean up is not sent.
+func TestOperation_AfterTheAnswer(t *testing.T) {
+	undo := `, undo: "[{'method': 'k8s.patch', 'req': {'gvr': 'core.v1.pods', 'namespace': 'default', 'name': 'web', 'body': {'spec': {'x': 1}}}}]"`
+	d := newOperator(t, strings.Replace(work("tidy", true, "'a', 'b'"), "}}", undo+"}}", 1))
+	req := d.agreed("tidy")
+	arrived, release := make(chan struct{}, 10), make(chan struct{})
+	d.api.hook(func(r *http.Request) {
+		if r.URL.Path == podPath("a") {
+			arrived <- struct{}{}
+			<-release
+		}
+	})
+	got := make(chan ActionResult, 1)
+	go func() { got <- d.svc.RunAction(context.Background(), req) }()
+	<-arrived
+	d.outage.Refuse()
+	res := <-got
+	testza.AssertEqual(t, ActionFailed, res.Status, res.Message)
+	close(release)
+	d.outage.Restore()
+	rt, _ := d.svc.runtime("pp")
+	for range 2 {
+		_, err := rt.Action(t.Context(), plugin.ActionCall{ID: "act-echo", Context: d.id})
+		testza.AssertNoError(t, err)
+	}
+	testza.AssertEqual(t, 0, len(d.svc.Operations()))
+	testza.AssertEqual(t, 0, len(d.api.writes))
 }
 
 func TestOperation_SaysNoMoreThanItMay(t *testing.T) {
