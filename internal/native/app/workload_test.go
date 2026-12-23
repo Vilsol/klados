@@ -149,14 +149,11 @@ func TestDownloadOfALog(t *testing.T) {
 	u.click("button", "Show only the lines that match")
 	u.click("button", "Download the log")
 	u.click("menuitem", "Lines shown here: 10")
-	u.until("the second file", func() bool { return len(downloads(t)) == 2 })
-	u.sees("group", "Saved to ~/Downloads/…")
-	for _, f := range downloads(t) {
-		if part, err := os.ReadFile(filepath.Join(os.Getenv("HOME"), "Downloads", f.Name())); err == nil && f.Name() != filepath.Base(path) {
-			testza.AssertEqual(t, 10, strings.Count(string(part), "\n"))
-			testza.AssertContains(t, string(part), "line 2999\n")
-		}
-	}
+	part := u.wait("group", "Saved to ~/Downloads/…", "for the second file", func(h thing) bool { return !h.hidden && h.Label != said }).Label
+	text, err = os.ReadFile(filepath.Join(os.Getenv("HOME"), strings.TrimPrefix(part, "Saved to ~")))
+	must(t, err)
+	testza.AssertEqual(t, 10, strings.Count(string(text), "\n"))
+	testza.AssertContains(t, string(text), "line 2999\n")
 	u.click("button", "Close the search")
 
 	// From the palette; it is held up, and stopped in the status bar.

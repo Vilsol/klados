@@ -482,3 +482,23 @@ func TestFilterBeforeTheListIsThere(t *testing.T) {
 		u.sees("text", "pull")
 	})
 }
+
+func TestScreensOfAListThatComes(t *testing.T) {
+	if os.Getenv("NATIVE_SCREENSHOTS") == "" {
+		t.Skip("NATIVE_SCREENSHOTS names no directory")
+	}
+	for _, theme := range []string{"dark", "light"} {
+		t.Run(theme, func(t *testing.T) {
+			m := uitest.New(t, two())
+			settings(t, `{"theme":"`+theme+`"}`)
+			held, release := m.Clusters["prod"].Hold(func(q *http.Request) bool { return q.URL.Path == "/version" || q.URL.Path == "/readyz" })
+			defer release()
+			u := start(t, m)
+			u.click("item", "prod")
+			<-held
+			u.types("/web")
+			u.sees("text", "web")
+			u.client.shot("filter-early-"+theme, 1)
+		})
+	}
+}
