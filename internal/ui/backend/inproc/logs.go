@@ -21,16 +21,20 @@ func (b *Backend) ReadLog(ctx context.Context, pod logs.Pod, page logs.PageOptio
 // any other when the cluster goes down.
 func (b *Backend) FollowLog(ctx context.Context, pod logs.Pod, opts logs.LogOptions, fn func(logs.Batch), ended func(error)) {
 	opts.Follow, opts.Timestamps = true, true
+	batch := logBatch
+	if opts.Hold > 0 {
+		batch = opts.Hold
+	}
 	read(ctx, b, pod.Context, func(ctx context.Context, id string) (struct{}, error) {
 		pod.Context = id
 		stream, err := b.app.LogStreamer().Open(ctx, pod, opts)
 		if err != nil {
 			return struct{}{}, err
 		}
-		for batch, ok := stream.Lines(logBatch); ok; batch, ok = stream.Lines(logBatch) {
+		for lines, ok := stream.Lines(batch); ok; lines, ok = stream.Lines(batch) {
 			taken := make(chan struct{})
 			b.deliver(ctx, func() {
-				fn(batch)
+				fn(lines)
 				close(taken)
 			})
 			select {

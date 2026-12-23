@@ -8,6 +8,7 @@
 package logview
 
 import (
+	"slices"
 	"time"
 	"unicode/utf8"
 	"unsafe"
@@ -35,10 +36,10 @@ var DefaultLimits = Limits{Lines: 500_000, Bytes: 128 << 20}
 
 // Line is a line as it comes.
 type Line struct {
-	// Prefix is shown before the text: which container it is from.
-	Prefix string
-	Time   time.Time // zero for none
-	Text   []byte
+	// From is whose line it is, of those that View.Origin names, 0 for nobody's.
+	From int
+	Time time.Time // zero for none
+	Text []byte
 	// Note is a remark of klados' own.
 	Note bool
 }
@@ -50,6 +51,7 @@ type rec struct {
 	n     uint32
 	runs  int32 // index into the chunk's, -1 for an unstyled line
 	ts    int64 // Unix nanoseconds, 0 for none
+	from  uint32
 	flags uint8
 }
 
@@ -73,12 +75,12 @@ type Store struct {
 	lines  []rec
 	base   int64 // number of lines[0]
 	bytes  int
-	gone   int // lines dropped
-	older  int // how often lines were put before the first
+	gone   int  // lines dropped
+	older  int  // how often lines were put before the first
+	shared bool // a snapshot has lines too
 
-	p       vtparse.Parser
-	sink    styleSink
-	scratch []byte
+	p    vtparse.Parser
+	sink styleSink
 }
 
 // NewStore is an empty store.
@@ -111,6 +113,61 @@ func (s *Store) Prepend(lines []Line) int {
 	return len(lines) - from
 }
 
+// Merge puts lines, which are in the order of their times, among those that are
+// there by time, each behind the last one of its own; one without a time goes
+// with the one before. It returns how many of them had room. The lines from
+// number at on have other numbers then, that of line at+i is to[i].
+func (s *Store) Merge(lines []Line) (room int, at int64, to []int64) {
+	first := slices.IndexFunc(s.lines, func(r rec) bool { return r.ts != 0 })
+	if first >= 0 {
+		older := 0
+		for older < len(lines) && (lines[older].Time.IsZero() || lines[older].Time.UnixNano() < s.lines[first].ts) {
+			older++
+		}
+		// What was written before lines that were dropped would stand alone.
+		if older > 0 && s.gone == 0 {
+			room = s.Prepend(lines[:older])
+		}
+		lines = lines[older:]
+	}
+	_, at = s.Range()
+	if len(lines) == 0 {
+		return room, at, nil
+	}
+	room += len(lines)
+	i := len(s.lines)
+	if start := lines[0].Time; !start.IsZero() {
+		for j := i - 1; j >= 0; j-- {
+			if ts := s.lines[j].ts; ts > start.UnixNano() {
+				i = j
+			} else if ts != 0 {
+				break
+			}
+		}
+	}
+	tail := slices.Clone(s.lines[i:])
+	if len(tail) > 0 && s.shared {
+		s.lines, s.shared = slices.Clone(s.lines), false
+	}
+	s.lines = s.lines[:i]
+	at = s.base + int64(i)
+	for _, l := range lines {
+		for !l.Time.IsZero() && len(to) < len(tail) && tail[len(to)].ts <= l.Time.UnixNano() {
+			to = append(to, s.base+int64(len(s.lines)))
+			s.lines = append(s.lines, tail[len(to)-1])
+		}
+		s.lines = append(s.lines, s.put(l))
+	}
+	for _, r := range tail[len(to):] {
+		to = append(to, s.base+int64(len(s.lines)))
+		s.lines = append(s.lines, r)
+	}
+	if len(s.lines) > s.limits.Lines || s.bytes > s.limits.Bytes {
+		s.drop()
+	}
+	return room, at, to
+}
+
 // Full: there is no room for older lines.
 func (s *Store) Full() bool {
 	return s.gone > 0 || len(s.lines) >= s.limits.Lines || s.bytes >= s.limits.Bytes
@@ -124,7 +181,7 @@ func (s *Store) Bytes() int { return s.bytes }
 
 // put stores the text of a line.
 func (s *Store) put(l Line) rec {
-	r := rec{runs: -1}
+	r := rec{runs: -1, from: uint32(l.From)}
 	if !l.Time.IsZero() {
 		r.ts = l.Time.UnixNano()
 	}
@@ -134,10 +191,6 @@ func (s *Store) put(l Line) rec {
 	line := l.Text
 	if n := len(line); n > 0 && line[n-1] == '\r' {
 		line = line[:n-1]
-	}
-	if l.Prefix != "" {
-		s.scratch = append(append(s.scratch[:0], l.Prefix...), line...)
-		line = s.scratch
 	}
 	var runs []term.Run
 	for _, c := range line {
@@ -200,7 +253,7 @@ func (s *Store) drop() {
 // Clear forgets all lines, and that there were any.
 func (s *Store) Clear() {
 	s.base += int64(len(s.lines)) // no number is used twice
-	s.chunks, s.lines, s.bytes, s.gone = nil, nil, 0, 0
+	s.chunks, s.lines, s.bytes, s.gone, s.shared = nil, nil, 0, 0, false
 }
 
 // Len is the number of lines kept.
@@ -214,6 +267,7 @@ type Stored struct {
 	Text  string
 	Runs  []term.Run
 	Time  time.Time // zero for none
+	From  int
 	ASCII bool
 	Note  bool
 }
@@ -226,7 +280,7 @@ func (s *Store) Line(n int64) (Stored, bool) {
 	}
 	r := s.lines[i]
 	c := s.chunks[r.chunk]
-	l := Stored{Text: textOf(c.text, r), ASCII: r.flags&nonASCII == 0, Note: r.flags&note != 0}
+	l := Stored{Text: textOf(c.text, r), From: int(r.from), ASCII: r.flags&nonASCII == 0, Note: r.flags&note != 0}
 	if r.runs >= 0 {
 		l.Runs = c.runs[r.runs]
 	}
@@ -257,6 +311,7 @@ func (s *Store) snapshot() snapshot {
 			texts[i] = c.text
 		}
 	}
+	s.shared = true
 	return snapshot{base: s.base, lines: s.lines, texts: texts}
 }
 

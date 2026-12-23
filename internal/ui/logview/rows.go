@@ -1,6 +1,7 @@
 package logview
 
 import (
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -26,53 +27,75 @@ type decoded struct {
 	cells    []term.Cell
 	clusters map[int]string
 	starts   []int // the first cell of each row
-	prefix   int   // cells of the time
+	prefix   int   // cells before the text: its time, and where it is from
 	cols     int
 	wrap     bool
 	stamps   bool
-	levels   bool
+	plain    bool
+	// opens: it is JSON that can be opened, and opened that it was. fields are
+	// the first cells of its fields then, each in a row of its own.
+	opens, opened bool
+	fields        []int
 }
 
 func (v *View) decode(n int64) *decoded {
-	if d := v.decoded[n]; d != nil && d.stamps == v.stamps && d.levels == v.levels && d.wrap == v.wrap && (!v.wrap || d.cols == v.cols) {
+	if d := v.decoded[n]; d != nil && d.stamps == v.stamps && d.plain == v.plain && d.wrap == v.wrap && d.opened == v.opened[n] && (!v.wrap || d.cols == v.cols) {
 		return d
 	}
 	if v.decoded == nil || len(v.decoded) > keptLines || v.cells > keptCells {
 		v.decoded, v.cells = map[int64]*decoded{}, 0
 	}
 	l, _ := v.S.Line(n)
-	d := &decoded{Stored: l, num: n, cols: v.cols, wrap: v.wrap, stamps: v.stamps, levels: v.levels, starts: []int{0}}
+	d := &decoded{Stored: l, num: n, cols: v.cols, wrap: v.wrap, stamps: v.stamps, plain: v.plain, opened: v.opened[n], starts: []int{0}}
 	runs := l.Runs
 	switch {
 	case l.Note:
 		runs = noteStyle
-	case runs == nil && v.levels:
-		runs = levelRuns(l.Text)
+	case runs == nil && !v.plain:
+		runs = highlight(l.Text)
 	}
+	d.opens = !v.plain && !l.Note && isJSON(l.Text)
 	if v.stamps && !l.Time.IsZero() {
 		for _, r := range l.Time.Format(stampLayout) {
 			d.cells = append(d.cells, term.Cell{R: r, Fg: faint})
 		}
-		d.prefix = len(d.cells)
 	}
-	if !l.ASCII {
+	if o := v.origin(l.From); o.Label != "" {
+		label := term.StyledLine{Text: o.Label, Runs: []term.Run{{Fg: o.Color}}}
+		d.cells = label.Cells(d.cells, nil)
+	}
+	d.prefix = len(d.cells)
+	if !l.ASCII || d.opened {
 		d.clusters = map[int]string{}
 	}
 	styled := term.StyledLine{Text: l.Text, Runs: runs}
 	d.cells = styled.Cells(d.cells, d.clusters)
 	if v.wrap {
-		d.breakRows()
+		d.breakRows(0, len(d.cells))
+	}
+	if d.opens && d.opened {
+		for _, f := range fieldsOf(l.Text) {
+			from := len(d.cells)
+			d.starts, d.fields = append(d.starts, from), append(d.fields, from)
+			d.cells = f.Cells(d.cells, d.clusters)
+			if v.wrap {
+				d.breakRows(from, len(d.cells))
+			}
+		}
 	}
 	v.decoded[n] = d
 	v.cells += len(d.cells)
 	return d
 }
 
-// breakRows wraps the line. Its further rows begin below its text, beside the
-// time, if there is room.
-func (d *decoded) breakRows() {
+// breakRows wraps some cells of the line. Its further rows begin below its text,
+// beside the time, if there is room.
+func (d *decoded) breakRows(from, to int) {
 	x := 0
-	for i := 0; i < len(d.cells); i++ {
+	if from > 0 {
+		x = d.indent()
+	}
+	for i := from; i < to; i++ {
 		w := d.cells[i].Width()
 		if x+w > d.cols && x > d.indent() {
 			d.starts = append(d.starts, i)
@@ -90,6 +113,14 @@ func (d *decoded) indent() int {
 	return d.prefix
 }
 
+// shift is the column that a row begins in.
+func (d *decoded) shift(sub int) int {
+	if sub == 0 {
+		return 0
+	}
+	return d.indent()
+}
+
 func (d *decoded) end(sub int) int {
 	if sub+1 < len(d.starts) {
 		return d.starts[sub+1]
@@ -97,58 +128,12 @@ func (d *decoded) end(sub int) int {
 	return len(d.cells)
 }
 
-// levelsOf are the words for levels, with their colours.
-var levelsOf = []struct {
-	word  string
-	color term.Color
-	attr  term.Attr
-}{
-	{"panic", term.Indexed(9), term.AttrBold}, {"fatal", term.Indexed(9), term.AttrBold}, {"error", term.Indexed(9), term.AttrBold}, {"err", term.Indexed(9), term.AttrBold},
-	{"warning", term.Indexed(11), 0}, {"warn", term.Indexed(11), 0},
-	{"info", term.Indexed(10), 0},
-	{"debug", term.Indexed(14), 0}, {"trace", term.Indexed(14), 0},
-}
-
-// levelRuns colours the first word for a level near the start of a line:
-// "level=error", "ERROR", `"level":"warn"`.
-func levelRuns(text string) []term.Run {
-	head := lowerASCII(text[:min(len(text), 160)])
-	from, to := -1, 0
-	var style term.Run
-	for _, l := range levelsOf {
-		for i := 0; ; {
-			j := strings.Index(head[i:], l.word)
-			if j < 0 {
-				break
-			}
-			a, b := i+j, i+j+len(l.word)
-			if (a == 0 || !isWord(head[a-1])) && (b == len(head) || !isWord(head[b])) {
-				if from < 0 || a < from {
-					from, to, style = a, b, term.Run{Fg: l.color, Attr: l.attr}
-				}
-				break
-			}
-			i = b
-		}
-	}
-	if from < 0 {
-		return nil
-	}
-	style.Off = uint32(from)
-	runs := []term.Run{style, {Off: uint32(to)}}
-	if from > 0 {
-		runs = append([]term.Run{{}}, runs...)
-	}
-	return runs
-}
-
-func isWord(c byte) bool { return c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' }
-
 func (v *View) rowsOf(i int) int {
-	if !v.wrap {
+	n := v.line(i)
+	if !v.wrap && !v.opened[n] {
 		return 1
 	}
-	return len(v.decode(v.line(i)).starts)
+	return len(v.decode(n).starts)
 }
 
 // Row is a row as it is drawn.
@@ -178,12 +163,8 @@ func (v *View) Rows() []Row {
 			continue
 		}
 		d := v.decode(v.line(i))
-		r.Line, r.Sub, r.from, r.to, r.shift = d, sub, d.starts[sub], d.end(sub), -d.starts[sub]
-		if sub > 0 {
-			r.shift += d.indent()
-		} else if !v.wrap {
-			r.from, r.shift = v.left, -v.left
-		}
+		r.Line, r.Sub, r.from, r.to, r.shift = d, sub, d.starts[sub], d.end(sub), d.shift(sub)-d.starts[sub]-v.left
+		r.from = max(r.from, -r.shift)
 		r.to = min(r.to, v.cols-r.shift)
 		r.Cells = append(r.Cells[:0], make([]term.Cell, v.cols)...)
 		if r.from < r.to {
@@ -274,7 +255,7 @@ func (v *View) PosAt(r *Row, col int) Pos {
 	if r.Line == nil {
 		return Pos{v.lastShown(), toTheEnd}
 	}
-	return Pos{r.Line.num, max(col-r.shift, 0)}
+	return Pos{r.Line.num, max(col-r.shift, r.Line.starts[r.Sub])}
 }
 
 // Select selects from one place to another, both in it, in either order, by
@@ -340,10 +321,7 @@ func (v *View) SelectLines(n int) {
 	}
 	from, to := v.sel.a, v.sel.b
 	if !v.sel.active {
-		from = Pos{Line: v.lastShown()}
-		if v.isAt && v.at >= v.top && v.at <= from.Line {
-			from.Line = v.at
-		}
+		from = Pos{Line: v.Here()}
 		to = from
 	} else {
 		to.Line = v.line(min(max(v.index(to.Line)+n, 0), v.Lines()-1))
@@ -416,7 +394,7 @@ func (v *View) SelectedText() string {
 			if v.stamps && !l.Time.IsZero() {
 				out.WriteString(l.Time.Format(stampLayout))
 			}
-			out.WriteString(l.Text)
+			out.WriteString(v.origin(l.From).Label + l.Text)
 			continue
 		}
 		d := v.decode(n)
@@ -429,6 +407,9 @@ func (v *View) SelectedText() string {
 		}
 		row := term.RowView{Cells: d.cells, Clusters: d.clusters}
 		for x := from; x < to; x++ {
+			if _, on := slices.BinarySearch(d.fields, x); on && x > from {
+				out.WriteByte('\n')
+			}
 			if d.cells[x].Attr&term.AttrWideCont == 0 {
 				out.WriteString(row.Text(x))
 			}
@@ -442,8 +423,13 @@ func (v *View) SelectedFrom() (Pos, bool) { return v.sel.a, v.sel.active }
 
 // FoundText is the text of the line that the search is at.
 func (v *View) FoundText() string {
-	l, _ := v.S.Line(v.at)
-	return l.Text
+	return v.textOf(v.at)
+}
+
+// textOf is a line with where it is from.
+func (v *View) textOf(n int64) string {
+	l, _ := v.S.Line(n)
+	return v.origin(l.From).Label + l.Text
 }
 
 // LastText is the text of the last row in view that has any.
@@ -451,5 +437,77 @@ func (v *View) LastText() string {
 	if v.Lines() == 0 {
 		return ""
 	}
-	return v.decode(v.lastShown()).Text
+	return v.textOf(v.lastShown())
 }
+
+// Here is the line that the user is at: the last one they selected, the one that
+// the search is at, or the last one in view.
+func (v *View) Here() int64 {
+	switch {
+	case v.sel.active:
+		return v.sel.b.Line
+	case v.isAt && v.at >= v.top && v.at <= v.lastShown():
+		return v.at
+	}
+	return v.lastShown()
+}
+
+// Walk selects the line by lines after the one that the user is at, or that one
+// if none was selected.
+func (v *View) Walk(by int) {
+	if v.Lines() == 0 {
+		return
+	}
+	n := v.Here()
+	if v.sel.active {
+		n = v.line(min(max(v.index(n)+by, 0), v.Lines()-1))
+	}
+	v.Select(Pos{Line: n}, Pos{Line: n}, WholeLines)
+	v.Reveal(n)
+}
+
+// Opens says whether a line can be opened, and whether it is.
+func (v *View) Opens(n int64) (can, open bool) {
+	if _, ok := v.S.Line(n); !ok || v.plain {
+		return false, false
+	}
+	return v.decode(n).opens, v.opened[n]
+}
+
+// Open shows the fields of a line that is JSON below it, or folds them again.
+func (v *View) Open(n int64, open bool) {
+	if can, is := v.Opens(n); !can || is == open {
+		return
+	}
+	if v.changes++; !open {
+		delete(v.opened, n)
+		if n == v.top {
+			v.sub = min(v.sub, len(v.decode(n).starts)-1)
+		}
+		v.Sync()
+		return
+	}
+	if v.opened == nil {
+		v.opened = map[int64]bool{}
+	}
+	v.opened[n], v.follow = true, false
+	// As much of it is to be in view as there is room for.
+	rows, last := -v.sub, v.index(n)
+	for i := v.index(v.top); i < last; i++ {
+		rows += v.rowsOf(i)
+	}
+	if by := min(rows, rows+v.rowsOf(last)-v.page); by > 0 {
+		v.ScrollRows(by)
+	}
+	v.Sync()
+}
+
+// Fold folds all lines that were opened.
+func (v *View) Fold() {
+	v.opened, v.sub = nil, 0
+	v.changes++
+	v.Sync()
+}
+
+// Opened says whether any line is.
+func (v *View) Opened() bool { return len(v.opened) > 0 }

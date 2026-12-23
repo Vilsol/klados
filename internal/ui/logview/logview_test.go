@@ -25,6 +25,9 @@ type rig struct {
 func newRig(t testing.TB, limits Limits, cols, rows int) *rig {
 	r := &rig{TB: t, posted: make(chan func(), 64)}
 	r.View = NewView(NewStore(limits), func(fn func()) { r.posted <- fn }, func() { r.news++ })
+	for range 3 {
+		r.AddOrigin(Origin{})
+	}
 	r.SetSize(cols, rows)
 	return r
 }
@@ -82,15 +85,16 @@ var noon = time.Date(2026, 12, 15, 12, 0, 0, 123456789, time.UTC)
 
 func TestStoreReadsLines(t *testing.T) {
 	s := NewStore(DefaultLimits)
-	s.Append(Line{Prefix: "[app] ", Time: noon, Text: []byte("\x1b[31mred\x1b[0m plain\r")})
+	s.Append(Line{From: 3, Time: noon, Text: []byte("\x1b[31mred\x1b[0m plain\r")})
 	s.Append(Line{Text: []byte("a\tb \x1b[2J\x07Größe 文")})
 	s.Append(Line{Text: []byte("restarted"), Note: true})
 
 	l, ok := s.Line(0)
 	testza.AssertTrue(t, ok)
-	testza.AssertEqual(t, "[app] red plain", l.Text)
+	testza.AssertEqual(t, "red plain", l.Text)
+	testza.AssertEqual(t, 3, l.From)
 	testza.AssertTrue(t, noon.Equal(l.Time) && l.ASCII && !l.Note)
-	testza.AssertEqual(t, []term.Run{{}, {Off: 6, Fg: term.Indexed(1)}, {Off: 9}}, l.Runs)
+	testza.AssertEqual(t, []term.Run{{Fg: term.Indexed(1)}, {Off: 3}}, l.Runs)
 	l, _ = s.Line(1)
 	testza.AssertEqual(t, "a       b Größe 文", l.Text)
 	testza.AssertTrue(t, l.Time.IsZero() && !l.ASCII && l.Runs == nil)
@@ -214,7 +218,7 @@ func TestFollow(t *testing.T) {
 func TestWrap(t *testing.T) {
 	r := newRig(t, DefaultLimits, 30, 6)
 	r.SetWrap(true)
-	r.SetLevels(false)
+	r.SetFormats(false)
 	r.add("0123456789012345678901234567890123456789", "short", "", "文文文文文文文文文文文文文文文文", "end")
 	testza.AssertEqual(t, []string{"0123456789", "short", "", strings.Repeat("文", 15), "文", "end"}, r.shown())
 	r.ScrollRows(-1)
@@ -341,7 +345,7 @@ func TestSearch(t *testing.T) {
 
 func TestSelect(t *testing.T) {
 	r := newRig(t, DefaultLimits, 40, 5)
-	r.SetLevels(false)
+	r.SetFormats(false)
 	r.S.Append(Line{Time: noon, Text: []byte("GET /api/v1 took 12ms")})
 	r.add("文字 und 👩‍💻 mehr", "", "last")
 	at := func(row, col int) Pos { return r.PosAt(&r.Rows()[row], col) }
@@ -377,19 +381,6 @@ func TestSelect(t *testing.T) {
 	r.SelectLines(-1)
 	r.SelectLines(1)
 	testza.AssertEqual(t, "\nlast", r.SelectedText())
-}
-
-func TestLevels(t *testing.T) {
-	for text, want := range map[string]string{
-		"level=error msg=x": "error", `{"level":"warn"}`: "warn", "INFO start error": "INFO", "terror informed": "",
-		"E1203 err=nil": "err", "x debugging": "",
-	} {
-		got := ""
-		if runs := levelRuns(text); runs != nil {
-			got = text[runs[len(runs)-2].Off:runs[len(runs)-1].Off]
-		}
-		testza.AssertEqual(t, want, got, text)
-	}
 }
 
 // TestLikeOneLongPage does things at random and compares the rows with those
