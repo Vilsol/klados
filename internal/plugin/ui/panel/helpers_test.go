@@ -21,6 +21,7 @@ import (
 	"github.com/Vilsol/klados/internal/plugin/types"
 	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/resource"
 	"github.com/Vilsol/klados/internal/realtime/realtimetest"
 	"github.com/Vilsol/klados/internal/testenv"
 )
@@ -87,6 +88,22 @@ type world struct {
 	settingsSubs, factsSubs subs
 	outputSubs              map[plugin.OutputRef]*subs
 	views                   *realtimetest.Views
+	fields                  []resource.OverviewField // of pods
+	columnSubs              subs
+}
+
+func (w *world) overview() []resource.OverviewField {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.fields
+}
+
+func (w *world) Descriptor(string) *resource.Descriptor {
+	return &resource.Descriptor{OverviewFields: w.overview()}
+}
+
+func (w *world) OnColumnsChanged(fn func(string)) func() {
+	return w.columnSubs.add(func() { fn("core.v1.pods") })
 }
 
 type fakeObject struct {
@@ -102,7 +119,7 @@ func newWorld(t testing.TB) *world {
 		objects: map[realtime.ObjectRef]*fakeObject{}, outputs: map[plugin.OutputRef]plugin.Output{},
 		outputSubs: map[plugin.OutputRef]*subs{}, views: realtimetest.NewViews(),
 	}
-	w.m = New(context.Background(), Config{Plugins: w, Clusters: w, Outputs: w, Objects: fakeObjects{w}, Views: w.views})
+	w.m = New(context.Background(), Config{Plugins: w, Clusters: w, Outputs: w, Objects: fakeObjects{w}, Views: w.views, Descriptors: w})
 	return w
 }
 
@@ -208,7 +225,7 @@ func (f fakeWatch) Current() (*realtime.Record, realtime.Status) {
 func (f fakeWatch) Subscribe(fn func()) func() { return f.o.add(fn) }
 
 func (f fakeObjects) Watch(_ context.Context, ref realtime.ObjectRef, _ realtime.Fidelity, cells []string) (realtime.ObjectWatch, func(), error) {
-	testza.AssertEqual(f.t, 0, len(cells), "a panel requires no cells")
+	testza.AssertEqual(f.t, cellsOf(f.overview()), cells, "a panel requires no cells but those that it shows")
 	o := f.object(ref)
 	f.locked(func() { o.holds++; f.watched++ })
 	return fakeWatch{f.world, o}, sync.OnceFunc(func() { f.locked(func() { o.holds-- }) }), nil

@@ -5,6 +5,7 @@ import CodeSourceBlock from "./CodeSourceBlock.svelte";
 import EventsBlock from "./EventsBlock.svelte";
 import LogsBlock from "./LogsBlock.svelte";
 import MetadataBlock from "./MetadataBlock.svelte";
+import OverviewBlock from "./OverviewBlock.svelte";
 import RelatedBlock from "./RelatedBlock.svelte";
 import TerminalBlock from "./TerminalBlock.svelte";
 import YamlBlock from "./YamlBlock.svelte";
@@ -14,6 +15,7 @@ registerBlocks({
   events: EventsBlock,
   logs: LogsBlock,
   metadata: MetadataBlock,
+  overview: OverviewBlock,
   related: RelatedBlock,
   terminal: TerminalBlock,
   yaml: YamlBlock,

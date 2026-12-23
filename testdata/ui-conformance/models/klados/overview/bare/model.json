@@ -36,7 +36,7 @@
         {
           "t": "text",
           "k": "3.1",
-          "text": "No labels",
+          "text": "No labels.",
           "tone": "neutral"
         }
       ],
@@ -66,7 +66,7 @@
         {
           "t": "text",
           "k": "4.1",
-          "text": "No annotations",
+          "text": "No annotations.",
           "tone": "neutral"
         }
       ],

@@ -20,6 +20,7 @@ import {takeSearch} from "$lib/realtime/list-search";
 import type {APIResource} from "$api/github.com/Vilsol/klados/internal/cluster/index.js";
 import type {Action, Ref} from "../../ui/model";
 import {descriptorRegistry} from "$lib/registry";
+import {portForwardDialogStore} from "$lib/stores/portForwardDialog.svelte";
 import {handlersAt} from "../handlers";
 
 const PODS = "core.v1.pods";
@@ -107,9 +108,15 @@ describe("what a template's values and actions do in the app", () => {
     expect(push).toHaveBeenCalledWith("/c/k1/p/tools/fleet?zone=a+b&max=3");
   });
 
-  it("say what klados does not show yet", () => {
-    run({kind: "openPanel", panel: "portForward"});
-    expect(notify).toHaveBeenCalledTimes(1);
-    expect(push).not.toHaveBeenCalled();
+  it("ask for a port-forward", () => {
+    run({kind: "openPanel", panel: "portForward", port: 8080});
+    expect(portForwardDialogStore.target).toEqual(expect.objectContaining({context: "k1", port: 8080}));
+  });
+
+  it("show a container of their object in the tab of its page", () => {
+    const oncontainer = vi.fn(() => true);
+    run({kind: "openPanel", panel: "logs", container: "app"}, {...at, oncontainer} as never);
+    expect(oncontainer).toHaveBeenCalledWith("logs", "app");
+    expect(GetResource).not.toHaveBeenCalled();
   });
 });

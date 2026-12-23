@@ -149,6 +149,10 @@ func (at Place) body(id string, v *panelview.Value, name, more string) gui.View 
 
 // action is a link that runs an action, or says why it does not.
 func (at Place) action(id string, a *model.Action, says, more string, content ...gui.View) gui.View {
+	return at.does(id, gui.AccessRoleLink, a, says, more, content...)
+}
+
+func (at Place) does(id string, role gui.AccessRole, a *model.Action, says, more string, content ...gui.View) gui.View {
 	run := at.Panel.actions
 	off := run.Off(a)
 	if off != "" {
@@ -158,7 +162,7 @@ func (at Place) action(id string, a *model.Action, says, more string, content ..
 			more = panelview.Plain(a.Label)
 		}
 	}
-	return Press{ID: id, Role: gui.AccessRoleLink, Says: says, More: more, Off: off != "", Do: func(*gui.Window) { run.Run(a) }}.View(at, content...)
+	return Press{ID: id, Role: role, Says: says, More: more, Off: off != "", Do: func(*gui.Window) { run.Run(a) }}.View(at, content...)
 }
 
 // says is a value in words, for the name of a link around it, with what its
@@ -587,7 +591,7 @@ func (at Place) chips(id string, d *model.ValueChips, says string) gui.View {
 				Do: func(w *gui.Window) { open(w, ref) },
 			}.View(at, at.In(at.Width-14).Silent(chip.Text, Ink{Size: small, Color: t.Text}, false))}
 		} else if chip.OnClick != nil && at.Panel.actions.Can(chip.OnClick) {
-			cfg.Content = []gui.View{at.action(part, chip.OnClick, panelview.Clean(chip.Text), tip, at.badge(chip.Text, tone, false, "", Ink{Size: small}))}
+			cfg.Content = []gui.View{at.does(part, gui.AccessRoleButton, chip.OnClick, panelview.Clean(chip.Text), tip, at.badge(chip.Text, tone, false, "", Ink{Size: small}))}
 		} else {
 			cfg.Content = []gui.View{at.badge(chip.Text, tone, false, tip, Ink{Size: small})}
 			if tip != "" {

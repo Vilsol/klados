@@ -201,6 +201,7 @@ type reading struct {
 	st     realtime.Status
 	why    string // it lacks some of what was asked for
 	cells  []string
+	own    []string // those of cells that klados computes itself, at once
 	// Set, and nothing else, when what was asked cannot be followed.
 	refused error
 }
@@ -283,6 +284,8 @@ func (r *reading) failure(gvr string) error {
 			return fmt.Errorf("there are too many objects of %s to read them whole", gvr)
 		case f != realtime.FidelityFull:
 			// The watch has asked for more.
+			return ui.ErrPending
+		case slices.ContainsFunc(r.own, func(id string) bool { c, _ := rec.Cell(id); return c.Kind() == realtime.CellPending }):
 			return ui.ErrPending
 		}
 	}

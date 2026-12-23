@@ -10,17 +10,12 @@
   import {clusterStore} from "$lib/stores/cluster.svelte.js";
   import {streamingStore} from "$lib/stores/streaming.svelte.js";
   import {ListResources, GetResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
-  import type {ControllerRef} from "$lib/utils/relationships";
   import {ExternalLink} from "lucide-svelte";
   import {bottomPanelStore, type PanelKind} from "$lib/stores/bottom-panel.svelte";
 
-  import OverviewPanel from "./panels/OverviewPanel.svelte";
-  import LabelsAnnotationsPanel from "./panels/LabelsAnnotationsPanel.svelte";
-  import ContainersPanel from "./panels/ContainersPanel.svelte";
   import LogsPanel from "./panels/LogsPanel.svelte";
   import TerminalPanel from "./panels/TerminalPanel.svelte";
   import AggregateLogsPanel from "./panels/AggregateLogsPanel.svelte";
-  import MetadataPanel from "./panels/MetadataPanel.svelte";
   import DriftPanel from "./panels/DriftPanel.svelte";
   import ActionsToolbar from "./panels/ActionsToolbar.svelte";
   import { getLastAppliedConfig } from "../kubernetes/metadata";
@@ -36,16 +31,12 @@
   type PanelComponent = Component<KubernetesResource>;
 
   const panelComponents: Map<string, PanelComponent> = new Map([
-    ["overview", OverviewPanel as PanelComponent],
     ["yaml", LiveYamlEditor as PanelComponent],
     ["events", LiveEventsPanel as PanelComponent],
-    ["labels", LabelsAnnotationsPanel as PanelComponent],
-    ["containers", ContainersPanel as PanelComponent],
     ["logs", LogsPanel as PanelComponent],
     ["terminal", TerminalPanel as PanelComponent],
     ["aggregate-logs", AggregateLogsPanel as PanelComponent],
     ["metrics", MetricsTab as PanelComponent],
-    ["metadata", MetadataPanel as PanelComponent],
     ["drift", DriftPanel as PanelComponent],
     ["related", LiveRelatedPanel as PanelComponent],
   ]);
@@ -56,8 +47,6 @@
     overview: "Overview",
     yaml: "YAML",
     events: "Events",
-    labels: "Labels",
-    containers: "Containers",
     "deployment-detail": "Details",
     logs: "Logs",
     terminal: "Terminal",
@@ -84,7 +73,6 @@
     pdb: "Budget",
     webhooks: "Webhooks",
     conditions: "Conditions",
-    metadata: "Metadata",
     drift: "Drift",
     related: "Related",
   };
@@ -98,7 +86,6 @@
     gvr,
     namespace,
     name,
-    onopenowner,
     onopenresource,
     deleted = false,
   }: {
@@ -108,7 +95,6 @@
     gvr: string;
     namespace: string;
     name: string;
-    onopenowner?: (ref: ControllerRef, namespace: string) => void;
     onopenresource?: (gvr: string, namespace: string, name: string) => void;
     deleted?: boolean;
   } = $props();
@@ -128,9 +114,8 @@
     });
   }
 
-  const foldedIntoOverview = new Set(["labels", "containers", "metadata"]);
   const visiblePanels = $derived.by(() => {
-    const all = descriptor.detailPanels.filter((p) => p in panelLabels && !foldedIntoOverview.has(p));
+    const all = descriptor.detailPanels.filter((p) => p in panelLabels);
     if (getLastAppliedConfig(obj)) return all;
     return all.filter((p) => p !== "drift");
   });
@@ -179,9 +164,14 @@
     activePanel = panel;
   }
 
-  function openContainer(panel: "logs" | "terminal", container: string) {
+  /** Shows a container in the tab of the page for it, if there is one. */
+  function openContainer(panel: string, container: string): boolean {
+    if (!visiblePanels.includes(panel)) {
+      return false;
+    }
     panelContainer = container;
-    activePanel = panel;
+    switchPanel(panel);
+    return true;
   }
   /** The tab a template leads to: one of the app's, or one of that plugin. */
   function showTab(plugin: string, tab: string) {
@@ -292,7 +282,7 @@
           {#if r}
             <r.TabPanel
               {entry}
-              at={{context: ctxName, gvr, namespace, name, onopenresource, ontab: (tab) => showTab(entry.plugin, tab)}}
+              at={{context: ctxName, gvr, namespace, name, onopenresource, ontab: (tab) => showTab(entry.plugin, tab), oncontainer: openContainer}}
               {active}
               {deleted}
               onheader={(header) => { tabHeaders[entry.key] = header }}
@@ -331,40 +321,16 @@
         {/if}
       {:else if activePanel === panel}
         {@const PanelCmp = panelComponents.get(panel) as PanelComponent}
-        {#if panel === 'overview'}
-          <PanelCmp
-            {obj}
-            {descriptor}
-            {gvr}
-            {ctxName}
-            {namespace}
-            {name}
-            {onopenowner}
-            {onopenresource}
-            onopencontainer={openContainer}
-          />
-        {:else if panel === 'yaml'}
+        {#if panel === 'yaml'}
           {#key uid}
             <PanelCmp {obj} {ctxName} {gvr} {namespace} {name} kind={descriptor.kind ?? ''} />
           {/key}
         {:else if panel === 'events'}
           <PanelCmp {ctxName} {namespace} {uid} {onopenresource} />
-        {:else if panel === 'labels'}
-          <div class="overflow-auto h-full">
-            <PanelCmp {obj} {ctxName} {gvr} {namespace} {name} />
-          </div>
-        {:else if panel === 'containers'}
-          <div class="overflow-auto h-full"><PanelCmp {obj} {ctxName} {onopenresource} onopencontainer={openContainer} /></div>
         {:else if panel === 'aggregate-logs'}
           <PanelCmp {obj} {ctxName} {namespace} {name} initialContainer={panelContainer} />
-        {:else if panel === 'service'}
-          <PanelCmp {obj} {ctxName} />
-        {:else if panel === 'serviceaccount'}
-          <div class="overflow-auto h-full"><PanelCmp {obj} {ctxName} /></div>
         {:else if panel === 'metrics'}
           <PanelCmp {obj} {ctxName} {gvr} {namespace} {name} />
-        {:else if panel === 'metadata'}
-          <div class="overflow-auto h-full"><PanelCmp {obj} /></div>
         {:else if panel === 'related'}
           <div class="overflow-auto h-full"><PanelCmp {obj} contextName={ctxName} {onopenresource} /></div>
         {/if}

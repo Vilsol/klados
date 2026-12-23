@@ -266,7 +266,6 @@
                 descriptor={selectedDescriptor ?? descriptor}
                 {ctxName}
                 gvr={selected.gvr}
-                onopenowner={openOwnerDrawer}
                 onopenresource={openResourceDrawer}
               />
             {:else if selected}

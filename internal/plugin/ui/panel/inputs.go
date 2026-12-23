@@ -378,6 +378,7 @@ func (in *inputs) refresh(what uint32) bool {
 		if in.object == nil || !slices.Equal(fields, in.fields) {
 			before := in.object
 			in.object = in.m.sources.object(ui.ObjectRef{Context: in.req.Context, GVR: t.GVR, Namespace: t.Namespace, Name: t.Name}, cellsOf(fields), in.pokes(changedObject))
+			in.object.own = cellsOf(slices.DeleteFunc(slices.Clone(fields), func(f resource.OverviewField) bool { return f.Plugin != "" }))
 			in.fields, differs = fields, true
 			if before != nil {
 				in.m.sources.stop(before)

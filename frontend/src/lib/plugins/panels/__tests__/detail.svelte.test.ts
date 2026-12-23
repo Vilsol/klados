@@ -76,13 +76,11 @@ const yes = (name: string) =>
 
 describe("template tabs", () => {
   it("stand among the app's by order, for their kind only, and cost nothing until one is shown", async () => {
-    const use = vi.spyOn(renderer, "use");
     slotRegistry.templates = [entry("detailTab", "one", {order: 150}), entry("detailTab", "two", {order: 900}), entry("detailTab", "pods", {gvr: "core.v1.pods"})];
     render(DetailHarness, {client, node: node("a")});
     expect(tabNames()).toEqual(["Overview", "one", "Events", "Related", "two"]);
     await tick();
-    expect(session.of("openPanel")).toHaveLength(0);
-    expect(use).not.toHaveBeenCalled();
+    expect(session.of("openPanel").map((m) => m.templateId)).toEqual(["overview"]);
   });
 
   it("open when shown, are hidden behind another tab with what they hold, and close with the page", async () => {
@@ -101,7 +99,7 @@ describe("template tabs", () => {
     expect(opened("one")).toHaveLength(1);
 
     page.unmount();
-    await waitFor(() => expect(closed()).toEqual([opened("one")[0].panelId]));
+    await waitFor(() => expect(closed()).toEqual([opened("overview")[0].panelId, opened("one")[0].panelId]));
   });
 
   it("one that depends on the object appears once its panel says so, and goes when it no longer applies", async () => {
@@ -143,7 +141,7 @@ describe("template tabs", () => {
     await show("one", text("of a"));
     await page.rerender({client, node: node("b")});
     await waitFor(() => expect(opened("one").at(-1)?.target?.name).toBe("b"));
-    expect(closed()).toEqual([opened("one")[0].panelId]);
+    expect(closed()).toContain(opened("one")[0].panelId);
     expect(screen.queryByText("of a")).toBeNull();
     await show("one", text("of b"));
     await screen.findByText("of b");
@@ -171,6 +169,7 @@ describe("template tabs", () => {
     await show("one", {blocks: [null as never]});
     await screen.findByText(/could not be drawn/);
     await fireEvent.click(tab("Overview"));
+    await show("overview", text("Kernel"));
     expect(screen.getByText("Kernel")).toBeTruthy();
   });
 
@@ -197,6 +196,7 @@ describe("klados' own templates", () => {
   it("stand where the descriptor has them, open with the page, and are drawn in the frame of the first click", async () => {
     render(DetailHarness, {client, node: node("a"), panels});
     expect(tabNames()).toEqual(["Overview", "Conditions", "Related"]);
+    await show("overview", text("what it is"));
     await show("conditions", text("hello"));
     expect(opened("conditions")).toMatchObject([{plugin: "@klados", slot: "detailTab", target: {gvr: NODES, name: "a"}, host: {hidden: false}}]);
     expect(screen.queryByText("hello")).toBeNull();
@@ -259,10 +259,12 @@ describe("template fields", () => {
   it("keep their place in the overview from the start, and leave it when they do not apply", async () => {
     slotRegistry.templates = [entry("overviewField", "one", {order: 150}), entry("overviewField", "two", {order: 150, depends: true})];
     render(DetailHarness, {client, node: node("a")});
-    const labels = () => [...document.querySelectorAll(".grid-cols-3 > div > div:first-child")].map((d) => d.textContent?.trim());
+    const value = {t: "text" as const, text: "x"};
+    await show("overview", {blocks: [{t: "overview", k: "0", for: {gvr: NODES, name: "a"}, items: [{label: "Status", value}, {label: "Kernel", value}]}]});
+    const labels = () => [...document.querySelectorAll("dl > div > :first-child")].map((d) => d.textContent?.trim());
     await waitFor(() => expect(document.querySelectorAll("[data-template-field]")).toHaveLength(2));
     expect(labels()).toEqual(["Status", "one", "two", "Kernel"]);
-    await waitFor(() => expect(session.of("openPanel").map((m) => m.templateId)).toEqual(["one", "two"]));
+    await waitFor(() => expect(session.of("openPanel").map((m) => m.templateId)).toEqual(["overview", "one", "two"]));
 
     await show("one", {label: "Taints", value: {t: "badge", text: "2 taints"}});
     await screen.findByText("2 taints");

@@ -69,7 +69,7 @@ blocks:
                 patch: {body: "{'metadata': {'labels': {row.key: null}}}", undo: {body: "{'metadata': {'labels': {row.key: row.value}}}"}}
                 confirm: "Remove the label ${row.key}?"
         - when: size(metadata.?labels.orValue({})) == 0
-          text: No labels
+          text: No labels.
           tone: neutral
   - let:
       # The cache leaves out last-applied, other sources of an object may not.
@@ -96,7 +96,7 @@ blocks:
                 patch: {body: "{'metadata': {'annotations': {row.key: null}}}", undo: {body: "{'metadata': {'annotations': {row.key: row.value}}}"}}
                 confirm: "Remove the annotation ${row.key}?"
         - when: let.count == 0
-          text: No annotations
+          text: No annotations.
           tone: neutral
   - when: size(let.tolerations) > 0
     section:

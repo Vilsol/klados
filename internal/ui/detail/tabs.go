@@ -31,7 +31,7 @@ const (
 )
 
 // labels are the tabs that the window draws itself.
-var labels = map[string]string{Overview: "Overview", Events: "Events", Related: "Related", YAML: "YAML", Drift: "Drift", Logs: "Logs", AggregateLogs: "Logs", Terminal: "Terminal", Metrics: "Metrics"}
+var labels = map[string]string{Events: "Events", Related: "Related", YAML: "YAML", Drift: "Drift", Logs: "Logs", AggregateLogs: "Logs", Terminal: "Terminal", Metrics: "Metrics"}
 
 // IsLogs says whether a tab is one with logs.
 func IsLogs(id string) bool { return id == Logs || id == AggregateLogs }
@@ -49,8 +49,8 @@ func LogsOf(gvr string) string {
 
 // Tabs are those of a kind, in the order of its descriptor, and drift, which the
 // web app has for custom kinds only. Labels, containers and metadata are parts
-// of the overview. A panel that is neither the window's
-// nor a template yet is left out; the web app has it.
+// of the overview, a template. A panel that is neither the window's nor a
+// template is left out; the web app has it.
 func Tabs(d *resource.Descriptor) []Tab {
 	if d.Group == "" && d.Resource == "events" {
 		return []Tab{{ID: Overview, Label: "Details"}, {ID: YAML, Label: labels[YAML]}} // as in the web app's drawer

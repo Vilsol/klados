@@ -42,7 +42,6 @@
             type="button"
             class="min-w-0 break-words text-start px-1.5 py-0.5 text-xs rounded border focus-visible:outline-2 focus-visible:outline-accent {action.disabled ? 'cursor-not-allowed' : 'cursor-pointer hover:border-accent'} {TONE_BADGE[chip.tone ?? '']}"
             aria-disabled={action.disabled ? "true" : undefined}
-            aria-description={action.label}
             title={action.disabled ? action.disabledReason : (chip.tooltip ?? action.label)}
             onclick={(e) => {
               e.stopPropagation();

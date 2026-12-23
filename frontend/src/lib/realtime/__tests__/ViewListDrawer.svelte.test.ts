@@ -39,6 +39,7 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/metricsservice.js", () 
 vi.mock("$lib/stores/cluster.svelte", () => ({
   clusterStore: {
     canMutate: () => true,
+    connectionStatus: {},
     setActiveContext: vi.fn(),
     setNamespaces: vi.fn(),
     getSelectedNamespaces: () => [],

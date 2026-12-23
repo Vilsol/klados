@@ -2,7 +2,6 @@
   import ResourceDetail from "$lib/components/ResourceDetail.svelte";
   import type {DescriptorDef} from "$lib/registry/index";
   import type {KubernetesResource} from "$lib/types";
-  import type {ControllerRef} from "$lib/utils/relationships";
   import {createLiveDetail, setLiveDetail} from "../../live-detail";
   import type {ObjectStore} from "../../object-store.svelte";
 
@@ -12,7 +11,6 @@
     descriptor,
     ctxName,
     gvr,
-    onopenowner,
     onopenresource,
   }: {
     store: ObjectStore;
@@ -20,7 +18,6 @@
     descriptor: DescriptorDef;
     ctxName: string;
     gvr: string;
-    onopenowner?: (ref: ControllerRef, namespace: string) => void;
     onopenresource?: (gvr: string, namespace: string, name: string) => void;
   } = $props();
 
@@ -41,7 +38,6 @@
       namespace={obj.metadata?.namespace ?? ''}
       name={obj.metadata?.name ?? ''}
       deleted={store.deleted}
-      {onopenowner}
       {onopenresource}
     />
   </div>

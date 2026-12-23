@@ -1,14 +1,12 @@
 <script module lang="ts">
   import type {LiveDetail} from "$lib/realtime/live-detail";
 
-  /** A LiveDetail with the server's overview values by label and the actions it disables. */
+  /** A LiveDetail with the actions that the server disables. */
   export function fakeLiveDetail(
-    overview: Record<string, unknown> = {},
     disabled: string[] = [],
     where = {context: "ctx", gvr: ""},
   ): LiveDetail {
     return {
-      overview: (field) => overview[field.label],
       actionDisabled: (name) => disabled.includes(name),
       where: () => where,
     };

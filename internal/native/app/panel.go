@@ -29,7 +29,7 @@ const detailTab = "detailTab"
 
 // panelTab is a tab that the renderer of templates draws: a template of
 // klados', whose model the panel manager evaluates, or one that klados makes
-// itself: the overview, the events, what is related.
+// itself: what an event says, the events, what is related.
 type panelTab struct {
 	a     *App
 	page  *page
@@ -47,7 +47,7 @@ type panelTab struct {
 	broken error // the last model cannot be read
 }
 
-// madeOf is all that an overview says something of.
+// madeOf is all that the page of an event says something of.
 type madeOf struct {
 	rec, about *realtime.Record
 	phase      detail.Phase // of about
@@ -221,8 +221,6 @@ func (t *panelTab) settled() bool {
 	case t.tab.Plugin != "":
 		st := t.state.Status
 		return t.state.Ended != nil || st == realtime.PanelError || (st == realtime.PanelLive || st == realtime.PanelStale) && (!t.ready() || t.p.Settled())
-	case t.tab.ID == detail.Overview:
-		return detail.OverviewReady(t.page.o.Detail) && t.p.Settled()
 	}
 	return t.p.Settled()
 }
@@ -267,10 +265,10 @@ func (t *panelTab) View(w *gui.Window) gui.View {
 		return t.scrolls(c, message(t.id+"-absent", title+". "+text, false, c, look.Strong(title, c.Fg, 16), para(text, c.Muted)))
 	}
 	t.look(true)
-	if t.tab.ID == detail.Overview && o.Seen.Record != nil {
+	if t.tab.ID == detail.Overview && t.tab.Plugin == "" && o.Seen.Record != nil {
 		phase, _ := o.About.State(false)
 		if of := (madeOf{o.Detail.Record, o.About.Record, phase, o.Detail.Descriptor, t.a.sh.Snapshot().KindsKnown}); of != t.of {
-			t.of, t.broken = of, t.p.Set(w, t.a.sh.Overview(o))
+			t.of, t.broken = of, t.p.Set(w, t.a.sh.Event(o))
 		}
 	}
 	_, height := w.WindowSize()

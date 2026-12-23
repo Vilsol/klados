@@ -27,7 +27,6 @@
   import {groupEvents} from "$lib/event/event-grouping";
   import {isGrouped, type EventItem, type EventRow, type InvolvedObjectRef} from "$lib/event/event-types";
   import {formatAge} from "$lib/utils/age";
-  import type {ControllerRef} from "$lib/utils/relationships";
   import type {KubernetesResource} from "$lib/types";
   import EventTypeBadge from "$lib/event/EventTypeBadge.svelte";
   import type {RealtimeClient} from "../client";
@@ -276,10 +275,6 @@
   function openInvolvedObject(ref: InvolvedObjectRef, gvr: string) {
     showInvolved(gvr, ref.namespace, ref.name);
   }
-  function openOwnerDrawer(ref: ControllerRef, namespace: string) {
-    const ownerGVR = clusterStore.resolveOwnerGVR(ref.apiVersion, ref.kind);
-    if (ownerGVR) showInvolved(ownerGVR, namespace, ref.name);
-  }
   function closeDrawer() {
     selectedEvent = null;
     showInvolved("", "", "");
@@ -428,7 +423,7 @@
               descriptor={selectedDescriptor}
               {ctxName}
               gvr={selectedInvolvedGVR}
-              onopenowner={openOwnerDrawer}
+              onopenresource={showInvolved}
             />
           {:else if selectedEvent}
             <EventDetailPanel

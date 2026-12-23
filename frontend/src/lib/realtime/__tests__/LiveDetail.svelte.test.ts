@@ -38,7 +38,7 @@ descriptorRegistry.registerVirtual("core.v1.pods", {
   kind: "Pod",
   gvr: "core.v1.pods",
   columns: [],
-  overviewFields: [{label: "Phase", expr: "status.phase", renderType: "text"}],
+  overviewFields: [],
   detailPanels: ["overview", "events", "related"],
   actions: [{name: "restart", label: "Restart", disabledWhen: "status.phase == 'Running'"}],
 });
@@ -102,21 +102,18 @@ function expectNoOldPipeline() {
 }
 
 describe("LiveResourceDetailPage", () => {
-  it("renders the watched object with server-evaluated overview fields and actions through add, change and delete", async () => {
+  it("renders the watched object with server-evaluated actions through add, change and delete", async () => {
     const {session, container} = await mount();
-    expect(session.of("watchObject")[0]).toMatchObject({includeObject: true, cellIds: ["overview:Phase", "action:restart"]});
+    expect(session.of("watchObject")[0]).toMatchObject({includeObject: true, cellIds: ["action:restart"]});
     expect(screen.getByText("Loading...")).toBeTruthy();
 
     const id = watchId(session);
-    // The cells say something the object's fields never would: the page must show the server's values.
-    sendObject(session, id, {object: pod("u1"), version: 1n, cells: [{v: {case: "s", value: "server-phase-1"}}, {v: {case: "b", value: false}}]});
+    sendObject(session, id, {object: pod("u1"), version: 1n, cells: [{v: {case: "b", value: false}}]});
     await tick();
-    expect(container.textContent).toContain("server-phase-1");
     expect((restart() as HTMLButtonElement).disabled).toBe(false);
 
-    sendObject(session, id, {object: pod("u1"), version: 2n, cells: [{v: {case: "s", value: "server-phase-2"}}, {v: {case: "b", value: true}}]});
+    sendObject(session, id, {object: pod("u1"), version: 2n, cells: [{v: {case: "b", value: true}}]});
     await tick();
-    expect(container.textContent).toContain("server-phase-2");
     expect((restart() as HTMLButtonElement).disabled).toBe(true);
 
     sendObject(session, id, {});

@@ -1,0 +1,98 @@
+[
+  {"role":"region","name":"Details","children":[
+    {"role":"heading","name":"Details","level":3},
+    {"role":"field","name":"Node","children":[
+      "—"
+    ]},
+    {"role":"field","name":"Status","children":[
+      "Pending",
+      {"role":"button","name":"Copy Pending"}
+    ]},
+    {"role":"field","name":"Slow","children":[
+      {"role":"img","name":"Loading","busy":true}
+    ]},
+    {"role":"field","name":"Broken","children":[
+      "Not available"
+    ]}
+  ]},
+  {"role":"region","name":"Containers (2)","children":[
+    {"role":"heading","name":"Containers (2)","level":3,"children":[
+      {"role":"button","name":"Containers (2)","expanded":true}
+    ]},
+    {"role":"article","name":"app","children":[
+      {"role":"heading","name":"app","level":4},
+      "Unknown",
+      {"role":"tablist","children":[
+        {"role":"tab","name":"Details","selected":true},
+        {"role":"tab","name":"Environment 8","selected":false},
+        {"role":"tab","name":"Mounts 5","selected":false}
+      ]},
+      {"role":"tabpanel","name":"Details","children":[
+        {"role":"field","name":"Image","children":[
+          "registry.example.com/shop/web:4.2.0",
+          {"role":"button","name":"Copy registry.example.com/shop/web:4.2.0"}
+        ]},
+        {"role":"field","name":"CPU","children":[
+          "requests 100m · limit 500m",
+          {"role":"button","name":"Copy requests 100m · limit 500m"}
+        ]},
+        {"role":"field","name":"Memory","children":[
+          "requests 128Mi · limit 256Mi",
+          {"role":"button","name":"Copy requests 128Mi · limit 256Mi"}
+        ]},
+        {"role":"field","name":"Ports","children":[
+          {"role":"list","children":[
+            {"role":"listitem","children":[
+              "8080/TCP http"
+            ]},
+            {"role":"listitem","children":[
+              "9090:19090/UDP"
+            ]}
+          ]}
+        ]},
+        {"role":"field","name":"Probes","children":[
+          {"role":"list","children":[
+            {"role":"listitem","children":[
+              "liveness HTTP :8080/healthz"
+            ]},
+            {"role":"listitem","children":[
+              "readiness TCP :8080"
+            ]},
+            {"role":"listitem","children":[
+              "startup exec"
+            ]}
+          ]}
+        ]}
+      ]},
+      {"role":"button","name":"Logs"}
+    ]},
+    {"role":"article","name":"metrics","children":[
+      {"role":"heading","name":"metrics","level":4},
+      "Unknown",
+      {"role":"tablist","children":[
+        {"role":"tab","name":"Details","selected":true}
+      ]},
+      {"role":"tabpanel","name":"Details","children":[
+        {"role":"field","name":"Image","children":[
+          "registry.example.com/metrics:2",
+          {"role":"button","name":"Copy registry.example.com/metrics:2"}
+        ]},
+        {"role":"field","name":"Memory","children":[
+          "requests 32Mi · no limit",
+          {"role":"button","name":"Copy requests 32Mi · no limit"}
+        ]}
+      ]},
+      {"role":"button","name":"Logs"}
+    ]}
+  ]},
+  {"role":"region","name":"Labels (0)","children":[
+    {"role":"heading","name":"Labels (0)","level":3},
+    {"role":"button","name":"Add label"},
+    "No labels."
+  ]},
+  {"role":"region","name":"Annotations (0)","children":[
+    {"role":"heading","name":"Annotations (0)","level":3},
+    {"role":"button","name":"Add annotation"},
+    "No annotations."
+  ]}
+]
