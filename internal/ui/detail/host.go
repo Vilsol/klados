@@ -2,6 +2,7 @@ package detail
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 
@@ -384,3 +385,17 @@ func (r Rest) Now(down bool) Rest {
 	}
 	return r
 }
+
+type node = map[string]any
+
+// Panel is the model of a page that is one host block on the object itself.
+func Panel(block string, ref realtime.ObjectRef) []byte {
+	out, _ := json.Marshal(node{"model": "model/1.0", "slot": "detailTab", "template": block, "blocks": []node{{"t": block, "k": block, "for": node{"gvr": ref.GVR, "namespace": ref.Namespace, "name": ref.Name}}}})
+	return out
+}
+
+func section(k, title string, blocks ...node) node {
+	return node{"t": "section", "k": k, "title": title, "collapsible": false, "blocks": blocks}
+}
+
+func text(s string) node { return node{"t": "text", "text": s, "copy": s} }

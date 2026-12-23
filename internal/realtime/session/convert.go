@@ -87,6 +87,9 @@ func outdated(rec *realtime.Record, held, latest *realtime.ColumnSet, ids []stri
 	return false
 }
 
+// Cell is a cell as a Session sends it.
+func Cell(c realtime.Cell) *kladosv1.Cell { return toCell(c) }
+
 func toCell(c realtime.Cell) *kladosv1.Cell {
 	switch c.Kind() {
 	case realtime.CellString:

@@ -37,8 +37,9 @@ type desk struct {
 
 	mu sync.Mutex
 	// refuse, if set, answers writes in place of the cluster.
-	refuse http.HandlerFunc
-	bodies []string
+	refuse   http.HandlerFunc
+	bodies   []string
+	rechecks int
 }
 
 // answer has fn answer writes in place of the cluster, or, if nil, the cluster.
@@ -90,7 +91,7 @@ func sit(t *testing.T) *desk {
 	ctx, closeView := context.WithCancel(window)
 	d.close = closeView
 	d.View = Open(ctx, be, ref, Options{
-		Changed: func() {}, Locked: func() string { return d.locked }, Window: window, Late: func(err error) { d.late = append(d.late, err) },
+		Changed: func() {}, Recheck: func() { d.rechecks++ }, Kind: "Pod", Locked: func() string { return d.locked }, Window: window, Late: func(err error) { d.late = append(d.late, err) },
 	})
 	d.Until(t, "the object", func() bool { return d.Session != nil && d.there() })
 	return d
@@ -453,12 +454,56 @@ func TestEdit_LeftWhileSaving(t *testing.T) {
 	testza.AssertEqual(t, int64(60), grace(d.inCluster()))
 }
 
+const podSchema = `{"openapi":"3.0.0","components":{"schemas":{"io.k8s.api.core.v1.Pod":{"type":"object","properties":{
+"apiVersion":{"type":"string"},"kind":{"type":"string"},"metadata":{"type":"object"},"status":{"type":"object"},
+"spec":{"type":"object","properties":{"terminationGracePeriodSeconds":{"type":"integer","description":"Seconds that it has."},"containers":{"type":"array","items":{"$ref":"#/components/schemas/Loop"}},"nodeName":{"type":"string"}}}},
+"x-kubernetes-group-version-kind":[{"group":"","kind":"Pod","version":"v1"}]},
+"Loop":{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"image":{"type":"string"},"again":{"$ref":"#/components/schemas/Loop"}}}}}}`
+
+// problems are those of the Linter, by line.
+func (d *desk) problems() (out []string) {
+	found, err := d.lint(d.text())
+	testza.AssertNoError(d, err)
+	r := d.Session.Doc.Text()
+	for _, p := range found {
+		out = append(out, strings.TrimSpace(r.Line(r.LineOf(p.From)))+": "+p.Message)
+	}
+	return out
+}
+
+// Every error of the syntax is found, and what does not go with the schema, which
+// is read when the edit begins.
 func TestEdit_Lint(t *testing.T) {
-	problems, err := lint("a: 1\nb: c: d\n")
-	testza.AssertNoError(t, err)
-	testza.AssertLen(t, problems, 1)
-	testza.AssertEqual(t, 5, problems[0].From)
-	problems, err = lint("a: 1\n")
-	testza.AssertNoError(t, err)
-	testza.AssertLen(t, problems, 0)
+	d := sit(t)
+	d.c.Wrap(func(api http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/openapi/v3/api/v1" {
+				api.ServeHTTP(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, podSchema)
+		})
+	})
+	d.Edit()
+	testza.AssertLen(t, d.problems(), 0)
+	d.put(d.text(), "kind: Pod\nspec:\n  terminationGracePeriodSeconds: long\n  nodeNam: x\n  containers:\n  - image: a: b\n  - again: {name: x, again: {}}\n")
+	testza.AssertEqual(t, []string{"- image: a: b: mapping values are not allowed in this context"}, d.problems())
+	d.Until(t, "the schema", func() bool { return d.rechecks > 0 })
+	testza.AssertEqual(t, []string{
+		"terminationGracePeriodSeconds: long: spec.terminationGracePeriodSeconds: expected integer, got string",
+		`nodeNam: x: unknown field "nodeNam" in spec`,
+		"- image: a: b: mapping values are not allowed in this context",
+	}, d.problems())
+	d.put("a: b", "ab")
+	testza.AssertEqual(t, []string{
+		`- image: ab: spec.containers[0]: missing required field "name"`,
+		`- again: {name: x, again: {}}: spec.containers[1]: missing required field "name"`,
+		`- again: {name: x, again: {}}: spec.containers[1].again.again: missing required field "name"`,
+	}, d.problems()[2:])
+
+	d.put(d.text(), "# nothing\n")
+	testza.AssertEqual(t, []string{"# nothing: there is no object in it"}, d.problems())
+	d.put("# nothing", "a: 1\n---\nb: 2")
+	testza.AssertEqual(t, []string{`a: 1: unknown field "a" in document`, "b: 2: a second object begins here, and only one can be saved"}, d.problems())
 }

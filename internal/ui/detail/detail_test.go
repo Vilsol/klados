@@ -15,7 +15,6 @@ import (
 	"github.com/Vilsol/klados/internal/ui/backend"
 	"github.com/Vilsol/klados/internal/ui/detail"
 	"github.com/Vilsol/klados/internal/ui/detail/detailtest"
-	"github.com/Vilsol/klados/internal/ui/panelview"
 	"github.com/Vilsol/klados/internal/ui/uitest"
 )
 
@@ -34,7 +33,7 @@ func TestTabs(t *testing.T) {
 	testza.AssertEqual(t, []string{"overview", "yaml"}, ids(detail.Tabs(&resource.Descriptor{Version: "v1", Resource: "events"})))
 	tabs := detail.Tabs(&resource.Descriptor{DetailPanels: []string{"overview", "hpa"}})
 	testza.AssertEqual(t, detail.Tab{ID: "hpa", Label: "Scaling", Plugin: ui.App}, tabs[1])
-	testza.AssertEqual(t, detail.Tab{ID: "overview", Label: "Overview"}, tabs[0])
+	testza.AssertEqual(t, detail.Tab{ID: "overview", Label: "Overview", Plugin: ui.App}, tabs[0])
 }
 
 func TestFollowed(t *testing.T) {
@@ -224,55 +223,4 @@ func TestAllowed(t *testing.T) {
 	testza.AssertEqual(t, "", c.Site("example").Edits("core.v1.configmaps"))
 	_, refused = allowed(detail.YAML, ref("core.v1.secrets", "db"))
 	testza.AssertContains(t, refused, "is not permitted to get core.v1.secrets")
-}
-
-// The model of an overview is one that the renderer reads, with the fields as
-// the engine computed them.
-func TestOverviewModel(t *testing.T) {
-	fields := []resource.OverviewField{
-		{Label: "Node", Expr: "spec.nodeName"}, {Label: "Status", RenderType: resource.RenderBadge}, {Label: "Age", RenderType: resource.RenderAge},
-		{Label: "IP"}, {Label: "Late"}, {Label: "Service Account", Expr: "spec.serviceAccountName"},
-	}
-	columns := make([]string, len(fields))
-	for i, f := range fields {
-		columns[i] = backend.OverviewCell(f)
-	}
-	rec := &realtime.Record{
-		UID: "u", Namespace: "shop", Name: "web", Columns: realtime.NewColumnSet(1, columns),
-		Cells: []realtime.Cell{realtime.StringCell("n1"), realtime.StringCell("Running"), realtime.StringCell("2026-12-20T10:00:00Z"), realtime.StateCell(realtime.CellNull), realtime.StateCell(realtime.CellPending), realtime.StringCell("bot")},
-		Object: []byte(`{"metadata":{"ownerReferences":[{"apiVersion":"apps/v1","kind":"ReplicaSet","name":"rs","controller":true}]},
-			"spec":{"tolerations":[{"key":"a","operator":"Exists","effect":"NoExecute","tolerationSeconds":300},{"value":"x"}],"containers":[{"name":"app","image":"nginx","ports":[{"containerPort":80,"protocol":"TCP"}]}]},
-			"status":{"conditions":[{"type":"Ready","status":"True"}],"containerStatuses":[{"name":"app","ready":true,"restartCount":2,"state":{"running":{}}}]}}`),
-	}
-	d := backend.Detail{Object: backend.Object{Record: rec}, Descriptor: &resource.Descriptor{OverviewFields: fields, DetailPanels: []string{"overview", "containers", "labels"}}}
-	testza.AssertFalse(t, detail.OverviewReady(d), "one value is on its way")
-	ref := realtime.ObjectRef{Context: "a", GVR: "core.v1.pods", Namespace: "shop", Name: "web"}
-	m, err := panelview.Decode(detail.OverviewModel(ref, d, detailtest.Served))
-	testza.AssertNoError(t, err)
-
-	titles := map[string]*model.BlockSection{}
-	for _, b := range m.Blocks {
-		s := b.(*panelview.Block).V.(*model.BlockSection)
-		titles[*s.Title] = s
-	}
-	in := func(title string) any { return titles[title].Blocks[0].(*panelview.Block).V }
-	items := in("Details").(*model.BlockFields).Items
-	value := func(i int) *panelview.Value { return items[i].Value.(*panelview.Value) }
-	testza.AssertEqual(t, "core.v1.nodes", *value(0).V.(*model.ValueRef).Ref.Gvr)
-	testza.AssertNil(t, value(0).V.(*model.ValueRef).Ref.Namespace)
-	testza.AssertEqual(t, "ok", value(1).Tone)
-	testza.AssertEqual(t, "2026-12-20T10:00:00Z", value(2).V.(*model.ValueTime).At.Format("2006-01-02T15:04:05Z07:00"))
-	testza.AssertEqual(t, "empty", value(3).State)
-	testza.AssertEqual(t, "pending", value(4).State)
-	testza.AssertEqual(t, "shop", *value(5).V.(*model.ValueRef).Ref.Namespace)
-	testza.AssertEqual(t, "Controlled By", items[6].Label)
-	testza.AssertEqual(t, "apps.v1.replicasets", *value(6).V.(*model.ValueRef).Ref.Gvr)
-	rows := in("Tolerations (2)").(*model.BlockList).Items
-	testza.AssertEqual(t, "a Exists — NoExecute (300s)", rows[0].Title)
-	testza.AssertEqual(t, "* =x — All", rows[1].Title)
-	testza.AssertEqual(t, "web", in("Labels & Annotations").(*model.BlockMetadata).For.Name)
-	testza.AssertEqual(t, "Ready", in("Conditions").(*model.BlockConditions).Rows[0].Type)
-	cells := in("Containers").(*model.BlockTable).Rows[0].Cells
-	testza.AssertEqual(t, "Running", *cells[1].(*panelview.Value).V.(*model.ValueBadge).Text)
-	testza.AssertEqual(t, "80/TCP", *cells[5].(*panelview.Value).V.(*model.ValueText).Text)
 }

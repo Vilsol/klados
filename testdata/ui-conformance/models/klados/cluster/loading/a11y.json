@@ -1,0 +1,136 @@
+[
+  {"role":"region","name":"Needs attention","children":[
+    {"role":"heading","name":"Needs attention","level":3},
+    {"role":"group","children":[
+      {"role":"group","name":"Nodes not ready Loading","children":[
+        {"role":"img","name":"Loading","busy":true},
+        {"role":"link","name":"Nodes not ready","description":"Nodes that are not ready"}
+      ]},
+      {"role":"group","name":"Pods with a problem Loading","children":[
+        {"role":"img","name":"Loading","busy":true},
+        {"role":"link","name":"Pods with a problem","description":"Not available now","disabled":true}
+      ]},
+      {"role":"group","name":"Deployments not ready Loading","children":[
+        {"role":"img","name":"Loading","busy":true},
+        {"role":"link","name":"Deployments not ready","description":"Deployments that are not ready"}
+      ]},
+      {"role":"group","name":"StatefulSets not ready Loading","children":[
+        {"role":"img","name":"Loading","busy":true},
+        {"role":"link","name":"StatefulSets not ready","description":"StatefulSets that are not ready"}
+      ]},
+      {"role":"group","name":"DaemonSets not ready Loading","children":[
+        {"role":"img","name":"Loading","busy":true},
+        {"role":"link","name":"DaemonSets not ready","description":"DaemonSets that are not ready"}
+      ]},
+      {"role":"group","name":"Jobs that failed Loading","children":[
+        {"role":"img","name":"Loading","busy":true},
+        {"role":"link","name":"Jobs that failed"}
+      ]},
+      {"role":"group","name":"Volume claims not bound Loading","children":[
+        {"role":"img","name":"Loading","busy":true},
+        {"role":"link","name":"Volume claims not bound","description":"Volume claims that are not bound"}
+      ]},
+      {"role":"group","name":"Warnings in the last hour Loading","children":[
+        {"role":"img","name":"Loading","busy":true},
+        {"role":"link","name":"Warnings in the last hour"}
+      ]}
+    ]}
+  ]},
+  {"role":"region","name":"Workloads","children":[
+    {"role":"heading","name":"Workloads","level":3},
+    {"role":"group","children":[
+      {"role":"group","name":"Pods Loading","children":[
+        {"role":"img","name":"Loading","busy":true},
+        {"role":"link","name":"Pods"}
+      ]},
+      {"role":"group","name":"Deployments Loading","children":[
+        {"role":"img","name":"Loading","busy":true},
+        {"role":"link","name":"Deployments"}
+      ]},
+      {"role":"group","name":"StatefulSets Loading","children":[
+        {"role":"img","name":"Loading","busy":true},
+        {"role":"link","name":"StatefulSets"}
+      ]},
+      {"role":"group","name":"DaemonSets Loading","children":[
+        {"role":"img","name":"Loading","busy":true},
+        {"role":"link","name":"DaemonSets"}
+      ]},
+      {"role":"group","name":"Jobs Loading","children":[
+        {"role":"img","name":"Loading","busy":true},
+        {"role":"link","name":"Jobs"}
+      ]},
+      {"role":"group","name":"Volume claims Loading","children":[
+        {"role":"img","name":"Loading","busy":true},
+        {"role":"link","name":"Volume claims"}
+      ]}
+    ]}
+  ]},
+  {"role":"region","name":"Pods by state","children":[
+    {"role":"heading","name":"Pods by state","level":3},
+    {"role":"img","name":"Loading","busy":true}
+  ]},
+  {"role":"region","name":"Warnings of the last hour","children":[
+    {"role":"heading","name":"Warnings of the last hour","level":3},
+    {"role":"img","name":"Loading","busy":true}
+  ]},
+  {"role":"region","name":"Nodes","children":[
+    {"role":"heading","name":"Nodes","level":3},
+    {"role":"img","name":"Loading","busy":true},
+    {"role":"group","children":[
+      {"role":"group","name":"Nodes Loading","children":[
+        {"role":"img","name":"Loading","busy":true},
+        {"role":"link","name":"Nodes"}
+      ]},
+      {"role":"group","name":"Ready Loading","children":[
+        {"role":"img","name":"Loading","busy":true},
+        {"role":"link","name":"Ready","description":"Nodes that are ready"}
+      ]},
+      {"role":"group","name":"Cordoned Loading","children":[
+        {"role":"img","name":"Loading","busy":true},
+        {"role":"link","name":"Cordoned","description":"Nodes that take no pods"}
+      ]}
+    ]}
+  ]},
+  {"role":"region","name":"Capacity","description":"What all pods of the cluster ask for, of what the nodes have for them","children":[
+    {"role":"heading","name":"Capacity","level":3},
+    "What all pods of the cluster ask for, of what the nodes have for them",
+    {"role":"field","name":"CPU requests","children":[
+      {"role":"img","name":"Loading","busy":true}
+    ]},
+    {"role":"field","name":"CPU limits","children":[
+      {"role":"img","name":"Loading","busy":true}
+    ]},
+    {"role":"field","name":"Pods","children":[
+      {"role":"img","name":"Loading","busy":true}
+    ]},
+    {"role":"field","name":"Memory requests","children":[
+      {"role":"img","name":"Loading","busy":true}
+    ]},
+    {"role":"field","name":"Memory limits","children":[
+      {"role":"img","name":"Loading","busy":true}
+    ]}
+  ]},
+  "klados found no Prometheus in this cluster, so what its pods and nodes use is not here. The settings of the cluster take the address of one.",
+  {"role":"region","name":"Control plane","children":[
+    {"role":"heading","name":"Control plane","level":3},
+    {"role":"field","name":"Kubernetes","children":[
+      "v1.31.2",
+      {"role":"button","name":"Copy v1.31.2"}
+    ]},
+    {"role":"field","name":"Kubelets","children":[
+      {"role":"img","name":"Loading","busy":true}
+    ]},
+    {"role":"field","name":"/livez","children":[
+      "unknown",
+      {"role":"button","name":"Copy unknown"}
+    ]},
+    {"role":"field","name":"/readyz","children":[
+      "unknown",
+      {"role":"button","name":"Copy unknown"}
+    ]},
+    {"role":"field","name":"/healthz","children":[
+      "unknown",
+      {"role":"button","name":"Copy unknown"}
+    ]}
+  ]}
+]

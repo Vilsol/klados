@@ -30,7 +30,21 @@ func newPanelManager(ctx context.Context, hub *Hub, deps Deps, caps Capabilities
 
 		Functions: deps.Plugin.Functions(),
 		Metrics:   deps.Metrics,
+
+		Descriptors: panelDescriptors{deps.Realtime},
 	})
+}
+
+type panelDescriptors struct{ rt *Realtime }
+
+func (d panelDescriptors) Descriptor(gvr string) *resource.Descriptor { return d.rt.Descriptor(gvr) }
+
+func (d panelDescriptors) OnColumnsChanged(fn func(gvr string)) (cancel func()) {
+	return d.rt.Columns.OnColumnsChanged(fn)
+}
+
+func (d panelDescriptors) Require(gvr string, ids []string) (release func(), err error) {
+	return d.rt.Columns.Require(gvr, ids)
 }
 
 // panelPlugins are the plugins, and klados' own panels as one more, ui.App,
@@ -57,22 +71,23 @@ func (p panelPlugins) Plugin(name string) (panel.Plugin, bool) {
 		return panel.Plugin{}, false
 	}
 	allows, functions := ui.ManifestPermissions(m), map[string]types.DataFunction{}
+	var defaults map[string]any
 	if m.Extensions != nil {
+		if m.Extensions.Settings != nil {
+			defaults = services.SettingDefaults(m.Extensions.Settings.Schema)
+		}
 		for _, f := range m.Extensions.Data {
 			functions[f.Name] = f
 		}
 	}
-	return panel.Plugin{Version: m.Version, UI: set, Allows: allows, Metrics: m.Permissions != nil && m.Permissions.Metrics != nil && *m.Permissions.Metrics, Functions: functions, Enriches: func(gvr string) bool {
+	return panel.Plugin{Version: m.Version, UI: set, Allows: allows, Metrics: m.Permissions != nil && m.Permissions.Metrics != nil && *m.Permissions.Metrics, Functions: functions, SettingDefaults: defaults, Enriches: func(gvr string) bool {
 		return m.Extensions != nil && m.Extensions.Enrichers != nil && slices.Contains(m.Extensions.Enrichers.Gvrs, gvr) && allows(gvr, "get")
 	}}, true
 }
 
-func (p panelPlugins) Settings(name string) map[string]any {
-	var out map[string]any
-	if s, err := p.GetPluginSettings(name); err != nil || json.Unmarshal([]byte(s), &out) != nil {
-		return nil
-	}
-	return out
+func (p panelPlugins) Settings(name string) (map[string]any, []string) {
+	_, set, _ := p.ActivePlugin(name)
+	return p.ShownSettings(name, set)
 }
 
 func (p panelPlugins) WatchSettings(_ string, fn func()) func() {
@@ -129,7 +144,11 @@ func (c *panelClusters) noteHealth(id string, payload []byte) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.stop[id] != nil {
-		c.health[id] = map[string]any{"livez": healthWord(h.APIServer.Livez), "readyz": healthWord(h.APIServer.Readyz)}
+		components := make([]any, len(h.Components))
+		for i, m := range h.Components {
+			components[i] = map[string]any{"name": m.Name, "state": healthWord(m.Status), "message": m.Message}
+		}
+		c.health[id] = map[string]any{"livez": healthWord(h.APIServer.Livez), "readyz": healthWord(h.APIServer.Readyz), "healthz": healthWord(h.APIServer.Healthz), "components": components}
 	}
 }
 

@@ -20,7 +20,7 @@ export interface Target {
 
 export type Allowed = {target: Target; refused?: undefined} | {target?: undefined; refused: string};
 
-type HostBlock = Extract<Block, {t: "events" | "logs" | "terminal" | "related" | "metadata" | "yaml" | "code"}>;
+type HostBlock = Extract<Block, {t: "events" | "logs" | "terminal" | "related" | "metadata" | "overview" | "yaml" | "code"}>;
 
 const PODS = "core.v1.pods";
 const EVENTS = "core.v1.events";
@@ -71,7 +71,7 @@ export function allowed(place: PanelPlace | undefined, plugin: string | undefine
   if (pods) {
     refused = without(place, plugin, block.t === "logs" ? "logs" : "exec") || (t.gvr === PODS ? "" : `${t.gvr} is not a pod`);
   } else if (!t.self) {
-    if (block.t === "related" || block.t === "metadata") {
+    if (block.t === "related" || block.t === "metadata" || block.t === "overview") {
       refused = `a ${block.t} block shows only the panel's own object`;
     } else if (block.t === "events") {
       refused = denied(place, plugin, EVENTS, "list") || denied(place, plugin, EVENTS, "watch");

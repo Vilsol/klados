@@ -118,6 +118,77 @@ func TestApply_ProblemsAndLeaving(t *testing.T) {
 	u.misses("dialog", "…")
 }
 
+const widget = `apiVersion: example.com/v1
+kind: Widget
+metadata:
+  name: w
+  namespace: ns-000
+spec:
+  size: 1
+`
+
+// hidden answers as an API server that does not say who serves what.
+func hidden(api http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/apis/apiregistration.k8s.io/") || strings.HasPrefix(r.URL.Path, "/apis/apiextensions.k8s.io/v1/customresourcedefinitions/") {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = io.WriteString(w, `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"Forbidden","code":403,"message":"you may not"}`)
+			return
+		}
+		api.ServeHTTP(w, r)
+	})
+}
+
+func withWidgets() map[string]synthetic.Config {
+	prod := uitest.Pods(30)
+	prod.BareKinds = 1
+	return map[string]synthetic.Config{"prod": prod}
+}
+
+// What cannot be tried is not, and the question says so and shows it.
+func TestApply_Untried(t *testing.T) {
+	const why = "not tried: klados may not read whether the cluster's own API server serves example.com/v1, and asking another one might already write"
+	u, prod := writer(t, withWidgets())
+	prod.Wrap(hidden)
+	u.desk.clipboard = widget + "---\n" + twoObjects
+	u.press("Ctrl+O", "Ctrl+V", "Ctrl+Enter")
+	u.sees("group", "Apply 3 objects to prod?")
+	u.reads("item", "Widget ns-000/w", why)
+	u.sees("group", "1 object was not tried, so nobody checked what it changes. It would be sent as it is shown.")
+	u.sees("group", "Widget ns-000/w "+why)
+	u.sees("textarea", "What would be sent of Widget ns-000/w")
+	testza.AssertLen(t, prod.Writes(), 0)
+	testza.AssertLen(t, prod.Tries(), 2)
+	u.client.shot("apply-untried", 1)
+	u.press("Ctrl+Enter", "Enter")
+	testza.AssertLen(t, prod.Writes(), 0)
+	u.click("button", "Apply 3 objects, 1 untried")
+	u.sees("group", "Applied in prod")
+	u.reads("item", "Widget ns-000/w", "created")
+	testza.AssertLen(t, prod.Writes(), 3)
+}
+
+// The same is said on a read-only cluster, and to who creates an object.
+func TestCreate_Untried(t *testing.T) {
+	m := uitest.New(t, withWidgets())
+	u, prod := start(t, m), m.Clusters["prod"]
+	prod.Wrap(hidden)
+	u.click("item", "prod")
+	u.reads("grid", "Pods", "Live")
+	u.press("Ctrl+N")
+	u.types("widget")
+	u.press("Enter")
+	u.until("the template", func() bool { u.look(); return strings.Contains(u.manifest(), "kind: Widget") })
+	u.client.draft.put(u.w, widget)
+	u.press("Ctrl+Enter")
+	u.sees("group", "Create 1 object in prod?")
+	u.sees("group", "1 object was not tried, …")
+	u.off("button", "Create 1 object, untried")
+	testza.AssertLen(t, prod.Tries(), 0)
+	testza.AssertLen(t, prod.Writes(), 0)
+}
+
 // Without --allow-writes all is there but the last step.
 func TestApply_ReadOnly(t *testing.T) {
 	m := uitest.New(t, two())
@@ -345,6 +416,78 @@ func TestEdit_Completes(t *testing.T) {
 	})
 	u.press("Enter")
 	testza.AssertContains(t, u.yaml(), "\nspec:\n  minReadySeconds: \n")
+}
+
+// What is wrong in the YAML of an object is all said, each at its line, by the
+// syntax and by the schema.
+func TestEdit_Checks(t *testing.T) {
+	u, _ := at(t, deployments, true, nil)
+	u.client.m.Clusters["prod"].Wrap(managed)
+	u.click("tab", "YAML")
+	u.sees("textarea", "YAML of Deployment "+u.name())
+	u.press("Ctrl+E")
+	u.sees("text", "Editing the version of…")
+	u.desk.clipboard = "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: x: y\nspec:\n  replicas: many\n  selektor: {}\n  template: \"{\nstatus: @a\n"
+	u.press("Ctrl+A", "Ctrl+V", "Ctrl+Home")
+	u.sees("text", "Line 4: mapping values are not allowed in this context")
+	u.sees("text", "Next of 5")
+	u.client.shot("yaml-checks", 1)
+	for _, next := range []string{
+		"Line 4: mapping values are not allowed in this context",
+		"Line 6: spec.replicas: expected integer, got string", `Line 7: unknown field "selektor" in spec`,
+		"Line 8: found unexpected end of stream", "Line 9: found character that cannot start any token",
+	} {
+		u.press("F8")
+		u.sees("text", next)
+	}
+	u.press("Ctrl+A")
+	u.types("kind: Deployment")
+	u.press("Enter")
+	u.types("spec: {}")
+	u.sees("text", `Line 2: spec: missing required field "selector"`)
+}
+
+const untidy = "# mine\napiVersion:   v1\nkind: Pod\nmetadata:\n    name: x   # not y\nspec:\n    containers:\n    - name: a\n      args: [a,  b]\n    big: 12345678901234567890\n    text: |\n       one\n         two\n"
+
+const tidy = "# mine\napiVersion: v1\nkind: Pod\nmetadata:\n  name: x   # not y\nspec:\n  containers:\n    - name: a\n      args: [a,  b]\n  big: 12345678901234567890\n  text: |\n    one\n      two\n"
+
+// The YAML is formatted by a key, the palette and the menu, and one undo takes it
+// back. A text with an error stays as it is.
+func TestEdit_Formats(t *testing.T) {
+	u, _, _ := editor(t)
+	u.desk.clipboard = untidy
+	u.press("Ctrl+A", "Ctrl+V")
+	u.client.shot("format-before", 1)
+	u.press("Alt+Shift+F")
+	u.until("the format", func() bool { return u.yaml() == tidy })
+	u.client.shot("format-after", 1)
+	u.press("Ctrl+Z")
+	testza.AssertEqual(t, untidy, u.yaml())
+	u.press("Ctrl+K")
+	u.types("format the")
+	u.press("Enter")
+	u.until("the format", func() bool { return u.yaml() == tidy })
+
+	u.press("Ctrl+Home")
+	u.types("a: b: c")
+	u.press("Enter")
+	was := u.yaml()
+	u.press("Alt+Shift+F")
+	u.sees("text", "Not formatted: line 1: mapping values are not allowed in this context")
+	testza.AssertEqual(t, was, u.yaml())
+}
+
+func TestApply_Formats(t *testing.T) {
+	u, _ := writer(t, two())
+	u.press("Ctrl+O")
+	u.desk.clipboard = untidy + "---\n" + untidy
+	u.press("Ctrl+V", "Alt+Shift+F")
+	u.until("the format", func() bool { return u.manifest() == tidy+"---\n"+tidy })
+	u.press("Ctrl+Z")
+	testza.AssertEqual(t, untidy+"---\n"+untidy, u.manifest())
+	u.types("a: @")
+	u.press("Alt+Shift+F")
+	u.sees("group", "Not formatted: line …")
 }
 
 func TestScreensOfDraft(t *testing.T) {

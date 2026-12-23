@@ -1,0 +1,3 @@
+{apiVersion: apps/v1, kind: Deployment, metadata: {name: api, namespace: shop}, spec: {replicas: 2}, status: {readyReplicas: 1, availableReplicas: 1}}
+---
+{apiVersion: apps/v1, kind: Deployment, metadata: {name: elsewhere, namespace: other}, spec: {replicas: 1}}

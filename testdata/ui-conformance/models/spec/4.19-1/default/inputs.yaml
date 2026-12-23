@@ -1,0 +1,2 @@
+host:
+  settings: {interval: 30, useToken: true}

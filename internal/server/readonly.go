@@ -181,6 +181,7 @@ var readOnlySafe = map[string]bool{
 	kladosv1connect.RealtimeServiceSessionProcedure:                   true,
 	kladosv1connect.ResourceServiceListResourcesWithVersionProcedure:  true,
 	kladosv1connect.ResourceServiceGetResourceProcedure:               true,
+	kladosv1connect.ResourceServiceTryCreateResourceProcedure:         true,
 	kladosv1connect.ResourceServiceGetResourceRawProcedure:            true,
 	kladosv1connect.ResourceServiceListAPIResourcesProcedure:          true,
 	kladosv1connect.ResourceServiceGetDescriptorsProcedure:            true,

@@ -140,6 +140,7 @@ type Template struct {
 	// Words. FragmentRaw holds each included fragment the same way.
 	Raw         map[string]any
 	FragmentRaw map[string]map[string]any
+	overview    bool // it has an overview block
 
 	planOnce sync.Once
 	plan     *plan
@@ -779,7 +780,7 @@ func (p *pluginLoad) plugin() {
 	seen := map[slotID]string{}
 	perKind := map[string]int{}
 	perSlot := map[string]int{}
-	limits := map[string]int{"page": MaxPages, "overviewCard": MaxOverviewCards, "statusBar": MaxStatusBar, "headerWidget": MaxHeaderWidgets}
+	limits := map[string]int{"page": MaxPages, "overviewCard": MaxOverviewCards, "statusBar": MaxStatusBar, "headerWidget": MaxHeaderWidgets, "settings": 1}
 	for _, rel := range p.order {
 		f := p.files[rel]
 		if f.unparsed || f.slot == "" || f.id == "" {
@@ -787,6 +788,13 @@ func (p *pluginLoad) plugin() {
 		}
 		if f.slot == "page" {
 			p.pages[f.id] = true
+		}
+		if f.slot == "detailBanner" && p.in.App == nil {
+			n := f.root.get("slot")
+			p.add(Problem{File: rel, Line: n.line, Column: n.col, Path: "/slot", Message: "detailBanner is a slot of klados' own", Fix: "use a detailTab, or an overviewField", Severity: SeverityError, Pass: 4})
+			f.errors++
+			f.skip = true
+			continue
 		}
 		k := slotID{f.slot, f.id}
 		if first, dup := seen[k]; dup {
@@ -889,6 +897,7 @@ func (p *pluginLoad) walkTemplate(f *tfile) *Template {
 	if f.gvr == "*" && root.has("views") {
 		w.keyProblem(root, "views", nil, 5, SeverityError, "a template for every kind (gvr: \"*\") may show only its own object, so it declares no views", "give the template one kind")
 	}
+	w.checkSettings(root)
 	sc := w.panelScope(root)
 	if l := root.get("let"); l != nil && l.kind == mapNode && f.slot != "listColumn" {
 		sc = sc.withLets(keysOf(l))

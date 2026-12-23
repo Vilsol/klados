@@ -14,6 +14,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/native/widgets/tmpl"
+	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/plugin/ui/model"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/services"
@@ -82,6 +83,8 @@ func (a *App) openDialog(t *opened, act *model.Action) {
 				}
 			},
 			SelectTab: d.selectTab,
+			OpenRows:  func(k string, rows []string) { d.table(expanded(d.req.Host.Tables, k, rows)) },
+			Page:      func(k string, page panelview.Page) { d.table(turned(d.req.Host.Tables, k, page)) },
 			Reveal: func(secret *model.ValueSecret, copies bool, done func(string, error)) {
 				a.reveal(d.ctx, d.shown, secret, copies, done)
 			},
@@ -111,6 +114,13 @@ func (d *dialog) input(in realtime.PanelInput) {
 func (d *dialog) selectTab(k, id string) {
 	if d.live != nil && d.req.Host.Tabs[k] != id {
 		d.req.Host.Tabs = with(d.req.Host.Tabs, k, id)
+		d.live.SetHost(d.req.Host)
+	}
+}
+
+func (d *dialog) table(tables map[string]realtime.PanelTable) {
+	if d.live != nil {
+		d.req.Host.Tables = tables
 		d.live.SetHost(d.req.Host)
 	}
 }
@@ -278,7 +288,9 @@ func (d *dialog) view(w *gui.Window) gui.View {
 		content = append(content, note("dialog:stale", d.state.Message, list.Warn, c))
 	}
 	// What follows is the plugin's, whatever it says it is.
-	content = append(content, gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.NewPadding(0, 3, 0, 3), SizeBorder: gui.NoBorder, Content: []gui.View{look.Small("Plugin "+panelview.Plain(d.req.Plugin), c.Muted)}}))
+	if d.req.Plugin != ui.App {
+		content = append(content, gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.NewPadding(0, 3, 0, 3), SizeBorder: gui.NoBorder, Content: []gui.View{look.Small("Plugin "+panelview.Plain(d.req.Plugin), c.Muted)}}))
+	}
 	// What the user may not see any more is kept, and not shown.
 	if withdrawn := d.state.Status == realtime.PanelError && len(d.state.Model) == 0; d.drawn && !withdrawn {
 		content = append(content, d.p.View(w))
@@ -355,11 +367,19 @@ func readFile(path string, most int) ([]byte, error) {
 // form submits the form that has the keyboard, nil for none.
 func (a *App) form() func(*gui.Window) {
 	switch {
+	case a.sheet != nil:
+		return a.sheet.submit()
 	case a.dialog != nil && a.dialog.up:
 		return a.dialog.p.AtForm(a.w)
 	case a.draft != nil:
 		return a.draft.submit()
-	case a.modal() || a.page == nil:
+	case a.modal():
+		return nil
+	}
+	if p := a.settingsPanel(); p != nil {
+		return p.p.AtForm(a.w)
+	}
+	if a.page == nil {
 		return nil
 	}
 	if t, ok := a.tab().(*panelTab); ok {

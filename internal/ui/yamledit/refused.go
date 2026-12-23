@@ -41,7 +41,7 @@ func Locate(text string, err error) error {
 // Locate is the function of that name, for one object of a text.
 func (d *Doc) Locate(err error) error {
 	if causes := causesOf(err); len(causes) > 0 {
-		return locate(d.node, err, causes)
+		return locate(d.Node, err, causes)
 	}
 	return err
 }

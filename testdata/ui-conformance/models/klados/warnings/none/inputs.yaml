@@ -1,0 +1,17 @@
+{
+ "object": "klados/deployment.json",
+ "patch": {
+  "status": {
+   "conditions": [
+    {
+     "type": "Available",
+     "status": "True"
+    },
+    {
+     "type": "Progressing",
+     "status": "False"
+    }
+   ]
+  }
+ }
+}

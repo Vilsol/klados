@@ -26,6 +26,7 @@ type Drift struct {
 	changed func()
 
 	reading    bool
+	came       bool // the watch has it since the read began
 	err        error
 	has        bool
 	read       backend.Drift
@@ -40,7 +41,7 @@ func OpenDrift(ctx context.Context, b backend.Backend, ref realtime.ObjectRef, c
 	d := &Drift{ctx: ctx, backend: b, ref: ref, changed: changed}
 	d.Refresh()
 	b.WatchObject(ctx, ref, func(o backend.Object) {
-		was := d.object.Record != nil
+		was := d.there()
 		d.object = o
 		d.catchUp(!was)
 		changed()
@@ -56,7 +57,7 @@ func (d *Drift) Refresh() {
 	if d.reading {
 		return
 	}
-	d.reading = true
+	d.reading, d.came = true, false
 	if r := d.object.Record; r != nil {
 		d.seen = r.Object
 	}
@@ -65,16 +66,26 @@ func (d *Drift) Refresh() {
 			d.read, d.has = read, true
 			d.compare()
 			d.catchUp(false)
+		} else if d.came {
+			d.Refresh() // what was in its way may be over
 		}
 		d.changed()
 	})
+}
+
+// there reports whether the watch has the object as it is now.
+func (d *Drift) there() bool {
+	return d.object.Record != nil && d.object.Status.State == realtime.StateLive
 }
 
 // catchUp reads the object if the watch has it otherwise than it was read, or
 // has it again (back) after a read that failed.
 func (d *Drift) catchUp(back bool) {
 	r := d.object.Record
-	if d.reading || r == nil || d.object.Status.State != realtime.StateLive {
+	if d.reading {
+		d.came = d.came || back && d.there()
+	}
+	if d.reading || !d.there() {
 		return
 	}
 	if d.err != nil {

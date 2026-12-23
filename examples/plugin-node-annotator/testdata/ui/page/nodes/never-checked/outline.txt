@@ -1,0 +1,15 @@
+page "Node overview"
+  field "Ready": 1, of 2, error
+  field "Cordoned": 1
+  field "Never checked": 1
+    button "Show them": navigate
+  field "CPU": 12 cores
+  field "Memory": 48 GiB
+  button "Check all nodes": command, asks Mark all nodes as checked?
+  table "Never checked (1)": Name | Age
+    rows: of core.v1.nodes
+    row: worker-a | 2026-12-01T00:00:00Z
+    button "Mark checked": patch
+    button "Edit YAML": openPanel
+    button "Open": open
+  when empty: Every node was checked

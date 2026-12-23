@@ -79,14 +79,13 @@ func TestKeys_ThoseOfTheUser(t *testing.T) {
 
 	u.press("Alt+H")
 	u.sees("item", "Ctrl+Shift+P: Find a kind, an object, a cluster or a command Your key")
-	u.sees("text", "Yours are those of the desktop app: change them there, under Settings, Keybindings. They hold here from the next start.")
-	u.sees("item", "Ctrl+N or Ctrl+Shift+N: Create an object Enter is what lists and buttons need")
-	u.until("the bottom panel in the help", func() bool {
-		u.press("Down")
-		return slices.ContainsFunc(u.look(), func(h thing) bool {
-			return !h.hidden && h.called("item", "None: Open or close the bottom panel Ctrl+J is that of “Show or hide the sidebar” now")
+	u.sees("button", "Change the keys…")
+	for _, item := range []string{"Ctrl+N or Ctrl+Shift+N: Create an object Enter is what lists and buttons need", "None: Open or close the bottom panel Ctrl+J is that of “Show or hide the sidebar” now"} {
+		u.until(item, func() bool {
+			u.press("Down")
+			return slices.ContainsFunc(u.look(), func(h thing) bool { return !h.hidden && h.called("item", item) })
 		})
-	})
+	}
 }
 
 // What a text, a shell, a picker and a dialog leave to the window.

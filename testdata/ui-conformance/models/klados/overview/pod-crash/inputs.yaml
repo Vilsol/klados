@@ -1,0 +1,23 @@
+object: klados/pod.json
+host: {capabilities: [exec]}
+patch:
+  status:
+    phase: Pending
+    containerStatuses:
+      - {name: app, ready: false, restartCount: 7, state: {waiting: {reason: CrashLoopBackOff, message: back-off 5m0s restarting failed container}}, lastState: {terminated: {exitCode: 1, reason: Error, finishedAt: "2026-12-20T11:58:00Z"}}}
+      - {name: metrics, ready: false, restartCount: 0, state: {terminated: {exitCode: 3, finishedAt: "2026-12-20T11:58:00Z"}}}
+overview:
+  - {label: Node, expr: spec.nodeName, as: text, value: worker-1}
+  - {label: Status, expr: status.statusDisplay, as: badge, value: Running}
+  - {label: Pod IP, expr: status.podIP, as: text, value: 10.0.3.7}
+  - {label: Service Account, expr: spec.serviceAccountName, as: text, value: web}
+  - {label: Age, expr: metadata.creationTimestamp, as: age, value: "2026-12-19T12:00:00Z"}
+  - {label: Restarts, expr: status.restartCount, as: text, value: 2}
+  - {label: Team, plugin: teams, expr: metadata.labels.team, as: text, value: null}
+kinds:
+  core.v1.nodes: {kind: Node}
+  core.v1.serviceaccounts: {kind: ServiceAccount, namespaced: true}
+  core.v1.secrets: {kind: Secret, namespaced: true}
+  core.v1.configmaps: {kind: ConfigMap, namespaced: true}
+  core.v1.persistentvolumeclaims: {kind: PersistentVolumeClaim, namespaced: true}
+  apps.v1.replicasets: {kind: ReplicaSet, namespaced: true}

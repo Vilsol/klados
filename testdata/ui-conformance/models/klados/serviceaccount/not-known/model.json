@@ -96,7 +96,7 @@
     {
       "t": "table",
       "k": "3",
-      "source": "rows",
+      "source": "paged",
       "title": "Associated Bindings (this namespace)",
       "total": 0,
       "columns": [
@@ -104,16 +104,23 @@
           "id": "kind",
           "label": "Kind",
           "align": "start",
-          "width": "m"
+          "width": "m",
+          "sortable": true
         },
         {
           "id": "name",
           "label": "Name",
           "align": "start",
-          "width": "auto"
+          "width": "auto",
+          "sortable": true
         }
       ],
       "rows": [],
+      "window": {
+        "offset": 0,
+        "count": 0,
+        "found": 0
+      },
       "search": false,
       "select": "none",
       "empty": "None found, but not all could be read"
@@ -122,7 +129,7 @@
       "t": "table",
       "k": "4",
       "state": "error",
-      "error": "serviceaccount.yaml:44:13: data source clusterRoleBindings failed: Not permitted: list on rbac.authorization.k8s.io.v1.clusterrolebindings"
+      "error": "serviceaccount.yaml:46:13: data source clusterRoleBindings failed: Not permitted: list on rbac.authorization.k8s.io.v1.clusterrolebindings"
     }
   ]
 }

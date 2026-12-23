@@ -1,0 +1,2 @@
+listBanner "Cordoned nodes"
+  callout "1 node cordoned: no new pods are scheduled there": warn

@@ -1,0 +1,125 @@
+schema: ui/1.0
+description: The card of a container of a pod, or of one that prepares it.
+params:
+  c: {type: map, description: The container of the spec.}
+  s: {type: map, description: "Its status, empty when it has none."}
+blocks:
+  - let:
+      state: "params.s.?state.orValue({})"
+      ended: "let.state.?terminated.orValue({})"
+      # Waiting for the node to be ready for it is no problem yet.
+      waits: "let.state.?waiting.?reason.orValue('') in ['', 'ContainerCreating', 'PodInitializing']"
+      last: "params.s.?lastState.?terminated.orValue({})"
+      codes: "{0: 'success', 1: 'application error', 126: 'command not executable', 127: 'command not found', 137: 'SIGKILL, out of memory or a forced kill', 139: 'SIGSEGV, segmentation fault', 143: 'SIGTERM, graceful shutdown'}"
+      says: "has(let.state.running) ? 'Running' : has(let.state.waiting) ? let.state.waiting.?reason.orValue('Waiting') : has(let.state.terminated) ? let.ended.?reason.orValue('Terminated') : 'Unknown'"
+      requests: "params.c.?resources.?requests.orValue({})"
+      limits: "params.c.?resources.?limits.orValue({})"
+      cpu: "sources.cpu.state == 'ready' ? data.cpu.filter(u, u.labels.?container.orValue('') == params.c.name) : []"
+      memory: "sources.memory.state == 'ready' ? data.memory.filter(u, u.labels.?container.orValue('') == params.c.name) : []"
+      env: "params.c.?env.orValue([])"
+      envFrom: "params.c.?envFrom.orValue([])"
+      mounts: "params.c.?volumeMounts.orValue([])"
+    card:
+      title: "${params.c.name}"
+      badge:
+        badge: "let.says + (has(let.state.terminated) ? ' (exit ' + string(let.ended.?exitCode.orValue(0)) + ')' : '')"
+        tone: "has(let.state.running) ? (params.s.?ready.orValue(false) ? 'ok' : 'warn') : has(let.state.waiting) ? (let.waits ? 'info' : 'error') : has(let.state.terminated) ? (let.ended.?exitCode.orValue(0) == 0 ? 'ok' : 'error') : 'neutral'"
+        tooltip: "has(let.state.running) ? (params.s.?ready.orValue(false) ? 'Ready' : 'Not ready') : ''"
+      actions:
+        - {id: logs, label: Logs, icon: scroll, openPanel: logs, container: params.c.name}
+        - {id: shell, label: Shell, icon: terminal, openPanel: terminal, container: params.c.name, when: "has(let.state.running) && 'exec' in host.cluster.capabilities"}
+      blocks:
+        - when: "let.state.?waiting.?message.orValue('') != '' || let.ended.?message.orValue('') != ''"
+          text: "${let.state.?waiting.?message.orValue(let.ended.?message.orValue(''))}"
+          tone: "let.waits && !has(let.state.terminated) ? 'info' : let.ended.?exitCode.orValue(1) == 0 ? 'neutral' : 'error'"
+        - tabs:
+            - id: details
+              label: Details
+              blocks:
+                - columns:
+                    - width: 1
+                      blocks:
+                        - fields:
+                            layout: stack
+                            items:
+                              - {label: Image, value: {text: "params.c.?image.orValue('')", mono: true, maxLines: 0}}
+                              - {label: Running for, when: has(let.state.running), value: {since: let.state.running.startedAt}}
+                              - label: Exit
+                                when: has(let.state.terminated)
+                                value: {text: "'exit ' + string(let.ended.?exitCode.orValue(0)) + ' · ' + (let.ended.?reason.orValue('') == 'OOMKilled' ? 'SIGKILL, out of memory' : let.codes[?let.ended.?exitCode.orValue(0)].orValue('unknown code'))"}
+                              - {label: Restarts, when: "params.s.?restartCount.orValue(0) > 0", value: {number: params.s.restartCount, tone: warn}}
+                              - label: Last exit
+                                when: size(let.last) > 0
+                                value: {text: "let.last.?reason.orValue('Terminated') + ' (exit ' + string(let.last.?exitCode.orValue(0)) + ' · ' + (let.last.?reason.orValue('') == 'OOMKilled' ? 'SIGKILL, out of memory' : let.codes[?let.last.?exitCode.orValue(0)].orValue('unknown code')) + ')'", tone: error, maxLines: 0}
+                              - {label: Ended, when: "has(let.last.finishedAt) || has(let.ended.finishedAt)", value: {time: "let.ended.?finishedAt.orValue(let.last.?finishedAt.orValue(null))"}}
+                    - width: 1
+                      blocks:
+                        - fields:
+                            layout: stack
+                            items:
+                              - label: CPU
+                                when: "size(let.cpu) > 0 && 'cpu' in let.limits"
+                                value: {meter: {value: "let.cpu[0].v", max: string(let.limits.cpu)}, unit: cpu, label: "${formatQuantity(let.cpu[0].v, 'cores')} of ${let.limits.cpu}${'cpu' in let.requests ? ', requests ' + string(let.requests.cpu) : ''}"}
+                              - label: CPU
+                                when: "!(size(let.cpu) > 0 && 'cpu' in let.limits) && (size(let.cpu) > 0 || 'cpu' in let.requests || 'cpu' in let.limits)"
+                                value: "[size(let.cpu) > 0 ? 'uses ' + formatQuantity(let.cpu[0].v, 'cores') : '', 'cpu' in let.requests ? 'requests ' + string(let.requests.cpu) : '', 'cpu' in let.limits ? 'limit ' + string(let.limits.cpu) : 'no limit'].filter(x, x != '').join(' · ')"
+                              - label: Memory
+                                when: "size(let.memory) > 0 && 'memory' in let.limits"
+                                value: {meter: {value: "let.memory[0].v", max: string(let.limits.memory)}, unit: bytes, label: "${formatQuantity(let.memory[0].v, 'binary')} of ${let.limits.memory}${'memory' in let.requests ? ', requests ' + string(let.requests.memory) : ''}"}
+                              - label: Memory
+                                when: "!(size(let.memory) > 0 && 'memory' in let.limits) && (size(let.memory) > 0 || 'memory' in let.requests || 'memory' in let.limits)"
+                                value: "[size(let.memory) > 0 ? 'uses ' + formatQuantity(let.memory[0].v, 'binary') : '', 'memory' in let.requests ? 'requests ' + string(let.requests.memory) : '', 'memory' in let.limits ? 'limit ' + string(let.limits.memory) : 'no limit'].filter(x, x != '').join(' · ')"
+                              - label: Disk
+                                when: "'ephemeral-storage' in let.requests || 'ephemeral-storage' in let.limits"
+                                value: "['ephemeral-storage' in let.requests ? 'requests ' + string(let.requests['ephemeral-storage']) : '', 'ephemeral-storage' in let.limits ? 'limit ' + string(let.limits['ephemeral-storage']) : 'no limit'].filter(x, x != '').join(' · ')"
+                              - label: Ports
+                                when: size(params.c.?ports.orValue([])) > 0
+                                value:
+                                  chips: params.c.ports
+                                  max: 50
+                                  item:
+                                    text: "(has(item.hostPort) ? string(item.hostPort) + ':' : '') + string(item.containerPort) + '/' + item.?protocol.orValue('TCP') + (item.?name.orValue('') == '' ? '' : ' ' + item.name)"
+                                    onClick: {id: forward, label: "Forward port ${string(item.containerPort)}", openPanel: portForward, port: item.containerPort, when: "'portForward' in host.cluster.capabilities && has(let.state.running)"}
+                              - label: Probes
+                                when: "has(params.c.livenessProbe) || has(params.c.readinessProbe) || has(params.c.startupProbe)"
+                                value:
+                                  chips: "[['liveness', params.c.?livenessProbe.orValue(null)], ['readiness', params.c.?readinessProbe.orValue(null)], ['startup', params.c.?startupProbe.orValue(null)]].filter(p, p[1] != null)"
+                                  item:
+                                    text: "item[0] + ' ' + (has(item[1].httpGet) ? (item[1].httpGet.?scheme.orValue('HTTP') == 'HTTPS' ? 'HTTPS' : 'HTTP') + ' :' + string(item[1].httpGet.port) + item[1].httpGet.?path.orValue('') : has(item[1].tcpSocket) ? 'TCP :' + string(item[1].tcpSocket.port) : has(item[1].grpc) ? 'gRPC :' + string(item[1].grpc.port) : has(item[1].exec) ? 'exec' : 'probe')"
+            - id: env
+              label: Environment
+              badge: {number: size(let.env) + size(let.envFrom)}
+              when: size(let.env) + size(let.envFrom) > 0
+              blocks:
+                - table:
+                    rows: >-
+                      let.envFrom.map(e, {
+                        'name': e.?prefix.orValue('') + '*',
+                        'value': has(e.configMapRef) || has(e.secretRef) ? 'every key' : 'computed',
+                        'from': has(e.configMapRef) ? ref('core.v1.configmaps', metadata.namespace, e.configMapRef.name) : has(e.secretRef) ? ref('core.v1.secrets', metadata.namespace, e.secretRef.name) : dyn(null)})
+                      + let.env.map(e, {'e': e, 'of': e.?valueFrom.orValue({})}).map(x, {
+                        'name': x.e.name,
+                        'value': has(x.of.secretKeyRef) ? 'key ' + x.of.secretKeyRef.key : has(x.of.configMapKeyRef) ? 'key ' + x.of.configMapKeyRef.key : has(x.of.fieldRef) ? 'field ' + x.of.fieldRef.fieldPath : has(x.of.resourceFieldRef) ? 'resource ' + x.of.resourceFieldRef.resource : size(x.of) > 0 ? 'computed' : x.e.?value.orValue(''),
+                        'from': has(x.of.secretKeyRef) ? ref('core.v1.secrets', metadata.namespace, x.of.secretKeyRef.name) : has(x.of.configMapKeyRef) ? ref('core.v1.configmaps', metadata.namespace, x.of.configMapKeyRef.name) : dyn(null)})
+                    columns:
+                      - {label: Name, value: {text: row.name, mono: true, maxLines: 0, copy: true}}
+                      - {label: Value, value: {text: row.value, mono: true, maxLines: 0, copy: true}}
+                      - {label: From, value: {ref: row.from, showKind: true}}
+            - id: mounts
+              label: Mounts
+              badge: {number: size(let.mounts)}
+              when: size(let.mounts) > 0
+              blocks:
+                - table:
+                    rows: let.mounts
+                    let:
+                      volume: "[?self.?spec.?volumes.orValue([]).filter(v, v.name == row.name).first()]"
+                    columns:
+                      - {label: Path, value: {text: row.mountPath, mono: true, maxLines: 0, copy: true}}
+                      - {label: Sub-path, value: {text: "row.?subPath.orValue('')", mono: true}}
+                      - {label: Access, value: "row.?readOnly.orValue(false) ? 'read only' : 'read and write'"}
+                      - label: From
+                        value:
+                          ref: "let.volume.map(v, has(v.persistentVolumeClaim) ? ref('core.v1.persistentvolumeclaims', metadata.namespace, v.persistentVolumeClaim.claimName) : has(v.configMap) ? ref('core.v1.configmaps', metadata.namespace, v.configMap.name) : has(v.secret) ? ref('core.v1.secrets', metadata.namespace, v.secret.secretName) : dyn(null)).filter(r, r != null).first().orValue(null)"
+                          showKind: true
+                      - {label: Volume, value: "size(let.volume) == 0 ? row.name : has(let.volume[0].hostPath) ? 'hostPath ' + let.volume[0].hostPath.path : row.name + ' (' + let.volume[0].map(k, k).filter(k, k != 'name').join('') + ')'"}

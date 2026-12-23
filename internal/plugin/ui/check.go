@@ -106,6 +106,8 @@ func (w *tw) check(elem string, n *node, path []string, sc scope, parentOwner, k
 		w.checkImage(n, path)
 	case "ValueSecret":
 		w.needVerbs(n.get("secret"), append(slices.Clone(path), "secret"), "core.v1.secrets", "a secret value", "get")
+	case "BlockOverview":
+		w.tmpl.overview = true
 	case "BlockLogs":
 		w.needFlag(n.get("logs"), append(slices.Clone(path), "logs"), "logs", "a logs block")
 	case "BlockTerminal":
@@ -145,6 +147,9 @@ func (w *tw) check(elem string, n *node, path []string, sc scope, parentOwner, k
 			}
 		}
 		typ, _ := n.get("type").str()
+		if w.slot == "settings" && (typ == "resourcePicker" || typ == "namespacePicker") {
+			w.keyProblem(n, "type", path, 4, SeverityError, "a settings template has no "+typ+": it shows no cluster", "take the name as text")
+		}
 		for _, key := range []string{"min", "max"} {
 			if b, ok := n.get(key).str(); ok && typ == "quantity" {
 				if _, err := celenv.ParseQuantity(b); err != nil {
@@ -679,6 +684,9 @@ func (w *tw) checkAction(elem string, n *node, path []string, sc scope, parentOw
 	if kind == "saveSettings" && !(w.slot == "settings" && key == "submit") {
 		w.problem(n, -1, path, 4, SeverityError, "saveSettings is only the submit of the settings slot's form", "use it in a settings template")
 	}
+	if w.slot == "settings" && (key == "submit" && kind != "saveSettings" || key != "submit" && !slices.Contains(settingsActions, kind)) {
+		w.problem(n, -1, path, 4, SeverityError, fmt.Sprintf("a settings template cannot have a %s action: it does nothing but save the settings", kind), "submit with saveSettings: true; beside it there may be copy and external")
+	}
 	if w.slot == "createForm" && key == "submit" && kind != "apply" {
 		w.problem(n, -1, path, 4, SeverityError, "a createForm's form submits with apply", "write submit: {label: Create, apply: {object: …}}")
 	}
@@ -723,6 +731,9 @@ func (w *tw) checkAction(elem string, n *node, path []string, sc scope, parentOw
 			if !ok {
 				w.problem(obj, -1, append(slices.Clone(path), "apply", "object"), 5, SeverityError, "apply.object must give apiVersion and kind as constants, so the host can check permissions before the plugin runs", "write {'apiVersion': 'velero.io/v1', 'kind': 'Backup', …}, every key once and as a constant")
 			} else {
+				if w.slot == "createForm" && g != w.gvr {
+					w.problem(obj, -1, append(slices.Clone(path), "apply", "object"), 4, SeverityError, fmt.Sprintf("a createForm for %s makes a %s", w.gvr, g), "the user is told that it is for the kind of gvr: make one of that kind")
+				}
 				w.target(append(slices.Clone(path), "apply", "object"), g)
 				verbs := []string{"create"}
 				if m, _ := n.get("apply").get("mode").str(); m == "serverSide" {
@@ -735,7 +746,7 @@ func (w *tw) checkAction(elem string, n *node, path []string, sc scope, parentOw
 	if os := n.get("onSuccess"); os != nil {
 		w.dataRefs(os.get("refresh"), append(slices.Clone(path), "onSuccess", "refresh"))
 	}
-	if w.gvr == "*" && mutates && kind != "command" {
+	if w.gvr == "*" && mutates && kind != "command" && w.p.in.App == nil {
 		w.problem(n, -1, path, 5, SeverityError, fmt.Sprintf("a %s action is not allowed in a template for every kind (gvr: \"*\"): its verbs cannot be checked", kind), "give the template one kind")
 	}
 }
@@ -797,6 +808,7 @@ func (w *tw) knownPage(n *node, path []string) {
 var slotBlockKinds = map[string][]string{
 	"overviewCard": {"text", "callout", "fields", "stats", "chart", "list", "table", "actions"},
 	"listBanner":   {"text", "callout", "actions"},
+	"detailBanner": {"text", "callout", "actions", "events", "group"},
 	"createForm":   {"form", "text", "callout", "fields", "code"},
 	"settings":     {"form", "text", "callout"},
 }

@@ -1,0 +1,96 @@
+{
+  "model": "model/1.0",
+  "slot": "settings",
+  "template": "settings",
+  "label": "Settings",
+  "blocks": [
+    {
+      "t": "form",
+      "k": "0",
+      "id": "settings",
+      "layout": "stack",
+      "inputs": [
+        {
+          "t": "input",
+          "k": "0:refreshInterval",
+          "id": "refreshInterval",
+          "type": "number",
+          "label": "Refresh interval",
+          "help": "Seconds between two looks at a node",
+          "value": 30,
+          "step": 1,
+          "integer": true
+        },
+        {
+          "t": "input",
+          "k": "0:showTaintCount",
+          "id": "showTaintCount",
+          "type": "toggle",
+          "label": "Show the taint count",
+          "value": true
+        },
+        {
+          "t": "input",
+          "k": "0:healthThreshold",
+          "id": "healthThreshold",
+          "type": "select",
+          "label": "A node is healthy when it is",
+          "value": "ready",
+          "options": [
+            {
+              "value": "any",
+              "label": "There"
+            },
+            {
+              "value": "ready",
+              "label": "Ready"
+            },
+            {
+              "value": "ready-no-pressure",
+              "label": "Ready, and under no pressure"
+            }
+          ],
+          "style": "radio"
+        },
+        {
+          "t": "input",
+          "k": "0:highlightColor",
+          "id": "highlightColor",
+          "type": "text",
+          "label": "Highlight color",
+          "value": "#22c55e",
+          "maxLength": 1024
+        },
+        {
+          "t": "input",
+          "k": "0:useToken",
+          "id": "useToken",
+          "type": "toggle",
+          "label": "Report with a token",
+          "value": true
+        },
+        {
+          "t": "input",
+          "k": "0:token",
+          "id": "token",
+          "type": "text",
+          "label": "Token",
+          "required": true,
+          "error": "This field is required.",
+          "sensitive": true,
+          "maxLength": 1024
+        }
+      ],
+      "submit": {
+        "t": "action",
+        "k": "0:submit:save",
+        "id": "save",
+        "label": "Save",
+        "kind": "saveSettings",
+        "intent": "default",
+        "mutates": false
+      },
+      "inputRev": 0
+    }
+  ]
+}

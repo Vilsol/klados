@@ -103,7 +103,7 @@ func TestExampleNodeAnnotator(t *testing.T) {
 	// The plugin descriptor's overview field joins the built-in ones, so the
 	// drawer shows the enricher output for the open node.
 	testza.AssertEqual(t, len(builtin.OverviewFields)+1, len(merged.OverviewFields))
-	testza.AssertEqual(t, resource.OverviewField{Label: "Readiness", Expr: "plugins.nodeAnnotator.readinessSummary", RenderType: resource.RenderBadge}, merged.OverviewFields[len(merged.OverviewFields)-1])
+	testza.AssertEqual(t, resource.OverviewField{Label: "Readiness", Expr: "plugins.nodeAnnotator.readinessSummary", RenderType: resource.RenderBadge, Plugin: p.Manifest.Name}, merged.OverviewFields[len(merged.OverviewFields)-1])
 
 	storage, err := plugin.NewPluginStorage(p.Manifest.Name)
 	testza.AssertNoError(t, err)

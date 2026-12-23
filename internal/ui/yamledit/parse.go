@@ -11,13 +11,11 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"io"
 	"regexp"
 	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
-	"k8s.io/apimachinery/pkg/util/json"
 )
 
 // Error is what is wrong with a text, and at which of its lines.
@@ -39,74 +37,90 @@ type Doc struct {
 	Object map[string]any
 	// Line is where it begins, from 1.
 	Line int
-	node *yaml.Node
+	// Partial: something is wrong with it, and left out (Check).
+	Partial bool
+	Node    *yaml.Node
 }
 
 // Line of a field, named as in Refused, or of the nearest one around it that is
 // there; that of the object if there is none.
-func (d *Doc) LineOf(field string) int { return cmp.Or(lineOf(d.node, field), d.Line) }
+func (d *Doc) LineOf(field string) int { return cmp.Or(lineOf(d.Node, field), d.Line) }
 
 // Parse reads a text that is one object, with values as the web app's editor
 // reads them: yes and 2024-01-01 are strings, and so is every key. As kubectl
 // has it, and not the web app, 0644 is octal, and a number too long for a
 // float64 keeps its digits. The error is an *Error.
 func Parse(text string) (map[string]any, error) {
-	dec := yaml.NewDecoder(strings.NewReader(text))
-	var doc, more yaml.Node
-	switch err := dec.Decode(&doc); {
-	case errors.Is(err, io.EOF):
-		return nil, &Error{Text: "there is no object in it"}
+	roots, err := rootsOf(strings.NewReader(text))
+	if len(roots) == 0 && err == nil {
+		return nil, errNone
+	}
+	var obj map[string]any
+	if len(roots) > 0 {
+		var bad []Error
+		if obj, bad = valuesOf(roots[0]); bad != nil {
+			return nil, &bad[0]
+		}
+	}
+	switch {
+	case len(roots) > 1:
+		return nil, second(roots[1].Line)
 	case err != nil:
 		return nil, broken(err)
 	}
-	obj, err := valuesOf(doc.Content[0])
-	if err != nil {
-		return nil, err
-	}
-	switch err := dec.Decode(&more); {
-	case err == nil:
-		return nil, &Error{more.Line, "a second object begins here, and only one can be saved"}
-	case !errors.Is(err, io.EOF):
-		return nil, broken(err)
-	}
 	return obj, nil
+}
+
+var errNone = &Error{Text: "there is no object in it"}
+
+func second(line int) *Error {
+	return &Error{line, "a second object begins here, and only one can be saved"}
 }
 
 // ParseAll reads a text with any number of objects, as Parse reads one, and the
 // items of a list as objects of their own. The error is an *Error; docs are
 // those before it.
 func ParseAll(text string) (docs []Doc, err error) {
-	dec := yaml.NewDecoder(strings.NewReader(text))
-	for {
-		var doc yaml.Node
-		switch err := dec.Decode(&doc); {
-		case errors.Is(err, io.EOF):
-			return docs, nil
-		case err != nil:
-			return docs, broken(err)
+	roots, err := rootsOf(strings.NewReader(text))
+	for _, root := range roots {
+		obj, bad := valuesOf(root)
+		if bad != nil {
+			return docs, &bad[0]
 		}
-		root := doc.Content[0]
-		if root.ShortTag() == "!!null" {
-			continue // a comment between two "---"
+		items, bad := Items(Doc{Object: obj, Line: root.Line, Node: root})
+		if docs = append(docs, items...); bad != nil {
+			return docs, &bad[0]
 		}
-		obj, err := valuesOf(root)
-		if err != nil {
-			return docs, err
-		}
-		if kind, _ := obj["kind"].(string); strings.HasSuffix(kind, "List") {
-			if items := valueOf(root, "items"); items != nil && items.Kind == yaml.SequenceNode {
-				for _, item := range items.Content {
-					obj, err := valuesOf(item)
-					if err != nil {
-						return docs, err
-					}
-					docs = append(docs, Doc{obj, item.Line, item})
-				}
-				continue
-			}
-		}
-		docs = append(docs, Doc{obj, root.Line, root})
 	}
+	if err != nil {
+		return docs, broken(err)
+	}
+	return docs, nil
+}
+
+// Items are the objects of a list, or the one that doc is.
+func Items(doc Doc) (docs []Doc, wrong []Error) {
+	if kind, _ := doc.Object["kind"].(string); strings.HasSuffix(kind, "List") {
+		if items := valueOf(doc.Node, "items"); items != nil && items.Kind == yaml.SequenceNode {
+			for _, item := range items.Content {
+				obj, bad := valuesOf(item)
+				if wrong = append(wrong, bad...); obj != nil {
+					docs = append(docs, Doc{Object: obj, Line: item.Line, Partial: doc.Partial, Node: item})
+				}
+			}
+			return docs, wrong
+		}
+	}
+	return []Doc{doc}, nil
+}
+
+// Encode writes a value as klados shows it.
+func Encode(v any) (string, error) {
+	var text strings.Builder
+	enc := yaml.NewEncoder(&text)
+	enc.SetIndent(2)
+	err := errors.Join(enc.Encode(v), enc.Close())
+	return text.String(), err
 }
 
 func valueOf(m *yaml.Node, key string) *yaml.Node {
@@ -116,42 +130,6 @@ func valueOf(m *yaml.Node, key string) *yaml.Node {
 		}
 	}
 	return nil
-}
-
-func valuesOf(root *yaml.Node) (map[string]any, error) {
-	if root.Kind != yaml.MappingNode {
-		return nil, &Error{root.Line, "this is not an object"}
-	}
-	asStrings(root)
-	var read map[string]any
-	if err := root.Decode(&read); err != nil {
-		return nil, broken(err)
-	}
-	data, err := json.Marshal(read)
-	if err != nil {
-		return nil, &Error{Text: err.Error()} // .inf
-	}
-	// The numbers of an object are int64 or float64.
-	obj := map[string]any{}
-	if err := json.Unmarshal(data, &obj); err != nil {
-		return nil, &Error{Text: err.Error()}
-	}
-	return obj, nil
-}
-
-// asStrings makes strings of what is one to the web app and would not be one in
-// Go: dates, and keys of any kind.
-func asStrings(n *yaml.Node) {
-	if n.ShortTag() == "!!timestamp" {
-		n.Tag = "!!str"
-	}
-	for i, child := range n.Content {
-		if n.Kind == yaml.MappingNode && i%2 == 0 && child.Kind == yaml.ScalarNode && child.ShortTag() != "!!merge" {
-			child.Tag = "!!str"
-			continue
-		}
-		asStrings(child)
-	}
 }
 
 var (

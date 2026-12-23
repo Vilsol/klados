@@ -2,6 +2,7 @@ package inproc
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -567,17 +568,14 @@ func TestSaved_SurvivesARestart(t *testing.T) {
 func TestSaveColumns_SurvivesARestart(t *testing.T) {
 	const pods, nodes = synthetic.GVRPods, "core.v1.nodes"
 	m := uitest.New(t, two())
-	c := start(t, m)
-	c.connected("a", "b")
-	a, b := c.id("a"), c.id("b")
-	path := filepath.Join(xdg.ConfigHome, "klados", "config.json")
+	a, b := ids(t, m)
 	off := false
 	mine := &config.GVRColumnPrefs{Order: []string{"Name", "Age"}, Pinned: []string{"Name"}}
-	configure := func(cfg *config.Config) {
+	path, before := configured(t, func(cfg *config.Config) {
 		cfg.ColumnPrefs = map[string]*config.GVRColumnPrefs{pods: {Order: []string{"Age"}}, nodes: {Order: []string{"Name"}}}
 		cfg.Clusters = map[string]*config.ClusterPrefs{string(b): {CompactRows: &off}}
-	}
-	testza.AssertNoError(t, c.settings.Update(configure))
+	})
+	c := start(t, m)
 	c.SaveColumns(a, pods, mine)
 	c.SaveColumns(a, nodes, nil)
 	c.SaveColumns("a", nodes, mine) // a name, not an id
@@ -592,25 +590,43 @@ func TestSaveColumns_SurvivesARestart(t *testing.T) {
 	holds(c.Backend)
 	testza.AssertEqual(t, []string{"Age"}, c.Settings(b).ColumnPrefs[pods].Order, "another cluster")
 	c.stop()
-	_, err := os.Stat(path)
-	testza.AssertTrue(t, os.IsNotExist(err), "config.json is not written")
-
-	next := m.Boot(t)
-	defer next.Close()
-	testza.AssertNoError(t, next.Settings.Update(configure))
-	again := New(next, uitest.NewLoop().Post)
-	holds(again)
+	again := start(t, m)
+	holds(again.Backend)
 	again.SaveCompactRows(b, true)
 	testza.AssertTrue(t, again.Settings(b).CompactRows)
-	again.Close()
+	again.ResetSetting(b, "compactRows")
+	testza.AssertFalse(t, again.Settings(b).CompactRows)
+	again.stop()
+	after, err := os.ReadFile(path)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, string(before), string(after), "config.json is not written")
+}
+
+// ids are those of the two clusters.
+func ids(t *testing.T, m *uitest.Machine) (a, b cluster.ContextID) {
+	t.Helper()
+	c := start(t, m)
+	c.stop()
+	return c.id("a"), c.id("b")
+}
+
+// configured writes a config.json.
+func configured(t *testing.T, change func(*config.Config)) (path string, text []byte) {
+	t.Helper()
+	cfg := config.DefaultConfig()
+	change(cfg)
+	text, err := json.Marshal(cfg)
+	testza.AssertNoError(t, err)
+	path = filepath.Join(xdg.ConfigHome, "klados", "config.json")
+	testza.AssertNoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	testza.AssertNoError(t, os.WriteFile(path, text, 0o600))
+	return path, text
 }
 
 func TestFilters_OfTheSettingsAndTheUsersOwn(t *testing.T) {
 	const pods = synthetic.GVRPods
 	m := uitest.New(t, two())
-	c := start(t, m)
-	c.connected("a", "b")
-	a, b := c.id("a"), c.id("b")
+	a, b := ids(t, m)
 	named := func(names ...string) []config.SavedFilter {
 		var out []config.SavedFilter
 		for _, n := range names {
@@ -618,11 +634,11 @@ func TestFilters_OfTheSettingsAndTheUsersOwn(t *testing.T) {
 		}
 		return out
 	}
-	configure := func(cfg *config.Config) {
+	configured(t, func(cfg *config.Config) {
 		cfg.SavedFilters = map[string][]config.SavedFilter{pods: named("everywhere")}
 		cfg.Clusters = map[string]*config.ClusterPrefs{string(a): {SavedFilters: map[string][]config.SavedFilter{pods: named("here")}, FavoriteNS: []string{"theirs"}}}
-	}
-	testza.AssertNoError(t, c.settings.Update(configure))
+	})
+	c := start(t, m)
 	c.SaveFilters("", pods, named("mine"))
 	c.SaveFilters(a, pods, named("mine, here", "another"))
 	c.SaveFilters(a, pods, named("mine, here"))
@@ -645,22 +661,18 @@ func TestFilters_OfTheSettingsAndTheUsersOwn(t *testing.T) {
 	holds(c.Backend)
 	c.stop()
 
-	next := m.Boot(t)
-	defer next.Close()
-	testza.AssertNoError(t, next.Settings.Update(configure))
-	again := New(next, uitest.NewLoop().Post)
-	holds(again)
+	again := start(t, m)
+	holds(again.Backend)
 	testza.AssertEqual(t, []string{"ns-001", "ns-000"}, again.Saved().Recent[b])
-	again.Close()
 }
 
-func TestWatchKubeconfigErrors(t *testing.T) {
+func TestWatchIssues(t *testing.T) {
 	m := uitest.New(t, two())
 	good, err := os.ReadFile(m.Kubeconfig)
 	testza.AssertNoError(t, err)
 	c := start(t, m)
 	var errs []cluster.SourceError
-	c.WatchKubeconfigErrors(t.Context(), func(e []cluster.SourceError) { errs = e })
+	c.WatchIssues(t.Context(), func(i services.KubeconfigIssues) { errs = i.Errors })
 	testza.AssertNoError(t, os.WriteFile(m.Kubeconfig, []byte("contexts: ["), 0o600))
 	c.Until(t, "the broken file", func() bool { return len(errs) == 1 })
 	testza.AssertEqual(t, m.Kubeconfig, errs[0].Path)
@@ -739,7 +751,7 @@ func TestRead_CannotWrite(t *testing.T) {
 	deps, err := server.Bootstrap(context.Background(), hub, c.svc.Settings, c.svc.Session, server.Capabilities{Mode: "desktop", NoPlugins: true})
 	testza.AssertNoError(t, err)
 	defer deps.Shutdown()
-	b := New(&boot.Services{Deps: deps, Hub: hub, Session: c.svc.Session}, c.Post)
+	b := New(&boot.Services{Deps: deps, Hub: hub, Settings: c.svc.Settings, Session: c.svc.Session}, c.Post)
 	defer b.Close()
 	c.svc = nil
 	id := string(c.id("a"))

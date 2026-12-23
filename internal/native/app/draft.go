@@ -36,6 +36,7 @@ const (
 type draft struct {
 	a       *App
 	m       *manifest.Draft
+	id      cluster.ContextID
 	cluster string
 	end     context.CancelFunc
 
@@ -45,11 +46,17 @@ type draft struct {
 	at   int
 	of   *manifest.Item
 	diff *text.Editor
+	// forms are those that plugins have for the kind, and maker is the one that
+	// was chosen.
+	forms []createForm
+	maker *maker
 	// aside: the toolkit shows files in its place.
 	aside bool
 	// leaves is what the user left it for, while they are asked whether to lose
 	// what they wrote.
 	leaves func()
+	// loses is what comes instead, when only the text goes and not the dialog.
+	loses func(*gui.Window)
 }
 
 // namespaceNow is that of an object that says none.
@@ -98,7 +105,10 @@ func (a *App) openDraft(w *gui.Window, create bool, kind backend.Kind) {
 	id := snap.Active
 	kc, _ := snap.Context(id)
 	ctx, end := context.WithCancel(a.ctx)
-	f := &draft{a: a, cluster: kc.DisplayName, end: end}
+	f := &draft{a: a, id: id, cluster: kc.DisplayName, end: end}
+	if create {
+		f.forms = a.createForms(kind.GVR)
+	}
 	f.m = manifest.Open(ctx, manifest.Options{
 		Backend: a.b, Post: func(fn func()) { w.QueueCommand(func(*gui.Window) { fn() }) }, Window: a.ctx, Context: id,
 		Namespace: a.namespaceNow(), Create: create, Kind: kind, Locked: func() string { return a.lockedFor(id) },
@@ -109,7 +119,10 @@ func (a *App) openDraft(w *gui.Window, create bool, kind backend.Kind) {
 		},
 		Made: func(items []*manifest.Item) { f.made(w, items) },
 	})
-	f.text = text.New(f.m.Session, text.Options{ID: draftText, Label: f.title(), Help: f.m.Help(), OnEdit: w.InvalidateLayout})
+	f.text = text.New(f.m.Session, text.Options{ID: draftText, Label: f.title(), Help: f.m.Help(), OnEdit: w.InvalidateLayout, Open: a.openLink, Say: func(what string) {
+		f.m.Trouble = what
+		w.InvalidateLayout()
+	}})
 	f.text.SetEditable(w, true)
 	a.draft = f
 	f.show(w, draftText)
@@ -147,6 +160,7 @@ func (f *draft) show(w *gui.Window, focus string) {
 // close ends it, with all that was written. What is on its way is the last that
 // was sent.
 func (f *draft) close(w *gui.Window) {
+	f.unmake()
 	f.m.Stop()
 	f.end()
 	f.a.draft = nil
@@ -162,7 +176,7 @@ func (a *App) leaveDraft(w *gui.Window, then func()) {
 	case f.aside:
 	case f.leaves != nil: // Escape, once more
 		f.stay(w)
-	case f.m.Unsent():
+	case f.written(), f.maker != nil && f.maker.p.Typed():
 		f.leaves = then
 		w.SetFocus(draftID + "keep")
 		w.InvalidateLayout()
@@ -173,13 +187,18 @@ func (a *App) leaveDraft(w *gui.Window, then func()) {
 }
 
 func (f *draft) leave(w *gui.Window) {
+	if then := f.loses; then != nil {
+		f.leaves, f.loses = nil, nil
+		then(w)
+		return
+	}
 	then := f.leaves
 	f.close(w)
 	then()
 }
 
 func (f *draft) stay(w *gui.Window) {
-	f.leaves = nil
+	f.leaves, f.loses = nil, nil
 	f.focus(w)
 	w.InvalidateLayout()
 }
@@ -197,16 +216,19 @@ func (f *draft) changed(w *gui.Window) {
 	if f.text == nil || f.a.draft != f {
 		return
 	}
-	if f.leaves != nil && !f.m.Unsent() { // nothing would be lost any more
+	if f.leaves != nil && !f.written() && f.maker == nil { // nothing would be lost any more
 		f.leave(w)
 		return
 	}
 	f.text.Changed(w)
+	if f.led() {
+		f.maker.write() // the template of the kind came after it
+	}
 	if f.m.Stage != f.stage {
 		if f.stage = f.m.Stage; f.stage != manifest.Sending {
 			f.at = 0
 		}
-		f.text.SetEditable(w, f.stage == manifest.Writing)
+		f.text.SetEditable(w, f.stage == manifest.Writing && !f.led())
 		if f.leaves == nil {
 			f.focus(w)
 		}
@@ -234,10 +256,33 @@ func (f *draft) made(w *gui.Window, items []*manifest.Item) {
 
 // submit is what Ctrl+Enter does, nil for nothing. It never sends anything.
 func (f *draft) submit() func(*gui.Window) {
-	if f.leaves != nil || f.m.Stage != manifest.Writing || f.m.Unready() != "" {
+	if f.leaves != nil || f.m.Stage != manifest.Writing || f.unready() != "" {
 		return nil
 	}
-	return func(*gui.Window) { f.m.Check() }
+	return f.check
+}
+
+func (f *draft) unready() string {
+	if f.led() {
+		return f.maker.trouble()
+	}
+	return f.m.Unready()
+}
+
+// check asks the cluster about the text, or about what the form comes to once
+// that is in order.
+func (f *draft) check(w *gui.Window) {
+	if !f.led() {
+		f.m.Check()
+		return
+	}
+	m := f.maker
+	m.p.Ready(w, func() {
+		if f.a.draft == f && f.maker == m && m.leads && m.trouble() == "" {
+			m.write()
+			f.m.Check()
+		}
+	})
 }
 
 // put replaces the text, which Ctrl+Z brings back.
@@ -356,8 +401,10 @@ func (f *draft) writing(w *gui.Window, c *look.Colors, width float32) []gui.View
 	if m.Create() {
 		about = ""
 		for i, t := range m.Templates {
-			if len(m.Templates) > 1 {
-				tools = append(tools, look.Button{ID: draftID + "template-" + strconv.Itoa(i), Label: t.Name, Says: "Template " + t.Name, On: i == m.Template, Do: func(w *gui.Window) {
+			if len(m.Templates) > 1 || len(f.forms) > 0 {
+				tools = append(tools, look.Button{ID: draftID + "template-" + strconv.Itoa(i), Label: t.Name, Says: "Template " + t.Name, On: i == m.Template && f.maker == nil, Do: func(w *gui.Window) {
+					f.unmake()
+					f.text.SetEditable(w, true)
 					m.Use(i)
 					f.replaced(w)
 				}}.View(c))
@@ -366,6 +413,7 @@ func (f *draft) writing(w *gui.Window, c *look.Colors, width float32) []gui.View
 				about = t.Description
 			}
 		}
+		about, tools = f.formTools(about, tools)
 	} else {
 		tools = append(tools, look.Button{ID: draftID + "open", Label: "Open a file…", Do: f.open}.View(c), look.Button{ID: draftID + "paste", Label: "Paste", Says: "Paste in place of the text", Do: f.paste}.View(c))
 	}
@@ -375,7 +423,11 @@ func (f *draft) writing(w *gui.Window, c *look.Colors, width float32) []gui.View
 	if len(tools) > 0 {
 		content = append(content, f.strip(tools...))
 	}
-	content = append(content, f.framed(c, f.text.View(w)))
+	if f.led() {
+		content = append(content, f.beside(w, c, width))
+	} else {
+		content = append(content, f.framed(c, f.text.View(w)))
+	}
 	if m.Trouble != "" {
 		content = append(content, note(draftID+"trouble", m.Trouble, list.Bad, c))
 	}
@@ -385,7 +437,7 @@ func (f *draft) writing(w *gui.Window, c *look.Colors, width float32) []gui.View
 	}
 	return append(content, f.buttons(c, why,
 		look.Button{ID: draftID + "cancel", Label: "Cancel", Do: f.escape},
-		look.Button{ID: draftID + "check", Label: "Check", Says: "Check, and see what would change", On: true, Off: m.Unready(), Do: func(*gui.Window) { m.Check() }},
+		look.Button{ID: draftID + "check", Label: "Check", Says: "Check, and see what would change", On: true, Off: f.unready(), Do: f.check},
 	))
 }
 
@@ -421,7 +473,12 @@ func (f *draft) items(w *gui.Window, c *look.Colors, width, height float32) []gu
 		buttons = []look.Button{back}
 	case manifest.Asking:
 		title = verb + " " + objects(n) + " " + map[bool]string{true: "in", false: "to"}[m.Create()] + " " + f.cluster + "?"
-		do := look.Button{ID: draftID + "send", Label: verb + " " + objects(n), On: true, Off: m.Locked(), Do: func(*gui.Window) { m.Send() }}
+		label := verb + " " + objects(n)
+		untried := m.Untried()
+		if untried > 0 {
+			label += ", " + map[bool]string{true: "untried", false: fmt.Sprint(untried, " untried")}[untried == n]
+		}
+		do := look.Button{ID: draftID + "send", Label: label, On: true, Off: m.Locked(), Do: func(*gui.Window) { m.Send() }}
 		if n == 0 {
 			title, do.Off = "None of it can be sent to "+f.cluster, "there is nothing that can be sent"
 		}
@@ -447,15 +504,25 @@ func (f *draft) items(w *gui.Window, c *look.Colors, width, height float32) []gu
 	if n := m.Conflicts(); n > 0 && m.Stage == manifest.Asking {
 		content = append(content, f.force(c, n))
 	}
+	if n := m.Untried(); n > 0 && m.Stage == manifest.Asking {
+		content = append(content, live(draftID+"untried", untriedNote(n), c.Tones[list.Warn].Text))
+	}
 	if len(m.Items) > 0 {
 		f.at = min(f.at, len(m.Items)-1)
-		shown := min(len(m.Items), max(int(height*0.35/draftRow), 2))
-		content = append(content, f.list(w, c, width, float32(shown)*draftRow))
+		shown := min(len(m.Items), max(int(height*0.35/look.Room(draftRow)), 2))
+		content = append(content, f.list(w, c, width, float32(shown)*look.Room(draftRow)))
 		content = append(content, f.framed(c, f.what(w, c, m.Items[f.at])))
 	} else {
 		content = append(content, look.Gap())
 	}
 	return append(content, f.buttons(c, why, buttons...))
+}
+
+func untriedNote(n int) string {
+	if n == 1 {
+		return "1 object was not tried, so nobody checked what it changes. It would be sent as it is shown."
+	}
+	return fmt.Sprint(n, " objects were not tried, so nobody checked what they change. They would be sent as they are shown.")
 }
 
 func (f *draft) force(c *look.Colors, n int) gui.View {
@@ -476,7 +543,7 @@ func sign(i *manifest.Item) (string, list.Tone) {
 	switch i.State {
 	case manifest.Ready:
 		switch {
-		case i.Untried != "":
+		case i.Trial.Untried != "":
 			return "?", list.Info
 		case !i.Trial.Exists:
 			return "+", list.OK
@@ -503,7 +570,7 @@ func sign(i *manifest.Item) (string, list.Tone) {
 func (f *draft) list(w *gui.Window, c *look.Colors, width, height float32) gui.View {
 	items := f.m.Items
 	focused := w.IsFocus(draftItems)
-	view := rows(draftID+"rows", len(items), draftRow, gui.VirtualListCfg{
+	view := rows(draftID+"rows", len(items), look.Room(draftRow), gui.VirtualListCfg{
 		Sizing: gui.FillFixed, Height: height, Color: c.Bg, A11YCfg: gui.A11YCfg{A11YLabel: "Objects"}, ItemKey: strconv.Itoa,
 		ItemView: func(n int, _ float32) gui.View {
 			item := items[n]
@@ -518,7 +585,7 @@ func (f *draft) list(w *gui.Window, c *look.Colors, width, height float32) gui.V
 			ink := c.Tones[tone].Text
 			title := look.CutMiddle(w, item.Title(), 13, false, width*0.45)
 			return gui.Row(gui.ContainerCfg{
-				ID: draftID + "item-" + strconv.Itoa(n), Sizing: gui.FillFixed, Height: draftRow, Color: bg, Padding: gui.NewPadding(0, 10, 0, 10), Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
+				ID: draftID + "item-" + strconv.Itoa(n), Sizing: gui.FillFixed, Height: look.Room(draftRow), Color: bg, Padding: gui.NewPadding(0, 10, 0, 10), Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
 				VAlign: gui.VAlignMiddle, Clip: true, A11YRole: gui.AccessRoleListItem, A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: item.Title(), A11YDescription: item.Says()},
 				Content: []gui.View{
 					gui.Row(gui.ContainerCfg{Sizing: gui.FixedFit, Width: 12, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Content: []gui.View{look.Strong(mark, ink, 13)}}),
@@ -558,8 +625,18 @@ func (f *draft) what(w *gui.Window, c *look.Colors, i *manifest.Item) gui.View {
 			live(draftID+"why", i.Title()+" "+i.Says(), c.Muted),
 		}})
 	}
+	untried := i.Trial.Untried != ""
 	if f.of != i {
-		f.of, f.diff = i, text.NewDiff(i.Trial.Lines, text.Options{ID: draftID + "diff", Label: "Changes of " + i.Title()})
+		label := "Changes of "
+		if untried {
+			label = "What would be sent of "
+		}
+		f.of, f.diff = i, text.NewDiff(i.Trial.Lines, text.Options{ID: draftID + "diff", Label: label + i.Title()})
+	}
+	if untried {
+		return gui.Column(gui.ContainerCfg{Sizing: gui.FillFill, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Content: []gui.View{
+			note(draftID+"why", i.Title()+" "+i.Says(), list.Info, c), f.diff.View(w),
+		}})
 	}
 	if len(i.Trial.Conflicts) == 0 {
 		return f.diff.View(w)

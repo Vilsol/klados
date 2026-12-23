@@ -103,7 +103,7 @@
     {
       "t": "table",
       "k": "2",
-      "source": "rows",
+      "source": "paged",
       "title": "Addresses",
       "total": 4,
       "columns": [
@@ -111,42 +111,48 @@
           "id": "address",
           "label": "Address",
           "align": "start",
-          "width": "auto"
+          "width": "auto",
+          "sortable": true
         },
         {
           "id": "node",
           "label": "Node",
           "align": "start",
-          "width": "auto"
+          "width": "auto",
+          "sortable": true
         },
         {
           "id": "ready",
           "label": "Ready",
           "align": "start",
-          "width": "auto"
+          "width": "auto",
+          "sortable": true
         },
         {
           "id": "serving",
           "label": "Serving",
           "align": "start",
-          "width": "auto"
+          "width": "auto",
+          "sortable": true
         },
         {
           "id": "terminating",
           "label": "Terminating",
           "align": "start",
-          "width": "auto"
+          "width": "auto",
+          "sortable": true
         },
         {
           "id": "target-ref",
           "label": "Target Ref",
           "align": "start",
-          "width": "auto"
+          "width": "auto",
+          "sortable": true
         }
       ],
       "rows": [
         {
-          "k": "0",
+          "k": "10.0.1.12",
           "cells": [
             {
               "t": "text",
@@ -194,7 +200,7 @@
           ]
         },
         {
-          "k": "1",
+          "k": "10.0.2.31",
           "cells": [
             {
               "t": "text",
@@ -242,7 +248,7 @@
           ]
         },
         {
-          "k": "2",
+          "k": "10.0.3.7,10.0.3.8",
           "cells": [
             {
               "t": "text",
@@ -290,7 +296,7 @@
           ]
         },
         {
-          "k": "3",
+          "k": "10.0.4.9",
           "cells": [
             {
               "t": "text",
@@ -332,6 +338,11 @@
           ]
         }
       ],
+      "window": {
+        "offset": 0,
+        "count": 4,
+        "found": 4
+      },
       "search": false,
       "select": "none",
       "empty": "Nothing to show"

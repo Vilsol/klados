@@ -3,6 +3,7 @@ package realtime
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -62,7 +63,8 @@ type PanelRequest struct {
 // ShareKey identifies the evaluation r needs: requests with equal keys may
 // share one. It covers every input of the request but Host.Hidden, which the
 // provider combines over the windows sharing a panel (it is hidden while all
-// of them are), and Host.Tabs, which a window adds to what it shares. The gate passes requests in canonical form (namespaces and
+// of them are), and Host.Tabs and Host.Tables, which a window adds to what it
+// shares. The gate passes requests in canonical form (namespaces and
 // Caps.Missing sorted without repeats, a locale always set).
 func (r PanelRequest) ShareKey() string {
 	var b strings.Builder
@@ -87,6 +89,26 @@ type PanelHost struct {
 	// Tabs is what the user chose in blocks, by their key in the model: the tab of
 	// a tabs block, how many entries of a list to show. Another choice keeps the state there is until the one for it.
 	Tabs map[string]string
+	// Tables is what the user did to tables of rows, by their key in the model.
+	Tables map[string]PanelTable
+}
+
+// PanelTable is what a window shows of a table of rows. All but Expanded is for a
+// paged one.
+type PanelTable struct {
+	// 0 for 100 rows, at most MaxPanelRows.
+	Offset, Count int
+	// Sort is a column's id, "-" before it for descending; empty for the
+	// template's own order.
+	Sort, Search string
+	// Another number asks for the same rows anew.
+	Again uint32
+	// The keys of the rows whose blocks are open.
+	Expanded []string
+}
+
+func (t PanelTable) Equal(o PanelTable) bool {
+	return t.Offset == o.Offset && t.Count == o.Count && t.Sort == o.Sort && t.Search == o.Search && t.Again == o.Again && slices.Equal(t.Expanded, o.Expanded)
 }
 
 // PanelInput is an update of a form.
@@ -112,6 +134,8 @@ const (
 	MaxPanelMissingLen = 128
 	MaxPanelTabs       = 64
 	MaxPanelTabLen     = 512
+	MaxPanelTables     = 32
+	MaxPanelRows       = 200
 )
 
 type PanelTarget struct {

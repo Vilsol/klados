@@ -134,6 +134,9 @@ func (s *script) WatchObject(_ context.Context, _ realtime.ObjectRef, fn func(ba
 	s.follow = fn
 }
 
+func (s *script) Schema(context.Context, cluster.ContextID, backend.Kind, func(map[string]any, error)) {
+}
+
 func (s *script) WatchContexts(_ context.Context, fn func([]cluster.KubeContext)) {
 	s.status = func(status cluster.ConnectionStatus) { fn([]cluster.KubeContext{{ID: "k1", Status: status}}) }
 	s.status(cluster.StatusConnected)

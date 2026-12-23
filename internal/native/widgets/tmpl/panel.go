@@ -71,6 +71,8 @@ type Handlers struct {
 	// OpenRows says which rows of a table are open, by their k, when one lacks
 	// its blocks or was closed: the host evaluates only those of open rows.
 	OpenRows func(k string, rows []string)
+	// Page asks for another page of a paged table.
+	Page func(k string, page panelview.Page)
 	// Reveal reads a value of a Secret, in base64, to show it or only to copy it,
 	// and gives it to done on the UI goroutine.
 	Reveal func(secret *model.ValueSecret, copy bool, done func(b64 string, err error))
@@ -95,7 +97,9 @@ type Options struct {
 	Tell func(*gui.Window, panelview.Toast)
 	// Input gives klados what is typed into a form (backend.Panel.SetInput);
 	// without one the form has only the checks that a window can do.
-	Input   func(realtime.PanelInput)
+	Input func(realtime.PanelInput)
+	// Bare: whoever is around the panel has the button of its form (Ready).
+	Bare    bool
 	Sources Sources
 	// Frame is the window of a dialog that the panel is in, nil for none.
 	Frame *Frame
@@ -251,6 +255,9 @@ func (p *Panel) Set(w *gui.Window, data []byte) error {
 	}
 	return nil
 }
+
+// Blank says whether nothing is in it.
+func (p *Panel) Blank() bool { return p.model == nil || len(p.model.Blocks) == 0 }
 
 // Close ends the panel's timers, forgets the Secrets it shows, and says no to
 // its questions. An action that runs goes on, and its news still comes.

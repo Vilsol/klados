@@ -3,11 +3,9 @@
   // Same top layout as ResourceDetail (a tab strip with Overview first) so the
   // swap to the full detail moves as little as possible.
   import type {RowPreview} from "../../row-preview";
-  import ViewCell from "../ViewCell.svelte";
+  import RowFields from "./RowFields.svelte";
 
   let {kind, preview}: {kind: string; preview: RowPreview} = $props();
-
-  const now = Date.now();
 </script>
 
 <div class="relative flex flex-col h-full overflow-hidden" data-detail-preview>
@@ -22,19 +20,7 @@
   </div>
 
   <div class="flex-1 overflow-auto p-4">
-    <dl class="grid grid-cols-[minmax(6rem,max-content)_1fr] gap-x-4 gap-y-2 text-xs">
-      {#if kind}
-        <dt class="text-muted">Kind</dt>
-        <dd class="min-w-0 truncate">{kind}</dd>
-      {/if}
-      {#each preview.cells as {column, cell, health} (column.id)}
-        <dt class="text-muted truncate">{column.name}</dt>
-        <dd class="min-w-0 truncate">
-          <ViewCell {cell} {column} {now} {health} />
-        </dd>
-      {/each}
-    </dl>
-    <p role="status" class="mt-4 text-xs text-muted">Loading details…</p>
+    <RowFields {kind} {preview} />
   </div>
 </div>
 

@@ -101,7 +101,7 @@ func (l *List) filterBox(w *gui.Window) gui.View {
 
 // boxRoom is what the count, the status and the buttons leave to the filter
 // box, and to why something is wrong with the rows.
-func (l *List) boxRoom() float32 { return l.width - 320 - 40*float32(len(l.tools())) }
+func (l *List) boxRoom() float32 { return l.width - look.Room(320) - 40*float32(len(l.tools())) }
 
 func (l *List) boxWidth() float32 {
 	room := l.boxRoom()
@@ -172,10 +172,10 @@ func (l *List) offers(w *gui.Window, width float32) gui.View {
 		Shadow:   &gui.BoxShadow{Color: gui.RGBA(0, 0, 0, 80), OffsetY: 4, BlurRadius: 14},
 		A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: "Suggestions"},
 		Content: []gui.View{gui.VirtualList(gui.VirtualListCfg{
-			ID: l.id("offers"), ItemCount: len(b.Offers), FocusDisabled: true, Sizing: gui.FillFixed, Height: float32(min(len(b.Offers), offerRows) * offerHeight),
+			ID: l.id("offers"), ItemCount: len(b.Offers), FocusDisabled: true, Sizing: gui.FillFixed, Height: float32(min(len(b.Offers), offerRows)) * look.Room(offerHeight),
 			Color: l.c.Surface, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
 			A11YCfg:    gui.A11YCfg{A11YLabel: "Suggestions"},
-			ItemHeight: func(int, float32) float32 { return offerHeight },
+			ItemHeight: func(int, float32) float32 { return look.Room(offerHeight) },
 			ItemKey:    func(i int) string { return b.Offers[i].Value },
 			ItemView:   func(i int, _ float32) gui.View { return l.offer(w, i, width-60) },
 		})},
@@ -190,7 +190,7 @@ func (l *List) offer(w *gui.Window, i int, width float32) gui.View {
 	}
 	if o.Note {
 		return gui.Row(gui.ContainerCfg{
-			ID: l.id("offer-" + strconv.Itoa(i)), Sizing: gui.FillFixed, Height: offerHeight, SizeBorder: gui.NoBorder, Padding: gui.NewPadding(0, 14, 0, 8), VAlign: gui.VAlignMiddle, Clip: true,
+			ID: l.id("offer-" + strconv.Itoa(i)), Sizing: gui.FillFixed, Height: look.Room(offerHeight), SizeBorder: gui.NoBorder, Padding: gui.NewPadding(0, 14, 0, 8), VAlign: gui.VAlignMiddle, Clip: true,
 			A11YRole: gui.AccessRoleListItem, A11YState: gui.AccessStateDisabled, A11YCfg: gui.A11YCfg{A11YLabel: o.Value}, Content: []gui.View{l.text(o.Value, l.small, l.c.Muted)},
 		})
 	}
@@ -205,7 +205,7 @@ func (l *List) offer(w *gui.Window, i int, width float32) gui.View {
 		value, name = "(empty)", "empty"
 	}
 	return gui.Row(gui.ContainerCfg{
-		ID: l.id("offer-" + strconv.Itoa(i)), Sizing: gui.FillFixed, Height: offerHeight, Color: bg, Radius: gui.RadiusPx(4), SizeBorder: gui.NoBorder,
+		ID: l.id("offer-" + strconv.Itoa(i)), Sizing: gui.FillFixed, Height: look.Room(offerHeight), Color: bg, Radius: gui.RadiusPx(4), SizeBorder: gui.NoBorder,
 		Padding: gui.NewPadding(0, 14, 0, 8), Spacing: gui.SpacingPx(12), VAlign: gui.VAlignMiddle, Clip: true,
 		Hover:    gui.HoverStyle{Color: l.c.Hover, Cursor: gui.CursorPointingHand},
 		A11YRole: gui.AccessRoleListItem, A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: name, A11YDescription: says},

@@ -1,0 +1,5 @@
+- effect:
+    dialog: health
+  key: action:node-annotator-cluster-health
+  kind: dialog
+  label: 'Node Annotator: Cluster Health'

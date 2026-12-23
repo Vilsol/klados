@@ -105,3 +105,35 @@ func TestHelp_Explains(t *testing.T) {
 	r.w.TestRender(nil)
 	testza.AssertFalse(t, r.e.hint.shown, "below the text")
 }
+
+// The pointer can go from a word to the links of what is said about it.
+func TestHelp_Links(t *testing.T) {
+	const docs = "https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names"
+	var opened []string
+	r := helped(t, "a: 1\nreplicas: 2\nother: 1\nname: x\n")
+	r.e.opt.Open = func(_ *gui.Window, url string) { opened = append(opened, url) }
+	r.e.opt.Help = &schema.Completer{Default: schema.New(map[string]any{"type": "object", "properties": map[string]any{
+		"replicas": field("integer", "How many there are to be (see "+docs+"). More info: "+docs+"."),
+	}})}
+	x, y := r.point(r.at("plicas"))
+	r.mouse(gui.EventMouseMove, x, y, gui.ModNone)
+	r.until("the hint", func() bool { return r.has("ed:it:hint") })
+	testza.AssertEqual(t, []string{docs}, r.e.links())
+	for range 12 { // down over the next lines, that are below the hint
+		y += 4
+		r.mouse(gui.EventMouseMove, x, y, gui.ModNone)
+		testza.AssertTrue(t, r.has("ed:it:hint"), "%v", y)
+	}
+	testza.AssertNoError(t, r.w.TestClick("ed:it:link-0"))
+	testza.AssertEqual(t, []string{docs}, opened)
+	testza.AssertFalse(t, r.has("ed:it:hint"))
+
+	x, y = r.point(r.at("plicas"))
+	r.mouse(gui.EventMouseMove, x, y, gui.ModNone)
+	r.until("the hint", func() bool { return r.has("ed:it:hint") })
+	r.mouse(gui.EventMouseMove, x, y-20, gui.ModNone)
+	testza.AssertFalse(t, r.has("ed:it:hint"), "the pointer went away from it")
+	r.mouse(gui.EventMouseMove, x, y, gui.ModNone)
+	r.until("the hint", func() bool { return r.has("ed:it:hint") })
+	r.shoot("hover-link", 1)
+}

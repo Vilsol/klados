@@ -3,25 +3,25 @@
     {"role":"heading","name":"Replicas","level":3},
     {"role":"group","children":[
       {"role":"group","name":"Ready 2 of 4","children":[
-        "Ready",
-        "2 of 4"
+        "2 of 4",
+        "Ready"
       ]},
       {"role":"group","name":"Failed 1","children":[
-        {"role":"link","name":"Failed","description":"Show failed"},
-        "1"
+        "1",
+        {"role":"link","name":"Failed","description":"Show failed"}
       ]},
       {"role":"group","name":"Paused No","children":[
-        {"role":"link","name":"Paused","description":"Nothing to pause","disabled":true},
-        "No"
+        "No",
+        {"role":"link","name":"Paused","description":"Nothing to pause","disabled":true}
       ]},
       {"role":"group","name":"CPU 120m","children":[
-        "CPU",
         "120m",
+        "CPU",
         {"role":"img","name":"CPU, min 80m, max 240m, latest 120m"}
       ]},
       {"role":"group","name":"Memory Loading","children":[
-        "Memory",
-        {"role":"img","name":"Loading","busy":true}
+        {"role":"img","name":"Loading","busy":true},
+        "Memory"
       ]}
     ]}
   ]}

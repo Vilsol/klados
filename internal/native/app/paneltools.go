@@ -62,7 +62,7 @@ func (t *opened) tools() tmpl.Tools {
 		YAML: func(ctx context.Context, w *gui.Window, id string, of realtime.ObjectRef, locked func() string) tmpl.Tool {
 			kind := a.sh.KindOf(of.GVR)
 			return yamlTool{yamlview.Open(ctx, w, a.b, of, yamlview.Options{
-				ID: id, Kind: kind, Window: a.ctx, Late: a.savedLate(kind + " " + of.Name),
+				ID: id, Kind: kind, Open: a.openLink, Say: a.sh.Say, Window: a.ctx, Late: a.savedLate(kind + " " + of.Name),
 				Locked: func() string {
 					if why := a.sh.ReadOnly(); why != "" {
 						return why

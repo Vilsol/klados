@@ -18,7 +18,7 @@ func (e *Editor) foot() gui.View {
 	var next []gui.View
 	if len(problems) > 0 {
 		p := problems[e.problemAt(problems)]
-		says, color = p.Message, e.c.Bad
+		says, color = p.Message, e.inkOf(p)
 		if p.To > 0 {
 			says = "Line " + strconv.Itoa(doc.Text().LineOf(p.From)+1) + ": " + says
 		}
@@ -33,7 +33,7 @@ func (e *Editor) foot() gui.View {
 	}
 	at := strconv.Itoa(line+1) + ":" + strconv.Itoa(doc.DisplayCol(doc.Primary().Head)+1)
 	return gui.Row(gui.ContainerCfg{
-		ID: e.id("foot"), Sizing: gui.FillFixed, Height: 26, Color: e.c.Surface, Padding: gui.NewPadding(0, 10, 0, 10), Spacing: gui.SpacingPx(8),
+		ID: e.id("foot"), Sizing: gui.FillFixed, Height: look.Room(26), Color: e.c.Surface, Padding: gui.NewPadding(0, 10, 0, 10), Spacing: gui.SpacingPx(8),
 		SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), VAlign: gui.VAlignMiddle, Clip: true,
 		Content: append(append([]gui.View{gui.Row(gui.ContainerCfg{
 			ID: e.id("says"), Sizing: gui.FillFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Clip: true,
@@ -83,8 +83,15 @@ func (e *Editor) nextProblem(w *gui.Window, back bool) {
 	e.again(w)
 }
 
+func (e *Editor) inkOf(p core.Diagnostic) gui.Color {
+	if p.Severity == core.SevWarning {
+		return e.c.Warn
+	}
+	return e.c.Bad
+}
+
 // drawWave underlines what of bytes from to to of a line is on a row.
-func (e *Editor) drawWave(dc *gui.DrawContext, r core.Row, from, to int, y float32) {
+func (e *Editor) drawWave(dc *gui.DrawContext, r core.Row, from, to int, y float32, color gui.Color) {
 	v, t := &e.S.View, r.String()
 	x0 := e.left() + v.X(t, max(from-r.From, 0), e.S.Doc.Tab)
 	x1 := e.left() + v.X(t, min(to-r.From, len(t)), e.S.Doc.Tab)
@@ -99,7 +106,7 @@ func (e *Editor) drawWave(dc *gui.DrawContext, r core.Row, from, to int, y float
 		points = append(points, x, y+dy)
 	}
 	if len(points) >= 4 {
-		dc.Polyline(points, e.c.Bad, 1.2)
+		dc.Polyline(points, color, 1.2)
 	}
 }
 
@@ -130,6 +137,9 @@ func (e *Editor) withMenu(w *gui.Window, text gui.View) gui.View {
 		items = append(items, gui.MenuSeparator())
 		add("fold", "Fold all", func(*gui.Window) { e.S.FoldAll() })
 		add("unfold", "Unfold all", func(*gui.Window) { e.S.UnfoldAll() })
+		if e.editable && e.opt.Say != nil {
+			add("format", "Format", e.Format)
+		}
 	}
 	return gui.ContextMenu(w, gui.ContextMenuCfg{
 		ID: e.id("menu"), Sizing: gui.FillFill, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Items: items, Content: []gui.View{text},

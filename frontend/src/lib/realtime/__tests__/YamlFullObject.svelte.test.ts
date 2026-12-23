@@ -349,33 +349,6 @@ describe("YAML edits the object read from the API server", () => {
     expect(copied.data).toEqual(realSecret().data);
     expect((copied.metadata as {annotations: Record<string, string>}).annotations[LAST_APPLIED]).toBe('{"kind":"Secret"}');
   });
-
-  it("drawer overview: editing labels keeps a Secret's values and last-applied", async () => {
-    api.GetResourceRaw.mockResolvedValue(realSecret());
-    const {session, container} = await mountSecretList();
-    const row = container.querySelector<HTMLElement>('[data-uid="s1"]');
-    if (!row) {
-      throw new Error("row not rendered");
-    }
-    await fireEvent.click(row);
-    await session.waitFor("watchObject");
-    sendObject(session, lastWatch(session), {object: cachedSecret(), fidelity: ObjectFidelity.FULL, redactedFields: ["data", "stringData"]});
-    await settle();
-
-    const drawer = document.querySelector<HTMLElement>('[role="dialog"][aria-label^="Resource detail"]');
-    if (!drawer) {
-      throw new Error("no drawer");
-    }
-    await fireEvent.click(within(drawer, "Edit"));
-    const value = [...drawer.querySelectorAll<HTMLInputElement>("input")].find((i) => i.value === "web");
-    if (!value) {
-      throw new Error("no label value input");
-    }
-    await fireEvent.input(value, {target: {value: "web2"}});
-    await fireEvent.click(within(drawer, "Save"));
-    await waitFor(() => expect(api.UpdateResource).toHaveBeenCalled());
-    expectRealSecret(api.UpdateResource.mock.calls.at(-1)?.[3] as Record<string, unknown>);
-  });
 });
 
 function secretAt(base: Obj, rv: string, app: string): Obj {

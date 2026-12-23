@@ -46,6 +46,11 @@ node_modules/.bin/json2ts -i schemas/ui-model.v1.json -o "$web/ui/model.d.ts"
 node frontend/scripts/ui-icons.mjs "$web/ui/values/icons.ts"
 '''
 
+# The test that compares them runs in ci:go-test.
+[tasks."docs:plugin-ui"]
+description = "Write the reference and the gallery of plugin UI templates (docs/plugin-ui) from the schema and the conformance suite"
+run = "CGO_ENABLED=0 go test ./internal/plugin/author/reference -run '^TestPages$' -count=1 -update"
+
 [tasks."generate:proto"]
 description = "Generate ConnectRPC code into gen/ and frontend/src/gen/"
 run = "buf generate"
@@ -159,6 +164,29 @@ timeout 300 env -i PATH="$node:/usr/bin:/bin" HOME="$work" TMPDIR=. \
   node "$gallery/shoot.mjs" "$gallery/dist" "$gallery/out"
 '''
 
+# `klados plugin preview --serve` in headless Chromium (e2e/preview.mjs), over a copy
+# of the node annotator. Same sandbox as e2e:browser. PREVIEW_SHOTS=<dir> keeps a
+# picture of each template in each state.
+[tasks."e2e:preview"]
+description = "The plugin preview in a browser, over a fake cluster (not in ci)"
+depends = ["generate:proto", "install:frontend"]
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+(cd frontend && pnpm build)
+work="$(mktemp -d /tmp/klados-e2e-XXXXXX)"
+trap 'rm -rf "$work"' EXIT
+go build -tags headless -o "$work/klados" .
+mkdir -p "$work/annotator/ui" "$work/home"
+(cd examples/plugin-node-annotator && cp -r manifest.json descriptors "$work/annotator/" && cp ui/*.yaml "$work/annotator/ui/" &&
+  GOOS=wasip1 GOARCH=wasm GOWORK=off GOFLAGS= GOTOOLCHAIN=local go build -buildmode=c-shared -o "$work/annotator/dist/plugin.wasm" .)
+env -i PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" HOME="$work/home" TMPDIR="$work" \
+  XDG_RUNTIME_DIR="$work" DBUS_SESSION_BUS_ADDRESS="unix:path=$work/no-session-bus" \
+  NODE_PATH="$(mise where npm:playwright-core)/node_modules" \
+  KLADOS_E2E_CHROMIUM="${KLADOS_E2E_CHROMIUM:-$(command -v chromium || true)}" \
+  node e2e/preview.mjs "$work/klados" "$work/annotator" ${PREVIEW_SHOTS:+"$(realpath -m "$PREVIEW_SHOTS")"}
+'''
+
 # The context-id migration end to end (e2e/migration_test.go): a headless
 # binary serves the fake cluster over a config.json and session.json in the
 # old format, in a throwaway state directory and HOME.
@@ -245,7 +273,7 @@ run = '''
 #!/usr/bin/env bash
 trap 'exit 130' INT
 failed=
-for t in ci spike:check native:check e2e:migration e2e:browser; do
+for t in ci spike:check native:check e2e:migration e2e:browser e2e:preview; do
   mise run --continue-on-error "$t" || failed+=" $t"
 done
 if [ -n "$failed" ]; then

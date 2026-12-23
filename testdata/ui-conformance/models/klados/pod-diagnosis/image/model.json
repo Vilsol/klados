@@ -1,0 +1,65 @@
+{
+  "model": "model/1.0",
+  "slot": "detailBanner",
+  "template": "pod-diagnosis",
+  "label": "Diagnosis",
+  "blocks": [
+    {
+      "t": "group",
+      "k": "0",
+      "blocks": [
+        {
+          "t": "callout",
+          "k": "0.0",
+          "title": "ImagePullBackOff: app",
+          "body": "Back-off pulling image \"registry.example.com/shop/web:9\"\nThe node cannot get the image. Check its name and tag, and that the pod has a pull secret if the registry is private.",
+          "live": true,
+          "tone": "error",
+          "actions": [
+            {
+              "t": "action",
+              "k": "0.0:containers",
+              "id": "containers",
+              "label": "View containers",
+              "kind": "navigate",
+              "intent": "default",
+              "mutates": false,
+              "navigate": {
+                "to": "tab",
+                "tab": "overview"
+              }
+            },
+            {
+              "t": "action",
+              "k": "0.0:events",
+              "id": "events",
+              "label": "View events",
+              "kind": "navigate",
+              "intent": "default",
+              "mutates": false,
+              "navigate": {
+                "to": "tab",
+                "tab": "events"
+              }
+            }
+          ]
+        },
+        {
+          "t": "events",
+          "k": "0.1",
+          "for": {
+            "gvr": "core.v1.pods",
+            "kind": "Pod",
+            "namespace": "shop",
+            "name": "web-7d9f6c-x2x9k"
+          },
+          "types": [
+            "Warning"
+          ],
+          "limit": 3,
+          "compact": true
+        }
+      ]
+    }
+  ]
+}

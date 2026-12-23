@@ -363,7 +363,7 @@ func keysOf(n *node) []string {
 var (
 	elementPrefix = map[string]string{"Block": "Block", "ValueObject": "Value", "Action": "Action", "DataSource": "Data"}
 	elementKeys   = map[string][]string{
-		"Block":       {"include", "text", "markdown", "callout", "emptyState", "fields", "stats", "code", "source", "diff", "section", "group", "tabs", "conditions", "columns", "grid", "card", "repeat", "table", "list", "tree", "timeline", "steps", "events", "logs", "chart", "terminal", "related", "metadata", "yaml", "form", "actions"},
+		"Block":       {"include", "text", "markdown", "callout", "emptyState", "fields", "stats", "code", "source", "diff", "section", "group", "tabs", "conditions", "columns", "grid", "card", "repeat", "table", "list", "tree", "timeline", "steps", "events", "logs", "chart", "terminal", "related", "metadata", "overview", "yaml", "form", "actions"},
 		"ValueObject": {"link", "badge", "time", "duration", "since", "until", "number", "quantity", "bool", "progress", "value", "timeRange", "meter", "ref", "chips", "labels", "icon", "image", "secret", "sparkline", "text"},
 		"Action":      {"open", "navigate", "copy", "external", "download", "refresh", "dialog", "openPanel", "command", "patch", "apply", "delete", "saveSettings"},
 		"DataSource":  {"fn", "lookup", "lookupAll", "metric", "const"},
@@ -771,6 +771,8 @@ func (w *tw) chains(n *node, path []string, src string, c *compiled, sc scope, o
 			switch {
 			case !known:
 				report(root, fmt.Sprintf("host.%s is not a host field", next), orHint(didYouMean(next, sortedKeys(hostFields)), "host has: "+strings.Join(sortedKeys(hostFields), ", ")))
+			case w.slot == "settings" && (next == "cluster" || next == "namespaces"):
+				report(root, "host."+next+" is not bound in a settings template: it shows no cluster", "read host.settings")
 			case next == "gvr" && w.slot != "listBanner" && w.slot != "createForm":
 				report(root, "host.gvr is bound only in listBanner and createForm templates", "this template's kind is "+w.gvr)
 			case next == "now" && !w.tick && !sc.invocation:

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import {untrack} from "svelte";
+  import {type Snippet, untrack} from "svelte";
   import type {TemplateEntry} from "../template-entry";
   import type {PanelAt} from "./handlers";
   import PanelBody from "./PanelBody.svelte";
@@ -13,8 +13,9 @@
     at,
     active,
     deleted = false,
+    waiting,
     onheader,
-  }: {entry: TemplateEntry; at: PanelAt; active: boolean; /** The page says already that the object is gone. */ deleted?: boolean; onheader: (header: {present: boolean; label?: string}) => void} = $props();
+  }: {entry: TemplateEntry; at: PanelAt; active: boolean; /** The page says already that the object is gone. */ deleted?: boolean; /** Stands there until there is something. */ waiting?: Snippet; onheader: (header: {present: boolean; label?: string}) => void} = $props();
 
   // One whose tab may come and go is evaluated behind the others too.
   const panel = usePanel(() => ({entry, at, shown: active || entry.depends || entry.ahead === true, visible: active}));
@@ -45,6 +46,6 @@
 <div class="h-full flex flex-col overflow-hidden" data-template-tab={entry.key}>
   {#if !deleted}<PanelNote {panel} />{/if}
   <div class="flex-1 min-h-0 overflow-auto p-4">
-    {#if seen || !model}<PanelBody {panel} plugin={entry.plugin} />{/if}
+    {#if waiting && !model && panel.loading}{@render waiting()}{:else if seen || !model}<PanelBody {panel} plugin={entry.plugin} />{/if}
   </div>
 </div>

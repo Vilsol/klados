@@ -1,0 +1,3 @@
+# Nothing is saved: the values are the defaults of the settings' schema.
+host:
+  settingDefaults: {refreshInterval: 30, showTaintCount: true, healthThreshold: ready, highlightColor: "#22c55e", useToken: true}

@@ -79,7 +79,7 @@
     {
       "t": "table",
       "k": "2",
-      "source": "rows",
+      "source": "paged",
       "title": "Addresses",
       "total": 2,
       "columns": [
@@ -87,42 +87,48 @@
           "id": "address",
           "label": "Address",
           "align": "start",
-          "width": "auto"
+          "width": "auto",
+          "sortable": true
         },
         {
           "id": "node",
           "label": "Node",
           "align": "start",
-          "width": "auto"
+          "width": "auto",
+          "sortable": true
         },
         {
           "id": "ready",
           "label": "Ready",
           "align": "start",
-          "width": "auto"
+          "width": "auto",
+          "sortable": true
         },
         {
           "id": "serving",
           "label": "Serving",
           "align": "start",
-          "width": "auto"
+          "width": "auto",
+          "sortable": true
         },
         {
           "id": "terminating",
           "label": "Terminating",
           "align": "start",
-          "width": "auto"
+          "width": "auto",
+          "sortable": true
         },
         {
           "id": "target-ref",
           "label": "Target Ref",
           "align": "start",
-          "width": "auto"
+          "width": "auto",
+          "sortable": true
         }
       ],
       "rows": [
         {
-          "k": "0",
+          "k": "2001:db8:85a3:8d3:1319:8a2e:370:7348",
           "cells": [
             {
               "t": "text",
@@ -212,6 +218,11 @@
           ]
         }
       ],
+      "window": {
+        "offset": 0,
+        "count": 2,
+        "found": 2
+      },
       "search": false,
       "select": "none",
       "empty": "Nothing to show"

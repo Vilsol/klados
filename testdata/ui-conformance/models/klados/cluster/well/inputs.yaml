@@ -1,0 +1,110 @@
+{
+ "host": {
+  "clusterName": "dev",
+  "health": {
+   "livez": "healthy",
+   "readyz": "healthy",
+   "healthz": "healthy",
+   "components": []
+  }
+ },
+ "views": {
+  "pods": {
+   "count": 3,
+   "state": "live",
+   "facets": {
+    "status": {
+     "Running": 3
+    }
+   }
+  },
+  "deployments": {
+   "count": 2,
+   "state": "live",
+   "facets": {
+    "status": {
+     "Ready": 2
+    }
+   }
+  },
+  "statefulsets": {
+   "count": 7,
+   "state": "live",
+   "facets": {
+    "status": {
+     "Ready": 7
+    }
+   }
+  },
+  "daemonsets": {
+   "count": 4,
+   "state": "live",
+   "facets": {
+    "status": {
+     "Ready": 4
+    }
+   }
+  },
+  "jobs": {
+   "count": 0,
+   "state": "live",
+   "facets": {
+    "status": {}
+   }
+  },
+  "claims": {
+   "count": 0,
+   "state": "live",
+   "facets": {
+    "status": {}
+   }
+  },
+  "warnings": {
+   "count": 0,
+   "state": "live",
+   "facets": {
+    "recent": {}
+   },
+   "missing": {}
+  },
+  "all": {
+   "count": 1234,
+   "state": "live",
+   "sums": {
+    "cpu": 24.5,
+    "memory": 107374182400,
+    "cpuLimit": 70.25,
+    "memoryLimit": 214748364800
+   }
+  },
+  "nodes": {
+   "count": 1,
+   "state": "live",
+   "facets": {
+    "status": {
+     "Ready": 1
+    },
+    "scheduling": {
+     "Enabled": 1
+    },
+    "version": {
+     "v1.31.2": 1
+    }
+   },
+   "sums": {
+    "cpu": "3920m",
+    "memory": "8Gi",
+    "pods": "110"
+   }
+  }
+ },
+ "kinds": {
+  "core.v1.nodes": {
+   "kind": "Node"
+  },
+  "core.v1.pods": {
+   "kind": "Pod",
+   "namespaced": true
+  }
+ }
+}

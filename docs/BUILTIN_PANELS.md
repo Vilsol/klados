@@ -20,8 +20,9 @@ the next.
   manifest, may read what the user may, cannot be disabled, and is there where
   plugins are off, as in the native client.
 - **What they may do** besides reading what the user may is a list in
-  `builtin.go` (`writes`, `panels`, `Commands`): now to open the port-forward
-  dialog, and to drain a node. Their actions run through RunAction with the checks and the
+  `builtin.go` (`writes`, `panels`, `Commands`): now to patch labels and annotations
+  (the overview, of any kind), to open the port-forward dialog, logs and a shell, and
+  to drain a node. Their actions run through RunAction with the checks and the
   question of a plugin's (`docs/PLUGIN_UI.md`, 4.10.5). A template that needs more
   adds a line there, which is what a reviewer looks at. A command, or a data
   function (`Functions`), is Go in `internal/services/pluginaction_drain.go`, where a
@@ -31,6 +32,11 @@ the next.
   stands beside klados' own and never in its place. The rule of 9.4, by which a
   template replaces a component, holds within one plugin: decision 4 asks for
   one source of klados' panels, not for a way to change them.
+- **What is no tab.** `cluster.yaml` is a `page`: the overview of a cluster, which the
+  route `/c/:ctx` and the sidebar of the native client open. A `detailBanner`
+  (`pod-diagnosis.yaml`, `warnings.yaml`) stands above the tabs of an object: that of
+  its kind, else the one for every kind (`builtin.Banner`, and `ownBanner` in the web
+  app). `fragments/` has what a template writes more than once.
 - **In the web app** a panel named in `detailPanels` that has a label but no
   component in `ResourceDetail.svelte` is a template. Its panel opens with the
   page, before its tab is clicked, and is drawn at the click, so it is there in
@@ -112,6 +118,10 @@ the next.
   chips: "sel.?matchLabels.orValue({}).transformList(k, v, k + '=' + v) + sel.?matchExpressions.orValue([]).map(e, selectorString({'matchExpressions': [e]}))"
   copy: selectorString(sel)
   ```
+- **A table that may be long** (rules, subjects, addresses) has `paged: true`, and a `rowKey`
+  if its rows have a name: it is sorted and searched as a whole, a page at a time, and
+  a page keeps its rows (`docs/PLUGIN_UI.md`, 4.6.1). It has a line to search in from 21
+  rows on.
 - **An empty list** is not in the object: the API server leaves it out. "Not
   written" and "none" are one case, and a NetworkPolicy's is a denial. A field
   that the API server fills in (`policyTypes`) needs its default in the template
@@ -128,6 +138,17 @@ the next.
   text on the web, and reads as another role in the native client.
 - **A long word** (a URL) in `fields` wraps only without its copy button:
   `maxLines: 0, copy: false`.
+- **Metrics come later.** Write what is known without them, and ask
+  `sources.<name>.state == 'ready'` before `data.<name>`: else the whole field waits
+  (`fragments/container.yaml`).
+- **What is big and rarely read** (the variables of 50 containers) goes in a `tabs`
+  block: only the chosen tab is evaluated and in the model. A collapsed section is there
+  whole.
+- **Counts of a whole kind** are facets and sums of a view (`cluster.yaml`). Write a facet
+  as a column of the kind does (`status.statusDisplay`): then the engine has the cell
+  already. Any other is computed from the first look at the template until klados ends
+  (`ownCells`). A count leads to its rows with `search: "column:status=…"`, so the column
+  has to exist, hidden if need be.
 - **The first of a list** with work in it: `repeat: "[?(…).first()]"` has the larger
   budget and an item to name (`crd.yaml`).
 - **One block that holds everything**, as a `repeat` at the top, is dropped whole
@@ -137,8 +158,6 @@ the next.
 
 | Panel | What is missing | What would do |
 |---|---|---|
-| Validation warning (A25), pod diagnosis (A24) | They stand above the tab bar, where no slot is | `docs/NATIVE_PORT_PLAN.md`, 7.7.2, "A slot above the tab bar" |
-| any | A table that searches and sorts more than the rows it shows | T14 (`paged`) |
 | any | More than 2,000 entries of a list, or than fit in a model (a ConfigMap of some 1,900 keys) | a window that moves |
 | any | A `list` of a View; a filter over more than 20,000 objects of a kind | |
 | any | A block shows one value only as a field with a label or in a tile: a lone row of chips has a label where the old panel had a heading | nothing; the label says the same |

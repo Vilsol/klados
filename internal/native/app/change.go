@@ -303,7 +303,7 @@ func (a *App) picksBar(c *look.Colors, l *shell.List, width float32) []gui.View 
 		return b.View(c)
 	}
 	content = append(content, button(ops[len(ops)-1]))
-	if width < narrowList {
+	if width < look.Room(narrowList) {
 		return append(content, look.Button{ID: picksID + "more", Label: "More…", Says: "What else can be done", Do: a.list.OpenPicksMenu}.View(c))
 	}
 	for _, op := range ops[:len(ops)-1] {
@@ -338,6 +338,13 @@ func (a *App) rowMenu(row realtime.ObjectKey) []gui.MenuItemCfg {
 		}
 		if l.GVR == podsGVR {
 			items = append(items, gui.MenuItemText("terminal", "Terminal in the bottom panel"))
+		}
+	}
+	if shell.CanForward(l.GVR) && many <= 1 {
+		if off := a.sh.NoForwards(); off != "" {
+			items = append(items, gui.MenuSubtitle("Forward Port…"))
+		} else {
+			items = append(items, gui.MenuItemText(shell.Forward, "Forward Port…"))
 		}
 	}
 	why := a.sh.ReadOnly()
@@ -379,6 +386,8 @@ func (a *App) onRowMenu(w *gui.Window, what string, row realtime.ObjectKey) {
 		a.goBelow(w, a.shellsBelow(ref))
 	case shell.Browse:
 		a.browse(w, ref)
+	case shell.Forward:
+		a.forward(w, ref, 0)
 	case "open":
 		a.sh.OpenObject(id)
 		a.sh.SetFull(true)

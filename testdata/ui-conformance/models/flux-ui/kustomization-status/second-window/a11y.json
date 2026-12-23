@@ -95,7 +95,6 @@
     ]}
   ]},
   "Inventory (4 objects)",
-  {"role":"searchbox","name":"Search Inventory (4 objects)"},
   {"role":"grid","name":"Inventory (4 objects)","children":[
     {"role":"row","children":[
       {"role":"columnheader","sort":"none","children":[
@@ -140,7 +139,15 @@
       ]}
     ]}
   ]},
-  "2 more not shown. Sorting and search see only the 2 rows here.",
+  {"role":"group","name":"Pages of Inventory (4 objects)","children":[
+    {"role":"status","children":[
+      "Rows 3 to 4 of 4"
+    ]},
+    {"role":"button","name":"First rows"},
+    {"role":"button","name":"Previous rows"},
+    {"role":"button","name":"Next rows","disabled":true},
+    {"role":"button","name":"Last rows","disabled":true}
+  ]},
   {"role":"button","name":"Reconcile now","description":"Changes kustomizations apps at once"},
   {"role":"button","name":"Suspend"},
   {"role":"button","name":"Open source"}

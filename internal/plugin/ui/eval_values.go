@@ -909,6 +909,9 @@ func (ev *ev) chipsValue(v *Value, n *pnode, s *bind, vc valueCtx, e *el) {
 					c.Ref = ref
 				}
 			}
+			if oc := item.child("onClick"); oc != nil && c.Ref == nil {
+				c.OnClick = ev.action(oc, is, childKey(vc.actionKey(), i), actionCtx{})
+			}
 		}
 		chips = append(chips, c)
 		texts = append(texts, c.Text)

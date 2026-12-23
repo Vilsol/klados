@@ -14,6 +14,7 @@ func (e *DeploymentEnricher) Enrich(_ string, obj *unstructured.Unstructured) er
 	available, _, _ := unstructured.NestedInt64(obj.Object, "status", "availableReplicas")
 
 	_ = unstructured.SetNestedField(obj.Object, fmt.Sprintf("%d/%d", ready, desired), "status", "readyDisplay")
+	_ = unstructured.SetNestedField(obj.Object, workloadStatus(ready, desired), "status", "statusDisplay")
 	_ = unstructured.SetNestedField(obj.Object, available, "status", "availableReplicas")
 	return nil
 }

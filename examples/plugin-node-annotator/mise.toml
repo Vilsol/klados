@@ -14,9 +14,21 @@ run = "cd ui && npm ci && npx vite build"
 description = "Build all artifacts (wasm, UI)"
 depends = ["build:go", "build:ui"]
 
+[tasks.check]
+description = "Say all that klados would say of the plugin"
+depends = ["build:go"]
+run = "../../bin/klados plugin check ."
+
 [tasks.test]
-description = "Build the plugin and run it against a stub host"
+description = "Build the plugin and run its cases in testdata (KLADOS_UPDATE=1 writes what is expected)"
+env = { KLADOS = "{{config_root}}/../../bin/klados" }
 run = "go test ./... -v"
+
+[tasks.preview]
+description = "Draw its templates in the browser over a fake cluster, and again at every save"
+depends = ["build:go"]
+raw = true
+run = "../../bin/klados plugin preview . --serve --fake-cluster pods=20,nodes=5"
 
 [tasks.pack]
 description = "Build and pack the plugin into an OCI archive"

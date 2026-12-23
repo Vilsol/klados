@@ -29,6 +29,9 @@ type Bindings struct {
 	// Output is this plugin's enricher output for Object (plugins.<own>).
 	Output Output
 	Host   Host
+	// Overview holds the overview fields of Object, for a template that shows
+	// them (Deps.Overview).
+	Overview []OverviewField
 	// Params are a page's route params or a dialog's params.
 	Params map[string]any
 	// Forms holds what the window has put into its forms, by form id; "" for
@@ -50,6 +53,9 @@ type Bindings struct {
 	// Tables holds the state of tables by their model key: a view table's
 	// row count, a paged table's window, open rows.
 	Tables map[string]TableState
+	// Kept is what the evaluations over the same inputs and forms share of their
+	// paged tables; nil for one that stands alone.
+	Kept *Kept
 	// Tabs holds what a window chose in blocks, by their model key: the tab of a
 	// tabs block (else its first visible one), how many entries of a list to show
 	// (MaxShown).
@@ -81,7 +87,11 @@ type Host struct {
 	// PluginVersion is the plugin's version.
 	PluginVersion string
 	Settings      map[string]any
-	Locale        string
+	// SettingDefaults are those of the settings' schema, SecretsSaved the
+	// sensitive settings that have a value. Both are for a settings form alone.
+	SettingDefaults map[string]any
+	SecretsSaved    []string
+	Locale          string
 }
 
 // OutputState is what is known of the plugin's output for the object
@@ -133,8 +143,13 @@ type ViewSummary struct {
 type TableState struct {
 	// Total is a view table's row count, for total in its title and footer.
 	Total *int
-	// Offset and Count are a paged table's window (default 0 and 100).
+	// Offset and Count are a paged table's window (default 0 and 100) of the rows
+	// that have the words of Search, in the order of a column's id, "-" before it
+	// for descending. Keys are those that the rows of the window had: it goes with
+	// them.
 	Offset, Count int
+	Sort, Search  string
+	Keys          []string
 	// Expanded holds the keys of the rows whose expand blocks are open.
 	Expanded []string
 }
@@ -186,6 +201,8 @@ type Result struct {
 	Tables map[string]ViewTable
 	// Metrics are the queries of its charts, by their identity.
 	Metrics map[string]MetricQuery
+	// Windows are the paged tables, by their model key, as they were drawn.
+	Windows map[string]TableState
 	// Texts are the long texts, whole, by the key of their code block (size).
 	Texts map[string]string
 	// Secrets are the values of Secrets that the model offers to reveal, by name.
@@ -286,6 +303,8 @@ type ev struct {
 	kept, inline int
 
 	tables   map[string]ViewTable
+	windows  map[string]TableState
+	made     *Draft // of a createForm
 	diags    []Diagnostic
 	diagSeen map[string]bool
 	printer  *message.Printer
@@ -332,7 +351,7 @@ func evaluate(ctx context.Context, t *Template, in *Bindings, dialog string, noM
 	}()
 	res := ev.template(dialog)
 	res.Diagnostics, res.Cost, res.Tables = ev.diags, ev.cost, ev.tables
-	res.Texts, res.Secrets, res.Metrics = ev.texts, ev.secrets, ev.queries
+	res.Texts, res.Secrets, res.Metrics, res.Windows = ev.texts, ev.secrets, ev.queries, ev.windows
 	if ev.stopMsg != "" {
 		late := ev.stopMsg == overTime
 		if ev.asked && !late {
@@ -505,6 +524,7 @@ func (ev *ev) template(dialog string) *Result {
 	if in.Host.ReadOnly {
 		m.ReadOnly = ev.readOnly()
 	}
+	defer func() { m.Draft = ev.made }()
 	if dialog != "" {
 		m.Template = ev.t.ID + "#" + dialog
 		d := root.child("dialogs").child(dialog)

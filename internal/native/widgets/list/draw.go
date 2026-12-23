@@ -327,6 +327,7 @@ func (l *List) drawChips(dc *gui.DrawContext, c *core.Cell, left, y, room, h flo
 }
 
 func (l *List) drawBox(dc *gui.DrawContext, text string, left, y, w, h float32, tone look.Tone) {
+	badgeH := look.Room(badgeH)
 	left, top := look.Snap(dc, left), look.Snap(dc, y+(h-badgeH)/2)
 	dc.FilledRoundedRect(left, top, w, badgeH, 4, l.ink(tone.Fill))
 	dc.RoundedRect(left+0.5, top+0.5, w-1, badgeH-1, 4, l.ink(tone.Line), 1)

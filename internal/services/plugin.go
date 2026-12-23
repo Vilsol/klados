@@ -71,6 +71,9 @@ type PluginService struct {
 	quitting context.Context
 	quit     context.CancelFunc
 
+	// settingsMu is held from reading the settings to writing them back.
+	settingsMu sync.Mutex
+
 	mu sync.RWMutex
 	// announcing: Startup has told how many plugins there are, so whoever
 	// changes that from now on tells it.
@@ -1299,8 +1302,12 @@ func (s *PluginService) GetPluginStorageKey(pluginName, key string) (string, err
 	return val, nil
 }
 
-// SetPluginStorageKey sets a storage value for the named plugin.
+// SetPluginStorageKey sets a storage value for the named plugin. Like every
+// change of what a plugin stored it waits while the plugin is reloaded, after
+// which the storage is another one: that of the owner, if klados took over.
 func (s *PluginService) SetPluginStorageKey(pluginName, key, value string) error {
+	s.lc.Lock()
+	defer s.lc.Unlock()
 	st, ok := s.storage(pluginName)
 	if !ok {
 		return fmt.Errorf("no storage for plugin %q", pluginName)
@@ -1310,6 +1317,8 @@ func (s *PluginService) SetPluginStorageKey(pluginName, key, value string) error
 
 // DeletePluginStorageKey deletes a storage key for the named plugin.
 func (s *PluginService) DeletePluginStorageKey(pluginName, key string) error {
+	s.lc.Lock()
+	defer s.lc.Unlock()
 	st, ok := s.storage(pluginName)
 	if !ok {
 		return fmt.Errorf("no storage for plugin %q", pluginName)
@@ -1343,6 +1352,7 @@ func (s *PluginService) DescribePlugins() []plugin.PluginInfo {
 	}
 	for i := range infos {
 		info := &infos[i]
+		info.Second = slices.Contains(info.ConflictWarnings, secondText)
 		c, ok := all[info.Name]
 		if ok = ok && c.Dir == filepath.Base(info.Dir); ok {
 			info.Confirmed, info.Development = c.Confirmed, c.Development
@@ -1457,6 +1467,8 @@ func (s *PluginService) GetPluginSettings(name string) (string, error) {
 }
 
 func (s *PluginService) SetPluginSettings(name string, settingsJSON string) error {
+	s.lc.Lock()
+	defer s.lc.Unlock()
 	st, ok := s.storage(name)
 	if !ok {
 		return fmt.Errorf("plugin %q not found", name)

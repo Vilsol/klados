@@ -7,32 +7,36 @@
     {
       "t": "table",
       "k": "0",
-      "source": "rows",
+      "source": "paged",
       "total": 4,
       "columns": [
         {
           "id": "api-groups",
           "label": "API Groups",
           "align": "start",
-          "width": "auto"
+          "width": "auto",
+          "sortable": true
         },
         {
           "id": "resources",
           "label": "Resources",
           "align": "start",
-          "width": "auto"
+          "width": "auto",
+          "sortable": true
         },
         {
           "id": "verbs",
           "label": "Verbs",
           "align": "start",
-          "width": "auto"
+          "width": "auto",
+          "sortable": true
         },
         {
           "id": "resource-names",
           "label": "Resource Names",
           "align": "start",
-          "width": "auto"
+          "width": "auto",
+          "sortable": true
         }
       ],
       "rows": [
@@ -157,6 +161,11 @@
           ]
         }
       ],
+      "window": {
+        "offset": 0,
+        "count": 4,
+        "found": 4
+      },
       "search": false,
       "select": "none",
       "empty": "No rules"

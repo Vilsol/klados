@@ -20,7 +20,8 @@
     "action": { "$ref": "#/$defs/Action" },
     "actions": { "type": "array", "items": { "$ref": "#/$defs/Action" }, "description": "contextMenu: a submenu." },
     "entry": { "$ref": "#/$defs/SidebarEntry" },
-    "dialog": { "$ref": "#/$defs/Dialog" }
+    "dialog": { "$ref": "#/$defs/Dialog" },
+    "draft": { "$ref": "#/$defs/Draft" }
   },
   "examples": [
     { "model": "model/1.0", "slot": "statusBar", "template": "node-annotator-status", "value": { "t": "text", "text": "Node Annotator v1.0.0", "tone": "neutral" } }
@@ -52,6 +53,11 @@
         "text": { "type": "string", "description": "Display text." },
         "served": { "type": "boolean", "description": "false when the cluster does not serve the kind; draw plain text." }
       }
+    },
+    "Draft": {
+      "type": "object", "description": "createForm: the object that the inputs come to, for the create dialog. rev is the inputRev of the values it was made of; masked: values typed as sensitive stand as dots in it, so it can be read and not edited; error: why there is none.",
+      "required": ["gvr", "rev"], "additionalProperties": false,
+      "properties": { "gvr": { "type": "string" }, "rev": { "type": "integer", "minimum": 0 }, "yaml": { "type": "string" }, "masked": { "type": "boolean" }, "error": { "$ref": "#/$defs/ErrorText" } }
     },
     "ReadOnly": {
       "type": "object",
@@ -196,7 +202,7 @@
     },
     "Chip": {
       "type": "object", "description": "One chip.", "required": ["text"], "additionalProperties": false,
-      "properties": { "text": { "type": "string" }, "tone": { "$ref": "#/$defs/Tone" }, "tooltip": { "type": "string" }, "ref": { "$ref": "#/$defs/Ref" } }
+      "properties": { "text": { "type": "string" }, "tone": { "$ref": "#/$defs/Tone" }, "tooltip": { "type": "string" }, "ref": { "$ref": "#/$defs/Ref" }, "onClick": { "$ref": "#/$defs/Action" } }
     },
     "ValueLabels": {
       "type": "object", "description": "key=value chips; filterLink with gvr makes each a list filter.", "required": ["t"], "additionalProperties": false,
@@ -256,7 +262,7 @@
         { "$ref": "#/$defs/BlockTable" }, { "$ref": "#/$defs/BlockList" }, { "$ref": "#/$defs/BlockTree" }, { "$ref": "#/$defs/BlockConditions" },
         { "$ref": "#/$defs/BlockTimeline" }, { "$ref": "#/$defs/BlockSteps" },
         { "$ref": "#/$defs/BlockEvents" }, { "$ref": "#/$defs/BlockLogs" }, { "$ref": "#/$defs/BlockChart" }, { "$ref": "#/$defs/BlockTerminal" },
-        { "$ref": "#/$defs/BlockRelated" }, { "$ref": "#/$defs/BlockMetadata" }, { "$ref": "#/$defs/BlockYaml" },
+        { "$ref": "#/$defs/BlockRelated" }, { "$ref": "#/$defs/BlockMetadata" }, { "$ref": "#/$defs/BlockOverview" }, { "$ref": "#/$defs/BlockYaml" },
         { "$ref": "#/$defs/BlockForm" }, { "$ref": "#/$defs/BlockActions" }
       ]
     },
@@ -400,7 +406,7 @@
     },
     "BlockTable": {
       "type": "object",
-      "description": "A table. source rows: rows are here, cells carry sort keys. paged: a window of rows held on the host (SetPanelWindow). view: the renderer opens view.query with OpenView and draws each column as its cell says.",
+      "description": "A table. source rows: rows are here, cells carry sort keys. paged: a window of rows held on the host, which sorts and searches them (PanelHost.tables). view: the renderer opens view.query with OpenView and draws each column as its cell says.",
       "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "required": ["source", "columns"] }, "additionalProperties": false,
       "properties": {
         "t": { "type": "string", "const": "table" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
@@ -409,7 +415,7 @@
         "columns": { "type": "array", "items": { "$ref": "#/$defs/TableColumn" } },
         "rows": { "type": "array", "items": { "$ref": "#/$defs/TableRow" } },
         "more": { "type": "integer", "minimum": 0, "description": "rows: how many are not here." }, "next": { "type": "integer", "minimum": 1, "description": "How many to ask for to see more of them; without it no more can be shown." },
-        "window": { "type": "object", "required": ["offset", "count"], "additionalProperties": false, "properties": { "offset": { "type": "integer", "minimum": 0 }, "count": { "type": "integer", "minimum": 0 } }, "description": "paged: which rows these are." },
+        "window": { "type": "object", "required": ["offset", "count", "found"], "additionalProperties": false, "properties": { "offset": { "type": "integer", "minimum": 0 }, "count": { "type": "integer", "minimum": 0 }, "found": { "type": "integer", "minimum": 0 } }, "description": "paged: which rows these are, of how many that the search leaves." },
         "view": { "type": "object", "required": ["query"], "additionalProperties": false, "description": "view: what to open.", "properties": { "query": { "type": "object", "description": "A realtime ViewQuery in protobuf JSON." }, "columnIds": { "type": "array", "items": { "type": "string" }, "description": "Every view column id the columns read (columns[].cell.parts and columns[].sort), once each; the query asks for the same." } } },
         "defaultSort": { "type": "object", "required": ["column"], "additionalProperties": false, "properties": { "column": { "type": "string" }, "desc": { "type": "boolean" } } },
         "search": { "type": "boolean" }, "select": { "enum": ["none", "single", "multi"] },
@@ -423,7 +429,7 @@
     "TableColumn": {
       "type": "object", "description": "A table column.", "required": ["id", "label"], "additionalProperties": false,
       "properties": { "id": { "type": "string" }, "label": { "type": "string" }, "align": { "enum": ["start", "end", "center"] }, "width": { "enum": ["xs", "s", "m", "l", "xl", "auto"] }, "hidden": { "type": "boolean" },
-        "sortable": { "type": "boolean", "description": "view: whether sort is set." },
+        "sortable": { "type": "boolean", "description": "view and paged: whether the rows can be sorted by it." },
         "cell": { "$ref": "#/$defs/ColumnCell", "description": "view: how to draw a row's value." },
         "sort": { "type": "string", "description": "view: the view column id to sort by; absent for a column that has no order." },
         "onClick": { "$ref": "#/$defs/Action", "description": "listColumn: a click on a cell does this, by its label; the panel of the template, opened for the row's object, has the action itself." }
@@ -644,6 +650,11 @@
       "type": "object", "description": "The host's metadata view.", "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "required": ["for"] }, "additionalProperties": false,
       "properties": { "t": { "type": "string", "const": "metadata" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" }, "for": { "$ref": "#/$defs/Ref" } }
     },
+    "BlockOverview": {
+      "type": "object", "description": "The host's overview of an object. owner is what controls it, else its first owner; the renderer follows it to its own owners, and puts the overviewField templates of plugins among the items.", "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "required": ["for", "items"] }, "additionalProperties": false,
+      "properties": { "t": { "type": "string", "const": "overview" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" }, "for": { "$ref": "#/$defs/Ref" }, "owner": { "$ref": "#/$defs/Ref" },
+        "items": { "type": "array", "items": { "type": "object", "required": ["label", "value"], "additionalProperties": false, "properties": { "label": { "type": "string" }, "value": { "$ref": "#/$defs/Value" }, "plugin": { "type": "string", "description": "Whose descriptor has the field; empty for klados' own." } } } } }
+    },
     "BlockYaml": {
       "type": "object", "description": "The host's YAML view; readOnly disables editing.", "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "required": ["for"] }, "additionalProperties": false,
       "properties": { "t": { "type": "string", "const": "yaml" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" }, "for": { "$ref": "#/$defs/Ref" }, "editable": { "type": "boolean" }, "readOnly": { "$ref": "#/$defs/ReadOnly" } }
@@ -680,7 +691,7 @@
         "target": { "$ref": "#/$defs/Ref" },
         "ref": { "$ref": "#/$defs/Ref" },
         "in": { "enum": ["drawer", "page"], "description": "open: where." },
-        "navigate": { "type": "object", "required": ["to"], "additionalProperties": false, "description": "navigate: the resolved place.", "properties": { "to": { "enum": ["list", "page", "overview", "events", "tab"] }, "gvr": { "type": "string" }, "namespaces": { "type": "array", "items": { "type": "string" } }, "labelSelector": { "type": "string" }, "search": { "type": "string" }, "page": { "type": "string" }, "params": { "type": "object" }, "tab": { "type": "string" } } },
+        "navigate": { "type": "object", "required": ["to"], "additionalProperties": false, "description": "navigate: the resolved place.", "properties": { "to": { "enum": ["list", "page", "overview", "events", "tab"] }, "gvr": { "type": "string" }, "namespaces": { "type": "array", "items": { "type": "string" } }, "labelSelector": { "type": "string" }, "search": { "type": "string" }, "types": { "type": "array", "items": { "enum": ["Normal", "Warning"] } }, "page": { "type": "string" }, "params": { "type": "object" }, "tab": { "type": "string" } } },
         "text": { "type": "string", "description": "copy: the text." },
         "url": { "type": "string", "description": "external: the URL." },
         "safe": { "type": "boolean", "description": "external: false for any scheme but http(s); draw it disabled." },

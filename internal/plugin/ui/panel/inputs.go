@@ -17,6 +17,7 @@ import (
 	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/resource"
 )
 
 // What may have changed, as the inputs are told.
@@ -66,8 +67,10 @@ type inputs struct {
 	host    ui.Host
 	trouble string
 	kinds   *askedKinds
-	object  *reading // nil for a panel about no object
-	uid     string   // the object's, "" while there is none
+	object  *reading                 // nil for a panel about no object
+	fields  []resource.OverviewField // of the object, for a template that shows them
+	offered map[string]bool          // of tallies, whose cells the engine has
+	uid     string                   // the object's, "" while there is none
 	output  ui.Output
 	unwatch func()              // the output of uid
 	data    map[string]*reading // by request key
@@ -89,7 +92,9 @@ type inputs struct {
 	// passing of time made until at too.
 	rev uint64
 	at  time.Time
-	// The last evaluation, and how long the next may take.
+	// When the last evaluation began, from when on what changes counts the time to
+	// the next, and how long that may take.
+	began time.Time
 	last  time.Time
 	room  time.Duration
 	bound bound
@@ -164,13 +169,22 @@ func (in *inputs) run() {
 			in.asked = append(in.asked, a)
 		}
 		// Who asks does not wait for the next turn of a panel that keeps
-		// changing.
-		if rest := time.Until(in.last.Add(Interval)); rest > 0 && len(in.asked) == 0 {
+		// changing, nor what a user does for the rest after a long one.
+		for len(in.asked) == 0 {
+			from := in.last
+			if in.changed.Load()&changedWindow != 0 {
+				from = in.began
+			}
+			rest := time.Until(from.Add(Interval))
+			if rest <= 0 {
+				break
+			}
 			timer.Reset(rest)
 			select {
 			case <-in.ctx.Done():
 				return
 			case <-timer.C:
+			case <-in.wake:
 			case a := <-in.asks:
 				in.asked = append(in.asked, a)
 			}
@@ -195,15 +209,22 @@ func (in *inputs) end() {
 func (in *inputs) watch() {
 	cfg := in.m.cfg
 	in.cancels = append(in.cancels, cfg.Clusters.Watch(in.req.Context, in.pokes(changedFacts)))
-	if in.deps.ReadsHost("settings") {
+	if in.readsSettings() {
 		in.cancels = append(in.cancels, cfg.Plugins.WatchSettings(in.req.Plugin, in.pokes(changedSettings)))
 	}
 	in.host = ui.Host{
 		ClusterID: in.req.Context, Namespaces: in.req.Host.Namespaces, Locale: in.req.Host.Locale,
-		Plugin: in.req.Plugin, PluginVersion: in.plugin.Version,
+		Plugin: in.req.Plugin, PluginVersion: in.plugin.Version, SettingDefaults: in.plugin.SettingDefaults,
 	}
 	if t := in.req.Target; t != nil {
 		in.host.GVR = t.GVR
+	}
+	if in.deps.Overview && cfg.Descriptors != nil {
+		in.cancels = append(in.cancels, cfg.Descriptors.OnColumnsChanged(func(gvr string) {
+			if gvr == in.req.Target.GVR {
+				in.poke(changedObject)
+			}
+		}))
 	}
 }
 
@@ -346,6 +367,10 @@ func (in *inputs) outdated() []time.Time {
 	return out
 }
 
+func (in *inputs) readsSettings() bool {
+	return in.req.Slot == "settings" || in.deps.ReadsHost("settings")
+}
+
 func (in *inputs) aboutObject() bool { return in.req.Target != nil && in.req.Target.Name != "" }
 
 // refresh reads the inputs that may have changed, and tells whether the
@@ -359,16 +384,21 @@ func (in *inputs) refresh(what uint32) bool {
 		differs = !reflect.DeepEqual(in.visible(host), in.visible(in.host)) || in.kinds.changed(cfg.Clusters.Kinds(in.req.Context))
 		in.host, in.trouble = host, f.Trouble
 	}
-	if what&changedSettings != 0 && in.deps.ReadsHost("settings") {
-		s := cfg.Plugins.Settings(in.req.Plugin)
-		differs = differs || !reflect.DeepEqual(s, in.host.Settings)
-		in.host.Settings = s
+	if what&changedSettings != 0 && in.readsSettings() {
+		s, secrets := cfg.Plugins.Settings(in.req.Plugin)
+		differs = differs || !reflect.DeepEqual(s, in.host.Settings) || !slices.Equal(secrets, in.host.SecretsSaved)
+		in.host.Settings, in.host.SecretsSaved = s, secrets
 	}
 	if what&changedObject != 0 && in.aboutObject() {
-		t := in.req.Target
-		if in.object == nil {
-			in.object = in.m.sources.object(ui.ObjectRef{Context: in.req.Context, GVR: t.GVR, Namespace: t.Namespace, Name: t.Name}, in.pokes(changedObject))
-			differs = true
+		t, fields := in.req.Target, in.overviewFields()
+		if in.object == nil || !slices.Equal(fields, in.fields) {
+			before := in.object
+			in.object = in.m.sources.object(ui.ObjectRef{Context: in.req.Context, GVR: t.GVR, Namespace: t.Namespace, Name: t.Name}, fieldCells(fields), in.pokes(changedObject))
+			in.object.own = fieldCells(slices.DeleteFunc(slices.Clone(fields), func(f resource.OverviewField) bool { return f.Plugin != "" }))
+			in.fields, differs = fields, true
+			if before != nil {
+				in.m.sources.stop(before)
+			}
 		} else {
 			differs = in.object.look() || differs
 		}
@@ -467,7 +497,7 @@ func (in *inputs) bind(e *evaluation) (bound, bool) {
 		return in.bound, true
 	}
 	in.at = time.Now()
-	b := &ui.Bindings{Host: in.host, Output: in.output, Params: in.params, Missing: in.req.Caps.Missing}
+	b := &ui.Bindings{Host: in.host, Output: in.output, Params: in.params, Missing: in.req.Caps.Missing, Kept: &ui.Kept{}}
 	b.Host.Now = in.at
 	out, left := bound{rev: in.rev, b: b, declared: map[string]bool{}}, in.room
 	if in.object != nil {
@@ -476,7 +506,7 @@ func (in *inputs) bind(e *evaluation) (bound, bool) {
 			out.failed = err
 			return out, e.ctx.Err() == nil
 		}
-		b.Object = objs[0]
+		b.Object, b.Overview = objs[0], overviewOf(in.object.recs[0], in.fields)
 	}
 	if in.kinds = askKinds(in.m.cfg.Clusters.Kinds(in.req.Context)); in.kinds != nil {
 		b.Kinds = in.kinds
@@ -496,10 +526,11 @@ func (in *inputs) bind(e *evaluation) (bound, bool) {
 		for _, v := range views {
 			if key := in.count(v.Query, out.declared); key != "" {
 				keys[v.Name] = key
+				in.offer(v)
 				in.counts.views[key].tally(in.tallies[v.Name])
 			}
 		}
-		b.Views = in.counts.summaries(in.deps.Views, keys, in.tallies)
+		b.Views = in.counts.summaries(in.deps.Views, keys, in.tallies, in.req.Plugin == ui.App)
 	}
 	out.spent = in.room - left
 	in.bound = out
@@ -548,7 +579,7 @@ func (in *inputs) readData(ctx context.Context, b *ui.Bindings, left *time.Durat
 		case old != nil:
 			in.data[r.Key] = old
 		case r.Kind == "lookup":
-			in.data[r.Key] = in.m.sources.object(r.Lookup, in.pokes(changedData))
+			in.data[r.Key] = in.m.sources.object(r.Lookup, nil, in.pokes(changedData))
 		default:
 			in.data[r.Key] = in.m.sources.list(in.req, r, in.pokes(changedData))
 		}

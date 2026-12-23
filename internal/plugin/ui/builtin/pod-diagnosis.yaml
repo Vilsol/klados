@@ -1,0 +1,63 @@
+schema: ui/1.0
+slot: detailBanner
+id: pod-diagnosis
+gvr: core.v1.pods
+label: Diagnosis
+tick: 30s
+let:
+  statuses: >-
+    self.?status.?containerStatuses.orValue([])
+    + self.?status.?initContainerStatuses.orValue([]).filter(s, !(s.?started.orValue(false) && s.?ready.orValue(false)))
+  # Those that cannot run, or ended with an error. A pod that is being deleted ends its containers.
+  bad: >-
+    has(metadata.deletionTimestamp) ? [] : let.statuses.filter(s,
+    !(s.?state.?waiting.?reason.orValue('') in ['', 'ContainerCreating', 'PodInitializing'])
+    || s.?state.?terminated.?exitCode.orValue(0) != 0)
+  # Those that run for a while without being ready.
+  unready: >-
+    has(metadata.deletionTimestamp) ? [] : self.?status.?containerStatuses.orValue([]).filter(s,
+    !s.?ready.orValue(false) && has(s.state.running) && toTime(s.state.running.startedAt).orValue(host.now) < host.now - duration('1m'))
+  scheduled: "condition(self, 'PodScheduled').orValue({})"
+  stuck: >-
+    !has(metadata.deletionTimestamp) && size(let.bad) == 0 && let.statuses.exists(s, s.?state.?waiting.?reason.orValue('') == 'ContainerCreating')
+    && toTime(let.scheduled.?lastTransitionTime.orValue('')).orValue(host.now) < host.now - duration('3m')
+  first: "let.bad.first().or(let.unready.first()).orValue({})"
+  oom: "let.first.?lastState.?terminated.?reason.orValue(let.first.?state.?terminated.?reason.orValue('')) == 'OOMKilled'"
+  cause: >-
+    self.?status.?reason.orValue('') != '' ? status.reason
+    : let.scheduled.?status.orValue('') == 'False' ? 'Unschedulable'
+    : let.oom ? 'OOMKilled'
+    : size(let.bad) > 0 ? let.first.?state.?waiting.?reason.orValue(let.first.?state.?terminated.?reason.orValue('Error'))
+    : size(let.unready) > 0 ? 'Not ready'
+    : let.stuck ? 'Containers are not created' : ''
+  says: >-
+    self.?status.?message.orValue(let.cause == 'Unschedulable' ? let.scheduled.?message.orValue('')
+    : let.first.?state.?waiting.?message.orValue(let.first.?state.?terminated.?message.orValue('')))
+  todo: >-
+    {'CrashLoopBackOff': 'The container starts and ends again, and the node waits longer each time. The log of its last run says why.',
+    'OOMKilled': 'The container took more memory than its limit, and was ended. Raise the limit, or find what takes the memory.',
+    'ImagePullBackOff': 'The node cannot get the image. Check its name and tag, and that the pod has a pull secret if the registry is private.',
+    'ErrImagePull': 'The node cannot get the image. Check its name and tag, and that the pod has a pull secret if the registry is private.',
+    'InvalidImageName': 'The name of the image is not one. Correct it in what made the pod.',
+    'CreateContainerConfigError': 'The container refers to a ConfigMap, a Secret or a key that is not there. Create it, or correct the name.',
+    'CreateContainerError': 'The container could not be made. The message says what is in the way: a mount, a name or the command.',
+    'RunContainerError': 'The container could not be started. The message says what is in the way: a mount or the command.',
+    'Unschedulable': 'No node takes the pod. The message counts what keeps each one from it: free capacity, taints, selectors or volumes.',
+    'Evicted': 'The node was short of what the message names and ended the pod. Its owner has made another one, so this one can be deleted.',
+    'NodeLost': 'The node of the pod does not answer. The pod may still run there; look at the node.',
+    'Not ready': 'The container runs, but its readiness probe fails, so no Service sends it anything. The events say what the probe got.',
+    'Containers are not created': 'The pod has a node, but nothing runs there yet. The events say what it waits for, most often a volume or the network.'}[?let.cause].orValue('The container ended with an error. Its log says why.')
+blocks:
+  - when: let.cause != ''
+    group:
+      blocks:
+        - callout:
+            tone: "let.cause in ['Not ready', 'Unschedulable', 'Containers are not created'] ? 'warn' : 'error'"
+            live: true
+            title: "${let.cause}${let.first.?name.orValue('') != '' && self.?status.?reason.orValue('') == '' && let.cause != 'Unschedulable' ? ': ' + let.first.name : ''}"
+            body: "${let.says == '' ? '' : let.says + '\\n'}${let.first.?lastState.?terminated.?exitCode.hasValue() ? 'It ended ' + string(let.first.?restartCount.orValue(0)) + ' times, last with exit code ' + string(let.first.lastState.terminated.exitCode) + '. ' : ''}${let.todo}${size(let.bad) > 1 ? '\\n' + string(size(let.bad)) + ' of ' + string(size(let.statuses)) + ' containers have a problem.' : ''}"
+            actions:
+              - {id: logs, label: View logs, icon: scroll, openPanel: logs, container: let.first.name, when: "let.first.?containerID.orValue('') != '' || has(let.first.lastState.terminated)"}
+              - {id: containers, label: View containers, navigate: {to: tab, tab: overview}}
+              - {id: events, label: View events, navigate: {to: tab, tab: events}}
+        - events: {types: [Warning], compact: true, limit: 3}

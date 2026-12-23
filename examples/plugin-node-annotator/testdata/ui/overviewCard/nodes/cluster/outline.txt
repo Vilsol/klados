@@ -1,0 +1,4 @@
+overviewCard "Checked nodes"
+  field "Checked": 1
+  field "Never": 1
+  button "Show those never checked": navigate

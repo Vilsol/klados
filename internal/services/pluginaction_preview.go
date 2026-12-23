@@ -121,8 +121,8 @@ func (s *PluginService) PreviewAction(ctx context.Context, req ActionRequest) (r
 	dry, cancel := context.WithTimeout(ctx, previewTime)
 	defer cancel()
 	after, err := Ask(dry, s.appService, cluster.Request{Context: req.Context, Write: c.effect.what}, func(ctx context.Context, id string) (map[string]any, error) {
-		if keeps, _ := s.appService.keepsDryRuns(ctx, id, c.kind()); !keeps {
-			return nil, errNoDryRun
+		if err := s.appService.keepsDryRuns(ctx, id, c.kind()); err != nil {
+			return nil, err
 		}
 		return c.write(ctx, s, id, metav1.DryRunAll)
 	})

@@ -323,7 +323,7 @@ func (a *App) nameOf(t *bottomTab) string {
 // bottomRoom is the height that the panel shares with what is above it.
 func bottomRoom(w *gui.Window) float32 {
 	_, height := w.WindowSize()
-	return float32(height) - headerHeight - statusHeight - 2
+	return float32(height) - look.Room(headerHeight) - look.Room(statusHeight) - 2
 }
 
 // overBottom has the bottom panel below what a function draws, if it leaves room
@@ -450,7 +450,7 @@ func (a *App) bottomTabBar(w *gui.Window, c *look.Colors, width float32) gui.Vie
 		whole = append(whole, look.Button{ID: bottomID + "whole", Icon: gui.IconExpand, Says: says, On: a.bottom.Whole, Bare: true, Do: a.wholeBottom}.View(c))
 	}
 	return gui.Row(gui.ContainerCfg{
-		ID: bottomID + "bar", Sizing: gui.FillFixed, Height: bottomBar, Color: c.Surface, Padding: gui.NewPadding(0, 6, 0, 0), Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder,
+		ID: bottomID + "bar", Sizing: gui.FillFixed, Height: look.Room(bottomBar), Color: c.Surface, Padding: gui.NewPadding(0, 6, 0, 0), Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder,
 		Radius: gui.RadiusPx(0), VAlign: gui.VAlignMiddle, Content: append(append([]gui.View{gui.Row(gui.ContainerCfg{
 			ID: bottomTabs, Sizing: gui.FillFill, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true,
 			Scrollable: true, ScrollMode: gui.ScrollHorizontalOnly, ScrollbarCfgX: &gui.ScrollbarCfg{Overflow: gui.ScrollbarHidden},
@@ -521,7 +521,7 @@ func (a *App) bottomGripView(w *gui.Window, c *look.Colors) gui.View {
 		Content: []gui.View{box(gui.FillFill, color)},
 		OnMouseDown: a.drags(bottomGrip, func(e *gui.Event) {
 			_, height := w.WindowSize()
-			a.bottom.SetHeight(float32(height)-statusHeight-1-e.MouseY-gripWidth/2, bottomRoom(w))
+			a.bottom.SetHeight(float32(height)-look.Room(statusHeight)-1-e.MouseY-gripWidth/2, bottomRoom(w))
 		}),
 	})
 }

@@ -140,7 +140,7 @@ func (a *App) status(w *gui.Window, c *look.Colors) gui.View {
 		content = append(content, look.Gap(), look.Small(hint, c.Muted))
 	}
 	return gui.Row(gui.ContainerCfg{
-		ID: "status:bar", Sizing: gui.FillFixed, Height: statusHeight, Color: c.Surface, Padding: gui.NewPadding(0, 12, 0, 12), Spacing: gui.SpacingPx(6),
+		ID: "status:bar", Sizing: gui.FillFixed, Height: look.Room(statusHeight), Color: c.Surface, Padding: gui.NewPadding(0, 12, 0, 12), Spacing: gui.SpacingPx(6),
 		SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), VAlign: gui.VAlignMiddle, Clip: true, Content: content,
 	})
 }
@@ -153,12 +153,16 @@ func counted(n int, what string) string {
 }
 
 func (a *App) body(w *gui.Window, c *look.Colors) gui.View {
-	if a.sh.Place().Context == "" {
+	if a.onSettings() || a.sh.Place().Context == "" {
 		width, _ := w.WindowSize()
 		if a.sh.Place().Plugin != (shell.PluginPage{}) {
 			return a.overBottom(w, c, float32(width), func(w *gui.Window, c *look.Colors) gui.View { return a.pluginPlace(w, c, float32(width)) })
 		}
-		return a.overBottom(w, c, float32(width), a.clusterPage)
+		page := a.clusterPage
+		if a.onSettings() {
+			page = a.settingsView
+		}
+		return a.overBottom(w, c, float32(width), page)
 	}
 	var parts []gui.View
 	if a.sideShown(w) {
@@ -195,6 +199,9 @@ func row(parts ...gui.View) gui.View { return box(gui.FillFill, look.Current().B
 
 // sideShown says whether the sidebar has a place in the window.
 func (a *App) sideShown(w *gui.Window) bool {
+	if a.onSettings() {
+		return false
+	}
 	if width, _ := w.WindowSize(); width < narrowWindow {
 		return a.overThere
 	}

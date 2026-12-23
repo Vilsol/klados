@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-gui-org/go-gui/gui"
 
+	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/plugin/ui/model"
 	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/panelview"
@@ -79,12 +80,13 @@ func (at Place) table(k string, d *model.BlockTable, name string) gui.View {
 	g.layout()
 	g.follow()
 	g.wants()
+	g.wantsPage()
 
 	out := g.head()
 	if bulk := g.bulk(); bulk != nil {
 		out = append(out, bulk)
 	}
-	if len(d.Rows) == 0 || len(g.columns) == 0 {
+	if g.total() == 0 || len(g.columns) == 0 {
 		empty := d.Empty
 		if empty == nil {
 			empty = "Nothing to show"
@@ -94,8 +96,12 @@ func (at Place) table(k string, d *model.BlockTable, name string) gui.View {
 		out = append(out, g.body(sort))
 	}
 	muted := Ink{Color: c.Muted}
-	missing := r.Missing()
-	out = append(out, at.more(k, id, len(d.Rows), &missing, d.Next, ". Sorting and search see only the "+list.Count(len(d.Rows))+" rows here.")...)
+	if r.Paged() {
+		out = append(out, g.pager()...)
+	} else {
+		missing := r.Missing()
+		out = append(out, at.more(k, id, len(d.Rows), &missing, d.Next, ". Sorting and search see only the "+list.Count(len(d.Rows))+" rows here.")...)
+	}
 	if n := len(d.Columns) - maxColumns; n > 0 {
 		out = append(out, at.Text(fmt.Sprintf("%s more columns not shown", list.Count(n)), muted))
 	}
@@ -103,6 +109,63 @@ func (at Place) table(k string, d *model.BlockTable, name string) gui.View {
 		out = append(out, at.Text(title(d.Footer), muted))
 	}
 	return at.column(8, out...)
+}
+
+// total is how many rows there are to search in.
+func (g *grid) total() int {
+	if g.r.Paged() {
+		return panelview.Or(g.r.Table.Total, 0)
+	}
+	return len(g.r.Table.Rows)
+}
+
+// wantsPage asks the host for the page that the user wants.
+func (g *grid) wantsPage() {
+	turn := g.at.Handlers().Page
+	if !g.r.Paged() || turn == nil {
+		return
+	}
+	asked, key := g.at.Panel.asked, "page:"+g.k
+	page := g.s.PageOf(g.at.Memory(), g.k)
+	text := fmt.Sprintf("%+v", page)
+	if last, ok := asked[key]; last != text && (ok || page != panelview.Page{}) {
+		asked[key] = text
+		g.at.Window.QueueCommand(func(*gui.Window) { turn(g.k, page) })
+	}
+}
+
+// pager says which rows these are, and leads to the others.
+func (g *grid) pager() []gui.View {
+	at, w := g.at, g.r.Table.Window
+	if w.Found <= w.Count {
+		return nil
+	}
+	muted := Ink{Color: at.Colors.Muted}
+	says := fmt.Sprintf("Rows %s to %s of %s", list.Count(w.Offset+1), list.Count(w.Offset+w.Count), list.Count(w.Found))
+	line := []gui.View{gui.Row(bare(gui.ContainerCfg{ID: g.id + ":page", Sizing: gui.FitFit, A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, Content: []gui.View{at.Line(says, muted, "")}}))}
+	if at.Handlers().Page != nil {
+		size := panelview.PageSize
+		step := func(name, says, icon string, to int, off bool) {
+			color := at.Colors.Fg
+			if off {
+				color = at.Colors.Thumb
+			}
+			line = append(line, Press{ID: g.id + ":" + name, Role: gui.AccessRoleButton, Says: says, Off: off, Hot: at.Colors.Hover, Radius: 4, Sizing: gui.FixedFixed, Width: 24, Height: 24, Do: func(w *gui.Window) {
+				g.s.TurnTo(g.r, to)
+				w.ScrollIndexIntoView(g.list(), 0)
+				w.InvalidateLayout()
+			}}.View(at, at.svg(icon, "", 14, color)))
+		}
+		start, end := w.Offset <= 0, w.Offset+w.Count >= w.Found
+		step("first", "First rows", firstIcon, 0, start)
+		step("previous", "Previous rows", previousIcon, w.Offset-size, start)
+		step("next", "Next rows", nextIcon, w.Offset+w.Count, end)
+		step("last", "Last rows", lastIcon, (w.Found-1)/size*size, end)
+	}
+	return []gui.View{gui.Wrap(bare(gui.ContainerCfg{
+		ID: g.id + ":pages", Sizing: gui.FixedFit, Width: at.Width, Spacing: gui.SpacingPx(4), VAlign: gui.VAlignMiddle, Content: line,
+		A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: "Pages of " + g.label},
+	}))}
 }
 
 func (g *grid) selects() bool {
@@ -436,9 +499,13 @@ func (g *grid) head() []gui.View {
 	hides := slices.ContainsFunc(d.Columns, func(c model.TableColumn) bool { return panelview.Or(c.Hidden, false) })
 	var search *string
 	found := ""
-	if panelview.Or(d.Search, false) && len(d.Rows) > 0 {
+	if panelview.Or(d.Search, false) && g.total() > 0 && (!g.r.Paged() || at.Handlers().Page != nil) {
 		if search = &s.Search; s.Search != "" {
-			found = fmt.Sprintf("%s of %s", list.Count(len(g.order)), list.Count(len(d.Rows)))
+			n := len(g.order)
+			if g.r.Paged() {
+				n = d.Window.Found
+			}
+			found = fmt.Sprintf("%s of %s", list.Count(n), list.Count(g.total()))
 		}
 	}
 	var chooser gui.View
@@ -501,10 +568,15 @@ func (at Place) chooser(id string, n int, label, name func(int) string, shown fu
 	}, items, at.svg(columnsIcon, "", 14, c.Fg))
 }
 
-// Of Lucide, but not in the vocabulary: columns-3, arrow-up-down and ellipsis.
+// Of Lucide, but not in the vocabulary: columns-3, arrow-up-down, those of a
+// pager and ellipsis.
 const (
 	columnsIcon  = `<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="M15 3v18"/>`
 	arrowsIcon   = `<path d="m21 16-4 4-4-4"/><path d="M17 20V4"/><path d="m3 8 4-4 4 4"/><path d="M7 4v16"/>`
+	firstIcon    = `<path d="m17 18-6-6 6-6"/><path d="M7 6v12"/>`
+	previousIcon = `<path d="m15 18-6-6 6-6"/>`
+	nextIcon     = `<path d="m9 18 6-6-6-6"/>`
+	lastIcon     = `<path d="m7 18 6-6-6-6"/><path d="M17 6v12"/>`
 	ellipsisIcon = `<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>`
 )
 
@@ -585,15 +657,13 @@ func (g *grid) body(sort panelview.TableSort) gui.View {
 			below = append(below, g.title(i, sort))
 		}
 	}
-	head := []gui.View{gui.Row(bare(gui.ContainerCfg{Sizing: gui.FillFixed, Height: headHeight, Content: titles}))}
+	head := []gui.View{gui.Row(bare(gui.ContainerCfg{Sizing: gui.FillFixed, Height: look.Room(headHeight), Content: titles}))}
 	if len(below) > 0 {
 		head = append(head, gui.Wrap(bare(gui.ContainerCfg{Sizing: gui.FixedFit, Width: g.room, Padding: gui.NewPadding(0, 0, 4, 0), Content: below})))
 	}
 	parts := []gui.View{gui.Column(bare(gui.ContainerCfg{A11YRole: gui.AccessRoleGroup, Content: head})), at.line()}
-	if len(g.order) == 0 {
-		parts = append(parts, at.group(gui.ContainerCfg{Padding: gui.PadAll(12)}, at.In(at.Width-26).Text("No row matches the search", Ink{Color: c.Muted})))
-	} else {
-		parts = append(parts, at.scrolls(g.list(), ground, tableHeight-headHeight, len(g.order), stop,
+	if len(g.order) > 0 {
+		parts = append(parts, at.scrolls(g.list(), ground, tableHeight-look.Room(headHeight), len(g.order), stop,
 			func(i int) string { return g.r.Names[g.order[i]] },
 			func(i int) gui.View { return g.row(i, i == stop, inside) },
 			bare(gui.ContainerCfg{
@@ -601,9 +671,13 @@ func (g *grid) body(sort panelview.TableSort) gui.View {
 				A11YRole: gui.AccessRoleGridCell, A11YCfg: gui.A11YCfg{A11YLabel: nothingHere, A11YDescription: g.name(g.order[stop]) + ", out of sight"},
 			}))...)
 	}
+	grid := gui.Column(bare(gui.ContainerCfg{ID: g.id + ":grid", A11YRole: gui.AccessRoleGrid, A11YCfg: gui.A11YCfg{A11YLabel: g.label}, Content: parts}))
+	box := []gui.View{grid}
+	if len(g.order) == 0 {
+		box = append(box, at.group(gui.ContainerCfg{Padding: gui.PadAll(12)}, at.In(at.Width-26).Text("No row matches the search", Ink{Color: c.Muted})))
+	}
 	return gui.Column(bare(gui.ContainerCfg{
-		ID: g.id + ":grid", Color: ground, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4), Clip: true,
-		A11YRole: gui.AccessRoleGrid, A11YCfg: gui.A11YCfg{A11YLabel: g.label}, Content: parts,
+		Color: ground, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4), Clip: true, Content: box,
 	}))
 }
 
@@ -678,7 +752,7 @@ func (g *grid) title(i int, sort panelview.TableSort) gui.View {
 		Sizing: gui.FixedFill, Width: g.width[i], Padding: gui.NewPadding(0, cellPad, 0, cellPad), HAlign: g.align(i), VAlign: gui.VAlignMiddle, A11YRole: gui.AccessRoleGridCell,
 	})
 	if i >= g.beside {
-		cfg.Sizing, cfg.Width, cfg.Height = gui.FitFixed, 0, 24
+		cfg.Sizing, cfg.Width, cfg.Height = gui.FitFixed, 0, look.Room(24)
 	}
 	ink := Ink{Color: c.Muted, Bold: true}
 	switch g.columns[i] {
@@ -695,7 +769,7 @@ func (g *grid) title(i int, sort panelview.TableSort) gui.View {
 	default:
 		column := &g.r.Table.Columns[g.index[i]]
 		name := title(&column.Label)
-		if !g.r.Sortable[g.index[i]] {
+		if !g.r.Sortable[g.index[i]] || g.r.Paged() && g.at.Handlers().Page == nil {
 			cfg.Content = []gui.View{in.Line(name, ink, "")}
 			break
 		}
@@ -707,7 +781,7 @@ func (g *grid) title(i int, sort panelview.TableSort) gui.View {
 			}
 		}
 		text := in.In(in.Width - 14)
-		cfg.Content = []gui.View{Press{ID: g.id + ":h-" + g.r.Columns[g.index[i]], Role: gui.AccessRoleButton, Says: panelview.Clean(name), Tells: tells, Height: 24, Sizing: gui.FitFixed, Do: func(w *gui.Window) {
+		cfg.Content = []gui.View{Press{ID: g.id + ":h-" + g.r.Columns[g.index[i]], Role: gui.AccessRoleButton, Says: panelview.Clean(name), Tells: tells, Height: look.Room(24), Sizing: gui.FitFixed, Do: func(w *gui.Window) {
 			g.r.SetSort(g.at.Memory(), g.k, column.Id)
 			w.InvalidateLayout()
 		}}.View(in, text.Silent(name, ink, false), sign)}

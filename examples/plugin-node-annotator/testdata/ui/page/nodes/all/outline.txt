@@ -1,0 +1,16 @@
+page "Node overview"
+  field "Ready": 1, of 2, error
+  field "Cordoned": 1
+  field "Never checked": 1
+    button "Show them": navigate
+  field "CPU": 12 cores
+  field "Memory": 48 GiB
+  button "Check all nodes": command, asks Mark all nodes as checked?
+  tab "Nodes": open
+    table: Name | Readiness | Taints | Checked
+      rows: of core.v1.nodes
+      row: worker-a | Ready (ok) | 2 | never
+      row: worker-b | NotReady:KubeletNotReady (error) | 0 | 2026-12-19T12:00:00Z
+      button "Open": open
+    when empty: Nothing to show
+  tab "Capacity"

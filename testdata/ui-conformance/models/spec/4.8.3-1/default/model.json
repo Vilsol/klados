@@ -66,5 +66,10 @@
       },
       "inputRev": 0
     }
-  ]
+  ],
+  "draft": {
+    "gvr": "velero.io.v1.backups",
+    "rev": 0,
+    "yaml": "apiVersion: velero.io/v1\nkind: Backup\nmetadata:\n  name: manual-2026-12-20\n  namespace: velero\nspec:\n  includedNamespaces:\n  - '*'\n  snapshotVolumes: true\n  ttl: 720h\n"
+  }
 }

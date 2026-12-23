@@ -1,0 +1,6 @@
+detailTab "Health"
+  callout "1 container not ready": error, web: CrashLoopBackOff
+  table "Containers": Name | Ready | Restarts | Last exit | Exit code | At
+    row: web | No | 7 | OOMKilled (error) | 137 | 2026-12-20T11:58:00Z
+    row: proxy | Yes | 0 | never | — | —
+  condition "Ready": False, ContainersNotReady, containers with unready status: [web], 2026-12-20T11:58:00Z

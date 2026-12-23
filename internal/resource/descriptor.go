@@ -13,10 +13,10 @@ import (
 type RenderType string
 
 const (
-	RenderText       RenderType = "text"
-	RenderBadge      RenderType = "badge"
-	RenderAge        RenderType = "age"
-	RenderProgress   RenderType = "progress"
+	RenderText         RenderType = "text"
+	RenderBadge        RenderType = "badge"
+	RenderAge          RenderType = "age"
+	RenderProgress     RenderType = "progress"
 	RenderContainers   RenderType = "containers"
 	RenderControlledBy RenderType = "controlledBy"
 )
@@ -68,7 +68,12 @@ type OverviewField struct {
 	Label      string     `json:"label"`
 	Expr       string     `json:"expr"`
 	RenderType RenderType `json:"renderType"`
+	// Plugin is whose descriptor has it; empty for klados' own.
+	Plugin string `json:"plugin,omitempty"`
 }
+
+// Cell is the id of the cell that the Projector has for the field.
+func (f OverviewField) Cell() string { return "overview:" + f.Label }
 
 type Action struct {
 	Name           string `json:"name"`

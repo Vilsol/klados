@@ -1,0 +1,4 @@
+object: ../../../../worker-c.yaml
+objects: [../../../../nodes.yaml]
+wasm: true
+dialog: taints

@@ -2,7 +2,9 @@ package cmd
 
 import (
 	"embed"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 
 	"github.com/spf13/cobra"
@@ -19,6 +21,21 @@ var runDesktop func(assets embed.FS) error
 var fakeClusterSpec, fakeClusterState string
 
 func Execute(assets embed.FS) {
+	os.Exit(status(newRoot(assets).Execute()))
+}
+
+// status says on stderr what the commands did not, and gives the exit status.
+func status(err error) int {
+	if err == nil {
+		return 0
+	}
+	if _, printed := errors.AsType[exitCode](err); !printed {
+		fmt.Fprintln(os.Stderr, err)
+	}
+	return exitStatus(err)
+}
+
+func newRoot(assets embed.FS) *cobra.Command {
 	root := &cobra.Command{
 		Use:           "klados",
 		Short:         "Kubernetes IDE — desktop shell or self-hosted web server",
@@ -34,11 +51,9 @@ func Execute(assets embed.FS) {
 
 	root.PersistentFlags().StringVar(&fakeClusterSpec, "fake-cluster", "", fakecluster.Usage)
 	root.PersistentFlags().StringVar(&fakeClusterState, "fake-cluster-state", "", fakecluster.StateUsage)
+	webAssets, _ = fs.Sub(assets, "frontend/dist")
 	root.AddCommand(pluginCmd)
 	root.AddCommand(newServeCmd(assets))
 
-	if err := root.Execute(); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
+	return root
 }

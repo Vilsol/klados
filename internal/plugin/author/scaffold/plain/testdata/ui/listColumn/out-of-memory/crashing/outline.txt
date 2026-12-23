@@ -1,0 +1,2 @@
+listColumn "Memory"
+  value: Out of memory (error)

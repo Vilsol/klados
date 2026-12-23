@@ -12,8 +12,10 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -125,20 +127,19 @@ func Pack(pluginDir string, compress bool) (string, error) {
 		layers = append(layers, wasmDesc)
 	}
 
-	if _, err := os.Stat(filepath.Join(pluginDir, "ui")); err == nil {
-		uiTar, err := dirToTarGz(filepath.Join(pluginDir, "ui"), "ui")
-		if err != nil {
-			return "", fmt.Errorf("archiving ui dir: %w", err)
+	for _, layer := range packedDirs {
+		dirs := slices.DeleteFunc(slices.Clone(layer.dirs), func(dir string) bool {
+			_, err := os.Stat(filepath.Join(pluginDir, dir))
+			return err != nil
+		})
+		if len(dirs) == 0 {
+			continue
 		}
-		layers = append(layers, addBlob(blobs, uiTar, mediaTypeUI))
-	}
-
-	if _, err := os.Stat(filepath.Join(pluginDir, "descriptors")); err == nil {
-		descTar, err := dirToTarGz(filepath.Join(pluginDir, "descriptors"), "descriptors")
+		data, err := dirsToTarGz(pluginDir, dirs)
 		if err != nil {
-			return "", fmt.Errorf("archiving descriptors dir: %w", err)
+			return "", fmt.Errorf("archiving %s: %w", strings.Join(dirs, " and "), err)
 		}
-		layers = append(layers, addBlob(blobs, descTar, mediaTypeDescriptors))
+		layers = append(layers, addBlob(blobs, data, layer.mediaType))
 	}
 
 	ociMan := ociManifest{
@@ -201,8 +202,7 @@ func Pack(pluginDir string, compress bool) (string, error) {
 	}
 
 	for digest, data := range blobs {
-		path := "blobs/sha256/" + strings.TrimPrefix(digest, "sha256:")
-		if err := writeTarEntry(tw, path, data); err != nil {
+		if err := writeTarEntry(tw, "blobs/sha256/"+strings.TrimPrefix(digest, "sha256:"), data); err != nil {
 			return "", err
 		}
 	}
@@ -437,32 +437,46 @@ func blobData(entries map[string][]byte, digest string) []byte {
 	return entries["blobs/sha256/"+strings.TrimPrefix(digest, "sha256:")]
 }
 
-// dirToTarGz creates an in-memory tar+gzip of a directory.
 // All paths inside are prefixed with tarPrefix (e.g. "ui").
-func dirToTarGz(dir, tarPrefix string) ([]byte, error) {
+type packedLayer struct {
+	mediaType string
+	dirs      []string
+}
+
+// packedDirs are the folders of a plugin that an archive has, by layer. The images
+// of templates are in assets.
+var packedDirs = []packedLayer{{mediaTypeUI, []string{"ui", "assets"}}, {mediaTypeDescriptors, []string{"descriptors"}}}
+
+// packed tells whether Pack takes a file or folder of the plugin along.
+func packed(rel string) bool {
+	top, _, _ := strings.Cut(path.Clean(rel), "/")
+	return slices.ContainsFunc(packedDirs, func(l packedLayer) bool { return slices.Contains(l.dirs, top) })
+}
+
+// dirsToTarGz creates an in-memory tar+gzip of folders in root.
+func dirsToTarGz(root string, dirs []string) ([]byte, error) {
 	var buf bytes.Buffer
 	gw := gzip.NewWriter(&buf)
 	tw := tar.NewWriter(gw)
 
-	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+	for _, dir := range dirs {
+		err := filepath.WalkDir(filepath.Join(root, dir), func(file string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			rel, err := filepath.Rel(root, file)
+			if err != nil {
+				return err
+			}
+			data, err := os.ReadFile(file)
+			if err != nil {
+				return err
+			}
+			return writeTarEntry(tw, filepath.ToSlash(rel), data)
+		})
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if d.IsDir() {
-			return nil
-		}
-		rel, err := filepath.Rel(dir, path)
-		if err != nil {
-			return err
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		return writeTarEntry(tw, tarPrefix+"/"+filepath.ToSlash(rel), data)
-	})
-	if err != nil {
-		return nil, err
 	}
 	if err := tw.Close(); err != nil {
 		return nil, err

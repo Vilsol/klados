@@ -3,6 +3,7 @@
 package look
 
 import (
+	"fmt"
 	"math"
 	"strconv"
 
@@ -161,24 +162,34 @@ func theme(name string, base gui.Theme, c *Colors) gui.Theme {
 // is as large as the widgets say; the web app's text is drawn for it too.
 const UsualSize = 16
 
-// Theme is one of the two with text for a size of the settings.
-func Theme(dark bool, size int) gui.Theme {
-	t := ThemeLight
+// Theme is one of the two with text for a size of the settings, and the user's own
+// colours.
+func Theme(dark bool, size int, own Own) gui.Theme {
+	t, base, c := ThemeLight, gui.ThemeLight, &Light
 	if dark {
-		t = ThemeDark
-	}
-	if size == UsualSize {
-		return t
-	}
-	body := t.TextStyleBody.Size
-	out, err := t.AdjustFontSize(body*float32(size)/UsualSize-body, 1, 100)
-	if err != nil {
-		panic(err) // no text has that size
+		t, base, c = ThemeDark, gui.ThemeDark, &Dark
 	}
 	// What is kept of a theme is kept under its name.
-	out.Name += "-" + strconv.Itoa(size)
-	out.Cfg.Name = out.Name
-	return out
+	name := t.Name
+	if own != (Own{}) {
+		name += fmt.Sprint("-", own)
+		c = c.with(own)
+		if again, ok := made.Load(name); ok {
+			c = again.(*Colors) // something may be kept under it
+		}
+		t = theme(name, base, c)
+	}
+	if size != UsualSize {
+		body := t.TextStyleBody.Size
+		var err error
+		if t, err = t.AdjustFontSize(body*float32(size)/UsualSize-body, 1, 100); err != nil {
+			panic(err) // no text has that size
+		}
+		name += "-" + strconv.Itoa(size)
+	}
+	t.Name, t.Cfg.Name = name, name
+	made.LoadOrStore(name, c)
+	return t
 }
 
 // Size is a text size as large as the theme has text.
@@ -186,8 +197,15 @@ func Size(px float32) float32 {
 	return px * gui.CurrentTheme().TextStyleBody.Size / ThemeDark.TextStyleBody.Size
 }
 
-// Current is Dark or Light, whichever goes with go-gui's theme.
+// Room is a height, or a width, with text in it: larger with larger text, and not
+// smaller with smaller.
+func Room(px float32) float32 { return max(px, Size(px)) }
+
+// Current are the colours that go with go-gui's theme.
 func Current() *Colors {
+	if c, ok := made.Load(gui.CurrentTheme().Name); ok {
+		return c.(*Colors)
+	}
 	bg := gui.CurrentTheme().Cfg.ColorBackground
 	if int(bg.R)+int(bg.G)+int(bg.B) > 3*128 {
 		return &Light

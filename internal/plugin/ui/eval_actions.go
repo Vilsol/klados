@@ -295,7 +295,7 @@ func (ev *ev) payload(a *Action, n *pnode, s *bind, e *el) {
 		}
 	case "navigate":
 		nv := n.child("navigate")
-		out := &Navigate{To: nv.litString("to"), Page: nv.litString("page"), Tab: nv.litString("tab")}
+		out := &Navigate{To: nv.litString("to"), Page: nv.litString("page"), Tab: nv.litString("tab"), Types: nv.get("types").strsOrNil()}
 		if f := nv.get("gvr"); f != nil && f.expr == nil {
 			out.GVR = nv.litString("gvr")
 		} else if f != nil {

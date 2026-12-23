@@ -140,7 +140,7 @@ cert-manager-1.0.0.oci.tar.gz
         ├── <manifest>              references layers below
         ├── <config>                plugin manifest.json
         ├── <layer-wasm>            plugin.wasm
-        └── <layer-ui>              ui/ directory as tar
+        └── <layer-ui>              ui/ and assets/ as tar
 ```
 
 On import, the host detects compression by checking gzip magic bytes (`1f 8b`) and handles both formats transparently.
@@ -161,6 +161,17 @@ Same artifact structure, pushed to any OCI-compliant registry (GHCR, Docker Hub,
 Media type versions are independent from manifest schema versions. Media type versions change when the packaging structure changes; manifest schema versions change when manifest content changes.
 
 ### CLI Commands
+
+For authors, all without a cluster and apart from klados' settings ([plugin-ui](plugin-ui/README.md)):
+
+```
+klados plugin init ./my-plugin                           → a plugin that works, with test cases; --wasm adds a module in Go
+klados plugin check ./my-plugin                          → all that klados would say of it; --watch, --json, --strict
+klados plugin preview ./my-plugin --serve                → its templates in the browser, in every state
+klados plugin test ./my-plugin                           → the cases in testdata/; --update writes what is expected
+```
+
+An archive has `manifest.json`, the module, `ui/`, `assets/` and `descriptors/`, and nothing else of the folder.
 
 ```
 klados plugin pack ./cert-manager/                      → cert-manager-1.0.0.oci.tar.gz
@@ -363,6 +374,8 @@ Dispatched via `host_call` with a method name string. The method table is **buil
 
 - **Names, for one release.** A request may still pass a context name instead of an id, as before ids. It is accepted only when exactly one loaded context has that name, and each use is logged at WARN as `plugin passed a cluster context name` with `plugin`, `contextName` and `contextId`, at most once per plugin and name every 10 minutes. A later release accepts ids only.
 - **Errors the plugin sees.** A reference no loaded or connected context has is `unknown cluster context "<ref>"`; a name that several kubeconfig files define is `cluster context name "<name>" is ambiguous: several kubeconfig files define it; pass the context id`. Nothing is called in either case.
+
+**Settings.** `extensions.settings.schema` says what settings there are, and klados makes a form of it. A template of the slot `settings` takes that form's place (docs/PLUGIN_UI.md, 4.19); what it saves is checked against the same schema and kept in the same place. A setting that the template takes as `sensitive` is given to the plugin's program (`settings.get`, `plugin_data`, `plugin_action`) and to nothing else: no template, window or log has it.
 
 **Read-only clusters.** On a cluster in read-only mode (the global setting, or the cluster's own, which wins; while the context's name is held, also the parked entry's: `AppService.ReadOnly`, docs/KUBECONFIG_IDENTITY.md "Parked state and held names"), the host refuses every call that can change the cluster or a pod: `k8s.create`, `k8s.update`, `k8s.patch`, `k8s.delete` and `exec.open`, with `<method> refused: cluster "<name>" (<id>) is read-only`. The check is made on each call, against the cluster that call acts on. Reads (`k8s.list`, `k8s.get`, `k8s.watch`, `logs.stream`), storage, settings and `register_template` (a template in the app, not a cluster write) are not affected. **Commands run on a read-only cluster** like on any other: a command that only reads works, and one that writes gets the error above on each write, so a command needs no declaration to be safe, and a Wasm plugin cannot change a read-only cluster whatever it does. The host API offers no port-forwarding. Frontend plugin UIs run in the app's origin and are not confined by this (see "Plugin Context (Frontend)"), but every app RPC that changes a cluster is refused on the server for a read-only cluster (docs/KUBECONFIG_IDENTITY.md, "Read-only on the server"): a UI plugin's `ctx.exec.open` and any write it makes through the app's services reject with `<action> refused: cluster "<name>" is read-only` (Connect code `permission_denied`), for example `opening a shell refused: …`.
 
@@ -741,7 +754,7 @@ The plugin management UI displays:
 
 | Purpose | Package |
 |---|---|
-| Go guest SDK | `sdk/go` (module `github.com/Vilsol/klados-plugin-sdk`; use a `replace` directive until it is published) |
+| Go guest SDK | `sdk/go` (module `github.com/Vilsol/klados-plugin-sdk`; use a `replace` directive until it is published). Its package `uitest` runs a plugin's cases from Go tests |
 | TypeScript types and Vite helper | `sdk/js` (`@klados/plugin-sdk`): `PluginContext`, `ListColumnProps`, `ContextMenuItemProps`, `DetailTabProps`, `createPluginViteConfig` |
 
 The Go SDK:
@@ -794,6 +807,8 @@ func init() {
 ```
 internal/plugin/
 ├── loader.go           # Scan plugin dirs, validate manifest, load descriptors
+├── check.go            # What klados would say of a plugin before it runs (klados plugin check)
+├── author/             # Test cases, preview, init and the reference of templates
 ├── registry.go         # Loaded plugins and their extension points
 ├── columns.go          # List columns as Projector columns; MergeDescriptor
 ├── wasm_runtime.go     # Module lifecycle, the executor, limits and breaker
@@ -817,8 +832,8 @@ frontend/src/lib/plugins/
 └── types/              # Generated from the schemas
 examples/
 ├── plugin-node-annotator/  # Enricher, descriptor, list column, tabs, commands, metrics
-├── plugin-cert-manager/    # Descriptors only
-└── hello-plugin/           # A detail tab using ctx.k8s
+├── plugin-cert-manager/    # Descriptors and a detail tab with an action, no program
+└── hello-plugin/           # A detail tab with a live table, no program
 ```
 
 ---
@@ -836,25 +851,24 @@ A plugin built before ABI 2 fails at load with "built for an older plugin ABI (v
 
 `examples/plugin-node-annotator` was migrated this way.
 
-Rebuilding and reinstalling the examples from the repository root (Go 1.26 and Node from `mise.toml`; TinyGo is not needed). Archive installs replace `$XDG_DATA_HOME/klados/plugins/<manifest name>` wholesale, keeping its `storage.json`; run them with the app closed. The first install of each asks (a script adds `--allow`), and the Svelte components of `hello-plugin` stay off until they are trusted on the plugins page:
+Rebuilding and reinstalling the examples from the repository root (Go 1.26 and Node from `mise.toml`; TinyGo is not needed). Archive installs replace `$XDG_DATA_HOME/klados/plugins/<manifest name>` wholesale, keeping its `storage.json`; run them with the app closed. The first install of each asks (a script adds `--allow`):
 
 ```bash
 mise install
 (cd frontend && pnpm install --frozen-lockfile && pnpm build)
 mise exec -- go build -tags headless -o bin/klados .
 (cd examples/plugin-node-annotator && mise trust && mise run build)
-(cd examples/hello-plugin && mise exec -- npm ci && mise exec -- npm run build)
 for p in plugin-node-annotator hello-plugin plugin-cert-manager; do bin/klados plugin pack examples/$p; done
 bin/klados plugin install examples/plugin-node-annotator/node-annotator-0.1.0.oci.tar.gz
-bin/klados plugin install examples/hello-plugin/hello-plugin-0.1.0.oci.tar.gz
-bin/klados plugin install examples/plugin-cert-manager/cert-manager-1.0.0.oci.tar.gz
+bin/klados plugin install examples/hello-plugin/hello-plugin-0.2.0.oci.tar.gz
+bin/klados plugin install examples/plugin-cert-manager/cert-manager-1.1.0.oci.tar.gz
 ```
 
 An old copy in a directory not named after its manifest (`plugins/plugin-cert-manager` for `cert-manager`) is replaced where it is; of two copies the second does not load, so remove one.
 
 ## Example Plugin
 
-`examples/plugin-node-annotator` is the template for plugin authors: an enricher writing `plugins.nodeAnnotator.{taintCount, readinessSummary}`, a descriptor reading it in a column and an overview field, templates for every slot but the settings and create forms, among them a page with its sidebar entry, two commands and a button that patches the node, storage and an event handler. `mise run build:go` builds it, `mise run test` builds it and runs it against a stub host, and `internal/plugin`'s `TestExampleNodeAnnotator` loads it through the real loader, registry, runtime and Projector.
+`examples/plugin-node-annotator` is the template for plugin authors: an enricher writing `plugins.nodeAnnotator.{taintCount, readinessSummary}`, a descriptor reading it in a column and an overview field, templates for every slot but the settings and create forms, among them a page with its sidebar entry, two commands and a button that patches the node, storage and an event handler. `mise run build:go` builds it, `mise run test` builds it and runs its cases in `testdata/` (`uitest`), `cmd`'s `TestExamples` does so for every example in CI, and `internal/plugin`'s `TestExampleNodeAnnotator` loads it through the real loader, registry, runtime and Projector.
 
 ---
 

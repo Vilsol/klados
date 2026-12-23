@@ -1,49 +1,5 @@
 import {describe, it, expect} from "vitest";
-import {getControllerRef, gvrToApiVersion, buildKindGVRMap, resolveGVR, type APIResource} from "$lib/utils/relationships";
-
-describe("getControllerRef", () => {
-  it("returns the controller:true ref", () => {
-    const obj = {
-      metadata: {
-        ownerReferences: [{apiVersion: "apps/v1", kind: "ReplicaSet", name: "rs-abc", uid: "uid1", controller: true}],
-      },
-    };
-    expect(getControllerRef(obj)).toEqual({
-      apiVersion: "apps/v1",
-      kind: "ReplicaSet",
-      name: "rs-abc",
-      uid: "uid1",
-    });
-  });
-
-  it("ignores non-controller refs", () => {
-    const obj = {
-      metadata: {
-        ownerReferences: [
-          {apiVersion: "apps/v1", kind: "ReplicaSet", name: "rs-abc", uid: "uid1", controller: false},
-          {apiVersion: "apps/v1", kind: "Deployment", name: "dep", uid: "uid2", controller: true},
-        ],
-      },
-    };
-    const ref = getControllerRef(obj);
-    expect(ref?.kind).toBe("Deployment");
-  });
-
-  it("returns null when no ownerReferences", () => {
-    expect(getControllerRef({metadata: {}})).toBeNull();
-    expect(getControllerRef({})).toBeNull();
-    expect(getControllerRef(null)).toBeNull();
-  });
-
-  it("returns null when none has controller:true", () => {
-    const obj = {
-      metadata: {
-        ownerReferences: [{apiVersion: "apps/v1", kind: "ReplicaSet", name: "rs", uid: "uid1", controller: false}],
-      },
-    };
-    expect(getControllerRef(obj)).toBeNull();
-  });
-});
+import {gvrToApiVersion, buildKindGVRMap, resolveGVR, type APIResource} from "$lib/utils/relationships";
 
 describe("gvrToApiVersion", () => {
   it("converts apps.v1.replicasets to apps/v1", () => {

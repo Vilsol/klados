@@ -12,7 +12,7 @@
     "schema": { "$ref": "#/$defs/SchemaVersion" },
     "slot": {
       "description": "Where the contribution goes (section 4.11). The slot decides which content key the template takes: blocks, value, action or entry.",
-      "enum": ["sidebarEntry", "page", "overviewCard", "detailTab", "overviewField", "listColumn", "listBanner", "contextMenu", "objectAction", "command", "statusBar", "headerWidget", "settings", "createForm"]
+      "enum": ["sidebarEntry", "page", "overviewCard", "detailTab", "detailBanner", "overviewField", "listColumn", "listBanner", "contextMenu", "objectAction", "command", "statusBar", "headerWidget", "settings", "createForm"]
     },
     "id": { "$ref": "#/$defs/TemplateId", "description": "Unique per plugin and slot." },
     "label": { "$ref": "#/$defs/Text", "description": "Tab title, column header, menu label or page title. Default: per slot." },
@@ -172,7 +172,7 @@
       "allOf": [
         { "if": { "properties": { "slot": { "type": "string", "const": "sidebarEntry" } } }, "then": { "required": ["entry"], "properties": { "gvr": false, "blocks": false, "value": false, "action": false, "actions": false, "steps": false, "submit": false, "submitLabel": false, "sortBy": false, "width": false, "align": false, "hidden": false, "group": false, "keywords": false, "target": false, "onClick": false } } },
         { "if": { "properties": { "slot": { "enum": ["page", "overviewCard", "settings"] } } }, "then": { "required": ["blocks"], "properties": { "gvr": false, "value": false, "action": false, "actions": false, "entry": false, "steps": false, "submit": false, "submitLabel": false, "sortBy": false, "width": false, "align": false, "hidden": false, "group": false, "keywords": false, "target": false, "onClick": false } } },
-        { "if": { "properties": { "slot": { "enum": ["detailTab", "listBanner"] } } }, "then": { "required": ["gvr", "blocks"], "properties": { "value": false, "action": false, "actions": false, "entry": false, "steps": false, "submit": false, "submitLabel": false, "sortBy": false, "width": false, "align": false, "hidden": false, "group": false, "keywords": false, "target": false, "onClick": false } } },
+        { "if": { "properties": { "slot": { "enum": ["detailTab", "detailBanner", "listBanner"] } } }, "then": { "required": ["gvr", "blocks"], "properties": { "value": false, "action": false, "actions": false, "entry": false, "steps": false, "submit": false, "submitLabel": false, "sortBy": false, "width": false, "align": false, "hidden": false, "group": false, "keywords": false, "target": false, "onClick": false } } },
         { "if": { "properties": { "slot": { "type": "string", "const": "overviewField" } } }, "then": { "required": ["gvr", "value"], "properties": { "blocks": false, "action": false, "actions": false, "entry": false, "steps": false, "submit": false, "submitLabel": false, "sortBy": false, "width": false, "align": false, "hidden": false, "group": false, "keywords": false, "target": false, "onClick": false } } },
         { "if": { "properties": { "slot": { "type": "string", "const": "listColumn" } } }, "then": { "required": ["gvr", "value"], "properties": { "blocks": false, "action": false, "actions": false, "entry": false, "steps": false, "submit": false, "submitLabel": false, "group": false, "keywords": false, "target": false, "onClick": false } } },
         { "if": { "properties": { "slot": { "type": "string", "const": "contextMenu" } } }, "then": { "required": ["gvr"], "oneOf": [{ "required": ["action"] }, { "required": ["actions"] }], "properties": { "blocks": false, "value": false, "entry": false, "steps": false, "submit": false, "submitLabel": false, "sortBy": false, "width": false, "align": false, "hidden": false, "keywords": false, "target": false, "onClick": false } } },
@@ -291,8 +291,10 @@
         "query": { "type": "string", "x-promql": true, "description": "PromQL. ${...} may stand for a label's value in double quotes (of =~ and !~ too, where it is quoted), for a duration in [...] or after offset, and for a number; the host writes it so that it cannot change the query." },
         "type": { "enum": ["instant", "range"], "default": "instant", "description": "instant: a list of {labels, t, v}. range: a list of {labels, points: [{t, v}]}." },
         "range": { "enum": ["15m", "1h", "6h", "24h", "7d"], "default": "1h", "description": "range: the window." },
-        "usage": { "enum": ["cpu", "memory"], "description": "What the panel's object uses in all, from Prometheus or metrics-server, instead of a query." }
+        "usage": { "enum": ["cpu", "memory"], "description": "What the panel's object uses in all, from Prometheus or metrics-server, instead of a query." },
+        "by": { "enum": ["container"], "description": "usage: a series for each container of the object, with its name as the label container, instead of the sum." }
       },
+      "dependentRequired": { "by": ["usage"] },
       "oneOf": [{ "required": ["query"] }, { "required": ["usage"] }]
     },
     "View": {
@@ -601,7 +603,8 @@
         "text": { "$ref": "#/$defs/Cel", "description": "The chip's text." },
         "tone": { "$ref": "#/$defs/Tone", "description": "Its tone." },
         "tooltip": { "$ref": "#/$defs/CelString", "description": "Its tooltip; the accessible name of a square chip." },
-        "ref": { "$ref": "#/$defs/CelRef", "description": "An object the chip links to." }
+        "ref": { "$ref": "#/$defs/CelRef", "description": "An object the chip links to." },
+        "onClick": { "$ref": "#/$defs/Action", "description": "What a click on a chip without a ref does; takes what a value's onClick takes." }
       }
     },
     "ValueLabels": {
@@ -733,6 +736,7 @@
         "terminal": { "$ref": "#/$defs/TerminalSpec", "description": "terminal: a shell, on a click." },
         "related": { "$ref": "#/$defs/SelfOnly", "description": "related: the host's related panel." },
         "metadata": { "$ref": "#/$defs/SelfOnly", "description": "metadata: the host's metadata view." },
+        "overview": { "$ref": "#/$defs/SelfOnly", "description": "overview: the host's overview of the object." },
         "yaml": { "$ref": "#/$defs/YamlSpec", "description": "yaml: the host's YAML view." },
         "form": { "$ref": "#/$defs/FormSpec", "description": "form: inputs and a submit." },
         "actions": { "$ref": "#/$defs/Actions", "description": "actions: a row of buttons." },
@@ -747,7 +751,7 @@
         { "required": ["columns"], "not": { "required": ["conditions"] } },
         { "required": ["grid"] }, { "required": ["card"] }, { "required": ["repeat"] },
         { "required": ["table"] }, { "required": ["list"] }, { "required": ["tree"] }, { "required": ["conditions"] }, { "required": ["timeline"] }, { "required": ["steps"] },
-        { "required": ["events"] }, { "required": ["logs"] }, { "required": ["chart"] }, { "required": ["terminal"] }, { "required": ["related"] }, { "required": ["metadata"] }, { "required": ["yaml"] },
+        { "required": ["events"] }, { "required": ["logs"] }, { "required": ["chart"] }, { "required": ["terminal"] }, { "required": ["related"] }, { "required": ["metadata"] }, { "required": ["overview"] }, { "required": ["yaml"] },
         { "required": ["form"] }, { "required": ["actions"] }, { "required": ["include"] }
       ],
       "dependentSchemas": {
@@ -779,6 +783,7 @@
         "terminal": { "$ref": "#/$defs/BlockTerminal" },
         "related": { "$ref": "#/$defs/BlockRelated" },
         "metadata": { "$ref": "#/$defs/BlockMetadata" },
+        "overview": { "$ref": "#/$defs/BlockOverview" },
         "yaml": { "$ref": "#/$defs/BlockYaml" },
         "form": { "$ref": "#/$defs/BlockForm" },
         "actions": { "$ref": "#/$defs/BlockActions" },
@@ -1075,9 +1080,10 @@
         "footer": { "$ref": "#/$defs/Text", "description": "Below the table; total is bound." },
         "empty": { "$ref": "#/$defs/Empty", "default": "Nothing to show", "description": "Shown with no rows." },
         "defaultSort": { "type": "object", "description": "The initial sort. Default: the first column of a view; rows stand in the order of their list.", "required": ["column"], "additionalProperties": false, "patternProperties": { "^x-": {} }, "properties": { "column": { "$ref": "#/$defs/Id", "description": "A column id." }, "desc": { "type": "boolean", "default": false, "description": "Descending." } } },
-        "search": { "type": "boolean", "description": "A search box. Default: true for view and paged sources." },
+        "search": { "type": "boolean", "description": "A search box. Default: true for a view, and for a paged table of more than 20 rows." },
         "select": { "enum": ["none", "single", "multi"], "default": "none", "description": "Row selection." },
         "rowKey": { "$ref": "#/$defs/Cel", "description": "Default: metadata.uid for views, else index." },
+        "max": { "type": "integer", "minimum": 1, "maximum": 200, "default": 200, "description": "rows without paged: how many are shown first; \"Show N more\" has the rest." },
         "onRowClick": { "$ref": "#/$defs/Action", "description": "A non-mutating action, row bound. Default for views: open the row object." },
         "rowActions": { "type": "array", "maxItems": 6, "items": { "$ref": "#/$defs/Action" }, "description": "Per-row actions, row bound; two inline, the rest in a menu." },
         "bulkActions": { "$ref": "#/$defs/Actions", "description": "Run once per selected row (at most 100 a run); needs select: multi." },
@@ -1330,6 +1336,13 @@
       "properties": { "metadata": { "$ref": "#/$defs/SelfOnly", "description": "Always the panel's object." } },
       "examples": [{ "metadata": {} }]
     },
+    "BlockOverview": {
+      "x-element": "overview", "x-since": "1.0",
+      "description": "The host's overview: the owner chain, and the overview fields that the kind has from klados and from plugins. Object form.",
+      "$ref": "#/$defs/BlockShared", "required": ["overview"], "unevaluatedProperties": false,
+      "properties": { "overview": { "$ref": "#/$defs/SelfOnly", "description": "Always the panel's object." } },
+      "examples": [{ "overview": {} }]
+    },
     "BlockYaml": {
       "x-element": "yaml", "x-since": "1.0",
       "description": "The host's YAML view; editing goes through the host's editor and save flow, needs update on the kind, and is off in read-only mode. Another object needs get on its kind. Object form.",
@@ -1499,6 +1512,7 @@
         "namespaces": { "$ref": "#/$defs/CelList", "description": "list, events: namespaces to select." },
         "labelSelector": { "$ref": "#/$defs/CelString", "description": "list: a label filter." },
         "search": { "$ref": "#/$defs/Text", "description": "list, events: search text." },
+        "types": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "enum": ["Normal", "Warning"] }, "description": "events: only those." },
         "page": { "$ref": "#/$defs/TemplateId", "description": "page: this plugin's page." },
         "params": { "$ref": "#/$defs/CelArgs", "description": "page: its params." },
         "tab": { "$ref": "#/$defs/Id", "description": "tab: the tab id." }

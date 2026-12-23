@@ -1,0 +1,22 @@
+object: klados/pod.json
+host: {gvr: core.v1.pods, capabilities: [prometheus, portForward, exec]}
+overview:
+  - {label: Node, expr: spec.nodeName, as: text, value: worker-1}
+  - {label: Status, expr: status.statusDisplay, as: badge, value: Running}
+  - {label: Pod IP, expr: status.podIP, as: text, value: 10.0.3.7}
+  - {label: Service Account, expr: spec.serviceAccountName, as: text, value: web}
+  - {label: Age, expr: metadata.creationTimestamp, as: age, value: "2026-12-19T12:00:00Z"}
+  - {label: Restarts, expr: status.restartCount, as: text, value: 2}
+  - {label: Team, plugin: teams, expr: metadata.labels.team, as: text, value: null}
+kinds:
+  core.v1.nodes: {kind: Node}
+  core.v1.serviceaccounts: {kind: ServiceAccount, namespaced: true}
+  core.v1.secrets: {kind: Secret, namespaced: true}
+  core.v1.configmaps: {kind: ConfigMap, namespaced: true}
+  core.v1.persistentvolumeclaims: {kind: PersistentVolumeClaim, namespaced: true}
+  apps.v1.replicasets: {kind: ReplicaSet, namespaced: true}
+metrics:
+  usage cpu by container:
+    series: [{labels: {container: app}, values: [0.12]}, {labels: {container: metrics}, values: [0.004]}]
+  usage memory by container:
+    series: [{labels: {container: app}, values: [201326592]}, {labels: {container: metrics}, values: [20971520]}]

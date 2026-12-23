@@ -22,7 +22,6 @@ import (
 	"github.com/Vilsol/klados/internal/native/widgets/editor"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/ui/backend"
-	coreeditor "github.com/Vilsol/klados/internal/ui/editor"
 	core "github.com/Vilsol/klados/internal/ui/yamlview"
 )
 
@@ -36,7 +35,7 @@ const twoLines = 760
 type Options struct {
 	// ID is unique in the window, and the start of the IDs in it.
 	ID string
-	// Kind of the object, "Pod": for messages and screen readers.
+	// Kind of the object, "Pod": for messages, screen readers and its schema.
 	Kind string
 	// The next three are for editing, without which the object is only read.
 	// Window, Locked and Late are those of core.Options. Discard asks the user
@@ -47,8 +46,10 @@ type Options struct {
 	Discard func(w *gui.Window, then func())
 	// Export saves the text in a file.
 	Export func(w *gui.Window, text string)
-	// Help completes and explains the text.
-	Help coreeditor.Completer
+	// Open opens a link of what the schema says.
+	Open func(w *gui.Window, url string)
+	// Say tells the user why the text was not formatted.
+	Say func(string)
 }
 
 // View is the widget. It belongs to the UI goroutine.
@@ -70,7 +71,7 @@ type View struct {
 // w's goroutine, as those of a backend.Post over w.QueueCommand do.
 func Open(ctx context.Context, w *gui.Window, b backend.Backend, ref realtime.ObjectRef, opt Options) *View {
 	v := &View{opt: opt, copy: copied{ctx: ctx}}
-	v.Model = core.Open(ctx, b, ref, core.Options{Changed: func() { v.changed(w) }, Locked: opt.Locked, Window: opt.Window, Late: opt.Late})
+	v.Model = core.Open(ctx, b, ref, core.Options{Changed: func() { v.changed(w) }, Recheck: func() { v.text.Recheck(w) }, Kind: opt.Kind, Locked: opt.Locked, Window: opt.Window, Late: opt.Late})
 	return v
 }
 
@@ -83,7 +84,7 @@ func (v *View) changed(w *gui.Window) {
 	case v.text != nil:
 		v.text.Changed(w)
 	case v.Model.Session != nil:
-		v.text = editor.New(v.Model.Session, editor.Options{ID: v.id("text"), Label: "YAML of " + v.name(), OnEdit: w.InvalidateLayout, Help: v.opt.Help})
+		v.text = editor.New(v.Model.Session, editor.Options{ID: v.id("text"), Label: "YAML of " + v.name(), OnEdit: w.InvalidateLayout, Help: v.Model.Help(), Open: v.opt.Open, Say: v.opt.Say})
 		if v.focus {
 			w.QueueCommand(v.text.Focus)
 		}
@@ -111,6 +112,14 @@ func (v *View) FocusID() string {
 		return v.id("changes")
 	}
 	return v.id("text")
+}
+
+// Edited is the text while it can be changed and is on the screen, else nil.
+func (v *View) Edited() *editor.Editor {
+	if v.text == nil || !v.text.Editable() || v.changes.of != noChanges {
+		return nil
+	}
+	return v.text
 }
 
 // Types reports whether keys without Ctrl go into the text.

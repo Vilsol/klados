@@ -10,7 +10,11 @@ import (
 
 func TestContrast(t *testing.T) {
 	testza.AssertTrue(t, Contrast(gui.Hex(0x000000), gui.Hex(0xffffff)) > 20.9)
-	for name, c := range map[string]*Colors{"dark": &Dark, "light": &Light} {
+	all := map[string]*Colors{"dark": &Dark, "light": &Light}
+	for _, accent := range []string{"#6366f1", "#ec4899", "#eab308", "#22c55e", "#06b6d4", "#000000", "#ffffff", "#ff0000", "#00ff00", "#0000ff", "#808080"} {
+		all["dark, "+accent], all["light, "+accent] = Dark.with(Own{Accent: accent}), Light.with(Own{Accent: accent})
+	}
+	for name, c := range all {
 		check := func(what string, text, under gui.Color) {
 			if got := Contrast(text, under); got < 4.5 {
 				t.Errorf("%s: %s has %.2f", name, what, got)
@@ -42,6 +46,9 @@ func TestContrast(t *testing.T) {
 			}
 		}
 		check("white on fill", White, c.Fill)
+		if got := Contrast(c.Accent, c.Bg); got < 3 {
+			t.Errorf("%s: the accent has %.2f", name, got)
+		}
 		check("white on hot fill", White, c.FillHot)
 	}
 }

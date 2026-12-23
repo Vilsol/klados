@@ -1,12 +1,12 @@
 [
   {"role":"group","children":[
     {"role":"group","name":"Ready Loading","children":[
-      "Ready",
-      {"role":"img","name":"Loading","busy":true}
+      {"role":"img","name":"Loading","busy":true},
+      "Ready"
     ]},
     {"role":"group","name":"Cordoned Loading","children":[
-      "Cordoned",
-      {"role":"img","name":"Loading","busy":true}
+      {"role":"img","name":"Loading","busy":true},
+      "Cordoned"
     ]}
   ]}
 ]

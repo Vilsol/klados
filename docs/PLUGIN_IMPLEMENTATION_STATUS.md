@@ -49,7 +49,7 @@ These items match the spec completely.
 | Frontend PluginContext — `exec` | `exec.open` → `ExecService.OpenExecSession`; `exec.close` → `ExecService.CloseExecSession` |
 | Frontend PluginContext — `storage` | `storage.get/set/delete` → `PluginService.GetPluginStorageKey/SetPluginStorageKey/DeletePluginStorageKey` |
 | Frontend sidebar slot | `slotRegistry.sidebarEntries` fetched and rendered in `Sidebar.svelte` grouped by category |
-| Frontend overview field slot | `slotRegistry.overviewFields` rendered in `OverviewPanel.svelte` per GVR |
+| Frontend overview field slot | `slotRegistry.overviewFields` rendered in `OverviewBlock.svelte` per GVR |
 | Frontend header widget slot | `slotRegistry.headerWidgets` rendered in `Header.svelte` |
 | Frontend status bar slot | `slotRegistry.statusBarWidgets` rendered in `Layout.svelte` conditional strip |
 | CLI `plugin pack` | `klados plugin pack [--no-compress] <dir>` — runs without GUI via early intercept in `main.go` |

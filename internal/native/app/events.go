@@ -121,7 +121,7 @@ func (a *App) eventsView(w *gui.Window, c *look.Colors, l *shell.List) gui.View 
 			look.Button{ID: eventsID + "follow", Label: "Jump to latest", Says: "Jump to the latest events", Do: a.followEvents}.View(c))
 	}
 	content := []gui.View{gui.Row(gui.ContainerCfg{
-		Sizing: gui.FillFixed, Height: 34, Padding: gui.NewPadding(8, 12, 0, 12), Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder,
+		Sizing: gui.FillFixed, Height: look.Room(34), Padding: gui.NewPadding(8, 12, 0, 12), Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder,
 		VAlign: gui.VAlignMiddle, Clip: true, Content: head,
 	})}
 	if t.Body() != list.BodyStatus {

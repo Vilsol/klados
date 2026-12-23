@@ -13,14 +13,21 @@
 //     file was at the start.
 //   - config.json is read once and never written (config.LoadDetached): each
 //     process saves the whole file, so the older one would undo the other's
-//     changes. A change made here lasts until exit, but for the columns, the
-//     saved filters, the favourites, the colours and the text size, which are in
-//     the session, and one made in the desktop app shows after a restart.
+//     changes. What is changed here is in the session, as an overlay over
+//     config.json value by value (Services.Layers, config.Overlay): a value that
+//     nobody changed here is that of config.json, as the file was at the start,
+//     and what protects can only be made stricter. Once this client is the one
+//     that owns config.json, writing Layers' values into it and taking them out of
+//     the session is all it takes to end that.
 //   - session.json is not used; the state of this client is in
 //     session-native.json (session.LoadNative). So the clusters it connects
 //     to by itself at start are those it was left with, not the desktop app's.
-//   - Port-forwards: none is made (they start by themselves on connect, and
-//     would fight for the local ports).
+//   - Port-forwards: those of config.json are shown and never started, as they
+//     would fight for the local ports. This client has its own, in its session,
+//     which run only from when the user starts them until the cluster is
+//     disconnected (portforward.Manager.OnlyWhenAsked). None without AllowWrites:
+//     a tunnel changes no object, but the gate of the connections lets nothing out
+//     then that is not a read.
 //   - Plugins: none is loaded without Options.Plugins. With it both run those in
 //     the one folder, by a rule that holds for every klados, also for two servers
 //     (plugin.Owner): the first that loads a plugin owns it until it ends, by a
@@ -45,12 +52,17 @@
 //   - The schema cache ($XDG_CACHE_HOME/klados/schemas) is shared: a file has
 //     the same content whoever writes it, and one cut short is fetched again.
 //   - The kubeconfigs are only read, but for client-go's own legacy OIDC
-//     provider, which keeps a rotated token in the file as kubectl does.
+//     provider, which keeps a rotated token in the file as kubectl does. Those
+//     that are added here are listed in the session, and what is imported is in a
+//     folder of this client, so the desktop app's list and files stay as they are.
 package boot
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/server"
@@ -68,6 +80,13 @@ type Services struct {
 	Hub *server.Hub
 	// Settings is config.json as it was at the start (detached).
 	Settings *config.Config
+	// Layers is what this client has over Settings, value by value.
+	Layers *config.Layered
+	// TheirForwards are the port-forwards of config.json, by context id. Those of
+	// this client are in Settings instead, and in its session.
+	TheirForwards map[string][]config.SavedPortForward
+	// TheirPaths are the kubeconfigs that config.json lists.
+	TheirPaths []string
 	// Session is session-native.json.
 	Session *session.Session
 	// AllowsWrites is Options.AllowWrites.
@@ -97,11 +116,21 @@ func Start(ctx context.Context, opt Options) (*Services, error) {
 	if err != nil {
 		return nil, fmt.Errorf("loading session: %w", err)
 	}
+	beginWith(cfg, sess)
+	var theirPaths []string
+	sess.Read(func(s *session.Session) {
+		_ = cfg.Update(func(c *config.Config) {
+			theirPaths = c.KubeconfigPaths
+			c.KubeconfigPaths = slices.Concat(theirPaths, s.KubeconfigPaths)
+		})
+	})
 	ctx, cancel := context.WithCancel(ctx)
 	hub := server.NewHub(ctx)
 	deps, err := server.Bootstrap(ctx, hub, cfg, sess, server.Capabilities{
 		Mode:           "desktop",
-		PortForwarding: false,
+		PortForwarding: true,
+		AskedForwards:  true,
+		Imports:        "kubeconfigs-native",
 		ReadOnly:       !opt.AllowWrites,
 		NoPlugins:      !opt.Plugins,
 		NoOrphanScan:   true,
@@ -110,7 +139,43 @@ func Start(ctx context.Context, opt Options) (*Services, error) {
 		cancel()
 		return nil, err
 	}
-	return &Services{Deps: deps, Hub: hub, Settings: cfg, Session: sess, AllowsWrites: opt.AllowWrites, LoadsPlugins: opt.Plugins, cancel: cancel}, nil
+	// Now that what config.json has of a context is under its id.
+	var own config.Overlay
+	forwards := map[string][]config.SavedPortForward{}
+	sess.Read(func(s *session.Session) {
+		own = maps.Clone(s.Settings)
+		for id, of := range s.PortForwards {
+			forwards[id] = slices.Clone(of)
+		}
+	})
+	layers, err := config.Layer(cfg, own)
+	if err != nil {
+		cancel()
+		return nil, fmt.Errorf("reading the settings: %w", err)
+	}
+	var theirs map[string][]config.SavedPortForward
+	_ = cfg.Update(func(c *config.Config) { theirs, c.PortForwards = c.PortForwards, forwards })
+	return &Services{Deps: deps, Hub: hub, Settings: cfg, Layers: layers, TheirForwards: theirs, TheirPaths: theirPaths, Session: sess, AllowsWrites: opt.AllowWrites, LoadsPlugins: opt.Plugins, cancel: cancel}, nil
+}
+
+// beginWith has the client begin as the settings say, if that is not where the last
+// run ended.
+func beginWith(cfg *config.Config, sess *session.Session) {
+	sess.Update(func(s *session.Session) {
+		set := func(path, value string) string {
+			_ = json.Unmarshal(s.Settings[""][path], &value)
+			return value
+		}
+		switch set("startupBehavior", cfg.StartupBehavior) {
+		case "chooser":
+			s.LastActiveContext = ""
+		case "specific":
+			s.LastActiveContext = set("startupCluster", cfg.StartupCluster)
+			if !slices.Contains(s.ConnectedClusters, s.LastActiveContext) {
+				s.ConnectedClusters = append(s.ConnectedClusters, s.LastActiveContext)
+			}
+		}
+	})
 }
 
 // Close stops the services in reverse start order, which disconnects every

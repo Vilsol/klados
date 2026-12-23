@@ -453,11 +453,25 @@ class ClusterStore {
     await this.refreshStatuses();
   }
 
+  private async activateAgain(id: string) {
+    try {
+      await Activate(id);
+      if (this.activeContext !== id) {
+        await Deactivate(id); // switched away meanwhile
+      }
+    } catch (e) {
+      log.warn("Activating the cluster again failed", {ctxName: id, error: String(e)});
+    }
+  }
+
   private applyStatus(id: string, status: ConnectionStatusType) {
     const prev = this.connectionStatus[id];
     this.connectionStatus[id] = status;
     this.followConnecting();
     if (status === "connected" && this.activeContext === id && prev !== "connected") {
+      // The page's own Activate did nothing if it overtook the Connect, or was
+      // for a connection that has been replaced.
+      void this.activateAgain(id);
       // Recovered or replaced connection: namespaces may have changed and
       // the old watch is gone — restart it unconditionally.
       this.startNamespaceWatch(id, true);

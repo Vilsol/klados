@@ -108,6 +108,12 @@ func (ev *ev) hostBlock(t string, n *pnode, s *bind, k string) *Block {
 		if b.For == nil {
 			e.take(res{st: stUnavailable, msg: "this place shows no object"})
 		}
+	case "overview":
+		if b.For = ev.selfRef(s); b.For == nil {
+			e.take(res{st: stUnavailable, msg: "this place shows no object"})
+		} else {
+			ev.overview(b, s)
+		}
 	case "yaml":
 		b.For = refOf("for", true)
 		b.Editable = spec.litBool("editable", false)
@@ -298,5 +304,8 @@ func (ev *ev) dialog(d *pnode, s *bind, k string, submit *field) *Dialog {
 		errs = append(errs, ds.Errors...)
 	}
 	r.finish(errs)
+	if submit != nil {
+		ev.made = ev.draft(submit.node, r)
+	}
 	return out
 }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/plugin/ui"
+	"github.com/Vilsol/klados/internal/plugin/ui/builtin"
 	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/ui/backend"
 	"github.com/Vilsol/klados/internal/ui/panelview"
@@ -30,6 +31,8 @@ const (
 	StatusBar     = "statusBar"
 	OverviewCard  = "overviewCard"
 	ListBanner    = "listBanner"
+	CreateForm    = "createForm"
+	Settings      = "settings"
 )
 
 // Entry is a template of a plugin that runs.
@@ -104,8 +107,16 @@ func (s *Store) Columns(gvr string) []panelview.PluginColumn {
 	return out
 }
 
-// Find is one of them.
+// Find is one of them, or of klados' own.
 func (s *Store) Find(name, slot, id string) (Entry, bool) {
+	if name == ui.App {
+		for _, own := range builtin.Set().Slots {
+			if own.Slot == slot && own.ID == id {
+				return Entry{name, own}, true
+			}
+		}
+		return Entry{}, false
+	}
 	i := slices.IndexFunc(s.entries, func(e Entry) bool { return e.Plugin == name && e.Slot.Slot == slot && e.ID == id })
 	if i < 0 {
 		return Entry{}, false

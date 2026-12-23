@@ -1,0 +1,147 @@
+schema: ui/1.0
+slot: detailTab
+id: overview
+gvr: "*"
+label: Overview
+data:
+  cpu:
+    metric: {usage: cpu, by: container}
+    when: "self.?spec.?containers.hasValue()"
+  memory:
+    metric: {usage: memory, by: container}
+    when: "self.?spec.?containers.hasValue()"
+let:
+  init: "self.?spec.?initContainers.orValue([])"
+  # A sidecar is an init container that is started anew.
+  containers: >-
+    [{'title': 'Containers', 'of': self.?spec.?containers.orValue([])},
+    {'title': 'Sidecars', 'of': let.init.filter(c, c.?restartPolicy.orValue('') == 'Always')},
+    {'title': 'Ephemeral containers', 'of': self.?spec.?ephemeralContainers.orValue([])},
+    {'title': 'Init containers', 'of': let.init.filter(c, c.?restartPolicy.orValue('') != 'Always')}].filter(g, size(g.of) > 0)
+  tolerations: "self.?spec.?tolerations.orValue([]) + self.?spec.?template.?spec.?tolerations.orValue([])"
+  finalizers: "metadata.?finalizers.orValue([])"
+  # The names of all containers of a pod differ.
+  status: "(self.?status.?containerStatuses.orValue([]) + self.?status.?initContainerStatuses.orValue([]) + self.?status.?ephemeralContainerStatuses.orValue([])).transformMapEntry(i, s, {s.name: s})"
+blocks:
+  - section:
+      title: Details
+      blocks:
+        - overview: {}
+  - repeat: let.containers
+    as: group
+    key: group.title
+    blocks:
+      - section:
+          title: "${group.title}${size(group.of) > 1 ? ' (' + string(size(group.of)) + ')' : ''}"
+          collapsible: true
+          # Those that prepared the pod are of interest while one of them did not end well.
+          collapsed: "group.title == 'Init containers' && group.of.all(c, let.status[?c.name].?state.?terminated.?exitCode.orValue(1) == 0)"
+          blocks:
+            - repeat: group.of
+              key: item.name
+              max: 10
+              blocks:
+                - {include: container, params: {c: item, s: "let.status[?item.name].orValue({})"}}
+  - when: "size(self.?spec.?containers.orValue([])) > 0 && size(self.?status.?conditions.orValue([])) > 0"
+    section:
+      title: Conditions
+      blocks:
+        - conditions: status.conditions
+  # A Helm release is put together from what the cluster has: nothing to patch.
+  - when: "self.?kind.orValue('') != 'HelmRelease'"
+    section:
+      title: "Labels (${size(metadata.?labels.orValue({}))})"
+      actions:
+        - {id: add-label, label: Add label, icon: plus, dialog: label, params: {key: "''", value: "''"}, disabledWhen: host.cluster.readOnly, disabledReason: "Read-only mode is on for ${host.cluster.name}"}
+      blocks:
+        - when: size(metadata.?labels.orValue({})) > 0
+          table:
+            rows: "metadata.labels.transformList(k, v, {'key': k, 'value': v})"
+            rowKey: row.key
+            max: 25
+            columns:
+              - {label: Key, value: {text: row.key, mono: true, maxLines: 0, copy: true}}
+              - {label: Value, value: {text: row.value, mono: true, maxLines: 0, copy: true}}
+            rowActions:
+              - {id: edit, label: Edit, icon: pencil, dialog: label, params: {key: row.key, value: row.value}, disabledWhen: host.cluster.readOnly, disabledReason: "Read-only mode is on for ${host.cluster.name}"}
+              - id: remove
+                label: Remove
+                icon: trash-2
+                target: self
+                patch: {body: "{'metadata': {'labels': {row.key: null}}}", undo: {body: "{'metadata': {'labels': {row.key: row.value}}}"}}
+                confirm: "Remove the label ${row.key}?"
+        - when: size(metadata.?labels.orValue({})) == 0
+          text: No labels.
+          tone: neutral
+  - when: "self.?kind.orValue('') != 'HelmRelease'"
+    let:
+      # The cache leaves out last-applied, other sources of an object may not.
+      count: "size(metadata.?annotations.orValue({})) - ('kubectl.kubernetes.io/last-applied-configuration' in metadata.?annotations.orValue({}) ? 1 : 0)"
+    section:
+      title: "Annotations (${let.count})"
+      actions:
+        - {id: add-annotation, label: Add annotation, icon: plus, dialog: annotation, params: {key: "''", value: "''"}, disabledWhen: host.cluster.readOnly, disabledReason: "Read-only mode is on for ${host.cluster.name}"}
+      blocks:
+        - when: let.count > 0
+          table:
+            rows: "metadata.annotations.transformList(k, v, k != 'kubectl.kubernetes.io/last-applied-configuration', {'key': k, 'value': v})"
+            rowKey: row.key
+            max: 25
+            columns:
+              - {label: Key, value: {text: row.key, mono: true, maxLines: 0, copy: true}}
+              - {label: Value, value: {text: row.value, mono: true, maxLines: 0, copy: true}}
+            rowActions:
+              - {id: edit, label: Edit, icon: pencil, dialog: annotation, params: {key: row.key, value: row.value}, disabledWhen: host.cluster.readOnly, disabledReason: "Read-only mode is on for ${host.cluster.name}"}
+              - id: remove
+                label: Remove
+                icon: trash-2
+                target: self
+                patch: {body: "{'metadata': {'annotations': {row.key: null}}}", undo: {body: "{'metadata': {'annotations': {row.key: row.value}}}"}}
+                confirm: "Remove the annotation ${row.key}?"
+        - when: let.count == 0
+          text: No annotations.
+          tone: neutral
+  - when: size(let.tolerations) > 0
+    section:
+      title: "Tolerations (${size(let.tolerations)})"
+      collapsible: true
+      blocks:
+        - list:
+            items: let.tolerations
+            max: 200
+            item:
+              title: "${item.?key.orValue('') == '' ? '*' : item.key} ${item.?operator.orValue('') == 'Exists' ? 'Exists' : '=' + item.?value.orValue('')} — ${item.?effect.orValue('') == '' ? 'All' : item.effect}${has(item.tolerationSeconds) ? ' (' + string(item.tolerationSeconds) + 's)' : ''}"
+  - when: size(let.finalizers) > 0
+    section:
+      title: Finalizers
+      blocks:
+        - list: {items: let.finalizers, item: {title: "${item}"}}
+dialogs:
+  label:
+    title: "${params.key == '' ? 'Add a label' : 'Edit the label ' + params.key}"
+    form:
+      inputs:
+        - {id: key, type: text, label: Key, when: params.key == '', required: true, format: labelKey}
+        - {id: value, type: text, label: Value, default: params.value, format: labelValue}
+      validate:
+        - {rule: "params.key != '' || !(input.key in metadata.?labels.orValue({}))", message: "The object has this label: edit it"}
+    submitLabel: Save
+    submit:
+      id: save
+      label: Save
+      patch: {body: "{'metadata': {'labels': {params.key == '' ? string(input.key) : string(params.key): string(input.value)}}}"}
+      onSuccess: {toast: Label saved}
+  annotation:
+    title: "${params.key == '' ? 'Add an annotation' : 'Edit the annotation ' + params.key}"
+    form:
+      inputs:
+        - {id: key, type: text, label: Key, when: params.key == '', required: true, format: labelKey}
+        - {id: value, type: textarea, label: Value, default: params.value}
+      validate:
+        - {rule: "params.key != '' || !(input.key in metadata.?annotations.orValue({}))", message: "The object has this annotation: edit it"}
+    submitLabel: Save
+    submit:
+      id: save
+      label: Save
+      patch: {body: "{'metadata': {'annotations': {params.key == '' ? string(input.key) : string(params.key): string(input.value)}}}"}
+      onSuccess: {toast: Annotation saved}
