@@ -333,8 +333,11 @@ func (a *App) rowMenu(row realtime.ObjectKey) []gui.MenuItemCfg {
 		}
 		items = append(items, gui.MenuSeparator(),
 			gui.MenuItemText("names", "Copy name"), gui.MenuItemText("copy-yaml", "Copy YAML"))
+		if detail.LogsOf(l.GVR) != "" {
+			items = append(items, gui.MenuSeparator(), gui.MenuItemText("logs", "Logs in the bottom panel"))
+		}
 		if l.GVR == podsGVR {
-			items = append(items, gui.MenuSeparator(), gui.MenuItemText("logs", "Logs in the bottom panel"), gui.MenuItemText("terminal", "Terminal in the bottom panel"))
+			items = append(items, gui.MenuItemText("terminal", "Terminal in the bottom panel"))
 		}
 	}
 	why := a.sh.ReadOnly()

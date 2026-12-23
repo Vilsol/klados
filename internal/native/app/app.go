@@ -92,6 +92,8 @@ type App struct {
 	term     terminalTab
 	bottom   *bottom.Panel[*bottomTab]
 	below    below
+	popped   []*popped // the tabs in windows of their own
+	saves    []*saving // the logs that are downloaded
 	panels   *panelview.Session
 	toasts   tmpl.Toasts
 
@@ -143,7 +145,7 @@ func Run(ctx context.Context, svc *boot.Services, title string) {
 	w := gui.NewWindow(a.WindowCfg())
 	defer context.AfterFunc(ctx, w.Close)()
 	a.logStart(ctx)
-	backend.Run(w)
+	backend.RunApp(gui.NewApp(), w) // until this window closes, whatever others there are
 	a.Close(w)
 }
 
@@ -238,7 +240,7 @@ func (a *App) changed(w *gui.Window) {
 	}
 	a.comeBackBelow(w)
 	a.sh.Keep()
-	w.InvalidateLayout()
+	a.redraw()
 }
 
 // Close ends the client after its window w: first what is on screen, then the

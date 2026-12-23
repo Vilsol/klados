@@ -377,8 +377,8 @@ func (t *panelTab) openPanel(w *gui.Window, act *model.Action, notYet func(strin
 	id := ""
 	switch panel {
 	case model.ActionPanelLogs:
-		if id = detail.Logs; of.GVR != podsGVR {
-			notYet("the logs of several pods")
+		if id = detail.LogsOf(of.GVR); id == "" {
+			notYet("the logs of such an object")
 			return
 		}
 	case model.ActionPanelTerminal:
@@ -406,6 +406,7 @@ func (t *panelTab) openPanel(w *gui.Window, act *model.Action, notYet func(strin
 	case g.container == "":
 	case id == detail.Logs:
 		a.logs.view.Model.Show(g.container)
+	case id == detail.AggregateLogs: // of all its containers
 	case id == detail.Terminal:
 		a.term.view.Model.Choose(g.container)
 	}

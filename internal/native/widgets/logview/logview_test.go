@@ -56,7 +56,7 @@ func (r *rig) key(k gui.KeyCode, mods gui.Modifier) {
 
 // mouse is at a column and row of the text.
 func (r *rig) mouse(kind gui.EventType, col, row float32) {
-	r.w.EventFn(&gui.Event{Type: kind, MouseX: r.x + margin + (col+0.5)*r.p.CellW, MouseY: r.y + (row+0.5)*r.p.CellH, MouseButton: gui.MouseLeft})
+	r.w.EventFn(&gui.Event{Type: kind, MouseX: r.x + gutter + (col+0.5)*r.p.CellW, MouseY: r.y + (row+0.5)*r.p.CellH, MouseButton: gui.MouseLeft})
 }
 
 func (r *rig) until(what string, done func() bool) {
@@ -230,4 +230,37 @@ func BenchmarkLog(b *testing.B) {
 			b.ReportMetric(float64(r.V.S.Bytes())/1e6, "MB")
 		})
 	}
+}
+
+// TestAJSONLineOpens with the keyboard and with the mouse, and says so.
+func TestAJSONLineOpens(t *testing.T) {
+	r := open(t, 800, 300, 0)
+	for _, text := range []string{"plain", `{"level":"warn","msg":"slow","took_ms":812}`, "after it"} {
+		r.V.S.Append(core.Line{Text: []byte(text)})
+	}
+	r.Changed(r.w)
+	r.w.FrameFn()
+	testza.AssertFalse(t, strings.Contains(r.says(), "Enter"), r.says())
+	r.key(gui.KeyUp, gui.ModCtrl) // selects the last line
+	r.key(gui.KeyUp, gui.ModCtrl)
+	testza.AssertEqual(t, `3 lines, following. Enter opens its fields. {"level":"warn","msg":"slow","took_ms":812}`, r.says())
+	r.key(gui.KeyEnter, 0)
+	testza.AssertTrue(t, strings.Contains(r.says(), "Its fields are open"), r.says())
+	testza.AssertEqual(t, 3, r.V.Rows()[4].Sub, "took_ms is the fourth row of the line")
+	r.key(gui.KeyC, gui.ModCtrl)
+	testza.AssertEqual(t, `{"level":"warn","msg":"slow","took_ms":812}`, r.clip)
+	r.key(gui.KeyEnter, 0)
+	testza.AssertFalse(t, r.V.Opened())
+
+	click := func(col, row float32) {
+		r.mouse(gui.EventMouseDown, col, row)
+		r.mouse(gui.EventMouseUp, col, row)
+		r.w.FrameFn()
+	}
+	click(-1.5, 1)
+	testza.AssertTrue(t, r.V.Opened())
+	click(-1.5, 2) // beside a field
+	testza.AssertTrue(t, r.V.Opened())
+	click(-1.5, 1)
+	testza.AssertFalse(t, r.V.Opened())
 }

@@ -48,6 +48,7 @@ type hostKey struct {
 
 // hosted is a host block of the panel.
 type hosted struct {
+	// Host is nil for a block that is about no one object.
 	*detail.Host
 	id    string
 	frame uint64
@@ -124,6 +125,13 @@ func (p *Panel) Rest() {
 	}
 }
 
+// Stop shadows that of a Host that may not be there.
+func (h *hosted) Stop() {
+	if h.Host != nil {
+		h.Host.Stop()
+	}
+}
+
 func (h *hosted) end() {
 	if h.Stop(); h.tool != nil {
 		h.close()
@@ -160,6 +168,9 @@ func (p *Panel) Settled() bool {
 }
 
 func (h *hosted) settled() bool {
+	if h.Host == nil {
+		return true
+	}
 	if phase, _ := h.State(); h.Object.Record == nil {
 		return phase != detail.Loading
 	}

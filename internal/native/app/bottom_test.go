@@ -137,8 +137,11 @@ func TestLogsInTheBottomPanel(t *testing.T) {
 	for i := range 50 {
 		app.Write(fmt.Sprint("hidden ", i))
 	}
+	// Nobody looks, so nothing is read; the lines are there when somebody does.
+	u.until("the end of the reading", func() bool { return prod.Logs.Reading() == 0 })
+	testza.AssertEqual(t, 2001, below.S.Len())
 	drawn := 0
-	for below.S.Len() < 2051 {
+	for range 20 {
 		if u.w.FrameFn() {
 			drawn++
 		}

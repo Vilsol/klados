@@ -125,6 +125,9 @@ func (r *rig) tools() Tools {
 		Logs: func(ctx context.Context, _ *gui.Window, id string, _ realtime.ObjectRef, _ *model.BlockLogs) Tool {
 			return stub(ctx, id, nil)
 		},
+		LogsOf: func(ctx context.Context, _ *gui.Window, id, _ string, _ *model.BlockLogs) Tool {
+			return stub(ctx, id, nil)
+		},
 		YAML: func(ctx context.Context, _ *gui.Window, id string, _ realtime.ObjectRef, locked func() string) Tool {
 			return stub(ctx, id, locked)
 		},

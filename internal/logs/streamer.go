@@ -86,6 +86,8 @@ type LogOptions struct {
 	// After begins behind the lines up to a Mark, and not at TailLines. It
 	// takes Timestamps and a Container.
 	After *Mark `json:"-"`
+	// Hold is how many bytes wait for a slow reader, about; 0 for some megabytes.
+	Hold int `json:"-"`
 }
 
 // Pod names the pod whose logs are read. Context is a context id.
@@ -191,6 +193,8 @@ func (s *Streamer) Open(ctx context.Context, pod Pod, opts LogOptions) (*Stream,
 	size := logBufSize
 	if opts.Container == "" {
 		size = lineBufSize
+	} else if opts.Hold > 0 {
+		size = max(opts.Hold/readSize, 1)
 	}
 	st := &Stream{pod: pod, opts: opts, parent: ctx, buf: make(chan Piece, size)}
 	st.ctx, st.cancel = context.WithCancel(ctx)

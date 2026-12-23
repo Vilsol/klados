@@ -152,6 +152,12 @@ type Backend interface {
 	// connection broke before that was known, with what that says.
 	FollowLog(ctx context.Context, pod logs.Pod, opts logs.LogOptions, fn func(logs.Batch), ended func(error))
 
+	// SaveLog writes logs of a context, all that the cluster has of them, into the
+	// file that choose names (see Export), as logs.Streamer.WriteAll does, and says
+	// where to, "" for nowhere, and how much, or why not, once. told hears how much
+	// it is by now. When it fails or ctx ends, no part of the file stays.
+	SaveLog(ctx context.Context, id cluster.ContextID, of []logs.Whole, times bool, name string, choose func(ctx context.Context, name string) (path string, err error), told func(logs.Written), fn func(path string, written logs.Written, err error))
+
 	// WatchMetrics gives what the cluster has metrics from; nothing until that
 	// was looked for, once the context has been active.
 	WatchMetrics(ctx context.Context, id cluster.ContextID, fn func(metrics.MetricsCapability))

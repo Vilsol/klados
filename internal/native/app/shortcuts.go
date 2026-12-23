@@ -45,7 +45,7 @@ const (
 
 func (a *App) commandList() []command {
 	inCluster := func() bool { return a.sh.Place().Context != "" }
-	return []command{
+	return append([]command{
 		{id: "command-palette", group: general, title: "Find a kind, an object, a cluster or a command", keys: "Ctrl+K", anywhere: true, unlisted: true, do: a.togglePalette},
 		{id: "shortcut-help", group: general, title: "Show the keys", keys: "?", do: a.openHelp},
 		{id: "focus-search", group: general, title: "Filter what is listed", keys: "/", do: a.focusFilter},
@@ -101,7 +101,7 @@ func (a *App) commandList() []command {
 		{id: "bottom-higher", group: inPanel, title: "Make the bottom panel higher", keys: "Alt+Up", when: a.canSizeBottom, do: func(w *gui.Window) { a.sizeBottom(w, bottom.Step) }},
 		{id: "bottom-lower", group: inPanel, title: "Make the bottom panel lower", keys: "Alt+Down", when: a.canSizeBottom, do: func(w *gui.Window) { a.sizeBottom(w, -bottom.Step) }},
 		{id: "close-bottom-tab", group: inPanel, title: "Close the tab of the bottom panel", keys: "Ctrl+W", when: func() bool { return a.inBottom() && a.bottom.On() != nil }, do: func(w *gui.Window) { a.closeBelow(w, a.bottom.On()) }},
-	}
+	}, a.windowCommands()...)
 }
 
 // widgetKey is one that a part of the window has for itself, while it has the
@@ -156,6 +156,8 @@ var widgetGroups = []widgetGroup{
 		{"/ or Ctrl+F or F3 or Shift+F3", "", "Search it; the next and previous line found"},
 		{"Shift+Up or Shift+Down or Ctrl+A or Ctrl+C", "", "Select lines, or all of them; copy"},
 		{"W or T", "", "Wrap the lines; show their times"},
+		{"Ctrl+Up or Ctrl+Down", "", "Go from line to line"},
+		{"Enter", "", "Open the fields of a line that is JSON, or fold them again"},
 	}},
 	{"In a terminal", []widgetKey{
 		{"Ctrl+Shift+M", "", "Leave it, before Tab: it has all other keys; then those above work"},

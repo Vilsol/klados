@@ -39,7 +39,7 @@ func (s *Shell) Export(format string, choose func(ctx context.Context, name stri
 		if err != nil {
 			failed(err)
 		} else if done.Path != "" {
-			s.Say("Saved to " + atHome(done.Path) + notes(l.GVR, done))
+			s.Say("Saved to " + AtHome(done.Path) + notes(l.GVR, done))
 		}
 	})
 }
@@ -60,14 +60,14 @@ func (s *Shell) SaveText(name, text string, choose func(ctx context.Context, nam
 			case err != nil:
 				failed(err)
 			case path != "":
-				s.Say("Saved to " + atHome(path))
+				s.Say("Saved to " + AtHome(path))
 			}
 		})
 	}()
 }
 
-// atHome is a path as a shell writes it.
-func atHome(path string) string {
+// AtHome is a path as a shell writes it.
+func AtHome(path string) string {
 	home, err := os.UserHomeDir()
 	if rest, ok := strings.CutPrefix(path, home+string(filepath.Separator)); err == nil && ok {
 		return filepath.Join("~", rest)

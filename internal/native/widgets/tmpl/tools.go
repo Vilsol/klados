@@ -36,8 +36,10 @@ type Tool interface {
 // ends; id is the start of the IDs in it. A nil one is not there, and the block
 // says so.
 type Tools struct {
-	Logs  func(ctx context.Context, w *gui.Window, id string, of realtime.ObjectRef, d *model.BlockLogs) Tool
-	Shell func(ctx context.Context, w *gui.Window, id string, of realtime.ObjectRef, d *model.BlockTerminal) Tool
+	Logs func(ctx context.Context, w *gui.Window, id string, of realtime.ObjectRef, d *model.BlockLogs) Tool
+	// LogsOf are those of the pods of the context that the selector of d finds.
+	LogsOf func(ctx context.Context, w *gui.Window, id, context string, d *model.BlockLogs) Tool
+	Shell  func(ctx context.Context, w *gui.Window, id string, of realtime.ObjectRef, d *model.BlockTerminal) Tool
 	// YAML is told why the object cannot be edited, "" if it can.
 	YAML func(ctx context.Context, w *gui.Window, id string, of realtime.ObjectRef, locked func() string) Tool
 }
@@ -45,7 +47,6 @@ type Tools struct {
 const (
 	gvrSecrets = "core.v1.secrets"
 	noTool     = "this place does not show it"
-	severalLog = "This preview does not show the logs of several pods yet. Each pod has its own."
 	leavesYAML = "Escape, then Tab, leaves the editor"
 )
 
@@ -53,7 +54,7 @@ func init() {
 	Register("logs", func(at Place, b *panelview.Block) gui.View {
 		d := b.V.(*model.BlockLogs)
 		if d.Selector != nil {
-			return at.severalLogs(b.Key, d.Selector)
+			return at.severalLogs(b.Key, d)
 		}
 		return at.host(b.Key, detail.Logs, "Logs of ", "", d.Pod, func(at Place, id string, h *hosted) []gui.View {
 			open := at.Panel.opt.Tools.Logs
@@ -188,10 +189,15 @@ func (at Place) yaml(id string, h *hosted, b *panelview.Block, d *model.BlockYam
 }
 
 // severalLogs is the log of the pods with some labels.
-func (at Place) severalLogs(k string, d *model.BlockLogsSelector) gui.View {
-	site, why := at.Panel.opt.Site, ""
-	if why = site.Pods(detail.Logs); why == "" && d.Namespace == "" {
+func (at Place) severalLogs(k string, b *model.BlockLogs) gui.View {
+	p, site, d, open := at.Panel, at.Panel.opt.Site, b.Selector, at.Panel.opt.Tools.LogsOf
+	why := site.Pods(detail.Logs)
+	switch {
+	case why != "":
+	case d.Namespace == "":
 		why = "it names no namespace"
+	case open == nil:
+		why = noTool
 	}
 	if why != "" {
 		return at.Text(because("Not available", why), Ink{Color: at.Colors.Muted})
@@ -201,6 +207,14 @@ func (at Place) severalLogs(k string, d *model.BlockLogsSelector) gui.View {
 		labels = append(labels, key+"="+d.Labels[key])
 	}
 	name := "Logs of " + or(panelview.Plain(strings.Join(labels, ", ")), "all pods") + " in " + panelview.Plain(d.Namespace)
-	return at.group(gui.ContainerCfg{ID: at.ID(k), Spacing: gui.SpacingPx(4), A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: name}},
-		at.Text(name, Ink{Color: at.Colors.Muted}), at.Text(severalLog, Ink{Color: at.Colors.Muted}))
+	key, id := hostKey{k, detail.Logs, realtime.ObjectRef{}}, at.ID(k)
+	h := p.hosts[key]
+	if h == nil {
+		h = &hosted{}
+		p.hosts[key] = h
+	}
+	h.frame, h.id = p.frame, id
+	log := at.tool(id, h, name, func(ctx context.Context) Tool { return open(ctx, at.Window, id+":logs", site.Object.Context, b) })
+	return at.group(gui.ContainerCfg{ID: id, Spacing: gui.SpacingPx(4), A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: name}},
+		append([]gui.View{at.Text(name, Ink{Color: at.Colors.Muted})}, log...)...)
 }

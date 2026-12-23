@@ -141,10 +141,14 @@ func (a *App) asks(w *gui.Window, q *question) {
 		w.DialogDismiss()
 	}
 	a.question = q
+	q.open(w, a.questionView)
+}
+
+func (q *question) open(w *gui.Window, view func(*gui.Window) gui.View) {
 	c := look.Current()
 	width, _ := w.WindowSize()
 	w.Dialog(gui.DialogCfg{
-		DialogType: gui.DialogCustom, A11YCfg: gui.A11YCfg{A11YLabel: q.title}, FocusID: questionID + "keep", CustomView: a.questionView, EscapeDisabled: true,
+		DialogType: gui.DialogCustom, A11YCfg: gui.A11YCfg{A11YLabel: q.title}, FocusID: questionID + "keep", CustomView: view, EscapeDisabled: true,
 		Width: min(440, float32(width)-24), Padding: gui.PadAll(18), Color: c.Surface, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(8),
 	})
 	w.InvalidateLayout()
@@ -175,10 +179,14 @@ func (a *App) answer(w *gui.Window, lose bool) {
 }
 
 func (a *App) questionView(*gui.Window) gui.View {
-	c, q := look.Current(), a.question
-	if q == nil {
-		return box(gui.FitFit, c.Surface)
+	if a.question == nil {
+		return box(gui.FitFit, look.Current().Surface)
 	}
+	return a.question.view(a.answer)
+}
+
+func (q *question) view(answer func(w *gui.Window, lose bool)) gui.View {
+	c := look.Current()
 	return gui.Column(gui.ContainerCfg{
 		Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(12), SizeBorder: gui.NoBorder,
 		Content: []gui.View{
@@ -186,8 +194,8 @@ func (a *App) questionView(*gui.Window) gui.View {
 			wrapped(q.text, c.Muted, 13),
 			gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, Content: []gui.View{
 				look.Gap(),
-				look.Button{ID: questionID + "keep", Label: q.keep, Do: func(w *gui.Window) { a.answer(w, false) }}.View(c),
-				look.Button{ID: questionID + "lose", Label: q.lose, Danger: !q.harmless, On: q.harmless, Do: func(w *gui.Window) { a.answer(w, true) }}.View(c),
+				look.Button{ID: questionID + "keep", Label: q.keep, Do: func(w *gui.Window) { answer(w, false) }}.View(c),
+				look.Button{ID: questionID + "lose", Label: q.lose, Danger: !q.harmless, On: q.harmless, Do: func(w *gui.Window) { answer(w, true) }}.View(c),
 			}}),
 		},
 	})
@@ -221,7 +229,19 @@ func (a *App) quit(w *gui.Window) {
 		a.leaveDraft(w, func() { a.quit(w) })
 		return
 	}
-	if !a.stays(w, w.Close) {
-		w.Close()
+	end := func() {
+		loses := a.losesShells()
+		if loses == "" {
+			w.Close()
+			return
+		}
+		a.asks(w, &question{title: "Quit klados?", text: loses, keep: "Stay", lose: "Quit", done: func(lose bool) {
+			if a.home = !lose; lose {
+				w.Close()
+			}
+		}})
+	}
+	if !a.stays(w, end) {
+		end()
 	}
 }

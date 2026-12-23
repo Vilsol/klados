@@ -78,9 +78,10 @@ type Terminal struct {
 
 	focused   bool
 	hoverLink uint16
-	hoverURI  string // where a Ctrl+click goes
-	blinkOff  bool   // the blinking cursor is in its hidden phase
-	blinking  bool   // a blink timer is scheduled
+	hoverURI  string      // where a Ctrl+click goes
+	last      *gui.Window // that it was drawn in
+	blinkOff  bool        // the blinking cursor is in its hidden phase
+	blinking  bool        // a blink timer is scheduled
 	blinkGen  int
 	preedited string
 	overs     uint64 // counts the changes of what lies over the grid
@@ -138,9 +139,9 @@ func (w *Terminal) Wake() {
 	})
 }
 
-// Hide says that nobody sees the terminal until View is called again: what comes
-// meanwhile asks for no frame.
-func (w *Terminal) Hide() { w.window.Store(nil) }
+// Hide says that nobody sees the terminal in a window until View is called again:
+// what comes meanwhile asks for no frame there.
+func (w *Terminal) Hide(win *gui.Window) { w.window.CompareAndSwap(win, nil) }
 
 // Grabs says whether all keys are the program's: the terminal has the keyboard,
 // and the user has not asked for the way out.
@@ -156,7 +157,13 @@ func (w *Terminal) CellSize() (float32, float32) { return w.p.CellW, w.p.CellH }
 
 // View is the widget, as large as there is room.
 func (w *Terminal) View(win *gui.Window) gui.View {
-	w.window.Store(win)
+	if w.window.Store(win); w.last != win {
+		// What was to wake the other one may never run, and nothing is drawn here.
+		w.wake.Store(false)
+		w.last = win
+		w.width, w.height = 0, 0
+		w.markAll()
+	}
 	if theme := w.p.theme; w.p.Setup(win, w.size) {
 		if w.p.theme != theme {
 			w.T.SetTheme(*w.p.palette, w.p.fg, w.p.bg, hex(w.p.c.Accent))

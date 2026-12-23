@@ -1276,7 +1276,7 @@ renderer tasks that make the conformance suite real (T21 to T24, T36).
 | N4.1 to N4.12 (cut into tasks, and what is done: 7.7.1) | go-gui template renderer for the `ui/1.0` vocabulary, from `spikes/pluginui/gogui/render`, joining the conformance suite as its third runner (12 tasks, the plugin UI plan's figure) | `internal/native/widgets/tmpl/`, `testdata/ui-conformance/` | plugin UI T7, T8, T11, T36 |
 | N4.13 | Detail frame: page and drawer, tab bar from `detailPanels`, template tabs and host blocks, the deleted-object banner. **Done** (7.7.3) | app | N4.1 |
 | N4.14 | Object actions toolbar and dialogs (scale, rollback, drain, expand, the four deletes, cordon, cron); `objectAction` templates where an action is a patch. **Done** (7.7.4) but for drain, which waits for operations (N4.22), and the templates, as the client loads no plugins | `internal/native/app/toolbar.go`, `internal/ui/shell/actions.go`, `internal/services/bulk.go` | N2.1, plugin UI T15, T16 |
-| N4.15 | Host blocks in the renderer: events, related, metadata, code and yaml, logs, terminal. **Done** (7.7.1), but for the log of several pods | tmpl, widgets | N4.13 |
+| N4.15 | Host blocks in the renderer: events, related, metadata, code and yaml, logs, terminal. **Done** (7.7.1; the log of several pods: 7.8.4) | tmpl, widgets | N4.13 |
 | N4.16 to N4.23 (cut into tasks, and what is done: 7.7.2) | Built-in templates for the 27 (a) rows (8 tasks). Shared with the web app, which renders them with its own renderer; each replaces a Svelte panel there | `internal/plugin/ui/builtin/`, `frontend/src/lib/components/panels/` removals | plugin UI T21 to T24, T27, T29 |
 | N4.24 | Native checks 20, 28 and 50 on the full detail frame | checks | N4.13 to N4.23 |
 
@@ -1300,7 +1300,7 @@ the old panels with its browser checks green; detail checks green.
 | N4.8 | `table` over a view (`viewTable`): the app's list in a panel (`panelview/viewtable.go`, `viewcell.go`; `viewtable.go`) | done; bulk actions wait for the protocol |
 | N4.9 | `list`, `steps`, `timeline` (`collections.go`), `tree` | done; a `tree` with `roots` only, as its sources are T44's |
 | N4.10 | `form` with the 15 inputs, and the `dialog` of a model with its steps (`panelview/forms*.go`; `form*.go`, `dialog.go`; the window: `app/dialog.go`) | done; a `code` input has no completion or checks from its `schema`, and dates are typed, without a calendar |
-| N4.11 | Host blocks: `metadata`, `related`, `events` (`host.go`, `internal/ui/detail`), code with a `source` (`code.go`), `yaml`, `logs` and `terminal` (`tools.go`, `app/paneltools.go`). This is N4.15 | done; the log of several pods (`logs.selector`) says that it is not there yet |
+| N4.11 | Host blocks: `metadata`, `related`, `events` (`host.go`, `internal/ui/detail`), code with a `source` (`code.go`), `yaml`, `logs` and `terminal` (`tools.go`, `app/paneltools.go`). This is N4.15 | done |
 | N4.12 | `chart` (this is N6.5; `chart.go`, 7.9.2) | done, but for PromQL, which klados has no source for yet (plugin UI T25) |
 
 **How to add a block.** In a new file:
@@ -1702,8 +1702,8 @@ Enter in the list goes into the tab, Ctrl+E edits the YAML from any tab.
 
 **Where a template leads.** `openPanel` with `logs`, `terminal`, `yaml` or `edit` goes to
 that tab of the page of its target, on the container it names; `open` in a `page` gives
-the object the whole page; a link opens the browser. Port-forwards, the logs of
-several pods, the overview of a cluster and the pages of plugins are not there yet,
+the object the whole page; a link opens the browser. Port-forwards,
+the overview of a cluster and the pages of plugins are not there yet,
 and a toast says so.
 
 **What loading plugins would need**, which `boot.Options.Plugins` does for tests
@@ -1784,7 +1784,8 @@ both); `internal/native/app/toolbar.go` draws them. The dialog is that of 7.5.2.
 **Gate.** Checks green; the owner's hour in vim, htop and a long log; the
 fast drag-selection lag in the log view investigated.
 
-Done: N5.1, N5.2, N5.3, N5.7, N5.9 and, but for the download, N5.4 (below).
+Done: N5.1 to N5.9 (below). Left: N5.10, and what 7.8.4 says that only a real
+display can show of N5.8.
 
 #### 7.8.1 Logs, as built (N5.1, N5.2, N5.4)
 
@@ -1842,10 +1843,11 @@ Done: N5.1, N5.2, N5.3, N5.7, N5.9 and, but for the download, N5.4 (below).
   ephemeral ones, in the order of time; new lines are counted while the user reads
   further up; 500,000 lines in
   place of 50,000; words that name a level are coloured from the start.
-- **Missing:** Download. What it needs is there: `chooseFile` in
-  `internal/native/app/export.go`; until then Ctrl+A and Ctrl+C take the log.
-  Colours by format (N5.5), logs of workloads (N5.6;
-  the web's "aggregate-logs"), the container from the list's containers column.
+- **Hidden,** a log is not read, whether its tab is behind another one, in the closed
+  bottom panel or behind the page: that costs nothing, and it goes on behind its last
+  line when somebody looks. What the cluster has no more by then is missing: of a pod
+  that was deleted meanwhile, or beyond a rotation, which a note in the log says.
+- **Missing:** the container from the list's containers column.
   A screen reader gets the number of lines and the last line in view, or the one
   that was found, as the log's description, not every line.
 
@@ -1910,7 +1912,7 @@ Done: N5.1, N5.2, N5.3, N5.7, N5.9 and, but for the download, N5.4 (below).
   (there always dark); 100,000 lines of scrollback in place of 10,000. As there: no
   question before a paste of many lines, and the size of the font, which is shared
   with the logs (`terminalFontSize` of the session, 8 to 24).
-- **Missing:** the terminal in a window of its own (N5.8). Not tried: real input methods, Wayland;
+- **Not tried:** real input methods, Wayland;
   under Xvfb the real binary was used with real key events. Searching for a word
   that is in every line of a full scrollback takes the UI goroutine 0.1 to 0.3 s,
   four times a second while output comes.
@@ -1923,8 +1925,7 @@ Done: N5.1, N5.2, N5.3, N5.7, N5.9 and, but for the download, N5.4 (below).
   is a helper pod from the wish for it to its end, `app/volume.go` its tab.
 - **A tab belongs to the window.** What it shows goes on behind another object, kind
   or cluster and in the list of clusters, and says so when its cluster goes away.
-  Hidden, it draws nothing; a log is still read, since the cluster may not have its
-  lines later, within the bounds of 7.8.1.
+  Hidden, it draws nothing, and a log is not read (7.8.1).
 - **Moving there.** Alt+J, or the arrow down beside the tabs of a pod (it has its room on every tab), moves the Logs or
   the Terminal tab as it is: the same view, with its lines, its place, its search and
   its shells. The page goes back to what it showed before. The menu of a pod in a list
@@ -1966,12 +1967,86 @@ Done: N5.1, N5.2, N5.3, N5.7, N5.9 and, but for the download, N5.4 (below).
 - **Otherwise than in the web app, on purpose:** a shell and a log move, where the web
   opens new ones; one tab for the shells of a pod; the container and the cluster are in
   every tab; closing a tab with a shell asks. The helper pod's shell opens by itself.
-- **Missing:** windows of their own (N5.8), YAML in the panel, logs of workloads (N5.6),
+- **Missing:** YAML in the panel,
   the dialog with options before a pod is made (`promptBeforeSpawn` asks only yes or
-  no), a warning when klados quits with shells open.
+  no).
 
 **Pictures**: `NATIVE_SCREENSHOTS=<dir>` with `TestScreensOfTheBottomPanel` and
 `TestScreensOfVolumes`.
+
+#### 7.8.4 Workload logs, formats, downloads and windows, as built (N5.4, N5.5, N5.6, N5.8)
+
+- **Where.** `internal/ui/podlogs` reads one pod (`Open`), the pods of a workload
+  (`OpenWorkload`) or those with some labels (`OpenSelected`; `set.go`);
+  `logview.Store.Merge` puts lines among those that are there, and `format.go` knows
+  the formats. `internal/logs/save.go` writes whole logs. In `internal/native/app`:
+  `savelog.go` the downloads, `windows.go` the windows.
+- **Logs of a workload** are the Logs tab of deployments, stateful sets, daemon sets
+  and replica sets (the web's "aggregate-logs"), also in the bottom panel, from the
+  menu of a row, and for `logs.selector` in templates. The pods are a list with the
+  terms of the selector, and what those cannot say is looked at in the client, so
+  `matchExpressions` count too (the web app takes only `matchLabels`).
+- **Pods come and go.** A new one is read from its start, the lines of one that is gone
+  stay. Each line begins with the letters of its pod (A to Z, AA and so on, for as long
+  as the view is there), its name without what all names begin with, and the container
+  if there are several names; the colour is only a help. The button with the number of
+  pods shows a switch for each, and for each name of a container: off, its lines are
+  hidden and its log is not read; on again, it goes on behind the last line.
+- **The order** is that of the times the kubelets wrote, whenever a line comes: one that
+  is late goes where it belongs, and what the user looks at, has found, selected or
+  opened stays. Clocks of nodes that differ show. The first lines come together, or
+  after 2 s without those of a node that does not answer. Of a container with older
+  lines nobody knows what came before its first one here, so nothing of the others is
+  shown from before that; further up it is as with one pod.
+- **Bounds.** 100 containers at once, and the notice says how many wait; 1,000 pods;
+  64 KB of each on their way, where one pod may have some megabytes; 500,000 lines or
+  128 MB in all, as with one pod.
+- **Formats.** Each line that is drawn is looked at by itself: JSON, logfmt, klog,
+  access logs (common, combined, Envoy's); keys, numbers, the level and the time have
+  colours. Levels are words, the letters of klog, the numbers of pino and the status of
+  a request. A line with colours of its own keeps them. "Formats" turns all of it off.
+  Lines out of sight cost nothing, a line about 1 µs, and only its first 16 KB count.
+- **A line that is JSON** has a mark before it. A click there, or Enter, opens its
+  fields below it, one in a row, strings with their line breaks; again folds it. Ctrl+Up
+  and Ctrl+Down go from line to line. Copying it copies the line as it was written. 1,000
+  fields, 4 KB of each value and 20 levels of depth are shown; control characters, and
+  those that turn the direction of a text, are written as `\u001b`. Nothing goes down
+  into the stack (`TestHostileLines`, `FuzzFormats`).
+- **Download** (the button, or the palette) reads all that the cluster has of what is
+  shown, not what klados read, in the order of the times: `[pod/container] line`, with
+  the time first if times are shown. The file is for the user alone. The status bar says
+  how far it is and has Stop; it goes on wherever the user goes, and a part of a file is
+  deleted. Of a pod that is gone the cluster has nothing: how many containers that were
+  is said.
+- **Windows** (Alt+W, or the button in the bottom panel). The tab goes there as it is:
+  the same view, with its lines, place and search, the same shells. Alt+J, "Put back" or
+  closing the window puts it back into the panel; Ctrl+W closes it for good, and asks if a
+  shell runs. A window has the mark of the preview, the read-only hint, the colours of
+  the main window as they are, and the keys of a tab; the rest is the main window's. All
+  windows are drawn on one goroutine. Going to a shell that is in a window (Alt+S) brings
+  its tab back: on Wayland a client cannot raise a window. Which tabs were out is not kept.
+- **Quitting** asks if shells still run, with or without windows; the windows end with the
+  main one. While it asks nothing has ended.
+- **What a flood costs** at 4K, 60 frames a second, 20 pods with 2,500 lines a second
+  each (`BenchmarkManyLogs`, on 2 cores that also have the fake cluster): a frame of the
+  whole window 2.1 ms, p95 2.7 ms, on the owner's machine with a load of 5 from other
+  work, and 3.2 and 4.9 ms with one of 7 to 10. Taking the lines in, which that does not
+  count, is 0.8 ms a frame. 49,900 lines a second were taken, 135 MB of heap with 500,000
+  lines. `BenchmarkFastLog` beside it: 2.9 and 4.3 ms, 3.0 and 3.8 ms; it was 5.1 and
+  7.3 ms before the painter was given no more of a row than its text.
+- **Otherwise than in the web app, on purpose:** letters beside the names; pods that come
+  later are there; order by time (there by arrival); containers can be switched off; one
+  switch for formats and levels; JSON opens; a tab that goes into a window keeps its
+  lines (there the log starts anew).
+- **Not tried on a real display**, which the tests cannot show: that the window opens
+  where the compositor wants it and takes the keyboard; drawing two windows at the pace of
+  two screens; a main window on another workspace while a log runs in a second one
+  (go-gui goes on with it after a second); a different scale for each screen; the taskbar
+  (both windows have the class `klados-native`); input methods in the second window.
+- **Missing:** the volume browser and templates in windows of their own; the container that
+  a template's `openPanel` names, for the logs of a workload.
+
+**Pictures**: `NATIVE_SCREENSHOTS=<dir>` with `TestScreensOfWorkloadLogs`.
 
 ### 7.9 Stage 6: events, overview, metrics
 
