@@ -166,9 +166,13 @@ func (l *List) drawBody(dc *gui.DrawContext, pinned bool) {
 			continue
 		}
 		dc.FilledRect(look.Snap(dc, x+s.W-1), 0, 1, dc.Height, l.c.Line)
+		w := s.W
+		if pinned {
+			w = min(w, dc.Width-x) // there may be no room for all of it
+		}
 		l.T.Rows(func(_ int, y float32, r *core.Row) {
 			if r != nil {
-				l.drawCell(dc, r, c, &r.Cells[i], x, look.Snap(dc, y), s.W, h)
+				l.drawCell(dc, r, c, &r.Cells[i], x, look.Snap(dc, y), w, h)
 			}
 		})
 	}
@@ -182,6 +186,21 @@ func (l *List) ink(c gui.Color) gui.Color {
 		return c.WithOpacity(0.5)
 	}
 	return c
+}
+
+// Solid is the colour of a bar, a dot or a square of a tone.
+func Solid(c *look.Colors, t core.Tone) gui.Color {
+	switch t {
+	case core.Neutral:
+		return c.Muted
+	case core.OK:
+		return c.Healthy
+	case core.Warn:
+		return c.Creating
+	case core.Bad:
+		return c.Failed
+	}
+	return c.Accent
 }
 
 func (l *List) drawCell(dc *gui.DrawContext, r *core.Row, col core.Column, c *core.Cell, x, y, w, h float32) {
@@ -207,11 +226,7 @@ func (l *List) drawCell(dc *gui.DrawContext, r *core.Row, col core.Column, c *co
 		by := y + h/2 - 3
 		dc.FilledRoundedRect(left, by, bar, 6, 3, l.c.Placeholder)
 		if c.Fraction > 0 {
-			color := l.c.Accent
-			if c.Tone != core.NoTone {
-				color = l.c.Tones[c.Tone].Text
-			}
-			dc.FilledRoundedRect(left, by, max(bar*c.Fraction, 6), 6, 3, l.ink(color))
+			dc.FilledRoundedRect(left, by, max(bar*c.Fraction, 6), 6, 3, l.ink(Solid(l.c, c.Tone)))
 		}
 		left, room = left+bar+8, room-bar-8
 	}
@@ -265,7 +280,7 @@ func (l *List) drawBadge(dc *gui.DrawContext, c *core.Cell, col core.Column, lef
 	}
 	tone := l.c.Tones[c.Tone]
 	if c.Dot {
-		dc.FilledCircle(left+dot/2, y+h/2, dot/2, l.ink(tone.Text))
+		dc.FilledCircle(left+dot/2, y+h/2, dot/2, l.ink(Solid(l.c, c.Tone)))
 		style := l.small
 		dc.Text(look.Snap(dc, left+2*badgePad), look.Snap(dc, y+(h-l.smallH)/2), text, style)
 		return

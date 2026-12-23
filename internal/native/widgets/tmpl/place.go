@@ -8,6 +8,7 @@ import (
 	"github.com/go-gui-org/go-glyph"
 	"github.com/go-gui-org/go-gui/gui"
 
+	rows "github.com/Vilsol/klados/internal/native/widgets/list"
 	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/panelview"
 )
@@ -68,18 +69,7 @@ func (at Place) tint(tone string, other gui.Color) gui.Color {
 
 // solid is the colour of a bar, a dot or a square of a tone.
 func (at Place) solid(tone string) gui.Color {
-	c := at.Colors
-	switch toneOf(tone) {
-	case list.Neutral:
-		return c.Muted
-	case list.OK:
-		return c.Healthy
-	case list.Warn:
-		return c.Creating
-	case list.Bad:
-		return c.Failed
-	}
-	return c.Accent
+	return rows.Solid(at.Colors, toneOf(tone))
 }
 
 // leaded is a style for a text of several lines, with some room between them.

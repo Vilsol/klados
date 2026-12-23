@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,8 +11,10 @@ import (
 	"github.com/MarvinJWendt/testza"
 	"github.com/adrg/xdg"
 	"github.com/go-gui-org/go-gui/gui"
+	"github.com/go-gui-org/go-gui/gui/backend/soft"
 	corev1 "k8s.io/api/core/v1"
 
+	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/resource"
 	"github.com/Vilsol/klados/internal/ui/detail"
@@ -84,13 +87,19 @@ func near(t *testing.T, writes bool, width, height int) (*user, *uitest.Cluster)
 	r.tabsOf = func(d *resource.Descriptor) []detail.Tab {
 		return slices.Insert(detail.Tabs(d), 1, detail.Tab{ID: "pods", Label: "Neighbours", Plugin: "tabler"})
 	}
+	if os.Getenv("NATIVE_SCREENSHOTS") != "" {
+		_, err := soft.NewRenderer(r.w, 1) // before anything is measured
+		testza.AssertNoError(t, err)
+	}
 	u := sit(t, r.w)
 	u.client = r
 	u.click("item", "prod")
 	u.click("button", "Name")
 	testza.AssertNotContains(t, u.titles(), "", "the cells of the template are no columns of the kind's list")
 	u.click("item", pod(0))
-	u.click("button", "Give the object the whole page")
+	if width > 800 { // else it has
+		u.click("button", "Give the object the whole page")
+	}
 	u.click("tab", "Neighbours")
 	u.sees("text", "40 items")
 	return u, m.Clusters["prod"]
@@ -152,6 +161,11 @@ func TestAUserAtATableOverAView(t *testing.T) {
 		u.sees("text", "40 pods are near")
 		u.press("Escape")
 		u.sees("text", "40 items")
+		u.types("nothing")
+		u.sees("text", "0 found")
+		u.click("button", "Clear filter")
+		u.sees("text", "40 items")
+		u.isAt("grid", "Near")
 	})
 	u.check("the order", func(u *user) {
 		u.click("button", "Name")
@@ -282,4 +296,35 @@ func TestAnEmptyTableOverAView(t *testing.T) {
 	u.sees("text", "Nobody is marked")
 	u.sees("text", "0 items")
 	u.sees("text", "Mark one in the other list.")
+}
+
+// TestScreensOfViewTables leaves pictures of them in NATIVE_SCREENSHOTS.
+func TestScreensOfViewTables(t *testing.T) {
+	if os.Getenv("NATIVE_SCREENSHOTS") == "" {
+		t.Skip("NATIVE_SCREENSHOTS names no directory")
+	}
+	for theme, th := range map[string]gui.Theme{"dark": look.ThemeDark, "light": look.ThemeLight} {
+		for _, width := range []int{620, 1600} {
+			u, prod := near(t, true, width, 860)
+			r, name := u.client, fmt.Sprintf("viewtable-%s-%d-", theme, width)
+			r.w.SetTheme(th)
+			for i, phase := range []corev1.PodPhase{corev1.PodPending, corev1.PodFailed, corev1.PodSucceeded} {
+				prod.SetPod(t, 3*i+3, func(p *corev1.Pod) { p.Status.Phase, p.Labels["mark"] = phase, "a mark that is much longer than its column" })
+			}
+			u.click("textbox", "Search Near")
+			u.press("Enter", "Down", "Down", "Space", "Down", "Space", "Down")
+			r.shot(name+"picked", 1)
+			u.press("Shift+F10")
+			r.shot(name+"menu", 1)
+			u.press("Escape")
+			u.click("textbox", "Search Near")
+			u.types("nothing like this")
+			u.sees("text", "0 found")
+			r.shot(name+"no-match", 1)
+			u.press("Escape")
+			u.click("tab", "Marked")
+			u.sees("text", "0 items")
+			r.shot(name+"empty", 1)
+		}
+	}
 }

@@ -3,6 +3,7 @@ package tmpl
 import (
 	"context"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/go-gui-org/go-gui/gui"
 
 	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/plugin/types"
 	"github.com/Vilsol/klados/internal/realtime"
@@ -28,6 +30,9 @@ type source struct {
 	rows, version int
 	state         realtime.SourceState
 	lists         []*opened
+	// more are cells that all rows have.
+	more  []string
+	cells []realtime.Cell
 }
 
 type opened struct {
@@ -55,12 +60,12 @@ func (s *source) OpenList(ctx context.Context, id cluster.ContextID, gvr string,
 }
 
 func (s *source) fill(o *opened) {
-	columns := realtime.NewColumnSet(1, []string{"cel:name", "cel:n"})
+	columns := realtime.NewColumnSet(1, append([]string{"cel:name", "cel:n"}, s.more...))
 	recs := make([]*realtime.Record, s.rows)
 	for i := range recs {
 		s.version++
 		name := fmt.Sprintf("pod-%03d", i)
-		recs[i] = &realtime.Record{UID: "u" + name, Name: name, Namespace: "shop", Version: uint64(s.version), Columns: columns, Cells: []realtime.Cell{realtime.StringCell(name), realtime.IntCell(int64(i))}}
+		recs[i] = &realtime.Record{UID: "u" + name, Name: name, Namespace: "shop", Version: uint64(s.version), Columns: columns, Cells: append([]realtime.Cell{realtime.StringCell(name), realtime.IntCell(int64(i))}, s.cells...)}
 	}
 	if s.rows > 0 || s.state != realtime.StateUnspecified {
 		o.Set(recs...)
@@ -242,4 +247,43 @@ func TestViewTableInAPageThatScrolls(t *testing.T) {
 	testza.AssertEqual(t, float32(32+5*36), height())
 	testza.AssertEqual(t, list.BodyRows, table.Body())
 	testza.AssertEqual(t, []string{"pod-000", "pod-001", "pod-002", "pod-003", "pod-004"}, slices.Compact(r.podsShown()))
+}
+
+// Every type of value in a cell, which only pictures show: NATIVE_SCREENSHOTS.
+func TestGalleryOfViewTables(t *testing.T) {
+	if os.Getenv("NATIVE_SCREENSHOTS") == "" {
+		t.Skip("NATIVE_SCREENSHOTS names no directory")
+	}
+	str, raw := realtime.StringCell, func(s string) realtime.Cell { return realtime.JSONCell([]byte(s)) }
+	var columns, ids []string
+	var cells []realtime.Cell
+	add := func(label, kind, main, options string, parts ...any) {
+		var of []string
+		for i := 0; i < len(parts); i += 2 {
+			id := "cel:" + label + parts[i].(string)
+			of = append(of, fmt.Sprintf(`%q:%q`, parts[i], id))
+			ids, cells = append(ids, id), append(cells, parts[i+1].(realtime.Cell))
+		}
+		columns = append(columns, fmt.Sprintf(`{"id":%q,"label":%q,"sort":"cel:n","cell":{"t":%q,"main":%q,"options":{%s},"parts":{%s}}}`, label, label, kind, main, options, strings.Join(of, ",")))
+	}
+	add("Mono", "text", "text", `"mono":true`, "text", str("sha256:0a1b2c"))
+	add("Tone", "text", "text", `"tone":"warn"`, "text", str("watch out"))
+	add("Dot", "badge", "badge", `"variant":"dot"`, "badge", str("Ready"), "tone", str("ok"))
+	add("Chips", "chips", "chips", ``, "chips", raw(`["http","grpc","metrics","admin"]`))
+	add("Progress", "progress", "progress", ``, "progress", realtime.DoubleCell(0.42))
+	add("Meter", "meter", "meter.value", `"unit":"bytes"`, "meter.value", str("950Mi"), "meter.max", str("1Gi"))
+	add("Ref", "ref", "ref", `"showKind":true`, "ref", raw(`{"kind":"Node","name":"n1","gvr":"core.v1.nodes"}`))
+	add("Since", "duration", "since", ``, "since", str("2026-12-20T10:12:00Z"))
+	add("Failed", "number", "number", ``, "number", str("x"))
+	add("Empty", "text", "text", `"empty":"none"`, "text", str(""))
+	for theme, th := range map[string]gui.Theme{"dark": look.ThemeDark, "light": look.ThemeLight} {
+		for _, width := range []int{280, 1640} {
+			r := newRig(t, width, 420, page(""))
+			r.w.SetTheme(th)
+			r.p.opt.Site.Reads = &source{Cluster: r.cluster, rows: 40, state: realtime.StateLive, more: ids, cells: cells}
+			r.set(page(strings.Replace(viewTableOf("0", `,"search":true,"footer":"A footer of the template","select":"multi","rowActions":[{"t":"action","k":"0:row:a","id":"a","label":"Restart","kind":"patch","mutates":true},{"t":"action","k":"0:row:b","id":"b","label":"Drain","kind":"patch","mutates":true,"intent":"danger"},{"t":"action","k":"0:row:c","id":"c","label":"More of it","kind":"patch","mutates":true}]`), `"columns":[`, `"columns":[`+strings.Join(columns, ",")+",", 1)))
+			r.later(time.Second)
+			r.shoot(fmt.Sprintf("view-values-%s-%d", theme, width))
+		}
+	}
 }

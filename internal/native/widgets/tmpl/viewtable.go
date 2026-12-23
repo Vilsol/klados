@@ -40,9 +40,9 @@ type viewed struct {
 	src   backend.List // nil while nobody looks
 	stop  context.CancelFunc
 	asked backend.Query
-	// search is as typed.
-	search string
-	frame  uint64
+	// search is as typed, sent what of it the list knows.
+	search, sent string
+	frame        uint64
 }
 
 func (at Place) viewTable(k string, d *model.BlockTable) gui.View {
@@ -143,9 +143,12 @@ func (v *viewed) rest() {
 
 func (v *viewed) view() gui.View {
 	at, t, d := v.at, v.l.T, v.t.Table
-	if v.search != t.Filter() {
+	if v.search != v.sent {
 		t.SetFilter(v.search)
+	} else {
+		v.search = t.Filter() // which the list can clear
 	}
+	v.sent = v.search
 	v.actions()
 	grid := v.l.Rows(at.Window)
 
