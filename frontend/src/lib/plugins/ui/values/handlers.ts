@@ -18,6 +18,9 @@ export interface ValueHandlers {
   onfilter?: (gvr: string, key: string, value: string) => void;
   /** Show more entries of the list k: as many as next says. */
   onmore?: (k: string, next: string) => void;
-  /** Fetch a Secret value's base64 data (PLUGIN_UI.md 4.3.16). */
-  reveal?: (secret: ValueSecret) => Promise<string>;
+  /**
+   * Fetch a Secret value's base64 data, to show it or only to copy it (PLUGIN_UI.md
+   * 4.3.16). It is there only while somebody can see the panel.
+   */
+  reveal?: (secret: ValueSecret, copy: boolean) => Promise<string>;
 }

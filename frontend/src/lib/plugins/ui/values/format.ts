@@ -136,23 +136,53 @@ const utf8 = new TextDecoder("utf-8", {fatal: true});
 const lenient = new TextDecoder("utf-8");
 
 /** A Secret value for display: text when asked or when it is valid UTF-8, else a hex preview. */
-export function decodeSecretValue(b64: string, decode: "text" | "hex" | "auto" = "auto"): {text: string; isText: boolean} {
+export interface SecretText {
+  text: string;
+  isText: boolean;
+  /** Of the value itself. */
+  bytes: number;
+}
+
+export function decodeSecretValue(b64: string, decode: "text" | "hex" | "auto" = "auto"): SecretText {
   let bytes: Uint8Array;
   try {
     bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
   } catch {
-    return {text: "(not base64)", isText: false};
+    return {text: "(not base64)", isText: false, bytes: 0};
   }
   if (decode === "text") {
-    return {text: lenient.decode(bytes), isText: true};
+    return {text: lenient.decode(bytes), isText: true, bytes: bytes.length};
   }
   if (decode === "auto") {
     try {
-      return {text: utf8.decode(bytes), isText: true};
+      return {text: utf8.decode(bytes), isText: true, bytes: bytes.length};
     } catch {
-      // Not UTF-8: a hex preview, as SecretValue.svelte draws it.
+      // Not UTF-8: a hex preview.
     }
   }
   const hex = Array.from(bytes.subarray(0, 32), (b) => b.toString(16).padStart(2, "0")).join(" ");
-  return {text: bytes.length > 32 ? `${hex} …` : hex, isText: false};
+  return {text: bytes.length > 32 ? `${hex} …` : hex, isText: false, bytes: bytes.length};
+}
+
+/** How much of a revealed value is drawn (SecretChars and SecretLines in internal/ui/panelview). */
+const SECRET_CHARS = 64 << 10;
+const SECRET_LINES = 1000;
+
+/** What to draw of a value, and a note when that is not all of it. */
+export function secretStart({text, isText, bytes}: SecretText): {text: string; note?: string} {
+  const size = `${bytes.toLocaleString("en")} ${bytes === 1 ? "byte" : "bytes"}`;
+  if (!isText) {
+    return bytes ? {text, note: `Not text, ${size}. Copy gives its base64`} : {text};
+  }
+  let end = Math.min(text.length, SECRET_CHARS);
+  for (let at = -1, lines = 0; lines < SECRET_LINES; lines++) {
+    at = text.indexOf("\n", at + 1);
+    if (at < 0) {
+      break;
+    }
+    if (lines === SECRET_LINES - 1 && at < text.length - 1) {
+      end = Math.min(end, at);
+    }
+  }
+  return end < text.length ? {text: text.slice(0, end), note: `This is the beginning of ${size}. Copy gives all of it`} : {text};
 }

@@ -215,6 +215,11 @@ type Backend interface {
 	// RefusedRevision says that another state took that one's place.
 	PanelText(ctx context.Context, req services.PanelTextRequest, fn func(string, error))
 
+	// RevealSecret gives the base64 of a value of a Secret that a panel's state
+	// offers to reveal, or why not, once; as for PanelText, that state may be gone.
+	// For a click of the user only: klados writes down each call.
+	RevealSecret(ctx context.Context, req services.SecretRequest, fn func(string, error))
+
 	// OnTopics gives every event published from now on on the named topics
 	// (CLAUDE.md, "Events"), one after another, none skipped. It is for news
 	// that no other method gives.

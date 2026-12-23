@@ -29,7 +29,7 @@ const gvrBudgets, gvrWidgets = "policy.v1.poddisruptionbudgets", "example.com.v1
 // all is a cluster with every kind that has a panel, and some nodes.
 func all() map[string]synthetic.Config {
 	cfg := uitest.Pods(30)
-	cfg.BareKinds, cfg.Count[synthetic.GVRConfigMaps] = 2, 1
+	cfg.BareKinds, cfg.Count[synthetic.GVRConfigMaps], cfg.Count[synthetic.GVRSecrets] = 2, 1, 1
 	return map[string]synthetic.Config{"prod": cfg}
 }
 

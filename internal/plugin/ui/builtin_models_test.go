@@ -93,6 +93,7 @@ func TestBuiltinModels_ManyEntries(t *testing.T) {
 			return map[string]any{"name": fmt.Sprintf("v%d", i+1), "served": true, "storage": i == n-1}
 		})}},
 		"configmap":      {"data": quantities, "binaryData": quantities},
+		"secret":         {"data": quantities},
 		"serviceaccount": {"secrets": list(n, named), "imagePullSecrets": list(n, named)},
 		"service":        {"spec": map[string]any{"selector": quantities, "ports": list(n, func(i int) map[string]any { return map[string]any{"port": int64(i + 1)} })}},
 	}

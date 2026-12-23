@@ -230,7 +230,7 @@ client hand-builds none of them. `docs/PLUGIN_UI.md` section 12, rows 11 to
 | A03 | Service endpoints | 1 | 135 | `GetResource` | Template with `lookup` of the Endpoints; ports table with `rowActions` → port-forward (row 14) |
 | A04 | Ingress rules | 1 | 88 | object only | Template (row 15) |
 | A05 | ConfigMap data | 1 | 71 | object only | Template, `code` block |
-| A06 | Secret data with reveal and copy | 3 | 254 | `GetResource` (values come from the API server, not the cache) | Template `secret` value (row 17); reveal fetches from the server |
+| A06 | Secret data with reveal and copy | 3 | 254 | `RevealSecret` (values come from the API server, not the cache) | Template `secret` value (row 17); reveal fetches from the server |
 | A07 | Node conditions | 1 | 62 | object only | Template, `conditions` |
 | A08 | Node drain progress | 1 | 135 | `GetReport`, `CancelDrain`, drain topics | Template over an operation (6.3 of the plugin UI spec), or a small native view if operations are late |
 | A09 | RBAC rules | 1 | 40 | object only | Template |
@@ -1515,7 +1515,7 @@ lines of YAML with its cases.
 | N4.17 | A07 Node conditions, A09 RBAC rules, A10 Role binding, A14 CRD summary, A22 Webhook configurations | done |
 | N4.18 | A02 Deployment details, A04 Ingress rules, A16 NetworkPolicy rules, A17 EndpointSlice addresses | done; A02 was in no descriptor and is a new tab, Details |
 | N4.19 | A03 Service endpoints, A13 CSI driver capabilities, A25 Validation warning banner | A03 done, live where the Svelte panel asked once; A13 and A25 open: A25 needs a slot above the tab bar (below) |
-| N4.20 | A05 ConfigMap data, A06 Secret data, A15 CRD schema browser | A05 done; A06 and A15 open: A06 needs the `secret` value (T24) on the native side, A15 the live form (T27) |
+| N4.20 | A05 ConfigMap data, A06 Secret data, A15 CRD schema browser | A05 and A06 done; A15 open: it needs the live form (T27) |
 | N4.21 | A11 ServiceAccount, A24 Pod diagnosis banner | A11 done; A24 open: a slot above the tab bar, `events` as data |
 | N4.22 | A08 Node drain, A27 Plugin settings | open; operations (6.3, T18) and the `settings` slot (T27) |
 | N4.23 | A01 Overview tab | open, last: overview fields of descriptors and plugins in one block, `labels` with `patch`, container cards with `openPanel`; `RunAction` for `@klados` |

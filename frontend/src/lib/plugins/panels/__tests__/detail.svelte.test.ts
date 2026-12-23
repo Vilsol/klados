@@ -6,10 +6,11 @@ import {RealtimeClient} from "$lib/realtime/client";
 import type {TemplateEntry} from "../../template-entry";
 import type {PanelModel} from "../../ui/model";
 
-const {RunAction} = vi.hoisted(() => ({RunAction: vi.fn()}));
+const {RunAction, RevealSecret} = vi.hoisted(() => ({RunAction: vi.fn(), RevealSecret: vi.fn()}));
 vi.mock("$api/github.com/Vilsol/klados/internal/services/pluginservice.js", async (original) => ({
   ...(await original<Record<string, unknown>>()),
   RunAction,
+  RevealSecret,
   ListPlugins: vi.fn().mockResolvedValue([]),
 }));
 vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({GetResource: vi.fn(), ListResources: vi.fn(), GetResourceRaw: vi.fn(), UpdateResource: vi.fn()}));
@@ -216,6 +217,29 @@ describe("klados' own templates", () => {
     expect(screen.getByText("hello")).toBeTruthy();
     expect(screen.queryByText("a does not exist")).toBeNull();
     expect(screen.getByText(/no longer exists in the cluster/)).toBeTruthy();
+  });
+
+  it("drop what they revealed when nobody sees them", async () => {
+    RevealSecret.mockResolvedValue(btoa("hunter2"));
+    render(DetailHarness, {client, node: node("a"), panels: ["overview", "secret"]});
+    await fireEvent.click(tab("Data"));
+    await show("secret", {blocks: [{t: "fields", k: "0", items: [{label: "password", value: {t: "secret", key: "password", name: "a", namespace: "shop"}}]}]});
+    const windowHidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    const looks = {
+      "another tab": async (away: boolean) => fireEvent.click(tab(away ? "Overview" : "Data")),
+      "another window": async (away: boolean) => {
+        windowHidden.mockReturnValue(away);
+        return fireEvent(document, new Event("visibilitychange"));
+      },
+    };
+    for (const [name, look] of Object.entries(looks)) {
+      await fireEvent.click(screen.getByRole("button", {name: "Reveal value of password"}));
+      await waitFor(() => expect(screen.queryByText("hunter2"), name).toBeTruthy());
+      await look(true);
+      expect(document.body.innerHTML, name).not.toContain("hunter2");
+      await look(false);
+      expect(document.body.innerHTML, name).not.toContain("hunter2");
+    }
   });
 
   // The tab bar is there before anything is asked of the server.

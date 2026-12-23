@@ -1391,15 +1391,35 @@ A Secret value, masked until the user reveals it.
 | `secret` | `{key: CEL<string>, name?: CEL<string>, namespace?: CEL<string>}`; name and namespace default to the panel's object when it is a Secret | required |
 | `decode` | `text`, `hex`, `auto` | `auto`: text if valid UTF-8, else a hex preview, as `SecretValue.svelte` |
 
-- **Reveal:** the value draws as `••••••` with Reveal and Copy. Reveal
-  fetches the value through `GetResource`, because the cache blanks
-  Secret data (`REALTIME_REDESIGN.md` 5.3).
-- **Never in CEL.** The value is never bound to an expression and never in
-  the model before the reveal. It hides again after 60 s or when the panel
-  closes.
-- **Audit:** each reveal is logged at INFO with the plugin, the Secret and
-  the key.
-- **Permission:** `get` on `core.v1.secrets`.
+- **Reveal and Copy** (T33, as built) go one way, `PluginService.RevealSecret`
+  (an RPC of that name; `Backend.RevealSecret` in the native client). The request
+  names the state of the panel on screen, as an action's does, and the Secret's
+  namespace, name and key; the answer is the base64 as the cluster has it, read
+  from the API server, because the Stores have only the keys
+  (`REALTIME_REDESIGN.md` 5.3). It is refused when that state offered no such value
+  (`ui.Result.Secrets`), when the manifest does not declare `get` on
+  `core.v1.secrets`, whatever the loader let through, and when the panel's own
+  Secret is another one of its name by now. It is a read, so read-only clusters
+  have it. Copy asks for the value again, also when it is on screen.
+- **Where the value is.** In that one answer, and then in the window that asked:
+  in what is drawn, until the user hides it, looks at another tab, closes the
+  panel or hides the browser's window, and until the Secret changes (`rev` in the
+  model, for the panel's own Secret; of another Secret klados does not see that).
+  There is no time limit. It is in no expression, model, message of the realtime
+  session, log, error or name of a control, and other windows have nothing of it.
+  What client-go says of an answer that it cannot read quotes it, so an error is
+  klados' own words or the API server's. Once revealed it is text, which a screen
+  reader reads. The clipboard is the system's, and klados keeps nothing of it.
+- **Long values.** The first 64 KiB or 1,000 lines are drawn, with a note of how
+  long it is; Copy has all of it. What is not text shows its first 32 bytes as hex,
+  and is copied as base64.
+- **Audit:** each request has a line at INFO, `secret value read` or `secret value
+  refused`: for what (`reveal`, `copy`), client, plugin, template, cluster, and the
+  Secret with its UID and the key, those only once it was read.
+- **Permission:** `get` on `core.v1.secrets`. klados' own panel (`@klados`) has it
+  by the user's click alone.
+- **Not in the rows of a view table:** they are not in the panel's state. The cell
+  stays masked, without buttons.
 - **Accessibility:** buttons named "Reveal value of tls.crt" and "Copy
   value of tls.crt".
 
@@ -3053,7 +3073,7 @@ Where 4.2 and 4.3 left the web renderer a choice, `frontend/src/lib/plugins/ui/v
 10. **ref** is a `button` with `role="link"`: the parent navigates. Its description is the kind; `showKind`'s prefix is part of the name, as it is visible. `onClick` is ignored on `ref`, `link`, `chips`, `labels` and `secret`, which are controls of their own.
 11. **link** is an anchor with `target="_blank"` and `rel="noopener noreferrer"`; `onexternal` replaces the default on the desktop. The renderer checks the scheme as well as `safe`; an unsafe link shows its URL as text.
 12. **image** draws only `/plugins/…` paths; anything else draws its alt text.
-13. **secret.** `reveal` returns the base64 data; the value is decoded as text, hex (a 32-byte preview) or auto, copied as text or, when it is not text, as base64, and dropped after 60 s or on unmount.
+13. **secret.** `reveal` returns the base64 data; the value is decoded as text, hex (a 32-byte preview) or auto, copied as text or, when it is not text, as base64. The parent takes `reveal` back while nobody can see the panel, and what was shown is dropped (4.3.16).
 14. **sparkline** is an inline SVG line, not uPlot, to stay a leaf. A usage sparkline gets its points from the parent and is pending until it has some. Its name reads "CPU, min 80m, max 240m, latest 120m": the renderer does not know the window.
 15. **Icons** are the schema's 123 names, generated from lucide-svelte 1.0.1 (ISC; the Feather-derived ones MIT) into `icons.ts` (about 21 KB, 6 KB gzipped). A name the renderer lacks draws a dashed box with the icon's name in its tooltip. Sizes: xs 12 px, s 14, m 16, l 20, xl 24.
 16. **Numbers** align to the end in tables; the table (T23) does that, not the value.
@@ -5722,7 +5742,7 @@ Wave 1 is `ui/1.0`; wave 2 is `ui/1.1`.
 | T30 | Slots: detailTab, overviewField, listColumn (Projector columns), contextMenu, objectAction. **Done** (4.17) | `internal/plugin/columns.go`, `internal/plugin/ui/slots.go`, `frontend/src/lib/plugins/panels/`, `ResourceDetail.svelte` | T11, T23 |
 | T31 | Slots: command, statusBar, headerWidget, sidebarEntry, page route, overviewCard, listBanner. **Done** (4.18) | `internal/plugin/ui/slots.go`, `frontend/src/lib/plugins/`, frontend routes and layout | T30 |
 | T32 | Slots: settings form, createForm with YAML preview | `PluginSettings.svelte`, `CreateResourceDialog` | T29 |
-| T33 | `secret` value: reveal flow and audit | `internal/plugin/ui/`, frontend | T21, T15 |
+| T33 | `secret` value: reveal flow and audit (done: 4.3.16) | `internal/plugin/ui/`, frontend | T21, T15 |
 | T34 | CLI: `klados plugin check [--watch]`, `preview [--serve]` | `cmd/` (from `spikes/pluginui/cmd/preview`) | T6, T8 |
 | T35 | CLI: `klados plugin test`, `init --ui`; SDK `uitest` | `cmd/`, `sdk/go` | T34 |
 | T36 | Conformance harness (14.5): fixtures, model goldens, web accessibility projection, keyboard scripts | `testdata/ui-conformance/`, `frontend/src/lib/plugins/ui/__tests__/` | T23 |

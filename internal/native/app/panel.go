@@ -13,6 +13,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/native/widgets/tmpl"
+	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/plugin/ui/model"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/resource"
@@ -63,6 +64,9 @@ func (a *App) openPanel(p *page, tab detail.Tab) *panelTab {
 		Handlers: tmpl.Handlers{
 			Open: func(_ *gui.Window, ref *model.Ref) { a.openRef(ref) }, External: a.openLink, Filter: func(_ *gui.Window, gvr, key, value string) { a.sh.OpenFiltered(gvr, "label:"+key+"="+value) },
 			Action: t.do, SelectTab: t.selectTab, Text: t.text,
+			Reveal: func(secret *model.ValueSecret, copies bool, done func(string, error)) {
+				a.reveal(t.page.o.Ctx, t.shown, secret, copies, done)
+			},
 		},
 		Input: func(in realtime.PanelInput) {
 			if t.live != nil {
@@ -141,6 +145,24 @@ func (a *App) readText(ctx context.Context, of realtime.PanelRequest, shown func
 			return
 		}
 		done(text, err)
+	})
+}
+
+// reveal reads a value of a Secret of the state that a panel shows, or shows
+// meanwhile.
+func (a *App) reveal(ctx context.Context, shown func() (services.ActionRequest, bool), secret *model.ValueSecret, copies bool, done func(string, error)) {
+	of, _ := shown()
+	a.b.RevealSecret(ctx, services.SecretRequest{
+		Plugin: of.Plugin, Slot: of.Slot, Template: of.Template, Context: of.Context, Revision: of.Revision, TargetUID: of.TargetUID, Copy: copies,
+		Secret: ui.SecretKey{Namespace: panelview.Or(secret.Namespace, ""), Name: panelview.Or(secret.Name, ""), Key: panelview.Or(secret.Key, "")},
+	}, func(value string, err error) {
+		if refusal, ok := errors.AsType[*services.ActionRefusal](err); ok && refusal.Code == services.RefusedRevision {
+			if now, ok := shown(); ok && now.Revision != of.Revision {
+				a.reveal(ctx, shown, secret, copies, done)
+				return
+			}
+		}
+		done(value, err)
 	})
 }
 

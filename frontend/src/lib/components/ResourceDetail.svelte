@@ -34,7 +34,6 @@
   import LiveEventsPanel from "$lib/realtime/components/detail/LiveEventsPanel.svelte";
   import LivePodDiagnosisBanner from "$lib/realtime/components/detail/LivePodDiagnosisBanner.svelte";
   import LiveRelatedPanel from "$lib/realtime/components/detail/LiveRelatedPanel.svelte";
-  import LiveSecretPanel from "$lib/realtime/components/detail/LiveSecretPanel.svelte";
   import LiveYamlEditor from "$lib/realtime/components/detail/LiveYamlEditor.svelte";
 
   type PanelComponent = Component<KubernetesResource>;
@@ -48,7 +47,6 @@
     ["logs", LogsPanel as PanelComponent],
     ["terminal", TerminalPanel as PanelComponent],
     ["aggregate-logs", AggregateLogsPanel as PanelComponent],
-    ["secret", LiveSecretPanel as PanelComponent],
     ["drain", NodeDrainTab as PanelComponent],
     ["csi-capabilities", CSICapabilitiesPanel as PanelComponent],
     ["crd-schema", CRDSchemaPanel as PanelComponent],
@@ -367,8 +365,6 @@
           <PanelCmp {obj} {ctxName} {namespace} {name} initialContainer={panelContainer} />
         {:else if panel === 'service'}
           <PanelCmp {obj} {ctxName} />
-        {:else if panel === 'configmap' || panel === 'secret'}
-          <div class="overflow-auto h-full"><PanelCmp {obj} /></div>
         {:else if panel === 'serviceaccount'}
           <div class="overflow-auto h-full"><PanelCmp {obj} {ctxName} /></div>
         {:else if panel === 'csi-capabilities'}

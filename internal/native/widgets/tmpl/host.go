@@ -111,6 +111,7 @@ func (at Place) host(k, block, before, after string, ref *model.Ref, draw func(a
 // Rest stops what the panel reads by itself, for as long as nobody looks at it:
 // View goes on with it. What it showed stays.
 func (p *Panel) Rest() {
+	clear(p.secrets)
 	for _, h := range p.hosts {
 		h.Stop()
 		if h.tool != nil {

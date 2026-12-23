@@ -84,6 +84,8 @@ var kinds = []kindInfo{
 	bare("policy", "v1", "poddisruptionbudgets", "PodDisruptionBudget", "budget", true),
 	bare("autoscaling", "v2", "horizontalpodautoscalers", "HorizontalPodAutoscaler", "scaler", true),
 	bare("storage.k8s.io", "v1", "storageclasses", "StorageClass", "class", false),
+	bare("storage.k8s.io", "v1", "csidrivers", "CSIDriver", "driver", false),
+	bare("snapshot.storage.k8s.io", "v1", "volumesnapshotclasses", "VolumeSnapshotClass", "snapclass", false),
 	bare("rbac.authorization.k8s.io", "v1", "rolebindings", "RoleBinding", "binding", true),
 	bare("rbac.authorization.k8s.io", "v1", "clusterrolebindings", "ClusterRoleBinding", "clusterbinding", false),
 	bare("rbac.authorization.k8s.io", "v1", "roles", "Role", "role", true),

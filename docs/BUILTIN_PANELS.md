@@ -92,6 +92,9 @@ the next.
 - **Long texts.** `code` with a `title` has a header with the language, the size
   and Copy, and fetches what is long. `language: auto` goes by the title. A value
   that the cache blanks (`binaryData`) is a `source` in a collapsed section.
+- **A value of a Secret** is a `secret` value: the template has its key, and the
+  user's click its content (`docs/PLUGIN_UI.md`, 4.3.16). `layout: inline` puts it
+  under its label with all of the width.
 - **Boxes.** A section or card costs 32 px of a drawer; a wide table does
   better with its own `title`.
 - **A `labels` value** that is not of the object's own labels needs

@@ -62,6 +62,7 @@ type rig struct {
 	clipboard string
 	done      []string // what the handlers were asked for
 	reveal    func(b64 string, err error)
+	copies    bool
 	texts     []func(text string, err error) // those asked for
 	klados    klados
 	toasts    Toasts
@@ -198,7 +199,7 @@ func newRigIn(t testing.TB, width, height int, data, dir string) *rig {
 				did("text " + k)
 				r.texts = append(r.texts, done)
 			},
-			Reveal: func(_ *model.ValueSecret, done func(string, error)) { r.reveal = done },
+			Reveal: func(_ *model.ValueSecret, copy bool, done func(string, error)) { r.reveal, r.copies = done, copy },
 		},
 	})
 	t.Cleanup(r.p.Close)
