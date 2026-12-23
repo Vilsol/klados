@@ -12,6 +12,7 @@ import (
 	"github.com/Vilsol/slox"
 	"github.com/go-gui-org/go-gui/gui"
 
+	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/native/widgets/list"
 	"github.com/Vilsol/klados/internal/plugin/ui/model"
@@ -50,7 +51,7 @@ type added struct {
 	again  time.Time       // when a frame is on its way (lookAgain)
 	// sideOpen are the groups in the sidebar whose entries were in sight.
 	sideOpen map[string]bool
-	wasUp    bool
+	was      cluster.ConnectionStatus // of the cluster on screen
 	// ups counts how often the cluster on screen came up, and frames those that
 	// were drawn.
 	ups, frames int
@@ -267,8 +268,10 @@ func (a *App) settleSlots(w *gui.Window) {
 // slotsChanged takes in that the plugins, or the connection, are others now:
 // what a plugin had goes with it, also where nobody looks.
 func (a *App) slotsChanged() {
-	if up := a.up(); up != a.added.wasUp {
-		if a.added.wasUp = up; up {
+	snap := a.sh.Snapshot()
+	// Also from connecting to connected: what was asked too early ended.
+	if kc, _ := snap.Context(snap.Active); kc.Status != a.added.was {
+		if a.added.was = kc.Status; shell.ConnectionOf(kc).Up {
 			a.added.ups++
 		}
 	}

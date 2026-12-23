@@ -148,8 +148,14 @@ func TestCreate_HasTheFormsOfThePlugins(t *testing.T) {
 			u.client.openDraft(u.w, true, k)
 		}
 	}
+	u.sees("button", "Template ConfigMap") // which moves the others
 	u.click("button", "A note, a form of the plugin tuned")
-	u.until("the YAML of the form", func() bool { u.look(); return strings.Contains(u.manifest(), "name: maintenance") })
+	form := func() bool { u.look(); return strings.Contains(u.manifest(), "name: maintenance") }
+	u.until("the YAML of the form", form)
+	f := u.client.draft
+	f.m.Use(0) // the template of the kind may come later
+	f.changed(u.w)
+	testza.AssertTrue(t, form())
 }
 
 func TestShots_PluginSettings(t *testing.T) {

@@ -218,6 +218,9 @@ func (f *draft) changed(w *gui.Window) {
 		return
 	}
 	f.text.Changed(w)
+	if f.led() {
+		f.maker.write() // the template of the kind came after it
+	}
 	if f.m.Stage != f.stage {
 		if f.stage = f.m.Stage; f.stage != manifest.Sending {
 			f.at = 0
