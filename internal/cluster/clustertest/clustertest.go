@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
 
@@ -48,7 +50,7 @@ func ServeConns(t testing.TB, h http.Handler, conn func(context.Context, net.Con
 	srv.EnableHTTP2 = true
 	srv.Config.ErrorLog = log.New(io.Discard, "", 0)
 	srv.StartTLS()
-	o := &Outage{t: t, backend: srv.Listener.Addr().String(), addr: "127.0.0.1:0", speaks: make(chan struct{}), conns: map[net.Conn]struct{}{}}
+	o := &Outage{t: t, backend: srv.Listener.Addr().String(), addr: ownAddr(), speaks: make(chan struct{}), conns: map[net.Conn]struct{}{}}
 	close(o.speaks)
 	o.listen()
 	t.Cleanup(func() {
@@ -57,6 +59,16 @@ func ServeConns(t testing.TB, h http.Handler, conn func(context.Context, net.Con
 		srv.Close()
 	})
 	return o
+}
+
+// ownAddr is on a loopback address of its own, where the system has more than
+// one. While the network refuses connections its port is free: the server of a
+// test in another process that got it would answer in place of the outage.
+func ownAddr() string {
+	if runtime.GOOS != "linux" {
+		return "127.0.0.1:0"
+	}
+	return fmt.Sprintf("127.%d.%d.%d:0", 1+rand.IntN(254), rand.IntN(256), 1+rand.IntN(254))
 }
 
 // URL is the server's address, the same through every outage.

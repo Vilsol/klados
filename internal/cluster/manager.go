@@ -823,6 +823,7 @@ func (m *Manager) Connect(ctx context.Context, contextRef string) error {
 
 	go conn.monitor.run(conn.connCtx)
 	m.runHooks(hooks, id)
+	m.infoChanged(id)
 
 	return nil
 }
@@ -1052,8 +1053,8 @@ func (m *Manager) connectionLocked(ref string) (*Connection, bool) {
 // permissions, metrics sources and resources, now and after every recovery,
 // and its component health and CRD changes while activated. (Whether the
 // cluster is there is watched for every connection; see Connect.) Idempotent:
-// for an activated connection it only has the monitor try again now if the
-// cluster is not usable.
+// for an activated connection it only tells the permissions again, and has the
+// monitor try again now if the cluster is not usable.
 func (m *Manager) Activate(ctx context.Context, contextRef string) error {
 	m.mu.Lock()
 	conn, ok := m.connectionLocked(contextRef)
@@ -1064,9 +1065,14 @@ func (m *Manager) Activate(ctx context.Context, contextRef string) error {
 	}
 	refused := conn.link != nil && conn.Status == StatusError
 	if conn.activated {
+		perms, fetched := conn.Permissions, conn.permsFetched
 		m.mu.Unlock()
 		if refused {
 			conn.link.retry(false)
+		}
+		if fetched {
+			// For whoever asks: a page that was loaded again has not heard them.
+			m.emitTopic(conn.ID, "cluster:%s:permissions", perms)
 		}
 		return nil
 	}
@@ -1223,6 +1229,20 @@ func (m *Manager) emitDiscovery(ctx context.Context, conn *Connection) {
 			delete(m.discovering, conn)
 		}
 		m.mu.Unlock()
+	}
+}
+
+// needDiscovery discovers the resources of a connected context that nobody has
+// activated: a list of it (a plugin's, one whose page was there before the
+// connection) waits for them.
+func (m *Manager) needDiscovery(id ContextID) {
+	m.mu.RLock()
+	conn := m.connections[id]
+	_, done := m.discoveryFailed[id]
+	needed := conn != nil && conn.link != nil && !done && m.discovering[conn] == nil
+	m.mu.RUnlock()
+	if needed {
+		go m.emitDiscovery(FailFast(conn.connCtx), conn)
 	}
 }
 

@@ -1,11 +1,14 @@
 package cluster
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -530,6 +533,9 @@ func (t *linkTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			try = req.WithContext(wire.on(ctx, op))
 		}
 		resp, err := t.send(try, p, false)
+		if err == nil && t.pooled && !how.streams && endsByItself(req) {
+			err = l.whole(ctx, resp)
+		}
 		if err == nil {
 			op.read(func() { op.answered = true })
 			// client-go sends again whatever is answered with this header. A write
@@ -555,6 +561,45 @@ func (t *linkTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			return nil, err
 		}
 	}
+}
+
+// maxWhole is up to which size an answer is read before a call gets it: more
+// than any object, and than the list of a node's pods.
+const maxWhole = 4 << 20
+
+// endsByItself: a read that is no stream (a watch, a log, or whatever a proxied
+// server answers).
+func endsByItself(req *http.Request) bool {
+	s := strings.Split(req.URL.Path, "/")
+	log := len(s) > 3 && s[len(s)-1] == "log" && s[len(s)-3] == "pods"
+	return req.Method == http.MethodGet && !opensTunnel(req) && !req.URL.Query().Has("watch") && !log && !slices.Contains(s, "proxy")
+}
+
+// whole reads the body of an answer, so that a connection that breaks in the
+// middle of it fails the attempt and not the caller, which cannot send the
+// read again. A longer answer than maxWhole is passed on as it comes.
+func (l *link) whole(ctx context.Context, resp *http.Response) error {
+	if resp.Body == nil || resp.ContentLength > maxWhole {
+		return nil
+	}
+	var read bytes.Buffer
+	n, err := io.CopyN(&read, resp.Body, maxWhole)
+	if n == maxWhole {
+		resp.Body = struct {
+			io.Reader
+			io.Closer
+		}{io.MultiReader(&read, resp.Body), resp.Body}
+		return nil
+	}
+	_ = resp.Body.Close()
+	if err != io.EOF {
+		if ctx.Err() == nil {
+			l.doubt()
+		}
+		return err
+	}
+	resp.Body = io.NopCloser(&read)
+	return nil
 }
 
 // rewound is req with its body from the start, for another attempt after

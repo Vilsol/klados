@@ -282,14 +282,16 @@ func (v *View) lint(t string) ([]editor.Diagnostic, error) {
 	return schema.Validate(text.New(t), docs, wrong, func(string, string) *schema.Schema { return v.schema.Load() }), nil
 }
 
-// wantSchema reads the schema of the kind, once.
+// wantSchema has the schema of the kind read, unless it is or is being read.
 func (v *View) wantSchema() {
 	if v.asked || v.opt.Kind == "" {
 		return
 	}
 	v.asked = true
 	v.backend.Schema(v.ctx, cluster.ContextID(v.ref.Context), backend.Kind{GVR: v.ref.GVR, Kind: v.opt.Kind}, func(got map[string]any, err error) {
-		if s := schema.OfKind(got); err == nil && s != nil {
+		if err != nil {
+			v.asked = false // whoever needs it next asks again
+		} else if s := schema.OfKind(got); s != nil {
 			v.schema.Store(s)
 			v.opt.Recheck()
 		}

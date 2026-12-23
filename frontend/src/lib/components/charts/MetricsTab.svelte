@@ -51,7 +51,8 @@
     capabilityError = null;
     GetCapabilities(ctxName)
       .then((cap) => {
-        capability = cap as unknown as MetricsCapability;
+        // The event may have come before, with what was found meanwhile.
+        capability ??= cap as unknown as MetricsCapability;
       })
       .catch((err: unknown) => {
         capabilityError = err instanceof Error ? err.message : String(err);

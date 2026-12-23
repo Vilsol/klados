@@ -43,8 +43,10 @@ describe("portForwardStore", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     handler = undefined;
-    vi.mocked(Events.On).mockImplementation(((_name: string, cb: (ev: {data?: unknown}) => void) => {
-      handler = cb;
+    vi.mocked(Events.On).mockImplementation(((name: string, cb: (ev: {data?: unknown}) => void) => {
+      if (name.startsWith("portforward:")) {
+        handler = cb;
+      }
       return vi.fn();
     }) as unknown as typeof Events.On);
   });
@@ -58,6 +60,17 @@ describe("portForwardStore", () => {
 
     expect(portForwardStore.byContext.ctx[0].status).toBe("active");
     expect(mockListForwards).toHaveBeenCalledTimes(1);
+    release();
+  });
+
+  it("keeps the newest state when an older list comes after it", async () => {
+    let answer: (list: ForwardSpec[]) => void = () => {};
+    mockListForwards.mockReturnValue(new Promise((r) => (answer = r)));
+    const subscribed = portForwardStore.subscribe("ctx");
+    handler?.({data: [fwd("active")]});
+    answer([fwd("connecting")]);
+    const release = await subscribed;
+    expect(portForwardStore.byContext.ctx[0].status).toBe("active");
     release();
   });
 

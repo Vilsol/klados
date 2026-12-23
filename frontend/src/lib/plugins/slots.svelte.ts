@@ -35,6 +35,7 @@ import type {PluginContext} from "$lib/plugins/types/context.js";
 import {type TemplateEntry, templateEntries, type TemplateSlot, type WirePlugin} from "$lib/plugins/template-entry";
 import {ListResources, GetResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
 import {serverMessage} from "$lib/utils/errors";
+import {Order} from "$lib/utils/order";
 
 export type {PermsSummary};
 
@@ -122,6 +123,8 @@ class SlotRegistry {
   /** The status of each installed plugin, with its error; undefined until they are known. */
   statuses = $state.raw<Record<string, {status: string; error?: string}> | undefined>(undefined);
   readonly #contexts = new Map<string, Readonly<PluginContext>>();
+  readonly #lists = new Order();
+  readonly #slots = new Order();
 
   getDetailTabs(gvr: string): RegisteredDetailTab[] {
     return this.detailTabs.filter((t) => t.gvr === gvr);
@@ -185,8 +188,12 @@ class SlotRegistry {
   }
 
   async loadPlugins(): Promise<void> {
+    const newest = this.#lists.ask();
     try {
       const plugins: PluginInfo[] = (await ListPlugins()) ?? [];
+      if (!newest()) {
+        return;
+      }
       this.templates = templateEntries(plugins as unknown as WirePlugin[]);
       this.statuses = Object.fromEntries(plugins.map((p) => [p.name, {status: p.status, error: p.error}]));
       this.perms = Object.fromEntries(plugins.map((p): [string, PermsSummary] => [p.name, p.permissions ?? ({} as PermsSummary)]));
@@ -198,6 +205,7 @@ class SlotRegistry {
 
   async initFromBackend(): Promise<void> {
     const plugins = this.loadPlugins();
+    const newest = this.#slots.ask();
     try {
       const [tabs, cmds, overviewFields, listColumns, contextMenuItems, headerWidgets, statusBarWidgets]: [
         DetailTabEntry[],
@@ -216,6 +224,9 @@ class SlotRegistry {
         GetPluginHeaderWidgets(),
         GetPluginStatusBarWidgets(),
       ]);
+      if (!newest()) {
+        return;
+      }
       this.detailTabs = (tabs ?? []).map((t) => ({
         pluginName: t.pluginName ?? "",
         gvr: t.gvr ?? "",
