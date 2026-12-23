@@ -228,6 +228,7 @@ type Block struct {
 	Steps       []Step        `json:"steps,omitzero"`
 	Nodes       []*TreeNode   `json:"nodes,omitzero"`
 	ExpandDepth *int          `json:"expandDepth,omitzero"`
+	Graph       *Graph        `json:"graph,omitzero"`
 	Order       string        `json:"order,omitzero"`
 	Orientation string        `json:"orientation,omitzero"`
 	More        int           `json:"more,omitzero"`

@@ -424,6 +424,30 @@ detailTab "Flux"
 
 </details>
 
+<details><summary><a href="../../testdata/ui-conformance/models/flux-ui/kustomization-status/searched">searched</a></summary>
+
+```text
+detailTab "Flux"
+  field "Ready": Ready (ok)
+  field "Revision": main@sha1:4f2c9e1a7b3d5c8e0f1a2b3c4d5e6f708192a3b4
+  field "Source": GitRepository/flux-system
+  field "Interval": 10m
+  field "Path": ./clusters/prod/apps
+  field "Prune": Yes
+  field "Target namespace": shop
+  field "Depends on": [flux-system/infrastructure] [cert-manager/cert-manager]
+  field "Last reconciled": 2026-12-15T11:52:10Z
+  condition "Ready": True, ReconciliationSucceeded, Applied revision: main@sha1:4f2c9e1a7b3d5c8e0f1a2b3c4d5e6f708192a3b4, 2026-12-15T11:52:10Z
+  condition "Healthy": True, Succeeded, Health check passed in 4.2s, 2026-12-15T11:52:14Z
+  table "Inventory (4 objects)": Kind | Name | Namespace | API version
+    row: Deployment | checkout | shop | apps/v1
+  button "Reconcile now": patch
+  button "Suspend": patch, asks Suspend apps?
+  button "Open source": open
+```
+
+</details>
+
 <details><summary><a href="../../testdata/ui-conformance/models/flux-ui/kustomization-status/second-window">second-window</a></summary>
 
 ```text
@@ -697,6 +721,65 @@ contextMenu "Copy Node Name"
 
 </details>
 
+## node-annotator: maintenance-note
+
+```yaml
+# A form in klados' create dialog, for ConfigMaps. The plugin proposes the object;
+# the user sees its YAML, and klados creates it.
+schema: ui/1.0
+slot: createForm
+id: maintenance-note
+label: Maintenance note
+gvr: core.v1.configmaps
+blocks:
+  - text: A note for whoever looks at the nodes while you work on them.
+  - form:
+      id: note
+      inputs:
+        - {id: name, label: Name, type: text, format: dns1123Subdomain, required: true, default: "'maintenance'"}
+        - {id: namespace, label: Namespace, type: namespacePicker, required: true, placeholder: Where}
+        - {id: note, label: Note, type: textarea, required: true, maxLength: 500}
+        - {id: urgent, label: Urgent, type: toggle}
+      submit:
+        label: Create note
+        apply:
+          object: >-
+            {'apiVersion': 'v1', 'kind': 'ConfigMap',
+             'metadata': {'name': input.name, 'namespace': input.namespace, 'labels': {'node-annotator.klados.io/note': 'true'}},
+             'data': {'note': input.note, 'urgent': string(input.urgent)}}
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/node-annotator/maintenance-note/default">default</a></summary>
+
+```text
+createForm "Maintenance note"
+  text: A note for whoever looks at the nodes while you work on them.
+  form "note"
+    input "Name": text, maintenance, required
+    input "Namespace": namespacePicker, required, This field is required.
+    input "Note": textarea, required, This field is required.
+    input "Urgent": toggle
+    button "Create note": apply
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/node-annotator/maintenance-note/typed">typed</a></summary>
+
+```text
+createForm "Maintenance note"
+  text: A note for whoever looks at the nodes while you work on them.
+  form "note"
+    input "Name": text, swap, required
+    input "Namespace": namespacePicker, shop, required
+    input "Note": textarea, Disk is swapped
+on Monday, required
+    input "Urgent": toggle, true
+    button "Create note": apply
+```
+
+</details>
+
 ## node-annotator: node-annotator-header
 
 ```yaml
@@ -813,6 +896,157 @@ detailTab "Annotations"
     rows: of core.v1.nodes
     button "Open": open
   when empty: No nodes found
+```
+
+</details>
+
+## node-annotator: node-usage
+
+```yaml
+# Not migrated from a component: charts, a metric data source and Markdown as the
+# host reads them.
+schema: ui/1.0
+slot: detailTab
+id: node-usage
+label: Usage
+gvr: core.v1.nodes
+data:
+  alerts: {metric: {query: 'ALERTS{alertstate="firing",node="${metadata.name}"}'}}
+  load: {metric: {query: 'node_load1{node="${metadata.name}"}', type: range, range: 15m}}
+blocks:
+  - when: "data.alerts.size() > 0"
+    callout:
+      title: "${string(data.alerts.size())} alerts fire"
+      tone: warn
+      body:
+        markdown: |
+          ${data.alerts.map(a, '- **' + a.labels.alertname + '** (' + a.labels.severity + ')').join('\n')}
+
+          See the [runbooks](https://runbooks.example.com/node).
+  - fields:
+      items:
+        - {label: Load, value: {sparkline: {metric: load}}}
+        - {label: Load now, value: {number: "data.load[0].points[data.load[0].points.size() - 1].v"}}
+  - chart:
+      kind: area
+      series:
+        - {label: CPU, usage: cpu}
+        - {label: Requested, query: 'sum(kube_pod_container_resource_requests{resource="cpu",node="${metadata.name}"})', unit: cpu}
+      markers:
+        - {value: "quantity(status.allocatable.cpu)", label: allocatable, tone: warn}
+  - chart:
+      kind: stackedArea
+      unit: bytes
+      height: s
+      series:
+        - {label: Memory, query: 'sum by (namespace) (container_memory_working_set_bytes{node="${metadata.name}",container!=""})'}
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/node-annotator/node-usage/in-trouble">in-trouble</a></summary>
+
+```text
+detailTab "Usage"
+  field "Load": (error: ui/node-usage.yaml:10:27: Prometheus refuses the query: 1:5: parse error)
+  field "Load now": (error: ui/node-usage.yaml:24:46: ui/node-usage.yaml:10:27: Prometheus refuses the query: 1:5: parse error)
+  chart: area, auto, 6h
+    series "CPU": 2 points
+    series "Requested": 0 points, error: ui/node-usage.yaml:29:38: Prometheus refuses the query: 1:5: parse error
+  chart: stackedArea, bytes, 6h
+    series "Memory": 0 points, loading
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/node-annotator/node-usage/no-prometheus">no-prometheus</a></summary>
+
+```text
+detailTab "Usage"
+  callout: unavailable: data source alerts is unavailable: klados found no Prometheus on this cluster
+  field "Load": (unavailable: data source load is unavailable: klados found no Prometheus on this cluster)
+  field "Load now": (unavailable: data source load is unavailable: klados found no Prometheus on this cluster)
+  chart: area, auto, 1h
+    series "CPU": 2 points
+    series "Requested": 0 points, unavailable: klados found no Prometheus on this cluster
+  chart: stackedArea, bytes, 1h
+    series "Memory": 0 points, unavailable: klados found no Prometheus on this cluster
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/node-annotator/node-usage/ready">ready</a></summary>
+
+```text
+detailTab "Usage"
+  callout "2 alerts fire": warn, NodeDiskFull (critical) x y (<b>) See the runbooks.
+  field "Load": sparkline of
+  field "Load now": 1.50
+  chart: area, auto, 1h
+    series "CPU": 3 points
+    series "Requested": 3 points
+  chart: stackedArea, bytes, 1h
+    series "Memory shop": 3 points
+    series "Memory kube-system": 3 points
+```
+
+</details>
+
+## node-annotator: settings
+
+```yaml
+# The plugin's settings page. Values, defaults and rules are those of
+# extensions.settings.schema in the manifest; an input is a setting by its id.
+schema: ui/1.0
+slot: settings
+id: settings
+label: Settings
+blocks:
+  - form:
+      id: settings
+      inputs:
+        - {id: refreshInterval, label: Refresh interval, type: number, help: "Seconds between two looks at a node"}
+        - {id: showTaintCount, label: Show the taint count, type: toggle}
+        - id: healthThreshold
+          label: A node is healthy when it is
+          type: select
+          style: radio
+          options:
+            - {value: any, label: There}
+            - {value: ready, label: Ready}
+            - {value: ready-no-pressure, label: "Ready, and under no pressure"}
+        - {id: highlightColor, label: Highlight color, type: text}
+        - {id: useToken, label: Report with a token, type: toggle}
+        - {id: token, label: Token, type: text, sensitive: true, required: true, when: input.useToken}
+      submit: {label: Save, saveSettings: true}
+```
+
+<details><summary><a href="../../testdata/ui-conformance/models/node-annotator/settings/first">first</a></summary>
+
+```text
+settings "Settings"
+  form "settings"
+    input "Refresh interval": number, 30, Seconds between two looks at a node
+    input "Show the taint count": toggle, true
+    input "A node is healthy when it is": select, ready
+    input "Highlight color": text, #22c55e
+    input "Report with a token": toggle, true
+    input "Token": text, required, This field is required.
+    button "Save": saveSettings
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/models/node-annotator/settings/saved">saved</a></summary>
+
+```text
+settings "Settings"
+  form "settings"
+    input "Refresh interval": number, 45, Seconds between two looks at a node
+    input "Show the taint count": toggle, false
+    input "A node is healthy when it is": select, ready
+    input "Highlight color": text
+    input "Report with a token": toggle, true
+    input "Token": text, Saved. Type to replace it.
+    button "Save": saveSettings
 ```
 
 </details>
@@ -2721,7 +2955,7 @@ detailTab "Token & Secrets"
     row: mirror-login
   table "Associated Bindings (this namespace)": Kind | Name
   empty: None found, but not all could be read
-  table: error: serviceaccount.yaml:44:13: data source clusterRoleBindings failed: Not permitted: list on rbac.authorization.k8s.io.v1.clusterrolebindings
+  table: error: serviceaccount.yaml:46:13: data source clusterRoleBindings failed: Not permitted: list on rbac.authorization.k8s.io.v1.clusterrolebindings
   note: Only 20000 of the 35000 rolebindings were searched.
 ```
 
@@ -2873,6 +3107,51 @@ detailTab
       button "Dashboard": external
     card "Bad"
       button "Bad": external
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/render/chart">chart</a></summary>
+
+```text
+detailTab
+  chart: line, auto, 1h
+    series "CPU web": 4 points
+    series "CPU sidecar": 4 points
+  chart: area, bytes, 1h
+    series "Memory": 3 points
+  chart: stackedArea, count
+    series "Ready": 3 points
+    series "Failed": 3 points
+    series "Queries": 0 points, unavailable: klados found no Prometheus on this cluster. Its address can be given in the cluster's settings
+    series "Broken": 0 points, error: ui/tab.yaml:8:37: Prometheus refuses the query: 1:3: parse error
+    series "Slow": 0 points, loading
+  chart: bar, ratio
+    series "Errors": 3 points
+    series "Errors": 1 point
+  chart
+    series "Nothing": 0 points
+  chart
+    series "Waits": 0 points, loading
+  chart
+    series "Alone": 0 points, error: no such key: spec
+  section "Several lines"
+    chart: count
+      series "Requests pod-00": 2 points
+      series "Requests pod-01": 2 points
+      series "Requests pod-02": 2 points
+      series "Requests pod-03": 2 points
+      series "Requests pod-04": 2 points
+      series "Requests pod-05": 2 points
+      series "Requests pod-06": 2 points
+      series "Requests pod-07": 2 points
+      series "Requests pod-08": 2 points
+      series "Requests pod-09": 2 points
+      series "Requests pod-10": 2 points
+      series "Requests pod-11": 2 points
+      series "Requests pod-12": 2 points
+      series "Requests pod-13": 2 points
+      series "Requests pod-14": 2 points
 ```
 
 </details>
@@ -3199,7 +3478,29 @@ detailTab "List"
 detailTab
   section "About"
     text: Certificate expired The certificate is no longer valid. Renew it with cmctl renew web-tls. What to check The issuer is ready The DNS name resolves shop.example.com See the documentation, https://bank.example.comor this. <img src=x onerror=alert(1)> stays text renewBefore: 360h # 15 days
- Renewal starts by itself. Severity After warning 21 days critical 7 days
+ Renewal starts by itself. Severity After warning 21 days critical 7 days the third The logo cert-manager stands here, this one does not.
+```
+
+</details>
+
+<details><summary><a href="../../testdata/ui-conformance/render/paged-table">paged-table</a></summary>
+
+```text
+detailTab "Paged table"
+  table "Inventory (3,412)": Name | State | Pruned
+    row: web-100 | Ready (ok) | Pruned
+      button "Copy": copy
+    row: web-101 | Ready (ok) | Pruned
+      button "Copy": copy
+    row: web-102 | Failed (error) | Pruned
+      button "Copy": copy
+      text: Applied by the last reconciliation
+    row: web-103 | Ready (ok) | Pruned
+      button "Copy": copy
+  table "Nothing found": Name | State | Pruned
+  empty: Nothing is applied
+  table "Nothing there": Name | State | Pruned
+  empty: Nothing is applied
 ```
 
 </details>

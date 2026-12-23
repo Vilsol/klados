@@ -1,0 +1,1 @@
+ui/tab.yaml:6:54: /blocks/0/graph/source/ownership/kinds/0: batch.v1.jobs is not in permissions.resources (what objects own needs list and watch); add {"group": "batch", "version": "v1", "resource": "jobs", "verbs": ["list", "watch"]} to permissions.resources

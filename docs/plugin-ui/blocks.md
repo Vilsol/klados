@@ -6,7 +6,7 @@
 
 A block is a part of a panel, one under the other. Its type is the key that it has.
 
-[text](#text) · [markdown](#markdown) · [callout](#callout) · [emptyState](#emptystate) · [fields](#fields) · [stats](#stats) · [code](#code) · [diff](#diff) · [section](#section) · [group](#group) · [tabs](#tabs) · [columns](#columns) · [grid](#grid) · [card](#card) · [repeat](#repeat) · [table](#table) · [list](#list) · [tree](#tree) · [conditions](#conditions) · [timeline](#timeline) · [steps](#steps) · [events](#events) · [logs](#logs) · [chart](#chart) · [terminal](#terminal) · [related](#related) · [metadata](#metadata) · [yaml](#yaml) · [form](#form) · [actions](#actions)
+[text](#text) · [markdown](#markdown) · [callout](#callout) · [emptyState](#emptystate) · [fields](#fields) · [stats](#stats) · [code](#code) · [diff](#diff) · [section](#section) · [group](#group) · [tabs](#tabs) · [columns](#columns) · [grid](#grid) · [card](#card) · [repeat](#repeat) · [table](#table) · [list](#list) · [tree](#tree) · [conditions](#conditions) · [timeline](#timeline) · [steps](#steps) · [events](#events) · [logs](#logs) · [chart](#chart) · [graph](#graph) · [terminal](#terminal) · [related](#related) · [metadata](#metadata) · [yaml](#yaml) · [form](#form) · [actions](#actions)
 
 ## Fields of all
 
@@ -53,7 +53,7 @@ expr: true
 ```
 
 ```text
-text: The **web** site
+text: The web site
 ```
 
 ## callout
@@ -468,7 +468,7 @@ A table with exactly one source: view (a live, virtualised realtime View whose c
 | `table.defaultSort` | object |  | The initial sort. Default: the first column of a view; rows stand in the order of their list. |
 | `table.defaultSort.column` | [Id](shapes.md#id) |  | Required. A column id. |
 | `table.defaultSort.desc` | boolean | `false` | Descending. |
-| `table.search` | boolean |  | A search box. Default: true for view and paged sources. |
+| `table.search` | boolean |  | A search box. Default: true for a view, and for a paged table of more than 20 rows. |
 | `table.select` | `none` \| `single` \| `multi` | `none` | Row selection. |
 | `table.rowKey` | CEL |  | Default: metadata.uid for views, else index. |
 | `table.onRowClick` | [action](actions.md) |  | A non-mutating action, row bound. Default for views: open the row object. |
@@ -527,17 +527,26 @@ item "web": registry.example.com/web:1.2
 
 ## tree
 
-A tree from an expression: roots, and children per node. Host sources (ownership, references) are ui/1.1. Object form. Accessibility: tree and treeitem. go-gui: Tree. Since ui/1.0.
+A tree from an expression: roots, and children per node; or of what klados finds: the fields of a schema, or objects that belong together (ui/1.1). Object form. Accessibility: tree and treeitem. go-gui: Tree. Since ui/1.0.
 
 | Field | Type | Default | |
 |---|---|---|---|
 | `tree` | any |  | The tree. |
-| `tree.source` | object |  | What klados makes the nodes of. |
-| `tree.source.schema` | CEL → map |  | Required. The schema, as in a CustomResourceDefinition. |
-| `tree.source.search` | CEL → string |  | Only the fields with this in their name, or at the end of their path, in the fields around them. |
+| `tree.source` | any |  | What klados makes the nodes of. |
+| `tree.source.schema` | CEL → map |  | The fields of an OpenAPI schema, as in a CustomResourceDefinition, with their types, those of a list or a map being those of what it holds. Below expandDepth they are read when the user opens the field above. |
+| `tree.source.search` | CEL → string |  | With schema: only the fields with this in their name, or at the end of their path, in the fields around them. |
+| `tree.source.ownership` | object |  | An object, what it owns, and what that owns. |
+| `tree.source.ownership.root` | CEL → ref |  | Required. The object it begins with. Another than self needs get on its kind, which has to be a constant. |
+| `tree.source.ownership.kinds` | list of [Gvr](shapes.md#gvr) |  | Required. The kinds of what is owned, in the order in which they are drawn. Each needs list and watch. |
+| `tree.source.ownership.depth` | integer |  | Levels below the root; as many as there are kinds when left out, at most 4. |
+| `tree.source.references` | object |  | An object, those it names, and those that they name. |
+| `tree.source.references.root` | CEL → ref |  | Required. The object it begins with. Another than self needs get on its kind, which has to be a constant. |
+| `tree.source.references.follow` | CEL → list |  | Required. The refs of the objects that belong below the object that is item. |
+| `tree.source.references.owned` | list of [Gvr](shapes.md#gvr) |  | Also what each object owns, of these kinds, as of ownership. Each needs list and watch. |
+| `tree.source.references.depth` | integer | `5` | Levels below the root. |
 | `tree.roots` | CEL → list |  | The top-level nodes. |
 | `tree.children` | CEL → list |  | A node's children, item bound. |
-| `tree.node` | object |  | How each node draws, item bound. |
+| `tree.node` | object |  | How each node draws, item bound. Of ownership and references, item is the object; without a node its kind and name are drawn, and it opens the object. |
 | `tree.node.label` | text |  | Required. Its label. |
 | `tree.node.value` | [value](values.md) |  | A value after the label. |
 | `tree.node.icon` | icon name |  | Its icon. |
@@ -714,8 +723,8 @@ A metrics chart. PromQL queries need permissions.metrics; usage needs nothing. O
 | `chart` | object |  | The chart. |
 | `chart.series` | list of any |  | Required. At most 8. |
 | `chart.series[].label` | text |  | Required. The legend text. |
-| `chart.series[].query` | string |  | PromQL; ${...} only inside a double-quoted label value. |
-| `chart.series[].usage` | `cpu` \| `memory` |  | metrics-server usage of the panel's object. |
+| `chart.series[].query` | string |  | PromQL; ${...} where metric.query takes it. Several results are several lines, named by the labels that differ. |
+| `chart.series[].usage` | `cpu` \| `memory` |  | What the panel's object uses in all, from Prometheus or metrics-server. |
 | `chart.series[].data` | CEL → list |  | Points as a list of {t, v}. |
 | `chart.series[].unit` | `cpu` \| `bytes` \| `count` \| `auto` | `auto` | This series' unit. |
 | `chart.kind` | `line` \| `area` \| `stackedArea` \| `bar` | `line` | The chart kind. |
@@ -738,7 +747,52 @@ chart:
 
 ```text
 chart: area, auto, 1h
-  series "CPU": cpu, 0 points
+  series "CPU": 0 points, loading
+```
+
+## graph
+
+Things and the lines between them, in layers along the direction of the lines. klados lays it out, so it is the same everywhere. Object form. Accessibility: the arrows go from node to node, Enter opens the object of one, and a button shows the graph as a list of the nodes with their lines. Web: SVG. go-gui: DrawCanvas. Since ui/1.1.
+
+| Field | Type | Default | |
+|---|---|---|---|
+| `graph` | any |  | The graph. |
+| `graph.nodes` | CEL → list |  | What there is. |
+| `graph.node` | object |  | How each node draws, item bound. Of a source, item is the object; without a node its kind and name are drawn, and it opens the object. |
+| `graph.node.id` | CEL → string |  | What edges call it. Of several nodes with one id the first is drawn. |
+| `graph.node.label` | text |  | Required. Its label. |
+| `graph.node.group` | text |  | Small text above the label: what kind of thing it is. |
+| `graph.node.badge` | [value](values.md) |  | A value beside the group. |
+| `graph.node.ref` | CEL → ref |  | An object it opens. |
+| `graph.node.tone` | `neutral` \| `ok` \| `warn` \| `error` \| `info` or CEL → string |  | Its tone. |
+| `graph.edges` | CEL → list |  | The lines: a list of {from, to, label?}, by the ids of the nodes; at most 1,000. |
+| `graph.source` | any |  | The objects that klados finds, with a line to each from what it was found by. |
+| `graph.source.ownership` | object |  | An object, what it owns, and what that owns. |
+| `graph.source.ownership.root` | CEL → ref |  | Required. The object it begins with. Another than self needs get on its kind, which has to be a constant. |
+| `graph.source.ownership.kinds` | list of [Gvr](shapes.md#gvr) |  | Required. The kinds of what is owned, in the order in which they are drawn. Each needs list and watch. |
+| `graph.source.ownership.depth` | integer |  | Levels below the root; as many as there are kinds when left out, at most 4. |
+| `graph.source.references` | object |  | An object, those it names, and those that they name. |
+| `graph.source.references.root` | CEL → ref |  | Required. The object it begins with. Another than self needs get on its kind, which has to be a constant. |
+| `graph.source.references.follow` | CEL → list |  | Required. The refs of the objects that belong below the object that is item. |
+| `graph.source.references.owned` | list of [Gvr](shapes.md#gvr) |  | Also what each object owns, of these kinds, as of ownership. Each needs list and watch. |
+| `graph.source.references.depth` | integer | `5` | Levels below the root. |
+| `graph.layout` | `layered-lr` \| `layered-tb` | `layered-lr` | The direction of the lines: to the right, or down. |
+| `graph.maxNodes` | integer | `150` | Nodes drawn at most. |
+| `graph.empty` | text or an [emptyState](blocks.md#emptystate) | `Nothing to show` | Shown with no nodes. |
+
+```yaml
+graph:
+  nodes: "[{'id': 'gateway'}, {'id': 'route'}]"
+  node:
+    id: item.id
+    label: ${item.id}
+  edges: "[{'from': 'gateway', 'to': 'route'}]"
+```
+
+```text
+node: gateway
+  line to "route"
+node: route
 ```
 
 ## terminal

@@ -204,7 +204,7 @@ func snippetTemplate(kind, slot, gvr, extra, body string) string {
 // lacks has a fallback it knows (section 9.2); the fallback replaces it.
 func TestNewerVocabularyWithFallbacks(t *testing.T) {
 	src := "schema: ui/1.4\nslot: detailTab\nid: tab\ngvr: apps.v1.deployments\nblocks:\n" +
-		"  - graph: {nodes: \"[]\", node: {id: item.id, label: x}}\n" +
+		"  - sankey: {nodes: \"[]\", node: {id: item.id, label: x}}\n" +
 		"    fallback: {text: \"Topology of ${metadata.name}\"}\n" +
 		"  - section:\n      title: More\n      blocks:\n        - picture: {fn: map}\n          fallback: {callout: {title: Map, body: Not drawn here}}\n"
 	set := loadPlugin(t, plugin(t, map[string]string{"ui/tab.yaml": src}), manifest(t, conformanceManifests["hello-plugin"]))

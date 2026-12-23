@@ -372,6 +372,9 @@ type Block struct {
 	// form: inputs and a submit.
 	Form *FormSpec `json:"form,omitempty"`
 
+	// graph: things and the lines between them.
+	Graph *GraphSpec `json:"graph,omitempty"`
+
 	// grid: auto-filled cards.
 	Grid *GridSpec `json:"grid,omitempty"`
 
@@ -2268,6 +2271,140 @@ func (j *Fragment) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+// A node of a graph.
+type GraphNode struct {
+	// A value beside the group.
+	Badge Value `json:"badge,omitempty"`
+
+	// Small text above the label: what kind of thing it is.
+	Group *Text `json:"group,omitempty"`
+
+	// What edges call it. Of several nodes with one id the first is drawn.
+	Id *CelString `json:"id,omitempty"`
+
+	// Its label.
+	Label Text `json:"label"`
+
+	// An object it opens.
+	Ref *CelRef `json:"ref,omitempty"`
+
+	// Its tone.
+	Tone *Tone `json:"tone,omitempty"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *GraphNode) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["label"]; raw != nil && !ok {
+		return fmt.Errorf("field label in GraphNode: required")
+	}
+	type Plain GraphNode
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = GraphNode(plain)
+	return nil
+}
+
+// As of a tree, exactly one of them.
+type GraphSource struct {
+	// An object, what it owns, and what that owns.
+	Ownership *OwnershipSource `json:"ownership,omitempty"`
+
+	// An object, those it names, and those that they name.
+	References *ReferencesSource `json:"references,omitempty"`
+}
+
+// A graph, exactly one of nodes, with node, or source.
+type GraphSpec struct {
+	// The lines: a list of {from, to, label?}, by the ids of the nodes; at most
+	// 1,000.
+	Edges *CelList `json:"edges,omitempty"`
+
+	// Shown with no nodes.
+	Empty Empty `json:"empty,omitempty"`
+
+	// The direction of the lines: to the right, or down.
+	Layout GraphSpecLayout `json:"layout,omitempty"`
+
+	// Nodes drawn at most.
+	MaxNodes int `json:"maxNodes,omitempty"`
+
+	// How each node draws, item bound. Of a source, item is the object; without a
+	// node its kind and name are drawn, and it opens the object.
+	Node *GraphNode `json:"node,omitempty"`
+
+	// What there is.
+	Nodes *CelList `json:"nodes,omitempty"`
+
+	// The objects that klados finds, with a line to each from what it was found by.
+	Source *GraphSource `json:"source,omitempty"`
+}
+
+type GraphSpecLayout string
+
+const GraphSpecLayoutLayeredLr GraphSpecLayout = "layered-lr"
+const GraphSpecLayoutLayeredTb GraphSpecLayout = "layered-tb"
+
+var enumValues_GraphSpecLayout = []interface{}{
+	"layered-lr",
+	"layered-tb",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *GraphSpecLayout) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_GraphSpecLayout {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_GraphSpecLayout, v)
+	}
+	*j = GraphSpecLayout(v)
+	return nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *GraphSpec) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	type Plain GraphSpec
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if v, ok := raw["empty"]; !ok || v == nil {
+		plain.Empty = "Nothing to show"
+	}
+	if v, ok := raw["layout"]; !ok || v == nil {
+		plain.Layout = "layered-lr"
+	}
+	if v, ok := raw["maxNodes"]; !ok || v == nil {
+		plain.MaxNodes = 150.0
+	}
+	if 300 < plain.MaxNodes {
+		return fmt.Errorf("field %s: must be <= %v", "maxNodes", 300)
+	}
+	if 1 > plain.MaxNodes {
+		return fmt.Errorf("field %s: must be >= %v", "maxNodes", 1)
+	}
+	*j = GraphSpec(plain)
+	return nil
+}
+
 // A grid.
 type GridSpec struct {
 	// The cells.
@@ -3539,6 +3676,53 @@ type Option interface{}
 // may read input, for dependent selects).
 type Options interface{}
 
+// An object and what it owns, by metadata.ownerReferences, kept up to date.
+type OwnershipSource struct {
+	// Levels below the root; as many as there are kinds when left out, at most 4.
+	Depth *int `json:"depth,omitempty"`
+
+	// The kinds of what is owned, in the order in which they are drawn. Each needs
+	// list and watch.
+	Kinds []Gvr `json:"kinds"`
+
+	// The object it begins with. Another than self needs get on its kind, which has
+	// to be a constant.
+	Root CelRef `json:"root"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *OwnershipSource) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["kinds"]; raw != nil && !ok {
+		return fmt.Errorf("field kinds in OwnershipSource: required")
+	}
+	if _, ok := raw["root"]; raw != nil && !ok {
+		return fmt.Errorf("field root in OwnershipSource: required")
+	}
+	type Plain OwnershipSource
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if plain.Depth != nil && 4 < *plain.Depth {
+		return fmt.Errorf("field %s: must be <= %v", "depth", 4)
+	}
+	if plain.Depth != nil && 1 > *plain.Depth {
+		return fmt.Errorf("field %s: must be >= %v", "depth", 1)
+	}
+	if plain.Kinds != nil && len(plain.Kinds) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "kinds", 1)
+	}
+	if len(plain.Kinds) > 8 {
+		return fmt.Errorf("field %s length: must be <= %d", "kinds", 8)
+	}
+	*j = OwnershipSource(plain)
+	return nil
+}
+
 type PanelKind string
 
 const PanelKindEdit PanelKind = "edit"
@@ -3774,6 +3958,61 @@ func (j *QuantityUnit) UnmarshalJSON(value []byte) error {
 		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_QuantityUnit, v)
 	}
 	*j = QuantityUnit(v)
+	return nil
+}
+
+// An object and those that it names, node by node, kept up to date. Each kind
+// needs get; an object of another kind is drawn with the reason why it was not
+// read.
+type ReferencesSource struct {
+	// Levels below the root.
+	Depth int `json:"depth,omitempty"`
+
+	// The refs of the objects that belong below the object that is item.
+	Follow CelList `json:"follow"`
+
+	// Also what each object owns, of these kinds, as of ownership. Each needs list
+	// and watch.
+	Owned []Gvr `json:"owned,omitempty"`
+
+	// The object it begins with. Another than self needs get on its kind, which has
+	// to be a constant.
+	Root CelRef `json:"root"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *ReferencesSource) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["follow"]; raw != nil && !ok {
+		return fmt.Errorf("field follow in ReferencesSource: required")
+	}
+	if _, ok := raw["root"]; raw != nil && !ok {
+		return fmt.Errorf("field root in ReferencesSource: required")
+	}
+	type Plain ReferencesSource
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if v, ok := raw["depth"]; !ok || v == nil {
+		plain.Depth = 5.0
+	}
+	if 5 < plain.Depth {
+		return fmt.Errorf("field %s: must be <= %v", "depth", 5)
+	}
+	if 1 > plain.Depth {
+		return fmt.Errorf("field %s: must be >= %v", "depth", 1)
+	}
+	if plain.Owned != nil && len(plain.Owned) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "owned", 1)
+	}
+	if len(plain.Owned) > 8 {
+		return fmt.Errorf("field %s length: must be <= %d", "owned", 8)
+	}
+	*j = ReferencesSource(plain)
 	return nil
 }
 
@@ -4691,34 +4930,23 @@ func (j *TreeNode) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// The fields of an OpenAPI schema with their types, those of a list or a map being
-// those of what it holds. Below expandDepth they are read when the user opens the
-// field above.
+// What klados makes the nodes of, exactly one of: the fields of an OpenAPI schema,
+// the objects that others own, or those that others name.
 type TreeSource struct {
-	// The schema, as in a CustomResourceDefinition.
-	Schema CelMap `json:"schema"`
+	// An object, what it owns, and what that owns.
+	Ownership *OwnershipSource `json:"ownership,omitempty"`
 
-	// Only the fields with this in their name, or at the end of their path, in the
-	// fields around them.
+	// An object, those it names, and those that they name.
+	References *ReferencesSource `json:"references,omitempty"`
+
+	// The fields of an OpenAPI schema, as in a CustomResourceDefinition, with their
+	// types, those of a list or a map being those of what it holds. Below expandDepth
+	// they are read when the user opens the field above.
+	Schema *CelMap `json:"schema,omitempty"`
+
+	// With schema: only the fields with this in their name, or at the end of their
+	// path, in the fields around them.
 	Search *CelString `json:"search,omitempty"`
-}
-
-// UnmarshalJSON implements json.Unmarshaler.
-func (j *TreeSource) UnmarshalJSON(value []byte) error {
-	var raw map[string]interface{}
-	if err := json.Unmarshal(value, &raw); err != nil {
-		return err
-	}
-	if _, ok := raw["schema"]; raw != nil && !ok {
-		return fmt.Errorf("field schema in TreeSource: required")
-	}
-	type Plain TreeSource
-	var plain Plain
-	if err := json.Unmarshal(value, &plain); err != nil {
-		return err
-	}
-	*j = TreeSource(plain)
-	return nil
 }
 
 // A tree, exactly one of roots, with node, or source.
@@ -4735,7 +4963,8 @@ type TreeSpec struct {
 	// Nodes drawn at most.
 	MaxNodes int `json:"maxNodes,omitempty"`
 
-	// How each node draws, item bound.
+	// How each node draws, item bound. Of ownership and references, item is the
+	// object; without a node its kind and name are drawn, and it opens the object.
 	Node *TreeNode `json:"node,omitempty"`
 
 	// The top-level nodes.

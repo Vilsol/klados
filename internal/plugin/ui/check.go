@@ -118,6 +118,17 @@ func (w *tw) check(elem string, n *node, path []string, sc scope, parentOwner, k
 				}
 			}
 		}
+	case "OwnershipSource", "ReferencesSource":
+		w.refKind(n.get("root"), append(slices.Clone(path), "root"), sc, "the root of a tree or graph", "get")
+		for _, key := range []string{"kinds", "owned"} {
+			if kinds := n.get(key); kinds != nil {
+				for i, k := range kinds.items {
+					g, _ := k.str()
+					w.needVerbs(k, append(slices.Clone(path), key, fmt.Sprint(i)), g, "what objects own", "list", "watch")
+				}
+			}
+		}
+		w.selfScopedOnly(n, path, "a walk from object to object")
 	case "BlockEvents":
 		if f := n.get("events").get("for"); f != nil {
 			at := append(slices.Clone(path), "events", "for")

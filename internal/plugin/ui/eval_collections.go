@@ -497,7 +497,12 @@ func (ev *ev) tree(t *pnode, s *bind, k string) *Block {
 	b.ExpandDepth = &expand
 	budget := min(max(t.litInt("maxNodes", 500), 1), 2000)
 	if src := t.child("source"); src != nil {
-		if b = ev.schemaTree(b, src, s, budget); b.State == "" && len(b.Nodes) == 0 {
+		if src.has("schema") {
+			b = ev.schemaTree(b, src, s, budget)
+		} else {
+			b = ev.walkTree(b, t, s, budget)
+		}
+		if b.State == "" && len(b.Nodes) == 0 {
 			b.Empty = ev.empty(t.get("empty"), s, k, "")
 		}
 		return b
@@ -524,22 +529,7 @@ func (ev *ev) tree(t *pnode, s *bind, k string) *Block {
 			budget--
 			is := s.withItem(nItem, x, i)
 			tn := &TreeNode{K: path + strconv.Itoa(i), Icon: nodeN.litString("icon")}
-			if r := ev.text(nodeN.get("label"), is); e.take(r) {
-				tn.Label = ev.out(r.str())
-			}
-			if tone, r := ev.tone(nodeN.get("tone"), is); e.take(r) {
-				tn.Tone = tone
-			}
-			if rf := nodeN.get("ref"); rf != nil {
-				if r := ev.eval(rf.expr, is); e.take(r) && !isEmpty(r.v) {
-					if ref, err := ev.ref(rf.expr, r.v); err != nil {
-						e.take(ev.fail(rf.expr, stError, err.Error(), "type"))
-					} else {
-						tn.Ref = ref
-					}
-				}
-			}
-			if e.failed() {
+			if tn.Label, tn.Tone, tn.Ref = ev.nodeLook(nodeN, is, &e); e.failed() {
 				return out
 			}
 			tn.Value = ev.value(nodeN.get("value"), is, valueCtx{key: k + "[" + tn.K + "]"})

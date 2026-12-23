@@ -261,7 +261,7 @@
         { "$ref": "#/$defs/BlockGrid" }, { "$ref": "#/$defs/BlockCard" }, { "$ref": "#/$defs/BlockRepeat" },
         { "$ref": "#/$defs/BlockTable" }, { "$ref": "#/$defs/BlockList" }, { "$ref": "#/$defs/BlockTree" }, { "$ref": "#/$defs/BlockConditions" },
         { "$ref": "#/$defs/BlockTimeline" }, { "$ref": "#/$defs/BlockSteps" },
-        { "$ref": "#/$defs/BlockEvents" }, { "$ref": "#/$defs/BlockLogs" }, { "$ref": "#/$defs/BlockChart" }, { "$ref": "#/$defs/BlockTerminal" },
+        { "$ref": "#/$defs/BlockEvents" }, { "$ref": "#/$defs/BlockLogs" }, { "$ref": "#/$defs/BlockChart" }, { "$ref": "#/$defs/BlockTerminal" }, { "$ref": "#/$defs/BlockGraph" },
         { "$ref": "#/$defs/BlockRelated" }, { "$ref": "#/$defs/BlockMetadata" }, { "$ref": "#/$defs/BlockYaml" },
         { "$ref": "#/$defs/BlockForm" }, { "$ref": "#/$defs/BlockActions" }
       ]
@@ -636,6 +636,34 @@
         "kind": { "enum": ["line", "area", "stackedArea", "bar"] }, "unit": { "enum": ["cpu", "bytes", "count", "auto", "ratio"] }, "range": { "enum": ["15m", "1h", "6h", "24h", "7d"], "description": "The time the series cover." }, "rangeKey": { "type": "string", "description": "The user can choose another range: the window tells the host with its tabs, under this key. Charts with the same key share the choice, the zoom and the cursor." }, "min": { "enum": ["zero", "auto"] }, "height": { "enum": ["s", "m", "l"] },
         "series": { "type": "array", "items": { "type": "object", "required": ["label"], "additionalProperties": false, "properties": { "label": { "type": "string" }, "unit": { "type": "string" }, "points": { "type": "array", "items": { "type": "object", "required": ["t", "v"], "additionalProperties": false, "properties": { "t": { "type": "string", "format": "date-time" }, "v": { "type": "number" } } } }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" } } } },
         "markers": { "type": "array", "items": { "type": "object", "required": ["value", "label"], "additionalProperties": false, "properties": { "value": { "type": "number" }, "label": { "type": "string" }, "tone": { "$ref": "#/$defs/Tone" } } } }
+      }
+    },
+    "BlockGraph": {
+      "type": "object", "description": "A graph as klados laid it out.", "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "required": ["graph"] }, "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "graph" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
+        "graph": { "$ref": "#/$defs/Graph" }, "empty": { "$ref": "#/$defs/Empty" }
+      },
+      "examples": [{ "t": "graph", "k": "g", "graph": { "layout": "layered-lr", "width": 216, "height": 80, "boxWidth": 184, "boxHeight": 48, "nodes": [{ "k": "a", "label": "a", "x": 16, "y": 16 }], "edges": [] } }]
+    },
+    "Graph": {
+      "type": "object", "description": "Where everything is, in pixels from the upper left corner. All boxes have one size.", "required": ["layout", "width", "height", "boxWidth", "boxHeight", "nodes", "edges"], "additionalProperties": false,
+      "properties": {
+        "layout": { "enum": ["layered-lr", "layered-tb"] }, "width": { "type": "integer" }, "height": { "type": "integer" }, "boxWidth": { "type": "integer" }, "boxHeight": { "type": "integer" },
+        "nodes": { "type": "array", "description": "In the order in which one reads them.", "items": { "$ref": "#/$defs/GraphNode" } },
+        "edges": { "type": "array", "items": { "$ref": "#/$defs/GraphEdge" } }
+      }
+    },
+    "GraphNode": {
+      "type": "object", "description": "A box, its upper left corner at x and y.", "required": ["k", "label", "x", "y"], "additionalProperties": false,
+      "properties": { "k": { "$ref": "#/$defs/Key" }, "label": { "type": "string" }, "group": { "type": "string" }, "badge": { "$ref": "#/$defs/Value" }, "tone": { "$ref": "#/$defs/Tone" }, "ref": { "$ref": "#/$defs/Ref" }, "detail": { "type": "string", "description": "Why its object could not be read." }, "x": { "type": "integer" }, "y": { "type": "integer" } }
+    },
+    "GraphEdge": {
+      "type": "object", "description": "A line with an arrow at its end.", "required": ["from", "to", "path"], "additionalProperties": false,
+      "properties": {
+        "from": { "type": "integer", "minimum": 0, "description": "The place of a node in nodes." }, "to": { "type": "integer", "minimum": 0 }, "label": { "type": "string" },
+        "at": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "integer" }, "description": "With a label: its middle, x and y." },
+        "path": { "type": "array", "minItems": 8, "items": { "type": "integer" }, "description": "Cubic Bézier curves: x and y of the start, and for each curve of its two control points and its end." }
       }
     },
     "BlockTerminal": {

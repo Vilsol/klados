@@ -27,7 +27,7 @@ func defs(t *testing.T, doc []byte) map[string]map[string]any {
 // The 1.0 vocabulary of section 4: value types, blocks, inputs and actions
 // are the $defs named Value*, Block*, Input* and Action* that carry
 // x-element. The (1.1) elements are absent (section 9.2).
-var elementCounts = map[string]int{"Value": 17, "Block": 30, "Input": 15, "Action": 13}
+var elementCounts = map[string]int{"Value": 17, "Block": 31, "Input": 15, "Action": 13}
 
 func TestUIElementsAreDocumented(t *testing.T) {
 	counts := map[string]int{}
@@ -51,8 +51,8 @@ func TestUIElementsAreDocumented(t *testing.T) {
 		if s, _ := d["description"].(string); len(s) < 10 {
 			t.Errorf("%s (%s): needs a description", name, elem)
 		}
-		if d["x-since"] != "1.0" {
-			t.Errorf("%s (%s): x-since is %v, want 1.0", name, elem, d["x-since"])
+		if since := d["x-since"]; since != "1.0" && since != "1.1" {
+			t.Errorf("%s (%s): x-since is %v, want 1.0 or 1.1", name, elem, since)
 		}
 		if ex, _ := d["examples"].([]any); len(ex) == 0 {
 			t.Errorf("%s (%s): needs at least one example", name, elem)

@@ -77,6 +77,8 @@ type evaluation struct {
 	tables  map[string]string // the views of its tables that it counts
 	// The queries of its charts, by their identity.
 	queries map[string]ui.MetricQuery
+	// What its trees and graphs walk through, by request key.
+	reads map[string]ui.SourceRequest
 	uid     string
 	// The newest inputs; the last result for the object with uid, and what it
 	// was drawn from.
@@ -119,7 +121,7 @@ func (e *evaluation) showLocked() {
 func (e *evaluation) adopt() {
 	if from := e.from; from != nil {
 		e.uid, e.model, e.modelUID, e.result, e.drawn = from.uid, from.model, from.modelUID, from.result, from.drawn
-		e.strikes, e.late, e.retry, e.tables, e.queries = from.strikes, from.late, from.retry, from.tables, from.queries
+		e.strikes, e.late, e.retry, e.tables, e.queries, e.reads = from.strikes, from.late, from.retry, from.tables, from.queries, from.reads
 		if o := e.own.Load(); from.sawOwn != nil && o != nil && from.saw == e.in.rev && from.sawOwn.typed == o.typed {
 			e.kept, e.saw, e.sawOwn = from.kept, from.saw, from.sawOwn
 		}
@@ -132,7 +134,7 @@ func (e *evaluation) adopt() {
 // remembered a while longer keeps e, to ask it whether it is open.
 func (e *evaluation) retire() {
 	e.in.m.shown.replace(e.remembered)
-	e.bindings, e.drawn, e.result, e.model, e.remembered, e.from, e.tables, e.queries = nil, nil, nil, nil, nil, nil, nil, nil
+	e.bindings, e.drawn, e.result, e.model, e.remembered, e.from, e.tables, e.queries, e.reads = nil, nil, nil, nil, nil, nil, nil, nil, nil
 	e.sawOwn, e.windows, e.kept = nil, nil, nil
 	e.own.Store(nil)
 	e.tablesOf.Store(nil)
@@ -284,11 +286,18 @@ func (e *evaluation) asked(was, o *own) map[string]ui.TableState {
 // draw evaluates the template, with the sizes of the view tables it shows.
 func (e *evaluation) draw(ctx context.Context, b *ui.Bindings, tables map[string]ui.TableState, declared map[string]bool) *ui.Result {
 	in := e.in
+	walk := steps{in}
+	b.Reads = map[string]ui.DataResult{}
+	for key, req := range e.reads {
+		b.Reads[key] = ui.Resolve(ctx, req, walk, in.plugin.Allows)
+	}
 	evaluate := func() *ui.Result {
-		if in.dialog != "" {
-			return ui.EvaluateDialog(ctx, in.tmpl, in.dialog, b)
-		}
-		return ui.Evaluate(ctx, in.tmpl, b)
+		return ui.WithReads(ctx, b, walk, in.plugin.Allows, func() *ui.Result {
+			if in.dialog != "" {
+				return ui.EvaluateDialog(ctx, in.tmpl, in.dialog, b)
+			}
+			return ui.Evaluate(ctx, in.tmpl, b)
+		})
 	}
 	totals := in.counts.totals(e.tables)
 	b.Tables, b.Metrics = with(totals, tables), in.answers()
@@ -305,7 +314,7 @@ func (e *evaluation) draw(ctx context.Context, b *ui.Bindings, tables map[string
 			}
 		}
 	}
-	e.queries = res.Metrics
+	e.queries, e.reads = res.Metrics, res.Reads
 	known := false
 	for key, q := range e.queries {
 		if in.metrics[key] == nil {
@@ -317,6 +326,7 @@ func (e *evaluation) draw(ctx context.Context, b *ui.Bindings, tables map[string
 	if t := in.counts.totals(e.tables); res.Model != nil && (known || !reflect.DeepEqual(t, totals)) {
 		b.Tables, b.Metrics = with(t, tables), in.answers()
 		res = evaluate()
+		e.reads = res.Reads
 	}
 	return res
 }

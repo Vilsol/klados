@@ -390,5 +390,5 @@ sparkline:
 ```
 
 ```text
-field "Value": sparkline of cpu
+field "Value": (loading)
 ```
