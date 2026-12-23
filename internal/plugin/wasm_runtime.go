@@ -187,6 +187,9 @@ func NewWasmRuntime(ctx context.Context, wasmBytes []byte, pluginName string, pe
 // NewWasmRuntimeWithLimits: ctx ends the guest's initialisation, and nothing
 // after it.
 func NewWasmRuntimeWithLimits(ctx context.Context, wasmBytes []byte, pluginName string, perms PermissionSet, storage *PluginStorage, deps HostAPIDeps, limits Limits) (*WasmRuntime, error) {
+	if err := checkCompileCost(wasmBytes); err != nil {
+		return nil, err
+	}
 	base := context.WithoutCancel(ctx)
 	mc := cacheFor(base, pluginName, wasmBytes)
 	r, err := newWasmRuntime(ctx, wasmBytes, pluginName, perms, storage, deps, limits, mc.cache)

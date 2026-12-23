@@ -187,6 +187,7 @@ Plugins run in **wazero** (pure Go, no CGO) with WASI preview 1 support. Each pl
 | Per-call deadline (data function) | 250 ms, or its `timeout`, at most 2 s | Same |
 | `_initialize` + `plugin_init` deadline | 5 s | The load fails; startup never waits longer |
 | Guest memory | 128 MiB (2048 pages) | `memory.grow` fails, the guest traps, the plugin is degraded |
+| A function of the module | 256 KiB of code; its bytes times its locals (and what its widest type has) 50 million | The plugin does not load: compiling takes time and memory in the square of both, and cannot be stopped |
 | Result size (enrich, data function, action) | 256 KiB; an action's `data` 64 KiB | The call fails (a soft failure) |
 | Host call request / response | 1 MiB / 16 MiB | The call returns an error to the guest |
 | Background queue | 262,144 keys | Latest wins per key; on overflow everything is requeued once the queue has drained below half |

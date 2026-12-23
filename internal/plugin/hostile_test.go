@@ -3,10 +3,12 @@ package plugin
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -191,4 +193,35 @@ func TestLoadPlugin_BoundsTheCellsOfAKind(t *testing.T) {
 	err := load(201)
 	testza.AssertNotNil(t, err)
 	testza.AssertContains(t, err.Error(), "core.v1.pods have 201 expressions")
+}
+
+// It is refused before the compiler has it, which nothing could stop.
+func TestNewRuntime_RefusesAModuleThatTakesTooMuchToCompile(t *testing.T) {
+	count := func(n int) []byte { return binary.AppendUvarint(nil, uint64(n)) }
+	section := func(id byte, body []byte) []byte { return slices.Concat([]byte{id}, count(len(body)), body) }
+	module := func(params, locals, loops int) []byte {
+		fn := slices.Concat([]byte{1}, count(locals), []byte{0x7f})
+		for i := range loops {
+			// loop: local[b] = local[a] + 1; br_if 0 local[a]
+			a, b := count(i*7%locals), count((i*13+1)%locals)
+			fn = slices.Concat(fn, []byte{0x03, 0x40, 0x20}, a, []byte{0x41, 1, 0x6a, 0x21}, b, []byte{0x20}, a, []byte{0x0d, 0, 0x0b})
+		}
+		fn = append(fn, 0x0b)
+		types := slices.Concat([]byte{1, 0x60}, count(params), bytes.Repeat([]byte{0x7f}, params), []byte{0})
+		return slices.Concat([]byte("\x00asm\x01\x00\x00\x00"), section(1, types), section(3, []byte{1, 0}), section(10, slices.Concat([]byte{1}, count(len(fn)), fn)))
+	}
+	start := func(wasm []byte) string {
+		began := time.Now()
+		_, err := NewWasmRuntime(t.Context(), wasm, "evil", PermissionSet{}, nil, HostAPIDeps{})
+		testza.AssertTrue(t, time.Since(began) < 10*time.Second)
+		return err.Error()
+	}
+	const refused = "too large to compile"
+	testza.AssertContains(t, start(module(0, 20, 1000)), "ABI") // compiled, and no plugin
+	testza.AssertContains(t, start(module(0, 2000, 14000)), refused)
+	testza.AssertContains(t, start(module(1000, 1, 14000)), refused)
+	testza.AssertContains(t, start(module(0, 1, 30000)), refused)
+	for n := range 60 {
+		_ = checkCompileCost(module(3, 20, 10)[:n]) // it reads no further than there is
+	}
 }
