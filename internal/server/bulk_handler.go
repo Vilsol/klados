@@ -17,7 +17,7 @@ type bulkHandler struct {
 	contexts contextIDs
 }
 
-// NewBulkHandler serves POST /bulk/{op} (op: delete, label, annotate, scale, restart)
+// NewBulkHandler serves POST /bulk/{op} (a services.BulkOp)
 // with a services.BulkRequest JSON body, answering {"results": [...]}. The
 // request's context is resolved to its id; an unknown one is 404.
 func NewBulkHandler(bulk *services.Bulk, contexts contextIDs) http.Handler {
