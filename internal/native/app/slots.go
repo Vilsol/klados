@@ -7,11 +7,13 @@ import (
 	"runtime/debug"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Vilsol/slox"
 	"github.com/go-gui-org/go-gui/gui"
 
 	"github.com/Vilsol/klados/internal/native/look"
+	"github.com/Vilsol/klados/internal/native/widgets/list"
 	"github.com/Vilsol/klados/internal/plugin/ui/model"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/ui/backend"
@@ -33,6 +35,9 @@ type slotPanel struct {
 	// then runs once, when it is known what the template says; nil for nobody
 	// waiting.
 	then func()
+	// in: the banner has its place above the rows, of this height.
+	in     bool
+	height float32
 }
 
 // added is what plugins have open in the window.
@@ -42,6 +47,7 @@ type added struct {
 	// tended have no place any more, and something under way.
 	tended []*slotPanel
 	away   map[string]bool // the banners that the user put away
+	again  time.Time       // when a frame is on its way (lookAgain)
 	// sideOpen are the groups in the sidebar whose entries were in sight.
 	sideOpen map[string]bool
 	wasUp    bool
@@ -270,7 +276,7 @@ func (a *App) slotsChanged() {
 // toolkit has no name for this kind of text.
 func markOf(c *look.Colors) gui.View {
 	style := gui.CurrentTheme().TextStyleIconSmall
-	style.Color, style.Size = c.Muted, 14
+	style.Color, style.Size = c.Muted, look.Size(14)
 	return gui.RTF(gui.RTFCfg{Mode: gui.TextModeSingleLine, RichText: gui.RichText{Runs: []gui.RichTextRun{gui.RichRun(gui.IconPlug, style)}}})
 }
 
@@ -309,7 +315,8 @@ func (a *App) widgets(w *gui.Window, c *look.Colors, s *slots, slot string, room
 	return out
 }
 
-// bannersOver stand above the list of a kind, until the user puts them away.
+// bannersOver stand above the list of a kind, until the user puts them away. One
+// that comes or goes moves the rows, which waits while somebody aims at them.
 func (a *App) bannersOver(w *gui.Window, c *look.Colors, gvr string, width float32) []gui.View {
 	entries := slices.DeleteFunc(a.plugins.In(plugins.ListBanner, gvr), func(e plugins.Entry) bool { return a.added.away[string(a.sh.Place().Context)+" "+e.Key()] })
 	of := a.here()
@@ -317,7 +324,20 @@ func (a *App) bannersOver(w *gui.Window, c *look.Colors, gvr string, width float
 	var out []gui.View
 	for _, p := range a.slotsIn(&a.added.banners, "banner", entries, of) {
 		p.looks()
-		if m := p.model(); (m == nil || len(m.Blocks) == 0) && p.trouble() == "" {
+		m := p.model()
+		filled := m != nil && len(m.Blocks) > 0 || p.trouble() != ""
+		if filled != p.in {
+			if a.list.Aimed(w, a.now()) {
+				a.lookAgain(w, list.AimTime)
+			} else {
+				p.in = filled
+			}
+		}
+		if !p.in {
+			continue
+		}
+		if !filled {
+			out = append(out, gui.Row(bareRow(gui.ContainerCfg{ID: p.id + "-room", Sizing: gui.FillFixed, Height: p.height, Color: c.Surface})))
 			continue
 		}
 		body := p.drawn(w, c, func() gui.View {
@@ -327,7 +347,8 @@ func (a *App) bannersOver(w *gui.Window, c *look.Colors, gvr string, width float
 		key := string(a.sh.Place().Context) + " " + p.e.Key()
 		out = append(out, gui.Row(gui.ContainerCfg{
 			ID: p.id + "-strip", Sizing: gui.FillFit, Color: c.Surface, Padding: gui.NewPadding(6, 8, 6, 12), Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
-			A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: p.label(), A11YDescription: plugins.Mark(p.e.Plugin)}, Content: []gui.View{
+			A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: p.label(), A11YDescription: plugins.Mark(p.e.Plugin)},
+			AmendLayout: func(ctx gui.EventCtx) { p.height = ctx.Layout.Shape.Height }, Content: []gui.View{
 				markOf(c),
 				gui.Column(bareRow(gui.ContainerCfg{ID: p.id + "-body", Sizing: gui.FillFit, MaxHeight: 112, Scrollable: true, Content: []gui.View{body}})),
 				look.Button{ID: p.id + "-away", Label: "×", Says: "Put away " + p.label(), Bare: true, Do: func(*gui.Window) { a.added.away[key] = true; a.home = true }}.View(c),
@@ -350,6 +371,16 @@ func (a *App) columnsOf(c *look.Colors, l *shell.List) []gui.View {
 			a.list.Focus(w)
 		}}.View(c)},
 	}))}
+}
+
+// lookAgain draws another frame after a while.
+func (a *App) lookAgain(w *gui.Window, after time.Duration) {
+	at := time.Now().Add(after)
+	if soon := a.added.again; soon.After(time.Now()) && soon.Before(at) {
+		return
+	}
+	a.added.again = at
+	look.After(w)(after, w.InvalidateLayout)
 }
 
 // pluginTabs puts the tabs of plugins among a kind's own, whose orders are 100,
@@ -781,7 +812,7 @@ func (a *App) offerPlugins(w *gui.Window) []shell.Command {
 		out = append(out, shell.Command{Title: title, Detail: "Plugin " + c.PluginName + ". Its program runs at once", Kind: "Plugin", Do: func() {
 			a.b.RunCommand(a.ctx, at, c.PluginName, c.ID, func(err error) {
 				if err != nil {
-					a.tell(w, "bad", title+" did not run", err.Error())
+					a.tell(w, "error", title+" did not run", err.Error())
 				}
 			})
 		}})

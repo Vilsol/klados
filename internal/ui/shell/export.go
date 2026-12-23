@@ -5,11 +5,22 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/ui/backend"
 )
+
+// Exporting is an export that goes on.
+type Exporting struct {
+	// Kind is what is exported, and At where its list is.
+	Kind string
+	At   Place
+}
+
+// Exports are those that go on.
+func (s *Shell) Exports() []*Exporting { return s.exports }
 
 // Export writes what the filter of the list on screen finds into the file that
 // choose names, and says so. failed is told why it could not.
@@ -17,14 +28,18 @@ func (s *Shell) Export(format string, choose func(ctx context.Context, name stri
 	l := s.List()
 	q := l.src.Query()
 	s.Say("Exporting " + s.Label(l.GVR) + "…")
+	e := &Exporting{Kind: s.Label(l.GVR), At: Place{Context: s.Place().Context, GVR: l.GVR}}
+	s.exports = append(s.exports, e)
 	s.b.Export(s.ctx, s.Place().Context, l.GVR, q, format, choose, func(done backend.Exported, err error) {
+		s.exports = slices.DeleteFunc(s.exports, func(o *Exporting) bool { return o == e })
+		s.opt.Changed()
 		if err != nil || done.Path == "" {
 			s.Say("")
 		}
 		if err != nil {
 			failed(err)
 		} else if done.Path != "" {
-			s.Say("Saved to " + atHome(done.Path) + notes(l.GVR, done))
+			s.Say("Saved to " + AtHome(done.Path) + notes(l.GVR, done))
 		}
 	})
 }
@@ -45,14 +60,14 @@ func (s *Shell) SaveText(name, text string, choose func(ctx context.Context, nam
 			case err != nil:
 				failed(err)
 			case path != "":
-				s.Say("Saved to " + atHome(path))
+				s.Say("Saved to " + AtHome(path))
 			}
 		})
 	}()
 }
 
-// atHome is a path as a shell writes it.
-func atHome(path string) string {
+// AtHome is a path as a shell writes it.
+func AtHome(path string) string {
 	home, err := os.UserHomeDir()
 	if rest, ok := strings.CutPrefix(path, home+string(filepath.Separator)); err == nil && ok {
 		return filepath.Join("~", rest)

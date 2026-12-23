@@ -1,0 +1,27 @@
+[
+  {"role":"group","name":"Version","children":[
+    "Version",
+    {"role":"combobox","name":"Version","expanded":false,"required":true,"children":[
+      "v1 (stored)"
+    ]}
+  ]},
+  {"role":"group","name":"Find a field","children":[
+    "Find a field",
+    {"role":"textbox","name":"Find a field","description":"Its name, or the end of its path: template.spec","value":"Ports.port"},
+    "Its name, or the end of its path: template.spec"
+  ]},
+  {"role":"tree","name":"Tree","children":[
+    {"role":"treeitem","name":"spec","description":"object, required What the widget is to be like.","expanded":true,"selected":false,"children":[
+      "object, required What the widget is to be like."
+    ]},
+    {"role":"treeitem","name":"containers","description":"[]object What it runs.","expanded":true,"selected":false,"children":[
+      "[]object What it runs."
+    ]},
+    {"role":"treeitem","name":"ports","description":"[]object","expanded":true,"selected":false,"children":[
+      "[]object"
+    ]},
+    {"role":"treeitem","name":"port","description":"integer","selected":false,"children":[
+      "integer"
+    ]}
+  ]}
+]

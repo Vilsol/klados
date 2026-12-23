@@ -1,6 +1,7 @@
 package tmpl
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -349,6 +350,12 @@ func (at Place) tree(k string, d *model.BlockTree) gui.View {
 	if at.Raised {
 		ground = at.Colors.Surface
 	}
+	set := func(n int, open bool) {
+		s.SetOpen(t, n, open)
+		if b := &t.Branches[n]; open && len(b.Children) == 0 && b.More != nil && at.Handlers().SelectTab != nil {
+			at.Handlers().SelectTab(k+"["+string(b.K)+"]", "open")
+		}
+	}
 	keys := func(i int) func(gui.EventCtx) {
 		return func(ctx gui.EventCtx) {
 			w, n := ctx.Window, lines[i]
@@ -361,7 +368,9 @@ func (at Place) tree(k string, d *model.BlockTree) gui.View {
 			case key == gui.KeyRight && open:
 				to++
 			case key == gui.KeyRight, key == gui.KeyLeft && open, key == gui.KeySpace, key == gui.KeyEnter && !at.refLeads(b.Ref):
-				s.SetOpen(t, n, !open)
+				if b.Opens() {
+					set(n, !open)
+				}
 			case key == gui.KeyLeft:
 				to = max(slices.Index(lines, b.Parent), 0)
 			case key == gui.KeyEnter:
@@ -381,14 +390,14 @@ func (at Place) tree(k string, d *model.BlockTree) gui.View {
 		b := &t.Branches[lines[i]]
 		return bare(gui.ContainerCfg{
 			ID: line(i), OnKeyDown: keys(i), A11YRole: gui.AccessRoleTreeItem,
-			A11YCfg: gui.A11YCfg{A11YLabel: panelview.Clean(panelview.Head(b.Label, maxTitle)), A11YDescription: "Level " + strconv.Itoa(b.Depth+1)},
+			A11YCfg: gui.A11YCfg{A11YLabel: panelview.Clean(panelview.Head(b.Label, maxTitle)), A11YDescription: strings.TrimSpace(fmt.Sprintf("Level %d. %s %s", b.Depth+1, panelview.ValueText(valueOf(b.Value)), panelview.Clean(panelview.Or(b.Detail, ""))))},
 		})
 	}
 	out := []gui.View{at.group(gui.ContainerCfg{ID: id + ":tree", A11YRole: gui.AccessRoleTree, A11YCfg: gui.A11YCfg{A11YLabel: "Tree"}},
 		at.scrolls(list, ground, tableHeight, len(lines), stop, func(i int) string { return t.Branches[lines[i]].Name }, func(i int) gui.View {
 			n := lines[i]
 			return at.branch(info(i), &t.Branches[n], s.Open(t, n), i == stop, func(w *gui.Window) {
-				s.SetOpen(t, n, !s.Open(t, n))
+				set(n, !s.Open(t, n))
 				w.InvalidateLayout()
 			})
 		}, info(stop))...)}
@@ -405,7 +414,7 @@ func (at Place) branch(cfg gui.ContainerCfg, b *panelview.Branch, open, stop boo
 	c, id, tone := at.Colors, cfg.ID, string(panelview.Or(b.Tone, ""))
 	indent := min(float32(b.Depth)*18, at.Width*maxIndent)
 	parts := []gui.View{at.sized(14)}
-	if len(b.Children) > 0 {
+	if b.Opens() {
 		arrow := "chevron-right"
 		if open {
 			arrow, cfg.A11YState = "chevron-down", gui.AccessStateExpanded
@@ -425,7 +434,7 @@ func (at Place) branch(cfg gui.ContainerCfg, b *panelview.Branch, open, stop boo
 	}
 	value := valueOf(b.Value)
 	beside := float32(0)
-	at.Ink, at.Short = Ink{Size: small}, true
+	at.Ink, at.Short = Ink{Size: small, Color: c.Muted}, true
 	if value != nil {
 		beside = min(at.natural(value), room/2)
 	}
@@ -441,8 +450,16 @@ func (at Place) branch(cfg gui.ContainerCfg, b *panelview.Branch, open, stop boo
 	if value != nil {
 		parts = append(parts, at.In(beside+1).Value(id+":v", value, name))
 	}
+	line := parts
+	if detail := panelview.Or(b.Detail, ""); detail != "" {
+		text := at.In(room - 4)
+		line = []gui.View{gui.Column(bare(gui.ContainerCfg{Sizing: gui.FillFit, Spacing: gui.SpacingPx(0), Content: []gui.View{
+			gui.Row(bare(gui.ContainerCfg{Spacing: gui.SpacingPx(6), VAlign: gui.VAlignMiddle, Content: parts})),
+			gui.Row(bare(gui.ContainerCfg{Padding: gui.NewPadding(0, 0, 0, 20), Content: []gui.View{text.sized(text.Width, text.Text(detail, Ink{Size: small, Color: c.Muted}))}})),
+		}}))}
+	}
 	cfg.Focusable, cfg.FocusSkip, cfg.AmendLayout = true, !stop, at.inline(id)
 	cfg.Sizing, cfg.MinHeight, cfg.Radius, cfg.Spacing, cfg.VAlign = gui.FillFit, 26, gui.RadiusPx(4), gui.SpacingPx(6), gui.VAlignMiddle
-	cfg.Padding, cfg.Content = gui.NewPadding(2, 4, 2, 4+indent), parts
+	cfg.Padding, cfg.Content = gui.NewPadding(2, 4, 2, 4+indent), line
 	return gui.Row(cfg)
 }

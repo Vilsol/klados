@@ -227,10 +227,10 @@ func (e *Editor) setStyles(w *gui.Window) {
 	if e.c.Dark {
 		e.syntax = &dark
 	}
-	e.style = gui.TextStyle{Family: theme.TextStyleCodeSmall.Family, Size: fontSize, Color: e.c.Fg}
+	e.style = gui.TextStyle{Family: theme.TextStyleCodeSmall.Family, Size: look.Size(fontSize), Color: e.c.Fg}
 	v := &e.S.View
 	if tm == nil {
-		e.fontH, v.CharWidth, v.Measure = fontSize*1.2, fontSize*0.6, nil
+		e.fontH, v.CharWidth, v.Measure = e.style.Size*1.2, e.style.Size*0.6, nil
 	} else {
 		e.fontH = tm.FontHeight(e.style)
 		v.CharWidth = tm.TextWidth("0000000000", e.style) / 10
@@ -244,7 +244,7 @@ func (e *Editor) setStyles(w *gui.Window) {
 			return advance
 		})
 	}
-	v.LineHeight = float32(int(e.fontH*1.35 + 0.5))
+	v.LineHeight, v.ContentWidth = float32(int(e.fontH*1.35+0.5)), 0
 	e.seen = nil
 }
 

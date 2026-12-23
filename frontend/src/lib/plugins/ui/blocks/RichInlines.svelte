@@ -1,6 +1,7 @@
 <script lang="ts">
   import type {RichInline} from "../model";
   import {hostPath, isWebUrl} from "../values/format";
+  import ImageValue from "../values/ImageValue.svelte";
   import {getPanel} from "./context";
   import RichInlines from "./RichInlines.svelte";
 
@@ -23,7 +24,7 @@
 
 {#each inlines as inline, i (i)}{#if inline.kind === "break"}<br />{:else if inline.kind === "code"}<code
       class="font-mono text-[0.9em] bg-surface-hover rounded px-1 break-words">{inline.text}</code
-    >{:else if inline.kind === "link"}{#snippet content()}{inline.text}<RichInlines
+    >{:else if inline.kind === "image"}<ImageValue value={{t: "image", src: inline.src, alt: inline.text, size: "l"}} />{:else if inline.kind === "link"}{#snippet content()}{inline.text}<RichInlines
         inlines={inline.inlines}
       />{/snippet}{#if inline.safe !== false && parses(inline.href)}{@const url = inline.href}<a
         href={url}

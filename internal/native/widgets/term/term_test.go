@@ -351,7 +351,7 @@ func TestLinks(t *testing.T) {
 // A hidden terminal asks for no frames.
 func TestHidden(t *testing.T) {
 	win, tw, _, _ := newTestTerminal(t, 800, 500)
-	tw.Hide()
+	tw.Hide(win)
 	tw.T.WriteString("news\r\n")
 	tw.Wake()
 	if tw.wake.Load() {

@@ -148,6 +148,10 @@ func (a *App) asks(w *gui.Window, q *question) {
 		w.DialogDismiss()
 	}
 	a.question = q
+	q.open(w, a.questionView)
+}
+
+func (q *question) open(w *gui.Window, view func(*gui.Window) gui.View) {
 	if q.careful {
 		look.After(w)(look.ReadTime, func() {
 			q.read = true
@@ -161,7 +165,7 @@ func (a *App) asks(w *gui.Window, q *question) {
 		most = 560
 	}
 	w.Dialog(gui.DialogCfg{
-		DialogType: gui.DialogCustom, A11YCfg: gui.A11YCfg{A11YLabel: q.title}, FocusID: questionID + "keep", CustomView: a.questionView, EscapeDisabled: true,
+		DialogType: gui.DialogCustom, A11YCfg: gui.A11YCfg{A11YLabel: q.title}, FocusID: questionID + "keep", CustomView: view, EscapeDisabled: true,
 		Width: min(most, float32(width)-24), Padding: gui.PadAll(18), Color: c.Surface, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(8),
 	})
 	w.InvalidateLayout()
@@ -192,10 +196,14 @@ func (a *App) answer(w *gui.Window, lose bool) {
 }
 
 func (a *App) questionView(w *gui.Window) gui.View {
-	c, q := look.Current(), a.question
-	if q == nil {
-		return box(gui.FitFit, c.Surface)
+	if a.question == nil {
+		return box(gui.FitFit, look.Current().Surface)
 	}
+	return a.question.view(w, a.answer)
+}
+
+func (q *question) view(w *gui.Window, answer func(w *gui.Window, lose bool)) gui.View {
+	c := look.Current()
 	text := wrapped(q.text, c.Muted, 13)
 	if q.body != nil {
 		width, height := w.WindowSize()
@@ -209,8 +217,8 @@ func (a *App) questionView(w *gui.Window) gui.View {
 			text,
 			gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, Content: []gui.View{
 				look.Gap(),
-				look.Button{ID: questionID + "keep", Label: q.keep, Do: func(w *gui.Window) { a.answer(w, false) }}.View(c),
-				look.Button{ID: questionID + "lose", Label: q.lose, Danger: !q.harmless, On: q.harmless && !q.careful, Careful: q.careful, Disabled: q.careful && !q.read, Do: func(w *gui.Window) { a.answer(w, true) }}.View(c),
+				look.Button{ID: questionID + "keep", Label: q.keep, Do: func(w *gui.Window) { answer(w, false) }}.View(c),
+				look.Button{ID: questionID + "lose", Label: q.lose, Danger: !q.harmless, On: q.harmless && !q.careful, Careful: q.careful, Disabled: q.careful && !q.read, Do: func(w *gui.Window) { answer(w, true) }}.View(c),
 			}}),
 		},
 	})
@@ -225,6 +233,17 @@ func (a *App) disconnect(w *gui.Window, id cluster.ContextID) {
 
 // quit closes the window, once nothing would be lost with it.
 func (a *App) quit(w *gui.Window) {
+	if len(a.doing) > 0 {
+		a.asks(w, &question{
+			title: "Quit now?", text: a.doing[0].Doing() + " goes on. What is not begun yet will not be done.", keep: "Stay", lose: "Quit",
+			done: func(lose bool) {
+				if lose {
+					w.Close()
+				}
+			},
+		})
+		return
+	}
 	if a.dialog != nil {
 		a.leaveDialog(func() { a.quit(w) })
 		return
@@ -233,7 +252,19 @@ func (a *App) quit(w *gui.Window) {
 		a.leaveDraft(w, func() { a.quit(w) })
 		return
 	}
-	if !a.stays(w, w.Close) {
-		w.Close()
+	end := func() {
+		loses := a.losesShells()
+		if loses == "" {
+			w.Close()
+			return
+		}
+		a.asks(w, &question{title: "Quit klados?", text: loses, keep: "Stay", lose: "Quit", done: func(lose bool) {
+			if a.home = !lose; lose {
+				w.Close()
+			}
+		}})
+	}
+	if !a.stays(w, end) {
+		end()
 	}
 }

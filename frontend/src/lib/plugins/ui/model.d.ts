@@ -174,6 +174,10 @@ export interface RichBlock {
   inlines?: RichInline[];
   ordered?: boolean;
   /**
+   * ordered: the first number, if it is not 1.
+   */
+  start?: number;
+  /**
    * list: each item's blocks.
    */
   items?: RichBlock[][];
@@ -190,15 +194,19 @@ export interface RichBlock {
   rows?: RichInline[][][];
 }
 /**
- * Inline text, code, a link (safe false draws plain text) or a line break.
+ * Inline text, code, a link (safe false draws plain text), an image of the plugin's assets (text says what it shows) or a line break.
  */
 export interface RichInline {
-  kind: "text" | "code" | "link" | "break";
+  kind: "text" | "code" | "link" | "image" | "break";
   text?: string;
   em?: boolean;
   strong?: boolean;
   href?: string;
   safe?: boolean;
+  /**
+   * /plugins/<name>/assets/…
+   */
+  src?: string;
   /**
    * link: its content.
    */
@@ -737,9 +745,13 @@ export interface ValueSecret {
   name?: string;
   namespace?: string;
   decode?: "text" | "hex" | "auto";
+  /**
+   * Another one for another state of the panel's own Secret: what was revealed of the state before is not shown for this one.
+   */
+  rev?: string;
 }
 /**
- * A trend: the renderer's own usage sparkline for ref, or points.
+ * A trend: points, of the usage of the object with usage.
  */
 export interface ValueSparkline {
   t: "sparkline";
@@ -753,7 +765,6 @@ export interface ValueSparkline {
   onClick?: Action;
   sort?: Sort;
   usage?: "cpu" | "memory";
-  ref?: Ref;
   points?: number[];
   unit?: "cpu" | "bytes" | "count" | "auto";
 }
@@ -1744,7 +1755,15 @@ export interface TreeNode {
   icon?: string;
   ref?: Ref;
   tone?: Tone;
+  /**
+   * More about it, below.
+   */
+  detail?: string;
   children?: TreeNode[];
+  /**
+   * How many children it has that are not here: the window asks for them by "open" under <block k>[<k>] in PanelHost.tabs.
+   */
+  more?: number;
 }
 /**
  * Conditions with their tones; drawn as a table.
@@ -1848,7 +1867,7 @@ export interface BlockLogs {
   tail?: number;
 }
 /**
- * A chart; series carry points or ask for the object's usage.
+ * A chart. Its series carry their points; one without any that is pending is still asked for.
  */
 export interface BlockChart {
   t: "chart";
@@ -1857,14 +1876,19 @@ export interface BlockChart {
   error?: ErrorText;
   kind?: "line" | "area" | "stackedArea" | "bar";
   unit?: "cpu" | "bytes" | "count" | "auto" | "ratio";
+  /**
+   * The time the series cover.
+   */
   range?: "15m" | "1h" | "6h" | "24h" | "7d";
+  /**
+   * The user can choose another range: the window tells the host with its tabs, under this key. Charts with the same key share the choice, the zoom and the cursor.
+   */
+  rangeKey?: string;
   min?: "zero" | "auto";
   height?: "s" | "m" | "l";
   series?: {
     label: string;
     unit?: string;
-    usage?: "cpu" | "memory";
-    ref?: Ref;
     points?: {
       t: string;
       v: number;

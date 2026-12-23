@@ -1,0 +1,15 @@
+[
+  {"role":"button","name":"Show the last 15m","pressed":false},
+  {"role":"button","name":"Show the last 1h","pressed":true},
+  {"role":"button","name":"Show the last 6h","pressed":false},
+  {"role":"button","name":"Show the last 24h","pressed":false},
+  {"role":"button","name":"Show the last 7d","pressed":false},
+  {"role":"group","name":"CPU, Requested","children":[
+    "CPU, Requested",
+    {"role":"button","name":"Show CPU, Requested as a table"},
+    {"role":"img","name":"CPU, Requested","description":"From <time> to <time>. CPU: 950m at the end, lowest 800m, highest 1.1. Requested: 1.75 at the end, lowest 1.5, highest 1.75. allocatable: 4."},
+    {"role":"checkbox","name":"CPU","description":"950m","checked":true},
+    {"role":"checkbox","name":"Requested","description":"1.75","checked":true},
+    "allocatable 4"
+  ]}
+]

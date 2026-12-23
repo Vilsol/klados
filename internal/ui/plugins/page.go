@@ -127,7 +127,7 @@ func (m *Manager) do(name string, begin func(done func(error))) {
 	begin(func(err error) {
 		delete(m.busy, name)
 		if err != nil {
-			m.opt.Tell("bad", "That did not work for the plugin "+name, err.Error())
+			m.opt.Tell("error", "That did not work for the plugin "+name, err.Error())
 		}
 		m.opt.Changed()
 	})
@@ -150,7 +150,7 @@ func (m *Manager) Answer(yes bool) {
 		}
 		m.Answering, m.Question = false, nil
 		if err != nil {
-			m.opt.Tell("bad", "The plugin "+q.Name+" was not changed", err.Error())
+			m.opt.Tell("error", "The plugin "+q.Name+" was not changed", err.Error())
 		} else {
 			m.took(a)
 		}

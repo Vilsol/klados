@@ -1,7 +1,8 @@
+import {Code, ConnectError} from "@connectrpc/connect";
 import {beforeEach, describe, expect, it, vi} from "vitest";
 
-const {RunAction, UndoAction, PreviewAction} = vi.hoisted(() => ({RunAction: vi.fn(), UndoAction: vi.fn(), PreviewAction: vi.fn()}));
-vi.mock("$api/github.com/Vilsol/klados/internal/services/pluginservice.js", () => ({RunAction, UndoAction, PreviewAction}));
+const {RunAction, UndoAction, PreviewAction, RevealSecret} = vi.hoisted(() => ({RunAction: vi.fn(), UndoAction: vi.fn(), PreviewAction: vi.fn(), RevealSecret: vi.fn()}));
+vi.mock("$api/github.com/Vilsol/klados/internal/services/pluginservice.js", () => ({RunAction, UndoAction, PreviewAction, RevealSecret}));
 
 import type {PanelState} from "../../../../../gen/klados/v1/realtime_pb";
 import {panelActions} from "../panel-host";
@@ -36,6 +37,24 @@ describe("panelActions", () => {
   it("holds a dialog to the object it was opened for", () => {
     const store = {state: {revision: 7n, targetUid: "u2"} as PanelState};
     expect(panelActions(store, target, "u1").shown()?.targetUid).toBe("u1");
+  });
+
+  it("asks for a value of a Secret of the state on screen, once more when another one came meanwhile", async () => {
+    const store = {state: {revision: 7n, targetUid: "u1"} as PanelState};
+    const secret = (copy: boolean) => panelActions(store, target).secret?.({t: "secret", key: "password", name: "db", namespace: "shop", rev: "1"}, copy);
+    RevealSecret.mockResolvedValueOnce("YQ==");
+    expect(await secret(true)).toBe("YQ==");
+    expect(RevealSecret).toHaveBeenLastCalledWith(panel, {key: "password", name: "db", namespace: "shop", copy: true});
+    RevealSecret.mockImplementationOnce(async () => {
+      store.state = {...store.state, revision: 8n};
+      throw new ConnectError("what you clicked is out of date", Code.NotFound);
+    });
+    RevealSecret.mockResolvedValueOnce("Yg==");
+    expect(await secret(false)).toBe("Yg==");
+    expect(RevealSecret).toHaveBeenLastCalledWith({...panel, revision: 8n}, {key: "password", name: "db", namespace: "shop", copy: false});
+    RevealSecret.mockRejectedValue(new ConnectError("the view shows no such value", Code.NotFound));
+    await expect(secret(false)).rejects.toThrow("the view shows no such value");
+    expect(RevealSecret).toHaveBeenCalledTimes(4);
   });
 
   it("sends an undo and a preview, and says why there is none", async () => {

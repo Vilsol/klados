@@ -538,7 +538,7 @@ func TestTopics(t *testing.T) {
 func TestSaved_SurvivesARestart(t *testing.T) {
 	m := uitest.New(t, two())
 	c := start(t, m)
-	testza.AssertEqual(t, backend.Saved{Namespaces: map[cluster.ContextID][]string{}, Kinds: map[cluster.ContextID]string{}, Recent: map[cluster.ContextID][]string{}}, c.Saved())
+	testza.AssertEqual(t, backend.Saved{Namespaces: map[cluster.ContextID][]string{}, Left: map[cluster.ContextID]backend.Left{}, Recent: map[cluster.ContextID][]string{}}, c.Saved())
 	c.connected("a", "b")
 	a, b := c.id("a"), c.id("b")
 	c.SaveActive(a)
@@ -547,10 +547,11 @@ func TestSaved_SurvivesARestart(t *testing.T) {
 	c.SaveNamespaces(b, []string{"ns-001"})
 	c.SaveActive("a") // a name, not an id
 	c.SaveNamespaces("a", []string{"x"})
-	c.SaveKind(a, "core.v1.secrets")
-	c.SaveKind(b, "core.v1.nodes")
-	c.SaveKind(a, "apps.v1.deployments")
-	c.SaveKind("a", "core.v1.events")
+	c.SaveLeft(a, backend.Left{GVR: "core.v1.secrets"})
+	c.SaveLeft(b, backend.Left{GVR: "core.v1.nodes"})
+	full := backend.Left{GVR: "apps.v1.deployments", Filter: "app=web ", Top: 360, Object: realtime.ObjectRef{GVR: "core.v1.pods", Namespace: "ns-000", Name: "web"}, Tab: "yaml", Full: true}
+	c.SaveLeft(a, full)
+	c.SaveLeft("a", backend.Left{GVR: "core.v1.events"})
 	c.stop()
 
 	next := m.Boot(t)
@@ -558,7 +559,7 @@ func TestSaved_SurvivesARestart(t *testing.T) {
 	again := New(next, uitest.NewLoop().Post)
 	defer again.Close()
 	testza.AssertEqual(t, backend.Saved{Active: b, Recent: map[cluster.ContextID][]string{}, Namespaces: map[cluster.ContextID][]string{a: {"ns-000", "ns-002"}, b: {"ns-001"}},
-		Kinds: map[cluster.ContextID]string{a: "apps.v1.deployments", b: "core.v1.nodes"}}, again.Saved())
+		Left: map[cluster.ContextID]backend.Left{a: full, b: {GVR: "core.v1.nodes"}}}, again.Saved())
 }
 
 // What the user changes of the columns and rows lies over config.json, which

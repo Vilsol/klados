@@ -26,8 +26,8 @@ func TestTemplates(t *testing.T) {
 
 // What a template does besides reading is what the lists in builtin.go say.
 func TestTemplatesDoWhatTheyMay(t *testing.T) {
-	verbs := map[string]string{"patch": "patch", "delete": "delete", "apply": "create", "command": "", "saveSettings": ""}
-	opens := 0
+	verbs := map[string]string{"patch": "patch", "delete": "delete", "apply": "create", "saveSettings": ""}
+	opens, commands := 0, 0
 	var walk func(tm *ui.Template, v any)
 	walk = func(tm *ui.Template, v any) {
 		switch v := v.(type) {
@@ -39,6 +39,14 @@ func TestTemplatesDoWhatTheyMay(t *testing.T) {
 			for key, x := range v {
 				if verb, writes := verbs[key]; writes && v["label"] != nil {
 					testza.AssertTrue(t, Allows(tm.GVR, verb), tm.File+": "+key)
+				}
+				if name, ok := v["command"].(string); ok && key == "command" {
+					mutates, known := Commands[name]
+					testza.AssertTrue(t, known && mutates == v["mutates"], tm.File+": "+name)
+					commands++
+				}
+				if name, ok := v["fn"].(string); ok && key == "fn" {
+					testza.AssertTrue(t, Functions[name].Name == name, tm.File+": "+name)
 				}
 				if panel, ok := v["openPanel"].(string); ok && key == "openPanel" {
 					opens++
@@ -52,6 +60,7 @@ func TestTemplatesDoWhatTheyMay(t *testing.T) {
 		walk(tm, tm.Raw)
 	}
 	testza.AssertGreater(t, opens, 0, "the port-forward button of a Service")
+	testza.AssertGreater(t, commands, 0, "the drain of a node")
 	testza.AssertFalse(t, Allows("core.v1.pods", "delete") || Allows("core.v1.pods", "") || Opens("logs"))
 }
 

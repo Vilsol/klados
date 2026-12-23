@@ -7,6 +7,7 @@
 // --artifacts saves a screenshot of the page for every failed check.
 
 import {execFileSync, spawn} from "node:child_process";
+import http from "node:http";
 import net from "node:net";
 import {cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync} from "node:fs";
 import {createRequire} from "node:module";
@@ -940,6 +941,7 @@ async function pluginChecks(browser) {
   await templateChecks(browser);
   await windowChecks(browser);
   await operationChecks(browser);
+  await metricChecks(browser);
   await dialogChecks(browser);
   await hostileChecks(browser);
   await consentChecks(browser);
@@ -1470,6 +1472,93 @@ async function windowChecks(browser) {
 }
 
 /**
+ * Charts of a template (docs/PLUGIN_UI.md, 4.7.3) over a Prometheus that answers
+ * every query with a line that rises over the time asked for.
+ */
+async function metricChecks(browser) {
+  const asked = [];
+  const prometheus = http.createServer((req, res) => {
+    const url = new URL(req.url, "http://prometheus");
+    if (url.pathname === "/api/v1/query_range") {
+      const [start, end, step] = ["start", "end", "step"].map((k) => Number(url.searchParams.get(k)));
+      asked.push({query: url.searchParams.get("query"), minutes: (end - start) / 60});
+      const values = [];
+      for (let t = start; t <= end; t += step) {
+        values.push([t, String(1 + (t - start) / (end - start))]);
+      }
+      res.end(JSON.stringify({status: "success", data: {resultType: "matrix", result: [{metric: {}, values}]}}));
+      return;
+    }
+    res.end(JSON.stringify({status: "success", data: {resultType: "vector", result: []}}));
+  });
+  await new Promise((ok) => prometheus.listen(0, "127.0.0.1", ok));
+  const state = join(root, "state-metrics");
+  installAnnotator(join(state, "data", "klados", "plugins", "node-annotator"));
+  const server = await startServer({spec: "pods=20,nodes=2,churn=0", state});
+  const page = await newPage(browser, server);
+  const tab = page.locator('[data-template-tab="template:node-annotator/detailTab/node-annotator-info"]');
+  const chart = tab.getByRole("img", {name: "CPU, Requested"});
+  const says = () => chart.evaluate((el) => document.getElementById(el.getAttribute("aria-describedby")).textContent);
+  const requested = () => asked.filter((a) => a.query.startsWith("sum(kube_pod_container_resource_requests"));
+  let node;
+  try {
+    await check("a template's chart shows what Prometheus and the usage of the object say", async () => {
+      await openList(page, "core.v1.nodes");
+      await waitTotal(page, 2);
+      await clusterRPC(page, "MetricsService/SetPrometheusEndpoint", {context: server.ctx, url: `http://127.0.0.1:${prometheus.address().port}`});
+      const row = page.locator('[role=grid] [data-row-index="0"] [data-col="Name"]');
+      node = (await row.textContent()).trim();
+      await row.click();
+      await page.getByRole("button", {name: "Annotations", exact: true}).click();
+      await chart.waitFor();
+      await until("both lines", async () => (await chart.locator("[data-series]").count()) === 2);
+      assert(/CPU: 2 at the end, lowest 1, highest 2\. Requested: 2 at the end, lowest 1, highest 2\./.test(await says()), await says());
+      const want = {query: `sum(kube_pod_container_resource_requests{resource="cpu",node="${node}"})`, minutes: 60};
+      assert(isDeepStrictEqual(requested(), [want]), JSON.stringify(requested()));
+    });
+
+    await check("its charts share the range, the cursor and the zoom, from the keyboard too", async () => {
+      await tab.getByRole("button", {name: "Show the last 6h"}).click();
+      await until("the longer range", async () => requested().at(-1).minutes === 360);
+      await until("its samples", async () => (await tab.locator("[aria-pressed=true]").textContent()) === "6h");
+      const memory = tab.getByRole("img", {name: "Memory"});
+      await chart.focus();
+      await page.keyboard.press("ArrowLeft");
+      await memory.locator("[data-cursor]").waitFor({state: "attached"});
+      await page.keyboard.press("Home");
+      await page.keyboard.press("+");
+      await tab.getByRole("button", {name: "Reset zoom of Memory"}).waitFor();
+      await until("the first half", async () => (await says()).includes("lowest 1, highest 1.5"));
+      await page.keyboard.press("Escape");
+
+      const box = await chart.boundingBox();
+      await page.mouse.move(box.x + box.width * 0.6, box.y + 60);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width * 0.9, box.y + 80, {steps: 5});
+      await page.mouse.up();
+      await tab.getByRole("button", {name: "Reset zoom of Memory"}).click();
+
+      await tab.getByRole("button", {name: "Show CPU, Requested as a table"}).click();
+      await until("a row for each sample", async () => (await tab.getByRole("table", {name: "CPU, Requested"}).getByRole("row").count()) > 300);
+      await tab.getByRole("button", {name: "Show CPU, Requested as a chart"}).click();
+    });
+
+    await check("no plugin asks Prometheus while its panel is hidden", async () => {
+      await page.getByRole("button", {name: "Events", exact: true}).click();
+      await tab.waitFor({state: "hidden"});
+      const before = requested().length;
+      await clusterRPC(page, "MetricsService/RedetectSources", {context: server.ctx});
+      await page.waitForTimeout(3000);
+      assert(requested().length === before, `${requested().length - before} queries for nobody`);
+    });
+  } finally {
+    await page.context().close();
+    await server.stop();
+    prometheus.close();
+  }
+}
+
+/**
  * An operation of a plugin (docs/PLUGIN_UI.md, 6.3): the node-annotator example
  * marks 60 nodes in 15 steps.
  */
@@ -1962,7 +2051,7 @@ async function drawerChecks(browser) {
 // klados' own panels that are templates (docs/BUILTIN_PANELS.md), with the
 // objects of the conformance suite: at once, live, and after a delete.
 async function panelChecks(browser) {
-  const server = await startServer({spec: "pods=1,churn=0,namespaces=1,configmaps=1,bare_kinds=1"});
+  const server = await startServer({spec: "pods=6,nodes=2,churn=0,namespaces=1,configmaps=1,secrets=1,bare_kinds=1"});
   const page = await newPage(browser, server);
   const patch = async (path, body) => {
     const res = await fetch(`${server.api}${path}`, {method: "PATCH", headers: {"Content-Type": "application/merge-patch+json"}, body: JSON.stringify(body)});
@@ -1977,6 +2066,8 @@ async function panelChecks(browser) {
   const NODE = "/api/v1/nodes/node-0000000";
   const WIDGET = "/apis/example.com/v1/namespaces/ns-000/widgets/widget-0000000";
   const CONFIG = "/api/v1/namespaces/ns-000/configmaps/config-0000000";
+  const CRD = "/apis/apiextensions.k8s.io/v1/customresourcedefinitions/crd-0000000";
+  const SECRET = "/api/v1/namespaces/ns-000/secrets/secret-0000000";
   const BINDING = "/apis/rbac.authorization.k8s.io/v1/namespaces/ns-000/rolebindings/binding-0000000";
   const CLUSTER_BINDING = "/apis/rbac.authorization.k8s.io/v1/clusterrolebindings/clusterbinding-0000000";
   const tab = (name) => page.getByRole("button", {name, exact: true});
@@ -2006,6 +2097,73 @@ async function panelChecks(browser) {
       await patch(QUOTA, {status: {used: {"requests.cpu": "1"}}});
       await until("the new usage", async () => (await row("requests.cpu"))?.replace(/\s+/g, "") === "requests.cpu|1|4|25%");
       await page.keyboard.press("Escape");
+    });
+
+    await check("a Secret's values are read at the click, dropped with the tab, and in no message or line of the log before", async () => {
+      const value = "pl4nted-v4lue";
+      const seen = [];
+      page.on("websocket", (ws) => ws.on("framereceived", ({payload}) => seen.push(payload.toString("latin1"))));
+      await page.reload();
+      await patch(SECRET, {data: {password: Buffer.from(value).toString("base64")}});
+      await openList(page, "core.v1.secrets");
+      await page.locator('[role=grid] [data-row-index="0"] [data-col="Name"]').click();
+      await tab("Data").click();
+      const holds = () => page.evaluate((v) => document.body.innerHTML.includes(v), value);
+      const reveal = page.getByRole("button", {name: "Reveal value of password"});
+      await reveal.waitFor();
+      assert(!(await holds()), "there before the click");
+      await reveal.click();
+      await until("the value", holds);
+      await tab("Events").click();
+      await tab("Data").click();
+      await reveal.waitFor();
+      assert(!(await holds()), "there after another tab");
+      const everything = seen.join("") + server.log();
+      assert(seen.length > 0 && !everything.includes(value) && !everything.includes(Buffer.from(value).toString("base64")), "the value is in a message or the log");
+      assert(/secret value read .*key=password/.test(server.log()), "no line in the log");
+      await page.keyboard.press("Escape");
+    });
+
+    await check("a CRD's schema of 10,000 fields opens level by level, and a search finds one far down", async () => {
+      const level = (depth) => ({type: "object", properties: Object.fromEntries(Array.from({length: 500}, (_, i) => [`field${String(i).padStart(4, "0")}`, i === 0 && depth > 1 ? {type: "array", items: level(depth - 1)} : {type: "string"}]))});
+      await patch(CRD, {spec: {versions: [{name: "v1", served: true, storage: true, schema: {openAPIV3Schema: level(20)}}]}});
+      await openList(page, "apiextensions.k8s.io.v1.customresourcedefinitions");
+      await page.locator('[role=grid] [data-row-index="0"] [data-col="Name"]').click();
+      await tab("Schema").click();
+      const nodes = page.getByRole("treeitem");
+      await until("two levels", async () => (await nodes.count()) === 1000);
+      await nodes.nth(1).click();
+      await until("a third", async () => (await nodes.count()) === 1500);
+      await page.getByRole("textbox", {name: "Find a field"}).fill("field0499");
+      await until("all twenty of them", async () => (await nodes.count()) === 39);
+      await page.keyboard.press("Escape");
+    });
+
+    await check("a drain says which data it deletes, asks, and leaves the node empty but for the pods that the user keeps", async () => {
+      const pods = async () => (await (await fetch(`${server.api}/api/v1/pods`)).json()).items.filter((p) => p.spec.nodeName === "node-0000000").map((p) => p.metadata.name);
+      const [keeps] = await pods();
+      assert(keeps, "no pod on the node");
+      await patch(`/api/v1/namespaces/ns-000/pods/${keeps}`, {spec: {volumes: [{name: "scratch", emptyDir: {}}]}});
+      const node = `Drain node-0000000`;
+      const drain = async () => {
+        await page.getByRole("button", {name: node, exact: true}).click();
+        const question = page.getByRole("alertdialog");
+        const text = await question.innerText();
+        await question.getByRole("button", {name: node, exact: true}).click();
+        return text;
+      };
+      await page.evaluate(([ctx]) => { location.hash = `#/c/${ctx}/core.v1.nodes/_/node-0000000`; }, [server.ctx]);
+      await tab("Drain").last().click();
+      await page.getByText("1 pod has data in emptyDir volumes").waitFor();
+      await page.getByRole("checkbox", {name: "Leave pods with emptyDir data on the node"}).click();
+      const kept = await drain();
+      assert(kept.includes(`1 pod with emptyDir data stay there: ns-000/${keeps}`), kept);
+      await page.getByText("Pods with emptyDir data were left on it").waitFor();
+      assert((await pods()).join() === keeps, `left: ${await pods()}`);
+      await page.getByRole("checkbox", {name: "Leave pods with emptyDir data on the node"}).setChecked(false);
+      const all = await drain();
+      assert(all.includes(`This deletes the emptyDir data of 1 pod: ns-000/${keeps}`), all);
+      await until("an empty node", async () => (await pods()).length === 0);
     });
 
     await check("a network policy without rules denies, in the drawer with the click, and its rules appear as they are written", async () => {
@@ -2600,11 +2758,8 @@ async function secretsPlanChecks(browser) {
       const drawer = page.locator("[role=dialog]");
       await drawer.locator("[data-live-detail]").waitFor({timeout: 30_000});
       await drawer.getByRole("button", {name: "Data", exact: true}).click();
-      const secret = drawer.locator("[data-live-secret]");
-      await secret.waitFor({timeout: 30_000});
-      await until("the release key", async () => (await secret.locator("span.font-medium.font-mono").allTextContents()).map((t) => t.trim()).includes("release"), 30_000);
-      const keys = (await secret.locator("span.font-medium.font-mono").allTextContents()).map((t) => t.trim());
-      assert(keys.length === 1, `keys shown: ${keys}`);
+      await drawer.getByText("Data (1 key)", {exact: true}).waitFor({timeout: 30_000});
+      await drawer.getByText("release", {exact: true}).waitFor();
       // Opening it downloads that one Secret's payload, once (section 22.10).
       const served = payloadBytes(await servedStats(server)) - before;
       console.log(`     Helm payload bytes served for the drawer: ${served}`);

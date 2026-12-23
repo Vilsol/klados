@@ -14,6 +14,7 @@
         "verbs": ["list", "get", "watch", "patch"]
       }
     ],
+    "metrics": true,
     "storage": true,
     "events": true
   },

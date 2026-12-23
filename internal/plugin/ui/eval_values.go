@@ -965,11 +965,10 @@ func (ev *ev) labelsValue(v *Value, n *pnode, s *bind, vc valueCtx, e *el) {
 func (ev *ev) secretValue(v *Value, n *pnode, s *bind, e *el) {
 	m := n.child("secret")
 	v.d().Decode = orText(n.litString("decode"), "auto")
-	if ev.t.GVR == "core.v1.secrets" {
-		if meta, ok := s.self["metadata"].(map[string]any); ok {
-			v.d().Name, _ = meta["name"].(string)
-			v.d().Namespace, _ = meta["namespace"].(string)
-		}
+	meta, own := s.self["metadata"].(map[string]any)
+	if own = own && ev.t.GVR == "core.v1.secrets"; own {
+		v.d().Name, _ = meta["name"].(string)
+		v.d().Namespace, _ = meta["namespace"].(string)
 	}
 	for _, k := range []string{"key", "name", "namespace"} {
 		f := m.get(k)
@@ -992,14 +991,30 @@ func (ev *ev) secretValue(v *Value, n *pnode, s *bind, e *el) {
 	}
 	if v.d().Key == "" || v.d().Name == "" {
 		v.State = stateEmpty
+		return
 	}
+	if own && v.d().Name == meta["name"] && v.d().Namespace == meta["namespace"] {
+		v.d().Rev, _ = meta["resourceVersion"].(string)
+	}
+	ev.secrets = append(ev.secrets, SecretKey{v.d().Namespace, v.d().Name, v.d().Key})
 }
 
 func (ev *ev) sparklineValue(v *Value, sp *pnode, s *bind, e *el) {
 	switch {
 	case sp.has("usage"):
 		v.d().Usage = sp.litString("usage")
-		v.Ref = ev.selfRef(s)
+		a, r := ev.answer(MetricQuery{Minutes: 60, Refresh: 30 * time.Second}, sp, s)
+		if !e.take(r) {
+			return
+		}
+		if len(a.Series) == 0 {
+			v.State = stateEmpty
+			return
+		}
+		points := a.Series[0].Points
+		for _, p := range points[len(points)-ev.points(len(points), sparkPointBytes):] {
+			v.d().Points = append(v.d().Points, p.Value)
+		}
 	case sp.has("series"):
 		f := sp.get("series")
 		r := ev.eval(f.expr, s)
@@ -1021,7 +1036,8 @@ func (ev *ev) sparklineValue(v *Value, sp *pnode, s *bind, e *el) {
 			e.take(r)
 			return
 		}
-		pts, err := points(ev.data[name])
+		e.take(res{stale: ev.dataStale[name]})
+		pts, err := onlyLine(ev.data[name])
 		if err != nil {
 			e.take(res{st: stError, msg: fmt.Sprintf("%s: data.%s: %v", ev.t.File, name, err)})
 			return
@@ -1039,6 +1055,21 @@ const (
 	sparkPointBytes = 25
 	chartPointBytes = 60
 )
+
+// onlyLine reads the points of what a metric source gave over time, or its values
+// now.
+func onlyLine(x any) ([]float64, error) {
+	list, _ := x.([]any)
+	if len(list) > 0 {
+		if one, _ := list[0].(map[string]any); one["points"] != nil {
+			if len(list) > 1 {
+				return nil, fmt.Errorf("a sparkline draws one line, and the query gives %d: add them up, as sum(…) does", len(list))
+			}
+			x = one["points"]
+		}
+	}
+	return points(x)
+}
 
 // points reads a series: numbers, or {v} maps (a metric's samples).
 func points(x any) ([]float64, error) {

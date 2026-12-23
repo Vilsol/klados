@@ -1,0 +1,2 @@
+object: klados/crd-schema.json
+patch: {spec: {versions: [{name: v1, served: true, storage: true}]}}

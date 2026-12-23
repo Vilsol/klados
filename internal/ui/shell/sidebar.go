@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 
@@ -29,24 +30,35 @@ type SideRow struct {
 // Leaf says whether the row leads somewhere, and is not to be opened and closed.
 func (r SideRow) Leaf() bool { return r.GVR != "" || r.Page != (PluginPage{}) }
 
-const customKey = "group:Custom Resources"
+const (
+	customKey    = "group:Custom Resources"
+	favoritesKey = "group:Favourites"
+)
 
 // eventStream is the page of the events, which is in no group.
 var eventStream = state.SidebarKind{GVR: events.GVR, Label: "Event Stream", Available: true}
 
-// Sidebar is what is open in the sidebar, for this run, what it is filtered
-// for, and where its cursor is.
+// Sidebar is what is open in the sidebar, what it is filtered for, and where its
+// cursor is.
 type Sidebar struct {
 	Hidden bool
 	Filter string
 	// Cursor is the Key of a row.
 	Cursor string
-	// Plugins are the rows of plugins, each group with what is in it, below
-	// klados' own.
-	Plugins []SideGroup
+	// Open has what the user opened or closed; at first the workloads and the
+	// favourites are open. Favorites are GVRs, in the order they are shown.
+	Open      map[string]bool
+	Favorites []string
+	// Kept runs after a change of Open or Favorites, if not nil.
+	Kept func()
 
-	// open has what the user opened or closed; at first the workloads are open.
-	open map[string]bool
+	// plugins are the rows of plugins, each group with what is in it, below klados'
+	// own.
+	plugins []SideGroup
+	// rows are for snap and filter, nil once something else changed.
+	rows   []SideRow
+	snap   *state.Snapshot
+	filter string
 }
 
 // SideGroup is one of plugins. No name makes it one of klados'.
@@ -55,30 +67,95 @@ type SideGroup struct {
 	Entries []SideRow
 }
 
+// SetPlugins has these rows of plugins from now on.
+func (b *Sidebar) SetPlugins(groups []SideGroup) {
+	if !reflect.DeepEqual(groups, b.plugins) {
+		b.plugins, b.rows = groups, nil
+	}
+}
+
 // IsOpen says whether the group of that key shows what is in it.
 func (b *Sidebar) IsOpen(key string) bool { return b.isOpen(key) || b.Filter != "" }
 
 func (b *Sidebar) isOpen(key string) bool {
-	if open, ok := b.open[key]; ok {
+	if open, ok := b.Open[key]; ok {
 		return open
 	}
-	return key == "group:Workloads"
+	return key == "group:Workloads" || key == favoritesKey
 }
 
 // Toggle opens or closes a row.
 func (b *Sidebar) Toggle(key string) { b.set(key, !b.isOpen(key)) }
 
 func (b *Sidebar) set(key string, open bool) {
-	if b.open == nil {
-		b.open = map[string]bool{}
+	if b.isOpen(key) == open {
+		return
 	}
-	b.open[key] = open
+	if b.Open == nil {
+		b.Open = map[string]bool{}
+	}
+	b.Open[key] = open
+	b.changed()
 }
 
-// Rows are what to show of snap. A filter shows every kind that has its words
-// in its name or API group, with what it lies in.
+func (b *Sidebar) changed() {
+	if b.rows = nil; b.Kept != nil {
+		b.Kept()
+	}
+}
+
+// IsFavorite says whether a kind is among the favourites.
+func (b *Sidebar) IsFavorite(gvr string) bool { return slices.Contains(b.Favorites, gvr) }
+
+// ToggleFavorite puts a kind among the favourites, or takes it out.
+func (b *Sidebar) ToggleFavorite(gvr string) {
+	if i := slices.Index(b.Favorites, gvr); i >= 0 {
+		b.Favorites = slices.Delete(slices.Clone(b.Favorites), i, i+1)
+		if b.Cursor == "favorite:"+gvr {
+			b.Cursor = "kind:" + gvr
+		}
+	} else {
+		b.Favorites = append(slices.Clone(b.Favorites), gvr)
+	}
+	b.changed()
+}
+
+// Kind is the GVR of the row that the cursor is on, "" for none.
+func (b *Sidebar) Kind(snap *state.Snapshot) string {
+	if rows := b.Rows(snap); len(rows) > 0 {
+		return rows[b.At(rows)].GVR
+	}
+	return ""
+}
+
+// Type filters for one more letter from the tree itself, "" for one less, and
+// has the cursor on the first kind that is found.
+func (b *Sidebar) Type(snap *state.Snapshot, letter string) {
+	if r := []rune(b.Filter); letter != "" {
+		b.Filter += letter
+	} else if len(r) > 0 {
+		b.Filter = string(r[:len(r)-1])
+	}
+	for _, r := range b.Rows(snap) {
+		if r.GVR != "" && r.Available {
+			b.Cursor = r.Key
+			return
+		}
+	}
+}
+
+// Rows are what to show of snap: the same ones until something changes. A
+// filter shows every kind that has its words in its name or API group, with what
+// it lies in.
 func (b *Sidebar) Rows(snap *state.Snapshot) []SideRow {
-	var out []SideRow
+	if b.rows == nil || b.snap != snap || b.filter != b.Filter {
+		b.rows, b.snap, b.filter = b.list(snap), snap, b.Filter
+	}
+	return b.rows
+}
+
+func (b *Sidebar) list(snap *state.Snapshot) []SideRow {
+	out := []SideRow{}
 	words := strings.Fields(strings.ToLower(b.Filter))
 	matches := func(k state.SidebarKind) bool {
 		return !slices.ContainsFunc(words, func(w string) bool {
@@ -109,11 +186,17 @@ func (b *Sidebar) Rows(snap *state.Snapshot) []SideRow {
 		}
 		return []SideRow{r}
 	}
+	if favorites := kinds(b.favorites(snap), 1); len(favorites) > 0 && len(words) == 0 {
+		for i := range favorites {
+			favorites[i].Key = "favorite:" + favorites[i].GVR
+		}
+		out = append(out, add(SideRow{Key: favoritesKey, Label: "Favourites", Title: true}, func() []SideRow { return favorites })...)
+	}
 	for _, g := range snap.Groups {
 		out = append(out, add(SideRow{Key: "group:" + g.Name, Label: g.Name, Title: true}, func() []SideRow { return kinds(g.Kinds, 1) })...)
 	}
 	stream := kinds([]state.SidebarKind{eventStream}, 0)
-	for _, g := range b.Plugins {
+	for _, g := range b.plugins {
 		stream = append(stream, add(SideRow{Key: "plugins:" + g.Name, Label: g.Name, Title: true, Plugin: g.Entries[0].Plugin}, func() []SideRow {
 			return slices.DeleteFunc(slices.Clone(g.Entries), func(r SideRow) bool { return !matches(state.SidebarKind{GVR: r.GVR, Label: r.Label}) })
 		})...)
@@ -132,6 +215,36 @@ func (b *Sidebar) Rows(snap *state.Snapshot) []SideRow {
 	}
 	out = append(out, add(SideRow{Key: customKey, Label: "Custom Resources", Title: true}, func() []SideRow { return nodes(snap.Custom, 1) })...)
 	return append(out, stream...)
+}
+
+// favorites are those that the cluster has, or may have.
+func (b *Sidebar) favorites(snap *state.Snapshot) []state.SidebarKind {
+	if len(b.Favorites) == 0 {
+		return nil
+	}
+	known := map[string]state.SidebarKind{eventStream.GVR: eventStream}
+	for _, g := range snap.Groups {
+		for _, k := range g.Kinds {
+			known[k.GVR] = k
+		}
+	}
+	var in func([]state.Node)
+	in = func(nodes []state.Node) {
+		for _, n := range nodes {
+			in(n.Children)
+			for _, k := range n.Kinds {
+				known[k.GVR] = k
+			}
+		}
+	}
+	in(snap.Custom)
+	var out []state.SidebarKind
+	for _, gvr := range b.Favorites {
+		if k, ok := known[gvr]; ok {
+			out = append(out, k)
+		}
+	}
+	return out
 }
 
 // groupOf is the API group of a GVR, "" for the core one.

@@ -25,6 +25,7 @@ require (
 	github.com/sudorandom/connect-bidi-web v0.3.0
 	github.com/tetratelabs/wazero v1.11.0
 	github.com/wailsapp/wails/v3 v3.0.0-alpha.92
+	github.com/yuin/goldmark v1.8.7
 	golang.org/x/net v0.60.0
 	golang.org/x/text v0.42.0
 	google.golang.org/protobuf v1.36.12-0.20260120151049-f2248ac996af

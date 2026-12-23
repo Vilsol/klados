@@ -10,6 +10,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/plugin"
+	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/ui/backend"
@@ -30,10 +31,8 @@ type managing struct {
 	ref  string
 	open map[string]bool
 	seen string // what had the keyboard when it was brought into sight
-	// dismissed are the operations that the user put away, and waking that one
-	// is about to go by itself.
+	// dismissed are the operations that the user put away.
 	dismissed map[string]bool
-	waking    bool
 }
 
 func (a *App) followPlugins(w *gui.Window) {
@@ -54,7 +53,7 @@ func (a *App) followPlugins(w *gui.Window) {
 			case e.Name == "plugin:asks":
 				a.tell(w, "warn", "The plugin "+of.Name+" is off until you agree to what it may do", "")
 			default:
-				a.tell(w, "bad", "The plugin "+of.Name+" failed", panelview.Head(panelview.Clean(of.Error), 500))
+				a.tell(w, "error", "The plugin "+of.Name+" failed", panelview.Head(panelview.Clean(of.Error), 500))
 			}
 		})
 	}
@@ -323,6 +322,9 @@ func (a *App) uninstall(w *gui.Window, name string) {
 func (a *App) operation(op services.Operation, seen func(), c *look.Colors) gui.View {
 	id, running := "operation:"+op.ID, op.Status == services.ActionRunning
 	of := "Plugin " + op.Title + " · " + op.Cluster
+	if op.Plugin == ui.App {
+		of = "klados · " + op.Cluster
+	}
 	if op.Target != nil {
 		of += " · " + op.Target.Name
 	}
@@ -371,16 +373,12 @@ func (a *App) operation(op services.Operation, seen func(), c *look.Colors) gui.
 
 // operations are those that go on, over the window: they outlive what began them.
 func (a *App) operations(w *gui.Window, c *look.Colors) []gui.View {
-	if a.plugins == nil || a.sh.Place().Plugin == shell.ManagePlugins {
-		return nil // their cards have them
-	}
 	ops, wake := a.plugins.Operations(a.now(), a.manages.dismissed)
-	if wake > 0 && !a.manages.waking {
-		a.manages.waking = true
-		look.After(w)(wake, func() {
-			a.manages.waking = false
-			w.InvalidateLayout()
-		})
+	if a.sh.Place().Plugin == shell.ManagePlugins {
+		ops = slices.DeleteFunc(ops, func(op services.Operation) bool { return op.Plugin != ui.App }) // the cards have those of plugins
+	}
+	if wake > 0 {
+		a.lookAgain(w, wake)
 	}
 	if len(ops) == 0 {
 		return nil

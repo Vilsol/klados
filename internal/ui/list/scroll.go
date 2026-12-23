@@ -17,6 +17,9 @@ func (t *Table) MaxTop() float64 {
 // Top is how far it is scrolled, in pixels.
 func (t *Table) Top() float64 { return t.top }
 
+// Place is how far it is, or will be, scrolled: Options.Top of the next one.
+func (t *Table) Place() float64 { return max(t.begin, t.top) }
+
 // ScrollBy scrolls by dy pixels: at once, or, for the notches of a wheel, over
 // the next frames. It says whether there was anywhere to go.
 func (t *Table) ScrollBy(dy float64, eased bool) bool {
@@ -44,7 +47,7 @@ func (t *Table) ScrollBy(dy float64, eased bool) bool {
 func (t *Table) ScrollTo(top float64) { t.scrollTo(top) }
 
 func (t *Table) scrollTo(top float64) {
-	t.easing = false
+	t.easing, t.begin = false, 0
 	t.top = top
 	t.clamp()
 	t.version++

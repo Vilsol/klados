@@ -74,7 +74,7 @@ func (l *List) drawHead(dc *gui.DrawContext, pinned bool) {
 		dc.Text(look.Snap(dc, tx), y, title, style)
 		if c.Plugin != "" {
 			mark := gui.CurrentTheme().TextStyleIconSmall
-			mark.Color, mark.Size = l.c.Muted, 13
+			mark.Color, mark.Size = l.c.Muted, look.Size(13)
 			mx := tx + width + 4
 			if c.Align == resource.AlignRight {
 				mx = tx - markWidth

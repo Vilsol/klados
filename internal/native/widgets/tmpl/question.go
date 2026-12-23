@@ -118,7 +118,9 @@ func (p *Panel) question(w *gui.Window) gui.View {
 	if label := or(q.PluginTexts.ConfirmLabel, q.PluginTexts.Label); label != "" {
 		texts = append(texts, in.Text("It calls this “"+panelview.Plain(label)+"”.", Ink{Color: c.Muted}))
 	}
-	middle = append(middle, at.edged(c.Border, "The plugin says", texts...))
+	if !q.Own() {
+		middle = append(middle, at.edged(c.Border, "The plugin says", texts...))
+	}
 	// What the keyboard is in stays in sight.
 	var below []gui.View
 	if want := q.PluginTexts.TypeToConfirm; want != "" {

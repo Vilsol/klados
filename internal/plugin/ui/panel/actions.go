@@ -133,7 +133,7 @@ func (e *evaluation) remember(s realtime.PanelState) {
 	if in := e.in; (s.Status == realtime.PanelLive || s.Status == realtime.PanelStale) && e.drawn != nil {
 		e.remembered = &shownState{
 			revision: s.Revision, size: in.size() + formsSize(e.drawn.Forms) + tabsSize(e.drawn.Tabs) + tabsSize(e.result.Texts), secret: (in.deps.Output || len(in.fns) > 0) && in.req.Target != nil && in.req.Target.GVR == "core.v1.secrets",
-			panel: services.ShownPanel{Request: in.req, TargetUID: s.TargetUID, Template: in.tmpl, Then: withoutSecrets(in, given(e.drawn)), Texts: e.result.Texts, Live: e},
+			panel: services.ShownPanel{Request: in.req, TargetUID: s.TargetUID, Template: in.tmpl, Then: withoutSecrets(in, given(e.drawn)), Texts: e.result.Texts, Secrets: e.result.Secrets, Live: e},
 		}
 		in.m.shown.add(e.remembered)
 	}
@@ -226,18 +226,25 @@ func (e *evaluation) Now() (*ui.Bindings, bool) {
 	select {
 	case e.in.asks <- ask{e, answer}:
 	case <-e.ctx.Done():
-		return nil, false
+		return e.nextNow()
 	}
 	select {
 	case b := <-answer:
 		return b, b != nil
 	case <-e.ctx.Done():
-		return nil, false
+		return e.nextNow()
 	}
 }
 
+func (e *evaluation) nextNow() (*ui.Bindings, bool) {
+	if next := e.next.Load(); next != nil {
+		return next.Now()
+	}
+	return nil, false
+}
+
 // Refresh implements services.LivePanel. Lookups follow the cluster and have
-// nothing to run again, data functions do; metrics come with T25.
+// nothing to run again, data functions and metrics do.
 func (e *evaluation) Refresh(sources []string) {
 	in := e.in
 	in.m.mu.Lock()
@@ -262,6 +269,9 @@ var (
 func (e *evaluation) Row(ctx context.Context, table string, row services.ActionRow) (ui.Row, bool, error) {
 	tables := e.tablesOf.Load()
 	if e.ctx.Err() != nil {
+		if next := e.next.Load(); next != nil {
+			return next.Row(ctx, table, row)
+		}
 		return ui.Row{}, false, errClosed
 	}
 	if tables == nil || (*tables)[table].Query == nil {

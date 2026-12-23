@@ -1,4 +1,4 @@
-import type {Action, Ref} from "../model";
+import type {Action, Ref, ValueSecret} from "../model";
 
 /** One state of a panel: what it was opened with, and the revision and target of the PanelState on screen. */
 export interface ShownPanel {
@@ -115,6 +115,8 @@ export interface ActionHost {
   run: (request: ActionRequest) => Promise<ActionAnswer>;
   /** What the request, with the question it agrees to, would change. Rejects with the reason when nobody can tell. */
   preview?: (request: ActionRequest) => Promise<ActionPreview>;
+  /** The base64 of a Secret's value that the state on screen offers to reveal. */
+  secret?: (secret: ValueSecret, copy: boolean) => Promise<string>;
   /** The whole text of code block k of the state on screen. Rejects when that state is gone; the next one has it. */
   text?: (k: string) => Promise<string>;
 }

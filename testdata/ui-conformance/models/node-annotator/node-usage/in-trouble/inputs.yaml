@@ -1,0 +1,11 @@
+object: node-worker-a.json
+patch: {status: {allocatable: {cpu: "3800m"}}}
+host: {capabilities: [prometheus]}
+# A query that is wrong, answers that are out of date, one that has not come, and
+# another range.
+tabs: {"range:1h": 6h}
+metrics:
+  'ALERTS{alertstate="firing",node="worker-a"}': {series: []}
+  'node_load1{node="worker-a"}': {fault: true, error: "Prometheus refuses the query: 1:5: parse error"}
+  usage cpu: {series: [{values: [0.8, 1.1]}], staleFor: 1m, error: Prometheus did not answer within 10s}
+  'sum(kube_pod_container_resource_requests{resource="cpu",node="worker-a"})': {fault: true, error: "Prometheus refuses the query: 1:5: parse error"}

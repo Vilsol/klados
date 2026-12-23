@@ -152,6 +152,12 @@ type Backend interface {
 	// connection broke before that was known, with what that says.
 	FollowLog(ctx context.Context, pod logs.Pod, opts logs.LogOptions, fn func(logs.Batch), ended func(error))
 
+	// SaveLog writes logs of a context, all that the cluster has of them, into the
+	// file that choose names (see Export), as logs.Streamer.WriteAll does, and says
+	// where to, "" for nowhere, and how much, or why not, once. told hears how much
+	// it is by now. When it fails or ctx ends, no part of the file stays.
+	SaveLog(ctx context.Context, id cluster.ContextID, of []logs.Whole, times bool, name string, choose func(ctx context.Context, name string) (path string, err error), told func(logs.Written), fn func(path string, written logs.Written, err error))
+
 	// WatchMetrics gives what the cluster has metrics from; nothing until that
 	// was looked for, once the context has been active.
 	WatchMetrics(ctx context.Context, id cluster.ContextID, fn func(metrics.MetricsCapability))
@@ -237,9 +243,9 @@ type Backend interface {
 	RunAction(ctx context.Context, req services.ActionRequest, fn func(services.ActionResult))
 	PreviewAction(ctx context.Context, req services.ActionRequest, fn func(services.ActionResult))
 
-	// WatchPlugins gives the installed plugins, with what they add and the
-	// operations of their actions; none if the client was started without them.
-	// LoadsPlugins says which.
+	// WatchPlugins gives the installed plugins, with what they add, none if the
+	// client was started without them (LoadsPlugins); and the operations, also
+	// those of klados' own panels.
 	LoadsPlugins() bool
 	WatchPlugins(ctx context.Context, fn func(Plugins))
 	// InstallPlugin fetches a plugin from a file, a folder or a registry (oci://),
@@ -271,18 +277,23 @@ type Backend interface {
 	// RefusedRevision says that another state took that one's place.
 	PanelText(ctx context.Context, req services.PanelTextRequest, fn func(string, error))
 
+	// RevealSecret gives the base64 of a value of a Secret that a panel's state
+	// offers to reveal, or why not, once; as for PanelText, that state may be gone.
+	// For a click of the user only: klados writes down each call.
+	RevealSecret(ctx context.Context, req services.SecretRequest, fn func(string, error))
+
 	// OnTopics gives every event published from now on on the named topics
 	// (CLAUDE.md, "Events"), one after another, none skipped. It is for news
 	// that no other method gives.
 	OnTopics(ctx context.Context, topics []string, fn func(realtime.TopicEvent))
 
-	// Saved is what SaveActive, SaveNamespaces and SaveKind kept in the last
+	// Saved is what SaveActive, SaveNamespaces and SaveLeft kept in the last
 	// run of the client. klados connects the active context by itself at the
 	// start if it was connected.
 	Saved() Saved
 	SaveActive(id cluster.ContextID)
 	SaveNamespaces(id cluster.ContextID, namespaces []string)
-	SaveKind(id cluster.ContextID, gvr string)
+	SaveLeft(id cluster.ContextID, left Left)
 
 	// Settings are those of the user for the context, "" for the ones that
 	// hold for all: as config.json had them at the start, and what SaveColumns
@@ -303,6 +314,8 @@ type Backend interface {
 	// at the start, and the ones that SaveFilters keeps, for all contexts and
 	// then for this one.
 	Filters(id cluster.ContextID, gvr string) []Filter
+	// FilteredKinds are the GVRs of the kinds that have any.
+	FilteredKinds(id cluster.ContextID) []string
 	// SaveFilters replaces those of the user's own that a kind has in the
 	// context, "" for those of all.
 	SaveFilters(id cluster.ContextID, gvr string, filters []config.SavedFilter)
@@ -550,6 +563,19 @@ type Filter struct {
 	Everywhere bool
 }
 
+// Left is how the user left a context.
+type Left struct {
+	// GVR is the kind that was listed, Filter the text over the list, and Top how
+	// far it was scrolled.
+	GVR, Filter string
+	Top         float64
+	// Object was open, its GVR is "" for none and its Context empty; Tab is which
+	// one of it, and Full that it had the whole page.
+	Object realtime.ObjectRef
+	Tab    string
+	Full   bool
+}
+
 // Saved is what the client remembers of its last run.
 type Saved struct {
 	// Active is the context that was on screen, "" for none. It may not be
@@ -557,8 +583,8 @@ type Saved struct {
 	Active cluster.ContextID
 	// Namespaces has the selected ones of every context that had not all.
 	Namespaces map[cluster.ContextID][]string
-	// Kinds has the GVR of the list looked at last, by context.
-	Kinds map[cluster.ContextID]string
+	// Left has how every context was left.
+	Left map[cluster.ContextID]Left
 	// Recent has the namespaces used last, by context, the last one first.
 	Recent map[cluster.ContextID][]string
 }

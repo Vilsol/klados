@@ -17,7 +17,7 @@ import (
 
 // evalManifest grants the kinds the unit tests read and change.
 const evalManifest = `{"schemaVersion": 1, "name": "test-plugin", "version": "1.2.3", "displayName": "Test", "minHostVersion": "0.1.0",
-	"permissions": {"logs": true, "exec": true, "resources": [
+	"permissions": {"logs": true, "exec": true, "metrics": true, "resources": [
 		{"group": "", "version": "v1", "resource": "pods", "verbs": ["get", "list", "watch", "patch", "delete", "update"]},
 		{"group": "", "version": "v1", "resource": "secrets", "verbs": ["get", "list", "watch"]},
 		{"group": "", "version": "v1", "resource": "events", "verbs": ["list", "watch"]},
@@ -138,7 +138,7 @@ func TestValueTypes(t *testing.T) {
 		{"icon", "{icon: lock, label: \"Locked ${metadata.name}\"}", `{"t":"icon","label":"Locked web-1","icon":"lock"}`},
 		{"secret", "{secret: {key: \"'tls.crt'\", name: \"'web-tls'\", namespace: metadata.namespace}}", `{"t":"secret","key":"tls.crt","name":"web-tls","namespace":"shop","decode":"auto"}`},
 		{"sparkline series", "{sparkline: {series: \"[1, 2.5, 3]\"}, unit: count}", `{"t":"sparkline","points":[1,2.5,3],"unit":"count"}`},
-		{"sparkline usage", "{sparkline: {usage: cpu}}", `{"t":"sparkline","usage":"cpu","ref":{"gvr":"core.v1.pods","kind":"Pod","namespace":"shop","name":"web-1"}}`},
+		{"sparkline usage", "{sparkline: {usage: cpu}}", `{"t":"sparkline","state":"pending"}`},
 		{"value when false", "{text: spec.image, when: \"!spec.flag\"}", `absent`},
 		{"value when error", "{text: spec.image, when: \"int(spec.image) > 0\"}", `{"t":"text","state":"error","error":"ui/t.yaml:9:44: type conversion error from 'string' to 'int'"}`},
 		{"tooltip", "{text: spec.image, tooltip: \"'image ' + spec.image\"}", `{"t":"text","text":"nginx:1.27","tooltip":"image nginx:1.27"}`},
@@ -551,7 +551,7 @@ func TestDisplayBlocks(t *testing.T) {
 `)
 	r := Evaluate(context.Background(), tm, baseBindings())
 	bs := r.Model.Blocks
-	eq(t, `{"t":"markdown","k":"0","doc":{"blocks":[{"kind":"paragraph","inlines":[{"kind":"text","text":"Hello *world*"}]},{"kind":"paragraph","inlines":[{"kind":"text","text":"Second web-1"}]}]}}`, jsonOf(t, bs[0]))
+	eq(t, `{"t":"markdown","k":"0","doc":{"blocks":[{"kind":"paragraph","inlines":[{"kind":"text","text":"Hello "},{"kind":"text","text":"world","em":true}]},{"kind":"paragraph","inlines":[{"kind":"text","text":"Second web-1"}]}]}}`, jsonOf(t, bs[0]))
 	eq(t, `{"t":"callout","k":"1","title":"Not ready","body":"Running","icon":"triangle-alert","live":true,"tone":"error","actions":[{"t":"action","k":"1:copy","id":"copy","label":"Copy","kind":"copy","intent":"default","mutates":false,"text":"web-1"}]}`, jsonOf(t, bs[1]))
 	eq(t, `{"t":"emptyState","k":"2","title":"Nothing","body":"here","icon":"check"}`, jsonOf(t, bs[2]))
 	eq(t, `{"t":"code","k":"3","text":"app: web\ntier: fe\n","language":"yaml","maxLines":30}`, jsonOf(t, bs[3]))
@@ -581,7 +581,7 @@ func TestHostBlocks(t *testing.T) {
 	eq(t, `{"t":"logs","k":"1","pod":{"gvr":"core.v1.pods","kind":"Pod","namespace":"shop","name":"web-1","text":"web-1"},"container":"web","follow":true,"tail":500}`, jsonOf(t, r.Model.Blocks[1]))
 	testza.AssertEqual(t, "terminal", r.Model.Blocks[2].T)
 	eq(t, `{"t":"related","k":"3","for":`+self+`}`, jsonOf(t, r.Model.Blocks[3]))
-	eq(t, `{"t":"chart","k":"5","kind":"line","unit":"auto","range":"1h","min":"zero","height":"m","series":[{"label":"CPU","usage":"cpu","ref":`+self+`},{"label":"Points","points":[{"t":"2026-12-20T11:00:00Z","v":1}]}],"markers":[{"value":0.5,"label":"request"}]}`, jsonOf(t, r.Model.Blocks[5]))
+	eq(t, `{"t":"chart","k":"5","kind":"line","unit":"auto","range":"1h","min":"zero","height":"m","series":[{"label":"CPU","unit":"cpu","state":"pending"},{"label":"Points","points":[{"t":"2026-12-20T11:00:00Z","v":1}]}],"markers":[{"value":0.5,"label":"request"}]}`, jsonOf(t, r.Model.Blocks[5]))
 }
 
 // Every slot's content resolves: values, actions, entries.

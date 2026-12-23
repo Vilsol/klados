@@ -1,0 +1,3 @@
+object: klados/csidriver.json
+data:
+  classes: {value: [{apiVersion: snapshot.storage.k8s.io/v1, kind: VolumeSnapshotClass, driver: ebs.csi.aws.com, metadata: {name: daily}}, {apiVersion: snapshot.storage.k8s.io/v1, kind: VolumeSnapshotClass, driver: ebs.csi.aws.com, metadata: {name: weekly}}]}

@@ -47,7 +47,9 @@ func TestRegistry_Register_And_Get(t *testing.T) {
 
 	got, ok := reg.Get("apps.v1.deployments")
 	testza.AssertTrue(t, ok)
-	testza.AssertEqual(t, d, got)
+	want := *d
+	want.Available = true // d is not touched
+	testza.AssertEqual(t, &want, got)
 }
 
 func TestRegistry_Get_Missing(t *testing.T) {

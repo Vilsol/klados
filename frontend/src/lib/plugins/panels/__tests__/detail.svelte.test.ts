@@ -6,10 +6,11 @@ import {RealtimeClient} from "$lib/realtime/client";
 import type {TemplateEntry} from "../../template-entry";
 import type {PanelModel} from "../../ui/model";
 
-const {RunAction} = vi.hoisted(() => ({RunAction: vi.fn()}));
+const {RunAction, RevealSecret} = vi.hoisted(() => ({RunAction: vi.fn(), RevealSecret: vi.fn()}));
 vi.mock("$api/github.com/Vilsol/klados/internal/services/pluginservice.js", async (original) => ({
   ...(await original<Record<string, unknown>>()),
   RunAction,
+  RevealSecret,
   ListPlugins: vi.fn().mockResolvedValue([]),
 }));
 vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({GetResource: vi.fn(), ListResources: vi.fn(), GetResourceRaw: vi.fn(), UpdateResource: vi.fn()}));
@@ -62,7 +63,7 @@ async function show(id: string, model: Partial<PanelModel> | null): Promise<void
 }
 
 const text = (t: string): Partial<PanelModel> => ({blocks: [{t: "text", k: "0", text: t}]});
-const tabNames = () => [...document.querySelectorAll("button")].map((b) => b.textContent?.trim()).filter((t) => ["Overview", "Conditions", "Drain", "Schema", "one", "two", "Named"].includes(t ?? ""));
+const tabNames = () => [...document.querySelectorAll("button")].map((b) => b.textContent?.trim()).filter((t) => ["Overview", "Conditions", "Events", "Related", "one", "two", "Named"].includes(t ?? ""));
 const tab = (name: string) => screen.getByRole("button", {name});
 
 /** The yes of a question, once it takes one. */
@@ -78,7 +79,7 @@ describe("template tabs", () => {
     const use = vi.spyOn(renderer, "use");
     slotRegistry.templates = [entry("detailTab", "one", {order: 150}), entry("detailTab", "two", {order: 900}), entry("detailTab", "pods", {gvr: "core.v1.pods"})];
     render(DetailHarness, {client, node: node("a")});
-    expect(tabNames()).toEqual(["Overview", "one", "Drain", "Schema", "two"]);
+    expect(tabNames()).toEqual(["Overview", "one", "Events", "Related", "two"]);
     await tick();
     expect(session.of("openPanel")).toHaveLength(0);
     expect(use).not.toHaveBeenCalled();
@@ -108,15 +109,15 @@ describe("template tabs", () => {
     render(DetailHarness, {client, node: node("a")});
     await show("one", null);
     expect(opened("one")[0].host?.hidden).toBe(false);
-    expect(tabNames()).toEqual(["Overview", "Drain", "Schema"]);
+    expect(tabNames()).toEqual(["Overview", "Events", "Related"]);
 
     await show("one", {label: "Named", ...text("hello")});
-    await waitFor(() => expect(tabNames()).toEqual(["Overview", "Named", "Drain", "Schema"]));
+    await waitFor(() => expect(tabNames()).toEqual(["Overview", "Named", "Events", "Related"]));
     await fireEvent.click(tab("Named"));
     await screen.findByText("hello");
 
     await show("one", null);
-    await waitFor(() => expect(tabNames()).toEqual(["Overview", "Drain", "Schema"]));
+    await waitFor(() => expect(tabNames()).toEqual(["Overview", "Events", "Related"]));
     expect(tab("Overview").className).toContain("text-accent");
   });
 
@@ -185,17 +186,17 @@ describe("template tabs", () => {
     expect(opened("one")).toHaveLength(1);
 
     slotRegistry.templates = [];
-    await waitFor(() => expect(tabNames()).toEqual(["Overview", "Drain", "Schema"]));
+    await waitFor(() => expect(tabNames()).toEqual(["Overview", "Events", "Related"]));
     await waitFor(() => expect(closed()).toHaveLength(1));
   });
 });
 
 describe("klados' own templates", () => {
-  const panels = ["overview", "conditions", "crd-schema"];
+  const panels = ["overview", "conditions", "related"];
 
   it("stand where the descriptor has them, open with the page, and are drawn in the frame of the first click", async () => {
     render(DetailHarness, {client, node: node("a"), panels});
-    expect(tabNames()).toEqual(["Overview", "Conditions", "Schema"]);
+    expect(tabNames()).toEqual(["Overview", "Conditions", "Related"]);
     await show("conditions", text("hello"));
     expect(opened("conditions")).toMatchObject([{plugin: "@klados", slot: "detailTab", target: {gvr: NODES, name: "a"}, host: {hidden: false}}]);
     expect(screen.queryByText("hello")).toBeNull();
@@ -216,6 +217,29 @@ describe("klados' own templates", () => {
     expect(screen.getByText("hello")).toBeTruthy();
     expect(screen.queryByText("a does not exist")).toBeNull();
     expect(screen.getByText(/no longer exists in the cluster/)).toBeTruthy();
+  });
+
+  it("drop what they revealed when nobody sees them", async () => {
+    RevealSecret.mockResolvedValue(btoa("hunter2"));
+    render(DetailHarness, {client, node: node("a"), panels: ["overview", "secret"]});
+    await fireEvent.click(tab("Data"));
+    await show("secret", {blocks: [{t: "fields", k: "0", items: [{label: "password", value: {t: "secret", key: "password", name: "a", namespace: "shop"}}]}]});
+    const windowHidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    const looks = {
+      "another tab": async (away: boolean) => fireEvent.click(tab(away ? "Overview" : "Data")),
+      "another window": async (away: boolean) => {
+        windowHidden.mockReturnValue(away);
+        return fireEvent(document, new Event("visibilitychange"));
+      },
+    };
+    for (const [name, look] of Object.entries(looks)) {
+      await fireEvent.click(screen.getByRole("button", {name: "Reveal value of password"}));
+      await waitFor(() => expect(screen.queryByText("hunter2"), name).toBeTruthy());
+      await look(true);
+      expect(document.body.innerHTML, name).not.toContain("hunter2");
+      await look(false);
+      expect(document.body.innerHTML, name).not.toContain("hunter2");
+    }
   });
 
   // The tab bar is there before anything is asked of the server.

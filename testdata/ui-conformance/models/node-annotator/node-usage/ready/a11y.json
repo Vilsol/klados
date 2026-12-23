@@ -1,0 +1,44 @@
+[
+  {"role":"note","name":"2 alerts fire","children":[
+    {"role":"img","name":"Warning"},
+    "2 alerts fire",
+    {"role":"list","children":[
+      {"role":"listitem","children":[
+        "NodeDiskFull (critical)"
+      ]},
+      {"role":"listitem","children":[
+        "x (javascript:alert(1))y (<b>)"
+      ]}
+    ]},
+    "See the",
+    {"role":"link","name":"runbooks","description":"https://runbooks.example.com/node"},
+    "(runbooks.example.com)."
+  ]},
+  {"role":"field","name":"Load","children":[
+    {"role":"img","name":"Load, min 0.5, max 1.5, latest 1.5"}
+  ]},
+  {"role":"field","name":"Load now","children":[
+    "1.50",
+    {"role":"button","name":"Copy 1.50"}
+  ]},
+  {"role":"button","name":"Show the last 15m","pressed":false},
+  {"role":"button","name":"Show the last 1h","pressed":true},
+  {"role":"button","name":"Show the last 6h","pressed":false},
+  {"role":"button","name":"Show the last 24h","pressed":false},
+  {"role":"button","name":"Show the last 7d","pressed":false},
+  {"role":"group","name":"CPU, Requested","children":[
+    "CPU, Requested",
+    {"role":"button","name":"Show CPU, Requested as a table"},
+    {"role":"img","name":"CPU, Requested","description":"From <time> to <time>. CPU: 950m at the end, lowest 800m, highest 1.1. Requested: 1.75 at the end, lowest 1.5, highest 1.75. allocatable: 3.8."},
+    {"role":"checkbox","name":"CPU","description":"950m","checked":true},
+    {"role":"checkbox","name":"Requested","description":"1.75","checked":true},
+    "allocatable 3.8"
+  ]},
+  {"role":"group","name":"Memory shop, Memory kube-system","children":[
+    "Memory shop, Memory kube-system",
+    {"role":"button","name":"Show Memory shop, Memory kube-system as a table"},
+    {"role":"img","name":"Memory shop, Memory kube-system","description":"From <time> to <time>. Memory shop: 1.25 GiB at the end, lowest 1 GiB, highest 1.5 GiB. Memory kube-system: 288 MiB at the end, lowest 256 MiB, highest 288 MiB."},
+    {"role":"checkbox","name":"Memory shop","description":"1.25 GiB","checked":true},
+    {"role":"checkbox","name":"Memory kube-system","description":"288 MiB","checked":true}
+  ]}
+]

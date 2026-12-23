@@ -13,6 +13,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/Vilsol/klados/internal/plugin/types"
 	"github.com/Vilsol/klados/internal/plugin/ui"
 )
 
@@ -23,13 +24,23 @@ var files embed.FS
 var Set = sync.OnceValue(func() *ui.Set { return ui.Load(ui.Input{App: files}) })
 
 // What the templates may do besides reading what the user may read. One that
-// does more fails TestTemplatesDoWhatTheyMay, and RunAction refuses it. They run no commands:
-// they have no code.
+// does more fails TestTemplatesDoWhatTheyMay, and RunAction refuses it.
 var (
 	// writes are the kinds that a verb may change.
 	writes = map[string][]string{}
 	// panels are those of the app that they open.
 	panels = []string{"portForward"}
+)
+
+// What they have besides, where a plugin has its module: code of the binary
+// (internal/services/pluginaction_drain.go).
+var (
+	// Commands are those that an action may run, and whether they change the cluster.
+	Commands = map[string]bool{"drain": true, "cancelDrain": false}
+	// Functions are the data functions.
+	Functions = map[string]types.DataFunction{
+		"drain": {Name: "drain", DependsOn: types.DataFunctionDependsOnObject, Refresh: new("15s")},
+	}
 )
 
 // Allows is what a manifest's permissions are for a plugin (ui.Permissions).

@@ -45,6 +45,8 @@ type actionEffect struct {
 	verbs func(*ui.ResolvedAction) []string
 	// cannot refuses what klados cannot do, or does not do for a plugin.
 	cannot func(*checkedAction) error
+	// look reads what says and run have to know, as the last of the checks.
+	look func(ctx context.Context, s *PluginService, c *checkedAction) error
 	// run does it; nil while klados cannot. An *ActionRefusal says that
 	// nothing was done.
 	run func(ctx context.Context, s *PluginService, c *actionCall) (ActionOutcome, error)

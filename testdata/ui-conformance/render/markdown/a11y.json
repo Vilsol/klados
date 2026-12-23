@@ -60,6 +60,14 @@
         ]}
       ]}
     ]},
+    {"role":"list","children":[
+      {"role":"listitem","children":[
+        "the third"
+      ]}
+    ]},
+    "The logo",
+    {"role":"img","name":"cert-manager"},
+    "stands here, this one (https://track.example.net/i.png) does not.",
     "The text is longer than shown here."
   ]}
 ]

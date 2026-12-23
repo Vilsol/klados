@@ -893,13 +893,14 @@ type ChartSeries struct {
 	// The legend text.
 	Label Text `json:"label"`
 
-	// PromQL; ${...} only inside a double-quoted label value.
+	// PromQL; ${...} where metric.query takes it. Several results are several lines,
+	// named by the labels that differ.
 	Query *string `json:"query,omitempty"`
 
 	// This series' unit.
 	Unit *QuantityUnit `json:"unit,omitempty"`
 
-	// metrics-server usage of the panel's object.
+	// What the panel's object uses in all, from Prometheus or metrics-server.
 	Usage *ChartSeriesUsage `json:"usage,omitempty"`
 }
 
@@ -3277,17 +3278,19 @@ func (j *MeterSpec) UnmarshalJSON(value []byte) error {
 
 // A PromQL template, or metrics-server usage of the panel's object.
 type Metric struct {
-	// PromQL. ${...} may appear only inside a double-quoted label value; the host
-	// escapes the result.
+	// PromQL. ${...} may stand for a label's value in double quotes (of =~ and !~
+	// too, where it is quoted), for a duration in [...] or after offset, and for a
+	// number; the host writes it so that it cannot change the query.
 	Query *string `json:"query,omitempty"`
 
 	// range: the window.
 	Range MetricRange `json:"range,omitempty"`
 
-	// Instant vector or range.
+	// instant: a list of {labels, t, v}. range: a list of {labels, points: [{t, v}]}.
 	Type MetricType `json:"type,omitempty"`
 
-	// metrics-server usage instead of a query.
+	// What the panel's object uses in all, from Prometheus or metrics-server, instead
+	// of a query.
 	Usage *MetricUsage `json:"usage,omitempty"`
 }
 
@@ -4687,10 +4690,43 @@ func (j *TreeNode) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// A tree.
+// The fields of an OpenAPI schema with their types, those of a list or a map being
+// those of what it holds. Below expandDepth they are read when the user opens the
+// field above.
+type TreeSource struct {
+	// The schema, as in a CustomResourceDefinition.
+	Schema CelMap `json:"schema"`
+
+	// Only the fields with this in their name, or at the end of their path, in the
+	// fields around them.
+	Search *CelString `json:"search,omitempty"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *TreeSource) UnmarshalJSON(value []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(value, &raw); err != nil {
+		return err
+	}
+	if _, ok := raw["schema"]; raw != nil && !ok {
+		return fmt.Errorf("field schema in TreeSource: required")
+	}
+	type Plain TreeSource
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	*j = TreeSource(plain)
+	return nil
+}
+
+// A tree, exactly one of roots, with node, or source.
 type TreeSpec struct {
 	// A node's children, item bound.
 	Children *CelList `json:"children,omitempty"`
+
+	// Shown with no rows.
+	Empty Empty `json:"empty,omitempty"`
 
 	// Levels open at first.
 	ExpandDepth int `json:"expandDepth,omitempty"`
@@ -4699,10 +4735,13 @@ type TreeSpec struct {
 	MaxNodes int `json:"maxNodes,omitempty"`
 
 	// How each node draws, item bound.
-	Node TreeNode `json:"node"`
+	Node *TreeNode `json:"node,omitempty"`
 
 	// The top-level nodes.
-	Roots CelList `json:"roots"`
+	Roots *CelList `json:"roots,omitempty"`
+
+	// What klados makes the nodes of.
+	Source *TreeSource `json:"source,omitempty"`
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
@@ -4711,16 +4750,13 @@ func (j *TreeSpec) UnmarshalJSON(value []byte) error {
 	if err := json.Unmarshal(value, &raw); err != nil {
 		return err
 	}
-	if _, ok := raw["node"]; raw != nil && !ok {
-		return fmt.Errorf("field node in TreeSpec: required")
-	}
-	if _, ok := raw["roots"]; raw != nil && !ok {
-		return fmt.Errorf("field roots in TreeSpec: required")
-	}
 	type Plain TreeSpec
 	var plain Plain
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
+	}
+	if v, ok := raw["empty"]; !ok || v == nil {
+		plain.Empty = "Nothing to show"
 	}
 	if v, ok := raw["expandDepth"]; !ok || v == nil {
 		plain.ExpandDepth = 1.0

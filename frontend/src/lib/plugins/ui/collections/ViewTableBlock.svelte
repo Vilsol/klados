@@ -131,7 +131,7 @@
 {#snippet cell({row, column}: {row: Row; column: ViewColumn})}
   {@const spec = cellOf.get(column.id)}
   {@const value = spec && columnValue(spec, (id) => store.cell(row, id))}
-  {#if value}<div class="truncate py-0.5"><BlockValue {value} name={column.name} table /></div>{/if}
+  {#if value}<div class="truncate py-0.5"><BlockValue {value} name={column.name} table inView /></div>{/if}
 {/snippet}
 
 {#snippet emptyMore()}

@@ -13,6 +13,7 @@ import (
 	"github.com/go-gui-org/go-gui/gui"
 
 	"github.com/Vilsol/klados/internal/native/widgets/tmpl"
+	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/plugin/ui/model"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/services"
@@ -52,6 +53,9 @@ func (t *opened) draws(id string, tools tmpl.Tools, memory panelview.Scope) {
 		Handlers: tmpl.Handlers{
 			Open: func(_ *gui.Window, ref *model.Ref) { a.openRef(ref) }, External: a.openLink, Filter: func(_ *gui.Window, gvr, key, value string) { a.sh.OpenFiltered(gvr, "label:"+key+"="+value) },
 			Action: t.do, SelectTab: t.selectTab, Text: t.text, Asset: t.asset,
+			Reveal: func(secret *model.ValueSecret, copies bool, done func(string, error)) {
+				a.reveal(t.ctx, t.shown, secret, copies, done)
+			},
 		},
 		Input: func(in realtime.PanelInput) {
 			if t.live != nil {
@@ -150,6 +154,24 @@ func (a *App) readText(ctx context.Context, of realtime.PanelRequest, shown func
 	})
 }
 
+// reveal reads a value of a Secret of the state that a panel shows, or shows
+// meanwhile.
+func (a *App) reveal(ctx context.Context, shown func() (services.ActionRequest, bool), secret *model.ValueSecret, copies bool, done func(string, error)) {
+	of, _ := shown()
+	a.b.RevealSecret(ctx, services.SecretRequest{
+		Plugin: of.Plugin, Slot: of.Slot, Template: of.Template, Context: of.Context, Revision: of.Revision, TargetUID: of.TargetUID, Copy: copies,
+		Secret: ui.SecretKey{Namespace: panelview.Or(secret.Namespace, ""), Name: panelview.Or(secret.Name, ""), Key: panelview.Or(secret.Key, "")},
+	}, func(value string, err error) {
+		if refusal, ok := errors.AsType[*services.ActionRefusal](err); ok && refusal.Code == services.RefusedRevision {
+			if now, ok := shown(); ok && now.Revision != of.Revision {
+				a.reveal(ctx, shown, secret, copies, done)
+				return
+			}
+		}
+		done(value, err)
+	})
+}
+
 func (a *App) openRef(ref *model.Ref) {
 	if gvr := panelview.Or(ref.Gvr, ""); gvr != "" && ref.Name != "" {
 		a.sh.OpenObject(shell.ObjectID{GVR: gvr, Namespace: panelview.Or(ref.Namespace, ""), Name: ref.Name})
@@ -157,7 +179,11 @@ func (a *App) openRef(ref *model.Ref) {
 }
 
 func (a *App) tell(w *gui.Window, tone, text, details string) {
-	a.toasts.Tell(w, panelview.Toast{Tone: tone, Text: text, Details: details, For: 6 * time.Second})
+	toast := panelview.Toast{Tone: tone, Text: text, Details: details, For: 6 * time.Second}
+	if tone == "error" {
+		toast.Button, toast.Do = "Copy", func() { w.SetClipboard(strings.TrimSpace(text + "\n" + details)) }
+	}
+	a.toasts.Tell(w, toast)
 }
 
 // do is what an action does by itself, without a change of the cluster.
@@ -238,8 +264,8 @@ func (t *opened) openPanel(w *gui.Window, act *model.Action, notYet func(string)
 	id := ""
 	switch panel {
 	case model.ActionPanelLogs:
-		if id = detail.Logs; of.GVR != podsGVR {
-			notYet("the logs of several pods")
+		if id = detail.LogsOf(of.GVR); id == "" {
+			notYet("the logs of such an object")
 			return
 		}
 	case model.ActionPanelTerminal:
@@ -267,6 +293,7 @@ func (t *opened) openPanel(w *gui.Window, act *model.Action, notYet func(string)
 	case g.container == "":
 	case id == detail.Logs:
 		a.logs.view.Model.Show(g.container)
+	case id == detail.AggregateLogs: // of all its containers
 	case id == detail.Terminal:
 		a.term.view.Model.Choose(g.container)
 	}

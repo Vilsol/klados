@@ -1,0 +1,11 @@
+[
+  {"role":"article","name":"Draining worker-1","children":[
+    {"role":"heading","name":"Draining worker-1","level":3},
+    {"role":"button","name":"Cancel drain"}
+  ]},
+  "Log log",
+  {"role":"button","name":"Copy Log"},
+  {"role":"group","name":"Log","children":[
+    {"role":"code","name":"node/node-1 cordoned"}
+  ]}
+]

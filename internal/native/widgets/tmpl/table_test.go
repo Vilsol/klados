@@ -115,7 +115,7 @@ func TestTreeKeys(t *testing.T) {
 	r.shoot("tree")
 	testza.AssertNotNil(t, r.hears(gui.AccessRoleTreeItem, "web-2"))
 	testza.AssertNil(t, r.hears(gui.AccessRoleTreeItem, "pod-1"))
-	testza.AssertEqual(t, "Level 2", r.hears(gui.AccessRoleTreeItem, "web-1").Description)
+	testza.AssertEqual(t, "Level 2. Running", r.hears(gui.AccessRoleTreeItem, "web-1").Description)
 	testza.AssertTrue(t, r.reads("There is more than shown here."))
 	at := func(k gui.KeyCode, id string) {
 		t.Helper()
@@ -139,6 +139,29 @@ func TestTreeKeys(t *testing.T) {
 	testza.AssertEqual(t, "panel:0:n:d", r.w.FocusID())
 	r.click("panel:0:n:a")
 	testza.AssertNil(t, r.hears(gui.AccessRoleTreeItem, "web-2"))
+}
+
+// What is below a node may be missing: it opens once the host has it.
+func TestTreeOnDemand(t *testing.T) {
+	const missing, there = `"more":2`, `"children":[{"k":"spec.a","label":"a"},{"k":"spec.b","label":"b"}]`
+	model := func(below string) string {
+		return page(`{"t":"tree","k":"0","expandDepth":0,"nodes":[{"k":"spec","label":"spec","detail":"What it is like.",` + below + `},{"k":"status","label":"status"}]}`)
+	}
+	r := newRig(t, 500, 400, model(missing))
+	testza.AssertEqual(t, "Level 1.  What it is like.", r.hears(gui.AccessRoleTreeItem, "spec").Description)
+	r.click("panel:0:n:spec")
+	testza.AssertEqual(t, []string{"tab 0[spec] open"}, r.done)
+	testza.AssertNil(t, r.hears(gui.AccessRoleTreeItem, "a"))
+	r.set(model(there))
+	r.frames(2)
+	testza.AssertNotNil(t, r.hears(gui.AccessRoleTreeItem, "a"))
+	r.w.SetFocus("panel:0:n:spec")
+	r.frames(1)
+	r.key("panel:0:n:spec", gui.KeyLeft)
+	testza.AssertNil(t, r.hears(gui.AccessRoleTreeItem, "a"))
+	r.key("panel:0:n:spec", gui.KeyRight)
+	testza.AssertNotNil(t, r.hears(gui.AccessRoleTreeItem, "a"))
+	testza.AssertLen(t, r.done, 1)
 }
 
 func question(danger bool) services.ActionResult {

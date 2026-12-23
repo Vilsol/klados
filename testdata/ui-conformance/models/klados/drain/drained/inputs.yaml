@@ -1,0 +1,4 @@
+object: klados/node.json
+data:
+  drain:
+    value: {"known": true, "active": false, "keepEmptyDir": false, "pods": 8, "gone": 8, "outcome": "succeeded", "message": "Every pod to evict left the node (8). The node stays cordoned.", "left": [], "log": "node/node-1 cordoned\nevicting pod shop/web-1\npod/web-1 evicted\n", "dropped": 0, "plan": {"evict": 0, "emptyDir": [], "refuses": "", "problem": ""}}

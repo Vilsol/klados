@@ -25,7 +25,7 @@ var conformanceManifests = map[string]string{
 		"permissions": {"resources": [{"group": "apps", "version": "v1", "resource": "deployments", "verbs": ["patch"]}, {"group": "", "version": "v1", "resource": "configmaps", "verbs": ["get", "create"]}]},
 		"extensions": {"ui": ["ui/"]}}`,
 	"node-annotator": `{"schemaVersion": 1, "name": "node-annotator", "version": "0.1.0", "displayName": "Node Annotator", "minHostVersion": "0.1.0",
-		"permissions": {"resources": [{"group": "", "version": "v1", "resource": "nodes", "verbs": ["get", "list", "watch"]}]},
+		"permissions": {"metrics": true, "resources": [{"group": "", "version": "v1", "resource": "nodes", "verbs": ["get", "list", "watch"]}]},
 		"extensions": {"ui": ["ui/"], "enrichers": {"wasm": "plugin.wasm", "gvrs": ["core.v1.nodes"]}, "data": [{"name": "clusterHealth"}]}}`,
 }
 
@@ -59,7 +59,7 @@ func TestConformanceTemplatesLoadClean(t *testing.T) {
 			}
 		})
 	}
-	testza.AssertEqual(t, 12, total)
+	testza.AssertEqual(t, 13, total)
 }
 
 // The complete plugin of section 13 loads clean, with its manifest.
@@ -104,6 +104,7 @@ type specSnippet struct{ kind, slot, gvr, name, extra string }
 
 var specSnippets = map[string]specSnippet{
 	"3.4.1#1":  {"templateBody", "detailTab", "core.v1.serviceaccounts", "", ""},
+	"3.4.2#1":  {"templateBody", "detailTab", "core.v1.pods", "", ""},
 	"4.3.1#1":  {"fieldItems", "detailTab", "kustomize.toolkit.fluxcd.io.v1.kustomizations", "", ""},
 	"4.3.2#1":  {"values", "detailTab", "core.v1.pods", "cert-manager-ui", ""},
 	"4.3.3#1":  {"values", "detailTab", "kustomize.toolkit.fluxcd.io.v1.kustomizations", "", ""},
@@ -121,6 +122,7 @@ var specSnippets = map[string]specSnippet{
 	"4.5.6#1":  {"blocks", "detailTab", "core.v1.pods", "", ""},
 	"4.6.1#1":  {"templateBody", "page", "", "", ""},
 	"4.6.6#1":  {"blocks", "detailTab", "argoproj.io.v1alpha1.rollouts", "", ""},
+	"4.7.3#1":  {"blocks", "detailTab", "core.v1.nodes", "", ""},
 	"4.8.3#1":  {"templateBody", "", "", "", ""},
 	"4.10.2#1": {"actions", "detailTab", "kustomize.toolkit.fluxcd.io.v1.kustomizations", "", ""},
 	"5.4#1":    {"blocks", "detailTab", "kustomize.toolkit.fluxcd.io.v1.kustomizations", "", ""},

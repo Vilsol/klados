@@ -1,0 +1,3 @@
+object: klados/csidriver.json
+data:
+  classes: {state: unavailable, error: the cluster does not serve this kind}

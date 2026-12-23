@@ -1,0 +1,4 @@
+object: klados/csidriver.json
+patch: {spec: null}
+data:
+  classes: {value: []}

@@ -31,7 +31,7 @@ func PlainStyle(c gui.Color, size float32) gui.TextStyle { return style(c, size,
 
 func style(c gui.Color, size float32, bold bool) gui.TextStyle {
 	s := gui.CurrentTheme().TextStyleBody
-	s.Color, s.Size = c, size
+	s.Color, s.Size = c, Size(size)
 	if bold {
 		s.Typeface = glyph.TypefaceBold
 	}
@@ -43,7 +43,7 @@ func Cut(w *gui.Window, s string, size float32, bold bool, width float32) string
 	tm, st := w.TextMeasurer(), style(gui.Color{}, size, bold)
 	return list.Cut(s, width, func(s string) float32 {
 		if tm == nil {
-			return float32(len(s)) * size * 0.6
+			return float32(len(s)) * st.Size * 0.6
 		}
 		return tm.TextWidth(s, st)
 	})
@@ -71,13 +71,13 @@ func Width(w *gui.Window, s string) float32 {
 	if tm := w.TextMeasurer(); tm != nil {
 		return tm.TextWidth(s, style(gui.Color{}, small, false))
 	}
-	return float32(len(s)) * small * 0.6
+	return float32(len(s)) * Size(small) * 0.6
 }
 
 // Icon is a sign of go-gui's icon font.
 func Icon(s string, c gui.Color, size float32) gui.View {
 	style := gui.CurrentTheme().TextStyleIconSmall
-	style.Color, style.Size = c, size
+	style.Color, style.Size = c, Size(size)
 	return gui.Text(gui.TextCfg{Text: s, TextStyle: style})
 }
 

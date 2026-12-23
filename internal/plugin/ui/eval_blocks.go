@@ -251,12 +251,12 @@ func (ev *ev) markdown(n *pnode, s *bind, k string) *Block {
 		}
 		src, b.Truncated = src[:cut], true
 	}
-	b.Doc = ev.plainDoc(src)
+	b.Doc = ev.markdownDoc(src)
 	return b
 }
 
-// plainDoc keeps Markdown source as plain paragraphs, one per blank-line
-// separated part, until the host parses Markdown (T26).
+// plainDoc keeps Markdown as it is written, in a paragraph for each part between
+// empty lines.
 func (ev *ev) plainDoc(src string) *RichText {
 	doc := &RichText{Blocks: []RichBlock{}}
 	for _, para := range strings.Split(strings.ReplaceAll(src, "\r\n", "\n"), "\n\n") {

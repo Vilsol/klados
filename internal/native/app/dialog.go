@@ -82,6 +82,9 @@ func (a *App) openDialog(t *opened, act *model.Action) {
 				}
 			},
 			SelectTab: d.selectTab,
+			Reveal: func(secret *model.ValueSecret, copies bool, done func(string, error)) {
+				a.reveal(d.ctx, d.shown, secret, copies, done)
+			},
 			Text: func(k string, done func(string, error)) {
 				a.readText(d.ctx, d.req, func() uint64 { return d.state.Revision }, k, done)
 			},

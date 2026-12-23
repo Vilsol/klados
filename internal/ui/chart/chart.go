@@ -331,6 +331,7 @@ func (c *Chart) At(t, reach float64, hidden func(series int) bool) (Reading, boo
 	out := Reading{Values: make([]float64, len(c.Series)), Limits: make([]float64, len(c.Limits))}
 	best := math.Inf(1)
 	for i, s := range c.Series {
+		out.Values[i] = math.NaN()
 		if hidden(i) {
 			continue
 		}
@@ -342,7 +343,6 @@ func (c *Chart) At(t, reach float64, hidden func(series int) bool) (Reading, boo
 		return out, false
 	}
 	for i, s := range c.Series {
-		out.Values[i] = math.NaN()
 		if p, ok := nearest(s.Points, out.T); ok && math.Abs(p.T-out.T) <= c.apart/2 {
 			out.Values[i] = p.V
 		}
@@ -456,22 +456,5 @@ func Thin(points []Point, r Range, px int) []Point {
 		}
 		i = last + 1
 	}
-	return out
-}
-
-// Sum is one series of several: at each time what those that have a sample there
-// have together.
-func Sum(name string, series []Series) Series {
-	at := map[float64]float64{}
-	for _, s := range series {
-		for _, p := range s.Points {
-			at[p.T] += p.V
-		}
-	}
-	out := Series{Name: name}
-	for t, v := range at {
-		out.Points = append(out.Points, Point{t, v})
-	}
-	out.Points = tidy(out.Points)
 	return out
 }

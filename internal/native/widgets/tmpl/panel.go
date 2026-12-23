@@ -71,9 +71,9 @@ type Handlers struct {
 	// OpenRows says which rows of a table are open, by their k, when one lacks
 	// its blocks or was closed: the host evaluates only those of open rows.
 	OpenRows func(k string, rows []string)
-	// Reveal reads a value of a Secret, in base64, and gives it to done on the
-	// UI goroutine.
-	Reveal func(secret *model.ValueSecret, done func(b64 string, err error))
+	// Reveal reads a value of a Secret, in base64, to show it or only to copy it,
+	// and gives it to done on the UI goroutine.
+	Reveal func(secret *model.ValueSecret, copy bool, done func(b64 string, err error))
 	// Text reads the whole of a long text of the state on screen, by the k of its
 	// block, and gives it to done on the UI goroutine.
 	Text func(k string, done func(text string, err error))
@@ -137,12 +137,12 @@ type Panel struct {
 	shown   map[string]uint64  // the frame in which a Tool was drawn last, by its FocusID
 	views   map[string]*viewed // tables over views, by block
 	charts  map[string]*charted
-	usages  map[int]*used     // what the charts of a range show of the object
-	longs   map[string]*long  // texts that were read, by block
-	wishes  map[string]*wish  // more of a list, by its k
-	spots   map[string]*spot  // of parts whose place matters
-	focus   string            // what had the keyboard when it was looked at last
-	asked   map[string]string // the tab that was asked for, by block
+	spans   map[string]*shared // by BlockChart.RangeKey
+	longs   map[string]*long   // texts that were read, by block
+	wishes  map[string]*wish   // more of a list, by its k
+	spots   map[string]*spot   // of parts whose place matters
+	focus   string             // what had the keyboard when it was looked at last
+	asked   map[string]string  // the tab that was asked for, by block
 	tip     tip
 	// What a panel keeps until it closes: its actions, what the user did to its
 	// tables and trees, the open menu, the question on the screen, and where the keyboard
@@ -186,7 +186,7 @@ func New(ctx context.Context, opt Options) *Panel {
 	}
 	p := &Panel{
 		ctx: ctx, opt: opt, used: map[string]int{}, memo: map[memoKey]*memoized{},
-		secrets: map[string]*secret{}, hosts: map[hostKey]*hosted{}, shown: map[string]uint64{}, views: map[string]*viewed{}, longs: map[string]*long{}, charts: map[string]*charted{}, usages: map[int]*used{}, wishes: map[string]*wish{}, spots: map[string]*spot{}, asked: map[string]string{}, tables: map[string]*panelview.TableState{}, trees: map[string]*panelview.TreeState{}, stops: map[string]kept{}, forms: map[string]*formView{},
+		secrets: map[string]*secret{}, hosts: map[hostKey]*hosted{}, shown: map[string]uint64{}, views: map[string]*viewed{}, longs: map[string]*long{}, charts: map[string]*charted{}, spans: map[string]*shared{}, wishes: map[string]*wish{}, spots: map[string]*spot{}, asked: map[string]string{}, tables: map[string]*panelview.TableState{}, trees: map[string]*panelview.TreeState{}, stops: map[string]kept{}, forms: map[string]*formView{},
 	}
 	p.actions = panelview.NewActions(p.window())
 	return p
@@ -477,7 +477,6 @@ func (p *Panel) forget() {
 			v.rest()
 		}
 	}
-	p.restUsages(p.frame)
 	for key, h := range p.hosts {
 		switch {
 		case h.frame == p.frame:

@@ -68,6 +68,15 @@
   --color-muted: #52607a;
   /* The warning colour of the app's own panels, which stand here too. */
   --color-amber-500: var(--color-warning);
+  /* The lines of a chart, as in internal/native/look: 3:1 on the page and on a surface. */
+  --color-series-1: #257de0;
+  --color-series-2: #d95f1a;
+  --color-series-3: #009a80;
+  --color-series-4: #b07a00;
+  --color-series-5: #d9538c;
+  --color-series-6: #008a17;
+  --color-series-7: #6a4ce2;
+  --color-series-8: #dd3d3e;
 }
 
 .dark .plugin-ui {
@@ -75,6 +84,14 @@
   --color-accent-fg: #0f172a;
   --color-destructive: #fb9a9a;
   --color-muted: #a9b7c9;
+  --color-series-1: #338ced;
+  --color-series-2: #e76624;
+  --color-series-3: #00a888;
+  --color-series-4: #d28e05;
+  --color-series-5: #e24d8b;
+  --color-series-6: #0aac23;
+  --color-series-7: #9887ef;
+  --color-series-8: #eb6263;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -83,6 +100,14 @@
     --color-accent-fg: #0f172a;
     --color-destructive: #fb9a9a;
     --color-muted: #a9b7c9;
+    --color-series-1: #338ced;
+    --color-series-2: #e76624;
+    --color-series-3: #00a888;
+    --color-series-4: #d28e05;
+    --color-series-5: #e24d8b;
+    --color-series-6: #0aac23;
+    --color-series-7: #9887ef;
+    --color-series-8: #eb6263;
   }
 }
 

@@ -82,6 +82,9 @@ type Options struct {
 	Gutter float32
 	// Columns are those that plugins add to the lists of a kind, nil for none.
 	Columns func(gvr string) []panelview.PluginColumn
+	// Tab is the tab of the open object that the next run is to open it with, ""
+	// for the first one.
+	Tab func() string
 }
 
 // Shell is the state of the window.
@@ -96,8 +99,12 @@ type Shell struct {
 
 	places []Place // the last ones, and those gone back from
 	at     int
-	kinds  map[cluster.ContextID]string
-	recent map[cluster.ContextID][]string // namespaces, the last used first
+	left   map[cluster.ContextID]backend.Left
+	// returning is how the context on screen was left by the last run, until its
+	// list is so again; nil for nothing. began: there is no last run any more.
+	returning *backend.Left
+	began     bool
+	recent    map[cluster.ContextID][]string // namespaces, the last used first
 
 	// Of scope. lists starts with the one shown last.
 	scope  context.Context
@@ -111,18 +118,17 @@ type Shell struct {
 	// were connected, and leftovers what was found and is still there.
 	looked    map[cluster.ContextID]bool
 	leftovers []*Leftovers
+	exports   []*Exporting
 }
 
 // New is the state of a window over b, until ctx ends.
 func New(ctx context.Context, b backend.Backend, post backend.Post, opt Options) *Shell {
 	s := &Shell{
 		ctx: ctx, b: b, post: post, opt: opt, places: []Place{{}},
-		kinds: map[cluster.ContextID]string{}, looked: map[cluster.ContextID]bool{}, recent: map[cluster.ContextID][]string{},
+		left: map[cluster.ContextID]backend.Left{}, looked: map[cluster.ContextID]bool{}, recent: map[cluster.ContextID][]string{},
 	}
 	maps.Copy(s.recent, b.Saved().Recent)
-	for id, gvr := range b.Saved().Kinds {
-		s.kinds[id] = gvr
-	}
+	maps.Copy(s.left, b.Saved().Left)
 	s.Store = state.New(ctx, b, post, func() {
 		s.follow()
 		opt.Changed()
@@ -188,7 +194,7 @@ func (s *Shell) complete(p Place) Place {
 		return Place{}
 	}
 	if p.GVR == "" {
-		p.GVR = cmp.Or(s.kinds[p.Context], s.Place().GVR, firstKind)
+		p.GVR = cmp.Or(s.left[p.Context].GVR, s.Place().GVR, firstKind)
 	}
 	p.Full = p.Full && p.Object != ObjectID{}
 	return p
@@ -314,12 +320,41 @@ func (s *Shell) SetFull(full bool) {
 func (s *Shell) arrive() {
 	p := s.Place()
 	s.Store.SetActive(p.Context)
-	if p.GVR != "" && s.kinds[p.Context] != p.GVR {
-		s.kinds[p.Context] = p.GVR
-		s.b.SaveKind(p.Context, p.GVR)
-	}
+	s.returning, s.began = nil, true
 	s.show()
+	s.Keep()
 	s.opt.Changed()
+}
+
+// Keep keeps how the context on screen is now, for the next run.
+func (s *Shell) Keep() {
+	p := s.Place()
+	if p.Context == "" || s.returning != nil {
+		return
+	}
+	now := backend.Left{GVR: p.GVR, Full: p.Full, Object: realtime.ObjectRef{GVR: p.Object.GVR, Namespace: p.Object.Namespace, Name: p.Object.Name}}
+	if now.Object.GVR != "" && s.opt.Tab != nil {
+		now.Tab = s.opt.Tab()
+	}
+	if l := s.List(); l != nil && l.GVR == p.GVR {
+		now.Filter, now.Top = l.place()
+	}
+	if s.left[p.Context] != now {
+		s.left[p.Context] = now
+		s.b.SaveLeft(p.Context, now)
+	}
+}
+
+// comeBack is the place in a context where the last run left it: with the object
+// that was open, unless its cluster is not to be connected.
+func (s *Shell) comeBack(kc cluster.KubeContext) Place {
+	p := Place{Context: kc.ID}
+	if left, ok := s.left[kc.ID]; ok && !s.began && kc.Status != cluster.StatusDisconnected {
+		s.returning = &left
+		p.GVR, p.Full = left.GVR, left.Full
+		p.Object = ObjectID{GVR: left.Object.GVR, Namespace: left.Object.Namespace, Name: left.Object.Name}
+	}
+	return s.complete(p)
 }
 
 // follow takes in a change of the state, which may be of the active context:
@@ -327,8 +362,8 @@ func (s *Shell) arrive() {
 func (s *Shell) follow() {
 	snap := s.Snapshot()
 	if p := s.Place(); snap.Active != p.Context {
-		if snap.Active != "" {
-			s.places[s.at] = s.complete(Place{Context: snap.Active})
+		if kc, ok := snap.Context(snap.Active); ok {
+			s.places[s.at] = s.comeBack(kc)
 		} else {
 			// Its places come back with it, so they stay.
 			s.places = append(s.places[:s.at+1], Place{})
@@ -338,6 +373,7 @@ func (s *Shell) follow() {
 			}
 		}
 	}
+	s.began = s.began || snap.Loaded
 	s.show()
 	s.lookForLeftovers(snap)
 	if kc, _ := s.active(); (kc.Status == cluster.StatusError) != s.down {

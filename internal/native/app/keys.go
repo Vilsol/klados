@@ -5,10 +5,8 @@ import (
 
 	"github.com/go-gui-org/go-gui/gui"
 
-	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/services"
-	"github.com/Vilsol/klados/internal/ui/bottom"
 	"github.com/Vilsol/klados/internal/ui/shell"
 )
 
@@ -28,85 +26,6 @@ const (
 	inputID    = "over:input"
 	helpID     = "over:help"
 )
-
-// command is something the window does, from a key, the palette or both.
-type command struct {
-	title string
-	keys  string // as the help writes them
-	key   gui.Shortcut
-	do    func(*gui.Window)
-	// when says whether there is something to do; nil is always.
-	when func() bool
-	// anywhere: also while a picker is open. inDialog: also in a dialog.
-	anywhere, inDialog bool
-}
-
-func ctrl(k gui.KeyCode) gui.Shortcut { return gui.Shortcut{Key: k, Modifiers: gui.ModCtrl} }
-func alt(k gui.KeyCode) gui.Shortcut  { return gui.Shortcut{Key: k, Modifiers: gui.ModAlt} }
-
-func (a *App) commandList() []command {
-	inCluster := func() bool { return a.sh.Place().Context != "" }
-	return []command{
-		{title: "Find a kind, a cluster or a command", keys: "Ctrl+K", key: ctrl(gui.KeyK), anywhere: true, do: a.togglePalette},
-		{title: "Switch cluster", keys: "Alt+C", key: alt(gui.KeyC), do: a.openSwitcher},
-		{title: "Choose namespaces", keys: "Alt+N", key: alt(gui.KeyN), when: inCluster, do: a.openNamespaces},
-		{title: "Make the namespace a favourite, or no longer", keys: "Ctrl+D", key: ctrl(gui.KeyD), anywhere: true, when: func() bool { return a.atNamespace() != "" }, do: func(*gui.Window) { a.sh.ToggleFavorite(a.atNamespace()) }},
-		{title: "Choose or save a filter", keys: "Alt+F", key: alt(gui.KeyF), when: func() bool { return a.listShown() && a.stream() == nil }, do: a.openFilters},
-		{title: "Rename the saved filter", keys: "F2", key: gui.Shortcut{Key: gui.KeyF2}, anywhere: true, when: a.onOwnFilter, do: a.renameFilter},
-		{title: "Delete the saved filter", keys: "Shift+Delete", key: gui.Shortcut{Key: gui.KeyDelete, Modifiers: gui.ModShift}, anywhere: true, when: a.onOwnFilter, do: a.deleteFilter},
-		{title: "Choose columns", keys: "Alt+O", key: alt(gui.KeyO), when: a.listShown, do: a.openColumns},
-		{title: "Create an object", keys: "Ctrl+N", key: ctrl(gui.KeyN), when: a.kindsKnown, do: a.openCreate},
-		{title: "Apply a manifest", keys: "Ctrl+O", key: ctrl(gui.KeyO), when: a.kindsKnown, do: a.openApply},
-		{title: "Show the list of clusters", keys: "Alt+Home", key: alt(gui.KeyHome), do: func(*gui.Window) { a.sh.Go(shell.Place{}) }},
-		{title: "Go back", keys: "Alt+Left", key: alt(gui.KeyLeft), when: func() bool { return a.sh.CanGoBack() }, do: func(*gui.Window) { a.sh.Back() }},
-		{title: "Go forward", keys: "Alt+Right", key: alt(gui.KeyRight), when: func() bool { return a.sh.CanGoForward() }, do: func(*gui.Window) { a.sh.Forward() }},
-		{title: "Show or hide the sidebar", keys: "Ctrl+B", key: ctrl(gui.KeyB), when: inCluster, do: a.toggleSidebar},
-		{title: "Give the object, or the bottom panel, all the room, or take it back", keys: "Alt+Enter", key: alt(gui.KeyEnter), when: func() bool { return a.sh.Object() != nil || a.canSizeBottom() }, do: func(w *gui.Window) {
-			if a.inBottom() && a.canSizeBottom() {
-				a.wholeBottom(w)
-			} else {
-				a.sh.SetFull(!a.sh.Place().Full)
-			}
-		}},
-		{title: "Edit the YAML of the object, or stop editing it", keys: "Ctrl+E", key: ctrl(gui.KeyE), when: a.canEdit, do: a.editYAML},
-		{title: "Show the logs of the pod, or what was there before", keys: "Alt+L", key: alt(gui.KeyL), when: a.hasLogs, do: func(w *gui.Window) { a.showLogs(w, !a.logsShown()) }},
-		{title: "Show the terminal of the pod", keys: "Alt+T", key: alt(gui.KeyT), when: a.hasTerminal, do: a.showTerminal},
-		{title: "Go to an open shell", keys: "Alt+S", key: alt(gui.KeyS), when: a.hasShells, do: a.openShells},
-		{title: "Go to the next tab of the object, or of the bottom panel", keys: "Ctrl+PgDn", key: ctrl(gui.KeyPageDown), when: a.hasTabs, do: func(w *gui.Window) { a.stepTab(w, 1) }},
-		{title: "Go to the tab before", keys: "Ctrl+PgUp", key: ctrl(gui.KeyPageUp), when: a.hasTabs, do: func(w *gui.Window) { a.stepTab(w, -1) }},
-		{title: "Open or close the bottom panel", keys: "Ctrl+J", key: ctrl(gui.KeyJ), do: func(w *gui.Window) { a.openBottom(w, !a.bottom.Open()) }},
-		{title: "Move the logs or the terminal to the bottom panel", keys: "Alt+J", key: alt(gui.KeyJ), when: a.canGoToBottom, do: a.toBottom},
-		{title: "Make the bottom panel higher", keys: "Alt+Up", key: alt(gui.KeyUp), when: a.canSizeBottom, do: func(w *gui.Window) { a.sizeBottom(w, bottom.Step) }},
-		{title: "Make the bottom panel lower", keys: "Alt+Down", key: alt(gui.KeyDown), when: a.canSizeBottom, do: func(w *gui.Window) { a.sizeBottom(w, -bottom.Step) }},
-		{title: "Close the tab of the bottom panel", keys: "Ctrl+W", key: ctrl(gui.KeyW), when: func() bool { return a.inBottom() && a.bottom.On() != nil }, do: func(w *gui.Window) { a.closeBelow(w, a.bottom.On()) }},
-		{title: "Go to the next part of the window", keys: "F6", key: gui.Shortcut{Key: gui.KeyF6}, do: func(w *gui.Window) { a.nextPane(w, 1) }},
-		{title: "Go to the part of the window before", keys: "Shift+F6", key: gui.Shortcut{Key: gui.KeyF6, Modifiers: gui.ModShift}, do: func(w *gui.Window) { a.nextPane(w, -1) }},
-		{title: "Take the last word out of the filter", keys: "Backspace", key: gui.Shortcut{Key: gui.KeyBackspace}, when: func() bool { return a.listShown() && a.list.WordBefore() }, do: func(w *gui.Window) { a.list.DropWord(w) }},
-		{title: "Jump to the latest events", keys: "Alt+E", key: alt(gui.KeyE), when: a.eventsPaused, do: a.followEvents},
-		{title: "Submit the form, or go to its next step", keys: "Ctrl+Enter", key: ctrl(gui.KeyEnter), inDialog: true, when: func() bool { return a.form() != nil }, do: func(w *gui.Window) { a.form()(w) }},
-		{title: "Quit", keys: "Ctrl+Q", key: ctrl(gui.KeyQ), anywhere: true, do: a.quit},
-	}
-}
-
-// commands registers the keys that work wherever the keyboard is: go-gui asks
-// for them before it asks the widget.
-func (a *App) commands(w *gui.Window) {
-	for _, c := range a.commandList() {
-		err := w.RegisterCommand(gui.Command{
-			ID: "app:" + c.title, Label: c.title, Shortcut: c.key, Global: true,
-			CanExecute: func(w *gui.Window) bool {
-				return !a.shellHasKeys(w) && (c.anywhere || a.overlay.kind == noOverlay) && (c.inDialog || !a.modal()) && (c.when == nil || c.when())
-			},
-			Execute: func(_ *gui.Event, w *gui.Window) {
-				c.do(w)
-				w.InvalidateLayout()
-			},
-		})
-		if err != nil {
-			panic(err) // two commands with one key
-		}
-	}
-}
 
 // offered are the commands that the palette has: also those without a key.
 func (a *App) offered(w *gui.Window) []shell.Command {
@@ -138,7 +57,6 @@ func (a *App) offered(w *gui.Window) []shell.Command {
 		}
 	}
 	out = append(out, a.offerPlugins(w)...)
-	add("Manage plugins", "", a.openPlugins)
 	out = append(out, a.offerFilters(w)...)
 	if a.canExport() {
 		add("Export the list as YAML", "", a.exportAs("yaml"))
@@ -168,17 +86,11 @@ func (a *App) offered(w *gui.Window) []shell.Command {
 			add(l.Verb+": "+l.Title, "", func(w *gui.Window) { a.cleanUp(w, l) })
 		}
 	}
-	for _, c := range a.commandList()[1:] {
-		if c.when == nil || c.when() {
-			add(c.title, c.keys, c.do)
+	for _, s := range a.shortcuts {
+		if !s.unlisted && (s.when == nil || s.when()) {
+			add(s.title, s.Resolved.String(), s.do)
 		}
 	}
-	if look.Current().Dark {
-		add("Use light colours for now", "", func(w *gui.Window) { w.SetTheme(look.ThemeLight) })
-	} else {
-		add("Use dark colours for now", "", func(w *gui.Window) { w.SetTheme(look.ThemeDark) })
-	}
-	add("Show the keys", "?", a.openHelp)
 	return out
 }
 
@@ -226,17 +138,7 @@ func (a *App) onEvent(e *gui.Event, w *gui.Window) {
 		}
 		e.IsHandled = a.onKey(e, w)
 	case gui.EventChar:
-		if a.overlay.kind != noOverlay || a.inText(w) {
-			return
-		}
-		switch e.CharCode {
-		case '?':
-			a.openHelp(w)
-			e.IsHandled = true
-		case '/':
-			a.focusFilter(w)
-			e.IsHandled = true
-		}
+		e.IsHandled = a.lateKey(e, w)
 	}
 }
 
@@ -256,9 +158,6 @@ func (a *App) onKey(e *gui.Event, w *gui.Window) bool {
 	if a.inBottom() {
 		return a.onBottomKey(e, w)
 	}
-	if a.onListKey(e, w) {
-		return true
-	}
 	if a.onTabKey(e, w) || a.onToolKey(e, w) {
 		return true
 	}
@@ -266,8 +165,7 @@ func (a *App) onKey(e *gui.Event, w *gui.Window) bool {
 	if inYAML && a.tab().Shortcut(e, w) {
 		return true
 	}
-	if e.KeyCode == gui.KeyF && e.Modifiers == gui.ModCtrl {
-		a.focusFilter(w)
+	if a.lateKey(e, w) {
 		return true
 	}
 	// Read the object again also from beside it.

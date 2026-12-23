@@ -57,12 +57,10 @@ type Store struct {
 // Follow keeps a Store up to date. changed runs after each change.
 func Follow(ctx context.Context, b backend.Backend, changed func()) *Store {
 	s := &Store{}
-	if b.LoadsPlugins() {
-		b.WatchPlugins(ctx, func(now backend.Plugins) {
-			s.Now, s.Known, s.entries = now, true, entries(now.List)
-			changed()
-		})
-	}
+	b.WatchPlugins(ctx, func(now backend.Plugins) {
+		s.Now, s.Known, s.entries = now, true, entries(now.List)
+		changed()
+	})
 	return s
 }
 

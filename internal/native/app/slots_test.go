@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/MarvinJWendt/testza"
 	"github.com/adrg/xdg"
@@ -198,4 +199,55 @@ func TestScreensOfSlots(t *testing.T) {
 		}
 		r.close()
 	}
+}
+
+// A banner that comes while somebody aims at a row does not put another one
+// under the pointer: it waits until the pointer is elsewhere, or rests.
+func TestALateBannerMovesNoRowAway(t *testing.T) {
+	m := installed(t, uitest.New(t, two()), map[string]pluginFiles{"kit": kit})
+	u := start(t, m)
+	svc := u.client.svc.Plugin
+	testza.AssertNoError(t, svc.DisablePlugin("kit"))
+	u.click("item", "prod")
+	u.click("button", "Name")
+	u.point("item", pod(3))
+	testza.AssertNoError(t, svc.EnablePlugin("kit"))
+	u.sees("group", "Kit head") // the rest of the plugin is there
+	banner := func() *slotPanel { return u.client.added.banners.list[0] }
+	u.until("what the banner says", func() bool { return banner().model() != nil })
+	u.settle()
+	testza.AssertFalse(t, banner().in)
+	u.point("button", "Choose columns")
+	u.sees("group", "Kit notice")
+
+	u.point("item", pod(3))
+	was := u.wait("item", pod(3), "in view", func(h thing) bool { return !h.hidden }).y
+	banner().state.Model = nil // its when is false now
+	u.client.w.InvalidateLayout()
+	u.misses("group", "Kit notice")
+	testza.AssertEqual(t, was, u.wait("item", pod(3), "in its place", func(h thing) bool { return !h.hidden }).y)
+	u.client.now = func() time.Time { return time.Now().Add(time.Minute) } // the pointer rests
+	u.client.w.InvalidateLayout()
+	u.until("the room is given back", func() bool {
+		return u.wait("item", pod(3), "in view", func(h thing) bool { return !h.hidden }).y < was
+	})
+}
+
+// What a plugin calls its commands gives it no key, and none of the place of
+// klados' own.
+func TestAPluginTakesNoKey(t *testing.T) {
+	greedy := pluginFiles{"manifest.json": strings.ReplaceAll(kit["manifest.json"], "kit", "greedy"),
+		"ui/quit.yaml": "schema: ui/1.0\nslot: command\nid: quit\nkeywords: [quit]\naction: {label: Quit, copy: \"'x'\"}\n"}
+	m := installed(t, uitest.New(t, two()), map[string]pluginFiles{"greedy": greedy})
+	u := start(t, m)
+	u.click("item", "prod")
+	for _, c := range u.client.commandList() {
+		testza.AssertNotContains(t, c.id, "greedy")
+	}
+	u.press("Ctrl+K")
+	u.types("quit")
+	all := u.outline()
+	testza.AssertContains(t, all, `heading "Plugins"`)
+	testza.AssertTrue(t, strings.Index(all, `heading "Actions"`) < strings.Index(all, `heading "Plugins"`), "klados' own of the name comes first")
+	testza.AssertContains(t, all, "Quit, Plugin Plugin greedy")
 }

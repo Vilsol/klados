@@ -1,0 +1,38 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "drain",
+  "label": "Drain",
+  "blocks": [
+    {
+      "t": "card",
+      "k": "0",
+      "state": "pending"
+    },
+    {
+      "t": "callout",
+      "k": "1",
+      "state": "pending"
+    },
+    {
+      "t": "table",
+      "k": "2",
+      "state": "pending"
+    },
+    {
+      "t": "section",
+      "k": "3",
+      "state": "pending"
+    },
+    {
+      "t": "code",
+      "k": "4",
+      "state": "pending"
+    },
+    {
+      "t": "text",
+      "k": "5",
+      "state": "pending"
+    }
+  ]
+}
