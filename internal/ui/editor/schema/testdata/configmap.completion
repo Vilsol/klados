@@ -1,0 +1,8 @@
+3 metadata:
+  keys: annotations:map[string]string creationTimestamp:Time deletionGracePeriodSeconds:integer deletionTimestamp:Time finalizers:[]string generateName:string generation:integer labels:map[string]string managedFields:[]ManagedFieldsEntry namespace:string ownerReferences:[]OwnerReference resourceVersion:string selfLink:string uid:string
+5 data:
+  keys: 
+7     server:
+  keys: 
+19 binaryData:
+  keys: 

@@ -1,0 +1,12 @@
+5 metadata:
+  keys: 
+10 metadata:
+  keys: 
+13 spec:
+  keys: 
+15   ports:
+  keys: 
+23 metadata:
+  keys: annotations:map[string]string creationTimestamp:Time deletionGracePeriodSeconds:integer deletionTimestamp:Time finalizers:[]string generateName:string generation:integer labels:map[string]string managedFields:[]ManagedFieldsEntry namespace:string ownerReferences:[]OwnerReference resourceVersion:string selfLink:string uid:string
+25 data:
+  keys: 
