@@ -27,6 +27,7 @@ import (
 	"github.com/Vilsol/klados/internal/ui/bottom"
 	"github.com/Vilsol/klados/internal/ui/detail"
 	"github.com/Vilsol/klados/internal/ui/panelview"
+	"github.com/Vilsol/klados/internal/ui/plugins"
 	"github.com/Vilsol/klados/internal/ui/shell"
 )
 
@@ -94,6 +95,9 @@ type App struct {
 	below    below
 	panels   *panelview.Session
 	toasts   tmpl.Toasts
+	plugins  *plugins.Store
+	manage   *plugins.Manager
+	manages  managing
 
 	w   *gui.Window
 	now func() time.Time
@@ -195,6 +199,7 @@ func (a *App) init(w *gui.Window) {
 			}
 		},
 	})
+	a.followPlugins(w)
 	a.newShells(w)
 	a.newBottom()
 	a.commands(w)

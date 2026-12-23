@@ -104,6 +104,7 @@ func TestAnActionOfAPanel(t *testing.T) {
 
 	u.press("Space")
 	u.sees("group", "The cluster checked this. What changes:")
+	u.hasRead("Change")
 	u.press("Enter")
 	u.misses("dialog", "…")
 	u.sees("button", "Undo")

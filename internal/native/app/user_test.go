@@ -340,6 +340,19 @@ func (u *user) click(role, name string) {
 	u.clickWith(gui.MouseLeft, role, name)
 }
 
+// hasRead waits until a question of klados takes a yes, on the button of that name.
+func (u *user) hasRead(name string) {
+	u.Helper()
+	u.wait("button", name, "taking a yes", func(h thing) bool { return !h.hidden && h.State&gui.AccessStateDisabled == 0 })
+}
+
+// agrees is a yes to it.
+func (u *user) agrees(name string) {
+	u.Helper()
+	u.hasRead(name)
+	u.click("button", name)
+}
+
 func (u *user) clickWith(button gui.MouseButton, role, name string) {
 	u.Helper()
 	h := u.point(role, name)

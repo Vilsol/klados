@@ -137,6 +137,7 @@ func (a *App) offered(w *gui.Window) []shell.Command {
 			add(title, "", func(w *gui.Window) { a.ask(w, op.Do, a.sh.List().Chosen()) })
 		}
 	}
+	add("Manage plugins", "", a.openPlugins)
 	out = append(out, a.offerFilters(w)...)
 	if a.canExport() {
 		add("Export the list as YAML", "", a.exportAs("yaml"))
@@ -362,6 +363,8 @@ func (a *App) homeID() string {
 		return inputID
 	case a.bottom.Whole:
 		return a.belowFocus()
+	case p.Plugin != (shell.PluginPage{}):
+		return a.pluginFocus()
 	case p.Context == "":
 		return clusterID
 	case a.termComes():
@@ -428,13 +431,19 @@ func (a *App) keepFocus(w *gui.Window) {
 func (a *App) nextPane(w *gui.Window, by int) {
 	var panes []string
 	whole := a.bottom.Whole
-	if a.sh.Place().Context == "" {
-		if !whole {
-			panes = []string{clusterBox, clusterID}
+	if p := a.sh.Place(); p.Context == "" {
+		if panes = []string{clusterBox, clusterID}; p.Plugin != (shell.PluginPage{}) {
+			panes = []string{pluginsID}
+		}
+		if whole {
+			panes = nil
 		}
 	} else {
 		if a.sideShown(w) {
 			panes = append(panes, sideID)
+		}
+		if p.Plugin != (shell.PluginPage{}) && !whole {
+			panes = append(panes, a.pluginFocus())
 		}
 		if a.stream() != nil && a.listShown() && !whole {
 			panes = append(panes, eventsTime)

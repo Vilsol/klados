@@ -53,7 +53,7 @@ func (a *App) view(w *gui.Window) gui.View {
 	}
 	return gui.Column(gui.ContainerCfg{
 		Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
-		Content: append(append(content, a.body(w, c), look.Rule(c), a.status(w, c)), append(a.overlays(w, c), a.toasts.Views(w)...)...),
+		Content: append(append(content, a.body(w, c), look.Rule(c), a.status(w, c)), append(append(a.operations(w, c), a.overlays(w, c)...), a.toasts.Views(w)...)...),
 	})
 }
 
@@ -208,6 +208,9 @@ func counted(n int, what string) string {
 func (a *App) body(w *gui.Window, c *look.Colors) gui.View {
 	if a.sh.Place().Context == "" {
 		width, _ := w.WindowSize()
+		if a.sh.Place().Plugin != (shell.PluginPage{}) {
+			return a.overBottom(w, c, float32(width), func(w *gui.Window, c *look.Colors) gui.View { return a.pluginPlace(w, c, float32(width)) })
+		}
 		return a.overBottom(w, c, float32(width), a.clusterPage)
 	}
 	var parts []gui.View
@@ -219,6 +222,9 @@ func (a *App) body(w *gui.Window, c *look.Colors) gui.View {
 
 // content is the list, the open object, or both.
 func (a *App) content(w *gui.Window, c *look.Colors) gui.View {
+	if a.sh.Place().Plugin != (shell.PluginPage{}) {
+		return a.pluginPlace(w, c, a.room)
+	}
 	main := a.main(w, c)
 	if a.page == nil {
 		return main

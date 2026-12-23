@@ -36,6 +36,9 @@ func (a *App) sidebar(w *gui.Window, c *look.Colors, width float32) gui.View {
 	focused := w.IsFocus(sideID)
 	at := side.At(list)
 	shown := a.sh.Place().GVR
+	if a.sh.Place().Plugin != (shell.PluginPage{}) {
+		shown = ""
+	}
 	click := func(i int, w *gui.Window) {
 		if i >= len(list) {
 			return

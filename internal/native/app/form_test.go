@@ -351,6 +351,7 @@ func TestAUserAtADialogOfATemplate(t *testing.T) {
 		before := patched(prod)
 		u.press("Enter")
 		u.sees("group", "The cluster checked this. What changes:")
+		u.hasRead("Change")
 		u.press("Enter")
 		u.misses("dialog", "…")
 		u.isAt("button", "Annotate")
