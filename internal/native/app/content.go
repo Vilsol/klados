@@ -5,6 +5,7 @@ import (
 
 	"github.com/go-gui-org/go-gui/gui"
 
+	"github.com/Vilsol/klados/internal/helm"
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/ui/shell"
 )
@@ -70,7 +71,7 @@ func (a *App) listTools() []look.Button {
 	if a.room < narrowList {
 		return tools
 	}
-	return append(tools, look.Button{ID: "list:create", Icon: gui.IconPlus, Says: "Create an object of this kind", Disabled: !a.kindsKnown(), Do: a.createHere})
+	return append(tools, look.Button{ID: "list:create", Icon: gui.IconPlus, Says: "Create an object of this kind", Disabled: !a.kindsKnown() || a.sh.Place().GVR == helm.VirtualGVR, Do: a.createHere})
 }
 
 // apiOf is the apiVersion of a GVR.

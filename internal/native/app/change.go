@@ -25,7 +25,7 @@ const (
 
 // ask opens the question whether to do op to objects of the list.
 func (a *App) ask(w *gui.Window, op services.BulkOp, objects []realtime.ObjectKey) {
-	if why := a.sh.ReadOnly(); why != "" {
+	if why := a.sh.Locked(a.sh.Place().GVR); why != "" {
 		a.sh.Say("Nothing was changed: " + why)
 		return
 	}
@@ -293,7 +293,7 @@ func (a *App) picksBar(c *look.Colors, l *shell.List, width float32) []gui.View 
 		}),
 		look.Button{ID: picksID + "clear", Icon: gui.IconClose, Says: "Clear the selection", Bare: true, Do: func(*gui.Window) { l.Table.Unpick() }}.View(c),
 	}
-	why := a.sh.ReadOnly()
+	why := a.sh.Locked(l.GVR)
 	ops := shell.Ops(l.GVR)
 	button := func(op shell.Op) gui.View {
 		b := look.Button{ID: picksID + string(op.Do), Label: op.Label, Disabled: why != "" || !l.Table.PicksKnown(), Do: func(w *gui.Window) { a.ask(w, op.Do, l.Table.Picks()) }}
@@ -340,7 +340,7 @@ func (a *App) rowMenu(row realtime.ObjectKey) []gui.MenuItemCfg {
 			items = append(items, gui.MenuItemText("terminal", "Terminal in the bottom panel"))
 		}
 	}
-	why := a.sh.ReadOnly()
+	why := a.sh.Locked(l.GVR)
 	items = append(items, gui.MenuSeparator())
 	if why != "" {
 		items = append(items, gui.MenuSubtitle("Not possible: "+why))

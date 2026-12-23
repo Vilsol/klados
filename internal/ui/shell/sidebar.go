@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Vilsol/klados/internal/helm"
 	"github.com/Vilsol/klados/internal/ui/events"
 	"github.com/Vilsol/klados/internal/ui/state"
 )
@@ -39,6 +40,10 @@ const (
 
 // eventStream is the page of the events, which is in no group.
 var eventStream = state.SidebarKind{GVR: events.GVR, Label: "Event Stream", Available: true}
+
+// helmReleases are in the palette only, as in the web app: klados makes them of
+// Secrets, so discovery does not know them.
+var helmReleases = state.SidebarKind{GVR: helm.VirtualGVR, Label: "Helm Releases", Available: true}
 
 // Sidebar is what is open in the sidebar, what it is filtered for, and where its
 // cursor is.
@@ -224,7 +229,7 @@ func (b *Sidebar) favorites(snap *state.Snapshot) []state.SidebarKind {
 	if len(b.Favorites) == 0 {
 		return nil
 	}
-	known := map[string]state.SidebarKind{eventStream.GVR: eventStream}
+	known := map[string]state.SidebarKind{eventStream.GVR: eventStream, helmReleases.GVR: helmReleases}
 	for _, g := range snap.Groups {
 		for _, k := range g.Kinds {
 			known[k.GVR] = k

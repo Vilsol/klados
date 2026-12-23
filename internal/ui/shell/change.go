@@ -12,6 +12,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/helm"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/ui/backend"
@@ -59,6 +60,17 @@ func (s *Shell) ReadOnly() string {
 	case s.b.ReadOnly(id):
 		kc, _ := s.Snapshot().Context(id)
 		return "cluster " + kc.DisplayName + " is read-only in your settings"
+	}
+	return ""
+}
+
+// Locked is why nothing can be done to objects of a kind there, "" if it can.
+func (s *Shell) Locked(gvr string) string {
+	if why := s.ReadOnly(); why != "" {
+		return why
+	}
+	if gvr == helm.VirtualGVR {
+		return "klados only shows Helm releases"
 	}
 	return ""
 }
@@ -158,7 +170,7 @@ type Change struct {
 // Ask is the question whether to do op to objects of the list on screen.
 func (s *Shell) Ask(op services.BulkOp, objects []realtime.ObjectKey) *Change {
 	l := s.List()
-	if l == nil || len(objects) == 0 || s.ReadOnly() != "" {
+	if l == nil || len(objects) == 0 || s.Locked(l.GVR) != "" {
 		return nil
 	}
 	c, ctx := s.change(op, l.GVR, objects)

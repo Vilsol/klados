@@ -47,7 +47,7 @@ func (a *App) offered(w *gui.Window) []shell.Command {
 		}
 	}
 	out = append(append(out, a.offerActs(w)...), a.offerEvents()...)
-	if a.listShown() && a.sh.ReadOnly() == "" {
+	if a.listShown() && a.sh.Locked(a.sh.List().GVR) == "" {
 		for _, op := range shell.Ops(a.sh.List().GVR) {
 			title := op.Label + " the selection"
 			if op.Do == services.BulkLabel || op.Do == services.BulkAnnotate {

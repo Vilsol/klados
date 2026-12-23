@@ -41,7 +41,7 @@ func (a *App) modal() bool {
 func (a *App) openYAML(w *gui.Window, o *shell.Object) *yamlview.View {
 	name := o.Kind + " " + o.ID.Name
 	return yamlview.Open(o.Ctx, w, a.b, o.Ref, yamlview.Options{
-		ID: yamlID, Kind: o.Kind, Window: a.ctx, Locked: a.sh.ReadOnly, Late: a.savedLate(name), Export: a.saveYAML(o.ID.Name), Help: a.helpFor(o),
+		ID: yamlID, Kind: o.Kind, Window: a.ctx, Locked: func() string { return a.sh.Locked(o.ID.GVR) }, Late: a.savedLate(name), Export: a.saveYAML(o.ID.Name), Help: a.helpFor(o),
 		Discard: func(w *gui.Window, then func()) { a.discard(w, then) },
 	})
 }
@@ -67,7 +67,7 @@ func (a *App) helpFor(o *shell.Object) *schema.Completer {
 // canEdit says whether there is a text to edit, or one that is being edited.
 func (a *App) canEdit() bool {
 	if a.yaml == nil {
-		return a.page.has(detail.YAML) && a.sh.ReadOnly() == ""
+		return a.page.has(detail.YAML) && a.sh.Locked(a.page.o.ID.GVR) == ""
 	}
 	return a.yaml.HasText() && (a.yaml.Model.Editing() || a.yaml.Model.Locked() == "")
 }

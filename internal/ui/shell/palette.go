@@ -182,16 +182,30 @@ func (s *Shell) kindCommands(snap *state.Snapshot) []Command {
 		}
 	}
 	add(eventStream, "")
+	add(helmReleases, "")
+	listed := map[string]bool{eventStream.GVR: true, "events.k8s.io.v1.events": true}
+	for _, g := range snap.Groups {
+		for _, k := range g.Kinds {
+			listed[k.GVR] = true
+		}
+	}
 	var in func([]state.Node)
 	in = func(nodes []state.Node) {
 		for _, n := range nodes {
 			in(n.Children)
 			for _, k := range n.Kinds {
+				listed[k.GVR] = true
 				add(k, customGroup)
 			}
 		}
 	}
 	in(snap.Custom)
+	// Those that the sidebar leaves out, such as endpoints.
+	for _, k := range snap.Kinds {
+		if !listed[k.GVR] {
+			add(state.SidebarKind{GVR: k.GVR, Label: k.Kind, Available: true}, "")
+		}
+	}
 	return out
 }
 
