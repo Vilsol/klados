@@ -1,6 +1,7 @@
 package yamledit
 
 import (
+	"cmp"
 	"errors"
 	"regexp"
 	"strconv"
@@ -28,12 +29,29 @@ var ofType = regexp.MustCompile(`json: (cannot unmarshal .*) into Go struct fiel
 // Locate makes a *Refused of an error that names fields. Any other stays as it
 // is.
 func Locate(text string, err error) error {
-	var status apierrors.APIStatus
-	if !errors.As(err, &status) {
+	causes := causesOf(err)
+	var doc yaml.Node
+	if len(causes) == 0 || yaml.Unmarshal([]byte(text), &doc) != nil || len(doc.Content) == 0 {
 		return err
 	}
-	type cause struct{ field, says string }
-	var causes []cause
+	return locate(doc.Content[0], err, causes)
+}
+
+// Locate is the function of that name, for one object of a text.
+func (d *Doc) Locate(err error) error {
+	if causes := causesOf(err); len(causes) > 0 {
+		return locate(d.node, err, causes)
+	}
+	return err
+}
+
+type cause struct{ field, says string }
+
+func causesOf(err error) (causes []cause) {
+	var status apierrors.APIStatus
+	if !errors.As(err, &status) {
+		return nil
+	}
 	if d := status.Status().Details; d != nil {
 		for _, c := range d.Causes {
 			if c.Field != "" && c.Field != "<nil>" {
@@ -44,13 +62,22 @@ func Locate(text string, err error) error {
 	if m := ofType.FindStringSubmatch(status.Status().Message); m != nil && len(causes) == 0 {
 		causes = append(causes, cause{m[2], m[2] + ": " + m[1] + " into " + m[3]})
 	}
-	var doc yaml.Node
-	if len(causes) == 0 || yaml.Unmarshal([]byte(text), &doc) != nil || len(doc.Content) == 0 {
-		return err
+	if len(causes) == 0 {
+		// One that the kind does not have, by a strict validation, and by an apply.
+		for _, m := range unknown.FindAllStringSubmatch(status.Status().Message, -1) {
+			field := cmp.Or(m[1], m[2])
+			causes = append(causes, cause{field, field + " is not a field of this kind"})
+		}
 	}
+	return causes
+}
+
+var unknown = regexp.MustCompile(`unknown field "([^"]+)"|\.?(\S+): field not declared in schema`)
+
+func locate(n *yaml.Node, err error, causes []cause) error {
 	out := &Refused{Err: err}
 	for _, c := range causes {
-		out.At = append(out.At, Error{lineOf(doc.Content[0], c.field), c.says})
+		out.At = append(out.At, Error{lineOf(n, c.field), c.says})
 	}
 	return out
 }

@@ -60,6 +60,7 @@ import (
 	"github.com/Vilsol/klados/internal/realtime/export"
 	"github.com/Vilsol/klados/internal/resource"
 	"github.com/Vilsol/klados/internal/services"
+	"github.com/Vilsol/klados/internal/ui/yamledit"
 )
 
 // Post runs fn on the UI goroutine, soon, after what was posted before. It may
@@ -175,6 +176,22 @@ type Backend interface {
 	// not this one (*yamledit.Error). *yamledit.Refused says what the cluster
 	// found fault with, by line. ctx is that of the window (see above).
 	SaveYAML(ctx context.Context, ref realtime.ObjectRef, base YAML, text string, managedFields bool, fn func(YAML, error))
+
+	// Try asks the cluster what Send would do, and gives that, or what is wrong
+	// with the object, once. It changes nothing (a dry run), so it is there for a
+	// cluster that is read-only too. An error that names fields has them as
+	// metav1 causes.
+	Try(ctx context.Context, id cluster.ContextID, m Manifest, fn func(Trial, error))
+	// Send creates the object, or applies it, and gives it as the cluster keeps it,
+	// or why not, once. If that would change fields that others manage, the
+	// cluster refuses it (apierrors.IsConflict) but with force. ctx is that of the
+	// window (see above).
+	Send(ctx context.Context, id cluster.ContextID, m Manifest, force bool, fn func(Kept, error))
+	// Templates are texts to begin an object of a kind with, at least one, once.
+	Templates(ctx context.Context, id cluster.ContextID, kind Kind, fn func([]resource.Template, error))
+	// Schema gives the JSON Schema of a kind, with all that it refers to under
+	// "definitions", or why there is none, once.
+	Schema(ctx context.Context, id cluster.ContextID, kind Kind, fn func(map[string]any, error))
 
 	// OpenShell runs a shell ("bash") in a container until ctx ends, which is
 	// that of the window. out gets what it writes, on a goroutine of its own
@@ -327,6 +344,32 @@ type Drift struct {
 	Unset                int
 	UID, ResourceVersion string
 }
+
+// Manifest is an object that a user wrote down.
+type Manifest struct {
+	GVR    string
+	Object map[string]any
+	// Create: there must be none of its name yet. Otherwise it is applied, by the
+	// cluster (server-side apply), whether there is one or not.
+	Create bool
+}
+
+// Trial is what sending a Manifest would do.
+type Trial struct {
+	// Exists: there is one of its name, which would be changed.
+	Exists bool
+	// Lines are what would be different, all of a new object, nil if nothing
+	// would.
+	Lines []yamledit.Line
+	// Conflicts are the fields to be changed that others manage. The Lines have
+	// them taken over.
+	Conflicts []services.FieldConflict
+	// Kept is the object as it is.
+	Kept
+}
+
+// Kept names a version of an object.
+type Kept struct{ UID, ResourceVersion string }
 
 // Part is an object, or a part of it, as text for a code block
 // (docs/PLUGIN_UI.md 4.4.7).

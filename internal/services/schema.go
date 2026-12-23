@@ -35,6 +35,11 @@ func (s *SchemaService) Shutdown() error {
 	return nil
 }
 
+// For is ResourceService.For.
+func (s *SchemaService) For(ctx context.Context) *SchemaService {
+	return &SchemaService{appSvc: s.appSvc, ctx: cluster.FailFast(ctx)}
+}
+
 // GetSchema returns the JSON Schema for the given GVR, extracted from the cluster's OpenAPI v3 spec.
 // The schema is cached to disk keyed by server URL + server version to survive restarts.
 // kind must be the PascalCase resource Kind (e.g. "Deployment") used to locate the schema in OpenAPI.

@@ -108,7 +108,7 @@ const around = 3
 // Compare lists what changed from old to now, with some lines around it, or if
 // whole with all lines. It is nil if nothing did.
 func Compare(old, now string, whole bool) []Line {
-	a, b := strings.Split(strings.TrimSuffix(old, "\n"), "\n"), strings.Split(strings.TrimSuffix(now, "\n"), "\n")
+	a, b := linesOf(old), linesOf(now)
 	edits := diff.Lines(a, b)
 	if len(edits) == 1 && edits[0].Op == diff.Equal {
 		return nil
@@ -143,6 +143,13 @@ func Compare(old, now string, whole bool) []Line {
 		}
 	}
 	return out
+}
+
+func linesOf(text string) []string {
+	if text == "" {
+		return nil
+	}
+	return strings.Split(strings.TrimSuffix(text, "\n"), "\n")
 }
 
 // Sign is '+' for a line that only the new version has, '-' for one that only the

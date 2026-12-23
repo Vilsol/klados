@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"maps"
 	"math/rand/v2"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -565,7 +566,8 @@ func (c *Cluster) replacement(o object) ([]byte, bool) {
 }
 
 // create stores body as an object of its own, as a POST does: GET by name returns
-// it. Lists and watches have the generated objects only.
+// it. Lists and watches have the generated objects only, so one with the name
+// that a generated object had, or the next one would have, takes its place.
 func (c *Cluster) create(kind int, namespace string, body map[string]any, dryRun bool) (map[string]any, error) {
 	meta, _ := body["metadata"].(map[string]any)
 	name, _ := meta["name"].(string)
@@ -576,6 +578,17 @@ func (c *Cluster) create(kind int, namespace string, body map[string]any, dryRun
 	if _, exists := c.get(kind, namespace, name); exists || c.madeObject(key) != nil {
 		return nil, apierrors.NewAlreadyExists(schemaGR(kinds[kind].resource), name)
 	}
+	if i, ok := c.indexOf(kind, name); ok && !dryRun && (!kinds[kind].namespaced || c.namespace(kind, i) == namespace) {
+		return body, c.mutate(kinds[kind].gvr, i, func(_ int, e *entry) watch.EventType {
+			e.alive, e.gen = true, 0
+			meta["uid"] = uid(kind, i, int(e.inc))
+			meta["resourceVersion"] = strconv.FormatUint(c.rv, 10)
+			stored, _ := json.Marshal(body)
+			c.replaced[[2]int{kind, i}] = replacedObject{rv: c.rv, body: stored}
+			c.replacing.Store(true)
+			return watch.Added
+		})
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	meta["uid"] = "made-" + key
@@ -584,6 +597,46 @@ func (c *Cluster) create(kind int, namespace string, body map[string]any, dryRun
 		c.made[key], _ = json.Marshal(body)
 	}
 	return body, nil
+}
+
+// apply is what a server-side apply comes to here, where nobody manages fields: a
+// merge patch, or a create.
+func (c *Cluster) apply(kind int, namespace, name string, body map[string]any, dryRun bool) (stored map[string]any, created bool, err error) {
+	o, found := c.get(kind, namespace, name)
+	current := c.madeObject(madeKey(kind, namespace, name))
+	if !found && current == nil {
+		stored, err = c.create(kind, namespace, body, dryRun)
+		return stored, true, err
+	}
+	if found {
+		var replaced bool
+		if current, replaced = c.replacement(o); !replaced {
+			current = c.render(nil, o, false, nil)
+		}
+	}
+	var before map[string]any
+	if err := errors.Join(json.Unmarshal(current, &before), json.Unmarshal(current, &stored)); err != nil {
+		return nil, false, err
+	}
+	mergePatch(stored, body)
+	if dryRun || reflect.DeepEqual(before, stored) {
+		return stored, false, nil
+	}
+	if !found {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.rv++
+		stored["metadata"].(map[string]any)["resourceVersion"] = strconv.FormatUint(c.rv, 10)
+		c.made[madeKey(kind, namespace, name)], err = json.Marshal(stored)
+		return stored, false, err
+	}
+	kept, err := c.replace(o, name, stored)
+	if err != nil {
+		return nil, false, err
+	}
+	stored = nil
+	err = json.Unmarshal(kept, &stored)
+	return stored, false, err
 }
 
 func madeKey(kind int, namespace, name string) string {
@@ -845,6 +898,23 @@ func (c *Cluster) page(q query, start, limit int) (objs []object, rv uint64, nex
 
 // get returns the object of kind with that name, if it exists.
 func (c *Cluster) get(kind int, namespace, name string) (object, bool) {
+	n, ok := c.indexOf(kind, name)
+	if !ok {
+		return object{}, false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if n >= len(c.entries[kind]) || !c.entries[kind][n].alive {
+		return object{}, false
+	}
+	if kinds[kind].namespaced && c.namespace(kind, n) != namespace {
+		return object{}, false
+	}
+	return c.objectAt(kind, n), true
+}
+
+// indexOf is which of the generated objects has a name, there or not.
+func (c *Cluster) indexOf(kind int, name string) (int, bool) {
 	prefix := kinds[kind].prefix + "-"
 	if kind == kindNamespaces {
 		prefix = "ns-"
@@ -854,17 +924,9 @@ func (c *Cluster) get(kind int, namespace, name string) (object, bool) {
 		n, err = c.helmIndex(name)
 	}
 	if err != nil || n < 0 || (!strings.HasPrefix(name, prefix) && kind != kindSecrets) || c.name(kind, n) != name {
-		return object{}, false
+		return 0, false
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if n < 0 || n >= len(c.entries[kind]) || !c.entries[kind][n].alive {
-		return object{}, false
-	}
-	if kinds[kind].namespaced && c.namespace(kind, n) != namespace {
-		return object{}, false
-	}
-	return c.objectAt(kind, n), true
+	return n, true
 }
 
 // stream follows the history of one watch.

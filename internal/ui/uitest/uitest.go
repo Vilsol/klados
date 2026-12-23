@@ -92,12 +92,16 @@ type Cluster struct {
 	free chan struct{}
 	// held has the path of every request that hold stopped.
 	held chan string
-	// asked has the method and path of every request.
+	// asked has the method and path of every request, and tried after a dry run.
 	asked []string
 }
 
+// tried is after a request that changes nothing, as it says dryRun=All.
+const tried = " (dry run)"
+
 // Asked is what the cluster was asked so far, and Writes what of it was more
-// than reading: an access review is a POST, and changes nothing.
+// than reading: an access review is a POST, and changes nothing. Neither does a
+// dry run: Tries are those.
 func (c *Cluster) Asked() []string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -106,8 +110,12 @@ func (c *Cluster) Asked() []string {
 
 func (c *Cluster) Writes() []string {
 	return slices.DeleteFunc(c.Asked(), func(asked string) bool {
-		return strings.HasPrefix(asked, "GET ") || (strings.HasPrefix(asked, "POST /apis/authorization.k8s.io/") && strings.HasSuffix(asked, "reviews"))
+		return strings.HasPrefix(asked, "GET ") || strings.HasSuffix(asked, tried) || (strings.HasPrefix(asked, "POST /apis/authorization.k8s.io/") && strings.HasSuffix(asked, "reviews"))
 	})
+}
+
+func (c *Cluster) Tries() []string {
+	return slices.DeleteFunc(c.Asked(), func(asked string) bool { return !strings.HasSuffix(asked, tried) })
 }
 
 // Hold makes the requests that match wait until the returned function is
@@ -129,7 +137,11 @@ func (c *Cluster) Hold(match func(*http.Request) bool) (held <-chan string, rele
 func (c *Cluster) serve(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c.mu.Lock()
-		c.asked = append(c.asked, r.Method+" "+r.URL.Path)
+		asked := r.Method + " " + r.URL.Path
+		if r.URL.Query().Get("dryRun") == "All" {
+			asked += tried
+		}
+		c.asked = append(c.asked, asked)
 		stop, free, held := c.hold != nil && c.hold(r), c.free, c.held
 		c.mu.Unlock()
 		if stop {
