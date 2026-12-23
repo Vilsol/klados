@@ -1,5 +1,5 @@
 <script lang="ts">
-  import {type Component, untrack} from "svelte";
+  import {type Component, type Snippet, untrack} from "svelte";
   import type {DescriptorDef} from "$lib/registry/index";
   import {slotRegistry} from "$lib/plugins/slots.svelte.js";
   import {loadPluginComponent} from "$lib/plugins/loader.js";
@@ -88,6 +88,7 @@
     name,
     onopenresource,
     deleted = false,
+    waiting,
   }: {
     obj: Record<string, KubernetesResource>;
     descriptor: DescriptorDef;
@@ -97,6 +98,8 @@
     name: string;
     onopenresource?: (gvr: string, namespace: string, name: string) => void;
     deleted?: boolean;
+    /** Stands in the Overview until it is there. */
+    waiting?: Snippet;
   } = $props();
 
   const splittablePanels = new Set<string>(["logs", "terminal", "aggregate-logs", "yaml"]);
@@ -285,12 +288,15 @@
               at={{context: ctxName, gvr, namespace, name, onopenresource, ontab: (tab) => showTab(entry.plugin, tab), oncontainer: openContainer}}
               {active}
               {deleted}
+              waiting={entry.key === "overview" ? waiting : undefined}
               onheader={(header) => { tabHeaders[entry.key] = header }}
             />
           {:else if renderer.failed}
             <div role="alert" class="p-4 text-sm text-destructive">
               The view could not be loaded. <button type="button" class="underline" onclick={() => renderer.retry()}>Try again</button>
             </div>
+          {:else if entry.key === "overview" && waiting}
+            <div class="p-4">{@render waiting()}</div>
           {/if}
         </div>
       {/if}

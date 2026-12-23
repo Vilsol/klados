@@ -135,6 +135,7 @@
         {ctxName}
         {gvr}
         onopenresource={(g, n2, nm) => push(paths.detail(ctxName, g, n2, nm))}
+        {preview}
       />
     </div>
   {:else}

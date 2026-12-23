@@ -1,5 +1,5 @@
 <script lang="ts">
-  import {onDestroy, untrack} from "svelte";
+  import {onDestroy, onMount, untrack} from "svelte";
   import {Plus} from "lucide-svelte";
   import {DetailDrawer, confirmDiscardEdits} from "@klados/ui";
   import {GetResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
@@ -10,6 +10,7 @@
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import PluginBanners from "$lib/plugins/PluginBanners.svelte";
   import ColumnsOfPlugin from "$lib/plugins/ColumnsOfPlugin.svelte";
+  import {renderer} from "$lib/plugins/panels/renderer.svelte";
   import {createResourceStore as globalCreateStore} from "$lib/stores/createResource.svelte";
   import {notificationStore} from "$lib/stores/notification.svelte";
   import {sessionStore} from "$lib/stores/session.svelte";
@@ -42,6 +43,8 @@
   const tabIndex = sessionStore.activeTabIndex;
   const restoreOffset = untrack(() => sessionStore.tabs[tabIndex]?.scrollPosition ?? 0);
   let offset = 0;
+  // The Overview of an object is a template: a click on a row does not wait for the chunk.
+  onMount(() => void renderer.use());
   onDestroy(() => sessionStore.saveScrollPosition(tabIndex, offset));
 
   interface Selection {
@@ -267,6 +270,7 @@
                 {ctxName}
                 gvr={selected.gvr}
                 onopenresource={openResourceDrawer}
+                preview={selected.preview}
               />
             {:else if selected}
               <LiveDetailPreview kind={selectedDescriptor?.kind ?? ""} preview={selected.preview} />

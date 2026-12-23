@@ -4,6 +4,8 @@
   import type {KubernetesResource} from "$lib/types";
   import {createLiveDetail, setLiveDetail} from "../../live-detail";
   import type {ObjectStore} from "../../object-store.svelte";
+  import type {RowPreview} from "../../row-preview";
+  import RowFields from "./RowFields.svelte";
 
   let {
     store,
@@ -12,6 +14,7 @@
     ctxName,
     gvr,
     onopenresource,
+    preview,
   }: {
     store: ObjectStore;
     obj: Record<string, KubernetesResource>;
@@ -19,11 +22,15 @@
     ctxName: string;
     gvr: string;
     onopenresource?: (gvr: string, namespace: string, name: string) => void;
+    /** What a row knew of the object, for as long as its Overview is on its way. */
+    preview?: RowPreview;
   } = $props();
 
   // svelte-ignore state_referenced_locally
   setLiveDetail(createLiveDetail(store, () => ({context: ctxName, gvr})));
 </script>
+
+{#snippet row()}{#if preview}<RowFields kind={descriptor.kind ?? ""} {preview} />{/if}{/snippet}
 
 <div class="flex flex-col h-full overflow-hidden" data-live-detail>
   {#if store.status.phase !== "live" && store.status.phase !== "deleted" && store.status.message}
@@ -39,6 +46,7 @@
       name={obj.metadata?.name ?? ''}
       deleted={store.deleted}
       {onopenresource}
+      waiting={preview && row}
     />
   </div>
 </div>
