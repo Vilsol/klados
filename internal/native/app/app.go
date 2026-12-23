@@ -127,6 +127,9 @@ type App struct {
 	// overThere: the sidebar is shown over a window too narrow for it.
 	overThere bool
 	grip      string // what is being dragged
+	// gripped was pressed last, at grippedAt.
+	gripped   string
+	grippedAt time.Time
 	// room is that of the list and the object, which the sidebar leaves.
 	room float32
 }
@@ -144,7 +147,7 @@ func Run(ctx context.Context, svc *boot.Services, title string) {
 
 // New is the client over running services. Close ends it.
 func New(svc *boot.Services, title string) *App {
-	return &App{svc: svc, title: title, sideWidth: 232, home: true, chosen: map[string]string{}, tabsOf: detail.Tabs, panels: panelview.NewSession(), now: time.Now}
+	return &App{svc: svc, title: title, home: true, chosen: map[string]string{}, tabsOf: detail.Tabs, panels: panelview.NewSession(), now: time.Now}
 }
 
 // WindowCfg is the main window.
@@ -196,6 +199,7 @@ func (a *App) init(w *gui.Window) {
 			}
 		},
 	})
+	a.newSide()
 	a.newShells(w)
 	a.newBottom()
 	a.commands(w)

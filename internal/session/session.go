@@ -47,6 +47,11 @@ type Session struct {
 	TerminalFontSize   int                                        `json:"terminalFontSize"`
 	SidebarWidth       int                                        `json:"sidebarWidth,omitempty"`
 	Window             WindowState                                `json:"window"`
+	// SidebarOpen has the groups of the sidebar that the user opened or closed,
+	// and FavoriteKinds the GVRs that they have at its top. Only the native
+	// client keeps these too.
+	SidebarOpen   map[string]bool `json:"sidebarOpen,omitempty"`
+	FavoriteKinds []string        `json:"favoriteKinds,omitempty"`
 	// BottomPanel is that of the native client, nil until it was opened.
 	BottomPanel *BottomPanel `json:"bottomPanel,omitempty"`
 	// LegacyContexts is per-context state parked under a context name, by

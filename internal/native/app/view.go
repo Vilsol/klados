@@ -1,7 +1,9 @@
 package app
 
 import (
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-gui-org/go-gui/gui"
 
@@ -23,6 +25,8 @@ const (
 	maxSide       = 480
 	minObject     = 340
 	minList       = 260
+
+	doubleClick = 400 * time.Millisecond
 )
 
 func (a *App) view(w *gui.Window) gui.View {
@@ -33,7 +37,6 @@ func (a *App) view(w *gui.Window) gui.View {
 	}
 	width, _ := w.WindowSize()
 	if a.room = float32(width); a.sideShown(w) {
-		a.sideWidth = min(max(a.sideWidth, minSide), maxSide)
 		a.room -= a.sideWidth + gripWidth
 	}
 	a.term.shells.Hide()
@@ -151,7 +154,7 @@ func (a *App) body(w *gui.Window, c *look.Colors) gui.View {
 	}
 	var parts []gui.View
 	if a.sideShown(w) {
-		parts = append(parts, a.sidebar(w, c, a.sideWidth), a.gripView("side:grip", c, func(x float32) { a.sideWidth = x - gripWidth/2 }))
+		parts = append(parts, a.sidebar(w, c, a.sideWidth), a.gripView(w, sideGrip, c, "Width of the sidebar", a.sideWidth, 1, a.sizeSide, sideWidth))
 	}
 	return row(append(parts, a.overBottom(w, c, a.room, a.content))...)
 }
@@ -165,9 +168,8 @@ func (a *App) content(w *gui.Window, c *look.Colors) gui.View {
 	if !a.beside() {
 		return a.object(w, c, a.room)
 	}
-	width, _ := w.WindowSize()
 	size := a.besideWidth()
-	return row(main, a.gripView("object:grip", c, func(x float32) { a.objectWidth = float32(width) - x - gripWidth/2 }), a.object(w, c, size))
+	return row(main, a.gripView(w, objectGrip, c, "Width of the object", size, -1, func(width float32) { a.objectWidth = width }, a.room/2), a.object(w, c, size))
 }
 
 // besideWidth is that of an object beside its list.
@@ -193,6 +195,7 @@ func (a *App) toggleSidebar(w *gui.Window) {
 		a.overThere = !a.overThere
 	} else {
 		a.sh.Sidebar.Hidden = !a.sh.Sidebar.Hidden
+		a.keepSide()
 	}
 	if !a.sideShown(w) {
 		a.home = true
@@ -201,18 +204,51 @@ func (a *App) toggleSidebar(w *gui.Window) {
 	}
 }
 
-// gripView is a line that is dragged to size what is beside it.
-func (a *App) gripView(id string, c *look.Colors, to func(x float32)) gui.View {
+// gripView is the line between two parts of the window, to size one of them by
+// with the mouse or the keyboard: the one to its left if side is 1, to its right
+// if -1. A second click makes that as wide as it was at first.
+func (a *App) gripView(w *gui.Window, id string, c *look.Colors, says string, width, side float32, to func(float32), first float32) gui.View {
 	color := c.Border
-	if a.grip == id {
+	if a.grip == id || w.IsFocus(id) {
 		color = c.Accent
 	}
 	return gui.Row(gui.ContainerCfg{
-		ID: id, Sizing: gui.FixedFill, Width: gripWidth, Color: c.Bg, Padding: gui.NewPadding(0, 2, 0, 2),
+		ID: id, Focusable: true, Sizing: gui.FixedFill, Width: gripWidth, Color: c.Bg, Padding: gui.NewPadding(0, 2, 0, 2),
 		SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Hover: gui.HoverStyle{Color: c.Accent, Cursor: gui.CursorResizeEW}, A11YRole: gui.AccessRoleSplitter,
-		A11YCfg:     gui.A11YCfg{A11YLabel: "Drag to resize"},
-		Content:     []gui.View{box(gui.FillFill, color)},
-		OnMouseDown: a.drags(id, func(e *gui.Event) { to(e.MouseX) }),
+		A11YCfg: gui.A11YCfg{A11YLabel: says, A11YDescription: strconv.Itoa(int(width)) + " pixels. Left and Right change it, Home makes it as it was at first"},
+		Content: []gui.View{box(gui.FillFill, color)},
+		OnMouseDown: func(ctx gui.EventCtx) {
+			now := a.now()
+			again := a.gripped == id && now.Sub(a.grippedAt) < doubleClick
+			if a.gripped, a.grippedAt = id, now; again {
+				to(first)
+				ctx.Consume()
+				return
+			}
+			from := width + gripWidth/2 // the middle of the line
+			if side < 0 {
+				window, _ := ctx.Window.WindowSize()
+				from = float32(window) - from
+			}
+			a.drags(id, func(e *gui.Event) { to(width + side*(e.MouseX-from)) })(ctx)
+		},
+		OnKeyDown: func(ctx gui.EventCtx) {
+			if ctx.Event.Modifiers != 0 {
+				return
+			}
+			switch ctx.Event.KeyCode {
+			case gui.KeyLeft:
+				to(width - side*gripStep)
+			case gui.KeyRight:
+				to(width + side*gripStep)
+			case gui.KeyHome:
+				to(first)
+			default:
+				return
+			}
+			ctx.Consume()
+			ctx.Window.InvalidateLayout()
+		},
 	})
 }
 

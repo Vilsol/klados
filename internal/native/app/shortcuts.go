@@ -59,7 +59,7 @@ func (a *App) commandList() []command {
 		{id: "switch-cluster", group: navigation, title: "Switch cluster", keys: "Alt+C", do: a.openSwitcher},
 		{id: "clusters", group: navigation, title: "Show the list of clusters", keys: "Alt+Home", do: func(*gui.Window) { a.sh.Go(shell.Place{}) }},
 		{id: "namespaces", group: navigation, title: "Choose namespaces", keys: "Alt+N", when: inCluster, do: a.openNamespaces},
-		{id: "favorite-namespace", group: navigation, title: "Make the namespace a favourite, or no longer", keys: "Ctrl+D", anywhere: true, when: func() bool { return a.atNamespace() != "" }, do: func(*gui.Window) { a.sh.ToggleFavorite(a.atNamespace()) }},
+		{id: "favorite", group: navigation, title: "Make the kind, or the namespace in its list, a favourite, or no longer", keys: "Ctrl+D", anywhere: true, when: func() bool { namespace, gvr := a.favorite(); return namespace+gvr != "" }, do: a.toggleFavorite},
 		{id: "back", group: navigation, title: "Go back", keys: "Alt+Left", when: func() bool { return a.sh.CanGoBack() }, do: func(*gui.Window) { a.sh.Back() }},
 		{id: "forward", group: navigation, title: "Go forward", keys: "Alt+Right", when: func() bool { return a.sh.CanGoForward() }, do: func(*gui.Window) { a.sh.Forward() }},
 

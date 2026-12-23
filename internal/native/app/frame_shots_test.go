@@ -24,7 +24,16 @@ func TestScreensOfTheFrame(t *testing.T) {
 			u := start(t, m)
 			u.click("item", "prod")
 			u.reads("grid", "Pods", "30 items, Live")
-			u.press("Ctrl+K")
+			u.w.SetFocus(sideID)
+			u.types("kind0012")
+			u.press("Ctrl+D", "Escape")
+			for _, gvr := range []string{"core.v1.pods", "apps.v1.statefulsets"} {
+				u.client.sh.Sidebar.ToggleFavorite(gvr)
+			}
+			u.click("treeitem", "Custom Resources")
+			u.press("Home", "Down")
+			u.client.shot("frame-"+theme+"-sidebar", 1)
+			u.press("Escape", "Ctrl+K")
 			u.client.shot("frame-"+theme+"-palette", 1)
 			u.types("pod")
 			u.client.shot("frame-"+theme+"-palette-query", 1)

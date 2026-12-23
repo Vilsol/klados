@@ -321,7 +321,7 @@ func (a *App) namespaces(w *gui.Window, c *look.Colors) gui.View {
 		}))
 	}
 	hint := "Enter: only this one  ·  Space or a click: one more, or one less"
-	if favorite := a.hint([2]string{"favorite-namespace", "favourite"}); favorite != "" {
+	if favorite := a.hint([2]string{"favorite", "favourite"}); favorite != "" {
 		hint += "  ·  " + favorite
 	}
 	if snap.Namespaces.Status.State == realtime.StateForbidden {

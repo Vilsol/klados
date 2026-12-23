@@ -1,13 +1,72 @@
 package app
 
 import (
+	"maps"
+	"slices"
+	"strings"
+
 	"github.com/go-gui-org/go-gui/gui"
 
 	"github.com/Vilsol/klados/internal/native/look"
+	"github.com/Vilsol/klados/internal/session"
 	"github.com/Vilsol/klados/internal/ui/shell"
 )
 
-const sideRow = 26
+const (
+	sideRow              = 26
+	sideGrip, objectGrip = "side:grip", "object:grip"
+	// sideWidth is that of a sidebar that was never sized, and gripStep how much
+	// a key makes of it.
+	sideWidth, gripStep = 232, 16
+)
+
+// newSide has the sidebar as the last run left it, and keeps what becomes of it.
+func (a *App) newSide() {
+	a.sideWidth = sideWidth
+	side := &a.sh.Sidebar
+	a.svc.Session.Read(func(s *session.Session) {
+		if s.SidebarWidth > 0 {
+			a.sideWidth = float32(s.SidebarWidth)
+		}
+		side.Hidden, side.Open, side.Favorites = s.SidebarCollapsed, maps.Clone(s.SidebarOpen), slices.Clone(s.FavoriteKinds)
+	})
+	side.Kept = a.keepSide
+}
+
+func (a *App) keepSide() {
+	side := &a.sh.Sidebar
+	open := maps.Clone(side.Open)
+	a.svc.Session.Update(func(s *session.Session) {
+		s.SidebarWidth, s.SidebarCollapsed, s.SidebarOpen, s.FavoriteKinds = int(a.sideWidth), side.Hidden, open, side.Favorites
+	})
+}
+
+func (a *App) sizeSide(width float32) {
+	a.sideWidth = min(max(width, minSide), maxSide)
+	a.keepSide()
+}
+
+// favorite is what the keys are at that can be a favourite: a namespace in its
+// picker, or a kind.
+func (a *App) favorite() (namespace, gvr string) {
+	switch {
+	case a.overlay.kind != noOverlay:
+		return a.atNamespace(), ""
+	case a.w.FocusID() == sideID:
+		return "", a.sh.Sidebar.Kind(a.sh.Snapshot())
+	case a.listShown() && strings.HasPrefix(a.w.FocusID(), listID):
+		return "", a.sh.List().GVR
+	}
+	return "", ""
+}
+
+func (a *App) toggleFavorite(*gui.Window) {
+	if namespace, gvr := a.favorite(); namespace != "" {
+		a.sh.ToggleFavorite(namespace)
+	} else {
+		a.sh.Sidebar.ToggleFavorite(gvr)
+	}
+}
 
 // rows is a list of rows of one height, of which those in view are made. The
 // keyboard is somewhere else: with what has it, reveal shows the cursor.
@@ -120,6 +179,8 @@ func (a *App) sidebar(w *gui.Window, c *look.Colors, width float32) gui.View {
 				side.In(list)
 			case gui.KeyEnter, gui.KeySpace, gui.KeyKPEnter:
 				click(at, ctx.Window)
+			case gui.KeyBackspace:
+				side.Type(snap, "")
 			default:
 				return
 			}
@@ -127,10 +188,18 @@ func (a *App) sidebar(w *gui.Window, c *look.Colors, width float32) gui.View {
 			reveal(ctx.Window, "side:list", side.At(side.Rows(snap)))
 		},
 		OnChar: func(ctx gui.EventCtx) {
-			if ctx.Event.CharCode == '/' {
-				ctx.Window.SetFocus(sideFilter)
-				ctx.Consume()
+			// Typing filters, as in the list of clusters.
+			r := ctx.Event.CharCode
+			if r <= ' ' || r == '?' || r == 0x7f || ctx.Event.Modifiers&(gui.ModCtrl|gui.ModAlt|gui.ModSuper) != 0 {
+				return
 			}
+			if r == '/' {
+				ctx.Window.SetFocus(sideFilter)
+			} else {
+				side.Type(snap, string(rune(r)))
+				reveal(ctx.Window, "side:list", side.At(side.Rows(snap)))
+			}
+			ctx.Consume()
 		},
 		Content: content,
 	})
@@ -166,9 +235,18 @@ func (a *App) sideRow(w *gui.Window, c *look.Colors, r shell.SideRow, width floa
 		content = append(content, look.Text(label, ink, size))
 	}
 	says := r.Label
+	starID := "side:star-" + r.Key
+	if favorite := a.sh.Sidebar.IsFavorite(r.GVR); r.GVR != "" && (cursor || w.IsHovered("side:"+r.Key) || w.IsHovered(starID)) {
+		star, does := gui.IconStarO, "Make "+r.Label+" a favourite"
+		if favorite {
+			star, does = gui.IconStar, r.Label+" is no longer a favourite"
+		}
+		content = append(content, look.Gap(), starButton(starID, star, does, c, func() { a.sh.Sidebar.ToggleFavorite(r.GVR) }))
+	}
 	if r.GVR != "" && !r.Available {
 		says += ", not served by this cluster"
-		if look.Cut(w, r.Label, size, bold, room-64) == r.Label {
+		if len(content) > 1 {
+		} else if look.Cut(w, r.Label, size, bold, room-64) == r.Label {
 			content = append(content, look.Gap(), look.Text("not served", c.Muted, 11))
 		}
 	}
@@ -193,6 +271,19 @@ func (a *App) sideRow(w *gui.Window, c *look.Colors, r shell.SideRow, width floa
 		cfg.Hover = gui.HoverStyle{Color: c.Hover, Cursor: gui.CursorPointingHand}
 	}
 	return gui.Row(cfg)
+}
+
+// starButton is a small button in a row, for the mouse: the row has a key for it.
+func starButton(id, star, says string, c *look.Colors, do func()) gui.View {
+	return gui.Row(gui.ContainerCfg{
+		ID: id, Sizing: gui.FitFit, Padding: gui.NewPadding(2, 4, 2, 4), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(3), Hover: gui.HoverStyle{Color: c.Border, Cursor: gui.CursorPointingHand},
+		A11YRole: gui.AccessRoleButton, A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: []gui.View{look.Icon(star, c.Muted, 11)},
+		OnClick: func(ctx gui.EventCtx) {
+			do()
+			ctx.Consume()
+			ctx.Window.InvalidateLayout()
+		},
+	})
 }
 
 // input is a line to type into. key sees the keys first.
