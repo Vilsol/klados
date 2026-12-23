@@ -659,10 +659,10 @@ var builtinDescriptors = []*Descriptor{
 			{Name: "Reason", Expr: "reason", RenderType: RenderText, Width: 140},
 			{Name: "Object", Expr: "involvedObject.kind + '/' + involvedObject.name", RenderType: RenderText, Width: 200},
 			{Name: "Message", Expr: "message", RenderType: RenderText},
-			{Name: "Count", Expr: "count", RenderType: RenderText, Width: 60},
-			{Name: "First seen", Expr: "firstTimestamp", RenderType: RenderAge, Width: 110, Hidden: true},
-			{Name: "Last seen", Expr: "lastTimestamp", RenderType: RenderAge, Width: 110},
-			{Name: "Source", Expr: "source.component", RenderType: RenderText, Width: 150, Hidden: true},
+			{Name: "Count", Expr: "status.count", RenderType: RenderText, Width: 60, Align: AlignRight},
+			{Name: "First seen", Expr: "status.firstSeen", RenderType: RenderAge, Width: 110, Hidden: true},
+			{Name: "Last seen", Expr: "status.lastSeen", RenderType: RenderAge, Width: 110},
+			{Name: "Source", Expr: "status.reporter", RenderType: RenderText, Width: 150, Hidden: true},
 		},
 		DetailPanels: []string{},
 		// Almost none of an event's columns come from metadata.
@@ -824,6 +824,7 @@ func RegisterBuiltin(reg *Registry, enricherReg *EnricherRegistry, drainSvc enri
 	enricherReg.Register("core.v1.limitranges", &enrichers.LimitRangeEnricher{})
 	enricherReg.Register("autoscaling.v2.horizontalpodautoscalers", &enrichers.HPAEnricher{})
 	enricherReg.Register("policy.v1.poddisruptionbudgets", &enrichers.PDBEnricher{})
+	enricherReg.Register("core.v1.events", &enrichers.EventEnricher{})
 	enricherReg.Register("coordination.k8s.io.v1.leases", &enrichers.LeaseEnricher{})
 	webhookEnricher := &enrichers.WebhookConfigEnricher{}
 	enricherReg.Register("admissionregistration.k8s.io.v1.mutatingwebhookconfigurations", webhookEnricher)

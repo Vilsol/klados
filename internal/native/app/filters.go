@@ -63,7 +63,7 @@ func (a *App) deleteFilter(*gui.Window) {
 
 // offerFilters are the commands of the palette for the saved filters.
 func (a *App) offerFilters(w *gui.Window) []shell.Command {
-	if !a.listShown() {
+	if !a.listShown() || a.stream() != nil {
 		return nil
 	}
 	var out, own []shell.Command

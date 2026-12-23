@@ -75,6 +75,7 @@ type App struct {
 	// The widgets of the list and the object on screen.
 	listOf *shell.List
 	list   *list.List
+	events eventsPage
 	// page is the open object, nil for none, and held what stays on screen
 	// while it loads. chosen is the tab of each kind, as the user left it.
 	page     *page
@@ -185,6 +186,7 @@ func (a *App) init(w *gui.Window) {
 		News: func(l *shell.List) {
 			if l == a.listOf && a.list != nil {
 				a.list.Changed(w)
+				a.eventsNews(w)
 			}
 		},
 	})
@@ -209,7 +211,13 @@ func (a *App) changed(w *gui.Window) {
 			a.list = nil
 		}
 		if a.listOf = l; l != nil && l.Table != nil {
-			a.list = list.New(l.Table, list.Options{ID: listID, Label: a.sh.Label(l.GVR), OnOpen: a.openRow, OnColumns: a.openColumns, Tools: a.listTools, Menu: a.rowMenu, OnMenu: a.onRowMenu, Facets: l.Facets})
+			opt := list.Options{ID: listID, Label: a.sh.Label(l.GVR), OnOpen: a.openRow, OnColumns: a.openColumns, Menu: a.rowMenu, OnMenu: a.onRowMenu, Facets: l.Facets}
+			if l.Events != nil {
+				opt.Box = eventsText
+			} else {
+				opt.Tools = a.listTools
+			}
+			a.list = list.New(l.Table, opt)
 			a.list.Changed(w)
 		}
 	}

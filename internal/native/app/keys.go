@@ -50,7 +50,7 @@ func (a *App) commandList() []command {
 		{title: "Switch cluster", keys: "Alt+C", key: alt(gui.KeyC), do: a.openSwitcher},
 		{title: "Choose namespaces", keys: "Alt+N", key: alt(gui.KeyN), when: inCluster, do: a.openNamespaces},
 		{title: "Make the namespace a favourite, or no longer", keys: "Ctrl+D", key: ctrl(gui.KeyD), anywhere: true, when: func() bool { return a.atNamespace() != "" }, do: func(*gui.Window) { a.sh.ToggleFavorite(a.atNamespace()) }},
-		{title: "Choose or save a filter", keys: "Alt+F", key: alt(gui.KeyF), when: a.listShown, do: a.openFilters},
+		{title: "Choose or save a filter", keys: "Alt+F", key: alt(gui.KeyF), when: func() bool { return a.listShown() && a.stream() == nil }, do: a.openFilters},
 		{title: "Rename the saved filter", keys: "F2", key: gui.Shortcut{Key: gui.KeyF2}, anywhere: true, when: a.onOwnFilter, do: a.renameFilter},
 		{title: "Delete the saved filter", keys: "Shift+Delete", key: gui.Shortcut{Key: gui.KeyDelete, Modifiers: gui.ModShift}, anywhere: true, when: a.onOwnFilter, do: a.deleteFilter},
 		{title: "Choose columns", keys: "Alt+O", key: alt(gui.KeyO), when: a.listShown, do: a.openColumns},
@@ -79,6 +79,7 @@ func (a *App) commandList() []command {
 		{title: "Go to the next part of the window", keys: "F6", key: gui.Shortcut{Key: gui.KeyF6}, do: func(w *gui.Window) { a.nextPane(w, 1) }},
 		{title: "Go to the part of the window before", keys: "Shift+F6", key: gui.Shortcut{Key: gui.KeyF6, Modifiers: gui.ModShift}, do: func(w *gui.Window) { a.nextPane(w, -1) }},
 		{title: "Take the last word out of the filter", keys: "Backspace", key: gui.Shortcut{Key: gui.KeyBackspace}, when: func() bool { return a.listShown() && a.list.WordBefore() }, do: func(w *gui.Window) { a.list.DropWord(w) }},
+		{title: "Jump to the latest events", keys: "Alt+E", key: alt(gui.KeyE), when: a.eventsPaused, do: a.followEvents},
 		{title: "Submit the form, or go to its next step", keys: "Ctrl+Enter", key: ctrl(gui.KeyEnter), inDialog: true, when: func() bool { return a.form() != nil }, do: func(w *gui.Window) { a.form()(w) }},
 		{title: "Quit", keys: "Ctrl+Q", key: ctrl(gui.KeyQ), anywhere: true, do: a.quit},
 	}
@@ -123,7 +124,7 @@ func (a *App) offered(w *gui.Window) []shell.Command {
 			add("Disconnect "+kc.DisplayName, "", func(w *gui.Window) { a.disconnect(w, kc.ID) })
 		}
 	}
-	out = append(out, a.offerActs(w)...)
+	out = append(append(out, a.offerActs(w)...), a.offerEvents()...)
 	if a.listShown() && a.sh.ReadOnly() == "" {
 		for _, op := range shell.Ops(a.sh.List().GVR) {
 			title := op.Label + " the selection"
@@ -283,6 +284,7 @@ func (a *App) escape(w *gui.Window) bool {
 		a.sh.List().Table.Unpick()
 	case a.sh.Object() != nil:
 		a.sh.CloseObject()
+	case a.clearRange():
 	case a.sh.Place().Context == "" && a.clusters.filter != "":
 		a.clusters.filter = ""
 	default:
@@ -428,6 +430,9 @@ func (a *App) nextPane(w *gui.Window, by int) {
 	} else {
 		if a.sideShown(w) {
 			panes = append(panes, sideID)
+		}
+		if a.stream() != nil && a.listShown() && !whole {
+			panes = append(panes, eventsTime)
 		}
 		if a.listShown() && (a.page == nil || a.beside()) && !whole {
 			panes = append(panes, listID+":rows")

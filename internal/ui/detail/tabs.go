@@ -33,6 +33,9 @@ var labels = map[string]string{Overview: "Overview", Events: "Events", Related: 
 // and metadata are parts of the overview. A panel that is neither the window's
 // nor a template yet is left out; the web app has it.
 func Tabs(d *resource.Descriptor) []Tab {
+	if d.Group == "" && d.Resource == "events" {
+		return []Tab{{ID: Overview, Label: "Details"}, {ID: YAML, Label: labels[YAML]}} // as in the web app's drawer
+	}
 	var out []Tab
 	for _, id := range d.DetailPanels {
 		if label, ok := labels[id]; ok {
@@ -42,7 +45,7 @@ func Tabs(d *resource.Descriptor) []Tab {
 		}
 	}
 	if len(out) == 0 {
-		// The web app has no page for such a kind (events).
+		// The web app has no page for such a kind.
 		out = append(out, Tab{ID: YAML, Label: labels[YAML]})
 	}
 	return out

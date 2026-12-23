@@ -12,7 +12,9 @@ import (
 	"github.com/Vilsol/klados/internal/ui/shell"
 )
 
-func (a *App) canExport() bool { return a.listShown() && a.sh.List().Table.Total() > 0 }
+func (a *App) canExport() bool {
+	return a.stream() == nil && a.listShown() && a.sh.List().Table.Total() > 0
+}
 
 func (a *App) exportAs(format string) func(*gui.Window) {
 	return func(w *gui.Window) {

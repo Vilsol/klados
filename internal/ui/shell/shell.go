@@ -18,6 +18,7 @@ import (
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/ui/backend"
+	"github.com/Vilsol/klados/internal/ui/events"
 	"github.com/Vilsol/klados/internal/ui/state"
 )
 
@@ -69,9 +70,10 @@ type Shell struct {
 	Store   *state.Store
 	Sidebar Sidebar
 
-	ctx context.Context
-	b   backend.Backend
-	opt Options
+	ctx  context.Context
+	b    backend.Backend
+	post backend.Post
+	opt  Options
 
 	places []Place // the last ones, and those gone back from
 	at     int
@@ -95,7 +97,7 @@ type Shell struct {
 // New is the state of a window over b, until ctx ends.
 func New(ctx context.Context, b backend.Backend, post backend.Post, opt Options) *Shell {
 	s := &Shell{
-		ctx: ctx, b: b, opt: opt, places: []Place{{}},
+		ctx: ctx, b: b, post: post, opt: opt, places: []Place{{}},
 		kinds: map[cluster.ContextID]string{}, looked: map[cluster.ContextID]bool{}, recent: map[cluster.ContextID][]string{},
 	}
 	maps.Copy(s.recent, b.Saved().Recent)
@@ -240,7 +242,9 @@ func (s *Shell) OpenKind(gvr string) {
 func (s *Shell) OpenFiltered(gvr, filter string) {
 	s.OpenKind(gvr)
 	if l := s.List(); l != nil && l.GVR == gvr {
-		if l.Table == nil {
+		if l.Events != nil {
+			l.FilterEvents(events.Filter{Text: filter})
+		} else if l.Table == nil {
 			l.filter = filter
 		} else {
 			l.Table.SetFilter(filter)
@@ -374,6 +378,9 @@ func (s *Shell) Object() *Object {
 
 // Label is what a kind is called: as in the sidebar, or its Kind.
 func (s *Shell) Label(gvr string) string {
+	if gvr == eventStream.GVR {
+		return eventStream.Label
+	}
 	snap := s.Snapshot()
 	for _, g := range snap.Groups {
 		for _, k := range g.Kinds {
