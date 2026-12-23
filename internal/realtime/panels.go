@@ -101,12 +101,14 @@ type PanelTable struct {
 	// Sort is a column's id, "-" before it for descending; empty for the
 	// template's own order.
 	Sort, Search string
+	// Another number asks for the same rows anew.
+	Again uint32
 	// The keys of the rows whose blocks are open.
 	Expanded []string
 }
 
 func (t PanelTable) Equal(o PanelTable) bool {
-	return t.Offset == o.Offset && t.Count == o.Count && t.Sort == o.Sort && t.Search == o.Search && slices.Equal(t.Expanded, o.Expanded)
+	return t.Offset == o.Offset && t.Count == o.Count && t.Sort == o.Sort && t.Search == o.Search && t.Again == o.Again && slices.Equal(t.Expanded, o.Expanded)
 }
 
 // PanelInput is an update of a form.

@@ -71,6 +71,8 @@ type Handlers struct {
 	// OpenRows says which rows of a table are open, by their k, when one lacks
 	// its blocks or was closed: the host evaluates only those of open rows.
 	OpenRows func(k string, rows []string)
+	// Page asks for another page of a paged table.
+	Page func(k string, page panelview.Page)
 	// Reveal reads a value of a Secret, in base64, to show it or only to copy it,
 	// and gives it to done on the UI goroutine.
 	Reveal func(secret *model.ValueSecret, copy bool, done func(b64 string, err error))

@@ -12,6 +12,8 @@ export interface TablePage {
   count: number;
   sort: string;
   search: string;
+  /** Another number asks for the same rows anew: the page has moved on with those it began with. */
+  again: number;
 }
 
 /** What a panel's blocks report to whoever draws the panel; see ValueHandlers. */

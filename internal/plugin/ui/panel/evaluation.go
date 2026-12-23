@@ -270,7 +270,7 @@ func (e *evaluation) asked(was, o *own) map[string]ui.TableState {
 	for k, t := range o.tables {
 		st := ui.TableState{Offset: t.Offset, Count: t.Count, Sort: t.Sort, Search: t.Search, Expanded: t.Expanded}
 		if drawn, ok := e.windows[k]; ok && was != nil && t.Offset > 0 {
-			if old := was.tables[k]; old.Offset == t.Offset && old.Count == t.Count && old.Sort == t.Sort && old.Search == t.Search {
+			if old := was.tables[k]; old.Offset == t.Offset && old.Count == t.Count && old.Sort == t.Sort && old.Search == t.Search && old.Again == t.Again {
 				st.Offset, st.Keys = drawn.Offset, drawn.Keys
 			}
 		}

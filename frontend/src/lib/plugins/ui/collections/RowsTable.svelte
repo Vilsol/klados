@@ -80,8 +80,8 @@
   const span = $derived(shownColumns.length + leads + Number(hasActions));
   const missing = $derived(page ? 0 : missingRows(block));
 
-  const query = $derived(page ? JSON.stringify({offset: user.offset, count: PAGE, sort: panel.memory.sort(k) ?? "", search: user.search}) : "");
-  const unasked = JSON.stringify({offset: 0, count: PAGE, sort: "", search: ""});
+  const query = $derived(page ? JSON.stringify({offset: user.offset, count: PAGE, sort: panel.memory.sort(k) ?? "", search: user.search, again: user.again}) : "");
+  const unasked = JSON.stringify({offset: 0, count: PAGE, sort: "", search: "", again: 0});
   let asked = false;
   $effect(() => {
     if (query && (asked || query !== unasked)) {
@@ -92,6 +92,9 @@
   let scroller = $state<HTMLElement>();
 
   function turnTo(offset: number) {
+    if (offset === user.offset && offset !== page?.offset) {
+      user.again++;
+    }
     user.offset = offset;
     if (scroller) {
       scroller.scrollTop = 0;

@@ -55,7 +55,56 @@ func NewRows(t *model.BlockTable) *Rows {
 			r.Sortable[c] = r.Sortable[c] || r.sortOf(i, c) != nil
 		}
 	}
+	if r.Paged() {
+		r.positions = !slices.ContainsFunc(t.Rows, func(row model.TableRow) bool { return strings.Trim(string(row.K), "0123456789") != "" })
+		for c := range r.Sortable {
+			r.Sortable[c] = Or(t.Columns[c].Sortable, false)
+		}
+	}
 	return r
+}
+
+// PageSize is how many rows of a paged table are shown at a time.
+const PageSize = 100
+
+// Paged: the rows are a page of those that the host sorted and searched for.
+func (r *Rows) Paged() bool {
+	return Or(r.Table.Source, "") == model.BlockTableSourcePaged && r.Table.Window != nil
+}
+
+// Page is what a paged table shows.
+type Page struct {
+	// Offset is the first of the rows that Search leaves.
+	Offset int
+	// Sort is a column's id, "-" before it for descending; "" for the template's
+	// order.
+	Sort, Search string
+	// Again is another number when the same rows are asked for anew: the page has
+	// moved on with those it began with.
+	Again uint32
+}
+
+// PageOf is the page of table k that the user wants. Another order or search
+// starts at the first row.
+func (s *TableState) PageOf(m Memory, k string) Page {
+	p := Page{Search: s.Search}
+	if chosen, ok := m.s.chosen[m.of("sort", k)].(TableSort); ok {
+		if p.Sort = chosen.Column; chosen.Desc {
+			p.Sort = "-" + p.Sort
+		}
+	}
+	if p.Again = s.page.Again; s.page.Sort != p.Sort || s.page.Search != p.Search {
+		s.page = p
+	}
+	return s.page
+}
+
+// TurnTo shows the rows from offset on.
+func (s *TableState) TurnTo(r *Rows, offset int) {
+	if offset = max(offset, 0); offset == s.page.Offset && offset != r.Table.Window.Offset {
+		s.page.Again++
+	}
+	s.page.Offset = offset
 }
 
 // Find is the row of that name, -1 for none.
@@ -159,6 +208,9 @@ func (r *Rows) SetSort(m Memory, k, column string) {
 // Those with nothing in the column come last, whichever way it goes, and equal
 // ones as they were given.
 func (r *Rows) Order(search string, sort TableSort) []int {
+	if r.Paged() {
+		search, sort = "", TableSort{}
+	}
 	wanted := ui.SearchWords(search)
 	out := make([]int, 0, len(r.Names))
 	for i := range r.Names {
@@ -244,6 +296,7 @@ type TableState struct {
 	// row on the screen.
 	Row, Column string
 	Index       int
+	page        Page
 }
 
 // NewTableState is that of a table as the template has it.

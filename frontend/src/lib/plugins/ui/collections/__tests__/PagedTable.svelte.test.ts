@@ -26,7 +26,7 @@ const model = (from: number, count: number, found: number, over: Partial<BlockTa
     } as BlockTable,
   ],
 });
-const page = (over: object = {}) => ({offset: 0, count: 100, sort: "", search: "", ...over});
+const page = (over: object = {}) => ({offset: 0, count: 100, sort: "", search: "", again: 0, ...over});
 const press = (name: string) => fireEvent.click(screen.getByRole("button", {name}));
 
 describe("a paged table", () => {
@@ -51,13 +51,16 @@ describe("a paged table", () => {
     expect(onpage).toHaveBeenLastCalledWith("0", page({offset: 203}));
     await press("Previous rows");
     expect(onpage).toHaveBeenLastCalledWith("0", page({offset: 3}));
+    await rerender({model: model(0, 3, 5003), onpage});
+    await press("Next rows");
+    expect(onpage).toHaveBeenLastCalledWith("0", page({offset: 3, again: 1}));
     await press("Last rows");
-    expect(onpage).toHaveBeenLastCalledWith("0", page({offset: 5000}));
+    expect(onpage).toHaveBeenLastCalledWith("0", page({offset: 5000, again: 1}));
     await rerender({model: model(5000, 3, 5003), onpage});
     await press("Last rows");
-    expect(onpage).toHaveBeenCalledTimes(4);
+    expect(onpage).toHaveBeenCalledTimes(5);
     await press("First rows");
-    expect(onpage).toHaveBeenLastCalledWith("0", page());
+    expect(onpage).toHaveBeenLastCalledWith("0", page({again: 1}));
   });
 
   it("leaves order and search to the host, from the first row on", async () => {

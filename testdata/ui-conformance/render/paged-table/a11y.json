@@ -1,0 +1,123 @@
+[
+  "Inventory (3,412)",
+  {"role":"searchbox","name":"Search Inventory (3,412)"},
+  {"role":"grid","name":"Inventory (3,412)","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","children":[
+        "Details"
+      ]},
+      {"role":"columnheader","sort":"ascending","children":[
+        {"role":"button","name":"Name"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"State"}
+      ]},
+      {"role":"columnheader","children":[
+        "Pruned"
+      ]},
+      {"role":"columnheader","children":[
+        "Actions"
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        {"role":"button","name":"Details of web-100","expanded":false}
+      ]},
+      {"role":"gridcell","children":[
+        "web-100"
+      ]},
+      {"role":"gridcell","children":[
+        "Ready"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"img","name":"Pruned"}
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"button","name":"Copy"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        {"role":"button","name":"Details of web-101","expanded":false}
+      ]},
+      {"role":"gridcell","children":[
+        "web-101"
+      ]},
+      {"role":"gridcell","children":[
+        "Ready"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"img","name":"Pruned"}
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"button","name":"Copy"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        {"role":"button","name":"Details of web-102","expanded":true}
+      ]},
+      {"role":"gridcell","children":[
+        "web-102"
+      ]},
+      {"role":"gridcell","children":[
+        "Failed"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"img","name":"Pruned"}
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"button","name":"Copy"}
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        "Applied by the last reconciliation"
+      ]}
+    ]},
+    {"role":"row","children":[
+      {"role":"gridcell","children":[
+        {"role":"button","name":"Details of web-103","expanded":false}
+      ]},
+      {"role":"gridcell","children":[
+        "web-103"
+      ]},
+      {"role":"gridcell","children":[
+        "Ready"
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"img","name":"Pruned"}
+      ]},
+      {"role":"gridcell","children":[
+        {"role":"button","name":"Copy"}
+      ]}
+    ]}
+  ]},
+  {"role":"group","name":"Pages of Inventory (3,412)","children":[
+    {"role":"status","children":[
+      "Rows 101 to 104 of 3,412"
+    ]},
+    {"role":"button","name":"First rows"},
+    {"role":"button","name":"Previous rows"},
+    {"role":"button","name":"Next rows"},
+    {"role":"button","name":"Last rows"}
+  ]},
+  "Nothing found",
+  {"role":"searchbox","name":"Search Nothing found"},
+  {"role":"grid","name":"Nothing found","children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Name"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"State"}
+      ]},
+      {"role":"columnheader","children":[
+        "Pruned"
+      ]}
+    ]}
+  ]},
+  "No row matches the search",
+  "Nothing there",
+  "Nothing is applied"
+]

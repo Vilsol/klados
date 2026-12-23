@@ -99,6 +99,10 @@ func TestPagedTableOfAWindow(t *testing.T) {
 		time.Sleep(Interval)
 		testza.AssertEqual(t, "330+50 of 1030: 300 to 349", a.page())
 
+		// Unless it is asked for anew.
+		a.turn(realtime.PanelTable{Offset: 300, Count: 50, Again: 1})
+		testza.AssertEqual(t, "300+50 of 1030: 270 to 319", a.page())
+
 		// The action of a row is found on the page that the window shows.
 		shown, ok := w.m.Shown(a.Current().Revision)
 		testza.AssertTrue(t, ok)

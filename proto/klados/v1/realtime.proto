@@ -822,6 +822,9 @@ message PanelTable {
   string search = 4;
   // The k of the rows whose blocks are open, at most 200.
   repeated string expanded = 5;
+  // Another number asks for the same rows anew: the window has moved on with
+  // those it began with.
+  uint32 again = 6;
 }
 
 // Replaces the whole PanelHost of an open panel. The next PanelState sent is

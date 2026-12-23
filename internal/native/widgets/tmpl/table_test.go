@@ -105,6 +105,56 @@ func TestTableAsksForOpenRows(t *testing.T) {
 	testza.AssertEqual(t, []string{"rows 0 x:1", "rows 0 "}, r.done)
 }
 
+// A paged table shows the host's rows as they came, says which they are, and
+// asks for others: by their number, in another order, for a search.
+func TestPagedTable(t *testing.T) {
+	model := func(from, n, found int) string {
+		rows := make([]string, n)
+		for i := range rows {
+			rows[i] = fmt.Sprintf(`{"k":"r%d","cells":[{"t":"text","text":"Row %d","sort":"x"},{"t":"text","text":"b"}]}`, from+i, from+i)
+		}
+		return page(fmt.Sprintf(`{"t":"table","k":"0","source":"paged","title":"Things","search":true,"total":5000,"window":{"offset":%d,"count":%d,"found":%d},
+			"columns":[{"id":"a","label":"Name","sortable":true},{"id":"b","label":"Other"}],"rows":[%s]}`, from, n, found, strings.Join(rows, ",")))
+	}
+	r := newRig(t, 600, 900, model(0, 100, 5000))
+	asks := func(want string) {
+		t.Helper()
+		r.frames(3)
+		testza.AssertEqual(t, want, append([]string{""}, r.done...)[len(r.done)])
+	}
+	testza.AssertLen(t, r.done, 0)
+	testza.AssertTrue(t, r.reads("Rows 1 to 100 of 5,000"))
+	r.click("panel:0:next")
+	asks(`page 0 100 "" "" 0`)
+	r.set(model(103, 100, 5003)) // the page went on with its rows
+	r.frames(3)
+	testza.AssertTrue(t, r.reads("Rows 104 to 203 of 5,003"))
+	testza.AssertTrue(t, r.reads("Row 103"))
+	r.click("panel:0:previous")
+	asks(`page 0 3 "" "" 0`)
+	r.set(model(0, 3, 5003))
+	r.frames(3)
+	r.click("panel:0:next")
+	asks(`page 0 3 "" "" 1`)
+	r.click("panel:0:last")
+	asks(`page 0 5000 "" "" 1`)
+	r.click("panel:0:h-a")
+	asks(`page 0 0 "a" "" 1`)
+	r.click("panel:0:h-a")
+	asks(`page 0 0 "-a" "" 1`)
+	testza.AssertNil(t, r.hears(gui.AccessRoleButton, "Other"))
+
+	testza.AssertNoError(t, r.w.TestType("panel:0:search", "no such"))
+	asks(`page 0 0 "-a" "no such" 1`)
+	r.set(model(0, 0, 0))
+	r.frames(3)
+	testza.AssertTrue(t, r.reads("No row matches the search"))
+	testza.AssertTrue(t, r.reads("0 of 5,000"))
+	n := len(r.done)
+	r.frames(5)
+	testza.AssertLen(t, r.done, n)
+}
+
 // A tree has one stop, and the arrows of a file tree.
 func TestTreeKeys(t *testing.T) {
 	model := func(more string) string {

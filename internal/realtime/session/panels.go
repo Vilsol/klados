@@ -118,7 +118,7 @@ func panelHost(m *kladosv1.PanelHost) realtime.PanelHost {
 			host.Tables = map[string]realtime.PanelTable{}
 		}
 		host.Tables[k] = realtime.PanelTable{
-			Offset: int(min(t.GetOffset(), math.MaxInt32)), Count: int(min(t.GetCount(), math.MaxInt32)), Sort: t.GetSort(), Search: t.GetSearch(), Expanded: t.GetExpanded(),
+			Offset: int(min(t.GetOffset(), math.MaxInt32)), Count: int(min(t.GetCount(), math.MaxInt32)), Sort: t.GetSort(), Search: t.GetSearch(), Again: t.GetAgain(), Expanded: t.GetExpanded(),
 		}
 	}
 	return host
