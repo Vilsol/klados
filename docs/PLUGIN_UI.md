@@ -3812,7 +3812,7 @@ their arguments.
 | `byteCount(dyn) -> int` | `byteCount('1Gi')` | `1073741824` |
 | `ratio(a, b) -> double` | `ratio(status.used.cpu, status.hard.cpu)` | quantities or numbers; 0 when b is 0 |
 | `percent(a, b) -> int` | `percent(3, 4)` | `75` |
-| `formatQuantity(dyn, string unit = 'auto') -> string` | `formatQuantity('1536Mi')` | `"1.5 GiB"` |
+| `formatQuantity(dyn, string unit = 'auto') -> string` | `formatQuantity('1536Mi')` | the unit is `auto`, `binary`, `decimal` or `cores` |
 
 **Conditions**
 
@@ -5193,6 +5193,8 @@ Verdicts:
 - **Fits**: expressible with `ui/1.0`.
 - **Fits (1.1: X)**: needs X, which is in the vocabulary but in the second
   wave.
+- **Fits with a trick**, **in part**, **does not fit**: what the row could not say
+  as it is meant to be said is in 12.5.
 - **Escape hatch**: needs section 8.
 
 The "Wasm" column says whether plugin logic (a data function or command)
@@ -5203,10 +5205,14 @@ How sure each part is:
 - Rows 1 to 10 were ported and run in the spike against the spike's
   smaller vocabulary [spike]. Their mapping onto this vocabulary is
   [proposed].
-- Rows 11 to 24 were read in the app's code [code], and rows 25 to 38 in
-  current project docs and CRD sources [source]. Both mappings are
-  **paper mappings [proposed]**. Tasks T47 and T48 port them as
-  conformance fixtures, which turns each claim into a test.
+- Rows 11 to 38 were paper mappings until T47 and T48 wrote each as a template of the
+  conformance suite (14.5), over objects as those projects' public API types have
+  them, with the cases that matter to a user: well, in trouble, loading, empty, not
+  permitted. Both frontends draw every case and tell a screen reader the same. "Proof"
+  names the template: `core-ui/pod` is `testdata/ui-conformance/templates/core-ui/pod.yaml`,
+  with its cases in `models/core-ui/pod`; `klados/…` is a panel of the app itself
+  (`internal/plugin/ui/builtin`), which plugins could write the same way. No template
+  ran against a live cluster of its project.
 
 ### 12.1 The experiment's ten
 
@@ -5225,47 +5231,48 @@ How sure each part is:
 
 ### 12.2 The app's own pages
 
-| # | Page | Elements | Wasm | Verdict |
-|---|---|---|---|---|
-| 11 | Pod | fields; containers as `repeat` → `card` (fields, chips, `openPanel` logs, terminal and portForward); conditions; logs; terminal; events; chart (`usage` cpu and memory, `markers` for requests and limits); yaml; the diagnosis banner as `callout` plus `events` compact | no | Fits |
-| 12 | Deployment | stats; fields; labels (selector); conditions; logs by selector; events; chart; pause and resume (`patch`); restart (`patch` of the `restartedAt` annotation); scale (dialog with `number` → `patch` on `scale`); rollback (`lookupAll` ReplicaSets by `ownerUid`, newest older revision → `patch spec.template`) | no | Fits. Rollback's patch expression is long [inferred] |
-| 13 | Node | conditions; taints table; allocatable and capacity as `quantity` and `meter`; chart; events; cordon and uncordon (`patch`) | drain as an operation (6.3) | Fits |
-| 14 | Service | labels (selector); ports table with `rowActions` → `openPanel: portForward`; endpoints (view of EndpointSlices by `kubernetes.io/service-name`) | no | Fits |
-| 15 | Ingress | `grid` of `repeat` cards per host; `external` Open; paths table with `ref` backends; TLS cards with chips | no | Fits |
-| 16 | PVC | fields (capacity, storage class `ref`, access-mode chips, volume `ref`); expand dialog (`quantity` input, a `validate` rule over `lookup` of the StorageClass's `allowVolumeExpansion`, `patch`) | no | Fits. "Browse volume" stays a host feature |
-| 17 | Secret | type field; `repeat` over the data keys (the cache keeps the keys, `ObjectState.redacted_fields`); a `secret` value per key with reveal and copy | no | Fits |
-| 18 | Generic CRD instance | descriptor fields; conditions; events; related; metadata; yaml; drift as `diff` of last-applied against live | no | Fits |
-| 19 | CRD definition | fields; versions table with `bool`; a live form `select` of the version → `code` of that version's schema | no | Fits |
-| 20 | HPA | `ref` scale target; `meter` with a desired marker; metrics table; behaviour fields; conditions | no | Fits |
-| 21 | ResourceQuota | `repeat` over `status.hard` → `meter` (used against hard, thresholds 70 and 90) | no | Fits |
-| 22 | Cluster overview | stats from view facets (nodes ready, not ready, cordoned); table of ComponentStatuses; chart (Prometheus, namespaces CPU and memory); API server checks from `host.cluster.health` | no | Fits |
-| 23 | Events page | `events` (the host component, severity timeline and brush included) | no | Fits |
-| 24 | Helm release (as a plugin page) | history `timeline`; values as `code`; manifest `diff` between revisions | the release Secret is gzip and base64; decoding needs a data function | Fits |
+| # | Page | Elements | Wasm | Verdict | Proof |
+|---|---|---|---|---|---|
+| 11 | Pod | fields; containers as `repeat` → `card` (fields, chips, `openPanel` logs, terminal and portForward); conditions; logs; terminal; events; chart (`usage` cpu and memory, `markers` for requests and limits); yaml; the diagnosis banner as `callout` plus `events` compact | no | Fits | `core-ui/pod`, `klados/pod-diagnosis` |
+| 12 | Deployment | stats; fields; labels (selector); conditions; logs by selector; events; chart; pause and resume (`patch`); restart (`patch` of the `restartedAt` annotation); scale (dialog with `number` → `patch` on `scale`); rollback (`lookupAll` ReplicaSets by `ownerUid`, newest older revision → `patch spec.template`) | no | Fits. A rollback finds the revision before the present one in three `let`s, as `kubectl` does | `core-ui/deployment` |
+| 13 | Node | conditions; taints table; allocatable and capacity as `quantity` and `meter`; chart; events; cordon and uncordon (`patch`) | drain as an operation (6.3) | Fits with a trick: what the pods of the node ask for is added up from a `lookupAll` of at most 500 pods, because a view cannot be told which node; and a table of all resources shows plain numbers of bytes as numbers, because the unit cannot depend on the row | `core-ui/node`, `klados/drain` |
+| 14 | Service | labels (selector); ports table with `rowActions` → `openPanel: portForward`; endpoints (view of EndpointSlices by `kubernetes.io/service-name`) | no | Fits | `klados/service`, `klados/endpointslice` |
+| 15 | Ingress | `grid` of `repeat` cards per host; `external` Open; paths table with `ref` backends; TLS cards with chips | no | Fits | `klados/ingress` |
+| 16 | PVC | fields (capacity, storage class `ref`, access-mode chips, volume `ref`); expand dialog (`quantity` input, a `validate` rule over `lookup` of the StorageClass's `allowVolumeExpansion`, `patch`) | no | Fits. "Browse volume" stays a host feature | `core-ui/pvc` |
+| 17 | Secret | type field; `repeat` over the data keys (the cache keeps the keys, `ObjectState.redacted_fields`); a `secret` value per key with reveal and copy | no | Fits | `klados/secret` |
+| 18 | Generic CRD instance | descriptor fields; conditions; events; related; metadata; yaml; drift as `diff` of last-applied against live | no | Fits. The YAML of "any kind" cannot be edited there: the permission has to name the kind | `core-ui/instance` |
+| 19 | CRD definition | fields; versions table with `bool`; a live form `select` of the version → `code` of that version's schema | no | Fits | `klados/crd`, `klados/crd-schema` |
+| 20 | HPA | `ref` scale target; `meter` with a desired marker; metrics table; behaviour fields; conditions | no | Fits | `klados/hpa` |
+| 21 | ResourceQuota | `repeat` over `status.hard` → `meter` (used against hard, thresholds 70 and 90) | no | Fits | `klados/resourcequota` |
+| 22 | Cluster overview | stats from view facets (nodes ready, not ready, cordoned); table of ComponentStatuses; chart (Prometheus, namespaces CPU and memory); API server checks from `host.cluster.health` | no | Fits | `klados/cluster`, `klados/warnings` |
+| 23 | Events page | `events` (the host component, severity timeline and brush included) | no | **Does not fit.** `events` shows those of one object, and a page has none (`plugin check` says so). A table over a view of `core.v1.events` works, without the timeline and the brush | — |
+| 24 | Helm release (as a plugin page) | history `timeline`; values as `code`; manifest `diff` between revisions | the release Secret is gzip and base64; decoding needs a data function | Fits. A page cannot be opened at one of its tabs, so a comparison stands above them | `helm-ui/release` |
 
 ### 12.3 Ecosystem UIs
 
-| # | UI | Elements | Wasm | Verdict |
-|---|---|---|---|---|
-| 25 | cert-manager chain (`cmctl status`): CertificateRequest, Order, Challenge | tables of views by `ownerUid`; conditions; `ref`; certificate fields decoded from the Secret | x509 decoding (needs `get` on Secrets) | Fits |
-| 26 | Flux HelmRelease | `readiness()`; history `timeline` (`status.history`); failure counters; reconcile, force and reset annotations and suspend as `patch`; paged inventory | no | Fits |
-| 27 | Argo CD Application | sync and health badges; operation state as `steps` and fields; `status.resources` as a table of refs; history `timeline`; refresh (annotation `patch`); sync (`patch` of `operation`, `confirm.preview`); managed-resource graph | no | Fits (1.1: graph with `references` and `owned`). The live tree with pod health and the desired-state diff come from the Argo CD API server, not the cluster [source]. No plugin can reach them without network access; that is not a UI gap |
-| 28 | Argo Rollouts Rollout | `steps` (canary steps by `currentStepIndex`); `meter` for weights; abort, retry and promote (`patch` on `status`); restart (`patch spec.restartAt`); revisions tree | no | Fits (1.1: tree `ownership`) |
-| 29 | Kyverno PolicyReport | summary `stats`; results as a paged table with severity tone; `ref` to the scope; namespace and cluster summaries over thousands of reports | no | Fits |
-| 30 | Gateway API Gateway and HTTPRoute | listeners table with `expand` → conditions; route `parents` as `repeat` → conditions; topology graph of Gateway → routes → Services (`references`; the routes from a `lookupAll` with a `filter` by `parentRefs`) | no | Fits (1.1: graph) |
-| 31 | Istio VirtualService | hosts chips; HTTP routes table with destination refs and weight meters; gateway refs; `validationMessages` when present | optional: an analysis like `istioctl analyze`, which runs client-side [source] | Fits |
-| 32 | PrometheusRule with alert state | groups as `repeat` → rules table; alert state from a `metric` data source (`ALERTS{alertname="…"}`) joined by name; annotations as `markdown`; `runbook_url` as `external` | no | Fits. The CRD has no firing state; it needs Prometheus [source] |
-| 33 | Velero Backup, Restore, Schedule | phase badge; `progress` (items backed up of total); `steps` of phases; error and warning counts; expiration as a future `time`; `createForm` for Backup; a "Restore" dialog (`apply` Restore); schedule pause (`patch`); logs by `apply` of a DownloadRequest, then `external` to its pre-signed `downloadURL` (`lookup`) | no | Fits. Logs open as a gzipped download in the browser, not inline: the host does not fetch URLs for plugins |
-| 34 | Karpenter NodePool and NodeClaim | `meter` per resource (used against limits); disruption budgets table; conditions; NodeClaims as a view by the `karpenter.sh/nodepool` label | no | Fits |
-| 35 | cluster-autoscaler status | `lookup` of the status ConfigMap; `fromYaml` of its payload → fields and a node group table | no | Fits. The payload's exact keys were not verified [source] |
-| 36 | Crossplane XR, claim, managed resource | conditions (Synced, Ready); `resourceRefs` as a table of refs; pause (`patch` of the `crossplane.io/paused` annotation); the `resource trace` tree | no | Fits (1.1: tree `references`) |
-| 37 | KEDA ScaledObject | triggers table; trigger health (a map → table via `transformList`); `ref` to the `keda-hpa-<name>` HPA; pause annotations (`patch`); conditions | no | Fits. Live external metric values are not in the cluster objects; a Prometheus `chart` can show them where KEDA exports metrics |
-| 38 | External Secrets ExternalSecret | conditions; `refreshTime`; force-sync (annotation `patch`); `ref` to the target Secret | no | Fits |
+| # | UI | Elements | Wasm | Verdict | Proof |
+|---|---|---|---|---|---|
+| 25 | cert-manager chain (`cmctl status`): CertificateRequest, Order, Challenge | tables of views by `ownerUid`; conditions; `ref`; certificate fields decoded from the Secret | x509 decoding (needs `get` on Secrets) | Fits with a trick: Challenges belong to Orders, whose UID a data source cannot read from another one, so they are found by their DNS names. The tree shows the chain; a node has room for one value, so the reasons are in a table | `cert-manager-ui/chain` |
+| 26 | Flux HelmRelease | `readiness()`; history `timeline` (`status.history`); failure counters; reconcile, force and reset annotations and suspend as `patch`; paged inventory | no | Fits | `flux-ui/helmrelease` |
+| 27 | Argo CD Application | sync and health badges; operation state as `steps` and fields; `status.resources` as a table of refs; history `timeline`; refresh (annotation `patch`); sync (`patch` of `operation`, `confirm.preview`); managed-resource graph | no | Fits (1.1: graph with `references` and `owned`). The live tree with pod health and the desired-state diff come from the Argo CD API server, not the cluster [source]. No plugin can reach them without network access; that is not a UI gap | `argo-ui/application` |
+| 28 | Argo Rollouts Rollout | `steps` (canary steps by `currentStepIndex`); `meter` for weights; abort, retry and promote (`patch` on `status`); restart (`patch spec.restartAt`); revisions tree | no | Fits (1.1: tree `ownership`) | `argo-ui/rollout` |
+| 29 | Kyverno PolicyReport | summary `stats`; results as a paged table with severity tone; `ref` to the scope; namespace and cluster summaries over thousands of reports | no | **In part.** The report of an object, and all failures, warnings and passes added up over any number of reports, fit. Failures by namespace do not (only how many reports have some), nor failures by policy: a policy stands in a list inside each report | `kyverno-ui/report`, `kyverno-ui/overview` |
+| 30 | Gateway API Gateway and HTTPRoute | listeners table with `expand` → conditions; route `parents` as `repeat` → conditions; topology graph of Gateway → routes → Services (`references`; the routes from a `lookupAll` with a `filter` by `parentRefs`) | no | Fits (1.1: graph) | `gateway-ui/gateway` |
+| 31 | Istio VirtualService | hosts chips; HTTP routes table with destination refs and weight meters; gateway refs; `validationMessages` when present | optional: an analysis like `istioctl analyze`, which runs client-side [source] | Fits. Which subsets a DestinationRule lacks is an expression | `istio-ui/virtualservice` |
+| 32 | PrometheusRule with alert state | groups as `repeat` → rules table; alert state from a `metric` data source (`ALERTS{alertname="…"}`) joined by name; annotations as `markdown`; `runbook_url` as `external` | no | Fits with a trick: a query takes one name of an alert and not the names of a rule's alerts, so it asks for all alerts of the cluster. The CRD has no firing state; it needs Prometheus [source] | `prometheus-ui/rule` |
+| 33 | Velero Backup, Restore, Schedule | phase badge; `progress` (items backed up of total); `steps` of phases; error and warning counts; expiration as a future `time`; `createForm` for Backup; a "Restore" dialog (`apply` Restore); schedule pause (`patch`); logs by `apply` of a DownloadRequest, then `external` to its pre-signed `downloadURL` (`lookup`) | no | Fits. Logs open as a gzipped download in the browser, not inline: the host does not fetch URLs for plugins. It takes two clicks: one asks Velero for the address | `velero-ui/backup`, `velero-ui/schedule`, `velero-ui/create` |
+| 34 | Karpenter NodePool and NodeClaim | `meter` per resource (used against limits); disruption budgets table; conditions; NodeClaims as a view by the `karpenter.sh/nodepool` label | no | Fits | `karpenter-ui/nodepool` |
+| 35 | cluster-autoscaler status | `lookup` of the status ConfigMap; `fromYaml` of its payload → fields and a node group table | no | Fits, for cluster-autoscaler 1.30 and later, whose keys are now verified [source]; the prose of earlier ones is shown as it is | `autoscaler-ui/status` |
+| 36 | Crossplane XR, claim, managed resource | conditions (Synced, Ready); `resourceRefs` as a table of refs; pause (`patch` of the `crossplane.io/paused` annotation); the `resource trace` tree | no | Fits (1.1: tree `references`) | `crossplane-ui/trace` |
+| 37 | KEDA ScaledObject | triggers table; trigger health (a map → table via `transformList`); `ref` to the `keda-hpa-<name>` HPA; pause annotations (`patch`); conditions | no | Fits. Live external metric values are not in the cluster objects; a Prometheus `chart` can show them where KEDA exports metrics | `keda-ui/scaledobject` |
+| 38 | External Secrets ExternalSecret | conditions; `refreshTime`; force-sync (annotation `patch`); `ref` to the target Secret | no | Fits | `external-secrets-ui/externalsecret` |
 
 ### 12.4 Result
 
-- **38 of 38 UIs (100%) need no custom UI code.** 34 fit `ui/1.0`. 4 need
-  second-wave elements: graph (rows 27, 30) and tree sources (28, 36). Those are built, and the four
-  are cases of the conformance suite (`argo-ui`, `gateway-ui`, `crossplane-ui`).
+- **36 of 38 UIs need no custom UI code**, written and drawn, not claimed. Of those, 3
+  take a trick (13, 25, 32) and 4 need second-wave elements: graph (27, 30) and tree
+  sources (28, 36). One fits in part (29) and one does not (23), which only the app
+  itself has a page for. What the vocabulary would need for them is in 12.5.
 - **None needs the escape hatch.** That is no proof that no plugin ever
   will: the "may need it" list in 8.1 names real cases.
 - **Plugin logic (Wasm) is needed** by 3 UIs: Node drain, Helm release and
@@ -5292,6 +5299,24 @@ How sure each part is:
   | host blocks (logs, terminal, events, yaml, diff) | 11 to 18 |
   | graph and tree sources | 27, 28, 30, 36 |
   | sums | 29 |
+
+### 12.5 What the vocabulary lacks [proposed]
+
+Found by writing rows 11 to 38, the most useful first. Nothing of it is built; the
+order is by what is impossible without it, then by how many rows it makes simpler.
+
+| | Lacks | Rows | Proposal |
+|---|---|---|---|
+| 1 | Events of more than one object | 23 (impossible); 25, 26, 33 show only their own, not those of what they own | `events: {namespaces, kinds, types, ownedBy}` as an alternative to `for`, over the host's component with its timeline |
+| 2 | A sum by a value, and a facet of a list | 29 (impossible: failures by namespace, by policy); 34 (capacity by instance type) | `sums: {fail: {of: …, by: …}}`, a map as a facet gives; a facet whose cell is a list counts the row under each of its texts |
+| 3 | A data source that reads another one | 25 (trick); 11 (the Deployment behind a ReplicaSet), 33 (the log of a restore) | `args`, `ownerUid`, `name` and `when` of a source may read `data.<name>` of one declared before it; pending until that is there. At most 3 deep |
+| 4 | A view that is scoped by a value of the object | 13 (trick: a list of 500 at most); 33 (the restores of a backup) | `args` for the `filter` of a view, as `lookupAll` has them: the engine compares a cell with a constant |
+| 5 | A unit that depends on the row | 13, 21, 34: tables of cpu, memory and pods | `quantity.unit`, `meter.unit` and `base` take an expression, as `number.format` does; and `formatQuantity` takes the same words (it has `cores` and `binary` for `cpu` and `bytes`) |
+| 6 | A list in a query | 32 (trick) | `alertname=~"${…}"` takes a list of texts, written as alternatives that are quoted one by one |
+| 7 | More than one value for a node of a tree | 25, 28, 36 | `node.accessories`, as an item of a `list` has |
+| 8 | A place in a page | 24 | `tab` of `navigate` also with `to: page` |
+| 9 | A time in prose | 33, 35 (`formatDuration(host.now - …)` and a `tick` do it) | `${time(…)}` in a text, which the renderer keeps up to date |
+| 10 | "Loading" beside an own word for "failed" | 32: an expression that handles a failed source has to handle a pending one, too, and shows "Unknown" for a moment | an expression that asks `sources.<name>` only for `error` or `unavailable` stays pending |
 
 ---
 

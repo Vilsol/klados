@@ -145,7 +145,7 @@ A dialog or multi-step flow that actions open (section 4.9). Values persist acro
 | `form` | [form](shapes.md#dialogform) |  | The inputs; the dialog's submit runs them. |
 | `steps` | list of [step](shapes.md#dialogstep) |  | A multi-step flow, at most 8. |
 | `submit` | [action](actions.md) |  | Required with form or steps. |
-| `submitLabel` | text | `Apply` | The submit button's text. |
+| `submitLabel` | text | `Apply` | The submit button's text, when it is to be another than the label of submit. |
 | `cancelLabel` | text | `Cancel` | The cancel button's text; "Close" by default without a submit. |
 
 ```yaml

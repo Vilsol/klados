@@ -28,7 +28,7 @@ A klados plugin UI template (docs/PLUGIN_UI.md, sections 3 and 4): one contribut
 | `entry` | [entry](shapes.md#sidebarentry) |  | The content of sidebarEntry. |
 | `steps` | list of [step](shapes.md#dialogstep) |  | createForm: a multi-step flow instead of blocks with a form; needs submit. |
 | `submit` | [action](actions.md) |  | createForm with steps: the action that runs at the end, an apply. |
-| `submitLabel` | text | `Apply` | createForm with steps: the label of the final button. |
+| `submitLabel` | text | `Apply` | createForm with steps: the label of the final button, when it is to be another than that of submit. |
 | `sortBy` | CEL |  | listColumn: the sort key. Default: the value. |
 | `width` | `xs` \| `s` \| `m` \| `l` \| `xl` \| `auto` | `auto` | listColumn: the default width. |
 | `align` | `start` \| `end` \| `center` |  | listColumn: alignment. Default: end for number, quantity, duration and time; else start. |
