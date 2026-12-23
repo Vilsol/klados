@@ -1,4 +1,5 @@
 import {PanelText, PreviewAction, RunAction, UndoAction} from "$api/github.com/Vilsol/klados/internal/services/pluginservice.js";
+import {operationsStore} from "$lib/stores/operations.svelte";
 import {serverMessage} from "$lib/utils/errors";
 import type {PanelStore, PanelTarget} from "$lib/realtime/panel-store.svelte";
 import type {ActionAnswer, ActionHost, ActionQuestion, ActionRequest, QuestionFacts} from "./host";
@@ -54,6 +55,9 @@ export function panelActions(store: Pick<PanelStore, "state">, target: PanelTarg
     },
     run: async (request) => {
       const answer = await (request.undoes ? UndoAction(undo(request)) : RunAction(click(request)));
+      if (answer.operation) {
+        operationsStore.began(answer.operation);
+      }
       const {status, refusal, message, fieldErrors, perform, success, undoSeconds} = answer as unknown as ActionAnswer;
       const asked = answer.confirmation as Confirmation | null;
       return {status, refusal, message, fieldErrors, perform, success, undoSeconds, question: asked ? question(asked) : undefined};

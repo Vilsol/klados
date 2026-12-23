@@ -7,7 +7,7 @@ export function InvokeCommand(context, pluginName, commandID) {
     return plugin.invokeCommand({ context, pluginName, commandId: commandID }).then(() => undefined);
 }
 
-const actionStatuses = ["", "ok", "sent", "confirm", "refused", "error", "uncertain"];
+const actionStatuses = ["", "ok", "sent", "confirm", "refused", "error", "uncertain", "running"];
 const actionRefusals = [
     "", "invalid", "plugin", "reloaded", "template", "revision", "gone", "ambiguous", "context", "unavailable",
     "readOnly", "permission", "object", "disabled", "changed", "typed", "unsupported", "busy", "evaluation", "input",
@@ -59,7 +59,22 @@ export function newInvocation() {
  * }} RecentAction
  */
 
-/** @typedef {{status: string, refusal: string, message: string, confirmation: ActionConfirmation | null, perform: any, success: any, undoSeconds: number, fieldErrors: Record<string, string>}} ActionAnswer */
+/** @typedef {{status: string, refusal: string, message: string, confirmation: ActionConfirmation | null, perform: any, success: any, undoSeconds: number, fieldErrors: Record<string, string>, operation: string}} ActionAnswer */
+
+/**
+ * What a plugin's command goes on with after it was answered. `label` and
+ * `message` are the plugin's words, and to be drawn as such; the rest is klados'.
+ * `status` is "running" until it ended, then RunAction's or "cancelled", and
+ * `result` says how. `fraction` is missing when the plugin does not tell how much is
+ * done, and `waits` says why it does not go on now.
+ * @typedef {{
+ *   id: string, plugin: string, title: string, label: string, context: string, cluster: string,
+ *   target?: {gvr: string, kind?: string, namespace?: string, name: string},
+ *   status: "running" | "ok" | "sent" | "error" | "refused" | "uncertain" | "cancelled", refusal?: string,
+ *   started: string, ended?: string, steps: number, fraction?: number, message?: string, waits?: string,
+ *   cancelling?: boolean, did?: string, result?: string,
+ * }} Operation
+ */
 
 function actionAnswer(r) {
     return {
@@ -71,6 +86,7 @@ function actionAnswer(r) {
         success: fromJsonBytes(r.successJson),
         undoSeconds: r.undoSeconds,
         fieldErrors: r.fieldErrors,
+        operation: r.operationId,
     };
 }
 
@@ -86,6 +102,7 @@ function actionRequest({ invocation, panel, action, row, input, confirms = "", t
  * call itself fails, the action may have run: the same request again tells.
  * With `undoSeconds`, what was done can be reverted for so long (UndoAction).
  * `success.toast` says first, in klados' words, what changed on the cluster.
+ * With status "running" it goes on as the operation of that id (ListOperations).
  * @param {{
  *   invocation: string,
  *   panel: {pluginName: string, slot: string, templateId: string, context: string, revision: bigint, targetUid?: string},
@@ -146,6 +163,20 @@ export function PanelText(panel, key) {
  */
 export function ListRecentActions(name) {
     return plugin.listRecentActions({ name }).then((r) => fromJsonBytes(r.resultJson) ?? []);
+}
+
+/**
+ * The operations of all plugins: those that run and the last that ended, the
+ * newest first. The event plugin:operations says that they changed.
+ * @returns {Promise<Operation[]>}
+ */
+export function ListOperations() {
+    return plugin.listOperations({}).then((r) => fromJsonBytes(r.resultJson) ?? []);
+}
+
+/** Has an operation stop when the step in progress is done; one that ended stays as it is. */
+export function CancelOperation(id) {
+    return plugin.cancelOperation({ id }).then(() => undefined);
 }
 
 export function ReloadPlugin(name) {

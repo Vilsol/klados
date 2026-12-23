@@ -109,6 +109,8 @@ export class ActionRunner {
       }
       if (answer?.status === "ok" || answer?.status === "sent") {
         end = {done: answer.success ?? {}};
+      } else if (answer?.status === "running") {
+        end = {done: {toast: "It goes on. How it goes is at the bottom right."}};
       } else if (answer?.status !== "confirm") {
         end = {uncertain: answer?.message || "No answer came."};
       }
@@ -232,6 +234,8 @@ export class ActionRunner {
         return;
       case "sent":
         notificationStore.push(answer.success?.toast ?? `${label}: sent. The plugin does not say how it ends.`);
+        return;
+      case "running":
         return;
       case "refused":
         notificationStore.push(`${label}: ${answer.message || "not allowed"}`, "warning", {duration: LONG_TOAST_MS});
