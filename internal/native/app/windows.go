@@ -124,10 +124,10 @@ func (a *App) windowWith(pod realtime.ObjectRef) *popped {
 	return nil
 }
 
-func (a *App) canPopOut() bool {
-	if a.logsShown() || a.terminalShown() {
-		return true
-	}
+func (a *App) canPopOut() bool { return a.popsBelow() || a.canGoToBottom() }
+
+// popsBelow says whether what the bottom panel shows can have a window of its own.
+func (a *App) popsBelow() bool {
 	switch a.belowTab().(type) {
 	case *podlogs.View, *podshell.Tab:
 		return true
@@ -138,7 +138,7 @@ func (a *App) canPopOut() bool {
 // popOut moves the tab of the bottom panel, or the logs or the shells on the page
 // when the keyboard is not in the panel, into a window of its own.
 func (a *App) popOut(w *gui.Window) {
-	if !a.inBottom() && a.canGoToBottom() {
+	if a.canGoToBottom() && !(a.inBottom() && a.popsBelow()) {
 		a.toBottom(w)
 	}
 	t := a.bottom.On()

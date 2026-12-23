@@ -439,7 +439,7 @@ func (a *App) bottomTabBar(w *gui.Window, c *look.Colors, width float32) gui.Vie
 		if a.bottom.Whole {
 			says = "Give the list its room back"
 		}
-		if a.canPopOut() {
+		if a.popsBelow() {
 			const id, says = bottomID + "out", "Open the tab in a window of its own"
 			whole = append(whole, look.Tip(w, id, says+" (Alt+W)", look.Button{ID: id, Icon: gui.IconLinkExternal, Says: says, Bare: true, Do: a.popOut}.View(c)))
 		}

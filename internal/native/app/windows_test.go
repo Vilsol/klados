@@ -172,3 +172,15 @@ func TestAWindowThatDoesNotOpen(t *testing.T) {
 	w := gui.NewTestWindow(t, <-u.client.desktop.PendingOpen())
 	testza.AssertTrue(t, w.CloseRequested(), "it comes too late")
 }
+
+// An empty panel over the whole room has nothing to put into a window, whatever is
+// behind it.
+func TestNoWindowForAnEmptyPanel(t *testing.T) {
+	u, _, _ := workload(t, 1)
+	u.press("Alt+L")
+	u.sees("button", "Pods and containers: 1 pod")
+	u.press("Ctrl+J", "Alt+Enter")
+	testza.AssertTrue(t, u.client.bottom.Whole)
+	u.press("Alt+W")
+	testza.AssertLen(t, u.client.popped, 0)
+}

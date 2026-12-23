@@ -40,6 +40,7 @@ func workload(t testing.TB, pods int) (*user, *uitest.Cluster, func(pod int, con
 	u := start(t, m)
 	u.click("item", "prod")
 	u.click("treeitem", "Deployments")
+	u.reads("grid", "Deployments", "1 items, Live")
 	u.click("item", web)
 	u.sees("tab", "Logs")
 	return u, prod, of
