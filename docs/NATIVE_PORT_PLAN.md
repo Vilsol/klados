@@ -1703,7 +1703,7 @@ Done: N5.1, N5.2, N5.3 and, but for the download, N5.4 (below).
   ephemeral ones, in the order of time; new lines are counted while the user reads
   further up; 500,000 lines in
   place of 50,000; words that name a level are coloured from the start.
-- **Missing:** Download (N5.9). What it needs is there: `chooseFile` in
+- **Missing:** Download. What it needs is there: `chooseFile` in
   `internal/native/app/export.go`; until then Ctrl+A and Ctrl+C take the log.
   Colours by format (N5.5), logs of workloads (N5.6;
   the web's "aggregate-logs"), the container from the list's containers column.
