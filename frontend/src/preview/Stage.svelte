@@ -1,7 +1,9 @@
 <script lang="ts">
+  import {Dialog as Modal} from "bits-ui";
   import {onDestroy, untrack} from "svelte";
   import {FixtureCluster, installClusters} from "$lib/plugins/ui/host/__tests__/cluster";
   import {type ActionHost, Panel, type PanelHandlers} from "$lib/plugins/ui";
+  import {DialogState} from "$lib/plugins/ui/dialog/state.svelte";
   import BlockValue from "$lib/plugins/ui/blocks/BlockValue.svelte";
   import {provideClient} from "$lib/realtime";
   import type {Action} from "$lib/plugins/ui/model";
@@ -15,12 +17,15 @@
     plugin,
     onseen,
     onwould,
+    onclose,
   }: {
     at: Look;
     fixture: Awaited<ReturnType<typeof around>>;
     plugin: string;
     onseen: (seen: Seen) => void;
     onwould: (w: Would) => void;
+    /** It is a dialog, and is put away. */
+    onclose?: () => void;
   } = $props();
 
   let tabs = $state.raw<Record<string, string>>();
@@ -107,6 +112,12 @@
 
   const handlers: PanelHandlers = {
     actionHost,
+    onclose: () => onclose?.(),
+    frame: untrack(() => onclose) && {
+      state: new DialogState((update) => handlers.forms?.host?.send?.(update)),
+      close: () => onclose?.(),
+      done: () => onclose?.(),
+    },
     onaction: (a) => {
       if (a.kind === "dialog") {
         dialog = {dialog: a.dialog, params: a.params};
@@ -165,13 +176,14 @@
 
 {#if dialog}
   {@const at_ = {template: at.template, subject: at.subject, state: at.state, ...dialog}}
-  <section aria-label="Dialog" class="mt-4 rounded border border-border bg-surface p-4">
-    <div class="mb-2 flex justify-between text-xs text-muted">
-      <span>Dialog {dialog.dialog}</span>
-      <button type="button" class="underline" onclick={() => (dialog = undefined)}>Close</button>
-    </div>
-    {#key dialog}
-      <Stage at={at_} {fixture} {plugin} onseen={() => undefined} {onwould} />
-    {/key}
-  </section>
+  <Modal.Root open onOpenChange={(open) => !open && (dialog = undefined)}>
+    <Modal.Portal>
+      <Modal.Overlay class="fixed inset-0 z-40 bg-black/50" />
+      <Modal.Content
+        class="plugin-ui fixed left-1/2 top-1/2 z-40 flex max-h-[85vh] w-[32rem] max-w-[calc(100vw-1rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-y-auto rounded-lg border border-border bg-bg py-5 text-fg shadow-xl outline-none"
+      >
+        <Stage at={at_} {fixture} {plugin} onseen={() => undefined} {onwould} onclose={() => (dialog = undefined)} />
+      </Modal.Content>
+    </Modal.Portal>
+  </Modal.Root>
 {/if}

@@ -71,13 +71,18 @@ try {
   await stage.getByRole("button", {name: "Copy Node Name"}).click();
   await page.getByRole("region", {name: "Actions"}).getByText('"text": "node-0000000"').waitFor();
 
-  // A dialog opens in place.
+  // A dialog opens, and closes.
   await nav.getByRole("button", {name: /Taints listColumn/}).click();
   await stage.getByRole("button").first().click();
-  await page.getByRole("region", {name: "Dialog"}).getByText("Taints of node-").waitFor();
+  const dialog = page.getByRole("dialog", {name: /Taints of node-/});
+  await dialog.waitFor();
+  await dialog.getByRole("button", {name: "Close"}).or(dialog.getByRole("button", {name: "Cancel"})).click();
+  await dialog.waitFor({state: "detached"});
 
   await page.getByRole("group", {name: "Width"}).getByRole("button", {name: "narrow"}).click();
   assert.ok((await stage.boundingBox()).width <= 281);
+
+  assert.deepEqual(wrong, []);
 
   // A change of a file is there without a click, also one that breaks the template.
   const file = join(dir, "ui/node-tab.yaml");
@@ -91,7 +96,8 @@ try {
   writeFileSync(file, src);
   await nav.getByRole("button", {name: "Annotations"}).waitFor();
 
-  assert.deepEqual(wrong, []);
+  // While the file was broken, the page may have asked for the template once more.
+  assert.deepEqual(wrong.filter((w) => !w.includes("422")), []);
   console.log(`preview: ${templates} templates in 6 states, ok`);
 } finally {
   await browser.close();

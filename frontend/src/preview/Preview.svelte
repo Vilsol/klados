@@ -18,6 +18,7 @@
   const current = $derived(plugin?.templates.find((t) => t.template === template) ?? plugin?.templates[0]);
   const chosen = $derived(current?.subjects.includes(subject) ? subject : (current?.subjects[0] ?? ""));
   const at = $derived<Look | undefined>(current && chosen ? {template: current.template, subject: chosen, state: shows} : undefined);
+  const clean = $derived((plugin?.problems.length ?? 0) + (seen?.failed.length ?? 0) === 0);
   const key = $derived(JSON.stringify([plugin?.revision, at]));
 
   $effect(() =>
@@ -144,7 +145,7 @@
           {#each seen?.failed ?? [] as f, i (i)}
             <li class="text-destructive"><span class="font-mono">{f.file}:{f.line}:{f.column}</span> <code>{f.expr}</code>: {f.message}</li>
           {/each}
-          {#if !plugin?.problems[0] && !seen?.failed[0]}
+          {#if clean}
             <li class="text-muted">None</li>
           {/if}
         </ul>
