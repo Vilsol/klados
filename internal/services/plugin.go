@@ -927,6 +927,7 @@ func (s *PluginService) unloadPlugin(name string, keepEntry bool) error {
 	s.mu.Lock()
 	rt, hasRT := s.runtimes[name]
 	delete(s.runtimes, name)
+	delete(s.pluginPerms, name)
 	st, hasST := s.storages[name]
 	dir, hasDir := s.pluginDirs[name]
 	s.mu.Unlock()
@@ -1052,6 +1053,9 @@ func (s *PluginService) UninstallPlugin(name string) error {
 		slox.Warn(s.ctx, "plugin unload failed during uninstall", "plugin", name, "error", err)
 	}
 
+	s.mu.Lock()
+	delete(s.storages, name)
+	s.mu.Unlock()
 	delete(s.unadopted, dir)
 	if err := os.RemoveAll(dir); err != nil {
 		return fmt.Errorf("removing plugin dir: %w", err)

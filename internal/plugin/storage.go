@@ -107,7 +107,13 @@ func (s *PluginStorage) List() []string {
 	return keys
 }
 
+// Flush writes it out now, and no change waits to be written any more.
 func (s *PluginStorage) Flush() error {
+	s.dmu.Lock()
+	if s.debounce != nil {
+		s.debounce.Stop()
+	}
+	s.dmu.Unlock()
 	s.mu.RLock()
 	data, err := json.MarshalIndent(s.data, "", "  ")
 	s.mu.RUnlock()

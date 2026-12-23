@@ -3,10 +3,15 @@ package services
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/MarvinJWendt/testza"
 	"github.com/adrg/xdg"
+
+	"github.com/Vilsol/klados/internal/plugin"
+	"github.com/Vilsol/klados/internal/realtime"
 )
 
 // A manifest that is refused names the entry in the plugin list. Its name is
@@ -29,4 +34,34 @@ func TestUninstall_RefusedPluginRemovesNothingElse(t *testing.T) {
 	_, err = os.Stat(dir)
 	testza.AssertTrue(t, os.IsNotExist(err))
 	testza.AssertEqual(t, "evil", plugins[0].Name)
+}
+
+// Another plugin may be installed under the name.
+func TestUninstall_LeavesNothingForTheNextOfTheName(t *testing.T) {
+	svc, _ := newTestPluginService(t)
+	testza.AssertNoError(t, svc.Startup(t.Context()))
+	t.Cleanup(func() { _ = svc.Shutdown() })
+	src := t.TempDir()
+	writePlugin(t, src, baseManifest("vault-ui", map[string]any{"permissions": map[string]any{"storage": true, "resources": []any{
+		map[string]any{"group": "", "version": "v1", "resource": "secrets", "verbs": []any{"watch"}},
+	}}}))
+	archive, err := plugin.Pack(src, true)
+	testza.AssertNoError(t, err)
+	watch := func() error {
+		_, err := svc.OpenObjectStream(t.Context(), "vault-ui", realtime.SourceKey{Context: "c", GVR: "core.v1.secrets"}, func() {})
+		return err
+	}
+
+	testza.AssertNoError(t, svc.InstallPlugin(archive))
+	testza.AssertFalse(t, strings.Contains(watch().Error(), "may not watch"))
+	testza.AssertNoError(t, svc.SetPluginStorageKey("vault-ui", "token", "s3cret"))
+	testza.AssertNoError(t, svc.UninstallPlugin("vault-ui"))
+	testza.AssertContains(t, watch().Error(), "may not watch")
+	_, err = svc.GetPluginStorageKey("vault-ui", "token")
+	testza.AssertNotNil(t, err)
+
+	testza.AssertNoError(t, svc.InstallPlugin(archive))
+	time.Sleep(700 * time.Millisecond) // a change was written out half a second after it was made
+	_, err = os.Stat(filepath.Join(xdg.DataHome, "klados", "plugins", "vault-ui", "storage.json"))
+	testza.AssertTrue(t, os.IsNotExist(err))
 }
