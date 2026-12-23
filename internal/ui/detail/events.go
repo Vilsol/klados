@@ -191,7 +191,7 @@ func EventModel(ref realtime.ObjectRef, rec *realtime.Record, about Followed, se
 	}
 	when := func(at time.Time) node { return node{"t": "time", "at": at.Format(time.RFC3339)} }
 	items := []node{
-		{"label": "Type", "value": node{"t": "badge", "text": e.Type(), "tone": map[bool]string{true: tone.Error}[e.Warning]}},
+		{"label": "Type", "value": node{"t": "badge", "text": e.Type(), "tone": map[bool]string{true: tone.Error, false: "neutral"}[e.Warning]}},
 		{"label": "Reason", "value": text(e.Reason)},
 		{"label": "Object", "value": link(e.About)},
 	}
