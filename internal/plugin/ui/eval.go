@@ -47,6 +47,9 @@ type Bindings struct {
 	// Tables holds the state of tables by their model key: a view table's
 	// row count, a paged table's window, open rows.
 	Tables map[string]TableState
+	// Kept is what the evaluations over the same inputs and forms share of their
+	// paged tables; nil for one that stands alone.
+	Kept *Kept
 	// Tabs holds what a window chose in blocks, by their model key: the tab of a
 	// tabs block (else its first visible one), how many entries of a list to show
 	// (MaxShown).
@@ -130,8 +133,13 @@ type ViewSummary struct {
 type TableState struct {
 	// Total is a view table's row count, for total in its title and footer.
 	Total *int
-	// Offset and Count are a paged table's window (default 0 and 100).
+	// Offset and Count are a paged table's window (default 0 and 100) of the rows
+	// that have the words of Search, in the order of a column's id, "-" before it
+	// for descending. Keys are those that the rows of the window had: it goes with
+	// them.
 	Offset, Count int
+	Sort, Search  string
+	Keys          []string
 	// Expanded holds the keys of the rows whose expand blocks are open.
 	Expanded []string
 }
@@ -181,6 +189,8 @@ type Result struct {
 	Cost uint64
 	// Tables are the view tables, by their model key.
 	Tables map[string]ViewTable
+	// Windows are the paged tables, by their model key, as they were drawn.
+	Windows map[string]TableState
 	// Texts are the long texts, whole, by the key of their code block (size).
 	Texts map[string]string
 	// Secrets are the values of Secrets that the model offers to reveal, by name.
@@ -279,6 +289,7 @@ type ev struct {
 	kept, inline int
 
 	tables   map[string]ViewTable
+	windows  map[string]TableState
 	diags    []Diagnostic
 	diagSeen map[string]bool
 	printer  *message.Printer
@@ -325,7 +336,7 @@ func evaluate(ctx context.Context, t *Template, in *Bindings, dialog string, noM
 	}()
 	res := ev.template(dialog)
 	res.Diagnostics, res.Cost, res.Tables = ev.diags, ev.cost, ev.tables
-	res.Texts, res.Secrets = ev.texts, ev.secrets
+	res.Texts, res.Secrets, res.Windows = ev.texts, ev.secrets, ev.windows
 	if ev.stopMsg != "" {
 		late := ev.stopMsg == overTime
 		if ev.asked && !late {

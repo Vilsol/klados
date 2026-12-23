@@ -400,7 +400,7 @@
     },
     "BlockTable": {
       "type": "object",
-      "description": "A table. source rows: rows are here, cells carry sort keys. paged: a window of rows held on the host (SetPanelWindow). view: the renderer opens view.query with OpenView and draws each column as its cell says.",
+      "description": "A table. source rows: rows are here, cells carry sort keys. paged: a window of rows held on the host, which sorts and searches them (PanelHost.tables). view: the renderer opens view.query with OpenView and draws each column as its cell says.",
       "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "required": ["source", "columns"] }, "additionalProperties": false,
       "properties": {
         "t": { "type": "string", "const": "table" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
@@ -409,7 +409,7 @@
         "columns": { "type": "array", "items": { "$ref": "#/$defs/TableColumn" } },
         "rows": { "type": "array", "items": { "$ref": "#/$defs/TableRow" } },
         "more": { "type": "integer", "minimum": 0, "description": "rows: how many are not here." }, "next": { "type": "integer", "minimum": 1, "description": "How many to ask for to see more of them; without it no more can be shown." },
-        "window": { "type": "object", "required": ["offset", "count"], "additionalProperties": false, "properties": { "offset": { "type": "integer", "minimum": 0 }, "count": { "type": "integer", "minimum": 0 } }, "description": "paged: which rows these are." },
+        "window": { "type": "object", "required": ["offset", "count", "found"], "additionalProperties": false, "properties": { "offset": { "type": "integer", "minimum": 0 }, "count": { "type": "integer", "minimum": 0 }, "found": { "type": "integer", "minimum": 0 } }, "description": "paged: which rows these are, of how many that the search leaves." },
         "view": { "type": "object", "required": ["query"], "additionalProperties": false, "description": "view: what to open.", "properties": { "query": { "type": "object", "description": "A realtime ViewQuery in protobuf JSON." }, "columnIds": { "type": "array", "items": { "type": "string" }, "description": "Every view column id the columns read (columns[].cell.parts and columns[].sort), once each; the query asks for the same." } } },
         "defaultSort": { "type": "object", "required": ["column"], "additionalProperties": false, "properties": { "column": { "type": "string" }, "desc": { "type": "boolean" } } },
         "search": { "type": "boolean" }, "select": { "enum": ["none", "single", "multi"] },

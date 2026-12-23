@@ -13,9 +13,9 @@ import (
 var endAligned = map[string]bool{"number": true, "quantity": true, "duration": true, "time": true}
 
 // table resolves a table (4.6.1). A rows table is drawn from the model;
-// a paged one carries the window the panel manager asked for (sort and
-// search on the host are T14's); a view table carries the ViewQuery its
-// renderer opens, with each column's main expression as a cel: cell id.
+// a paged one carries the window the panel manager asked for (eval_paged.go);
+// a view table carries the ViewQuery its renderer opens, with each column's
+// main expression as a cel: cell id.
 func (ev *ev) table(t *pnode, s *bind, k string) *Block {
 	b := &Block{T: "table", K: k, Select: orText(t.litString("select"), "none")}
 	var e el
@@ -83,7 +83,7 @@ func (ev *ev) table(t *pnode, s *bind, k string) *Block {
 		if paged {
 			b.Source = "paged"
 		}
-		total = ev.rowsTable(b, t, s, k, paged, &e)
+		total = ev.rowsTable(b, t, columns, s, k, paged, &e)
 	}
 	if e.failed() {
 		return ev.failed(b, &e)
@@ -132,48 +132,51 @@ func textReads(f *field, name string) bool {
 	return false
 }
 
-func (ev *ev) rowsTable(b *Block, t *pnode, s *bind, k string, paged bool, e *el) int {
-	f := t.get("rows")
-	r := ev.eval(f.expr, s)
-	if !e.take(r) {
-		return 0
-	}
+func (ev *ev) rowsTable(b *Block, t *pnode, columns []TableColumn, s *bind, k string, paged bool, e *el) int {
 	var list []any
-	switch x := r.v.(type) {
-	case nil:
-	case []any:
-		list = x
-	default:
-		e.take(ev.fail(f.expr, stError, fmt.Sprintf("rows needs a list, not %s", describeValue(r.v)), "type"))
-		return 0
-	}
-	total := len(list)
-	sh := ev.shows(k, total, MaxRows)
-	from, to := 0, min(total, sh.limit)
+	var order []int32
+	var sh shows
+	total, from, to := 0, 0, 0
+	st := ev.in.Tables[k]
 	if paged {
-		if total > MaxPagedRows {
-			ev.notice(fmt.Sprintf("Rows past %d are not shown.", MaxPagedRows))
-			total = MaxPagedRows
+		p, sorted, at := ev.paged(t, s, k, columns, e)
+		if p == nil || ev.stopMsg != "" {
+			return 0
 		}
-		st := ev.in.Tables[k]
-		count := st.Count
-		if count <= 0 {
-			count = DefaultWindow
+		list, order, from, total = p.rows, sorted, at, len(p.rows)
+		found := total
+		if order != nil {
+			found = len(order)
 		}
-		count = min(count, MaxRows)
-		from = min(max(st.Offset, 0), total)
-		to = min(from+count, total)
-		b.Window = &Window{Offset: from, Count: to - from}
+		to = min(from+st.window(), found)
+		b.Window = &Window{Offset: from, Count: to - from, Found: found}
+		for i, c := range t.list("columns") {
+			sortable := !unsorted[valueTypeOf(c.get("value"))] || c.has("sortBy")
+			columns[i].Sortable = &sortable
+		}
+	} else {
+		var ok bool
+		if list, ok = ev.rowList(t, s, e); !ok {
+			return 0
+		}
+		total = len(list)
+		sh = ev.shows(k, total, MaxRows)
+		to = min(total, sh.limit)
 	}
 	expanded := map[string]bool{}
-	for _, x := range ev.in.Tables[k].Expanded {
+	for _, x := range st.Expanded {
 		expanded[x] = true
 	}
 	cols := t.list("columns")
 	letN := t.child("let")
 	rows := make([]TableRow, 0, to-from)
+	keys := make([]string, 0, to-from)
 	seen := map[string]bool{}
-	for i := from; i < to; i++ {
+	for at := from; at < to; at++ {
+		i := at
+		if order != nil {
+			i = int(order[at])
+		}
 		if ev.cut || ev.stopMsg != "" || !paged && !ev.draws(sh, i) || !ev.node() {
 			break
 		}
@@ -188,6 +191,7 @@ func (ev *ev) rowsTable(b *Block, t *pnode, s *bind, k string, paged bool, e *el
 				key = ev.textOf(kr.v)
 			}
 		}
+		keys = append(keys, key)
 		key = uniqueKey(seen, key)
 		row := TableRow{K: ev.out(key), Cells: make([]*Value, 0, len(cols))}
 		for ci, c := range cols {
@@ -195,11 +199,7 @@ func (ev *ev) rowsTable(b *Block, t *pnode, s *bind, k string, paged bool, e *el
 			if v == nil {
 				v = &Value{T: valueTypeOf(c.get("value")), State: stateEmpty, Empty: "—"}
 			}
-			if sb := c.get("sortBy"); sb != nil && sb.expr != nil && v.State == "" {
-				if sr := ev.eval(sb.expr, rs); sr.ok() {
-					v.Sort = ev.sortKey(sr.v)
-				}
-			}
+			v.Sort = ev.sortOf(c, v, rs)
 			row.Cells = append(row.Cells, v)
 		}
 		row.Actions = ev.actions(t.list("rowActions"), rs, k+"["+row.K+"]", actionCtx{row: true})
@@ -215,7 +215,15 @@ func (ev *ev) rowsTable(b *Block, t *pnode, s *bind, k string, paged bool, e *el
 		rows = append(rows, row)
 	}
 	b.Rows = rows
-	if !paged {
+	if paged {
+		b.Window.Count = len(rows) // fewer when the model is full
+		if ev.windows == nil {
+			ev.windows = map[string]TableState{}
+		}
+		drawn := st
+		drawn.Offset, drawn.Keys = from, keys
+		ev.windows[k] = drawn
+	} else {
 		b.More, b.Next = ev.rest(sh, len(rows))
 	}
 	return total

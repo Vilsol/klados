@@ -383,13 +383,14 @@ func TestPanelHostInputs(t *testing.T) {
 		testza.AssertEqual(t, kladosv1.PanelStatus_PANEL_STATUS_LOADING, c.next().GetPanelState().GetStatus())
 		return c
 	}
-	a := open(&kladosv1.PanelHost{Namespaces: []string{"a", "b"}, Locale: "de-CH", Tabs: map[string]string{"b0": "two"}})
+	a := open(&kladosv1.PanelHost{Namespaces: []string{"a", "b"}, Locale: "de-CH", Tabs: map[string]string{"b0": "two"}, Tables: map[string]*kladosv1.PanelTable{"b1": {Offset: 100, Count: 50, Sort: "-age", Search: "web", Expanded: []string{"a"}}}})
 	b := open(&kladosv1.PanelHost{Namespaces: []string{"a", "b"}, Locale: "de-CH", Hidden: true})
 	reqs := panels.Requests(key)
 	testza.AssertEqual(t, 1, len(reqs), "two windows with equal inputs share one evaluation")
 	testza.AssertEqual(t, []string{"a", "b"}, reqs[0].Host.Namespaces)
 	testza.AssertEqual(t, "de-CH", reqs[0].Host.Locale)
 	testza.AssertEqual(t, map[string]string{"b0": "two"}, reqs[0].Host.Tabs)
+	testza.AssertEqual(t, map[string]realtime.PanelTable{"b1": {Offset: 100, Count: 50, Sort: "-age", Search: "web", Expanded: []string{"a"}}}, reqs[0].Host.Tables)
 	testza.AssertFalse(t, panels.Hidden(key))
 
 	panels.Echo(key)

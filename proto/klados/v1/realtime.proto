@@ -78,9 +78,7 @@ message ClientMessage {
     // Feature "panels".
     UpdatePanelHost update_panel_host = 22;
   }
-  // Kept for the panel protocol's later messages (docs/PLUGIN_UI.md 3.6):
-  // 20 SetPanelWindow{panel_id, table_key, window, sort, search}, the window
-  // of a paged rows table (task T14), with a Welcome.features entry of its own.
+  // 20 was kept for SetPanelWindow, which PanelHost.tables does.
   reserved 20;
 }
 
@@ -112,11 +110,10 @@ message ServerMessage {
     // Feature "panels"; a data message.
     PanelState panel_state = 15;
   }
-  // Kept for the panel protocol's later messages, both data messages:
-  // 16 PanelRows{panel_id, table_key, window state}, the rows of a paged
-  // rows table (task T14); 17 PanelActionResult{panel_id, invocation_id,
-  // ...}, should an action's outcome need to reach the window that shows
-  // the panel rather than only RunAction's caller (tasks T15 and T19).
+  // 16 was kept for the rows of a paged table, which are in PanelState. 17 is
+  // kept for a data message PanelActionResult{panel_id, invocation_id, ...},
+  // should an action's outcome need to reach the window that shows the panel
+  // rather than only RunAction's caller (tasks T15 and T19).
   reserved 16, 17;
 }
 
@@ -804,6 +801,27 @@ message PanelHost {
   // own: the state for it may follow the one there is, and
   // nothing goes back to LOADING.
   map<string, string> tabs = 4;
+  // What the user did to tables of rows, by the table's k in the model; as much
+  // this window's own as tabs. At most 32, each k of at most 512 bytes.
+  map<string, PanelTable> tables = 5;
+}
+
+// What a window shows of a table whose rows are in the model. All but expanded
+// is for a paged one: the server searches and sorts all of its rows and sends
+// this window of them.
+message PanelTable {
+  // The first row to show, of those that the search leaves, and how many: 0 for
+  // 100, at most 200. As long as this stays the same, the window goes with the rows it
+  // began with: when others come before them, window.offset of the model moves on.
+  uint32 offset = 1;
+  uint32 count = 2;
+  // The id of a column, with "-" before it for descending. Empty: the
+  // template's own order.
+  string sort = 3;
+  // The words that a row must have in its cells. At most 512 bytes.
+  string search = 4;
+  // The k of the rows whose blocks are open, at most 200.
+  repeated string expanded = 5;
 }
 
 // Replaces the whole PanelHost of an open panel. The next PanelState sent is

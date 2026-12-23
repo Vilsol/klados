@@ -972,7 +972,7 @@ export interface BlockRepeat {
   empty?: Empty;
 }
 /**
- * A table. source rows: rows are here, cells carry sort keys. paged: a window of rows held on the host (SetPanelWindow). view: the renderer opens view.query with OpenView and draws each column as its cell says.
+ * A table. source rows: rows are here, cells carry sort keys. paged: a window of rows held on the host, which sorts and searches them (PanelHost.tables). view: the renderer opens view.query with OpenView and draws each column as its cell says.
  */
 export interface BlockTable {
   t: "table";
@@ -994,11 +994,12 @@ export interface BlockTable {
    */
   next?: number;
   /**
-   * paged: which rows these are.
+   * paged: which rows these are, of how many that the search leaves.
    */
   window?: {
     offset: number;
     count: number;
+    found: number;
   };
   /**
    * view: what to open.

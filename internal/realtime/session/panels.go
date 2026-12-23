@@ -2,6 +2,7 @@ package session
 
 import (
 	"maps"
+	"math"
 	"slices"
 	"sync/atomic"
 
@@ -111,7 +112,16 @@ func panelRequest(m *kladosv1.OpenPanel) realtime.PanelRequest {
 }
 
 func panelHost(m *kladosv1.PanelHost) realtime.PanelHost {
-	return realtime.PanelHost{Namespaces: m.GetNamespaces(), Locale: m.GetLocale(), Hidden: m.GetHidden(), Tabs: m.GetTabs()}
+	host := realtime.PanelHost{Namespaces: m.GetNamespaces(), Locale: m.GetLocale(), Hidden: m.GetHidden(), Tabs: m.GetTabs()}
+	for k, t := range m.GetTables() {
+		if host.Tables == nil {
+			host.Tables = map[string]realtime.PanelTable{}
+		}
+		host.Tables[k] = realtime.PanelTable{
+			Offset: int(min(t.GetOffset(), math.MaxInt32)), Count: int(min(t.GetCount(), math.MaxInt32)), Sort: t.GetSort(), Search: t.GetSearch(), Expanded: t.GetExpanded(),
+		}
+	}
+	return host
 }
 
 func (s *session) updatePanelHost(m *kladosv1.UpdatePanelHost) {

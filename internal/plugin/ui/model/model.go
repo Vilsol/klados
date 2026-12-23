@@ -2488,8 +2488,9 @@ func (j *BlockSteps) UnmarshalJSON(value []byte) error {
 }
 
 // A table. source rows: rows are here, cells carry sort keys. paged: a window of
-// rows held on the host (SetPanelWindow). view: the renderer opens view.query with
-// OpenView and draws each column as its cell says.
+// rows held on the host, which sorts and searches them (PanelHost.tables). view:
+// the renderer opens view.query with OpenView and draws each column as its cell
+// says.
 type BlockTable struct {
 	// BulkActions corresponds to the JSON schema field "bulkActions".
 	BulkActions []Action `json:"bulkActions,omitempty"`
@@ -2552,7 +2553,7 @@ type BlockTable struct {
 	// view: what to open.
 	View *BlockTableView `json:"view,omitempty"`
 
-	// paged: which rows these are.
+	// paged: which rows these are, of how many that the search leaves.
 	Window *BlockTableWindow `json:"window,omitempty"`
 }
 
@@ -2677,10 +2678,13 @@ func (j *BlockTableView) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
-// paged: which rows these are.
+// paged: which rows these are, of how many that the search leaves.
 type BlockTableWindow struct {
 	// Count corresponds to the JSON schema field "count".
 	Count int `json:"count"`
+
+	// Found corresponds to the JSON schema field "found".
+	Found int `json:"found"`
 
 	// Offset corresponds to the JSON schema field "offset".
 	Offset int `json:"offset"`
@@ -2695,6 +2699,9 @@ func (j *BlockTableWindow) UnmarshalJSON(value []byte) error {
 	if _, ok := raw["count"]; raw != nil && !ok {
 		return fmt.Errorf("field count in BlockTableWindow: required")
 	}
+	if _, ok := raw["found"]; raw != nil && !ok {
+		return fmt.Errorf("field found in BlockTableWindow: required")
+	}
 	if _, ok := raw["offset"]; raw != nil && !ok {
 		return fmt.Errorf("field offset in BlockTableWindow: required")
 	}
@@ -2705,6 +2712,9 @@ func (j *BlockTableWindow) UnmarshalJSON(value []byte) error {
 	}
 	if 0 > plain.Count {
 		return fmt.Errorf("field %s: must be >= %v", "count", 0)
+	}
+	if 0 > plain.Found {
+		return fmt.Errorf("field %s: must be >= %v", "found", 0)
 	}
 	if 0 > plain.Offset {
 		return fmt.Errorf("field %s: must be >= %v", "offset", 0)

@@ -85,7 +85,9 @@ type inputs struct {
 	// passing of time made until at too.
 	rev uint64
 	at  time.Time
-	// The last evaluation, and how long the next may take.
+	// When the last evaluation began, from when on what changes counts the time to
+	// the next, and how long that may take.
+	began time.Time
 	last  time.Time
 	room  time.Duration
 	bound bound
@@ -160,13 +162,22 @@ func (in *inputs) run() {
 			in.asked = append(in.asked, a)
 		}
 		// Who asks does not wait for the next turn of a panel that keeps
-		// changing.
-		if rest := time.Until(in.last.Add(Interval)); rest > 0 && len(in.asked) == 0 {
+		// changing, nor what a user does for the rest after a long one.
+		for len(in.asked) == 0 {
+			from := in.last
+			if in.changed.Load()&changedWindow != 0 {
+				from = in.began
+			}
+			rest := time.Until(from.Add(Interval))
+			if rest <= 0 {
+				break
+			}
 			timer.Reset(rest)
 			select {
 			case <-in.ctx.Done():
 				return
 			case <-timer.C:
+			case <-in.wake:
 			case a := <-in.asks:
 				in.asked = append(in.asked, a)
 			}
@@ -450,7 +461,7 @@ func (in *inputs) bind(e *evaluation) (bound, bool) {
 		return in.bound, true
 	}
 	in.at = time.Now()
-	b := &ui.Bindings{Host: in.host, Output: in.output, Params: in.params, Missing: in.req.Caps.Missing}
+	b := &ui.Bindings{Host: in.host, Output: in.output, Params: in.params, Missing: in.req.Caps.Missing, Kept: &ui.Kept{}}
 	b.Host.Now = in.at
 	out, left := bound{rev: in.rev, b: b, declared: map[string]bool{}}, in.room
 	if in.object != nil {

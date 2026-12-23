@@ -142,7 +142,7 @@ type fieldRun struct {
 	n    *pnode
 	id   string
 	step *pnode // of a flow
-	sent bool // the window sent a value for it
+	sent bool   // the window sent a value for it
 	// wrong: it sent one of another type.
 	wrong bool
 	value any // that value
