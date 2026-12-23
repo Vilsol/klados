@@ -328,6 +328,7 @@ var pages = []struct{ gvr, fixture, tab, says string }{
 	{"core.v1.resourcequotas", "resourcequota", "resourcequota", "requests.cpu"},
 	{"core.v1.limitranges", "limitrange", "limitrange", "Container"},
 	{"autoscaling.v2.horizontalpodautoscalers", "hpa", "hpa", "requests_per_second"},
+	{synthetic.GVRConfigMaps, "configmap", "configmap", "start.sh"},
 	{gvrBudgets, "pdb", "pdb", "Disruptions Allowed"},
 	{"storage.k8s.io.v1.storageclasses", "storageclass", "sc-parameters", "type"},
 	{gvrWidgets, "widget", "conditions", "Ready"},

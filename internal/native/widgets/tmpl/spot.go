@@ -87,9 +87,9 @@ func (p *Panel) revealFocus(w *gui.Window, panel *gui.Layout) {
 	for up := scroller(to.Parent); up != nil && up != around; up = scroller(up.Parent) {
 		to = up
 	}
-	const room = 8
+	const room = 4 // for the line around it
 	s, v := to.Shape, around.Shape
-	above, below := v.Y-(s.Y-room), s.Y+s.Height+room-(v.Y+v.Height)
+	above, below := v.Y+v.Padding.Top+room-s.Y, s.Y+s.Height+room-(v.Y+v.Height-v.Padding.Bottom)
 	if by := min(below, -above); below > 0 && by > 0 {
 		w.QueueCommand(func(w *gui.Window) { w.ScrollVerticalBy(v.ID, -by) })
 	} else if by := min(above, -below); above > 0 && by > 0 {

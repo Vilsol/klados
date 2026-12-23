@@ -150,7 +150,7 @@ func (at Place) listing(id string, t listing) gui.View {
 	}
 	head, complete := panelview.Beginning(text, t.most)
 	more := !whole || !complete
-	all := more && open
+	all := more && open && (whole || l.Failure == "")
 
 	label := t.title
 	if label == "" {
@@ -202,7 +202,16 @@ func (at Place) listing(id string, t listing) gui.View {
 		if all {
 			says = "Show the first " + first
 		}
-		below = append(below, at.showAll(id, t.k, says, all, l != nil && l.Busy()))
+		state := gui.AccessStateNone
+		if l != nil && l.Busy() {
+			state = gui.AccessStateBusy
+		}
+		below = append(below, at.asLink(id+":all", says, state, func(w *gui.Window) {
+			if at.Memory().SetShowAll(t.k, !all); l != nil && !all {
+				l.Again()
+			}
+			w.InvalidateLayout()
+		}))
 		if !framed && t.version != "" {
 			below[0] = at.fit(4, below[0], at.copySign(id, "the whole text", copies))
 		}
@@ -213,7 +222,7 @@ func (at Place) listing(id string, t listing) gui.View {
 			says = "It changed meanwhile and is read again with what is new."
 		}
 		below = append(below, at.group(gui.ContainerCfg{ID: id + ":failure", A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, Spacing: gui.SpacingPx(4)},
-			at.In(at.Width-24).Text(says, Ink{Color: c.Tones[list.Warn].Text}), at.pressed(id+":again", "Try again", "", "", func(w *gui.Window) {
+			at.In(at.Width-24).Text(says, Ink{Color: c.Tones[list.Warn].Text}), at.asLink(id+":again", "Try again", gui.AccessStateNone, func(w *gui.Window) {
 				l.Again()
 				l.Want(t.version, t.read, redraw)
 				w.InvalidateLayout()
@@ -322,15 +331,10 @@ func (at Place) codeHead(id, name string, do func(*gui.Window), facts ...string)
 	}))
 }
 
-func (at Place) showAll(id, k, says string, all, busy bool) gui.View {
-	state := gui.AccessStateNone
-	if busy {
-		state = gui.AccessStateBusy
-	}
-	return Press{ID: id + ":all", Role: gui.AccessRoleButton, Says: says, State: state, Padding: gui.NewPadding(3, 0, 3, 0), Do: func(w *gui.Window) {
-		at.Memory().SetShowAll(k, !all)
-		w.InvalidateLayout()
-	}}.View(at, at.Silent(says, Ink{Color: at.Colors.Link}, false))
+// asLink is a button that looks like a link and begins where a text would.
+func (at Place) asLink(id, says string, state gui.AccessState, do func(*gui.Window)) gui.View {
+	return Press{ID: id, Role: gui.AccessRoleButton, Says: says, State: state, Padding: gui.NewPadding(3, 0, 3, 0), Do: do}.
+		View(at, at.Silent(says, Ink{Color: at.Colors.Link}, false))
 }
 
 // inks are the colours of the YAML editor (widgets/editor), by panelview.Kind.
@@ -505,7 +509,10 @@ func (at Place) diff(b *panelview.Block, d *model.BlockDiff) gui.View {
 		if all {
 			says = "Show only changes"
 		}
-		out = append(out, at.showAll(id, b.Key, says, all, false))
+		out = append(out, at.asLink(id+":all", says, gui.AccessStateNone, func(w *gui.Window) {
+			at.Memory().SetShowAll(b.Key, !all)
+			w.InvalidateLayout()
+		}))
 	}
 	return at.column(4, append(out, cut...)...)
 }

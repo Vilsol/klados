@@ -44,7 +44,6 @@ func TestAUserAtAConfigMap(t *testing.T) {
 		u.isAt("button", "Show the first 15 lines")
 		u.press("Shift+Tab")
 		u.isAt("textarea", "app.log")
-		r.shot("configmap-long", 1)
 		u.press("Ctrl+End", "Shift+Home", "Ctrl+C")
 		testza.AssertEqual(u, "the end", u.desk.clipboard)
 	})
@@ -81,6 +80,5 @@ func TestAUserAtAConfigMap(t *testing.T) {
 		u.sees("text", "base64")
 		u.wheel("group", "Data of ConfigMap "+r.page.o.ID.Name, 10_000)
 		u.sees("text", "iVBORw0KGgo=")
-		r.shot("configmap-binary", 1)
 	})
 }

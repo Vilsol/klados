@@ -38,14 +38,14 @@ func (at Place) more(k, id string, shown int, more, next *int, note string) []gu
 	muted := Ink{Color: at.Colors.Muted}
 	switch {
 	case left > 0 && to > 0 && at.Handlers().SelectTab != nil:
-		press := Press{ID: id, Role: gui.AccessRoleButton, Says: "Show " + list.Count(to-shown) + " more", Padding: gui.NewPadding(3, 0, 3, 0), Do: at.ask(k, shown, to)}
+		state := gui.AccessStateNone
 		if wish != nil && wish.next >= to {
-			press.State = gui.AccessStateBusy
+			state = gui.AccessStateBusy
 		}
 		if to-shown < left {
 			note = "of " + list.Count(left) + note
 		}
-		line := []gui.View{press.View(at, at.Silent(press.Says, Ink{Color: at.Colors.Link}, false))}
+		line := []gui.View{at.asLink(id, "Show "+list.Count(to-shown)+" more", state, at.ask(k, shown, to))}
 		if note != "" {
 			line = append(line, at.fitted(note, muted))
 		}

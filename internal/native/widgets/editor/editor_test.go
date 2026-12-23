@@ -357,7 +357,11 @@ func TestPlain(t *testing.T) {
 	r.e = New(r.e.S, Options{ID: "ed:it", Plain: true})
 	r.w.SetView(r.e.View)
 	r.w.TestRender(nil)
-	testza.AssertFalse(t, r.e.hasBody(0) || len(r.e.tokensOf(r.e.S.Rows.At(0))) > 0 || r.e.Guides())
+	testza.AssertFalse(t, r.e.hasBody(0) || r.e.Guides())
+	testza.AssertEqual(t, []string{"a:", "  b: 1", "c: [x]"}, r.rows()[:3])
+	for _, c := range r.w.Renderers() {
+		testza.AssertTrue(t, c.Text == "" || c.X < r.e.x || c.TextStylePtr.Color == r.e.c.Fg, c.Text)
+	}
 	r.key(gui.KeyLeftBracket, gui.ModCtrl|gui.ModAlt)
 	testza.AssertEqual(t, 4, r.e.S.Rows.Count())
 }

@@ -125,7 +125,7 @@ func (e *Editor) draw(dc *gui.DrawContext) {
 // called for the next line.
 func (e *Editor) tokensOf(r core.Row) []yamlsyn.Token {
 	if e.opt.Plain {
-		return nil
+		return []yamlsyn.Token{{End: len(r.Text)}}
 	}
 	if len(r.Text) < longLine {
 		e.scratch = e.S.HL.TokensOf(r.Line, r.Text, e.scratch[:0])
