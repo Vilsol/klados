@@ -163,9 +163,11 @@ func (e *Editor) withMenu(w *gui.Window, text gui.View) gui.View {
 		add("paste", "Paste", e.paste)
 	}
 	add("all", "Select all", func(*gui.Window) { d.SelectAll() })
-	items = append(items, gui.MenuSeparator())
-	add("fold", "Fold all", func(*gui.Window) { e.S.FoldAll() })
-	add("unfold", "Unfold all", func(*gui.Window) { e.S.UnfoldAll() })
+	if !e.opt.Plain {
+		items = append(items, gui.MenuSeparator())
+		add("fold", "Fold all", func(*gui.Window) { e.S.FoldAll() })
+		add("unfold", "Unfold all", func(*gui.Window) { e.S.UnfoldAll() })
+	}
 	return gui.ContextMenu(w, gui.ContextMenuCfg{
 		ID: e.id("menu"), Sizing: gui.FillFill, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Items: items, Content: []gui.View{text},
 		OnAnyClick: func(ctx gui.EventCtx) {

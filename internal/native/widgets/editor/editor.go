@@ -60,6 +60,8 @@ type Options struct {
 	ID string
 	// Label says what is shown: "YAML of pod web-1".
 	Label string
+	// Plain is a text that is not YAML: it has no colours and nothing to fold.
+	Plain bool
 	// OnEdit runs after the user changed the text.
 	OnEdit func()
 }
@@ -127,7 +129,7 @@ type seen struct {
 
 // New is the widget for a session.
 func New(s *core.Session, opt Options) *Editor {
-	e := &Editor{S: s, opt: opt, guides: true}
+	e := &Editor{S: s, opt: opt, guides: !opt.Plain}
 	e.vbar = look.Bar{
 		ID:     e.id("vbar"),
 		Range:  func() (size, content, pos float64) { return float64(s.View.Height), e.contentHeight(), s.View.ScrollY },
@@ -153,6 +155,9 @@ func (e *Editor) id(part string) string { return e.opt.ID + ":" + part }
 func (e *Editor) contentHeight() float64 {
 	return float64(e.S.Rows.Count()+1) * float64(e.S.View.LineHeight)
 }
+
+// Height is what all of the text takes, with its scroll bar.
+func (e *Editor) Height() float32 { return float32(e.contentHeight()) + look.BarWidth }
 
 // Focus gives the text the keyboard.
 func (e *Editor) Focus(w *gui.Window) { w.SetFocus(e.opt.ID) }

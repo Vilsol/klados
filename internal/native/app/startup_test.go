@@ -36,6 +36,6 @@ func TestStart_AsksWhatItNeeds(t *testing.T) {
 	testza.AssertEqual(t, 1, times("GET /api/v1/namespaces/monitoring/services"))
 	testza.AssertEqual(t, 1, times("GET /api/v1"))
 	testza.AssertEqual(t, 1, times("POST /apis/authorization.k8s.io/v1/selfsubjectrulesreviews"))
-	testza.AssertLessOrEqual(t, times("GET /api/v1/pods"), 2) // a list and a watch
+	testza.AssertLessOrEqual(t, times("GET /api/v1/pods"), 2, prod.Asked()[before:]) // a list and a watch
 	testza.AssertLen(t, staging.Asked(), 0)
 }

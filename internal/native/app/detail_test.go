@@ -29,7 +29,7 @@ const gvrBudgets, gvrWidgets = "policy.v1.poddisruptionbudgets", "example.com.v1
 // all is a cluster with every kind that has a panel, and some nodes.
 func all() map[string]synthetic.Config {
 	cfg := uitest.Pods(30)
-	cfg.BareKinds = 2
+	cfg.BareKinds, cfg.Count[synthetic.GVRConfigMaps] = 2, 1
 	return map[string]synthetic.Config{"prod": cfg}
 }
 
@@ -298,11 +298,11 @@ func (r *rig) fill(gvr, fixture string) {
 	var body map[string]any
 	testza.AssertNoError(r, json.Unmarshal(data, &body))
 	delete(body, "metadata")
-	r.give(gvr, body)
+	r.patch(gvr, body)
 }
 
-// give merges a body into the first object of a kind.
-func (r *rig) give(gvr string, body map[string]any) {
+// patch changes the first object of a kind.
+func (r *rig) patch(gvr string, body map[string]any) {
 	r.Helper()
 	data, err := json.Marshal(body)
 	testza.AssertNoError(r, err)
@@ -328,6 +328,7 @@ var pages = []struct{ gvr, fixture, tab, says string }{
 	{"core.v1.resourcequotas", "resourcequota", "resourcequota", "requests.cpu"},
 	{"core.v1.limitranges", "limitrange", "limitrange", "Container"},
 	{"autoscaling.v2.horizontalpodautoscalers", "hpa", "hpa", "requests_per_second"},
+	{synthetic.GVRConfigMaps, "configmap", "configmap", "start.sh"},
 	{gvrBudgets, "pdb", "pdb", "Disruptions Allowed"},
 	{"storage.k8s.io.v1.storageclasses", "storageclass", "sc-parameters", "type"},
 	{gvrWidgets, "widget", "conditions", "Ready"},

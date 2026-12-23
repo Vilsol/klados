@@ -124,6 +124,9 @@ func (e *Editor) draw(dc *gui.DrawContext) {
 // tokensOf cuts the line of a row into tokens, which are good until it is
 // called for the next line.
 func (e *Editor) tokensOf(r core.Row) []yamlsyn.Token {
+	if e.opt.Plain {
+		return []yamlsyn.Token{{End: len(r.Text)}}
+	}
 	if len(r.Text) < longLine {
 		e.scratch = e.S.HL.TokensOf(r.Line, r.Text, e.scratch[:0])
 		return e.scratch
@@ -150,6 +153,9 @@ func (e *Editor) see(line int) *seen {
 
 // hasBody reports whether a line can be folded.
 func (e *Editor) hasBody(line int) bool {
+	if e.opt.Plain {
+		return false
+	}
 	of := e.see(line)
 	if !of.bodyKnown {
 		of.body = e.S.HL.HasBody(line)

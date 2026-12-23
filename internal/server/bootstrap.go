@@ -33,8 +33,8 @@ func Bootstrap(ctx context.Context, hub *Hub, cfg *config.Config, sess *session.
 	volumeBrowserSvc := services.NewVolumeBrowserService(appSvc)
 	if !caps.NoOrphanScan {
 		clusterSvc.SetVolumeBrowserService(volumeBrowserSvc)
+		appSvc.SetVolumeBrowserService(volumeBrowserSvc)
 	}
-	appSvc.SetVolumeBrowserService(volumeBrowserSvc)
 	metricsSvc := services.NewMetricsService(appSvc)
 	pluginSvc := services.NewPluginService(appSvc, resourceSvc)
 	if caps.NoPlugins {

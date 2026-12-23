@@ -83,7 +83,7 @@ func at(t *testing.T, gvr string, writes bool, body fields) (*user, *sent) {
 	m.AllowWrites = writes
 	u := start(t, m)
 	if body != nil {
-		u.client.give(gvr, body)
+		u.client.patch(gvr, body)
 	}
 	s := (&sent{}).record(m.Clusters["prod"])
 	u.click("item", "prod")
@@ -171,7 +171,7 @@ func TestToolbar_Scale(t *testing.T) {
 	u.click("button", "Scale")
 	u.sees("dialog", "Scale "+u.name())
 	u.isAt("textbox", "Replicas")
-	u.client.give(deployments, fields{"spec": fields{"replicas": 3}})
+	u.client.patch(deployments, fields{"spec": fields{"replicas": 3}})
 	u.sees("group", "Changed to 3 in the cluster since this dialog opened (was 2).")
 	u.press("Ctrl+A")
 	u.types("5")
@@ -255,7 +255,7 @@ func TestToolbar_Expand(t *testing.T) {
 	u.sees("group", "This StorageClass does not allow volume expansion")
 	u.off("button", "Expand")
 	u.press("Escape")
-	u.client.give(classes, fields{"allowVolumeExpansion": true})
+	u.client.patch(classes, fields{"allowVolumeExpansion": true})
 	u.click("button", "Expand")
 	u.isAt("textbox", "New size, e.g. 20Gi")
 	u.off("button", "Expand")
@@ -522,7 +522,7 @@ func TestScreensOfToolbar(t *testing.T) {
 		shot("tip")
 		prod := u.client.m.Clusters["prod"]
 		held, release := prod.Hold(func(r *http.Request) bool { return r.Method == http.MethodPatch })
-		u.client.give(cronJobs, fields{"spec": fields{"suspend": true}})
+		u.client.patch(cronJobs, fields{"spec": fields{"suspend": true}})
 		u.click("button", "Resume")
 		<-held
 		shot("doing")

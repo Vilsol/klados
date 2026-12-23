@@ -98,7 +98,7 @@ func TestTheFilterBox_ByAColumn(t *testing.T) {
 	m := uitest.New(t, map[string]synthetic.Config{"prod": uitest.Pods(90)})
 	u := start(t, m)
 	api := m.Clusters["prod"].API
-	u.client.give(pods, fields{"status": fields{"phase": "Failed", "reason": "Evicted", "containerStatuses": nil}})
+	u.client.patch(pods, fields{"status": fields{"phase": "Failed", "reason": "Evicted", "containerStatuses": nil}})
 	u.click("item", "prod")
 	u.counts(90)
 
