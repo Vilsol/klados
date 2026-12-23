@@ -1,0 +1,43 @@
+[
+  {"role":"field","name":"Applies To","children":[
+    {"role":"list","children":[
+      {"role":"listitem","children":[
+        "app=web"
+      ]},
+      {"role":"listitem","children":[
+        "track in (canary,stable)"
+      ]}
+    ]},
+    {"role":"button","name":"Copy app=web,track in (canary,stable)"}
+  ]},
+  {"role":"field","name":"Policy Types","children":[
+    "Ingress",
+    {"role":"button","name":"Copy Ingress"}
+  ]},
+  {"role":"region","name":"Ingress Rules","children":[
+    {"role":"heading","name":"Ingress Rules","level":3},
+    {"role":"grid","name":"Table","children":[
+      {"role":"row","children":[
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"From"}
+        ]},
+        {"role":"columnheader","children":[
+          "Ports"
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          {"role":"list","children":[
+            {"role":"listitem","children":[
+              "Unknown peer"
+            ]}
+          ]}
+        ]},
+        {"role":"gridcell","children":[
+          "All ports"
+        ]}
+      ]}
+    ]}
+  ]},
+  "All ingress not explicitly allowed by this or another policy is denied. This policy does not restrict egress."
+]

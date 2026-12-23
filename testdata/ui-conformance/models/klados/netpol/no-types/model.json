@@ -1,0 +1,149 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "netpol",
+  "label": "Rules",
+  "blocks": [
+    {
+      "t": "fields",
+      "k": "0",
+      "layout": "stack",
+      "items": [
+        {
+          "label": "Applies To",
+          "value": {
+            "t": "chips",
+            "items": [
+              {
+                "text": "app=web"
+              },
+              {
+                "text": "track in (canary,stable)"
+              }
+            ],
+            "copy": "app=web,track in (canary,stable)"
+          }
+        },
+        {
+          "label": "Policy Types",
+          "value": {
+            "t": "text",
+            "text": "Ingress + Egress",
+            "copy": "Ingress + Egress"
+          }
+        }
+      ]
+    },
+    {
+      "t": "repeat",
+      "k": "1",
+      "total": 2,
+      "items": [
+        {
+          "k": "0",
+          "blocks": [
+            {
+              "t": "section",
+              "k": "1[0].0",
+              "title": "Ingress Rules",
+              "blocks": [
+                {
+                  "t": "text",
+                  "k": "1[0].0.0",
+                  "text": "Deny all ingress",
+                  "tone": "error"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "k": "1",
+          "blocks": [
+            {
+              "t": "section",
+              "k": "1[1].0",
+              "title": "Egress Rules",
+              "blocks": [
+                {
+                  "t": "table",
+                  "k": "1[1].0.1",
+                  "source": "rows",
+                  "total": 2,
+                  "columns": [
+                    {
+                      "id": "dir-peers-from-from-to",
+                      "label": "To",
+                      "align": "start",
+                      "width": "auto"
+                    },
+                    {
+                      "id": "ports",
+                      "label": "Ports",
+                      "align": "start",
+                      "width": "auto"
+                    }
+                  ],
+                  "rows": [
+                    {
+                      "k": "0",
+                      "cells": [
+                        {
+                          "t": "chips",
+                          "items": [
+                            {
+                              "text": "Pod: any in namespaces with team"
+                            }
+                          ],
+                          "sort": "Pod: any in namespaces with team"
+                        },
+                        {
+                          "t": "chips",
+                          "items": [
+                            {
+                              "text": "53/UDP"
+                            },
+                            {
+                              "text": "32000-32768/TCP"
+                            },
+                            {
+                              "text": "*/SCTP"
+                            }
+                          ],
+                          "sort": "53/UDP, 32000-32768/TCP, */SCTP"
+                        }
+                      ]
+                    },
+                    {
+                      "k": "1",
+                      "cells": [
+                        {
+                          "t": "chips",
+                          "state": "empty",
+                          "empty": "Any destination"
+                        },
+                        {
+                          "t": "chips",
+                          "state": "empty",
+                          "empty": "All ports"
+                        }
+                      ]
+                    }
+                  ],
+                  "search": false,
+                  "select": "none",
+                  "empty": "Nothing to show"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": "text",
+      "k": "2",
+      "text": "All ingress and egress not explicitly allowed by this or another policy is denied."
+    }
+  ]
+}

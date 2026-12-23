@@ -64,7 +64,7 @@ var builtinDescriptors = []*Descriptor{
 			{Label: "Service Account", Expr: "spec.template.spec.serviceAccountName", RenderType: RenderText},
 			{Label: "Revision", Expr: "metadata.annotations['deployment.kubernetes.io/revision']", RenderType: RenderText},
 		},
-		DetailPanels: []string{"overview", "aggregate-logs", "labels", "events", "metrics", "yaml"},
+		DetailPanels: []string{"overview", "deployment-detail", "aggregate-logs", "labels", "events", "metrics", "yaml"},
 		Actions: []Action{
 			{Name: "pause", Label: "Pause Rollout", DisabledWhen: "spec.paused == true", DisabledReason: "Rollout is already paused"},
 			{Name: "resume", Label: "Resume Rollout", DisabledWhen: "spec.paused != true", DisabledReason: "Rollout is not paused"},

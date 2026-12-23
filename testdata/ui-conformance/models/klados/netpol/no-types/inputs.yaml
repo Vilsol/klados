@@ -1,0 +1,3 @@
+object: klados/networkpolicy.json
+patch:
+  spec: {policyTypes: null, ingress: null}

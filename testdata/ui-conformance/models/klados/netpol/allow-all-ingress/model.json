@@ -1,0 +1,102 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "netpol",
+  "label": "Rules",
+  "blocks": [
+    {
+      "t": "fields",
+      "k": "0",
+      "layout": "stack",
+      "items": [
+        {
+          "label": "Applies To",
+          "value": {
+            "t": "chips",
+            "items": [
+              {
+                "text": "app=web"
+              },
+              {
+                "text": "track in (canary,stable)"
+              }
+            ],
+            "copy": "app=web,track in (canary,stable)"
+          }
+        },
+        {
+          "label": "Policy Types",
+          "value": {
+            "t": "text",
+            "text": "Ingress",
+            "copy": "Ingress"
+          }
+        }
+      ]
+    },
+    {
+      "t": "repeat",
+      "k": "1",
+      "total": 1,
+      "items": [
+        {
+          "k": "0",
+          "blocks": [
+            {
+              "t": "section",
+              "k": "1[0].0",
+              "title": "Ingress Rules",
+              "blocks": [
+                {
+                  "t": "table",
+                  "k": "1[0].0.1",
+                  "source": "rows",
+                  "total": 1,
+                  "columns": [
+                    {
+                      "id": "dir-peers-from-from-to",
+                      "label": "From",
+                      "align": "start",
+                      "width": "auto"
+                    },
+                    {
+                      "id": "ports",
+                      "label": "Ports",
+                      "align": "start",
+                      "width": "auto"
+                    }
+                  ],
+                  "rows": [
+                    {
+                      "k": "0",
+                      "cells": [
+                        {
+                          "t": "chips",
+                          "state": "empty",
+                          "empty": "Any source"
+                        },
+                        {
+                          "t": "chips",
+                          "state": "empty",
+                          "empty": "All ports"
+                        }
+                      ]
+                    }
+                  ],
+                  "search": false,
+                  "select": "none",
+                  "empty": "Nothing to show"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": "text",
+      "k": "2",
+      "text": "All ingress not explicitly allowed by this or another policy is denied. This policy does not restrict egress."
+    }
+  ]
+}

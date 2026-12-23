@@ -1,0 +1,385 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "webhooks",
+  "label": "Webhooks",
+  "blocks": [
+    {
+      "t": "repeat",
+      "k": "0",
+      "total": 2,
+      "items": [
+        {
+          "k": "0",
+          "blocks": [
+            {
+              "t": "card",
+              "k": "0[0].0",
+              "title": "pods.guard.example.com",
+              "badge": {
+                "t": "badge",
+                "text": "Fail",
+                "tone": "error"
+              },
+              "blocks": [
+                {
+                  "t": "fields",
+                  "k": "0[0].0.0",
+                  "layout": "stack",
+                  "items": [
+                    {
+                      "label": "Service",
+                      "value": {
+                        "t": "text",
+                        "text": "guard/guard-webhook:8443/validate-pods",
+                        "mono": true,
+                        "maxLines": 0
+                      }
+                    },
+                    {
+                      "label": "CA Bundle",
+                      "value": {
+                        "t": "text",
+                        "text": "Present"
+                      }
+                    },
+                    {
+                      "label": "Side Effects",
+                      "value": {
+                        "t": "badge",
+                        "text": "None",
+                        "tone": "neutral",
+                        "copy": "None"
+                      }
+                    },
+                    {
+                      "label": "Timeout",
+                      "value": {
+                        "t": "text",
+                        "text": "10s",
+                        "mono": true,
+                        "copy": "10s"
+                      }
+                    },
+                    {
+                      "label": "Namespace Selector",
+                      "value": {
+                        "t": "chips",
+                        "items": [
+                          {
+                            "text": "guard=on"
+                          },
+                          {
+                            "text": "kubernetes.io/metadata.name notin (guard,kube-system)"
+                          }
+                        ],
+                        "copy": "guard=on,kubernetes.io/metadata.name notin (guard,kube-system)"
+                      }
+                    },
+                    {
+                      "label": "Object Selector",
+                      "value": {
+                        "t": "chips",
+                        "items": [
+                          {
+                            "text": "tier=frontend"
+                          }
+                        ],
+                        "copy": "tier=frontend"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "t": "table",
+                  "k": "0[0].0.1",
+                  "source": "rows",
+                  "title": "Match Rules",
+                  "total": 2,
+                  "columns": [
+                    {
+                      "id": "operations",
+                      "label": "Operations",
+                      "align": "start",
+                      "width": "auto"
+                    },
+                    {
+                      "id": "api-groups",
+                      "label": "API Groups",
+                      "align": "start",
+                      "width": "auto"
+                    },
+                    {
+                      "id": "resources",
+                      "label": "Resources",
+                      "align": "start",
+                      "width": "auto"
+                    },
+                    {
+                      "id": "scope",
+                      "label": "Scope",
+                      "align": "start",
+                      "width": "auto"
+                    }
+                  ],
+                  "rows": [
+                    {
+                      "k": "0",
+                      "cells": [
+                        {
+                          "t": "chips",
+                          "items": [
+                            {
+                              "text": "CREATE"
+                            },
+                            {
+                              "text": "UPDATE"
+                            }
+                          ],
+                          "sort": "CREATE, UPDATE"
+                        },
+                        {
+                          "t": "text",
+                          "text": "\"\"",
+                          "maxLines": 0,
+                          "sort": "\"\""
+                        },
+                        {
+                          "t": "text",
+                          "text": "pods, pods/ephemeralcontainers",
+                          "maxLines": 0,
+                          "sort": "pods, pods/ephemeralcontainers"
+                        },
+                        {
+                          "t": "text",
+                          "text": "Namespaced",
+                          "sort": "Namespaced"
+                        }
+                      ]
+                    },
+                    {
+                      "k": "1",
+                      "cells": [
+                        {
+                          "t": "chips",
+                          "items": [
+                            {
+                              "text": "*"
+                            }
+                          ],
+                          "sort": "*"
+                        },
+                        {
+                          "t": "text",
+                          "text": "apps, \"\"",
+                          "maxLines": 0,
+                          "sort": "apps, \"\""
+                        },
+                        {
+                          "t": "text",
+                          "text": "*",
+                          "maxLines": 0,
+                          "sort": "*"
+                        },
+                        {
+                          "t": "text",
+                          "text": "*",
+                          "sort": "*"
+                        }
+                      ]
+                    }
+                  ],
+                  "search": false,
+                  "select": "none",
+                  "empty": "No rules: this webhook is never called."
+                },
+                {
+                  "t": "table",
+                  "k": "0[0].0.2",
+                  "source": "rows",
+                  "title": "Match Conditions",
+                  "total": 2,
+                  "columns": [
+                    {
+                      "id": "name",
+                      "label": "Name",
+                      "align": "start",
+                      "width": "auto"
+                    },
+                    {
+                      "id": "expression",
+                      "label": "Expression",
+                      "align": "start",
+                      "width": "auto"
+                    }
+                  ],
+                  "rows": [
+                    {
+                      "k": "0",
+                      "cells": [
+                        {
+                          "t": "text",
+                          "text": "exclude-kubelet-requests",
+                          "mono": true,
+                          "maxLines": 0,
+                          "sort": "exclude-kubelet-requests"
+                        },
+                        {
+                          "t": "text",
+                          "text": "!('system:nodes' in request.userInfo.groups)",
+                          "mono": true,
+                          "maxLines": 0,
+                          "sort": "!('system:nodes' in request.userInfo.groups)"
+                        }
+                      ]
+                    },
+                    {
+                      "k": "1",
+                      "cells": [
+                        {
+                          "t": "text",
+                          "text": "only-with-owner",
+                          "mono": true,
+                          "maxLines": 0,
+                          "sort": "only-with-owner"
+                        },
+                        {
+                          "t": "text",
+                          "text": "has(object.metadata.ownerReferences) \u0026\u0026 object.metadata.ownerReferences.exists(o, o.controller == true)",
+                          "mono": true,
+                          "maxLines": 0,
+                          "sort": "has(object.metadata.ownerReferences) \u0026\u0026 object.metadata.ownerReferences.exists(o, o.controller == true)"
+                        }
+                      ]
+                    }
+                  ],
+                  "search": false,
+                  "select": "none",
+                  "empty": "Nothing to show"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "k": "1",
+          "blocks": [
+            {
+              "t": "card",
+              "k": "0[1].0",
+              "title": "audit.guard.example.com",
+              "badge": {
+                "t": "badge",
+                "text": "Ignore",
+                "tone": "warn"
+              },
+              "blocks": [
+                {
+                  "t": "fields",
+                  "k": "0[1].0.0",
+                  "layout": "stack",
+                  "items": [
+                    {
+                      "label": "URL",
+                      "value": {
+                        "t": "text",
+                        "text": "https://audit.example.com:9443/admission/v1/some/rather/long/path?cluster=production-eu-west-1",
+                        "mono": true,
+                        "maxLines": 0
+                      }
+                    },
+                    {
+                      "label": "CA Bundle",
+                      "value": {
+                        "t": "text",
+                        "text": "Not set"
+                      }
+                    },
+                    {
+                      "label": "Side Effects",
+                      "value": {
+                        "t": "badge",
+                        "text": "NoneOnDryRun",
+                        "tone": "neutral",
+                        "copy": "NoneOnDryRun"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "t": "table",
+                  "k": "0[1].0.1",
+                  "source": "rows",
+                  "title": "Match Rules",
+                  "total": 1,
+                  "columns": [
+                    {
+                      "id": "operations",
+                      "label": "Operations",
+                      "align": "start",
+                      "width": "auto"
+                    },
+                    {
+                      "id": "api-groups",
+                      "label": "API Groups",
+                      "align": "start",
+                      "width": "auto"
+                    },
+                    {
+                      "id": "resources",
+                      "label": "Resources",
+                      "align": "start",
+                      "width": "auto"
+                    },
+                    {
+                      "id": "scope",
+                      "label": "Scope",
+                      "align": "start",
+                      "width": "auto"
+                    }
+                  ],
+                  "rows": [
+                    {
+                      "k": "0",
+                      "cells": [
+                        {
+                          "t": "chips",
+                          "items": [
+                            {
+                              "text": "DELETE"
+                            }
+                          ],
+                          "sort": "DELETE"
+                        },
+                        {
+                          "t": "text",
+                          "text": "*",
+                          "maxLines": 0,
+                          "sort": "*"
+                        },
+                        {
+                          "t": "text",
+                          "text": "*/*",
+                          "maxLines": 0,
+                          "sort": "*/*"
+                        },
+                        {
+                          "t": "text",
+                          "text": "*",
+                          "sort": "*"
+                        }
+                      ]
+                    }
+                  ],
+                  "search": false,
+                  "select": "none",
+                  "empty": "No rules: this webhook is never called."
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,86 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "netpol",
+  "label": "Rules",
+  "blocks": [
+    {
+      "t": "fields",
+      "k": "0",
+      "layout": "stack",
+      "items": [
+        {
+          "label": "Applies To",
+          "value": {
+            "t": "chips",
+            "items": [
+              {
+                "text": "app=web"
+              },
+              {
+                "text": "track in (canary,stable)"
+              }
+            ],
+            "copy": "app=web,track in (canary,stable)"
+          }
+        },
+        {
+          "label": "Policy Types",
+          "value": {
+            "t": "text",
+            "text": "Ingress + Egress",
+            "copy": "Ingress + Egress"
+          }
+        }
+      ]
+    },
+    {
+      "t": "repeat",
+      "k": "1",
+      "total": 2,
+      "items": [
+        {
+          "k": "0",
+          "blocks": [
+            {
+              "t": "section",
+              "k": "1[0].0",
+              "title": "Ingress Rules",
+              "blocks": [
+                {
+                  "t": "text",
+                  "k": "1[0].0.0",
+                  "text": "Deny all ingress",
+                  "tone": "error"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "k": "1",
+          "blocks": [
+            {
+              "t": "section",
+              "k": "1[1].0",
+              "title": "Egress Rules",
+              "blocks": [
+                {
+                  "t": "text",
+                  "k": "1[1].0.0",
+                  "text": "Deny all egress",
+                  "tone": "error"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": "text",
+      "k": "2",
+      "text": "All ingress and egress not explicitly allowed by this or another policy is denied."
+    }
+  ]
+}

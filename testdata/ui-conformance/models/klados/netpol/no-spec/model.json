@@ -1,0 +1,62 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "netpol",
+  "label": "Rules",
+  "blocks": [
+    {
+      "t": "fields",
+      "k": "0",
+      "layout": "stack",
+      "items": [
+        {
+          "label": "Applies To",
+          "value": {
+            "t": "badge",
+            "text": "All pods in namespace",
+            "tone": "warn",
+            "copy": "All pods in namespace"
+          }
+        },
+        {
+          "label": "Policy Types",
+          "value": {
+            "t": "text",
+            "text": "Ingress",
+            "copy": "Ingress"
+          }
+        }
+      ]
+    },
+    {
+      "t": "repeat",
+      "k": "1",
+      "total": 1,
+      "items": [
+        {
+          "k": "0",
+          "blocks": [
+            {
+              "t": "section",
+              "k": "1[0].0",
+              "title": "Ingress Rules",
+              "blocks": [
+                {
+                  "t": "text",
+                  "k": "1[0].0.0",
+                  "text": "Deny all ingress",
+                  "tone": "error"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": "text",
+      "k": "2",
+      "text": "All ingress not explicitly allowed by this or another policy is denied. This policy does not restrict egress."
+    }
+  ]
+}

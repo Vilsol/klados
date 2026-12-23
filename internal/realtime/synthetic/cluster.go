@@ -86,6 +86,13 @@ var kinds = []kindInfo{
 	bare("storage.k8s.io", "v1", "storageclasses", "StorageClass", "class", false),
 	bare("rbac.authorization.k8s.io", "v1", "rolebindings", "RoleBinding", "binding", true),
 	bare("rbac.authorization.k8s.io", "v1", "clusterrolebindings", "ClusterRoleBinding", "clusterbinding", false),
+	bare("rbac.authorization.k8s.io", "v1", "roles", "Role", "role", true),
+	bare("rbac.authorization.k8s.io", "v1", "clusterroles", "ClusterRole", "clusterrole", false),
+	bare("networking.k8s.io", "v1", "networkpolicies", "NetworkPolicy", "policy", true),
+	bare("networking.k8s.io", "v1", "ingresses", "Ingress", "ingress", true),
+	bare("discovery.k8s.io", "v1", "endpointslices", "EndpointSlice", "slice", true),
+	bare("apiextensions.k8s.io", "v1", "customresourcedefinitions", "CustomResourceDefinition", "crd", false),
+	bare("admissionregistration.k8s.io", "v1", "validatingwebhookconfigurations", "ValidatingWebhookConfiguration", "webhooks", false),
 	bare("example.com", "v1", "widgets", "Widget", "widget", true),
 }
 

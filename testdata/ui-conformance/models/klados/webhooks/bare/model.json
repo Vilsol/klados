@@ -1,0 +1,192 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "webhooks",
+  "label": "Webhooks",
+  "blocks": [
+    {
+      "t": "repeat",
+      "k": "0",
+      "total": 2,
+      "items": [
+        {
+          "k": "0",
+          "blocks": [
+            {
+              "t": "card",
+              "k": "0[0].0",
+              "title": "webhook-0",
+              "blocks": [
+                {
+                  "t": "fields",
+                  "k": "0[0].0.0",
+                  "layout": "stack",
+                  "items": [
+                    {
+                      "label": "CA Bundle",
+                      "value": {
+                        "t": "text",
+                        "text": "Not set"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "t": "table",
+                  "k": "0[0].0.1",
+                  "source": "rows",
+                  "title": "Match Rules",
+                  "total": 0,
+                  "columns": [
+                    {
+                      "id": "operations",
+                      "label": "Operations",
+                      "align": "start",
+                      "width": "auto"
+                    },
+                    {
+                      "id": "api-groups",
+                      "label": "API Groups",
+                      "align": "start",
+                      "width": "auto"
+                    },
+                    {
+                      "id": "resources",
+                      "label": "Resources",
+                      "align": "start",
+                      "width": "auto"
+                    },
+                    {
+                      "id": "scope",
+                      "label": "Scope",
+                      "align": "start",
+                      "width": "auto"
+                    }
+                  ],
+                  "rows": [],
+                  "search": false,
+                  "select": "none",
+                  "empty": "No rules: this webhook is never called."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "k": "1",
+          "blocks": [
+            {
+              "t": "card",
+              "k": "0[1].0",
+              "title": "no-config.example.com",
+              "badge": {
+                "t": "badge",
+                "text": "Maybe",
+                "tone": "neutral"
+              },
+              "blocks": [
+                {
+                  "t": "fields",
+                  "k": "0[1].0.0",
+                  "layout": "stack",
+                  "items": [
+                    {
+                      "label": "Service",
+                      "value": {
+                        "t": "text",
+                        "text": "guard/guard-webhook",
+                        "mono": true,
+                        "maxLines": 0
+                      }
+                    },
+                    {
+                      "label": "CA Bundle",
+                      "value": {
+                        "t": "text",
+                        "text": "Not set"
+                      }
+                    },
+                    {
+                      "label": "Timeout",
+                      "value": {
+                        "t": "text",
+                        "text": "0s",
+                        "mono": true,
+                        "copy": "0s"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "t": "table",
+                  "k": "0[1].0.1",
+                  "source": "rows",
+                  "title": "Match Rules",
+                  "total": 1,
+                  "columns": [
+                    {
+                      "id": "operations",
+                      "label": "Operations",
+                      "align": "start",
+                      "width": "auto"
+                    },
+                    {
+                      "id": "api-groups",
+                      "label": "API Groups",
+                      "align": "start",
+                      "width": "auto"
+                    },
+                    {
+                      "id": "resources",
+                      "label": "Resources",
+                      "align": "start",
+                      "width": "auto"
+                    },
+                    {
+                      "id": "scope",
+                      "label": "Scope",
+                      "align": "start",
+                      "width": "auto"
+                    }
+                  ],
+                  "rows": [
+                    {
+                      "k": "0",
+                      "cells": [
+                        {
+                          "t": "chips",
+                          "state": "empty",
+                          "empty": "—"
+                        },
+                        {
+                          "t": "text",
+                          "state": "empty",
+                          "maxLines": 0,
+                          "empty": "—"
+                        },
+                        {
+                          "t": "text",
+                          "state": "empty",
+                          "maxLines": 0,
+                          "empty": "—"
+                        },
+                        {
+                          "t": "text",
+                          "text": "*",
+                          "sort": "*"
+                        }
+                      ]
+                    }
+                  ],
+                  "search": false,
+                  "select": "none",
+                  "empty": "No rules: this webhook is never called."
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

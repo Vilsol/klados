@@ -1,0 +1,166 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "deployment-detail",
+  "label": "Details",
+  "blocks": [
+    {
+      "t": "section",
+      "k": "0",
+      "title": "Replicas",
+      "blocks": [
+        {
+          "t": "stats",
+          "k": "0.0",
+          "items": [
+            {
+              "label": "Desired",
+              "value": {
+                "t": "number",
+                "text": "4",
+                "value": 4
+              }
+            },
+            {
+              "label": "Ready",
+              "value": {
+                "t": "number",
+                "text": "3",
+                "value": 3
+              }
+            },
+            {
+              "label": "Available",
+              "value": {
+                "t": "number",
+                "text": "3",
+                "value": 3
+              }
+            },
+            {
+              "label": "Updated",
+              "value": {
+                "t": "number",
+                "text": "2",
+                "value": 2
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "1",
+      "title": "Update Strategy",
+      "blocks": [
+        {
+          "t": "fields",
+          "k": "1.0",
+          "layout": "stack",
+          "items": [
+            {
+              "label": "Type",
+              "value": {
+                "t": "text",
+                "text": "RollingUpdate",
+                "mono": true,
+                "copy": "RollingUpdate"
+              }
+            },
+            {
+              "label": "Max Surge",
+              "value": {
+                "t": "text",
+                "text": "25%",
+                "mono": true,
+                "copy": "25%"
+              }
+            },
+            {
+              "label": "Max Unavailable",
+              "value": {
+                "t": "text",
+                "text": "0",
+                "mono": true,
+                "copy": "0"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": "fields",
+      "k": "2",
+      "layout": "stack",
+      "items": [
+        {
+          "label": "Selector",
+          "value": {
+            "t": "chips",
+            "items": [
+              {
+                "text": "app=web"
+              },
+              {
+                "text": "tier=frontend"
+              },
+              {
+                "text": "track notin (canary)"
+              }
+            ],
+            "copy": "app=web,tier=frontend,track notin (canary)"
+          }
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "3",
+      "title": "Conditions",
+      "blocks": [
+        {
+          "t": "conditions",
+          "k": "3.0",
+          "columns": [
+            "type",
+            "status",
+            "reason",
+            "message",
+            "lastTransitionTime"
+          ],
+          "rows": [
+            {
+              "type": "Available",
+              "status": "True",
+              "reason": "MinimumReplicasAvailable",
+              "message": "Deployment has minimum availability.",
+              "lastTransitionTime": "2026-12-19T09:00:00Z",
+              "lastUpdateTime": "2026-12-19T09:00:00Z",
+              "tone": "ok"
+            },
+            {
+              "type": "Progressing",
+              "status": "True",
+              "reason": "ReplicaSetUpdated",
+              "message": "ReplicaSet \"web-7d4b9c6f5d\" is progressing.",
+              "lastTransitionTime": "2026-12-19T09:00:00Z",
+              "lastUpdateTime": "2026-12-19T09:00:00Z",
+              "tone": "info"
+            },
+            {
+              "type": "ReplicaFailure",
+              "status": "True",
+              "reason": "FailedCreate",
+              "message": "pods \"web-7d4b9c6f5d-\" is forbidden: exceeded quota: compute, requested: limits.memory=2Gi, used: limits.memory=7Gi, limited: limits.memory=8Gi",
+              "lastTransitionTime": "2026-12-19T09:00:00Z",
+              "lastUpdateTime": "2026-12-19T09:00:00Z",
+              "tone": "error"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

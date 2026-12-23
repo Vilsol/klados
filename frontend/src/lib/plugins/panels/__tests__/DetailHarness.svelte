@@ -8,7 +8,7 @@
   import type {KubernetesResource} from "$lib/types";
 
   // The detail page of a node, over a scripted Session.
-  let {client, node, panels = ["overview", "node", "crd"], deleted = false, onopenresource}: {client: RealtimeClient; node: KubernetesResource; panels?: string[]; deleted?: boolean; onopenresource?: (gvr: string, namespace: string, name: string) => void} = $props();
+  let {client, node, panels = ["overview", "drain", "crd"], deleted = false, onopenresource}: {client: RealtimeClient; node: KubernetesResource; panels?: string[]; deleted?: boolean; onopenresource?: (gvr: string, namespace: string, name: string) => void} = $props();
   // svelte-ignore state_referenced_locally
   provideClient(client);
   setLiveDetail(fakeLiveDetail({Status: "Ready", Kernel: "6.1"}));

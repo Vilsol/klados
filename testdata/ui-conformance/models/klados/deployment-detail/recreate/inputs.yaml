@@ -1,0 +1,4 @@
+object: klados/deployment.json
+patch:
+  spec: {replicas: 0, strategy: {type: Recreate, rollingUpdate: null}, selector: {matchExpressions: null}}
+  status: null

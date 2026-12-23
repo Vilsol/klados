@@ -1,0 +1,4 @@
+# The API server leaves empty lists out: rules that are missing allow nothing.
+object: klados/networkpolicy.json
+patch:
+  spec: {podSelector: {matchLabels: null, matchExpressions: null}, ingress: null, egress: null}

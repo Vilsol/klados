@@ -1,0 +1,2 @@
+object: klados/deployment.json
+patch: {spec: null, status: null}

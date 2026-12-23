@@ -1,0 +1,55 @@
+[
+  {"role":"article","name":"webhook-0","children":[
+    {"role":"heading","name":"webhook-0","level":3},
+    {"role":"field","name":"CA Bundle","children":[
+      "Not set"
+    ]},
+    "Match Rules",
+    "No rules: this webhook is never called."
+  ]},
+  {"role":"article","name":"no-config.example.com","children":[
+    {"role":"heading","name":"no-config.example.com","level":3},
+    "Maybe",
+    {"role":"field","name":"Service","children":[
+      "guard/guard-webhook"
+    ]},
+    {"role":"field","name":"CA Bundle","children":[
+      "Not set"
+    ]},
+    {"role":"field","name":"Timeout","children":[
+      "0s",
+      {"role":"button","name":"Copy 0s"}
+    ]},
+    "Match Rules",
+    {"role":"grid","name":"Match Rules","children":[
+      {"role":"row","children":[
+        {"role":"columnheader","children":[
+          "Operations"
+        ]},
+        {"role":"columnheader","children":[
+          "API Groups"
+        ]},
+        {"role":"columnheader","children":[
+          "Resources"
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Scope"}
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "—"
+        ]},
+        {"role":"gridcell","children":[
+          "—"
+        ]},
+        {"role":"gridcell","children":[
+          "—"
+        ]},
+        {"role":"gridcell","children":[
+          "*"
+        ]}
+      ]}
+    ]}
+  ]}
+]

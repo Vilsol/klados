@@ -1,0 +1,120 @@
+[
+  {"role":"field","name":"Applies To","children":[
+    {"role":"list","children":[
+      {"role":"listitem","children":[
+        "app=web"
+      ]},
+      {"role":"listitem","children":[
+        "track in (canary,stable)"
+      ]}
+    ]},
+    {"role":"button","name":"Copy app=web,track in (canary,stable)"}
+  ]},
+  {"role":"field","name":"Policy Types","children":[
+    "Ingress + Egress",
+    {"role":"button","name":"Copy Ingress + Egress"}
+  ]},
+  {"role":"region","name":"Ingress Rules","children":[
+    {"role":"heading","name":"Ingress Rules","level":3},
+    {"role":"grid","name":"Table","children":[
+      {"role":"row","children":[
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"From"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Ports"}
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          {"role":"list","children":[
+            {"role":"listitem","children":[
+              "Pod: app=proxy in namespaces with kubernetes.io/metadata.name=edge"
+            ]},
+            {"role":"listitem","children":[
+              "Pod: app=worker in this namespace"
+            ]},
+            {"role":"listitem","children":[
+              "Pod: any in namespaces with team=ops"
+            ]},
+            {"role":"listitem","children":[
+              "Pod: any in this namespace"
+            ]},
+            {"role":"listitem","children":[
+              "Pod: any in any namespace"
+            ]}
+          ]}
+        ]},
+        {"role":"gridcell","children":[
+          {"role":"list","children":[
+            {"role":"listitem","children":[
+              "8080/TCP"
+            ]},
+            {"role":"listitem","children":[
+              "metrics/TCP"
+            ]}
+          ]}
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          {"role":"list","children":[
+            {"role":"listitem","children":[
+              "10.0.0.0/8 except 10.1.0.0/16, 10.2.0.0/16"
+            ]},
+            {"role":"listitem","children":[
+              "2001:db8::/32 except 2001:db8:1::/48"
+            ]}
+          ]}
+        ]},
+        {"role":"gridcell","children":[
+          "All ports"
+        ]}
+      ]}
+    ]}
+  ]},
+  {"role":"region","name":"Egress Rules","children":[
+    {"role":"heading","name":"Egress Rules","level":3},
+    {"role":"grid","name":"Table","children":[
+      {"role":"row","children":[
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"To"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Ports"}
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          {"role":"list","children":[
+            {"role":"listitem","children":[
+              "Pod: any in namespaces with team"
+            ]}
+          ]}
+        ]},
+        {"role":"gridcell","children":[
+          {"role":"list","children":[
+            {"role":"listitem","children":[
+              "53/UDP"
+            ]},
+            {"role":"listitem","children":[
+              "32000-32768/TCP"
+            ]},
+            {"role":"listitem","children":[
+              "*/SCTP"
+            ]}
+          ]}
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "Any destination"
+        ]},
+        {"role":"gridcell","children":[
+          "All ports"
+        ]}
+      ]}
+    ]}
+  ]},
+  "All ingress and egress not explicitly allowed by this or another policy is denied."
+]

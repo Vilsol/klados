@@ -1,0 +1,125 @@
+{
+  "apiVersion": "admissionregistration.k8s.io/v1",
+  "kind": "ValidatingWebhookConfiguration",
+  "metadata": {
+    "name": "guard",
+    "uid": "6b1f0c52-0000-4000-8000-000000000014",
+    "resourceVersion": "1000",
+    "creationTimestamp": "2026-12-19T09:00:00Z"
+  },
+  "webhooks": [
+    {
+      "name": "pods.guard.example.com",
+      "admissionReviewVersions": [
+        "v1"
+      ],
+      "clientConfig": {
+        "service": {
+          "namespace": "guard",
+          "name": "guard-webhook",
+          "path": "/validate-pods",
+          "port": 8443
+        },
+        "caBundle": "TFMwdExTMUNSVWRKVGc9PQ=="
+      },
+      "failurePolicy": "Fail",
+      "matchPolicy": "Equivalent",
+      "sideEffects": "None",
+      "timeoutSeconds": 10,
+      "rules": [
+        {
+          "operations": [
+            "CREATE",
+            "UPDATE"
+          ],
+          "apiGroups": [
+            ""
+          ],
+          "apiVersions": [
+            "v1"
+          ],
+          "resources": [
+            "pods",
+            "pods/ephemeralcontainers"
+          ],
+          "scope": "Namespaced"
+        },
+        {
+          "operations": [
+            "*"
+          ],
+          "apiGroups": [
+            "apps",
+            ""
+          ],
+          "apiVersions": [
+            "*"
+          ],
+          "resources": [
+            "*"
+          ]
+        }
+      ],
+      "namespaceSelector": {
+        "matchLabels": {
+          "guard": "on"
+        },
+        "matchExpressions": [
+          {
+            "key": "kubernetes.io/metadata.name",
+            "operator": "NotIn",
+            "values": [
+              "kube-system",
+              "guard"
+            ]
+          }
+        ]
+      },
+      "objectSelector": {
+        "matchLabels": {
+          "tier": "frontend"
+        }
+      },
+      "matchConditions": [
+        {
+          "name": "exclude-kubelet-requests",
+          "expression": "!('system:nodes' in request.userInfo.groups)"
+        },
+        {
+          "name": "only-with-owner",
+          "expression": "has(object.metadata.ownerReferences) && object.metadata.ownerReferences.exists(o, o.controller == true)"
+        }
+      ]
+    },
+    {
+      "name": "audit.guard.example.com",
+      "admissionReviewVersions": [
+        "v1"
+      ],
+      "clientConfig": {
+        "url": "https://audit.example.com:9443/admission/v1/some/rather/long/path?cluster=production-eu-west-1"
+      },
+      "failurePolicy": "Ignore",
+      "sideEffects": "NoneOnDryRun",
+      "namespaceSelector": {},
+      "objectSelector": {},
+      "rules": [
+        {
+          "operations": [
+            "DELETE"
+          ],
+          "apiGroups": [
+            "*"
+          ],
+          "apiVersions": [
+            "*"
+          ],
+          "resources": [
+            "*/*"
+          ],
+          "scope": "*"
+        }
+      ]
+    }
+  ]
+}

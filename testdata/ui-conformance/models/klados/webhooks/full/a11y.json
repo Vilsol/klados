@@ -1,0 +1,171 @@
+[
+  {"role":"article","name":"pods.guard.example.com","children":[
+    {"role":"heading","name":"pods.guard.example.com","level":3},
+    "Fail",
+    {"role":"field","name":"Service","children":[
+      "guard/guard-webhook:8443/validate-pods"
+    ]},
+    {"role":"field","name":"CA Bundle","children":[
+      "Present"
+    ]},
+    {"role":"field","name":"Side Effects","children":[
+      "None",
+      {"role":"button","name":"Copy None"}
+    ]},
+    {"role":"field","name":"Timeout","children":[
+      "10s",
+      {"role":"button","name":"Copy 10s"}
+    ]},
+    {"role":"field","name":"Namespace Selector","children":[
+      {"role":"list","children":[
+        {"role":"listitem","children":[
+          "guard=on"
+        ]},
+        {"role":"listitem","children":[
+          "kubernetes.io/metadata.name notin (guard,kube-system)"
+        ]}
+      ]},
+      {"role":"button","name":"Copy guard=on,kubernetes.io/metadata.name notin (guard,kube-system)"}
+    ]},
+    {"role":"field","name":"Object Selector","children":[
+      {"role":"list","children":[
+        {"role":"listitem","children":[
+          "tier=frontend"
+        ]}
+      ]},
+      {"role":"button","name":"Copy tier=frontend"}
+    ]},
+    "Match Rules",
+    {"role":"grid","name":"Match Rules","children":[
+      {"role":"row","children":[
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Operations"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"API Groups"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Resources"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Scope"}
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          {"role":"list","children":[
+            {"role":"listitem","children":[
+              "CREATE"
+            ]},
+            {"role":"listitem","children":[
+              "UPDATE"
+            ]}
+          ]}
+        ]},
+        {"role":"gridcell","children":[
+          "\"\""
+        ]},
+        {"role":"gridcell","children":[
+          "pods, pods/ephemeralcontainers"
+        ]},
+        {"role":"gridcell","children":[
+          "Namespaced"
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          {"role":"list","children":[
+            {"role":"listitem","children":[
+              "*"
+            ]}
+          ]}
+        ]},
+        {"role":"gridcell","children":[
+          "apps, \"\""
+        ]},
+        {"role":"gridcell","children":[
+          "*"
+        ]},
+        {"role":"gridcell","children":[
+          "*"
+        ]}
+      ]}
+    ]},
+    "Match Conditions",
+    {"role":"grid","name":"Match Conditions","children":[
+      {"role":"row","children":[
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Name"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Expression"}
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "exclude-kubelet-requests"
+        ]},
+        {"role":"gridcell","children":[
+          "!('system:nodes' in request.userInfo.groups)"
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "only-with-owner"
+        ]},
+        {"role":"gridcell","children":[
+          "has(object.metadata.ownerReferences) && object.metadata.ownerReferences.exists(o, o.controller == true)"
+        ]}
+      ]}
+    ]}
+  ]},
+  {"role":"article","name":"audit.guard.example.com","children":[
+    {"role":"heading","name":"audit.guard.example.com","level":3},
+    "Ignore",
+    {"role":"field","name":"URL","children":[
+      "https://audit.example.com:9443/admission/v1/some/rather/long/path?cluster=production-eu-west-1"
+    ]},
+    {"role":"field","name":"CA Bundle","children":[
+      "Not set"
+    ]},
+    {"role":"field","name":"Side Effects","children":[
+      "NoneOnDryRun",
+      {"role":"button","name":"Copy NoneOnDryRun"}
+    ]},
+    "Match Rules",
+    {"role":"grid","name":"Match Rules","children":[
+      {"role":"row","children":[
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Operations"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"API Groups"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Resources"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Scope"}
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          {"role":"list","children":[
+            {"role":"listitem","children":[
+              "DELETE"
+            ]}
+          ]}
+        ]},
+        {"role":"gridcell","children":[
+          "*"
+        ]},
+        {"role":"gridcell","children":[
+          "*/*"
+        ]},
+        {"role":"gridcell","children":[
+          "*"
+        ]}
+      ]}
+    ]}
+  ]}
+]
