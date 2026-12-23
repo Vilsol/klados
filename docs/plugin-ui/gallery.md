@@ -1053,17 +1053,21 @@ detailTab "Everything"
 ```yaml
 # Row 13 of docs/PLUGIN_UI.md, section 12: a Node. Draining it is an operation of
 # klados (6.3.1), whose panel is a case of klados' own (klados/drain).
-schema: ui/1.0
+schema: ui/1.1
 slot: detailTab
 id: node
 label: Node
 gvr: core.v1.nodes
-data:
+views:
   pods:
-    lookupAll: {gvr: core.v1.pods, filter: "item.spec.?nodeName.orValue('') == args.node && !(item.status.?phase.orValue('') in ['Succeeded', 'Failed'])"}
+    gvr: core.v1.pods
+    namespaces: "[]"
+    filter: "spec.?nodeName.orValue('') == args.node && !(status.?phase.orValue('') in ['Succeeded', 'Failed'])"
     args: {node: metadata.name}
+    sums:
+      cpu: "spec.containers.sumBy(c, cores(c.?resources.?requests.?cpu.orValue('0')))"
+      memory: "spec.containers.sumBy(c, double(byteCount(c.?resources.?requests.?memory.orValue('0'))))"
 let:
-  containers: data.pods.map(p, p.spec.containers).flatten()
   cordoned: spec.?unschedulable.orValue(false)
   room: status.?allocatable.orValue({})
 blocks:
@@ -1072,19 +1076,22 @@ blocks:
       tone: warn
       title: Cordoned
       body: No new pods are scheduled here.
-  - fields:
+  - when: "views.pods.state == 'forbidden'"
+    text: What its pods ask for is not known, as you may not list the pods of all namespaces.
+  - when: "views.pods.state != 'forbidden'"
+    fields:
       layout: stack
       items:
-        - {label: CPU requested, value: {meter: {value: "let.containers.sumBy(c, cores(c.?resources.?requests.?cpu.orValue('0')))", max: let.room.cpu}, unit: cpu}}
-        - {label: Memory requested, value: {meter: {value: "let.containers.sumBy(c, double(byteCount(c.?resources.?requests.?memory.orValue('0'))))", max: let.room.memory}, unit: bytes}}
-        - {label: Pods, value: {meter: {value: size(data.pods), max: let.room.pods}, unit: count}}
+        - {label: CPU requested, value: {meter: {value: views.pods.sums.cpu, max: let.room.cpu}, unit: cpu}}
+        - {label: Memory requested, value: {meter: {value: views.pods.sums.memory, max: let.room.memory}, unit: bytes}}
+        - {label: Pods, value: {meter: {value: views.pods.count, max: let.room.pods}, unit: count}}
   - table:
       title: Capacity
-      rows: "status.?capacity.orValue({}).transformList(k, v, {'name': k, 'capacity': v, 'allocatable': let.room[?k].orValue('0')})"
+      rows: "status.?capacity.orValue({}).transformList(k, v, {'name': k, 'capacity': v, 'allocatable': let.room[?k].orValue('0'), 'unit': k == 'cpu' ? 'cpu' : k == 'memory' || k.endsWith('storage') || k.startsWith('hugepages-') ? 'bytes' : 'count'})"
       columns:
         - {label: Resource, value: {text: row.name, mono: true, maxLines: 0}}
-        - {label: Allocatable, value: {quantity: row.allocatable}}
-        - {label: Capacity, value: {quantity: row.capacity}}
+        - {label: Allocatable, value: {quantity: row.allocatable, unit: row.unit}}
+        - {label: Capacity, value: {quantity: row.capacity, unit: row.unit}}
   - table:
       title: Taints
       rows: spec.?taints.orValue([])
@@ -1122,8 +1129,8 @@ detailTab "Node"
   field "Memory requested": 0% 0 B / 30 GiB
   field "Pods": 0% 0 / 110
   table "Capacity": Resource | Allocatable | Capacity
-    row: cpu | 3.92 cores | 4
-    row: ephemeral-storage | 92.3G | 100 GiB
+    row: cpu | 3.92 cores | 4 cores
+    row: ephemeral-storage | 86 GiB | 100 GiB
     row: memory | 30 GiB | 32 GiB
     row: pods | 110 | 110
   table "Taints": Key | Value | Effect
@@ -1144,12 +1151,10 @@ detailTab "Node"
 
 ```text
 detailTab "Node"
-  field "CPU requested": (loading)
-  field "Memory requested": (loading)
-  field "Pods": (loading)
+  text: loading
   table "Capacity": Resource | Allocatable | Capacity
-    row: cpu | 3.92 cores | 4
-    row: ephemeral-storage | 92.3G | 100 GiB
+    row: cpu | 3.92 cores | 4 cores
+    row: ephemeral-storage | 86 GiB | 100 GiB
     row: memory | 30 GiB | 32 GiB
     row: pods | 110 | 110
   table "Taints": Key | Value | Effect
@@ -1171,12 +1176,10 @@ detailTab "Node"
 
 ```text
 detailTab "Node"
-  field "CPU requested": (error: data source pods failed: pods is forbidden: User "dev" cannot list resource "pods" in API group "" at the cluster scope)
-  field "Memory requested": (error: data source pods failed: pods is forbidden: User "dev" cannot list resource "pods" in API group "" at the cluster scope)
-  field "Pods": (error: data source pods failed: pods is forbidden: User "dev" cannot list resource "pods" in API group "" at the cluster scope)
+  text: What its pods ask for is not known, as you may not list the pods of all namespaces.
   table "Capacity": Resource | Allocatable | Capacity
-    row: cpu | 3.92 cores | 4
-    row: ephemeral-storage | 92.3G | 100 GiB
+    row: cpu | 3.92 cores | 4 cores
+    row: ephemeral-storage | 86 GiB | 100 GiB
     row: memory | 30 GiB | 32 GiB
     row: pods | 110 | 110
   table "Taints": Key | Value | Effect
@@ -1198,12 +1201,12 @@ detailTab "Node"
 
 ```text
 detailTab "Node"
-  field "CPU requested": 66% 2.6 / 3.92 cores
-  field "Memory requested": 44% 13.1 / 30 GiB
-  field "Pods": 2% 2 / 110
+  field "CPU requested": 87% 3.4 / 3.92 cores (warn)
+  field "Memory requested": 80% 24 / 30 GiB (warn)
+  field "Pods": 28% 31 / 110
   table "Capacity": Resource | Allocatable | Capacity
-    row: cpu | 3.92 cores | 4
-    row: ephemeral-storage | 92.3G | 100 GiB
+    row: cpu | 3.92 cores | 4 cores
+    row: ephemeral-storage | 86 GiB | 100 GiB
     row: memory | 30 GiB | 32 GiB
     row: pods | 110 | 110
   table "Taints": Key | Value | Effect
@@ -1522,7 +1525,7 @@ detailTab "Volume"
 
 ```text
 detailTab "Volume"
-  callout: error: ui/pvc.yaml:20:48: formatQuantity: unknown unit "bytes" (auto, binary, decimal or cores)
+  callout "Growing to 40 GiB": info, Waiting for user to (re-)start a pod to finish file system resize of volume on node.
   field "Phase": Bound (ok)
   field "Size": 20 GiB
   field "Requested": 40 GiB
@@ -2666,7 +2669,7 @@ detailTab "Routes"
 
 ```yaml
 # Row 34 of docs/PLUGIN_UI.md, section 12: a Karpenter NodePool with its NodeClaims.
-schema: ui/1.0
+schema: ui/1.1
 slot: detailTab
 id: nodepool
 label: Capacity
@@ -2676,6 +2679,7 @@ views:
     gvr: karpenter.sh.v1.nodeclaims
     labelSelector: "{'karpenter.sh/nodepool': metadata.name}"
     facets: {ready: "conditionStatus(self, 'Ready')", drifted: "conditionStatus(self, 'Drifted')"}
+    sums: {cores: {of: "status.?capacity.?cpu.orValue('0')", by: "metadata.?labels[?'node.kubernetes.io/instance-type'].orValue('unknown')"}}
 let:
   limits: "spec.?limits.orValue({})"
   used: "status.?resources.orValue({})"
@@ -2696,15 +2700,24 @@ blocks:
           tone: warn
         - when: size(let.limits) > 0
           table:
-            rows: "let.limits.transformList(k, v, {'name': k, 'limit': v, 'used': let.used[?k].orValue('0')})"
+            rows: "let.limits.transformList(k, v, {'name': k, 'limit': v, 'used': let.used[?k].orValue('0'), 'unit': k == 'cpu' ? 'cpu' : k == 'nodes' || k == 'pods' ? 'count' : 'bytes'})"
             columns:
               - {label: Resource, value: {text: row.name, mono: true, maxLines: 0}}
-              - {label: Used, value: {quantity: row.used}}
-              - {label: Limit, value: {quantity: row.limit}}
+              - {label: Used, value: {quantity: row.used, unit: row.unit}}
+              - {label: Limit, value: {quantity: row.limit, unit: row.unit}}
               - label: Share
                 value:
                   meter: {value: row.used, max: row.limit}
                   label: "${percent(row.used, row.limit)}%"
+  - when: "views.claims.state != 'forbidden' && views.claims.count > 0"
+    table:
+      title: Capacity by instance type
+      rows: "views.claims.sums.cores.transformList(type, cpu, {'type': type, 'cpu': cpu})"
+      rowKey: row.type
+      defaultSort: {column: cpu, desc: true}
+      columns:
+        - {label: Instance type, value: {text: row.type, mono: true, maxLines: 0}}
+        - {label: CPU, value: {quantity: row.cpu, unit: cpu}}
   - section:
       title: Disruption
       blocks:
@@ -2752,8 +2765,9 @@ detailTab "Capacity"
   field "Weight": 10
   section "Limits"
     table: Resource | Used | Limit | Share
-      row: cpu | 188 | 200 | 94% 94% (error)
+      row: cpu | 188 cores | 200 cores | 94% 94% (error)
       row: memory | 512 GiB | 800 GiB | 64% 64%
+  table: loading
   section "Disruption"
     field "Consolidates": WhenEmptyOrUnderutilized
     field "After": 1m
@@ -2785,8 +2799,12 @@ detailTab "Capacity"
   field "Weight": 10
   section "Limits"
     table: Resource | Used | Limit | Share
-      row: cpu | 188 | 200 | 94% 94% (error)
+      row: cpu | 188 cores | 200 cores | 94% 94% (error)
       row: memory | 512 GiB | 800 GiB | 64% 64%
+  table "Capacity by instance type": Instance type | CPU
+    row: c7g.4xlarge | 32 cores
+    row: m7i.2xlarge | 64 cores
+    row: unknown | 0
   section "Disruption"
     field "Consolidates": WhenEmptyOrUnderutilized
     field "After": 1m
@@ -2818,7 +2836,7 @@ detailTab "Capacity"
   field "Weight": 10
   section "Limits"
     table: Resource | Used | Limit | Share
-      row: cpu | 188 | 200 | 94% 94% (error)
+      row: cpu | 188 cores | 200 cores | 94% 94% (error)
       row: memory | 512 GiB | 800 GiB | 64% 64%
   section "Disruption"
     field "Consolidates": WhenEmptyOrUnderutilized
@@ -4348,16 +4366,13 @@ detailTab "Tools"
 ```yaml
 # Row 33 of docs/PLUGIN_UI.md, section 12: a Velero Backup. Its log is a file in the
 # object store: Velero gives an address of it for a DownloadRequest.
-schema: ui/1.0
+schema: ui/1.1
 slot: detailTab
 id: backup
 label: Backup
 gvr: velero.io.v1.backups
 tick: 1m
 data:
-  restores:
-    lookupAll: {gvr: velero.io.v1.restores, namespace: metadata.namespace, filter: item.spec.backupName == args.name}
-    args: {name: metadata.name}
   log:
     lookup: {gvr: velero.io.v1.downloadrequests, namespace: metadata.namespace, name: metadata.name + '-log'}
 let:
@@ -4407,15 +4422,18 @@ blocks:
       - {id: open-log, label: Download the log, icon: download, when: "let.link != '' && t(data.log.status.expiration) >= host.now", external: let.link}
   - table:
       title: Restores
-      rows: data.restores
-      rowKey: row.metadata.uid
+      view:
+        gvr: velero.io.v1.restores
+        namespaces: "[metadata.namespace]"
+        filter: spec.?backupName.orValue('') == args.name
+        args: {name: metadata.name}
       empty: Nobody restored it
       columns:
-        - {label: Name, value: {ref: "ref('velero.io.v1.restores', row.metadata.namespace, row.metadata.name)"}}
-        - {label: Phase, value: {badge: "row.status.?phase.orValue('New')"}}
-        - {label: Started, value: {time: "row.status.?startTimestamp.orValue('')"}}
-        - {label: Errors, value: {number: "row.status.?errors.orValue(0)"}}
-        - {label: Warnings, value: {number: "row.status.?warnings.orValue(0)"}}
+        - {label: Name, value: {ref: "ref('velero.io.v1.restores', metadata.namespace, metadata.name)"}, sortBy: metadata.name}
+        - {label: Phase, value: {badge: "status.?phase.orValue('New')"}}
+        - {label: Started, value: {time: "status.?startTimestamp.orValue('')"}}
+        - {label: Errors, value: {number: "status.?errors.orValue(0)"}}
+        - {label: Warnings, value: {number: "status.?warnings.orValue(0)"}}
 dialogs:
   restore:
     title: "Restore ${metadata.name}"
@@ -4465,7 +4483,9 @@ detailTab "Backup"
   button "Restore": dialog
   button "Download the log": external
   table "Restores": Name | Phase | Started | Errors | Warnings
-    row: nightly-20261220-restore | PartiallyFailed (warn) | 2026-12-20T09:00:00Z | 2 | 5
+    rows: of velero.io.v1.restores
+    button "Open": open
+  when empty: Nobody restored it
 ```
 
 </details>
@@ -4491,7 +4511,9 @@ detailTab "Backup"
   button "Restore": dialog
   button "Get the log": apply
   table "Restores": Name | Phase | Started | Errors | Warnings
-  empty: Nobody restored it
+    rows: of velero.io.v1.restores
+    button "Open": open
+  when empty: Nobody restored it
 ```
 
 </details>
@@ -4516,7 +4538,10 @@ detailTab "Backup"
   button "Restore": dialog
   button "Get the log": apply, disabled, loading
   button "Download the log": external, disabled, loading
-  table: loading
+  table "Restores": Name | Phase | Started | Errors | Warnings
+    rows: of velero.io.v1.restores
+    button "Open": open
+  when empty: Nobody restored it
 ```
 
 </details>
@@ -4540,7 +4565,9 @@ detailTab "Backup"
   button "Restore": dialog, disabled Only a backup that ended can be restored
   button "Get the log": apply, disabled The log is there when the backup ended
   table "Restores": Name | Phase | Started | Errors | Warnings
-  empty: Nobody restored it
+    rows: of velero.io.v1.restores
+    button "Open": open
+  when empty: Nobody restored it
 ```
 
 </details>
@@ -4577,7 +4604,9 @@ detailTab "Backup"
   button "Restore": dialog, disabled Only a backup that ended can be restored
   button "Get the log": apply, disabled The log is there when the backup ended
   table "Restores": Name | Phase | Started | Errors | Warnings
-  empty: Nobody restored it
+    rows: of velero.io.v1.restores
+    button "Open": open
+  when empty: Nobody restored it
 ```
 
 </details>

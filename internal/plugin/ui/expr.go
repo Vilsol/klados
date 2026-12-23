@@ -46,6 +46,11 @@ type Expr struct {
 	// expression names the object a feature reads or an action changes: the
 	// evaluator and RunAction accept no other kind (CheckTarget, CheckObject).
 	Target string `json:"target,omitempty"`
+	// Compared, for the filter of a view with args, are its comparisons with them,
+	// and Rest is what else has to be true, "" for nothing: only that is one of the
+	// kind's cells, and never the filter as a whole.
+	Compared []Comparison `json:"compared,omitempty"`
+	Rest     string       `json:"rest,omitempty"`
 	// Data, Lets and Views name the data sources, let names and views the
 	// expression reads (data.<name>, let.<name>, views.<name>); "" means
 	// one chosen at run time (data[x]), that is any of them.

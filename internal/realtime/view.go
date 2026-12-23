@@ -201,7 +201,8 @@ type Views interface {
 // about 2% of its rows.
 //
 // It requires SortCellID(Sort.ColumnID) and, with a CEL filter,
-// CELCellID(Filter.CEL) from the Projector for its lifetime. For a declared
+// CELCellID(Filter.CEL), and the cells of that kind which FilterCell terms name,
+// from the Projector for its lifetime. For a declared
 // column the sort cell already exists (see Projector), so a sort change
 // costs one re-sort and no backfill. While those
 // cells are CellPending (a backfill is running), the Record counts as not

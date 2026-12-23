@@ -1285,8 +1285,8 @@ A Kubernetes quantity.
 | Field | Type | Default |
 |---|---|---|
 | `quantity` | `CEL<string or quantity>` | required |
-| `unit` | `cpu`, `bytes`, `count`, `auto` | `auto`, from the suffix (`m` → cpu, `Ki`/`M`/… → bytes) |
-| `base` | `binary`, `decimal` | `binary` for bytes |
+| `unit` | `cpu`, `bytes`, `count`, `auto`, or an expression that gives one **(1.1)**: a table of all resources has another in each row | `auto`, from the suffix (`m` → cpu, `Ki`/`M`/… → bytes) |
+| `base` | `binary`, `decimal`, or an expression **(1.1)** | `binary` for bytes |
 | `of` | `CEL<string or quantity>` | none; draws "1.5 / 4 GiB" |
 
 - **Format:** CPU below 1 core reads `250m`, above reads `1.5 cores`.
@@ -1912,7 +1912,8 @@ A view:
 | `ownerUid` | `CEL<string>` | none |
 | `names` | `CEL<list<string>>` | none |
 | `fieldSelector` | only the selectors the engine allow-lists (`involvedObject.uid=…` for Events) | none |
-| `filter` | `CEL<bool>` over the row only, the same for every panel | none |
+| `filter` | `CEL<bool>` over the row, and `args` | none |
+| `args` **(1.1)** | map of name → `CEL` over the panel's object, `host` and `params` | none |
 | `facets` | map of name → `CEL` over the row | none; `views.<v>.facets.<name>` is a map of value → count (top 50), and `views.<v>.missing.<name>` how many rows it leaves out |
 | `sums` | map of name → `CEL<number or quantity>` over the row, or `{of, by}` **(1.1)** | none; `views.<v>.sums.<name>`, and `views.<v>.missing.<name>` how many rows it leaves out. With `by`, a map of its values → the sum of `of` (the 50 largest) |
 
@@ -1924,6 +1925,13 @@ How a view maps onto the engine:
   `FIELD_NAME` already exist in `realtime.proto`. So no expression is
   compiled per object.
 - `filter`, `facets` and `sums` read only the row. They are cells.
+- **`args`** scope a filter by a value of the object:
+  `filter: "spec.nodeName == args.node && status.phase != 'Failed'"` with
+  `args: {node: metadata.name}`. They are allowed only as `<value of the row> == args.x`
+  or `<value of the row> in args.x` (a list, of which the first 500 count), joined with
+  `&&`: the row's side is a cell that all panels share, and the engine compares it with a
+  constant (`FIELD_CELL`), as text. So no value of an object is ever part of an
+  expression, and another node costs no backfill. [code: `ui/view_args.go`]
 - `count`, `facets`, `sums` and `missing` are over the rows of the view: its
   scope and its `filter`. They follow every change, and cost a change the same
   whatever the number of rows, so a badge or a status bar can stand on them. One
@@ -3872,7 +3880,7 @@ their arguments.
 | `byteCount(dyn) -> int` | `byteCount('1Gi')` | `1073741824` |
 | `ratio(a, b) -> double` | `ratio(status.used.cpu, status.hard.cpu)` | quantities or numbers; 0 when b is 0 |
 | `percent(a, b) -> int` | `percent(3, 4)` | `75` |
-| `formatQuantity(dyn, string unit = 'auto') -> string` | `formatQuantity('1536Mi')` | the unit is `auto`, `binary`, `decimal` or `cores` |
+| `formatQuantity(dyn, string unit = 'auto') -> string` | `formatQuantity('1536Mi')` | the unit is `auto`, `bytes` (or `binary`), `decimal`, `cpu` (or `cores`) or `count` |
 
 **Conditions**
 

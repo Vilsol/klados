@@ -61,5 +61,25 @@
   {"role":"button","name":"Restore"},
   {"role":"button","name":"Get the log","description":"Not available now","disabled":true},
   {"role":"button","name":"Download the log","description":"Not available now","disabled":true},
-  {"role":"img","name":"Loading","busy":true}
+  "Restores",
+  {"role":"searchbox","name":"Search Restores"},
+  {"role":"grid","name":"Restores","busy":true,"children":[
+    {"role":"row","children":[
+      {"role":"columnheader","sort":"ascending","children":[
+        {"role":"button","name":"Name"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Phase"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Started"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Errors"}
+      ]},
+      {"role":"columnheader","sort":"none","children":[
+        {"role":"button","name":"Warnings"}
+      ]}
+    ]}
+  ]}
 ]

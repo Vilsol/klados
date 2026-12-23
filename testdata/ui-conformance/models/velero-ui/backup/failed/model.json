@@ -164,45 +164,155 @@
     {
       "t": "table",
       "k": "4",
-      "source": "rows",
+      "source": "view",
       "title": "Restores",
-      "total": 0,
       "columns": [
         {
           "id": "name",
           "label": "Name",
           "align": "start",
-          "width": "auto"
+          "width": "auto",
+          "sortable": true,
+          "cell": {
+            "t": "ref",
+            "main": "ref",
+            "parts": {
+              "ref": "cel:ref('velero.io.v1.restores', metadata.namespace, metadata.name)"
+            },
+            "options": {
+              "empty": "—"
+            }
+          },
+          "sort": "cel:metadata.name"
         },
         {
           "id": "phase",
           "label": "Phase",
           "align": "start",
-          "width": "auto"
+          "width": "auto",
+          "sortable": true,
+          "cell": {
+            "t": "badge",
+            "main": "badge",
+            "parts": {
+              "badge": "cel:status.?phase.orValue('New')",
+              "tone": "cel:toneOf(status.?phase.orValue('New'))"
+            },
+            "options": {
+              "empty": "—",
+              "variant": "pill"
+            }
+          },
+          "sort": "cel:status.?phase.orValue('New')"
         },
         {
           "id": "started",
           "label": "Started",
           "align": "end",
-          "width": "auto"
+          "width": "auto",
+          "sortable": true,
+          "cell": {
+            "t": "time",
+            "main": "time",
+            "parts": {
+              "time": "cel:status.?startTimestamp.orValue('')"
+            },
+            "options": {
+              "empty": "—",
+              "format": "relative"
+            }
+          },
+          "sort": "cel:status.?startTimestamp.orValue('')"
         },
         {
           "id": "errors",
           "label": "Errors",
           "align": "end",
-          "width": "auto"
+          "width": "auto",
+          "sortable": true,
+          "cell": {
+            "t": "number",
+            "main": "number",
+            "parts": {
+              "number": "cel:status.?errors.orValue(0)"
+            },
+            "options": {
+              "empty": "—"
+            }
+          },
+          "sort": "cel:status.?errors.orValue(0)"
         },
         {
           "id": "warnings",
           "label": "Warnings",
           "align": "end",
-          "width": "auto"
+          "width": "auto",
+          "sortable": true,
+          "cell": {
+            "t": "number",
+            "main": "number",
+            "parts": {
+              "number": "cel:status.?warnings.orValue(0)"
+            },
+            "options": {
+              "empty": "—"
+            }
+          },
+          "sort": "cel:status.?warnings.orValue(0)"
         }
       ],
-      "rows": [],
-      "search": false,
+      "view": {
+        "query": {
+          "columnIds": [
+            "cel:ref('velero.io.v1.restores', metadata.namespace, metadata.name)",
+            "cel:metadata.name",
+            "cel:status.?phase.orValue('New')",
+            "cel:toneOf(status.?phase.orValue('New'))",
+            "cel:status.?startTimestamp.orValue('')",
+            "cel:status.?errors.orValue(0)",
+            "cel:status.?warnings.orValue(0)"
+          ],
+          "context": "k0a1b2c3d4e",
+          "filter": {
+            "terms": [
+              {
+                "field": "FIELD_CELL",
+                "key": "cel:spec.?backupName.orValue('')",
+                "values": [
+                  "nightly-20261220"
+                ]
+              }
+            ]
+          },
+          "gvr": "velero.io.v1.restores",
+          "namespaces": [
+            "velero"
+          ]
+        },
+        "columnIds": [
+          "cel:ref('velero.io.v1.restores', metadata.namespace, metadata.name)",
+          "cel:metadata.name",
+          "cel:status.?phase.orValue('New')",
+          "cel:toneOf(status.?phase.orValue('New'))",
+          "cel:status.?startTimestamp.orValue('')",
+          "cel:status.?errors.orValue(0)",
+          "cel:status.?warnings.orValue(0)"
+        ]
+      },
+      "defaultSort": {
+        "column": "name"
+      },
+      "search": true,
       "select": "none",
-      "empty": "Nobody restored it"
+      "empty": "Nobody restored it",
+      "onRowClick": {
+        "t": "action",
+        "k": "4:onRowClick",
+        "id": "open",
+        "label": "Open",
+        "kind": "open",
+        "mutates": false
+      }
     }
   ]
 }

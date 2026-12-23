@@ -6,6 +6,7 @@ import {numberText, parseQuantity, quantityText} from "./numbers";
 
 type Spec = NonNullable<TableColumn["cell"]>;
 type Unit = "cpu" | "bytes" | "count" | "auto";
+const UNITS = new Set<string>(["cpu", "bytes", "count", "auto"]);
 
 const TONES = new Set<unknown>(["neutral", "ok", "warn", "error", "info"]);
 
@@ -111,7 +112,10 @@ export function columnValue(spec: Spec, cell: (id: string) => Cell | undefined):
     }
     case "quantity": {
       const q = parseQuantity(raw);
-      return q ? {t: "quantity", ...base, value: q.value, raw: String(raw), ...textual(quantityText(q, spec.options.unit, spec.options.base))} : wrong("a quantity");
+      if (!UNITS.has(text("unit") ?? "auto")) {
+        return wrong(`shown in ${text("unit")}: a unit is cpu, bytes, count or auto`);
+      }
+      return q ? {t: "quantity", ...base, value: q.value, raw: String(raw), ...textual(quantityText(q, text("unit") as Unit, text("base") as typeof spec.options.base))} : wrong("a quantity");
     }
     case "progress": {
       const label = text("label");
@@ -128,10 +132,11 @@ export function columnValue(spec: Spec, cell: (id: string) => Cell | undefined):
         : {t: "progress", ...base, fraction: max > 0 ? Math.min(1, Math.max(0, value / max)) : 0, label, indeterminate};
     }
     case "meter": {
-      const {unit, thresholds, markers} = spec.options;
+      const {thresholds, markers} = spec.options;
+      const unit = text("unit") as Unit;
       const value = parseQuantity(raw);
       const max = parseQuantity(read("meter.max"));
-      if (!value || !max) {
+      if (!value || !max || !UNITS.has(unit ?? "auto")) {
         return isEmpty(read("meter.max")) ? empty : wrong("a number");
       }
       const min = parseQuantity(read("meter.min"))?.value ?? 0;
@@ -143,7 +148,7 @@ export function columnValue(spec: Spec, cell: (id: string) => Cell | undefined):
         min,
         max: max.value,
         fraction: fraction(value.value),
-        label: text("label") ?? `${quantityText(value, unit as Unit)} / ${quantityText(max, unit as Unit)}`,
+        label: text("label") ?? `${quantityText(value, unit)} / ${quantityText(max, unit)}`,
         thresholds,
         markers: markers?.flatMap((m, i) => {
           const at = parseQuantity(read(`markers.${i}.at`));

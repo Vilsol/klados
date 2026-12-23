@@ -1,0 +1,3 @@
+ui/tab.yaml:1:9: /schema: ui/tab.yaml needs klados vocabulary 1.1 (args, unit as an expression), but says ui/1.0; write schema: ui/1.1, so that an older klados can say what it lacks
+ui/tab.yaml:9:14: /views/starts/filter: a view compares args only as `<value of the row> == args.<name>` or `<value of the row> in args.<name>`, joined with &&: the engine compares constants with cells; write it as one of these, or compute the value in args
+ui/tab.yaml:13:14: /views/typo/filter: args.nod is not an argument of this view; did you mean node?

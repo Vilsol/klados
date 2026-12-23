@@ -199,7 +199,7 @@ func (c *ViewCell) Read(rec *realtime.Record) Said {
 		}
 		return said(text)
 	case "quantity":
-		text, _, err := ui.CellQuantity(v, c.Options.Unit, c.Options.Base)
+		text, _, err := ui.CellQuantity(v, word("unit", c.Options.Unit), word("base", c.Options.Base))
 		if err != nil {
 			return wrong
 		}
@@ -207,7 +207,7 @@ func (c *ViewCell) Read(rec *realtime.Record) Said {
 	case "progress":
 		return c.progress(v, out, read, word("label", c.Options.Label), wrong)
 	case "meter":
-		return c.meter(v, out, read, word("label", c.Options.Label), wrong)
+		return c.meter(v, out, read, word("label", c.Options.Label), word("unit", c.Options.Unit), wrong)
 	case "ref":
 		ref := refOf(v)
 		if ref == nil {
@@ -302,12 +302,12 @@ func (c *ViewCell) progress(v any, out list.Cell, read func(string) any, label s
 	return Said{Cell: out}
 }
 
-func (c *ViewCell) meter(v any, out list.Cell, read func(string) any, label string, wrong Said) Said {
+func (c *ViewCell) meter(v any, out list.Cell, read func(string) any, label, unit string, wrong Said) Said {
 	if ui.CellEmpty(read("meter.max")) {
 		return Said{Cell: list.Cell{Kind: list.Unavailable, Text: Clean(c.Options.Empty)}}
 	}
-	have, value, err := ui.CellQuantity(v, c.Options.Unit, "")
-	all, most, err2 := ui.CellQuantity(read("meter.max"), c.Options.Unit, "")
+	have, value, err := ui.CellQuantity(v, unit, "")
+	all, most, err2 := ui.CellQuantity(read("meter.max"), unit, "")
 	if err != nil || err2 != nil {
 		return wrong
 	}

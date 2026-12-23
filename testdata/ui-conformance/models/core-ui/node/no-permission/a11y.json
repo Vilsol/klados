@@ -1,13 +1,5 @@
 [
-  {"role":"field","name":"CPU requested","children":[
-    {"role":"img","name":"Error","description":"data source pods failed: pods is forbidden: User \"dev\" cannot list resource \"pods\" in API group \"\" at the cluster scope"}
-  ]},
-  {"role":"field","name":"Memory requested","children":[
-    {"role":"img","name":"Error","description":"data source pods failed: pods is forbidden: User \"dev\" cannot list resource \"pods\" in API group \"\" at the cluster scope"}
-  ]},
-  {"role":"field","name":"Pods","children":[
-    {"role":"img","name":"Error","description":"data source pods failed: pods is forbidden: User \"dev\" cannot list resource \"pods\" in API group \"\" at the cluster scope"}
-  ]},
+  "What its pods ask for is not known, as you may not list the pods of all namespaces.",
   "Capacity",
   {"role":"grid","name":"Capacity","children":[
     {"role":"row","children":[
@@ -29,7 +21,7 @@
         {"role":"text","name":"3.92 cores","description":"3920m"}
       ]},
       {"role":"gridcell","children":[
-        "4"
+        "4 cores"
       ]}
     ]},
     {"role":"row","children":[
@@ -37,7 +29,7 @@
         "ephemeral-storage"
       ]},
       {"role":"gridcell","children":[
-        {"role":"text","name":"92.3G","description":"92346123456"}
+        {"role":"text","name":"86 GiB","description":"92346123456"}
       ]},
       {"role":"gridcell","children":[
         {"role":"text","name":"100 GiB","description":"100Gi"}

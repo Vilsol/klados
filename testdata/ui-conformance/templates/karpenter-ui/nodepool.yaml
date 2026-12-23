@@ -1,5 +1,5 @@
 # Row 34 of docs/PLUGIN_UI.md, section 12: a Karpenter NodePool with its NodeClaims.
-schema: ui/1.0
+schema: ui/1.1
 slot: detailTab
 id: nodepool
 label: Capacity
@@ -9,6 +9,7 @@ views:
     gvr: karpenter.sh.v1.nodeclaims
     labelSelector: "{'karpenter.sh/nodepool': metadata.name}"
     facets: {ready: "conditionStatus(self, 'Ready')", drifted: "conditionStatus(self, 'Drifted')"}
+    sums: {cores: {of: "status.?capacity.?cpu.orValue('0')", by: "metadata.?labels[?'node.kubernetes.io/instance-type'].orValue('unknown')"}}
 let:
   limits: "spec.?limits.orValue({})"
   used: "status.?resources.orValue({})"
@@ -29,15 +30,24 @@ blocks:
           tone: warn
         - when: size(let.limits) > 0
           table:
-            rows: "let.limits.transformList(k, v, {'name': k, 'limit': v, 'used': let.used[?k].orValue('0')})"
+            rows: "let.limits.transformList(k, v, {'name': k, 'limit': v, 'used': let.used[?k].orValue('0'), 'unit': k == 'cpu' ? 'cpu' : k == 'nodes' || k == 'pods' ? 'count' : 'bytes'})"
             columns:
               - {label: Resource, value: {text: row.name, mono: true, maxLines: 0}}
-              - {label: Used, value: {quantity: row.used}}
-              - {label: Limit, value: {quantity: row.limit}}
+              - {label: Used, value: {quantity: row.used, unit: row.unit}}
+              - {label: Limit, value: {quantity: row.limit, unit: row.unit}}
               - label: Share
                 value:
                   meter: {value: row.used, max: row.limit}
                   label: "${percent(row.used, row.limit)}%"
+  - when: "views.claims.state != 'forbidden' && views.claims.count > 0"
+    table:
+      title: Capacity by instance type
+      rows: "views.claims.sums.cores.transformList(type, cpu, {'type': type, 'cpu': cpu})"
+      rowKey: row.type
+      defaultSort: {column: cpu, desc: true}
+      columns:
+        - {label: Instance type, value: {text: row.type, mono: true, maxLines: 0}}
+        - {label: CPU, value: {quantity: row.cpu, unit: cpu}}
   - section:
       title: Disruption
       blocks:

@@ -1,0 +1,17 @@
+schema: ui/1.0
+slot: detailTab
+id: t
+label: T
+gvr: apps.v1.deployments
+views:
+  starts:
+    gvr: apps.v1.deployments
+    filter: "metadata.name.startsWith(args.name)"
+    args: {name: metadata.name}
+  typo:
+    gvr: apps.v1.deployments
+    filter: "spec.nodeName == args.nod"
+    args: {node: metadata.name}
+blocks:
+  - text: "${views.starts.count} ${views.typo.count}"
+  - fields: {items: [{label: A, value: {quantity: spec.a, unit: "spec.kind"}}]}

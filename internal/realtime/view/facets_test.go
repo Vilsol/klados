@@ -288,25 +288,42 @@ func TestATallyNobodyReadsIsDropped(t *testing.T) {
 func TestCellFilterStates(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := fixture(t)
-		f.Proj.DefineCEL("phase", cellOf("phase", phaseCells))
+		f.Proj.SetColumns("core.v1.pods", []string{"metadata.name"})
 		f.Acquire(realtimetest.Key(""))
 		f.Live(realtimetest.Key(""), [4]string{"b", "ns", "b", "1"})
-		v, release := f.View(realtime.Query{Scope: pods(), Filter: realtime.Filter{Terms: []realtime.FilterTerm{cellTerm(false, phaseID, "Running")}}})
+		v, release := f.View(realtime.Query{Scope: pods(), Filter: realtime.Filter{Terms: []realtime.FilterTerm{cellTerm(false, "spec.n", "0")}}})
 		defer release()
 		synctest.Wait()
 		testza.AssertEqual(t, realtime.StateInvalidQuery, v.Status().State)
-		testza.AssertEqual(t, `there is no column "cel:phase"`, v.Status().Message)
+		testza.AssertEqual(t, `there is no column "spec.n"`, v.Status().Message)
 		testza.AssertEqual(t, 0, v.Window(realtime.WindowRequest{}).Total)
 
 		open := f.Proj.Gate("b")
-		f.Proj.SetColumns("core.v1.pods", append(slices.Clone(realtimetest.DefaultColumns), phaseID))
+		f.Proj.SetColumns("core.v1.pods", realtimetest.DefaultColumns)
 		synctest.Wait()
 		testza.AssertEqual(t, realtime.StateSyncing, v.Status().State)
 		testza.AssertEqual(t, 0, v.Window(realtime.WindowRequest{}).Total)
-		testza.AssertEqual(t, realtime.FacetRest{Pending: 1}, v.Facets([]realtime.FacetRequest{{Kind: realtime.FacetCell, Key: phaseID, Limit: 1}})[0].Rest)
+		testza.AssertEqual(t, realtime.FacetRest{Pending: 1}, v.Facets([]realtime.FacetRequest{{Kind: realtime.FacetCell, Key: "spec.n", Limit: 1}})[0].Rest)
 		open()
 		synctest.Wait()
 		testza.AssertEqual(t, realtime.StateLive, v.Status().State)
 		testza.AssertEqual(t, 1, v.Window(realtime.WindowRequest{}).Total)
+	})
+}
+
+// What a filter compares a constant with may be a cell of its own, which nobody
+// else has to ask for.
+func TestACellFilterAsksForItsCell(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := fixture(t)
+		f.Proj.DefineCEL("phase", cellOf("phase", phaseCells))
+		f.Acquire(realtimetest.Key(""))
+		f.Live(realtimetest.Key(""), [4]string{"b", "ns", "b", "1"})
+		v, release := f.View(realtime.Query{Scope: pods(), Filter: realtime.Filter{Terms: []realtime.FilterTerm{cellTerm(false, phaseID, "Running", "a")}}})
+		synctest.Wait()
+		testza.AssertEqual(t, realtime.StateLive, v.Status().State)
+		testza.AssertEqual(t, 1, v.Window(realtime.WindowRequest{}).Total)
+		testza.AssertEqual(t, 1, f.Proj.Required("core.v1.pods", phaseID))
+		release()
 	})
 }

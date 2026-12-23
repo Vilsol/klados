@@ -450,8 +450,9 @@ func conformanceSet(t testing.TB, name string) *Set {
 	}
 	set := loadPlugin(t, plugin(t, files), manifest(t, conformanceManifests[name]))
 	testza.AssertEqual(t, "", problemLines(slices.DeleteFunc(slices.Clone(set.Problems), func(p Problem) bool {
-		// A report of more than 65 results may fail, and is then counted as left out.
-		return p.File == "ui/overview.yaml" && p.Path == "/views/reports/facets/policy" && strings.Contains(p.Message, "its worst case may cost")
+		// Of a list with more than about 50 items, more than a pod has containers or
+		// a report results, such a cell may fail, and is then counted as left out.
+		return strings.HasPrefix(p.Path, "/views/") && strings.Contains(p.Message, "its worst case may cost")
 	})))
 	return set
 }

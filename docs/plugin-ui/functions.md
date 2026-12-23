@@ -24,7 +24,7 @@ Expressions are [CEL](https://cel.dev). They have its standard library, optional
 | `byteCount(dyn) -> int` | `byteCount('1Gi')` | `1073741824` |  |
 | `ratio(a, b) -> double` | `ratio(status.used.cpu, status.hard.cpu)` | `0.25` | quantities or numbers; 0 when b is 0 |
 | `percent(a, b) -> int` | `percent(3, 4)` | `75` |  |
-| `formatQuantity(dyn, string unit = 'auto') -> string` | `formatQuantity('1536Mi')` | `"1.5 GiB"` | the unit is `auto`, `binary`, `decimal` or `cores` |
+| `formatQuantity(dyn, string unit = 'auto') -> string` | `formatQuantity('1536Mi')` | `"1.5 GiB"` | the unit is `auto`, `bytes` (or `binary`), `decimal`, `cpu` (or `cores`) or `count` |
 
 ## Conditions
 

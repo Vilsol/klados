@@ -143,6 +143,11 @@
     "SizeSML": { "enum": ["s", "m", "l"], "description": "A size word; the host maps it." },
     "ColumnWidth": { "enum": ["xs", "s", "m", "l", "xl", "auto"], "default": "auto", "description": "A column width word; the host maps it." },
     "Align": { "enum": ["start", "end", "center"], "description": "Horizontal alignment." },
+    "RowUnit": {
+      "type": "string", "minLength": 1, "x-cel": "string", "x-cel-since": "1.1", "x-words": ["cpu", "bytes", "count", "auto"],
+      "description": "How a quantity is formatted: cpu, bytes, count or auto as the bare word, where auto decides from the suffix (m is cpu, Ki, M and so on are bytes); anything else is a CEL expression yielding one of them.",
+      "examples": ["bytes", "row.name == 'cpu' ? 'cpu' : 'bytes'"]
+    },
     "QuantityUnit": { "enum": ["cpu", "bytes", "count", "auto"], "default": "auto", "description": "How a quantity is formatted; auto decides from the suffix (m is cpu, Ki, M and so on are bytes)." },
     "CodeLanguage": { "enum": ["yaml", "json", "toml", "shell", "ini", "text", "log"], "description": "Syntax for highlighting." },
     "CodeBlockLanguage": { "enum": ["yaml", "json", "toml", "shell", "ini", "text", "log", "auto"], "description": "Syntax for highlighting, auto to find it out." },
@@ -310,7 +315,8 @@
         "ownerUid": { "$ref": "#/$defs/CelString", "description": "Only objects this UID owns." },
         "names": { "$ref": "#/$defs/CelList", "description": "Only these names." },
         "fieldSelector": { "$ref": "#/$defs/Text", "description": "Only selectors the engine allow-lists, such as involvedObject.uid=${metadata.uid} for Events." },
-        "filter": { "$ref": "#/$defs/CelBool", "description": "Rows to keep; reads the row only." },
+        "filter": { "$ref": "#/$defs/CelBool", "description": "Rows to keep; reads the row only, and args in comparisons joined with &&: <value of the row> == args.x, or <value of the row> in args.x for a list.", "examples": ["spec.nodeName == args.node"] },
+        "args": { "$ref": "#/$defs/CelArgs", "x-since": "1.1", "description": "Constants for the filter; they may read the panel's object." },
         "facets": { "type": "object", "description": "Counts by value: views.<v>.facets.<name> is a map of value to count (top 50); views.<v>.missing.<name> is how many rows it leaves out. A list counts under each of its items, as often as it has it.", "patternProperties": { "^[A-Za-z_][A-Za-z0-9_]{0,62}$": { "$ref": "#/$defs/Cel" } }, "additionalProperties": false, "goJSONSchema": { "type": "map[string]Cel" } },
         "sums": { "type": "object", "description": "Sums over the rows of a number or a quantity: views.<v>.sums.<name>, exact, a quantity when one of them is; views.<v>.missing.<name> is how many rows it leaves out. With by, a map of value to sum.", "patternProperties": { "^[A-Za-z_][A-Za-z0-9_]{0,62}$": { "oneOf": [{ "$ref": "#/$defs/CelQuantity" }, { "$ref": "#/$defs/SumBy" }] } }, "additionalProperties": false, "goJSONSchema": { "type": "map[string]interface{}" } }
       },
@@ -505,8 +511,8 @@
       "$ref": "#/$defs/ValueShared", "required": ["quantity"], "unevaluatedProperties": false,
       "properties": {
         "quantity": { "$ref": "#/$defs/CelQuantity", "description": "The quantity." },
-        "unit": { "$ref": "#/$defs/QuantityUnit", "description": "cpu, bytes, count or auto." },
-        "base": { "enum": ["binary", "decimal"], "default": "binary", "description": "For bytes: KiB or kB." },
+        "unit": { "$ref": "#/$defs/RowUnit", "default": "auto", "description": "cpu, bytes, count or auto, or an expression that gives one of them." },
+        "base": { "type": "string", "minLength": 1, "x-cel": "string", "x-cel-since": "1.1", "x-words": ["binary", "decimal"], "default": "binary", "description": "For bytes: KiB (binary) or kB (decimal), or an expression that gives one of them." },
         "of": { "$ref": "#/$defs/CelQuantity", "description": "A total; draws \"1.5 / 4 GiB\"." }
       },
       "examples": [{ "quantity": "status.allocatable.memory" }]
@@ -550,7 +556,7 @@
         "thresholds": { "type": "array", "items": { "$ref": "#/$defs/Threshold" }, "default": [{ "at": 0.7, "tone": "warn" }, { "at": 0.9, "tone": "error" }], "description": "The tone from each fraction on." },
         "markers": { "type": "array", "items": { "$ref": "#/$defs/MeterMarker" }, "description": "Marks such as requests or desired replicas." },
         "label": { "$ref": "#/$defs/Text", "description": "Default: \"<value> / <max>\" formatted by unit." },
-        "unit": { "$ref": "#/$defs/QuantityUnit", "description": "As quantity.unit." }
+        "unit": { "$ref": "#/$defs/RowUnit", "default": "auto", "description": "As quantity.unit." }
       },
       "examples": [{ "meter": { "value": "status.currentReplicas", "min": "spec.minReplicas", "max": "spec.maxReplicas" }, "markers": [{ "at": "status.desiredReplicas", "label": "desired" }] }]
     },

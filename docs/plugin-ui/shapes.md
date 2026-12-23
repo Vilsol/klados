@@ -109,7 +109,8 @@ A host realtime View (section 4.6.1). Scope fields may read the panel's object a
 | `ownerUid` | CEL → string |  | Only objects this UID owns. |
 | `names` | CEL → list |  | Only these names. |
 | `fieldSelector` | text |  | Only selectors the engine allow-lists, such as involvedObject.uid=${metadata.uid} for Events. |
-| `filter` | CEL → bool |  | Rows to keep; reads the row only. |
+| `filter` | CEL → bool |  | Rows to keep; reads the row only, and args in comparisons joined with &&: <value of the row> == args.x, or <value of the row> in args.x for a list. |
+| `args` | map of name → CEL |  | Constants for the filter; they may read the panel's object. Since 1.1. |
 | `facets` | map of name → CEL |  | Counts by value: views.<v>.facets.<name> is a map of value to count (top 50); views.<v>.missing.<name> is how many rows it leaves out. A list counts under each of its items, as often as it has it. |
 | `sums` | map of name → CEL → quantity or object |  | Sums over the rows of a number or a quantity: views.<v>.sums.<name>, exact, a quantity when one of them is; views.<v>.missing.<name> is how many rows it leaves out. With by, a map of value to sum. |
 

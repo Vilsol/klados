@@ -1,15 +1,12 @@
 # Row 33 of docs/PLUGIN_UI.md, section 12: a Velero Backup. Its log is a file in the
 # object store: Velero gives an address of it for a DownloadRequest.
-schema: ui/1.0
+schema: ui/1.1
 slot: detailTab
 id: backup
 label: Backup
 gvr: velero.io.v1.backups
 tick: 1m
 data:
-  restores:
-    lookupAll: {gvr: velero.io.v1.restores, namespace: metadata.namespace, filter: item.spec.backupName == args.name}
-    args: {name: metadata.name}
   log:
     lookup: {gvr: velero.io.v1.downloadrequests, namespace: metadata.namespace, name: metadata.name + '-log'}
 let:
@@ -59,15 +56,18 @@ blocks:
       - {id: open-log, label: Download the log, icon: download, when: "let.link != '' && t(data.log.status.expiration) >= host.now", external: let.link}
   - table:
       title: Restores
-      rows: data.restores
-      rowKey: row.metadata.uid
+      view:
+        gvr: velero.io.v1.restores
+        namespaces: "[metadata.namespace]"
+        filter: spec.?backupName.orValue('') == args.name
+        args: {name: metadata.name}
       empty: Nobody restored it
       columns:
-        - {label: Name, value: {ref: "ref('velero.io.v1.restores', row.metadata.namespace, row.metadata.name)"}}
-        - {label: Phase, value: {badge: "row.status.?phase.orValue('New')"}}
-        - {label: Started, value: {time: "row.status.?startTimestamp.orValue('')"}}
-        - {label: Errors, value: {number: "row.status.?errors.orValue(0)"}}
-        - {label: Warnings, value: {number: "row.status.?warnings.orValue(0)"}}
+        - {label: Name, value: {ref: "ref('velero.io.v1.restores', metadata.namespace, metadata.name)"}, sortBy: metadata.name}
+        - {label: Phase, value: {badge: "status.?phase.orValue('New')"}}
+        - {label: Started, value: {time: "status.?startTimestamp.orValue('')"}}
+        - {label: Errors, value: {number: "status.?errors.orValue(0)"}}
+        - {label: Warnings, value: {number: "status.?warnings.orValue(0)"}}
 dialogs:
   restore:
     title: "Restore ${metadata.name}"

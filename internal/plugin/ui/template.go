@@ -219,7 +219,11 @@ func (w *tw) childScope(owner, key string, parent *node, sc scope, path []string
 		return sc, false
 	case "View":
 		if key == "filter" || key == "facets" || key == "sums" {
-			return cellScope("a view's filter, facets and sums", w.viewGVR(parent)), false
+			s := cellScope("a view's filter, facets and sums", w.viewGVR(parent))
+			if key == "filter" && parent.has("args") {
+				s.items = []string{nArgs}
+			}
+			return s, false
 		}
 	case "LookupAll":
 		if key == "filter" {

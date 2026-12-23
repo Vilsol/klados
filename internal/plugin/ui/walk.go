@@ -273,6 +273,9 @@ func (w *tw) mapNode(n *node, m map[string]any, def string, path []string, sc sc
 	if inner.column != "" {
 		w.derivedCells(elem, n, path, inner)
 	}
+	if elem == "View" {
+		w.compared(n, path)
+	}
 }
 
 // since notes the use of an element or a field, called name when it has no name of
@@ -496,6 +499,9 @@ func (w *tw) scalar(n *node, m map[string]any, path []string, sc scope, owner, k
 				return
 			}
 			opts.words = ws
+		}
+		if since, ok := m["x-cel-since"].(string); ok {
+			w.needs(key+" as an expression", "ui/"+since)
 		}
 		w.compileSite(n, path, s, typ, sc, opts)
 		return

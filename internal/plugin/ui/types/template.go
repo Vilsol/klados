@@ -4102,6 +4102,25 @@ func (j *ReferencesSource) UnmarshalJSON(value []byte) error {
 // true for every data source, or the names to run again.
 type RefreshTargets interface{}
 
+// How a quantity is formatted: cpu, bytes, count or auto as the bare word, where
+// auto decides from the suffix (m is cpu, Ki, M and so on are bytes); anything
+// else is a CEL expression yielding one of them.
+type RowUnit string
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *RowUnit) UnmarshalJSON(value []byte) error {
+	type Plain RowUnit
+	var plain Plain
+	if err := json.Unmarshal(value, &plain); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(string(plain)) < 1 {
+		return fmt.Errorf("field %s length: must be >= %d", "", 1)
+	}
+	*j = RowUnit(plain)
+	return nil
+}
+
 // The vocabulary version the file needs: ui/1 or ui/1.N (section 9). The schema
 // accepts any minor of major 1; the loader refuses a file that uses an element
 // this host does not know, naming the version it needs.
@@ -5571,6 +5590,9 @@ func (j *ValueShared) UnmarshalJSON(value []byte) error {
 // and become constant filter terms; filter, facets and sums read only the row and
 // are cells.
 type View struct {
+	// Constants for the filter; they may read the panel's object.
+	Args *CelArgs `json:"args,omitempty"`
+
 	// Counts by value: views.<v>.facets.<name> is a map of value to count (top 50);
 	// views.<v>.missing.<name> is how many rows it leaves out. A list counts under
 	// each of its items, as often as it has it.
@@ -5580,7 +5602,8 @@ type View struct {
 	// involvedObject.uid=${metadata.uid} for Events.
 	FieldSelector *Text `json:"fieldSelector,omitempty"`
 
-	// Rows to keep; reads the row only.
+	// Rows to keep; reads the row only, and args in comparisons joined with &&:
+	// <value of the row> == args.x, or <value of the row> in args.x for a list.
 	Filter *CelBool `json:"filter,omitempty"`
 
 	// The kind; needs list and watch.

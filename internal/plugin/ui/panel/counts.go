@@ -223,11 +223,9 @@ func viewQuery(m map[string]any) realtime.Query {
 	terms, _ := filter["terms"].([]any)
 	for _, t := range terms {
 		term, _ := t.(map[string]any)
-		field := realtime.FilterLabel
-		if str(term, "field") == "FIELD_OWNER_UID" {
-			field = realtime.FilterOwnerUID
-		}
-		q.Filter.Terms = append(q.Filter.Terms, realtime.FilterTerm{Field: field, Value: str(term, "value")})
+		field := map[string]realtime.FilterField{"FIELD_LABEL": realtime.FilterLabel, "FIELD_OWNER_UID": realtime.FilterOwnerUID, "FIELD_CELL": realtime.FilterCell}[str(term, "field")]
+		values, _ := term["values"].([]string)
+		q.Filter.Terms = append(q.Filter.Terms, realtime.FilterTerm{Field: field, Value: str(term, "value"), Key: str(term, "key"), Values: values})
 	}
 	return q
 }
