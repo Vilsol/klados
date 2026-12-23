@@ -13,7 +13,7 @@ import (
 // other.
 func check(t *testing.T, n int, edges []Edge, down bool) Layout {
 	t.Helper()
-	l := Layered(n, edges, down, false)
+	l := Layered(n, edges, down)
 	if len(l.Nodes) != n || len(l.Paths) != len(edges) || len(l.Labels) != len(edges) {
 		t.Fatalf("%d nodes, %d paths, %d labels", len(l.Nodes), len(l.Paths), len(l.Labels))
 	}
@@ -55,7 +55,7 @@ func both(t *testing.T, n int, edges []Edge) (lr, tb Layout) {
 }
 
 func TestLayered_LayersFollowTheEdges(t *testing.T) {
-	edges := []Edge{{0, 1}, {1, 2}, {0, 2}, {2, 3}}
+	edges := []Edge{{From: 0, To: 1}, {From: 1, To: 2}, {From: 0, To: 2}, {From: 2, To: 3}}
 	lr, tb := both(t, 4, edges)
 	for _, e := range edges {
 		testza.AssertTrue(t, lr.Nodes[e.From].X+BoxWidth < lr.Nodes[e.To].X)
@@ -68,31 +68,46 @@ func TestLayered_LayersFollowTheEdges(t *testing.T) {
 }
 
 func TestLayered_AParentIsInTheMiddle(t *testing.T) {
-	lr, tb := both(t, 4, []Edge{{0, 1}, {0, 2}, {0, 3}})
+	lr, tb := both(t, 4, []Edge{{From: 0, To: 1}, {From: 0, To: 2}, {From: 0, To: 3}})
 	testza.AssertEqual(t, lr.Nodes[2].Y, lr.Nodes[0].Y)
 	testza.AssertEqual(t, tb.Nodes[2].X, tb.Nodes[0].X)
 }
 
 func TestLayered_Crossings(t *testing.T) {
 	// 0 and 1 lead to the nodes in the other order than they stand.
-	lr, _ := both(t, 4, []Edge{{0, 3}, {1, 2}})
+	lr, _ := both(t, 4, []Edge{{From: 0, To: 3}, {From: 1, To: 2}})
 	testza.AssertEqual(t, lr.Nodes[0].Y, lr.Nodes[3].Y)
-	lr, _ = both(t, 5, []Edge{{0, 1}, {0, 2}, {1, 4}, {2, 3}})
+	lr, _ = both(t, 5, []Edge{{From: 0, To: 1}, {From: 0, To: 2}, {From: 1, To: 4}, {From: 2, To: 3}})
 	testza.AssertEqual(t, lr.Nodes[1].Y < lr.Nodes[2].Y, lr.Nodes[4].Y < lr.Nodes[3].Y)
 }
 
+// The words of lines that lead to one node stand beside or under each other.
+func TestLayered_WordsApart(t *testing.T) {
+	for _, down := range []bool{false, true} {
+		edges := []Edge{{0, 3, 100}, {1, 3, 100}, {2, 3, 100}, {0, 4, 100}, {4, 3, 60}}
+		l := check(t, 5, edges, down)
+		for i, a := range l.Labels {
+			for j, b := range l.Labels[:i] {
+				if abs(int(a.Y-b.Y)) < 13 && abs(int(a.X-b.X)) < 79 {
+					t.Errorf("down %t: the words %d and %d overlap: %v %v", down, i, j, a, b)
+				}
+			}
+		}
+	}
+}
+
 func TestLayered_CirclesAndLoops(t *testing.T) {
-	lr, _ := both(t, 3, []Edge{{0, 1}, {1, 2}, {2, 0}, {1, 1}, {1, 0}})
+	lr, _ := both(t, 3, []Edge{{From: 0, To: 1}, {From: 1, To: 2}, {From: 2, To: 0}, {From: 1, To: 1}, {From: 1, To: 0}})
 	testza.AssertTrue(t, lr.Nodes[0].X < lr.Nodes[1].X && lr.Nodes[1].X < lr.Nodes[2].X)
 	// There and back are two lines.
 	testza.AssertNotEqual(t, lr.Paths[0][0].Y, lr.Paths[4][3].Y)
-	both(t, 1, []Edge{{0, 0}})
-	both(t, 2, []Edge{{0, 1}, {0, 1}, {1, 0}, {1, 0}})
+	both(t, 1, []Edge{{From: 0, To: 0}})
+	both(t, 2, []Edge{{From: 0, To: 1}, {From: 0, To: 1}, {From: 1, To: 0}, {From: 1, To: 0}})
 }
 
 func TestLayered_Parts(t *testing.T) {
 	both(t, 0, nil)
-	lr, _ := both(t, 9, []Edge{{0, 1}, {2, 3}})
+	lr, _ := both(t, 9, []Edge{{From: 0, To: 1}, {From: 2, To: 3}})
 	testza.AssertEqual(t, []int{0, 1, 2, 3, 4, 5, 6, 7, 8}, lr.Order)
 	// Single nodes fill rows.
 	testza.AssertEqual(t, lr.Nodes[4].Y, lr.Nodes[5].Y)
@@ -101,14 +116,14 @@ func TestLayered_Parts(t *testing.T) {
 
 func TestLayered_IsDeterministic(t *testing.T) {
 	n, edges := dense(120, 600, 7)
-	testza.AssertEqual(t, Layered(n, edges, false, true), Layered(n, edges, false, true))
+	testza.AssertEqual(t, Layered(n, edges, false), Layered(n, edges, false))
 }
 
 func dense(n, m int, seed uint64) (int, []Edge) {
 	r := rand.New(rand.NewPCG(seed, 0))
 	edges := make([]Edge, m)
 	for i := range edges {
-		edges[i] = Edge{r.IntN(n), r.IntN(n)}
+		edges[i] = Edge{r.IntN(n), r.IntN(n), float64(r.IntN(120))}
 	}
 	return n, edges
 }
@@ -116,10 +131,10 @@ func dense(n, m int, seed uint64) (int, []Edge) {
 func chain(n, m int) (int, []Edge) {
 	var edges []Edge
 	for i := 1; i < n; i++ {
-		edges = append(edges, Edge{i - 1, i})
+		edges = append(edges, Edge{From: i - 1, To: i})
 	}
 	for i := 0; len(edges) < m; i++ {
-		edges = append(edges, Edge{i % (n / 3), n - 1 - i%(n/4)})
+		edges = append(edges, Edge{From: i % (n / 3), To: n - 1 - i%(n/4)})
 	}
 	return n, edges
 }
@@ -127,7 +142,7 @@ func chain(n, m int) (int, []Edge) {
 func star(n, _ int) (int, []Edge) {
 	var edges []Edge
 	for i := 1; i < n; i++ {
-		edges = append(edges, Edge{0, i})
+		edges = append(edges, Edge{From: 0, To: i})
 	}
 	return n, edges
 }
@@ -150,7 +165,7 @@ func FuzzLayered(f *testing.F) {
 		n := 1 + int(nodes)
 		var edges []Edge
 		for i := 1; i < len(ends) && len(edges) < 1000; i += 2 {
-			edges = append(edges, Edge{int(ends[i-1]) % n, int(ends[i]) % n})
+			edges = append(edges, Edge{From: int(ends[i-1]) % n, To: int(ends[i]) % n})
 		}
 		both(t, n, edges)
 	})
@@ -167,7 +182,7 @@ func BenchmarkLayered(b *testing.B) {
 		b.Run(name, func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
-				Layered(n, edges, false, false)
+				Layered(n, edges, false)
 			}
 		})
 	}

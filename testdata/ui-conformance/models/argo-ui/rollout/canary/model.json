@@ -79,11 +79,6 @@
             {
               "k": "argoproj.io.v1alpha1.rollouts|shop|checkout",
               "label": "checkout",
-              "value": {
-                "t": "text",
-                "state": "empty",
-                "empty": "—"
-              },
               "ref": {
                 "gvr": "argoproj.io.v1alpha1.rollouts",
                 "kind": "Rollout",

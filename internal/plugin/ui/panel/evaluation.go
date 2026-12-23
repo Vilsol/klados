@@ -79,7 +79,7 @@ type evaluation struct {
 	queries map[string]ui.MetricQuery
 	// What its trees and graphs walk through, by request key.
 	reads map[string]ui.SourceRequest
-	uid     string
+	uid   string
 	// The newest inputs; the last result for the object with uid, and what it
 	// was drawn from.
 	bindings *ui.Bindings

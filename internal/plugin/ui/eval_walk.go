@@ -238,6 +238,15 @@ func (ev *ev) nodeLook(n *pnode, s *bind, e *el) (label, tone string, ref *Ref) 
 	return label, tone, ref
 }
 
+// beside is the value of a node, nil for an empty one: of nodes of several kinds
+// not all have one.
+func (ev *ev) beside(f *field, s *bind, key string) *Value {
+	if v := ev.value(f, s, valueCtx{key: key}); v != nil && v.State != stateEmpty {
+		return v
+	}
+	return nil
+}
+
 // walkTree draws the walk of a tree's source: each object once, below the first
 // that leads to it.
 func (ev *ev) walkTree(b *Block, t *pnode, s *bind, budget int) *Block {
@@ -261,7 +270,7 @@ func (ev *ev) walkTree(b *Block, t *pnode, s *bind, budget int) *Block {
 			if e.failed() {
 				return tn
 			}
-			tn.Value = ev.value(nodeN.get("value"), is, valueCtx{key: b.K + "[" + n.key + "]"})
+			tn.Value = ev.beside(nodeN.get("value"), is, b.K+"["+n.key+"]")
 		}
 		if n.why != "" {
 			tn.Detail, tn.Tone = ev.out(n.why), "warn"

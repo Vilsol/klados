@@ -31,9 +31,8 @@
   {"role":"region","name":"Revisions","children":[
     {"role":"heading","name":"Revisions","level":3},
     {"role":"tree","name":"Tree","children":[
-      {"role":"treeitem","name":"checkout","description":"—","expanded":true,"selected":false,"children":[
-        {"role":"link","name":"checkout","description":"Rollout"},
-        "—"
+      {"role":"treeitem","name":"checkout","expanded":true,"selected":false,"children":[
+        {"role":"link","name":"checkout","description":"Rollout"}
       ]},
       {"role":"treeitem","name":"Revision 1","description":"1 pod","expanded":true,"selected":false,"children":[
         {"role":"link","name":"Revision 1","description":"ReplicaSet"},

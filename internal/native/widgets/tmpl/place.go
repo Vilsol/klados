@@ -331,21 +331,35 @@ func (p *Panel) sight(ctx gui.EventCtx) {
 	if p.sighted = w.FocusID(); w.IsHovered(s.ID) {
 		return
 	}
+	const edge = 8
+	by := func(at, size, from, room float32) float32 {
+		above, below := from+edge-at, at+size-(from+room-edge)
+		if above > 0 || below > 0 {
+			return max(above, -below)
+		}
+		return 0
+	}
+	x, y := s.X, s.Y
 	for up := ctx.Layout.Parent; up != nil; up = up.Parent {
 		box := up.Shape
 		if !box.Scrollable {
 			continue
 		}
-		const edge = 8
-		above, below := box.Y+edge-s.Y, s.Y+s.Height-(box.Y+box.Height-edge)
-		if above > 0 || below > 0 {
-			by, id := max(above, -below), box.ID
+		var dx, dy float32
+		if box.ScrollMode != gui.ScrollVerticalOnly {
+			dx = by(x, s.Width, box.X, box.Width)
+		}
+		if box.ScrollMode != gui.ScrollHorizontalOnly {
+			dy = by(y, s.Height, box.Y, box.Height)
+		}
+		if id := box.ID; dx != 0 || dy != 0 {
 			w.QueueCommand(func(w *gui.Window) {
-				w.ScrollVerticalBy(id, by)
+				w.ScrollHorizontalBy(id, dx)
+				w.ScrollVerticalBy(id, dy)
 				w.InvalidateLayout()
 			})
 		}
-		return
+		x, y = x+dx, y+dy
 	}
 }
 

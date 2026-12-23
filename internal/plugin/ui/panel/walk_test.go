@@ -99,7 +99,9 @@ blocks:
 
 func TestReferencesAreLive(t *testing.T) {
 	scene(t, map[string]string{"t": namedTab}, func(t *testing.T, w *world) {
-		names := func(names ...string) map[string]any { return map[string]any{"spec": map[string]any{"names": append([]string{}, names...)}} }
+		names := func(names ...string) map[string]any {
+			return map[string]any{"spec": map[string]any{"names": append([]string{}, names...)}}
+		}
 		at := func(name string) realtime.ObjectRef {
 			return realtime.ObjectRef{Context: "k1", GVR: "apps.v1.deployments", Namespace: "shop", Name: name}
 		}

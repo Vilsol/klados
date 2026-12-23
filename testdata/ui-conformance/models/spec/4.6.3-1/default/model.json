@@ -10,11 +10,6 @@
         {
           "k": "argoproj.io.v1alpha1.rollouts|shop|checkout",
           "label": "checkout",
-          "value": {
-            "t": "badge",
-            "state": "empty",
-            "empty": "—"
-          },
           "ref": {
             "gvr": "argoproj.io.v1alpha1.rollouts",
             "kind": "Rollout",
@@ -26,11 +21,6 @@
             {
               "k": "apps.v1.replicasets|shop|checkout-5f6d",
               "label": "checkout-5f6d",
-              "value": {
-                "t": "badge",
-                "state": "empty",
-                "empty": "—"
-              },
               "ref": {
                 "gvr": "apps.v1.replicasets",
                 "kind": "ReplicaSet",
@@ -60,11 +50,6 @@
             {
               "k": "apps.v1.replicasets|shop|checkout-8c7b",
               "label": "checkout-8c7b",
-              "value": {
-                "t": "badge",
-                "state": "empty",
-                "empty": "—"
-              },
               "ref": {
                 "gvr": "apps.v1.replicasets",
                 "kind": "ReplicaSet",

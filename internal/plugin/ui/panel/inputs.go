@@ -69,7 +69,7 @@ type inputs struct {
 	object  *reading // nil for a panel about no object
 	uid     string   // the object's, "" while there is none
 	output  ui.Output
-	unwatch func()              // the output of uid
+	unwatch func() // the output of uid
 	// What its data sources read, those in declared, and what its trees and graphs
 	// walk through, by request key.
 	data     map[string]*reading

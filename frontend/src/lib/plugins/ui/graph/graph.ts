@@ -21,7 +21,7 @@ export function head(path: number[]): string {
 
 /** A name in two parts, of which the first may be cut: the end tells the objects of one owner apart. */
 export function parts(label: string): [string, string] {
-  return label.length > 24 ? [label.slice(0, -10), label.slice(-10)] : [label, ""];
+  return label.length > 16 ? [label.slice(0, -10), label.slice(-10)] : [label, ""];
 }
 
 /** A label of an edge has room for so much. */

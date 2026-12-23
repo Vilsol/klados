@@ -213,7 +213,7 @@ detailTab "Rollout"
   field "Canary weight": 20% 20 / 100
   field "Phase": Paused (warn)
   section "Revisions"
-    node "checkout": —
+    node "checkout"
       node "Revision 1": 1 pod
         node "checkout-5f6d-abcde": Running, ok
       node "Revision 2": 2 pods

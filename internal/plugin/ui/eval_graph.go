@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"unicode/utf8"
 
 	"github.com/Vilsol/klados/internal/plugin/ui/graph"
 )
@@ -14,6 +15,10 @@ const (
 	MaxGraphEdges = 1_000
 	// layoutCost is what laying out a node or an edge costs at most.
 	layoutCost = 20
+	// labelRunes is how much renderers draw of the words of a line, labelRune how
+	// wide a letter of them is, about.
+	labelRunes = 20
+	labelRune  = 6
 	// coordBytes is a number of a path in the model.
 	coordBytes = 5
 )
@@ -77,9 +82,7 @@ func (ev *ev) graphNode(b *Block, n *pnode, s *bind, k string, e *el) *GraphNode
 		out.Group = ev.out(r.str())
 	}
 	if !e.failed() {
-		if out.Badge = ev.value(n.get("badge"), s, valueCtx{key: b.K + "[" + k + "]"}); out.Badge != nil && out.Badge.State == "empty" {
-			out.Badge = nil
-		}
+		out.Badge = ev.beside(n.get("badge"), s, b.K+"["+k+"]")
 	}
 	return out
 }
@@ -202,16 +205,15 @@ func (ev *ev) walkGraph(b *Block, g *pnode, s *bind, most int, e *el) {
 // layOut gives g its places, and its nodes and lines the order in which one
 // reads them.
 func (ev *ev) layOut(g *Graph) {
-	edges, labels := make([]graph.Edge, len(g.Edges)), false
+	edges := make([]graph.Edge, len(g.Edges))
 	for i, e := range g.Edges {
-		edges[i] = graph.Edge{From: e.From, To: e.To}
-		labels = labels || e.Label != ""
+		edges[i] = graph.Edge{From: e.From, To: e.To, Label: float64(min(utf8.RuneCountInString(e.Label), labelRunes) * labelRune)}
 	}
 	ev.spend(uint64(layoutCost * (len(g.Nodes) + len(edges))))
 	if ev.stopMsg != "" {
 		return
 	}
-	l := graph.Layered(len(g.Nodes), edges, g.Layout == "layered-tb", labels)
+	l := graph.Layered(len(g.Nodes), edges, g.Layout == "layered-tb")
 	g.Width, g.Height = int(l.Width), int(l.Height)
 	nodes, place := make([]*GraphNode, len(g.Nodes)), make([]int, len(g.Nodes))
 	for i, v := range l.Order {

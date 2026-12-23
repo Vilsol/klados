@@ -25,6 +25,8 @@ const (
 	backGap = 8
 	partGap = 32
 	margin  = 16
+	// labelHeight is that of a line of words at an edge.
+	labelHeight = 14
 	// rowWidth is how wide a row of parts that are not connected gets at least.
 	rowWidth = 4 * (BoxWidth + partGap)
 
@@ -35,7 +37,11 @@ const (
 )
 
 // Edge leads from one node to another, by their numbers.
-type Edge struct{ From, To int }
+type Edge struct {
+	From, To int
+	// Label is how wide its words are, 0 without any.
+	Label float64
+}
 
 type Point struct{ X, Y float64 }
 
@@ -50,7 +56,7 @@ type Layout struct {
 	// Paths are the edges as cubic Bézier curves: where one starts, and for each
 	// curve its two control points and its end.
 	Paths [][]Point
-	// Labels are the middles of the edges.
+	// Labels are the middles of the words of the edges.
 	Labels []Point
 }
 
@@ -79,7 +85,8 @@ type layout struct {
 
 // Layered lays out n nodes; the layers go from left to right, or down. Every
 // edge is between two of the nodes.
-func Layered(n int, edges []Edge, down, labels bool) Layout {
+func Layered(n int, edges []Edge, down bool) Layout {
+	labels := slices.ContainsFunc(edges, func(e Edge) bool { return e.Label > 0 })
 	l := &layout{long: BoxWidth, wide: BoxHeight, gap: layerGap, vertices: make([]vertex, n),
 		across: func(along, across float64) Point { return Point{along, across} }}
 	if labels {
@@ -143,12 +150,57 @@ func Layered(n int, edges []Edge, down, labels bool) Layout {
 	}
 	for i, e := range edges {
 		if l.chains[i] == nil {
-			out.Paths[i], out.Labels[i] = loop(out.Nodes[e.From])
+			out.Paths[i] = loop(out.Nodes[e.From])
+		} else {
+			out.Paths[i] = l.path(l.chains[i], l.reversed[i], at)
+		}
+	}
+	out.words(edges)
+	return out
+}
+
+// words puts the words of each edge onto its middle curve, where those before
+// them left room, or into the middle.
+func (l *Layout) words(edges []Edge) {
+	type words struct {
+		at   Point
+		half float64
+	}
+	var placed []words
+	free := func(w words) bool {
+		return !slices.ContainsFunc(placed, func(o words) bool {
+			return math.Abs(o.at.Y-w.at.Y) < labelHeight && math.Abs(o.at.X-w.at.X) < o.half+w.half
+		})
+	}
+	for i, e := range edges {
+		if e.Label == 0 {
 			continue
 		}
-		out.Paths[i], out.Labels[i] = l.path(l.chains[i], l.reversed[i], at)
+		path, w := l.Paths[i], words{half: e.Label / 2}
+		// Between two layers, where no box is.
+		from := (len(path) + 2) / 12 * 6
+		curve := path[from : from+4]
+		if e.From == e.To {
+			w.at = Point{path[0].X - w.half - 2, path[1].Y + labelHeight/2}
+		} else {
+			w.at = along(curve, 0.5)
+			for _, t := range []float64{0.5, 0.35, 0.65, 0.2, 0.8} {
+				if try := (words{along(curve, t), w.half}); free(try) {
+					w = try
+					break
+				}
+			}
+		}
+		placed = append(placed, w)
+		l.Labels[i] = Point{math.Round(w.at.X), math.Round(w.at.Y)}
 	}
-	return out
+}
+
+// along is the point of a cubic Bézier curve at t.
+func along(c []Point, t float64) Point {
+	u := 1 - t
+	a, b, d, e := u*u*u, 3*u*u*t, 3*u*t*t, t*t*t
+	return Point{a*c[0].X + b*c[1].X + d*c[2].X + e*c[3].X, a*c[0].Y + b*c[1].Y + d*c[2].Y + e*c[3].Y}
 }
 
 // half is how much room a vertex takes on each side.
@@ -476,7 +528,7 @@ func (l *layout) settle(layer []int, near func(*vertex) []int) {
 // path is the curve through a chain, from the side of a box to that of the
 // other. One that goes back begins and ends beside those that go the way of the
 // layers.
-func (l *layout) path(chain []int, back bool, at func(v int, side float64) Point) ([]Point, Point) {
+func (l *layout) path(chain []int, back bool, at func(v int, side float64) Point) []Point {
 	points := []Point{at(chain[0], 1)}
 	for _, v := range chain[1 : len(chain)-1] {
 		points = append(points, at(v, 0), at(v, 1))
@@ -499,15 +551,13 @@ func (l *layout) path(chain []int, back bool, at func(v int, side float64) Point
 			out = append(out, Point{a.X, mid.Y}, Point{b.X, mid.Y}, b)
 		}
 	}
-	// Between two layers, where no box is.
-	i := (len(points) / 4) * 2
-	return out, Point{math.Round((points[i].X + points[i+1].X) / 2), math.Round((points[i].Y + points[i+1].Y) / 2)}
+	return out
 }
 
 // loop is an edge from a box to itself, over its upper right corner.
-func loop(box Point) ([]Point, Point) {
+func loop(box Point) []Point {
 	x, y := box.X+BoxWidth, box.Y
-	return []Point{{x - 40, y}, {x - 40, y - 16}, {x - 16, y - 16}, {x - 16, y}}, Point{x - 28, y - 12}
+	return []Point{{x - 40, y}, {x - 40, y - 16}, {x - 16, y - 16}, {x - 16, y}}
 }
 
 func abs(x int) int { return max(x, -x) }

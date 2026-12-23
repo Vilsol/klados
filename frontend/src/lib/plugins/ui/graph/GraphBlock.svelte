@@ -48,7 +48,7 @@
     <button
       type="button"
       aria-pressed={chosen.list}
-      class="min-h-6 px-2 text-xs border border-border rounded hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-accent {chosen.list ? 'bg-surface-hover' : ''}"
+      class="min-h-6 px-2 text-xs border border-muted/50 rounded hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-accent {chosen.list ? 'bg-surface-hover' : ''}"
       onclick={() => (chosen.list = !chosen.list)}>As a list</button
     >
     {#if chosen.list}
@@ -100,7 +100,7 @@
               aria-describedby={node.detail ? `${uid}-${i}-d` : undefined}
               title={node.detail ?? node.label}
               tabindex={i === at ? 0 : -1}
-              class="absolute flex flex-col justify-center gap-0.5 ps-3 pe-2 bg-surface border border-border rounded-md overflow-hidden text-start focus-visible:outline-2 focus-visible:outline-accent {opens(node)
+              class="absolute flex flex-col justify-center gap-0.5 ps-3 pe-2 bg-bg border border-muted/50 rounded-md overflow-hidden text-start focus-visible:outline-2 focus-visible:outline-accent {opens(node)
                 ? 'cursor-pointer hover:bg-surface-hover'
                 : ''}"
               style="left: {node.x}px; top: {node.y}px; width: {graph.boxWidth}px; height: {graph.boxHeight}px"
@@ -116,7 +116,7 @@
               {#if node.group || node.badge}
                 <span class="flex items-center gap-2 min-w-0 text-[11px] leading-4">
                   <span id="{uid}-{i}-g" dir="auto" class="flex-1 truncate text-muted">{node.group ?? ""}</span>
-                  {#if node.badge}<span id="{uid}-{i}-b" inert class="min-w-0 max-w-[60%] shrink-0 overflow-hidden whitespace-nowrap"><BlockValue value={node.badge} table /></span>{/if}
+                  {#if node.badge}<span id="{uid}-{i}-b" inert class="max-w-[60%] shrink-0 overflow-x-clip whitespace-nowrap"><BlockValue value={node.badge} table /></span>{/if}
                 </span>
               {/if}
               <span id="{uid}-{i}-l" hidden>{node.label}</span>
