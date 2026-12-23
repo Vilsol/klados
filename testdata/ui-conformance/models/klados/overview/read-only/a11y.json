@@ -27,8 +27,8 @@
           {"role":"button","name":"Copy web"}
         ]},
         {"role":"gridcell","children":[
-          {"role":"button","name":"Edit app","description":"Read-only mode is on for test","disabled":true},
-          {"role":"button","name":"Remove app","description":"Read-only mode is on for test","disabled":true}
+          {"role":"button","name":"Edit","description":"Read-only mode is on for test","disabled":true},
+          {"role":"button","name":"Remove","description":"Read-only mode is on for test","disabled":true}
         ]}
       ]}
     ]}
@@ -58,8 +58,8 @@
           {"role":"button","name":"Copy keep"}
         ]},
         {"role":"gridcell","children":[
-          {"role":"button","name":"Edit note","description":"Read-only mode is on for test","disabled":true},
-          {"role":"button","name":"Remove note","description":"Read-only mode is on for test","disabled":true}
+          {"role":"button","name":"Edit","description":"Read-only mode is on for test","disabled":true},
+          {"role":"button","name":"Remove","description":"Read-only mode is on for test","disabled":true}
         ]}
       ]}
     ]}

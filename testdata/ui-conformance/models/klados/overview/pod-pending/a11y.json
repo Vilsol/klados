@@ -46,7 +46,7 @@
               "8080/TCP http"
             ]},
             {"role":"listitem","children":[
-              "9090:19090/UDP"
+              "19090:9090/UDP"
             ]}
           ]}
         ]},

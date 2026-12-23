@@ -75,7 +75,7 @@
               "8080/TCP http"
             ]},
             {"role":"listitem","children":[
-              "9090:19090/UDP"
+              "19090:9090/UDP"
             ]}
           ]}
         ]},
@@ -238,8 +238,8 @@
           {"role":"button","name":"Copy web"}
         ]},
         {"role":"gridcell","children":[
-          {"role":"button","name":"Edit app.kubernetes.io/name"},
-          {"role":"button","name":"Remove app.kubernetes.io/name"}
+          {"role":"button","name":"Edit"},
+          {"role":"button","name":"Remove"}
         ]}
       ]},
       {"role":"row","children":[
@@ -252,8 +252,8 @@
           {"role":"button","name":"Copy 7d9f6c"}
         ]},
         {"role":"gridcell","children":[
-          {"role":"button","name":"Edit pod-template-hash"},
-          {"role":"button","name":"Remove pod-template-hash"}
+          {"role":"button","name":"Edit"},
+          {"role":"button","name":"Remove"}
         ]}
       ]}
     ]}
@@ -283,8 +283,8 @@
           {"role":"button","name":"Copy Restarted by hand after the release of the 18th, see the ticket"}
         ]},
         {"role":"gridcell","children":[
-          {"role":"button","name":"Edit example.com/note"},
-          {"role":"button","name":"Remove example.com/note"}
+          {"role":"button","name":"Edit"},
+          {"role":"button","name":"Remove"}
         ]}
       ]},
       {"role":"row","children":[
@@ -297,8 +297,8 @@
           {"role":"button","name":"Copy true"}
         ]},
         {"role":"gridcell","children":[
-          {"role":"button","name":"Edit prometheus.io/scrape"},
-          {"role":"button","name":"Remove prometheus.io/scrape"}
+          {"role":"button","name":"Edit"},
+          {"role":"button","name":"Remove"}
         ]}
       ]}
     ]}
