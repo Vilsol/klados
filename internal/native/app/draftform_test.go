@@ -89,6 +89,7 @@ func TestCreate_WithAFormOfAPlugin(t *testing.T) {
 	u.click("button", "Maintenance note, a form of the plugin node-annotator")
 	testza.AssertEqual(t, "core.v1.configmaps", b.opened[0].Target.GVR)
 	u.sees("group", "Form of the plugin node-annotator")
+	u.client.shot("create-form", 1)
 	u.until("the YAML of the form", func() bool { u.look(); return strings.Contains(u.manifest(), "name: maintenance") })
 	u.misses("button", "Create note")
 

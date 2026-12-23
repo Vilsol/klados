@@ -489,6 +489,7 @@
       <div class="flex-1 min-h-0 flex flex-col sm:flex-row">
         {#if maker}
           <div class="flex-1 min-w-0 min-h-0 overflow-auto p-4 border-b sm:border-b-0 sm:border-e border-border {following ? '' : 'hidden'}" data-create-form={maker.key}>
+            <p class="flex justify-end pb-2"><PluginMark plugin={maker.plugin} named /></p>
             {#if CreatePanel}
               {#key maker.key}
                 <CreatePanel

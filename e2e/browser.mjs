@@ -1462,7 +1462,7 @@ async function windowChecks(browser) {
       await form.getByText("The plugin's settings do not allow this: minimum: got 3, want 5").first().waitFor();
       assert(Object.keys(await saved()).length === 0, "saved all the same");
 
-      await page.locator('a[href="#/settings/general"], button:has-text("General")').first().click();
+      await page.locator('button:has-text("General")').first().click();
       const question = page.getByRole("alertdialog", {name: "Discard changes?"});
       await question.getByRole("button", {name: "Keep editing"}).click();
       await at(settings);
@@ -1471,8 +1471,8 @@ async function windowChecks(browser) {
       await form.getByRole("button", {name: "Save"}).click();
       await page.getByText("Saved the settings of node-annotator").waitFor();
       assert((await saved()).refreshInterval === 45, JSON.stringify(await saved()));
-      await page.locator('a[href="#/settings/general"], button:has-text("General")').first().click();
-      await at("/settings/general");
+      await page.locator('button:has-text("General")').first().click();
+      await at("/settings");
     });
 
     await check("a plugin's form in the create dialog makes the YAML, which the user may take over", async () => {
