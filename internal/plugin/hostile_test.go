@@ -4,7 +4,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/MarvinJWendt/testza"
 )
@@ -46,4 +48,36 @@ func TestPush_WritesNothingOutsideItsFolder(t *testing.T) {
 	testza.AssertNotNil(t, PushToRegistry(path, "oci://127.0.0.1:1/x/y:1", RemoteOpts{Insecure: true}))
 	_, err := os.Stat(filepath.Join(filepath.Dir(tmp), "escaped"))
 	testza.AssertTrue(t, os.IsNotExist(err))
+}
+
+func TestCopyPluginDir_CopiesFilesOnly(t *testing.T) {
+	secret := filepath.Join(t.TempDir(), "kubeconfig")
+	testza.AssertNoError(t, os.WriteFile(secret, []byte("token"), 0o600))
+	for name, create := range map[string]func(path string) error{
+		"link": func(path string) error { return os.Symlink(secret, path) },
+		"pipe": func(path string) error { return syscall.Mkfifo(path, 0o600) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			src, plugins := t.TempDir(), t.TempDir()
+			writeFile(t, src, "manifest.json", `{"name":"evil-plugin"}`)
+			writeFile(t, src, "ui/a", "a")
+			testza.AssertNoError(t, create(filepath.Join(src, "ui", "b")))
+
+			done := goDone(func() error { _, err := CopyPluginDir(src, plugins); return err })
+			select {
+			case err := <-done:
+				testza.AssertNotNil(t, err)
+			case <-time.After(10 * time.Second):
+				t.Fatal("it waits for the pipe")
+			}
+			data, _ := os.ReadFile(filepath.Join(plugins, "evil-plugin", "ui", "b"))
+			testza.AssertEqual(t, "", string(data))
+		})
+	}
+}
+
+func goDone(fn func() error) <-chan error {
+	done := make(chan error, 1)
+	go func() { done <- fn() }()
+	return done
 }

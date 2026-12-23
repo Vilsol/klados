@@ -44,6 +44,10 @@ func copyDirContents(src, dest string) error {
 		if d.IsDir() {
 			return os.MkdirAll(destPath, 0o750)
 		}
+		// As in an archive. A link leads to files of the user, a pipe never ends.
+		if !d.Type().IsRegular() {
+			return fmt.Errorf("%s is not a regular file", rel)
+		}
 		return copyFile(path, destPath)
 	})
 }
