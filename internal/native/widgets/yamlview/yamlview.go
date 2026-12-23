@@ -22,6 +22,7 @@ import (
 	"github.com/Vilsol/klados/internal/native/widgets/editor"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/ui/backend"
+	coreeditor "github.com/Vilsol/klados/internal/ui/editor"
 	core "github.com/Vilsol/klados/internal/ui/yamlview"
 )
 
@@ -46,6 +47,8 @@ type Options struct {
 	Discard func(w *gui.Window, then func())
 	// Export saves the text in a file.
 	Export func(w *gui.Window, text string)
+	// Help completes and explains the text.
+	Help coreeditor.Completer
 }
 
 // View is the widget. It belongs to the UI goroutine.
@@ -80,7 +83,7 @@ func (v *View) changed(w *gui.Window) {
 	case v.text != nil:
 		v.text.Changed(w)
 	case v.Model.Session != nil:
-		v.text = editor.New(v.Model.Session, editor.Options{ID: v.id("text"), Label: "YAML of " + v.name(), OnEdit: w.InvalidateLayout})
+		v.text = editor.New(v.Model.Session, editor.Options{ID: v.id("text"), Label: "YAML of " + v.name(), OnEdit: w.InvalidateLayout, Help: v.opt.Help})
 		if v.focus {
 			w.QueueCommand(v.text.Focus)
 		}

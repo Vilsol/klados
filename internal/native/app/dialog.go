@@ -354,6 +354,8 @@ func (a *App) form() func(*gui.Window) {
 	switch {
 	case a.dialog != nil && a.dialog.up:
 		return a.dialog.p.AtForm(a.w)
+	case a.draft != nil:
+		return a.draft.submit()
 	case a.modal() || a.page == nil:
 		return nil
 	}

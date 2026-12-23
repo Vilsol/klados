@@ -6,7 +6,9 @@ import (
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/native/widgets/yamlview"
+	"github.com/Vilsol/klados/internal/ui/backend"
 	"github.com/Vilsol/klados/internal/ui/detail"
+	"github.com/Vilsol/klados/internal/ui/editor/schema"
 	"github.com/Vilsol/klados/internal/ui/shell"
 )
 
@@ -23,15 +25,33 @@ type question struct {
 
 // modal says whether a dialog has the window.
 func (a *App) modal() bool {
-	return a.change != nil || a.question != nil || a.dialog != nil || a.w.DialogIsVisible()
+	return a.change != nil || a.question != nil || a.dialog != nil || a.draft != nil || a.w.DialogIsVisible()
 }
 
 func (a *App) openYAML(w *gui.Window, o *shell.Object) *yamlview.View {
 	name := o.Kind + " " + o.ID.Name
 	return yamlview.Open(o.Ctx, w, a.b, o.Ref, yamlview.Options{
-		ID: yamlID, Kind: o.Kind, Window: a.ctx, Locked: a.sh.ReadOnly, Late: a.savedLate(name), Export: a.saveYAML(o.ID.Name),
+		ID: yamlID, Kind: o.Kind, Window: a.ctx, Locked: a.sh.ReadOnly, Late: a.savedLate(name), Export: a.saveYAML(o.ID.Name), Help: a.helpFor(o),
 		Discard: func(w *gui.Window, then func()) { a.discard(w, then) },
 	})
+}
+
+// helpFor is the schema of the kind of an object, which is read when it is first
+// needed.
+func (a *App) helpFor(o *shell.Object) *schema.Completer {
+	var known *schema.Schema
+	asked := false
+	return &schema.Completer{For: func(string, string) *schema.Schema {
+		if !asked {
+			asked = true
+			a.b.Schema(o.Ctx, cluster.ContextID(o.Ref.Context), backend.Kind{GVR: o.ID.GVR, Kind: o.Kind}, func(got map[string]any, err error) {
+				if err == nil {
+					known = schema.OfKind(got)
+				}
+			})
+		}
+		return known
+	}}
 }
 
 // canEdit says whether there is a text to edit, or one that is being edited.
@@ -181,6 +201,10 @@ func (a *App) disconnect(w *gui.Window, id cluster.ContextID) {
 func (a *App) quit(w *gui.Window) {
 	if a.dialog != nil {
 		a.leaveDialog(func() { a.quit(w) })
+		return
+	}
+	if a.draft != nil {
+		a.leaveDraft(w, func() { a.quit(w) })
 		return
 	}
 	if !a.stays(w, w.Close) {

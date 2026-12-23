@@ -133,14 +133,16 @@ type Draft struct {
 	Templates []resource.Template
 	Template  int
 
-	opt     Options
-	ctx     context.Context
-	known   atomic.Pointer[known]
-	wanted  map[string]bool // the schemas that were asked for
-	given   string          // the text as it was before the user typed
-	trial   context.Context
-	end     context.CancelFunc // of trial
-	busy    int
+	opt    Options
+	ctx    context.Context
+	known  atomic.Pointer[known]
+	wanted map[string]bool // the schemas that were asked for
+	given  string          // the text as it was before the user typed
+	trial  context.Context
+	end    context.CancelFunc // of trial
+	busy   int
+	// waits: a check begins once it is known what the cluster serves.
+	waits   bool
 	stopped bool
 }
 
@@ -175,6 +177,9 @@ func (d *Draft) learn(what func(*known)) {
 	k := *d.known.Load()
 	what(&k)
 	d.known.Store(&k)
+	if d.waits && k.kinds != nil {
+		d.begin()
+	}
 	d.opt.Recheck()
 	d.opt.Changed()
 }
@@ -212,11 +217,8 @@ func (d *Draft) Unsent() bool {
 
 // Unready is why the text cannot be checked now, "" if it can.
 func (d *Draft) Unready() string {
-	switch {
-	case strings.TrimSpace(d.text()) == "":
+	if strings.TrimSpace(d.text()) == "" {
 		return "there is nothing in it yet"
-	case d.known.Load().kinds == nil:
-		return "it is not known yet what the cluster serves"
 	}
 	return ""
 }
@@ -229,6 +231,14 @@ func (d *Draft) Check() {
 	}
 	d.Stage, d.Items, d.Force, d.Trouble, d.Session.Refused = Trying, nil, false, "", nil
 	d.trial, d.end = context.WithCancel(d.ctx)
+	if d.waits = d.known.Load().kinds == nil; !d.waits {
+		d.begin()
+	}
+	d.opt.Changed()
+}
+
+func (d *Draft) begin() {
+	d.waits = false
 	ctx, text, k := d.trial, d.text(), d.known.Load()
 	go func() {
 		docs, err := yamledit.ParseAll(text)
@@ -238,7 +248,6 @@ func (d *Draft) Check() {
 			}
 		})
 	}()
-	d.opt.Changed()
 }
 
 func (d *Draft) read(docs []yamledit.Doc, err error, k *known) {
@@ -327,7 +336,7 @@ func (d *Draft) Back() {
 			}
 		}
 	}
-	d.Stage, d.Items, d.Trouble, d.busy = Writing, nil, "", 0
+	d.Stage, d.Items, d.Trouble, d.busy, d.waits = Writing, nil, "", 0, false
 	d.opt.Changed()
 }
 
@@ -474,7 +483,7 @@ func (i *Item) Says() string {
 		case !i.Trial.Exists:
 			return "would be created"
 		case len(i.Trial.Conflicts) > 0:
-			return "would change what others manage: " + conflicts(i.Trial.Conflicts)
+			return "would change what others manage: " + i.Others()
 		case i.Trial.Lines == nil:
 			return "stays as it is"
 		}
@@ -498,16 +507,18 @@ func (i *Item) Says() string {
 	return "not sent"
 }
 
-// conflicts names the fields by who manages them: "hpa: spec.replicas".
-func conflicts(all []services.FieldConflict) string {
+// Others names the fields that it would take over by who manages them:
+// "hpa: spec.replicas".
+func (i *Item) Others() string {
 	const most = 6
+	all := i.Trial.Conflicts
 	var out []string
-	for i, c := range all {
-		if i == most {
+	for n, c := range all {
+		if n == most {
 			out = append(out, fmt.Sprintf("and %d more", len(all)-most))
 			break
 		}
-		if i > 0 && all[i-1].Manager == c.Manager {
+		if n > 0 && all[n-1].Manager == c.Manager {
 			out[len(out)-1] += ", " + c.Field
 		} else {
 			out = append(out, c.Manager+": "+c.Field)
@@ -533,8 +544,7 @@ func (d *Draft) schemaOf(apiVersion, kind string) *schema.Schema {
 	}
 	d.wanted[of.GVR] = true
 	d.opt.Backend.Schema(d.ctx, d.opt.Context, of, func(got map[string]any, err error) {
-		// Where the kind is not found in it, this is the whole document of its group.
-		if s := schema.New(got); err == nil && s != nil && got["openapi"] == nil {
+		if s := schema.OfKind(got); err == nil && s != nil {
 			d.learn(func(k *known) { k.schemas = with(k.schemas, of.GVR, s) })
 		}
 	})

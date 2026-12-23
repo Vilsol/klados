@@ -38,6 +38,15 @@ func New(m map[string]any) *Schema {
 	return &Schema{root: m, defs: defs, resolved: map[string]Node{}}
 }
 
+// OfKind is New for what services.SchemaService.GetSchema gives: nil if that is
+// the document of the whole group, as it is where the kind was not found in it.
+func OfKind(m map[string]any) *Schema {
+	if m["openapi"] != nil {
+		return nil
+	}
+	return New(m)
+}
+
 // Root is the top-level schema.
 func (s *Schema) Root() Node { return s.root }
 

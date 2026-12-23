@@ -124,6 +124,19 @@ const (
 	theNode       = "/api/v1/nodes/n"
 )
 
+// A check that comes before it is known what the cluster serves waits for that.
+func TestCheck_Early(t *testing.T) {
+	w := write(t, true, Options{})
+	kinds := w.known.Load().kinds
+	w.known.Store(&known{namespace: "ns-000"})
+	w.types(several)
+	w.Check()
+	testza.AssertEqual(t, Trying, w.Stage)
+	w.learn(func(k *known) { k.kinds = kinds })
+	w.Until(t, "the check", func() bool { return w.Stage == Asking })
+	testza.AssertEqual(t, "2 new, 1 changed", w.Summary())
+}
+
 // Nothing is changed by the check, and then each object goes out once.
 func TestApply(t *testing.T) {
 	w := write(t, true, Options{})
