@@ -74,6 +74,6 @@ func TestErrors_NameTheContextByItsDisplayName(t *testing.T) {
 	_, err := app.GetClusterHealth(app.ctx, first)
 	testza.AssertEqual(t, `not connected to "prod · a.yaml"`, err.Error())
 	metricsSvc := &MetricsService{appService: app, ctx: app.ctx}
-	_, err = metricsSvc.GetResourceMetrics(second, "core.v1.pods", "ns", "p", 0)
+	_, err = metricsSvc.GetResourceMetrics(t.Context(), second, "core.v1.pods", "ns", "p", 0)
 	testza.AssertEqual(t, `no metrics source available for "prod · b.yaml"`, err.Error())
 }
