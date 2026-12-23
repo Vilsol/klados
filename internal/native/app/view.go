@@ -87,7 +87,7 @@ func dotOf(c *look.Colors, t list.Tone) gui.Color {
 func (a *App) banner(b shell.Banner, c *look.Colors) gui.View {
 	t := c.Tones[b.Tone]
 	style := gui.CurrentTheme().TextStyleBody
-	style.Color, style.Size = t.Text, 12
+	style.Color, style.Size = t.Text, look.Size(12)
 	content := []gui.View{gui.Column(gui.ContainerCfg{
 		Sizing: gui.FillFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder,
 		Content: []gui.View{gui.Text(gui.TextCfg{Text: b.Text, TextStyle: style, Mode: gui.TextModeWrap, Sizing: gui.FillFit})},

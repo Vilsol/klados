@@ -172,7 +172,7 @@ func overLine(id, says string, cursor, selected bool, c *look.Colors, do func(*g
 	}
 	return gui.Row(gui.ContainerCfg{
 		ID: id, Sizing: gui.FillFixed, Height: overRow, Color: bg, Radius: gui.RadiusPx(4), SizeBorder: gui.NoBorder, Padding: gui.NewPadding(0, 18, 0, 10),
-		Spacing: gui.SpacingPx(8), VAlign: gui.VAlignMiddle, Clip: true, Hover: gui.HoverStyle{Color: c.Selected, Cursor: gui.CursorPointingHand},
+		Spacing: gui.SpacingPx(8), VAlign: gui.VAlignMiddle, Clip: true, Hover: gui.HoverStyle{Color: c.Hover, Cursor: gui.CursorPointingHand},
 		A11YRole: gui.AccessRoleListItem, A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: says}, Content: content,
 		OnClick: func(ctx gui.EventCtx) {
 			ctx.Consume()
@@ -411,6 +411,6 @@ func (a *App) columns(w *gui.Window, c *look.Colors) gui.View {
 
 func wrapped(s string, color gui.Color, size float32) gui.View {
 	style := gui.CurrentTheme().TextStyleBody
-	style.Color, style.Size = color, size
+	style.Color, style.Size = color, look.Size(size)
 	return gui.Text(gui.TextCfg{Text: s, TextStyle: style, Mode: gui.TextModeWrap, Sizing: gui.FillFit})
 }

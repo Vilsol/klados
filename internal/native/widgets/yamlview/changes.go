@@ -48,7 +48,7 @@ func (v *View) banner(c *look.Colors, n core.Notice) gui.View {
 		})
 	}
 	style := gui.CurrentTheme().TextStyleBody
-	style.Color, style.Size = toneColor(c, n.Tone), 12
+	style.Color, style.Size = toneColor(c, n.Tone), look.Size(12)
 	text := gui.Row(gui.ContainerCfg{
 		ID: v.id("banner"), Sizing: gui.FillFit, Padding: gui.NewPadding(3, 0, 3, 0), SizeBorder: gui.NoBorder,
 		A11YRole: gui.AccessRoleStaticText, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: n.Text},

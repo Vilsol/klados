@@ -175,18 +175,11 @@ func (a *App) init(w *gui.Window) {
 	a.w = w
 	slox.Debug(a.svc.App.Ctx(), "startup", "at", "window")
 	gui.SetTheme(look.ThemeDark)
-	switch a.svc.Settings.ResolveForCluster("").Theme {
-	case "light":
-		w.SetTheme(look.ThemeLight)
-	case "dark":
-		w.SetTheme(look.ThemeDark)
-	default:
-		w.FollowSystemAppearance(look.ThemeLight, look.ThemeDark)
-	}
 	post := func(fn func()) { w.QueueCommand(func(*gui.Window) { fn() }) }
 	ctx, end := context.WithCancel(a.svc.App.Ctx())
 	a.ctx, a.end = ctx, end
 	a.b = inproc.New(a.svc, post)
+	a.dress(w)
 	a.sh = shell.New(ctx, a.b, post, shell.Options{
 		RowHeight: list.RowHeight, CompactRowHeight: list.CompactRowHeight, Gutter: list.Gutter,
 		Changed:   func() { a.changed(w) },

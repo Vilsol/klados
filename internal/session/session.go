@@ -52,6 +52,10 @@ type Session struct {
 	// client keeps these too.
 	SidebarOpen   map[string]bool `json:"sidebarOpen,omitempty"`
 	FavoriteKinds []string        `json:"favoriteKinds,omitempty"`
+	// Theme and FontSize are those chosen in the native client over the
+	// settings, "" and 0 for none.
+	Theme    string `json:"theme,omitempty"`
+	FontSize int    `json:"fontSize,omitempty"`
 	// BottomPanel is that of the native client, nil until it was opened.
 	BottomPanel *BottomPanel `json:"bottomPanel,omitempty"`
 	// LegacyContexts is per-context state parked under a context name, by

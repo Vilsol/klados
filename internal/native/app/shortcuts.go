@@ -54,6 +54,12 @@ func (a *App) commandList() []command {
 		{id: "next-part", group: general, title: "Go to the next part of the window", keys: "F6", do: func(w *gui.Window) { a.nextPane(w, 1) }},
 		{id: "previous-part", group: general, title: "Go to the part of the window before", keys: "Shift+F6", do: func(w *gui.Window) { a.nextPane(w, -1) }},
 		{id: "quit", group: general, title: "Quit", keys: "Ctrl+Q", anywhere: true, do: a.quit},
+		{id: "text-larger", group: general, title: "Make the text larger", keys: "Ctrl++ or Ctrl+=", anywhere: true, when: func() bool { return a.textSize() < maxText }, do: func(w *gui.Window) { a.setTextSize(w, a.textSize()+1) }},
+		{id: "text-smaller", group: general, title: "Make the text smaller", keys: "Ctrl+-", anywhere: true, when: func() bool { return a.textSize() > minText }, do: func(w *gui.Window) { a.setTextSize(w, a.textSize()-1) }},
+		{id: "text-as-set", group: general, title: "Make the text as large as in the settings", keys: "Ctrl+0", anywhere: true, do: func(w *gui.Window) { a.setTextSize(w, 0) }},
+		{id: "theme-system", group: general, title: "Use the colours of the system", when: func() bool { return a.theme() != "system" }, do: func(w *gui.Window) { a.setTheme(w, "system") }},
+		{id: "theme-light", group: general, title: "Use light colours", when: func() bool { return a.theme() != "light" }, do: func(w *gui.Window) { a.setTheme(w, "light") }},
+		{id: "theme-dark", group: general, title: "Use dark colours", when: func() bool { return a.theme() != "dark" }, do: func(w *gui.Window) { a.setTheme(w, "dark") }},
 
 		{id: "toggle-sidebar", group: navigation, title: "Show or hide the sidebar", keys: "Ctrl+B", when: inCluster, do: a.toggleSidebar},
 		{id: "switch-cluster", group: navigation, title: "Switch cluster", keys: "Alt+C", do: a.openSwitcher},

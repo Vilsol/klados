@@ -5,7 +5,6 @@ import (
 
 	"github.com/go-gui-org/go-gui/gui"
 
-	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/ui/shell"
@@ -90,11 +89,6 @@ func (a *App) offered(w *gui.Window) []shell.Command {
 		if !s.unlisted && (s.when == nil || s.when()) {
 			add(s.title, s.Resolved.String(), s.do)
 		}
-	}
-	if look.Current().Dark {
-		add("Use light colours for now", "", func(w *gui.Window) { w.SetTheme(look.ThemeLight) })
-	} else {
-		add("Use dark colours for now", "", func(w *gui.Window) { w.SetTheme(look.ThemeDark) })
 	}
 	return out
 }

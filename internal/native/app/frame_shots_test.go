@@ -42,6 +42,18 @@ func TestScreensOfTheFrame(t *testing.T) {
 			u.client.shot("frame-"+theme+"-help", 1)
 			u.press("Escape")
 
+			u.client.setTextSize(u.w, maxText)
+			u.click("item", "pod-0000029")
+			u.sees("group", "Overview of Pod pod-0000029")
+			u.click("tab", "YAML")
+			u.client.reads("yaml")
+			u.client.shot("frame-"+theme+"-largest", 1)
+			u.press("Ctrl+K")
+			u.client.shot("frame-"+theme+"-largest-palette", 1)
+			u.press("Escape")
+			u.client.sh.CloseObject()
+			u.client.setTextSize(u.w, 0)
+
 			u.client.doing = append(u.client.doing, &shell.Change{Op: services.BulkDelete, Cluster: "prod", Objects: make([]realtime.ObjectKey, 30), Results: make([]services.BulkResult, 12)})
 			m.Clusters["prod"].Net.Refuse()
 			u.sees("button", "Connection: unreachable. What can be done")

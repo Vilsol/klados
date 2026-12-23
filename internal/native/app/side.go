@@ -246,7 +246,7 @@ func (a *App) sideRow(w *gui.Window, c *look.Colors, r shell.SideRow, width floa
 	if r.GVR != "" && !r.Available {
 		says += ", not served by this cluster"
 		if len(content) > 1 {
-		} else if look.Cut(w, r.Label, size, bold, room-64) == r.Label {
+		} else if look.Cut(w, r.Label, size, bold, room-look.Size(64)) == r.Label {
 			content = append(content, look.Gap(), look.Text("not served", c.Muted, 11))
 		}
 	}
@@ -291,7 +291,7 @@ func (a *App) input(id, placeholder, value string, typed func(string), enter fun
 	c := look.Current()
 	faint := gui.CurrentTheme().TextStyleBody
 	text := faint
-	text.Size, faint.Size, text.Color, faint.Color = 13, 13, c.Fg, c.Muted
+	text.Size, faint.Size, text.Color, faint.Color = look.Size(13), look.Size(13), c.Fg, c.Muted
 	return gui.Input(gui.InputCfg{
 		ID: id, Text: value, Placeholder: placeholder, Sizing: gui.FillFit, A11YCfg: gui.A11YCfg{A11YLabel: placeholder},
 		TextStyle: text, PlaceholderStyle: faint, Padding: gui.NewPadding(4, 8, 4, 8),

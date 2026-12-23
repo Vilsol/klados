@@ -52,7 +52,7 @@ func TestHeader_WhatGoesOn(t *testing.T) {
 	u.misses("dialog", "…")
 	u.isAt("grid", "Pods")
 	u.click("treeitem", "Deployments")
-	u.reads("grid", "Deployments", "…")
+	u.sees("grid", "Deployments")
 
 	u.check("it asks before all ends with the window", func(u *user) {
 		u.press("Ctrl+Q")
