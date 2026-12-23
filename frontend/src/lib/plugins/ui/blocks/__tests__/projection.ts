@@ -93,6 +93,9 @@ interface Computed {
   description: string;
 }
 
+/** The times in the words of a chart are those of the user's clock. */
+const untimed = (s: string) => s.replace(/^From [^.]* to [^.]*\./, "From <time> to <time>.");
+
 const squash = (s: string) => s.replace(/\s+/g, " ").trim();
 
 function compute(root: HTMLElement): Map<Element, Computed> {
@@ -242,7 +245,7 @@ export function project(root: HTMLElement): Projected[] {
       }
       return [{role: c.role, name: (el.textContent ?? "").replace(/\n$/, "")}];
     }
-    const node: ProjectedNode = {role: c.role, name: c.name, description: c.name.includes(c.description) ? "" : c.description, ...states(el)};
+    const node: ProjectedNode = {role: c.role, name: c.name, description: c.name.includes(c.description) ? "" : untimed(c.description), ...states(el)};
     if (c.role === "heading") {
       node.level = Number(el.tagName.slice(1));
       node.children = children(el).filter((n) => typeof n !== "string");

@@ -2,6 +2,7 @@
 // with registerBlocks (blocks/registry.ts); import each of them here, so that
 // whoever draws a panel gets every block.
 import "./actions";
+import "./chart";
 import "./collections";
 import "./host";
 import "./inputs/register";
