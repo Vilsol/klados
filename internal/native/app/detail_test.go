@@ -29,7 +29,7 @@ const gvrBudgets, gvrWidgets = "policy.v1.poddisruptionbudgets", "example.com.v1
 // all is a cluster with every kind that has a panel, and some nodes.
 func all() map[string]synthetic.Config {
 	cfg := uitest.Pods(30)
-	cfg.BareKinds, cfg.Count[synthetic.GVRConfigMaps], cfg.Count[synthetic.GVRSecrets] = 2, 1, 1
+	cfg.BareKinds, cfg.Count[synthetic.GVRConfigMaps], cfg.Count[synthetic.GVRSecrets], cfg.Count[synthetic.GVRNodes] = 2, 1, 1, 1
 	return map[string]synthetic.Config{"prod": cfg}
 }
 
@@ -335,6 +335,17 @@ var pages = []struct{ gvr, fixture, tab, says string }{
 	{synthetic.GVRSecrets, "secret", "secret", "kubernetes.io/tls"},
 	{"storage.k8s.io.v1.csidrivers", "csidriver", "csi-capabilities", "Persistent, Ephemeral"},
 	{"apiextensions.k8s.io.v1.customresourcedefinitions", "crd-schema", "crd-schema", "What the widget is to be like."},
+	{"core.v1.services", "service", "service", "9090"},
+	{"networking.k8s.io.v1.ingresses", "ingress", "ingress", "shop.example.com"},
+	{"networking.k8s.io.v1.networkpolicies", "networkpolicy", "netpol", "track"},
+	{"discovery.k8s.io.v1.endpointslices", "endpointslice", "endpointslice", "10.0.1.12"},
+	{"rbac.authorization.k8s.io.v1.clusterroles", "clusterrole", "rules", "pods/log"},
+	{"rbac.authorization.k8s.io.v1.rolebindings", "rolebinding", "binding", "jane@example.com"},
+	{"core.v1.serviceaccounts", "serviceaccount", "serviceaccount", "registry-login"},
+	{"admissionregistration.k8s.io.v1.validatingwebhookconfigurations", "webhookconfiguration", "webhooks", "NoneOnDryRun"},
+	{synthetic.GVRDeployments, "deployment", "deployment-detail", "25%"},
+	{synthetic.GVRNodes, "node", "node", "dedicated"},
+	{"apiextensions.k8s.io.v1.customresourcedefinitions", "crd", "crd", "v1alpha1"},
 }
 
 // klados' own templates are drawn with what the object has, as in the web app.

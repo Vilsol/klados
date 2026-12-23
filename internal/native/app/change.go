@@ -2,15 +2,18 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/go-gui-org/go-gui/gui"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/Vilsol/klados/internal/native/look"
+	"github.com/Vilsol/klados/internal/native/widgets/podlogs"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/ui/detail"
+	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/shell"
 )
 
@@ -25,7 +28,7 @@ const (
 
 // ask opens the question whether to do op to objects of the list.
 func (a *App) ask(w *gui.Window, op services.BulkOp, objects []realtime.ObjectKey) {
-	if why := a.sh.ReadOnly(); why != "" {
+	if why := a.sh.Locked(a.sh.Place().GVR); why != "" {
 		a.sh.Say("Nothing was changed: " + why)
 		return
 	}
@@ -293,7 +296,7 @@ func (a *App) picksBar(c *look.Colors, l *shell.List, width float32) []gui.View 
 		}),
 		look.Button{ID: picksID + "clear", Icon: gui.IconClose, Says: "Clear the selection", Bare: true, Do: func(*gui.Window) { l.Table.Unpick() }}.View(c),
 	}
-	why := a.sh.ReadOnly()
+	why := a.sh.Locked(l.GVR)
 	ops := shell.Ops(l.GVR)
 	button := func(op shell.Op) gui.View {
 		b := look.Button{ID: picksID + string(op.Do), Label: op.Label, Disabled: why != "" || !l.Table.PicksKnown(), Do: func(w *gui.Window) { a.ask(w, op.Do, l.Table.Picks()) }}
@@ -327,9 +330,12 @@ func (a *App) rowMenu(row realtime.ObjectKey) []gui.MenuItemCfg {
 		items = append(items, gui.MenuSubtitle(counted(many, "object")+" selected"), gui.MenuItemText("names", "Copy the names"))
 	} else {
 		items = append(items,
-			gui.MenuItemText("open", "Open"), gui.MenuItemText("yaml", "View YAML beside the list"))
+			gui.MenuItemText("open", "Open"), gui.MenuItemText("yaml", "View YAML beside the list"), gui.MenuItemText("yaml-below", "View YAML in the bottom panel"))
 		if own, ok := a.sh.OwnerOf(row); ok {
 			items = append(items, gui.MenuItemText("owner", "Go to "+own.Kind+" "+look.CutMiddle(a.w, own.Name, 13, false, 260)))
+		}
+		if row.Namespace != "" && !slices.Equal(a.sh.Snapshot().Selected, []string{row.Namespace}) {
+			items = append(items, gui.MenuItemText("namespace", "Show only namespace "+look.CutMiddle(a.w, row.Namespace, 13, false, 260)))
 		}
 		items = append(items, gui.MenuSeparator(),
 			gui.MenuItemText("names", "Copy name"), gui.MenuItemText("copy-yaml", "Copy YAML"))
@@ -337,6 +343,9 @@ func (a *App) rowMenu(row realtime.ObjectKey) []gui.MenuItemCfg {
 			items = append(items, gui.MenuSeparator(), gui.MenuItemText("logs", "Logs in the bottom panel"))
 		}
 		if l.GVR == podsGVR {
+			if of := logsOf(l.Table.Row(row.UID)); len(of) > 1 {
+				items = append(items, gui.MenuSubmenu("containers", "Logs of a container", of))
+			}
 			items = append(items, gui.MenuItemText("terminal", "Terminal in the bottom panel"))
 		}
 	}
@@ -347,7 +356,7 @@ func (a *App) rowMenu(row realtime.ObjectKey) []gui.MenuItemCfg {
 			items = append(items, gui.MenuItemText(shell.Forward, "Forward Port…"))
 		}
 	}
-	why := a.sh.ReadOnly()
+	why := a.sh.Locked(l.GVR)
 	items = append(items, gui.MenuSeparator())
 	if why != "" {
 		items = append(items, gui.MenuSubtitle("Not possible: "+why))
@@ -372,6 +381,22 @@ func (a *App) rowMenu(row realtime.ObjectKey) []gui.MenuItemCfg {
 	return append(items, a.menuItems(row)...)
 }
 
+// logsOfOne has no ":", as the toolkit would not take the line for one of the menu then.
+const logsOfOne = "logs of "
+
+// logsOf is a line of the menu for each container of a pod.
+func logsOf(row *list.Row) (out []gui.MenuItemCfg) {
+	if row == nil {
+		return nil
+	}
+	for i := range row.Cells {
+		for _, c := range row.Cells[i].Containers {
+			out = append(out, gui.MenuItemText(logsOfOne+c.Name, c.Name))
+		}
+	}
+	return out
+}
+
 func (a *App) onRowMenu(w *gui.Window, what string, row realtime.ObjectKey) {
 	l := a.sh.List()
 	if l == nil || a.onPluginItem(w, what) {
@@ -379,9 +404,19 @@ func (a *App) onRowMenu(w *gui.Window, what string, row realtime.ObjectKey) {
 	}
 	id := shell.ObjectID{GVR: l.GVR, Namespace: row.Namespace, Name: row.Name}
 	ref := realtime.ObjectRef{Context: string(a.sh.Place().Context), GVR: l.GVR, Namespace: row.Namespace, Name: row.Name}
+	if container, ok := strings.CutPrefix(what, logsOfOne); ok {
+		t := a.logsBelow(w, ref)
+		t.tab.(*podlogs.View).Model.Show(container)
+		a.goBelow(w, t)
+		return
+	}
 	switch what {
+	case "namespace":
+		a.sh.SelectNamespaces(row.Namespace)
 	case "logs":
 		a.goBelow(w, a.logsBelow(w, ref))
+	case "yaml-below":
+		a.goBelow(w, a.yamlBelow(w, ref))
 	case "terminal":
 		a.goBelow(w, a.shellsBelow(ref))
 	case shell.Browse:

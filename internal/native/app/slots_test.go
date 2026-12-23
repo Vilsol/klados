@@ -259,5 +259,5 @@ func TestAPluginTakesNoKey(t *testing.T) {
 	all := u.outline()
 	testza.AssertContains(t, all, `heading "Plugins"`)
 	testza.AssertTrue(t, strings.Index(all, `heading "Actions"`) < strings.Index(all, `heading "Plugins"`), "klados' own of the name comes first")
-	testza.AssertContains(t, all, "Quit, Plugin Plugin greedy")
+	testza.AssertContains(t, all, "Quit, Plugin Plugin greedy  ·  prod")
 }

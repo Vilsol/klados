@@ -78,7 +78,6 @@ func (s *sent) list() []string {
 func at(t *testing.T, gvr string, writes bool, body fields) (*user, *sent) {
 	t.Helper()
 	cluster := all()
-	cluster["prod"].Count[synthetic.GVRNodes] = 1
 	m := uitest.New(t, cluster)
 	m.AllowWrites = writes
 	u := start(t, m)
