@@ -34,6 +34,11 @@ type LoadedPlugin struct {
 	Status           PluginStatus
 	ErrorMessage     string
 	ConflictWarnings []string
+	// NoComponents: the user does not trust the plugin's JavaScript with the
+	// whole of klados, so none of its components is registered.
+	NoComponents bool
+	// ComponentsChanged: the user trusted other JavaScript than there is now.
+	ComponentsChanged bool
 }
 
 type Loader struct {

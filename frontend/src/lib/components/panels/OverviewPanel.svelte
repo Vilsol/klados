@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PluginMark from "$lib/plugins/PluginMark.svelte";
   import {applyMetadataEdit, getFinalizers, LAST_APPLIED_ANNOTATION, type MetadataMaps} from "$lib/kubernetes/metadata";
   import type {DescriptorDef, OverviewFieldDef} from "$lib/registry/index";
   import {formatAge} from "$lib/utils/age";
@@ -171,7 +172,7 @@
           {/if}
         {:else if field}
           <div class="min-w-0">
-            <div class="text-xs text-muted mb-0.5">{field.label}</div>
+            <div class="text-xs text-muted mb-0.5 flex items-center gap-1">{field.label}{#if field.plugin}<PluginMark plugin={field.plugin} />{/if}</div>
             {#if field.renderType === 'badge'}
               <CopyableValue value={renderValue(field)} rawValue={getRawValue(field)} class="text-xs font-mono">
                 <span class="bg-bg border border-border rounded px-2 py-0.5 inline-block"> {renderValue(field)} </span>

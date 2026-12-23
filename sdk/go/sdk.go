@@ -185,7 +185,8 @@ var (
 // which is called at once and then until it says that it is done. The user sees
 // how it goes and can cancel it. klados ends it after 30 minutes or 1,000 steps;
 // an operation does not survive klados or a reload of the plugin, and is never
-// begun again by itself. Needs minHostVersion 2.2.0.
+// begun again by itself. Needs minHostVersion 2.2.0. The steps after the first
+// change a cluster only with the permission backgroundWrites.
 func OnOperation(id string, begin func(ActionRequest) (StepFunc, error)) {
 	operationHandlers[id] = begin
 }
@@ -212,7 +213,7 @@ var eventHandlers = map[string][]func(payload []byte){}
 // OnEvent registers a callback for a lifecycle event (cluster:connected,
 // cluster:disconnected, cluster:activated, cluster:deactivated,
 // namespace:changed); the payload decodes into ClusterEvent. Requires the
-// events permission.
+// events permission, and backgroundWrites to change a cluster.
 func OnEvent(event string, fn func(payload []byte)) {
 	eventHandlers[event] = append(eventHandlers[event], fn)
 }
@@ -329,7 +330,8 @@ type WatchEvent struct {
 var watchHandlers = map[int64]func(WatchEvent){}
 
 // Watch delivers gvr objects in ns (empty for all) to fn until stop is
-// called. Requires the watch permission on gvr.
+// called. Requires the watch permission on gvr, and backgroundWrites for fn to
+// change the cluster.
 func (k *k8sClient) Watch(gvr, ns string, fn func(WatchEvent)) (stop func(), err error) {
 	return k.WatchIn(Ref{}, gvr, ns, fn)
 }

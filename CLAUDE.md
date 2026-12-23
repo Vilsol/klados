@@ -162,7 +162,7 @@ API same-origin.
 | `fakecluster/` | `--fake-cluster`: points the process at a synthetic API server alone, for `serve`, the desktop app and the native client |
 | `ui/`, `native/` | The native client, see "Native client" |
 | `volumebrowser/` | Helper pods that mount a volume claim. Each klados holds a lock file while it lives (`sessions.go`), by which another one tells pods in use from leftovers; what has no file is only deleted when the user says so |
-| `plugin/` | Plugin system: wazero Wasm runtime, manifest validation, permission enforcement, Wasm enrichers in the realtime projection, hot reload via fsnotify. See [PLUGIN_ARCHITECTURE.md](PLUGIN_ARCHITECTURE.md) for full spec. |
+| `plugin/` | Plugin system: wazero Wasm runtime, manifest validation, permission enforcement, Wasm enrichers in the realtime projection, hot reload via fsnotify. Nothing of a plugin runs before the user agreed to its permissions (`consent.go`, `services/plugin_consent.go`; kept in `plugins.json` beside `config.json`): a test that puts a plugin into the plugins folder does so before the first start of its sandbox. See [PLUGIN_ARCHITECTURE.md](PLUGIN_ARCHITECTURE.md) for full spec. |
 
 ### GVR format
 

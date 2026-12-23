@@ -206,11 +206,13 @@ type waited struct {
 	writes *Writes
 	// data: a data function runs.
 	data bool
+	// clicked: it is what the user clicked on, not a later step of it.
+	clicked bool
 }
 
 // enterWaited starts a call for w on the cluster contextRef.
 func (h *hostAPI) enterWaited(contextRef, readOnly string, w *waited) (leave func()) {
-	h.scope, h.bound, h.waited = contextRef, writeBinding{command: contextRef, readOnly: readOnly}, w
+	h.scope, h.bound, h.waited = contextRef, writeBinding{command: contextRef, readOnly: readOnly, asked: w.clicked}, w
 	return func() { h.scope, h.bound, h.waited = "", writeBinding{}, nil }
 }
 
@@ -269,7 +271,7 @@ func (r *WasmRuntime) Action(ctx context.Context, c ActionCall) (ActionAnswer, e
 	defer cancel()
 	var answer ActionAnswer
 	err = r.await(waiting, func() error {
-		defer r.hapi.enterWaited(c.Context, readOnly, &waited{ctx: ctx, margin: r.limits.CommandTimeout / 4, target: c.Target, writes: c.Writes})()
+		defer r.hapi.enterWaited(c.Context, readOnly, &waited{ctx: ctx, margin: r.limits.CommandTimeout / 4, target: c.Target, writes: c.Writes, clicked: c.Operation == nil})()
 		out, err := r.invoke(r.limits.CommandTimeout, "plugin_action", r.action, payload, true)
 		if err != nil {
 			return err

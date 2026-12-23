@@ -107,6 +107,12 @@ type Descriptor struct {
 	// nil loads it in one full sweep. A plugin's loadPlan counts only for a
 	// GVR without a built-in descriptor.
 	LoadPlan *LoadPlanSpec `json:"loadPlan,omitempty"`
+	// Plugin is the plugin it comes from. klados sets it, whatever the
+	// descriptor says.
+	Plugin string `json:"plugin,omitempty"`
+	// KladosColumns: the user has klados' own columns instead of the plugin's,
+	// which are left out.
+	KladosColumns bool `json:"kladosColumns,omitempty"`
 }
 
 // LoadPlanSpec is a descriptor's loadPlan, data the engine turns into a

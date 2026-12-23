@@ -293,6 +293,23 @@ export class Descriptor {
              */
             this["available"] = false;
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * Plugin is the plugin it comes from.
+             * @member
+             * @type {string | undefined}
+             */
+            this["plugin"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * KladosColumns: the user has klados' own columns instead of the plugin's,
+             * which are left out.
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["kladosColumns"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }

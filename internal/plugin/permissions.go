@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/Vilsol/klados/internal/plugin/types"
 	"github.com/Vilsol/klados/internal/resource"
@@ -9,10 +10,25 @@ import (
 
 type PermissionSet struct {
 	p *types.Permissions
+	// background: the user lets it change clusters by itself, though its
+	// manifest is from before it had to ask for that.
+	background bool
 }
 
 func NewPermissionSet(p *types.Permissions) PermissionSet {
 	return PermissionSet{p: p}
+}
+
+// For is the set with what the user agreed to beyond the manifest.
+func (ps PermissionSet) For(c Consent) PermissionSet {
+	ps.background = slices.Contains(c.Permissions, KeyBackgroundWrites)
+	return ps
+}
+
+// AllowsBackgroundWrites tells whether the plugin may change a cluster when no
+// user waits for it.
+func (ps PermissionSet) AllowsBackgroundWrites() bool {
+	return ps.background || ps.p != nil && ps.p.BackgroundWrites != nil && *ps.p.BackgroundWrites
 }
 
 func (ps PermissionSet) AllowsLogs() bool {

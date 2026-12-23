@@ -3,6 +3,43 @@
 
 import { plugin, fromJsonBytes, toJsonBytes } from "$lib/transport/clients";
 
+/**
+ * What klados asks before a plugin may do what it asks for
+ * (services.PluginQuestion). name, displayName, version and description are the
+ * plugin's own words, and must be drawn as such.
+ * @typedef {{
+ *   text: string,
+ *   level: "danger" | "change" | "other" | "read",
+ *   keys: string[],
+ *   new?: boolean,
+ *   uses?: string[],
+ *   unused?: string[],
+ * }} PluginGrant
+ * @typedef {{
+ *   id: string,
+ *   kind: "install" | "upgrade" | "downgrade" | "review",
+ *   name: string,
+ *   displayName: string,
+ *   version: string,
+ *   description?: string,
+ *   source?: string,
+ *   from?: string,
+ *   reasons?: string[],
+ *   scope: string,
+ *   grants: PluginGrant[] | null,
+ *   components?: {count: number, trusted: boolean, text: string},
+ * }} PluginQuestion
+ * @typedef {{question?: PluginQuestion, installed?: {name: string, version: string, from?: string}}} PluginAnswer
+ */
+
+/** @returns {PluginAnswer} */
+function consentAnswer(r) {
+    return {
+        question: r.questionJson.length ? fromJsonBytes(r.questionJson) : undefined,
+        installed: r.installedJson.length ? fromJsonBytes(r.installedJson) : undefined,
+    };
+}
+
 export function InvokeCommand(context, pluginName, commandID) {
     return plugin.invokeCommand({ context, pluginName, commandId: commandID }).then(() => undefined);
 }
@@ -199,8 +236,12 @@ export function UninstallPlugin(name) {
     return plugin.uninstallPlugin({ name }).then(() => undefined);
 }
 
+/**
+ * @param {string} path
+ * @returns {Promise<PluginAnswer>}
+ */
 export function InstallPlugin(path) {
-    return plugin.installPlugin({ path }).then(() => undefined);
+    return plugin.installPlugin({ path }).then(consentAnswer);
 }
 
 /**
@@ -209,7 +250,54 @@ export function InstallPlugin(path) {
  * @param {string} name
  */
 export function InstallPluginArchive(data, name) {
-    return plugin.installPlugin({ archiveData: data, archiveName: name }).then(() => undefined);
+    return plugin.installPlugin({ archiveData: data, archiveName: name }).then(consentAnswer);
+}
+
+/**
+ * @param {string} name
+ * @returns {Promise<PluginAnswer>}
+ */
+export function ReviewPlugin(name) {
+    return plugin.reviewPlugin({ name }).then(consentAnswer);
+}
+
+/**
+ * @param {string} id
+ * @param {boolean} components also trusts the plugin's JavaScript with the whole of klados
+ * @returns {Promise<PluginAnswer>}
+ */
+export function AgreeToPlugin(id, components) {
+    return plugin.agreeToPlugin({ id, components }).then(consentAnswer);
+}
+
+/**
+ * Has the lists of a kind show klados' own columns, whatever a plugin's descriptor says, or the plugin's again.
+ * @param {string} gvr
+ * @param {boolean} on
+ */
+export function UseKladosColumns(gvr, on) {
+    return plugin.useKladosColumns({ gvr, on }).then(() => undefined);
+}
+
+/** @param {string} id */
+export function DeclinePlugin(id) {
+    return plugin.declinePlugin({ id }).then(() => undefined);
+}
+
+/**
+ * @param {string} name
+ * @param {boolean} on
+ */
+export function TrustPluginComponents(name, on) {
+    return plugin.trustPluginComponents({ name, on }).then(() => undefined);
+}
+
+/**
+ * @param {string} name
+ * @param {boolean} on
+ */
+export function DevelopPlugin(name, on) {
+    return plugin.developPlugin({ name, on }).then(() => undefined);
 }
 
 export function PackPlugin(pluginDir) {

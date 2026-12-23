@@ -496,6 +496,11 @@ func (j *MetricTemplateQuery) UnmarshalJSON(value []byte) error {
 }
 
 type Permissions struct {
+	// Change clusters when no user is waiting for it: in event handlers, watch
+	// handlers, plugin_init, and the steps of an operation after the first. Without
+	// it such a write is refused. The verbs in resources, or exec, are needed besides
+	BackgroundWrites *bool `json:"backgroundWrites,omitempty"`
+
 	// Events corresponds to the JSON schema field "events".
 	Events *bool `json:"events,omitempty"`
 

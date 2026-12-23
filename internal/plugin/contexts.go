@@ -86,6 +86,14 @@ func (h *hostAPI) refuseWrite(method, id string) error {
 		return err
 	}
 	if !c.ReadOnly(id) {
+		if !h.bound.asked && !h.perms.AllowsBackgroundWrites() {
+			if h.deps.Warn != nil && !h.warnedBackground {
+				h.warnedBackground = true
+				h.deps.Warn("It tried to change a cluster by itself, which you did not agree to; klados refused it.")
+			}
+			h.warnRarely("background\x00"+method, "plugin tried to change a cluster in the background", "method", method, "context", id)
+			return fmt.Errorf("%s refused: no user asked for it, and the plugin may not change clusters by itself (permission backgroundWrites)", method)
+		}
 		return nil
 	}
 	if name := c.Name(id); name != "" && name != id {
@@ -100,10 +108,12 @@ func (h *hostAPI) refuseWrite(method, id string) error {
 // watched cluster of a k8s.watch handler. A command the user ran on one
 // cluster changes no other, also through the watches it starts, and a
 // watch handler changes only the cluster it watches (review N6). readOnly is
-// why the call changes nothing at all, "" when it may.
+// why the call changes nothing at all, "" when it may. asked: a user waits for
+// what the call does; any other needs AllowsBackgroundWrites to change something.
 type writeBinding struct {
 	command, watch string
 	readOnly       string
+	asked          bool
 }
 
 const (

@@ -106,6 +106,7 @@ func TestListPluginsTellsAReloadFromARemoval(t *testing.T) {
 	svc, _ := newTestPluginService(t)
 	src := filepath.Join(svc.pluginsDir, "kept")
 	writePlugin(t, src, baseManifest("kept", nil))
+	agreeOnDisk(t, svc)
 	_, err := svc.registerDir(src) // not Startup: its watcher reloads too
 	testza.AssertNoError(t, err)
 
@@ -149,6 +150,7 @@ func TestListPluginsTellsAReloadFromARemoval(t *testing.T) {
 	// Its files are another plugin's now.
 	svc.loadFn = nil
 	writePlugin(t, src, baseManifest("renamed", nil))
+	testza.AssertNoError(t, svc.consents.Update(func(all map[string]plugin.Consent) { all["renamed"] = all["kept"] }))
 	testza.AssertNoError(t, svc.ReloadPlugin(announced[0].Name))
 	testza.AssertEqual(t, []seen{{"renamed", active, false}}, announced)
 
