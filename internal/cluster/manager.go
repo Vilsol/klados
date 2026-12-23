@@ -823,6 +823,7 @@ func (m *Manager) Connect(ctx context.Context, contextRef string) error {
 
 	go conn.monitor.run(conn.connCtx)
 	m.runHooks(hooks, id)
+	m.infoChanged(id)
 
 	return nil
 }
@@ -1228,6 +1229,20 @@ func (m *Manager) emitDiscovery(ctx context.Context, conn *Connection) {
 			delete(m.discovering, conn)
 		}
 		m.mu.Unlock()
+	}
+}
+
+// needDiscovery discovers the resources of a connected context that nobody has
+// activated: a list of it (a plugin's, one whose page was there before the
+// connection) waits for them.
+func (m *Manager) needDiscovery(id ContextID) {
+	m.mu.RLock()
+	conn := m.connections[id]
+	_, done := m.discoveryFailed[id]
+	needed := conn != nil && conn.link != nil && !done && m.discovering[conn] == nil
+	m.mu.RUnlock()
+	if needed {
+		go m.emitDiscovery(FailFast(conn.connCtx), conn)
 	}
 }
 

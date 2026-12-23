@@ -22,7 +22,7 @@ type VirtualResource struct {
 
 // RealtimeInfo is the realtime.ClusterInfo over the Manager's caches: the
 // discovery result of each context and the permissions fetched on activation.
-// It never calls the API server. Its context arguments are context ids;
+// It never waits for the API server. Its context arguments are context ids;
 // changes are delivered under the id.
 type RealtimeInfo struct {
 	m       *Manager
@@ -75,7 +75,8 @@ func (ri *RealtimeInfo) Namespaced(context, gvr string) (bool, bool) {
 // still be served (discovery of a cluster takes a second or two after
 // connecting, and a group whose discovery failed is retried). A context the
 // Manager does not know at all (not in the kubeconfigs, not connected) has
-// nothing left to discover.
+// nothing left to discover. Asking starts the discovery of a connected context
+// that had none.
 func (ri *RealtimeInfo) Discovered(context, gvr string) bool {
 	if _, ok := ri.virtual[gvr]; ok {
 		return true
@@ -84,12 +85,14 @@ func (ri *RealtimeInfo) Discovered(context, gvr string) bool {
 	if err != nil {
 		return true
 	}
-	ri.m.mu.RLock()
-	defer ri.m.mu.RUnlock()
 	id := ContextID(context)
+	ri.m.mu.RLock()
 	failed, done := ri.m.discoveryFailed[id]
+	known := ri.m.knowsIDLocked(id)
+	ri.m.mu.RUnlock()
 	if !done {
-		return !ri.m.knowsIDLocked(id)
+		ri.m.needDiscovery(id)
+		return !known
 	}
 	return !failed[groupVersionKey(gv.Group, gv.Version)]
 }

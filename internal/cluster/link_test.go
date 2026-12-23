@@ -193,6 +193,26 @@ func TestActivate_AgainTellsThePermissions(t *testing.T) {
 	testza.AssertEqual(t, told()[0], told()[1])
 }
 
+// What lists a cluster asks what it serves and is told of news. That comes
+// whether or not anybody activates it, also when it was asked before Connect.
+func TestRealtimeInfo_DiscoversAConnectedCluster(t *testing.T) {
+	outage := clustertest.Serve(t, syntheticAPI())
+	m := NewManager(func(string, any) {}, nil, noopLogger())
+	m.QuickMonitorForTest()
+	t.Setenv("KUBECONFIG", clustertest.Kubeconfig(t, "{}", map[string]string{"prod": outage.URL()}))
+	testza.AssertNoError(t, m.LoadKubeconfigs(nil))
+	t.Cleanup(func() { _ = m.DisconnectAll() })
+	id := string(onlyID(t, m, "prod"))
+	info := m.RealtimeInfo(nil)
+	discovered := make(chan bool, 100)
+	ask := func(string) { discovered <- info.Discovered(id, "core.v1.pods") }
+	defer info.OnChange(ask)()
+	ask(id)
+	testza.AssertFalse(t, <-discovered)
+	testza.AssertNoError(t, m.Connect(context.Background(), id))
+	eventually(t, "news that it is discovered", func() bool { return <-discovered })
+}
+
 // A cluster that accepts connections and never answers: calls made before
 // the verdict wait for it, not for the cluster, and later ones do not wait.
 func TestLink_SilentClusterRefusesCalls(t *testing.T) {
