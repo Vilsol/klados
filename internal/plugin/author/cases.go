@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"maps"
 	"path"
 	"slices"
 	"strconv"
@@ -46,25 +45,14 @@ type Inputs struct {
 		Capabilities []string       `json:"capabilities"`
 	} `json:"host"`
 	// Data are the results of data sources, by name.
-	Data map[string]struct {
-		State      string `json:"state"`
-		Value      any    `json:"value"`
-		Error      string `json:"error"`
-		StaleFor   string `json:"staleFor"`
-		Incomplete string `json:"incomplete"`
-	} `json:"data"`
+	Data  map[string]Datum `json:"data"`
 	Views map[string]struct {
 		Count  int                       `json:"count"`
 		Facets map[string]map[string]int `json:"facets"`
 		Sums   map[string]any            `json:"sums"`
 		State  string                    `json:"state"`
 	} `json:"views"`
-	Tables map[string]struct {
-		Total    *int     `json:"total"`
-		Offset   int      `json:"offset"`
-		Count    int      `json:"count"`
-		Expanded []string `json:"expanded"`
-	} `json:"tables"`
+	Tables map[string]Table `json:"tables"`
 	// Tabs are the chosen tabs, by the key of their block.
 	Tabs map[string]string `json:"tabs"`
 	// Forms are what the user has put into the forms, by id; "" is a dialog's.
@@ -82,6 +70,26 @@ type Inputs struct {
 	// Wasm has the plugin's module compute what is not given: its data functions'
 	// results and its enricher's output.
 	Wasm bool `json:"wasm"`
+
+	// state is one of States.
+	state string
+}
+
+// Table is what the user did in a table: the window of a paged one, open rows.
+type Table struct {
+	Total    *int     `json:"total"`
+	Offset   int      `json:"offset"`
+	Count    int      `json:"count"`
+	Expanded []string `json:"expanded"`
+}
+
+// Datum is the result of a data source: ready when it has no state.
+type Datum struct {
+	State      string `json:"state"`
+	Value      any    `json:"value"`
+	Error      string `json:"error"`
+	StaleFor   string `json:"staleFor"`
+	Incomplete string `json:"incomplete"`
 }
 
 // now is the host's clock where nothing sets one, so that a case gives the same
@@ -162,21 +170,38 @@ func (p *Plugin) Evaluate(ctx context.Context, t *ui.Template, dir string, in In
 		}
 		objects = append(objects, more...)
 	}
-	b, err := p.bindings(t, dir, in)
+	var about map[string]any
+	if in.Object != "" {
+		one, err := p.objects(dir, in.Object)
+		if err != nil {
+			return nil, err
+		}
+		if len(one) != 1 {
+			return nil, fmt.Errorf("%s has %d objects; a panel is about one", in.Object, len(one))
+		}
+		patch, _ := whole(in.Patch).(map[string]any)
+		about = mergePatch(one[0], patch)
+	} else if aboutObject(t) && in.Dialog == "" {
+		return nil, fmt.Errorf("a template of the slot %s is about an object: add %s", t.Slot, objectFile)
+	}
+	b, err := p.bindings(t, in, about)
 	if err != nil {
 		return nil, err
 	}
-	if b.Object != nil {
-		about := maps.Clone(b.Object)
-		if b.Output.Value != nil {
-			about["plugins"] = map[string]any{t.OwnKey: b.Output.Value}
-		}
+	if about != nil {
 		objects = append(objects, about)
 	}
 	return p.panel(ctx, t, objects, in, b)
 }
 
 func (p *Plugin) panel(ctx context.Context, t *ui.Template, objects []map[string]any, in Inputs, b *ui.Bindings) (*Panel, error) {
+	if in.state == "empty" {
+		objects, b.Object, in.Objects = nil, bare(b.Object), []string{}
+		b.Output, b.Data, b.Views, b.Tables = ui.Output{State: ui.OutputFresh}, nil, nil, nil
+		if b.Object != nil {
+			objects = []map[string]any{b.Object}
+		}
+	}
 	w, err := newWorld(ctx, objects, in.Kinds)
 	if err != nil {
 		return nil, err
@@ -189,8 +214,12 @@ func (p *Plugin) panel(ctx context.Context, t *ui.Template, objects []map[string
 		}
 	}
 	w.bind(ctx, t, b, ui.ManifestPermissions(p.Manifest))
-	r := w.evaluate(ctx, t, in.Dialog, b)
-	return &Panel{Result: r, Template: t, Dialog: in.Dialog, bindings: b, world: w}, nil
+	panel := &Panel{Template: t, Dialog: in.Dialog, bindings: b, world: w}
+	if in.state != "" {
+		panel.force(ctx, in.state)
+	}
+	panel.Result = w.evaluate(ctx, t, in.Dialog, b, in.state == "loading")
+	return panel, nil
 }
 
 func (p *Plugin) objects(dir, file string) ([]map[string]any, error) {
@@ -206,7 +235,7 @@ func (p *Plugin) objects(dir, file string) ([]map[string]any, error) {
 }
 
 // bindings are what in says, without what the world has to answer.
-func (p *Plugin) bindings(t *ui.Template, dir string, in Inputs) (*ui.Bindings, error) {
+func (p *Plugin) bindings(t *ui.Template, in Inputs, about map[string]any) (*ui.Bindings, error) {
 	if in.Dialog != "" && obj(t.Raw, "dialogs")[in.Dialog] == nil {
 		return nil, fmt.Errorf("%s has no dialog %s", templateName(t), in.Dialog)
 	}
@@ -238,20 +267,10 @@ func (p *Plugin) bindings(t *ui.Template, dir string, in Inputs) (*ui.Bindings, 
 		}
 		b.Host.Now = at
 	}
-	if in.Object != "" {
-		objects, err := p.objects(dir, in.Object)
-		if err != nil {
+	if about != nil {
+		if err := p.about(t, b, about, in.Output, in.StaleFor); err != nil {
 			return nil, err
 		}
-		if len(objects) != 1 {
-			return nil, fmt.Errorf("%s has %d objects; a panel is about one", in.Object, len(objects))
-		}
-		patch, _ := whole(in.Patch).(map[string]any)
-		if err := p.about(t, b, mergePatch(objects[0], patch), in.Output, in.StaleFor); err != nil {
-			return nil, err
-		}
-	} else if t.GVR != "" && in.Dialog == "" && !slices.Contains(globalSlots, t.Slot) {
-		return nil, fmt.Errorf("a template of the slot %s is about an object: add %s", t.Slot, objectFile)
 	}
 	for name, d := range in.Data {
 		r := ui.DataResult{Value: whole(d.Value), Error: d.Error, Incomplete: d.Incomplete}
@@ -302,9 +321,8 @@ var globalSlots = []string{"listBanner", "createForm"}
 // enricher.
 func (p *Plugin) about(t *ui.Template, b *ui.Bindings, obj map[string]any, state, staleFor string) error {
 	outputs, _ := obj["plugins"].(map[string]any)
-	delete(obj, "plugins")
 	value, given := outputs[t.OwnKey]
-	b.Object, b.Output = obj, ui.Output{State: ui.OutputFresh, Value: value}
+	b.Object, b.Output = raw(obj), ui.Output{State: ui.OutputFresh, Value: value}
 	if state == "" && !given && p.enriches(t.GVR) {
 		state = "pending"
 	}
@@ -382,7 +400,9 @@ func (p *Panel) Actions(ctx context.Context) []Action {
 		switch v := v.(type) {
 		case node:
 			if str(v, "t") == "action" {
-				out = append(out, p.Action(ctx, str(v, "k"), table))
+				if a, ok := p.action(ctx, v, table); ok {
+					out = append(out, a)
+				}
 				return
 			}
 			if str(v, "t") == "table" && str(v, "source") == "view" {
@@ -406,18 +426,23 @@ func (p *Panel) Actions(ctx context.Context) []Action {
 	return out
 }
 
-// Action resolves the action with that key; one of the rows of a view table for
-// the first row of it.
-func (p *Panel) Action(ctx context.Context, key, table string) Action {
+// action resolves an action of the model; one of the rows of a view table for the
+// first row of it. false: it is klados' own, as opening a row is.
+func (p *Panel) action(ctx context.Context, n node, table string) (Action, bool) {
 	var row *ui.Row
-	a := Action{Key: key}
-	if t, ok := p.Tables[table]; ok {
-		if obj := p.world.firstRow(ctx, t.Query); obj != nil {
-			row = &ui.Row{Object: obj}
-			a.Row = ref(node{"kind": obj["kind"], "namespace": metadata(obj, "namespace"), "name": metadata(obj, "name")})
+	a := Action{Key: str(n, "k"), Label: str(n, "label"), Kind: str(n, "kind")}
+	if t, ok := p.Tables[table]; ok && !p.world.absent {
+		if o := p.world.firstRow(ctx, t.Query); o != nil {
+			row = p.row(o)
+			a.Row = subject(o)
 		}
 	}
-	return p.resolve(ctx, a, row)
+	a = p.resolve(ctx, a, row)
+	return a, a.Error != ui.ErrNoAction.Error()
+}
+
+func (p *Panel) row(o map[string]any) *ui.Row {
+	return &ui.Row{Object: raw(o), Output: ui.Output{State: ui.OutputFresh, Value: obj(o, "plugins")[p.Template.OwnKey]}}
 }
 
 func (p *Panel) resolve(ctx context.Context, a Action, row *ui.Row) Action {

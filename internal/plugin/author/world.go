@@ -1,16 +1,19 @@
 package author
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
+	"sync"
 
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/labels"
-	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/plugin/ui/panel"
@@ -47,45 +50,59 @@ type kindOf struct {
 // newWorld makes one of objects. kinds are what the cluster serves besides their
 // kinds and those that klados knows; with none it may serve anything.
 func newWorld(ctx context.Context, objects []map[string]any, kinds map[string]kindOf) (*world, error) {
-	w := &world{objects: map[string][]map[string]any{}, kinds: map[string]kindOf{}, known: len(kinds) > 0}
-	for _, d := range resource.BuiltinDescriptors() {
-		w.kinds[d.GVR()] = kindOf{d.Kind, !d.ClusterScoped}
-	}
-	for gvr, k := range kinds {
-		w.kinds[gvr] = k
-	}
+	w := &world{objects: map[string][]map[string]any{}, kinds: maps.Clone(builtinKinds()), known: len(kinds) > 0}
+	maps.Copy(w.kinds, kinds)
 	for i, obj := range objects {
 		u := &unstructured.Unstructured{Object: obj}
 		if u.GetKind() == "" || u.GetAPIVersion() == "" || u.GetName() == "" {
 			return nil, fmt.Errorf("object %d has no apiVersion, kind or metadata.name", i+1)
 		}
-		gvk := u.GroupVersionKind()
-		gvr, ok := w.Resolve(gvk.Group, gvk.Kind)
-		if g, err := resource.ParseGVR(gvr); !ok || err != nil || g.Version != gvk.Version {
-			plural, _ := meta.UnsafeGuessKindToResource(gvk)
-			gvr = gvrText(plural)
-			w.kinds[gvr] = kindOf{gvk.Kind, u.GetNamespace() != ""}
+		gvr := gvrIn(w.kinds, obj)
+		if _, ok := w.kinds[gvr]; !ok {
+			w.kinds[gvr] = kindOf{u.GetKind(), u.GetNamespace() != ""}
 		}
-		if u.GetUID() == "" {
-			// What the engine tells objects apart by.
-			u = u.DeepCopy()
-			_ = unstructured.SetNestedField(u.Object, fmt.Sprintf("%s/%s/%s", gvr, u.GetNamespace(), u.GetName()), "metadata", "uid")
-		}
-		w.objects[gvr] = append(w.objects[gvr], u.Object)
+		w.objects[gvr] = append(w.objects[gvr], identified(gvr, obj))
 	}
 	w.engine = engine.New(ctx, engine.Config{Info: w, Sources: w.source, Descriptor: func(gvr string) *resource.Descriptor { return nil }})
 	return w, nil
 }
 
-func (w *world) close() { w.engine.Close() }
-
-func gvrText(g schema.GroupVersionResource) string {
-	group := g.Group
-	if group == "" {
-		group = "core"
+var builtinKinds = sync.OnceValue(func() map[string]kindOf {
+	out := map[string]kindOf{}
+	for _, d := range resource.BuiltinDescriptors() {
+		out[d.GVR()] = kindOf{d.Kind, !d.ClusterScoped}
 	}
-	return group + "." + g.Version + "." + g.Resource
+	return out
+})
+
+// gvrOf is the GVR of an object, by what klados knows of kinds; of others it takes
+// the usual plural.
+func gvrOf(o map[string]any) string { return gvrIn(builtinKinds(), o) }
+
+func gvrIn(kinds map[string]kindOf, o map[string]any) string {
+	u := unstructured.Unstructured{Object: o}
+	gvk := u.GroupVersionKind()
+	if gvr, ok := resolve(kinds, gvk.Group, gvk.Kind); ok {
+		if g, err := resource.ParseGVR(gvr); err == nil && g.Version == gvk.Version {
+			return gvr
+		}
+	}
+	plural, _ := meta.UnsafeGuessKindToResource(gvk)
+	return cmp.Or(plural.Group, "core") + "." + plural.Version + "." + plural.Resource
 }
+
+// identified is o with a uid, by which the engine tells objects apart.
+func identified(gvr string, o map[string]any) map[string]any {
+	u := &unstructured.Unstructured{Object: o}
+	if u.GetUID() != "" {
+		return o
+	}
+	u = u.DeepCopy()
+	u.SetUID(types.UID(gvr + "/" + u.GetNamespace() + "/" + u.GetName()))
+	return u.Object
+}
+
+func (w *world) close() { w.engine.Close() }
 
 // source gives the objects of a kind, once.
 func (w *world) source(key realtime.SourceKey, _ realtime.LoadStep) (realtime.Source, error) {
@@ -127,13 +144,12 @@ func (w *world) OnChange(func(string)) func() { return func() {} }
 
 // The world as ui.Kinds.
 
-func (w *world) Resolve(group, kind string) (string, bool) {
-	if group == "" {
-		group = "core"
-	}
+func (w *world) Resolve(group, kind string) (string, bool) { return resolve(w.kinds, group, kind) }
+
+func resolve(kinds map[string]kindOf, group, kind string) (string, bool) {
 	var found []string
-	for gvr, k := range w.kinds {
-		if g, err := resource.ParseGVR(gvr); err == nil && k.Kind == kind && (g.Group == group || g.Group == "" && group == "core") {
+	for gvr, k := range kinds {
+		if k.Kind == kind && strings.HasPrefix(gvr, cmp.Or(group, "core")+".v") {
 			found = append(found, gvr)
 		}
 	}
@@ -231,10 +247,10 @@ func (w *world) bind(ctx context.Context, t *ui.Template, b *ui.Bindings, perms 
 
 // evaluate gives the panel for b, with the sizes of its tables where its words
 // have them.
-func (w *world) evaluate(ctx context.Context, t *ui.Template, dialog string, b *ui.Bindings) *ui.Result {
+func (w *world) evaluate(ctx context.Context, t *ui.Template, dialog string, b *ui.Bindings, loading bool) *ui.Result {
 	r := evaluate(ctx, t, dialog, b)
 	for k, table := range r.Tables {
-		if _, given := b.Tables[k]; w.absent || given || !table.Total {
+		if w.absent || loading || !table.Total || b.Tables[k].Total != nil {
 			continue
 		}
 		rows, err := w.rows(ctx, table.Query, nil)
@@ -245,7 +261,9 @@ func (w *world) evaluate(ctx context.Context, t *ui.Template, dialog string, b *
 			b.Tables = map[string]ui.TableState{}
 		}
 		n := len(rows)
-		b.Tables[k] = ui.TableState{Total: &n}
+		state := b.Tables[k]
+		state.Total = &n
+		b.Tables[k] = state
 		r = nil
 	}
 	if r == nil {

@@ -4,6 +4,7 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 
 	"github.com/spf13/cobra"
@@ -35,6 +36,7 @@ func Execute(assets embed.FS) {
 
 	root.PersistentFlags().StringVar(&fakeClusterSpec, "fake-cluster", "", fakecluster.Usage)
 	root.PersistentFlags().StringVar(&fakeClusterState, "fake-cluster-state", "", fakecluster.StateUsage)
+	webAssets, _ = fs.Sub(assets, "frontend/dist")
 	root.AddCommand(pluginCmd)
 	root.AddCommand(newServeCmd(assets))
 

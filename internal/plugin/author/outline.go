@@ -100,7 +100,7 @@ func (o *outline) actions(n node) {
 // state is what stands in the place of something that is not there.
 func state(n node) string {
 	switch s := str(n, "state"); s {
-	case "", "ready", "ok":
+	case "", "ready", "ok", "empty", "stale":
 		return ""
 	case "pending":
 		return "loading"
@@ -173,11 +173,15 @@ func (o *outline) block(b node) {
 			if v := obj(tab, "badge"); v != nil {
 				badge = o.value(v)
 			}
-			shown := ""
-			if tab["blocks"] != nil {
-				shown = "shown"
+			// One that is not open is not evaluated.
+			shown := state(tab)
+			if shown == "loading" {
+				shown = ""
 			}
-			o.line("tab", str(tab, "label"), badge, shown, state(tab))
+			if tab["blocks"] != nil {
+				shown = "open"
+			}
+			o.line("tab", str(tab, "label"), badge, shown)
 			o.in(func() { o.blocks(tab) })
 		}
 	case "columns":
@@ -295,7 +299,11 @@ func (o *outline) rest(b node) {
 	}
 	switch e := b["empty"].(type) {
 	case string:
-		o.line("empty", "", e)
+		role := "empty"
+		if b["view"] != nil {
+			role = "when empty"
+		}
+		o.line(role, "", e)
 	case node:
 		o.block(e)
 	}
@@ -430,6 +438,9 @@ func (o *outline) value(v node) string {
 	}
 	if s := tone(v); s != "" {
 		text += " (" + s + ")"
+	}
+	if str(v, "state") == "stale" {
+		text += " (out of date)"
 	}
 	if tip := str(v, "tooltip"); tip != "" {
 		text += " {" + tip + "}"

@@ -178,7 +178,7 @@ items:
     rows: of core.v1.nodes
     button "Uncordon": patch
     button "Open": open
-  empty: Nothing to show
+  when empty: Nothing to show
   form "token"
     input "Token": text
     button "Keep": apply
