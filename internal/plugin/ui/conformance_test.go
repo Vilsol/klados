@@ -230,7 +230,7 @@ func TestNewerVocabularyWithFallbacks(t *testing.T) {
 	src := "schema: ui/1.4\nslot: detailTab\nid: tab\ngvr: apps.v1.deployments\nblocks:\n" +
 		"  - sankey: {nodes: \"[]\", node: {id: item.id, label: x}}\n" +
 		"    fallback: {text: \"Topology of ${metadata.name}\"}\n" +
-		"  - section:\n      title: More\n      blocks:\n        - picture: {fn: map}\n          fallback: {callout: {title: Map, body: Not drawn here}}\n"
+		"  - section:\n      title: More\n      blocks:\n        - map: {fn: map}\n          fallback: {callout: {title: Map, body: Not drawn here}}\n"
 	set := loadPlugin(t, plugin(t, map[string]string{"ui/tab.yaml": src}), manifest(t, conformanceManifests["hello-plugin"]))
 	testza.AssertEqual(t, "", problemLines(set.Problems))
 	testza.AssertEqual(t, 1, len(set.Templates))

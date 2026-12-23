@@ -246,6 +246,10 @@ func (w *tw) childScope(owner, key string, parent *node, sc scope, path []string
 		if key == "children" || key == "node" {
 			return sc.withItem(nItem), false
 		}
+	case "BlockPicture":
+		if key == "regions" {
+			return sc.withItem(nItem), false
+		}
 	case "GraphSpec":
 		if key == "node" {
 			return sc.withItem(nItem), false

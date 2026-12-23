@@ -261,7 +261,7 @@
         { "$ref": "#/$defs/BlockGrid" }, { "$ref": "#/$defs/BlockCard" }, { "$ref": "#/$defs/BlockRepeat" },
         { "$ref": "#/$defs/BlockTable" }, { "$ref": "#/$defs/BlockList" }, { "$ref": "#/$defs/BlockTree" }, { "$ref": "#/$defs/BlockConditions" },
         { "$ref": "#/$defs/BlockTimeline" }, { "$ref": "#/$defs/BlockSteps" },
-        { "$ref": "#/$defs/BlockEvents" }, { "$ref": "#/$defs/BlockLogs" }, { "$ref": "#/$defs/BlockChart" }, { "$ref": "#/$defs/BlockTerminal" }, { "$ref": "#/$defs/BlockGraph" },
+        { "$ref": "#/$defs/BlockEvents" }, { "$ref": "#/$defs/BlockLogs" }, { "$ref": "#/$defs/BlockChart" }, { "$ref": "#/$defs/BlockTerminal" }, { "$ref": "#/$defs/BlockGraph" }, { "$ref": "#/$defs/BlockPicture" },
         { "$ref": "#/$defs/BlockRelated" }, { "$ref": "#/$defs/BlockMetadata" }, { "$ref": "#/$defs/BlockOverview" }, { "$ref": "#/$defs/BlockYaml" },
         { "$ref": "#/$defs/BlockForm" }, { "$ref": "#/$defs/BlockActions" }
       ]
@@ -637,6 +637,28 @@
         "series": { "type": "array", "items": { "type": "object", "required": ["label"], "additionalProperties": false, "properties": { "label": { "type": "string" }, "unit": { "type": "string" }, "points": { "type": "array", "items": { "type": "object", "required": ["t", "v"], "additionalProperties": false, "properties": { "t": { "type": "string", "format": "date-time" }, "v": { "type": "number" } } } }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" } } } },
         "markers": { "type": "array", "items": { "type": "object", "required": ["value", "label"], "additionalProperties": false, "properties": { "value": { "type": "number" }, "label": { "type": "string" }, "tone": { "$ref": "#/$defs/Tone" } } } }
       }
+    },
+    "BlockPicture": {
+      "type": "object", "description": "A drawing of the plugin.", "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "required": ["picture"] }, "additionalProperties": false,
+      "properties": {
+        "t": { "type": "string", "const": "picture" }, "k": { "$ref": "#/$defs/Key" }, "state": { "$ref": "#/$defs/State" }, "error": { "$ref": "#/$defs/ErrorText" },
+        "picture": { "$ref": "#/$defs/Picture" }
+      },
+      "examples": [{ "t": "picture", "k": "p", "picture": { "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40\" height=\"20\" viewBox=\"0 0 40 20\"><path d=\"M0 0L40 0L40 20Z\" fill=\"currentColor\"/></svg>", "width": 40, "height": 20, "alt": "A triangle", "size": "l" } }]
+    },
+    "Picture": {
+      "type": "object", "description": "A drawing as klados wrote it, never as the plugin did.", "required": ["svg", "width", "height", "alt", "size"], "additionalProperties": false,
+      "properties": {
+        "svg": { "type": "string", "description": "One svg element with path and text elements in it. currentColor is the colour of the text around the picture, which the renderer puts in. To be drawn as an image, never as markup of the page." },
+        "width": { "type": "number", "description": "Its own size in pixels." }, "height": { "type": "number" },
+        "alt": { "type": "string", "description": "What it shows, in words." },
+        "size": { "enum": ["m", "l", "full"] },
+        "regions": { "type": "array", "description": "In the order in which one reads them.", "items": { "$ref": "#/$defs/PictureRegion" } }
+      }
+    },
+    "PictureRegion": {
+      "type": "object", "description": "A rectangle of a picture that does something, in pixels of its own size.", "required": ["k", "label", "x", "y", "w", "h", "action"], "additionalProperties": false,
+      "properties": { "k": { "$ref": "#/$defs/Key" }, "label": { "type": "string" }, "x": { "type": "number" }, "y": { "type": "number" }, "w": { "type": "number" }, "h": { "type": "number" }, "action": { "$ref": "#/$defs/Action" } }
     },
     "BlockGraph": {
       "type": "object", "description": "A graph as klados laid it out.", "required": ["t", "k"], "if": { "$ref": "#/$defs/Unresolved" }, "else": { "required": ["graph"] }, "additionalProperties": false,

@@ -231,6 +231,7 @@ type Block struct {
 	Nodes       []*TreeNode   `json:"nodes,omitzero"`
 	ExpandDepth *int          `json:"expandDepth,omitzero"`
 	Graph       *Graph        `json:"graph,omitzero"`
+	Picture     *Picture      `json:"picture,omitzero"`
 	Order       string        `json:"order,omitzero"`
 	Orientation string        `json:"orientation,omitzero"`
 	More        int           `json:"more,omitzero"`

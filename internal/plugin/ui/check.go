@@ -28,7 +28,7 @@ func (w *tw) check(elem string, n *node, path []string, sc scope, parentOwner, k
 	if w.isBad(path) {
 		return sc
 	}
-	for _, key := range []string{"actions", "rowActions", "bulkActions"} {
+	for _, key := range []string{"actions", "rowActions", "bulkActions", "regions"} {
 		w.uniqueActions(n.get(key), append(slices.Clone(path), key))
 	}
 	switch elem {
@@ -649,6 +649,7 @@ func shortDuration(d time.Duration) string {
 // The action kinds each on* place allows (sections 4.2, 4.6.1, 4.11).
 var (
 	valueClickKinds = []string{"open", "navigate", "external", "copy", "dialog", "openPanel"}
+	regionKinds     = append([]string{"command"}, valueClickKinds...)
 	navigateKinds   = []string{"open", "navigate"} // a link opens on a click only (7.2)
 	submitKinds     = []string{"patch", "apply", "command", "saveSettings"}
 	mutatingKinds   = []string{"patch", "apply", "delete"}
@@ -677,6 +678,12 @@ func (w *tw) checkAction(elem string, n *node, path []string, sc scope, parentOw
 		}
 	case key == "onClick":
 		place, allowed = "an onClick", valueClickKinds
+	case parentOwner == "BlockPicture":
+		place, allowed = "a region of a picture", regionKinds
+		if mutates {
+			w.problem(n, -1, path, 4, SeverityError, "a region of a picture runs no action that changes the cluster", "open a dialog that holds the action")
+			allowed = nil
+		}
 	case key == "onRowClick":
 		place = "onRowClick"
 		if mutates {
