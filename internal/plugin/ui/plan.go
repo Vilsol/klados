@@ -60,12 +60,13 @@ type pnode struct {
 
 // field is one key of a map: exactly one of the forms is set.
 type field struct {
-	expr *Expr
-	text *Text
-	word string
-	lit  any // a scalar written as is (prose without ${}, an id, a bool, a number)
-	node *pnode
-	list []*pnode
+	expr  *Expr
+	text  *Text
+	query *PromQL
+	word  string
+	lit   any // a scalar written as is (prose without ${}, an id, a bool, a number)
+	node  *pnode
+	list  []*pnode
 	// strs is a list of scalars (a conditions column list, event types), and
 	// scalars the same list as fields (a bool's two labels are text).
 	strs    []string
@@ -226,6 +227,8 @@ func (p *plan) field(t *Template, v any, ptr string, depth int, includes []strin
 			f.expr = t.Exprs[ptr]
 		case t.Texts[ptr] != nil:
 			f.text = t.Texts[ptr]
+		case t.Queries[ptr] != nil:
+			f.query = t.Queries[ptr]
 		case t.Words[ptr] != "":
 			f.word = t.Words[ptr]
 		default:

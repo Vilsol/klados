@@ -453,11 +453,7 @@ func (w *tw) scalar(n *node, m map[string]any, path []string, sc scope, owner, k
 		return
 	}
 	if m["x-promql"] == true {
-		if off := promQLPlacement(s); off >= 0 {
-			w.problem(n, off, path, 3, SeverityError, "${…} in a PromQL query may stand only inside a quoted label value, as {pod=\"${metadata.name}\"}", "move it into a label matcher's value; the host escapes it there")
-			return
-		}
-		w.text(n, path, s, sc)
+		w.promQL(n, path, s, sc)
 		return
 	}
 	if m["x-text"] == true {
@@ -488,31 +484,66 @@ func (w *tw) text(n *node, path []string, s string, sc scope) {
 	if !strings.Contains(s, "${") {
 		return
 	}
-	segs, bad, err := splitText(s)
-	if err != nil {
-		w.problem(n, bad, path, 3, SeverityError, err.Error(), "close it with }, or write $${ for a literal ${")
+	segs := w.split(n, path, s)
+	if segs == nil {
 		return
 	}
 	if sc.column != "" {
 		w.problem(n, -1, path, 3, SeverityWarning, sc.column+" does not compute text with ${…} inside a value", "write plain text, or compute the whole text in the value's expression")
 	}
+	if t := w.parts(n, path, segs, nil, sc); t != nil {
+		w.tmpl.Texts[w.ptr(path)] = t
+	}
+}
+
+func (w *tw) promQL(n *node, path []string, s string, sc scope) {
+	segs := w.split(n, path, s)
+	places, bad, why, fix := promQLPlaces(segs)
+	if bad >= 0 {
+		w.problem(n, segs[bad].offset-len("${"), path, 3, SeverityError, why, fix)
+		return
+	}
+	if t := w.parts(n, path, segs, places, sc); t != nil {
+		line, col := w.pos(n, 0)
+		w.tmpl.Queries[w.ptr(path)] = &PromQL{Text: *t, places: places, line: line, col: col}
+	}
+}
+
+func (w *tw) split(n *node, path []string, s string) []textSegment {
+	segs, bad, err := splitText(s)
+	if err != nil {
+		w.problem(n, bad, path, 3, SeverityError, err.Error(), "close it with }, or write $${ for a literal ${")
+		return nil
+	}
+	return segs
+}
+
+// parts compiles the expressions of a text, or of a query with their places; nil
+// if one has a problem.
+func (w *tw) parts(n *node, path []string, segs []textSegment, places []place, sc scope) *Text {
 	t := &Text{}
-	ok := true
+	ok, i := true, 0
 	for _, seg := range segs {
 		if !seg.isExpr {
 			t.Parts = append(t.Parts, TextPart{Literal: seg.literal})
 			continue
 		}
-		e := w.compileSite(n, path, seg.expr, "any", sc, siteOpts{offset: seg.offset, text: true})
+		want := "any"
+		if places != nil && places[i] == numberPlace {
+			want = "number"
+		}
+		i++
+		e := w.compileSite(n, path, seg.expr, want, sc, siteOpts{offset: seg.offset, text: true})
 		if e == nil {
 			ok = false
 			continue
 		}
 		t.Parts = append(t.Parts, TextPart{Expr: e})
 	}
-	if ok {
-		w.tmpl.Texts[w.ptr(path)] = t
+	if !ok {
+		return nil
 	}
+	return t
 }
 
 // compileSite compiles one expression in its scope and records it.

@@ -125,6 +125,8 @@ type Template struct {
 	Exprs map[string]*Expr
 	// Texts holds the text fields that interpolate, by pointer.
 	Texts map[string]*Text
+	// Queries holds the PromQL queries, by pointer.
+	Queries map[string]*PromQL
 	// Words holds the bare words given where a word or CEL is allowed (tone:
 	// warn), by pointer.
 	Words map[string]string
@@ -831,7 +833,7 @@ func (p *pluginLoad) plugin() {
 // has no error.
 func (p *pluginLoad) walkTemplate(f *tfile) *Template {
 	t := &Template{File: f.rel, Slot: f.slot, ID: f.id, GVR: f.gvr, Version: f.version, OwnKey: p.ownKey,
-		Exprs: map[string]*Expr{}, Texts: map[string]*Text{}, Words: map[string]string{}}
+		Exprs: map[string]*Expr{}, Texts: map[string]*Text{}, Queries: map[string]*PromQL{}, Words: map[string]string{}}
 	st := &tstate{p: p, s: p.s, slot: f.slot, gvr: f.gvr, id: f.id, tmpl: t, seen: map[string]bool{}, schemaBad: map[string]bool{},
 		data: map[string]*node{}, views: map[string]string{}, tallies: map[string][]string{}, dialogs: map[string]bool{}}
 	for k := range f.schemaBad {
