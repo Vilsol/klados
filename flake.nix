@@ -65,7 +65,7 @@
 
                 src = lib.cleanSource ./.;
 
-                vendorHash = "sha256-87fmwNi3YZPxDn9C1q0AjYpVblW5LPa3u+3nA9SH1lQ=";
+                vendorHash = "sha256-dBC4wpchkxkLiGCFZ7xcpg2JUrhJnSKF5tmointLx1k=";
 
                 # Wails' webview2 package has Windows-only `//go:embed`
                 # directives that trip `go mod download`'s embed resolver on
