@@ -106,6 +106,7 @@ func (a *App) offered(w *gui.Window) []shell.Command {
 			add("Disconnect "+kc.DisplayName, "", func(w *gui.Window) { a.disconnect(w, kc.ID) })
 		}
 	}
+	out = append(out, a.offerActs(w)...)
 	if a.listShown() && a.sh.ReadOnly() == "" {
 		for _, op := range shell.Ops(a.sh.List().GVR) {
 			title := op.Label + " the selection"
@@ -212,7 +213,7 @@ func (a *App) onKey(e *gui.Event, w *gui.Window) bool {
 	if a.onListKey(e, w) {
 		return true
 	}
-	if a.onTabKey(e, w) {
+	if a.onTabKey(e, w) || a.onToolKey(e, w) {
 		return true
 	}
 	inYAML := a.page != nil && (a.sh.Place().Full || !a.beside() || strings.HasPrefix(w.FocusID(), "object:"))

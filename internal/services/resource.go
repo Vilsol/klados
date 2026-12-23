@@ -309,6 +309,16 @@ type RolloutRevision struct {
 	Revision int64          `json:"revision"`
 	Name     string         `json:"name"`
 	Labels   map[string]any `json:"labels,omitempty"`
+	Created  time.Time      `json:"created"`
+	// Images are those of the containers.
+	Images []string `json:"images,omitempty"`
+}
+
+func imagesOf(template corev1.PodTemplateSpec) (out []string) {
+	for _, c := range template.Spec.Containers {
+		out = append(out, c.Image)
+	}
+	return out
 }
 
 func (s *ResourceService) GetRolloutHistory(contextName, gvr, namespace, name string) ([]RolloutRevision, error) {
@@ -338,6 +348,8 @@ func (s *ResourceService) GetRolloutHistory(contextName, gvr, namespace, name st
 					revisions = append(revisions, RolloutRevision{
 						Revision: rev,
 						Name:     rs.Name,
+						Created:  rs.CreationTimestamp.Time,
+						Images:   imagesOf(rs.Spec.Template),
 					})
 					break
 				}
@@ -360,9 +372,17 @@ func (s *ResourceService) GetRolloutHistory(contextName, gvr, namespace, name st
 		for _, cr := range crList.Items {
 			for _, ref := range cr.OwnerReferences {
 				if ref.UID == types.UID(uid) {
+					var data struct {
+						Spec struct {
+							Template corev1.PodTemplateSpec `json:"template"`
+						} `json:"spec"`
+					}
+					_ = json.Unmarshal(cr.Data.Raw, &data) // without it there are no images to tell
 					revisions = append(revisions, RolloutRevision{
 						Revision: cr.Revision,
 						Name:     cr.Name,
+						Created:  cr.CreationTimestamp.Time,
+						Images:   imagesOf(data.Spec.Template),
 					})
 					break
 				}

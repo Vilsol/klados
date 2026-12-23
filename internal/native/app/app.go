@@ -94,6 +94,10 @@ type App struct {
 	overlay overlay
 	// change is asked about, or being done, in a dialog; nil for none.
 	change *shell.Change
+	// doing are those that were begun without a question, until they end.
+	doing []*shell.Change
+	// more is the menu of the actions that the toolbar has no room for.
+	more look.Menu
 	// question is asked about an edit, nil for none.
 	question *question
 	// waiting is one to ask once change is over.
@@ -187,6 +191,7 @@ func (a *App) changed(w *gui.Window) {
 	if a.change != nil && a.change.Clean() {
 		a.leaveChange(w)
 	}
+	a.ended(w)
 	if l := a.sh.List(); l != a.listOf || (l != nil && a.list == nil && l.Table != nil) {
 		if a.list != nil {
 			a.list.Close()

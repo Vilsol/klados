@@ -298,9 +298,14 @@ func (r *rig) fill(gvr, fixture string) {
 	var body map[string]any
 	testza.AssertNoError(r, json.Unmarshal(data, &body))
 	delete(body, "metadata")
-	data, err = json.Marshal(body)
-	testza.AssertNoError(r, err)
+	r.give(gvr, body)
+}
 
+// give merges a body into the first object of a kind.
+func (r *rig) give(gvr string, body map[string]any) {
+	r.Helper()
+	data, err := json.Marshal(body)
+	testza.AssertNoError(r, err)
 	id := r.nth(gvr, 0)
 	g, err := resource.ParseGVR(gvr)
 	testza.AssertNoError(r, err)

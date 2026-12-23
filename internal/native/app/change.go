@@ -33,19 +33,22 @@ func (a *App) ask(w *gui.Window, op services.BulkOp, objects []realtime.ObjectKe
 		a.sh.Say("Nothing was changed: no object is selected, or the list is still being filtered")
 		return
 	}
-	c := a.sh.Ask(op, objects)
-	if c == nil {
-		return
+	if c := a.sh.Ask(op, objects); c != nil {
+		a.openChange(w, c)
 	}
+}
+
+// openChange opens the dialog of a change.
+func (a *App) openChange(w *gui.Window, c *shell.Change) {
 	a.change = c
 	// The dangerous button never has the keyboard first.
 	focus := changeOut
 	switch {
 	case c.Expected() != "":
 		focus = changeID + "typed"
-	case op == services.BulkScale:
+	case c.Op == services.BulkScale:
 		focus = changeID + "replicas"
-	case op == services.BulkLabel, op == services.BulkAnnotate:
+	case c.Op == services.BulkLabel, c.Op == services.BulkAnnotate:
 		focus = changeID + "key-0"
 	}
 	colors := look.Current()
@@ -146,21 +149,39 @@ func (a *App) changeQuestion(w *gui.Window, c *look.Colors, ch *shell.Change) []
 	field := func(id, label, value string, set func(string)) gui.View {
 		return a.input(changeID+id, label, value, set, a.runChange, func(gui.KeyCode, *gui.Window) bool { return false })
 	}
+	if ch.Owns() {
+		out = append(out, a.propagation(c, ch)...)
+	}
+	text, busy := ch.Goes()
+	if text != "" {
+		ink := c.Fg
+		if busy {
+			ink = c.Muted
+		}
+		out = append(out, live(changeID+"goes", text, ink))
+	}
+	if why := ch.Wrong(); why != "" {
+		return append(out, live(changeID+"wrong", why, c.Bad))
+	}
 	switch ch.Op {
 	case services.BulkDelete:
-		if ch.Owns() {
-			out = append(out, a.propagation(c, ch)...)
+		if !ch.Set() {
+			out = append(out, tick("force", "Force (grace period 0)", ch.Force, c.Fg, func(on bool) { ch.Force = on }))
 		}
-		if text, busy := ch.Goes(); text != "" {
-			ink := c.Fg
-			if busy {
-				ink = c.Muted
-			}
-			out = append(out, live(changeID+"goes", text, ink))
-		}
-		out = append(out, tick("force", "Force (grace period 0)", ch.Force, c.Fg, func(on bool) { ch.Force = on }))
 	case services.BulkScale:
 		out = append(out, wrapped("Replicas", c.Fg, 12), field("replicas", "Replicas", ch.Replicas, func(t string) { ch.Replicas = t }))
+		if text := ch.Meanwhile(); text != "" {
+			out = append(out, live(changeID+"meanwhile", text, c.Muted))
+		}
+	case services.BulkExpand:
+		if !busy {
+			if ch.Now != "" {
+				out = append(out, wrapped("Current size: "+ch.Now, c.Muted, 13))
+			}
+			out = append(out, wrapped("New size", c.Fg, 12), field("size", "New size, e.g. 20Gi", ch.Size, func(t string) { ch.Size = t }))
+		}
+	case services.BulkRollback:
+		out = append(out, a.revisions(w, c, ch)...)
 	case services.BulkLabel, services.BulkAnnotate:
 		out = append(out, wrapped("Add or update", c.Fg, 12))
 		for i := range ch.Pairs {
