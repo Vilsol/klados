@@ -6,6 +6,14 @@ import type {FormHandlers} from "../inputs/host";
 import type {ValueHandlers} from "../values";
 import type {PanelMemory} from "./memory";
 
+/** The rows that a paged table shows: sort is a column's id with "-" before it for descending, "" for the template's order. */
+export interface TablePage {
+  offset: number;
+  count: number;
+  sort: string;
+  search: string;
+}
+
 /** What a panel's blocks report to whoever draws the panel; see ValueHandlers. */
 export interface PanelHandlers extends ValueHandlers {
   /**
@@ -15,6 +23,8 @@ export interface PanelHandlers extends ValueHandlers {
   onselecttab?: (k: string, id: string) => void;
   /** The open rows of rows table k changed: the host evaluates only their expand blocks. */
   onexpandrows?: (k: string, rows: string[]) => void;
+  /** The user asked paged table k for other rows. */
+  onpage?: (k: string, page: TablePage) => void;
   /** Runs what needs the server; without it those actions are not drawn. */
   actionHost?: ActionHost;
   /** An action was done that closes the dialog it stands in. */

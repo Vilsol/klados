@@ -7,13 +7,21 @@ import {clusterStore} from "$lib/stores/cluster.svelte";
 import {slotRegistry} from "../slots.svelte.js";
 import {APP, type TemplateEntry} from "../template-entry";
 import type {Action} from "../ui/model";
-import {type PanelHandlers, type PanelPlace, type PanelScope, panelActions, panelForms} from "../ui";
+import {type PanelHandlers, type TablePage, type PanelPlace, type PanelScope, panelActions, panelForms} from "../ui";
 import {appSources} from "../ui/inputs/app-sources.svelte";
 import {handlersAt, type PanelAt} from "./handlers";
 import {type DialogRequest, openDialog} from "./open-dialog";
 
-/** The most chosen tabs that a panel may have (MaxPanelTabs in internal/realtime/panels.go). */
+/** The most chosen tabs and tables that a panel may have (MaxPanelTabs and MaxPanelTables in internal/realtime/panels.go). */
 const MAX_TABS = 64;
+const MAX_TABLES = 32;
+
+type Table = Partial<TablePage> & {expanded?: string[]};
+
+const latest = <T,>(all: Record<string, T>, k: string, v: T, max: number): Record<string, T> => {
+  const {[k]: _, ...rest} = all;
+  return Object.fromEntries([...Object.entries(rest), [k, v]].slice(-max));
+};
 
 const watchVisibility = createSubscriber((update) => {
   document.addEventListener("visibilitychange", update);
@@ -71,13 +79,19 @@ export function usePanel(use: () => PanelUse): OpenPanel {
   const targetKey = $derived(JSON.stringify([plugin, slot, templateId, at.context, at.gvr, at.namespace, at.name, use().params]));
   const cluster = $derived(clusterStore.connectionStatus[at.context] ?? "disconnected");
   const offline = $derived(!at.name && cluster === "disconnected");
-  let chosen = $state.raw<{key: string; tabs: Record<string, string>}>({key: "", tabs: {}});
+  let chosen = $state.raw<{key: string; tabs: Record<string, string>; tables: Record<string, Table>}>({key: "", tabs: {}, tables: {}});
+  const choice = () => (chosen.key === targetKey ? chosen : {key: targetKey, tabs: {}, tables: {}});
+  const table = (k: string, change: Table) => {
+    const now = choice();
+    chosen = {...now, tables: latest(now.tables, k, {...now.tables[k], ...change}, MAX_TABLES)};
+  };
   const hostKey = $derived(
     JSON.stringify({
       namespaces: clusterStore.getSelectedNamespaces(at.context),
       locale: navigator.language || "en",
       hidden: !use().shown || windowHidden(),
-      tabs: chosen.key === targetKey ? chosen.tabs : {},
+      tabs: choice().tabs,
+      tables: choice().tables,
     }),
   );
   const target = (): PanelTarget => ({
@@ -156,9 +170,11 @@ export function usePanel(use: () => PanelUse): OpenPanel {
     reveal: visible ? actionHost.secret : undefined,
     forms,
     onselecttab: (k, id) => {
-      const {[k]: _, ...rest} = chosen.key === targetKey ? chosen.tabs : {};
-      chosen = {key: targetKey, tabs: Object.fromEntries([...Object.entries(rest), [k, id]].slice(-MAX_TABS))};
+      const now = choice();
+      chosen = {...now, tabs: latest(now.tabs, k, id, MAX_TABS)};
     },
+    onpage: table,
+    onexpandrows: (k, expanded) => table(k, {expanded}),
   });
 
   return {
