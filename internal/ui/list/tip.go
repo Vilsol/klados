@@ -39,6 +39,9 @@ func (t *Table) Tip(row, col int) string {
 		return ""
 	}
 	c, column := &r.Cells[col], t.cols()[col]
+	if c.Tip != "" {
+		return c.Tip
+	}
 	switch c.Kind {
 	case Loading:
 		return "Loading details…"

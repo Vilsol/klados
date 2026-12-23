@@ -13,8 +13,10 @@ import (
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/desktop/portal"
 	"github.com/Vilsol/klados/internal/native/look"
+	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/session"
 	"github.com/Vilsol/klados/internal/ui/backend"
+	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/shell"
 )
 
@@ -26,6 +28,8 @@ type clusterList struct {
 	read      bool
 	order     string
 	favorites []string
+	// table has the columns, nil until they are read.
+	table *list.Table
 	// problems are shown if they are open, or, before the user said, if there is
 	// one with a file.
 	problems, said bool
@@ -35,6 +39,9 @@ func (a *App) readClusterList() {
 	if l := &a.clusters; !l.read {
 		l.read = true
 		a.svc.Session.Read(func(s *session.Session) { l.order, l.favorites = s.ContextOrder, slices.Clone(s.FavoriteContexts) })
+		if l.order == "" && a.clusterTable().Sort().ColumnID != "" {
+			l.order = shell.ByColumn // that of config.json
+		}
 	}
 }
 
@@ -51,10 +58,9 @@ func (a *App) toggleCluster(id cluster.ContextID) {
 
 func (a *App) orderClusters(w *gui.Window) {
 	var all []shell.Command
-	for _, o := range [][2]string{{"", "By name"}, {shell.ByState, "The connected ones first"}, {shell.ByFile, "As in the kubeconfigs"}} {
+	for _, o := range [][2]string{{shell.ByName, "By name"}, {shell.ByState, "The connected ones first"}, {shell.ByFile, "As in the kubeconfigs"}} {
 		all = append(all, shell.Command{Title: o[1], Do: func() {
-			a.clusters.order = o[0]
-			a.svc.Session.Update(func(s *session.Session) { s.ContextOrder = o[0] })
+			a.setClusterOrder(o[0])
 		}})
 	}
 	p := a.sh.OpenChoice(all)
@@ -273,7 +279,7 @@ func (a *App) sendKubeconfig(w *gui.Window, f *newFile) {
 }
 
 // issues are the problems with the kubeconfigs, and what is kept under names of
-// contexts. What is to become of the latter is the desktop app's to change.
+// contexts, with what the user can do about the latter.
 func (a *App) issues(w *gui.Window, c *look.Colors) gui.View {
 	snap := a.sh.Snapshot()
 	var out []gui.View
@@ -289,8 +295,19 @@ func (a *App) issues(w *gui.Window, c *look.Colors) gui.View {
 		if p.ReadOnly {
 			text += " Until then every context called " + p.Name + " is read-only."
 		}
-		where := " To apply it to a context, or to discard it, open the kubeconfig problems in the desktop app: they are in its config.json."
-		out = append(out, a.note("clusters:kept-"+p.Name, text+where, c.Tones[4], c))
+		var do []gui.View
+		contexts := slices.Clone(p.Contexts)
+		slices.SortStableFunc(contexts, func(x, _ services.ParkedTarget) int {
+			if p.Target != nil && x.ID == p.Target.ID {
+				return -1 // it was kept for this one
+			}
+			return 0
+		})
+		for _, to := range contexts {
+			do = append(do, look.Button{ID: "clusters:apply-" + to.ID, Label: "Apply to " + to.DisplayName + "…", Do: func(w *gui.Window) { a.decide(w, p.Name, to) }}.View(c))
+		}
+		do = append(do, look.Button{ID: "clusters:discard-" + p.Name, Label: "Discard…", Says: "Discard what is kept for " + p.Name, Danger: true, Outlined: true, Do: func(w *gui.Window) { a.decide(w, p.Name, services.ParkedTarget{}) }}.View(c))
+		out = append(out, a.note("clusters:kept-"+p.Name, text, c.Tones[4], c, choices(do...)))
 	}
 	for i, m := range snap.Issues.Merged {
 		out = append(out, a.note("clusters:merged-"+strconv.Itoa(i), m.Text, c.Tones[1], c))
@@ -299,6 +316,35 @@ func (a *App) issues(w *gui.Window, c *look.Colors) gui.View {
 	return gui.Column(gui.ContainerCfg{
 		ID: "clusters:problems", Focusable: true, Sizing: gui.FillFit, MaxHeight: float32(height) * 0.4, Scrollable: true, Padding: gui.NewPadding(0, 0, 6, 0), Spacing: gui.NoSpacing,
 		SizeBorder: gui.NoBorder, A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: "Problems with the kubeconfigs"}, Content: out,
+	})
+}
+
+// decide says what applying what is kept under a name to a context would do, or,
+// without one, discarding it, and does it then.
+func (a *App) decide(w *gui.Window, name string, to services.ParkedTarget) {
+	into := cluster.ContextID(to.ID)
+	a.b.PreviewKept(a.ctx, name, into, func(does services.MergeSummary, err error) {
+		if err != nil {
+			a.tell(w, "error", "What is kept for "+name+" could not be read", err.Error())
+			return
+		}
+		q := &question{title: "Apply what is kept for " + name + " to " + to.DisplayName + "?", keep: "Cancel", lose: "Apply", harmless: len(does.Writable) == 0}
+		if into == "" {
+			q.title, q.lose, q.harmless = "Discard what is kept for "+name+"?", "Discard", false
+		}
+		q.text = does.Text + " This holds in this preview alone, also after a restart. config.json stays as it is: the desktop app asks for itself."
+		q.done = func(yes bool) {
+			if yes {
+				a.b.DecideKept(a.ctx, name, into, func(err error) {
+					if err != nil {
+						a.tell(w, "error", "What is kept for "+name+" stays", err.Error())
+					}
+					a.dress(w)
+					a.redraw()
+				})
+			}
+		}
+		a.asks(w, q)
 	})
 }
 

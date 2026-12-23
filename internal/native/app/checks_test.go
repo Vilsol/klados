@@ -280,7 +280,7 @@ func TestCheck43(t *testing.T) {
 }
 
 // Checks 30 and 35: the YAML of a row stays in the bottom panel while the user goes
-// elsewhere, and is only read there. That of a Secret has its values.
+// elsewhere. That of a Secret has its values.
 func TestChecks30And35(t *testing.T) {
 	m := uitest.New(t, map[string]synthetic.Config{"prod": {Count: map[string]int{pods: 30, synthetic.GVRSecrets: 3}, Namespaces: 1}})
 	m.AllowWrites = true
@@ -296,7 +296,6 @@ func TestChecks30And35(t *testing.T) {
 	u.press("Ctrl+A", "Ctrl+C")
 	testza.AssertContains(t, u.desk.clipboard, "kind: Secret")
 	testza.AssertNotContains(t, u.desk.clipboard, "data: {}")
-	u.off("button", "Edit: it is edited on the page of the object")
 
 	u.client.sh.OpenKind(pods)
 	u.counts(30)

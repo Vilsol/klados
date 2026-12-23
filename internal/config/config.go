@@ -325,6 +325,8 @@ type Config struct {
 	writeBlocked error
 	// detached: LoadDetached; a save changes only this process.
 	detached bool
+	// layers has an Overlay over this Config, nil for none.
+	layers *Layered
 }
 
 func DefaultConfig() *Config {

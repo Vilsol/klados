@@ -323,6 +323,8 @@ func TestShell_ColumnsStayAsTheUserHasThem(t *testing.T) {
 	testza.AssertEqual(t, realtime.Sort{ColumnID: list.NameID}, table.Sort())
 	testza.AssertTrue(t, w.Compact())
 	table.ResetColumns()
+	hidden := table.Layout().Hidden
+	testza.AssertNotNil(t, hidden[len(hidden)-1].From, "what no cell of the server's has is still read")
 	w.end()
 
 	w = open(t, m)

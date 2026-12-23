@@ -373,6 +373,26 @@ func (v *View) SelectedCols(r *Row) (from, to int, ok bool) {
 	return r.cut(from, to)
 }
 
+// write writes a whole line.
+func (v *View) write(out *strings.Builder, n int64) {
+	l, _ := v.S.Line(n)
+	if v.stamps && !l.Time.IsZero() {
+		out.WriteString(l.Time.Format(stampLayout))
+	}
+	out.WriteString(v.origin(l.From).Label + l.Text)
+}
+
+// ShownText are all lines that there are to see, as they are shown: what was read,
+// without the lines that are filtered out.
+func (v *View) ShownText() string {
+	var out strings.Builder
+	for i := range v.Lines() {
+		v.write(&out, v.line(i))
+		out.WriteByte('\n')
+	}
+	return out.String()
+}
+
 // SelectedText is what is selected, as it is shown.
 func (v *View) SelectedText() string {
 	if !v.sel.active {
@@ -390,11 +410,7 @@ func (v *View) SelectedText() string {
 			out.WriteByte('\n')
 		}
 		if (n > a.Line || a.Cell == 0) && (n < b.Line || b.Cell == toTheEnd) {
-			l, _ := v.S.Line(n)
-			if v.stamps && !l.Time.IsZero() {
-				out.WriteString(l.Time.Format(stampLayout))
-			}
-			out.WriteString(v.origin(l.From).Label + l.Text)
+			v.write(&out, n)
 			continue
 		}
 		d := v.decode(n)

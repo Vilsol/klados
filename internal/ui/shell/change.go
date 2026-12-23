@@ -52,8 +52,9 @@ func Ops(gvr string) []Op {
 
 // ReadOnly is why nothing can be done to the objects of the cluster on screen,
 // "" if it can.
-func (s *Shell) ReadOnly() string {
-	id := s.Place().Context
+func (s *Shell) ReadOnly() string { return s.readOnly(s.Place().Context) }
+
+func (s *Shell) readOnly(id cluster.ContextID) string {
 	switch {
 	case !s.b.AllowsWrites():
 		return "this preview was started without --allow-writes"
@@ -65,8 +66,11 @@ func (s *Shell) ReadOnly() string {
 }
 
 // Locked is why nothing can be done to objects of a kind there, "" if it can.
-func (s *Shell) Locked(gvr string) string {
-	if why := s.ReadOnly(); why != "" {
+func (s *Shell) Locked(gvr string) string { return s.LockedIn(s.Place().Context, gvr) }
+
+// LockedIn is Locked for another cluster.
+func (s *Shell) LockedIn(id cluster.ContextID, gvr string) string {
+	if why := s.readOnly(id); why != "" {
 		return why
 	}
 	if gvr == helm.VirtualGVR {

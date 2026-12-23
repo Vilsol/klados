@@ -16,7 +16,7 @@ import (
 const (
 	eventsID   = "events:"
 	eventsTime = eventsID + "time"
-	eventsText = listID + ":filter"
+	eventsText = listFilter
 )
 
 // eventsPage is what the page of the events has besides its list.

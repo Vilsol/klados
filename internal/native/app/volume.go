@@ -8,17 +8,21 @@ import (
 	"github.com/go-gui-org/go-gui/gui"
 
 	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/native/widgets/podshell"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/panelview"
+	"github.com/Vilsol/klados/internal/ui/prefs"
 	"github.com/Vilsol/klados/internal/ui/shell"
 	"github.com/Vilsol/klados/internal/ui/volume"
 )
 
 const (
 	browser = "Volume browser"
+	// browseWith is the item of a menu that asks for the options.
+	browseWith = "browse-volume-with"
 	// leftoversFor is how long a toast tells of leftovers. The palette has them
 	// after that.
 	leftoversFor = time.Minute
@@ -39,33 +43,80 @@ type volumeTab struct {
 	close  func(*gui.Window)
 }
 
-// browse opens the volume of a claim in the bottom panel, if there is none yet.
+// browse opens the volume of a claim in the bottom panel, if there is none yet. It
+// asks for the options first if the settings say so.
 func (a *App) browse(w *gui.Window, claim realtime.ObjectRef) {
+	if ask := a.b.Settings(cluster.ContextID(claim.Context)).VolumeBrowser.PromptBeforeSpawn; ask != nil && *ask {
+		a.browseWith(w, claim)
+		return
+	}
 	if t := a.belowOf(browser, claim); t != nil {
 		a.goBelow(w, t)
 		return
 	}
-	prefs := a.b.Settings(cluster.ContextID(claim.Context)).VolumeBrowser
-	image, mount := cmp.Or(prefs.Image, "alpine:edge"), cmp.Or(prefs.MountPath, "/mnt/volume")
-	if prefs.ReadOnly != nil && *prefs.ReadOnly {
-		mount += ", read-only"
-	}
-	if prefs.PromptBeforeSpawn == nil || !*prefs.PromptBeforeSpawn {
-		a.openVolume(w, claim, mount)
-		return
-	}
-	a.asks(w, &question{
-		title: "Browse the volume of " + claim.Name + "?", keep: "Cancel", lose: "Browse", harmless: true,
-		text: "A helper pod with the image " + image + " is made in the namespace " + claim.Namespace + ", with the volume at " + mount + ". It is deleted when its tab is closed.",
-		done: func(yes bool) {
-			if yes {
-				a.openVolume(w, claim, mount)
-			}
-		},
-	})
+	a.openVolume(w, claim, config.VolumeBrowserConfig{})
 }
 
-func (a *App) openVolume(w *gui.Window, claim realtime.ObjectRef, mount string) {
+// browseWith asks what the helper pod is to be, which begins with what the settings
+// say, and opens the volume.
+func (a *App) browseWith(w *gui.Window, claim realtime.ObjectRef) {
+	if t := a.belowOf(browser, claim); t != nil {
+		a.goBelow(w, t)
+		return
+	}
+	m := prefs.ForOnePod(a.b, cluster.ContextID(claim.Context), w.InvalidateLayout)
+	submit := func() func(*gui.Window) {
+		if !m.Settled() {
+			return nil
+		}
+		return func(w *gui.Window) {
+			with, err := m.Browser()
+			if err != nil {
+				a.sh.Say(err.Error())
+				return
+			}
+			a.closeSheet(w)
+			a.openVolume(w, claim, with)
+		}
+	}
+	had, first := "", setID+"field-"+m.Lines(prefs.Volumes)[0].ID()
+	a.openSheet(w, &sheet{title: "Browse the volume of " + claim.Name + "?", submit: submit, view: func(w *gui.Window, c *look.Colors) []gui.View {
+		if id := w.FocusID(); id != had {
+			had, a.prefs.show = id, id
+		}
+		out := []gui.View{wrapped("A helper pod is made in the namespace "+claim.Namespace+", with the volume mounted. It is deleted when its tab is closed. What you change here is for this pod alone.", c.Muted, 12)}
+		for _, l := range m.Lines(prefs.Volumes) {
+			out = append(out, a.optionView(c, a.settingLine(w, c, m.Model, l)))
+		}
+		return out
+	}, foot: func(c *look.Colors) gui.View {
+		do := submit()
+		return buttons(look.Button{ID: sheetID + "cancel", Label: "Cancel", Do: a.closeSheet}.View(c), look.Button{ID: sheetID + "browse", Label: "Browse", On: true, Disabled: do == nil, Do: do}.View(c))
+	}}, first)
+}
+
+// optionView is a line of the settings in a dialog.
+func (a *App) optionView(c *look.Colors, l setLine) gui.View {
+	name := l.title
+	if l.help != "" {
+		name += ". " + l.help
+	}
+	content := []gui.View{wrapped(name, c.Muted, 12), choices(l.content...)}
+	if l.wrong != "" {
+		content = append(content, live(setID+"wrong-"+l.id, l.wrong, c.Bad))
+	}
+	if l.locked != "" {
+		content = append(content, live(setID+"locked-"+l.id, l.locked, c.Warn))
+	}
+	return gui.Column(gui.ContainerCfg{ID: sheetID + "line-" + l.id, AmendLayout: comesIntoView(&a.prefs.show), Sizing: gui.FillFit, Padding: gui.NewPadding(0, 12, 0, 0), Spacing: gui.SpacingPx(3), SizeBorder: gui.NoBorder, Content: content})
+}
+
+func (a *App) openVolume(w *gui.Window, claim realtime.ObjectRef, with config.VolumeBrowserConfig) {
+	set := a.b.Settings(cluster.ContextID(claim.Context)).VolumeBrowser
+	mount := cmp.Or(with.MountPath, set.MountPath, "/mnt/volume")
+	if only := cmp.Or(with.ReadOnly, set.ReadOnly); only != nil && *only {
+		mount += ", read-only"
+	}
 	t := a.newTab(gui.IconFolder, browser, claim)
 	v := &volumeTab{id: t.id, mount: mount, close: func(w *gui.Window) { a.closeBelow(w, t) }}
 	drop := func() {
@@ -92,6 +143,7 @@ func (a *App) openVolume(w *gui.Window, claim realtime.ObjectRef, mount string) 
 		return "The shell in it ends, and the helper pod is deleted. What is in the volume stays."
 	}
 	v.v = volume.Open(a.ctx, a.b, claim, volume.Options{
+		With:    with,
 		Changed: w.InvalidateLayout,
 		Ready: func(pod realtime.ObjectRef, container string) {
 			ctx, end := context.WithCancel(a.ctx)

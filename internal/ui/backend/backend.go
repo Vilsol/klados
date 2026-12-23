@@ -78,9 +78,13 @@ type Backend interface {
 	WatchContexts(ctx context.Context, fn func([]cluster.KubeContext))
 
 	// WatchIssues gives what in the kubeconfigs could not be loaded, and what
-	// klados keeps under names of contexts and applies to none. What becomes of
-	// the latter is decided in the desktop app: it is in its config.json.
+	// klados keeps under names of contexts and applies to none. DecideKept has the
+	// latter of a name merged into a context of that name, or discarded with "",
+	// and PreviewKept says what that would do. It holds for this client, from now
+	// on: config.json, which has it, is not changed.
 	WatchIssues(ctx context.Context, fn func(services.KubeconfigIssues))
+	PreviewKept(ctx context.Context, name string, into cluster.ContextID, fn func(services.MergeSummary, error))
+	DecideKept(ctx context.Context, name string, into cluster.ContextID, fn func(error))
 	// AddKubeconfig adds a file, or a copy of a text that klados keeps, and gives
 	// the number of contexts that are new, or why it cannot be used, once. This
 	// client alone knows of it. An import that has all of an older one takes its
@@ -176,6 +180,9 @@ type Backend interface {
 	// (services.MetricsService.GetResourceMetrics), once, and ReadPluginMetrics
 	// what plugins ask Prometheus about it, by the name of the plugin.
 	ReadMetrics(ctx context.Context, ref realtime.ObjectRef, minutes int, fn func(*metrics.MetricsResponse, error))
+	// ReadRowMetrics reads that of some rows of the list of pods or nodes, by the
+	// name of the row (services.MetricsService.GetRowMetrics).
+	ReadRowMetrics(ctx context.Context, id cluster.ContextID, gvr string, rows []realtime.ObjectKey, fn func(map[realtime.ObjectKey][]metrics.MetricResult, error))
 	ReadPluginMetrics(ctx context.Context, ref realtime.ObjectRef, minutes int, fn func(map[string][]metrics.MetricResult, error))
 
 	// AllowsWrites says whether the client was started to change clusters at
@@ -230,13 +237,13 @@ type Backend interface {
 	OpenShell(ctx context.Context, in Container, shell string, out io.Writer, ended func(error)) Shell
 
 	// BrowseVolume makes a pod in the namespace of a volume claim that has it
-	// mounted, as the settings of the context say, and gives it, or why not,
-	// once: a pod to open a shell in once it runs. The pod with the ID instead,
+	// mounted, as the settings of the context say but for what with has, and gives
+	// it, or why not, once: a pod to open a shell in once it runs. The pod with the ID instead,
 	// "" for none, is deleted first. One that klados has already for the claim
 	// is given too. LeaveVolume deletes the pod with that ID, also in a cluster
 	// that is read-only by now; the end of klados deletes them all. ctx is that
 	// of the window (see above).
-	BrowseVolume(ctx context.Context, claim realtime.ObjectRef, instead string, fn func(VolumePod, error))
+	BrowseVolume(ctx context.Context, claim realtime.ObjectRef, with config.VolumeBrowserConfig, instead string, fn func(VolumePod, error))
 	LeaveVolume(ctx context.Context, id string, fn func(error))
 	// Leftovers looks for the pods of BrowseVolume that another klados left in
 	// the cluster, once, and gives those that the user is to be asked about: the
@@ -279,6 +286,11 @@ type Backend interface {
 	// CancelOperation has an operation stop after the step in progress.
 	CancelOperation(id string)
 
+	// ReadPluginSettings gives what a plugin has stored of its settings, once, and
+	// SavePluginSettings has it store all of them, or says why it did not. They are
+	// JSON objects. No cluster changes.
+	ReadPluginSettings(ctx context.Context, name string, fn func(values string, err error))
+	SavePluginSettings(ctx context.Context, name, values string, fn func(error))
 	// PluginAccess is what the manifest of a plugin declares; nothing for one that
 	// is not active.
 	PluginAccess(name string) plugin.PermissionSet
@@ -385,6 +397,8 @@ type Plugins struct {
 	// entries of the manifests, both of active plugins.
 	Commands []plugin.CommandEntry
 	Sidebar  []plugin.SidebarEntry
+	// Schemas are the JSON schemas of the settings of active plugins, by name.
+	Schemas map[string]string
 	// Operations go on, or ended lately; the newest first.
 	Operations []services.Operation
 }

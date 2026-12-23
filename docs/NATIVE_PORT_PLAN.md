@@ -984,7 +984,7 @@ in the filter box. **The owner's go or no-go for the full port is here**
 | N2.8 | **Done** ("As built in N2.8" below). Smart search in Go with a shared table of golden cases, also run by Vitest; autocomplete | `internal/ui/search/`, `internal/native/widgets/list/filter.go`, `testdata/search/`, `frontend/src/lib/search/__tests__/` | 1 |
 | N2.9 | **Done** (7.5.3). Saved filters; namespace selector and favourites | `internal/ui/shell/filters.go`, `internal/ui/shell/pick.go`, `internal/ui/backend/`, `internal/native/app/filters.go` | N2.8 |
 | N2.10 | **Done** (7.5.3). Load plans: details chip, "Load details", metadata-first placeholder | `internal/ui/list/status.go`, `internal/native/widgets/list/` | N2.3 |
-| N2.11 | **Done** (7.5.3), but for the sparkline column (C02). Cell renderers: badge, age, progress, containers with state colours, controlledBy, plugin cell states | `internal/native/widgets/list/`, `internal/ui/list/` | N2.5 |
+| N2.11 | **Done** (7.5.3; the sparkline column in 7.9.2). Cell renderers: badge, age, progress, containers with state colours, controlledBy, plugin cell states | `internal/native/widgets/list/`, `internal/ui/list/` | N2.5 |
 | N2.12 | **Done** (7.5.3). Export the filtered view; portal code moved to `internal/desktop/portal` | `internal/desktop/portal/`, `internal/realtime/export/`, `cmd/`, `internal/native/app/export.go` | N2.1 |
 | N2.13 | **Done** (`NATIVE_PARITY.md`). Native checks 7 to 9, 15, 17 to 19, 32 to 34 | checks | N2.6 to N2.12 |
 | N2.14 | **Done**. Native checks 20 to 27, 36 to 46 (slow loads, load plans) | checks | N2.10 |
@@ -1125,10 +1125,7 @@ Parallel: {N2.1, N2.3, N2.8}, then {N2.2, N2.4, N2.9}, {N2.5, N2.10, N2.12},
   (`internal/desktop/portal`); without one the file goes to the downloads folder
   under a name that is not taken. The status bar says where it is and what is
   missing in it.
-- **Missing:** the sparkline column. `services.MetricsService.GetListMetrics` has
-  its data in process, but it has to be asked for every few seconds, and the
-  column is none of the kind's; it belongs to stage 6 with the rest of the
-  metrics. An export cannot be cancelled but by closing the window. Filters and
+- **Missing:** an export cannot be cancelled but by closing the window. Filters and
   favourites that the desktop app changes show after a restart.
 
 **Gate.** Every write refuses on a read-only cluster through both paths (Go
@@ -2054,9 +2051,17 @@ display can show of N5.8.
   opens new ones; one tab for the shells of a pod; the container and the cluster are in
   every tab; closing a tab with a shell asks. The helper pod's shell opens by itself.
 - **YAML** of an object is a tab here from the menu of its row or the palette, several at
-  a time, to be read and searched; it is edited on the page of the object.
-- **Missing:** the dialog with options before a pod is made (`promptBeforeSpawn` asks only yes or
-  no).
+  a time. It is the view of the object's page, and is edited there too, also in a window
+  of its own (Alt+W): for the cluster that the tab is of, whatever is on screen. **What
+  was typed is lost only after a question**, asked where it was typed: `bottomTab.loses`
+  says what a tab would lose, for its cross, Ctrl+W and Quit; Cancel asks too; closing
+  the window puts the tab back as it is; and with the cluster away the text stays, to be
+  saved once it is there again. **One text of an object is changed at a time**
+  (`App.editedElsewhere`): while it is edited in one place it is only read in the others,
+  which say where, and show what was saved.
+- **The options of one pod** (`prefs.ForOnePod`) are in a dialog that begins with what the
+  settings say: from “Browse Volume With…” in the menu of a claim, the palette, or each
+  time with `promptBeforeSpawn`. What `config.json` protects with stays.
 
 **Pictures**: `NATIVE_SCREENSHOTS=<dir>` with `TestScreensOfTheBottomPanel` and
 `TestScreensOfVolumes`.
@@ -2104,7 +2109,8 @@ display can show of N5.8.
   the time first if times are shown. The file is for the user alone. The status bar says
   how far it is and has Stop; it goes on wherever the user goes, and a part of a file is
   deleted. Of a pod that is gone the cluster has nothing: how many containers that were
-  is said.
+  is said. The button also has the lines that are shown, as they are shown: what was read,
+  without what is filtered out.
 - **Windows** (Alt+W, or the button in the bottom panel). The tab goes there as it is:
   the same view, with its lines, place and search, the same shells. Alt+J, "Put back" or
   closing the window puts it back into the panel; Ctrl+W closes it for good, and asks if a
@@ -2254,7 +2260,25 @@ cursor and the choice of another range, which the window tells the host like a c
 series that has no points says why below the chart. The conformance suite has them: `render/chart`
 (kinds, gaps, states) and `node-usage` of the node-annotator (from the template on).
 
-**Missing**: sparklines in lists; a
+**The use of pods and nodes in their lists** (C02; `usage.Rows`, `list.Options.Seen`) are
+two columns, CPU and Memory, hidden until somebody chooses them and then kept like the
+others: the last five minutes as a line, and the present value beside it.
+
+- The list says which rows it drew, and from that alone comes a question: one for all rows
+  on screen, every 15 seconds, and once new ones are there for a quarter of a second. A
+  list that is scrolled, hidden or in a window that is not drawn asks nothing, nor does one
+  without a source of metrics; the cells say why they are empty then.
+- Prometheus is asked about these pods by name (`MetricsService.GetRowMetrics`), so there is
+  no limit to the list, where the web app stops at 200 rows. metrics-server has no such
+  question: it is asked for the namespace, or for all if the rows are of several, once. If
+  that was more than 200 the cells say “Too many”, and it is not asked again for them. It
+  knows only the present, so the line grows with what is heard.
+- **Measured** (`BenchmarkList/quiet/jump` and `jump-usage`: 200 rows further with each
+  frame, 75 rows at 4K, all with a line in both columns; view, layout and render list): p50
+  1.86 ms for 1.39, p95 2.47 ms for 2.06, of a budget of 4. The areas are one shape and the
+  lines another; drawn cell by cell it was 3.35 ms.
+
+**Missing**: a
 chart cannot be saved as a picture. Not tried: a real Prometheus, a real screen reader,
 a GPU.
 
@@ -2302,7 +2326,7 @@ state and warnings of the last hour, nodes, capacity, use over time, control pla
 | N7.4 | **Done**, but for the display name, which nothing uses. Settings: cluster (read-only, realtime loading, Prometheus, favourites, remove a kubeconfig) | N2.1 |
 | N7.5 | **Done**, but for lists with klados' columns instead of a plugin's (N7.6). Settings: columns, filters, volume browser, cluster list | N2.4, N2.9 |
 | N7.6 | Plugin management page. **Done** (7.10.3) | 1 |
-| N7.7 | **Done** (7.10.2), but for plugins that have only a schema. Plugin settings through the `settings` slot | plugin UI T32 |
+| N7.7 | **Done** (7.10.2), also for plugins that have only a schema. Plugin settings through the `settings` slot | plugin UI T32 |
 | N7.8 | **Done.** Port-forwards page, dialog and sidebar section | N2.1 |
 | N7.9 | **Done**, but for its columns. Cluster list complete: kubeconfig issues, import dialog, twins | N2.12 |
 | N7.10 | **Done**; a drain is among the operations over the window (7.10.3). Header: cluster switcher, namespaces, connection, active drains | 1 |
@@ -2405,6 +2429,13 @@ save is refused with the reason, and what was typed stays until the other klados
 and this one takes over. What was typed is kept while the client runs, and Quit asks. They
 can be set in a client that was started read-only: no cluster changes.
 
+A plugin with only a JSON schema for its settings gets a form made of that
+(`prefs.NewSchema`), with a field for each property as in the web app: on and off, one of
+a few, a number within its bounds, a colour, a text, a list of texts. For a property of
+another type there is none, and it says so. A change is stored at once with all the others.
+As one property may need another, what the schema refuses stays on the page, which says why
+it is not saved, and Quit asks.
+
 **An accent** makes a theme of its own (`look.Own`): the shades that text is on, or in,
 are made as light or dark as 4.5:1 takes. That of a cluster holds while it is on screen.
 **Text** goes from 10 to 32 pixels (the web app: 24), and what has text in it grows with
@@ -2419,16 +2450,43 @@ reach it. They need `--allow-writes`: the gate of a client that only reads refus
 request that opens a tunnel, although it changes no object. Those of `config.json` are
 shown, and “Make one here…” begins with what they say.
 
-**The list of clusters** has favourites (Ctrl+D) first, by name, by state or as in the
-kubeconfigs; twins say their file. What is wrong with a file is said over it, and what
-is kept under a name and applies to no context (`KUBECONFIG_IDENTITY.md`, parked state)
-is shown with that Apply to… and Discard are in the desktop app: they change its
-`config.json`. “Add…” takes a file or a pasted text; a copy goes to
+**The list of clusters** has the columns of the web app, with its rules
+(`list.Layout`) and begun with its settings (`columnPrefs._clusterList`): a click on a
+title sorts, titles are moved and sized as in other lists, “Columns” (Alt+O) shows and
+hides. Without room for all of them the less important ones go first, and the line under
+the name says the cluster and the user (`shell.ClusterCells`). Favourites (Ctrl+D) are
+first, then by a column, by name, by state or as in the kubeconfigs; twins say their file. What is wrong with a file is said over it, and so is
+what is kept under a name and applies to no context (below). “Add…” takes a file or a pasted text; a copy goes to
 `$XDG_CONFIG_HOME/klados/kubeconfigs-native`, readable by the user alone, and is deleted
 when it is removed. Only what was added here can be removed here.
 
-**Missing**, against the web app: the settings of a plugin that has a schema for them and no
-template (no plugin in this repository; the desktop app draws those); the columns of the list of clusters; the display name
+**What is kept under a name** (`KUBECONFIG_IDENTITY.md`, parked state) has “Apply to…”
+for each context of the name, the one it was kept for first, and “Discard…”. Both first
+say what they will do, in the words of the web app (`services.MergeSummary`), and that it
+holds here alone. **Decision** on what that means for a client that never writes
+`config.json`:
+
+- The merge or the discard is done in the memory of this process by the code that the
+  web app uses, below the overlay: what it fills in counts as `config.json`'s on the
+  page of settings, what the user changed here wins, and what it protects from can only
+  be made stricter, as with all else.
+- `session-native.json` keeps the choice (`parkedChoices`: the name, the context, and a
+  mark of what was kept), and each start does it again. While the context is not there
+  it waits, and what is kept goes on to protect all contexts of the name. If the
+  desktop app keeps something else for the name by then, the choice was not about that:
+  it is forgotten, and the user is asked anew.
+- It may end that a context is read-only, but only the one protection that was never
+  meant for a certain context: the summary names those contexts, and the button is red
+  then. What `config.json` says for a context by its id, or for all, stays.
+- Port-forwards that come with it are with those of the desktop app, and start nowhere.
+- Refused, with the reason: a context of another name (“settings kept for "a" apply only
+  to a context called "a"”), a name that nothing is kept for any more (“no settings are
+  kept for "a"”), and all of it beside a file of a newer klados (“config.json is of a newer
+  klados, so what it keeps is left as it is”).
+- The desktop app has it still and asks for itself. To reverse all this once this client
+  owns `config.json`: drop the choices, and the same calls write the file.
+
+**Missing**, against the web app: the display name
 of a cluster, which the web app keeps and nothing uses; WebGL for the terminal, which
 there is none of here; traffic of a port-forward, which the web app does not have either.
 **Differs**: “At the start” is obeyed here, while the desktop app keeps

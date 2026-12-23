@@ -11,7 +11,10 @@ import (
 	"github.com/go-gui-org/go-gui/gui"
 	"github.com/go-gui-org/go-gui/gui/backend/soft"
 
+	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
+	"github.com/Vilsol/klados/internal/resource"
+	core "github.com/Vilsol/klados/internal/ui/list"
 )
 
 // frames times each frame's build (view, layout and render list; what a GPU
@@ -58,6 +61,17 @@ func cpu() time.Duration {
 	return time.Duration(u.Utime.Nano() + u.Stime.Nano())
 }
 
+// spark has a line of five minutes for every row.
+type spark struct{}
+
+func (spark) Cell(rec *realtime.Record) core.Cell {
+	c := core.Cell{Kind: core.Spark, Text: "120m", Line: make([]float32, 0, 42)}
+	for i := range 21 {
+		c.Line = append(c.Line, float32(i)/20, float32((int(rec.UID[len(rec.UID)-1])+i*i)%10)/10)
+	}
+	return c
+}
+
 // BenchmarkList is the list at 4K against the budgets of
 // docs/NATIVE_PORT_PLAN.md 8.5: build p95 of 4 ms while scrolling, and nothing
 // at rest. Allocations are the whole process', so those of a list alone show
@@ -84,8 +98,7 @@ func BenchmarkList(b *testing.B) {
 				return &frames{rig: r}
 			}
 			// 200 rows a frame down the list and back, as the spike's test.
-			b.Run("jump", func(b *testing.B) {
-				f := open(b)
+			jump := func(b *testing.B, f *frames) {
 				step := 200.0 * CompactRowHeight
 				b.ResetTimer()
 				f.start()
@@ -98,6 +111,17 @@ func BenchmarkList(b *testing.B) {
 					f.draw()
 				}
 				f.report(b)
+			}
+			b.Run("jump", func(b *testing.B) { jump(b, open(b)) })
+			// With what each pod used, in two columns.
+			b.Run("jump-usage", func(b *testing.B) {
+				f := open(b)
+				l := *f.l.T.Layout()
+				for _, id := range []string{"CPU", "Memory"} {
+					l.Shown = append(slices.Clone(l.Shown), core.Column{ID: id, Title: id, Type: resource.RenderUsage, Width: 170, Align: resource.AlignRight, From: spark{}})
+				}
+				f.l.T.SetLayout(l)
+				jump(b, f)
 			})
 			// The wheel turned all the time.
 			b.Run("wheel", func(b *testing.B) {

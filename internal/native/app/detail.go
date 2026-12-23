@@ -164,7 +164,7 @@ func (a *App) openTab(w *gui.Window, p *page, t detail.Tab) tab {
 	switch t.ID {
 	case detail.YAML:
 		p.edit = a.takeGoal(p).edit
-		a.yaml = a.openYAML(w, p.o)
+		a.yaml = a.openYAML(p.o.Ctx, w, p.o.Ref, p.o.Kind, yamlID)
 		return a.yaml
 	case detail.Drift:
 		return yamlview.OpenDrift(p.o.Ctx, w, a.b, p.o.Ref, driftID, p.o.Kind)
@@ -565,6 +565,10 @@ func (a *App) hasLogs() bool { return a.page.logs() != "" }
 
 // editYAML begins an edit, or ends it; from another tab it goes to the YAML.
 func (a *App) editYAML(w *gui.Window) {
+	if v := a.yamlHere(); v != nil {
+		v.Edit(w)
+		return
+	}
 	shown := a.page.on == detail.YAML
 	if !shown {
 		a.choose(w, detail.YAML)

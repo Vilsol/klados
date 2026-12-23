@@ -75,6 +75,15 @@ func (s *PluginService) mergePluginSettings(name string, values map[string]any, 
 	return err
 }
 
+// SettingsRefusal is why SetPluginSettings did not store settings, in words for a
+// user.
+func SettingsRefusal(err error) error {
+	if invalid, ok := errors.AsType[*jsonschema.ValidationError](err); ok {
+		return invalidSettings(invalid, nil, nil)
+	}
+	return err
+}
+
 // invalidSettings says what the plugin's schema has against the settings, at the
 // inputs that they came from. Of a secret one it says only that.
 func invalidSettings(err *jsonschema.ValidationError, values map[string]any, secret []string) error {
@@ -102,7 +111,11 @@ func invalidSettings(err *jsonschema.ValidationError, values map[string]any, sec
 				say(id, "This field is required.")
 			}
 		case len(e.InstanceLocation) > 0:
-			say(e.InstanceLocation[0], "The plugin's settings do not allow this: "+e.ErrorKind.LocalizedString(english))
+			id, why := e.InstanceLocation[0], e.ErrorKind.LocalizedString(english)
+			if _, ok := values[id]; ok {
+				why = "The plugin's settings do not allow this: " + why
+			}
+			say(id, why)
 		default:
 			rest = append(rest, e.ErrorKind.LocalizedString(english))
 		}

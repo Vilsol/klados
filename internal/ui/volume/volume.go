@@ -7,6 +7,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/ui/backend"
 	"github.com/Vilsol/klados/internal/ui/list"
@@ -15,6 +16,8 @@ import (
 
 // Options of a Browser.
 type Options struct {
+	// With is what is not as in the settings.
+	With config.VolumeBrowserConfig
 	// Changed runs whenever something here has changed.
 	Changed func()
 	// Ready runs each time that a pod runs, and a shell can be opened in it.
@@ -55,7 +58,7 @@ func (v *Browser) Again() {
 	v.unwatch()
 	instead := v.pod.ID
 	v.pod, v.seen, v.busy, v.ready, v.err = backend.VolumePod{}, pods.Pod{}, true, false, nil
-	v.b.BrowseVolume(v.ctx, v.Claim, instead, func(pod backend.VolumePod, err error) {
+	v.b.BrowseVolume(v.ctx, v.Claim, v.opt.With, instead, func(pod backend.VolumePod, err error) {
 		v.busy, v.pod, v.err = false, pod, err
 		if v.closed {
 			v.leave()

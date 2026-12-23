@@ -82,13 +82,14 @@ type Model struct {
 
 	store   Store
 	changed func()
+	all     []Setting
 	// typed is what is in a field and no value, by ID, and why has the reasons.
 	typed, why map[string]string
 }
 
 // New is the page over a store. changed runs after a value is another one.
 func New(store Store, changed func()) *Model {
-	return &Model{store: store, changed: changed, typed: map[string]string{}, why: map[string]string{}}
+	return &Model{store: store, changed: changed, all: All, typed: map[string]string{}, why: map[string]string{}}
 }
 
 // For shows the settings of a context, or, with "", those of all.
@@ -118,7 +119,7 @@ type Line struct {
 // all pages that are found.
 func (m *Model) Lines(page string) []Line {
 	var out []Line
-	for _, s := range All {
+	for _, s := range m.all {
 		if (m.Of == "" && s.For == OneCluster) || (m.Of != "" && s.For == Everywhere) || (s.When != nil && !s.When(m.value)) {
 			continue
 		}

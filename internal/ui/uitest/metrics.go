@@ -8,6 +8,8 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -31,6 +33,7 @@ type Prometheus struct {
 
 	mu     sync.Mutex
 	ranges []string
+	rows   [][]string
 	slow   chan struct{}
 	left   chan struct{}
 }
@@ -64,6 +67,16 @@ func (p *Prometheus) Ranges() []string {
 	return append([]string(nil), p.ranges...)
 }
 
+// rowsAsked is what a query about some rows of the list of pods asks for.
+var rowsAsked = regexp.MustCompile(`namespace=~"([^"]+)", pod=~"([^"]+)"`)
+
+// Rows are the pods of each query about the CPU of rows.
+func (p *Prometheus) Rows() [][]string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.rows)
+}
+
 func (p *Prometheus) serve(w http.ResponseWriter, r *http.Request) {
 	form := func(k string) float64 { v, _ := strconv.ParseFloat(r.FormValue(k), 64); return v }
 	query, start, end, step := r.FormValue("query"), form("start"), form("end"), form("step")
@@ -75,6 +88,10 @@ func (p *Prometheus) serve(w http.ResponseWriter, r *http.Request) {
 	cpu := strings.Contains(query, "container_cpu_usage_seconds_total")
 	if cpu {
 		p.ranges = append(p.ranges, strconv.Itoa(int(end-start)))
+	}
+	rows := rowsAsked.FindStringSubmatch(query)
+	if cpu && rows != nil {
+		p.rows = append(p.rows, strings.Split(rows[2], "|"))
 	}
 	slow := p.slow
 	p.mu.Unlock()
@@ -110,8 +127,20 @@ func (p *Prometheus) serve(w http.ResponseWriter, r *http.Request) {
 		answer(w, "matrix")
 		return
 	}
+	var series []map[string]string
+	for _, name := range p.Names {
+		series = append(series, map[string]string{label: name})
+	}
+	if rows != nil {
+		series = nil
+		for _, pod := range strings.Split(rows[2], "|") {
+			for _, namespace := range strings.Split(rows[1], "|") {
+				series = append(series, map[string]string{"namespace": namespace, "pod": pod})
+			}
+		}
+	}
 	var out []any
-	for i, name := range p.Names {
+	for i, metric := range series {
 		var values []any
 		for t := math.Ceil(start/step) * step; t <= end; t += step {
 			v := limit
@@ -120,7 +149,7 @@ func (p *Prometheus) serve(w http.ResponseWriter, r *http.Request) {
 			}
 			values = append(values, []any{t, strconv.FormatFloat(v, 'g', -1, 64)})
 		}
-		out = append(out, map[string]any{"metric": map[string]string{label: name}, "values": values})
+		out = append(out, map[string]any{"metric": metric, "values": values})
 	}
 	answer(w, "matrix", out...)
 }

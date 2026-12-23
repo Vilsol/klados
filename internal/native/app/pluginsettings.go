@@ -1,6 +1,7 @@
 package app
 
 import (
+	"maps"
 	"slices"
 	"strings"
 
@@ -21,9 +22,85 @@ const ofPlugin = "plugin:"
 func (a *App) settingPages() []string {
 	out := prefs.Pages(a.prefs.Of != "")
 	if a.prefs.Of == "" {
-		for _, e := range a.plugins.In(plugins.Settings, "") {
-			out = append(out, ofPlugin+e.Plugin)
+		out = append(out, a.pluginPages()...)
+	}
+	return out
+}
+
+// pluginPages are first those with a template.
+func (a *App) pluginPages() (out []string) {
+	for _, e := range a.plugins.In(plugins.Settings, "") {
+		out = append(out, ofPlugin+e.Plugin)
+	}
+	for _, name := range slices.Sorted(maps.Keys(a.plugins.Now.Schemas)) {
+		if !slices.Contains(out, ofPlugin+name) {
+			out = append(out, ofPlugin+name)
 		}
+	}
+	return out
+}
+
+// schemaForm is the page of a plugin that has only a schema for its settings, nil
+// for another page.
+type schemaForm struct {
+	*prefs.Schema // nil until what is set was read
+	of, wrong     string
+}
+
+func (a *App) schemaForm() *schemaForm {
+	name, ok := strings.CutPrefix(a.prefs.page, ofPlugin)
+	schema := a.plugins.Now.Schemas[name]
+	if !ok || schema == "" || a.prefs.Query != "" || slices.ContainsFunc(a.plugins.In(plugins.Settings, ""), func(e plugins.Entry) bool { return e.Plugin == name }) {
+		return nil
+	}
+	f := a.prefs.schemas[name]
+	if f != nil && (f.of == schema || f.unsaved()) {
+		return f
+	}
+	f = &schemaForm{of: schema}
+	if a.prefs.schemas == nil {
+		a.prefs.schemas = map[string]*schemaForm{}
+	}
+	a.prefs.schemas[name] = f
+	a.b.ReadPluginSettings(a.ctx, name, func(values string, err error) {
+		if err == nil {
+			f.Schema, err = prefs.NewSchema(ofPlugin+name, schema, values, func(values string, done func(error)) { a.b.SavePluginSettings(a.ctx, name, values, done) }, a.w.InvalidateLayout)
+		}
+		if err != nil {
+			f.wrong = err.Error()
+		}
+		a.w.InvalidateLayout()
+	})
+	return f
+}
+
+func (f *schemaForm) unsaved() bool { return f.Schema != nil && f.Wrong != "" }
+
+// readAgain has the forms begin with what is stored now, but for one with something
+// that could not be.
+func (a *App) readAgain() {
+	maps.DeleteFunc(a.prefs.schemas, func(_ string, f *schemaForm) bool { return !f.unsaved() })
+}
+
+// schemaNotes are over the fields of such a form.
+func (a *App) schemaNotes(c *look.Colors, name string, f *schemaForm) []gui.View {
+	out := a.aboutPlugin(c, name)
+	switch {
+	case f.wrong != "":
+		out = append(out, note(setID+"schema-note", f.wrong, toneBad, c))
+	case f.Schema == nil:
+		out = append(out, wrapped("Loading…", c.Muted, 13))
+	case f.Wrong != "":
+		out = append(out, note(setID+"schema-note", "Not saved: "+f.Wrong, toneBad, c))
+	}
+	return out
+}
+
+// aboutPlugin says whose the settings are.
+func (a *App) aboutPlugin(c *look.Colors, name string) []gui.View {
+	out := []gui.View{gui.Row(bareRow(gui.ContainerCfg{Sizing: gui.FillFit, Spacing: gui.SpacingPx(6), VAlign: gui.VAlignMiddle, Content: []gui.View{markOf(c), look.Small(plugins.Mark(name)+". They are the plugin's for every cluster, also in the desktop app.", c.Muted)}}))}
+	if info, ok := a.plugins.Plugin(name); ok && info.Second {
+		out = append(out, note(setID+"second", "Another klados on this computer has this plugin open, and keeps its settings. Change them there, or close that one first: then they can be changed here.", toneWarn, c))
 	}
 	return out
 }
@@ -48,10 +125,7 @@ func (a *App) pluginSettings(w *gui.Window, c *look.Colors, name string, width f
 	open := a.slotsIn(&a.added.settings, "settings", a.plugins.In(plugins.Settings, ""), about{scope: a.ctx})
 	p := open[slices.IndexFunc(open, func(p *slotPanel) bool { return p.e.Plugin == name })]
 	p.looks()
-	out := []gui.View{gui.Row(bareRow(gui.ContainerCfg{Sizing: gui.FillFit, Spacing: gui.SpacingPx(6), VAlign: gui.VAlignMiddle, Content: []gui.View{markOf(c), look.Small(plugins.Mark(name)+". They are the plugin's for every cluster, also in the desktop app.", c.Muted)}}))}
-	if info, ok := a.plugins.Plugin(name); ok && info.Second {
-		out = append(out, note(p.id+"-second", "Another klados on this computer has this plugin open, and keeps its settings. Change them there, or close that one first: then they can be changed here.", toneWarn, c))
-	}
+	out := a.aboutPlugin(c, name)
 	if why := p.trouble(); why != "" {
 		return append(out, note(p.id+"-note", why, toneBad, c, look.Button{ID: p.id + "-again", Label: "Try again", Do: func(*gui.Window) { p.again() }}.View(c)))
 	}

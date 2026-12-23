@@ -365,7 +365,7 @@ func (a *App) rowMenu(row realtime.ObjectKey) []gui.MenuItemCfg {
 		if why != "" {
 			items = append(items, gui.MenuSubtitle("Browse Volume"))
 		} else {
-			items = append(items, gui.MenuItemText(shell.Browse, "Browse Volume"))
+			items = append(items, gui.MenuItemText(shell.Browse, "Browse Volume"), gui.MenuItemText(browseWith, "Browse Volume With…"))
 		}
 	}
 	for _, op := range shell.Ops(l.GVR) {
@@ -421,6 +421,8 @@ func (a *App) onRowMenu(w *gui.Window, what string, row realtime.ObjectKey) {
 		a.goBelow(w, a.shellsBelow(ref))
 	case shell.Browse:
 		a.browse(w, ref)
+	case browseWith:
+		a.browseWith(w, ref)
 	case shell.Forward:
 		a.forward(w, ref, 0)
 	case "open":

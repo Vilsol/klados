@@ -18,6 +18,9 @@ const (
 	dot      = 9 // health
 	badgeH   = 20
 	badgePad = 7
+	// sparkText is the room of the value beside its line, which is not drawn if
+	// there is less for it than sparkLeast.
+	sparkText, sparkLeast = 92, 20
 )
 
 // origin is where column 0 of a half is drawn.
@@ -187,6 +190,9 @@ func (l *List) drawBody(dc *gui.DrawContext, pinned bool) {
 		if pinned {
 			w = min(w, dc.Width-x) // there may be no room for all of it
 		}
+		if c.Type == resource.RenderUsage {
+			l.drawLines(dc, i, x, w, h)
+		}
 		l.T.Rows(func(_ int, y float32, r *core.Row) {
 			if r != nil {
 				l.drawCell(dc, r, c, &r.Cells[i], x, look.Snap(dc, y), w, h)
@@ -246,6 +252,10 @@ func (l *List) drawCell(dc *gui.DrawContext, r *core.Row, col core.Column, c *co
 			dc.FilledRoundedRect(left, by, max(bar*c.Fraction, 6), 6, 3, l.ink(Solid(l.c, c.Tone)))
 		}
 		left, room = left+bar+8, room-bar-8
+	case core.Spark:
+		if line := lineRoom(room); line > 0 {
+			left, room = left+line+6, room-line-6
+		}
 	}
 	if col.ID == core.NameID && r.Health != core.NoHealth {
 		color := l.c.Healthy
@@ -284,6 +294,48 @@ func (l *List) drawCell(dc *gui.DrawContext, r *core.Row, col core.Column, c *co
 		left += max(room-measure(text), 0) / 2
 	}
 	dc.Text(look.Snap(dc, left), look.Snap(dc, y+(h-l.bodyH)/2), text, style)
+}
+
+// lineRoom is what a Spark's value leaves to its line, 0 if that is too little.
+func lineRoom(room float32) float32 {
+	if line := room - look.Room(sparkText); line >= sparkLeast {
+		return line
+	}
+	return 0
+}
+
+// drawLines draws the lines of column i, whose cells are Sparks: first what is
+// under all of them, then all of them, as one shape each.
+func (l *List) drawLines(dc *gui.DrawContext, i int, x, w, h float32) {
+	x, w = x+padX, lineRoom(w-2*padX)
+	if w == 0 {
+		return
+	}
+	color := l.ink(l.c.Accent)
+	each := func(draw func(at []float32, bottom float32)) {
+		l.T.Rows(func(_ int, y float32, r *core.Row) {
+			if r == nil || len(r.Cells[i].Line) == 0 {
+				return
+			}
+			y, h := look.Snap(dc, y)+5, h-10
+			l.points = l.points[:0]
+			for j, v := range r.Cells[i].Line {
+				if j%2 == 0 {
+					l.points = append(l.points, x+v*w)
+				} else {
+					l.points = append(l.points, y+(1-v)*h)
+				}
+			}
+			draw(l.points, y+h)
+		})
+	}
+	under := color.WithOpacity(0.2)
+	each(func(at []float32, bottom float32) {
+		for j := 2; j < len(at); j += 2 {
+			dc.FilledPolygon([]float32{at[j-2], at[j-1], at[j], at[j+1], at[j], bottom, at[j-2], bottom}, under)
+		}
+	})
+	each(func(at []float32, _ float32) { dc.Polyline(at, color, 1) })
 }
 
 func (l *List) drawBadge(dc *gui.DrawContext, c *core.Cell, col core.Column, left, y, room, h float32) {
@@ -417,6 +469,8 @@ func (l *List) natural(col int) float32 {
 			need = float32(len(cell.Containers))*squareAt + 2*groupGap
 		case core.Progress:
 			need = l.measure(cell.Text)*1.7 + 8
+		case core.Spark:
+			need = look.Room(sparkText) + 60
 		case core.Chips:
 			for _, text := range cell.Parts {
 				need += l.measureSmall(text) + 2*badgePad + 4

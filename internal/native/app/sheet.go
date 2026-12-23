@@ -10,6 +10,8 @@ import (
 type sheet struct {
 	title string
 	view  func(*gui.Window, *look.Colors) []gui.View
+	// foot stays where it is while the rest scrolls, nil for none.
+	foot func(*look.Colors) gui.View
 	// submit is what its first button does, nil while it cannot.
 	submit func() func(*gui.Window)
 }
@@ -40,10 +42,18 @@ func (a *App) sheetView(w *gui.Window) gui.View {
 		return box(gui.FitFit, c.Surface)
 	}
 	_, height := w.WindowSize()
-	return gui.Column(gui.ContainerCfg{
-		ID: sheetID + "body", Sizing: gui.FillFit, MaxHeight: float32(height) - 80, Scrollable: true, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(10), SizeBorder: gui.NoBorder,
+	most := float32(height) - 80
+	if a.sheet.foot != nil {
+		most -= look.Room(48)
+	}
+	body := gui.Column(gui.ContainerCfg{
+		ID: sheetID + "body", Sizing: gui.FillFit, MaxHeight: most, Scrollable: true, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(10), SizeBorder: gui.NoBorder,
 		Content: append([]gui.View{wrappedStrong(a.sheet.title, c.Fg, 15)}, a.sheet.view(w, c)...),
 	})
+	if a.sheet.foot == nil {
+		return body
+	}
+	return gui.Column(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(10), SizeBorder: gui.NoBorder, Content: []gui.View{body, a.sheet.foot(c)}})
 }
 
 // fieldOf is a field of a sheet with its name over it, and what is wrong with it

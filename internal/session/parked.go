@@ -35,6 +35,15 @@ func (s *Session) Park(names []string) error {
 	return s.writeObjectLocked(obj)
 }
 
+// ParkedChoice is a merge or a discard that is done again at each start of a
+// klados that does not write config.json.
+type ParkedChoice struct {
+	// Into is the context, "" for a discard, and Of the config.Config.ParkedMark of
+	// what it was about.
+	Into string `json:"into,omitempty"`
+	Of   string `json:"of"`
+}
+
 // MergeParked merges what is parked under name into the context id's
 // state: an active namespace where the id has none; never a connection or
 // the last active context. Open tabs reopen on the context: with withTabs

@@ -253,11 +253,15 @@ func writeStateFiles(t *testing.T, cfgJSON, sessJSON string) {
 // files in the XDG directories, with a ClusterService over it.
 func startApp(t *testing.T) (*AppService, *ClusterService) {
 	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
 	cfg, err := config.Load()
 	testza.AssertNoError(t, err)
-	sess := sessiontest.Load(t)
+	return startOver(t, cfg, sessiontest.Load(t))
+}
+
+func startOver(t *testing.T, cfg *config.Config, sess *session.Session) (*AppService, *ClusterService) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
 	mgr := cluster.NewManager(func(string, any) {}, cfg, ctx)
 	t.Cleanup(func() { _ = mgr.DisconnectAll() })
 	var paths []string

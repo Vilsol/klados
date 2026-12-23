@@ -168,15 +168,9 @@ func NewPluginColumn(plugin, id string, c *ui.TableColumn) PluginColumn {
 	return out
 }
 
-// Dress completes the columns of a Layout that are of a template.
-func (p PluginColumn) Dress(l *list.Layout) {
-	for _, columns := range [][]list.Column{l.Shown, l.Hidden} {
-		for i := range columns {
-			if c := &columns[i]; c.ID == p.ID {
-				c.From, c.Unsorted, c.Plugin = p.Cell, p.Sort == "", p.Plugin
-			}
-		}
-	}
+// Dress completes the column of a Layout that is of this template.
+func (p PluginColumn) Dress(c *list.Column) {
+	c.From, c.Unsorted, c.Plugin = p.Cell, p.Sort == "", p.Plugin
 }
 
 func sorted(m map[string]any) []string { return slices.Sorted(maps.Keys(m)) }

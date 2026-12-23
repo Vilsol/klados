@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
@@ -12,6 +13,7 @@ import (
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/session"
+	"github.com/Vilsol/klados/internal/ui/events"
 	"github.com/Vilsol/klados/internal/ui/shell"
 	"github.com/Vilsol/klados/internal/ui/uitest"
 )
@@ -425,5 +427,78 @@ func TestScreens(t *testing.T) {
 				shot("14-none")
 			})
 		}
+	}
+}
+
+func TestFilterBeforeTheListIsThere(t *testing.T) {
+	m := uitest.New(t, two())
+	prod := m.Clusters["prod"]
+	held, release := prod.Hold(func(q *http.Request) bool { return q.URL.Path == "/version" || q.URL.Path == "/readyz" })
+	u := start(t, m)
+
+	u.click("item", "prod")
+	<-held
+	u.misses("textbox", "Filter Pods")
+	u.types("/ns:ns-000 pod-000")
+	u.sees("text", "ns:ns-000 pod-000")
+	u.isAt("textbox", "Filter Pods")
+	release()
+	u.sees("button", "Remove …") // the box of the list
+	u.isAt("textbox", "Filter Pods")
+	u.types("0000")
+	u.sees("text", "pod-0000000")
+	u.until("the one pod", func() bool { return slices.Equal(u.items(), []string{pod(0)}) })
+
+	u.check("a list that was never open, at once", func(u *user) {
+		u.press("Enter") // to the rows
+		u.client.sh.OpenKind(synthetic.GVRDeployments)
+		u.types("/dep")
+		u.sees("text", "dep")
+		u.isAt("textbox", "Filter Deployments")
+	})
+	u.check("the events", func(u *user) {
+		u.press("Enter")
+		u.client.sh.OpenKind(events.GVR)
+		u.types("/pull")
+		u.isAt("textbox", "Search message, reason, object")
+		u.sees("text", "pull")
+	})
+	u.check("Escape empties it, and then leaves it", func(u *user) {
+		staging := m.Clusters["staging"]
+		held, release := staging.Hold(func(q *http.Request) bool { return q.URL.Path == "/version" || q.URL.Path == "/readyz" })
+		defer release()
+		u.press("Enter")
+		u.client.sh.OpenCluster(u.client.id("staging"))
+		<-held
+		u.types("/x")
+		u.sees("text", "x")
+		u.press("Escape")
+		u.sees("text", "Filter Event Stream")
+		u.press("Escape")
+		u.misses("textbox", "Filter Event Stream")
+		u.types("/pull")
+		release()
+		u.isAt("textbox", "Search message, reason, object")
+		u.sees("text", "pull")
+	})
+}
+
+func TestScreensOfAListThatComes(t *testing.T) {
+	if os.Getenv("NATIVE_SCREENSHOTS") == "" {
+		t.Skip("NATIVE_SCREENSHOTS names no directory")
+	}
+	for _, theme := range []string{"dark", "light"} {
+		t.Run(theme, func(t *testing.T) {
+			m := uitest.New(t, two())
+			settings(t, `{"theme":"`+theme+`"}`)
+			held, release := m.Clusters["prod"].Hold(func(q *http.Request) bool { return q.URL.Path == "/version" || q.URL.Path == "/readyz" })
+			defer release()
+			u := start(t, m)
+			u.click("item", "prod")
+			<-held
+			u.types("/web")
+			u.sees("text", "web")
+			u.client.shot("filter-early-"+theme, 1)
+		})
 	}
 }
