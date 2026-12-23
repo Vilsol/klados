@@ -249,7 +249,7 @@ func (v *viewed) chooser() gui.View {
 // the columns, and the menu of the row for the rest.
 func (v *viewed) actions() {
 	at, d := v.at, v.t.Table
-	bar := actionBar{actions: d.RowActions, small: true, end: true, menu: func(*gui.Window) {}}
+	bar := actionBar{actions: d.RowActions, small: true, end: true, home: v.id + ":rows", menu: func(*gui.Window) {}}
 	v.side.Width = 0
 	if len(at.shown(d.RowActions)) == 0 {
 		return

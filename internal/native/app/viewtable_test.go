@@ -278,6 +278,7 @@ func TestTheRowsOfATableDoWhatTheirObjectCan(t *testing.T) {
 		u.mouse(gui.EventMouseUp, gui.MouseLeft, button.x, button.y)
 		u.until("the change", func() bool { return slices.Equal([]string{neighbour(2), neighbour(5)}, changed(prod)) })
 	})
+	u.isAt("grid", "Near")
 	u.check("a cell that leads somewhere", func(u *user) {
 		row := u.wait("item", neighbour(7), "", func(thing) bool { return true })
 		node := u.wait("text", "Node", "", func(thing) bool { return true })

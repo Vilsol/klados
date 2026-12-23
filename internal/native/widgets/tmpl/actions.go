@@ -36,9 +36,11 @@ type actionBar struct {
 	// blocked is why none of them can run.
 	blocked string
 	// row of a view table that they are for, and menu what opens its menu, which
-	// has all of them: these buttons are no stops of the Tab key.
+	// has all of them: these buttons are no stops of the Tab key, and leave the
+	// keyboard to home.
 	row  *services.ActionRow
 	menu func(*gui.Window)
+	home string
 }
 
 // shown are the actions that something here runs, in their order.
@@ -171,7 +173,12 @@ func (b actionBar) button(at Place, id string, a *model.Action) gui.View {
 	off, busy := b.off(at, a), run.RunningRow(a, b.row)
 	press := Press{
 		ID: id, Role: gui.AccessRoleButton, Says: panelview.Clean(title(&a.Label)), More: off, Off: off != "" || busy, Radius: 4, Border: c.Border, Hot: c.Hover, Gap: 6,
-		Padding: gui.NewPadding(6, 12, 6, 12), Skip: b.menu != nil, Do: func(*gui.Window) { run.RunRow(a, b.row) },
+		Padding: gui.NewPadding(6, 12, 6, 12), Skip: b.menu != nil, Do: func(w *gui.Window) {
+			if b.home != "" {
+				w.SetFocus(b.home)
+			}
+			run.RunRow(a, b.row)
+		},
 	}
 	ink := b.ink()
 	ink.Color = c.Fg
