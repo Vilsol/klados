@@ -223,6 +223,7 @@ func (p *Panel) tellWrong(a *model.Action, errors []string, fields []*panelview.
 // reader say all that is.
 func (v *formView) complain(w *gui.Window, fields []*panelview.Field, errors []string) {
 	v.said = panelview.Wrong(errors, fields)
+	v.p.sighted = "" // the field with the keyboard may have grown
 	for _, f := range fields {
 		if p, row := f.Shown(); p != "" {
 			v.focusField(f, row)

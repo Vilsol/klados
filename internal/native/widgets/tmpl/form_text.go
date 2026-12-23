@@ -216,6 +216,7 @@ func (k control) file(at Place) gui.View {
 			}
 			if delete(v.files, f.ID); why != "" {
 				v.files[f.ID] = why // the one chosen before stays
+				v.p.sighted = ""    // the field grew
 			} else {
 				f.Edit(panelview.Draft{File: file}, false)
 			}
@@ -237,15 +238,15 @@ func (k control) file(at Place) gui.View {
 		}
 	}
 	out := []gui.View{at.row(8, line...)}
+	if why := v.files[f.ID]; why != "" {
+		out = append(out, at.live(k.id+"-refused", why, c.Bad))
+	}
 	if f.Draft.File == nil {
 		hint := "At most " + size(panelview.MaxFile(f.Input))
 		if len(f.Input.Accept) > 0 {
 			hint = panelview.Head(panelview.Plain(strings.Join(f.Input.Accept, ", ")), 200) + ", at most " + size(panelview.MaxFile(f.Input))
 		}
 		out = append(out, at.Text(hint, Ink{Color: c.Muted}))
-	}
-	if why := v.files[f.ID]; why != "" {
-		out = append(out, at.live(k.id+"-refused", why, c.Bad))
 	}
 	return at.column(4, out...)
 }
