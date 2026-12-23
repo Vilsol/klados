@@ -1,6 +1,11 @@
 package plugin
 
-import "context"
+import (
+	"bytes"
+	"context"
+
+	"github.com/tetratelabs/wazero/api"
+)
 
 // Test access to the output cache.
 
@@ -74,3 +79,31 @@ func (r *WasmRuntime) QueuedCalls() int { return len(r.calls) }
 func NotRunForTest(err error) error { return notRun{err} }
 
 var ParseAnswer = parseAnswer
+
+// OnWire calls fn with the request and the answer of every call of the host and of
+// plugin_action and plugin_data, as they are sent. Set it before any call.
+func OnWire(r *WasmRuntime, fn func(name string, in, out []byte)) {
+	r.hapi.onCall = fn
+	r.action = wired{r.action, r, "plugin_action", fn}
+	r.data = wired{r.data, r, "plugin_data", fn}
+}
+
+type wired struct {
+	api.Function
+	r    *WasmRuntime
+	name string
+	fn   func(name string, in, out []byte)
+}
+
+func (w wired) Call(ctx context.Context, params ...uint64) ([]uint64, error) {
+	read := func(ptr, n uint64) []byte {
+		b, _ := w.r.mod.Memory().Read(uint32(ptr), uint32(n))
+		return bytes.Clone(b)
+	}
+	in := read(params[0], params[1])
+	res, err := w.Function.Call(ctx, params...)
+	if err == nil {
+		w.fn(w.name, in, read(res[0]>>32, res[0]&0xffffffff))
+	}
+	return res, err
+}

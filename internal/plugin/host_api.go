@@ -82,6 +82,8 @@ type hostAPI struct {
 	// waited is set while somebody waits for what the call in progress answers.
 	waited      *waited
 	pendingResp []byte
+	// onCall sees each call as it goes over the wire; for tests.
+	onCall func(method string, req, resp []byte)
 
 	mu      sync.Mutex
 	watches map[int64]*pluginWatch
@@ -218,6 +220,9 @@ func (h *hostAPI) hostCall(ctx context.Context, mod api.Module, stack []uint64) 
 			}
 		}
 		resp = h.dispatch(ctx, string(methodBytes), reqBytes)
+		if h.onCall != nil {
+			h.onCall(string(methodBytes), reqBytes, resp)
+		}
 	}
 	if len(resp) > h.rt.limits.MaxResponseBytes {
 		resp = errorJSON(fmt.Sprintf("response exceeds %d bytes", h.rt.limits.MaxResponseBytes))
