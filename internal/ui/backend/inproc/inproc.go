@@ -52,6 +52,7 @@ type Backend struct {
 	bulk        *services.Bulk
 	exec        *services.ExecService
 	volumes     *services.VolumeBrowserService
+	metrics     *services.MetricsService
 	writes      bool
 	saved       backend.Saved
 	filters     map[string]map[string][]config.SavedFilter // of the session
@@ -68,7 +69,7 @@ func New(svc *boot.Services, post backend.Post) *Backend {
 		post: post, app: svc.App, resource: svc.Resource, plugin: svc.Plugin, hub: svc.Hub, rt: svc.Realtime, session: svc.Session, settings: svc.Settings,
 		bulk: services.NewBulkForApp(svc.App), writes: svc.AllowsWrites,
 		views: svc.Realtime.Views, objects: svc.Realtime.Objects,
-		saves: saves{wake: newPoker()}, exec: svc.Exec, volumes: svc.VolumeBrowser,
+		saves: saves{wake: newPoker()}, exec: svc.Exec, volumes: svc.VolumeBrowser, metrics: svc.Metrics,
 	}
 	b.ctx, b.cancel = context.WithCancel(svc.App.Ctx())
 	b.panels = panel.NewLocal(b.ctx, svc.Panels, post)

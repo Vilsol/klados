@@ -10,6 +10,7 @@ import (
 	"github.com/Vilsol/klados/internal/plugin/ui/model"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/ui/backend"
+	"github.com/Vilsol/klados/internal/ui/usage"
 )
 
 const (
@@ -26,6 +27,7 @@ type Reads interface {
 	WatchObject(ctx context.Context, ref realtime.ObjectRef, fn func(backend.Object))
 	OpenList(ctx context.Context, id cluster.ContextID, gvr string, q backend.Query, changed func()) backend.List
 	ReadPart(ctx context.Context, ref realtime.ObjectRef, path string, fn func(backend.Part, error))
+	usage.Reads
 }
 
 // Code is the block that shows an object, or a part of it, as text.

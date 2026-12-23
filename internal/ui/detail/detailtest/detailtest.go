@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/metrics"
 	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/plugin/types"
 	"github.com/Vilsol/klados/internal/realtime"
@@ -33,6 +34,9 @@ type Cluster struct {
 	Objects map[string][]json.RawMessage
 	// Read counts the reads of ReadPart.
 	Read int
+	// Sources are where the cluster has metrics from, and Usage what they are.
+	Sources metrics.MetricsCapability
+	Usage   func(ref realtime.ObjectRef, minutes int) *metrics.MetricsResponse
 	// Post hands over what a watch gives (backend.Post).
 	Post func(func())
 
@@ -174,6 +178,21 @@ func (c *Cluster) ReadPart(ctx context.Context, ref realtime.ObjectRef, path str
 		}
 		fn(part, err)
 	})
+}
+
+func (c *Cluster) WatchMetrics(ctx context.Context, _ cluster.ContextID, fn func(metrics.MetricsCapability)) {
+	c.add(ctx, func() { fn(c.Sources) })
+}
+
+func (c *Cluster) ReadMetrics(ctx context.Context, ref realtime.ObjectRef, minutes int, fn func(*metrics.MetricsResponse, error)) {
+	c.Post(func() {
+		if ctx.Err() == nil {
+			fn(c.Usage(ref, minutes), nil)
+		}
+	})
+}
+
+func (c *Cluster) ReadPluginMetrics(context.Context, realtime.ObjectRef, int, func(map[string][]metrics.MetricResult, error)) {
 }
 
 func (c *Cluster) OpenList(ctx context.Context, _ cluster.ContextID, gvr string, q backend.Query, changed func()) backend.List {

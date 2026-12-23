@@ -193,7 +193,7 @@ func TestGetResourceMetrics_NaNIsAGap(t *testing.T) {
 		return matrix(`"container":"app"`, "0.2")
 	})
 	f := newMetricsFixture(t, promCap(prom.URL, false), nil)
-	resp, err := f.GetResourceMetrics("ctx", "core.v1.pods", "shop", "web-0", 15)
+	resp, err := f.GetResourceMetrics(t.Context(), "ctx", "core.v1.pods", "shop", "web-0", 15)
 	testza.AssertNoError(t, err)
 	_, err = json.Marshal(resp)
 	testza.AssertNoError(t, err)
@@ -206,12 +206,12 @@ func TestEmptyPrometheusFallsBackToTheMetricsAPI(t *testing.T) {
 	api := fakeMetricsAPI(t, "shop/web-0", "shop/api-7d9f8c6b5-x2x4z", "shop/api-gateway-b5c6d", "blog/web-0")
 	f := newMetricsFixture(t, promCap(prom.URL, true), api)
 
-	pod, err := f.GetResourceMetrics("ctx", "core.v1.pods", "shop", "web-0", 15)
+	pod, err := f.GetResourceMetrics(t.Context(), "ctx", "core.v1.pods", "shop", "web-0", 15)
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, "metrics-server", pod.Source)
 	testza.AssertEqual(t, map[string]float64{"app": 0.25}, seriesValues(pod, "CPU Usage", "container"))
 
-	deployment, err := f.GetResourceMetrics("ctx", "apps.v1.deployments", "shop", "api", 15)
+	deployment, err := f.GetResourceMetrics(t.Context(), "ctx", "apps.v1.deployments", "shop", "api", 15)
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, map[string]float64{"api-7d9f8c6b5-x2x4z": 0.25}, seriesValues(deployment, "CPU Usage", "pod"))
 
@@ -233,7 +233,7 @@ func TestNoSamplesAnywhereIsNoError(t *testing.T) {
 	prom := newFakeProm(t, noSeries)
 	for _, metricsServer := range []bool{true, false} {
 		f := newMetricsFixture(t, promCap(prom.URL, metricsServer), fakeMetricsAPI(t))
-		resp, err := f.GetResourceMetrics("ctx", "core.v1.pods", "shop", "gone", 15)
+		resp, err := f.GetResourceMetrics(t.Context(), "ctx", "core.v1.pods", "shop", "gone", 15)
 		testza.AssertNoError(t, err)
 		testza.AssertFalse(t, resp.HasData())
 		resp, err = f.GetNamespaceMetrics("ctx", "shop", 15)
@@ -288,7 +288,7 @@ func TestNodeMetrics_ByAddress(t *testing.T) {
 	testza.AssertLen(t, list, 1)
 	testza.AssertEqual(t, 0.5, list["n1"][0].Series[0].Points[1].Value)
 
-	_, err = f.GetResourceMetrics("ctx", "core.v1.nodes", "", "n1", 15)
+	_, err = f.GetResourceMetrics(t.Context(), "ctx", "core.v1.nodes", "", "n1", 15)
 	testza.AssertNoError(t, err)
 	testza.AssertTrue(t, prom.seen(`instance=~"(n1|10\\.0\\.0\\.1|n1)(:[0-9]+)?"`))
 }
@@ -308,7 +308,7 @@ func TestDeploymentMetrics_AskForItsReplicaSets(t *testing.T) {
 	prom := newFakeProm(t, noSeries)
 	f := newMetricsFixture(t, promCap(prom.URL, false), nil, deployment,
 		replicaSet("api-7d9f8c6b5", "u1"), replicaSet("api-5c7b9d8f4", "u1"), replicaSet("api-other", "u2"))
-	_, err := f.GetResourceMetrics("ctx", "apps.v1.deployments", "shop", "api", 15)
+	_, err := f.GetResourceMetrics(t.Context(), "ctx", "apps.v1.deployments", "shop", "api", 15)
 	testza.AssertNoError(t, err)
 	testza.AssertTrue(t, prom.seen(`api-5c7b9d8f4-`))
 	testza.AssertTrue(t, prom.seen(`api-7d9f8c6b5-`))
@@ -319,7 +319,7 @@ func TestOnePrometheusProviderPerConnection(t *testing.T) {
 	prom := newFakeProm(t, noSeries)
 	f := newMetricsFixture(t, promCap(prom.URL, false), nil)
 	for range 3 {
-		_, err := f.GetResourceMetrics("ctx", "core.v1.pods", "shop", "web-0", 15)
+		_, err := f.GetResourceMetrics(t.Context(), "ctx", "core.v1.pods", "shop", "web-0", 15)
 		testza.AssertNoError(t, err)
 	}
 	prom.mu.Lock()
@@ -336,7 +336,7 @@ func TestOnePrometheusProviderPerConnection(t *testing.T) {
 	testza.AssertFalse(t, first == second)
 	<-prom.closed
 
-	_, err = f.GetResourceMetrics("ctx", "core.v1.pods", "shop", "web-0", 15)
+	_, err = f.GetResourceMetrics(t.Context(), "ctx", "core.v1.pods", "shop", "web-0", 15)
 	testza.AssertNoError(t, err)
 	f.conn.CloseForTest()
 	<-other.closed
@@ -361,6 +361,26 @@ func (f *metricsFixture) saveURL(t *testing.T, url string) {
 	testza.AssertNoError(t, f.cfg.config.UpdateClusterSettings("ctx", patch))
 }
 
+// Who asked is gone: a Prometheus that takes its time is not waited for.
+func TestGetResourceMetrics_EndsWithItsContext(t *testing.T) {
+	asked := make(chan struct{}, 16)
+	slow := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		asked <- struct{}{}
+		<-r.Context().Done()
+	}))
+	t.Cleanup(slow.Close)
+	f := newMetricsFixture(t, promCap(slow.URL, false), &rest.Config{Host: "http://127.0.0.1:1"})
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.GetResourceMetrics(ctx, "ctx", "core.v1.pods", "shop", "web-0", 15)
+		done <- err
+	}()
+	<-asked
+	cancel()
+	testza.AssertErrorIs(t, <-done, context.Canceled)
+}
+
 func TestPrometheusURL_AppliedWhenSaved(t *testing.T) {
 	first, second := newFakeProm(t, noSeries), newFakeProm(t, noSeries)
 	f := newMetricsFixture(t, internalmetrics.MetricsCapability{}, &rest.Config{Host: "http://127.0.0.1:1"})
@@ -373,7 +393,7 @@ func TestPrometheusURL_AppliedWhenSaved(t *testing.T) {
 	f.saveURL(t, second.URL)
 	f.waitFor("metrics:ctx:capabilities")
 	testza.AssertEqual(t, second.URL, f.GetCapabilities("ctx").PrometheusURL)
-	_, err := f.GetResourceMetrics("ctx", "core.v1.pods", "shop", "web-0", 15)
+	_, err := f.GetResourceMetrics(t.Context(), "ctx", "core.v1.pods", "shop", "web-0", 15)
 	testza.AssertNoError(t, err)
 	testza.AssertTrue(t, second.seen("container_memory_working_set_bytes"))
 

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/native/widgets/podlogs"
 	"github.com/Vilsol/klados/internal/native/widgets/podshell"
+	"github.com/Vilsol/klados/internal/native/widgets/usage"
 	"github.com/Vilsol/klados/internal/native/widgets/yamlview"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/ui/detail"
@@ -160,6 +162,9 @@ func (a *App) openTab(w *gui.Window, p *page, t detail.Tab) tab {
 		a.term.view = a.term.shells.Tab(p.o.Ctx, p.o.Ref)
 		a.term.view.Model.Choose(a.takeGoal(p).container)
 		return a.term.view
+	case detail.Metrics:
+		o := p.o
+		return usage.Open(o.Ctx, w, a.b, o.Ref, usage.Options{ID: fmt.Sprintf("object:%d-metrics", p.n), Label: "Metrics of " + o.Kind + " " + o.ID.Name, Shown: &a.usage})
 	}
 	return a.openPanel(p, t)
 }
@@ -325,10 +330,16 @@ func (a *App) tabBar(w *gui.Window, p *page, on string, c *look.Colors, width fl
 			},
 		})
 	}
-	if on == detail.Logs || on == detail.Terminal {
-		const id = "object:to-bottom"
-		says := "Open in the bottom panel"
-		items = append(items, look.Tip(w, id, says+", where it stays while you go elsewhere (Alt+J)", look.Button{ID: id, Icon: gui.IconArrowDown, Label: "To bottom panel", Says: says, Bare: true, Do: a.toBottom}.View(c)))
+	if p.has(detail.Logs) || p.has(detail.Terminal) {
+		// It has its room on every tab: a bar that wraps on some of them would
+		// move what is below, and tell a shell another size each time.
+		const id, room = "object:to-bottom", 28
+		var to []gui.View
+		if on == detail.Logs || on == detail.Terminal {
+			says := "Open in the bottom panel"
+			to = []gui.View{look.Tip(w, id, says+", where it stays while you go elsewhere (Alt+J)", look.Button{ID: id, Icon: gui.IconArrowDown, Says: says, Bare: true, Do: a.toBottom}.View(c))}
+		}
+		items = append(items, gui.Row(gui.ContainerCfg{Sizing: gui.FixedFit, Width: room, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Content: to}))
 	}
 	return []gui.View{gui.Wrap(gui.ContainerCfg{
 		ID: "object:tabs", Sizing: gui.FixedFit, Width: width, Padding: gui.NewPadding(0, 8, 0, 4), Spacing: gui.SpacingPx(2), SizeBorder: gui.NoBorder,
@@ -353,8 +364,15 @@ func (a *App) object(w *gui.Window, c *look.Colors, width float32) gui.View {
 		a.release()
 	}
 	for _, other := range p.open {
-		if other, ok := other.(*panelTab); ok && other != t {
-			other.rest()
+		switch other := other.(type) {
+		case *panelTab:
+			if other != t {
+				other.rest()
+			}
+		case *usage.View:
+			if other != t {
+				other.Rest()
+			}
 		}
 	}
 	if p.edit && a.yaml.HasText() {
@@ -379,6 +397,8 @@ func (a *App) tabView(w *gui.Window, t tab, width float32) gui.View {
 		t.Width = width
 		t.SetFontSize(a.term.shells.Size())
 	case *podshell.Tab:
+		t.Width = width
+	case *usage.View:
 		t.Width = width
 	case *panelTab:
 		t.width = width

@@ -55,6 +55,7 @@ import (
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/logs"
+	"github.com/Vilsol/klados/internal/metrics"
 	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/export"
@@ -145,6 +146,15 @@ type Backend interface {
 	// that goes down ends it with a *cluster.UnavailableError, or, if its
 	// connection broke before that was known, with what that says.
 	FollowLog(ctx context.Context, pod logs.Pod, opts logs.LogOptions, fn func(logs.Batch), ended func(error))
+
+	// WatchMetrics gives what the cluster has metrics from; nothing until that
+	// was looked for, once the context has been active.
+	WatchMetrics(ctx context.Context, id cluster.ContextID, fn func(metrics.MetricsCapability))
+	// ReadMetrics reads what an object used in the last minutes
+	// (services.MetricsService.GetResourceMetrics), once, and ReadPluginMetrics
+	// what plugins ask Prometheus about it, by the name of the plugin.
+	ReadMetrics(ctx context.Context, ref realtime.ObjectRef, minutes int, fn func(*metrics.MetricsResponse, error))
+	ReadPluginMetrics(ctx context.Context, ref realtime.ObjectRef, minutes int, fn func(map[string][]metrics.MetricResult, error))
 
 	// AllowsWrites says whether the client was started to change clusters at
 	// all; without it every cluster is ReadOnly. ReadOnly says whether this one

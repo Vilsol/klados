@@ -24,10 +24,11 @@ const (
 	YAML     = "yaml"
 	Logs     = "logs"
 	Terminal = "terminal"
+	Metrics  = "metrics"
 )
 
 // labels are the tabs that the window draws itself.
-var labels = map[string]string{Overview: "Overview", Events: "Events", Related: "Related", YAML: "YAML", Logs: "Logs", Terminal: "Terminal"}
+var labels = map[string]string{Overview: "Overview", Events: "Events", Related: "Related", YAML: "YAML", Logs: "Logs", Terminal: "Terminal", Metrics: "Metrics"}
 
 // Tabs are those of a kind, in the order of its descriptor. Labels, containers
 // and metadata are parts of the overview. A panel that is neither the window's

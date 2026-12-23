@@ -60,15 +60,15 @@ func (r *rig) labels() (out []string) {
 // The bars are those of the web app, without what is not there yet.
 func TestTabsOfKinds(t *testing.T) {
 	r := openOn(t, synthetic.GVRPods, 0)
-	testza.AssertEqual(t, []string{"Overview", "Logs", "Terminal", "Events", "YAML"}, r.labels())
+	testza.AssertEqual(t, []string{"Overview", "Logs", "Terminal", "Events", "Metrics", "YAML"}, r.labels())
 	for gvr, want := range map[string]string{
 		"core.v1.resourcequotas":                  "Overview Usage Events YAML",
 		"core.v1.limitranges":                     "Overview Limits Events YAML",
-		"autoscaling.v2.horizontalpodautoscalers": "Overview Scaling Events YAML",
+		"autoscaling.v2.horizontalpodautoscalers": "Overview Scaling Events Metrics YAML",
 		gvrBudgets:                         "Overview Budget Events YAML",
 		"storage.k8s.io.v1.storageclasses": "Overview Parameters Events YAML",
 		gvrWidgets:                         "Overview YAML Events Conditions Related",
-		synthetic.GVRDeployments:           "Overview Details Events YAML",
+		synthetic.GVRDeployments:           "Overview Details Events Metrics YAML",
 	} {
 		r.sh.OpenObject(r.nth(gvr, 0))
 		r.until(gvr, func() bool { return r.page.o.ID.GVR == gvr && len(r.page.tabs) > 0 && settled(r.tab()) })
@@ -95,7 +95,7 @@ func TestAPodByKeyboard(t *testing.T) {
 	u.sees("text", "No events found.")
 	u.press("Shift+Tab")
 	u.isAt("tab", "YAML")
-	u.press("Left", "Left", "Left", "Left")
+	u.press("Left", "Left", "Left", "Left", "Left")
 	u.isAt("tab", "Overview")
 	u.press("Right", "End")
 	u.isAt("tab", "YAML")
@@ -223,7 +223,7 @@ func TestAnObjectThatGoes(t *testing.T) {
 
 	r.sh.OpenObject(shell.ObjectID{GVR: synthetic.GVRPods, Namespace: api.Namespace(synthetic.GVRPods, 0), Name: "never"})
 	r.see("Pod never was not found")
-	testza.AssertEqual(t, []string{"Overview", "Logs", "Terminal", "Events", "YAML"}, r.labels())
+	testza.AssertEqual(t, []string{"Overview", "Logs", "Terminal", "Events", "Metrics", "YAML"}, r.labels())
 }
 
 func TestAnObjectThatMayNotBeRead(t *testing.T) {
