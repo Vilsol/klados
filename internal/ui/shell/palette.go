@@ -57,6 +57,8 @@ type Palette struct {
 	Only bool
 	// Says is what it is for, if not for any of that.
 	Says string
+	// Text is what there is to know before the choice, "" for nothing.
+	Text string
 
 	query    string
 	commands []Command

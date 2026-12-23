@@ -231,6 +231,12 @@ func (a *App) palette(w *gui.Window, c *look.Colors) gui.View {
 		}
 		return took
 	})}
+	if p.Text != "" {
+		content = append([]gui.View{gui.Row(gui.ContainerCfg{
+			ID: "over:text", Sizing: gui.FillFit, Padding: gui.NewPadding(6, 10, 4, 10), SizeBorder: gui.NoBorder, A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: p.Text},
+			Content: []gui.View{wrapped(p.Text, c.Fg, 13)},
+		})}, content...)
+	}
 	if len(found) == 0 {
 		content = append(content, box(gui.FillFit, c.Surface, gui.Row(gui.ContainerCfg{Padding: gui.PadAll(10), SizeBorder: gui.NoBorder, Content: []gui.View{look.Small("Nothing matches", c.Muted)}})))
 	} else {

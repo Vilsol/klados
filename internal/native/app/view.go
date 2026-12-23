@@ -66,69 +66,6 @@ func box(sizing gui.Sizing, color gui.Color, content ...gui.View) gui.View {
 	})
 }
 
-func (a *App) header(w *gui.Window, c *look.Colors) gui.View {
-	icon := func(id, sign, says string, enabled bool, do func()) gui.View {
-		return look.Button{ID: "header:" + id, Icon: sign, Says: says, Bare: true, Disabled: !enabled, Do: func(*gui.Window) { do() }}.View(c)
-	}
-	width, _ := w.WindowSize()
-	// What the rest of the bar leaves to the name of the cluster and the
-	// namespaces: the mark is on every screen.
-	names := float32(width) - 380
-	if width >= narrowWindow {
-		names -= 130
-	}
-	snap := a.sh.Snapshot()
-	content := []gui.View{
-		icon("back", gui.IconArrowLeft, "Go back", a.sh.CanGoBack(), a.sh.Back),
-		icon("forward", gui.IconArrowRight, "Go forward", a.sh.CanGoForward(), a.sh.Forward),
-		a.clusterButton(w, c, min(names*0.6, 320)),
-	}
-	if snap.Active != "" {
-		content = append(content, look.Button{
-			ID: "header:namespaces", Label: look.Cut(w, a.sh.Selection(), 12, false, min(names*0.4, 200)) + "  ▾", Says: "Namespaces: " + a.sh.Selection(), Do: a.openNamespaces,
-		}.View(c))
-	}
-	content = append(content, look.Gap())
-	if width >= narrowWindow {
-		content = append(content, look.Button{ID: "header:find", Icon: gui.IconSearch, Label: strings.TrimSpace("Find…   " + a.keyOf("command-palette")), Says: "Find a kind, an object, a cluster or a command", Do: a.togglePalette}.View(c))
-	}
-	tone := list.Warn
-	if a.sh.AllowsWrites() {
-		tone = list.Bad
-	}
-	content = append(content, look.Badge(Mark(a.sh.AllowsWrites()), c.Tones[tone]))
-	return gui.Row(gui.ContainerCfg{
-		ID: "header:bar", Sizing: gui.FillFixed, Height: headerHeight, Color: c.Surface, Padding: gui.NewPadding(0, 12, 0, 8), Spacing: gui.SpacingPx(8),
-		SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), VAlign: gui.VAlignMiddle, Clip: true, A11YRole: gui.AccessRoleToolbar,
-		A11YCfg: gui.A11YCfg{A11YLabel: "Header"}, Content: content,
-	})
-}
-
-// clusterButton says which cluster is on screen, and switches.
-func (a *App) clusterButton(w *gui.Window, c *look.Colors, room float32) gui.View {
-	label, says, dot := "Clusters", "Switch cluster", c.Muted
-	snap := a.sh.Snapshot()
-	if kc, ok := snap.Context(snap.Active); ok {
-		conn := shell.ConnectionOf(kc)
-		label, dot = kc.DisplayName, dotOf(c, conn.Tone)
-		says = "Cluster " + label + ", " + conn.Label + ". Switch cluster"
-	}
-	return gui.Button(gui.ButtonCfg{
-		ID: "header:cluster", Padding: gui.NewPadding(4, 10, 4, 10), SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4),
-		Colors:  gui.ColorSet{Base: c.Bg, Hover: c.Hover, Click: c.Hover, Focus: c.Bg, Border: c.Border, BorderFocus: c.Accent},
-		A11YCfg: gui.A11YCfg{A11YLabel: says},
-		Content: []gui.View{
-			look.Dot(dot, 8),
-			look.Strong(look.CutMiddle(w, label, 13, true, room), c.Fg, 13),
-			look.Small("▾", c.Muted),
-		},
-		OnClick: func(ctx gui.EventCtx) {
-			a.openSwitcher(ctx.Window)
-			ctx.Consume()
-		},
-	})
-}
-
 // dotOf is the colour of a sign without words.
 func dotOf(c *look.Colors, t list.Tone) gui.Color {
 	switch t {
@@ -167,7 +104,7 @@ func (a *App) status(w *gui.Window, c *look.Colors) gui.View {
 	var content []gui.View
 	if kc, ok := snap.Context(snap.Active); ok {
 		conn := shell.ConnectionOf(kc)
-		content = append(content, look.Dot(dotOf(c, conn.Tone), 7), look.Small(conn.Label, c.Muted))
+		content = append(content, look.Dot(dotOf(c, conn.Tone), 7), a.link("status:connection", conn.Label, "Connection: "+conn.Label+". What can be done", c, func() { a.openConnection(w) }))
 		if kc.ServerVersion != "" {
 			content = append(content, look.Small("·  Kubernetes "+kc.ServerVersion, c.Muted))
 		}

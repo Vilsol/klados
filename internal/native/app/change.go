@@ -44,6 +44,7 @@ func (a *App) openChange(w *gui.Window, c *shell.Change) {
 	// The dangerous button never has the keyboard first.
 	focus := changeOut
 	switch {
+	case c.Running, c.Finished:
 	case c.Expected() != "":
 		focus = changeID + "typed"
 	case c.Op == services.BulkScale:
@@ -67,9 +68,19 @@ func (a *App) leaveChange(w *gui.Window) {
 		return
 	}
 	a.change.Close()
+	a.putDown(w)
+}
+
+func (a *App) putDown(w *gui.Window) {
 	a.change = nil
 	w.DialogDismiss()
 	w.InvalidateLayout()
+}
+
+// putAside closes the dialog of a change that goes on: the header has it now.
+func (a *App) putAside(w *gui.Window) {
+	a.doing = append(a.doing, a.change)
+	a.putDown(w)
 }
 
 func (a *App) runChange(w *gui.Window) {
@@ -100,6 +111,9 @@ func (a *App) changeView(w *gui.Window) gui.View {
 		out.Label, out.Says = "Stop", "Stop: begin with no more of them"
 	case ch.Finished:
 		out.Label = "Close"
+	}
+	if ch.Running {
+		buttons = append(buttons, look.Button{ID: changeID + "aside", Label: "Go on in the background", Do: a.putAside}.View(c))
 	}
 	buttons = append(buttons, out.View(c))
 	if !ch.Running && !ch.Finished {

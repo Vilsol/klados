@@ -92,6 +92,7 @@ type Shell struct {
 	// were connected, and leftovers what was found and is still there.
 	looked    map[cluster.ContextID]bool
 	leftovers []*Leftovers
+	exports   []*Exporting
 }
 
 // New is the state of a window over b, until ctx ends.

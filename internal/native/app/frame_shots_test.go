@@ -1,0 +1,47 @@
+package app
+
+import (
+	"net/http"
+	"os"
+	"testing"
+
+	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/services"
+	"github.com/Vilsol/klados/internal/ui/shell"
+	"github.com/Vilsol/klados/internal/ui/uitest"
+)
+
+// How the frame of the window looks (NATIVE_SCREENSHOTS).
+func TestScreensOfTheFrame(t *testing.T) {
+	if os.Getenv("NATIVE_SCREENSHOTS") == "" {
+		t.Skip("NATIVE_SCREENSHOTS names no directory")
+	}
+	for _, theme := range []string{"dark", "light"} {
+		t.Run(theme, func(t *testing.T) {
+			m := uitest.New(t, two())
+			settings(t, `{"theme":"`+theme+`"}`)
+			m.Clusters["prod"].Wrap(func(api http.Handler) http.Handler { return uitest.CustomKinds(30, api) })
+			u := start(t, m)
+			u.click("item", "prod")
+			u.reads("grid", "Pods", "30 items, Live")
+			u.press("Ctrl+K")
+			u.client.shot("frame-"+theme+"-palette", 1)
+			u.types("pod")
+			u.client.shot("frame-"+theme+"-palette-query", 1)
+			u.press("Escape")
+			u.types("?")
+			u.client.shot("frame-"+theme+"-help", 1)
+			u.press("Escape")
+
+			u.client.doing = append(u.client.doing, &shell.Change{Op: services.BulkDelete, Cluster: "prod", Objects: make([]realtime.ObjectKey, 30), Results: make([]services.BulkResult, 12)})
+			m.Clusters["prod"].Net.Refuse()
+			u.sees("button", "Connection: unreachable. What can be done")
+			u.client.shot("frame-"+theme+"-trouble", 1)
+			u.client.resize(480, 600)
+			u.client.shot("frame-"+theme+"-trouble-narrow", 1)
+			u.click("button", "Connection: unreachable. What can be done")
+			u.client.shot("frame-"+theme+"-connection-narrow", 1)
+			u.client.doing = nil
+		})
+	}
+}
