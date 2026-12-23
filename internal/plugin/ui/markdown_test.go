@@ -21,9 +21,9 @@ func TestMarkdown(t *testing.T) {
 	const words = `{"kind":"paragraph","inlines":[%]}`
 	in := func(inlines string) string { return strings.Replace(words, "%", inlines, 1) }
 	for src, want := range map[string]string{
-		"":       ``,
-		"a\nb":   in(`{"kind":"text","text":"a b"}`),
-		"a  \nb": in(`{"kind":"text","text":"a"},{"kind":"break"},{"kind":"text","text":"b"}`),
+		"":                                     ``,
+		"a\nb":                                 in(`{"kind":"text","text":"a b"}`),
+		"a  \nb":                               in(`{"kind":"text","text":"a"},{"kind":"break"},{"kind":"text","text":"b"}`),
 		`\*a\* &lt;b&gt; &amp;lt; my_pod_name`: in(`{"kind":"text","text":"*a* <b> &lt; my_pod_name"}`),
 		"a *b **c*** `d *e*`":                  in(`{"kind":"text","text":"a "},{"kind":"text","text":"b ","em":true},{"kind":"text","text":"c","em":true,"strong":true},{"kind":"text","text":" "},{"kind":"code","text":"d *e*"}`),
 		"# One\n\n### *Three*":                 `{"kind":"heading","level":4,"inlines":[{"kind":"text","text":"One"}]},{"kind":"heading","level":6,"inlines":[{"kind":"text","text":"Three","em":true}]}`,

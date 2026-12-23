@@ -104,6 +104,7 @@ type specSnippet struct{ kind, slot, gvr, name, extra string }
 
 var specSnippets = map[string]specSnippet{
 	"3.4.1#1":  {"templateBody", "detailTab", "core.v1.serviceaccounts", "", ""},
+	"3.4.2#1":  {"templateBody", "detailTab", "core.v1.pods", "", ""},
 	"4.3.1#1":  {"fieldItems", "detailTab", "kustomize.toolkit.fluxcd.io.v1.kustomizations", "", ""},
 	"4.3.2#1":  {"values", "detailTab", "core.v1.pods", "cert-manager-ui", ""},
 	"4.3.3#1":  {"values", "detailTab", "kustomize.toolkit.fluxcd.io.v1.kustomizations", "", ""},
@@ -121,6 +122,7 @@ var specSnippets = map[string]specSnippet{
 	"4.5.6#1":  {"blocks", "detailTab", "core.v1.pods", "", ""},
 	"4.6.1#1":  {"templateBody", "page", "", "", ""},
 	"4.6.6#1":  {"blocks", "detailTab", "argoproj.io.v1alpha1.rollouts", "", ""},
+	"4.7.3#1":  {"blocks", "detailTab", "core.v1.nodes", "", ""},
 	"4.8.3#1":  {"templateBody", "", "", "", ""},
 	"4.10.2#1": {"actions", "detailTab", "kustomize.toolkit.fluxcd.io.v1.kustomizations", "", ""},
 	"5.4#1":    {"blocks", "detailTab", "kustomize.toolkit.fluxcd.io.v1.kustomizations", "", ""},

@@ -1,0 +1,9 @@
+[
+  "1 alerts fire",
+  {"role":"group","name":"Requests","children":[
+    "Requests",
+    {"role":"button","name":"Show Requests as a table"},
+    {"role":"img","name":"Requests","description":"From <time> to <time>. Requests: 9 at the end, lowest 9, highest 14.5."},
+    {"role":"checkbox","name":"Requests","description":"9","checked":true}
+  ]}
+]

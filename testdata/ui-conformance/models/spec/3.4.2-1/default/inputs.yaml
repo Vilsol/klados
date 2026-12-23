@@ -1,0 +1,7 @@
+object: pod.yaml
+patch: {spec: {window: 5m0s}}
+host: {capabilities: [prometheus]}
+metrics:
+  'ALERTS{alertstate="firing",pod="web-7d9f8"}': {series: [{labels: {severity: critical}, values: [1]}]}
+  'sum(rate(http_requests_total{pod=~"(?:web-7d9f8)-.*"}[5m0s]))': {series: [{values: [12, 14.5, 9]}]}
+  usage memory: {series: [{values: [67108864]}]}
