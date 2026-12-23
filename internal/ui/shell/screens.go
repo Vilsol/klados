@@ -46,6 +46,24 @@ func (l *List) place() (filter string, top float64) {
 	return l.Table.Filter(), l.Table.Place()
 }
 
+// Filter is the text of the filter box, which can be there before the Table.
+func (l *List) Filter() string {
+	filter, _ := l.place()
+	return filter
+}
+
+// SetFilter puts a text into it.
+func (l *List) SetFilter(text string) {
+	switch {
+	case l.Events != nil:
+		l.FilterEvents(events.Filter{Text: text})
+	case l.Table == nil:
+		l.filter = text
+	default:
+		l.Table.SetFilter(text)
+	}
+}
+
 // source is a backend.List that says so while its cluster is unreachable. A
 // watch that nothing comes from any more does not know that it is dead, and one
 // that was cut says only that.

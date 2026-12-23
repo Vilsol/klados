@@ -260,7 +260,7 @@ func (l *List) FocusFilter(w *gui.Window) {
 // Shortcut handles the keys that work wherever the focus is: / and Ctrl+F go
 // to the filter box. The owner passes on what nothing else took.
 func (l *List) Shortcut(e *gui.Event, w *gui.Window) bool {
-	if l.bare && l.opt.Box == "" {
+	if l.closed || (l.bare && l.opt.Box == "") {
 		return false
 	}
 	if (e.Type == gui.EventKeyDown && e.KeyCode == gui.KeyF && e.Modifiers == gui.ModCtrl) ||
