@@ -62,14 +62,15 @@ func (k control) entries(at Place) gui.View {
 			}
 			w.InvalidateLayout()
 		}
-		paste := func(lines []string) {
+		paste := func(w *gui.Window, lines []string) {
 			now := slices.Delete(slices.Clone(rows), i, i+1)
 			for at, line := range lines[:min(len(lines), max(maxEntries-len(now), 0))] {
-				row := v.form.NewEntry(r.Key, line)
+				row := v.form.NewEntry("", strings.TrimSpace(line))
 				if pairs {
 					row.Key, row.Value = pairOf(line)
 				}
 				now = slices.Insert(now, i+at, row)
+				w.SetFocus(v.rowID(f, row.N, "value"))
 			}
 			set(now, false)
 		}

@@ -175,11 +175,19 @@ func (f *Field) Edit(d Draft, typed bool) {
 // Left: the keyboard went elsewhere. A field that was not touched does not
 // complain.
 func (f *Field) Left() {
-	if !f.Edited {
+	if f.Edited {
+		f.left = true
+		f.SettleUnit()
+	}
+}
+
+// SettleUnit moves a unit that was typed with the number of a quantity to its
+// own place, once the keyboard left the number.
+func (f *Field) SettleUnit() {
+	if f.Input.Type != model.InputTypeQuantity {
 		return
 	}
-	f.left = true
-	if n, unit := SplitQuantity(JoinQuantity(f.Draft.Text, f.Draft.Part)); f.Input.Type == model.InputTypeQuantity && n != "" && unit != f.Draft.Part && slices.Contains(Units(Or(f.Input.Unit, "")), unit) {
+	if n, unit := SplitQuantity(JoinQuantity(f.Draft.Text, f.Draft.Part)); n != "" && unit != f.Draft.Part && slices.Contains(Units(Or(f.Input.Unit, "")), unit) {
 		d := f.Draft
 		d.Text, d.Part = n, unit
 		f.Edit(d, true)

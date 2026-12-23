@@ -24,7 +24,7 @@ type question struct {
 }
 
 // modal says whether a dialog has the window.
-func (a *App) modal() bool { return a.change != nil || a.question != nil || a.w.DialogIsVisible() }
+func (a *App) modal() bool { return a.change != nil || a.question != nil || a.dialog != nil || a.w.DialogIsVisible() }
 
 func (a *App) openYAML(w *gui.Window, o *shell.Object) *yamlview.View {
 	name := o.Kind + " " + o.ID.Name
@@ -163,6 +163,10 @@ func (a *App) disconnect(w *gui.Window, id cluster.ContextID) {
 
 // quit closes the window, once nothing would be lost with it.
 func (a *App) quit(w *gui.Window) {
+	if a.dialog != nil {
+		a.leaveDialog(func() { a.quit(w) })
+		return
+	}
 	if !a.stays(w, w.Close) {
 		w.Close()
 	}

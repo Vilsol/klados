@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -52,6 +53,12 @@ func (a *App) openPanel(p *page, tab detail.Tab) *panelTab {
 			Open: func(_ *gui.Window, ref *model.Ref) { a.openRef(ref) }, External: a.external, Filter: func(_ *gui.Window, gvr, key, value string) { a.sh.OpenFiltered(gvr, "label:"+key+"="+value) },
 			Action: t.do, SelectTab: t.selectTab,
 		},
+		Input: func(in realtime.PanelInput) {
+			if t.live != nil {
+				t.live.SetInput(in)
+			}
+		},
+		Sources: a.sources(nil),
 	})
 	if tab.ID == detail.Events || tab.ID == detail.Related {
 		_ = t.p.Set(a.w, detail.Panel(tab.ID, o.Ref)) // klados' own
@@ -71,11 +78,16 @@ func (t *panelTab) look(shown bool) {
 		t.live.SetHost(host)
 		return
 	}
+	t.live = t.a.b.OpenPanel(t.page.o.Ctx, t.request(), t.see)
+	t.p.Reopened()
+}
+
+func (t *panelTab) request() realtime.PanelRequest {
 	ref := t.page.o.Ref
-	t.live = t.a.b.OpenPanel(t.page.o.Ctx, realtime.PanelRequest{
-		Plugin: t.tab.Plugin, Slot: detailTab, TemplateID: t.tab.ID, Context: ref.Context, Host: host,
+	return realtime.PanelRequest{
+		Plugin: t.tab.Plugin, Slot: detailTab, TemplateID: t.tab.ID, Context: ref.Context, Host: t.host,
 		Target: &realtime.PanelTarget{GVR: ref.GVR, Namespace: ref.Namespace, Name: ref.Name}, Caps: realtime.RendererCaps{Model: "model/1.0", Missing: tmpl.Missing()},
-	}, t.see)
+	}
 }
 
 func (t *panelTab) see(st realtime.PanelState) {
@@ -92,14 +104,16 @@ func (t *panelTab) selectTab(k, id string) {
 	if t.live == nil || t.host.Tabs[k] == id {
 		return
 	}
-	tabs := map[string]string{k: id}
-	for other, chosen := range t.host.Tabs {
-		if other != k {
-			tabs[other] = chosen
-		}
-	}
-	t.host.Tabs = tabs
+	t.host.Tabs = with(t.host.Tabs, k, id)
 	t.live.SetHost(t.host)
+}
+
+// with is tabs with another one chosen in block k: klados has the old ones.
+func with(tabs map[string]string, k, id string) map[string]string {
+	out := map[string]string{}
+	maps.Copy(out, tabs)
+	out[k] = id
+	return out
 }
 
 // rest does no more work until the next View.
@@ -266,8 +280,10 @@ func (t *panelTab) do(w *gui.Window, act *model.Action) {
 		} else {
 			notYet("this panel")
 		}
+	case model.ActionKindDialog:
+		a.openDialog(t, act)
 	default:
-		notYet("dialogs of a template")
+		notYet("this")
 	}
 }
 

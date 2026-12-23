@@ -220,6 +220,8 @@ type picker struct {
 	first []string           // what was chosen when it opened comes first
 	query string
 	at    int
+	// enter was pressed on one that could not be taken yet.
+	enter bool
 }
 
 const (
@@ -360,7 +362,7 @@ func (k control) list(at Place, pk *picker, find string, items []panelview.Choic
 	}
 	take := func(w *gui.Window, i int) {
 		it, ok := item(i)
-		if !ok || i >= n {
+		if pk.enter = !ok && i < n; pk.enter || i >= n {
 			return
 		}
 		switch at := slices.Index(chosen, it.Key); {
@@ -376,7 +378,7 @@ func (k control) list(at Place, pk *picker, find string, items []panelview.Choic
 	}
 	list := k.id + "-list"
 	move := func(w *gui.Window, by int) {
-		pk.at = max(min(pk.at+by, n-1), 0)
+		pk.at, pk.enter = max(min(pk.at+by, n-1), 0), false
 		w.ScrollIndexIntoView(list, pk.at)
 	}
 	window, height := at.Window.WindowSize()
@@ -384,6 +386,13 @@ func (k control) list(at Place, pk *picker, find string, items []panelview.Choic
 	in := at.In(width - 14)
 	now := pk.from.Status()
 	if it, ok := item(pk.at); ok && n > 0 {
+		if pk.enter {
+			at.Window.QueueCommand(func(w *gui.Window) {
+				if v.picker == pk && pk.enter {
+					take(w, pk.at)
+				}
+			})
+		}
 		now = panelview.Plain(panelview.Head(it.Label, maxTitle))
 		if slices.Contains(chosen, it.Key) {
 			now += ", chosen"
@@ -392,7 +401,7 @@ func (k control) list(at Place, pk *picker, find string, items []panelview.Choic
 	content := []gui.View{in.textBox(textBox{
 		id: find, name: "Find in " + k.name, more: now, text: pk.query, hint: "Find…",
 		change: func(text string) {
-			pk.query, pk.at = text, 0
+			pk.query, pk.at, pk.enter = text, 0, false
 			pk.from.Search(text)
 			at.Window.ScrollIndexIntoView(list, 0)
 		},
@@ -438,7 +447,7 @@ func (k control) list(at Place, pk *picker, find string, items []panelview.Choic
 			},
 			ItemView: func(i int, _ float32) gui.View {
 				it, ok := item(i)
-				if !ok {
+				if it.Label == "" && !ok {
 					it.Label = "Loading…"
 				}
 				return in.pickLine(list+":"+fmt.Sprint(i), it, slices.Contains(chosen, it.Key) && ok, i == pk.at, func(w *gui.Window) {

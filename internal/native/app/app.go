@@ -94,6 +94,8 @@ type App struct {
 	overlay overlay
 	// change is asked about, or being done, in a dialog; nil for none.
 	change *shell.Change
+	// dialog is that of a template, nil for none.
+	dialog *dialog
 	// question is asked about an edit, nil for none.
 	question *question
 	// waiting is one to ask once change is over.

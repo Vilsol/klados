@@ -139,10 +139,12 @@ type Panel struct {
 	trees   map[string]*panelview.TreeState
 	menu    string
 	asking  *panelview.Question
+	sighted string // what had the keyboard when it was brought into sight
 	stops   map[string]kept
 	reveal  reveal
 	forms   map[string]*formView // by the key of the block
 	dialog  *dialogView
+	aside   bool // the dialog that the panel is in made room for a question
 	w       *gui.Window
 
 	// Made counts what was worked out and not only drawn again, for tests.

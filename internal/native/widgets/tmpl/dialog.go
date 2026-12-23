@@ -1,6 +1,7 @@
 package tmpl
 
 import (
+	"cmp"
 	"fmt"
 
 	"github.com/go-gui-org/go-gui/gui"
@@ -20,6 +21,9 @@ type Frame struct {
 	// Aside takes it off the screen while something else has the place of a
 	// dialog, and Back brings it back.
 	Aside, Back func(*gui.Window)
+	// Hidden: the user closed it while its submit ran, so the end is told in a
+	// toast.
+	Hidden func() bool
 }
 
 // dialogView is the open dialog on the screen.
@@ -56,19 +60,30 @@ func (p *Panel) AskToLeave(w *gui.Window, then func()) {
 	w.InvalidateLayout()
 }
 
-// Leaving: the user is asked that now.
+// Leaving: the user is asked that now. Stay is a no.
 func (p *Panel) Leaving() bool { return p.dialog != nil && p.dialog.leaving != nil }
+
+func (p *Panel) Stay(w *gui.Window) {
+	p.dialog.leaving = nil
+	p.dialog.focusStep(w)
+}
 
 var dialogWidths = map[model.DialogSize]float32{model.DialogSizeS: 416, model.DialogSizeM: 576, model.DialogSizeL: 960}
 
-// DialogWidth is how wide the dialog of the panel wants to be.
-func (p *Panel) DialogWidth() float32 {
-	if p.dialog != nil && p.dialog.Model != nil {
-		if width := dialogWidths[panelview.Or(p.dialog.Model.Size, model.DialogSizeM)]; width != 0 {
-			return width
-		}
+// DialogTitle and DialogWidth are what the dialog of the model wants.
+func (p *Panel) DialogTitle() string {
+	if p.model == nil || p.model.Dialog == nil {
+		return ""
 	}
-	return dialogWidths[model.DialogSizeM]
+	return panelview.Plain(title(&p.model.Dialog.Title))
+}
+
+func (p *Panel) DialogWidth() float32 {
+	size := model.DialogSizeM
+	if p.model != nil && p.model.Dialog != nil {
+		size = panelview.Or(p.model.Dialog.Size, size)
+	}
+	return cmp.Or(dialogWidths[size], dialogWidths[model.DialogSizeM])
 }
 
 const dialogID = "dialog"
@@ -142,13 +157,10 @@ func (at Place) dialog(m *model.Dialog) gui.View {
 	if result != nil && result.Stay {
 		body = append(body, at.box(list.OK, gui.ContainerCfg{A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive}, at.In(at.Width-26).Text(or(panelview.Plain(result.Toast), "Done"), Ink{Size: medium, Color: c.Tones[list.OK].Text})))
 	}
-	if v.focus != nil {
-		at.Window.QueueCommand(v.focus)
-		v.focus = nil
-	}
+	v.settleFocus(at.Window)
 	if frame == nil {
 		out = append(append(out, body...), at.dialogButtons(d, blocked, result != nil))
-		return at.group(gui.ContainerCfg{Spacing: gui.SpacingPx(12), OnKeyDown: v.keys, A11YRole: gui.AccessRoleDialog, A11YCfg: gui.A11YCfg{A11YLabel: name}}, out...)
+		return at.group(gui.ContainerCfg{Spacing: gui.SpacingPx(12), A11YRole: gui.AccessRoleDialog, A11YCfg: gui.A11YCfg{A11YLabel: name}}, out...)
 	}
 	_, height := at.Window.WindowSize()
 	out = append(out, at.group(gui.ContainerCfg{ID: v.id + ":body", Spacing: gui.SpacingPx(12), Padding: gui.PadAll(3), MaxHeight: max(float32(height)*0.85-190, 90), Scrollable: true, ScrollMode: gui.ScrollVerticalOnly}, body...))
@@ -157,7 +169,7 @@ func (at Place) dialog(m *model.Dialog) gui.View {
 	} else {
 		out = append(out, at.dialogButtons(d, blocked, result != nil))
 	}
-	return at.group(gui.ContainerCfg{Spacing: gui.SpacingPx(12), OnKeyDown: v.keys}, out...)
+	return at.group(gui.ContainerCfg{Spacing: gui.SpacingPx(12)}, out...)
 }
 
 // focusStep has the keyboard in the first field of the step, or where the step
@@ -286,6 +298,11 @@ func (d *dialogView) forward(p *Panel, w *gui.Window) {
 	}
 	d.Submit(func(values map[string]any, end func(panelview.SubmitEnd)) { p.actions.Submit(a, values, end) }, func(done bool) {
 		switch {
+		case frame != nil && frame.Hidden():
+			if !done && d.Form.Attempted {
+				p.tellWrong(a, d.Errors(), d.Form.Fields)
+			}
+			frame.Done()
 		case !done:
 			d.step = d.stepID() // the keyboard goes to what is wrong
 			if d.Form.Attempted {
@@ -310,20 +327,11 @@ func (d *dialogView) stepID() string {
 func (at Place) leaveQuestion(d *dialogView) gui.View {
 	c, id := at.Colors, d.form.id
 	in := at.In(at.Width - 26)
-	stay := func(w *gui.Window) {
-		d.leaving = nil
-		d.focusStep(w)
-	}
 	const says = "Discard what you entered?"
 	return at.box(list.Warn, gui.ContainerCfg{ID: id + ":leave", A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: says}}, in.column(8,
 		in.Silent(says, Ink{Size: medium, Bold: true, Color: c.Tones[list.Warn].Text}, true),
-		gui.Row(bare(gui.ContainerCfg{Spacing: gui.SpacingPx(8), HAlign: gui.HAlignRight, OnKeyDown: func(ctx gui.EventCtx) {
-			if ctx.Event.KeyCode == gui.KeyEscape {
-				ctx.Consume()
-				stay(ctx.Window)
-			}
-		}, Content: []gui.View{
-			in.formButton(id+":keep", "Keep editing", "", false, false, false, "", stay),
+		gui.Row(bare(gui.ContainerCfg{Spacing: gui.SpacingPx(8), HAlign: gui.HAlignRight, Content: []gui.View{
+			in.formButton(id+":keep", "Keep editing", "", false, false, false, "", at.Panel.Stay),
 			Press{ID: id + ":discard", Role: gui.AccessRoleButton, Says: "Discard", Color: look.Danger, Border: look.Danger, Hot: look.DangerHot, Radius: 4, Padding: gui.NewPadding(6, 12, 6, 12), Do: func(*gui.Window) {
 				then := d.leaving
 				d.leaving = nil

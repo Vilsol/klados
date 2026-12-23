@@ -41,12 +41,20 @@ blocks:
 // and its tab in the bar are there for the test only.
 func marked(t *testing.T, writes bool) (*user, *uitest.Cluster) {
 	t.Helper()
+	u, prod := templated(t, writes, markerTab)
+	u.sees("text", "mark: none")
+	return u, prod
+}
+
+// templated is a user at the tab "Mark" of a pod, which the template draws.
+func templated(t *testing.T, writes bool, template string) (*user, *uitest.Cluster) {
+	t.Helper()
 	m := uitest.New(t, two())
 	m.AllowWrites, m.Plugins = writes, true
 	dir := filepath.Join(xdg.DataHome, "klados", "plugins", "marker")
 	testza.AssertNoError(t, os.MkdirAll(filepath.Join(dir, "ui"), 0o750))
 	testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(marker), 0o600))
-	testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, "ui", "tab.yaml"), []byte(markerTab), 0o600))
+	testza.AssertNoError(t, os.WriteFile(filepath.Join(dir, "ui", "tab.yaml"), []byte(template), 0o600))
 	r := open(t, m, 1280, 800)
 	r.tabsOf = func(d *resource.Descriptor) []detail.Tab {
 		return slices.Insert(detail.Tabs(d), 1, detail.Tab{ID: "mark", Label: "Mark", Plugin: "marker"})
@@ -57,7 +65,6 @@ func marked(t *testing.T, writes bool) (*user, *uitest.Cluster) {
 	u.click("button", "Name")
 	u.click("item", pod(0))
 	u.click("tab", "Mark")
-	u.sees("text", "mark: none")
 	return u, m.Clusters["prod"]
 }
 

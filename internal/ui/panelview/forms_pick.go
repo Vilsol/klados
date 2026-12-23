@@ -11,7 +11,8 @@ type Choice struct {
 // Choices is a list to choose from, of any length.
 type Choices interface {
 	Len() int
-	// At is the i-th, false for one on its way.
+	// At is the i-th, false for one that cannot be taken yet: it is on its way, or
+	// of the search before.
 	At(i int) (Choice, bool)
 	Search(text string)
 	// Status is why there are none: they load, or nothing matches.

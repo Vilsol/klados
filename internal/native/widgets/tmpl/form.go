@@ -2,6 +2,7 @@ package tmpl
 
 import (
 	"cmp"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -151,7 +152,7 @@ func (at Place) form(b *panelview.Block, d *model.BlockForm) gui.View {
 			at.formButton(id+":submit", label, v.off(submit), panelview.Or(submit.Intent, "") == model.ActionIntentDanger, true, v.busy, panelview.Or(submit.Icon, ""), v.enter),
 		}})))
 	}
-	return at.group(gui.ContainerCfg{Spacing: gui.SpacingPx(16), OnKeyDown: v.keys}, out...)
+	return at.group(gui.ContainerCfg{Spacing: gui.SpacingPx(16)}, out...)
 }
 
 // off is why the form cannot be submitted, "" if it can.
@@ -159,12 +160,19 @@ func (v *formView) off(submit *model.Action) string {
 	return cmp.Or(v.p.actions.Off(submit), v.form.ReadOnly)
 }
 
-// keys: Ctrl+Enter submits from anywhere.
-func (v *formView) keys(ctx gui.EventCtx) {
-	if e := ctx.Event; e.KeyCode == gui.KeyEnter && e.Modifiers == gui.ModCtrl && v.enter != nil {
-		ctx.Consume()
-		v.enter(ctx.Window)
+// AtForm is the form that has the keyboard, by what submits it: Ctrl+Enter does
+// from wherever that is, and the toolkit asks the control first. Nil for none.
+func (p *Panel) AtForm(w *gui.Window) func(*gui.Window) {
+	views := slices.Collect(maps.Values(p.forms))
+	if p.dialog != nil {
+		views = append(views, p.dialog.form)
 	}
+	for _, v := range views {
+		if strings.HasPrefix(w.FocusID(), v.id+":") {
+			return v.enter
+		}
+	}
+	return nil
 }
 
 func (v *formView) submit(w *gui.Window, a *model.Action) {
@@ -302,11 +310,16 @@ func (v *formView) fields(at Place, fields []*panelview.Field, grid bool) gui.Vi
 		lines = append(lines, at.cells(columns, 16, 16, func(i int, at Place) []gui.View { return []gui.View{v.field(at, some[i])} }, len(some)))
 		i = n
 	}
-	if v.focus != nil {
-		at.Window.QueueCommand(v.focus)
+	v.settleFocus(at.Window)
+	return at.column(16, lines...)
+}
+
+// settleFocus has the keyboard where it is wanted, once that is laid out.
+func (v *formView) settleFocus(w *gui.Window) {
+	if v.focus != nil && !v.p.aside {
+		w.QueueCommand(v.focus)
 		v.focus = nil
 	}
-	return at.column(16, lines...)
 }
 
 // follow notices which field the keyboard left, and hands it on when its field
@@ -323,6 +336,9 @@ func (v *formView) follow(w *gui.Window, fields []*panelview.Field) {
 			f.Left()
 		}
 		v.at = ""
+	}
+	if f := v.form.Field(v.at); f != nil && id != v.first[v.at] {
+		f.SettleUnit()
 	}
 	if i := slices.IndexFunc(v.was, in); i >= 0 {
 		if v.at = v.was[i]; !slices.Contains(now, v.at) {
@@ -421,7 +437,12 @@ func (v *formView) field(at Place, f *panelview.Field) gui.View {
 		}
 	}
 	return at.group(gui.ContainerCfg{
-		ID: id, Focusable: true, FocusSkip: true, Spacing: gui.SpacingPx(4), AmendLayout: at.outline(id), A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: name},
+		ID: id, Focusable: true, FocusSkip: true, Spacing: gui.SpacingPx(4), A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: name},
+		AmendLayout: func(ctx gui.EventCtx) {
+			if at.outline(id)(ctx); v.at == f.ID {
+				v.p.sight(ctx)
+			}
+		},
 		// The label is where one clicks to get into the field.
 		OnClick: func(ctx gui.EventCtx) {
 			ctx.Consume()
@@ -519,7 +540,7 @@ type textBox struct {
 	rows                       int       // 0: one line
 	border                     gui.Color // that of a control if not set
 	change                     func(string)
-	paste                      func(lines []string) // several lines, into one
+	paste                      func(w *gui.Window, lines []string) // several lines, into one
 	keys                       func(gui.EventCtx)
 	enter                      func(*gui.Window)
 }
@@ -555,7 +576,7 @@ func (at Place) textBox(b textBox) gui.View {
 			case b.rows > 0:
 				b.change(text)
 			case b.paste != nil && len(lines) > 1:
-				b.paste(lines)
+				b.paste(ctx.Window, lines)
 			default:
 				b.change(strings.Join(lines, ""))
 			}
