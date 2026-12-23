@@ -276,7 +276,7 @@ describe("ActionRunner", () => {
     expect(runner.asking).toBeUndefined();
     const yes = await vi.waitFor(
       () => {
-        const button = [...document.querySelectorAll<HTMLButtonElement>("[role=alertdialog] button")].find((b) => b.textContent === "Change");
+        const button = [...document.querySelectorAll<HTMLButtonElement>("[role=alertdialog] button")].find((b) => b.textContent === "Change" && !b.ariaDisabled);
         expect(button).toBeDefined();
         return button;
       },

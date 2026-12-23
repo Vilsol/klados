@@ -1,5 +1,6 @@
 <script lang="ts">
   import {AlertDialog} from "bits-ui";
+  import {onMount} from "svelte";
   import ActionPreview from "./ActionPreview.svelte";
   import {questionTitle, questionVerb, targetText} from "./question";
   import type {Asking} from "./runner.svelte";
@@ -21,7 +22,16 @@
     ].filter(([, text]) => text),
   );
   let typed = $state("");
-  const ready = $derived(!q.typeToConfirm || typed === q.typeToConfirm);
+  // The plugin chose where the click was that brought this up. The second of a
+  // double click, or a key held down, is no answer to what nobody has read.
+  const READ_MS = 500;
+  let read = $state(false);
+  onMount(() => {
+    const timer = setTimeout(() => (read = true), READ_MS);
+    return () => clearTimeout(timer);
+  });
+  const told = $derived(!q.typeToConfirm || typed === q.typeToConfirm);
+  const ready = $derived(read && told);
   let input = $state<HTMLInputElement | null>(null);
   let cancel = $state<HTMLElement | null>(null);
   let ok = $state<HTMLElement | null>(null);
@@ -89,10 +99,11 @@
           type="button"
           class="{danger ? DANGER_FILLED : BUTTON.primary} {NORMAL}"
           aria-disabled={ready ? undefined : "true"}
-          aria-describedby={ready ? undefined : `${id}-first`}
+          aria-describedby={told ? undefined : `${id}-first`}
+          onkeydown={(e) => e.repeat && e.preventDefault()}
           onclick={confirm}>{questionVerb(q.facts)}</button
         >
-        {#if !ready}<span id="{id}-first" class="sr-only">What is asked for has to be typed first</span>{/if}
+        {#if !told}<span id="{id}-first" class="sr-only">What is asked for has to be typed first</span>{/if}
       </div>
     </AlertDialog.Content>
   </AlertDialog.Portal>
