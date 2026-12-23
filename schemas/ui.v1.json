@@ -1024,6 +1024,8 @@
         "icon": { "$ref": "#/$defs/Icon", "description": "Its icon." },
         "badge": { "$ref": "#/$defs/Value", "description": "Drawn in the header." },
         "onClick": { "$ref": "#/$defs/Action", "description": "A non-mutating action; makes the title a link." },
+        "collapsible": { "type": "boolean", "default": false, "x-since": "1.0", "description": "The user can collapse it to its header." },
+        "collapsed": { "$ref": "#/$defs/CelBool", "default": "false", "x-since": "1.0", "description": "The initial state only; the user's choice is kept per object." },
         "actions": { "$ref": "#/$defs/Actions", "description": "Buttons in the footer." },
         "blocks": { "$ref": "#/$defs/Blocks", "description": "The body." }
       }

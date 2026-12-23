@@ -939,6 +939,11 @@ export interface BlockCard {
   icon?: string;
   badge?: Value;
   onClick?: Action;
+  collapsible?: boolean;
+  /**
+   * The initial state.
+   */
+  collapsed?: boolean;
   actions?: Action[];
   blocks?: Block[];
 }

@@ -584,6 +584,12 @@ type CardSpec struct {
 	// The body.
 	Blocks Blocks `json:"blocks,omitempty"`
 
+	// The initial state only; the user's choice is kept per object.
+	Collapsed CelBool `json:"collapsed,omitempty"`
+
+	// The user can collapse it to its header.
+	Collapsible bool `json:"collapsible,omitempty"`
+
 	// Its icon.
 	Icon *Icon `json:"icon,omitempty"`
 
@@ -610,6 +616,12 @@ func (j *CardSpec) UnmarshalJSON(value []byte) error {
 	var plain Plain
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
+	}
+	if v, ok := raw["collapsed"]; !ok || v == nil {
+		plain.Collapsed = "false"
+	}
+	if v, ok := raw["collapsible"]; !ok || v == nil {
+		plain.Collapsible = false
 	}
 	*j = CardSpec(plain)
 	return nil

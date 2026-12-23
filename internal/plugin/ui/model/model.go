@@ -532,6 +532,12 @@ type BlockCard struct {
 	// Blocks corresponds to the JSON schema field "blocks".
 	Blocks []Block `json:"blocks,omitempty"`
 
+	// The initial state.
+	Collapsed *bool `json:"collapsed,omitempty"`
+
+	// Collapsible corresponds to the JSON schema field "collapsible".
+	Collapsible *bool `json:"collapsible,omitempty"`
+
 	// Error corresponds to the JSON schema field "error".
 	Error *ErrorText `json:"error,omitempty"`
 

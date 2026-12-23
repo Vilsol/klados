@@ -1,6 +1,8 @@
 [
   {"role":"article","name":"webhook-0","children":[
-    {"role":"heading","name":"webhook-0","level":3},
+    {"role":"heading","name":"webhook-0","level":3,"children":[
+      {"role":"button","name":"webhook-0","expanded":true}
+    ]},
     {"role":"field","name":"CA Bundle","children":[
       "Not set"
     ]},
@@ -8,7 +10,9 @@
     "No rules: this webhook is never called."
   ]},
   {"role":"article","name":"no-config.example.com","children":[
-    {"role":"heading","name":"no-config.example.com","level":3},
+    {"role":"heading","name":"no-config.example.com","level":3,"children":[
+      {"role":"button","name":"no-config.example.com","expanded":true}
+    ]},
     "Maybe",
     {"role":"field","name":"Service","children":[
       "guard/guard-webhook"

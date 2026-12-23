@@ -1,8 +1,8 @@
-import {fireEvent, render, screen} from "@testing-library/svelte";
+import {fireEvent, render, screen, within} from "@testing-library/svelte";
 import {flushSync, tick} from "svelte";
 import {beforeEach, describe, expect, it, vi} from "vitest";
 import {Panel} from "../../index";
-import type {Block, PanelModel} from "../../model";
+import type {Action, Block, PanelModel} from "../../model";
 import {registerBlocks} from "../registry";
 import Probe, {work} from "./Probe.svelte";
 import Thrower from "./Thrower.svelte";
@@ -114,6 +114,33 @@ describe("what the user chose", () => {
     expect(screen.getByText("one")).toBeTruthy();
     await rerender({model: panel(section(true, "two"))});
     expect(screen.getByText("two")).toBeTruthy();
+  });
+
+  it("a card folds to its header, and stays so for its object", async () => {
+    const scope = {kind: "p/cards core.v1.pods", object: "c/ns/one"};
+    const card = (body: string): Block => ({t: "card", k: "0[web].0", title: "web", badge: {t: "badge", text: "Fail"}, collapsible: true, blocks: [text("0[web].0.0", body)]});
+    const first = render(Panel, {model: panel(card("one")), scope});
+    expect(within(screen.getByRole("heading", {name: "web"})).getByRole("button", {name: "web", expanded: true})).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", {name: "web"}));
+    expect([screen.queryByText("one"), screen.queryByText("Fail") !== null]).toEqual([null, true]);
+    await first.rerender({model: panel(card("two"))});
+    expect(screen.queryByText("two")).toBeNull();
+    first.unmount();
+    const again = render(Panel, {model: panel(card("one")), scope});
+    expect(screen.queryByText("one")).toBeNull();
+    again.unmount();
+    render(Panel, {model: panel(card("one")), scope: {...scope, object: "c/ns/two"}});
+    expect(screen.getByText("one")).toBeTruthy();
+  });
+
+  it("a card whose title is a link folds by the arrow beside it", async () => {
+    const onaction = vi.fn();
+    const open: Action = {t: "action", k: "0:onClick:open", id: "open", label: "Open", kind: "open", mutates: false, ref: {name: "a"}};
+    render(Panel, {model: panel({t: "card", k: "0", title: "web", collapsible: true, collapsed: true, onClick: open, blocks: [text("0.0", "inside")]}), onaction});
+    await fireEvent.click(screen.getByRole("link", {name: "web"}));
+    expect([onaction.mock.calls.length, screen.queryByText("inside")]).toEqual([1, null]);
+    await fireEvent.click(screen.getByRole("button", {name: "Details of web", expanded: false}));
+    expect(screen.getByText("inside")).toBeTruthy();
   });
 
   it("outlives a time in which the block could not be drawn", async () => {

@@ -128,7 +128,6 @@ the next.
 | Panel | What is missing | What would do |
 |---|---|---|
 | CRD summary (A14) | "View Instances" leads to the list of a kind that the object names; the `gvr` of `navigate` is a constant | An expression for it. The rest of the panel is a table |
-| Webhook configurations (A22) | A card does not fold, as the old ones did | `collapsible` for `card` |
 | any | A table that searches and sorts more than the rows it shows | T14 (`paged`) |
 | any | More than 2,000 entries of a list, or than fit in a model (a ConfigMap of some 1,900 keys) | a window that moves |
 | any | A `list` of a View; a filter over more than 20,000 objects of a kind | |

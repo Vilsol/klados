@@ -1336,6 +1336,9 @@ What the native renderer has to add for these three panels:
   of rows, chips and labels puts `next` under the block's `k` into the panel's
   `PanelHost.Tabs`. Now it says how many are missing.
 - **`code.source`** (`binaryData` of a ConfigMap), which it lacks as before.
+- **`card.collapsible`** and `collapsed` (4.5.6): as in a section, but kept for each
+  object, with the badge in the header and `actions` in what folds. Until then
+  `webhooks/full` and `bare` of the suite fail in `native:check`.
 - **A table without room for its columns** (`rows` and `conditions`): the widest go
   below the row, a line each with their name (4.16, "No room"; the widths are in
   `columns-below.ts`). The accessibility tree of the suite is that of a table with

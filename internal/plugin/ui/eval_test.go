@@ -334,6 +334,7 @@ func TestContainers(t *testing.T) {
   - group: {blocks: [{text: grouped}]}
   - section: {title: S, collapsible: true, collapsed: "true", blocks: [{text: inside}]}
   - card: {title: C, subtitle: sub, blocks: [{text: in card}]}
+  - card: {title: D, collapsible: true, collapsed: "size(['x']) == 1", blocks: [{text: in card}]}
 `)
 	b := baseBindings()
 	b.Object = nil
@@ -347,6 +348,8 @@ func TestContainers(t *testing.T) {
 	testza.AssertEqual(t, "group", r.Model.Blocks[3].T)
 	testza.AssertTrue(t, r.Model.Blocks[4].Collapsed)
 	testza.AssertEqual(t, "sub", r.Model.Blocks[5].Subtitle)
+	testza.AssertFalse(t, r.Model.Blocks[5].Collapsible)
+	eq(t, `{"t":"card","k":"6","title":"D","collapsible":true,"collapsed":true,"blocks":[{"t":"text","k":"6.0","text":"in card"}]}`, jsonOf(t, r.Model.Blocks[6]))
 }
 
 // A rows table: typed sort keys, sortBy, a per-row let, row actions with

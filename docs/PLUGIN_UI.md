@@ -1625,6 +1625,8 @@ It auto-fills cards in rows. **go-gui:** `Row` with wrap.
 | `icon` | icon name | none |
 | `badge` | value | none; drawn in the header |
 | `onClick` | non-mutating action | none; makes the title a link (the card body is not one big link) |
+| `collapsible` | bool | `false`; the user can fold the card to its header |
+| `collapsed` | `CEL<bool>` | `false`; the initial state only. The user's choice is kept per object for the session, by the card's key: give the `repeat` around it a `key` |
 | `actions` | list of action | none; drawn in the footer |
 | `blocks` | blocks | none |
 
@@ -1646,7 +1648,9 @@ It auto-fills cards in rows. **go-gui:** `Row` with wrap.
                       - {label: Backend, value: {ref: "{'gvr': 'core.v1.services', 'namespace': metadata.namespace, 'name': row.backend.service.name}"}}
 ```
 
-- **Accessibility:** an `article` with a heading.
+- **Accessibility:** an `article` with a heading. In one that folds the title is a
+  button with `aria-expanded`; when the title is a link, a button "Details of
+  <title>" stands before it. The badge stays when it is folded, the actions go.
 - **go-gui:** `Column` with a border.
 
 #### 4.5.7 `repeat`

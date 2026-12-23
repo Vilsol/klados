@@ -1,6 +1,8 @@
 [
   {"role":"article","name":"pods.guard.example.com","children":[
-    {"role":"heading","name":"pods.guard.example.com","level":3},
+    {"role":"heading","name":"pods.guard.example.com","level":3,"children":[
+      {"role":"button","name":"pods.guard.example.com","expanded":true}
+    ]},
     "Fail",
     {"role":"field","name":"Service","children":[
       "guard/guard-webhook:8443/validate-pods"
@@ -120,7 +122,9 @@
     ]}
   ]},
   {"role":"article","name":"audit.guard.example.com","children":[
-    {"role":"heading","name":"audit.guard.example.com","level":3},
+    {"role":"heading","name":"audit.guard.example.com","level":3,"children":[
+      {"role":"button","name":"audit.guard.example.com","expanded":true}
+    ]},
     "Ignore",
     {"role":"field","name":"URL","children":[
       "https://audit.example.com:9443/admission/v1/some/rather/long/path?cluster=production-eu-west-1"
