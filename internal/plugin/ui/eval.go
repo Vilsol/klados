@@ -142,6 +142,8 @@ type Kinds interface {
 	Resolve(group, kind string) (gvr string, ok bool)
 	// Served tells whether the cluster serves gvr.
 	Served(gvr string) bool
+	// ClusterScoped tells whether gvr is known to have no namespaces.
+	ClusterScoped(gvr string) bool
 }
 
 // Status is a panel's outcome (PanelState.status).

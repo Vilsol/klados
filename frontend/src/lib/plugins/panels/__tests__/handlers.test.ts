@@ -17,7 +17,9 @@ vi.mock("$lib/utils/links", () => ({openLink}));
 vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({GetResource}));
 
 import {takeSearch} from "$lib/realtime/list-search";
-import type {Action} from "../../ui/model";
+import type {APIResource} from "$api/github.com/Vilsol/klados/internal/cluster/index.js";
+import type {Action, Ref} from "../../ui/model";
+import {descriptorRegistry} from "$lib/registry";
 import {handlersAt} from "../handlers";
 
 const PODS = "core.v1.pods";
@@ -43,6 +45,23 @@ describe("what a template's values and actions do in the app", () => {
     expect(push).toHaveBeenCalledTimes(2);
     run({kind: "open", ref: web}, {...at, onopenresource: undefined as never});
     expect(push).toHaveBeenCalledTimes(3);
+  });
+
+  // A cell of a list has the reference as the template wrote it.
+  it("open an object of a kind without namespaces without one, also when only its kind is told", () => {
+    const resource = (gvr: string, kind: string, namespaced: boolean) => ({gvr, kind, namespaced}) as APIResource;
+    descriptorRegistry.updateDiscovery([resource("rbac.authorization.k8s.io.v1.clusterroles", "ClusterRole", false), resource("acme.io.v1.widgets", "Widget", true)]);
+    const group = "rbac.authorization.k8s.io";
+    run({kind: "open", ref: {gvr: `${group}.v1.clusterroles`, namespace: "shop", name: "view"}});
+    run({kind: "open", ref: {group, kind: "ClusterRole", namespace: "shop", name: "view"}});
+    run({kind: "open", ref: {apiVersion: `${group}/v1`, kind: "ClusterRole", namespace: "shop", name: "view"} as Ref});
+    expect(onopenresource.mock.calls).toEqual(Array(3).fill([`${group}.v1.clusterroles`, "", "view"]));
+    run({kind: "open", ref: {group: "acme.io", kind: "Widget", namespace: "shop", name: "w"}});
+    expect(onopenresource).toHaveBeenLastCalledWith("acme.io.v1.widgets", "shop", "w");
+    onopenresource.mockClear();
+    run({kind: "open", ref: {kind: "User", name: "eve"}});
+    expect(onopenresource).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledWith("Kind User is not served by this cluster", "warning");
   });
 
   it("open a list with its namespaces and search, once", () => {

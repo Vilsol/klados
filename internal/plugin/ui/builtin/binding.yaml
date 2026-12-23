@@ -7,8 +7,7 @@ blocks:
   - when: "self.?roleRef.?name.hasValue()"
     fields:
       items:
-        # With a namespace, a link to a ClusterRole finds nothing.
-        - {label: Role Reference, value: {ref: "refOf(roleRef, roleRef.?kind.orValue('') == 'Role' ? metadata.?namespace.orValue('') : '')"}}
+        - {label: Role Reference, value: {ref: "refOf(roleRef, metadata.?namespace.orValue(''))"}}
   - section:
       title: Subjects
       blocks:

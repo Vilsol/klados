@@ -423,6 +423,8 @@ type lateKinds struct{ late *atomic.Bool }
 
 func (k lateKinds) Resolve(string, string) (string, bool) { return "", false }
 
+func (k lateKinds) ClusterScoped(string) bool { return false }
+
 func (k lateKinds) Served(string) bool {
 	if k.late.Load() {
 		time.Sleep(2 * Deadline)
