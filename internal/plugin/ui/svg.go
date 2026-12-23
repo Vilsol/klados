@@ -649,6 +649,10 @@ func (r *svgReader) draw(p *svgPath, l *svgLook) {
 	}
 	fill, stroke := l.painted(l.fill, l.fillOpacity), l.painted(l.stroke, l.strokeOpacity)
 	by := l.at.scale()
+	if math.IsNaN(by) || math.IsInf(by, 0) {
+		r.leave("a shape out of range")
+		return
+	}
 	width := svgRound(min(l.strokeWidth*by, maxPictureSide))
 	if width == 0 || stroke.color == "" {
 		stroke, width = svgPaint{}, 0
