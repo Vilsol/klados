@@ -24,7 +24,7 @@ var (
 // Rules:
 //  1. If access modes include ReadWriteMany or ReadOnlyMany, return "" (any node works).
 //  2. Else list VolumeAttachment (cluster-scoped) and match on spec.source.persistentVolumeName.
-//     On RBAC forbidden: log debug and fall through.
+//     Where they are forbidden or not served: log debug and fall through.
 //  3. Else list pods in pvc.namespace, find a Running pod that mounts the PVC, return its nodeName.
 //  4. Otherwise return "".
 func ResolveNode(ctx context.Context, conn *cluster.Connection, pvc *unstructured.Unstructured) (string, error) {
@@ -57,8 +57,8 @@ func ResolveNode(ctx context.Context, conn *cluster.Connection, pvc *unstructure
 					return nodeName, nil
 				}
 			}
-		case apierrors.IsForbidden(err):
-			slox.Debug(ctx, "volumebrowser: VolumeAttachment list forbidden, falling back to pod-scan", "error", err)
+		case apierrors.IsForbidden(err), apierrors.IsNotFound(err):
+			slox.Debug(ctx, "volumebrowser: no list of VolumeAttachments, falling back to pod-scan", "error", err)
 		default:
 			return "", fmt.Errorf("list VolumeAttachments: %w", err)
 		}

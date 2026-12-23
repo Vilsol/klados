@@ -8,6 +8,7 @@ import (
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/services"
+	"github.com/Vilsol/klados/internal/ui/bottom"
 	"github.com/Vilsol/klados/internal/ui/shell"
 )
 
@@ -57,13 +58,24 @@ func (a *App) commandList() []command {
 		{title: "Go back", keys: "Alt+Left", key: alt(gui.KeyLeft), when: func() bool { return a.sh.CanGoBack() }, do: func(*gui.Window) { a.sh.Back() }},
 		{title: "Go forward", keys: "Alt+Right", key: alt(gui.KeyRight), when: func() bool { return a.sh.CanGoForward() }, do: func(*gui.Window) { a.sh.Forward() }},
 		{title: "Show or hide the sidebar", keys: "Ctrl+B", key: ctrl(gui.KeyB), when: inCluster, do: a.toggleSidebar},
-		{title: "Give the object the whole page, or put it beside the list", keys: "Alt+Enter", key: alt(gui.KeyEnter), when: func() bool { return a.sh.Object() != nil }, do: func(*gui.Window) { a.sh.SetFull(!a.sh.Place().Full) }},
+		{title: "Give the object, or the bottom panel, all the room, or take it back", keys: "Alt+Enter", key: alt(gui.KeyEnter), when: func() bool { return a.sh.Object() != nil || a.canSizeBottom() }, do: func(w *gui.Window) {
+			if a.inBottom() && a.canSizeBottom() {
+				a.wholeBottom(w)
+			} else {
+				a.sh.SetFull(!a.sh.Place().Full)
+			}
+		}},
 		{title: "Edit the YAML of the object, or stop editing it", keys: "Ctrl+E", key: ctrl(gui.KeyE), when: a.canEdit, do: a.editYAML},
 		{title: "Show the logs of the pod, or what was there before", keys: "Alt+L", key: alt(gui.KeyL), when: a.hasLogs, do: func(w *gui.Window) { a.showLogs(w, !a.logsShown()) }},
 		{title: "Show the terminal of the pod", keys: "Alt+T", key: alt(gui.KeyT), when: a.hasTerminal, do: a.showTerminal},
 		{title: "Go to an open shell", keys: "Alt+S", key: alt(gui.KeyS), when: a.hasShells, do: a.openShells},
-		{title: "Go to the next tab of the object", keys: "Ctrl+PgDn", key: ctrl(gui.KeyPageDown), when: a.hasTabs, do: func(w *gui.Window) { a.stepTab(w, 1) }},
+		{title: "Go to the next tab of the object, or of the bottom panel", keys: "Ctrl+PgDn", key: ctrl(gui.KeyPageDown), when: a.hasTabs, do: func(w *gui.Window) { a.stepTab(w, 1) }},
 		{title: "Go to the tab before", keys: "Ctrl+PgUp", key: ctrl(gui.KeyPageUp), when: a.hasTabs, do: func(w *gui.Window) { a.stepTab(w, -1) }},
+		{title: "Open or close the bottom panel", keys: "Ctrl+J", key: ctrl(gui.KeyJ), do: func(w *gui.Window) { a.openBottom(w, !a.bottom.Open()) }},
+		{title: "Move the logs or the terminal to the bottom panel", keys: "Alt+J", key: alt(gui.KeyJ), when: a.canGoToBottom, do: a.toBottom},
+		{title: "Make the bottom panel higher", keys: "Alt+Up", key: alt(gui.KeyUp), when: a.canSizeBottom, do: func(w *gui.Window) { a.sizeBottom(w, bottom.Step) }},
+		{title: "Make the bottom panel lower", keys: "Alt+Down", key: alt(gui.KeyDown), when: a.canSizeBottom, do: func(w *gui.Window) { a.sizeBottom(w, -bottom.Step) }},
+		{title: "Close the tab of the bottom panel", keys: "Ctrl+W", key: ctrl(gui.KeyW), when: func() bool { return a.inBottom() && a.bottom.On() != nil }, do: func(w *gui.Window) { a.closeBelow(w, a.bottom.On()) }},
 		{title: "Go to the next part of the window", keys: "F6", key: gui.Shortcut{Key: gui.KeyF6}, do: func(w *gui.Window) { a.nextPane(w, 1) }},
 		{title: "Go to the part of the window before", keys: "Shift+F6", key: gui.Shortcut{Key: gui.KeyF6, Modifiers: gui.ModShift}, do: func(w *gui.Window) { a.nextPane(w, -1) }},
 		{title: "Take the last word out of the filter", keys: "Backspace", key: gui.Shortcut{Key: gui.KeyBackspace}, when: func() bool { return a.listShown() && a.list.WordBefore() }, do: func(w *gui.Window) { a.list.DropWord(w) }},
@@ -140,10 +152,15 @@ func (a *App) offered(w *gui.Window) []shell.Command {
 			add("Use compact rows", "", func(*gui.Window) { a.sh.SetCompact(true) })
 		}
 	}
-	if a.logsShown() || a.terminalShown() {
+	if a.canGoToBottom() || a.bottom.Open() {
 		shells := a.term.shells
 		add("Larger text in logs and terminals", "", func(*gui.Window) { shells.SetSize(shells.Size() + 1) })
 		add("Smaller text in logs and terminals", "", func(*gui.Window) { shells.SetSize(shells.Size() - 1) })
+	}
+	for _, l := range a.sh.Leftovers() {
+		if l.Verb != "" {
+			add(l.Verb+": "+l.Title, "", func(w *gui.Window) { a.cleanUp(w, l) })
+		}
 	}
 	for _, c := range a.commandList()[1:] {
 		if c.when == nil || c.when() {
@@ -228,6 +245,9 @@ func (a *App) onKey(e *gui.Event, w *gui.Window) bool {
 	if e.KeyCode == gui.KeyEscape && e.Modifiers == 0 {
 		return a.escape(w)
 	}
+	if a.inBottom() {
+		return a.onBottomKey(e, w)
+	}
 	if a.onListKey(e, w) {
 		return true
 	}
@@ -252,6 +272,8 @@ func (a *App) escape(w *gui.Window) bool {
 	switch id := w.FocusID(); {
 	case a.overThere:
 		a.overThere, a.home = false, true
+	case a.inBottom():
+		a.leaveBottom(w)
 	case strings.HasPrefix(id, "object:") && a.page != nil && a.tab().Escape(w):
 	case id == sideID && a.sh.Sidebar.Filter != "":
 		a.sh.Sidebar.Filter = ""
@@ -271,7 +293,7 @@ func (a *App) escape(w *gui.Window) bool {
 }
 
 func (a *App) inText(w *gui.Window) bool {
-	if a.page != nil && a.tab().Types(w) {
+	if a.tab().Types(w) || a.belowTab().Types(w) {
 		return true
 	}
 	switch id := w.FocusID(); id {
@@ -286,8 +308,10 @@ func (a *App) focusFilter(w *gui.Window) {
 	case w.FocusID() == sideID:
 		w.SetFocus(sideFilter)
 	case a.sh.Place().Context == "":
+		a.bottom.Whole = false
 		w.SetFocus(clusterBox)
 	case a.listShown():
+		a.bottom.Whole = false
 		a.list.FocusFilter(w)
 	}
 }
@@ -309,6 +333,10 @@ func (a *App) openRow(w *gui.Window, key realtime.ObjectKey) {
 // arrived gives the keyboard to what the user came to see. The list keeps it
 // while they go through its rows.
 func (a *App) arrived(w *gui.Window, from, to shell.Place) {
+	if a.sh.Notice() != "" && a.belowGrabs(w) {
+		return // the user did not go, and types into a shell of another cluster
+	}
+	a.bottom.Whole = false
 	inList := strings.HasPrefix(w.FocusID(), listID)
 	if inList && from.Context == to.Context && from.GVR == to.GVR && a.beside() {
 		return
@@ -325,6 +353,8 @@ func (a *App) homeID() string {
 		return helpID
 	case a.overlay.kind != noOverlay:
 		return inputID
+	case a.bottom.Whole:
+		return a.belowFocus()
 	case p.Context == "":
 		return clusterID
 	case a.termComes():
@@ -370,36 +400,44 @@ func (a *App) keepFocus(w *gui.Window) {
 		return
 	}
 	a.home = false
-	if id != to {
+	switch id {
+	case to:
+	case "":
+		// After what a menu that closes now has queued: to put it back.
 		a.sent = true
-		// The pane of an object keeps the keyboard until its tab is there. Who
-		// clicked on a button of it meanwhile stays there.
-		waited := id == objectPane && a.page != nil
 		w.QueueCommand(func(w *gui.Window) {
 			a.sent = false
-			if now := w.FocusID(); !waited || now == id || now == "" {
-				w.SetFocus(to)
-			}
+			w.SetFocus(to)
 			w.InvalidateLayout()
 		})
+	default:
+		// At once: queued, it would come after a click of the user meanwhile.
+		w.SetFocus(to)
 	}
 }
 
-// nextPane goes to the sidebar, the list and the object in turn.
+// nextPane goes to the sidebar, the list, the object and the bottom panel in
+// turn.
 func (a *App) nextPane(w *gui.Window, by int) {
 	var panes []string
+	whole := a.bottom.Whole
 	if a.sh.Place().Context == "" {
-		panes = []string{clusterBox, clusterID}
+		if !whole {
+			panes = []string{clusterBox, clusterID}
+		}
 	} else {
 		if a.sideShown(w) {
 			panes = append(panes, sideID)
 		}
-		if a.listShown() && (a.page == nil || a.beside()) {
+		if a.listShown() && (a.page == nil || a.beside()) && !whole {
 			panes = append(panes, listID+":rows")
 		}
-		if a.page != nil && a.tab().HasText() {
+		if a.page != nil && a.tab().HasText() && !whole {
 			panes = append(panes, a.tab().FocusID())
 		}
+	}
+	if a.bottom.Shown() {
+		panes = append(panes, a.belowFocus())
 	}
 	if len(panes) == 0 {
 		return

@@ -12,11 +12,14 @@ import (
 
 const questionID = "question:"
 
-// question is asked before what somebody typed is given up.
+// question is asked before what somebody typed, or a shell, is given up.
 type question struct {
 	title, text string
 	keep, lose  string // the buttons
-	// of is the edit, nil for a form, and done runs with the answer.
+	// harmless: nothing is lost with the second one.
+	harmless bool
+	// of is the edit, nil for a form, a shell or a harmless one, and done runs
+	// with the answer.
 	of   *yamlview.View
 	done func(lose bool)
 }
@@ -164,7 +167,7 @@ func (a *App) questionView(*gui.Window) gui.View {
 			gui.Row(gui.ContainerCfg{Sizing: gui.FillFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(8), SizeBorder: gui.NoBorder, Content: []gui.View{
 				look.Gap(),
 				look.Button{ID: questionID + "keep", Label: q.keep, Do: func(w *gui.Window) { a.answer(w, false) }}.View(c),
-				look.Button{ID: questionID + "lose", Label: q.lose, Danger: true, Do: func(w *gui.Window) { a.answer(w, true) }}.View(c),
+				look.Button{ID: questionID + "lose", Label: q.lose, Danger: !q.harmless, On: q.harmless, Do: func(w *gui.Window) { a.answer(w, true) }}.View(c),
 			}}),
 		},
 	})

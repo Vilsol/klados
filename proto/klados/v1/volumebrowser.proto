@@ -12,7 +12,7 @@ service VolumeBrowserService {
   rpc AttachTab(VolumeBrowserAttachTabRequest) returns (EmptyResponse);
   rpc ListManaged(ContextRequest) returns (JsonResponse);
   rpc ScanOrphans(ContextRequest) returns (JsonResponse);
-  rpc CleanupOrphans(ContextRequest) returns (EmptyResponse);
+  rpc CleanupOrphans(VolumeBrowserCleanupRequest) returns (EmptyResponse);
   rpc TriggerOrphanScan(ContextRequest) returns (JsonResponse);
 }
 
@@ -34,6 +34,13 @@ message VolumeBrowserReplaceRequest {
 message VolumeBrowserAttachTabRequest {
   string id = 1;
   string tab_id = 2;
+}
+
+message VolumeBrowserCleanupRequest {
+  string context = 1;
+  // Pods that may be in use by another klados and that the user wants deleted
+  // all the same, as "namespace/name". What is left over for sure goes anyway.
+  repeated string asked = 2;
 }
 
 // Error detail on the AlreadyExists error Spawn and Replace return when the

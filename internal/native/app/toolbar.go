@@ -150,6 +150,10 @@ func (a *App) act(w *gui.Window, p *page, act shell.Action) {
 	if p != a.page || a.doingTo(p.o) != nil {
 		return
 	}
+	if act.Name == shell.Browse && act.Off == "" {
+		a.browse(w, p.o.Ref)
+		return
+	}
 	c, why := a.sh.Act(p.o, act)
 	switch {
 	case c == nil:

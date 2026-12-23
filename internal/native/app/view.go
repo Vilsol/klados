@@ -25,6 +25,7 @@ const (
 
 func (a *App) view(w *gui.Window) gui.View {
 	c := look.Current()
+	a.sh.CatchUp()
 	if !a.sh.Ready() {
 		return box(gui.FillFill, c.Bg)
 	}
@@ -205,22 +206,28 @@ func counted(n int, what string) string {
 
 func (a *App) body(w *gui.Window, c *look.Colors) gui.View {
 	if a.sh.Place().Context == "" {
-		return a.clusterPage(w, c)
+		width, _ := w.WindowSize()
+		return a.overBottom(w, c, float32(width), a.clusterPage)
 	}
 	var parts []gui.View
 	if a.sideShown(w) {
 		parts = append(parts, a.sidebar(w, c, a.sideWidth), a.gripView("side:grip", c, func(x float32) { a.sideWidth = x - gripWidth/2 }))
 	}
+	return row(append(parts, a.overBottom(w, c, a.room, a.content))...)
+}
+
+// content is the list, the open object, or both.
+func (a *App) content(w *gui.Window, c *look.Colors) gui.View {
 	main := a.main(w, c)
 	if a.page == nil {
-		return row(append(parts, main)...)
+		return main
 	}
 	if !a.beside() {
-		return row(append(parts, a.object(w, c, a.room))...)
+		return a.object(w, c, a.room)
 	}
 	width, _ := w.WindowSize()
 	size := a.besideWidth()
-	return row(append(parts, main, a.gripView("object:grip", c, func(x float32) { a.objectWidth = float32(width) - x - gripWidth/2 }), a.object(w, c, size))...)
+	return row(main, a.gripView("object:grip", c, func(x float32) { a.objectWidth = float32(width) - x - gripWidth/2 }), a.object(w, c, size))
 }
 
 // besideWidth is that of an object beside its list.
@@ -263,22 +270,27 @@ func (a *App) gripView(id string, c *look.Colors, to func(x float32)) gui.View {
 	return gui.Row(gui.ContainerCfg{
 		ID: id, Sizing: gui.FixedFill, Width: gripWidth, Color: c.Bg, Padding: gui.NewPadding(0, 2, 0, 2),
 		SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Hover: gui.HoverStyle{Color: c.Accent, Cursor: gui.CursorResizeEW}, A11YRole: gui.AccessRoleSplitter,
-		A11YCfg: gui.A11YCfg{A11YLabel: "Drag to resize"},
-		Content: []gui.View{box(gui.FillFill, color)},
-		OnMouseDown: func(ctx gui.EventCtx) {
-			ctx.Consume()
-			a.grip = id
-			ctx.Window.MouseLock(gui.MouseLockCfg{
-				MouseMove: func(ctx gui.EventCtx) {
-					to(ctx.Event.MouseX)
-					ctx.Window.InvalidateLayout()
-				},
-				MouseUp: func(ctx gui.EventCtx) {
-					a.grip = ""
-					ctx.Window.MouseUnlock()
-					ctx.Window.InvalidateLayout()
-				},
-			})
-		},
+		A11YCfg:     gui.A11YCfg{A11YLabel: "Drag to resize"},
+		Content:     []gui.View{box(gui.FillFill, color)},
+		OnMouseDown: a.drags(id, func(e *gui.Event) { to(e.MouseX) }),
 	})
+}
+
+// drags follows the mouse from a press on a grip to its release.
+func (a *App) drags(id string, to func(*gui.Event)) func(gui.EventCtx) {
+	return func(ctx gui.EventCtx) {
+		ctx.Consume()
+		a.grip = id
+		ctx.Window.MouseLock(gui.MouseLockCfg{
+			MouseMove: func(ctx gui.EventCtx) {
+				to(ctx.Event)
+				ctx.Window.InvalidateLayout()
+			},
+			MouseUp: func(ctx gui.EventCtx) {
+				a.grip = ""
+				ctx.Window.MouseUnlock()
+				ctx.Window.InvalidateLayout()
+			},
+		})
+	}
 }

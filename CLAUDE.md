@@ -161,6 +161,7 @@ API same-origin.
 | `services/` | Transport-agnostic service layer (`Startup(ctx)`/`Shutdown()` lifecycle, injected `emit`/`on`) — `AppService` owns `cluster.Manager`; `ResourceService` owns `ResourceEngine` |
 | `fakecluster/` | `--fake-cluster`: points the process at a synthetic API server alone, for `serve`, the desktop app and the native client |
 | `ui/`, `native/` | The native client, see "Native client" |
+| `volumebrowser/` | Helper pods that mount a volume claim. Each klados holds a lock file while it lives (`sessions.go`), by which another one tells pods in use from leftovers; what has no file is only deleted when the user says so |
 | `plugin/` | Plugin system: wazero Wasm runtime, manifest validation, permission enforcement, Wasm enrichers in the realtime projection, hot reload via fsnotify. See [PLUGIN_ARCHITECTURE.md](PLUGIN_ARCHITECTURE.md) for full spec. |
 
 ### GVR format
@@ -232,6 +233,8 @@ The window is `internal/ui/shell` (places with back and forward, the lists that 
 Shells in containers are `internal/ui/podshell`, one set for the window, drawn by `internal/native/widgets/podshell` over the terminal core `internal/ui/term`. While a shell has the keyboard no key is klados' own (`App.shellHasKeys`), but for Ctrl+Shift+M. What a program writes is hostile input: it changes nothing outside its terminal, and whatever it can make klados keep has a bound.
 
 The page of an object is `internal/ui/detail` (tabs, states, overview, what host blocks read) drawn by `internal/native/app/detail.go` and `panel.go`: tabs are the kind's `detailPanels` in the web app's order, each opened when it is first shown and at rest while hidden. klados' own templates (`docs/BUILTIN_PANELS.md`) become tabs by themselves; a tab that the window draws is a line in `detail/tabs.go` and one in `openTab`.
+
+Logs and shells can stay in the bottom panel (`internal/ui/bottom`, `app/bottom.go`): a tab there belongs to the window, so give what it shows the ctx of the window and an `end`; a shell is on its pod's page or there, never in both. The volume browser is a tab of it (`internal/ui/volume`).
 
 Tests render headless in go-gui's test window (`gui.NewTestWindow`). A check of the whole client is a user's steps, by role and name in the accessibility tree (`internal/native/app/user_test.go`; plan 8.4). Never open the client's window on the session's display from a test or an agent.
 

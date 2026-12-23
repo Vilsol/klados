@@ -117,6 +117,55 @@ func (u *user) tabTo(name string) {
 	u.Fatalf("Tab does not get to %q, only to %q", name, seen)
 }
 
+// A shell is in a template, on the page of its pod or in the bottom panel, in one
+// place at a time, and has all keys in each. A log can be in all of them.
+func TestToolsInTheirThreePlaces(t *testing.T) {
+	u, prod, name, app := toolsAt(t, true, toolsTab)
+	bash, log := "bash in app of pod "+name, "Log of pod "+name
+	app.Write("hello")
+	u.reads("textarea", log, "hello")
+	has := func(place, said string) {
+		t.Helper()
+		u.isAt("textarea", bash)
+		testza.AssertTrue(t, u.client.shellHasKeys(u.w), place)
+		testza.AssertEqual(t, 1, u.count(bash), place)
+		u.press("Ctrl+K")
+		u.misses("dialog", "…")
+		u.press("Enter")
+		u.types("echo " + said)
+		u.reads("textarea", bash, "echo "+said)
+		u.press("Enter")
+	}
+	u.tabTo("Open bash in app")
+	u.press("Enter")
+	has("template", "one")
+	u.press("Ctrl+Shift+M", "Alt+T")
+	testza.AssertEqual(t, "terminal", u.client.page.on)
+	has("page", "two")
+	u.press("Ctrl+Shift+M", "Alt+J")
+	testza.AssertEqual(t, "mark", u.client.page.on)
+	has("bottom panel", "three")
+	testza.AssertEqual(t, 1, prod.Shells.Running())
+
+	// The template has one of its own beside it, and says where the other one is.
+	u.until("the way to it from both blocks, each a button and its text", func() bool { return u.count("Go to the shell in the bottom panel") == 4 })
+	u.press("Ctrl+Shift+M", "Alt+L", "Alt+J")
+	u.until("both logs", func() bool { return u.count(log) == 2 })
+	u.client.shot("tools-three-places-dark", 1)
+	u.isAt("textarea", log)
+	u.press("Tab")
+	u.tabTo("Open bash in app")
+	u.press("Enter")
+	second := "bash in app, 2 of pod " + name
+	u.isAt("textarea", second)
+	testza.AssertTrue(t, u.client.shellHasKeys(u.w))
+	u.press("Ctrl+Shift+M", "Alt+S")
+	u.sees("item", "bash in app, Open "+name+", prod, in the bottom panel")
+	u.press("Enter")
+	has("bottom panel again", "four")
+	testza.AssertEqual(t, 1, u.count(second))
+}
+
 // Nothing of it opens a shell where nothing may be changed, and logs are read.
 func TestToolsOnAReadOnlyCluster(t *testing.T) {
 	u, _, name, app := toolsAt(t, false, toolsTab)

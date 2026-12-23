@@ -181,6 +181,23 @@ type Backend interface {
 	// be opened or broke off.
 	OpenShell(ctx context.Context, in Container, shell string, out io.Writer, ended func(error)) Shell
 
+	// BrowseVolume makes a pod in the namespace of a volume claim that has it
+	// mounted, as the settings of the context say, and gives it, or why not,
+	// once: a pod to open a shell in once it runs. The pod with the ID instead,
+	// "" for none, is deleted first. One that klados has already for the claim
+	// is given too. LeaveVolume deletes the pod with that ID, also in a cluster
+	// that is read-only by now; the end of klados deletes them all. ctx is that
+	// of the window (see above).
+	BrowseVolume(ctx context.Context, claim realtime.ObjectRef, instead string, fn func(VolumePod, error))
+	LeaveVolume(ctx context.Context, id string, fn func(error))
+	// Leftovers looks for the pods of BrowseVolume that another klados left in
+	// the cluster, once, and gives those that the user is to be asked about: the
+	// settings may have it delete some by itself, or not look at all. ctx is that
+	// of the window. DeleteLeftovers deletes what is left over for sure, and of
+	// what is Unsure the asked ones ("namespace/name").
+	Leftovers(ctx context.Context, id cluster.ContextID, fn func([]services.OrphanPodDTO, error))
+	DeleteLeftovers(ctx context.Context, id cluster.ContextID, asked []string, fn func(error))
+
 	// RunAction does what the user chose in a panel, or says why not, once: a
 	// question to the user is an answer too (services.PluginService.RunAction).
 	// It says which panel and what was clicked, never what that does. ctx is
@@ -262,6 +279,13 @@ type Object struct {
 	// tells which.
 	Record *realtime.Record
 	Status realtime.Status
+}
+
+// VolumePod is a pod that BrowseVolume made.
+type VolumePod struct {
+	// ID is what LeaveVolume takes.
+	ID  string
+	Ref realtime.ObjectRef
 }
 
 // Container is one of a pod's.

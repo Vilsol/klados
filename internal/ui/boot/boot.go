@@ -23,9 +23,11 @@
 //     would fight for the local ports).
 //   - Plugins: none is loaded. A plugin's storage is saved whole, its data
 //     directory has one owner, and a start prunes the compilation cache.
-//   - Volume browser pods: this client makes none, and does not scan for
-//     orphans. It would find the desktop app's live pods, which carry another
-//     session's label, and orphanCleanupOnStartup "auto" would delete them.
+//   - Volume browser pods: each klados holds a lock on a file in
+//     $XDG_STATE_HOME/klados/volume-browsers while it lives, so neither takes
+//     the pods of the other for leftovers (internal/volumebrowser). The window
+//     looks for leftovers by itself, if it may change clusters
+//     (Backend.Leftovers), so that no answer comes before there is a window.
 //   - The schema cache ($XDG_CACHE_HOME/klados/schemas) is shared: a file has
 //     the same content whoever writes it, and one cut short is fetched again.
 //   - The kubeconfigs are only read, but for client-go's own legacy OIDC

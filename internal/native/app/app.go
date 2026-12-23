@@ -23,6 +23,7 @@ import (
 	"github.com/Vilsol/klados/internal/session"
 	"github.com/Vilsol/klados/internal/ui/backend/inproc"
 	"github.com/Vilsol/klados/internal/ui/boot"
+	"github.com/Vilsol/klados/internal/ui/bottom"
 	"github.com/Vilsol/klados/internal/ui/detail"
 	"github.com/Vilsol/klados/internal/ui/panelview"
 	"github.com/Vilsol/klados/internal/ui/shell"
@@ -86,6 +87,8 @@ type App struct {
 	goal     goal
 	logs     logsTab
 	term     terminalTab
+	bottom   *bottom.Panel[*bottomTab]
+	below    below
 	panels   *panelview.Session
 	toasts   tmpl.Toasts
 
@@ -176,8 +179,9 @@ func (a *App) init(w *gui.Window) {
 	a.b = inproc.New(a.svc, post)
 	a.sh = shell.New(ctx, a.b, post, shell.Options{
 		RowHeight: list.RowHeight, CompactRowHeight: list.CompactRowHeight, Gutter: list.Gutter,
-		Changed: func() { a.changed(w) },
-		Stay:    func(again func()) bool { return a.stays(w, again) },
+		Changed:   func() { a.changed(w) },
+		Stay:      func(again func()) bool { return a.stays(w, again) },
+		Leftovers: func(l *shell.Leftovers) { a.tellLeftovers(w, l) },
 		News: func(l *shell.List) {
 			if l == a.listOf && a.list != nil {
 				a.list.Changed(w)
@@ -185,6 +189,7 @@ func (a *App) init(w *gui.Window) {
 		},
 	})
 	a.newShells(w)
+	a.newBottom()
 	a.commands(w)
 	w.SetView(a.view)
 }

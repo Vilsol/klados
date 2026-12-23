@@ -11,14 +11,13 @@ import (
 	"github.com/Vilsol/klados/internal/cluster"
 )
 
-// ScanOrphans lists pods cluster-wide that belong to the same klados user on
-// the same host (matched via labels), and returns the subset whose session
-// label does NOT match the current sessionUUID. Scoping by host+user ensures
-// that two klados instances pointed at the same cluster by different humans
-// never see each other's live pods as orphans.
-func ScanOrphans(ctx context.Context, conn *cluster.Connection, contextName, sessionUUID, hostLabel, userLabel string) ([]OrphanPod, error) {
-	selector := fmt.Sprintf("%s=%s,%s=%s,%s=%s",
-		LabelPurpose, PurposeValue,
+// ScanOrphans lists the pods of the cluster that a klados of the same user on the
+// same host made (by their labels) and that are left over: of a session that is
+// over, or, Unsure, of one that nothing is known of. The pods of the other
+// klados that run now are none.
+func ScanOrphans(ctx context.Context, conn *cluster.Connection, contextName string, sessions *sessions, hostLabel, userLabel string) ([]OrphanPod, error) {
+	selector := fmt.Sprintf("%s in (%s,%s),%s=%s,%s=%s",
+		LabelPurpose, PurposeValue, olderPurpose,
 		LabelHost, hostLabel,
 		LabelUser, userLabel,
 	)
@@ -33,7 +32,8 @@ func ScanOrphans(ctx context.Context, conn *cluster.Connection, contextName, ses
 	for _, pod := range list.Items {
 		labels := pod.GetLabels()
 		session := labels[LabelSession]
-		if session == sessionUUID {
+		fate := sessions.of(session)
+		if session == sessions.own || fate == alive {
 			continue
 		}
 		orphans = append(orphans, OrphanPod{
@@ -43,6 +43,7 @@ func ScanOrphans(ctx context.Context, conn *cluster.Connection, contextName, ses
 			PVCName:     labels[LabelPVC],
 			CreatedAt:   creationTimestamp(&pod),
 			SessionUUID: session,
+			Unsure:      fate == unknown,
 		})
 	}
 	return orphans, nil

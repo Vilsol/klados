@@ -47,6 +47,8 @@ type Session struct {
 	TerminalFontSize   int                                        `json:"terminalFontSize"`
 	SidebarWidth       int                                        `json:"sidebarWidth,omitempty"`
 	Window             WindowState                                `json:"window"`
+	// BottomPanel is that of the native client, nil until it was opened.
+	BottomPanel *BottomPanel `json:"bottomPanel,omitempty"`
 	// LegacyContexts is per-context state parked under a context name, by
 	// that name (parked.go).
 	LegacyContexts map[string]*LegacyContext `json:"legacyContexts,omitempty"`
@@ -86,6 +88,11 @@ type WindowState struct {
 	Y      int `json:"y"`
 	Width  int `json:"width"`
 	Height int `json:"height"`
+}
+
+type BottomPanel struct {
+	Height int  `json:"height"`
+	Open   bool `json:"open"`
 }
 
 func defaultSession() *Session {
