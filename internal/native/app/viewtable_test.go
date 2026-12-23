@@ -129,7 +129,7 @@ func (u *user) seesItems(names ...string) {
 }
 
 func TestAUserAtATableOverAView(t *testing.T) {
-	u, prod := near(t, false, 1000, 800)
+	u, prod := near(t, false, 1000, 840)
 	u.sees("text", "40 pods are near")
 	u.seesItems(neighbours(0, 12)...)
 	u.reads("grid", "Near", "40 items, Live")

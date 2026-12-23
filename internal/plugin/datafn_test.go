@@ -293,6 +293,7 @@ func TestDataCallsAreBounded(t *testing.T) {
 		testza.AssertEqual(t, 30, r.run.count())
 		time.Sleep(time.Minute)
 		testza.AssertEqual(t, 100, r.run.count())
+		synctest.Wait()
 		testza.AssertEqual(t, 0, r.run.overlaps)
 
 		r.run.script(func(ctx context.Context, n int, _ plugin.DataCall) (string, error) {
@@ -303,6 +304,7 @@ func TestDataCallsAreBounded(t *testing.T) {
 		time.Sleep(20 * time.Second)
 		testza.AssertEqual(t, 105, r.run.count(), "it rests for as long as it ran")
 		time.Sleep(time.Minute)
+		synctest.Wait()
 		testza.AssertEqual(t, 1, len(r.warned))
 		testza.AssertContains(t, r.warned[0], "wanted more often")
 	})

@@ -359,7 +359,9 @@ func (a *App) keepFocus(w *gui.Window) {
 		a.sent = true
 		w.QueueCommand(func(w *gui.Window) {
 			a.sent = false
-			w.SetFocus(to)
+			if now := w.FocusID(); now == id || now == "" { // nobody clicked since
+				w.SetFocus(to)
+			}
 			w.InvalidateLayout()
 		})
 	}
