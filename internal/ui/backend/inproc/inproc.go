@@ -271,13 +271,19 @@ func toYAML(obj map[string]any, managedFields bool) (backend.YAML, error) {
 	if !managedFields {
 		unstructured.RemoveNestedField(u.Object, "metadata", "managedFields")
 	}
+	text, err := encode(u.Object)
+	if err != nil {
+		return backend.YAML{}, err
+	}
+	return backend.YAML{Text: text, UID: string(u.GetUID()), ResourceVersion: u.GetResourceVersion()}, nil
+}
+
+func encode(v any) (string, error) {
 	var text strings.Builder
 	enc := yaml.NewEncoder(&text)
 	enc.SetIndent(2)
-	if err := errors.Join(enc.Encode(u.Object), enc.Close()); err != nil {
-		return backend.YAML{}, err
-	}
-	return backend.YAML{Text: text.String(), UID: string(u.GetUID()), ResourceVersion: u.GetResourceVersion()}, nil
+	err := errors.Join(enc.Encode(v), enc.Close())
+	return text.String(), err
 }
 
 func (b *Backend) WatchNamespaces(ctx context.Context, id cluster.ContextID, fn func(backend.Namespaces)) {

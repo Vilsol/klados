@@ -949,18 +949,19 @@ func runScopeConformance(t *testing.T, fixture func(*testing.T) *StoresFixture) 
 		f := fixture(t)
 		f.Info.SetAccess("c", "core.v1.pods", realtime.ListAccess{Namespaces: []string{"a"}})
 		c, _ := coverage(t, f, pods())
-		f.Push(Key(""), func(s realtime.Sink) { s.SetStatus(realtime.Status{State: realtime.StateForbidden}) })
-		Eventually(t, "namespaces", func() bool { k := keysOf(c); return len(k) == 1 && k[0].Namespace == "a" })
-		// The refresh may forget the 403 and retry the cluster-wide list on
-		// the same Store, whose new Source refuses again at once.
-		f.Info.SetAccess("c", "core.v1.pods", realtime.ListAccess{Namespaces: []string{"a"}})
-		Eventually(t, "namespaces again", func() bool {
+		// A refresh, also the first when it is heard of late, may forget the 403
+		// and retry the cluster-wide list on the same Store, whose new Source
+		// refuses again at once.
+		refused := func() bool {
 			if src, err := f.Sources.Latest(Key("")); err == nil {
 				_ = src.Do(func(s realtime.Sink) { s.SetStatus(realtime.Status{State: realtime.StateForbidden}) })
 			}
 			k := keysOf(c)
 			return len(k) == 1 && k[0].Namespace == "a"
-		})
+		}
+		Eventually(t, "namespaces", refused)
+		f.Info.SetAccess("c", "core.v1.pods", realtime.ListAccess{Namespaces: []string{"a"}})
+		Eventually(t, "namespaces again", refused)
 	})
 
 	t.Run("scope: a permissions change re-resolves", func(t *testing.T) {

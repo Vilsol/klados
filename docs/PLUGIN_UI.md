@@ -862,7 +862,7 @@ and spec example are goldens in `testdata/ui-conformance/models/`
   GVRs are never cut, because a name cut short is another name: over 512
   bytes they are the element's error. Each cut adds a
   notice to the model once. The panel's cost budget is 2,000,000; past it,
-  or past `ctx`'s deadline (the panel manager's 20 ms), no expression runs
+  or past `ctx`'s deadline (the panel manager's, 20 ms at first), no expression runs
   and the result is `TooExpensive` with "This view is too expensive to
   draw", naming the plugin.
 - **Speed.** A plain field path (`status.phase`, `let.p`) is read without
@@ -1098,6 +1098,8 @@ nothing for it.
   `PanelHost.tabs`, beside its chosen tabs. It gets an evaluation of its own over
   the inputs that it shares (14.2.4), so nobody else's panel grows. The entries
   come below those that are there, with their keys, so the reader keeps the place.
+- **The keyboard.** On the web it stays on the button, which goes below the new
+  entries. In the native client it goes to the first of them.
 - **Bounds.** At most 2,000 entries of a list, 64 choices of a window, and the
   model's own limits (5.6), of which such a list leaves 1,000 elements and 64 KiB
   to the rest of the view. Where a bound stops it, the view says how many fit. More
@@ -1545,8 +1547,8 @@ Read-only code or YAML.
 - **Values the cache does not keep** (`binaryData` of a ConfigMap) are read by a
   `source` with a `path` when the block is on screen. In a collapsed `section`
   that is when the user opens it. Such a value is shown and copied as base64.
-- **Web:** static lines, coloured by the editor's parsers (4.14). **go-gui:** the editor
-  spike in read-only mode.
+- **Web:** static lines, coloured by the editor's parsers (4.14). **go-gui:** a
+  text; all of a long one in the editor of the YAML tab, read-only.
 
 #### 4.4.8 `diff`
 
@@ -3130,6 +3132,8 @@ T22's. Where this differs from 4.4.7 and 4.7, or they left a choice:
    `code`, of the object the cluster has, without `managedFields`. An open
    editor stays, with what was typed, when editing is no longer allowed, and
    does not save.
+   `code` with a `source` reads the object again for each version the Session shows, and
+   again after an outage in the native client; on the web the next version does.
 6. **Secrets** (7.2): `yaml` and `code.source` show keys, not values. `yaml`
    with `editable` has a button that opens the editor with them.
 7. **`terminal.command`** takes one word: `OpenExecSession` has no arguments.
@@ -3551,7 +3555,7 @@ roughly in proportion is [inferred].
 | Work of one cell expression (the data its calls handle, 3.12) | 1,048,576 units, about 1 ms | The value is in its error state |
 | Work of one panel expression | 33,554,432 units, about 30 ms | same |
 | Cost of one whole panel evaluation, the arguments of its data sources and views included | 2,000,000, with 40 units of work counting as one of cost | The panel shows "This view is too expensive to draw", naming the plugin. After 3 such evaluations in a row the template is switched off until the plugin is reloaded, and the plugin page shows why |
-| Time of one whole panel evaluation | 20 ms of wall time | It says nothing about the template, as a busy machine does it too, so it is never switched off for it. The panel is `STALE` or `LOADING` and tried again after 1 s, then after twice as long each time, up to a minute, whatever changes; after 3 in a row it says that it is slow |
+| Time of one whole panel evaluation | 20 ms of wall time, twice as much after each one that was late, up to 640 ms | It says nothing about the template, as a busy machine does it too, so it is never switched off for it. The panel is `STALE` or `LOADING` and tried again after 0.1 s, then after twice as long each time, up to a minute, whatever changes; after 6 in a row it says that it is slow. One that is done but took more than 20 ms is followed by a rest of ten times as long |
 | Expression length | 4,096 characters | Load error |
 | Expressions per template (after fragments) | 1,000 | Load error |
 | Parser recursion | 32 (`cel.ParserRecursionLimit`) | Load error |
@@ -3572,7 +3576,7 @@ roughly in proportion is [inferred].
   their limit. This is a warning, not an error, because the estimates are
   pessimistic [source].
 - **Cancellation.** The deadline stops an evaluation inside a loop and
-  between calls when the panel's 20 ms run out (3.12).
+  between calls when the panel's time runs out (3.12).
 
 ### 5.7 Errors at run time
 
@@ -5455,7 +5459,7 @@ over a synthetic cluster, a Session and a client in process at once:
   was made with what one window typed; the
   panel and the plugin's page say so, and nothing of it stays open. One that was
   only late is tried again less and less often, which bounds a template that is
-  always late to 20 ms a minute. An action has the newest inputs all the same.
+  always late to 0.64 s a minute. An action has the newest inputs all the same.
 - **Failures** of expressions are logged once each, without the message, which
   may quote the object, and counted per load. `ListPlugins` gives them to the
   plugin page (`Manager.Failures`, 5.7).

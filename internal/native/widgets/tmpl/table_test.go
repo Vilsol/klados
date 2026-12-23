@@ -232,3 +232,17 @@ func TestHostileQuestion(t *testing.T) {
 	r.key("panel:question:yes", gui.KeyEnter)
 	testza.AssertEqual(t, "q1", r.klados.runs[1].Confirms)
 }
+
+// The message of a condition wraps, and has room for some words in every line:
+// what else there is no room for is a scroll away.
+func TestConditionsInANarrowPane(t *testing.T) {
+	const says = "kubelet has sufficient memory available, and this is a sentence long enough for more than one line"
+	for _, width := range []int{280, 480, 700} {
+		r := newRig(t, width, 600, page(`{"t":"conditions","k":"0","rows":[{"type":"MemoryPressure","status":"False","reason":"KubeletHasSufficientMemory","message":"`+says+`","lastTransitionTime":"2026-12-18T12:00:00Z","tone":"ok"}]}`))
+		cell, ok := r.w.TestRender(nil).FindByID("panel:0:r:MemoryPressure:c-message")
+		testza.AssertTrue(t, ok)
+		testza.AssertGreaterOrEqual(t, cell.Shape.Width, float32(lineOfText), width)
+		testza.AssertGreater(t, cell.Shape.Height, float32(rowHeight), "more than a line")
+		testza.AssertLess(t, cell.Shape.Height, float32(6*rowHeight/2), "at %d", width)
+	}
+}

@@ -556,17 +556,28 @@ func (at Place) link(id string, d *model.ValueLink, more string, k Ink) gui.View
 	return at.linked(id, text, more, k, func(w *gui.Window) { open(w, url) }, at.Icon("external-link", "", 12, at.Colors.Link))
 }
 
-// maxItems bounds what a list of small things draws.
-const maxItems = 1000
-
 func more(n int) string { return "+" + strconv.Itoa(n) + " more" }
 
-func (at Place) items(id, says string, gap float32, items []gui.View, rest int) gui.View {
-	if rest > 0 {
-		items = append(items, gui.Row(bare(gui.ContainerCfg{
-			Sizing: gui.FitFit, A11YRole: gui.AccessRoleListItem, A11YCfg: gui.A11YCfg{A11YDescription: strconv.Itoa(rest) + " more not shown"},
-			Content: []gui.View{at.Line(more(rest), Ink{Size: small, Color: at.Colors.Muted}, "")},
-		})))
+// rest is what a list of small things lacks, and how to ask for more of it.
+type rest struct {
+	k          string
+	shown      int
+	more, next *int
+}
+
+func (at Place) items(id, says string, gap float32, items []gui.View, rest rest) gui.View {
+	if i := at.seam(rest.k, id, len(items)); i >= 0 {
+		items[i] = at.began(rest.k, id, len(items), gui.FitFit, items[i])
+	}
+	if n := panelview.Or(rest.more, 0); n > 0 {
+		last := gui.ContainerCfg{Sizing: gui.FitFit, A11YRole: gui.AccessRoleListItem}
+		if to := panelview.Or(rest.next, 0); rest.k != "" && to > 0 && at.Handlers().SelectTab != nil {
+			last.Content = []gui.View{at.pressed(id+":more", more(n), "Show "+list.Count(to-rest.shown)+" more", "", at.ask(rest.k, rest.shown, to))}
+		} else {
+			last.A11YDescription = strconv.Itoa(n) + " more not shown"
+			last.Content = []gui.View{at.Line(more(n), Ink{Size: small, Color: at.Colors.Muted}, "")}
+		}
+		items = append(items, gui.Row(bare(last)))
 	}
 	return gui.Wrap(bare(gui.ContainerCfg{
 		ID: id + ":items", Sizing: gui.FixedFit, Width: at.Width, Spacing: gui.SpacingPx(gap), VAlign: gui.VAlignMiddle,
@@ -578,7 +589,7 @@ func (at Place) chips(id string, d *model.ValueChips, says string) gui.View {
 	square := panelview.Or(d.Variant, "") == model.ValueChipsVariantSquare
 	open := at.Handlers().Open
 	out := make([]gui.View, 0, len(d.Items))
-	for i, chip := range d.Items[:min(len(d.Items), maxItems)] {
+	for i, chip := range d.Items[:min(len(d.Items), maxDrawn)] {
 		tone := string(panelview.Or(chip.Tone, ""))
 		tip := panelview.Or(chip.Tooltip, "")
 		part := id + ":chip" + strconv.Itoa(i)
@@ -609,7 +620,7 @@ func (at Place) chips(id string, d *model.ValueChips, says string) gui.View {
 		}
 		out = append(out, gui.Row(bare(cfg)))
 	}
-	return at.items(id, says, 4, out, panelview.Or(d.More, 0)+max(len(d.Items)-maxItems, 0))
+	return at.items(id, says, 4, out, rest{string(panelview.Or(d.K, "")), len(d.Items), d.More, d.Next})
 }
 
 func (at Place) labels(id string, d *model.ValueLabels, says string) gui.View {
@@ -645,7 +656,7 @@ func (at Place) labels(id string, d *model.ValueLabels, says string) gui.View {
 	}
 	focus := at.Window.FocusID()
 	out := make([]gui.View, 0, len(d.Items))
-	for _, item := range d.Items[:min(len(d.Items), maxItems)] {
+	for _, item := range d.Items[:min(len(d.Items), maxDrawn)] {
 		part := id + ":" + strings.ReplaceAll(panelview.Head(panelview.Plain(item.Key), maxID), ":", ".")
 		if at.Window.IsHovered(part) || strings.HasPrefix(focus, part) {
 			out = append(out, build(part, item))
@@ -654,7 +665,7 @@ func (at Place) labels(id string, d *model.ValueLabels, says string) gui.View {
 		// There can be hundreds, and only the ones above ever look different.
 		out = append(out, memo(at, [2]string{part, item.Value}, gvr, func() gui.View { return build(part, item) }))
 	}
-	return at.items(id, says, 6, out, panelview.Or(d.More, 0)+max(len(d.Items)-maxItems, 0))
+	return at.items(id, says, 6, out, rest{string(panelview.Or(d.K, "")), len(d.Items), d.More, d.Next})
 }
 
 // maxPixels is how wide and how high an image may be: a small file can unpack
