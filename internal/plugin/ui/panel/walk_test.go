@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -8,10 +9,15 @@ import (
 	"time"
 
 	"github.com/MarvinJWendt/testza"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/realtime/engine"
 	"github.com/Vilsol/klados/internal/realtime/realtimetest"
+	"github.com/Vilsol/klados/internal/resource"
 )
 
 const ownedTab = `blocks:
@@ -33,6 +39,10 @@ func deployment(name string, version uint64) *realtime.Record {
 func (win *window) trees() string {
 	time.Sleep(Interval)
 	synctest.Wait()
+	return win.tree()
+}
+
+func (win *window) tree() string {
 	var m ui.Model
 	if err := json.Unmarshal(win.Current().Model, &m); err != nil {
 		return err.Error()
@@ -120,4 +130,60 @@ func TestReferencesAreLive(t *testing.T) {
 		testza.AssertContains(t, w.held(), "1 holds of a")
 		testza.AssertNotContains(t, w.held(), "holds of b")
 	})
+}
+
+// kept is a kind of a cluster, whose objects a test adds.
+type kept chan *unstructured.Unstructured
+
+func (k kept) Run(ctx context.Context, sink realtime.Sink) {
+	sink.BeginReplace()
+	sink.EndReplace("1")
+	sink.SetStatus(realtime.Status{State: realtime.StateLive})
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case o := <-k:
+			sink.Upsert(o)
+		}
+	}
+}
+
+// The Views of the engine tell what an object owns, in its namespace.
+func TestOwnershipOverTheEngine(t *testing.T) {
+	add, scope := make(chan *unstructured.Unstructured), make(chan string, 4)
+	eng := engine.New(t.Context(), engine.Config{
+		Info: realtimetest.NewClusterInfo(), Descriptor: func(string) *resource.Descriptor { return nil },
+		Sources: func(key realtime.SourceKey, _ realtime.LoadStep) (realtime.Source, error) {
+			scope <- key.GVR + " in " + key.Namespace
+			return kept(add), nil
+		},
+	})
+	defer eng.Close()
+	w := newWorld(t)
+	w.install("test-plugin", map[string]string{"t": ownedTab})
+	w.m = New(t.Context(), Config{Plugins: w, Clusters: w, Outputs: w, Objects: fakeObjects{w}, Views: eng.Views})
+	defer w.m.Close()
+	w.put(pod("web"), "u1", phase("Running"))
+	win := w.open(tab("t", "web"))
+	testza.AssertEqual(t, "apps.v1.deployments in shop", <-scope)
+	owned := func(name, owner string) {
+		o := &unstructured.Unstructured{Object: map[string]any{"apiVersion": "apps/v1", "kind": "Deployment"}}
+		o.SetName(name)
+		o.SetNamespace("shop")
+		o.SetUID(types.UID("uid-" + name))
+		o.SetResourceVersion(name)
+		o.SetOwnerReferences([]metav1.OwnerReference{{UID: types.UID(owner), Kind: "Pod", Name: "x", APIVersion: "v1"}})
+		add <- o
+	}
+	shows := func(want string) {
+		t.Helper()
+		realtimetest.Eventually(t, want, func() bool { return win.tree() == want })
+	}
+	shows("web")
+	owned("b", "uid-a")
+	owned("other", "u9")
+	owned("a", "u1")
+	shows("web -a --b")
+	testza.AssertLen(t, scope, 0) // one Source for all of it
 }

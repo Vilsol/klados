@@ -2260,9 +2260,13 @@ resources, a Crossplane composition.
   each other. Equal input gives an equal layout.
 - **What does not fit is said** below the view: nodes past `maxNodes`, lines past 1,000,
   and lines to nodes that there are not. Of several nodes with one id the first is drawn.
-- **Cost.** 20 nodes with 24 lines are laid out in 25 µs; 300 nodes with 1,000 random lines in 5 ms, 7 MB
-  and 190 KB of model. Nothing makes it more: the places where lines pass a layer are at most
-  4,000, the longest lines beyond that go straight.
+- **Words of a line** stand on its curve where those before them left room, and are cut after 20
+  letters; the list has them whole.
+- **Cost.** 20 nodes with 24 lines are laid out in 40 µs. 300 nodes with 1,000 random lines, the most
+  there can be, take 5 ms and 7 MB; their panel is evaluated in 12 ms, is a model of 340 KB, and
+  a frame of it takes the native client 4.5 ms (p50, all nodes in sight on a 4K screen). Nothing makes
+  it more: the places where lines pass a layer are at most 4,000, the longest lines beyond that go
+  straight.
 - **Drawing.** A box has the group and the badge above, the label below, and its tone as a bar at its
   left. A long name is cut before its last ten characters, which tell pods apart. A graph
   larger than its place scrolls. The lines of the node that has the keyboard are in the accent colour.

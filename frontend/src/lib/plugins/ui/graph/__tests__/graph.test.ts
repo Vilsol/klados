@@ -1,8 +1,8 @@
 import {describe, expect, it} from "vitest";
-import type {Graph} from "../../model";
+import type {Graph, GraphEdge} from "../../model";
 import {curve, head, next, parts, short} from "../graph";
 
-const edge = (from: number, to: number) => ({from, to, path: [0, 0, 1, 0, 1, 1, 2, 1]});
+const edge = (from: number, to: number): GraphEdge => ({from, to, path: [0, 0, 1, 0, 1, 1, 2, 1]});
 const graph = (layout: Graph["layout"]): Graph => ({
   layout,
   width: 1,

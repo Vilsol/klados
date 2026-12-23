@@ -14,7 +14,7 @@ const (
 	MaxGraphNodes = 300
 	MaxGraphEdges = 1_000
 	// layoutCost is what laying out a node or an edge costs at most.
-	layoutCost = 20
+	layoutCost = 40
 	// labelRunes is how much renderers draw of the words of a line, labelRune how
 	// wide a letter of them is, about.
 	labelRunes = 20
