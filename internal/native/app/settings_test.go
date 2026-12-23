@@ -187,10 +187,14 @@ func TestTextSize_EverythingStaysInItsPlace(t *testing.T) {
 		}
 		walk(u.w.TestRender(nil), nil)
 	}
+	u.client.resize(1600, 1000)
 	for _, size := range []int{13, 16, 24, 32} {
 		testza.AssertNoError(t, u.client.b.SaveSetting("", "fontSize", size))
 		u.client.dress(u.w)
 		check("a list with an object", size)
+		for _, button := range []string{listID + ":columns", "object:close", "header:settings"} {
+			u.whole(button, size)
+		}
 		u.press("Ctrl+K")
 		check("the palette", size)
 		u.press("Escape", "Alt+N")
@@ -200,7 +204,34 @@ func TestTextSize_EverythingStaysInItsPlace(t *testing.T) {
 		u.press("Escape", "Alt+Home")
 		check("the clusters", size)
 		u.press("Alt+Left")
+		u.reads("grid", "Pods", "Live")
 	}
+}
+
+// whole checks that all of a button can be seen.
+func (u *user) whole(name string, size int) {
+	u.Helper()
+	width, _ := u.w.WindowSize()
+	found := false
+	var walk func(l *gui.Layout, view area)
+	walk = func(l *gui.Layout, view area) {
+		s := l.Shape
+		if s == nil {
+			return
+		}
+		found = found || s.ID == name
+		if s.ID == name && s.X+s.Width > view.right+1 {
+			u.Errorf("%s ends at %.0f, and what shows of it at %.0f, with text of %d pixels", name, s.X+s.Width, view.right, size)
+		}
+		if s.Clip {
+			view = view.and(areaOf(s))
+		}
+		for i := range l.Children {
+			walk(&l.Children[i], view)
+		}
+	}
+	walk(u.w.TestRender(nil), area{0, 0, float32(width), 1e6})
+	testza.AssertTrue(u, found, name)
 }
 
 func TestSettings_Keys(t *testing.T) {

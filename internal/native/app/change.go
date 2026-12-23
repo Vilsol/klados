@@ -303,7 +303,7 @@ func (a *App) picksBar(c *look.Colors, l *shell.List, width float32) []gui.View 
 		return b.View(c)
 	}
 	content = append(content, button(ops[len(ops)-1]))
-	if width < narrowList {
+	if width < look.Room(narrowList) {
 		return append(content, look.Button{ID: picksID + "more", Label: "More…", Says: "What else can be done", Do: a.list.OpenPicksMenu}.View(c))
 	}
 	for _, op := range ops[:len(ops)-1] {

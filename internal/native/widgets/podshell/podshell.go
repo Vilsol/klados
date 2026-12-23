@@ -467,7 +467,7 @@ func (t *Tab) none(c *look.Colors, sizing gui.Sizing) gui.View {
 
 func wrapped(text string, color gui.Color, size, width float32, align gui.TextAlignment) gui.View {
 	style := gui.CurrentTheme().TextStyleBody
-	style.Color, style.Size, style.Align = color, size, align
+	style.Color, style.Size, style.Align = color, look.Size(size), align
 	return gui.Column(gui.ContainerCfg{
 		Sizing: gui.FillFit, MaxWidth: width, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder,
 		Content: []gui.View{gui.Text(gui.TextCfg{Text: text, TextStyle: style, Mode: gui.TextModeWrap, Sizing: gui.FillFit})},

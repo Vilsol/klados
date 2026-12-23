@@ -101,7 +101,7 @@ func (l *List) filterBox(w *gui.Window) gui.View {
 
 // boxRoom is what the count, the status and the buttons leave to the filter
 // box, and to why something is wrong with the rows.
-func (l *List) boxRoom() float32 { return l.width - 320 - 40*float32(len(l.tools())) }
+func (l *List) boxRoom() float32 { return l.width - look.Room(320) - 40*float32(len(l.tools())) }
 
 func (l *List) boxWidth() float32 {
 	room := l.boxRoom()
