@@ -75,7 +75,7 @@ func TestOverview_LargePod(t *testing.T) {
 	group := r.Model.Blocks[1].Items.([]RepeatItem)[0].Blocks[0]
 	testza.AssertEqual(t, "Containers (50)", group.Title)
 	cards := group.Blocks[0]
-	testza.AssertEqual(t, 30, cards.More)
+	testza.AssertEqual(t, 40, cards.More)
 
 	b.Tabs = map[string]string{cards.K: fmt.Sprint(cards.Next)}
 	r = Evaluate(context.Background(), tmpl, b)

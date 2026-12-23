@@ -1613,10 +1613,12 @@ N4.23 named is done: more of a list on demand, long texts outside the model,
   of 50 containers with 30 variables each only what is looked at is in the model.
 - In the web app the fields of the row stand in the tab for the frame or two before the
   first model, so no frame shows the page empty (a browser check).
-- **Measured** (`BenchmarkOverview`, 2 threads, load average 3 on 12): an evaluation takes
-  0.3 ms for a pod with one container, 0.8 for three, and 3.8 for 50 containers with 30 variables
-  each, 300 labels and 300 annotations, whose model has 156 KB. Of such a pod 20 containers, 50
-  labels and 50 annotations stand there at first; the others are a click away.
+- **Measured** (`BenchmarkOverview`, load average 4 on 12 threads): an evaluation takes
+  0.4 ms for a pod with one container, 0.9 for three, and 3.1 for 50 containers with 30 variables
+  each, 300 labels and 300 annotations, whose model has 79 KB. Of such a pod 10 containers, 25
+  labels and 25 annotations stand there at first; the others are a click away. From the click on a
+  row to its content the web app takes 33 ms for an ordinary pod (18 before) and 90 ms for that
+  one (50 before, all of it at once); the row's fields stand there after 18.
 - Left out: "Controlled By", which the chain of owners says one line above, and the number of
   tolerations among the fields, which their heading has.
 

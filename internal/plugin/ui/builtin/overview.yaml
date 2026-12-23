@@ -39,7 +39,7 @@ blocks:
           blocks:
             - repeat: group.of
               key: item.name
-              max: 20
+              max: 10
               blocks:
                 - {include: container, params: {c: item, s: "let.status[?item.name].orValue({})"}}
   - when: "size(self.?spec.?containers.orValue([])) > 0 && size(self.?status.?conditions.orValue([])) > 0"
@@ -58,7 +58,7 @@ blocks:
           table:
             rows: "metadata.labels.transformList(k, v, {'key': k, 'value': v})"
             rowKey: row.key
-            max: 50
+            max: 25
             columns:
               - {label: Key, value: {text: row.key, mono: true, maxLines: 0, copy: true}}
               - {label: Value, value: {text: row.value, mono: true, maxLines: 0, copy: true}}
@@ -86,7 +86,7 @@ blocks:
           table:
             rows: "metadata.annotations.transformList(k, v, k != 'kubectl.kubernetes.io/last-applied-configuration', {'key': k, 'value': v})"
             rowKey: row.key
-            max: 50
+            max: 25
             columns:
               - {label: Key, value: {text: row.key, mono: true, maxLines: 0, copy: true}}
               - {label: Value, value: {text: row.value, mono: true, maxLines: 0, copy: true}}
