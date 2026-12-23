@@ -88,7 +88,7 @@ tasks from their feature tables and says so.
 - **Portal file dialogs** under go-gui. go-gui shells out to zenity or
   kdialog [source: code search finds `zenity` in
   `gui/backend/filedialog/dialog_linux.go`, no `org.freedesktop.portal.FileChooser`].
-  klados has its own portal client already (`cmd/portal_linux.go`, 120 lines)
+  klados has its own portal client already (`internal/desktop/portal`, 120 lines)
   [code].
 - **IME.** Wired in the editor and terminal spikes, never typed into.
 - **Screen readers.** go-gui has AT-SPI, UIA and NSAccessibility backends,
@@ -922,10 +922,10 @@ in the filter box. **The owner's go or no-go for the full port is here**
 | N2.6 | **Done** (7.5.2). Selection, bulk bar, bulk delete dialog with typed confirmation and delete impact, Delete key | `internal/ui/list/picks.go`, `internal/ui/shell/change.go`, `internal/native/app/change.go`, `internal/services/` | N2.1, N2.3 |
 | N2.7 | **Done** (7.5.2), but for plugin items, of which there are none yet. Row context menu, with declarative plugin items, kept inside the window; YAML beside the list | `internal/native/widgets/list/picks.go`, `internal/native/app/change.go` | N2.6 |
 | N2.8 | **Done** ("As built in N2.8" below). Smart search in Go with a shared table of golden cases, also run by Vitest; autocomplete | `internal/ui/search/`, `internal/native/widgets/list/filter.go`, `testdata/search/`, `frontend/src/lib/search/__tests__/` | 1 |
-| N2.9 | Saved filters; namespace selector and favourites | app, state | N2.8 |
-| N2.10 | Load plans: details chip, "Load details", metadata-first shimmer | widgets, list core | N2.3 |
-| N2.11 | Cell renderers: badge, age, progress, containers with state colours, controlledBy, plugin cell states; sparkline column (C02) | `internal/native/widgets/list/` | N2.5 |
-| N2.12 | Export the filtered view; portal code moved to `internal/desktop/portal` | `internal/desktop/portal/`, `cmd/` | N2.1 |
+| N2.9 | **Done** (7.5.3). Saved filters; namespace selector and favourites | `internal/ui/shell/filters.go`, `internal/ui/shell/pick.go`, `internal/ui/backend/`, `internal/native/app/filters.go` | N2.8 |
+| N2.10 | **Done** (7.5.3). Load plans: details chip, "Load details", metadata-first placeholder | `internal/ui/list/status.go`, `internal/native/widgets/list/` | N2.3 |
+| N2.11 | **Done** (7.5.3), but for the sparkline column (C02). Cell renderers: badge, age, progress, containers with state colours, controlledBy, plugin cell states | `internal/native/widgets/list/`, `internal/ui/list/` | N2.5 |
+| N2.12 | **Done** (7.5.3). Export the filtered view; portal code moved to `internal/desktop/portal` | `internal/desktop/portal/`, `internal/realtime/export/`, `cmd/`, `internal/native/app/export.go` | N2.1 |
 | N2.13 | Native checks 7 to 9, 15, 17 to 19, 32 to 34 | checks | N2.6 to N2.12 |
 | N2.14 | Native checks 20 to 27, 36 to 46 (slow loads, load plans) | checks | N2.10 |
 
@@ -1033,6 +1033,50 @@ Parallel: {N2.1, N2.3, N2.8}, then {N2.2, N2.4, N2.9}, {N2.5, N2.10, N2.12},
   does not keep the verbs. An outcome that comes after the window was closed is
   in the log only.
 
+#### 7.5.3 Filters, namespaces, details, cells and export, as built (N2.9 to N2.12)
+
+- **Saved filters** (Alt+F, the button beside "Columns", the palette). Those of
+  `config.json` are offered and stay as they are: a row says "in config.json".
+  New ones are the client's own, in `session-native.json` (`filters` by context,
+  `""` for all, and GVR), as `SavedFilter`s whose `search` is the text of the
+  box, so nothing of the text is lost and the web app can read them. F2 renames
+  one, Shift+Delete deletes it, and one saved under a name that is taken
+  replaces it. A filter goes into the box as finished words. `search.Saved` is
+  `savedFilterToQuery`, but quotes a value that needs it. When this becomes the
+  main app: append them to `savedFilters` of `config.json` once.
+- **Namespaces.** After those that are selected come the favourites, and then
+  the five used last, as they were when the picker was opened. The favourites
+  are `favoriteNamespaces` of `config.json`, until the user changes them here
+  (Ctrl+D or the star): from then on `session-native.json` has them. The web
+  app has favourites in its settings only, and none of the rest.
+- **Details** (load plans). The settings are those of `config.json`, read at the
+  start. The chip says "Loading details 4,000 of 10,000", "Details not loaded",
+  "Filter waits for details …" or what is wrong ("Details failing"), in the
+  words of the web app, with the reason beside it, and the rest as its tip.
+  "Load details" is a button and a command; a sort or a `column:` filter by a
+  column without values asks for them too. Meanwhile the rows stay in load order
+  and such cells are grey bars that do not move: nothing is drawn until they
+  come. A row says "details on their way" or "details not loaded".
+- **Cells.** What a cell has no room for is a tip, half a second after the
+  pointer came to it: text that is cut, each container with its message and
+  restarts, the time of an age, the owner by name, why a dot is red, what "…",
+  "–", "—" and "!" mean. For screen readers the containers and "evaluation
+  failed" are in the words of the row. The owner is in the row menu ("Go to
+  ReplicaSet …"), as a click on a row opens the row. There is no "stale" cell:
+  the lists do not get that (`internal/plugin/enrichment.go`).
+- **Export** (the button beside "Columns", the palette) writes YAML or JSON of
+  what the filter finds, in its order: whole objects and no columns, as the web
+  app does, and by the same code (`internal/realtime/export`). So it waits for
+  details, and the values of Secrets are never in it. The portal asks where
+  (`internal/desktop/portal`); without one the file goes to the downloads folder
+  under a name that is not taken. The status bar says where it is and what is
+  missing in it.
+- **Missing:** the sparkline column. `services.MetricsService.GetListMetrics` has
+  its data in process, but it has to be asked for every few seconds, and the
+  column is none of the kind's; it belongs to stage 6 with the rest of the
+  metrics. An export cannot be cancelled but by closing the window. Filters and
+  favourites that the desktop app changes show after a restart.
+
 **Gate.** Every write refuses on a read-only cluster through both paths (Go
 tests). The list checks green. The owner's 4K scroll test within the budget
 of 8.5.
@@ -1085,7 +1129,7 @@ owner has to `Poll` at `Wake` for that, as for everything else. Suggestions are
 Facets of the View, at most 50 of the most used; the first request for a label
 reads all objects off the UI goroutine, but under the lock of the View's
 family (`member.Facets`), so a frame may wait for it once. Saved filters
-(`serialize.ts`) come with N2.9.
+are in 7.5.3.
 
 ### 7.6 Stage 3: editing
 
@@ -1659,9 +1703,8 @@ Done: N5.1, N5.2, N5.3 and, but for the download, N5.4 (below).
   ephemeral ones, in the order of time; new lines are counted while the user reads
   further up; 500,000 lines in
   place of 50,000; words that name a level are coloured from the start.
-- **Missing:** Download. The portal client is still in `cmd/`, with no save path in
-  this client (it comes with N4 or N5.9, whichever moves it to
-  `internal/desktop/portal`); until then Ctrl+A and Ctrl+C take the log.
+- **Missing:** Download (N5.9). What it needs is there: `chooseFile` in
+  `internal/native/app/export.go`; until then Ctrl+A and Ctrl+C take the log.
   Colours by format (N5.5), logs of workloads (N5.6;
   the web's "aggregate-logs"), the container from the list's containers column.
   A screen reader gets the number of lines and the last line in view, or the one
