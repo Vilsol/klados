@@ -159,6 +159,9 @@ func (s *PluginService) goOn(c *actionCall, call plugin.ActionCall, first plugin
 		ID: op.ID, Runner: c.runtime, Call: call, First: first,
 		Check: func() (string, error) {
 			if ok, reason := c.runtime.State(); !ok {
+				if reason == "" {
+					return "", errUnloaded
+				}
 				return "", errors.New("its plugin was stopped: " + plainLine(reason, 200))
 			}
 			if began.mutates {
