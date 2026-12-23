@@ -1,7 +1,6 @@
 package look
 
 import (
-	"context"
 	"time"
 
 	"github.com/go-gui-org/go-glyph"
@@ -196,15 +195,10 @@ func Strip(id string, c *Colors, content ...gui.View) gui.View {
 	})
 }
 
-// After runs functions on the UI goroutine after a while, until ctx ends.
-func After(ctx context.Context, w *gui.Window) func(d time.Duration, fn func()) {
+// After runs functions on the UI goroutine after a while.
+func After(w *gui.Window) func(d time.Duration, fn func()) {
 	return func(d time.Duration, fn func()) {
-		var stop func() bool
-		timer := time.AfterFunc(d, func() {
-			stop()
-			w.QueueCommand(func(*gui.Window) { fn() })
-		})
-		stop = context.AfterFunc(ctx, func() { timer.Stop() })
+		time.AfterFunc(d, func() { w.QueueCommand(func(*gui.Window) { fn() }) })
 	}
 }
 

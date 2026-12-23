@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"testing"
 
@@ -62,7 +63,7 @@ func TestMetricsByKeyboard(t *testing.T) {
 	})
 	u.check("a zoom of all charts", func(u *user) {
 		all := said(u, "Memory Usage")
-		u.press("=")
+		u.types("+")
 		u.sees("button", "Reset zoom of Memory Usage")
 		testza.AssertNotEqual(u, all, said(u, "Memory Usage"))
 		u.press("Escape")
@@ -120,6 +121,43 @@ func TestMetrics_SlowAndHidden(t *testing.T) {
 	release()
 	u.click("item", pod)
 	u.reads("image", "CPU Usage", "app: ")
+}
+
+// Of many containers the first are shown, and the others when they are wanted.
+func TestMetrics_OfManyContainers(t *testing.T) {
+	u, prom, pod := observer(t)
+	for i := range 23 {
+		prom.Names = append(prom.Names, fmt.Sprint("worker-", i))
+	}
+	u.click("item", pod)
+	u.click("tab", "Metrics")
+	u.reads("image", "CPU Usage", "app: ")
+	there := func(name string) bool { return u.count(name) > 0 }
+	testza.AssertTrue(t, there("CPU of worker-7") && !there("CPU of worker-8"))
+	testza.AssertTrue(t, there("worker-9") && !there("worker-10"), "the legend of the first chart")
+	more := u.client.page.open[detail.Metrics].FocusID() + ":more"
+	for range 2 {
+		testza.AssertNoError(t, u.w.TestFocus(more))
+		u.press("Enter")
+	}
+	testza.AssertTrue(t, there("CPU of worker-22"))
+	testza.AssertFalse(t, there("Show 10 more of 25"))
+}
+
+func TestMetrics_AnOutage(t *testing.T) {
+	u, _, pod := observer(t)
+	u.click("item", pod)
+	u.click("tab", "Metrics")
+	u.reads("image", "CPU Usage", "app: ")
+	net := u.client.m.Clusters["prod"].Net
+	net.Refuse()
+	u.until("the page to say so", func() bool { return u.client.shows("last known state") })
+	u.reads("image", "CPU Usage", "app: ")
+	u.click("button", "Show the last 1h")
+	u.misses("text", "Loading…")
+	testza.AssertFalse(t, u.client.shows("Failed to fetch"))
+	net.Restore()
+	u.until("the cluster", func() bool { return !u.client.shows("last known state") })
 }
 
 func TestMetrics_WithoutSources(t *testing.T) {

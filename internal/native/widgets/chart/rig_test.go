@@ -99,6 +99,11 @@ func (r *rig) key(k gui.KeyCode, mods ...gui.Modifier) {
 	r.settle()
 }
 
+func (r *rig) char(c rune) {
+	r.w.EventFn(&gui.Event{Type: gui.EventChar, CharCode: uint32(c)})
+	r.settle()
+}
+
 // mouse sends the pointer to a place of a chart: a part of the width of what it
 // shows, in the middle of its height.
 func (r *rig) mouse(kind gui.EventType, v *View, at float64) {

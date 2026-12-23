@@ -73,7 +73,7 @@ func (at Place) chart(k string, d *model.BlockChart) gui.View {
 				minutes := usage.Minutes(string(panelview.Or(d.Range, model.BlockChartRangeA1H)))
 				if u = p.usages[minutes]; u == nil {
 					u = &used{}
-					u.feed = usage.New(p.opt.Site.Reads, to, usage.Options{Minutes: minutes, After: look.After(p.ctx, at.Window), Changed: func() {
+					u.feed = usage.New(p.opt.Site.Reads, to, usage.Options{Minutes: minutes, After: look.After(at.Window), Changed: func() {
 						u.turn++
 						p.w.InvalidateLayout()
 					}})

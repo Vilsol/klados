@@ -182,7 +182,7 @@ func (v *View) plot() gui.View {
 		}
 	}
 	return gui.Stack(gui.ContainerCfg{
-		ID: v.ID, Focusable: true, OnKeyDown: v.onKey, A11YRole: gui.AccessRoleImage, A11YCfg: gui.A11YCfg{A11YLabel: v.name(), A11YDescription: says},
+		ID: v.ID, Focusable: true, OnKeyDown: v.onKey, OnChar: v.onChar, A11YRole: gui.AccessRoleImage, A11YCfg: gui.A11YCfg{A11YLabel: v.name(), A11YDescription: says},
 		Sizing: gui.FillFixed, Height: v.Height, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Clip: true,
 		Content: []gui.View{gui.DrawCanvas(lines), gui.DrawCanvas(over)},
 	})

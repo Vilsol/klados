@@ -74,16 +74,39 @@ func (v *View) Escape(w *gui.Window) bool {
 	return true
 }
 
-// Keys says what they do on a chart.
-const Keys = "Left and Right move the cursor, + and - zoom, Shift+Left and Shift+Right move what is shown, 0 shows all"
+// cursor is where it is, if it is in sight, or where it would begin.
+func (v *View) cursor() (t float64, on bool) {
+	shown := v.Span.Shown()
+	if t, on = v.Span.Cursor(); on && t >= shown.From && t <= shown.To {
+		return t, true
+	}
+	return shown.To, false
+}
+
+// onChar zooms around the cursor, or around the middle: the signs are on other keys
+// on other keyboards.
+func (v *View) onChar(ctx gui.EventCtx) {
+	around, on := v.cursor()
+	if shown := v.Span.Shown(); !on {
+		around = (shown.From + shown.To) / 2
+	}
+	switch ctx.Event.CharCode {
+	case '+', '=':
+		v.Span.ZoomBy(0.5, around)
+	case '-', '_':
+		v.Span.ZoomBy(2, around)
+	case '0':
+		v.Span.Reset()
+	default:
+		return
+	}
+	ctx.Consume()
+	ctx.Window.InvalidateLayout()
+}
 
 func (v *View) onKey(ctx gui.EventCtx) {
 	e := ctx.Event
-	shown := v.Span.Shown()
-	cursor, on := v.Span.Cursor()
-	if !on || cursor < shown.From || cursor > shown.To {
-		cursor, on = shown.To, false
-	}
+	cursor, on := v.cursor()
 	step := func(by int) {
 		if !on {
 			by = 0 // it begins at the end
@@ -92,10 +115,6 @@ func (v *View) onKey(ctx gui.EventCtx) {
 			v.Span.Point(t)
 			v.Span.Follow()
 		}
-	}
-	around := cursor
-	if !on {
-		around = (shown.From + shown.To) / 2
 	}
 	switch shift := e.Modifiers == gui.ModShift; {
 	case e.Modifiers != 0 && !shift && e.Modifiers != gui.ModCtrl:
@@ -120,12 +139,6 @@ func (v *View) onKey(ctx gui.EventCtx) {
 	case e.KeyCode == gui.KeyEnd:
 		on = true
 		step(1 << 30)
-	case e.KeyCode == gui.KeyEqual || e.KeyCode == gui.KeyKPAdd:
-		v.Span.ZoomBy(0.5, around)
-	case e.KeyCode == gui.KeyMinus || e.KeyCode == gui.KeyKPSubtract:
-		v.Span.ZoomBy(2, around)
-	case e.KeyCode == gui.Key0 || e.KeyCode == gui.KeyKP0:
-		v.Span.Reset()
 	default:
 		return
 	}

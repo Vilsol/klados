@@ -374,6 +374,8 @@ var keysOfWidgets = [][2]string{
 	{"Escape, then Tab", "Leave the YAML that is edited; Tab alone indents"},
 	{"Up, Page Up, Home in a log", "Go up; at its first line, read older ones"},
 	{"End", "Go to the end of the log, and follow it"},
+	{"Left, Right, Home, End on a chart", "Read the values at another time, on all charts"},
+	{"+, -, 0", "Zoom in and out, and show all again; Shift+Left and Shift+Right move it"},
 	{"Ctrl+Shift+M, then Tab", "Leave the terminal, which has all other keys; then the keys above work"},
 	{"Ctrl+Shift+C, or Ctrl+C on a selection", "Copy from the terminal"},
 	{"Ctrl+Shift+V, Shift+Insert, the middle button", "Paste into it"},

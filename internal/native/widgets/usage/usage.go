@@ -4,12 +4,14 @@ package usage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/go-gui-org/go-gui/gui"
 
+	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/native/widgets/chart"
 	"github.com/Vilsol/klados/internal/realtime"
@@ -66,7 +68,7 @@ func Open(ctx context.Context, w *gui.Window, reads usage.Reads, ref realtime.Ob
 			v.refill()
 			w.InvalidateLayout()
 		},
-		After: look.After(ctx, w),
+		After: look.After(w),
 	})
 	return v
 }
@@ -125,7 +127,9 @@ func (v *View) View(w *gui.Window) gui.View {
 	if body != usage.NoSource {
 		content = append(content, v.bar(c))
 	}
-	if err := v.feed.Err(); err != nil {
+	// Of an outage the page tells while it lasts.
+	if _, down := errors.AsType[*cluster.UnavailableError](v.feed.Err()); v.feed.Err() != nil && (!down || body != usage.Charts) {
+		err := v.feed.Err()
 		content = append(content, note(v.opt.ID+":error", "Failed to fetch metrics: "+err.Error(), c))
 	}
 	switch {
