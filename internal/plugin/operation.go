@@ -103,7 +103,7 @@ func (o *Operations) Start(ctx context.Context, run OperationRun) {
 	op.ctx, op.stop = context.WithCancelCause(ctx)
 	op.cancel = sync.OnceFunc(func() { close(op.cancelled) })
 	if err := o.add(op); err != nil {
-		go op.end(op.cleanUp(err), err)
+		go func() { op.end(op.cleanUp(err), err) }()
 		return
 	}
 	limit := time.NewTimer(maxOperationTime)
@@ -220,7 +220,7 @@ func (op *operation) run() (ActionAnswer, error) {
 			return ActionAnswer{}, err
 		}
 		began := time.Now()
-		next, err := op.call(op.ctx, false)
+		next, err := op.step(op.ctx, op.progress.Steps, false)
 		time.AfterFunc(time.Since(began), func() { <-op.turn })
 		switch {
 		case op.ctx.Err() != nil:
@@ -292,23 +292,31 @@ func (op *operation) over() error {
 	}
 }
 
-func (op *operation) call(ctx context.Context, cancel bool) (ActionAnswer, error) {
-	c := op.Call
-	c.Operation = &OperationStep{ID: op.First.Operation.ID, Step: max(op.progress.Steps, 1), Cancel: cancel}
-	return op.Runner.Action(ctx, c)
+func (r OperationRun) step(ctx context.Context, steps int, cancel bool) (ActionAnswer, error) {
+	c := r.Call
+	c.Operation = &OperationStep{ID: r.First.Operation.ID, Step: max(steps, 1), Cancel: cancel}
+	return r.Runner.Action(ctx, c)
 }
 
-// cleanUp tells the plugin that the operation is over, and why is klados' to say.
-// It may still write, unless its cluster is gone.
+// cleanUp tells the plugin that the operation is over, unless that cannot be
+// called any more.
 func (op *operation) cleanUp(reason error) ActionAnswer {
 	if _, gone := errors.AsType[pluginGone](reason); gone {
 		return ActionAnswer{}
 	}
-	ctx := op.ctx
+	return op.last(op.ctx, op.progress.Steps)
+}
+
+// CleanUp is for an operation that cannot begin.
+func CleanUp(ctx context.Context, run OperationRun) { run.last(ctx, 0) }
+
+// last is the last call. It may still write, unless ctx ended: then its cluster is
+// gone, or nobody would hear of it.
+func (r OperationRun) last(ctx context.Context, steps int) ActionAnswer {
 	if ctx.Err() != nil {
-		op.Call.Writes.Close()
+		r.Call.Writes.Close()
 		ctx = context.WithoutCancel(ctx)
 	}
-	ans, _ := op.call(ctx, true)
+	ans, _ := r.step(ctx, steps, true)
 	return ans
 }
