@@ -1,6 +1,7 @@
 <script lang="ts">
   import {ChevronDown, ChevronRight} from "lucide-svelte";
   import type {RealtimeClient} from "$lib/realtime/client";
+  import PluginMark from "../PluginMark.svelte";
   import type {TemplateEntry} from "../template-entry";
   import {ActionRunner} from "../ui/actions/runner.svelte";
   import {whyOff} from "../ui/actions/state";
@@ -12,6 +13,7 @@
   import {usePanel} from "./use-panel.svelte";
 
   // A contextMenu template: one entry, or several under a heading that opens.
+  // klados' mark stands beside it: an entry may be called "Restart", too.
   let {entry, at, client, onclose}: {entry: TemplateEntry; at: PanelAt; client?: RealtimeClient; onclose: () => void} = $props();
   const panel = usePanel(() => ({entry, at, shown: true, client}));
   const {store} = panel;
@@ -57,16 +59,21 @@
     </span>
   </div>
 {:else if submenu && actions.length > 0}
-  <button type="button" role="menuitem" class="{MENU_ROW} hover:bg-surface-hover" aria-expanded={open} aria-controls="{id}-more" onclick={() => (open = !open)}>
-    {#if entry.icon}<Icon name={entry.icon} size="s" class="mt-0.5" />{/if}
-    <span dir="auto" class="min-w-0 flex-1 break-words">{model?.label || entry.label}</span>
-    {#if open}<ChevronDown size={14} class="mt-1 shrink-0" />{:else}<ChevronRight size={14} class="mt-1 shrink-0" />{/if}
-  </button>
+  <div class="flex items-center pe-2">
+    <button type="button" role="menuitem" class="{MENU_ROW} hover:bg-surface-hover" aria-expanded={open} aria-controls="{id}-more" onclick={() => (open = !open)}>
+      {#if entry.icon}<Icon name={entry.icon} size="s" class="mt-0.5" />{/if}
+      <span dir="auto" class="min-w-0 flex-1 break-words">{model?.label || entry.label}</span>
+      {#if open}<ChevronDown size={14} class="mt-1 shrink-0" />{:else}<ChevronRight size={14} class="mt-1 shrink-0" />{/if}
+    </button>
+    <PluginMark plugin={entry.plugin} />
+  </div>
   {#if open}
     <div id="{id}-more" role="group" aria-label={model?.label || entry.label} class="ps-3">
       {#each actions as action (action.k)}{@render item(action)}{/each}
     </div>
   {/if}
 {:else}
-  {#each actions as action (action.k)}{@render item(action)}{/each}
+  {#each actions as action (action.k)}
+    <div class="flex items-center pe-2">{@render item(action)}<PluginMark plugin={entry.plugin} /></div>
+  {/each}
 {/if}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PluginMark from "../PluginMark.svelte";
   import type {TemplateEntry} from "../template-entry";
   import ActionButton from "../ui/actions/ActionButton.svelte";
   import ActionScope from "./ActionScope.svelte";
@@ -18,7 +19,8 @@
 </script>
 
 {#if !absent}
-  <span class="plugin-ui inline-flex" data-template-action={entry.key}>
+  <span class="plugin-ui inline-flex items-center gap-1" data-template-action={entry.key}>
+    <PluginMark plugin={entry.plugin} />
     {#if action}
       <ActionScope {panel} plugin={entry.plugin}>
         {#snippet children(runner)}{#if runner.can(action)}<ActionButton {action} {blocked} small size={TOOLBAR_SIZE} />{/if}{/snippet}

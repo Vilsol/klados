@@ -95,6 +95,14 @@ async function mount(props: Partial<ComponentProps<typeof ViewList>> = {}) {
 
 const headers = (c: HTMLElement) => [...c.querySelectorAll("[data-header-col]")].map((h) => h.getAttribute("data-header-col"));
 
+/** The yes of a question, once it takes one. */
+const yes = (name: string) =>
+  waitFor(() => {
+    const button = screen.getByRole("button", {name});
+    expect(button.getAttribute("aria-disabled")).toBeNull();
+    return button;
+  });
+
 describe("template columns", () => {
   it("draw the cells the server computed, sort by theirs, and are saved like the others", async () => {
     slotRegistry.templates = [entry("listColumn", "ready", {column: ready})];
@@ -227,6 +235,7 @@ describe("template entries of the row menu", () => {
     show(session, "more", {label: "More", actions: [mark, {...mark, k: "a2", label: "Off", disabled: true, disabledReason: "Read-only mode is on for prod"}]});
     await waitFor(() => expect(items()).toEqual([...own, "Mark", "More"]));
     await waitFor(() => expect(screen.getByRole("menuitem", {name: "More"}).getAttribute("aria-expanded")).toBe("false"));
+    expect(["Mark", "More"].map((name) => screen.getByRole("menuitem", {name}).parentElement?.querySelector("[data-plugin-mark]")?.getAttribute("title"))).toEqual(Array(2).fill("From the plugin p"));
     await fireEvent.click(screen.getByRole("menuitem", {name: "More"}));
     expect(items().slice(-2)).toEqual(["Mark", "Off Read-only mode is on for prod"]);
     const off = screen.getAllByRole("menuitem").at(-1) as HTMLElement;
@@ -241,7 +250,7 @@ describe("template entries of the row menu", () => {
     const panel = session.of("openPanel")[0].panelId;
     expect(session.of("closePanel").map((m) => m.panelId)).not.toContain(panel);
     RunAction.mockResolvedValueOnce({status: "ok", success: {toast: "Marked"}});
-    await fireEvent.click(screen.getByRole("button", {name: "Change"}));
+    await fireEvent.click(await yes("Change"));
     await waitFor(() => expect(session.of("closePanel").map((m) => m.panelId)).toContain(panel));
     expect(RunAction.mock.lastCall?.[0]).toMatchObject({confirms: "q", action: "action", panel: {targetUid: "u"}});
     expect(screen.queryByText("Mark it?")).toBeNull();

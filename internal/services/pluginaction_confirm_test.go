@@ -25,7 +25,7 @@ func TestRunAction_AnotherObjectIsConfirmed(t *testing.T) {
 	req := d.open("detailTab", "tab", "0:refresh", pod("web", "u1", map[string]any{"other": "db"}))
 	res := d.run(req)
 	testza.AssertEqual(t, ActionConfirm, res.Status, res.Message)
-	testza.AssertEqual(t, "Pod tools", res.Confirmation.Plugin)
+	testza.AssertEqual(t, "pp (Pod tools)", res.Confirmation.Plugin)
 	testza.AssertEqual(t, "prod", res.Confirmation.Cluster)
 	testza.AssertEqual(t, ui.Ref{GVR: podsGVR, Namespace: "default", Name: "db"}, *res.Confirmation.Target)
 
@@ -286,7 +286,7 @@ func TestRunAction_QuestionTextsArePlain(t *testing.T) {
 	testza.AssertTrue(t, len(got.Body) <= 4003 && utf8.ValidString(got.Body), "%d", len(got.Body))
 	got.Body = ""
 	testza.AssertEqual(t, PluginTexts{Label: "Kill", Title: "Kill bw  now?", ConfirmLabel: "Go", TypeToConfirm: "web"}, got)
-	testza.AssertEqual(t, "klados"+strings.Repeat("x", 94)+"…", res.Confirmation.Plugin)
+	testza.AssertEqual(t, "pp (klados"+strings.Repeat("x", 94)+"…)", res.Confirmation.Plugin)
 }
 
 // An object whose name cannot be read as it is, is none to act on.

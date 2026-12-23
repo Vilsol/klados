@@ -631,7 +631,7 @@ func (s *PluginService) confirmation(req *ActionRequest, c *checkedAction) *Acti
 		Preview: c.previews(),
 	}
 	if lp := s.registry.GetLoadedPlugin(req.Plugin); lp != nil {
-		out.Plugin = orWords(plainLine(lp.Manifest.DisplayName, 100), req.Plugin)
+		out.Plugin = pluginLabel(lp.Manifest)
 	}
 	label := orWords(plainLine(a.Label, 100), a.ID)
 	t := PluginTexts{Label: label, Title: label + "?"}
@@ -641,6 +641,15 @@ func (s *PluginService) confirmation(req *ActionRequest, c *checkedAction) *Acti
 	}
 	out.PluginTexts = t
 	return out
+}
+
+// pluginLabel names a plugin: first the name that no two have, for it may call
+// itself like another, or like klados.
+func pluginLabel(m *types.ManifestV1Json) string {
+	if own := plainLine(m.DisplayName, 100); own != "" && own != m.Name {
+		return m.Name + " (" + own + ")"
+	}
+	return m.Name
 }
 
 func plainLine(s string, n int) string { return plainText(strings.ReplaceAll(s, "\n", " "), n) }

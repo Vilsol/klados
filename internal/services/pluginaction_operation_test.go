@@ -71,7 +71,7 @@ func TestOperation_GoesOnToItsEnd(t *testing.T) {
 	id := d.begin("tidy")
 	op := d.operation(id)
 	testza.AssertEqual(t, Operation{
-		ID: id, Plugin: "pp", Title: "Pod tools", Label: "Tidy up", Context: d.id, Cluster: d.svc.clusterName(d.id), Target: op.Target, Status: ActionRunning, Started: op.Started,
+		ID: id, Plugin: "pp", Title: "pp (Pod tools)", Label: "Tidy up", Context: d.id, Cluster: d.svc.clusterName(d.id), Target: op.Target, Status: ActionRunning, Started: op.Started,
 		Steps: 1, Fraction: new(0.5), Message: "after a", Did: "Deleted a (pods)",
 	}, op)
 	testza.AssertEqual(t, "web", op.Target.Name)
