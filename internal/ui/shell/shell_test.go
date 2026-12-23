@@ -3,6 +3,7 @@ package shell
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
@@ -456,12 +457,99 @@ func TestSidebar(t *testing.T) {
 	b.Out(rows())
 }
 
+func TestNamespaces_FavouritesAndTheLastUsedFirst(t *testing.T) {
+	m := uitest.New(t, map[string]synthetic.Config{"a": uitest.Pods(30), "b": uitest.Pods(7)})
+	w := open(t, m)
+	w.OpenCluster(w.id("a"))
+	rows := func() []string {
+		var out []string
+		snap := w.Snapshot()
+		for _, r := range w.OpenNamespaces().Rows(snap.Namespaces, snap.Selected, w.Favorites()) {
+			out = append(out, strings.TrimSpace(r.Label+" "+r.Note))
+		}
+		return out
+	}
+	known := func() bool { return w.Snapshot().Namespaces.Status.State == realtime.StateLive }
+	w.until("the namespaces", known)
+	testza.AssertEqual(t, []string{"All namespaces", "ns-000", "ns-001", "ns-002"}, rows())
+	w.SelectNamespaces("ns-001")
+	w.SelectNamespaces("ns-002")
+	w.SelectNamespaces()
+	testza.AssertEqual(t, []string{"All namespaces", "ns-002 used last", "ns-001 used last", "ns-000"}, rows())
+	w.ToggleFavorite("ns-000")
+	w.ToggleFavorite("gone")
+	want := []string{"All namespaces", "ns-000 favourite", "gone not in the cluster", "ns-002 used last", "ns-001 used last"}
+	testza.AssertEqual(t, want, rows())
+	w.end()
+
+	w = open(t, m)
+	w.OpenCluster(w.id("a"))
+	w.until("the namespaces", known)
+	testza.AssertEqual(t, want, rows(), "after a restart")
+	w.ToggleFavorite("gone")
+	w.ToggleFavorite("ns-000")
+	testza.AssertLen(t, w.Favorites(), 0)
+	w.OpenCluster(w.id("b"))
+	w.until("the namespaces", known)
+	testza.AssertEqual(t, "ns-000", rows()[1], "those of another cluster are its own")
+}
+
+func TestFilters(t *testing.T) {
+	m := uitest.New(t, two())
+	w := open(t, m)
+	testza.AssertNoError(t, w.svc.Settings.Update(func(c *config.Config) {
+		c.SavedFilters = map[string][]config.SavedFilter{synthetic.GVRPods: {{Name: "Web", Labels: map[string]string{"app": "web"}}}}
+	}))
+	w.OpenCluster(w.id("a"))
+	w.rows(30)
+	rows := func(p *FilterPicker) []string {
+		var out []string
+		for _, r := range p.Rows(w.Filters()) {
+			out = append(out, fmt.Sprintf("%s|%s|%s|%t|%t", r.Name, r.Query, r.Kept(), r.Save, r.Replaces))
+		}
+		return out
+	}
+	testza.AssertEqual(t, []string{"Web|l:app=web|all clusters, in config.json|false|false"}, rows(w.OpenFilters()))
+
+	w.List().Table.SetFilter("ns:ns-001 ")
+	p := w.OpenFilters()
+	testza.AssertEqual(t, "|ns:ns-001|this cluster|true|false", rows(p)[1])
+	p.SetText("mine")
+	testza.AssertLen(t, rows(p), 1, "only the way to save it")
+	p.Name()
+	testza.AssertEqual(t, []string{"mine|ns:ns-001|this cluster|true|false", "mine|ns:ns-001|all clusters|true|false"}, rows(p))
+	w.SaveFilter("mine", p.Query, false)
+	w.SaveFilter("mine", "pod", true)
+	testza.AssertEqual(t, "mine|ns:ns-001|this cluster|true|true", rows(p)[0])
+	w.SaveFilter("Mine too", "l:app=web", false)
+	testza.AssertTrue(t, p.Return())
+	testza.AssertFalse(t, p.Return())
+	p.SetText("mine")
+	testza.AssertEqual(t, []string{"mine|pod|all clusters|false|false", "mine|ns:ns-001|this cluster|false|false", "Mine too|l:app=web|this cluster|false|false"}, rows(p)[:3])
+
+	here := w.Filters()[2]
+	testza.AssertEqual(t, "ns:ns-001", here.Query)
+	testza.AssertFalse(t, w.RenameFilter(here, "Mine too"), "another has it")
+	testza.AssertFalse(t, w.RenameFilter(here, ""))
+	testza.AssertTrue(t, w.RenameFilter(here, "first"))
+	w.DeleteFilter(w.Filters()[1])
+	w.end()
+
+	w = open(t, m)
+	w.OpenCluster(w.id("a"))
+	w.rows(30)
+	testza.AssertEqual(t, []string{"first|ns:ns-001|this cluster|false|false", "Mine too|l:app=web|this cluster|false|false"}, rows(w.OpenFilters()))
+	w.OpenCluster(w.id("b"))
+	w.rows(7)
+	testza.AssertLen(t, w.Filters(), 0)
+}
+
 func TestNamespacePicker(t *testing.T) {
 	known := backend.Namespaces{Names: []string{"a-web", "default", "web", "web-2"}, Status: realtime.Status{State: realtime.StateLive}}
 	p := &NamespacePicker{first: []string{"web", "gone"}}
 	names := func(selected ...string) []string {
 		var out []string
-		for _, r := range p.Rows(known, selected) {
+		for _, r := range p.Rows(known, selected, nil) {
 			mark := ""
 			if r.Selected {
 				mark = "*"
@@ -471,7 +559,7 @@ func TestNamespacePicker(t *testing.T) {
 		return out
 	}
 	testza.AssertEqual(t, []string{"All namespaces", "web*", "gone*", "a-web", "default", "web-2"}, names("gone", "web"))
-	testza.AssertEqual(t, "not in the cluster", p.Rows(known, nil)[2].Note)
+	testza.AssertEqual(t, "not in the cluster", p.Rows(known, nil, nil)[2].Note)
 	testza.AssertEqual(t, "All namespaces*", names()[0])
 	p.At = 3
 	p.SetFilter("WEB")
@@ -484,7 +572,7 @@ func TestNamespacePicker(t *testing.T) {
 	testza.AssertLen(t, names(), 0)
 	known = backend.Namespaces{Status: realtime.Status{State: realtime.StateForbidden}}
 	testza.AssertEqual(t, []string{"Use “kube”"}, names())
-	testza.AssertEqual(t, "kube", p.Rows(known, nil)[0].Name)
+	testza.AssertEqual(t, "kube", p.Rows(known, nil, nil)[0].Name)
 }
 
 func TestCursor(t *testing.T) {
