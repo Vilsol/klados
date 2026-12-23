@@ -3,6 +3,7 @@ import {ListForwards} from "$api/github.com/Vilsol/klados/internal/services/port
 import {notificationStore} from "$lib/stores/notification.svelte";
 import {clusterStore} from "$lib/stores/cluster.svelte";
 import {getLogger} from "$lib/logger";
+import {Order} from "$lib/utils/order";
 import {type ForwardSpec, isTerminal, targetLabel} from "$lib/utils/portforward";
 
 export type {ForwardSpec} from "$lib/utils/portforward";
@@ -15,6 +16,7 @@ class PortForwardStore {
 
   private subscriptions = new Map<string, () => void>();
   private refcounts: Record<string, number> = {};
+  private orders = new Map<string, Order>();
 
   async subscribe(ctxName: string): Promise<() => void> {
     if (!ctxName) {
@@ -33,15 +35,29 @@ class PortForwardStore {
       const isArray = Array.isArray(wailsEvent?.data);
       log.debug("updated event", {ctx: ctxName, isArray, count: isArray ? (wailsEvent.data as unknown[]).length : -1});
       if (Array.isArray(wailsEvent?.data)) {
+        this.order(ctxName).ask()();
         this.apply(ctxName, wailsEvent.data as ForwardSpec[]);
       } else {
         this.reload(ctxName);
       }
     });
-    this.subscriptions.set(ctxName, unsub);
+    const unsubOpen = Events.On("events:missed", () => void this.reload(ctxName));
+    this.subscriptions.set(ctxName, () => {
+      unsub();
+      unsubOpen();
+    });
     const release = this.releaseOnce(ctxName);
     await this.reload(ctxName);
     return release;
+  }
+
+  private order(ctxName: string): Order {
+    let order = this.orders.get(ctxName);
+    if (!order) {
+      order = new Order();
+      this.orders.set(ctxName, order);
+    }
+    return order;
   }
 
   private releaseOnce(ctxName: string): () => void {
@@ -72,8 +88,12 @@ class PortForwardStore {
   }
 
   async reload(ctxName: string) {
+    const newest = this.order(ctxName).ask();
     try {
       const result = await ListForwards(ctxName);
+      if (!newest()) {
+        return;
+      }
       log.debug("reload", {ctx: ctxName, count: (result ?? []).length});
       this.apply(ctxName, (result ?? []) as ForwardSpec[]);
     } catch (e: unknown) {

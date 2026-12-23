@@ -29,6 +29,13 @@ const (
 	maxPending = 16384
 	// maxBatch bounds a single flush so one frame can't grow unboundedly.
 	maxBatch = 2048
+	// aliveInterval is how often an empty batch says that the stream is there:
+	// a proxy may cut a quiet one, or lose it without a word (the client goes
+	// by QUIET_MS in wails-runtime.ts).
+	aliveInterval = 15 * time.Second
+	// AllTopics subscribes to every topic: a page that listens to more while it
+	// is open needs no other stream for it, between which events would be lost.
+	AllTopics = "*"
 )
 
 // subscriber owns a mutex-guarded pending queue drained by Run. Emit never
@@ -64,7 +71,8 @@ func NewHub(ctx context.Context) *Hub {
 	}
 }
 
-// Emit publishes an event to every subscriber of the exact topic name.
+// Emit publishes an event to every subscriber of the exact topic name or of
+// AllTopics.
 // Signature matches the emitEvent closures threaded through the codebase.
 func (h *Hub) Emit(name string, data any) {
 	var payload []byte
@@ -79,9 +87,10 @@ func (h *Hub) Emit(name string, data any) {
 	ev := Event{Name: name, PayloadJSON: payload}
 
 	h.mu.RLock()
-	subs := h.subs[name]
-	for s := range subs {
-		s.enqueue(ev)
+	for _, topic := range []string{name, AllTopics} {
+		for s := range h.subs[topic] {
+			s.enqueue(ev)
+		}
 	}
 	locals := h.locals[name]
 	handlers := make([]func([]byte), 0, len(locals))
@@ -176,8 +185,8 @@ func (s *subscriber) enqueue(ev Event) {
 	}
 }
 
-// Run drains the queue, invoking send with coalesced batches, until ctx is
-// done, send fails, or the consumer overflows. It always cleans up the
+// Run drains the queue, invoking send with coalesced batches, and with an empty
+// one every aliveInterval, until ctx is done, send fails, or the consumer overflows. It always cleans up the
 // subscription.
 func (s *subscriber) Run(ctx context.Context, send func(batch []Event) error) error {
 	defer func() {
@@ -191,11 +200,18 @@ func (s *subscriber) Run(ctx context.Context, send func(batch []Event) error) er
 	timer := time.NewTimer(flushWindow)
 	defer timer.Stop()
 	timer.Stop()
+	alive := time.NewTicker(aliveInterval)
+	defer alive.Stop()
 
 	for {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-alive.C:
+			if err := send(nil); err != nil {
+				return err
+			}
+			continue
 		case <-s.wake:
 			// First event of a window: wait out the coalescing window so a
 			// burst lands in one frame.

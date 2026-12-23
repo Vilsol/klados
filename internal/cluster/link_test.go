@@ -39,6 +39,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/cluster/clustertest"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
+	"github.com/Vilsol/klados/internal/testenv"
 )
 
 // eventLog records what a Manager emits, in order.
@@ -82,12 +83,7 @@ func (l *eventLog) statuses(id string) []string {
 // eventually waits for cond; a loaded machine only makes it take longer.
 func eventually(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	for deadline := time.Now().Add(30 * time.Second); !cond(); {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	testenv.Eventually(t, what, cond)
 }
 
 type linkFixture struct {
@@ -183,6 +179,38 @@ func TestLink_RefusedClusterIsReportedAndRecovers(t *testing.T) {
 
 	testza.AssertEqual(t, []string{"connecting", "error", "connected"}, f.log.statuses(f.id))
 	testza.AssertEqual(t, []any{kc.Problem, (*Problem)(nil)}, f.log.on("status:"+f.id+":problem"))
+}
+
+// A page that was loaded again activates the cluster that it shows once more, and
+// has not heard what the first told.
+func TestActivate_AgainTellsThePermissions(t *testing.T) {
+	f := connectThrough(t, syntheticAPI(), "{}", nil)
+	told := func() []any { return f.log.on("cluster:" + f.id + ":permissions") }
+	testza.AssertNoError(t, f.m.Activate(context.Background(), f.id))
+	eventually(t, "the permissions", func() bool { return len(told()) == 1 })
+	testza.AssertNoError(t, f.m.Activate(context.Background(), f.id))
+	testza.AssertLen(t, told(), 2)
+	testza.AssertEqual(t, told()[0], told()[1])
+}
+
+// What lists a cluster asks what it serves and is told of news. That comes
+// whether or not anybody activates it, also when it was asked before Connect.
+func TestRealtimeInfo_DiscoversAConnectedCluster(t *testing.T) {
+	outage := clustertest.Serve(t, syntheticAPI())
+	m := NewManager(func(string, any) {}, nil, noopLogger())
+	m.QuickMonitorForTest()
+	t.Setenv("KUBECONFIG", clustertest.Kubeconfig(t, "{}", map[string]string{"prod": outage.URL()}))
+	testza.AssertNoError(t, m.LoadKubeconfigs(nil))
+	t.Cleanup(func() { _ = m.DisconnectAll() })
+	id := string(onlyID(t, m, "prod"))
+	info := m.RealtimeInfo(nil)
+	discovered := make(chan bool, 100)
+	ask := func(string) { discovered <- info.Discovered(id, "core.v1.pods") }
+	defer info.OnChange(ask)()
+	ask(id)
+	testza.AssertFalse(t, <-discovered)
+	testza.AssertNoError(t, m.Connect(context.Background(), id))
+	eventually(t, "news that it is discovered", func() bool { return <-discovered })
 }
 
 // A cluster that accepts connections and never answers: calls made before
@@ -641,6 +669,82 @@ func TestLink_OnlyReadsAreSentAgain(t *testing.T) {
 	f.outage.Restore()
 	testza.AssertNoError(t, <-read)
 	testza.AssertEqual(t, 1, api.count(http.MethodDelete))
+}
+
+// The connection breaks in the middle of an answer. The read is made again, as
+// the library that asked cannot; the write is not.
+func TestLink_AReadWhoseAnswerBreaksOffIsSentAgain(t *testing.T) {
+	pod := `{"kind":"Pod","apiVersion":"v1","metadata":{"name":"x","namespace":"ns"}}`
+	api := &countingAPI{}
+	api.api = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if api.count(r.Method) == 1 {
+			_, _ = io.WriteString(w, pod[:20])
+			_ = http.NewResponseController(w).Flush()
+			panic(http.ErrAbortHandler)
+		}
+		_, _ = io.WriteString(w, pod)
+	})
+	f := connectThrough(t, api, "{}", nil)
+	f.await(t, StatusConnected)
+	conn, _ := f.m.GetConnection(f.id)
+	pods := conn.Clientset.CoreV1().Pods("ns")
+	got, err := pods.Get(context.Background(), "x", metav1.GetOptions{})
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, "x", got.Name)
+	testza.AssertNotNil(t, pods.Delete(Writing(context.Background(), nil), "x", metav1.DeleteOptions{}))
+	testza.AssertEqual(t, 1, api.count(http.MethodDelete))
+}
+
+// Whatever streams, and an answer that is long, arrives while it is sent.
+func TestLink_StreamsAreNotHeldBack(t *testing.T) {
+	long := strings.Repeat("x", maxWhole)
+	release := make(chan struct{})
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/version" {
+			_, _ = io.WriteString(w, `{"gitVersion":"v1.35.0"}`)
+			return
+		}
+		if r.URL.Path == "/long" {
+			_, _ = io.WriteString(w, long)
+		}
+		_, _ = io.WriteString(w, "first")
+		_ = http.NewResponseController(w).Flush()
+		<-release
+		_, _ = io.WriteString(w, "last")
+	})
+	f := connectThrough(t, h, "{}", nil)
+	defer close(release)
+	f.await(t, StatusConnected)
+	conn, _ := f.m.GetConnection(f.id)
+	for path, before := range map[string]string{
+		"/long":                           long,
+		"/api/v1/pods?watch=true":         "",
+		"/api/v1/namespaces/n/pods/p/log": "",
+		"/api/v1/namespaces/n/services/s:80/proxy/whatever": "",
+	} {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		body, err := conn.Clientset.CoreV1().RESTClient().Get().RequestURI(path).Stream(ctx)
+		testza.AssertNoError(t, err, path)
+		if err == nil {
+			got := make([]byte, len(before)+len("first"))
+			_, err = io.ReadFull(body, got)
+			testza.AssertNoError(t, err, path)
+			testza.AssertTrue(t, before+"first" == string(got), path)
+			_ = body.Close()
+		}
+		cancel()
+	}
+
+	// The lists of the realtime engine, which go through the connector.
+	cfg := conn.markedConfig(asItComes)
+	client, err := kubernetes.NewForConfig(cfg)
+	testza.AssertNoError(t, err)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	body, err := client.CoreV1().RESTClient().Get().RequestURI("/api/v1/pods").Stream(ctx)
+	testza.AssertNoError(t, err)
+	_ = body.Close()
 }
 
 // client-go sends a request again when a 429 or a 5xx says when to. A write that

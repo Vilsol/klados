@@ -17,12 +17,17 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/schemaservice.js", () =
   GetSchema: vi.fn().mockResolvedValue({}),
 }));
 
+vi.mock("codemirror-json-schema/yaml", () => ({yamlSchemaLinter: () => () => [], yamlSchemaHover: () => () => null}));
+
 vi.mock("$lib/stores/notification.svelte", () => ({
   notificationStore: {push: vi.fn()},
 }));
 
 import {Code, ConnectError} from "@connectrpc/connect";
-import {TryCreateResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
+import {stateExtensions} from "codemirror-json-schema";
+import {GetSchema} from "$api/github.com/Vilsol/klados/internal/services/schemaservice.js";
+import {EditorView} from "@codemirror/view";
+import {GetTemplates, TryCreateResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
 import CreateResourceDialog from "$lib/components/CreateResourceDialog.svelte";
 import {clusterStore, type KubeContext} from "$lib/stores/cluster.svelte";
 
@@ -62,6 +67,49 @@ describe("CreateResourceDialog", () => {
       const found = Array.from(matches).some((el) => el.textContent === "core.v1.pods");
       expect(found).toBe(true);
     });
+  });
+
+  it("checks the text by the schema of the kind that is picked, not of one before it", async () => {
+    vi.useRealTimers();
+    try {
+      let answer: (schema: unknown) => void = () => {};
+      vi.mocked(GetSchema).mockImplementation(((_ctx: string, gvr: string) =>
+        gvr === "core.v1.pods" ? new Promise((r) => (answer = r)) : Promise.resolve({title: "Deployment"})) as never);
+      vi.mocked(stateExtensions).mockClear();
+      const {rerender} = render(CreateResourceDialog, {props: {open: true, ctxName: "test-ctx", gvr: "core.v1.pods"}});
+      await waitFor(() => expect(GetSchema).toHaveBeenCalledWith("test-ctx", "core.v1.pods", ""));
+      await rerender({gvr: "apps.v1.deployments"});
+      await waitFor(() => expect(stateExtensions).toHaveBeenCalledWith({title: "Deployment"}));
+      answer({title: "Pod"});
+      await tick();
+      await tick();
+      expect(stateExtensions).not.toHaveBeenCalledWith({title: "Pod"});
+    } finally {
+      vi.mocked(GetSchema).mockReset().mockResolvedValue({} as never);
+      vi.useFakeTimers();
+    }
+  });
+
+  it("keeps what was written while the schema and the templates were on their way", async () => {
+    vi.useRealTimers();
+    try {
+      let schema: (schema: unknown) => void = () => {};
+      let templates: (list: unknown) => void = () => {};
+      vi.mocked(GetSchema).mockReturnValueOnce(new Promise((r) => (schema = r)) as never);
+      vi.mocked(GetTemplates).mockReturnValueOnce(new Promise((r) => (templates = r)) as never);
+      render(CreateResourceDialog, {props: {open: true, ctxName: "test-ctx", gvr: "core.v1.pods"}});
+      const editor = () => EditorView.findFromDOM(document.querySelector(".cm-editor") as HTMLElement);
+      await waitFor(() => expect(editor()).toBeTruthy());
+      editor()?.dispatch({changes: {from: 0, insert: "kind: Mine"}});
+      vi.mocked(stateExtensions).mockClear();
+      schema({title: "Pod"});
+      await waitFor(() => expect(stateExtensions).toHaveBeenCalled());
+      templates([{gvr: "core.v1.pods", name: "Basic Pod", description: "", content: "kind: Pod", source: "builtin"}]);
+      await new Promise((r) => setTimeout(r));
+      expect(editor()?.state.doc.toString()).toBe("kind: Mine");
+    } finally {
+      vi.useFakeTimers();
+    }
   });
 
   it("shows Template label when a GVR is selected", async () => {

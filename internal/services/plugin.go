@@ -841,10 +841,7 @@ func (s *PluginService) runtimeStarted(p *plugin.LoadedPlugin, res startResult) 
 	s.mu.Lock()
 	s.runtimes[name] = rt
 	s.mu.Unlock()
-	rt.OnDegrade(func(reason string) {
-		s.registry.SetStatus(name, plugin.StatusErrored, reason)
-		s.appService.Emit("plugin:error", map[string]string{"name": name, "error": reason})
-	})
+	rt.OnDegrade(func(reason string) { s.degraded(name, rt, reason) })
 
 	s.functions.SetPlugin(name, rt, func() string {
 		settings, _ := s.GetPluginSettings(name)
@@ -852,6 +849,20 @@ func (s *PluginService) runtimeStarted(p *plugin.LoadedPlugin, res startResult) 
 	})
 	for _, gvr := range s.enrichment.SetPlugin(name, rt, ec.Gvrs, perms) {
 		s.registry.AddConflictWarning(name, fmt.Sprintf("enricher for %s refused: the plugin lacks get permission on it", gvr))
+	}
+}
+
+// degraded has the plugin's entry say that rt broke, unless the plugin was
+// reloaded before this came: it runs again then.
+func (s *PluginService) degraded(name string, rt *plugin.WasmRuntime, reason string) {
+	s.mu.RLock()
+	current := s.runtimes[name] == rt
+	if current {
+		s.registry.SetStatus(name, plugin.StatusErrored, reason)
+	}
+	s.mu.RUnlock()
+	if current {
+		s.appService.Emit("plugin:error", map[string]string{"name": name, "error": reason})
 	}
 }
 

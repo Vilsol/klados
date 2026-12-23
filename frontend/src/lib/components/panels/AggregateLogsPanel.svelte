@@ -3,6 +3,7 @@
   import {ListResources} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
   import {StartLogStream, StopLogStream} from "$api/github.com/Vilsol/klados/internal/services/logservice.js";
   import {LogOptions} from "$api/github.com/Vilsol/klados/internal/logs/models.js";
+  import {clusterStore} from "$lib/stores/cluster.svelte";
   import {streamingStore} from "$lib/stores/streaming.svelte";
   import {sessionStore} from "$lib/stores/session.svelte";
   import {AggregateLogStore} from "$lib/stores/aggregate-logs.svelte";
@@ -165,6 +166,17 @@
     if (streamingStore.config && !clusterGone && !started) {
       started = true;
       untrack(() => startStreams());
+    }
+  });
+
+  // What was in the way of finding the pods is over.
+  $effect(() => {
+    if (clusterStore.connectionStatus[ctxName] === "connected") {
+      untrack(() => {
+        if (error && streamIds.length === 0 && !loading && !clusterGone) {
+          startStreams();
+        }
+      });
     }
   });
 

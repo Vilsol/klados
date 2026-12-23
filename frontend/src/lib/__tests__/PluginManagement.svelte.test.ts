@@ -1,5 +1,6 @@
 import {describe, it, expect, vi, beforeEach} from "vitest";
 import {render, screen, waitFor, fireEvent} from "@testing-library/svelte";
+import {Events} from "@wailsio/runtime";
 
 const {consent, mockInstallPlugin, mockListPlugins, mockSaveRegistryCredentials, mockAddInsecureRegistry, mockBrowsePluginFile} = vi.hoisted(() => ({
   consent: {
@@ -70,6 +71,25 @@ describe("PluginManagement — registry install", () => {
 
     await waitFor(() => expect(mockInstallPlugin).toHaveBeenCalledWith("oci://ghcr.io/owner/plugin:v1"));
     await waitFor(() => expect(mockListPlugins).toHaveBeenCalled());
+  });
+
+  it("shows the plugins of the newest answer", async () => {
+    const plugin = (status: string) => [{name: "p", displayName: "P", version: "1.0.0", status}];
+    let answer: (list: unknown[]) => void = () => {};
+    mockListPlugins.mockReturnValueOnce(new Promise((r) => (answer = r)));
+    vi.mocked(Events.On).mockClear();
+    render(PluginManagement);
+    mockListPlugins.mockResolvedValue(plugin("active"));
+    for (const [topic, loaded] of vi.mocked(Events.On).mock.calls) {
+      if (topic === "plugins:loaded") {
+        (loaded as () => void)();
+      }
+    }
+    await screen.findByText("active");
+    answer(plugin("disabled"));
+    await new Promise((r) => setTimeout(r));
+    expect(screen.queryByText("disabled")).toBeNull();
+    expect(screen.getByText("active")).toBeTruthy();
   });
 
   it("normalises bare ref by prepending oci://", async () => {

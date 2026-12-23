@@ -16,6 +16,7 @@ import {SetReadOnly, SetLastActiveContext} from "$api/github.com/Vilsol/klados/i
 import {GetConfig} from "$api/github.com/Vilsol/klados/internal/services/configservice.js";
 import {getLogger} from "$lib/logger";
 import {serverMessage} from "$lib/utils/errors";
+import {Order} from "$lib/utils/order";
 import {preferencesStore} from "./preferences.svelte";
 import {realtimeClient} from "$lib/realtime/index";
 import {LiveNamespaces} from "$lib/realtime/namespace-list.svelte";
@@ -125,6 +126,7 @@ class ClusterStore {
   private metaUnsubs: Array<() => void> = [];
   private permUnsubs: Array<() => void> = [];
   private kubeconfigsUnsub: (() => void) | null = null;
+  private openUnsub: (() => void) | null = null;
   private noticeUnsub: (() => void) | null = null;
   // Live watch on the active context's namespaces so the header dropdown
   // reflects namespaces added/removed out-of-band (kubectl, other tools).
@@ -142,9 +144,21 @@ class ClusterStore {
   // to stop moving.
   settled = $state(0);
   loading = $state(0);
-  // Bumped by every setActiveContext; a call that is superseded while it
-  // awaits stops, so a quick A -> B -> C leaves only C activated.
-  private activeGen = 0;
+  // The context that the server was asked last to activate, and the calls that
+  // have it follow activeContext, one at a time: two under way could arrive in
+  // the other order.
+  private activated: string | null = null;
+  private activating: Promise<void> | null = null;
+  // How many statuses each context told of itself. One that came while a list
+  // was asked for is newer than what the list says.
+  private told: Record<string, number> = {};
+  private readonly lists = new Order();
+  private readonly issues = new Order();
+  private readonly configs = new Order();
+  private savingReadOnly: Promise<void> = Promise.resolve();
+  // The contexts that are being disconnected, which may take a while (their
+  // helper pods go first). One that is connected again meanwhile is not left.
+  private readonly leaving = new Map<string, Promise<void>>();
   private connectingTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** The listed context with this id. */
@@ -201,11 +215,14 @@ class ClusterStore {
 
   async setReadOnly(enabled: boolean) {
     this.isReadOnly = enabled;
-    try {
-      await SetReadOnly(enabled);
-    } catch (e) {
-      log.error("Failed to save read-only state", {error: String(e)});
-    }
+    this.configs.ask()();
+    // One after the other, so that the last click holds.
+    this.savingReadOnly = this.savingReadOnly
+      .then(() => SetReadOnly(enabled))
+      .catch((e) => {
+        log.error("Failed to save read-only state", {error: String(e)});
+      });
+    await this.savingReadOnly;
   }
 
   setDiscoveryResources(resources: APIResource[]): void {
@@ -223,36 +240,17 @@ class ClusterStore {
    * persists the selection. Called by route components on mount.
    */
   async setActiveContext(ctxName: string | null) {
-    const prev = this.activeContext;
-    if (prev === ctxName) return;
-    const gen = ++this.activeGen;
+    if (this.activeContext === ctxName) return;
     this.activeContext = ctxName;
     if (ctxName) {
       // A context picked (by a route) ends the hold after a removal.
       this.autoRestore = !this.popout;
     }
-    if (prev) {
-      try {
-        await Deactivate(prev);
-      } catch (e) {
-        log.warn("Deactivate failed", {ctxName: prev, error: String(e)});
-      }
-    }
-    if (gen !== this.activeGen) {
+    await this.activate();
+    if (this.activeContext !== ctxName) {
       return;
     }
     if (ctxName) {
-      try {
-        await Activate(ctxName);
-      } catch (e) {
-        log.warn("Activate failed", {ctxName, error: String(e)});
-      }
-      if (gen !== this.activeGen) {
-        // Superseded while activating: the newer call's Deactivate may have
-        // run before this Activate, so take it back.
-        Deactivate(ctxName).catch((e) => log.warn("Deactivate failed", {ctxName, error: String(e)}));
-        return;
-      }
       this.startNamespaceWatch(ctxName);
     } else {
       this.stopNamespaceWatch();
@@ -261,6 +259,34 @@ class ClusterStore {
       await SetLastActiveContext(ctxName ?? "");
     } catch (e) {
       log.debug("SetLastActiveContext failed", {error: String(e)});
+    }
+  }
+
+  /** Has the server activate the viewed context, and no other. */
+  private activate(): Promise<void> {
+    this.activating ??= this.activateViewed().finally(() => {
+      this.activating = null;
+    });
+    return this.activating;
+  }
+
+  private activateAgain() {
+    if (this.activated === this.activeContext) {
+      this.activated = null;
+    }
+    void this.activate();
+  }
+
+  private async activateViewed() {
+    while (this.activated !== this.activeContext) {
+      const left = this.activated;
+      this.activated = left ? null : this.activeContext;
+      try {
+        await (left ? Deactivate(left) : Activate(this.activated));
+      } catch (e) {
+        // Activating is tried again once the context is connected.
+        log.warn(left ? "Deactivate failed" : "Activate failed", {ctxName: left ?? this.activated, error: String(e)});
+      }
     }
   }
 
@@ -275,8 +301,12 @@ class ClusterStore {
   }
 
   async loadKubeconfigIssues() {
+    const newest = this.issues.ask();
     try {
-      this.kubeconfigIssues = (await ListKubeconfigIssues()) ?? {errors: []};
+      const issues = (await ListKubeconfigIssues()) ?? {errors: []};
+      if (newest()) {
+        this.kubeconfigIssues = issues;
+      }
     } catch (e) {
       log.warn("ListKubeconfigIssues failed", {error: String(e)});
     }
@@ -318,9 +348,18 @@ class ClusterStore {
         this.loadContexts();
       });
     }
+    if (!this.openUnsub) {
+      this.openUnsub = Events.On("events:open", () => {
+        // Whatever was said before is not known here.
+        this.activateAgain();
+        void this.loadContexts();
+      });
+    }
     void this.loadKubeconfigIssues();
     try {
       let result: KubeContext[] | null;
+      const told = {...this.told};
+      const newest = this.lists.ask();
       try {
         result = await ListContexts();
       } catch (e) {
@@ -328,6 +367,9 @@ class ClusterStore {
           this.contextsError = serverMessage(e);
         }
         throw e;
+      }
+      if (!newest()) {
+        return;
       }
       this.contexts = result ?? [];
       this.contextsLoaded = true;
@@ -346,20 +388,12 @@ class ClusterStore {
       }
       this.permUnsubs = [];
 
-      // Load read-only state from persisted config
-      try {
-        const cfg = await GetConfig();
-        this.isReadOnly = cfg?.readOnly ?? false;
-      } catch (e) {
-        log.warn("Failed to load persisted config", {error: String(e)});
-      }
-
       for (const ctx of this.contexts) {
         const id = ctx.id;
-        this.connectionStatus[id] = statusToString[ctx.status] ?? "disconnected";
-        this.connectionProblem[id] = contextProblem(ctx);
+        this.applyListed(ctx, told);
         const unsub = Events.On(`status:${id}:connection`, (wailsEvent: unknown) => {
           const status = ((wailsEvent as {data?: unknown})?.data ?? wailsEvent) as string;
+          this.told[id] = (this.told[id] ?? 0) + 1;
           this.applyStatus(id, (status as ConnectionStatusType) ?? "disconnected");
           if (status === "connected" && !this.activeContext && this.autoRestore) {
             void this.restoreContext(id);
@@ -367,6 +401,7 @@ class ClusterStore {
         });
         this.statusUnsubs.push(unsub);
         const problemUnsub = Events.On(`status:${id}:problem`, (wailsEvent: unknown) => {
+          this.told[id] = (this.told[id] ?? 0) + 1;
           this.connectionProblem[id] = (wailsEvent as {data?: ConnectionProblem | null})?.data ?? null;
         });
         this.statusUnsubs.push(problemUnsub);
@@ -389,6 +424,17 @@ class ClusterStore {
       }
       this.followConnecting();
 
+      // Load read-only state from persisted config
+      const newestConfig = this.configs.ask();
+      try {
+        const cfg = await GetConfig();
+        if (newestConfig()) {
+          this.isReadOnly = cfg?.readOnly ?? false;
+        }
+      } catch (e) {
+        log.warn("Failed to load persisted config", {error: String(e)});
+      }
+
       // A context that left the list (its file changed or went away) is no
       // longer the one being viewed; its route shows that it is gone.
       if (this.activeContext && !this.byId(this.activeContext)) {
@@ -402,14 +448,7 @@ class ClusterStore {
         await this.restoreContext(connected.id);
       } else if (active) {
         // activeContext already set by routing (e.g. page refresh) — still load namespaces
-        try {
-          const saved = await GetActiveNamespace(active);
-          if (saved) {
-            this.selectedNamespaces[active] = [saved];
-          }
-        } catch (e) {
-          log.debug("Could not restore saved namespace", {error: String(e)});
-        }
+        await this.restoreNamespace(active);
         if (this.activeContext === active) {
           this.startNamespaceWatch(active);
         }
@@ -421,16 +460,21 @@ class ClusterStore {
 
   private async restoreContext(ctxName: string) {
     await this.setActiveContext(ctxName);
+    await this.restoreNamespace(ctxName);
+    if (this.activeContext === ctxName) {
+      this.startNamespaceWatch(ctxName);
+    }
+  }
+
+  /** Selects the namespace saved for the context, unless the user has picked by now. */
+  private async restoreNamespace(ctxName: string) {
     try {
       const saved = await GetActiveNamespace(ctxName);
-      if (saved) {
+      if (saved && !this.selectedNamespaces[ctxName]) {
         this.selectedNamespaces[ctxName] = [saved];
       }
     } catch (e) {
       log.debug("Could not restore saved namespace", {error: String(e)});
-    }
-    if (this.activeContext === ctxName) {
-      this.startNamespaceWatch(ctxName);
     }
   }
 
@@ -439,6 +483,11 @@ class ClusterStore {
    * Connect answers before the cluster does; the status follows.
    */
   async connect(ctxName: string) {
+    const left = this.leaving.get(ctxName);
+    if (left) {
+      this.leaving.delete(ctxName);
+      await left;
+    }
     if ((this.connectionStatus[ctxName] ?? "disconnected") === "disconnected") {
       this.connectionStatus[ctxName] = "connecting";
     }
@@ -453,17 +502,6 @@ class ClusterStore {
     await this.refreshStatuses();
   }
 
-  private async activateAgain(id: string) {
-    try {
-      await Activate(id);
-      if (this.activeContext !== id) {
-        await Deactivate(id); // switched away meanwhile
-      }
-    } catch (e) {
-      log.warn("Activating the cluster again failed", {ctxName: id, error: String(e)});
-    }
-  }
-
   private applyStatus(id: string, status: ConnectionStatusType) {
     const prev = this.connectionStatus[id];
     this.connectionStatus[id] = status;
@@ -471,21 +509,31 @@ class ClusterStore {
     if (status === "connected" && this.activeContext === id && prev !== "connected") {
       // The page's own Activate did nothing if it overtook the Connect, or was
       // for a connection that has been replaced.
-      void this.activateAgain(id);
+      this.activateAgain();
       // Recovered or replaced connection: namespaces may have changed and
       // the old watch is gone — restart it unconditionally.
       this.startNamespaceWatch(id, true);
     }
   }
 
+  /** Takes the status of a listed context, unless it told a newer one since told was taken. */
+  private applyListed(ctx: KubeContext, told: Record<string, number>) {
+    if (this.told[ctx.id] !== told[ctx.id]) {
+      return;
+    }
+    this.connectionProblem[ctx.id] = contextProblem(ctx);
+    const status = statusToString[ctx.status] ?? "disconnected";
+    if (this.connectionStatus[ctx.id] !== status) {
+      this.applyStatus(ctx.id, status);
+    }
+  }
+
   private async refreshStatuses() {
+    const told = {...this.told};
     try {
       for (const ctx of (await ListContexts()) ?? []) {
-        if (!this.byId(ctx.id)) continue;
-        this.connectionProblem[ctx.id] = contextProblem(ctx);
-        const status = statusToString[ctx.status] ?? "disconnected";
-        if (this.connectionStatus[ctx.id] !== status) {
-          this.applyStatus(ctx.id, status);
+        if (this.byId(ctx.id)) {
+          this.applyListed(ctx, told);
         }
       }
     } catch (e) {
@@ -507,19 +555,27 @@ class ClusterStore {
   }
 
   async disconnect(ctxName: string) {
-    try {
-      await Disconnect(ctxName);
+    const told = this.told[ctxName];
+    let failed = false;
+    const done = Disconnect(ctxName).catch((e: unknown) => {
+      failed = true;
+      log.error("Failed to disconnect", {error: String(e)});
+    });
+    this.leaving.set(ctxName, done);
+    await done;
+    if (!this.leaving.delete(ctxName) || failed) {
+      return;
+    }
+    if (this.told[ctxName] === told) {
       this.connectionStatus[ctxName] = "disconnected";
       this.connectionProblem[ctxName] = null;
-      log.info("Cluster disconnected", {ctxName});
-      delete this.namespaces[ctxName];
-      delete this.selectedNamespaces[ctxName];
-      if (this.activeContext === ctxName) {
-        const other = Object.entries(this.connectionStatus).find(([name, s]) => name !== ctxName && s === "connected");
-        await this.setActiveContext(other ? other[0] : null);
-      }
-    } catch (e) {
-      log.error("Failed to disconnect", {error: String(e)});
+    }
+    log.info("Cluster disconnected", {ctxName});
+    delete this.namespaces[ctxName];
+    delete this.selectedNamespaces[ctxName];
+    if (this.activeContext === ctxName) {
+      const other = Object.entries(this.connectionStatus).find(([name, s]) => name !== ctxName && s === "connected");
+      await this.setActiveContext(other ? other[0] : null);
     }
   }
 

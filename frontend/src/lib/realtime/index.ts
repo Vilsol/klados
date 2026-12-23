@@ -11,7 +11,7 @@ export function realtimeClient(): RealtimeClient {
     shared = new RealtimeClient({
       transport: createRealtimeTransport(serverOrigin()),
       label: "window",
-      unauthorized: async () => (await fetch(httpUrl("/healthz"), {credentials: "same-origin"})).status === 401,
+      unauthorized: async () => (await fetch(httpUrl("/healthz"), {credentials: "same-origin", signal: AbortSignal.timeout(5000)})).status === 401,
     });
     shared.start();
   }

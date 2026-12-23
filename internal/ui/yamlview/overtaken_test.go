@@ -17,6 +17,12 @@ type byHand struct {
 	backend.Backend
 	watch func(backend.Object)
 	reads []func(error)
+	// schemas are the ones asked for.
+	schemas []func(error)
+}
+
+func (b *byHand) Schema(_ context.Context, _ cluster.ContextID, _ backend.Kind, fn func(map[string]any, error)) {
+	b.schemas = append(b.schemas, func(err error) { fn(nil, err) })
 }
 
 func (b *byHand) ReadDrift(_ context.Context, _ realtime.ObjectRef, fn func(backend.Drift, error)) {
@@ -66,4 +72,15 @@ func TestAReadThatCameTooEarlyIsRepeated(t *testing.T) {
 			testza.AssertEqual(t, Failed, body())
 		})
 	}
+}
+
+func TestTheSchemaIsAskedForAgainAfterAnOutage(t *testing.T) {
+	b := &byHand{}
+	v := Open(t.Context(), b, realtime.ObjectRef{}, Options{Kind: "Pod", Changed: func() {}, Recheck: func() {}})
+	v.wantSchema()
+	v.wantSchema()
+	testza.AssertLen(t, b.schemas, 1)
+	b.schemas[0](errors.New("unreachable"))
+	v.wantSchema()
+	testza.AssertLen(t, b.schemas, 2)
 }

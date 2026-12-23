@@ -15,6 +15,8 @@
   const version = $derived(String(shown.obj.metadata?.resourceVersion ?? ""));
   $effect(() => {
     const v = version;
+    // One that failed is read again when the cluster is back.
+    void shown.recoveries;
     untrack(() => raw.read(shown.target, v));
   });
 

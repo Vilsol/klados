@@ -5,7 +5,7 @@
   import {Events} from "@wailsio/runtime";
   import {push, router} from "svelte-spa-router";
   import {paths} from "$lib/paths";
-  import {onDestroy} from "svelte";
+  import {onDestroy, untrack} from "svelte";
   import {ListAPIResources} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
   import {StopForward} from "$api/github.com/Vilsol/klados/internal/services/portforwardservice.js";
   import {portForwardStore} from "$lib/stores/portforward.svelte";
@@ -14,6 +14,7 @@
   import type {APIResource} from "$api/github.com/Vilsol/klados/internal/cluster/index.js";
   import {notificationStore} from "$lib/stores/notification.svelte.js";
   import {unwrapError} from "$lib/utils/async.js";
+  import {Order} from "$lib/utils/order";
   import {descriptorRegistry} from "$lib/registry/index";
   import {registryLoaded} from "$lib/registry/loaded.svelte";
   import PluginSidebarGroup, {type SidebarLink} from "$lib/plugins/PluginSidebarGroup.svelte";
@@ -157,9 +158,17 @@
     return [...groups];
   });
 
+  const entriesOrder = new Order();
+  const discoveryOrder = new Order();
+  let discoveredFor: string | null = null;
+
   async function loadPluginEntries() {
+    const newest = entriesOrder.ask();
     try {
       const result = await GetPluginSidebarEntries();
+      if (!newest()) {
+        return;
+      }
       pluginEntries = (result ?? []) as PluginSidebarEntry[];
     } catch {
       // ignore
@@ -227,21 +236,39 @@
       unsubPlugins = null;
     }
     if (ctx) {
-      unsub = Events.On(`discovery:${ctx}:resources`, (wailsEvent: {data?: APIResource[]}) => {
-        handleDiscovery((wailsEvent.data ?? []) as APIResource[]);
-      });
+      if (discoveredFor !== ctx) {
+        // Until this cluster has told its own, it has not those of the one before.
+        discoveredFor = ctx;
+        untrack(() => handleDiscovery([]));
+      }
       const asked = ctx;
-      ListAPIResources(asked)
-        .then((r) => {
-          // Discovery of the context viewed before must not land on this one.
-          if (clusterStore.activeContext !== asked) {
-            return;
-          }
-          if (r?.length > 0) {
-            handleDiscovery(r as APIResource[]);
-          }
-        })
-        .catch((e) => log.warn("ListAPIResources failed", {error: String(e)}));
+      const ask = () => {
+        const newest = discoveryOrder.ask();
+        ListAPIResources(asked)
+          .then((r) => {
+            // Discovery of the context viewed before must not land on this one.
+            if (!newest() || clusterStore.activeContext !== asked) {
+              return;
+            }
+            if (r?.length > 0) {
+              handleDiscovery(r as APIResource[]);
+            }
+          })
+          .catch((e) => log.warn("ListAPIResources failed", {error: String(e)}));
+      };
+      const unsubs = [
+        Events.On(`discovery:${ctx}:resources`, (wailsEvent: {data?: APIResource[]}) => {
+          discoveryOrder.ask()();
+          handleDiscovery((wailsEvent.data ?? []) as APIResource[]);
+        }),
+        Events.On("events:missed", ask),
+      ];
+      unsub = () => {
+        for (const u of unsubs) {
+          u();
+        }
+      };
+      ask();
 
       const ctxAtSub = ctx;
       // Reconcile on refocus as a safety net in case an event was missed
