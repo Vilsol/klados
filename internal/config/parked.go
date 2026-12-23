@@ -2,6 +2,8 @@ package config
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"maps"
 	"slices"
@@ -166,6 +168,10 @@ func (c *Config) HeldReadOnly(name string) bool {
 // outcome records the merge for session.json (ClearOutcome), in the same
 // write. When the file cannot be written nothing changes, in memory either.
 func (c *Config) MergeParked(name, id string) error {
+	return c.inLayers(func(c *Config) error { return c.mergeParked(name, id) })
+}
+
+func (c *Config) mergeParked(name, id string) error {
 	return c.changeParked(name, ParkedOutcome{Into: id}, func(obj *statefile.Object, entry *statefile.Object) {
 		for _, m := range contextMaps {
 			v, ok := entry.Get(m.legacy)
@@ -183,7 +189,35 @@ func (c *Config) MergeParked(name, id string) error {
 // DiscardParked deletes what is parked under name and ends its hold, with
 // an outcome for session.json.
 func (c *Config) DiscardParked(name string) error {
-	return c.changeParked(name, ParkedOutcome{Discard: true}, func(*statefile.Object, *statefile.Object) {})
+	return c.inLayers(func(c *Config) error {
+		return c.changeParked(name, ParkedOutcome{Discard: true}, func(*statefile.Object, *statefile.Object) {})
+	})
+}
+
+// inLayers does the same with what an Overlay over c takes for config.json.
+func (c *Config) inLayers(change func(*Config) error) error {
+	if err := change(c); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	l := c.layers
+	c.mu.Unlock()
+	if l == nil {
+		return nil
+	}
+	return l.changeFile(change)
+}
+
+// Detached reports whether changes stay in this process (LoadDetached).
+func (c *Config) Detached() bool { return c.detached }
+
+// ParkedMark tells what is parked under name from what may be parked there later.
+func (c *Config) ParkedMark(name string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	data, _ := json.Marshal(c.LegacyContexts[name])
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:8])
 }
 
 // changeParked takes name's parked entry out of the park, after apply has

@@ -1,6 +1,7 @@
 package services
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -170,6 +171,7 @@ func (a *AppService) settleContextState(withTabs bool) {
 	if withTabs {
 		sess.RestorePendingTabs()
 	}
+	a.repeatChoices(withTabs)
 	for _, name := range cfg.HeldNames() {
 		rec, _ := cfg.Held(name)
 		if a.resolveDoubt(name, &rec) {
@@ -262,6 +264,9 @@ func (a *AppService) mergeParked(name, id string, withTabs bool) error {
 }
 
 func (a *AppService) changeParked(name string, cfgPart, sessPart func() error) error {
+	if !a.config.CanHold() {
+		return errors.New("config.json is of a newer klados, so what it keeps is left as it is")
+	}
 	if err := cfgPart(); err != nil {
 		slox.Warn(a.ctx, "config: changing parked context settings failed", "context", name, "error", err)
 		return err
@@ -285,7 +290,49 @@ func (a *AppService) ApplyParked(name, ref string) error {
 	if err != nil {
 		return err
 	}
-	return a.mergeParked(name, id, false)
+	mark := a.config.ParkedMark(name)
+	if err := a.mergeParked(name, id, false); err != nil {
+		return err
+	}
+	a.keepChoice(name, session.ParkedChoice{Into: id, Of: mark})
+	return nil
+}
+
+// keepChoice has the next start do the same, if config.json is not written.
+func (a *AppService) keepChoice(name string, c session.ParkedChoice) {
+	if !a.config.Detached() {
+		return
+	}
+	a.session.Update(func(s *session.Session) {
+		if s.ParkedChoices == nil {
+			s.ParkedChoices = map[string]session.ParkedChoice{}
+		}
+		s.ParkedChoices[name] = c
+	})
+}
+
+// repeatChoices does what the user chose in an earlier run, once the context is
+// there. At the start, when all of config.json is known, a choice about something
+// that it does not keep any more is forgotten.
+func (a *AppService) repeatChoices(start bool) {
+	if !a.config.Detached() {
+		return
+	}
+	var chosen map[string]session.ParkedChoice
+	a.session.Read(func(s *session.Session) { chosen = maps.Clone(s.ParkedChoices) })
+	for name, c := range chosen {
+		if !slices.Contains(a.parkedNames(), name) || a.config.ParkedMark(name) != c.Of {
+			if start {
+				a.session.Update(func(s *session.Session) { delete(s.ParkedChoices, name) })
+			}
+			continue
+		}
+		if c.Into == "" {
+			_ = a.discardLocked(name)
+		} else if _, loaded := a.clusterMgr.Resolve(c.Into); loaded {
+			_ = a.mergeParked(name, c.Into, start)
+		}
+	}
 }
 
 func (a *AppService) parkedTarget(name, ref string) (string, error) {
@@ -304,7 +351,12 @@ func (a *AppService) parkedTarget(name, ref string) (string, error) {
 func (a *AppService) DiscardParked(name string) error {
 	a.parkMu.Lock()
 	defer a.parkMu.Unlock()
-	return a.discardLocked(name)
+	mark := a.config.ParkedMark(name)
+	if err := a.discardLocked(name); err != nil {
+		return err
+	}
+	a.keepChoice(name, session.ParkedChoice{Of: mark})
+	return nil
 }
 
 func (a *AppService) discardLocked(name string) error {

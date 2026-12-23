@@ -2420,12 +2420,36 @@ request that opens a tunnel, although it changes no object. Those of `config.jso
 shown, and “Make one here…” begins with what they say.
 
 **The list of clusters** has favourites (Ctrl+D) first, by name, by state or as in the
-kubeconfigs; twins say their file. What is wrong with a file is said over it, and what
-is kept under a name and applies to no context (`KUBECONFIG_IDENTITY.md`, parked state)
-is shown with that Apply to… and Discard are in the desktop app: they change its
-`config.json`. “Add…” takes a file or a pasted text; a copy goes to
+kubeconfigs; twins say their file. What is wrong with a file is said over it, and so is
+what is kept under a name and applies to no context (below). “Add…” takes a file or a pasted text; a copy goes to
 `$XDG_CONFIG_HOME/klados/kubeconfigs-native`, readable by the user alone, and is deleted
 when it is removed. Only what was added here can be removed here.
+
+**What is kept under a name** (`KUBECONFIG_IDENTITY.md`, parked state) has “Apply to…”
+for each context of the name, the one it was kept for first, and “Discard…”. Both first
+say what they will do, in the words of the web app (`services.MergeSummary`), and that it
+holds here alone. **Decision** on what that means for a client that never writes
+`config.json`:
+
+- The merge or the discard is done in the memory of this process by the code that the
+  web app uses, below the overlay: what it fills in counts as `config.json`'s on the
+  page of settings, what the user changed here wins, and what it protects from can only
+  be made stricter, as with all else.
+- `session-native.json` keeps the choice (`parkedChoices`: the name, the context, and a
+  mark of what was kept), and each start does it again. While the context is not there
+  it waits, and what is kept goes on to protect all contexts of the name. If the
+  desktop app keeps something else for the name by then, the choice was not about that:
+  it is forgotten, and the user is asked anew.
+- It may end that a context is read-only, but only the one protection that was never
+  meant for a certain context: the summary names those contexts, and the button is red
+  then. What `config.json` says for a context by its id, or for all, stays.
+- Port-forwards that come with it are with those of the desktop app, and start nowhere.
+- Refused, with the reason: a context of another name (“settings kept for "a" apply only
+  to a context called "a"”), a name that nothing is kept for any more (“no settings are
+  kept for "a"”), and all of it beside a file of a newer klados (“config.json is of a newer
+  klados, so what it keeps is left as it is”).
+- The desktop app has it still and asks for itself. To reverse all this once this client
+  owns `config.json`: drop the choices, and the same calls write the file.
 
 **Missing**, against the web app: the settings of a plugin that has a schema for them and no
 template (no plugin in this repository; the desktop app draws those); the columns of the list of clusters; the display name

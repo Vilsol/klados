@@ -39,6 +39,7 @@ type Backend struct {
 
 	app         *services.AppService
 	clusters    *services.ClusterService
+	theirsMu    sync.Mutex
 	theirs      map[string][]config.SavedPortForward // boot.Services.TheirForwards
 	theirPaths  []string
 	resource    *services.ResourceService

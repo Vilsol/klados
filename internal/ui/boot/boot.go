@@ -16,7 +16,9 @@
 //     changes. What is changed here is in the session, as an overlay over
 //     config.json value by value (Services.Layers, config.Overlay): a value that
 //     nobody changed here is that of config.json, as the file was at the start,
-//     and what protects can only be made stricter. Once this client is the one
+//     and what protects can only be made stricter. What the user decided here of
+//     settings that config.json keeps under a context name is in the session too,
+//     and done again at each start (session.ParkedChoice). Once this client is the one
 //     that owns config.json, writing Layers' values into it and taking them out of
 //     the session is all it takes to end that.
 //   - session.json is not used; the state of this client is in

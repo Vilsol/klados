@@ -78,9 +78,13 @@ type Backend interface {
 	WatchContexts(ctx context.Context, fn func([]cluster.KubeContext))
 
 	// WatchIssues gives what in the kubeconfigs could not be loaded, and what
-	// klados keeps under names of contexts and applies to none. What becomes of
-	// the latter is decided in the desktop app: it is in its config.json.
+	// klados keeps under names of contexts and applies to none. DecideKept has the
+	// latter of a name merged into a context of that name, or discarded with "",
+	// and PreviewKept says what that would do. It holds for this client, from now
+	// on: config.json, which has it, is not changed.
 	WatchIssues(ctx context.Context, fn func(services.KubeconfigIssues))
+	PreviewKept(ctx context.Context, name string, into cluster.ContextID, fn func(services.MergeSummary, error))
+	DecideKept(ctx context.Context, name string, into cluster.ContextID, fn func(error))
 	// AddKubeconfig adds a file, or a copy of a text that klados keeps, and gives
 	// the number of contexts that are new, or why it cannot be used, once. This
 	// client alone knows of it. An import that has all of an older one takes its

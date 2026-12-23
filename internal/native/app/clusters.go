@@ -89,15 +89,15 @@ func (a *App) moveCluster(k gui.KeyCode, list []cluster.KubeContext, w *gui.Wind
 }
 
 // note is a line over the clusters.
-func (a *App) note(id, text string, t look.Tone, c *look.Colors) gui.View {
+func (a *App) note(id, text string, t look.Tone, c *look.Colors, do ...gui.View) gui.View {
 	style := gui.CurrentTheme().TextStyleBody
 	style.Color, style.Size = t.Text, look.Size(12)
 	return gui.Row(gui.ContainerCfg{
 		Sizing: gui.FillFit, Padding: gui.NewPadding(8, 12, 0, 12), SizeBorder: gui.NoBorder,
-		Content: []gui.View{gui.Row(gui.ContainerCfg{
-			ID: id, Sizing: gui.FillFit, Color: look.Over(t.Fill, c.Bg), ColorBorder: t.Line, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4),
+		Content: []gui.View{gui.Column(gui.ContainerCfg{
+			ID: id, Spacing: gui.SpacingPx(6), Sizing: gui.FillFit, Color: look.Over(t.Fill, c.Bg), ColorBorder: t.Line, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4),
 			Padding: gui.NewPadding(6, 10, 6, 10), A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: text},
-			Content: []gui.View{gui.Text(gui.TextCfg{Text: text, TextStyle: style, Mode: gui.TextModeWrap, Sizing: gui.FillFit})},
+			Content: append([]gui.View{gui.Text(gui.TextCfg{Text: text, TextStyle: style, Mode: gui.TextModeWrap, Sizing: gui.FillFit})}, do...),
 		})},
 	})
 }

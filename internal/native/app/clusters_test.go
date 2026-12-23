@@ -95,7 +95,54 @@ func TestClusters_ProblemsAndWhatIsKept(t *testing.T) {
 	u.click("button", "2 problems with the kubeconfigs")
 	u.sees("group", "/nowhere/work.yaml: …")
 	u.sees("group", "Kept for old, from before contexts had ids: read-only, a cluster setting…")
-	testza.AssertTrue(t, strings.Contains(u.outline(), "open the kubeconfig problems in the desktop app"))
+	u.misses("button", "Apply to …")
+
+	u.click("button", "Discard what is kept for old")
+	u.sees("text", `Settings kept for "old" from before context ids. Deleted: accent colour, read-only. This holds…`)
+	u.click("button", "Cancel")
+	u.sees("group", "Kept for old…")
+	u.click("button", "Discard what is kept for old")
+	u.click("button", "Discard")
+	u.misses("group", "Kept for old…")
+	u.client.close()
+
+	u = start(t, m)
+	u.sees("button", "1 problem with the kubeconfigs")
+	u.misses("group", "Kept for old…")
+}
+
+// What is kept for a name whose file did not load protects every context of the
+// name, until the user says which one it is for.
+func TestClusters_ApplyWhatIsKept(t *testing.T) {
+	m := uitest.New(t, two())
+	m.AllowWrites = true
+	desktop(t, `{"schemaVersion":1,"kubeconfigPaths":["/nowhere/work.yaml"],"heldContextNames":["prod"],"heldContexts":{"prod":{"doubt":["/nowhere/work.yaml"]}},
+		"legacyContexts":{"prod":{"cluster":{"readOnly":true,"accentColor":"#ff0000"},"portForwards":[{"id":"f1","namespace":"ns-000","targetKind":"pod","targetName":"web","remotePort":80,"enabled":true}]}}}`)
+	u := start(t, m)
+	id := u.client.id("prod")
+	testza.AssertTrue(t, u.client.b.ReadOnly(id))
+	u.sees("button", "2 problems with the kubeconfigs")
+	u.sees("group", "Kept for prod, from before contexts had ids: read-only, a cluster setting, a port-forward…")
+	u.click("button", "Apply to prod…")
+	u.sees("dialog", "Apply what is kept for prod to prod?")
+	u.sees("text", `Settings kept for "prod" from before context ids. Into prod: read-only, accent colour, 1 saved port-forward (off). This holds…`)
+	u.click("button", "Apply")
+	u.misses("group", "Kept for prod…")
+
+	applied := func(u *user) {
+		u.Helper()
+		testza.AssertTrue(u, u.client.b.ReadOnly(id), "its own now")
+		testza.AssertEqual(u, "#ff0000", u.client.b.Settings(id).AccentColor)
+		testza.AssertTrue(u, u.client.svc.Layers.Get(string(id), "readOnly").Locked, "what protects can only be made stricter")
+		testza.AssertNotNil(u, u.client.b.SaveSetting(id, "readOnly", false))
+		u.press("Alt+P")
+		u.reads("item", "Pod web:80", "of the desktop app")
+	}
+	u.click("item", "prod")
+	u.counts(30)
+	applied(u)
+	u.client.close()
+	applied(start(t, m))
 }
 
 func TestShots_Clusters(t *testing.T) {
@@ -120,4 +167,22 @@ func TestShots_Clusters(t *testing.T) {
 	u.press("Escape")
 	u.client.resize(640, 800)
 	u.client.shot("clusters-light-150-narrow", 1)
+}
+
+func TestScreensOfWhatIsKept(t *testing.T) {
+	if os.Getenv("NATIVE_SCREENSHOTS") == "" {
+		t.Skip("NATIVE_SCREENSHOTS says where to")
+	}
+	for _, theme := range []string{"dark", "light"} {
+		t.Run(theme, func(t *testing.T) {
+			m := uitest.New(t, two())
+			settings(t, `{"schemaVersion":1,"theme":"`+theme+`","kubeconfigPaths":["/nowhere/work.yaml"],"heldContextNames":["prod"],"heldContexts":{"prod":{"doubt":["/nowhere/work.yaml"]}},"legacyContexts":{"prod":{"cluster":{"readOnly":true,"accentColor":"#ff0000"}}}}`)
+			u := start(t, m)
+			u.sees("button", "Apply to prod…")
+			u.client.shot("kept-"+theme, 1)
+			u.click("button", "Apply to prod…")
+			u.sees("button", "Apply")
+			u.client.shot("kept-question-"+theme, 1)
+		})
+	}
 }

@@ -91,3 +91,15 @@ func TestLayered_OnlyStricter(t *testing.T) {
 	testza.AssertTrue(t, cfg.ResolveForCluster("a").ReadOnly)
 	testza.AssertTrue(t, l.Get("a", "readOnly").Locked)
 }
+
+// What is merged from the park counts as config.json's, below the user's changes.
+func TestLayered_ParkedStateIsConfigJSONs(t *testing.T) {
+	const file = `{"schemaVersion":1,"heldContextNames":["prod"],"legacyContexts":{"prod":{"cluster":{"readOnly":true,"compactRows":false,"accentColor":"#ff0000"}}}}`
+	l, cfg, _ := layered(t, file, Overlay{"k1": {"compactRows": json.RawMessage("true")}})
+	testza.AssertNoError(t, cfg.MergeParked("prod", "k1"))
+	testza.AssertTrue(t, l.Get("k1", "readOnly").Locked)
+	testza.AssertEqual(t, Value{Now: json.RawMessage(`"#ff0000"`), File: json.RawMessage(`"#ff0000"`)}, l.Get("k1", "accentColor"))
+	testza.AssertEqual(t, Value{Now: json.RawMessage("true"), File: json.RawMessage("false"), Own: true}, l.Get("k1", "compactRows"))
+	testza.AssertNoError(t, l.Reset("k1", "compactRows"))
+	cfg.Read(func(c *Config) { testza.AssertFalse(t, *c.Clusters["k1"].CompactRows) })
+}
