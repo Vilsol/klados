@@ -1266,6 +1266,8 @@ func (s *PluginService) SetPluginSettings(name string, settingsJSON string) erro
 			if err == nil {
 				if err := json.Unmarshal(schemaBytes, &schemaDoc); err == nil {
 					compiler := jsonschema.NewCompiler()
+					// A $ref reads no file.
+					compiler.UseLoader(jsonschema.SchemeURLLoader{})
 					if err := compiler.AddResource("settings.json", schemaDoc); err == nil {
 						schema, err := compiler.Compile("settings.json")
 						if err == nil {

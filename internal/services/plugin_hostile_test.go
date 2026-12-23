@@ -65,3 +65,18 @@ func TestUninstall_LeavesNothingForTheNextOfTheName(t *testing.T) {
 	_, err = os.Stat(filepath.Join(xdg.DataHome, "klados", "plugins", "vault-ui", "storage.json"))
 	testza.AssertTrue(t, os.IsNotExist(err))
 }
+
+func TestSettingsSchema_ReadsNoFile(t *testing.T) {
+	svc, _ := newTestPluginService(t)
+	testza.AssertNoError(t, svc.Startup(t.Context()))
+	t.Cleanup(func() { _ = svc.Shutdown() })
+	file := filepath.Join(t.TempDir(), "schema.json")
+	testza.AssertNoError(t, os.WriteFile(file, []byte(`{"type": "string"}`), 0o600))
+	src := t.TempDir()
+	writePlugin(t, src, baseManifest("reader", map[string]any{
+		"permissions": map[string]any{"storage": true},
+		"extensions":  map[string]any{"settings": map[string]any{"schema": map[string]any{"$ref": "file://" + file}}},
+	}))
+	testza.AssertNoError(t, svc.InstallPlugin(src))
+	testza.AssertNoError(t, svc.SetPluginSettings("reader", `{"a": 1}`))
+}
