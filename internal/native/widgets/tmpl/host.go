@@ -1,6 +1,7 @@
 package tmpl
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 	"strings"
@@ -47,6 +48,7 @@ type hostKey struct {
 // hosted is a host block of the panel.
 type hosted struct {
 	*detail.Host
+	id    string
 	frame uint64
 	// What the user chose: only warnings, and the annotations shown in full.
 	warnings bool
@@ -54,6 +56,12 @@ type hosted struct {
 	// fell: the cluster went away, and what could not be read is to be read when
 	// it is back.
 	fell bool
+
+	tool   Tool // of a block that has one, once it was opened
+	start  string
+	close  context.CancelFunc
+	locked string           // why its object cannot be edited
+	text   *model.BlockCode // of an object that is only read
 }
 
 // host draws a block about an object once there is one, and keeps it when the
@@ -81,17 +89,23 @@ func (at Place) host(k, block, before, after string, ref *model.Ref, draw func(a
 		return at.Text(because("Not available", detail.Absent(phase, message, to.Name)), muted)
 	}
 	id := at.ID(k)
+	h.id = id
 	label := before + panelview.Plain(to.Name) + after
+	body := draw(at, id, h)
 	var content []gui.View
-	if !own {
+	if !own || block == detail.Terminal || h.tool != nil {
 		// klados' own word on what is shown: a title of the template may name
-		// another object.
-		content = append(content, at.Text(label, muted))
+		// another object, or another pod than the one that a shell opens in.
+		caption := []gui.View{at.Text(label, muted)}
+		if block == detail.YAML && h.tool != nil {
+			caption = []gui.View{at.wrap(12, at.Line(label, muted, ""), at.Line(leavesYAML, muted, ""))}
+		}
+		content = append(content, caption...)
 	}
 	if notice := detail.Notice(phase, message, to.Name); notice != "" && !(own && p.opt.Said) {
 		content = append(content, at.group(gui.ContainerCfg{ID: id + ":notice", A11YRole: gui.AccessRoleGroup}, at.Text(notice, Ink{Size: small, Color: at.Colors.Tones[list.Warn].Text})))
 	}
-	return at.group(gui.ContainerCfg{ID: id, Spacing: gui.SpacingPx(12), A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: label}}, append(content, draw(at, id, h)...)...)
+	return at.group(gui.ContainerCfg{ID: id, Spacing: gui.SpacingPx(12), A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: label}}, append(content, body...)...)
 }
 
 // Rest stops what the panel reads by itself, for as long as nobody looks at it:
@@ -99,6 +113,15 @@ func (at Place) host(k, block, before, after string, ref *model.Ref, draw func(a
 func (p *Panel) Rest() {
 	for _, h := range p.hosts {
 		h.Stop()
+		if h.tool != nil {
+			h.tool.Rest(true)
+		}
+	}
+}
+
+func (h *hosted) end() {
+	if h.Stop(); h.tool != nil {
+		h.close()
 	}
 }
 

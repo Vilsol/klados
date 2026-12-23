@@ -49,7 +49,7 @@ func (a *App) openPanel(p *page, tab detail.Tab) *panelTab {
 	o := p.o
 	t := &panelTab{a: a, page: p, tab: tab, id: fmt.Sprintf("object:%d-%s", p.n, tab.ID)}
 	t.p = tmpl.New(o.Ctx, tmpl.Options{
-		ID: t.id + "-panel", Site: a.sh.Site(), Said: true, Tell: a.toasts.Tell, Host: panelview.NewHost(a.ctx, a.b, t.off, t.shown),
+		ID: t.id + "-panel", Plugin: tab.Plugin, Site: t.site(), Tools: t.tools(), Said: true, Tell: a.toasts.Tell, Host: panelview.NewHost(a.ctx, a.b, t.off, t.shown),
 		Memory: a.panels.Memory(panelview.Scope{Kind: tab.Plugin + "/" + detailTab + "/" + tab.ID + " " + o.ID.GVR, Object: o.Ref.Context + "/" + o.ID.Namespace + "/" + o.ID.Name}),
 		Handlers: tmpl.Handlers{
 			Open: func(_ *gui.Window, ref *model.Ref) { a.openRef(ref) }, External: a.external, Filter: func(_ *gui.Window, gvr, key, value string) { a.sh.OpenFiltered(gvr, "label:"+key+"="+value) },
@@ -203,11 +203,31 @@ func (t *panelTab) Focus(w *gui.Window) { w.SetFocus(t.id) }
 // Types: in the search of a table or of a long text.
 func (t *panelTab) Types(w *gui.Window) bool {
 	id := w.FocusID()
+	if tool := t.p.Tool(w); tool != nil && tool.Types(w) {
+		return true
+	}
 	return strings.HasPrefix(id, t.id) && (strings.HasSuffix(id, ":search") || strings.HasSuffix(id, ":find") || strings.HasSuffix(id, ":line"))
 }
 
-func (t *panelTab) Escape(*gui.Window) bool               { return false }
-func (t *panelTab) Shortcut(*gui.Event, *gui.Window) bool { return false }
+func (t *panelTab) Escape(w *gui.Window) bool {
+	tool := t.p.Tool(w)
+	return tool != nil && tool.Escape(w)
+}
+
+func (t *panelTab) Shortcut(e *gui.Event, w *gui.Window) bool {
+	tool := t.p.Tool(w)
+	return tool != nil && tool.Shortcut(e, w)
+}
+
+// panelGrabs says whether all keys are those of a shell in a panel.
+func (a *App) panelGrabs(w *gui.Window) bool {
+	t, ok := a.tab().(*panelTab)
+	if !ok {
+		return false
+	}
+	shell, ok := t.p.Tool(w).(shellTool)
+	return ok && shell.Grabs(w)
+}
 
 // View is the tab, which scrolls.
 func (t *panelTab) View(w *gui.Window) gui.View {

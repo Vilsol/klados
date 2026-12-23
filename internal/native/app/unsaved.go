@@ -1,8 +1,6 @@
 package app
 
 import (
-	"errors"
-
 	"github.com/go-gui-org/go-gui/gui"
 
 	"github.com/Vilsol/klados/internal/cluster"
@@ -31,16 +29,7 @@ func (a *App) modal() bool {
 func (a *App) openYAML(w *gui.Window, o *shell.Object) *yamlview.View {
 	name := o.Kind + " " + o.ID.Name
 	return yamlview.Open(o.Ctx, w, a.b, o.Ref, yamlview.Options{
-		ID: yamlID, Kind: o.Kind, Window: a.ctx, Locked: a.sh.ReadOnly,
-		Late: func(err error) {
-			if err == nil {
-				a.sh.Say("The YAML of " + name + " was saved")
-			} else if _, uncertain := errors.AsType[*cluster.UncertainWriteError](err); uncertain {
-				a.sh.Say("It is not known whether the YAML of " + name + " was saved: " + err.Error())
-			} else {
-				a.sh.Say("The YAML of " + name + " was not saved: " + err.Error())
-			}
-		},
+		ID: yamlID, Kind: o.Kind, Window: a.ctx, Locked: a.sh.ReadOnly, Late: a.savedLate(name),
 		Discard: func(w *gui.Window, then func()) { a.discard(w, then) },
 	})
 }

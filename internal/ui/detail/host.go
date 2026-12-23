@@ -194,8 +194,9 @@ func (h *Host) Stop() {
 	}
 }
 
-// Name is that of the object.
-func (h *Host) Name() string { return h.to.Name }
+// To is the object, and Name its name.
+func (h *Host) To() realtime.ObjectRef { return h.to }
+func (h *Host) Name() string           { return h.to.Name }
 
 // Block is the type of the block.
 func (h *Host) Block() string { return h.block }

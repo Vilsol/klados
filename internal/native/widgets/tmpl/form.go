@@ -183,6 +183,11 @@ func (p *Panel) Typed() bool {
 			return true
 		}
 	}
+	for _, h := range p.hosts {
+		if h.tool != nil && h.tool.Unsaved() {
+			return true
+		}
+	}
 	return false
 }
 
