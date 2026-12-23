@@ -2730,6 +2730,11 @@ asked:
   does, unless it is the panel's own object;
 - when the request confirms something and no such question stands.
 
+An action that changes the cluster and has no `confirm` says so in its hint, in
+klados' words, as a palette command, a menu entry and a button: "Changes nodes
+worker-1 at once", or of a command "The plugin's program may change pods web at
+once".
+
 The question (`services.ActionConfirmation`):
 
 | Field | Whose word | |
@@ -3999,6 +4004,9 @@ can then do what `patch` actions do without a full update.
 
 ### 6.3 Operations: long work without blocking the executor
 
+The first step is what the user clicked on. The steps after it change a cluster
+only with `permissions.backgroundWrites` (docs/PLUGIN_ARCHITECTURE.md, "Consent").
+
 A plugin may need work that takes longer than one 10 s call: a drain, a
 batch of evictions, a wait for a controller. The executor must not be held,
 because enrichment shares it.
@@ -4198,26 +4206,38 @@ which `ci:plugin-types` runs: every request and answer of `plugin_action`,
 
 ### 7.4 The permission summary
 
-The plugin page computes the summary from the manifest and the templates
-together:
+The plugin page, the question before an install (docs/PLUGIN_ARCHITECTURE.md,
+"Consent") and `klados plugin install` show one summary, computed from the
+manifest and the templates together (T41, as built: `plugin.Grants`,
+`ui.Template.Uses`):
 
 ```
-Flux UI 0.3.0
-  Reads           Kustomizations, HelmReleases (list, watch) · GitRepositories, OCIRepositories (get)
-  Shows           Events of these objects · no logs · no shells · no Prometheus queries
-  Changes         Kustomizations, HelmReleases: patch
-                    metadata.annotations["reconcile.fluxcd.io/requestedAt"], spec.suspend
-  Creates/deletes nothing
-  Runs plugin code no (no Wasm module)
-  Opens links     only when you click them
+On every cluster that klados is connected to, in every namespace, with your own access:
+! Reads secrets, with the passwords and keys in them  (core.v1.secrets:get)
+! Changes nodes, which belong to the whole cluster  (core.v1.nodes:patch)
+    its panels change metadata.annotations["example.com/at"], spec.unschedulable
+  Creates and deletes pods [new]  (core.v1.pods:create, core.v1.pods:delete)
+    nothing in the plugin uses core.v1.pods:delete
+  Reads pods  (core.v1.pods:get)
 ```
 
-- **Patch paths** come from the constant structure of each `patch.body`
-  map literal. A body built dynamically shows as "any field".
-- **The summary updates on hot reload.** A new version that adds a verb or
-  kind asks the user to approve the new permissions before its templates
-  load. The design of that prompt belongs to the install flow, not this
-  document.
+- **All words are klados' own**, and the order is by harm: secrets, `exec`,
+  background writes, rights and webhooks, kinds that belong to the whole
+  cluster, other changes, logs, network, storage, reads.
+- **What the templates do** is noted by the check that holds them to the
+  manifest: a verb or a flag that a template uses and the manifest does not
+  name is a problem of pass 5, and the template does not load. That includes a
+  patch or delete of the panel's own object by `target: self`, which may be read
+  without a verb, not changed.
+- **Patch paths** come from the constant structure of each `patch.body`,
+  `undo.body` included: map literals, both sides of a `? :`, and the constant
+  paths of a JSON patch. A computed key is `*`. A body that klados cannot read,
+  or with over 20 fields, shows as "any field".
+- **Asked for and never used** is said only of a plugin without a Wasm module and
+  without components: code may use what klados cannot see, and "its program
+  decides which fields" says so of its writes.
+- **The summary updates on hot reload.** A version that asks for more is off
+  until the user agrees.
 
 ### 7.5 Resource limits against hostile templates
 
@@ -4373,6 +4393,15 @@ future.
 | 1 | Wave 1 ships | `extensions.ui` exists. A slot entry with both a template and a `component` uses the template. A plugin with only components keeps working through switch B, which is **on** for plugins installed before the upgrade (with the warning banner) and **off** for new installs |
 | 2 | Next release | Switch B defaults to off for everyone; the user can turn it on per plugin |
 | 3 | Two releases after `ui/1.0` (decision 3) | Components stop loading: `component` keys are ignored with a load warning, the `import()` path and `PluginMount` are deleted, and `/plugins/<name>/ui/*.js` is no longer served |
+
+**As built (T38).** Step 1. The switch is of one plugin and is called what it is,
+"Trust its JavaScript with the whole of klados": on for a plugin from before
+klados asked, with "This plugin's UI runs with full access to klados" on its card,
+off for a new one, whose card says how many parts are missing. It holds for the
+files as they were when it was switched on. Off means that no component is
+registered and none of its files is served. A component whose place a template
+takes needs no trust. For step 2, leave `Components` out in
+`plugin.Consents.Adopt`. Details: docs/PLUGIN_ARCHITECTURE.md, "Consent".
 
 **The examples:**
 
@@ -5727,10 +5756,10 @@ Wave 1 is `ui/1.0`; wave 2 is `ui/1.1`.
 | T35 | CLI: `klados plugin test`, `init --ui`; SDK `uitest` | `cmd/`, `sdk/go` | T34 |
 | T36 | Conformance harness (14.5): fixtures, model goldens, web accessibility projection, keyboard scripts | `testdata/ui-conformance/`, `frontend/src/lib/plugins/ui/__tests__/` | T23 |
 | T37 | Reference docs and gallery generated from the schema and fixtures | `docs/plugin-ui/`, a mise task | T36 |
-| T38 | Migration switch B, its warning and defaults; deprecation warnings | `internal/plugin/`, `frontend/src/lib/plugins/loader.ts`, plugin page | T30 |
+| T38 | Migration switch B, its warning and defaults; deprecation warnings. **Done** (9.4) | `internal/plugin/consent.go`, `internal/services/plugin_consent.go`, `frontend/src/lib/plugins/loader.ts`, plugin page | T30 |
 | T39 | Port the three examples (hello, node-annotator with `clusterHealth`, cert-manager) | `examples/` (from the spike's YAML) | T31, T20 |
 | T40 | Update `PLUGIN_ARCHITECTURE.md` and the plugin parts of `REALTIME_REDESIGN.md` | `docs/` | T39 |
-| T41 | Permission summary from templates, with patch path extraction | `internal/plugin/`, plugin page | T6, T16 |
+| T41 | Permission summary from templates, with patch path extraction. **Done** (7.4) | `internal/plugin/grants.go`, `internal/plugin/ui/uses.go`, plugin page | T6, T16 |
 | T42 | Graph: layered layout on the host, model | `internal/plugin/ui/graph/` | T7 |
 | T43 | Graph: web renderer and outline alternative | frontend | T42, T22 |
 | T44 | Tree sources `ownership` and `references` | `internal/plugin/ui/` | T12, T8 |
