@@ -199,7 +199,9 @@ func newRigIn(t testing.TB, width, height int, data, dir string) *rig {
 			Action:    func(_ *gui.Window, a *model.Action) { did(string(a.Kind) + " " + a.Label) },
 			SelectTab: func(k, id string) { did("tab " + k + " " + id) },
 			OpenRows:  func(k string, rows []string) { did("rows " + k + " " + strings.Join(rows, " ")) },
-			Page:      func(k string, p panelview.Page) { did(fmt.Sprintf("page %s %d %q %q %d", k, p.Offset, p.Sort, p.Search, p.Again)) },
+			Page: func(k string, p panelview.Page) {
+				did(fmt.Sprintf("page %s %d %q %q %d", k, p.Offset, p.Sort, p.Search, p.Again))
+			},
 			Text: func(k string, done func(string, error)) {
 				did("text " + k)
 				r.texts = append(r.texts, done)

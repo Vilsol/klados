@@ -79,23 +79,27 @@ type App struct {
 	events eventsPage
 	// page is the open object, nil for none, and held what stays on screen
 	// while it loads. chosen is the tab of each kind, as the user left it.
-	page     *page
-	pages    int
-	held     held
-	chosen   map[string]string
-	tabsOf   func(*resource.Descriptor) []detail.Tab // detail.Tabs
-	entering bool                                    // its tab is to get the keyboard once there is something in it
-	yaml     *yamlview.View                          // of page, once it was shown
-	goal     goal
-	logs     logsTab
-	usage    usage.Shown // of the charts of every object
-	term     terminalTab
-	bottom   *bottom.Panel[*bottomTab]
-	below    below
-	popped   []*popped // the tabs in windows of their own
-	saves    []*saving // the logs that are downloaded
-	panels   *panelview.Session
-	toasts   tmpl.Toasts
+	page   *page
+	pages  int
+	held   held
+	chosen map[string]string
+	// createForms are the forms that plugins have for new objects of a kind; nil:
+	// the client has no plugins.
+	createForms func(gvr string) []createForm
+	makerPanel  panelOpener                             // nil: the backend's
+	tabsOf      func(*resource.Descriptor) []detail.Tab // detail.Tabs
+	entering    bool                                    // its tab is to get the keyboard once there is something in it
+	yaml        *yamlview.View                          // of page, once it was shown
+	goal        goal
+	logs        logsTab
+	usage       usage.Shown // of the charts of every object
+	term        terminalTab
+	bottom      *bottom.Panel[*bottomTab]
+	below       below
+	popped      []*popped // the tabs in windows of their own
+	saves       []*saving // the logs that are downloaded
+	panels      *panelview.Session
+	toasts      tmpl.Toasts
 
 	w         *gui.Window
 	now       func() time.Time

@@ -14,7 +14,8 @@
           "create"
         ]
       }
-    ]
+    ],
+    "storage": true
   },
   "extensions": {
     "ui": [

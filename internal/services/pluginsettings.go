@@ -99,7 +99,7 @@ func invalidSettings(err *jsonschema.ValidationError, values map[string]any, sec
 		case len(e.Causes) > 0:
 		case ok && len(e.InstanceLocation) == 0:
 			for _, id := range missing.Missing {
-				say(id, "This field is needed.")
+				say(id, "This field is required.")
 			}
 		case len(e.InstanceLocation) > 0:
 			say(e.InstanceLocation[0], "The plugin's settings do not allow this: "+e.ErrorKind.LocalizedString(english))

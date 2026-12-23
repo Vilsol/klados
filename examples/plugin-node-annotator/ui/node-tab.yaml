@@ -36,6 +36,20 @@ blocks:
                 - label: Effect
                   value: {badge: row.effect, tone: "row.effect == 'NoExecute' ? 'error' : 'warn'"}
               empty: This node has no taints
+      - id: images
+        label: Images
+        badge: {number: "size(status.?images.orValue([]))"}
+        blocks:
+          - table:
+              title: "Images (${total})"
+              rows: "status.?images.orValue([])"
+              paged: true
+              rowKey: "row.names[0]"
+              columns:
+                - {label: Name, value: {text: "row.names[?size(row.names) - 1].orValue('')", mono: true}}
+                - {label: Size, value: {quantity: row.sizeBytes, unit: bytes}}
+              defaultSort: {column: size, desc: true}
+              empty: The node tells of no images
       - id: nodes
         label: All Nodes
         blocks:

@@ -97,7 +97,9 @@ type Options struct {
 	Tell func(*gui.Window, panelview.Toast)
 	// Input gives klados what is typed into a form (backend.Panel.SetInput);
 	// without one the form has only the checks that a window can do.
-	Input   func(realtime.PanelInput)
+	Input func(realtime.PanelInput)
+	// Bare: whoever is around the panel has the button of its form (Ready).
+	Bare    bool
 	Sources Sources
 	// Frame is the window of a dialog that the panel is in, nil for none.
 	Frame *Frame

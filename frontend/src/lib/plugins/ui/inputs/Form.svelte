@@ -23,7 +23,7 @@
     host?.closed?.(block.id);
   });
 
-  $effect(() => untrack(() => host?.opened)?.({state: form, complain, submit: send}));
+  $effect(() => untrack(() => host?.opened?.({state: form, complain, submit: send})));
 
   const submit = $derived(block.live ? undefined : block.submit);
   const blocked = $derived(submit?.disabled === true || form.readOnly !== undefined);

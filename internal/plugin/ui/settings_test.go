@@ -72,7 +72,7 @@ func TestSettingsForm(t *testing.T) {
 	b.Host.SettingDefaults = map[string]any{"unit": "MiB", "every": 10.0, "useToken": true}
 	in = formOf(t, tm, b)
 	testza.AssertEqual(t, []any{"MiB", int64(10), true}, []any{in["unit"].Value, in["every"].Value, in["useToken"].Value})
-	testza.AssertEqual(t, []any{"abc", true, "This field is needed."}, []any{in["token"].Placeholder, in["token"].Required, in["token"].Error})
+	testza.AssertEqual(t, []any{"abc", true, "This field is required."}, []any{in["token"].Placeholder, in["token"].Required, in["token"].Error})
 
 	b.Host.Settings = map[string]any{"unit": "GiB", "every": "often"}
 	b.Host.SecretsSaved = []string{"token"}
@@ -83,6 +83,37 @@ func TestSettingsForm(t *testing.T) {
 	b.Forms = map[string]FormValues{"main": {Rev: 1, Values: map[string]any{"unit": "MiB", "token": "s3cret"}}}
 	in = formOf(t, tm, b)
 	testza.AssertEqual(t, []any{"MiB", nil}, []any{in["unit"].Value, in["token"].Value})
+}
+
+// A settings template shows no cluster and does nothing else.
+func TestSettingsTemplateDoesNothingElse(t *testing.T) {
+	for text, change := range map[string][2]string{
+		"has no data":                     {"blocks:\n", "data:\n  a: {const: 1}\nblocks:\n"},
+		"has no views":                    {"blocks:\n", "views:\n  a: {gvr: core.v1.nodes}\nblocks:\n"},
+		"has no dialogs":                  {"blocks:\n", "dialogs:\n  a: {title: A, blocks: []}\nblocks:\n"},
+		"has no resourcePicker":           {"type: toggle}", "type: resourcePicker, gvr: core.v1.nodes}"},
+		"host.namespaces is not bound":    {"label: Settings", "label: \"${size(host.namespaces)}\""},
+		"cannot have a delete action":     {"submit: {label: Save, saveSettings: true}", "submit: {label: Save, delete: {}, target: \"ref('core.v1.nodes', '', 'a')\"}"},
+		"cannot have a navigate action":   {"blocks:\n", "blocks:\n  - callout: {body: a, actions: [{label: Go, navigate: {to: overview}}]}\n"},
+		"at most 1 settings template":     {"", ""},
+		"which it does not declare; add ": {"", ""},
+		"saveSettings is only the submit": {"slot: settings", "slot: page"},
+	} {
+		body := strings.Replace(settingsTemplate, change[0], change[1], 1)
+		files := map[string]string{"s.yaml": body}
+		if strings.HasPrefix(text, "at most") {
+			files["t.yaml"] = strings.Replace(body, "id: main", "id: other", 1)
+		}
+		set := settingsSet(t, files)
+		if strings.HasPrefix(text, "which") {
+			set = Load(Input{Dir: pluginDir(t, files), Manifest: &types.ManifestV1Json{Name: "p", Extensions: &types.Extensions{Ui: []string{"ui/"}}}, OwnKey: "p"})
+		}
+		var all []string
+		for _, p := range set.Problems {
+			all = append(all, p.String())
+		}
+		testza.AssertContains(t, strings.Join(all, "\n"), text)
+	}
 }
 
 const createTemplate = `schema: ui/1.0
@@ -129,8 +160,7 @@ func TestCreateFormDraft(t *testing.T) {
 	testza.AssertEqual(t, &Draft{GVR: "core.v1.configmaps", Rev: 3, Masked: true, YAML: strings.Replace(yaml, "'yes: no'", "•••", 1) + "settings\n"}, draft(secret, map[string]any{"key": "s3cret"}))
 	broken := strings.Replace(createTemplate, "'yes: no'", "string(1 / size(input.name))", 1)
 	testza.AssertContains(t, draft(broken, map[string]any{"name": ""}).Error, "division by zero")
-	large := strings.Replace(createTemplate, "'yes: no'", "lists.range(3000).map(i, input.name).join('')", 1)
-	testza.AssertContains(t, draft(large, map[string]any{"name": strings.Repeat("x", 900)}).Error, "too large")
+	testza.AssertContains(t, draft(createTemplate, map[string]any{"name": strings.Repeat("x", 300<<10)}).Error, "too large")
 
 	other := set(strings.Replace(createTemplate, "gvr: core.v1.configmaps", "gvr: core.v1.secrets", 1))
 	testza.AssertLen(t, other.Templates, 0)

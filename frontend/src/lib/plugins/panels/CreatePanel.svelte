@@ -45,4 +45,5 @@
 </script>
 
 <PanelNote {panel} />
+{#if panel.offline}<p class="text-sm text-muted">The cluster is not connected.</p>{/if}
 <PanelBody {panel} {onclose} plugin={entry.plugin} level={3} />
