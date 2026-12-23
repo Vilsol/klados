@@ -70,6 +70,11 @@ func (s State) quote() byte      { return [...]byte{0, '\'', '"', 0}[(s>>2)&3] }
 func (s State) depth() int       { return int(s>>4) & 0xff }
 func (s State) blockParent() int { return int(s >> 12) }
 
+// Open: a quoted string or a flow collection goes on in the next line. Quoted: it
+// is a string.
+func (s State) Open() bool   { return s.Quoted() || s.mode() == modeNormal && s.depth() > 0 }
+func (s State) Quoted() bool { return s.mode() == modeQuoted }
+
 func mkState(mode int, quote byte, depth, parent int) State {
 	q := State(0)
 	switch quote {
