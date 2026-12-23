@@ -120,7 +120,7 @@ const specSnippetManifest = `{"schemaVersion": 1, "name": "spec-examples", "vers
 		{"group": "velero.io", "version": "v1", "resource": "backups", "verbs": ["create"]},
 		{"group": "argoproj.io", "version": "v1alpha1", "resource": "rollouts", "verbs": ["get", "list", "watch", "patch"]},
 		{"group": "kustomize.toolkit.fluxcd.io", "version": "v1", "resource": "kustomizations", "verbs": ["get", "list", "watch", "patch"]}]},
-	"extensions": {"ui": ["ui/"]}}`
+	"extensions": {"ui": ["ui/"], "enrichers": {"wasm": "plugin.wasm", "gvrs": []}, "data": [{"name": "heat"}]}}`
 
 // How each of the spec's smaller YAML examples becomes a template: the kind
 // of fragment it is, the slot and kind it is shown in, and the template
@@ -149,6 +149,7 @@ var specSnippets = map[string]specSnippet{
 	"4.6.3#1":  {"blocks", "detailTab", "argoproj.io.v1alpha1.rollouts", "", ""},
 	"4.6.6#1":  {"blocks", "detailTab", "argoproj.io.v1alpha1.rollouts", "", ""},
 	"4.7.3#1":  {"blocks", "detailTab", "core.v1.nodes", "", ""},
+	"4.4.9#1":  {"templateBody", "detailTab", "core.v1.nodes", "", ""},
 	"4.7.5#1":  {"blocks", "detailTab", "argoproj.io.v1alpha1.rollouts", "", ""},
 	"4.8.3#1":  {"templateBody", "", "", "", ""},
 	"4.19#1":   {"templateBody", "", "", "", ""},
@@ -193,7 +194,7 @@ func indent(s, by string) string {
 }
 
 func snippetTemplate(kind, slot, gvr, extra, body string) string {
-	head := "schema: ui/1.0\nslot: " + slot + "\nid: example\n"
+	head := "schema: ui/1.1\nslot: " + slot + "\nid: example\n"
 	if gvr != "" {
 		head += "gvr: " + gvr + "\n"
 	}

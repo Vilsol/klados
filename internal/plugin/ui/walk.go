@@ -234,6 +234,7 @@ func (w *tw) mapNode(n *node, m map[string]any, def string, path []string, sc sc
 	if def == "Block" || def == "ValueObject" || def == "Action" || def == "DataSource" {
 		elem = elementOf(def, n)
 	}
+	w.since(w.s.defs[elem], underKey)
 	sc = w.check(elem, n, path, sc, parentOwner, underKey)
 	// A block's let binds names for its other keys; its when guards them.
 	inner := sc
@@ -251,6 +252,7 @@ func (w *tw) mapNode(n *node, m map[string]any, def string, path []string, sc sc
 		if !ok {
 			continue
 		}
+		w.since(p.schema, k.raw)
 		child := n.vals[i]
 		cpath := append(slices.Clone(path), k.raw)
 		base := inner
@@ -271,6 +273,52 @@ func (w *tw) mapNode(n *node, m map[string]any, def string, path []string, sc sc
 	if inner.column != "" {
 		w.derivedCells(elem, n, path, inner)
 	}
+}
+
+// since notes the use of an element or a field, called name when it has no name of
+// its own, that came after the vocabulary its file is written for.
+func (w *tw) since(m map[string]any, name string) {
+	since, ok := m["x-since"].(string)
+	if !ok {
+		return
+	}
+	if elem, ok := m["x-element"].(string); ok {
+		name = elem
+	}
+	w.needs(name, "ui/"+since)
+}
+
+func (w *tw) needs(name, version string) {
+	said, _ := w.root.get("schema").str()
+	_, has, ok := parseVersion(said)
+	_, minor, _ := parseVersion(version)
+	if !ok || minor <= has {
+		return
+	}
+	l := w.later[w.file]
+	if l == nil {
+		l = &later{schema: w.root.get("schema"), said: said}
+		w.later[w.file] = l
+	}
+	l.minor = max(l.minor, minor)
+	if !slices.Contains(l.names, name) {
+		l.names = append(l.names, name)
+	}
+}
+
+// later is what a file uses of a vocabulary after its own. A klados with the
+// vocabulary it names knows none of it, and could not say so (9.2).
+type later struct {
+	schema *node
+	said   string
+	names  []string
+	minor  int
+}
+
+func (l *later) problem(file string) Problem {
+	return Problem{File: file, Line: l.schema.line, Column: l.schema.col, Path: "/schema", Severity: SeverityError, Pass: 2,
+		Message: fmt.Sprintf("%s needs klados vocabulary 1.%d (%s), but says %s", file, l.minor, strings.Join(l.names, ", "), l.said),
+		Fix:     fmt.Sprintf("write schema: ui/1.%d, so that an older klados can say what it lacks", l.minor)}
 }
 
 // derivedCells adds, beside the cells of a column's value, one

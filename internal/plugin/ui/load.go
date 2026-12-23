@@ -845,7 +845,7 @@ func (p *pluginLoad) walkTemplate(f *tfile) *Template {
 	t := &Template{File: f.rel, Slot: f.slot, ID: f.id, GVR: f.gvr, Version: f.version, OwnKey: p.ownKey,
 		Exprs: map[string]*Expr{}, Texts: map[string]*Text{}, Queries: map[string]*PromQL{}, Words: map[string]string{}}
 	st := &tstate{p: p, s: p.s, slot: f.slot, gvr: f.gvr, id: f.id, tmpl: t, seen: map[string]bool{}, schemaBad: map[string]bool{},
-		data: map[string]*node{}, views: map[string]string{}, tallies: map[string][]string{}, dialogs: map[string]bool{}}
+		data: map[string]*node{}, views: map[string]string{}, tallies: map[string][]string{}, dialogs: map[string]bool{}, later: map[string]*later{}}
 	for k := range f.schemaBad {
 		st.schemaBad[f.rel+"\x00"+k] = true
 	}
@@ -903,6 +903,10 @@ func (p *pluginLoad) walkTemplate(f *tfile) *Template {
 		sc = sc.withLets(keysOf(l))
 	}
 	w.visit(root, p.s.doc, "", nil, sc, "", "")
+	for _, file := range sortedKeys(st.later) {
+		st.problems = append(st.problems, st.later[file].problem(file))
+		st.errors++
+	}
 	f.errors += st.errors
 	for _, pr := range st.problems {
 		if pr.Severity == SeverityWarning {

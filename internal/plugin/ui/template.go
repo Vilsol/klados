@@ -24,8 +24,10 @@ type tstate struct {
 	data         map[string]*node
 	views        map[string]string
 	// tallies are the facets and sums of each view ("facets.ready").
-	tallies  map[string][]string
-	dialogs  map[string]bool
+	tallies map[string][]string
+	dialogs map[string]bool
+	// later is what each file uses that came after the vocabulary it names.
+	later    map[string]*later
 	tmpl     *Template
 	problems []Problem
 	seen     map[string]bool

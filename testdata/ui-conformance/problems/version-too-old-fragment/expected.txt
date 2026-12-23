@@ -1,0 +1,1 @@
+ui/fragments/drawing.yaml:1:9: /schema: ui/fragments/drawing.yaml needs klados vocabulary 1.1 (picture), but says ui/1.0; write schema: ui/1.1, so that an older klados can say what it lacks

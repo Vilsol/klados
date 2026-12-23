@@ -1459,8 +1459,9 @@ A label or annotation map.
 
 - **Sources:** no remote URLs. A remote image tells a third party that the
   user opened this object, and it can change after review.
-- **SVG** is sanitised at load: scripts, `foreignObject`, event attributes
-  and external references are stripped. Each file is at most 512 KiB.
+- **SVG** is not sanitised yet (`picture` is, 4.4.9): in an `<img>` a browser runs no script
+  and loads nothing, and the server answers with `Content-Security-Policy: sandbox` for one that is
+  opened by itself. go-gui knows no scripts, but has no bound on what a file costs it.
 - **Web:** `<img>` from `/plugins/<name>/assets/…` (same origin, behind
   the token). **go-gui:** `Image`, `Svg`.
 
@@ -1682,15 +1683,70 @@ Read-only code or YAML.
 - **Web:** static lines, matched by `@codemirror/merge` (4.14). **go-gui:** the
   editor spike's diff.
 
-#### 4.4.9 `picture` **(1.1)**
+#### 4.4.9 `picture` **(1.1)** (T46, as built)
 
-A static image computed by the plugin, with optional clickable regions.
-This is the vocabulary's escape valve for custom visualisations (section 8.3).
+A static drawing that the plugin computes, with regions that can be clicked.
+This is the vocabulary's escape valve for custom visualisations (section 8.3):
+heat maps, flame graphs, maps.
 
 | Field | Type | Default |
 |---|---|---|
-| `picture` | name of an `fn` data source whose result is `{svg, alt, regions?: [{x, y, w, h, label, action}]}` | required |
+| `picture` | `CEL<map>`: `{svg, alt, regions?: [{x, y, w, h, label, action}]}`, as a rule `data.<name>` of an `fn` source | required |
 | `size` | `m`, `l`, `full` | `l` |
+| `regions` | actions, each with an `id`; `item` is the region that was clicked | none |
+
+```yaml
+data:
+  heat: {fn: heat}
+blocks:
+  - picture: data.heat
+    size: full
+    regions:
+      - {id: pod, label: "Open ${item.label}", open: "ref('core.v1.pods', item.namespace, item.label)"}
+```
+
+- **What the function returns.** `svg` is the source of an SVG, `alt` says in words what it shows and
+  is required. A region is a rectangle in the coordinates of the SVG's `viewBox`; `label` is its
+  name, and `action` the `id` of one of the block's `regions`. Whatever else it holds is `item.<name>`
+  there, as `item.namespace` above. So the result says where a click does something and to what, and
+  never what: that is in the template, where the check of the permissions sees it. Kinds: those of a
+  value's `onClick`, and a `command` that does not mutate. (In YAML quote the key: `'y': 10`.)
+- **Nothing of the SVG is passed on** (`internal/plugin/ui/svg.go`). It is read into shapes and lines
+  of text, and these are written anew as one `svg` with nothing in it but `path` (`M`, `L`, `C`, `Z`,
+  absolute) and `text`, in pixels of the drawing. Reading that again gives the same text.
+
+| | |
+|---|---|
+| Drawn | `svg`, `g`, `path`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `text`, `tspan`; `transform`, `viewBox` |
+| Looks | `fill`, `stroke`, their `-opacity` and `opacity`, `fill-rule`, `stroke-width`, `-linecap`, `-linejoin`, `-dasharray`, `-dashoffset`, `color`, `display`, `visibility`, `font-size`, `font-weight` (normal or bold), `font-style`, `font-family` (sans-serif or monospace), `text-anchor`, `dominant-baseline`; as attributes or in a `style` attribute |
+| Colours | names, `#rgb` and longer, `rgb()`, `rgba()`, `currentColor` |
+| Left out, and said below the view | any other element, `url()` (gradients, patterns, clips), `filter`, `mask`, markers, text that is turned or stretched, `rotate`, `textLength` |
+| Left out silently | `defs`, `title`, `desc`, `metadata`, `id`, `class`, event handlers, `href` and every other attribute |
+| Refused, with the reason in the block's place | no XML, no UTF-8, a DOCTYPE with declarations (one without is ignored), an entity that XML does not have, no size |
+
+- **Different from SVG:** what has no colour of its own takes that of the text around the picture,
+  which `currentColor` is too, so that a drawing is legible in both themes. Texts stand over all
+  shapes. `opacity` of a group is that of each shape in it. A `tspan` without an `x` goes on with
+  the line as it looks. The font is the renderer's: leave a tenth more room for words.
+- **Size.** `width` and `height` (px, pt, mm, cm, in) are the drawing's own size, at most 4,096 pixels a
+  side; without them it is the `viewBox`'s, brought between 100 and 4,096. `m` is drawn at most 240 pixels
+  high, `l` 480, neither larger than its own size; `full` is as wide as its place and at most 2,000
+  pixels high. A place narrower than two thirds of the drawing scrolls.
+- **Limits.** 256 KiB as it comes and as it is written (a data function returns no more than that in
+  all), 5,000 shapes and lines of text, 50,000 corners with curves as so many lines, 20,000 letters, 500 for a line,
+  nested 32 deep, 16 parts of a dash pattern and 20,000 dashes, 500 regions. A shape is compared with itself
+  before it is let through: go-gui cuts one at every height where its lines cross, so 2 KB of path could
+  hold it up for seconds. All shapes together cover the drawing at most 64 times.
+  What is over a limit is refused as a whole, but for regions, a line's end and dashes. Reading 250 KB takes 20 ms, and
+  what is let through costs the native client at most 0.2 s, once for each width.
+- **Filled alike.** go-gui fills a single outline right only when it does not cross itself, so
+  klados writes one that does twice into its path. A test fills random shapes with go-gui and holds them to the
+  rule of SVG (`TestPicture_ShapesAreFilledAsInABrowser`).
+- **Accessibility:** an image named by `alt`, and a group "In the picture" of the regions, each a link or a
+  button with its `label` and what it does, with one stop for Tab. The arrows go through them as
+  one reads, from above and from the left, Home and End to the first and the last.
+- **Web:** `frontend/src/lib/plugins/ui/picture/`: an `<img>` with a `data:` URL, never markup of the page.
+  **go-gui:** `widgets/tmpl/picture.go`, `Svg`.
 
 ### 4.5 Containers (7)
 
@@ -4609,6 +4665,7 @@ On top of the expression limits in 5.6:
 | Lookups per panel | 32 objects |
 | What trees and graphs walk through, per panel | 128 lists by owner, 64 objects by name; at most 5 levels (4.6.3) |
 | A graph | 300 nodes, 1,000 lines; its layout is laid to the budget of the panel (4.7.5) |
+| A picture | 256 KiB, 5,000 shapes, 50,000 corners, 64 layers, 500 regions (4.4.9) |
 | Values in forms | 8 MiB per panel, 64 MiB for all windows; 10,000 entries of a list or map |
 | `lookupAll` items | 500 per source; a filter is asked about 20,000 at most, in a tenth of a processor (3.4.1) |
 | Data function calls per plugin | 10 per second (beyond that, calls are coalesced) |
@@ -4677,7 +4734,7 @@ vocabulary (section 12):
 
 ### 8.3 Recommendation
 
-**A and D from wave 1, E in wave 2 (task T46). B only to migrate,
+**A and D from wave 1, E in wave 2 (task T46, done: 4.4.9). B only to migrate,
 time-boxed. C deferred.**
 
 - **A** is the default, and the vocabulary is sized so that A suffices
@@ -4722,6 +4779,11 @@ time-boxed. C deferred.**
   refuses that template with "ui/kustomization-tab.yaml needs klados
   vocabulary 1.4 (graph); this klados has 1.3. Update klados", and loads
   the rest of the plugin.
+- **The other way round** a file (a template or a fragment) that uses an element, field or function
+  which came after the version that it states does not load either, on any klados:
+  "ui/tab.yaml needs klados vocabulary 1.1 (graph, picture), but says ui/1.0; write schema:
+  ui/1.1, so that an older klados can say what it lacks". Without that the author would not notice, and the
+  user of an older klados would read about fields that do not exist.
 - `minHostVersion` remains the coarse gate.
 
 **Host and renderer.**
@@ -4796,9 +4858,9 @@ model) and the manifest additions implement sections 3 to 9 (tasks T1 and
 T2). Where this document was silent, ambiguous or self-contradictory, the
 schema decided as follows. These notes are part of the contract.
 
-1. **Wave 2 is absent**, but for view `sums`, which came before any host with
-   `ui/1.0` was released and are part of it. `picture`, `graph` and tree `source`
-   (row 28 of section 12 marks `ownership` as 1.1 too) are not in the schema, so a file that uses them fails until a host adds them. `schema`
+1. **What came when.** View `sums` are of wave 2 but came before any host with
+   `ui/1.0` was released, so they are part of it. `graph`, the `source` of a tree (row 28 of
+   section 12 marks `ownership` as 1.1 too) and `picture` came with 1.1. `schema`
    accepts any `ui/1.N`; the loader refuses a file that uses an element the
    host lacks (9.2). Elements carry `x-since`; a field inherits its
    element's unless it carries its own.
@@ -6172,7 +6234,7 @@ Wave 1 is `ui/1.0`; wave 2 is `ui/1.1`.
 | T43 | Graph: renderers and outline alternative. **Done** (4.7.5), on both frontends | `frontend/src/lib/plugins/ui/graph/`, `internal/native/widgets/tmpl/graph.go` | T42, T22 |
 | T44 | Tree and graph sources `ownership` and `references`. **Done** (4.6.3) | `internal/plugin/ui/eval_walk.go`, `ui/panel/` | T12, T8 |
 | T45 | View `sums` | `internal/realtime/view/` | T13 |
-| T46 | `picture`: SVG sanitiser, block, regions | `internal/plugin/ui/svg.go`, frontend | T17, T22 |
+| T46 | `picture`: SVG sanitiser, block, regions. **Done** (4.4.9), on both frontends | `internal/plugin/ui/svg*.go`, `eval_picture.go`, `frontend/src/lib/plugins/ui/picture/`, `internal/native/widgets/tmpl/picture.go` | T17, T22 |
 | T47 | Rows 11 to 24 of section 12 as conformance fixtures | `testdata/ui-conformance/` | T36 |
 | T48 | Rows 25 to 38 of section 12 as conformance fixtures | same | T36 |
 | T49 | i18n string tables and `t()` | `internal/plugin/ui/`, loader | T7 |
