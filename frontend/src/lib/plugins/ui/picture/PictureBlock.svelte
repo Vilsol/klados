@@ -12,6 +12,7 @@
   // an image, never markup of the page (PLUGIN_UI.md 4.4.9).
   let {block}: {block: BlockPicture} = $props();
   const panel = getPanel();
+  const uid = $props.id();
 
   const picture = $derived(block.picture);
   const regions = $derived((picture?.regions ?? []).filter((r) => panel.runner.can(r.action)));
@@ -65,7 +66,7 @@
               type="button"
               role={LINKS.includes(region.action.kind) ? "link" : undefined}
               aria-label={region.label}
-              aria-description={off ?? region.action.label}
+              aria-describedby="{uid}-{i}"
               aria-disabled={off ? "true" : undefined}
               title="{region.label}: {off ?? region.action.label}"
               tabindex={i === at ? 0 : -1}
@@ -75,7 +76,9 @@
               onfocus={() => (chosen.region = region.k)}
               onclick={() => off || panel.runner.run(region.action)}
               onkeydown={(e) => onkeydown(e, i)}
-            ></button>
+            >
+              <span id="{uid}-{i}" hidden>{off ?? region.action.label}</span>
+            </button>
           {/each}
         </div>
       {/if}

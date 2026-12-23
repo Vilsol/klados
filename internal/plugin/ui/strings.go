@@ -20,7 +20,6 @@ const (
 	// say in the user's, it says in this.
 	fallbackLocale = "en"
 	maxMessage     = 4 << 10
-	maxListed      = 5
 )
 
 // reMessageKey is what a key looks like, in $t: too.
@@ -177,7 +176,9 @@ func isAre(n int) string {
 	return "are"
 }
 
+// listed names the first few.
 func listed(names []string) string {
+	const maxListed = 8
 	if len(names) > maxListed {
 		return strings.Join(names[:maxListed], ", ") + fmt.Sprintf(" and %d more", len(names)-maxListed)
 	}

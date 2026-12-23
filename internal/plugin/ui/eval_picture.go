@@ -66,7 +66,7 @@ func (ev *ev) picture(n *pnode, s *bind, k string) *Block {
 		return wrong("%s", err)
 	}
 	if len(p.left) > 0 {
-		ev.notice("Not drawn in a picture: " + strings.Join(p.left, ", ") + ".")
+		ev.notice("Not drawn in a picture: " + listed(p.left) + ".")
 	}
 	b.Picture = &Picture{Width: p.width, Height: p.height, Alt: ev.out(alt), Size: orText(n.litString("size"), "l")}
 	if size := jsonLen(p.svg); ev.bytes+size > MaxModelBytes-modelSlack {

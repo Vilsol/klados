@@ -36,7 +36,6 @@ const (
 	maxSVGCoord   = 100_000
 	maxSVGText    = 500
 	maxSVGFont    = 256
-	maxSVGLeft    = 8
 	svgNamespace  = "http://www.w3.org/2000/svg"
 	svgOwnColor   = "currentColor"
 	svgCircleArm  = 0.5522847498307936
@@ -277,11 +276,7 @@ func (r *svgReader) end() {
 	r.stack = r.stack[:len(r.stack)-1]
 }
 
-func (r *svgReader) leave(what string) {
-	if len(r.left) < maxSVGLeft {
-		r.left[what] = true
-	}
-}
+func (r *svgReader) leave(what string) { r.left[what] = true }
 
 // svgName is a name as it may be told.
 func svgName(s string) string {

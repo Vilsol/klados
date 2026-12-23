@@ -61,6 +61,11 @@ function inspect() {
         found.push(`${name}: contrast ${ratio.toFixed(2)} of "${n.textContent.trim().slice(0, 40)}"`);
       }
     }
+    for (const img of panel.querySelectorAll('img[src^="data:"]')) {
+      if (img.naturalWidth === 0) {
+        found.push(`${name}: the picture "${img.alt}" is not drawn`);
+      }
+    }
     for (const el of panel.querySelectorAll("*")) {
       const r = el.getBoundingClientRect();
       let scrolls = false;

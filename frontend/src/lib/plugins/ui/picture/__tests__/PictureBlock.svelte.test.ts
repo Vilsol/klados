@@ -35,9 +35,8 @@ describe("picture block", () => {
   it("has a named stop for each region, at its place, and one for Tab", async () => {
     const onaction = vi.fn();
     render(Panel, {model: model([region("a", 0, opens("a")), region("b", 100, {kind: "copy", text: "b", disabled: true, disabledReason: "Not now"}), region("c", 150, {kind: "copy", text: "c"})]), onaction});
-    const a = screen.getByRole("link", {name: "Region a"});
-    const b = screen.getByRole("button", {name: "Region b"});
-    expect([a, b].map((e) => e.getAttribute("aria-description"))).toEqual(["Do a", "Not now"]);
+    const a = screen.getByRole("link", {name: "Region a", description: "Do a"});
+    const b = screen.getByRole("button", {name: "Region b", description: "Not now"});
     expect(b.title).toBe("Region b: Not now");
     expect([b.style.left, b.style.top, b.style.width, b.style.height]).toEqual(["50%", "10%", "25%", "25%"]);
     expect([...document.querySelectorAll("[data-region]")].map((e) => (e as HTMLElement).tabIndex)).toEqual([0, -1, -1]);
