@@ -108,8 +108,8 @@ type Backend interface {
 	WatchObject(ctx context.Context, ref realtime.ObjectRef, fn func(Object))
 
 	// WatchDetail is WatchObject for the page of the object: with the
-	// descriptor of its kind, and with the values of its overview in the
-	// Record, as the lists compute theirs.
+	// descriptor of its kind, and with the values of its overview and of its
+	// actions in the Record, as the lists compute theirs.
 	WatchDetail(ctx context.Context, ref realtime.ObjectRef, fn func(Detail))
 	// OpenPanel opens a template on an object, through the same gate as every
 	// window of klados, and gives its state (panel.Local.Open). klados' own
@@ -145,6 +145,9 @@ type Backend interface {
 	// Dependents counts what the cluster deletes along with the targets
 	// (services.Bulk.Dependents), once.
 	Dependents(ctx context.Context, id cluster.ContextID, gvr string, targets []services.BulkTarget, fn func([]services.Dependents, error))
+	// Revisions reads what a Deployment, StatefulSet or DaemonSet can be rolled
+	// back to, in any order, once.
+	Revisions(ctx context.Context, ref realtime.ObjectRef, fn func([]services.RolloutRevision, error))
 	// Change does op to every target of req. progress is given the results so
 	// far, in the order they come; done, once, those of all targets in theirs,
 	// or why none was begun. ctx is that of the window (see above). After stop
@@ -257,12 +260,16 @@ type Shell interface {
 type Detail struct {
 	Object
 	// Descriptor is that of the kind, never nil. The Record has the cell
-	// OverviewCell of each of its overview fields.
+	// OverviewCell of each of its overview fields, and ActionCell of each
+	// action with a DisabledWhen.
 	Descriptor *resource.Descriptor
 }
 
 // OverviewCell names the cell of an overview field in a Record.
 func OverviewCell(f resource.OverviewField) string { return "overview:" + f.Label }
+
+// ActionCell names the cell that is true while an action cannot be done.
+func ActionCell(a resource.Action) string { return "action:" + a.Name }
 
 // Panel is a template that is open (OpenPanel). It closes with its ctx.
 type Panel interface {
@@ -339,7 +346,9 @@ type List interface {
 	// LoadDetails loads what the rows lack while Status().Details.OnDemand.
 	LoadDetails()
 	// Facets counts label keys, namespaces and so on over the list without
-	// its filter, for suggestions, and gives one result per request. A newer
+	// its filter, for suggestions, and the values of a cell over the rows that
+	// the filter leaves without its terms on that cell. It gives one result per
+	// request. A newer
 	// call replaces one that was not answered yet.
 	Facets(reqs []realtime.FacetRequest, fn func([]realtime.FacetResult))
 }

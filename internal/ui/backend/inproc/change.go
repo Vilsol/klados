@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 
 	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/services"
 )
 
@@ -18,6 +19,12 @@ func (b *Backend) Dependents(ctx context.Context, id cluster.ContextID, gvr stri
 	targets = slices.Clone(targets)
 	read(ctx, b, string(id), func(ctx context.Context, id string) ([]services.Dependents, error) {
 		return b.bulk.Dependents(ctx, id, gvr, targets)
+	}, fn)
+}
+
+func (b *Backend) Revisions(ctx context.Context, ref realtime.ObjectRef, fn func([]services.RolloutRevision, error)) {
+	read(ctx, b, ref.Context, func(ctx context.Context, id string) ([]services.RolloutRevision, error) {
+		return b.resource.For(ctx).GetRolloutHistory(id, ref.GVR, ref.Namespace, ref.Name)
 	}, fn)
 }
 

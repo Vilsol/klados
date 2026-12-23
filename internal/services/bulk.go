@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/dynamic"
+	"k8s.io/client-go/util/retry"
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/resource"
@@ -36,6 +38,17 @@ const (
 	BulkAnnotate BulkOp = "annotate"
 	BulkScale    BulkOp = "scale"
 	BulkRestart  BulkOp = "restart"
+
+	// Of the page of one object, by the UID as the others.
+	BulkPause     BulkOp = "pause"
+	BulkResume    BulkOp = "resume"
+	BulkRollback  BulkOp = "rollback"
+	BulkCordon    BulkOp = "cordon"
+	BulkUncordon  BulkOp = "uncordon"
+	BulkExpand    BulkOp = "expand"
+	BulkTrigger   BulkOp = "trigger"
+	BulkSuspend   BulkOp = "suspend"
+	BulkUnsuspend BulkOp = "unsuspend"
 )
 
 const (
@@ -46,7 +59,11 @@ const (
 )
 
 // bulkActions names each operation in a refusal.
-var bulkActions = map[BulkOp]string{BulkDelete: "deleting", BulkLabel: "labelling", BulkAnnotate: "annotating", BulkScale: "scaling", BulkRestart: "restarting"}
+var bulkActions = map[BulkOp]string{
+	BulkDelete: "deleting", BulkLabel: "labelling", BulkAnnotate: "annotating", BulkScale: "scaling", BulkRestart: "restarting",
+	BulkPause: "pausing a rollout", BulkResume: "resuming a rollout", BulkRollback: "rolling back", BulkCordon: "cordoning a node", BulkUncordon: "uncordoning a node",
+	BulkExpand: "expanding a volume claim", BulkTrigger: "triggering a cron job", BulkSuspend: "suspending a cron job", BulkUnsuspend: "resuming a cron job",
+}
 
 const bulkWorkers = 8
 
@@ -78,6 +95,10 @@ type BulkRequest struct {
 	Remove []string          `json:"remove"`
 	// Scale: the new spec.replicas.
 	Replicas *int64 `json:"replicas"`
+	// Rollback: the revision, 0 for the one before the current.
+	Revision int64 `json:"revision"`
+	// Expand: the new size.
+	Size string `json:"size"`
 	// Each is given every result as it comes, by any goroutine.
 	Each func(BulkResult) `json:"-"`
 }
@@ -147,7 +168,7 @@ func (b *Bulk) Run(ctx context.Context, op BulkOp, req BulkRequest) ([]BulkResul
 			for i := range next {
 				t := req.Targets[i]
 				results[i] = bulkResult(t, b.app.Serve(calls, cluster.Request{Context: req.Context, Write: bulkActions[op]}, func(ctx context.Context, _ string) error {
-					return req.apply(ctx, ri.Namespace(t.Namespace), op, t)
+					return b.apply(ctx, req, ri.Namespace(t.Namespace), op, t)
 				}))
 				if req.Each != nil {
 					req.Each(results[i])
@@ -191,7 +212,11 @@ func (req BulkRequest) validate(op BulkOp) error {
 		}
 	}
 	switch op {
-	case BulkRestart:
+	case BulkRestart, BulkPause, BulkResume, BulkRollback, BulkCordon, BulkUncordon, BulkTrigger, BulkSuspend, BulkUnsuspend:
+	case BulkExpand:
+		if req.Size == "" {
+			return fmt.Errorf("%w: a size is required", ErrBulkInvalid)
+		}
 	case BulkDelete:
 		switch req.Propagation {
 		case "", metav1.DeletePropagationBackground, metav1.DeletePropagationForeground, metav1.DeletePropagationOrphan:
@@ -212,8 +237,10 @@ func (req BulkRequest) validate(op BulkOp) error {
 	return nil
 }
 
-func (req BulkRequest) apply(ctx context.Context, ri dynamic.ResourceInterface, op BulkOp, t BulkTarget) error {
-	if op == BulkDelete {
+func (b *Bulk) apply(ctx context.Context, req BulkRequest, ri dynamic.ResourceInterface, op BulkOp, t BulkTarget) error {
+	service := &ResourceService{ctx: ctx, appService: b.app}
+	switch op {
+	case BulkDelete:
 		opts := metav1.DeleteOptions{
 			Preconditions:     &metav1.Preconditions{UID: new(types.UID(t.UID))},
 			PropagationPolicy: new(cmp.Or(req.Propagation, metav1.DeletePropagationBackground)),
@@ -222,9 +249,58 @@ func (req BulkRequest) apply(ctx context.Context, ri dynamic.ResourceInterface, 
 			opts.GracePeriodSeconds = new(int64(0))
 		}
 		return ri.Delete(ctx, t.Name, opts)
+	case BulkRollback:
+		return service.rollbackToRevision(req.Context, req.GVR, t.Namespace, t.Name, types.UID(t.UID), req.Revision)
+	case BulkTrigger:
+		return service.triggerCronJob(req.Context, t.Namespace, t.Name, types.UID(t.UID))
+	case BulkScale:
+		if !strings.HasPrefix(req.GVR, "apps.") {
+			return scaleCustom(ctx, ri, t, *req.Replicas)
+		}
+	case BulkExpand:
+		claim, err := ri.Get(ctx, t.Name, metav1.GetOptions{})
+		if err != nil {
+			return err
+		}
+		if err := sameObject(claim, types.UID(t.UID)); err != nil {
+			return err
+		}
+		if err := canExpand(claim.Object, t.Name, req.Size); err != nil {
+			return err
+		}
 	}
 	_, err := ri.Patch(ctx, t.Name, types.MergePatchType, req.patch(op, t.UID), metav1.PatchOptions{})
 	return err
+}
+
+// scaleCustom goes through the scale subresource: where a custom kind keeps
+// its replicas is its own affair. The subresource takes no UID, but the version
+// that was looked at; when that was changed meanwhile nothing was done, and it
+// looks again.
+func scaleCustom(ctx context.Context, ri dynamic.ResourceInterface, t BulkTarget, replicas int64) error {
+	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		scale, err := ri.Get(ctx, t.Name, metav1.GetOptions{}, "scale")
+		if err != nil {
+			return err
+		}
+		if string(scale.GetUID()) != t.UID {
+			return errReplaced
+		}
+		raw, _ := json.Marshal(map[string]any{"metadata": map[string]any{"resourceVersion": scale.GetResourceVersion()}, "spec": map[string]any{"replicas": replicas}})
+		_, err = ri.Patch(ctx, t.Name, types.MergePatchType, raw, metav1.PatchOptions{}, "scale")
+		return err
+	})
+}
+
+// errReplaced: the object of that name is not the one that was meant.
+var errReplaced = errors.New("another object has taken its name")
+
+// sameObject refuses an object that is not the one with uid, "" for any.
+func sameObject(o metav1.Object, uid types.UID) error {
+	if uid != "" && o.GetUID() != uid {
+		return errReplaced
+	}
+	return nil
 }
 
 // patch is a JSON merge patch carrying metadata.uid: the API server refuses
@@ -251,6 +327,14 @@ func (req BulkRequest) patch(op BulkOp, uid string) []byte {
 	case BulkRestart:
 		at := map[string]any{"kubectl.kubernetes.io/restartedAt": time.Now().UTC().Format(time.RFC3339)}
 		body["spec"] = map[string]any{"template": map[string]any{"metadata": map[string]any{"annotations": at}}}
+	case BulkPause, BulkResume:
+		body["spec"] = map[string]any{"paused": op == BulkPause}
+	case BulkSuspend, BulkUnsuspend:
+		body["spec"] = map[string]any{"suspend": op == BulkSuspend}
+	case BulkCordon, BulkUncordon:
+		body["spec"] = map[string]any{"unschedulable": op == BulkCordon}
+	case BulkExpand:
+		body["spec"] = map[string]any{"resources": map[string]any{"requests": map[string]any{"storage": req.Size}}}
 	}
 	raw, _ := json.Marshal(body)
 	return raw
@@ -262,7 +346,7 @@ func bulkResult(t BulkTarget, err error) BulkResult {
 	case err == nil:
 	case apierrors.IsNotFound(err):
 		r.Status = BulkGone
-	case apierrors.IsConflict(err), uidRejected(err):
+	case errors.Is(err, errReplaced), apierrors.IsConflict(err), uidRejected(err):
 		r.Status = BulkReplaced
 	default:
 		r.Status, r.Error, r.Err = BulkError, err.Error(), err

@@ -1,10 +1,19 @@
 {
   "about": [
     "The language of the filter box of a list, for the web app (frontend/src/lib/search, run by its __tests__/golden.svelte.test.ts) and the native client (internal/ui/search, golden_test.go).",
-    "terms: what a query says, each as '[-]type value', - for not. sent: what the realtime View gets of it, as '[-]FIELD value'.",
+    "terms: what a query says, each as '[-]type value', - for not. sent: what the realtime View gets of it, as '[-]FIELD value', a filter by a column as '[-]CELL cell: value | value'.",
+    "columns: those of the list, for column:.",
     "native: where the native client does something else: refused is what it says at the box, with the rows left as they are; terms is what it goes by instead.",
     "suggest: what is offered after the text of the box: words, or what the View is asked for.",
     "box: the finished words are drawn apart. From value, type replaces the text after them, choose takes a suggestion, remove a word by its number."
+  ],
+  "columns": [
+    {"id": "Status", "name": "Status", "renderType": "badge"},
+    {"id": "Nominated Node", "name": "Nominated Node", "renderType": "text"},
+    {"id": "Age", "name": "Age", "renderType": "age"},
+    {"id": "Containers", "name": "Containers", "renderType": "containers"},
+    {"id": "Controlled By", "name": "Controlled By", "renderType": "controlledBy"},
+    {"id": "node-annotator/taints", "name": "Taints", "renderType": "plugin"}
   ],
   "queries": [
     {"input": "", "terms": [], "sent": []},
@@ -20,7 +29,23 @@
     {"input": "annotation:helm.sh/chart=myapp", "terms": ["annotation helm.sh/chart=myapp"], "sent": ["ANNOTATION helm.sh/chart=myapp"]},
     {"input": "ann:owner=team-a", "terms": ["annotation owner=team-a"], "sent": ["ANNOTATION owner=team-a"]},
     {"input": "name:nginx", "terms": ["name nginx"], "sent": ["NAME nginx"]},
-    {"input": "column:status=Running", "terms": ["column status=Running"], "sent": ["CELL "], "native": {"terms": ["text column:status=Running"], "why": "it has no filter by a column's values yet"}},
+    {"input": "column:status=Running", "terms": ["column status=Running"], "sent": ["CELL Status: Running"]},
+    {"input": "COL:STATUS=Running", "terms": ["column STATUS=Running"], "sent": ["CELL Status: Running"]},
+    {"input": "col:nominated-node=a=b", "terms": ["column nominated-node=a=b"], "sent": ["CELL Nominated Node: a=b"]},
+    {"input": "column:node-annotator/taints=x", "terms": ["column node-annotator/taints=x"], "sent": ["CELL node-annotator/taints: x"]},
+    {"input": "col:status=Running web col:status=Pending -col:status=Failed", "terms": ["column status=Running", "text web", "column status=Pending", "-column status=Failed"], "sent": ["CELL Status: Running | Pending", "NAME web", "-CELL Status: Failed"]},
+    {"input": "column:\"status=Not Ready\"", "terms": ["column status=Not Ready"], "sent": ["CELL Status: Not Ready"]},
+    {"input": "column:\"status=Ready, SchedulingDisabled\"", "terms": ["column status=Ready, SchedulingDisabled"], "sent": ["CELL Status: Ready, SchedulingDisabled"]},
+    {"input": "column:status", "terms": ["column status"], "sent": ["-CELL Status: "]},
+    {"input": "-column:status", "terms": ["-column status"], "sent": ["CELL Status: "]},
+    {"input": "-column:status column:status=Running", "terms": ["-column status", "column status=Running"], "sent": ["CELL Status:  | Running"]},
+    {"input": "column:status -column:status=Failed", "terms": ["column status", "-column status=Failed"], "sent": ["-CELL Status:  | Failed"]},
+    {"input": "column:sta", "terms": ["column sta"], "sent": [], "native": {"terms": [], "why": "it is on its way to a column, and says nothing yet"}},
+    {"input": "column:sta ", "terms": ["column sta"], "sent": [], "native": {"refused": "This list has no column sta"}},
+    {"input": "column:status=", "terms": ["column status="], "sent": [], "native": {"terms": [], "why": "it is on its way to a value, and says nothing yet"}},
+    {"input": "column:status= ", "terms": ["column status="], "sent": [], "native": {"refused": "column:status= needs a value right after it. What has any is column:status, what has none -column:status"}},
+    {"input": "column:gone/x=1", "terms": ["column gone/x=1"], "sent": ["CELL gone/x: 1"], "native": {"refused": "This list has no column gone/x"}},
+    {"input": "column:age=1", "terms": ["column age=1"], "sent": ["CELL age: 1"], "native": {"refused": "This list has no column age"}},
     {"input": "n:nginx", "terms": ["name nginx"], "sent": ["NAME nginx"]},
     {"input": "namespace:kube-system", "terms": ["namespace kube-system"], "sent": ["NAMESPACE kube-system"]},
     {"input": "ns:default", "terms": ["namespace default"], "sent": ["NAMESPACE default"]},
@@ -90,18 +115,18 @@
     {"input": "((", "times": 2000, "terms": [], "sent": [], "native": {"refused": "Parentheses are not supported: a row has to match every word"}}
   ],
   "suggest": [
-    {"text": "", "words": ["label:", "annotation:", "name:", "namespace:"]},
+    {"text": "", "words": ["label:", "annotation:", "name:", "namespace:", "column:"]},
     {"text": "lab", "words": ["label:"]},
     {"text": "-lab", "words": ["label:"]},
     {"text": "LAB", "words": ["label:"]},
-    {"text": "-", "words": ["label:", "annotation:", "name:", "namespace:"]},
+    {"text": "-", "words": ["label:", "annotation:", "name:", "namespace:", "column:"]},
     {"text": "--", "words": []},
     {"text": "n", "words": ["name:", "namespace:"]},
     {"text": "ns", "words": ["namespace:"]},
     {"text": "an", "words": ["annotation:"]},
     {"text": "ngi", "words": []},
     {"text": "l:app=web n", "words": ["name:", "namespace:"]},
-    {"text": "l:app=web ", "words": ["label:", "annotation:", "name:", "namespace:"]},
+    {"text": "l:app=web ", "words": ["label:", "annotation:", "name:", "namespace:", "column:"]},
     {"text": "label:", "ask": {"kind": "LABEL_KEY", "prefix": ""}},
     {"text": "l:", "ask": {"kind": "LABEL_KEY", "prefix": ""}},
     {"text": "-l:ap", "ask": {"kind": "LABEL_KEY", "prefix": "ap"}},
@@ -115,7 +140,19 @@
     {"text": "name:web", "words": []},
     {"text": "tag:app", "words": []},
     {"text": "LABEL:app", "words": []},
-    {"text": "system:node", "words": []}
+    {"text": "system:node", "words": []},
+    {"text": "col", "words": ["column:"]},
+    {"text": "column:", "words": ["status", "nominated-node", "node-annotator/taints"]},
+    {"text": "web -col:TAIN", "words": ["node-annotator/taints"]},
+    {"text": "col:nope", "words": []},
+    {"text": "column:nope=", "words": ["This list has no column nope"]},
+    {"text": "column:status=", "ask": {"kind": "CELL", "key": "Status", "prefix": ""}},
+    {"text": "web -col:STATUS=Not", "ask": {"kind": "CELL", "key": "Status", "prefix": "Not"}}
+  ],
+  "values": [
+    {"text": "col:status=", "got": {"values": [{"value": "Not Ready", "count": 7}, {"value": "", "count": 2}], "truncated": true, "rest": {"pending": 3, "error": 1}}, "offers": ["Not Ready 7", "(no value) 2", "More values: type the start of one", "3 rows not loaded yet", "1 row without a known value"], "become": ["column:\"status=Not Ready\" ", "-column:status "]},
+    {"text": "-column:status=", "got": {"values": [{"value": "Failed", "count": 1}, {"value": "", "count": 1}]}, "offers": ["Failed 1", "(no value) 1"], "become": ["-column:status=Failed ", "column:status "]},
+    {"text": "column:status=", "got": {"truncated": true, "rest": {"unavailable": 2, "other": 9}}, "offers": ["Too many different values to list", "2 rows without a known value"], "become": []}
   ],
   "box": [
     {"value": "", "type": "nginx", "words": [], "text": "nginx"},

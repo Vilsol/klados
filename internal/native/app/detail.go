@@ -48,9 +48,10 @@ type page struct {
 	n    int // of the pages of the window: no two share an ID, nor a place
 	tabs []detail.Tab
 	open map[string]tab
-	on   string // the one that is shown
-	was  string // the one before
-	edit bool   // the YAML, which is open, is to be edited once it was read
+	on   string   // the one that is shown
+	was  string   // the one before
+	edit bool     // the YAML, which is open, is to be edited once it was read
+	bar  []string // the IDs on its toolbar, in their order
 }
 
 func (p *page) has(id string) bool {
@@ -385,7 +386,7 @@ func (a *App) pane(w *gui.Window, c *look.Colors, p *page, on string, content gu
 			VAlign: gui.VAlignMiddle, Clip: true, Content: content,
 		})
 	}
-	parts := []gui.View{line(34, head), line(24, where)}
+	parts := append([]gui.View{line(34, head), line(24, where)}, a.toolbar(w, c, p, width)...)
 	if text, tone := a.pageNote(o); text != "" {
 		parts = append(parts, note("object:note", text, tone, c))
 	}

@@ -225,6 +225,9 @@ func (t *Table) Layout() *Layout { return &t.lay }
 func (t *Table) SetLayout(l Layout) {
 	l.Sort = t.lay.Sort
 	t.lay = l
+	if t.filterText != "" && t.filterAt.IsZero() {
+		t.filterAt = t.clock() // it may name one of them
+	}
 	t.arrange()
 }
 

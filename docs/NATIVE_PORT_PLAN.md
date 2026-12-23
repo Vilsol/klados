@@ -1069,6 +1069,16 @@ What the native client does otherwise:
   (the web only has the first). Enter or Down without suggestions goes to the
   rows, and so does the cross that clears.
 - `-ns:a,b` is one word in the box, not two.
+- `column:status=Running` (`col:`), as on the web since T13: the columns are
+  offered, then their values with the counts of the rows that the other words
+  leave, and what is in none. The counts follow the rows while they are offered,
+  four times a second at the most; the web asks once. A column that the list has
+  not, or `column:status=` without a value, is refused at the box and the rows
+  stay; the web leaves the second out and sends the first, for the server to refuse.
+  When a column goes, a filter by it is refused, and it is in order again when the
+  column comes back (`TestTable_FilterByAColumnThatIsGone`).
+- What is chosen puts the caret behind it. The toolkit left it where it was, so
+  what was typed after a chosen `namespace:` went into the middle of the word.
 
 The filter goes out 150 ms after the last key, as in the web. The table's
 owner has to `Poll` at `Wake` for that, as for everything else. Suggestions are
@@ -1153,7 +1163,7 @@ renderer tasks that make the conformance suite real (T21 to T24, T36).
 |---|---|---|---|
 | N4.1 to N4.12 (cut into tasks, and what is done: 7.7.1) | go-gui template renderer for the `ui/1.0` vocabulary, from `spikes/pluginui/gogui/render`, joining the conformance suite as its third runner (12 tasks, the plugin UI plan's figure) | `internal/native/widgets/tmpl/`, `testdata/ui-conformance/` | plugin UI T7, T8, T11, T36 |
 | N4.13 | Detail frame: page and drawer, tab bar from `detailPanels`, template tabs and host blocks, the deleted-object banner. **Done** (7.7.3) | app | N4.1 |
-| N4.14 | Object actions toolbar and dialogs (scale, rollback, drain, expand, the four deletes, cordon, cron); `objectAction` templates where an action is a patch | app | N2.1, plugin UI T15, T16 |
+| N4.14 | Object actions toolbar and dialogs (scale, rollback, drain, expand, the four deletes, cordon, cron); `objectAction` templates where an action is a patch. **Done** (7.7.4) but for drain, which waits for operations (N4.22), and the templates, as the client loads no plugins | `internal/native/app/toolbar.go`, `internal/ui/shell/actions.go`, `internal/services/bulk.go` | N2.1, plugin UI T15, T16 |
 | N4.15 | Host blocks in the renderer: events and related on the list widget, yaml and diff on the editor; logs and terminal placeholders until stage 5 | tmpl, widgets | N4.13 |
 | N4.16 to N4.23 (cut into tasks, and what is done: 7.7.2) | Built-in templates for the 27 (a) rows (8 tasks). Shared with the web app, which renders them with its own renderer; each replaces a Svelte panel there | `internal/plugin/ui/builtin/`, `frontend/src/lib/components/panels/` removals | plugin UI T21 to T24, T27, T29 |
 | N4.24 | Native checks 20, 28 and 50 on the full detail frame | checks | N4.13 to N4.23 |
@@ -1386,8 +1396,8 @@ host blocks.
   `internal/plugin/ui/builtin` is a tab. **A tab that the window draws** is a line
   in `labels` (`detail/tabs.go`) and one in `openTab` (`app/detail.go`).
 - Left out, as they are not there yet: metrics, aggregate logs, drain, drift,
-  and the open panels of N4.17 to N4.21. So are the toolbar (N4.14) and the banners
-  above the tabs (N4.19, N4.21).
+  and the open panels of N4.17 to N4.21. So are the banners above the tabs (N4.19,
+  N4.21).
 - Overview, Events and Related are models that klados makes itself, so all of
   them are one kind of tab, with the renderer's focus, tooltips and copy buttons.
   `OverviewModel` goes when N4.23 makes a template of it.
@@ -1449,6 +1459,45 @@ Window/scroll-beside`, load average 21), a frame with the overview takes 2.9 ms
 (p95 5.4), with the YAML 2.8 (6.6): the page's own part is 0.3 ms.
 
 **Pictures**: `NATIVE_SCREENSHOTS=<dir>` with `TestScreensOfPages`.
+
+#### 7.7.4 The actions of an object, as built (N4.14)
+
+`internal/ui/shell/actions.go` has what a kind's actions are, ask and say, with the
+words of `ActionsToolbar.svelte` (`TestActions_AreTheWebApps` reads it: change
+both); `internal/native/app/toolbar.go` draws them. The dialog is that of 7.5.2.
+
+- **There are** pause and resume a rollout, rollback, scale, restart, cordon,
+  uncordon, expand, trigger, suspend and resume a CronJob, delete, force delete,
+  and the two deletes of a Job. Pause, resume and uncordon ask nothing, as on the
+  web.
+- **Not there:** drain (N4.22), browsing a volume (stage 5), `objectAction`
+  templates (no plugins are loaded). "Edit YAML" of a custom kind is Ctrl+E.
+- **One way to write.** Each is an op of `services.Bulk`, through `Backend.Change`,
+  and is about the UID that was on screen. A patch has it, so the API server
+  refuses it for another object of the name; a rollback, a trigger and an expand
+  look at the object first and compare. A rollback of a Deployment also patches by
+  the UID it read, for the web too. The replicas of a custom kind go through its
+  scale subresource, which knows no UID: the version that was read stands for it.
+- **Off, with the reason**, when nothing may be changed, the cluster cannot be
+  reached, the object is gone, or by the action's `DisabledWhen`. Such a button can
+  be reached and says why, by a tooltip and to a screen reader; the reason that they
+  all have is beside them once.
+- **While it is done** the bar and the status line say so and the actions are off,
+  so nothing is sent twice. What went well is in the status line; what did not is in
+  the dialog or, for those without one, in a toast, which also says that a write
+  may still take effect.
+- **Keys.** Tab and the arrows go through the bar, Home and End to its ends. What
+  has no room is in the menu More…, and the last delete always has room. The palette
+  has all of them while the object is open ("Restart: Deployment web").
+- **Otherwise than on the web, on purpose:** a rollback chooses from the history,
+  with dates and images; every question names the cluster; the deletes count what
+  goes along; a StorageClass that says nothing of expansion does not allow it, which
+  is what Kubernetes makes of it; after a delete the page stays and says so.
+- **The same as on the web, and wrong in both:** "Resume Rollout" and "Uncordon"
+  are on for an object that never had `spec.paused` or `spec.unschedulable`, as
+  `DisabledWhen` is false where the field is missing. They change nothing then.
+
+**Pictures**: `NATIVE_SCREENSHOTS=<dir>` with `TestScreensOfToolbar`.
 
 ### 7.8 Stage 5: terminal, logs, bottom panel, pop-outs
 

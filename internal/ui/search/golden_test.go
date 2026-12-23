@@ -3,16 +3,19 @@ package search
 import (
 	"encoding/json"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
 
 	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/resource"
 )
 
 // golden is testdata/search/cases.json, which the web app is tested with too.
 type golden struct {
+	Columns []resource.Column
 	Queries []struct {
 		Input       string
 		Times       int
@@ -26,6 +29,12 @@ type golden struct {
 		Text  string
 		Words []string
 		Ask   *struct{ Kind, Key, Prefix string }
+	}
+	Values []struct {
+		Text   string
+		Got    realtime.FacetResult
+		Offers []string
+		Become []string
 	}
 	Box []struct {
 		Value  string
@@ -52,6 +61,7 @@ var (
 	kinds = map[string]realtime.FacetKind{
 		"LABEL_KEY": realtime.FacetLabelKey, "LABEL_VALUE": realtime.FacetLabelValue,
 		"ANNOTATION_KEY": realtime.FacetAnnotationKey, "ANNOTATION_VALUE": realtime.FacetAnnotationValue, "NAMESPACE": realtime.FacetNamespace,
+		"CELL": realtime.FacetCell,
 	}
 )
 
@@ -63,14 +73,16 @@ func not(negated bool) string {
 }
 
 func TestGolden_Queries(t *testing.T) {
-	for _, c := range cases(t).Queries {
+	g := cases(t)
+	columns := Columns(g.Columns)
+	for _, c := range g.Queries {
 		if c.Times > 0 {
 			c.Input = strings.Repeat(c.Input, c.Times)
 			for i := range c.Terms {
 				c.Terms[i], c.Sent[i] = "text "+c.Input, "NAME "+c.Input
 			}
 		}
-		words := Read(c.Input)
+		words := Read(c.Input, columns)
 		f, refused := Filter(words)
 		terms, sent := []string{}, []string{}
 		for _, w := range words {
@@ -79,6 +91,10 @@ func TestGolden_Queries(t *testing.T) {
 			}
 		}
 		for _, term := range f.Terms {
+			if term.Field == realtime.FilterCell {
+				sent = append(sent, not(term.Negated)+"CELL "+term.Key+": "+strings.Join(term.Values, " | "))
+				continue
+			}
 			sent = append(sent, not(term.Negated)+fields[term.Field]+" "+term.Value)
 		}
 		if c.Native == nil {
@@ -105,8 +121,9 @@ func values(offers []Suggestion) []string {
 }
 
 func TestGolden_Suggest(t *testing.T) {
-	for _, c := range cases(t).Suggest {
-		var b Box
+	g := cases(t)
+	for _, c := range g.Suggest {
+		b := Box{Columns: Columns(g.Columns)}
 		b.Set(c.Text)
 		ask := b.Suggest()
 		if c.Ask == nil {
@@ -115,6 +132,33 @@ func TestGolden_Suggest(t *testing.T) {
 			continue
 		}
 		testza.AssertEqual(t, &realtime.FacetRequest{Kind: kinds[c.Ask.Kind], Key: c.Ask.Key, Prefix: c.Ask.Prefix, Limit: maxOffers}, ask, c.Text)
+	}
+}
+
+func TestGolden_Values(t *testing.T) {
+	g := cases(t)
+	for _, c := range g.Values {
+		var offers []string
+		become := []string{}
+		for i := 0; i == 0 || i < len(offers); i++ {
+			b := Box{Columns: Columns(g.Columns)}
+			b.Set("web " + c.Text)
+			b.Answer(b.Suggest(), c.Got)
+			offers = nil
+			for _, o := range b.Offers {
+				text := o.Value
+				if !o.Note {
+					text += " " + strconv.Itoa(o.Count)
+				}
+				offers = append(offers, text)
+			}
+			note := b.Offers[i].Note
+			if b.Choose(i); !note {
+				become = append(become, strings.TrimPrefix(b.Query(), "web "))
+			}
+		}
+		testza.AssertEqual(t, c.Offers, offers, c.Text)
+		testza.AssertEqual(t, c.Become, become, c.Text)
 	}
 }
 
@@ -128,7 +172,7 @@ func TestGolden_Box(t *testing.T) {
 		b.Settle()
 		if c.Choose != nil {
 			if ask := b.Suggest(); ask != nil {
-				b.Answer(ask, []realtime.FacetValue{{Value: *c.Choose, Count: 1}})
+				b.Answer(ask, realtime.FacetResult{Values: []realtime.FacetValue{{Value: *c.Choose, Count: 1}}})
 			}
 			for b.Offers[b.At].Value != *c.Choose {
 				b.Move(1)

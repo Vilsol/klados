@@ -94,6 +94,9 @@ type List struct {
 	box    search.Box
 	filled string // the Table's filter when it was the box's
 	typing bool   // the box has the keyboard
+	// counting is under way while the values that are offered are to be asked
+	// for again.
+	counting *time.Timer
 
 	drag     int // the column being resized, -1 for none
 	headOver int // the column title under the pointer, -1 for none
@@ -157,6 +160,7 @@ func (l *List) id(part string) string { return l.opt.ID + ":" + part }
 func (l *List) Changed(w *gui.Window) {
 	l.T.Changed()
 	l.poll(w)
+	l.count(w)
 }
 
 func (l *List) poll(w *gui.Window) {
@@ -195,6 +199,9 @@ func (l *List) Close() {
 	l.closed = true
 	if l.timer != nil {
 		l.timer.Stop()
+	}
+	if l.counting != nil {
+		l.counting.Stop()
 	}
 }
 

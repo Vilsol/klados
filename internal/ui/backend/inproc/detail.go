@@ -39,9 +39,14 @@ func (b *Backend) WatchDetail(ctx context.Context, ref realtime.ObjectRef, fn fu
 		follow(ctx, b, p, func() backend.Detail {
 			if now := shown(ref.GVR, b.rt.Descriptor(ref.GVR)); !reflect.DeepEqual(desc, now) {
 				desc = now
-				cells := make([]string, len(desc.OverviewFields))
-				for i, f := range desc.OverviewFields {
-					cells[i] = backend.OverviewCell(f)
+				var cells []string
+				for _, f := range desc.OverviewFields {
+					cells = append(cells, backend.OverviewCell(f))
+				}
+				for _, a := range desc.Actions {
+					if a.DisabledWhen != "" {
+						cells = append(cells, backend.ActionCell(a))
+					}
 				}
 				before := drop
 				var release func()
