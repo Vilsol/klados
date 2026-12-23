@@ -72,6 +72,9 @@ type Handlers struct {
 	// Reveal reads a value of a Secret, in base64, and gives it to done on the
 	// UI goroutine.
 	Reveal func(secret *model.ValueSecret, done func(b64 string, err error))
+	// Text reads the whole of a long text of the state on screen, by the k of its
+	// block, and gives it to done on the UI goroutine.
+	Text func(k string, done func(text string, err error))
 	// Asset is the file of an image of the plugin ("/plugins/x/assets/a.png"),
 	// "" if there is none.
 	Asset func(src string) (file string)
@@ -122,6 +125,7 @@ type Panel struct {
 	frame   uint64
 	secrets map[string]*secret
 	hosts   map[hostKey]*hosted
+	longs   map[string]*long  // texts that were read, by block
 	asked   map[string]string // the tab that was asked for, by block
 	tip     tip
 	// What a panel keeps until it closes: its actions, what the user did to its
@@ -134,7 +138,10 @@ type Panel struct {
 	asking  *panelview.Question
 	stops   map[string]kept
 	reveal  reveal
-	w       *gui.Window
+	// copied is the code whose copy button says so, since copiedAt.
+	copied   string
+	copiedAt time.Time
+	w        *gui.Window
 
 	// Made counts what was worked out and not only drawn again, for tests.
 	Made int
@@ -159,7 +166,7 @@ func New(ctx context.Context, opt Options) *Panel {
 	}
 	p := &Panel{
 		ctx: ctx, opt: opt, used: map[string]int{}, memo: map[memoKey]*memoized{},
-		secrets: map[string]*secret{}, hosts: map[hostKey]*hosted{}, asked: map[string]string{}, tables: map[string]*panelview.TableState{}, trees: map[string]*panelview.TreeState{}, stops: map[string]kept{},
+		secrets: map[string]*secret{}, hosts: map[hostKey]*hosted{}, longs: map[string]*long{}, asked: map[string]string{}, tables: map[string]*panelview.TableState{}, trees: map[string]*panelview.TreeState{}, stops: map[string]kept{},
 	}
 	p.actions = panelview.NewActions(p.window())
 	return p
@@ -189,6 +196,12 @@ func (p *Panel) window() panelview.Window {
 // with the last one stays as it is. A model that cannot be read is an error,
 // and the last one goes on.
 func (p *Panel) Set(w *gui.Window, data []byte) error {
+	for _, l := range p.longs {
+		if l.Late {
+			l.Again()
+			w.InvalidateLayout()
+		}
+	}
 	if p.model != nil && bytes.Equal(data, p.data) {
 		return nil
 	}
@@ -334,6 +347,11 @@ func (p *Panel) forget() {
 	for id, s := range p.secrets {
 		if s.frame != p.frame {
 			delete(p.secrets, id)
+		}
+	}
+	for k, l := range p.longs {
+		if l.frame != p.frame {
+			delete(p.longs, k)
 		}
 	}
 	for key, h := range p.hosts {
@@ -569,22 +587,30 @@ const missingLabel = "Not shown: "
 // flash is how long something loads before the panel says so.
 const flash = 150 * time.Millisecond
 
-// skeleton is where a block will be. Its room is taken at once, so that nothing
-// moves when the bars show; they do not pulse, which would have the window drawn
-// all the time.
-func (at Place) skeleton(kind, key string) gui.View {
-	p := at.Panel
-	pending := memoKey{key, "pending"}
+// overdue says that what has the key loads for longer than that.
+func (at Place) overdue(key string) bool {
+	p, pending := at.Panel, memoKey{key, "pending"}
 	since := p.memo[pending]
 	if since == nil {
 		since = &memoized{v: p.now}
 		p.memo[pending] = since
 	}
 	since.frame = p.frame
-	color := at.Colors.Placeholder
-	if show := since.v.(time.Time).Add(flash); p.now.Before(show) {
-		color = gui.ColorTransparent
+	show := since.v.(time.Time).Add(flash)
+	if p.now.Before(show) {
 		at.Until(show)
+		return false
+	}
+	return true
+}
+
+// skeleton is where a block will be. Its room is taken at once, so that nothing
+// moves when the bars show; they do not pulse, which would have the window drawn
+// all the time.
+func (at Place) skeleton(kind, key string) gui.View {
+	color := at.Colors.Placeholder
+	if !at.overdue(key) {
+		color = gui.ColorTransparent
 	}
 	bar := func(width, height float32) gui.View { return at.bar(min(width, at.Width), height, color) }
 	var content gui.View

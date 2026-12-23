@@ -173,6 +173,11 @@ type Backend interface {
 	RunAction(ctx context.Context, req services.ActionRequest, fn func(services.ActionResult))
 	PreviewAction(ctx context.Context, req services.ActionRequest, fn func(services.ActionResult))
 
+	// PanelText gives all of a long text of a panel's state, whose model has the
+	// beginning of it, or why not, once. A *services.ActionRefusal with
+	// RefusedRevision says that another state took that one's place.
+	PanelText(ctx context.Context, req services.PanelTextRequest, fn func(string, error))
+
 	// OnTopics gives every event published from now on on the named topics
 	// (CLAUDE.md, "Events"), one after another, none skipped. It is for news
 	// that no other method gives.

@@ -339,6 +339,27 @@ func TestScroll(t *testing.T) {
 	testza.AssertEqual(t, float64(4*v.LineHeight), v.ScrollY)
 	r.key(gui.KeyPageDown, gui.ModNone)
 	testza.AssertEqual(t, v.PageLines(), r.e.S.Doc.Text().LineOf(r.e.S.Doc.Primary().Head))
+
+	// At its end the wheel is for the page around the text.
+	r.key(gui.KeyEnd, gui.ModCtrl)
+	down := gui.Event{Type: gui.EventMouseScroll, MouseX: r.e.x + 50, MouseY: 100, ScrollY: -3}
+	r.w.EventFn(&down)
+	r.w.FrameFn()
+	down.IsHandled = false
+	r.w.EventFn(&down)
+	testza.AssertFalse(t, down.IsHandled)
+}
+
+// A text that is not YAML has no colours, and nothing to fold.
+func TestPlain(t *testing.T) {
+	r := newRig(t, "a:\n  b: 1\nc: [x]\n", 600, 300)
+	testza.AssertTrue(t, r.e.hasBody(0) && len(r.e.tokensOf(r.e.S.Rows.At(0))) > 0)
+	r.e = New(r.e.S, Options{ID: "ed:it", Plain: true})
+	r.w.SetView(r.e.View)
+	r.w.TestRender(nil)
+	testza.AssertFalse(t, r.e.hasBody(0) || len(r.e.tokensOf(r.e.S.Rows.At(0))) > 0 || r.e.Guides())
+	r.key(gui.KeyLeftBracket, gui.ModCtrl|gui.ModAlt)
+	testza.AssertEqual(t, 4, r.e.S.Rows.Count())
 }
 
 func TestWrap(t *testing.T) {

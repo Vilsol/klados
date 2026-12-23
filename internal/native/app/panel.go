@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -50,7 +51,7 @@ func (a *App) openPanel(p *page, tab detail.Tab) *panelTab {
 		Memory: a.panels.Memory(panelview.Scope{Kind: tab.Plugin + "/" + detailTab + "/" + tab.ID + " " + o.ID.GVR, Object: o.Ref.Context + "/" + o.ID.Namespace + "/" + o.ID.Name}),
 		Handlers: tmpl.Handlers{
 			Open: func(_ *gui.Window, ref *model.Ref) { a.openRef(ref) }, External: a.external, Filter: func(_ *gui.Window, gvr, key, value string) { a.sh.OpenFiltered(gvr, "label:"+key+"="+value) },
-			Action: t.do, SelectTab: t.selectTab,
+			Action: t.do, SelectTab: t.selectTab, Text: t.text,
 		},
 	})
 	if tab.ID == detail.Events || tab.ID == detail.Related {
@@ -100,6 +101,18 @@ func (t *panelTab) selectTab(k, id string) {
 	}
 	t.host.Tabs = tabs
 	t.live.SetHost(t.host)
+}
+
+// text reads a long text of the state on screen.
+func (t *panelTab) text(k string, done func(string, error)) {
+	revision := t.state.Revision
+	t.a.b.PanelText(t.page.o.Ctx, services.PanelTextRequest{Plugin: t.tab.Plugin, Slot: detailTab, Template: t.tab.ID, Context: t.page.o.Ref.Context, Revision: revision, Key: k}, func(text string, err error) {
+		if refusal, ok := errors.AsType[*services.ActionRefusal](err); ok && refusal.Code == services.RefusedRevision && t.state.Revision != revision {
+			t.text(k, done) // of the state that came meanwhile
+			return
+		}
+		done(text, err)
+	})
 }
 
 // rest does no more work until the next View.
@@ -167,10 +180,10 @@ func (t *panelTab) HasText() bool       { return t.settled() }
 func (t *panelTab) FocusID() string     { return t.id }
 func (t *panelTab) Focus(w *gui.Window) { w.SetFocus(t.id) }
 
-// Types: in the search of a table.
+// Types: in the search of a table or of a long text.
 func (t *panelTab) Types(w *gui.Window) bool {
 	id := w.FocusID()
-	return strings.HasPrefix(id, t.id) && strings.HasSuffix(id, ":search")
+	return strings.HasPrefix(id, t.id) && (strings.HasSuffix(id, ":search") || strings.HasSuffix(id, ":find") || strings.HasSuffix(id, ":line"))
 }
 
 func (t *panelTab) Escape(*gui.Window) bool               { return false }

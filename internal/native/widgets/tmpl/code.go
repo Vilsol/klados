@@ -3,12 +3,15 @@ package tmpl
 import (
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-gui-org/go-glyph"
 	"github.com/go-gui-org/go-gui/gui"
 
 	"github.com/Vilsol/klados/internal/native/look"
+	"github.com/Vilsol/klados/internal/native/widgets/editor"
 	"github.com/Vilsol/klados/internal/plugin/ui/model"
+	core "github.com/Vilsol/klados/internal/ui/editor"
 	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/panelview"
 )
@@ -19,54 +22,241 @@ func init() {
 }
 
 func (at Place) codeBlock(b *panelview.Block, d *model.BlockCode) gui.View {
-	id, language, text := at.ID(b.Key), panelview.Or(d.Language, ""), panelview.Or(d.Text, "")
-	named := panelview.Plain(title(d.Title))
-	label := named
+	k := string(b.Key)
+	t := listing{
+		of: b, k: k, title: panelview.Plain(title(d.Title)), language: panelview.Or(d.Language, ""), most: max(panelview.Or(d.MaxLines, 30), 1), wrap: panelview.Or(d.Wrap, false),
+		text: panelview.Or(d.Text, ""), version: panelview.Version(d), size: panelview.Or(d.Size, 0), lines: panelview.Or(d.Lines, 0),
+	}
+	if ask := at.Handlers().Text; ask != nil {
+		t.read = func(done func(string, error)) { ask(k, done) }
+	}
+	if t.version == "" {
+		t.cut = panelview.Or(d.Truncated, false)
+	}
+	return at.listing(at.ID(k), t)
+}
+
+// listing is a text as a code block shows it.
+type listing struct {
+	of              any // what of the model it is
+	k               string
+	title, language string
+	most            int // lines at first
+	wrap            bool
+	// text is all of it, or, with a version, the beginning, if that; read gives
+	// the whole then, which has so many bytes and lines, 0 if not known.
+	text, version string
+	read          panelview.ReadText
+	size, lines   int
+	cut           bool // not even the whole is all there was
+}
+
+// long is a text that was read.
+type long struct {
+	panelview.LongText
+	frame uint64
+	// The editor that shows all of it, and the version it has.
+	editor *editor.Editor
+	shows  string
+	lines  int // of the version counted
+	counts string
+}
+
+func (p *Panel) long(k string) *long {
+	l := p.longs[k]
+	if l == nil {
+		l = &long{}
+		p.longs[k] = l
+	}
+	l.frame = p.frame
+	return l
+}
+
+// maxSheet is the length up to which a text is laid out whole. A longer one is
+// shown by the editor, which looks only at the lines on the screen.
+const maxSheet = 16 << 10
+
+func (at Place) listing(id string, t listing) gui.View {
+	p, h, c := at.Panel, at.Handlers(), at.Colors
+	redraw := func() { p.w.InvalidateLayout() }
+	open, of := at.Memory().ShowAll(t.k), t.of
+	text, whole := t.text, t.version == ""
+	var l *long
+	if !whole {
+		l = p.long(t.k)
+		if wanted := open || t.text == ""; wanted {
+			l.Want(t.version, t.read, redraw)
+			whole = l.Of != "" // the last one until the new one is there
+		} else {
+			whole = l.Of == t.version
+		}
+		if whole {
+			text, of = l.Text, [2]any{t.of, l.Of}
+		}
+		if whole && t.lines == 0 {
+			if l.counts != l.Of {
+				l.lines, l.counts = panelview.Lines(l.Text), l.Of
+			}
+			t.lines = l.lines
+		}
+	} else {
+		t.lines, t.size = panelview.Lines(text), len(text)
+	}
+	head, complete := panelview.Beginning(text, t.most)
+	more := !whole || !complete
+	all := more && open
+
+	label := t.title
 	if label == "" {
-		if label = "Code"; language != "" && language != "text" {
-			label = "Code (" + panelview.Plain(language) + ")"
+		if label = "Code"; t.language != "" && t.language != "text" {
+			label = "Code (" + panelview.Plain(t.language) + ")"
 		}
 	}
-	most := max(panelview.Or(d.MaxLines, 30), 1)
-	lines := strings.Count(strings.TrimSuffix(text, "\n"), "\n") + 1
-	all := at.Memory().ShowAll(b.Key)
-	if lines <= most {
-		most = 0
-	}
-	show := most
-	if all {
-		show = 0
-	}
-	in := at
-	if named != "" {
+	in, framed := at, t.title != ""
+	if framed {
 		in = at.In(at.Width - 2)
 	}
-	out := []gui.View{in.code(id, b, text, language, label, show, panelview.Or(d.Wrap, false), named != "")}
-	var below []gui.View
-	if most > 0 {
-		says := "Show all " + strconv.Itoa(lines) + " lines"
-		if all {
-			says = "Show the first " + strconv.Itoa(most) + " lines"
+	var body gui.View
+	switch {
+	case !whole && t.text == "":
+		body = in.awaited(id, t, l.Failure == "")
+	case all && whole && (len(text) > maxSheet || t.lines > maxCode):
+		if l == nil {
+			if l = p.long(t.k); l.Text != text {
+				l.Text, l.Of, l.shows = text, "model", ""
+			}
 		}
-		below = append(below, at.showAll(id, b.Key, says, all))
+		body = in.edited(id, l, t, label, framed)
+	case all && whole:
+		body = in.code(id, of, text, t.language, label, true, t.wrap, framed)
+	default:
+		body = in.code(id, of, head, t.language, label, false, t.wrap, framed)
 	}
-	below = append(below, at.truncated(d.Truncated)...)
-	if named == "" {
-		return at.column(4, append(out, below...)...)
+
+	copies := func(w *gui.Window) {
+		do := func(text string) {
+			h.copy(p.w, text)
+			p.copied, p.copiedAt = id, p.opt.Now()
+			redraw()
+		}
+		if t.version == "" {
+			do(text)
+			return
+		}
+		l.Take(t.version, t.read, redraw, do)
 	}
-	if len(below) > 0 {
-		out = append(out, gui.Column(bare(gui.ContainerCfg{Padding: gui.NewPadding(2, 12, 4, 12), Spacing: gui.SpacingPx(4), Content: below})))
+	var below []gui.View
+	if more {
+		extent := panelview.Unit(float64(t.size), "bytes")
+		first := "part"
+		if t.lines > t.most {
+			extent, first = strconv.Itoa(t.lines)+" lines", strconv.Itoa(t.most)+" lines"
+		}
+		says := "Show all " + extent
+		if all {
+			says = "Show the first " + first
+		}
+		below = append(below, at.showAll(id, t.k, says, all, l != nil && l.Busy()))
+		if !framed && t.version != "" {
+			below[0] = at.fit(4, below[0], at.copySign(id, "the whole text", copies))
+		}
+	}
+	if l != nil && l.Failure != "" {
+		says := "It could not be read: " + l.Failure
+		if l.Late {
+			says = "It changed meanwhile and is read again with what is new."
+		}
+		below = append(below, at.group(gui.ContainerCfg{ID: id + ":failure", A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, Spacing: gui.SpacingPx(4)},
+			at.In(at.Width-24).Text(says, Ink{Color: c.Tones[list.Warn].Text}), at.pressed(id+":again", "Try again", "", "", func(w *gui.Window) {
+				l.Again()
+				l.Want(t.version, t.read, redraw)
+				w.InvalidateLayout()
+			})))
+	}
+	below = append(below, at.truncated(&t.cut)...)
+	if !framed {
+		return at.column(4, append([]gui.View{body}, below...)...)
+	}
+	size, language := "", t.language
+	if t.version != "" && t.size > 0 {
+		size = panelview.Unit(float64(t.size), "bytes")
 	}
 	if language == "text" {
 		language = "plain"
 	}
-	h := at.Handlers()
-	head := in.codeHead(id, named, func(w *gui.Window) { h.copy(w, text) }, language)
+	content := []gui.View{in.codeHead(id, t.title, copies, size, language), in.line(), body}
+	if len(below) > 0 {
+		content = append(content, gui.Column(bare(gui.ContainerCfg{Padding: gui.NewPadding(2, 12, 4, 12), Spacing: gui.SpacingPx(4), Content: below})))
+	}
 	return gui.Column(bare(gui.ContainerCfg{
-		Sizing: gui.FixedFit, Width: at.Width, Color: at.Colors.Surface, ColorBorder: at.Colors.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(8), Clip: true,
-		Content: append([]gui.View{head, in.line()}, out...),
+		Sizing: gui.FixedFit, Width: at.Width, Color: c.Surface, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(8), Clip: true, Content: content,
 	}))
 }
+
+// awaited is as high as the beginning of the text will be, so that nothing moves
+// when it comes.
+func (at Place) awaited(id string, t listing, comes bool) gui.View {
+	in := at.In(at.Width - 26)
+	lines := max(min(t.lines, t.most), 1)
+	s := memo(in, t.of, "awaited", func() sheet { return in.sheet(make([]panelview.Row, lines), false) })
+	cfg := gui.ContainerCfg{ID: id + ":awaited", Sizing: gui.FixedFit, Width: at.Width, Padding: gui.NewPadding(9, 13, 9, 13)}
+	blank := gui.RTF(gui.RTFCfg{RichText: gui.RichText{Runs: s.runs}, Mode: gui.TextModeMultiline})
+	if !comes {
+		return at.group(cfg, blank)
+	}
+	cfg.A11YRole, cfg.A11YState, cfg.A11YLabel = gui.AccessRoleImage, gui.AccessStateBusy, "Loading"
+	if at.overdue(id) {
+		blank = gui.Canvas(bare(gui.ContainerCfg{Sizing: gui.FitFit, Content: []gui.View{blank, at.Silent("Loading…", Ink{Color: at.Colors.Muted}, false)}}))
+	}
+	return at.group(cfg, blank)
+}
+
+// edited is all of a long text, as high as it is or most of the window.
+func (at Place) edited(id string, l *long, t listing, label string, framed bool) gui.View {
+	w, c := at.Window, at.Colors
+	text := func() string { return strings.TrimSuffix(panelview.Clean(l.Text), "\n") }
+	switch {
+	case l.editor == nil:
+		coloured := t.language == "yaml" || t.language == "json"
+		l.editor = editor.New(core.NewSession(text()), editor.Options{ID: id + ":code", Label: label, Plain: !coloured})
+		if t.wrap {
+			l.editor.SetWrap(w, true)
+		}
+	case l.shows != l.Of:
+		l.editor.S.Reload(text())
+		l.editor.Changed(w)
+	}
+	l.shows = l.Of
+	border := c.Border
+	switch {
+	case w.IsFocus(id + ":code"):
+		border = c.Accent
+	case framed:
+		border = gui.ColorTransparent
+	}
+	return gui.Column(bare(gui.ContainerCfg{
+		ID: id + ":scroll", Sizing: gui.FixedFixed, Width: at.Width, Height: min(at.tall(), l.editor.Height()+2), ColorBorder: border, SizeBorder: gui.BorderPx(1), Clip: true,
+		A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: label}, Content: []gui.View{l.editor.View(w)},
+	}))
+}
+
+// tall is how high a text may be before it scrolls.
+func (at Place) tall() float32 {
+	_, height := at.Window.WindowSize()
+	return max(float32(height)*0.7, 200)
+}
+
+// copySign copies a text, and says for a moment that it did.
+func (at Place) copySign(id, what string, do func(*gui.Window)) gui.View {
+	p, icon, says := at.Panel, "copy", "Copy "+what
+	if until := p.copiedAt.Add(copiedFor); p.copied == id && at.Now().Before(until) {
+		icon, says = "check", "Copied"
+		at.Until(until)
+	}
+	return at.sign(id+":copy", icon, says, true, gui.AccessStateNone, do)
+}
+
+const copiedFor = 1500 * time.Millisecond
 
 // codeHead has the name of a text, what there is to know of it, and its copy
 // button.
@@ -82,12 +272,16 @@ func (at Place) codeHead(id, name string, do func(*gui.Window), facts ...string)
 	content := append([]gui.View{in.sized(in.Width, in.Text(name, Ink{Mono: true, Bold: true}))}, after...)
 	return gui.Row(bare(gui.ContainerCfg{
 		Sizing: gui.FixedFit, Width: at.Width, Color: at.Colors.Hover, Padding: gui.NewPadding(4, 4, 4, 12), Spacing: gui.SpacingPx(8), VAlign: gui.VAlignMiddle,
-		Content: append(content, at.sign(id+":copy", "copy", "Copy "+name, true, gui.AccessStateNone, do)),
+		Content: append(content, at.copySign(id, name, do)),
 	}))
 }
 
-func (at Place) showAll(id, k, says string, all bool) gui.View {
-	return Press{ID: id + ":all", Role: gui.AccessRoleButton, Says: says, Padding: gui.NewPadding(3, 0, 3, 0), Do: func(w *gui.Window) {
+func (at Place) showAll(id, k, says string, all, busy bool) gui.View {
+	state := gui.AccessStateNone
+	if busy {
+		state = gui.AccessStateBusy
+	}
+	return Press{ID: id + ":all", Role: gui.AccessRoleButton, Says: says, State: state, Padding: gui.NewPadding(3, 0, 3, 0), Do: func(w *gui.Window) {
 		at.Memory().SetShowAll(k, !all)
 		w.InvalidateLayout()
 	}}.View(at, at.Silent(says, Ink{Color: at.Colors.Link}, false))
@@ -154,30 +348,23 @@ func (at Place) sheet(lines []panelview.Row, wrap bool) sheet {
 	return s
 }
 
-// code is lines of a text in a box that scrolls sideways, first of them or all.
-func (at Place) code(id string, of any, text, language, label string, first int, wrap, framed bool) gui.View {
+// code is a text in a box that scrolls sideways, and a tall one up and down.
+func (at Place) code(id string, of any, text, language, label string, tall, wrap, framed bool) gui.View {
 	in := at.In(at.Width - 26)
 	what := "code"
-	if first > 0 {
-		what = "first"
+	if tall {
+		what = "all of the code"
 	}
-	left := 0
 	s := memo(in, of, what, func() sheet {
 		lines := panelview.Code(text, language)
-		if first > 0 && len(lines) > first {
-			lines = lines[:first]
-		}
 		rows := make([]panelview.Row, min(len(lines), maxCode))
 		for i := range rows {
 			rows[i].Line = lines[i]
 		}
 		return in.sheet(rows, wrap)
 	})
-	if n := strings.Count(text, "\n") + 1; first == 0 && n > maxCode+1 {
-		left = n - maxCode
-	}
-	out := at.scrolled(id, label, in.lines(id, s, wrap), first == 0, framed)
-	if left > 0 {
+	out := at.scrolled(id, label, in.lines(id, s, wrap), tall, framed)
+	if left := panelview.Lines(text) - maxCode; left > 0 {
 		return at.column(4, out, at.Text(list.Count(left)+" more lines not shown", Ink{Color: at.Colors.Muted}))
 	}
 	return out
@@ -210,8 +397,7 @@ func (at Place) scrolled(id, label string, content gui.View, tall, framed bool) 
 		}
 	}
 	if tall {
-		_, height := at.Window.WindowSize()
-		cfg.ScrollMode, cfg.MaxHeight = gui.ScrollBoth, max(float32(height)*0.7, 200)
+		cfg.ScrollMode, cfg.MaxHeight = gui.ScrollBoth, at.tall()
 	}
 	return gui.Column(cfg)
 }
@@ -273,7 +459,7 @@ func (at Place) diff(b *panelview.Block, d *model.BlockDiff) gui.View {
 		if all {
 			says = "Show only changes"
 		}
-		out = append(out, at.showAll(id, b.Key, says, all))
+		out = append(out, at.showAll(id, b.Key, says, all, false))
 	}
 	return at.column(4, append(out, cut...)...)
 }

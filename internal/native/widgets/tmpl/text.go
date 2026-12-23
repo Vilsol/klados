@@ -91,7 +91,7 @@ func (at Place) richBlocks(next func() string, blocks []model.RichBlock, levels 
 			}
 			out = append(out, at.group(gui.ContainerCfg{Spacing: gui.SpacingPx(4), A11YRole: gui.AccessRoleList}, items...))
 		case model.RichBlockKindCode:
-			out = append(out, at.code(next(), b, panelview.Or(b.Text, ""), panelview.Or(b.Language, ""), "Code", 0, false, false))
+			out = append(out, at.code(next(), b, panelview.Or(b.Text, ""), panelview.Or(b.Language, ""), "Code", true, false, false))
 		case model.RichBlockKindQuote:
 			in := at.In(at.Width - 14)
 			in.Ink.Color = c.Muted

@@ -18,3 +18,14 @@ func (b *Backend) PreviewAction(ctx context.Context, req services.ActionRequest,
 	req.Client = clientName
 	once(ctx, b, func(ctx context.Context) services.ActionResult { return b.plugin.PreviewAction(ctx, req) }, fn)
 }
+
+func (b *Backend) PanelText(ctx context.Context, req services.PanelTextRequest, fn func(string, error)) {
+	type answer struct {
+		text string
+		err  error
+	}
+	once(ctx, b, func(context.Context) answer {
+		text, err := b.plugin.PanelText(req)
+		return answer{text, err}
+	}, func(a answer) { fn(a.text, a.err) })
+}
