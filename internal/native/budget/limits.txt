@@ -1,0 +1,52 @@
+# The budgets of docs/NATIVE_PORT_PLAN.md 8.5 that a machine without a GPU can
+# check: mise run native:budget. "took" is from the machine and the day when the
+# limit was set, a Ryzen 5 7600X.
+#
+# Allocations, sizes and commands are the same in every run, or nearly: their
+# limits are a third above. ms is the fastest of all rounds, by the clock, and cpu
+# what the process computed for one, in the best round: even so a busy machine
+# makes them up to twice as long, so their limits are four to ten times above,
+# or the budget (4 ms for a frame).
+#
+# If a change is worth more than its limit, raise the limit in the same commit and
+# say why there.
+
+# what                  limit   unit         took
+
+# From the start of the services to the frame with the list of clusters.
+start/ms                40      ms           5
+start/cpu               45      ms           8
+start/allocs            65000   allocations  48100
+start/KiB               16000   KiB          12100
+
+# With 100,000 pods open: what the heap has more than before, and how often the cluster
+# was asked for pods.
+list/heap               880     MiB          666
+list/requests           3       requests     2
+
+# A frame of that list at 4K, scrolled by 20 rows, and the same frame again.
+list/scroll/ms          4       ms           0.88
+list/scroll/cpu         6       ms           1.2
+list/scroll/allocs      6300    allocations  4740
+list/scroll/KiB         515     KiB          386
+list/scroll/commands    980     commands     735
+list/redraw/ms          1.8     ms           0.40
+list/redraw/cpu         2.6     ms           0.46
+list/redraw/allocs      3600    allocations  2690
+list/redraw/KiB         220     KiB          165
+
+# From the click on a pod in it to the frame with its page, on either tab.
+open/overview/ms        100     ms           9
+open/overview/cpu       150     ms           27
+open/overview/allocs    58000   allocations  44400
+open/overview/KiB       32500   KiB          24000
+open/yaml/ms            100     ms           12
+open/yaml/cpu           140     ms           26
+open/yaml/allocs        28000   allocations  20300
+open/yaml/KiB           31000   KiB          23200
+
+# From a key in a text of 1 MB to the frame that shows it.
+type/ms                 1.4     ms           0.32
+type/cpu                2.2     ms           0.36
+type/allocs             990     allocations  741
+type/KiB                71      KiB          53

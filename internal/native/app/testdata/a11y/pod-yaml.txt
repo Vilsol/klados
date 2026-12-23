@@ -1,0 +1,35 @@
+group "Pod pod-0000000"
+text "pod-0000000"
+button "Copy name"
+button "Give the object the whole page"
+button "Close the object"
+text "Pod"
+text "in"
+link "Namespace ns-000"
+text "of"
+text "ReplicaSet app-0000000-7d9c8b6f5"
+toolbar "Actions"
+button "Forward Port" (Klados was started read-only: port-forwards need --allow-writes) disabled
+group "Not possible: this preview was started without --allow-writes" live
+text "Not possible: this preview…"
+button "Delete" (this preview was started without --allow-writes) disabled
+button "Force Delete" (this preview was started without --allow-writes) disabled
+role-28 "What to show of the pod"
+tab "Overview"
+tab "Logs"
+tab "Terminal"
+tab "Events"
+tab "Metrics"
+tab "YAML" selected
+tab "Drift"
+button "Edit: this preview was started without --allow-writes" disabled
+button "Refresh"
+text "Read at ‹time›. Read-only: this preview was started without --allow-writes" live
+button "Copy"
+button "Save the YAML in a file"
+checkbox "Hide managedFields" checked
+checkbox "Indent guides" checked
+checkbox "Word wrap"
+textarea "YAML of Pod pod-0000000" (208 lines) read-only focused
+scrollbar "Scroll up and down"
+scrollbar "Scroll sideways"

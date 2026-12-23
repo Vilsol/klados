@@ -1,0 +1,8 @@
+dialog "Choose columns"
+textbox "Find a column" focused
+list "Matches"
+item "Name, pinned" selected
+item "Namespace, shown" selected
+button "Reset the columns, their widths and the sort"
+button "Compact rows"
+text "Enter, Space or a click: show or hide"

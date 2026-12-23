@@ -29,7 +29,7 @@ func walk(l *gui.Layout, clipped bool, visit func(s *gui.Shape, clipped bool)) {
 
 // Nothing leaves the panel, whatever its width. The pictures of this test are
 // the native half of the gallery (mise run ui:gallery has the web's): with
-// NATIVE_SCREENSHOTS=<dir>, and fonts (nix develop "path:$PWD/spikes/nativeui#gogui").
+// NATIVE_SCREENSHOTS=<dir>.
 func TestGallery(t *testing.T) {
 	pictures := os.Getenv("NATIVE_SCREENSHOTS") != ""
 	defer gui.SetTheme(gui.CurrentTheme())

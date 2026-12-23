@@ -1,0 +1,92 @@
+splitter "Width of the sidebar" (232 pixels. Left and Right change it, Home makes it as it was at first)
+group "2 objects selected" live
+button "Clear the selection"
+button "Delete"
+button "What else can be done"
+textbox "Filter Pods"
+text "30 items"
+text "Live"
+button "Saved filters"
+button "Export"
+button "Create an object of this kind"
+button "Choose columns"
+grid "Pods" (30 items, Live)
+checkbox "Clear the selection" checked
+button "Name" (not sorted, pinned, column 1 of 8)
+button "Namespace" (not sorted, column 2 of 8)
+button "Ready" (not sorted, column 3 of 8)
+item "pod-0000029" (pod-0000029, Namespace ns-002, Ready 2/2, Containers app healthy, sidecar healthy, Status Running, Restarts 0, Controlled By ReplicaSet, in the selection)
+item "pod-0000028" (pod-0000028, Namespace ns-001, Ready 2/2, Containers app healthy, sidecar healthy, Status Running, Restarts 0, Controlled By ReplicaSet, in the selection) selected
+scrollbar "Scroll up and down"
+scrollbar "Scroll sideways"
+splitter "Width of the object" (521 pixels. Left and Right change it, Home makes it as it was at first)
+group "Pod pod-0000000"
+text "pod-0000000"
+button "Copy name"
+button "Give the object the whole page"
+button "Close the object"
+text "Pod"
+text "in"
+link "Namespace ns-000"
+text "of"
+text "ReplicaSet app-0000000-7d9c8b6f5"
+toolbar "Actions"
+button "Forward Port"
+button "Delete"
+button "Force Delete"
+role-28 "What to show of the pod"
+tab "Overview" selected
+tab "Logs"
+tab "Terminal"
+tab "Events"
+tab "Metrics"
+tab "YAML"
+tab "Drift"
+group "Overview of Pod pod-0000000"
+group "Details"
+text "Owners"
+button "ReplicaSet app-0000000-7d9c8b6f5" (This cluster does not serve ReplicaSet) disabled
+group "Namespace"
+link "ns-000"
+button "Copy ns-000"
+group "Node"
+link "node-0000000"
+button "Copy node-0000000"
+group "Status"
+text "Running"
+button "Copy Running"
+group "Pod IP"
+text "10.1.0.0"
+button "Copy 10.1.0.0"
+group "Ready"
+text "2/2"
+button "Copy 2/2"
+group "Age"
+text "‹age›" (1 Jan 2026, ‹time›)
+button "Copy ‹date›"
+group "Service Account"
+text "default"
+button "Copy default"
+group "QoS Class"
+text "Burstable"
+button "Copy Burstable"
+group "Priority"
+group "Restart Policy"
+splitter "Height of the bottom panel" (300 pixels. Up and Down change it)
+group "Bottom panel"
+role-28 "Tabs of the bottom panel"
+tab "Terminal of pod-0000000, app, prod" selected
+button "Close Terminal of pod-0000000, app, prod"
+button "Open the tab in a window of its own"
+button "Give the bottom panel all the room"
+button "Close the bottom panel to its tabs"
+button "Shell: bash" selected
+button "Shell: sh"
+button "Shell: zsh"
+text "in"
+button "Container: app"
+group "Nothing runs in the pod until you open a shell. What you do there changes the container." live
+button "Open bash in app" selected focused
+link "Connection: connected. What can be done"
+text "·  Kubernetes v1.35.0-klados-synthetic"
+text "?: the keys"

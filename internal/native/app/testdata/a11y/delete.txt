@@ -1,0 +1,10 @@
+dialog "Delete app-0000000"
+text "Deletes ns-000/app-0000000 in cluster prod. This cannot be undone."
+text "What it owns"
+button "Background: This is deleted at once, and what it owns after it." selected
+button "Foreground: What it owns is deleted first; this stays until that is gone."
+button "Orphan: What it owns stays, without an owner."
+text "This is deleted at once, and what it owns after it."
+checkbox "Force (grace period 0)"
+button "Cancel" focused
+button "Delete" selected

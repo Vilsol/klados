@@ -1,0 +1,3 @@
+dialog "Saved filters"
+textbox "Find a saved filter" focused
+text "Nothing is saved for this kind. Type a filter above the list first, then save it here."
