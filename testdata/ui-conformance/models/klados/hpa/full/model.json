@@ -109,6 +109,7 @@
                   "t": "text",
                   "text": "cpu",
                   "mono": true,
+                  "maxLines": 0,
                   "sort": "cpu"
                 },
                 {
@@ -138,6 +139,7 @@
                   "t": "text",
                   "text": "memory",
                   "mono": true,
+                  "maxLines": 0,
                   "sort": "memory"
                 },
                 {
@@ -167,6 +169,7 @@
                   "t": "text",
                   "text": "requests_per_second",
                   "mono": true,
+                  "maxLines": 0,
                   "sort": "requests_per_second"
                 },
                 {
@@ -196,6 +199,7 @@
                   "t": "text",
                   "text": "queue_depth",
                   "mono": true,
+                  "maxLines": 0,
                   "sort": "queue_depth"
                 },
                 {
@@ -225,6 +229,7 @@
                   "t": "text",
                   "text": "sqs_messages",
                   "mono": true,
+                  "maxLines": 0,
                   "sort": "sqs_messages"
                 },
                 {

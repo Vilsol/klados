@@ -5,7 +5,7 @@
         "NotTerminating"
       ]},
       {"role":"listitem","children":[
-        "PriorityClass"
+        "PriorityClass in (high)"
       ]}
     ]}
   ]},

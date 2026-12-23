@@ -12,23 +12,21 @@
         {
           "t": "fields",
           "k": "0.0",
-          "layout": "grid",
+          "layout": "stack",
           "items": [
             {
               "label": "Selector",
               "value": {
-                "t": "labels",
+                "t": "chips",
                 "items": [
                   {
-                    "key": "app",
-                    "value": "web"
+                    "text": "app=web"
                   },
                   {
-                    "key": "tier",
-                    "value": "frontend"
+                    "text": "tier=frontend"
                   }
                 ],
-                "filterLink": false
+                "copy": "app=web,tier=frontend"
               }
             },
             {
