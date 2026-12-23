@@ -256,16 +256,12 @@ func (at Place) dialogButtons(d *dialogView, blocked string, saved bool) gui.Vie
 		if label = or(title(m.SubmitLabel), title(&m.Submit.Label)); d.Running {
 			label = "Working…"
 		}
-		if why = d.off(p); why == blocked || why == d.Form.ReadOnly {
-			why = ""
+		if why = d.off(p); why == blocked {
+			why = "" // which stands above all of it
 		}
 		buttons = append(buttons, half.formButton(v.id+":forward", label, or(blocked, d.off(p)), panelview.Or(m.Submit.Intent, "") == model.ActionIntentDanger, true, d.Running, panelview.Or(m.Submit.Icon, ""), forward))
 	}
-	row := gui.Row(bare(gui.ContainerCfg{HAlign: gui.HAlignRight, Content: []gui.View{at.fit(8, buttons...), v.told()}}))
-	if why == "" {
-		return row
-	}
-	return at.column(6, at.wrapped(why, Ink{Color: at.Colors.Muted}, gui.TextAlignRight, ""), row)
+	return v.buttons(at, why, buttons...)
 }
 
 // off is why the dialog cannot be submitted, "" if it can.

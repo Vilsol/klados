@@ -12,7 +12,7 @@ import (
 )
 
 // maxEntries bounds the rows that are drawn, whatever the model says.
-const maxEntries = 200
+const maxEntries = 100
 
 func (v *formView) rowID(f *panelview.Field, n int, part string) string {
 	return fmt.Sprintf("%s:input-%d-%s", v.place(f.ID), n, part)

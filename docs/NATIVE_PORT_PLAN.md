@@ -1177,11 +1177,11 @@ the old panels with its browser checks green; detail checks green.
 | N4.7 | `table` with rows (sort, filter, windows, expanded rows, `paged`) and `conditions`, which is one (`panelview/table.go`, `table.go`) | done; a paged table is drawn as one with rows until `SetPanelWindow` (T14) |
 | N4.8 | `table` over a view, on `widgets/list`; registers as `viewTable` | open |
 | N4.9 | `list`, `steps`, `timeline` (`collections.go`), `tree` | done; a `tree` with `roots` only, as its sources are T44's |
-| N4.10 | `form` with the 15 inputs, and the `dialog` of a model | open |
+| N4.10 | `form` with the 15 inputs, and the `dialog` of a model with its steps (`panelview/forms*.go`; `form*.go`, `dialog.go`; the window: `app/dialog.go`) | done; a `code` input has no completion or checks from its `schema`, and dates are typed, without a calendar |
 | N4.11 | Host blocks: `metadata`, `related`, `events` (`host.go`, `internal/ui/detail`), code with a `source`, `yaml`, `logs` and `terminal`. This is N4.15 | the first three done (7.7.3); the others open: `yaml` on `widgets/yamlview`, `logs` on `widgets/podlogs` |
 | N4.12 | `chart` (this is N6.5) | open, stage 6 |
 
-N4.8, N4.10 and the rest of N4.11 can run at the same time: each adds a file of its own to
+N4.8 and the rest of N4.11 can run at the same time: each adds a file of its own to
 `widgets/tmpl` and registers its blocks there. N4.13 needs none of them.
 
 **How to add a block.** In a new file:
@@ -1260,13 +1260,54 @@ content = append(content, toasts.Views(w)...)                           // last 
   window. The binary loads no plugins (7.7.3), and klados' own templates have no
   action yet, so nobody can click any of it there.
 
+**Forms and dialogs** do what PLUGIN_UI.md 4.8.4 and 4.9.1 say. `panelview.Form` and
+`panelview.Dialog` have the drafts, what goes to klados and when, what is wrong and
+where, and the step shown. What the window checks while somebody types are klados'
+own checks (`ui.CheckInput`), so both say it in the same words.
+
+```go
+opt.Input = live.SetInput        // backend.Panel: what is typed, answered by a model with its inputRev
+opt.Sources = tmpl.Sources{…}    // namespaces, objects of a view, a file from the disk
+opt.Frame = &tmpl.Frame{…}       // only for the panel of a dialog: its window
+panel.Reopened()                 // the panel was opened again: it gets what was typed once more
+```
+
+- **A control** gets a `control`: its field, ID, name, description (what is wrong, why
+  it is off, its help), and whether it hides its text. A new input type is a case in
+  `control.draw`. The ID of a field is that of what is around it, and all that is in it
+  begins with that and a ":", by which `follow` knows which field has the keyboard.
+- **A dialog** is one of the toolkit's, which has one at a time: for klados' question, or
+  a file dialog that the toolkit draws itself, it goes aside, and its picture stays under
+  the question. "Discard what you entered?" is asked inside it.
+- **Read-only**, as this client is unless told otherwise: inputs can be filled in, and
+  the submit is off, with the reason. The web has everything off. An input that the
+  template disables stays off, for which klados gives its reason and not that of the
+  cluster.
+- **A secret** is bullets on the screen and for a screen reader (go-gui gave the text
+  itself to the accessibility bus: `patches/0003-password-name.patch`), and is not
+  copied while it is hidden. The eye shows it for a minute.
+- **Typed and not sent**: a form in a tab is asked about before the object is closed
+  (`App.stays`), as an edit of the YAML is; the web drops it.
+- What the keyboard comes to is scrolled into sight, in every panel (`Panel.sight`):
+  the toolkit does not.
+- Ctrl+Enter submits from anywhere in a form. It is a command of the window, since a
+  text of several lines would take it.
+- Enter in the list of a `resourcePicker` waits for the search it belongs to, so it
+  cannot take an object of the search before.
+
+`TestAUserAtAForm` fills in every type with the keyboard and submits it to a synthetic
+cluster; `TestAUserAtADialogOfATemplate` does a flow, with its question and undo.
+As the binary loads no plugins (7.7.3) and klados' own templates have no form, nobody
+sees one there yet.
+
 **What the toolkit forces** (the comment above `TestConformance` is the list the
 test applies): fewer roles, no heading levels, no separators, no state that is
 "not expanded" or "not checked"; a paragraph is one text with its links after it;
 removed and added lines have "−" and "+" in the text; a tile reads value first;
 the order of a column is in the description of its button; a cell of a table has
-the name of what is in it; the current step is a selected one. 83 of the models
-pass whole; what the others lack is N4.8, N4.10 and the rest of N4.11.
+the name of what is in it; the current step is a selected one; what is chosen in a
+list is in the description of its button. What some models still lack is N4.8 and the
+rest of N4.11.
 
 **The suite has no model** with an `icon`, `image`, `labels` or `secret` value
 (only `values.svelte.test.ts` and the tests of `widgets/tmpl` check them). Both
@@ -1294,7 +1335,9 @@ something: `Decode` could move off it. The same model again costs nothing.
 **Pictures**: `NATIVE_SCREENSHOTS=<dir>` with `TestGallery` in the shell with
 fonts, every model at 280 and 1,280 px in both themes and at 3,840 px dark, to
 hold against those of `mise run ui:gallery`; `TestGalleryOfActions` adds an open
-menu, a question with its preview, and the toasts.
+menu, a question with its preview, and the toasts, `TestGalleryOfForms` a list to
+choose from and a refused form, and `TestGalleryOfDialogs` (in `app`) a dialog in the
+window.
 
 #### 7.7.2 The built-in templates: the way they are shipped, and the 27 rows
 
@@ -1404,7 +1447,7 @@ Enter in the list goes into the tab, Ctrl+E edits the YAML from any tab.
 only: an answer to two processes sharing one plugin's storage (the comment of
 `internal/ui/boot`); `Site.Access` from the manifest, as the blocks check it; their tabs
 in the bar, by `order` and after `when` (`ui.Slot.Depends` takes an open panel to
-know); the other slots; images (`Handlers.Asset`); forms and dialogs (N4.10).
+know); the other slots; images (`Handlers.Asset`).
 
 **Otherwise than on the web.** Namespace, node, service account, service and
 volume of an overview are links, and badges have the colour of their word. A

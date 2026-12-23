@@ -25,38 +25,42 @@ func input(id, kind, more string) string {
 	return `{"t":"input","k":"0:` + id + `","id":"` + id + `","type":"` + kind + `","label":"The ` + id + `"` + more + `}`
 }
 
-// hostileForm are inputs that mean harm.
-func hostileForm() string {
+// Inputs that mean harm: too many choices, rows and fields, long texts, values of
+// other types, forms in forms.
+func TestHostileForm(t *testing.T) {
 	same := func(n int, item string) string { return strings.TrimSuffix(strings.Repeat(item+",", n), ",") }
-	var options, pairs []string
+	var options, pairs, fields []string
 	for i := range 10_000 {
 		options = append(options, fmt.Sprintf(`{"value":"v%d","label":"\u202eOption %d","description":"d"}`, i, i))
 		pairs = append(pairs, fmt.Sprintf(`"k%d":"v"`, i))
 	}
-	many, long := `"options":[`+strings.Join(options, ",")+`]`, strings.Repeat("long ", 1<<20/5)
-	deep := strings.Repeat(`{"t":"section","k":"s","title":"d","blocks":[`, 300) + formOf("deep", "", input("a", "text", "")) + strings.Repeat(`]}`, 300)
-	return formOf("0", `"errors":[`+same(100, `"`+long[:5000]+`"`)+`],`,
-		input("a", "select", many), input("b", "select", `"style":"radio",`+many), input("c", "multiSelect", `"style":"checkboxes","value":[`+same(5000, `"v1"`)+`],`+many),
-		input("d", "text", `"value":"`+long+`","help":"`+long+`"`), input("e", "textarea", `"rows":1000000,"value":"`+long+`"`), input("f", "code", `"language":"yaml","value":"`+long+`"`),
-		input("g", "code", `"language":"yaml","value":"`+strings.Repeat(`a: b\n`, 200_000)+`"`), input("h", "keyValue", `"value":{`+strings.Join(pairs, ",")+`}`), input("i", "stringList", `"value":[`+same(10_000, `"x"`)+`]`),
-		input("j", "number", `"value":1e308,"min":"x","max":{},"step":-1e308`), input("k", "quantity", `"value":{},"unit":"parsecs"`), input("l", "duration", `"value":7`), input("m", "datetime", `"value":"0000","min":[]`),
-		input("n", "file", `"value":7,"accept":[`+same(500, `".x"`)+`],"maxSize":-1`), input("o", "resourcePicker", `"value":[{},7,{"name":"`+long[:9000]+`"}],"view":{"gvr":7}`), input("p", "namespacePicker", `"value":{}`),
-		input("q", "hologram", `"value":7`), input("q", "toggle", `"value":"yes"`), input("r", "toggle", `"state":"melted","error":"\u0000`+long[:9000]+`"`), `7`, `{"t":"input"}`,
-	) + `,` + formOf("many", "", strings.Split(same(3000, input("x", "text", "")), ",{")[0]) + `,` + deep + `,{"t":"form","k":"none"},{"t":"text","k":"end","text":"the end"}`
-}
-
-func TestHostileForm(t *testing.T) {
-	data := page(hostileForm())
+	for i := range 3000 {
+		fields = append(fields, input(fmt.Sprint("x", i), "text", ""))
+	}
+	many, long, longest := `"options":[`+strings.Join(options, ",")+`]`, strings.Repeat("long ", 2000), strings.Repeat("long ", 1<<20/5)
+	draw := func(name string, width int, forms string) *rig {
+		r := newRig(t, width, 600, page(forms+`,{"t":"text","k":"end","text":"the end"}`))
+		testza.AssertNil(t, r.hears(gui.AccessRoleGroup, "This part could not be shown"), name)
+		testza.AssertTrue(t, r.reads("the end"), name)
+		testza.AssertLess(t, len(r.w.Renderers()), 20_000, name)
+		return r
+	}
 	for _, width := range []int{40, 280, 1600} {
-		r := newRig(t, width, 600, data)
-		testza.AssertNil(t, r.hears(gui.AccessRoleGroup, "This part could not be shown"))
-		testza.AssertTrue(t, r.reads("the end"))
-		testza.AssertLess(t, len(r.w.Renderers()), 40_000)
+		r := draw("choices", width, formOf("0", "", input("a", "select", many), input("b", "select", `"style":"radio",`+many), input("c", "multiSelect", `"style":"checkboxes","value":[`+same(5000, `"v1"`)+`],`+many)))
 		r.click("panel:0:a:input")
 		testza.AssertNotNil(t, r.hears(gui.AccessRoleTextField, "Find in The a"))
-		testza.AssertLess(t, r.counts(gui.AccessRoleListItem), 200, "only the lines in sight, and the errors")
+		testza.AssertLess(t, r.counts(gui.AccessRoleListItem), 50, "only the lines in sight")
 		inside(t, r, fmt.Sprintf("a menu at %d", width))
+		draw("rows", width, formOf("0", "", input("a", "keyValue", `"value":{`+strings.Join(pairs, ",")+`}`), input("b", "stringList", `"value":[`+same(10_000, `"x"`)+`]`)))
+		draw("fields", width, formOf("0", `"errors":[`+same(100, `"`+long+`"`)+`],`, fields...))
+		draw("types", width, formOf("0", "",
+			input("a", "number", `"value":1e308,"min":"x","max":{},"step":-1e308`), input("b", "quantity", `"value":{},"unit":"parsecs"`), input("c", "duration", `"value":7`), input("d", "datetime", `"value":"0000","min":[]`),
+			input("e", "file", `"value":7,"accept":[`+same(500, `".x"`)+`],"maxSize":-1`), input("f", "resourcePicker", `"value":[{},7,{"name":"`+long+`"}],"view":{"gvr":7}`), input("g", "namespacePicker", `"value":{}`),
+			input("h", "hologram", `"value":7`), input("h", "toggle", `"value":"yes"`), input("i", "toggle", `"state":"melted","error":"\u0000`+long+`"`), input("j", "textarea", `"rows":1000000`), `7`, `{"t":"input"}`,
+		)+`,`+strings.Repeat(`{"t":"section","k":"s","title":"d","blocks":[`, 300)+formOf("deep", "", input("a", "text", ""))+strings.Repeat(`]}`, 300)+`,{"t":"form","k":"none"}`)
 	}
+	// klados gives back no text over 64 KiB, but for what its editor is made for.
+	draw("long texts", 280, formOf("0", "", input("a", "textarea", `"value":"`+longest[:100_000]+`","help":"`+longest+`"`), input("b", "code", `"language":"yaml","value":"`+longest+`"`), input("c", "code", `"language":"yaml","value":"`+strings.Repeat(`a: b\n`, 1<<20/5)+`"`)))
 }
 
 // Dialogs mean harm too.

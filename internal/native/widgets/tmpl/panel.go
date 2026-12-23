@@ -197,9 +197,9 @@ func (p *Panel) window() panelview.Window {
 }
 
 func (p *Panel) after(d time.Duration, fn func()) (stop func()) {
-	on := true
+	on, w := true, p.w
 	t := time.AfterFunc(d, func() {
-		p.w.QueueCommand(func(*gui.Window) {
+		w.QueueCommand(func(*gui.Window) {
 			if on {
 				fn()
 			}

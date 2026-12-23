@@ -2,6 +2,7 @@ package tmpl
 
 import (
 	"cmp"
+	"fmt"
 	"maps"
 	"math"
 	"slices"
@@ -149,9 +150,7 @@ func (at Place) form(b *panelview.Block, d *model.BlockForm) gui.View {
 		if v.busy {
 			label = "Working…"
 		}
-		out = append(out, gui.Row(bare(gui.ContainerCfg{HAlign: gui.HAlignRight, Content: []gui.View{
-			at.formButton(id+":submit", label, v.off(submit), panelview.Or(submit.Intent, "") == model.ActionIntentDanger, true, v.busy, panelview.Or(submit.Icon, ""), v.enter), v.told(),
-		}})))
+		out = append(out, v.buttons(at, v.off(submit), at.formButton(id+":submit", label, v.off(submit), panelview.Or(submit.Intent, "") == model.ActionIntentDanger, true, v.busy, panelview.Or(submit.Icon, ""), v.enter)))
 	}
 	return at.group(gui.ContainerCfg{Spacing: gui.SpacingPx(16)}, out...)
 }
@@ -253,17 +252,21 @@ func (at Place) readOnly(why string) gui.View {
 	return at.box(list.Warn, gui.ContainerCfg{A11YRole: gui.AccessRoleGroup}, at.Icon("lock", "", 16, at.Colors.Warn), at.In(at.Width-50).Text(why, Ink{Size: medium, Color: at.Colors.Tones[list.Warn].Text}))
 }
 
-func (v *formView) errors(at Place, errors []string) (out []gui.View) {
-	c := at.Colors
-	if len(errors) > 0 {
-		in := at.In(at.Width - 26)
-		lines := make([]gui.View, len(errors))
-		for i, e := range errors {
-			lines[i] = in.group(gui.ContainerCfg{A11YRole: gui.AccessRoleListItem}, in.Text(panelview.Head(e, maxText), Ink{Size: medium, Color: c.Tones[list.Bad].Text}))
-		}
-		out = append(out, at.box(list.Bad, gui.ContainerCfg{}, in.group(gui.ContainerCfg{A11YRole: gui.AccessRoleList, Spacing: gui.SpacingPx(4)}, lines...)))
+// errors are those that belong to no field, no more of them than somebody reads.
+func (v *formView) errors(at Place, errors []string) []gui.View {
+	const most = 20
+	if len(errors) == 0 {
+		return nil
 	}
-	return out
+	if more := len(errors) - most; more > 0 {
+		errors = append(errors[:most:most], fmt.Sprintf("%d more", more))
+	}
+	in := at.In(at.Width - 26)
+	lines := make([]gui.View, len(errors))
+	for i, e := range errors {
+		lines[i] = in.group(gui.ContainerCfg{A11YRole: gui.AccessRoleListItem}, in.Text(panelview.Head(e, 2000), Ink{Size: medium, Color: at.Colors.Tones[list.Bad].Text}))
+	}
+	return []gui.View{at.box(list.Bad, gui.ContainerCfg{}, in.group(gui.ContainerCfg{A11YRole: gui.AccessRoleList, Spacing: gui.SpacingPx(4)}, lines...))}
 }
 
 // told is what a screen reader hears, without a place on the screen.
@@ -274,10 +277,20 @@ func (v *formView) told() gui.View {
 	return gui.Row(bare(gui.ContainerCfg{ID: v.id + ":said", Sizing: gui.FixedFixed, A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: v.said}}))
 }
 
+// buttons are those below a form, under why the last is off, unless the form
+// says so above it.
+func (v *formView) buttons(at Place, why string, buttons ...gui.View) gui.View {
+	row := gui.Row(bare(gui.ContainerCfg{HAlign: gui.HAlignRight, Content: []gui.View{at.fit(8, buttons...), v.told()}}))
+	if why == "" || why == v.form.ReadOnly {
+		return row
+	}
+	return at.column(6, at.wrapped(why, Ink{Color: at.Colors.Muted}, gui.TextAlignRight, ""), row)
+}
+
 // formButton is one below a form.
 func (at Place) formButton(id, label, off string, danger, primary, busy bool, icon string, do func(*gui.Window)) gui.View {
 	c := at.Colors
-	press := Press{ID: id, Role: gui.AccessRoleButton, Says: panelview.Clean(label), More: off, Off: off != "" || busy, Radius: 4, Border: c.Border, Hot: c.Hover, Gap: 6, Padding: gui.NewPadding(6, 12, 6, 12), Do: do}
+	press := Press{ID: id, Role: gui.AccessRoleButton, Says: panelview.Clean(label), Tells: off, Off: off != "" || busy, Radius: 4, Border: c.Border, Hot: c.Hover, Gap: 6, Padding: gui.NewPadding(6, 12, 6, 12), Do: do}
 	ink := Ink{Size: medium, Color: c.Fg}
 	switch {
 	case off != "":
@@ -309,9 +322,12 @@ func (v *formView) place(field string) string {
 // wide are the inputs that take a whole line of a grid.
 var wide = []model.InputType{model.InputTypeTextarea, model.InputTypeCode, model.InputTypeKeyValue, model.InputTypeStringList}
 
+// maxFields is more than klados lets a form have.
+const maxFields = 60
+
 func (v *formView) fields(at Place, fields []*panelview.Field, grid bool) gui.View {
 	all := len(fields)
-	fields = fields[:min(all, maxDrawn)]
+	fields = fields[:min(all, maxFields)]
 	v.follow(at.Window, fields)
 	columns := 1
 	if grid {
@@ -332,8 +348,8 @@ func (v *formView) fields(at Place, fields []*panelview.Field, grid bool) gui.Vi
 		lines = append(lines, at.cells(columns, 16, 16, func(i int, at Place) []gui.View { return []gui.View{v.field(at, some[i])} }, len(some)))
 		i = n
 	}
-	if all > maxDrawn {
-		lines = append(lines, at.Text(list.Count(all-maxDrawn)+" more inputs are not shown", Ink{Color: at.Colors.Muted}))
+	if all > maxFields {
+		lines = append(lines, at.Text(list.Count(all-maxFields)+" more inputs are not shown", Ink{Color: at.Colors.Muted}))
 	}
 	v.settleFocus(at.Window)
 	return at.column(16, lines...)
