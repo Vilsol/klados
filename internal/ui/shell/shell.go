@@ -19,6 +19,7 @@ import (
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/ui/backend"
 	"github.com/Vilsol/klados/internal/ui/events"
+	"github.com/Vilsol/klados/internal/ui/panelview"
 	"github.com/Vilsol/klados/internal/ui/state"
 )
 
@@ -79,6 +80,8 @@ type Options struct {
 	RowHeight, CompactRowHeight float32
 	// Gutter of the lists (list.Options).
 	Gutter float32
+	// Columns are those that plugins add to the lists of a kind, nil for none.
+	Columns func(gvr string) []panelview.PluginColumn
 }
 
 // Shell is the state of the window.

@@ -1,6 +1,7 @@
 package look
 
 import (
+	"cmp"
 	"time"
 
 	"github.com/go-gui-org/go-glyph"
@@ -117,7 +118,9 @@ type Button struct {
 	Disabled bool
 	// Off is why it does nothing now. Unlike one that is Disabled it can be
 	// reached, and says so.
-	Off      string
+	Off string
+	// Hint is what else there is to say of one that is on.
+	Hint     string
 	MinWidth float32
 	// Icon stands before the Label.
 	Icon string
@@ -182,7 +185,7 @@ func (b Button) View(c *Colors) gui.View {
 			ID: b.ID, Sizing: gui.FitFit, Disabled: b.Disabled, Focusable: true, ClickOnEnter: true, ClickOnSpace: true, OnKeyDown: NoRepeat,
 			Color: colors.Base, ColorBorder: colors.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4), Padding: gui.NewPadding(4, 10, 4, 10),
 			Spacing: gui.SpacingPx(6), VAlign: gui.VAlignMiddle, Hover: gui.HoverStyle{Color: colors.Hover, Cursor: gui.CursorPointingHand},
-			A11YRole: gui.AccessRoleButton, A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: b.Says, A11YDescription: b.Off}, Content: content,
+			A11YRole: gui.AccessRoleButton, A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: b.Says, A11YDescription: cmp.Or(b.Off, b.Hint)}, Content: content,
 			AmendLayout: func(ctx gui.EventCtx) {
 				if ctx.Window.IsFocus(b.ID) {
 					ctx.Layout.Shape.ColorBorder = colors.BorderFocus
@@ -196,7 +199,7 @@ func (b Button) View(c *Colors) gui.View {
 	}
 	return gui.Button(gui.ButtonCfg{
 		ID: b.ID, Disabled: b.Disabled, MinWidth: b.MinWidth, Colors: colors, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(4),
-		Padding: gui.NewPadding(4, 10, 4, 10), A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: b.Says, A11YDescription: b.Off},
+		Padding: gui.NewPadding(4, 10, 4, 10), A11YState: state, A11YCfg: gui.A11YCfg{A11YLabel: b.Says, A11YDescription: cmp.Or(b.Off, b.Hint)},
 		Content: content,
 		OnClick: func(ctx gui.EventCtx) {
 			if ctx.Consume(); b.Off == "" {

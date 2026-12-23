@@ -50,7 +50,7 @@ func (a *App) openPanel(p *page, tab detail.Tab) *panelTab {
 
 // rest does no more work until the next View.
 func (t *panelTab) rest() {
-	t.look(false)
+	t.look(t.tab.Depends) // nothing else says when such a tab comes or goes
 	t.p.Rest()
 }
 
@@ -154,6 +154,9 @@ func (t *panelTab) View(w *gui.Window) gui.View {
 		t.p.High = max(float32(height)-250, 200)
 	}
 	content := []gui.View{t.p.View(w)}
+	if t.tab.ID == detail.Overview {
+		content = append(content, t.a.fieldsOf(w, c, o, t.p.Width)...)
+	}
 	if text, again := t.note(); text != "" {
 		n := note(t.id+"-note", text, list.Warn, c)
 		if again {

@@ -17,6 +17,7 @@ import (
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/ui/detail"
 	"github.com/Vilsol/klados/internal/ui/list"
+	"github.com/Vilsol/klados/internal/ui/plugins"
 	"github.com/Vilsol/klados/internal/ui/shell"
 	core "github.com/Vilsol/klados/internal/ui/yamlview"
 )
@@ -126,7 +127,7 @@ func (a *App) showPage(w *gui.Window) {
 	if o.Detail.Descriptor == nil {
 		return
 	}
-	p.tabs = a.tabsOf(o.Detail.Descriptor)
+	p.tabs = a.pluginTabs(p, a.tabsOf(o.Detail.Descriptor))
 	if !p.has(p.on) {
 		on := a.chosen[o.ID.GVR]
 		if !p.has(on) {
@@ -317,12 +318,16 @@ func (a *App) tabBar(w *gui.Window, p *page, on string, c *look.Colors, width fl
 			line, ink, state = c.Accent, c.Fg, gui.AccessStateSelected
 		}
 		clear := c.Bg.WithOpacity(0)
+		content, from := []gui.View{look.Small(t.Label, ink)}, ""
+		if t.Template != "" {
+			content, from = append(content, markOf(c)), plugins.Mark(t.Plugin)
+		}
 		items[i] = gui.Column(gui.ContainerCfg{
 			Sizing: gui.FitFit, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Content: []gui.View{
 				gui.Button(gui.ButtonCfg{
 					ID: tabID + t.ID, Padding: gui.NewPadding(4, 12, 4, 12), SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(3), A11YRole: gui.AccessRoleTabItem, A11YState: state,
 					Colors:  gui.ColorSet{Base: clear, Hover: c.Hover, Click: c.Hover, Focus: clear, Border: clear, BorderFocus: c.Accent},
-					A11YCfg: gui.A11YCfg{A11YLabel: t.Label}, Content: []gui.View{look.Small(t.Label, ink)},
+					A11YCfg: gui.A11YCfg{A11YLabel: t.Label, A11YDescription: from}, Content: content,
 					OnClick: func(ctx gui.EventCtx) {
 						a.choose(ctx.Window, t.ID)
 						ctx.Consume()

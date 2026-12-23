@@ -13,6 +13,7 @@ import (
 	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/ui/backend"
+	"github.com/Vilsol/klados/internal/ui/panelview"
 )
 
 // The slots of templates (docs/PLUGIN_UI.md, 4.11).
@@ -89,6 +90,17 @@ func (s *Store) In(slot, gvr string) []Entry {
 	for _, e := range s.entries {
 		if e.Slot.Slot == slot && (gvr == "" || e.GVR == gvr || e.GVR == "*") {
 			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// Columns are those that plugins add to the lists of a kind.
+func (s *Store) Columns(gvr string) []panelview.PluginColumn {
+	var out []panelview.PluginColumn
+	for _, e := range s.In(ListColumn, gvr) {
+		if e.Column != nil && e.Column.Cell != nil {
+			out = append(out, panelview.NewPluginColumn(e.Plugin, e.Plugin+"/"+e.ID, e.Column))
 		}
 	}
 	return out

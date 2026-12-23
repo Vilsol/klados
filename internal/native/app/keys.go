@@ -137,6 +137,7 @@ func (a *App) offered(w *gui.Window) []shell.Command {
 			add(title, "", func(w *gui.Window) { a.ask(w, op.Do, a.sh.List().Chosen()) })
 		}
 	}
+	out = append(out, a.offerPlugins(w)...)
 	add("Manage plugins", "", a.openPlugins)
 	out = append(out, a.offerFilters(w)...)
 	if a.canExport() {

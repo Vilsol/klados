@@ -44,7 +44,8 @@ type ViewCell struct {
 // chipsShown is how many of a list are drawn if the template says nothing.
 const chipsShown = 20
 
-func newViewCell(spec model.ColumnCell) *ViewCell {
+// newViewCell reads the cell of a column, of a model or of a ui.Slot.
+func newViewCell(spec any) *ViewCell {
 	c := &ViewCell{}
 	if data, err := json.Marshal(spec); err == nil {
 		_ = json.Unmarshal(data, c) // a field that is something else is left out

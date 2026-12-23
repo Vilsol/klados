@@ -24,6 +24,18 @@ const (
 // a menu at its end, but for the last, which deletes.
 func (a *App) toolbar(w *gui.Window, c *look.Colors, p *page, width float32) []gui.View {
 	all := a.sh.Actions(p.o)
+	theirs := map[string]offered{}
+	for _, slot := range a.pluginActs(p.o) {
+		for _, o := range slot.offers() {
+			act := shell.Action{Name: strings.ReplaceAll(slot.id, ":", "-"), Label: o.label, Off: o.off}
+			theirs[act.Name] = o
+			at := slices.IndexFunc(all, func(a shell.Action) bool { return a.Deletes })
+			if at < 0 {
+				at = len(all)
+			}
+			all = slices.Insert(all, at, act)
+		}
+	}
 	if len(all) == 0 {
 		return nil
 	}
@@ -39,10 +51,20 @@ func (a *App) toolbar(w *gui.Window, c *look.Colors, p *page, width float32) []g
 		}
 	}
 
+	do := func(w *gui.Window, act shell.Action) {
+		if o, ok := theirs[act.Name]; !ok {
+			a.act(w, p, act)
+		} else if o.act != nil {
+			o.p.p.Run(w, o.act)
+		}
+	}
 	const gap = 6
 	room := width - 20
 	for _, act := range all {
 		room -= buttonWidth(w, act.Label) + gap
+		if _, ok := theirs[act.Name]; ok {
+			room -= 20 // the mark
+		}
 	}
 	var rest []shell.Action
 	if room < 0 {
@@ -54,6 +76,9 @@ func (a *App) toolbar(w *gui.Window, c *look.Colors, p *page, width float32) []g
 			i = n - 1
 		}
 		room += buttonWidth(w, all[i].Label) + gap
+		if o, ok := theirs[all[i].Name]; ok {
+			all[i].Label += "   (plugin " + o.p.e.Plugin + ")"
+		}
 		rest = slices.Insert(rest, 0, all[i])
 		all = slices.Delete(all, i, i+1)
 	}
@@ -67,10 +92,17 @@ func (a *App) toolbar(w *gui.Window, c *look.Colors, p *page, width float32) []g
 	for _, act := range all {
 		id := actID + act.Name
 		p.bar = append(p.bar, id)
-		b := look.Button{ID: id, Label: act.Label, Off: act.Off, Danger: act.Deletes, Outlined: act.Name != "delete", Do: func(w *gui.Window) { a.act(w, p, act) }}
+		b := look.Button{ID: id, Label: act.Label, Off: act.Off, Danger: act.Deletes, Outlined: act.Name != "delete", Do: func(w *gui.Window) { do(w, act) }}
+		tip := act.Off
+		if o, ok := theirs[act.Name]; ok {
+			b.Icon, b.Hint, tip = gui.IconPlug, o.says(), o.says()
+			if b.Off != "" {
+				b.Off = o.says()
+			}
+		}
 		view := b.View(c)
 		if why == "" || told != says {
-			view = look.Tip(w, id, act.Off, view)
+			view = look.Tip(w, id, tip, view)
 		}
 		if act.Deletes {
 			deletes = append(deletes, view)
@@ -82,7 +114,7 @@ func (a *App) toolbar(w *gui.Window, c *look.Colors, p *page, width float32) []g
 		p.bar = slices.Insert(p.bar, len(plain), actMore)
 		plain = append(plain, a.more.View(w, c, look.Button{ID: actMore, Label: "More…", Says: "What else can be done"}, menuOf(rest, why), func(w *gui.Window, id string) {
 			if i := slices.IndexFunc(rest, func(act shell.Action) bool { return act.Name == id }); i >= 0 {
-				a.act(w, p, rest[i])
+				do(w, rest[i])
 			}
 		}))
 	}

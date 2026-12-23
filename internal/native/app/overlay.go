@@ -35,6 +35,8 @@ type overlay struct {
 	// before had the keyboard when it was opened, "" for what the screen gives
 	// it to by itself.
 	before string
+	// done runs once it is closed, nil for nothing.
+	done func()
 }
 
 const (
@@ -44,9 +46,16 @@ const (
 	overList  = "over:list"
 )
 
+func (o overlay) over() {
+	if o.done != nil {
+		o.done()
+	}
+}
+
 func (a *App) openOverlay(w *gui.Window, o overlay) {
 	if a.overlay.kind != noOverlay {
 		o.before = a.overlay.before
+		a.overlay.over()
 	} else if !a.wasHome && !a.home {
 		o.before = w.FocusID()
 	}
@@ -79,6 +88,7 @@ func (a *App) openHelp(w *gui.Window) { a.openOverlay(w, overlay{kind: overHelp}
 // closeOverlay gives the keyboard back to what had it.
 func (a *App) closeOverlay(w *gui.Window) {
 	before := a.overlay.before
+	a.overlay.over()
 	a.overlay, a.home = overlay{}, before == ""
 	if before != "" {
 		w.SetFocus(before)
@@ -217,9 +227,15 @@ func (a *App) palette(w *gui.Window, c *look.Colors) gui.View {
 	if len(found) == 0 {
 		content = append(content, box(gui.FillFit, c.Surface, gui.Row(gui.ContainerCfg{Padding: gui.PadAll(10), SizeBorder: gui.NoBorder, Content: []gui.View{look.Small("Nothing matches", c.Muted)}})))
 	} else {
-		content = append(content, overRowsView(len(found), height, c, func(i int) string { return found[i].Kind + found[i].Title + found[i].Detail }, func(i int) gui.View {
+		content = append(content, overRowsView(len(found), height, c, func(i int) string { return found[i].Kind + found[i].Title + found[i].Detail + found[i].Keywords }, func(i int) gui.View {
 			f := found[i]
 			line := []gui.View{}
+			if f.Later != nil {
+				f.Detail = strings.TrimSuffix(f.Detail+". "+f.Later(), ". ")
+			}
+			if f.Kind == "Plugin" {
+				line = append(line, markOf(c))
+			}
 			if f.Kind == "Cluster" {
 				line = append(line, look.Dot(dotOf(c, f.Tone), 8))
 			}

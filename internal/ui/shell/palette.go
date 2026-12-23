@@ -19,7 +19,11 @@ type Command struct {
 	Keys string
 	// Tone of the connection of a cluster.
 	Tone list.Tone
-	Do   func()
+	// Keywords find it, too, and are not shown.
+	Keywords string
+	// Later is more to say of it that comes while it is shown, nil for nothing.
+	Later func() string
+	Do    func()
 }
 
 // shownCommands is how many matches the palette has.
@@ -59,6 +63,9 @@ func (p *Palette) Query() string { return p.query }
 func (p *Palette) SetQuery(q string) {
 	p.query, p.At, p.snap = q, 0, nil
 }
+
+// SetCommands replaces those that the palette was opened with.
+func (p *Palette) SetCommands(commands []Command) { p.commands, p.snap = commands, nil }
 
 // Found are the best matches, the best first; without a query, all there is:
 // the kinds, then the clusters, then the commands.
@@ -131,7 +138,7 @@ func search(all []Command, query string) []Command {
 		total, loose := 0, false
 		for _, w := range words {
 			n := match(strings.ToLower(c.Title), w)
-			if n < 2 && strings.Contains(strings.ToLower(c.Detail), w) {
+			if n < 2 && strings.Contains(strings.ToLower(c.Detail+" "+c.Keywords), w) {
 				n = 2
 			}
 			if n == 0 {

@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/plugin/ui/model"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/resource"
@@ -142,6 +143,40 @@ func (v *ViewTable) Ask(sort realtime.Sort, search realtime.Filter) backend.Quer
 		q.Sort = realtime.Sort{ColumnID: id, Descending: sort.Descending}
 	}
 	return q
+}
+
+// PluginColumn is the column that a template adds to the lists of a kind, for
+// list.Columns: what the settings know it as, and what list.Column has besides
+// (Dress).
+type PluginColumn struct {
+	resource.Column
+	Plugin string
+	Cell   *ViewCell
+	// Sort is the cell that it is sorted by, "" for none.
+	Sort string
+	// Click says that a click on a cell does something.
+	Click bool
+}
+
+// NewPluginColumn reads what is known of it, as ID of the lists and the settings.
+func NewPluginColumn(plugin, id string, c *ui.TableColumn) PluginColumn {
+	out := PluginColumn{Plugin: plugin, Cell: newViewCell(c.Cell), Sort: c.Sort, Click: c.OnClick != nil}
+	out.Column = resource.Column{ID: id, Name: Head(Plain(c.Label), 60), Align: viewAligns[model.TableColumnAlign(c.Align)], Hidden: c.Hidden}
+	if out.Width = int(ColumnWidths[model.TableColumnWidth(c.Width)]); out.Width == 0 {
+		out.Width = int(max(leastWidths[out.Cell.T], 72, 40+9*float32(len([]rune(out.Name)))))
+	}
+	return out
+}
+
+// Dress completes the columns of a Layout that are of a template.
+func (p PluginColumn) Dress(l *list.Layout) {
+	for _, columns := range [][]list.Column{l.Shown, l.Hidden} {
+		for i := range columns {
+			if c := &columns[i]; c.ID == p.ID {
+				c.From, c.Unsorted, c.Plugin = p.Cell, p.Sort == "", p.Plugin
+			}
+		}
+	}
 }
 
 func sorted(m map[string]any) []string { return slices.Sorted(maps.Keys(m)) }

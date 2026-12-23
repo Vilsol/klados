@@ -18,6 +18,7 @@ import (
 	"github.com/Vilsol/klados/internal/ui/backend"
 	"github.com/Vilsol/klados/internal/ui/detail"
 	"github.com/Vilsol/klados/internal/ui/panelview"
+	"github.com/Vilsol/klados/internal/ui/plugins"
 	"github.com/Vilsol/klados/internal/ui/shell"
 )
 
@@ -38,7 +39,8 @@ type opened struct {
 	p      *tmpl.Panel
 	live   backend.Panel // nil until it is opened, and once it ended
 	state  realtime.PanelState
-	broken error // the last model cannot be read
+	broken error  // the last model cannot be read
+	news   func() // after each state, nil for nobody
 }
 
 // draws makes its panel, whose IDs begin with id.
@@ -86,6 +88,9 @@ func (t *opened) see(st realtime.PanelState) {
 		t.live = nil
 	} else if len(st.Model) > 0 {
 		t.broken = t.p.Set(t.a.w, st.Model)
+	}
+	if t.news != nil {
+		t.news()
 	}
 	t.a.w.InvalidateLayout()
 }
@@ -191,15 +196,24 @@ func (t *opened) navigate(w *gui.Window, n *model.ActionNavigate, notYet func(st
 	case "events":
 		a.sh.OpenKind("core.v1.events")
 	case "tab":
-		if a.page.has(id) {
+		if own := t.req.Plugin + "/" + id; a.page.has(own) || t.page == nil && a.plugins.Known {
+			if _, ok := a.plugins.Find(t.req.Plugin, plugins.DetailTab, id); ok {
+				id = own
+			}
+		}
+		switch {
+		case t.page != nil && a.page.has(id):
 			a.choose(w, id)
-		} else {
+		case t.page == nil && t.about.Name != "":
+			a.chosen[t.about.GVR] = id
+			a.sh.OpenObject(t.about)
+		default:
 			notYet("the tab " + id)
 		}
 	case "overview":
 		notYet("the overview of a cluster")
 	default:
-		notYet("the pages of plugins")
+		a.openPage(t.req.Plugin, panelview.Or(n.Page, ""), n.Params)
 	}
 }
 
@@ -229,7 +243,7 @@ func (t *opened) openPanel(w *gui.Window, act *model.Action, notYet func(string)
 		return
 	}
 	a.goal = goal{of: of, container: panelview.Or(act.Container, ""), edit: panel == model.ActionPanelEdit}
-	if of != t.about {
+	if t.page == nil || of != t.about {
 		a.chosen[of.GVR] = id
 		a.sh.OpenObject(of)
 		return

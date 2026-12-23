@@ -5,6 +5,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/ui/list"
+	"github.com/Vilsol/klados/internal/ui/plugins"
 	"github.com/Vilsol/klados/internal/ui/shell"
 )
 
@@ -30,6 +31,8 @@ func (a *App) view(w *gui.Window) gui.View {
 		return box(gui.FillFill, c.Bg)
 	}
 	width, _ := w.WindowSize()
+	a.added.frames++
+	defer a.settleSlots(w)
 	if a.room = float32(width); a.sideShown(w) {
 		a.sideWidth = min(max(a.sideWidth, minSide), maxSide)
 		a.room -= a.sideWidth + gripWidth
@@ -87,6 +90,7 @@ func (a *App) header(w *gui.Window, c *look.Colors) gui.View {
 		}.View(c))
 	}
 	content = append(content, look.Gap())
+	content = append(content, a.widgets(w, c, &a.added.header, plugins.HeaderWidget, names-min(look.Width(w, a.clusterName())+50, names*0.6, 320)-min(look.Width(w, a.sh.Selection())+50, names*0.4, 200))...)
 	if width >= narrowWindow {
 		content = append(content, look.Button{ID: "header:find", Icon: gui.IconSearch, Label: "Find…   Ctrl+K", Says: "Find a kind, a cluster or a command", Do: a.togglePalette}.View(c))
 	}
@@ -100,6 +104,12 @@ func (a *App) header(w *gui.Window, c *look.Colors) gui.View {
 		SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), VAlign: gui.VAlignMiddle, Clip: true, A11YRole: gui.AccessRoleToolbar,
 		A11YCfg: gui.A11YCfg{A11YLabel: "Header"}, Content: content,
 	})
+}
+
+func (a *App) clusterName() string {
+	snap := a.sh.Snapshot()
+	kc, _ := snap.Context(snap.Active)
+	return kc.DisplayName
 }
 
 // clusterButton says which cluster is on screen, and switches.
@@ -179,6 +189,8 @@ func (a *App) status(w *gui.Window, c *look.Colors) gui.View {
 		content = append(content, look.Small(counted(len(snap.Contexts), "cluster"), c.Muted))
 	}
 	content = append(content, a.openShellsLink(w, c)...)
+	total, _ := w.WindowSize()
+	content = append(content, a.widgets(w, c, &a.added.status, plugins.StatusBar, float32(total)-700)...)
 	if said := a.sh.Said(); said != "" {
 		width, _ := w.WindowSize()
 		content = append(content, gui.Row(gui.ContainerCfg{

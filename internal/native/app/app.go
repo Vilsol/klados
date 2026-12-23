@@ -8,6 +8,7 @@ package app
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -98,6 +99,7 @@ type App struct {
 	plugins  *plugins.Store
 	manage   *plugins.Manager
 	manages  managing
+	added    added
 
 	w   *gui.Window
 	now func() time.Time
@@ -192,6 +194,12 @@ func (a *App) init(w *gui.Window) {
 		Changed:   func() { a.changed(w) },
 		Stay:      func(again func()) bool { return a.stays(w, again) },
 		Leftovers: func(l *shell.Leftovers) { a.tellLeftovers(w, l) },
+		Columns: func(gvr string) []panelview.PluginColumn {
+			if a.plugins == nil {
+				return nil
+			}
+			return a.plugins.Columns(gvr)
+		},
 		News: func(l *shell.List) {
 			if l == a.listOf && a.list != nil {
 				a.list.Changed(w)
@@ -215,13 +223,14 @@ func (a *App) changed(w *gui.Window) {
 		a.leaveChange(w)
 	}
 	a.ended(w)
+	a.slotsChanged()
 	if l := a.sh.List(); l != a.listOf || (l != nil && a.list == nil && l.Table != nil) {
 		if a.list != nil {
 			a.list.Close()
 			a.list = nil
 		}
 		if a.listOf = l; l != nil && l.Table != nil {
-			opt := list.Options{ID: listID, Label: a.sh.Label(l.GVR), OnOpen: a.openRow, OnColumns: a.openColumns, Menu: a.rowMenu, OnMenu: a.onRowMenu, Facets: l.Facets}
+			opt := list.Options{ID: listID, Label: a.sh.Label(l.GVR), OnOpen: a.openRow, OnColumns: a.openColumns, Menu: a.rowMenu, OnMenu: a.onRowMenu, OnCell: a.onPluginCell, Facets: l.Facets}
 			if l.Events != nil {
 				opt.Box = eventsText
 			} else {
@@ -256,6 +265,9 @@ func (a *App) Close(w *gui.Window) {
 	}
 	if a.page != nil {
 		a.page.close()
+	}
+	for _, p := range slices.Clone(a.added.shown) {
+		p.close()
 	}
 	a.release()
 	if a.end != nil {

@@ -36,7 +36,14 @@ type managing struct {
 
 func (a *App) followPlugins(w *gui.Window) {
 	a.manages.open, a.manages.dismissed = map[string]bool{}, map[string]bool{}
-	a.plugins = plugins.Follow(a.ctx, a.b, func() { a.changed(w) })
+	a.added.away = map[string]bool{}
+	a.plugins = plugins.Follow(a.ctx, a.b, func() {
+		a.sh.PluginsChanged()
+		if o := a.overlay; o.kind == overPalette && !o.palette.Only && !o.palette.ClustersOnly {
+			o.palette.SetCommands(a.offered(w))
+		}
+		a.changed(w)
+	})
 	a.manage = plugins.Manage(a.ctx, a.b, a.plugins, plugins.Options{
 		Changed: w.InvalidateLayout, Tell: func(tone, text, details string) { a.tell(w, tone, text, details) }, Asks: func() { a.askPlugin(w) },
 	})
@@ -379,10 +386,3 @@ const (
 	toneWarn = list.Warn
 	toneBad  = list.Bad
 )
-
-// pluginPlace is what stands in the place of the list.
-func (a *App) pluginPlace(w *gui.Window, c *look.Colors, width float32) gui.View {
-	return a.pluginsPage(w, c, width)
-}
-
-func (a *App) pluginFocus() string { return pluginsID }
