@@ -10,6 +10,7 @@
   import {YAMLEditor} from "@klados/ui";
   import {GetResourceRaw, UpdateResourceRaw} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
   import {GetSchema} from "$api/github.com/Vilsol/klados/internal/services/schemaservice.js";
+  import {clusterStore} from "$lib/stores/cluster.svelte";
   import {notificationStore} from "$lib/stores/notification.svelte";
   import {shortcutStore} from "$lib/stores/shortcuts.svelte";
   import {isConflict} from "$lib/transport/errors";
@@ -82,6 +83,17 @@
         void read();
       }
     });
+  });
+
+  // What was in the way of a read is over.
+  $effect(() => {
+    if (clusterStore.connectionStatus[ctxName] === "connected") {
+      untrack(() => {
+        if (failure) {
+          void read();
+        }
+      });
+    }
   });
 
   async function save(c: string, g: string, ns: string, parsed: Record<string, unknown>, base: Record<string, unknown>) {
