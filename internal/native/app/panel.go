@@ -373,12 +373,7 @@ func (t *panelTab) openPanel(w *gui.Window, act *model.Action, notYet func(strin
 	id := ""
 	switch panel {
 	case model.ActionPanelLogs:
-		id = detail.Logs
-		switch of.GVR {
-		case podsGVR:
-		case "apps.v1.deployments", "apps.v1.statefulsets", "apps.v1.daemonsets", "apps.v1.replicasets":
-			id = detail.AggregateLogs
-		default:
+		if id = detail.LogsOf(of.GVR); id == "" {
 			notYet("the logs of such an object")
 			return
 		}

@@ -166,7 +166,7 @@ func (v *View) Rows() []Row {
 		r.Line, r.Sub, r.from, r.to, r.shift = d, sub, d.starts[sub], d.end(sub), d.shift(sub)-d.starts[sub]-v.left
 		r.from = max(r.from, -r.shift)
 		r.to = min(r.to, v.cols-r.shift)
-		r.Cells = append(r.Cells[:0], make([]term.Cell, v.cols)...)
+		r.Cells = append(r.Cells[:0], make([]term.Cell, max(r.to+r.shift, 0))...) // no more, as each costs
 		if r.from < r.to {
 			copy(r.Cells[r.from+r.shift:], d.cells[r.from:r.to])
 			r.Clusters = d.clusters

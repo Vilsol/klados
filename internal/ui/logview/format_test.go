@@ -63,7 +63,7 @@ func TestOpenAJSONLine(t *testing.T) {
 	testza.AssertTrue(t, can && !open && r.Follow())
 	r.Open(n, true)
 	want := []string{
-		`  level: error`, `  n: 1.50`, `  s: "1"`, `  nothing: null`, `  list:`, `    - a`, `    -`, `      b: []`, `  err: at x`, `       \u0009at \u001b[31my\u202e`,
+		`  level: error`, `  n: 1.50`, `  s: "1"`, `  nothing: null`, `  list:`, `    - a`, `    -`, `      b: []`, `  err: at x`, `           at \u001b[31my\u202e`,
 	}
 	got := r.shown()
 	testza.AssertFalse(t, r.Follow(), "it is to be read")

@@ -36,6 +36,17 @@ var labels = map[string]string{Overview: "Overview", Events: "Events", Related: 
 // IsLogs says whether a tab is one with logs.
 func IsLogs(id string) bool { return id == Logs || id == AggregateLogs }
 
+// LogsOf is the tab with the logs of the objects of a kind, "" for one without.
+func LogsOf(gvr string) string {
+	switch gvr {
+	case "core.v1.pods":
+		return Logs
+	case "apps.v1.deployments", "apps.v1.statefulsets", "apps.v1.daemonsets", "apps.v1.replicasets":
+		return AggregateLogs
+	}
+	return ""
+}
+
 // Tabs are those of a kind, in the order of its descriptor, and drift, which the
 // web app has for custom kinds only. Labels, containers and metadata are parts
 // of the overview. A panel that is neither the window's

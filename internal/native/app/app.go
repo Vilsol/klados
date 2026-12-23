@@ -239,7 +239,7 @@ func (a *App) changed(w *gui.Window) {
 		a.arrived(w, a.seen, p)
 		a.seen = p
 	}
-	w.InvalidateLayout()
+	a.redraw()
 }
 
 // Close ends the client after its window w: first what is on screen, then the

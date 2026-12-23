@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
+	"github.com/go-gui-org/go-gui/gui"
 	corev1 "k8s.io/api/core/v1"
 
 	"github.com/Vilsol/klados/internal/fakecluster/podlogs"
@@ -50,12 +51,12 @@ func TestLogsOfAWorkload(t *testing.T) {
 	of(0, "app").Write("second")
 	u.press("Alt+L")
 	u.isAt("textarea", webLogs)
-	u.reads("textarea", webLogs, "2 lines, following. A 0000000 app     │ second")
+	u.reads("textarea", webLogs, "2 lines, following. A 0000000 app     | second")
 
 	// A pod that comes, and one that goes.
 	_, gone := prod.Pod(2)
 	of(2, "sidecar").Write("third")
-	u.reads("textarea", webLogs, "3 lines, following. C 0000002 sidecar │ third")
+	u.reads("textarea", webLogs, "3 lines, following. C 0000002 sidecar | third")
 	must(t, prod.API.Delete(synthetic.GVRPods, 2))
 	u.sees("button", "Pods and containers: 2 pods, 1 gone")
 	u.reads("textarea", webLogs, "3 lines")
@@ -70,7 +71,7 @@ func TestLogsOfAWorkload(t *testing.T) {
 	u.press("Space")
 	u.sees("button", "Pods and containers: 2 pods, 1 gone")
 	u.click("checkbox", "Container sidecar")
-	u.reads("textarea", webLogs, "2 of 3 lines, following. A 0000000 app     │ second")
+	u.reads("textarea", webLogs, "2 of 3 lines, following. A 0000000 app     | second")
 	u.click("button", "Switch all pods and containers on")
 	u.click("button", "Switch all pods off")
 	u.sees("group", "All of them are switched off")
@@ -82,10 +83,21 @@ func TestLogsOfAWorkload(t *testing.T) {
 	u.isAt("textarea", webLogs)
 	u.sees("tab", "Logs of "+web+", 2 pods, 1 gone, prod")
 	of(0, "app").Write("fourth")
-	u.reads("textarea", webLogs, "4 lines, following. A 0000000 app     │ fourth")
+	u.reads("textarea", webLogs, "4 lines, following. A 0000000 app     | fourth")
 	u.press("Ctrl+W")
 	u.misses("group", "Bottom panel")
 	u.until("the end of the reading", func() bool { return prod.Logs.Reading() == 0 })
+}
+
+// The menu of a workload in its list opens its logs in the bottom panel.
+func TestLogsFromTheMenuOfAWorkload(t *testing.T) {
+	u, _, of := workload(t, 2)
+	of(0, "app").Write("a line")
+	u.clickWith(gui.MouseRight, "item", web)
+	u.click("menuitem", "Logs in the bottom panel")
+	u.isAt("textarea", webLogs)
+	u.reads("textarea", webLogs, "1 line, following")
+	u.sees("tab", "Logs of "+web+", 2 pods, prod")
 }
 
 // A line that is JSON is opened and folded by the keyboard, and one switch turns
@@ -103,7 +115,7 @@ func TestFieldsOfALine(t *testing.T) {
 	u.press("Enter")
 	u.reads("textarea", webLogs, "Enter opens its fields")
 	u.press("Ctrl+Up")
-	u.reads("textarea", webLogs, "│ plain")
+	u.reads("textarea", webLogs, "| plain")
 	u.click("checkbox", "Formats")
 	testza.AssertFalse(t, log.Formats())
 	u.click("textarea", webLogs)

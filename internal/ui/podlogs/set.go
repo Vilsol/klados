@@ -203,7 +203,7 @@ func (v *View) label() {
 		if containers > 1 {
 			label += s.name + strings.Repeat(" ", container-len(s.name)+1)
 		}
-		v.Log.SetOrigin(s.origin, logview.Origin{Label: label + "│ ", Color: s.m.ink})
+		v.Log.SetOrigin(s.origin, logview.Origin{Label: label + "| ", Color: s.m.ink})
 	}
 }
 

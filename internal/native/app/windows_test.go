@@ -1,11 +1,13 @@
 package app
 
 import (
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
 	"github.com/go-gui-org/go-gui/gui"
+	"github.com/go-gui-org/go-gui/gui/backend/soft"
 
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/native/look/looktest"
@@ -23,6 +25,11 @@ func (u *user) opened() *user {
 	}
 	w := gui.NewTestWindow(u.TB, cfg)
 	w.SetTextMeasurer(looktest.Metrics{})
+	if os.Getenv("NATIVE_SCREENSHOTS") != "" {
+		_, err := soft.NewRenderer(w, 1) // see open
+		must(u, err)
+		u.Cleanup(func() { soft.Release(w) })
+	}
 	u.client.desktop.Register(uint32(len(u.client.desktop.Windows())+1), w)
 	other := sit(u.TB, w)
 	other.client, other.main = u.client, u.w
@@ -51,7 +58,7 @@ func TestLogsInAWindow(t *testing.T) {
 	u.misses("group", "Bottom panel")
 
 	p := u.opened()
-	testza.AssertEqual(t, "Logs of "+web+", 2 pods, prod. "+Title(false), p.w.Config.Title)
+	testza.AssertEqual(t, "Logs of "+web+", prod. "+Title(false), p.w.Config.Title)
 	p.isAt("textarea", webLogs)
 	p.sees("text", "Native preview, read-only")
 	p.reads("textarea", webLogs, "100 lines")
@@ -59,7 +66,7 @@ func TestLogsInAWindow(t *testing.T) {
 	of(1, "app").Write("news")
 	p.reads("textarea", webLogs, "101 lines, 1 new below")
 	p.press("End")
-	p.reads("textarea", webLogs, "following. B 0000001 app     │ news")
+	p.reads("textarea", webLogs, "following. B 0000001 app     | news")
 	p.press("Ctrl+F")
 	p.isAt("textbox", "Search the log")
 	p.types("news")

@@ -85,7 +85,7 @@ func (w *web) streams(n int) {
 
 // line is one of a container, as it is shown.
 func (w *web) line(i int, mark, container, text string) string {
-	return fmt.Sprintf("%s %s %-7s │ %s", mark, w.pods[i][strings.LastIndexByte(w.pods[i], '-')+1:], container, text)
+	return fmt.Sprintf("%s %s %-7s | %s", mark, w.pods[i][strings.LastIndexByte(w.pods[i], '-')+1:], container, text)
 }
 
 func TestSetReadsAllPodsByTime(t *testing.T) {

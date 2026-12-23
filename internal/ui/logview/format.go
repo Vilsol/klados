@@ -378,9 +378,10 @@ func short(s string) string {
 	return strings.ToValidUTF8(s[:longest], "") + fmt.Sprintf("… (%d bytes more)", len(s)-longest)
 }
 
-// visible is a text whose control characters, and what turns its direction, are
-// written as JSON writes them.
+// visible is a text whose control characters, but for tabs, and what turns its
+// direction are written as JSON writes them.
 func visible(s string) string {
+	s = strings.ReplaceAll(s, "\t", "    ")
 	hidden := func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) }
 	if strings.IndexFunc(s, hidden) < 0 {
 		return s

@@ -146,7 +146,7 @@ func (a *App) popOut(w *gui.Window) {
 	a.popped = append(a.popped, p)
 	a.takeOut(w, t, false)
 	w.App().OpenWindow(gui.WindowCfg{
-		Title: a.nameOf(t) + ". " + a.title, WMClass: ID, Width: popWidth, Height: popHeight, MinWidth: minWidth, MinHeight: minHeight,
+		Title: t.what + " of " + t.ref.Name + ", " + a.clusterOf(t) + ". " + a.title, WMClass: ID, Width: popWidth, Height: popHeight, MinWidth: minWidth, MinHeight: minHeight,
 		OnInit: p.init, OnEvent: p.onEvent, OnCloseRequest: func(*gui.Window) { p.leave() },
 	})
 	time.AfterFunc(opens, func() {
@@ -277,6 +277,10 @@ func (p *popped) view(w *gui.Window) gui.View {
 	if p.grabs(w) {
 		hint = "Ctrl+Shift+M gives klados its keys  ·  " + hint
 	}
+	says := append([]gui.View{look.Small(hint, c.Muted)}, a.savesLink(c)...)
+	if said := a.sh.Said(); said != "" {
+		says[0] = look.Strong(said, c.Fg, 12)
+	}
 	mark := Mark(writes)
 	name := look.CutMiddle(w, a.nameOf(p.t), 13, true, max(float32(width)-330, 60))
 	head := gui.Row(gui.ContainerCfg{
@@ -290,8 +294,8 @@ func (p *popped) view(w *gui.Window) gui.View {
 	return gui.Column(gui.ContainerCfg{
 		Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
 		Content: []gui.View{head, look.Rule(c), a.tabView(w, p.t.tab, float32(width)), look.Rule(c), gui.Row(gui.ContainerCfg{
-			ID: "pop:status", Sizing: gui.FillFixed, Height: statusHeight, Color: c.Surface, Padding: gui.NewPadding(0, 12, 0, 12), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
-			VAlign: gui.VAlignMiddle, Clip: true, Content: []gui.View{look.Small(hint, c.Muted)},
+			ID: "pop:status", Sizing: gui.FillFixed, Height: statusHeight, Color: c.Surface, Padding: gui.NewPadding(0, 12, 0, 12), Spacing: gui.SpacingPx(6), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
+			VAlign: gui.VAlignMiddle, Clip: true, Content: says,
 		})},
 	})
 }

@@ -812,7 +812,7 @@ func (v *View) Notice() Notice {
 			worse(Notice{Tone: Bad, Text: "You may not read the logs of this pod: " + s.err.Error(), Retry: true})
 		case s.state == broken && hopeless(s.err):
 			worse(Notice{Tone: Bad, Text: "The log of " + s.name + " cannot be read: " + s.err.Error(), Retry: true})
-		case s.state == broken && !apierrors.IsBadRequest(s.err):
+		case s.state == broken && s.err != nil && !apierrors.IsBadRequest(s.err):
 			worse(Notice{Tone: Warn, Text: "The log of " + s.name + " broke off, and is read again soon: " + s.err.Error(), Retry: true})
 		case v.previous:
 			what := "The log of " + s.name + " before its last restart"

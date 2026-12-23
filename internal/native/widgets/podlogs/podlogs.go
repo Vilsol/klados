@@ -379,7 +379,7 @@ func (v *View) pods(c *look.Colors) gui.View {
 	return gui.Row(gui.ContainerCfg{
 		Sizing: gui.FillFit, Color: c.Surface, Padding: gui.NewPadding(6, 10, 6, 10), Spacing: gui.SpacingPx(10), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
 		Content: []gui.View{all.View(c), gui.Column(gui.ContainerCfg{
-			ID: v.id("switches"), Scrollable: true, ScrollMode: gui.ScrollVerticalOnly, Clip: true, Sizing: gui.FillFit, MaxHeight: podsHeight, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder,
+			ID: v.id("switches"), Scrollable: true, ScrollMode: gui.ScrollVerticalOnly, ScrollbarCfgX: &gui.ScrollbarCfg{Overflow: gui.ScrollbarHidden}, Clip: true, Sizing: gui.FillFit, MaxHeight: podsHeight, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder,
 			A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: "Pods and containers to show"}, Content: []gui.View{gui.Wrap(gui.ContainerCfg{
 				Sizing: gui.FixedFit, Width: max(v.Width-podsMargin, 160), Padding: gui.NewPadding(3, 0, 3, 0), Spacing: gui.SpacingPx(6), SizeBorder: gui.NoBorder, Content: switches,
 			})},

@@ -187,7 +187,7 @@ func (a *App) readLogs(w *gui.Window, ref realtime.ObjectRef, id, container stri
 			p.redraw()
 		}
 	}}
-	if ref.GVR == podsGVR {
+	if detail.LogsOf(ref.GVR) == detail.Logs {
 		v = podlogs.Open(ctx, w, a.b, ref, opt)
 	} else {
 		v = podlogs.OpenWorkload(ctx, w, a.b, ref, strings.ToLower(a.sh.KindOf(ref.GVR))+" "+ref.Name, opt)
