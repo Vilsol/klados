@@ -423,3 +423,19 @@ func TestForm_ChecksAreCheckedAtLoad(t *testing.T) {
 		testza.AssertContains(t, problemLines(loadPlugin(t, dir, manifest(t, resolveManifest)).Problems), want)
 	}
 }
+
+// A renderer that lets the user fill in a read-only form has to know which
+// inputs the template disables.
+func TestForm_ReadOnlyKeepsTheTemplatesReason(t *testing.T) {
+	tmpl := formTemplate(t, `
+- {id: auto, label: Auto, type: toggle}
+- {id: num, label: Num, type: number, disabledWhen: input.auto, disabledReason: Set by the autoscaler}`)
+	for values, want := range map[string]string{`{"auto":true}`: "Set by the autoscaler", `{"auto":false}`: "Read-only mode is on for k1"} {
+		in := podInputs(nil)
+		in.Host.ReadOnly = true
+		in.Forms = map[string]FormValues{"f": {Rev: 1, Values: jsonMap(t, values)}}
+		num := Evaluate(context.Background(), tmpl, in).Model.Blocks[0].Inputs[1]
+		testza.AssertTrue(t, num.Disabled)
+		testza.AssertEqual(t, want, num.DisabledReason)
+	}
+}
