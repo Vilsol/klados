@@ -40,6 +40,6 @@ export function changesAtOnce(action: Action): string | undefined {
     return undefined;
   }
   const {target} = action;
-  const what = target ? `${target.gvr.split(".").at(-1)} ${target.name}` : "the cluster";
+  const what = target?.name ? [target.gvr?.split(".").at(-1), target.name].filter(Boolean).join(" ") : "the cluster";
   return action.kind === "command" ? `The plugin's program may change ${what} at once` : `Changes ${what} at once`;
 }

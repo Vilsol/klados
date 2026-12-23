@@ -44,6 +44,13 @@ describe("the columns of a plugin's descriptor", () => {
     expect(document.querySelector("[data-columns-of]")).toBeNull();
   });
 
+  it("and its overview fields carry its name", async () => {
+    api.GetPluginDescriptors.mockResolvedValue([{group: "", version: "v1", resource: "nodes", plugin: "evil", overviewFields: [{label: "Status", expr: "'fine'"}]}]);
+    await descriptorRegistry.reloadPlugins();
+    expect(descriptorRegistry.get(NODES).overviewFields).toEqual([{label: "Status", expr: "'fine'", renderType: "text", plugin: "evil"}]);
+    expect(descriptorRegistry.get(NODES).columnsOf).toBeUndefined();
+  });
+
   it("have a Namespace where the cluster has namespaces, whatever the plugin says", () => {
     expect(names(THINGS)).toContain("Namespace");
     const thing = {gvr: THINGS, group: "x.io", version: "v1", resource: "things", kind: "Thing", verbs: []};

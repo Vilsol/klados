@@ -417,7 +417,7 @@ The enrichment keeps the **last output of each object per plugin** (`internal/pl
 
 ### Descriptor Registration
 
-Plugin descriptors (YAML files referenced in `extensions.descriptors`) follow the built-in descriptor format (columns with CEL expressions, `id`, `sortExpr`, `inputs`, overview fields, actions). When a plugin has a descriptor for a GVR, its columns **replace** the built-in columns of that GVR, but for Name and Namespace, which are always klados' own and stand first, and its overview fields are **added** after the built-in ones (on the server, which computes them, and in the frontend, which lists them). A list with the columns of a plugin says so with klados' mark, and "Show klados' own" there leaves them out for that kind (`kladosColumns` in `config.json`; Settings, Columns brings them back).
+Plugin descriptors (YAML files referenced in `extensions.descriptors`) follow the built-in descriptor format (columns with CEL expressions, `id`, `sortExpr`, `inputs`, overview fields, actions). When a plugin has a descriptor for a GVR, its columns **replace** the built-in columns of that GVR, but for Name and Namespace, which are always klados' own and stand first, and its overview fields are **added** after the built-in ones, with klados' mark (on the server, which computes them, and in the frontend, which lists them). A list with the columns of a plugin says so with klados' mark, and "Show klados' own" there leaves them out for that kind (`kladosColumns` in `config.json`; Settings, Columns brings them back).
 
 `actions` may name `delete`, `restart` and `scale`. These are klados' own: they have its labels and questions, and the plugin needs no permission for them. Any other is left out with a warning on the plugin's page.
 

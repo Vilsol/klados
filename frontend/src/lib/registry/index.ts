@@ -29,6 +29,8 @@ export interface OverviewFieldDef {
   label: string;
   expr: string;
   renderType: RenderType;
+  /** The plugin that put it there. */
+  plugin?: string;
 }
 
 export interface ActionDef {
@@ -138,6 +140,7 @@ class DescriptorRegistry {
             label: f.label ?? "",
             expr: f.expr ?? "",
             renderType: ((f.renderType ?? "text") as string) as RenderType,
+            plugin: d.plugin,
           }));
           const panelSet = new Set(existing.detailPanels);
           for (const p of d.detailPanels ?? []) {
@@ -183,6 +186,7 @@ class DescriptorRegistry {
               label: f.label ?? "",
               expr: f.expr ?? "",
               renderType: ((f.renderType ?? "text") as string) as RenderType,
+              plugin: d.plugin,
             })),
             detailPanels: d.detailPanels ?? [],
             actions: (d.actions ?? []).map((a) => ({

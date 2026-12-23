@@ -197,7 +197,7 @@ class SlotRegistry {
   }
 
   async initFromBackend(): Promise<void> {
-    this.loadPlugins();
+    const plugins = this.loadPlugins();
     try {
       const [tabs, cmds, overviewFields, listColumns, contextMenuItems, headerWidgets, statusBarWidgets]: [
         DetailTabEntry[],
@@ -289,6 +289,7 @@ class SlotRegistry {
     } catch {
       // No plugins loaded or backend unavailable — non-fatal
     }
+    await plugins;
   }
 }
 
@@ -377,5 +378,10 @@ if (typeof window !== "undefined") {
     }
   });
 
-  slotRegistry.initFromBackend();
+  slotRegistry.initFromBackend().then(() => {
+    const waiting = Object.values(slotRegistry.statuses ?? {}).filter((s) => s.status === "asks").length;
+    if (waiting > 0) {
+      notificationStore.push(`${waiting === 1 ? "A plugin is" : `${waiting} plugins are`} off until you agree to what ${waiting === 1 ? "it" : "they"} may do: see Plugins`, "warning");
+    }
+  });
 }
