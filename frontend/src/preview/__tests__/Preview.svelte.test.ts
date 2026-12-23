@@ -1,6 +1,6 @@
 import {cleanup, fireEvent, render, screen, within} from "@testing-library/svelte";
 import {afterEach, expect, test, vi} from "vitest";
-import * as api from "../api";
+import {type Look, look} from "../api";
 import Preview from "../Preview.svelte";
 
 vi.mock("../api", () => ({
@@ -21,7 +21,7 @@ vi.mock("../api", () => ({
   })),
   around: vi.fn(async () => ({place: {context: "k1"}, objects: {}})),
   rows: vi.fn(async () => []),
-  look: vi.fn(async (l: api.Look) => ({
+  look: vi.fn(async (l: Look) => ({
     model: {
       model: "model/1.0",
       slot: "detailTab",
@@ -65,7 +65,7 @@ test("a template is drawn for what is chosen, and a click says what it would do"
   expect((await within(actions).findByText(SUSPENDS)).textContent).toContain("spec");
 
   await fireEvent.click(screen.getByRole("button", {name: "More"}));
-  await vi.waitFor(() => expect(api.look).toHaveBeenLastCalledWith(expect.objectContaining({dialog: "more", state: "loading"})));
+  await vi.waitFor(() => expect(look).toHaveBeenLastCalledWith(expect.objectContaining({dialog: "more", state: "loading"})));
 
   await fireEvent.click(screen.getByRole("button", {name: ALL}));
   expect(await screen.findByText(NOTHING)).toBeTruthy();

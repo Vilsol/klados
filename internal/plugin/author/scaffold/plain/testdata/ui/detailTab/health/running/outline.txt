@@ -1,0 +1,4 @@
+detailTab "Health"
+  table "Containers": Name | Ready | Restarts | Last exit | Exit code | At
+    row: web | Yes | 0 | never | — | —
+  condition "Ready": True, 2026-12-20T09:00:00Z

@@ -144,7 +144,7 @@
           {#each seen?.failed ?? [] as f, i (i)}
             <li class="text-destructive"><span class="font-mono">{f.file}:{f.line}:{f.column}</span> <code>{f.expr}</code>: {f.message}</li>
           {/each}
-          {#if !(plugin?.problems.length || seen?.failed.length)}
+          {#if !plugin?.problems[0] && !seen?.failed[0]}
             <li class="text-muted">None</li>
           {/if}
         </ul>

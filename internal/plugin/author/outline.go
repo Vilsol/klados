@@ -297,6 +297,9 @@ func (o *outline) rest(b node) {
 	if n := number(b, "more"); n > 0 {
 		o.line("more", "", fmt.Sprint(n))
 	}
+	if len(list(b, "rows"))+len(list(b, "items"))+len(list(b, "nodes")) > 0 {
+		return
+	}
 	switch e := b["empty"].(type) {
 	case string:
 		role := "empty"
@@ -429,9 +432,7 @@ func (o *outline) value(v node) string {
 		text = join(" ", "sparkline of", str(v, "usage"))
 	}
 	if text == "" {
-		if text = str(v, "empty"); text == "" {
-			text = "—"
-		}
+		return orElse(str(v, "empty"), "—")
 	}
 	if n := number(v, "more"); n > 0 {
 		text += fmt.Sprintf(" and %d more", n)

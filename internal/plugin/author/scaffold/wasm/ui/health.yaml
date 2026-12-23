@@ -1,0 +1,40 @@
+# A tab on the page of every pod. All it reads is the pod itself, for which a
+# plugin needs no permission, and what the function explain of main.go answers.
+schema: ui/1.0
+slot: detailTab
+id: health
+gvr: core.v1.pods
+label: Health
+icon: activity
+let:
+  containers: "status.?containerStatuses.orValue([])"
+data:
+  advice:
+    fn: explain
+    when: "status.?containerStatuses.orValue([]).exists(c, c.?lastState.terminated.hasValue())"
+    args: {reasons: "status.?containerStatuses.orValue([]).filter(c, c.?lastState.terminated.hasValue()).map(c, c.lastState.terminated.reason)"}
+blocks:
+  - when: "let.containers.exists(c, !c.ready)"
+    callout:
+      tone: error
+      title: "${plural(size(let.containers.filter(c, !c.ready)), 'container')} not ready"
+      body: "${let.containers.filter(c, !c.ready).map(c, c.name + ': ' + c.?state.waiting.reason.orValue(c.?state.terminated.reason.orValue('starting'))).join(', ')}"
+  - table:
+      title: Containers
+      rows: let.containers
+      empty: No container has started yet
+      columns:
+        - {label: Name, value: {text: row.name}}
+        - {label: Ready, value: {bool: row.ready}}
+        - {label: Restarts, value: {number: row.restartCount}}
+        - {label: Last exit, value: {text: "row.?lastState.terminated.reason.orValue('')", tone: error, empty: never}}
+        - {label: Exit code, value: {text: "string(row.?lastState.terminated.exitCode.orValue(''))"}}
+        - {label: At, value: {time: "row.?lastState.terminated.finishedAt.orValue('')"}}
+  - when: "data.advice != null"
+    table:
+      title: What to do
+      rows: data.advice
+      columns:
+        - {label: Exit, value: {text: row.reason}}
+        - {label: Advice, value: {text: row.advice, maxLines: 0}}
+  - conditions: "status.?conditions.orValue([])"
