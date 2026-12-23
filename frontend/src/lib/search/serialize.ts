@@ -1,5 +1,5 @@
 import type {SavedFilter} from "$lib/stores/preferences.svelte";
-import {parseSearch} from "./parser";
+import {parseSearch, quoted} from "./parser";
 
 export function savedFilterToQuery(filter: SavedFilter): string {
   const parts: string[] = [];
@@ -45,7 +45,7 @@ export function queryToSavedFilter(query: string): Omit<SavedFilter, "name"> {
     } else {
       // name:, namespace:, negated labels/annotations — preserve as search text
       const prefix = term.negated ? "-" : "";
-      searchParts.push(`${prefix}${term.type}:${term.value}`);
+      searchParts.push(`${prefix}${term.type}:${quoted(term.value)}`);
     }
   }
 

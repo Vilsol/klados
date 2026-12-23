@@ -40,7 +40,7 @@ var benchSizes = []int{100_000, 1_000_000}
 
 // benchFamily is a family built from recs without Stores or a goroutine.
 func benchFamily(recs []*realtime.Record, s realtime.Sort) *family {
-	f := &family{sorter: newSorter(s), cur: newSorter(s), settled: true, sortID: newSorter(s).id, scoped: make(map[string]*realtime.Record, len(recs))}
+	f := &family{sorter: newSorter(s), cur: newSorter(s), settled: true, sortID: newSorter(s).id, lastCols: benchCols, scoped: make(map[string]*realtime.Record, len(recs))}
 	for _, r := range recs {
 		f.scoped[r.UID] = r
 	}
@@ -51,6 +51,7 @@ func benchFamily(recs []*realtime.Record, s realtime.Sort) *family {
 func benchMember(f *family, filter realtime.Filter) *member {
 	m := &member{fam: f, filter: filter}
 	m.lower()
+	m.conditions()
 	return m
 }
 
@@ -156,7 +157,7 @@ func BenchmarkFacets(b *testing.B) {
 		unique := []realtime.FacetRequest{{Kind: realtime.FacetLabelValue, Key: "pod-template-hash", Prefix: "a", Limit: 50}}
 		b.Run(fmt.Sprintf("%d/first", n), func(b *testing.B) {
 			for b.Loop() {
-				f.facets.tables = nil
+				f.tallies = nil
 				m.Facets(reqs)
 			}
 		})
@@ -176,8 +177,60 @@ func BenchmarkFacets(b *testing.B) {
 			rng := rand.New(rand.NewPCG(1, 1))
 			for b.Loop() {
 				r := recs[rng.IntN(n)]
-				f.facets.update(r, r)
+				for _, t := range f.tallies {
+					t.replace(r, r)
+				}
 			}
 		})
+	}
+}
+
+// BenchmarkCellTallies counts and adds up cells: the first request scans the
+// rows, a later one reads the tally, and a change of a counted cell costs the
+// same whatever the number of rows.
+func BenchmarkCellTallies(b *testing.B) {
+	n := benchSizes[0]
+	recs := benchRecords(n)
+	cpu := realtime.NewColumnSet(2, []string{"name", "n", "cpu"})
+	for i, r := range recs {
+		r.Columns = cpu
+		r.Cells = append(r.Cells, realtime.StringCell(fmt.Sprintf("%dm", 50*(i%40))))
+	}
+	f := benchFamily(recs, realtime.Sort{})
+	f.lastCols = cpu
+	m := &member{fam: f, all: true, built: true}
+	members := []*member{m}
+	facet := []realtime.FacetRequest{{Kind: realtime.FacetCell, Key: "n", Limit: 50}}
+	reads := []struct {
+		name string
+		read func()
+	}{
+		{"facet", func() { m.Facets(facet) }},
+		{"sum-ints", func() { m.Sums([]string{"n"}) }},
+		{"sum-quantities", func() { m.Sums([]string{"cpu"}) }},
+	}
+	change := func(b *testing.B) {
+		rng := rand.New(rand.NewPCG(9, 9))
+		for b.Loop() {
+			cur := f.scoped[recs[rng.IntN(n)].UID]
+			nw := *cur
+			nw.Cells = []realtime.Cell{cur.Cells[0], realtime.IntCell(int64(rng.IntN(20))), realtime.StringCell("250m")}
+			f.move(cur, &nw, members)
+		}
+	}
+	b.Run("change/unasked", change)
+	for _, r := range reads {
+		b.Run(r.name+"/first", func(b *testing.B) {
+			for b.Loop() {
+				f.tallies = nil
+				r.read()
+			}
+		})
+		b.Run(r.name+"/read", func(b *testing.B) {
+			for b.Loop() {
+				r.read()
+			}
+		})
+		b.Run(r.name+"/change", change)
 	}
 }

@@ -1,0 +1,24 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "endpointslice",
+  "label": "Addresses",
+  "blocks": [
+    {
+      "t": "fields",
+      "k": "0",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "Address Type",
+          "value": {
+            "t": "text",
+            "state": "empty",
+            "mono": true,
+            "empty": "—"
+          }
+        }
+      ]
+    }
+  ]
+}

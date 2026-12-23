@@ -1,7 +1,9 @@
 package term
 
 import (
+	"net/url"
 	"regexp"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -13,8 +15,9 @@ import (
 // Keys follow today's xterm.js terminal: Ctrl+Shift+C copies (Ctrl+C too
 // while text is selected, otherwise it goes to the program), Ctrl+Shift+V
 // and Shift+Insert paste. Added: Ctrl+Shift+F search, Shift+PageUp/Down
-// and Shift+Home/End scroll the scrollback, Ctrl+Shift+A selects all.
-// Ctrl+PageUp/PageDown are left to the host.
+// and Shift+Home/End scroll the scrollback, Ctrl+Shift+A selects all. All other
+// keys are the program's, until Ctrl+Shift+M: then Tab goes to the next thing in
+// the window, and the host has its own keys (Grabs).
 
 func mods(ev *gui.Event) core.Mod {
 	var m core.Mod
@@ -53,11 +56,6 @@ func (w *Terminal) onKeyDown(ctx gui.EventCtx) {
 	}
 	m := mods(ev)
 	ctrl, shift := m&core.ModCtrl != 0, m&core.ModShift != 0
-	// Ctrl+PageUp/PageDown belong to the host (tab switching, as in most
-	// terminal emulators).
-	if ctrl && (ev.KeyCode == gui.KeyPageUp || ev.KeyCode == gui.KeyPageDown) {
-		return
-	}
 	switch k := ev.KeyCode; {
 	case ctrl && shift && k == gui.KeyC, ctrl && !shift && k == gui.KeyC && w.hasSelection():
 		if s := w.T.SelectedText(); s != "" {
@@ -104,6 +102,15 @@ func (w *Terminal) onKeyDown(ctx gui.EventCtx) {
 	case ctrl && shift && k == gui.KeyDown:
 		w.ScrollRows(1)
 		ctx.Consume()
+		return
+	}
+	if ctrl && shift && ev.KeyCode == gui.KeyM && !w.Over {
+		w.leaves = !w.leaves
+		w.Wake()
+		ctx.Consume()
+		return
+	}
+	if w.Over || w.leaves && ev.KeyCode == gui.KeyTab {
 		return
 	}
 	var out []byte
@@ -153,7 +160,7 @@ func (w *Terminal) onChar(ctx gui.EventCtx) {
 		return
 	}
 	m := mods(ev)
-	if m&core.ModCtrl != 0 && m&core.ModAlt == 0 {
+	if w.Over || m&core.ModCtrl != 0 && m&core.ModAlt == 0 {
 		return // handled as a key event
 	}
 	var out []byte
@@ -180,7 +187,7 @@ func (w *Terminal) typed(b []byte) {
 }
 
 func (w *Terminal) paste(s string) {
-	if s == "" {
+	if s == "" || w.Over {
 		return
 	}
 	w.typed(w.T.EncodePaste(s))
@@ -255,7 +262,7 @@ func (w *Terminal) onPress(ctx gui.EventCtx) {
 	}
 	if m&core.ModCtrl != 0 {
 		if uri := w.linkAt(row, col); uri != "" && w.opt.OnOpenLink != nil {
-			w.opt.OnOpenLink(uri)
+			w.opt.OnOpenLink(win, uri)
 			return
 		}
 	}
@@ -380,30 +387,43 @@ func (w *Terminal) onMouseMove(ctx gui.EventCtx) {
 		w.send(w.T.EncodeMouse(core.MouseMotion, core.MouseNoButton, col, row, mods(ev)))
 	}
 	var link uint16
-	if ev.Modifiers.Has(gui.ModCtrl) && row < len(w.snap) && col < len(w.snap[row].Cells) {
-		link = w.snap[row].Cells[col].Link
-		if link != 0 || w.linkAt(row, col) != "" {
+	uri := ""
+	if ev.Modifiers.Has(gui.ModCtrl) {
+		if uri = w.linkAt(row, col); uri != "" {
+			link = w.snap[row].Cells[col].Link
 			ctx.Window.SetMouseCursorPointingHand()
 		}
 	}
+	w.hover(link, uri)
+}
+
+func (w *Terminal) onMouseLeave(gui.EventCtx) { w.hover(0, "") }
+
+// hover shows where a click goes: the text of a hyperlink may say another place.
+func (w *Terminal) hover(link uint16, uri string) {
 	if link != w.hoverLink {
 		w.hoverLink = link
 		w.markAll()
 		w.Wake()
 	}
-}
-
-func (w *Terminal) onMouseLeave(gui.EventCtx) {
-	if w.hoverLink != 0 {
-		w.hoverLink = 0
-		w.markAll()
+	if uri != w.hoverURI {
+		w.hoverURI = uri
+		w.overs++
+		w.Wake()
 	}
 }
 
 var urlRe = regexp.MustCompile(`https?://[^\s<>"'` + "`" + `]+`)
 
+// ofTheWeb: a program in a container names no other thing to open, such as a
+// file or an application, here.
+func ofTheWeb(uri string) bool {
+	u, err := url.Parse(uri)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
+}
+
 // linkAt returns the OSC 8 hyperlink under a cell, or a URL written in the
-// row's text there.
+// row's text there, "" for none that is to be opened.
 func (w *Terminal) linkAt(row, col int) string {
 	if row >= len(w.snap) || col >= len(w.snap[row].Cells) {
 		return ""
@@ -412,7 +432,10 @@ func (w *Terminal) linkAt(row, col int) string {
 	if id := rv.Cells[col].Link; id != 0 {
 		w.T.Lock()
 		defer w.T.Unlock()
-		return w.T.LinkURI(id)
+		if uri := w.T.LinkURI(id); ofTheWeb(uri) {
+			return uri
+		}
+		return ""
 	}
 	// Plain text: one cell per column, wide characters break the mapping,
 	// so only ASCII rows are searched.
@@ -426,7 +449,11 @@ func (w *Terminal) linkAt(row, col int) string {
 	}
 	for _, loc := range urlRe.FindAllIndex(b, -1) {
 		if col >= loc[0] && col < loc[1] {
-			return string(b[loc[0]:loc[1]])
+			uri := strings.TrimRight(string(b[loc[0]:loc[1]]), ".,;:!?")
+			if !strings.Contains(uri, "(") {
+				uri = strings.TrimRight(uri, ")")
+			}
+			return uri
 		}
 	}
 	return ""

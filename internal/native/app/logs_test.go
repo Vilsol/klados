@@ -48,7 +48,9 @@ func TestLogsByKeyboard(t *testing.T) {
 	app.Write("an error")
 	log := "Log of pod " + name
 	u.press("End", "Enter")
-	u.sees("textarea", "YAML of Pod "+name)
+	u.sees("group", "Overview of Pod "+name)
+	u.press("Ctrl+PageUp")
+	u.isAt("textarea", "YAML of Pod "+name)
 	u.press("Alt+L")
 	u.reads("textarea", log, "1,000 lines, following. an error")
 	u.isAt("textarea", log)
@@ -117,11 +119,28 @@ func TestLogsStayFromPodToPod(t *testing.T) {
 	u.click("tab", "YAML")
 	u.sees("textarea", "YAML of Pod "+second)
 
-	// What has no logs has no tabs.
+	// What has no logs has no such tab.
 	u.click("treeitem", "Deployments")
 	u.click("item", prod.API.Name(synthetic.GVRDeployments, 0))
-	u.sees("textarea", "YAML of Deployment "+prod.API.Name(synthetic.GVRDeployments, 0))
+	u.sees("group", "Overview of Deployment "+prod.API.Name(synthetic.GVRDeployments, 0))
 	u.misses("tab", "Logs")
+}
+
+func TestLogsHaveTheFontOfTerminals(t *testing.T) {
+	u, prod, app := logReader(t)
+	_, name := prod.Pod(0)
+	for i := range 200 {
+		app.Write(fmt.Sprint("line ", i))
+	}
+	u.click("item", name)
+	u.click("tab", "Logs")
+	u.reads("textarea", "Log of pod "+name, "200 lines")
+	page := func() int { rows, _, _ := u.client.logs.view.Model.Log.Place(); return rows }
+	before := page()
+	u.press("Ctrl+K")
+	u.types("larger text")
+	u.press("Enter")
+	u.until("larger lines", func() bool { return page() < before })
 }
 
 func TestLogsSayWhatIsTheMatter(t *testing.T) {

@@ -65,8 +65,6 @@ type Row struct {
 // never leaves the server.
 type Effect struct {
 	Perform
-	Panel     string `json:"panel,omitzero"`
-	Container string `json:"container,omitzero"`
 
 	Command string         `json:"command,omitzero"`
 	Args    map[string]any `json:"args,omitzero"`
@@ -93,6 +91,11 @@ type Perform struct {
 	// Dialog is one of the template's, a panel of its own with Params.
 	Dialog string         `json:"dialog,omitzero"`
 	Params map[string]any `json:"params,omitzero"`
+	// Panel is the app's own, opened for Target.
+	Panel     string `json:"panel,omitzero"`
+	Target    *Ref   `json:"target,omitzero"`
+	Container string `json:"container,omitzero"`
+	Port      int    `json:"port,omitzero"`
 }
 
 type PatchEffect struct {
@@ -267,7 +270,10 @@ func (r *ResolvedAction) resolveEffect() error {
 		b := &Action{Kind: r.Kind}
 		ev.payload(b, n, r.s, &e)
 		eff.Ref, eff.In, eff.Navigate, eff.URL, eff.Refresh = b.Ref, b.In, b.Navigate, b.URL, b.Refresh
-		eff.Dialog, eff.Params, eff.Panel, eff.Container = b.Dialog, b.Params, b.Panel, b.Container
+		eff.Dialog, eff.Params, eff.Panel, eff.Container, eff.Port = b.Dialog, b.Params, b.Panel, b.Container, b.Port
+		if r.Kind == "openPanel" {
+			eff.Target = r.Target
+		}
 	case "copy":
 		if f := n.get("copy"); f != nil && f.expr != nil {
 			if x := ev.eval(f.expr, r.s); e.take(x) {
@@ -459,6 +465,7 @@ type drawnAction struct {
 	Page, Tab       string
 	Dialog, Panel   string
 	Container       string
+	Port            int
 }
 
 // Drawn stands for what the user could read off the action: its words, its
@@ -471,7 +478,7 @@ func (r *ResolvedAction) Drawn() string {
 	if r.ForRow {
 		return digest(d)
 	}
-	d.Ref, d.In, d.Container = r.Ref, r.In, r.Container
+	d.Ref, d.In, d.Container, d.Port = r.Ref, r.In, r.Container, r.Port
 	if r.Effect.Apply == nil {
 		d.Target = r.Target
 	}

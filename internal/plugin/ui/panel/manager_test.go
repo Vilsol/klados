@@ -628,6 +628,46 @@ blocks:
 	})
 }
 
+// Facets and sums come from the one view that is open anyway, wait until
+// something is known of them, and say what they leave out.
+func TestFacetsAndSumsOfViews(t *testing.T) {
+	cols := realtime.NewColumnSet(1, []string{"cel:status.phase", "cel:spec.cpu"})
+	rec := func(uid string, phase, cpu realtime.Cell) *realtime.Record {
+		return &realtime.Record{UID: uid, Namespace: "shop", Name: uid, Columns: cols, Cells: []realtime.Cell{phase, cpu}}
+	}
+	pending := realtime.StateCell(realtime.CellPending)
+	scene(t, map[string]string{"t": `views:
+  own:
+    gvr: apps.v1.deployments
+    facets: {phase: status.phase, unread: spec.unread}
+    sums: {cpu: spec.cpu}
+blocks:
+  - text: "${views.own.count}"
+  - text: "${views.own.facets.phase[?'Up'].orValue(0)} up, ${views.own.missing.phase} unknown"
+  - text: "${views.own.sums.cpu} without ${views.own.missing.cpu}"
+`}, func(t *testing.T, w *world) {
+		w.put(pod("web"), "u1", nil)
+		view := w.views.View("apps.v1.deployments")
+		view.SetStatus(realtime.Status{State: realtime.StateLive})
+		win := w.open(tab("t", "web"))
+		win.expect("live: 0 | 0 up, 0 unknown | 0 without 0")
+
+		view.Set(rec("a", pending, pending), rec("b", pending, pending))
+		time.Sleep(Interval)
+		win.expect("live: 2 | (pending) | (pending)")
+
+		view.Set(rec("a", realtime.StringCell("Up"), realtime.StringCell("250m")), rec("b", pending, realtime.StringCell("?")))
+		time.Sleep(Interval)
+		win.expect("live: 2 | 1 up, 1 unknown | 250m without 1")
+
+		view.Set(rec("a", realtime.StringCell("Up"), realtime.StringCell("250m")), rec("b", realtime.StringCell("Up"), realtime.IntCell(2)))
+		time.Sleep(Interval)
+		win.expect("live: 2 | 2 up, 0 unknown | 2250m without 0")
+		testza.AssertEqual(t, 1, len(w.views.Queries()))
+		testza.AssertEqual(t, []string{"cel:spec.cpu", "cel:status.phase"}, view.Asked(), "what no expression reads is not counted")
+	})
+}
+
 // Closed while it loads, while it is evaluated, and by the manager's end.
 func TestNothingIsLeft(t *testing.T) {
 	all := map[string]string{"t": "tick: 5s\n" + strings.Replace(lookupTab, "blocks:\n",
@@ -705,14 +745,14 @@ func TestFailuresAreLoggedOnce(t *testing.T) {
 func TestHeldUpEvaluationShowsNoOtherObjectsModel(t *testing.T) {
 	scene(t, map[string]string{"t": "blocks:\n" + refTab + "  - text: \"${metadata.uid} ${status.phase}\"\n"}, func(t *testing.T, w *world) {
 		var late atomic.Bool
-		w.locked(func() { w.kinds = lateKinds{&late} })
+		w.locked(func() { w.kinds = holdUp(&late) })
 		w.put(pod("web"), "u1", phase("a"))
 		win := w.open(tab("t", "web"))
 		win.expect("live:  | u1 a")
 		change := func(uid, p string) realtime.PanelState {
 			time.Sleep(time.Second)
 			w.put(pod("web"), uid, phase(p))
-			time.Sleep(3 * Deadline)
+			time.Sleep(3 * maxRoom)
 			synctest.Wait()
 			return win.Current()
 		}
@@ -731,7 +771,7 @@ func TestHeldUpEvaluationShowsNoOtherObjectsModel(t *testing.T) {
 		_, ok = w.m.Shown(st.Revision)
 		testza.AssertFalse(t, ok)
 		late.Store(false)
-		time.Sleep(4 * lateRetry)
+		time.Sleep(time.Minute)
 		win.expect("live:  | u2 c")
 	})
 }

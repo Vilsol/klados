@@ -145,3 +145,11 @@ func TestTheFilterBox_KeysOfOneFrame(t *testing.T) {
 	r.box("a l:b c d", "e")
 	testza.AssertEqual(t, `a l:b "c d" e`, r.l.T.Filter())
 }
+
+// The hint in the empty box is cut where there is no room for it, and does not
+// push the box over what stands beside it.
+func TestTheFilterBox_InANarrowList(t *testing.T) {
+	r := openList(t, startEngine(t, "pods=60,namespaces=3,churn=0"), synthetic.GVRPods, 505, 420)
+	r.live(60)
+	testza.AssertLessOrEqual(t, r.shape("list:box").Width, float32(505-320))
+}

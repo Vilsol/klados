@@ -8,6 +8,7 @@
   import {descriptorRegistry} from "$lib/registry/index";
   import {registryLoaded} from "$lib/registry/loaded.svelte";
   import {clusterStore} from "$lib/stores/cluster.svelte";
+  import PluginBanners from "$lib/plugins/PluginBanners.svelte";
   import {createResourceStore as globalCreateStore} from "$lib/stores/createResource.svelte";
   import {notificationStore} from "$lib/stores/notification.svelte";
   import {sessionStore} from "$lib/stores/session.svelte";
@@ -224,6 +225,7 @@
     </button>
   </div>
 
+  <PluginBanners context={ctxName} {gvr} />
   <div class="flex-1 overflow-hidden relative" bind:this={drawerHost}>
     {#if descriptor}
       {#key `${ctxName}/${gvr}`}

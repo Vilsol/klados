@@ -1,6 +1,7 @@
 <script lang="ts">
   import type {ValueLabels} from "../model";
   import Icon from "./Icon.svelte";
+  import MoreEntries from "./MoreEntries.svelte";
 
   // key=value chips, each with copy. With filterLink and a gvr, a chip opens
   // the list of that kind filtered by its label (through the parent).
@@ -8,10 +9,12 @@
     value,
     oncopy,
     onfilter,
+    onmore,
   }: {
     value: ValueLabels;
     oncopy?: (text: string) => void;
     onfilter?: (gvr: string, key: string, value: string) => void;
+    onmore?: (k: string, next: string) => void;
   } = $props();
   const filter = $derived(value.filterLink !== false && value.gvr && onfilter ? onfilter : undefined);
 </script>
@@ -48,6 +51,6 @@
     </li>
   {/each}
   {#if value.more}
-    <li class="text-xs text-muted self-center" title="{value.more} more not shown">+{value.more} more</li>
+    <MoreEntries {value} {onmore} />
   {/if}
 </ul>

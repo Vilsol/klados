@@ -51,6 +51,8 @@ type desk struct {
 	clipboard string
 	// saveTo answers the next save dialog, which asked for saveName.
 	saveTo, saveName string
+	// opened are the pages that were opened in the browser.
+	opened chan string
 	// pictured: the failure has its picture.
 	pictured bool
 }
@@ -71,6 +73,11 @@ func (d *desk) A11ySync(nodes []gui.A11yNode, count, focused int) {
 	d.nodes, d.focus = append(d.nodes[:0], nodes[:count]...), focused
 }
 
+func (d *desk) OpenURI(uri string) error {
+	d.opened <- uri
+	return nil
+}
+
 func (d *desk) ShowSaveDialog(_, _, name, _ string, _ []string, _ bool) gui.PlatformDialogResult {
 	d.saveName = name
 	return gui.PlatformDialogResult{Status: gui.DialogOK, Paths: []gui.PlatformPath{{Path: d.saveTo}}}
@@ -87,7 +94,7 @@ func start(t testing.TB, m *uitest.Machine) *user {
 
 // sit is a user at w.
 func sit(t testing.TB, w *gui.Window) *user {
-	u := &user{TB: t, w: w, desk: &desk{}, patience: patience}
+	u := &user{TB: t, w: w, desk: &desk{opened: make(chan string, 1)}, patience: patience}
 	w.SetNativePlatform(u.desk)
 	w.SetClipboardFn(func(s string) { u.desk.clipboard = s })
 	w.SetClipboardGetFn(func() string { return u.desk.clipboard })
@@ -228,6 +235,7 @@ func (u *user) until(what string, done func() bool) {
 		if time.Now().After(late) {
 			u.Fatalf("waited in vain for %s; on screen:\n%s", what, u.outline())
 		}
+		u.w.FrameFn() // what is queued for the window runs in a frame
 	}
 }
 
@@ -241,8 +249,10 @@ func (u *user) wait(role, name, how string, is func(thing) bool) thing {
 	u.until(fmt.Sprintf("%s %q %s", role, name, how), func() bool {
 		found = nil
 		all := u.look()
-		for _, h := range all {
-			if h.Label == "" && slices.Contains([]string{"button", "checkbox", "grid", "item", "link", "menuitem", "textarea", "textbox", "treeitem"}, h.role) {
+		for i, h := range all {
+			// The items and tables of a template are named by what is in them.
+			holds := (h.role == "item" || h.role == "grid") && i+1 < len(all) && all[i+1].ParentIdx == i
+			if h.Label == "" && !holds && slices.Contains([]string{"button", "checkbox", "grid", "item", "link", "menuitem", "textarea", "textbox", "treeitem"}, h.role) {
 				u.Fatalf("a %s has no name; on screen:\n%s", h.role, u.outline())
 			}
 			// What a line of text says is on the text in it too.

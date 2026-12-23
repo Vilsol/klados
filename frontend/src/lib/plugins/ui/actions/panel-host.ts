@@ -1,4 +1,5 @@
-import {PreviewAction, RunAction, UndoAction} from "$api/github.com/Vilsol/klados/internal/services/pluginservice.js";
+import {PanelText, PreviewAction, RunAction, UndoAction} from "$api/github.com/Vilsol/klados/internal/services/pluginservice.js";
+import {serverMessage} from "$lib/utils/errors";
 import type {PanelStore, PanelTarget} from "$lib/realtime/panel-store.svelte";
 import type {ActionAnswer, ActionHost, ActionQuestion, ActionRequest, QuestionFacts} from "./host";
 
@@ -31,16 +32,26 @@ const undo = ({invocation, undoes = "", agreed}: ActionRequest) => ({invocation,
  * given, whatever object the panel is about by then.
  */
 export function panelActions(store: Pick<PanelStore, "state">, target: PanelTarget, uid?: string): ActionHost {
+  const shown = () =>
+    store.state && {
+      pluginName: target.plugin,
+      slot: target.slot,
+      templateId: target.templateId,
+      context: target.context,
+      revision: store.state.revision,
+      targetUid: uid ?? store.state.targetUid,
+    };
   return {
-    shown: () =>
-      store.state && {
-        pluginName: target.plugin,
-        slot: target.slot,
-        templateId: target.templateId,
-        context: target.context,
-        revision: store.state.revision,
-        targetUid: uid ?? store.state.targetUid,
-      },
+    shown,
+    text: async (k) => {
+      const panel = shown();
+      if (!panel) {
+        throw new Error("there is no connection to klados now");
+      }
+      return await PanelText(panel, k).catch((e: unknown) => {
+        throw new Error(serverMessage(e));
+      });
+    },
     run: async (request) => {
       const answer = await (request.undoes ? UndoAction(undo(request)) : RunAction(click(request)));
       const {status, refusal, message, fieldErrors, perform, success, undoSeconds} = answer as unknown as ActionAnswer;

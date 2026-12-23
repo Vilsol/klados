@@ -1,0 +1,8 @@
+schema: ui/1.0
+slot: sidebarEntry
+id: overview
+entry:
+  category: GitOps
+  label: Overview
+  to: {page: overview}
+  badge: {text: host.cluster.name}

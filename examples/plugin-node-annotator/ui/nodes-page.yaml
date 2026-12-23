@@ -1,0 +1,70 @@
+# A page of its own, at /c/<cluster>/p/node-annotator/nodes. "?checked=never"
+# in its address shows only the nodes that nobody marked as checked.
+schema: ui/1.0
+slot: page
+id: nodes
+label: Node overview
+icon: server
+views:
+  # One list, counted by the values of three cells, with two cells added up.
+  nodes:
+    gvr: core.v1.nodes
+    facets:
+      ready: "isTrue(self, 'Ready')"
+      cordoned: "spec.?unschedulable.orValue(false)"
+      checked: "'klados.io/checked-at' in metadata.?annotations.orValue({})"
+    sums:
+      cpu: "status.?capacity.cpu.orValue('')"
+      memory: "status.?capacity.memory.orValue('')"
+  unchecked:
+    gvr: core.v1.nodes
+    filter: "!('klados.io/checked-at' in metadata.?annotations.orValue({}))"
+let:
+  ready: "views.nodes.facets.ready[?'true'].orValue(0)"
+blocks:
+  - stats:
+      items:
+        - label: Ready
+          value: {number: let.ready}
+          sub: "of ${views.nodes.count}"
+          tone: "let.ready == views.nodes.count ? 'ok' : 'error'"
+        - {label: Cordoned, value: {number: "views.nodes.facets.cordoned[?'true'].orValue(0)"}}
+        - label: Never checked
+          value: {number: "views.nodes.facets.checked[?'false'].orValue(0)"}
+          onClick: {label: Show them, navigate: {to: page, page: nodes, params: {checked: "'never'"}}}
+        - {label: CPU, value: {quantity: views.nodes.sums.cpu, unit: cpu}}
+        - {label: Memory, value: {quantity: views.nodes.sums.memory, unit: bytes}}
+  - when: "params.?checked.orValue('') == 'never'"
+    table:
+      title: "Never checked (${total})"
+      view: unchecked
+      columns:
+        - {label: Name, value: {text: metadata.name}}
+        - {label: Age, value: {time: metadata.creationTimestamp}}
+      empty: Every node was checked
+      rowActions:
+        - label: Mark checked
+          icon: check
+          patch: {body: "{'metadata': {'annotations': {'klados.io/checked-at': string(host.now)}}}"}
+          onSuccess: {toast: "Marked ${row.metadata.name} as checked"}
+  - when: "params.?checked.orValue('') != 'never'"
+    tabs:
+      - id: nodes
+        label: Nodes
+        blocks:
+          - table:
+              view: nodes
+              columns:
+                - {label: Name, value: {text: metadata.name}}
+                - {label: Readiness, value: {badge: plugins.nodeAnnotator.readinessSummary, tone: "plugins.nodeAnnotator.readinessSummary == 'Ready' ? 'ok' : 'error'"}}
+                - {label: Taints, value: {number: plugins.nodeAnnotator.taintCount}}
+                - {label: Checked, value: {time: "metadata.?annotations['klados.io/checked-at'].orValue('')", empty: never}}
+      - id: capacity
+        label: Capacity
+        blocks:
+          - table:
+              view: nodes
+              columns:
+                - {label: Name, value: {text: metadata.name}}
+                - {label: CPU, value: {quantity: "status.?capacity.cpu.orValue('')"}}
+                - {label: Memory, value: {quantity: "status.?capacity.memory.orValue('')"}}

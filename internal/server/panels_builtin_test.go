@@ -11,35 +11,77 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect/v2"
 	"github.com/MarvinJWendt/testza"
 	"github.com/adrg/xdg"
 
+	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
 	"github.com/Vilsol/klados/internal/cluster/clustertest"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/plugin/types"
 	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
+	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/session/sessiontest"
 )
 
-// klados' own panels are there without a plugin, also where plugins are off,
-// and follow their object to its end.
-func TestBuiltinPanelEndToEnd(t *testing.T) {
-	api := synthetic.New(synthetic.Config{BareKinds: 2, Namespaces: 1, History: 1024})
+func builtinWorld(t *testing.T, caps Capabilities) (context.Context, *synthetic.Cluster, Deps, string) {
+	t.Helper()
+	api := synthetic.New(synthetic.Config{Count: map[string]int{synthetic.GVRConfigMaps: 1}, BareKinds: 2, Namespaces: 1, History: 1024})
 	t.Setenv("KUBECONFIG", clustertest.Kubeconfig(t, "{}", map[string]string{"prod": clustertest.Serve(t, api.Handler()).URL()}))
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
-	defer cancel()
+	t.Cleanup(cancel)
 	cfg, err := config.Load()
 	testza.AssertNoError(t, err)
-	deps, err := Bootstrap(ctx, NewHub(ctx), cfg, sessiontest.Load(t), Capabilities{Mode: "server", NoPlugins: true})
+	deps, err := Bootstrap(ctx, NewHub(ctx), cfg, sessiontest.Load(t), caps)
 	testza.AssertNoError(t, err)
 	t.Cleanup(deps.Shutdown)
 	mgr := deps.App.ClusterManager()
 	mgr.QuickMonitorForTest()
 	id := string(mgr.ListContexts()[0].ID)
 	testza.AssertNoError(t, mgr.Connect(ctx, id))
+	return ctx, api, deps, id
+}
 
+// The port-forward button of a Service's port, and a text that is not in the
+// model, for a window of klados' own panel.
+func TestBuiltinPanelActionsAndTexts(t *testing.T) {
+	ctx, api, deps, id := builtinWorld(t, Capabilities{Mode: "desktop", NoPlugins: true, PortForwarding: true})
+	const path = "/api/v1/namespaces/ns-000/services/svc-0000000"
+	patch(t, api.Handler(), path, `{"spec":{"ports":[{"name":"http","port":8080}]}}`)
+	req := realtime.PanelRequest{
+		Plugin: ui.App, Slot: "detailTab", TemplateID: "service", Context: id,
+		Target: &realtime.PanelTarget{GVR: "core.v1.services", Namespace: "ns-000", Name: "svc-0000000"}, Caps: realtime.RendererCaps{Model: "model/1.0"},
+	}
+	st := localPanel(ctx, t, deps.Panels, req).until(realtime.PanelLive, "Forward port 8080")
+	click := services.ActionRequest{
+		Invocation: "invocation-number-1", Plugin: ui.App, Slot: "detailTab", Template: "service", Context: id,
+		Revision: st.Revision, TargetUID: st.TargetUID, Action: "1[0]:forward",
+	}
+	res := deps.Plugin.RunAction(ctx, click)
+	testza.AssertEqual(t, services.ActionDone, res.Status, res.Message)
+	testza.AssertEqual(t, []any{"portForward", 8080, "svc-0000000"}, []any{res.Perform.Panel, res.Perform.Port, res.Perform.Target.Name})
+	click.Invocation, click.Plugin = "invocation-number-2", "node-annotator"
+	testza.AssertEqual(t, services.ActionRefused, deps.Plugin.RunAction(ctx, click).Status)
+
+	long := strings.Repeat("0123456789", 5000)
+	patch(t, api.Handler(), "/api/v1/namespaces/ns-000/configmaps/config-0000000", `{"data":{"long":"`+long+`"}}`)
+	req.TemplateID, req.Target = "configmap", &realtime.PanelTarget{GVR: synthetic.GVRConfigMaps, Namespace: "ns-000", Name: "config-0000000"}
+	st = localPanel(ctx, t, deps.Panels, req).until(realtime.PanelLive, `"size":50000`)
+	ask := services.PanelTextRequest{Plugin: ui.App, Slot: "detailTab", Template: "configmap", Context: id, Revision: st.Revision, Key: "1.0[long].0"}
+	text, err := deps.Plugin.PanelText(ask)
+	testza.AssertNoError(t, err)
+	testza.AssertTrue(t, text == long)
+	h := &PluginHandler{svc: deps.Plugin}
+	_, err = h.PanelText(ctx, &kladosv1.PluginPanelTextRequest{Panel: &kladosv1.PluginPanelState{PluginName: ui.App, Slot: "detailTab", TemplateId: "service", Context: id, Revision: st.Revision}, Key: ask.Key})
+	testza.AssertEqual(t, connect.CodeNotFound, connect.CodeOf(err))
+}
+
+// klados' own panels are there without a plugin, also where plugins are off,
+// and follow their object to its end.
+func TestBuiltinPanelEndToEnd(t *testing.T) {
+	ctx, api, deps, id := builtinWorld(t, Capabilities{Mode: "server", NoPlugins: true})
 	const widgets = "example.com.v1.widgets"
 	req := realtime.PanelRequest{
 		Plugin: ui.App, Slot: "detailTab", TemplateID: "conditions", Context: id,
@@ -53,7 +95,7 @@ func TestBuiltinPanelEndToEnd(t *testing.T) {
 	view.until(realtime.PanelError, "OutOfPaint")
 
 	req.TemplateID, req.Target = "nothing", &realtime.PanelTarget{GVR: widgets, Namespace: "ns-000", Name: "widget-0000000"}
-	_, err = deps.Panels.Open(ctx, req, func() {})
+	_, err := deps.Panels.Open(ctx, req, func() {})
 	testza.AssertEqual(t, realtime.CodeNotFound, realtime.CodeOf(err))
 	req.TemplateID, req.Target.GVR = "pdb", widgets
 	_, err = deps.Panels.Open(ctx, req, func() {})

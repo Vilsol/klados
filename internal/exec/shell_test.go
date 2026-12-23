@@ -136,3 +136,26 @@ func TestShell_ReadOnlyEndsIt(t *testing.T) {
 		})
 	}
 }
+
+// A program that asks the terminal and never reads what it says gets no more of
+// it; what the user types is kept.
+func TestShell_AnswersThatNobodyReads(t *testing.T) {
+	release := make(chan struct{})
+	got := make(chan int, 1)
+	_, sh, _ := openShell(t, t.Context(), anything, func(ctx context.Context, opts remotecommand.StreamOptions) error {
+		<-release
+		all, _ := io.ReadAll(opts.Stdin)
+		got <- len(all)
+		return nil
+	})
+	answer := testPayload(1 << 10)
+	for range 1000 {
+		_, _ = sh.Answer(answer)
+	}
+	_, err := sh.Write(testPayload(1 << 20))
+	testza.AssertNoError(t, err)
+	close(release)
+	sh.stdin.Close()
+	n := <-got
+	testza.AssertTrue(t, n > 1<<20 && n <= 1<<20+maxAnswers+len(answer), n)
+}

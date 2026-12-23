@@ -1,0 +1,41 @@
+schema: ui/1.0
+slot: detailTab
+id: deployment-detail
+gvr: apps.v1.deployments
+label: Details
+let:
+  selector: "self.?spec.?selector.orValue({})"
+  rolling: "self.?spec.?strategy.?rollingUpdate.orValue({})"
+blocks:
+  - section:
+      title: Replicas
+      blocks:
+        - stats:
+            items:
+              - {label: Desired, value: {number: "self.?spec.?replicas.orValue(1)"}}
+              - {label: Ready, value: {number: "self.?status.?readyReplicas.orValue(0)"}}
+              - {label: Available, value: {number: "self.?status.?availableReplicas.orValue(0)"}}
+              - {label: Updated, value: {number: "self.?status.?updatedReplicas.orValue(0)"}}
+  - section:
+      title: Update Strategy
+      blocks:
+        - fields:
+            layout: stack
+            items:
+              - {label: Type, value: {text: "self.?spec.?strategy.?type.orValue('')", mono: true}}
+              - {label: Max Surge, value: {text: "let.rolling.?maxSurge.orValue('')", mono: true}, when: size(let.rolling) > 0}
+              - {label: Max Unavailable, value: {text: "let.rolling.?maxUnavailable.orValue('')", mono: true}, when: size(let.rolling) > 0}
+  - when: selectorString(let.selector) != ''
+    fields:
+      layout: stack
+      items:
+        - label: Selector
+          value:
+            chips: "let.selector.?matchLabels.orValue({}).transformList(k, v, k + '=' + v) + let.selector.?matchExpressions.orValue([]).map(e, selectorString({'matchExpressions': [e]}))"
+            max: 200
+            copy: selectorString(let.selector)
+  - when: "size(self.?status.?conditions.orValue([])) > 0"
+    section:
+      title: Conditions
+      blocks:
+        - conditions: status.conditions

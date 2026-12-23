@@ -6,6 +6,7 @@
   import {subscribeTopic} from "$lib/realtime/topics";
   import {GetCapabilities, GetNamespaceMetrics} from "$api/github.com/Vilsol/klados/internal/services/metricsservice.js";
   import {GetClusterHealth} from "$api/github.com/Vilsol/klados/internal/services/appservice.js";
+  import PluginCards from "$lib/plugins/PluginCards.svelte";
   import MetricsChart from "$lib/components/charts/MetricsChart.svelte";
   import TimeRangeSelector from "$lib/components/charts/TimeRangeSelector.svelte";
   import {Combobox} from "@klados/ui";
@@ -166,7 +167,7 @@
   onDestroy(() => healthUnsub?.());
 </script>
 
-<div class="p-6 flex flex-col gap-6">
+<div class="h-full overflow-auto p-6 flex flex-col gap-6">
   <div class="flex items-center justify-between">
     <h1 class="text-2xl font-semibold">Cluster: {clusterStore.label(ctxName)}</h1>
 
@@ -260,6 +261,8 @@
       {/if}
     </section>
   {/if}
+
+  <PluginCards context={ctxName} />
 
   {#if selectedNamespace}
     {#if !capability?.hasPrometheus}

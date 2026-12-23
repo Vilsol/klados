@@ -44,7 +44,9 @@ type inputs struct {
 	tmpl   *ui.Template
 	dialog string
 	deps   ui.Deps
-	params map[string]any
+	// What the template reads of its declared views, beside their size.
+	tallies map[string]ui.Tallies
+	params  map[string]any
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -83,8 +85,9 @@ type inputs struct {
 	// passing of time made until at too.
 	rev uint64
 	at  time.Time
-	// The last evaluation.
+	// The last evaluation, and how long the next may take.
 	last  time.Time
+	room  time.Duration
 	bound bound
 }
 
@@ -92,9 +95,9 @@ type inputs struct {
 type bound struct {
 	rev uint64 // 0 for none
 	b   *ui.Bindings
-	// Of the Deadline, what evaluating the arguments of data sources and views
-	// left for the template.
-	left     time.Duration
+	// What evaluating the arguments of data sources and views took of the time
+	// that an evaluation has.
+	spent    time.Duration
 	declared map[string]bool // the views that expressions read, by query
 	failed   error
 }
@@ -108,8 +111,8 @@ type ask struct {
 func newInputs(m *Manager, key string, req realtime.PanelRequest, p Plugin, tmpl *ui.Template, params map[string]any) *inputs {
 	_, dialog, _ := strings.Cut(req.TemplateID, "#")
 	return &inputs{
-		m: m, key: key, req: req, plugin: p, tmpl: tmpl, dialog: dialog, deps: tmpl.Deps(), params: params,
-		evals: map[*evaluation]struct{}{}, wake: make(chan struct{}, 1), asks: make(chan ask), rev: 1, wants: true,
+		m: m, key: key, req: req, plugin: p, tmpl: tmpl, dialog: dialog, deps: tmpl.Deps(), tallies: tmpl.Tallies(), params: params,
+		evals: map[*evaluation]struct{}{}, wake: make(chan struct{}, 1), asks: make(chan ask), rev: 1, wants: true, room: Deadline,
 	}
 }
 
@@ -440,7 +443,7 @@ func (in *inputs) readOutput(ref plugin.OutputRef) ui.Output {
 }
 
 // bind gives the inputs of rev, which every evaluation over them shares, for e,
-// whose window and Deadline finding them out is for. false: the time was over
+// whose window and time finding them out is for. false: the time was over
 // before that, and b has what is known; or e is closed.
 func (in *inputs) bind(e *evaluation) (bound, bool) {
 	if in.bound.rev == in.rev {
@@ -449,7 +452,7 @@ func (in *inputs) bind(e *evaluation) (bound, bool) {
 	in.at = time.Now()
 	b := &ui.Bindings{Host: in.host, Output: in.output, Params: in.params, Missing: in.req.Caps.Missing}
 	b.Host.Now = in.at
-	out := bound{rev: in.rev, b: b, left: Deadline, declared: map[string]bool{}}
+	out, left := bound{rev: in.rev, b: b, declared: map[string]bool{}}, in.room
 	if in.object != nil {
 		objs, err := in.object.src.objects(e.ctx, in.object.recs)
 		if err != nil {
@@ -461,7 +464,7 @@ func (in *inputs) bind(e *evaluation) (bound, bool) {
 	if in.kinds = askKinds(in.m.cfg.Clusters.Kinds(in.req.Context)); in.kinds != nil {
 		b.Kinds = in.kinds
 	}
-	if len(in.deps.Data) > 0 && !in.readData(e.ctx, b, &out.left) {
+	if len(in.deps.Data) > 0 && !in.readData(e.ctx, b, &left) {
 		return out, false
 	}
 	if e.ctx.Err() != nil {
@@ -469,17 +472,19 @@ func (in *inputs) bind(e *evaluation) (bound, bool) {
 	}
 	if len(in.deps.Views) > 0 {
 		var views []ui.ViewRequest
-		if !in.m.compute(e.ctx, &out.left, func(ctx context.Context) { views = ui.Views(ctx, in.tmpl, b, in.deps.Views) }) {
+		if !in.m.compute(e.ctx, &left, func(ctx context.Context) { views = ui.Views(ctx, in.tmpl, b, in.deps.Views) }) {
 			return out, false
 		}
 		keys := map[string]string{}
 		for _, v := range views {
 			if key := in.count(v.Query, out.declared); key != "" {
 				keys[v.Name] = key
+				in.counts.views[key].tally(in.tallies[v.Name])
 			}
 		}
-		b.Views = in.counts.summaries(in.deps.Views, keys)
+		b.Views = in.counts.summaries(in.deps.Views, keys, in.tallies)
 	}
+	out.spent = in.room - left
 	in.bound = out
 	return out, true
 }
@@ -523,7 +528,7 @@ func (in *inputs) readData(ctx context.Context, b *ui.Bindings, left *time.Durat
 		case r.Kind == "lookup":
 			in.data[r.Key] = in.m.sources.object(r.Lookup, in.pokes(changedData))
 		default:
-			in.data[r.Key] = in.m.sources.list(r, in.pokes(changedData))
+			in.data[r.Key] = in.m.sources.list(in.req, r, in.pokes(changedData))
 		}
 	}
 	for key, r := range was {

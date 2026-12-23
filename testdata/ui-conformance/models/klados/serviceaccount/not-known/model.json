@@ -1,0 +1,128 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "serviceaccount",
+  "label": "Token \u0026 Secrets",
+  "notices": [
+    "Only 20000 of the 35000 rolebindings were searched."
+  ],
+  "blocks": [
+    {
+      "t": "fields",
+      "k": "0",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "Automount Token",
+          "value": {
+            "t": "badge",
+            "text": "Enabled",
+            "tone": "ok",
+            "copy": "Enabled"
+          }
+        }
+      ]
+    },
+    {
+      "t": "table",
+      "k": "1",
+      "source": "rows",
+      "title": "Secrets",
+      "total": 1,
+      "columns": [
+        {
+          "id": "name",
+          "label": "Name",
+          "align": "start",
+          "width": "auto"
+        }
+      ],
+      "rows": [
+        {
+          "k": "0",
+          "cells": [
+            {
+              "t": "text",
+              "text": "deployer-token-x7k2p",
+              "sort": "deployer-token-x7k2p"
+            }
+          ]
+        }
+      ],
+      "search": false,
+      "select": "none",
+      "empty": "No secrets"
+    },
+    {
+      "t": "table",
+      "k": "2",
+      "source": "rows",
+      "title": "Image Pull Secrets",
+      "total": 2,
+      "columns": [
+        {
+          "id": "name",
+          "label": "Name",
+          "align": "start",
+          "width": "auto"
+        }
+      ],
+      "rows": [
+        {
+          "k": "0",
+          "cells": [
+            {
+              "t": "text",
+              "text": "registry-login",
+              "sort": "registry-login"
+            }
+          ]
+        },
+        {
+          "k": "1",
+          "cells": [
+            {
+              "t": "text",
+              "text": "mirror-login",
+              "sort": "mirror-login"
+            }
+          ]
+        }
+      ],
+      "search": false,
+      "select": "none",
+      "empty": "No image pull secrets"
+    },
+    {
+      "t": "table",
+      "k": "3",
+      "source": "rows",
+      "title": "Associated Bindings (this namespace)",
+      "total": 0,
+      "columns": [
+        {
+          "id": "kind",
+          "label": "Kind",
+          "align": "start",
+          "width": "m"
+        },
+        {
+          "id": "name",
+          "label": "Name",
+          "align": "start",
+          "width": "auto"
+        }
+      ],
+      "rows": [],
+      "search": false,
+      "select": "none",
+      "empty": "None found, but not all could be read"
+    },
+    {
+      "t": "table",
+      "k": "4",
+      "state": "error",
+      "error": "serviceaccount.yaml:44:13: data source clusterRoleBindings failed: Not permitted: list on rbac.authorization.k8s.io.v1.clusterrolebindings"
+    }
+  ]
+}

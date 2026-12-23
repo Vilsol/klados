@@ -50,6 +50,7 @@ package backend
 
 import (
 	"context"
+	"io"
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
@@ -106,10 +107,23 @@ type Backend interface {
 	// realtime.Redacted). For what a user reads or edits use ReadYAML.
 	WatchObject(ctx context.Context, ref realtime.ObjectRef, fn func(Object))
 
+	// WatchDetail is WatchObject for the page of the object: with the
+	// descriptor of its kind, and with the values of its overview in the
+	// Record, as the lists compute theirs.
+	WatchDetail(ctx context.Context, ref realtime.ObjectRef, fn func(Detail))
+	// OpenPanel opens a template on an object, through the same gate as every
+	// window of klados, and gives its state (panel.Local.Open). klados' own
+	// templates are those of the plugin ui.App.
+	OpenPanel(ctx context.Context, req realtime.PanelRequest, fn func(realtime.PanelState)) Panel
+
 	// ReadYAML reads the object from the cluster as it is there, and gives its
 	// YAML, or why not, once. managedFields says whether to keep
 	// metadata.managedFields.
 	ReadYAML(ctx context.Context, ref realtime.ObjectRef, managedFields bool, fn func(YAML, error))
+
+	// ReadPart reads the object as ReadYAML does, and gives what is at a path in
+	// it, "" for all of it, as a code block of a template shows it, once.
+	ReadPart(ctx context.Context, ref realtime.ObjectRef, path string, fn func(Part, error))
 
 	// ReadLog reads the lines of a container's log before a place in it
 	// (logs.Streamer.ReadPage), and gives them, or why not, once.
@@ -146,6 +160,15 @@ type Backend interface {
 	// found fault with, by line. ctx is that of the window (see above).
 	SaveYAML(ctx context.Context, ref realtime.ObjectRef, base YAML, text string, managedFields bool, fn func(YAML, error))
 
+	// OpenShell runs a shell ("bash") in a container until ctx ends, which is
+	// that of the window. out gets what it writes, on a goroutine of its own
+	// and not the UI goroutine: while out does not return, the program waits.
+	// ended runs once, after out got the last of it: with nil if the program
+	// ended well, a CodeExitError of k8s.io/client-go/util/exec with its exit
+	// code, *exec.EndedError once the cluster is read-only, or why it could not
+	// be opened or broke off.
+	OpenShell(ctx context.Context, in Container, shell string, out io.Writer, ended func(error)) Shell
+
 	// RunAction does what the user chose in a panel, or says why not, once: a
 	// question to the user is an answer too (services.PluginService.RunAction).
 	// It says which panel and what was clicked, never what that does. ctx is
@@ -153,6 +176,11 @@ type Backend interface {
 	// change that a question is about, and changes nothing.
 	RunAction(ctx context.Context, req services.ActionRequest, fn func(services.ActionResult))
 	PreviewAction(ctx context.Context, req services.ActionRequest, fn func(services.ActionResult))
+
+	// PanelText gives all of a long text of a panel's state, whose model has the
+	// beginning of it, or why not, once. A *services.ActionRefusal with
+	// RefusedRevision says that another state took that one's place.
+	PanelText(ctx context.Context, req services.PanelTextRequest, fn func(string, error))
 
 	// OnTopics gives every event published from now on on the named topics
 	// (CLAUDE.md, "Events"), one after another, none skipped. It is for news
@@ -208,6 +236,41 @@ type Object struct {
 	Status realtime.Status
 }
 
+// Container is one of a pod's.
+type Container struct {
+	Context              cluster.ContextID
+	Namespace, Pod, Name string
+}
+
+// Shell is one that OpenShell opened. Its methods may be called from any
+// goroutine, at once, and never wait. What is sent before it is open waits for
+// that, and what is sent after its end is lost.
+type Shell interface {
+	Input(p []byte)
+	// Answer is Input for what the terminal says by itself when the program
+	// asks it something. It is dropped while the program reads nothing.
+	Answer(p []byte)
+	Resize(cols, rows int)
+}
+
+// Detail is an object as its page shows it.
+type Detail struct {
+	Object
+	// Descriptor is that of the kind, never nil. The Record has the cell
+	// OverviewCell of each of its overview fields.
+	Descriptor *resource.Descriptor
+}
+
+// OverviewCell names the cell of an overview field in a Record.
+func OverviewCell(f resource.OverviewField) string { return "overview:" + f.Label }
+
+// Panel is a template that is open (OpenPanel). It closes with its ctx.
+type Panel interface {
+	// SetHost replaces what the window adds: its namespaces, the chosen tabs,
+	// and whether it shows the panel. A hidden one is not evaluated.
+	SetHost(host realtime.PanelHost)
+}
+
 // YAML is an object as a user reads and edits it, all values in it.
 type YAML struct {
 	Text string
@@ -216,12 +279,30 @@ type YAML struct {
 	UID, ResourceVersion string
 }
 
+// Part is an object, or a part of it, as text for a code block
+// (docs/PLUGIN_UI.md 4.4.7).
+type Part struct {
+	// Found: there is something at the path.
+	Found bool
+	Text  string
+	// Language is "yaml", "text" for a string, or "base64" for a value that is
+	// no text.
+	Language string
+	// Truncated: there is more than is shown of a text.
+	Truncated bool
+	// Hidden: a Secret's values were left out.
+	Hidden bool
+}
+
 // Query is what a List shows and in which order.
 type Query struct {
 	// Namespaces selects; none means all. Ignored for a kind without them.
 	Namespaces []string
-	Filter     realtime.Filter
-	Sort       realtime.Sort
+	// FieldSelector is asked of the API server: such a list shares nothing
+	// with others.
+	FieldSelector string
+	Filter        realtime.Filter
+	Sort          realtime.Sort
 }
 
 // List is an open list of the objects of one kind in one context, sorted and

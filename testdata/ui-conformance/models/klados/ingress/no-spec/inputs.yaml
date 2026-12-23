@@ -1,0 +1,2 @@
+object: klados/ingress.json
+patch: {spec: null, status: null}

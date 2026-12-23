@@ -471,8 +471,8 @@ What this means for each piece:
   one `Local`. The client boots without plugins (`NoPlugins`) until stage 4.
 - **Logs and exec.** As built in N5.2: `logs.Streamer.Open` and
   `exec.Manager.Open`, which the WebSocket routes use too. The client reads logs
-  through `Backend.ReadLog` and `FollowLog`; a shell comes to the interface with
-  its screen (N5.3), over `ExecService.OpenShell`.
+  through `Backend.ReadLog` and `FollowLog`, and opens shells through
+  `Backend.OpenShell`, over `ExecService.OpenShell`.
 
 ### 3.2 What the Connect layer does today that an in-process client skips
 
@@ -1152,7 +1152,7 @@ renderer tasks that make the conformance suite real (T21 to T24, T36).
 | Task | What | Files | Depends on |
 |---|---|---|---|
 | N4.1 to N4.12 (cut into tasks, and what is done: 7.7.1) | go-gui template renderer for the `ui/1.0` vocabulary, from `spikes/pluginui/gogui/render`, joining the conformance suite as its third runner (12 tasks, the plugin UI plan's figure) | `internal/native/widgets/tmpl/`, `testdata/ui-conformance/` | plugin UI T7, T8, T11, T36 |
-| N4.13 | Detail frame: page and drawer, tab bar from `detailPanels`, template tabs and host blocks, the deleted-object banner | app | N4.1 |
+| N4.13 | Detail frame: page and drawer, tab bar from `detailPanels`, template tabs and host blocks, the deleted-object banner. **Done** (7.7.3) | app | N4.1 |
 | N4.14 | Object actions toolbar and dialogs (scale, rollback, drain, expand, the four deletes, cordon, cron); `objectAction` templates where an action is a patch | app | N2.1, plugin UI T15, T16 |
 | N4.15 | Host blocks in the renderer: events and related on the list widget, yaml and diff on the editor; logs and terminal placeholders until stage 5 | tmpl, widgets | N4.13 |
 | N4.16 to N4.23 (cut into tasks, and what is done: 7.7.2) | Built-in templates for the 27 (a) rows (8 tasks). Shared with the web app, which renders them with its own renderer; each replaces a Svelte panel there | `internal/plugin/ui/builtin/`, `frontend/src/lib/components/panels/` removals | plugin UI T21 to T24, T27, T29 |
@@ -1171,17 +1171,17 @@ the old panels with its browser checks green; detail checks green.
 | N4.1 | The model without drawing (`internal/ui/panelview`) and the frame of a panel (`widgets/tmpl/panel.go`, `place.go`): states, IDs, tooltips, focus, panics, ticking | done |
 | N4.2 | The 17 value types (`values.go`) and the 123 icons | done |
 | N4.3 | Containers and display blocks: section, group, tabs, columns, grid, card, repeat, text, markdown, callout, emptyState, fields, stats (`blocks.go`, `text.go`) | done |
-| N4.4 | code with a text, and diff (`code.go`) | done |
+| N4.4 | code with a text, long texts, code with a source, and diff (`panelview/long.go`, `code.go`) | done |
 | N4.5 | The third runner of the conformance suite, the native gallery, the benchmark | done |
 | N4.6 | `actions`: buttons and menu, confirmation, progress, result and undo over RunAction, and the `Action` handler behind every `onClick` (`panelview/actions.go`; `actions.go`, `menu.go`, `question.go`, `toasts.go`) | done; bulk actions wait for the protocol |
 | N4.7 | `table` with rows (sort, filter, windows, expanded rows, `paged`) and `conditions`, which is one (`panelview/table.go`, `table.go`) | done; a paged table is drawn as one with rows until `SetPanelWindow` (T14) |
 | N4.8 | `table` over a view, on `widgets/list`; registers as `viewTable` | open |
 | N4.9 | `list`, `steps`, `timeline` (`collections.go`), `tree` | done; a `tree` with `roots` only, as its sources are T44's |
 | N4.10 | `form` with the 15 inputs, and the `dialog` of a model | open |
-| N4.11 | Host blocks: `metadata`, `related`, `events`, code with a `source`, `yaml`; `logs` and `terminal` say that they come in stage 5. This is N4.15 | open; the last three need N3.1 |
+| N4.11 | Host blocks: `metadata`, `related`, `events` (`host.go`, `internal/ui/detail`), code with a `source` (`code.go`), `yaml`, `logs` and `terminal`. This is N4.15 | the first four done (7.7.3); the others open: `yaml` on `widgets/yamlview`, `logs` on `widgets/podlogs` |
 | N4.12 | `chart` (this is N6.5) | open, stage 6 |
 
-N4.8, N4.10 and N4.11 can run at the same time: each adds a file of its own to
+N4.8, N4.10 and the rest of N4.11 can run at the same time: each adds a file of its own to
 `widgets/tmpl` and registers its blocks there. N4.13 needs none of them.
 
 **How to add a block.** In a new file:
@@ -1224,9 +1224,47 @@ rows, focus. The order is kept for the session, the rest until the panel closes.
 - Widths come from the four longest texts of each column. What is left goes to
   the columns without a width of their own; what lacks comes from them, and then
   the table scrolls sideways, its header with it (`ScrollLinkX`).
+- A column whose texts wrap (`maxLines: 0`, the message of `conditions`) keeps 240 px:
+  some words in every line, and the rest of the table a scroll away.
 - `Handlers.OpenRows` is told which rows are open. No message takes it to the
   host yet, so whoever has none sets none, and a row without blocks cannot open.
 - Bulk actions show, off, with the reason: RunAction has no field for rows.
+
+**Texts** (`Place.listing`, for `code` with a text and with a `source`):
+
+- With a title, a header has it, the size of a long text, the language and Copy,
+  which says "Copied" for a moment.
+- *The whole* of a long text, or of an object's part, is `panelview.LongText`: read
+  when it is wanted ("Show all", Copy, or a block with nothing in the model that
+  came into view), once, and again when the version is another. The last one stays
+  until the new one is there. `Handlers.Text` is `Backend.PanelText` with the
+  revision on screen; `app/panel.go` asks again by itself if the state went on
+  meanwhile, and `Panel.Set` lets one that was late be asked for again. A failure
+  says why and has "Try again"; nothing is copied then.
+- Past 16 KiB, or 3,000 lines, all of it is shown by `widgets/editor`, read-only:
+  it looks only at the lines on the screen, so 1 MiB takes 0.1 ms of a frame, and 4 to
+  6 ms once to open. It has line numbers, search and the keys of the YAML tab. TOML,
+  INI and shell have no colours there (`editor.Options.Plain`), only in the first
+  lines.
+- *A source* is followed as every host block, and read with `Backend.ReadPart`,
+  since a watch lacks `binaryData`: when the block is drawn, which in a closed
+  section is when it is opened, and again for another resource version, and when the
+  cluster is back.
+
+**More of a list** (`more.go`, PLUGIN_UI.md 4.2.1): "Show N more" calls
+`Handlers.SelectTab` with the key of the list and `next`. The keyboard goes from the
+button to the first of the entries that came (`Place.seam`), which is where the
+reader is; a table scrolls by itself, so there it stays on the button.
+
+**Long lists** (`spot.go`): of a `repeat`, `list` or `timeline` with more than 40 entries
+those more than a screen away from the window are empty room as high as they were,
+20 at a time. 2,000 of them took 20 to 90 ms of every frame, and take 1 to 2 now.
+A screen reader finds them when it scrolls, as the rows of a table. The cells of a
+grid are all drawn, and so are chips and labels: 2,000 take 10 to 14 ms.
+
+**The keyboard and the page.** The toolkit does not scroll to what Tab reaches; the
+panel does (`Panel.revealFocus`). Only what has the keyboard gets a key, never what is
+around it: `Place.Keys` is how the title of an item gets those of its list.
 
 **A tree** (`panelview.Tree`) has one stop for the keyboard and the arrows of a file
 tree; the level of a node is in its description. The web does not draw one, and
@@ -1235,7 +1273,7 @@ the suite has none, so only `TestTree` and `TestTreeKeys` check it.
 **Actions.** `panelview.Actions` is the web's `ActionRunner`: what needs no klados
 is done by the window (`Handlers.Action`), everything else goes to an
 `ActionHost`, `panelview.NewHost` over `Backend.RunAction` and `PreviewAction`.
-The ctx is the window's. What the screen of a panel (N4.13) has to do:
+The ctx is the window's. What the screen of a panel does (`app/panel.go`):
 
 ```go
 opt.Host = panelview.NewHost(windowCtx, backend, shell.ReadOnly, shown) // shown: the ActionRequest of the PanelState on screen
@@ -1256,16 +1294,17 @@ content = append(content, toasts.Views(w)...)                           // last 
   answer came the same click is sent again after 1 and 3 s, then the toast offers
   to ask again. In this process an answer always comes.
 - `TestRunAction_EndToEnd` does it with klados' services, a plugin that has a
-  template only, and a synthetic cluster. The binary loads no plugins yet
-  (`Capabilities.NoPlugins`), so nobody can click any of it there.
+  template only, and a synthetic cluster; `TestAnActionOfAPanel` does it in the
+  window. The binary loads no plugins (7.7.3), and klados' own templates have no
+  action yet, so nobody can click any of it there.
 
 **What the toolkit forces** (the comment above `TestConformance` is the list the
 test applies): fewer roles, no heading levels, no separators, no state that is
 "not expanded" or "not checked"; a paragraph is one text with its links after it;
 removed and added lines have "−" and "+" in the text; a tile reads value first;
 the order of a column is in the description of its button; a cell of a table has
-the name of what is in it; the current step is a selected one. 62 of the models
-pass whole; what the others lack is N4.8, N4.10 and N4.11.
+the name of what is in it; the current step is a selected one. 131 of the
+162 models pass whole; what the others lack is N4.8, N4.10 and the rest of N4.11.
 
 **The suite has no model** with an `icon`, `image`, `labels` or `secret` value
 (only `values.svelte.test.ts` and the tests of `widgets/tmpl` check them). Both
@@ -1274,8 +1313,8 @@ renderers need one; its `a11y.json` is the web renderer's to write.
 **Different from the web on purpose.** Skeletons do not pulse, since that would
 have the window drawn all the time. Code has the colours of the native YAML
 editor. Only code and diffs can be selected with the mouse; the rest has its
-copy buttons. Code past 3,000 lines is not drawn (the web draws all): that much
-takes 3 ms of every frame, and the YAML tab is made for it. Times read
+copy buttons. Of a diff no more than 3,000 lines are drawn (the web draws all): that much
+takes 3 ms of every frame. Times read
 "20 Dec 2026, 14:00:00", as there is no locale. Characters that turn the
 direction of a text are dropped where klados' words follow in the same line, and
 in all of a question. The words of a plugin are never the title or the button of a
@@ -1293,7 +1332,8 @@ something: `Decode` could move off it. The same model again costs nothing.
 **Pictures**: `NATIVE_SCREENSHOTS=<dir>` with `TestGallery` in the shell with
 fonts, every model at 280 and 1,280 px in both themes and at 3,840 px dark, to
 hold against those of `mise run ui:gallery`; `TestGalleryOfActions` adds an open
-menu, a question with its preview, and the toasts.
+menu, a question with its preview, and the toasts, `TestGalleryOfMore` the states of
+long texts and lists.
 
 #### 7.7.2 The built-in templates: the way they are shipped, and the 27 rows
 
@@ -1304,11 +1344,11 @@ lines of YAML with its cases.
 | Task | Rows | State, and what it needs |
 |---|---|---|
 | N4.16 | The way of shipping; A12 StorageClass parameters, A18 ResourceQuota, A19 LimitRange, A20 HPA, A21 PDB, A23 Conditions | done |
-| N4.17 | A07 Node conditions, A09 RBAC rules, A10 Role binding, A14 CRD summary, A22 Webhook configurations | open; nothing more than N4.16. A09, A10 and A22 are of two kinds each: `gvr: "*"`, as Conditions |
-| N4.18 | A02 Deployment details, A04 Ingress rules, A16 NetworkPolicy rules, A17 EndpointSlice addresses | open; nothing more. Rules and paths keep the object's order |
-| N4.19 | A03 Service endpoints, A13 CSI driver capabilities, A25 Validation warning banner | open; the first with `lookup`, live where the Svelte panel asked once. A03's port-forward button needs `RunAction` for `@klados` (`pluginaction.go` finds plugins only) and `openPanel` of a port-forward; A25 a slot above the tab bar |
-| N4.20 | A05 ConfigMap data, A06 Secret data, A15 CRD schema browser | open; A05 and A06 want the message for "Show N more", A05 also `language: auto` and long texts outside the model; A06 the `secret` value (T24) on the native side; A15 the live form (T27) |
-| N4.21 | A11 ServiceAccount, A24 Pod diagnosis banner | open; A11 a `filter` on `lookupAll`; A24 a slot above the tab bar, `events` as data |
+| N4.17 | A07 Node conditions, A09 RBAC rules, A10 Role binding, A14 CRD summary, A22 Webhook configurations | done but for A14: `navigate` to a kind that the object names |
+| N4.18 | A02 Deployment details, A04 Ingress rules, A16 NetworkPolicy rules, A17 EndpointSlice addresses | done; A02 was in no descriptor and is a new tab, Details |
+| N4.19 | A03 Service endpoints, A13 CSI driver capabilities, A25 Validation warning banner | A03 done, live where the Svelte panel asked once; A13 and A25 open: A25 needs a slot above the tab bar |
+| N4.20 | A05 ConfigMap data, A06 Secret data, A15 CRD schema browser | A05 done; A06 and A15 open: A06 needs the `secret` value (T24) on the native side, A15 the live form (T27) |
+| N4.21 | A11 ServiceAccount, A24 Pod diagnosis banner | A11 done; A24 open: a slot above the tab bar, `events` as data |
 | N4.22 | A08 Node drain, A27 Plugin settings | open; operations (6.3, T18) and the `settings` slot (T27) |
 | N4.23 | A01 Overview tab | open, last: overview fields of descriptors and plugins in one block, `labels` with `patch`, container cards with `openPanel`; `RunAction` for `@klados` |
 
@@ -1316,10 +1356,99 @@ A26, the cluster overview page, is N6.6. N4.17, N4.18 and N4.19 can run at the
 same time: each adds files of its own to `internal/plugin/ui/builtin` and to the
 suite, and they meet only in `ResourceDetail.svelte` (lines taken away), in the
 list of bare kinds of the fake cluster (lines added) and in
-`TestBuiltinModels_ManyEntries` (an object added). N4.20 to N4.23 wait for the
-engine work they name, which is of three sorts and can be done first, by itself:
-the window message of `repeat` and tables (T14), `filter` on `lookupAll`, and
-`RunAction` for klados' own templates.
+`TestBuiltinModels_ManyEntries` (an object added). The engine work that N4.19 to
+N4.23 named is done: more of a list on demand, long texts outside the model,
+`filter` on `lookupAll` with `sources.<name>.complete`, and `RunAction` with
+`openPanel` for klados' own templates (`docs/PLUGIN_UI.md` 3.4.1, 4.2.1, 4.4.7,
+4.10.5).
+
+The native renderer draws these three whole (7.7.1). **`openPanel: portForward`** needs
+nothing: the client has no port-forwards and says so in
+`host.cluster.capabilities`, so the button is not there.
+
+#### 7.7.3 The page of an object, as built (N4.13, N4.11 in part)
+
+`internal/ui/detail` decides (tabs, states, the overview's model, what host blocks
+read) and has no toolkit; `internal/native/app/detail.go` is the page and its bar,
+`app/panel.go` a tab that the template renderer draws, `widgets/tmpl/host.go` the
+host blocks.
+
+**Tabs** are the `detailPanels` of the kind in the web app's order:
+
+| Kinds | Tabs |
+|---|---|
+| Pods | Overview, Logs, Terminal, Events, YAML |
+| ResourceQuotas, LimitRanges, HPAs, PodDisruptionBudgets, StorageClasses | Overview, the template (Usage, Limits, Scaling, Budget, Parameters), Events, YAML |
+| Custom and other kinds without a descriptor | Overview, YAML, Events, Conditions, Related |
+| Every other kind | Overview, Events, YAML |
+
+- **A new built-in template** needs nothing here: a file of its ID in
+  `internal/plugin/ui/builtin` is a tab. **A tab that the window draws** is a line
+  in `labels` (`detail/tabs.go`) and one in `openTab` (`app/detail.go`).
+- Left out, as they are not there yet: metrics, aggregate logs, drain, drift,
+  and the open panels of N4.17 to N4.21. So are the toolbar (N4.14) and the banners
+  above the tabs (N4.19, N4.21).
+- Overview, Events and Related are models that klados makes itself, so all of
+  them are one kind of tab, with the renderer's focus, tooltips and copy buttons.
+  `OverviewModel` goes when N4.23 makes a template of it.
+
+**A tab** is opened when it is first shown, which for a template means through the
+gate (`Backend.OpenPanel`), told `Hidden` when another is chosen, and closed with
+the object. While it is hidden it is not evaluated, its host blocks watch nothing
+(`Panel.Rest`) and its overview is not made anew. What it showed stays, and so
+does its place. The next object of a kind opens on the tab that the kind was left
+with, but at the top. (The web app begins each object on its first tab.)
+
+**Nothing flashes.** The old object or tab stays on screen for up to 100 ms, until
+the new one has what it is there for (`settled`). After that comes the new page,
+empty, and 150 ms after it began the skeletons.
+
+**States.** The object is followed by name (`detail.Followed`), which keeps the
+last there was:
+
+| State | What the page does |
+|---|---|
+| Deleted | A line says so, everything stays, actions are off with that reason |
+| Another one of the name | Shows the new one, and a line says that it is new. Events and children are those of the new one |
+| Not there, or not permitted | The tabs say why; YAML and logs ask for themselves |
+| Cluster down | A line says that this is the last known state; it goes on by itself |
+| A panel that ended | The reason and "Try again" in its tab; the others go on |
+
+**Host blocks** decide as 4.15 of the plugin UI plan has them. Events are a table
+from 720 px on and the short list below (560 on the web), drawn on
+`gui.VirtualList` and not on `widgets/list`: a canvas has no cells for a screen
+reader, which the suite asks for, and there are 500 rows at the most. Owners are
+followed, not read once.
+
+**Actions.** The question is a dialog over the scrim. While it is open the
+window's own keys and dialogs wait, and afterwards the keyboard is where it was.
+Toasts are the window's, so they outlive the page.
+
+**Keys.** Ctrl+PgDn and Ctrl+PgUp go through the tabs, the arrows on the bar too,
+Enter in the list goes into the tab, Ctrl+E edits the YAML from any tab.
+
+**What loading plugins would need**, which `boot.Options.Plugins` does for tests
+only: an answer to two processes sharing one plugin's storage (the comment of
+`internal/ui/boot`); `Site.Access` from the manifest, as the blocks check it; their tabs
+in the bar, by `order` and after `when` (`ui.Slot.Depends` takes an open panel to
+know); the other slots; images (`Handlers.Asset`); forms and dialogs (N4.10).
+
+**Otherwise than on the web.** Namespace, node, service account, service and
+volume of an overview are links, and badges have the colour of their word. A
+label is no link to a search, and labels are not edited here yet. Containers are a
+table, without env, mounts and port-forwards (N4.23). A link to a web page is
+copied, as the toolkit cannot open a browser.
+
+**Measured** (`-bench Open`, 1920 x 1080 over 10,000 pods of which 100 change
+each second, load average 30 on 12 threads), from the click on a row to the frame with the content,
+without a GPU: overview 8.4 ms (p95 17), events 6.4 (12), YAML 5.9 (13), a
+template 2.5 (5.1). The web app needs 4 to 14. More than 50 requests a second
+wait for klados' own rate limit, so events of many objects in a row take 40 ms.
+At 4K beside a list of 100,000 pods that is scrolled and changes (`-bench
+Window/scroll-beside`, load average 21), a frame with the overview takes 2.9 ms
+(p95 5.4), with the YAML 2.8 (6.6): the page's own part is 0.3 ms.
+
+**Pictures**: `NATIVE_SCREENSHOTS=<dir>` with `TestScreensOfPages`.
 
 ### 7.8 Stage 5: terminal, logs, bottom panel, pop-outs
 
@@ -1339,7 +1468,7 @@ the window message of `repeat` and tables (T14), `filter` on `lookupAll`, and
 **Gate.** Checks green; the owner's hour in vim, htop and a long log; the
 fast drag-selection lag in the log view investigated.
 
-Done: N5.1, N5.2 and, but for the download, N5.4 (below).
+Done: N5.1, N5.2, N5.3 and, but for the download, N5.4 (below).
 
 #### 7.8.1 Logs, as built (N5.1, N5.2, N5.4)
 
@@ -1348,7 +1477,7 @@ Done: N5.1, N5.2 and, but for the download, N5.4 (below).
   `internal/native/widgets/term` and `logview` draw them, in the colours of
   `look`, which now has the 16 of a terminal for both themes. `internal/ui/podlogs`
   is the state of the Logs tab, `widgets/podlogs` its bar. The spike keeps its
-  copies. The terminal widget is ready and has no screen yet (N5.3).
+  copies.
 - **One implementation of streams.** `logs.Streamer.Open` and `exec.Manager.Open`
   are Go APIs; `HandleConn` of both only turns them into WebSocket frames, so the
   web app reads through the same code. Who reads slowly makes the container's log,
@@ -1399,11 +1528,79 @@ Done: N5.1, N5.2 and, but for the download, N5.4 (below).
   place of 50,000; words that name a level are coloured from the start.
 - **Missing:** Download. The portal client is still in `cmd/`, with no save path in
   this client (it comes with N4 or N5.9, whichever moves it to
-  `internal/desktop/portal`); until then Ctrl+A and Ctrl+C take the log. The size of
-  the font (with N5.3's settings), colours by format (N5.5), logs of workloads (N5.6;
+  `internal/desktop/portal`); until then Ctrl+A and Ctrl+C take the log.
+  Colours by format (N5.5), logs of workloads (N5.6;
   the web's "aggregate-logs"), the container from the list's containers column.
   A screen reader gets the number of lines and the last line in view, or the one
   that was found, as the log's description, not every line.
+
+#### 7.8.2 The terminal, as built (N5.3)
+
+- **Where.** `internal/ui/podshell` has the shells of the window and the state of
+  the tab, `widgets/podshell` draws it around `widgets/term`,
+  `internal/native/app/terminal.go` puts it into the window. `Backend.OpenShell`
+  gives what the program writes on a goroutine of the shell, not on the UI
+  goroutine: there it is parsed, and while that takes time the program waits. The
+  fake cluster has an exec endpoint (`internal/fakecluster/podexec`): a small shell
+  (`help` says what it knows, `yes` floods), or a `Program` of a test, over SPDY as
+  the real one.
+- **The tab** (Alt+T): container, shell (bash, sh, zsh, as in the web app), and
+  nothing connects until "Open bash in app". Several shells of one pod side by
+  side. A shell belongs to the window, not to its tab: it runs on behind YAML, logs,
+  another object or another cluster, and ends with the window. The status bar says
+  how many are open; it and Alt+S list all of them, ended ones too, and go to one.
+- **Read-only.** Without `--allow-writes`, or on a read-only cluster, the tab says
+  why no shell opens. Turned on later, it ends the shells (`execGuard`), and they
+  say so.
+- **Why a shell ended** stands over what it wrote, with a button for the next one:
+  the exit code; that the container was restarted, and how it had ended, or that the
+  pod is gone (from the watch of the pod, which may come up to 10 s later); that the
+  container has no such shell (another one is offered); read-only; the connection
+  that was lost, or that the user disconnected. While the cluster does not answer the
+  shell stays: it goes on if its connection outlives that. client-go calls a lost
+  connection a good end, so `exec.ErrBroken` looks at whether the server had said how
+  the program ended.
+- **The keyboard** is the shell's whole, F6, Ctrl+K, Ctrl+Q and Escape included,
+  except for: Ctrl+Shift+C (Ctrl+C on a selection), Ctrl+Shift+V, Shift+Insert,
+  Ctrl+Shift+F (search), Ctrl+Shift+A, and Shift+Page Up, Page Down, Home, End and
+  Ctrl+Shift+Up, Down for the scrollback. The way out, which the tab says, is that of
+  the web app: Ctrl+Shift+M, then Tab. After it klados' own keys work too, until
+  Ctrl+Shift+M or the next visit. An ended shell keeps no keys.
+- **What a program can do to klados:** write into its terminal, ring no bell, and
+  ask for its size, colours, modes, cursor position and the terminal's name. Its
+  titles (OSC 0, 2) are shown nowhere, and it never reaches the clipboard (OSC 52:
+  neither write nor read). Links, OSC 8 or plain, open only by Ctrl+click and only
+  http and https; while Ctrl is held the terminal shows where a link goes, because
+  its text may say another place. A paste cannot end itself early (every ESC in a
+  bracketed paste becomes its picture, as in xterm.js; before, a nested end marker got
+  through). Answers that the program does not read are dropped beyond 64 KB, a cell
+  holds 128 bytes, a link 2,083, a title 1,024: without that a hostile container
+  could fill the memory or stop the window.
+- **What a flood costs** (`BenchmarkFlood`, 4K, 60 frames a second, 3 cores, on the
+  owner's machine with a load of 54 from other work, where `BenchmarkFastLog` takes
+  6.4 ms): a frame of 5.3 ms, p95 10.9 ms, under `yes` with 720,000 lines a second,
+  and 3.4 and 10.5 ms with a coloured log at 45 MB/s; 80 to 100 MB of heap. The
+  budget of 4 ms wants an idle machine here too. It was 30 and 63 ms while 32 KB were
+  parsed under one lock; now it is 4 KB. Ctrl+C reaches the program at once, but what
+  is on its way still comes: 1 MB in klados and what the kernels hold on the way,
+  which on this machine's loopback was 23 MB. A hidden terminal asks for no frames.
+  Scrollback: 100,000 lines or 32 MB a shell.
+- **For a screen reader** the terminal is a text area with the name of the shell and
+  its pod; its description is what there is to know about it, then the line the
+  cursor is in. The end of a shell and the way out are live regions.
+- **Otherwise than in the web app, on purpose:** a shell outlives the page it was
+  opened on (there only one in the bottom panel does); the reasons above (there:
+  "Session ended."); no access to the clipboard for programs (there `addon-clipboard`
+  gives both ways); links, search, block selection; light colours with a light theme
+  (there always dark); 100,000 lines of scrollback in place of 10,000. As there: no
+  question before a paste of many lines, and the size of the font, which is shared
+  with the logs (`terminalFontSize` of the session, 8 to 24).
+- **Missing:** the terminal in the bottom panel (N5.7) and in a window of its own
+  (N5.8), the wait for the volume browser's pod (N5.9), a command in place of a
+  shell (`exec` blocks of templates, N4.13). Not tried: real input methods, Wayland;
+  under Xvfb the real binary was used with real key events. Searching for a word
+  that is in every line of a full scrollback takes the UI goroutine 0.1 to 0.3 s,
+  four times a second while output comes.
 
 ### 7.9 Stage 6: events, overview, metrics
 

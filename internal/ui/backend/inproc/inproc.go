@@ -17,6 +17,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
+	"github.com/Vilsol/klados/internal/plugin/ui/panel"
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/server"
 	"github.com/Vilsol/klados/internal/services"
@@ -45,9 +46,11 @@ type Backend struct {
 	rt          *server.Realtime
 	views       realtime.Views
 	objects     realtime.Objects
+	panels      *panel.Local
 	session     *session.Session
 	settings    *config.Config
 	bulk        *services.Bulk
+	exec        *services.ExecService
 	writes      bool
 	saved       backend.Saved
 	connections *connections
@@ -63,9 +66,10 @@ func New(svc *boot.Services, post backend.Post) *Backend {
 		post: post, app: svc.App, resource: svc.Resource, plugin: svc.Plugin, hub: svc.Hub, rt: svc.Realtime, session: svc.Session, settings: svc.Settings,
 		bulk: services.NewBulkForApp(svc.App), writes: svc.AllowsWrites,
 		views: svc.Realtime.Views, objects: svc.Realtime.Objects,
-		saves: saves{wake: newPoker()},
+		saves: saves{wake: newPoker()}, exec: svc.Exec,
 	}
 	b.ctx, b.cancel = context.WithCancel(svc.App.Ctx())
+	b.panels = panel.NewLocal(b.ctx, svc.Panels, post)
 	b.saved = backend.Saved{Namespaces: map[cluster.ContextID][]string{}, Kinds: map[cluster.ContextID]string{}}
 	var columns map[string]map[string]*config.GVRColumnPrefs
 	var compact map[string]bool
@@ -101,6 +105,7 @@ func (b *Backend) Close() {
 	b.mu.Lock()
 	b.closed = true
 	b.mu.Unlock()
+	b.panels.Close()
 	b.cancel()
 	b.wg.Wait()
 }
@@ -266,13 +271,19 @@ func toYAML(obj map[string]any, managedFields bool) (backend.YAML, error) {
 	if !managedFields {
 		unstructured.RemoveNestedField(u.Object, "metadata", "managedFields")
 	}
+	text, err := encode(u.Object)
+	if err != nil {
+		return backend.YAML{}, err
+	}
+	return backend.YAML{Text: text, UID: string(u.GetUID()), ResourceVersion: u.GetResourceVersion()}, nil
+}
+
+func encode(v any) (string, error) {
 	var text strings.Builder
 	enc := yaml.NewEncoder(&text)
 	enc.SetIndent(2)
-	if err := errors.Join(enc.Encode(u.Object), enc.Close()); err != nil {
-		return backend.YAML{}, err
-	}
-	return backend.YAML{Text: text.String(), UID: string(u.GetUID()), ResourceVersion: u.GetResourceVersion()}, nil
+	err := errors.Join(enc.Encode(v), enc.Close())
+	return text.String(), err
 }
 
 func (b *Backend) WatchNamespaces(ctx context.Context, id cluster.ContextID, fn func(backend.Namespaces)) {

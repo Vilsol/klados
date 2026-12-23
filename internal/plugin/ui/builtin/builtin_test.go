@@ -7,6 +7,7 @@ import (
 	"github.com/MarvinJWendt/testza"
 
 	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/resource"
 )
 
@@ -21,6 +22,37 @@ func TestTemplates(t *testing.T) {
 		slot := Set().Slots[slices.Index(Set().Templates, tm)]
 		testza.AssertFalse(t, slot.Depends, tm.File+": the descriptor says that the tab is there, and its label is in the tab bar before the panel is open")
 	}
+}
+
+// What a template does besides reading is what the lists in builtin.go say.
+func TestTemplatesDoWhatTheyMay(t *testing.T) {
+	verbs := map[string]string{"patch": "patch", "delete": "delete", "apply": "create", "command": "", "saveSettings": ""}
+	opens := 0
+	var walk func(tm *ui.Template, v any)
+	walk = func(tm *ui.Template, v any) {
+		switch v := v.(type) {
+		case []any:
+			for _, x := range v {
+				walk(tm, x)
+			}
+		case map[string]any:
+			for key, x := range v {
+				if verb, writes := verbs[key]; writes && v["label"] != nil {
+					testza.AssertTrue(t, Allows(tm.GVR, verb), tm.File+": "+key)
+				}
+				if panel, ok := v["openPanel"].(string); ok && key == "openPanel" {
+					opens++
+					testza.AssertTrue(t, Opens(panel), tm.File+": "+panel)
+				}
+				walk(tm, x)
+			}
+		}
+	}
+	for _, tm := range Set().Templates {
+		walk(tm, tm.Raw)
+	}
+	testza.AssertGreater(t, opens, 0, "the port-forward button of a Service")
+	testza.AssertFalse(t, Allows("core.v1.pods", "delete") || Allows("core.v1.pods", "") || Opens("logs"))
 }
 
 // Every template is the panel of a kind, and of that one.

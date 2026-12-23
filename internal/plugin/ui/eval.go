@@ -47,8 +47,9 @@ type Bindings struct {
 	// Tables holds the state of tables by their model key: a view table's
 	// row count, a paged table's window, open rows.
 	Tables map[string]TableState
-	// Tabs holds the selected tab of tabs blocks by their model key; the
-	// first visible tab is the default.
+	// Tabs holds what a window chose in blocks, by their model key: the tab of a
+	// tabs block (else its first visible one), how many entries of a list to show
+	// (MaxShown).
 	Tabs map[string]string
 	// Missing names the elements the renderer lacks (section 9.2): a block
 	// of such a type is replaced by its fallback.
@@ -111,6 +112,15 @@ const StaleAfter = 2 * time.Second
 type ViewSummary struct {
 	Count  int
 	Facets map[string]map[string]int
+	// Sums holds int64, float64, or a quantity's text.
+	Sums map[string]any
+	// Missing is, for a facet or a sum, how many rows it leaves out: the cell
+	// is not known, or is no number, or its value is not among the most
+	// frequent. For one name of both, the larger.
+	Missing map[string]int
+	// Pending names the facets and sums ("facets.ready") that are not known
+	// at all yet: what reads them waits.
+	Pending []string
 	// State is the view's state word ("live", "syncing", …) as the engine
 	// reports it.
 	State string
@@ -169,6 +179,8 @@ type Result struct {
 	Cost uint64
 	// Tables are the view tables, by their model key.
 	Tables map[string]ViewTable
+	// Texts are the long texts, whole, by the key of their code block (size).
+	Texts map[string]string
 }
 
 // ViewTable is what the panel manager must know of a view table.
@@ -208,13 +220,15 @@ const (
 	MaxModelBytes  = 512 << 10
 	MaxStringBytes = 64 << 10
 	MaxCodeBytes   = 1 << 20
-	// MaxRows caps a rows table, MaxPagedRows a paged one (4.6.1).
+	// MaxRows is what a rows table shows until more is asked for, MaxPagedRows
+	// caps a paged one (4.6.1).
 	MaxRows      = 200
 	MaxPagedRows = 10_000
 	// DefaultWindow is a paged table's first window.
 	DefaultWindow = 100
-	// MaxListItems caps every other list a template builds (steps,
-	// conditions, a tree's children at one level).
+	// MaxListItems is what every other list shows until more is asked for, and
+	// caps those without a "Show more" (steps, conditions, a tree's children at
+	// one level).
 	MaxListItems = 200
 )
 
@@ -231,7 +245,10 @@ type ev struct {
 	host    map[string]any
 	plugins map[string]any
 	data    map[string]any
+	sources map[string]any
 	views   map[string]any
+	// pendingTallies are the facets and sums not known yet ("nodes.facets.ready").
+	pendingTallies []string
 	// dataSt holds the sources that did not resolve; dataOrder all names.
 	dataSt    map[string]res
 	dataOrder []string
@@ -249,6 +266,13 @@ type ev struct {
 	notices      []string
 	noticeSeen   map[string]bool
 	truncated    bool
+	// asked: some list shows more than the template's own number; noMore: none
+	// may, because that was too expensive.
+	asked, noMore bool
+	// The whole of the texts that the model has the beginning of, their size, and
+	// that of the texts in the model.
+	texts        map[string]string
+	kept, inline int
 
 	tables   map[string]ViewTable
 	diags    []Diagnostic
@@ -269,15 +293,15 @@ type ev struct {
 // Evaluate resolves template t with in. It never panics on any input, and
 // errors stay in the element that failed.
 func Evaluate(ctx context.Context, t *Template, in *Bindings) *Result {
-	return evaluate(ctx, t, in, "")
+	return evaluate(ctx, t, in, "", false)
 }
 
 // EvaluateDialog resolves dialog id of t as a panel of its own (9.5 13).
 func EvaluateDialog(ctx context.Context, t *Template, id string, in *Bindings) *Result {
-	return evaluate(ctx, t, in, id)
+	return evaluate(ctx, t, in, id, false)
 }
 
-func evaluate(ctx context.Context, t *Template, in *Bindings, dialog string) (out *Result) {
+func evaluate(ctx context.Context, t *Template, in *Bindings, dialog string, noMore bool) (out *Result) {
 	if in == nil {
 		in = &Bindings{}
 	}
@@ -285,6 +309,7 @@ func evaluate(ctx context.Context, t *Template, in *Bindings, dialog string) (ou
 		ctx = context.Background()
 	}
 	ev := newEv(ctx, t, in)
+	ev.noMore = noMore
 	defer func() {
 		if r := recover(); r != nil {
 			out = &Result{Status: StatusError, Message: fmt.Sprintf("%s: the evaluator failed: %v", t.File, r)}
@@ -292,8 +317,12 @@ func evaluate(ctx context.Context, t *Template, in *Bindings, dialog string) (ou
 	}()
 	res := ev.template(dialog)
 	res.Diagnostics, res.Cost, res.Tables = ev.diags, ev.cost, ev.tables
+	res.Texts = ev.texts
 	if ev.stopMsg != "" {
 		late := ev.stopMsg == overTime
+		if ev.asked && !late {
+			return evaluate(ctx, t, in, dialog, true)
+		}
 		return &Result{Status: StatusError, TooExpensive: !late, Late: late, Message: capitalize(ev.stopMsg) + OfPlugin(in.Host.Plugin), Diagnostics: ev.diags, Cost: ev.cost}
 	}
 	if res.Model != nil {
@@ -359,7 +388,18 @@ func newEv(ctx context.Context, t *Template, in *Bindings) *ev {
 			}
 			facets[f] = m
 		}
-		ev.views[name] = map[string]any{"count": int64(v.Count), "facets": facets, "state": v.State}
+		missing := map[string]any{}
+		for n, rows := range v.Missing {
+			missing[n] = int64(rows)
+		}
+		sums := v.Sums
+		if sums == nil {
+			sums = map[string]any{}
+		}
+		ev.views[name] = map[string]any{"count": int64(v.Count), "facets": facets, "sums": sums, "missing": missing, "state": v.State}
+		for _, p := range v.Pending {
+			ev.pendingTallies = append(ev.pendingTallies, name+"."+p)
+		}
 	}
 	if len(in.Missing) > 0 {
 		ev.missing = map[string]bool{}

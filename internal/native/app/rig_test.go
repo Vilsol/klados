@@ -11,11 +11,14 @@ import (
 	"github.com/MarvinJWendt/testza"
 	"github.com/go-gui-org/go-gui/gui"
 	"github.com/go-gui-org/go-gui/gui/backend/soft"
+	"github.com/go-gui-org/go-gui/gui/svg"
 
 	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/native/look/looktest"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/testenv"
 	"github.com/Vilsol/klados/internal/ui/boot"
+	"github.com/Vilsol/klados/internal/ui/detail"
 	"github.com/Vilsol/klados/internal/ui/uitest"
 )
 
@@ -46,6 +49,8 @@ func open(t testing.TB, m *uitest.Machine, width, height int) *rig {
 		cfg.Width, cfg.Height = width, height
 	}
 	r.w = gui.NewTestWindow(t, cfg)
+	r.w.SetSvgParser(svg.New())
+	r.w.SetTextMeasurer(looktest.Metrics{})
 	t.Cleanup(r.close)
 	r.until("the contexts", func() bool { return r.sh.Ready() })
 	return r
@@ -149,6 +154,20 @@ func (r *rig) click(id string) {
 func (r *rig) focused(id string) {
 	r.Helper()
 	testza.AssertEqual(r, id, r.w.FocusID())
+}
+
+// reads waits for a tab of the open object to show what it has.
+func (r *rig) reads(tab string) {
+	r.Helper()
+	r.until("the tab "+tab, func() bool { return r.page != nil && r.page.on == tab && settled(r.tab()) })
+}
+
+// toYAML goes to the YAML of the open object, as Ctrl+PageDown does.
+func (r *rig) toYAML() {
+	r.Helper()
+	r.until("the tabs", func() bool { return r.page.has(detail.YAML) })
+	r.choose(r.w, detail.YAML)
+	r.reads(detail.YAML)
 }
 
 // rows waits for the list on screen to have n rows.

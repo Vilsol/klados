@@ -1,0 +1,13 @@
+# Above the list of nodes, as long as one is cordoned.
+schema: ui/1.0
+slot: listBanner
+id: cordoned
+gvr: core.v1.nodes
+label: Cordoned nodes
+views:
+  cordoned: {gvr: core.v1.nodes, filter: "spec.?unschedulable.orValue(false)"}
+blocks:
+  - when: views.cordoned.count > 0
+    callout:
+      tone: warn
+      title: "${plural(views.cordoned.count, 'node')} cordoned: no new pods are scheduled there"

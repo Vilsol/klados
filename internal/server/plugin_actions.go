@@ -52,6 +52,17 @@ func (h *PluginHandler) PreviewAction(ctx context.Context, req *kladosv1.PluginR
 	return actionResponse(h.svc.PreviewAction(ctx, actionRequest(ctx, req)))
 }
 
+func (h *PluginHandler) PanelText(_ context.Context, req *kladosv1.PluginPanelTextRequest) (*kladosv1.PluginPanelTextResponse, error) {
+	p := req.GetPanel()
+	text, err := h.svc.PanelText(services.PanelTextRequest{
+		Plugin: p.GetPluginName(), Slot: p.GetSlot(), Template: p.GetTemplateId(), Context: p.GetContext(), Revision: p.GetRevision(), Key: req.GetKey(),
+	})
+	if err != nil {
+		return nil, connect.NewError(connect.CodeNotFound, err.Error()).WithCause(err)
+	}
+	return &kladosv1.PluginPanelTextResponse{Text: text}, nil
+}
+
 func (h *PluginHandler) ListRecentActions(ctx context.Context, req *kladosv1.PluginNameRequest) (*kladosv1.JsonResponse, error) {
 	return jsonResponse(h.svc.RecentActions(req.GetName()))
 }

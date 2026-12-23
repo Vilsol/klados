@@ -1,0 +1,59 @@
+package detail
+
+import (
+	"slices"
+
+	"github.com/Vilsol/klados/internal/plugin/ui"
+	"github.com/Vilsol/klados/internal/plugin/ui/builtin"
+	"github.com/Vilsol/klados/internal/resource"
+)
+
+// Tab is one of an object's page.
+type Tab struct {
+	// ID is that of the panel in a descriptor's DetailPanels.
+	ID, Label string
+	// Plugin is whose template of that ID the tab is, ui.App for klados' own; ""
+	// for a tab that the window makes itself.
+	Plugin string
+}
+
+const (
+	Overview = "overview"
+	Events   = "events"
+	Related  = "related"
+	YAML     = "yaml"
+	Logs     = "logs"
+	Terminal = "terminal"
+)
+
+// labels are the tabs that the window draws itself.
+var labels = map[string]string{Overview: "Overview", Events: "Events", Related: "Related", YAML: "YAML", Logs: "Logs", Terminal: "Terminal"}
+
+// Tabs are those of a kind, in the order of its descriptor. Labels, containers
+// and metadata are parts of the overview. A panel that is neither the window's
+// nor a template yet is left out; the web app has it.
+func Tabs(d *resource.Descriptor) []Tab {
+	var out []Tab
+	for _, id := range d.DetailPanels {
+		if label, ok := labels[id]; ok {
+			out = append(out, Tab{ID: id, Label: label})
+		} else if label := templateLabel(id); label != "" {
+			out = append(out, Tab{ID: id, Label: label, Plugin: ui.App})
+		}
+	}
+	if len(out) == 0 {
+		// The web app has no page for such a kind (events).
+		out = append(out, Tab{ID: YAML, Label: labels[YAML]})
+	}
+	return out
+}
+
+// templateLabel is that of klados' own template, "" if there is none.
+func templateLabel(id string) string {
+	slots := builtin.Set().Slots
+	i := slices.IndexFunc(slots, func(s ui.Slot) bool { return s.Slot == "detailTab" && s.ID == id })
+	if i < 0 {
+		return ""
+	}
+	return slots[i].Label
+}

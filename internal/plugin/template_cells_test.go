@@ -43,7 +43,7 @@ slot: detailTab
 id: t
 gvr: apps.v1.deployments
 views:
-  pods: {gvr: core.v1.pods, filter: "status.phase == 'Running'", facets: {phase: status.phase}}
+  pods: {gvr: core.v1.pods, filter: "status.phase == 'Running'", facets: {phase: status.phase}, sums: {cpu: "quantity('100m')"}}
 blocks:
   - text: "${metadata.name}"
   - fields:
@@ -87,7 +87,7 @@ func cellExprs(t *testing.T, r *Registry, gvr string) []string {
 	return out
 }
 
-// The cells of view tables (columns, rowKey) and views (filter, facets),
+// The cells of view tables (columns, rowKey) and views (filter, facets, sums),
 // fragments included, join their kind's set; panel expressions, rows-table
 // columns and list items do not.
 func TestTemplateCellsOfViewTables(t *testing.T) {
@@ -97,7 +97,7 @@ func TestTemplateCellsOfViewTables(t *testing.T) {
 	testza.AssertNoError(t, reg.Register(p, newDescReg(t)))
 	got := cellExprs(t, reg, "core.v1.pods")
 	want := []string{"status.phase == 'Running'", "status.phase", "metadata.uid", "metadata.name", "self.metadata.namespace",
-		"size(metadata.name)", "self.spec.containers", "has(status.podIP)", "size(spec.containers)"}
+		"size(metadata.name)", "self.spec.containers", "has(status.podIP)", "size(spec.containers)", "quantity('100m')"}
 	slices.Sort(got)
 	slices.Sort(want)
 	testza.AssertEqual(t, want, got)
@@ -215,11 +215,15 @@ func TestTemplatesReplaceComponents(t *testing.T) {
 		want  int
 	}{"loads": {"metadata.name", 0}, "does not load": {"metadata.name +", 1}} {
 		t.Run(name, func(t *testing.T) {
+			global := strings.Replace(tc.value, "metadata.name", "host.cluster.name", 1)
 			p := templatePlugin(t, "both", nil, map[string]string{
-				"ui/tab.yaml":   "schema: ui/1.0\nslot: detailTab\nid: x\nlabel: X\ngvr: core.v1.nodes\nblocks: [{fields: {items: [{label: A, value: {text: \"" + tc.value + "\"}}]}}]\n",
-				"ui/field.yaml": "schema: ui/1.0\nslot: overviewField\nid: x\nlabel: X\ngvr: core.v1.nodes\nvalue: {text: \"" + tc.value + "\"}\n",
-				"ui/menu.yaml":  "schema: ui/1.0\nslot: contextMenu\nid: x\ngvr: core.v1.nodes\naction: {label: X, copy: \"" + tc.value + "\"}\n",
-				"ui/col.yaml":   "schema: ui/1.0\nslot: listColumn\nid: x\nlabel: X\ngvr: core.v1.nodes\nvalue: {text: \"" + tc.value + "\"}\n",
+				"ui/tab.yaml":     "schema: ui/1.0\nslot: detailTab\nid: x\nlabel: X\ngvr: core.v1.nodes\nblocks: [{fields: {items: [{label: A, value: {text: \"" + tc.value + "\"}}]}}]\n",
+				"ui/field.yaml":   "schema: ui/1.0\nslot: overviewField\nid: x\nlabel: X\ngvr: core.v1.nodes\nvalue: {text: \"" + tc.value + "\"}\n",
+				"ui/menu.yaml":    "schema: ui/1.0\nslot: contextMenu\nid: x\ngvr: core.v1.nodes\naction: {label: X, copy: \"" + tc.value + "\"}\n",
+				"ui/col.yaml":     "schema: ui/1.0\nslot: listColumn\nid: x\nlabel: X\ngvr: core.v1.nodes\nvalue: {text: \"" + tc.value + "\"}\n",
+				"ui/command.yaml": "schema: ui/1.0\nslot: command\nid: x\naction: {label: X, copy: \"" + global + "\"}\n",
+				"ui/header.yaml":  "schema: ui/1.0\nslot: headerWidget\nid: x\nvalue: {text: \"" + global + "\"}\n",
+				"ui/status.yaml":  "schema: ui/1.0\nslot: statusBar\nid: x\nvalue: {text: \"" + global + "\"}\n",
 			})
 			nodes := "core.v1.nodes"
 			ext := p.Manifest.Extensions
@@ -227,8 +231,14 @@ func TestTemplatesReplaceComponents(t *testing.T) {
 			ext.OverviewFields = []types.ComponentRef{{Gvr: &nodes, Id: "x", Label: "X", Component: "x.js"}}
 			ext.ContextMenu = []types.ComponentRef{{Gvr: &nodes, Id: "x", Label: "X", Component: "x.js"}}
 			ext.ListColumns = []types.ListColumn{{Gvr: nodes, Id: "x", Label: "X", Component: "x.js"}}
+			ext.Commands = []types.Command{{Id: "x", Label: "X"}, {Id: "other", Label: "X"}}
+			ext.HeaderWidgets = []types.ComponentRef{{Id: "x", Label: "X", Component: "x.js"}}
+			ext.StatusBar = []types.ComponentRef{{Id: "x", Label: "X", Component: "x.js"}}
 			reg := NewRegistry(t.Context())
 			testza.AssertNoError(t, reg.Register(p, newDescReg(t)))
+			testza.AssertLen(t, reg.GetCommands(), 1+tc.want, "that of another id stays")
+			testza.AssertLen(t, reg.GetHeaderWidgets(), tc.want)
+			testza.AssertLen(t, reg.GetStatusBarWidgets(), tc.want)
 			testza.AssertLen(t, reg.GetDetailTabs(), 1+tc.want, "that of another kind stays")
 			testza.AssertLen(t, reg.GetOverviewFields(nodes), tc.want)
 			testza.AssertLen(t, reg.GetContextMenuItems(nodes), tc.want)

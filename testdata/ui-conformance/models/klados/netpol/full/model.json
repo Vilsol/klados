@@ -1,0 +1,228 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "netpol",
+  "label": "Rules",
+  "blocks": [
+    {
+      "t": "fields",
+      "k": "0",
+      "layout": "stack",
+      "items": [
+        {
+          "label": "Applies To",
+          "value": {
+            "t": "chips",
+            "items": [
+              {
+                "text": "app=web"
+              },
+              {
+                "text": "track in (canary,stable)"
+              }
+            ],
+            "copy": "app=web,track in (canary,stable)"
+          }
+        },
+        {
+          "label": "Policy Types",
+          "value": {
+            "t": "text",
+            "text": "Ingress + Egress",
+            "copy": "Ingress + Egress"
+          }
+        }
+      ]
+    },
+    {
+      "t": "repeat",
+      "k": "1",
+      "total": 2,
+      "items": [
+        {
+          "k": "0",
+          "blocks": [
+            {
+              "t": "section",
+              "k": "1[0].0",
+              "title": "Ingress Rules",
+              "blocks": [
+                {
+                  "t": "table",
+                  "k": "1[0].0.1",
+                  "source": "rows",
+                  "total": 2,
+                  "columns": [
+                    {
+                      "id": "dir-peers-from-from-to",
+                      "label": "From",
+                      "align": "start",
+                      "width": "auto"
+                    },
+                    {
+                      "id": "ports",
+                      "label": "Ports",
+                      "align": "start",
+                      "width": "auto"
+                    }
+                  ],
+                  "rows": [
+                    {
+                      "k": "0",
+                      "cells": [
+                        {
+                          "t": "chips",
+                          "items": [
+                            {
+                              "text": "Pod: app=proxy in namespaces with kubernetes.io/metadata.name=edge"
+                            },
+                            {
+                              "text": "Pod: app=worker in this namespace"
+                            },
+                            {
+                              "text": "Pod: any in namespaces with team=ops"
+                            },
+                            {
+                              "text": "Pod: any in this namespace"
+                            },
+                            {
+                              "text": "Pod: any in any namespace"
+                            }
+                          ],
+                          "sort": "Pod: app=proxy in namespaces with kubernetes.io/metadata.name=edge, Pod: app=worker in this namespace, Pod: any in namespaces with team=ops, Pod: any in this namespace, Pod: any in any namespace"
+                        },
+                        {
+                          "t": "chips",
+                          "items": [
+                            {
+                              "text": "8080/TCP"
+                            },
+                            {
+                              "text": "metrics/TCP"
+                            }
+                          ],
+                          "sort": "8080/TCP, metrics/TCP"
+                        }
+                      ]
+                    },
+                    {
+                      "k": "1",
+                      "cells": [
+                        {
+                          "t": "chips",
+                          "items": [
+                            {
+                              "text": "10.0.0.0/8 except 10.1.0.0/16, 10.2.0.0/16"
+                            },
+                            {
+                              "text": "2001:db8::/32 except 2001:db8:1::/48"
+                            }
+                          ],
+                          "sort": "10.0.0.0/8 except 10.1.0.0/16, 10.2.0.0/16, 2001:db8::/32 except 2001:db8:1::/48"
+                        },
+                        {
+                          "t": "chips",
+                          "state": "empty",
+                          "empty": "All ports"
+                        }
+                      ]
+                    }
+                  ],
+                  "search": false,
+                  "select": "none",
+                  "empty": "Nothing to show"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "k": "1",
+          "blocks": [
+            {
+              "t": "section",
+              "k": "1[1].0",
+              "title": "Egress Rules",
+              "blocks": [
+                {
+                  "t": "table",
+                  "k": "1[1].0.1",
+                  "source": "rows",
+                  "total": 2,
+                  "columns": [
+                    {
+                      "id": "dir-peers-from-from-to",
+                      "label": "To",
+                      "align": "start",
+                      "width": "auto"
+                    },
+                    {
+                      "id": "ports",
+                      "label": "Ports",
+                      "align": "start",
+                      "width": "auto"
+                    }
+                  ],
+                  "rows": [
+                    {
+                      "k": "0",
+                      "cells": [
+                        {
+                          "t": "chips",
+                          "items": [
+                            {
+                              "text": "Pod: any in namespaces with team"
+                            }
+                          ],
+                          "sort": "Pod: any in namespaces with team"
+                        },
+                        {
+                          "t": "chips",
+                          "items": [
+                            {
+                              "text": "53/UDP"
+                            },
+                            {
+                              "text": "32000-32768/TCP"
+                            },
+                            {
+                              "text": "*/SCTP"
+                            }
+                          ],
+                          "sort": "53/UDP, 32000-32768/TCP, */SCTP"
+                        }
+                      ]
+                    },
+                    {
+                      "k": "1",
+                      "cells": [
+                        {
+                          "t": "chips",
+                          "state": "empty",
+                          "empty": "Any destination"
+                        },
+                        {
+                          "t": "chips",
+                          "state": "empty",
+                          "empty": "All ports"
+                        }
+                      ]
+                    }
+                  ],
+                  "search": false,
+                  "select": "none",
+                  "empty": "Nothing to show"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": "text",
+      "k": "2",
+      "text": "All ingress and egress not explicitly allowed by this or another policy is denied."
+    }
+  ]
+}

@@ -8,8 +8,8 @@
   // read, changes with the mouse wheel and hides what the user typed.
   let {field, id, describedby, invalid, masked}: ControlProps = $props();
   const STEPPERS = [
-    {dir: 1, turn: "rotate-180"},
     {dir: -1, turn: ""},
+    {dir: 1, turn: "rotate-180"},
   ];
   const text = $derived(field.draft as string);
   const now = $derived(parseNumber(text));
@@ -43,7 +43,7 @@
     aria-valuenow={masked ? undefined : now}
     aria-valuemin={min}
     aria-valuemax={max}
-    class="{CONTROL} {edge(invalid)} w-full pe-8 tabular-nums"
+    class="{CONTROL} {edge(invalid)} w-full pe-16 tabular-nums"
     placeholder={field.input.placeholder}
     autocomplete={field.input.sensitive ? "new-password" : "off"}
     readonly={field.disabled}
@@ -53,7 +53,7 @@
   >
   {#if !field.disabled}
     <!-- The arrow keys do the same, so these are for the pointer only. -->
-    <div class="absolute end-px inset-y-px w-6 flex flex-col border-s border-border" aria-hidden="true">
+    <div class="absolute end-px inset-y-px w-14 flex border-s border-border divide-x divide-border rtl:divide-x-reverse" aria-hidden="true">
       {#each STEPPERS as { dir, turn } (dir)}
         <button
           type="button"

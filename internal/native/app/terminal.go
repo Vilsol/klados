@@ -1,0 +1,105 @@
+package app
+
+import (
+	"github.com/go-gui-org/go-gui/gui"
+
+	"github.com/Vilsol/klados/internal/native/look"
+	"github.com/Vilsol/klados/internal/native/widgets/podshell"
+	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/session"
+	"github.com/Vilsol/klados/internal/ui/detail"
+	"github.com/Vilsol/klados/internal/ui/shell"
+)
+
+// podsGVR is the kind that has shells.
+const podsGVR = "core.v1.pods"
+
+// terminalTab is what the terminals of every pod share.
+type terminalTab struct {
+	shells *podshell.Shells
+	view   *podshell.Tab // of the pod on screen, once it was shown
+	// come is the pod whose shell the user went to: its terminal gets the
+	// keyboard once it is there.
+	come realtime.ObjectRef
+}
+
+func (a *App) newShells(w *gui.Window) {
+	size := 0
+	a.svc.Session.Read(func(s *session.Session) { size = s.TerminalFontSize })
+	a.term.shells = podshell.New(a.ctx, w, a.b, podshell.Options{
+		ID: "object:terminal", Refused: a.sh.ReadOnly, OnLink: a.openLink, FontSize: size,
+		Changed:    w.InvalidateLayout,
+		OnFontSize: func(px int) { a.svc.Session.Update(func(s *session.Session) { s.TerminalFontSize = px }) },
+	})
+}
+
+// openLink opens a page in the user's browser.
+func (a *App) openLink(w *gui.Window, uri string) {
+	platform := w.NativePlatformBackend()
+	go func() { // it may last as long as the browser
+		if err := platform.OpenURI(uri); err != nil {
+			w.QueueCommand(func(*gui.Window) { a.sh.Say("The link could not be opened: " + err.Error()) })
+		}
+	}()
+}
+
+// terminalShown says whether a terminal is on screen, or what there is to say in
+// its place.
+func (a *App) terminalShown() bool { return a.page != nil && a.page.on == detail.Terminal }
+
+// shellHasKeys says whether all keys are those of a shell.
+func (a *App) shellHasKeys(w *gui.Window) bool { return a.terminalShown() && a.term.view.Grabs(w) }
+
+// termComes says whether the terminal is what the user came to see, and there.
+func (a *App) termComes() bool {
+	return a.terminalShown() && a.page.o.Ref == a.term.come && a.term.view.HasText()
+}
+
+// hasTerminal says whether the open object can have shells.
+func (a *App) hasTerminal() bool { return a.page.has(detail.Terminal) }
+
+func (a *App) showTerminal(w *gui.Window) { a.choose(w, detail.Terminal) }
+
+// goToShell shows a pod with a shell of it.
+func (a *App) goToShell(w *gui.Window, i int) {
+	all := a.term.shells.Model.All()
+	if i >= len(all) {
+		return
+	}
+	x := all[i]
+	a.term.shells.Model.Show(x)
+	a.chosen[podsGVR] = detail.Terminal
+	a.term.come = realtime.ObjectRef{Context: string(x.In.Context), GVR: podsGVR, Namespace: x.In.Namespace, Name: x.In.Pod}
+	a.sh.Go(shell.Place{
+		Context: x.In.Context, GVR: podsGVR, Object: shell.ObjectID{GVR: podsGVR, Namespace: x.In.Namespace, Name: x.In.Pod}, Full: a.sh.Place().Full,
+	})
+	if a.page != nil && a.page.o.Ref == a.term.come {
+		a.showTerminal(w) // of the page that was open
+	}
+}
+
+// openShells lists the shells of the window.
+func (a *App) openShells(w *gui.Window) {
+	var all []shell.Command
+	for i, x := range a.term.shells.Model.All() {
+		kind := "Open"
+		if x.Ended() {
+			kind = "Ended"
+		}
+		all = append(all, shell.Command{Title: x.Title(), Detail: x.Where(), Kind: kind, Do: func() { a.goToShell(w, i) }})
+	}
+	a.openOverlay(w, overlay{kind: overPalette, palette: a.sh.OpenChoice(all)})
+}
+
+func (a *App) hasShells() bool { return len(a.term.shells.Model.All()) > 0 }
+
+// openShellsLink says in the status bar how many shells are open, so that none is
+// forgotten.
+func (a *App) openShellsLink(w *gui.Window, c *look.Colors) []gui.View {
+	n := a.term.shells.Model.Open()
+	if n == 0 {
+		return nil
+	}
+	says := counted(n, "shell") + " open"
+	return []gui.View{look.Small("·", c.Muted), a.link("status:shells", says, says+". Go to one", c, func() { a.openShells(w) })}
+}

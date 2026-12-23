@@ -31,7 +31,7 @@
     },
     "views": {
       "type": "object",
-      "description": "Live lists of other objects, readable as views.<name> ({count, facets, state}) and usable as table and list sources (section 4.6.1).",
+      "description": "Live lists of other objects, readable as views.<name> ({count, facets, sums, missing, state}) and usable as table and list sources (section 4.6.1).",
       "patternProperties": { "^[A-Za-z_][A-Za-z0-9_]{0,62}$": { "$ref": "#/$defs/View" } },
       "additionalProperties": false,
       "goJSONSchema": { "type": "map[string]View" }
@@ -140,6 +140,7 @@
     "Align": { "enum": ["start", "end", "center"], "description": "Horizontal alignment." },
     "QuantityUnit": { "enum": ["cpu", "bytes", "count", "auto"], "default": "auto", "description": "How a quantity is formatted; auto decides from the suffix (m is cpu, Ki, M and so on are bytes)." },
     "CodeLanguage": { "enum": ["yaml", "json", "toml", "shell", "ini", "text", "log"], "description": "Syntax for highlighting." },
+    "CodeBlockLanguage": { "enum": ["yaml", "json", "toml", "shell", "ini", "text", "log", "auto"], "description": "Syntax for highlighting, auto to find it out." },
     "TextFormat": { "enum": ["dns1123Label", "dns1123Subdomain", "labelKey", "labelValue", "email", "url"], "description": "A Kubernetes CEL format name an input's value must have." },
     "PanelKind": { "enum": ["logs", "terminal", "portForward", "yaml", "edit"], "description": "A host panel an action opens." },
     "BoolOrCelBool": { "description": "A bool, or one CEL expression yielding one.", "anyOf": [{ "type": "boolean" }, { "$ref": "#/$defs/CelBool" }] },
@@ -237,7 +238,7 @@
       "properties": {
         "when": { "$ref": "#/$defs/CelBool", "description": "When false the source is not fetched and data.<name> is null. Reads the object and host." },
         "fn": { "$ref": "#/$defs/Ident", "description": "A Wasm data function declared in extensions.data." },
-        "args": { "$ref": "#/$defs/CelArgs", "description": "fn: arguments, each one CEL expression." },
+        "args": { "$ref": "#/$defs/CelArgs", "description": "fn and the filter of lookupAll: arguments, each one CEL expression." },
         "lookup": { "$ref": "#/$defs/Lookup", "description": "Another object, watched live; null when absent." },
         "lookupAll": { "$ref": "#/$defs/LookupAll", "description": "A live list of objects through a View." },
         "max": { "type": "integer", "minimum": 1, "maximum": 500, "default": 500, "description": "lookupAll: at most this many objects." },
@@ -258,7 +259,7 @@
     "DataShared": { "type": "object", "patternProperties": { "^x-": {} }, "properties": { "when": { "$ref": "#/$defs/CelBool", "description": "When false the source is not fetched." } } },
     "DataFn": { "$ref": "#/$defs/DataShared", "description": "A Wasm data function's JSON result (section 6.1).", "required": ["fn"], "properties": { "fn": { "$ref": "#/$defs/Ident", "description": "The function, declared in extensions.data." }, "args": { "$ref": "#/$defs/CelArgs", "description": "Its arguments." } }, "unevaluatedProperties": false, "examples": [{ "fn": "clusterHealth", "args": { "ns": "metadata.namespace" } }] },
     "DataLookup": { "$ref": "#/$defs/DataShared", "description": "Another object, stripped, or null.", "required": ["lookup"], "properties": { "lookup": { "$ref": "#/$defs/Lookup", "description": "Which object." } }, "unevaluatedProperties": false, "examples": [{ "lookup": { "gvr": "core.v1.secrets", "namespace": "metadata.namespace", "name": "spec.secretName" } }] },
-    "DataLookupAll": { "$ref": "#/$defs/DataShared", "description": "A list of objects, at most max.", "required": ["lookupAll"], "properties": { "lookupAll": { "$ref": "#/$defs/LookupAll", "description": "Which objects." }, "max": { "type": "integer", "minimum": 1, "maximum": 500, "default": 500, "description": "At most this many." } }, "unevaluatedProperties": false, "examples": [{ "lookupAll": { "gvr": "apps.v1.replicasets", "namespace": "metadata.namespace", "ownerUid": "metadata.uid" }, "max": 100 }] },
+    "DataLookupAll": { "$ref": "#/$defs/DataShared", "description": "A list of objects, at most max.", "required": ["lookupAll"], "properties": { "lookupAll": { "$ref": "#/$defs/LookupAll", "description": "Which objects." }, "args": { "$ref": "#/$defs/CelArgs", "description": "What its filter reads as args." }, "max": { "type": "integer", "minimum": 1, "maximum": 500, "default": 500, "description": "At most this many." } }, "unevaluatedProperties": false, "examples": [{ "lookupAll": { "gvr": "apps.v1.replicasets", "namespace": "metadata.namespace", "ownerUid": "metadata.uid" }, "max": 100 }] },
     "DataMetric": { "$ref": "#/$defs/DataShared", "description": "A Prometheus instant or range result, or metrics-server usage. Needs permissions.metrics for queries.", "required": ["metric"], "properties": { "metric": { "$ref": "#/$defs/Metric", "description": "What to query." }, "refresh": { "$ref": "#/$defs/Duration", "default": "30s", "description": "Re-query period, at least 10s." } }, "unevaluatedProperties": false, "examples": [{ "metric": { "query": "ALERTS{alertname=\"${spec.alert}\"}", "type": "instant" } }] },
     "DataConst": { "$ref": "#/$defs/DataShared", "description": "A literal.", "required": ["const"], "properties": { "const": { "description": "The value." } }, "unevaluatedProperties": false, "examples": [{ "const": { "docs": "https://fluxcd.io" } }] },
     "Lookup": {
@@ -275,7 +276,8 @@
         "gvr": { "$ref": "#/$defs/Gvr", "description": "The kind." },
         "namespace": { "$ref": "#/$defs/CelString", "description": "Only this namespace." },
         "ownerUid": { "$ref": "#/$defs/CelString", "description": "Only objects this UID owns." },
-        "labelSelector": { "$ref": "#/$defs/Cel", "description": "A label selector string or map." }
+        "labelSelector": { "$ref": "#/$defs/Cel", "description": "A label selector string or map." },
+        "filter": { "$ref": "#/$defs/CelBool", "description": "Only objects for which this is true, before max. Reads the object as item, and args; nothing else.", "examples": ["item.spec.claimName == args.claim"] }
       }
     },
     "Metric": {
@@ -290,7 +292,7 @@
     },
     "View": {
       "type": "object",
-      "description": "A host realtime View (section 4.6.1). Scope fields may read the panel's object and become constant filter terms; filter and facets read only the row and are cells.",
+      "description": "A host realtime View (section 4.6.1). Scope fields may read the panel's object and become constant filter terms; filter, facets and sums read only the row and are cells.",
       "required": ["gvr"],
       "additionalProperties": false,
       "patternProperties": { "^x-": {} },
@@ -302,7 +304,8 @@
         "names": { "$ref": "#/$defs/CelList", "description": "Only these names." },
         "fieldSelector": { "$ref": "#/$defs/Text", "description": "Only selectors the engine allow-lists, such as involvedObject.uid=${metadata.uid} for Events." },
         "filter": { "$ref": "#/$defs/CelBool", "description": "Rows to keep; reads the row only." },
-        "facets": { "type": "object", "description": "Counts by value: views.<v>.facets.<name> is a map of value to count (top 50).", "patternProperties": { "^[A-Za-z_][A-Za-z0-9_]{0,62}$": { "$ref": "#/$defs/Cel" } }, "additionalProperties": false, "goJSONSchema": { "type": "map[string]Cel" } }
+        "facets": { "type": "object", "description": "Counts by value: views.<v>.facets.<name> is a map of value to count (top 50); views.<v>.missing.<name> is how many rows it leaves out.", "patternProperties": { "^[A-Za-z_][A-Za-z0-9_]{0,62}$": { "$ref": "#/$defs/Cel" } }, "additionalProperties": false, "goJSONSchema": { "type": "map[string]Cel" } },
+        "sums": { "type": "object", "description": "Sums over the rows of a number or a quantity: views.<v>.sums.<name>, exact, a quantity when one of them is; views.<v>.missing.<name> is how many rows it leaves out.", "patternProperties": { "^[A-Za-z_][A-Za-z0-9_]{0,62}$": { "$ref": "#/$defs/CelQuantity" } }, "additionalProperties": false, "goJSONSchema": { "type": "map[string]CelQuantity" } }
       },
       "examples": [{ "gvr": "core.v1.nodes", "facets": { "ready": "conditionStatus(self, 'Ready')" } }]
     },
@@ -688,7 +691,8 @@
         "stats": { "$ref": "#/$defs/StatsSpec", "description": "stats: tiles." },
         "code": { "$ref": "#/$defs/Cel", "description": "code: the text or object." },
         "source": { "$ref": "#/$defs/CodeSource", "description": "code: another object, live." },
-        "language": { "$ref": "#/$defs/CodeLanguage", "description": "code, diff: the syntax." },
+        "title": { "$ref": "#/$defs/Text", "description": "code: what the text is." },
+        "language": { "$ref": "#/$defs/CodeBlockLanguage", "description": "code, diff: the syntax." },
         "maxLines": { "type": "integer", "description": "code: lines before \"Show all\"." },
         "wrap": { "type": "boolean", "description": "code: wrap long lines." },
         "diff": { "$ref": "#/$defs/DiffSpec", "description": "diff: two sides." },
@@ -903,7 +907,8 @@
       "properties": {
         "code": { "$ref": "#/$defs/Cel", "description": "A string, or any value serialised as YAML with stable key order." },
         "source": { "$ref": "#/$defs/CodeSource", "description": "Another object, live; needs get on its kind." },
-        "language": { "$ref": "#/$defs/CodeLanguage", "description": "Default: yaml for objects, else text." },
+        "title": { "$ref": "#/$defs/Text", "description": "What the text is, above it: a file name, a key." },
+        "language": { "$ref": "#/$defs/CodeBlockLanguage", "description": "Default: yaml for objects, else text. auto goes by the end of title, then by the text." },
         "maxLines": { "type": "integer", "minimum": 1, "default": 30, "description": "Lines before \"Show all\"." },
         "wrap": { "type": "boolean", "default": false, "description": "Wrap long lines." }
       },
@@ -1394,7 +1399,7 @@
         "dialog": { "$ref": "#/$defs/Id", "description": "dialog: a dialog of this template." },
         "params": { "$ref": "#/$defs/CelArgs", "description": "dialog: its params." },
         "openPanel": { "$ref": "#/$defs/PanelKind", "description": "openPanel: the host panel." },
-        "container": { "$ref": "#/$defs/CelString", "description": "openPanel: the container." },
+        "container": { "$ref": "#/$defs/CelString", "description": "openPanel: the container." }, "port": { "$ref": "#/$defs/CelInt", "description": "openPanel: the port to forward." },
         "command": { "$ref": "#/$defs/Id", "description": "command: the Wasm command." },
         "args": { "$ref": "#/$defs/CelArgs", "description": "command: its arguments." },
         "undo": { "$ref": "#/$defs/CommandUndo", "description": "command: the command that reverts it." },
@@ -1607,7 +1612,7 @@
       "$ref": "#/$defs/ActionShared", "required": ["openPanel"], "unevaluatedProperties": false,
       "properties": {
         "openPanel": { "$ref": "#/$defs/PanelKind", "description": "The panel." },
-        "container": { "$ref": "#/$defs/CelString", "description": "The container, for logs and terminal." },
+        "container": { "$ref": "#/$defs/CelString", "description": "The container, for logs and terminal." }, "port": { "$ref": "#/$defs/CelInt", "description": "The port, for portForward." },
         "mutates": { "type": "boolean", "const": false, "description": "Opening never mutates." }
       },
       "examples": [{ "label": "Logs", "openPanel": "logs", "container": "'manager'" }]

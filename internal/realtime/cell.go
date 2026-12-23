@@ -2,6 +2,7 @@ package realtime
 
 import (
 	"math"
+	"strconv"
 	"time"
 )
 
@@ -50,4 +51,27 @@ func BoolCell(b bool) Cell {
 		return Cell{kind: CellBool, n: 1}
 	}
 	return Cell{kind: CellBool}
+}
+
+// maxFacetValue is the longest text that is a value to count or filter by.
+const maxFacetValue = 256
+
+// FacetValue is c as FacetCell counts it and FilterCell matches it
+// (klados.v1.FacetRequest.KIND_CELL); ok is false for a cell without such a
+// value.
+func (c Cell) FacetValue() (v string, ok bool) {
+	switch c.kind {
+	case CellNull:
+		return "", true
+	case CellString:
+		return c.s, len(c.s) <= maxFacetValue
+	case CellInt:
+		return strconv.FormatInt(c.Int(), 10), true
+	case CellDouble:
+		return strconv.FormatFloat(c.Double(), 'g', -1, 64), true
+	case CellBool:
+		return strconv.FormatBool(c.Bool()), true
+	default:
+		return "", false
+	}
 }

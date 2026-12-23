@@ -1,0 +1,76 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "deployment-detail",
+  "label": "Details",
+  "blocks": [
+    {
+      "t": "section",
+      "k": "0",
+      "title": "Replicas",
+      "blocks": [
+        {
+          "t": "stats",
+          "k": "0.0",
+          "items": [
+            {
+              "label": "Desired",
+              "value": {
+                "t": "number",
+                "text": "1",
+                "value": 1
+              }
+            },
+            {
+              "label": "Ready",
+              "value": {
+                "t": "number",
+                "text": "0",
+                "value": 0
+              }
+            },
+            {
+              "label": "Available",
+              "value": {
+                "t": "number",
+                "text": "0",
+                "value": 0
+              }
+            },
+            {
+              "label": "Updated",
+              "value": {
+                "t": "number",
+                "text": "0",
+                "value": 0
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "1",
+      "title": "Update Strategy",
+      "blocks": [
+        {
+          "t": "fields",
+          "k": "1.0",
+          "layout": "stack",
+          "items": [
+            {
+              "label": "Type",
+              "value": {
+                "t": "text",
+                "state": "empty",
+                "mono": true,
+                "empty": "—"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

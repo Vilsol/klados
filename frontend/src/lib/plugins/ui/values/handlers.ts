@@ -16,6 +16,8 @@ export interface ValueHandlers {
   onexternal?: (url: string) => void;
   /** Open the list of gvr filtered by the label key=value. */
   onfilter?: (gvr: string, key: string, value: string) => void;
+  /** Show more entries of the list k: as many as next says. */
+  onmore?: (k: string, next: string) => void;
   /** Fetch a Secret value's base64 data (PLUGIN_UI.md 4.3.16). */
   reveal?: (secret: ValueSecret) => Promise<string>;
 }

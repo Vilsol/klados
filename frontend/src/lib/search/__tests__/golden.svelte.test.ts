@@ -18,7 +18,7 @@ describe("what a query says", () => {
       const want = "times" in c ? c.terms.map(() => `text ${input}`) : c.terms;
       expect(terms.map((t) => `${not(t.negated)}${t.type} ${t.value}`)).toEqual(want);
       if (!("times" in c)) {
-        expect(filterTerms(terms).map((t) => `${not(t.negated)}${FilterTerm_Field[t.field ?? 0]} ${t.value}`)).toEqual(c.sent);
+        expect(filterTerms(terms).map((t) => `${not(t.negated)}${FilterTerm_Field[t.field ?? 0]} ${t.value ?? ""}`)).toEqual(c.sent);
       }
     });
   }

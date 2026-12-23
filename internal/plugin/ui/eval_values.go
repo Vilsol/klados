@@ -142,9 +142,9 @@ func (ev *ev) value(f *field, s *bind, vc valueCtx) *Value {
 	case "link":
 		ev.linkValue(v, n, s, &e)
 	case "chips":
-		ev.chipsValue(v, n, s, &e)
+		ev.chipsValue(v, n, s, vc, &e)
 	case "labels":
-		ev.labelsValue(v, n, s, &e)
+		ev.labelsValue(v, n, s, vc, &e)
 	case "icon":
 		v.d().Icon = n.litString("icon")
 		if r := ev.text(n.get("label"), s); e.take(r) {
@@ -839,7 +839,7 @@ func (ev *ev) diag(e *Expr, kind, msg string) {
 	ev.diags = append(ev.diags, Diagnostic{File: ev.t.File, Line: e.Line, Column: e.Col, Expr: e.Source, Kind: kind, Message: msg})
 }
 
-func (ev *ev) chipsValue(v *Value, n *pnode, s *bind, e *el) {
+func (ev *ev) chipsValue(v *Value, n *pnode, s *bind, vc valueCtx, e *el) {
 	f := n.get("chips")
 	r := ev.eval(f.expr, s)
 	if !e.take(r) {
@@ -858,16 +858,12 @@ func (ev *ev) chipsValue(v *Value, n *pnode, s *bind, e *el) {
 		v.State = stateEmpty
 		return
 	}
-	max := min(max(n.litInt("max", 20), 1), MaxListItems)
+	sh := ev.shows(vc.actionKey(), len(list), n.litInt("max", 20))
 	item := n.child("item")
-	chips := make([]Chip, 0, min(len(list), max))
+	chips := make([]Chip, 0, min(len(list), sh.limit))
 	texts := make([]string, 0, len(chips))
 	for i, x := range list {
-		if i >= max {
-			v.d().More = len(list) - max
-			break
-		}
-		if !ev.node() {
+		if !ev.draws(sh, i) || !ev.node() {
 			break
 		}
 		c := Chip{}
@@ -911,13 +907,14 @@ func (ev *ev) chipsValue(v *Value, n *pnode, s *bind, e *el) {
 		texts = append(texts, c.Text)
 	}
 	v.d().Items = chips
+	ev.moreOf(v, sh, len(chips))
 	v.Sort = strings.Join(texts, ", ")
 	if vr := n.litString("variant"); vr != "" {
 		v.d().Variant = vr
 	}
 }
 
-func (ev *ev) labelsValue(v *Value, n *pnode, s *bind, e *el) {
+func (ev *ev) labelsValue(v *Value, n *pnode, s *bind, vc valueCtx, e *el) {
 	f := n.get("labels")
 	r := ev.eval(f.expr, s)
 	if !e.take(r) {
@@ -938,19 +935,16 @@ func (ev *ev) labelsValue(v *Value, n *pnode, s *bind, e *el) {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	max := min(max(n.litInt("max", 20), 1), MaxListItems)
-	items := make([]LabelItem, 0, min(len(keys), max))
+	sh := ev.shows(vc.actionKey(), len(keys), n.litInt("max", 20))
+	items := make([]LabelItem, 0, min(len(keys), sh.limit))
 	for i, k := range keys {
-		if i >= max {
-			v.d().More = len(keys) - max
-			break
-		}
-		if !ev.node() {
+		if !ev.draws(sh, i) || !ev.node() {
 			break
 		}
 		items = append(items, LabelItem{Key: ev.out(k), Value: ev.out(ev.textOf(m[k]))})
 	}
 	v.d().Items = items
+	ev.moreOf(v, sh, len(items))
 	fl := n.litBool("filterLink", true)
 	v.d().FilterLink = &fl
 	if fl {

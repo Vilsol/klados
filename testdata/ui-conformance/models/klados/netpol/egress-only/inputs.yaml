@@ -1,0 +1,3 @@
+object: klados/networkpolicy.json
+patch:
+  spec: {podSelector: {matchLabels: null}, policyTypes: [Egress]}

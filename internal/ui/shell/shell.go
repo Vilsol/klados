@@ -214,6 +214,19 @@ func (s *Shell) OpenKind(gvr string) {
 	}
 }
 
+// OpenFiltered lists a kind with a text in its filter box.
+func (s *Shell) OpenFiltered(gvr, filter string) {
+	s.OpenKind(gvr)
+	if l := s.List(); l != nil && l.GVR == gvr {
+		if l.Table == nil {
+			l.filter = filter
+		} else {
+			l.Table.SetFilter(filter)
+			s.opt.Changed()
+		}
+	}
+}
+
 // OpenObject shows an object of the list on screen: beside it, or as the
 // object shown before it was. Going through the rows of a list is one step in
 // the history.

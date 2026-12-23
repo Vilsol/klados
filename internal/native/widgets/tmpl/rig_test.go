@@ -18,6 +18,7 @@ import (
 	"github.com/Vilsol/klados/internal/plugin/ui/model"
 	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/testenv"
+	"github.com/Vilsol/klados/internal/ui/detail/detailtest"
 )
 
 func TestMain(m *testing.M) { testenv.Main(m) }
@@ -56,8 +57,10 @@ type rig struct {
 	clipboard string
 	done      []string // what the handlers were asked for
 	reveal    func(b64 string, err error)
+	texts     []func(text string, err error) // those asked for
 	klados    klados
 	toasts    Toasts
+	cluster   *detailtest.Cluster
 }
 
 // klados answers the actions of a panel when the test says so.
@@ -88,11 +91,20 @@ func (r *rig) answer(res services.ActionResult) {
 
 func newRig(t testing.TB, width, height int, data string) *rig {
 	t.Helper()
+	return newRigIn(t, width, height, data, "")
+}
+
+// newRigIn is one with the cluster.json of a case, if it has one.
+func newRigIn(t testing.TB, width, height int, data, dir string) *rig {
+	t.Helper()
 	r := &rig{TB: t, desk: &desk{}, now: noon}
 	did := func(what string) { r.done = append(r.done, what) }
 	r.toasts.Now = func() time.Time { return r.now }
+	var err error
+	r.cluster, err = detailtest.Load(dir, func(fn func()) { r.w.QueueCommand(func(*gui.Window) { fn() }) })
+	testza.AssertNoError(t, err)
 	r.p = New(context.Background(), Options{
-		ID: "panel", Plugin: "example", Host: &r.klados, Tell: r.toasts.Tell, Now: func() time.Time { return r.now },
+		ID: "panel", Plugin: "example", Site: r.cluster.Site("example"), Host: &r.klados, Tell: r.toasts.Tell, Now: func() time.Time { return r.now },
 		Handlers: Handlers{
 			Open:      func(_ *gui.Window, ref *model.Ref) { did("open " + ref.Name) },
 			External:  func(_ *gui.Window, url string) { did("external " + url) },
@@ -101,7 +113,11 @@ func newRig(t testing.TB, width, height int, data string) *rig {
 			Action:    func(_ *gui.Window, a *model.Action) { did(string(a.Kind) + " " + a.Label) },
 			SelectTab: func(k, id string) { did("tab " + k + " " + id) },
 			OpenRows:  func(k string, rows []string) { did("rows " + k + " " + strings.Join(rows, " ")) },
-			Reveal:    func(_ *model.ValueSecret, done func(string, error)) { r.reveal = done },
+			Text: func(k string, done func(string, error)) {
+				did("text " + k)
+				r.texts = append(r.texts, done)
+			},
+			Reveal: func(_ *model.ValueSecret, done func(string, error)) { r.reveal = done },
 		},
 	})
 	t.Cleanup(r.p.Close)
@@ -122,7 +138,7 @@ func newRig(t testing.TB, width, height int, data string) *rig {
 		_, err := soft.RenderToImage(r.w, 1) // which gives the window real fonts
 		testza.AssertNoError(t, err)
 	}
-	r.frames(3)
+	r.frames(6)
 	return r
 }
 

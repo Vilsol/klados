@@ -105,8 +105,7 @@ func verbs(v ...string) func(*ui.ResolvedAction) []string {
 
 // actionEffects is the one place that says what an action of each kind does.
 // Those without run are refused as not supported yet, after every check:
-// openPanel is T24's (docs/PLUGIN_UI.md, 14.3), download T26's and saveSettings
-// T32's.
+// download is T26's (docs/PLUGIN_UI.md, 14.3) and saveSettings T32's.
 var actionEffects = effectTable(map[string]actionEffect{
 	"open":      {what: "opening an object", run: perform},
 	"navigate":  {what: "navigating", run: perform},
@@ -114,7 +113,7 @@ var actionEffects = effectTable(map[string]actionEffect{
 	"external":  {what: "opening a link", run: perform},
 	"refresh":   {what: "refreshing", run: refreshSources},
 	"dialog":    {what: "opening a dialog", run: perform},
-	"openPanel": {what: "opening a panel"},
+	"openPanel": {what: "opening a panel", cannot: panelLimits, run: perform},
 	"download":  {what: "downloading"},
 	"command": {
 		what: "running a plugin command", acts: true, cannot: commandLimits, run: runCommand,
@@ -236,6 +235,26 @@ func mayChange(p *types.Permissions) string {
 func perform(_ context.Context, _ *PluginService, c *actionCall) (ActionOutcome, error) {
 	p := c.act.Effect.Perform
 	return ActionOutcome{Perform: &p}, nil
+}
+
+// panelLimits: logs and shells are what the manifest must ask for, wherever they
+// open.
+func panelLimits(c *checkedAction) error {
+	panel := c.act.Effect.Panel
+	if c.plugin == ui.App {
+		if !c.opens(panel) {
+			return refusal(RefusedPermission, "klados' own views do not open %s", panel)
+		}
+		return nil
+	}
+	p := c.manifest.Permissions
+	if p == nil {
+		p = &types.Permissions{}
+	}
+	if flag, needed := map[string]*bool{"logs": p.Logs, "terminal": p.Exec}[panel]; needed && (flag == nil || !*flag) {
+		return refusal(RefusedPermission, "plugin %q did not declare that it opens %s", c.plugin, panel)
+	}
+	return nil
 }
 
 func refreshSources(_ context.Context, _ *PluginService, c *actionCall) (ActionOutcome, error) {

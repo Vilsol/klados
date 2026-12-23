@@ -6,25 +6,49 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/Vilsol/klados/internal/realtime"
 )
 
-// maxFacetTables bounds the facet tables a family keeps: a table per
-// requested (kind, key), least recently requested evicted first.
-const maxFacetTables = 32
+// maxTallies bounds the tallies a family, and each of its members, keeps:
+// one per requested facet or sum, least recently requested evicted first.
+const maxTallies = 32
 
-type facetKey struct {
+// A tally nobody has read for tallyIdle, through tallyMissed changes of the
+// View, is dropped: a reader that follows the View reads it far more often.
+// It then costs its first scan again.
+var (
+	tallyIdle         = time.Minute
+	tallyMissed int32 = 100
+)
+
+// tallySum is a tally's kind for View.Sums, beside the FacetKinds.
+const tallySum realtime.FacetKind = -1
+
+type tallyKey struct {
 	kind realtime.FacetKind
 	key  string
 }
 
-// facetTable counts one facet over a family's scope. It is built by one scan
-// on the first request and kept current by every change after, so a request
-// (one per keystroke in a search box) costs O(distinct values), not O(rows).
-type facetTable struct {
-	counts   map[string]*facetCount
-	lastUsed atomic.Int64
+func (k tallyKey) ofCell() bool { return k.kind == realtime.FacetCell || k.kind == tallySum }
+
+// tally counts one facet, or sums one cell. It is built by one scan on the
+// first request and kept current by every change after, so a request (one per
+// keystroke in a search box) costs O(distinct values), not O(rows).
+type tally struct {
+	k      tallyKey
+	counts map[string]*facetCount
+	sum    exactSum
+	// Of a cell: the rows, those without a value, and the set that says
+	// which cells are out of date.
+	rows    int
+	rest    realtime.FacetRest
+	cols    *realtime.ColumnSet
+	tooMany bool
+
+	lastRead atomic.Int64
+	missed   atomic.Int32
 }
 
 type facetCount struct {
@@ -32,116 +56,215 @@ type facetCount struct {
 	lower string
 }
 
-func (k facetKey) each(r *realtime.Record, fn func(string)) {
-	switch k.kind {
+func newTally(k tallyKey, cols *realtime.ColumnSet) *tally {
+	return &tally{k: k, counts: map[string]*facetCount{}, cols: cols}
+}
+
+// add counts r (d is 1) or takes it back (-1).
+func (t *tally) add(r *realtime.Record, d int) {
+	switch t.k.kind {
 	case realtime.FacetNamespace:
-		fn(r.Namespace)
+		t.count(r.Namespace, d)
 	case realtime.FacetLabelKey:
 		for key := range r.Labels {
-			fn(key)
+			t.count(key, d)
 		}
 	case realtime.FacetLabelValue:
-		if v, ok := r.Labels[k.key]; ok {
-			fn(v)
+		if v, ok := r.Labels[t.k.key]; ok {
+			t.count(v, d)
 		}
 	case realtime.FacetAnnotationKey:
 		for key := range r.Annotations {
-			fn(key)
+			t.count(key, d)
 		}
 	case realtime.FacetAnnotationValue:
-		if v, ok := r.Annotations[k.key]; ok {
-			fn(v)
+		if v, ok := r.Annotations[t.k.key]; ok {
+			t.count(v, d)
 		}
+	case realtime.FacetCell, tallySum:
+		t.addCell(r, d)
 	}
 }
 
-func (t *facetTable) add(k facetKey, r *realtime.Record, d int) {
-	k.each(r, func(v string) {
-		c := t.counts[v]
-		if c == nil {
-			if d < 0 {
-				return
-			}
-			c = &facetCount{lower: strings.ToLower(v)}
+// replace counts nw instead of old; nil is none.
+func (t *tally) replace(old, nw *realtime.Record) {
+	if old != nil && nw != nil && t.k.ofCell() {
+		a, hasA := old.CellIn(t.cols, t.k.key)
+		if b, hasB := nw.CellIn(t.cols, t.k.key); a == b && hasA == hasB {
+			return
+		}
+	}
+	if old != nil {
+		t.add(old, -1)
+	}
+	if nw != nil {
+		t.add(nw, 1)
+	}
+}
+
+func (t *tally) addCell(r *realtime.Record, d int) {
+	t.rows += d
+	c, ok := r.CellIn(t.cols, t.k.key)
+	switch {
+	case !ok || c.Kind() == realtime.CellUnavailable:
+		t.rest.Unavailable += d
+	case c.Kind() == realtime.CellPending:
+		t.rest.Pending += d
+	case c.Kind() == realtime.CellError:
+		t.rest.Error += d
+	case t.k.kind == tallySum:
+		if !t.sum.add(c, d) {
+			t.rest.Other += d
+		}
+	default:
+		v, ok := c.FacetValue()
+		if !ok || t.tooMany {
+			t.rest.Other += d
+			return
+		}
+		t.count(v, d)
+		t.bound()
+	}
+}
+
+// bound gives up the values of a cell that has too many. They are not counted
+// again before the tally is built anew.
+func (t *tally) bound() {
+	if len(t.counts) <= realtime.MaxFacetValues {
+		return
+	}
+	for _, c := range t.counts {
+		t.rest.Other += c.n
+	}
+	t.counts, t.tooMany = nil, true
+}
+
+func (t *tally) count(v string, d int) {
+	c := t.counts[v]
+	if c == nil {
+		if d < 0 {
+			return
+		}
+		c = &facetCount{lower: strings.ToLower(v)}
+		t.counts[v] = c
+	}
+	if c.n += d; c.n <= 0 {
+		delete(t.counts, v)
+	}
+}
+
+// merge adds what o counted of other rows.
+func (t *tally) merge(o *tally) {
+	t.rows += o.rows
+	t.rest.Pending += o.rest.Pending
+	t.rest.Unavailable += o.rest.Unavailable
+	t.rest.Error += o.rest.Error
+	t.rest.Other += o.rest.Other
+	t.sum.merge(&o.sum)
+	if o.tooMany && !t.tooMany {
+		for _, c := range t.counts {
+			t.rest.Other += c.n
+		}
+		t.counts, t.tooMany = nil, true
+	}
+	for v, c := range o.counts {
+		switch have := t.counts[v]; {
+		case t.tooMany:
+			t.rest.Other += c.n
+		case have != nil:
+			have.n += c.n
+		default:
 			t.counts[v] = c
 		}
-		if c.n += d; c.n <= 0 {
-			delete(t.counts, v)
-		}
-	})
+	}
+	if t.k.ofCell() && !t.tooMany {
+		t.bound()
+	}
 }
 
-// countFacet builds the table for k from an order holding the scope,
-// counting on every core for large scopes.
-func countFacet(k facetKey, o *order) *facetTable {
-	procs := min(runtime.GOMAXPROCS(0), 16)
-	if o.Len() < parallelSortMin || procs < 2 {
-		t := &facetTable{counts: map[string]*facetCount{}}
-		o.each(func(e *entry) { t.add(k, e.rec, 1) })
-		return t
+// tallyOf builds the tally for k from the rows of o that in accepts (nil for
+// all), counting on every core for many.
+func tallyOf(k tallyKey, o *order, cols *realtime.ColumnSet, in func(*realtime.Record) bool) *tally {
+	if o == nil {
+		return newTally(k, cols)
 	}
-	parts := make([]map[string]int, procs)
-	per := (len(o.blocks) + procs - 1) / procs
+	parts := make([]*tally, 1)
+	if o.Len() >= parallelSortMin {
+		parts = make([]*tally, min(runtime.GOMAXPROCS(0), 16))
+	}
+	per := (len(o.blocks) + len(parts) - 1) / len(parts)
 	var wg sync.WaitGroup
 	for p := range parts {
-		lo, hi := min(p*per, len(o.blocks)), min((p+1)*per, len(o.blocks))
-		wg.Go(func() {
-			counts := map[string]int{}
-			for _, b := range o.blocks[lo:hi] {
+		t := newTally(k, cols)
+		parts[p] = t
+		blocks := o.blocks[min(p*per, len(o.blocks)):min((p+1)*per, len(o.blocks))]
+		count := func() {
+			for _, b := range blocks {
 				for i := range b {
-					k.each(b[i].rec, func(v string) { counts[v]++ })
+					if in == nil || in(b[i].rec) {
+						t.add(b[i].rec, 1)
+					}
 				}
 			}
-			parts[p] = counts
-		})
-	}
-	wg.Wait()
-	t := &facetTable{counts: make(map[string]*facetCount, len(parts[0]))}
-	for _, part := range parts {
-		for v, n := range part {
-			c := t.counts[v]
-			if c == nil {
-				c = &facetCount{lower: strings.ToLower(v)}
-				t.counts[v] = c
-			}
-			c.n += n
+		}
+		if len(parts) == 1 {
+			count()
+		} else {
+			wg.Go(count)
 		}
 	}
+	wg.Wait()
+	for _, t := range parts[1:] {
+		parts[0].merge(t)
+	}
+	return parts[0]
+}
+
+// tallies are those of a family, over its scope, or of a member, over the rows
+// it lets through. Guarded by the family lock.
+type tallies map[tallyKey]*tally
+
+func (ts *tallies) insert(t *tally) {
+	if *ts == nil {
+		*ts = tallies{}
+	}
+	if len(*ts) >= maxTallies {
+		var oldest *tally
+		for _, o := range *ts {
+			if oldest == nil || o.lastRead.Load() < oldest.lastRead.Load() {
+				oldest = o
+			}
+		}
+		delete(*ts, oldest.k)
+	}
+	(*ts)[t.k] = t
+}
+
+// insteadOf makes t as wanted as old was.
+func (t *tally) insteadOf(old *tally) *tally {
+	t.lastRead.Store(old.lastRead.Load())
+	t.missed.Store(old.missed.Load())
 	return t
 }
 
-// facets is a family's set of tables. Guarded by the family lock.
-type facets struct {
-	tables map[facetKey]*facetTable
-	clock  atomic.Int64
-}
-
-func (f *facets) update(old, nw *realtime.Record) {
-	for k, t := range f.tables {
-		if old != nil {
-			t.add(k, old, -1)
-		}
-		if nw != nil {
-			t.add(k, nw, 1)
+// expire drops those nobody reads any more; called once per step that changed
+// what they count, and so told whoever follows them.
+func (ts tallies) expire(now time.Time) {
+	for k, t := range ts {
+		if t.missed.Add(1) > tallyMissed && now.UnixNano()-t.lastRead.Load() > int64(tallyIdle) {
+			delete(ts, k)
 		}
 	}
 }
 
-func (f *facets) insert(k facetKey, t *facetTable) {
-	if f.tables == nil {
-		f.tables = map[facetKey]*facetTable{}
-	}
-	if len(f.tables) >= maxFacetTables {
-		var oldest facetKey
-		first := true
-		for key, tb := range f.tables {
-			if first || tb.lastUsed.Load() < f.tables[oldest].lastUsed.Load() {
-				oldest, first = key, false
-			}
+// recolumn drops those of cells that cols defines otherwise than the set they
+// were counted by.
+func (ts tallies) recolumn(cols *realtime.ColumnSet) {
+	for k, t := range ts {
+		if k.ofCell() && defOf(cols, k.key) != defOf(t.cols, k.key) {
+			delete(ts, k)
 		}
-		delete(f.tables, oldest)
 	}
-	f.tables[k] = t
 }
 
 type facetValue struct {
@@ -169,7 +292,7 @@ func (h *worstFirst) Pop() any {
 	return x
 }
 
-func (t *facetTable) result(req realtime.FacetRequest) realtime.FacetResult {
+func (t *tally) result(req realtime.FacetRequest) realtime.FacetResult {
 	prefix := strings.ToLower(req.Prefix)
 	limit := max(req.Limit, 0)
 	h := make(worstFirst, 0, min(limit, len(t.counts)))
@@ -193,7 +316,7 @@ func (t *facetTable) result(req realtime.FacetRequest) realtime.FacetResult {
 		fv := heap.Pop(&h).(facetValue)
 		values[i] = realtime.FacetValue{Value: fv.value, Count: fv.n}
 	}
-	return realtime.FacetResult{Kind: req.Kind, Key: req.Key, Values: values, Truncated: matched > limit}
+	return realtime.FacetResult{Kind: req.Kind, Key: req.Key, Values: values, Truncated: t.tooMany || matched > limit, Rows: t.rows, Rest: t.rest}
 }
 
 func better(a, b facetValue) bool {

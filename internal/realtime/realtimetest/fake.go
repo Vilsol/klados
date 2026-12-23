@@ -119,10 +119,18 @@ type View struct {
 	version     uint64
 	subs    map[int]func()
 	nextSub int
+	asked   map[string]bool
+}
+
+// Asked lists the cells somebody counted or added up.
+func (v *View) Asked() []string {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return slices.Sorted(maps.Keys(v.asked))
 }
 
 func NewView() *View {
-	return &View{status: realtime.Status{State: realtime.StateLive}, subs: map[int]func(){}}
+	return &View{status: realtime.Status{State: realtime.StateLive}, subs: map[int]func(){}, asked: map[string]bool{}}
 }
 
 // Set replaces the ordered rows and notifies subscribers.
@@ -245,6 +253,10 @@ func (v *View) Facets(reqs []realtime.FacetRequest) []realtime.FacetResult {
 	out := make([]realtime.FacetResult, len(reqs))
 	for i, req := range reqs {
 		out[i] = realtime.FacetResult{Kind: req.Kind, Key: req.Key}
+		if req.Kind == realtime.FacetCell {
+			v.asked[req.Key] = true
+			out[i] = FacetsOf(v.records, reqs[i:i+1])[0]
+		}
 		if req.Kind == realtime.FacetNamespace {
 			counts := map[string]int{}
 			for _, r := range v.records {
@@ -258,6 +270,15 @@ func (v *View) Facets(reqs []realtime.FacetRequest) []realtime.FacetResult {
 		}
 	}
 	return out
+}
+
+func (v *View) Sums(ids []string) []realtime.SumResult {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	for _, id := range ids {
+		v.asked[id] = true
+	}
+	return SumsOf(v.records, ids)
 }
 
 func (v *View) Subscribe(fn func()) func() {

@@ -143,10 +143,23 @@ func (t FilterTerm) Matches(r *Record) bool {
 		ok = matchKeyValue(r.Annotations, t.Value)
 	case FilterOwnerUID:
 		ok = slices.Contains(r.OwnerUIDs, t.Value)
+	case FilterCell:
+		c, has := r.OwnCell(t.Key)
+		if !has || c.Kind() == CellPending {
+			return false
+		}
+		ok = t.Holds(c)
 	default:
 		ok = true
 	}
 	return ok != t.Negated
+}
+
+// Holds reports whether c is one of a FilterCell term's values, whatever
+// Negated says.
+func (t FilterTerm) Holds(c Cell) bool {
+	v, ok := c.FacetValue()
+	return ok && slices.Contains(t.Values, v)
 }
 
 func matchKeyValue(m map[string]string, term string) bool {

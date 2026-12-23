@@ -516,7 +516,9 @@ func (w *tw) compileSite(n *node, path []string, src, want string, sc scope, o s
 	switch {
 	case o.paged, path[len(path)-1] == "rule":
 		limit = celenv.PagedRowsCostLimit
-	case o.list:
+	case o.list, sc.filter:
+		// A filter walks lists of the object. What all objects cost is bounded
+		// apart (Sift).
 		limit = celenv.ListCostLimit
 	case sc.cell:
 		limit = celenv.CellCostLimit
@@ -580,7 +582,7 @@ func (w *tw) compileSite(n *node, path []string, src, want string, sc scope, o s
 	}
 	line, col := w.pos(n, offsetPlus(0, o.offset))
 	e := &Expr{Source: src, Type: want, Line: line, Col: col, Program: c.prg, CostLimit: limit, Reads: c.free, Cell: cell, Invocation: sc.invocation, Guards: sc.guards,
-		Data: rd[nData], Lets: rd[nLet], Views: rd[nViews], Host: rd[nHost],
+		Data: rd[nData], Sources: rd[nSources], Lets: rd[nLet], Views: rd[nViews], Tallies: rd[nTallies], Host: rd[nHost],
 		Inputs: rd[nInput], Secret: slices.ContainsFunc(rd[nInput], sc.secret), Blind: !sc.secrets}
 	key := w.ptr(path)
 	e.Target = w.targets[key]
@@ -630,7 +632,7 @@ func (w *tw) chains(n *node, path []string, src string, c *compiled, sc scope, o
 		if len(chain) > 1 {
 			next = chain[1]
 		}
-		if (root == nData || root == nLet || root == nViews || root == nInput) && !slices.Contains(reads[root], next) {
+		if (root == nData || root == nSources || root == nLet || root == nViews || root == nInput) && !slices.Contains(reads[root], next) {
 			reads[root] = append(reads[root], next)
 		}
 		if root == nHost {
@@ -659,21 +661,50 @@ func (w *tw) chains(n *node, path []string, src string, c *compiled, sc scope, o
 			if next != "" && !slices.Contains(sc.lets, next) {
 				report(root, fmt.Sprintf("let.%s is not declared here", next), orHint(didYouMean(next, sc.lets), "declare it in a let of the template or an enclosing block"))
 			}
-		case nData:
+		case nData, nSources:
 			if next != "" && w.data[next] == nil {
-				report(root, fmt.Sprintf("data.%s is not a data source of this template", next), orHint(didYouMean(next, sortedKeys(w.data)), "declare it under data:"))
+				report(root, fmt.Sprintf("%s.%s is not a data source of this template", root, next), orHint(didYouMean(next, sortedKeys(w.data)), "declare it under data:"))
+			} else if root == nSources && len(chain) > 2 && chain[2] != "" && !slices.Contains(sourceFields, chain[2]) {
+				report(root, fmt.Sprintf("sources.%s.%s is not a field of a source", next, chain[2]), orHint(didYouMean(chain[2], sourceFields), "a source has state, complete and problem"))
 			}
 		case nViews:
 			if next != "" && w.views[next] == "" {
 				report(root, fmt.Sprintf("views.%s is not a view of this template", next), orHint(didYouMean(next, sortedKeys(w.views)), "declare it under views:"))
-			} else if len(chain) > 2 {
-				switch chain[2] {
-				case "count", "facets", "state":
-				case "sums":
-					report(root, "views.<view>.sums is ui/1.1; this klados has ui/1.0", "use count and facets")
-				default:
-					report(root, fmt.Sprintf("views.%s.%s is not a field of a view", next, chain[2]), orHint(didYouMean(chain[2], []string{"count", "facets", "state"}), "a view gives count, facets and state"))
+				return
+			}
+			part := func(i int) string {
+				if len(chain) > i {
+					return chain[i]
 				}
+				return ""
+			}
+			switch field, name := part(2), part(3); field {
+			case "count", "state":
+			case "", "facets", "sums", "missing":
+				if name != "" && next != "" {
+					var have []string
+					for _, t := range w.tallies[next] {
+						if kind, n, _ := strings.Cut(t, "."); field == kind || field == "missing" {
+							have = append(have, n)
+						}
+					}
+					if !slices.Contains(have, name) {
+						what, where := strings.TrimSuffix(field, "s"), field
+						if field == "missing" {
+							what, where = "facet or sum", "facets or sums"
+						}
+						report(root, fmt.Sprintf("view %s has no %s %s", next, what, name), orHint(didYouMean(name, have), "declare it in the view's "+where))
+						return
+					}
+				}
+				if field == "missing" {
+					field = ""
+				}
+				if t := next + "." + field + "." + name; !slices.Contains(reads[nTallies], t) {
+					reads[nTallies] = append(reads[nTallies], t)
+				}
+			default:
+				report(root, fmt.Sprintf("views.%s.%s is not a field of a view", next, field), orHint(didYouMean(field, []string{"count", "facets", "sums", "missing", "state"}), "a view gives count, facets, sums, missing and state"))
 			}
 		case nInput:
 			if _, known := sc.inputs[next]; next != "" && !known {

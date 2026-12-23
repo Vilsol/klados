@@ -196,6 +196,8 @@ func (a *App) palette(w *gui.Window, c *look.Colors) gui.View {
 	says, placeholder := "Find a kind, a cluster or a command", "Find a kind, a cluster or a command"
 	if p.ClustersOnly {
 		says, placeholder = "Switch cluster", "Switch to a cluster"
+	} else if p.Only {
+		says, placeholder = "Shells", "Go to a shell"
 	}
 	content := []gui.View{a.input(inputID, placeholder, p.Query(), func(t string) {
 		p.SetQuery(t)
@@ -372,6 +374,13 @@ var keysOfWidgets = [][2]string{
 	{"Escape, then Tab", "Leave the YAML that is edited; Tab alone indents"},
 	{"Up, Page Up, Home in a log", "Go up; at its first line, read older ones"},
 	{"End", "Go to the end of the log, and follow it"},
+	{"Ctrl+Shift+M, then Tab", "Leave the terminal, which has all other keys; then the keys above work"},
+	{"Ctrl+Shift+C, or Ctrl+C on a selection", "Copy from the terminal"},
+	{"Ctrl+Shift+V, Shift+Insert, the middle button", "Paste into it"},
+	{"Ctrl+Shift+F", "Search the terminal"},
+	{"Shift+Page Up, Shift+Page Down, Shift+Home, Shift+End", "Go through what it has shown"},
+	{"Shift and the mouse", "Select where a program has the mouse for itself; with Alt, a block"},
+	{"Ctrl and a click on a link", "Open it in the browser"},
 	{"/ or Ctrl+F, F3, Shift+F3", "Search the log; the next and previous line found"},
 	{"Shift+Up, Shift+Down, Ctrl+A, Ctrl+C", "Select lines of the log, or all of them; copy"},
 	{"W, T", "Wrap the lines of the log; show their times"},

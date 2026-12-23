@@ -487,7 +487,7 @@ There is no fallback: if the Session does not offer "object_stream" (an older se
 
 ### UI Slots
 
-These are the slots of components. A plugin's UI templates (`extensions.ui`, docs/PLUGIN_UI.md) are data that klados draws itself; the slots that take them now are the detail tab, the overview field, the list column, the row menu and, for templates only, the detail page's toolbar (`objectAction`). A template takes the place of the component with the same slot, id and kind, which is then never loaded; if the template does not load, the component stays.
+These are the slots of components. A plugin's UI templates (`extensions.ui`, docs/PLUGIN_UI.md) are data that klados draws itself; they go into all the slots below and, as templates only, into the detail page's toolbar (`objectAction`), pages of the plugin's own (`page`), cards on the cluster overview (`overviewCard`) and notices above a list (`listBanner`). A template takes the place of the component with the same slot, id and kind, which is then never loaded; if the template does not load, the component stays. What klados shows for a plugin outside its own pages carries a mark with the plugin's name, which the plugin cannot change (docs/PLUGIN_UI.md, 4.18).
 
 | Slot | Location | Props |
 |---|---|---|
@@ -604,7 +604,7 @@ Each plugin writes only `plugins.<its key>`, so plugins cannot overwrite each ot
 
 ### Sidebar Conflicts
 
-If two plugins register sidebar entries with the same label, both are shown.
+If two plugins register sidebar entries with the same label, both are shown. Entries of the same category stand in one group, below klados' own groups, also when it is called as one of those.
 
 ---
 
@@ -705,6 +705,8 @@ internal/plugin/
 frontend/src/lib/plugins/
 ├── loader.ts           # Dynamic import() of plugin UI bundles
 ├── slots.svelte.ts     # Slot registry
+├── panels/             # What draws templates in the app's slots, a chunk of its own
+├── ui/                 # The renderer of a template's model
 ├── context.ts          # PluginContext from the manifest
 └── types/              # Generated from the schemas
 examples/
@@ -746,7 +748,7 @@ An old copy in a directory not named after its manifest (`plugins/plugin-cert-ma
 
 ## Example Plugin
 
-`examples/plugin-node-annotator` is the template for plugin authors: an enricher writing `plugins.nodeAnnotator.{taintCount, readinessSummary}`, a descriptor reading it in a column and an overview field, templates for a detail tab, an overview field, a list column, two entries of the row menu and a button that patches the node, components for the header, the status bar and a command, storage and an event handler. `mise run build:go` builds it, `mise run test` builds it and runs it against a stub host, and `internal/plugin`'s `TestExampleNodeAnnotator` loads it through the real loader, registry, runtime and Projector.
+`examples/plugin-node-annotator` is the template for plugin authors: an enricher writing `plugins.nodeAnnotator.{taintCount, readinessSummary}`, a descriptor reading it in a column and an overview field, templates for every slot but the settings and create forms, among them a page with its sidebar entry, two commands and a button that patches the node, storage and an event handler. `mise run build:go` builds it, `mise run test` builds it and runs it against a stub host, and `internal/plugin`'s `TestExampleNodeAnnotator` loads it through the real loader, registry, runtime and Projector.
 
 ---
 

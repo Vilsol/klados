@@ -53,8 +53,7 @@ type View struct {
 	Width float32
 	opt   Options
 	log   *logview.Log
-	// Where the button with the containers is.
-	menuX, menuY float32
+	menu  look.Menu // of the containers
 }
 
 // Open reads the log of the pod in w, until ctx ends. The backend's functions
@@ -75,6 +74,9 @@ func Open(ctx context.Context, w *gui.Window, b backend.Backend, ref realtime.Ob
 }
 
 func (v *View) id(part string) string { return v.opt.ID + ":" + part }
+
+// SetFontSize changes the size of the text.
+func (v *View) SetFontSize(px int) { v.log.Size = float32(px) }
 
 // HasText says whether there is a log to give the keyboard to.
 func (v *View) HasText() bool { return v.Model.Log.S.Len() > 0 }
@@ -266,38 +268,14 @@ func (v *View) containers(w *gui.Window, c *look.Colors) gui.View {
 	if len(all) == 0 {
 		label = "No container"
 	}
-	id := v.id("containers")
-	menu := gui.ContextMenu(w, gui.ContextMenuCfg{
-		ID: id, Sizing: gui.FitFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, FloatZIndex: 50, Items: items,
-		Content: []gui.View{look.Button{
-			ID: v.id("container"), Label: look.Cut(w, label, 12, false, 200) + "  ▾", Says: "Container: " + label, Disabled: len(all) < 2, Do: func(w *gui.Window) {
-				w.QueueCommand(v.openContainers)
-			},
-		}.View(c)},
-		Action: func(name string, ctx gui.EventCtx) {
-			if name == allContainers {
-				v.Model.ShowAll()
-			} else {
-				v.Model.Show(name)
-			}
-			v.Focus(ctx.Window)
-			ctx.Consume()
-		},
+	return v.menu.View(w, c, look.Button{
+		ID: v.id("container"), Label: look.Cut(w, label, 12, false, 200) + "  ▾", Says: "Container: " + label, Disabled: len(all) < 2,
+	}, items, func(w *gui.Window, name string) {
+		if name == allContainers {
+			v.Model.ShowAll()
+		} else {
+			v.Model.Show(name)
+		}
+		v.Focus(w)
 	})
-	return gui.Row(gui.ContainerCfg{
-		Sizing: gui.FitFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Content: []gui.View{menu},
-		AmendLayout: func(ctx gui.EventCtx) {
-			s := ctx.Layout.Shape
-			v.menuX, v.menuY = s.X+4, s.Y+s.Height-4
-		},
-	})
-}
-
-// openContainers is a press of the right button where the menu listens.
-func (v *View) openContainers(w *gui.Window) {
-	press := gui.Event{Type: gui.EventMouseDown, MouseButton: gui.MouseRight, MouseX: v.menuX, MouseY: v.menuY}
-	release := press
-	release.Type = gui.EventMouseUp
-	w.EventFn(&press)
-	w.EventFn(&release)
 }

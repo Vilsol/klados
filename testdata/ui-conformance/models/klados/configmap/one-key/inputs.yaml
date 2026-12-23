@@ -1,0 +1,4 @@
+object: klados/configmap.json
+patch:
+  data: {app.yaml: null, settings.json: null, server.toml: null, start.sh: null, empty: null}
+  binaryData: null

@@ -5,6 +5,7 @@
   import BlockValue from "../blocks/BlockValue.svelte";
   import Empty from "../blocks/Empty.svelte";
   import {uniqueKeys} from "../blocks/share";
+  import ShowMore from "../blocks/ShowMore.svelte";
   import type {BlockList} from "../model";
   import {Icon} from "../values";
 
@@ -63,4 +64,4 @@
 {:else if block.empty !== undefined}
   <Empty empty={block.empty} />
 {/if}
-{#if block.more}<p class="text-xs text-muted">{block.more.toLocaleString()} more not shown</p>{/if}
+<ShowMore k={block.k} shown={block.items?.length ?? 0} more={block.more} next={block.next} />

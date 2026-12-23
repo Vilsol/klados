@@ -333,7 +333,8 @@ Text fields such as `label` are prose with `${expr}` interpolation (section
 | `plugins.<ownKey>` | map | per-object slots, view rows | This plugin's enricher output for the object. Other plugins' keys are refused at load |
 | `let.<name>` | dyn | the template | Named values from `let` |
 | `data.<name>` | dyn | the template | A data source's result (section 3.4) |
-| `views.<name>` | map | the template | `{count, facets, sums, state}` of a declared view (section 4.6.1) |
+| `sources.<name>` | map | the template | `{state, complete, problem}` of a data source: whether anything is missing in `data.<name>` (3.4.1) |
+| `views.<name>` | map | the template | `{count, facets, sums, missing, state}` of a declared view (section 4.6.1) |
 | `host` | map | everywhere except view rows | See below |
 | `input.<id>` | dyn | inside forms and dialogs, and blocks next to a live form | The current form values (section 4.8) |
 | `params.<name>` | dyn | pages, dialogs, fragments | Values passed in by a route, an action or an include |
@@ -381,7 +382,7 @@ A template's `data` map names the inputs that are not the object itself.
 |---|---|---|---|---|
 | `fn` | `{fn: clusterHealth, args: {ns: metadata.namespace}}` | The Wasm data function's JSON result (section 6.1) | On `ui.invalidate`, on `refresh`, on target change if `dependsOn: object` | A Wasm module with `plugin_data` |
 | `lookup` | `{lookup: {gvr: core.v1.secrets, namespace: metadata.namespace, name: spec.secretName}}` | The other object (stripped), or `null` | Yes, through an object watch | `get` on that GVR |
-| `lookupAll` | `{lookupAll: {gvr: apps.v1.replicasets, namespace: …, ownerUid: metadata.uid}, max: 100}` | A list of objects, at most `max` (≤ 500) | Yes, through a View | `list` and `watch` on that GVR |
+| `lookupAll` | `{lookupAll: {gvr: apps.v1.replicasets, namespace: …, ownerUid: metadata.uid}, max: 100}` | A list of objects, at most `max` (≤ 500); with a `filter`, of those it wants (3.4.1) | Yes, through a View | `list` and `watch` on that GVR |
 | `metric` | `{metric: {query: 'ALERTS{alertname="${spec.alert}"}', type: instant}}` | Prometheus instant or range result, or metrics-server usage | Re-queried every `refresh` (default 30 s, minimum 10 s) | `extensions.metrics`-style declaration; the cluster's Prometheus |
 | `const` | `{const: {...}}` | The literal | n/a | nothing |
 
@@ -396,6 +397,46 @@ Rules:
 - **`when` on a source.** A source may have a `when` (CEL over the object
   and `host`). When it is false the source is not fetched, and `data.<name>`
   is `null`.
+
+#### 3.4.1 `filter`, and whether all were read
+
+```yaml
+data:
+  bindings:
+    lookupAll:
+      gvr: rbac.authorization.k8s.io.v1.clusterrolebindings
+      filter: "item.?subjects.orValue([]).exists(s, s.kind == 'ServiceAccount' && s.name == args.name)"
+    args: {name: metadata.name}
+blocks:
+  - table:
+      rows: data.bindings
+      columns: [{label: Name, value: row.metadata.name}]
+      empty: "${sources.bindings.complete ? 'No bindings' : 'None found, but not all could be read'}"
+```
+
+- **`filter`** is CEL that the host evaluates for each object of the kind,
+  before `max`. It reads the object as `item`, and `args`, whose expressions
+  read what the arguments of any source do. Nothing else is bound: so it runs
+  again for the objects that changed, and for all of them only when an argument
+  did. For what the API or the engine can select (a namespace, an owner, labels)
+  use those: they are cheaper.
+- **`sources.<name>`** tells of a data source, whatever became of it: `state`
+  (`pending`, `ready`, `error`, `unavailable`, or `off` when its `when` is
+  false), `complete` and `problem`. An expression that reads only it takes no
+  state of the source, unlike one that reads `data.<name>`.
+- **`complete`** is true when nothing is missing in what `data.<name>` gives. It
+  is false for a kind that is not read to its end yet, or in part only
+  (some namespaces are forbidden), for more than `max` objects, more than a
+  filter may be asked about, and objects that it failed for. `problem` says
+  which, and the view says it below its content by itself. So a list that is
+  empty may still have no answer: say "none" only when it is `complete`.
+- What was read whole stays so while the cluster is away; the panel says that it
+  may be old.
+- **Cost.** A filter reads the shared Store of the kind; no panel lists it again.
+  It runs aside from the panel, in the plugin's turns of 5 ms, once per version of
+  an object. One pass costs at most what an evaluation of a panel may and reads at
+  most 64 MiB; what is left is for the next, after a rest of nine times as long.
+  At most 20,000 objects of a kind are asked about. One object may cost 100,000.
 
 ### 3.5 Who evaluates what, and where
 
@@ -820,7 +861,7 @@ and spec example are goldens in `testdata/ui-conformance/models/`
   GVRs are never cut, because a name cut short is another name: over 512
   bytes they are the element's error. Each cut adds a
   notice to the model once. The panel's cost budget is 2,000,000; past it,
-  or past `ctx`'s deadline (the panel manager's 20 ms), no expression runs
+  or past `ctx`'s deadline (the panel manager's, 20 ms at first), no expression runs
   and the result is `TooExpensive` with "This view is too expensive to
   draw", naming the plugin.
 - **Speed.** A plain field path (`status.phase`, `let.p`) is read without
@@ -1035,6 +1076,27 @@ lacks this one; section 9.2).
 in `gui/` of go-gui v0.101.0 that the element maps to. Where an element
 names no renderer, both draw it as text in the surrounding layout (`span`
 on the web, `Text` in a `Row` or `Column` in go-gui).
+
+#### 4.2.1 More than fits
+
+`repeat`, `list`, `timeline`, a table of `rows`, `chips` and `labels` show their
+`max` first (at most 200; a table 200) and offer the rest: "Show 200 more". The
+template does nothing for it.
+
+- **In the model** `more` says how many entries are missing, and `next` how many
+  to ask for to see more: as many again as there are, 200 at least. Without `next`
+  no more can be shown. A value with `next` has a `k`.
+- **A window asks** by putting `next`, as text, under the key of the list into
+  `PanelHost.tabs`, beside its chosen tabs. It gets an evaluation of its own over
+  the inputs that it shares (14.2.4), so nobody else's panel grows. The entries
+  come below those that are there, with their keys, so the reader keeps the place.
+- **The keyboard.** On the web it stays on the button, which goes below the new
+  entries. In the native client it goes to the first of them.
+- **Bounds.** At most 2,000 entries of a list, 64 choices of a window, and the
+  model's own limits (5.6), of which such a list leaves 1,000 elements and 64 KiB
+  to the rest of the view. Where a bound stops it, the view says how many fit. More
+  that is too expensive to draw leaves the list as the template shows it and says
+  so; it never counts against the template.
 
 ### 4.3 Value types
 
@@ -1258,7 +1320,7 @@ A list of short items.
 |---|---|---|
 | `chips` | `CEL<list>` | required |
 | `item` | `{text: CEL, tone?, tooltip?, ref?}` with `item` bound | `{text: item}` |
-| `max` | int | 20; then a "+N more" button expands the list |
+| `max` | int | 20; then a "+N more" button (4.2.1) |
 | `variant` | `chip`, `square` | `chip`. `square` draws small coloured squares, the container-state marks of the pod list; it requires `item.tooltip` |
 
 ```yaml
@@ -1453,14 +1515,27 @@ Read-only code or YAML.
 |---|---|---|
 | `code` | `CEL<string or any>`; non-strings are serialised as YAML with stable key order | one of `code`, `source` |
 | `source` | `{ref: CEL<ref>, path?: CEL<string>}`: another object, live, or the part of it at `path` (written as `dig` takes it) | |
-| `language` | `yaml`, `json`, `toml`, `shell`, `ini`, `text`, `log` | `yaml` for objects, else `text` |
+| `title` | text | none; what the text is (a file name, a key), above it with the language, its size when it is long, and Copy |
+| `language` | `yaml`, `json`, `toml`, `shell`, `ini`, `text`, `log`, `auto` | `yaml` for objects, else `text`. `auto` goes by the end of `title` (`.yaml`, `.sh`, …), then by how the text begins |
 | `maxLines` | int | 30, then "Show all" |
 | `wrap` | bool | `false` |
 
 - **Limits:** at most 1 MiB; a longer text is truncated with a notice. A
   `source` needs `get` on that kind.
-- **Web:** static lines, coloured by the editor's parsers (4.14). **go-gui:** the editor
-  spike in read-only mode.
+- **Long texts stay out of the model.** One of more than 16 KiB, and every one
+  once those in the model take 128 KiB, is there with its first `maxLines` lines,
+  or none, and `size`, `lines` and `sum`, which is another one for another text.
+  Whoever shows all of it, or copies it, fetches it for the state on screen:
+  `PluginService.PanelText` with the block's `k` and what RunAction takes of a
+  panel. NotFound means that this state is gone; the next model has the text again.
+  Of a block with no lines in the model the renderer keeps the height and fetches
+  it when it comes into view. A panel keeps at most 4 MiB of such texts, for as
+  long as its states are known (14.2.4), and says so when there are more.
+- **Values the cache does not keep** (`binaryData` of a ConfigMap) are read by a
+  `source` with a `path` when the block is on screen. In a collapsed `section`
+  that is when the user opens it. Such a value is shown and copied as base64.
+- **Web:** static lines, coloured by the editor's parsers (4.14). **go-gui:** a
+  text; all of a long one in the editor of the YAML tab, read-only.
 
 #### 4.4.8 `diff`
 
@@ -1583,7 +1658,7 @@ It auto-fills cards in rows. **go-gui:** `Row` with wrap.
 | `repeat` | `CEL<list>` | required |
 | `as` | identifier | `item`; `index` is bound too |
 | `key` | `CEL` | `index`; give one when items reorder |
-| `max` | int, at most 200 | 50; then "Show N more" |
+| `max` | int, at most 200 | 50; then "Show N more" (4.2.1) |
 | `blocks` | blocks | required |
 | `empty` | text or `emptyState` | none |
 
@@ -1601,8 +1676,8 @@ A table has exactly one source:
 
 - **`view`**: a host realtime View. It is live, virtualised and unbounded.
   Its columns are cells.
-- **`rows`**: a list expression. It holds at most 200 rows, drawn as
-  given. Each row's cells carry a typed sort key, so the renderer sorts
+- **`rows`**: a list expression, drawn as given: 200 rows, then more on demand
+  (4.2.1). Each row's cells carry a typed sort key, so the renderer sorts
   small tables itself.
 - **`rows` with `paged: true`**: at most 10,000 rows. The host keeps the
   evaluated list and serves windows of it, with sort and search on the
@@ -1650,8 +1725,8 @@ A view:
 | `names` | `CEL<list<string>>` | none |
 | `fieldSelector` | only the selectors the engine allow-lists (`involvedObject.uid=…` for Events) | none |
 | `filter` | `CEL<bool>` over the row only, the same for every panel | none |
-| `facets` | map of name → `CEL` over the row | none; `views.<v>.facets.<name>` is a map of value → count (top 50) |
-| `sums` | map of name → `CEL<number or quantity>` over the row | none; `views.<v>.sums.<name>` **(1.1)** |
+| `facets` | map of name → `CEL` over the row | none; `views.<v>.facets.<name>` is a map of value → count (top 50), and `views.<v>.missing.<name>` how many rows it leaves out |
+| `sums` | map of name → `CEL<number or quantity>` over the row | none; `views.<v>.sums.<name>`, and `views.<v>.missing.<name>` how many rows it leaves out |
 
 How a view maps onto the engine:
 
@@ -1661,8 +1736,27 @@ How a view maps onto the engine:
   `FIELD_NAME` already exist in `realtime.proto`. So no expression is
   compiled per object.
 - `filter`, `facets` and `sums` read only the row. They are cells.
-- Facets on a cell need a new `FacetRequest.KIND_CELL`. Sums need a new
-  aggregate. Both are tasks T13 and T45.
+- `count`, `facets`, `sums` and `missing` are over the rows of the view: its
+  scope and its `filter`. They follow every change, and cost a change the same
+  whatever the number of rows, so a badge or a status bar can stand on them. One
+  view with a facet does the work of a filtered view per value.
+- **A facet's values** are texts: a text of at most 256 bytes as it is, numbers
+  and booleans written out (`facets.ready[?'true'].orValue(0)`), and `''` for an
+  empty text and for null. `?` and `orValue` are needed: a value that no row has
+  is not in the map.
+- **A sum** is an int, a double when one of the cells is one, or a quantity
+  (`"1500m"`) when one of them is: give it to `number` or `quantity`. It is exact;
+  a sum of doubles is rounded once, at the end. A null or empty cell adds nothing.
+- **What is missing.** `missing.<name>` counts the rows that the map or the sum
+  leaves out, whatever the reason: the cell is still being computed, failed or is
+  unavailable, a facet's value is not among the 50 most frequent, is a list, a time
+  or a longer text, a sum's is no number. A value that stands on them can say so:
+  `sub: "${views.pods.missing.cpu > 0 ? 'without ' + plural(views.pods.missing.cpu, 'pod') : ''}"`.
+  An expression that reads a facet or a sum of which no row is known yet is
+  pending, like one that reads a view that has not loaded. While a view loads,
+  its `state` is `syncing` and the numbers grow.
+- **More than 10,000 distinct values** of a facet (a name, a UID) are not counted:
+  the map is empty, and `missing` is every row.
 
 ```yaml
 views:
@@ -2433,7 +2527,7 @@ it came from:
 | `download` | `download: {content: CEL<string> or a data source name, filename: text, mime}`; at most 16 MiB | Desktop: the native save dialog through the host. Serve: a blob download | nothing. There is no download from a URL: the host does not fetch URLs for plugins |
 | `refresh` | `refresh: [data names]` or `true` | Runs the data sources again | nothing |
 | `dialog` | `dialog: <id>`, `params: map of CEL` | Opens a dialog of this template | nothing |
-| `openPanel` | `openPanel: logs, terminal, portForward, yaml or edit`; `container?` | Opens the host's own panel for the target | `logs` → `permissions.logs`; `terminal` → `permissions.exec`; `portForward` is desktop only (`GetCapabilities`) |
+| `openPanel` | `openPanel: logs, terminal, portForward, yaml or edit`; `container?`; `port?` for `portForward` | Opens the host's own panel for the target | `logs` → `permissions.logs`; `terminal` → `permissions.exec`; `portForward` is desktop only (`GetCapabilities`) |
 | `command` | `command: <id>`, `args: map of CEL`, `mutates` (required) | Runs a Wasm command with a target and a result (6.2) | the module; writes need verbs |
 | `patch` | `patch: {body: CEL<map or list>, type: merge or json (merge), subresource: "", status or scale (""), ifUnchanged: bool (false), undo?: {body: CEL}}` | The host patches the target with field manager `klados-plugin-<name>` | `patch` verb (new) on the GVR; read-only refused |
 | `apply` | `apply: {object: CEL<map>, mode: create or serverSide (create)}` | The host creates or server-side-applies the object | `create` (and `patch` for serverSide) on its GVR |
@@ -2720,8 +2814,22 @@ their preconditions:
 - it changes only the object with the call's `targetUID`, and where the call
   `creates`, none that got the name meanwhile.
 
-**Where the rest goes.** T24, T26 and T32 have openPanel, download and
-saveSettings. Bulk
+**Panels of the app** (`openPanel`). The renderer opens `logs`, `terminal`, `yaml`
+and `edit` by itself when the action asks nothing. A `portForward` always goes
+through RunAction, whose `perform` names the target and the `port`; the renderer
+opens the app's own dialog with them, in which the user starts it or not.
+RunAction holds a plugin to `permissions.logs` and `permissions.exec` for the
+first two.
+
+**klados' own templates** (`@klados`, `docs/BUILTIN_PANELS.md`) go the same way,
+with every check and question. They have no manifest: what they may do besides
+reading is a list in the binary (`builtin.Allows`, `builtin.Opens`), today to open
+a port-forward and nothing else. RunAction takes the templates of that name from
+the binary before it asks for any plugin; no manifest can have the name; and a
+revision is good only for the panel, template and plugin it was made for. So
+nothing on disk passes for klados, nor klados' panel for a plugin's.
+
+**Where the rest goes.** T26 and T32 have download and saveSettings. Bulk
 actions are `unsupported`: they need a list of rows in the request (field 5 is
 kept for it) and one question for all of them.
 
@@ -2865,7 +2973,7 @@ first; an Undo in it for
 
 | Slot | Where | Content | Scope | Allowed | Today |
 |---|---|---|---|---|---|
-| `sidebarEntry` | Sidebar tree | `entry: {category, label, icon, to: {gvr} or {page}}`, optional `badge` value from a view | global | values: number, badge | `sidebar` (declarative) |
+| `sidebarEntry` | Sidebar tree | `entry: {category, label, icon, to: {gvr} or {page}}`, optional `badge` value from a view; `category` is plain text | global | values: number, badge | `sidebar` (declarative) |
 | `page` **(new)** | Route `/c/:ctx/p/<plugin>/<id>` | `blocks`; `params` from the route query | global | every block | none |
 | `overviewCard` **(new)** | Cluster overview page | `blocks` | global | text, callout, fields, stats, chart, list, table (view or rows; 10 rows then "Open"), actions (non-mutating and `dialog`) | none |
 | `detailTab` | Detail page and drawer tab bar | `blocks` | object | every block | `detailTabs` (component) |
@@ -2976,9 +3084,8 @@ Code: `frontend/src/lib/plugins/ui/blocks/`. Where the spec left a choice:
 14. **Not there yet.** The app has no density setting and no translations;
     11.2 and 11.3 have nothing to follow. `picture` is not in the schema.
 15. **Schema gaps.** An error block does not say whether a data source
-    failed, so Retry (4.2) cannot be offered. `repeat` says how many more
-    there are, but no message asks for them: "N more not shown" is text.
-    `fields` and `stats` items have no `k`; the label stands in for it.
+    failed, so Retry (4.2) cannot be offered. `fields` and `stats` items have
+    no `k`; the label stands in for it.
 
 ### 4.15 Renderer notes (web host blocks, T24)
 
@@ -3008,6 +3115,8 @@ T22's. Where this differs from 4.4.7 and 4.7, or they left a choice:
    `code`, of the object the cluster has, without `managedFields`. An open
    editor stays, with what was typed, when editing is no longer allowed, and
    does not save.
+   `code` with a `source` reads the object again for each version the Session shows, and
+   again after an outage in the native client; on the web the next version does.
 6. **Secrets** (7.2): `yaml` and `code.source` show keys, not values. `yaml`
    with `editable` has a button that opens the editor with them.
 7. **`terminal.command`** takes one word: `OpenExecSession` has no arguments.
@@ -3146,8 +3255,8 @@ The browser checks of the `plugins` group run all five slots with
    of it the parts of menus and dialogs that both use. A minimised window hides
    its panels.
 6. **What klados does** for `open`, `navigate`, `external` and `openPanel` is in
-   `handlers.ts`, a dialog's window in `PluginDialog.svelte` (4.9.1). Pages (T31) and
-   port-forwards say that they are not there yet. A list opened with a `labelSelector` gets it as a search, which
+   `handlers.ts`, a dialog's window in `PluginDialog.svelte` (4.9.1).
+   Port-forwards say that they are not there yet. A list opened with a `labelSelector` gets it as a search, which
    has `=` and `!=` but no sets.
 
 **One by one**
@@ -3167,8 +3276,9 @@ The browser checks of the `plugins` group run all five slots with
    neither a `when` nor a `${}` in its label, because a list has the same columns for
    every object and cluster: the loader refuses them, and warns of `onClick`,
    `item` and texts with `${}` in the value, as in a view table. The search bar
-   filters by name, namespace, labels and annotations, and by no column, the
-   app's or a plugin's, until T13; a click on a `labels` value searches for it.
+   filters by it as by the app's own columns, `column:<plugin>/<id>=<value>`, when
+   its value is a text, badge, number, quantity or bool (its main field, not the
+   tone or the tooltip); a click on a `labels` value searches for the label.
    A `sparkline` needs T25 and reads "not available".
 4. **`contextMenu`** opens its panels with the menu, for the row under the
    pointer, also when others are selected: `RunAction` has no field for several.
@@ -3177,6 +3287,76 @@ The browser checks of the `plugins` group run all five slots with
    place rather than beside the menu. The question and the toast outlive the
    menu.
 5. **`objectAction`** stands after the app's own actions that destroy nothing.
+
+### 4.18 Slots about no object in the web app (T31)
+
+Code: `PluginSidebarGroup`, `PluginWidgets`, `PluginCards` and `PluginBanners.svelte` in
+`frontend/src/lib/plugins/`, `routes/PluginPage.svelte`, `CommandPalette.svelte`, and
+what they draw in `panels/`. `ui.Slot` tells a frontend a command's `keywords` and
+`picker`, and where a sidebar entry leads (`to`) and whether it has a `badge`. The
+browser checks of the `plugins` group run all seven slots with
+`examples/plugin-node-annotator`.
+
+**All seven**
+
+1. **For the cluster on screen.** Their panels have the active context and no object, a
+   `listBanner`'s the kind. klados does not ask before that cluster has a connection, and
+   opens a panel again that was refused or ended for the want of one.
+2. **Replacing, order and plugins that change** are as in 4.17. A command, header widget or
+   status bar component is replaced by a template of its id. What a plugin has in these
+   slots goes when the plugin does, and comes back with it, without a reload.
+3. **Cost.** A window without such templates asks for nothing and loads no further script.
+   What it loads at start grew by 0.4% (23 KB of 5.6 MB before compression), the
+   renderer's chunk by 16 KB. A minimised window hides these panels too, a collapsed
+   sidebar its badges.
+
+**Whose it is.** Each of them may say anything: a page may be called "Settings", a widget
+"Read-only". So klados puts a mark at each that the plugin has no part in, a puzzle piece
+with "From the plugin `<name>`": by name on pages and cards, else in the tooltip and
+for screen readers. However long the text beside it is, it stays in view.
+
+- The **sidebar's** groups of plugins stand below klados' own, also one that is called
+  "Workloads", and have the mark in their heading.
+- The **header** gives plugins what is left between klados' own on the left and the
+  read-only lock on the right. A widget is one line, 24 px high and at most 224 px wide,
+  whatever its value is, and gets narrower before anything of klados' does. One that does not
+  fit any more is not shown.
+- The **status bar** is the plugins' alone, of the same measure. It is there as long as a plugin
+  has something for it, also when its value is absent, so that the page does not jump.
+- The **palette** lists commands in the group "Plugins", with the plugin's name and the
+  cluster.
+
+**One by one**
+
+1. **`page`** is at `/c/<context>/p/<plugin>/<id>`, one for each cluster; there is none about
+   all clusters, because every panel is about one. Its params are the address's query:
+   text as it is (`?zone=eu`), everything else, and text that would read as something
+   else, as JSON (`?max=3`, `?code="3"`). So links, back, forward and reload keep them, and
+   new params are a new panel. The tab chosen in it is kept for the window, not in the
+   address. When the plugin does not have the page, is turned off or not installed, the page says so, and
+   shows itself once that changes. An object opened from a page opens on its own page:
+   there is no drawer beside one.
+2. **`sidebarEntry`** needs a panel only for a `badge`, a `when` or a `${}` in its label,
+   and only while its group is open. One for a kind that the cluster does not serve is
+   off, like klados' own. The declarative entries of the manifest are in the same groups.
+3. **`command`** is found by its label, its `keywords`, the plugin and the cluster; one
+   whose label has a `${}` by its id until its panel is there. Only the commands listed have a panel open. It tells the
+   label, whether the command applies, and why it is off, which stands under it. One that
+   is chosen before the panel is there runs then. The palette is gone when a question or a
+   dialog comes. With `target: picker` the palette lists the objects of the kind, in the selected
+   namespaces, that in view first (the one of the detail page, or selected in the list),
+   and the command runs for the one that is picked. Without `picker` a command
+   is about the cluster only: the object in view is not told to it.
+4. **`statusBar`, `headerWidget`**: a value that fails is a "!" with the reason. The `onClick` of the
+   template is that of its value.
+5. **`overviewCard`** stands under "From plugins", below what klados says of the cluster, in
+   a grid of cards of at least 22 rem, each up to 24 rem high and then scrolled.
+6. **`listBanner`** appears when there is something in it, up to 112 px high. The user can
+   put it away, for that cluster and kind, until the window is loaded again; its panel is
+   closed then.
+
+A card and a banner whose blocks are all absent are not drawn: a template's own `when`
+cannot read a view, a block's can.
 
 ---
 
@@ -3343,7 +3523,7 @@ roughly in proportion is [inferred].
 | Work of one cell expression (the data its calls handle, 3.12) | 1,048,576 units, about 1 ms | The value is in its error state |
 | Work of one panel expression | 33,554,432 units, about 30 ms | same |
 | Cost of one whole panel evaluation, the arguments of its data sources and views included | 2,000,000, with 40 units of work counting as one of cost | The panel shows "This view is too expensive to draw", naming the plugin. After 3 such evaluations in a row the template is switched off until the plugin is reloaded, and the plugin page shows why |
-| Time of one whole panel evaluation | 20 ms of wall time | It says nothing about the template, as a busy machine does it too, so it is never switched off for it. The panel is `STALE` or `LOADING` and tried again after 1 s, then after twice as long each time, up to a minute, whatever changes; after 3 in a row it says that it is slow |
+| Time of one whole panel evaluation | 20 ms of wall time, twice as much after each one that was late, up to 640 ms | It says nothing about the template, as a busy machine does it too, so it is never switched off for it. The panel is `STALE` or `LOADING` and tried again after 0.1 s, then after twice as long each time, up to a minute, whatever changes; after 6 in a row it says that it is slow. One that is done but took more than 20 ms is followed by a rest of ten times as long |
 | Expression length | 4,096 characters | Load error |
 | Expressions per template (after fragments) | 1,000 | Load error |
 | Parser recursion | 32 (`cel.ParserRecursionLimit`) | Load error |
@@ -3351,9 +3531,12 @@ roughly in proportion is [inferred].
 | Depth of the lists, maps and optionals an expression builds | 24 (every expression) | Load error |
 | Work of checking an expression's types: the overloads tried times the type variables found, halved | 10,000,000, one or two seconds at the most (every expression); 30 KB of ordinary conditions is a fifth of it. A plugin's list columns together: twice that | Load error; for the columns of a manifest or descriptor, the plugin does not load |
 | Elements of a template, fragments expanded | 50,000 | Load error |
+| Entries of one list that a window asks for | 2,000 | It says how many there are, and offers no more (4.2.1) |
+| Filter of a `lookupAll` | 100,000 an object; 2,000,000 and 64 MiB a pass; 20,000 objects | `sources.<name>.complete` is false, and the view says why (3.4.1) |
 | Nodes in a resolved model | 5,000 | Content past the limit is cut, with a notice |
 | Resolved model size | 512 KiB of JSON | same |
-| One string in the model | 64 KiB (`code` and `diff`: 1 MiB) | Truncated with a notice |
+| One string in the model | 64 KiB (`diff`: 1 MiB) | Truncated with a notice |
+| One text of `code`, all of a panel's long ones | 1 MiB, 4 MiB; in the model 16 and 128 KiB | Fetched when it is shown (4.4.7); past 1 MiB truncated with a notice |
 | Template file | 256 KiB; 2 MiB and 256 files of templates and fragments per plugin | Load error |
 
 - **Static estimates.** At load, `Env.EstimateCost` with a size estimator
@@ -3361,7 +3544,7 @@ roughly in proportion is [inferred].
   their limit. This is a warning, not an error, because the estimates are
   pessimistic [source].
 - **Cancellation.** The deadline stops an evaluation inside a loop and
-  between calls when the panel's 20 ms run out (3.12).
+  between calls when the panel's time runs out (3.12).
 
 ### 5.7 Errors at run time
 
@@ -3895,7 +4078,7 @@ On top of the expression limits in 5.6:
 | Views opened by templates, per window | 16 |
 | Lookups per panel | 32 objects |
 | Values in forms | 8 MiB per panel, 64 MiB for all windows; 10,000 entries of a list or map |
-| `lookupAll` items | 500 per source |
+| `lookupAll` items | 500 per source; a filter is asked about 20,000 at most, in a tenth of a processor (3.4.1) |
 | Data function calls per plugin | 10 per second (beyond that, calls are coalesced) |
 | Action invocations per plugin per window | 5 per second (not enforced yet; the same action again within 0.5 s is refused, 4.10.5) |
 | Previews of an action | 4 at a time for a client, 5 s each |
@@ -4072,9 +4255,9 @@ model) and the manifest additions implement sections 3 to 9 (tasks T1 and
 T2). Where this document was silent, ambiguous or self-contradictory, the
 schema decided as follows. These notes are part of the contract.
 
-1. **Wave 2 is absent.** `picture`, `graph`, tree `source` (row 28 of
-   section 12 marks `ownership` as 1.1 too) and view `sums` are not in the
-   schema, so a file that uses them fails until a host adds them. `schema`
+1. **Wave 2 is absent**, but for view `sums`, which came before any host with
+   `ui/1.0` was released and are part of it. `picture`, `graph` and tree `source`
+   (row 28 of section 12 marks `ownership` as 1.1 too) are not in the schema, so a file that uses them fails until a host adds them. `schema`
    accepts any `ui/1.N`; the loader refuses a file that uses an element the
    host lacks (9.2). Elements carry `x-since`; a field inherits its
    element's unless it carries its own.
@@ -4265,7 +4448,7 @@ templates, one mistake each with the exact message, is
 - **Scopes.** A template's `when` and `label` read the object, `host` and
   `params`; data sources and a view's `namespaces`, `labelSelector`,
   `ownerUid` and `names` the same. A `let` entry reads the entries written
-  before it. A view table's columns, `rowKey`, `filter` and `facets` are
+  before it. A view table's columns, `rowKey`, `filter`, `facets` and `sums` are
   cells: `self` and `row` are the row object, bare names its fields, plus
   `plugins.<own>`; nothing else, so `let` on a view table is an error (the
   schema says so: `TableSpec.dependentSchemas.let`). Its
@@ -4276,6 +4459,9 @@ templates, one mistake each with the exact message, is
   form; `input.<id>` must name one of its inputs. `contextMenu` and
   `objectAction` are per-object; a `command` with `target: picker` reads
   the picked object. A listColumn declares no `data`, `views` or `let`.
+- **A `sidebarEntry`** leads to a page that the plugin has, its `badge` is a
+  number or a badge, and its `category` has no `${}`: an entry stands in the
+  same group on every cluster, and the group is there before its panel is.
 - **`host.now`** needs `tick` only where an expression is evaluated on
   update. Action effects (`patch`, `apply`, `args`, `params`, `copy`,
   `open`, `target`, `onSuccess` …) and an input's `default` are evaluated
@@ -4478,7 +4664,7 @@ How sure each part is:
 | 26 | Flux HelmRelease | `readiness()`; history `timeline` (`status.history`); failure counters; reconcile, force and reset annotations and suspend as `patch`; paged inventory | no | Fits |
 | 27 | Argo CD Application | sync and health badges; operation state as `steps` and fields; `status.resources` as a table of refs; history `timeline`; refresh (annotation `patch`); sync (`patch` of `operation`, `confirm.preview`); managed-resource graph | no | Fits (1.1: graph with `ownership`). The live tree with pod health and the desired-state diff come from the Argo CD API server, not the cluster [source]. No plugin can reach them without network access; that is not a UI gap |
 | 28 | Argo Rollouts Rollout | `steps` (canary steps by `currentStepIndex`); `meter` for weights; abort, retry and promote (`patch` on `status`); restart (`patch spec.restartAt`); revisions tree | no | Fits (1.1: tree `ownership`) |
-| 29 | Kyverno PolicyReport | summary `stats`; results as a paged table with severity tone; `ref` to the scope; namespace and cluster summaries over thousands of reports | no | Fits (1.1: view `sums`) |
+| 29 | Kyverno PolicyReport | summary `stats`; results as a paged table with severity tone; `ref` to the scope; namespace and cluster summaries over thousands of reports | no | Fits |
 | 30 | Gateway API Gateway and HTTPRoute | listeners table with `expand` → conditions; route `parents` as `repeat` → conditions; topology graph of Gateway → routes → Services (`lookupAll` of routes filtered by `parentRefs` in a panel expression) | no | Fits (1.1: graph) |
 | 31 | Istio VirtualService | hosts chips; HTTP routes table with destination refs and weight meters; gateway refs; `validationMessages` when present | optional: an analysis like `istioctl analyze`, which runs client-side [source] | Fits |
 | 32 | PrometheusRule with alert state | groups as `repeat` → rules table; alert state from a `metric` data source (`ALERTS{alertname="…"}`) joined by name; annotations as `markdown`; `runbook_url` as `external` | no | Fits. The CRD has no firing state; it needs Prometheus [source] |
@@ -4491,9 +4677,8 @@ How sure each part is:
 
 ### 12.4 Result
 
-- **38 of 38 UIs (100%) need no custom UI code.** 33 fit `ui/1.0`. 5 need
-  second-wave elements: graph (rows 27, 30), tree sources (28, 36) and
-  view sums (29).
+- **38 of 38 UIs (100%) need no custom UI code.** 34 fit `ui/1.0`. 4 need
+  second-wave elements: graph (rows 27, 30) and tree sources (28, 36).
 - **None needs the escape hatch.** That is no proof that no plugin ever
   will: the "may need it" list in 8.1 names real cases.
 - **Plugin logic (Wasm) is needed** by 3 UIs: Node drain, Helm release and
@@ -5050,7 +5235,7 @@ backfill, is `REALTIME_REDESIGN.md` 6.3.1. This is recommendation (a) of
 **How template cells reach the column set.** When a plugin registers, the
 registry collects its template cells. Each is the expression of a view
 table's column (`value` and its parts, `sortBy`) or `rowKey`, or a view's
-`filter` or facet, in a template or a fragment it includes. The registry
+`filter`, facet or sum, in a template or a fragment it includes. The registry
 keeps one per kind and expression, in source order. `MergeDescriptor`, which
 the realtime Projector already reads, appends them to the kind's columns as
 `cel:<expr>` with the plugin's load number, and `ColumnGVRs` names their
@@ -5212,6 +5397,7 @@ over a synthetic cluster, a Session and a client in process at once:
   made.
   - *Chosen tabs* (T30) come in `PanelHost.tabs` and are such an addition: the
     state there is stays until the one for them.
+  - *More of a list* (4.2.1) comes the same way, in `PanelHost.tabs`.
   - *What T14 adds:* the window, sort and search of each paged table in `own`,
     bound as `Bindings.Tables` in `evaluate`. Scrolling need not evaluate: the
     evaluation keeps the list it evaluated and counts it in `shownState.size`,
@@ -5241,7 +5427,7 @@ over a synthetic cluster, a Session and a client in process at once:
   was made with what one window typed; the
   panel and the plugin's page say so, and nothing of it stays open. One that was
   only late is tried again less and less often, which bounds a template that is
-  always late to 20 ms a minute. An action has the newest inputs all the same.
+  always late to 0.64 s a minute. An action has the newest inputs all the same.
 - **Failures** of expressions are logged once each, without the message, which
   may quote the object, and counted per load. `ListPlugins` gives them to the
   plugin page (`Manager.Failures`, 5.7).
@@ -5258,8 +5444,7 @@ over a synthetic cluster, a Session and a client in process at once:
 
 Beyond the evaluator's part of the plan: `ui.Views` and `Result.Tables` name
 the views whose size a template shows, so `views.<v>.count` and `state`, and
-`total` in a view table's title and footer work. `views.<v>.facets` is empty
-until T13.
+`total` in a view table's title and footer work. Facets and sums: 14.2.5.
 
 Not there yet:
 
@@ -5289,6 +5474,63 @@ panel that each have input: 10 cost 2.3 ms and 1.5 ms p50, 100 cost 14 ms and 10
 ms. Hidden panels cost nothing.
 
 A Session adds up to its tick of 50 ms; the spike had 2 to 5 ms for one panel.
+
+#### 14.2.5 T13 and T45 as built (2026-12-23)
+
+Code: `internal/realtime/view/facets.go` and `sum.go`, the `FilterCell` conditions in
+`member.go`; `internal/plugin/ui/tallies.go`, `panel/counts.go`;
+`frontend/src/lib/realtime/search.ts`. The engine's side is
+`REALTIME_REDESIGN.md` 6.7.1.
+
+- **One mechanism**: a tally, kept by the View like the facet tables of labels
+  were. The first request scans the rows once; every later change of a row takes
+  the old cell back and counts the new one. A tally that nobody has read for a
+  minute, through 100 changes that would have told him of it, is dropped.
+- **Over which rows**: a facet of a cell is over the rows that pass the View's
+  filter, its own `FIELD_CELL` terms on that cell apart ("the values of this
+  column under the other filters"). A template's view has no such terms, so for
+  it that is the view's rows. The kinds for labels, annotations and namespaces
+  stay over the scope. Sums are over the rows.
+- **What a template pays for**: the panel manager asks for the facets and sums
+  that its expressions name (`Expr.Tallies`), not for all that are declared; a
+  `views.<v>.facets[x]` or a whole map asks for all of them. They come from the
+  one View that the count comes from. The loader refuses a name that the view does
+  not declare. A hidden panel reads nothing, so what it asked for ends with the
+  rule above.
+- **Cells**: `sums` are cells of the kind from the plugin's load on, as `filter`
+  and `facets` are, within the same 24 per kind.
+- **Secrets**: a cell is computed from the object as the cache keeps it, without
+  a Secret's values, so there is nothing of them to count or to add up.
+- **`FilterTerm.values`** is there now, for `FIELD_CELL`: the two terms that 14.2.3
+  misses (`names`, `in` with several values) can use it.
+- **Plugin output**: a cell that reads `plugins.<own>` is null until the plugin has
+  enriched the object (14.2.3), so a facet counts it as `''` and a sum as nothing until
+  then, not as missing.
+- **Not in the protocol**: sums reach a renderer as values of a panel, so the
+  Session has no message for them.
+
+**Measured** (`BenchmarkCellTallies`, 100,000 rows, `GOMAXPROCS=3`, load average
+30 from other work):
+
+| | first request | a request | per change of the counted cell |
+|---|---|---|---|
+| nothing asked for | | | 6.3 µs, 320 B (the move in the index) |
+| facet, 20 values | 12 ms | 3 µs | 5.8 µs, 320 B |
+| sum of ints | 14 ms | 0.2 µs | 6.4 µs, 366 B |
+| sum of quantities | 37 ms | 0.9 µs | 6.5 µs, 320 B |
+
+A View that nobody asked is as before: `BenchmarkIndexBuild`, `Reposition` and
+`FilterChange` against the build before it allocate the same to within 0.1 %, and their
+times differ by less than two runs of one build do. The first scan holds the View's
+lock, once. The whole engine with a list of 100,000 pods open and nothing asked for
+(`TestLoad`, 59 changes a second, `GOMAXPROCS=3`, load average 6 to 8, three runs in turn):
+
+| | before | after |
+|---|---|---|
+| Heap per object, end to end | 6,899 to 6,900 B | 6,899 to 6,900 B |
+| First load; its CPU | 6.9 to 7.8 s; 19.2 to 21.0 s | 7.2 to 7.4 s; 19.9 to 20.5 s |
+| Peak heap of the first load | 1,346 to 1,358 MB | 1,354 to 1,418 MB |
+| Churn | 0.03 cores | 0.03 cores |
 
 ### 14.3 Tasks
 
@@ -5327,7 +5569,7 @@ Wave 1 is `ui/1.0`; wave 2 is `ui/1.1`.
 | T28 | Web inputs (15) | `frontend/src/lib/plugins/ui/inputs/` | T21 |
 | T29 | Dialogs and multi-step flows, server and web. **Done** (4.9.1) | `internal/plugin/ui/eval_host.go`, `eval_forms.go`, `frontend/src/lib/plugins/ui/dialog/`, `panels/PluginDialog.svelte`, `open-dialog.ts` | T27, T28 |
 | T30 | Slots: detailTab, overviewField, listColumn (Projector columns), contextMenu, objectAction. **Done** (4.17) | `internal/plugin/columns.go`, `internal/plugin/ui/slots.go`, `frontend/src/lib/plugins/panels/`, `ResourceDetail.svelte` | T11, T23 |
-| T31 | Slots: command, statusBar, headerWidget, sidebarEntry, page route, overviewCard, listBanner | frontend routes and layout | T30 |
+| T31 | Slots: command, statusBar, headerWidget, sidebarEntry, page route, overviewCard, listBanner. **Done** (4.18) | `internal/plugin/ui/slots.go`, `frontend/src/lib/plugins/`, frontend routes and layout | T30 |
 | T32 | Slots: settings form, createForm with YAML preview | `PluginSettings.svelte`, `CreateResourceDialog` | T29 |
 | T33 | `secret` value: reveal flow and audit | `internal/plugin/ui/`, frontend | T21, T15 |
 | T34 | CLI: `klados plugin check [--watch]`, `preview [--serve]` | `cmd/` (from `spikes/pluginui/cmd/preview`) | T6, T8 |
@@ -5341,7 +5583,7 @@ Wave 1 is `ui/1.0`; wave 2 is `ui/1.1`.
 | T42 | Graph: layered layout on the host, model | `internal/plugin/ui/graph/` | T7 |
 | T43 | Graph: web renderer and outline alternative | frontend | T42, T22 |
 | T44 | Tree sources `ownership` and `references` | `internal/plugin/ui/` | T12, T8 |
-| T45 | View `sums` | `internal/realtime/view/`, proto | T13 |
+| T45 | View `sums` | `internal/realtime/view/` | T13 |
 | T46 | `picture`: SVG sanitiser, block, regions | `internal/plugin/ui/svg.go`, frontend | T17, T22 |
 | T47 | Rows 11 to 24 of section 12 as conformance fixtures | `testdata/ui-conformance/` | T36 |
 | T48 | Rows 25 to 38 of section 12 as conformance fixtures | same | T36 |

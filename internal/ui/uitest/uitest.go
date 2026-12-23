@@ -21,6 +21,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/cluster/clustertest"
+	"github.com/Vilsol/klados/internal/fakecluster/podexec"
 	"github.com/Vilsol/klados/internal/fakecluster/podlogs"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/ui/boot"
@@ -76,11 +77,12 @@ func (l *Loop) Until(t testing.TB, what string, done func() bool) {
 
 // Cluster is a synthetic cluster behind a network that can fail.
 type Cluster struct {
-	Name string
-	ID   cluster.ContextID
-	API  *synthetic.Cluster
-	Logs *podlogs.Logs
-	Net  *clustertest.Outage
+	Name   string
+	ID     cluster.ContextID
+	API    *synthetic.Cluster
+	Logs   *podlogs.Logs
+	Shells *podexec.Shells
+	Net    *clustertest.Outage
 
 	pods kubelet
 
@@ -156,7 +158,9 @@ func (c *Cluster) Wrap(wrap func(api http.Handler) http.Handler) {
 	c.wrap = wrap(c.handler())
 }
 
-func (c *Cluster) handler() http.Handler { return c.Logs.Handler(c.pods.handler(c.API.Handler())) }
+func (c *Cluster) handler() http.Handler {
+	return c.Shells.Handler(c.Logs.Handler(c.pods.handler(c.API.Handler())))
+}
 
 // Machine is a user's machine: directories of its own, a kubeconfig, the
 // clusters it names.
@@ -164,6 +168,8 @@ type Machine struct {
 	Kubeconfig string
 	// AllowWrites is how Boot starts the client.
 	AllowWrites bool
+	// Plugins loads those in the data directory (boot.Options.Plugins).
+	Plugins bool
 	// Clusters by their context's name.
 	Clusters map[string]*Cluster
 }
@@ -177,7 +183,7 @@ func New(t testing.TB, clusters map[string]synthetic.Config) *Machine {
 		if cfg.History == 0 {
 			cfg.History = 1024
 		}
-		c := &Cluster{Name: name, API: synthetic.New(cfg), Logs: podlogs.New()}
+		c := &Cluster{Name: name, API: synthetic.New(cfg), Logs: podlogs.New(), Shells: podexec.New()}
 		c.Net = clustertest.Serve(t, c.serve(c.handler()))
 		m.Clusters[name] = c
 	}
@@ -215,7 +221,7 @@ func (m *Machine) WriteKubeconfig(t testing.TB, names ...string) {
 // the clusters. The caller closes them.
 func (m *Machine) Boot(t testing.TB) *boot.Services {
 	t.Helper()
-	svc, err := boot.Start(context.Background(), boot.Options{AllowWrites: m.AllowWrites})
+	svc, err := boot.Start(context.Background(), boot.Options{AllowWrites: m.AllowWrites, Plugins: m.Plugins})
 	testza.AssertNoError(t, err)
 	for _, kc := range svc.Cluster.ListContexts() {
 		if c := m.Clusters[kc.Name]; c != nil {

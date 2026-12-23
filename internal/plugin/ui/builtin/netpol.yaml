@@ -1,0 +1,58 @@
+schema: ui/1.0
+slot: detailTab
+id: netpol
+gvr: networking.k8s.io.v1.networkpolicies
+label: Rules
+let:
+  pods: "self.?spec.?podSelector.orValue({})"
+  # What the API server fills in where the policy does not say.
+  types: >-
+    size(self.?spec.?policyTypes.orValue([])) > 0 ? spec.policyTypes : ['Ingress'] + (size(self.?spec.?egress.orValue([])) > 0 ? ['Egress'] : [])
+blocks:
+  - fields:
+      layout: stack
+      items:
+        - label: Applies To
+          value:
+            chips: "let.pods.?matchLabels.orValue({}).transformList(k, v, k + '=' + v) + let.pods.?matchExpressions.orValue([]).map(e, selectorString({'matchExpressions': [e]}))"
+            max: 200
+            copy: selectorString(let.pods)
+          when: selectorString(let.pods) != ''
+        - {label: Applies To, value: {badge: "'All pods in namespace'", tone: warn}, when: selectorString(let.pods) == ''}
+        - {label: Policy Types, value: {text: "let.types.join(' + ')"}}
+  - repeat: "[{'type': 'Ingress', 'peers': 'from'}, {'type': 'Egress', 'peers': 'to'}].filter(d, d.type in let.types)"
+    as: dir
+    blocks:
+      - let: {name: dir.type.lowerAscii(), rules: "self.?spec[?dir.type.lowerAscii()].orValue([])"}
+        section:
+          title: "${dir.type} Rules"
+          blocks:
+            # Rules only allow: no rules, or none written, is all denied.
+            - when: size(let.rules) == 0
+              text: "Deny all ${let.name}"
+              tone: error
+            - when: size(let.rules) > 0
+              table:
+                rows: let.rules
+                columns:
+                  - label: "${dir.peers == 'from' ? 'From' : 'To'}"
+                    value:
+                      chips: >-
+                        row[?dir.peers].orValue([]).map(p, {'cidr': p.?ipBlock.?cidr.orValue(''), 'except': p.?ipBlock.?except.orValue([]).join(', '),
+                        'pods': selectorString(p.?podSelector.orValue({})), 'namespaces': selectorString(p.?namespaceSelector.orValue({})),
+                        'here': !has(p.namespaceSelector), 'unknown': !has(p.ipBlock) && !has(p.podSelector) && !has(p.namespaceSelector)})
+                      item:
+                        # Both selectors of a peer have to match; one that is empty matches all.
+                        text: >-
+                          item.unknown ? 'Unknown peer' : item.cidr != '' ? item.cidr + (item.except == '' ? '' : ' except ' + item.except)
+                          : 'Pod: ' + (item.pods == '' ? 'any' : item.pods) + (item.here ? ' in this namespace' : item.namespaces == '' ? ' in any namespace' : ' in namespaces with ' + item.namespaces)
+                      max: 200
+                      empty: "${dir.peers == 'from' ? 'Any source' : 'Any destination'}"
+                  - label: Ports
+                    value:
+                      chips: "row.?ports.orValue([]).map(p, string(p.?port.orValue('*')) + (has(p.endPort) ? '-' + string(p.endPort) : '') + '/' + p.?protocol.orValue('TCP'))"
+                      max: 200
+                      empty: All ports
+  # Policies add up: what one of them allows is allowed.
+  - text: >-
+      All ${let.types.map(t, t.lowerAscii()).join(' and ')} not explicitly allowed by this or another policy is denied.${size(let.types) == 1 ? ' This policy does not restrict ' + (let.types[0] == 'Ingress' ? 'egress' : 'ingress') + '.' : ''}

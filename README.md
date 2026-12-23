@@ -8,7 +8,7 @@
 * An xterm based terminal that can be executed into any container.
 * YAML editor with schema validation, diff-viewing and indent guides.
 * Window split-out for logs, terminal or editor.
-* Smart search based on name, labels and annotations. Search saving.
+* Smart search based on name, labels, annotations and the values of any column. Search saving.
 * Plugin support via OCI for GVR visualization, feature extension, permissions, etc.
 * Prometheus and metrics-server graph visualizations.
 * Port-forwarding with resilient auto-reconnection.

@@ -162,8 +162,12 @@ func (e pluginEngine) addresses(contextName, gvr, namespace string, names ...str
 	return nil
 }
 
-// pluginManager is the field manager of what a plugin writes.
+// pluginManager is the field manager of what a plugin writes, or one of klados'
+// own templates.
 func pluginManager(name string) string {
+	if name == ui.App {
+		return "klados"
+	}
 	m := "klados-plugin-" + name
 	return m[:min(len(m), validation.FieldManagerMaxLength)]
 }

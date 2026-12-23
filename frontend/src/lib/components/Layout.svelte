@@ -5,16 +5,13 @@
   import {TabBar} from "@klados/ui";
   import type {Snippet} from "svelte";
   import {slotRegistry} from "$lib/plugins/slots.svelte.js";
-  import {loadPluginComponent} from "$lib/plugins/loader.js";
-  import {streamingStore} from "$lib/stores/streaming.svelte.js";
+  import PluginWidgets from "$lib/plugins/PluginWidgets.svelte";
   import BottomPanel from "./BottomPanel.svelte";
   import BottomPanelResizeHandle from "./BottomPanelResizeHandle.svelte";
   import {bottomPanelStore} from "$lib/stores/bottom-panel.svelte";
   import {clusterStore} from "$lib/stores/cluster.svelte";
 
   let {children}: {children: Snippet} = $props();
-
-  const basePluginURL = $derived(streamingStore.config ? streamingStore.pluginsBaseUrl() : null);
 </script>
 
 <a
@@ -39,15 +36,9 @@
       <BottomPanel />
     </div>
   </div>
-  {#if basePluginURL && slotRegistry.getStatusBarWidgets().length > 0}
-    <div class="border-t border-border bg-surface flex items-center gap-2 px-3 py-1">
-      {#each slotRegistry.getStatusBarWidgets() as widget (widget.id)}
-        {#await loadPluginComponent(widget.pluginName, widget.component, basePluginURL) then Cmp}
-          {#if Cmp}
-            <Cmp />
-          {/if}
-        {/await}
-      {/each}
-    </div>
+  {#if slotRegistry.getStatusBarWidgets().length > 0 || (clusterStore.activeContext && slotRegistry.getTemplates("statusBar").length > 0)}
+    <footer class="border-t border-border bg-surface flex items-center px-3 shrink-0" aria-label="From plugins" data-plugin-status-bar>
+      <PluginWidgets slot="statusBar" />
+    </footer>
   {/if}
 </div>

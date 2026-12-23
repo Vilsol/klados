@@ -1,0 +1,4 @@
+object: klados/service.json
+host: {capabilities: [portForward]}
+data:
+  endpoints: {value: {subsets: [{addresses: [{ip: 10.0.0.4, targetRef: {kind: Pod, name: web-7d4b9c-abcde}}, {ip: 10.0.0.9}], notReadyAddresses: [{ip: 10.0.0.77}]}, {addresses: [{ip: 10.0.1.4, targetRef: {kind: Pod, name: web-7d4b9c-fghij}}]}, {notReadyAddresses: [{ip: 10.0.1.9}]}]}}

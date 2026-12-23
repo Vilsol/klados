@@ -148,7 +148,8 @@ func (ev *ev) rowsTable(b *Block, t *pnode, s *bind, k string, paged bool, e *el
 		return 0
 	}
 	total := len(list)
-	from, to := 0, min(total, MaxRows)
+	sh := ev.shows(k, total, MaxRows)
+	from, to := 0, min(total, sh.limit)
 	if paged {
 		if total > MaxPagedRows {
 			ev.notice(fmt.Sprintf("Rows past %d are not shown.", MaxPagedRows))
@@ -163,8 +164,6 @@ func (ev *ev) rowsTable(b *Block, t *pnode, s *bind, k string, paged bool, e *el
 		from = min(max(st.Offset, 0), total)
 		to = min(from+count, total)
 		b.Window = &Window{Offset: from, Count: to - from}
-	} else if total > MaxRows {
-		ev.notice(fmt.Sprintf("A table shows at most %d rows.", MaxRows))
 	}
 	expanded := map[string]bool{}
 	for _, x := range ev.in.Tables[k].Expanded {
@@ -175,7 +174,7 @@ func (ev *ev) rowsTable(b *Block, t *pnode, s *bind, k string, paged bool, e *el
 	rows := make([]TableRow, 0, to-from)
 	seen := map[string]bool{}
 	for i := from; i < to; i++ {
-		if ev.cut || ev.stopMsg != "" || !ev.node() {
+		if ev.cut || ev.stopMsg != "" || !paged && !ev.draws(sh, i) || !ev.node() {
 			break
 		}
 		rs := ev.lets(letN, s.withRow(list[i], i))
@@ -216,6 +215,9 @@ func (ev *ev) rowsTable(b *Block, t *pnode, s *bind, k string, paged bool, e *el
 		rows = append(rows, row)
 	}
 	b.Rows = rows
+	if !paged {
+		b.More, b.Next = ev.rest(sh, len(rows))
+	}
 	return total
 }
 
@@ -417,15 +419,11 @@ func (ev *ev) list(l *pnode, s *bind, k string) *Block {
 	}
 	total := len(list)
 	b.Total = &total
-	max := min(max(l.litInt("max", 50), 1), MaxListItems)
+	sh := ev.shows(k, total, l.litInt("max", 50))
 	it := l.child("item")
-	items := make([]ListItem, 0, min(total, max))
+	items := make([]ListItem, 0, min(total, sh.limit))
 	for i, x := range list {
-		if i >= max {
-			b.More = total - max
-			break
-		}
-		if ev.cut || !ev.node() {
+		if ev.cut || !ev.draws(sh, i) || !ev.node() {
 			break
 		}
 		is := s.withItem(nItem, x, i)
@@ -463,6 +461,7 @@ func (ev *ev) list(l *pnode, s *bind, k string) *Block {
 		items = append(items, li)
 	}
 	b.Items = items
+	b.More, b.Next = ev.rest(sh, len(items))
 	if total == 0 {
 		b.Empty = ev.empty(l.get("empty"), s, k, "")
 	}
@@ -705,19 +704,16 @@ func (ev *ev) timeline(t *pnode, s *bind, k string) *Block {
 		}
 		return items[i].at > items[j].at
 	})
-	max := min(max(t.litInt("max", 50), 1), MaxListItems)
-	if len(items) > max {
-		b.More = len(items) - max
-		items = items[:max]
-	}
+	sh := ev.shows(k, len(items), t.litInt("max", 50))
 	for i := range items {
-		if !ev.node() {
+		if !ev.draws(sh, i) || !ev.node() {
 			items = items[:i]
 			break
 		}
 		items[i].Title, items[i].Body = ev.out(items[i].Title), ev.out(items[i].Body)
 	}
 	b.Items = items
+	b.More, b.Next = ev.rest(sh, len(items))
 	return ev.failed(b, &e)
 }
 

@@ -135,7 +135,7 @@ func (r *Registry) ColumnGVRs(name string) []string {
 
 // Template cells (docs/PLUGIN_UI.md, T12 and T30): the cel: cells of a
 // plugin's list columns (value, sortBy), view tables (columns and rowKey) and
-// views (filter, facets) join their
+// views (filter, facets, sums) join their
 // kind's column set when the plugin loads, so the realtime Projector
 // computes them with every list of the kind from its first load, and
 // opening, closing or reopening a template costs no pass. Their id is
@@ -248,9 +248,12 @@ func plainJSON(v any) any {
 	return out
 }
 
+// viewCells are the fields of a view whose expressions are cells of its kind.
+var viewCells = map[string]bool{"filter": true, "facets": true, "sums": true}
+
 // cellGVR resolves the expression at pointer key to the kind whose cell it
-// is: a column or rowKey of a table with a view, or the filter or a facet
-// of a view. ok is false for any other expression.
+// is: a column or rowKey of a table with a view, or the filter, a facet or a
+// sum of a view. ok is false for any other expression.
 func cellGVR(doc any, frags map[string]any, key string) (string, bool) {
 	segs := strings.Split(strings.TrimPrefix(key, "/"), "/")
 	for i, s := range segs {
@@ -264,7 +267,7 @@ func cellGVR(doc any, frags map[string]any, key string) (string, bool) {
 		g, ok := field(v, "gvr").(string)
 		return g, ok && g != ""
 	}
-	if len(segs) >= 3 && segs[0] == "views" && (segs[2] == "filter" || segs[2] == "facets") {
+	if len(segs) >= 3 && segs[0] == "views" && viewCells[segs[2]] {
 		return viewGVR(views[segs[1]])
 	}
 	cur := doc
@@ -303,7 +306,7 @@ func cellGVR(doc any, frags map[string]any, key string) (string, bool) {
 	case "columns", "rowKey":
 		return viewGVR(view)
 	case "view":
-		if rest+1 < len(segs) && (segs[rest+1] == "filter" || segs[rest+1] == "facets") {
+		if rest+1 < len(segs) && viewCells[segs[rest+1]] {
 			return viewGVR(view)
 		}
 	}

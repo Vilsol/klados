@@ -160,6 +160,7 @@ func TestCheck6(t *testing.T) {
 	u.click("button", "Name")
 	u.click("item", pod(5))
 	u.sees("group", "Pod "+pod(5))
+	u.click("tab", "YAML")
 	testza.AssertContains(t, yaml(), ":1.0.0")
 	u.sees("text", "Read at…")
 

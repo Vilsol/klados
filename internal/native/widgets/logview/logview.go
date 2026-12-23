@@ -24,7 +24,6 @@ import (
 )
 
 const (
-	fontSize = 13
 	// margin is what is left free at the sides of the text.
 	margin = 6
 	// spoken is how much of a line a screen reader is given.
@@ -45,8 +44,10 @@ type Options struct {
 
 // Log is the widget. It belongs to the UI goroutine.
 type Log struct {
-	V   *core.View
-	opt Options
+	V *core.View
+	// Size is that of the font.
+	Size float32
+	opt  Options
 
 	p       term.Painter
 	focused bool
@@ -81,7 +82,7 @@ type drag struct {
 
 // New is the widget for a view.
 func New(v *core.View, opt Options) *Log {
-	l := &Log{V: v, opt: opt}
+	l := &Log{V: v, Size: term.FontSize, opt: opt}
 	l.vbar = look.Bar{
 		ID: l.id("vbar"),
 		Range: func() (size, content, pos float64) {
@@ -142,7 +143,7 @@ func (l *Log) rows() uint64 {
 
 // View is the widget, as large as there is room.
 func (l *Log) View(w *gui.Window) gui.View {
-	if l.p.Setup(w, fontSize) {
+	if l.p.Setup(w, l.Size) {
 		l.version++
 		if l.width > 0 {
 			l.V.SetSize(l.size())

@@ -101,7 +101,7 @@ func (l *list) ask(q backend.Query) {
 // other is let go of only then, so the Stores they share stay.
 func (l *list) hold(ctx context.Context, cancel context.CancelFunc, q backend.Query, replaces bool) {
 	view, release, err := l.b.views.Acquire(l.b.ctx, realtime.Query{
-		Scope:  realtime.Scope{Context: string(l.id), GVR: l.gvr, Namespaces: q.Namespaces},
+		Scope:  realtime.Scope{Context: string(l.id), GVR: l.gvr, Namespaces: q.Namespaces, FieldSelector: q.FieldSelector},
 		Filter: q.Filter,
 		Sort:   q.Sort,
 	})

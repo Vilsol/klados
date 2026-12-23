@@ -12,7 +12,7 @@
   import {type Row, ViewQuerySchema} from "../../../../gen/klados/v1/realtime_pb";
   import {contextClient} from "$lib/realtime";
   import ViewTable from "$lib/realtime/components/ViewTable.svelte";
-  import {filterTerms} from "$lib/realtime/search";
+  import {filterColumns, filterTerms} from "$lib/realtime/search";
   import {ViewSelection} from "$lib/realtime/view-selection.svelte";
   import {type ListQuery, ViewStore} from "$lib/realtime/view-store.svelte";
   import {parseSearch} from "$lib/search/parser";
@@ -74,12 +74,13 @@
     return () => clearTimeout(t);
   });
 
+  const searchColumns = $derived(filterColumns(allColumns.map((c) => ({id: c.id, name: c.label, renderType: "template", template: c}))));
   const query = $derived<ListQuery>({
     context: view.context,
     gvr: view.gvr,
     namespaces: view.namespaces,
     fieldSelector: view.fieldSelector,
-    terms: [...(view.filter?.terms ?? []), ...filterTerms(parseSearch(search))],
+    terms: [...(view.filter?.terms ?? []), ...filterTerms(parseSearch(search), searchColumns)],
     cel: view.filter?.cel,
     sort: sortCell ? {columnId: sortCell, descending: sort?.desc === true} : null,
     columnIds: view.columnIds,

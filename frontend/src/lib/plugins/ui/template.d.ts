@@ -114,6 +114,13 @@ export type DataSource1 = {
   [k: string]: unknown;
 };
 /**
+ * One CEL expression yielding a Kubernetes quantity or its string.
+ *
+ * This interface was referenced by `undefined`'s JSON-Schema definition
+ * via the `patternProperty` "^[A-Za-z_][A-Za-z0-9_]{0,62}$".
+ */
+export type CelQuantity = string;
+/**
  * A block (sections 4.4 to 4.10): a map with exactly one type key plus when, let, key and fallback. Sibling form (text, markdown, code, diff, repeat, steps, conditions, tabs, columns, actions, include): the type key holds the main field and the others sit next to it. Object form (every other block): all fields inside the type key.
  */
 export type Block = {
@@ -157,9 +164,13 @@ export type Block = {
   code?: string;
   source?: CodeSource;
   /**
+   * Prose with ${expr} interpolation; $${ writes a literal ${.
+   */
+  title?: string;
+  /**
    * code, diff: the syntax.
    */
-  language?: "yaml" | "json" | "toml" | "shell" | "ini" | "text" | "log";
+  language?: "yaml" | "json" | "toml" | "shell" | "ini" | "text" | "log" | "auto";
   /**
    * code: lines before "Show all".
    */
@@ -322,9 +333,13 @@ export type Block1 = {
   code?: string;
   source?: CodeSource;
   /**
+   * Prose with ${expr} interpolation; $${ writes a literal ${.
+   */
+  title?: string;
+  /**
    * code, diff: the syntax.
    */
-  language?: "yaml" | "json" | "toml" | "shell" | "ini" | "text" | "log";
+  language?: "yaml" | "json" | "toml" | "shell" | "ini" | "text" | "log" | "auto";
   /**
    * code: lines before "Show all".
    */
@@ -681,6 +696,10 @@ export type Action = {
    */
   container?: string;
   /**
+   * openPanel: the port to forward.
+   */
+  port?: string;
+  /**
    * command: the Wasm command.
    */
   command?: string;
@@ -970,6 +989,10 @@ export type Action1 = {
    * openPanel: the container.
    */
   container?: string;
+  /**
+   * openPanel: the port to forward.
+   */
+  port?: string;
   /**
    * command: the Wasm command.
    */
@@ -1294,6 +1317,10 @@ export type Action3 = {
    */
   container?: string;
   /**
+   * openPanel: the port to forward.
+   */
+  port?: string;
+  /**
    * command: the Wasm command.
    */
   command?: string;
@@ -1404,7 +1431,7 @@ export type ValueObject = {
    */
   number?: string;
   /**
-   * quantity: the quantity.
+   * One CEL expression yielding a Kubernetes quantity or its string.
    */
   quantity?: string;
   /**
@@ -1601,7 +1628,7 @@ export type ValueObject = {
    */
   base?: string;
   /**
-   * quantity: the total.
+   * One CEL expression yielding a Kubernetes quantity or its string.
    */
   of?: string;
   /**
@@ -1888,6 +1915,10 @@ export type Action4 = {
    * openPanel: the container.
    */
   container?: string;
+  /**
+   * openPanel: the port to forward.
+   */
+  port?: string;
   /**
    * command: the Wasm command.
    */
@@ -2242,6 +2273,10 @@ export type Action5 = {
    */
   container?: string;
   /**
+   * openPanel: the port to forward.
+   */
+  port?: string;
+  /**
    * command: the Wasm command.
    */
   command?: string;
@@ -2587,6 +2622,10 @@ export type Action6 = {
    * openPanel: the container.
    */
   container?: string;
+  /**
+   * openPanel: the port to forward.
+   */
+  port?: string;
   /**
    * command: the Wasm command.
    */
@@ -3046,6 +3085,10 @@ export type Action7 = {
    */
   container?: string;
   /**
+   * openPanel: the port to forward.
+   */
+  port?: string;
+  /**
    * command: the Wasm command.
    */
   command?: string;
@@ -3383,6 +3426,10 @@ export type Action8 = {
    * openPanel: the container.
    */
   container?: string;
+  /**
+   * openPanel: the port to forward.
+   */
+  port?: string;
   /**
    * command: the Wasm command.
    */
@@ -3984,6 +4031,10 @@ export type Action9 = {
    */
   container?: string;
   /**
+   * openPanel: the port to forward.
+   */
+  port?: string;
+  /**
    * command: the Wasm command.
    */
   command?: string;
@@ -4287,6 +4338,10 @@ export type Action10 = {
    */
   container?: string;
   /**
+   * openPanel: the port to forward.
+   */
+  port?: string;
+  /**
    * command: the Wasm command.
    */
   command?: string;
@@ -4578,6 +4633,10 @@ export type Action11 = {
    * openPanel: the container.
    */
   container?: string;
+  /**
+   * openPanel: the port to forward.
+   */
+  port?: string;
   /**
    * command: the Wasm command.
    */
@@ -4875,6 +4934,10 @@ export type Action12 = {
    */
   container?: string;
   /**
+   * openPanel: the port to forward.
+   */
+  port?: string;
+  /**
    * command: the Wasm command.
    */
   command?: string;
@@ -5163,6 +5226,10 @@ export type Action13 = {
    */
   container?: string;
   /**
+   * openPanel: the port to forward.
+   */
+  port?: string;
+  /**
    * command: the Wasm command.
    */
   command?: string;
@@ -5398,7 +5465,7 @@ export interface UITemplate {
     [k: string]: DataSource;
   };
   /**
-   * Live lists of other objects, readable as views.<name> ({count, facets, state}) and usable as table and list sources (section 4.6.1).
+   * Live lists of other objects, readable as views.<name> ({count, facets, sums, missing, state}) and usable as table and list sources (section 4.6.1).
    */
   views?: {
     [k: string]: View;
@@ -5503,7 +5570,7 @@ export interface Let {
   [k: string]: Cel;
 }
 /**
- * fn: arguments, each one CEL expression.
+ * fn and the filter of lookupAll: arguments, each one CEL expression.
  */
 export interface CelArgs {
   [k: string]: Cel;
@@ -5551,13 +5618,17 @@ export interface LookupAll {
    */
   labelSelector?: string;
   /**
+   * Only objects for which this is true, before max. Reads the object as item, and args; nothing else.
+   */
+  filter?: string;
+  /**
    * This interface was referenced by `LookupAll`'s JSON-Schema definition
    * via the `patternProperty` "^x-".
    */
   [k: string]: unknown;
 }
 /**
- * A host realtime View (section 4.6.1). Scope fields may read the panel's object and become constant filter terms; filter and facets read only the row and are cells.
+ * A host realtime View (section 4.6.1). Scope fields may read the panel's object and become constant filter terms; filter, facets and sums read only the row and are cells.
  *
  * This interface was referenced by `undefined`'s JSON-Schema definition
  * via the `patternProperty` "^[A-Za-z_][A-Za-z0-9_]{0,62}$".
@@ -5592,10 +5663,16 @@ export interface View {
    */
   filter?: string;
   /**
-   * Counts by value: views.<v>.facets.<name> is a map of value to count (top 50).
+   * Counts by value: views.<v>.facets.<name> is a map of value to count (top 50); views.<v>.missing.<name> is how many rows it leaves out.
    */
   facets?: {
     [k: string]: Cel;
+  };
+  /**
+   * Sums over the rows of a number or a quantity: views.<v>.sums.<name>, exact, a quantity when one of them is; views.<v>.missing.<name> is how many rows it leaves out.
+   */
+  sums?: {
+    [k: string]: CelQuantity;
   };
   /**
    * This interface was referenced by `View`'s JSON-Schema definition

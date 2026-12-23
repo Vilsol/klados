@@ -52,6 +52,8 @@ type caseInputs struct {
 		Value    any    `json:"value"`
 		Error    string `json:"error"`
 		StaleFor string `json:"staleFor"`
+		// Incomplete is why the value may lack some.
+		Incomplete string `json:"incomplete"`
 	} `json:"data"`
 	Views map[string]struct {
 		Count  int                       `json:"count"`
@@ -174,7 +176,7 @@ func caseBindings(t testing.TB, tmpl *Template, plugin, version string, in caseI
 	if len(in.Data) > 0 {
 		b.Data = map[string]DataResult{}
 		for name, d := range in.Data {
-			r := DataResult{Value: normalise(d.Value), Error: d.Error}
+			r := DataResult{Value: normalise(d.Value), Error: d.Error, Incomplete: d.Incomplete}
 			switch d.State {
 			case "", "ready":
 				r.State = DataReady

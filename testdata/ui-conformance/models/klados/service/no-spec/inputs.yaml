@@ -1,0 +1,4 @@
+object: klados/service.json
+patch: {spec: null}
+data:
+  endpoints: {state: error, error: "Not permitted: get on core.v1.endpoints"}

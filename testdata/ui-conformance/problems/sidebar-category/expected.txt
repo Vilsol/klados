@@ -1,0 +1,1 @@
+ui/entry.yaml:5:3: /entry/category: the category of a sidebar entry is plain text: it stands in the same group on every cluster; write a word; what changes goes into the label or the badge

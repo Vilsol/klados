@@ -1,0 +1,6 @@
+# Takes the place of the manifest's statusBar entry of the same id.
+schema: ui/1.0
+slot: statusBar
+id: node-annotator-status
+label: Node Annotator
+value: {text: "'Node Annotator v' + host.plugin.version"}

@@ -8,6 +8,7 @@ import (
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/native/widgets/yamlview"
+	"github.com/Vilsol/klados/internal/ui/detail"
 	"github.com/Vilsol/klados/internal/ui/shell"
 )
 
@@ -23,7 +24,7 @@ type question struct {
 }
 
 // modal says whether a dialog has the window.
-func (a *App) modal() bool { return a.change != nil || a.question != nil }
+func (a *App) modal() bool { return a.change != nil || a.question != nil || a.w.DialogIsVisible() }
 
 func (a *App) openYAML(w *gui.Window, o *shell.Object) *yamlview.View {
 	name := o.Kind + " " + o.ID.Name
@@ -44,7 +45,10 @@ func (a *App) openYAML(w *gui.Window, o *shell.Object) *yamlview.View {
 
 // canEdit says whether there is a text to edit, or one that is being edited.
 func (a *App) canEdit() bool {
-	return a.yaml != nil && a.yaml.HasText() && (a.yaml.Model.Editing() || a.yaml.Model.Locked() == "")
+	if a.yaml == nil {
+		return a.page.has(detail.YAML) && a.sh.ReadOnly() == ""
+	}
+	return a.yaml.HasText() && (a.yaml.Model.Editing() || a.yaml.Model.Locked() == "")
 }
 
 // stays asks about an edit that would be lost; again runs once it may be.
@@ -90,7 +94,7 @@ func (a *App) orphaned(w *gui.Window, yaml *yamlview.View, o *shell.Object) {
 }
 
 func (a *App) asks(w *gui.Window, q *question) {
-	if a.change != nil {
+	if a.change != nil || a.question == nil && a.modal() {
 		a.waiting = q
 		return
 	}

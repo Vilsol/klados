@@ -37,9 +37,14 @@ const (
 	// MaxPanels bounds the evaluations that exist at once, for all windows.
 	MaxPanels = 1000
 	// Interval is the least time between two evaluations of a panel, and
-	// Deadline the most one may take (docs/PLUGIN_UI.md 3.7 and 5.6).
+	// Deadline the most one may take (docs/PLUGIN_UI.md 3.7 and 5.6). One that
+	// ran out of time has twice as long the next time, up to maxRoom, and one
+	// that needed more than Deadline is followed by a rest of restFor times as
+	// long: so it is drawn, however busy the machine is, and still costs little.
 	Interval = 50 * time.Millisecond
 	Deadline = 20 * time.Millisecond
+	maxRoom  = 32 * Deadline
+	restFor  = 10
 	// maxStrikes evaluations in a row that are too expensive switch the
 	// template off until its plugin is loaded anew.
 	maxStrikes = 3
@@ -152,7 +157,7 @@ var _ realtime.Panels = (*Manager)(nil)
 func New(ctx context.Context, cfg Config) *Manager {
 	m := &Manager{cfg: cfg, inputs: map[string]*inputs{}, plugins: map[string]*pluginState{}, turns: make(chan struct{}, max(1, runtime.GOMAXPROCS(0)/2))}
 	m.ctx, m.cancel = context.WithCancel(context.WithoutCancel(ctx))
-	m.sources = sources{ctx: m.ctx, cfg: cfg, held: map[string]*source{}}
+	m.sources = sources{ctx: m.ctx, cfg: cfg, m: m, held: map[string]*source{}}
 	return m
 }
 
@@ -429,6 +434,24 @@ func (m *Manager) compute(ctx context.Context, left *time.Duration, fn func(ctx 
 	fn(ctx)
 	*left -= time.Since(start)
 	return ctx.Err() == nil
+}
+
+// turn runs fn in the turn of req's plugin and in one of those that all plugins
+// share; false when ctx ended first.
+func (m *Manager) turn(ctx context.Context, req realtime.PanelRequest, fn func()) bool {
+	done, ok := m.takeTurn(ctx, req)
+	if !ok {
+		return false
+	}
+	defer done()
+	select {
+	case m.turns <- struct{}{}:
+	case <-ctx.Done():
+		return false
+	}
+	defer func() { <-m.turns }()
+	fn()
+	return true
 }
 
 // templateKey names the template of one load: a window may still show that of

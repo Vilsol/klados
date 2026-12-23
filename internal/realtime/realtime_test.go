@@ -41,6 +41,7 @@ func TestEnumMirrors(t *testing.T) {
 		realtime.FilterLabel:       "FIELD_LABEL",
 		realtime.FilterAnnotation:  "FIELD_ANNOTATION",
 		realtime.FilterOwnerUID:    "FIELD_OWNER_UID",
+		realtime.FilterCell:        "FIELD_CELL",
 	}
 	testza.AssertEqual(t, len(kladosv1.FilterTerm_Field_name), len(fields))
 	for v, name := range fields {
@@ -54,6 +55,7 @@ func TestEnumMirrors(t *testing.T) {
 		realtime.FacetAnnotationKey:   "KIND_ANNOTATION_KEY",
 		realtime.FacetAnnotationValue: "KIND_ANNOTATION_VALUE",
 		realtime.FacetNamespace:       "KIND_NAMESPACE",
+		realtime.FacetCell:            "KIND_CELL",
 	}
 	testza.AssertEqual(t, len(kladosv1.FacetRequest_Kind_name), len(facets))
 	for v, name := range facets {
@@ -127,7 +129,14 @@ func TestCompareRecords(t *testing.T) {
 }
 
 func TestFilterTermMatches(t *testing.T) {
-	r := &realtime.Record{Name: "Web-1", Namespace: "prod", Labels: map[string]string{"app": "web"}, OwnerUIDs: []string{"o1"}}
+	r := &realtime.Record{Name: "Web-1", Namespace: "prod", Labels: map[string]string{"app": "web"}, OwnerUIDs: []string{"o1"},
+		Columns: realtime.NewColumnSet(1, []string{"phase", "n", "none", "late", "gone", "list"}),
+		Cells: []realtime.Cell{
+			realtime.StringCell("Running"), realtime.IntCell(3), {}, realtime.StateCell(realtime.CellPending), realtime.StateCell(realtime.CellError), realtime.JSONCell([]byte(`["a"]`)),
+		}}
+	cell := func(id string, negated bool, values ...string) realtime.FilterTerm {
+		return realtime.FilterTerm{Field: realtime.FilterCell, Key: id, Values: values, Negated: negated}
+	}
 	cases := []struct {
 		term realtime.FilterTerm
 		want bool
@@ -139,6 +148,19 @@ func TestFilterTermMatches(t *testing.T) {
 		{realtime.FilterTerm{Field: realtime.FilterLabel, Value: "app=db"}, false},
 		{realtime.FilterTerm{Field: realtime.FilterAnnotation, Value: "x"}, false},
 		{realtime.FilterTerm{Field: realtime.FilterOwnerUID, Value: "o1"}, true},
+		{cell("phase", false, "Pending", "Running"), true},
+		{cell("phase", true, "Pending", "Running"), false},
+		{cell("phase", false, "running"), false},
+		{cell("n", false, "3"), true},
+		{cell("none", false, ""), true},
+		{cell("phase", true, ""), true},
+		{cell("late", false, ""), false},
+		{cell("late", true, ""), false},
+		{cell("gone", false, ""), false},
+		{cell("gone", true, "Running"), true},
+		{cell("list", true, `["a"]`), true},
+		{cell("nowhere", false, ""), false},
+		{cell("nowhere", true, "x"), false},
 	}
 	for _, tc := range cases {
 		testza.AssertEqual(t, tc.want, tc.term.Matches(r), tc.term)

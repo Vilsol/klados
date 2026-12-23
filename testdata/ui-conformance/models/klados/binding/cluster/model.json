@@ -1,0 +1,94 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "binding",
+  "label": "Binding",
+  "blocks": [
+    {
+      "t": "fields",
+      "k": "0",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "Role Reference",
+          "value": {
+            "t": "ref",
+            "text": "ClusterRole/cluster-admin",
+            "ref": {
+              "group": "rbac.authorization.k8s.io",
+              "kind": "ClusterRole",
+              "name": "cluster-admin",
+              "text": "ClusterRole/cluster-admin"
+            },
+            "copy": "ClusterRole/cluster-admin"
+          }
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "1",
+      "title": "Subjects",
+      "blocks": [
+        {
+          "t": "table",
+          "k": "1.0",
+          "source": "rows",
+          "total": 1,
+          "columns": [
+            {
+              "id": "kind",
+              "label": "Kind",
+              "align": "start",
+              "width": "auto"
+            },
+            {
+              "id": "name",
+              "label": "Name",
+              "align": "start",
+              "width": "auto"
+            },
+            {
+              "id": "namespace",
+              "label": "Namespace",
+              "align": "start",
+              "width": "auto"
+            }
+          ],
+          "rows": [
+            {
+              "k": "0",
+              "cells": [
+                {
+                  "t": "text",
+                  "text": "Group",
+                  "sort": "Group"
+                },
+                {
+                  "t": "ref",
+                  "text": "system:masters",
+                  "ref": {
+                    "group": "rbac.authorization.k8s.io",
+                    "kind": "Group",
+                    "name": "system:masters",
+                    "text": "system:masters"
+                  },
+                  "sort": "system:masters"
+                },
+                {
+                  "t": "text",
+                  "state": "empty",
+                  "maxLines": 0,
+                  "empty": "—"
+                }
+              ]
+            }
+          ],
+          "search": false,
+          "select": "none",
+          "empty": "No subjects"
+        }
+      ]
+    }
+  ]
+}

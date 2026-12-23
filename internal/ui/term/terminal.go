@@ -1,6 +1,7 @@
 package term
 
 import (
+	"slices"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -206,13 +207,19 @@ func (t *Terminal) resetTabs() {
 func (t *Terminal) Lock()   { t.mu.Lock() }
 func (t *Terminal) Unlock() { t.mu.Unlock() }
 
+// piece is how much output is parsed at once, so that who draws gets its turn: up
+// to a thousand lines, less than a millisecond.
+const piece = 4 << 10
+
 // Write parses program output.
 func (t *Terminal) Write(p []byte) (int, error) {
-	t.mu.Lock()
-	t.Bytes += int64(len(p))
-	t.p.Feed(p)
-	t.version++
-	t.mu.Unlock()
+	for part := range slices.Chunk(p, piece) {
+		t.mu.Lock()
+		t.Bytes += int64(len(part))
+		t.p.Feed(part)
+		t.version++
+		t.mu.Unlock()
+	}
 	return len(p), nil
 }
 
@@ -540,6 +547,10 @@ func mayJoin(r rune, w int) bool {
 	return w == 0 || (r >= 0x1F1E6 && r <= 0x1F1FF) || (r >= 0x1F3FB && r <= 0x1F3FF)
 }
 
+// maxCluster is how many bytes a cell holds. What more there is of a character is
+// left out; the longest emoji have 35.
+const maxCluster = 128
+
 // combine joins r to the last printed cell when the two form one grapheme
 // cluster; a cluster that becomes wide (emoji presentation) widens the cell
 // when the next column is free to take.
@@ -555,6 +566,9 @@ func (t *Terminal) combine(r rune) bool {
 	prev, ok := l.Cluster(t.lastX)
 	if !ok {
 		prev = string(c.R)
+	}
+	if len(prev) > maxCluster {
+		return true
 	}
 	var buf [64]byte
 	s := append(append(buf[:0], prev...), string(r)...)

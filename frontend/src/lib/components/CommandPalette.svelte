@@ -13,7 +13,13 @@
   import {focusedPVC} from "$lib/utils/focusedPVC";
   import {CONTEXT_GONE_MESSAGE} from "$lib/utils/errors";
   import {contextOfPath} from "$lib/stores/context-refs";
-  import {untrack} from "svelte";
+  import type {TemplateEntry} from "$lib/plugins/template-entry";
+  import type {PanelAt} from "$lib/plugins/panels/handlers";
+  import {renderer} from "$lib/plugins/panels/renderer.svelte";
+  import {windowAt} from "$lib/plugins/panels/window-at";
+  import {focusedObject} from "$lib/utils/focusedPVC";
+  import {tick, untrack} from "svelte";
+  import {SvelteSet} from "svelte/reactivity";
 
   let {open = $bindable(false)}: {open: boolean} = $props();
 
@@ -37,6 +43,65 @@
     subtitle?: string;
     category: string;
     action: () => void;
+    /** More words that find it. */
+    keywords?: string[];
+    /** A command template, shown by its panel for where at is. */
+    command?: {entry: TemplateEntry; at: PanelAt};
+  }
+
+  /** Commands that their panels say are not for this cluster. */
+  const absent = new SvelteSet<string>();
+  /** The command that the user has chosen, until it runs or says why it does not. */
+  let wanted = $state.raw<string | null>(null);
+  /** The command whose object the user picks, those on offer, and the one picked. */
+  let picking = $state.raw<TemplateEntry | null>(null);
+  let objects = $state.raw<{namespace: string; name: string}[]>([]);
+  let picked = $state.raw<PanelAt | null>(null);
+
+  const kindOf = (gvr: string) => descriptorRegistry.get(gvr)?.kind || (gvr.split(".").at(-1) ?? gvr);
+
+  function commandItem(entry: TemplateEntry, at: PanelAt): PaletteItem {
+    const id = `${entry.key} ${at.namespace}/${at.name}`;
+    return {
+      id,
+      label: entry.label || entry.id,
+      subtitle: [entry.plugin, at.name || clusterStore.label(at.context)].join(" · "),
+      category: "Plugins",
+      keywords: entry.keywords,
+      command: {entry, at},
+      action: () => {
+        wanted = id;
+      },
+    };
+  }
+
+  function pick(entry: TemplateEntry | null) {
+    picking = entry;
+    picked = null;
+    wanted = null;
+    objects = [];
+    query = "";
+    inputEl?.focus();
+  }
+
+  function pickItems(entry: TemplateEntry, context: string): PaletteItem[] {
+    if (picked) {
+      return [commandItem(entry, picked)];
+    }
+    const focused = focusedObject(entry.gvr);
+    const inView = focused?.contextName === context && focused.name.includes(query.trim()) ? focused : undefined;
+    const item = ({namespace, name}: {namespace: string; name: string}): PaletteItem => ({
+      id: `pick:${namespace}/${name}`,
+      label: name,
+      subtitle: name === inView?.name && namespace === inView.namespace ? [namespace, "in view"].filter(Boolean).join(" · ") : namespace,
+      category: `${kindOf(entry.gvr)} for “${entry.label || entry.id}”`,
+      action: () => {
+        picked = {context, gvr: entry.gvr, namespace, name};
+        commandItem(entry, picked).action();
+      },
+    });
+    const others = objects.filter((o) => !(inView && o.name === inView.name && o.namespace === inView.namespace));
+    return [...(inView ? [inView] : []), ...others].map(item);
   }
 
   function buildItems(): PaletteItem[] {
@@ -177,23 +242,34 @@
           },
         });
       }
+      for (const entry of slotRegistry.getTemplates("command")) {
+        const item = commandItem(entry, windowAt(target));
+        items.push(entry.picker ? {...item, command: undefined, label: `${item.label}…`, action: () => pick(entry)} : item);
+      }
     }
 
     return items;
   }
 
   const filtered = $derived.by(() => {
-    const all = buildItems();
+    if (picking && pinned) {
+      return pickItems(picking, pinned);
+    }
+    const all = buildItems().filter((i) => !absent.has(i.id));
     if (!query.trim()) {
       return all.slice(0, 20);
     }
     const q = query.toLowerCase();
-    return all.filter((i) => i.label.toLowerCase().includes(q) || (i.subtitle ?? "").toLowerCase().includes(q)).slice(0, 20);
+    return all.filter((i) => i.label.toLowerCase().includes(q) || [i.subtitle ?? "", ...(i.keywords ?? [])].some((w) => w.toLowerCase().includes(q))).slice(0, 20);
   });
 
   $effect(() => {
     if (open) {
       pinned = untrack(clusterOnScreen);
+      picking = null;
+      picked = null;
+      wanted = null;
+      absent.clear();
       query = "";
       selectedIndex = 0;
       // Focus input after dialog opens
@@ -219,8 +295,18 @@
       filtered[selectedIndex]?.action();
     } else if (e.key === "Escape") {
       open = false;
+    } else if (e.key === "Backspace" && picking && !query) {
+      e.preventDefault();
+      pick(null);
     }
   }
+
+  // The option that the arrow keys lead to may be out of sight.
+  let listEl = $state<HTMLElement>();
+  $effect(() => {
+    void selectedIndex;
+    tick().then(() => listEl?.querySelector("[aria-selected=true]")?.scrollIntoView?.({block: "nearest"}));
+  });
 
   const CATEGORY_ORDER = ["Navigate", "Custom Resources", "Actions", "Clusters", "Plugins"] as const;
 
@@ -249,6 +335,27 @@
   const flatItems = $derived(filtered);
 </script>
 
+{#snippet option(item: PaletteItem, idx: number, off?: string, busy = false)}
+  <button
+    type="button"
+    role="option"
+    aria-selected={idx === selectedIndex}
+    aria-disabled={off ? "true" : undefined}
+    aria-busy={busy ? "true" : undefined}
+    class="w-full text-left px-3 py-2 flex items-center gap-3 hover:bg-surface-hover transition-colors {idx === selectedIndex ? 'bg-surface-hover' : ''} {off ? 'text-muted cursor-not-allowed' : ''}"
+    onclick={item.action}
+    onmouseenter={() => { selectedIndex = idx }}
+  >
+    <span class="text-sm flex-1 min-w-0">
+      <span dir="auto" class="block truncate">{item.label}</span>
+      {#if off}<span dir="auto" class="block text-xs truncate" title={off}>{off}</span>{/if}
+    </span>
+    {#if item.subtitle}
+      <span class="text-xs text-muted truncate max-w-[200px]">{item.subtitle}</span>
+    {/if}
+  </button>
+{/snippet}
+
 <Dialog.Root bind:open>
   <Dialog.Portal>
     <Dialog.Overlay class="fixed inset-0 bg-black/60 z-40" />
@@ -261,35 +368,60 @@
         <input
           bind:this={inputEl}
           bind:value={query}
-          placeholder="Search resources, navigate, run actions…"
+          placeholder={picking ? `Which ${kindOf(picking.gvr)}?` : "Search resources, navigate, run actions…"}
           class="flex-1 bg-transparent text-sm outline-none placeholder:text-muted"
           aria-label="Command palette search"
         >
         <kbd class="text-xs text-muted bg-bg border border-border rounded px-1.5 py-0.5">Esc</kbd>
       </div>
 
-      <div class="max-h-96 overflow-y-auto py-1" role="listbox" aria-label="Results">
-        {#if filtered.length === 0}
+      <div class="max-h-96 overflow-y-auto py-1" role="listbox" aria-label="Results" bind:this={listEl}>
+        {#if picking && !picked && pinned}
+          {@const r = renderer.use()}
+          {#if r}
+            <r.PickObject
+              context={pinned}
+              gvr={picking.gvr}
+              namespaces={clusterStore.getSelectedNamespaces(pinned)}
+              {query}
+              onobjects={(o) => {
+                objects = o;
+              }}
+            />
+          {/if}
+        {:else if filtered.length === 0}
           <p class="text-sm text-muted text-center py-8">No results</p>
-        {:else}
+        {/if}
+        {#if filtered.length > 0}
           {#each grouped as [ category, items ] (category)}
             <div>
               <div class="px-3 py-1.5 text-xs font-medium text-muted uppercase tracking-wide">{category}</div>
               {#each items as item (item.id)}
                 {@const idx = flatItems.indexOf(item)}
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={idx === selectedIndex}
-                  class="w-full text-left px-3 py-2 flex items-center gap-3 hover:bg-surface-hover transition-colors {idx === selectedIndex ? 'bg-surface-hover' : ''}"
-                  onclick={item.action}
-                  onmouseenter={() => { selectedIndex = idx }}
-                >
-                  <span class="text-sm flex-1 truncate">{item.label}</span>
-                  {#if item.subtitle}
-                    <span class="text-xs text-muted truncate max-w-[200px]">{item.subtitle}</span>
+                {#if item.command}
+                  {@const r = renderer.use()}
+                  {@const {entry, at} = item.command}
+                  {#snippet row({label, off, busy}: {label: string; off?: string; busy: boolean})}
+                    {@render option({...item, label}, idx, off, busy)}
+                  {/snippet}
+                  {#if r}
+                    <r.CommandPanel
+                      {entry}
+                      {at}
+                      {row}
+                      wanted={wanted === item.id}
+                      onanswer={(runs) => {
+                        wanted = null;
+                        open &&= !runs;
+                      }}
+                      onabsent={() => absent.add(item.id)}
+                    />
+                  {:else}
+                    {@render option(item, idx, renderer.failed ? "It could not be loaded" : undefined, !renderer.failed)}
                   {/if}
-                </button>
+                {:else}
+                  {@render option(item, idx)}
+                {/if}
               {/each}
             </div>
           {/each}
@@ -299,7 +431,11 @@
       <div class="px-4 py-2 border-t border-border flex items-center gap-4 text-xs text-muted">
         <span><kbd class="bg-bg border border-border rounded px-1">↑↓</kbd> navigate</span>
         <span><kbd class="bg-bg border border-border rounded px-1">↵</kbd> select</span>
-        <span><kbd class="bg-bg border border-border rounded px-1">Ctrl+K</kbd> close</span>
+        {#if picking}
+          <span><kbd class="bg-bg border border-border rounded px-1">⌫</kbd> back</span>
+        {:else}
+          <span><kbd class="bg-bg border border-border rounded px-1">Ctrl+K</kbd> close</span>
+        {/if}
       </div>
     </Dialog.Content>
   </Dialog.Portal>

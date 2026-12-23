@@ -83,6 +83,7 @@ describe("the text of an object", () => {
   it("is YAML in a stable order, without managedFields; a string stays as it is", () => {
     expect(objectText(map, "core.v1.configmaps").text).toBe('apiVersion: v1\ndata:\n  app.yaml: |\n    a: 1\n  n: "2"\nkind: ConfigMap\nlist:\n  - image: x\nmetadata:\n  name: app\n');
     expect(objectText(map, "core.v1.configmaps", "data['app.yaml']")).toMatchObject({text: "a: 1\n", language: "text"});
+    expect(objectText({binaryData: {"a.png": "AAAA"}}, "core.v1.configmaps", "binaryData['a.png']")).toMatchObject({text: "AAAA", language: "base64"});
     expect(objectText(map, "core.v1.configmaps", "spec").text).toBeUndefined();
   });
   it("never has a Secret's values", () => {

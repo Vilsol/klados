@@ -1,0 +1,19 @@
+[
+  {"role":"field","name":"Applies To","children":[
+    "All pods in namespace",
+    {"role":"button","name":"Copy All pods in namespace"}
+  ]},
+  {"role":"field","name":"Policy Types","children":[
+    "Ingress + Egress",
+    {"role":"button","name":"Copy Ingress + Egress"}
+  ]},
+  {"role":"region","name":"Ingress Rules","children":[
+    {"role":"heading","name":"Ingress Rules","level":3},
+    "Deny all ingress"
+  ]},
+  {"role":"region","name":"Egress Rules","children":[
+    {"role":"heading","name":"Egress Rules","level":3},
+    "Deny all egress"
+  ]},
+  "All ingress and egress not explicitly allowed by this or another policy is denied."
+]

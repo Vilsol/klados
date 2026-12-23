@@ -19,8 +19,13 @@ the next.
   5.6. klados is one more plugin to them, `@klados` (`ui.App`): it has no
   manifest, may read what the user may, cannot be disabled, and is there where
   plugins are off, as in the native client.
-- **Protection.** No manifest can have the name `@klados`, and the gate asks
-  klados' own set before anything on disk. A plugin's tab of the same `id`
+- **What they may do** besides reading what the user may is a list in
+  `builtin.go` (`writes`, `panels`): now to open the port-forward dialog, and no
+  change of a cluster. Their actions run through RunAction with the checks and the
+  question of a plugin's (`docs/PLUGIN_UI.md`, 4.10.5). A template that needs more
+  adds a line there, which is what a reviewer looks at. They run no commands.
+- **Protection.** No manifest can have the name `@klados`, and the gate and
+  RunAction ask klados' own set before anything on disk. A plugin's tab of the same `id`
   stands beside klados' own and never in its place. The rule of 9.4, by which a
   template replaces a component, holds within one plugin: decision 4 asks for
   one source of klados' panels, not for a way to change them.
@@ -39,9 +44,9 @@ the next.
 2. **Can the vocabulary say it?** Section 4 has what it cannot. Then leave the
    component and add the gap there; do not bend the template.
 3. **Write the template**, and an object with 1,000 of everything for
-   `TestBuiltinModels_ManyEntries`: a list shows 200 and says how many there
-   are. Fewer than the old panel showed is a gap wherever a real object can
-   have more.
+   `TestBuiltinModels_ManyEntries`: a list shows its `max` and offers the rest
+   (`docs/PLUGIN_UI.md`, 4.2.1). Give one that the old panel showed whole
+   `max: 200`.
 4. **Goldens.** Read each one, it is what the user is told:
 
    ```bash
@@ -77,16 +82,54 @@ the next.
   it. `sortBy: cores(row.used)` sorts any quantity.
 - **A meter's `tone`** is under its thresholds. `thresholds: []` leaves the bar
   with its own.
+- **None, or not known.** A list from a `lookupAll` may be empty because not all
+  was read. Say "none" when `sources.<name>.complete`, and else that it is not
+  known (`serviceaccount.yaml`). Kinds that somebody may lack the right to read
+  are better in a table each: the one that fails says why, the other still shows.
+- **Size of a let.** A `let` costs 10,000 at most, a `repeat` or `rows` 100,000:
+  what makes a list of 1,000 entries stands there.
+- **Long texts.** `code` with a `title` has a header with the language, the size
+  and Copy, and fetches what is long. `language: auto` goes by the title. A value
+  that the cache blanks (`binaryData`) is a `source` in a collapsed section.
 - **Boxes.** A section or card costs 32 px of a drawer; a wide table does
   better with its own `title`.
 - **A `labels` value** that is not of the object's own labels needs
   `filterLink: false`: a click would search this kind for it.
+- **A selector** has `matchExpressions` too, and one with nothing else is not
+  empty: "all pods" was wrong for it. Ask `selectorString(sel) == ''`, and draw
+  chips, one for each term that has to match, with the whole as their `copy`:
+
+  ```yaml
+  chips: "sel.?matchLabels.orValue({}).transformList(k, v, k + '=' + v) + sel.?matchExpressions.orValue([]).map(e, selectorString({'matchExpressions': [e]}))"
+  copy: selectorString(sel)
+  ```
+- **An empty list** is not in the object: the API server leaves it out. "Not
+  written" and "none" are one case, and a NetworkPolicy's is a denial. A field
+  that the API server fills in (`policyTypes`) needs its default in the template
+  only for objects that have not been there.
+- **An optional in a `let`** reads as empty through `.?`: keep the map,
+  `let: {service: "x.?service.orValue({})"}`, and ask for its size.
+- **`when`, `let` and values** have a tenth of the budget of `rows`, `repeat` and
+  `chips`: a `filter` over 1,000 rules is too expensive in a `let` and is not in
+  `rows`. So is work for each item: map the list first, then write the item.
+- **A link to a cluster-scoped object** (a ClusterRole, a Node) has to come
+  without a namespace: nothing drops it, and the drawer finds nothing.
+- **A link in a table** is a `ref`: a kind that the cluster does not serve, as the
+  User of a binding, is plain text. A text with `onClick` looks like any other
+  text on the web, and reads as another role in the native client.
+- **A long word** (a URL) in `fields` wraps only without its copy button:
+  `maxLines: 0, copy: false`.
+- **One block that holds everything**, as a `repeat` at the top, is dropped whole
+  when the model is over 512 KiB: what is cut is cut by blocks of the top level.
 
 ## 4. What the vocabulary cannot say
 
 | Panel | What is missing | What would do |
 |---|---|---|
-| ConfigMap data (A05) | (a) More than 200 keys: `repeat` ends at 200, says "N more not shown", and nothing asks for them. (b) More than 512 KiB of values, of the 1 MiB that a ConfigMap may hold: the model is cut. (c) A value's language is found by looking at it, and `language` takes a constant only | (a) The message behind "Show N more" (4.5.7), as T14's window for tables. (b) `code.source` with a `path` for long texts, which the web draws already, or a text that the renderer fetches as it does a `source`. (c) `language: auto`, with the rules of `ConfigMapPanel.svelte` |
-| ServiceAccount tokens and secrets (A11) | The role bindings of an account are found among all of them. `lookupAll` reads 500 at most, unfiltered, so in a big cluster "No bindings" could be false. A view's `filter` cannot read the panel's object | A `filter` on `lookupAll` that reads `self`, applied before `max` |
-| any | "N more" of a table with more than 200 rows | T14 |
+| CRD summary (A14) | "View Instances" leads to the list of a kind that the object names; the `gvr` of `navigate` is a constant | An expression for it. The rest of the panel is a table |
+| Webhook configurations (A22) | A card does not fold, as the old ones did | `collapsible` for `card` |
+| Node conditions (A07), any `conditions` | In the drawer the message has the width of its longest word, beside a reason that does not break | A least width for the message in both renderers |
+| any | A table that searches and sorts more than the rows it shows | T14 (`paged`) |
+| any | More than 2,000 entries of a list, or than fit in a model (a ConfigMap of some 1,900 keys) | a window that moves |
+| any | A `list` of a View; a filter over more than 20,000 objects of a kind | |
 | any | A block shows one value only as a field with a label or in a tile: a lone row of chips has a label where the old panel had a heading | nothing; the label says the same |

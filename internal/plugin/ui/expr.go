@@ -49,9 +49,16 @@ type Expr struct {
 	// Data, Lets and Views name the data sources, let names and views the
 	// expression reads (data.<name>, let.<name>, views.<name>); "" means
 	// one chosen at run time (data[x]), that is any of them.
-	Data  []string `json:"data,omitempty"`
-	Lets  []string `json:"lets,omitempty"`
-	Views []string `json:"views,omitempty"`
+	Data []string `json:"data,omitempty"`
+	// Sources names those it reads something about (sources.<name>), which
+	// their state does not keep from evaluating.
+	Sources []string `json:"sources,omitempty"`
+	Lets    []string `json:"lets,omitempty"`
+	Views   []string `json:"views,omitempty"`
+	// Tallies names the facets and sums of views it reads
+	// ("nodes.facets.ready"); with "" for a part chosen at run time, or not at
+	// all because the whole map is read.
+	Tallies []string `json:"-"`
 	// Host names the fields of host it reads, two levels deep ("now",
 	// "cluster.name"); "" means all of it.
 	Host []string `json:"host,omitempty"`
@@ -421,7 +428,7 @@ func typeFits(want string, t *cel.Type) bool {
 	case "duration":
 		return k == types.DurationKind || k == types.StringKind
 	case "quantity":
-		return k == types.StringKind || k == types.IntKind || k == types.DoubleKind || k == types.UintKind || k == types.OpaqueKind && strings.Contains(t.TypeName(), "Quantity")
+		return k == types.StringKind || k == types.IntKind || k == types.DoubleKind || k == types.UintKind || strings.Contains(t.TypeName(), "Quantity")
 	case "list":
 		return k == types.ListKind
 	case "map", "ref":

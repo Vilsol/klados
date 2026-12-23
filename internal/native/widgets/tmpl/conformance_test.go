@@ -42,6 +42,8 @@ import (
 //     no role for them, and the colour is not enough.
 //   - a stale value says so itself; the file has no element for it beside a copy
 //     button.
+//   - the table of events has a name, because the keyboard stops at it; and it is
+//     drawn where it has room, the short list below that.
 //   - a tile's label comes after its value, as it is on the screen: there is no
 //     order but that. The name of the tile has all three in the file's order.
 const suite = "../../../../testdata/ui-conformance"
@@ -240,6 +242,9 @@ func heard(nodes []gui.A11yNode, parent int, tile bool) (out []item) {
 			out = append(out, item{missing: kind})
 			continue
 		}
+		if role == "Grid" && n.Label == eventsLabel {
+			n.Label = ""
+		}
 		n.Description = strings.TrimSuffix(n.Description, ", updating")
 		if (role == "Image" || role == "StaticText") && n.Label == "" || role == "Button" && n.Label == "Help" || n.Role == gui.AccessRoleScrollBar {
 			continue // decoration; what the description of the field says; the toolkit's own
@@ -366,14 +371,18 @@ func TestConformance(t *testing.T) {
 			testza.AssertNoError(t, err)
 			var want []any
 			testza.AssertNoError(t, json.Unmarshal(golden, &want))
-			r := newRig(t, 320, 800, string(data))
+			width := 320
+			if strings.HasPrefix(name, "render/host-") {
+				width = 900
+			}
+			r := newRigIn(t, width, 800, string(data), dir)
 			a, b := expected(want, false), heard(r.desk.nodes, 0, false)
 			if !matches(a, b) {
 				t.Fatalf("the file and what is drawn differ:\n%s", difference(outline(a, ""), outline(b, "")))
 			}
 			missing := missingIn(b)
 			for _, kind := range missing {
-				testza.AssertContains(t, append(Missing(), "dialog", "codeSource", "viewTable"), kind)
+				testza.AssertContains(t, append(Missing(), "dialog", "viewTable"), kind)
 			}
 			if len(missing) == 0 {
 				whole++

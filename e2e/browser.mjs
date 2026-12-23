@@ -8,7 +8,7 @@
 
 import {spawn} from "node:child_process";
 import net from "node:net";
-import {cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} from "node:fs";
+import {cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync} from "node:fs";
 import {createRequire} from "node:module";
 import {tmpdir} from "node:os";
 import {dirname, join, resolve} from "node:path";
@@ -921,7 +921,28 @@ async function pluginChecks(browser) {
     await server.stop();
   }
   await templateChecks(browser);
+  await windowChecks(browser);
   await dialogChecks(browser);
+}
+
+/**
+ * The node-annotator example with those of its templates that keep names.
+ * Its components are not built here. Where a template has a component's place
+ * that is not missed; in the slots that are left without one they go.
+ */
+function installAnnotator(plugin, keep = () => true) {
+  cpSync(args.annotator, plugin, {recursive: true});
+  const templates = readdirSync(join(plugin, "ui"));
+  for (const file of templates.filter((f) => !keep(f))) {
+    rmSync(join(plugin, "ui", file));
+  }
+  const manifest = JSON.parse(readFileSync(join(plugin, "manifest.json"), "utf8"));
+  for (const [slot, file] of [["headerWidgets", "header.yaml"], ["statusBar", "status.yaml"], ["commands", "cluster-health.yaml"]]) {
+    if (!keep(file)) {
+      delete manifest.extensions[slot];
+    }
+  }
+  writeFileSync(join(plugin, "manifest.json"), JSON.stringify(manifest));
 }
 
 /**
@@ -935,14 +956,7 @@ async function templateChecks(browser) {
   const COLUMN = "node-annotator/taints";
   const state = join(root, "state-templates");
   const plugin = join(state, "data", "klados", "plugins", "node-annotator");
-  cpSync(args.annotator, plugin, {recursive: true});
-  // Its components are not built here. Where a template has a component's place,
-  // that is not missed; the slots that have no template yet go.
-  const manifest = JSON.parse(readFileSync(join(plugin, "manifest.json"), "utf8"));
-  for (const slot of ["headerWidgets", "statusBar", "commands"]) {
-    delete manifest.extensions[slot];
-  }
-  writeFileSync(join(plugin, "manifest.json"), JSON.stringify(manifest));
+  installAnnotator(plugin, (file) => file.startsWith("node-"));
   const server = await startServer({spec: "pods=20,nodes=3,churn=0", state});
   const page = await newPage(browser, server);
   const scripts = [];
@@ -1075,6 +1089,196 @@ async function templateChecks(browser) {
       await clusterRPC(page, "PluginService/EnablePlugin", {name: "node-annotator"});
       await tabButton.waitFor({timeout: 60_000});
       await column.waitFor();
+      assert(await page.evaluate(() => window.__sameWindow), "the page was loaded anew");
+    });
+  } finally {
+    await page.context().close();
+    await server.stop();
+  }
+}
+
+/**
+ * The templates that are about no object (docs/PLUGIN_UI.md 4.18), with the
+ * node-annotator example: the sidebar, a page, the header and the status bar,
+ * the cluster overview, the notice above a list, and the palette.
+ */
+async function windowChecks(browser) {
+  const NODES = "core.v1.nodes";
+  const state = join(root, "state-window");
+  installAnnotator(join(state, "data", "klados", "plugins", "node-annotator"));
+  const server = await startServer({spec: "pods=20,nodes=3,churn=0", state});
+  const page = await newPage(browser, server);
+  const markWindow = () => page.evaluate(() => {
+    window.__sameWindow = true;
+  });
+  await markWindow();
+
+  const node = async (name, change) => {
+    const url = `${server.api}/api/v1/nodes/${name}`;
+    const object = await (await fetch(url)).json();
+    if (change) {
+      change(object);
+      const res = await fetch(url, {method: "PUT", body: JSON.stringify(object)});
+      assert(res.ok, `PUT ${name}: ${res.status}`);
+    }
+    return object;
+  };
+  const checked = async (name) => (await node(name)).metadata.annotations?.["klados.io/checked-at"];
+  const plugin = (path) => page.locator(`[data-plugin-page="template:node-annotator/page/nodes"]${path ? ` ${path}` : ""}`);
+  const at = (path) => until(`at ${path}`, () => page.evaluate((p) => location.hash === `#${p}`, path));
+  const pagePath = `/c/${server.ctx}/p/node-annotator/nodes`;
+  const widget = (slot) => page.locator(`[data-plugin-widgets=${slot}] [data-plugin-widget]`);
+  const lock = page.getByRole("button", {name: "Toggle read-only mode"});
+  const places = async () => JSON.stringify([await lock.boundingBox(), await page.locator("[data-active-context]").boundingBox()]);
+  const palette = async (text) => {
+    await page.keyboard.press("Control+k");
+    await page.getByLabel("Command palette search").fill(text);
+  };
+  const option = page.getByRole("option");
+  const [first, second] = ["node-0000000", "node-0000001"];
+
+  try {
+    await check("a sidebar entry leads to the plugin's page, which reload, back and forward find again", async () => {
+      await page.locator('[data-plugin-group="Fleet"] > button').click({timeout: 60_000});
+      const entry = page.locator('[data-plugin-group="Fleet"]').getByRole("button", {name: "Node overview"});
+      await until("the badge", async () => (await entry.textContent()).includes("3/3"));
+      await entry.click();
+      await at(pagePath);
+      await plugin("h1").getByText("Node overview").waitFor();
+      assert((await plugin("header").textContent()).includes("Plugin node-annotator"), "the page does not say whose it is");
+      await plugin().getByText(second).waitFor();
+      // Three nodes of 16 cores and 65842372Ki each, added up in the view.
+      await plugin().getByRole("group", {name: /^CPU 48/}).waitFor();
+      await plugin().getByRole("group", {name: /^Memory 188/}).waitFor();
+
+      await plugin().getByText("Never checked").click();
+      await at(`${pagePath}?checked=never`);
+      await plugin().getByText("Never checked (3)").waitFor();
+      await plugin().locator("[data-row-index]").filter({hasText: first}).getByRole("button", {name: "Mark checked"}).click();
+      await page.getByText(`Marked ${first} as checked`).waitFor();
+      assert(await checked(first), "the node has no annotation");
+      await plugin().getByText("Never checked (2)").waitFor();
+
+      await page.reload();
+      await markWindow();
+      await plugin().getByText("Never checked (2)").waitFor({timeout: 60_000});
+      await page.goBack();
+      await plugin().getByRole("tab", {name: "Capacity"}).waitFor();
+      await page.goForward();
+      await plugin().getByText("Never checked (2)").waitFor();
+    });
+
+    await check("the header and the status bar hold one marked line of the plugin, beside klados' own", async () => {
+      await widget("headerWidget").getByText("3 of 3 nodes ready").waitFor();
+      await widget("statusBar").getByText("Node Annotator v0.1.0").waitFor();
+      for (const slot of ["headerWidget", "statusBar"]) {
+        const box = await widget(slot).boundingBox();
+        assert(box.height === 24 && box.width <= 224, `${slot} is ${box.width}x${box.height}`);
+        assert((await widget(slot).textContent()).includes("Plugin node-annotator"), `${slot} does not say whose it is`);
+      }
+      await node(second, (o) => {
+        o.status.conditions = o.status.conditions.map((c) => (c.type === "Ready" ? {...c, status: "False"} : c));
+      });
+      await widget("headerWidget").getByText("2 of 3 nodes ready").click();
+      await at(pagePath);
+      await plugin().getByRole("group", {name: /^Ready 2 of 3/}).waitFor();
+      await page.setViewportSize({width: 640, height: 700});
+      const [line, button] = [await page.locator("[data-plugin-widgets=headerWidget]").boundingBox(), await lock.boundingBox()];
+      assert(line.x + line.width <= button.x && button.x + button.width <= 640, `the line ends at ${line.x + line.width}, the lock is at ${button.x}`);
+      await page.setViewportSize({width: 1600, height: 1000});
+    });
+
+    await check("a plugin has a card on the overview, and a notice above its list that can be put away", async () => {
+      await page.goto(`http://${server.addr}/#/c/${server.ctx}`);
+      const card = page.locator("[data-plugin-card]");
+      await until("the card's counts", async () => /Checked\s*1\s*Never\s*2/.test(await card.innerText()));
+      await openList(page, NODES);
+      await waitTotal(page, 3);
+      const notice = page.locator("[data-plugin-banner]");
+      assert((await notice.count()) === 0, "a notice, and no node is cordoned");
+      await node(second, (o) => {
+        o.spec = {...o.spec, unschedulable: true};
+      });
+      await notice.getByText("1 node cordoned").waitFor();
+      await notice.getByRole("button", {name: /^Put away/}).click();
+      await notice.waitFor({state: "detached"});
+      await openPods(page);
+      await openList(page, NODES);
+      await waitTotal(page, 3);
+      assert((await notice.count()) === 0, "the notice is back");
+    });
+
+    await check("a list is filtered by the values of a plugin's column", async () => {
+      await openList(page, NODES);
+      await waitTotal(page, 3);
+      await page.getByPlaceholder("Filter resources...", {exact: false}).click();
+      await page.keyboard.type("col:taints");
+      await option.filter({hasText: "node-annotator/taints"}).waitFor();
+      await page.keyboard.press("Enter");
+      await option.filter({hasText: /^0 taints\s*3$/}).waitFor();
+      await page.keyboard.press("Enter");
+      await page.locator("span.inline-flex").filter({hasText: "col:node-annotator/taints=0 taints"}).waitFor();
+      await waitTotal(page, 3);
+      await page.keyboard.press("Backspace");
+      await page.keyboard.type("-col:node-annotator/taints=");
+      await option.filter({hasText: /^0 taints\s*3$/}).waitFor();
+      await page.keyboard.press("Enter");
+      await waitTotal(page, 0);
+      await page.getByTitle("Clear filter").click();
+      await waitTotal(page, 3);
+    });
+
+    await check("the palette finds a plugin's command by a word, and it opens its dialog", async () => {
+      await palette("ready");
+      await option.filter({hasText: "Cluster Health"}).waitFor();
+      await page.keyboard.press("Enter");
+      const dialog = page.locator("[data-plugin-dialog]");
+      await dialog.getByText("Cluster Node Health").waitFor();
+      await dialog.getByText(second).waitFor();
+      assert((await option.count()) === 0, "the palette is still open");
+      await until("the dialog has the focus", () => page.evaluate(() => document.activeElement?.closest("[data-plugin-dialog]") !== null));
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({state: "detached"});
+    });
+
+    await check("a command asks which object it is about, and says why a read-only cluster has it off", async () => {
+      await page.goto(`http://${server.addr}/#/c/${server.ctx}/${NODES}/_/${second}`);
+      await page.getByRole("button", {name: "Events", exact: true}).waitFor();
+      await palette("mark a node");
+      await option.first().waitFor();
+      await page.keyboard.press("Enter");
+      await until("three nodes, that in view first", async () => {
+        const nodes = await option.allTextContents();
+        return nodes.length === 3 && nodes[0].includes(second) && nodes[0].includes("in view");
+      });
+      await page.keyboard.press("Enter");
+      await page.getByText(`Marked ${second} as checked`).waitFor();
+      assert(await checked(second), "the node has no annotation");
+
+      await setReadOnly(page, server.ctx, true);
+      await palette("mark a node");
+      await option.first().waitFor();
+      await page.keyboard.press("Enter");
+      await option.nth(2).click();
+      await until("off, with the reason", async () => (await option.first().getAttribute("aria-disabled")) === "true" && /read-only/i.test(await option.first().textContent()));
+      await page.keyboard.press("Escape");
+      await setReadOnly(page, server.ctx, false);
+    });
+
+    await check("a disabled plugin leaves the window at once, and comes back, without a reload", async () => {
+      await page.goto(`http://${server.addr}/#${pagePath}`);
+      await plugin("h1").waitFor();
+      const before = await places();
+      await clusterRPC(page, "PluginService/DisablePlugin", {name: "node-annotator"});
+      await page.getByText("The plugin node-annotator is turned off.").waitFor();
+      await until("no trace of it", async () => (await page.locator("[data-plugin-widget], [data-plugin-group], [data-plugin-status-bar]").count()) === 0);
+      assert((await places()) === before, `klados' own moved: ${before} to ${await places()}`);
+      await palette("node annotator");
+      await page.getByText("No results").waitFor();
+      await page.keyboard.press("Escape");
+      await clusterRPC(page, "PluginService/EnablePlugin", {name: "node-annotator"});
+      await plugin("h1").waitFor({timeout: 60_000});
+      await widget("statusBar").getByText("Node Annotator v0.1.0").waitFor();
       assert(await page.evaluate(() => window.__sameWindow), "the page was loaded anew");
     });
   } finally {
@@ -1438,7 +1642,7 @@ async function drawerChecks(browser) {
 // klados' own panels that are templates (docs/BUILTIN_PANELS.md), with the
 // objects of the conformance suite: at once, live, and after a delete.
 async function panelChecks(browser) {
-  const server = await startServer({spec: "pods=1,churn=0,namespaces=1,bare_kinds=1"});
+  const server = await startServer({spec: "pods=1,churn=0,namespaces=1,configmaps=1,bare_kinds=1"});
   const page = await newPage(browser, server);
   const patch = async (path, body) => {
     const res = await fetch(`${server.api}${path}`, {method: "PATCH", headers: {"Content-Type": "application/merge-patch+json"}, body: JSON.stringify(body)});
@@ -1449,7 +1653,12 @@ async function panelChecks(browser) {
     return body;
   };
   const QUOTA = "/api/v1/namespaces/ns-000/resourcequotas/quota-0000000";
+  const POLICY = "/apis/networking.k8s.io/v1/namespaces/ns-000/networkpolicies/policy-0000000";
+  const NODE = "/api/v1/nodes/node-0000000";
   const WIDGET = "/apis/example.com/v1/namespaces/ns-000/widgets/widget-0000000";
+  const CONFIG = "/api/v1/namespaces/ns-000/configmaps/config-0000000";
+  const BINDING = "/apis/rbac.authorization.k8s.io/v1/namespaces/ns-000/rolebindings/binding-0000000";
+  const CLUSTER_BINDING = "/apis/rbac.authorization.k8s.io/v1/clusterrolebindings/clusterbinding-0000000";
   const tab = (name) => page.getByRole("button", {name, exact: true});
   const row = (first) => page.evaluate((text) => {
     const cells = [...document.querySelectorAll("[data-template-tab] tbody tr")].map((r) => [...r.querySelectorAll("td")].map((c) => c.innerText.trim()));
@@ -1479,6 +1688,31 @@ async function panelChecks(browser) {
       await page.keyboard.press("Escape");
     });
 
+    await check("a network policy without rules denies, in the drawer with the click, and its rules appear as they are written", async () => {
+      await patch(POLICY, {spec: {podSelector: {}, policyTypes: ["Ingress"]}});
+      await openList(page, "networking.k8s.io.v1.networkpolicies");
+      await page.locator('[role=grid] [data-row-index="0"] [data-col="Name"]').click();
+      await tab("Rules").waitFor();
+      await page.waitForTimeout(500);
+      const text = await atClick("Rules");
+      assert(text.includes("All pods in namespace") && text.includes("Deny all ingress"), `with the click: ${JSON.stringify(text)}`);
+      await patch(POLICY, {spec: {ingress: [{from: [{podSelector: {}}], ports: [{port: 80}]}]}});
+      await until("the rule", async () => (await row("Pod: any in this namespace")) === "Pod: any in this namespace|80/TCP");
+      assert(!(await page.locator("[data-template-tab]").innerText()).includes("Deny all"), "still denied");
+      await page.keyboard.press("Escape");
+    });
+
+    await check("a node's Conditions tab follows its conditions and taints", async () => {
+      await patch(NODE, {spec: {taints: null}, status: {conditions: [{type: "Ready", status: "True", reason: "KubeletReady", message: "ready"}]}});
+      await page.evaluate((hash) => {
+        location.hash = hash;
+      }, `/c/${server.ctx}/core.v1.nodes/_/node-0000000`);
+      await tab("Conditions").click();
+      await until("the conditions", async () => (await row("Ready"))?.startsWith("Ready|True|KubeletReady|ready"));
+      await patch(NODE, {spec: {taints: [{key: "dedicated", effect: "NoSchedule"}]}, status: {conditions: [{type: "Ready", status: "Unknown", reason: "NodeStatusUnknown"}]}});
+      await until("the change", async () => (await row("Ready"))?.startsWith("Ready|Unknown|NodeStatusUnknown") && (await row("dedicated")) === "dedicated|—|NoSchedule");
+    });
+
     await check("the Conditions tab of a custom resource follows it, and keeps what it shows once the resource is deleted", async () => {
       await page.evaluate((hash) => {
         location.hash = hash;
@@ -1492,6 +1726,80 @@ async function panelChecks(browser) {
       await page.getByText("This object no longer exists in the cluster.").waitFor();
       assert((await row("Ready"))?.startsWith("Ready|False|OutOfPaint"), "the panel lost what it showed");
       assert((await page.locator("[data-panel-note]").count()) === 0, "the panel says it a second time");
+    });
+
+    const open = async (gvr, name, label) => {
+      await page.evaluate((hash) => {
+        location.hash = hash;
+      }, `/c/${server.ctx}/${gvr}/${name}`);
+      await tab(label).waitFor();
+      await page.waitForTimeout(500);
+      return await atClick(label);
+    };
+    const panel = page.locator("[data-template-tab]:visible");
+
+    await check("a ConfigMap of 1,000 keys, one of them 1 MB, shows all of it, a part at a time", async () => {
+      const large = `${"a line of 32 bytes in a log file\n".repeat(31_000)}the last line`;
+      const data = Object.fromEntries(Array.from({length: 1000}, (_, i) => [`key-${String(i).padStart(4, "0")}`, `value ${i}`]));
+      const old = Object.keys((await (await fetch(server.api + CONFIG)).json()).data ?? {}).map((k) => [k, null]);
+      await patch(CONFIG, {data: {...Object.fromEntries(old), ...data, "a-large.log": large}, binaryData: {"logo.png": Buffer.from("not a picture").toString("base64")}});
+      await page.evaluate(() => {
+        // Not the clipboard of the machine.
+        document.execCommand = () => false;
+        navigator.clipboard.writeText = async (text) => {
+          window.copied = text;
+        };
+      });
+      const text = await open("core.v1.configmaps", "ns-000/config-0000000", "Data");
+      assert(/^data \(1,001 keys\)/i.test(text) && text.includes("value 0") && /binary data \(1 key\)/i.test(text), `with the click: ${JSON.stringify(text.slice(0, 200))}`);
+      assert(!text.includes("the last line"), "the large value came with the panel");
+
+      await panel.getByRole("button", {name: "Copy a-large.log"}).click();
+      await until("the whole copy", async () => (await page.evaluate(() => window.copied)) === large);
+      await panel.getByRole("button", {name: "Show all 31001 lines"}).click();
+      await until("the end of the value", async () => (await panel.getByRole("group", {name: "a-large.log"}).innerText()).includes("the last line"));
+      await panel.getByRole("button", {name: "Show the first 15 lines"}).click();
+
+      const last = panel.getByRole("group", {name: "key-0198"});
+      for (const [button, keys] of [["Show 200 more", 400], ["Show 400 more", 800], ["Show 201 more", 1001]]) {
+        const more = panel.getByRole("button", {name: button});
+        await more.scrollIntoViewIfNeeded();
+        const before = keys === 400 ? await last.boundingBox() : undefined;
+        await more.click();
+        await until(`${keys} keys`, async () => (await panel.locator("section").first().getByRole("group").count()) === keys);
+        if (before) {
+          assert(Math.abs((await last.boundingBox()).y - before.y) < 2, "what the reader looked at moved");
+        }
+      }
+      assert((await panel.getByRole("group", {name: "key-0999"}).innerText()).includes("value 999"), "the last key");
+      await patch(CONFIG, {data: {"key-0999": "changed"}});
+      await until("the change of the last key", async () => (await panel.getByRole("group", {name: "key-0999"}).innerText()).includes("changed"));
+
+      await panel.getByRole("button", {name: "logo.png (binary)"}).click();
+      await until("the binary value", async () => (await panel.getByRole("group", {name: "logo.png"}).innerText()).includes(Buffer.from("not a picture").toString("base64")));
+    });
+
+    await check("a ServiceAccount's bindings are found among all, and none is said only when there is none", async () => {
+      const subjects = (name) => ({subjects: [{kind: "User", name: "eve"}, {kind: "ServiceAccount", name, namespace: "ns-000"}]});
+      await patch(BINDING, subjects("someone-else"));
+      await patch(CLUSTER_BINDING, subjects("account-0000000"));
+      const text = await open("core.v1.serviceaccounts", "ns-000/account-0000000", "Token & Secrets");
+      assert(text.includes("Automount Token") && text.includes("No image pull secrets"), `with the click: ${JSON.stringify(text)}`);
+      await until("the binding of the cluster", async () => (await row("ClusterRoleBinding")) === "ClusterRoleBinding|clusterbinding-0000000");
+      await panel.getByText("No bindings in this namespace").waitFor();
+      await patch(BINDING, subjects("account-0000000"));
+      await until("the new binding", async () => (await row("RoleBinding")) === "RoleBinding|binding-0000000");
+      await patch(CLUSTER_BINDING, subjects("someone-else"));
+      await panel.getByText("No bindings for the whole cluster").waitFor();
+    });
+
+    await check("a Service's endpoints follow the cluster, and klados serve offers no port-forward", async () => {
+      await patch("/api/v1/namespaces/ns-000/services/svc-0000000", fixture("service"));
+      const text = await open("core.v1.services", "ns-000/svc-0000000", "Endpoints");
+      assert(text.includes("8080") && text.includes("tier") && text.includes("No endpoints"), `with the click: ${JSON.stringify(text)}`);
+      await patch("/api/v1/namespaces/ns-000/endpoints/svc-0000000", {subsets: [{addresses: [{ip: "10.0.0.4", targetRef: {kind: "Pod", name: "web-abcde"}}]}]});
+      await panel.getByText("web-abcde").waitFor();
+      assert((await panel.getByRole("button", {name: /Forward port/}).count()) === 0, "a button that can do nothing");
     });
   } finally {
     await page.context().close();
@@ -2105,6 +2413,49 @@ async function listChecks(browser) {
       await waitTotal(page, 199, 30_000);
       await page.keyboard.press("Escape");
       await source(server, "create", i);
+      await waitTotal(page, 200);
+    });
+
+    await check("in a narrow window no column title is cut or lies over the next one", async () => {
+      const {width, height} = page.viewportSize();
+      await page.setViewportSize({width: 800, height});
+      const cut = await page.evaluate(() => [...document.querySelectorAll("[data-header-col]")]
+        .filter((h) => h.firstElementChild.scrollWidth > h.firstElementChild.clientWidth)
+        .map((h) => h.dataset.headerCol));
+      assert(cut.length === 0, `cut: ${cut.join(", ")}`);
+      const scrolls = await page.locator("[role=grid]").first().evaluate((el) => el.scrollWidth > el.clientWidth);
+      assert(scrolls, "the columns that do not fit cannot be reached");
+      await page.setViewportSize({width, height});
+    });
+
+    await check("a list is filtered by a column's values, chosen from their counts, and follows them", async () => {
+      // The fake cluster has a pod Pending at its fifth change, and Running again at the next.
+      for (const i of [5, 6]) {
+        for (let n = 0; n < 5; n++) {
+          await source(server, "update", i);
+        }
+      }
+      const option = page.getByRole("option");
+      const values = async () => (await option.allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()).join(", ");
+      await page.getByPlaceholder("Filter resources...", {exact: false}).click();
+      await page.keyboard.type("column:stat");
+      await option.filter({hasText: "status"}).waitFor();
+      await page.keyboard.press("Enter");
+      await until("the values", async () => (await values()) === "Running 198, Pending 2");
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("Enter");
+      await waitTotal(page, 2);
+      await source(server, "update", 5);
+      await waitTotal(page, 1);
+
+      // Another value of the column is an alternative, and the counts leave its own filter out.
+      await page.keyboard.type("column:status=");
+      await until("the values, as they are now", async () => (await values()) === "Running 199, Pending 1");
+      await page.keyboard.press("Enter");
+      await waitTotal(page, 200);
+      await page.keyboard.press("Backspace");
+      await waitTotal(page, 1);
+      await page.getByTitle("Clear filter").click();
       await waitTotal(page, 200);
     });
 

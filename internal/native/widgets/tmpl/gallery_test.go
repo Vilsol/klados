@@ -33,7 +33,7 @@ func walk(l *gui.Layout, clipped bool, visit func(s *gui.Shape, clipped bool)) {
 func TestGallery(t *testing.T) {
 	pictures := os.Getenv("NATIVE_SCREENSHOTS") != ""
 	defer gui.SetTheme(gui.CurrentTheme())
-	cases(t, func(name, _ string, data []byte) {
+	cases(t, func(name, dir string, data []byte) {
 		name = strings.ReplaceAll(strings.TrimPrefix(name, "render/"), "/", "_")
 		for _, width := range []int{280, 1280, 3840} {
 			for _, theme := range []gui.Theme{look.ThemeDark, look.ThemeLight} {
@@ -41,7 +41,7 @@ func TestGallery(t *testing.T) {
 					continue
 				}
 				gui.SetTheme(theme)
-				r := newRig(t, width, 800, string(data))
+				r := newRigIn(t, width, 800, string(data), dir)
 				page := r.w.TestRender(nil)
 				bottom := float32(0)
 				walk(page, true, func(s *gui.Shape, _ bool) {
@@ -65,7 +65,7 @@ func TestGallery(t *testing.T) {
 					}
 				})
 				if pictures {
-					r = newRig(t, width, int(min(max(bottom+16, 60), 4000)), string(data))
+					r = newRigIn(t, width, int(min(max(bottom+16, 60), 4000)), string(data), dir)
 					r.now = noon.Add(flash) // what loads shows its bars
 					r.w.InvalidateLayout()
 					r.frames(2)

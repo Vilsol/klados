@@ -84,8 +84,8 @@ type PanelHost struct {
 	// The window does not show the panel now. One that every window hides need
 	// not be evaluated.
 	Hidden bool
-	// Tabs is the chosen tab of each tabs block, by the block's key in the
-	// model. Another choice keeps the state there is until the one for it.
+	// Tabs is what the user chose in blocks, by their key in the model: the tab of
+	// a tabs block, how many entries of a list to show. Another choice keeps the state there is until the one for it.
 	Tabs map[string]string
 }
 

@@ -50,3 +50,38 @@ func TestSlotsOfTemplates(t *testing.T) {
 		t.Errorf("got %s", got)
 	}
 }
+
+// The slots that are about no object: what the sidebar, the palette and the
+// pages show before, or without, a panel.
+func TestSlotsOfTheWindow(t *testing.T) {
+	head := func(slot, id, rest string) string {
+		return "schema: ui/1.0\nslot: " + slot + "\nid: " + id + "\n" + rest
+	}
+	files := map[string]string{
+		"ui/a.yaml": head("page", "overview", "label: Node overview\nicon: gauge\nblocks: [{text: hi}]\n"),
+		"ui/b.yaml": head("page", "of", "label: \"Of ${params.name}\"\nblocks: [{text: hi}]\n"),
+		"ui/c.yaml": head("sidebarEntry", "plain", "entry: {category: Fleet, label: Overview, icon: gauge, to: {page: overview}}\n"),
+		"ui/d.yaml": head("sidebarEntry", "counted", "order: 5\nviews: {nodes: {gvr: core.v1.nodes}}\nentry: {category: Fleet, label: Nodes, to: {gvr: core.v1.nodes}, badge: {number: views.nodes.count}}\n"),
+		"ui/e.yaml": head("sidebarEntry", "named", "entry: {category: Fleet, label: \"In ${host.cluster.name}\", to: {page: overview}}\n"),
+		"ui/f.yaml": head("command", "report", "keywords: [taint, drain]\naction: {label: Taint report, icon: list, navigate: {to: page, page: overview}}\n"),
+		"ui/g.yaml": head("command", "check", "gvr: core.v1.nodes\ntarget: picker\naction: {label: Check a node, copy: metadata.name}\n"),
+	}
+	set := loadPlugin(t, plugin(t, files), manifest(t, slotsManifest))
+	testza.AssertEqual(t, 0, set.Errors(), Format(set.Problems))
+	got, err := json.Marshal(set.Slots)
+	testza.AssertNoError(t, err)
+	want := `[
+		{"slot":"page","id":"overview","label":"Node overview","icon":"gauge","order":100},
+		{"slot":"page","id":"of","order":100,"depends":true},
+		{"slot":"sidebarEntry","id":"plain","label":"Overview","icon":"gauge","order":100,"group":"Fleet","to":{"page":"overview"}},
+		{"slot":"sidebarEntry","id":"counted","label":"Nodes","order":5,"group":"Fleet","to":{"gvr":"core.v1.nodes"},"badge":true},
+		{"slot":"sidebarEntry","id":"named","order":100,"group":"Fleet","to":{"page":"overview"},"depends":true},
+		{"slot":"command","id":"report","label":"Taint report","icon":"list","order":100,"keywords":["taint","drain"]},
+		{"slot":"command","id":"check","gvr":"core.v1.nodes","label":"Check a node","order":100,"picker":true}]`
+	var a, b any
+	testza.AssertNoError(t, json.Unmarshal(got, &a))
+	testza.AssertNoError(t, json.Unmarshal([]byte(want), &b))
+	if !reflect.DeepEqual(a, b) {
+		t.Errorf("got %s", got)
+	}
+}

@@ -1,0 +1,10 @@
+[
+  {"role":"region","name":"Binary Data (1 key)","children":[
+    {"role":"heading","name":"Binary Data (1 key)","level":3},
+    {"role":"region","name":"favicon.ico (binary)","children":[
+      {"role":"heading","name":"favicon.ico (binary)","level":4,"children":[
+        {"role":"button","name":"favicon.ico (binary)","expanded":false}
+      ]}
+    ]}
+  ]}
+]

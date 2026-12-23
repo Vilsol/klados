@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/google/cel-go/common/types"
@@ -175,6 +176,8 @@ func (s *bind) ResolveName(name string) (any, bool) {
 		return s.lets, s.lets != nil
 	case nData:
 		return s.ev.data, true
+	case nSources:
+		return s.ev.sources, true
 	case nViews:
 		return s.ev.views, true
 	case nHost:
@@ -488,6 +491,11 @@ func (ev *ev) inputsOf(e *Expr, s *bind) (res, bool) {
 			continue
 		}
 		if _, ok := ev.views[name]; !ok {
+			return res{st: stPending}, true
+		}
+	}
+	for _, t := range e.Tallies {
+		if slices.ContainsFunc(ev.pendingTallies, func(p string) bool { return tallyReads(t, p) }) {
 			return res{st: stPending}, true
 		}
 	}

@@ -1,8 +1,8 @@
 // The cluster data of the pickers, from the app's own stores and Session. The
 // controls know only FormSources, so nothing else here reaches the transport.
-import {fromJson, type JsonValue} from "@bufbuild/protobuf";
+import {create, fromJson, type JsonValue} from "@bufbuild/protobuf";
 import {GetSchema} from "$api/github.com/Vilsol/klados/internal/services/schemaservice.js";
-import {FilterTerm_Field, ViewQuerySchema} from "../../../../gen/klados/v1/realtime_pb";
+import {FilterTerm_Field, FilterTermSchema, ViewQuerySchema} from "../../../../gen/klados/v1/realtime_pb";
 import type {RealtimeClient, Scheduler} from "$lib/realtime/client";
 import {ViewStore} from "$lib/realtime/view-store.svelte";
 import {clusterStore} from "$lib/stores/cluster.svelte";
@@ -41,7 +41,7 @@ export class ObjectSource implements PickSource {
     const v = this.#view;
     const terms = [...(v.filter?.terms ?? [])];
     if (text.trim() !== "") {
-      terms.push({$typeName: "klados.v1.FilterTerm", field: FilterTerm_Field.NAME, value: text.trim(), negated: false});
+      terms.push(create(FilterTermSchema, {field: FilterTerm_Field.NAME, value: text.trim()}));
     }
     this.#store.open({
       context: v.context,

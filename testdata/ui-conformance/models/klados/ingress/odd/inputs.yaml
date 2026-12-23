@@ -1,0 +1,6 @@
+object: klados/ingress.json
+patch:
+  spec:
+    defaultBackend: null
+    rules: [{host: a.example.com, http: {paths: [{}, {path: /x, backend: {service: {name: web}}}]}}, {host: b.example.com, http: {paths: []}}]
+    tls: [{}]

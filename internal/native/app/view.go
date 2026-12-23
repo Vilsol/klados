@@ -33,12 +33,13 @@ func (a *App) view(w *gui.Window) gui.View {
 		a.sideWidth = min(max(a.sideWidth, minSide), maxSide)
 		a.room -= a.sideWidth + gripWidth
 	}
+	a.term.shells.Hide()
 	a.keepFocus(w)
 	a.settleQuestion(w)
 	content := []gui.View{a.header(w, c), look.Rule(c)}
 	// A page in place of the list says it, and has the button.
 	_, instead := a.sh.Page()
-	if b := a.sh.Banner(); b.Text != "" && (!instead || a.yaml != nil) {
+	if b := a.sh.Banner(); b.Text != "" && (!instead || a.page != nil) {
 		content = append(content, a.banner(b, c))
 	}
 	if a.modal() {
@@ -46,7 +47,7 @@ func (a *App) view(w *gui.Window) gui.View {
 	}
 	return gui.Column(gui.ContainerCfg{
 		Sizing: gui.FillFill, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
-		Content: append(append(content, a.body(w, c), look.Rule(c), a.status(w, c)), a.overlays(w, c)...),
+		Content: append(append(content, a.body(w, c), look.Rule(c), a.status(w, c)), append(a.overlays(w, c), a.toasts.Views(w)...)...),
 	})
 }
 
@@ -171,6 +172,7 @@ func (a *App) status(w *gui.Window, c *look.Colors) gui.View {
 	} else {
 		content = append(content, look.Small(counted(len(snap.Contexts), "cluster"), c.Muted))
 	}
+	content = append(content, a.openShellsLink(w, c)...)
 	if said := a.sh.Said(); said != "" {
 		content = append(content, gui.Row(gui.ContainerCfg{
 			ID: "status:said", Sizing: gui.FitFit, Padding: gui.NewPadding(0, 0, 0, 10), SizeBorder: gui.NoBorder, A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive,
@@ -205,7 +207,7 @@ func (a *App) body(w *gui.Window, c *look.Colors) gui.View {
 		parts = append(parts, a.sidebar(w, c, a.sideWidth), a.gripView("side:grip", c, func(x float32) { a.sideWidth = x - gripWidth/2 }))
 	}
 	main := a.main(w, c)
-	if a.yaml == nil {
+	if a.page == nil {
 		return row(append(parts, main)...)
 	}
 	if !a.beside() {

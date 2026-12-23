@@ -1,0 +1,43 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "ingress",
+  "label": "Rules",
+  "blocks": [
+    {
+      "t": "fields",
+      "k": "0",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "Default Backend",
+          "value": {
+            "t": "ref",
+            "text": "fallback:80",
+            "ref": {
+              "gvr": "core.v1.services",
+              "namespace": "shop",
+              "name": "fallback",
+              "text": "fallback:80"
+            },
+            "copy": "fallback:80"
+          }
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "1",
+      "title": "Rules",
+      "blocks": [
+        {
+          "t": "repeat",
+          "k": "1.0",
+          "total": 0,
+          "items": [],
+          "empty": "No rules"
+        }
+      ]
+    }
+  ]
+}

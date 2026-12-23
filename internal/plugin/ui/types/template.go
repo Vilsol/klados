@@ -85,6 +85,9 @@ type Action struct {
 	// patch: the change.
 	Patch *PatchSpec `json:"patch,omitempty"`
 
+	// openPanel: the port to forward.
+	Port *CelInt `json:"port,omitempty"`
+
 	// refresh: data sources to run again.
 	Refresh RefreshTargets `json:"refresh,omitempty"`
 
@@ -386,7 +389,7 @@ type Block struct {
 	Key *Cel `json:"key,omitempty"`
 
 	// code, diff: the syntax.
-	Language *CodeLanguage `json:"language,omitempty"`
+	Language *CodeBlockLanguage `json:"language,omitempty"`
 
 	// diff: the left title.
 	LeftLabel *Text `json:"leftLabel,omitempty"`
@@ -465,6 +468,9 @@ type Block struct {
 
 	// timeline.
 	Timeline *TimelineSpec `json:"timeline,omitempty"`
+
+	// code: what the text is.
+	Title *Text `json:"title,omitempty"`
 
 	// text: its tone.
 	Tone *Tone `json:"tone,omitempty"`
@@ -1165,6 +1171,48 @@ func (j *ChipItem) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+type CodeBlockLanguage string
+
+const CodeBlockLanguageAuto CodeBlockLanguage = "auto"
+const CodeBlockLanguageIni CodeBlockLanguage = "ini"
+const CodeBlockLanguageJson CodeBlockLanguage = "json"
+const CodeBlockLanguageLog CodeBlockLanguage = "log"
+const CodeBlockLanguageShell CodeBlockLanguage = "shell"
+const CodeBlockLanguageText CodeBlockLanguage = "text"
+const CodeBlockLanguageToml CodeBlockLanguage = "toml"
+const CodeBlockLanguageYaml CodeBlockLanguage = "yaml"
+
+var enumValues_CodeBlockLanguage = []interface{}{
+	"yaml",
+	"json",
+	"toml",
+	"shell",
+	"ini",
+	"text",
+	"log",
+	"auto",
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (j *CodeBlockLanguage) UnmarshalJSON(value []byte) error {
+	var v string
+	if err := json.Unmarshal(value, &v); err != nil {
+		return err
+	}
+	var ok bool
+	for _, expected := range enumValues_CodeBlockLanguage {
+		if reflect.DeepEqual(v, expected) {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return fmt.Errorf("invalid value (expected one of %#v): %#v", enumValues_CodeBlockLanguage, v)
+	}
+	*j = CodeBlockLanguage(v)
+	return nil
+}
+
 type CodeLanguage string
 
 const CodeLanguageIni CodeLanguage = "ini"
@@ -1393,7 +1441,7 @@ type DataShared struct {
 // One input of a template (section 3.4): exactly one of fn, lookup, lookupAll,
 // metric or const, plus when.
 type DataSource struct {
-	// fn: arguments, each one CEL expression.
+	// fn and the filter of lookupAll: arguments, each one CEL expression.
 	Args *CelArgs `json:"args,omitempty"`
 
 	// A literal value.
@@ -3075,6 +3123,10 @@ type Lookup struct {
 
 // Objects of a kind, filtered; needs list and watch on it.
 type LookupAll struct {
+	// Only objects for which this is true, before max. Reads the object as item, and
+	// args; nothing else.
+	Filter *CelBool `json:"filter,omitempty"`
+
 	// The kind.
 	Gvr Gvr `json:"gvr"`
 
@@ -4751,8 +4803,8 @@ type UiV1Json struct {
 	// The content of overviewField, listColumn, statusBar and headerWidget.
 	Value Value `json:"value,omitempty"`
 
-	// Live lists of other objects, readable as views.<name> ({count, facets, state})
-	// and usable as table and list sources (section 4.6.1).
+	// Live lists of other objects, readable as views.<name> ({count, facets, sums,
+	// missing, state}) and usable as table and list sources (section 4.6.1).
 	Views *map[string]View `json:"views,omitempty"`
 
 	// Whether the contribution appears at all, for this object or page.
@@ -5089,10 +5141,11 @@ func (j *ValueShared) UnmarshalJSON(value []byte) error {
 }
 
 // A host realtime View (section 4.6.1). Scope fields may read the panel's object
-// and become constant filter terms; filter and facets read only the row and are
-// cells.
+// and become constant filter terms; filter, facets and sums read only the row and
+// are cells.
 type View struct {
-	// Counts by value: views.<v>.facets.<name> is a map of value to count (top 50).
+	// Counts by value: views.<v>.facets.<name> is a map of value to count (top 50);
+	// views.<v>.missing.<name> is how many rows it leaves out.
 	Facets *map[string]Cel `json:"facets,omitempty"`
 
 	// Only selectors the engine allow-lists, such as
@@ -5116,6 +5169,11 @@ type View struct {
 
 	// Only objects this UID owns.
 	OwnerUid *CelString `json:"ownerUid,omitempty"`
+
+	// Sums over the rows of a number or a quantity: views.<v>.sums.<name>, exact, a
+	// quantity when one of them is; views.<v>.missing.<name> is how many rows it
+	// leaves out.
+	Sums *map[string]CelQuantity `json:"sums,omitempty"`
 }
 
 // UnmarshalJSON implements json.Unmarshaler.

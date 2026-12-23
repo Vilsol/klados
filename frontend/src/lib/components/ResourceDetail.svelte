@@ -17,24 +17,13 @@
   import OverviewPanel from "./panels/OverviewPanel.svelte";
   import LabelsAnnotationsPanel from "./panels/LabelsAnnotationsPanel.svelte";
   import ContainersPanel from "./panels/ContainersPanel.svelte";
-  import DeploymentPanel from "./panels/DeploymentPanel.svelte";
   import LogsPanel from "./panels/LogsPanel.svelte";
   import TerminalPanel from "./panels/TerminalPanel.svelte";
   import AggregateLogsPanel from "./panels/AggregateLogsPanel.svelte";
-  import ServicePanel from "./panels/ServicePanel.svelte";
-  import IngressPanel from "./panels/IngressPanel.svelte";
-  import ConfigMapPanel from "./panels/ConfigMapPanel.svelte";
-  import NodePanel from "./panels/NodePanel.svelte";
   import NodeDrainTab from "./panels/NodeDrainTab.svelte";
-  import RulesPanel from "./panels/RulesPanel.svelte";
-  import BindingPanel from "./panels/BindingPanel.svelte";
-  import ServiceAccountPanel from "./panels/ServiceAccountPanel.svelte";
   import CSICapabilitiesPanel from "./panels/CSICapabilitiesPanel.svelte";
   import CRDPanel from "./panels/CRDPanel.svelte";
   import CRDSchemaPanel from "./panels/CRDSchemaPanel.svelte";
-  import EndpointSlicePanel from "./panels/EndpointSlicePanel.svelte";
-  import NetworkPolicyPanel from "./panels/NetworkPolicyPanel.svelte";
-  import WebhookConfigPanel from "./panels/WebhookConfigPanel.svelte";
   import MetadataPanel from "./panels/MetadataPanel.svelte";
   import DriftPanel from "./panels/DriftPanel.svelte";
   import ActionsToolbar from "./panels/ActionsToolbar.svelte";
@@ -57,26 +46,15 @@
     ["events", LiveEventsPanel as PanelComponent],
     ["labels", LabelsAnnotationsPanel as PanelComponent],
     ["containers", ContainersPanel as PanelComponent],
-    ["deployment-detail", DeploymentPanel as PanelComponent],
     ["logs", LogsPanel as PanelComponent],
     ["terminal", TerminalPanel as PanelComponent],
     ["aggregate-logs", AggregateLogsPanel as PanelComponent],
-    ["service", ServicePanel as PanelComponent],
-    ["ingress", IngressPanel as PanelComponent],
-    ["configmap", ConfigMapPanel as PanelComponent],
     ["secret", LiveSecretPanel as PanelComponent],
-    ["node", NodePanel as PanelComponent],
     ["drain", NodeDrainTab as PanelComponent],
-    ["rules", RulesPanel as PanelComponent],
-    ["binding", BindingPanel as PanelComponent],
-    ["serviceaccount", ServiceAccountPanel as PanelComponent],
     ["csi-capabilities", CSICapabilitiesPanel as PanelComponent],
     ["crd", CRDPanel as PanelComponent],
     ["crd-schema", CRDSchemaPanel as PanelComponent],
     ["metrics", MetricsTab as PanelComponent],
-    ["netpol", NetworkPolicyPanel as PanelComponent],
-    ["endpointslice", EndpointSlicePanel as PanelComponent],
-    ["webhooks", WebhookConfigPanel as PanelComponent],
     ["metadata", MetadataPanel as PanelComponent],
     ["drift", DriftPanel as PanelComponent],
     ["related", LiveRelatedPanel as PanelComponent],
@@ -387,15 +365,13 @@
           </div>
         {:else if panel === 'containers'}
           <div class="overflow-auto h-full"><PanelCmp {obj} {ctxName} {onopenresource} onopencontainer={openContainer} /></div>
-        {:else if panel === 'deployment-detail'}
-          <div class="overflow-auto h-full"><PanelCmp {obj} /></div>
         {:else if panel === 'aggregate-logs'}
           <PanelCmp {obj} {ctxName} {namespace} {name} initialContainer={panelContainer} />
         {:else if panel === 'service'}
           <PanelCmp {obj} {ctxName} />
-        {:else if panel === 'ingress' || panel === 'configmap' || panel === 'secret' || panel === 'node' || panel === 'rules'}
+        {:else if panel === 'configmap' || panel === 'secret'}
           <div class="overflow-auto h-full"><PanelCmp {obj} /></div>
-        {:else if panel === 'serviceaccount' || panel === 'binding'}
+        {:else if panel === 'serviceaccount'}
           <div class="overflow-auto h-full"><PanelCmp {obj} {ctxName} /></div>
         {:else if panel === 'csi-capabilities'}
           <div class="overflow-auto h-full"><PanelCmp {obj} {ctxName} /></div>
@@ -405,9 +381,7 @@
           <div class="h-full"><PanelCmp {obj} /></div>
         {:else if panel === 'metrics'}
           <PanelCmp {obj} {ctxName} {gvr} {namespace} {name} />
-        {:else if panel === 'endpointslice'}
-          <div class="overflow-auto h-full"><PanelCmp {obj} {ctxName} /></div>
-        {:else if panel === 'netpol' || panel === 'webhooks' || panel === 'metadata'}
+        {:else if panel === 'metadata'}
           <div class="overflow-auto h-full"><PanelCmp {obj} /></div>
         {:else if panel === 'related'}
           <div class="overflow-auto h-full"><PanelCmp {obj} contextName={ctxName} {onopenresource} /></div>

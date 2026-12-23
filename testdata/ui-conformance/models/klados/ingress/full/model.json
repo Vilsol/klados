@@ -1,0 +1,421 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "ingress",
+  "label": "Rules",
+  "blocks": [
+    {
+      "t": "fields",
+      "k": "0",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "Default Backend",
+          "value": {
+            "t": "ref",
+            "text": "fallback:80",
+            "ref": {
+              "gvr": "core.v1.services",
+              "namespace": "shop",
+              "name": "fallback",
+              "text": "fallback:80"
+            },
+            "copy": "fallback:80"
+          }
+        }
+      ]
+    },
+    {
+      "t": "section",
+      "k": "1",
+      "title": "Rules",
+      "blocks": [
+        {
+          "t": "repeat",
+          "k": "1.0",
+          "total": 4,
+          "items": [
+            {
+              "k": "0",
+              "blocks": [
+                {
+                  "t": "card",
+                  "k": "1.0[0].0",
+                  "title": "shop.example.com",
+                  "blocks": [
+                    {
+                      "t": "table",
+                      "k": "1.0[0].0.0",
+                      "source": "rows",
+                      "total": 3,
+                      "columns": [
+                        {
+                          "id": "path",
+                          "label": "Path",
+                          "align": "start",
+                          "width": "auto"
+                        },
+                        {
+                          "id": "type",
+                          "label": "Type",
+                          "align": "start",
+                          "width": "auto"
+                        },
+                        {
+                          "id": "backend",
+                          "label": "Backend",
+                          "align": "start",
+                          "width": "auto"
+                        }
+                      ],
+                      "rows": [
+                        {
+                          "k": "0",
+                          "cells": [
+                            {
+                              "t": "text",
+                              "text": "/cart",
+                              "mono": true,
+                              "maxLines": 0,
+                              "sort": "/cart"
+                            },
+                            {
+                              "t": "text",
+                              "text": "Prefix",
+                              "sort": "Prefix"
+                            },
+                            {
+                              "t": "ref",
+                              "text": "cart:http",
+                              "ref": {
+                                "gvr": "core.v1.services",
+                                "namespace": "shop",
+                                "name": "cart",
+                                "text": "cart:http"
+                              },
+                              "sort": "cart:http"
+                            }
+                          ]
+                        },
+                        {
+                          "k": "1",
+                          "cells": [
+                            {
+                              "t": "text",
+                              "text": "/",
+                              "mono": true,
+                              "maxLines": 0,
+                              "sort": "/"
+                            },
+                            {
+                              "t": "text",
+                              "text": "Prefix",
+                              "sort": "Prefix"
+                            },
+                            {
+                              "t": "ref",
+                              "text": "web:8080",
+                              "ref": {
+                                "gvr": "core.v1.services",
+                                "namespace": "shop",
+                                "name": "web",
+                                "text": "web:8080"
+                              },
+                              "sort": "web:8080"
+                            }
+                          ]
+                        },
+                        {
+                          "k": "2",
+                          "cells": [
+                            {
+                              "t": "text",
+                              "text": "/assets",
+                              "mono": true,
+                              "maxLines": 0,
+                              "sort": "/assets"
+                            },
+                            {
+                              "t": "text",
+                              "text": "Exact",
+                              "sort": "Exact"
+                            },
+                            {
+                              "t": "ref",
+                              "text": "StorageBucket/assets",
+                              "ref": {
+                                "group": "example.com",
+                                "kind": "StorageBucket",
+                                "namespace": "shop",
+                                "name": "assets",
+                                "text": "StorageBucket/assets"
+                              },
+                              "sort": "StorageBucket/assets"
+                            }
+                          ]
+                        }
+                      ],
+                      "search": false,
+                      "select": "none",
+                      "empty": "Nothing to show"
+                    }
+                  ],
+                  "actions": [
+                    {
+                      "t": "action",
+                      "k": "1.0[0].0:open",
+                      "id": "open",
+                      "label": "Open",
+                      "kind": "external",
+                      "intent": "default",
+                      "mutates": false,
+                      "url": "https://shop.example.com",
+                      "safe": true
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "k": "1",
+              "blocks": [
+                {
+                  "t": "card",
+                  "k": "1.0[1].0",
+                  "title": "*.preview.example.com",
+                  "blocks": [
+                    {
+                      "t": "table",
+                      "k": "1.0[1].0.0",
+                      "source": "rows",
+                      "total": 1,
+                      "columns": [
+                        {
+                          "id": "path",
+                          "label": "Path",
+                          "align": "start",
+                          "width": "auto"
+                        },
+                        {
+                          "id": "type",
+                          "label": "Type",
+                          "align": "start",
+                          "width": "auto"
+                        },
+                        {
+                          "id": "backend",
+                          "label": "Backend",
+                          "align": "start",
+                          "width": "auto"
+                        }
+                      ],
+                      "rows": [
+                        {
+                          "k": "0",
+                          "cells": [
+                            {
+                              "t": "text",
+                              "text": "/",
+                              "mono": true,
+                              "maxLines": 0,
+                              "sort": "/"
+                            },
+                            {
+                              "t": "text",
+                              "text": "ImplementationSpecific",
+                              "sort": "ImplementationSpecific"
+                            },
+                            {
+                              "t": "ref",
+                              "text": "preview:80",
+                              "ref": {
+                                "gvr": "core.v1.services",
+                                "namespace": "shop",
+                                "name": "preview",
+                                "text": "preview:80"
+                              },
+                              "sort": "preview:80"
+                            }
+                          ]
+                        }
+                      ],
+                      "search": false,
+                      "select": "none",
+                      "empty": "Nothing to show"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "k": "2",
+              "blocks": [
+                {
+                  "t": "card",
+                  "k": "1.0[2].0",
+                  "title": "*",
+                  "blocks": [
+                    {
+                      "t": "table",
+                      "k": "1.0[2].0.0",
+                      "source": "rows",
+                      "total": 1,
+                      "columns": [
+                        {
+                          "id": "path",
+                          "label": "Path",
+                          "align": "start",
+                          "width": "auto"
+                        },
+                        {
+                          "id": "type",
+                          "label": "Type",
+                          "align": "start",
+                          "width": "auto"
+                        },
+                        {
+                          "id": "backend",
+                          "label": "Backend",
+                          "align": "start",
+                          "width": "auto"
+                        }
+                      ],
+                      "rows": [
+                        {
+                          "k": "0",
+                          "cells": [
+                            {
+                              "t": "text",
+                              "text": "/healthz",
+                              "mono": true,
+                              "maxLines": 0,
+                              "sort": "/healthz"
+                            },
+                            {
+                              "t": "text",
+                              "text": "Exact",
+                              "sort": "Exact"
+                            },
+                            {
+                              "t": "ref",
+                              "text": "web:8080",
+                              "ref": {
+                                "gvr": "core.v1.services",
+                                "namespace": "shop",
+                                "name": "web",
+                                "text": "web:8080"
+                              },
+                              "sort": "web:8080"
+                            }
+                          ]
+                        }
+                      ],
+                      "search": false,
+                      "select": "none",
+                      "empty": "Nothing to show"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "k": "3",
+              "blocks": [
+                {
+                  "t": "card",
+                  "k": "1.0[3].0",
+                  "title": "parked.example.com",
+                  "blocks": [],
+                  "actions": [
+                    {
+                      "t": "action",
+                      "k": "1.0[3].0:open",
+                      "id": "open",
+                      "label": "Open",
+                      "kind": "external",
+                      "intent": "default",
+                      "mutates": false,
+                      "url": "https://parked.example.com",
+                      "safe": true
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "t": "table",
+      "k": "2",
+      "source": "rows",
+      "title": "TLS",
+      "total": 2,
+      "columns": [
+        {
+          "id": "secret",
+          "label": "Secret",
+          "align": "start",
+          "width": "auto"
+        },
+        {
+          "id": "hosts",
+          "label": "Hosts",
+          "align": "start",
+          "width": "auto"
+        }
+      ],
+      "rows": [
+        {
+          "k": "0",
+          "cells": [
+            {
+              "t": "text",
+              "text": "shop-tls",
+              "mono": true,
+              "maxLines": 0,
+              "sort": "shop-tls"
+            },
+            {
+              "t": "chips",
+              "items": [
+                {
+                  "text": "shop.example.com"
+                },
+                {
+                  "text": "*.preview.example.com"
+                }
+              ],
+              "sort": "shop.example.com, *.preview.example.com"
+            }
+          ]
+        },
+        {
+          "k": "1",
+          "cells": [
+            {
+              "t": "text",
+              "state": "empty",
+              "mono": true,
+              "maxLines": 0,
+              "empty": "—"
+            },
+            {
+              "t": "chips",
+              "items": [
+                {
+                  "text": "parked.example.com"
+                }
+              ],
+              "sort": "parked.example.com"
+            }
+          ]
+        }
+      ],
+      "search": false,
+      "select": "none",
+      "empty": "Nothing to show"
+    }
+  ]
+}

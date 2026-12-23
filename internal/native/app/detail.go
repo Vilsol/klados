@@ -1,0 +1,453 @@
+package app
+
+import (
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/go-gui-org/go-gui/gui"
+
+	"github.com/Vilsol/klados/internal/native/look"
+	"github.com/Vilsol/klados/internal/native/widgets/podlogs"
+	"github.com/Vilsol/klados/internal/native/widgets/podshell"
+	"github.com/Vilsol/klados/internal/native/widgets/yamlview"
+	"github.com/Vilsol/klados/internal/ui/detail"
+	"github.com/Vilsol/klados/internal/ui/list"
+	"github.com/Vilsol/klados/internal/ui/shell"
+	core "github.com/Vilsol/klados/internal/ui/yamlview"
+)
+
+// tab is what an open object shows below its name.
+type tab interface {
+	// HasText says whether there is something to give the keyboard to, and
+	// FocusID what that is.
+	HasText() bool
+	FocusID() string
+	Focus(*gui.Window)
+	Types(*gui.Window) bool
+	Escape(*gui.Window) bool
+	Shortcut(*gui.Event, *gui.Window) bool
+	View(*gui.Window) gui.View
+}
+
+// noTab stands in for the tab of an object whose kind is not known yet.
+type noTab struct{}
+
+func (noTab) HasText() bool                         { return false }
+func (noTab) FocusID() string                       { return objectPane }
+func (noTab) Focus(w *gui.Window)                   { w.SetFocus(objectPane) }
+func (noTab) Types(*gui.Window) bool                { return false }
+func (noTab) Escape(*gui.Window) bool               { return false }
+func (noTab) Shortcut(*gui.Event, *gui.Window) bool { return false }
+func (noTab) View(*gui.Window) gui.View             { return box(gui.FillFill, look.Current().Bg) }
+
+// page is an open object with its tabs. Each is opened when it is first shown,
+// and closed with the page.
+type page struct {
+	o    *shell.Object
+	n    int // of the pages of the window: no two share an ID, nor a place
+	tabs []detail.Tab
+	open map[string]tab
+	on   string // the one that is shown
+	was  string // the one before
+	edit bool   // the YAML, which is open, is to be edited once it was read
+}
+
+func (p *page) has(id string) bool {
+	return p != nil && slices.ContainsFunc(p.tabs, func(t detail.Tab) bool { return t.ID == id })
+}
+
+// logsTab is what the logs of every pod share.
+type logsTab struct {
+	view  *podlogs.View // of the pod on screen, once it was shown
+	shown podlogs.Shown
+}
+
+// holding is how long what was on screen stays while what the user went to
+// loads: most is there sooner, and then nothing flashes.
+const holding = 100 * time.Millisecond
+
+// held is what stays on screen meanwhile.
+type held struct {
+	page  *page
+	tab   tab
+	until time.Time
+}
+
+// tab is the one that is shown of the open object.
+func (a *App) tab() tab {
+	if a.page != nil {
+		if t := a.page.open[a.page.on]; t != nil {
+			return t
+		}
+	}
+	return noTab{}
+}
+
+func (a *App) logsShown() bool { return a.page != nil && a.page.on == detail.Logs }
+
+// showPage makes the page that of the open object.
+func (a *App) showPage(w *gui.Window) {
+	o := a.sh.Object()
+	if p := a.page; p != nil && p.o != o {
+		if a.yaml != nil && a.yaml.Model.Unsaved() {
+			a.orphaned(w, a.yaml, p.o)
+		}
+		if o != nil {
+			a.hold(w, p, a.tab())
+		} else {
+			p.close()
+			a.release()
+		}
+		a.page, a.yaml, a.logs.view, a.term.view = nil, nil, nil, nil
+	}
+	if o == nil {
+		return
+	}
+	if a.page == nil {
+		a.pages++
+		a.page = &page{o: o, n: a.pages, open: map[string]tab{}}
+	}
+	p := a.page
+	if o.Detail.Descriptor == nil {
+		return
+	}
+	p.tabs = a.tabsOf(o.Detail.Descriptor)
+	if !p.has(p.on) {
+		on := a.chosen[o.ID.GVR]
+		if !p.has(on) {
+			on = p.tabs[0].ID
+		}
+		a.show(w, on)
+	}
+}
+
+// show makes a tab the one on screen.
+func (a *App) show(w *gui.Window, id string) {
+	p := a.page
+	if p.on != "" && p.open[p.on] != nil && a.held.page == nil {
+		a.hold(w, p, p.open[p.on])
+	}
+	p.was, p.on, p.edit = p.on, id, false
+	if p.open[id] == nil {
+		p.open[id] = a.openTab(w, p, p.tabs[slices.IndexFunc(p.tabs, func(t detail.Tab) bool { return t.ID == id })])
+	}
+	w.InvalidateLayout()
+}
+
+// openTab opens a tab. Those that are none of the window's own are panels.
+func (a *App) openTab(w *gui.Window, p *page, t detail.Tab) tab {
+	switch t.ID {
+	case detail.YAML:
+		a.yaml = a.openYAML(w, p.o)
+		return a.yaml
+	case detail.Logs:
+		return a.openLogs(w, p)
+	case detail.Terminal:
+		a.term.view = a.term.shells.Tab(p.o.Ctx, p.o.Ref)
+		return a.term.view
+	}
+	return a.openPanel(p, t)
+}
+
+func (a *App) openLogs(w *gui.Window, p *page) *podlogs.View {
+	a.logs.view = podlogs.Open(p.o.Ctx, w, a.b, p.o.Ref, podlogs.Options{ID: logsID, Shown: &a.logs.shown, Changed: func() {
+		if a.page == p && a.logsShown() {
+			w.InvalidateLayout()
+		}
+	}})
+	return a.logs.view
+}
+
+// close ends what the page has open; that its object is not on screen any more
+// ended the rest.
+func (p *page) close() {
+	for _, t := range p.open {
+		if t, ok := t.(*panelTab); ok {
+			t.close()
+		}
+	}
+}
+
+// choose shows the tab that the user wants to see, of this object and of the
+// next ones of its kind, and gives it the keyboard.
+func (a *App) choose(w *gui.Window, id string) {
+	// The bar may still be that of the object before, while this one loads.
+	loads := a.page != nil && len(a.page.tabs) == 0
+	if !loads && !a.page.has(id) {
+		return
+	}
+	a.chosen[a.page.o.ID.GVR] = id
+	if !loads && id != a.page.on {
+		a.show(w, id)
+	}
+	a.enter(w)
+}
+
+// enter gives the tab the keyboard, now or once there is something in it.
+func (a *App) enter(w *gui.Window) {
+	w.SetFocus(objectPane)
+	a.entering = true
+	w.InvalidateLayout()
+}
+
+// hold keeps what is on screen for a moment.
+func (a *App) hold(w *gui.Window, p *page, t tab) {
+	if a.held.page != nil {
+		if p != a.held.page {
+			p.close() // it was never drawn
+		}
+		return
+	}
+	a.held = held{page: p, tab: t, until: a.now().Add(holding)}
+	time.AfterFunc(holding, func() { w.QueueCommand(func(w *gui.Window) { w.InvalidateLayout() }) })
+}
+
+func (a *App) release() {
+	if p := a.held.page; p != nil && p != a.page {
+		p.close()
+	}
+	a.held = held{}
+}
+
+// settled says whether a tab shows what it is there for, or why not.
+func settled(t tab) bool {
+	switch t := t.(type) {
+	case noTab:
+		return false
+	case *yamlview.View:
+		return t.HasText() || t.Model.Body() == core.Failed
+	case *panelTab:
+		return t.settled()
+	case *podshell.Tab:
+		return t.Settled()
+	}
+	return t.HasText()
+}
+
+// stepTab goes to the tab beside the one that is shown.
+func (a *App) stepTab(w *gui.Window, by int) {
+	tabs := a.page.tabs
+	at := slices.IndexFunc(tabs, func(t detail.Tab) bool { return t.ID == a.page.on })
+	a.choose(w, tabs[(at+by+len(tabs))%len(tabs)].ID)
+}
+
+func (a *App) hasTabs() bool { return a.page != nil && len(a.page.tabs) > 1 }
+
+const tabID = "object:tab-"
+
+// onTabKey handles the keys on the bar: the arrows go from tab to tab, and the
+// keyboard stays there.
+func (a *App) onTabKey(e *gui.Event, w *gui.Window) bool {
+	if !strings.HasPrefix(w.FocusID(), tabID) || !a.hasTabs() || e.Modifiers != 0 {
+		return false
+	}
+	tabs := a.page.tabs
+	at := slices.IndexFunc(tabs, func(t detail.Tab) bool { return tabID+t.ID == w.FocusID() })
+	switch e.KeyCode {
+	case gui.KeyLeft:
+		at = max(at-1, 0)
+	case gui.KeyRight:
+		at = min(at+1, len(tabs)-1)
+	case gui.KeyHome:
+		at = 0
+	case gui.KeyEnd:
+		at = len(tabs) - 1
+	default:
+		return false
+	}
+	a.choose(w, tabs[at].ID)
+	a.entering = false
+	w.SetFocus(tabID + tabs[at].ID)
+	return true
+}
+
+// tabBar is the bar to choose one, if there is more than one.
+func (a *App) tabBar(p *page, on string, c *look.Colors, width float32) []gui.View {
+	if len(p.tabs) < 2 {
+		return nil
+	}
+	items := make([]gui.View, len(p.tabs))
+	for i, t := range p.tabs {
+		line, ink, state := c.Bg, c.Muted, gui.AccessStateNone
+		if t.ID == on {
+			line, ink, state = c.Accent, c.Fg, gui.AccessStateSelected
+		}
+		clear := c.Bg.WithOpacity(0)
+		items[i] = gui.Column(gui.ContainerCfg{
+			Sizing: gui.FitFit, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Content: []gui.View{
+				gui.Button(gui.ButtonCfg{
+					ID: tabID + t.ID, Padding: gui.NewPadding(4, 12, 4, 12), SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(3), A11YRole: gui.AccessRoleTabItem, A11YState: state,
+					Colors:  gui.ColorSet{Base: clear, Hover: c.Hover, Click: c.Hover, Focus: clear, Border: clear, BorderFocus: c.Accent},
+					A11YCfg: gui.A11YCfg{A11YLabel: t.Label}, Content: []gui.View{look.Small(t.Label, ink)},
+					OnClick: func(ctx gui.EventCtx) {
+						a.choose(ctx.Window, t.ID)
+						ctx.Consume()
+					},
+				}),
+				gui.Row(gui.ContainerCfg{Sizing: gui.FillFixed, Height: 2, Color: line, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0)}),
+			},
+		})
+	}
+	return []gui.View{gui.Wrap(gui.ContainerCfg{
+		ID: "object:tabs", Sizing: gui.FixedFit, Width: width, Padding: gui.NewPadding(0, 8, 0, 4), Spacing: gui.SpacingPx(2), SizeBorder: gui.NoBorder,
+		A11YRole: gui.AccessRoleTab, A11YCfg: gui.A11YCfg{A11YLabel: "What to show of the " + strings.ToLower(p.o.Kind)}, Content: items,
+	})}
+}
+
+// object is the open one: its name, where it belongs, and one of its tabs. For
+// a moment it is still what was there before, while the next one loads.
+func (a *App) object(w *gui.Window, c *look.Colors, width float32) gui.View {
+	p, t := a.page, a.tab()
+	view := a.tabView(w, t, width)
+	if a.held.page != nil {
+		if !settled(t) && a.now().Before(a.held.until) {
+			held := a.held
+			on := held.page.on
+			if held.page == p {
+				on = p.on // the bar follows at once
+			}
+			return a.pane(w, c, held.page, on, a.tabView(w, held.tab, width), width)
+		}
+		a.release()
+	}
+	for _, other := range p.open {
+		if other, ok := other.(*panelTab); ok && other != t {
+			other.rest()
+		}
+	}
+	if p.edit && a.yaml.HasText() {
+		p.edit = false
+		w.QueueCommand(a.yaml.Edit)
+	}
+	if a.entering && t.HasText() {
+		a.entering = false
+		if w.FocusID() == objectPane {
+			w.QueueCommand(t.Focus)
+		}
+	}
+	return a.pane(w, c, p, p.on, view, width)
+}
+
+// tabView is a tab in the room there is.
+func (a *App) tabView(w *gui.Window, t tab, width float32) gui.View {
+	switch t := t.(type) {
+	case *yamlview.View:
+		t.Width = width
+	case *podlogs.View:
+		t.Width = width
+		t.SetFontSize(a.term.shells.Size())
+	case *podshell.Tab:
+		t.Width = width
+	case *panelTab:
+		t.width = width
+	}
+	return t.View(w)
+}
+
+// pane is an object on screen.
+func (a *App) pane(w *gui.Window, c *look.Colors, p *page, on string, content gui.View, width float32) gui.View {
+	o := p.o
+	full, says := "Full page", "Give the object the whole page"
+	if a.sh.Place().Full {
+		full, says = "Beside the list", "Put the object beside the list"
+	}
+	name := look.Cut(w, o.ID.Name, 14, true, max(width-250, 80))
+	head := []gui.View{
+		look.Strong(name, c.Fg, 14),
+		look.Button{ID: "object:copy", Label: "Copy name", Bare: true, Do: func(w *gui.Window) { w.SetClipboard(o.ID.Name) }}.View(c),
+		look.Gap(),
+	}
+	if a.room >= narrowContent {
+		head = append(head, look.Button{ID: "object:full", Label: full, Says: says, Do: func(*gui.Window) { a.sh.SetFull(!a.sh.Place().Full) }}.View(c))
+	}
+	head = append(head, look.Button{ID: "object:close", Icon: gui.IconClose, Says: "Close the object", Bare: true, Do: func(*gui.Window) { a.sh.CloseObject() }}.View(c))
+
+	where := []gui.View{look.Small(o.Kind, c.Muted)}
+	link := func(id, label, says string, to shell.ObjectID) {
+		if to == (shell.ObjectID{}) {
+			where = append(where, look.Small(label, c.Muted))
+			return
+		}
+		where = append(where, a.link("object:"+id, label, says, c, func() { a.sh.OpenObject(to) }))
+	}
+	if ns := o.ID.Namespace; ns != "" {
+		where = append(where, look.Small("in", c.Muted))
+		link("namespace", look.Cut(w, ns, 12, false, width/3), "Namespace "+ns, shell.ObjectID{GVR: "core.v1.namespaces", Name: ns})
+	}
+	for _, own := range a.sh.OwnersOf(o) {
+		where = append(where, look.Small("of", c.Muted))
+		link("owner-"+own.Kind+"-"+own.Name, look.Cut(w, own.Kind+" "+own.Name, 12, false, width/2), "Owner "+own.Kind+" "+own.Name, own.ID)
+	}
+	line := func(height float32, content []gui.View) gui.View {
+		return gui.Row(gui.ContainerCfg{
+			Sizing: gui.FillFixed, Height: height, Padding: gui.NewPadding(0, 8, 0, 12), Spacing: gui.SpacingPx(6), SizeBorder: gui.NoBorder,
+			VAlign: gui.VAlignMiddle, Clip: true, Content: content,
+		})
+	}
+	parts := []gui.View{line(34, head), line(24, where)}
+	if text, tone := a.pageNote(o); text != "" {
+		parts = append(parts, note("object:note", text, tone, c))
+	}
+	return gui.Column(gui.ContainerCfg{
+		ID: objectPane, Focusable: true, FocusSkip: true, Sizing: gui.FixedFill, Width: width, Color: c.Bg, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder,
+		Radius: gui.RadiusPx(0), Clip: true, A11YRole: gui.AccessRoleGroup, A11YCfg: gui.A11YCfg{A11YLabel: o.Kind + " " + o.ID.Name},
+		Content: append(append(parts, a.tabBar(p, on, c, width)...), look.Rule(c), content),
+	})
+}
+
+const gone = "This object no longer exists in the cluster. Actions are disabled."
+
+// pageNote is what the page says of its object above the tabs.
+func (a *App) pageNote(o *shell.Object) (string, list.Tone) {
+	if o.Seen.Record == nil {
+		return "", list.Neutral // the tab says why
+	}
+	switch phase, message := a.sh.PhaseOf(o); {
+	case phase == detail.Gone:
+		return gone, list.Bad
+	case phase != detail.Live:
+		return message, list.Warn
+	case o.Seen.Replaced:
+		return "The object was deleted and created again under this name. This is the new one.", list.Info
+	}
+	return "", list.Neutral
+}
+
+// note is a line across the pane that a screen reader says when it comes.
+func note(id, text string, tone list.Tone, c *look.Colors, content ...gui.View) gui.View {
+	t := c.Tones[tone]
+	return gui.Row(gui.ContainerCfg{
+		ID: id, Sizing: gui.FillFit, Color: look.Over(t.Fill, c.Bg), Padding: gui.NewPadding(4, 12, 4, 12), Spacing: gui.SpacingPx(12), SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0),
+		VAlign: gui.VAlignMiddle, A11YRole: gui.AccessRoleGroup, A11YState: gui.AccessStateLive, A11YCfg: gui.A11YCfg{A11YLabel: text}, Content: append([]gui.View{wrapped(text, t.Text, 12)}, content...),
+	})
+}
+
+// showLogs shows the logs of the open pod, or what was there before.
+func (a *App) showLogs(w *gui.Window, on bool) {
+	switch {
+	case on:
+		a.choose(w, detail.Logs)
+	case a.page.was != "" && a.page.was != detail.Logs:
+		a.choose(w, a.page.was)
+	default:
+		a.choose(w, a.page.tabs[0].ID)
+	}
+}
+
+// hasLogs says whether the open object has any.
+func (a *App) hasLogs() bool { return a.page.has(detail.Logs) }
+
+// editYAML begins an edit, or ends it; from another tab it goes to the YAML.
+func (a *App) editYAML(w *gui.Window) {
+	shown := a.page.on == detail.YAML
+	if !shown {
+		a.choose(w, detail.YAML)
+	}
+	switch {
+	case !a.yaml.HasText():
+		a.page.edit = true
+	case shown || !a.yaml.Model.Editing():
+		a.yaml.Edit(w)
+	}
+}

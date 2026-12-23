@@ -38,7 +38,7 @@
   import {contextClient} from "../index";
   import {takeSearch} from "../list-search";
   import type {RowPreview} from "../row-preview";
-  import {facetSuggestions, filterTerms, type FilterTermInit, suggestionRequest} from "../search";
+  import {facetSuggestions, filterColumns, filterTerms, type FilterTermInit, suggestionRequest} from "../search";
   import {cellIds, NAME_COLUMN, ViewColumns} from "../view-columns.svelte";
   import {showSelection, ViewSelection} from "../view-selection.svelte";
   import {type ListQuery, toViewQuery, ViewStore} from "../view-store.svelte";
@@ -164,10 +164,13 @@
 
   onDestroy(() => store.close());
 
+  // The kind's columns, hidden ones too: a filter holds whatever is shown.
+  const searchColumns = $derived(filterColumns(columns.all.map((e) => e.col).filter((c) => c.id !== NAME_COLUMN)));
+
   $effect(() => {
     const terms = searchTerms;
     const t = setTimeout(() => {
-      appliedTerms = filterTerms(terms);
+      appliedTerms = filterTerms(terms, searchColumns);
     }, searchDebounceMs);
     return () => clearTimeout(t);
   });
@@ -438,7 +441,7 @@
   let facetInFlight: Promise<unknown> | undefined;
 
   async function suggest(value: string): Promise<Suggestion[]> {
-    const req = suggestionRequest(value);
+    const req = suggestionRequest(value, searchColumns);
     const seq = ++facetSeq;
     if ("static" in req) {
       return req.static;
@@ -453,7 +456,7 @@
     facetInFlight = pending;
     try {
       const [result] = await pending;
-      return facetSuggestions(result);
+      return (req.as ?? facetSuggestions)(result);
     } finally {
       facetInFlight = undefined;
     }

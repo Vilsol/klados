@@ -30,6 +30,7 @@ const (
 	markWidth   = 36
 	cellPad     = 8
 	maxCell     = 384
+	lineOfText  = 240 // the least width of texts that wrap: some words in every line
 	// maxColumns is more than the host lets a table have.
 	maxColumns = 32
 	// nothingHere is the name of a cell that has nothing in it.
@@ -94,9 +95,8 @@ func (at Place) table(k string, d *model.BlockTable, name string) gui.View {
 		out = append(out, g.body(sort))
 	}
 	muted := Ink{Color: c.Muted}
-	if n := r.Missing(); n > 0 {
-		out = append(out, at.Text(fmt.Sprintf("%s more not shown. Sorting and search see only the %s rows here.", list.Count(n), list.Count(len(d.Rows))), muted))
-	}
+	missing := r.Missing()
+	out = append(out, at.more(k, id, len(d.Rows), &missing, d.Next, ". Sorting and search see only the "+list.Count(len(d.Rows))+" rows here.")...)
 	if n := len(d.Columns) - maxColumns; n > 0 {
 		out = append(out, at.Text(fmt.Sprintf("%s more columns not shown", list.Count(n)), muted))
 	}
@@ -173,7 +173,11 @@ func (g *grid) layout() {
 	for i, w := range g.width {
 		if takes(i) {
 			head := at.width(title(&d.Columns[g.index[i]].Label), at.style(Ink{Bold: true})) + 2*cellPad + 20
-			g.width[i] = max(float32(math.Floor(float64(w+left*w/share))), min(w, max(104, head)))
+			least := max(104, head)
+			if memo(at, d, fmt.Sprint("wraps ", g.index[i]), func() bool { return g.r.Wraps(g.index[i]) }) {
+				least = max(lineOfText, head)
+			}
+			g.width[i] = max(float32(math.Floor(float64(w+left*w/share))), min(w, least))
 		}
 		g.total += g.width[i]
 	}

@@ -1,0 +1,59 @@
+schema: ui/1.0
+slot: detailTab
+id: webhooks
+gvr: "*"
+label: Webhooks
+blocks:
+  - repeat: "self.?webhooks.orValue([])"
+    as: hook
+    max: 200
+    empty: No webhooks defined.
+    blocks:
+      - card:
+          title: "${hook.?name.orValue('webhook-' + string(index))}"
+          badge: {badge: hook.failurePolicy, tone: "{'Fail': 'error', 'Ignore': 'warn'}[?hook.failurePolicy].orValue('neutral')", when: has(hook.failurePolicy)}
+          blocks:
+            - let: {service: "hook.?clientConfig.?service.orValue({})", url: "hook.?clientConfig.?url.orValue('')"}
+              fields:
+                layout: stack
+                items:
+                  - label: Service
+                    value:
+                      text: "let.service.namespace + '/' + let.service.name + (has(let.service.port) ? ':' + string(let.service.port) : '') + let.service.?path.orValue('')"
+                      mono: true
+                      maxLines: 0
+                      copy: false
+                    when: size(let.service) > 0
+                  - {label: URL, value: {text: let.url, mono: true, maxLines: 0, copy: false}, when: let.url != ''}
+                  - {label: CA Bundle, value: {text: "hook.?clientConfig.?caBundle.orValue('') != '' ? 'Present' : 'Not set'", copy: false}}
+                  - {label: Side Effects, value: {badge: hook.sideEffects, tone: neutral}, when: has(hook.sideEffects)}
+                  - {label: Timeout, value: {text: "string(hook.timeoutSeconds) + 's'", mono: true}, when: has(hook.timeoutSeconds)}
+                  # A webhook is called for what both selectors match; an empty one matches all.
+                  - label: Namespace Selector
+                    value:
+                      chips: "hook.namespaceSelector.?matchLabels.orValue({}).transformList(k, v, k + '=' + v) + hook.namespaceSelector.?matchExpressions.orValue([]).map(e, selectorString({'matchExpressions': [e]}))"
+                      max: 200
+                      copy: selectorString(hook.namespaceSelector)
+                    when: "selectorString(hook.?namespaceSelector.orValue({})) != ''"
+                  - label: Object Selector
+                    value:
+                      chips: "hook.objectSelector.?matchLabels.orValue({}).transformList(k, v, k + '=' + v) + hook.objectSelector.?matchExpressions.orValue([]).map(e, selectorString({'matchExpressions': [e]}))"
+                      max: 200
+                      copy: selectorString(hook.objectSelector)
+                    when: "selectorString(hook.?objectSelector.orValue({})) != ''"
+            - table:
+                title: Match Rules
+                rows: "hook.?rules.orValue([])"
+                empty: "No rules: this webhook is never called."
+                columns:
+                  - {label: Operations, value: {chips: "row.?operations.orValue([])"}}
+                  - {label: API Groups, value: {text: "row.?apiGroups.orValue([]).map(g, g == '' ? '\"\"' : g).join(', ')", maxLines: 0}}
+                  - {label: Resources, value: {text: "row.?resources.orValue([]).join(', ')", maxLines: 0}}
+                  - {label: Scope, value: {text: "row.?scope.orValue('*')"}}
+            - when: "size(hook.?matchConditions.orValue([])) > 0"
+              table:
+                title: Match Conditions
+                rows: hook.matchConditions
+                columns:
+                  - {label: Name, value: {text: row.name, mono: true, maxLines: 0}}
+                  - {label: Expression, value: {text: row.expression, mono: true, maxLines: 0}}

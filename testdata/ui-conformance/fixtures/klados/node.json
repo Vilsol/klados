@@ -1,0 +1,60 @@
+{
+  "apiVersion": "v1",
+  "kind": "Node",
+  "metadata": {
+    "name": "worker-1",
+    "uid": "6b1f0c52-0000-4000-8000-000000000011",
+    "resourceVersion": "1000",
+    "creationTimestamp": "2026-12-19T09:00:00Z"
+  },
+  "spec": {
+    "taints": [
+      {
+        "key": "dedicated",
+        "value": "gpu",
+        "effect": "NoSchedule"
+      },
+      {
+        "key": "node.kubernetes.io/memory-pressure",
+        "effect": "NoExecute",
+        "timeAdded": "2026-12-19T09:00:00Z"
+      }
+    ]
+  },
+  "status": {
+    "conditions": [
+      {
+        "type": "MemoryPressure",
+        "status": "True",
+        "reason": "KubeletHasInsufficientMemory",
+        "message": "kubelet has insufficient memory available: 312Mi of 32Gi are left, below the soft eviction threshold of 500Mi since 4 minutes",
+        "lastHeartbeatTime": "2026-12-19T09:00:00Z",
+        "lastTransitionTime": "2026-12-19T09:00:00Z"
+      },
+      {
+        "type": "DiskPressure",
+        "status": "False",
+        "reason": "KubeletHasNoDiskPressure",
+        "message": "kubelet has no disk pressure",
+        "lastHeartbeatTime": "2026-12-19T09:00:00Z",
+        "lastTransitionTime": "2026-12-19T09:00:00Z"
+      },
+      {
+        "type": "KernelDeadlock",
+        "status": "False",
+        "reason": "KernelHasNoDeadlock",
+        "message": "kernel has no deadlock",
+        "lastHeartbeatTime": "2026-12-19T09:00:00Z",
+        "lastTransitionTime": "2026-12-19T09:00:00Z"
+      },
+      {
+        "type": "Ready",
+        "status": "Unknown",
+        "reason": "NodeStatusUnknown",
+        "message": "Kubelet stopped posting node status.",
+        "lastHeartbeatTime": "2026-12-19T09:00:00Z",
+        "lastTransitionTime": "2026-12-19T09:00:00Z"
+      }
+    ]
+  }
+}

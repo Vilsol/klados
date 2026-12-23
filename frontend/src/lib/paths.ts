@@ -4,6 +4,7 @@ const NO_NAMESPACE = "_";
 const enc = encodeURIComponent;
 
 export const routePatterns = {
+  page: "/c/:ctx/p/:plugin/:page",
   detail: "/c/:ctx/:gvr/:ns/:name",
   events: "/c/:ctx/events",
   portForwards: "/c/:ctx/port-forwards",
@@ -18,9 +19,39 @@ export const paths = {
   list: (ctx: string, gvr: string) => `${paths.cluster(ctx)}/${enc(gvr)}`,
   detail: (ctx: string, gvr: string, namespace: string, name: string) =>
     `${paths.list(ctx, gvr)}/${namespace ? enc(namespace) : NO_NAMESPACE}/${enc(name)}`,
+  /** A page of a plugin; no kind is called "p". */
+  page: (ctx: string, plugin: string, page: string, params: Record<string, unknown> = {}) =>
+    `${paths.cluster(ctx)}/p/${enc(plugin)}/${enc(page)}${pageQuery(params)}`,
   clusterSettings: (ctx: string) => `/settings/clusters/${enc(ctx)}`,
   pluginSettings: (plugin: string) => `/settings/plugins/${enc(plugin)}`,
 };
+
+function parseParam(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+
+/** Text stands in the address as it is, unless it would read as JSON; everything else is JSON. */
+function pageQuery(params: Record<string, unknown>): string {
+  const query = new URLSearchParams(
+    Object.entries(params).map(([k, v]) => [k, typeof v === "string" && parseParam(v) === v ? v : JSON.stringify(v)]),
+  ).toString();
+  return query && `?${query}`;
+}
+
+/** The params in the address of a plugin's page. */
+export function pageParams(query: string | undefined): Record<string, unknown> {
+  return Object.fromEntries([...new URLSearchParams(query)].map(([k, v]) => [k, parseParam(v)]));
+}
+
+/** Whether path is that of a plugin's page. */
+export function isPagePath(path: string, plugin: string, page: string): boolean {
+  const m = path.match(/^\/c\/[^/]+\/p\/([^/]+)\/([^/]+)$/);
+  return m !== null && decodeURIComponent(m[1]) === plugin && decodeURIComponent(m[2]) === page;
+}
 
 export function namespaceFromParam(ns: string | null | undefined): string {
   return !ns || ns === NO_NAMESPACE ? "" : ns;
@@ -35,7 +66,7 @@ export interface DetailRoute {
 
 export function parseDetailPath(path: string): DetailRoute | null {
   const m = path.match(/^\/c\/([^/]+)\/([^/]+)\/([^/]+)\/([^/]+)$/);
-  if (!m) {
+  if (!m || m[2] === "p") {
     return null;
   }
   return {

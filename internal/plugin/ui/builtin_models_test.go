@@ -37,6 +37,7 @@ func TestBuiltinModels_ManyEntries(t *testing.T) {
 		}
 		return out
 	}
+	named := func(i int) map[string]any { return map[string]any{"name": fmt.Sprintf("name-%04d", i)} }
 	quantities := map[string]any{}
 	for i := range n {
 		quantities[fmt.Sprintf("count/kind-%04d.example.com", i)] = strconv.Itoa(i + 1)
@@ -49,6 +50,15 @@ func TestBuiltinModels_ManyEntries(t *testing.T) {
 			return map[string]any{"type": "Pods", "pods": map[string]any{"metric": map[string]any{"name": fmt.Sprintf("metric_%04d", i)}, key: value}}
 		}
 	}
+	names := make([]any, n)
+	for i := range names {
+		names[i] = fmt.Sprintf("a-rather-long-name-of-an-object-in-a-cluster-%04d", i)
+	}
+	selector := map[string]any{"matchLabels": map[string]any{"app": "web"}, "matchExpressions": []any{map[string]any{"key": "tier", "operator": "NotIn", "values": names[:20]}}}
+	cidrs := make([]any, n)
+	for i := range cidrs {
+		cidrs[i] = map[string]any{"ipBlock": map[string]any{"cidr": fmt.Sprintf("10.%d.%d.0/24", i/250, i%250)}}
+	}
 	objects := map[string]map[string]any{
 		"sc-parameters": {"parameters": quantities},
 		"conditions":    {"status": map[string]any{"conditions": conditions}},
@@ -59,6 +69,34 @@ func TestBuiltinModels_ManyEntries(t *testing.T) {
 		"pdb": {"spec": map[string]any{"selector": map[string]any{"matchLabels": quantities}}, "status": map[string]any{"conditions": conditions}},
 		"hpa": {"spec": map[string]any{"metrics": list(100, metric("target", map[string]any{"type": "AverageValue", "averageValue": "1"}))},
 			"status": map[string]any{"currentMetrics": list(100, metric("current", map[string]any{"averageValue": "1"})), "conditions": conditions}},
+		"node": {"spec": map[string]any{"taints": list(n, func(i int) map[string]any { return map[string]any{"key": names[i], "effect": "NoSchedule"} })}, "status": map[string]any{"conditions": conditions}},
+		"binding": {"roleRef": map[string]any{"kind": "ClusterRole", "name": "view"}, "subjects": list(n, func(i int) map[string]any {
+			return map[string]any{"kind": "ServiceAccount", "name": names[i], "namespace": "shop"}
+		})},
+		"webhooks": {"webhooks": list(n, func(i int) map[string]any {
+			return map[string]any{"name": names[i], "failurePolicy": "Fail", "rules": []any{map[string]any{"operations": []any{"CREATE"}, "apiGroups": []any{"*"}, "resources": names[:3]}}}
+		})},
+		"deployment-detail": {"spec": map[string]any{"selector": map[string]any{"matchLabels": quantities}}, "status": map[string]any{"conditions": conditions}},
+		"netpol": {"spec": map[string]any{"podSelector": selector, "ingress": append(list(n, func(i int) map[string]any {
+			return map[string]any{"from": []any{map[string]any{"podSelector": selector}}, "ports": []any{map[string]any{"port": i}}}
+		}), map[string]any{"from": cidrs}), "egress": []any{map[string]any{"to": cidrs}}}},
+		"rules": {"rules": list(n, func(i int) map[string]any {
+			return map[string]any{"apiGroups": []any{"example.com"}, "resources": names[:20], "verbs": []any{"get", "list"}}
+		})},
+		"endpointslice": {"endpoints": list(n, func(i int) map[string]any {
+			return map[string]any{"addresses": []any{fmt.Sprintf("10.0.%d.%d", i/250, i%250)}, "nodeName": names[i], "targetRef": map[string]any{"kind": "Pod", "name": names[i]}}
+		})},
+		"ingress": {"spec": map[string]any{"rules": list(n, func(i int) map[string]any {
+			return map[string]any{"host": fmt.Sprintf("shop-%d.example.com", i), "http": map[string]any{"paths": []any{map[string]any{"path": "/", "backend": map[string]any{"service": map[string]any{"name": names[i]}}}}}}
+		})}},
+		"configmap":      {"data": quantities, "binaryData": quantities},
+		"serviceaccount": {"secrets": list(n, named), "imagePullSecrets": list(n, named)},
+		"service":        {"spec": map[string]any{"selector": quantities, "ports": list(n, func(i int) map[string]any { return map[string]any{"port": int64(i + 1)} })}},
+	}
+	data := map[string]DataResult{
+		"roleBindings":        {State: DataReady, Value: []any{}},
+		"clusterRoleBindings": {State: DataReady, Value: list(500, func(i int) map[string]any { return map[string]any{"metadata": named(i)} })},
+		"endpoints":           {State: DataReady, Value: map[string]any{"subsets": []any{map[string]any{"addresses": list(n, func(i int) map[string]any { return map[string]any{"ip": fmt.Sprintf("10.0.%d.%d", i/250, i%250)} })}}}},
 	}
 	set := Load(Input{App: os.DirFS("builtin")})
 	for _, tmpl := range set.Templates {
@@ -66,13 +104,59 @@ func TestBuiltinModels_ManyEntries(t *testing.T) {
 			obj, ok := objects[tmpl.ID]
 			testza.AssertTrue(t, ok, "no object with many entries for "+tmpl.ID)
 			obj["metadata"] = map[string]any{"name": "many", "namespace": "shop"}
-			r := Evaluate(context.Background(), tmpl, &Bindings{Object: obj, Host: Host{Plugin: App, Now: fixedNow}})
+			r := Evaluate(context.Background(), tmpl, &Bindings{Object: obj, Data: data, Host: Host{Plugin: App, Now: fixedNow, Capabilities: []string{"portForward"}}})
 			if r.Model == nil {
 				t.Fatalf("no model: %s", r.Message)
 			}
 			assertValidModel(t, r.JSON)
 			testza.AssertLen(t, r.Diagnostics, 0)
+			testza.AssertGreater(t, len(r.Model.Blocks), 0, "all of it is cut")
 			testza.AssertTrue(t, len(r.Model.Notices) > 0 || bytes.Contains(r.JSON, []byte(`"more":`)), "nothing says that there is more")
+		})
+	}
+}
+
+// A ConfigMap of 1,000 keys is all there once it is asked for, within the bounds
+// of a model: small values, and values of which the model has only the sizes.
+func TestBuiltinModels_LargeConfigMap(t *testing.T) {
+	tmpl := Load(Input{App: os.DirFS("builtin")}).Template("detailTab", "configmap")
+	for name, value := range map[string]string{"small": "a: 1\n", "1 KiB": strings.Repeat("0123456789abcde\n", 64)} {
+		t.Run(name, func(t *testing.T) {
+			data := map[string]any{}
+			for i := range 1000 {
+				data[fmt.Sprintf("key-%04d.yaml", i)] = value
+			}
+			b := &Bindings{Object: map[string]any{"metadata": map[string]any{"name": "many", "namespace": "shop"}, "data": data}, Host: Host{Plugin: App, Now: fixedNow}, Tabs: map[string]string{"1.0": "1000"}}
+			r := Evaluate(context.Background(), tmpl, b)
+			assertValidModel(t, r.JSON)
+			keys := r.Model.Blocks[0].Blocks[0]
+			testza.AssertEqual(t, []int{1000, 0}, []int{len(keys.Items.([]RepeatItem)), keys.More})
+			testza.AssertLen(t, r.Model.Notices, 0)
+			for _, it := range keys.Items.([]RepeatItem) {
+				if code := it.Blocks[0]; code.Size > 0 {
+					testza.AssertEqual(t, value, r.Texts[code.K])
+				} else {
+					testza.AssertEqual(t, value, code.Text)
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkLargeConfigMap(b *testing.B) {
+	tmpl := Load(Input{App: os.DirFS("builtin")}).Template("detailTab", "configmap")
+	data := map[string]any{}
+	for i := range 1000 {
+		data[fmt.Sprintf("key-%04d.yaml", i)] = strings.Repeat("0123456789abcde\n", 64)
+	}
+	for _, shown := range []string{"200", "1000"} {
+		b.Run(shown, func(b *testing.B) {
+			in := &Bindings{Object: map[string]any{"metadata": map[string]any{"name": "many", "namespace": "shop"}, "data": data}, Host: Host{Plugin: App, Now: fixedNow}, Tabs: map[string]string{"1.0": shown}}
+			for b.Loop() {
+				if r := Evaluate(context.Background(), tmpl, in); r.Late {
+					b.Log("late")
+				}
+			}
 		})
 	}
 }

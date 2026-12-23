@@ -171,6 +171,12 @@ func (b *stdinBuffer) Read(p []byte) (int, error) {
 	return b.buf.Read(p)
 }
 
+func (b *stdinBuffer) waiting() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Len()
+}
+
 func (b *stdinBuffer) Close() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -225,10 +231,6 @@ func NewManager(connMgr ConnectionProvider, ctx context.Context) *Manager {
 		newExecutor:  spdyExecutor,
 		pollInterval: defaultPollInterval,
 	}
-}
-
-func spdyExecutor(kconn *cluster.Connection, session *execSession) (remotecommand.Executor, error) {
-	return remotecommand.NewSPDYExecutor(kconn.Config, "POST", buildExecRequest(kconn, session).URL())
 }
 
 // OpenSession prepares a shell that starts once HandleConn has a websocket for
@@ -430,7 +432,7 @@ func (m *Manager) StopAll() {
 }
 
 const (
-	execBufSize         = 256
+	execBufSize         = 32
 	defaultWriteTimeout = 60 * time.Second
 	defaultPollInterval = 500 * time.Millisecond
 )

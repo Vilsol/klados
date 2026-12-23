@@ -1,0 +1,4 @@
+object: klados/node.json
+patch:
+  spec: {taints: []}
+  status: {conditions: []}

@@ -1,0 +1,4 @@
+# A peer of a kind that klados does not know yet must not read as "any pod".
+object: klados/networkpolicy.json
+patch:
+  spec: {policyTypes: [Ingress], ingress: [{from: [{serviceSelector: {}}]}], egress: null}
