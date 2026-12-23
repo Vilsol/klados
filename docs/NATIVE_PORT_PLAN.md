@@ -1199,7 +1199,7 @@ Parallel: {N3.1, N3.2, N3.5}, {N3.3, N3.4, N3.6}, {N3.7, N3.8}, N3.9.
   with folds and wrapped lines, 0.6 ms in 20 MB (`BenchmarkEditor/…/type`). A new
   version of an object of 1 MB takes 2 ms to compare and merge. The check takes
   1.4 s for 20 MB in the background, up to 3.3 s with errors in it
-  (`BenchmarkCheck`), and 1 MB made to be slow takes 0.5 s at most
+  (`BenchmarkCheck`), and 1 MB made to be slow takes half a second
   (`TestCheck_Hostile`). Against a schema only texts of up to 4 MB are checked.
 
 #### 7.6.2 Drift and diffs, as built (N3.4)
