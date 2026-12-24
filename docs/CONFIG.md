@@ -69,7 +69,7 @@ not used: klados puts it aside and lists it with the kubeconfig problems, on the
 | `startupBehavior` | string | `last` | `last` connects to the cluster that was on screen when klados ended, `chooser` to none, `specific` to `startupCluster` | Settings, General |
 | `startupCluster` | string | none | The `<id>` for `specific` | Settings, General |
 | `keybindings` | object | empty | Keys of your own by the id of a command: `{"command-palette": "Control+Shift+p"}` | Settings, Keybindings |
-| `terminalWebGL` | boolean | `false` | Kept, and used by nothing today | Settings, General |
+| `terminalWebGL` | boolean | `false` | Shells are drawn by the graphics card (web app) | Settings, General |
 
 ## Clusters
 
@@ -79,7 +79,7 @@ not used: klados puts it aside and lists it with the kubeconfig problems, on the
 | `readOnly` | boolean | `false` | klados refuses to change any cluster, but for those with a setting of their own | The lock in the header |
 | `insecureSkipTLSVerify` | boolean | `false` | klados checks the certificate of no cluster. Whoever is on the way can then read and change everything, your credentials too | Nowhere |
 | `clusters.<id>.readOnly` | boolean | as `readOnly` | The same for this cluster | Settings, Clusters |
-| `clusters.<id>.displayName` | string | none | Kept, and used by nothing today | Settings, Clusters |
+| `clusters.<id>.displayName` | string | none | What klados calls this cluster, instead of the name of its context | Settings, Clusters |
 | `clusters.<id>.accentColor` | string | as `accentColor` | The same for this cluster | Settings, Clusters |
 | `clusters.<id>.compactRows` | boolean | as `compactRows` | The same for this cluster | Settings, Clusters |
 | `clusters.<id>.favoriteNamespaces` | list | empty | Namespaces that the native client offers first | Settings, Clusters |

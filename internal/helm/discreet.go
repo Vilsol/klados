@@ -49,7 +49,7 @@ func (d *discreet) Handle(ctx context.Context, r slog.Record) error {
 	}
 	out := slog.NewRecord(r.Time, r.Level, redact(r.Message), r.PC)
 	r.Attrs(func(a slog.Attr) bool {
-		if a.Value.Kind() == slog.KindAny {
+		if k := a.Value.Kind(); k == slog.KindAny || k == slog.KindString {
 			a.Value = slog.StringValue(redact(fmt.Sprint(a.Value.Any())))
 		}
 		out.AddAttrs(a)
