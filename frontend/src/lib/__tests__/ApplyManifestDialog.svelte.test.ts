@@ -1,12 +1,16 @@
 import {describe, it, expect, vi} from "vitest";
-import {render, screen, waitFor, fireEvent} from "@testing-library/svelte";
+import {render, screen, waitFor, fireEvent, within} from "@testing-library/svelte";
 import {tick} from "svelte";
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({
-  ApplyManifest: vi.fn().mockResolvedValue([
-    {gvr: "core.v1.configmaps", namespace: "default", name: "my-cm", action: "created", error: ""},
-    {gvr: "apps.v1.deployments", namespace: "default", name: "my-app", action: "configured", error: ""},
-  ]),
+  ApplyManifest: vi.fn().mockResolvedValue({
+    sent: true,
+    objects: [
+      {object: 0, gvr: "core.v1.configmaps", kind: "ConfigMap", namespace: "default", name: "my-cm", action: "created"},
+      {object: 1, gvr: "apps.v1.deployments", kind: "Deployment", namespace: "default", name: "my-app", action: "configured"},
+    ],
+  }),
+  TryManifest: vi.fn(),
 }));
 
 vi.mock("$lib/stores/capabilities.svelte.js", () => ({
@@ -24,7 +28,8 @@ vi.mock("$lib/stores/notification.svelte", () => ({
 }));
 
 import ApplyManifestDialog from "$lib/components/ApplyManifestDialog.svelte";
-import {ApplyManifest} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
+import {ApplyManifest, TryManifest} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
+import {notificationStore} from "$lib/stores/notification.svelte";
 import {fireShortcutAction} from "$lib/stores/shortcutActions";
 import {flushSync} from "svelte";
 import {clusterStore, type KubeContext} from "$lib/stores/cluster.svelte";
@@ -171,7 +176,7 @@ describe("ApplyManifestDialog", () => {
       await settle();
       expect([ask.mock.calls.length, !!title()]).toEqual([1, true]);
 
-      vi.mocked(ApplyManifest).mockResolvedValueOnce([{gvr: "v1", namespace: "", name: "x", action: "created", error: ""}] as never);
+      vi.mocked(ApplyManifest).mockResolvedValueOnce({sent: true, objects: [{object: 0, gvr: "v1", kind: "X", namespace: "", name: "x", action: "created"}]});
       await fireEvent.click(button());
       await screen.findByText("created");
       await fireEvent.click(screen.getByText("Cancel"));
@@ -191,6 +196,123 @@ describe("ApplyManifestDialog", () => {
       await settle();
       expect(ApplyManifest).not.toHaveBeenCalled();
       clusterStore.isReadOnly = false;
+    });
+
+    describe("and fields that others manage", () => {
+      const replicas = {field: "spec.replicas", manager: "autoscaler", from: "5", to: "2"};
+      const web = {object: 1, gvr: "apps.v1.deployments", kind: "Deployment", namespace: "shop", name: "web", action: ""};
+      const cm = {object: 0, gvr: "core.v1.configmaps", kind: "ConfigMap", namespace: "shop", name: "cm", action: "created"};
+      const asks = {sent: false, objects: [cm, {...web, conflicts: [replicas], ticket: "t1"}]};
+      const question = () => screen.findByRole("alertdialog", {name: "Take over fields that others manage?"});
+      const YAML = "kind: ConfigMap\n---\nkind: Deployment\n";
+
+      async function askedAbout(...answers: object[]) {
+        vi.mocked(ApplyManifest).mockClear();
+        for (const a of answers) {
+          vi.mocked(ApplyManifest).mockResolvedValueOnce(a);
+        }
+        render(ApplyManifestDialog, {props: {open: true, ctxName: "test-ctx"}});
+        await paste(YAML);
+        await fireEvent.click(button());
+        return question();
+      }
+
+      it("shows whose they are, with the values, and applies nothing by itself or by Ctrl+Enter", async () => {
+        const q = await askedAbout(asks);
+        const row = within(q).getByRole("row", {name: /spec\.replicas/});
+        expect(within(row).getAllByRole("cell").map((c) => c.textContent?.trim())).toEqual(["autoscaler", "5", "2"]);
+        expect(within(q).getByRole("table", {name: "Fields of Deployment shop/web that others manage"})).toBeTruthy();
+        expect(document.getElementById(q.getAttribute("aria-describedby") as string)?.textContent).toContain("would change 1 field of 1 object that others manage");
+        await waitFor(() => expect(document.activeElement).toBe(within(q).getByRole("button", {name: "Cancel"})));
+        pressConfirm();
+        await settle();
+        expect(ApplyManifest).toHaveBeenCalledTimes(1);
+      });
+
+      it.each([
+        ["Take them over", {object: 1, ticket: "t1"}],
+        ["Leave those fields out", {object: 1, left: ["spec.replicas"]}],
+      ])("%s", async (name, answer) => {
+        const q = await askedAbout(asks, {sent: true, objects: [cm, {...web, action: "configured"}]});
+        await fireEvent.click(within(q).getByRole("button", {name}));
+        await screen.findByText("1 created, 1 configured.");
+        expect(ApplyManifest).toHaveBeenLastCalledWith("test-ctx", YAML, [{object: 0}, answer]);
+        const ask = vi.spyOn(window, "confirm");
+        await fireEvent.click(screen.getByText("Cancel"));
+        await waitFor(() => expect(title()).toBeNull());
+        expect(ask).not.toHaveBeenCalled();
+        ask.mockRestore();
+      });
+
+      it("goes back to the text when it is cancelled, and says that nothing was applied", async () => {
+        const q = await askedAbout(asks);
+        await fireEvent.keyDown(q, {key: "Escape"});
+        await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+        expect(title()).toBeTruthy();
+        expect(screen.getByText("Nothing was applied.")).toBeTruthy();
+        expect(screen.getByText("would be created")).toBeTruthy();
+        expect(ApplyManifest).toHaveBeenCalledTimes(1);
+        const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
+        await fireEvent.click(screen.getByText("Cancel"));
+        expect(ask).toHaveBeenCalledOnce();
+        ask.mockRestore();
+      });
+
+      it("says what was applied when one of them was changed meanwhile, and does not send the rest again", async () => {
+        const late = {sent: true, objects: [cm, {...web, conflicts: [{...replicas, from: "6"}], ticket: "t2"}]};
+        let q = await askedAbout(asks, late, {sent: true, objects: [{...web, action: "configured"}]});
+        await fireEvent.click(within(q).getByRole("button", {name: "Take them over"}));
+        await waitFor(() => expect(ApplyManifest).toHaveBeenCalledTimes(2));
+        q = await question();
+        await waitFor(() => expect(q.textContent).toContain("So far: 1 created, 1 not applied."));
+        await fireEvent.click(within(q).getByRole("button", {name: "Take them over"}));
+        await screen.findByText("1 created, 1 configured.");
+        expect(ApplyManifest).toHaveBeenLastCalledWith("test-ctx", YAML, [{object: 0, done: true}, {object: 1, ticket: "t2"}]);
+      });
+
+      it("shows no value of a Secret", async () => {
+        const q = await askedAbout({sent: false, objects: [{...web, kind: "Secret", conflicts: [{field: "data.password", manager: "vault", hidden: true}], ticket: "t"}]});
+        expect(within(q).getByText("They differ. The values are not shown.")).toBeTruthy();
+      });
+
+      it("takes nothing over once the cluster is read-only", async () => {
+        const q = await askedAbout(asks);
+        clusterStore.isReadOnly = true;
+        await waitFor(() => expect((within(q).getByRole("button", {name: "Take them over"}) as HTMLButtonElement).disabled).toBe(true));
+        expect((within(q).getByRole("button", {name: "Leave those fields out"}) as HTMLButtonElement).disabled).toBe(true);
+        expect(within(q).getByText("Read-only: nothing is applied")).toBeTruthy();
+        clusterStore.isReadOnly = false;
+      });
+
+      it("only checks on a cluster that is read-only", async () => {
+        vi.mocked(ApplyManifest).mockClear();
+        vi.mocked(TryManifest).mockResolvedValueOnce(asks);
+        clusterStore.isReadOnly = true;
+        render(ApplyManifestDialog, {props: {open: true, ctxName: "test-ctx"}});
+        await paste(YAML);
+        await fireEvent.click(screen.getByRole("button", {name: "Check"}));
+        await screen.findByText("This is what would happen. Nothing was applied.");
+        expect(screen.getByText("would be created")).toBeTruthy();
+        expect(screen.getByRole("table", {name: "Fields of Deployment web that others manage"})).toBeTruthy();
+        expect(screen.queryByRole("alertdialog")).toBeNull();
+        expect(ApplyManifest).not.toHaveBeenCalled();
+        clusterStore.isReadOnly = false;
+      });
+
+      it("asks nothing once the dialog is closed", async () => {
+        const ask = vi.spyOn(window, "confirm").mockReturnValue(true);
+        let answer: (r: object) => void = () => {};
+        vi.mocked(ApplyManifest).mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+        render(ApplyManifestDialog, {props: {open: true, ctxName: "test-ctx"}});
+        await paste(YAML);
+        await fireEvent.click(button());
+        await fireEvent.click(screen.getByText("Cancel"));
+        await waitFor(() => expect(title()).toBeNull());
+        answer(asks);
+        await waitFor(() => expect(notificationStore.push).toHaveBeenCalledWith("Apply to prod · a.yaml: Nothing was applied.", "info"));
+        expect(screen.queryByRole("alertdialog")).toBeNull();
+        ask.mockRestore();
+      });
     });
   });
 });

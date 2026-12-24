@@ -36,7 +36,7 @@ func (b *Backend) Try(ctx context.Context, id cluster.ContextID, m backend.Manif
 			return backend.Trial{}, err
 		}
 		after, err := settings(t.Result)
-		return backend.Trial{Exists: t.Live != nil, Lines: yamledit.Compare(before, after, false), Conflicts: t.Conflicts, Kept: is}, err
+		return backend.Trial{Exists: t.Live != nil, Lines: yamledit.Compare(before, after, false), Conflicts: t.Conflicts, Ticket: t.Ticket, Kept: is}, err
 	}, fn)
 }
 
@@ -45,12 +45,7 @@ func settings(obj map[string]any) (string, error) {
 	if obj == nil {
 		return "", nil
 	}
-	u := unstructured.Unstructured{Object: obj}
-	delete(u.Object, "status")
-	for _, field := range []string{"managedFields", "resourceVersion", "uid", "generation", "creationTimestamp"} {
-		unstructured.RemoveNestedField(u.Object, "metadata", field)
-	}
-	return yamledit.Encode(u.Object)
+	return yamledit.Encode(services.Settings(obj))
 }
 
 func namespaceOf(m backend.Manifest) string {
@@ -62,7 +57,7 @@ func kept(obj map[string]any) backend.Kept {
 	return backend.Kept{Name: u.GetName(), UID: string(u.GetUID()), ResourceVersion: u.GetResourceVersion()}
 }
 
-func (b *Backend) Send(ctx context.Context, id cluster.ContextID, m backend.Manifest, force bool, fn func(backend.Kept, error)) {
+func (b *Backend) Send(ctx context.Context, id cluster.ContextID, m backend.Manifest, ticket string, fn func(backend.Kept, error)) {
 	type answer struct {
 		kept backend.Kept
 		err  error
@@ -73,7 +68,7 @@ func (b *Backend) Send(ctx context.Context, id cluster.ContextID, m backend.Mani
 		if s := b.resource.For(ctx); m.Create {
 			stored, err = s.CreateResource(string(id), m.GVR, namespaceOf(m), runtime.DeepCopyJSON(m.Object))
 		} else {
-			stored, err = s.ApplyObject(string(id), m.GVR, runtime.DeepCopyJSON(m.Object), force)
+			stored, err = s.ApplyObject(string(id), m.GVR, runtime.DeepCopyJSON(m.Object), ticket)
 		}
 		return answer{kept(stored), err}
 	}, func(a answer) { fn(a.kept, a.err) })

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"maps"
 	"slices"
 	"sort"
@@ -769,83 +768,6 @@ func bareSkeletonTemplate(gvr string) resource.Template {
 		Content: "apiVersion: \"\"\nkind: \"\"\nmetadata:\n  name: \"\"\nspec: {}\n",
 		Source:  "schema",
 	}
-}
-
-const applyingManifest = "applying a manifest"
-
-func (s *ResourceService) ApplyManifest(contextName, yamlContent string) ([]resource.ApplyResult, error) {
-	return writeObject(s, contextName, applyingManifest, func(s *ResourceService, id string) ([]resource.ApplyResult, error) {
-		return s.applyManifest(id, yamlContent)
-	})
-}
-
-func (s *ResourceService) applyManifest(contextName, yamlContent string) ([]resource.ApplyResult, error) {
-	conn, err := s.appService.ClusterManager().GetConnection(contextName)
-	if err != nil {
-		return nil, err
-	}
-	kinds := kindResolver{disc: conn.Discovery, known: map[string]*metav1.APIResourceList{}}
-
-	decoder := yaml.NewDecoder(strings.NewReader(yamlContent))
-	var results []resource.ApplyResult
-
-	for {
-		var doc yaml.Node
-		var raw map[string]any
-		err := decoder.Decode(&doc)
-		if err == nil {
-			asKubernetesReads(&doc)
-			err = doc.Decode(&raw)
-		}
-		if err != nil {
-			if err == io.EOF {
-				break
-			}
-			results = append(results, resource.ApplyResult{Error: fmt.Sprintf("decode YAML: %v", err)})
-			if _, ok := err.(*yaml.TypeError); ok {
-				continue
-			}
-			break
-		}
-		if len(raw) == 0 {
-			continue
-		}
-
-		apiVersion, _, _ := unstructured.NestedString(raw, "apiVersion")
-		kind, _, _ := unstructured.NestedString(raw, "kind")
-		if apiVersion == "" || kind == "" {
-			results = append(results, resource.ApplyResult{Error: "missing apiVersion or kind"})
-			continue
-		}
-
-		obj := &unstructured.Unstructured{Object: raw}
-		gvr, namespaced, err := kinds.resolve(apiVersion, kind)
-		if err == nil && namespaced && obj.GetNamespace() == "" {
-			err = fmt.Errorf("%s %s has no metadata.namespace", kind, obj.GetName())
-		}
-		if err != nil {
-			results = append(results, resource.ApplyResult{GVR: gvr, Name: obj.GetName(), Error: err.Error()})
-			continue
-		}
-		if !namespaced {
-			unstructured.RemoveNestedField(raw, "metadata", "namespace")
-		}
-
-		// Read-only may have been turned on since the last object.
-		if refused := s.appService.CheckWritable(contextName, applyingManifest); refused != nil {
-			results = append(results, resource.ApplyResult{GVR: gvr, Error: refused.Error()})
-			continue
-		}
-
-		result, applyErr := s.engine.Apply(s.ctx, contextName, gvr, obj)
-		if applyErr != nil {
-			results = append(results, resource.ApplyResult{GVR: gvr, Error: applyErr.Error()})
-			continue
-		}
-		results = append(results, *result)
-	}
-
-	return results, nil
 }
 
 // asKubernetesReads makes strings of what YAML has other types for and JSON

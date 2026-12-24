@@ -2,9 +2,9 @@
   import {Dialog} from "bits-ui";
   import {cmYamlExtensions} from "@klados/ui";
   import {onDestroy} from "svelte";
-  import {EditorView} from "@codemirror/view";
-  import {EditorState} from "@codemirror/state";
-  import {ApplyManifest} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
+  import {EditorView, keymap} from "@codemirror/view";
+  import {EditorState, Prec} from "@codemirror/state";
+  import {ApplyManifest, TryManifest} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
   import {BrowseManifestFile} from "$api/github.com/Vilsol/klados/internal/services/appservice.js";
   import {capabilitiesStore} from "$lib/stores/capabilities.svelte.js";
   import {notificationStore} from "$lib/stores/notification.svelte";
@@ -12,14 +12,9 @@
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import {serverMessage} from "$lib/utils/errors";
   import {keepEscape, mayClose} from "$lib/utils/editor-dialog";
-
-  interface ApplyResult {
-    gvr: string;
-    namespace: string;
-    name: string;
-    action: string;
-    error: string;
-  }
+  import {answered, outcomeText, summary, type ApplyResult, type ManifestAnswer, type Outcome} from "$lib/utils/manifest";
+  import ApplyConflicts from "./ApplyConflicts.svelte";
+  import FieldConflicts from "./FieldConflicts.svelte";
 
   let {
     open = $bindable(false),
@@ -32,8 +27,13 @@
   let container: HTMLDivElement | undefined = $state();
   let view: EditorView | undefined;
   let applying = $state(false);
-  let results = $state<ApplyResult[]>([]);
-  let hasApplied = $state(false);
+  let results = $state.raw<Outcome[]>([]);
+  // What the results come to, "" for none.
+  let said = $state("");
+  // The text that the user is asked about, with what they said of it before.
+  let asking = $state.raw<{yaml: string; answers: ManifestAnswer[]} | undefined>();
+  // Which opening of the dialog an answer is for.
+  let opening = 0;
   let editorContent = $state("");
   let appliedContent = $state("");
 
@@ -43,6 +43,8 @@
       state: EditorState.create({
         doc,
         extensions: [
+          // Ctrl+Enter applies, and adds no line to what is applied.
+          Prec.highest(keymap.of([{key: "Mod-Enter", run: () => true}])),
           ...cmYamlExtensions(),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) {
@@ -65,7 +67,10 @@
       view?.destroy();
       view = undefined;
       results = [];
-      hasApplied = false;
+      said = "";
+      asking = undefined;
+      applying = false;
+      opening++;
       editorContent = "";
       appliedContent = "";
     }
@@ -139,24 +144,71 @@
   const gone = $derived(!clusterStore.byId(ctxName));
   const readOnly = $derived(!clusterStore.canMutate());
 
-  async function applyManifest() {
+  async function ask(verb: string, rpc: () => Promise<void>) {
+    applying = true;
+    const now = opening;
+    try {
+      await rpc();
+    } catch (e: unknown) {
+      notificationStore.push(`${verb} failed: ${serverMessage(e)}`, "error");
+    } finally {
+      if (now === opening) {
+        applying = false;
+      }
+    }
+  }
+
+  async function check() {
     if (!view || gone) {
       return;
     }
-    applying = true;
-    hasApplied = false;
-    try {
-      const yaml = view.state.doc.toString();
-      const res = await ApplyManifest(ctxName, yaml);
-      results = (res ?? []) as ApplyResult[];
-      hasApplied = true;
-      if (!results.some((r) => r.error)) {
+    const now = opening;
+    const yaml = view.state.doc.toString();
+    await ask("Check", async () => {
+      const res = await TryManifest(ctxName, yaml);
+      if (now === opening) {
+        results = ((res?.objects ?? []) as ApplyResult[]).map((o) => ({...o, sent: false}));
+        said = "This is what would happen. Nothing was applied.";
+      }
+    });
+  }
+
+  function applyManifest() {
+    if (!view || gone) {
+      return;
+    }
+    results = [];
+    said = "";
+    send(view.state.doc.toString(), []);
+  }
+
+  async function send(yaml: string, answers: ManifestAnswer[]) {
+    const now = opening;
+    const before = results;
+    const label = clusterStore.label(ctxName);
+    await ask("Apply", async () => {
+      const res = await ApplyManifest(ctxName, yaml, answers);
+      const got = ((res?.objects ?? []) as ApplyResult[]).map((o) => ({...o, sent: !!res.sent && !o.conflicts}));
+      const all = [...before.filter((o) => o.sent), ...got].sort((a, b) => a.object - b.object);
+      if (now !== opening) {
+        notificationStore.push(`Apply to ${label}: ${summary(all)}`, "info");
+        return;
+      }
+      results = all;
+      said = summary(all);
+      if (all.some((o) => o.conflicts)) {
+        asking = {yaml, answers};
+      } else if (!all.some((o) => o.error)) {
         appliedContent = yaml;
       }
-    } catch (e: unknown) {
-      notificationStore.push(`Apply failed: ${serverMessage(e)}`, "error");
-    } finally {
-      applying = false;
+    });
+  }
+
+  function answer(what: "take" | "leave" | undefined) {
+    const about = asking;
+    asking = undefined;
+    if (about && what) {
+      send(about.yaml, answered(about.answers, results, what === "take"));
     }
   }
 
@@ -165,20 +217,20 @@
       return;
     }
     return onShortcutAction("confirmDialog", () => {
-      if (!applying && !editorEmpty && !gone && !readOnly) {
+      if (!applying && !asking && !editorEmpty && !gone && !readOnly) {
         applyManifest();
       }
     });
   });
 
-  function actionClass(action: string, error: string): string {
-    if (error) {
+  function outcomeClass(o: Outcome): string {
+    if (o.error || o.conflicts) {
       return "text-destructive";
     }
-    if (action === "created") {
+    if (o.action === "created") {
       return "text-green-400";
     }
-    if (action === "configured") {
+    if (o.action === "configured") {
       return "text-blue-400";
     }
     return "text-muted";
@@ -198,8 +250,8 @@
       class="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-50 bg-surface border border-border rounded-lg shadow-xl flex flex-col"
       style="width: min(800px, 92vw); height: min(700px, 90vh);"
     >
-      <div class="flex items-center gap-2 px-4 py-3 border-b border-border shrink-0">
-        <Dialog.Title class="text-sm font-semibold flex-1 truncate" data-dialog-context={ctxName}>
+      <div class="flex flex-wrap items-center justify-end gap-2 px-4 py-3 border-b border-border shrink-0">
+        <Dialog.Title class="text-sm font-semibold flex-1 basis-80 truncate" data-dialog-context={ctxName}>
           Apply Manifest to {clusterStore.label(ctxName)}
           {#if gone}<span class="ml-2 text-xs font-normal text-destructive" data-dialog-context-gone>This cluster is no longer listed</span>{/if}
         </Dialog.Title>
@@ -229,6 +281,15 @@
         >
         <button
           type="button"
+          onclick={check}
+          disabled={applying || editorEmpty || gone}
+          title="Asks the cluster what would change, which changes nothing"
+          class="text-xs px-2.5 py-1 rounded border border-border hover:bg-surface-hover transition-colors disabled:opacity-50"
+        >
+          Check
+        </button>
+        <button
+          type="button"
           onclick={applyManifest}
           disabled={applying || editorEmpty || gone || readOnly}
           class="text-xs px-2.5 py-1 rounded bg-accent text-accent-fg hover:opacity-90 transition-opacity disabled:opacity-50"
@@ -249,19 +310,26 @@
 
       <div bind:this={container} use:keepEscape class="flex-1 overflow-hidden min-h-0"></div>
 
-      {#if hasApplied}
+      {#if said}
         <div class="border-t border-border shrink-0 max-h-48 overflow-y-auto px-4 py-2 flex flex-col gap-1">
-          {#each results as r}
+          <p role="status" class="text-xs">{said}</p>
+          {#each results as r (r.object)}
             <div class="flex items-start gap-2 text-xs font-mono">
               <span class="text-muted shrink-0">{r.gvr}/{r.namespace || '—'}/{r.name || '—'}</span>
-              {#if r.error}
-                <span class="text-destructive break-all">{r.error}</span>
-              {:else}
-                <span class={actionClass(r.action, r.error)}>{r.action}</span>
-              {/if}
+              <span class="{outcomeClass(r)} break-words min-w-0">{outcomeText(r)}</span>
             </div>
+            {#if r.conflicts && !asking}<FieldConflicts conflicts={r.conflicts} label="Fields of {r.kind} {r.name} that others manage" />{/if}
           {/each}
         </div>
+      {/if}
+      {#if asking}
+        <ApplyConflicts
+          outcomes={results}
+          cluster={clusterStore.label(ctxName)}
+          locked={gone ? "This cluster is no longer listed" : readOnly ? "Read-only: nothing is applied" : ""}
+          onanswer={answer}
+          onclosed={() => view?.focus()}
+        />
       {/if}
     </Dialog.Content>
   </Dialog.Portal>
