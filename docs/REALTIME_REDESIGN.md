@@ -978,7 +978,7 @@ No arrays of Kubernetes objects, no deep proxies, no per-batch rebuilds. Applyin
 
 ### 10.3 The virtualized list
 
-TanStack Virtual gets `count = total`. On every change of the virtual range, the list calls `store.setWindow(start − overscan, end + overscan, anchorUid)` (debounced to an animation frame), with overscan of about two screens. Rows not yet loaded render as skeletons. On loopback a window round-trip is a few milliseconds, so skeletons appear only during fast scrolling of very large lists. When `offset` comes back different from the request (anchoring), the list adjusts `scrollTop` by the difference times the row height. Scroll position restore (`sessionStore` scroll position) keeps working because it is offset-based.
+TanStack Virtual gets `count = total`. On every change of the virtual range, the list calls `store.setWindow(start − overscan, end + overscan, anchorUid)` (debounced to an animation frame), with overscan of about two screens. Rows not yet loaded render as skeletons. On loopback a window round-trip is a few milliseconds, so skeletons appear only during fast scrolling of very large lists. When `offset` comes back different from the request (anchoring), the list adjusts `scrollTop` by the difference times the row height.
 
 **As built in step 1 (after the real-cluster findings):**
 

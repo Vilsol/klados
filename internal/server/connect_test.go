@@ -243,7 +243,7 @@ func TestConnectErrorsKeepCodeAndMessage(t *testing.T) {
 			return err
 		}, connect.CodeUnknown, `not connected to "c1"`},
 		{"invalid json payload", func(c rpcClients) error {
-			_, err := c.app.SaveUIState(ctx, &kladosv1.SaveUIStateRequest{OpenTabsJson: []byte("not json")})
+			_, err := c.config.SetSavedFilters(ctx, &kladosv1.ConfigSetSavedFiltersRequest{Gvr: "core.v1.pods", FiltersJson: []byte("not json")})
 			return err
 		}, connect.CodeInvalidArgument, jsonErr},
 		{"desktop only", func(c rpcClients) error {

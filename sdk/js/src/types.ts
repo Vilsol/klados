@@ -7,9 +7,9 @@ export interface PluginContext {
     id: string
     // Kubeconfig context name, for display; two contexts may share one.
     name: string
-    // How klados names the cluster: the context name, with its kubeconfig file
-    // when another listed context has the same name; empty while the context
-    // is not listed.
+    // How klados names the cluster: what the settings call it, or else the
+    // context name, followed by what tells it from another listed context that
+    // is called the same; empty while the context is not listed.
     displayName: string
     version: string
   }

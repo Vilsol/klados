@@ -116,6 +116,8 @@ func TestMigrateContextState_OldFiles(t *testing.T) {
 		testza.AssertEqual(t, "", c.StartupCluster)
 		testza.AssertLen(t, c.KnownContexts, 7, "the id memory is saved")
 	})
+	testza.AssertEqual(t, "Prod (EKS)", mgr.DisplayName(id(eksName)), "names that the settings had by name hold at once")
+	testza.AssertEqual(t, "shared · other.yaml", mgr.DisplayName(sharedOther))
 	testza.AssertEqual(t, []string{"gone-context", "in-cluster"}, cfg.LegacyNames())
 	testza.AssertEqual(t, []string{"gone-context", "in-cluster"}, sess.LegacyNames())
 	sess.Read(func(s *session.Session) {
@@ -144,14 +146,14 @@ func TestMigrateContextState_OldFiles(t *testing.T) {
 	testza.AssertEqual(t, []string{id(eksName), id("my cluster"), id("admin@kind-kind")}, []string{got.OpenTabs[0].ClusterContext, got.OpenTabs[1].ClusterContext, got.OpenTabs[2].ClusterContext})
 
 	// What it sends is stored by id; a context name is no reference.
-	app.SaveUIState([]session.TabState{{ClusterContext: id("team/dev"), GVR: "core.v1.pods"}, {ClusterContext: "not-loaded", GVR: "core.v1.pods"}}, 1, false, 0, 0)
+	app.SaveUIState(true, 0, 0)
 	testza.AssertNoError(t, configSvc.SetStartupBehavior("specific", id("team/dev")))
 	testza.AssertNoError(t, configSvc.SetClusterSavedFilters(sharedFirst, "core.v1.pods", []config.SavedFilter{{Name: "f"}}))
 	_, unknown := errors.AsType[*UnknownContextError](configSvc.SetClusterSavedFilters("shared", "core.v1.pods", []config.SavedFilter{{Name: "g"}}))
 	testza.AssertTrue(t, unknown, "a name is refused, not stored")
 	sess.Read(func(s *session.Session) {
-		testza.AssertEqual(t, id("team/dev"), s.OpenTabs[0].ClusterContext)
-		testza.AssertEqual(t, "not-loaded", s.OpenTabs[1].ClusterContext)
+		testza.AssertTrue(t, s.SidebarCollapsed)
+		testza.AssertLen(t, s.OpenTabs, 3, "of an older build, left as they are")
 	})
 	cfg.Read(func(c *config.Config) {
 		testza.AssertEqual(t, id("team/dev"), c.StartupCluster)

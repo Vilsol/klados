@@ -66,6 +66,18 @@ describe("ClusterList", () => {
     await waitFor(() => expect(push).toHaveBeenCalledWith("/c/k1"));
   });
 
+  it("shows the kubeconfig name of a cluster beside what the settings call it", async () => {
+    clusterStore.contexts = [
+      {id: "k1", name: "arn:aws:eks:1", displayName: "Production"},
+      {id: "k2", name: "dev", displayName: "dev"},
+    ] as unknown as KubeContext[];
+    clusterStore.contextsLoaded = true;
+    render(ClusterList);
+    await screen.findByText("Production");
+    expect(screen.getByText("arn:aws:eks:1")).toBeTruthy();
+    expect(screen.getAllByText("dev")).toHaveLength(1);
+  });
+
   it("hides a column from its header", async () => {
     render(ClusterList);
     const header = (await screen.findByText("Provider")).closest("[role=button]") as HTMLElement;

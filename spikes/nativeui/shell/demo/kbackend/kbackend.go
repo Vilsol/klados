@@ -158,17 +158,18 @@ func (b Backend) UI() (shell.UIState, error) {
 	return ui, nil
 }
 
-// SaveUI writes session.json: the tabs and sidebar through AppService
-// (SaveUIState, the RPC the frontend calls), the window and the last
-// context directly (no RPC writes them today).
+// SaveUI writes session.json: the sidebar through AppService (SaveUIState, the
+// RPC the frontend calls), the tabs, the window and the last context directly
+// (no RPC writes them today).
 func (b Backend) SaveUI(ui shell.UIState) error {
 	tabs := make([]session.TabState, len(ui.Tabs))
 	for i, t := range ui.Tabs {
 		tabs[i] = session.TabState{ClusterContext: t.Context, GVR: t.GVR, Namespace: t.Namespace, Name: t.Name}
 	}
 	app := b.E.Deps().App
-	app.SaveUIState(tabs, ui.ActiveTab, ui.SidebarCollapsed, ui.TerminalFontSize, ui.SidebarWidth)
+	app.SaveUIState(ui.SidebarCollapsed, ui.TerminalFontSize, ui.SidebarWidth)
 	b.E.Session().Update(func(s *session.Session) {
+		s.OpenTabs, s.ActiveTab = tabs, ui.ActiveTab
 		s.Window = session.WindowState{X: ui.Window.X, Y: ui.Window.Y, Width: ui.Window.W, Height: ui.Window.H}
 	})
 	if ui.LastContext != "" {

@@ -1086,3 +1086,59 @@ func TestPrometheusURL_ByIDOnly(t *testing.T) {
 	cfg.Metrics[string(id)] = &config.MetricsConfig{PrometheusURL: "http://id.invalid"}
 	testza.AssertEqual(t, "http://id.invalid", m.prometheusURL(id))
 }
+
+// A context is called what the settings call it. Where that could mean another
+// one too, both say which they are.
+func TestDisplayName_OfTheSettings(t *testing.T) {
+	dir := t.TempDir()
+	eks := writeKubeconfigFile(t, dir, "eks.yaml", tokenKubeconfig("arn:aws:eks:1", "c", "https://1.invalid", "u", "t"))
+	gke := writeKubeconfigFile(t, dir, "gke.yaml", tokenKubeconfig("gke_2", "c", "https://2.invalid", "u", "t"))
+	a := writeKubeconfigFile(t, dir, "a.yaml", tokenKubeconfig("twin", "c", "https://a.invalid", "u", "t"))
+	b := writeKubeconfigFile(t, dir, "b.yaml", tokenKubeconfig("twin", "c", "https://b.invalid", "u", "t"))
+	cfg, err := config.LoadDetached()
+	testza.AssertNoError(t, err)
+	var told []string
+	m := newIDManager(t, nil, "", eks, gke, a, b)
+	m.config = cfg
+	m.emitEvent = func(topic string, _ any) { told = append(told, topic) }
+
+	names := []string{eks, gke, a, b}
+	call := func(as ...string) (shown []string) {
+		t.Helper()
+		testza.AssertNoError(t, cfg.Update(func(c *config.Config) {
+			c.Clusters = map[string]*config.ClusterPrefs{}
+			for _, kc := range m.ListContexts() {
+				if name := as[slices.Index(names, kc.SourcePath)]; name != "" {
+					c.Clusters[string(kc.ID)] = &config.ClusterPrefs{DisplayName: &name}
+				}
+			}
+		}))
+		m.RefreshNames()
+		for _, path := range names {
+			i := slices.IndexFunc(m.ListContexts(), func(kc KubeContext) bool { return kc.SourcePath == path })
+			shown = append(shown, m.ListContexts()[i].DisplayName)
+		}
+		return shown
+	}
+
+	testza.AssertEqual(t, []string{"arn:aws:eks:1", "gke_2", "twin · a.yaml", "twin · b.yaml"}, call("", "", "", ""))
+	testza.AssertEqual(t, 0, len(told), "nothing changed")
+	testza.AssertEqual(t, []string{"Production", "gke_2", "Work", "twin · b.yaml"}, call(" Production ", "", "Work", " "))
+	testza.AssertEqual(t, []string{"kubeconfigs:updated"}, told)
+	testza.AssertEqual(t, "Production", m.DisplayName(string(onlyID(t, m, "arn:aws:eks:1"))))
+	testza.AssertEqual(t, "arn:aws:eks:1", m.NameOf(string(onlyID(t, m, "arn:aws:eks:1"))))
+
+	m.ReloadKubeconfigs(names)
+	testza.AssertEqual(t, "Production", m.DisplayName(string(onlyID(t, m, "arn:aws:eks:1"))), "after a reload")
+
+	for _, tc := range [][2][]string{
+		{{"P", "P", "", ""}, {"P · arn:aws:eks:1", "P · gke_2", "twin · a.yaml", "twin · b.yaml"}},
+		{{"", "", "P", "P"}, {"arn:aws:eks:1", "gke_2", "P · twin · a.yaml", "P · twin · b.yaml"}},
+		{{"gke_2", "", "", ""}, {"gke_2 · arn:aws:eks:1", "gke_2 · gke.yaml", "twin · a.yaml", "twin · b.yaml"}},
+		{{"gke_2", "arn:aws:eks:1", "", ""}, {"gke_2 · arn:aws:eks:1", "arn:aws:eks:1 · gke_2", "twin · a.yaml", "twin · b.yaml"}},
+		{{"twin · a.yaml", "gke_2", "twin", ""}, {"twin · a.yaml · arn:aws:eks:1", "gke_2", "twin · a.yaml", "twin · b.yaml"}},
+		{{"a\u202eb\n", "", "", ""}, {`a\u202eb`, "gke_2", "twin · a.yaml", "twin · b.yaml"}},
+	} {
+		testza.AssertEqual(t, tc[1], call(tc[0]...), tc[0])
+	}
+}

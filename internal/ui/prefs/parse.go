@@ -52,6 +52,8 @@ func path(text string) (any, error) {
 	return text, nil
 }
 
+func anything(text string) (any, error) { return text, nil }
+
 func word(text string) (any, error) {
 	if strings.ContainsAny(text, " \t") {
 		return nil, errors.New("There is a space in it")
