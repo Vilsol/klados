@@ -64,6 +64,8 @@ func maskValues(v any, mask func(any) string) any {
 	}
 }
 
+var secretKindRE = regexp.MustCompile(`\bkind["']?\s*:\s*["']?Secret\b`)
+
 // maskSecrets masks the data of the Secrets of a manifest. Their documents are
 // written anew, the others stay as they are.
 func maskSecrets(manifest string, mask func(any) string) string {
@@ -75,7 +77,12 @@ func maskSecrets(manifest string, mask func(any) string) string {
 		text := doc.String()
 		doc.Reset()
 		var obj map[string]any
-		if err := yaml.Unmarshal([]byte(text), &obj); err != nil || !maskSecret(obj, mask) {
+		err := yaml.Unmarshal([]byte(text), &obj)
+		if err != nil && secretKindRE.MatchString(text) {
+			out.WriteString("# A Secret that is no valid YAML is not shown.\n")
+			return
+		}
+		if err != nil || !maskSecret(obj, mask) {
 			out.WriteString(text)
 			return
 		}
@@ -89,7 +96,16 @@ func maskSecrets(manifest string, mask func(any) string) string {
 		out.Write(masked)
 	}
 	for line := range strings.Lines(manifest) {
-		if strings.TrimRight(line, " \t\r\n") == "---" {
+		if rest, ok := strings.CutPrefix(line, "---"); ok && strings.TrimLeft(rest, " \t\r\n") != rest {
+			flush()
+			if rest = strings.TrimLeft(rest, " \t\r\n"); rest == "" {
+				out.WriteString(line)
+				continue
+			}
+			// A comment, or the document itself, behind the separator.
+			out.WriteString("---\n")
+			line = rest
+		} else if line == "---" {
 			flush()
 			out.WriteString(line)
 			continue

@@ -53,6 +53,24 @@ func TestManifest_SecretsAreMasked(t *testing.T) {
 	testza.AssertNotContains(t, d.Manifest, "SECRET")
 }
 
+func TestMaskSecrets_WhateverTheSeparator(t *testing.T) {
+	cm := "kind: ConfigMap\ndata: {a: b}\n"
+	for _, secret := range []string{
+		"---\nkind: Secret\ndata: {x: SECRETVALUE}\n",
+		"--- \r\nkind: Secret\r\ndata: {x: SECRETVALUE}\r\n",
+		"--- # of the app\nkind: Secret\ndata: {x: SECRETVALUE}\n",
+		"---\t{kind: Secret, data: {x: SECRETVALUE}}\n",
+		"---\nkind: Secret\ndata:\n  x: SECRETVALUE\n bad: [\n",
+		"---\n{\"kind\": \"Secret\", \"data\": {\"x\": \"SECRETVALUE\"}, bad\n",
+	} {
+		got := maskSecrets(cm+secret+"---\n"+cm, maskedValue)
+		testza.AssertNotContains(t, got, "SECRETVALUE", secret)
+		testza.AssertEqual(t, 2, strings.Count(got, cm), secret)
+	}
+	kept := cm + "---\n# Secret of nobody\n" + cm + "---"
+	testza.AssertEqual(t, kept, maskSecrets(kept, maskedValue))
+}
+
 // Of a release whose last record cannot be read, the one before it is not shown
 // as the current one.
 func TestLatestRevisionThatDoesNotDecode(t *testing.T) {
