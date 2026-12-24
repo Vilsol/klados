@@ -5,10 +5,25 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/ui/uitest"
 )
 
 const paletteSays = "Find a kind, an object, a cluster or a command"
+
+// The palette is open before all is known of the object that was just opened.
+func TestPalette_OfAnObjectThatIsOpening(t *testing.T) {
+	u := start(t, uitest.New(t, two()))
+	u.click("item", "prod")
+	u.reads("grid", "Pods", "30 items, Live")
+	pod := u.client.nth(synthetic.GVRPods, 3)
+	u.client.sh.OpenObject(pod)
+	u.client.togglePalette(u.w)
+	u.types("yaml of the object in the bottom")
+	u.sees("item", "Show the YAML of the object in the bottom panel, too…")
+	u.press("Enter")
+	u.isAt("textarea", "YAML of Pod "+pod.Name)
+}
 
 // The palette finds all there is to go to and to do.
 func TestPalette_FindsEverything(t *testing.T) {
