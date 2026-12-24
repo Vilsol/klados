@@ -526,7 +526,7 @@ func (f *draft) force(c *look.Colors, n int) gui.View {
 		label, rest = "Take over a field that another manages", "Without it its object is left out."
 	}
 	ink := c.Tones[list.Warn].Text
-	return f.strip(gui.Toggle(gui.ToggleCfg{ID: draftID + "force", Label: label, Selected: f.m.Force, TextStyleLabel: look.PlainStyle(ink, 13), Size: gui.SomeF(14), Radius: gui.RadiusPx(3), OnClick: func(ctx gui.EventCtx) {
+	return f.strip(gui.Checkbox(gui.CheckboxCfg{ID: draftID + "force", Label: label, Selected: f.m.Force, TextStyleLabel: look.PlainStyle(ink, 13), Size: gui.SomeF(14), Radius: gui.RadiusPx(3), OnClick: func(ctx gui.EventCtx) {
 		f.m.Force = !f.m.Force
 		ctx.Window.InvalidateLayout()
 		ctx.Consume()

@@ -19,5 +19,7 @@ item "staging" (not connected  ·  cluster staging · user user)
 button "Make staging a favourite"
 button "Connect staging"
 button "What to do with staging"
+scrollbar "Horizontal scrollbar"
+scrollbar "Vertical scrollbar"
 text "2 clusters"
 text "Read-only: nothing here changes a cluster  ·  ?: the keys"

@@ -268,7 +268,7 @@ func (k control) pick(at Place, items []panelview.Choice, custom bool, open func
 	}
 	is := v.picker != nil && v.picker.id == k.id
 	press := Press{
-		ID: k.id, Role: gui.AccessRoleComboBox, Says: k.name, Tells: strings.TrimSpace(text + " " + k.more), State: k.states(), Off: off, Border: k.border(c), Color: c.Bg, Hot: c.Bg, Radius: 4,
+		ID: k.id, Role: gui.AccessRoleCombobox, Says: k.name, Tells: strings.TrimSpace(text + " " + k.more), State: k.states(), Off: off, Border: k.border(c), Color: c.Bg, Hot: c.Bg, Radius: 4,
 		Sizing: gui.FixedFit, Width: width, Padding: gui.NewPadding(7, 8, 7, 10), Left: true, Gap: 8,
 		Do: func(w *gui.Window) {
 			if is {

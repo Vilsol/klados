@@ -3,3 +3,5 @@ list "Matches"
 heading "Navigate"
 item "Overview, Kind " selected
 item "Pods, Kind "
+scrollbar "Horizontal scrollbar"
+scrollbar "Vertical scrollbar"

@@ -226,7 +226,7 @@
                 };
                 modRoot = "internal/native";
 
-                vendorHash = "sha256-gUkIRA44X3Rl5cYagQ2A9NdUtzBqPVqil9GPy6K/27Q=";
+                vendorHash = "sha256-j8KBIUtZBok3N8kCdzWC2gP9kMA6OhvkneL+baStzS8=";
                 # gogui.sh takes go-gui and go-glyph from the module cache to patch them.
                 proxyVendor = true;
                 overrideModAttrs = _: { preBuild = ""; };

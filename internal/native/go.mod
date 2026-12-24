@@ -7,7 +7,7 @@
 // docs/NATIVE_PORT_PLAN.md 5.2 exist, a line for each here replaces that, and
 // gogui.sh sees it:
 //
-//	replace github.com/go-gui-org/go-gui => github.com/Vilsol/go-gui v0.101.0-klados.1
+//	replace github.com/go-gui-org/go-gui => github.com/Vilsol/go-gui v0.102.0-klados.1
 //
 // After a change of the root go.mod: (cd internal/native && go mod tidy).
 module github.com/Vilsol/klados/internal/native
@@ -21,7 +21,7 @@ require (
 	github.com/adrg/xdg v0.5.3
 	github.com/ebitengine/purego v0.11.3
 	github.com/go-gui-org/go-glyph v1.31.0
-	github.com/go-gui-org/go-gui v0.101.0
+	github.com/go-gui-org/go-gui v0.102.0
 	github.com/godbus/dbus/v5 v5.2.4
 	github.com/sasha-s/go-deadlock v0.3.9
 	helm.sh/helm/v4 v4.2.0
@@ -59,7 +59,7 @@ require (
 	github.com/containerd/console v1.0.5 // indirect
 	github.com/cyphar/filepath-securejoin v0.6.1 // indirect
 	github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc // indirect
-	github.com/dlclark/regexp2/v2 v2.14.0 // indirect
+	github.com/dlclark/regexp2/v2 v2.15.1 // indirect
 	github.com/dylibso/observe-sdk/go v0.0.0-20240819160327-2d926c5d788a // indirect
 	github.com/emicklei/go-restful/v3 v3.13.0 // indirect
 	github.com/evanphx/json-patch/v5 v5.9.11 // indirect
@@ -159,7 +159,7 @@ require (
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	golang.org/x/crypto v0.61.0 // indirect
 	golang.org/x/exp v0.0.0-20260410095643-746e56fc9e2f // indirect
-	golang.org/x/image v0.48.0 // indirect
+	golang.org/x/image v0.49.0 // indirect
 	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/oauth2 v0.36.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect

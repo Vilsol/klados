@@ -149,7 +149,7 @@ func (a *App) changeQuestion(w *gui.Window, c *look.Colors, ch *shell.Change) []
 	tick := func(id, label string, on bool, ink gui.Color, set func(bool)) gui.View {
 		style := gui.CurrentTheme().TextStyleBody
 		style.Size, style.Color = look.Size(13), ink
-		return gui.Toggle(gui.ToggleCfg{
+		return gui.Checkbox(gui.CheckboxCfg{
 			ID: changeID + id, Label: label, Selected: on, TextStyleLabel: style, Size: gui.SomeF(14), Radius: gui.RadiusPx(3),
 			OnClick: func(ctx gui.EventCtx) {
 				set(!on)
