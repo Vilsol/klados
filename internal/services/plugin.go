@@ -1544,9 +1544,3 @@ func (s *PluginService) AddInsecureRegistry(host string) error {
 		c.InsecureRegistries = append(c.InsecureRegistries, host)
 	})
 }
-
-// PackPlugin packs a plugin directory into an OCI tar.gz archive.
-// Returns the path to the generated archive.
-func (s *PluginService) PackPlugin(pluginDir string) (string, error) {
-	return plugin.Pack(pluginDir, true)
-}
