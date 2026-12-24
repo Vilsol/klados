@@ -255,9 +255,10 @@ Check your context to distinguish intentional stops from unexpected drops.
 ### SPDY Deprecation (Sort Of)
 
 SPDY has been "deprecated" in Kubernetes in favor of WebSocket-based tunneling
-(KEP-4006), but `client-go`'s portforwarder still uses SPDY as of v0.31. The API
-server supports both. If you're targeting very new clusters, keep an eye on this —
-but for now SPDY works everywhere.
+(KEP-4006). `client-go` can do both: `portforward.NewSPDYOverWebsocketDialer` tunnels
+SPDY over a WebSocket, and `NewFallbackDialer` goes back to plain SPDY where the API
+server lacks it. klados uses plain SPDY, which some proxies in front of an
+API server do not pass.
 
 ### Auth and TLS
 
