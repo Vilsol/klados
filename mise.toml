@@ -15,7 +15,7 @@ buf = "1.73.0"
 "npm:playwright-core" = "1.63.0"
 "aqua:tinygo-org/tinygo" = "latest"
 pnpm = "10.33.0"
-go = "1.26.11"
+go = "1.26.12"
 
 # PLUGIN_TYPES_OUT writes the files below another directory (ci:plugin-types).
 # go-jsonschema is not a [tools] entry: mise links a Go tool against the C
