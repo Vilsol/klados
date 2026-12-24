@@ -15,7 +15,6 @@ vi.mock("$lib/stores/streaming.svelte", () => ({
 import {clusterStore} from "$lib/stores/cluster.svelte";
 import AggregateLogsPanel from "$lib/components/panels/AggregateLogsPanel.svelte";
 import {AggregateLogStore} from "$lib/stores/aggregate-logs.svelte";
-import {podSelector} from "$lib/utils/pod-selector";
 
 const deployment = {spec: {selector: {matchLabels: {app: "api"}}}};
 
@@ -24,6 +23,34 @@ describe("AggregateLogsPanel", () => {
     mockList.mockClear();
     render(AggregateLogsPanel, {props: {obj: deployment, ctxName: "ctx", namespace: "default", name: "api"}});
     await waitFor(() => expect(mockList).toHaveBeenCalledWith("ctx", "core.v1.pods", "default"));
+  });
+
+  it("ends a pod's log once, with its last words, and says what failed", async () => {
+    const sockets: {onmessage?: (e: {data: unknown}) => void; onclose?: () => void; close(): void}[] = [];
+    vi.stubGlobal("WebSocket", class {
+      constructor() {
+        sockets.push(this as never);
+      }
+      close() {
+        (this as {onclose?: () => void}).onclose?.();
+      }
+    });
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(600);
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(600);
+    mockList.mockResolvedValueOnce([
+      {metadata: {name: "api-1", labels: {app: "api"}}},
+      {metadata: {name: "web-1", labels: {app: "web"}}},
+    ]);
+    render(AggregateLogsPanel, {props: {obj: deployment, ctxName: "ctx", namespace: "default", name: "api"}});
+    await waitFor(() => expect(sockets).toHaveLength(1));
+    sockets[0].onmessage?.({data: JSON.stringify({type: "error", message: "sidecar has no log"})});
+    sockets[0].onmessage?.({data: new TextEncoder().encode("one\npanic: the end").buffer});
+    sockets[0].onmessage?.({data: JSON.stringify({type: "eof"})});
+    await screen.findByText(/panic: the end/);
+    expect(screen.getByText(/sidecar has no log/)).toBeTruthy();
+    expect(screen.getAllByText(/stream ended/)).toHaveLength(1);
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it("looks for the pods again when the cluster is back", async () => {
@@ -120,20 +147,10 @@ describe("AggregateLogStore", () => {
   it("says once that a stream is over, and not of the pod's next one", () => {
     const store = new AggregateLogStore();
     store.addStream("a", "1", {} as WebSocket);
-    expect([store.markEnded("a", "1"), store.markEnded("a", "1")]).toEqual([true, false]);
+    store.markEnded("a", "1");
+    store.markEnded("a", "1");
     store.addStream("a", "2", {} as WebSocket);
-    expect(store.markEnded("a", "1")).toBe(false);
+    store.markEnded("a", "1");
     expect(store.lines.map((l) => l.text)).toEqual(["[stream ended]"]);
   });
-});
-
-it("podSelector reads every operator", () => {
-  const labels = {app: "api", tier: "web"};
-  const says = (...matchExpressions: {key: string; operator: string; values?: string[]}[]) => podSelector({matchExpressions})?.(labels);
-  expect(podSelector({})).toBeNull();
-  expect(podSelector({matchLabels: {app: "api"}})?.(labels)).toBe(true);
-  expect(podSelector({matchLabels: {app: "x"}})?.(labels)).toBe(false);
-  expect(says({key: "tier", operator: "In", values: ["web"]}, {key: "app", operator: "Exists"})).toBe(true);
-  expect(says({key: "tier", operator: "NotIn", values: ["web"]})).toBe(false);
-  expect(says({key: "zone", operator: "NotIn", values: ["a"]}, {key: "zone", operator: "DoesNotExist"})).toBe(true);
 });

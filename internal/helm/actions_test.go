@@ -18,10 +18,10 @@ type fakeRunner struct {
 	calls   []string
 	entered chan string
 	release chan struct{}
-	rbErr  error
-	unErr  error
-	tstRes TestResult
-	tstErr error
+	rbErr   error
+	unErr   error
+	tstRes  TestResult
+	tstErr  error
 }
 
 func (f *fakeRunner) Rollback(_ context.Context, ctxName, ns, rel string, version int, opts RollbackOpts) error {
@@ -98,7 +98,8 @@ func TestActions_Test_Dispatches(t *testing.T) {
 
 func TestActions_ConcurrentRollback_ReturnsInProgress(t *testing.T) {
 	r := &fakeRunner{entered: make(chan string, 1), release: make(chan struct{})}
-	a := newActionsWithRunner(r, nil)
+	d := &fakeDeleter{}
+	a := newActionsWithRunner(r, d)
 
 	var wg sync.WaitGroup
 	wg.Add(1)
@@ -110,6 +111,10 @@ func TestActions_ConcurrentRollback_ReturnsInProgress(t *testing.T) {
 	<-r.entered
 	err := a.Rollback(context.Background(), "ctx1", "default", "myrel", 1, RollbackOpts{})
 	testza.AssertTrue(t, errors.Is(err, ErrOperationInProgress))
+	// Nor does its record go from under it.
+	err = a.ForceDeleteReleaseSecret(context.Background(), "ctx1", "default", "myrel", 1)
+	testza.AssertTrue(t, errors.Is(err, ErrOperationInProgress))
+	testza.AssertLen(t, d.deleted, 0)
 	close(r.release)
 	wg.Wait()
 }

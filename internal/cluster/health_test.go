@@ -22,20 +22,13 @@ func fakeConnWith(client *fake.Clientset) *Connection {
 	return &Connection{Clientset: client}
 }
 
-func TestCheckHealth_NodeForbidden_SetsPermissionDenied(t *testing.T) {
+// It is asked every ten seconds, and the nodes of a large cluster are megabytes.
+func TestCheckHealth_ListsNoNodes(t *testing.T) {
 	client := fake.NewSimpleClientset()
-	client.PrependReactor("list", "nodes", func(action k8stesting.Action) (bool, runtime.Object, error) {
-		return true, nil, errors.NewForbidden(schema.GroupResource{Resource: "nodes"}, "", nil)
-	})
-	// componentstatuses → 404 (not found) so components treated as unknown
-	client.PrependReactor("list", "componentstatuses", func(action k8stesting.Action) (bool, runtime.Object, error) {
-		return true, nil, errors.NewNotFound(schema.GroupResource{Resource: "componentstatuses"}, "")
-	})
-
-	h := CheckHealth(context.Background(), fakeConnWith(client))
-
-	testza.AssertTrue(t, h.Nodes.PermissionDenied)
-	testza.AssertEqual(t, 0, h.Nodes.Total)
+	CheckHealth(context.Background(), fakeConnWith(client))
+	for _, a := range client.Actions() {
+		testza.AssertNotEqual(t, "nodes", a.GetResource().Resource)
+	}
 }
 
 func TestCheckHealth_ComponentStatuses404_Empty(t *testing.T) {
@@ -75,5 +68,4 @@ func TestCheckHealth_ForbiddenEndpointsAreUnknown(t *testing.T) {
 
 	h := CheckHealth(context.Background(), &Connection{Clientset: cs})
 	testza.AssertEqual(t, APIServerHealth{Livez: HealthUnknown, Readyz: HealthUnknown, Healthz: HealthUnknown}, h.APIServer)
-	testza.AssertTrue(t, h.Nodes.PermissionDenied)
 }

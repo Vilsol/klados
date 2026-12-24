@@ -83,6 +83,11 @@ describe("PanelWindow", () => {
     vi.useRealTimers();
   });
 
+  it("shows the terminal of a volume whose pod was still starting", async () => {
+    await openLogsPopout({kind: "terminal-pending"});
+    expect(liveProps.current?.panel).toBe("terminal");
+  });
+
   it("names the tab's cluster in the toolbar", async () => {
     clusterStore.contexts = [
       {id: "ctx", name: "prod", displayName: "prod · a.yaml"},

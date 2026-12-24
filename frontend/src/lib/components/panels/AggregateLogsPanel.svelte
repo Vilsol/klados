@@ -10,8 +10,8 @@
   import {createVirtualizer} from "@tanstack/svelte-virtual";
   import type {SvelteVirtualizer} from "@tanstack/svelte-virtual";
   import type {KubernetesResource} from "$lib/types";
+  import {selectsLabels} from "$lib/kubernetes/selector";
   import {CONTEXT_GONE_MESSAGE, serverMessage} from "$lib/utils/errors";
-  import {podSelector} from "$lib/utils/pod-selector";
 
   const LOOK_AGAIN_MS = 2000;
   const LOOK_AGAIN_MAX_MS = 60_000;
@@ -91,17 +91,14 @@
     (o.metadata?.ownerReferences ?? []).some((ref: KubernetesResource) => uids.includes(ref.uid));
 
   async function findPods(): Promise<KubernetesResource[]> {
+    let matches = (pod: KubernetesResource) => selectsLabels(obj, pod.metadata?.labels);
     // The pods of a CronJob are its Jobs'.
-    let matches: ((pod: KubernetesResource) => boolean) | null = null;
     if (obj.spec?.jobTemplate) {
       const jobs = (await ListResources(ctxName, "batch.v1.jobs", namespace)) ?? [];
       const uids = jobs.filter((j: KubernetesResource) => ownedBy(j, [obj.metadata?.uid])).map((j: KubernetesResource) => j.metadata?.uid);
       matches = (pod) => ownedBy(pod, uids);
-    } else {
-      const selected = podSelector(obj.spec?.selector);
-      matches = selected && ((pod) => selected(pod.metadata?.labels ?? {}));
     }
-    return matches ? ((await ListResources(ctxName, "core.v1.pods", namespace)) ?? []).filter(matches) : [];
+    return ((await ListResources(ctxName, "core.v1.pods", namespace)) ?? []).filter(matches);
   }
 
   /** Reads the logs of the pods that have none yet. */
@@ -149,22 +146,33 @@
         ws.binaryType = "arraybuffer";
 
         store.addStream(podName, id, ws);
-        const ended = () => {
-          if (store.markEnded(podName, id) && !closed) {
-            lookAgain();
-          }
-        };
 
         let buf = "";
         const decoder = new TextDecoder();
+        let ended = false;
+        const end = () => {
+          if (ended) {
+            return;
+          }
+          ended = true;
+          if (buf) {
+            store.appendLine(podName, buf);
+          }
+          store.markEnded(podName, id);
+          ws.close();
+          if (!closed) {
+            lookAgain();
+          }
+        };
         ws.onmessage = (e) => {
           if (typeof e.data === "string") {
             try {
               const msg = JSON.parse(e.data);
-              if (msg.type === "eof") {
-                ended();
-              } else if (msg.type === "error") {
+              if (msg.type === "error") {
                 store.appendLine(podName, `[error: ${msg.message}]`);
+              }
+              if (msg.type === "eof") {
+                end();
               }
             } catch {
               /* empty */
@@ -179,14 +187,8 @@
             }
           }
         };
-        ws.onclose = () => {
-          if (buf) {
-            store.appendLine(podName, buf);
-            buf = "";
-          }
-          ended();
-        };
-        ws.onerror = ended;
+        ws.onclose = end;
+        ws.onerror = end;
       }
       if (starting) {
         lookAgain(pendingWait);

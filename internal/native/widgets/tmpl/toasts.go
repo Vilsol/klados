@@ -65,16 +65,25 @@ func (t *Toasts) Views(w *gui.Window) []gui.View {
 
 func toastID(s *panelview.Shown) string { return "toasts:" + strconv.Itoa(s.N) }
 
+// brief is what of a text a toast has room for.
+func brief(s string) string {
+	const lines = 8
+	if all := strings.SplitN(s, "\n", lines+1); len(all) > lines {
+		s = strings.Join(all[:lines], "\n") + "…"
+	}
+	return panelview.Head(s, 500)
+}
+
 func (t *Toasts) view(at Place, s *panelview.Shown) gui.View {
 	c, id := at.Colors, toastID(s)
 	tone := toneOf(s.Tone)
 	sign := signs[tone]
 	in := at.In(at.Width - 26 - 24 - 24)
-	texts := []gui.View{in.Silent(s.Text, Ink{Size: medium}, true)}
-	says := s.Text
-	if s.Details != "" {
-		texts = append(texts, in.Silent(s.Details, Ink{Color: c.Muted}, true))
-		says += ". " + s.Details
+	says, details := brief(s.Text), brief(s.Details)
+	texts := []gui.View{in.Silent(says, Ink{Size: medium}, true)}
+	if details != "" {
+		texts = append(texts, in.Silent(details, Ink{Color: c.Muted}, true))
+		says += ". " + details
 	}
 	if s.Button != "" {
 		texts = append(texts, gui.Row(bare(gui.ContainerCfg{Sizing: gui.FitFit, Padding: gui.NewPadding(6, 0, 0, 0), Content: []gui.View{Press{

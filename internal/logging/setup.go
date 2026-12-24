@@ -12,7 +12,7 @@ import (
 )
 
 func Setup() context.Context {
-	level := slog.LevelInfo
+	level, unknown := slog.LevelInfo, ""
 	if env := os.Getenv("KLADOS_LOG_LEVEL"); env != "" {
 		switch strings.ToLower(env) {
 		case "debug":
@@ -23,6 +23,8 @@ func Setup() context.Context {
 			level = slog.LevelWarn
 		case "error":
 			level = slog.LevelError
+		default:
+			unknown = env
 		}
 	}
 
@@ -38,6 +40,9 @@ func Setup() context.Context {
 
 	logger := slog.New(handler)
 	slog.SetDefault(logger)
+	if unknown != "" {
+		logger.Warn("KLADOS_LOG_LEVEL is none of debug, info, warn and error; logging at info", "value", unknown)
+	}
 
 	return slox.Into(context.Background(), logger)
 }

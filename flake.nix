@@ -156,7 +156,7 @@
                 meta = {
                   description = "Kubernetes desktop client";
                   homepage = "https://github.com/Vilsol/klados";
-                  license = lib.licenses.mit;
+                  license = lib.licenses.asl20;
                   mainProgram = "klados";
                   platforms = lib.platforms.linux;
                 };
@@ -278,7 +278,7 @@
                 meta = {
                   description = "Kubernetes desktop client, native preview (read-only)";
                   homepage = "https://github.com/Vilsol/klados";
-                  license = lib.licenses.mit;
+                  license = lib.licenses.asl20;
                   mainProgram = "klados-native";
                   platforms = lib.platforms.linux;
                 };

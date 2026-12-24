@@ -9,9 +9,10 @@
   import {confirmDiscardEdits} from "@klados/ui";
   import {OpenPanelWindow, ClosePanelWindow} from "$api/github.com/Vilsol/klados/internal/services/windowservice.js";
   import {unwrapError} from "$lib/utils/async.js";
+  import {serverMessage} from "$lib/utils/errors";
+  import {notificationStore} from "$lib/stores/notification.svelte";
   import {getLogger} from "$lib/logger";
   import {clusterStore} from "$lib/stores/cluster.svelte";
-  import {notificationStore} from "$lib/stores/notification.svelte";
   import {CLUSTER_GONE_TEXT, panelClusterGone, panelClusterLabel, panelNamesCluster, panelTitle} from "$lib/stores/panel-cluster";
 
   const log = getLogger("panels");
@@ -83,9 +84,9 @@
     bottomPanelStore.popOut(id);
     try {
       await OpenPanelWindow(id, title);
-    } catch (e) {
+    } catch (e: unknown) {
       bottomPanelStore.popIn(id);
-      notificationStore.push(`The window could not be opened: ${unwrapError(e)}`, "error");
+      notificationStore.error("The window could not be opened", serverMessage(e));
     }
   }
 

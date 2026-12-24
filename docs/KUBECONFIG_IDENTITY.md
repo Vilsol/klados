@@ -580,7 +580,8 @@ nothing about it.
 - **The native client** never writes `config.json`: it does a merge or a
   discard that the user chose there in memory, keeps the choice in
   `session-native.json` (`parkedChoices`), and does it again at each start
-  while the file keeps the same (`AppService.repeatChoices`;
+  while the file keeps the same, which it says beside the problems with the
+  kubeconfigs, as the same may be new there (`AppService.repeatChoices`;
   `NATIVE_PORT_PLAN.md` 7.10.2 has the decision).
 - **The conservative merge** (`config.Config.MergeParked`,
   `session.Session.MergeParked`), the same for every merge (the end of a

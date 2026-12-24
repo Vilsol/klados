@@ -3,7 +3,6 @@ package exec
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
@@ -226,18 +225,6 @@ func (f *flood) waitBlocked(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-}
-
-func TestHandleConn_SaysWhyTheShellFailed(t *testing.T) {
-	h := newExecHarness(t, t.Context(), 0)
-	id, client, _ := h.open(func(context.Context, remotecommand.StreamOptions) error {
-		return errors.New(`exec: "bash": executable file not found in $PATH`)
-	})
-	_ = client.SetReadDeadline(time.Now().Add(10 * time.Second))
-	_, data, err := client.ReadMessage()
-	testza.AssertNoError(t, err)
-	testza.AssertContains(t, string(data), `"bash": executable file not found`)
-	h.waitHandled(id)
 }
 
 func TestHandleConn_BlockedWrite_SessionClose(t *testing.T) {

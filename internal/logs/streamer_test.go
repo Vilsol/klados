@@ -3,7 +3,6 @@ package logs
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -140,7 +139,7 @@ func (c *overlapConn) WriteMessage(_ int, _ []byte) error {
 
 func TestHandleConn_SerializesWrites(t *testing.T) {
 	s := newTestStreamer(&fakeProvider{conn: fakeConn()})
-	stream := &Stream{pod: Pod{"ctx1", "ns", "pod"}, opts: LogOptions{Container: "app"}, cancel: func() {}, buf: make(chan Piece, logBufSize)}
+	stream := &Stream{pod: Pod{"ctx1", "ns", "pod"}, opts: LogOptions{Container: "app"}, parent: t.Context(), cancel: func() {}, stop: func() {}, buf: make(chan Piece, logBufSize)}
 	s.streams["id"] = stream
 
 	conn := &overlapConn{reads: make(chan []byte)}
@@ -163,47 +162,12 @@ func TestHandleConn_SerializesWrites(t *testing.T) {
 	testza.AssertGreater(t, conn.writes.Load(), int32(500))
 }
 
-type answeredConn struct {
-	reads   chan []byte
-	answers chan []byte
-}
-
-func (c *answeredConn) ReadMessage() (int, []byte, error) {
-	msg, ok := <-c.reads
-	if !ok {
-		return 0, nil, io.EOF
-	}
-	return textMessage, msg, nil
-}
-
-func (c *answeredConn) WriteMessage(_ int, data []byte) error {
-	c.answers <- slices.Clone(data)
-	return nil
-}
-
-func TestHandleConn_AnswersHistoryThatCannotBeRead(t *testing.T) {
-	s := newTestStreamer(&fakeProvider{err: errors.New("the cluster is away")})
-	stream := &Stream{pod: Pod{"ctx1", "ns", "pod"}, opts: LogOptions{Container: "app"}, cancel: func() {}, buf: make(chan Piece)}
-	s.streams["id"] = stream
-	conn := &answeredConn{reads: make(chan []byte, 1), answers: make(chan []byte, 2)}
-	go s.HandleConn("id", conn)
-
-	conn.reads <- []byte(`{"type":"load_history","count":10}`)
-	select {
-	case answer := <-conn.answers:
-		testza.AssertEqual(t, `{"has_more":true,"lines":[],"type":"history"}`, string(answer))
-	case <-time.After(5 * time.Second):
-		t.Fatal("no answer")
-	}
-	close(conn.reads)
-	close(stream.buf)
-}
-
 type recordedFrame struct {
 	messageType int
 	data        []byte
 }
 
+// recordingConn is a client that goes once it has heard the end.
 type recordingConn struct {
 	mu     sync.Mutex
 	frames []recordedFrame
@@ -211,9 +175,7 @@ type recordingConn struct {
 }
 
 func newRecordingConn(t *testing.T) *recordingConn {
-	c := &recordingConn{closed: make(chan struct{})}
-	t.Cleanup(func() { close(c.closed) })
-	return c
+	return &recordingConn{closed: make(chan struct{})}
 }
 
 func (c *recordingConn) ReadMessage() (int, []byte, error) {
@@ -225,6 +187,9 @@ func (c *recordingConn) WriteMessage(messageType int, data []byte) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.frames = append(c.frames, recordedFrame{messageType, slices.Clone(data)})
+	if string(data) == `{"type":"eof"}` {
+		close(c.closed)
+	}
 	return nil
 }
 

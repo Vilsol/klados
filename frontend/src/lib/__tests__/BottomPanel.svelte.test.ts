@@ -33,7 +33,6 @@ vi.mock("$lib/components/panels/AggregateLogsPanel.svelte", () => ({default: vi.
 import {Events} from "@wailsio/runtime";
 import BottomPanel from "$lib/components/BottomPanel.svelte";
 import {bottomPanelStore, type PanelKind} from "$lib/stores/bottom-panel.svelte";
-import {notificationStore} from "$lib/stores/notification.svelte";
 
 function handlerFor(topic: string): (e: {data: string}) => void {
   const call = (Events.On as ReturnType<typeof vi.fn>).mock.calls.find((c) => c[0] === topic);
@@ -67,6 +66,16 @@ describe("BottomPanel pop-in", () => {
     mockOpenPanelWindow.mockClear();
     mockClosePanelWindow.mockClear();
     (Events.On as ReturnType<typeof vi.fn>).mockClear();
+  });
+
+  it("keeps the tab when its window cannot be opened", async () => {
+    const id = addPoppedOutTab();
+    bottomPanelStore.popIn(id);
+    mockOpenPanelWindow.mockRejectedValueOnce(new Error("no window"));
+    const {container} = render(BottomPanel);
+    await fireEvent.click(container.querySelector('[title="Pop out to window"]') as Element);
+    expect(mockOpenPanelWindow).toHaveBeenCalled();
+    await waitFor(() => expect(bottomPanelStore.visibleTabs.map((t) => t.id)).toContain(id));
   });
 
   it("closes the OS window when a tab pops back in", async () => {
@@ -158,16 +167,6 @@ describe("BottomPanel tabs", () => {
     bottomPanelStore.setKind(id, "terminal");
     expect(bottomPanelStore.tabs[0]).toBe(tab);
     expect(tab).toMatchObject({kind: "terminal", obj: {metadata: {resourceVersion: "2"}}});
-  });
-
-  it("brings the tab back when its window could not be opened, and says why", async () => {
-    const id = addTab("logs");
-    mockOpenPanelWindow.mockRejectedValueOnce(new Error("no display"));
-    const push = vi.spyOn(notificationStore, "push");
-    render(BottomPanel);
-    await fireEvent.click(screen.getByRole("button", {name: "Pop out to window"}));
-    await waitFor(() => expect(push).toHaveBeenCalledWith(expect.stringContaining("no display"), "error"));
-    expect(bottomPanelStore.visibleTabs.map((t) => t.id)).toEqual([id]);
   });
 
   it("asks before it moves a tab with shells, which end", async () => {

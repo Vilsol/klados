@@ -9,6 +9,7 @@
   import {BULK_CONFIRM_THRESHOLD, type BulkOp, type BulkParams, type BulkResult, type Post, runBulk, summarize} from "../bulk";
   import {SubscriptionError} from "../client";
   import TypedConfirm from "$lib/components/TypedConfirm.svelte";
+  import {visibleName} from "$lib/utils/visible";
   import {bulkDeleteConsequence, bulkDeleteNeedsTyping} from "$lib/utils/delete-impact";
   import type {ViewSelection} from "../view-selection.svelte";
 
@@ -148,7 +149,7 @@
         {#if keys && keys.length > 0}
           <ul class="text-xs font-mono text-muted space-y-0.5" data-bulk-sample>
             {#each keys.slice(0, 5) as k (k.uid)}
-              <li>{k.namespace ? `${k.namespace}/` : ""}{k.name}</li>
+              <li class="break-words">{visibleName(k.namespace ? `${k.namespace}/${k.name}` : k.name)}</li>
             {/each}
             {#if keys.length > 5}
               <li>… and {(keys.length - 5).toLocaleString()} more</li>
@@ -200,7 +201,7 @@
               <ul class="mt-2 border border-border rounded divide-y divide-border text-xs max-h-48 overflow-auto">
                 {#each problems as p (p.uid)}
                   <li class="px-2 py-1 flex gap-2" data-bulk-problem={p.status}>
-                    <span class="truncate flex-1">{p.namespace ? `${p.namespace}/` : ""}{p.name}</span>
+                    <span class="truncate flex-1">{visibleName(p.namespace ? `${p.namespace}/${p.name}` : p.name)}</span>
                     <span class="text-destructive truncate max-w-64" title={p.error}>{p.status === "replaced" ? "replaced since selection, not touched" : p.error}</span>
                   </li>
                 {/each}

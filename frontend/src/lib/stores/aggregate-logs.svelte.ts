@@ -46,14 +46,13 @@ export class AggregateLogStore {
     this.lines.push({pod, text, color, timestamp: Date.now()});
   }
 
-  /** Says once that a pod's stream is over; returns false if it was said, or if another stream has the pod now. */
-  markEnded(pod: string, streamId: string): boolean {
+  /** Says that a pod's stream is over, once, and not if another stream has the pod by now. */
+  markEnded(pod: string, streamId: string) {
     if (this.streams.get(pod)?.streamId !== streamId) {
-      return false;
+      return;
     }
     this.appendLine(pod, "[stream ended]");
     this.streams.delete(pod);
-    return true;
   }
 
   destroy() {

@@ -109,8 +109,8 @@
   <!-- Panel content -->
   <div class="flex-1 overflow-hidden" bind:this={contentEl}>
     {#if panelData}
-      {#if panelData.kind === 'logs' || panelData.kind === 'terminal'}
-        <LivePodPanel panel={panelData.kind} obj={panelData.obj} ctxName={panelData.ctxName} namespace={panelData.namespace} name={panelData.name} initialContainer={panelData.container ?? ''} {clusterGone} />
+      {#if panelData.kind === 'logs' || panelData.kind === 'terminal' || panelData.kind === 'terminal-pending'}
+        <LivePodPanel panel={panelData.kind === 'logs' ? 'logs' : 'terminal'} obj={panelData.obj} ctxName={panelData.ctxName} namespace={panelData.namespace} name={panelData.name} initialContainer={panelData.container ?? ''} {clusterGone} />
       {:else if panelData.kind === 'aggregate-logs'}
         <AggregateLogsPanel obj={panelData.obj} ctxName={panelData.ctxName} namespace={panelData.namespace} name={panelData.name} {clusterGone} />
       {:else if panelData.kind === 'yaml'}

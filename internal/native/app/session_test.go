@@ -153,3 +153,16 @@ func filesIn(t testing.TB, dir string) map[string]file {
 	}))
 	return out
 }
+
+// Sizes that no screen has, after which the window or its list could not be got
+// at again.
+func TestASessionFileWithAbsurdSizes(t *testing.T) {
+	m := uitest.New(t, two())
+	state := filepath.Join(os.Getenv("XDG_STATE_HOME"), "klados", "session-native.json")
+	must(t, os.MkdirAll(filepath.Dir(state), 0o700))
+	must(t, os.WriteFile(state, []byte(`{"sidebarWidth":5000,"terminalFontSize":-7,"window":{"width":1073741824,"height":800},"bottomPanel":{"open":true,"height":-9000}}`), 0o600))
+	r := open(t, m, 0, 0)
+	width, height := r.w.WindowSize()
+	testza.AssertEqual(t, [2]int{firstWidth, firstHeight}, [2]int{width, height})
+	testza.AssertEqual(t, float32(maxSide), r.sideWidth)
+}

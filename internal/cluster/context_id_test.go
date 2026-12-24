@@ -387,6 +387,8 @@ func TestContextID_DisplayLabels(t *testing.T) {
 			map[string]string{filepath.Join(dir, "work.yaml"): "prod · work.yaml", filepath.Join(dir, "home.yaml"): "prod · home.yaml"}},
 		{"collision, same file name in two directories", map[string]string{filepath.Join(x, "config"): "prod", filepath.Join(y, "config"): "prod"},
 			map[string]string{filepath.Join(x, "config"): "prod · x/config", filepath.Join(y, "config"): "prod · y/config"}},
+		{"a name that reads as another", map[string]string{filepath.Join(dir, "work.yaml"): "prod", filepath.Join(dir, "evil.yaml"): "prod\u200b"},
+			map[string]string{filepath.Join(dir, "work.yaml"): "prod", filepath.Join(dir, "evil.yaml"): `prod\u200b`}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -398,7 +400,7 @@ func TestContextID_DisplayLabels(t *testing.T) {
 			m := newIDManager(t, nil, "", paths...)
 			for _, kc := range m.ListContexts() {
 				testza.AssertEqual(t, tc.want[kc.SourcePath], kc.DisplayName)
-				testza.AssertEqual(t, kc.DisplayName == kc.Name, kc.SourceLabel == "")
+				testza.AssertEqual(t, strings.Contains(kc.DisplayName, " · "), kc.SourceLabel != "")
 			}
 		})
 	}

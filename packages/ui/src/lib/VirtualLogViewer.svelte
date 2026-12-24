@@ -6,13 +6,14 @@
   import stripAnsi from 'strip-ansi'
   import { textRegion } from './textRegion'
 
-  let { lines, eofReached = false, lost = false, eofHistory = false, historyLoading = false, droppedLines = 0, maxLines = 0, showTimestamps = false, onLoadHistory, fontSize = 13 }: {
+  let { lines, eofReached = false, lost = false, eofHistory = false, historyLoading = false, historyError = '', droppedLines = 0, maxLines = 0, showTimestamps = false, onLoadHistory, fontSize = 13 }: {
     lines: string[]
     eofReached?: boolean
     /** The connection went away before the end of the log. */
     lost?: boolean
     eofHistory?: boolean
     historyLoading?: boolean
+    historyError?: string
     droppedLines?: number
     maxLines?: number
     showTimestamps?: boolean
@@ -548,7 +549,9 @@
           <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"/>
         </svg>
         Loading more logs…
-      {:else if eofReached || lost}
+      {:else if historyError}
+        <span class="text-destructive">Older lines could not be loaded: {historyError}</span>
+      {:else if lost}
         <span class="italic">There may be earlier lines</span>
       {:else}
         <span class="italic">Scroll up to load more</span>

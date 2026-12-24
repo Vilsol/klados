@@ -10,9 +10,17 @@ import (
 	"github.com/MarvinJWendt/testza"
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
+	"github.com/Vilsol/klados/internal/metrics"
 	"github.com/Vilsol/klados/internal/session"
 	"github.com/Vilsol/klados/internal/session/sessiontest"
+	"github.com/Vilsol/klados/internal/volumebrowser"
 	"github.com/adrg/xdg"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
+	kfake "k8s.io/client-go/kubernetes/fake"
 )
 
 func noopLogger() *slog.Logger {
@@ -106,6 +114,31 @@ func TestClusterService_DisconnectUpdatesSession(t *testing.T) {
 	testza.AssertNoError(t, svc.Disconnect(idOf(t, svc.manager(), "test-context")))
 
 	testza.AssertEqual(t, []string{"other"}, sess.ConnectedClusters)
+}
+
+// The pods of its volume browsers go before the connection that deletes them.
+func TestClusterService_DisconnectStopsVolumeBrowsers(t *testing.T) {
+	svc, _ := setupClusterService(t)
+	id := idOf(t, svc.manager(), "test-context")
+	claim := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "v1", "kind": "PersistentVolumeClaim",
+		"metadata": map[string]any{"name": "data", "namespace": "default"},
+		"spec":     map[string]any{"accessModes": []any{"ReadWriteMany"}},
+		"status":   map[string]any{"phase": "Bound"},
+	}}
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{{Version: "v1", Resource: "pods"}: "PodList"}, claim)
+	svc.manager().SetConnectionForTest(id, &cluster.Connection{Dynamic: dyn})
+	vbm := volumebrowser.NewManager(t.Context(), svc.manager(), "session", t.TempDir())
+	svc.appService.volumeBrowserManager = vbm
+	svc.ctx = t.Context()
+	_, err := vbm.Spawn(t.Context(), volumebrowser.SpawnRequest{ContextName: id, Namespace: "default", PVCName: "data"}, config.VolumeBrowserConfig{})
+	testza.AssertNoError(t, err)
+
+	testza.AssertNoError(t, svc.Disconnect(id))
+	left, err := dyn.Resource(schema.GroupVersionResource{Version: "v1", Resource: "pods"}).List(t.Context(), metav1.ListOptions{})
+	testza.AssertNoError(t, err)
+	testza.AssertLen(t, left.Items, 0)
+	testza.AssertLen(t, vbm.ListManaged(""), 0)
 }
 
 func TestAppendUnique(t *testing.T) {
@@ -369,4 +402,29 @@ func TestGetClusterInfo_ConfiguredPrometheus(t *testing.T) {
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, "http://prometheus.example.com", info.PrometheusURL)
 	testza.AssertEqual(t, "configured", info.PrometheusSource)
+}
+
+func TestGetClusterInfo_SaysWhatIsUsed(t *testing.T) {
+	svc, cfg := setupClusterServiceWithConfig(t)
+	mgr := svc.manager()
+	id := idOf(t, mgr, "test-context")
+	testza.AssertNoError(t, cfg.Update(func(c *config.Config) {
+		c.Clusters = map[string]*config.ClusterPrefs{id: {Metrics: &config.MetricsConfig{PrometheusURL: "http://mine"}}}
+	}))
+	conn := &cluster.Connection{Clientset: kfake.NewSimpleClientset()}
+	conn.Status = cluster.StatusConnected
+	mgr.SetConnectionForTest(id, conn)
+	want := func(server CapabilityState, url, source string) {
+		t.Helper()
+		info, err := svc.GetClusterInfo(id)
+		testza.AssertNoError(t, err)
+		testza.AssertEqual(t, []string{string(server), url, source}, []string{string(info.MetricsServer), info.PrometheusURL, info.PrometheusSource})
+	}
+	want(CapabilityUnknown, "http://mine", "configured") // nothing is detected yet
+	mgr.SetMetricsCapability(id, metrics.MetricsCapability{HasPrometheus: true, PrometheusURL: "http://mine"})
+	want(CapabilityUnavailable, "http://mine", "configured")
+	mgr.SetMetricsCapability(id, metrics.MetricsCapability{HasMetricsServer: true, HasPrometheus: true, PrometheusURL: "http://other"})
+	want(CapabilityAvailable, "http://other", "detected")
+	mgr.SetMetricsCapability(id, metrics.MetricsCapability{HasMetricsServer: true})
+	want(CapabilityAvailable, "", "")
 }

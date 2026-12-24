@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/MarvinJWendt/testza"
 )
@@ -26,7 +28,7 @@ type mockReg struct {
 	manifests  map[string][]byte // "repo/ref" or "repo@digest" → data
 	mediaTypes map[string]string // same keys as manifests → content-type
 
-	// auth mode: "none", "basic", "bearer", "reject"
+	// auth mode: "none", "basic", "bearer", "reject", "forbid", "hang"
 	mode  string
 	user  string
 	pass  string
@@ -55,6 +57,10 @@ func (r *mockReg) ociRef(repo, tag string) string {
 }
 
 func (r *mockReg) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	if r.mode == "hang" {
+		<-req.Context().Done()
+		return
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -172,7 +178,7 @@ func (r *mockReg) checkAuth(req *http.Request) bool {
 	switch r.mode {
 	case "none", "":
 		return true
-	case "reject":
+	case "reject", "forbid":
 		return false
 	case "basic":
 		u, p, ok := req.BasicAuth()
@@ -192,6 +198,11 @@ func (r *mockReg) sendUnauthorized(w http.ResponseWriter) {
 		w.Header().Set("WWW-Authenticate", `Basic realm="test"`)
 	}
 	w.Header().Set("Content-Type", "application/json")
+	if r.mode == "forbid" {
+		w.WriteHeader(http.StatusForbidden)
+		w.Write([]byte(`{"errors":[{"code":"DENIED","message":"denied"}]}`)) //nolint:errcheck
+		return
+	}
 	w.WriteHeader(http.StatusUnauthorized)
 	w.Write([]byte(`{"errors":[{"code":"UNAUTHORIZED","message":"authentication required"}]}`)) //nolint:errcheck
 }
@@ -295,16 +306,31 @@ func TestRemoteDockerConfigPickup(t *testing.T) {
 func TestRemoteAuthError(t *testing.T) {
 	archive := makeTestArchive(t)
 	reg := newMockReg(t)
-	reg.mode = "reject"
-
 	ref := reg.ociRef("test-plugin", "v0.1.0")
 	opts := RemoteOpts{Insecure: true}
 
-	err := PushToRegistry(archive, ref, opts)
-	testza.AssertTrue(t, errors.Is(err, ErrAuthRequired))
+	// As ghcr.io says 403 of a package that is private.
+	for _, reg.mode = range []string{"reject", "forbid"} {
+		err := PushToRegistry(archive, ref, opts)
+		testza.AssertTrue(t, errors.Is(err, ErrAuthRequired))
 
-	err = PullFromRegistry(ref, t.TempDir(), opts)
-	testza.AssertTrue(t, errors.Is(err, ErrAuthRequired))
+		err = PullFromRegistry(ref, t.TempDir(), opts)
+		testza.AssertTrue(t, errors.Is(err, ErrAuthRequired))
+	}
+
+	reg.mode = "none"
+	err := PullFromRegistry(reg.ociRef("unauthorized", "v1"), t.TempDir(), opts)
+	testza.AssertTrue(t, err != nil && !errors.Is(err, ErrAuthRequired), "it is not there")
+}
+
+func TestRemoteThatHangs(t *testing.T) {
+	was := registryTimeout
+	registryTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { registryTimeout = was })
+	reg := newMockReg(t)
+	reg.mode = "hang"
+	err := PullFromRegistry(reg.ociRef("test-plugin", "v1"), t.TempDir(), RemoteOpts{Insecure: true})
+	testza.AssertErrorIs(t, err, context.DeadlineExceeded)
 }
 
 func TestRemotePushPullRoundTrip(t *testing.T) {
@@ -388,6 +414,18 @@ func TestSaveDockerCredentials(t *testing.T) {
 	decoded2, err := base64.StdEncoding.DecodeString(reg2["auth"].(string))
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, "user2:pass2", string(decoded2))
+
+	// A link into the user's dotfiles stays one
+	real := filepath.Join(t.TempDir(), "docker.json")
+	testza.AssertNoError(t, os.Rename(configPath, real))
+	testza.AssertNoError(t, os.Symlink(real, configPath))
+	testza.AssertNoError(t, SaveDockerCredentials("registry3.example.com", "user3", "pass3"))
+	fi, err := os.Lstat(configPath)
+	testza.AssertNoError(t, err)
+	testza.AssertTrue(t, fi.Mode()&os.ModeSymlink != 0)
+	data, err = os.ReadFile(real)
+	testza.AssertNoError(t, err)
+	testza.AssertContains(t, string(data), "registry3.example.com")
 }
 
 func fileExistsRemote(path string) bool {

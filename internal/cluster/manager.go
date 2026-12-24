@@ -13,9 +13,11 @@ import (
 
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/metrics"
+	"github.com/Vilsol/klados/internal/visible"
 	"github.com/Vilsol/slox"
 	corev1 "k8s.io/api/core/v1"
 	apiextv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -117,6 +119,8 @@ type Connection struct {
 	monitorCancel context.CancelFunc
 	activated     bool
 	permsFetched  bool
+	// discovered: a discovery round finished on it.
+	discovered bool
 	// link is the gate its calls pass (link.go); nil in tests that build a
 	// Connection themselves.
 	link    *link
@@ -629,7 +633,7 @@ func (m *Manager) load(extraPaths []string) (changed, restored []string) {
 		kc := KubeContext{
 			ID:          e.id,
 			Name:        e.name,
-			DisplayName: e.name,
+			DisplayName: visible.Name(e.name),
 			SourceLabel: labels[i],
 			Cluster:     kctx.Cluster,
 			User:        kctx.AuthInfo,
@@ -639,7 +643,7 @@ func (m *Manager) load(extraPaths []string) (changed, restored []string) {
 			IsDefault:   e.isDefault,
 		}
 		if labels[i] != "" {
-			kc.DisplayName = e.name + " · " + labels[i]
+			kc.DisplayName += " · " + visible.Name(labels[i])
 		}
 		if e.clusterSource != e.source {
 			kc.ClusterSourcePath = e.clusterSource
@@ -1160,6 +1164,8 @@ func (m *Manager) Deactivate(contextRef string) {
 		cancel()
 	}
 	slox.Info(m.ctx, "cluster monitoring deactivated", "context", conn.Name, "id", conn.ID)
+	// Another browser on this klados may still show it, and activates it again.
+	m.emitTopic(conn.ID, "cluster:%s:deactivated", nil)
 }
 
 // IsActivated reports whether monitoring is running for the given context.
@@ -1175,8 +1181,9 @@ func (m *Manager) IsActivated(contextRef string) bool {
 // discoverLoop retries discover until it fully succeeds or ctx is cancelled,
 // with capped exponential backoff. Partial results (err != nil, len > 0) are
 // emitted every round so the UI has something during an outage; a clean
-// success emits (even if empty) and ends the loop.
-func discoverLoop(ctx context.Context, backoff, maxBackoff time.Duration, discover func() ([]APIResource, error), emit func([]APIResource)) {
+// success emits (even if empty) and ends the loop, and so does again, instead
+// of the next try.
+func discoverLoop(ctx context.Context, again <-chan struct{}, backoff, maxBackoff time.Duration, discover func() ([]APIResource, error), emit func([]APIResource)) {
 	for {
 		resources, err := discover()
 		if err == nil {
@@ -1188,6 +1195,8 @@ func discoverLoop(ctx context.Context, backoff, maxBackoff time.Duration, discov
 		}
 		select {
 		case <-ctx.Done():
+			return
+		case <-again:
 			return
 		case <-time.After(backoff):
 		}
@@ -1201,6 +1210,9 @@ func discoverLoop(ctx context.Context, backoff, maxBackoff time.Duration, discov
 type discoveryRun struct {
 	// next is the context of a trigger that arrived meanwhile, nil for none.
 	next context.Context
+	// again holds something while there is a next one: a run that waits to
+	// retry, for as long as an API group is down, gives way to it.
+	again chan struct{}
 }
 
 // emitDiscovery discovers the resources of conn's cluster and publishes
@@ -1214,17 +1226,25 @@ func (m *Manager) emitDiscovery(ctx context.Context, conn *Connection) {
 	m.mu.Lock()
 	if run := m.discovering[conn]; run != nil {
 		run.next = ctx
+		select {
+		case run.again <- struct{}{}:
+		default:
+		}
 		m.mu.Unlock()
 		return
 	}
-	run := &discoveryRun{}
+	run := &discoveryRun{again: make(chan struct{}, 1)}
 	m.discovering[conn] = run
 	m.mu.Unlock()
 
 	for ctx != nil {
-		m.discover(ctx, conn)
+		m.discover(ctx, conn, run.again)
 		m.mu.Lock()
 		ctx, run.next = run.next, nil
+		select {
+		case <-run.again:
+		default:
+		}
 		if ctx == nil {
 			delete(m.discovering, conn)
 		}
@@ -1246,13 +1266,16 @@ func (m *Manager) needDiscovery(id ContextID) {
 	}
 }
 
-func (m *Manager) discover(ctx context.Context, conn *Connection) {
-	discoverLoop(ctx, 2*time.Second, time.Minute,
+func (m *Manager) discover(ctx context.Context, conn *Connection, again <-chan struct{}) {
+	// The CRDs, which are large, are asked for once: a change of one begins a
+	// new run.
+	var crds map[string]CRDMetadata
+	discoverLoop(ctx, again, 2*time.Second, time.Minute,
 		func() ([]APIResource, error) {
 			if err := conn.link.awaitReady(ctx); err != nil {
 				return nil, err
 			}
-			res, err := m.discoverResources(conn)
+			res, err := m.discoverResources(conn, &crds)
 			if err != nil && ctx.Err() == nil {
 				slox.Warn(m.ctx, "resource discovery incomplete, will retry", "id", conn.ID, "error", err)
 			}
@@ -1491,10 +1514,25 @@ func (m *Manager) DiscoverResources(contextName string) ([]APIResource, error) {
 	if err != nil {
 		return nil, err
 	}
-	return m.discoverResources(conn)
+	return m.discoverResources(conn, new(map[string]CRDMetadata))
 }
 
-func (m *Manager) discoverResources(conn *Connection) ([]APIResource, error) {
+// Resources is DiscoverResources, but for a context that is activated, whose
+// resources are kept current, what was discovered last.
+func (m *Manager) Resources(contextRef string) ([]APIResource, error) {
+	m.mu.RLock()
+	conn := m.connections[ContextID(contextRef)]
+	current := conn != nil && conn.activated && conn.discovered
+	known := m.discoveredResources[ContextID(contextRef)]
+	m.mu.RUnlock()
+	if current {
+		return known, nil
+	}
+	return m.DiscoverResources(contextRef)
+}
+
+// discoverResources asks for the CRDs' metadata only while *crds is nil.
+func (m *Manager) discoverResources(conn *Connection, crds *map[string]CRDMetadata) ([]APIResource, error) {
 	lists, err := conn.Discovery.ServerPreferredResources()
 	if err != nil && len(lists) == 0 {
 		return nil, err
@@ -1527,15 +1565,24 @@ func (m *Manager) discoverResources(conn *Connection) ([]APIResource, error) {
 		}
 	}
 
-	crdMeta := m.fetchCRDMetadata(conn)
+	failed, finished := discoveryFailures(err)
+	if *crds == nil {
+		var crdErr error
+		if *crds, crdErr = m.fetchCRDMetadata(conn); crdErr != nil {
+			err = errors.Join(err, crdErr)
+		}
+	}
 	for i := range primary {
-		if md, ok := crdMeta[primary[i].GVR]; ok {
+		if md, ok := (*crds)[primary[i].GVR]; ok {
 			primary[i].PrinterColumns = md.PrinterColumns
 			primary[i].ScaleSpec = md.ScaleSpec
 		}
 	}
 
 	m.mu.Lock()
+	if conn.discovered {
+		primary = keepKnown(primary, m.discoveredResources[conn.ID], failed, *crds == nil)
+	}
 	if m.connections[conn.ID] != conn {
 		m.mu.Unlock()
 		return primary, err
@@ -1544,7 +1591,8 @@ func (m *Manager) discoverResources(conn *Connection) ([]APIResource, error) {
 		m.discoveredResources = map[ContextID][]APIResource{}
 	}
 	m.discoveredResources[conn.ID] = primary
-	if failed, ok := discoveryFailures(err); ok {
+	if finished {
+		conn.discovered = true
 		if m.discoveryFailed == nil {
 			m.discoveryFailed = map[ContextID]map[string]bool{}
 		}
@@ -1554,6 +1602,26 @@ func (m *Manager) discoverResources(conn *Connection) ([]APIResource, error) {
 	m.infoChanged(conn.ID)
 
 	return primary, err
+}
+
+// keepKnown completes what a round found with what the one before it knew: the
+// resources of the groups that could not be read, and the CRDs' metadata if
+// that could not be.
+func keepKnown(found, known []APIResource, failed map[string]bool, noCRDs bool) []APIResource {
+	at := make(map[string]int, len(found))
+	for i, r := range found {
+		at[r.GVR] = i
+	}
+	for _, r := range known {
+		if i, ok := at[r.GVR]; !ok {
+			if gv := r.GVR[:strings.LastIndex(r.GVR, ".")]; failed[gv] {
+				found = append(found, r)
+			}
+		} else if noCRDs {
+			found[i].PrinterColumns, found[i].ScaleSpec = r.PrinterColumns, r.ScaleSpec
+		}
+	}
+	return found
 }
 
 // discoveryFailures reads the group/versions a discovery round could not
@@ -1597,6 +1665,19 @@ func (m *Manager) HasScaleSubresource(contextRef, gvr string) bool {
 	return false
 }
 
+// ClusterScoped reports whether the context's cluster has gvr as a kind without
+// namespaces; false when discovery has not found it.
+func (m *Manager) ClusterScoped(contextRef, gvr string) bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, r := range m.discoveredResources[ContextID(contextRef)] {
+		if r.GVR == gvr {
+			return !r.Namespaced
+		}
+	}
+	return false
+}
+
 type groupVersion struct{ group, version string }
 
 func parseGroupVersion(gv string) (groupVersion, error) {
@@ -1613,9 +1694,11 @@ func parseGroupVersion(gv string) (groupVersion, error) {
 	return groupVersion{group: parts[0], version: parts[1]}, nil
 }
 
-func (m *Manager) fetchCRDMetadata(conn *Connection) map[string]CRDMetadata {
+// fetchCRDMetadata returns nil with an error, but for a user who may not list
+// CRDs, or a cluster without them, empty.
+func (m *Manager) fetchCRDMetadata(conn *Connection) (map[string]CRDMetadata, error) {
 	if conn.Dynamic == nil {
-		return map[string]CRDMetadata{}
+		return map[string]CRDMetadata{}, nil
 	}
 	crdGVR := schema.GroupVersionResource{
 		Group:    "apiextensions.k8s.io",
@@ -1624,8 +1707,11 @@ func (m *Manager) fetchCRDMetadata(conn *Connection) map[string]CRDMetadata {
 	}
 	list, err := conn.Dynamic.Resource(crdGVR).List(conn.connCtx, metav1.ListOptions{})
 	if err != nil {
-		slox.Debug(m.ctx, "discovery: CRD list unavailable, skipping printer columns", "err", err)
-		return map[string]CRDMetadata{}
+		if k8serrors.IsForbidden(err) || k8serrors.IsNotFound(err) {
+			slox.Debug(m.ctx, "discovery: CRD list unavailable, skipping printer columns", "err", err)
+			return map[string]CRDMetadata{}, nil
+		}
+		return nil, fmt.Errorf("listing CRDs: %w", err)
 	}
 
 	crds := make([]apiextv1.CustomResourceDefinition, 0, len(list.Items))
@@ -1637,7 +1723,7 @@ func (m *Manager) fetchCRDMetadata(conn *Connection) map[string]CRDMetadata {
 		}
 		crds = append(crds, crd)
 	}
-	return ExtractCRDMetadata(crds)
+	return ExtractCRDMetadata(crds), nil
 }
 
 func (m *Manager) DisconnectAll() error {
@@ -1702,7 +1788,7 @@ func (m *Manager) displayNameLocked(ref string) string {
 		}
 	}
 	if conn := m.connections[ContextID(ref)]; conn != nil && conn.Name != "" {
-		return conn.Name
+		return visible.Name(conn.Name)
 	}
 	return ref
 }
@@ -1712,7 +1798,7 @@ func (m *Manager) displayNameLocked(ref string) string {
 // out: while it is not, the poller waits.
 func (m *Manager) startHealthPoller(ctx context.Context, conn *Connection) {
 	for conn.link.awaitReady(ctx) == nil {
-		// CheckHealth makes 5 sequential API calls; bound the whole batch.
+		// CheckHealth makes 4 sequential API calls; bound the whole batch.
 		hctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 		health := CheckHealth(hctx, conn)
 		cancel()

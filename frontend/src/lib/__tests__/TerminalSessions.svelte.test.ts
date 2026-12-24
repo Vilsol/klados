@@ -185,4 +185,12 @@ describe("TerminalPanel sessions", () => {
     expect(screen.getByRole("status").textContent).toContain("exec failed");
     expect(sessionTabs()).toHaveLength(1);
   });
+
+  it("says what the server said about a shell that failed", async () => {
+    await openTwoSessions();
+    socketFor("A").onmessage?.({data: JSON.stringify({type: "error", message: "the container is gone"})});
+    socketFor("A").serverClose(1006, "");
+
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("the container is gone"));
+  });
 });

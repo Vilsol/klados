@@ -9,7 +9,7 @@ import (
 type WebhookConfigEnricher struct{}
 
 func (e *WebhookConfigEnricher) Enrich(_ string, obj *unstructured.Unstructured) error {
-	webhooks, _, _ := unstructured.NestedSlice(obj.Object, "webhooks")
+	webhooks, _, _ := nestedSlice(obj.Object, "webhooks")
 	_ = unstructured.SetNestedField(obj.Object, fmt.Sprintf("%d", len(webhooks)), "status", "webhookCount")
 	return nil
 }
