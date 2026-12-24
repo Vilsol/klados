@@ -14,6 +14,9 @@ type Rules struct {
 	Keys []string
 	// Protects are the flags that are on if either one switched them on.
 	Protects []string
+	// Maps are the objects below the top whose members are values of their own. A file
+	// leaves such a one out when it is empty, as any at the top.
+	Maps []string
 }
 
 // Merge is one JSON value out of two that were both made from base. Value by
@@ -33,18 +36,22 @@ func (r Rules) Merge(base, first, second []byte) ([]byte, error) {
 	b, _ := trees[0].(map[string]any)
 	f, _ := trees[1].(map[string]any)
 	s, _ := trees[2].(map[string]any)
-	for key, was := range b {
-		_, members := was.(map[string]any)
-		// A file leaves out what is empty, and each member of these is a value.
-		switch {
-		case !members:
-		case f != nil && f[key] == nil && s[key] != nil && !reflect.DeepEqual(s[key], was):
-			f[key] = map[string]any{}
-		case s != nil && s[key] == nil && f[key] != nil && !reflect.DeepEqual(f[key], was):
-			s[key] = map[string]any{}
-		}
+	for key := range b {
+		emptied(key, b, f, s)
 	}
 	return json.Marshal(r.value(trees[0], trees[1], trees[2]))
+}
+
+// emptied puts an empty object where first or second left out one that the other changed.
+func emptied(key string, base, first, second map[string]any) {
+	was, ok := base[key].(map[string]any)
+	switch {
+	case !ok:
+	case first != nil && first[key] == nil && second[key] != nil && !reflect.DeepEqual(second[key], was):
+		first[key] = map[string]any{}
+	case second != nil && second[key] == nil && first[key] != nil && !reflect.DeepEqual(first[key], was):
+		second[key] = map[string]any{}
+	}
 }
 
 // value has nil for a value that is not there.
@@ -92,6 +99,9 @@ func (r Rules) members(base, first, second any) any {
 	out := map[string]any{}
 	for _, in := range []map[string]any{f, s} {
 		for key := range in {
+			if slices.Contains(r.Maps, key) {
+				emptied(key, b, f, s)
+			}
 			v := r.value(b[key], f[key], s[key])
 			if s[key] == true && b[key] != true && slices.Contains(r.Protects, key) {
 				v = true

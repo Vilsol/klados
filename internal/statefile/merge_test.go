@@ -9,7 +9,7 @@ import (
 )
 
 func TestMerge(t *testing.T) {
-	rules := statefile.Rules{Keys: []string{"id", "name"}, Protects: []string{"safe"}}
+	rules := statefile.Rules{Keys: []string{"id", "name"}, Protects: []string{"safe"}, Maps: []string{"m"}}
 	for name, c := range map[string]struct{ base, first, second, want string }{
 		"nothing changed":                   {`{"a":1}`, `{"a":1}`, `{"a":1}`, `{"a":1}`},
 		"each its own value":                {`{"a":1,"b":1}`, `{"a":2,"b":1}`, `{"a":1,"b":2}`, `{"a":2,"b":2}`},
@@ -31,6 +31,9 @@ func TestMerge(t *testing.T) {
 		"a list emptied by second":          {`{"l":["a"]}`, `{"l":["a","b"]}`, `{}`, `{"l":["b"]}`},
 		"an object emptied by first":        {`{"o":{"a":1}}`, `{}`, `{"o":{"a":1,"b":1}}`, `{"o":{"b":1}}`},
 		"an object removed by second":       {`{"o":{"a":1}}`, `{"o":{"a":1}}`, `{}`, `{}`},
+		"one below emptied by first":        {`{"o":{"m":{"a":1},"x":1}}`, `{"o":{"x":1}}`, `{"o":{"m":{"a":1,"b":1},"x":1}}`, `{"o":{"m":{"b":1},"x":1}}`},
+		"one below emptied by second":       {`{"o":{"m":{"a":1},"x":1}}`, `{"o":{"m":{"a":1,"b":1},"x":1}}`, `{"o":{"x":1}}`, `{"o":{"m":{"b":1},"x":1}}`},
+		"one below removed, not changed":    {`{"o":{"m":{"a":1},"x":1}}`, `{"o":{"x":1}}`, `{"o":{"m":{"a":1},"x":2}}`, `{"o":{"x":2}}`},
 		"a list of names":                   {`[{"name":"x","v":1}]`, `[{"name":"x","v":1},{"name":"y"}]`, `[{"name":"x","v":2},{"name":"z"}]`, `[{"name":"x","v":2},{"name":"y"},{"name":"z"}]`},
 		"a new one of a name in each":       {`[]`, `[{"name":"x","v":1}]`, `[{"name":"x","w":1}]`, `[{"name":"x","v":1}]`},
 		"an object where there was a value": {`{"a":1}`, `{"a":{"b":1}}`, `{"a":2}`, `{"a":{"b":1}}`},

@@ -3,7 +3,9 @@ package config
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
@@ -165,6 +167,36 @@ func TestSecond_ARemovedForwardStaysRemoved(t *testing.T) {
 	_, err = c.Reread(true)
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, map[string]bool{"b": false}, enabled(owns(t)))
+}
+
+// What one klados deleted of a cluster's own filters and columns stays deleted when the
+// other one saves some for another kind, also if it was the last one.
+func TestSecond_WhatWasDeletedOfAClusterStaysDeleted(t *testing.T) {
+	const base = `{"schemaVersion":1,"clusters":{"k1":{"readOnly":true,"savedFilters":{"core.v1.pods":[{"name":"old","search":"a"}]},"columnPrefs":{"core.v1.pods":{"columns":{},"order":["Name"]}}}}}`
+	remove := func(c *Config) {
+		c.Clusters["k1"].SavedFilters, c.Clusters["k1"].ColumnPrefs = nil, nil
+	}
+	add := func(c *Config) {
+		c.Clusters["k1"].SavedFilters["core.v1.pods"] = append(c.Clusters["k1"].SavedFilters["core.v1.pods"], SavedFilter{Name: "new", Search: "b"})
+		c.Clusters["k1"].ColumnPrefs["core.v1.nodes"] = &GVRColumnPrefs{Order: []string{"Age"}}
+	}
+	for name, does := range map[string]struct{ first, second func(*Config) }{
+		"by the first": {remove, add}, "by the second": {add, remove},
+	} {
+		t.Run(name, func(t *testing.T) {
+			writeConfig(t, base)
+			second, err := LoadSecond()
+			testza.AssertNoError(t, err)
+			testza.AssertNoError(t, second.Update(does.second))
+			testza.AssertNoError(t, owns(t).Update(does.first))
+			_, err = second.Reread(true)
+			testza.AssertNoError(t, err)
+			saved := owns(t).Clusters["k1"]
+			testza.AssertEqual(t, map[string][]SavedFilter{"core.v1.pods": {{Name: "new", Search: "b"}}}, saved.SavedFilters)
+			testza.AssertEqual(t, []string{"core.v1.nodes"}, slices.Collect(maps.Keys(saved.ColumnPrefs)))
+			testza.AssertTrue(t, *saved.ReadOnly)
+		})
+	}
 }
 
 // What protects a cluster holds if either klados set it, whatever the other one set.

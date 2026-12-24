@@ -360,6 +360,8 @@ type Config struct {
 	// writeBlocked, when set, refuses every save: the file is from a newer
 	// version, or its backup failed.
 	writeBlocked error
+	// unsaved: the last save failed, so this process has what the file lacks.
+	unsaved bool
 	// detached: LoadDetached; a save changes only this process.
 	detached bool
 	// theirs is what the klados that has the file saved last, as of seen, the file's
@@ -443,7 +445,8 @@ func (c *Config) Save() error {
 	return c.saveLocked()
 }
 
-func (c *Config) saveLocked() error {
+func (c *Config) saveLocked() (err error) {
+	defer func() { c.unsaved = err != nil }()
 	if c.path == "" {
 		p, err := configPath()
 		if err != nil {
