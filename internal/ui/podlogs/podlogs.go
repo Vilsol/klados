@@ -30,6 +30,8 @@ import (
 	"github.com/Vilsol/klados/internal/ui/term"
 )
 
+const anotherPod = "From here on it is another pod of this name"
+
 const (
 	// firstLines is how many lines are read at first, and at least how many when the
 	// user wants older ones: of several containers together, but leastLines of
@@ -48,8 +50,11 @@ const (
 
 // Options of a View.
 type Options struct {
-	// Container to begin with, "" for the first one.
+	// Container to begin with, "" for the first one; All has it begin with all of
+	// the pod. Of a set, "" is all of them. Previous as SetPrevious says.
 	Container string
+	All       bool
+	Previous  bool
 	// Changed runs whenever something here or in Log has changed.
 	Changed func()
 	// Post is that of the backend. After runs a function there after a while.
@@ -57,15 +62,24 @@ type Options struct {
 	After func(d time.Duration, fn func())
 	// Limits of what is kept; the zero ones are logview.DefaultLimits.
 	Limits logview.Limits
+	// Lines is how many are read of each container at first, 0 for so many as fit
+	// their number. Once: what is written after that is not read.
+	Lines int
+	Once  bool
+	// Log takes the lines instead of View.Log. In notes for it pods have their
+	// names, not letters. Held is what it has of a View that ended.
+	Log  Log
+	Held []Held
 }
 
 // View is the log of one pod, or of several. It belongs to the UI goroutine, and
 // ends with the ctx it was opened with.
 type View struct {
-	Log *logview.View
+	Log *logview.View // nil with Options.Log
 
+	log Log
 	ctx context.Context
-	b   backend.Backend
+	b   Backend
 	opt Options
 
 	// set finds the pods, nil for a view of the one pod.
@@ -86,7 +100,8 @@ type View struct {
 	sources []*source
 	// late: the first lines that are there wait for no others any more.
 	late    bool
-	missing bool // older lines are there that had no room
+	missing bool  // older lines are there that had no room
+	noOlder error // why the last ones that were wanted could not be read
 }
 
 // member is a pod whose log is read.
@@ -98,6 +113,8 @@ type member struct {
 	rec  *realtime.Record
 	mark string
 	ink  term.Color
+	// other: the log says that this is another pod than the one of Options.Held.
+	other bool
 	// sources are those of View.sources that are its own.
 	sources []*source
 }
@@ -140,7 +157,7 @@ const (
 )
 
 // Open reads the log of a pod, and follows it until ctx ends.
-func Open(ctx context.Context, b backend.Backend, ref realtime.ObjectRef, opt Options) *View {
+func Open(ctx context.Context, b Backend, ref realtime.ObjectRef, opt Options) *View {
 	v := open(ctx, b, opt)
 	m := &member{ref: logs.Pod{Context: ref.Context, Namespace: ref.Namespace, Name: ref.Name}}
 	v.pods = []*member{m}
@@ -166,12 +183,15 @@ func Open(ctx context.Context, b backend.Backend, ref realtime.ObjectRef, opt Op
 	return v
 }
 
-func open(ctx context.Context, b backend.Backend, opt Options) *View {
+func open(ctx context.Context, b Backend, opt Options) *View {
 	if opt.Limits == (logview.Limits{}) {
 		opt.Limits = logview.DefaultLimits
 	}
-	v := &View{ctx: ctx, b: b, opt: opt, container: opt.Container, stop: func() {}}
-	v.Log = logview.NewView(logview.NewStore(opt.Limits), opt.Post, opt.Changed)
+	v := &View{ctx: ctx, b: b, opt: opt, log: opt.Log, all: opt.All, container: opt.Container, previous: opt.Previous, stop: func() {}}
+	if v.log == nil {
+		v.Log = logview.NewView(logview.NewStore(opt.Limits), opt.Post, opt.Changed)
+		v.log = viewed{v.Log}
+	}
 	return v
 }
 
@@ -242,12 +262,14 @@ func (v *View) Retry() {
 
 // restart reads the log that is wanted now, from its last lines on.
 func (v *View) restart() {
+	begins := v.run == nil
 	v.stop()
 	v.run, v.stop = context.WithCancel(v.ctx)
-	v.Log.S.Clear()
-	v.Log.Hide(nil)
-	v.Log.ToEnd()
-	v.sources, v.late, v.missing = nil, false, false
+	if !begins {
+		v.log.Clear()
+		v.opt.Held = nil
+	}
+	v.sources, v.late, v.missing, v.noOlder = nil, false, false, nil
 	for _, m := range v.pods {
 		m.sources = nil
 	}
@@ -268,8 +290,8 @@ func (v *View) replaced(m *member) {
 		v.end(s)
 		*s = source{m: m, name: s.name, origin: s.origin, whole: true}
 	}
-	if v.Log.S.Len() > 0 {
-		v.remark(m.mark, "From here on it is another pod of this name")
+	if v.log.Len() > 0 {
+		v.remark(v.called(m), anotherPod)
 	}
 }
 
@@ -302,7 +324,7 @@ func (v *View) Rest(on bool) {
 // off says whether a container is not to be read.
 func (v *View) off(s *source) bool {
 	if v.set != nil {
-		return v.set.off[s.m.ref.Name] || v.set.offContainers[s.name]
+		return v.set.off[s.m.ref.Name] || v.set.offContainers[s.name] || v.container != "" && v.container != s.name
 	}
 	return !v.all && s.name != v.container
 }
@@ -320,7 +342,8 @@ func (v *View) tend() {
 		for _, c := range m.pod.Containers {
 			s := &source{m: m, name: c.Name}
 			if !slices.ContainsFunc(m.sources, func(o *source) bool { return o.name == c.Name }) && !v.off(s) {
-				s.origin = v.Log.AddOrigin(logview.Origin{})
+				s.origin = v.log.AddOrigin(logview.Origin{})
+				v.resume(s)
 				v.sources, m.sources = append(v.sources, s), append(m.sources, s)
 			}
 		}
@@ -360,9 +383,9 @@ func (v *View) reading() (n int) {
 func (v *View) begin(s *source, c pods.Container) {
 	switch none := s.lines == 0 && s.last.Lines == 0; {
 	case s.state != busy && v.reading() >= mostStreams:
-	case v.previous && !none:
+	case (v.previous || v.opt.Once) && !none:
 		s.state = ended
-	case v.previous || none && !s.whole && (v.mixed() || v.Log.S.Len() == 0):
+	case v.previous || v.opt.Once || none && !s.whole && (v.mixed() || v.log.Len() == 0):
 		v.open(s, c)
 	default:
 		v.read(s, c)
@@ -394,7 +417,7 @@ func (v *View) share(of int) int {
 // open reads the last lines of a container.
 func (v *View) open(s *source, c pods.Container) {
 	s.state, s.restarts, s.opening = busy, c.Restarts, true
-	page := logs.PageOptions{Container: s.name, Previous: v.previous, Lines: max(v.share(firstLines), leastLines), Bytes: v.share(v.opt.Limits.Bytes)}
+	page := logs.PageOptions{Container: s.name, Previous: v.previous, Lines: cmp.Or(v.opt.Lines, max(v.share(firstLines), leastLines)), Bytes: v.share(v.opt.Limits.Bytes)}
 	v.b.ReadLog(v.under(s), s.m.ref, page, func(page logs.Page, err error) {
 		s.opening = false
 		if err != nil {
@@ -432,7 +455,7 @@ func (v *View) place() {
 // opened goes on after the first lines.
 func (v *View) opened(s *source) {
 	c, ok := s.m.pod.Container(s.name)
-	if v.previous || (ok && c.State.Running == nil && c.Restarts == s.restarts) {
+	if v.previous || v.opt.Once || (ok && c.State.Running == nil && c.Restarts == s.restarts) {
 		s.state = ended
 		return
 	}
@@ -455,7 +478,7 @@ func (v *View) read(s *source, c pods.Container) {
 		opts.After = &mark
 	case s.lines > 0:
 		opts.TailLines = new(int64) // without times there is no telling which are new
-	case !s.whole && v.Log.S.Len() > 0:
+	case !s.whole && v.log.Len() > 0:
 		opts.TailLines = new(int64(firstLines))
 	}
 	s.state, s.restarts = busy, c.Restarts
@@ -550,7 +573,7 @@ func (v *View) remarkOn(s *source, text string) {
 		whose = ""
 	}
 	if v.set != nil {
-		whose = s.m.mark + " " + s.name
+		whose = v.called(s.m) + " " + s.name
 	}
 	v.remark(whose, text)
 }
@@ -559,8 +582,7 @@ func (v *View) remark(whose, text string) {
 	if whose != "" {
 		text = whose + ": " + text
 	}
-	v.Log.S.Append(logview.Line{Text: []byte("── " + text + " ──"), Note: true})
-	v.Log.Sync()
+	v.log.Append([]logview.Line{{Text: []byte("── " + text + " ──"), Note: true}})
 }
 
 func (v *View) append(s *source, lines []logs.Line) {
@@ -576,13 +598,10 @@ func (v *View) append(s *source, lines []logs.Line) {
 		out[i] = logview.Line{From: s.origin, Time: l.Time, Text: l.Text}
 	}
 	if v.mixed() {
-		v.Log.Merge(out)
+		v.log.Merge(out)
 		return
 	}
-	for _, l := range out {
-		v.Log.S.Append(l)
-	}
-	v.Log.Sync()
+	v.log.Append(out)
 }
 
 // part is what was read of one container, to go before what is there.
@@ -605,9 +624,8 @@ func (v *View) prepend(parts []*part, begin bool) {
 		}
 	}
 	if begin && slices.ContainsFunc(v.sources, func(s *source) bool { return s.more }) {
-		first, _ := v.Log.S.Range()
-		if l, ok := v.Log.S.Line(first); ok && l.Time.After(from) {
-			from = l.Time
+		if first := v.log.First(); first.After(from) {
+			from = first
 		}
 	}
 	type line struct {
@@ -662,11 +680,10 @@ func (v *View) prepend(parts []*part, begin bool) {
 		out[i] = logview.Line{From: l.s.origin, Time: l.Time, Text: l.Text}
 	}
 	if v.mixed() {
-		v.missing = v.Log.Merge(out) < len(out) || v.missing
+		v.missing = v.log.Merge(out) < len(out) || v.missing
 		return
 	}
-	v.missing = v.Log.S.Prepend(out) < len(out) || v.missing
-	v.Log.Sync()
+	v.missing = v.log.Prepend(out) < len(out) || v.missing
 }
 
 // Older says whether there are lines before the first one that can be read, and
@@ -676,11 +693,20 @@ func (v *View) Older() (there, reading bool) {
 		there = there || s.more && !v.off(s) && !s.m.pod.Gone
 		reading = reading || s.paging
 	}
-	return there && !v.cut && !v.missing && !v.Log.S.Full(), reading
+	return there && !v.cut && !v.missing && !v.log.Full(), reading
 }
 
 // Missing says whether older lines were read for which there was no room.
 func (v *View) Missing() bool { return v.missing }
+
+// OlderErr is why older lines could not be read the last time.
+func (v *View) OlderErr() error { return v.noOlder }
+
+// Ended says whether all that is read came to its end. A container that is started
+// again may go on.
+func (v *View) Ended() bool {
+	return len(v.sources) > 0 && !slices.ContainsFunc(v.sources, func(s *source) bool { return s.state != ended && !s.m.pod.Gone && !v.off(s) })
+}
 
 // LoadOlder reads some of them, or all.
 func (v *View) LoadOlder(all bool) {
@@ -688,6 +714,7 @@ func (v *View) LoadOlder(all bool) {
 	if there, reading := v.Older(); !there || reading || opening {
 		return
 	}
+	v.noOlder = nil
 	for _, s := range v.sources {
 		s.paging = s.more && !v.off(s) && !s.m.pod.Gone
 	}
@@ -697,13 +724,14 @@ func (v *View) LoadOlder(all bool) {
 		}
 		page := logs.PageOptions{
 			Container: s.name, Previous: v.previous, Before: s.first, Held: s.lines,
-			Lines: max(v.share(firstLines), leastLines, s.lines), Bytes: max(v.share(v.opt.Limits.Bytes-v.Log.S.Bytes()), 1),
+			Lines: max(v.share(firstLines), leastLines, s.lines), Bytes: max(v.share(v.opt.Limits.Bytes-v.log.Bytes()), 1),
 		}
 		if all {
 			page.Lines = 0
 		}
 		v.b.ReadLog(v.under(s), s.m.ref, page, func(page logs.Page, err error) {
 			if s.paging = false; err != nil {
+				v.noOlder = err
 				s.more = !errors.As(err, new(*apierrors.StatusError)) // a cluster that answered so does so again
 			}
 			s.older = &part{s: s, lines: page.Lines, more: page.More, err: err}
@@ -775,7 +803,7 @@ func (v *View) Notice() Notice {
 	if v.set != nil {
 		return v.noticeOfSet()
 	}
-	empty, pod := v.Log.S.Len() == 0, &v.pods[0].pod
+	empty, pod := v.log.Len() == 0, &v.pods[0].pod
 	switch {
 	case pod.Gone:
 		if empty {

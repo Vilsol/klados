@@ -1,6 +1,7 @@
 package podlogs
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"slices"
@@ -21,22 +22,36 @@ import (
 )
 
 const (
-	podsGVR = "core.v1.pods"
+	podsGVR     = "core.v1.pods"
+	jobsGVR     = "batch.v1.jobs"
+	cronJobsGVR = "batch.v1.cronjobs"
 	// mostPods is how many pods a set has, and mostGone how many of those that are
 	// not there any more it still names.
 	mostPods, mostGone = 1000, 50
+	// mostTold is how many pods a note names.
+	mostTold = 5
 )
 
 // set finds the pods of a View by their labels.
 type set struct {
 	context, namespace string
 	// what they belong to, for the user: "deployment web", or the selector.
-	what     string
-	selector labels.Selector
-	stop     context.CancelFunc
+	what string
+	// selects is what the pods were asked for by, picks says whether one is among
+	// them, and none is what to say if there is not any.
+	selects string
+	picks   func(*realtime.Record) bool
+	none    string
+	stop    context.CancelFunc
+
+	pods backend.List
+	// cronJob is the UID of one, whose jobs are looked for first.
+	cronJob  string
+	stopJobs context.CancelFunc
 
 	status realtime.Status
 	listed bool // the pods are known
+	told   bool // so are those that were there first
 	total  int
 	gone   bool // the workload is
 	marks  int  // how many were given
@@ -49,7 +64,7 @@ type set struct {
 
 // OpenWorkload reads the logs of the pods that a workload selects, as they come
 // and go, until ctx ends. what is the workload for the user: "deployment web".
-func OpenWorkload(ctx context.Context, b backend.Backend, ref realtime.ObjectRef, what string, opt Options) *View {
+func OpenWorkload(ctx context.Context, b Backend, ref realtime.ObjectRef, what string, opt Options) *View {
 	v := openSet(ctx, b, ref.Context, ref.Namespace, what, opt)
 	b.WatchObject(ctx, ref, func(o backend.Object) {
 		if o.Record == nil {
@@ -57,16 +72,13 @@ func OpenWorkload(ctx context.Context, b backend.Backend, ref realtime.ObjectRef
 			opt.Changed()
 			return
 		}
-		var workload struct {
-			Spec struct {
-				Selector *metav1.LabelSelector `json:"selector"`
-			} `json:"spec"`
-		}
-		if json.Unmarshal(o.Record.Object.JSON(), &workload) != nil {
+		if o.Record.Object.JSON() == nil {
 			return // stored without its JSON
 		}
 		v.set.gone = false
-		if selector, err := metav1.LabelSelectorAsSelector(workload.Spec.Selector); err == nil {
+		if ref.GVR == cronJobsGVR {
+			v.findOfJobs(o.Record.UID)
+		} else if selector, err := selectorOf(o.Record.Object.JSON()); err == nil {
 			v.find(selector)
 		}
 	})
@@ -74,39 +86,105 @@ func OpenWorkload(ctx context.Context, b backend.Backend, ref realtime.ObjectRef
 }
 
 // OpenSelected reads the logs of the pods of a namespace that a selector finds.
-func OpenSelected(ctx context.Context, b backend.Backend, id, namespace string, selector labels.Selector, opt Options) *View {
+func OpenSelected(ctx context.Context, b Backend, id, namespace string, selector labels.Selector, opt Options) *View {
 	v := openSet(ctx, b, id, namespace, "", opt)
 	v.find(selector)
 	return v
 }
 
-func openSet(ctx context.Context, b backend.Backend, id, namespace, what string, opt Options) *View {
+// selectorOf is that of a workload; one without any selects nothing.
+func selectorOf(object []byte) (labels.Selector, error) {
+	var workload struct {
+		Spec struct {
+			Selector json.RawMessage `json:"selector"`
+		} `json:"spec"`
+	}
+	if err := json.Unmarshal(object, &workload); err != nil {
+		return nil, err
+	}
+	var terms metav1.LabelSelector
+	if err := json.Unmarshal([]byte(cmp.Or(string(workload.Spec.Selector), "{}")), &terms); err != nil {
+		return nil, err
+	}
+	if len(terms.MatchLabels)+len(terms.MatchExpressions) > 0 {
+		return metav1.LabelSelectorAsSelector(&terms)
+	}
+	// That of a ReplicationController is the labels themselves.
+	var equal map[string]string
+	if json.Unmarshal(workload.Spec.Selector, &equal) != nil || len(equal) == 0 {
+		return labels.Nothing(), nil
+	}
+	return labels.SelectorFromSet(equal), nil
+}
+
+func openSet(ctx context.Context, b Backend, id, namespace, what string, opt Options) *View {
 	v := open(ctx, b, opt)
-	v.set = &set{context: id, namespace: namespace, what: what, stop: func() {}, off: map[string]bool{}, offContainers: map[string]bool{}}
+	v.set = &set{context: id, namespace: namespace, what: what, stop: func() {}, stopJobs: func() {}, off: map[string]bool{}, offContainers: map[string]bool{}}
 	v.watchContext(id)
 	return v
 }
 
-// find lists the pods that a selector finds, instead of those it had found before.
+// find lists the pods that a selector finds.
 func (v *View) find(selector labels.Selector) {
+	// What the terms of a filter cannot say is looked at here.
+	var terms []realtime.FilterTerm
+	requirements, some := selector.Requirements()
+	for _, r := range requirements {
+		if values := r.Values().List(); len(values) == 1 && (r.Operator() == selection.Equals || r.Operator() == selection.In) {
+			terms = append(terms, realtime.FilterTerm{Field: realtime.FilterLabel, Value: r.Key() + "=" + values[0]})
+		}
+	}
+	none := "There is no pod with " + selector.String() + " in " + v.set.namespace
+	if !some {
+		none = "The " + v.set.what + " selects no pods"
+	}
+	v.list("labels "+selector.String(), terms, none, func(r *realtime.Record) bool { return selector.Matches(labels.Set(r.Labels)) })
+}
+
+// findOfJobs lists the pods of the jobs that a CronJob made.
+func (v *View) findOfJobs(uid string) {
 	set := v.set
-	if set.selector != nil && set.selector.String() == selector.String() {
+	if set.cronJob == uid {
+		return
+	}
+	set.cronJob = uid
+	set.stopJobs()
+	var ctx context.Context
+	ctx, set.stopJobs = context.WithCancel(v.ctx)
+	var jobs backend.List
+	of := []realtime.FilterTerm{{Field: realtime.FilterOwnerUID, Value: uid}}
+	jobs = v.b.OpenList(ctx, cluster.ContextID(set.context), jobsGVR, backend.Query{Namespaces: []string{set.namespace}, Filter: realtime.Filter{Terms: of}}, func() {
+		if status := jobs.Status(); status.State != realtime.StateLive && status.State != realtime.StatePolling {
+			set.status = status
+			v.opt.Changed()
+			return
+		}
+		made := map[string]bool{}
+		for _, r := range jobs.Window(realtime.WindowRequest{Limit: mostPods}).Records {
+			made[r.UID] = true
+		}
+		set.picks = func(r *realtime.Record) bool {
+			return slices.ContainsFunc(r.OwnerUIDs, func(uid string) bool { return made[uid] })
+		}
+		v.list("jobs of "+uid, []realtime.FilterTerm{{Field: realtime.FilterLabel, Value: "job-name"}}, "There is no pod of the "+set.what, set.picks)
+		v.found(set.pods)
+	})
+}
+
+// list lists pods instead of those that were found before.
+func (v *View) list(selects string, terms []realtime.FilterTerm, none string, picks func(*realtime.Record) bool) {
+	set := v.set
+	if set.selects == selects {
 		return
 	}
 	set.stop()
 	var ctx context.Context
 	ctx, set.stop = context.WithCancel(v.ctx)
-	set.selector, set.listed = selector, false
-	// What the terms of a filter cannot say is looked at here.
-	q := backend.Query{Namespaces: []string{set.namespace}}
-	requirements, _ := selector.Requirements()
-	for _, r := range requirements {
-		if values := r.Values().List(); len(values) == 1 && (r.Operator() == selection.Equals || r.Operator() == selection.In) {
-			q.Filter.Terms = append(q.Filter.Terms, realtime.FilterTerm{Field: realtime.FilterLabel, Value: r.Key() + "=" + values[0]})
-		}
-	}
+	set.selects, set.none, set.picks, set.listed = selects, none, picks, false
+	q := backend.Query{Namespaces: []string{set.namespace}, Filter: realtime.Filter{Terms: terms}}
 	var l backend.List
 	l = v.b.OpenList(ctx, cluster.ContextID(set.context), podsGVR, q, func() { v.found(l) })
+	set.pods = l
 	v.opt.Changed()
 }
 
@@ -121,15 +199,22 @@ func (v *View) found(l backend.List) {
 		return // of a pod that is found after the first ones, lines would be missing among theirs
 	}
 	set.total = rows.Total
-	recs := slices.DeleteFunc(slices.Clone(rows.Records), func(r *realtime.Record) bool { return !set.selector.Matches(labels.Set(r.Labels)) })
+	recs := slices.DeleteFunc(slices.Clone(rows.Records), func(r *realtime.Record) bool { return !set.picks(r) })
 	slices.SortFunc(recs, func(a, b *realtime.Record) int { return strings.Compare(a.Name, b.Name) })
 	there := map[string]bool{}
+	// In words, as they were not there before, or are not any more.
+	var came, left []string
+	before := func(name string) bool {
+		return slices.ContainsFunc(v.opt.Held, func(h Held) bool { return h.Pod == name })
+	}
 	for _, rec := range recs {
 		there[rec.Name] = true
 		i := slices.IndexFunc(v.pods, func(m *member) bool { return m.ref.Name == rec.Name })
 		if i < 0 {
 			v.pods = append(v.pods, &member{ref: logs.Pod{Context: set.context, Namespace: rec.Namespace, Name: rec.Name}, mark: letters(set.marks), ink: podInks[set.marks%len(podInks)]})
-			i, set.marks = len(v.pods)-1, set.marks+1
+			if i, set.marks = len(v.pods)-1, set.marks+1; set.told || len(v.opt.Held) > 0 && !before(rec.Name) {
+				came = append(came, rec.Name)
+			}
 		}
 		m := v.pods[i]
 		if m.rec == rec {
@@ -147,6 +232,9 @@ func (v *View) found(l backend.List) {
 		if there[m.ref.Name] {
 			continue
 		}
+		if !m.pod.Gone {
+			left = append(left, m.ref.Name)
+		}
 		m.pod.Gone, m.rec = true, nil
 		if gone++; gone > mostGone {
 			v.pods = slices.Delete(v.pods, i, i+1)
@@ -161,11 +249,64 @@ func (v *View) found(l backend.List) {
 			set.begin = set.begin[:strings.LastIndexByte(strings.TrimSuffix(set.begin, "-"), '-')+1]
 		}
 	}
+	for _, h := range v.opt.Held {
+		if known && !set.told && !h.Gone && !there[h.Pod] && !slices.Contains(left, h.Pod) {
+			left = append(left, h.Pod)
+		}
+	}
+	v.tell(came, left)
+	set.told = set.told || known
 	if set.listed = true; v.run == nil {
 		v.restart()
 	} else {
 		v.tend()
 	}
+}
+
+// tell says in the log which pods have come and which are gone.
+func (v *View) tell(came, left []string) {
+	if v.log.Len() == 0 || v.previous || v.opt.Once {
+		return
+	}
+	say := func(what string, names []string) string {
+		if len(names) == 0 {
+			return ""
+		}
+		if len(names) > 1 {
+			what += "s"
+		}
+		for i, name := range names {
+			if at := slices.IndexFunc(v.pods, func(m *member) bool { return m.ref.Name == name }); at >= 0 {
+				names[i] = v.named(v.pods[at])
+			}
+		}
+		if more := len(names) - mostTold; more > 1 {
+			names = append(names[:mostTold], strconv.Itoa(more)+" more")
+		}
+		return what + ": " + strings.Join(names, ", ")
+	}
+	parts := slices.DeleteFunc([]string{say("Gone pod", left), say("New pod", came)}, func(s string) bool { return s == "" })
+	if len(parts) > 0 {
+		v.remark("", strings.Join(parts, ". "))
+	}
+}
+
+// called is a pod of a set in a note, and named the same with its name.
+func (v *View) called(m *member) string {
+	switch {
+	case v.set == nil:
+		return ""
+	case v.opt.Log != nil:
+		return m.ref.Name
+	}
+	return m.mark
+}
+
+func (v *View) named(m *member) string {
+	if v.opt.Log != nil {
+		return m.ref.Name
+	}
+	return m.mark + " " + v.short(m)
 }
 
 // letters names the n-th pod: A to Z, AA and so on.
@@ -189,7 +330,7 @@ func (v *View) label() {
 			if v.all && containers > 1 {
 				o.Label = "[" + s.name + "] "
 			}
-			v.Log.SetOrigin(s.origin, o)
+			v.log.SetOrigin(s.origin, o)
 		}
 		return
 	}
@@ -203,7 +344,7 @@ func (v *View) label() {
 		if containers > 1 {
 			label += s.name + strings.Repeat(" ", container-len(s.name)+1)
 		}
-		v.Log.SetOrigin(s.origin, logview.Origin{Label: label + "| ", Color: s.m.ink})
+		v.log.SetOrigin(s.origin, logview.Origin{Label: label + "| ", Color: s.m.ink})
 	}
 }
 
@@ -266,7 +407,7 @@ func (v *View) switched(off map[string]bool, on bool, names ...string) {
 			v.end(s)
 		}
 	}
-	v.Log.Hide(hidden)
+	v.log.Hide(hidden)
 	v.tend()
 }
 
@@ -300,7 +441,7 @@ func counted(n int, what string) string {
 
 // noticeOfSet is the worst there is to say, and of how many containers.
 func (v *View) noticeOfSet() Notice {
-	set, empty := v.set, v.Log.S.Len() == 0
+	set, empty := v.set, v.log.Len() == 0
 	switch {
 	case v.cut:
 		return Notice{Tone: Bad, Text: "The cluster does not answer. The logs go on when it is back"}
@@ -311,7 +452,7 @@ func (v *View) noticeOfSet() Notice {
 	case !set.listed:
 		return Notice{Text: "Looking for the pods…"}
 	case len(v.pods) == 0:
-		return Notice{Text: "There is no pod with " + set.selector.String() + " in " + set.namespace}
+		return Notice{Text: set.none}
 	}
 	var out Notice
 	more := 0
@@ -333,7 +474,7 @@ func (v *View) noticeOfSet() Notice {
 		if reading = reading || s.opening; s.m.pod.Gone || !ok {
 			continue
 		}
-		whose := s.name + " in " + s.m.mark + " " + v.short(s.m)
+		whose := s.name + " in " + v.named(s.m)
 		says, bad := c.Says()
 		switch {
 		case s.state == broken && apierrors.IsForbidden(s.err):
@@ -345,7 +486,7 @@ func (v *View) noticeOfSet() Notice {
 		case (s.state == idle || s.state == broken) && c.Started() && full:
 			wait++
 		case bad && !v.previous:
-			worse(Notice{Tone: Warn, Text: s.m.mark + " " + v.short(s.m) + ": " + says})
+			worse(Notice{Tone: Warn, Text: v.named(s.m) + ": " + says})
 		}
 	}
 	if wait > 0 {
