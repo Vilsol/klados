@@ -467,7 +467,8 @@ env -u KUBECONFIG -u DISPLAY -u WAYLAND_DISPLAY HOME="$sandbox" XDG_CONFIG_HOME=
 '''
 
 [tasks."native:atspi"]
-description = "Read a headless window with at-spi2-core's own registry and client library, on a private bus (Linux, needs nix; not in the gate)"
+description = "Read a headless window, and the client on a virtual display, with at-spi2-core's own registry and client library, on a private bus (Linux, needs nix; not in the gate)"
+depends = ["native:build"]
 dir = "internal/native"
 run = '''
 #!/usr/bin/env bash
@@ -478,6 +479,7 @@ export ATSPI_REGISTRYD="$core/libexec/at-spi2-registryd" ATSPI_PYTHON="$(p pytho
 export ATSPI_PYTHONPATH="$(echo "$(p python3Packages.pygobject3^out)"/lib/python3*/site-packages)"
 export ATSPI_TYPELIBS="$core/lib/girepository-1.0:$(p glib^out)/lib/girepository-1.0:$(p gobject-introspection-unwrapped^out)/lib/girepository-1.0"
 go test -count 1 -run '^TestLibatspi$' -v -modfile "$(./gogui.sh)" ./readertest
+exec nix shell --inputs-from ../.. nixpkgs#xorg-server nixpkgs#xdotool nixpkgs#dbus -c nix develop "path:$(realpath ../../spikes/nativeui)#gogui" -c ./atspi.sh
 '''
 
 [tasks."native:packages"]
