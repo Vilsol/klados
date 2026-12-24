@@ -11,6 +11,10 @@
   import type {SvelteVirtualizer} from "@tanstack/svelte-virtual";
   import type {KubernetesResource} from "$lib/types";
   import {CONTEXT_GONE_MESSAGE, serverMessage} from "$lib/utils/errors";
+  import {podSelector} from "$lib/utils/pod-selector";
+
+  const LOOK_AGAIN_MS = 2000;
+  const LOOK_AGAIN_MAX_MS = 60_000;
 
   let {
     obj,
@@ -80,6 +84,27 @@
     sticky = dist < 40;
   }
 
+  // The pods that were read already, by uid: a new one may have an old one's name.
+  const seen = new Set<string>();
+
+  const ownedBy = (o: KubernetesResource, uids: string[]) =>
+    (o.metadata?.ownerReferences ?? []).some((ref: KubernetesResource) => uids.includes(ref.uid));
+
+  async function findPods(): Promise<KubernetesResource[]> {
+    // The pods of a CronJob are its Jobs'.
+    let matches: ((pod: KubernetesResource) => boolean) | null = null;
+    if (obj.spec?.jobTemplate) {
+      const jobs = (await ListResources(ctxName, "batch.v1.jobs", namespace)) ?? [];
+      const uids = jobs.filter((j: KubernetesResource) => ownedBy(j, [obj.metadata?.uid])).map((j: KubernetesResource) => j.metadata?.uid);
+      matches = (pod) => ownedBy(pod, uids);
+    } else {
+      const selected = podSelector(obj.spec?.selector);
+      matches = selected && ((pod) => selected(pod.metadata?.labels ?? {}));
+    }
+    return matches ? ((await ListResources(ctxName, "core.v1.pods", namespace)) ?? []).filter(matches) : [];
+  }
+
+  /** Reads the logs of the pods that have none yet. */
   async function startStreams() {
     if (!streamingStore.config) {
       return;
@@ -87,25 +112,27 @@
     loading = true;
     error = null;
     try {
-      const pods = await ListResources(ctxName, "core.v1.pods", namespace);
-      const selector: Record<string, string> = obj.spec?.selector?.matchLabels ?? {};
+      const matched = await findPods();
       if (closed) {
         return;
       }
-      const matched = (pods ?? []).filter((pod: KubernetesResource) =>
-        Object.entries(selector).every(([k, v]) => pod.metadata?.labels?.[k] === v),
-      );
 
       podCount = matched.length;
-      if (matched.length === 0) {
+      if (matched.length === 0 && seen.size === 0) {
         error = "No matching pods found";
-        loading = false;
         return;
       }
 
+      let starting = false;
       for (const pod of matched) {
         const podName: string = pod.metadata?.name ?? "";
-        if (!podName) {
+        const uid: string = pod.metadata?.uid ?? podName;
+        if (!podName || seen.has(uid)) {
+          continue;
+        }
+        // The logs of a container that has not started cannot be read.
+        if (pod.status?.phase === "Pending") {
+          starting = true;
           continue;
         }
 
@@ -116,11 +143,17 @@
           return;
         }
         streamIds.push(id);
+        seen.add(uid);
 
         const ws = new WebSocket(streamingStore.logStreamUrl(id));
         ws.binaryType = "arraybuffer";
 
         store.addStream(podName, id, ws);
+        const ended = () => {
+          if (store.markEnded(podName, id) && !closed) {
+            lookAgain();
+          }
+        };
 
         let buf = "";
         const decoder = new TextDecoder();
@@ -128,8 +161,10 @@
           if (typeof e.data === "string") {
             try {
               const msg = JSON.parse(e.data);
-              if (msg.type === "eof" || msg.type === "error") {
-                store.markEnded(podName);
+              if (msg.type === "eof") {
+                ended();
+              } else if (msg.type === "error") {
+                store.appendLine(podName, `[error: ${msg.message}]`);
               }
             } catch {
               /* empty */
@@ -149,9 +184,15 @@
             store.appendLine(podName, buf);
             buf = "";
           }
-          store.markEnded(podName);
+          ended();
         };
-        ws.onerror = () => store.markEnded(podName);
+        ws.onerror = ended;
+      }
+      if (starting) {
+        lookAgain(pendingWait);
+        pendingWait = Math.min(pendingWait * 2, LOOK_AGAIN_MAX_MS);
+      } else {
+        pendingWait = LOOK_AGAIN_MS;
       }
     } catch (e: unknown) {
       error = serverMessage(e);
@@ -162,6 +203,33 @@
 
   let started = false;
   let closed = false;
+
+  // Pods come and go in bursts, so they are looked for a moment later.
+  let looking: ReturnType<typeof setTimeout> | undefined;
+  let pendingWait = LOOK_AGAIN_MS;
+  function lookAgain(wait = LOOK_AGAIN_MS) {
+    clearTimeout(looking);
+    looking = setTimeout(() => {
+      if (loading) {
+        lookAgain();
+      } else if (!closed && !clusterGone) {
+        void startStreams();
+      }
+    }, wait);
+  }
+  const podsKey = $derived(
+    ["replicas", "readyReplicas", "updatedReplicas", "currentNumberScheduled", "numberReady", "updatedNumberScheduled", "active", "ready"]
+      .map((k) => JSON.stringify(obj.status?.[k] ?? ""))
+      .join("/"),
+  );
+  let lastPods = "";
+  $effect(() => {
+    const key = podsKey;
+    if (started && key !== lastPods) {
+      lookAgain();
+    }
+    lastPods = key;
+  });
   $effect(() => {
     if (streamingStore.config && !clusterGone && !started) {
       started = true;
@@ -182,6 +250,7 @@
 
   onDestroy(() => {
     closed = true;
+    clearTimeout(looking);
     for (const id of streamIds) {
       StopLogStream(id);
     }

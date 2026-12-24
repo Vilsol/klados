@@ -39,15 +39,21 @@ export class AggregateLogStore {
 
   appendLine(pod: string, text: string) {
     const color = this.streams.get(pod)?.color ?? COLORS[0];
+    // A tenth at once: every removal moves all that follow.
     if (this.lines.length >= MAX_LINES) {
-      this.lines.shift();
+      this.lines.splice(0, MAX_LINES / 10);
     }
     this.lines.push({pod, text, color, timestamp: Date.now()});
   }
 
-  markEnded(pod: string) {
+  /** Says once that a pod's stream is over; returns false if it was said, or if another stream has the pod now. */
+  markEnded(pod: string, streamId: string): boolean {
+    if (this.streams.get(pod)?.streamId !== streamId) {
+      return false;
+    }
     this.appendLine(pod, "[stream ended]");
     this.streams.delete(pod);
+    return true;
   }
 
   destroy() {
