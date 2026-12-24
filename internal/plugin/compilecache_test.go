@@ -1,14 +1,13 @@
 package plugin_test
 
 import (
-	"fmt"
+	"bytes"
+	"encoding/binary"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
-	"runtime/debug"
-	"strconv"
-	"strings"
+	"slices"
 	"testing"
 	"time"
 
@@ -43,6 +42,21 @@ func cacheFiles(t *testing.T, dir string) []string {
 		return nil
 	})
 	return out
+}
+
+// smallPlugin has what klados asks a plugin for, and does nothing: with the race
+// detector, compiling the test guest takes half a minute.
+func smallPlugin() []byte {
+	names := []string{"plugin_abi_version", "plugin_alloc", "plugin_free"}
+	exports := []byte{byte(len(names))}
+	for _, name := range names {
+		exports = append(append(append(exports, byte(len(name))), name...), 0, 0)
+	}
+	return slices.Concat([]byte("\x00asm\x01\x00\x00\x00"),
+		[]byte{1, 5, 1, 0x60, 0, 1, 0x7f},                   // func() int32
+		[]byte{3, 2, 1, 0},                                  // is what the one function is
+		append([]byte{7, byte(len(exports))}, exports...),   // under all the names
+		[]byte{10, 6, 1, 4, 0, 0x41, plugin.ABIVersion, 11}) // and returns the version
 }
 
 // tagged is the module with a custom section appended: the same code, other bytes.
@@ -98,8 +112,8 @@ func TestCompilationCacheIsKeyedAndPruned(t *testing.T) {
 		testza.AssertNoError(t, os.Chtimes(d, old, old))
 	}
 
-	loadAndClose(t, guestWasm(t))
-	loadAndClose(t, tagged(guestWasm(t), "other build"))
+	loadAndClose(t, smallPlugin())
+	loadAndClose(t, tagged(smallPlugin(), "other build"))
 	testza.AssertLen(t, cacheFiles(t, gen), 2)
 
 	testza.AssertNoError(t, plugin.PruneCompilationCache())
@@ -114,52 +128,46 @@ func TestCompilationCacheIsKeyedAndPruned(t *testing.T) {
 	testza.AssertLen(t, cacheFiles(t, gen), 2)
 }
 
-func residentBytes(t *testing.T) int64 {
-	t.Helper()
-	data, err := os.ReadFile("/proc/self/statm")
-	if err != nil {
-		t.Skip("needs /proc/self/statm")
-	}
-	fields := strings.Fields(string(data))
-	pages, _ := strconv.ParseInt(fields[1], 10, 64)
-	return pages * int64(os.Getpagesize())
-}
-
-func settledResidentBytes(t *testing.T) int64 {
-	t.Helper()
-	// Compiled code is unmapped by finalizers, which run after a collection.
+func liveHeap() int64 {
+	// Compiled modules have finalizers, which run after a collection.
 	for range 3 {
 		runtime.GC()
 		time.Sleep(20 * time.Millisecond)
 	}
-	debug.FreeOSMemory()
-	return residentBytes(t)
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	return int64(m.HeapAlloc)
 }
 
 // Hot reload of a plugin whose bytes change on every build keeps memory
 // flat: each superseded build is released when its runtime closes (a shared
 // cache kept about 24 MB per build of the test guest).
 func TestReloadsOfChangingModulesDoNotGrowMemory(t *testing.T) {
-	wasm := guestWasm(t)
-	for i := range 2 {
-		loadAndClose(t, tagged(wasm, fmt.Sprint("warm-up ", i)))
+	const size = 24 << 20
+	build := func(n int) []byte { // with data of that size, as compiling as much code takes minutes
+		data := append([]byte{1, 1}, binary.AppendUvarint(nil, size)...)
+		data = append(data, bytes.Repeat([]byte{byte(n)}, size)...)
+		return slices.Concat(smallPlugin(), []byte{11}, binary.AppendUvarint(nil, uint64(len(data))), data)
 	}
-	before := settledResidentBytes(t)
+	for i := range 2 {
+		loadAndClose(t, build(i))
+	}
+	before := liveHeap()
 	const reloads = 8
 	for i := range reloads {
-		loadAndClose(t, tagged(wasm, fmt.Sprint("build ", i)))
+		loadAndClose(t, build(2+i))
 	}
 	// How soon the finalizers have run is up to the machine.
 	var growth int64
 	waitFor(t, 30*time.Second, "the superseded builds to be released", func() bool {
-		growth = settledResidentBytes(t) - before
+		growth = liveHeap() - before
 		return growth < 48<<20
 	})
-	t.Logf("resident growth after %d reloads: %d MB", reloads, growth>>20)
+	t.Logf("growth after %d reloads: %d MB", reloads, growth>>20)
 }
 
 func TestCompilationCacheToleratesBadDirectories(t *testing.T) {
-	wasm := guestWasm(t)
+	wasm := smallPlugin()
 
 	t.Run("missing", func(t *testing.T) {
 		dir := filepath.Join(t.TempDir(), "not", "there")
@@ -210,7 +218,7 @@ func TestCompilationCacheToleratesBadDirectories(t *testing.T) {
 		data, err := os.ReadFile(files[0])
 		testza.AssertNoError(t, err)
 		// The header still matches; reading the code fails, so wazero fails the compile.
-		testza.AssertNoError(t, os.WriteFile(files[0], data[:len(data)/2], 0o600))
+		testza.AssertNoError(t, os.WriteFile(files[0], data[:len(data)-1], 0o600))
 
 		loadAndClose(t, wasm)
 		loadAndClose(t, wasm)

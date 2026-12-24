@@ -22,6 +22,7 @@ import (
 	"github.com/Vilsol/klados/internal/logs"
 	"github.com/Vilsol/klados/internal/plugin/types"
 	"github.com/Vilsol/klados/internal/resource"
+	"github.com/Vilsol/klados/internal/testenv"
 )
 
 func TestUnpack_StopsAtItsLimit(t *testing.T) {
@@ -204,16 +205,18 @@ func TestNewRuntime_RefusesAModuleThatTakesTooMuchToCompile(t *testing.T) {
 		for i := range loops {
 			// loop: local[b] = local[a] + 1; br_if 0 local[a]
 			a, b := count(i*7%locals), count((i*13+1)%locals)
-			fn = slices.Concat(fn, []byte{0x03, 0x40, 0x20}, a, []byte{0x41, 1, 0x6a, 0x21}, b, []byte{0x20}, a, []byte{0x0d, 0, 0x0b})
+			fn = append(fn, slices.Concat([]byte{0x03, 0x40, 0x20}, a, []byte{0x41, 1, 0x6a, 0x21}, b, []byte{0x20}, a, []byte{0x0d, 0, 0x0b})...)
 		}
 		fn = append(fn, 0x0b)
 		types := slices.Concat([]byte{1, 0x60}, count(params), bytes.Repeat([]byte{0x7f}, params), []byte{0})
 		return slices.Concat([]byte("\x00asm\x01\x00\x00\x00"), section(1, types), section(3, []byte{1, 0}), section(10, slices.Concat([]byte{1}, count(len(fn)), fn)))
 	}
 	start := func(wasm []byte) string {
-		began := time.Now()
-		_, err := NewWasmRuntime(t.Context(), wasm, "evil", PermissionSet{}, nil, HostAPIDeps{})
-		testza.AssertTrue(t, time.Since(began) < 10*time.Second)
+		var err error
+		took := testenv.CPU(t, func() {
+			_, err = NewWasmRuntime(t.Context(), wasm, "evil", PermissionSet{}, nil, HostAPIDeps{})
+		})
+		testza.AssertTrue(t, took < 10*time.Second)
 		return err.Error()
 	}
 	const refused = "too large to compile"
