@@ -32,9 +32,7 @@ type tlsClient struct {
 
 func startTLSClient(t *testing.T) *tlsClient {
 	m := uitest.New(t, map[string]synthetic.Config{"home": uitest.Pods(5), "prod": uitest.Pods(7)})
-	kubeconfig, err := os.ReadFile(m.Kubeconfig)
-	testza.AssertNoError(t, err)
-	testza.AssertNoError(t, os.WriteFile(m.Kubeconfig, []byte(strings.ReplaceAll(string(kubeconfig), "insecure-skip-tls-verify: true", "tls-server-name: example.com")), 0o600))
+	m.CheckTLS(t)
 	cfg, err := config.Load()
 	testza.AssertNoError(t, err)
 	deps, err := server.Bootstrap(t.Context(), server.NewHub(t.Context()), cfg, sessiontest.Load(t), server.Capabilities{Mode: "server", PortForwarding: true, NoPlugins: true})

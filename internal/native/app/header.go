@@ -6,9 +6,11 @@ import (
 
 	"github.com/go-gui-org/go-gui/gui"
 
+	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/native/look"
 	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/plugins"
+	"github.com/Vilsol/klados/internal/ui/prefs"
 	"github.com/Vilsol/klados/internal/ui/shell"
 )
 
@@ -129,6 +131,9 @@ func (a *App) openConnection(w *gui.Window) {
 	}
 	if conn.Up {
 		add("Disconnect", "it stays so at the next start", func() { a.disconnect(w, kc.ID) })
+	}
+	if sign := shell.Unverified(kc); sign != "" || kc.Problem != nil && kc.Problem.Kind == cluster.ProblemCertificate {
+		add("TLS verification…", sign, func() { a.openSettings(kc.ID, prefs.Cluster) })
 	}
 	if conn.Message != "" {
 		add("Copy what is wrong", "", func() { w.SetClipboard(kc.DisplayName + ": " + conn.Label + ". " + conn.Message) })

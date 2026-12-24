@@ -11,11 +11,11 @@ button "Version" (not sorted, column 4 of 6)
 button "Provider" (not sorted, column 5 of 6)
 button "Status" (not sorted, column 6 of 6)
 list "Clusters" focused
-item "prod" (not connected  ·  cluster prod · user user) selected
+item "prod" (not connected  ·  cluster prod · user user · certificate not checked, by its kubeconfig) selected
 button "Make prod a favourite"
 button "Connect prod"
 button "What to do with prod"
-item "staging" (not connected  ·  cluster staging · user user)
+item "staging" (not connected  ·  cluster staging · user user · certificate not checked, by its kubeconfig)
 button "Make staging a favourite"
 button "Connect staging"
 button "What to do with staging"

@@ -131,6 +131,32 @@ func TestSettings_OfACluster(t *testing.T) {
 	u.isAt("grid", "Pods")
 }
 
+// A cluster whose certificate nobody checks says so in the list, and leads to the
+// setting, which this client can only make stricter; so does a refused certificate.
+func TestSettings_TLSVerification(t *testing.T) {
+	m := uitest.New(t, two())
+	m.CheckTLS(t)
+	r := start(t, m)
+	prod := string(r.client.id("prod"))
+	r.client.close()
+	desktop(t, `{"schemaVersion":1,"clusters":{"`+prod+`":{"insecureSkipTLSVerify":true}}}`)
+	u := start(t, m)
+	u.reads("item", "prod", "certificate not checked, by its settings")
+	u.click("item", "prod")
+	u.reads("grid", "Pods", "Live")
+	u.press("Ctrl+,")
+	u.click("button", "Settings of: All clusters")
+	u.types("prod")
+	u.press("Enter")
+	u.click("button", "TLS verification: On")
+	u.press("Escape")
+	u.click("button", "Connection: certificate refused. What can be done")
+	u.types("TLS")
+	u.press("Enter")
+	u.sees("button", "Settings of: prod")
+	u.reads("group", "TLS verification", "")
+}
+
 func TestSettings_WhereItStarts(t *testing.T) {
 	m := uitest.New(t, two())
 	u := start(t, m)

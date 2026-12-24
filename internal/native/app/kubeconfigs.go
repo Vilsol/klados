@@ -312,6 +312,9 @@ func (a *App) issues(w *gui.Window, c *look.Colors) gui.View {
 		do = append(do, look.Button{ID: "clusters:discard-" + p.Name, Label: "Discard…", Says: "Discard what is kept for " + name, Danger: true, Outlined: true, Do: func(w *gui.Window) { a.decide(w, p.Name, services.ParkedTarget{}) }}.View(c))
 		out = append(out, a.note("clusters:kept-"+p.Name, text, c.Tones[4], c, choices(do...)))
 	}
+	if text := snap.Issues.TLSNotice; text != "" {
+		out = append(out, a.note("clusters:tls-notice", text, c.Tones[4], c, choices(look.Button{ID: "clusters:tls-read", Label: "Understood", Do: func(*gui.Window) { a.b.DismissTLSNotice() }}.View(c))))
+	}
 	for i, m := range snap.Issues.Merged {
 		out = append(out, a.note("clusters:merged-"+strconv.Itoa(i), m.Text, c.Tones[1], c))
 	}
@@ -353,12 +356,17 @@ func (a *App) decide(w *gui.Window, name string, to services.ParkedTarget) {
 
 func (a *App) issueCount() int {
 	issues := a.sh.Snapshot().Issues
-	return len(issues.Errors) + len(issues.Parked)
+	n := len(issues.Errors) + len(issues.Parked)
+	if issues.TLSNotice != "" {
+		n++
+	}
+	return n
 }
 
 func (a *App) problemsShown() bool {
 	if a.clusters.said {
 		return a.clusters.problems
 	}
-	return len(a.sh.Snapshot().Issues.Errors) > 0
+	issues := a.sh.Snapshot().Issues
+	return len(issues.Errors) > 0 || issues.TLSNotice != ""
 }

@@ -85,6 +85,8 @@ type Backend interface {
 	WatchIssues(ctx context.Context, fn func(services.KubeconfigIssues))
 	PreviewKept(ctx context.Context, name string, into cluster.ContextID, fn func(services.MergeSummary, error))
 	DecideKept(ctx context.Context, name string, into cluster.ContextID, fn func(error))
+	// DismissTLSNotice has read KubeconfigIssues.TLSNotice, for this client alone.
+	DismissTLSNotice()
 	// AddKubeconfig adds a file, or a copy of a text that klados keeps, and gives
 	// the number of contexts that are new, or why it cannot be used, once. This
 	// client alone knows of it. An import that has all of an older one takes its

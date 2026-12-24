@@ -46,6 +46,8 @@ func ConnectionOf(kc cluster.KubeContext) Connection {
 		c.Label = "no credentials"
 	case p.Kind == cluster.ProblemUnreachable && kc.Status == cluster.StatusError:
 		c.Label = "unreachable"
+	case p.Kind == cluster.ProblemCertificate && kc.Status == cluster.StatusError:
+		c.Label = "certificate refused"
 	case p.Kind == backend.ProblemKubeconfig:
 		// Nothing was connected.
 		c.Label, c.Up = "cannot connect", false
@@ -54,6 +56,18 @@ func ConnectionOf(kc cluster.KubeContext) Connection {
 		c.Tone, c.Label = list.Warn, "connected, "+string(p.Kind)
 	}
 	return c
+}
+
+// Unverified says that nobody checks the certificate of a context's API server, and
+// by whose word, "" when it is checked.
+func Unverified(kc cluster.KubeContext) string {
+	switch kc.Unverified {
+	case "":
+		return ""
+	case cluster.UnverifiedByKubeconfig:
+		return "certificate not checked, by its kubeconfig"
+	}
+	return "certificate not checked, by its settings"
 }
 
 // Banner is what is wrong with the cluster on screen, "" for nothing.
@@ -70,7 +84,7 @@ func (s *Shell) Banner() Banner {
 	}
 	c := ConnectionOf(kc)
 	text := kc.DisplayName + ": " + c.Label + ". " + c.Message
-	if c.Label == "unreachable" {
+	if kc.Status == cluster.StatusError && (kc.Problem.Kind == cluster.ProblemUnreachable || kc.Problem.Kind == cluster.ProblemCertificate) {
 		text = strings.TrimSuffix(text, ".") + ". Klados keeps trying."
 	}
 	tone := list.Warn
