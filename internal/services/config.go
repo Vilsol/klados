@@ -55,18 +55,6 @@ func (c *ConfigService) SetTerminalWebGL(enabled bool) error {
 	})
 }
 
-func (c *ConfigService) GetInsecureSkipTLSVerify() bool {
-	var v bool
-	c.config.Read(func(cfg *config.Config) { v = cfg.InsecureSkipTLSVerify })
-	return v
-}
-
-func (c *ConfigService) SetInsecureSkipTLSVerify(skip bool) error {
-	return c.config.Update(func(cfg *config.Config) {
-		cfg.InsecureSkipTLSVerify = skip
-	})
-}
-
 func (c *ConfigService) GetColumnPrefs(gvr string) *config.GVRColumnPrefs {
 	var result *config.GVRColumnPrefs
 	c.config.Read(func(cfg *config.Config) { result = cfg.ColumnPrefs[gvr].Clone() })
@@ -110,11 +98,12 @@ func (c *ConfigService) GetConfig() (*config.Snapshot, error) {
 		return nil, err
 	}
 	// The id memory holds kubeconfig paths and API server URLs, and parked
-	// state applies to no context (ListKubeconfigIssues describes it):
-	// neither leaves the backend.
+	// state applies to no context. ListKubeconfigIssues describes it, and the
+	// TLSNotice: none of them leaves the backend.
 	snap.KnownContexts = nil
 	snap.LegacyContexts = nil
 	snap.HeldContextNames = nil
+	snap.TLSNotice = nil
 	return snap, nil
 }
 
@@ -221,6 +210,7 @@ func (c *ConfigService) GetClusterPrefs(ctxName string) *config.ClusterPrefs {
 }
 
 func (c *ConfigService) SetClusterPrefs(ctxName string, prefs *config.ClusterPrefs) error {
+	defer c.appSvc.FollowTLSVerify()
 	return c.appSvc.writeState(ctxName, func(ctxName string) error {
 		return c.config.Update(func(cfg *config.Config) {
 			if cfg.Clusters == nil {
@@ -232,6 +222,10 @@ func (c *ConfigService) SetClusterPrefs(ctxName string, prefs *config.ClusterPre
 }
 
 func (c *ConfigService) UpdateClusterSettings(ctxName string, patch config.ClusterSettingsPatch) error {
+	if patch.InsecureSkipTLSVerify.Set {
+		// Also if it cannot be saved: it holds in this process.
+		defer c.appSvc.FollowTLSVerify()
+	}
 	return c.appSvc.writeState(ctxName, func(key string) error {
 		if err := c.config.UpdateClusterSettings(key, patch); err != nil || !patch.PrometheusURL.Set {
 			return err
@@ -248,6 +242,7 @@ func (c *ConfigService) UpdateClusterSettings(ctxName string, patch config.Clust
 }
 
 func (c *ConfigService) DeleteClusterPrefs(ctxName string) error {
+	defer c.appSvc.FollowTLSVerify()
 	return c.config.Update(func(cfg *config.Config) {
 		delete(cfg.Clusters, ctxName)
 	})

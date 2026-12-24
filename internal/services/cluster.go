@@ -232,6 +232,9 @@ type KubeconfigIssues struct {
 	// Merged are parked entries merged with nobody choosing in this run, or merged
 	// or discarded as the user chose in an earlier one.
 	Merged []MergeSummary `json:"merged,omitempty"`
+	// TLSNotice says which clusters still skip TLS verification since that is a
+	// setting of each, until DismissTLSNotice.
+	TLSNotice string `json:"tlsNotice,omitempty"`
 }
 
 // ListKubeconfigIssues reports kubeconfig files and contexts that cannot be
@@ -241,7 +244,7 @@ type KubeconfigIssues struct {
 // which kubectl ignores, is listed only then.
 func (c *ClusterService) ListKubeconfigIssues() KubeconfigIssues {
 	mgr := c.manager()
-	out := KubeconfigIssues{KubeconfigIssues: mgr.Issues(), Parked: c.appService.parked(), Merged: c.appService.mergedByThemselves()}
+	out := KubeconfigIssues{KubeconfigIssues: mgr.Issues(), Parked: c.appService.parked(), Merged: c.appService.mergedByThemselves(), TLSNotice: c.appService.tlsNotice()}
 	held := map[string][]string{}
 	sources := map[string]cluster.FailedSource{}
 	for _, p := range out.Parked {
@@ -551,6 +554,7 @@ func (c *ClusterService) forgetContexts(path string, ids []cluster.ContextID) {
 	}); err != nil {
 		slox.Warn(c.ctx, "forgetting settings of removed kubeconfig failed", "path", path, "error", err)
 	}
+	c.appService.FollowTLSVerify()
 	c.session.Update(func(s *session.Session) {
 		for _, id := range ids {
 			s.ConnectedClusters = removeString(s.ConnectedClusters, string(id))

@@ -133,6 +133,7 @@ func (p *ClusterPrefs) Clone() *ClusterPrefs {
 	cp := *p
 	cp.ReadOnly = cloneBoolPtr(p.ReadOnly)
 	cp.CompactRows = cloneBoolPtr(p.CompactRows)
+	cp.InsecureSkipTLSVerify = cloneBoolPtr(p.InsecureSkipTLSVerify)
 	if p.AccentColor != nil {
 		s := *p.AccentColor
 		cp.AccentColor = &s

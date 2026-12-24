@@ -53,6 +53,9 @@ type AppService struct {
 	// run, for the issues panel.
 	merged   []MergeSummary
 	mergedMu deadlock.Mutex
+	// tlsMu has the settings of TLS verification read and followed one at a time
+	// (FollowTLSVerify).
+	tlsMu deadlock.Mutex
 }
 
 func NewAppService(cfg *config.Config, sess *session.Session, ctx context.Context, emit func(string, any), on func(string, func([]byte)) func()) *AppService {
@@ -339,18 +342,28 @@ func (a *AppService) GetClusterHealth(ctx context.Context, connCtx string) (clus
 }
 
 // reconnectChangedContexts refreshes live connections whose kubeconfig entry
-// changed on disk (cert rotation, server change). Disconnect and Connect
+// changed on disk (cert rotation, server change), or whose TLS verification did. Disconnect and Connect
 // signal the realtime Sources, which relist on the new connection.
 func (a *AppService) reconnectChangedContexts(names []string) {
 	for _, name := range names {
-		if _, err := a.clusterMgr.GetConnection(name); err != nil {
+		conn, err := a.clusterMgr.GetConnection(name)
+		if err != nil {
 			continue // not connected — nothing to refresh
 		}
 		activated := a.clusterMgr.IsActivated(name)
-		slox.Info(a.ctx, "kubeconfig changed on disk, reconnecting", "context", name)
+		was, now := conn.Unverified != "", a.clusterMgr.Unverified(name) != ""
+		slox.Info(a.ctx, "reconnecting with what is configured now", "context", name)
 		if err := a.clusterMgr.Disconnect(name); err != nil {
 			slox.Warn(a.ctx, "reconnect: disconnect failed", "context", name, "error", err)
 			continue
+		}
+		// A shell has a connection of its own, which outlives new credentials.
+		if was != now {
+			state := "on"
+			if now {
+				state = "off"
+			}
+			a.execManager.EndContext(name, fmt.Sprintf("shell closed: TLS verification was turned %s for cluster %q", state, a.clusterMgr.DisplayName(name)))
 		}
 		if err := a.clusterMgr.Connect(a.ctx, name); err != nil {
 			slox.Warn(a.ctx, "reconnect: connect failed", "context", name, "error", err)

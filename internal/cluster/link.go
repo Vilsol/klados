@@ -23,6 +23,9 @@ type ProblemKind string
 const (
 	// ProblemUnreachable: nothing answers at the API server's address.
 	ProblemUnreachable ProblemKind = "unreachable"
+	// ProblemCertificate: something answers there, and its certificate does not
+	// show that it is the API server. Nothing was sent to it.
+	ProblemCertificate ProblemKind = "certificate"
 	// ProblemCredentials: the credentials could not be obtained (yet), so no
 	// call can be sent: a credential plugin runs or failed.
 	ProblemCredentials ProblemKind = "credentials"
@@ -57,6 +60,9 @@ type UnavailableError struct {
 func (e *UnavailableError) Error() string {
 	if e.Problem.Kind == ProblemCredentials {
 		return fmt.Sprintf("cluster %q has no credentials: %s", e.Cluster, e.Problem.Message)
+	}
+	if e.Problem.Kind == ProblemCertificate {
+		return fmt.Sprintf("klados does not trust cluster %q: %s", e.Cluster, e.Problem.Message)
 	}
 	return fmt.Sprintf("cluster %q is unreachable: %s", e.Cluster, e.Problem.Message)
 }
@@ -454,7 +460,7 @@ func (l *link) doubtCredentials() {
 // are refused that ends the refusal at once.
 func (l *link) heard() {
 	l.heardAt.Store(l.now())
-	if st, _ := l.snapshot(); st.phase == phaseRefusing && st.problem != nil && st.problem.Kind == ProblemUnreachable {
+	if st, _ := l.snapshot(); st.phase == phaseRefusing && st.problem != nil && (st.problem.Kind == ProblemUnreachable || st.problem.Kind == ProblemCertificate) {
 		l.poke()
 	}
 }

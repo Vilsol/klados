@@ -666,7 +666,7 @@ func (mo *monitor) state(a answer) linkState {
 	case !a.ok() && !a.sent:
 		return refuse(StatusError, ProblemCredentials, mo.cause(a.err))
 	case !a.ok():
-		return refuse(StatusError, ProblemUnreachable, mo.cause(a.err))
+		return refuse(StatusError, unanswered(a.err), mo.cause(a.err))
 	case mo.anonymous == nil:
 		return ready(mo.complaint(a.status))
 	}
@@ -694,12 +694,20 @@ func (mo *monitor) state(a answer) linkState {
 	case !c.last.ok() && !c.last.sent:
 		return refuse(StatusError, ProblemCredentials, mo.cause(c.last.err))
 	case !c.last.ok():
-		return refuse(StatusError, ProblemUnreachable, mo.cause(c.last.err))
+		return refuse(StatusError, unanswered(c.last.err), mo.cause(c.last.err))
 	}
 	if p := mo.complaint(c.last.status); p != nil {
 		return ready(p)
 	}
 	return ready(serverProblem(a.status))
+}
+
+// unanswered is what is wrong when a request got no answer because of err.
+func unanswered(err error) ProblemKind {
+	if _, ok := errors.AsType[*tls.CertificateVerificationError](err); ok {
+		return ProblemCertificate
+	}
+	return ProblemUnreachable
 }
 
 // complaint is what an HTTP status to a request with credentials says about

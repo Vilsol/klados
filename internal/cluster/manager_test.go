@@ -8,9 +8,6 @@ import (
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
-	"github.com/adrg/xdg"
-
-	"github.com/Vilsol/klados/internal/config"
 )
 
 func writeTestKubeconfig(t *testing.T) string {
@@ -418,31 +415,6 @@ func TestManager_ConcurrentConnectSharesFailure(t *testing.T) {
 	wg.Wait()
 	_, err := m.GetConnection("missing")
 	testza.AssertNotNil(t, err)
-}
-
-func TestManager_ConnectReadsConfigUnderLock(t *testing.T) {
-	t.Setenv("KUBECONFIG", writeTestKubeconfig(t))
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	xdg.Reload()
-	t.Cleanup(xdg.Reload)
-	cfg := config.DefaultConfig()
-	m := NewManager(func(string, any) {}, cfg, noopLogger())
-	testza.AssertNoError(t, m.LoadKubeconfigs(nil))
-	id := string(onlyID(t, m, "test-context"))
-
-	var wg sync.WaitGroup
-	wg.Go(func() {
-		for i := range 20 {
-			_ = cfg.Update(func(c *config.Config) { c.InsecureSkipTLSVerify = i%2 == 0 })
-		}
-	})
-	wg.Go(func() {
-		for range 20 {
-			testza.AssertNoError(t, m.Connect(context.Background(), id))
-			testza.AssertNoError(t, m.Disconnect(id))
-		}
-	})
-	wg.Wait()
 }
 
 func TestManager_DisconnectHook(t *testing.T) {
