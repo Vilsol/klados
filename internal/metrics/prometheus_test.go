@@ -8,7 +8,9 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/MarvinJWendt/testza"
 	"github.com/Vilsol/klados/internal/metrics"
@@ -188,7 +190,7 @@ func TestSamplesWithoutAValueAreGaps(t *testing.T) {
 			return
 		}
 		fmt.Fprint(w, `{"status":"success","data":{"resultType":"matrix","result":[
-			{"metric":{"container":"app"},"values":[[60,"1"],[120,"NaN"],[180,"+Inf"],[240,"-Inf"],[300,"2"]]},
+			{"metric":{"container":"app"},"values":[[60,"1"],[120,"NaN"],[180,"+Inf"],[240,"-Inf"],[300,"2"],[1e15,"3"],[-1e300,"4"]]},
 			{"metric":{"container":"idle"},"values":[[60,"NaN"],[120,"NaN"]]}]}}`)
 	}))
 	defer srv.Close()
@@ -330,4 +332,37 @@ func TestTotal_AddsWhatThereIsAtEachTime(t *testing.T) {
 	total := metrics.Usage(results, "cpu", "")
 	testza.AssertEqual(t, []metrics.TimeSeriesPoint{{Timestamp: 1, Value: 1}, {Timestamp: 2, Value: 3}}, total[0].Points)
 	testza.AssertEqual(t, 0, len(metrics.Usage(results[:1], "cpu", "")))
+}
+
+// Whoever may make a Service called prometheus in the namespace "default" answers
+// klados' own questions, too.
+func TestEndlessAnswers(t *testing.T) {
+	chunk := make([]byte, 1<<20)
+	for i := range chunk {
+		chunk[i] = ' '
+	}
+	status := http.StatusOK
+	p, srv := newTestPrometheus(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(status)
+		for range 200 {
+			if _, err := w.Write(chunk); err != nil {
+				return
+			}
+		}
+	}))
+	defer srv.Close()
+	_, err := p.QueryRange(context.Background(), "up", time.Now().Add(-time.Hour), time.Now(), time.Minute)
+	testza.AssertTrue(t, errors.Is(err, metrics.ErrTooLarge))
+}
+
+func TestAnErrorIsNoPage(t *testing.T) {
+	p, srv := newTestPrometheus(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(strings.Repeat("ä", 1<<20)))
+	}))
+	defer srv.Close()
+	_, err := p.RawQueryInstant(context.Background(), "up")
+	testza.AssertNotNil(t, err)
+	testza.AssertTrue(t, len(err.Error()) < 2000)
+	testza.AssertTrue(t, utf8.ValidString(err.Error()))
 }
