@@ -90,6 +90,24 @@ func (d *door) yes(req ActionRequest) ActionRequest {
 	return req
 }
 
+// A plugin's page is there before its code runs. A click in between is refused, and
+// not after a question that was asked in vain.
+func TestCommand_OfAPluginThatStillStarts(t *testing.T) {
+	d := newCommander(t, "pods:"+allVerbs, tabWith(rawStep("a", "k8s.delete", `{'gvr': 'core.v1.pods', 'namespace': 'default', 'name': 'db'}`, "")))
+	d.api.put(podPath("web"), webPod)
+	d.api.put(podPath("db"), dbPod())
+	d.svc.mu.Lock()
+	rt := d.svc.runtimes["pp"]
+	delete(d.svc.runtimes, "pp")
+	d.svc.mu.Unlock()
+	t.Cleanup(func() { rt.Close() })
+
+	res := d.run(d.open("detailTab", "tab", "0:a", webPod))
+	testza.AssertEqual(t, ActionRefused, res.Status)
+	testza.AssertEqual(t, `plugin "pp" is still starting. Nothing was done; try again in a moment`, res.Message)
+	testza.AssertEqual(t, 0, len(d.api.writes))
+}
+
 // The code of a plugin gets the values of its form as they were checked, not
 // what a client sent.
 func TestCommand_GetsTheCheckedValuesOfItsForm(t *testing.T) {

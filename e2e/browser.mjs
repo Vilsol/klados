@@ -1738,9 +1738,17 @@ async function operationChecks(browser) {
     await check("an operation shows how it goes on every page, and can be cancelled", async () => {
       await page.goto(`http://${server.addr}/#${pagePath}`);
       const operation = page.getByRole("region", {name: "Operations of plugins"}).getByRole("article", {name: "Check all nodes"});
+      const question = page.getByRole("alertdialog");
       const start = async () => {
-        await plugin.getByRole("button", {name: "Check all nodes"}).click();
-        await page.getByRole("alertdialog").getByRole("button", {name: "Run", exact: true}).click();
+        // Refused while the plugin still starts, which takes long on a busy machine.
+        await until("the question", async () => {
+          if ((await question.count()) === 0) {
+            await plugin.getByRole("button", {name: "Check all nodes"}).click({timeout: 2000});
+            await question.waitFor({timeout: 2000});
+          }
+          return true;
+        }, 60_000);
+        await question.getByRole("button", {name: "Run", exact: true}).click();
         await until("its progress", async () => {
           if ((await operation.getByRole("progressbar").count()) === 0) {
             throw new Error(`${await page.locator("body").innerText()}`.replace(/\s+/g, " ").slice(-600));
