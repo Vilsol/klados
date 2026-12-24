@@ -410,7 +410,7 @@ func (st *Store) reprojected(base *realtime.Record, full bool, partial *realtime
 		return nil
 	}
 	var rec *realtime.Record
-	if obj := st.decoded(base); obj != nil {
+	if obj := st.decoded(base, intern); obj != nil {
 		st.bfStats.full.Add(1)
 		rec = withCells(base, cols, intern.cells(proj.Project(st.key.Context, st.key.GVR, cols, obj, partial)))
 	} else {
@@ -422,13 +422,13 @@ func (st *Store) reprojected(base *realtime.Record, full bool, partial *realtime
 
 // decoded is base's stored object, or nil when it does not decode. Its cells
 // then stay what they are, and new ones are unavailable, until it changes.
-func (st *Store) decoded(base *realtime.Record) *unstructured.Unstructured {
-	obj, err := decode(base.Object.JSON())
+func (st *Store) decoded(base *realtime.Record, in *interner) *unstructured.Unstructured {
+	obj, err := in.decode(base.Object.JSON())
 	if err != nil {
 		slox.Warn(st.ctx, "realtime store: stored object does not decode", "gvr", st.key.GVR, "uid", base.UID, "error", err)
 		return nil
 	}
-	return obj
+	return &unstructured.Unstructured{Object: obj}
 }
 
 // recompute returns base on cols: the cells cols shares with base's set are
@@ -451,7 +451,7 @@ func (st *Store) recompute(base *realtime.Record, cols *realtime.ColumnSet, part
 		return nil
 	}
 	var sub []realtime.Cell
-	if obj := st.decoded(base); obj != nil {
+	if obj := st.decoded(base, intern); obj != nil {
 		sub = intern.cells(st.parent.cfg.Projector.Project(st.key.Context, st.key.GVR, plan.missing, obj, partial))
 	}
 	for k, i := range plan.at {

@@ -1,7 +1,6 @@
 package store
 
 import (
-	"encoding/json"
 	"slices"
 	"strings"
 	"time"
@@ -10,6 +9,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/realtime/objectjson"
 )
 
 const lastApplied = "kubectl.kubernetes.io/last-applied-configuration"
@@ -74,10 +74,19 @@ type interner struct {
 	owners map[string][]string
 	key    strings.Builder
 	keys   []string
+	// Reads stored objects again; made at the first.
+	objects *objectjson.Decoder
 }
 
 func newInterner() *interner {
 	return &interner{strs: map[string]string{}, maps: map[string]map[string]string{}, owners: map[string][]string{}}
+}
+
+func (in *interner) decode(raw []byte) (map[string]any, error) {
+	if in.objects == nil {
+		in.objects = &objectjson.Decoder{}
+	}
+	return in.objects.Object(raw)
 }
 
 func (in *interner) str(s string) string {
@@ -203,7 +212,7 @@ func build(key realtime.SourceKey, gr schema.GroupResource, obj *unstructured.Un
 	}
 	secretValues := strip(gr, obj.Object)
 	rec := &realtime.Record{Columns: cols, MetadataOnly: partial != nil}
-	raw, err := json.Marshal(obj.Object)
+	raw, err := pk.json(obj.Object)
 	if err == nil {
 		rec.Object = pk.pack(raw)
 	}
@@ -218,18 +227,6 @@ func build(key realtime.SourceKey, gr schema.GroupResource, obj *unstructured.Un
 	ws.built(prep, time.Since(t), secretValues, len(raw))
 	rec.Cells = in.cells(cells)
 	return rec
-}
-
-// decode parses stored object bytes back into an object to project.
-func decode(raw []byte) (*unstructured.Unstructured, error) {
-	obj := &unstructured.Unstructured{}
-	if err := obj.UnmarshalJSON(raw); err != nil {
-		obj.Object = nil
-		if err := json.Unmarshal(raw, &obj.Object); err != nil {
-			return nil, err
-		}
-	}
-	return obj, nil
 }
 
 // Size estimate per Record (section 3.3): the Record struct, its index

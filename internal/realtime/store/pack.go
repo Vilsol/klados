@@ -6,6 +6,7 @@ import (
 	"github.com/klauspost/compress/s2"
 
 	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/realtime/objectjson"
 )
 
 const (
@@ -29,6 +30,19 @@ type packer struct {
 	enc, dec       *s2.Dict
 	uses           int
 	packed, proved []byte
+
+	writer objectjson.Encoder
+	raw    []byte
+}
+
+// json is the JSON of obj, until the next call.
+func (p *packer) json(obj map[string]any) ([]byte, error) {
+	raw, err := p.writer.Append(p.raw[:0], obj)
+	if err != nil {
+		return nil, err
+	}
+	p.raw = raw
+	return raw, nil
 }
 
 // pack returns raw packed; raw stays the caller's.
