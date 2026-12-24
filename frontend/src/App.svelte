@@ -38,6 +38,8 @@
   const panelId = new URLSearchParams(window.location.search).get("panel");
   let paletteOpen = $state(false);
   let shortcutsHelpOpen = $state(false);
+  // Nothing is saved over a session that could not be read.
+  let sessionRead = $state(false);
 
   function logToBackend(level: string, message: string, detail: string) {
     LogFrontend(level, message, detail).catch(() => {
@@ -74,6 +76,7 @@
     // biome-ignore lint/suspicious/noConsole: intentional console override
     const origWarn = console.warn.bind(console);
     console.debug = (...args) => {
+      origDebug(...args);
       const [m] = argsToLog(args);
       logToBackend("debug", m, "");
     };
@@ -108,6 +111,7 @@
       }
       try {
         const sess = panelId ? null : await GetSession();
+        sessionRead = true;
         if (sess) {
           const tabs = (sess.openTabs ?? []).map((t: TabState) => ({
             clusterContext: t.clusterContext ?? "",
@@ -347,7 +351,7 @@
   // Debounced so high-frequency changes (sidebar resize drag) don't flood Wails IPC.
   let saveUITimer: ReturnType<typeof setTimeout> | null = null;
   $effect(() => {
-    if (panelId) {
+    if (panelId || !sessionRead) {
       return;
     }
     const tabs = sessionStore.tabs;

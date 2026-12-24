@@ -49,6 +49,15 @@ describe("columnStore", () => {
     mockGetDescriptor.mockReturnValue(podDescriptor);
   });
 
+  it("saves a width that was just set when another kind is opened", async () => {
+    mockGetColumnPrefs.mockResolvedValue(null);
+    await columnStore.loadForGVR("core.v1.pods");
+    columnStore.resizeColumn("Status", 321);
+    await columnStore.loadForGVR("core.v1.events");
+    expect(mockSetColumnPrefs).toHaveBeenCalledOnce();
+    expect(mockSetColumnPrefs.mock.calls[0]).toMatchObject(["core.v1.pods", {columns: {Status: {width: 321}}}]);
+  });
+
   it("loads descriptor defaults when no prefs exist", async () => {
     mockGetColumnPrefs.mockResolvedValue(null);
 

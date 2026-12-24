@@ -46,7 +46,7 @@
   const EVENTS_GVR = "core.v1.events";
 
   $effect(() => { if (ctxName) clusterStore.setActiveContext(ctxName); });
-  $effect(() => { columnStore.loadForGVR(EVENTS_GVR); });
+  $effect(() => { if (registryLoaded()) columnStore.loadForGVR(EVENTS_GVR); });
 
   // The newest events by last seen, as one window; severity narrows on the server, the rest on these rows.
   const store = untrack(() => new ViewObjects<EventItem>({client}));
