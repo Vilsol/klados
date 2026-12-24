@@ -9,6 +9,8 @@
   import {confirmDiscardEdits} from "@klados/ui";
   import {OpenPanelWindow, ClosePanelWindow} from "$api/github.com/Vilsol/klados/internal/services/windowservice.js";
   import {unwrapError} from "$lib/utils/async.js";
+  import {serverMessage} from "$lib/utils/errors";
+  import {notificationStore} from "$lib/stores/notification.svelte";
   import {getLogger} from "$lib/logger";
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import {CLUSTER_GONE_TEXT, panelClusterGone, panelClusterLabel, panelNamesCluster, panelTitle} from "$lib/stores/panel-cluster";
@@ -80,7 +82,12 @@
     // Popping out again arms a real close for this tab.
     poppedIn.delete(id);
     bottomPanelStore.popOut(id);
-    await OpenPanelWindow(id, title);
+    try {
+      await OpenPanelWindow(id, title);
+    } catch (e: unknown) {
+      bottomPanelStore.popIn(id);
+      notificationStore.error("The window could not be opened", serverMessage(e));
+    }
   }
 
   onMount(() => {
