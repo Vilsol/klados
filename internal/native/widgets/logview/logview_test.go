@@ -264,3 +264,19 @@ func TestAJSONLineOpens(t *testing.T) {
 	click(-1.5, 1)
 	testza.AssertFalse(t, r.V.Opened())
 }
+
+// The log of another pod takes the place of the one before, under the same ID, and
+// is drawn, however often either was drawn already.
+func TestAnotherLogInItsPlace(t *testing.T) {
+	r := open(t, 900, 500, 20)
+	first := r.Log
+	for i := range 4 {
+		v := core.NewView(core.NewStore(core.DefaultLimits), func(func()) {}, func() {})
+		v.S.Append(core.Line{Text: []byte("of another pod")})
+		r.Log = New(v, Options{ID: "log", Label: "Log of db"})
+		r.Log.focused = first.focused
+		r.Changed(r.w)
+		r.w.FrameFn()
+		testza.AssertEqual(t, 1, r.Draws, "the %d. log is not on screen", i+2)
+	}
+}
