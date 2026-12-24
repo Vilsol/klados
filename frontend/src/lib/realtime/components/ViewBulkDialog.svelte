@@ -41,7 +41,7 @@
   let typedCount = $state("");
   let pairs = $state<[string, string][]>([]);
   let removeText = $state("");
-  let replicas = $state(1);
+  let replicas = $state<number | null>(1);
 
   // The selection is frozen when the dialog opens: what it shows is exactly what runs.
   $effect(() => {
@@ -80,7 +80,7 @@
       case "delete":
         return {force};
       case "scale":
-        return {replicas};
+        return {replicas: replicas ?? undefined};
       default:
         return {
           set: Object.fromEntries(pairs.filter(([k]) => k.trim()).map(([k, v]) => [k.trim(), v])),
@@ -88,7 +88,7 @@
         };
     }
   });
-  const hasChanges = $derived(op === "delete" || op === "scale" || Object.keys(params.set ?? {}).length > 0 || (params.remove ?? []).length > 0);
+  const hasChanges = $derived(op === "delete" || (op === "scale" && Number.isInteger(replicas) && (replicas ?? -1) >= 0) || Object.keys(params.set ?? {}).length > 0 || (params.remove ?? []).length > 0);
   // A delete above a few objects, or of a kind whose deletion takes more with
   // it, asks for the count to be typed; other large operations for a tick.
   const typedDelete = $derived(op === "delete" && !!keys && bulkDeleteNeedsTyping(gvr, keys.length));

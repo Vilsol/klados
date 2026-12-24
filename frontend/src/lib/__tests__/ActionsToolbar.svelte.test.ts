@@ -182,6 +182,14 @@ describe("ActionsToolbar scale dialog", () => {
     await waitFor(() => expect(rpc.ScaleResource).toHaveBeenCalledWith("ctx", "apps.v1.deployments", "ns", "web", 5));
   });
 
+  it.each(["", "-1", "1.5"])("scales to no such number: %j", async (value) => {
+    render(LiveDetailHarness, {props: toolbar(props(2))});
+    await fireEvent.click(screen.getByRole("button", {name: "Scale"}));
+    await fireEvent.input(await screen.findByLabelText("Replicas"), {target: {value}});
+    const confirm = Array.from(screen.getByRole("dialog").querySelectorAll("button")).find((b) => b.textContent?.trim() === "Scale");
+    expect((confirm as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("takes the current value each time it opens", async () => {
     const {rerender} = render(LiveDetailHarness, {props: toolbar(props(2))});
     await fireEvent.click(screen.getByRole("button", {name: "Scale"}));
