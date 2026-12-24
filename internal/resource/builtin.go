@@ -168,7 +168,7 @@ var builtinDescriptors = []*Descriptor{
 			{Label: "Duration", Expr: "status.durationDisplay", RenderType: RenderAge},
 			{Label: "Age", Expr: "metadata.creationTimestamp", RenderType: RenderAge},
 		},
-		DetailPanels: []string{"overview", "labels", "events", "yaml"},
+		DetailPanels: []string{"overview", "aggregate-logs", "labels", "events", "yaml"},
 		Actions: []Action{
 			{Name: "delete-cascade", Label: "Delete (Cascade)"},
 			{Name: "delete-orphan", Label: "Delete (Orphan Pods)"},
@@ -192,7 +192,7 @@ var builtinDescriptors = []*Descriptor{
 			{Label: "Suspend", Expr: "spec.suspend", RenderType: RenderBadge},
 			{Label: "Age", Expr: "metadata.creationTimestamp", RenderType: RenderAge},
 		},
-		DetailPanels: []string{"overview", "labels", "events", "yaml"},
+		DetailPanels: []string{"overview", "aggregate-logs", "labels", "events", "yaml"},
 		Actions: []Action{
 			{Name: "trigger", Label: "Trigger Now"},
 			{Name: "suspend", Label: "Suspend", DisabledWhen: "spec.suspend == true", DisabledReason: "CronJob is already suspended"},

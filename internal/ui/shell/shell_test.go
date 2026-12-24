@@ -153,6 +153,12 @@ func TestShell_FromAClusterToAnObjectAndBack(t *testing.T) {
 	testza.AssertEqual(t, cluster.ContextID(""), w.Snapshot().Active)
 }
 
+func TestKindOfBeforeTheClusterWasAsked(t *testing.T) {
+	w := open(t, uitest.New(t, map[string]synthetic.Config{"prod": uitest.Pods(1)}))
+	testza.AssertEqual(t, "CronJob", w.KindOf("batch.v1.cronjobs"))
+	testza.AssertEqual(t, "widgets", w.KindOf("example.com.v1.widgets"))
+}
+
 func TestShell_OnlyTheLastListsStayOpen(t *testing.T) {
 	w := open(t, uitest.New(t, two()))
 	w.OpenCluster(w.id("a"))
