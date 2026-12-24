@@ -34,7 +34,8 @@
     const route = contextOfPath(window.location.hash.replace(/^#/, ""));
     return ctx && route?.prefix === "/c/" && route.ref === ctx ? ctx : null;
   }
-  let selectedIndex = $state(0);
+  // By id, as the items change under it: a cluster connects, a command arrives.
+  let selectedId = $state<string | null>(null);
   let inputEl: HTMLInputElement;
 
   interface PaletteItem {
@@ -275,28 +276,30 @@
       wanted = null;
       absent.clear();
       query = "";
-      selectedIndex = 0;
       // Focus input after dialog opens
       requestAnimationFrame(() => inputEl?.focus());
     }
   });
 
-  // Reset selection when results change
   $effect(() => {
-    void filtered;
-    selectedIndex = 0;
+    void [open, query, picking];
+    selectedId = null;
   });
+
+  function select(idx: number) {
+    selectedId = flatItems[Math.max(0, Math.min(idx, flatItems.length - 1))]?.id ?? null;
+  }
 
   function onKeydown(e: KeyboardEvent) {
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      selectedIndex = Math.min(selectedIndex + 1, filtered.length - 1);
+      select(selectedIndex + 1);
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      selectedIndex = Math.max(selectedIndex - 1, 0);
+      select(selectedIndex - 1);
     } else if (e.key === "Enter") {
       e.preventDefault();
-      filtered[selectedIndex]?.action();
+      flatItems[selectedIndex]?.action();
     } else if (e.key === "Escape") {
       open = false;
     } else if (e.key === "Backspace" && picking && !query) {
@@ -335,20 +338,22 @@
     return ordered;
   });
 
-  // Flat index for keyboard selection
-  const flatItems = $derived(filtered);
+  // In the order on screen, which the arrow keys follow.
+  const flatItems = $derived(grouped.flatMap(([, items]) => items));
+  const selectedIndex = $derived(Math.max(0, flatItems.findIndex((i) => i.id === selectedId)));
 </script>
 
 {#snippet option(item: PaletteItem, idx: number, off?: string, busy = false)}
   <button
     type="button"
     role="option"
+    id="palette-option-{idx}"
     aria-selected={idx === selectedIndex}
     aria-disabled={off ? "true" : undefined}
     aria-busy={busy ? "true" : undefined}
     class="w-full text-left px-3 py-2 flex items-center gap-3 hover:bg-surface-hover transition-colors {idx === selectedIndex ? 'bg-surface-hover' : ''} {off ? 'text-muted cursor-not-allowed' : ''}"
     onclick={item.action}
-    onmouseenter={() => { selectedIndex = idx }}
+    onmouseenter={() => select(idx)}
   >
     <span class="text-sm flex-1 min-w-0">
       <span dir="auto" class="block truncate">{item.label}</span>
@@ -378,12 +383,16 @@
           bind:value={query}
           placeholder={picking ? `Which ${kindOf(picking.gvr)}?` : "Search resources, navigate, run actions…"}
           class="flex-1 bg-transparent text-sm outline-none placeholder:text-muted"
+          role="combobox"
+          aria-expanded="true"
+          aria-controls="palette-results"
+          aria-activedescendant={flatItems.length > 0 ? `palette-option-${selectedIndex}` : undefined}
           aria-label="Command palette search"
         >
         <kbd class="text-xs text-muted bg-bg border border-border rounded px-1.5 py-0.5">Esc</kbd>
       </div>
 
-      <div class="max-h-96 overflow-y-auto py-1" role="listbox" aria-label="Results" bind:this={listEl}>
+      <div class="max-h-96 overflow-y-auto py-1" role="listbox" id="palette-results" aria-label="Results" bind:this={listEl}>
         {#if picking && !picked && pinned}
           {@const r = renderer.use()}
           {#if r}

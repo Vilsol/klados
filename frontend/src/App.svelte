@@ -140,7 +140,7 @@
         modes: ["normal", "editor"],
         category: "General",
         action: () => {
-          paletteOpen = true;
+          paletteOpen = !paletteOpen;
         },
       });
 
