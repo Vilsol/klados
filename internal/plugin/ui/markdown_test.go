@@ -8,7 +8,10 @@ import (
 	"time"
 
 	"github.com/MarvinJWendt/testza"
+	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/text"
+
+	"github.com/Vilsol/klados/internal/testenv"
 )
 
 func richOf(t testing.TB, src string) (*RichText, []string) {
@@ -86,9 +89,9 @@ func TestMarkdownMadeToBeSlow(t *testing.T) {
 // goldmark looks for the end of each of these runs of backticks to the end of the
 // text: two minutes, which nothing can stop.
 func TestMarkdownOfUnclosedCode(t *testing.T) {
-	began := time.Now()
-	doc := markdown.Parse(text.NewReader([]byte(repeated("\\```\n", 256<<10))))
-	testza.AssertTrue(t, time.Since(began) < 10*time.Second, time.Since(began))
+	var doc ast.Node
+	took := testenv.CPU(t, func() { doc = markdown.Parse(text.NewReader([]byte(repeated("\\```\n", 256<<10)))) })
+	testza.AssertTrue(t, took < 10*time.Second, took)
 	testza.AssertEqual(t, 1, doc.ChildCount())
 
 	blocks, _ := richOf(t, "`a ``b` c``\n\n`d")

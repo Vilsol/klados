@@ -7,6 +7,8 @@ import (
 
 	"github.com/MarvinJWendt/testza"
 	"github.com/google/cel-go/common/types"
+
+	"github.com/Vilsol/klados/internal/testenv"
 )
 
 func TestMessages(t *testing.T) {
@@ -53,8 +55,9 @@ func TestMessage_Bounded(t *testing.T) {
 // A text of open braces, which may come from anywhere, is gone through once.
 func TestMessage_OpenBraces(t *testing.T) {
 	text := strings.Repeat("{", 1<<20) + "}{0}"
-	start := time.Now()
-	testza.AssertEqual(t, []string{"0"}, Places(text))
-	testza.AssertEqual(t, types.String(text[:1<<20]+"}3"), message(types.NullValue, types.String(text), types.Int(3)))
-	testza.AssertTrue(t, time.Since(start) < time.Second)
+	took := testenv.CPU(t, func() {
+		testza.AssertEqual(t, []string{"0"}, Places(text))
+		testza.AssertEqual(t, types.String(text[:1<<20]+"}3"), message(types.NullValue, types.String(text), types.Int(3)))
+	})
+	testza.AssertTrue(t, took < time.Second, took)
 }
