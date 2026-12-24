@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -125,7 +126,16 @@ func TestSaveLog(t *testing.T) {
 	save(t.Context(), "", nil)
 	testza.AssertEqual(t, "", file, "the user chose nothing")
 
-	// One that is cancelled leaves nothing.
+	// One that is cancelled leaves nothing. It is not over by then.
+	prod.Wrap(func(api http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			api.ServeHTTP(w, r)
+			if strings.HasSuffix(r.URL.Path, "/log") {
+				_ = http.NewResponseController(w).Flush()
+				<-r.Context().Done()
+			}
+		})
+	})
 	ended = 0
 	ctx, cancel := context.WithCancel(t.Context())
 	save(ctx, path, func(logs.Written) { cancel() })
