@@ -321,9 +321,9 @@ func TestHandlerMergePatch(t *testing.T) {
 	testza.AssertNotNil(t, spec["containers"])
 	_, spec = patch("", `{"spec":{"other":null}}`)
 	testza.AssertNil(t, spec["other"])
-	for _, meta := range []string{`{"uid":"x"}`, `{"resourceVersion":"1"}`} {
+	for meta, want := range map[string]int{`{"uid":"x"}`: http.StatusUnprocessableEntity, `{"resourceVersion":"1"}`: http.StatusConflict} {
 		code, _ = patch("", `{"metadata":`+meta+`}`)
-		testza.AssertEqual(t, http.StatusConflict, code, meta)
+		testza.AssertEqual(t, want, code, meta)
 	}
 }
 
@@ -347,7 +347,7 @@ func TestHandlerCreate(t *testing.T) {
 	testza.AssertEqual(t, http.StatusOK, code(http.Get(path+"/made")))
 	testza.AssertEqual(t, http.StatusConflict, create("", "made"))
 	testza.AssertEqual(t, http.StatusConflict, create("", c.Name(synthetic.GVRConfigMaps, 0)))
-	testza.AssertEqual(t, http.StatusBadRequest, create("", ""))
+	testza.AssertEqual(t, http.StatusUnprocessableEntity, create("", ""))
 }
 
 func mustConn(t *testing.T, m *cluster.Manager) *cluster.Connection {

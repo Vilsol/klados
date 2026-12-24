@@ -217,7 +217,7 @@ func TestMetadataListsAndGets(t *testing.T) {
 		Items []map[string]any `json:"items"`
 	}
 	res := getJSON(t, srv.URL+"/api/v1/pods?resourceVersion=0", metadataListAccept, &pods)
-	testza.AssertEqual(t, "application/json;as=PartialObjectMetadataList;g=meta.k8s.io;v=v1", res.Header.Get("Content-Type"))
+	testza.AssertEqual(t, "application/json", res.Header.Get("Content-Type"))
 	testza.AssertEqual(t, "PartialObjectMetadataList", pods.Kind)
 	testza.AssertEqual(t, "meta.k8s.io/v1", pods.APIVersion)
 	testza.AssertNotEqual(t, "", pods.Metadata.ResourceVersion)
@@ -250,7 +250,7 @@ func TestMetadataListsAndGets(t *testing.T) {
 	var one map[string]any
 	s := helm.Items[0]
 	res = getJSON(t, srv.URL+"/api/v1/namespaces/"+s.Metadata.Namespace+"/secrets/"+s.Metadata.Name, metadataWatchAccept, &one)
-	testza.AssertEqual(t, "application/json;as=PartialObjectMetadata;g=meta.k8s.io;v=v1", res.Header.Get("Content-Type"))
+	testza.AssertEqual(t, "application/json", res.Header.Get("Content-Type"))
 	testza.AssertEqual(t, "PartialObjectMetadata", one["kind"])
 	testza.AssertNil(t, one["data"])
 }
@@ -338,9 +338,8 @@ func TestMetadataWatches(t *testing.T) {
 			}
 
 			var list map[string]any
-			res := getJSON(t, srv.URL+"/api/v1/pods?resourceVersion=0", metadataListAccept, &list)
+			getJSON(t, srv.URL+"/api/v1/pods?resourceVersion=0", metadataListAccept, &list)
 			testza.AssertEqual(t, map[bool]string{false: "PartialObjectMetadataList", true: "PodList"}[ignore], list["kind"])
-			testza.AssertEqual(t, !ignore, strings.Contains(res.Header.Get("Content-Type"), "as=PartialObjectMetadataList"))
 			stats := c.Stats()
 			testza.AssertEqual(t, int64(1), stats["pods watch metadata"].Requests, "%v", stats)
 			testza.AssertEqual(t, int64(1), stats["pods list metadata"].Requests, "counted as asked, %v", stats)

@@ -26,6 +26,10 @@ import (
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	utilrand "k8s.io/apimachinery/pkg/util/rand"
+	"k8s.io/apimachinery/pkg/util/validation"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 	"k8s.io/apimachinery/pkg/watch"
 )
 
@@ -588,10 +592,23 @@ func (c *Cluster) replacement(o object) ([]byte, bool) {
 // create adds body as an object of its own, as a POST does. What becomes of it is
 // for a PATCH or a PUT to say.
 func (c *Cluster) create(kind int, namespace string, body map[string]any, dryRun bool) (map[string]any, error) {
+	k := kinds[kind]
 	meta, _ := body["metadata"].(map[string]any)
 	name, _ := meta["name"].(string)
-	if name == "" {
-		return nil, apierrors.NewBadRequest("metadata.name is missing")
+	if prefix, _ := meta["generateName"].(string); name == "" && prefix != "" {
+		name = prefix + utilrand.String(5)
+		meta["name"] = name
+	}
+	switch problems := validation.IsDNS1123Subdomain(name); {
+	case name == "":
+		return nil, apierrors.NewInvalid(schema.GroupKind{Group: k.group, Kind: k.kind}, "", field.ErrorList{field.Required(field.NewPath("metadata", "name"), "name or generateName is required")})
+	case len(problems) > 0 && k.group != "rbac.authorization.k8s.io":
+		return nil, apierrors.NewInvalid(schema.GroupKind{Group: k.group, Kind: k.kind}, name, field.ErrorList{field.Invalid(field.NewPath("metadata", "name"), name, problems[0])})
+	case meta["resourceVersion"] != nil:
+		return nil, errors.New("resourceVersion should not be set on objects to be created")
+	}
+	if _, exists := c.get(kindNamespaces, "", namespace); k.namespaced && !exists {
+		return nil, apierrors.NewNotFound(schemaGR("namespaces"), namespace)
 	}
 	if _, exists := c.get(kind, namespace, name); exists {
 		return nil, apierrors.NewAlreadyExists(schemaGR(kinds[kind].resource), name)
@@ -784,8 +801,8 @@ func (c *Cluster) Forbid(gvr string, forbidden bool) {
 }
 
 // selector is a parsed field selector, terms ANDed: metadata.name,
-// metadata.namespace, spec.nodeName (pods), involvedObject.uid (events) and
-// type (Secrets), each with =, == or !=.
+// metadata.namespace (but of nodes and namespaces) and fieldKinds, each with =,
+// == or !=.
 type selector []term
 
 type term struct {
@@ -796,7 +813,7 @@ type term struct {
 // fieldKinds are the kinds that may select on a field label beyond
 // metadata.name and metadata.namespace; any other kind refuses it, as a
 // real apiserver does with 400 "field label not supported".
-var fieldKinds = map[string]int{"spec.nodeName": kindPods, "involvedObject.uid": kindEvents, "type": kindSecrets}
+var fieldKinds = map[string]int{"spec.nodeName": kindPods, "involvedObject.uid": kindEvents, "involvedObject.name": kindEvents, "type": kindSecrets}
 
 func parseSelector(kind int, s string) (selector, error) {
 	if s == "" {
@@ -813,7 +830,7 @@ func parseSelector(kind int, s string) (selector, error) {
 		if t.not && strings.HasPrefix(v, "=") {
 			return nil, fmt.Errorf("field selector %q not supported", s)
 		}
-		if k, ok := fieldKinds[t.field]; (!ok || k != kind) && t.field != "metadata.name" && t.field != "metadata.namespace" {
+		if k, ok := fieldKinds[t.field]; (!ok || k != kind) && t.field != "metadata.name" && (t.field != "metadata.namespace" || kind == kindNodes || kind == kindNamespaces) {
 			return nil, fmt.Errorf("field label not supported: %s", t.field)
 		}
 		out = append(out, t)
@@ -833,6 +850,8 @@ func (c *Cluster) matches(sel selector, kind, i int) bool {
 			got = kinds[kindNodes].name(i % max(1, c.cfg.count(GVRNodes)))
 		case "involvedObject.uid":
 			got = uid(kindPods, i%max(1, c.cfg.count(GVRPods)), 0)
+		case "involvedObject.name":
+			got = kinds[kindPods].name(i % max(1, c.cfg.count(GVRPods)))
 		case "type":
 			got = c.secretType(i)
 		}
@@ -891,12 +910,13 @@ func (c *Cluster) check(q query) error {
 }
 
 // page lists up to limit (0: all) objects of q from index start; next is -1
-// at the end. Every page reports the resourceVersion at which it was read.
-func (c *Cluster) page(q query, start, limit int) (objs []object, rv uint64, next int, err error) {
+// at the end, and rest how many are left then. Every page reports the
+// resourceVersion at which it was read.
+func (c *Cluster) page(q query, start, limit int) (objs []object, rv uint64, next, rest int, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err := c.check(q); err != nil {
-		return nil, 0, 0, err
+		return nil, 0, 0, 0, err
 	}
 	if start == 0 {
 		c.lists.Add(1)
@@ -908,12 +928,15 @@ func (c *Cluster) page(q query, start, limit int) (objs []object, rv uint64, nex
 			continue
 		}
 		if limit > 0 && len(objs) == limit {
-			next = i
-			break
+			if next < 0 {
+				next = i
+			}
+			rest++
+			continue
 		}
 		objs = append(objs, c.objectAt(q.kind, i))
 	}
-	return objs, c.rv, next, nil
+	return objs, c.rv, next, rest, nil
 }
 
 // get returns the object of kind with that name, if it exists.
