@@ -11,7 +11,7 @@
   import {onShortcutAction} from "$lib/stores/shortcutActions";
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import {serverMessage} from "$lib/utils/errors";
-  import {keepEscape, mayClose} from "$lib/utils/editor-dialog";
+  import {holdsPage, keepEscape, mayClose} from "$lib/utils/editor-dialog";
   import {answered, outcomeText, summary, type ApplyResult, type ManifestAnswer, type Outcome} from "$lib/utils/manifest";
   import ApplyConflicts from "./ApplyConflicts.svelte";
   import FieldConflicts from "./FieldConflicts.svelte";
@@ -138,6 +138,7 @@
   );
 
   const editorEmpty = $derived(!editorContent.trim());
+  const written = () => !editorEmpty && editorContent !== appliedContent;
 
   // The dialog is pinned to the context it was opened for; once that
   // context leaves the list it refuses instead of applying elsewhere.
@@ -239,7 +240,7 @@
 
 <Dialog.Root
   bind:open={() => open, (to) => {
-    if (to || mayClose(!editorEmpty && editorContent !== appliedContent)) {
+    if (to || mayClose(written())) {
       open = to;
     }
   }}
@@ -308,7 +309,7 @@
         <p role="status" class="px-4 py-2 border-b border-border shrink-0 text-xs text-muted">Read-only: nothing is applied</p>
       {/if}
 
-      <div bind:this={container} use:keepEscape class="flex-1 overflow-hidden min-h-0"></div>
+      <div bind:this={container} use:keepEscape use:holdsPage={written} class="flex-1 overflow-hidden min-h-0"></div>
 
       {#if said}
         <div class="border-t border-border shrink-0 max-h-48 overflow-y-auto px-4 py-2 flex flex-col gap-1">

@@ -3150,6 +3150,11 @@ async function applyChecks(page, server) {
     await focused(editor);
     assert((await editor.innerText()).replaceAll("\u00a0", " ").trimEnd().endsWith('mine: "2"}'), `the text is another: ${await editor.innerText()}`);
     assert((await get("fresh-a")).kind === "Status" && (await get("shared-a")).data.size === "5", "something was applied");
+    const asked = page.waitForEvent("dialog");
+    await page.evaluate(() => setTimeout(() => location.reload()));
+    assert((await asked).type() === "beforeunload", "a reload loses the text without a question");
+    await (await asked).dismiss();
+    assert((await editor.innerText()).includes("shared-a"), "the text is gone");
   });
 
   await check("Apply Manifest leaves the fields of others out, or takes them over, as the user says", async () => {

@@ -32,6 +32,7 @@ import {ApplyManifest, TryManifest} from "$api/github.com/Vilsol/klados/internal
 import {notificationStore} from "$lib/stores/notification.svelte";
 import {fireShortcutAction} from "$lib/stores/shortcutActions";
 import {flushSync} from "svelte";
+import "$lib/utils/leave-guard";
 import {clusterStore, type KubeContext} from "$lib/stores/cluster.svelte";
 
 const listed = [
@@ -48,6 +49,9 @@ function pressConfirm() {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
 
 const APPLY_REGEX = /Apply/i;
+
+/** Whether the page would close without a question. */
+const closes = () => window.dispatchEvent(new Event("beforeunload", {cancelable: true}));
 
 describe("ApplyManifestDialog", () => {
   it("renders Open File and Paste from Clipboard buttons when open", async () => {
@@ -174,11 +178,12 @@ describe("ApplyManifestDialog", () => {
       expect(button().textContent).toContain("2");
       await fireEvent.click(screen.getByText("Cancel"));
       await settle();
-      expect([ask.mock.calls.length, !!title()]).toEqual([1, true]);
+      expect([ask.mock.calls.length, !!title(), closes()]).toEqual([1, true, false]);
 
       vi.mocked(ApplyManifest).mockResolvedValueOnce({sent: true, objects: [{object: 0, gvr: "v1", kind: "X", namespace: "", name: "x", action: "created"}]});
       await fireEvent.click(button());
       await screen.findByText("created");
+      expect(closes()).toBe(true);
       await fireEvent.click(screen.getByText("Cancel"));
       await waitFor(() => expect(title()).toBeNull());
       expect(ask).toHaveBeenCalledOnce();
