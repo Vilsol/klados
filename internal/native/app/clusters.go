@@ -125,8 +125,9 @@ func (a *App) noClusters(c *look.Colors) gui.View {
 		where = strings.Join(strings.FieldsFunc(env, func(r rune) bool { return r == os.PathListSeparator }), ", ") + " ($KUBECONFIG)"
 	}
 	title := "No clusters"
-	text := "Klados reads the contexts of " + where + " and of the files added in the desktop app, or here with “Add…”. A new one shows here by itself; if it does not, because its folder is new too, start Klados again."
-	return message("clusters:none", title+". "+text, false, c, look.Strong(title, c.Fg, 16), para(text, c.Muted))
+	text := "Klados reads the contexts of " + where + " and of the files added in the desktop app or here. A new one shows here by itself; if it does not, because its folder is new too, start Klados again."
+	return message("clusters:none", title+". "+text, false, c, look.Strong(title, c.Fg, 16), para(text, c.Muted),
+		look.Button{ID: clusterFirst, Label: "Add a kubeconfig…", On: true, Do: a.addKubeconfig}.View(c))
 }
 
 func (a *App) clusterRows(w *gui.Window, c *look.Colors, list []cluster.KubeContext) gui.View {
