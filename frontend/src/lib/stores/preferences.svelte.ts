@@ -1,6 +1,7 @@
 import {Events} from "@wailsio/runtime";
 import {GetResolvedPrefs} from "$api/github.com/Vilsol/klados/internal/services/configservice.js";
 import {getLogger} from "$lib/logger";
+import type {AlignType, RenderType} from "$lib/registry/index";
 import {serverMessage} from "$lib/utils/errors";
 
 const log = getLogger("preferences");
@@ -31,6 +32,16 @@ export interface ContainerStateColors {
   healthy?: string;
 }
 
+export interface UserColumn {
+  id?: string;
+  name: string;
+  expr: string;
+  renderType?: RenderType;
+  width?: number;
+  align?: AlignType;
+  hidden?: boolean;
+}
+
 export interface ResolvedPrefs {
   theme: string;
   accentColor: string;
@@ -40,6 +51,8 @@ export interface ResolvedPrefs {
   terminalWebGL: boolean;
   keybindings: Record<string, string> | null;
   savedFilters: Record<string, SavedFilter[]> | null;
+  /** The columns that the user added in config.json, by kind. */
+  userColumns?: Record<string, UserColumn[]> | null;
   favoriteNamespaces: string[] | null;
   volumeBrowser: VolumeBrowserConfig;
   containerStateColors?: ContainerStateColors;

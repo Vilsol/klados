@@ -18,6 +18,7 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () =
 
 import {slotRegistry} from "../../plugins/slots.svelte.js";
 import {type ColumnDef, descriptorRegistry} from "../../registry/index";
+import {preferencesStore} from "../../stores/preferences.svelte";
 import {ViewColumns} from "../view-columns.svelte";
 
 interface Case {
@@ -119,6 +120,26 @@ describe("list columns, the cases both clients have", () => {
     await again.load("core.v1.pods");
     expect(state(again, want.widths)).toEqual(want);
   });
+});
+
+it("has the columns that the user added in config.json after the others, each once", async () => {
+  stored = null;
+  preferencesStore.prefs.userColumns = {
+    "core.v1.pods": [
+      {name: "Name", expr: "metadata.uid"},
+      {name: "Team", expr: "metadata.labels.team", renderType: "badge", width: 90},
+      {id: "mine", name: "Hidden", expr: "metadata.uid", hidden: true},
+    ],
+  };
+  try {
+    const columns = new ViewColumns();
+    await columns.load("core.v1.pods");
+    expect(columns.visible.filter((c) => c.id === "Name").length).toBe(1);
+    expect(columns.visible.at(-1)).toMatchObject({id: "Team", name: "Team", renderType: "badge", width: 90});
+    expect(columns.all.at(-1)).toMatchObject({visible: false, col: {id: "mine", name: "Hidden", renderType: "text"}});
+  } finally {
+    preferencesStore.prefs.userColumns = null;
+  }
 });
 
 it("saves a width that was just set when another kind is opened", async () => {
