@@ -142,6 +142,9 @@ func (s *bind) withTotal(n int) *bind {
 	return &c
 }
 
+// hidden stands for what was typed as sensitive.
+const hidden = "•••"
+
 // blind is s with nothing of the sensitive inputs but whether they are empty.
 func (s *bind) blind() *bind {
 	c := *s
@@ -150,7 +153,7 @@ func (s *bind) blind() *bind {
 		if t, ok := c.input[id].(string); !ok {
 			c.input[id] = nil
 		} else if t != "" {
-			c.input[id] = "•••"
+			c.input[id] = hidden
 		}
 	}
 	return &c

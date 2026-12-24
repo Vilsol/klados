@@ -3,8 +3,10 @@ package celenv
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/MarvinJWendt/testza"
+	"github.com/google/cel-go/common/types"
 )
 
 func TestMessages(t *testing.T) {
@@ -46,4 +48,13 @@ func TestMessage_Bounded(t *testing.T) {
 	vars := map[string]any{"s": strings.Repeat("x", 100_000), StringsVariable: map[string]string{"many": strings.Repeat("{0}", 1000)}}
 	_, err := eval(t, Default(), "t('many', s)", vars)
 	testza.AssertNotNil(t, err)
+}
+
+// A text of open braces, which may come from anywhere, is gone through once.
+func TestMessage_OpenBraces(t *testing.T) {
+	text := strings.Repeat("{", 1<<20) + "}{0}"
+	start := time.Now()
+	testza.AssertEqual(t, []string{"0"}, Places(text))
+	testza.AssertEqual(t, types.String(text[:1<<20]+"}3"), message(types.NullValue, types.String(text), types.Int(3)))
+	testza.AssertTrue(t, time.Since(start) < time.Second)
 }

@@ -2,6 +2,8 @@ package ui
 
 import (
 	"fmt"
+	"maps"
+	"reflect"
 
 	"sigs.k8s.io/yaml"
 )
@@ -52,6 +54,13 @@ func (ev *ev) draft(n *pnode, r *formRun) *Draft {
 		d.Error = ev.out(err.Error())
 		return d
 	}
+	if d.Masked {
+		// A template can tell "•••" from what was typed.
+		if obj, ok = covered(ev.eval(f.expr, r.s).v, obj).(map[string]any); !ok {
+			d.Error = "What was typed as sensitive decides over the whole object, so it cannot be shown."
+			return d
+		}
+	}
 	exact, err := exactJSON(obj)
 	if err != nil {
 		d.Error = ev.out(err.Error())
@@ -68,4 +77,30 @@ func (ev *ev) draft(n *pnode, r *formRun) *Draft {
 	}
 	d.YAML = ev.outLimit(string(text), maxDraft)
 	return d
+}
+
+// covered is shown with "•••" wherever sent is another value.
+func covered(sent, shown any) any {
+	switch x := shown.(type) {
+	case map[string]any:
+		if y, ok := sent.(map[string]any); ok && maps.EqualFunc(x, y, func(any, any) bool { return true }) {
+			out := make(map[string]any, len(x))
+			for k := range x {
+				out[k] = covered(y[k], x[k])
+			}
+			return out
+		}
+	case []any:
+		if y, ok := sent.([]any); ok && len(x) == len(y) {
+			out := make([]any, len(x))
+			for i := range x {
+				out[i] = covered(y[i], x[i])
+			}
+			return out
+		}
+	}
+	if !reflect.DeepEqual(sent, shown) {
+		return hidden
+	}
+	return shown
 }

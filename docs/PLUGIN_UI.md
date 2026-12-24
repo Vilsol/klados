@@ -1460,9 +1460,10 @@ A label or annotation map.
 
 - **Sources:** no remote URLs. A remote image tells a third party that the
   user opened this object, and it can change after review.
-- **SVG** is not sanitised yet (`picture` is, 4.4.9): in an `<img>` a browser runs no script
-  and loads nothing, and the server answers with `Content-Security-Policy: sandbox` for one that is
-  opened by itself. go-gui knows no scripts, but has no bound on what a file costs it.
+- **SVG:** in an `<img>` a browser runs no script and loads nothing, and the server answers with
+  `Content-Security-Policy: sandbox` for one that is opened by itself. go-gui has no bound on what
+  a file costs it, so the native client draws what the SVG of a `picture` may have (4.4.9), and the
+  `alt` when nothing is left.
 - **Web:** `<img>` from `/plugins/<name>/assets/…` (same origin, behind
   the token). **go-gui:** `Image`, `Svg`.
 
@@ -3784,14 +3785,18 @@ Example: 4.8.3.
    a narrow window. The dialog's own button creates it, the way of any
    other object: with what the user may do, not the plugin. The form's submit button is
    not drawn. "Check" asks the cluster with a dry run (`TryCreateResource`), or
-   says why it cannot be tried; the native client always does before it asks.
+   says why it cannot be tried; the native client always does before it asks. What is
+   created is the YAML as it stood at the click: when the check of the form made another
+   one, the user is asked to look at that first.
 2. **Which side wins.** While the form leads, the YAML follows it and cannot be edited. The
    user takes it over ("YAML", "Edit the YAML"); from then on the form changes nothing of
    it, and leads again only after they agree to lose what they wrote.
 3. **The kind** that `apply` makes must be `gvr`, a constant, and the manifest must declare
    `create` on it. The dialog names the kind and whose form it is; the template has a
    label and its blocks.
-4. **A `sensitive` input** stands as "•••" in the YAML, which can then be read only. klados
+4. **A `sensitive` input** stands as "•••" in the YAML, and so does whatever else is another
+   value because of it (all of `data` when it decides which fields that has). The YAML can
+   then be read only, and there is none when it decides over the whole object. klados
    makes the object on the server with the plugin's `apply` (4.10.6), after its question.
    Such an object needs the plugin's permission at that moment too.
 5. **`steps`** have their own last button, which goes the way of 4 as well.
@@ -5173,7 +5178,7 @@ templates, one mistake each with the exact message, is
   reload slow. A template's cost limit follows its place (cells 1,000;
   lists 100,000; paged rows 1,000,000; the rest 10,000); the static
   estimate assumes 100 items and 1,024 characters and only warns. An image
-  is at most 512 KiB; sanitising SVG is T46's.
+  is at most 512 KiB.
 - **Outcome.** A template with an error is refused; warnings (a word that
   is no word of its field but reads as a field name; a high static cost)
   do not refuse it. The plugin stays active with its other templates and

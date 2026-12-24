@@ -92,6 +92,19 @@ func TestLayered_OnlyStricter(t *testing.T) {
 	testza.AssertTrue(t, l.Get("a", "readOnly").Locked)
 }
 
+// Nor is there a way around it: another path to the same place, or to what holds
+// the contexts of a name read-only.
+func TestLayered_NoWayAround(t *testing.T) {
+	no := json.RawMessage("false")
+	_, cfg, _ := layered(t, `{"schemaVersion":1,"volumeBrowser":{"readOnly":true},"clusters":{"prod":{"readOnly":true}},"heldContextNames":["held"],"legacyContexts":{"held":{"cluster":{"readOnly":true}}}}`, Overlay{
+		"":     {"clusters/prod/readOnly": no, "clusters": json.RawMessage(`{}`), "heldContextNames": json.RawMessage(`[]`), "legacyContexts": json.RawMessage(`null`), "volumeBrowser": json.RawMessage(`{"image":"a"}`)},
+		"prod": {"readonly": no},
+	})
+	testza.AssertTrue(t, cfg.ResolveForCluster("prod").ReadOnly)
+	testza.AssertTrue(t, *cfg.ResolveForCluster("prod").VolumeBrowser.ReadOnly)
+	testza.AssertTrue(t, cfg.HeldReadOnly("held"))
+}
+
 // What is merged from the park counts as config.json's, below the user's changes.
 func TestLayered_ParkedStateIsConfigJSONs(t *testing.T) {
 	const file = `{"schemaVersion":1,"heldContextNames":["prod"],"legacyContexts":{"prod":{"cluster":{"readOnly":true,"compactRows":false,"accentColor":"#ff0000"}}}}`

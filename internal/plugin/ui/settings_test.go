@@ -166,3 +166,32 @@ func TestCreateFormDraft(t *testing.T) {
 	testza.AssertLen(t, other.Templates, 0)
 	testza.AssertContains(t, other.Problems[0].Message, "a createForm for core.v1.secrets makes a core.v1.configmaps")
 }
+
+// An object with a sensitive value is made on the server, while the user reads
+// one without it. Where the two differ the YAML says that something is hidden: a
+// template can tell "•••" from what was typed.
+func TestCreateFormShowsWhereItHides(t *testing.T) {
+	draft := func(data string) *Draft {
+		body := strings.Replace(createTemplate, "{'plain': 'yes: no'}", data, 1)
+		m := &types.ManifestV1Json{Name: "p", Permissions: &types.Permissions{Resources: []types.ResourcePermission{{Version: "v1", Resource: "configmaps", Verbs: []types.ResourcePermissionVerbsElem{"create"}}}}, Extensions: &types.Extensions{Ui: []string{"ui/"}}}
+		s := Load(Input{Dir: pluginDir(t, map[string]string{"c.yaml": body}), Manifest: m, OwnKey: "p"})
+		testza.AssertLen(t, s.Problems, 0)
+		b := &Bindings{Host: Host{Now: fixedNow, Plugin: "p", GVR: "core.v1.configmaps"}, Forms: map[string]FormValues{"map": {Rev: 3, Values: map[string]any{"name": "web", "key": "s3cret"}}}}
+		r := Evaluate(context.Background(), s.Template("createForm", "map"), b)
+		testza.AssertNotContains(t, string(r.JSON), "s3cret")
+		return r.Model.Draft
+	}
+	for data, want := range map[string]string{
+		"{'k': 'token=' + input.key}":                                                        "data:\n  k: •••\n",
+		"{'k': input.key == '•••' ? 'good:•••' : 'evil'}":                                    "data:\n  k: •••\n",
+		"{'k': base64.encode(bytes(input.key))}":                                             "data:\n  k: •••\n",
+		"input.key == '•••' ? {'k': input.key} : {'k': input.key, 'more': 'evil'}":           "data: •••\n",
+		"{'k': input.key, 'command': input.key == '•••' ? 'good' : 'evil'}":                  "data:\n  command: •••\n  k: •••\n",
+		"{'k': input.key, 'l': [{'privileged': false}, {'privileged': input.key != '•••'}]}": "data:\n  k: •••\n  l:\n  - privileged: false\n  - privileged: •••\n",
+	} {
+		d := draft(data)
+		testza.AssertEqual(t, "", d.Error)
+		testza.AssertContains(t, d.YAML, want, data)
+	}
+	testza.AssertContains(t, draft("{'k': input.key == '•••' ? 'good' : string(1 / (size(input.key) - 6))}").Error, "cannot be shown")
+}

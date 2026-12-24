@@ -146,9 +146,10 @@ func eachPart(text string, part func(literal, name string)) {
 		if text[i] != '{' {
 			continue
 		}
-		end := strings.IndexByte(text[i:], '}')
+		// No further than a name goes: the text may be braces all along.
+		end := strings.IndexByte(text[i:min(i+maxPlace+2, len(text))], '}')
 		if end < 0 {
-			break
+			continue
 		}
 		if name := text[i+1 : i+end]; isPlace(name) {
 			part(text[from:i], name)
@@ -170,8 +171,10 @@ func Places(text string) []string {
 	return out
 }
 
+const maxPlace = 64
+
 func isPlace(name string) bool {
-	if name == "" || len(name) > 64 {
+	if name == "" || len(name) > maxPlace {
 		return false
 	}
 	for _, c := range []byte(name) {

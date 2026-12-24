@@ -157,6 +157,16 @@ func TestPicture_Hostile(t *testing.T) {
 	}
 }
 
+// A scale beyond all numbers does not switch the limits off for what follows.
+func TestPicture_EndlessScale(t *testing.T) {
+	line := `<path d="M0 0L100 0" stroke="red" stroke-dasharray="0.01 0.01"/>`
+	p, err := readPicture(inSVG(`<path transform="` + strings.Repeat("scale(90000)", 60) + `" d="M0 0L0 0" stroke="red" stroke-dasharray="0 1"/>` + strings.Repeat(line, 9)))
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, 1, strings.Count(p.svg, "dasharray"))
+	testza.AssertEqual(t, []string{"a shape out of range", "stroke-dasharray"}, p.left)
+	checkPicture(t, p)
+}
+
 var (
 	svgNumeric = `-?[0-9]{1,6}(\.[0-9]{1,3})?`
 	svgAllowed = map[string]map[string]*regexp.Regexp{
