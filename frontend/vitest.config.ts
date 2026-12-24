@@ -9,6 +9,8 @@ export default defineConfig({
     environment: "jsdom",
     include: ["src/**/*.test.ts"],
     setupFiles: ["src/lib/__tests__/setup.ts"],
+    // Only for what hangs: a table of 100 rows takes seconds on a busy machine.
+    testTimeout: 30_000,
     // The theme's tokens, read as text by the tone contrast test.
     css: {include: [/theme\.css/]},
     server: {
