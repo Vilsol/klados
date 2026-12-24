@@ -1,12 +1,10 @@
 package helm
 
 import (
-	"context"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
-	"helm.sh/helm/v4/pkg/release/common"
-	corev1 "k8s.io/api/core/v1"
+	release "helm.sh/helm/v4/pkg/release/v1"
 )
 
 const fixtureManifest = `# heading
@@ -33,9 +31,14 @@ spec:
   ports: []
 `
 
-func TestParseManifest_ExtractsResources(t *testing.T) {
-	refs := parseManifest(fixtureManifest, "default")
-	testza.AssertEqual(t, 2, len(refs))
+func TestDocuments(t *testing.T) {
+	refs := refsOf(documents(fixtureManifest+`---
+apiVersion: v1
+kind: ConfigMapList
+items: [{metadata: {name: listed}}, {metadata: {name: listed}}]
+`, "default"))
+	testza.AssertEqual(t, OwnedRef{APIVersion: "v1", Kind: "ConfigMap", GVR: "core.v1.configmaps", Namespace: "default", Name: "listed"}, refs[2])
+	testza.AssertEqual(t, 3, len(refs))
 
 	dep := refs[0]
 	if dep.Kind != "Deployment" {
@@ -55,11 +58,7 @@ func TestParseManifest_ExtractsResources(t *testing.T) {
 	testza.AssertEqual(t, "other-ns", svc.Namespace) // explicit ns surfaces
 }
 
-func TestGetOwnedResources_LabelFallback(t *testing.T) {
-	lister := newFakeSecretLister()
-	lister.put("ctx1", "default", []corev1.Secret{
-		makeReleaseSecret(t, "myrel", "default", 1, common.StatusDeployed, nil, fixtureManifest),
-	})
+func TestOwned_LabelFallback(t *testing.T) {
 	getter := newFakeResourceGetter()
 	// Deployment from manifest exists.
 	getter.exists["apps.v1.deployments|default|nginx"] = true
@@ -72,9 +71,7 @@ func TestGetOwnedResources_LabelFallback(t *testing.T) {
 		helmManaged("other-extra", "otherrel"),
 		{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]any{"name": "unmanaged", "namespace": "default"}},
 	}
-	b := NewBackend(NewClientCache(), lister)
-	refs, err := b.GetOwnedResources(context.Background(), "ctx1", "default", "myrel", false, getter)
-	testza.AssertNoError(t, err)
+	refs := Owned(t.Context(), "ctx1", &release.Release{Name: "myrel", Namespace: "default", Manifest: fixtureManifest}, getter)
 	testza.AssertEqual(t, 3, len(refs))
 
 	var foundExtra, foundDep, foundSvc bool
@@ -82,17 +79,17 @@ func TestGetOwnedResources_LabelFallback(t *testing.T) {
 		switch r.Name {
 		case "nginx-extra":
 			foundExtra = true
-			testza.AssertTrue(t, r.Exists)
+			testza.AssertNotNil(t, r.Live)
 		case "nginx":
 			if r.Kind == "Deployment" {
 				foundDep = true
-				testza.AssertTrue(t, r.Exists)
+				testza.AssertNotNil(t, r.Live)
 				testza.AssertEqual(t, "keep", r.ResourcePolicy)
 			}
 			if r.Kind == "Service" {
 				foundSvc = true
 				testza.AssertEqual(t, "other-ns", r.Namespace)
-				testza.AssertFalse(t, r.Exists)
+				testza.AssertTrue(t, r.Live == nil && r.Err == nil)
 			}
 		}
 	}
@@ -116,28 +113,10 @@ func helmManaged(name, release string) map[string]any {
 	}
 }
 
-func TestGetOwnedResources_ScanAll(t *testing.T) {
-	lister := newFakeSecretLister()
-	lister.put("ctx1", "default", []corev1.Secret{
-		makeReleaseSecret(t, "myrel", "default", 1, common.StatusDeployed, nil, ""),
-	})
-	getter := newFakeResourceGetter()
-	getter.kinds = []Kind{{"custom.example.com.v1.widgets", "Widget", true}, {"core.v1.nodes", "Node", false}}
-	widget := helmManaged("w1", "myrel")
-	widget["apiVersion"], widget["kind"] = "custom.example.com/v1", "Widget"
-	getter.byLabel["custom.example.com.v1.widgets|default"] = []map[string]any{widget}
-	b := NewBackend(NewClientCache(), lister)
-	refs, err := b.GetOwnedResources(context.Background(), "ctx1", "default", "myrel", true, getter)
-	testza.AssertNoError(t, err)
-	testza.AssertEqual(t, 1, len(refs))
-	testza.AssertEqual(t, "Widget", refs[0].Kind)
-}
-
 // The cluster says how a kind is called, and whether it has namespaces; what it
 // does not say about an object is not that it is missing.
-func TestGetOwnedResources_AsTheClusterServesThem(t *testing.T) {
-	lister := newFakeSecretLister()
-	lister.put("ctx1", "default", []corev1.Secret{makeReleaseSecret(t, "myrel", "default", 1, common.StatusDeployed, nil, `
+func TestOwned_AsTheClusterServesThem(t *testing.T) {
+	rel := &release.Release{Name: "myrel", Namespace: "default", Manifest: `
 apiVersion: v1
 kind: Endpoints
 metadata: {name: ep}
@@ -149,17 +128,16 @@ metadata: {name: role}
 apiVersion: v1
 kind: ConfigMap
 metadata: {name: hidden}
-`)})
+`}
 	getter := newFakeResourceGetter()
 	getter.kinds = []Kind{{"core.v1.endpoints", "Endpoints", true}, {"rbac.authorization.k8s.io.v1.clusterroles", "ClusterRole", false}}
 	getter.exists["core.v1.endpoints|default|ep"] = true
 	getter.exists["rbac.authorization.k8s.io.v1.clusterroles||role"] = true
 	getter.unasked = map[string]bool{"hidden": true}
-	refs, err := NewBackend(NewClientCache(), lister).GetOwnedResources(t.Context(), "ctx1", "default", "myrel", false, getter)
-	testza.AssertNoError(t, err)
+	refs := Owned(t.Context(), "ctx1", rel, getter)
 	testza.AssertEqual(t, []OwnedRef{
-		{APIVersion: "v1", Kind: "ConfigMap", GVR: "core.v1.configmaps", Namespace: "default", Name: "hidden", Unknown: true},
-		{APIVersion: "v1", Kind: "Endpoints", GVR: "core.v1.endpoints", Namespace: "default", Name: "ep", Exists: true},
-		{APIVersion: "rbac.authorization.k8s.io/v1", Kind: "ClusterRole", GVR: "rbac.authorization.k8s.io.v1.clusterroles", Name: "role", Exists: true},
+		{APIVersion: "v1", Kind: "ConfigMap", GVR: "core.v1.configmaps", Namespace: "default", Name: "hidden", Err: errUnasked},
+		{APIVersion: "v1", Kind: "Endpoints", GVR: "core.v1.endpoints", Namespace: "default", Name: "ep", Live: map[string]any{}},
+		{APIVersion: "rbac.authorization.k8s.io/v1", Kind: "ClusterRole", GVR: "rbac.authorization.k8s.io.v1.clusterroles", Name: "role", Live: map[string]any{}},
 	}, refs)
 }

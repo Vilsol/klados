@@ -73,7 +73,7 @@ func (f *fakeDeleter) DeleteSecret(_ context.Context, contextName, ns, name stri
 
 func TestActions_Rollback_Dispatches(t *testing.T) {
 	r := &fakeRunner{}
-	a := newActionsWithRunner(r, nil)
+	a := newActionsWithRunner(r)
 	err := a.Rollback(context.Background(), "ctx1", "default", "myrel", 3, RollbackOpts{Wait: true, Timeout: 5 * time.Minute, DisableHooks: true})
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, []string{"rollback"}, r.calls)
@@ -81,7 +81,7 @@ func TestActions_Rollback_Dispatches(t *testing.T) {
 
 func TestActions_Uninstall_Dispatches(t *testing.T) {
 	r := &fakeRunner{}
-	a := newActionsWithRunner(r, nil)
+	a := newActionsWithRunner(r)
 	err := a.Uninstall(context.Background(), "ctx1", "default", "myrel", UninstallOpts{KeepHistory: true})
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, []string{"uninstall"}, r.calls)
@@ -89,7 +89,7 @@ func TestActions_Uninstall_Dispatches(t *testing.T) {
 
 func TestActions_Test_Dispatches(t *testing.T) {
 	r := &fakeRunner{tstRes: TestResult{Phase: "Success", Logs: "ok"}}
-	a := newActionsWithRunner(r, nil)
+	a := newActionsWithRunner(r)
 	res, err := a.Test(context.Background(), "ctx1", "default", "myrel", TestOpts{Timeout: time.Minute})
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, "Success", res.Phase)
@@ -98,8 +98,7 @@ func TestActions_Test_Dispatches(t *testing.T) {
 
 func TestActions_ConcurrentRollback_ReturnsInProgress(t *testing.T) {
 	r := &fakeRunner{entered: make(chan string, 1), release: make(chan struct{})}
-	d := &fakeDeleter{}
-	a := newActionsWithRunner(r, d)
+	a := newActionsWithRunner(r)
 
 	var wg sync.WaitGroup
 	wg.Add(1)
@@ -111,17 +110,13 @@ func TestActions_ConcurrentRollback_ReturnsInProgress(t *testing.T) {
 	<-r.entered
 	err := a.Rollback(context.Background(), "ctx1", "default", "myrel", 1, RollbackOpts{})
 	testza.AssertTrue(t, errors.Is(err, ErrOperationInProgress))
-	// Nor does its record go from under it.
-	err = a.ForceDeleteReleaseSecret(context.Background(), "ctx1", "default", "myrel", 1)
-	testza.AssertTrue(t, errors.Is(err, ErrOperationInProgress))
-	testza.AssertLen(t, d.deleted, 0)
 	close(r.release)
 	wg.Wait()
 }
 
 func TestActions_DifferentReleases_DoNotContend(t *testing.T) {
 	r := &fakeRunner{entered: make(chan string, 2), release: make(chan struct{})}
-	a := newActionsWithRunner(r, nil)
+	a := newActionsWithRunner(r)
 	var wg sync.WaitGroup
 	wg.Add(2)
 	errs := make(chan error, 2)
@@ -145,18 +140,4 @@ func TestActions_DifferentReleases_DoNotContend(t *testing.T) {
 	wg.Wait()
 	testza.AssertNoError(t, <-errs)
 	testza.AssertNoError(t, <-errs)
-}
-
-func TestActions_ForceDeleteReleaseSecret(t *testing.T) {
-	d := &fakeDeleter{}
-	a := newActionsWithRunner(&fakeRunner{}, d)
-	err := a.ForceDeleteReleaseSecret(context.Background(), "ctx1", "default", "myrel", 4)
-	testza.AssertNoError(t, err)
-	testza.AssertEqual(t, []string{"ctx1/default/sh.helm.release.v1.myrel.v4"}, d.deleted)
-}
-
-func TestActions_ForceDeleteReleaseSecret_NoDeleter(t *testing.T) {
-	a := newActionsWithRunner(&fakeRunner{}, nil)
-	err := a.ForceDeleteReleaseSecret(context.Background(), "ctx1", "default", "myrel", 1)
-	testza.AssertNotNil(t, err)
 }

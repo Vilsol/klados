@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/Vilsol/slox"
 	corev1 "k8s.io/api/core/v1"
 )
 
@@ -18,14 +17,12 @@ type secretLister interface {
 // Backend implements the virtual-backend shape that Task 3 will wire into the
 // resource engine: List/Get over a synthetic GVR.
 type Backend struct {
-	cache        *ClientCache
 	secretLister secretLister
 }
 
 // NewBackend constructs a Helm Backend.
-func NewBackend(cache *ClientCache, lister secretLister) *Backend {
+func NewBackend(lister secretLister) *Backend {
 	return &Backend{
-		cache:        cache,
 		secretLister: lister,
 	}
 }
@@ -43,14 +40,7 @@ func (b *Backend) list(ctx context.Context, contextName, namespace, labelSelecto
 	if err != nil {
 		return nil, "", fmt.Errorf("helm list: %w", err)
 	}
-	reassembled, err := ReassembleContinuation(secrets)
-	if err != nil {
-		// One malformed chunk shouldn't kill the whole list; log and continue
-		// with the secrets we have.
-		slox.Warn(ctx, "helm: continuation reassembly failed; falling back to raw secrets", "err", err)
-		reassembled = secrets
-	}
-	out, err := NewAggregator().CollapseSnapshot(reassembled)
+	out, err := NewAggregator().CollapseSnapshot(secrets)
 	if err != nil {
 		return nil, "", fmt.Errorf("helm collapse: %w", err)
 	}

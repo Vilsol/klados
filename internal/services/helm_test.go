@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/MarvinJWendt/testza"
@@ -80,12 +81,10 @@ func TestHelmService_GetReleasePermissions_AllAllowed(t *testing.T) {
 	helmAllowAll(client)
 	svc := newHelmTestService(t, "ctx1", client)
 
-	perms, err := svc.GetReleasePermissions(context.Background(), "ctx1", "ns1", "myrel")
-	testza.AssertNoError(t, err)
+	perms := svc.GetReleasePermissions(context.Background(), "ctx1", "ns1")
 	testza.AssertTrue(t, perms.CanRollback)
 	testza.AssertTrue(t, perms.CanUninstall)
 	testza.AssertTrue(t, perms.CanTest)
-	testza.AssertTrue(t, perms.CanForceDelete)
 }
 
 func TestHelmService_GetReleasePermissions_AllDenied(t *testing.T) {
@@ -93,12 +92,10 @@ func TestHelmService_GetReleasePermissions_AllDenied(t *testing.T) {
 	helmDenyAll(client)
 	svc := newHelmTestService(t, "ctx1", client)
 
-	perms, err := svc.GetReleasePermissions(context.Background(), "ctx1", "ns1", "myrel")
-	testza.AssertNoError(t, err)
+	perms := svc.GetReleasePermissions(context.Background(), "ctx1", "ns1")
 	testza.AssertFalse(t, perms.CanRollback)
 	testza.AssertFalse(t, perms.CanUninstall)
 	testza.AssertFalse(t, perms.CanTest)
-	testza.AssertFalse(t, perms.CanForceDelete)
 }
 
 func TestHelmService_GetReleasePermissions_Mixed(t *testing.T) {
@@ -109,11 +106,10 @@ func TestHelmService_GetReleasePermissions_Mixed(t *testing.T) {
 	})
 	svc := newHelmTestService(t, "ctx1", client)
 
-	perms, _ := svc.GetReleasePermissions(context.Background(), "ctx1", "ns1", "myrel")
+	perms := svc.GetReleasePermissions(context.Background(), "ctx1", "ns1")
 	testza.AssertTrue(t, perms.CanRollback)
 	testza.AssertFalse(t, perms.CanUninstall)
 	testza.AssertFalse(t, perms.CanTest)
-	testza.AssertFalse(t, perms.CanForceDelete)
 }
 
 func TestHelmService_Rollback_RBACDenied(t *testing.T) {
@@ -121,7 +117,7 @@ func TestHelmService_Rollback_RBACDenied(t *testing.T) {
 	helmDenyAll(client)
 	svc := newHelmTestService(t, "ctx1", client)
 
-	err := svc.Rollback(context.Background(), "ctx1", "ns1", "myrel", 1, HelmRollbackOpts{})
+	err := svc.Rollback(context.Background(), "ctx1", "ns1", "myrel", 1, helm.RollbackOpts{})
 	testza.AssertNotNil(t, err)
 }
 
@@ -130,7 +126,7 @@ func TestHelmService_Uninstall_RBACDenied(t *testing.T) {
 	helmDenyAll(client)
 	svc := newHelmTestService(t, "ctx1", client)
 
-	err := svc.Uninstall(context.Background(), "ctx1", "ns1", "myrel", HelmUninstallOpts{})
+	err := svc.Uninstall(context.Background(), "ctx1", "ns1", "myrel", helm.UninstallOpts{})
 	testza.AssertNotNil(t, err)
 }
 
@@ -139,16 +135,7 @@ func TestHelmService_Test_RBACDenied(t *testing.T) {
 	helmDenyAll(client)
 	svc := newHelmTestService(t, "ctx1", client)
 
-	_, err := svc.Test(context.Background(), "ctx1", "ns1", "myrel", HelmTestOpts{})
-	testza.AssertNotNil(t, err)
-}
-
-func TestHelmService_ForceDelete_RBACDenied(t *testing.T) {
-	client := fake.NewSimpleClientset()
-	helmDenyAll(client)
-	svc := newHelmTestService(t, "ctx1", client)
-
-	err := svc.ForceDeleteReleaseSecret(context.Background(), "ctx1", "ns1", "myrel", 1)
+	_, err := svc.Test(context.Background(), "ctx1", "ns1", "myrel", helm.TestOpts{})
 	testza.AssertNotNil(t, err)
 }
 
@@ -298,7 +285,7 @@ func TestHelmService_CleanupTestPods(t *testing.T) {
 	client := fake.NewSimpleClientset(secret,
 		pod("myrel-test", "test"), pod("myrel-migrate", "pre-upgrade"), pod("myrel-real", ""), pod("otherrel-test", "test"))
 	svc := newHelmTestService(t, "ctx1", client)
-	svc.backend = helm.NewBackend(helm.NewClientCache(), &clusterSecretAdapter{cluster: svc.cluster})
+	svc.backend = helm.NewBackend(&clusterSecretAdapter{cluster: svc.cluster})
 
 	testza.AssertNoError(t, svc.CleanupTestPods(context.Background(), "ctx1", "ns1", "myrel"))
 
@@ -391,4 +378,32 @@ func (s *stubActions) Rollback() error {
 		return errors.New("not configured")
 	}
 	return s.rollback()
+}
+
+// klados ends once Helm is done, or gave up what it still waited for after a while.
+func TestHelmService_ShutdownWaitsForHelm(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ends := func(takes time.Duration) time.Duration {
+			s := NewHelmService(nil, nil)
+			s.ctx = t.Context()
+			go func() {
+				_ = s.toItsEnd(func() error {
+					select {
+					case <-time.After(takes):
+					case <-s.stop.Done():
+						testza.AssertEqual(t, errClosed, context.Cause(s.stop))
+						time.Sleep(time.Second)
+					}
+					return nil
+				})
+			}()
+			synctest.Wait()
+			began := time.Now()
+			testza.AssertNoError(t, s.Shutdown())
+			testza.AssertEqual(t, errQuitting, s.toItsEnd(func() error { return nil }))
+			return time.Since(began)
+		}
+		testza.AssertEqual(t, 3*time.Second, ends(3*time.Second))
+		testza.AssertEqual(t, helmEnds+100*time.Millisecond+time.Second, ends(time.Hour))
+	})
 }

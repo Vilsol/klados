@@ -13,6 +13,7 @@ import (
 	"github.com/MarvinJWendt/testza"
 
 	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/helm"
 )
 
 // Hosts use the reserved .invalid TLD; nothing is contacted.
@@ -143,11 +144,7 @@ contexts:
 			return err
 		},
 		"rollback": func() error {
-			return s.Rollback(context.Background(), splitID, "ns", "rel", 1, HelmRollbackOpts{})
-		},
-		"values": func() error {
-			_, err := s.GetValues(context.Background(), splitID, "ns", "rel", false, 0)
-			return err
+			return s.Rollback(context.Background(), splitID, "ns", "rel", 1, helm.RollbackOpts{})
 		},
 	} {
 		err := call()
@@ -161,29 +158,4 @@ contexts:
 			testza.AssertTrue(t, strings.Contains(err.Error(), `user "admin" is not defined in this file and is defined in several others`), name)
 		}
 	}
-}
-
-// Cached Helm configurations are dropped when the context disconnects, so a
-// reconnect with new credentials is not served the old ones. The cache is by
-// context id, as the handlers pass it and the disconnect hook announces it.
-func TestHelmClientCache_EvictedOnDisconnect(t *testing.T) {
-	a, b := helmTestKubeconfigs(t)
-	mgr := cluster.NewManager(func(string, any) {}, nil, context.Background())
-	testza.AssertNoError(t, mgr.LoadKubeconfigs([]string{a, b}))
-	ref := idOf(t, mgr, "ctx-b")
-	testza.AssertNoError(t, mgr.Connect(context.Background(), ref))
-	s := helmServiceFor(t, mgr)
-
-	getter, err := s.getterFor(context.Background(), ref, "apps")
-	testza.AssertNoError(t, err)
-	first, err := s.clients.Get(context.Background(), ref, "apps", getter, nil)
-	testza.AssertNoError(t, err)
-
-	testza.AssertNoError(t, mgr.Disconnect(ref))
-	testza.AssertNoError(t, mgr.Connect(context.Background(), ref))
-	getter, err = s.getterFor(context.Background(), ref, "apps")
-	testza.AssertNoError(t, err)
-	second, err := s.clients.Get(context.Background(), ref, "apps", getter, nil)
-	testza.AssertNoError(t, err)
-	testza.AssertTrue(t, first != second, "the reconnected context gets a fresh Helm configuration")
 }

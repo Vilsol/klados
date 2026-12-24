@@ -32,7 +32,6 @@ type rpcClients struct {
 	drain         kladosv1connect.DrainServiceClient
 	events        kladosv1connect.EventServiceClient
 	exec          kladosv1connect.ExecServiceClient
-	helm          kladosv1connect.HelmServiceClient
 	log           kladosv1connect.LogServiceClient
 	metrics       kladosv1connect.MetricsServiceClient
 	plugin        kladosv1connect.PluginServiceClient
@@ -51,7 +50,6 @@ func newRPCClients(c *connect.Client) rpcClients {
 		drain:         kladosv1connect.NewDrainServiceClient(c),
 		events:        kladosv1connect.NewEventServiceClient(c),
 		exec:          kladosv1connect.NewExecServiceClient(c),
-		helm:          kladosv1connect.NewHelmServiceClient(c),
 		log:           kladosv1connect.NewLogServiceClient(c),
 		metrics:       kladosv1connect.NewMetricsServiceClient(c),
 		plugin:        kladosv1connect.NewPluginServiceClient(c),
@@ -169,9 +167,6 @@ func TestConnectUnaryPerHandler(t *testing.T) {
 		{"events", func(c rpcClients) (proto.Message, error) {
 			return c.events.Publish(ctx, &kladosv1.PublishRequest{Event: &kladosv1.Event{Name: "panel:unary"}})
 		}, func(*testing.T, proto.Message) {}},
-		{"helm", func(c rpcClients) (proto.Message, error) {
-			return c.helm.GetReleasePermissions(ctx, &kladosv1.HelmReleaseRequest{Context: c1})
-		}, jsonResult(`{"canRollback":false,"canUninstall":false,"canTest":false,"canForceDelete":false}`)},
 		{"metrics", func(c rpcClients) (proto.Message, error) {
 			return c.metrics.GetCapabilities(ctx, &kladosv1.ContextRequest{Context: c1})
 		}, jsonResult(`{"hasMetricsServer":false,"hasPrometheus":false,"hasKsm":false}`)},
@@ -234,10 +229,6 @@ func TestConnectErrorsKeepCodeAndMessage(t *testing.T) {
 			_, err := c.config.SetTheme(ctx, &kladosv1.ConfigSetThemeRequest{Theme: "plaid"})
 			return err
 		}, connect.CodeUnknown, `invalid theme: "plaid"`},
-		{"wrapped service error", func(c rpcClients) error {
-			_, err := c.helm.GetHistory(ctx, &kladosv1.HelmReleaseRequest{Context: c1})
-			return err
-		}, connect.CodeUnknown, `helm history: not connected to "c1"`},
 		{"schema", func(c rpcClients) error {
 			_, err := c.schema.GetSchema(ctx, &kladosv1.SchemaGetSchemaRequest{Context: c1})
 			return err

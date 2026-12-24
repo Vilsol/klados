@@ -281,7 +281,7 @@ func TestHelmTab_RollsBack(t *testing.T) {
 	for _, c := range plan["changes"].([]any) {
 		says = append(says, fmt.Sprint(c.(map[string]any)["what"], " ", c.(map[string]any)["kind"], "/", c.(map[string]any)["name"]))
 	}
-	testza.AssertEqual(t, []string{"Change ConfigMap/web", "Create ConfigMap/old", "Delete Secret/web", "Keep ConfigMap/data"}, says)
+	testza.AssertEqual(t, []string{"Change ConfigMap/web", "Create ConfigMap/old", "Missing Secret/web", "Keep ConfigMap/data"}, says)
 
 	res := h.run(h.click("helm-history#rollback", rollBack, params, map[string]any{"wait": false}))
 	testza.AssertEqual(t, ActionRunning, res.Status, res.Message)

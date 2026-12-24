@@ -111,8 +111,10 @@ type fakeResourceGetter struct {
 	exists  map[string]bool             // key: gvr|ns|name
 	byLabel map[string][]map[string]any // key: gvr|ns
 	kinds   []Kind
-	unasked map[string]bool // Exists fails for these names
+	unasked map[string]bool // Get fails for these names
 }
+
+var errUnasked = errors.New("forbidden")
 
 func newFakeResourceGetter() *fakeResourceGetter {
 	return &fakeResourceGetter{
@@ -126,13 +128,16 @@ func newFakeResourceGetter() *fakeResourceGetter {
 	}
 }
 
-func (f *fakeResourceGetter) Exists(_ context.Context, _ string, gvr, ns, name string) (bool, error) {
+func (f *fakeResourceGetter) Get(_ context.Context, _ string, gvr, ns, name string) (map[string]any, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.unasked[name] {
-		return false, errors.New("forbidden")
+		return nil, errUnasked
 	}
-	return f.exists[gvr+"|"+ns+"|"+name], nil
+	if !f.exists[gvr+"|"+ns+"|"+name] {
+		return nil, nil
+	}
+	return map[string]any{}, nil
 }
 
 // ListByLabel applies the selector to the objects' labels, as the API

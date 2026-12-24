@@ -97,10 +97,10 @@ func TestRunTests_LogsAndPhase(t *testing.T) {
 			t.Cleanup(srv.Close)
 			t.Cleanup(srv.CloseClientConnections)
 
-			actions := NewActions(nil, func(context.Context, string, string) (genericclioptions.RESTClientGetter, error) {
+			actions := NewActions(func(context.Context, string, string) (genericclioptions.RESTClientGetter, error) {
 				cfg := &rest.Config{Host: srv.URL}
 				return NewRESTClientGetter(cfg, clientcmd.NewDefaultClientConfig(clientcmdapi.Config{}, &clientcmd.ConfigOverrides{ClusterInfo: clientcmdapi.Cluster{Server: srv.URL}})), nil
-			}, slog.DiscardHandler, nil)
+			}, slog.DiscardHandler)
 			res, err := actions.Test(t.Context(), "ctx", "default", "app", TestOpts{})
 			testza.AssertNoError(t, err)
 			testza.AssertEqual(t, want, res.Phase)

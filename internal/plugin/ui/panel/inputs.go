@@ -14,6 +14,7 @@ import (
 
 	"github.com/Vilsol/slox"
 
+	"github.com/Vilsol/klados/internal/helm"
 	"github.com/Vilsol/klados/internal/plugin"
 	"github.com/Vilsol/klados/internal/plugin/ui"
 	"github.com/Vilsol/klados/internal/realtime"
@@ -682,6 +683,9 @@ func (in *inputs) withoutObject(e *evaluation) realtime.PanelState {
 	case errors.Is(err, ui.ErrForbidden):
 		e.model = nil
 		s.Message, s.Model = "Not permitted: get on "+t.GVR, nil
+		if t.GVR == helm.VirtualGVR {
+			s.Message = "Not permitted: list on core.v1.secrets, where Helm keeps its releases"
+		}
 	case in.trouble != "":
 		s.Message = in.trouble
 	case errors.Is(err, ui.ErrPending):

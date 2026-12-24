@@ -5,8 +5,7 @@ import (
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
-	"helm.sh/helm/v4/pkg/release/common"
-	corev1 "k8s.io/api/core/v1"
+	release "helm.sh/helm/v4/pkg/release/v1"
 )
 
 const secretManifest = `---
@@ -28,29 +27,18 @@ data:
 
 func TestManifest_SecretsAreMasked(t *testing.T) {
 	list := "apiVersion: v1\nkind: List\nitems:\n- {kind: Secret, stringData: {x: SECRETVALUE}}\n"
-	secrets := func(manifests ...string) *Backend {
-		lister := newFakeSecretLister()
-		var all []corev1.Secret
-		for i, m := range manifests {
-			all = append(all, makeReleaseSecret(t, "a", "default", i+1, common.StatusDeployed, nil, m))
-		}
-		lister.put("ctx1", "default", all)
-		return NewBackend(NewClientCache(), lister)
-	}
-
-	got, err := secrets(secretManifest+"---\n"+list).GetManifest(t.Context(), "ctx1", "default", "a", 0)
-	testza.AssertNoError(t, err)
+	got := maskSecrets(secretManifest+"---\n"+list, maskedValue)
 	testza.AssertNotContains(t, got, "SECRETVALUE")
 	testza.AssertEqual(t, 2, strings.Count(got, MaskValue))
 	testza.AssertContains(t, got, "# Source: app/templates/secret.yaml\n")
 	testza.AssertContains(t, got, secretManifest[strings.Index(secretManifest, "---\n# Source: app/templates/cm.yaml"):])
 
 	// That a value changed is said, and not what it is.
-	d, err := secrets(secretManifest, strings.Replace(secretManifest, "SECRETVALUE", "SECRETOTHER", 1)).DiffRevisions(t.Context(), "ctx1", "default", "a", 1, 2)
-	testza.AssertNoError(t, err)
-	testza.AssertContains(t, d.Manifest, "\n-   dsn: "+MaskValue)
-	testza.AssertContains(t, d.Manifest, "\n+   dsn: "+MaskValue)
-	testza.AssertNotContains(t, d.Manifest, "SECRET")
+	apart := MaskedApart()
+	was, is := maskSecrets(secretManifest, apart), maskSecrets(strings.Replace(secretManifest, "SECRETVALUE", "SECRETOTHER", 1), apart)
+	testza.AssertNotEqual(t, was, is)
+	testza.AssertNotContains(t, was+is, "SECRET")
+	testza.AssertEqual(t, was, maskSecrets(secretManifest, apart))
 }
 
 func TestMaskSecrets_WhateverTheSeparator(t *testing.T) {
@@ -61,6 +49,14 @@ func TestMaskSecrets_WhateverTheSeparator(t *testing.T) {
 		"--- # of the app\nkind: Secret\ndata: {x: SECRETVALUE}\n",
 		"---\t{kind: Secret, data: {x: SECRETVALUE}}\n",
 		"---\nkind: Secret\ndata:\n  x: SECRETVALUE\n bad: [\n",
+		"---\nkind: ConfigMap\n...\nkind: Secret\ndata: {x: SECRETVALUE}\n",
+		"---\n# x: SECRETVALUE\nkind: Secret\ndata: {}\n",
+		"---\nkind: \"\\x53ecret\"\ndata: {x: SECRETVALUE}\n",
+		"---\nkind: SecretList\nitems: [{data: {x: SECRETVALUE}}]\n",
+		"---\nkind: List\nitems: [{kind: List, items: [{kind: Secret, data: {x: SECRETVALUE}}]}]\n",
+		"---\nkind: Secret\napiVersion: vault.example.com/v1\nspec: {login: [SECRETVALUE]}\n",
+		"---\nkind: Secret\ndata: SECRETVALUE\n",
+		"---\nkind: Secret\nmetadata: {annotations: {kubectl.kubernetes.io/last-applied-configuration: SECRETVALUE}}\n",
 		"---\n{\"kind\": \"Secret\", \"data\": {\"x\": \"SECRETVALUE\"}, bad\n",
 	} {
 		got := maskSecrets(cm+secret+"---\n"+cm, maskedValue)
@@ -71,17 +67,21 @@ func TestMaskSecrets_WhateverTheSeparator(t *testing.T) {
 	testza.AssertEqual(t, kept, maskSecrets(kept, maskedValue))
 }
 
-// Of a release whose last record cannot be read, the one before it is not shown
-// as the current one.
-func TestLatestRevisionThatDoesNotDecode(t *testing.T) {
-	lister := newFakeSecretLister()
-	broken := makeReleaseSecret(t, "a", "default", 2, common.StatusDeployed, nil, "")
-	broken.Data = map[string][]byte{"release": []byte("no base64!")}
-	lister.put("ctx1", "default", []corev1.Secret{makeReleaseSecret(t, "a", "default", 1, common.StatusSuperseded, nil, "old"), broken})
-	b := NewBackend(NewClientCache(), lister)
-	_, err := b.GetManifest(t.Context(), "ctx1", "default", "a", 0)
-	testza.AssertNotNil(t, err)
-	got, err := b.GetManifest(t.Context(), "ctx1", "default", "a", 1)
-	testza.AssertNoError(t, err)
-	testza.AssertEqual(t, "old", got)
+// What the API server says of a Secret that it refuses, Helm logs and keeps.
+func TestRedactor(t *testing.T) {
+	redact := Redactor(&release.Release{Name: "shop", Manifest: `apiVersion: v1
+kind: Secret
+metadata: {name: shop}
+data: {password: aHVudGVyMg==}
+stringData: {pin: 1234567, dsn: "pg://a\nb", user: shop, one: "1"}
+`, Hooks: []*release.Hook{{Manifest: "kind: Secret\nstringData: {of: a-hook}\n"}}})
+	for text, want := range map[string]string{
+		`Secret "shop" in version "v1": unknown hunter2 near aHVudGVyMg==`:         `Secret "shop" in version "v1": unknown •••••••• near ••••••••`,
+		`.stringData.pin: expected string, got &value.valueUnstructured{Value:12}`: `.stringData.pin: expected string, got &value.valueUnstructured{Value:••••••••}`,
+		`bigger context ...|{"dsn":"pg://a\nb"}|... of a-hook`:                     `bigger context ...|{"dsn":"••••••••"}|... of ••••••••`,
+		"MTIzNDU2Nw== and 1234567":                                                 "•••••••• and ••••••••",
+	} {
+		testza.AssertEqual(t, want, redact(text))
+	}
+	testza.AssertEqual(t, "plain", Redactor()("plain"))
 }

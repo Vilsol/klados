@@ -18,6 +18,7 @@ import (
 	"github.com/MarvinJWendt/testza"
 
 	"github.com/Vilsol/klados/internal/config"
+	"github.com/Vilsol/klados/internal/helm"
 	"github.com/Vilsol/klados/internal/portforward"
 	"github.com/Vilsol/klados/internal/services"
 )
@@ -135,17 +136,14 @@ var serviceWrites = map[string]serviceWrite{
 		return err
 	}},
 	"HelmService.Rollback": onHelm("rolling back a Helm release", func(ctx context.Context, s *services.HelmService, id string) error {
-		return s.Rollback(ctx, id, "default", "x", 1, services.HelmRollbackOpts{Timeout: 5})
+		return s.Rollback(ctx, id, "default", "x", 1, helm.RollbackOpts{Timeout: 5 * time.Second})
 	}),
 	"HelmService.Uninstall": onHelm("uninstalling a Helm release", func(ctx context.Context, s *services.HelmService, id string) error {
-		return s.Uninstall(ctx, id, "default", "x", services.HelmUninstallOpts{Timeout: 5})
+		return s.Uninstall(ctx, id, "default", "x", helm.UninstallOpts{Timeout: 5 * time.Second})
 	}),
 	"HelmService.Test": onHelm("running Helm tests", func(ctx context.Context, s *services.HelmService, id string) error {
-		_, err := s.Test(ctx, id, "default", "x", services.HelmTestOpts{Timeout: 5})
+		_, err := s.Test(ctx, id, "default", "x", helm.TestOpts{Timeout: 5 * time.Second})
 		return err
-	}),
-	"HelmService.ForceDeleteReleaseSecret": onHelm("deleting a Helm release secret", func(ctx context.Context, s *services.HelmService, id string) error {
-		return s.ForceDeleteReleaseSecret(ctx, id, "default", "x", 1)
 	}),
 	"HelmService.CleanupTestPods": onHelm("deleting Helm test pods", func(ctx context.Context, s *services.HelmService, id string) error {
 		return s.CleanupTestPods(ctx, id, "default", "x")
@@ -184,8 +182,7 @@ var (
 		"AppService":     "GetClusterHealth",
 		"DrainService":   "Plan",
 		"ClusterService": "ListNamespaces GetClusterInfo",
-		"HelmService": "GetValues GetManifest GetHistory GetNotes GetHooks GetOwnedResources DiffRevisions GetReleasePermissions " +
-			"OnClusterConnected",
+		"HelmService":    "GetReleasePermissions OnClusterConnected",
 		"LogService":     "StartLogStream",
 		"MetricsService": "GetResourceMetrics GetNamespaceMetrics GetListMetrics GetRowMetrics GetPluginMetrics AskMetrics RedetectSources",
 		"PluginService":  "OpenObjectStream RevealSecret",
@@ -281,11 +278,16 @@ func TestServiceMethods_EveryOneIsClassified(t *testing.T) {
 	// The RPC of a write has the name of its service method.
 	served := map[string]bool{}
 	for method := range serviceWrites {
-		if !slices.Contains([]string{"Bulk.Run", "ExecService.OpenShell", "ResourceService.ApplyObject"}, method) { // no RPCs // POST /bulk/{op}
+		if hasRPC(method) {
 			served[procedureOf(method)] = true
 		}
 	}
 	testza.AssertEqual(t, clusterWrites, served)
+}
+
+// hasRPC: the actions of Helm are commands of a template, and Bulk.Run is POST /bulk/{op}.
+func hasRPC(method string) bool {
+	return !strings.HasPrefix(method, "HelmService.") && !slices.Contains([]string{"Bulk.Run", "ExecService.OpenShell", "ResourceService.ApplyObject"}, method)
 }
 
 func procedureOf(method string) string {
@@ -332,7 +334,7 @@ func TestReadOnly_EveryServiceWriteIsRefusedOnBothPaths(t *testing.T) {
 				if ok {
 					testza.AssertEqual(t, w.action+` refused: cluster "prod" is read-only`, refused.Error())
 				}
-				if !slices.Contains([]string{"Bulk.Run", "ExecService.OpenShell", "ResourceService.ApplyObject"}, method) { // no RPCs
+				if hasRPC(method) {
 					_, err = a.run(t, procedureOf(method))
 					assertReadOnlyRefusal(t, err, w.action, "prod")
 				}
@@ -392,10 +394,10 @@ func TestReadOnly_TurnedOnMidwayStopsTheOperation(t *testing.T) {
 	// all of it.
 	t.Run("a Helm action goes on", func(t *testing.T) {
 		a := turnOnAfterTheFirstWrite(t)
-		err := a.srv.deps.Helm.Rollback(context.Background(), a.id, "default", "x", 1, services.HelmRollbackOpts{Timeout: 5})
+		err := a.srv.deps.Helm.Rollback(context.Background(), a.id, "default", "x", 1, helm.RollbackOpts{Timeout: 5 * time.Second})
 		testza.AssertNoError(t, err)
 		testza.AssertTrue(t, len(a.api.writes()) > 1, "%v", a.api.writes())
-		err = a.srv.deps.Helm.Rollback(context.Background(), a.id, "default", "x", 1, services.HelmRollbackOpts{Timeout: 5})
+		err = a.srv.deps.Helm.Rollback(context.Background(), a.id, "default", "x", 1, helm.RollbackOpts{Timeout: 5 * time.Second})
 		testza.AssertTrue(t, errors.Is(err, services.ErrReadOnly), "the next one: %v", err)
 	})
 }
