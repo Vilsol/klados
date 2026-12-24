@@ -860,6 +860,46 @@ async function configChecks(browser) {
         assert(got[press] === "reloaded" || isDeepStrictEqual(got[press], want), `${press}: ${JSON.stringify(got[press])}, want ${JSON.stringify(want)} or a reload`);
       }
     });
+
+    await check("a second klados on the same files says that its settings are not saved, shows what the first one saves, and takes over from it", async () => {
+      writeConfig(state, {theme: "dark"});
+      await restart();
+      const second = await startServer({spec: "pods=10,churn=0", state});
+      const page = await newPage(browser, second);
+      const dark = () => page.evaluate(() => document.documentElement.classList.contains("dark"));
+      const size = () => page.evaluate(() => document.documentElement.style.fontSize);
+      const save = async (method, body) => {
+        const res = await fetch(`http://${server.addr}/klados.v1.ConfigService/${method}`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+        assert(res.ok, `${method}: ${res.status}`);
+      };
+      try {
+        const sign = page.getByRole("button", {name: "Settings are not saved: why"});
+        await sign.click();
+        await page.getByText("Another klados saves the settings").waitFor();
+        await page.keyboard.press("Escape");
+        await page.evaluate(() => {
+          location.hash = "/settings";
+        });
+        await page.getByRole("button", {name: "Light", exact: true}).click();
+        await until("the second light", async () => !(await dark()));
+
+        await save("SetFontSize", {size: 17});
+        await until("the first one's font size in the second", async () => (await size()) === "17px");
+        assert(config().theme === "dark", "the second saved its theme");
+        assert(!(await dark()), "a save of the first undid the second's theme");
+        assert(await sign.isVisible(), "the sign went while the first one ran");
+
+        await server.stop();
+        await sign.waitFor({state: "hidden"});
+        const saved = config();
+        assert(saved.theme === "light" && saved.fontSize === 17, `saved: ${saved.theme}, ${saved.fontSize}`);
+        await page.getByRole("button", {name: "Dark", exact: true}).click();
+        await until("the second to save", () => config()?.theme === "dark");
+      } finally {
+        await page.context().close();
+        await second.stop();
+      }
+    });
   } finally {
     await server.stop();
   }

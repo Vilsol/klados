@@ -339,6 +339,11 @@ it:
   starts it until they stop it, disconnect the cluster or quit, and no start and no
   connect starts one. An outage is no disconnect: the forward comes back with the
   cluster. The forwards of `config.json` are only shown.
+- **A second klados** beside the one that has `config.json`
+  (`config.LoadSecond`, `docs/ARCHITECTURE.md`) has all saved forwards off: the
+  first one listens on their ports. One that the user starts there runs as
+  usual. When the first one ends, `enabled` is again what the file says, and the
+  clusters connected here get their forwards as at a connect.
 - **Off in `klados serve`**: a forward would bind the server's loopback, which
   a remote browser cannot reach. The server creates no manager, so saved
   forwards never start on connect, and the port-forward RPCs refuse changes

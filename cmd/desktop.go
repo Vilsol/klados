@@ -18,11 +18,11 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
-	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/desktop/portal"
 	"github.com/Vilsol/klados/internal/fakecluster"
 	"github.com/Vilsol/klados/internal/logging"
 	"github.com/Vilsol/klados/internal/server"
+	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/session"
 )
 
@@ -160,14 +160,11 @@ func desktopMain(assets embed.FS) (err error) {
 	ctx, logFile := logging.ToFile(ctx, "klados")
 	defer func() { logFile.Close(err) }()
 
-	cfg, err := config.Load()
+	cfg, sess, release, err := services.LoadState(ctx)
 	if err != nil {
-		return fmt.Errorf("loading config: %w", err)
+		return err
 	}
-	sess, err := session.Load()
-	if err != nil {
-		return fmt.Errorf("loading session: %w", err)
-	}
+	defer release()
 
 	caps := server.Capabilities{
 		PortForwarding: true,

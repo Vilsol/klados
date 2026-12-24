@@ -1,5 +1,7 @@
 <script lang="ts">
-  import {Lock, LockOpen} from "lucide-svelte";
+  import {Lock, LockOpen, SaveOff} from "lucide-svelte";
+  import {Popover} from "bits-ui";
+  import {capabilitiesStore} from "$lib/stores/capabilities.svelte";
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import {preferencesStore} from "$lib/stores/preferences.svelte";
   import ConnectionIndicator from "./ConnectionIndicator.svelte";
@@ -105,6 +107,31 @@
   <PluginWidgets slot="headerWidget" />
 
   <div class="flex items-center gap-2 shrink-0">
+    {#if capabilitiesStore.second}
+      <Popover.Root>
+        <Popover.Trigger
+          class="flex items-center gap-1.5 px-2 py-1 rounded text-xs text-muted border border-border hover:bg-surface-hover"
+          aria-label="Settings are not saved: why"
+        >
+          <SaveOff size={13} />
+          <span class="max-lg:hidden">Settings not saved</span>
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Content
+            align="end"
+            sideOffset={4}
+            class="z-50 w-80 rounded border border-border bg-bg text-fg shadow-lg p-3 text-xs space-y-2 outline-none"
+            aria-label="Settings are not saved"
+          >
+            <p class="font-medium">Another klados saves the settings</p>
+            <p class="text-muted">
+              It is running too and has the same settings. What you change here (settings, saved port-forwards, open tabs)
+              holds until this klados ends. If the other one ends first, this one takes over and saves it.
+            </p>
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>
+    {/if}
     {#if ctx && preferencesStore.loadError && preferencesStore.forContext !== ctx}
       <span
         class="text-xs px-2 py-1 rounded bg-destructive/15 text-destructive"
