@@ -14,6 +14,7 @@ import (
 	"github.com/Vilsol/klados/internal/desktop/portal"
 	"github.com/Vilsol/klados/internal/native/look"
 	text "github.com/Vilsol/klados/internal/native/widgets/editor"
+	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/ui/backend"
 	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/manifest"
@@ -642,7 +643,7 @@ func (f *draft) what(w *gui.Window, c *look.Colors, i *manifest.Item) gui.View {
 		return f.diff.View(w)
 	}
 	return gui.Column(gui.ContainerCfg{Sizing: gui.FillFill, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Content: []gui.View{
-		note(draftID+"others", "Managed by others: "+i.Others(), list.Warn, c), f.diff.View(w),
+		note(draftID+"others", "Managed by others: "+services.Others(i.Trial.Conflicts), list.Warn, c), f.diff.View(w),
 	}})
 }
 

@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=klados
+Name=Klados
+Comment=Kubernetes desktop client
 Exec=klados
 Icon=klados
+StartupWMClass=klados
 Categories=Development;
+Keywords=kubernetes;k8s;
 Terminal=false
-Keywords=wails
-Version=1.0
-StartupNotify=false

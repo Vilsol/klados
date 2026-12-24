@@ -35,10 +35,10 @@ func (c *client) try(m backend.Manifest) (got backend.Trial, failed error) {
 	return got, failed
 }
 
-func (c *client) send(m backend.Manifest, force bool) (got backend.Kept, failed error) {
+func (c *client) send(m backend.Manifest, ticket string) (got backend.Kept, failed error) {
 	c.t.Helper()
 	done := false
-	c.Send(context.Background(), c.id("a"), m, force, func(k backend.Kept, err error) { got, failed, done = k, err, true })
+	c.Send(context.Background(), c.id("a"), m, ticket, func(k backend.Kept, err error) { got, failed, done = k, err, true })
 	c.Until(c.t, "the answer", func() bool { return done })
 	return got, failed
 }
@@ -86,14 +86,14 @@ func TestManifest_TryAndSend(t *testing.T) {
 		"PATCH " + old + " (dry run)", "PATCH " + fresh + " (dry run)",
 		"POST /apis/apps/v1/namespaces/ns-000/deployments (dry run)", "POST /apis/apps/v1/namespaces/ns-000/deployments (dry run)",
 	}, a.Tries())
-	_, err = c.send(deployment("new", 9), true)
+	_, err = c.send(deployment("new", 9), "")
 	testza.AssertErrorIs(t, err, services.ErrReadOnly)
 	testza.AssertLen(t, a.Writes(), 0)
 
 	c, a = manifests(t, true)
 	was, err := c.try(deployment("app-0000000", 9))
 	testza.AssertNoError(t, err)
-	is, err := c.send(deployment("app-0000000", 9), false)
+	is, err := c.send(deployment("app-0000000", 9), "")
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, was.UID, is.UID)
 	testza.AssertNotEqual(t, was.ResourceVersion, is.ResourceVersion)
@@ -102,14 +102,14 @@ func TestManifest_TryAndSend(t *testing.T) {
 	testza.AssertNil(t, trial.Lines, "it is as it was applied")
 	made = deployment("new", 9)
 	made.Create = true
-	_, err = c.send(made, false)
+	_, err = c.send(made, "")
 	testza.AssertNoError(t, err)
-	_, err = c.send(made, false)
+	_, err = c.send(made, "")
 	testza.AssertTrue(t, apierrors.IsAlreadyExists(err), "got %v", err)
 	testza.AssertEqual(t, []string{"PATCH " + old, "POST /apis/apps/v1/namespaces/ns-000/deployments", "POST /apis/apps/v1/namespaces/ns-000/deployments"}, a.Writes())
 }
 
-// The fields of others are named, and are only taken over with force.
+// The fields of others are named, and are only taken over with the ticket of just that.
 func TestManifest_Conflicts(t *testing.T) {
 	c, a := manifests(t, true)
 	a.Wrap(func(api http.Handler) http.Handler {
@@ -125,11 +125,13 @@ func TestManifest_Conflicts(t *testing.T) {
 	})
 	trial, err := c.try(deployment("app-0000000", 9))
 	testza.AssertNoError(t, err)
-	testza.AssertEqual(t, []services.FieldConflict{{Field: "spec.replicas", Manager: "hpa"}}, trial.Conflicts)
+	testza.AssertEqual(t, []services.FieldConflict{{Field: "spec.replicas", Manager: "hpa", From: "3", To: "9"}}, trial.Conflicts)
 	testza.AssertEqual(t, "+replicas: 9", signs(trial.Lines)[1])
-	_, err = c.send(deployment("app-0000000", 9), false)
+	_, err = c.send(deployment("app-0000000", 9), "")
 	testza.AssertTrue(t, apierrors.IsConflict(err), "got %v", err)
-	_, err = c.send(deployment("app-0000000", 9), true)
+	_, err = c.send(deployment("app-0000000", 8), trial.Ticket)
+	testza.AssertTrue(t, apierrors.IsConflict(err), "for another value: %v", err)
+	_, err = c.send(deployment("app-0000000", 9), trial.Ticket)
 	testza.AssertNoError(t, err)
 }
 

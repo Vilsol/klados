@@ -21,6 +21,7 @@
 //     and done again at each start (session.ParkedChoice). Once this client is the one
 //     that owns config.json, writing Layers' values into it and taking them out of
 //     the session is all it takes to end that.
+//   - The log is a file of its own, klados-native.log (logging.ToFile).
 //   - session.json is not used; the state of this client is in
 //     session-native.json (session.LoadNative). So the clusters it connects
 //     to by itself at start are those it was left with, not the desktop app's.
@@ -94,6 +95,8 @@ type Services struct {
 	AllowsWrites bool
 	// LoadsPlugins is Options.Plugins.
 	LoadsPlugins bool
+	// LogFile is where the client logs to, "" for stderr only.
+	LogFile string
 
 	cancel context.CancelFunc
 }

@@ -583,6 +583,10 @@ nothing about it.
   while the file keeps the same, which it says beside the problems with the
   kubeconfigs, as the same may be new there (`AppService.repeatChoices`;
   `NATIVE_PORT_PLAN.md` 7.10.2 has the decision).
+- **A second klados** (`docs/ARCHITECTURE.md`, "Files that klados keeps")
+  settles, merges and discards in memory only, by the same rules as the one
+  that has the files. When it takes over, its changes go into what that one
+  left, and it settles again (`AppService.rereadState`).
 - **The conservative merge** (`config.Config.MergeParked`,
   `session.Session.MergeParked`), the same for every merge (the end of a
   hold, Apply, decision 4): the context's own values win field by field, at
@@ -864,6 +868,9 @@ or the user writes the switch again, the next start does the same again, and a
 context with a value of its own keeps that, `false` too. A merge of parked state
 never brings it to a context. The connections follow the setting at once
 (`AppService.FollowTLSVerify`, to be called by whatever may change it).
+A second klados, which does not have the files, does the same in memory and
+follows what the first one saves; of two changes the check wins, and the word of
+the first one on which contexts keep the switch (`config.keepProtection`).
 
 ### Plugins (task 7)
 

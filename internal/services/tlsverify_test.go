@@ -12,8 +12,11 @@ import (
 	"github.com/MarvinJWendt/testza"
 	"github.com/adrg/xdg"
 
+	"github.com/Vilsol/klados/internal/cluster"
+	"github.com/Vilsol/klados/internal/cluster/clustertest"
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/session"
+	"github.com/Vilsol/klados/internal/testenv"
 )
 
 func skipped(app *AppService) (names []string) {
@@ -30,11 +33,16 @@ func skipped(app *AppService) (names []string) {
 // configFile is config.json as it is on disk.
 func configFile(t *testing.T) map[string]any {
 	t.Helper()
+	var out map[string]any
+	testza.AssertNoError(t, json.Unmarshal(configBytes(t), &out))
+	return out
+}
+
+func configBytes(t *testing.T) []byte {
+	t.Helper()
 	data, err := os.ReadFile(stateFiles()[0])
 	testza.AssertNoError(t, err)
-	var out map[string]any
-	testza.AssertNoError(t, json.Unmarshal(data, &out))
-	return out
+	return data
 }
 
 // The one switch for every cluster goes to the clusters it applies to now, and to
@@ -257,4 +265,78 @@ func TestSkipTLSVerify_OwnOfTheSession(t *testing.T) {
 	sess.Settings["elsewhere"] = map[string]json.RawMessage{"insecureSkipTLSVerify": json.RawMessage("true")}
 	app := &AppService{config: cfg, session: sess}
 	testza.AssertEqual(t, []string{"nothing", "on"}, slices.Sorted(maps.Keys(app.skipTLSVerify())))
+}
+
+// A second klados comes to the same as the one that has the files, writes nothing of
+// it, and follows what the user sets there, with its connections, too.
+func TestSkipTLSVerify_SecondKlados(t *testing.T) {
+	const old = `{"schemaVersion":1,"insecureSkipTLSVerify":true}`
+	id := stateFolders(t, func(string) string { return old }, bare)
+	api := clustertest.Serve(t, &drainAPI{evictions: map[string]int{}})
+	kubeconfig, err := os.ReadFile(os.Getenv("KUBECONFIG"))
+	testza.AssertNoError(t, err)
+	testza.AssertNoError(t, os.WriteFile(os.Getenv("KUBECONFIG"), []byte(strings.Replace(string(kubeconfig), "https://prod.invalid:6443", api.URL(), 1)), 0o600))
+
+	lock, err := ownState() // another klados has begun, and has not come to the switch
+	testza.AssertNoError(t, err)
+	app := startState(t)
+	testza.AssertTrue(t, app.Second())
+	app.clusterMgr.QuickMonitorForTest()
+	testza.AssertEqual(t, []string{"prod by settings"}, skipped(app))
+	said := app.tlsNotice()
+	testza.AssertNotEqual(t, "", said)
+	testza.AssertEqual(t, old, string(configBytes(t)))
+	testza.AssertNoError(t, app.clusterMgr.Connect(t.Context(), id))
+	until := func(want cluster.ConnectionStatus) {
+		t.Helper()
+		testenv.Eventually(t, "the second to be "+want.String(), func() bool {
+			now, _ := app.clusterMgr.ConnectionState(id)
+			return now == want
+		})
+	}
+	until(cluster.StatusConnected)
+
+	first, err := config.Load()
+	testza.AssertNoError(t, err)
+	testza.AssertNoError(t, first.SplitSkipTLSVerify(config.TLSNotice{Kept: []string{id}}))
+	set := func(on bool) {
+		t.Helper()
+		testza.AssertNoError(t, first.UpdateClusterSettings(id, config.ClusterSettingsPatch{InsecureSkipTLSVerify: config.Optional[bool]{Set: true, Value: &on}}))
+	}
+	set(false)
+	until(cluster.StatusError)
+	testza.AssertEqual(t, []string{}, skipped(app))
+	set(true)
+	until(cluster.StatusConnected)
+	testza.AssertEqual(t, []string{"prod by settings"}, skipped(app))
+	testza.AssertEqual(t, said, app.tlsNotice())
+
+	// The check that was turned on here is on after the takeover.
+	off := false
+	testza.AssertNoError(t, (&ConfigService{config: app.config, appSvc: app}).UpdateClusterSettings(id, config.ClusterSettingsPatch{InsecureSkipTLSVerify: config.Optional[bool]{Set: true, Value: &off}}))
+	until(cluster.StatusError)
+	testza.AssertEqual(t, map[string]bool{id: true}, onFile(t).SkipsTLSVerify(), "none of it is saved")
+	lock.Release()
+	testenv.Eventually(t, "the second to take over", func() bool { return !app.Second() })
+	testza.AssertEqual(t, map[string]bool{}, onFile(t).SkipsTLSVerify())
+	_, there := configFile(t)["insecureSkipTLSVerify"]
+	testza.AssertFalse(t, there)
+}
+
+// The other klados ended before it came to the switch: the one that takes over
+// writes what it did itself, for the clusters of then.
+func TestSkipTLSVerify_SecondKladosTakesOverTheSwitch(t *testing.T) {
+	id := stateFolders(t, func(string) string { return `{"schemaVersion":1,"insecureSkipTLSVerify":true}` }, bare)
+	lock, err := ownState()
+	testza.AssertNoError(t, err)
+	app := startState(t)
+	kubeconfig := os.Getenv("KUBECONFIG")
+	testza.AssertNoError(t, os.WriteFile(kubeconfig, []byte(multiContextKubeconfig("https://prod.invalid:6443", "prod", "new")), 0o600))
+	testenv.Eventually(t, "the new context", func() bool { return len(app.clusterMgr.ListContexts()) == 2 })
+	lock.Release()
+	testenv.Eventually(t, "the second to take over", func() bool { return !app.Second() })
+	testza.AssertEqual(t, []string{"prod by settings"}, skipped(app))
+	_, there := configFile(t)["insecureSkipTLSVerify"]
+	testza.AssertFalse(t, there)
+	testza.AssertEqual(t, map[string]bool{id: true}, onFile(t).SkipsTLSVerify())
 }

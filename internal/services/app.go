@@ -56,6 +56,8 @@ type AppService struct {
 	// tlsMu has the settings of TLS verification read and followed one at a time
 	// (FollowTLSVerify).
 	tlsMu deadlock.Mutex
+	// unfollow ends followState.
+	unfollow func()
 }
 
 func NewAppService(cfg *config.Config, sess *session.Session, ctx context.Context, emit func(string, any), on func(string, func([]byte)) func()) *AppService {
@@ -147,6 +149,13 @@ func (a *AppService) Startup(ctx context.Context) error {
 		slox.Warn(a.ctx, "kubeconfig file watching unavailable", "error", err)
 	}
 
+	if a.Second() {
+		following, cancel := context.WithCancel(a.ctx)
+		var done sync.WaitGroup
+		done.Go(func() { a.followState(following) })
+		a.unfollow = func() { cancel(); done.Wait() }
+	}
+
 	var last string
 	var known bool
 	a.session.Read(func(s *session.Session) {
@@ -221,6 +230,9 @@ func (a *AppService) Shutdown() error {
 		if err := a.clusterMgr.DisconnectAll(); err != nil {
 			slox.Error(a.ctx, "error disconnecting clusters", "error", err)
 		}
+	}
+	if a.unfollow != nil {
+		a.unfollow()
 	}
 
 	return nil

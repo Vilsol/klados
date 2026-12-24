@@ -332,6 +332,9 @@ type Config struct {
 	writeBlocked error
 	// detached: LoadDetached; a save changes only this process.
 	detached bool
+	// theirs is what the klados that has the file saved last, as of seen, the file's
+	// text; nil unless this is a second one (LoadSecond).
+	theirs, seen []byte
 	// layers has an Overlay over this Config, nil for none.
 	layers *Layered
 }
@@ -349,7 +352,8 @@ func configPath() (string, error) {
 	return xdg.ConfigFile(filepath.Join("klados", "config.json"))
 }
 
-// Load reads config.json, for the one klados that may write it.
+// Load reads config.json, for the one klados that may write it
+// (services.LoadState).
 func Load() (*Config, error) { return load(false) }
 
 // LoadDetached reads config.json as Load does, for a process that runs beside

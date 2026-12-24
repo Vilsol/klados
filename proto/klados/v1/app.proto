@@ -26,6 +26,8 @@ service AppService {
   // Desktop only: open a URL in the system default browser. In the web build
   // the frontend uses window.open directly instead.
   rpc OpenURL(AppOpenURLRequest) returns (EmptyResponse);
+  // Desktop only: show GetCapabilities().log_file in the file manager.
+  rpc ShowLogFile(EmptyRequest) returns (EmptyResponse);
 }
 
 message AppBrowseFileResponse {
@@ -62,4 +64,9 @@ message GetCapabilitiesResponse {
   bool native_dialogs = 3;
   // "desktop" | "server"
   string mode = 4;
+  // Where klados writes its log, empty if it writes none: a server's is on stderr.
+  string log_file = 5;
+  // Another klados has the settings, so what is changed in this one is not saved.
+  // The topic app:second says when that ends.
+  bool second = 6;
 }

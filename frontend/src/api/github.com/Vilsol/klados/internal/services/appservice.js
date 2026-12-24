@@ -62,6 +62,10 @@ export function BrowsePluginFile() {
     return app.browsePluginFile({}).then((r) => r.value);
 }
 
+export function ShowLogFile() {
+    return app.showLogFile({}).then(() => undefined);
+}
+
 function unavailable(name) {
     return () => Promise.reject(new Error(`${name} is not available in the web build`));
 }

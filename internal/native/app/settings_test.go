@@ -414,3 +414,10 @@ func TestSettings_Licences(t *testing.T) {
 	u.click("item", "General")
 	u.sees("item", "Keys")
 }
+
+func TestSettings_SayWhereTheLogIs(t *testing.T) {
+	u := start(t, uitest.New(t, two()))
+	u.client.svc.LogFile = "/state/klados-native.log"
+	u.click("button", "Settings")
+	u.sees("text", "What you change here holds in this client, over the config.json of the desktop app, which stays as it is. The log, for a bug report, is in /state/klados-native.log…")
+}

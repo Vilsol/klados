@@ -284,7 +284,7 @@ func TestMigration_FakeClusterServe(t *testing.T) {
 			names = append(names, e.Name())
 		}
 	}
-	testza.AssertEqual(t, []string{"config.json", "config.json.bak"}, names)
+	testza.AssertEqual(t, []string{"config.json", "config.json.bak", "config.json.lock"}, names)
 }
 
 func keys[V any](m map[string]V) []string {

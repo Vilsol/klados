@@ -32,6 +32,8 @@ type Capabilities struct {
 	// NoOrphanScan: a new connection does not set off the search for volume
 	// browser pods that other klados left. The native client asks for it itself.
 	NoOrphanScan bool
+	// LogFile is where this process logs to, "" for stderr only.
+	LogFile string
 }
 
 type AppHandler struct {
@@ -92,5 +94,7 @@ func (h *AppHandler) GetCapabilities(ctx context.Context, req *kladosv1.EmptyReq
 		OsWindows:      h.caps.OSWindows,
 		NativeDialogs:  h.caps.NativeDialogs,
 		Mode:           h.caps.Mode,
+		LogFile:        h.caps.LogFile,
+		Second:         h.svc.Second(),
 	}, nil
 }

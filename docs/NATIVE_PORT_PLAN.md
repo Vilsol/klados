@@ -1394,10 +1394,12 @@ Parallel: {N3.1, N3.2, N3.5}, {N3.3, N3.4, N3.6}, {N3.7, N3.8}, N3.9.
   created, changed, so already, failed, uncertain, not sent. Stop, a cluster that
   goes down and one that became read-only end it before the next. None is ever sent
   twice; "Back to the text" and Check show what is there by then.
-- **Fields of others.** The web app always takes them over (`force`). Here the trial
-  names them and who manages them, their objects are left out, and one tick takes
-  the fields over. Only what was named is forced: a conflict that is new since is a
-  failure.
+- **Fields of others.** The trial names them and who manages them, their objects are
+  left out, and one tick takes the fields over. Only what was named is forced
+  (`services.OthersError`, whose ticket stands for the fields, their managers and
+  values): a conflict that is new since is a failure. The web app asks by the same
+  rules (`ResourceService.ApplyManifest`), only where there is such a conflict, and
+  can leave out the fields alone and apply the rest of the object.
 - **Read-only clusters** have all but the last step, which says why. The gate of the
   connection lets dry runs pass for that, if the call says that it is one
   (`cluster.DryRuns`) and the request has `dryRun=All`; the previews of plugins
