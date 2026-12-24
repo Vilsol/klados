@@ -10,7 +10,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 pnpm workspace (`pnpm-workspace.yaml`): `frontend/`, `packages/*`, `apps/*`. Use `pnpm install` (not npm).
 
-Tool versions managed by `mise.toml` (wails3, node 25, tinygo, pnpm).
+Tool versions managed by `mise.toml` (Go, node 25, pnpm, buf and the protoc plugins, wails3, tinygo).
 
 ## Build
 
@@ -174,7 +174,7 @@ API same-origin.
 | `fakecluster/` | `--fake-cluster`: points the process at a synthetic API server alone, for `serve`, the desktop app and the native client |
 | `ui/`, `native/` | The native client, see "Native client" |
 | `volumebrowser/` | Helper pods that mount a volume claim. Each klados holds a lock file while it lives (`sessions.go`), by which another one tells pods in use from leftovers; what has no file is only deleted when the user says so |
-| `plugin/` | Plugin system: wazero Wasm runtime, manifest validation, permission enforcement, Wasm enrichers in the realtime projection, hot reload via fsnotify. `author/` is behind `klados plugin check/preview/test/init`; the page of the preview is `frontend/src/preview`. Nothing of a plugin runs before the user agreed to its permissions (`consent.go`, `services/plugin_consent.go`; kept in `plugins.json` beside `config.json`): a test that puts a plugin into the plugins folder does so before the first start of its sandbox. See [PLUGIN_ARCHITECTURE.md](PLUGIN_ARCHITECTURE.md) for full spec. |
+| `plugin/` | Plugin system: wazero Wasm runtime, manifest validation, permission enforcement, Wasm enrichers in the realtime projection, hot reload via fsnotify. `author/` is behind `klados plugin check/preview/test/init`; the page of the preview is `frontend/src/preview`. Nothing of a plugin runs before the user agreed to its permissions (`consent.go`, `services/plugin_consent.go`; kept in `plugins.json` beside `config.json`): a test that puts a plugin into the plugins folder does so before the first start of its sandbox. See [docs/PLUGIN_ARCHITECTURE.md](docs/PLUGIN_ARCHITECTURE.md) for full spec. |
 
 ### GVR format
 
@@ -188,7 +188,7 @@ Dot-separated: `apps.v1.deployments`, `core.v1.pods`, `networking.k8s.io.v1.ingr
 
 A detail tab of `detailPanels` is a Svelte panel (`panelComponents` in `ResourceDetail.svelte`) or, for the simple ones, a template of klados' own in `internal/plugin/ui/builtin`, which the web app and the native client share; `docs/BUILTIN_PANELS.md` says how to write one. The Overview tab, the overview of a cluster and the banner above the tabs are templates, too.
 
-Adding a new resource type requires: a `Descriptor` in `internal/resource/builtin.go` (optional enricher), and the descriptor is automatically serialized to the frontend via `GetDescriptors()`. Unknown GVRs get a fallback descriptor (Name, Namespace, Age).
+Adding a new resource type requires: a `Descriptor` in `internal/resource/builtin.go` (optional enricher), and the descriptor is automatically serialized to the frontend via `GetDescriptors()`. A kind known from discovery alone gets one with its CRD's printer columns (`internal/resource/discovery_descriptor.go`), any other a fallback (Name, Namespace, Age).
 
 ### Events
 
@@ -273,7 +273,7 @@ Tests render headless in go-gui's test window (`gui.NewTestWindow`). A check of 
 | `lib/registry/index.ts` | `DescriptorRegistry`: loads from Go via `GetDescriptors()`, provides `get(gvr)` with fallback |
 | `lib/registry/loaded.svelte.ts` | Reactive signal (`registryLoaded()`) — gate descriptor lookups behind this |
 | `lib/realtime/` | Session client, view/object/topic stores, `ViewListPage`, `ViewEventStreamPage`, `LiveResourceDetailPage` and the drawer |
-| `routes/routes.ts` | `/ → ClusterList`, `/c/:ctx → ClusterOverview`, `/c/:ctx/:gvr → ViewListPage`, `/c/:ctx/:gvr/:ns/:name → LiveResourceDetailPage`, `/c/:ctx/p/:plugin/:page → PluginPage`; `:ctx` is the context id (`ContextGate`) |
+| `routes/routes.ts` | `/ → ClusterList`, `/c/:ctx → ClusterOverview`, `/c/:ctx/:gvr → ViewListPage`, `/c/:ctx/:gvr/:ns/:name → LiveResourceDetailPage`, `/c/:ctx/events → ViewEventStreamPage`, `/c/:ctx/port-forwards → PortForwardPage`, `/c/:ctx/p/:plugin/:page → PluginPage`; `:ctx` is the context id (`ContextGate`) |
 
 ### Namespace selection
 
