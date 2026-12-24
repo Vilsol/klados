@@ -290,8 +290,9 @@ func desktopMain(assets embed.FS) (err error) {
 	return app.Run()
 }
 
-// quitTimeout is how long klados may take to end after a signal.
-const quitTimeout = 15 * time.Second
+// quitTimeout is how long klados may take to end after a signal. Helm alone may have
+// 15 s of it (services.HelmService.Shutdown).
+const quitTimeout = 25 * time.Second
 
 // quitOnSignal has klados end as if the user quit when the session ends or
 // something stops it, which would otherwise end the process at once: Wails has a
