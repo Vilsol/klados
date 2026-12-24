@@ -74,6 +74,14 @@ func wholeLines(t *testing.T, path string) (lines []string) {
 	return lines
 }
 
+func TestFile_BeginsWithTheVersionOfTheRelease(t *testing.T) {
+	release = "1.2.3-rc.1"
+	t.Cleanup(func() { release = "" })
+	_, f := toFile(t, t.TempDir())
+	f.Close(nil)
+	testza.AssertContains(t, wholeLines(t, f.Path())[0], " version=1.2.3-rc.1\n")
+}
+
 func TestFile_HasEveryRecordInOnePlainLine(t *testing.T) {
 	dir := t.TempDir()
 	ctx, f := toFile(t, dir)

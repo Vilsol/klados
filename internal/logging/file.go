@@ -180,11 +180,11 @@ func (s scrubbed) Write(line []byte) (int, error) {
 }
 
 func about() []any {
-	args := []any{"os", runtime.GOOS + "/" + runtime.GOARCH}
-	if info, ok := debug.ReadBuildInfo(); ok {
-		args = append(args, "version", info.Main.Version)
+	version := release
+	if info, ok := debug.ReadBuildInfo(); ok && version == "" {
+		version = info.Main.Version
 	}
-	return args
+	return []any{"os", runtime.GOOS + "/" + runtime.GOARCH, "version", version}
 }
 
 func short(line []byte) []byte {

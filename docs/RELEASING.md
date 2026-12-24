@@ -25,7 +25,8 @@ If a job fails, nothing is published. Fix it on `main` and tag the next version,
 ## The version
 
 Nobody writes it down. The files that packages take it from have 0.0.1, and the workflow puts that of the tag in
-its place (`build/stamp-version.mjs`). Windows and macOS get the numbers alone, without `-rc.1`.
+its place (`build/stamp-version.mjs`). Windows and macOS get the numbers alone, without `-rc.1`. The program has the
+whole of it, and says it in the first line of its log. In another build that line has what Go knows of the commit.
 
 ## What the workflow does not make
 
