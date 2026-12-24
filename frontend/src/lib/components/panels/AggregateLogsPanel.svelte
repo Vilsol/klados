@@ -239,11 +239,12 @@
     }
   });
 
-  // What was in the way of finding the pods is over.
+  // What was in the way of finding the pods is over. Also when there are logs
+  // already: an outage ends them, and the look for new pods that follows fails.
   $effect(() => {
     if (clusterStore.connectionStatus[ctxName] === "connected") {
       untrack(() => {
-        if (error && streamIds.length === 0 && !loading && !clusterGone) {
+        if (error && !loading && !clusterGone) {
           startStreams();
         }
       });

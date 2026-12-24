@@ -126,6 +126,24 @@ describe("AggregateLogsPanel's pods", () => {
     expect(started()).toEqual(["nightly-1-a"]);
   });
 
+  it("are looked for again when the cluster is back, also with logs on the screen", async () => {
+    clusterStore.connectionStatus = {ctx: "connected"};
+    mockList.mockResolvedValueOnce([pod("old", {app: "api"})]).mockRejectedValueOnce(new Error("the cluster is unreachable"));
+    render(AggregateLogsPanel, panel(deployment));
+    await vi.advanceTimersByTimeAsync(0);
+    clusterStore.connectionStatus = {ctx: "error"};
+    FakeSocket.all[0].onmessage?.({data: '{"type":"eof"}'});
+    await settle();
+    expect(screen.getByText(/is unreachable/)).toBeTruthy();
+
+    mockList.mockResolvedValue([pod("new", {app: "api"})]);
+    clusterStore.connectionStatus = {ctx: "connected"};
+    await settle();
+    expect(started()).toEqual(["old", "new"]);
+    expect(screen.queryByText(/is unreachable/)).toBeNull();
+    clusterStore.connectionStatus = {};
+  });
+
   it("come with a rollout, each once, and one that ends is said to end once", async () => {
     const waiting = {...pod("new", {app: "api"}), status: {phase: "Pending"}};
     mockList.mockResolvedValue([pod("old", {app: "api"}), waiting]);

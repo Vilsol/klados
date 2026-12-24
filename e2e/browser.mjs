@@ -3062,6 +3062,25 @@ async function yamlChecks(browser) {
       assert((await tab.first().innerText()).includes(current.metadata.resourceVersion), "the bottom panel does not show the latest version");
     });
 
+    await check("unsaved YAML in a window of its own is asked for when that is closed, and once when it goes back", async () => {
+      const [popup] = await Promise.all([
+        page.context().waitForEvent("page"),
+        page.locator("[data-panel-context]").getByRole("button", {name: "Pop out to window"}).click(),
+      ]);
+      await popup.getByRole("button", {name: "Edit", exact: true}).click({timeout: 30_000});
+      await popup.locator(".cm-line", {hasText: /^\s*team: /}).click();
+      await popup.keyboard.press("End");
+      await popup.keyboard.type("-typed");
+      const asked = [];
+      popup.on("dialog", (d) => { asked.push(d.type()); void (d.type() === "beforeunload" ? d.dismiss() : d.accept()); });
+      await popup.close({runBeforeUnload: true});
+      await until("the question", () => asked.length === 1, 5000);
+      assert(!popup.isClosed() && (await popup.locator(".cm-content").innerText()).includes("-typed"), "the edit is gone");
+      await popup.getByRole("button", {name: "Pop in"}).click();
+      await until("the window closed", () => popup.isClosed(), 10_000);
+      assert(isDeepStrictEqual(asked, ["beforeunload", "confirm"]), `asked: ${asked}`);
+    });
+
     await configMapYamlChecks(page, server);
 
     await check("unsaved YAML on the page of an object is asked for before the sidebar, the breadcrumb or Back leaves it", async () => {
@@ -3084,6 +3103,8 @@ async function yamlChecks(browser) {
         () => page.evaluate(() => history.back()),
         () => page.locator("[data-breadcrumb-context]").click(),
         () => page.locator("nav, aside").getByText("Pods", {exact: true}).first().click(),
+        // Two links, the second before the browser says the first.
+        () => page.evaluate((ctx) => { location.hash = `#/c/${ctx}/core.v1.pods`; location.hash = `#/c/${ctx}/core.v1.nodes`; }, server.ctx),
       ];
       for (const [i, leave] of leaves.entries()) {
         await leave();
