@@ -17,8 +17,9 @@ mkdir -p "$out"
 
 # What all three install.
 share=$work/root/usr/share doc=$work/root/usr/share/doc/klados-native
-go run ./build/notices -modfile "$(internal/native/gogui.sh)" klados-native
-(cd internal/native && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags '-s -w' -modfile "$(./gogui.sh)" -o "$work/root/usr/bin/klados-native" .)
+modfile=$(cd internal/native && ./gogui.sh)
+go run ./build/notices -modfile "$modfile" klados-native
+(cd internal/native && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags '-s -w' -modfile "$modfile" -o "$work/root/usr/bin/klados-native" .)
 install -Dm644 "$here/klados-native.desktop" -t "$share/applications"
 desktop-file-validate "$share/applications/klados-native.desktop"
 install -Dm644 build/appicon.png "$share/icons/hicolor/512x512/apps/klados-native.png"

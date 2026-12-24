@@ -376,6 +376,8 @@ run = "pnpm build"
 [tasks."ci:notices"]
 description = "Write the third-party notices of every product, and fail for a licence that does not fit"
 depends = ["generate:proto", "ci:frontend-build"]
+# They build with frontend/dist, which this writes into.
+wait_for = ["ci:go-vet", "ci:go-test"]
 run = [
   "go run ./build/notices klados-native",
   "go run ./build/notices klados-server",
