@@ -12,6 +12,7 @@ import (
 
 	"github.com/MarvinJWendt/testza"
 
+	"github.com/Vilsol/klados/internal/testenv"
 	"github.com/Vilsol/klados/internal/ui/editor/yamlsyn"
 )
 
@@ -186,9 +187,8 @@ func hostile(size int) map[string]string {
 // least that something is wrong.
 func TestCheck_Hostile(t *testing.T) {
 	for name, text := range hostile(256 << 10) {
-		start := time.Now()
-		_, wrong := Check(text)
-		took := time.Since(start)
+		var wrong []Error
+		took := testenv.CPU(t, func() { _, wrong = Check(text) })
 		t.Logf("%-14s %4d errors in %v", name, len(wrong), took)
 		testza.AssertTrue(t, len(wrong) <= mostErrors && (len(wrong) > 0 || name == "empty ones"), name)
 		testza.AssertTrue(t, took < 5*time.Second, "%s took %v", name, took)
