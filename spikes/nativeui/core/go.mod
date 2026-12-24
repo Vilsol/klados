@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/Vilsol/klados v0.0.0
-	github.com/Vilsol/slox v0.0.1
+	github.com/Vilsol/slox v0.1.0
 	github.com/adrg/xdg v0.5.3
 	github.com/creack/pty v1.1.18
 	k8s.io/api v0.36.1
@@ -82,7 +82,7 @@ require (
 	github.com/liggitt/tabwriter v0.0.0-20181228230101-89fcab3d43de // indirect
 	github.com/mattn/go-colorable v0.1.14 // indirect
 	github.com/mattn/go-isatty v0.0.20 // indirect
-	github.com/mattn/go-runewidth v0.0.22 // indirect
+	github.com/mattn/go-runewidth v0.0.23 // indirect
 	github.com/mitchellh/copystructure v1.2.0 // indirect
 	github.com/mitchellh/go-wordwrap v1.0.1 // indirect
 	github.com/mitchellh/reflectwalk v1.0.2 // indirect
