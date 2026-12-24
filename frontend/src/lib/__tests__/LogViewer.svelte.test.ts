@@ -98,7 +98,7 @@ describe("LogViewer wire format", () => {
 
   function mount() {
     const {component} = render(LogViewer, {props: {streamID: "s1", streamingConfig: {port: 1, token: "t", origin: "http://klados.test"}}});
-    const viewer = component as unknown as {visibleText: () => string};
+    const viewer = component as unknown as {visibleText: () => string; loadHistory: () => void};
     return {ws: FakeWebSocket.instances[0], viewer};
   }
 

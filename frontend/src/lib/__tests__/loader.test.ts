@@ -30,7 +30,7 @@ describe("loadPluginComponent", () => {
   });
 
   it("imports a plugin anew when it is loaded anew", async () => {
-    const load = () => loadPluginComponent("a-plugin", "component.js", `file://${import.meta.dirname}/fixtures`);
+    const load = () => loadPluginComponent("a-plugin", "component.js", `file://${(import.meta as unknown as {dirname: string}).dirname}/fixtures`);
     const first = await load();
     expect(notificationStore.error).not.toHaveBeenCalled();
     expect(await load()).toBe(first);
