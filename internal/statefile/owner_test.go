@@ -4,6 +4,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
@@ -53,4 +55,58 @@ func TestOwn_AnUnusableLockFile(t *testing.T) {
 	o, err = statefile.Own(junk)
 	testza.AssertNoError(t, err, "let go of after each")
 	o.Release()
+}
+
+func read(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	testza.AssertNoError(t, err)
+	return string(data)
+}
+
+// Somebody removes the lock file of the owner, or a network home lets go of the lock
+// and another process takes it.
+func TestOwner_SeesThatItsLockIsGone(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("nobody removes an open file there")
+	}
+	path := filepath.Join(t.TempDir(), "a.lock")
+	first, second := statefile.NewOwner(path), statefile.NewOwner(path)
+	mark, err := first.Check()
+	testza.AssertNoError(t, err)
+	again, err := first.Check()
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, mark, again)
+	_, err = second.Check()
+	testza.AssertErrorIs(t, err, statefile.ErrOwned)
+	testza.AssertLen(t, first.Lost(), 0)
+
+	testza.AssertNoError(t, os.Remove(path))
+	again, err = first.Check()
+	testza.AssertNoError(t, err, "nobody else has it")
+	testza.AssertNotEqual(t, mark, again, "but may have had it")
+	testza.AssertLen(t, first.Lost(), 1)
+	_, err = second.Check()
+	testza.AssertErrorIs(t, err, statefile.ErrOwned, "it is locked again")
+
+	testza.AssertNoError(t, os.Remove(path))
+	_, err = second.Check()
+	testza.AssertNoError(t, err)
+	_, err = first.Check()
+	testza.AssertErrorIs(t, err, statefile.ErrOwned)
+	second.Release()
+	_, err = first.Check()
+	testza.AssertNoError(t, err)
+
+	// The same file with the mark of another one, as after a lock that was lost.
+	testza.AssertNoError(t, os.WriteFile(path, []byte("\x00"+strings.Repeat("A", len(read(t, path))-1)), 0o600))
+	before, err := first.Check()
+	testza.AssertNoError(t, err)
+	testza.AssertContains(t, read(t, path), before)
+
+	first.Release()
+	_, err = first.Check()
+	testza.AssertErrorIs(t, err, statefile.ErrOwned, "released for good")
+	_, err = second.Check()
+	testza.AssertErrorIs(t, err, statefile.ErrOwned)
 }

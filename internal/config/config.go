@@ -365,6 +365,10 @@ type Config struct {
 	// theirs is what the klados that has the file saved last, as of seen, the file's
 	// text; nil unless this is a second one (LoadSecond).
 	theirs, seen []byte
+	// owner says before each save whether the file is this klados' (askOwnerLocked),
+	// and mark whether it was since the last one. Without an owner it is.
+	owner *statefile.Owner
+	mark  string
 	// layers has an Overlay over this Config, nil for none.
 	layers *Layered
 }
@@ -452,6 +456,11 @@ func (c *Config) saveLocked() error {
 		c.path = p
 	}
 
+	if !c.detached && c.writeBlocked == nil {
+		if err := c.askOwnerLocked(); err != nil {
+			return err
+		}
+	}
 	if c.writeBlocked != nil {
 		return c.writeBlocked
 	}

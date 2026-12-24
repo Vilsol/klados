@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/session"
+	"github.com/Vilsol/klados/internal/statefile"
 	"github.com/Vilsol/klados/internal/testenv"
 )
 
@@ -101,6 +103,11 @@ func stateFolders(t *testing.T, cfg, sess func(id string) string) (id string) {
 	return id
 }
 
+// ownState has the lock files of another klados.
+func ownState() (*statefile.Owner, error) {
+	return statefile.Own(config.LockFile(), session.LockFile())
+}
+
 func bare(string) string { return `{"schemaVersion":1,"theme":"dark"}` }
 
 // startState is another klados on the folders, in this process.
@@ -165,7 +172,50 @@ func TestSecondKlados_FollowsAndTakesOver(t *testing.T) {
 	third := startState(t)
 	testza.AssertTrue(t, third.Second(), "now that one has the settings")
 	testza.AssertNoError(t, app.Shutdown())
+	app.config.Owner().Release()
 	testenv.Eventually(t, "the third to take over", func() bool { return !third.Second() })
+}
+
+// A cleaner removes the lock files of the klados that has the settings, so that the
+// next one has them, too: what either changes is there in the end.
+func TestLostState(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("nobody removes an open file there")
+	}
+	stateFolders(t, bare, bare)
+	app := startState(t)
+	testza.AssertFalse(t, app.Second())
+	removeLocks := func() {
+		t.Helper()
+		testza.AssertNoError(t, os.Remove(config.LockFile()))
+		testza.AssertNoError(t, os.Remove(session.LockFile()))
+	}
+	removeLocks()
+	save, kill := startFirst(t)
+	save("light")
+
+	testza.AssertNoError(t, app.SetReadOnly(t.Context(), true))
+	testza.AssertTrue(t, app.Second())
+	testza.AssertEqual(t, "light", theme(app.config))
+	testza.AssertFalse(t, onFile(t).ReadOnly, "the other one has the settings")
+	app.session.Update(func(s *session.Session) { s.SidebarWidth = 222 })
+	save("system")
+	testenv.Eventually(t, "what the other saved", func() bool { return theme(app.config) == "system" })
+
+	kill()
+	testenv.Eventually(t, "it to have the settings again", func() bool { return !app.Second() })
+	file := onFile(t)
+	testza.AssertEqual(t, "system", theme(file))
+	testza.AssertTrue(t, file.ReadOnly)
+
+	removeLocks()
+	testza.AssertNoError(t, app.config.Update(func(c *config.Config) { c.Theme = "dark" }))
+	testza.AssertFalse(t, app.Second(), "nobody else took them")
+	testza.AssertEqual(t, "dark", theme(onFile(t)))
+	testza.AssertNoError(t, app.Shutdown())
+	sess, err := session.LoadSecond()
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, 222, sess.SidebarWidth)
 }
 
 // A lock that cannot be is no other klados: the settings are saved as ever.

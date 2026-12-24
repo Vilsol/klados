@@ -82,22 +82,8 @@ func (c *Config) Reread(own bool) (bool, error) {
 	// They are off in what is compared: that they are on is no change of the other one.
 	on := fresh.forwardsOff()
 	if fresh.raw != nil { // else there is no file, or one that cannot be read
-		theirs, err := fresh.currentLocked()
+		theirs, err := c.mergeLocked(c.theirs, fresh, false)
 		if err != nil {
-			return false, err
-		}
-		mine, err := c.currentLocked()
-		if err != nil {
-			return false, err
-		}
-		merged, err := merging.Merge(c.theirs, theirs, mine)
-		if err != nil {
-			return false, err
-		}
-		if merged, err = keepProtection(merged, c.theirs, theirs, mine); err != nil {
-			return false, err
-		}
-		if err := c.replaceLocked(merged); err != nil {
 			return false, err
 		}
 		for _, forwards := range c.PortForwards {
@@ -118,6 +104,90 @@ func (c *Config) Reread(own bool) (bool, error) {
 		c.emit("config:updated", nil)
 	}
 	return true, nil
+}
+
+// SetOwner has each save ask first whether the file is still this klados'. mark is
+// what owner.Check gave before the file was read.
+func (c *Config) SetOwner(owner *statefile.Owner, mark string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.owner, c.mark = owner, mark
+}
+
+func (c *Config) Owner() *statefile.Owner {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.owner
+}
+
+// askOwnerLocked is for before a write. If the file was not this klados' all the
+// time, it takes in what another one saved in it since. If that one still has it,
+// this is a second klados from now on, and nothing is written.
+func (c *Config) askOwnerLocked() error {
+	mark, err := c.owner.Check()
+	if err == nil && mark == c.mark {
+		return nil
+	}
+	second := errors.Is(err, statefile.ErrOwned)
+	fresh, err := load(second)
+	if err != nil {
+		return err
+	}
+	if fresh.raw != nil && !bytes.Equal(fresh.raw, c.raw) {
+		base := c.raw
+		if base == nil {
+			if base, err = json.Marshal(DefaultConfig()); err != nil {
+				return err
+			}
+		}
+		if _, err := c.mergeLocked(base, fresh, true); err != nil {
+			return err
+		}
+		c.needsBackup, c.writeBlocked = fresh.needsBackup, fresh.writeBlocked
+	}
+	c.mark = mark
+	if !second {
+		return nil
+	}
+	on := fresh.forwardsOff()
+	for _, forwards := range c.PortForwards {
+		for i := range forwards {
+			forwards[i].Enabled = forwards[i].Enabled && !on[forwards[i].ID]
+		}
+	}
+	c.theirs, err = fresh.currentLocked()
+	c.seen, c.detached = fresh.raw, true
+	return err
+}
+
+// mergeLocked takes in fresh, which another klados made of base, and gives it as
+// JSON. Of two changes of one value the newer one holds, which with here is that of
+// this klados.
+func (c *Config) mergeLocked(base []byte, fresh *Config, here bool) ([]byte, error) {
+	theirs, err := fresh.currentLocked()
+	if err != nil {
+		return nil, err
+	}
+	mine, err := c.currentLocked()
+	if err != nil {
+		return nil, err
+	}
+	newer, older := theirs, mine
+	if here {
+		newer, older = mine, theirs
+	}
+	merged, err := merging.Merge(base, newer, older)
+	if err != nil {
+		return nil, err
+	}
+	if merged, err = keepProtection(merged, base, theirs, mine); err != nil {
+		return nil, err
+	}
+	if err := c.replaceLocked(merged); err != nil {
+		return nil, err
+	}
+	c.raw = fresh.raw // that much of the file is known here
+	return theirs, nil
 }
 
 // keepProtection has merged, which statefile.Merge made of base and what the two
