@@ -2,6 +2,8 @@
 
 A Kubernetes desktop app. The same UI can be served to a browser with `klados serve`.
 
+[Install it](docs/INSTALL.md) on Linux, macOS or Windows, or [run it for a browser](docs/SERVE.md).
+
 ## Features
 
 * Multi-cluster management with automatic or manual kubeconfig definition.
@@ -28,6 +30,11 @@ All of them, and what is planned, are in [FEATURES.md](FEATURES.md).
 
 | | |
 |---|---|
+| [docs/INSTALL.md](docs/INSTALL.md) | Installing, the first start, updating, removing, building |
+| [docs/SERVE.md](docs/SERVE.md) | `klados serve` in a browser, behind a proxy, in Docker and Kubernetes: read it before others reach it |
+| [docs/SEARCH.md](docs/SEARCH.md) | Searching a list |
+| [docs/CONFIG.md](docs/CONFIG.md) | Every key of `config.json` |
+| [docs/COMMAND_LINE.md](docs/COMMAND_LINE.md) | Commands, flags and environment variables |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How klados is built, where it keeps what |
 | [docs/plugin-ui](docs/plugin-ui/README.md) | Writing a plugin: guide and reference |
 | [docs/PLUGIN_ARCHITECTURE.md](docs/PLUGIN_ARCHITECTURE.md), [docs/PLUGIN_UI.md](docs/PLUGIN_UI.md) | Plugins: manifest, permissions, packages, Wasm; templates |
