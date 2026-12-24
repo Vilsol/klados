@@ -111,9 +111,12 @@ func (a *App) eventsView(w *gui.Window, c *look.Colors, l *shell.List) gui.View 
 	if t.Body() == list.BodyRows || t.Body() == list.BodyEmpty {
 		head = append(head, a.eventsSay("count", eventsCount(out, f), list.NoTone, c)) // it is known
 	}
-	head = append(head, a.eventsSay("status", st.Label, st.Tone, c))
+	head = append(head, look.Tip(w, eventsID+"status", st.Message, a.eventsSay("status", st.Label, st.Tone, c)))
 	if st.Message != "" && t.Body() != list.BodyStatus {
-		head = append(head, look.Small(st.Message, c.Muted))
+		used := 1.4*look.Width(w, a.sh.Label(l.GVR)) + look.Width(w, eventsCount(out, f)) + look.Width(w, st.Label) + 70
+		if left := a.room - used; left > 60 {
+			head = append(head, look.Small(look.Cut(w, st.Message, 12, false, left), c.Muted))
+		}
 	}
 	if head = append(head, look.Gap()); a.eventsPaused() {
 		above := list.Count(int(t.Top() / float64(t.RowHeight())))

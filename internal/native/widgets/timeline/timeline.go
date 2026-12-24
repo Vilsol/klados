@@ -15,10 +15,8 @@ import (
 
 const (
 	barsHeight = 44
-	axisHeight = 17
-	// Height is that of the View.
-	Height = barsHeight + axisHeight + captionHeight
-
+	// axisHeight and captionHeight have text in them (look.Room).
+	axisHeight    = 17
 	captionHeight = 18
 	padX          = 12
 	axisSize      = 11
@@ -106,18 +104,18 @@ func (v *View) View(w *gui.Window) gui.View {
 		return []gui.View{look.Dot(color, 8), look.Small(word, c.Muted)}
 	}
 	width := v.w
-	words := look.Cut(w, v.says(), 12, false, max(width-170, 60))
+	words := look.Cut(w, v.says(), 12, false, max(width-look.Width(w, "Warning")-look.Width(w, "Normal")-60, 60))
 	caption := append([]gui.View{look.Small(words, c.Muted), look.Gap()}, append(legend(c.Failed, "Warning"), legend(normalInk(c), "Normal")...)...)
 	if width < 420 {
 		caption = caption[:1]
 	}
 	return gui.Column(gui.ContainerCfg{
-		ID: v.opt.ID, Sizing: gui.FillFixed, Height: Height, Focusable: true, Padding: gui.NewPadding(0, padX, 0, padX), Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder,
+		ID: v.opt.ID, Sizing: gui.FillFixed, Height: barsHeight + look.Room(axisHeight) + look.Room(captionHeight), Focusable: true, Padding: gui.NewPadding(0, padX, 0, padX), Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder,
 		A11YRole: gui.AccessRoleSlider, A11YCfg: gui.A11YCfg{A11YLabel: "When the events were", A11YDescription: v.says()},
 		OnKeyDown: v.onKey,
 		Content: []gui.View{
 			gui.Row(gui.ContainerCfg{
-				Sizing: gui.FillFixed, Height: captionHeight, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(6), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Clip: true, Content: caption,
+				Sizing: gui.FillFixed, Height: look.Room(captionHeight), Padding: gui.PaddingNone, Spacing: gui.SpacingPx(6), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle, Clip: true, Content: caption,
 			}),
 			gui.Column(gui.ContainerCfg{
 				Sizing: gui.FillFill, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, AmendLayout: v.place, Content: []gui.View{gui.DrawCanvas(gui.DrawCanvasCfg{

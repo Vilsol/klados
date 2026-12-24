@@ -767,7 +767,7 @@ func (at Place) skeleton(kind, key string) gui.View {
 	case "fields":
 		content = at.cells(columnsFor(at.Width, 160, 24, 3), 24, 12, func(int, Place) []gui.View { return []gui.View{pair(bar(64, 12), bar(112, 12))} }, 3)
 	case "stats":
-		content = at.cells(columnsFor(at.Width, 112, 12, 3), 12, 12, func(int, Place) []gui.View { return []gui.View{pair(bar(40, 24), bar(64, 12))} }, 3)
+		content = at.cells(columnsFor(at.Width, look.Room(112), 12, 3), 12, 12, func(int, Place) []gui.View { return []gui.View{pair(bar(40, 24), bar(64, 12))} }, 3)
 	default:
 		content = at.column(8, bar(at.Width/3, 12), bar(at.Width, 12), bar(at.Width*5/6, 12))
 	}

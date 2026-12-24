@@ -10,6 +10,8 @@ import (
 	"github.com/go-gui-org/go-gui/gui"
 
 	"github.com/Vilsol/klados/internal/native/look"
+	"github.com/Vilsol/klados/internal/ui/events"
+	"github.com/Vilsol/klados/internal/ui/shell"
 	"github.com/Vilsol/klados/internal/ui/uitest"
 )
 
@@ -246,7 +248,35 @@ func TestTextSize_EverythingStaysInItsPlace(t *testing.T) {
 		check("the clusters", size)
 		u.press("Alt+Left", "Alt+Left", "Alt+Left", "Alt+Left")
 		u.reads("grid", "Pods", "Live")
+		u.client.sh.OpenKind(events.GVR)
+		u.sees("slider", "When the events were")
+		check("the events", size)
+		u.client.sh.OpenPlugin(shell.ClusterOverview)
+		u.sees("link", "Deployments")
+		u.oneLine("Deployments", size)
+		u.press("Alt+Left", "Alt+Left")
+		u.reads("grid", "Pods", "Live")
 	}
+}
+
+// oneLine checks that a word is not broken to have room.
+func (u *user) oneLine(word string, size int) {
+	u.Helper()
+	found := false
+	var walk func(l *gui.Layout)
+	walk = func(l *gui.Layout) {
+		if s := l.Shape; s != nil && s.TC != nil && s.TC.Text == word {
+			found = true
+			if line := u.w.TextMeasurer().FontHeight(*s.TC.TextStyle); s.Height > 1.8*line {
+				u.Errorf("%q is %.0f high in lines of %.0f, with text of %d pixels", word, s.Height, line, size)
+			}
+		}
+		for i := range l.Children {
+			walk(&l.Children[i])
+		}
+	}
+	walk(u.w.TestRender(nil))
+	testza.AssertTrue(u, found, word)
 }
 
 // whole checks that all of a button can be seen.
