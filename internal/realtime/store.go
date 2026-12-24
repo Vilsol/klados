@@ -87,7 +87,7 @@ type Sink interface {
 	// Upsert adds or updates one object, keyed by its UID. It may block while
 	// the Store's ingest queue is full: that is the backpressure that slows
 	// the reflector (section 5.1). An object without a UID is dropped
-	// (virtual Sources synthesise stable UIDs). An object whose
+	// (Sources synthesise stable UIDs where there are none). An object whose
 	// (namespace, name) belongs to a different live UID replaces that UID in
 	// the same commit. An object whose non-empty resourceVersion equals the
 	// stored one is not recommitted and keeps its Record and Version.
