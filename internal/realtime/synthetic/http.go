@@ -217,6 +217,9 @@ func writeStatus(w http.ResponseWriter, err error) {
 	}
 	s := status.Status()
 	s.Kind, s.APIVersion = "Status", "v1"
+	if s.Details != nil && s.Details.RetryAfterSeconds > 0 {
+		w.Header().Set("Retry-After", strconv.Itoa(int(s.Details.RetryAfterSeconds)))
+	}
 	writeJSON(w, int(s.Code), s)
 }
 

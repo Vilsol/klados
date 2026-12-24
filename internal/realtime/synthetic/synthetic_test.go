@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -130,6 +131,42 @@ func TestReflectorReadsTheCluster(t *testing.T) {
 			realtimetest.Eventually(t, "relist reconciled the unseen delete", func() bool { return pods.Get(uid8) == nil && count(pods) == 1198 })
 		})
 	}
+}
+
+// After a restore of etcd the API server knows no resourceVersion as high as the
+// last one that the Source saw: it is asked with it once, not over and over.
+func TestReflectorAfterResourceVersionsBeganAgain(t *testing.T) {
+	before := synthetic.New(synthetic.Config{Count: map[string]int{synthetic.GVRPods: 3}, Namespaces: 1})
+	for range 50 {
+		testza.AssertNoError(t, before.Update(synthetic.GVRPods, 0))
+	}
+	after := synthetic.New(synthetic.Config{Count: map[string]int{synthetic.GVRPods: 5}, Namespaces: 1})
+	var restored atomic.Bool
+	var tooLarge, watches atomic.Int32
+	old, restoredTo := before.Handler(), after.Handler()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !restored.Load() {
+			old.ServeHTTP(w, r)
+			return
+		}
+		switch q := r.URL.Query(); {
+		case q.Get("watch") != "" && watches.Add(1) == 1:
+			http.Error(w, "", http.StatusGone) // has the Source list again
+			return
+		case q.Get("watch") == "" && len(q.Get("resourceVersion")) > 1:
+			tooLarge.Add(1)
+		}
+		restoredTo.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	conn, err := synthetic.HTTPConnector(srv.URL)
+	testza.AssertNoError(t, err)
+	st := acquire(t, stores(t, conn), synthetic.GVRPods, "")
+	realtimetest.Eventually(t, "the pods", func() bool { return count(st) == 3 })
+	restored.Store(true)
+	before.CloseWatches()
+	realtimetest.Eventually(t, "the pods after the restore", func() bool { return count(st) == 5 })
+	testza.AssertEqual(t, int32(1), tooLarge.Load())
 }
 
 func TestRenderedPodLooksLikeTheAppendixPod(t *testing.T) {
