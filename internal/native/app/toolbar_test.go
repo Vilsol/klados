@@ -117,6 +117,36 @@ func (u *user) buttons() (out []string) {
 
 // Each kind has what the web app's toolbar has for it, but for what is not
 // there yet, in its order, deleting last.
+// The bar above a list has room for its buttons beside an object, too, whatever the
+// status says and however large the text is.
+func TestTheButtonsOfAListAreNotCutOff(t *testing.T) {
+	for _, px := range []int{0, 20} {
+		m := uitest.New(t, two())
+		m.AllowWrites = true
+		prod := m.Clusters["prod"]
+		u := start(t, m)
+		u.client.setTextSize(u.w, px)
+		u.click("item", "prod")
+		u.types("/pod-000")
+		u.press("Enter")
+		u.click("item", pod(0))
+		is := func(thing) bool { return true }
+		check := func() {
+			t.Helper()
+			columns, edge := u.wait("button", "Choose columns", "", is), u.wait("splitter", "Width of the object", "", is)
+			testza.AssertTrue(t, columns.X+columns.W <= edge.X, columns.X+columns.W, edge.X, px)
+		}
+		u.sees("text", "Live")
+		check()
+		clear, count := u.wait("button", "Clear", "", is), u.wait("text", "30 items", "", is)
+		testza.AssertTrue(t, clear.X+clear.W <= count.X, clear, count)
+		prod.Net.Refuse()
+		u.sees("text", "Cluster unreachable")
+		check()
+		u.client.close()
+	}
+}
+
 func TestToolbar_ActionsOfKinds(t *testing.T) {
 	u, _ := at(t, deployments, true, nil)
 	for _, kind := range []struct {

@@ -40,6 +40,9 @@ const (
 	headerHeight = 32
 	fontSize     = 14
 	smallSize    = 12
+	// barPad is around the toolbar, barGap between its parts, statusPad beside the
+	// words of the status.
+	barPad, barGap, statusPad = 12, 10, 7
 )
 
 // Options of a List.
@@ -372,11 +375,40 @@ func (l *List) toolbar() gui.View {
 	case body != core.BodyRows && body != core.BodyEmpty:
 		total = "" // not known
 	}
-	content := []gui.View{l.filterBox(l.window)}
+	st := t.Status()
+	order := ""
+	if t.Provisional() {
+		order = "in load order"
+	}
+	// The status and the buttons have their room first, then the filter box, and the
+	// rest is said if there is some left.
+	var buttons []look.Button
+	if l.opt.OnColumns != nil {
+		buttons = append(l.tools(), look.Button{ID: l.id("columns"), Label: "Columns", Says: "Choose columns", Do: l.opt.OnColumns})
+	}
+	room := l.width - 2*barPad - 2*barGap - look.Width(l.window, st.Label) - 2*statusPad
+	for _, b := range buttons {
+		room -= barGap + b.Width(l.window)
+	}
+	fits := func(says string) string {
+		need := barGap + look.Width(l.window, says)
+		if says == "" || room-need < leastBox {
+			return ""
+		}
+		room -= need
+		return says
+	}
+	order = fits(order)
+	total = fits(total)
+	box := room
+	if l.explains() {
+		box -= explainWidth
+	}
+	box = max(min(mostBox, box), leastBox)
+	content := []gui.View{l.filterBox(l.window, box)}
 	if total != "" {
 		content = append(content, l.text(total, l.small, l.c.Muted))
 	}
-	st := t.Status()
 	tone := l.c.Tones[st.Tone]
 	content = append(content,
 		look.Tip(l.window, l.id("status"), st.Message, gui.Row(gui.ContainerCfg{
@@ -385,28 +417,27 @@ func (l *List) toolbar() gui.View {
 			Color:      tone.Fill,
 			Radius:     gui.RadiusPx(4),
 			SizeBorder: gui.NoBorder,
-			Padding:    gui.NewPadding(2, 7, 2, 7),
+			Padding:    gui.NewPadding(2, statusPad, 2, statusPad),
 			A11YCfg:    gui.A11YCfg{A11YLabel: st.Label, A11YDescription: st.Message},
 			Content:    []gui.View{l.text(st.Label, l.small, tone.Text)},
 		})),
 	)
-	if room := l.boxRoom() - l.boxWidth(); l.explains() && room > 60 {
-		content = append(content, l.text(look.Cut(l.window, line(st.Message), smallSize, false, room), l.small, l.c.Muted))
+	if left := room - box - barGap; l.explains() && left > 60 {
+		content = append(content, l.text(look.Cut(l.window, line(st.Message), smallSize, false, left), l.small, l.c.Muted))
 	}
-	if t.Provisional() {
-		content = append(content, l.text("in load order", l.small, l.c.Muted))
+	if order != "" {
+		content = append(content, l.text(order, l.small, l.c.Muted))
 	}
-	if l.opt.OnColumns != nil {
+	if len(buttons) > 0 {
 		content = append(content, look.Gap())
-		for _, b := range l.tools() {
+		for _, b := range buttons {
 			content = append(content, b.View(l.c))
 		}
-		content = append(content, l.columnsButton(l.c))
 	}
 	return gui.Row(gui.ContainerCfg{
 		Sizing:     gui.FillFit,
-		Padding:    gui.NewPadding(8, 12, 8, 12),
-		Spacing:    gui.SpacingPx(10),
+		Padding:    gui.NewPadding(8, barPad, 8, barPad),
+		Spacing:    gui.SpacingPx(barGap),
 		SizeBorder: gui.NoBorder,
 		VAlign:     gui.VAlignMiddle,
 		Clip:       true,
