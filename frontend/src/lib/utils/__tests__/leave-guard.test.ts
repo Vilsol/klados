@@ -64,6 +64,13 @@ describe("unsaved YAML", () => {
     goTo("#/c/k1/core.v1.pods");
     expect([location.hash, router.mock.calls.length]).toEqual(["#/c/k1/core.v1.pods", 2]);
 
+    // As the router's replace() says it.
+    const failed = vi.fn((e: ErrorEvent) => e.preventDefault());
+    window.addEventListener("error", failed);
+    window.dispatchEvent(new Event("hashchange"));
+    window.removeEventListener("error", failed);
+    expect([failed.mock.calls.length, router.mock.calls.length]).toEqual([0, 3]);
+
     dirty = false;
     goTo("#/settings");
     expect([ask.mock.calls.length, closes()]).toEqual([2, true]);

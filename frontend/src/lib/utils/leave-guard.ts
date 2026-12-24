@@ -4,7 +4,8 @@ import {confirmDiscardEdits, hasUnsavedEdits} from "@klados/ui";
 // imports it before the router: a window calls its listeners for a hash change in
 // the order they came.
 let leaving: (() => void) | undefined;
-const pathOf = (url: string) => url.split("#")[1]?.split("?")[0];
+// The router's replace() sends a hash change of its own, which names no addresses.
+const pathOf = (url?: string) => url?.split("#")[1]?.split("?")[0];
 window.addEventListener("hashchange", (e) => {
   if (leaving) {
     e.stopImmediatePropagation();
