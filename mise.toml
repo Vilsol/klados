@@ -17,6 +17,12 @@ buf = "1.73.0"
 pnpm = "10.33.0"
 go = "1.26.11"
 
+# What go compiles does not depend on where the repository is, so its worktrees
+# share the build cache. Release builds have the flag already; a debugger wants
+# the paths (GOFLAGS= dlv ...).
+[env]
+GOFLAGS = "-trimpath"
+
 # PLUGIN_TYPES_OUT writes the files below another directory (ci:plugin-types).
 # go-jsonschema is not a [tools] entry: mise links a Go tool against the C
 # library of the machine that installs it, and on NixOS the binary stops
@@ -528,7 +534,7 @@ dir = "spikes/pluginui"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
-export GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" GOMAXPROCS=6 GOFLAGS=-p=6
+export GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" GOMAXPROCS=6 GOFLAGS="-trimpath -p=6"
 sandbox="$(mktemp -d)"; trap 'rm -rf "$sandbox"' EXIT
 sb() { env -u KUBECONFIG -u DISPLAY -u WAYLAND_DISPLAY HOME="$sandbox" XDG_CONFIG_HOME="$sandbox/.config" \
   XDG_STATE_HOME="$sandbox/.local/state" XDG_DATA_HOME="$sandbox/.local/share" XDG_CACHE_HOME="$sandbox/.cache" \
