@@ -67,10 +67,11 @@ func TestResourceService_DeleteJobOrphan(t *testing.T) {
 
 func TestResourceService_TriggerCronJob(t *testing.T) {
 	cj := &batchv1.CronJob{
-		ObjectMeta: metav1.ObjectMeta{Name: "mycron", Namespace: "default"},
+		ObjectMeta: metav1.ObjectMeta{Name: "mycron", Namespace: "default", UID: "u1"},
 		Spec: batchv1.CronJobSpec{
 			Schedule: "* * * * *",
 			JobTemplate: batchv1.JobTemplateSpec{
+				ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"team": "a"}, Annotations: map[string]string{"note": "b"}},
 				Spec: batchv1.JobSpec{
 					Template: corev1.PodTemplateSpec{
 						Spec: corev1.PodSpec{
@@ -88,7 +89,12 @@ func TestResourceService_TriggerCronJob(t *testing.T) {
 	jobs, err := cs.BatchV1().Jobs("default").List(context.Background(), metav1.ListOptions{})
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, 1, len(jobs.Items))
-	testza.AssertTrue(t, len(jobs.Items[0].Name) <= 63)
+	job := jobs.Items[0]
+	testza.AssertTrue(t, len(job.Name) <= 63)
+	testza.AssertEqual(t, map[string]string{"team": "a"}, job.Labels)
+	testza.AssertEqual(t, map[string]string{"cronjob.kubernetes.io/instantiate": "manual", "note": "b"}, job.Annotations)
+	// The cron job lists it among its jobs, and takes it along when deleted.
+	testza.AssertTrue(t, metav1.IsControlledBy(&job, cj))
 }
 
 func TestResourceService_TriggerCronJob_LongName(t *testing.T) {

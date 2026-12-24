@@ -16,8 +16,13 @@ var errOverflow = errors.New("event subscriber overflowed; resubscribe and re-li
 
 // EventHandler implements kladosv1connect.EventServiceHandler on top of Hub.
 type EventHandler struct {
-	hub      *Hub
-	stopping context.Context
+	hub     *Hub
+	closing context.Context
+}
+
+// NewEventHandler returns a handler whose streams end with closing.
+func NewEventHandler(closing context.Context, hub *Hub) *EventHandler {
+	return &EventHandler{hub: hub, closing: closing}
 }
 
 // windowTopics are those of the windows among themselves (BottomPanel and
@@ -55,9 +60,6 @@ func (e *EventHandler) Subscribe(
 		return connect.NewError(connect.CodeInvalidArgument, "at least one topic required")
 	}
 
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	defer context.AfterFunc(e.stopping, cancel)()
 	sub := e.hub.Subscribe(topics)
 
 	// Flush an empty ack batch immediately: response headers are only written
@@ -68,6 +70,9 @@ func (e *EventHandler) Subscribe(
 		return err
 	}
 
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(e.closing, cancel)()
 	err := sub.Run(ctx, func(batch []Event) error {
 		out := &kladosv1.EventBatch{Events: make([]*kladosv1.Event, len(batch))}
 		for i, ev := range batch {

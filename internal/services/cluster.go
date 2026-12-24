@@ -16,7 +16,6 @@ import (
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/config"
-	"github.com/Vilsol/klados/internal/metrics"
 	"github.com/Vilsol/klados/internal/session"
 	"github.com/Vilsol/slox"
 	"k8s.io/client-go/tools/clientcmd"
@@ -596,20 +595,20 @@ func (c *ClusterService) GetClusterInfo(ctxName string) (ClusterInfo, error) {
 		info.PrometheusSource = "configured"
 	}
 
-	conn, err := c.manager().GetConnection(ctxName)
-	if status, _ := c.manager().ConnectionState(ctxName); err == nil && status == cluster.StatusConnected {
-		cap := conn.MetricsCapability
-		if cap.HasMetricsServer {
-			info.MetricsServer = CapabilityAvailable
-		} else {
-			info.MetricsServer = CapabilityUnavailable
-		}
-		if info.PrometheusURL == "" {
-			if url, found := metrics.DetectPrometheus(c.ctx, conn.Clientset, conn.Discovery, conn.Dynamic, conn.Config, ""); found {
-				info.PrometheusURL = url
-				info.PrometheusSource = "detected"
-			}
-		}
+	if status, _ := c.manager().ConnectionState(ctxName); status != cluster.StatusConnected || !c.manager().MetricsKnown(ctxName) {
+		return info, nil
+	}
+	used := c.manager().GetMetricsCapability(ctxName)
+	info.MetricsServer = CapabilityUnavailable
+	if used.HasMetricsServer {
+		info.MetricsServer = CapabilityAvailable
+	}
+	// A configured one that does not answer is not used.
+	if used.PrometheusURL != info.PrometheusURL {
+		info.PrometheusURL, info.PrometheusSource = used.PrometheusURL, "detected"
+	}
+	if !used.HasPrometheus {
+		info.PrometheusURL, info.PrometheusSource = "", ""
 	}
 	return info, nil
 }

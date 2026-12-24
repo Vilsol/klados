@@ -41,7 +41,8 @@ func (s *SchemaService) For(ctx context.Context) *SchemaService {
 }
 
 // GetSchema returns the JSON Schema for the given GVR, extracted from the cluster's OpenAPI v3 spec.
-// The schema is cached to disk keyed by server URL + server version to survive restarts.
+// It is cached on disk by the hash that the cluster publishes of its group version, which
+// changes with a CRD.
 // kind must be the PascalCase resource Kind (e.g. "Deployment") used to locate the schema in OpenAPI.
 func (s *SchemaService) GetSchema(contextName, gvr, kind string) (map[string]any, error) {
 	conn, err := s.appSvc.ClusterManager().GetConnection(contextName)
@@ -51,7 +52,7 @@ func (s *SchemaService) GetSchema(contextName, gvr, kind string) (map[string]any
 
 	// Derive kind from GVR via discovery when not provided.
 	if kind == "" {
-		resources, err := s.appSvc.ClusterManager().DiscoverResources(contextName)
+		resources, err := s.appSvc.ClusterManager().Resources(contextName)
 		if err != nil && len(resources) == 0 {
 			return nil, fmt.Errorf("discover resources: %w", err)
 		}
@@ -63,25 +64,6 @@ func (s *SchemaService) GetSchema(contextName, gvr, kind string) (map[string]any
 				kind = r.Kind
 				break
 			}
-		}
-	}
-
-	sv, err := conn.Clientset.Discovery().ServerVersion()
-	if err != nil {
-		return nil, fmt.Errorf("getting server version: %w", err)
-	}
-
-	// Use server URL as a stable cluster identifier (more stable than context name).
-	serverURL := conn.Config.Host
-	urlHash := fmt.Sprintf("%x", sha256.Sum256([]byte(serverURL)))[:12]
-	safeGVR := strings.ReplaceAll(gvr, "/", "_")
-	cacheKey := fmt.Sprintf("%s-%s-%s", urlHash, sv.GitVersion, safeGVR)
-	cachePath := filepath.Join(xdg.CacheHome, "klados", "schemas", cacheKey+".json")
-
-	if data, err := os.ReadFile(cachePath); err == nil {
-		var schema map[string]any
-		if json.Unmarshal(data, &schema) == nil {
-			return schema, nil
 		}
 	}
 
@@ -97,7 +79,34 @@ func (s *SchemaService) GetSchema(contextName, gvr, kind string) (map[string]any
 		apiPath = fmt.Sprintf("/openapi/v3/apis/%s/%s", parsed.Group, parsed.Version)
 	}
 
-	body, err := conn.Clientset.Discovery().RESTClient().Get().
+	rest := conn.Clientset.Discovery().RESTClient()
+	var published struct {
+		Paths map[string]struct {
+			URL string `json:"serverRelativeURL"` // ends in ?hash=
+		} `json:"paths"`
+	}
+	// Without the hash the schema is not cached.
+	if index, err := rest.Get().AbsPath("/openapi/v3").DoRaw(s.ctx); err != nil {
+		slox.Debug(s.ctx, "no list of schemas", "context", contextName, "error", err)
+	} else if err := json.Unmarshal(index, &published); err != nil {
+		slox.Debug(s.ctx, "unreadable list of schemas", "context", contextName, "error", err)
+	}
+
+	// The server's URL is a more stable name of the cluster than its context's.
+	urlHash := fmt.Sprintf("%x", sha256.Sum256([]byte(conn.Config.Host)))[:12]
+	cachePrefix := filepath.Join(xdg.CacheHome, "klados", "schemas", urlHash+"-"+strings.ReplaceAll(gvr, "/", "_")+"-")
+	cachePath := ""
+	if _, hash, ok := strings.Cut(published.Paths[strings.TrimPrefix(apiPath, "/openapi/v3/")].URL, "?hash="); ok {
+		cachePath = cachePrefix + fmt.Sprintf("%x", sha256.Sum256([]byte(hash)))[:16] + ".json"
+		if data, err := os.ReadFile(cachePath); err == nil {
+			var schema map[string]any
+			if json.Unmarshal(data, &schema) == nil {
+				return schema, nil
+			}
+		}
+	}
+
+	body, err := rest.Get().
 		AbsPath(apiPath).
 		DoRaw(s.ctx)
 	if err != nil {
@@ -112,13 +121,15 @@ func (s *SchemaService) GetSchema(contextName, gvr, kind string) (map[string]any
 	schema := extractResourceSchema(fullDoc, parsed.Group, parsed.Version, kind)
 	if schema == nil {
 		// Fallback: return full doc so caller still has something
-		schema = fullDoc
-	} else {
-		bundleSchemaRefs(schema, fullDoc)
+		return fullDoc, nil
 	}
+	bundleSchemaRefs(schema, fullDoc)
 
-	data, _ := json.Marshal(schema)
-	if data != nil {
+	if data, err := json.Marshal(schema); err == nil && cachePath != "" {
+		outdated, _ := filepath.Glob(cachePrefix + "*.json")
+		for _, path := range outdated {
+			_ = os.Remove(path)
+		}
 		if err := os.MkdirAll(filepath.Dir(cachePath), 0o755); err == nil {
 			_ = os.WriteFile(cachePath, data, 0o644)
 		}

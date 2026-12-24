@@ -2,6 +2,7 @@ package enrichers
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -17,19 +18,21 @@ type NodeEnricher struct {
 }
 
 func (e *NodeEnricher) Enrich(contextName string, obj *unstructured.Unstructured) error {
-	conditions, _, _ := unstructured.NestedSlice(obj.Object, "status", "conditions")
+	conditions, _, _ := nestedSlice(obj.Object, "status", "conditions")
 
 	readyStatus := "Unknown"
-	ready, total := 0, len(conditions)
+	good, total := 0, len(conditions)
 	for _, c := range conditions {
 		cMap, ok := c.(map[string]any)
 		if !ok {
 			continue
 		}
-		if s, _ := cMap["status"].(string); s == "True" {
-			ready++
+		// Ready is the one condition of a node that is good when true.
+		t, _ := cMap["type"].(string)
+		if s, _ := cMap["status"].(string); s == "True" && t == "Ready" || s == "False" && t != "Ready" {
+			good++
 		}
-		if t, _ := cMap["type"].(string); t == "Ready" {
+		if t == "Ready" {
 			if s, _ := cMap["status"].(string); s == "True" {
 				readyStatus = "Ready"
 			} else {
@@ -38,7 +41,7 @@ func (e *NodeEnricher) Enrich(contextName string, obj *unstructured.Unstructured
 		}
 	}
 	_ = unstructured.SetNestedField(obj.Object, readyStatus, "status", "readyStatus")
-	_ = unstructured.SetNestedField(obj.Object, fmt.Sprintf("%d/%d", ready, total), "status", "conditionsSummary")
+	_ = unstructured.SetNestedField(obj.Object, fmt.Sprintf("%d/%d", good, total), "status", "conditionsSummary")
 
 	labels := obj.GetLabels()
 	var roles []string
@@ -47,13 +50,14 @@ func (e *NodeEnricher) Enrich(contextName string, obj *unstructured.Unstructured
 			roles = append(roles, strings.TrimPrefix(k, "node-role.kubernetes.io/"))
 		}
 	}
+	slices.Sort(roles)
 	rolesStr := strings.Join(roles, ",")
 	if rolesStr == "" {
 		rolesStr = "<none>"
 	}
 	_ = unstructured.SetNestedField(obj.Object, rolesStr, "status", "roles")
 
-	taints, _, _ := unstructured.NestedSlice(obj.Object, "spec", "taints")
+	taints, _, _ := nestedSlice(obj.Object, "spec", "taints")
 	taintSummary := "<none>"
 	if len(taints) > 0 {
 		var effects []string
@@ -77,7 +81,7 @@ func (e *NodeEnricher) Enrich(contextName string, obj *unstructured.Unstructured
 		_ = unstructured.SetNestedField(obj.Object, "Draining", "status", "drainPhase")
 	}
 
-	addresses, _, _ := unstructured.NestedSlice(obj.Object, "status", "addresses")
+	addresses, _, _ := nestedSlice(obj.Object, "status", "addresses")
 	for _, a := range addresses {
 		aMap, ok := a.(map[string]any)
 		if !ok {

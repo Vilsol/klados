@@ -14,8 +14,8 @@ func (e *HPAEnricher) Enrich(_ string, obj *unstructured.Unstructured) error {
 	name, _, _ := unstructured.NestedString(obj.Object, "spec", "scaleTargetRef", "name")
 	_ = unstructured.SetNestedField(obj.Object, fmt.Sprintf("%s/%s", kind, name), "status", "referenceDisplay")
 
-	specMetrics, _, _ := unstructured.NestedSlice(obj.Object, "spec", "metrics")
-	currentMetrics, _, _ := unstructured.NestedSlice(obj.Object, "status", "currentMetrics")
+	specMetrics, _, _ := nestedSlice(obj.Object, "spec", "metrics")
+	currentMetrics, _, _ := nestedSlice(obj.Object, "status", "currentMetrics")
 
 	currentByName := map[string]map[string]any{}
 	for _, cm := range currentMetrics {
