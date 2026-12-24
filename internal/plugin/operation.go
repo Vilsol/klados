@@ -47,11 +47,13 @@ type Operations struct {
 	mu      sync.Mutex
 	closed  bool
 	running map[string]*operation
-	turns   map[ActionRunner]chan struct{}
+	// ending are over, and whoever began them is being told so.
+	ending map[*operation]bool
+	turns  map[ActionRunner]chan struct{}
 }
 
 func NewOperations() *Operations {
-	return &Operations{running: map[string]*operation{}, turns: map[ActionRunner]chan struct{}{}}
+	return &Operations{running: map[string]*operation{}, ending: map[*operation]bool{}, turns: map[ActionRunner]chan struct{}{}}
 }
 
 // OperationRun is an operation to run. Its functions are called one at a time.
@@ -104,7 +106,7 @@ func (o *Operations) Start(ctx context.Context, run OperationRun) {
 	op.ctx, op.stop = context.WithCancelCause(ctx)
 	op.cancel = sync.OnceFunc(func() { close(op.cancelled) })
 	if err := o.add(op); err != nil {
-		go func() { op.end(op.cleanUp(err), err) }()
+		go func() { o.tell(op, op.cleanUp(err), err) }()
 		return
 	}
 	limit := time.NewTimer(maxOperationTime)
@@ -117,13 +119,18 @@ func (o *Operations) Start(ctx context.Context, run OperationRun) {
 			ans = op.cleanUp(err)
 		}
 		o.remove(op)
-		op.end(ans, err)
+		o.tell(op, ans, err)
 	}()
 }
 
-func (o *Operations) add(op *operation) error {
+func (o *Operations) add(op *operation) (err error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	defer func() {
+		if err != nil {
+			o.ending[op] = true
+		}
+	}()
 	of := 0
 	for _, x := range o.running {
 		if x.Runner == op.Runner {
@@ -149,6 +156,7 @@ func (o *Operations) remove(op *operation) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	delete(o.running, op.ID)
+	o.ending[op] = true
 	for _, x := range o.running {
 		if x.Runner == op.Runner {
 			return
@@ -197,6 +205,11 @@ func (o *Operations) end(reason error, of func(*operation) bool) (wait func()) {
 			ending = append(ending, op)
 		}
 	}
+	for op := range o.ending {
+		if of(op) {
+			ending = append(ending, op)
+		}
+	}
 	return func() {
 		for _, op := range ending {
 			<-op.done
@@ -204,10 +217,13 @@ func (o *Operations) end(reason error, of func(*operation) bool) (wait func()) {
 	}
 }
 
-func (op *operation) end(ans ActionAnswer, err error) {
+func (o *Operations) tell(op *operation, ans ActionAnswer, err error) {
 	op.stop(nil)
 	op.Ended(ans, err)
 	close(op.done)
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	delete(o.ending, op)
 }
 
 // run calls the plugin until it says how the operation ended.
