@@ -320,6 +320,7 @@ func (m *Manager) HandleConn(sessionID string, conn Conn) {
 	}
 	if err != nil {
 		slox.Warn(m.ctx, "exec session failed to start", "id", sessionID, "error", err)
+		closeWithReason(conn, err.Error())
 		return
 	}
 
@@ -364,6 +365,10 @@ func (m *Manager) HandleConn(sessionID string, conn Conn) {
 			if !out.write(chunk) {
 				shell.stop()
 			}
+		}
+		<-shell.done
+		if shell.err != nil && shell.ctx.Err() == nil {
+			out.write([]byte("\r\n" + shell.err.Error()))
 		}
 	}()
 	select {
