@@ -1182,6 +1182,9 @@ func (s *PluginService) DisablePlugin(name string) error {
 	if s.registry == nil {
 		return fmt.Errorf("plugin registry not initialized")
 	}
+	if _, ok := s.dir(name); !ok {
+		return fmt.Errorf("there is no plugin %q", name)
+	}
 	s.setDisabled(name, true)
 	if err := s.unloadPlugin(name, true); err != nil {
 		return err
@@ -1479,7 +1482,7 @@ func (s *PluginService) SetPluginSettings(name string, settingsJSON string) erro
 	defer s.lc.Unlock()
 	st, ok := s.storage(name)
 	if !ok {
-		return fmt.Errorf("plugin %q not found", name)
+		return fmt.Errorf("plugin %q keeps no settings: it lacks the permission for storage, or does not run", name)
 	}
 
 	// Validate against the plugin's settings schema if present
