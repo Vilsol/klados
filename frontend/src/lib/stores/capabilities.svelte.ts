@@ -5,6 +5,7 @@ export interface Capabilities {
   osWindows: boolean;
   nativeDialogs: boolean;
   mode: string;
+  logFile: string;
 }
 
 const RETRY_MS = 2000;
@@ -20,6 +21,8 @@ class CapabilitiesStore {
   osWindows = $state(false);
   nativeDialogs = $state(false);
   mode = $state("");
+  /** Path of the log file; empty in a server, which logs to stderr only. */
+  logFile = $state("");
   loaded = $state(false);
 
   constructor() {
@@ -35,6 +38,7 @@ class CapabilitiesStore {
         this.osWindows = !!caps?.osWindows;
         this.nativeDialogs = !!caps?.nativeDialogs;
         this.mode = caps?.mode ?? "";
+        this.logFile = caps?.logFile ?? "";
       })
       .catch(() => {
         setTimeout(() => this.load(), RETRY_MS);

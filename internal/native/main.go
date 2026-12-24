@@ -34,7 +34,7 @@ func main() {
 	}
 }
 
-func run(fake, state string, opt boot.Options) error {
+func run(fake, state string, opt boot.Options) (err error) {
 	ctx, stop := signal.NotifyContext(logging.Setup(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	slox.Debug(ctx, "startup", "at", "main")
@@ -48,12 +48,15 @@ func run(fake, state string, opt boot.Options) error {
 		defer stopFake()
 		title += " - FAKE CLUSTER (synthetic objects)"
 	}
+	ctx, logFile := logging.ToFile(ctx, "klados-native")
+	defer func() { logFile.Close(err) }()
 	// Not ctx: a signal closes the window, and only then do the services stop.
 	svc, err := boot.Start(context.WithoutCancel(ctx), opt)
 	if err != nil {
 		return err
 	}
 	defer svc.Close()
+	svc.LogFile = logFile.Path()
 	slox.Debug(ctx, "startup", "at", "services")
 	app.Run(ctx, svc, title)
 	return nil
