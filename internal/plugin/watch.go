@@ -199,7 +199,7 @@ func watchPayload(id int64, contextID, typ string, rec *realtime.Record, deleted
 	if rec != nil {
 		head["uid"], head["namespace"], head["name"] = rec.UID, rec.Namespace, rec.Name
 	}
-	withObject := rec != nil && deletedUID == "" && len(rec.Object) > 0
+	withObject := rec != nil && deletedUID == "" && !rec.Object.None()
 	if withObject && rec.Fidelity() == realtime.FidelityMetadata {
 		head["partial"] = true
 	}
@@ -207,9 +207,10 @@ func watchPayload(id int64, contextID, typ string, rec *realtime.Record, deleted
 	if !withObject {
 		return b
 	}
-	out := make([]byte, 0, len(b)+len(rec.Object)+12)
+	raw := rec.Object.JSON()
+	out := make([]byte, 0, len(b)+len(raw)+12)
 	out = append(out, b[:len(b)-1]...)
 	out = append(out, `,"object":`...)
-	out = append(out, rec.Object...)
+	out = append(out, raw...)
 	return append(out, '}')
 }

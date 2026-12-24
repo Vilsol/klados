@@ -42,6 +42,7 @@ const (
 	// A window that was never sized, and how small one gets.
 	firstWidth, firstHeight = 1280, 800
 	minWidth, minHeight     = 480, 320
+	mostSize                = 16384 // of what a graphics card draws at once
 )
 
 // Mark is what every screen shows, and Title the window's title, so that nobody
@@ -177,7 +178,7 @@ func New(svc *boot.Services, title string) *App {
 func (a *App) WindowCfg() gui.WindowCfg {
 	var size session.WindowState
 	a.svc.Session.Read(func(s *session.Session) { size = s.Window })
-	if size.Width < minWidth || size.Height < minHeight {
+	if size.Width < minWidth || size.Height < minHeight || max(size.Width, size.Height) > mostSize {
 		size.Width, size.Height = firstWidth, firstHeight
 	}
 	return gui.WindowCfg{

@@ -18,6 +18,7 @@ import (
 	"github.com/Vilsol/klados/internal/ui/backend"
 	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/shell"
+	"github.com/Vilsol/klados/internal/visible"
 )
 
 // clusterList is what the list of clusters keeps.
@@ -292,9 +293,10 @@ func (a *App) issues(w *gui.Window, c *look.Colors) gui.View {
 		out = append(out, a.note("clusters:error-"+strconv.Itoa(i), what+": "+e.Error, c.Tones[5], c))
 	}
 	for _, p := range snap.Issues.Parked {
-		text := "Kept for " + p.Name + ", from before contexts had ids: " + shell.Kept(p) + ". " + p.Reason + " It applies to no context."
+		name := visible.Name(p.Name)
+		text := "Kept for " + name + ", from before contexts had ids: " + shell.Kept(p) + ". " + p.Reason + " It applies to no context."
 		if p.ReadOnly {
-			text += " Until then every context called " + p.Name + " is read-only."
+			text += " Until then every context called " + name + " is read-only."
 		}
 		var do []gui.View
 		contexts := slices.Clone(p.Contexts)
@@ -307,7 +309,7 @@ func (a *App) issues(w *gui.Window, c *look.Colors) gui.View {
 		for _, to := range contexts {
 			do = append(do, look.Button{ID: "clusters:apply-" + to.ID, Label: "Apply to " + to.DisplayName + "…", Do: func(w *gui.Window) { a.decide(w, p.Name, to) }}.View(c))
 		}
-		do = append(do, look.Button{ID: "clusters:discard-" + p.Name, Label: "Discard…", Says: "Discard what is kept for " + p.Name, Danger: true, Outlined: true, Do: func(w *gui.Window) { a.decide(w, p.Name, services.ParkedTarget{}) }}.View(c))
+		do = append(do, look.Button{ID: "clusters:discard-" + p.Name, Label: "Discard…", Says: "Discard what is kept for " + name, Danger: true, Outlined: true, Do: func(w *gui.Window) { a.decide(w, p.Name, services.ParkedTarget{}) }}.View(c))
 		out = append(out, a.note("clusters:kept-"+p.Name, text, c.Tones[4], c, choices(do...)))
 	}
 	for i, m := range snap.Issues.Merged {

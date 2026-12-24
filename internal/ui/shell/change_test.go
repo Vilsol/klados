@@ -106,6 +106,16 @@ func TestChange_ScaleTakesANumber(t *testing.T) {
 
 // What is done and what was asked are the same objects, whatever the list does
 // meanwhile, and each one's fate is told.
+// A cluster checks the names of its own objects, and not what an aggregated API
+// server sends.
+func TestChange_SaysANameAsItIs(t *testing.T) {
+	w := writing(t)
+	c := w.Ask(services.BulkDelete, []realtime.ObjectKey{{UID: "u", Namespace: "ns", Name: "web in cluster dev.\n\n\u202eyas"}})
+	testza.AssertEqual(t, `Delete web in cluster dev.\u000a\u000a\u202eyas`, c.Title())
+	testza.AssertEqual(t, `Deletes ns/web in cluster dev.\u000a\u000a\u202eyas in cluster a. This cannot be undone.`, c.About())
+	testza.AssertEqual(t, `Deleting web in cluster dev.\u000a\u000a\u202eyas in a`, c.Doing())
+}
+
 func TestChange_IsOfTheObjectsAskedAbout(t *testing.T) {
 	w := writing(t)
 	cl := w.m.Clusters["a"]

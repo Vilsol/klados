@@ -544,7 +544,7 @@ func RunStoresConformanceWithProjector(t *testing.T, newStores func(*testing.T, 
 			if c, ok := r.Cell("metadata.name"); !ok || c.Str() != "web-1" {
 				t.Fatalf("name cell %v %v", c, ok)
 			}
-			if strings.Contains(string(r.Object), EnricherField) {
+			if strings.Contains(string(r.Object.JSON()), EnricherField) {
 				t.Fatal("Record.Object carries enricher output")
 			}
 		}

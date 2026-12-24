@@ -119,7 +119,7 @@ func TestABusyObjectWatchDoesNotStarveAnother(t *testing.T) {
 	set := func(name string) {
 		v++
 		rec := realtimetest.Rec("uid-"+name, name, 1, v)
-		rec.Object = big
+		rec.Object = realtime.Plain(big)
 		objects.get(name).set(rec)
 	}
 	set("busy")
@@ -240,7 +240,7 @@ func TestEveryoneBusyEveryoneIsServed(t *testing.T) {
 					panels.Publish(panelKey(p, "t"), realtime.PanelLive, "", []byte(`"`+strings.Repeat("x", 1000+rnd.IntN(18_000))+`"`))
 				}
 				rec := realtimetest.Rec("uid-o", "o", 1, version)
-				rec.Object = big
+				rec.Object = realtime.Plain(big)
 				objects.get("o").set(rec)
 				recs := make([]*realtime.Record, 100)
 				for i := range recs {

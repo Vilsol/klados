@@ -96,7 +96,7 @@ func (t *Tab) update(force bool) {
 	start := time.Now()
 	var v tmpl.View
 	var diags []tmpl.Diag
-	if rec == nil || rec.Object == nil {
+	if rec == nil || rec.Object.None() {
 		v = tmpl.View{Plugin: t.T.Plugin, Slot: t.T.T.Slot, ID: t.T.T.ID, Label: t.T.T.Label, Error: "pending"}
 		if st.State != realtime.StateSyncing && st.State != realtime.StateUnspecified {
 			v.Error = fmt.Sprintf("object not available (%v)", st.State)
@@ -123,7 +123,7 @@ func (t *Tab) update(force bool) {
 
 func (t *Tab) env(rec *realtime.Record, ro bool) *tmpl.Env {
 	var obj map[string]any
-	_ = json.Unmarshal(rec.Object, &obj)
+	_ = json.Unmarshal(rec.Object.JSON(), &obj)
 	if obj == nil {
 		obj = map[string]any{}
 	}

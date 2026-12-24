@@ -1,13 +1,16 @@
 # Plugin UI as data
 
-Status: **approved by the owner on 2026-12-19, "all plugin decisions as
-recommended"** (the seven decisions of section 15). Nothing here is built yet;
-the first task is the tracer T0 (14.2).
+Status: **built.** The owner approved it on 2026-12-19, "all plugin decisions as
+recommended" (section 15), and every task of 14.3 is done, for the web app and the
+native client. Sections 3 to 13 say how it is; "as built" notes there win over the
+text before them. Section 1 is the state before the first task, 14 and 16 are the
+record of the work.
 
 This document specifies how plugins describe their UI: as templates the host
 evaluates and each frontend draws. It is written for two readers. Implementers
-should read sections 3, 5, 6, 7 and 14. Plugin authors should read sections 3,
-4, 5, 10 and 13.
+should read sections 3, 5, 6, 7 and 14. Plugin authors start with the guide and
+reference in [plugin-ui](plugin-ui/README.md); sections 3, 4, 5, 10 and 13 here say
+more.
 
 Markers:
 
@@ -15,7 +18,7 @@ Markers:
 - **[spike]**: measured or run in `spikes/pluginui` (its README holds the method).
 - **[review]**: measured or found in `docs/audit/plugin-ui-idea-review.md`.
 - **[source]**: read in a current external page this session; the link is in section 17.
-- **[proposed]**: this document's design. It is not built and not measured.
+- **[proposed]**: this document's design before it was built.
 - **[inferred]**: reasoning that nobody has checked.
 
 A sentence with no marker is part of the proposal.
@@ -24,7 +27,7 @@ A sentence with no marker is part of the proposal.
 
 ## Contents
 
-1. Where things stand
+1. Where things stood
 2. Goals, non-goals and principles
 3. The model
 4. The vocabulary
@@ -44,9 +47,11 @@ A sentence with no marker is part of the proposal.
 
 ---
 
-## 1. Where things stand
+## 1. Where things stood
 
-### 1.1 Plugin UI today [code]
+On 2026-12-15 to 19, before the first task.
+
+### 1.1 Plugin UI then [code]
 
 - **Eight UI slots** (`docs/PLUGIN_ARCHITECTURE.md`, "UI Slots"): sidebar
   entry, detail tab, overview field, command action, status bar widget,
@@ -182,8 +187,8 @@ klados must switch that off.
    Custom UI code is for the extreme cases of section 8 only. The target is
    that every UI in section 12 needs none.
 2. **One description, every frontend.** The same template draws in the
-   Svelte webview, in `klados serve` in a browser, and in a native go-gui
-   frontend if one is built.
+   Svelte webview, in `klados serve` in a browser, and in the native go-gui
+   client.
 3. **Safe for untrusted plugins.** A template cannot show or change more
    than the permission summary says.
 4. **Live and cheap.** Values update within the realtime engine's normal
@@ -269,9 +274,8 @@ the result consistent and accessible.
 
 This is weaker than "both renderers implement it" (see section 16). It
 keeps the webview from paying for a frontend that may never be built.
-Decision 2 lets the owner choose the stricter rule. Once a native renderer
-exists, (d) becomes "the native renderer passes the same conformance
-suite".
+Since the native renderer exists (`internal/native/widgets/tmpl`), (d) is "it
+passes the same conformance suite".
 
 ---
 
@@ -398,6 +402,9 @@ Rules:
 - **`when` on a source.** A source may have a `when` (CEL over the object
   and `host`). When it is false the source is not fetched, and `data.<name>`
   is `null`.
+- **`params` of a dialog (1.1).** A template with `dialogs` may read `params` in its
+  sources and views. An open dialog has them; for the panel itself they are empty,
+  so such a source needs a `when`: `"params.?revision.orValue('') != ''"`.
 
 #### 3.4.1 `filter`, and whether all were read
 
@@ -554,7 +561,10 @@ widget. The spike measured both modes. Cells mode costs 55 µs per update,
 plus nothing for unchanged objects. Evaluate mode costs 140 µs [spike]. The
 product evaluates (14.2.1: cells mode costs a pass over the whole kind).
 
-### 3.6 The panel protocol [proposed]
+### 3.6 The panel protocol
+
+The design. What was built differs in names and has more messages: 3.11, and the
+comments of `proto/klados/v1/realtime.proto` and `plugin.proto`, which are normative.
 
 Panels ride the realtime Session, like views and object watches.
 
@@ -3366,7 +3376,7 @@ first; an Undo in it for
 
 ### 4.11 Slots
 
-| Slot | Where | Content | Scope | Allowed | Today |
+| Slot | Where | Content | Scope | Allowed | Before templates |
 |---|---|---|---|---|---|
 | `sidebarEntry` | Sidebar tree | `entry: {category, label, icon, to: {gvr} or {page}}`, optional `badge` value from a view; `category` is plain text | global | values: number, badge | `sidebar` (declarative) |
 | `page` **(new)** | Route `/c/:ctx/p/<plugin>/<id>` | `blocks`; `params` from the route query | global | every block | none |
@@ -3951,9 +3961,9 @@ Its code is `internal/tone`, which the native client's list and panels use too:
 
 | Tone | Words |
 |---|---|
-| ok | running, ready, true, bound, active, available, succeeded, completed, healthy, synced, normal, established |
-| info | pending, progressing, reconciling, issuing, containercreating, podinitializing, updating, scaling, inprogress |
-| warn | warning, degraded, suspended, paused, terminating, unknown, partiallyfailed, outofsync |
+| ok | running, ready, true, bound, active, available, succeeded, completed, healthy, synced, normal, established, deployed |
+| info | pending, progressing, reconciling, issuing, containercreating, podinitializing, updating, scaling, inprogress, and pending with more after it ("Pending Upgrade") |
+| warn | warning, degraded, suspended, paused, terminating, uninstalling, unknown, partiallyfailed, outofsync |
 | error | false, failed, error, crashloopbackoff, oomkilled, imagepullbackoff, errimagepull, stalled, evicted, missing, notready |
 | neutral | anything else |
 
@@ -4523,7 +4533,8 @@ all steps together, as for a command: "Changed 3 nodes: a, b, c. …".
   written. "Recent actions" has only the end.
 
 **For a frontend.** `PluginService.Operations()` lists those of all plugins, the
-newest first (`services.Operation`), and `CancelOperation(id)`; over the wire
+newest first (`services.Operation`), and `CancelOperation(id)`, which one that is
+`whole` refuses (no Cancel is shown for it); over the wire
 `ListOperations` and `CancelOperation`. The event `plugin:operations`, without a
 payload, says that something changed: read the list again. `label` and `message` are the
 plugin's words and must look it; `title`, `cluster`, `target`, `did`, `waits` and
@@ -4588,6 +4599,14 @@ window sees it where operations are, and it is cancelled there or on the tab. Al
 that is sent goes the way that it did before, so read-only in the middle, an
 outage, a second drain of the node and an eviction that got no answer are what
 they were (`internal/services/drain.go`).
+
+The tabs of a Helm release (`helm-*.yaml`, `internal/services/pluginaction_helm.go`) have
+`helmRollback`, `helmUninstall` and `helmTest`. The dialogs of the first two say what
+happens to which object, and are the question: of klados' own commands RunAction asks
+only what the template does. Each says which revision its dialog was about, and is
+refused (`changed`) when the release has another one by then. Helm cannot stop them
+halfway, so their operations are `whole`: they have no Cancel. Cancelling the tests
+deletes their pods.
 
 - **What is lost is said first.** The tab lists the pods whose `emptyDir` data an
   eviction deletes, and offers to leave them on the node. The question names them
@@ -4883,10 +4902,10 @@ takes needs no trust. For step 2, leave `Components` out in
 
 **The examples:**
 
-| Example | Today | After |
+| Example | Now | |
 |---|---|---|
 | `examples/hello-plugin` | `ui/hello-tab.yaml`, a view table of Deployments in the object's namespace | Done |
-| `examples/plugin-node-annotator` | 7 Svelte components | 7 templates (already written in the spike) plus the `clusterHealth` data function in `main.go`. The `ui/` npm project goes away |
+| `examples/plugin-node-annotator` | Templates for every slot of a plugin, in `ui/*.yaml`. Its 7 Svelte components are still in `ui/src` and in the manifest, to show that a template takes their place | They go with step 3 |
 | `examples/plugin-cert-manager` | Descriptors, and the Certificate tab with Renew as a declarative status `patch` (no Wasm) | Done |
 
 **Descriptors.** Descriptor columns and overview fields stay; they are

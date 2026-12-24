@@ -86,6 +86,7 @@ type listing struct {
 	objs []object
 	rv   uint64
 	next int
+	rest int
 	// Written as a PartialObjectMetadataList; counted to ct.
 	meta bool
 	ct   *counter
@@ -104,14 +105,14 @@ func (c *Cluster) list(q query, opts metav1.ListOptions) (*listing, error) {
 	} else if opts.ResourceVersion == "0" {
 		opts.Limit = 0
 	}
-	objs, rv, next, err := c.page(q, start, int(opts.Limit))
+	objs, rv, next, rest, err := c.page(q, start, int(opts.Limit))
 	if err != nil {
 		return nil, apiError(q, err)
 	}
 	if listRV == 0 {
 		listRV = rv
 	}
-	return &listing{c: c, q: q, objs: objs, rv: listRV, next: next}, nil
+	return &listing{c: c, q: q, objs: objs, rv: listRV, next: next, rest: rest}, nil
 }
 
 // writeTo writes the page as an API server's list body, rendering one
@@ -133,6 +134,10 @@ func (l *listing) writeTo(w io.Writer) error {
 		b = append(b, ':')
 		b = strconv.AppendInt(b, int64(l.next), 10)
 		b = append(b, '"')
+		if len(l.q.sel) == 0 && (l.q.labels == nil || l.q.labels.Empty()) {
+			b = append(b, `,"remainingItemCount":`...)
+			b = strconv.AppendInt(b, int64(l.rest), 10)
+		}
 	}
 	b = append(b, `},"items":[`...)
 	if _, err := bw.Write(b); err != nil {
@@ -145,10 +150,12 @@ func (l *listing) writeTo(w io.Writer) error {
 			b = append(b, ',')
 		}
 		at := len(b)
-		b = l.c.render(b, o, l.meta, l.ct)
+		var rendered counter
+		b = l.c.render(b, o, l.meta, &rendered)
 		if !l.q.labelsMatch(b[at:]) {
 			continue
 		}
+		l.ct.sent(&rendered)
 		n++
 		if _, err := bw.Write(b); err != nil {
 			return err

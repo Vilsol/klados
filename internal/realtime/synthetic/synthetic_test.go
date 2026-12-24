@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -132,6 +133,65 @@ func TestReflectorReadsTheCluster(t *testing.T) {
 	}
 }
 
+// After a restore of etcd the API server knows no resourceVersion as high as the
+// last one that the Source saw: it is asked with it once, not over and over.
+func TestReflectorAfterResourceVersionsBeganAgain(t *testing.T) {
+	before := synthetic.New(synthetic.Config{Count: map[string]int{synthetic.GVRPods: 3}, Namespaces: 1})
+	for range 50 {
+		testza.AssertNoError(t, before.Update(synthetic.GVRPods, 0))
+	}
+	after := synthetic.New(synthetic.Config{Count: map[string]int{synthetic.GVRPods: 5}, Namespaces: 1})
+	var restored atomic.Bool
+	var tooLarge, watches atomic.Int32
+	old, restoredTo := before.Handler(), after.Handler()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !restored.Load() {
+			old.ServeHTTP(w, r)
+			return
+		}
+		switch q := r.URL.Query(); {
+		case q.Get("watch") != "" && watches.Add(1) == 1:
+			http.Error(w, "", http.StatusGone) // has the Source list again
+			return
+		case q.Get("watch") == "" && len(q.Get("resourceVersion")) > 1:
+			tooLarge.Add(1)
+		}
+		restoredTo.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	conn, err := synthetic.HTTPConnector(srv.URL)
+	testza.AssertNoError(t, err)
+	st := acquire(t, stores(t, conn), synthetic.GVRPods, "")
+	realtimetest.Eventually(t, "the pods", func() bool { return count(st) == 3 })
+	restored.Store(true)
+	before.CloseWatches()
+	realtimetest.Eventually(t, "the pods after the restore", func() bool { return count(st) == 5 })
+	testza.AssertEqual(t, int32(1), tooLarge.Load())
+}
+
+// What a busy API server says to a list is what the list says.
+func TestReflectorSaysThatTheAPIServerIsBusy(t *testing.T) {
+	var busy atomic.Bool
+	busy.Store(true)
+	h := synthetic.New(synthetic.Config{Count: map[string]int{synthetic.GVRPods: 3}, Namespaces: 1}).Handler()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if busy.Load() {
+			w.Header().Set("Retry-After", "1")
+			http.Error(w, "too many requests, please try again later", http.StatusTooManyRequests)
+			return
+		}
+		h.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	conn, err := synthetic.HTTPConnector(srv.URL)
+	testza.AssertNoError(t, err)
+	st := acquire(t, stores(t, conn), synthetic.GVRPods, "")
+	realtimetest.Eventually(t, "the word of it", func() bool { return st.Status().State == realtime.StateError })
+	testza.AssertContains(t, st.Status().Message, "too many requests")
+	busy.Store(false)
+	realtimetest.Eventually(t, "the pods", func() bool { return count(st) == 3 })
+}
+
 func TestRenderedPodLooksLikeTheAppendixPod(t *testing.T) {
 	c := synthetic.New(synthetic.Config{Count: map[string]int{synthetic.GVRPods: 10, synthetic.GVRNodes: 2}, Namespaces: 2})
 	srv := httptest.NewServer(c.Handler())
@@ -211,7 +271,9 @@ func TestHandlerHonoursLabelSelectors(t *testing.T) {
 	}
 	testza.AssertLen(t, names(""), 5)
 	testza.AssertLen(t, names("tier=backend"), 5)
+	sent := c.Stats()["pods list full"].Objects
 	testza.AssertLen(t, names("tier=backend,klados.io/purpose=pvc-browser"), 0)
+	testza.AssertEqual(t, sent, c.Stats()["pods list full"].Objects, "what no selector lets out was not sent")
 	testza.AssertLen(t, names("tier!=backend"), 0)
 
 	res, err := http.Get(srv.URL + "/api/v1/pods?labelSelector=" + url.QueryEscape("a=(b"))
@@ -321,9 +383,9 @@ func TestHandlerMergePatch(t *testing.T) {
 	testza.AssertNotNil(t, spec["containers"])
 	_, spec = patch("", `{"spec":{"other":null}}`)
 	testza.AssertNil(t, spec["other"])
-	for _, meta := range []string{`{"uid":"x"}`, `{"resourceVersion":"1"}`} {
+	for meta, want := range map[string]int{`{"uid":"x"}`: http.StatusUnprocessableEntity, `{"resourceVersion":"1"}`: http.StatusConflict} {
 		code, _ = patch("", `{"metadata":`+meta+`}`)
-		testza.AssertEqual(t, http.StatusConflict, code, meta)
+		testza.AssertEqual(t, want, code, meta)
 	}
 }
 
@@ -347,7 +409,7 @@ func TestHandlerCreate(t *testing.T) {
 	testza.AssertEqual(t, http.StatusOK, code(http.Get(path+"/made")))
 	testza.AssertEqual(t, http.StatusConflict, create("", "made"))
 	testza.AssertEqual(t, http.StatusConflict, create("", c.Name(synthetic.GVRConfigMaps, 0)))
-	testza.AssertEqual(t, http.StatusBadRequest, create("", ""))
+	testza.AssertEqual(t, http.StatusUnprocessableEntity, create("", ""))
 }
 
 func mustConn(t *testing.T, m *cluster.Manager) *cluster.Connection {
@@ -483,4 +545,16 @@ func TestParseSpecTwinKubeconfig(t *testing.T) {
 	testza.AssertContains(t, cfg.String(), "twin_kubeconfig=true")
 	_, err = synthetic.ParseSpec("pods=10,twin_kubeconfig=maybe")
 	testza.AssertNotNil(t, err)
+}
+
+func TestCreateInANamespace(t *testing.T) {
+	c := synthetic.New(synthetic.Config{Namespaces: 2})
+	srv := httptest.NewServer(c.Handler())
+	defer srv.Close()
+	for namespace, want := range map[string]int{"default": http.StatusCreated, "ns-001": http.StatusCreated, "nowhere": http.StatusNotFound} {
+		res, err := http.Post(srv.URL+"/api/v1/namespaces/"+namespace+"/configmaps?dryRun=All", "application/json", strings.NewReader(`{"metadata": {"name": "a"}}`))
+		testza.AssertNoError(t, err)
+		_ = res.Body.Close()
+		testza.AssertEqual(t, want, res.StatusCode, namespace)
+	}
 }

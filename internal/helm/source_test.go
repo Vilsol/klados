@@ -154,7 +154,7 @@ func TestReleaseSourceCollapsesRevisionsAndReconciles(t *testing.T) {
 	testza.AssertEqual(t, "type="+ReleaseSecretType, key.FieldSelector)
 	rec := st.GetByName("ns", "a")
 	testza.AssertEqual(t, syntheticUID("ns", "a"), rec.UID)
-	testza.AssertFalse(t, strings.Contains(string(rec.Object), "ConfigMap"), "release payload reached the Store")
+	testza.AssertFalse(t, strings.Contains(string(rec.Object.JSON()), "ConfigMap"), "release payload reached the Store")
 
 	// Rolling back by deleting the latest revision shows the previous one.
 	// LIVE comes at the end of the list, before the watch opens.

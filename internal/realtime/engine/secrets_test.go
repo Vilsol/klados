@@ -84,7 +84,7 @@ func TestSecretValuesNeverLeaveTheServer(t *testing.T) {
 		testza.AssertNotEqual(t, 0, len(keys), "export %q accepted but the Secret never arrived", gvr)
 		for _, k := range keys {
 			if rec := v.Get(k.UID); rec != nil {
-				testza.AssertFalse(t, leaks(rec.Object), "export %q holds the Secret's values", gvr)
+				testza.AssertFalse(t, leaks(rec.Object.JSON()), "export %q holds the Secret's values", gvr)
 			}
 		}
 		release()

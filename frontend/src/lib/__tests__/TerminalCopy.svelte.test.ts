@@ -158,6 +158,16 @@ describe("Terminal clipboard", () => {
     expect(term.hasSelection()).toBe(true);
   });
 
+  it("says when the selection could not be copied", async () => {
+    await mount();
+    await selectAll();
+    notificationStore.notifications = [];
+    document.execCommand = () => false;
+    writeText.mockRejectedValue(new Error("not allowed"));
+    press(term.textarea!, ctrlShiftC);
+    await waitFor(() => expect(notificationStore.notifications.map((n) => n.message)).toEqual(["The selection could not be copied"]));
+  });
+
   it("swallows Ctrl+Shift+C with nothing selected so the webview does not act on it", async () => {
     const ws = await mount();
 

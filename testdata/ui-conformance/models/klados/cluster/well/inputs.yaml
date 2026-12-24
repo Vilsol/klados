@@ -106,5 +106,13 @@
    "kind": "Pod",
    "namespaced": true
   }
+ },
+ "data": {
+  "releases": {
+   "value": {
+    "count": 0,
+    "names": []
+   }
+  }
  }
 }

@@ -6,6 +6,8 @@ import (
 	"unicode"
 
 	"golang.org/x/net/idna"
+
+	"github.com/Vilsol/klados/internal/visible"
 )
 
 // Clean is a text of a model for drawing: line breaks and tabs stay, and other
@@ -16,15 +18,7 @@ func Clean(s string) string {
 
 // Plain is a text of a model for a line that also has klados' own words: on one
 // line, and without the characters that turn the direction of what follows.
-func Plain(s string) string {
-	s = drop(s, func(r rune) bool {
-		return unicode.IsControl(r) && r != '\n' && r != '\t' || unicode.Is(unicode.Bidi_Control, r)
-	})
-	if strings.ContainsAny(s, "\n\t") {
-		s = strings.Join(strings.Fields(s), " ")
-	}
-	return s
-}
+func Plain(s string) string { return visible.Line(s) }
 
 func drop(s string, bad func(rune) bool) string {
 	if strings.IndexFunc(s, bad) < 0 {

@@ -1,0 +1,20 @@
+{
+  "apiVersion": "helm/v1",
+  "kind": "HelmRelease",
+  "metadata": {
+    "name": "web",
+    "namespace": "shop",
+    "uid": "6a3f1b9c0d2e4f5a6b7c8d9e0f1a2b3c4d5e6f70",
+    "resourceVersion": "812",
+    "creationTimestamp": "2026-01-02T03:00:00Z"
+  },
+  "spec": {
+    "chart": "web",
+    "chartVersion": "1.4.0",
+    "appVersion": "2.1",
+    "revision": 4,
+    "status": "deployed",
+    "deployedAt": "2026-01-02T03:00:00Z"
+  },
+  "status": {}
+}

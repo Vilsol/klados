@@ -113,10 +113,10 @@ func (s *session) fetchObjects(m *kladosv1.FetchObjects) {
 			row := rows[0]
 			rows = rows[1:]
 			obj := &kladosv1.FetchedObject{RowId: row.rowID, Uid: row.uid, Unavailable: true}
-			if rec := view.Get(row.uid); row.uid != "" && rec != nil && rec.Object != nil {
-				obj.Version, obj.ResourceVersion, obj.ObjectJson, obj.Unavailable = rec.Version, rec.ResourceVersion, rec.Object, false
+			if rec := view.Get(row.uid); row.uid != "" && rec != nil && !rec.Object.None() {
+				obj.Version, obj.ResourceVersion, obj.ObjectJson, obj.Unavailable = rec.Version, rec.ResourceVersion, rec.Object.JSON(), false
 				obj.Fidelity = objectFidelity(rec.Fidelity())
-				bytes += len(rec.Object)
+				bytes += len(obj.ObjectJson)
 			}
 			page.Objects = append(page.Objects, obj)
 		}

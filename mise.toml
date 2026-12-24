@@ -1,6 +1,6 @@
 [tools]
 "go:github.com/wailsapp/wails/v3/cmd/wails3" = "v3.0.0-alpha.92"
-"go:github.com/go-task/task/v3/cmd/task" = "latest"
+"go:github.com/go-task/task/v3/cmd/task" = "3.51.1"
 node = "25.8.1"
 # Exact pins for everything the CI gate uses, so local and CI resolve the same
 # versions. Keep the protoc plugins in step with their runtimes: connect in
@@ -13,9 +13,15 @@ buf = "1.73.0"
 # Only for `mise run e2e:browser`; kept out of package.json so the Nix
 # pnpm hash does not change.
 "npm:playwright-core" = "1.63.0"
-"aqua:tinygo-org/tinygo" = "latest"
+"aqua:tinygo-org/tinygo" = "0.40.1"
 pnpm = "10.33.0"
-go = "1.26.11"
+go = "1.26.12"
+
+# What go compiles does not depend on where the repository is, so its worktrees
+# share the build cache. Release builds have the flag already; a debugger wants
+# the paths (GOFLAGS= dlv ...).
+[env]
+GOFLAGS = "-trimpath"
 
 # PLUGIN_TYPES_OUT writes the files below another directory (ci:plugin-types).
 # go-jsonschema is not a [tools] entry: mise links a Go tool against the C
@@ -78,6 +84,15 @@ run = [
   "go test -count=1 -run 'TestLoad$' -v -timeout 40m ./internal/realtime/loadtest -args -load -pods=1000000 -budget=2147483648",
   { task = "load:plans" },
 ]
+
+# The first page of two clusters of 100k pods, their lists, and leaving them,
+# with the fake API servers in processes of their own (docs/REALTIME_REDESIGN.md,
+# section 3.4); on two cores, 6 minutes.
+[tasks."load:cluster"]
+description = "Memory, CPU and time of the cluster page at 100k pods (not in ci)"
+depends = ["generate:proto", "ci:embed-placeholder"]
+env = { GOMAXPROCS = "2" }
+run = "go test -count=1 -run 'TestClusterPage$' -v -timeout 40m ./internal/realtime/loadtest -args -load -churn=100"
 
 # The load-plan profiles alone (docs/REALTIME_REDESIGN.md, section 22.14):
 # 100k pods in one full sweep and with metadata first, then 10k Helm release
@@ -260,6 +275,7 @@ depends = [
   "ci:frontend-check",
   "ci:frontend-build",
   "ci:frontend-test",
+  "ci:notices",
   "ci:go-vet",
   "ci:go-test",
 ]
@@ -302,27 +318,28 @@ run = [
 # Each test package isolates itself via internal/testenv. As a backstop the
 # tests also run under a throwaway HOME, and anything they leave there besides
 # the go command's own telemetry means a package escaped that isolation.
-# The timeout is per package and there to catch hangs: internal/plugin takes
-# about 5 minutes on a quiet machine and passes Go's default 10 on a busy one.
+# The race detector makes compiling a plugin ten times slower, so the first
+# command does it without, for all of them.
 [tasks."ci:go-test"]
 description = "Go unit tests with the race detector, in a sandboxed HOME"
 depends = ["generate:proto", "ci:embed-placeholder"]
+run = [
+  "KLADOS_TEST_WASM=$PWD/bin/test-wasm CGO_ENABLED=0 go test -count=1 -run '^(TestHostAPISchema|TestOldABIPluginFailsAtLoad)$' ./internal/plugin",
+  "internal/testenv/gotest.sh 'internal/plugin=3 internal/services=4 internal/server=2 cmd=2' ./...",
+]
+
+# Not part of ci. klados against a genuine kube-apiserver and etcd, which the
+# tests start on loopback and stop (internal/cluster/realapi): what the fake API
+# server of the other tests is held against. Linux; the binaries are those of
+# nixpkgs. Extra arguments go to `go test`: `mise run test:realapi -run TestApply`.
+[tasks."test:realapi"]
+description = "klados against a real kube-apiserver and etcd (Linux, needs nix, not in ci)"
+depends = ["generate:proto"]
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
-export GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" GOPATH="$(go env GOPATH)"
-sandbox="$(mktemp -d)"
-trap 'rm -rf "$sandbox"' EXIT
-env -u KUBECONFIG -u DOCKER_CONFIG HOME="$sandbox" \
-  XDG_CONFIG_HOME="$sandbox/.config" XDG_STATE_HOME="$sandbox/.local/state" \
-  XDG_DATA_HOME="$sandbox/.local/share" XDG_CACHE_HOME="$sandbox/.cache" \
-  go test -race -timeout 20m ./...
-leaks="$(find "$sandbox" -mindepth 1 -not -path "$sandbox/.config" -not -path "$sandbox/.config/go" -not -path "$sandbox/.config/go/*")"
-if [ -n "$leaks" ]; then
-  echo "Go tests wrote to the user's HOME/XDG directories; give the package a TestMain calling testenv.Main:" >&2
-  echo "$leaks" >&2
-  exit 1
-fi
+bins="$(nix build --no-link --print-out-paths --inputs-from . 'nixpkgs#kubernetes^out' 'nixpkgs#etcd_3_5^out' | sed 's|$|/bin|' | paste -sd:)"
+PATH="$bins:$PATH" go test -race -count=1 -timeout 20m -tags realapi ./internal/cluster/realapi "$@"
 '''
 
 # Generates into a temporary directory, so it changes no file another check is
@@ -367,6 +384,21 @@ description = "Production frontend build"
 depends = ["generate:proto", "install:frontend"]
 dir = "frontend"
 run = "pnpm build"
+
+# What others made of each product, with its licences (build/notices). It takes
+# licences that fit Apache-2.0 alone, and names a dependency that has another
+# one or none. Whatever builds a package runs it as well. The web app's own is
+# written last, into the dist that a `go build` after it has in it.
+[tasks."ci:notices"]
+description = "Write the third-party notices of every product, and fail for a licence that does not fit"
+depends = ["generate:proto", "ci:frontend-build"]
+# They build with frontend/dist, which this writes into.
+wait_for = ["ci:go-vet", "ci:go-test"]
+run = [
+  "go run ./build/notices klados-native",
+  "go run ./build/notices klados-server",
+  "go run ./build/notices klados",
+]
 
 # The native client (CLAUDE.md, "Native client"): internal/ui in the main
 # module, which ci tests, and internal/native, a module of its own on go-gui.
@@ -416,18 +448,21 @@ depends = ["generate:proto"]
 wait_for = ["native:build"]
 run = '''
 #!/usr/bin/env bash
-set -euo pipefail
-export GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" GOPATH="$(go env GOPATH)" GOMAXPROCS="${GOMAXPROCS:-6}" CGO_ENABLED=1
+set -uo pipefail
+export GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" GOPATH="$(go env GOPATH)" GOMAXPROCS="${GOMAXPROCS:-6}"
 sandbox="$(mktemp -d)"; trap 'rm -rf "$sandbox"' EXIT
 sb() { env -u KUBECONFIG -u DISPLAY -u WAYLAND_DISPLAY HOME="$sandbox" XDG_CONFIG_HOME="$sandbox/.config" \
   XDG_STATE_HOME="$sandbox/.local/state" XDG_DATA_HOME="$sandbox/.local/share" XDG_CACHE_HOME="$sandbox/.cache" \
   DBUS_SESSION_BUS_ADDRESS="unix:path=$sandbox/no-bus" "$@"; }
-sb go test -race -timeout 10m ./internal/ui/...
+bad=0
+internal/testenv/gotest.sh '' ./internal/ui/... || bad=1
 cd internal/native
-sb go test -race -timeout 10m -modfile "$(./gogui.sh)" ./...
+modfile="$(./gogui.sh)" || exit 1
+../testenv/gotest.sh 'app=4 widgets/list=2' -modfile="$modfile" ./... || bad=1
 # 100,000 pods, which would take the race detector minutes; as native:build
 # does it, without cgo, so little is compiled again.
-CGO_ENABLED=0 sb go test -timeout 5m -modfile "$(./gogui.sh)" -run '^TestChecks1To5$' ./app
+CGO_ENABLED=0 sb go test -timeout 5m -modfile "$modfile" -run '^TestChecks1To5$' ./app || bad=1
+exit $bad
 '''
 
 # Build times are those of the CPU; what a GPU does with a frame is not in them.
@@ -528,7 +563,7 @@ dir = "spikes/pluginui"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
-export GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" GOMAXPROCS=6 GOFLAGS=-p=6
+export GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" GOMAXPROCS=6 GOFLAGS="-trimpath -p=6"
 sandbox="$(mktemp -d)"; trap 'rm -rf "$sandbox"' EXIT
 sb() { env -u KUBECONFIG -u DISPLAY -u WAYLAND_DISPLAY HOME="$sandbox" XDG_CONFIG_HOME="$sandbox/.config" \
   XDG_STATE_HOME="$sandbox/.local/state" XDG_DATA_HOME="$sandbox/.local/share" XDG_CACHE_HOME="$sandbox/.cache" \
@@ -587,6 +622,18 @@ description = "Run the go-gui spike against the fake cluster"
 depends = ["spike:gogui:build"]
 dir = "spikes/nativeui/gogui"
 run = 'nix develop "path:$PWD/..#gogui" -c ../../../bin/klados-spike-gogui --fake-cluster "${SPIKE_FAKE_CLUSTER:-pods=100000,churn=1000}"'
+
+[tasks."spike:wailsgpu:build"]
+description = "Build the FluidUI (Wails v3.2.0) spike into bin/klados-spike-wailsgpu (no cgo, patches/ applied)"
+depends = ["generate:proto"]
+dir = "spikes/nativeui/wailsgpu"
+run = "./build.sh"
+
+[tasks."spike:wailsgpu"]
+description = "Run the FluidUI spike against the fake cluster"
+depends = ["spike:wailsgpu:build"]
+dir = "spikes/nativeui/wailsgpu"
+run = 'nix develop "path:$PWD/..#wailsgpu" -c ../../../bin/klados-spike-wailsgpu --fake-cluster "${SPIKE_FAKE_CLUSTER:-pods=100000,churn=1000}"'
 
 [tasks."spike:qt:build"]
 description = "Build the Qt 6 spike into bin/klados-spike-qt (cgo, miqt; the first build compiles the Qt bindings, minutes)"

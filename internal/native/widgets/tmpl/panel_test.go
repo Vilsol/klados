@@ -18,6 +18,7 @@ import (
 	"github.com/go-gui-org/go-gui/gui"
 
 	"github.com/Vilsol/klados/internal/native/look"
+	"github.com/Vilsol/klados/internal/testenv"
 	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/panelview"
 )
@@ -356,10 +357,11 @@ func TestImages_HostileSVG(t *testing.T) {
 	}
 	r := newRig(t, 700, 300, page(fieldsOf("0", "a", `{"t":"text","text":"b"}`)))
 	r.p.opt.Handlers.Asset = func(src string) string { return filepath.Join(dir, filepath.Base(src)) }
-	start := time.Now()
-	r.set(page(fieldsOf("0", "Logo", `{"t":"image","src":"/plugins/x/assets/logo.svg","alt":"Logo"}`, "Tangle", `{"t":"image","src":"/plugins/x/assets/tangle.svg","alt":"Tangle"}`)))
-	r.frames(3)
-	testza.AssertTrue(t, time.Since(start) < 5*time.Second, time.Since(start).String())
+	took := testenv.CPU(t, func() {
+		r.set(page(fieldsOf("0", "Logo", `{"t":"image","src":"/plugins/x/assets/logo.svg","alt":"Logo"}`, "Tangle", `{"t":"image","src":"/plugins/x/assets/tangle.svg","alt":"Tangle"}`)))
+		r.frames(3)
+	})
+	testza.AssertTrue(t, took < 5*time.Second, took)
 	testza.AssertNotNil(t, r.hears(gui.AccessRoleImage, "Logo"))
 	testza.AssertTrue(t, r.reads("Tangle"))
 	r.set(page(fieldsOf("0", "Logo", `{"t":"image","src":"/plugins/x/assets/logo.svg","alt":"Logo"}`, "Again", `{"t":"image","src":"/plugins/x/assets/logo.svg","alt":"Again"}`)))

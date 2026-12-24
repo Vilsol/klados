@@ -14,6 +14,7 @@ import {createRequire} from "node:module";
 import {tmpdir} from "node:os";
 import {dirname, join, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
+import {gzipSync} from "node:zlib";
 import {isDeepStrictEqual, parseArgs} from "node:util";
 
 const require = createRequire(import.meta.url);
@@ -491,7 +492,7 @@ const browser = await chromium.launch({
 });
 
 try {
-  for (const [name, run] of [["big", bigClusterChecks], ["config", configChecks], ["plugins", pluginChecks], ["slow", slowChecks], ["drawer", drawerChecks], ["panels", panelChecks], ["plans", planChecks], ["yaml", yamlChecks], ["list", listChecks], ["helm", helmChecks], ["identity", identityChecks], ["held", heldChecks], ["outage", outageChecks]]) {
+  for (const [name, run] of [["big", bigClusterChecks], ["config", configChecks], ["plugins", pluginChecks], ["slow", slowChecks], ["drawer", drawerChecks], ["panels", panelChecks], ["plans", planChecks], ["yaml", yamlChecks], ["list", listChecks], ["helm", helmChecks], ["helm", releaseChecks], ["identity", identityChecks], ["held", heldChecks], ["outage", outageChecks]]) {
     if (!args.group || args.group === name) {
       await run(browser);
     }
@@ -2119,7 +2120,43 @@ async function drawerChecks(browser) {
 
 // klados' own panels that are templates (docs/BUILTIN_PANELS.md), with the
 // objects of the conformance suite: at once, live, and after a delete.
+/** The log of a pod in the bottom panel, while the pod changes and the panel is collapsed. */
+async function bottomPanelChecks(browser) {
+  const server = await startServer({spec: "pods=20,deployments=2,churn=0"});
+  const page = await newPage(browser, server);
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  try {
+    await check("View logs opens the log of a pod, which begins anew with its container only, and outlasts a collapsed panel", async () => {
+      await openPods(page);
+      await waitTotal(page, 20);
+      const streams = [];
+      page.on("websocket", (ws) => ws.url().includes("/ws/logs/") && streams.push(ws));
+      await (await until("the pod's row", () => rowByName(page, podName(3)))).click({button: "right"});
+      await page.getByRole("menuitem", {name: "View logs"}).click();
+      const lines = page.locator("[data-panel-tab] [role=log]");
+      await lines.waitFor({timeout: 10_000});
+      await until("lines of the log", async () => (await lines.locator(".log-row").count()) > 0, 10_000);
+      // An update of the fake pod restarts its container, whose log begins anew.
+      await source(server, "update", 3);
+      await until("the log of the restarted container", () => streams.length === 2, 10_000);
+      await page.getByRole("button", {name: "Collapse panel"}).click();
+      await until("the collapsed panel", async () => !(await lines.isVisible()));
+      await page.getByRole("button", {name: "Expand panel"}).click();
+      await until("lines again", async () => (await lines.locator(".log-row").count()) > 0, 10_000);
+      assert(errors.length === 0, `errors on the page: ${errors[0]}`);
+      assert(streams.length === 2 && !streams[1].isClosed(), `${streams.length} log streams, closed: ${streams.map((s) => s.isClosed())}`);
+      await page.keyboard.press("Control+k");
+      await page.getByLabel("Command palette search").waitFor({timeout: 5000});
+    });
+  } finally {
+    await page.context().close();
+    await server.stop();
+  }
+}
+
 async function panelChecks(browser) {
+  await bottomPanelChecks(browser);
   const server = await startServer({spec: "pods=6,nodes=2,churn=0,namespaces=1,configmaps=1,secrets=1,bare_kinds=1"});
   const page = await newPage(browser, server);
   const patch = async (path, body) => {
@@ -2920,7 +2957,6 @@ async function secretsPlanChecks(browser) {
     return s["secrets list metadata"]?.requests >= 1 && s;
   }, 10_000).catch(() => ({}));
   const before = payloadBytes(probe);
-  const probed = probe["secrets list metadata"]?.objects ?? 0;
   console.log(`     before the list: ${before} Helm payload bytes served (the connect probe: ${JSON.stringify(probe["secrets list metadata"] ?? null)})`);
   try {
     await openList(page, SECRETS);
@@ -2936,7 +2972,7 @@ async function secretsPlanChecks(browser) {
       const load = server.log().split("\n").filter((l) => l.includes(" rt.load ") && l.includes(`kind=${SECRETS}`)).map((l) => l.replace(/^.*?rt\.load/, "rt.load").replace(/ network_ms.*/, ""));
       console.log(`     ${load.join("\n     ")}`);
       assert(payloadBytes(stats) === before, `the list served ${payloadBytes(stats) - before} Helm payload bytes: ${JSON.stringify(stats)}`);
-      assert(stats["secrets list metadata"]?.objects - probed === 900, `Helm release Secrets not listed as metadata: ${JSON.stringify(stats)}`);
+      assert(load.some((l) => l.includes(" fidelity=metadata ") && l.includes(" items=900 ")), `Helm release Secrets not listed as metadata: ${load.join("; ")}`);
       // Three revisions of one release.
       await filter(page, "release-00007.");
       await waitTotal(page, 3);
@@ -3027,6 +3063,39 @@ async function yamlChecks(browser) {
     });
 
     await configMapYamlChecks(page, server);
+
+    await check("unsaved YAML on the page of an object is asked for before the sidebar, the breadcrumb or Back leaves it", async () => {
+      const list = `http://${server.addr}/#/c/${server.ctx}/${CONFIGMAPS}`;
+      const cm = (await (await fetch(`${server.api}/api/v1/configmaps`)).json()).items[0].metadata;
+      const detail = `#/c/${server.ctx}/${CONFIGMAPS}/${cm.namespace}/${cm.name}`;
+      const hash = () => page.evaluate(() => location.hash);
+      await page.goto(list);
+      await page.evaluate((h) => { location.hash = h; }, detail);
+      const main = page.locator("#main-content");
+      await main.getByRole("button", {name: "YAML", exact: true}).click();
+      await main.getByRole("button", {name: "Edit", exact: true}).click();
+      await main.locator(".cm-line", {hasText: /^\s*version: /}).click();
+      await page.keyboard.press("End");
+      await page.keyboard.type("-typed");
+      let asked = 0;
+      const refuse = (d) => { asked++; void d.dismiss(); };
+      page.on("dialog", refuse);
+      const leaves = [
+        () => page.evaluate(() => history.back()),
+        () => page.locator("[data-breadcrumb-context]").click(),
+        () => page.locator("nav, aside").getByText("Pods", {exact: true}).first().click(),
+      ];
+      for (const [i, leave] of leaves.entries()) {
+        await leave();
+        await until(`question ${i + 1}`, () => asked === i + 1, 5000);
+        assert((await hash()) === detail, `at ${await hash()} after way ${i + 1}`);
+        assert((await main.locator(".cm-content").innerText()).includes("-typed"), `the edit is gone after way ${i + 1}`);
+      }
+      page.off("dialog", refuse);
+      page.once("dialog", (d) => d.accept());
+      await leaves[1]();
+      await until("the cluster's page", async () => (await hash()) === `#/c/${server.ctx}`, 5000);
+    });
   } finally {
     await page.context().close();
     await server.stop();
@@ -3419,11 +3488,7 @@ async function onDemandChecks(browser) {
     });
 
     await check("opening the drawer of a pod does not start the full sweep", async () => {
-      // The full lists made on connect may still be arriving: count from after them.
-      const mark = await until("the full pods lists made on connect to finish", async () => {
-        const p = await podsFull(server);
-        return p.objects >= 1500 * before.requests && p;
-      }, 30_000);
+      const mark = await podsFull(server);
       await page.locator('[role=grid] [data-row-index] [data-col="Name"]').nth(2).click();
       await page.locator("[role=dialog] [data-live-detail]").waitFor({timeout: 30_000});
       await sleep(3000);
@@ -4081,7 +4146,7 @@ async function helmChecks(browser) {
       const drawer = page.locator("[role=dialog]");
       await drawer.locator("[data-live-detail]").waitFor({timeout: 30_000});
       const w = want[name];
-      const expect = ["Failed", `rev ${w.version}`, chart(name, w.version), w.namespace];
+      const expect = ["Failed", `Revision ${w.version} failed`, chart(name, w.version).replace(/-(?=[^-]*$)/, " "), w.namespace];
       await until(`the drawer shows ${expect}`, async () => {
         const text = await drawer.textContent();
         if (!expect.every((e) => text.includes(e))) {
@@ -4105,6 +4170,161 @@ async function helmChecks(browser) {
       await until("live", async () => (await phase(page)) === "live", 60_000);
       const stats = await servedStats(server);
       assert(payloadBytes(stats) === afterHelm, `the Secrets list served ${payloadBytes(stats) - afterHelm} Helm payload bytes: ${JSON.stringify(stats)}`);
+    });
+  } finally {
+    await page.context().close();
+    await server.stop();
+  }
+}
+
+/** The page of a Helm release: its tabs, a comparison, a rollback, its tests and an uninstall, against a fake cluster that Helm writes to. */
+async function releaseChecks(browser) {
+  const server = await startServer({spec: "pods=2,nodes=1,configmaps=1,secrets=1,namespaces=1,churn=0,bare_kinds=1"});
+  const NS = `${server.api}/api/v1/namespaces/ns-000`;
+  const post = async (kind, obj) => {
+    const res = await fetch(`${NS}/${kind}`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({apiVersion: "v1", ...obj, metadata: {namespace: "ns-000", ...obj.metadata}})});
+    assert(res.ok, `POST ${kind}: ${res.status} ${await res.text()}`);
+  };
+  const get = async (path) => {
+    const res = await fetch(`${NS}/${path}`);
+    return res.ok ? res.json() : undefined;
+  };
+  const object = (kind, name, more, annotations = "") => `---\n# Source: shop/templates/${name}.yaml\napiVersion: v1\nkind: ${kind}\nmetadata:\n  name: ${name}\n${annotations}${more}`;
+  const KEEP = "  annotations:\n    helm.sh/resource-policy: keep\n";
+  const first = object("ConfigMap", "shop", "data:\n  tier: back\n") + object("ConfigMap", "shop-old", "data:\n  a: b\n");
+  const second = object("ConfigMap", "shop", "data:\n  tier: front\n") + object("Secret", "shop", "stringData:\n  password: hunter2\n") + object("ConfigMap", "shop-data", "data:\n  a: b\n", KEEP);
+  const release = (version, status, manifest, config, description, name = "shop") => {
+    const at = new Date(Date.now() - (10 - version) * 3_600_000).toISOString();
+    const rel = {
+      name, namespace: "ns-000", version, manifest, config,
+      info: {first_deployed: "2026-01-02T03:04:05Z", last_deployed: at, status, description, notes: "Thank you for installing shop.\n\nIts address:\n  kubectl get ingress shop"},
+      chart: {metadata: {name: "shop", version: `1.${version}.0`, appVersion: "2.1", apiVersion: "v2", description: "The shop of the fake cluster", home: "https://example.com/shop"}, values: {replicas: 1, image: {tag: "2.1"}}},
+      hooks: [{name: "shop-test", kind: "Pod", path: "shop/templates/test.yaml", events: ["test"], last_run: {phase: ""}, manifest: "apiVersion: v1\nkind: Pod\nmetadata:\n  name: shop-test\n  annotations:\n    helm.sh/hook: test\nspec:\n  containers:\n    - {name: test, image: busybox}\n"}],
+    };
+    const inner = gzipSync(JSON.stringify(rel)).toString("base64");
+    return post("secrets", {kind: "Secret", type: "helm.sh/release.v1", data: {release: Buffer.from(inner).toString("base64")}, metadata: {name: `sh.helm.release.v1.${name}.v${version}`, labels: {owner: "helm", name, status, version: String(version)}}});
+  };
+  await release(1, "failed", first, {}, "Release \"broken\" failed: no room", "broken");
+  await release(1, "superseded", first, {tier: "back"}, "Install complete");
+  await release(2, "deployed", second, {tier: "front", db: {dsn: "postgres://shop:hunter2@db"}}, "Upgrade complete");
+  await post("configmaps", {kind: "ConfigMap", metadata: {name: "shop"}, data: {tier: "front"}});
+  await post("configmaps", {kind: "ConfigMap", metadata: {name: "shop-data", annotations: {"helm.sh/resource-policy": "keep"}}});
+
+  const page = await newPage(browser, server);
+  const tab = (name) => page.getByRole("button", {name, exact: true}).last().click();
+  const panel = page.locator("[data-template-tab]:visible");
+  const shows = (...texts) => until(`the tab to show ${texts}`, async () => {
+    const text = await panel.innerText();
+    if (!texts.every((t) => text.includes(t))) {
+      throw new Error(text.slice(0, 600));
+    }
+    return text;
+  });
+  const open = () => page.evaluate((hash) => { location.hash = hash; }, `/c/${server.ctx}/helm.v1.releases/ns-000/shop`);
+  const dialog = page.getByRole("dialog");
+  try {
+    await check("the page of the cluster tells of a release that failed, and leads to it", async () => {
+      await page.getByText("1 Helm release failed").waitFor();
+      await page.getByRole("button", {name: "Show them", exact: true}).click();
+      await until("the release that failed, alone", async () => {
+        const names = (await windowRows(page)).rows.map((r) => r.name);
+        return names.length === 1 && names[0].includes("broken");
+      });
+      assert(!(await page.getByTitle("Create resource").count()), "a release can be created");
+      assert(!(await page.getByRole("button", {name: "Delete broken"}).count()), "the list deletes a release, which only Helm can");
+    });
+
+    await check("the page of a Helm release says what it is, and its tabs what it has", async () => {
+      await open();
+      await shows("Deployed", "shop 1.2.0", "The shop of the fake cluster", "Upgrade complete");
+      await tab("Notes");
+      await shows("kubectl get ingress shop");
+      await tab("Hooks");
+      await shows("Pod/shop-test", "Never");
+      await tab("Resources");
+      await shows("1 object of 3 is missing in the cluster", "Secret/shop", "Missing", "Helm keeps it");
+    });
+
+    await check("the values of a release and of its Secrets are hidden until somebody asks", async () => {
+      const logged = server.log().length;
+      await tab("Values");
+      const hidden = await shows("dsn: ••••••••", "tier: ••••••••");
+      assert(!hidden.includes("hunter2"), "a value is shown");
+      await page.getByRole("button", {name: "Show values", exact: true}).click();
+      await dialog.getByText("postgres://shop:hunter2@db").waitFor();
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({state: "hidden"});
+      await tab("Manifest");
+      assert(!(await shows("password: ••••••••", "tier: front")).includes("hunter2"), "a Secret is shown");
+      await page.getByRole("button", {name: "Show what its Secrets hold", exact: true}).click();
+      await dialog.getByText("password: hunter2").waitFor();
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({state: "hidden"});
+      const log = server.log().slice(logged);
+      assert(!log.includes("hunter2"), "a value is in the log");
+      assert(log.includes("helm release values read"), "nothing says who read them");
+    });
+
+    await check("two revisions of a release are compared", async () => {
+      await tab("History");
+      await shows("Install complete", "Superseded");
+      await page.getByRole("button", {name: "Compare 2 with…", exact: true}).click();
+      await until("the difference", async () => {
+        const text = await dialog.innerText();
+        return text.includes("tier: back") && text.includes("tier: front") && !text.includes("hunter2");
+      });
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({state: "hidden"});
+    });
+
+    await check("a rollback says what happens to which object, does it, and says how it went", async () => {
+      await page.getByRole("button", {name: "Roll back to 1…", exact: true}).click();
+      const text = await until("the plan", async () => {
+        const t = await dialog.innerText();
+        return t.includes("What happens to its objects (4)") && t.includes("tier: back") && t;
+      });
+      for (const name of ["Change", "Create", "Delete", "Keep", "shop-old", "shop-data"]) {
+        assert(text.includes(name), `no ${name} in: ${text}`);
+      }
+      assert(!text.includes("hunter2"), "a Secret is shown");
+      await dialog.getByRole("button", {name: "Roll back to revision 1", exact: true}).click();
+      await until("the rollback", async () => (await get("configmaps/shop"))?.data.tier === "back");
+      assert(await get("configmaps/shop-old"), "what the rollback creates is not there");
+      assert(await get("configmaps/shop-data"), "what the chart has Helm keep is gone");
+      await shows("Rollback to 1");
+      await tab("Overview");
+      await shows("Roll back shop to revision 1: done", "Rolled back to revision 1");
+    });
+
+    await check("the tests of a release run until they are cancelled", async () => {
+      await page.getByRole("button", {name: "Run its tests", exact: true}).click();
+      const question = page.getByRole("alertdialog");
+      assert((await question.innerText()).includes("shop-test"), "the question names no pod");
+      await question.getByRole("button", {name: "Run its tests", exact: true}).click();
+      await until("the test pod", () => get("pods/shop-test"));
+      await shows("Test shop…");
+      await page.getByRole("button", {name: "Cancel Test shop", exact: true}).click();
+      await shows("Test shop: cancelled", "its pods deleted");
+      assert(!(await get("pods/shop-test")), "the test pod is still there");
+    });
+
+    await check("on a read-only cluster nothing of it can be changed", async () => {
+      await page.getByRole("button", {name: /read-only/i}).first().click();
+      await until("the lock", () => page.getByRole("button", {name: "Run its tests", exact: true}).isDisabled());
+      await page.getByRole("button", {name: "Uninstall…", exact: true}).click();
+      await until("the submit to be off", () => dialog.getByRole("button", {name: "Uninstall", exact: true}).isDisabled());
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", {name: /read-only/i}).first().click();
+      await until("no lock", () => page.getByRole("button", {name: "Run its tests", exact: true}).isEnabled());
+    });
+
+    await check("an uninstall deletes what it says, and the page says that the release is gone", async () => {
+      await page.getByRole("button", {name: "Uninstall…", exact: true}).click();
+      await dialog.getByText("Deletes 2 objects of the cluster").waitFor();
+      await dialog.getByRole("button", {name: "Uninstall", exact: true}).click();
+      await until("no objects", async () => !(await get("configmaps/shop")) && !(await get("configmaps/shop-old")));
+      await until("no history", async () => !(await get("secrets/sh.helm.release.v1.shop.v1")));
+      await page.getByText("Uninstalled", {exact: false}).first().waitFor();
     });
   } finally {
     await page.context().close();

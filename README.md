@@ -1,5 +1,7 @@
 # Klados
 
+A Kubernetes desktop app. The same UI can be served to a browser with `klados serve`.
+
 ## Features
 
 * Multi-cluster management with automatic or manual kubeconfig definition.
@@ -19,3 +21,20 @@
 * Cluster-wide and per-resource event streams.
 * Read-only mode for safe browsing
 * Bulk operations on listed resources.
+
+All of them, and what is planned, are in [FEATURES.md](FEATURES.md).
+
+## Documents
+
+| | |
+|---|---|
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How klados is built, where it keeps what |
+| [docs/plugin-ui](docs/plugin-ui/README.md) | Writing a plugin: guide and reference |
+| [docs/PLUGIN_ARCHITECTURE.md](docs/PLUGIN_ARCHITECTURE.md), [docs/PLUGIN_UI.md](docs/PLUGIN_UI.md) | Plugins: manifest, permissions, packages, Wasm; templates |
+| [docs/REALTIME_REDESIGN.md](docs/REALTIME_REDESIGN.md) | The list engine |
+| [docs/KUBECONFIG_IDENTITY.md](docs/KUBECONFIG_IDENTITY.md) | Which context is which, and where its settings go |
+| [docs/NATIVE_PARITY.md](docs/NATIVE_PARITY.md) | The native client (preview): what it has and what it lacks |
+| [docs/port-forwarding.md](docs/port-forwarding.md), [docs/saved-filters.md](docs/saved-filters.md), [docs/BUILTIN_PANELS.md](docs/BUILTIN_PANELS.md) | Single parts |
+| [CLAUDE.md](CLAUDE.md) | Building, testing and conventions |
+
+The other files in `docs/`, `spikes/` and `docs/superpowers/` are plans and records of decisions, true for their date.

@@ -49,8 +49,8 @@ type AppService struct {
 	servedBy sync.Map
 	// parkMu serialises the changes of parked context state (parked.go).
 	parkMu deadlock.Mutex
-	// merged are the parked entries merged by themselves in this run, for
-	// the issues panel.
+	// merged are the parked entries merged or discarded by themselves in this
+	// run, for the issues panel.
 	merged   []MergeSummary
 	mergedMu deadlock.Mutex
 }
@@ -138,6 +138,7 @@ func (a *AppService) Startup(ctx context.Context) error {
 		return p
 	}
 	a.wireContextState(extraPaths())
+	a.beginAsConfigured()
 
 	if err := a.clusterMgr.WatchKubeconfigs(a.ctx, a.importsDir(), extraPaths, a.reconnectChangedContexts); err != nil {
 		slox.Warn(a.ctx, "kubeconfig file watching unavailable", "error", err)
@@ -161,6 +162,26 @@ func (a *AppService) Startup(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+// beginAsConfigured has klados begin as the settings say, if that is not where
+// the last run ended. The native client keeps its own settings in its session.
+func (a *AppService) beginAsConfigured() {
+	var behavior, chosen string
+	a.config.Read(func(c *config.Config) { behavior, chosen = c.StartupBehavior, c.StartupCluster })
+	a.session.Update(func(s *session.Session) {
+		_ = json.Unmarshal(s.Settings[""]["startupBehavior"], &behavior)
+		_ = json.Unmarshal(s.Settings[""]["startupCluster"], &chosen)
+		switch behavior {
+		case "chooser":
+			s.LastActiveContext = ""
+		case "specific":
+			s.LastActiveContext = chosen
+			if chosen != "" {
+				s.ConnectedClusters = appendUnique(s.ConnectedClusters, chosen)
+			}
+		}
+	})
 }
 
 // reconnectLast connects the context that was active when klados last ran,

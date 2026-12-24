@@ -42,7 +42,7 @@ Words used throughout:
 19. [Implementation plan](#19-implementation-plan)
 20. [Appendix: how the numbers were measured](#20-appendix-how-the-numbers-were-measured)
 21. [Debug logging](#21-debug-logging)
-22. [Load plans: metadata first, Secrets without Helm payloads](#22-load-plans-metadata-first-secrets-without-helm-payloads) (step 2, proposed)
+22. [Load plans: metadata first, Secrets without Helm payloads](#22-load-plans-metadata-first-secrets-without-helm-payloads) (step 2, built)
 
 ---
 
@@ -182,10 +182,42 @@ The V8 heap figures are optimistic: the synthetic pods all share one shape, whic
 
 Proposed defaults for the desktop build, all configurable:
 
-- **Per-object cost estimate** = Record overhead + cells + stored object bytes. The Store tracks the sum exactly (lengths of byte slices plus a fixed per-cell estimate).
+- **Per-object cost estimate** = Record overhead + cells + stored object bytes (packed, section 5.3, without their dictionaries: at most a sixty-fourth of an object each when they are made). The Store tracks the sum exactly (lengths of byte slices plus a fixed per-cell estimate).
 - **Global cache budget: 1 GiB** across all Stores of all clusters. 1 GiB holds roughly 180k pods in the default form, or 1.2M in rows-only form.
 - When a new or growing Store would exceed the budget: first evict Stores that have no subscribers (least recently used first), then switch the largest Stores to **rows-only mode** (drop stored object bytes; the drawer and detail page fall back to `GetResource`; adding a new column then needs a relist, see section 6.3). If still over budget, refuse new Stores with a `RESOURCE_EXHAUSTED` view status that the list shows as "Too large to cache; narrow the namespace selection".
 - Views add 8 bytes per matching row per sort index. Ten open sorted views over 100k rows is 8 MB.
+
+### 3.4 As measured: the page of a cluster (2026-12-24)
+
+`mise run load:cluster` (`TestClusterPage`): the whole of klados over two clusters of 100,000 pods of 7.6 KB, 20,000 objects of a CRD, 5,000 deployments, 5,000 events and 2,000 nodes, over TLS and HTTP/2 with gzip, each fake API server in a process of its own, klados on two cores. "Before" is the engine that kept the stripped JSON as it was and read it with util/json. The machine was busy, so the times are of two runs each in turns or of its quietest hour; allocations and bytes do not depend on that.
+
+| Step | | Before | Now |
+|---|---|---:|---:|
+| First page complete, from the connect | time, quiet machine | 18.6 s | 8.5 s |
+| | CPU, quiet machine | 33.2 s | 15.8 s |
+| | allocated | 11.9 GB, 185M objects | 4.6 GB, 48M objects |
+| | live heap; memory of the process, at most | 772 MB; 1,787 MB | 245 MB; 749 MB |
+| 100 changes a second for 10 s | CPU; allocated | 0.55 s; 141 MB | 0.44 s; 68 MB |
+| Another sort; a name filter; two facets | time | 0.18 s; 0.01 s; 0.03 s | the same |
+| A CEL filter over a new expression | time, quiet machine; allocated | 7.3 s; 5.8 GB | 5.5 s; 4.1 GB |
+| The page of a second cluster beside it | time, quiet machine | 21.6 s | 9.2 s |
+| | live heap; memory, at most | 979 MB; 3,245 MB | 506 MB; 1,430 MB |
+| | the first cluster's pods | lost their objects (rows-only) | keep them |
+| Back to the first cluster | time | at once | at once |
+| Its page again, 90 s after it was left for a list | CPU | 1.05 s | 1.01 s |
+| Both left | memory back at | 159 MB after 272 s | 91 MB after 165 s |
+
+What made the difference, largest first: objects packed against one another (section 5.3), one reader and writer for objects (`internal/realtime/objectjson`) that leaves out `managedFields` while it reads, pod enrichers that look at the object and not at copies of it, and a collection when a large Store goes (section 5.4). `TestFootprintOfAPod` holds the result: 1.6 KB kept and 44 KB allocated for a pod, from 6.9 KB and 116 KB.
+
+Of the 245 MB, cells are 60 MB (19 a pod, 32 bytes each), packed objects 50 MB, the texts of JSON cells 30 MB, Records 22 MB, and what klados needs without any cluster 20 MB.
+
+**Not built**, because each changes more than the engine's inside. Only the first is measured, the other gains are estimates:
+
+- **Collect garbage earlier** (`debug.SetGCPercent(50)` at the start). One run: 532 MB instead of 749 MB for the page, 983 MB instead of 1,430 MB for two clusters, at the same CPU, since most of the heap now holds no pointers. It is a setting of the whole process, also of small clusters, plugins and the native client, which have to be measured first.
+- **Use the maps of a decoded object again.** They are 2.6 GB of the 4.5 GB allocated for the page; perhaps 2 to 3 s of its 15 s of CPU. It needs a new rule for Sinks, enrichers and plugins: nobody holds an object, or a part of it, once it is projected.
+- **Cells by column instead of by Record**, with a table of the texts of each column: perhaps 20 MB instead of 60 MB for 100,000 pods. It changes the Record, which everything reads.
+- **Keep Stores on disk** and show them, marked as old, while the list loads: a page in about a second for a cluster seen before. It writes what a cluster holds to the user's disk, and needs a state "from before" that no row may hide.
+- **Count before loading**: a list with `limit=1` says how many objects there are (`remainingItemCount`), so the page could give the number of pods after one request. It needs a number on the page that is not yet the sum of its states.
 
 ---
 
@@ -277,7 +309,7 @@ A Record holds:
 - Owner reference UIDs (needed for the Related tab's owner index, section 9).
 - Cells: one typed value per column in the GVR's current column set (section 6).
 - Plugin enricher outputs: a small map per plugin (section 6.5).
-- The stripped object as JSON bytes, unless the Store is in rows-only mode.
+- The stripped object as JSON bytes, packed (below), unless the Store is in rows-only mode.
 
 Stripped before storing:
 
@@ -285,6 +317,8 @@ Stripped before storing:
 - The `kubectl.kubernetes.io/last-applied-configuration` annotation (a full copy of the object).
 - `data` and `stringData` values of Secrets (key names are kept). The list never shows values, and keeping every Secret of the cluster in process memory for no reason is a liability. `binaryData` of ConfigMaps.
 - What counts as a Secret (or ConfigMap) is decided per object from its own `apiVersion` and `kind` as the API server sent them, or from the Store's parsed group and resource in any version, never from how the request spelled the GVR. Stores also accept only the spelling discovery uses (group, `core` for the empty group, version and resource, each in lowercase DNS syntax) and refuse any other with `INVALID_ARGUMENT`, because client-go lowercases the resource and path-joins the version: before this rule `core.v1.Secrets` and `core.v1/.secrets` reached `/api/v1/secrets` under Stores of their own, unstripped (review wave 7).
+
+**Packed** (`realtime.Packed`, `store/pack.go`): objects of one kind are mostly the same text, and a list has those of one workload next to each other. So each ingest worker compresses (S2, `klauspost/compress`) an object against a dictionary that is another object of the Store: the first one, then whichever the current one served badly (more than a quarter of the JSON left), at most every 64 objects. A pod of 5.2 KB takes about 420 bytes when its workload is there, and about 1.1 to 1.6 KB in a cluster of thousands of small workloads or after every object has changed three times; packing costs 4 µs and reading 3 µs, of about 130 µs for a pod. The packer reads back what it wrote and keeps the JSON plain if that is not it, so no fault of the library can show an object wrong. The first 64 KB of each worker stay plain, because a dictionary with its table (32 KB) is more than a small Store could save. `Record.Object.JSON()` gives the JSON, byte for byte as before; every reader but the backfill asks for one object at a time.
 
 The stored bytes are the object **before** klados enrichers ran. Enricher outputs live in cells, not in the object. Export and the detail view therefore show the real object, not one with klados fields injected into `status` (today they do). Re-running the Go enrichers costs 17 µs per pod, so recomputing from the stored bytes is cheap.
 
@@ -296,6 +330,7 @@ The detail page's YAML editor still fetches the full object with `GetResource` (
 - Each subscription holds a reference. Session end (window closed, crashed, socket dropped) releases every reference that Session held. There is no client-side "stop" call to forget.
 - When the count reaches zero, a grace timer starts. Proposed: 2 minutes (today 30 s), so list, detail, back is free. If a subscriber returns within the grace period, the Source is reused with no API traffic.
 - Idle Sources beyond the grace period are stopped. The memory budget can evict idle Sources earlier (least recently used).
+- **The memory of a Store that goes is given back at once.** When a Store of more than 16 MB stops, two garbage collections run: an idle process would otherwise wait up to two minutes for the next one, and the Go runtime returns to the system only what the collection before the last did not need. Leaving a cluster of 100,000 pods gives its memory back 2.5 minutes later (the 30 s of its Views and the 2 minutes of its Stores), not 4.5.
 - **Single-object Stores have no grace** (`metadata.name=` keys, the dedicated Stores of object watches): they stop when their last watch goes, so they number at most the open watches that need one (section 9.2).
 - **Bounded warmth.** At most 64 unreferenced Stores stay warm at once (`store.DefaultMaxIdle`, `store.Config.MaxIdle`), and at most 16 unreferenced Views wait out their 30 s grace (`view.DefaultMaxIdle`); past either bound the one released longest ago stops at once. Only unreferenced ones count, so a client that churns watches or queries costs other windows at most their warm entries (a relist when they come back), never a Store or View they hold or a new one. Without this, 5,000 watch-then-release cycles holding one watch at a time left 5,000 live Stores and API watches for the full grace (review wave 7), and a View in its grace keeps its family's Coverage and therefore its Stores.
 - On cluster disconnect, all Sources of that context stop and their Views report `DISCONNECTED`; rows stay on screen, dimmed. On reconnect, Sources restart and resume from their last resource version if the server still has it, otherwise they relist, and `Replace` reconciles.
@@ -436,8 +471,10 @@ that need cells and those that only drop cells.
   a pass has work left, so a plugin whose output keeps coming cannot hold it
   up.
 - Records that only drop cells are remapped (no decode, no `Project`) after
-  `ShrinkDelay`, 30 s. `Record.Cell` hides the dropped cells meanwhile, and a
-  set that grows back first costs nothing.
+  `ShrinkDelay`, 10 minutes (30 s until 2026-12-24). `Record.Cell` hides the
+  dropped cells meanwhile, and a set that grows back first costs nothing. The
+  delay is longer than an unreferenced Store lives: one that is about to go
+  was copied first, which took 340 MB more for two clusters just left.
 - A newer change ends a pass at the next chunk, whatever started the pass;
   the next one scans again and goes on from where each Record is. A Store that
   stops ends its pass.
@@ -1135,7 +1172,7 @@ These change the design; I have not assumed answers.
 
 - Findings. The WatchList initial snapshot (`resourceVersion=""`, `NotOlderThan`) took 6 to 11 seconds before the server sent a byte, even for an empty kind, and its stream is not gzip-compressed: pods (678 items, 6 MB) took 14.7 s against 5.3 s on the old path. "No resources found" stayed on screen for 10 seconds while syncing. Rows moved under the cursor during loading (default sort is Age descending; 58 of 346 updates disturbed visible rows on the Secrets list). 1,159 Secrets were 63 MB (Helm releases) and took 52 s; the old path fails on them at its 30 s limit. The owner said memory use at 1M pods is acceptable.
 - **Approved, step 1:** the initial snapshot comes from an ordinary list served from the API server's cache, gzip-compressed, followed by a watch from its resourceVersion, not from WatchList; the status display is corrected (syncing until the first load completes, the empty message only when live and empty, "unsupported" only once discovery has finished); loading is append-only (rows shown in arrival order, which is namespace then name, while the first load runs; the requested sort applied once when it completes; the row under the cursor pinned; real progress shown).
-- **Decided for later steps, not started:** a per-kind load plan (ordered steps, each with an optional server-side filter and a fidelity of metadata-only or full). A "metadata first" setting (a metadata-only sweep of a kind, then a full sweep) with a global default and a per-cluster override; whether the second sweep runs is itself a setting that defaults to always. Secrets are the first intended user of load plans (non-Helm Secrets in full, Helm release Secrets as metadata only, so their payloads are not downloaded for the list); the owner proposed the split and has not yet confirmed the metadata-only variant.
+- **Decided for later steps, built since (section 22):** a per-kind load plan (ordered steps, each with an optional server-side filter and a fidelity of metadata-only or full). A "metadata first" setting (a metadata-only sweep of a kind, then a full sweep) with a global default and a per-cluster override; whether the second sweep runs is itself a setting that defaults to always. Secrets are the first intended user of load plans (non-Helm Secrets in full, Helm release Secrets as metadata only, so their payloads are not downloaded for the list); the owner proposed the split and confirmed the metadata-only variant on 2026-11-30 (22.17).
 
 **After the load-plan step (section 22) was merged and tried on a real cluster (2026-12-02; Secrets live in 0.84 s and 0.80 MB against 13 to 18 s and 45 MB, no rows disturbed), the owner answered "all as recommended":**
 

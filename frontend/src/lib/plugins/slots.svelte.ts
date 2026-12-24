@@ -1,5 +1,5 @@
 import {Events} from "@wailsio/runtime";
-import {mount} from "svelte";
+import {type Component, mount, unmount} from "svelte";
 import {
   GetPluginDetailTabs,
   GetPluginCommands,
@@ -26,6 +26,7 @@ import type {
   OverviewFieldEntry,
   StatusBarEntry,
 } from "$api/github.com/Vilsol/klados/internal/plugin/models.js";
+import {loadPluginComponent} from "$lib/plugins/loader.js";
 import {notificationStore} from "$lib/stores/notification.svelte.js";
 import {streamingStore} from "$lib/stores/streaming.svelte.js";
 import {clusterStore} from "$lib/stores/cluster.svelte.js";
@@ -185,6 +186,7 @@ class SlotRegistry {
     this.headerWidgets = this.headerWidgets.filter((w) => w.pluginName !== pluginName);
     this.statusBarWidgets = this.statusBarWidgets.filter((w) => w.pluginName !== pluginName);
     this.#contexts.clear();
+    closeCommands(pluginName);
   }
 
   async loadPlugins(): Promise<void> {
@@ -314,13 +316,25 @@ async function invokeComponentCommand(pluginName: string, component: string, per
   if (!basePluginURL) {
     return;
   }
-  const url = `${basePluginURL}/${pluginName}/${component}`;
-  const mod = await import(/* @vite-ignore */ url);
-  if (!mod?.default) {
+  const cmp = await loadPluginComponent(pluginName, component, basePluginURL);
+  if (!cmp) {
     return;
   }
   const ctx = buildPluginContext(pluginName, perms, context, clusterStore.getSelectedNamespaces(context)[0] ?? "");
-  mount(mod.default, {target: document.body, props: {ctx}});
+  closeCommands(pluginName, component);
+  opened.push({pluginName, component, mounted: mount(cmp as Component<Record<string, unknown>>, {target: document.body, props: {ctx}})});
+}
+
+// The components that commands opened. No component can say that it is done, so
+// one stays until its command runs again or its plugin goes.
+let opened: {pluginName: string; component: string; mounted: Record<string, unknown>}[] = [];
+
+function closeCommands(pluginName: string, component?: string) {
+  const closing = opened.filter((o) => o.pluginName === pluginName && (component === undefined || o.component === component));
+  opened = opened.filter((o) => !closing.includes(o));
+  for (const o of closing) {
+    unmount(o.mounted);
+  }
 }
 
 function buildPluginContext(pluginName: string, perms: PermsSummary, ctx: string, namespace: string) {

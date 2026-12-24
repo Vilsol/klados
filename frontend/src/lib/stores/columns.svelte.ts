@@ -21,8 +21,7 @@ class ColumnStore {
 
   async loadForGVR(gvr: string): Promise<void> {
     if (this.#saveTimer !== null) {
-      clearTimeout(this.#saveTimer);
-      this.#saveTimer = null;
+      this.#save();
     }
     this.#gvr = gvr;
 

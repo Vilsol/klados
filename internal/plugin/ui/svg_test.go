@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/MarvinJWendt/testza"
+
+	"github.com/Vilsol/klados/internal/testenv"
 )
 
 const svgHead = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50" viewBox="0 0 100 50" font-family="sans-serif">`
@@ -142,9 +144,10 @@ var hostileSVGs = map[string][2]string{
 
 func TestPicture_Hostile(t *testing.T) {
 	for name, c := range hostileSVGs {
-		start := time.Now()
-		p, err := readPicture(c[0])
-		testza.AssertTrue(t, time.Since(start) < 2*time.Second, name)
+		var p *picture
+		var err error
+		took := testenv.CPU(t, func() { p, err = readPicture(c[0]) })
+		testza.AssertTrue(t, took < 2*time.Second, name)
 		if want, wrong := strings.CutPrefix(c[1], "!"); wrong {
 			testza.AssertNotNil(t, err, name)
 			testza.AssertContains(t, fmt.Sprint(err), want, name)

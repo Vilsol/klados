@@ -157,15 +157,15 @@ var builtinDescriptors = []*Descriptor{
 			{Name: "Name", Expr: "metadata.name", RenderType: RenderText},
 			{Name: "Namespace", Expr: "metadata.namespace", RenderType: RenderText, Width: 150},
 			{Name: "Completions", Expr: "status.completionDisplay", RenderType: RenderText, Width: 100},
-			{Name: "Duration", Expr: "status.durationDisplay", RenderType: RenderText, Width: 90},
 			{Name: "Age", Expr: "metadata.creationTimestamp", RenderType: RenderAge, Width: 80},
+			{Name: "Duration", Expr: "status.durationDisplay", RenderType: RenderAge, Width: 90},
 			{Name: "Status", Expr: "status.statusDisplay", RenderType: RenderBadge, Hidden: true},
 			{Name: "Backoff Limit", Expr: "spec.backoffLimit", RenderType: RenderText, Hidden: true},
 		},
 		OverviewFields: []OverviewField{
 			{Label: "Namespace", Expr: "metadata.namespace", RenderType: RenderText},
 			{Label: "Completions", Expr: "status.completionDisplay", RenderType: RenderText},
-			{Label: "Duration", Expr: "status.durationDisplay", RenderType: RenderText},
+			{Label: "Duration", Expr: "status.durationDisplay", RenderType: RenderAge},
 			{Label: "Age", Expr: "metadata.creationTimestamp", RenderType: RenderAge},
 		},
 		DetailPanels: []string{"overview", "labels", "events", "yaml"},
@@ -757,9 +757,7 @@ var builtinDescriptors = []*Descriptor{
 			{Label: "App Version", Expr: "status.appVersion", RenderType: RenderText},
 			{Label: "Last Deployed", Expr: "status.lastDeployedDisplay", RenderType: RenderAge},
 		},
-		// The helm-* panels (values, manifest, history, ...) are not built
-		// yet; panels without a component render nothing.
-		DetailPanels: []string{"overview"},
+		DetailPanels: []string{"helm-overview", "helm-values", "helm-manifest", "helm-notes", "helm-history", "helm-resources", "helm-hooks"},
 	},
 }
 

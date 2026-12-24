@@ -96,7 +96,8 @@
   // Every watch event brings a new obj, and with it a new containers array;
   // the stream depends on these strings instead, so it restarts only for a
   // recreated pod, a changed container list or a container restart (whose
-  // follow stream has ended).
+  // follow stream has ended). With All also for a container that starts, which
+  // had no log to follow.
   const containerKey = $derived(containers.map((c) => c.name).join("\n"));
   const uid = $derived<string>(obj.metadata?.uid ?? "");
   const restarts = $derived.by(() => {
@@ -107,7 +108,10 @@
     ] as KubernetesResource[];
     return statuses
       .filter((s) => !effectContainer || s.name === effectContainer)
-      .reduce((n, s) => n + (s.restartCount ?? 0), 0);
+      .reduce((n, s) => {
+        const began = !effectContainer && (s.state?.running || s.state?.terminated || s.lastState?.terminated);
+        return n + (s.restartCount ?? 0) + (began ? 1 : 0);
+      }, 0);
   });
 
   // svelte-ignore state_referenced_locally

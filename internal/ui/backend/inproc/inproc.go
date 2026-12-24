@@ -324,7 +324,7 @@ func (b *Backend) WatchKinds(ctx context.Context, id cluster.ContextID, fn func(
 		follow(ctx, b, p, func() []backend.Kind {
 			var out []backend.Kind
 			for _, r := range b.rt.Info.Resources(string(id)) {
-				out = append(out, backend.Kind{GVR: r.GVR, Kind: r.Kind, Namespaced: r.Namespaced})
+				out = append(out, backend.Kind{GVR: r.GVR, Kind: r.Kind, Namespaced: r.Namespaced, Unlisted: r.Unlisted})
 			}
 			return out
 		}, slices.Equal, fn)

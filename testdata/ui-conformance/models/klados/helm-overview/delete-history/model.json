@@ -1,0 +1,38 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "helm-overview#uninstall",
+  "label": "Overview",
+  "dialog": {
+    "t": "dialog",
+    "k": "dialog:uninstall",
+    "title": "Delete the history of web?",
+    "size": "m",
+    "blocks": [
+      {
+        "t": "text",
+        "k": "dialog:uninstall.0",
+        "text": "Deletes the 4 revisions that Helm kept. It cannot be rolled back then."
+      }
+    ],
+    "inputs": [],
+    "submit": {
+      "t": "action",
+      "k": "dialog:uninstall:submit:uninstall",
+      "id": "uninstall",
+      "label": "Delete the history",
+      "kind": "command",
+      "intent": "danger",
+      "mutates": true,
+      "target": {
+        "gvr": "helm.v1.releases",
+        "kind": "HelmRelease",
+        "namespace": "shop",
+        "name": "web"
+      }
+    },
+    "submitLabel": "Delete the history",
+    "cancelLabel": "Cancel",
+    "inputRev": 0
+  }
+}

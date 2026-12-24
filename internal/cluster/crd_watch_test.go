@@ -41,7 +41,7 @@ func TestWatchCRDs_TriggersRediscoveryOnCRDChange(t *testing.T) {
 	crdRediscoverDebounce = 10 * time.Millisecond
 	defer func() { crdRediscoverDebounce = origDebounce }()
 
-	go m.watchCRDs(conn.Context(), conn)
+	go m.watchKinds(conn.Context(), conn, crdGVR)
 
 	crd := &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": "apiextensions.k8s.io/v1",

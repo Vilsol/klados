@@ -29,7 +29,7 @@ func Rec(uid, name string, n int64, version uint64) *realtime.Record {
 		Version:   version,
 		Columns:   Columns,
 		Cells:     []realtime.Cell{realtime.StringCell(name), realtime.IntCell(n)},
-		Object:    fmt.Appendf(nil, `{"metadata":{"name":%q,"uid":%q}}`, name, uid),
+		Object:    realtime.Plain(fmt.Appendf(nil, `{"metadata":{"name":%q,"uid":%q}}`, name, uid)),
 	}
 }
 

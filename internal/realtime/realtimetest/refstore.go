@@ -517,11 +517,11 @@ func (st *refStore) project(raw []byte, s *refStep) *refEntry {
 		Labels:          obj.GetLabels(),
 		Annotations:     obj.GetAnnotations(),
 		Columns:         cols,
-		Object:          raw,
+		Object:          realtime.Plain(raw),
 		MetadataOnly:    s.step.Fidelity == realtime.FidelityMetadata,
 	}
 	if st.parent.deps.RowsOnly {
-		rec.Object = nil
+		rec.Object = realtime.Packed{}
 	}
 	for _, ref := range obj.GetOwnerReferences() {
 		rec.OwnerUIDs = append(rec.OwnerUIDs, string(ref.UID))

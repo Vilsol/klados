@@ -1,5 +1,7 @@
 # Resource List UX Improvements Implementation Plan
 
+> **Status: a plan of 2026-05-14, kept as a record.** Built. Of the files that it names `ResourceList.svelte` is gone: the list is `ViewList` and `ViewTable` in `frontend/src/lib/realtime/components/`. Do not carry it out again.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Replace single-step column reorder + mixed-concern dropdown with header drag-reorder, a visibility-only column picker, pinned `Name` column, header/row right-click context menus, loading skeletons, and a smart empty state.

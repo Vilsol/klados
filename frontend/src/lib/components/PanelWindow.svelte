@@ -46,22 +46,30 @@
     // above only goes live after the transport registers it (a network round
     // trip). A single ready ping can race ahead of that and the reply is lost,
     // leaving us stuck on "Loading panel…". Re-announce until the data lands.
-    let attempts = 0;
-    Events.Emit("panel:ready", panelId);
-    const retry = setInterval(() => {
-      if (panelData || attempts >= 40) {
-        clearInterval(retry);
-        return;
-      }
-      attempts++;
-      Events.Emit("panel:ready", panelId);
-    }, 150);
+    announce();
 
     return () => {
       unsub();
       clearInterval(retry);
     };
   });
+
+  let unanswered = $state(false);
+  let retry: ReturnType<typeof setInterval> | undefined;
+  function announce() {
+    unanswered = false;
+    let attempts = 0;
+    Events.Emit("panel:ready", panelId);
+    retry = setInterval(() => {
+      if (panelData || attempts >= 40) {
+        clearInterval(retry);
+        unanswered = !panelData;
+        return;
+      }
+      attempts++;
+      Events.Emit("panel:ready", panelId);
+    }, 150);
+  }
 
   let contentEl = $state<HTMLDivElement | undefined>();
 
@@ -101,13 +109,18 @@
   <!-- Panel content -->
   <div class="flex-1 overflow-hidden" bind:this={contentEl}>
     {#if panelData}
-      {#if panelData.kind === 'logs' || panelData.kind === 'terminal'}
-        <LivePodPanel panel={panelData.kind} obj={panelData.obj} ctxName={panelData.ctxName} namespace={panelData.namespace} name={panelData.name} initialContainer={panelData.container ?? ''} {clusterGone} />
+      {#if panelData.kind === 'logs' || panelData.kind === 'terminal' || panelData.kind === 'terminal-pending'}
+        <LivePodPanel panel={panelData.kind === 'logs' ? 'logs' : 'terminal'} obj={panelData.obj} ctxName={panelData.ctxName} namespace={panelData.namespace} name={panelData.name} initialContainer={panelData.container ?? ''} {clusterGone} />
       {:else if panelData.kind === 'aggregate-logs'}
         <AggregateLogsPanel obj={panelData.obj} ctxName={panelData.ctxName} namespace={panelData.namespace} name={panelData.name} {clusterGone} />
       {:else if panelData.kind === 'yaml'}
         <LiveYamlEditor obj={panelData.obj} ctxName={panelData.ctxName} gvr={panelData.gvr} namespace={panelData.namespace} name={panelData.name} kind={panelData.resourceKind} {clusterGone} />
       {/if}
+    {:else if unanswered}
+      <div role="alert" class="flex flex-col items-center justify-center gap-2 h-full text-sm text-muted">
+        klados' main window did not answer. Its tab may be closed.
+        <button type="button" class="px-2.5 py-1 text-xs text-fg rounded border border-border hover:bg-surface-hover" onclick={announce}>Try again</button>
+      </div>
     {:else}
       <div class="flex items-center justify-center h-full text-sm text-muted">Loading panel...</div>
     {/if}

@@ -31,4 +31,5 @@ export const routes = {
   [routePatterns.list]: keyed(ViewListPage),
   [routePatterns.cluster]: keyed(ClusterOverview),
   "/c/:ctx/*": keyed(ClusterOverview),
+  "*": ClusterList,
 };

@@ -3,7 +3,6 @@ package store_test
 import (
 	"context"
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 
@@ -32,7 +31,7 @@ func payloadObjs(n int) []*unstructured.Unstructured {
 	var out []*unstructured.Unstructured
 	for i := range n {
 		o := realtimetest.Obj(fmt.Sprintf("u%d", i), "ns", fmt.Sprintf("p%d", i), "5", int64(i))
-		_ = unstructured.SetNestedField(o.Object, strings.Repeat("x", 2000), "spec", "payload")
+		_ = unstructured.SetNestedField(o.Object, noise(i, 2000), "spec", "payload")
 		out = append(out, o)
 	}
 	return out
@@ -42,7 +41,7 @@ func labelledMetaObjs(n int) []*unstructured.Unstructured {
 	var out []*unstructured.Unstructured
 	for i := range n {
 		o := realtimetest.MetaObj(fmt.Sprintf("u%d", i), "ns", fmt.Sprintf("p%d", i), "5")
-		o.SetLabels(map[string]string{"app": strings.Repeat("l", 400) + fmt.Sprint(i)})
+		o.SetLabels(map[string]string{"app": noise(i, 400)})
 		out = append(out, o)
 	}
 	return out
@@ -94,7 +93,7 @@ func TestTheOverlapOfTwoSweepsDoesNotLeaveAStoreRowsOnly(t *testing.T) {
 			realtimetest.Eventually(t, "first loaded", func() bool { return st.Len() == 30 })
 			meta, bare := st.Bytes(), st.Bytes()
 			for i := range 30 {
-				bare -= int64(len(st.Get(fmt.Sprintf("u%d", i)).Object))
+				bare -= int64(st.Get(fmt.Sprintf("u%d", i)).Object.Size())
 			}
 			limit := tc.limit(steady, meta, bare)
 			s.SetBudget(limit)
@@ -130,7 +129,7 @@ func TestTheOverlapOfTwoSweepsDoesNotLeaveAStoreRowsOnly(t *testing.T) {
 			if rowsOnly {
 				t.Fatalf("rows-only during the overlap (steady %d, limit %d)", steady, limit)
 			}
-			if r := st.Get("u0"); r == nil || r.Object == nil || r.MetadataOnly {
+			if r := st.Get("u0"); r == nil || r.Object.None() || r.MetadataOnly {
 				t.Fatal("the Store lost its objects")
 			}
 		})

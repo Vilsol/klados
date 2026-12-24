@@ -40,9 +40,7 @@ func (a *App) followPlugins(w *gui.Window) {
 	a.added.away = map[string]bool{}
 	a.plugins = plugins.Follow(a.ctx, a.b, func() {
 		a.sh.PluginsChanged()
-		if o := a.overlay; o.kind == overPalette && !o.palette.Only && !o.palette.ClustersOnly {
-			o.palette.SetCommands(a.offered(w))
-		}
+		a.reoffer(w)
 		a.changed(w)
 	})
 	a.createForms = func(gvr string) (out []createForm) {
@@ -346,8 +344,13 @@ func (a *App) operation(op services.Operation, seen func(), c *look.Colors) gui.
 		if op.Cancelling {
 			cancel.Label, cancel.Off = "Stopping…", "It stops after the step in progress"
 		}
-		head = append(head, cancel.View(c))
-		says := fmt.Sprintf("step %d", op.Steps)
+		if !op.Whole {
+			head = append(head, cancel.View(c))
+		}
+		says := "in progress"
+		if op.Steps > 0 || op.Fraction != nil {
+			says = fmt.Sprintf("step %d", op.Steps)
+		}
 		if op.Fraction != nil {
 			part := float32(min(max(*op.Fraction, 0), 1))
 			says = fmt.Sprintf("%d%%, %s", int(part*100+0.5), says)
@@ -360,7 +363,11 @@ func (a *App) operation(op services.Operation, seen func(), c *look.Colors) gui.
 		if op.Waits != "" {
 			content = append(content, wrapped("Waiting: "+panelview.Head(panelview.Plain(op.Waits), 300), c.Tones[toneWarn].Text, 12))
 		} else if op.Message != "" {
-			content = append(content, wrapped("The plugin says: "+panelview.Head(panelview.Plain(op.Message), 300), c.Fg, 12))
+			says := panelview.Head(panelview.Plain(op.Message), 300)
+			if op.Plugin != ui.App {
+				says = "The plugin says: " + says
+			}
+			content = append(content, wrapped(says, c.Fg, 12))
 		}
 	} else {
 		if seen != nil {

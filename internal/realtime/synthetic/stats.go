@@ -52,6 +52,14 @@ func (c *Cluster) Stats() map[string]RequestStats {
 	return out
 }
 
+// sent counts what was rendered and goes out: not all of it does with a label selector.
+func (ct *counter) sent(rendered *counter) {
+	if ct != nil {
+		ct.objects.Add(rendered.objects.Load())
+		ct.payload.Add(rendered.payload.Load())
+	}
+}
+
 // countingWriter counts what passes to w into n.
 type countingWriter struct {
 	w io.Writer

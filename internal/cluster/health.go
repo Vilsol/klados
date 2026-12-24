@@ -47,18 +47,9 @@ type ComponentHealth struct {
 	Message string       `json:"message"`
 }
 
-type NodeSummary struct {
-	Total              int  `json:"total"`
-	Ready              int  `json:"ready"`
-	NotReady           int  `json:"notReady"`
-	SchedulingDisabled int  `json:"schedulingDisabled"`
-	PermissionDenied   bool `json:"permissionDenied"`
-}
-
 type ClusterHealth struct {
 	APIServer  APIServerHealth   `json:"apiServer"`
 	Components []ComponentHealth `json:"components"`
-	Nodes      NodeSummary       `json:"nodes"`
 	CheckedAt  time.Time         `json:"checkedAt"`
 }
 
@@ -98,10 +89,10 @@ func CheckHealth(ctx context.Context, conn *Connection) ClusterHealth {
 		}
 	}
 
-	// Component statuses — deprecated API; 404 or empty = not exposed
+	// Component statuses — deprecated API; 404, 403 or empty = not exposed
 	csList, err := conn.Clientset.CoreV1().ComponentStatuses().List(ctx, metav1.ListOptions{})
 	if err != nil {
-		if errors.IsNotFound(err) || errors.IsMethodNotSupported(err) {
+		if errors.IsNotFound(err) || errors.IsMethodNotSupported(err) || errors.IsForbidden(err) {
 			health.Components = []ComponentHealth{}
 		} else {
 			if ctx.Err() == nil {
@@ -125,35 +116,6 @@ func CheckHealth(ctx context.Context, conn *Connection) ClusterHealth {
 				}
 			}
 			health.Components = append(health.Components, ch)
-		}
-	}
-
-	// Node readiness summary — 403 sets PermissionDenied, not an error state
-	nodeList, err := conn.Clientset.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
-	if err != nil {
-		if errors.IsForbidden(err) {
-			health.Nodes.PermissionDenied = true
-		} else if ctx.Err() == nil {
-			slox.Warn(ctx, "node list failed", "error", err)
-		}
-	} else {
-		health.Nodes.Total = len(nodeList.Items)
-		for _, node := range nodeList.Items {
-			if node.Spec.Unschedulable {
-				health.Nodes.SchedulingDisabled++
-			}
-			ready := false
-			for _, cond := range node.Status.Conditions {
-				if cond.Type == corev1.NodeReady && cond.Status == corev1.ConditionTrue {
-					ready = true
-					break
-				}
-			}
-			if ready {
-				health.Nodes.Ready++
-			} else {
-				health.Nodes.NotReady++
-			}
 		}
 	}
 

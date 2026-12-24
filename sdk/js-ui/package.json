@@ -14,5 +14,5 @@
     "svelte": "^5"
   },
   "keywords": ["klados", "plugin", "ui"],
-  "license": "MIT"
+  "license": "Apache-2.0"
 }

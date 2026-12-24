@@ -1,5 +1,7 @@
 # Resource List Column Improvements
 
+> **Status: a design of April 2026, built, kept as a record.** Since then: columns are dragged in the header, chosen in `ColumnPicker.svelte` and can be pinned (`docs/superpowers/specs/2026-05-14-resource-list-ux-design.md`); the list is `ViewList` and `ViewTable` in `frontend/src/lib/realtime/components/`, and the server computes, sorts and filters. The columns themselves are in `internal/resource/builtin.go`.
+
 ## Context
 
 The resource list view (`ResourceList.svelte`) displays Kubernetes resources in a virtualized grid. Columns are defined by `Descriptor` structs in Go (`builtin.go`) and rendered via CEL expressions. Currently columns are fixed-width or flex, cannot be resized, hidden, or reordered by the user. Many builtin GVRs are missing useful columns that `kubectl` shows by default. This spec covers two phases: column interaction infrastructure, then expanded builtin columns.

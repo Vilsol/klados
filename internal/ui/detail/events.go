@@ -61,7 +61,7 @@ func (h *Host) readEvents(l backend.List) {
 	win := l.Window(realtime.WindowRequest{Limit: most})
 	known, out := make(map[string]*Event, len(win.Records)), make([]Event, 0, len(win.Records))
 	for _, rec := range win.Records {
-		if rec == nil || rec.Object == nil {
+		if rec == nil || rec.Object.None() {
 			continue
 		}
 		e := h.known[rec.UID]
@@ -95,7 +95,7 @@ func EventOf(context string, rec *realtime.Record, served func(apiVersion, kind 
 			LastObservedTime string
 		}
 	}
-	_ = json.Unmarshal(rec.Object, &o) // what cannot be read is not shown
+	_ = json.Unmarshal(rec.Object.JSON(), &o) // what cannot be read is not shown
 	e := &Event{UID: rec.UID, Namespace: rec.Namespace, Warning: o.Type == "Warning", Reason: o.Reason, Message: o.Message, Count: cmp.Or(o.Series.Count, o.Count, 1), version: rec.Version}
 	// As the columns have them (enrichers.EventEnricher).
 	e.First = moment(o.FirstTimestamp, o.EventTime, o.Metadata.CreationTimestamp)

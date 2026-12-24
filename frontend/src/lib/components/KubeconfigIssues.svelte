@@ -2,6 +2,7 @@
   import {TriangleAlert} from "lucide-svelte";
   import {ApplyParkedState, DiscardParkedState, PreviewParkedState} from "$api/github.com/Vilsol/klados/internal/services/clusterservice.js";
   import {clusterStore, type KubeconfigIssues, type MergeSummary, type ParkedContext} from "$lib/stores/cluster.svelte";
+  import {visibleName} from "$lib/utils/visible";
   import {notificationStore} from "$lib/stores/notification.svelte";
   import {serverMessage} from "$lib/utils/errors";
 
@@ -138,11 +139,11 @@
           <div class="pt-2 border-t border-border space-y-3">
             <div class="font-medium text-fg">Settings kept from before context ids</div>
             {#each parked as p (p.name)}
-              <section class="space-y-1" aria-label={`Settings kept for ${p.name}`}>
+              <section class="space-y-1" aria-label={`Settings kept for ${visibleName(p.name)}`}>
                 <div class="font-medium text-fg">
-                  {p.name}
+                  {visibleName(p.name)}
                   {#if p.readOnly}
-                    <span class="ml-1 px-1 rounded bg-destructive/10 text-destructive">every context named {p.name} is read-only</span>
+                    <span class="ml-1 px-1 rounded bg-destructive/10 text-destructive">every context named {visibleName(p.name)} is read-only</span>
                   {/if}
                 </div>
                 <div class="text-muted">{p.reason} They apply to no context.</div>

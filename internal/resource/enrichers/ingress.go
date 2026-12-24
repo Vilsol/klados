@@ -1,7 +1,7 @@
 package enrichers
 
 import (
-	"fmt"
+	"strconv"
 	"strings"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -10,7 +10,7 @@ import (
 type IngressEnricher struct{}
 
 func (e *IngressEnricher) Enrich(_ string, obj *unstructured.Unstructured) error {
-	rules, _, _ := unstructured.NestedSlice(obj.Object, "spec", "rules")
+	rules, _, _ := nestedSlice(obj.Object, "spec", "rules")
 	var hosts []string
 	for _, r := range rules {
 		rm, ok := r.(map[string]any)
@@ -26,15 +26,15 @@ func (e *IngressEnricher) Enrich(_ string, obj *unstructured.Unstructured) error
 	svcName, _, _ := unstructured.NestedString(obj.Object, "spec", "defaultBackend", "service", "name")
 	defaultBackendDisplay := ""
 	if svcName != "" {
-		port := int64(0)
+		port, _, _ := unstructured.NestedString(obj.Object, "spec", "defaultBackend", "service", "port", "name")
 		rawPort, _, _ := unstructured.NestedFieldNoCopy(obj.Object, "spec", "defaultBackend", "service", "port", "number")
 		switch v := rawPort.(type) {
 		case int64:
-			port = v
+			port = strconv.FormatInt(v, 10)
 		case float64:
-			port = int64(v)
+			port = strconv.FormatInt(int64(v), 10)
 		}
-		defaultBackendDisplay = fmt.Sprintf("%s:%d", svcName, port)
+		defaultBackendDisplay = svcName + ":" + port
 	}
 	_ = unstructured.SetNestedField(obj.Object, defaultBackendDisplay, "status", "defaultBackendDisplay")
 

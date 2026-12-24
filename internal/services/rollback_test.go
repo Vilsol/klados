@@ -13,6 +13,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	kfake "k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 )
 
 const deployUID = types.UID("uid-deploy")
@@ -205,4 +206,34 @@ func TestRollbackToRevision_MissingRevision(t *testing.T) {
 
 	testza.AssertNotNil(t, svc.RollbackToRevision("ctx", "apps.v1.deployments", "default", "app", 2))
 	testza.AssertNotNil(t, svc.RollbackToRevision("ctx", "apps.v1.deployments", "default", "app", 0))
+}
+
+// A namespace can have thousands of replica sets, each with a pod template.
+func TestRevisions_OnlyThoseOfTheWorkloadAreRead(t *testing.T) {
+	const uid = types.UID("uid-set")
+	labels := map[string]string{"app": "web"}
+	selector := &metav1.LabelSelector{MatchLabels: labels}
+	meta := metav1.ObjectMeta{Name: "app", Namespace: "default", UID: uid}
+	rs := ownedRS("app-1", "1", nil, v1Template("h1"))
+	rs.Labels, rs.OwnerReferences[0].UID = labels, uid
+	cr := controllerRevision("app-1", uid, 1, newerTemplate())
+	cr.Labels = labels
+	svc, cs := newTestResourceService(rs, cr,
+		&appsv1.Deployment{ObjectMeta: meta, Spec: appsv1.DeploymentSpec{Selector: selector}},
+		&appsv1.StatefulSet{ObjectMeta: meta, Spec: appsv1.StatefulSetSpec{Selector: selector}},
+		&appsv1.DaemonSet{ObjectMeta: meta, Spec: appsv1.DaemonSetSpec{Selector: selector}})
+	for _, gvr := range []string{"apps.v1.deployments", "apps.v1.statefulsets", "apps.v1.daemonsets"} {
+		history, err := svc.GetRolloutHistory("ctx", gvr, "default", "app")
+		testza.AssertNoError(t, err)
+		testza.AssertLen(t, history, 1)
+		testza.AssertNoError(t, svc.RollbackToRevision("ctx", gvr, "default", "app", 1))
+	}
+	lists := 0
+	for _, a := range cs.Actions() {
+		if list, ok := a.(k8stesting.ListAction); ok {
+			lists++
+			testza.AssertEqual(t, "app=web", list.GetListRestrictions().Labels.String())
+		}
+	}
+	testza.AssertEqual(t, 6, lists)
 }

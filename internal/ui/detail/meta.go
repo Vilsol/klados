@@ -58,7 +58,7 @@ func MetaOf(rec *realtime.Record) Meta {
 	var o struct {
 		Metadata Meta `json:"metadata"`
 	}
-	if json.Unmarshal(rec.Object, &o) != nil {
+	if json.Unmarshal(rec.Object.JSON(), &o) != nil {
 		return Meta{} // stored without its JSON
 	}
 	kept := o.Metadata.Annotations[:0]

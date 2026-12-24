@@ -7,7 +7,7 @@ import (
 type ReplicaSetEnricher struct{}
 
 func (e *ReplicaSetEnricher) Enrich(_ string, obj *unstructured.Unstructured) error {
-	owners, _, _ := unstructured.NestedSlice(obj.Object, "metadata", "ownerReferences")
+	owners, _, _ := nestedSlice(obj.Object, "metadata", "ownerReferences")
 	ownerDisplay := "<none>"
 	if len(owners) > 0 {
 		if m, ok := owners[0].(map[string]any); ok {

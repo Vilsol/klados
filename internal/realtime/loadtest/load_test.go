@@ -56,6 +56,10 @@ var (
 )
 
 func TestMain(m *testing.M) {
+	if spec := os.Getenv(apiEnv); spec != "" {
+		serveAPI(spec)
+		return
+	}
 	goEnv = captureGoEnv()
 	testenv.Main(m)
 }

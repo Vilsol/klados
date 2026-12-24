@@ -40,6 +40,8 @@ type Operation struct {
 	Message  string   `json:"message,omitzero"`
 	// Waits is why it does not go on now.
 	Waits string `json:"waits,omitzero"`
+	// Whole: it cannot be cancelled, as it would leave things half changed.
+	Whole bool `json:"whole,omitzero"`
 	// Cancelling: it stops when the step in progress is done.
 	Cancelling bool `json:"cancelling,omitzero"`
 	// Did is what it changed by now.
@@ -69,6 +71,8 @@ type operation struct {
 	// Of klados' own: cancel has it stop, and ended is for its result.
 	cancel func()
 	ended  func(ActionResult)
+	// log is what it printed.
+	log string
 }
 
 // Operations are those that run and the last that ended, the newest first. The
@@ -87,15 +91,18 @@ func (s *PluginService) Operations() []Operation {
 // plugin is told, and may undo what is half done. An error says that no such
 // operation is known; of one that ended it says nothing.
 func (s *PluginService) CancelOperation(id string) error {
-	known, cancel := false, func() { s.operations.engine.Cancel(id) }
+	known, whole, cancel := false, false, func() { s.operations.engine.Cancel(id) }
 	s.changeOperation(id, func(op *operation) {
-		if known = true; op.cancel != nil {
+		if known, whole = true, op.Whole; op.cancel != nil {
 			cancel = op.cancel
 		}
-		op.Cancelling = op.Status == ActionRunning
+		op.Cancelling = op.Status == ActionRunning && !whole
 	})
 	if !known {
 		return errors.New("this operation is not known any more")
+	}
+	if whole {
+		return errors.New("this cannot be cancelled: it would leave things half changed")
 	}
 	cancel()
 	return nil

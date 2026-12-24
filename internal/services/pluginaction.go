@@ -302,6 +302,8 @@ type checkedAction struct {
 	writes *plugin.Writes
 	// drain is what one would do.
 	drain *DrainPlan
+	// helmTests are the hooks of a release that its tests run.
+	helmTests []string
 }
 
 const (
@@ -457,8 +459,9 @@ func checkFailure(err error) ActionResult {
 func (s *PluginService) runAction(ctx context.Context, req *ActionRequest, inv *invocation, c *checkedAction) (ActionResult, *actionOffer) {
 	// Whoever confirms gets no more than what they were asked: without that
 	// question, even what needs none is asked.
-	// The plugin's code may change more than its template says.
-	runsCode := c.mutates && c.act.Kind == "command"
+	// The plugin's code may change more than its template says. klados' own does not,
+	// and its templates ask (package builtin's tests).
+	runsCode := c.mutates && c.act.Kind == "command" && c.plugin != ui.App
 	needs := c.act.Confirm != nil || c.asked || c.foreign || runsCode || req.Confirms != ""
 	token := c.token()
 	switch {

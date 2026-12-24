@@ -192,7 +192,7 @@ func (e *bfEnv) consistent() {
 	e.t.Helper()
 	for _, r := range e.records() {
 		obj := &unstructured.Unstructured{}
-		testza.AssertNoError(e.t, obj.UnmarshalJSON(r.Object))
+		testza.AssertNoError(e.t, obj.UnmarshalJSON(r.Object.JSON()))
 		want := e.proj.Project(e.key.Context, e.key.GVR, r.Columns, obj, nil)
 		if !reflect.DeepEqual(want, r.Cells) {
 			e.t.Fatalf("%s: cells %v, a full projection gives %v (ids %v)", r.UID, r.Cells, want, r.Columns.IDs)

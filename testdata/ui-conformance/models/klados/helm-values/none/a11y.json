@@ -1,0 +1,13 @@
+[
+  {"role":"group","name":"Revision","children":[
+    "Revision",
+    {"role":"combobox","name":"Revision","expanded":false,"required":true,"children":[
+      "2 · Superseded · web 1.2.0"
+    ]}
+  ]},
+  {"role":"group","name":"With the chart's defaults","children":[
+    {"role":"switch","name":"With the chart's defaults","checked":false},
+    "With the chart's defaults"
+  ]},
+  "This revision was given no values: it has the defaults of its chart"
+]

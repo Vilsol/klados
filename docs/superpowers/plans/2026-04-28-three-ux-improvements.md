@@ -1,5 +1,7 @@
 # Three UX Improvements — Implementation Plan
 
+> **Status: a plan of 2026-04-28, kept as a record.** Built. The bulk dialog is `ViewBulkDialog.svelte` now. Do not carry it out again.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Surface CRDs in CTRL+K palette, make the left sidebar resizable, and add a force-delete option to the bulk-delete dialog.

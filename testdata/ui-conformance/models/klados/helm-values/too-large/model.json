@@ -1,0 +1,97 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "helm-values",
+  "label": "Values",
+  "blocks": [
+    {
+      "t": "form",
+      "k": "0",
+      "id": "of",
+      "layout": "grid",
+      "inputs": [
+        {
+          "t": "input",
+          "k": "0:revision",
+          "id": "revision",
+          "type": "select",
+          "label": "Revision",
+          "value": "3",
+          "required": true,
+          "options": [
+            {
+              "value": "4",
+              "label": "4 · Deployed · web 1.4.0"
+            },
+            {
+              "value": "3",
+              "label": "3 · Failed · web 1.3.0"
+            },
+            {
+              "value": "2",
+              "label": "2 · Superseded · web 1.2.0"
+            },
+            {
+              "value": "1",
+              "label": "1 · Superseded · web 1.0.0"
+            }
+          ]
+        },
+        {
+          "t": "input",
+          "k": "0:computed",
+          "id": "computed",
+          "type": "toggle",
+          "label": "With the chart's defaults"
+        }
+      ],
+      "live": true,
+      "inputRev": 1
+    },
+    {
+      "t": "group",
+      "k": "1",
+      "blocks": [
+        {
+          "t": "text",
+          "k": "1.0",
+          "text": "This revision is too large to be here. Show its values to read them"
+        },
+        {
+          "t": "group",
+          "k": "1.2",
+          "blocks": [
+            {
+              "t": "text",
+              "k": "1.2.0",
+              "text": "Values may hold passwords, so they are hidden until you ask for them",
+              "tone": "neutral"
+            },
+            {
+              "t": "actions",
+              "k": "1.2.1",
+              "align": "start",
+              "actions": [
+                {
+                  "t": "action",
+                  "k": "1.2.1:show",
+                  "id": "show",
+                  "label": "Show values",
+                  "kind": "dialog",
+                  "intent": "default",
+                  "icon": "eye",
+                  "mutates": false,
+                  "dialog": "shown",
+                  "params": {
+                    "of": "values",
+                    "revision": "3"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

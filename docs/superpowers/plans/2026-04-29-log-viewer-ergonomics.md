@@ -1,5 +1,7 @@
 # Log Viewer Ergonomics Implementation Plan
 
+> **Status: a plan of 2026-04-29, kept as a record.** Built: `packages/ui/src/lib/VirtualLogViewer.svelte`. Do not carry it out again.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Fix two visual bugs in `VirtualLogViewer` and add ergonomic search features (substring highlighting, match counter, current-match emphasis, invalid-regex feedback, case-sensitive toggle, keyboard shortcuts, filter mode, floating jump-to-bottom, debounced search).

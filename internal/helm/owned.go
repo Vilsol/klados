@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/Vilsol/slox"
 	"sigs.k8s.io/yaml"
@@ -20,9 +21,28 @@ type resourceGetter interface {
 	// matching the label selector and returns each as an unstructured map.
 	ListByLabel(ctx context.Context, contextName, gvr, namespace, labelSelector string) ([]map[string]any, error)
 
-	// KnownGVRs returns every namespaced GVR known to the cluster's discovery
-	// for use when "scan all" is requested.
-	KnownGVRs(contextName string) []string
+	// Kinds are those that the cluster serves, none if it cannot be asked.
+	Kinds(contextName string) []Kind
+}
+
+// Kind is a kind that a cluster serves.
+type Kind struct {
+	GVR, Kind  string
+	Namespaced bool
+}
+
+// eachOf runs fn for all of items, a few at a time.
+func eachOf[T any](items []T, fn func(*T)) {
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, 8)
+	for i := range items {
+		slots <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			fn(&items[i])
+		})
+	}
+	wg.Wait()
 }
 
 // OwnedRef is a single resource owned by a Helm release.
@@ -34,6 +54,8 @@ type OwnedRef struct {
 	Name           string
 	ResourcePolicy string
 	Exists         bool
+	// Unknown: the cluster did not say whether it exists.
+	Unknown bool
 }
 
 // defaultLabelScanGVRs is the bounded set walked by the label-fallback pass.
@@ -77,71 +99,73 @@ func OwnedBy(obj map[string]any, releaseNamespace, releaseName string) bool {
 // injected resourceGetter.
 //
 // If scanAll is true, the label-fallback pass walks every namespaced GVR
-// reported by resourceGetter.KnownGVRs instead of the bounded default set.
+// the cluster serves instead of the bounded default set.
 func (b *Backend) GetOwnedResources(
 	ctx context.Context,
 	contextName, namespace, releaseName string,
 	scanAll bool,
 	getter resourceGetter,
 ) ([]OwnedRef, error) {
-	hist, err := b.GetHistory(ctx, contextName, namespace, releaseName)
+	rel, err := b.releaseAtRevision(ctx, contextName, namespace, releaseName, 0)
 	if err != nil {
 		return nil, err
 	}
-	if len(hist) == 0 {
-		return nil, fmt.Errorf("%w: %s/%s", ErrReleaseNotFound, namespace, releaseName)
-	}
+	refs := parseManifest(rel.Manifest, namespace)
 
-	// Re-fetch the secrets to pull the manifest for the latest revision.
-	secrets, _, err := b.secretLister.ListSecrets(ctx, contextName, namespace, "", "name="+releaseName)
-	if err != nil {
-		return nil, fmt.Errorf("helm owned: %w", err)
+	kinds := getter.Kinds(contextName)
+	served := make(map[string]Kind, len(kinds))
+	for _, k := range kinds {
+		served[k.GVR[:max(strings.LastIndex(k.GVR, "."), 0)]+"|"+k.Kind] = k
 	}
-	flat, err := ReassembleContinuation(secrets)
-	if err != nil {
-		flat = secrets
-	}
-	var manifest string
-	latestRev := hist[0].Number
-	for i := range flat {
-		rel, err := DecodeRelease(&flat[i])
-		if err != nil {
-			continue
-		}
-		if rel.Version == latestRev {
-			manifest = rel.Manifest
-			break
-		}
-	}
-
-	refs := parseManifest(manifest, namespace)
-
-	// Existence check for manifest refs.
 	for i := range refs {
-		ok, err := getter.Exists(ctx, contextName, refs[i].GVR, refs[i].Namespace, refs[i].Name)
-		if err != nil {
-			slox.Warn(ctx, "helm owned: existence check failed", "gvr", refs[i].GVR, "name", refs[i].Name, "err", err)
-			continue
+		gvr := refs[i].GVR
+		if k, ok := served[gvr[:strings.LastIndex(gvr, ".")]+"|"+refs[i].Kind]; ok {
+			refs[i].GVR = k.GVR
+			if !k.Namespaced {
+				refs[i].Namespace = ""
+			}
 		}
-		refs[i].Exists = ok
 	}
+
+	eachOf(refs, func(ref *OwnedRef) {
+		ok, err := getter.Exists(ctx, contextName, ref.GVR, ref.Namespace, ref.Name)
+		if err != nil {
+			slox.Warn(ctx, "helm owned: existence check failed", "gvr", ref.GVR, "name", ref.Name, "err", err)
+		}
+		ref.Exists, ref.Unknown = ok, err != nil
+	})
 
 	// Label-fallback pass.
 	scanGVRs := defaultLabelScanGVRs
 	if scanAll {
-		scanGVRs = getter.KnownGVRs(contextName)
+		scanGVRs = nil
+		for _, k := range kinds {
+			if k.Namespaced {
+				scanGVRs = append(scanGVRs, k.GVR)
+			}
+		}
 	}
 	seen := map[string]bool{}
 	for _, r := range refs {
 		seen[r.GVR+"|"+r.Namespace+"|"+r.Name] = true
 	}
-	for _, gvr := range scanGVRs {
-		items, err := getter.ListByLabel(ctx, contextName, gvr, namespace, ManagedBySelector)
-		if err != nil {
-			slox.Warn(ctx, "helm owned: label scan failed", "gvr", gvr, "err", err)
-			continue
+	type scan struct {
+		gvr   string
+		items []map[string]any
+	}
+	scans := make([]scan, len(scanGVRs))
+	for i, gvr := range scanGVRs {
+		scans[i].gvr = gvr
+	}
+	eachOf(scans, func(s *scan) {
+		var err error
+		if s.items, err = getter.ListByLabel(ctx, contextName, s.gvr, namespace, ManagedBySelector); err != nil {
+			slox.Warn(ctx, "helm owned: label scan failed", "gvr", s.gvr, "err", err)
 		}
-		for _, obj := range items {
+	})
+	for _, s := range scans {
+		gvr := s.gvr
+		for _, obj := range s.items {
 			if !OwnedBy(obj, namespace, releaseName) {
 				continue
 			}
@@ -237,9 +261,8 @@ func parseManifest(manifest, defaultNS string) []OwnedRef {
 	return out
 }
 
-// splitYAMLDocs splits a manifest on lines that consist solely of "---"
-// (optionally with leading/trailing whitespace). It strips empty and
-// comment-only documents.
+// splitYAMLDocs splits a manifest at its "---". One that is indented is in a text
+// of a document. It strips empty and comment-only documents.
 func splitYAMLDocs(manifest string) []string {
 	lines := strings.Split(manifest, "\n")
 	var docs []string
@@ -262,9 +285,9 @@ func splitYAMLDocs(manifest string) []string {
 		}
 	}
 	for _, l := range lines {
-		if strings.TrimSpace(l) == "---" {
+		if rest, ok := strings.CutPrefix(l, "---"); ok && (rest == "" || strings.ContainsRune(" \t\r", rune(rest[0]))) {
 			flush()
-			continue
+			l = rest // a comment, or the document itself
 		}
 		cur = append(cur, l)
 	}
@@ -273,8 +296,8 @@ func splitYAMLDocs(manifest string) []string {
 }
 
 // apiVersionKindToGVR maps (apiVersion, kind) into the klados dot-separated
-// GVR. Resource pluralisation uses a naive English heuristic; consumers
-// (resource engine) can normalise via REST mapper later.
+// GVR, guessing the plural: GetOwnedResources corrects it for what the cluster
+// serves.
 func apiVersionKindToGVR(apiVersion, kind string) string {
 	group := ""
 	version := apiVersion
@@ -288,7 +311,6 @@ func apiVersionKindToGVR(apiVersion, kind string) string {
 	return fmt.Sprintf("%s.%s.%s", group, version, pluralise(strings.ToLower(kind)))
 }
 
-// TODO: replace with REST mapper normalisation when Phase 2 wires the real engine.
 func pluralise(s string) string {
 	switch {
 	case strings.HasSuffix(s, "s"), strings.HasSuffix(s, "x"), strings.HasSuffix(s, "ch"), strings.HasSuffix(s, "sh"):

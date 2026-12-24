@@ -1,5 +1,7 @@
 # PVC Volume Browser Implementation Plan
 
+> **Status: a plan of 2026-04-19, kept as a record.** Built: `internal/volumebrowser`, `VolumeBrowserDialog.svelte`. How pods of other klados are told from leftovers came later (`sessions.go`). Do not carry it out again.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add a one-click "Browse Volume" action that spawns a helper Pod with any PVC mounted, opens its detail drawer, and attaches a bottom-panel terminal when the Pod is ready — handling RWO node affinity transparently.

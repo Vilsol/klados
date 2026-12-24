@@ -1,5 +1,7 @@
 # Pod Containers Column Implementation Plan
 
+> **Status: a plan of 2026-08-01, kept as a record.** Built: `internal/resource/enrichers/pod_containers.go`, `CellContainers.svelte`. Do not carry it out again.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add a Containers column to the pod list rendering one small coloured square per container, encoding eight derived states, with hover tooltips and click-to-logs.

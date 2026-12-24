@@ -1,0 +1,38 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "helm-manifest",
+  "label": "Manifest",
+  "blocks": [
+    {
+      "t": "form",
+      "k": "0",
+      "id": "of",
+      "layout": "grid",
+      "inputs": [
+        {
+          "t": "input",
+          "k": "0:revision",
+          "state": "pending",
+          "id": "revision",
+          "type": "select",
+          "label": "Revision",
+          "disabled": true
+        }
+      ],
+      "live": true,
+      "inputRev": 0
+    },
+    {
+      "t": "group",
+      "k": "1",
+      "blocks": [
+        {
+          "t": "text",
+          "k": "1.0",
+          "state": "pending"
+        }
+      ]
+    }
+  ]
+}

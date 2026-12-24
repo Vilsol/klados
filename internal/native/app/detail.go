@@ -133,7 +133,11 @@ func (a *App) showPage(w *gui.Window) {
 	if o.Detail.Descriptor == nil {
 		return
 	}
+	known := p.tabs != nil
 	p.tabs = a.pluginTabs(p, a.tabsOf(o.Detail.Descriptor))
+	if !known {
+		a.reoffer(w)
+	}
 	if p.banner == nil && len(o.Detail.Descriptor.DetailPanels) > 0 && o.ID.GVR != events.GVR {
 		p.banner = a.openPanelIn(bannerSlot, p, detail.Tab{ID: builtin.Banner(o.ID.GVR), Label: "Diagnosis", Plugin: ui.App}, fmt.Sprintf("object:%d-banner", p.n))
 	}

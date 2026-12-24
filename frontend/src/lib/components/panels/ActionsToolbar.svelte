@@ -1,4 +1,5 @@
 <script lang="ts">
+  import {onDestroy} from "svelte";
   import {Dialog} from "bits-ui";
   import {
     DeleteResource,
@@ -63,7 +64,8 @@
   // The dialog takes the replica count when it opens and then leaves the
   // input alone; a change in the cluster meanwhile is shown next to it.
   const currentReplicas = $derived<number>(obj.spec?.replicas ?? 1);
-  let scaleReplicas = $state<number>(1);
+  // null while the input is empty, which the server would take for 0.
+  let scaleReplicas = $state<number | null>(1);
   let scaleOpenedWith = $state<number>(1);
 
   function openScale() {
@@ -106,13 +108,24 @@
     busy = v;
   };
 
+  // Not once the user is elsewhere: a delete can wait for its cluster.
+  let gone = false;
+  onDestroy(() => {
+    gone = true;
+  });
+  const leave = () => {
+    if (!gone) {
+      push(paths.list(ctxName, gvr));
+    }
+  };
+
   const doDelete = () =>
     withBusy(
       setBusy,
       () => DeleteResource(ctxName, gvr, namespace, name),
       `Deleted ${name}`,
       "Delete failed",
-      () => push(paths.list(ctxName, gvr)),
+      leave,
     );
 
   const doForceDelete = () =>
@@ -121,8 +134,10 @@
       () => ForceDeleteResource(ctxName, gvr, namespace, name),
       `Force deleted ${name}`,
       "Force delete failed",
-      () => push(paths.list(ctxName, gvr)),
+      leave,
     );
+
+  const scaleValid = $derived(scaleReplicas !== null && Number.isInteger(scaleReplicas) && scaleReplicas >= 0);
 
   const doScale = () =>
     withBusy(
@@ -153,7 +168,7 @@
       () => DeleteJobCascade(ctxName, namespace, name),
       `Deleted ${name} (cascade)`,
       "Delete failed",
-      () => push(paths.list(ctxName, gvr)),
+      leave,
     );
 
   const doDeleteJobOrphan = () =>
@@ -162,7 +177,7 @@
       () => DeleteJobOrphan(ctxName, namespace, name),
       `Deleted ${name} (orphan)`,
       "Delete failed",
-      () => push(paths.list(ctxName, gvr)),
+      leave,
     );
 
   const doTriggerCronJob = () => withBusy(setBusy, () => TriggerCronJob(ctxName, namespace, name), `Triggered ${name}`, "Trigger failed");
@@ -452,7 +467,7 @@
         <button
           type="button"
           onclick={doScale}
-          disabled={busy}
+          disabled={busy || !scaleValid}
           class="px-3 py-1.5 text-sm rounded bg-accent text-accent-fg hover:opacity-90 transition-opacity disabled:opacity-50"
         >
           {busy ? 'Scaling…' : 'Scale'}

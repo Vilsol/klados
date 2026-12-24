@@ -1,7 +1,7 @@
 package store
 
 import (
-	"encoding/json"
+	"hash/maphash"
 	"slices"
 	"strings"
 	"time"
@@ -10,6 +10,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/realtime/objectjson"
 )
 
 const lastApplied = "kubectl.kubernetes.io/last-applied-configuration"
@@ -63,25 +64,35 @@ func blank(obj map[string]any, field string) int {
 
 // internMax bounds an interner; past it the tables restart, so values no
 // longer in use cannot accumulate. Records keep the strings they hold.
-const internMax = 1 << 16
+const internMax = 1 << 14
 
 // interner deduplicates the strings and label sets many Records share
 // (namespaces, label keys and values, owner UIDs, status cells). Each ingest
 // worker owns one, so it needs no lock.
 type interner struct {
-	strs   map[string]string
-	maps   map[string]map[string]string
+	strs map[string]string
+	// By the hash of their text.
+	maps   map[uint64]map[string]string
 	owners map[string][]string
-	key    strings.Builder
+	key    []byte
 	keys   []string
+	// Reads stored objects again; made at the first.
+	objects *objectjson.Decoder
 }
 
 func newInterner() *interner {
-	return &interner{strs: map[string]string{}, maps: map[string]map[string]string{}, owners: map[string][]string{}}
+	return &interner{strs: map[string]string{}, maps: map[uint64]map[string]string{}, owners: map[string][]string{}}
+}
+
+func (in *interner) decode(raw []byte) (map[string]any, error) {
+	if in.objects == nil {
+		in.objects = &objectjson.Decoder{}
+	}
+	return in.objects.Object(raw)
 }
 
 func (in *interner) str(s string) string {
-	if s == "" || len(s) > 128 {
+	if s == "" || len(s) > 256 {
 		return s
 	}
 	if v, ok := in.strs[s]; ok {
@@ -117,15 +128,14 @@ func (in *interner) stringMap(v any) map[string]string {
 		return out
 	}
 	slices.Sort(in.keys)
-	in.key.Reset()
+	in.key = in.key[:0]
 	for _, k := range in.keys {
 		s, _ := m[k].(string)
-		in.key.WriteString(k)
-		in.key.WriteByte(0)
-		in.key.WriteString(s)
-		in.key.WriteByte(0)
+		in.key = append(append(in.key, k...), 0)
+		in.key = append(append(in.key, s...), 0)
 	}
-	if shared, ok := in.maps[in.key.String()]; ok {
+	hash := maphash.Bytes(internSeed, in.key)
+	if shared, ok := in.maps[hash]; ok && sameText(shared, m) {
 		return shared
 	}
 	out := make(map[string]string, len(m))
@@ -134,10 +144,22 @@ func (in *interner) stringMap(v any) map[string]string {
 		out[in.str(k)] = in.str(s)
 	}
 	if len(in.maps) >= internMax {
-		in.maps = map[string]map[string]string{}
+		in.maps = map[uint64]map[string]string{}
 	}
-	in.maps[in.key.String()] = out
+	in.maps[hash] = out
 	return out
+}
+
+var internSeed = maphash.MakeSeed()
+
+func sameText(a map[string]string, b map[string]any) bool {
+	for k, v := range b {
+		s, _ := v.(string)
+		if have, ok := a[k]; !ok || have != s {
+			return false
+		}
+	}
+	return len(a) == len(b)
 }
 
 func (in *interner) ownerUIDs(v any) []string {
@@ -173,8 +195,8 @@ func (in *interner) ownerUIDs(v any) []string {
 
 func (in *interner) cells(cells []realtime.Cell) []realtime.Cell {
 	for i, c := range cells {
-		if c.Kind() == realtime.CellString && len(c.Str()) <= 64 {
-			cells[i] = realtime.StringCell(in.str(c.Str()))
+		if c.Kind() == realtime.CellString && len(c.Str()) <= 64 || c.Kind() == realtime.CellJSON {
+			cells[i] = c.WithStr(in.str(c.Str()))
 		}
 	}
 	return cells
@@ -196,17 +218,17 @@ func (in *interner) identity(rec *realtime.Record, obj map[string]any) {
 // build turns an object the Store now owns into a Record against cols: strip,
 // serialise the stripped object (before the Projector's enrichers write into
 // it), then project. ws, while debug logging is on, collects the times.
-func build(key realtime.SourceKey, gr schema.GroupResource, obj *unstructured.Unstructured, cols *realtime.ColumnSet, proj realtime.Projector, partial *realtime.Partial, in *interner, ws *workerStats) *realtime.Record {
+func build(key realtime.SourceKey, gr schema.GroupResource, obj *unstructured.Unstructured, cols *realtime.ColumnSet, proj realtime.Projector, partial *realtime.Partial, in *interner, pk *packer, ws *workerStats) *realtime.Record {
 	var t time.Time
 	if ws != nil {
 		t = time.Now()
 	}
 	secretValues := strip(gr, obj.Object)
-	raw, err := json.Marshal(obj.Object)
-	if err != nil {
-		raw = nil
+	rec := &realtime.Record{Columns: cols, MetadataOnly: partial != nil}
+	raw, err := pk.json(obj.Object)
+	if err == nil {
+		rec.Object = pk.pack(raw)
 	}
-	rec := &realtime.Record{Columns: cols, Object: raw, MetadataOnly: partial != nil}
 	in.identity(rec, obj.Object)
 	if ws == nil {
 		rec.Cells = in.cells(proj.Project(key.Context, key.GVR, cols, obj, partial))
@@ -218,18 +240,6 @@ func build(key realtime.SourceKey, gr schema.GroupResource, obj *unstructured.Un
 	ws.built(prep, time.Since(t), secretValues, len(raw))
 	rec.Cells = in.cells(cells)
 	return rec
-}
-
-// decode parses stored object bytes back into an object to project.
-func decode(raw []byte) (*unstructured.Unstructured, error) {
-	obj := &unstructured.Unstructured{}
-	if err := obj.UnmarshalJSON(raw); err != nil {
-		obj.Object = nil
-		if err := json.Unmarshal(raw, &obj.Object); err != nil {
-			return nil, err
-		}
-	}
-	return obj, nil
 }
 
 // Size estimate per Record (section 3.3): the Record struct, its index
@@ -244,7 +254,7 @@ func estimate(r *realtime.Record) int64 {
 	if r == nil {
 		return 0
 	}
-	n := recordOverhead + len(r.UID) + len(r.Name) + len(r.ResourceVersion) + cellSize*len(r.Cells) + len(r.Object)
+	n := recordOverhead + len(r.UID) + len(r.Name) + len(r.ResourceVersion) + cellSize*len(r.Cells) + r.Object.Size()
 	n += mapEntrySize * (len(r.Labels) + len(r.Annotations))
 	for _, c := range r.Cells {
 		if k := c.Kind(); k == realtime.CellString || k == realtime.CellJSON {

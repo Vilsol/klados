@@ -23,7 +23,7 @@ func TestBackfillEndsOverAnObjectThatDoesNotDecode(t *testing.T) {
 	realtimetest.Eventually(t, "loaded", func() bool { return st.Len() == 2 })
 	st.wait(st.barrier(func(*tx) {
 		cp := *st.byUID["u1"]
-		cp.Object = []byte("{")
+		cp.Object = realtime.Plain([]byte("{"))
 		st.byUID["u1"], st.byName[nsName{"", "p1"}] = &cp, &cp
 	}))
 	st.requestBackfill(true, nil)

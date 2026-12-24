@@ -1,7 +1,7 @@
 import {fireEvent, render, screen, waitFor} from "@testing-library/svelte";
 import type {Component} from "svelte";
 import {push, router} from "svelte-spa-router";
-import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from "vitest";
+import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {ErrorCode, PanelStatus, SubKind} from "../../../../gen/klados/v1/realtime_pb";
 import {FakeScheduler, type FakeSession, FakeServer, tick} from "$lib/realtime/__tests__/fake";
 import {rows, ScriptedView} from "$lib/realtime/__tests__/scripted-view";
@@ -35,7 +35,8 @@ function entry(slot: string, id: string, over: Partial<TemplateEntry> = {}): Tem
 }
 
 // The chunk that the app loads with the first panel.
-beforeAll(() => import("../index"), 120_000);
+// Loaded here, where no test or hook has to be done in time.
+await import("../index");
 
 let client: RealtimeClient;
 let session: FakeSession;

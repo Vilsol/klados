@@ -21,12 +21,14 @@ the next.
   plugins are off, as in the native client.
 - **What they may do** besides reading what the user may is a list in
   `builtin.go` (`writes`, `panels`, `Commands`): now to patch labels and annotations
-  (the overview, of any kind), to open the port-forward dialog, logs and a shell, and
-  to drain a node. Their actions run through RunAction with the checks and the
+  (the overview, of any kind), to open the port-forward dialog, logs and a shell,
+  to drain a node, and to roll back, uninstall and test a Helm release. Their actions run through RunAction with the checks and the
   question of a plugin's (`docs/PLUGIN_UI.md`, 4.10.5). A template that needs more
   adds a line there, which is what a reviewer looks at. A command, or a data
-  function (`Functions`), is Go in `internal/services/pluginaction_drain.go`, where a
-  plugin has a module (`docs/PLUGIN_UI.md`, 6.3.1).
+  function (`Functions`), is Go in `internal/services/pluginaction_drain.go` and
+  `pluginaction_helm.go`, where a plugin has a module (`docs/PLUGIN_UI.md`, 6.3.1).
+  A command that changes a cluster has a `confirm` or is the submit of a dialog:
+  klados asks nothing more about its own.
 - **Protection.** No manifest can have the name `@klados`, and the gate and
   RunAction ask klados' own set before anything on disk. A plugin's tab of the same `id`
   stands beside klados' own and never in its place. The rule of 9.4, by which a
@@ -149,6 +151,13 @@ the next.
   already. Any other is computed from the first look at the template until klados ends
   (`ownCells`). A count leads to its rows with `search: "column:status=…"`, so the column
   has to exist, hidden if need be.
+- **What is read on a click** (the values of a release in `helm-values.yaml`, a plan in
+  `helm-history.yaml`) is a dialog with a data source that reads its `params`. In the
+  panel itself they are empty, so the source has a `when`. A source cannot read the
+  `input` of a live form: give it all that can be chosen, and choose in a `let` beside
+  the form.
+- **`self` is the object as the store has it**, without what an enricher adds
+  (`status.statusDisplay`): that is for cells.
 - **The first of a list** with work in it: `repeat: "[?(…).first()]"` has the larger
   budget and an item to name (`crd.yaml`).
 - **One block that holds everything**, as a `repeat` at the top, is dropped whole

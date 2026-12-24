@@ -7,6 +7,7 @@ import type {Descriptor} from "$api/github.com/Vilsol/klados/internal/resource/i
 import {generateDescriptor} from "./generator";
 
 const log = getLogger("registry");
+const LOAD_RETRY_MS = 2000;
 import {setRegistryLoaded} from "./loaded.svelte";
 
 export type RenderType = "text" | "badge" | "age" | "progress" | "controlledBy" | "containers" | "plugin" | "template";
@@ -52,6 +53,8 @@ export interface DescriptorDef {
   detailPanels: string[];
   actions: ActionDef[];
   clusterScoped?: boolean;
+  /** klados makes its objects of others: nobody creates one. */
+  isVirtual?: boolean;
   /** The plugin whose descriptor the columns are from, and whether the user has klados' own instead. */
   columnsOf?: {plugin: string; kladosInstead: boolean};
 }
@@ -80,6 +83,7 @@ class DescriptorRegistry {
           kind: d.kind ?? "",
           gvr,
           clusterScoped: d.clusterScoped ?? false,
+          isVirtual: d.isVirtual,
           columns: (d.columns ?? []).map((c) => ({
             name: c.name ?? "",
             expr: c.expr ?? "",
@@ -105,6 +109,7 @@ class DescriptorRegistry {
       await this.mergePluginDescriptors();
     } catch (e) {
       log.error("Failed to load descriptors", {error: String(e)});
+      setTimeout(() => void this.load(), LOAD_RETRY_MS);
     } finally {
       setRegistryLoaded();
     }

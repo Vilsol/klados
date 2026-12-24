@@ -11,7 +11,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"sort"
 	"sync"
@@ -68,8 +67,18 @@ type Resolved struct {
 // manifestV1 is the repository's schemas/manifest.v1.json, read from the
 // source tree so the spike never validates against a stale copy.
 func manifestV1() ([]byte, error) {
-	_, self, _, _ := runtime.Caller(0)
-	return os.ReadFile(filepath.Join(filepath.Dir(self), "..", "..", "..", "schemas", "manifest.v1.json"))
+	return os.ReadFile(filepath.Join(Spike(), "..", "..", "schemas", "manifest.v1.json"))
+}
+
+// Spike is the folder spikes/pluginui, in or below which everything of it runs.
+func Spike() string {
+	dir, _ := os.Getwd()
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "plugins", "gallery.go")); err == nil || dir == filepath.Dir(dir) {
+			return dir
+		}
+		dir = filepath.Dir(dir)
+	}
 }
 
 var manifestSchema = sync.OnceValues(func() (*jsonschema.Schema, error) {

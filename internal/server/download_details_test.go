@@ -62,7 +62,7 @@ func TestViewExport_IsDemandAndWaitsForDetails(t *testing.T) {
 func TestViewExport_CountsMetadataOnlyRecords(t *testing.T) {
 	views := realtimetest.NewViews()
 	rowsOnly := realtimetest.Rec("u3", "c", 0, 1)
-	rowsOnly.Object = nil
+	rowsOnly.Object = realtime.Packed{}
 	views.View("core.v1.pods").Set(realtimetest.Rec("u1", "a", 0, 1), metadataRec("u2", "b", 1), rowsOnly)
 
 	rec := httptest.NewRecorder()
@@ -90,7 +90,7 @@ func TestViewExport_CountsMetadataOnlyRecords(t *testing.T) {
 
 func objRec(uid, name, object string) *realtime.Record {
 	r := realtimetest.Rec(uid, name, 0, 1)
-	r.Object = []byte(object)
+	r.Object = realtime.Plain([]byte(object))
 	return r
 }
 
@@ -100,7 +100,7 @@ func TestViewExport_CountsObjectsWithRedactedValues(t *testing.T) {
 	views := realtimetest.NewViews()
 	helm := metadataRec("u3", "sh.helm.release.v1.web.v1", 1)
 	rowsOnly := realtimetest.Rec("u4", "gone", 0, 1)
-	rowsOnly.Object = nil
+	rowsOnly.Object = realtime.Packed{}
 	views.View("core.v1.secrets").Set(
 		objRec("u1", "token", `{"kind":"Secret","metadata":{"name":"token","uid":"u1"},"data":{"a":"","b":""},"stringData":{"c":""}}`),
 		objRec("u2", "empty", `{"kind":"Secret","metadata":{"name":"empty","uid":"u2"},"data":{}}`),

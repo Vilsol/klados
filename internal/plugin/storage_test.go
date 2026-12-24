@@ -4,12 +4,15 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/MarvinJWendt/testza"
 	"github.com/adrg/xdg"
 
 	"github.com/Vilsol/klados/internal/plugin"
+	"github.com/Vilsol/klados/internal/statefile"
 )
 
 func newTestStorage(t *testing.T) *plugin.PluginStorage {
@@ -109,6 +112,39 @@ func TestPluginStorage_Flush(t *testing.T) {
 	val, found := st2.Get("persist")
 	testza.AssertTrue(t, found)
 	testza.AssertEqual(t, "yes", val)
+}
+
+// The disk takes its time over what is written half a second after a change,
+// and klados quits.
+func TestPluginStorage_TheLastFlushIsTheNewest(t *testing.T) {
+	st := newTestStorage(t)
+	writing, goOn := make(chan struct{}), make(chan struct{})
+	var second atomic.Bool
+	statefile.SetBeforeWrite(func(string) {
+		if !second.Swap(true) {
+			close(writing)
+			<-goOn
+		}
+	})
+	t.Cleanup(func() { statefile.SetBeforeWrite(nil) })
+
+	testza.AssertNoError(t, st.Set("k", "old"))
+	var both sync.WaitGroup
+	both.Go(func() { testza.AssertNoError(t, st.Flush()) })
+	<-writing
+	testza.AssertNoError(t, st.Set("k", "new"))
+	ended := make(chan struct{})
+	both.Go(func() { defer close(ended); testza.AssertNoError(t, st.Flush()) })
+	select {
+	case <-ended:
+	case <-time.After(100 * time.Millisecond): // it waits for the first
+	}
+	close(goOn)
+	both.Wait()
+	again, err := plugin.NewPluginStorage("test-storage-" + t.Name())
+	testza.AssertNoError(t, err)
+	v, _ := again.Get("k")
+	testza.AssertEqual(t, "new", v)
 }
 
 func TestPluginStorage_SeparatePerPlugin(t *testing.T) {

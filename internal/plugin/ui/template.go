@@ -128,9 +128,9 @@ func (w *tw) headerScope() scope {
 }
 
 // dataScope is the scope of data sources and of views' constant terms: the
-// object, host and route params.
+// object, host and the params of the route, or of the template's dialogs.
 func (w *tw) dataScope(where string) scope {
-	return scope{where: where, object: objectSlots[w.slot], gvr: w.gvr, host: true, params: w.slot == "page"}
+	return scope{where: where, object: objectSlots[w.slot], gvr: w.gvr, host: true, params: w.slot == "page" || len(w.dialogs) > 0}
 }
 
 // liveInputs lists the inputs of the live forms among blocks (and the blocks

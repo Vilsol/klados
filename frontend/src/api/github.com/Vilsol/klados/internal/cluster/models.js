@@ -63,6 +63,14 @@ export class APIResource {
              */
             this["scaleSpec"] = undefined;
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * There is no list of the kind, as of a TokenReview.
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["unlisted"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }

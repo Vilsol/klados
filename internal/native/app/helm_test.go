@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
@@ -121,7 +122,7 @@ func TestChecksOfHelm(t *testing.T) {
 		}
 		u.click("item", name(failed))
 		u.sees("group", "Overview of HelmRelease "+name(failed))
-		for _, text := range []string{"Failed", fmt.Sprint("rev ", want[name(failed)].revision), chart(failed)} {
+		for _, text := range []string{"Failed", fmt.Sprintf("Revision %d failed", want[name(failed)].revision), strings.Replace(chart(failed), "-1.", " 1.", 1)} {
 			u.wait("text", text, "in view", func(h thing) bool { return !h.hidden })
 		}
 		u.client.shot("helm-release", 1)
@@ -132,7 +133,7 @@ func TestChecksOfHelm(t *testing.T) {
 
 	u.check("klados does not claim that it could change one", func(u *user) {
 		u.press("Escape", "Delete")
-		u.sees("group", "Nothing was changed: klados only shows Helm releases")
+		u.sees("group", "Nothing was changed: a Helm release is rolled back and uninstalled on its own page")
 		testza.AssertLen(u, prod.Writes(), 0)
 	})
 }

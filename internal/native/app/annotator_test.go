@@ -5,10 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
-	"strings"
 	"testing"
-	"time"
 
 	"github.com/MarvinJWendt/testza"
 	"github.com/adrg/xdg"
@@ -59,16 +56,7 @@ func annotated(t testing.TB, writes bool) (*user, *uitest.Cluster) {
 	u.click("item", "prod")
 	u.client.sh.OpenKind(synthetic.GVRNodes)
 	u.sees("grid", "Nodes")
-	// Its program is compiled first, which is no step of the user's: on a machine
-	// with other work it takes longer than one may.
-	was := u.patience
-	u.patience = 5 * time.Minute
-	u.until("the plugin's program", func() bool {
-		return slices.ContainsFunc(u.look(), func(h thing) bool {
-			return h.role == "item" && strings.Contains(h.Value+h.Description, "Taints 0 taints")
-		})
-	})
-	u.patience = was
+	u.compiled("item", "Taints 0 taints")
 	return u, m.Clusters["prod"]
 }
 

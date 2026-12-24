@@ -6,6 +6,7 @@
   let {op, ondismiss}: {op: Operation; ondismiss?: () => void} = $props();
 
   const running = $derived(op.status === "running");
+  const step = $derived(op.steps > 0 || op.fraction !== undefined ? `step ${op.steps}` : "in progress");
   const percent = $derived(op.fraction === undefined ? undefined : Math.round(op.fraction * 100));
   const edge = $derived(
     {running: "border-border", ok: "border-accent", sent: "border-border", error: "border-destructive"}[op.status as string] ?? "border-warning",
@@ -18,14 +19,14 @@
       <p class="font-medium break-words">{op.label}</p>
       <p class="text-xs text-muted break-words">{op.title} · {op.cluster}{op.target ? ` · ${op.target.name}` : ""}</p>
     </div>
-    {#if running}
+    {#if running && !op.whole}
       <button
         onclick={() => operationsStore.cancel(op)}
         disabled={op.cancelling}
         aria-label="Cancel {op.label}"
         class="shrink-0 text-xs underline opacity-75 hover:opacity-100 disabled:no-underline disabled:opacity-60 transition-opacity"
       >{op.cancelling ? "Stopping…" : "Cancel"}</button>
-    {:else if ondismiss}
+    {:else if !running && ondismiss}
       <button onclick={ondismiss} aria-label="Dismiss {op.label}" class="shrink-0 opacity-60 hover:opacity-100 transition-opacity">
         <X size={14} />
       </button>
@@ -38,7 +39,7 @@
       aria-valuemin="0"
       aria-valuemax="100"
       aria-valuenow={percent}
-      aria-valuetext={percent === undefined ? `step ${op.steps}` : `${percent}%, step ${op.steps}`}
+      aria-valuetext={percent === undefined ? step : `${percent}%, ${step}`}
       class="h-1 rounded bg-surface-hover overflow-hidden"
     >
       <div class="h-full bg-accent {percent === undefined ? 'w-1/3 motion-safe:animate-pulse' : 'transition-[width]'}" style:width={percent === undefined ? undefined : `${percent}%`}></div>

@@ -184,7 +184,8 @@
   });
 
   function handleDiscovery(resources: APIResource[]) {
-    const gvrs = new Set(resources.map((r) => r.gvr));
+    const listed = resources.filter((r) => !r.unlisted);
+    const gvrs = new Set(listed.map((r) => r.gvr));
     discoveredGVRs = gvrs;
     descriptorRegistry.setAvailableGVRs(Array.from(gvrs));
     clusterStore.setDiscoveryResources(resources);
@@ -198,7 +199,7 @@
       "authentication.k8s.io.",
       "events.k8s.io.",
     ];
-    customResources = resources.filter((r) => !(knownGVRs.has(r.gvr) || internalPrefixes.some((p) => r.gvr.startsWith(p))));
+    customResources = listed.filter((r) => !(knownGVRs.has(r.gvr) || internalPrefixes.some((p) => r.gvr.startsWith(p))));
   }
 
   let unsub: (() => void) | null = null;
@@ -477,7 +478,7 @@
               <button
                 type="button"
                 onclick={() => stopForward(fwd.id)}
-                class="p-0.5 rounded text-muted hover:text-fg opacity-0 group-hover:opacity-100 transition-opacity shrink-0"
+                class="p-0.5 rounded text-muted hover:text-fg opacity-0 focus-visible:opacity-100 group-hover:opacity-100 transition-opacity shrink-0"
                 title="Stop"
                 aria-label="Stop port forward {fwd.id}"
               >

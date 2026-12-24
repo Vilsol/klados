@@ -31,15 +31,16 @@ import {slotRegistry} from "../../slots.svelte.js";
 
 const PODS = "core.v1.pods";
 
-beforeAll(async () => {
+beforeAll(() => {
   Object.defineProperty(HTMLElement.prototype, "clientHeight", {
     configurable: true,
     get(this: HTMLElement) {
       return this.getAttribute("role") === "grid" ? 360 : 0;
     },
   });
-  await import("../index");
-}, 120_000);
+});
+// Loaded here, where no test or hook has to be done in time.
+await import("../index");
 
 const clients: RealtimeClient[] = [];
 afterEach(() => {

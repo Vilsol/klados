@@ -2,7 +2,6 @@ package resource
 
 import (
 	"bufio"
-	"context"
 	"embed"
 	"fmt"
 	"io/fs"
@@ -11,7 +10,6 @@ import (
 
 	"github.com/sasha-s/go-deadlock"
 	"gopkg.in/yaml.v3"
-	"k8s.io/client-go/discovery"
 )
 
 //go:embed templates/*.yaml
@@ -119,77 +117,33 @@ func LoadBuiltinTemplates(reg *TemplateRegistry) error {
 	return nil
 }
 
-func guessKind(resource string) string {
-	if resource == "" {
+// guessKind makes a kind of a resource's name that was not discovered: what
+// has several words comes out wrong ("Networkpolicy").
+func guessKind(name string) string {
+	switch {
+	case strings.HasSuffix(name, "ies"):
+		name = strings.TrimSuffix(name, "ies") + "y"
+	case strings.HasSuffix(name, "sses"), strings.HasSuffix(name, "xes"):
+		name = strings.TrimSuffix(name, "es")
+	default:
+		name = strings.TrimSuffix(name, "s")
+	}
+	if name == "" {
 		return ""
 	}
-	r := resource
-	if strings.HasSuffix(r, "s") {
-		r = r[:len(r)-1]
-	}
-	if len(r) == 0 {
-		return resource
-	}
-	return strings.ToUpper(r[:1]) + r[1:]
+	return strings.ToUpper(name[:1]) + name[1:]
 }
 
-func (r *TemplateRegistry) GenerateFromSchema(_ context.Context, gvr string, disc discovery.DiscoveryInterface) (Template, error) {
+// SchemaTemplate is an empty object of a kind that has no template; with no
+// kind, of the one that the resource's name suggests.
+func SchemaTemplate(gvr, kind string, spec bool) (Template, error) {
 	parsed, err := ParseGVR(gvr)
 	if err != nil {
 		return Template{}, err
 	}
-
-	var apiVersion string
-	if parsed.Group == "" {
-		apiVersion = parsed.Version
-	} else {
-		apiVersion = parsed.Group + "/" + parsed.Version
-	}
-
-	kind := ""
-	if groups, resourceLists, err := disc.ServerGroupsAndResources(); err == nil && groups != nil {
-		gv := apiVersion
-		for _, rl := range resourceLists {
-			if rl.GroupVersion != gv {
-				continue
-			}
-			for _, ar := range rl.APIResources {
-				if ar.Name == parsed.Resource {
-					kind = ar.Kind
-					break
-				}
-			}
-			if kind != "" {
-				break
-			}
-		}
-	}
+	apiVersion := parsed.GroupVersion().String()
 	if kind == "" {
 		kind = guessKind(parsed.Resource)
-	}
-
-	includeSpec := true
-	if doc, err := disc.OpenAPISchema(); err == nil && doc != nil {
-		defs := doc.GetDefinitions()
-		if defs != nil {
-			required := []string{}
-			lowerKind := strings.ToLower(kind)
-			for _, ns := range defs.AdditionalProperties {
-				nsName := strings.ToLower(ns.GetName())
-				if nsName == lowerKind || strings.HasSuffix(nsName, "."+lowerKind) {
-					required = ns.GetValue().GetRequired()
-					break
-				}
-			}
-			hasSpec := false
-			for _, f := range required {
-				if f == "spec" {
-					hasSpec = true
-					break
-				}
-			}
-			includeSpec = hasSpec || len(required) == 0
-		}
 	}
 
 	obj := map[string]any{
@@ -197,7 +151,7 @@ func (r *TemplateRegistry) GenerateFromSchema(_ context.Context, gvr string, dis
 		"kind":       kind,
 		"metadata":   map[string]any{"name": ""},
 	}
-	if includeSpec {
+	if spec {
 		obj["spec"] = map[string]any{}
 	}
 

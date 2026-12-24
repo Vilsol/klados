@@ -1,5 +1,5 @@
 import {render, waitFor} from "@testing-library/svelte";
-import {beforeAll, describe, expect, it, vi} from "vitest";
+import {describe, expect, it, vi} from "vitest";
 import {FakeServer} from "$lib/realtime/__tests__/fake";
 import {RealtimeClient} from "$lib/realtime/client";
 import {clusterStore} from "$lib/stores/cluster.svelte";
@@ -40,8 +40,10 @@ const handlers = {
   onpage: () => undefined,
 };
 
+// Loaded here, where no test or hook has to be done in time.
+await warm();
+
 describe("conformance models", () => {
-  beforeAll(warm, 120_000);
   it("finds the suite", () => expect(Object.keys(models).length).toBeGreaterThan(50));
 
   for (const [file, load] of Object.entries(models)) {

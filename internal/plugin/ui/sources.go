@@ -456,7 +456,7 @@ func (ev *ev) fnArgs(req *SourceRequest, args *pnode, s *bind) map[string]any {
 // object, host and params.
 func (ev *ev) sourceScope() *bind {
 	s := &bind{ev: ev, self: ev.self}
-	if ev.in.Params != nil || ev.t.Slot == "page" {
+	if ev.in.Params != nil || ev.t.Slot == "page" || ev.p.root.child("dialogs") != nil {
 		s.params, s.has = ev.in.Params, s.has|hasParams
 		if s.params == nil {
 			s.params = map[string]any{}

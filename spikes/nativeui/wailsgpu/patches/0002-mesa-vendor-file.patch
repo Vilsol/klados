@@ -1,0 +1,15 @@
+Software rendering (WAILS_FLUIDUI_SOFTWARE=1) where Mesa is not in /usr/share, as on
+NixOS: the EGL vendor file of the environment is used if there is one.
+
+--- a/internal/fluidui/internal/gpudevice/device.go
++++ b/internal/fluidui/internal/gpudevice/device.go
+@@ -168,6 +168,9 @@
+ 				// context. Select Mesa itself before the graphics loop starts.
+ 				env["__GLX_VENDOR_LIBRARY_NAME"] = "mesa"
+ 				env["__EGL_VENDOR_LIBRARY_FILENAMES"] = "/usr/share/glvnd/egl_vendor.d/50_mesa.json"
++				if vendor := getenv("__EGL_VENDOR_LIBRARY_FILENAMES"); vendor != "" {
++					env["__EGL_VENDOR_LIBRARY_FILENAMES"] = vendor
++				}
+ 				env["__NV_PRIME_RENDER_OFFLOAD"] = "0"
+ 			}
+ 		} else {

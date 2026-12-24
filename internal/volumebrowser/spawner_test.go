@@ -9,6 +9,7 @@ import (
 	"github.com/MarvinJWendt/testza"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/util/validation"
 
 	"github.com/Vilsol/klados/internal/config"
 )
@@ -53,6 +54,29 @@ func TestSpawner_TruncatesLongPVCName(t *testing.T) {
 	testza.AssertNoError(t, err)
 	// klados-pvc- (11) + 40 truncated + - (1) + 8 = 60
 	testza.AssertEqual(t, 11+40+1+8, len(pod.PodName))
+}
+
+// The name of a claim may be longer than a label's value, and have dots.
+func TestSpawner_AnyPVCName(t *testing.T) {
+	name := strings.Repeat("a", 39) + "." + strings.Repeat("b", 60)
+	conn := connWithObjs(boundPVC(name, "default", "pv-1", []string{"ReadWriteOnce"}))
+	pod, err := NewSpawnerWithIdentity("session-1", "host-me", "user-me").Spawn(t.Context(), conn, SpawnParams{
+		Request: SpawnRequest{ContextName: "ctx1", Namespace: "default", PVCName: name},
+	})
+	testza.AssertNoError(t, err)
+	testza.AssertLen(t, validation.IsDNS1123Subdomain(pod.PodName), 0)
+	created, err := conn.Dynamic.Resource(podGVR).Namespace("default").Get(t.Context(), pod.PodName, metav1.GetOptions{})
+	testza.AssertNoError(t, err)
+	for _, v := range created.GetLabels() {
+		testza.AssertLen(t, validation.IsValidLabelValue(v), 0)
+	}
+	mounts, found, _ := unstructured.NestedBool(created.Object, "spec", "automountServiceAccountToken")
+	testza.AssertTrue(t, found && !mounts)
+
+	orphans, err := ScanOrphans(t.Context(), conn, "ctx1", &sessions{own: "another"}, "host-me", "user-me")
+	testza.AssertNoError(t, err)
+	testza.AssertLen(t, orphans, 1)
+	testza.AssertEqual(t, name, orphans[0].PVCName)
 }
 
 func TestSpawner_AllLabelsPresent(t *testing.T) {

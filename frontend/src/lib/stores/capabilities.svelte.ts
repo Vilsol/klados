@@ -7,6 +7,8 @@ export interface Capabilities {
   mode: string;
 }
 
+const RETRY_MS = 2000;
+
 /**
  * What this deployment supports. Desktop mode exposes native dialogs, real
  * OS pop-out windows, and port-forwarding; the hosted server does not, and
@@ -22,18 +24,24 @@ class CapabilitiesStore {
 
   constructor() {
     if (typeof window !== "undefined") {
-      GetCapabilities()
-        .then((caps) => {
-          this.portForwarding = !!caps?.portForwarding;
-          this.osWindows = !!caps?.osWindows;
-          this.nativeDialogs = !!caps?.nativeDialogs;
-          this.mode = caps?.mode ?? "";
-          this.loaded = true;
-        })
-        .catch(() => {
-          this.loaded = true;
-        });
+      this.load();
     }
+  }
+
+  private load() {
+    GetCapabilities()
+      .then((caps) => {
+        this.portForwarding = !!caps?.portForwarding;
+        this.osWindows = !!caps?.osWindows;
+        this.nativeDialogs = !!caps?.nativeDialogs;
+        this.mode = caps?.mode ?? "";
+      })
+      .catch(() => {
+        setTimeout(() => this.load(), RETRY_MS);
+      })
+      .finally(() => {
+        this.loaded = true;
+      });
   }
 }
 

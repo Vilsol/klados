@@ -1,14 +1,18 @@
 package services
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/Vilsol/slox"
+	"helm.sh/helm/v4/pkg/release/common"
 	corev1 "k8s.io/api/core/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -125,6 +129,67 @@ func (s *HelmService) OnClusterConnected(ctx context.Context, contextName string
 	}
 }
 
+// helmName is a release.
+type helmName struct {
+	Namespace string `json:"namespace"`
+	Name      string `json:"name"`
+}
+
+// failed are the releases whose latest revision failed. It reads the
+// labels of their Secrets, and none of the releases.
+func (s *HelmService) failed(ctx context.Context, contextName string) ([]helmName, error) {
+	conn, err := s.cluster.GetConnection(contextName)
+	if err != nil {
+		return nil, err
+	}
+	client, err := metadata.NewForConfig(conn.Config)
+	if err != nil {
+		return nil, err
+	}
+	latest := map[helmName]metav1.PartialObjectMetadata{}
+	version := func(o metav1.PartialObjectMetadata) int {
+		n, _ := strconv.Atoi(o.Labels["version"])
+		return n
+	}
+	look := func(selector string, wanted bool) error {
+		list, err := client.Resource(corev1.SchemeGroupVersion.WithResource("secrets")).List(ctx, metav1.ListOptions{LabelSelector: "owner=helm," + selector, ResourceVersion: "0"})
+		if err != nil {
+			return err
+		}
+		for _, o := range list.Items {
+			key := helmName{o.Namespace, o.Labels["name"]}
+			if was, known := latest[key]; !known && wanted || known && version(o) > version(was) {
+				latest[key] = o
+			}
+		}
+		return nil
+	}
+	if err := look("status="+common.StatusFailed.String(), true); err != nil {
+		return nil, err
+	}
+	// Whether a newer revision did better.
+	names := []string{}
+	for key := range latest {
+		names = append(names, key.Name)
+	}
+	slices.Sort(names)
+	for some := range slices.Chunk(slices.Compact(names), 50) {
+		if err := look("name in ("+strings.Join(some, ",")+")", false); err != nil {
+			return nil, err
+		}
+	}
+	out := []helmName{}
+	for key, o := range latest {
+		if o.Labels["status"] == common.StatusFailed.String() {
+			out = append(out, key)
+		}
+	}
+	slices.SortFunc(out, func(a, b helmName) int {
+		return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.Namespace, b.Namespace))
+	})
+	return out, nil
+}
+
 // HasReleases returns the cached probe result for a context. Returns false if
 // the context has not been probed.
 //
@@ -153,6 +218,8 @@ type HelmUninstallOpts struct {
 type HelmTestOpts struct {
 	Timeout int      `json:"timeout"`
 	Filters []string `json:"filters,omitempty"`
+	// Stop ends the wait for the tests, nil for never.
+	Stop context.Context `json:"-"`
 }
 
 type HelmPermissions struct {
@@ -175,10 +242,16 @@ func (s *HelmService) write(ctx context.Context, ref, action string, fn func(ctx
 // would leave the release half changed.
 func wholeAction(ctx context.Context) context.Context { return cluster.Writing(ctx, nil) }
 
+// rollbackVerbs are what a rollback does with the release's Secrets: it writes a
+// new revision, and then how that and the one before it ended.
+var rollbackVerbs = []string{"create", "update"}
+
 func (s *HelmService) Rollback(ctx context.Context, contextName, namespace, releaseName string, revision int, opts HelmRollbackOpts) error {
 	return s.write(ctx, contextName, "rolling back a Helm release", func(ctx context.Context, id string) error {
-		if err := s.requireAccess(ctx, id, namespace, "patch", "", "secrets"); err != nil {
-			return err
+		for _, verb := range rollbackVerbs {
+			if err := s.requireAccess(ctx, id, namespace, verb, "", "secrets"); err != nil {
+				return err
+			}
 		}
 		return s.actions.Rollback(wholeAction(ctx), id, namespace, releaseName, revision, helm.RollbackOpts{
 			Wait:         opts.Wait,
@@ -210,6 +283,7 @@ func (s *HelmService) Test(ctx context.Context, contextName, namespace, releaseN
 		return s.actions.Test(wholeAction(ctx), id, namespace, releaseName, helm.TestOpts{
 			Timeout: time.Duration(opts.Timeout) * time.Second,
 			Filters: opts.Filters,
+			Stop:    opts.Stop,
 		})
 	})
 }
@@ -269,7 +343,7 @@ func (s *HelmService) GetReleasePermissions(ctx context.Context, contextName, na
 		return ok
 	}
 	return HelmPermissions{
-		CanRollback:    check("patch", "", "secrets"),
+		CanRollback:    !slices.ContainsFunc(rollbackVerbs, func(verb string) bool { return !check(verb, "", "secrets") }),
 		CanUninstall:   check("delete", "", "secrets"),
 		CanTest:        check("create", "", "pods"),
 		CanForceDelete: check("delete", "", "secrets"),
@@ -460,7 +534,7 @@ func (g *engineResourceGetter) ListByLabel(ctx context.Context, contextName, gvr
 	return out, nil
 }
 
-func (g *engineResourceGetter) KnownGVRs(contextName string) []string {
+func (g *engineResourceGetter) Kinds(contextName string) []helm.Kind {
 	if g.cluster == nil {
 		return nil
 	}
@@ -471,12 +545,13 @@ func (g *engineResourceGetter) KnownGVRs(contextName string) []string {
 	if err != nil {
 		slox.Warn(g.ctx, "using partial discovery results", "context", contextName, "error", err)
 	}
-	out := make([]string, 0, len(resources))
-	for _, r := range resources {
-		if !r.Namespaced {
-			continue
-		}
-		out = append(out, r.GVR)
+	return kindsOf(resources)
+}
+
+func kindsOf(resources []cluster.APIResource) []helm.Kind {
+	out := make([]helm.Kind, len(resources))
+	for i, r := range resources {
+		out[i] = helm.Kind{GVR: r.GVR, Kind: r.Kind, Namespaced: r.Namespaced}
 	}
 	return out
 }

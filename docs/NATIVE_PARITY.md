@@ -291,7 +291,7 @@ use. Those in bold came with this file.
 
 | Found | Now |
 |---|---|
-| The list of Helm releases could not be reached: discovery does not know it, and the palette had only the kinds of the sidebar | In the palette, with overview and YAML. Nothing offers to change a release, as nothing here could (a delete would have been answered with "not found" and counted as already gone); the web's list still offers it |
+| The list of Helm releases could not be reached: discovery does not know it, and the palette had only the kinds of the sidebar | In the palette. Its page has the tabs of the web app (values, manifest, notes, history, resources, hooks), rolls it back, uninstalls it and runs its tests. The list offers to delete none: Helm uninstalls it |
 | Kinds that the sidebar leaves out, such as Endpoints, could not be reached either | In the palette |
 | A plugin's command did not say which cluster it is about | Its row names it |
 | The YAML of an object could not stay on screen beside others | A tab of the bottom panel |
@@ -302,8 +302,6 @@ Seen, and left as it is:
 
 - A cell that has no value ("unavailable", "not loaded" for one column) is silent for
   a screen reader; so is a plugin's cell that only repeats the name, on purpose.
-- The setting "Startup Behavior" (last session, chooser, one cluster) is stored by the
-  web app, and nothing there reads it; the native client obeys it.
 
 ## 4. What stands between this and the default
 
@@ -316,7 +314,7 @@ that goes on now.
 | 1 | **It is a guest beside the desktop app.** Read-only without `--allow-writes`, no plugins without `--plugins`, `config.json` never written, a session, kubeconfigs and port-forwards of its own | Started as it is, it changes nothing. Whoever switches loses nothing of `config.json`, but what they set, add or save in one client is not in the other, and going back means doing it twice. The step that makes it the only one (write the overlay into the config once, drop the flags) is described in 7.10.2 of the plan and not built | 300 |
 | 2 | **Nobody has used it on a real display for long.** Every "yes" above is from a headless window and a synthetic cluster. Open: pace on a GPU with two windows, fractional scale, X11, which window has the keyboard, sleep and wake, real clusters with OIDC and exec plugins | A client that is right in tests and stutters, or opens its window on the wrong screen, is not usable. One to two weeks of the owner, as stage 8 says | 0, and what it finds |
 | 3 | **Port-forwards do not come back.** None starts when its cluster connects, those of `config.json` are only shown | In the desktop app a saved forward is there after a start; here somebody starts each one every morning. Right while both clients may run, wrong afterwards: a part of 1 | 50 |
-| 4 | **Packages.** Linux and embedded fonts are building. For macOS and Windows it compiles (without cgo) and that is all: no package, and nobody has run it | The release has all three today. Without fonts on the machine there is no text at all | 400, and a run on each |
+| 4 | **Packages.** Linux has them (`mise run native:packages`: AppImage, deb and rpm; `nix run .#native`), with the fonts inside. For macOS and Windows it compiles (without cgo) and that is all: no package, and nobody has run it | The release of the desktop app has all three | 400, and a run on each |
 | 5 | **Input methods** (Wayland and X11) were never tried | Who writes Chinese, Japanese or Korean, or uses a compose key, may not be able to type into a filter or a text | unknown, 0 to 500 |
 | 6 | **Screen readers.** On Linux the client can be read and YAML edited over AT-SPI, which its own library confirms with the built client on a virtual display (plan 6.6); Orca was never run ([ten steps](NATIVE_ORCA.md)). On macOS and Windows texts have names and roles alone | Who cannot see the window can do on Linux what the bar of 6.4 asks for, if Orca says what it is given | 0 and what the steps find; 400 for each of the others |
 | 7 | **The patched toolkit.** Eight patches of go-gui, two of them large (plan 6.6), are applied to a copy at each build; there is no fork and nothing of it is upstream | A user sees none of it until go-gui moves on and a fix cannot be taken. A release needs a fork with a version | 50 |

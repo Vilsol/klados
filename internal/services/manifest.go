@@ -64,7 +64,7 @@ func (s *ResourceService) TryCreate(contextName, gvr, namespace string, obj map[
 	if err := s.canTry(contextName, gvr); err != nil {
 		return nil, err
 	}
-	return s.engine.TryCreate(cluster.DryRuns(s.ctx), contextName, gvr, namespace, obj)
+	return s.engine.TryCreate(cluster.DryRuns(s.ctx), contextName, gvr, s.sanitizeNamespace(contextName, gvr, namespace), obj)
 }
 
 // canTry refuses a trial that might write, with an *UntriedError.
@@ -90,8 +90,8 @@ func conflictsOf(err error) []FieldConflict {
 	var out []FieldConflict
 	for _, c := range status.Status().Details.Causes {
 		if c.Type == metav1.CauseTypeFieldManagerConflict {
-			who := c.Message // conflict with "kubectl" using apps/v1
-			if parts := strings.Split(c.Message, `"`); len(parts) == 3 {
+			who := c.Message // conflict with "kubectl" with subresource "scale" using apps/v1
+			if parts := strings.Split(c.Message, `"`); len(parts) >= 3 {
 				who = parts[1]
 			}
 			out = append(out, FieldConflict{strings.TrimPrefix(c.Field, "."), who})

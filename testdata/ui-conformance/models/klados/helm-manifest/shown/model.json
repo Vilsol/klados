@@ -1,0 +1,24 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "helm-manifest#shown",
+  "label": "Manifest",
+  "dialog": {
+    "t": "dialog",
+    "k": "dialog:shown",
+    "title": "Manifest of web, revision 4",
+    "size": "l",
+    "blocks": [
+      {
+        "t": "code",
+        "k": "dialog:shown.0",
+        "title": "manifest.yaml",
+        "text": "# Source: web/templates/secret.yaml\napiVersion: v1\ndata:\n  password: aHVudGVyMg==\nkind: Secret\nmetadata:\n  name: web\n---\n# Source: web/templates/config.yaml\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: web\ndata:\n  tier: front",
+        "language": "yaml",
+        "maxLines": 200
+      }
+    ],
+    "submitLabel": "Apply",
+    "cancelLabel": "Close"
+  }
+}

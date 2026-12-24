@@ -1,0 +1,9 @@
+[
+  {"role":"group","name":"Revision","children":[
+    "Revision",
+    {"role":"combobox","name":"Revision","expanded":false,"required":true,"children":[
+      "1 · Superseded · web 1.0.0"
+    ]}
+  ]},
+  "This revision has no objects"
+]

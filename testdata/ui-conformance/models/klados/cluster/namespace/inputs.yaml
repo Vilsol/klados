@@ -111,5 +111,15 @@
     "namespace": "shop"
    }
   }
+ },
+ "data": {
+  "releases": {
+   "value": {
+    "count": 1,
+    "names": [
+     "web"
+    ]
+   }
+  }
  }
 }

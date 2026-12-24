@@ -1,0 +1,57 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "helm-resources",
+  "label": "Resources",
+  "blocks": [
+    {
+      "t": "table",
+      "k": "2",
+      "source": "paged",
+      "title": "Objects of the release (0)",
+      "total": 0,
+      "columns": [
+        {
+          "id": "state",
+          "label": "State",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "object",
+          "label": "Object",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "namespace",
+          "label": "Namespace",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "note",
+          "label": "Note",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        }
+      ],
+      "rows": [],
+      "window": {
+        "offset": 0,
+        "count": 0,
+        "found": 0
+      },
+      "defaultSort": {
+        "column": "state"
+      },
+      "search": false,
+      "select": "none",
+      "empty": "The release has no objects"
+    }
+  ]
+}

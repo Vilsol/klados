@@ -1,5 +1,7 @@
 # Cluster List Rework Implementation Plan
 
+> **Status: a plan of 2026-04-13, kept as a record.** Built: `frontend/src/routes/ClusterList.svelte`, `DataTable.svelte`. Do not carry it out again.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Replace the card-based cluster list with a dense table, using a generic DataTable component extracted from ResourceList.

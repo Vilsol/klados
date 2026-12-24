@@ -2,10 +2,12 @@ package helm
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -19,6 +21,9 @@ import (
 // ErrOperationInProgress is returned when a verb is invoked against a release
 // that already has another verb running.
 var ErrOperationInProgress = errors.New("helm: operation in progress for this release")
+
+// defaultTimeout is the helm command's: without any, hooks fail at once.
+const defaultTimeout = 5 * time.Minute
 
 // RollbackOpts captures the subset of Helm rollback options surfaced by klados.
 type RollbackOpts struct {
@@ -39,6 +44,8 @@ type UninstallOpts struct {
 type TestOpts struct {
 	Timeout time.Duration
 	Filters []string
+	// Stop ends the wait for the tests, nil for never.
+	Stop context.Context
 }
 
 // TestResult is returned from a synchronous helm-test run.
@@ -159,6 +166,11 @@ func (a *Actions) ForceDeleteReleaseSecret(ctx context.Context, contextName, ns,
 	if a.deleter == nil {
 		return errors.New("helm: no secret deleter configured")
 	}
+	release, err := a.tryAcquire(lockKey{contextName, ns, releaseName})
+	if err != nil {
+		return err
+	}
+	defer release()
 	secretName := fmt.Sprintf("sh.helm.release.v1.%s.v%d", releaseName, rev)
 	return a.deleter.DeleteSecret(ctx, contextName, ns, secretName)
 }
@@ -190,7 +202,7 @@ func (r *realRunner) Rollback(ctx context.Context, contextName, ns, releaseName 
 	}
 	rb := action.NewRollback(cfg)
 	rb.Version = version
-	rb.Timeout = opts.Timeout
+	rb.Timeout = cmp.Or(opts.Timeout, defaultTimeout)
 	rb.DisableHooks = opts.DisableHooks
 	rb.WaitStrategy = pickWaitStrategy(opts.Wait)
 	return rb.Run(releaseName)
@@ -202,7 +214,7 @@ func (r *realRunner) Uninstall(ctx context.Context, contextName, ns, releaseName
 		return err
 	}
 	un := action.NewUninstall(cfg)
-	un.Timeout = opts.Timeout
+	un.Timeout = cmp.Or(opts.Timeout, defaultTimeout)
 	un.DisableHooks = opts.DisableHooks
 	un.KeepHistory = opts.KeepHistory
 	un.WaitStrategy = pickWaitStrategy(opts.Wait)
@@ -216,47 +228,63 @@ func (r *realRunner) Test(ctx context.Context, contextName, ns, releaseName stri
 		return TestResult{}, err
 	}
 	tst := action.NewReleaseTesting(cfg)
-	tst.Timeout = opts.Timeout
+	tst.Namespace = ns
+	tst.Timeout = cmp.Or(opts.Timeout, defaultTimeout)
 	if len(opts.Filters) > 0 {
 		tst.Filters = map[string][]string{action.IncludeNameFilter: opts.Filters}
+	}
+	if opts.Stop != nil {
+		tst.WaitOptions = []kube.WaitOption{kube.WithWaitContext(opts.Stop)}
 	}
 	reli, shutdown, err := tst.Run(releaseName)
 	if shutdown != nil {
 		defer func() { _ = shutdown() }()
 	}
-	if err != nil {
+	relV1 := releaseToV1(ctx, reli)
+	phase := testPhase(relV1, opts.Filters)
+	if err != nil && phase != "Failure" {
 		return TestResult{Phase: "Error"}, err
 	}
-	relV1 := releaseToV1(ctx, reli)
 	var buf bytes.Buffer
-	if relV1 != nil {
-		_ = tst.GetPodLogs(&buf, relV1)
+	if err != nil {
+		fmt.Fprintln(&buf, err)
 	}
-	return TestResult{Phase: phaseFromRelease(relV1), Logs: buf.String()}, nil
+	if relV1 != nil {
+		if err := tst.GetPodLogs(&buf, relV1); err != nil {
+			fmt.Fprintln(&buf, err)
+		}
+	}
+	return TestResult{Phase: phase, Logs: buf.String()}, nil
 }
 
 // releaseToV1 unwraps the action package's Releaser interface into the v1
 // concrete type used elsewhere in this package. Returns nil if the underlying
 // concrete type isn't v1.
 func releaseToV1(ctx context.Context, r any) *release.Release {
-	if v, ok := r.(*release.Release); ok {
+	if v, ok := r.(*release.Release); ok || r == nil {
 		return v
 	}
 	slox.Warn(ctx, "helm: ReleaseTesting.Run returned unexpected release type", "type", fmt.Sprintf("%T", r))
 	return nil
 }
 
-func phaseFromRelease(rel *release.Release) string {
-	if rel == nil || rel.Info == nil {
-		return "Unknown"
+// testPhase is what the release's tests, or only those of a name, ended with,
+// "None" if it has none.
+func testPhase(rel *release.Release, only []string) string {
+	phase := "None"
+	if rel == nil {
+		return phase
 	}
-	switch rel.Info.Status.String() {
-	case "deployed":
-		return "Success"
-	case "failed":
-		return "Failure"
+	for _, h := range rel.Hooks {
+		if !slices.Contains(h.Events, release.HookTest) || h.LastRun.Phase == "" || len(only) > 0 && !slices.Contains(only, h.Name) {
+			continue
+		}
+		if h.LastRun.Phase == release.HookPhaseFailed {
+			return "Failure"
+		}
+		phase = "Success"
 	}
-	return string(rel.Info.Status)
+	return phase
 }
 
 func pickWaitStrategy(wait bool) kube.WaitStrategy {

@@ -204,9 +204,12 @@ func (c *checker) blame(m *types.ManifestV1Json, err error) string {
 	}
 	if m.Extensions != nil {
 		for i, rel := range m.Extensions.Descriptors {
-			if strings.HasPrefix(err.Error(), fmt.Sprintf("loading descriptor %q", rel)) {
+			if strings.HasPrefix(err.Error(), fmt.Sprintf("loading descriptor %q", rel)) || strings.HasPrefix(err.Error(), fmt.Sprintf("%q is not in", rel)) {
 				return fmt.Sprintf("/extensions/descriptors/%d", i)
 			}
+		}
+		if ec := m.Extensions.Enrichers; ec != nil && strings.HasPrefix(err.Error(), fmt.Sprintf("%q is not in", ec.Wasm)) {
+			return "/extensions/enrichers/wasm"
 		}
 	}
 	return "/extensions"

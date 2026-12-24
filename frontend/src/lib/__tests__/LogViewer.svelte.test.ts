@@ -9,6 +9,8 @@ class FakeWebSocket {
   sent: string[] = [];
   onmessage: ((e: {data: unknown}) => void) | null = null;
   onerror: (() => void) | null = null;
+  onopen: (() => void) | null = null;
+  onclose: (() => void) | null = null;
 
   constructor(public url: string) {
     FakeWebSocket.instances.push(this);
@@ -98,7 +100,7 @@ describe("LogViewer wire format", () => {
 
   function mount() {
     const {component} = render(LogViewer, {props: {streamID: "s1", streamingConfig: {port: 1, token: "t", origin: "http://klados.test"}}});
-    const viewer = component as unknown as {visibleText: () => string};
+    const viewer = component as unknown as {visibleText: () => string; loadHistory: () => void};
     return {ws: FakeWebSocket.instances[0], viewer};
   }
 
@@ -135,6 +137,46 @@ describe("LogViewer wire format", () => {
     expect(screen.queryByText("EOF")).toBeNull();
   });
 
+  it("shows an empty log of a container that wrote nothing, not that it loads", async () => {
+    render(LogViewer, {props: {streamID: "s1", streamingConfig: {port: 1, token: "t"}}});
+    expect(screen.getByText("Loading…")).toBeTruthy();
+    FakeWebSocket.instances[0].onopen?.();
+    await screen.findByText(/^0 lines \(live\)$/);
+  });
+
+  it("says that the connection was lost, and no longer that it is live", async () => {
+    const onended = vi.fn();
+    render(LogViewer, {props: {streamID: "s1", streamingConfig: {port: 1, token: "t"}, onended}});
+    const ws = FakeWebSocket.instances[0];
+    ws.receive("one\n");
+    ws.onclose?.();
+    await screen.findByText("Connection lost");
+    expect(screen.getByText(/^2 lines$/)).toBeTruthy();
+    expect(onended).toHaveBeenCalledOnce();
+  });
+
+  it("a close after the end is no lost connection", async () => {
+    const onended = vi.fn();
+    render(LogViewer, {props: {streamID: "s1", streamingConfig: {port: 1, token: "t"}, onended}});
+    const ws = FakeWebSocket.instances[0];
+    ws.receive("one\n");
+    ws.control({type: "eof"});
+    ws.onclose?.();
+    await screen.findByText("EOF");
+    expect(screen.queryByText("Connection lost")).toBeNull();
+    expect(onended).toHaveBeenCalledOnce();
+  });
+
+  it("colours a JSON true and false whole", async () => {
+    const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(400);
+    const width = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(400);
+    render(LogViewer, {props: {streamID: "s1", streamingConfig: {port: 1, token: "t"}}});
+    FakeWebSocket.instances[0].receive('{"a":true,"b":false}\n');
+    await waitFor(() => expect([...document.querySelectorAll(".hl-b")].map((e) => e.textContent)).toEqual(["true", "false"]));
+    height.mockRestore();
+    width.mockRestore();
+  });
+
   it("ends the stream on a text eof control frame", async () => {
     const {ws, viewer} = mount();
 
@@ -143,5 +185,25 @@ describe("LogViewer wire format", () => {
 
     await waitFor(() => expect(screen.getByText("EOF")).toBeTruthy());
     expect(viewer.visibleText()).toBe("last line without newline");
+  });
+
+  it("shows a last line that has no newline", async () => {
+    const {ws, viewer} = mount();
+    ws.receive("one\npanic: the end");
+    ws.control({type: "eof"});
+    await waitFor(() => expect(viewer.visibleText()).toBe("one\npanic: the end"));
+  });
+
+  it("says that older lines could not be read, and may be asked again", async () => {
+    const {ws, viewer} = mount();
+    ws.receive("one\n");
+    await waitFor(() => expect(viewer.visibleText()).toBe("one"));
+    viewer.loadHistory();
+    await screen.findByText(/Loading more logs/);
+    ws.control({type: "history", lines: [], has_more: true, error: "the cluster does not answer"});
+    await screen.findByText(/could not be loaded: the cluster does not answer/);
+    await new Promise((r) => setTimeout(r, 510));
+    viewer.loadHistory();
+    expect(ws.sent).toHaveLength(2);
   });
 });

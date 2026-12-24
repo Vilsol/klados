@@ -1,5 +1,7 @@
 # Preferences & Settings System — Design Spec
 
+> **Status: a design of 2026-04-10, kept as a record.** Built: `internal/config`, `frontend/src/routes/settings/`. Settings are kept by context id now (`docs/KUBECONFIG_IDENTITY.md`). The start-up behaviour is stored, and only the native client obeys it.
+
 > Date: 2026-04-10
 
 ## Overview

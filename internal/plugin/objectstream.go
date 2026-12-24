@@ -86,7 +86,7 @@ func OpenObjectStream(ctx context.Context, stores realtime.Stores, key realtime.
 func event(typ string, rec *realtime.Record) ObjectEvent {
 	ev := ObjectEvent{Type: typ, UID: rec.UID, Namespace: rec.Namespace, Name: rec.Name}
 	if typ != "DELETED" {
-		ev.Object, ev.Fidelity = rec.Object, rec.Fidelity()
+		ev.Object, ev.Fidelity = rec.Object.JSON(), rec.Fidelity()
 	}
 	return ev
 }

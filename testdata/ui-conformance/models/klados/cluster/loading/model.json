@@ -5,13 +5,18 @@
   "label": "dev",
   "blocks": [
     {
-      "t": "section",
+      "t": "group",
       "k": "1",
+      "state": "pending"
+    },
+    {
+      "t": "section",
+      "k": "2",
       "title": "Needs attention",
       "blocks": [
         {
           "t": "stats",
-          "k": "1.0",
+          "k": "2.0",
           "items": [
             {
               "label": "Nodes not ready",
@@ -22,7 +27,7 @@
               "tone": "error",
               "onClick": {
                 "t": "action",
-                "k": "1.0:0:nodes-that-are-not-ready",
+                "k": "2.0:0:nodes-that-are-not-ready",
                 "id": "nodes-that-are-not-ready",
                 "label": "Nodes that are not ready",
                 "kind": "navigate",
@@ -44,7 +49,7 @@
               "tone": "error",
               "onClick": {
                 "t": "action",
-                "k": "1.0:1:pods-with-a-problem",
+                "k": "2.0:1:pods-with-a-problem",
                 "state": "pending",
                 "id": "pods-with-a-problem",
                 "label": "Pods with a problem",
@@ -62,7 +67,7 @@
               "tone": "warn",
               "onClick": {
                 "t": "action",
-                "k": "1.0:2:deployments-that-are-not-ready",
+                "k": "2.0:2:deployments-that-are-not-ready",
                 "id": "deployments-that-are-not-ready",
                 "label": "Deployments that are not ready",
                 "kind": "navigate",
@@ -84,7 +89,7 @@
               "tone": "warn",
               "onClick": {
                 "t": "action",
-                "k": "1.0:3:statefulsets-that-are-not-ready",
+                "k": "2.0:3:statefulsets-that-are-not-ready",
                 "id": "statefulsets-that-are-not-ready",
                 "label": "StatefulSets that are not ready",
                 "kind": "navigate",
@@ -106,7 +111,7 @@
               "tone": "warn",
               "onClick": {
                 "t": "action",
-                "k": "1.0:4:daemonsets-that-are-not-ready",
+                "k": "2.0:4:daemonsets-that-are-not-ready",
                 "id": "daemonsets-that-are-not-ready",
                 "label": "DaemonSets that are not ready",
                 "kind": "navigate",
@@ -128,7 +133,7 @@
               "tone": "warn",
               "onClick": {
                 "t": "action",
-                "k": "1.0:5:jobs-that-failed",
+                "k": "2.0:5:jobs-that-failed",
                 "id": "jobs-that-failed",
                 "label": "Jobs that failed",
                 "kind": "navigate",
@@ -150,7 +155,7 @@
               "tone": "warn",
               "onClick": {
                 "t": "action",
-                "k": "1.0:6:volume-claims-that-are-not-bound",
+                "k": "2.0:6:volume-claims-that-are-not-bound",
                 "id": "volume-claims-that-are-not-bound",
                 "label": "Volume claims that are not bound",
                 "kind": "navigate",
@@ -171,7 +176,7 @@
               },
               "onClick": {
                 "t": "action",
-                "k": "1.0:7:warnings",
+                "k": "2.0:7:warnings",
                 "id": "warnings",
                 "label": "Warnings",
                 "kind": "navigate",
@@ -191,12 +196,12 @@
     },
     {
       "t": "section",
-      "k": "2",
+      "k": "3",
       "title": "Workloads",
       "blocks": [
         {
           "t": "stats",
-          "k": "2.0",
+          "k": "3.0",
           "items": [
             {
               "label": "Pods",
@@ -206,7 +211,7 @@
               },
               "onClick": {
                 "t": "action",
-                "k": "2.0:0:pods",
+                "k": "3.0:0:pods",
                 "id": "pods",
                 "label": "Pods",
                 "kind": "navigate",
@@ -226,7 +231,7 @@
               },
               "onClick": {
                 "t": "action",
-                "k": "2.0:1:deployments",
+                "k": "3.0:1:deployments",
                 "id": "deployments",
                 "label": "Deployments",
                 "kind": "navigate",
@@ -246,7 +251,7 @@
               },
               "onClick": {
                 "t": "action",
-                "k": "2.0:2:statefulsets",
+                "k": "3.0:2:statefulsets",
                 "id": "statefulsets",
                 "label": "StatefulSets",
                 "kind": "navigate",
@@ -266,7 +271,7 @@
               },
               "onClick": {
                 "t": "action",
-                "k": "2.0:3:daemonsets",
+                "k": "3.0:3:daemonsets",
                 "id": "daemonsets",
                 "label": "DaemonSets",
                 "kind": "navigate",
@@ -286,7 +291,7 @@
               },
               "onClick": {
                 "t": "action",
-                "k": "2.0:4:jobs",
+                "k": "3.0:4:jobs",
                 "id": "jobs",
                 "label": "Jobs",
                 "kind": "navigate",
@@ -306,7 +311,7 @@
               },
               "onClick": {
                 "t": "action",
-                "k": "2.0:5:volume-claims",
+                "k": "3.0:5:volume-claims",
                 "id": "volume-claims",
                 "label": "Volume claims",
                 "kind": "navigate",
@@ -324,19 +329,19 @@
     },
     {
       "t": "columns",
-      "k": "3",
+      "k": "4",
       "columns": [
         {
           "width": 1,
           "blocks": [
             {
               "t": "section",
-              "k": "3.c0.0",
+              "k": "4.c0.0",
               "title": "Pods by state",
               "blocks": [
                 {
                   "t": "table",
-                  "k": "3.c0.0.0",
+                  "k": "4.c0.0.0",
                   "state": "pending"
                 }
               ]
@@ -348,12 +353,12 @@
           "blocks": [
             {
               "t": "section",
-              "k": "3.c1.0",
+              "k": "4.c1.0",
               "title": "Warnings of the last hour",
               "blocks": [
                 {
                   "t": "table",
-                  "k": "3.c1.0.0",
+                  "k": "4.c1.0.0",
                   "state": "pending"
                 }
               ]
@@ -364,17 +369,17 @@
     },
     {
       "t": "section",
-      "k": "4",
+      "k": "5",
       "title": "Nodes",
       "blocks": [
         {
           "t": "text",
-          "k": "4.0",
+          "k": "5.0",
           "state": "pending"
         },
         {
           "t": "stats",
-          "k": "4.1",
+          "k": "5.1",
           "items": [
             {
               "label": "Nodes",
@@ -384,7 +389,7 @@
               },
               "onClick": {
                 "t": "action",
-                "k": "4.1:0:nodes",
+                "k": "5.1:0:nodes",
                 "id": "nodes",
                 "label": "Nodes",
                 "kind": "navigate",
@@ -404,7 +409,7 @@
               },
               "onClick": {
                 "t": "action",
-                "k": "4.1:1:nodes-that-are-ready",
+                "k": "5.1:1:nodes-that-are-ready",
                 "id": "nodes-that-are-ready",
                 "label": "Nodes that are ready",
                 "kind": "navigate",
@@ -426,7 +431,7 @@
               "tone": "warn",
               "onClick": {
                 "t": "action",
-                "k": "4.1:2:nodes-that-take-no-pods",
+                "k": "5.1:2:nodes-that-take-no-pods",
                 "id": "nodes-that-take-no-pods",
                 "label": "Nodes that take no pods",
                 "kind": "navigate",
@@ -445,20 +450,20 @@
     },
     {
       "t": "section",
-      "k": "5",
+      "k": "6",
       "title": "Capacity",
       "description": "What all pods of the cluster ask for, of what the nodes have for them",
       "blocks": [
         {
           "t": "columns",
-          "k": "5.0",
+          "k": "6.0",
           "columns": [
             {
               "width": 1,
               "blocks": [
                 {
                   "t": "fields",
-                  "k": "5.0.c0.0",
+                  "k": "6.0.c0.0",
                   "layout": "stack",
                   "items": [
                     {
@@ -491,7 +496,7 @@
               "blocks": [
                 {
                   "t": "fields",
-                  "k": "5.0.c1.0",
+                  "k": "6.0.c1.0",
                   "layout": "stack",
                   "items": [
                     {
@@ -518,18 +523,18 @@
     },
     {
       "t": "text",
-      "k": "7",
+      "k": "8",
       "text": "klados found no Prometheus in this cluster, so what its pods and nodes use is not here. The settings of the cluster take the address of one.",
       "tone": "neutral"
     },
     {
       "t": "section",
-      "k": "8",
+      "k": "9",
       "title": "Control plane",
       "blocks": [
         {
           "t": "fields",
-          "k": "8.0",
+          "k": "9.0",
           "layout": "grid",
           "items": [
             {

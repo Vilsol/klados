@@ -40,6 +40,8 @@ const (
 	// behindAfter: a call that is due for longer means that the plugin wants more
 	// calls than it gets.
 	behindAfter = 15 * time.Second
+	// helmReleases have the values of Secrets.
+	helmReleases = "helm.v1.releases"
 )
 
 // DataCall is what a panel asks a data function.
@@ -339,7 +341,7 @@ type dataResult struct {
 	sum     [sha256.Size]byte
 	cost    int64
 	now     DataResult
-	// secret: a panel of a Secret read it, which may have given it some.
+	// secret: a panel of a Secret or a Helm release read it, which may have some.
 	secret bool
 }
 
@@ -653,7 +655,7 @@ func (f *DataFunctions) Watch(c DataCall, changed func()) *DataWatch {
 			p.results[key] = r
 		}
 		w.r = r
-		r.secret = r.secret || len(ui.Blanked(c.Shown)) > 0
+		r.secret = r.secret || len(ui.Blanked(c.Shown)) > 0 || c.Shown == helmReleases
 		if !r.wanted() {
 			r.asked = time.Now()
 		}

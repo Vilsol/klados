@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	authv1 "k8s.io/api/authorization/v1"
 
@@ -33,6 +34,8 @@ type RealtimeInfo struct {
 	next    int
 	pending map[string]bool
 	running bool
+	// When RecheckAccess last asked, per context.
+	rechecked map[string]time.Time
 }
 
 var _ realtime.ClusterInfo = (*RealtimeInfo)(nil)
@@ -40,7 +43,7 @@ var _ realtime.ClusterInfo = (*RealtimeInfo)(nil)
 // RealtimeInfo builds the ClusterInfo of the realtime engine. Call it once;
 // it registers with the Manager.
 func (m *Manager) RealtimeInfo(virtual map[string]VirtualResource) *RealtimeInfo {
-	ri := &RealtimeInfo{m: m, virtual: virtual, subs: map[int]func(string){}, pending: map[string]bool{}}
+	ri := &RealtimeInfo{m: m, virtual: virtual, subs: map[int]func(string){}, pending: map[string]bool{}, rechecked: map[string]time.Time{}}
 	m.addHook(&m.onInfoChange, ri.changed)
 	return ri
 }
@@ -132,6 +135,26 @@ func (ri *RealtimeInfo) ListAccess(context, gvr string) realtime.ListAccess {
 		hint = append(hint, defaultNS)
 	}
 	return realtime.ListAccess{Namespaces: hint, ClusterWideDenied: !allowed && !perms.Incomplete}
+}
+
+// accessRecheck is how long an answer of what the user may do is good for.
+const accessRecheck = 10 * time.Second
+
+var _ realtime.AccessRechecker = (*RealtimeInfo)(nil)
+
+func (ri *RealtimeInfo) RecheckAccess(context string) {
+	ri.mu.Lock()
+	defer ri.mu.Unlock()
+	if time.Since(ri.rechecked[context]) < accessRecheck {
+		return
+	}
+	ri.m.mu.RLock()
+	conn := ri.m.connections[ContextID(context)]
+	if conn != nil && conn.activated && conn.permsFetched {
+		ri.rechecked[context] = time.Now()
+		go ri.m.fetchAndStorePermissions(conn.monitorCtx, conn)
+	}
+	ri.m.mu.RUnlock()
 }
 
 // allows reports whether rules grant verb on every object of gvr.

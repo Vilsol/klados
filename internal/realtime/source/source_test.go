@@ -164,6 +164,18 @@ func TestWatchWithoutVerbPolls(t *testing.T) {
 	realtimetest.Eventually(t, "polled again", func() bool { return st.Get("b") != nil && st.Get("a") == nil })
 }
 
+// PodMetrics have no UID.
+func TestObjectsWithoutUIDAreKept(t *testing.T) {
+	e := newEnv(t, testOptions(), store.Config{})
+	fc := e.conn.cluster("")
+	fc.put(pod("", "ns", "a"))
+	st := e.acquire(podKey(""))
+	waitState(t, st, realtime.StateLive)
+	realtimetest.Eventually(t, "the object", func() bool { return st.Get("ns/a") != nil })
+	fc.remove("")
+	realtimetest.Eventually(t, "its deletion", func() bool { return st.Get("ns/a") == nil })
+}
+
 func TestDisconnectedWaitsForReconnect(t *testing.T) {
 	e := newEnv(t, testOptions(), store.Config{})
 	fc := e.conn.cluster("")

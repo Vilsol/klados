@@ -1,7 +1,6 @@
 package panel
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -47,7 +46,7 @@ type source struct {
 }
 
 type decoded struct {
-	raw   []byte
+	raw   realtime.Packed
 	value map[string]any
 }
 
@@ -165,11 +164,11 @@ func (s *source) objects(ctx context.Context, recs []*realtime.Record) ([]map[st
 	now := make(map[string]decoded, len(recs))
 	for i, rec := range recs {
 		d := s.decoded[rec.UID]
-		if d.value == nil || !bytes.Equal(d.raw, rec.Object) {
+		if d.value == nil || !d.raw.Equal(rec.Object) {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
-			v, err := decode(rec.Object)
+			v, err := decode(rec.Object.JSON())
 			if err != nil {
 				return nil, fmt.Errorf("reading %s: %w", rec.Name, err)
 			}
@@ -227,7 +226,7 @@ func (r *reading) look() bool {
 	same := why == r.why && st.State == r.st.State && st.Message == r.st.Message && len(recs) == len(r.recs)
 	for i := 0; same && i < len(recs); i++ {
 		a, b := recs[i], r.recs[i]
-		same = a == b || a.UID == b.UID && a.Fidelity() == b.Fidelity() && bytes.Equal(a.Object, b.Object) && !slices.ContainsFunc(r.cells, func(id string) bool {
+		same = a == b || a.UID == b.UID && a.Fidelity() == b.Fidelity() && a.Object.Equal(b.Object) && !slices.ContainsFunc(r.cells, func(id string) bool {
 			was, had := b.Cell(id)
 			is, has := a.Cell(id)
 			return is != was || has != had

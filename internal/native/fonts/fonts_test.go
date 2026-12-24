@@ -10,7 +10,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -116,6 +115,11 @@ func TestFontsOfTheSystem_FillGaps(t *testing.T) {
 // Everything that the client itself writes, and the icons that it uses, can be
 // drawn without a font of the system.
 func TestWhatTheClientWrites_IsInItsFonts(t *testing.T) {
+	if os.Getenv("FONTS_GUI") == "" { // before HOME is another one, in which go would find no module
+		dir, err := exec.Command("go", "list", "-f", "{{.Dir}}", reflect.TypeFor[gui.Window]().PkgPath()).Output()
+		testza.AssertNoError(t, err)
+		t.Setenv("FONTS_GUI", strings.TrimSpace(string(dir)))
+	}
 	if !with(t, t.TempDir(), "/none") {
 		return
 	}
@@ -125,9 +129,7 @@ func TestWhatTheClientWrites_IsInItsFonts(t *testing.T) {
 		testza.AssertNoError(t, err)
 		ast.Inspect(f, visit)
 	}
-	// go-gui's own list of them is beside this function.
-	file, _ := runtime.FuncForPC(reflect.ValueOf(gui.RegisterAppFont).Pointer()).FileLine(0)
-	source(file, func(n ast.Node) bool {
+	source(filepath.Join(os.Getenv("FONTS_GUI"), "fonts.go"), func(n ast.Node) bool {
 		if v, ok := n.(*ast.ValueSpec); ok && len(v.Values) == 1 {
 			if lit, ok := v.Values[0].(*ast.BasicLit); ok {
 				icons[v.Names[0].Name], _ = strconv.Unquote(lit.Value)

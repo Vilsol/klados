@@ -17,6 +17,7 @@ import (
 	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/ui/backend"
 	"github.com/Vilsol/klados/internal/ui/list"
+	"github.com/Vilsol/klados/internal/visible"
 )
 
 const (
@@ -74,7 +75,7 @@ func (s *Shell) LockedIn(id cluster.ContextID, gvr string) string {
 		return why
 	}
 	if gvr == helm.VirtualGVR {
-		return "klados only shows Helm releases"
+		return "a Helm release is rolled back and uninstalled on its own page"
 	}
 	return ""
 }
@@ -256,7 +257,7 @@ func (c *Change) Title() string {
 		services.BulkRollback: {"Rollback "}, services.BulkCordon: {"Cordon "}, services.BulkTrigger: {"Trigger "}, services.BulkSuspend: {"Suspend "}, services.BulkExpand: {"Expand PVC "},
 	}[c.Op]
 	if len(c.Objects) == 1 {
-		return cmp.Or(c.act.title, words[0]) + c.Objects[0].Name
+		return cmp.Or(c.act.title, words[0]) + visible.Name(c.Objects[0].Name)
 	}
 	return words[1] + " in " + c.Cluster
 }
@@ -297,9 +298,9 @@ func (c *Change) About() string {
 
 func nameOf(k realtime.ObjectKey) string {
 	if k.Namespace == "" {
-		return k.Name
+		return visible.Name(k.Name)
 	}
-	return k.Namespace + "/" + k.Name
+	return visible.Name(k.Namespace + "/" + k.Name)
 }
 
 // Sample names the first of many objects.
@@ -537,7 +538,7 @@ func (c *Change) Doing() string {
 		services.BulkTrigger: "Triggering ", services.BulkSuspend: "Suspending ", services.BulkUnsuspend: "Resuming ",
 	}[c.Op]
 	if len(c.Objects) == 1 {
-		what += c.Objects[0].Name
+		what += visible.Name(c.Objects[0].Name)
 	} else {
 		what += list.Count(len(c.Objects)) + " objects"
 	}

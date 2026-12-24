@@ -147,11 +147,12 @@ func TestDrain_ContinuesAfterAnOutage(t *testing.T) {
 	polls := 0
 	f.api.read(func() bool { polls = f.api.polls; return true })
 	drainEventually(t, "the drain to poll again", func() bool { return f.api.read(func() bool { return f.api.polls > polls+2 }) })
+	// The drain looks at the cluster by its own clock, not with its polls.
+	drainEventually(t, "the drain to say so", func() bool { return strings.Contains(f.log(), "The cluster answers again") })
 	f.api.read(func() bool { f.api.gone = true; return true })
 
 	report := f.awaitEnd(t)
 	testza.AssertEqual(t, DrainSucceeded, report.Outcome, "%+v", report)
-	testza.AssertContains(t, f.log(), "The cluster answers again")
 	testza.AssertEqual(t, map[string]int{"a": 1, "b": 1}, f.api.evictions)
 }
 

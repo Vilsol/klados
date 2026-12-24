@@ -69,6 +69,13 @@ describe("PluginOperations", () => {
     expect(card("a")?.textContent).toContain("Stopping…");
   });
 
+  it("offers no Cancel for what cannot be stopped halfway, and names no step where there is none", async () => {
+    await server(op("a", {whole: true, steps: 0}));
+    const a = within(card("a") as HTMLElement);
+    expect(a.queryAllByRole("button")).toHaveLength(0);
+    expect(a.getByRole("progressbar").getAttribute("aria-valuetext")).toBe("in progress");
+  });
+
   it("says when it cannot cancel", async () => {
     const error = vi.spyOn(notificationStore, "error");
     CancelOperation.mockRejectedValue(new Error("gone"));

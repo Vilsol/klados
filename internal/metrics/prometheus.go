@@ -251,8 +251,12 @@ func (p *PrometheusProvider) Ask(ctx context.Context, query string, minutes int,
 	return series[:min(len(series), b.Series+1)], err
 }
 
+// mostBytes is of the answer to a question of klados' own. A Service that calls
+// itself Prometheus may answer it, without an end.
+const mostBytes = 64 << 20
+
 func (p *PrometheusProvider) doGet(ctx context.Context, path string, params url.Values) ([]byte, error) {
-	return p.get(ctx, path, params, math.MaxInt64-1)
+	return p.get(ctx, path, params, mostBytes)
 }
 
 func (p *PrometheusProvider) get(ctx context.Context, path string, params url.Values, most int64) ([]byte, error) {
@@ -279,9 +283,9 @@ func (p *PrometheusProvider) get(ctx context.Context, path string, params url.Va
 	if resp.StatusCode != http.StatusOK {
 		var promErr prometheusErrorResponse
 		if json.Unmarshal(body, &promErr) == nil && promErr.Error != "" {
-			return nil, &QueryError{resp.StatusCode, promErr.ErrorType, promErr.Error}
+			return nil, &QueryError{resp.StatusCode, promErr.ErrorType, strings.ToValidUTF8(promErr.Error[:min(len(promErr.Error), 1000)], "")}
 		}
-		return nil, &QueryError{Status: resp.StatusCode, Message: string(body)}
+		return nil, &QueryError{Status: resp.StatusCode, Message: strings.ToValidUTF8(string(body[:min(len(body), 1000)]), "")}
 	}
 
 	return body, nil
@@ -416,9 +420,11 @@ func parseVectorResponse(body []byte) ([]TimeSeries, error) {
 }
 
 // finite is false for NaN (0/0, "no value") and the infinities, which JSON
-// cannot carry: such a sample is a gap in its series.
+// cannot carry, and for a time that no date of JavaScript has, at which the web
+// app's charts never come to an end: such a sample is a gap in its series.
 func (p TimeSeriesPoint) finite() bool {
-	return !math.IsNaN(p.Value) && !math.IsInf(p.Value, 0)
+	const last = 8.64e12
+	return !math.IsNaN(p.Value) && !math.IsInf(p.Value, 0) && -last <= p.Timestamp && p.Timestamp <= last
 }
 
 func parseSamplePair(tsRaw, valRaw json.RawMessage) (TimeSeriesPoint, error) {

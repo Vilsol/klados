@@ -120,3 +120,14 @@ describe("list columns, the cases both clients have", () => {
     expect(state(again, want.widths)).toEqual(want);
   });
 });
+
+it("saves a width that was just set when another kind is opened", async () => {
+  stored = null;
+  saves.length = 0;
+  const columns = new ViewColumns();
+  await columns.load("core.v1.pods");
+  const id = columns.visible[0].id;
+  columns.resize(id, 321);
+  await columns.load("core.v1.nodes");
+  expect(saves).toMatchObject([{columns: {[id]: {width: 321}}}]);
+});

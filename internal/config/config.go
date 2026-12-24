@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 
 	"github.com/Vilsol/klados/internal/statefile"
 	"github.com/Vilsol/slox"
@@ -384,6 +385,9 @@ func load(detached bool) (*Config, error) {
 		slox.Error(context.Background(), "config file is corrupt, moved it aside and started with defaults", "path", p, "movedTo", aside, "error", err)
 		cfg = DefaultConfig()
 	} else {
+		if reflect.ValueOf(cfg.VolumeBrowser).IsZero() { // a file from before there was one
+			cfg.VolumeBrowser = defaultVolumeBrowser()
+		}
 		cfg.raw = data
 		cfg.checkVersion(p)
 	}

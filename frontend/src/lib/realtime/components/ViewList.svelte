@@ -125,7 +125,8 @@
   let deleteTarget = $state<{namespace: string; name: string} | null>(null);
   let confirmOpen = $state(false);
 
-  const canMutate = $derived(clusterStore.canMutate());
+  // Helm releases, which klados makes of Secrets, are changed on their page.
+  const canMutate = $derived(clusterStore.canMutate() && !(registryLoaded() && descriptorRegistry.get(gvr).isVirtual));
   const isPod = $derived(gvr === "core.v1.pods");
   const canViewLogs = $derived(isPod || POD_OWNER_GVRS.has(gvr));
   const canOpenTerminal = $derived(isPod && canMutate);
@@ -707,7 +708,7 @@
         <button
           type="button"
           onclick={(e) => { e.stopPropagation(); requestDelete(row) }}
-          class="p-1 rounded opacity-0 group-hover:opacity-60 hover:!opacity-100 hover:text-destructive transition-all"
+          class="p-1 rounded opacity-0 focus-visible:opacity-100 group-hover:opacity-60 hover:!opacity-100 hover:text-destructive transition-all"
           title="Delete"
           aria-label="Delete {row.name}"
         >

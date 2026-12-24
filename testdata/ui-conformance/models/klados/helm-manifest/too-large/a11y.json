@@ -1,0 +1,10 @@
+[
+  {"role":"group","name":"Revision","children":[
+    "Revision",
+    {"role":"combobox","name":"Revision","expanded":false,"required":true,"children":[
+      "3 · Failed · web 1.3.0"
+    ]}
+  ]},
+  "This revision is too large to be here",
+  {"role":"button","name":"Show what its Secrets hold"}
+]

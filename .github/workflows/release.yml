@@ -16,20 +16,22 @@ env:
 jobs:
   build-linux:
     name: Build Linux (amd64)
-    runs-on: ubuntu-latest
+    # The packages need the glibc and WebKitGTK of the system they are built on.
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # Caches downloaded .deb files AND skips reinstall on cache hit, so the
       # gtk/webkit install drops from ~30s to a few seconds.
       - name: Install system dependencies (cached)
-        uses: awalsh128/cache-apt-pkgs-action@v1
+        uses: awalsh128/cache-apt-pkgs-action@553a35bb8ebd9fcabcb1c9451aa4c98e1b4ca8a9 # v1.6.3
         with:
           packages: pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libfuse2t64
           version: 1.0
 
-      - uses: jdx/mise-action@v2
+      - uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2.4.4
         with:
+          version: 2026.10.17
           install: true
           cache: true
 
@@ -42,7 +44,7 @@ jobs:
           echo "pnpm-store=$(pnpm store path)" >> "$GITHUB_OUTPUT"
 
       - name: Cache Go modules + build
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ${{ steps.paths.outputs.go-build }}
@@ -51,7 +53,7 @@ jobs:
           restore-keys: go-${{ runner.os }}-
 
       - name: Cache pnpm store
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ steps.paths.outputs.pnpm-store }}
           key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
@@ -69,7 +71,7 @@ jobs:
           cp bin/*.AppImage         dist/ 2>/dev/null || true
           ls -la dist/
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: linux-amd64
           path: dist/*
@@ -78,12 +80,13 @@ jobs:
 
   build-darwin:
     name: Build macOS (universal)
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: jdx/mise-action@v2
+      - uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2.4.4
         with:
+          version: 2026.10.17
           install: true
           cache: true
 
@@ -96,7 +99,7 @@ jobs:
           echo "pnpm-store=$(pnpm store path)" >> "$GITHUB_OUTPUT"
 
       - name: Cache Go modules + build
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ${{ steps.paths.outputs.go-build }}
@@ -105,7 +108,7 @@ jobs:
           restore-keys: go-${{ runner.os }}-
 
       - name: Cache pnpm store
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ steps.paths.outputs.pnpm-store }}
           key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
@@ -122,7 +125,7 @@ jobs:
           cd ..
           ls -la dist/
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: darwin-universal
           path: dist/*
@@ -131,17 +134,18 @@ jobs:
 
   build-windows:
     name: Build Windows (amd64)
-    runs-on: windows-latest
+    runs-on: windows-2025
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: jdx/mise-action@v2
+      - uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2.4.4
         with:
+          version: 2026.10.17
           install: true
           cache: true
 
       - name: Install NSIS
-        uses: negrutiu/nsis-install@v3
+        uses: negrutiu/nsis-install@9c575d44c2938a43e38a305caeb403de90303c60 # v3
 
       - name: Resolve cache paths
         id: paths
@@ -152,7 +156,7 @@ jobs:
           echo "pnpm-store=$(pnpm store path)" >> "$GITHUB_OUTPUT"
 
       - name: Cache Go modules + build
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ${{ steps.paths.outputs.go-build }}
@@ -161,7 +165,7 @@ jobs:
           restore-keys: go-${{ runner.os }}-
 
       - name: Cache pnpm store
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ steps.paths.outputs.pnpm-store }}
           key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
@@ -180,7 +184,7 @@ jobs:
           ls -la dist/
         shell: bash
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: windows-amd64
           path: dist/*
@@ -190,13 +194,13 @@ jobs:
   release:
     name: Publish GitHub Release
     needs: [build-linux, build-darwin, build-windows]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0  # full history for release notes
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: artifacts
 
@@ -206,7 +210,7 @@ jobs:
           find artifacts -type f -exec cp {} release/ \;
           ls -la release/
 
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           files: release/*
           generate_release_notes: true
