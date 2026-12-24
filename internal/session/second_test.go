@@ -2,9 +2,12 @@ package session
 
 import (
 	"os"
+	"runtime"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
+
+	"github.com/Vilsol/klados/internal/statefile"
 )
 
 func TestSecond_TakesOver(t *testing.T) {
@@ -73,4 +76,49 @@ func TestSecond_LeavesACorruptFileToItsOwner(t *testing.T) {
 	data, err := os.ReadFile(p)
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, `{"openTabs":`, string(data))
+}
+
+// The lock file of the klados that has session.json is removed while it runs, and
+// another one saves.
+func TestOwner_LostLockFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("nobody removes an open file there")
+	}
+	p, err := sessionPath(file)
+	testza.AssertNoError(t, err)
+	t.Cleanup(func() { _ = os.Remove(p) })
+	for _, runs := range []bool{false, true} {
+		testza.AssertNoError(t, os.WriteFile(p, []byte(`{"schemaVersion":1,"activeNamespaces":{"k1":"was"},"sidebarWidth":200}`), 0o600))
+		owner := statefile.NewOwner(LockFile())
+		mark, err := owner.Check()
+		testza.AssertNoError(t, err)
+		s, err := Load()
+		testza.AssertNoError(t, err)
+		s.SetOwner(owner, mark)
+		testza.AssertNoError(t, os.Remove(LockFile()))
+
+		theirs, err := statefile.Own(LockFile())
+		testza.AssertNoError(t, err)
+		other, err := Load()
+		testza.AssertNoError(t, err)
+		other.Update(func(s *Session) { s.ActiveNamespaces["k2"] = "theirs" })
+		testza.AssertNoError(t, other.Save())
+		if !runs {
+			theirs.Release()
+		}
+		s.Update(func(s *Session) { s.SidebarWidth = 300 })
+		testza.AssertNoError(t, s.Save())
+		saved, err := Load()
+		testza.AssertNoError(t, err)
+		testza.AssertEqual(t, map[bool]int{false: 300, true: 200}[runs], saved.SidebarWidth)
+		if runs {
+			theirs.Release()
+			testza.AssertNoError(t, s.TakeOver())
+			saved, err = Load()
+			testza.AssertNoError(t, err)
+			testza.AssertEqual(t, 300, saved.SidebarWidth)
+		}
+		testza.AssertEqual(t, map[string]string{"k1": "was", "k2": "theirs"}, saved.ActiveNamespaces)
+		owner.Release()
+	}
 }

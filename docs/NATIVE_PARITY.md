@@ -93,7 +93,7 @@ object that fills it, the conformance suite compares the models.
 | B06 | Drift | yes; for every kind, where the web has it for custom ones and only if something was applied | `ui/yamlview/drift.go` | `TestDrift` |
 | B07 | Logs of a pod: containers, previous, times, from the start, search, formats | yes; keeps lines over a restart, merges all containers by time | `ui/podlogs`, `widgets/logview` | `TestLogsByKeyboard`, `TestFieldsOfALine` |
 | B07 | Download of a log | yes; all of it, or the lines that are shown | `savelog.go` | `TestDownloadOfALog` |
-| B08 | Logs of a workload | yes; pods that come later are there | `ui/podlogs/set.go` | `TestLogsOfAWorkload` |
+| B08 | Logs of a workload | yes; pods that come later are there, and a note says which came and went | `ui/podlogs/set.go` | `TestLogsOfAWorkload` |
 | B09 | Terminal: containers, shells, several, search, sizes, links | yes; programs cannot reach the clipboard | `ui/podshell`, `ui/term` | `TestShellByKeyboard`, `TestWhatAProgramCannotDo`, `TestFullScreenPrograms` |
 
 ### 1.3 Charts (C)
@@ -134,7 +134,7 @@ object that fills it, the conformance suite compares the models.
 | D13 | Settings: plugins | yes, as A27 | `pluginsettings.go` | `TestSettings_OfAPlugin` |
 | D13 | Settings: a cluster (read-only, TLS verification, which this client can only switch on, loading, Prometheus, namespaces, accent, removal) | yes, its name too | `settings.go` | `TestSettings_OfACluster`, `TestSettings_TLSVerification`, `TestCheck46`, `TestCheck56` |
 | D13 | Settings: volume browser | yes | `ui/prefs` | `TestSettings_WithTheKeyboardAlone`, `TestAskBeforeAHelperPodIsMade` |
-| D14 | Apply a manifest: text, file, clipboard | yes; tries it first and shows what would change | `draft.go`, `ui/manifest` | `TestApply*` |
+| D14 | Apply a manifest: text, file, clipboard | yes; tries it first and shows what would change. Fields that others manage are taken over, left out, or their object is, for each object or for all; the web app has one answer for all of them | `draft.go`, `draftothers.go`, `ui/manifest` | `TestApply*`, `TestAnswers_AreTheWebApps` |
 | D15 | Create an object from a template, with the form of a plugin | yes | `draft.go`, `draftform.go` | `TestCreate*` |
 | D16 | Volume browser | yes; the options of one pod from the menu of the claim, the palette, or each time if the settings say to ask | `volume.go`, `ui/volume`, `ui/prefs/once.go` | `TestBrowseAVolume`, `TestAskBeforeAHelperPodIsMade`, `TestBrowseAVolumeWithOtherOptions` |
 | D17 | Buttons, inputs, menus, dialogs | yes | `look`, go-gui | all of them |

@@ -93,7 +93,9 @@ Serves every list, the detail views and plugin watches (spec: [REALTIME_REDESIGN
 ### Long-lived Operations
 
 - **`internal/exec`** — shells in containers. Each session has an id, its bytes go over `/ws/exec/{id}`, and the frontend can hold the output back.
-- **`internal/logs`** — one stream per container over `/ws/logs/{id}`, with a bounded buffer that slows the reader down; downloads and older lines as well.
+- **`internal/logs`** — the log of one container as a stream, from a line on or with a bounded buffer that slows the reader down; older lines and downloads as well.
+- **`internal/ui/podlogs`** — the logs of a panel, in the web app and in the native client: of a pod, or of all pods that a workload, the jobs of a CronJob or a selector have. It finds the pods, reads their containers, and after an outage, a restart or another pod of the same name goes on behind the last line. Pods that come or go and restarts are notes in the log.
+- **`internal/server/podlogs.go`** — that for the web app, one WebSocket (`/ws/podlogs`) per panel, which carries lines with where they are from, and what there is to say about them. The browser alone keeps the lines (`lib/logs/pod-logs.svelte.ts`), and gets the next message when it has taken the last one, so a slow one leaves lines in the cluster. A new connection says what the browser has, so it goes on without a gap after the browser's machine slept. `/ws/logs/{id}` is the raw stream that plugins open with `ctx.logs`.
 - **`internal/portforward`** — saved forwards are the wanted state, which one supervisor each keeps up ([port-forwarding.md](port-forwarding.md)).
 - **`internal/volumebrowser`** — helper pods that mount a volume claim.
 - **`internal/helm`**, **`internal/metrics`** — Helm releases from their Secrets; Prometheus and metrics-server.
@@ -105,14 +107,14 @@ Serves every list, the detail views and plugin watches (spec: [REALTIME_REDESIGN
 `internal/server` puts them on one HTTP server:
 
 - ConnectRPC handlers for each service, and for events, windows and the realtime Session
-- `/ws/exec/{id}`, `/ws/logs/{id}`, downloads (`/download/…`, `/save/…`), bulk operations (`/bulk/{op}`), JavaScript of trusted plugins (`/plugins/{name}/…`), `/healthz`
+- `/ws/exec/{id}`, `/ws/podlogs`, `/ws/logs/{id}`, downloads (`/download/…`, `/save/…`), bulk operations (`/bulk/{op}`), JavaScript of trusted plugins (`/plugins/{name}/…`), `/healthz`
 - the built SPA, or the Vite dev server when `FRONTEND_DEVSERVER_URL` is set
 - `Hub`, which coalesces events and sends all topics of a window on one stream
 
 | | Desktop app | `klados serve` |
 |---|---|---|
 | Address | `127.0.0.1`, a random port | `--addr`, default `127.0.0.1:8080` |
-| Who may call | requests to that loopback address with the token of this launch | whoever reaches it: klados has no login of its own, put one in front. On loopback only requests for an address, `localhost` or the host of an `--allowed-origin` |
+| Who may call | requests to that loopback address with the token of this launch | whoever reaches it: klados has no login of its own, put one in front. On loopback, and anywhere with `--allowed-host`, only requests for an address, `localhost`, or the host of an `--allowed-host` or `--allowed-origin` |
 | Port-forwards | yes | no: they would listen on the server |
 | File dialogs, OS windows | native (`server.Desktop`) | file inputs, `window.open` |
 
@@ -226,7 +228,7 @@ App
 │   ├── LiveResourceDetailPage → LiveResourceDetail → ResourceDetail
 │   │   ├── templates of klados' own (Overview and others, see BUILTIN_PANELS.md)
 │   │   ├── LiveYamlEditor, LiveEventsPanel, LiveRelatedPanel, DriftPanel, MetricsTab
-│   │   └── LogsPanel, AggregateLogsPanel, TerminalPanel
+│   │   └── LogsPanel, AggregateLogsPanel (both over PodLogsView), TerminalPanel
 │   └── ClusterList, ClusterOverview, PortForwardPage, PluginPage, SettingsPage, ...
 ├── BottomPanel (logs, terminals and YAML that stay while you navigate, or in windows of their own)
 └── CommandPalette (Ctrl+K), dialogs, notifications
@@ -290,7 +292,7 @@ Plugins add columns, tabs, pages, actions, commands and more. A plugin is a mani
 | `$XDG_CONFIG_HOME/klados/kubeconfigs/` | Imported kubeconfigs; those of the native client are in `kubeconfigs-native/` |
 | `$XDG_STATE_HOME/klados/session.json` | Connected clusters, the last one, namespace per cluster, sidebar, window size and place |
 | `$XDG_STATE_HOME/klados/session-native.json` | The same and the settings of the native client, which does not write `config.json` |
-| `$XDG_STATE_HOME/klados/klados.log`, `klados.old.log` | The log of the desktop app (`internal/logging/file.go`): what stderr has, and Go's crash output. 5 MB each. The next process at the same time writes `klados-2.log`, the native client `klados-native.log`; the `.lock` beside each says that it is taken |
+| `$XDG_STATE_HOME/klados/klados.log`, `klados.old.log` | The log of the desktop app (`internal/logging/file.go`): what stderr has, without what is private, and what Go said when the run before crashed. 5 MB each. In a crash Go writes into `klados.crash.log`, as nothing can be left out then; the next start takes that into the log and empties it. The next process at the same time writes `klados-2.log`, the native client `klados-native.log`; the `.lock` beside each says that it is taken |
 | `config.json.lock`, `session.json.lock`, beside them | Held by the klados that has the two files, see below |
 | `$XDG_STATE_HOME/klados/webkit-renderer.json` | See "Linux webview renderer" |
 | `$XDG_STATE_HOME/klados/volume-browsers/`, `$XDG_DATA_HOME/klados/plugin-owners/` | Locks, by which several klados on one computer know of each other |
@@ -301,7 +303,8 @@ At the start klados shows the list of clusters and connects the one that was act
 
 **Several klados at once** (two windows, `klados serve` or `task dev` beside the app) are fine, but each saves the whole of `config.json` and `session.json`, so only one of them may (`internal/services/state.go`):
 
-- The first has both files, by a lock that the system lets go of with the process, also after a crash. It is `flock`, which NFS and Windows have too; between two machines with one network home it works if that has locks. Where no lock can be, klados logs a warning and saves as if it were alone.
+- The first has both files, by a lock that the system lets go of with the process, also after a crash. It is `flock`, which NFS and Windows have too; between two machines with one network home it works if that has locks. Where no lock can be, klados logs a warning, and takes in before each save what another one may have saved.
+- It has a mark in the lock files, and looks for it before each save. If it is gone, somebody removed a lock file, or a network home let go of the lock and another klados took it. Then the first one takes in what was saved meanwhile, of two changes of one value its own, and locks the files again, or is the second klados from then on if another one has them.
 - Any other is a **second klados**: it works as usual, but what is changed in it stays in its memory. The header says "Settings not saved", with the reason (`GetCapabilities.second`, topic `app:second`), and the log says it too.
 - It looks at `config.json` every two seconds and takes in what the first one saved. A value that was changed in the second stays, until the first changes the same one (`statefile.Rules.Merge`): read-only, set in the second, does not go off because the first saved a column width. What protects a cluster (read-only, asking before a volume browser starts) is on if either switched it on.
 - The saved port-forwards are off in it, as the first one has their local ports. The user can start one.

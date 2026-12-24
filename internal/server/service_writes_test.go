@@ -102,7 +102,7 @@ var serviceWrites = map[string]serviceWrite{
 		return s.ResumeCronJob(id, "default", "x")
 	}),
 	"ResourceService.ApplyObject": onResource("applying a manifest", func(s *services.ResourceService, id string) error {
-		_, err := s.ApplyObject(id, deploymentGVR, aDeployment(), "")
+		_, err := s.ApplyObject(id, deploymentGVR, aDeployment(), services.ManifestAnswer{})
 		return err
 	}),
 	"ResourceService.ApplyManifest": onResource("applying a manifest", func(s *services.ResourceService, id string) error {

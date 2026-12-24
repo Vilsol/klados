@@ -119,6 +119,9 @@ func (v *View) SetFontSize(px int) { v.log.Size = float32(px) }
 // HasText says whether there is a log to give the keyboard to.
 func (v *View) HasText() bool { return v.Model.Log.S.Len() > 0 }
 
+// Draws counts the frames the log was drawn for, for tests.
+func (v *View) Draws() int { return v.log.Draws }
+
 // FocusID is what has the keyboard then.
 func (v *View) FocusID() string { return v.id("text") }
 

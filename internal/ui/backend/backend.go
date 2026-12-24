@@ -531,6 +531,9 @@ type Manifest struct {
 	// Create: there must be none of its name yet. Otherwise it is applied, by the
 	// cluster (server-side apply), whether there is one or not.
 	Create bool
+	// Left are fields that the user left out of Object, as others manage them:
+	// without them it is not made, if it is gone by now (services.ErrGone).
+	Left []string
 }
 
 // Trial is what sending a Manifest would do.

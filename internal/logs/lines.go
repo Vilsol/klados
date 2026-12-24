@@ -3,6 +3,7 @@ package logs
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"io"
 	"slices"
@@ -144,6 +145,34 @@ func (st *Stream) split(lines []Line, b []byte) []Line {
 		lines = append(lines, readLine(line))
 		b = b[i+1:]
 	}
+}
+
+// followBatch is how many bytes Follow gives at once, about a millisecond's work
+// for a window, unless LogOptions.Hold says so.
+const followBatch = 512 << 10
+
+// Follow gives fn what a container writes, with times, until its log ends (nil)
+// or ctx does. fn runs in post, and gets the next lines only once it has returned.
+func (s *Streamer) Follow(ctx context.Context, pod Pod, opts LogOptions, post func(fn func()), fn func(Batch)) error {
+	opts.Follow, opts.Timestamps = true, true
+	stream, err := s.Open(ctx, pod, opts)
+	if err != nil {
+		return err
+	}
+	limit := cmp.Or(opts.Hold, followBatch)
+	for lines, ok := stream.Lines(limit); ok; lines, ok = stream.Lines(limit) {
+		taken := make(chan struct{})
+		post(func() {
+			fn(lines)
+			close(taken)
+		})
+		select {
+		case <-taken:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return stream.Err()
 }
 
 // Err is why a stream has ended: nil at the end of the log.

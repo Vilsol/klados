@@ -26,11 +26,6 @@ class StreamingStore {
     }
   }
 
-  /** ws(s):// URL for a log stream. */
-  logStreamUrl(streamId: string): string {
-    return wsUrl(`/ws/logs/${streamId}`);
-  }
-
   /** ws(s):// URL for an exec session. */
   execSessionUrl(sessionId: string): string {
     return wsUrl(`/ws/exec/${sessionId}`);

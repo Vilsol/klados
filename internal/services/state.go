@@ -26,22 +26,19 @@ import (
 // statePoll is how often a second klados looks after the first; a variable for tests.
 var statePoll = 2 * time.Second
 
-func ownState() (*statefile.Owner, error) {
-	return statefile.Own(config.LockFile(), session.LockFile())
-}
-
 // LoadState reads config.json and session.json for a klados that writes them, or, if
 // another one has them, for a second klados. release is for the end of the process,
 // after everything that may still save.
 func LoadState(ctx context.Context) (cfg *config.Config, sess *session.Session, release func(), err error) {
 	loadConfig, loadSession := config.Load, session.Load
-	owner, err := ownState()
+	owner := statefile.NewOwner(config.LockFile(), session.LockFile())
+	mark, err := owner.Check()
 	switch {
 	case errors.Is(err, statefile.ErrOwned):
 		slox.Warn(ctx, "another klados is running and saves the settings; what is changed in this one is not saved while that one runs")
 		loadConfig, loadSession = config.LoadSecond, session.LoadSecond
 	case err != nil:
-		slox.Warn(ctx, "klados cannot tell whether another klados is running; if one is, the last to save its settings wins", "error", err)
+		slox.Warn(ctx, "klados cannot tell whether another klados is running; if one is, of two changes of one setting the last to be saved wins", "error", err)
 	}
 	if cfg, err = loadConfig(); err != nil {
 		owner.Release()
@@ -51,36 +48,60 @@ func LoadState(ctx context.Context) (cfg *config.Config, sess *session.Session, 
 		owner.Release()
 		return nil, nil, nil, fmt.Errorf("loading session: %w", err)
 	}
+	cfg.SetOwner(owner, mark)
+	sess.SetOwner(owner, mark)
 	return cfg, sess, owner.Release, nil
 }
 
 // Second says whether another klados has the settings, so that changes are not saved.
 func (a *AppService) Second() bool { return a.config.Second() }
 
-// followState is the life of a second klados, and then of the one that took over,
-// which has the lock until ctx ends.
+// followState is the life of a klados beside others: of a second one until it takes
+// over, and of the one that has the files until it finds that they are no longer its
+// own, as somebody removed the lock files or a network home let go of the locks.
 func (a *AppService) followState(ctx context.Context) {
-	var owner *statefile.Owner
+	owner := a.config.Owner()
 	var told string
-	for a.Second() {
+	for {
+		if !a.Second() {
+			select {
+			case <-ctx.Done():
+				return
+			case <-owner.Lost():
+				a.lostState()
+			}
+			continue
+		}
 		select {
 		case <-ctx.Done():
-			owner.Release()
 			return
 		case <-time.After(statePoll):
 		}
-		if owner == nil {
-			owner, _ = ownState()
-		}
-		if err := a.rereadState(owner != nil); err != nil && err.Error() != told {
+		_, err := owner.Check()
+		if err := a.rereadState(err == nil); err != nil && err.Error() != told {
 			told = err.Error()
 			slox.Warn(a.ctx, "reading what another klados saved failed", "error", err)
 		}
+		if !a.Second() {
+			slox.Info(a.ctx, "the other klados has ended; this one saves the settings from now on")
+			a.Emit("app:second", false)
+		}
 	}
-	slox.Info(a.ctx, "the other klados has ended; this one saves the settings from now on")
-	a.Emit("app:second", false)
-	<-ctx.Done()
-	owner.Release()
+}
+
+// lostState is for after a save that found the lock files gone or another klados'.
+// What that one saved is in the file of that save, and with these in both.
+func (a *AppService) lostState() {
+	if err := errors.Join(a.config.Save(), a.session.Save()); err != nil {
+		slox.Warn(a.ctx, "saving the settings failed", "error", err)
+	}
+	if a.Second() {
+		slox.Warn(a.ctx, "the lock files of the settings were removed, and another klados has the settings now; what is changed in this one is not saved while that one runs")
+		a.Emit("app:second", true)
+	} else {
+		slox.Warn(a.ctx, "the lock files of the settings were removed; this klados has made new ones")
+	}
+	a.useState(true)
 }
 
 // rereadState takes in what the other klados saved, for good if that one has ended.
@@ -103,9 +124,21 @@ func (a *AppService) rereadState(own bool) error {
 	if err != nil || !changed {
 		return err
 	}
-	if after := paths(); own || !slices.Equal(before, after) {
+	a.useState(own || !slices.Equal(before, paths()))
+	if own {
+		a.connectClusters("")
+	}
+	return nil
+}
+
+// useState has klados work by a config that another one changed, with reload by its
+// kubeconfigs too.
+func (a *AppService) useState(reload bool) {
+	if reload {
+		var paths []string
+		a.config.Read(func(c *config.Config) { paths = slices.Clone(c.KubeconfigPaths) })
 		a.clusterMgr.SetContextMemory(configMemory{cfg: a.config, sess: a.session})
-		stale := a.clusterMgr.ReloadKubeconfigs(after)
+		stale := a.clusterMgr.ReloadKubeconfigs(paths)
 		a.Emit("kubeconfigs:updated", a.clusterMgr.ListContexts())
 		a.reconnectChangedContexts(stale)
 	}
@@ -118,8 +151,4 @@ func (a *AppService) rereadState(own bool) error {
 			}
 		}
 	}
-	if own {
-		a.connectClusters("")
-	}
-	return nil
 }

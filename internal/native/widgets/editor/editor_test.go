@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -414,5 +415,21 @@ func TestContrast(t *testing.T) {
 				t.Errorf("dark %v: colour %d has %.2f", on.Dark, i, got)
 			}
 		}
+	}
+}
+
+// The YAML of another object takes the place of the one before, under the same ID,
+// and is drawn.
+func TestAnotherTextInItsPlace(t *testing.T) {
+	r := newRig(t, "kind: Pod\n", 900, 500)
+	r.w.SetView(func(w *gui.Window) gui.View { return r.e.View(w) })
+	r.w.TestRender(nil)
+	for i := range 4 {
+		e := New(core.NewSession(fmt.Sprintf("kind: Service %d\n", i)), Options{ID: "ed:it", Label: "YAML"})
+		e.focused = r.e.focused
+		r.e = e
+		r.w.InvalidateLayout()
+		r.w.FrameFn()
+		testza.AssertTrue(t, r.e.Draws > 0, "the %d. text is not on screen", i+2)
 	}
 }

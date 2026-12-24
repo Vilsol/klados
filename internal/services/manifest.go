@@ -49,6 +49,9 @@ type FieldConflict struct {
 	// Hidden: they differ, and are not shown: those of a Secret, what may not be read,
 	// and a field that only another version of the kind has.
 	Hidden bool `json:"hidden,omitempty"`
+	// Unnamed: the object to be applied has no field of that name, as only another
+	// version of the kind does. It can be taken over, and not left out.
+	Unnamed bool `json:"unnamed,omitempty"`
 }
 
 // OthersError is an object that was not applied, as it would change fields that
@@ -113,10 +116,11 @@ func (s *ResourceService) TryApply(contextName, gvr string, obj map[string]any) 
 
 // ApplyObject applies one object, on the server side as ApplyManifest does, and
 // returns it as it is then. If it would change fields that others manage, the
-// error is an *OthersError, unless ticket is the one of just that.
-func (s *ResourceService) ApplyObject(contextName, gvr string, obj map[string]any, ticket string) (map[string]any, error) {
+// error is an *OthersError, unless the answer has the ticket of just that. The fields
+// that it leaves out are not in obj any more.
+func (s *ResourceService) ApplyObject(contextName, gvr string, obj map[string]any, answer ManifestAnswer) (map[string]any, error) {
 	return writeObject(s, contextName, applyingManifest, func(s *ResourceService, id string) (map[string]any, error) {
-		stored, _, err := s.applyAgreed(id, gvr, asStored(gvr, obj), ticket)
+		stored, _, err := s.applyAgreed(id, gvr, asStored(gvr, obj), answer)
 		return stored, err
 	})
 }
@@ -124,32 +128,46 @@ func (s *ResourceService) ApplyObject(contextName, gvr string, obj map[string]an
 // mostChanges is how often an object may change while its fields are taken over.
 const mostChanges = 5
 
-// applyAgreed is ApplyObject, which also says what it did, as in ApplyResult.
-func (s *ResourceService) applyAgreed(id, gvr string, obj map[string]any, ticket string) (stored map[string]any, action string, err error) {
+// ErrGone is of an object that would be made without the fields that were left out.
+var ErrGone = errors.New("it was deleted since klados asked, and is not made again without the fields that were left out; apply it again to make it with all of them")
+
+// applyAgreed is ApplyObject, which also says what it did, as in ApplyResult. Of the
+// answer it takes the ticket, and that fields were left out of obj.
+func (s *ResourceService) applyAgreed(id, gvr string, obj map[string]any, answer ManifestAnswer) (stored map[string]any, action string, err error) {
 	namespace, name := namesOf(obj)
 	apply := func(ctx context.Context, obj map[string]any, force bool, dryRun ...string) {
 		stored, err = s.engine.ServerSideApply(ctx, id, gvr, obj, metav1.PatchOptions{Force: &force, DryRun: dryRun})
 	}
 	// Whether the ticket is still good is asked of a trial, where there may be one.
-	tries := ticket != "" && s.canTry(id, gvr) == nil
+	tries := answer.Ticket != "" && s.canTry(id, gvr) == nil
 	for range mostChanges {
 		live, unread := s.engine.GetRaw(s.ctx, id, gvr, namespace, name)
+		sent := obj
+		if len(answer.Left) > 0 {
+			if apierrors.IsNotFound(unread) {
+				return nil, "", ErrGone
+			} else if unread != nil {
+				return nil, "", fmt.Errorf("klados cannot tell whether it is still there, and does not make it without the fields that were left out: %w", unread)
+			}
+			// The API server makes no object for a request that has the uid of one.
+			sent = withMeta(obj, live, "uid")
+		}
 		if tries {
-			apply(cluster.DryRuns(s.ctx), obj, false, metav1.DryRunAll)
+			apply(cluster.DryRuns(s.ctx), sent, false, metav1.DryRunAll)
 		} else {
-			apply(s.ctx, obj, false)
+			apply(s.ctx, sent, false)
 		}
 		q := questionOf(gvr, live, obj, err)
 		switch {
-		case q != nil && q.Ticket != ticket:
+		case q != nil && q.Ticket != answer.Ticket:
 			return nil, "", q
 		case q != nil:
 			// Only over the version that was compared.
-			apply(s.ctx, inPlaceOf(live, obj), true)
+			apply(s.ctx, withMeta(sent, live, "resourceVersion"), true)
 		case tries && err == nil: // the others gave the fields up
-			apply(s.ctx, obj, false)
+			apply(s.ctx, sent, false)
 		}
-		if apierrors.IsConflict(err) && ticket != "" {
+		if apierrors.IsConflict(err) && (answer.Ticket != "" || len(answer.Left) > 0) {
 			continue
 		}
 		if err != nil {
@@ -192,15 +210,16 @@ func asStored(gvr string, obj map[string]any) map[string]any {
 	return obj
 }
 
-// inPlaceOf is obj, to be refused if live is another version by now.
-func inPlaceOf(live, obj map[string]any) map[string]any {
-	version, _, _ := nestedString(live, "metadata", "resourceVersion")
+// withMeta is obj with a field of live's metadata, by which the API server refuses it
+// if that is another one by now. One that obj has already stays.
+func withMeta(obj, live map[string]any, field string) map[string]any {
+	value, _, _ := nestedString(live, "metadata", field)
 	meta, _ := obj["metadata"].(map[string]any)
-	if version == "" || meta["resourceVersion"] != nil {
+	if value == "" || meta[field] != nil {
 		return obj
 	}
 	obj, meta = maps.Clone(obj), maps.Clone(meta)
-	meta["resourceVersion"] = version
+	meta[field] = value
 	obj["metadata"] = meta
 	return obj
 }
@@ -337,8 +356,7 @@ func (k kindResolver) find(o *manifestObject) error {
 	case o.Namespace == "":
 		return fmt.Errorf("%s %s has no metadata.namespace", o.Kind, o.Name)
 	}
-	o.object = asStored(gvr, o.object)
-	if err := leaveOut(o.object, o.answer.Left); err != nil {
+	if o.object, err = Without(gvr, o.object, o.answer.Left); err != nil {
 		return err
 	}
 	o.GVR = gvr
@@ -386,6 +404,8 @@ func (s *ResourceService) try(id string, o *manifestObject, withNamespace bool, 
 	t, err := s.TryApply(id, o.GVR, o.object)
 	untried, is := errors.AsType[*UntriedError](err)
 	switch {
+	case (err == nil || is) && t.Live == nil && len(o.answer.Left) > 0:
+		out.Error = ErrGone.Error()
 	case is:
 		out.Untried = untried.Why
 	case withNamespace && apierrors.IsNotFound(err):
@@ -419,7 +439,7 @@ func (s *ResourceService) send(contextName string, o manifestObject) ApplyResult
 			}
 		}
 		if err == nil {
-			_, o.Action, err = s.applyAgreed(id, o.GVR, o.object, o.answer.Ticket)
+			_, o.Action, err = s.applyAgreed(id, o.GVR, o.object, o.answer)
 		}
 		return o.ApplyResult, err
 	})
@@ -501,6 +521,8 @@ func questionOf(gvr string, live, obj map[string]any, err error) *OthersError {
 		if unknown {
 			is, becomes = Settings(live), obj
 		}
+		_, named := stepsTo(obj, "."+c.Field)
+		c.Unnamed = !named
 		line, _ := json.Marshal([]any{c.Field, c.Manager, is, becomes})
 		all = append(all, string(line))
 		if c.Hidden = live == nil || gvr == gvrSecrets || unknown; !c.Hidden {

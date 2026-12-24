@@ -277,7 +277,7 @@ func TestStartup_SameLocalPortOnTwoClusters(t *testing.T) {
 
 	app.awaitForward(t, ids["a-other"], other.Name(synthetic.GVRPods, 3), portforward.StatusActive)
 	f := app.awaitForward(t, ids["a-other"], theirs, portforward.StatusFailed)
-	testza.AssertEqual(t, fmt.Sprintf("local port %d is not available: the port-forward of %s on z-last has it; waiting for it to be free", port, mine), f.Error)
+	testza.AssertEqual(t, fmt.Sprintf("local port %d is not available: it is kept for the port-forward of %s on z-last, which does not run now (stop that one to use the port here); waiting for it to be free", port, mine), f.Error)
 	last.net.Restore()
 	app.awaitForward(t, ids["z-last"], mine, portforward.StatusActive)
 	testza.AssertEqual(t, "Hello from "+mine+", port 8080: /\n", fetchLocal(t, port))

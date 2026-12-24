@@ -4,17 +4,18 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"runtime/debug"
 
 	"github.com/gofrs/flock"
 )
 
 // disk is a file that grows up to max and is then set aside as old, in place of
-// the one before. Go's crash output goes into it too.
+// the one before.
 type disk struct {
 	path, old string
-	max       int64
+	// crash is where Go writes when the process crashes (File.crashed).
+	crash string
+	max   int64
 	// lock is held as long as the process lives. Its file is beside the log, since
 	// on Windows nobody could read a locked one, and is never removed: whoever holds a
 	// removed one would not see who holds the next.
@@ -46,7 +47,7 @@ func openFree(dir, name string) (*disk, error) {
 			_ = lock.Close()
 			continue
 		}
-		d := &disk{path: base + ".log", old: base + ".old.log", max: maxSize, lock: lock}
+		d := &disk{path: base + ".log", old: base + ".old.log", crash: base + ".crash.log", max: maxSize, lock: lock}
 		if _, err := d.open(); err != nil {
 			_ = lock.Close()
 			return nil, err
@@ -98,8 +99,17 @@ func (d *disk) open() (os.FileInfo, error) {
 	// What was there may end in the middle of a line. If not, an empty line between
 	// two runs does no harm.
 	d.torn = info.Size() > 0
-	_ = debug.SetCrashOutput(file, debug.CrashOptions{})
+	d.catchCrash()
 	return info, nil
+}
+
+func (d *disk) catchCrash() {
+	file, err := os.OpenFile(d.crash, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	_ = debug.SetCrashOutput(file, debug.CrashOptions{}) // it has a copy of its own
+	_ = file.Close()
 }
 
 func (d *disk) rotate() error {
@@ -118,11 +128,6 @@ func (d *disk) rotate() error {
 func (d *disk) letGo() {
 	if d.file == nil {
 		return
-	}
-	if runtime.GOOS == "windows" {
-		// It renames no file that is open. Elsewhere a crash goes into the file from
-		// before until open has the next.
-		_ = debug.SetCrashOutput(nil, debug.CrashOptions{})
 	}
 	_ = d.file.Close()
 	d.file = nil

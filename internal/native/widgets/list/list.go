@@ -108,6 +108,7 @@ type List struct {
 	window  *gui.Window
 	bare    bool // drawn by Rows
 	focused bool
+	is      look.Drawing
 	version uint64 // of what is drawn but is not the Table's
 	bodyY   float32
 	width   float32 // of the rows
@@ -152,7 +153,7 @@ type List struct {
 
 // New is the widget for t.
 func New(t *core.Table, opt Options) *List {
-	l := &List{T: t, opt: opt, drag: -1, headOver: -1, pressCol: -1, titlePrefix: opt.ID + ":col:"}
+	l := &List{T: t, opt: opt, is: look.NewDrawing(), drag: -1, headOver: -1, pressCol: -1, titlePrefix: opt.ID + ":col:"}
 	l.vbar = look.Bar{
 		ID: l.id("vbar"),
 		Range: func() (size, content, pos float64) {
@@ -430,7 +431,7 @@ func (l *List) tools() []look.Button {
 
 func (l *List) grid(w *gui.Window) gui.View {
 	pinned := l.T.PinnedWidth()
-	ver := l.T.Version()<<20 ^ l.version
+	ver := l.is.Version(l.T.Version(), l.version)
 	version := func() uint64 { return ver }
 	canvas := func(cfg gui.DrawCanvasCfg) gui.View {
 		cfg.ID, cfg.Version, cfg.Clip = l.id(cfg.ID), ver, true

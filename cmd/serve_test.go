@@ -21,3 +21,14 @@ func TestServe_ListensOnThisComputerOnly(t *testing.T) {
 	addr := newServeCmd(embed.FS{}).Flags().Lookup("addr").DefValue
 	testza.AssertTrue(t, onLoopback(addr), addr)
 }
+
+func TestServe_AllowedHostIsAName(t *testing.T) {
+	for _, host := range []string{"https://klados.example", "klados.example:8080", "*", ""} {
+		serve := newServeCmd(embed.FS{})
+		serve.SilenceUsage, serve.SilenceErrors = true, true
+		serve.SetArgs([]string{"--allowed-host=localhost," + host, "--addr", "no address"})
+		err := serve.Execute()
+		testza.AssertNotNil(t, err, host)
+		testza.AssertContains(t, err.Error(), "is no name of a host", host)
+	}
+}

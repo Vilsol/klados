@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/Vilsol/slox"
@@ -22,6 +23,7 @@ func newServeCmd(assets embed.FS) *cobra.Command {
 	var (
 		addr           string
 		allowedOrigins []string
+		allowedHosts   []string
 		noAssets       bool
 		tlsCert        string
 		tlsKey         string
@@ -31,6 +33,11 @@ func newServeCmd(assets embed.FS) *cobra.Command {
 		Use:   "serve",
 		Short: "Run klados as a headless web server (Kubernetes/remote hosting)",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			for _, host := range allowedHosts {
+				if host == "" || strings.ContainsAny(host, "/:*") {
+					return fmt.Errorf("--allowed-host %q is no name of a host: it is one such as klados.example.com, without scheme and port", host)
+				}
+			}
 			ctx := logging.Setup()
 			if fakeClusterSpec != "" {
 				stop, err := fakecluster.Start(ctx, fakeClusterSpec, fakeClusterState)
@@ -74,6 +81,7 @@ func newServeCmd(assets embed.FS) *cobra.Command {
 				Addr:           addr,
 				Assets:         staticAssets,
 				AllowedOrigins: allowedOrigins,
+				AllowedHosts:   allowedHosts,
 				KnownHostsOnly: onLoopback(addr),
 				TLSCertFile:    tlsCert,
 				TLSKeyFile:     tlsKey,
@@ -94,6 +102,7 @@ func newServeCmd(assets embed.FS) *cobra.Command {
 
 	cmd.Flags().StringVar(&addr, "addr", "127.0.0.1:8080", "address to listen on; klados has no login, so whoever reaches it can use your clusters (':8080' is every network of this computer)")
 	cmd.Flags().StringSliceVar(&allowedOrigins, "allowed-origin", nil, "additional CORS/WebSocket origins (e.g. the Vite dev server), and with --addr on loopback the address of a proxy in front; '*' allows all")
+	cmd.Flags().StringSliceVar(&allowedHosts, "allowed-host", nil, "host names to answer to, besides localhost, IP addresses and the hosts of --allowed-origin; all others are refused, so that no web site can point a name of its own here (which --addr on loopback refuses by itself). 'localhost' for those alone")
 	cmd.Flags().BoolVar(&noAssets, "no-assets", false, "do not serve the embedded frontend (API only; use with an external frontend)")
 	cmd.Flags().StringVar(&tlsCert, "tls-cert", "", "TLS certificate file; enables HTTPS and browser HTTP/2 (pair with --tls-key)")
 	cmd.Flags().StringVar(&tlsKey, "tls-key", "", "TLS private key file")

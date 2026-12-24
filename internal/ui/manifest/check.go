@@ -121,7 +121,7 @@ func order(i *Item) int {
 // item is an object as it is sent, or what is wrong with it, at which field.
 func (k *known) item(doc *yamledit.Doc) (item *Item, field, why string) {
 	u := unstructured.Unstructured{Object: doc.Object}
-	item = &Item{Kind: u.GetKind(), Name: u.GetName(), Namespace: u.GetNamespace(), Line: doc.Line, object: doc.Object, doc: doc}
+	item = &Item{Kind: u.GetKind(), Name: u.GetName(), Namespace: u.GetNamespace(), Line: doc.Line, object: doc.Object, sends: doc.Object, doc: doc}
 	if item.Name == "" && k.create {
 		item.Name = u.GetGenerateName()
 	}

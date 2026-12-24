@@ -114,7 +114,7 @@
       {#if panelData.kind === 'logs' || panelData.kind === 'terminal' || panelData.kind === 'terminal-pending'}
         <LivePodPanel panel={panelData.kind === 'logs' ? 'logs' : 'terminal'} obj={panelData.obj} ctxName={panelData.ctxName} namespace={panelData.namespace} name={panelData.name} initialContainer={panelData.container ?? ''} {clusterGone} />
       {:else if panelData.kind === 'aggregate-logs'}
-        <AggregateLogsPanel obj={panelData.obj} ctxName={panelData.ctxName} namespace={panelData.namespace} name={panelData.name} {clusterGone} />
+        <AggregateLogsPanel ctxName={panelData.ctxName} gvr={panelData.gvr} namespace={panelData.namespace} name={panelData.name} {clusterGone} />
       {:else if panelData.kind === 'yaml'}
         <LiveYamlEditor obj={panelData.obj} ctxName={panelData.ctxName} gvr={panelData.gvr} namespace={panelData.namespace} name={panelData.name} kind={panelData.resourceKind} {clusterGone} />
       {/if}

@@ -1,4 +1,4 @@
-package podlogs
+package podlogs_test
 
 import (
 	"context"
@@ -18,6 +18,7 @@ import (
 	"github.com/Vilsol/klados/internal/realtime"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/ui/backend/inproc"
+	. "github.com/Vilsol/klados/internal/ui/podlogs"
 	"github.com/Vilsol/klados/internal/ui/uitest"
 )
 
@@ -118,20 +119,23 @@ func TestSetFollowsPodsThatComeAndGo(t *testing.T) {
 	w.logs(2, "app").Write("I am new")
 	testza.AssertNoError(t, w.c.API.Create(synthetic.GVRPods, 2))
 	came := w.line(2, "C", "app", "I am new")
-	w.reads(old, came)
+	short := func(i int) string { return w.pods[i][strings.LastIndexByte(w.pods[i], '-')+1:] }
+	new := "── New pod: C " + short(2) + " ──"
+	w.reads(old, new, came)
 
 	// The lines of one that is gone stay, and its streams end.
 	testza.AssertNoError(t, w.c.API.Delete(synthetic.GVRPods, 0))
 	w.Until(t, "that it is gone", func() bool { return w.Says() == "2 pods, 1 gone" })
 	testza.AssertTrue(t, w.Pods()[0].Gone)
 	w.logs(1, "app").Write("still here")
-	w.reads(old, came, w.line(1, "B", "app", "still here"))
+	want := []string{old, new, came, "── Gone pod: A " + short(0) + " ──", w.line(1, "B", "app", "still here")}
+	w.reads(want...)
 
 	// Another one of its name goes on.
 	w.logs(0, "app").Restart()
 	w.logs(0, "app").Write("again")
 	testza.AssertNoError(t, w.c.API.Create(synthetic.GVRPods, 0))
-	w.reads(old, came, w.line(1, "B", "app", "still here"), "── A: From here on it is another pod of this name ──", w.line(0, "A", "app", "again"))
+	w.reads(append(want, "── A: From here on it is another pod of this name ──", w.line(0, "A", "app", "again"))...)
 }
 
 func TestSetSwitchesPodsAndContainers(t *testing.T) {
@@ -212,14 +216,14 @@ func TestSetOutlivesAnOutage(t *testing.T) {
 }
 
 func TestSetReadsNoMoreThanSoManyStreams(t *testing.T) {
-	const pods = mostStreams/2 + 3
+	const pods = MostStreams/2 + 3
 	w := deploy(t, pods)
 	for i := range pods {
 		w.logs(i, "app").Write("line of " + w.pods[i])
 	}
 	w.open(Options{})
 	w.says("Klados reads 100 containers at once, and 6 more wait")
-	w.streams(mostStreams)
+	w.streams(MostStreams)
 	testza.AssertEqual(t, "AZ", w.Pods()[51].Mark)
 	w.SwitchContainer("sidecar", false)
 	w.Until(t, "a line of each", func() bool { return w.Log.S.Len() == pods })
@@ -255,7 +259,7 @@ func TestSetSaysWhatIsTheMatter(t *testing.T) {
 func TestLetters(t *testing.T) {
 	var got []string
 	for _, n := range []int{0, 25, 26, 51, 52, 701, 702} {
-		got = append(got, letters(n))
+		got = append(got, Letters(n))
 	}
 	testza.AssertEqual(t, []string{"A", "Z", "AA", "AZ", "BA", "ZZ", "AAA"}, got)
 }

@@ -1,4 +1,4 @@
-package podlogs
+package podlogs_test
 
 import (
 	"context"
@@ -19,6 +19,7 @@ import (
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 	"github.com/Vilsol/klados/internal/ui/backend/inproc"
 	"github.com/Vilsol/klados/internal/ui/logview"
+	. "github.com/Vilsol/klados/internal/ui/podlogs"
 	"github.com/Vilsol/klados/internal/ui/uitest"
 )
 
@@ -53,7 +54,7 @@ func prepare(t *testing.T) *rig {
 func (r *rig) options(opt *Options) {
 	opt.Changed, opt.Post = func() {}, r.Post
 	opt.After = func(d time.Duration, fn func()) {
-		if d != patience {
+		if d != Patience {
 			d = 5 * time.Millisecond
 		}
 		time.AfterFunc(d, func() { r.Post(fn) })
@@ -83,9 +84,7 @@ func (r *rig) reads(want ...string) {
 	r.Cleanup(func() {
 		if got := r.text(); r.Failed() {
 			r.Logf("notice %q, %d lines, the last %q", r.Notice().Text, len(got), got[max(len(got)-5, 0):])
-			for _, s := range r.sources {
-				r.Logf("%+v", *s)
-			}
+			r.Logf("%s", strings.Join(r.State(), "\n"))
 		}
 	})
 	r.Until(r.T, fmt.Sprintf("%q", want[max(len(want)-5, 0):]), func() bool { return slices.Equal(r.text(), want) })
@@ -142,9 +141,8 @@ func TestRest(t *testing.T) {
 	r.Rest(true)
 	r.app.Write("two")
 	r.waits("CrashLoopBackOff", "") // news of the pod begin nothing either
-	r.Until(t, "the news", func() bool { c, _ := r.pods[0].pod.Container("app"); return c.State.Waiting != nil })
+	r.Until(t, "the news", func() bool { c, _ := r.Pod().Container("app"); return c.State.Waiting != nil })
 	testza.AssertEqual(t, []string{"one"}, r.text())
-	testza.AssertNotNil(t, r.run)
 	r.restarted(0)
 	r.Rest(false)
 	r.reads("one", "two")
@@ -338,7 +336,7 @@ func TestReplacedPod(t *testing.T) {
 	r.app.Exit()
 	testza.AssertNoError(t, r.c.API.Delete(synthetic.GVRPods, 0))
 	r.says("not there any more")
-	r.Until(t, "the end of its log", func() bool { return r.sources[0].state == ended })
+	r.Until(t, "the end of its log", func() bool { return r.Ended() })
 	r.app.Restart()
 	r.app.Write(numbered(0, 1500)...)
 	testza.AssertNoError(t, r.c.API.Create(synthetic.GVRPods, 0))

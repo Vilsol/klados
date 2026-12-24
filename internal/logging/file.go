@@ -6,10 +6,12 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -23,6 +25,8 @@ const (
 	// maxSize is of the file, beside which one older one is kept.
 	maxSize = 5 << 20
 	maxLine = 8 << 10
+	// maxCrash is of what Go says in a crash. The goroutine that crashed comes first.
+	maxCrash = 1 << 20
 	// waiting lines are kept while the disk is slow.
 	waiting = 1024
 	// Each level may write atOnce bytes in one go, and perSecond after that: a loop
@@ -36,7 +40,7 @@ const (
 
 // File is the log of an app that was started from a menu, where nobody sees
 // stderr. It has what stderr has, one record in one line without colours, and
-// what Go says when the process crashes. Whoever logs never waits for the disk:
+// what Go said when the process before crashed. Whoever logs never waits for the disk:
 // what there is no room for is left out and counted.
 type File struct {
 	path  string
@@ -61,6 +65,7 @@ func ToFile(ctx context.Context, name string) (context.Context, *File) {
 		return ctx, nil
 	}
 	f := newFile(d.path, d)
+	f.crashed(d.crash)
 	_ = f.say(slog.LevelInfo, "klados started", about()...)
 	go f.run()
 	level, _ := levelFromEnv()
@@ -158,9 +163,46 @@ func (f *File) count() {
 
 // say writes a line of the file's own, which stderr does not have.
 func (f *File) say(level slog.Level, msg string, args ...any) error {
-	r := slog.NewRecord(time.Now(), level, msg, 0)
+	return f.sayOf(time.Now(), level, msg, args...)
+}
+
+func (f *File) sayOf(at time.Time, level slog.Level, msg string, args ...any) error {
+	r := slog.NewRecord(at, level, msg, 0)
 	r.Add(args...)
 	return slog.NewTextHandler(f.out, nil).Handle(context.Background(), r)
+}
+
+// crashed takes in what Go wrote when the process before crashed. In a crash nobody
+// can leave out what is private, so Go has a file of its own for that, which is
+// emptied once the log has it. The reason is a record, as a value of several lines
+// is recognized only in one.
+func (f *File) crashed(path string) {
+	info, err := os.Stat(path)
+	if err != nil || info.Size() == 0 {
+		return
+	}
+	err = func() error {
+		file, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		said, err := io.ReadAll(io.LimitReader(file, maxCrash))
+		_ = file.Close()
+		if err != nil {
+			return err
+		}
+		reason, stacks, _ := strings.Cut("\n"+string(said), "\ngoroutine ")
+		if err := f.sayOf(info.ModTime(), slog.LevelError, "klados crashed", "reason", strings.TrimSpace(reason)); err != nil {
+			return err
+		}
+		if _, err := io.WriteString(f.out, "goroutine "+strings.TrimSpace(stacks)+"\n"); err != nil {
+			return err
+		}
+		return os.Truncate(path, 0)
+	}()
+	if err != nil {
+		_ = f.say(slog.LevelError, "klados crashed, and what Go said of it stays where it is", "file", path, "error", err)
+	}
 }
 
 // private is what klados does not log itself, but errors and libraries may quote:

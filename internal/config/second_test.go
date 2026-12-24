@@ -5,10 +5,13 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"runtime"
 	"slices"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
+
+	"github.com/Vilsol/klados/internal/statefile"
 )
 
 const twoForwards = `{"schemaVersion":1,"theme":"dark","fontSize":13,"unknown":1,"portForwards":{"k0123456789":[` +
@@ -305,4 +308,86 @@ func TestSecond_SplitsTheSameSwitch(t *testing.T) {
 	testza.AssertFalse(t, saved.InsecureSkipTLSVerify)
 	testza.AssertEqual(t, map[string]bool{"k1": true}, saved.SkipsTLSVerify())
 	testza.AssertEqual(t, []string{"k1"}, saved.TLSNotice.Kept)
+}
+
+// The lock file of the klados that has config.json is removed while it runs.
+func TestOwner_LostLockFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("nobody removes an open file there")
+	}
+	// first is a klados as services.LoadState starts it, other another one that has no
+	// lock, as another process would be.
+	begin := func(t *testing.T) (first, other *Config) {
+		t.Helper()
+		writeConfig(t, twoForwards)
+		owner := statefile.NewOwner(LockFile())
+		t.Cleanup(owner.Release)
+		mark, err := owner.Check()
+		testza.AssertNoError(t, err)
+		first = owns(t)
+		first.SetOwner(owner, mark)
+		testza.AssertNoError(t, first.Update(func(c *Config) { c.CompactRows = true }))
+		testza.AssertNoError(t, os.Remove(LockFile()))
+		return first, owns(t)
+	}
+	off := func(c *Config) { c.Theme, c.PortForwards["k0123456789"][0].Enabled = "light", false }
+
+	t.Run("and nobody else has it", func(t *testing.T) {
+		first, _ := begin(t)
+		testza.AssertNoError(t, first.Update(off))
+		testza.AssertFalse(t, first.Second())
+		testza.AssertEqual(t, "light", owns(t).Theme)
+		testza.AssertEqual(t, map[string]bool{"a": false, "b": false}, enabled(owns(t)))
+		_, err := statefile.Own(LockFile())
+		testza.AssertErrorIs(t, err, statefile.ErrOwned, "it has the lock again")
+	})
+	t.Run("and another one saved", func(t *testing.T) {
+		first, other := begin(t)
+		readOnly := true
+		testza.AssertNoError(t, other.Update(func(c *Config) {
+			c.Theme, c.FontSize = "system", 15
+			c.PortForwards["k0123456789"][1].Enabled = true
+			c.Clusters = map[string]*ClusterPrefs{"k0123456789": {ReadOnly: &readOnly}}
+		}))
+		testza.AssertNoError(t, first.Update(off))
+		testza.AssertFalse(t, first.Second())
+		for _, c := range []*Config{first, owns(t)} {
+			testza.AssertEqual(t, "light", c.Theme, "the later change of one value")
+			testza.AssertEqual(t, 15, c.FontSize)
+			testza.AssertTrue(t, c.CompactRows)
+			testza.AssertTrue(t, *c.Clusters["k0123456789"].ReadOnly)
+			testza.AssertEqual(t, map[string]bool{"a": false, "b": true}, enabled(c))
+		}
+		testza.AssertContains(t, string(first.raw), `"unknown"`)
+	})
+	t.Run("and another one has it", func(t *testing.T) {
+		first, other := begin(t)
+		owner, err := statefile.Own(LockFile())
+		testza.AssertNoError(t, err)
+		testza.AssertNoError(t, other.Update(func(c *Config) { c.FontSize = 15 }))
+		testza.AssertNoError(t, first.Update(func(c *Config) { c.Theme = "light" }))
+		testza.AssertTrue(t, first.Second())
+		testza.AssertEqual(t, 15, first.FontSize)
+		testza.AssertEqual(t, "dark", owns(t).Theme, "it writes nothing now")
+		testza.AssertNoError(t, other.Update(func(c *Config) { c.PortForwards["k0123456789"][0].Enabled = false }))
+		_, err = first.Reread(false)
+		testza.AssertNoError(t, err)
+
+		owner.Release()
+		_, err = first.Reread(true)
+		testza.AssertNoError(t, err)
+		saved := owns(t)
+		testza.AssertEqual(t, "light", saved.Theme, "kept until it can be saved")
+		testza.AssertEqual(t, 15, saved.FontSize)
+		testza.AssertEqual(t, map[string]bool{"a": false, "b": false}, enabled(saved))
+	})
+	t.Run("and a newer one saved", func(t *testing.T) {
+		first, _ := begin(t)
+		const newer = `{"schemaVersion":99,"theme":"system"}`
+		testza.AssertNoError(t, os.WriteFile(first.path, []byte(newer), 0o600))
+		testza.AssertNotNil(t, first.Update(off))
+		data, err := os.ReadFile(first.path)
+		testza.AssertNoError(t, err)
+		testza.AssertEqual(t, newer, string(data))
+	})
 }

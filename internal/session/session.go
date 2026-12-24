@@ -78,7 +78,11 @@ type Session struct {
 	path string
 	// theirs is the file as it was, nil unless this is that of a second klados
 	// (LoadSecond).
-	theirs   []byte
+	theirs []byte
+	// owner says before each save whether the file is this klados' (askOwnerLocked),
+	// and mark whether it was since the last one. Without an owner it is.
+	owner    *statefile.Owner
+	mark     string
 	debounce *time.Timer
 	closed   bool
 	// debounced, when set (tests), runs after each debounced save.
@@ -273,6 +277,11 @@ func (s *Session) Close() error {
 func (s *Session) saveLocked() error {
 	if s.path == "" {
 		return nil
+	}
+	if s.writeBlocked == nil {
+		if err := s.askOwnerLocked(); err != nil || s.path == "" {
+			return err
+		}
 	}
 	if s.writeBlocked != nil {
 		return s.writeBlocked

@@ -22,6 +22,9 @@ func (b *Backend) Try(ctx context.Context, id cluster.ContextID, m backend.Manif
 			t.Result, err = s.TryCreate(id, m.GVR, namespaceOf(m), runtime.DeepCopyJSON(m.Object))
 		} else {
 			t, err = s.TryApply(id, m.GVR, runtime.DeepCopyJSON(m.Object))
+			if _, untried := errors.AsType[*services.UntriedError](err); (err == nil || untried) && t.Live == nil && len(m.Left) > 0 {
+				err = services.ErrGone
+			}
 		}
 		is := kept(t.Live)
 		if untried, no := errors.AsType[*services.UntriedError](err); no {
@@ -68,7 +71,7 @@ func (b *Backend) Send(ctx context.Context, id cluster.ContextID, m backend.Mani
 		if s := b.resource.For(ctx); m.Create {
 			stored, err = s.CreateResource(string(id), m.GVR, namespaceOf(m), runtime.DeepCopyJSON(m.Object))
 		} else {
-			stored, err = s.ApplyObject(string(id), m.GVR, runtime.DeepCopyJSON(m.Object), ticket)
+			stored, err = s.ApplyObject(string(id), m.GVR, runtime.DeepCopyJSON(m.Object), services.ManifestAnswer{Ticket: ticket, Left: m.Left})
 		}
 		return answer{kept(stored), err}
 	}, func(a answer) { fn(a.kept, a.err) })

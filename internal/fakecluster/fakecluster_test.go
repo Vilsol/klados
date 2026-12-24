@@ -15,12 +15,13 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 
 	"github.com/Vilsol/klados/internal/config"
+	"github.com/Vilsol/klados/internal/fakecluster/podlogs"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
 )
 
 func TestFakeClusterControl(t *testing.T) {
 	c := synthetic.New(synthetic.Config{Count: map[string]int{synthetic.GVRPods: 3}, Namespaces: 1})
-	srv := httptest.NewServer(handler(c))
+	srv := httptest.NewServer(handler(c, podlogs.New()))
 	defer srv.Close()
 
 	post := func(op, gvr, index string) int {
@@ -73,7 +74,7 @@ func TestFakeClusterControl(t *testing.T) {
 // kind, for browser checks.
 func TestFakeClusterStats(t *testing.T) {
 	c := synthetic.New(synthetic.Config{Count: map[string]int{synthetic.GVRSecrets: 4}, HelmSecrets: 2, HelmPayloadBytes: 1024, Namespaces: 1})
-	srv := httptest.NewServer(handler(c))
+	srv := httptest.NewServer(handler(c, podlogs.New()))
 	defer srv.Close()
 	res, err := http.Get(srv.URL + "/api/v1/secrets")
 	testza.AssertNoError(t, err)

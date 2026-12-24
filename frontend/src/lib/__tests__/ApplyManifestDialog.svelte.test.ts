@@ -280,6 +280,12 @@ describe("ApplyManifestDialog", () => {
         expect(within(q).getByText("They differ. The values are not shown.")).toBeTruthy();
       });
 
+      it("says what can be done with a field that only another version of the kind has", async () => {
+        const q = await askedAbout({sent: false, objects: [{...web, conflicts: [{field: "spec.targetCPUUtilizationPercentage", manager: "ops", hidden: true, unnamed: true}], ticket: "t"}]});
+        const row = within(q).getByRole("row", {name: /spec\.targetCPU/});
+        expect(row.textContent).toContain("it can be taken over, and not left out. To leave it as it is, cancel, and remove");
+      });
+
       it("takes nothing over once the cluster is read-only", async () => {
         const q = await askedAbout(asks);
         clusterStore.isReadOnly = true;

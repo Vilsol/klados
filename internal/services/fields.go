@@ -112,13 +112,20 @@ func fieldValue(obj map[string]any, field string) any {
 	return nil
 }
 
+// Without takes fields out of obj, which it changes: those of others, by the names
+// that a FieldConflict has for them. What it returns is what is to be applied.
+func Without(gvr string, obj map[string]any, fields []string) (map[string]any, error) {
+	obj = asStored(gvr, obj)
+	return obj, leaveOut(obj, fields)
+}
+
 // leaveOut takes fields out of obj. One that is not there is an error.
 func leaveOut(obj map[string]any, fields []string) error {
 	paths := make([][]string, len(fields))
 	for i, field := range fields {
 		var ok bool
 		if paths[i], ok = stepsTo(obj, "."+field); !ok {
-			return fmt.Errorf("%s cannot be left out, as it was not found in the object", field)
+			return fmt.Errorf("%s cannot be left out: the object has no field of that name, which may be that of another version of its kind. Remove what stands for it from the text, or take the field over", field)
 		}
 	}
 	// The last item of a list first, and what is in an item before the item, so

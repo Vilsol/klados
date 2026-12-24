@@ -155,7 +155,7 @@ func (a *AppService) Startup(ctx context.Context) error {
 		slox.Warn(a.ctx, "kubeconfig file watching unavailable", "error", err)
 	}
 
-	if a.Second() {
+	if a.config.Owner() != nil {
 		following, cancel := context.WithCancel(a.ctx)
 		var done sync.WaitGroup
 		done.Go(func() { a.followState(following) })

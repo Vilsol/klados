@@ -95,20 +95,26 @@ type supervisor struct {
 }
 
 type forward struct {
-	spec ForwardSpec
-	sup  *supervisor
-	// order counts the starts of supervisors (portFree).
-	order       int
+	spec        ForwardSpec
+	sup         *supervisor
 	attempt     int
 	activeSince time.Time
 	// restart ends the tunnel attempt in flight, if any, so it is redialed.
 	restart context.CancelFunc
 }
 
+// claim is that of a forward to its local port. until is for when its cluster is
+// disconnected: zero before.
+type claim struct {
+	spec  ForwardSpec
+	until time.Time
+}
+
 type Manager struct {
 	mu       deadlock.Mutex
 	forwards map[string]*forward
-	started  int
+	// ports has whose each local port is (holderLocked).
+	ports map[endpoint]claim
 	// idLocks serialize "change the saved forward, then halt or ensure" per
 	// ID, so a concurrent operation never acts on a half-applied change.
 	idLocks map[string]*deadlock.Mutex
@@ -127,6 +133,9 @@ type Manager struct {
 	backoffMax  time.Duration
 	stableAfter time.Duration
 	stopTimeout time.Duration
+	// portGrace is how long a port stays that of a forward whose cluster was
+	// disconnected: a changed kubeconfig or setting connects it again at once.
+	portGrace time.Duration
 	// onlyAsked is OnlyWhenAsked.
 	onlyAsked bool
 }
@@ -139,6 +148,7 @@ func (m *Manager) OnlyWhenAsked() { m.onlyAsked = true }
 func NewManager(connMgr ConnectionProvider, cfg *config.Config, emitEvent func(string, any), ctx context.Context) *Manager {
 	return &Manager{
 		forwards:    make(map[string]*forward),
+		ports:       make(map[endpoint]claim),
 		idLocks:     make(map[string]*deadlock.Mutex),
 		connMgr:     connMgr,
 		cfg:         cfg,
@@ -150,6 +160,7 @@ func NewManager(connMgr ConnectionProvider, cfg *config.Config, emitEvent func(s
 		backoffMax:  30 * time.Second,
 		stableAfter: 15 * time.Second,
 		stopTimeout: 3 * time.Second,
+		portGrace:   10 * time.Second,
 	}
 }
 
@@ -391,8 +402,12 @@ func (m *Manager) DisconnectContext(ctxID string) {
 	m.mu.Lock()
 	var ids []string
 	for id, f := range m.forwards {
-		if f.spec.ContextName == ctxID {
-			ids = append(ids, id)
+		if f.spec.ContextName != ctxID {
+			continue
+		}
+		ids = append(ids, id)
+		if local := f.spec.local(); m.ports[local].spec.ID == id {
+			m.ports[local] = claim{f.spec, time.Now().Add(m.portGrace)}
 		}
 	}
 	m.mu.Unlock()
@@ -547,8 +562,10 @@ func (m *Manager) ensure(ctxID, id string) {
 	sup := &supervisor{cancel: cancel, done: make(chan struct{}), kick: make(chan struct{}, 1)}
 	spec := specFromSaved(ctxID, saved)
 	spec.Status = StatusConnecting
-	m.started++
-	m.forwards[id] = &forward{spec: spec, sup: sup, order: m.started}
+	m.forwards[id] = &forward{spec: spec, sup: sup}
+	if _, taken := m.holderLocked(id, spec.local()); !taken {
+		m.ports[spec.local()] = claim{spec: spec}
+	}
 	m.mu.Unlock()
 
 	slox.Info(m.ctx, "port-forward starting", "id", id, "context", ctxID, "kind", spec.TargetKind, "target", spec.TargetName)
@@ -816,6 +833,7 @@ func (m *Manager) markActive(sup *supervisor, id string, attempt, localPort int)
 	ctxID, ok := m.mutate(sup, id, attempt, func(f *forward) {
 		if f.spec.LocalPort == 0 && localPort != 0 {
 			f.spec.LocalPort = localPort
+			m.ports[f.spec.local()] = claim{spec: f.spec}
 			assigned = true
 		}
 		f.spec.Status = StatusActive
@@ -992,30 +1010,37 @@ func validate(spec ForwardSpec) error {
 	return nil
 }
 
-// portFree refuses a local port that is taken, or that a forward started before
-// this one is about to take: when klados starts, forwards of several clusters may
-// want the same, and who gets it goes by the order they are started in and not by
-// which cluster answers first. One that has to try again gives way.
+// holderLocked is the forward that a local port belongs to, if that is another one
+// than id. It is the first that was started for it, and has it until it is stopped or
+// its cluster is disconnected, whatever becomes of its tunnel meanwhile. Otherwise the
+// port would go to another cluster by itself, and who uses it would not know.
+func (m *Manager) holderLocked(id string, local endpoint) (by ForwardSpec, ok bool) {
+	c, claimed := m.ports[local]
+	if local.port == 0 || !claimed || c.spec.ID == id {
+		return ForwardSpec{}, false
+	}
+	if f := m.forwards[c.spec.ID]; f != nil && f.spec.local() == local {
+		return f.spec, true
+	}
+	return c.spec, time.Now().Before(c.until)
+}
+
+// portFree refuses a local port that is another forward's, or that is taken.
 func (m *Manager) portFree(id string, local endpoint) error {
-	var by *ForwardSpec
 	m.mu.Lock()
-	me := m.forwards[id]
-	for other, f := range m.forwards {
-		if other == id || f.sup == nil || f.spec.local() != local {
-			continue
-		}
-		before := me == nil || me.sup == nil || f.order < me.order
-		if f.spec.Status == StatusActive || f.spec.Status == StatusConnecting && before {
-			spec := f.spec
-			by = &spec
-			break
-		}
+	by, taken := m.holderLocked(id, local)
+	if f := m.forwards[id]; !taken && f != nil {
+		m.ports[local] = claim{spec: f.spec}
 	}
 	m.mu.Unlock()
-	if by != nil {
-		return fmt.Errorf("local port %d is not available: the port-forward of %s on %s has it", local.port, by.TargetName, m.connMgr.DisplayName(by.ContextName))
+	if !taken {
+		return m.checkPort(local)
 	}
-	return m.checkPort(local)
+	whose := fmt.Sprintf("the port-forward of %s on %s", by.TargetName, m.connMgr.DisplayName(by.ContextName))
+	if by.Status == StatusActive {
+		return fmt.Errorf("local port %d is not available: %s has it", local.port, whose)
+	}
+	return fmt.Errorf("local port %d is not available: it is kept for %s, which does not run now (stop that one to use the port here)", local.port, whose)
 }
 
 func localPortFree(local endpoint) error {

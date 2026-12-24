@@ -177,6 +177,21 @@ describe("LogViewer wire format", () => {
     width.mockRestore();
   });
 
+  it("copies what is selected as it was written, without its colours", async () => {
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(400);
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(400);
+    render(LogViewer, {props: {streamID: "s1", streamingConfig: {port: 1, token: "t"}}});
+    FakeWebSocket.instances[0].receive("\u001b[31mone\u001b[0m\ntwo\nthree\n");
+    await waitFor(() => expect(document.querySelectorAll(".log-row")).toHaveLength(3));
+    const log = screen.getByRole("log");
+    window.getSelection()?.selectAllChildren(log);
+    const setData = vi.fn();
+    const copy = Object.assign(new Event("copy", {bubbles: true, cancelable: true}), {clipboardData: {setData}});
+    log.dispatchEvent(copy);
+    expect(setData).toHaveBeenCalledWith("text/plain", "one\ntwo\nthree");
+    vi.restoreAllMocks();
+  });
+
   it("ends the stream on a text eof control frame", async () => {
     const {ws, viewer} = mount();
 

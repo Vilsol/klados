@@ -62,6 +62,7 @@ type Terminal struct {
 	snap      []core.RowView
 	snapTop   int64
 	snapCols  int
+	is        look.Drawing
 	bandVer   []uint64
 	damage    []bool
 	cursor    core.CursorInfo
@@ -105,7 +106,7 @@ type Terminal struct {
 
 // New is the widget for a terminal.
 func New(t *core.Terminal, opt Options) *Terminal {
-	w := &Terminal{T: t, opt: opt, size: FontSize, follow: true}
+	w := &Terminal{T: t, opt: opt, size: FontSize, follow: true, is: look.NewDrawing()}
 	w.spoken.w = w
 	w.bar = look.Bar{
 		ID: opt.ID + ":vbar",
@@ -191,7 +192,7 @@ func (w *Terminal) View(win *gui.Window) gui.View {
 	for b := range (rows + bandRows - 1) / bandRows {
 		bands = append(bands, gui.DrawCanvas(gui.DrawCanvasCfg{
 			ID: w.id("band-" + strconv.Itoa(b)), Sizing: gui.FillFixed, Height: float32(min(bandRows, rows-b*bandRows)) * w.p.CellH,
-			Version: w.bandVer[b], Clip: true, OnDraw: func(dc *gui.DrawContext) { w.drawBand(dc, b) },
+			Version: w.is.Version(w.bandVer[b]), Clip: true, OnDraw: func(dc *gui.DrawContext) { w.drawBand(dc, b) },
 		}))
 	}
 	plain := gui.ContainerCfg{Sizing: gui.FillFill, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Radius: gui.RadiusPx(0), Color: w.p.c.Bg, Clip: true}
@@ -471,7 +472,7 @@ func (w *Terminal) overlayVersion(win *gui.Window) uint64 {
 		w.preedited = pre
 		w.overs++
 	}
-	return v | w.overs<<1 | uint64(w.cursor.X)<<32 | uint64(w.cursor.Y)<<48
+	return w.is.Version(v, w.overs, uint64(w.cursor.X), uint64(w.cursor.Y))
 }
 
 // preedit is what an input method composes at the cursor.
