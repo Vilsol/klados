@@ -1,7 +1,6 @@
 package source
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -16,12 +15,12 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	utiljson "k8s.io/apimachinery/pkg/util/json"
 	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
 
 	"github.com/Vilsol/klados/internal/realtime"
+	"github.com/Vilsol/klados/internal/realtime/objectjson"
 )
 
 // RESTAPI is the API of one key on a real cluster. Its List decodes the
@@ -186,8 +185,7 @@ func DecodeList(r io.Reader, apiVersion, kind string, each func(*unstructured.Un
 // decodeList is DecodeList; st, when set, collects split and decode times.
 func decodeList(r io.Reader, apiVersion, kind string, each func(*unstructured.Unstructured), st *reqStats) (metav1.ListMeta, error) {
 	var meta metav1.ListMeta
-	dec := json.NewDecoder(bufio.NewReaderSize(r, 64<<10))
-	dec.UseNumber()
+	dec := json.NewDecoder(r)
 	if err := expectDelim(dec, '{'); err != nil {
 		return meta, err
 	}
@@ -214,7 +212,7 @@ func decodeList(r io.Reader, apiVersion, kind string, each func(*unstructured.Un
 				return meta, err
 			}
 		case "items":
-			if err := decodeItems(dec, &apiVersion, &kind, each, st); err != nil {
+			if dec, err = decodeItems(dec, r, &apiVersion, &kind, each, st); err != nil {
 				return meta, err
 			}
 		default:
@@ -227,16 +225,18 @@ func decodeList(r io.Reader, apiVersion, kind string, each func(*unstructured.Un
 	return meta, expectDelim(dec, '}')
 }
 
-func decodeItems(dec *json.Decoder, apiVersion, kind *string, each func(*unstructured.Unstructured), st *reqStats) error {
+// decodeItems decodes the items of the list that dec, over r, has come to,
+// and returns a decoder of what follows them.
+func decodeItems(dec *json.Decoder, r io.Reader, apiVersion, kind *string, each func(*unstructured.Unstructured), st *reqStats) (*json.Decoder, error) {
 	tok, err := dec.Token()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if tok == nil {
-		return nil
+		return dec, nil
 	}
 	if d, ok := tok.(json.Delim); !ok || d != '[' {
-		return fmt.Errorf("list items: unexpected %v", tok)
+		return nil, fmt.Errorf("list items: unexpected %v", tok)
 	}
 	// Only the split into items is serial; decoding each item into a map
 	// (most of the cost) runs on decodeWorkers goroutines, and each is
@@ -248,18 +248,25 @@ func decodeItems(dec *json.Decoder, apiVersion, kind *string, each func(*unstruc
 		done chan *unstructured.Unstructured
 	}
 	raws := make(chan item, decodeQueue)
+	used := make(chan []byte, decodeQueue)
 	ordered := make(chan chan *unstructured.Unstructured, decodeQueue)
 	var failed atomic.Pointer[error]
 	var workers sync.WaitGroup
 	for range decodeWorkers {
 		workers.Go(func() {
 			var t time.Time
+			var objects objectjson.Decoder
 			for it := range raws {
 				if st != nil {
 					t = time.Now()
 				}
-				var m map[string]any
-				err := utiljson.Unmarshal(it.raw, &m)
+				m, err := objects.Object(it.raw)
+				if cap(it.raw) <= 64<<10 {
+					select {
+					case used <- it.raw:
+					default:
+					}
+				}
 				if st != nil {
 					st.decodeNs.Add(int64(time.Since(t)))
 				}
@@ -289,19 +296,24 @@ func decodeItems(dec *json.Decoder, apiVersion, kind *string, each func(*unstruc
 			each(u)
 		}
 	}()
+	items := objectjson.NewItems(io.MultiReader(dec.Buffered(), r))
 	var scanErr error
-	for dec.More() && failed.Load() == nil {
-		var raw json.RawMessage
+	for failed.Load() == nil {
+		var raw []byte
+		select {
+		case raw = <-used:
+		default:
+		}
 		if st != nil {
 			// The split includes blocking reads, which countingBody times;
 			// split_ms is reported without them.
 			t, read := time.Now(), st.readNs.Load()
-			scanErr = dec.Decode(&raw)
+			raw, scanErr = items.Next(raw)
 			st.splitNs.Add(int64(time.Since(t)) - (st.readNs.Load() - read))
 		} else {
-			scanErr = dec.Decode(&raw)
+			raw, scanErr = items.Next(raw)
 		}
-		if scanErr != nil {
+		if raw == nil {
 			break
 		}
 		done := make(chan *unstructured.Unstructured, 1)
@@ -313,12 +325,14 @@ func decodeItems(dec *json.Decoder, apiVersion, kind *string, each func(*unstruc
 	workers.Wait()
 	<-consumed
 	if scanErr != nil {
-		return scanErr
+		return nil, scanErr
 	}
 	if err := failed.Load(); err != nil {
-		return *err
+		return nil, *err
 	}
-	return expectDelim(dec, ']')
+	// The list's other fields, as an object that begins with one of no name.
+	dec = json.NewDecoder(io.MultiReader(strings.NewReader(`{"":0`), items.Rest()))
+	return dec, expectDelim(dec, '{')
 }
 
 var decodeWorkers = max(1, min(runtime.GOMAXPROCS(0)/2, 4))

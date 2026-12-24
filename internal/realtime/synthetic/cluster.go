@@ -120,7 +120,8 @@ func kindOf(gvr string) (int, bool) {
 
 // Config sizes a Cluster.
 type Config struct {
-	// Objects per GVR; GVRNamespaces is always Namespaces.
+	// Objects per GVR; GVRNamespaces is always Namespaces. A bare kind that
+	// is not here has BareKinds.
 	Count      map[string]int
 	Namespaces int
 	// Changes per second across all kinds once Start runs: pod updates and
@@ -332,10 +333,13 @@ func (c Config) count(gvr string) int {
 	if gvr == GVRNamespaces {
 		return c.Namespaces
 	}
+	if n, ok := c.Count[gvr]; ok {
+		return n
+	}
 	if k, ok := kindOf(gvr); ok && k >= kindBare {
 		return c.BareKinds
 	}
-	return c.Count[gvr]
+	return 0
 }
 
 type entry struct {

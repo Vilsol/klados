@@ -313,8 +313,8 @@ type Record struct {
 	Columns *ColumnSet
 	Cells   []Cell
 	// Stripped object JSON (section 5.3), without klados enricher output.
-	// Nil when the Store is in rows-only mode.
-	Object []byte
+	// None when the Store is in rows-only mode.
+	Object Packed
 	// MetadataOnly is set when a metadata step built the Record: Object
 	// holds apiVersion, kind, metadata and the fields the step's selector
 	// fixes, and Cells follow the step's Partial. Also set in rows-only mode

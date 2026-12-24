@@ -128,7 +128,7 @@ func TestRealtimeHelmReleasesList(t *testing.T) {
 	// The object the drawer gets is the release, with the descriptor's
 	// apiVersion and kind, and none of the Secret's data.
 	var obj map[string]any
-	testza.AssertNoError(t, json.Unmarshal(r0.Object, &obj))
+	testza.AssertNoError(t, json.Unmarshal(r0.Object.JSON(), &obj))
 	testza.AssertEqual(t, "helm/v1", obj["apiVersion"])
 	testza.AssertEqual(t, "HelmRelease", obj["kind"])
 	testza.AssertNil(t, obj["data"])

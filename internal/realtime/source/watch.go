@@ -2,13 +2,11 @@ package source
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"strconv"
 	"sync"
 	"time"
 
@@ -16,6 +14,8 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	utilnet "k8s.io/apimachinery/pkg/util/net"
 	"k8s.io/apimachinery/pkg/watch"
+
+	"github.com/Vilsol/klados/internal/realtime/objectjson"
 )
 
 // decodeWatch turns a JSON watch stream into events, as client-go's watch
@@ -46,13 +46,14 @@ func decodeWatch(ctx context.Context, body io.ReadCloser, st *reqStats, fix func
 	var workers sync.WaitGroup
 	for range decodeWorkers {
 		workers.Go(func() {
+			var objects objectjson.Decoder
 			for f := range frames {
 				if st == nil {
-					f.done <- fixed(decodeEvent(f.raw), fix)
+					f.done <- fixed(decodeEvent(&objects, f.raw), fix)
 					continue
 				}
 				t := time.Now()
-				ev := decodeEvent(f.raw)
+				ev := decodeEvent(&objects, f.raw)
 				st.decodeNs.Add(int64(time.Since(t)))
 				f.done <- fixed(ev, fix)
 			}
@@ -153,11 +154,9 @@ func isDecodeFailure(ev watch.Event) bool {
 }
 
 // decodeEvent decodes one {"type", "object"} frame.
-func decodeEvent(raw []byte) watch.Event {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.UseNumber()
-	var m map[string]any
-	if err := dec.Decode(&m); err != nil {
+func decodeEvent(objects *objectjson.Decoder, raw []byte) watch.Event {
+	m, err := objects.Event(raw)
+	if err != nil {
 		return errorEvent(fmt.Errorf("watch event: %w", err))
 	}
 	t, _ := m["type"].(string)
@@ -177,47 +176,5 @@ func decodeEvent(raw []byte) watch.Event {
 		}
 		return watch.Event{Type: watch.Error, Object: status}
 	}
-	if err := convertNumbers(obj); err != nil {
-		return errorEvent(fmt.Errorf("watch event: %w", err))
-	}
 	return watch.Event{Type: typ, Object: &unstructured.Unstructured{Object: obj}}
-}
-
-// convertNumbers replaces json.Number with int64 where it is one and float64
-// otherwise, as k8s.io/apimachinery/pkg/util/json does.
-func convertNumbers(v any) error {
-	switch t := v.(type) {
-	case map[string]any:
-		for k, e := range t {
-			if n, ok := e.(json.Number); ok {
-				c, err := number(n)
-				if err != nil {
-					return err
-				}
-				t[k] = c
-			} else if err := convertNumbers(e); err != nil {
-				return err
-			}
-		}
-	case []any:
-		for i, e := range t {
-			if n, ok := e.(json.Number); ok {
-				c, err := number(n)
-				if err != nil {
-					return err
-				}
-				t[i] = c
-			} else if err := convertNumbers(e); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-func number(n json.Number) (any, error) {
-	if i, err := strconv.ParseInt(string(n), 10, 64); err == nil {
-		return i, nil
-	}
-	return strconv.ParseFloat(string(n), 64)
 }

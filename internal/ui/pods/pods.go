@@ -87,7 +87,7 @@ func (p *Pod) Read(o backend.Object) bool {
 		return true
 	}
 	var pod corev1.Pod
-	if json.Unmarshal(o.Record.Object, &pod) != nil {
+	if json.Unmarshal(o.Record.Object.JSON(), &pod) != nil {
 		return false // stored without its JSON
 	}
 	p.Gone, p.UID, p.Containers = false, string(pod.UID), nil

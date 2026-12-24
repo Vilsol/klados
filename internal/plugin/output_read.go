@@ -86,7 +86,7 @@ func (e *Enrichment) Output(ref OutputRef) Output {
 	defer e.cache.mu.RUnlock()
 	en := p.cache.get(k, ref.UID)
 	switch {
-	case en == nil && rec != nil && rec.Object == nil && !rec.MetadataOnly:
+	case en == nil && rec != nil && rec.Object.None() && !rec.MetadataOnly:
 		return Output{State: OutputError, ResourceVersion: rec.ResourceVersion, Reason: failNoObject.String()}
 	case en == nil && rec != nil:
 		return Output{State: OutputPending}

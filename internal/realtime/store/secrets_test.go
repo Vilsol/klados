@@ -23,7 +23,7 @@ func secretSeen(st realtime.Store) (leaked, ok bool) {
 	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		if rec := st.GetByName("prod", "db"); rec != nil {
-			return strings.Contains(string(rec.Object), realtimetest.SecretValue), true
+			return strings.Contains(string(rec.Object.JSON()), realtimetest.SecretValue), true
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -73,7 +73,7 @@ func TestSecretValuesNeverEnterTheCacheUnderAnySpelling(t *testing.T) {
 				}
 				testza.AssertNotNil(t, rec, "object watch: %q accepted but the Secret never arrived", gvr)
 				if rec != nil {
-					testza.AssertFalse(t, strings.Contains(string(rec.Object), realtimetest.SecretValue), "object watch: %q", gvr)
+					testza.AssertFalse(t, strings.Contains(string(rec.Object.JSON()), realtimetest.SecretValue), "object watch: %q", gvr)
 				}
 			} else {
 				testza.AssertEqual(t, realtime.CodeInvalidArgument, realtime.CodeOf(err), "object watch")
@@ -147,7 +147,7 @@ func TestStripsSecretsByTheirKind(t *testing.T) {
 		f.Push(key, func(s realtime.Sink) { s.Upsert(obj) })
 		realtimetest.Eventually(t, gvr, func() bool { return st.Get("u-"+gvr) != nil })
 		var stored map[string]any
-		testza.AssertNoError(t, json.Unmarshal(st.Get("u-"+gvr).Object, &stored))
+		testza.AssertNoError(t, json.Unmarshal(st.Get("u-"+gvr).Object.JSON(), &stored))
 		testza.AssertEqual(t, map[string]any{"k": ""}, stored[field], gvr)
 	}
 }

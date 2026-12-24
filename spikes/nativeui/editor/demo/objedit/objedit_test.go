@@ -145,9 +145,9 @@ func TestSecretFromServerNotCache(t *testing.T) {
 	deadline := time.Now().Add(20 * time.Second)
 	for {
 		rec, _ := w.Current()
-		if rec != nil && rec.Object != nil {
+		if rec != nil && !rec.Object.None() {
 			var cached map[string]any
-			if err := json.Unmarshal(rec.Object, &cached); err != nil {
+			if err := json.Unmarshal(rec.Object.JSON(), &cached); err != nil {
 				t.Fatal(err)
 			}
 			cd, _ := cached["data"].(map[string]any)

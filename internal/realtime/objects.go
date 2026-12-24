@@ -82,7 +82,7 @@ const (
 // Record a metadata step built, else full.
 func (r *Record) Fidelity() Fidelity {
 	switch {
-	case r == nil || r.Object == nil:
+	case r == nil || r.Object.None():
 		return FidelityNone
 	case r.MetadataOnly:
 		return FidelityMetadata

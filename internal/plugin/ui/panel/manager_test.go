@@ -259,7 +259,7 @@ func TestStatesOfTheObject(t *testing.T) {
 		next("error: (none) [the cluster does not serve this kind]")
 		w.set(web, nil, realtime.StateError, "connection reset")
 		next("error: (none) [connection reset]")
-		w.set(web, &realtime.Record{UID: "u1", Name: "web", Namespace: "shop", MetadataOnly: true, Object: []byte(`{"metadata":{"name":"web"}}`)}, realtime.StateLive, "")
+		w.set(web, &realtime.Record{UID: "u1", Name: "web", Namespace: "shop", MetadataOnly: true, Object: realtime.Plain([]byte(`{"metadata":{"name":"web"}}`))}, realtime.StateLive, "")
 		next("loading: (none)")
 		w.put(web, "u1", phase("Running"))
 		next("live: Running | web")

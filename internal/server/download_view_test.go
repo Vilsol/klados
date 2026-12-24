@@ -72,7 +72,7 @@ func TestViewExport_FilteredJSONIsTheStoredObjectsInViewOrder(t *testing.T) {
 	for i, uid := range want {
 		var compact bytes.Buffer
 		testza.AssertNoError(t, json.Compact(&compact, got[i]))
-		testza.AssertEqual(t, string(store.Get(uid).Object), compact.String(), uid)
+		testza.AssertEqual(t, string(store.Get(uid).Object.JSON()), compact.String(), uid)
 	}
 }
 
@@ -96,7 +96,7 @@ func TestViewExport_FilteredYAML(t *testing.T) {
 	for i, uid := range []string{"u1", "u4", "u3"} {
 		var got, stored any
 		testza.AssertNoError(t, yaml.Unmarshal([]byte(docs[i]), &got))
-		testza.AssertNoError(t, json.Unmarshal(store.Get(uid).Object, &stored))
+		testza.AssertNoError(t, json.Unmarshal(store.Get(uid).Object.JSON(), &stored))
 		testza.AssertEqual(t, stored, got, uid)
 	}
 }
@@ -104,7 +104,7 @@ func TestViewExport_FilteredYAML(t *testing.T) {
 func TestViewExport_SkipsRowsOnlyRecords(t *testing.T) {
 	views := realtimetest.NewViews()
 	rowsOnly := realtimetest.Rec("u2", "b", 0, 1)
-	rowsOnly.Object = nil
+	rowsOnly.Object = realtime.Packed{}
 	views.View("core.v1.pods").Set(realtimetest.Rec("u1", "a", 0, 1), rowsOnly, realtimetest.Rec("u3", "c", 0, 1))
 	e := NewViewExport(testLogCtx, views, nil)
 

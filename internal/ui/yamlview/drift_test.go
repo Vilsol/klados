@@ -98,17 +98,19 @@ func TestDrift_FollowsItsObject(t *testing.T) {
 	before := reads()
 	newer := *d.object.Record
 	o := unstructured.Unstructured{}
-	testza.AssertNoError(t, json.Unmarshal(newer.Object, &o.Object))
+	testza.AssertNoError(t, json.Unmarshal(newer.Object.JSON(), &o.Object))
 	o.SetResourceVersion("999999999")
 	testza.AssertNoError(t, unstructured.SetNestedField(o.Object, "Failed", "status", "phase"))
-	newer.Object, _ = json.Marshal(o.Object)
+	raw, _ := json.Marshal(o.Object)
+	newer.Object = realtime.Plain(raw)
 	newer.ResourceVersion = "999999999"
 	d.object.Record = &newer
 	d.catchUp(false)
 	testza.AssertFalse(t, d.reading)
 	testza.AssertEqual(t, before, reads())
 	testza.AssertNoError(t, unstructured.SetNestedField(o.Object, int64(9), "spec", "terminationGracePeriodSeconds"))
-	newer.Object, _ = json.Marshal(o.Object)
+	raw, _ = json.Marshal(o.Object)
+	newer.Object = realtime.Plain(raw)
 	d.catchUp(false)
 	testza.AssertTrue(t, d.reading)
 	loop.Until(t, "the read", func() bool { return !d.reading })

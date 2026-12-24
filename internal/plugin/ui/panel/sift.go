@@ -1,7 +1,6 @@
 package panel
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"sync"
@@ -47,7 +46,7 @@ type sift struct {
 }
 
 type verdict struct {
-	raw            []byte
+	raw            realtime.Packed
 	wanted, failed bool
 }
 
@@ -131,12 +130,12 @@ func (s *sift) pass(ctx context.Context) (took time.Duration, more bool) {
 					return
 				}
 				v, ok := s.known[rec.UID]
-				if !ok || !bytes.Equal(v.raw, rec.Object) {
-					if read += len(rec.Object); read > maxSiftedBytes {
+				if !ok || !v.raw.Equal(rec.Object) {
+					if read += rec.Object.Len(); read > maxSiftedBytes {
 						more = true
 						return
 					}
-					obj, err := decode(rec.Object)
+					obj, err := decode(rec.Object.JSON())
 					before := sieve.Failed
 					v = verdict{raw: rec.Object, wanted: err == nil && sieve.Wants(obj)}
 					if sieve.Over() {

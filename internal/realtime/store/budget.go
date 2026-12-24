@@ -187,7 +187,7 @@ func (st *Store) firstObjectBytes() int64 {
 			continue
 		}
 		for _, rec := range f.entries {
-			n += int64(len(rec.Object))
+			n += int64(rec.Object.Size())
 		}
 	}
 	return n

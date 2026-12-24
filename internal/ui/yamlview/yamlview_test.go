@@ -120,7 +120,7 @@ func TestView_SecretValues(t *testing.T) {
 	line, _, _ := strings.Cut(data, "\n")
 	key, value, _ := strings.Cut(strings.TrimSpace(line), ": ")
 	testza.AssertTrue(t, len(value) > 4, "the value of %s", key)
-	testza.AssertNotContains(t, string(v.object.Record.Object), value)
+	testza.AssertNotContains(t, string(v.object.Record.Object.JSON()), value)
 }
 
 // Closed, it asks for nothing and hears of nothing.
