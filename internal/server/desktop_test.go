@@ -8,6 +8,8 @@ import (
 	"github.com/MarvinJWendt/testza"
 
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
+	"github.com/Vilsol/klados/internal/config"
+	"github.com/Vilsol/klados/internal/services"
 )
 
 // fakeDesktop records what the shell was asked to do.
@@ -37,7 +39,8 @@ func (f *fakeDesktop) ShowFile(path string) error {
 
 func TestAppHandler_LogFile(t *testing.T) {
 	ctx, desktop := context.Background(), &fakeDesktop{}
-	h := NewAppHandler(nil, Capabilities{Mode: "desktop", LogFile: "/state/klados.log"}, desktop)
+	svc := services.NewAppService(&config.Config{}, nil, ctx, nil, nil)
+	h := NewAppHandler(svc, Capabilities{Mode: "desktop", LogFile: "/state/klados.log"}, desktop)
 	caps, err := h.GetCapabilities(ctx, &kladosv1.EmptyRequest{})
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, "/state/klados.log", caps.GetLogFile())
