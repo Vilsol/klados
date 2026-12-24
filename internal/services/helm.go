@@ -153,6 +153,8 @@ type HelmUninstallOpts struct {
 type HelmTestOpts struct {
 	Timeout int      `json:"timeout"`
 	Filters []string `json:"filters,omitempty"`
+	// Stop ends the wait for the tests, nil for never.
+	Stop context.Context `json:"-"`
 }
 
 type HelmPermissions struct {
@@ -210,6 +212,7 @@ func (s *HelmService) Test(ctx context.Context, contextName, namespace, releaseN
 		return s.actions.Test(wholeAction(ctx), id, namespace, releaseName, helm.TestOpts{
 			Timeout: time.Duration(opts.Timeout) * time.Second,
 			Filters: opts.Filters,
+			Stop:    opts.Stop,
 		})
 	})
 }

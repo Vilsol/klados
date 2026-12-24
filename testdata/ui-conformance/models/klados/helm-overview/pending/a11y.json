@@ -1,0 +1,50 @@
+[
+  {"role":"note","name":"Helm is in the middle of an action: Pending Upgrade","children":[
+    {"role":"img","name":"Warning"},
+    "Helm is in the middle of an action: Pending Upgrade",
+    "It began 11 months ago. If nothing runs any more, Helm was interrupted, and refuses an upgrade until the release is rolled back to a revision that was deployed, such as 2."
+  ]},
+  {"role":"field","name":"Status","children":[
+    "Pending Upgrade",
+    {"role":"button","name":"Copy Pending Upgrade"}
+  ]},
+  {"role":"field","name":"Revision","children":[
+    "4",
+    {"role":"button","name":"Copy 4"}
+  ]},
+  {"role":"field","name":"Chart","children":[
+    "web 1.4.0",
+    {"role":"button","name":"Copy web 1.4.0"}
+  ]},
+  {"role":"field","name":"App version","children":[
+    "2.1",
+    {"role":"button","name":"Copy 2.1"}
+  ]},
+  {"role":"field","name":"Updated","children":[
+    {"role":"time","at":"2026-01-02T03:00:00Z"},
+    {"role":"button","name":"Copy 2026-01-02T03:00:00Z"}
+  ]},
+  {"role":"field","name":"First installed","children":[
+    {"role":"time","at":"2025-11-02T10:00:00Z"},
+    {"role":"button","name":"Copy 2025-11-02T10:00:00Z"}
+  ]},
+  {"role":"field","name":"Namespace","children":[
+    {"role":"link","name":"shop"},
+    {"role":"button","name":"Copy shop"}
+  ]},
+  {"role":"field","name":"Last action","children":[
+    "Preparing upgrade",
+    {"role":"button","name":"Copy Preparing upgrade"}
+  ]},
+  {"role":"field","name":"About the chart","children":[
+    "The web site of the shop",
+    {"role":"button","name":"Copy The web site of the shop"}
+  ]},
+  {"role":"field","name":"Home","children":[
+    {"role":"link","name":"example.com/web","description":"https://example.com/web"},
+    {"role":"button","name":"Copy https://example.com/web"}
+  ]},
+  {"role":"button","name":"Roll back…"},
+  {"role":"button","name":"Run its tests"},
+  {"role":"button","name":"Uninstall…"}
+]

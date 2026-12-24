@@ -64,6 +64,9 @@ func (c *Cluster) helmIndex(name string) (int, error) {
 }
 
 func (c *Cluster) secretType(i int) string {
+	if typ, ok := c.secretTypes.Load(i); ok {
+		return typ.(string)
+	}
 	if _, ok := c.helmRelease(i); ok {
 		return helmType
 	}

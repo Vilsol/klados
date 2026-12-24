@@ -1,0 +1,6 @@
+object: klados/helmrelease.json
+data:
+  helm: {"state": "error", "error": "the cluster does not let you read the Secrets of the release"}
+  hidden: {"state": "error", "error": "the cluster does not let you read the Secrets of the release"}
+  shown:
+    value: null

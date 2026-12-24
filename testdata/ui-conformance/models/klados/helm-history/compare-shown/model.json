@@ -1,0 +1,32 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "helm-history#shown",
+  "label": "History",
+  "dialog": {
+    "t": "dialog",
+    "k": "dialog:shown",
+    "title": "Revision 4 of web, compared with 3",
+    "size": "l",
+    "blocks": [
+      {
+        "t": "group",
+        "k": "dialog:shown.0",
+        "blocks": [
+          {
+            "t": "diff",
+            "k": "dialog:shown.0.1",
+            "language": "yaml",
+            "left": "dsn: pg://a\n",
+            "right": "dsn: pg://b\n",
+            "leftLabel": "Revision 3",
+            "rightLabel": "Revision 4",
+            "mode": "split"
+          }
+        ]
+      }
+    ],
+    "submitLabel": "Apply",
+    "cancelLabel": "Close"
+  }
+}

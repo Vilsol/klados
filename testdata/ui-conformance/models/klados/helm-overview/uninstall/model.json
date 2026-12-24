@@ -1,0 +1,199 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "helm-overview#uninstall",
+  "label": "Overview",
+  "dialog": {
+    "t": "dialog",
+    "k": "dialog:uninstall",
+    "title": "Uninstall web?",
+    "size": "m",
+    "blocks": [
+      {
+        "t": "group",
+        "k": "dialog:uninstall.1",
+        "blocks": [
+          {
+            "t": "text",
+            "k": "dialog:uninstall.1.0",
+            "text": "Deletes 2 objects of the cluster, and what they own. What an object has stored outside of the chart, such as the claims of a StatefulSet, stays."
+          },
+          {
+            "t": "table",
+            "k": "dialog:uninstall.1.1",
+            "source": "paged",
+            "total": 3,
+            "columns": [
+              {
+                "id": "what-happens",
+                "label": "What happens",
+                "align": "start",
+                "width": "auto",
+                "sortable": true
+              },
+              {
+                "id": "kind",
+                "label": "Kind",
+                "align": "start",
+                "width": "auto",
+                "sortable": true
+              },
+              {
+                "id": "name",
+                "label": "Name",
+                "align": "start",
+                "width": "auto",
+                "sortable": true
+              },
+              {
+                "id": "namespace",
+                "label": "Namespace",
+                "align": "start",
+                "width": "auto",
+                "sortable": true
+              }
+            ],
+            "rows": [
+              {
+                "k": "0",
+                "cells": [
+                  {
+                    "t": "badge",
+                    "text": "Delete",
+                    "tone": "error",
+                    "sort": "Delete"
+                  },
+                  {
+                    "t": "text",
+                    "text": "Deployment",
+                    "sort": "Deployment"
+                  },
+                  {
+                    "t": "text",
+                    "text": "web",
+                    "maxLines": 0,
+                    "sort": "web"
+                  },
+                  {
+                    "t": "text",
+                    "text": "shop",
+                    "sort": "shop"
+                  }
+                ]
+              },
+              {
+                "k": "1",
+                "cells": [
+                  {
+                    "t": "badge",
+                    "text": "Delete",
+                    "tone": "error",
+                    "sort": "Delete"
+                  },
+                  {
+                    "t": "text",
+                    "text": "ClusterRole",
+                    "sort": "ClusterRole"
+                  },
+                  {
+                    "t": "text",
+                    "text": "web",
+                    "maxLines": 0,
+                    "sort": "web"
+                  },
+                  {
+                    "t": "text",
+                    "state": "empty",
+                    "empty": "—"
+                  }
+                ]
+              },
+              {
+                "k": "2",
+                "cells": [
+                  {
+                    "t": "badge",
+                    "text": "Keep",
+                    "tone": "ok",
+                    "sort": "Keep"
+                  },
+                  {
+                    "t": "text",
+                    "text": "PersistentVolumeClaim",
+                    "sort": "PersistentVolumeClaim"
+                  },
+                  {
+                    "t": "text",
+                    "text": "web-data",
+                    "maxLines": 0,
+                    "sort": "web-data"
+                  },
+                  {
+                    "t": "text",
+                    "text": "shop",
+                    "sort": "shop"
+                  }
+                ]
+              }
+            ],
+            "window": {
+              "offset": 0,
+              "count": 3,
+              "found": 3
+            },
+            "search": false,
+            "select": "none",
+            "empty": "Nothing to show"
+          },
+          {
+            "t": "text",
+            "k": "dialog:uninstall.1.2",
+            "text": "Helm keeps 1 object, as the chart says.",
+            "tone": "neutral"
+          },
+          {
+            "t": "text",
+            "k": "dialog:uninstall.1.3",
+            "text": "Runs its hooks: Job web-cleanup."
+          }
+        ]
+      }
+    ],
+    "inputs": [
+      {
+        "t": "input",
+        "k": "dialog:uninstall:keepHistory",
+        "id": "keepHistory",
+        "type": "toggle",
+        "label": "Keep its history, to roll back to later",
+        "style": "checkbox"
+      },
+      {
+        "t": "input",
+        "k": "dialog:uninstall:noHooks",
+        "id": "noHooks",
+        "type": "toggle",
+        "label": "Do not run its hooks",
+        "style": "checkbox"
+      }
+    ],
+    "submit": {
+      "t": "action",
+      "k": "dialog:uninstall:submit:uninstall",
+      "id": "uninstall",
+      "label": "Uninstall",
+      "kind": "command",
+      "intent": "danger",
+      "mutates": true,
+      "target": {
+        "gvr": "helm.v1.releases",
+        "kind": "HelmRelease",
+        "namespace": "shop",
+        "name": "web"
+      }
+    },
+    "submitLabel": "Uninstall",
+    "cancelLabel": "Cancel",
+    "inputRev": 0
+  }
+}

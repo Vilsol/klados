@@ -1,0 +1,20 @@
+[
+  {"role":"group","name":"Revision","children":[
+    "Revision",
+    {"role":"combobox","name":"Revision","expanded":false,"children":[
+      "3 · Failed · web 1.3.0"
+    ]},
+    {"role":"button","name":"Clear Revision","description":"Clear (Delete)"}
+  ]},
+  {"role":"group","name":"With the chart's defaults","children":[
+    {"role":"switch","name":"With the chart's defaults","checked":true},
+    "With the chart's defaults"
+  ]},
+  "They may hold passwords, so they are hidden until you ask for them",
+  {"role":"button","name":"Show values"},
+  "values.yaml yaml",
+  {"role":"button","name":"Copy values.yaml"},
+  {"role":"group","name":"values.yaml","children":[
+    {"role":"code","name":"image:\n  tag: ••••••••\ndb:\n  dsn: •••••••• (1)\nreplicas: ••••••••"}
+  ]}
+]

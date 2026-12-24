@@ -1,0 +1,17 @@
+schema: ui/1.0
+slot: detailTab
+id: helm-notes
+gvr: helm.v1.releases
+label: Notes
+data:
+  notes: {fn: helmTexts, args: {of: "['notes']", revision: string(spec.revision)}}
+let:
+  text: "data.notes.texts.notes[?string(spec.revision)].orValue('')"
+blocks:
+  - when: let.text == ''
+    text: The chart has no notes
+  - when: let.text != ''
+    code: let.text
+    language: text
+    wrap: true
+    maxLines: 200

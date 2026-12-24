@@ -1,0 +1,116 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "helm-history#compare",
+  "label": "History",
+  "dialog": {
+    "t": "dialog",
+    "k": "dialog:compare",
+    "title": "Revision 4 of web, compared",
+    "size": "l",
+    "blocks": [
+      {
+        "t": "form",
+        "k": "dialog:compare.0",
+        "id": "with",
+        "layout": "grid",
+        "inputs": [
+          {
+            "t": "input",
+            "k": "dialog:compare.0:than",
+            "id": "than",
+            "type": "select",
+            "label": "With revision",
+            "value": "2",
+            "options": [
+              {
+                "value": "3",
+                "label": "3 · Failed · web 1.3.0"
+              },
+              {
+                "value": "2",
+                "label": "2 · Superseded · web 1.2.0"
+              },
+              {
+                "value": "1",
+                "label": "1 · Superseded · web 1.0.0"
+              }
+            ]
+          },
+          {
+            "t": "input",
+            "k": "dialog:compare.0:of",
+            "id": "of",
+            "type": "select",
+            "label": "What",
+            "value": "manifest",
+            "options": [
+              {
+                "value": "manifest",
+                "label": "Manifest"
+              },
+              {
+                "value": "values",
+                "label": "Values"
+              },
+              {
+                "value": "computed",
+                "label": "Values with the chart's defaults"
+              }
+            ]
+          }
+        ],
+        "live": true,
+        "inputRev": 0
+      },
+      {
+        "t": "group",
+        "k": "dialog:compare.1",
+        "blocks": [
+          {
+            "t": "diff",
+            "k": "dialog:compare.1.2",
+            "language": "yaml",
+            "left": "# Source: web/templates/secret.yaml\napiVersion: v1\ndata:\n  password: •••••••• (1)\nkind: Secret\nmetadata:\n  name: web\n---\n# Source: web/templates/config.yaml\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: web\ndata:\n  tier: back",
+            "right": "# Source: web/templates/secret.yaml\napiVersion: v1\ndata:\n  password: •••••••• (2)\nkind: Secret\nmetadata:\n  name: web\n---\n# Source: web/templates/config.yaml\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: web\ndata:\n  tier: front",
+            "leftLabel": "Revision 2",
+            "rightLabel": "Revision 4",
+            "mode": "split"
+          },
+          {
+            "t": "text",
+            "k": "dialog:compare.1.3",
+            "text": "Values and Secrets are hidden. Where they differ between revisions, a number tells them apart.",
+            "tone": "neutral"
+          },
+          {
+            "t": "actions",
+            "k": "dialog:compare.1.4",
+            "align": "start",
+            "actions": [
+              {
+                "t": "action",
+                "k": "dialog:compare.1.4:show",
+                "id": "show",
+                "label": "Show them",
+                "kind": "dialog",
+                "intent": "default",
+                "icon": "eye",
+                "mutates": false,
+                "dialog": "shown",
+                "params": {
+                  "newer": "4",
+                  "of": "manifest",
+                  "show": true,
+                  "than": "2"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "submitLabel": "Apply",
+    "cancelLabel": "Close"
+  }
+}

@@ -1,0 +1,9 @@
+object: klados/helmrelease.json
+forms: {"of": {"rev": 1, "values": {"revision": "2"}}}
+data:
+  helm:
+    value: {"revisions": [{"revision": 4, "status": "Deployed", "chart": "web", "version": "1.4.0", "appVersion": "2.1", "updated": "2026-01-02T03:00:00Z", "description": "Upgrade complete", "latest": true}, {"revision": 3, "status": "Failed", "chart": "web", "version": "1.3.0", "appVersion": "2.1", "updated": "2026-01-01T03:00:00Z", "description": "Upgrade \"web\" failed: timed out waiting for the condition", "latest": false}, {"revision": 2, "status": "Superseded", "chart": "web", "version": "1.2.0", "appVersion": "2.1", "updated": "2026-01-01T03:00:00Z", "description": "Upgrade complete", "latest": false}, {"revision": 1, "status": "Superseded", "chart": "web", "version": "1.0.0", "appVersion": "2.1", "updated": "2026-01-01T03:00:00Z", "description": "Install complete", "latest": false}], "damaged": [], "worked": 2, "first": "2025-11-02T10:00:00Z", "chartDescription": "The web site of the shop", "home": "https://example.com/web", "deprecated": false, "tests": ["web-test"], "canRollback": true, "canUninstall": true, "canTest": true, "action": null}
+  hidden:
+    value: {"texts": {"values": {"4": "db:\n  dsn: •••••••• (2)\n  tls: true\nreplicas: ••••••••\n", "3": "db:\n  dsn: •••••••• (1)\nreplicas: ••••••••\n", "2": "", "1": ""}, "computed": {"4": "image:\n  tag: ••••••••\ndb:\n  dsn: •••••••• (2)\n  tls: true\nreplicas: ••••••••\n", "3": "image:\n  tag: ••••••••\ndb:\n  dsn: •••••••• (1)\nreplicas: ••••••••\n", "2": "image:\n  tag: ••••••••\n", "1": "image:\n  tag: ••••••••\n"}}, "secrets": {}, "left": []}
+  shown:
+    value: null

@@ -1,0 +1,16 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "helm-notes",
+  "label": "Notes",
+  "blocks": [
+    {
+      "t": "code",
+      "k": "1",
+      "text": "Thank you for installing web.\n\nIts address:\n  kubectl get ingress web",
+      "language": "text",
+      "maxLines": 200,
+      "wrap": true
+    }
+  ]
+}

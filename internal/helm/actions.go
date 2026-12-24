@@ -39,6 +39,8 @@ type UninstallOpts struct {
 type TestOpts struct {
 	Timeout time.Duration
 	Filters []string
+	// Stop ends the wait for the tests, nil for never.
+	Stop context.Context
 }
 
 // TestResult is returned from a synchronous helm-test run.
@@ -220,17 +222,23 @@ func (r *realRunner) Test(ctx context.Context, contextName, ns, releaseName stri
 	if len(opts.Filters) > 0 {
 		tst.Filters = map[string][]string{action.IncludeNameFilter: opts.Filters}
 	}
+	if opts.Stop != nil {
+		tst.WaitOptions = []kube.WaitOption{kube.WithWaitContext(opts.Stop)}
+	}
 	reli, shutdown, err := tst.Run(releaseName)
 	if shutdown != nil {
 		defer func() { _ = shutdown() }()
 	}
-	if err != nil {
+	var buf bytes.Buffer
+	if reli == nil {
 		return TestResult{Phase: "Error"}, err
 	}
 	relV1 := releaseToV1(ctx, reli)
-	var buf bytes.Buffer
 	if relV1 != nil {
 		_ = tst.GetPodLogs(&buf, relV1)
+	}
+	if err != nil {
+		return TestResult{Phase: "Error", Logs: buf.String()}, err
 	}
 	return TestResult{Phase: phaseFromRelease(relV1), Logs: buf.String()}, nil
 }

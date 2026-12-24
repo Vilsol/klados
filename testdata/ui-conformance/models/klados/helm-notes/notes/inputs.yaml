@@ -1,0 +1,4 @@
+object: klados/helmrelease.json
+data:
+  notes:
+    value: {"texts": {"notes": {"4": "Thank you for installing web.\n\nIts address:\n  kubectl get ingress web"}}, "secrets": {}, "left": []}

@@ -1,0 +1,4 @@
+object: klados/helmrelease.json
+data:
+  hooks:
+    value: {"hooks": []}

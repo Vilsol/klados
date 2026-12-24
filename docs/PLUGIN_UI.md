@@ -3951,9 +3951,9 @@ Its code is `internal/tone`, which the native client's list and panels use too:
 
 | Tone | Words |
 |---|---|
-| ok | running, ready, true, bound, active, available, succeeded, completed, healthy, synced, normal, established |
-| info | pending, progressing, reconciling, issuing, containercreating, podinitializing, updating, scaling, inprogress |
-| warn | warning, degraded, suspended, paused, terminating, unknown, partiallyfailed, outofsync |
+| ok | running, ready, true, bound, active, available, succeeded, completed, healthy, synced, normal, established, deployed |
+| info | pending, progressing, reconciling, issuing, containercreating, podinitializing, updating, scaling, inprogress, and pending with more after it ("Pending Upgrade") |
+| warn | warning, degraded, suspended, paused, terminating, uninstalling, unknown, partiallyfailed, outofsync |
 | error | false, failed, error, crashloopbackoff, oomkilled, imagepullbackoff, errimagepull, stalled, evicted, missing, notready |
 | neutral | anything else |
 

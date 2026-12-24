@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -60,6 +61,14 @@ func TestBuiltinModels_ManyEntries(t *testing.T) {
 		cidrs[i] = map[string]any{"ipBlock": map[string]any{"cidr": fmt.Sprintf("10.%d.%d.0/24", i/250, i%250)}}
 	}
 	pod := largePod(100)
+	release := map[string]any{"spec": map[string]any{"revision": int64(n), "status": "deployed", "chart": "web", "chartVersion": "1.0", "appVersion": "1"}, "status": map[string]any{"statusDisplay": "Deployed"}}
+	revisions := list(n, func(i int) map[string]any {
+		return map[string]any{"revision": int64(n - i), "status": "Superseded", "chart": "web", "version": "1.0", "appVersion": "1", "description": "Upgrade complete", "latest": i == 0}
+	})
+	texts := map[string]any{}
+	for i := range n {
+		texts[strconv.Itoa(i+1)] = strings.Repeat("name: value\n", 1000)
+	}
 	objects := map[string]map[string]any{
 		"overview":      {"metadata": pod["metadata"], "spec": pod["spec"], "status": pod["status"]},
 		"sc-parameters": {"parameters": quantities},
@@ -97,6 +106,13 @@ func TestBuiltinModels_ManyEntries(t *testing.T) {
 		"configmap":        {"data": quantities, "binaryData": quantities},
 		"secret":           {"data": quantities},
 		"drain":            {},
+		"helm-overview":    release,
+		"helm-values":      release,
+		"helm-manifest":    release,
+		"helm-notes":       release,
+		"helm-history":     release,
+		"helm-resources":   release,
+		"helm-hooks":       release,
 		"csi-capabilities": {"spec": map[string]any{}},
 		"crd-schema":       {"spec": map[string]any{"versions": []any{map[string]any{"name": "v1", "storage": true, "schema": map[string]any{"openAPIV3Schema": wide(n, 2)}}}}},
 		"serviceaccount":   {"secrets": list(n, named), "imagePullSecrets": list(n, named)},
@@ -105,7 +121,19 @@ func TestBuiltinModels_ManyEntries(t *testing.T) {
 	pods := list(n, func(i int) map[string]any {
 		return map[string]any{"namespace": "shop", "name": names[i], "reason": "The disruption budget needs it."}
 	})
+	ready := func(v any) DataResult { return DataResult{State: DataReady, Value: v} }
 	data := map[string]DataResult{
+		"helm": ready(map[string]any{"revisions": revisions, "damaged": list(n, func(i int) map[string]any {
+			return map[string]any{"revision": int64(2*n - i), "secret": names[i], "why": "gzip: invalid header"}
+		}), "worked": int64(1), "chartDescription": "", "home": "", "deprecated": false, "tests": names, "canRollback": true, "canUninstall": true, "canTest": true}),
+		"notes":  ready(map[string]any{"texts": map[string]any{"notes": texts}, "secrets": map[string]any{}, "left": []any{}}),
+		"hidden": ready(map[string]any{"texts": map[string]any{"values": texts, "computed": texts, "manifest": texts}, "secrets": map[string]any{}, "left": names}),
+		"owned": ready(map[string]any{"resources": list(n, func(i int) map[string]any {
+			return map[string]any{"apiVersion": "v1", "kind": "ConfigMap", "namespace": "shop", "name": names[i], "keep": false, "state": "", "why": "", "status": map[string]any{}}
+		}), "missing": int64(0), "unknown": int64(0)}),
+		"hooks": ready(map[string]any{"hooks": list(n, func(i int) map[string]any {
+			return map[string]any{"apiVersion": "v1", "kind": "Pod", "namespace": "shop", "name": names[i], "events": []any{"test"}, "policies": []any{}, "weight": int64(i), "phase": "", "manifest": "kind: Pod"}
+		})}),
 		"drain": {State: DataReady, Value: map[string]any{"known": true, "active": false, "keepEmptyDir": false, "pods": int64(n), "gone": int64(0), "outcome": "failed", "message": "The pods did not leave.", "left": pods, "log": "",
 			"dropped": int64(0), "plan": map[string]any{"evict": int64(n), "emptyDir": pods, "refuses": "", "problem": ""}}},
 		"roleBindings":        {State: DataReady, Value: []any{}},
@@ -131,6 +159,9 @@ func TestBuiltinModels_ManyEntries(t *testing.T) {
 			assertValidModel(t, r.JSON)
 			testza.AssertLen(t, r.Diagnostics, 0)
 			testza.AssertGreater(t, len(r.Model.Blocks), 0, "all of it is cut")
+			if slices.Contains([]string{"helm-overview", "helm-values", "helm-manifest", "helm-notes"}, tmpl.ID) {
+				return // they list nothing
+			}
 			testza.AssertTrue(t, len(r.Model.Notices) > 0 || bytes.Contains(r.JSON, []byte(`"more":`)) || bytes.Contains(r.JSON, []byte(`"window":{"offset":0,"count":100,"found":`)), "nothing says that there is more")
 		})
 	}

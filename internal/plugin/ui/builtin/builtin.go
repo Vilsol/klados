@@ -46,13 +46,18 @@ var (
 )
 
 // What they have besides, where a plugin has its module: code of the binary
-// (internal/services/pluginaction_drain.go).
+// (internal/services/pluginaction_drain.go and pluginaction_helm.go).
 var (
 	// Commands are those that an action may run, and whether they change the cluster.
-	Commands = map[string]bool{"drain": true, "cancelDrain": false}
+	Commands = map[string]bool{"drain": true, "cancelDrain": false, "helmRollback": true, "helmUninstall": true, "helmTest": true}
 	// Functions are the data functions.
 	Functions = map[string]types.DataFunction{
-		"drain": {Name: "drain", DependsOn: types.DataFunctionDependsOnObject, Refresh: new("15s")},
+		"drain":         {Name: "drain", DependsOn: types.DataFunctionDependsOnObject, Refresh: new("15s")},
+		"helmRelease":   {Name: "helmRelease", DependsOn: types.DataFunctionDependsOnObject},
+		"helmTexts":     {Name: "helmTexts", DependsOn: types.DataFunctionDependsOnObject},
+		"helmHooks":     {Name: "helmHooks", DependsOn: types.DataFunctionDependsOnObject},
+		"helmPlan":      {Name: "helmPlan", DependsOn: types.DataFunctionDependsOnObject},
+		"helmResources": {Name: "helmResources", DependsOn: types.DataFunctionDependsOnObject, Refresh: new("30s")},
 	}
 )
 

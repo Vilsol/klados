@@ -1,0 +1,231 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "helm-resources",
+  "label": "Resources",
+  "blocks": [
+    {
+      "t": "table",
+      "k": "2",
+      "source": "paged",
+      "title": "Objects of revision 4 (5)",
+      "total": 5,
+      "columns": [
+        {
+          "id": "state",
+          "label": "State",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "object",
+          "label": "Object",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "namespace",
+          "label": "Namespace",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        },
+        {
+          "id": "why",
+          "label": "Why",
+          "align": "start",
+          "width": "auto",
+          "sortable": true
+        }
+      ],
+      "rows": [
+        {
+          "k": "Deployment/shop/web",
+          "cells": [
+            {
+              "t": "badge",
+              "text": "3/3",
+              "tone": "ok",
+              "sort": 2
+            },
+            {
+              "t": "ref",
+              "text": "Deployment/web",
+              "ref": {
+                "gvr": "apps.v1.deployments",
+                "group": "apps",
+                "kind": "Deployment",
+                "namespace": "shop",
+                "name": "web",
+                "text": "Deployment/web",
+                "served": true
+              },
+              "sort": "Deployment/web"
+            },
+            {
+              "t": "text",
+              "text": "shop",
+              "sort": "shop"
+            },
+            {
+              "t": "text",
+              "state": "empty",
+              "maxLines": 0,
+              "empty": "—"
+            }
+          ]
+        },
+        {
+          "k": "Pod/shop/debug",
+          "cells": [
+            {
+              "t": "badge",
+              "text": "CrashLoopBackOff",
+              "tone": "error",
+              "sort": 2
+            },
+            {
+              "t": "ref",
+              "text": "Pod/debug",
+              "ref": {
+                "gvr": "core.v1.pods",
+                "kind": "Pod",
+                "namespace": "shop",
+                "name": "debug",
+                "text": "Pod/debug",
+                "served": true
+              },
+              "sort": "Pod/debug"
+            },
+            {
+              "t": "text",
+              "text": "shop",
+              "sort": "shop"
+            },
+            {
+              "t": "text",
+              "state": "empty",
+              "maxLines": 0,
+              "empty": "—"
+            }
+          ]
+        },
+        {
+          "k": "Service/shop/web",
+          "cells": [
+            {
+              "t": "badge",
+              "text": "Exists",
+              "tone": "neutral",
+              "sort": 2
+            },
+            {
+              "t": "ref",
+              "text": "Service/web",
+              "ref": {
+                "gvr": "core.v1.services",
+                "kind": "Service",
+                "namespace": "shop",
+                "name": "web",
+                "text": "Service/web",
+                "served": true
+              },
+              "sort": "Service/web"
+            },
+            {
+              "t": "text",
+              "text": "shop",
+              "sort": "shop"
+            },
+            {
+              "t": "text",
+              "state": "empty",
+              "maxLines": 0,
+              "empty": "—"
+            }
+          ]
+        },
+        {
+          "k": "PersistentVolumeClaim/shop/web-data",
+          "cells": [
+            {
+              "t": "badge",
+              "text": "Exists",
+              "tone": "neutral",
+              "sort": 2
+            },
+            {
+              "t": "ref",
+              "text": "PersistentVolumeClaim/web-data",
+              "ref": {
+                "gvr": "core.v1.persistentvolumeclaims",
+                "kind": "PersistentVolumeClaim",
+                "namespace": "shop",
+                "name": "web-data",
+                "text": "PersistentVolumeClaim/web-data",
+                "served": true
+              },
+              "sort": "PersistentVolumeClaim/web-data"
+            },
+            {
+              "t": "text",
+              "text": "shop",
+              "sort": "shop"
+            },
+            {
+              "t": "text",
+              "text": "Helm keeps it when it uninstalls the release",
+              "maxLines": 0,
+              "sort": "Helm keeps it when it uninstalls the release"
+            }
+          ]
+        },
+        {
+          "k": "ClusterRole//web",
+          "cells": [
+            {
+              "t": "badge",
+              "text": "Exists",
+              "tone": "neutral",
+              "sort": 2
+            },
+            {
+              "t": "ref",
+              "text": "ClusterRole/web",
+              "ref": {
+                "gvr": "rbac.authorization.k8s.io.v1.clusterroles",
+                "group": "rbac.authorization.k8s.io",
+                "kind": "ClusterRole",
+                "name": "web",
+                "text": "ClusterRole/web",
+                "served": true
+              },
+              "sort": "ClusterRole/web"
+            },
+            {
+              "t": "text",
+              "state": "empty",
+              "empty": "—"
+            },
+            {
+              "t": "text",
+              "state": "empty",
+              "maxLines": 0,
+              "empty": "—"
+            }
+          ]
+        }
+      ],
+      "window": {
+        "offset": 0,
+        "count": 5,
+        "found": 5
+      },
+      "search": false,
+      "select": "none",
+      "empty": "This revision has no objects"
+    }
+  ]
+}

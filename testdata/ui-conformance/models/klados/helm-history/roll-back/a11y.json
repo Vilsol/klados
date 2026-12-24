@@ -1,0 +1,115 @@
+[
+  {"role":"dialog","name":"Roll back web to revision 2?","children":[
+    {"role":"heading","name":"Roll back web to revision 2?","level":2},
+    "Makes revision 5 of what revision 2 was. 7 objects of the chart stay as they are.",
+    "What happens to its objects (4)",
+    {"role":"grid","name":"What happens to its objects (4)","children":[
+      {"role":"row","children":[
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"What happens"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Kind"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Name"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Namespace"}
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "Change"
+        ]},
+        {"role":"gridcell","children":[
+          "Deployment"
+        ]},
+        {"role":"gridcell","children":[
+          "web"
+        ]},
+        {"role":"gridcell","children":[
+          "shop"
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "Create"
+        ]},
+        {"role":"gridcell","children":[
+          "Service"
+        ]},
+        {"role":"gridcell","children":[
+          "web-old"
+        ]},
+        {"role":"gridcell","children":[
+          "shop"
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "Delete"
+        ]},
+        {"role":"gridcell","children":[
+          "Ingress"
+        ]},
+        {"role":"gridcell","children":[
+          "web"
+        ]},
+        {"role":"gridcell","children":[
+          "shop"
+        ]}
+      ]},
+      {"role":"row","children":[
+        {"role":"gridcell","children":[
+          "Keep"
+        ]},
+        {"role":"gridcell","children":[
+          "PersistentVolumeClaim"
+        ]},
+        {"role":"gridcell","children":[
+          "web-data"
+        ]},
+        {"role":"gridcell","children":[
+          "shop"
+        ]}
+      ]}
+    ]},
+    {"role":"region","name":"The changes","children":[
+      {"role":"heading","name":"The changes","level":3,"children":[
+        {"role":"button","name":"The changes","expanded":true}
+      ]},
+      "Now: revision 4 Revision 2",
+      {"role":"group","name":"Now: revision 4 Revision 2","children":[
+        {"role":"code","children":[
+          "# Source: web/templates/secret.yaml",
+          "apiVersion: v1",
+          "data:",
+          {"role":"deletion","name":"  password: •••••••• (2)"},
+          {"role":"insertion","name":"  password: •••••••• (1)"},
+          "kind: Secret",
+          "metadata:",
+          "name: web",
+          "4 unchanged lines",
+          "metadata:",
+          "name: web",
+          "data:",
+          {"role":"deletion","name":"  tier: front"},
+          {"role":"insertion","name":"  tier: back"}
+        ]}
+      ]},
+      {"role":"button","name":"Show unchanged lines"}
+    ]},
+    "Runs its hooks: Job web-migrate.",
+    {"role":"group","name":"Wait until its workloads are ready, at most 5 minutes","children":[
+      {"role":"checkbox","name":"Wait until its workloads are ready, at most 5 minutes","checked":false},
+      "Wait until its workloads are ready, at most 5 minutes"
+    ]},
+    {"role":"group","name":"Do not run its hooks","children":[
+      {"role":"checkbox","name":"Do not run its hooks","checked":false},
+      "Do not run its hooks"
+    ]},
+    {"role":"button","name":"Cancel"},
+    {"role":"button","name":"Roll back to revision 2"}
+  ]}
+]

@@ -2,12 +2,10 @@ package services
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/plugin"
@@ -37,6 +35,9 @@ var appEffects = effectTable(map[string]actionEffect{
 		}
 		return ActionOutcome{Did: "The drain stops"}, nil
 	}},
+	"helmRollback":  helmRollback.effect(),
+	"helmUninstall": helmUninstall.effect(),
+	"helmTest":      helmTest.effect(),
 })
 
 // SetDrain gives klados' own templates the drains.
@@ -98,19 +99,8 @@ func saysDrain(c *checkedAction) ConfirmEffect {
 // startDrain starts the drain as an operation. The click is answered with it.
 func startDrain(_ context.Context, s *PluginService, c *actionCall) (ActionOutcome, error) {
 	node := c.act.Target.Name
-	op := &operation{
-		Operation: Operation{
-			ID: rand.Text(), Plugin: ui.App, Title: "klados", Label: "Drain " + node, Context: c.Context, Cluster: s.clusterName(c.Context),
-			Target: c.act.Target, Status: ActionRunning, Started: time.Now(),
-		},
-		invocation: c.Invocation, subject: c.subject,
-		cancel: func() { _ = s.drain.CancelDrain(c.Context, node) },
-	}
-	began := *c.checkedAction
-	op.ended = func(res ActionResult) { s.endOperation(op.ID, c.request, &began, res) }
-	s.operations.mu.Lock()
-	s.operations.list = append(s.operations.list, op)
-	s.operations.mu.Unlock()
+	op := s.ownOperation(c, "Drain "+node, func() { _ = s.drain.CancelDrain(c.Context, node) })
+	s.beginOperation(op)
 	if err := s.drain.start(c.Context, node, DrainOptions{KeepEmptyDir: keepsEmptyDir(c.checkedAction), UID: c.targetUID}); err != nil {
 		s.forgetOperation(op.ID)
 		return ActionOutcome{}, refusal(RefusedBusy, "%s", err)
@@ -150,7 +140,7 @@ func (s *PluginService) runningDrain(contextName, nodeName string) *operation {
 	s.operations.mu.Lock()
 	defer s.operations.mu.Unlock()
 	for _, op := range s.operations.list {
-		if op.ended != nil && op.Status == ActionRunning && op.Context == contextName && op.Target.Name == nodeName {
+		if op.ended != nil && op.Status == ActionRunning && op.Context == contextName && op.Target.GVR == gvrNodes && op.Target.Name == nodeName {
 			return op
 		}
 	}
@@ -191,6 +181,13 @@ type drainPlanData struct {
 }
 
 func (f appFunctions) Data(ctx context.Context, c plugin.DataCall, _ string) (json.RawMessage, error) {
+	if strings.HasPrefix(c.Fn.Name, "helm") {
+		out, err := f.helm(ctx, c)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(out)
+	}
 	if c.Fn.Name != "drain" || c.Target == nil || c.Target.GVR != gvrNodes {
 		return nil, &plugin.DataError{Message: "there is no node to drain"}
 	}

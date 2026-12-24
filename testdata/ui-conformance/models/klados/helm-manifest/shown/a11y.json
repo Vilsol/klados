@@ -1,0 +1,11 @@
+[
+  {"role":"dialog","name":"Manifest of web, revision 4","children":[
+    {"role":"heading","name":"Manifest of web, revision 4","level":2},
+    "manifest.yaml yaml",
+    {"role":"button","name":"Copy manifest.yaml"},
+    {"role":"group","name":"manifest.yaml","children":[
+      {"role":"code","name":"# Source: web/templates/secret.yaml\napiVersion: v1\ndata:\n  password: aHVudGVyMg==\nkind: Secret\nmetadata:\n  name: web\n---\n# Source: web/templates/config.yaml\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: web\ndata:\n  tier: front"}
+    ]},
+    {"role":"button","name":"Close"}
+  ]}
+]

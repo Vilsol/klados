@@ -1,0 +1,61 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "helm-history#rollback",
+  "label": "History",
+  "dialog": {
+    "t": "dialog",
+    "k": "dialog:rollback",
+    "title": "Roll back web to revision 2?",
+    "size": "l",
+    "blocks": [
+      {
+        "t": "text",
+        "k": "dialog:rollback.1",
+        "state": "pending"
+      },
+      {
+        "t": "text",
+        "k": "dialog:rollback.2",
+        "state": "pending"
+      }
+    ],
+    "inputs": [
+      {
+        "t": "input",
+        "k": "dialog:rollback:wait",
+        "id": "wait",
+        "type": "toggle",
+        "label": "Wait until its workloads are ready, at most 5 minutes",
+        "style": "checkbox"
+      },
+      {
+        "t": "input",
+        "k": "dialog:rollback:noHooks",
+        "state": "pending",
+        "id": "noHooks",
+        "type": "toggle",
+        "label": "Do not run its hooks",
+        "disabled": true
+      }
+    ],
+    "submit": {
+      "t": "action",
+      "k": "dialog:rollback:submit:rollback",
+      "id": "rollback",
+      "label": "Roll back to revision 2",
+      "kind": "command",
+      "intent": "danger",
+      "mutates": true,
+      "target": {
+        "gvr": "helm.v1.releases",
+        "kind": "HelmRelease",
+        "namespace": "shop",
+        "name": "web"
+      }
+    },
+    "submitLabel": "Roll back to revision 2",
+    "cancelLabel": "Cancel",
+    "inputRev": 0
+  }
+}

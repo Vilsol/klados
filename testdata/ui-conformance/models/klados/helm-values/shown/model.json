@@ -1,0 +1,24 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "helm-values#shown",
+  "label": "Values",
+  "dialog": {
+    "t": "dialog",
+    "k": "dialog:shown",
+    "title": "Values of web, revision 4",
+    "size": "l",
+    "blocks": [
+      {
+        "t": "code",
+        "k": "dialog:shown.0",
+        "title": "values.yaml",
+        "text": "db:\n  dsn: pg://shop:hunter2@db\n  tls: true\nreplicas: 3\n",
+        "language": "yaml",
+        "maxLines": 200
+      }
+    ],
+    "submitLabel": "Apply",
+    "cancelLabel": "Close"
+  }
+}

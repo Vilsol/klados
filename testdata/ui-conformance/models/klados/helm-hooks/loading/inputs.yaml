@@ -1,0 +1,3 @@
+object: klados/helmrelease.json
+data:
+  hooks: {"state": "pending"}

@@ -73,6 +73,13 @@
     conditions: "Conditions",
     drift: "Drift",
     related: "Related",
+    "helm-overview": "Overview",
+    "helm-values": "Values",
+    "helm-manifest": "Manifest",
+    "helm-notes": "Notes",
+    "helm-history": "History",
+    "helm-resources": "Resources",
+    "helm-hooks": "Hooks",
   };
 
   // The object comes from a live watch (LiveResourceDetail), which also sets

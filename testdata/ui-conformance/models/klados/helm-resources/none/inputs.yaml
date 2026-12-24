@@ -1,0 +1,4 @@
+object: klados/helmrelease.json
+data:
+  owned:
+    value: {"resources": [], "missing": 0, "unknown": 0}

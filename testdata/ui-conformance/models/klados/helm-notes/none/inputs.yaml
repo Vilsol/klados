@@ -1,0 +1,4 @@
+object: klados/helmrelease.json
+data:
+  notes:
+    value: {"texts": {"notes": {"4": ""}}, "secrets": {}, "left": []}

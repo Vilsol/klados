@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"slices"
 	"strconv"
@@ -15,8 +16,10 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
 
 	"github.com/Vilsol/klados/internal/realtime"
@@ -269,8 +272,8 @@ func (c *Cluster) serveResource(w http.ResponseWriter, r *http.Request) {
 			writeStatus(w, apierrors.NewNotFound(schemaGR(k.resource), name))
 			return
 		}
-		var body map[string]any
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		body, err := objectOf(r)
+		if err != nil {
 			writeStatus(w, apierrors.NewBadRequest(err.Error()))
 			return
 		}
@@ -282,8 +285,8 @@ func (c *Cluster) serveResource(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(stored)
 	case r.Method == http.MethodPost && name == "":
-		var body map[string]any
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		body, err := objectOf(r)
+		if err != nil {
 			writeStatus(w, apierrors.NewBadRequest(err.Error()))
 			return
 		}
@@ -370,6 +373,26 @@ func (c *Cluster) serveResource(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeStatus(w, apierrors.NewMethodNotSupported(schemaGR(k.resource), r.Method))
 	}
+}
+
+// objectOf is the object that a POST or a PUT brings: as protobuf from Helm.
+func objectOf(r *http.Request) (map[string]any, error) {
+	b, err := io.ReadAll(r.Body)
+	if err != nil {
+		return nil, err
+	}
+	if r.Header.Get("Content-Type") == runtime.ContentTypeProtobuf {
+		obj, _, err := scheme.Codecs.UniversalDeserializer().Decode(b, nil, nil)
+		if err != nil {
+			return nil, err
+		}
+		if b, err = json.Marshal(obj); err != nil {
+			return nil, err
+		}
+	}
+	var body map[string]any
+	err = json.Unmarshal(b, &body)
+	return body, err
 }
 
 // mergePatch changes obj as a JSON merge patch says.

@@ -81,7 +81,7 @@ func (f *fakeSecretLister) put(contextName, namespace string, secrets []corev1.S
 	f.by[contextName+"/"+namespace] = secrets
 }
 
-func (f *fakeSecretLister) ListSecrets(_ context.Context, contextName, namespace, _, _ string) ([]corev1.Secret, string, error) {
+func (f *fakeSecretLister) ListSecrets(_ context.Context, contextName, namespace, _, selector string) ([]corev1.Secret, string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.err != nil {
@@ -91,9 +91,13 @@ func (f *fakeSecretLister) ListSecrets(_ context.Context, contextName, namespace
 	if namespace == "" {
 		return all, f.rv, nil
 	}
+	sel, err := labels.Parse(selector)
+	if err != nil {
+		return nil, "", err
+	}
 	out := make([]corev1.Secret, 0, len(all))
 	for _, s := range all {
-		if s.Namespace == namespace {
+		if s.Namespace == namespace && sel.Matches(labels.Set(s.Labels)) {
 			out = append(out, s)
 		}
 	}

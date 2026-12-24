@@ -1,0 +1,31 @@
+schema: ui/1.0
+slot: detailTab
+id: helm-resources
+gvr: helm.v1.releases
+label: Resources
+data:
+  owned: {fn: helmResources}
+blocks:
+  - when: data.owned.missing > 0
+    callout:
+      tone: error
+      title: "${plural(data.owned.missing, 'object')} of ${size(data.owned.resources)} ${data.owned.missing == 1 ? 'is' : 'are'} missing in the cluster"
+      body: "${spec.status == 'uninstalled' ? 'The release is uninstalled.' : 'Somebody deleted what Helm made, or Helm did not get to make it. An upgrade or a rollback makes it again.'}"
+  - when: data.owned.unknown > 0
+    callout: {tone: warn, title: "${plural(data.owned.unknown, 'object')} could not be read"}
+  - table:
+      title: "Objects of revision ${spec.revision} (${total})"
+      rows: data.owned.resources
+      paged: true
+      rowKey: "row.kind + '/' + row.namespace + '/' + row.name"
+      empty: This revision has no objects
+      columns:
+        - label: State
+          sortBy: "{'Missing': 0, 'Unknown': 1}[?row.state].orValue(2)"
+          value:
+            badge: "row.state != '' ? row.state : row.status.?statusDisplay.orValue(row.status.?readyDisplay.orValue('Exists'))"
+            tone: "row.state == 'Missing' ? 'error' : row.state == 'Unknown' ? 'warn' : health(row.status) != null ? toneOf(health(row.status)) : toneOf(row.status.?statusDisplay.orValue(''))"
+            tooltip: row.why
+        - {label: Object, value: {ref: "refOf({'apiVersion': row.apiVersion, 'kind': row.kind, 'name': row.name}, row.namespace)"}}
+        - {label: Namespace, value: row.namespace}
+        - {label: Why, value: {text: "row.keep ? 'Helm keeps it when it uninstalls the release' : row.why", maxLines: 0}}

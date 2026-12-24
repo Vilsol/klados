@@ -1,0 +1,174 @@
+{
+  "model": "model/1.0",
+  "slot": "detailTab",
+  "template": "helm-overview",
+  "label": "Overview",
+  "blocks": [
+    {
+      "t": "group",
+      "k": "1",
+      "blocks": [
+        {
+          "t": "callout",
+          "k": "1.4",
+          "title": "Helm is in the middle of an action: Pending Upgrade",
+          "body": "It began 11 months ago. If nothing runs any more, Helm was interrupted, and refuses an upgrade until the release is rolled back to a revision that was deployed, such as 2.",
+          "tone": "warn"
+        }
+      ]
+    },
+    {
+      "t": "fields",
+      "k": "3",
+      "layout": "grid",
+      "items": [
+        {
+          "label": "Status",
+          "value": {
+            "t": "badge",
+            "text": "Pending Upgrade",
+            "tone": "info",
+            "copy": "Pending Upgrade"
+          }
+        },
+        {
+          "label": "Revision",
+          "value": {
+            "t": "number",
+            "text": "4",
+            "value": 4,
+            "copy": "4"
+          }
+        },
+        {
+          "label": "Chart",
+          "value": {
+            "t": "text",
+            "text": "web 1.4.0",
+            "copy": "web 1.4.0"
+          }
+        },
+        {
+          "label": "App version",
+          "value": {
+            "t": "text",
+            "text": "2.1",
+            "copy": "2.1"
+          }
+        },
+        {
+          "label": "Updated",
+          "value": {
+            "t": "time",
+            "at": "2026-01-02T03:00:00Z",
+            "format": "relative",
+            "copy": "2026-01-02T03:00:00Z"
+          }
+        },
+        {
+          "label": "First installed",
+          "value": {
+            "t": "time",
+            "at": "2025-11-02T10:00:00Z",
+            "format": "relative",
+            "copy": "2025-11-02T10:00:00Z"
+          }
+        },
+        {
+          "label": "Namespace",
+          "value": {
+            "t": "ref",
+            "text": "shop",
+            "ref": {
+              "gvr": "core.v1.namespaces",
+              "name": "shop",
+              "text": "shop"
+            },
+            "copy": "shop"
+          }
+        },
+        {
+          "label": "Last action",
+          "value": {
+            "t": "text",
+            "text": "Preparing upgrade",
+            "maxLines": 0,
+            "copy": "Preparing upgrade"
+          }
+        },
+        {
+          "label": "About the chart",
+          "value": {
+            "t": "text",
+            "text": "The web site of the shop",
+            "maxLines": 0,
+            "copy": "The web site of the shop"
+          }
+        },
+        {
+          "label": "Home",
+          "value": {
+            "t": "link",
+            "text": "example.com/web",
+            "url": "https://example.com/web",
+            "safe": true,
+            "copy": "https://example.com/web"
+          }
+        }
+      ]
+    },
+    {
+      "t": "actions",
+      "k": "5",
+      "align": "start",
+      "actions": [
+        {
+          "t": "action",
+          "k": "5:rollback",
+          "id": "rollback",
+          "label": "Roll back…",
+          "kind": "navigate",
+          "intent": "default",
+          "mutates": false,
+          "navigate": {
+            "to": "tab",
+            "tab": "helm-history"
+          }
+        },
+        {
+          "t": "action",
+          "k": "5:test",
+          "id": "test",
+          "label": "Run its tests",
+          "kind": "command",
+          "intent": "default",
+          "mutates": true,
+          "confirm": {
+            "title": "Run the tests of web?",
+            "body": "Creates web-test, and waits at most 5 minutes.",
+            "confirmLabel": "Run its tests"
+          },
+          "target": {
+            "gvr": "helm.v1.releases",
+            "kind": "HelmRelease",
+            "namespace": "shop",
+            "name": "web"
+          }
+        },
+        {
+          "t": "action",
+          "k": "5:uninstall",
+          "id": "uninstall",
+          "label": "Uninstall…",
+          "kind": "dialog",
+          "intent": "danger",
+          "mutates": false,
+          "dialog": "uninstall",
+          "params": {
+            "uninstall": true
+          }
+        }
+      ]
+    }
+  ]
+}
