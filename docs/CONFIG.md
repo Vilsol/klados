@@ -30,8 +30,9 @@ page or where it is used. Some things can only be set here.
 
 **Quit klados before you edit it.** The desktop app and `klados serve` read the file once, when they start, and
 write the whole of it with every change of a setting: what you wrote meanwhile is not read, and lost at the next
-change. The native client only reads it; what is changed there stays in its own
-`session-native.json`.
+change. Of several klados that run at once, one writes it, the one that was started first; the others say "Settings not
+saved" in their header, follow what it saves, and the next takes over when it ends. The native client only reads it; what
+is changed there stays in its own `session-native.json`.
 
 A key that is missing has its default. What klados does with a file that is not as it should be:
 

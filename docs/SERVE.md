@@ -19,7 +19,8 @@ site that you visit can reach it through your browser. With any other `--addr` i
 - `--allowed-origin "*"` outside of a test. Any web site that you visit can then use your clusters.
 - Rely on read-only against people. It is there against mistakes, and whoever reaches klados can switch it off.
   What klados may do is up to the user of the kubeconfig, or the ServiceAccount.
-- Run two of them on the same settings.
+- Run two of them on settings that they share over a network, such as one volume for two pods: only on one computer can
+  klados be sure that a second one does not save.
 
 ## From another computer, without a proxy
 

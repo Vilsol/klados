@@ -57,7 +57,7 @@ The guide for writing one is [plugin-ui](plugin-ui/README.md).
 | Variable | |
 |---|---|
 | `KUBECONFIG` | Your kubeconfig files, with a `:` between them, on Windows a `;`. Without it `~/.kube/config` |
-| `KLADOS_LOG_LEVEL` | `debug`, `info` (the default), `warn` or `error`: what is written to standard error |
+| `KLADOS_LOG_LEVEL` | `debug`, `info` (the default), `warn` or `error`: what is written to standard error, and by the desktop app and the native client to their log file, too |
 | `KLADOS_WEBKIT_RENDERER` | Linux, desktop app: how the window is drawn, if it stays empty, flickers or closes. `cpu` is the slowest and the safest. The others are in [ARCHITECTURE.md](ARCHITECTURE.md#linux-webview-renderer) |
 | `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME` | Where klados keeps [its files](INSTALL.md#what-klados-writes), on every system |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` | The way to your clusters, as for kubectl. A `proxy-url` in the kubeconfig comes first |

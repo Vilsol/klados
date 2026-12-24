@@ -52,7 +52,8 @@ If a cluster is missing or its login fails in the app, and kubectl works:
   be missing, and so may the folder of a program that the kubeconfig names for the login (`aws`,
   `gke-gcloud-auth-plugin`, `kubelogin`). Start `klados` in a terminal to see whether that is it; on macOS that is
   `/Applications/klados.app/Contents/MacOS/klados`. The full path of the program in the kubeconfig helps for good.
-- `KLADOS_LOG_LEVEL=debug klados` in a terminal says more ([all variables](COMMAND_LINE.md#environment-variables)).
+- What went wrong is in the log file, whose path and folder are in Settings, General. `KLADOS_LOG_LEVEL=debug klados` in
+  a terminal says more ([all variables](COMMAND_LINE.md#environment-variables)).
 
 To look around without a cluster: `klados --fake-cluster pods=1000,churn=10`. The clusters, their objects and the
 settings are then made up, and gone when you quit.
@@ -82,13 +83,14 @@ settings of Windows. Your settings stay. They are in these folders:
 | | Linux | macOS | Windows |
 |---|---|---|---|
 | Settings, imported kubeconfigs | `~/.config/klados` | `~/Library/Application Support/klados` | `%LOCALAPPDATA%\klados` |
-| State: clusters that were open, the window | `~/.local/state/klados` | the same | the same |
+| State: clusters that were open, the window, and the log, `klados.log` | `~/.local/state/klados` | the same | the same |
 | Plugins and what they store | `~/.local/share/klados` | the same | the same |
 | Cache | `~/.cache/klados` | `~/Library/Caches/klados` | `%LOCALAPPDATA%\cache\klados` |
 
 `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `XDG_DATA_HOME` and `XDG_CACHE_HOME` move them, on every system. On Windows
 the web view has a folder of its own, `%APPDATA%\klados.exe`. Imported kubeconfigs have your credentials in them:
-delete the folder with the settings if somebody else gets the computer. Which file is what:
+delete the folder with the settings if somebody else gets the computer. The log has no credentials, but the names of your
+clusters, namespaces and objects. Which file is what:
 [Files that klados keeps](ARCHITECTURE.md#files-that-klados-keeps).
 
 ## Building it
