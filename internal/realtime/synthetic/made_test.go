@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -64,4 +65,31 @@ func TestMadeObjects(t *testing.T) {
 	testza.AssertEqual(t, []string{"pod-0000001"}, names("ns-001"))
 	_, err = inNS.Get(ctx, "helper", metav1.GetOptions{})
 	testza.AssertNotNil(t, err)
+}
+
+// An apply is refused for the fields that an object says others manage, and has
+// them given up with force.
+func TestApply_FieldsOfOthers(t *testing.T) {
+	c := New(Config{Namespaces: 1})
+	srv := httptest.NewServer(c.Handler())
+	defer srv.Close()
+	client, err := dynamic.NewForConfig(&rest.Config{Host: srv.URL})
+	testza.AssertNoError(t, err)
+	maps := client.Resource(schema.GroupVersionResource{Version: "v1", Resource: "configmaps"}).Namespace("ns-000")
+	cm := func(size string) *unstructured.Unstructured {
+		return &unstructured.Unstructured{Object: map[string]any{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]any{"name": "x"}, "data": map[string]any{"size": size, "mine": size}}}
+	}
+	made := cm("5")
+	made.SetAnnotations(map[string]string{ManagersAnnotation: `{"data.size":"hpa"}`})
+	_, err = maps.Create(t.Context(), made, metav1.CreateOptions{})
+	testza.AssertNoError(t, err)
+	apply := func(size string, force bool) error {
+		_, err := maps.Apply(t.Context(), "x", cm(size), metav1.ApplyOptions{FieldManager: "me", Force: force})
+		return err
+	}
+	testza.AssertNoError(t, apply("5", false))
+	err = apply("3", false)
+	testza.AssertTrue(t, apierrors.HasStatusCause(err, metav1.CauseTypeFieldManagerConflict), "%v", err)
+	testza.AssertNoError(t, apply("3", true))
+	testza.AssertNoError(t, apply("4", false))
 }

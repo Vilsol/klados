@@ -471,7 +471,7 @@ func (c *Cluster) serveResource(w http.ResponseWriter, r *http.Request) {
 			writeStatus(w, apierrors.NewBadRequest("the name of the object does not match the name on the URL"))
 			return
 		}
-		stored, created, err := c.apply(kind, namespace, name, body, dryRun)
+		stored, created, err := c.apply(kind, namespace, name, body, dryRun, q.Get("force") == "true")
 		switch {
 		case err != nil:
 			writeStatus(w, err)

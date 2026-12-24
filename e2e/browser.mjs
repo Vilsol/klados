@@ -3082,6 +3082,7 @@ async function yamlChecks(browser) {
     });
 
     await configMapYamlChecks(page, server);
+    await applyChecks(page, server);
 
     await check("unsaved YAML on the page of an object is asked for before the sidebar, the breadcrumb or Back leaves it", async () => {
       const list = `http://${server.addr}/#/c/${server.ctx}/${CONFIGMAPS}`;
@@ -3128,6 +3129,94 @@ async function apiConfigMap(server, namespace, name) {
   const res = await fetch(`${server.api}/api/v1/namespaces/${namespace}/configmaps/${name}`);
   assert(res.ok, `GET ${namespace}/${name}: ${res.status}`);
   return res.json();
+}
+
+/** Apply Manifest, where others manage fields that the text changes. */
+async function applyChecks(page, server) {
+  const maps = `${server.api}/api/v1/namespaces/ns-000/configmaps`;
+  const get = async (name) => (await fetch(`${maps}/${name}`)).json();
+  const theirs = async (name) => {
+    const metadata = {name, namespace: "ns-000", annotations: {"klados-fake/managers": JSON.stringify({"data.size": "autoscaler"})}};
+    await fetch(maps, {method: "POST", body: JSON.stringify({apiVersion: "v1", kind: "ConfigMap", metadata, data: {size: "5"}})});
+  };
+  const map = (name, size) => `apiVersion: v1\nkind: ConfigMap\nmetadata: {name: ${name}, namespace: ns-000}\ndata: {size: "${size}", mine: "${size}"}\n`;
+  const dialog = page.getByRole("dialog", {name: /^Apply Manifest/});
+  const question = page.getByRole("alertdialog", {name: "Take over fields that others manage?"});
+  const editor = dialog.locator(".cm-content");
+  const focused = (locator) => until("the focus", () => locator.evaluate((el) => el === document.activeElement || el.contains(document.activeElement)));
+  const write = async (text) => {
+    await editor.click();
+    await page.keyboard.press("Control+a");
+    await page.keyboard.insertText(text);
+  };
+
+  const open = async () => {
+    await page.evaluate(() => document.activeElement?.blur()); // a field has the shortcuts for itself
+    await page.keyboard.press("Control+Shift+A");
+    await dialog.waitFor();
+  };
+
+  await check("Apply Manifest asks before it takes a field from another, by keyboard alone, and applies nothing when it is cancelled", async () => {
+    await theirs("shared-a");
+    await open();
+    await write(`${map("fresh-a", 1)}---\n${map("shared-a", 2)}`);
+    await page.keyboard.press("Control+Enter");
+    await question.waitFor();
+    await question.getByRole("row", {name: 'data.size autoscaler "5" "2"'}).waitFor();
+    await focused(question.getByRole("button", {name: "Cancel"}));
+    await page.keyboard.press("Control+Enter");
+    await page.keyboard.press("Escape");
+    await question.waitFor({state: "detached"});
+    await dialog.getByText("Nothing was applied.").waitFor();
+    await focused(editor);
+    assert((await editor.innerText()).replaceAll("\u00a0", " ").trimEnd().endsWith('mine: "2"}'), `the text is another: ${await editor.innerText()}`);
+    assert((await get("fresh-a")).kind === "Status" && (await get("shared-a")).data.size === "5", "something was applied");
+    const asked = page.waitForEvent("dialog");
+    await page.evaluate(() => setTimeout(() => location.reload()));
+    assert((await asked).type() === "beforeunload", "a reload loses the text without a question");
+    await (await asked).dismiss();
+    assert((await editor.innerText()).includes("shared-a"), "the text is gone");
+  });
+
+  await check("Apply Manifest leaves the fields of others out, or takes them over, as the user says", async () => {
+    const answer = async (name) => {
+      await page.keyboard.press("Control+Enter");
+      await question.getByRole("button", {name}).click();
+      await question.waitFor({state: "detached"});
+    };
+    await answer("Leave those fields out");
+    await dialog.getByText("1 created, 1 configured.").waitFor();
+    assert(isDeepStrictEqual((await get("shared-a")).data, {size: "5", mine: "2"}), JSON.stringify(await get("shared-a")));
+    await answer("Take them over");
+    await dialog.getByText("1 configured, 1 unchanged.").waitFor();
+    assert((await get("shared-a")).data.size === "2", "it was not taken over");
+    // Nothing is asked where nobody else manages it, and nothing is lost with the dialog.
+    await write(map("shared-a", 3));
+    await page.keyboard.press("Control+Enter");
+    await dialog.getByText("1 configured.", {exact: true}).waitFor();
+    await focused(editor);
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({state: "detached"});
+    assert((await get("shared-a")).data.size === "3", "it was not applied");
+  });
+
+  await check("a read-only cluster says what a manifest would change, and applies nothing", async () => {
+    await theirs("shared-b");
+    await clusterRPC(page, "AppService/SetReadOnly", {enabled: true});
+    await open();
+    await dialog.getByText("Read-only: nothing is applied").waitFor();
+    await write(`${map("fresh-b", 1)}---\n${map("shared-b", 2)}`);
+    assert(await dialog.getByRole("button", {name: /^Apply/}).isDisabled(), "Apply is on");
+    await dialog.getByRole("button", {name: "Check"}).click();
+    await dialog.getByText("This is what would happen. Nothing was applied.").waitFor();
+    await dialog.getByText("would be created").waitFor();
+    await dialog.getByRole("row", {name: 'data.size autoscaler "5" "2"'}).waitFor();
+    assert((await get("fresh-b")).kind === "Status" && (await get("shared-b")).data.size === "5", "something was applied");
+    page.once("dialog", (d) => d.accept());
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({state: "detached"});
+    await clusterRPC(page, "AppService/SetReadOnly", {enabled: false});
+  });
 }
 
 // The YAML tab edits exactly what the API server stores (no enricher fields
