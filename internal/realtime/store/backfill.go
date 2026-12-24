@@ -37,8 +37,8 @@ import (
 // lacks (or holds with another definition) and keeps the others; any other
 // entry gets all its cells again. An entry that only has cells the set
 // dropped is remapped after ShrinkDelay, so a set that shrinks and grows
-// back (a plugin reloaded) costs nothing when the Projector hands the
-// earlier set back.
+// back (a plugin reloaded, a filter typed again) costs nothing
+// when the Projector hands the earlier set back.
 //
 // An entry without a stored object (a rows-only Store) that needs cells makes
 // its step relist instead. A change during that relist leaves entries
@@ -46,7 +46,9 @@ import (
 
 const (
 	DefaultBackfillChunk = 512
-	DefaultShrinkDelay   = 30 * time.Second
+	// Longer than a Store waits for somebody to come back: one that goes is
+	// not remapped first.
+	DefaultShrinkDelay = 10 * time.Minute
 	// maxFocus bounds the UIDs waiting to be taken first.
 	maxFocus = 4096
 )

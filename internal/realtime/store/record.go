@@ -1,6 +1,7 @@
 package store
 
 import (
+	"hash/maphash"
 	"slices"
 	"strings"
 	"time"
@@ -63,23 +64,24 @@ func blank(obj map[string]any, field string) int {
 
 // internMax bounds an interner; past it the tables restart, so values no
 // longer in use cannot accumulate. Records keep the strings they hold.
-const internMax = 1 << 12
+const internMax = 1 << 14
 
 // interner deduplicates the strings and label sets many Records share
 // (namespaces, label keys and values, owner UIDs, status cells). Each ingest
 // worker owns one, so it needs no lock.
 type interner struct {
-	strs   map[string]string
-	maps   map[string]map[string]string
+	strs map[string]string
+	// By the hash of their text.
+	maps   map[uint64]map[string]string
 	owners map[string][]string
-	key    strings.Builder
+	key    []byte
 	keys   []string
 	// Reads stored objects again; made at the first.
 	objects *objectjson.Decoder
 }
 
 func newInterner() *interner {
-	return &interner{strs: map[string]string{}, maps: map[string]map[string]string{}, owners: map[string][]string{}}
+	return &interner{strs: map[string]string{}, maps: map[uint64]map[string]string{}, owners: map[string][]string{}}
 }
 
 func (in *interner) decode(raw []byte) (map[string]any, error) {
@@ -126,15 +128,14 @@ func (in *interner) stringMap(v any) map[string]string {
 		return out
 	}
 	slices.Sort(in.keys)
-	in.key.Reset()
+	in.key = in.key[:0]
 	for _, k := range in.keys {
 		s, _ := m[k].(string)
-		in.key.WriteString(k)
-		in.key.WriteByte(0)
-		in.key.WriteString(s)
-		in.key.WriteByte(0)
+		in.key = append(append(in.key, k...), 0)
+		in.key = append(append(in.key, s...), 0)
 	}
-	if shared, ok := in.maps[in.key.String()]; ok {
+	hash := maphash.Bytes(internSeed, in.key)
+	if shared, ok := in.maps[hash]; ok && sameText(shared, m) {
 		return shared
 	}
 	out := make(map[string]string, len(m))
@@ -143,10 +144,22 @@ func (in *interner) stringMap(v any) map[string]string {
 		out[in.str(k)] = in.str(s)
 	}
 	if len(in.maps) >= internMax {
-		in.maps = map[string]map[string]string{}
+		in.maps = map[uint64]map[string]string{}
 	}
-	in.maps[in.key.String()] = out
+	in.maps[hash] = out
 	return out
+}
+
+var internSeed = maphash.MakeSeed()
+
+func sameText(a map[string]string, b map[string]any) bool {
+	for k, v := range b {
+		s, _ := v.(string)
+		if have, ok := a[k]; !ok || have != s {
+			return false
+		}
+	}
+	return len(a) == len(b)
 }
 
 func (in *interner) ownerUIDs(v any) []string {

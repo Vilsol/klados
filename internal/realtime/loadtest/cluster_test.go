@@ -33,6 +33,7 @@ var (
 	widgets  = flag.Int("widgets", 20_000, "objects of a CRD in each synthetic cluster (TestClusterPage)")
 	patience = flag.Duration("patience", 5*time.Minute, "how long TestClusterPage waits for a page")
 	minutes  = flag.Int("minutes", 5, "how long TestClusterPage watches the memory after the clusters were left")
+	away     = flag.Duration("away", 90*time.Second, "how long TestClusterPage is on the lists before it comes back to the page")
 	profiles = flag.String("profiles", "", "write a CPU and a heap profile of each step of TestClusterPage into this directory")
 )
 
@@ -251,6 +252,9 @@ func TestClusterPage(t *testing.T) {
 		v.Facets([]realtime.FacetRequest{{Kind: realtime.FacetCell, Key: "Node"}, {Kind: realtime.FacetCell, Key: "Status"}})
 	})
 	view("widgets", realtime.Query{Scope: realtime.Scope{GVR: gvrWidgets}, Sort: realtime.Sort{ColumnID: "Name"}}, nil)
+	leave()
+	time.Sleep(*away)
+	step(t, "page again", func() { leave = openPage(ctx, t, deps, ids["one"], n) })
 	step(t, "second cluster", func() { leaveTwo = enter("two") })
 	leave()
 	step(t, "back", func() { leave = openPage(ctx, t, deps, ids["one"], n) })

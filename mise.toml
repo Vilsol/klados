@@ -80,7 +80,8 @@ run = [
 ]
 
 # The first page of two clusters of 100k pods, their lists, and leaving them,
-# with the fake API servers in processes of their own; on two cores, 6 minutes.
+# with the fake API servers in processes of their own (docs/REALTIME_REDESIGN.md,
+# section 3.4); on two cores, 6 minutes.
 [tasks."load:cluster"]
 description = "Memory, CPU and time of the cluster page at 100k pods (not in ci)"
 depends = ["generate:proto", "ci:embed-placeholder"]
