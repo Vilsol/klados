@@ -245,7 +245,7 @@ func TestOperation_AfterTheAnswer(t *testing.T) {
 		testza.AssertNoError(t, err)
 	}
 	testza.AssertEqual(t, 0, len(d.svc.Operations()))
-	testza.AssertEqual(t, []string{"DELETE " + podPath("a")}, d.api.writes)
+	testza.AssertEqual(t, 0, len(d.api.allSent()))
 }
 
 func TestOperation_SaysNoMoreThanItMay(t *testing.T) {
