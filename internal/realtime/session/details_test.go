@@ -188,7 +188,7 @@ func TestFetchedObjectsCarryFidelity(t *testing.T) {
 	meta := realtimetest.Rec("uid-1", "helm", 0, 1)
 	meta.MetadataOnly = true
 	rowsOnly := realtimetest.Rec("uid-2", "rows", 0, 1)
-	rowsOnly.Object = nil
+	rowsOnly.Object = realtime.Packed{}
 	views.View("secrets").Set(realtimetest.Rec("uid-0", "full", 0, 1), meta, rowsOnly)
 	c := dial(t, realtime.Backend{Views: views}, testConfig())
 	c.hello(0)

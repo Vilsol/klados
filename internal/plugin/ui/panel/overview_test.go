@@ -40,7 +40,7 @@ func TestOverviewFields(t *testing.T) {
 		put := func(cells ...realtime.Cell) {
 			set = realtime.NewColumnSet(realtime.NextVersion(), fieldCells(w.overview()))
 			rec := &realtime.Record{UID: "u1", Namespace: "shop", Name: "web", Version: realtime.NextVersion(), Columns: set, Cells: cells,
-				Object: []byte(`{"metadata": {"name": "web", "namespace": "shop", "uid": "u1"}}`)}
+				Object: realtime.Plain([]byte(`{"metadata": {"name": "web", "namespace": "shop", "uid": "u1"}}`))}
 			w.set(pod("web"), rec, realtime.StateLive, "")
 		}
 		put(realtime.StringCell("Running"), realtime.IntCell(1234))

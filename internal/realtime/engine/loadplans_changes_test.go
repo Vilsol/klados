@@ -114,7 +114,7 @@ func TestMetadataSweepOfAServerThatIgnoresMetadataRequests(t *testing.T) {
 	r := s.podStore().Get(s.cluster.UID(synthetic.GVRPods, 2))
 	testza.AssertTrue(t, r.MetadataOnly)
 	var obj map[string]any
-	testza.AssertNoError(t, json.Unmarshal(r.Object, &obj))
+	testza.AssertNoError(t, json.Unmarshal(r.Object.JSON(), &obj))
 	testza.AssertNil(t, obj["spec"], "a metadata Record holding the full object")
 	testza.AssertNil(t, obj["status"])
 	testza.AssertEqual(t, "Pod", obj["kind"])

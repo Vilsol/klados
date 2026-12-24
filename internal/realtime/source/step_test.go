@@ -430,8 +430,8 @@ func TestMetadataStepLoadsMetadataRecords(t *testing.T) {
 				return r != nil && r.MetadataOnly && st.Status().State == realtime.StateLive
 			})
 			r := st.Get("uid-a")
-			testza.AssertNotContains(t, string(r.Object), helmPayload)
-			testza.AssertContains(t, string(r.Object), `"kind":"Secret"`)
+			testza.AssertNotContains(t, string(r.Object.JSON()), helmPayload)
+			testza.AssertContains(t, string(r.Object.JSON()), `"kind":"Secret"`)
 			realtimetest.Eventually(t, "page line", func() bool { return strings.Contains(logs.String(), "msg=rt.source.page ") })
 			page := ""
 			for l := range strings.SplitSeq(logs.String(), "\n") {

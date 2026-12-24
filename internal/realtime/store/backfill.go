@@ -337,7 +337,7 @@ func (st *Store) scan(shrinkAt time.Time) *pass {
 			case !behind:
 			case !whole && plans.get(rec.Columns, cols).missing == nil:
 				p.shrink = append(p.shrink, target{s, uid})
-			case rec.Object == nil:
+			case rec.Object.None():
 				bare = true
 			default:
 				p.grow = append(p.grow, target{s, uid})
@@ -410,7 +410,7 @@ func (st *Store) urgent(limit int, more bool) []target {
 		uids = uids[1:]
 		for _, s := range steps {
 			rec := entriesOf(s)[uid]
-			if rec == nil || rec.Object == nil {
+			if rec == nil || rec.Object.None() {
 				continue
 			}
 			if behind, whole := st.behind(s, rec, cols); whole || (behind && plans.get(rec.Columns, cols).missing != nil) {
@@ -434,7 +434,7 @@ func (st *Store) urgent(limit int, more bool) []target {
 			}
 			switch rec := entries[uid]; {
 			case rec == nil:
-			case rec.Object == nil:
+			case rec.Object.None():
 				bare = true
 			default:
 				out = append(out, target{s, uid})
@@ -475,7 +475,7 @@ func (st *Store) process(batch []target) bool {
 		}
 		seen[rec] = true
 		behind, whole := st.behind(tg.step, rec, cols)
-		if !behind || (rec.Object == nil && (whole || plans.get(rec.Columns, cols).missing != nil)) {
+		if !behind || (rec.Object.None() && (whole || plans.get(rec.Columns, cols).missing != nil)) {
 			// Without its object since the scan: the next one relists.
 			continue
 		}

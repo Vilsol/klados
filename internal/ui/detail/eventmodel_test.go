@@ -19,7 +19,7 @@ const backOff = `{"metadata":{"creationTimestamp":"2026-12-20T09:00:00Z"},"type"
 
 func seen(record string, state realtime.SourceState) (f detail.Followed) {
 	if record != "" {
-		f.See(backend.Object{Record: &realtime.Record{UID: "u1", Namespace: "shop", Name: "web", Object: []byte(record)}, Status: realtime.Status{State: realtime.StateLive}})
+		f.See(backend.Object{Record: &realtime.Record{UID: "u1", Namespace: "shop", Name: "web", Object: realtime.Plain([]byte(record))}, Status: realtime.Status{State: realtime.StateLive}})
 	}
 	if state != realtime.StateUnspecified {
 		f.See(backend.Object{Status: realtime.Status{State: state}})
@@ -30,7 +30,7 @@ func seen(record string, state realtime.SourceState) (f detail.Followed) {
 func TestEventModel(t *testing.T) {
 	ref := realtime.ObjectRef{Context: "a", GVR: "core.v1.events", Namespace: "shop", Name: "web.1"}
 	page := func(event string, about detail.Followed) (fields map[string]any, message, note string) {
-		m, err := panelview.Decode(detail.EventModel(ref, &realtime.Record{UID: "e", Namespace: "shop", Name: "web.1", Object: []byte(event)}, about, detailtest.Served))
+		m, err := panelview.Decode(detail.EventModel(ref, &realtime.Record{UID: "e", Namespace: "shop", Name: "web.1", Object: realtime.Plain([]byte(event))}, about, detailtest.Served))
 		testza.AssertNoError(t, err)
 		fields = map[string]any{}
 		for _, b := range m.Blocks {

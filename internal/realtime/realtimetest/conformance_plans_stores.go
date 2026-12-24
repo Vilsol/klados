@@ -1222,15 +1222,15 @@ func RunLoadPlanStoresConformance(t *testing.T, newStores func(*testing.T, Store
 		st, _ := f.Acquire(key)
 		f.Snapshot(key, FirstStep, "10", MetaObj("a", "ns", "a", "5"))
 		Eventually(t, "metadata Record", func() bool { r := st.Get("a"); return r != nil && r.MetadataOnly })
-		if r := st.Get("a"); r.Object != nil || r.Fidelity() != realtime.FidelityNone || cellKind(r, "spec.n") != realtime.CellPending {
-			t.Fatalf("rows-only metadata Record: object %d bytes, fidelity %d, spec.n %d", len(r.Object), r.Fidelity(), cellKind(r, "spec.n"))
+		if r := st.Get("a"); !r.Object.None() || r.Fidelity() != realtime.FidelityNone || cellKind(r, "spec.n") != realtime.CellPending {
+			t.Fatalf("rows-only metadata Record: object %d bytes, fidelity %d, spec.n %d", r.Object.Len(), r.Fidelity(), cellKind(r, "spec.n"))
 		}
 		f.Snapshot(key, FullStep, "11", Obj("a", "ns", "a", "5", 4))
 		Eventually(t, "full Record", func() bool {
 			r := st.Get("a")
 			return r != nil && !r.MetadataOnly && cellKind(r, "spec.n") == realtime.CellInt
 		})
-		if r := st.Get("a"); r.Object != nil {
+		if r := st.Get("a"); !r.Object.None() {
 			t.Fatal("rows-only kept object bytes")
 		}
 	})

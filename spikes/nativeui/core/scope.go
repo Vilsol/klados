@@ -54,5 +54,5 @@ func (p *ObjectPane) Raw() ([]byte, uint64) {
 	if rec == nil {
 		return nil, 0
 	}
-	return rec.Object, rec.Version
+	return rec.Object.JSON(), rec.Version
 }

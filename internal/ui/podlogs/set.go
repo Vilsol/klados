@@ -62,7 +62,7 @@ func OpenWorkload(ctx context.Context, b backend.Backend, ref realtime.ObjectRef
 				Selector *metav1.LabelSelector `json:"selector"`
 			} `json:"spec"`
 		}
-		if json.Unmarshal(o.Record.Object, &workload) != nil {
+		if json.Unmarshal(o.Record.Object.JSON(), &workload) != nil {
 			return // stored without its JSON
 		}
 		v.set.gone = false

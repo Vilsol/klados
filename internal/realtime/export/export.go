@@ -170,28 +170,30 @@ func Write(w io.Writer, view realtime.View, format, gvr string) (n Counts, err e
 	}
 	for i, k := range keys {
 		rec := view.Get(k.UID)
-		if rec != nil && rec.Object != nil {
+		var raw []byte
+		if rec != nil && !rec.Object.None() {
+			raw = rec.Object.JSON()
 			if rec.MetadataOnly {
 				n.Partial++
-			} else if len(redacted) > 0 && hasRedactedValues(rec.Object, redacted) {
+			} else if len(redacted) > 0 && hasRedactedValues(raw, redacted) {
 				n.Redacted++
 			}
 		}
 		switch {
 		case rec == nil:
-		case rec.Object == nil:
+		case raw == nil:
 			n.Skipped++
 		case format == "json":
 			if written > 0 {
 				buf.WriteString(",")
 			}
 			buf.WriteString("\n  ")
-			if err := json.Indent(&buf, rec.Object, "  ", "  "); err != nil {
+			if err := json.Indent(&buf, raw, "  ", "  "); err != nil {
 				return n, fmt.Errorf("object %s/%s: %w", k.Namespace, k.Name, err)
 			}
 			written++
 		default:
-			y, err := yaml.JSONToYAML(rec.Object)
+			y, err := yaml.JSONToYAML(raw)
 			if err != nil {
 				return n, fmt.Errorf("object %s/%s: %w", k.Namespace, k.Name, err)
 			}

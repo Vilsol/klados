@@ -196,17 +196,17 @@ func (in *interner) identity(rec *realtime.Record, obj map[string]any) {
 // build turns an object the Store now owns into a Record against cols: strip,
 // serialise the stripped object (before the Projector's enrichers write into
 // it), then project. ws, while debug logging is on, collects the times.
-func build(key realtime.SourceKey, gr schema.GroupResource, obj *unstructured.Unstructured, cols *realtime.ColumnSet, proj realtime.Projector, partial *realtime.Partial, in *interner, ws *workerStats) *realtime.Record {
+func build(key realtime.SourceKey, gr schema.GroupResource, obj *unstructured.Unstructured, cols *realtime.ColumnSet, proj realtime.Projector, partial *realtime.Partial, in *interner, pk *packer, ws *workerStats) *realtime.Record {
 	var t time.Time
 	if ws != nil {
 		t = time.Now()
 	}
 	secretValues := strip(gr, obj.Object)
+	rec := &realtime.Record{Columns: cols, MetadataOnly: partial != nil}
 	raw, err := json.Marshal(obj.Object)
-	if err != nil {
-		raw = nil
+	if err == nil {
+		rec.Object = pk.pack(raw)
 	}
-	rec := &realtime.Record{Columns: cols, Object: raw, MetadataOnly: partial != nil}
 	in.identity(rec, obj.Object)
 	if ws == nil {
 		rec.Cells = in.cells(proj.Project(key.Context, key.GVR, cols, obj, partial))
@@ -244,7 +244,7 @@ func estimate(r *realtime.Record) int64 {
 	if r == nil {
 		return 0
 	}
-	n := recordOverhead + len(r.UID) + len(r.Name) + len(r.ResourceVersion) + cellSize*len(r.Cells) + len(r.Object)
+	n := recordOverhead + len(r.UID) + len(r.Name) + len(r.ResourceVersion) + cellSize*len(r.Cells) + r.Object.Size()
 	n += mapEntrySize * (len(r.Labels) + len(r.Annotations))
 	for _, c := range r.Cells {
 		if k := c.Kind(); k == realtime.CellString || k == realtime.CellJSON {

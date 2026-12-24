@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math/rand/v2"
 	"reflect"
 	"strings"
 	"testing"
@@ -39,7 +40,7 @@ func load(f *realtimetest.StoresFixture, key realtime.SourceKey, n int, payload 
 		for i := range n {
 			o := realtimetest.Obj(fmt.Sprintf("%s-u%d", key.Namespace, i), key.Namespace, fmt.Sprintf("p%d", i), "1", int64(i))
 			if payload > 0 {
-				_ = unstructured.SetNestedField(o.Object, strings.Repeat("x", payload), "spec", "payload")
+				_ = unstructured.SetNestedField(o.Object, noise(i, payload), "spec", "payload")
 			}
 			s.Upsert(o)
 		}
@@ -82,6 +83,16 @@ func TestReferencesAndGraceUseTimerIdentity(t *testing.T) {
 	})
 }
 
+// noise is n letters that do not compress.
+func noise(seed, n int) string {
+	rng := rand.New(rand.NewPCG(uint64(seed), 1))
+	b := make([]byte, n)
+	for i := range b {
+		b[i] = byte('a' + rng.IntN(26))
+	}
+	return string(b)
+}
+
 func TestBudgetEvictsIdleStoresFirst(t *testing.T) {
 	f, s := fixture(t, store.Config{Budget: -1})
 	a, b := realtimetest.Key("a"), realtimetest.Key("b")
@@ -105,10 +116,10 @@ func TestBudgetSwitchesToRowsOnly(t *testing.T) {
 	st, _ := f.Acquire(key)
 	load(f, key, 30, 2000)
 	before := st.(*store.Store).Bytes()
-	testza.AssertNotNil(t, st.Get("a-u0").Object)
+	testza.AssertFalse(t, st.Get("a-u0").Object.None())
 
 	s.SetBudget(before / 2)
-	realtimetest.Eventually(t, "rows-only", func() bool { return st.(*store.Store).RowsOnly() && st.Get("a-u0").Object == nil })
+	realtimetest.Eventually(t, "rows-only", func() bool { return st.(*store.Store).RowsOnly() && st.Get("a-u0").Object.None() })
 	testza.AssertTrue(t, st.(*store.Store).Bytes() <= before/2, "bytes %d of %d", st.(*store.Store).Bytes(), before)
 	testza.AssertEqual(t, realtime.StateLive, st.Status().State)
 	testza.AssertEqual(t, 30, st.(*store.Store).Len())
@@ -119,7 +130,7 @@ func TestBudgetSwitchesToRowsOnly(t *testing.T) {
 	// New commits stay without bytes.
 	f.Push(key, func(s realtime.Sink) { s.Upsert(realtimetest.Obj("a-u3", "a", "p3", "2", 33)) })
 	realtimetest.Eventually(t, "update", func() bool { return st.Get("a-u3").ResourceVersion == "2" })
-	testza.AssertNil(t, st.Get("a-u3").Object)
+	testza.AssertTrue(t, st.Get("a-u3").Object.None())
 
 	// A new column cannot be backfilled without bytes: the Store relists.
 	f.Proj.SetColumns(key.GVR, []string{"metadata.name", "spec.n", "gen", "metadata.uid"})
@@ -138,7 +149,7 @@ func TestRowsOnlyStoreGetsItsObjectsBackWhenTheBudgetFrees(t *testing.T) {
 	load(f, key, 30, 2000)
 	full := st.(*store.Store).Bytes()
 	s.SetBudget(full / 2)
-	realtimetest.Eventually(t, "rows-only", func() bool { return st.(*store.Store).RowsOnly() && st.Get("a-u0").Object == nil })
+	realtimetest.Eventually(t, "rows-only", func() bool { return st.(*store.Store).RowsOnly() && st.Get("a-u0").Object.None() })
 
 	s.SetBudget(full)
 	realtimetest.Never(t, "restored without headroom", 50*time.Millisecond, func() bool { return !st.(*store.Store).RowsOnly() })
@@ -147,7 +158,7 @@ func TestRowsOnlyStoreGetsItsObjectsBackWhenTheBudgetFrees(t *testing.T) {
 	testza.AssertFalse(t, st.(*store.Store).RowsOnly())
 	load(f, key, 30, 2000)
 	realtimetest.Eventually(t, "objects back for unchanged records", func() bool {
-		return st.Get("a-u0").Object != nil && st.Get("a-u29").Object != nil
+		return !st.Get("a-u0").Object.None() && !st.Get("a-u29").Object.None()
 	})
 	testza.AssertEqual(t, 30, st.(*store.Store).Len())
 }
@@ -192,14 +203,14 @@ func TestStripsWhatTheCacheNeverKeeps(t *testing.T) {
 	realtimetest.Eventually(t, "secret", func() bool { return st.Get("u") != nil })
 	rec := st.Get("u")
 	var stored map[string]any
-	testza.AssertNoError(t, json.Unmarshal(rec.Object, &stored))
+	testza.AssertNoError(t, json.Unmarshal(rec.Object.JSON(), &stored))
 	testza.AssertEqual(t, map[string]any{"password": ""}, stored["data"])
 	testza.AssertEqual(t, map[string]any{"token": ""}, stored["stringData"])
 	meta := stored["metadata"].(map[string]any)
 	testza.AssertNil(t, meta["managedFields"])
 	testza.AssertEqual(t, map[string]any{"keep": "me"}, meta["annotations"])
 	testza.AssertEqual(t, map[string]string{"keep": "me"}, rec.Annotations)
-	testza.AssertFalse(t, strings.Contains(string(rec.Object), "aHVudGVyMg"))
+	testza.AssertFalse(t, strings.Contains(string(rec.Object.JSON()), "aHVudGVyMg"))
 }
 
 func TestSharesIdenticalLabelSets(t *testing.T) {

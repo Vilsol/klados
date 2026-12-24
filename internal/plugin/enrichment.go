@@ -877,7 +877,7 @@ func (a *attachment) queueAll(p *enrichedPlugin) {
 // unavailable; it is queued when the full Record commits, as a change. Nor
 // for a Record without object bytes (a rows-only Store): there is nothing to
 // hand the plugin, and no entry is kept for it (Output reports the reason).
-func enrichable(rec *realtime.Record) bool { return !rec.MetadataOnly && rec.Object != nil }
+func enrichable(rec *realtime.Record) bool { return !rec.MetadataOnly && !rec.Object.None() }
 
 // run enriches the newest Record of uid among the attached Stores of k.
 // Executor only.
@@ -910,7 +910,7 @@ func (e *Enrichment) run(p *enrichedPlugin, k kindKey, uid string) {
 	}
 	fail := failNone
 	p.counter(k.gvr).Add(1)
-	out, err := p.rt.callEnrich(k.ctx, k.gvr, rec.Object)
+	out, err := p.rt.callEnrich(k.ctx, k.gvr, rec.Object.JSON())
 	if errors.Is(err, ErrDegraded) {
 		return
 	}

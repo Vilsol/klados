@@ -415,7 +415,7 @@ func TestSecretsPlanStore(t *testing.T) {
 				if helm {
 					metadata++
 					var obj secret
-					testza.AssertNoError(t, json.Unmarshal(r.Object, &obj))
+					testza.AssertNoError(t, json.Unmarshal(r.Object.JSON(), &obj))
 					testza.AssertEqual(t, "helm.sh/release.v1", obj.Type, "filled from the selector")
 					testza.AssertNil(t, obj.Data)
 				}

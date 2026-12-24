@@ -273,7 +273,7 @@ func (st *Store) RowsOnly() bool { return st.rowsOnly.Load() }
 // recommits Records that lack them although their resourceVersion is
 // unchanged.
 func (st *Store) complete(rec *realtime.Record) bool {
-	return rec.Object != nil || st.rowsOnly.Load()
+	return !rec.Object.None() || st.rowsOnly.Load()
 }
 
 // unchanged reports whether committing the object at rv again, projected
@@ -358,6 +358,8 @@ func (st *Store) wait(done chan struct{}) {
 
 func (st *Store) worker(in chan job, ws *workerStats) {
 	intern := newInterner()
+	// Metadata alone is little like whole objects.
+	var whole, metadata packer
 	plans := carryPlans{}
 	proj := st.parent.cfg.Projector
 	gvr := st.key.GVR
@@ -372,7 +374,11 @@ func (st *Store) worker(in chan job, ws *workerStats) {
 		switch j.kind {
 		case jobUpsert:
 			epoch := st.epoch.Load()
-			j.rec = build(st.key, gr, j.obj, proj.Columns(gvr), proj, j.step.partial, intern, ws)
+			pack := &whole
+			if j.step.partial != nil {
+				pack = &metadata
+			}
+			j.rec = build(st.key, gr, j.obj, proj.Columns(gvr), proj, j.step.partial, intern, pack, ws)
 			j.rec.Epoch = epoch
 			j.obj = nil
 		case jobReproject:
@@ -400,7 +406,7 @@ func (st *Store) reprojected(base *realtime.Record, full bool, partial *realtime
 	if !full {
 		return st.recompute(base, cols, partial, intern, plans)
 	}
-	if base.Object == nil {
+	if base.Object.None() {
 		return nil
 	}
 	var rec *realtime.Record
@@ -417,7 +423,7 @@ func (st *Store) reprojected(base *realtime.Record, full bool, partial *realtime
 // decoded is base's stored object, or nil when it does not decode. Its cells
 // then stay what they are, and new ones are unavailable, until it changes.
 func (st *Store) decoded(base *realtime.Record) *unstructured.Unstructured {
-	obj, err := decode(base.Object)
+	obj, err := decode(base.Object.JSON())
 	if err != nil {
 		slox.Warn(st.ctx, "realtime store: stored object does not decode", "gvr", st.key.GVR, "uid", base.UID, "error", err)
 		return nil
@@ -441,7 +447,7 @@ func (st *Store) recompute(base *realtime.Record, cols *realtime.ColumnSet, part
 		st.bfStats.remapped.Add(1)
 		return withCells(base, cols, cells)
 	}
-	if base.Object == nil {
+	if base.Object.None() {
 		return nil
 	}
 	var sub []realtime.Cell
@@ -499,10 +505,10 @@ func (t *tx) account(old, new *realtime.Record) {
 	st := t.st
 	t.delta += estimate(new) - estimate(old)
 	if old != nil {
-		st.objBytes -= int64(len(old.Object))
+		st.objBytes -= int64(old.Object.Size())
 	}
 	if new != nil {
-		st.objBytes += int64(len(new.Object))
+		st.objBytes += int64(new.Object.Size())
 	}
 }
 
@@ -551,7 +557,7 @@ func (t *tx) remove(rec *realtime.Record) {
 func (t *tx) install(cur, rec *realtime.Record) {
 	st := t.st
 	if st.rowsOnly.Load() {
-		rec.Object = nil
+		rec.Object = realtime.Packed{}
 	}
 	name := nsName{rec.Namespace, rec.Name}
 	if other := st.byName[name]; other != nil && other.UID != rec.UID {
@@ -1031,22 +1037,22 @@ func (st *Store) dropObjects() chan struct{} {
 	return st.barrier(func(t *tx) {
 		if !st.multi {
 			for _, rec := range st.byUID {
-				if rec.Object == nil {
+				if rec.Object.None() {
 					continue
 				}
 				cp := *rec
-				cp.Object = nil
+				cp.Object = realtime.Packed{}
 				t.install(rec, &cp)
 			}
 			return
 		}
 		for _, s := range st.allSteps() {
 			for uid, rec := range s.entries {
-				if rec.Object == nil {
+				if rec.Object.None() {
 					continue
 				}
 				cp := *rec
-				cp.Object = nil
+				cp.Object = realtime.Packed{}
 				cp.Version = realtime.NextVersion()
 				s.entries[uid] = &cp
 				t.account(rec, &cp)

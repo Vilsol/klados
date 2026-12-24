@@ -243,7 +243,7 @@ func (w *world) put(ref realtime.ObjectRef, uid string, fields map[string]any) {
 	maps.Copy(obj, fields)
 	raw, err := json.Marshal(obj)
 	testza.AssertNoError(w.t, err)
-	w.set(ref, &realtime.Record{UID: uid, Namespace: ref.Namespace, Name: ref.Name, Version: realtime.NextVersion(), Object: raw}, realtime.StateLive, "")
+	w.set(ref, &realtime.Record{UID: uid, Namespace: ref.Namespace, Name: ref.Name, Version: realtime.NextVersion(), Object: realtime.Plain(raw)}, realtime.StateLive, "")
 }
 
 func (w *world) set(ref realtime.ObjectRef, rec *realtime.Record, state realtime.SourceState, msg string) {
