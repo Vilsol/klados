@@ -196,12 +196,12 @@ Proposed defaults for the desktop build, all configurable:
 | First page complete, from the connect | time, quiet machine | 18.6 s | 8.5 s |
 | | CPU, quiet machine | 33.2 s | 15.8 s |
 | | allocated | 11.9 GB, 185M objects | 4.6 GB, 48M objects |
-| | live heap; memory of the process, at most | 772 MB; 1,787 MB | 245 MB; 729 MB |
+| | live heap; memory of the process, at most | 772 MB; 1,787 MB | 245 MB; 749 MB |
 | 100 changes a second for 10 s | CPU; allocated | 0.55 s; 141 MB | 0.44 s; 68 MB |
 | Another sort; a name filter; two facets | time | 0.18 s; 0.01 s; 0.03 s | the same |
 | A CEL filter over a new expression | time, quiet machine; allocated | 7.3 s; 5.8 GB | 5.5 s; 4.1 GB |
 | The page of a second cluster beside it | time, quiet machine | 21.6 s | 9.2 s |
-| | live heap; memory, at most | 979 MB; 3,245 MB | 506 MB; 1,318 MB |
+| | live heap; memory, at most | 979 MB; 3,245 MB | 506 MB; 1,430 MB |
 | | the first cluster's pods | lost their objects (rows-only) | keep them |
 | Back to the first cluster | time | at once | at once |
 | Its page again, 90 s after it was left for a list | CPU | 1.05 s | 1.01 s |
@@ -210,6 +210,14 @@ Proposed defaults for the desktop build, all configurable:
 What made the difference, largest first: objects packed against one another (section 5.3), one reader and writer for objects (`internal/realtime/objectjson`) that leaves out `managedFields` while it reads, pod enrichers that look at the object and not at copies of it, and a collection when a large Store goes (section 5.4). `TestFootprintOfAPod` holds the result: 1.6 KB kept and 44 KB allocated for a pod, from 6.9 KB and 116 KB.
 
 Of the 245 MB, cells are 60 MB (19 a pod, 32 bytes each), packed objects 50 MB, the texts of JSON cells 30 MB, Records 22 MB, and what klados needs without any cluster 20 MB.
+
+**Not built**, because each changes more than the engine's inside. Only the first is measured, the other gains are estimates:
+
+- **Collect garbage earlier** (`debug.SetGCPercent(50)` at the start). One run: 532 MB instead of 749 MB for the page, 983 MB instead of 1,430 MB for two clusters, at the same CPU, since most of the heap now holds no pointers. It is a setting of the whole process, also of small clusters, plugins and the native client, which have to be measured first.
+- **Use the maps of a decoded object again.** They are 2.6 GB of the 4.5 GB allocated for the page; perhaps 2 to 3 s of its 15 s of CPU. It needs a new rule for Sinks, enrichers and plugins: nobody holds an object, or a part of it, once it is projected.
+- **Cells by column instead of by Record**, with a table of the texts of each column: perhaps 20 MB instead of 60 MB for 100,000 pods. It changes the Record, which everything reads.
+- **Keep Stores on disk** and show them, marked as old, while the list loads: a page in about a second for a cluster seen before. It writes what a cluster holds to the user's disk, and needs a state "from before" that no row may hide.
+- **Count before loading**: a list with `limit=1` says how many objects there are (`remainingItemCount`), so the page could give the number of pods after one request. It needs a number on the page that is not yet the sum of its states.
 
 ---
 
