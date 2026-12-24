@@ -16,6 +16,7 @@ import {loadPluginComponent} from "$lib/plugins/loader.js";
 import type {RegisteredListColumn} from "$lib/plugins/slots.svelte.js";
 import {cellValue} from "$lib/plugins/cell-value";
 import {ObjectCache} from "$lib/plugins/object-cache";
+import PluginMount from "$lib/plugins/PluginMount.svelte";
 import PluginMenuItems from "$lib/plugins/PluginMenuItems.svelte";
 import CellRow from "./CellRow.svelte";
 
@@ -147,6 +148,14 @@ describe("PluginCell", () => {
     expect(container.querySelector("[data-cell-state=pending]")).not.toBeNull();
     expect(container.querySelector("[data-probe]")).toBeNull();
     expect(loadPluginComponent).not.toHaveBeenCalled();
+  });
+
+  it("says that a component did not load, or threw, where it would stand", async () => {
+    for (const component of ["none.js", "throw.js"]) {
+      const {container, unmount} = render(PluginMount, {pluginName: "p", component, componentProps: {}, failed: "it failed"});
+      await waitFor(() => expect(container.textContent).toContain("it failed"));
+      unmount();
+    }
   });
 
   it("confines a throwing or unloadable component to its own cell", async () => {

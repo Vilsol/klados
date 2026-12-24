@@ -1,5 +1,7 @@
 # Native UI spikes
 
+> **A spike of December 2026, kept as a record**; `mise run spike:check` still builds all of it but Gio and Qt. The native client is in `internal/native` and `internal/ui` ([CLAUDE.md](../../CLAUDE.md), "Native client"), and work goes on there.
+
 Two small native Go UIs over klados' own realtime engine, used **in
 process** (no HTTP, no WebSocket, no JSON). Each window shows the pod list of
 the built-in fake cluster (100,000 pods, 1,000 changes a second by default).
@@ -10,6 +12,7 @@ The research behind the choice of toolkits is in `docs/NATIVE_UI_SPIKE.md`.
 | `gio/` | [Gio](https://gioui.org) v0.10.3 | Immediate mode, low level: the table is ours, drawn with Gio's GPU path renderer (text too) | yes |
 | `gogui/` | [go-gui](https://github.com/go-gui-org/go-gui) v0.101.0 | A view function rebuilt every frame over a widget library (`VirtualList`, `Input`) | no (purego) |
 | `qt/` | Qt 6.10 Widgets through [miqt](https://github.com/mappu/miqt) v0.15.0 | A mature retained toolkit: `QTableView` over a `QAbstractTableModel` that asks the View for rows while it paints, a read-only `QPlainTextEdit` with a 40-line YAML `QSyntaxHighlighter` for the object pane. Not drawn by Go: Qt paints with its raster engine (glyph cache, damage regions) and presents through `wl_shm` | yes (C++) |
+| `wailsgpu/` | FluidUI, the GPU toolkit in [Wails](https://github.com/wailsapp/wails) v3.2.0 | A retained tree whose values are bound; the list is its `VirtualList` with a painter of ours. In a GTK 4 window on Linux. Compared with go-gui in `docs/NATIVE_UI_WAILS_GPU.md` (24 December 2026); no YAML pane | no (purego) |
 | `core/` | none | What both share: boots klados (`server.Bootstrap`) against the synthetic cluster, wraps a `realtime.View` as a table model, an object pane over `realtime.Objects`, keyboard selection, a frame meter | no |
 
 Each directory is a nested Go module (`github.com/Vilsol/klados/spikes/nativeui/<name>`,
@@ -49,6 +52,7 @@ From the repository root, after `buf generate` (the tasks run it):
 mise run spike:gio      # Gio; builds bin/klados-spike-gio
 mise run spike:gogui    # go-gui; builds bin/klados-spike-gogui
 mise run spike:qt       # Qt 6; builds bin/klados-spike-qt (first build: minutes)
+mise run spike:wailsgpu # FluidUI; builds bin/klados-spike-wailsgpu
 ```
 
 Both open one window from your session (Wayland when `WAYLAND_DISPLAY` is

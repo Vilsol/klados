@@ -7,6 +7,7 @@ import (
 	"time"
 
 	autoscalingv1 "k8s.io/api/autoscaling/v1"
+	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -264,7 +265,7 @@ type ApplyResult struct {
 	GVR       string `json:"gvr"`
 	Namespace string `json:"namespace"`
 	Name      string `json:"name"`
-	Action    string `json:"action"` // "created" | "configured" | "unchanged"
+	Action    string `json:"action"` // "created" | "configured" | "unchanged" | "applied"
 	Error     string `json:"error,omitempty"`
 }
 
@@ -279,8 +280,7 @@ func (e *ResourceEngine) Apply(ctx context.Context, contextName, gvr string, obj
 	name := obj.GetName()
 	result := &ApplyResult{GVR: gvr, Namespace: obj.GetNamespace(), Name: name}
 
-	_, getErr := client.Get(ctx, name, metav1.GetOptions{})
-	preExists := getErr == nil
+	before, getErr := client.Get(ctx, name, metav1.GetOptions{})
 
 	data, err := obj.MarshalJSON()
 	if err != nil {
@@ -288,7 +288,7 @@ func (e *ResourceEngine) Apply(ctx context.Context, contextName, gvr string, obj
 		return result, nil
 	}
 
-	_, patchErr := client.Patch(ctx, name, types.ApplyPatchType, data, metav1.PatchOptions{
+	after, patchErr := client.Patch(ctx, name, types.ApplyPatchType, data, metav1.PatchOptions{
 		FieldManager: "klados",
 		Force:        boolPtr(true),
 	})
@@ -297,10 +297,15 @@ func (e *ResourceEngine) Apply(ctx context.Context, contextName, gvr string, obj
 		return result, nil
 	}
 
-	if preExists {
-		result.Action = "configured"
-	} else {
+	switch {
+	case errors.IsNotFound(getErr):
 		result.Action = "created"
+	case getErr != nil: // it may have been there
+		result.Action = "applied"
+	case after.GetResourceVersion() != "" && after.GetResourceVersion() == before.GetResourceVersion():
+		result.Action = "unchanged"
+	default:
+		result.Action = "configured"
 	}
 	return result, nil
 }

@@ -1,6 +1,6 @@
 # Saved Filters — Implementation Reference
 
-How saved filters are stored, resolved, and accessed. Use this when wiring them into `ViewListPage` / `ViewList` (`frontend/src/lib/realtime/components/`).
+How saved filters are stored, resolved, and accessed.
 
 ## Data Model
 
@@ -28,9 +28,9 @@ Saved filters live in `config.json` at two levels:
       { "name": "erroring", "labels": { "app": "web" }, "search": "CrashLoop" }
     ]
   },
-  // Per-cluster filters — scoped to a single cluster context
+  // Per-cluster filters — of one context, under its id
   "clusters": {
-    "prod-ctx": {
+    "k3f2a91c04e": {
       "savedFilters": {
         "core.v1.pods": [
           { "name": "prod-only", "labels": { "env": "prod" } }
@@ -45,12 +45,12 @@ The map key is the GVR string (e.g. `core.v1.pods`, `apps.v1.deployments`).
 
 ## Cascade Resolution
 
-`ResolveForCluster(ctxName)` merges both levels: global filters come first, then per-cluster filters are **appended** (not replaced). For the example above, resolving for `prod-ctx` yields 2 filters for `core.v1.pods`.
+`ResolveForCluster(ctxName)` merges both levels: global filters come first, then per-cluster filters are **appended** (not replaced). For the example above, resolving for `k3f2a91c04e` yields 2 filters for `core.v1.pods`.
 
 ```go
 // internal/config/resolve.go — relevant excerpt
 for gvr, filters := range cluster.SavedFilters {
-    r.SavedFilters[gvr] = append(r.SavedFilters[gvr], filters...)
+    r.SavedFilters[gvr] = append(r.SavedFilters[gvr], CloneSavedFilters(filters)...)
 }
 ```
 
@@ -86,33 +86,24 @@ interface SavedFilter {
 
 `preferencesStore.prefs.savedFilters` is the full `Record<string, SavedFilter[]>` map. It re-fetches automatically when:
 - The active cluster context changes (via `$effect` in `App.svelte`)
-- Any config write occurs (via `config:updated` Wails event subscription)
+- Any config write occurs (via the `config:updated` event)
 
-## Integration into ViewList (TODO)
+## In the list
 
-The intended UX is a dropdown in the resource list toolbar that lets the user pick a saved filter. When selected, it should apply the filter's fields to the existing filter state:
+The bookmark button in the toolbar of a list (`SavedFilterDropdown.svelte`) offers the
+filters of the kind, each with its text. A click puts that text into the search, which
+the user can then change: a filter is a preset and locks nothing.
+`frontend/src/lib/search/serialize.ts` turns a filter into the text (`l:app=web`,
+`ann:key=value`, then `search`) and back.
 
-1. **Labels** → set as active label filter (same format as the existing label filter)
-2. **Annotations** → set as active annotation filter
-3. **Search** → populate the search input
-
-The filter is a **preset** — selecting it populates the filter inputs, but the user can then modify them freely. It doesn't lock the UI to the preset.
-
-```
-┌─ Resource List Toolbar ────────────────────────────┐
-│ [Search...] [Labels...] [Annotations...] [▾ Saved] │
-└────────────────────────────────────────────────────┘
-```
-
-The `[▾ Saved]` dropdown should:
-- List `preferencesStore.getSavedFilters(currentGVR)`
-- Show filter name + a summary (e.g. "app=web, search: CrashLoop")
-- On select, populate the filter inputs
-- Optionally include a "Save current filters" action that opens the filter settings or saves inline
+"Save current filter" asks for a name and for the scope, this cluster or all. Terms
+that are neither a label nor an annotation with a value (`name:`, `namespace:`,
+`column:`, what is negated) are kept in `search` as they were typed. The cross at a
+filter deletes every filter of that name, in both scopes.
 
 ## Settings UI
 
-Filters are managed in `/settings/filters` (`FilterSettings.svelte`). The settings page reads/writes global filters via `ConfigService.SetSavedFilters()`. Per-cluster filters can be managed via `ConfigService.SetClusterSavedFilters()` (the scope toggle in the settings UI).
+Filters are managed in `/settings/filters` (`FilterSettings.svelte`). It writes global filters with `ConfigService.SetSavedFilters()` and those of a cluster with `ConfigService.SetClusterSavedFilters()`.
 
 ## The native client
 

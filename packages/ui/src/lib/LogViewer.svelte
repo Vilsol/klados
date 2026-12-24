@@ -27,6 +27,8 @@
     droppedLines += drop
   }
   let eofReached = $state(false)
+  // The socket went away before the end of the log.
+  let lost = $state(false)
   let eofHistory = $state(false)
   let lineBuffer = ''
   let viewer = $state<ReturnType<typeof VirtualLogViewer>>()
@@ -42,6 +44,7 @@
 
   let ws: WebSocket | null = null
   let historyLoading = $state(false)
+  let historyError = $state('')
   let lastHistoryLoad = 0
   let initialLoading = $state(true)
   let settleTimer: ReturnType<typeof setTimeout> | null = null
@@ -82,7 +85,8 @@
     if (now - lastHistoryLoad < 500) return
     lastHistoryLoad = now
     historyLoading = true
-    ws.send(JSON.stringify({ type: 'load_history', count: 200, alreadyHave: lines.length }))
+    historyError = ''
+    ws.send(JSON.stringify({ type: 'load_history', count: 200 }))
   }
 
   $effect(() => {
@@ -93,8 +97,10 @@
     droppedLines = 0
     lineBuffer = ''
     eofReached = false
+    lost = false
     eofHistory = false
     historyLoading = false
+    historyError = ''
     lastHistoryLoad = 0
     initialLoading = true
     if (settleTimer) { clearTimeout(settleTimer); settleTimer = null }
@@ -111,7 +117,7 @@
         ingestChunk(decoder.decode(new Uint8Array(e.data), { stream: true }))
         return
       }
-      let msg: { type?: string; message?: string; lines?: string[]; has_more?: boolean }
+      let msg: { type?: string; message?: string; lines?: string[]; has_more?: boolean; error?: string }
       try {
         msg = JSON.parse(e.data)
       } catch {
@@ -120,6 +126,8 @@
       if (msg.type === 'eof') {
         const rest = decoder.decode()
         if (rest) ingestChunk(rest)
+        // The last words of a program that died may lack their newline.
+        if (lineBuffer) ingestChunk('\n')
         eofReached = true
         setReady()
         onended?.()
@@ -131,10 +139,20 @@
         viewer?.prependLines(batch)
         lines = [...batch, ...lines]
         historyLoading = false
+        historyError = msg.error ?? ''
         if (!msg.has_more) eofHistory = true
       }
     }
-    socket.onerror = () => { lines.push('[connection error]'); setReady(); onended?.() }
+    // A container that has written nothing yet sends nothing.
+    socket.onopen = () => scheduleReady()
+    // Also of a connection that failed: a close follows every error.
+    socket.onclose = () => {
+      if (eofReached || ws !== socket) return
+      lost = true
+      lines.push('[connection lost]')
+      setReady()
+      onended?.()
+    }
 
     return () => {
       ws = null
@@ -151,8 +169,10 @@
     bind:this={viewer}
     {lines}
     {eofReached}
+    {lost}
     {eofHistory}
     {historyLoading}
+    {historyError}
     {droppedLines}
     {maxLines}
     {showTimestamps}

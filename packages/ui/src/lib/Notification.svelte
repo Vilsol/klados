@@ -18,6 +18,20 @@
   function toggleDetails(id: string) {
     expanded[id] = !expanded[id]
   }
+
+  /** Reading, with the pointer or the keyboard on it or its details open, keeps a toast. */
+  function reading(el: HTMLElement, id: string) {
+    let over = false
+    const check = (e: Event) => {
+      if (e.type === 'pointerenter') over = true
+      if (e.type === 'pointerleave') over = false
+      setTimeout(() => {
+        if (over || expanded[id] || el.contains(document.activeElement)) notificationStore.hold(id)
+        else notificationStore.release(id)
+      })
+    }
+    for (const e of ['pointerenter', 'pointerleave', 'focusin', 'focusout', 'click']) el.addEventListener(e, check)
+  }
 </script>
 
 <div class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none">
@@ -25,6 +39,7 @@
   <div aria-live="polite" class="flex flex-col gap-2">
     {#each notificationStore.notifications as toast (toast.id)}
       <div
+        use:reading={toast.id}
         class="flex flex-col gap-1 px-3 py-2 rounded border text-sm shadow-lg pointer-events-auto max-w-sm {typeClass[toast.type]}"
       >
         <div class="flex items-center gap-2">

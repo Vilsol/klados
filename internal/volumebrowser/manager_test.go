@@ -14,6 +14,8 @@ import (
 	"github.com/MarvinJWendt/testza"
 	"github.com/Vilsol/slox"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/client-go/dynamic"
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/cluster/clustertest"
@@ -72,6 +74,41 @@ func TestManager_Spawn_CollisionReturnsError(t *testing.T) {
 	}, config.VolumeBrowserConfig{})
 	testza.AssertNotNil(t, err)
 	testza.AssertTrue(t, errors.Is(err, ErrCollision))
+}
+
+// A pod that ended by its deadline, or that somebody deleted, is not offered
+// as the one to open.
+func TestManager_Spawn_AfterThePodEnded(t *testing.T) {
+	for name, end := range map[string]func(pods dynamic.ResourceInterface, pod *unstructured.Unstructured) error{
+		"deadline": func(pods dynamic.ResourceInterface, pod *unstructured.Unstructured) error {
+			_ = unstructured.SetNestedField(pod.Object, "Failed", "status", "phase")
+			_, err := pods.Update(t.Context(), pod, metav1.UpdateOptions{})
+			return err
+		},
+		"deleted": func(pods dynamic.ResourceInterface, pod *unstructured.Unstructured) error {
+			return pods.Delete(t.Context(), pod.GetName(), metav1.DeleteOptions{})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			conn := connWithObjs(boundPVC("data", "default", "pv-1", []string{"ReadWriteOnce"}))
+			mgr := NewManager(testCtx(), &fakeMultiProvider{conns: map[string]*cluster.Connection{"ctx1": conn}}, "session-1", t.TempDir())
+			req := SpawnRequest{ContextName: "ctx1", Namespace: "default", PVCName: "data"}
+			first, err := mgr.Spawn(t.Context(), req, config.VolumeBrowserConfig{})
+			testza.AssertNoError(t, err)
+			pods := conn.Dynamic.Resource(podGVR).Namespace("default")
+			pod, err := pods.Get(t.Context(), first.PodName, metav1.GetOptions{})
+			testza.AssertNoError(t, err)
+			testza.AssertNoError(t, end(pods, pod))
+
+			second, err := mgr.Spawn(t.Context(), req, config.VolumeBrowserConfig{})
+			testza.AssertNoError(t, err)
+			testza.AssertLen(t, mgr.ListManaged("ctx1"), 1)
+			testza.AssertEqual(t, second.ID, mgr.ListManaged("ctx1")[0].ID)
+			left, err := pods.List(t.Context(), metav1.ListOptions{})
+			testza.AssertNoError(t, err)
+			testza.AssertLen(t, left.Items, 1)
+		})
+	}
 }
 
 func TestManager_Stop_DeletesPodAndRemovesFromTracker(t *testing.T) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha1"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strconv"
 	"sync"
@@ -69,6 +70,8 @@ type fakeSecretLister struct {
 	by  map[string][]corev1.Secret // key: contextName + "/" + namespace
 	rv  string
 	err error
+	// sent counts the Secrets that were read.
+	sent int
 }
 
 func newFakeSecretLister() *fakeSecretLister {
@@ -81,19 +84,21 @@ func (f *fakeSecretLister) put(contextName, namespace string, secrets []corev1.S
 	f.by[contextName+"/"+namespace] = secrets
 }
 
-func (f *fakeSecretLister) ListSecrets(_ context.Context, contextName, namespace, _, _ string) ([]corev1.Secret, string, error) {
+func (f *fakeSecretLister) ListSecrets(_ context.Context, contextName, namespace, _, selector string) ([]corev1.Secret, string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.err != nil {
 		return nil, "", f.err
 	}
-	all := f.by[contextName+"/"+namespace]
-	if namespace == "" {
-		return all, f.rv, nil
+	sel, err := labels.Parse(selector)
+	if err != nil {
+		return nil, "", err
 	}
+	all := f.by[contextName+"/"+namespace]
 	out := make([]corev1.Secret, 0, len(all))
 	for _, s := range all {
-		if s.Namespace == namespace {
+		if (namespace == "" || s.Namespace == namespace) && sel.Matches(labels.Set(s.Labels)) {
+			f.sent++
 			out = append(out, s)
 		}
 	}
@@ -102,20 +107,21 @@ func (f *fakeSecretLister) ListSecrets(_ context.Context, contextName, namespace
 
 // fakeResourceGetter implements resourceGetter for owned_test.go.
 type fakeResourceGetter struct {
-	mu        sync.Mutex
-	exists    map[string]bool             // key: gvr|ns|name
-	byLabel   map[string][]map[string]any // key: gvr|ns
-	knownGVRs []string
+	mu      sync.Mutex
+	exists  map[string]bool             // key: gvr|ns|name
+	byLabel map[string][]map[string]any // key: gvr|ns
+	kinds   []Kind
+	unasked map[string]bool // Exists fails for these names
 }
 
 func newFakeResourceGetter() *fakeResourceGetter {
 	return &fakeResourceGetter{
 		exists:  map[string]bool{},
 		byLabel: map[string][]map[string]any{},
-		knownGVRs: []string{
-			"apps.v1.deployments",
-			"core.v1.services",
-			"core.v1.configmaps",
+		kinds: []Kind{
+			{"apps.v1.deployments", "Deployment", true},
+			{"core.v1.services", "Service", true},
+			{"core.v1.configmaps", "ConfigMap", true},
 		},
 	}
 }
@@ -123,6 +129,9 @@ func newFakeResourceGetter() *fakeResourceGetter {
 func (f *fakeResourceGetter) Exists(_ context.Context, _ string, gvr, ns, name string) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.unasked[name] {
+		return false, errors.New("forbidden")
+	}
 	return f.exists[gvr+"|"+ns+"|"+name], nil
 }
 
@@ -144,13 +153,7 @@ func (f *fakeResourceGetter) ListByLabel(_ context.Context, _, gvr, ns, selector
 	return out, nil
 }
 
-func (f *fakeResourceGetter) KnownGVRs(_ string) []string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	out := make([]string, len(f.knownGVRs))
-	copy(out, f.knownGVRs)
-	return out
-}
+func (f *fakeResourceGetter) Kinds(_ string) []Kind { return f.kinds }
 
 // syntheticUIDStr mirrors the production helper for use in test assertions.
 func syntheticUIDStr(ns, name string) string {

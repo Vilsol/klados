@@ -257,10 +257,11 @@ func TestActivate_Idempotent(t *testing.T) {
 }
 
 func TestDeactivate_CancelsMonitorAndClearsFlag(t *testing.T) {
-	mgr := NewManager(func(string, any) {}, nil, noopLogger())
+	var said []string
+	mgr := NewManager(func(topic string, _ any) { said = append(said, topic) }, nil, noopLogger())
 	cancelCalled := 0
 	mgr.connections["ctx1"] = &Connection{
-		KubeContext:   KubeContext{Name: "ctx1", Status: StatusConnected},
+		KubeContext:   KubeContext{ID: "ctx1", Name: "ctx1", Status: StatusConnected},
 		cancel:        func() {},
 		connCtx:       context.Background(),
 		activated:     true,
@@ -276,6 +277,9 @@ func TestDeactivate_CancelsMonitorAndClearsFlag(t *testing.T) {
 	// Second call is a no-op — cancelCalled stays at 1.
 	mgr.Deactivate("ctx1")
 	testza.AssertEqual(t, 1, cancelCalled)
+
+	// Another browser on this klados may still show the cluster.
+	testza.AssertEqual(t, []string{"cluster:ctx1:deactivated"}, said)
 }
 
 func TestDeactivate_NoopWhenNotActivated(t *testing.T) {

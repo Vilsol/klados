@@ -1,5 +1,5 @@
 import {describe, it, expect, vi, beforeEach} from "vitest";
-import {render} from "@testing-library/svelte";
+import {render, screen} from "@testing-library/svelte";
 import {tick} from "svelte";
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({
@@ -65,6 +65,27 @@ describe("PanelWindow", () => {
 
     expect(liveProps.current?.panel).toBe("logs");
     expect(liveProps.current?.initialContainer).toBe("sidecar");
+  });
+
+  it("says that nobody answers, and asks again on request", async () => {
+    vi.useFakeTimers();
+    render(PanelWindow, {props: {panelId: "p1"}});
+    await vi.advanceTimersByTimeAsync(7000);
+    const emit = vi.mocked(Events.Emit);
+    emit.mockClear();
+    expect(screen.getByRole("alert").textContent).toContain("did not answer");
+    await vi.advanceTimersByTimeAsync(7000);
+    expect(emit).not.toHaveBeenCalled();
+    screen.getByRole("button", {name: "Try again"}).click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(emit).toHaveBeenCalledWith("panel:ready", "p1");
+    expect(screen.queryByRole("alert")).toBeNull();
+    vi.useRealTimers();
+  });
+
+  it("shows the terminal of a volume whose pod was still starting", async () => {
+    await openLogsPopout({kind: "terminal-pending"});
+    expect(liveProps.current?.panel).toBe("terminal");
   });
 
   it("names the tab's cluster in the toolbar", async () => {

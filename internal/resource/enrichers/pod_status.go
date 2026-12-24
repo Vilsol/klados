@@ -6,19 +6,19 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
-// computePodStatus mirrors kubectl's printPod status column precedence.
-func computePodStatus(obj *unstructured.Unstructured) string {
+// computePodStatus mirrors kubectl's printPod status column precedence;
+// initializing until the pod's init containers have ended, or run as sidecars.
+func computePodStatus(obj *unstructured.Unstructured) (status string, initializing bool) {
 	phase, _, _ := unstructured.NestedString(obj.Object, "status", "phase")
 	reason, _, _ := unstructured.NestedString(obj.Object, "status", "reason")
-	status := phase
+	status = phase
 	if reason != "" {
 		status = reason
 	}
 
-	specInit, _, _ := unstructured.NestedSlice(obj.Object, "spec", "initContainers")
-	initStatuses, _, _ := unstructured.NestedSlice(obj.Object, "status", "initContainerStatuses")
+	specInit, _, _ := nestedSlice(obj.Object, "spec", "initContainers")
+	initStatuses, _, _ := nestedSlice(obj.Object, "status", "initContainerStatuses")
 
-	initializing := false
 	for i, raw := range initStatuses {
 		cs, ok := raw.(map[string]any)
 		if !ok {
@@ -29,7 +29,7 @@ func computePodStatus(obj *unstructured.Unstructured) string {
 		switch {
 		case term != nil && intField(term, "exitCode") == 0:
 			continue // completed successfully
-		case boolField(cs, "started") && boolField(cs, "ready") && isRestartableInit(specInit, i):
+		case boolField(cs, "started") && isRestartable(containerNamed(specInit, stringField(cs, "name"))):
 			continue // native sidecar, running
 		case term != nil:
 			r := stringField(term, "reason")
@@ -52,7 +52,10 @@ func computePodStatus(obj *unstructured.Unstructured) string {
 		break
 	}
 
-	if !initializing || conditionTrue(obj, "Initialized") {
+	if conditionTrue(obj, "Initialized") {
+		initializing = false
+	}
+	if !initializing {
 		hasRunning := false
 		main := mainStatuses(obj)
 		for i := len(main) - 1; i >= 0; i-- {
@@ -88,36 +91,37 @@ func computePodStatus(obj *unstructured.Unstructured) string {
 	_, deleting, _ := unstructured.NestedString(obj.Object, "metadata", "deletionTimestamp")
 	if deleting {
 		if reason == "NodeLost" {
-			return "Unknown"
+			return "Unknown", initializing
 		}
 		if phase != "Succeeded" && phase != "Failed" {
-			return "Terminating"
+			return "Terminating", initializing
 		}
 	}
 	if status == "" {
-		return "Unknown"
+		return "Unknown", initializing
 	}
-	return status
+	return status, initializing
 }
 
 func mainStatuses(obj *unstructured.Unstructured) []any {
-	s, _, _ := unstructured.NestedSlice(obj.Object, "status", "containerStatuses")
+	s, _, _ := nestedSlice(obj.Object, "status", "containerStatuses")
 	return s
 }
 
-func isRestartableInit(specInit []any, i int) bool {
-	if i >= len(specInit) {
-		return false
+func containerNamed(containers []any, name string) map[string]any {
+	for _, raw := range containers {
+		if c, _ := raw.(map[string]any); stringField(c, "name") == name {
+			return c
+		}
 	}
-	c, ok := specInit[i].(map[string]any)
-	if !ok {
-		return false
-	}
-	return stringField(c, "restartPolicy") == "Always"
+	return nil
 }
 
+// isRestartable: an init container that runs as a sidecar.
+func isRestartable(c map[string]any) bool { return stringField(c, "restartPolicy") == "Always" }
+
 func conditionTrue(obj *unstructured.Unstructured, condType string) bool {
-	conds, _, _ := unstructured.NestedSlice(obj.Object, "status", "conditions")
+	conds, _, _ := nestedSlice(obj.Object, "status", "conditions")
 	for _, raw := range conds {
 		c, ok := raw.(map[string]any)
 		if !ok {

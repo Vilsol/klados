@@ -1,7 +1,8 @@
 # Bottom Panel for Interactive Views
 
-This is the web app's. The native client's is in `NATIVE_PORT_PLAN.md` 7.8.3, with
-what is otherwise there.
+> **Status: a design of April 2026, built in the web app, kept as a record.** How it is now: `frontend/src/lib/stores/bottom-panel.svelte.ts`, `BottomPanel.svelte`, `PanelWindow.svelte`. Shells of the volume browser are tabs, too.
+
+The native client's is in `NATIVE_PORT_PLAN.md` 7.8.3, with what is otherwise there.
 
 ## Context
 

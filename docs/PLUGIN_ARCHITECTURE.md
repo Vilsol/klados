@@ -13,7 +13,7 @@ Klados plugins extend the application with custom resource views, enrichers, sid
 - **Svelte UI bundles**: the way before templates, which goes away two releases after `ui/1.0` ([PLUGIN_UI.md](PLUGIN_UI.md), 9.4).
 
 The design prioritizes:
-- **Language agnosticism** — any language that compiles to WASI preview 1 can produce a plugin Wasm module (Go is the first-class target for v2, with TinyGo as an optimization path)
+- **Language agnosticism** — any language that compiles to WASI preview 1 can produce a plugin Wasm module (Go is the first-class target)
 - **Isolation of untrusted code** — the Wasm half runs with deadlines, memory limits and a breaker, off the list path, and only has the host methods its manifest declares; a template is data, whose queries and writes the host makes and checks against the manifest ([PLUGIN_UI.md](PLUGIN_UI.md), 7); a Svelte bundle runs in the app's origin and is not isolated (see Component Mounting)
 - **Hot reload** — file system changes trigger full plugin lifecycle teardown and re-initialization, enabling rapid plugin development
 - **One packaging pipeline** — the same OCI artifact structure works for registry distribution, local sideloading (`.oci.tar.gz`), and development (directory)
@@ -31,7 +31,7 @@ Every plugin has a `manifest.json` at its root. The manifest is validated agains
   "version": "1.0.0",
   "displayName": "Cert-Manager",
   "description": "Certificate lifecycle management for Kubernetes",
-  "minHostVersion": "2.0.0",
+  "minHostVersion": "2.3.0",
 
   "permissions": {
     "resources": [
@@ -109,8 +109,8 @@ plugins/
     │   ├── certificate.yaml
     │   └── issuer.yaml
     └── ui/
-        ├── CertStatus.js
-        └── IssuerPanel.js
+        ├── certificate.yaml
+        └── issuer.yaml
 ```
 
 The plugin loader only ever reads directories. Install commands extract into this format.
@@ -175,7 +175,7 @@ klados plugin install oci://ghcr.io/foo/cert-manager:v1  → pulls + extracts
 klados plugin install <any of these> --allow core.v1.pods:list,storage
                                                          → in a script: agrees to these permissions, which must be all it asks for
 
-klados plugin push ./cert-manager/ oci://ghcr.io/foo/cert-manager:v1
+klados plugin push ./cert-manager-1.0.0.oci.tar.gz oci://ghcr.io/foo/cert-manager:v1
 ```
 
 ---
@@ -251,8 +251,11 @@ Each is the safe default where the specification left it open.
 | `sidebarEntry`, `page` | Groups below klados' own; a page takes the place of the list and is in the history |
 | `headerWidget`, `statusBar` | On one line of 24 px, at most 224 wide, as far as there is room |
 | `listBanner` | Above the list, at most 112 px high, until the user puts it away |
+| `overviewCard` | The overview of a cluster |
+| `settings` | The plugin's page in the settings |
+| `createForm` | The dialog that creates an object |
 
-Not there: `overviewCard` (the client has no page about a cluster), `settings`, `createForm`, and port-forwards. The declarative `sidebar` and `commands` of a manifest are there; whatever is a `component` without a template of its id is not.
+The declarative `sidebar` and `commands` of a manifest are there, too; whatever is a `component` without a template of its id is not.
 
 Each entry has klados' mark, a plug, and "From the plugin `<name>`" for a screen reader. A list whose columns a plugin's descriptor chose says so, with "Show klados' own" (until the client ends, as it does not write `config.json`). What nobody looks at is hidden from the panel manager and asks for nothing. What a plugin adds goes at once when it is disabled, uninstalled or broken, and stays open while it is loaded anew. A panic in drawing a template is logged and stays in its place.
 
@@ -279,7 +282,7 @@ Plugins run in **wazero** (pure Go, no CGO) with WASI preview 1 support. Each pl
 | Background queue | 262,144 keys | Latest wins per key; on overflow everything is requeued once the queue has drained below half |
 | Log line | 4 KiB | Truncated |
 
-All of them are `plugin.Limits` fields.
+The deadlines, guest memory, result and response sizes and the queue are `plugin.Limits` fields.
 
 **Breaker.** A timeout, a trap or a guest exit degrades the plugin at once: the guest's state can no longer be trusted, and after a timeout the module is closed. Five soft failures (oversized or malformed results) within a minute degrade it too. A degraded plugin is never called again: its queue is dropped, its cells become unavailable, the plugin management page shows it as errored with the reason, and `plugin:error` is emitted once. There is no automatic retry; reloading the plugin (or editing its files, which hot-reloads it) starts a fresh instance.
 
@@ -362,7 +365,7 @@ Dispatched via `host_call` with a method name string. The method table is **buil
 | `exec.open` | `{context?, pod, namespace, container, command}` → `{sessionId}`; refused on a read-only cluster | `permissions.exec` |
 | `event.subscribe` | `{event}` | `permissions.events`; only the lifecycle events below |
 
-**Cluster context.** A cluster is addressed by its **context id** (docs/KUBECONFIG_IDENTITY.md): an opaque string such as `k3f2a91c04e`, stable per kubeconfig file and context, which tells apart two contexts with the same name in different files. Every `context` the host hands a plugin is an id (`plugin_enrich`, `plugin_command`, the lifecycle events), with the kubeconfig name next to it as `contextName` where a plugin may want to show it. `k8s.*`, `logs.stream` and `exec.open` act on the context in the request, else the one of the object being enriched, the command being run, the lifecycle event being handled (its payload's `context`, only when that is the id of a loaded context: a page script can emit any payload, and a name or unknown reference sets no cluster) or the watch whose `k8s.watch` event is being handled (the event names it as `context`); a call outside those that names no context (in `plugin_init`, say) fails with `no cluster context`: the host never guesses a cluster. While a command runs, its writes (`k8s.create`, `k8s.update`, `k8s.delete`, `exec.open`) go only to its own cluster: one that names another cluster is refused (`... refused: a command run on cluster "a" (k...) changes only that cluster, not "b" (k...)`); reads may name any cluster. A `k8s.watch` handler writes only to the cluster it watches (`... refused: a handler of a watch on cluster "b" (k...) changes only that cluster, not "a" (k...)`), and the handler of a watch that a command started on another cluster than its own writes nowhere (`... refused: a handler of a watch on cluster "b" (k...) that a command run on cluster "a" (k...) started changes no cluster`; a watch started in such a handler inherits that command). A data function, and a watch that it starts, writes nowhere (`... refused: a data function only reads`). So a command the user ran on one cluster never changes another, neither while it runs nor later through the watches it started. The handlers are bound rather than the watches confined, so a command can still read and watch any cluster, and a watch, which outlives its command, keeps its command's bound. A command that a template offers with `mutates: false` writes to no cluster at all, and neither do the watches it starts (`... refused: the command was declared to change nothing (mutates: false)`). Not bound: `plugin_init` and lifecycle event handlers (and the watches they start, beyond the watched cluster), which write where they name; the read-only guard applies to every call. A plugin is untrusted code: these bounds keep a command from changing a cluster the user did not run it on, not a plugin from writing to a cluster it names outside a command. A command runs on the cluster its caller names: the app passes the cluster on screen when the command palette opened (the route's cluster; the palette offers no plugin command on a page that shows none, such as settings or the cluster list) (`InvokeCommand` carries the context id, and a command without one is refused, Connect code `invalid_argument`); the palette names that cluster on the command's row and refuses the command once that cluster is no longer listed. Commands take no object: the manifest's `commands` have no object reference, so a command acts on its cluster only. Installed plugins need no rebuild: the `plugin_command` payload (`id`, `context`, `contextName`) is unchanged; only which cluster `context` names is.
+**Cluster context.** A cluster is addressed by its **context id** (docs/KUBECONFIG_IDENTITY.md): an opaque string such as `k3f2a91c04e`, stable per kubeconfig file and context, which tells apart two contexts with the same name in different files. Every `context` the host hands a plugin is an id (`plugin_enrich`, `plugin_command`, the lifecycle events), with the kubeconfig name next to it as `contextName` where a plugin may want to show it. `k8s.*`, `logs.stream` and `exec.open` act on the context in the request, else the one of the object being enriched, the command being run, the lifecycle event being handled (its payload's `context`, only when that is the id of a loaded context) or the watch whose `k8s.watch` event is being handled (the event names it as `context`); a call outside those that names no context (in `plugin_init`, say) fails with `no cluster context`: the host never guesses a cluster. While a command runs, its writes (`k8s.create`, `k8s.update`, `k8s.delete`, `exec.open`) go only to its own cluster: one that names another cluster is refused (`... refused: a command run on cluster "a" (k...) changes only that cluster, not "b" (k...)`); reads may name any cluster. A `k8s.watch` handler writes only to the cluster it watches (`... refused: a handler of a watch on cluster "b" (k...) changes only that cluster, not "a" (k...)`), and the handler of a watch that a command started on another cluster than its own writes nowhere (`... refused: a handler of a watch on cluster "b" (k...) that a command run on cluster "a" (k...) started changes no cluster`; a watch started in such a handler inherits that command). A data function, and a watch that it starts, writes nowhere (`... refused: a data function only reads`). So a command the user ran on one cluster never changes another, neither while it runs nor later through the watches it started. The handlers are bound rather than the watches confined, so a command can still read and watch any cluster, and a watch, which outlives its command, keeps its command's bound. A command that a template offers with `mutates: false` writes to no cluster at all, and neither do the watches it starts (`... refused: the command was declared to change nothing (mutates: false)`). Not bound: `plugin_init` and lifecycle event handlers (and the watches they start, beyond the watched cluster), which write where they name; the read-only guard applies to every call. A plugin is untrusted code: these bounds keep a command from changing a cluster the user did not run it on, not a plugin from writing to a cluster it names outside a command. A command runs on the cluster its caller names: the app passes the cluster on screen when the command palette opened (the route's cluster; the palette offers no plugin command on a page that shows none, such as settings or the cluster list) (`InvokeCommand` carries the context id, and a command without one is refused, Connect code `invalid_argument`); the palette names that cluster on the command's row and refuses the command once that cluster is no longer listed. Commands take no object: the manifest's `commands` have no object reference, so a command acts on its cluster only. Installed plugins need no rebuild: the `plugin_command` payload (`id`, `context`, `contextName`) is unchanged; only which cluster `context` names is.
 
 - **Names, for one release.** A request may still pass a context name instead of an id, as before ids. It is accepted only when exactly one loaded context has that name, and each use is logged at WARN as `plugin passed a cluster context name` with `plugin`, `contextName` and `contextId`, at most once per plugin and name every 10 minutes. A later release accepts ids only.
 - **Errors the plugin sees.** A reference no loaded or connected context has is `unknown cluster context "<ref>"`; a name that several kubeconfig files define is `cluster context name "<name>" is ambiguous: several kubeconfig files define it; pass the context id`. Nothing is called in either case.
@@ -687,7 +690,7 @@ A trap, a timeout or a guest exit degrades the plugin (see Breaker): it is marke
 
 A template that fails shows it in its own place: a value, a block, a tab. The plugin's settings page lists what was wrong when it was loaded, and the expressions that failed while they were shown, with a count.
 
-Plugin list cells and context-menu items render inside `<svelte:boundary>`: a component that throws shows a small error marker in its own cell and leaves the row and the list intact. A component that fails to load disables the plugin.
+Plugin components render inside `<svelte:boundary>`: a component that throws shows a small error marker in its own cell and leaves the row and the list intact. A component that fails to load shows the same marker and a message; the rest of the plugin goes on, and it is tried again when the plugin is loaded anew.
 
 ### Permission Violations
 
@@ -868,7 +871,7 @@ An old copy in a directory not named after its manifest (`plugins/plugin-cert-ma
 
 ## Example Plugin
 
-`examples/plugin-node-annotator` is the template for plugin authors: an enricher writing `plugins.nodeAnnotator.{taintCount, readinessSummary}`, a descriptor reading it in a column and an overview field, templates for every slot but the settings and create forms, among them a page with its sidebar entry, two commands and a button that patches the node, storage and an event handler. `mise run build:go` builds it, `mise run test` builds it and runs its cases in `testdata/` (`uitest`), `cmd`'s `TestExamples` does so for every example in CI, and `internal/plugin`'s `TestExampleNodeAnnotator` loads it through the real loader, registry, runtime and Projector.
+`examples/plugin-node-annotator` is the template for plugin authors: an enricher writing `plugins.nodeAnnotator.{taintCount, readinessSummary}`, a descriptor reading it in a column and an overview field, templates for every slot, among them a page with its sidebar entry, two commands and a button that patches the node, storage and an event handler. `mise run build:go` builds it, `mise run test` builds it and runs its cases in `testdata/` (`uitest`), `cmd`'s `TestExamples` does so for every example in CI, and `internal/plugin`'s `TestExampleNodeAnnotator` loads it through the real loader, registry, runtime and Projector.
 
 ---
 

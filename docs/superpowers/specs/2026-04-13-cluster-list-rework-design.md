@@ -1,5 +1,7 @@
 # Cluster List Rework Design
 
+> **Status: a design of 2026-04-13, kept as a record.** Built: `frontend/src/routes/ClusterList.svelte`, `DataTable.svelte`.
+
 ## Goal
 
 Replace the card-based cluster list page with a dense table view using a new generic `DataTable` component extracted from `ResourceList`. Add auto-reconnect for previously connected clusters. Add column visibility controls.

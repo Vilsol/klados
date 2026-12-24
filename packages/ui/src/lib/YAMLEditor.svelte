@@ -278,8 +278,8 @@
     }
   }
 
-  // Keeps the user's text: only its resourceVersion moves to the latest
-  // object's, and the diff against the latest object is shown for review.
+  // Keeps the user's text: only its resourceVersion (and uid, of an object
+  // that was made anew) moves to the latest object's, and the diff against the latest object is shown for review.
   async function refresh() {
     const latest = await onGetResource?.(ctxName, gvr, namespace, name).catch((e: unknown) => {
       onNotify?.(e instanceof Error ? e.message : String(e), 'error')
@@ -293,6 +293,7 @@
     const doc = parseYamlDocument(view.state.doc.toString())
     if (doc.errors.length === 0) {
       doc.setIn(['metadata', 'resourceVersion'], latest.metadata?.resourceVersion)
+      if (doc.getIn(['metadata', 'uid'])) doc.setIn(['metadata', 'uid'], latest.metadata?.uid)
       view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: doc.toString({ indent: 2, indentSeq: true }) } })
     }
     openDiff()
@@ -390,7 +391,7 @@
     {/if}
   </div>
 
-  <div bind:this={container} class="flex-1 overflow-hidden" data-focus-mode="editor"></div>
+  <div bind:this={container} inert={saving} class="flex-1 overflow-hidden" data-focus-mode="editor"></div>
 </div>
 
 <Dialog.Root bind:open={diffOpen}>
@@ -418,7 +419,7 @@
         >Back to Edit</button>
         <button
           onclick={async () => { await save(); diffOpen = false }}
-          disabled={!!saveDisabledReason}
+          disabled={saving || !!saveDisabledReason}
           title={saveDisabledReason || undefined}
           class="text-xs px-2.5 py-1 rounded bg-accent text-accent-fg hover:opacity-90 transition-opacity disabled:opacity-50"
         >Apply</button>

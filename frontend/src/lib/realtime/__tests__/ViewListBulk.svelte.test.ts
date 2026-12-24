@@ -308,6 +308,17 @@ describe("stronger delete confirmations", () => {
     expect(sent).toHaveLength(1);
   });
 
+  it("scales to no empty number", async () => {
+    const {scheduler, container} = await mount(3, undefined, undefined, "apps.v1.deployments");
+    await toggleRow(container, "pod-0000000");
+    await fireEvent.click(screen.getByRole("button", {name: "Scale"}));
+    await flush(scheduler);
+    const confirm = [...document.querySelectorAll<HTMLButtonElement>("[data-bulk-dialog=scale] button")].find((b) => b.textContent?.trim() === "Scale");
+    expect(confirm?.disabled).toBe(false);
+    await fireEvent.input(screen.getByLabelText("Replicas"), {target: {value: ""}});
+    expect(confirm?.disabled).toBe(true);
+  });
+
   it("asks for a namespace's name to be typed before deleting its row", async () => {
     const {DeleteResource} = await import("$api/github.com/Vilsol/klados/internal/services/resourceservice.js");
     vi.mocked(DeleteResource).mockResolvedValue(undefined);

@@ -122,9 +122,7 @@ func TestGetOwnedResources_ScanAll(t *testing.T) {
 		makeReleaseSecret(t, "myrel", "default", 1, common.StatusDeployed, nil, ""),
 	})
 	getter := newFakeResourceGetter()
-	getter.knownGVRs = []string{
-		"custom.example.com.v1.widgets",
-	}
+	getter.kinds = []Kind{{"custom.example.com.v1.widgets", "Widget", true}, {"core.v1.nodes", "Node", false}}
 	widget := helmManaged("w1", "myrel")
 	widget["apiVersion"], widget["kind"] = "custom.example.com/v1", "Widget"
 	getter.byLabel["custom.example.com.v1.widgets|default"] = []map[string]any{widget}
@@ -133,4 +131,35 @@ func TestGetOwnedResources_ScanAll(t *testing.T) {
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, 1, len(refs))
 	testza.AssertEqual(t, "Widget", refs[0].Kind)
+}
+
+// The cluster says how a kind is called, and whether it has namespaces; what it
+// does not say about an object is not that it is missing.
+func TestGetOwnedResources_AsTheClusterServesThem(t *testing.T) {
+	lister := newFakeSecretLister()
+	lister.put("ctx1", "default", []corev1.Secret{makeReleaseSecret(t, "myrel", "default", 1, common.StatusDeployed, nil, `
+apiVersion: v1
+kind: Endpoints
+metadata: {name: ep}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: role}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: hidden}
+`)})
+	getter := newFakeResourceGetter()
+	getter.kinds = []Kind{{"core.v1.endpoints", "Endpoints", true}, {"rbac.authorization.k8s.io.v1.clusterroles", "ClusterRole", false}}
+	getter.exists["core.v1.endpoints|default|ep"] = true
+	getter.exists["rbac.authorization.k8s.io.v1.clusterroles||role"] = true
+	getter.unasked = map[string]bool{"hidden": true}
+	refs, err := NewBackend(NewClientCache(), lister).GetOwnedResources(t.Context(), "ctx1", "default", "myrel", false, getter)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, []OwnedRef{
+		{APIVersion: "v1", Kind: "ConfigMap", GVR: "core.v1.configmaps", Namespace: "default", Name: "hidden", Unknown: true},
+		{APIVersion: "v1", Kind: "Endpoints", GVR: "core.v1.endpoints", Namespace: "default", Name: "ep", Exists: true},
+		{APIVersion: "rbac.authorization.k8s.io/v1", Kind: "ClusterRole", GVR: "rbac.authorization.k8s.io.v1.clusterroles", Name: "role", Exists: true},
+	}, refs)
 }

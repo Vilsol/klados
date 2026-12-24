@@ -1,10 +1,10 @@
 # Plan: porting klados to a native go-gui frontend
 
-Status: **decisions answered by the owner on 2026-12-20** (section 10). The
-walking skeleton is **not started yet** (decision 1), and when it starts it
-must not wait on the plugin UI plan. No decision to migrate has been made;
-that is the go or no-go after the skeleton. Nothing here is built. Written at
-`main` 1bd258e.
+Status: **a preview is built** (stage 2; what it has of the web app:
+[NATIVE_PARITY.md](NATIVE_PARITY.md)). The owner answered the decisions of
+section 10 on 2026-12-20. Whether the preview becomes the default is open.
+Sections 1 to 6 and the short answer describe the state at `main` 1bd258e; what
+section 7 calls built is.
 
 The question it answers: *what is left until we can start porting actual
 klados to the native UI?*

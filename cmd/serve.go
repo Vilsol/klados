@@ -4,6 +4,7 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
+	"net"
 	"os"
 	"os/signal"
 	"syscall"
@@ -77,6 +78,7 @@ func newServeCmd(assets embed.FS) *cobra.Command {
 				Addr:           addr,
 				Assets:         staticAssets,
 				AllowedOrigins: allowedOrigins,
+				KnownHostsOnly: onLoopback(addr),
 				TLSCertFile:    tlsCert,
 				TLSKeyFile:     tlsKey,
 				Capabilities:   caps,
@@ -94,10 +96,15 @@ func newServeCmd(assets embed.FS) *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&addr, "addr", ":8080", "address to listen on")
-	cmd.Flags().StringSliceVar(&allowedOrigins, "allowed-origin", nil, "additional CORS/WebSocket origins (e.g. the Vite dev server); '*' allows all")
+	cmd.Flags().StringVar(&addr, "addr", "127.0.0.1:8080", "address to listen on; klados has no login, so whoever reaches it can use your clusters (':8080' is every network of this computer)")
+	cmd.Flags().StringSliceVar(&allowedOrigins, "allowed-origin", nil, "additional CORS/WebSocket origins (e.g. the Vite dev server), and with --addr on loopback the address of a proxy in front; '*' allows all")
 	cmd.Flags().BoolVar(&noAssets, "no-assets", false, "do not serve the embedded frontend (API only; use with an external frontend)")
 	cmd.Flags().StringVar(&tlsCert, "tls-cert", "", "TLS certificate file; enables HTTPS and browser HTTP/2 (pair with --tls-key)")
 	cmd.Flags().StringVar(&tlsKey, "tls-key", "", "TLS private key file")
 	return cmd
+}
+
+func onLoopback(addr string) bool {
+	a, err := net.ResolveTCPAddr("tcp", addr)
+	return err == nil && a.IP.IsLoopback()
 }

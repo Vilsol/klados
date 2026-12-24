@@ -32,6 +32,18 @@
         libdecor
         libgbm
       ];
+      # FluidUI (Wails v3.2.0) without cgo: GTK 4 and what it stands on, by soname.
+      # Not WebKitGTK, which only a webview asks for.
+      wailsgpuRuntime = with pkgs; [
+        gtk4
+        glib
+        pango
+        cairo
+        gdk-pixbuf
+        graphene
+        harfbuzz
+        libglvnd
+      ];
       # Qt 6 through miqt: cgo (C++) against Qt6Widgets. At run
       # time Qt needs its platform plugins (xcb in qtbase, wayland in
       # qtwayland), which a binary not wrapped by wrapQtAppsHook finds
@@ -58,6 +70,12 @@
             export CGO_ENABLED=0
             export XDG_DATA_DIRS="${pkgs.dejavu_fonts}/share''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
             export LD_LIBRARY_PATH="${pkgs.lib.makeLibraryPath goguiRuntime}:${driverPath}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          '';
+        };
+        wailsgpu = pkgs.mkShell {
+          shellHook = ''
+            export CGO_ENABLED=0
+            export LD_LIBRARY_PATH="${pkgs.lib.makeLibraryPath wailsgpuRuntime}:${driverPath}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           '';
         };
         qt = pkgs.mkShell {

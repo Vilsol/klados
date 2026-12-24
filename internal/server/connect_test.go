@@ -167,7 +167,7 @@ func TestConnectUnaryPerHandler(t *testing.T) {
 			testza.AssertFalse(t, res.(*kladosv1.DrainIsActiveResponse).GetActive())
 		}},
 		{"events", func(c rpcClients) (proto.Message, error) {
-			return c.events.Publish(ctx, &kladosv1.PublishRequest{Event: &kladosv1.Event{Name: "probe:unary"}})
+			return c.events.Publish(ctx, &kladosv1.PublishRequest{Event: &kladosv1.Event{Name: "panel:unary"}})
 		}, func(*testing.T, proto.Message) {}},
 		{"helm", func(c rpcClients) (proto.Message, error) {
 			return c.helm.GetReleasePermissions(ctx, &kladosv1.HelmReleaseRequest{Context: c1})
@@ -288,7 +288,7 @@ func TestConnectErrorsKeepCodeAndMessage(t *testing.T) {
 func TestConnectSubscribeDeliversEvents(t *testing.T) {
 	srv := bootstrapServer(t)
 	forEachTransport(t, srv, func(t *testing.T, c rpcClients) {
-		topic := "probe:" + t.Name()
+		topic := "panel:" + t.Name()
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		stream, err := c.events.Subscribe(ctx, &kladosv1.SubscribeRequest{Topics: []string{topic}})

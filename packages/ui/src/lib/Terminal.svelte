@@ -115,7 +115,7 @@
       const isCopy = e.type === 'keydown' && e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'c'
       if (!isCopy || (!e.shiftKey && !term.hasSelection())) return true
       if (term.hasSelection()) {
-        copyText(term.getSelection())
+        copyText(term.getSelection()).catch(() => notificationStore.error('The selection could not be copied'))
         if (!e.shiftKey) term.clearSelection()
       }
       e.preventDefault()
@@ -168,7 +168,12 @@
     }
 
     let receivedData = false
+    let failure = ''
     ws.onmessage = (e) => {
+      if (typeof e.data === 'string') {
+        failure = JSON.parse(e.data).message
+        return
+      }
       if (e.data instanceof ArrayBuffer) {
         receivedData = true
         const chunk = new Uint8Array(e.data)
@@ -189,7 +194,7 @@
 
     ws.onclose = (e) => {
       term.writeln('\r\n[session closed]')
-      ondisconnect?.({ code: e.code, reason: e.reason, receivedData })
+      ondisconnect?.({ code: e.code, reason: failure || e.reason, receivedData })
     }
 
     ws.onerror = () => term.writeln('\r\n[connection error]')

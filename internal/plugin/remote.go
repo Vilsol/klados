@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"oras.land/oras-go/v2"
@@ -17,6 +19,9 @@ import (
 	"oras.land/oras-go/v2/registry/remote"
 	"oras.land/oras-go/v2/registry/remote/auth"
 	"oras.land/oras-go/v2/registry/remote/credentials"
+	"oras.land/oras-go/v2/registry/remote/errcode"
+
+	"github.com/Vilsol/klados/internal/statefile"
 )
 
 // RemoteOpts configures registry authentication and transport.
@@ -24,6 +29,9 @@ type RemoteOpts struct {
 	Username, Password, Token string
 	Insecure                  bool
 }
+
+// registryTimeout ends a pull or push that a registry never finishes.
+var registryTimeout = 10 * time.Minute
 
 // ErrAuthRequired is returned when registry credentials are missing or invalid.
 var ErrAuthRequired = errors.New("authentication required")
@@ -66,16 +74,9 @@ func newRepo(ref string, opts RemoteOpts) (*remote.Repository, error) {
 }
 
 func isAuthError(err error) bool {
-	if err == nil {
-		return false
-	}
-	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "unauthorized") ||
-		strings.Contains(msg, "authentication required") ||
-		strings.Contains(msg, "credential not found") ||
-		strings.Contains(msg, "credentials not found") ||
-		strings.Contains(msg, "status 401") ||
-		strings.Contains(msg, "status 403")
+	resp, ok := errors.AsType[*errcode.ErrorResponse](err)
+	return ok && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden) ||
+		errors.Is(err, auth.ErrBasicCredentialNotFound)
 }
 
 func unpackDir(layoutDir, pluginsDir string) error {
@@ -132,7 +133,8 @@ func PullFromRegistry(ref, pluginsDir string, opts RemoteOpts) error {
 		tag = "latest"
 	}
 
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), registryTimeout)
+	defer cancel()
 	copyOpts := oras.DefaultCopyOptions
 	var size atomic.Int64
 	copyOpts.PreCopy = func(_ context.Context, desc ocispec.Descriptor) error {
@@ -204,7 +206,8 @@ func PushToRegistry(archivePath, ref string, opts RemoteOpts) error {
 		tag = "latest"
 	}
 
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), registryTimeout)
+	defer cancel()
 	manifestDigest := index.Manifests[0].Digest
 	if _, err := oras.Copy(ctx, store, manifestDigest, repo, tag, oras.DefaultCopyOptions); err != nil {
 		if isAuthError(err) {
@@ -249,5 +252,9 @@ func SaveDockerCredentials(host, username, password string) error {
 	if err := os.MkdirAll(filepath.Dir(configPath), 0o700); err != nil {
 		return fmt.Errorf("creating .docker dir: %w", err)
 	}
-	return os.WriteFile(configPath, out, 0o600)
+	// It holds every login of the user, and may be a link into their dotfiles.
+	if target, err := filepath.EvalSymlinks(configPath); err == nil {
+		configPath = target
+	}
+	return statefile.Write(configPath, out, statefile.Mode(configPath, 0o600))
 }

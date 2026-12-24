@@ -40,13 +40,24 @@ func ScanOrphans(ctx context.Context, conn *cluster.Connection, contextName stri
 			ContextName: contextName,
 			Namespace:   pod.GetNamespace(),
 			PodName:     pod.GetName(),
-			PVCName:     labels[LabelPVC],
+			PVCName:     claimName(&pod),
 			CreatedAt:   creationTimestamp(&pod),
 			SessionUUID: session,
 			Unsure:      fate == unknown,
 		})
 	}
 	return orphans, nil
+}
+
+func claimName(pod *unstructured.Unstructured) string {
+	volumes, _, _ := unstructured.NestedSlice(pod.Object, "spec", "volumes")
+	for _, v := range volumes {
+		v, _ := v.(map[string]any)
+		if name, _, _ := unstructured.NestedString(v, "persistentVolumeClaim", "claimName"); name != "" {
+			return name
+		}
+	}
+	return pod.GetLabels()[LabelPVC]
 }
 
 func creationTimestamp(pod *unstructured.Unstructured) time.Time {

@@ -1,5 +1,7 @@
 # Generic GVR Phase 5 — Metadata, Finalizers, Drift Implementation Plan
 
+> **Status: a plan of 2026-04-16, kept as a record.** Built. Descriptors of discovered kinds come from the server now (`internal/resource/discovery_descriptor.go`), and most panels are templates (`docs/BUILTIN_PANELS.md`). Do not carry it out again.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Three per-object features that apply to all GVRs:

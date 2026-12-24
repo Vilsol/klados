@@ -1,5 +1,5 @@
 import {describe, it, expect, vi, beforeEach} from "vitest";
-import {render, waitFor} from "@testing-library/svelte";
+import {fireEvent, render, screen, waitFor} from "@testing-library/svelte";
 import {tick} from "svelte";
 
 const {mockOpenPanelWindow, mockClosePanelWindow} = vi.hoisted(() => ({
@@ -25,14 +25,14 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/volumebrowserservice.js
   Stop: vi.fn().mockResolvedValue(undefined),
 }));
 
-vi.mock("@klados/ui", () => ({YAMLEditor: vi.fn()}));
+vi.mock("@klados/ui", async (original) => ({...(await original<typeof import("@klados/ui")>()), YAMLEditor: vi.fn()}));
 vi.mock("$lib/components/panels/LogsPanel.svelte", () => ({default: vi.fn()}));
 vi.mock("$lib/components/panels/TerminalPanel.svelte", () => ({default: vi.fn()}));
 vi.mock("$lib/components/panels/AggregateLogsPanel.svelte", () => ({default: vi.fn()}));
 
 import {Events} from "@wailsio/runtime";
 import BottomPanel from "$lib/components/BottomPanel.svelte";
-import {bottomPanelStore} from "$lib/stores/bottom-panel.svelte";
+import {bottomPanelStore, type PanelKind} from "$lib/stores/bottom-panel.svelte";
 
 function handlerFor(topic: string): (e: {data: string}) => void {
   const call = (Events.On as ReturnType<typeof vi.fn>).mock.calls.find((c) => c[0] === topic);
@@ -40,9 +40,9 @@ function handlerFor(topic: string): (e: {data: string}) => void {
   return call[1];
 }
 
-function addPoppedOutTab(): string {
-  const id = bottomPanelStore.addTab({
-    kind: "logs",
+function addTab(kind: PanelKind): string {
+  return bottomPanelStore.addTab({
+    kind,
     resourceKind: "Pod",
     resourceName: "mypod",
     ctxName: "ctx",
@@ -51,6 +51,10 @@ function addPoppedOutTab(): string {
     name: "mypod",
     obj: {},
   });
+}
+
+function addPoppedOutTab(): string {
+  const id = addTab("logs");
   bottomPanelStore.popOut(id);
   return id;
 }
@@ -62,6 +66,16 @@ describe("BottomPanel pop-in", () => {
     mockOpenPanelWindow.mockClear();
     mockClosePanelWindow.mockClear();
     (Events.On as ReturnType<typeof vi.fn>).mockClear();
+  });
+
+  it("keeps the tab when its window cannot be opened", async () => {
+    const id = addPoppedOutTab();
+    bottomPanelStore.popIn(id);
+    mockOpenPanelWindow.mockRejectedValueOnce(new Error("no window"));
+    const {container} = render(BottomPanel);
+    await fireEvent.click(container.querySelector('[title="Pop out to window"]') as Element);
+    expect(mockOpenPanelWindow).toHaveBeenCalled();
+    await waitFor(() => expect(bottomPanelStore.visibleTabs.map((t) => t.id)).toContain(id));
   });
 
   it("closes the OS window when a tab pops back in", async () => {
@@ -124,5 +138,54 @@ describe("BottomPanel pop-in", () => {
 
     const init = emit.mock.calls.find((c) => String(c[0]).startsWith("panel:init:"));
     expect(init?.[1]).toMatchObject({container: "sidecar"});
+  });
+});
+
+describe("BottomPanel tabs", () => {
+  beforeEach(() => {
+    bottomPanelStore.tabs = [];
+    bottomPanelStore.activeTabId = null;
+    bottomPanelStore.collapsed = false;
+    mockOpenPanelWindow.mockClear();
+  });
+
+  it("keeps the shells of its tabs when it is collapsed", async () => {
+    const id = addTab("terminal");
+    render(BottomPanel);
+    const content = document.querySelector<HTMLElement>(`[data-panel-tab="${id}"]`);
+    await fireEvent.click(screen.getByRole("button", {name: "Collapse panel"}));
+    expect(content?.isConnected).toBe(true);
+    expect(content?.parentElement?.style.display).toBe("none");
+    await fireEvent.click(screen.getByRole("button", {name: "Expand panel"}));
+    expect(content?.parentElement?.style.display).toBe("");
+  });
+
+  it("a new version of a tab's object is the same tab, with nothing else changed", () => {
+    const id = addTab("logs");
+    const tab = bottomPanelStore.tabs[0];
+    bottomPanelStore.setObj(id, {metadata: {resourceVersion: "2"}});
+    bottomPanelStore.setKind(id, "terminal");
+    expect(bottomPanelStore.tabs[0]).toBe(tab);
+    expect(tab).toMatchObject({kind: "terminal", obj: {metadata: {resourceVersion: "2"}}});
+  });
+
+  it("asks before it moves a tab with shells, which end", async () => {
+    const id = addTab("terminal");
+    const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
+    render(BottomPanel);
+    document.querySelector(`[data-panel-tab="${id}"]`)?.append(Object.assign(document.createElement("div"), {className: "xterm"}));
+    await fireEvent.click(screen.getByRole("button", {name: "Pop out to window"}));
+    expect(ask).toHaveBeenCalledOnce();
+    expect(mockOpenPanelWindow).not.toHaveBeenCalled();
+    ask.mockReturnValue(true);
+    await fireEvent.click(screen.getByRole("button", {name: "Pop out to window"}));
+    expect(mockOpenPanelWindow).toHaveBeenCalledOnce();
+    ask.mockRestore();
+  });
+
+  it("does not offer a window for a volume browser that is still starting", () => {
+    addTab("terminal-pending");
+    render(BottomPanel);
+    expect(screen.queryByRole("button", {name: "Pop out to window"})).toBeNull();
   });
 });

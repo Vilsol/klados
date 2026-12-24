@@ -1,5 +1,5 @@
 import {describe, it, expect, beforeEach, afterEach, vi} from "vitest";
-import {render, screen, waitFor, cleanup} from "@testing-library/svelte";
+import {fireEvent, render, screen, waitFor, cleanup} from "@testing-library/svelte";
 import {tick} from "svelte";
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", () => ({
@@ -134,6 +134,39 @@ describe("CreateResourceDialog", () => {
     await waitFor(() => {
       expect(screen.getByText("Template")).toBeTruthy();
     });
+  });
+
+  it("asks before it drops what was written, and creates nothing on a read-only cluster", async () => {
+    vi.useRealTimers();
+    const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
+    clusterStore.isReadOnly = true;
+    try {
+      render(CreateResourceDialog, {props: {open: true, ctxName: "test-ctx", gvr: "core.v1.pods"}});
+      const el = () => document.querySelector(".cm-editor") as HTMLElement;
+      await waitFor(() => expect(el()).toBeTruthy());
+      const button = (text: string) => screen.getAllByRole("button").find((b) => b.textContent?.trim() === text) as HTMLButtonElement;
+      expect([button("Create").disabled, button("Check").disabled]).toEqual([true, false]);
+      expect(screen.getByText("Read-only: nothing is created")).toBeTruthy();
+
+      EditorView.findFromDOM(el())?.dispatch({changes: {from: 0, insert: "kind: Mine"}});
+      const taken = new KeyboardEvent("keydown", {key: "Escape", bubbles: true, cancelable: true});
+      const complete = (e: Event) => e.preventDefault();
+      const content = document.querySelector(".cm-content") as HTMLElement;
+      content.addEventListener("keydown", complete);
+      content.dispatchEvent(taken);
+      content.removeEventListener("keydown", complete);
+      expect(ask).not.toHaveBeenCalled();
+      content.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true, cancelable: true}));
+      await waitFor(() => expect(ask).toHaveBeenCalledOnce());
+      expect(screen.getByRole("heading", {name: /^Create Resource/})).toBeTruthy();
+      ask.mockReturnValue(true);
+      await fireEvent.click(button("Cancel"));
+      await waitFor(() => expect(screen.queryByRole("heading", {name: /^Create Resource/})).toBeNull());
+    } finally {
+      clusterStore.isReadOnly = false;
+      ask.mockRestore();
+      vi.useFakeTimers();
+    }
   });
 
   it("says of what was not tried that it can be created", async () => {

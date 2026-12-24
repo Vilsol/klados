@@ -1,5 +1,7 @@
 # The app shell on go-gui
 
+> **A spike of December 2026, kept as a record**; `mise run spike:check` still builds it. The shell of the product is `internal/ui/shell` and `internal/native/app`.
+
 The ordinary application around the four hard widgets: header, sidebar,
 tabs, routed pages, bottom panel, status bar, command palette, toasts,
 dialogs, settings, shortcuts, themes, pop-out windows and file dialogs,
@@ -14,7 +16,7 @@ feature table against today's app and the verdict are in
 |---|---|---|
 | `shell` | The client core, no toolkit and no klados: route parsing and history, contexts by id with connection state, per-context namespace selection, tabs persisted to session.json, bottom panel, sidebar tree from descriptors and discovery, toasts, confirmations, settings fields bound to config.json, theme tokens, the command registry (chords, overrides, conflicts, fuzzy palette). `Backend` is all it knows of klados; `Post` and `Changed` are all it knows of a toolkit | testza (tests) |
 | `shell/gogui` | The shell drawn with go-gui: `Shell`, `Pages` (the application's pages, one instance per tab, kept while the tab lives), the key bridge, overlays, the settings page | `shell`, go-gui |
-| `shell/demo` | `kbackend` (the Backend over klados' services through `spikes/nativeui/core`), `portal` (the XDG desktop portal client, copied from `cmd/portal_linux.go`), the pages hosting the other spikes' widgets, pop-outs, `SHELLTEST`, `cmd/a11yprobe` | klados, core, editor, terminal, pluginui, go-gui |
+| `shell/demo` | `kbackend` (the Backend over klados' services through `spikes/nativeui/core`), `portal` (the XDG desktop portal client, copied from what is `internal/desktop/portal/portal_linux.go` now), the pages hosting the other spikes' widgets, pop-outs, `SHELLTEST`, `cmd/a11yprobe` | klados, core, editor, terminal, pluginui, go-gui |
 | `shell/patches` | go-gui patches the shell adds to the list spike's two (`../gogui/patches`); `demo/build.sh` applies both sets | |
 
 ## Run

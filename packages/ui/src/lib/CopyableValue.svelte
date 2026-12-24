@@ -36,7 +36,7 @@
     transition-colors {flashing ? 'bg-accent/10' : ''} rounded px-0.5 -mx-0.5 {className}"
 >
   <span class="truncate">{#if children}{@render children()}{:else}{value}{/if}</span>
-  <span class="shrink-0 opacity-0 group-hover:opacity-60 transition-opacity">
+  <span class="shrink-0 opacity-0 group-hover:opacity-60 group-focus-visible:opacity-60 transition-opacity">
     {#if copied}
       <Check size={12} />
     {:else}

@@ -1,5 +1,7 @@
 import {fireEvent, render, screen} from "@testing-library/svelte";
 import {afterEach, describe, expect, it, vi} from "vitest";
+import {setRegistryLoaded} from "$lib/registry/loaded.svelte";
+import {columnStore} from "$lib/stores/columns.svelte";
 import {RealtimeClient} from "../client";
 import ViewEventStreamPage from "../components/ViewEventStreamPage.svelte";
 import {FakeScheduler, FakeServer, tick} from "./fake";
@@ -77,6 +79,18 @@ function ev(uid: string, type: string, reason: string, count = 1): Obj {
 }
 
 describe("ViewEventStreamPage", () => {
+  it("takes its columns once the descriptors are there", async () => {
+    const load = vi.spyOn(columnStore, "loadForGVR").mockResolvedValue(undefined);
+    const client = new RealtimeClient({transport: new FakeServer().transport, scheduler: new FakeScheduler(), random: () => 0.5});
+    clients.push(client);
+    render(ViewEventStreamPage, {params: {ctx: "kind"}, client});
+    expect(load).not.toHaveBeenCalled();
+    setRegistryLoaded();
+    await tick();
+    expect(load).toHaveBeenCalledWith("core.v1.events");
+    load.mockRestore();
+  });
+
   it("shows the newest events of a sorted view, narrows severity on the server and follows changes", async () => {
     const server = new FakeServer();
     const scheduler = new FakeScheduler();

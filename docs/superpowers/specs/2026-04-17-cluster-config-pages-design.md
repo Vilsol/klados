@@ -1,7 +1,8 @@
 # Cluster Config Pages
 
+> **Status: a design of 2026-04-17, kept as a record.** Built: `frontend/src/routes/settings/ClusterSettings.svelte`. A cluster is addressed by its context id now.
+
 **Date:** 2026-04-17
-**Status:** Design
 
 ## Goal
 

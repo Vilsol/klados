@@ -3,6 +3,7 @@
 package logstest
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -35,6 +36,8 @@ type Container struct {
 	Truncate bool
 	// Endless follows the chunks with lines until the client goes away.
 	Endless bool
+	// Init makes it an init container.
+	Init bool
 	// Open, if set, counts the container's log requests still being served.
 	Open *atomic.Int32
 }
@@ -63,6 +66,10 @@ func Connection(t *testing.T, containers map[string]Container) *cluster.Connecti
 			ObjectMeta: metav1.ObjectMeta{Name: Pod, Namespace: Namespace},
 		}
 		for _, name := range names {
+			if containers[name].Init {
+				pod.Spec.InitContainers = append(pod.Spec.InitContainers, corev1.Container{Name: name})
+				continue
+			}
 			pod.Spec.Containers = append(pod.Spec.Containers, corev1.Container{Name: name})
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -86,6 +93,13 @@ func Connection(t *testing.T, containers map[string]Container) *cluster.Connecti
 				Code:     http.StatusBadRequest,
 			})
 			return
+		}
+		if n, err := strconv.Atoi(q.Get("tailLines")); err == nil {
+			lines := bytes.SplitAfter(bytes.Join(chunks, nil), []byte("\n"))
+			if len(lines[len(lines)-1]) == 0 {
+				lines = lines[:len(lines)-1]
+			}
+			chunks = lines[max(len(lines)-n, 0):]
 		}
 		if c.Open != nil {
 			c.Open.Add(1)

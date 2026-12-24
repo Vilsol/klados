@@ -1,5 +1,7 @@
 # Native Helm Support — Implementation Plan
 
+> **Status: a plan of 2026-05-19, kept as a record.** Built on the server (`internal/helm`, `HelmService`): releases as a list, rollback, uninstall, test, values, manifest, notes, history. Of the pages only the list and the overview are there; the watch was replaced by `internal/helm/source.go`. Do not carry it out again.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add native Helm v4 support to klados: list Helm releases as a first-class virtual GVR (`helm.v1.releases`) with live watch, secret-aware detail panels, and lifecycle verbs (rollback, uninstall, test).

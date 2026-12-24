@@ -1,5 +1,7 @@
 # Native GPU UI for klados: research and spike
 
+> **Status: the research of December 2026, kept as a record.** The owner went on with go-gui. The client that came of it: [NATIVE_PORT_PLAN.md](NATIVE_PORT_PLAN.md), and what it has: [NATIVE_PARITY.md](NATIVE_PARITY.md).
+
 Checked 14 December 2026. Spikes: `spikes/nativeui/` (README there for how to
 run them). Owner's input: the report "Discord Phoenix and Go" (12 December
 2026, transcribed in `docs/audit/native-ui-owner-report.md`, not tracked).

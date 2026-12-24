@@ -1,5 +1,7 @@
 # Contextual Autocomplete
 
+> **Status: a design of 2026-04-12, kept as a record.** Built, and removed on 2026-12-14 with the old list (`docs/DEFAULT_ENGINE_PLAN.md`, decision 11). Nothing of it is left.
+
 ## Summary
 
 When enabled (default: on), autocomplete suggestions in the resource list search bar reflect only items matching already-committed filter chips, rather than the entire unfiltered item list.

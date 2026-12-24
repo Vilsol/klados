@@ -1,5 +1,7 @@
 # Resource Relationships
 
+> **Status: a design of April 2026, built, kept as a record.** The column is `ControlledByColumn` (`internal/resource/builtin.go`), computed on the server. Two things came later: the whole owner chain in the overview (`OwnerChain.svelte`), and the way down, the Related tab (`LiveRelatedPanel.svelte`).
+
 ## Context
 
 Users navigating resources in Klados need to understand ownership chains — e.g., which ReplicaSet controls a Pod, which Deployment controls that ReplicaSet. This feature adds a generic "Controlled By" mechanism driven entirely by `metadata.ownerReferences`, with no per-resource-type special casing.
