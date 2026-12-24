@@ -165,6 +165,9 @@ func (r *Reader) pumped() <-chan Ref {
 	return out
 }
 
+// Step draws a frame, 20 ms after the last one by the clock of the window.
+func (r *Reader) Step() { r.step() }
+
 func (r *Reader) step() {
 	r.w.TestStep(frame)
 	time.Sleep(time.Millisecond)

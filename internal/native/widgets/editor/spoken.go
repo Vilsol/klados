@@ -60,25 +60,9 @@ func (s spoken) Changed() []gui.A11yTextChange {
 	return []gui.A11yTextChange{{At: c.At, Removed: c.Removed, Inserted: c.Inserted, Old: c.Old, New: c.New}}
 }
 
-// says describes the text: all of it to who comes to it, and then what cannot be
-// heard of the line that the caret is on. A screen reader says that when it
-// changes, so it has nothing that is new with every step.
-func (e *Editor) says() string {
-	line := e.S.Doc.Text().LineOf(e.S.Doc.Primary().Head)
-	if p := e.problemOn(line); p != nil {
-		return title(p.Severity.String()) + ": " + core.Brief(p.Message)
-	}
-	if e.focused && e.S.Doc.Version() != e.cameTo {
-		switch {
-		case e.S.Folded(line):
-			return strconv.Itoa(e.S.Hides(line)) + " lines folded"
-		case line < len(e.lines) && e.lines[line].Old == 0 && e.lines[line].New > 0:
-			return "Added"
-		case line < len(e.lines) && e.lines[line].New == 0 && e.lines[line].Old > 0:
-			return "Removed"
-		}
-		return ""
-	}
+// says describes the text: first what cannot be heard of the line that the caret
+// is on.
+func (e *Editor) says(here string) string {
 	says := strconv.Itoa(e.S.Doc.Text().Lines()) + " lines"
 	if e.lines != nil {
 		says = Counted(e.lines)
@@ -86,7 +70,38 @@ func (e *Editor) says() string {
 	if e.editable {
 		says += ". Escape, then Tab, leaves the text"
 	}
+	if here != "" {
+		return here + ". " + says
+	}
 	return says
+}
+
+// here is what a user sees of the line that the caret is on and does not hear when
+// it is read: what is wrong with it, that lines are folded under it, or whose it is
+// in a comparison.
+func (e *Editor) here() string {
+	line := e.S.Doc.Text().LineOf(e.S.Doc.Primary().Head)
+	if p := e.problemOn(line); p != nil {
+		return title(p.Severity.String()) + ": " + core.Brief(p.Message)
+	}
+	switch {
+	case e.S.Folded(line):
+		return strconv.Itoa(e.S.Hides(line)) + " lines folded"
+	case line >= len(e.lines):
+	case e.lines[line].Old == 0 && e.lines[line].New > 0:
+		return "Added"
+	case e.lines[line].New == 0 && e.lines[line].Old > 0:
+		return "Removed"
+	}
+	return ""
+}
+
+// tellHere has a screen reader say here when that changes under the user's hands.
+func (e *Editor) tellHere(w *gui.Window, here string) {
+	if here != e.told && e.focused && e.toldIn {
+		w.Announce(here)
+	}
+	e.told, e.toldIn = here, e.focused
 }
 
 func title(s string) string { return string(s[0]-'a'+'A') + s[1:] }

@@ -4,6 +4,7 @@ button "Paste in place of the text"
 text "Objects without a namespace go to default."
 scrollbar "Scroll up and down"
 scrollbar "Scroll sideways"
+text "Line 1, column 1"
 text "1:1"
 button "Cancel"
 button "Check, and see what would change" (there is nothing in it yet) disabled selected

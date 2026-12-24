@@ -41,7 +41,7 @@ var roles = map[string]gui.AccessRole{
 	"button": gui.AccessRoleButton, "radio": gui.AccessRoleRadioButton, "radiogroup": gui.AccessRoleRadioGroup, "switch": gui.AccessRoleSwitchToggle, "checkbox": gui.AccessRoleCheckbox, "combobox": gui.AccessRoleComboBox, "dialog": gui.AccessRoleDialog,
 	"grid": gui.AccessRoleGrid, "gridcell": gui.AccessRoleGridCell, "group": gui.AccessRoleGroup, "heading": gui.AccessRoleHeading, "image": gui.AccessRoleImage, "item": gui.AccessRoleListItem,
 	"link": gui.AccessRoleLink, "list": gui.AccessRoleList, "menu": gui.AccessRoleMenu, "menuitem": gui.AccessRoleMenuItem,
-	"scrollbar": gui.AccessRoleScrollBar, "slider": gui.AccessRoleSlider, "splitter": gui.AccessRoleSplitter, "tab": gui.AccessRoleTabItem, "text": gui.AccessRoleStaticText, "textarea": gui.AccessRoleTextArea,
+	"scrollbar": gui.AccessRoleScrollBar, "slider": gui.AccessRoleSlider, "splitter": gui.AccessRoleSplitter, "tab": gui.AccessRoleTabItem, "text": gui.AccessRoleStaticText, "terminal": gui.AccessRoleTerminal, "textarea": gui.AccessRoleTextArea,
 	"textbox": gui.AccessRoleTextField, "toolbar": gui.AccessRoleToolbar, "tree": gui.AccessRoleTree, "treeitem": gui.AccessRoleTreeItem,
 }
 

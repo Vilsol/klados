@@ -34,9 +34,11 @@ func TestSpoken_TheTextWithItsFolds(t *testing.T) {
 	r.key(gui.KeyLeftBracket, gui.ModCtrl|gui.ModShift)
 	folded := "kind: Pod\nmetadata:\nspec:\n"
 	testza.AssertContains(t, text.Text(0, -1), folded)
-	testza.AssertEqual(t, "9 lines folded", x.Hear("object:property-change:accessible-description").Any)
 	gone := x.Hear("object:text-changed:delete")
 	testza.AssertContains(t, gone.Any, "  annotations:\n    note: 'héllo wörld'")
+
+	testza.AssertEqual(t, "9 lines folded", x.Hear("object:announcement").Any)
+	testza.AssertEqual(t, "9 lines folded. 24 lines", text.Description())
 
 	line, from, to := text.Around(strings.Index(object, "metadata"), readertest.Line)
 	testza.AssertEqual(t, "metadata:\n", line)
@@ -92,6 +94,7 @@ func TestSpoken_EditingAndErrors(t *testing.T) {
 	r.e.SetEditable(r.w, true)
 	x.Heard()
 	testza.AssertTrue(t, text.Is(readertest.Editable))
+	testza.AssertEqual(t, "3 lines. Escape, then Tab, leaves the text", text.Description())
 
 	r.key(gui.KeyEnd, gui.ModNone)
 	x.Heard()
@@ -102,9 +105,11 @@ func TestSpoken_EditingAndErrors(t *testing.T) {
 	testza.AssertTrue(t, text.Call("EditableText.InsertText", int32(8), "bad", int32(3))[0].(bool))
 	testza.AssertEqual(t, "a: 1é\nb:bad 2\n", r.e.S.Doc.Text().String())
 	testza.AssertEqual(t, 2, edits, "the owner hears of it as of typing")
-	testza.AssertEqual(t, "Error: bad is not a number", x.Hear("object:property-change:accessible-description").Any)
+	testza.AssertEqual(t, int32(0), x.Hear("object:property-change:accessible-description").Any, "it is not said twice")
+	testza.AssertEqual(t, "Error: bad is not a number", x.Hear("object:announcement").Any)
+	testza.AssertEqual(t, "Error: bad is not a number. 3 lines. Escape, then Tab, leaves the text", text.Description())
 	r.key(gui.KeyUp, gui.ModNone)
-	testza.AssertEqual(t, "", x.Hear("object:property-change:accessible-description").Any)
+	testza.AssertEqual(t, "3 lines. Escape, then Tab, leaves the text", text.Description())
 
 	r.key(gui.KeyZ, gui.ModCtrl)
 	testza.AssertEqual(t, "a: 1é\nb: 2\n", text.Text(0, -1))

@@ -413,15 +413,16 @@ diff --git a/gui/a11y_tree.go b/gui/a11y_tree.go
  }
  
  type liveNode struct {
-@@ -73,6 +80,7 @@ type a11y struct {
+@@ -73,6 +80,8 @@ type a11y struct {
  	prevLiveValues map[liveKey]string
  	nodes          []A11yNode // reused across frames
  	liveNodes      []liveNode // reused across frames
 +	inputs         map[string]*a11yInput
++	news           []string // to be announced
  	// dirty is set by updateLocked (any layout rebuild) and
  	// setFocusLocked (a real focus change — the focused index is part
  	// of the pushed snapshot but no layout rebuild accompanies it).
-@@ -128,8 +136,12 @@ func (w *Window) syncA11y() {
+@@ -128,8 +137,12 @@ func (w *Window) syncA11y() {
  		return
  	}
  	// The window clock, so TestStep paces the throttle (#1262).
@@ -430,12 +431,12 @@ diff --git a/gui/a11y_tree.go b/gui/a11y_tree.go
 +	listener, _ := w.nativePlatform.(a11yListener)
  	now := w.clockNow()
 -	if now.Sub(w.a11y.lastSync) < a11ySyncInterval {
-+	if now.Sub(w.a11y.lastSync) < a11ySyncInterval &&
++	if now.Sub(w.a11y.lastSync) < a11ySyncInterval && len(w.a11y.news) == 0 &&
 +		(listener == nil || !listener.A11yListening()) {
  		return
  	}
  	w.a11y.lastSync = now
-@@ -146,6 +158,8 @@ func (w *Window) syncA11y() {
+@@ -146,6 +159,8 @@ func (w *Window) syncA11y() {
  		&w.a11y.liveNodes,
  	)
  
@@ -444,7 +445,18 @@ diff --git a/gui/a11y_tree.go b/gui/a11y_tree.go
  	// An emptied tree still pushes (possibly zero nodes) so the native
  	// side clears its stale content instead of keeping it.
  	w.nativePlatform.A11ySync(w.a11y.nodes, len(w.a11y.nodes), focusedIdx)
-@@ -168,6 +182,42 @@ func (w *Window) syncA11y() {
+@@ -158,6 +173,10 @@ func (w *Window) syncA11y() {
+ 			}
+ 		}
+ 	}
++	for _, text := range w.a11y.news {
++		w.nativePlatform.A11yAnnounce(text)
++	}
++	w.a11y.news = w.a11y.news[:0]
+ 	// Update previous values.
+ 	if w.a11y.prevLiveValues == nil {
+ 		w.a11y.prevLiveValues = make(map[liveKey]string)
+@@ -168,6 +187,48 @@ func (w *Window) syncA11y() {
  	}
  }
  
@@ -475,19 +487,25 @@ diff --git a/gui/a11y_tree.go b/gui/a11y_tree.go
 +}
 +
 +// Announce has a screen reader say text, without moving to anything: news
-+// that a user who looks at the window sees by itself. Nothing happens if no
-+// screen reader runs. Main thread only.
++// that a user who looks at the window sees by itself. It comes after what the
++// next frame tells, such as that the caret moved, as that would cut it off.
++// Nothing happens if no screen reader runs. Main thread only.
 +// exportaudit:keep — caller-facing API
 +func (w *Window) Announce(text string) {
-+	if w.nativePlatform != nil && text != "" {
-+		w.nativePlatform.A11yAnnounce(text)
++	if text == "" || w.nativePlatform == nil {
++		return
++	}
++	w.a11y.news = append(w.a11y.news, text)
++	w.a11y.dirty = true
++	if !w.inFramePass.Load() {
++		w.markLayoutRefresh(refreshA11y)
 +	}
 +}
 +
  // a11yCollect recursively walks the layout tree and appends
  // nodes to the flat array. Returns the index of the focused
  // node, or -1 if not found.
-@@ -229,6 +279,7 @@ func a11yCollectDepth(
+@@ -229,6 +290,7 @@ func a11yCollectDepth(
  	value := ""
  	description := ""
  	var valueNum, valueMin, valueMax float32
@@ -495,7 +513,7 @@ diff --git a/gui/a11y_tree.go b/gui/a11y_tree.go
  	if s.a11Y != nil {
  		if s.a11Y.Label != "" {
  			label = s.a11Y.Label
-@@ -238,6 +289,7 @@ func a11yCollectDepth(
+@@ -238,6 +300,7 @@ func a11yCollectDepth(
  		valueNum = s.a11Y.ValueNum
  		valueMin = s.a11Y.ValueMin
  		valueMax = s.a11Y.ValueMax
@@ -503,7 +521,7 @@ diff --git a/gui/a11y_tree.go b/gui/a11y_tree.go
  	}
  	if label == "" {
  		label = shapeA11yLabel(s)
-@@ -261,6 +313,12 @@ func a11yCollectDepth(
+@@ -261,6 +324,12 @@ func a11yCollectDepth(
  		}
  	}
  
@@ -516,7 +534,7 @@ diff --git a/gui/a11y_tree.go b/gui/a11y_tree.go
  	*nodes = append(*nodes, A11yNode{
  		ID:          s.idKey(),
  		Focusable:   s.Focusable,
-@@ -277,6 +335,8 @@ func a11yCollectDepth(
+@@ -277,6 +346,8 @@ func a11yCollectDepth(
  		ValueMin:    valueMin,
  		ValueMax:    valueMax,
  		ParentIdx:   parentIdx,
@@ -525,7 +543,7 @@ diff --git a/gui/a11y_tree.go b/gui/a11y_tree.go
  	})
  
  	if focusID != "" && s.Focusable && s.idKey() == focusID {
-@@ -287,9 +347,15 @@ func a11yCollectDepth(
+@@ -287,9 +358,15 @@ func a11yCollectDepth(
  	// labels collide across regions and vanish on unlabeled values,
  	// and either case announced for the wrong region.
  	if state.Has(AccessStateLive) {
@@ -553,7 +571,16 @@ diff --git a/gui/backend/atspi/atspi_linux.go b/gui/backend/atspi/atspi_linux.go
  	focus  int32
  	title  string
  	active bool
-@@ -205,6 +206,9 @@ func (b *Bridge) Sync(nodes []gui.A11yNode, count, focusedIdx int) {
+@@ -80,6 +81,8 @@ type toldState struct {
+ type said struct {
+ 	name, description string
+ 	state             uint64
++	// forgotten: the client knows no description any more.
++	forgotten bool
+ }
+ 
+ // signal is an event on its way out.
+@@ -205,6 +208,9 @@ func (b *Bridge) Sync(nodes []gui.A11yNode, count, focusedIdx int) {
  	}
  }
  
@@ -563,7 +590,38 @@ diff --git a/gui/backend/atspi/atspi_linux.go b/gui/backend/atspi/atspi_linux.go
  // Destroy closes the AT-SPI2 bus connection.
  func (b *Bridge) Destroy() {
  	if b.stop != nil {
-@@ -284,6 +288,7 @@ func (b *Bridge) tell() {
+@@ -264,17 +270,27 @@ func (b *Bridge) tell() {
+ 			continue
+ 		}
+ 		now := b.said(&b.tree.things[i])
+-		if now == s {
++		if now.name == s.name && now.description == s.description && now.state == s.state {
+ 			continue
+ 		}
+-		was.things[id] = now
+ 		path := pathOf(id)
+ 		if now.name != s.name {
+ 			b.emit(signal{path: path, name: eventObject + "PropertyChange", detail: "accessible-name", any: now.name})
+ 		}
+-		if now.description != s.description {
++		switch {
++		case now.description == s.description || s.forgotten:
++		case b.nodes[b.tree.things[i].node].Text != nil:
++			// What describes a text may go with it and change all the time,
++			// as the number of its lines. Without the new value a client
++			// forgets the one it knows and says nothing, so that is told once
++			// until it asks again.
++			b.emit(signal{path: path, name: eventObject + "PropertyChange", detail: "accessible-description", any: int32(0)})
++			now.forgotten = true
++		default:
+ 			b.emit(signal{path: path, name: eventObject + "PropertyChange", detail: "accessible-description", any: now.description})
+ 		}
++		now.forgotten = now.forgotten || s.forgotten
++		was.things[id] = now
+ 		for bit, name := range stateNames {
+ 			if on := now.state>>bit&1 == 1; on != (s.state>>bit&1 == 1) {
+ 				b.emit(signal{path: path, name: eventObject + "StateChanged", detail: name, val1: flag(on), any: int32(0)})
+@@ -284,6 +300,7 @@ func (b *Bridge) tell() {
  	if focus != noThing {
  		b.emit(signal{path: pathOf(focus), name: eventObject + "StateChanged", detail: "focused", val1: 1, any: int32(0)})
  	}
@@ -587,7 +645,16 @@ diff --git a/gui/backend/atspi/atspi_other.go b/gui/backend/atspi/atspi_other.go
 diff --git a/gui/backend/atspi/methods_linux.go b/gui/backend/atspi/methods_linux.go
 --- a/gui/backend/atspi/methods_linux.go
 +++ b/gui/backend/atspi/methods_linux.go
-@@ -77,9 +77,25 @@ func (b *Bridge) export(conn *dbus.Conn) {
+@@ -3,8 +3,6 @@
+ package atspi
+ 
+ import (
+-	"maps"
+-
+ 	"github.com/go-gui-org/go-gui/gui"
+ 	"github.com/godbus/dbus/v5"
+ )
+@@ -77,9 +75,25 @@ func (b *Bridge) export(conn *dbus.Conn) {
  		ifaceAction:      b.action(),
  		ifaceApplication: {"GetLocale": func(uint32) (string, *dbus.Error) { return "", nil }},
  		ifaceProperties:  b.properties(),
@@ -613,7 +680,7 @@ diff --git a/gui/backend/atspi/methods_linux.go b/gui/backend/atspi/methods_linu
  }
  
  func (b *Bridge) accessible() map[string]any {
-@@ -126,8 +142,12 @@ func (b *Bridge) accessible() map[string]any {
+@@ -126,8 +140,12 @@ func (b *Bridge) accessible() map[string]any {
  	}
  }
  
@@ -628,7 +695,7 @@ diff --git a/gui/backend/atspi/methods_linux.go b/gui/backend/atspi/methods_linu
  }
  
  func (b *Bridge) interfaces(t *thing) []string {
-@@ -142,6 +162,12 @@ func (b *Bridge) interfaces(t *thing) []string {
+@@ -142,6 +160,12 @@ func (b *Bridge) interfaces(t *thing) []string {
  	if n.ValueMin != n.ValueMax {
  		all = append(all, ifaceValue)
  	}
@@ -641,7 +708,7 @@ diff --git a/gui/backend/atspi/methods_linux.go b/gui/backend/atspi/methods_linu
  	return all
  }
  
-@@ -222,7 +248,7 @@ var actionNames = map[int]string{
+@@ -222,7 +246,7 @@ var actionNames = map[int]string{
  func actionsOf(role gui.AccessRole) []int {
  	switch role {
  	case gui.AccessRoleNone, gui.AccessRoleDialog, gui.AccessRoleGroup, gui.AccessRoleHeading, gui.AccessRoleImage,
@@ -650,16 +717,24 @@ diff --git a/gui/backend/atspi/methods_linux.go b/gui/backend/atspi/methods_linu
  		return nil
  	case gui.AccessRoleSlider:
  		return []int{gui.A11yActionPress, gui.A11yActionIncrement, gui.A11yActionDecrement, gui.A11yActionConfirm, gui.A11yActionCancel}
-@@ -300,6 +326,9 @@ func (b *Bridge) property(t *thing, iface string) map[string]any {
+@@ -300,7 +324,16 @@ func (b *Bridge) property(t *thing, iface string) map[string]any {
  
  func (b *Bridge) properties() map[string]any {
  	all := func(m dbus.Message, iface string) (map[string]any, *dbus.Error) {
+-		return ask(b, m, func(t *thing) map[string]any { return maps.Clone(b.property(t, iface)) })
 +		if iface == ifaceText {
 +			return b.textProperties(m)
 +		}
- 		return ask(b, m, func(t *thing) map[string]any { return maps.Clone(b.property(t, iface)) })
++		return ask(b, m, func(t *thing) map[string]any {
++			if s := b.told.things[t.id]; s.forgotten && iface == ifaceAccessible {
++				s.description, s.forgotten = b.nodeOf(t).Description, false
++				b.told.things[t.id] = s
++			}
++			return b.property(t, iface)
++		})
  	}
  	return map[string]any{
+ 		"Get": func(m dbus.Message, iface, name string) (dbus.Variant, *dbus.Error) {
 diff --git a/gui/backend/atspi/roles_linux.go b/gui/backend/atspi/roles_linux.go
 --- a/gui/backend/atspi/roles_linux.go
 +++ b/gui/backend/atspi/roles_linux.go
@@ -1270,6 +1345,18 @@ diff --git a/gui/backend/web/a11y.go b/gui/backend/web/a11y.go
  }
  
  func (a *a11yState) init(doc js.Value, callback func(action, index int)) {
+diff --git a/gui/native_platform.go b/gui/native_platform.go
+--- a/gui/native_platform.go
++++ b/gui/native_platform.go
+@@ -234,6 +234,8 @@ type NativePrintParams struct {
+ // SetNativePlatform sets the native platform backend.
+ func (w *Window) SetNativePlatform(np NativePlatform) {
+ 	w.nativePlatform = np
++	// The next frame gives this one the tree, also if another had it.
++	w.a11y.initialized = false
+ 	// Replay the appearance subscription: FollowSystemAppearance and
+ 	// OnSystemAppearance are reachable before a backend attaches (in
+ 	// OnInit, or before backend.Run), where refreshAppearanceSubscription
 diff --git a/gui/shape.go b/gui/shape.go
 --- a/gui/shape.go
 +++ b/gui/shape.go

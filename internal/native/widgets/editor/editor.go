@@ -100,8 +100,10 @@ type Editor struct {
 
 	version uint64 // of all that is drawn, but for the session's own
 	focused bool
-	// cameTo is the version of the text when it got the keyboard.
-	cameTo uint64
+	// told is what tellHere said last, and toldIn whether the text had the
+	// keyboard then: who comes to it hears its description.
+	told   string
+	toldIn bool
 	// Where the text canvas is in the window, and its size, from the last layout.
 	x, y, width, height float32
 	// ownX and ownY is where the widget is.
@@ -265,7 +267,7 @@ func (e *Editor) View(w *gui.Window) gui.View {
 	e.window = w
 	e.setStyles(w)
 	if f := w.IsFocus(e.opt.ID); f != e.focused {
-		e.focused, e.cameTo = f, e.S.Doc.Version()
+		e.focused = f
 		e.version++
 		e.solid(w)
 	}
@@ -305,6 +307,8 @@ func (e *Editor) View(w *gui.Window) gui.View {
 	if !e.wrap {
 		content = append(content, e.hbar.View(e.c, e.drawn))
 	}
+	here := e.here()
+	e.tellHere(w, here)
 	state := gui.AccessStateReadOnly
 	if e.editable {
 		state = 0
@@ -318,7 +322,7 @@ func (e *Editor) View(w *gui.Window) gui.View {
 		Clip: true, Color: e.c.Bg,
 		A11YRole:    gui.AccessRoleTextArea,
 		A11YState:   state,
-		A11YCfg:     gui.A11YCfg{A11YLabel: e.opt.Label, A11YDescription: e.says()},
+		A11YCfg:     gui.A11YCfg{A11YLabel: e.opt.Label, A11YDescription: e.says(here)},
 		A11YText:    spoken{e},
 		OnKeyDown:   e.onKey,
 		OnChar:      e.onChar,
