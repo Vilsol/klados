@@ -61,6 +61,15 @@ func withWidgets(a *app) {
 	a.awaitKind("shop.example.com.v1.widgets")
 }
 
+func TestNamespaces(t *testing.T) {
+	a := connected(t, realapi.Admin)
+	ns := a.namespace()
+	names, err := a.App.ClusterManager().ListNamespaces(a.ctx, a.id)
+	must(t, err)
+	testza.AssertContains(t, names, "default")
+	testza.AssertContains(t, names, ns)
+}
+
 // Every kind that the API server lists opens as a list, and is told from those
 // that it only answers questions with.
 func TestEveryKindLoads(t *testing.T) {
