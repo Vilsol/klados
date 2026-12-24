@@ -82,6 +82,7 @@ class DescriptorRegistry {
           kind: d.kind ?? "",
           gvr,
           clusterScoped: d.clusterScoped ?? false,
+          isVirtual: d.isVirtual,
           columns: (d.columns ?? []).map((c) => ({
             name: c.name ?? "",
             expr: c.expr ?? "",

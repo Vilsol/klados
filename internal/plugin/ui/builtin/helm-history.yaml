@@ -113,9 +113,8 @@ dialogs:
           paged: true
           columns:
             - {label: What happens, value: {badge: row.what, tone: "{'Create': 'ok', 'Change': 'info', 'Delete': 'error'}[?row.what].orValue('neutral')"}}
-            - {label: Kind, value: row.kind}
-            - {label: Name, value: {text: row.name, maxLines: 0}}
             - {label: Namespace, value: row.namespace}
+            - {label: Object, value: {text: "row.kind + '/' + row.name", maxLines: 0}}
       - when: size(data.plan.changes) > 0
         let:
           now: "data.hidden.texts.manifest[?string(data.plan.from)].orValue('')"

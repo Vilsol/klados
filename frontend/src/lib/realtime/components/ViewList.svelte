@@ -125,7 +125,8 @@
   let deleteTarget = $state<{namespace: string; name: string} | null>(null);
   let confirmOpen = $state(false);
 
-  const canMutate = $derived(clusterStore.canMutate());
+  // Helm releases, which klados makes of Secrets, are changed on their page.
+  const canMutate = $derived(clusterStore.canMutate() && !(registryLoaded() && descriptorRegistry.get(gvr).isVirtual));
   const isPod = $derived(gvr === "core.v1.pods");
   const canViewLogs = $derived(isPod || POD_OWNER_GVRS.has(gvr));
   const canOpenTerminal = $derived(isPod && canMutate);

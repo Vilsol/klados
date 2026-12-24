@@ -9,13 +9,10 @@
           {"role":"button","name":"What happens"}
         ]},
         {"role":"columnheader","sort":"none","children":[
-          {"role":"button","name":"Kind"}
-        ]},
-        {"role":"columnheader","sort":"none","children":[
-          {"role":"button","name":"Name"}
-        ]},
-        {"role":"columnheader","sort":"none","children":[
           {"role":"button","name":"Namespace"}
+        ]},
+        {"role":"columnheader","sort":"none","children":[
+          {"role":"button","name":"Object"}
         ]}
       ]},
       {"role":"row","children":[
@@ -23,13 +20,10 @@
           "Change"
         ]},
         {"role":"gridcell","children":[
-          "Deployment"
-        ]},
-        {"role":"gridcell","children":[
-          "web"
-        ]},
-        {"role":"gridcell","children":[
           "shop"
+        ]},
+        {"role":"gridcell","children":[
+          "Deployment/web"
         ]}
       ]},
       {"role":"row","children":[
@@ -37,13 +31,10 @@
           "Create"
         ]},
         {"role":"gridcell","children":[
-          "Service"
-        ]},
-        {"role":"gridcell","children":[
-          "web-old"
-        ]},
-        {"role":"gridcell","children":[
           "shop"
+        ]},
+        {"role":"gridcell","children":[
+          "Service/web-old"
         ]}
       ]},
       {"role":"row","children":[
@@ -51,13 +42,10 @@
           "Delete"
         ]},
         {"role":"gridcell","children":[
-          "Ingress"
-        ]},
-        {"role":"gridcell","children":[
-          "web"
-        ]},
-        {"role":"gridcell","children":[
           "shop"
+        ]},
+        {"role":"gridcell","children":[
+          "Ingress/web"
         ]}
       ]},
       {"role":"row","children":[
@@ -65,13 +53,10 @@
           "Keep"
         ]},
         {"role":"gridcell","children":[
-          "PersistentVolumeClaim"
-        ]},
-        {"role":"gridcell","children":[
-          "web-data"
-        ]},
-        {"role":"gridcell","children":[
           "shop"
+        ]},
+        {"role":"gridcell","children":[
+          "PersistentVolumeClaim/web-data"
         ]}
       ]}
     ]},

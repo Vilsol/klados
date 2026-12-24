@@ -74,7 +74,7 @@ func (s *Shell) LockedIn(id cluster.ContextID, gvr string) string {
 		return why
 	}
 	if gvr == helm.VirtualGVR {
-		return "klados only shows Helm releases"
+		return "a Helm release is rolled back and uninstalled on its own page"
 	}
 	return ""
 }

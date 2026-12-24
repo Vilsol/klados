@@ -291,7 +291,7 @@ use. Those in bold came with this file.
 
 | Found | Now |
 |---|---|
-| The list of Helm releases could not be reached: discovery does not know it, and the palette had only the kinds of the sidebar | In the palette, with overview and YAML. Nothing offers to change a release, as nothing here could (a delete would have been answered with "not found" and counted as already gone); the web's list still offers it |
+| The list of Helm releases could not be reached: discovery does not know it, and the palette had only the kinds of the sidebar | In the palette. Its page has the tabs of the web app (values, manifest, notes, history, resources, hooks), rolls it back, uninstalls it and runs its tests. The list offers to delete none: Helm uninstalls it |
 | Kinds that the sidebar leaves out, such as Endpoints, could not be reached either | In the palette |
 | A plugin's command did not say which cluster it is about | Its row names it |
 | The YAML of an object could not stay on screen beside others | A tab of the bottom panel |

@@ -4167,6 +4167,7 @@ async function releaseChecks(browser) {
         return names.length === 1 && names[0].includes("broken");
       });
       assert(!(await page.getByTitle("Create resource").count()), "a release can be created");
+      assert(!(await page.getByRole("button", {name: "Delete broken"}).count()), "the list deletes a release, which only Helm can");
     });
 
     await check("the page of a Helm release says what it is, and its tabs what it has", async () => {

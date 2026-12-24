@@ -6137,11 +6137,11 @@ detailTab "History"
     input "Wait until its workloads are ready, at most 5 minutes": toggle
     input "Do not run its hooks": toggle
     text: Makes revision 5 of what revision 2 was. 7 objects of the chart stay as they are.
-    table "What happens to its objects (4)": What happens | Kind | Name | Namespace
-      row: Change (info) | Deployment | web | shop
-      row: Create (ok) | Service | web-old | shop
-      row: Delete (error) | Ingress | web | shop
-      row: Keep | PersistentVolumeClaim | web-data | shop
+    table "What happens to its objects (4)": What happens | Namespace | Object
+      row: Change (info) | shop | Deployment/web
+      row: Create (ok) | shop | Service/web-old
+      row: Delete (error) | shop | Ingress/web
+      row: Keep | shop | PersistentVolumeClaim/web-data
     section "The changes"
       diff: Now: revision 4 → Revision 2
         before
@@ -6603,10 +6603,10 @@ detailTab "Overview"
     input "Keep its history, to roll back to later": toggle
     input "Do not run its hooks": toggle
     text: Deletes 2 objects of the cluster, and what they own. What an object has stored outside of the chart, such as the claims of a StatefulSet, stays.
-    table "What happens to its objects (3)": What happens | Kind | Name | Namespace
-      row: Delete (error) | Deployment | web | shop
-      row: Delete (error) | ClusterRole | web | —
-      row: Keep (ok) | PersistentVolumeClaim | web-data | shop
+    table "What happens to its objects (3)": What happens | Namespace | Object
+      row: Delete (error) | shop | Deployment/web
+      row: Delete (error) | — | ClusterRole/web
+      row: Keep (ok) | shop | PersistentVolumeClaim/web-data
     text: Helm keeps 1 object, as the chart says.
     text: Runs its hooks: Job web-cleanup.
     button "Uninstall": command

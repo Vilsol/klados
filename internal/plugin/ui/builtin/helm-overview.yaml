@@ -109,9 +109,8 @@ dialogs:
                 paged: true
                 columns:
                   - {label: What happens, value: {badge: row.what, tone: "row.what == 'Delete' ? 'error' : 'ok'"}}
-                  - {label: Kind, value: row.kind}
-                  - {label: Name, value: {text: row.name, maxLines: 0}}
                   - {label: Namespace, value: row.namespace}
+                  - {label: Object, value: {text: "row.kind + '/' + row.name", maxLines: 0}}
             - when: data.plan.kept > 0
               text: "Helm keeps ${plural(data.plan.kept, 'object')}, as the chart says."
               tone: neutral

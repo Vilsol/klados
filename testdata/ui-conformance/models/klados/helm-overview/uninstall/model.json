@@ -33,22 +33,15 @@
                 "sortable": true
               },
               {
-                "id": "kind",
-                "label": "Kind",
-                "align": "start",
-                "width": "auto",
-                "sortable": true
-              },
-              {
-                "id": "name",
-                "label": "Name",
-                "align": "start",
-                "width": "auto",
-                "sortable": true
-              },
-              {
                 "id": "namespace",
                 "label": "Namespace",
+                "align": "start",
+                "width": "auto",
+                "sortable": true
+              },
+              {
+                "id": "object",
+                "label": "Object",
                 "align": "start",
                 "width": "auto",
                 "sortable": true
@@ -66,19 +59,14 @@
                   },
                   {
                     "t": "text",
-                    "text": "Deployment",
-                    "sort": "Deployment"
-                  },
-                  {
-                    "t": "text",
-                    "text": "web",
-                    "maxLines": 0,
-                    "sort": "web"
-                  },
-                  {
-                    "t": "text",
                     "text": "shop",
                     "sort": "shop"
+                  },
+                  {
+                    "t": "text",
+                    "text": "Deployment/web",
+                    "maxLines": 0,
+                    "sort": "Deployment/web"
                   }
                 ]
               },
@@ -93,19 +81,14 @@
                   },
                   {
                     "t": "text",
-                    "text": "ClusterRole",
-                    "sort": "ClusterRole"
-                  },
-                  {
-                    "t": "text",
-                    "text": "web",
-                    "maxLines": 0,
-                    "sort": "web"
-                  },
-                  {
-                    "t": "text",
                     "state": "empty",
                     "empty": "—"
+                  },
+                  {
+                    "t": "text",
+                    "text": "ClusterRole/web",
+                    "maxLines": 0,
+                    "sort": "ClusterRole/web"
                   }
                 ]
               },
@@ -120,19 +103,14 @@
                   },
                   {
                     "t": "text",
-                    "text": "PersistentVolumeClaim",
-                    "sort": "PersistentVolumeClaim"
-                  },
-                  {
-                    "t": "text",
-                    "text": "web-data",
-                    "maxLines": 0,
-                    "sort": "web-data"
-                  },
-                  {
-                    "t": "text",
                     "text": "shop",
                     "sort": "shop"
+                  },
+                  {
+                    "t": "text",
+                    "text": "PersistentVolumeClaim/web-data",
+                    "maxLines": 0,
+                    "sort": "PersistentVolumeClaim/web-data"
                   }
                 ]
               }
