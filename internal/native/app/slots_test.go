@@ -48,7 +48,7 @@ func kitted(t testing.TB, writes bool) (*user, *uitest.Cluster) {
 	u.click("item", "prod")
 	u.sees("group", "Kit notice") // which moves the list
 	u.click("button", "Name")
-	u.wait("item", pod(0), "in view", func(h thing) bool { return !h.hidden })
+	u.seesRows(0, pod) // sorted, after which they stay
 	return u, m.Clusters["prod"]
 }
 
