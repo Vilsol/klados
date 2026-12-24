@@ -112,6 +112,13 @@ func fieldValue(obj map[string]any, field string) any {
 	return nil
 }
 
+// Without takes fields out of obj, which it changes: those of others, by the names
+// that a FieldConflict has for them. What it returns is what is to be applied.
+func Without(gvr string, obj map[string]any, fields []string) (map[string]any, error) {
+	obj = asStored(gvr, obj)
+	return obj, leaveOut(obj, fields)
+}
+
 // leaveOut takes fields out of obj. One that is not there is an error.
 func leaveOut(obj map[string]any, fields []string) error {
 	paths := make([][]string, len(fields))

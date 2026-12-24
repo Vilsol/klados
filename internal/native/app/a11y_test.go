@@ -233,7 +233,13 @@ func TestAccessibility_Dialogs(t *testing.T) {
 	u.press("Ctrl+O")
 	u.sees("dialog", "Apply a manifest to prod")
 	u.says("apply", "", "")
-	u.press("Escape", "Escape") // out of the text, and out of the dialog
+	m.Clusters["prod"].Others(t, "/api/v1/namespaces/ns-000/configmaps/web", "{apiVersion: v1, kind: ConfigMap, metadata: {name: web, namespace: ns-000}, data: {size: '5', mode: slow}}", map[string]string{"data.size": "hpa", "data.more": "argocd"})
+	u.desk.clipboard = "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: web, namespace: ns-000}\ndata: {size: '3', more: x}\n"
+	u.press("Ctrl+V", "Ctrl+Enter")
+	u.click("button", "ConfigMap ns-000/web: Take them over")
+	u.sees("group", "Apply 1 object to prod?")
+	u.says("apply-others", "dialog", "Apply a manifest to prod")
+	u.press("Escape", "Tab", "Enter")
 	u.press("Ctrl+N")
 	u.sees("dialog", "Create …")
 	u.types("config") // the synthetic cluster has its kinds in no order

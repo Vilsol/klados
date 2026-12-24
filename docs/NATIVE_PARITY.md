@@ -134,7 +134,7 @@ object that fills it, the conformance suite compares the models.
 | D13 | Settings: plugins | yes, as A27 | `pluginsettings.go` | `TestSettings_OfAPlugin` |
 | D13 | Settings: a cluster (read-only, TLS verification, which this client can only switch on, loading, Prometheus, namespaces, accent, removal) | yes, its name too | `settings.go` | `TestSettings_OfACluster`, `TestSettings_TLSVerification`, `TestCheck46`, `TestCheck56` |
 | D13 | Settings: volume browser | yes | `ui/prefs` | `TestSettings_WithTheKeyboardAlone`, `TestAskBeforeAHelperPodIsMade` |
-| D14 | Apply a manifest: text, file, clipboard | yes; tries it first and shows what would change | `draft.go`, `ui/manifest` | `TestApply*` |
+| D14 | Apply a manifest: text, file, clipboard | yes; tries it first and shows what would change. Fields that others manage are taken over, left out, or their object is, for each object or for all; the web app has one answer for all of them | `draft.go`, `draftothers.go`, `ui/manifest` | `TestApply*`, `TestAnswers_AreTheWebApps` |
 | D15 | Create an object from a template, with the form of a plugin | yes | `draft.go`, `draftform.go` | `TestCreate*` |
 | D16 | Volume browser | yes; the options of one pod from the menu of the claim, the palette, or each time if the settings say to ask | `volume.go`, `ui/volume`, `ui/prefs/once.go` | `TestBrowseAVolume`, `TestAskBeforeAHelperPodIsMade`, `TestBrowseAVolumeWithOtherOptions` |
 | D17 | Buttons, inputs, menus, dialogs | yes | `look`, go-gui | all of them |
