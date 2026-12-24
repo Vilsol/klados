@@ -101,13 +101,14 @@
   type DnDColumn = DataTableColumn & {id: string};
   // Initialize synchronously from props (not from the $derived mainColumns) so the first render
   // has populated body cells before the $effect below has fired.
-  const _initialPinnedSet = new Set(pinnedNames);
   let liveMainColumns = $state<DnDColumn[]>(
-    visibleColumns.filter((c) => !_initialPinnedSet.has(c.name)).map((c) => ({...c, id: c.name})),
+    untrack(() => visibleColumns.filter((c) => !pinnedNames.includes(c.name)).map((c) => ({...c, id: c.name}))),
   );
   $effect(() => {
     liveMainColumns = mainColumns.map((c) => ({...c, id: c.name}));
   });
+
+  const movable = $derived(!fixedColumns && !!onreorder);
 
   function handleDndConsider(e: CustomEvent<DndEvent<DnDColumn>>) {
     liveMainColumns = e.detail.items;
@@ -237,7 +238,7 @@
   }
 
   function autoFit(name: string) {
-    const cells = scrollContainer?.querySelectorAll(`[data-col="${name}"]`);
+    const cells = scrollContainer?.querySelectorAll(`[data-col="${CSS.escape(name)}"]`);
     if (!cells) return;
     onresize?.(name, measureColumnWidth(cells));
   }
@@ -256,7 +257,7 @@
       onclick={() => toggleSort(col.name)}
       onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleSort(col.name); } }}
       oncontextmenu={(e) => { e.preventDefault(); headerCtxMenu = {x: e.clientX, y: e.clientY, columnName: col.name}; }}
-      class="flex items-center gap-1 px-1 hover:text-fg transition-colors text-left w-full select-none {fixedColumns ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'} {compact ? 'py-1' : 'py-2'}"
+      class="flex items-center gap-1 px-1 hover:text-fg transition-colors text-left w-full select-none {movable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'} {compact ? 'py-1' : 'py-2'}"
     >
       {col.name}
       {#if sortState?.column === col.name}
@@ -316,7 +317,7 @@
             type: "table-columns",
             flipDurationMs: 150,
             dropTargetStyle: {outline: "2px dashed currentColor"},
-            dragDisabled: fixedColumns,
+            dragDisabled: !movable,
           }}
           onconsider={handleDndConsider}
           onfinalize={handleDndFinalize}
@@ -386,7 +387,7 @@
                 style="transform: translateY({row.start}px); height: {rowHeight}px;"
                 tabindex={onrowclick ? 0 : undefined}
                 onclick={() => onrowclick?.(item)}
-                onkeydown={(e) => { if (e.key === 'Enter') onrowclick?.(item) }}
+                onkeydown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onrowclick?.(item) }}
                 oncontextmenu={oncontextmenu ? (e) => { e.preventDefault(); e.stopPropagation(); oncontextmenu?.(e, item) } : undefined}
               >
                 <div
@@ -432,8 +433,8 @@
     y={menu.y}
     columnName={menu.columnName}
     isPinned={pinnedSet.has(menu.columnName)}
-    canPin={!fixedColumns}
-    canHide={!fixedColumns && menu.columnName !== "Name" && !pinnedSet.has(menu.columnName)}
+    canPin={!fixedColumns && !!onTogglePin}
+    canHide={!fixedColumns && !!onHideColumn && menu.columnName !== "Name" && !pinnedSet.has(menu.columnName)}
     onSort={(dir) => onsort?.(menu.columnName, dir)}
     onAutoFit={() => autoFit(menu.columnName)}
     onTogglePin={() => onTogglePin?.(menu.columnName)}

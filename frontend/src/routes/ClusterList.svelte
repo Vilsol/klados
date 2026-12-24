@@ -161,7 +161,7 @@
 
   onMount(() => {
     clusterStore.loadContexts();
-    GetColumnPrefs(PREFS_KEY).then((prefs) => applyPrefs(prefs));
+    GetColumnPrefs(PREFS_KEY).then(applyPrefs, () => applyPrefs(null));
   });
 
   $effect(() => {
@@ -179,8 +179,10 @@
   {visibleColumns}
   {sortState}
   compact={false}
-  loading={false}
-  emptyMessage="No clusters found. Import a kubeconfig to get started."
+  loading={!clusterStore.contextsLoaded && !clusterStore.contextsError}
+  emptyMessage={clusterStore.contextsError
+    ? `The clusters could not be read: ${clusterStore.contextsError}`
+    : "No clusters found. Import a kubeconfig to get started."}
   suffixGridCols={[rowActionsTrack(2)]}
   onsort={(col, dir) => { sortState = {column: col, direction: dir}; savePrefs() }}
   onresize={(col, width) => {
@@ -188,6 +190,11 @@
     allColumns = allColumns.map((e) => e.col.name === col ? {...e, col: {...e.col, width}} : e);
     debouncedSavePrefs();
   }}
+  onreorder={(names) => {
+    visibleColumns = names.flatMap((name) => visibleColumns.find((c) => c.name === name) ?? []);
+    savePrefs();
+  }}
+  onHideColumn={(name) => setColumnVisible(name, false)}
   onrowclick={handleRowClick}
 >
   {#snippet toolbar()}
