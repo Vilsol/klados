@@ -79,6 +79,14 @@ run = [
   { task = "load:plans" },
 ]
 
+# The first page of two clusters of 100k pods, their lists, and leaving them,
+# with the fake API servers in processes of their own; on two cores, 6 minutes.
+[tasks."load:cluster"]
+description = "Memory, CPU and time of the cluster page at 100k pods (not in ci)"
+depends = ["generate:proto", "ci:embed-placeholder"]
+env = { GOMAXPROCS = "2" }
+run = "go test -count=1 -run 'TestClusterPage$' -v -timeout 40m ./internal/realtime/loadtest -args -load -churn=100"
+
 # The load-plan profiles alone (docs/REALTIME_REDESIGN.md, section 22.14):
 # 100k pods in one full sweep and with metadata first, then 10k Helm release
 # Secrets with 50 KB payloads and 2k others. On half the cores.
