@@ -71,6 +71,9 @@ func (s *shared) apply(patch k8stesting.PatchActionImpl, dry bool) (bool, runtim
 	testza.AssertNoError(s.t, want.UnmarshalJSON(patch.GetPatch()))
 	data, _, _ := unstructured.NestedStringMap(want.Object, "data")
 	is, found := s.live[name]
+	if uid := want.GetUID(); uid != "" && !found { // as the API server says it (patcher.applyPatch)
+		return true, nil, k8serrors.NewConflict(schema.GroupResource{Resource: "configmaps"}, name, fmt.Errorf("uid mismatch: the provided object specified uid %s, and no existing object was found", uid))
+	}
 	if !found {
 		is = &unstructured.Unstructured{Object: map[string]any{"apiVersion": "v1", "kind": s.kind}}
 		is.SetName(name)
@@ -270,6 +273,33 @@ func TestApplyManifest_ChangedWhileItIsSent(t *testing.T) {
 	_, says = s.apply1(text, services.ManifestAnswer{Ticket: r.Objects[0].Ticket})
 	testza.AssertEqual(t, []string{"0 web configured"}, says)
 	testza.AssertEqual(t, []string{"web"}, s.sent)
+}
+
+// The object is deleted after the question. Without its fields it would be made, with
+// the defaults of the cluster for them.
+func TestApplyManifest_DeletedSinceItWasAsked(t *testing.T) {
+	const gone = "web it was deleted since klados asked, and is not made again without the fields that were left out; apply it again to make it with all of them"
+	for _, late := range []bool{false, true} {
+		s := newShared(t, "ConfigMap")
+		s.has("web", "size", "5", "hpa")
+		text := s.text("web size: '3', mode: fast", "other a: b")
+		r, _ := s.apply1(text)
+		if remove := func() { delete(s.live, "web"); delete(s.managers, "web") }; late {
+			s.before = remove // while it is sent
+		} else {
+			remove()
+		}
+		answer := services.ManifestAnswer{Left: []string{"data.size"}}
+		_, says := s.apply1(text, answer)
+		testza.AssertEqual(t, []string{"0 " + gone, "1 other created"}, says)
+		testza.AssertEqual(t, []string{"other"}, s.sent)
+
+		// Taken over, it is made as it is in the text.
+		s.before = func() {}
+		_, says = s.apply1(text, services.ManifestAnswer{Ticket: r.Objects[0].Ticket})
+		testza.AssertEqual(t, []string{"0 web created", "1 other unchanged"}, says)
+		testza.AssertEqual(t, "3", s.value("web", "size"))
+	}
 }
 
 // The values of a Secret are in no question, and still count.
