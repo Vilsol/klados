@@ -139,7 +139,7 @@ func (c *overlapConn) WriteMessage(_ int, _ []byte) error {
 
 func TestHandleConn_SerializesWrites(t *testing.T) {
 	s := newTestStreamer(&fakeProvider{conn: fakeConn()})
-	stream := &Stream{pod: Pod{"ctx1", "ns", "pod"}, opts: LogOptions{Container: "app"}, cancel: func() {}, buf: make(chan Piece, logBufSize)}
+	stream := &Stream{pod: Pod{"ctx1", "ns", "pod"}, opts: LogOptions{Container: "app"}, parent: t.Context(), cancel: func() {}, stop: func() {}, buf: make(chan Piece, logBufSize)}
 	s.streams["id"] = stream
 
 	conn := &overlapConn{reads: make(chan []byte)}
@@ -167,6 +167,7 @@ type recordedFrame struct {
 	data        []byte
 }
 
+// recordingConn is a client that goes once it has heard the end.
 type recordingConn struct {
 	mu     sync.Mutex
 	frames []recordedFrame
@@ -174,9 +175,7 @@ type recordingConn struct {
 }
 
 func newRecordingConn(t *testing.T) *recordingConn {
-	c := &recordingConn{closed: make(chan struct{})}
-	t.Cleanup(func() { close(c.closed) })
-	return c
+	return &recordingConn{closed: make(chan struct{})}
 }
 
 func (c *recordingConn) ReadMessage() (int, []byte, error) {
@@ -188,6 +187,9 @@ func (c *recordingConn) WriteMessage(messageType int, data []byte) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.frames = append(c.frames, recordedFrame{messageType, slices.Clone(data)})
+	if string(data) == `{"type":"eof"}` {
+		close(c.closed)
+	}
 	return nil
 }
 
