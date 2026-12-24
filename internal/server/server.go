@@ -68,6 +68,9 @@ type Options struct {
 	// localhost and the hosts of AllowedOrigins. Another site can point a name
 	// of its own here, but neither an address nor localhost.
 	KnownHostsOnly bool
+	// AllowedHosts are more names to answer to, without port. With any of them it is
+	// KnownHostsOnly.
+	AllowedHosts []string
 	// AuthToken, when set, is required on every request: as the TokenParam
 	// query parameter on a window's first load, which stores it in a cookie,
 	// or as that cookie on everything after.
@@ -172,7 +175,7 @@ func (s *Server) Start(ctx context.Context) error {
 	if s.opts.LoopbackOnly {
 		handler = s.loopbackOnly(handler)
 	}
-	if s.opts.KnownHostsOnly {
+	if s.opts.KnownHostsOnly || len(s.opts.AllowedHosts) > 0 {
 		handler = s.knownHostsOnly(handler)
 	}
 	if useTLS {
@@ -444,7 +447,7 @@ func (s *Server) knownHostsOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !s.hostKnown(r.Host) {
 			slox.Warn(s.ctx, "rejected request for unknown host", "host", r.Host, "path", r.URL.Path)
-			http.Error(w, "host not allowed: klados serves this computer only; behind a proxy, name its address with --allowed-origin", http.StatusForbidden)
+			http.Error(w, "host not allowed: klados does not answer to this name; name the address of a proxy with --allowed-origin, or another name of this klados with --allowed-host", http.StatusForbidden)
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -453,7 +456,8 @@ func (s *Server) knownHostsOnly(next http.Handler) http.Handler {
 
 func (s *Server) hostKnown(hostport string) bool {
 	host := (&url.URL{Host: hostport}).Hostname()
-	if net.ParseIP(host) != nil || strings.EqualFold(host, "localhost") {
+	is := func(name string) bool { return strings.EqualFold(name, host) }
+	if net.ParseIP(host) != nil || is("localhost") || slices.ContainsFunc(s.opts.AllowedHosts, is) {
 		return true
 	}
 	return slices.ContainsFunc(s.opts.AllowedOrigins, func(allowed string) bool {
@@ -461,7 +465,7 @@ func (s *Server) hostKnown(hostport string) bool {
 			return true
 		}
 		u, err := url.Parse(allowed)
-		return err == nil && u.Hostname() != "" && strings.EqualFold(u.Hostname(), host)
+		return err == nil && u.Hostname() != "" && is(u.Hostname())
 	})
 }
 

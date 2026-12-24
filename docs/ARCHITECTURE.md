@@ -112,7 +112,7 @@ Serves every list, the detail views and plugin watches (spec: [REALTIME_REDESIGN
 | | Desktop app | `klados serve` |
 |---|---|---|
 | Address | `127.0.0.1`, a random port | `--addr`, default `127.0.0.1:8080` |
-| Who may call | requests to that loopback address with the token of this launch | whoever reaches it: klados has no login of its own, put one in front. On loopback only requests for an address, `localhost` or the host of an `--allowed-origin` |
+| Who may call | requests to that loopback address with the token of this launch | whoever reaches it: klados has no login of its own, put one in front. On loopback, and anywhere with `--allowed-host`, only requests for an address, `localhost`, or the host of an `--allowed-host` or `--allowed-origin` |
 | Port-forwards | yes | no: they would listen on the server |
 | File dialogs, OS windows | native (`server.Desktop`) | file inputs, `window.open` |
 
