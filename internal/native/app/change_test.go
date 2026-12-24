@@ -15,6 +15,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/realtime/synthetic"
+	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/uitest"
 )
 
@@ -128,8 +129,18 @@ func TestDeleteUnderChurn(t *testing.T) {
 	u.types("/ns:ns-001")
 	u.press("Escape", "Enter")
 	u.isAt("grid", "Pods")
+	u.until("the filter", func() bool {
+		u.look()
+		rows, others := 0, 0
+		u.client.sh.List().Table.Rows(func(_ int, _ float32, r *list.Row) {
+			if rows++; r.Key.Namespace != "ns-001" {
+				others++
+			}
+		})
+		return rows > 0 && others == 0
+	})
 	u.press("Ctrl+A")
-	u.until("the filter", func() bool { u.look(); return len(u.client.sh.List().Chosen()) > 0 })
+	u.until("the selection", func() bool { u.look(); return len(u.client.sh.List().Chosen()) > 0 })
 	u.press("Delete")
 	c := u.client.change
 	var named, uids []string
