@@ -465,21 +465,19 @@ func (v *formView) field(at Place, f *panelview.Field) gui.View {
 	texts := []string{problem, f.Broken, f.Reason(), panelview.Head(panelview.Clean(panelview.Or(in.Help, "")), maxText)}
 	k.more = strings.Join(slices.DeleteFunc(slices.Clone(texts), func(s string) bool { return s == "" }), " ")
 
-	label := []gui.View{at.Text(name, Ink{Size: medium, Bold: true})}
-	if in.Type != model.InputTypeToggle {
-		star := panelview.Or(in.Required, false)
-		room := at.Width
-		if star {
-			room -= 14
-		}
-		text := at.In(room)
-		label = []gui.View{text.sized(min(at.width(name, at.style(Ink{Size: medium, Bold: true}))+2, room), text.Text(name, Ink{Size: medium, Bold: true}))}
-		if star {
-			label = append(label, at.Silent("*", Ink{Size: medium, Color: c.Muted}, false))
-		}
-		if f.Pending && f.Resolved() {
-			label = append(label, at.Silent("Updating…", Ink{Color: c.Muted}, false))
-		}
+	// A toggle has its own, but for one that is not there yet.
+	star := panelview.Or(in.Required, false) && in.Type != model.InputTypeToggle
+	room := at.Width
+	if star {
+		room -= 14
+	}
+	text, ink := at.In(room), Ink{Size: medium, Bold: true}
+	label := []gui.View{text.sized(min(at.width(name, at.style(ink))+2, room), text.Text(name, ink))}
+	if star {
+		label = append(label, at.Silent("*", Ink{Size: medium, Color: c.Muted}, false))
+	}
+	if f.Pending && f.Resolved() {
+		label = append(label, at.Silent("Updating…", Ink{Color: c.Muted}, false))
 	}
 	content := []gui.View{at.fit(4, label...)}
 	switch {
