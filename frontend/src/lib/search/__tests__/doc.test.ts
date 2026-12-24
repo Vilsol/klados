@@ -6,14 +6,23 @@ import {parseSearch} from "../parser";
 
 // internal/ui/search/doc_test.go holds the native client to the same document.
 
+const NO_ROW = /\n(?!\|)/;
+
 /** The rows of the tables below a heading, by table. */
 function tables(heading: string): string[][][] {
   const text = doc.split(`\n${heading}\n`)[1].split("\n#")[0];
   return text
-    .split(/\n(?!\|)/)
+    .split(NO_ROW)
     .map((part) => part.split("\n").filter((line) => line.startsWith("|") && !line.startsWith("|---")))
     .filter((lines) => lines.length > 0)
-    .map((lines) => lines.map((line) => line.split("|").slice(1, -1).map((cell) => cell.trim())));
+    .map((lines) =>
+      lines.map((line) =>
+        line
+          .split("|")
+          .slice(1, -1)
+          .map((cell) => cell.trim()),
+      ),
+    );
 }
 
 const code = (cell: string) => [...cell.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
