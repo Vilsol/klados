@@ -12,6 +12,6 @@
       {"role":"img","name":"Loading","busy":true}
     ]},
     {"role":"button","name":"Cancel"},
-    {"role":"button","name":"Uninstall"}
+    {"role":"button","name":"Uninstall","disabled":true}
   ]}
 ]

@@ -2,7 +2,7 @@
   {"role":"status","name":"Roll back web to revision 2…","children":[
     {"role":"img","name":"Information"},
     "Roll back web to revision 2…",
-    "Helm is at work. This can take minutes, and goes on when you leave this page."
+    "Helm is at work. This can take minutes, and goes on when you leave this page. When you quit klados, it gives Helm 10 seconds to finish, and then stops it: a rollback is marked as failed."
   ]},
   {"role":"field","name":"Status","children":[
     "Deployed",

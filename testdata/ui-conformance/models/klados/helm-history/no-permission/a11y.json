@@ -67,7 +67,7 @@
       ]},
       {"role":"gridcell","children":[
         {"role":"button","name":"Compare 3 with…"},
-        {"role":"button","name":"Roll back to 3…","description":"The cluster does not let you patch Secrets here","disabled":true}
+        {"role":"button","name":"Roll back to 3…","description":"The cluster does not let you write Secrets here","disabled":true}
       ]}
     ]},
     {"role":"row","children":[
@@ -91,7 +91,7 @@
       ]},
       {"role":"gridcell","children":[
         {"role":"button","name":"Compare 2 with…"},
-        {"role":"button","name":"Roll back to 2…","description":"The cluster does not let you patch Secrets here","disabled":true}
+        {"role":"button","name":"Roll back to 2…","description":"The cluster does not let you write Secrets here","disabled":true}
       ]}
     ]},
     {"role":"row","children":[
@@ -115,7 +115,7 @@
       ]},
       {"role":"gridcell","children":[
         {"role":"button","name":"Compare 1 with…"},
-        {"role":"button","name":"Roll back to 1…","description":"The cluster does not let you patch Secrets here","disabled":true}
+        {"role":"button","name":"Roll back to 1…","description":"The cluster does not let you write Secrets here","disabled":true}
       ]}
     ]}
   ]}
