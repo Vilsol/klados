@@ -1206,11 +1206,8 @@ func (s *PluginService) EnablePlugin(name string) error {
 
 	s.setDisabled(name, false)
 
-	// Remove the disabled entry so Register won't see a duplicate.
-	s.registry.Remove(name)
-	s.mu.Lock()
-	delete(s.pluginDirs, name)
-	s.mu.Unlock()
+	// The disabled entry, or what runs, if it was enabled already.
+	s.unlist(name)
 
 	if err := s.bringUp(dir); err != nil {
 		return fmt.Errorf("loading plugin %q: %w", name, err)
