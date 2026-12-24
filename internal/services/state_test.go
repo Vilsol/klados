@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -216,6 +217,48 @@ func TestLostState(t *testing.T) {
 	sess, err := session.LoadSecond()
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, 222, sess.SidebarWidth)
+}
+
+// A second klados writes no kubeconfig that would be in no list once it ends.
+func TestSecondKlados_ImportsNothingNew(t *testing.T) {
+	stateFolders(t, bare, bare)
+	imports := filepath.Join(filepath.Dir(config.LockFile()), "kubeconfigs")
+	files := func() (names []string) {
+		t.Helper()
+		all, err := filepath.Glob(filepath.Join(imports, "*"))
+		testza.AssertNoError(t, err)
+		for _, path := range all {
+			names = append(names, filepath.Base(path))
+		}
+		return names
+	}
+	first := startState(t)
+	_, err := NewClusterService(first, first.session).ImportKubeconfigContent(multiContextKubeconfig("https://one.invalid", "one"))
+	testza.AssertNoError(t, err)
+	had := files()
+	testza.AssertLen(t, had, 1)
+
+	second := startState(t)
+	clusters := NewClusterService(second, second.session)
+	_, err = clusters.ImportKubeconfigContent(multiContextKubeconfig("https://two.invalid", "two"))
+	testza.AssertNotNil(t, err)
+	testza.AssertContains(t, err.Error(), "another klados")
+	testza.AssertEqual(t, had, files())
+	fresh := strings.Replace(multiContextKubeconfig("https://one.invalid", "one"), "token: ", "token: new-", 1)
+	_, err = clusters.ImportKubeconfigContent(fresh)
+	testza.AssertNoError(t, err, "the first one lists this file")
+	testza.AssertEqual(t, had, files())
+	kept, err := os.ReadFile(filepath.Join(imports, had[0]))
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, fresh, string(kept))
+
+	testza.AssertNoError(t, first.Shutdown())
+	first.config.Owner().Release()
+	testenv.Eventually(t, "the second to take over", func() bool { return !second.Second() })
+	_, err = clusters.ImportKubeconfigContent(multiContextKubeconfig("https://two.invalid", "two"))
+	testza.AssertNoError(t, err)
+	testza.AssertLen(t, files(), 2)
+	testza.AssertLen(t, onFile(t).KubeconfigPaths, 2)
 }
 
 // A lock that cannot be is no other klados: the settings are saved as ever.

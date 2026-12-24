@@ -355,7 +355,8 @@ func supersedes(newIDs, existing map[string]contextIdentity) bool {
 // over the first of them, in config order, so the source path and with it the
 // ids of its contexts stay; the other superseded imports are removed, and
 // their contexts take over their ids in the kept file by re-homing. A new
-// import gets a new file (newImportPath).
+// import gets a new file (newImportPath), but not from a second klados: the file has
+// credentials, and only the list of a klados that ends would name it.
 func (c *ClusterService) ImportKubeconfigContent(content string) ([]cluster.KubeContext, error) {
 	parsed, err := clientcmd.Load([]byte(content))
 	if err != nil {
@@ -393,6 +394,8 @@ func (c *ClusterService) ImportKubeconfigContent(content string) ([]cluster.Kube
 	var path string
 	if len(stalePaths) > 0 {
 		path = stalePaths[0]
+	} else if c.appService.Second() {
+		return nil, errors.New("another klados on this computer saves the settings, so this one cannot keep a new kubeconfig. Import it in the other one, or quit that one first; a file that stays where it is can be added here by its path")
 	} else if path, err = newImportPath(dir, []byte(content)); err != nil {
 		return nil, err
 	}
