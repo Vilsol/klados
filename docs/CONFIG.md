@@ -82,7 +82,7 @@ not used: klados puts it aside and lists it with the kubeconfig problems, on the
 | `clusters.<id>.displayName` | string | none | Kept, and used by nothing today | Settings, Clusters |
 | `clusters.<id>.accentColor` | string | as `accentColor` | The same for this cluster | Settings, Clusters |
 | `clusters.<id>.compactRows` | boolean | as `compactRows` | The same for this cluster | Settings, Clusters |
-| `clusters.<id>.favoriteNamespaces` | list | empty | Namespaces that the native client offers first | Settings, Clusters |
+| `clusters.<id>.favoriteNamespaces` | list | empty | Namespaces that the menu of namespaces offers first | Settings, Clusters |
 | `clusters.<id>.metrics` | object | none | `{"prometheusUrl": "https://prometheus.example"}`, if klados does not find Prometheus in the cluster | Settings, Clusters |
 | `clusters.<id>.columnPrefs` | object | empty | As `columnPrefs`, and before it for the same kind | |
 | `clusters.<id>.savedFilters` | object | empty | As `savedFilters`, and beside them | Settings, Filters |

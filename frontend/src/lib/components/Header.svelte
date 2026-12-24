@@ -16,7 +16,13 @@
 
   const ctx = $derived(clusterStore.activeContext);
   const selected = $derived(ctx ? clusterStore.getSelectedNamespaces(ctx) : []);
-  const nsOptions = $derived((ctx ? clusterStore.getNamespaces(ctx) : []).map((ns) => ({value: ns, label: ns})));
+  const nsOptions = $derived.by(() => {
+    const known = ctx ? clusterStore.getNamespaces(ctx) : [];
+    const favorites = (preferencesStore.forContext === ctx && preferencesStore.prefs.favoriteNamespaces) || [];
+    // Of namespaces that cannot be listed, the favorites are all there is to choose from.
+    const first = known.length > 0 ? favorites.filter((ns) => known.includes(ns)) : favorites;
+    return [...new Set([...first, ...known])].map((ns) => ({value: ns, label: ns, favorite: first.includes(ns)}));
+  });
 
   function onNamespaceChange(namespaces: string[]) {
     if (ctx) {

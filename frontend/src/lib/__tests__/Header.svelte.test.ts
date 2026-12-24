@@ -1,4 +1,4 @@
-import {describe, it, expect, beforeEach, vi} from "vitest";
+import {describe, it, expect, beforeEach, afterEach, vi} from "vitest";
 import {fireEvent, render, screen, waitFor} from "@testing-library/svelte";
 import Header from "$lib/components/Header.svelte";
 import {clusterStore, type KubeContext} from "$lib/stores/cluster.svelte";
@@ -79,6 +79,50 @@ describe("Header", () => {
 
     render(Header);
     expect(screen.getByText("default")).toBeTruthy();
+  });
+
+  describe("with favorite namespaces", () => {
+    beforeEach(() => {
+      clusterStore.activeContext = "k1";
+      preferencesStore.forContext = "k1";
+      preferencesStore.prefs.favoriteNamespaces = ["shop", "gone", "apps"];
+    });
+    afterEach(() => {
+      preferencesStore.forContext = null;
+      preferencesStore.prefs.favoriteNamespaces = null;
+    });
+
+    const offered = async () => {
+      await fireEvent.click(screen.getByRole("combobox", {name: "All Namespaces"}));
+      return (await screen.findAllByRole("option")).map((o) => [o.textContent?.trim(), o.querySelector("[aria-label=Favorite]") !== null]);
+    };
+
+    it("offers them first, after the selected ones", async () => {
+      clusterStore.namespaces = {k1: ["apps", "default", "kube-system", "shop"]};
+      clusterStore.selectedNamespaces = {k1: ["kube-system"]};
+      render(Header);
+      expect(await offered()).toEqual([
+        ["kube-system", false],
+        ["shop", true],
+        ["apps", true],
+        ["default", false],
+      ]);
+    });
+
+    it("offers them where the namespaces are not known", async () => {
+      render(Header);
+      expect(await offered()).toEqual([
+        ["shop", true],
+        ["gone", true],
+        ["apps", true],
+      ]);
+    });
+
+    it("offers none of another cluster", () => {
+      preferencesStore.forContext = "k2";
+      render(Header);
+      expect(screen.queryByRole("combobox")).toBeNull();
+    });
   });
 
   it("clears the drains badge when the context is no longer loaded", async () => {
