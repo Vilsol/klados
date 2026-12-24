@@ -29,11 +29,14 @@ RUN go mod download
 COPY . .
 COPY --from=protogen /src/gen gen
 COPY --from=frontend /src/frontend/dist frontend/dist
+COPY --from=frontend /src/frontend/third-party.json frontend/third-party.json
+RUN go run ./build/notices klados-server
 RUN CGO_ENABLED=0 go build -tags headless -trimpath -ldflags "-s -w" -o /klados .
 
 # ---- Runtime ----
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=backend /klados /klados
+COPY --from=backend /src/LICENSE /src/frontend/dist/third-party-notices.txt /licenses/
 # All persistent state (imported kubeconfigs, config, session, plugins,
 # schema cache) lives under /data — mount a PVC there.
 ENV XDG_CONFIG_HOME=/data/config \

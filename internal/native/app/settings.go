@@ -9,6 +9,7 @@ import (
 
 	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/native/look"
+	textview "github.com/Vilsol/klados/internal/native/widgets/editor"
 	"github.com/Vilsol/klados/internal/ui/prefs"
 	"github.com/Vilsol/klados/internal/ui/shell"
 )
@@ -22,7 +23,7 @@ const (
 	// Below this width the pages are behind a button.
 	narrowSettings = 720
 	setNavRow      = 30
-	setNavWidth    = 170
+	setNavWidth    = 196
 	setField       = 340
 )
 
@@ -43,6 +44,8 @@ type settingsPage struct {
 	adding *newFilter
 	// schemas are the forms of plugins, by name.
 	schemas map[string]*schemaForm
+	// licences is the text of that page, nil before it is first shown.
+	licences *textview.Editor
 }
 
 // setLine is one thing on a page: a setting, a key, the columns of a kind.
@@ -204,6 +207,9 @@ func (a *App) settingsView(w *gui.Window, c *look.Colors) gui.View {
 			Sizing: gui.FillFit, Padding: gui.NewPadding(14, 24, 40, 20), Spacing: gui.SpacingPx(10), SizeBorder: gui.NoBorder, Content: content,
 		})},
 	})}
+	if a.onLicences() {
+		body = []gui.View{a.licences(w, c, content)}
+	}
 	if wide && m.Query == "" {
 		body = append([]gui.View{a.settingsNav(w, c, pages)}, body...)
 	}
@@ -264,6 +270,10 @@ func comesIntoView(id *string) func(gui.EventCtx) {
 
 // intoSettings gives the keyboard to the first thing on the page.
 func (a *App) intoSettings(w *gui.Window) {
+	if a.onLicences() {
+		w.SetFocus(setLicences)
+		return
+	}
 	if a.settingsPanel() != nil {
 		w.SetFocus(setBody)
 		return

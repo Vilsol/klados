@@ -134,6 +134,7 @@
                 preBuild = ''
                   buf generate
                   (cd frontend && pnpm run build)
+                  go run ./build/notices klados
                 '';
 
                 desktopItems = [
@@ -151,6 +152,7 @@
                 postInstall = ''
                   install -Dm644 build/appicon.png \
                     $out/share/icons/hicolor/512x512/apps/klados.png
+                  install -Dm644 LICENSE frontend/dist/third-party-notices.txt -t $out/share/doc/klados
                 '';
 
                 meta = {
@@ -216,6 +218,8 @@
                     ./spikes/nativeui/gogui/patches
                     ./spikes/nativeui/shell/patches
                     ./build/appicon.png
+                    ./build/notices
+                    ./LICENSE
                   ];
                 };
                 modRoot = "internal/native";
@@ -245,7 +249,9 @@
 
                 preBuild = ''
                   (cd ../.. && HOME=$TMPDIR buf generate)
-                  export GOFLAGS="$GOFLAGS -modfile=$(bash ./gogui.sh)"
+                  modfile=$(bash ./gogui.sh)
+                  (cd ../.. && go run ./build/notices -modfile "$modfile" klados-native)
+                  export GOFLAGS="$GOFLAGS -modfile=$modfile"
                 '';
 
                 desktopItems = [
@@ -273,6 +279,7 @@
                     --prefix PATH : $out/libexec/klados-native
                   install -Dm644 ../../build/appicon.png \
                     $out/share/icons/hicolor/512x512/apps/klados-native.png
+                  install -Dm644 ../../LICENSE notices/text/third-party-notices.txt -t $out/share/doc/klados-native
                 '';
 
                 meta = {

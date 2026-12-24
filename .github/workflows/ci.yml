@@ -113,3 +113,7 @@ jobs:
       - name: Production build
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: mise run ci:frontend-build
+
+      - name: Licences of dependencies
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: mise run ci:notices

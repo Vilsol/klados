@@ -17,6 +17,7 @@ const (
 	Columns    = "Columns"
 	Filters    = "Saved filters"
 	Keys       = "Keys"
+	Licences   = "Open source licences"
 )
 
 // Pages are those of all contexts, or of one.
@@ -24,7 +25,7 @@ func Pages(ofCluster bool) []string {
 	if ofCluster {
 		return []string{Cluster, Appearance, Loading, Volumes, Columns, Filters}
 	}
-	return []string{General, Appearance, Loading, Volumes, Columns, Filters, Keys}
+	return []string{General, Appearance, Loading, Volumes, Columns, Filters, Keys, Licences}
 }
 
 // TextSizes are the smallest and the largest text, in pixels.

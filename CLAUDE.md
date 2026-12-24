@@ -57,6 +57,11 @@ mise run generate:plugin-types
 # conformance suite; internal/plugin/author/reference's test compares them.
 mise run docs:plugin-ui
 
+# The licences of what others made of each product, into the binary, the
+# packages and the settings of both frontends. Fails for a dependency whose
+# licence does not go with Apache-2.0 (build/notices/licence.go); part of ci:
+mise run ci:notices
+
 # Type-check frontend:
 cd frontend && pnpm check
 # ...and with the type errors it misses in .ts files (1 min; ci runs both):

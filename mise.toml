@@ -260,6 +260,7 @@ depends = [
   "ci:frontend-check",
   "ci:frontend-build",
   "ci:frontend-test",
+  "ci:notices",
   "ci:go-vet",
   "ci:go-test",
 ]
@@ -367,6 +368,19 @@ description = "Production frontend build"
 depends = ["generate:proto", "install:frontend"]
 dir = "frontend"
 run = "pnpm build"
+
+# What others made of each product, with its licences (build/notices). It takes
+# licences that fit Apache-2.0 alone, and names a dependency that has another
+# one or none. Whatever builds a package runs it as well. The web app's own is
+# written last, into the dist that a `go build` after it has in it.
+[tasks."ci:notices"]
+description = "Write the third-party notices of every product, and fail for a licence that does not fit"
+depends = ["generate:proto", "ci:frontend-build"]
+run = [
+  "go run ./build/notices klados-native",
+  "go run ./build/notices klados-server",
+  "go run ./build/notices klados",
+]
 
 # The native client (CLAUDE.md, "Native client"): internal/ui in the main
 # module, which ci tests, and internal/native, a module of its own on go-gui.
