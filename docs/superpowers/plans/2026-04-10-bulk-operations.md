@@ -1,5 +1,7 @@
 # Bulk Operations & List Enhancements — Implementation Plan
 
+> **Status: a plan of 2026-04-10, kept as a record.** Built. The parts that it names were replaced with the realtime list (2026-12): `ViewSelection`, `ViewBulkBar` and `ViewBulkDialog` in `frontend/src/lib/realtime/`, `POST /bulk/{op}` and the export on the server. Do not carry it out again.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add multi-select, bulk actions (delete/label/annotate/scale), annotation filtering, and export to the resource list.

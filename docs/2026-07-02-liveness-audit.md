@@ -1,5 +1,7 @@
 # Liveness Audit — 2026-07-02
 
+> **A record of July 2026.** Most of the code that it names is gone: the realtime engine took the place of `internal/watcher`, a monitor of each connection that of the health check (`internal/cluster/monitor.go`), and shells, logs and port-forwards were reworked, which is what the medium findings were about.
+
 Audit of every spot where a network outage, laptop sleep/resume, cert rotation, or
 kubeconfig change can break the app's "liveness" — connections that don't get retried,
 watches that die silently, stale clients, and UI that never refreshes.

@@ -1,13 +1,16 @@
 # Plugin UI as data
 
-Status: **approved by the owner on 2026-12-19, "all plugin decisions as
-recommended"** (the seven decisions of section 15). Nothing here is built yet;
-the first task is the tracer T0 (14.2).
+Status: **built.** The owner approved it on 2026-12-19, "all plugin decisions as
+recommended" (section 15), and every task of 14.3 is done, for the web app and the
+native client. Sections 3 to 13 say how it is; "as built" notes there win over the
+text before them. Section 1 is the state before the first task, 14 and 16 are the
+record of the work.
 
 This document specifies how plugins describe their UI: as templates the host
 evaluates and each frontend draws. It is written for two readers. Implementers
-should read sections 3, 5, 6, 7 and 14. Plugin authors should read sections 3,
-4, 5, 10 and 13.
+should read sections 3, 5, 6, 7 and 14. Plugin authors start with the guide and
+reference in [plugin-ui](plugin-ui/README.md); sections 3, 4, 5, 10 and 13 here say
+more.
 
 Markers:
 
@@ -15,7 +18,7 @@ Markers:
 - **[spike]**: measured or run in `spikes/pluginui` (its README holds the method).
 - **[review]**: measured or found in `docs/audit/plugin-ui-idea-review.md`.
 - **[source]**: read in a current external page this session; the link is in section 17.
-- **[proposed]**: this document's design. It is not built and not measured.
+- **[proposed]**: this document's design before it was built.
 - **[inferred]**: reasoning that nobody has checked.
 
 A sentence with no marker is part of the proposal.
@@ -24,7 +27,7 @@ A sentence with no marker is part of the proposal.
 
 ## Contents
 
-1. Where things stand
+1. Where things stood
 2. Goals, non-goals and principles
 3. The model
 4. The vocabulary
@@ -44,9 +47,11 @@ A sentence with no marker is part of the proposal.
 
 ---
 
-## 1. Where things stand
+## 1. Where things stood
 
-### 1.1 Plugin UI today [code]
+On 2026-12-15 to 19, before the first task.
+
+### 1.1 Plugin UI then [code]
 
 - **Eight UI slots** (`docs/PLUGIN_ARCHITECTURE.md`, "UI Slots"): sidebar
   entry, detail tab, overview field, command action, status bar widget,
@@ -182,8 +187,8 @@ klados must switch that off.
    Custom UI code is for the extreme cases of section 8 only. The target is
    that every UI in section 12 needs none.
 2. **One description, every frontend.** The same template draws in the
-   Svelte webview, in `klados serve` in a browser, and in a native go-gui
-   frontend if one is built.
+   Svelte webview, in `klados serve` in a browser, and in the native go-gui
+   client.
 3. **Safe for untrusted plugins.** A template cannot show or change more
    than the permission summary says.
 4. **Live and cheap.** Values update within the realtime engine's normal
@@ -269,9 +274,8 @@ the result consistent and accessible.
 
 This is weaker than "both renderers implement it" (see section 16). It
 keeps the webview from paying for a frontend that may never be built.
-Decision 2 lets the owner choose the stricter rule. Once a native renderer
-exists, (d) becomes "the native renderer passes the same conformance
-suite".
+Since the native renderer exists (`internal/native/widgets/tmpl`), (d) is "it
+passes the same conformance suite".
 
 ---
 
@@ -554,7 +558,10 @@ widget. The spike measured both modes. Cells mode costs 55 µs per update,
 plus nothing for unchanged objects. Evaluate mode costs 140 µs [spike]. The
 product evaluates (14.2.1: cells mode costs a pass over the whole kind).
 
-### 3.6 The panel protocol [proposed]
+### 3.6 The panel protocol
+
+The design. What was built differs in names and has more messages: 3.11, and the
+comments of `proto/klados/v1/realtime.proto` and `plugin.proto`, which are normative.
 
 Panels ride the realtime Session, like views and object watches.
 
@@ -3366,7 +3373,7 @@ first; an Undo in it for
 
 ### 4.11 Slots
 
-| Slot | Where | Content | Scope | Allowed | Today |
+| Slot | Where | Content | Scope | Allowed | Before templates |
 |---|---|---|---|---|---|
 | `sidebarEntry` | Sidebar tree | `entry: {category, label, icon, to: {gvr} or {page}}`, optional `badge` value from a view; `category` is plain text | global | values: number, badge | `sidebar` (declarative) |
 | `page` **(new)** | Route `/c/:ctx/p/<plugin>/<id>` | `blocks`; `params` from the route query | global | every block | none |
@@ -4883,10 +4890,10 @@ takes needs no trust. For step 2, leave `Components` out in
 
 **The examples:**
 
-| Example | Today | After |
+| Example | Now | |
 |---|---|---|
 | `examples/hello-plugin` | `ui/hello-tab.yaml`, a view table of Deployments in the object's namespace | Done |
-| `examples/plugin-node-annotator` | 7 Svelte components | 7 templates (already written in the spike) plus the `clusterHealth` data function in `main.go`. The `ui/` npm project goes away |
+| `examples/plugin-node-annotator` | Templates for every slot of a plugin, in `ui/*.yaml`. Its 7 Svelte components are still in `ui/src` and in the manifest, to show that a template takes their place | They go with step 3 |
 | `examples/plugin-cert-manager` | Descriptors, and the Certificate tab with Renew as a declarative status `patch` (no Wasm) | Done |
 
 **Descriptors.** Descriptor columns and overview fields stay; they are

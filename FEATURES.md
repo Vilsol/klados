@@ -1,8 +1,8 @@
-# Klados — Feature Plan
+# Klados — Features
 
 > The Pod is a Lie
 
-Full-scale feature inventory for a Kubernetes desktop IDE built on Go + Wails 3 + Svelte.
+What klados has (`[x]`) and what is planned (`[ ]`), for the web UI: the desktop app and `klados serve`. What the native client has of it is in [NATIVE_PARITY.md](docs/NATIVE_PARITY.md).
 
 **Priority tags:**
 - **`MVP`** — required for first usable release
@@ -23,7 +23,7 @@ Full-scale feature inventory for a Kubernetes desktop IDE built on Go + Wails 3 
 - [x] `MVP` Namespace management — list, switch active, create, delete
 - [x] `v2` Namespace favorites / pinning
 - [x] `MVP` Multi-namespace view (all namespaces simultaneously)
-- [ ] `v2` Cluster resource usage summary (allocatable vs requested vs used)
+- [x] `v2` Cluster resource usage summary (allocatable vs requested vs used)
 - [x] `MVP` Node overview — list, status, conditions, taints, labels
 - [x] `MVP` Node resource utilization (CPU, memory, pods, ephemeral storage)
 - [x] `v2` Node cordon / uncordon / drain actions
@@ -35,7 +35,7 @@ Full-scale feature inventory for a Kubernetes desktop IDE built on Go + Wails 3 
 - [ ] `Future` Workspace grouping — organize clusters into named workspaces
 - [ ] `Future` Hotbar — pinnable quick-access bar for frequently used clusters/resources
 - [ ] `Future` Catalog — unified entity browser aggregating clusters, services, and custom entities
-- [x] `v2` Read-only mode — lockdown flag for safe browsing (e.g. prod clusters)
+- [x] `v2` Read-only mode — for all clusters or for one, enforced on the server
 
 ## 2. Workloads
 
@@ -45,7 +45,7 @@ Full-scale feature inventory for a Kubernetes desktop IDE built on Go + Wails 3 
 - [x] `MVP` Container status breakdown (waiting, running, terminated + reasons)
 - [x] `MVP` Pod conditions (Ready, Initialized, PodScheduled, ContainersReady)
 - [x] `v2` Pod resource requests/limits vs actual usage
-- [x] `MVP` Pod environment variables (resolved, including configmap/secret refs)
+- [x] `MVP` Pod environment variables, with the ConfigMap or Secret key that a value comes from
 - [x] `MVP` Pod volume mounts visualization
 - [x] `MVP` Pod annotations and labels (view/edit)
 - [x] `MVP` Pod events timeline
@@ -58,7 +58,8 @@ Full-scale feature inventory for a Kubernetes desktop IDE built on Go + Wails 3 
 - [x] `MVP` Deployment detail — strategy, selectors, conditions
 - [x] `MVP` Scale replicas (slider or input)
 - [x] `MVP` Restart (rollout restart)
-- [x] `v2` Rollout history and rollback to specific revision
+- [x] `v2` Rollback to the previous revision
+- [ ] `v2` Rollout history and rollback to a specific revision (native client only)
 - [x] `v2` Pause / resume rollout
 - [x] `MVP` Edit deployment YAML / apply
 
@@ -67,12 +68,12 @@ Full-scale feature inventory for a Kubernetes desktop IDE built on Go + Wails 3 
 - [x] `MVP` Detail view — update strategy, volume claim templates
 - [x] `v2` Scale replicas
 - [x] `v2` Restart rollout
-- [x] `v2` Rollout history
+- [x] `v2` Rollback to the previous revision
 
 ### DaemonSets
 - [x] `MVP` List with desired/current/ready counts
 - [x] `MVP` Detail view — update strategy, node selector
-- [x] `v2` Rollout history and rollback
+- [x] `v2` Restart rollout, rollback to the previous revision
 
 ### ReplicaSets
 - [x] `MVP` List with desired/current/ready
@@ -131,7 +132,8 @@ Full-scale feature inventory for a Kubernetes desktop IDE built on Go + Wails 3 
 ### ConfigMaps
 - [x] `MVP` List configmaps
 - [x] `MVP` Detail view — data keys with syntax-highlighted values
-- [x] `MVP` Edit individual keys or full YAML
+- [x] `MVP` Edit as YAML
+- [ ] `v2` Edit individual keys
 - [x] `v2` Create new configmap
 - [x] `MVP` Delete
 
@@ -139,7 +141,8 @@ Full-scale feature inventory for a Kubernetes desktop IDE built on Go + Wails 3 
 - [x] `MVP` List secrets with type
 - [x] `MVP` Detail view — data keys (base64 decoded toggle)
 - [x] `MVP` Show/hide secret values
-- [x] `MVP` Edit individual keys or full YAML
+- [x] `MVP` Edit as YAML
+- [ ] `v2` Edit individual keys
 - [x] `v2` Create new secret
 - [x] `MVP` Copy decoded value to clipboard
 - [x] `MVP` Delete
@@ -227,7 +230,7 @@ Full-scale feature inventory for a Kubernetes desktop IDE built on Go + Wails 3 
 
 ### Common CRD Integrations
 - [ ] `Plugin` Prometheus: ServiceMonitor, PodMonitor, PrometheusRule
-- [ ] `Plugin` Cert-Manager: Certificate, Issuer, ClusterIssuer
+- [x] `Plugin` Cert-Manager: Certificate, Issuer, ClusterIssuer (`examples/plugin-cert-manager`)
 - [ ] `Plugin` Istio: VirtualService, DestinationRule, Gateway
 - [ ] `Plugin` ArgoCD: Application, AppProject
 - [ ] `Plugin` Flux: Kustomization, HelmRelease, GitRepository
@@ -290,11 +293,14 @@ Full-scale feature inventory for a Kubernetes desktop IDE built on Go + Wails 3 
 
 ## 9. Helm Integration
 
-- [ ] `v2` List Helm releases across namespaces
-- [ ] `v2` Release detail — chart, version, status, values
+- [x] `v2` List Helm releases across namespaces
+- [x] `v2` Release detail — chart, version, status
+
+The server can do the next six and test a release (`HelmService`); no page offers them yet.
+
 - [ ] `v2` Release history / revisions
 - [ ] `v2` Rollback to previous revision
-- [ ] `v2` View computed values (user + default)
+- [ ] `v2` View values, given and computed
 - [ ] `v2` View release notes
 - [ ] `v2` View manifest (rendered templates)
 - [ ] `v2` Uninstall release
@@ -308,12 +314,13 @@ Full-scale feature inventory for a Kubernetes desktop IDE built on Go + Wails 3 
 ### Resource Creation
 - [x] `MVP` Create resource from YAML editor
 - [x] `MVP` YAML syntax highlighting and validation
-- [ ] `Future` Schema-aware autocomplete for known resource types
+- [x] `v2` Schema-aware autocomplete
 - [x] `v2` Template library (common resource templates)
 - [x] `v2` Apply from file or clipboard
 
 ### Search & Navigation
-- [x] `MVP` Global resource search (fuzzy find across all resource types)
+- [x] `MVP` Fuzzy search of kinds, clusters and actions (command palette)
+- [ ] `v2` Search of objects across kinds (native client only)
 - [x] `MVP` Filter by labels
 - [x] `v2` Filter by annotations
 - [x] `MVP` Sort by any column
@@ -321,7 +328,7 @@ Full-scale feature inventory for a Kubernetes desktop IDE built on Go + Wails 3 
 - [x] `v2` Saved filters / views
 - [x] `MVP` Command palette (Ctrl+K / Cmd+K)
 - [x] `MVP` Breadcrumb navigation
-- [ ] `v2` Back/forward history
+- [ ] `v2` Back/forward history (native client only)
 
 ### YAML Editor
 - [x] `MVP` Syntax highlighting
@@ -336,7 +343,7 @@ Full-scale feature inventory for a Kubernetes desktop IDE built on Go + Wails 3 
 ### Resource Relationships
 - [x] `v2` Owner reference chain visualization
 - [x] `v2` Deployment → ReplicaSet → Pod hierarchy
-- [ ] `v2` Service → Endpoint → Pod mapping
+- [x] `v2` Service → its endpoints, Ingress → its Services
 - [ ] `v2` Ingress → Service → Pod flow
 - [ ] `v2` PVC → PV binding
 - [ ] `v2` ConfigMap/Secret → consuming pods
@@ -346,10 +353,8 @@ Full-scale feature inventory for a Kubernetes desktop IDE built on Go + Wails 3 
 ## 11. Application Lifecycle
 
 ### Multi-Resource Views
-- [x] `MVP` "Workloads" view — all deployments, statefulsets, daemonsets, jobs together
-- [x] `MVP` "Networking" view — services, ingresses, network policies together
-- [x] `MVP` "Storage" view — PVCs, PVs, storage classes together
-- [x] `MVP` "Config" view — configmaps, secrets together
+- [x] `MVP` Sidebar groups of kinds (Workloads, Networking, Storage, Config, …)
+- [ ] `v2` One list of several kinds
 
 ### Bulk Operations
 - [x] `v2` Multi-select resources
@@ -363,7 +368,8 @@ Full-scale feature inventory for a Kubernetes desktop IDE built on Go + Wails 3 
 ### Layout
 - [x] `MVP` Sidebar with resource tree / category navigation
 - [x] `MVP` Collapsible sidebar
-- [x] `MVP` Tab-based multi-resource viewing
+- [ ] `MVP` Tabs of lists and objects
+- [x] `MVP` Bottom panel with tabs of logs, terminals and YAML, also in windows of their own
 - [x] `v2` Split pane support (e.g., list + detail side by side)
 - [x] `v2` Resizable panels
 
@@ -387,12 +393,12 @@ Full-scale feature inventory for a Kubernetes desktop IDE built on Go + Wails 3 
 
 ### Performance
 - [x] `MVP` Virtual scrolling for large lists
-- [ ] `v2` Incremental resource loading
+- [x] `v2` Incremental resource loading (first rows early, metadata first)
 - [x] `MVP` Watch-based real-time updates (not polling)
 - [x] `MVP` Debounced search
-- [ ] `v2` Lazy-load detail views
+- [x] `v2` Lazy-load detail views
 
-## 13. Plugin System (Wasm + Svelte)
+## 13. Plugin System (Wasm + templates)
 
 ### Plugin Runtime
 - [x] `v2` Wasm plugin loading via wazero
@@ -412,13 +418,15 @@ Full-scale feature inventory for a Kubernetes desktop IDE built on Go + Wails 3 
 - [ ] `Future` Inter-plugin communication (optional)
 
 ### Plugin UI
-- [x] `v2` Svelte component bundles loaded at runtime
+- [x] `v2` UI templates that klados draws, in the web UI and the native client
+- [x] `v2` Svelte component bundles loaded at runtime (to be removed, see `docs/PLUGIN_UI.md`, 9.4)
 - [x] `v2` Plugin UI slots (sidebar, detail tabs, modals, status bar)
-- [x] `v2` Host-provided UI component library for consistency
 - [x] `v2` Plugin settings page
 
 ### Plugin Distribution
 - [x] `v2` Local plugin loading (from filesystem)
+- [x] `v2` Installing from and pushing to OCI registries
+- [x] `v2` Consent to permissions, at the install and when an upgrade asks for more
 - [ ] `Future` Plugin registry / marketplace (future)
 - [ ] `Future` Plugin versioning and updates
 - [ ] `Future` Plugin dependency declaration
@@ -442,7 +450,7 @@ Full-scale feature inventory for a Kubernetes desktop IDE built on Go + Wails 3 
 ### Authentication
 - [x] `MVP` kubeconfig token auth
 - [x] `MVP` Client certificate auth
-- [ ] `v2` OIDC / SSO via kubeconfig
+- [x] `v2` OIDC / SSO via kubeconfig (exec plugins, client-go's `oidc` provider)
 - [x] `MVP` Exec-based auth (AWS EKS, GKE, etc.)
 - [x] `MVP` Auth token refresh handling
 
@@ -466,3 +474,4 @@ Full-scale feature inventory for a Kubernetes desktop IDE built on Go + Wails 3 
 - [ ] `Future` System tray with cluster status
 - [ ] `Future` Native OS notifications for watch alerts (optional)
 - [x] `Future` Multi-window support
+- [ ] `Future` Native client without a webview (preview)

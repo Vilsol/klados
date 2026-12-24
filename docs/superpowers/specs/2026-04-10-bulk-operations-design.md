@@ -1,5 +1,7 @@
 # Bulk Operations & List Enhancements — Design Spec
 
+> **Status: a design of 2026-04-10, kept as a record.** Built. The parts that it names were replaced with the realtime list (2026-12): `ViewSelection`, `ViewBulkBar` and `ViewBulkDialog` in `frontend/src/lib/realtime/`, `POST /bulk/{op}` and the export on the server.
+
 ## Scope
 
 1. **Multi-select** — checkbox column in ResourceList, shift+click range select, select-all

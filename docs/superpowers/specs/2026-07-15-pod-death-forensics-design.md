@@ -1,7 +1,8 @@
 # Pod Death Forensics — Design
 
+> **Status: a design of 2026-07-15, kept as a record.** Built: `internal/resource/enrichers/pod_status.go`; the banner is a template, `internal/plugin/ui/builtin/pod-diagnosis.yaml`.
+
 **Date:** 2026-07-15
-**Status:** Approved
 
 ## Problem
 

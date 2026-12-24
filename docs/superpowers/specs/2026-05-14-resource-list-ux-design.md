@@ -1,5 +1,7 @@
 # Resource List UX Improvements
 
+> **Status: a design of 2026-05-14, kept as a record.** Built. Of the files that it names `ResourceList.svelte` is gone: the list is `ViewList` and `ViewTable` in `frontend/src/lib/realtime/components/`.
+
 **Date:** 2026-05-14
 **Scope:** Column management UX + adjacent resource-list improvements
 **Primary surfaces:** `frontend/src/lib/components/DataTable.svelte`, `ResourceList.svelte`, `ColumnMenu.svelte` (→ replaced by `ColumnPicker.svelte`), `frontend/src/lib/stores/columns.svelte.ts`, `internal/config/models.go`

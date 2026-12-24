@@ -1,5 +1,7 @@
 # YAML Schema Completion Implementation Plan
 
+> **Status: a plan of 2026-04-13, kept as a record.** Built: `packages/codemirror-yaml-completion`. Do not carry it out again.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build a standalone `codemirror-yaml-completion` package that provides schema-driven property completions on empty lines and fuzzy matching on typed input, supplementing `codemirror-json-schema`'s broken empty-line behavior.

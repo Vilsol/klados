@@ -1,5 +1,7 @@
 # Navigation Timing Debug Log — Implementation Plan
 
+> **Status: a plan of 2026-04-18, kept as a record.** Built: `frontend/src/lib/navTiming.ts`. Do not carry it out again.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Emit one debug log entry per frontend navigation containing `firstPaintMs` (double-rAF) and `ttiMs` (longtask quiet-window), so we can measure when the user's screen actually unfreezes after a route change.

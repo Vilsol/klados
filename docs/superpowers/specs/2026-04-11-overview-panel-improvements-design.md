@@ -1,5 +1,7 @@
 # Overview Panel Improvements
 
+> **Status: a design of 2026-04-11, kept as a record.** Built, then replaced: the overview is a template, `internal/plugin/ui/builtin/overview.yaml` (`docs/BUILTIN_PANELS.md`).
+
 ## Summary
 
 Improve the OverviewPanel detail view with more resource fields, better interactivity (click-to-copy, raw value tooltips), a compact conditions layout, a dedicated tolerations section, and structured container cards with accordion sections.

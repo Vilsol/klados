@@ -1,5 +1,7 @@
 # Smart Search & Saved Filters — Design Spec
 
+> **Status: a design of 2026-04-10, kept as a record.** Built: `SmartSearch.svelte`, `frontend/src/lib/search/`. The server filters now, and `column:` came later. Saved filters: `docs/saved-filters.md`.
+
 Unified tokenized search bar for ResourceList that replaces the separate search input and AnnotationFilter with a single chip-based smart search, integrated with the existing saved filters system.
 
 ## Parser
