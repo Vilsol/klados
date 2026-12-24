@@ -6,5 +6,7 @@ button "Foreground: What it owns is deleted first; this stays until that is gone
 button "Orphan: What it owns stays, without an owner."
 text "This is deleted at once, and what it owns after it."
 checkbox "Force (grace period 0)"
+scrollbar "Horizontal scrollbar"
+scrollbar "Vertical scrollbar"
 button "Cancel" focused
 button "Delete" selected

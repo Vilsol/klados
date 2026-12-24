@@ -209,7 +209,7 @@ Fuzzers run with `go test -fuzz FuzzRope ./text/` and
 
 ## go-gui: version, surface, patches
 
-**Pinned version:** `github.com/go-gui-org/go-gui v0.101.0`, MIT. The demo builds
+**Pinned version:** `github.com/go-gui-org/go-gui v0.102.0`, MIT. The demo builds
 against a copy with `spikes/nativeui/gogui/patches/*.patch` applied
 (`demo/build.sh`, the same mechanism as the list spike). The widget module builds
 and tests against the unpatched release.
@@ -299,7 +299,7 @@ canvas APIs.
 | github.com/rivo/uniseg v0.4.7 | MIT | core: grapheme clusters, display widths |
 | go.yaml.in/yaml/v3 v3.0.4 | MIT and Apache-2.0 | core: validation parse; demo: YAML output |
 | github.com/alecthomas/chroma/v2 v2.27.0 | MIT | core, one benchmark only (the comparison) |
-| github.com/go-gui-org/go-gui v0.101.0 | MIT | widget, demo |
+| github.com/go-gui-org/go-gui v0.102.0 | MIT | widget, demo |
 | sigs.k8s.io/yaml, k8s.io/* (through klados) | Apache-2.0 | demo |
 
 There is no cgo anywhere: the demo builds with `CGO_ENABLED=0`.

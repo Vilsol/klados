@@ -11,8 +11,7 @@ import (
 	"github.com/Vilsol/klados/internal/ui/panelview"
 )
 
-// Toasts are the news of a window, in its corner over everything else. The
-// toolkit's own have a cross without a name.
+// Toasts are the news of a window, in its corner over everything else.
 type Toasts struct {
 	// Now is the clock, time.Now if nil.
 	Now   func() time.Time

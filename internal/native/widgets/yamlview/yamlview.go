@@ -304,7 +304,7 @@ func toggle(c *look.Colors, id, label string, on bool, set func(w *gui.Window, o
 	style.Size, style.Color = look.Size(12), c.Muted
 	return gui.Row(gui.ContainerCfg{
 		Sizing: gui.FitFit, Padding: gui.NewPadding(0, 8, 0, 0), SizeBorder: gui.NoBorder,
-		Content: []gui.View{gui.Toggle(gui.ToggleCfg{
+		Content: []gui.View{gui.Checkbox(gui.CheckboxCfg{
 			ID: id, Label: label, Selected: on, TextStyleLabel: style, Size: gui.SomeF(14), Radius: gui.RadiusPx(3),
 			OnClick: func(ctx gui.EventCtx) {
 				set(ctx.Window, !on)

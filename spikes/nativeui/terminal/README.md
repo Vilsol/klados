@@ -258,7 +258,7 @@ and tailLines, the exec output loss).
 
 ## go-gui: version, surface, patches
 
-**Pinned:** `github.com/go-gui-org/go-gui v0.101.0` and go-glyph v1.31.0
+**Pinned:** `github.com/go-gui-org/go-gui v0.102.0` and go-glyph v1.31.0
 (for `Typeface`), MIT. The demo builds against the patched copy
 (`demo/build.sh`, patches 0001 and 0002 from `../gogui/patches`, as the
 editor). No new patch was needed.
@@ -328,7 +328,7 @@ editor). No new patch was needed.
 | Module | Licence | Used by |
 |---|---|---|
 | github.com/rivo/uniseg v0.4.7 | MIT | core |
-| github.com/go-gui-org/go-gui v0.101.0, go-glyph v1.31.0 | MIT | widgets, demo |
+| github.com/go-gui-org/go-gui v0.102.0, go-glyph v1.31.0 | MIT | widgets, demo |
 | github.com/creack/pty v1.1.18 | MIT | `core/podstreams` (local shell), `compare/cmd/record` (v1.1.24) |
 | charm.land/cvt v1.0.0 | MIT | `compare` only |
 | github.com/go-gui-org/go-term v0.21.0 | MIT | `compare` only |

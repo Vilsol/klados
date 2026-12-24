@@ -26,3 +26,5 @@ group "Metrics of Pod pod-0000000" focused
 group "No metrics sources available Install metrics-server or configure a Prometheus endpoint to enable metrics."
 text "No metrics sources available"
 text "Install metrics-server or configure a Prometheus endpoint to enable metrics."
+scrollbar "Horizontal scrollbar"
+scrollbar "Vertical scrollbar"

@@ -10,5 +10,7 @@ text "Keeps data on this computer, in a storage of its own"
 text "Nothing in the plugin uses storage."
 group "The plugin says"
 text "“Notes of klados”: Keeps notes."
+scrollbar "Horizontal scrollbar"
+scrollbar "Vertical scrollbar"
 button "Cancel" focused
 button "Agree and upgrade" disabled

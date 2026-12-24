@@ -102,7 +102,7 @@ func (k control) quantity(at Place) gui.View {
 	}
 	wide := min(at.Width*0.55, 170)
 	c, off := at.Colors, k.f.Disabled()
-	unit := Press{ID: k.id + "-unit", Role: gui.AccessRoleComboBox, Says: "Unit of " + k.name, Tells: strings.TrimSpace(name(k.f.Draft.Part) + " " + k.more), Off: off, Border: k.border(c), Color: c.Bg, Hot: c.Bg, Radius: 4, Sizing: gui.FixedFit, Width: wide, Padding: gui.NewPadding(7, 8, 7, 10), Left: true}
+	unit := Press{ID: k.id + "-unit", Role: gui.AccessRoleCombobox, Says: "Unit of " + k.name, Tells: strings.TrimSpace(name(k.f.Draft.Part) + " " + k.more), Off: off, Border: k.border(c), Color: c.Bg, Hot: c.Bg, Radius: 4, Sizing: gui.FixedFit, Width: wide, Padding: gui.NewPadding(7, 8, 7, 10), Left: true}
 	if off {
 		unit.Color = c.Surface
 	}

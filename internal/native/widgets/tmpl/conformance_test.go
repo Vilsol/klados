@@ -83,7 +83,7 @@ var roleNames = map[gui.AccessRole]string{
 	gui.AccessRoleGrid: "Grid", gui.AccessRoleGridCell: "GridCell", gui.AccessRoleButton: "Button", gui.AccessRoleLink: "Link", gui.AccessRoleImage: "Image",
 	gui.AccessRoleHeading: "Heading", gui.AccessRoleList: "List", gui.AccessRoleListItem: "ListItem", gui.AccessRoleTree: "Tree", gui.AccessRoleTreeItem: "TreeItem",
 	gui.AccessRoleCheckbox: "Checkbox", gui.AccessRoleTextField: "TextField", gui.AccessRoleTextArea: "TextField", gui.AccessRoleDialog: "Dialog",
-	gui.AccessRoleSwitchToggle: "Switch", gui.AccessRoleRadioButton: "Radio", gui.AccessRoleRadioGroup: "RadioGroup", gui.AccessRoleComboBox: "ComboBox",
+	gui.AccessRoleSwitchToggle: "Switch", gui.AccessRoleRadioButton: "Radio", gui.AccessRoleRadioGroup: "RadioGroup", gui.AccessRoleCombobox: "ComboBox",
 }
 
 // item is a word of the page, or a node as one line with what it holds.

@@ -10,7 +10,7 @@ The research behind the choice of toolkits is in `docs/NATIVE_UI_SPIKE.md`.
 | Directory | Toolkit | Kind | cgo |
 |---|---|---|---|
 | `gio/` | [Gio](https://gioui.org) v0.10.3 | Immediate mode, low level: the table is ours, drawn with Gio's GPU path renderer (text too) | yes |
-| `gogui/` | [go-gui](https://github.com/go-gui-org/go-gui) v0.101.0 | A view function rebuilt every frame over a widget library (`VirtualList`, `Input`) | no (purego) |
+| `gogui/` | [go-gui](https://github.com/go-gui-org/go-gui) v0.102.0 | A view function rebuilt every frame over a widget library (`VirtualList`, `Input`) | no (purego) |
 | `qt/` | Qt 6.10 Widgets through [miqt](https://github.com/mappu/miqt) v0.15.0 | A mature retained toolkit: `QTableView` over a `QAbstractTableModel` that asks the View for rows while it paints, a read-only `QPlainTextEdit` with a 40-line YAML `QSyntaxHighlighter` for the object pane. Not drawn by Go: Qt paints with its raster engine (glyph cache, damage regions) and presents through `wl_shm` | yes (C++) |
 | `wailsgpu/` | FluidUI, the GPU toolkit in [Wails](https://github.com/wailsapp/wails) v3.2.0 | A retained tree whose values are bound; the list is its `VirtualList` with a painter of ours. In a GTK 4 window on Linux. Compared with go-gui in `docs/NATIVE_UI_WAILS_GPU.md` (24 December 2026); no YAML pane | no (purego) |
 | `core/` | none | What both share: boots klados (`server.Bootstrap`) against the synthetic cluster, wraps a `realtime.View` as a table model, an object pane over `realtime.Objects`, keyboard selection, a frame meter | no |
@@ -207,7 +207,7 @@ through EGL, so this is unlikely unless `QT_WIDGETS_RHI=1` is set.
 ## go-gui patch
 
 `gogui/patches/0001-wayland-initial-configure-size.patch` fixes a go-gui
-v0.101.0 bug (also on its main branch, 0cb3312, 14 Dec 2026): when the
+bug (still in v0.102.0 of 22 Dec 2026): when the
 compositor configures the window at another size than requested before the
 window is ready, as a tiling compositor always does, go-gui sizes its EGL
 surface from the configure but never tells its layout, and later configures

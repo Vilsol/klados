@@ -333,7 +333,7 @@ func (v *View) toggle(id, label, says string, ink gui.Color, on bool, set func(b
 	style.Size, style.Color = look.Size(12), ink
 	return gui.Row(gui.ContainerCfg{
 		Sizing: gui.FitFit, Padding: gui.NewPadding(0, 8, 0, 0), SizeBorder: gui.NoBorder,
-		Content: []gui.View{gui.Toggle(gui.ToggleCfg{
+		Content: []gui.View{gui.Checkbox(gui.CheckboxCfg{
 			ID: v.id(id), Label: label, Selected: on, TextStyleLabel: style, Size: gui.SomeF(14), Radius: gui.RadiusPx(3), A11YCfg: gui.A11YCfg{A11YLabel: says},
 			OnClick: func(ctx gui.EventCtx) {
 				set(!on)

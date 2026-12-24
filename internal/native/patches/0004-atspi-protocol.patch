@@ -50,7 +50,7 @@ diff --git a/gui/a11y_tree.go b/gui/a11y_tree.go
  		for i := range layout.Children {
  			if fi := a11yCollectDepth(&layout.Children[i], parentIdx, nodes, focusID, live, turned, depth+1); fi >= 0 {
  				focusedIdx = fi
-@@ -257,6 +262,8 @@ func a11yCollectDepth(
+@@ -263,6 +268,8 @@ func a11yCollectDepth(
  	}
  
  	*nodes = append(*nodes, A11yNode{
@@ -59,7 +59,7 @@ diff --git a/gui/a11y_tree.go b/gui/a11y_tree.go
  		Role:        s.A11YRole,
  		State:       state,
  		Label:       label,
-@@ -302,6 +309,28 @@ func a11yCollectDepth(
+@@ -308,6 +315,28 @@ func a11yCollectDepth(
  	return focusedIdx
  }
  
@@ -88,7 +88,7 @@ diff --git a/gui/a11y_tree.go b/gui/a11y_tree.go
  // a11yValueText formats AccessInfo numeric values as text.
  func a11yValueText(info *accessInfo) string {
  	if info.ValueNum == 0 && info.ValueMin == 0 && info.ValueMax == 0 {
-@@ -406,7 +435,7 @@ func a11yFindLayoutWalk(layout *Layout, target int, counter *int, depth int) *La
+@@ -435,7 +464,7 @@ func a11yFindLayoutWalk(layout *Layout, target int, counter *int, depth int) *La
  	}
  	// Skip shapes without a11y role but recurse children
  	// (same logic as a11yCollect).
@@ -1342,7 +1342,7 @@ new file mode 100644
 diff --git a/gui/backend/atspi/roles_linux.go b/gui/backend/atspi/roles_linux.go
 --- a/gui/backend/atspi/roles_linux.go
 +++ b/gui/backend/atspi/roles_linux.go
-@@ -4,122 +4,121 @@ package atspi
+@@ -4,126 +4,122 @@ package atspi
  
  import "github.com/go-gui-org/go-gui/gui"
  
@@ -1423,18 +1423,18 @@ diff --git a/gui/backend/atspi/roles_linux.go b/gui/backend/atspi/roles_linux.go
  )
  
 -// atspiRole maps AccessRole to AT-SPI2 role uint32.
--var atspiRole [35]uint32
+-var atspiRole [gui.AccessRoleToggleButton + 1]uint32
 -
 -// atspiRoleName maps AccessRole to AT-SPI2 role name strings
 -// used by screen readers.
--var atspiRoleName [35]string
+-var atspiRoleName [gui.AccessRoleToggleButton + 1]string
 -
 -func init() {
 -	atspiRole[gui.AccessRoleNone] = roleInvalid
 -	atspiRole[gui.AccessRoleButton] = rolePushButton
 -	atspiRole[gui.AccessRoleCheckbox] = roleCheckBox
 -	atspiRole[gui.AccessRoleColorWell] = roleColorChsr
--	atspiRole[gui.AccessRoleComboBox] = roleComboBox
+-	atspiRole[gui.AccessRoleCombobox] = roleComboBox
 -	atspiRole[gui.AccessRoleDateField] = roleDateEditor
 -	atspiRole[gui.AccessRoleDialog] = roleDialog
 -	atspiRole[gui.AccessRoleDisclosure] = roleToggleBtn
@@ -1465,6 +1465,9 @@ diff --git a/gui/backend/atspi/roles_linux.go b/gui/backend/atspi/roles_linux.go
 -	atspiRole[gui.AccessRoleToolbar] = roleToolbar
 -	atspiRole[gui.AccessRoleTree] = roleTree
 -	atspiRole[gui.AccessRoleTreeItem] = roleTreeItem
+-	// ROLE_TOGGLE_BUTTON with CHECKED, which Orca reads as "pressed"
+-	// (#1483). The constant's name predates the toggle-button role.
+-	atspiRole[gui.AccessRoleToggleButton] = roleSwitchTgl
 +// atspiRole maps AccessRole to AT-SPI2 role uint32. A grid is a panel: a
 +// table owes its clients the Table interface.
 +var atspiRole = [...]uint32{
@@ -1472,7 +1475,7 @@ diff --git a/gui/backend/atspi/roles_linux.go b/gui/backend/atspi/roles_linux.go
 +	gui.AccessRoleButton:       roleButton,
 +	gui.AccessRoleCheckbox:     roleCheckBox,
 +	gui.AccessRoleColorWell:    roleColorChooser,
-+	gui.AccessRoleComboBox:     roleComboBox,
++	gui.AccessRoleCombobox:     roleComboBox,
 +	gui.AccessRoleDateField:    roleDateEditor,
 +	gui.AccessRoleDialog:       roleDialog,
 +	gui.AccessRoleDisclosure:   roleToggleButton,
@@ -1503,13 +1506,14 @@ diff --git a/gui/backend/atspi/roles_linux.go b/gui/backend/atspi/roles_linux.go
 +	gui.AccessRoleToolbar:      roleToolBar,
 +	gui.AccessRoleTree:         roleTree,
 +	gui.AccessRoleTreeItem:     roleTreeItem,
++	gui.AccessRoleToggleButton: roleToggleButton,
 +}
  
 -	atspiRoleName[gui.AccessRoleNone] = "unknown"
 -	atspiRoleName[gui.AccessRoleButton] = "push button"
 -	atspiRoleName[gui.AccessRoleCheckbox] = "check box"
 -	atspiRoleName[gui.AccessRoleColorWell] = "color chooser"
--	atspiRoleName[gui.AccessRoleComboBox] = "combo box"
+-	atspiRoleName[gui.AccessRoleCombobox] = "combo box"
 -	atspiRoleName[gui.AccessRoleDateField] = "date editor"
 -	atspiRoleName[gui.AccessRoleDialog] = "dialog"
 -	atspiRoleName[gui.AccessRoleDisclosure] = "toggle button"
@@ -1540,6 +1544,7 @@ diff --git a/gui/backend/atspi/roles_linux.go b/gui/backend/atspi/roles_linux.go
 -	atspiRoleName[gui.AccessRoleToolbar] = "tool bar"
 -	atspiRoleName[gui.AccessRoleTree] = "tree"
 -	atspiRoleName[gui.AccessRoleTreeItem] = "tree item"
+-	atspiRoleName[gui.AccessRoleToggleButton] = "toggle button"
 +// roleNames are the names that go with the numbers.
 +var roleNames = map[uint32]string{
 +	roleInvalid:      "invalid",
@@ -1578,6 +1583,34 @@ diff --git a/gui/backend/atspi/roles_linux.go b/gui/backend/atspi/roles_linux.go
 +	roleTreeItem:     "tree item",
 +	roleSwitch:       "switch",
  }
+diff --git a/gui/backend/atspi/roles_linux_test.go b/gui/backend/atspi/roles_linux_test.go
+--- a/gui/backend/atspi/roles_linux_test.go
++++ b/gui/backend/atspi/roles_linux_test.go
+@@ -11,10 +11,10 @@ import (
+ // A toggle button is AT-SPI's toggle button, not a push button, so Orca
+ // reads its CHECKED state as "pressed" (#1483).
+ func TestAtspiToggleButtonRole(t *testing.T) {
+-	if got := atspiRole[gui.AccessRoleToggleButton]; got != roleSwitchTgl {
+-		t.Errorf("role = %d, want ROLE_TOGGLE_BUTTON (%d)", got, roleSwitchTgl)
++	if got := atspiRole[gui.AccessRoleToggleButton]; got != roleToggleButton {
++		t.Errorf("role = %d, want ROLE_TOGGLE_BUTTON (%d)", got, roleToggleButton)
+ 	}
+-	if got := atspiRoleName[gui.AccessRoleToggleButton]; got != "toggle button" {
++	if got := roleNames[roleToggleButton]; got != "toggle button" {
+ 		t.Errorf("role name = %q, want \"toggle button\"", got)
+ 	}
+ }
+@@ -22,8 +22,8 @@ func TestAtspiToggleButtonRole(t *testing.T) {
+ // Every role has a name: a role added to gui without a row here would
+ // read as an empty string.
+ func TestAtspiEveryRoleNamed(t *testing.T) {
+-	for r := range atspiRoleName {
+-		if atspiRoleName[r] == "" {
++	for r, n := range atspiRole {
++		if roleNames[n] == "" {
+ 			t.Errorf("role %d has no AT-SPI name", r)
+ 		}
+ 	}
 diff --git a/gui/backend/atspi/states_linux.go b/gui/backend/atspi/states_linux.go
 --- a/gui/backend/atspi/states_linux.go
 +++ b/gui/backend/atspi/states_linux.go

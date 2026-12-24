@@ -3,3 +3,5 @@ textbox "Switch to a cluster" focused
 list "Matches"
 item "prod, Cluster on screen, connected" selected
 item "staging, Cluster not connected"
+scrollbar "Horizontal scrollbar"
+scrollbar "Vertical scrollbar"

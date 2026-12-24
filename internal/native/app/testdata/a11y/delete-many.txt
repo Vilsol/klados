@@ -2,5 +2,7 @@ dialog "Delete resources in prod"
 text "2 objects, exactly as selected now. Objects replaced by a same-named one before this runs are left alone."
 text "ns-002/pod-0000029\nns-001/pod-0000028"
 checkbox "Force (grace period 0)"
+scrollbar "Horizontal scrollbar"
+scrollbar "Vertical scrollbar"
 button "Cancel" focused
 button "Delete" selected

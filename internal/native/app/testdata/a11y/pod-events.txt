@@ -25,3 +25,5 @@ tab "Drift"
 group "Events of Pod pod-0000000" focused
 group "Events of pod-0000000"
 text "No events found."
+scrollbar "Horizontal scrollbar"
+scrollbar "Vertical scrollbar"

@@ -220,7 +220,7 @@ new file mode 100644
 +	case txt.TC.textIsPassword:
 +		t.Set(maskPassword(text))
 +	case txt.TC.TextMode == TextModeSingleLine:
-+		t.Set(singleLineInputDisplayText(text))
++		t.Set(singleLineDisplayText(text))
 +	default:
 +		t.Set(text)
 +	}
@@ -327,7 +327,7 @@ new file mode 100644
 +	switch ev := field.Shape.events; {
 +	case text != "" && ev.OnChar != nil:
 +		if txt.TC.TextMode == TextModeSingleLine {
-+			text = singleLineInputDisplayText(text)
++			text = singleLineDisplayText(text)
 +		}
 +		ev.OnChar(EventCtx{field, &Event{Type: EventChar, CharCode: ' ', IMEText: text}, t.w})
 +	case text == "" && t.Byte(from) != t.Byte(to) && ev.OnKeyDown != nil:
@@ -625,7 +625,7 @@ diff --git a/gui/a11y_tree.go b/gui/a11y_tree.go
  	}
  	if label == "" {
  		label = shapeA11yLabel(s)
-@@ -261,6 +379,12 @@ func a11yCollectDepth(
+@@ -267,6 +385,12 @@ func a11yCollectDepth(
  		}
  	}
  
@@ -638,7 +638,7 @@ diff --git a/gui/a11y_tree.go b/gui/a11y_tree.go
  	*nodes = append(*nodes, A11yNode{
  		ID:          s.idKey(),
  		Focusable:   s.Focusable,
-@@ -277,6 +401,9 @@ func a11yCollectDepth(
+@@ -283,6 +407,9 @@ func a11yCollectDepth(
  		ValueMin:    valueMin,
  		ValueMax:    valueMax,
  		ParentIdx:   parentIdx,
@@ -648,7 +648,7 @@ diff --git a/gui/a11y_tree.go b/gui/a11y_tree.go
  	})
  
  	if focusID != "" && s.Focusable && s.idKey() == focusID {
-@@ -287,9 +414,16 @@ func a11yCollectDepth(
+@@ -293,9 +420,16 @@ func a11yCollectDepth(
  	// labels collide across regions and vanish on unlabeled values,
  	// and either case announced for the wrong region.
  	if state.Has(AccessStateLive) {
@@ -905,15 +905,15 @@ diff --git a/gui/backend/atspi/roles_linux.go b/gui/backend/atspi/roles_linux.go
  	roleText         uint32 = 61
  	roleToggleButton uint32 = 62
  	roleToolBar      uint32 = 63
-@@ -82,6 +83,7 @@ var atspiRole = [...]uint32{
- 	gui.AccessRoleToolbar:      roleToolBar,
+@@ -83,6 +84,7 @@ var atspiRole = [...]uint32{
  	gui.AccessRoleTree:         roleTree,
  	gui.AccessRoleTreeItem:     roleTreeItem,
+ 	gui.AccessRoleToggleButton: roleToggleButton,
 +	gui.AccessRoleTerminal:     roleTerminal,
  }
  
  // roleNames are the names that go with the numbers.
-@@ -111,6 +113,7 @@ var roleNames = map[uint32]string{
+@@ -112,6 +114,7 @@ var roleNames = map[uint32]string{
  	roleScrollPane:   "scroll pane",
  	roleSeparator:    "separator",
  	roleSlider:       "slider",
@@ -1479,7 +1479,7 @@ diff --git a/gui/backend/gl/softpresent_wayland_linux.go b/gui/backend/gl/softpr
 diff --git a/gui/backend/gl/softpresent_win32.go b/gui/backend/gl/softpresent_win32.go
 --- a/gui/backend/gl/softpresent_win32.go
 +++ b/gui/backend/gl/softpresent_win32.go
-@@ -730,7 +730,7 @@ func (b *Backend) initSoftWin32(w *gui.Window, commit func()) error {
+@@ -703,7 +703,7 @@ func (b *Backend) initSoftWin32(w *gui.Window, commit func()) error {
  	if commit != nil {
  		commit()
  	}
@@ -1503,8 +1503,8 @@ diff --git a/gui/backend/gl/softpresent_x11.go b/gui/backend/gl/softpresent_x11.
 diff --git a/gui/backend/gl/uia_map_windows.go b/gui/backend/gl/uia_map_windows.go
 --- a/gui/backend/gl/uia_map_windows.go
 +++ b/gui/backend/gl/uia_map_windows.go
-@@ -72,7 +72,7 @@ func uiaControlType(r gui.AccessRole) int32 {
- 	case gui.AccessRoleComboBox:
+@@ -73,7 +73,7 @@ func uiaControlType(r gui.AccessRole) int32 {
+ 	case gui.AccessRoleCombobox:
  		return uiaCtlComboBox
  	case gui.AccessRoleDateField, gui.AccessRoleTextField,
 -		gui.AccessRoleTextArea:
@@ -1512,36 +1512,37 @@ diff --git a/gui/backend/gl/uia_map_windows.go b/gui/backend/gl/uia_map_windows.
  		return uiaCtlEdit
  	case gui.AccessRoleDialog, gui.AccessRoleScrollArea:
  		return uiaCtlPane
-@@ -158,7 +158,7 @@ func uiaFocusable(r gui.AccessRole) bool {
+@@ -161,7 +161,8 @@ func uiaFocusable(r gui.AccessRole) bool {
  		gui.AccessRoleSlider, gui.AccessRoleSwitchToggle,
  		gui.AccessRoleTabItem, gui.AccessRoleTextField,
  		gui.AccessRoleTextArea, gui.AccessRoleTree,
--		gui.AccessRoleTreeItem:
-+		gui.AccessRoleTreeItem, gui.AccessRoleTerminal:
+-		gui.AccessRoleTreeItem, gui.AccessRoleToggleButton:
++		gui.AccessRoleTreeItem, gui.AccessRoleToggleButton,
++		gui.AccessRoleTerminal:
  		return true
  	}
  	return false
-@@ -183,6 +183,7 @@ func uiaSupports(r gui.AccessRole, iface int) bool {
+@@ -187,6 +188,7 @@ func uiaSupports(r gui.AccessRole, iface int) bool {
  			r == gui.AccessRoleScrollBar
  	case ifaceValue:
  		return r == gui.AccessRoleTextField || r == gui.AccessRoleTextArea ||
 +			r == gui.AccessRoleTerminal ||
- 			r == gui.AccessRoleComboBox || r == gui.AccessRoleDateField ||
+ 			r == gui.AccessRoleCombobox || r == gui.AccessRoleDateField ||
  			r == gui.AccessRoleColorWell
  	case ifaceExpandCollapse:
 diff --git a/gui/backend/metal/a11y_darwin.go b/gui/backend/metal/a11y_darwin.go
 --- a/gui/backend/metal/a11y_darwin.go
 +++ b/gui/backend/metal/a11y_darwin.go
-@@ -117,11 +117,12 @@ var a11yRoleNames = [...]string{
- 	gui.AccessRoleToolbar:      "NSAccessibilityToolbarRole",
- 	gui.AccessRoleTree:         "NSAccessibilityOutlineRole",
- 	gui.AccessRoleTreeItem:     "NSAccessibilityRowRole",
+@@ -121,11 +121,12 @@ var a11yRoleNames = [...]string{
+ 	// (accessibilitySubrole below), as AppKit's own NSButton of
+ 	// type toggle reports it (#1483).
+ 	gui.AccessRoleToggleButton: "NSAccessibilityCheckBoxRole",
 +	gui.AccessRoleTerminal:     "NSAccessibilityTextAreaRole",
  }
  
  // The build fails when gui adds a role that the table above does not
  // give: the array index is then out of range.
--var _ = [1]struct{}{}[len(a11yRoleNames)-int(gui.AccessRoleTreeItem)-1]
+-var _ = [1]struct{}{}[len(a11yRoleNames)-int(gui.AccessRoleToggleButton)-1]
 +var _ = [1]struct{}{}[len(a11yRoleNames)-int(gui.AccessRoleTerminal)-1]
  
  // a11ySyms holds the AppKit symbols. They are read on first use, not
@@ -1549,52 +1550,18 @@ diff --git a/gui/backend/metal/a11y_darwin.go b/gui/backend/metal/a11y_darwin.go
 diff --git a/gui/backend/web/a11y.go b/gui/backend/web/a11y.go
 --- a/gui/backend/web/a11y.go
 +++ b/gui/backend/web/a11y.go
-@@ -85,6 +85,7 @@ var ariaRole = [...]string{
- 	gui.AccessRoleToolbar:      "toolbar",
- 	gui.AccessRoleTree:         "tree",
+@@ -90,6 +90,7 @@ var ariaRole = [...]string{
  	gui.AccessRoleTreeItem:     "treeitem",
+ 	// A toggle button is a button with aria-pressed (applyAttrs).
+ 	gui.AccessRoleToggleButton: "button",
 +	gui.AccessRoleTerminal:     "textbox",
  }
  
  func (a *a11yState) init(doc js.Value, callback func(action, index int)) {
-diff --git a/gui/native_platform.go b/gui/native_platform.go
---- a/gui/native_platform.go
-+++ b/gui/native_platform.go
-@@ -234,6 +234,8 @@ type NativePrintParams struct {
- // SetNativePlatform sets the native platform backend.
- func (w *Window) SetNativePlatform(np NativePlatform) {
- 	w.nativePlatform = np
-+	// The next frame gives this one the tree, also if another had it.
-+	w.a11y.initialized = false
- 	// Replay the appearance subscription: FollowSystemAppearance and
- 	// OnSystemAppearance are reachable before a backend attaches (in
- 	// OnInit, or before backend.Run), where refreshAppearanceSubscription
-diff --git a/gui/shape.go b/gui/shape.go
---- a/gui/shape.go
-+++ b/gui/shape.go
-@@ -424,6 +424,9 @@ const (
- 	AccessRoleToolbar
- 	AccessRoleTree
- 	AccessRoleTreeItem
-+	// AccessRoleTerminal is a text area whose text a program writes: a
-+	// screen reader reads out what comes.
-+	AccessRoleTerminal
- )
- 
- // AccessState is a bitmask of dynamic accessibility states.
-@@ -679,6 +682,8 @@ type accessInfo struct {
- 	ValueNum    float32
- 	ValueMin    float32
- 	ValueMax    float32
-+	Text        A11yText
-+	Active      string
- }
- 
- // hasEvents returns true if eventHandlers is allocated.
-diff --git a/gui/view_container.go b/gui/view_container.go
---- a/gui/view_container.go
-+++ b/gui/view_container.go
-@@ -345,6 +345,19 @@ type ContainerCfg struct {
+diff --git a/gui/container_cfg.go b/gui/container_cfg.go
+--- a/gui/container_cfg.go
++++ b/gui/container_cfg.go
+@@ -462,6 +462,19 @@ type ContainerCfg struct {
  	// exportaudit:keep — caller-facing config for container-built range controls (#664)
  	A11YValue AccessValue
  
@@ -1614,7 +1581,44 @@ diff --git a/gui/view_container.go b/gui/view_container.go
  	// Internal — set by factory functions.
  	axis                 Axis
  	shapeType            shapeType // zero = shapeRectangle
-@@ -551,7 +564,7 @@ func makeContainerA11Y(c *ContainerCfg, w *Window) *accessInfo {
+diff --git a/gui/native_platform.go b/gui/native_platform.go
+--- a/gui/native_platform.go
++++ b/gui/native_platform.go
+@@ -247,6 +247,8 @@ type NativePrintParams struct {
+ // SetNativePlatform sets the native platform backend.
+ func (w *Window) SetNativePlatform(np NativePlatform) {
+ 	w.nativePlatform = np
++	// The next frame gives this one the tree, also if another had it.
++	w.a11y.initialized = false
+ 	// Replay the appearance subscription: FollowSystemAppearance and
+ 	// OnSystemAppearance are reachable before a backend attaches (in
+ 	// OnInit, or before backend.Run), where refreshAppearanceSubscription
+diff --git a/gui/shape.go b/gui/shape.go
+--- a/gui/shape.go
++++ b/gui/shape.go
+@@ -457,6 +457,9 @@ const (
+ 	// ROLE_TOGGLE_BUTTON on Linux. Appended, so the values before it do
+ 	// not move.
+ 	AccessRoleToggleButton
++	// AccessRoleTerminal is a text area whose text a program writes: a
++	// screen reader reads out what comes.
++	AccessRoleTerminal
+ )
+ 
+ // AccessState is a bitmask of dynamic accessibility states.
+@@ -684,6 +687,8 @@ type accessInfo struct {
+ 	ValueNum    float32
+ 	ValueMin    float32
+ 	ValueMax    float32
++	Text        A11yText
++	Active      string
+ }
+ 
+ // hasEvents returns true if eventHandlers is allocated.
+diff --git a/gui/view_container.go b/gui/view_container.go
+--- a/gui/view_container.go
++++ b/gui/view_container.go
+@@ -170,7 +170,7 @@ func makeContainerA11Y(c *ContainerCfg, w *Window) *accessInfo {
  		return c.a11Y
  	}
  	info := c.a11yInfo(w, "")
@@ -1623,7 +1627,7 @@ diff --git a/gui/view_container.go b/gui/view_container.go
  		return info
  	}
  	// a11yInfo returns nil when there is no label or description, and a
-@@ -563,6 +576,7 @@ func makeContainerA11Y(c *ContainerCfg, w *Window) *accessInfo {
+@@ -182,6 +182,7 @@ func makeContainerA11Y(c *ContainerCfg, w *Window) *accessInfo {
  	info.ValueNum = c.A11YValue.Now
  	info.ValueMin = c.A11YValue.Min
  	info.ValueMax = c.A11YValue.Max
@@ -1634,7 +1638,7 @@ diff --git a/gui/view_container.go b/gui/view_container.go
 diff --git a/gui/view_input.go b/gui/view_input.go
 --- a/gui/view_input.go
 +++ b/gui/view_input.go
-@@ -88,6 +88,11 @@ type InputCfg struct {
+@@ -122,6 +122,11 @@ type InputCfg struct {
  	// Accessibility
  	A11YCfg
  
@@ -1646,7 +1650,7 @@ diff --git a/gui/view_input.go b/gui/view_input.go
  	// MaskTokens defines custom mask token types for the Mask
  	// field. See MaskTokenDef for the format.
  	// exportaudit:keep — caller-facing mask API
-@@ -376,6 +381,7 @@ func Input(cfg InputCfg) View {
+@@ -427,6 +432,7 @@ func Input(cfg InputCfg) View {
  			A11YLabel:       a11yProseLabel(cfg.A11YLabel, cfg.Placeholder),
  			A11YDescription: cfg.A11YDescription,
  		},

@@ -3,3 +3,5 @@ group "prod: unreachable. ‹address›: connection refused"
 list "Matches"
 item "Retry now,  Klados keeps trying by itself too" selected
 item "Disconnect,  it stays so at the next start"
+scrollbar "Horizontal scrollbar"
+scrollbar "Vertical scrollbar"
