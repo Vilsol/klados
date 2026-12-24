@@ -131,7 +131,9 @@ spec:
           type: RuntimeDefault
       containers:
         - name: klados
-          image: klados:latest # build with: docker build -t klados .
+          # Put the name of your own image here: no image of klados is published.
+          # Build and push it as docs/SERVE.md says. This one exists nowhere.
+          image: registry.invalid/klados:1
           ports:
             - name: http
               containerPort: 8080

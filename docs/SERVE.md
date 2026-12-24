@@ -116,7 +116,7 @@ then open http://127.0.0.1:8080 and import a kubeconfig. No image is published.
 
     docker build -t registry.example.com/klados:1 .
     docker push registry.example.com/klados:1
-    # write that name into deploy/kubernetes/klados.yaml, at "image:"
+    # write that name into deploy/kubernetes/klados.yaml, in place of registry.invalid/klados:1
     kubectl apply -f deploy/kubernetes/klados.yaml
     kubectl -n klados port-forward service/klados 8080:80
 
