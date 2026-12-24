@@ -163,8 +163,8 @@ func (c *Config) HeldReadOnly(name string) bool {
 // MergeParked merges what is parked under name into the context id's own
 // settings, conservatively: the context's own values win field by field,
 // the parked ones fill only what it has not set, read-only is the more
-// protective of the two, saved port-forwards join disabled, and the startup
-// cluster does not carry over. The name is no longer parked or held, and an
+// protective of the two, saved port-forwards join disabled, and neither the
+// startup cluster nor skipped TLS verification carries over. The name is no longer parked or held, and an
 // outcome records the merge for session.json (ClearOutcome), in the same
 // write. When the file cannot be written nothing changes, in memory either.
 func (c *Config) MergeParked(name, id string) error {
@@ -208,8 +208,12 @@ func (c *Config) inLayers(change func(*Config) error) error {
 	return l.changeFile(change)
 }
 
-// Detached reports whether changes stay in this process (LoadDetached).
-func (c *Config) Detached() bool { return c.detached }
+// Detached reports whether changes never leave this process (LoadDetached).
+func (c *Config) Detached() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.detached && c.theirs == nil
+}
 
 // ParkedMark tells what is parked under name from what may be parked there later.
 func (c *Config) ParkedMark(name string) string {
@@ -378,6 +382,8 @@ func mergeMember(key string, own, parked json.RawMessage, global, disable bool) 
 		}
 	}
 	if key == "cluster" {
+		// A merge never takes the check of the certificate away.
+		p.Delete(skipTLSVerify)
 		pro, oro := flag(p, "readOnly"), flag(o, "readOnly")
 		p.Delete("readOnly")
 		if (isTrue(pro) && !isTrue(oro)) || (pro == nil && global && oro != nil && !*oro) {
@@ -472,8 +478,8 @@ type MergePreview struct {
 	StartupCluster bool     `json:"startupCluster,omitempty"`
 }
 
-// PreviewMerge is what MergeParked(name, id) would do; read-only aside,
-// which the caller resolves.
+// PreviewMerge is what MergeParked(name, id) would do; aside from read-only,
+// which the caller resolves, and skipTLSVerify, which never joins.
 func (c *Config) PreviewMerge(name, id string) MergePreview {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -489,7 +495,7 @@ func (c *Config) PreviewMerge(name, id string) MergePreview {
 			_ = json.Unmarshal(data, &own)
 		}
 		for _, k := range p.Keys() {
-			if k == "readOnly" {
+			if k == "readOnly" || k == skipTLSVerify {
 				continue
 			}
 			if v, ok := own[k]; ok && string(v) != "null" {

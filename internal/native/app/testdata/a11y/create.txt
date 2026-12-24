@@ -1,3 +1,5 @@
 dialog "Create an object of the kind"
 list "Matches"
 item "ConfigMap, Kind v1" selected
+scrollbar "Horizontal scrollbar"
+scrollbar "Vertical scrollbar"

@@ -3,4 +3,6 @@ textbox "Find a namespace" focused
 list "Matches"
 item "All namespaces" selected
 item "ns-000"
+scrollbar "Horizontal scrollbar"
+scrollbar "Vertical scrollbar"
 text "Enter: only this one  ·  Space or a click: one more, or one less  ·  Ctrl+D: favourite"

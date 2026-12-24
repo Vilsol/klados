@@ -2,3 +2,5 @@ dialog "Export the list as"
 list "Matches"
 item "YAML, File all that the filter finds" selected
 item "JSON, File all that the filter finds"
+scrollbar "Horizontal scrollbar"
+scrollbar "Vertical scrollbar"

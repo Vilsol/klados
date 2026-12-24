@@ -1,6 +1,7 @@
 name: CI
 
-# Every check here is a mise task; `mise run ci` runs the same gate locally.
+# Every check here is a mise task; `mise run ci` runs the same gate locally, but
+# for the Docker image.
 
 on:
   pull_request:
@@ -117,3 +118,16 @@ jobs:
       - name: Licences of dependencies
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: mise run ci:notices
+
+  image:
+    name: Docker image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # What `mise run docker:check` runs, which would install every tool first.
+      - name: Build the image and start it
+        run: deploy/check-image.sh

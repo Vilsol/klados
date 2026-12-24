@@ -272,16 +272,19 @@ func refreshSources(_ context.Context, _ *PluginService, c *actionCall) (ActionO
 // that was shown for an object, or with values, does not run: it would act on
 // something the user was not shown.
 func commandLimits(c *checkedAction) error {
-	if e := c.act.Effect; c.runtime == nil || c.runtime.HasAction() || c.act.Target == nil && len(e.Args) == 0 && !e.HasInput {
+	if c.runtime == nil {
+		if e := c.manifest.Extensions; e == nil || e.Enrichers == nil {
+			return refusal(RefusedPlugin, "plugin %q has no module that could run a command", c.plugin)
+		}
+		return refusal(RefusedPlugin, "plugin %q is still starting. Nothing was done; try again in a moment", c.plugin)
+	}
+	if e := c.act.Effect; c.runtime.HasAction() || c.act.Target == nil && len(e.Args) == 0 && !e.HasInput {
 		return nil
 	}
 	return refusal(RefusedUnsupported, "plugin %q cannot be told which object, arguments or form values a command is for: it was built with an older klados plugin SDK (no plugin_action)", c.plugin)
 }
 
 func runCommand(ctx context.Context, s *PluginService, c *actionCall) (ActionOutcome, error) {
-	if c.runtime == nil {
-		return ActionOutcome{}, refusal(RefusedPlugin, "plugin %q has no running module", c.plugin)
-	}
 	e := c.act.Effect
 	if !c.runtime.HasAction() {
 		if err := c.runtime.RunCommand(c.Context, e.Command, c.mutates, s.saysBusy(c.plugin, e.Command)); err != nil {

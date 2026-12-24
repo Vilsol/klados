@@ -82,3 +82,37 @@ func TestBulk_RefusalNamesTheClusterByItsDisplayName(t *testing.T) {
 	testza.AssertTrue(t, errors.As(err, &refusal), err)
 	testza.AssertEqual(t, `deleting refused: cluster "prod · c.yaml" is read-only`, err.Error())
 }
+
+// What the settings call a cluster is in every message once they are saved, and
+// the frontends are told.
+func TestStartup_NamesClustersAsTheSettingsDo(t *testing.T) {
+	t.Setenv("KUBECONFIG", writeFile(t, t.TempDir(), "kube.yaml", multiContextKubeconfig("https://prod.invalid:6443", eksName)))
+	writeStateFiles(t, `{"schemaVersion":1}`, `{"schemaVersion":1}`)
+	cfg, err := config.Load()
+	testza.AssertNoError(t, err)
+	var onConfig func([]byte)
+	told := make(chan struct{}, 8)
+	emit := func(topic string, _ any) {
+		switch topic {
+		case "config:updated":
+			onConfig(nil)
+		case "kubeconfigs:updated":
+			told <- struct{}{}
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	a := NewAppService(cfg, sessiontest.Load(t), ctx, emit, func(topic string, fn func([]byte)) func() {
+		testza.AssertEqual(t, "config:updated", topic)
+		onConfig = fn
+		return func() {}
+	})
+	a.DisablePortForwarding()
+	testza.AssertNoError(t, a.Startup(ctx))
+	cfg.SetEmit(emit)
+	id := string(a.clusterMgr.ListContexts()[0].ID)
+
+	testza.AssertNoError(t, cfg.UpdateClusterSettings(id, config.ClusterSettingsPatch{DisplayName: config.Optional[string]{Set: true, Value: new("Production")}, ReadOnly: config.Optional[bool]{Set: true, Value: new(true)}}))
+	<-told
+	testza.AssertContains(t, a.CheckWritable(id, "scaling").Error(), `cluster "Production" is read-only`)
+}

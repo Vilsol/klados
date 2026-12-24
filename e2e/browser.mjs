@@ -860,7 +860,102 @@ async function configChecks(browser) {
         assert(got[press] === "reloaded" || isDeepStrictEqual(got[press], want), `${press}: ${JSON.stringify(got[press])}, want ${JSON.stringify(want)} or a reload`);
       }
     });
+
+    await check("a second klados on the same files says that its settings are not saved, shows what the first one saves, and takes over from it", async () => {
+      writeConfig(state, {theme: "dark"});
+      await restart();
+      const second = await startServer({spec: "pods=10,churn=0", state});
+      const page = await newPage(browser, second);
+      const dark = () => page.evaluate(() => document.documentElement.classList.contains("dark"));
+      const size = () => page.evaluate(() => document.documentElement.style.fontSize);
+      const save = async (method, body) => {
+        const res = await fetch(`http://${server.addr}/klados.v1.ConfigService/${method}`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+        assert(res.ok, `${method}: ${res.status}`);
+      };
+      try {
+        const sign = page.getByRole("button", {name: "Settings are not saved: why"});
+        await sign.click();
+        await page.getByText("Another klados saves the settings").waitFor();
+        await page.keyboard.press("Escape");
+        await page.evaluate(() => {
+          location.hash = "/settings";
+        });
+        await page.getByRole("button", {name: "Light", exact: true}).click();
+        await until("the second light", async () => !(await dark()));
+
+        await save("SetFontSize", {size: 17});
+        await until("the first one's font size in the second", async () => (await size()) === "17px");
+        assert(config().theme === "dark", "the second saved its theme");
+        assert(!(await dark()), "a save of the first undid the second's theme");
+        assert(await sign.isVisible(), "the sign went while the first one ran");
+
+        await server.stop();
+        await sign.waitFor({state: "hidden"});
+        const saved = config();
+        assert(saved.theme === "light" && saved.fontSize === 17, `saved: ${saved.theme}, ${saved.fontSize}`);
+        await page.getByRole("button", {name: "Dark", exact: true}).click();
+        await until("the second to save", () => config()?.theme === "dark");
+      } finally {
+        await page.context().close();
+        await second.stop();
+      }
+    });
   } finally {
+    await server.stop();
+  }
+  await tlsChecks(browser);
+}
+
+// The fake cluster's certificate is one that nobody vouches for.
+async function tlsChecks(browser) {
+  const state = join(root, "state-tls");
+  writeConfig(state, {schemaVersion: 1, insecureSkipTLSVerify: true});
+  const server = await startServer({spec: "pods=20,churn=0,tls=true", state});
+  const page = await newPage(browser, server);
+  const stored = () => JSON.parse(readFileSync(join(state, "config", "klados", "config.json"), "utf8"));
+  const go = (hash) => page.evaluate((h) => {
+    location.hash = h;
+  }, hash);
+  const notice = page.locator("[data-tls-notice]");
+  const sign = page.locator("[data-unverified=settings]");
+  const bar = page.locator("[data-connection-problem=certificate]");
+  const skip = page.getByRole("checkbox", {name: "Skip TLS verification for this cluster"});
+  try {
+    await check("the one switch that skipped TLS verification stays for the cluster there is, which is said once", async () => {
+      await go("/");
+      await notice.waitFor();
+      assert((await notice.textContent()).includes(`does not check the certificate of ${CTX}.`), await notice.textContent());
+      await sign.first().waitFor();
+      const file = stored();
+      assert(!("insecureSkipTLSVerify" in file) && file.clusters[server.ctx].insecureSkipTLSVerify === true, JSON.stringify(file));
+      await openPods(page);
+      await waitTotal(page, 20);
+      await notice.getByRole("button", {name: "Understood"}).click();
+      await notice.waitFor({state: "detached"});
+      await page.reload();
+      await waitTotal(page, 20);
+      assert((await notice.count()) === 0, "it is said again");
+    });
+
+    await check("TLS verification of a cluster is on and off again at once, and a refused certificate leads there", async () => {
+      await go(`/settings/clusters/${server.ctx}`);
+      await sign.first().waitFor();
+      await skip.uncheck();
+      await sign.first().waitFor({state: "detached"});
+      await openPods(page);
+      await bar.waitFor();
+      const said = await bar.textContent();
+      assert(said.includes("certificate refused") && said.includes("x509") && !/skip/i.test(said), said);
+      assert(stored().clusters[server.ctx].insecureSkipTLSVerify === false, "not saved");
+      await bar.getByRole("button", {name: "About TLS verification"}).click();
+      await skip.check();
+      await sign.first().waitFor();
+      await openPods(page);
+      await bar.waitFor({state: "detached"});
+      await waitTotal(page, 20);
+    });
+  } finally {
+    await page.context().close();
     await server.stop();
   }
 }
@@ -1643,9 +1738,17 @@ async function operationChecks(browser) {
     await check("an operation shows how it goes on every page, and can be cancelled", async () => {
       await page.goto(`http://${server.addr}/#${pagePath}`);
       const operation = page.getByRole("region", {name: "Operations of plugins"}).getByRole("article", {name: "Check all nodes"});
+      const question = page.getByRole("alertdialog");
       const start = async () => {
-        await plugin.getByRole("button", {name: "Check all nodes"}).click();
-        await page.getByRole("alertdialog").getByRole("button", {name: "Run", exact: true}).click();
+        // Refused while the plugin still starts, which takes long on a busy machine.
+        await until("the question", async () => {
+          if ((await question.count()) === 0) {
+            await plugin.getByRole("button", {name: "Check all nodes"}).click({timeout: 2000});
+            await question.waitFor({timeout: 2000});
+          }
+          return true;
+        }, 60_000);
+        await question.getByRole("button", {name: "Run", exact: true}).click();
         await until("its progress", async () => {
           if ((await operation.getByRole("progressbar").count()) === 0) {
             throw new Error(`${await page.locator("body").innerText()}`.replace(/\s+/g, " ").slice(-600));
@@ -2148,6 +2251,27 @@ async function bottomPanelChecks(browser) {
       assert(streams.length === 2 && !streams[1].isClosed(), `${streams.length} log streams, closed: ${streams.map((s) => s.isClosed())}`);
       await page.keyboard.press("Control+k");
       await page.getByLabel("Command palette search").waitFor({timeout: 5000});
+      await page.keyboard.press("Escape");
+    });
+
+    await check("a shell is drawn with WebGL when the settings say so", async () => {
+      const go = (path) => page.evaluate((p) => { location.hash = p; }, path);
+      const {items} = await (await fetch(`${server.api}/api/v1/pods`)).json();
+      const {namespace, name} = items[3].metadata;
+      const shell = async () => {
+        await go(`/c/${server.ctx}/${PODS}/${namespace}/${name}`);
+        await page.getByRole("button", {name: "Terminal", exact: true}).click({timeout: 20_000});
+        await page.getByRole("button", {name: "Connect", exact: true}).click({timeout: 20_000});
+        await page.locator(".xterm-screen").waitFor({timeout: 20_000});
+      };
+      const drawn = () => page.locator(".xterm-screen canvas").count();
+      await shell();
+      assert((await drawn()) === 0, "canvases without the setting");
+      await go("/settings/general");
+      await page.getByLabel("Use WebGL renderer for terminal").check({timeout: 20_000});
+      await shell();
+      await until("the canvases of the WebGL renderer", async () => (await drawn()) > 0, 20_000);
+      assert(errors.length === 0, `errors on the page: ${errors[0]}`);
     });
   } finally {
     await page.context().close();
@@ -3062,7 +3186,27 @@ async function yamlChecks(browser) {
       assert((await tab.first().innerText()).includes(current.metadata.resourceVersion), "the bottom panel does not show the latest version");
     });
 
+    await check("unsaved YAML in a window of its own is asked for when that is closed, and once when it goes back", async () => {
+      const [popup] = await Promise.all([
+        page.context().waitForEvent("page"),
+        page.locator("[data-panel-context]").getByRole("button", {name: "Pop out to window"}).click(),
+      ]);
+      await popup.getByRole("button", {name: "Edit", exact: true}).click({timeout: 30_000});
+      await popup.locator(".cm-line", {hasText: /^\s*team: /}).click();
+      await popup.keyboard.press("End");
+      await popup.keyboard.type("-typed");
+      const asked = [];
+      popup.on("dialog", (d) => { asked.push(d.type()); void (d.type() === "beforeunload" ? d.dismiss() : d.accept()); });
+      await popup.close({runBeforeUnload: true});
+      await until("the question", () => asked.length === 1, 5000);
+      assert(!popup.isClosed() && (await popup.locator(".cm-content").innerText()).includes("-typed"), "the edit is gone");
+      await popup.getByRole("button", {name: "Pop in"}).click();
+      await until("the window closed", () => popup.isClosed(), 10_000);
+      assert(isDeepStrictEqual(asked, ["beforeunload", "confirm"]), `asked: ${asked}`);
+    });
+
     await configMapYamlChecks(page, server);
+    await applyChecks(page, server);
 
     await check("unsaved YAML on the page of an object is asked for before the sidebar, the breadcrumb or Back leaves it", async () => {
       const list = `http://${server.addr}/#/c/${server.ctx}/${CONFIGMAPS}`;
@@ -3084,6 +3228,8 @@ async function yamlChecks(browser) {
         () => page.evaluate(() => history.back()),
         () => page.locator("[data-breadcrumb-context]").click(),
         () => page.locator("nav, aside").getByText("Pods", {exact: true}).first().click(),
+        // Two links, the second before the browser says the first.
+        () => page.evaluate((ctx) => { location.hash = `#/c/${ctx}/core.v1.pods`; location.hash = `#/c/${ctx}/core.v1.nodes`; }, server.ctx),
       ];
       for (const [i, leave] of leaves.entries()) {
         await leave();
@@ -3107,6 +3253,94 @@ async function apiConfigMap(server, namespace, name) {
   const res = await fetch(`${server.api}/api/v1/namespaces/${namespace}/configmaps/${name}`);
   assert(res.ok, `GET ${namespace}/${name}: ${res.status}`);
   return res.json();
+}
+
+/** Apply Manifest, where others manage fields that the text changes. */
+async function applyChecks(page, server) {
+  const maps = `${server.api}/api/v1/namespaces/ns-000/configmaps`;
+  const get = async (name) => (await fetch(`${maps}/${name}`)).json();
+  const theirs = async (name) => {
+    const metadata = {name, namespace: "ns-000", annotations: {"klados-fake/managers": JSON.stringify({"data.size": "autoscaler"})}};
+    await fetch(maps, {method: "POST", body: JSON.stringify({apiVersion: "v1", kind: "ConfigMap", metadata, data: {size: "5"}})});
+  };
+  const map = (name, size) => `apiVersion: v1\nkind: ConfigMap\nmetadata: {name: ${name}, namespace: ns-000}\ndata: {size: "${size}", mine: "${size}"}\n`;
+  const dialog = page.getByRole("dialog", {name: /^Apply Manifest/});
+  const question = page.getByRole("alertdialog", {name: "Take over fields that others manage?"});
+  const editor = dialog.locator(".cm-content");
+  const focused = (locator) => until("the focus", () => locator.evaluate((el) => el === document.activeElement || el.contains(document.activeElement)));
+  const write = async (text) => {
+    await editor.click();
+    await page.keyboard.press("Control+a");
+    await page.keyboard.insertText(text);
+  };
+
+  const open = async () => {
+    await page.evaluate(() => document.activeElement?.blur()); // a field has the shortcuts for itself
+    await page.keyboard.press("Control+Shift+A");
+    await dialog.waitFor();
+  };
+
+  await check("Apply Manifest asks before it takes a field from another, by keyboard alone, and applies nothing when it is cancelled", async () => {
+    await theirs("shared-a");
+    await open();
+    await write(`${map("fresh-a", 1)}---\n${map("shared-a", 2)}`);
+    await page.keyboard.press("Control+Enter");
+    await question.waitFor();
+    await question.getByRole("row", {name: 'data.size autoscaler "5" "2"'}).waitFor();
+    await focused(question.getByRole("button", {name: "Cancel"}));
+    await page.keyboard.press("Control+Enter");
+    await page.keyboard.press("Escape");
+    await question.waitFor({state: "detached"});
+    await dialog.getByText("Nothing was applied.").waitFor();
+    await focused(editor);
+    assert((await editor.innerText()).replaceAll("\u00a0", " ").trimEnd().endsWith('mine: "2"}'), `the text is another: ${await editor.innerText()}`);
+    assert((await get("fresh-a")).kind === "Status" && (await get("shared-a")).data.size === "5", "something was applied");
+    const asked = page.waitForEvent("dialog");
+    await page.evaluate(() => setTimeout(() => location.reload()));
+    assert((await asked).type() === "beforeunload", "a reload loses the text without a question");
+    await (await asked).dismiss();
+    assert((await editor.innerText()).includes("shared-a"), "the text is gone");
+  });
+
+  await check("Apply Manifest leaves the fields of others out, or takes them over, as the user says", async () => {
+    const answer = async (name) => {
+      await page.keyboard.press("Control+Enter");
+      await question.getByRole("button", {name}).click();
+      await question.waitFor({state: "detached"});
+    };
+    await answer("Leave those fields out");
+    await dialog.getByText("1 created, 1 configured.").waitFor();
+    assert(isDeepStrictEqual((await get("shared-a")).data, {size: "5", mine: "2"}), JSON.stringify(await get("shared-a")));
+    await answer("Take them over");
+    await dialog.getByText("1 configured, 1 unchanged.").waitFor();
+    assert((await get("shared-a")).data.size === "2", "it was not taken over");
+    // Nothing is asked where nobody else manages it, and nothing is lost with the dialog.
+    await write(map("shared-a", 3));
+    await page.keyboard.press("Control+Enter");
+    await dialog.getByText("1 configured.", {exact: true}).waitFor();
+    await focused(editor);
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({state: "detached"});
+    assert((await get("shared-a")).data.size === "3", "it was not applied");
+  });
+
+  await check("a read-only cluster says what a manifest would change, and applies nothing", async () => {
+    await theirs("shared-b");
+    await clusterRPC(page, "AppService/SetReadOnly", {enabled: true});
+    await open();
+    await dialog.getByText("Read-only: nothing is applied").waitFor();
+    await write(`${map("fresh-b", 1)}---\n${map("shared-b", 2)}`);
+    assert(await dialog.getByRole("button", {name: /^Apply/}).isDisabled(), "Apply is on");
+    await dialog.getByRole("button", {name: "Check"}).click();
+    await dialog.getByText("This is what would happen. Nothing was applied.").waitFor();
+    await dialog.getByText("would be created").waitFor();
+    await dialog.getByRole("row", {name: 'data.size autoscaler "5" "2"'}).waitFor();
+    assert((await get("fresh-b")).kind === "Status" && (await get("shared-b")).data.size === "5", "something was applied");
+    page.once("dialog", (d) => d.accept());
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({state: "detached"});
+    await clusterRPC(page, "AppService/SetReadOnly", {enabled: false});
+  });
 }
 
 // The YAML tab edits exactly what the API server stores (no enricher fields
@@ -3858,6 +4092,26 @@ async function identityChecks(browser) {
       assert(await page.getByLabel("Enable read-only mode for this cluster").isChecked(), "the first lost its read-only mode");
     });
 
+    await check("a name given in the settings is shown at once, with the kubeconfig's beside it in the list", async () => {
+      const heading = (name) => page.getByRole("heading", {name: `Cluster: ${name}`, exact: true}).waitFor({timeout: 20_000});
+      const nameIt = async (name) => {
+        await go(`/settings/clusters/${a.id}`);
+        await page.locator('[data-settings-loaded="true"]').waitFor({timeout: 20_000});
+        await page.getByLabel("Display Name").fill(name);
+        await page.getByLabel("Display Name").blur();
+      };
+      await nameIt("Production");
+      await heading("Production");
+      await go("/clusters");
+      await until("both names in the list", async () => (await page.locator(`[data-context-id="${a.id}"]`).locator("xpath=..").innerText()).replace(/\s+/g, " ").trim() === `Production ${CTX}`);
+      assert((await page.locator(`[data-context-id="${b.id}"]`).innerText()) === b.displayName, "the twin is called something else too");
+      // What the settings call one is told from what another is called.
+      await nameIt(SECOND);
+      await heading(`${SECOND} · ${a.displayName}`);
+      await nameIt("");
+      await heading(a.displayName);
+    });
+
     await check("an old name URL redirects to the id when one listed context has that name", async () => {
       await go(`/c/${SECOND}/${PODS}`);
       await hashIs(`/c/${second.id}/${PODS}`);
@@ -4283,7 +4537,7 @@ async function releaseChecks(browser) {
         const t = await dialog.innerText();
         return t.includes("What happens to its objects (4)") && t.includes("tier: back") && t;
       });
-      for (const name of ["Change", "Create", "Delete", "Keep", "shop-old", "shop-data"]) {
+      for (const name of ["Change", "Create", "Missing", "Keep", "shop-old", "shop-data"]) {
         assert(text.includes(name), `no ${name} in: ${text}`);
       }
       assert(!text.includes("hunter2"), "a Secret is shown");

@@ -43,6 +43,8 @@ func (f *fakeProvider) GetConnection(_ string) (*cluster.Connection, error) {
 	return f.conn, nil
 }
 
+func (f *fakeProvider) DisplayName(id string) string { return id }
+
 func (f *fakeProvider) setConnected(connected bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

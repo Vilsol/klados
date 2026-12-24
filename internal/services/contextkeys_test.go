@@ -116,6 +116,8 @@ func TestMigrateContextState_OldFiles(t *testing.T) {
 		testza.AssertEqual(t, "", c.StartupCluster)
 		testza.AssertLen(t, c.KnownContexts, 7, "the id memory is saved")
 	})
+	testza.AssertEqual(t, "Prod (EKS)", mgr.DisplayName(id(eksName)), "names that the settings had by name hold at once")
+	testza.AssertEqual(t, "shared · other.yaml", mgr.DisplayName(sharedOther))
 	testza.AssertEqual(t, []string{"gone-context", "in-cluster"}, cfg.LegacyNames())
 	testza.AssertEqual(t, []string{"gone-context", "in-cluster"}, sess.LegacyNames())
 	sess.Read(func(s *session.Session) {
@@ -144,14 +146,14 @@ func TestMigrateContextState_OldFiles(t *testing.T) {
 	testza.AssertEqual(t, []string{id(eksName), id("my cluster"), id("admin@kind-kind")}, []string{got.OpenTabs[0].ClusterContext, got.OpenTabs[1].ClusterContext, got.OpenTabs[2].ClusterContext})
 
 	// What it sends is stored by id; a context name is no reference.
-	app.SaveUIState([]session.TabState{{ClusterContext: id("team/dev"), GVR: "core.v1.pods"}, {ClusterContext: "not-loaded", GVR: "core.v1.pods"}}, 1, false, 0, 0)
+	app.SaveUIState(true, 0, 0)
 	testza.AssertNoError(t, configSvc.SetStartupBehavior("specific", id("team/dev")))
 	testza.AssertNoError(t, configSvc.SetClusterSavedFilters(sharedFirst, "core.v1.pods", []config.SavedFilter{{Name: "f"}}))
 	_, unknown := errors.AsType[*UnknownContextError](configSvc.SetClusterSavedFilters("shared", "core.v1.pods", []config.SavedFilter{{Name: "g"}}))
 	testza.AssertTrue(t, unknown, "a name is refused, not stored")
 	sess.Read(func(s *session.Session) {
-		testza.AssertEqual(t, id("team/dev"), s.OpenTabs[0].ClusterContext)
-		testza.AssertEqual(t, "not-loaded", s.OpenTabs[1].ClusterContext)
+		testza.AssertTrue(t, s.SidebarCollapsed)
+		testza.AssertLen(t, s.OpenTabs, 3, "of an older build, left as they are")
 	})
 	cfg.Read(func(c *config.Config) {
 		testza.AssertEqual(t, id("team/dev"), c.StartupCluster)
@@ -850,7 +852,7 @@ func TestPerClusterWrites_UnknownReference(t *testing.T) {
 
 // The startup reconnect retries by id: a reload between two attempts that
 // makes the name mean another file's context does not connect that one.
-func TestReconnectLast_RetriesByID(t *testing.T) {
+func TestConnectAtStart_RetriesByID(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("KUBECONFIG", writeFile(t, dir, "unrelated.yaml", multiContextKubeconfig("https://u.invalid:6443", "unrelated")))
 	// b's prod cannot connect yet: its user is defined nowhere.
@@ -861,7 +863,7 @@ func TestReconnectLast_RetriesByID(t *testing.T) {
 	bID := idFrom(t, app.clusterMgr, "prod", b)
 
 	waits := 0
-	app.reconnectLast(bID, func(time.Duration) bool {
+	app.connectAtStart(bID, nil, func(time.Duration) bool {
 		waits++
 		writeFile(t, dir, "a.yaml", multiContextKubeconfig("https://a.invalid:6443", "prod"))
 		writeFile(t, dir, "b.yaml", multiContextKubeconfig("https://b.invalid:6443", "prod"))
@@ -919,12 +921,12 @@ func TestStartup_BeginsAsConfigured(t *testing.T) {
 
 // The startup reconnect connects by id only: a held name is no reference,
 // so it connects nothing.
-func TestReconnectLast_HeldName(t *testing.T) {
+func TestConnectAtStart_HeldName(t *testing.T) {
 	dir := heldState(t, "missing.yaml", "b.yaml")
 	b := prodFile(t, dir, "b.yaml", "https://b.invalid:6443")
 	app, _ := startApp(t)
 	testza.AssertEqual(t, []string{"prod"}, app.config.HeldNames())
-	app.reconnectLast("prod", func(time.Duration) bool { return false })
+	app.connectAtStart("prod", nil, func(time.Duration) bool { return false })
 	_, err := app.clusterMgr.GetConnection(idFrom(t, app.clusterMgr, "prod", b))
 	testza.AssertNotNil(t, err)
 }

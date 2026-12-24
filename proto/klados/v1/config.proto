@@ -12,8 +12,6 @@ service ConfigService {
   rpc SetTheme(ConfigSetThemeRequest) returns (EmptyResponse);
   rpc GetTerminalWebGL(EmptyRequest) returns (ConfigBoolResponse);
   rpc SetTerminalWebGL(ConfigSetBoolRequest) returns (EmptyResponse);
-  rpc GetInsecureSkipTLSVerify(EmptyRequest) returns (ConfigBoolResponse);
-  rpc SetInsecureSkipTLSVerify(ConfigSetBoolRequest) returns (EmptyResponse);
   rpc GetCompactRows(EmptyRequest) returns (ConfigBoolResponse);
   rpc SetCompactRows(ConfigSetBoolRequest) returns (EmptyResponse);
   // Replaces realtime.loading (load plans' global defaults); GetConfig

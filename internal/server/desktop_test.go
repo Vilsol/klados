@@ -8,6 +8,8 @@ import (
 	"github.com/MarvinJWendt/testza"
 
 	kladosv1 "github.com/Vilsol/klados/gen/klados/v1"
+	"github.com/Vilsol/klados/internal/config"
+	"github.com/Vilsol/klados/internal/services"
 )
 
 // fakeDesktop records what the shell was asked to do.
@@ -19,6 +21,7 @@ type fakeDesktop struct {
 	savePath  string
 	browseErr error
 	urls      []string
+	shown     []string
 }
 
 func (f *fakeDesktop) BrowseKubeconfigFile() (string, error) { return "", f.browseErr }
@@ -27,6 +30,29 @@ func (f *fakeDesktop) BrowsePluginFile() (string, error)     { return "", f.brow
 func (f *fakeDesktop) OpenURL(u string) error {
 	f.urls = append(f.urls, u)
 	return nil
+}
+
+func (f *fakeDesktop) ShowFile(path string) error {
+	f.shown = append(f.shown, path)
+	return nil
+}
+
+func TestAppHandler_LogFile(t *testing.T) {
+	ctx, desktop := context.Background(), &fakeDesktop{}
+	svc := services.NewAppService(&config.Config{}, nil, ctx, nil, nil)
+	h := NewAppHandler(svc, Capabilities{Mode: "desktop", LogFile: "/state/klados.log"}, desktop)
+	caps, err := h.GetCapabilities(ctx, &kladosv1.EmptyRequest{})
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, "/state/klados.log", caps.GetLogFile())
+	_, err = h.ShowLogFile(ctx, &kladosv1.EmptyRequest{})
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, []string{"/state/klados.log"}, desktop.shown)
+
+	for _, without := range []*AppHandler{NewAppHandler(nil, Capabilities{Mode: "server"}, nil), NewAppHandler(nil, Capabilities{Mode: "desktop"}, desktop)} {
+		_, err = without.ShowLogFile(ctx, &kladosv1.EmptyRequest{})
+		testza.AssertEqual(t, connect.CodeUnimplemented, connect.CodeOf(err))
+	}
+	testza.AssertLen(t, desktop.shown, 1)
 }
 
 func TestAppHandler_BrowseWithoutAnyFileDialog(t *testing.T) {

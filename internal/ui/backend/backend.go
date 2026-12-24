@@ -85,6 +85,8 @@ type Backend interface {
 	WatchIssues(ctx context.Context, fn func(services.KubeconfigIssues))
 	PreviewKept(ctx context.Context, name string, into cluster.ContextID, fn func(services.MergeSummary, error))
 	DecideKept(ctx context.Context, name string, into cluster.ContextID, fn func(error))
+	// DismissTLSNotice has read KubeconfigIssues.TLSNotice, for this client alone.
+	DismissTLSNotice()
 	// AddKubeconfig adds a file, or a copy of a text that klados keeps, and gives
 	// the number of contexts that are new, or why it cannot be used, once. This
 	// client alone knows of it. An import that has all of an older one takes its
@@ -217,10 +219,10 @@ type Backend interface {
 	// metav1 causes.
 	Try(ctx context.Context, id cluster.ContextID, m Manifest, fn func(Trial, error))
 	// Send creates the object, or applies it, and gives it as the cluster keeps it,
-	// or why not, once. If that would change fields that others manage, the
-	// cluster refuses it (apierrors.IsConflict) but with force. ctx is that of the
-	// window (see above).
-	Send(ctx context.Context, id cluster.ContextID, m Manifest, force bool, fn func(Kept, error))
+	// or why not, once. If that would change fields that others manage, it is a
+	// *services.OthersError, but with the ticket of just these (Trial.Ticket). ctx is
+	// that of the window (see above).
+	Send(ctx context.Context, id cluster.ContextID, m Manifest, ticket string, fn func(Kept, error))
 	// Templates are texts to begin an object of a kind with, at least one, once.
 	Templates(ctx context.Context, id cluster.ContextID, kind Kind, fn func([]resource.Template, error))
 	// Schema gives the JSON Schema of a kind, with all that it refers to under
@@ -542,8 +544,9 @@ type Trial struct {
 	// would.
 	Lines []yamledit.Line
 	// Conflicts are the fields to be changed that others manage. The Lines have
-	// them taken over.
+	// them taken over, for which Send needs the Ticket.
 	Conflicts []services.FieldConflict
+	Ticket    string
 	// Kept is the object as it is.
 	Kept
 }

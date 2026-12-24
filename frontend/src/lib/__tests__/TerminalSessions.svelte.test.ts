@@ -42,8 +42,19 @@ vi.mock("@xterm/xterm", () => ({
 }));
 vi.mock("@xterm/addon-fit", () => ({FitAddon: class { fit() {} }}));
 vi.mock("@xterm/addon-clipboard", () => ({ClipboardAddon: class {}}));
+const webgl = vi.hoisted(() => ({created: 0}));
+vi.mock("@xterm/addon-webgl", () => ({
+  WebglAddon: class {
+    constructor() {
+      webgl.created++;
+    }
+    onContextLoss() {}
+    dispose() {}
+  },
+}));
 
 import TerminalPanel from "$lib/components/panels/TerminalPanel.svelte";
+import {preferencesStore} from "$lib/stores/preferences.svelte";
 
 class FakeWebSocket {
   static OPEN = 1;
@@ -129,6 +140,25 @@ describe("TerminalPanel sessions", () => {
     expect(exec.CloseExecSession).toHaveBeenCalledTimes(1);
     expect(exec.CloseExecSession).toHaveBeenCalledWith("A");
     expect(sessionTabs()).toHaveLength(1);
+  });
+
+  it("draws with WebGL when the settings say so", async () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private cb: (e: unknown[]) => void) {}
+        observe() {
+          this.cb([{contentRect: {width: 800, height: 400}}]);
+        }
+        disconnect() {}
+      },
+    );
+    webgl.created = 0;
+    await openTwoSessions();
+    expect(webgl.created).toBe(0);
+    preferencesStore.prefs.terminalWebGL = true;
+    await waitFor(() => expect(webgl.created).toBe(2));
+    preferencesStore.prefs.terminalWebGL = false;
   });
 
   it("removing a session before the shown one keeps the shown one", async () => {

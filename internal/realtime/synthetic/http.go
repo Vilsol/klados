@@ -3,6 +3,7 @@ package synthetic
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
@@ -176,6 +178,17 @@ func (c *Cluster) refusedBody(k kindInfo, namespace string, obj map[string]any) 
 	meta, _ := obj["metadata"].(map[string]any)
 	if ns, _ := meta["namespace"].(string); ns != "" && k.namespaced && ns != namespace {
 		return apierrors.NewBadRequest("the namespace of the provided object does not match the namespace sent on the request")
+	}
+	if data, _ := obj["data"].(map[string]any); k.kind == "Secret" {
+		size := 0
+		for _, v := range data {
+			v, _ := v.(string)
+			size += base64.StdEncoding.DecodedLen(len(v))
+		}
+		if size > corev1.MaxSecretSize+3*len(data) { // but for the padding
+			name, _ := meta["name"].(string)
+			return apierrors.NewInvalid(schema.GroupKind{Kind: k.kind}, name, field.ErrorList{field.TooLong(field.NewPath("data"), "", corev1.MaxSecretSize)})
+		}
 	}
 	return nil
 }
@@ -471,7 +484,7 @@ func (c *Cluster) serveResource(w http.ResponseWriter, r *http.Request) {
 			writeStatus(w, apierrors.NewBadRequest("the name of the object does not match the name on the URL"))
 			return
 		}
-		stored, created, err := c.apply(kind, namespace, name, body, dryRun)
+		stored, created, err := c.apply(kind, namespace, name, body, dryRun, q.Get("force") == "true")
 		switch {
 		case err != nil:
 			writeStatus(w, err)

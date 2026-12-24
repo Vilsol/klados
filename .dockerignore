@@ -1,4 +1,8 @@
 .git
+.claude
+tmp
+gen
+frontend/src/gen
 .jj
 node_modules
 **/node_modules

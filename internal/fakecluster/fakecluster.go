@@ -4,6 +4,7 @@ package fakecluster
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"net"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/Vilsol/slox"
 	"github.com/adrg/xdg"
+	certutil "k8s.io/client-go/util/cert"
 
 	"github.com/Vilsol/klados/internal/fakecluster/kubelet"
 	"github.com/Vilsol/klados/internal/fakecluster/podexec"
@@ -32,6 +34,7 @@ const Usage = `serve a synthetic cluster instead of your kubeconfigs, e.g. "pods
 	`secrets (Opaque and TLS) and helm_secrets (Helm release Secrets) with helm_payload_kb (size of a release value, default 70); ` +
 	`partial=false answers metadata requests with full objects; fail_full=<resource> fails its full lists and watches; ` +
 	`twin_kubeconfig=true also lists work.yaml, which defines the same context again and ` + synthetic.TwinContext + `, both on a second fake API server with one pod more; ` +
+	`tls=true serves over TLS with a certificate that nobody vouches for; ` +
 	`bare_kinds=<count> also serves that many of each kind with a detail panel, empty but for metadata until a PUT (volume claims are bound); ` +
 	`hold_full=<resource> holds its full lists and watches until POST /klados-fake/release-full; ` +
 	`ttfb_ms delays the first byte of requests that need a fresh read, bytes_per_s throttles every response, link_bytes_per_s is one link all responses share). ` +
@@ -125,6 +128,18 @@ func serve(ctx context.Context, spec synthetic.Config) (url string, stop func(),
 	if err != nil {
 		return "", nil, err
 	}
+	scheme := "http://"
+	if spec.TLS {
+		cert, key, err := certutil.GenerateSelfSignedCertKey("127.0.0.1", nil, nil)
+		if err != nil {
+			return "", nil, err
+		}
+		pair, err := tls.X509KeyPair(cert, key)
+		if err != nil {
+			return "", nil, err
+		}
+		scheme, ln = "https://", tls.NewListener(ln, &tls.Config{Certificates: []tls.Certificate{pair}, NextProtos: []string{"http/1.1"}, MinVersion: tls.VersionTLS12})
+	}
 	c := synthetic.New(spec)
 	srv := &http.Server{Handler: podforward.Handler(podexec.New().Handler(podlogs.New().Handler(kubelet.Handler(handler(c))))), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
@@ -134,7 +149,7 @@ func serve(ctx context.Context, spec synthetic.Config) (url string, stop func(),
 	}()
 	churnCtx, cancelChurn := context.WithCancel(ctx)
 	c.Start(churnCtx)
-	return "http://" + ln.Addr().String(), func() {
+	return scheme + ln.Addr().String(), func() {
 		cancelChurn()
 		_ = srv.Close()
 	}, nil

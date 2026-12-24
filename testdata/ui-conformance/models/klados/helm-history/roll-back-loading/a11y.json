@@ -7,11 +7,16 @@
       {"role":"checkbox","name":"Wait until its workloads are ready, at most 5 minutes","checked":false},
       "Wait until its workloads are ready, at most 5 minutes"
     ]},
+    {"role":"group","name":"Overwrite what others changed in its objects, such as an edit by hand or an autoscaler. Without this, Helm stops at such a change","children":[
+      "Overwrite what others changed in its objects, such as an edit by hand or an autoscaler. Without this, Helm stops at such a change",
+      {"role":"img","name":"Loading","busy":true}
+    ]},
     {"role":"group","name":"Do not run its hooks","children":[
       "Do not run its hooks",
       {"role":"img","name":"Loading","busy":true}
     ]},
+    "Not available now",
     {"role":"button","name":"Cancel"},
-    {"role":"button","name":"Roll back to revision 2"}
+    {"role":"button","name":"Roll back to revision 2","description":"Not available now","disabled":true}
   ]}
 ]

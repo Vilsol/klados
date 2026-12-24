@@ -230,6 +230,16 @@ func (m *Machine) WriteKubeconfig(t testing.TB, names ...string) {
 	testza.AssertNoError(t, os.Rename(next, m.Kubeconfig))
 }
 
+// CheckTLS has the kubeconfig ask for the check of the certificates, which are for
+// example.com and of an authority that nobody knows.
+func (m *Machine) CheckTLS(t testing.TB) {
+	t.Helper()
+	data, err := os.ReadFile(m.Kubeconfig)
+	testza.AssertNoError(t, err)
+	data = []byte(strings.ReplaceAll(string(data), "insecure-skip-tls-verify: true", "tls-server-name: example.com"))
+	testza.AssertNoError(t, os.WriteFile(m.Kubeconfig, data, 0o600))
+}
+
 // Boot starts the client's services on the machine, and fills in the ids of
 // the clusters. The caller closes them.
 func (m *Machine) Boot(t testing.TB) *boot.Services {

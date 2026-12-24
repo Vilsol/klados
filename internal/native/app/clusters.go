@@ -11,6 +11,7 @@ import (
 	"github.com/Vilsol/klados/internal/native/look"
 	core "github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/shell"
+	"github.com/Vilsol/klados/internal/visible"
 )
 
 const (
@@ -210,21 +211,37 @@ func (a *App) clusterRow(w *gui.Window, c *look.Colors, kc cluster.KubeContext, 
 	id := string(kc.ID)
 	about := "cluster " + kc.Cluster + " · user " + kc.User
 	var under []string
+	if kc.Renamed() {
+		about = "context " + visible.Name(kc.Name) + " · " + about
+		under = append(under, visible.Name(kc.Name))
+	}
 	if kc.SourceLabel != "" { // another one has its name
 		under = append(under, home(kc.SourcePath))
-		about = under[0] + " · " + about
+		about = home(kc.SourcePath) + " · " + about
 	}
 	for _, column := range without {
 		if text := shell.ClusterCell(kc, column); text != "" && (column == "Cluster" || column == "User") {
 			under = append(under, strings.ToLower(column)+" "+text)
 		}
 	}
+	unverified := shell.Unverified(kc)
+	if unverified != "" {
+		about += " · " + unverified
+	}
 	content := []gui.View{look.Dot(dotOf(c, conn.Tone), clusterDot)}
 	for i, col := range cols {
 		room, lines := widths[i]-8, []gui.View{}
 		switch text := shell.ClusterCell(kc, col.ID); {
 		case col.ID == core.NameID:
-			lines = append(lines, look.Strong(look.CutMiddle(w, text, 14, true, room), c.Fg, 14))
+			if unverified == "" {
+				lines = append(lines, look.Strong(look.CutMiddle(w, text, 14, true, room), c.Fg, 14))
+			} else {
+				const sign = "unverified"
+				lines = append(lines, gui.Row(gui.ContainerCfg{
+					Sizing: gui.FitFit, Padding: gui.PaddingNone, Spacing: gui.SpacingPx(6), SizeBorder: gui.NoBorder, VAlign: gui.VAlignMiddle,
+					Content: []gui.View{look.Strong(look.CutMiddle(w, text, 14, true, room-look.Width(w, sign)-22), c.Fg, 14), look.Badge(sign, c.Tones[core.Warn])},
+				}))
+			}
 			if len(under) > 0 {
 				lines = append(lines, look.Text(look.Cut(w, strings.Join(under, " · "), 11, false, room), c.Muted, 11))
 			}

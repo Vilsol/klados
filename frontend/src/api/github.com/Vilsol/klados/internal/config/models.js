@@ -28,6 +28,14 @@ export class ClusterPrefs {
         }
         if (/** @type {any} */(false)) {
             /**
+             * The certificate of this cluster's API server is not checked.
+             * @member
+             * @type {boolean | null | undefined}
+             */
+            this["insecureSkipTLSVerify"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
              * @member
              * @type {string | null | undefined}
              */
@@ -186,13 +194,6 @@ export class Config {
              * @type {string[] | undefined}
              */
             this["insecureRegistries"] = undefined;
-        }
-        if (/** @type {any} */(false)) {
-            /**
-             * @member
-             * @type {boolean | undefined}
-             */
-            this["insecureSkipTLSVerify"] = undefined;
         }
         if (/** @type {any} */(false)) {
             /**

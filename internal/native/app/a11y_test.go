@@ -133,6 +133,11 @@ func unlike(want, got string) string {
 // or a role that goes missing is a line that changes in testdata/a11y.
 func TestAccessibility_Reading(t *testing.T) {
 	m := uitest.New(t, map[string]synthetic.Config{"prod": all()["prod"], "staging": uitest.Pods(7)})
+	namespace, pod := m.Clusters["prod"].Pod(0)
+	log := m.Clusters["prod"].Logs.Container(namespace, pod, "app") // by itself it would go on writing
+	for i := range 1000 {
+		log.Write(fmt.Sprint("line ", i))
+	}
 	u := start(t, m)
 	u.sees("item", "prod")
 	u.says("clusters", "", "")
@@ -163,7 +168,6 @@ func TestAccessibility_Reading(t *testing.T) {
 	u.says("export", "", "")
 	u.press("Escape")
 
-	_, pod := m.Clusters["prod"].Pod(0)
 	u.client.sh.OpenObject(u.client.nth(pods, 0))
 	u.sees("group", "Overview of Pod "+pod)
 	for _, tab := range []string{"Overview", "Logs", "Terminal", "Events", "Metrics", "YAML", "Drift"} {

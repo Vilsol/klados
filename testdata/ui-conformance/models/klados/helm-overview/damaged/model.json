@@ -10,7 +10,7 @@
       "blocks": [
         {
           "t": "callout",
-          "k": "1.2",
+          "k": "1.3",
           "title": "Revision 5 cannot be read",
           "body": "What this page shows is revision 4. Secret sh.helm.release.v1.web.v5 holds no release: gzip: invalid header",
           "tone": "error"

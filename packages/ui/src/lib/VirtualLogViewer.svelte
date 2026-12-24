@@ -344,12 +344,16 @@
     virt?.scrollToIndex(0, { align: 'start' })
   }
 
+  function toEnd(el: HTMLDivElement) {
+    const from = el.scrollTop
+    el.scrollTop = el.scrollHeight
+    // Without a move there is no event, and the next one is the user's.
+    programmaticScroll = el.scrollTop !== from
+  }
+
   export function jumpToBottom() {
     setSticky(true)
-    if (scrollEl) {
-      programmaticScroll = true
-      scrollEl.scrollTop = scrollEl.scrollHeight
-    }
+    if (scrollEl) toEnd(scrollEl)
   }
 
   // Auto-tail: batched via rAF
@@ -365,9 +369,7 @@
       if (tailRaf !== null) cancelAnimationFrame(tailRaf)
       tailRaf = requestAnimationFrame(() => {
         tailRaf = null
-        if (!sticky || !scrollEl) return
-        programmaticScroll = true
-        scrollEl.scrollTop = scrollEl.scrollHeight
+        if (sticky && scrollEl) toEnd(scrollEl)
       })
     })
     return () => { if (tailRaf !== null) { cancelAnimationFrame(tailRaf); tailRaf = null } }

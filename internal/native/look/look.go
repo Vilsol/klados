@@ -157,6 +157,7 @@ func theme(name string, base gui.Theme, c *Colors) gui.Theme {
 	cfg.ColorSelect, cfg.ColorAccent = c.Fill, c.Fill
 	cfg.ColorAccentHover, cfg.ColorAccentPressed = c.FillHot, c.FillHot
 	cfg.ColorTextOnSelect, cfg.ColorTextOnAccent = White, White
+	cfg.SizeFocusRing = gui.SomeF(0) // the border says it on every fill (Button.View); a ring inside it would be a second one
 	return gui.ThemeMaker(cfg)
 }
 

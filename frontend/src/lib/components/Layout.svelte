@@ -2,7 +2,7 @@
   import Header from "./Header.svelte";
   import Sidebar from "./Sidebar.svelte";
   import ConnectionProblemBar from "./ConnectionProblemBar.svelte";
-  import {TabBar} from "@klados/ui";
+  import TLSNoticeBar from "./TLSNoticeBar.svelte";
   import type {Snippet} from "svelte";
   import {slotRegistry} from "$lib/plugins/slots.svelte.js";
   import PluginWidgets from "$lib/plugins/PluginWidgets.svelte";
@@ -22,12 +22,12 @@
 </a>
 <div class="flex flex-col h-full" data-contexts-settled={clusterStore.settled} data-contexts-loading={clusterStore.loading}>
   <Header />
+  <TLSNoticeBar />
   <ConnectionProblemBar />
   <div class="flex flex-1 overflow-hidden relative">
     <Sidebar />
     <div class="flex flex-col flex-1 overflow-hidden">
       <main id="main-content" class="flex flex-col flex-1 overflow-hidden min-h-[100px]" tabindex="-1">
-        <TabBar />
         <div class="flex-1 overflow-hidden">{@render children()}</div>
       </main>
       {#if bottomPanelStore.hasVisibleTabs && !bottomPanelStore.collapsed}

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
@@ -260,4 +261,28 @@ func TestConfigureWebKitRendererUsesXDGStateHome(t *testing.T) {
 	_ = confirm
 	exit()
 	testza.AssertEqual(t, "", loadRendererState(path).Probing)
+}
+
+func TestShowFile_OpensItsFolder(t *testing.T) {
+	bin, out := t.TempDir(), filepath.Join(t.TempDir(), "opened")
+	t.Setenv("PATH", bin)
+	t.Setenv("OUT", out)
+	handler := func(end string) {
+		t.Helper()
+		testza.AssertNoError(t, os.WriteFile(filepath.Join(bin, "xdg-open"), []byte("#!/bin/sh\necho \"$1\" > \"$OUT\"\n"+end), 0o700))
+	}
+	handler("")
+	testza.AssertNoError(t, showFile(nil, "/state/klados/klados.log"))
+	opened, err := os.ReadFile(out)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, "/state/klados\n", string(opened))
+
+	handler("exit 3\n")
+	testza.AssertNotNil(t, showFile(nil, "/state/klados/klados.log"))
+
+	// The file manager itself, until the user closes it.
+	handler("read forever < \"$OUT.pipe\"\n")
+	testza.AssertNoError(t, syscall.Mkfifo(out+".pipe", 0o600))
+	testza.AssertNoError(t, showFile(nil, "/state/klados/klados.log"))
+	testza.AssertNoError(t, os.WriteFile(out+".pipe", []byte("closed\n"), 0o600))
 }

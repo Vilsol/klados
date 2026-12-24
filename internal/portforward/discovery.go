@@ -2,7 +2,9 @@ package portforward
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 
@@ -68,7 +70,7 @@ func resolveNamedPod(ctx context.Context, conn *cluster.Connection, spec Forward
 	stable := spec.TargetKind == TargetKindStatefulPod
 	pod, err := conn.Clientset.CoreV1().Pods(spec.Namespace).Get(ctx, spec.TargetName, metav1.GetOptions{})
 	if err != nil {
-		if !apierrors.IsNotFound(err) {
+		if !noSuchPod(err) {
 			return target{}, fmt.Errorf("getting pod %s: %w", spec.TargetName, err)
 		}
 		if stable {
@@ -86,6 +88,34 @@ func resolveNamedPod(ctx context.Context, conn *cluster.Connection, spec Forward
 		return target{}, &targetGoneError{fmt.Sprintf("pod %s %s", pod.Name, reason)}
 	}
 	return target{pod: pod.Name, port: spec.RemotePort, stable: stable}, nil
+}
+
+// noSuchPod: the API server says that there is no such pod, and not something in
+// front of it that there is no such page.
+func noSuchPod(err error) bool {
+	var said apierrors.APIStatus
+	if !apierrors.IsNotFound(err) || !errors.As(err, &said) {
+		return false
+	}
+	d := said.Status().Details
+	return d != nil && d.Kind == "pods" && !slices.ContainsFunc(d.Causes, func(c metav1.StatusCause) bool {
+		return c.Type == metav1.CauseTypeUnexpectedServerResponse
+	})
+}
+
+// podGone asks whether the cluster has no such pod, or one that ended and that
+// nothing starts again under its name. It is false while that is not known, and
+// for a pod that is being deleted, which may be to replace it.
+func podGone(ctx context.Context, conn *cluster.Connection, namespace, name string) bool {
+	pod, err := conn.Clientset.CoreV1().Pods(namespace).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return noSuchPod(err)
+	}
+	return hasEnded(pod) && !controlledByStatefulSet(pod)
+}
+
+func hasEnded(pod *corev1.Pod) bool {
+	return pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed
 }
 
 // classifyPodTarget reports whether a pod keeps its name across restarts,
@@ -112,7 +142,7 @@ func unusable(pod *corev1.Pod) string {
 	if pod.DeletionTimestamp != nil {
 		return "is terminating"
 	}
-	if pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed {
+	if hasEnded(pod) {
 		return fmt.Sprintf("has terminated (%s)", pod.Status.Phase)
 	}
 	return ""

@@ -7,6 +7,7 @@ import (
 	"github.com/sasha-s/go-deadlock"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -57,8 +58,9 @@ func (s ConnectionStatus) String() string {
 type KubeContext struct {
 	ID   ContextID `json:"id"`
 	Name string    `json:"name"`
-	// DisplayName is Name, followed by " · " and SourceLabel when another
-	// loaded context has the same name.
+	// DisplayName is what klados calls it: what the settings do, or else Name,
+	// followed by what tells it from another one that is called the same
+	// (nameContextsLocked).
 	DisplayName string `json:"displayName"`
 	// SourceLabel is the shortest end of SourcePath that tells it apart from
 	// the other files defining Name; empty unless the name collides.
@@ -78,6 +80,21 @@ type KubeContext struct {
 	// context (a split kubeconfig).
 	ClusterSourcePath string `json:"clusterSourcePath,omitempty"`
 	UserSourcePath    string `json:"userSourcePath,omitempty"`
+	// ForForwards: klados connected it when it started, for its port-forwards
+	// alone, and nobody has opened it yet. Set by services.ClusterService.
+	ForForwards bool `json:"forForwards,omitempty"`
+	// Unverified: nobody checks the certificate of its API server, by whose word;
+	// empty when it is checked.
+	Unverified Unverified `json:"unverified,omitempty"`
+}
+
+// nameDot is between what a context is called and what tells it from another.
+const nameDot = " · "
+
+// Renamed: the settings call it something else than its kubeconfig does.
+func (kc KubeContext) Renamed() bool {
+	name := visible.Name(kc.Name)
+	return name != "" && name != kc.DisplayName && !strings.HasPrefix(kc.DisplayName, name+nameDot)
 }
 
 func detectProvider(clusterName, serverVersion string) string {
@@ -154,7 +171,10 @@ type Manager struct {
 	known  []KnownContext
 	memory ContextMemory
 	saveMu deadlock.Mutex
-	issues KubeconfigIssues
+	// namesMu is held from reading the names in the settings until the contexts
+	// have them, so that the newest stay. It is taken before mu.
+	namesMu deadlock.Mutex
+	issues  KubeconfigIssues
 	// order is every source of the last load, in load order.
 	order []listedSource
 	// afterDial, when set (tests), runs between a dial and its check.
@@ -185,6 +205,8 @@ type Manager struct {
 	// entry it was made from. reloadLocked connects them again once they are
 	// defined by the same files; Connect and Disconnect settle it before.
 	interrupted map[ContextID]*contextEntry
+	// skipTLS has the contexts that klados' settings exempt from TLS verification.
+	skipTLS map[string]bool
 }
 
 func NewManager(emitEvent func(string, any), cfg *config.Config, ctx context.Context) *Manager {
@@ -572,6 +594,8 @@ func (m *Manager) load(extraPaths []string) (changed, restored []string) {
 		hasState = func(id ContextID) bool { return stored[id] }
 	}
 
+	m.namesMu.Lock()
+	chosen := m.chosenNames()
 	m.mu.Lock()
 	ids, known, rehomed := assignContextIDs(inputs, state.loaded, state.broken, m.known, hasState, deriveContextID)
 	knownChanged := !sameKnown(known, m.known)
@@ -632,7 +656,6 @@ func (m *Manager) load(extraPaths []string) (changed, restored []string) {
 		kc := KubeContext{
 			ID:          e.id,
 			Name:        e.name,
-			DisplayName: visible.Name(e.name),
 			SourceLabel: labels[i],
 			Cluster:     kctx.Cluster,
 			User:        kctx.AuthInfo,
@@ -640,9 +663,6 @@ func (m *Manager) load(extraPaths []string) (changed, restored []string) {
 			Status:      StatusDisconnected,
 			SourcePath:  e.source,
 			IsDefault:   e.isDefault,
-		}
-		if labels[i] != "" {
-			kc.DisplayName += " · " + visible.Name(labels[i])
 		}
 		if e.clusterSource != e.source {
 			kc.ClusterSourcePath = e.clusterSource
@@ -656,15 +676,15 @@ func (m *Manager) load(extraPaths []string) (changed, restored []string) {
 	m.inCluster = inClusterAvailable() && m.byName[InClusterContextName] == nil
 	if m.inCluster {
 		m.contexts = append(m.contexts, KubeContext{
-			ID:          InClusterContextName,
-			Name:        InClusterContextName,
-			DisplayName: InClusterContextName,
-			Cluster:     InClusterContextName,
-			User:        "serviceaccount",
-			Namespace:   inClusterNamespace(),
-			Status:      StatusDisconnected,
+			ID:        InClusterContextName,
+			Name:      InClusterContextName,
+			Cluster:   InClusterContextName,
+			User:      "serviceaccount",
+			Namespace: inClusterNamespace(),
+			Status:    StatusDisconnected,
 		})
 	}
+	m.nameContextsLocked(chosen)
 	for id, was := range m.interrupted {
 		if e := m.byID[id]; e != nil && e.invalid == "" && e.sameFiles(was) {
 			restored = append(restored, string(id))
@@ -697,6 +717,7 @@ func (m *Manager) load(extraPaths []string) (changed, restored []string) {
 	}
 	onLoad := slices.Clone(m.onLoad)
 	m.mu.Unlock()
+	m.namesMu.Unlock()
 
 	for i, from := range rehomed {
 		slox.Info(m.ctx, "kubeconfig context keeps its id after its file moved", "context", entries[i].name, "id", entries[i].id, "path", entries[i].source, "from", from)
@@ -749,6 +770,7 @@ func (m *Manager) ListContexts() []KubeContext {
 	copy(out, m.contexts)
 
 	for i := range out {
+		out[i].Unverified = m.unverifiedLocked(out[i].ID)
 		if conn, ok := m.connections[out[i].ID]; ok {
 			out[i].Status, out[i].Problem = conn.Status, conn.Problem
 			out[i].ServerVersion = conn.ServerVersion
@@ -795,8 +817,8 @@ func (m *Manager) Connect(ctx context.Context, contextRef string) error {
 	defer close(call.done)
 	m.emitStatus(id, StatusConnecting)
 
-	// A kubeconfig reload while dialling can replace what the connection was
-	// made from; it is made again.
+	// A kubeconfig reload or a change of the settings while dialling can replace
+	// what the connection was made from; it is made again.
 	conn, err := m.dial(ctx, id)
 	if m.afterDial != nil {
 		m.afterDial()
@@ -916,6 +938,9 @@ func (m *Manager) ConnectionState(contextRef string) (ConnectionStatus, *Problem
 
 // dialedCurrentLocked reports whether conn was made from what id is now.
 func (m *Manager) dialedCurrentLocked(id ContextID, conn *Connection) bool {
+	if conn.Unverified != m.unverifiedLocked(id) {
+		return false
+	}
 	if conn.entry == nil {
 		return m.isInClusterLocked(id)
 	}
@@ -948,6 +973,7 @@ func (m *Manager) dial(ctx context.Context, id ContextID) (*Connection, error) {
 	}
 	label := m.displayNameLocked(string(id))
 	qps, burst, readsOnly := m.qps, m.burst, m.readsOnly
+	unverified := m.unverifiedLocked(id)
 	m.mu.Unlock()
 
 	var restCfg *rest.Config
@@ -968,11 +994,7 @@ func (m *Manager) dial(ctx context.Context, id ContextID) (*Connection, error) {
 	if restCfg.Burst == 0 {
 		restCfg.Burst = burst
 	}
-	var insecure bool
-	if m.config != nil {
-		m.config.Read(func(c *config.Config) { insecure = c.InsecureSkipTLSVerify })
-	}
-	if insecure {
+	if unverified == UnverifiedBySettings {
 		restCfg.TLSClientConfig.Insecure = true
 		restCfg.TLSClientConfig.CAFile = ""
 		restCfg.TLSClientConfig.CAData = nil
@@ -988,6 +1010,8 @@ func (m *Manager) dial(ctx context.Context, id ContextID) (*Connection, error) {
 		Cluster:   rawCtx.Cluster,
 		User:      rawCtx.AuthInfo,
 		Namespace: ns,
+
+		Unverified: unverified,
 	}, func() string { return m.DisplayName(string(id)) })
 	if err != nil {
 		return nil, fmt.Errorf("connecting to %q: %w", label, err)
@@ -1772,9 +1796,75 @@ func (m *Manager) NameOf(ref string) string {
 	return ref
 }
 
+// chosenNames is what the settings call contexts.
+func (m *Manager) chosenNames() map[ContextID]string {
+	chosen := map[ContextID]string{}
+	if m.config == nil {
+		return chosen
+	}
+	m.config.Read(func(c *config.Config) {
+		for id, cp := range c.Clusters {
+			if cp != nil && cp.DisplayName != nil {
+				chosen[ContextID(id)] = visible.Name(strings.TrimSpace(*cp.DisplayName))
+			}
+		}
+	})
+	return chosen
+}
+
+// nameContextsLocked sets every DisplayName. What the settings call a context is
+// followed by the name that it has in its kubeconfig when that alone could mean
+// another one too, and a name that the settings gave to another by its file.
+func (m *Manager) nameContextsLocked(chosen map[ContextID]string) {
+	own := make([]string, len(m.contexts))
+	called := map[string]int{}
+	for i, kc := range m.contexts {
+		own[i] = visible.Name(kc.Name)
+		names := map[string]bool{own[i]: true}
+		if kc.SourceLabel != "" {
+			own[i] += nameDot + visible.Name(kc.SourceLabel)
+			names[own[i]] = true
+		}
+		if as := chosen[kc.ID]; as != "" {
+			names[as] = true
+		}
+		for name := range names {
+			called[name]++
+		}
+	}
+	for i := range m.contexts {
+		kc := &m.contexts[i]
+		as, name := chosen[kc.ID], visible.Name(kc.Name)
+		switch {
+		case as != "" && as != name && called[as] > 1:
+			kc.DisplayName = as + nameDot + own[i]
+		case as != "" && as != name:
+			kc.DisplayName = as
+		case kc.SourceLabel == "" && called[name] > 1 && kc.SourcePath != "":
+			kc.DisplayName = name + nameDot + visible.Name(filepath.Base(kc.SourcePath))
+		default:
+			kc.DisplayName = own[i]
+		}
+	}
+}
+
+// RefreshNames names the contexts as the settings do now.
+func (m *Manager) RefreshNames() {
+	m.namesMu.Lock()
+	chosen := m.chosenNames()
+	m.mu.Lock()
+	before := slices.Clone(m.contexts)
+	m.nameContextsLocked(chosen)
+	same := slices.EqualFunc(before, m.contexts, func(a, b KubeContext) bool { return a.DisplayName == b.DisplayName })
+	m.mu.Unlock()
+	m.namesMu.Unlock()
+	if !same {
+		m.emitEvent("kubeconfigs:updated", m.ListContexts())
+	}
+}
+
 // DisplayName names the context with id ref in messages a user reads: its
-// KubeContext.DisplayName (the name, plus the file label while another
-// loaded context has the name), or, for a connection whose kubeconfig entry
+// KubeContext.DisplayName, or, for a connection whose kubeconfig entry
 // is gone, its name; ref itself when neither knows it.
 func (m *Manager) DisplayName(ref string) string {
 	m.mu.RLock()

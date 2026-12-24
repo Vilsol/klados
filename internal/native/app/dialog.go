@@ -194,16 +194,7 @@ func (d *dialog) width(w *gui.Window) float32 {
 
 func (d *dialog) show(w *gui.Window) {
 	d.up = true
-	c := look.Current()
-	focus := d.focus
-	if focus == "" {
-		focus = dialogClose
-	}
-	w.Dialog(gui.DialogCfg{
-		DialogType: gui.DialogCustom, A11YCfg: gui.A11YCfg{A11YLabel: cmp.Or(d.p.DialogTitle(), d.name)}, FocusID: focus, CustomView: d.view, EscapeDisabled: true,
-		Width: d.width(w), Padding: gui.PadAll(dialogPad), Color: c.Bg, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(8),
-	})
-	w.InvalidateLayout()
+	popup{name: cmp.Or(d.p.DialogTitle(), d.name), focus: cmp.Or(d.focus, dialogClose), pad: dialogPad, plain: true, width: d.width, view: d.view}.show(w)
 }
 
 // down takes it off the screen. The keyboard goes back to where it was.

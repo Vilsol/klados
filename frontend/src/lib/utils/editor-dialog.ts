@@ -1,3 +1,10 @@
+import {trackUnsavedEdits} from "@klados/ui";
+import {keymap} from "@codemirror/view";
+import {Prec} from "@codemirror/state";
+
+/** Ctrl+Enter confirms the dialog around the editor, and adds no line to its text. */
+export const confirmKey = Prec.highest(keymap.of([{key: "Mod-Enter", run: () => true}]));
+
 /** An Escape that the editor took, to close its completions, does not close the dialog around it. */
 export function keepEscape(el: HTMLElement) {
   el.addEventListener("keydown", (e) => {
@@ -5,6 +12,11 @@ export function keepEscape(el: HTMLElement) {
       e.stopPropagation();
     }
   });
+}
+
+/** Has the browser ask before the page goes away with what somebody typed (leave-guard.ts). */
+export function holdsPage(el: HTMLElement, written: () => boolean) {
+  return {destroy: trackUnsavedEdits(el, written)};
 }
 
 /** What a dialog may do that was asked to close: written is whether that loses what somebody typed. */

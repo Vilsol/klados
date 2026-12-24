@@ -353,7 +353,11 @@ func (a *App) aboutPage() string {
 	case a.prefs.page == prefs.Filters:
 		return "In a list, Alt+F has them."
 	case a.prefs.page == prefs.General:
-		return "What you change here holds in this client, over the config.json of the desktop app, which stays as it is."
+		about := "What you change here holds in this client, over the config.json of the desktop app, which stays as it is."
+		if a.svc.LogFile != "" {
+			about += " The log, for a bug report, is in " + a.svc.LogFile + ". It names your clusters, namespaces and objects."
+		}
+		return about
 	case a.prefs.Of != "":
 		return "For this cluster only, instead of what is set for all."
 	}
@@ -404,6 +408,11 @@ func (a *App) settingLine(w *gui.Window, c *look.Colors, m *prefs.Model, l prefs
 			out.locked = "It is read-only all the same: settings that are kept for its name, and apply to no context yet, say so. The list of clusters has them"
 		}
 	}
+	if s.Path == "insecureSkipTLSVerify" {
+		if kc, ok := a.sh.Snapshot().Context(m.Of); ok && kc.Unverified == cluster.UnverifiedByKubeconfig {
+			out.locked = "Its kubeconfig says not to check it (insecure-skip-tls-verify), whatever is set here"
+		}
+	}
 	switch {
 	case s.Choices != nil:
 		out.first = setID + s.ID() + ":" + l.Choices[max(l.On, 0)].Label
@@ -421,7 +430,7 @@ func (a *App) settingLine(w *gui.Window, c *look.Colors, m *prefs.Model, l prefs
 				out.help = strings.TrimSpace(out.help + " " + label + ": " + help + ".")
 			}
 		}
-		if m.Of != "" {
+		if l.Else != "" {
 			choice(-1, "As for all ("+l.Else+")", "")
 		}
 		for i, ch := range s.Choices {

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 
 	"github.com/Vilsol/klados/internal/statefile"
 	"github.com/Vilsol/slox"
@@ -93,6 +94,9 @@ type ClusterPrefs struct {
 	VolumeBrowser *VolumeBrowserConfig       `json:"volumeBrowser,omitempty"`
 	// Overrides of RealtimeConfig for this cluster; nil inherits.
 	Realtime *ClusterRealtimeConfig `json:"realtime,omitempty"`
+	// InsecureSkipTLSVerify has klados not check the certificate of this
+	// cluster's API server. No other setting stands in for it: nil is false.
+	InsecureSkipTLSVerify *bool `json:"insecureSkipTLSVerify,omitempty"`
 }
 
 // ClusterRealtimeConfig is clusters.<context>.realtime.
@@ -188,6 +192,35 @@ type SavedFilter struct {
 	Search      string            `json:"search,omitempty"`
 }
 
+// dropFilterCopies removes what the web app did until December 2026: saving a
+// filter wrote those of all clusters and those of the cluster into the chosen
+// one of the two lists, so that a list showed them twice. Which of the two a
+// copy was saved for is not known, so that of all clusters stays.
+func (c *Config) dropFilterCopies() {
+	without := func(lists map[string][]SavedFilter, all map[string][]SavedFilter) {
+		for gvr, filters := range lists {
+			var kept []SavedFilter
+			for _, f := range filters {
+				same := func(o SavedFilter) bool {
+					return o.Name == f.Name && o.Search == f.Search && maps.Equal(o.Labels, f.Labels) && maps.Equal(o.Annotations, f.Annotations)
+				}
+				if !slices.ContainsFunc(kept, same) && !slices.ContainsFunc(all[gvr], same) {
+					kept = append(kept, f)
+				}
+			}
+			if lists[gvr] = kept; len(kept) == 0 {
+				delete(lists, gvr)
+			}
+		}
+	}
+	without(c.SavedFilters, nil)
+	for _, cp := range c.Clusters {
+		if cp != nil {
+			without(cp.SavedFilters, c.SavedFilters)
+		}
+	}
+}
+
 type SavedPortForward struct {
 	ID         string `json:"id"`
 	Namespace  string `json:"namespace"`
@@ -251,17 +284,20 @@ func (c *Config) RealtimeSettings() RealtimeConfig {
 	if out.GraceSeconds <= 0 {
 		out.GraceSeconds = DefaultGraceSeconds
 	}
-	out.UserColumns = make(map[string][]UserColumn, len(c.Realtime.UserColumns))
-	for gvr, cols := range c.Realtime.UserColumns {
-		copied := make([]UserColumn, len(cols))
-		for i, col := range cols {
-			copied[i] = col
-			copied[i].Inputs = maps.Clone(col.Inputs)
-		}
-		out.UserColumns[gvr] = copied
-	}
+	out.UserColumns = copyUserColumns(c.Realtime.UserColumns)
 	if v := c.Realtime.Loading.MetadataFirst; v != nil {
 		out.Loading.MetadataFirst = new(*v)
+	}
+	return out
+}
+
+func copyUserColumns(m map[string][]UserColumn) map[string][]UserColumn {
+	out := make(map[string][]UserColumn, len(m))
+	for gvr, cols := range m {
+		out[gvr] = slices.Clone(cols)
+		for i := range cols {
+			out[gvr][i].Inputs = maps.Clone(cols[i].Inputs)
+		}
 	}
 	return out
 }
@@ -279,8 +315,11 @@ type Config struct {
 	InsecureRegistries []string `json:"insecureRegistries,omitempty"`
 	// KladosColumns are the kinds whose lists show klados' own columns and not
 	// those of a plugin's descriptor.
-	KladosColumns         []string                      `json:"kladosColumns,omitempty"`
+	KladosColumns []string `json:"kladosColumns,omitempty"`
+	// InsecureSkipTLSVerify was one switch for every cluster once. Nothing but
+	// SplitSkipTLSVerify reads it, which takes it out of the file.
 	InsecureSkipTLSVerify bool                          `json:"insecureSkipTLSVerify,omitempty"`
+	TLSNotice             *TLSNotice                    `json:"tlsNotice,omitempty"`
 	Metrics               map[string]*MetricsConfig     `json:"metrics,omitempty"`
 	ColumnPrefs           map[string]*GVRColumnPrefs    `json:"columnPrefs,omitempty"`
 	CompactRows           bool                          `json:"compactRows,omitempty"`
@@ -324,8 +363,13 @@ type Config struct {
 	// writeBlocked, when set, refuses every save: the file is from a newer
 	// version, or its backup failed.
 	writeBlocked error
+	// unsaved: the last save failed, so this process has what the file lacks.
+	unsaved bool
 	// detached: LoadDetached; a save changes only this process.
 	detached bool
+	// theirs is what the klados that has the file saved last, as of seen, the file's
+	// text; nil unless this is a second one (LoadSecond).
+	theirs, seen []byte
 	// layers has an Overlay over this Config, nil for none.
 	layers *Layered
 }
@@ -343,7 +387,8 @@ func configPath() (string, error) {
 	return xdg.ConfigFile(filepath.Join("klados", "config.json"))
 }
 
-// Load reads config.json, for the one klados that may write it.
+// Load reads config.json, for the one klados that may write it
+// (services.LoadState).
 func Load() (*Config, error) { return load(false) }
 
 // LoadDetached reads config.json as Load does, for a process that runs beside
@@ -388,6 +433,7 @@ func load(detached bool) (*Config, error) {
 		if reflect.ValueOf(cfg.VolumeBrowser).IsZero() { // a file from before there was one
 			cfg.VolumeBrowser = defaultVolumeBrowser()
 		}
+		cfg.dropFilterCopies()
 		cfg.raw = data
 		cfg.checkVersion(p)
 	}
@@ -402,7 +448,8 @@ func (c *Config) Save() error {
 	return c.saveLocked()
 }
 
-func (c *Config) saveLocked() error {
+func (c *Config) saveLocked() (err error) {
+	defer func() { c.unsaved = err != nil }()
 	if c.path == "" {
 		p, err := configPath()
 		if err != nil {

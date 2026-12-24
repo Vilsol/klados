@@ -184,7 +184,8 @@ the *target going away*:
 - **StatefulSet pods**: wait for the pod to be recreated under the same name.
 - **Generated-name pods**: once the pod is gone (404, terminating, or
   terminated), stop retrying. Keep the forward visible in a "target gone"
-  state and notify the user; do not delete what they saved.
+  state and notify the user; do not delete it while they look at it. klados
+  removes it when it quits (see below).
 
 ### Exponential Backoff
 
@@ -286,9 +287,41 @@ against a real cluster (or `envtest`).
 ## How Klados Does It (`internal/portforward`)
 
 Saved forwards in `config.json` are the desired state: `enabled` means "keep
-this running whenever its cluster is connected". The manager reconciles toward
-it:
+this running whenever klados runs". The manager reconciles toward it:
 
+- **At the start** klados connects every cluster with an enabled forward, not
+  only the one it opens (`AppService.connectAtStart`). Such a cluster is
+  connected and not activated: beyond the probe of its monitor it is asked for
+  what its forwards need (the pod, or the Service or workload and its pods) and
+  for nothing else, and no view opens on it by itself. Its context has
+  `forForwards` until the user opens it; only then follows what a connect by hand
+  brings (the scan for leftover volume browser pods, the plugins' event).
+  - *The setting "Startup Behavior" says what is on the screen.* With "Show
+    cluster chooser" that is the list of clusters, none is opened, and the
+    forwards run all the same: they were left running, and the settings page says
+    so. Whoever wants no connection at the start stops the forwards. That holds
+    for a cluster that was disconnected by hand too: Disconnect lasts until
+    klados quits.
+  - *No cluster waits for another.* `Connect` does not wait for the cluster, a
+    kubeconfig entry that cannot be used is tried again a few times on its own,
+    and none of it is on the way of the window.
+  - *A login.* The credential plugins of all these clusters run at the start. If
+    one takes longer than five seconds, or fails, a notice says which cluster it
+    is, that klados connects to it for its port-forwards, and what is wrong, for as
+    long as it is so.
+  - Forwards that are parked under a context name, or whose kubeconfig is not
+    listed when klados starts, connect nothing. On a read-only cluster forwards run
+    as on any other.
+- **At the end** klados removes the forwards of single pods that are gone
+  (`Manager.DropGone`): those with the status `target-gone`, for which the
+  cluster says once more, within two seconds, that it has no such pod, or that it
+  ended. All of them go in one write of `config.json`, which replaces the file as
+  a whole, so that a crash or a kill leaves the old file or the new one; what was
+  not removed then is at the next quit. A signal (SIGTERM at a logout, SIGINT) is a
+  quit like any other. What stays: a forward of a Service, a workload or a StatefulSet's pod; one whose pod
+  was replaced by one of the same name, or is just being deleted; one whose cluster
+  does not answer, or for which something else than the API server answers 404; and
+  one that the user stopped.
 - **One supervisor per forward ID**, created by an idempotent `ensure`. Starting
   a forward that is already running is a no-op, so a repeated Connect can never
   orphan a live tunnel. Operations on one ID (start, stop, edit, remove) apply
@@ -315,7 +348,7 @@ it:
 - **Status lives in the manager** and is published on
   `portforward:{ctx}:updated` as the full snapshot of the context's enabled
   forwards: `connecting`, `active`, `reconnecting` (with the reason),
-  `waiting` (cluster not connected), `target-gone`, `failed` (cannot work as
+  `waiting` (cluster not connected), `target-gone` (removed when klados quits), `failed` (cannot work as
   configured, e.g. a Service without a selector). Disabled forwards are
   `stopped`.
 - **A taken local port** (another forward or program holds it) is `failed`
@@ -327,8 +360,13 @@ it:
   context, so a dial hanging on a dead network ignored cancellation. The tunnel
   uses its own dialer that binds the request to the tunnel's context, and
   disconnect and shutdown stop all of a context's forwards in parallel.
+- **Forwards that want the same local port**, on one cluster or on several: the
+  first to be started gets it, however late its cluster answers, and the others
+  wait for it. When klados starts, that is the cluster on screen, then the others
+  in the order they are listed in. One whose cluster cannot be reached, or waits for
+  a login, gives way, and waits in its turn when it is back (`Manager.portFree`).
 - **A taken port says who has it**, if that can be known: another forward of this
-  klados, or, on Linux, the program and its process by `/proc` (`holder.go`), but
+  klados, with its target and cluster, or, on Linux, the program and its process by `/proc` (`holder.go`), but
   not one of another user.
 - **An address of its own** (`address`, empty for the loopback ones). Whoever
   offers it asks first when it is one that others reach (`ForwardDraft.Reach`);
@@ -339,6 +377,13 @@ it:
   starts it until they stop it, disconnect the cluster or quit, and no start and no
   connect starts one. An outage is no disconnect: the forward comes back with the
   cluster. The forwards of `config.json` are only shown.
+- **A second klados** beside the one that has `config.json`
+  (`config.LoadSecond`, `docs/ARCHITECTURE.md`) has all saved forwards off: the
+  first one listens on their ports. One that the user starts there runs as
+  usual. When the first one ends, `enabled` is again what the file says, and this
+  klados does what it does at a start (`AppService.connectClusters`): the clusters
+  connected here get their forwards, and the others that have one are connected. A
+  second klados removes no forwards when it quits.
 - **Off in `klados serve`**: a forward would bind the server's loopback, which
   a remote browser cannot reach. The server creates no manager, so saved
   forwards never start on connect, and the port-forward RPCs refuse changes

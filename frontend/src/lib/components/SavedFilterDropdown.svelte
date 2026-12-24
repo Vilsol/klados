@@ -1,6 +1,6 @@
 <script lang="ts">
   import {preferencesStore, type SavedFilter} from "$lib/stores/preferences.svelte";
-  import {savedFilterToQuery, queryToSavedFilter} from "$lib/search/serialize";
+  import {savedFilterToQuery} from "$lib/search/serialize";
   import {Bookmark, X} from "lucide-svelte";
   import {
     SetClusterSavedFilters,
@@ -12,9 +12,7 @@
   import {notificationStore} from "$lib/stores/notification.svelte";
   import {serverMessage} from "$lib/utils/errors";
 
-  function toBindingFilters(filters: SavedFilter[]): BindingSavedFilter[] {
-    return filters.map((f) => new BindingSavedFilter(f));
-  }
+  type Scope = "cluster" | "global";
 
   let {
     gvr,
@@ -31,8 +29,10 @@
   let dropdownOpen = $state(false);
   let showSaveForm = $state(false);
   let saveName = $state("");
-  let saveScope = $state<"cluster" | "global">("cluster");
-  let confirmOverwrite = $state(false);
+  let saveScope = $state<Scope>("cluster");
+  // The scope and name that the user was asked about.
+  let taken = $state("");
+  let confirmOverwrite = $derived(taken === `${saveScope} ${saveName.trim()}`);
 
   let savedFilters = $derived(preferencesStore.getSavedFilters(gvr));
 
@@ -52,40 +52,34 @@
     showSaveForm = true;
     saveName = "";
     saveScope = "cluster";
+    taken = "";
   }
 
-  function isDuplicate(): boolean {
-    return savedFilters.some((f) => f.name === saveName.trim());
+  /** The filters of one scope alone: those of the preferences are of both. */
+  async function filtersOf(scope: Scope): Promise<SavedFilter[]> {
+    const filters = scope === "global" ? await GetSavedFilters(gvr) : (await GetClusterPrefs(contextName))?.savedFilters?.[gvr];
+    return (filters ?? []) as SavedFilter[];
+  }
+
+  function store(scope: Scope, filters: SavedFilter[]): Promise<void> {
+    const of = filters.map((f) => new BindingSavedFilter(f));
+    return scope === "global" ? SetSavedFilters(gvr, of) : SetClusterSavedFilters(contextName, gvr, of);
   }
 
   async function saveFilter(force = false) {
-    if (!saveName.trim()) {
+    const name = saveName.trim();
+    if (!name) {
       return;
     }
-
-    if (!force && isDuplicate()) {
-      confirmOverwrite = true;
-      return;
-    }
-
-    confirmOverwrite = false;
-    const filterData = queryToSavedFilter(currentQuery);
-    const newFilter: SavedFilter = {name: saveName.trim(), ...filterData};
-
-    const existing = [...savedFilters];
-    const dupeIdx = existing.findIndex((f) => f.name === newFilter.name);
-    if (dupeIdx >= 0) {
-      existing[dupeIdx] = newFilter;
-    } else {
-      existing.push(newFilter);
-    }
-
     try {
-      if (saveScope === "cluster") {
-        await SetClusterSavedFilters(contextName, gvr, toBindingFilters(existing));
-      } else {
-        await SetSavedFilters(gvr, toBindingFilters(existing));
+      const filters = await filtersOf(saveScope);
+      const at = filters.findIndex((f) => f.name === name);
+      if (at >= 0 && !force) {
+        taken = `${saveScope} ${name}`;
+        return;
       }
+      filters.splice(at >= 0 ? at : filters.length, 1, {name, search: currentQuery.trim()});
+      await store(saveScope, filters);
     } catch (e) {
       notificationStore.error("Failed to save the filter", serverMessage(e));
       return;
@@ -95,22 +89,15 @@
     dropdownOpen = false;
   }
 
-  async function deleteFilter(filter: SavedFilter) {
-    const name = filter.name;
-    // Remove from both global and cluster scopes (we don't know which one it's from)
-    const globalFilters = await GetSavedFilters(gvr);
-    const globalUpdated = (globalFilters ?? []).filter((f: {name?: string}) => f.name !== name);
-    if (globalUpdated.length !== (globalFilters ?? []).length) {
-      await SetSavedFilters(gvr, globalUpdated);
-    }
-
+  async function deleteFilter(index: number) {
+    const {name} = savedFilters[index];
     try {
-      const clusterPrefs = await GetClusterPrefs(contextName);
-      const clusterFilters = (clusterPrefs as {savedFilters?: Record<string, {name?: string}[]>})?.savedFilters?.[gvr] ?? [];
-      const clusterUpdated = clusterFilters.filter((f: {name?: string}) => f.name !== name);
-      if (clusterUpdated.length !== clusterFilters.length) {
-        await SetClusterSavedFilters(contextName, gvr, toBindingFilters(clusterUpdated.filter((f): f is SavedFilter => typeof f.name === "string")));
-      }
+      // The list has those of all clusters first: a second one of the name is the cluster's.
+      const all = await filtersOf("global");
+      const first = savedFilters.findIndex((f) => f.name === name) === index;
+      const scope = first && all.some((f) => f.name === name) ? "global" : "cluster";
+      const filters = scope === "global" ? all : await filtersOf(scope);
+      await store(scope, filters.filter((f) => f.name !== name));
     } catch (e) {
       notificationStore.error("Failed to delete the filter", serverMessage(e));
     }
@@ -149,7 +136,7 @@
           <div class="px-3 py-2 text-sm text-muted">No saved filters for this resource</div>
         {/if}
 
-        {#each savedFilters as filter}
+        {#each savedFilters as filter, i}
           <div class="flex items-center hover:bg-surface-hover group">
             <button type="button" class="flex-1 text-left px-3 py-1.5" onclick={() => applyFilter(filter)}>
               <div class="text-sm text-fg font-medium">{filter.name}</div>
@@ -159,7 +146,7 @@
               type="button"
               class="p-1 mr-2 rounded text-muted hover:text-destructive opacity-0 focus-visible:opacity-100 group-hover:opacity-100 transition-opacity"
               title="Delete filter"
-              onclick={(e) => { e.stopPropagation(); deleteFilter(filter) }}
+              onclick={(e) => { e.stopPropagation(); deleteFilter(i) }}
             >
               <X size={14} />
             </button>
@@ -201,7 +188,7 @@
           {#if confirmOverwrite}
             <div class="text-xs text-destructive mb-2">A filter named "{saveName.trim()}" already exists. Overwrite it?</div>
             <div class="flex justify-end gap-2">
-              <button type="button" class="px-2 py-1 text-sm rounded text-muted hover:text-fg" onclick={() => { confirmOverwrite = false }}>
+              <button type="button" class="px-2 py-1 text-sm rounded text-muted hover:text-fg" onclick={() => { taken = "" }}>
                 Cancel
               </button>
               <button

@@ -582,3 +582,28 @@ func TestSave_FileMode(t *testing.T) {
 	testza.AssertNoError(t, err)
 	testza.AssertEqual(t, os.FileMode(0o600), fi.Mode().Perm(), "a user's 0600 is never widened")
 }
+
+func TestLoad_DropsTheCopiesOfSavedFilters(t *testing.T) {
+	cfg, p := loadFile(t, []byte(`{"schemaVersion": 1,
+		"savedFilters": {"core.v1.pods": [{"name": "a", "search": "x"}, {"name": "b", "labels": {"env": "prod"}, "future": 1}, {"name": "a", "search": "x"}]},
+		"clusters": {
+			"k1": {"readOnly": true, "savedFilters": {
+				"core.v1.pods": [{"name": "a", "search": "x"}, {"name": "b", "labels": {"env": "prod"}}, {"name": "b", "labels": {"env": "dev"}}, {"name": "own"}, {"name": "own"}],
+				"apps.v1.deployments": [{"name": "a", "search": "x"}]}},
+			"k2": {"savedFilters": {"core.v1.pods": [{"name": "a", "search": "x", "labels": {}}]}}}}`))
+	names := func(id, gvr string) (out []string) {
+		for _, f := range cfg.ResolveForCluster(id).SavedFilters[gvr] {
+			out = append(out, f.Name+f.Search+f.Labels["env"])
+		}
+		return out
+	}
+	testza.AssertEqual(t, []string{"ax", "bprod", "bdev", "own"}, names("k1", "core.v1.pods"))
+	testza.AssertEqual(t, []string{"ax"}, names("k1", "apps.v1.deployments"))
+	testza.AssertEqual(t, []string{"ax", "bprod"}, names("k2", "core.v1.pods"))
+
+	testza.AssertNoError(t, cfg.Save())
+	got := members(t, fileBytes(t, p))
+	sameJSON(t, json.RawMessage(`{"core.v1.pods": [{"name": "a", "search": "x"}, {"name": "b", "labels": {"env": "prod"}, "future": 1}]}`), got["savedFilters"])
+	sameJSON(t, json.RawMessage(`{"readOnly": true, "savedFilters": {"core.v1.pods": [{"name": "b", "labels": {"env": "dev"}}, {"name": "own"}],
+		"apps.v1.deployments": [{"name": "a", "search": "x"}]}}`), members(t, got["clusters"])["k1"])
+}

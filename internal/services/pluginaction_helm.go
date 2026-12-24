@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Vilsol/slox"
@@ -186,6 +185,9 @@ func revisionOf(rel *release.Release) helmRevision {
 	out := helmRevision{Revision: rel.Version}
 	if rel.Info != nil {
 		out.Status, out.Updated, out.Description = helm.HumanStatus(string(rel.Info.Status)), rel.Info.LastDeployed, rel.Info.Description
+		if strings.Contains(out.Description, "failed") { // in the words of the API server
+			out.Description = helm.Redactor(rel)(out.Description)
+		}
 	}
 	if rel.Chart != nil && rel.Chart.Metadata != nil {
 		out.Chart, out.Version, out.AppVersion = rel.Chart.Metadata.Name, rel.Chart.Metadata.Version, rel.Chart.Metadata.AppVersion
@@ -224,10 +226,7 @@ func (r helmReader) release() (any, error) {
 			out.Tests = append(out.Tests, h.Name)
 		}
 	}
-	p, err := r.s.helm.GetReleasePermissions(r.ctx, r.id, r.target.Namespace, r.target.Name)
-	if err != nil {
-		return nil, err
-	}
+	p := r.s.helm.GetReleasePermissions(r.ctx, r.id, r.target.Namespace)
 	out.CanRollback, out.CanUninstall, out.CanTest = p.CanRollback, p.CanUninstall, p.CanTest
 	return out, nil
 }
@@ -336,85 +335,40 @@ type helmResource struct {
 	Status map[string]any `json:"status"`
 }
 
-// helmStates keeps what it learns of the objects that it is asked for.
-type helmStates struct {
-	engineResourceGetter
-	mu     sync.Mutex
-	status map[[3]string]map[string]any
-	why    map[[3]string]string
-}
-
-var errNotServed = errors.New("the cluster does not serve this kind")
-
-func (g *helmStates) Kinds(contextName string) []helm.Kind {
-	known := g.cluster.KnownResources(contextName)
-	if known == nil {
-		return g.engineResourceGetter.Kinds(contextName)
-	}
-	return kindsOf(known)
-}
-
-func (g *helmStates) serves(contextName, gvr string) bool {
-	return slices.ContainsFunc(g.Kinds(contextName), func(k helm.Kind) bool { return k.GVR == gvr })
-}
-
-func (g *helmStates) ListByLabel(ctx context.Context, contextName, gvr, namespace, selector string) ([]map[string]any, error) {
-	if !g.serves(contextName, gvr) {
-		return nil, nil
-	}
-	return g.engineResourceGetter.ListByLabel(ctx, contextName, gvr, namespace, selector)
-}
-
-func (g *helmStates) Exists(ctx context.Context, contextName, gvr, namespace, name string) (bool, error) {
-	obj, err := g.engine.Get(ctx, contextName, gvr, namespace, name)
-	if apierrors.IsNotFound(err) {
-		if g.serves(contextName, gvr) {
-			return false, nil
-		}
-		err = errNotServed
-	}
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	key := [3]string{gvr, namespace, name}
-	if err != nil {
-		if g.why[key] = errNotServed.Error(); !errors.Is(err, errNotServed) {
-			g.why[key] = plainLine(objectError(err, "it").Error(), 200)
-		}
-		return false, err
-	}
-	g.status[key], _ = obj["status"].(map[string]any)
-	return true, nil
-}
-
 // resources are the objects of the latest revision, and what else is marked as the
 // release's, as the cluster has them.
 func (r helmReader) resources() (any, error) {
-	h := r.s.helm
-	states := &helmStates{engineResourceGetter: engineResourceGetter{engine: h.engine, cluster: h.cluster, ctx: r.ctx}, status: map[[3]string]map[string]any{}, why: map[[3]string]string{}}
-	refs, err := h.backend.GetOwnedResources(r.ctx, r.id, r.target.Namespace, r.target.Name, false, states)
+	rel, err := r.at("")
 	if err != nil {
-		return nil, &plugin.DataError{Message: plainLine(err.Error(), 300)}
+		return nil, err
 	}
 	out, missing, unknown := []helmResource{}, 0, 0
-	for _, ref := range refs {
-		key := [3]string{ref.GVR, ref.Namespace, ref.Name}
+	for _, ref := range helm.Owned(r.ctx, r.id, rel, r.objects()) {
 		res := helmResource{Kind: ref.Kind, APIVersion: ref.APIVersion, Namespace: ref.Namespace, Name: ref.Name, Keep: strings.EqualFold(ref.ResourcePolicy, "keep"), Status: map[string]any{}}
 		switch {
-		case ref.Unknown:
+		case errors.Is(ref.Err, errNotServed):
 			unknown++
-			res.State, res.Why = "Unknown", states.why[key]
-		case !ref.Exists:
+			res.State, res.Why = "Unknown", ref.Err.Error()
+		case ref.Err != nil:
+			unknown++
+			res.State, res.Why = "Unknown", plainLine(objectError(ref.Err, "it").Error(), 200)
+		case ref.Live == nil:
 			missing++
 			res.State = "Missing"
 		}
+		status, _ := ref.Live["status"].(map[string]any)
 		for _, field := range []string{"phase", "conditions", "statusDisplay", "readyDisplay"} {
-			if v, ok := states.status[key][field]; ok {
+			if v, ok := status[field]; ok {
 				res.Status[field] = v
 			}
 		}
 		out = append(out, res)
 	}
 	return map[string]any{"resources": out, "missing": missing, "unknown": unknown}, nil
+}
+
+func (r helmReader) objects() helm.Getter {
+	return helmObjects{r.s.helm.engine, r.s.helm.cluster}
 }
 
 type helmChange struct {
@@ -426,7 +380,9 @@ type helmChange struct {
 
 type helmPlan struct {
 	// From is the latest revision, which it is about.
-	From    int          `json:"from"`
+	From int `json:"from"`
+	// Shares: others can own fields of its objects, as they were applied by the server.
+	Shares  bool         `json:"shares"`
 	Changes []helmChange `json:"changes"`
 	Same    int          `json:"same"`
 	Deleted int          `json:"deleted"`
@@ -441,13 +397,15 @@ func (r helmReader) plan(revision string) (*helmPlan, error) {
 		return nil, err
 	}
 	if revision == "" {
-		return planOf(from, helm.UninstallChanges(from), helm.HooksOf(from, release.HookPreDelete, release.HookPostDelete)), nil
+		return planOf(from, helm.UninstallChanges(r.ctx, r.id, from, r.objects()), helm.HooksOf(from, release.HookPreDelete, release.HookPostDelete)), nil
 	}
 	to, err := r.at(revision)
 	if err != nil {
 		return nil, err
 	}
-	return planOf(from, helm.RollbackChanges(from, to), helm.HooksOf(to, release.HookPreRollback, release.HookPostRollback)), nil
+	p := planOf(from, helm.RollbackChanges(r.ctx, r.id, from, to, r.objects()), helm.HooksOf(to, release.HookPreRollback, release.HookPostRollback))
+	p.Shares = to.ApplyMethod == string(release.ApplyMethodServerSideApply)
+	return p, nil
 }
 
 func planOf(from *release.Release, changes []helm.Change, hooks []*release.Hook) *helmPlan {
@@ -486,8 +444,9 @@ func (s *PluginService) helmAction(contextName, namespace, name string) *helmAct
 // helmCommand is a command on a release: verbs on resource are what the user has
 // to be allowed, label names the operation, and run does it and says how it went, also when it was cancelled.
 type helmCommand struct {
-	what     string
-	verbs    []string
+	what string
+	// verbs are for the input of the click.
+	verbs    func(input map[string]any) []string
 	resource string
 	label    func(c *actionCall) string
 	says     func(c *checkedAction) string
@@ -517,7 +476,7 @@ func (h helmCommand) look(ctx context.Context, s *PluginService, c *checkedActio
 	if a := s.helmAction(id, t.Namespace, t.Name); a != nil && a.Status == ActionRunning {
 		return refusal(RefusedBusy, "klados is not done with this release: %s", a.Label)
 	}
-	for _, verb := range h.verbs {
+	for _, verb := range h.verbs(c.act.Effect.Input) {
 		if ok, err := s.helm.cluster.CheckAccess(ctx, id, t.Namespace, verb, "", h.resource); err != nil {
 			return objectError(err, "what you may do")
 		} else if !ok {
@@ -529,8 +488,8 @@ func (h helmCommand) look(ctx context.Context, s *PluginService, c *checkedActio
 		return refusal(RefusedObject, "%s", err)
 	}
 	// What the user was shown was made from this revision.
-	if from, ok := c.act.Effect.Args["from"]; ok && fmt.Sprint(from) != strconv.Itoa(latest.Version) {
-		return refusal(RefusedChanged, "the release is at revision %d by now. Nothing was done; look at it again", latest.Version)
+	if from := number(c, "from"); from != 0 && from != latest.Version {
+		return refusal(RefusedChanged, "%s", helm.ChangedError(latest.Version))
 	}
 	c.helmTests = nil
 	for _, h := range helm.HooksOf(latest, release.HookTest) {
@@ -591,13 +550,15 @@ func chosen(m map[string]any, name string) bool {
 	return v
 }
 
-func toRevision(c *checkedAction) int {
-	n, _ := strconv.Atoi(fmt.Sprint(c.act.Effect.Args["revision"]))
+func number(c *checkedAction, arg string) int {
+	n, _ := strconv.Atoi(fmt.Sprint(c.act.Effect.Args[arg]))
 	return n
 }
 
+func toRevision(c *checkedAction) int { return number(c, "revision") }
+
 var helmRollback = helmCommand{
-	what: "rolling back a Helm release", verbs: rollbackVerbs, resource: "secrets", whole: true,
+	what: "rolling back a Helm release", verbs: func(map[string]any) []string { return rollbackVerbs }, resource: "secrets", whole: true,
 	label: func(c *actionCall) string {
 		return fmt.Sprintf("Roll back %s to revision %d", c.act.Target.Name, toRevision(c.checkedAction))
 	},
@@ -607,8 +568,11 @@ var helmRollback = helmCommand{
 	run: func(ctx, _ context.Context, h *HelmService, c *actionCall, t *ui.Ref) (string, string, error) {
 		to := toRevision(c.checkedAction)
 		in := c.act.Effect.Input
-		opts := HelmRollbackOpts{Wait: chosen(in, "wait"), DisableHooks: chosen(in, "noHooks"), Timeout: int(helmTime.Seconds())}
-		if err := h.Rollback(ctx, c.Context, t.Namespace, t.Name, to, opts); err != nil {
+		opts := helm.RollbackOpts{From: number(c.checkedAction, "from"), Wait: chosen(in, "wait"), DisableHooks: chosen(in, "noHooks"), Force: chosen(in, "force"), Timeout: helmTime}
+		switch err := h.Rollback(ctx, c.Context, t.Namespace, t.Name, to, opts); {
+		case apierrors.IsConflict(err):
+			return "", "", fmt.Errorf("others changed what revision %d has another value for, and Helm does not overwrite that unless you choose so: %w", to, err)
+		case err != nil:
 			return "", "", err
 		}
 		done := fmt.Sprintf("Rolled back to revision %d", to)
@@ -620,14 +584,14 @@ var helmRollback = helmCommand{
 }
 
 var helmUninstall = helmCommand{
-	what: "uninstalling a Helm release", verbs: []string{"delete"}, resource: "secrets", whole: true,
+	what: "uninstalling a Helm release", verbs: func(in map[string]any) []string { return []string{uninstallVerb(chosen(in, "keepHistory"))} }, resource: "secrets", whole: true,
 	label: func(c *actionCall) string { return "Uninstall " + c.act.Target.Name },
 	says: func(c *checkedAction) string {
 		return fmt.Sprintf("Has Helm uninstall %s.", called(c.act.Target.Name))
 	},
 	run: func(ctx, _ context.Context, h *HelmService, c *actionCall, t *ui.Ref) (string, string, error) {
 		in := c.act.Effect.Input
-		opts := HelmUninstallOpts{KeepHistory: chosen(in, "keepHistory"), DisableHooks: chosen(in, "noHooks"), Timeout: int(helmTime.Seconds())}
+		opts := helm.UninstallOpts{From: number(c.checkedAction, "from"), KeepHistory: chosen(in, "keepHistory"), DisableHooks: chosen(in, "noHooks"), Timeout: helmTime}
 		if err := h.Uninstall(ctx, c.Context, t.Namespace, t.Name, opts); err != nil {
 			return "", "", err
 		}
@@ -639,13 +603,13 @@ var helmUninstall = helmCommand{
 }
 
 var helmTest = helmCommand{
-	what: "running Helm tests", verbs: []string{"create"}, resource: "pods",
+	what: "running Helm tests", verbs: func(map[string]any) []string { return []string{"create"} }, resource: "pods",
 	label: func(c *actionCall) string { return "Test " + c.act.Target.Name },
 	says: func(c *checkedAction) string {
 		return fmt.Sprintf("Has Helm run the tests of %s, and waits at most 5 minutes for them: %s. What they create stays, unless the chart says otherwise.", called(c.act.Target.Name), some(c.helmTests))
 	},
 	run: func(ctx, stop context.Context, h *HelmService, c *actionCall, t *ui.Ref) (string, string, error) {
-		res, err := h.Test(ctx, c.Context, t.Namespace, t.Name, HelmTestOpts{Timeout: int(helmTime.Seconds()), Stop: stop})
+		res, err := h.Test(ctx, c.Context, t.Namespace, t.Name, helm.TestOpts{Timeout: helmTime, Stop: stop})
 		if stop.Err() != nil && ctx.Err() == nil {
 			if left := h.CleanupTestPods(ctx, c.Context, t.Namespace, t.Name); left != nil {
 				return "Cancelled. Its pods may still run: " + plainLine(left.Error(), 300), res.Logs, context.Canceled

@@ -114,10 +114,10 @@ func TestRollback_ContinuesAfterAnOutage(t *testing.T) {
 	id := string(mgr.ListContexts()[0].ID)
 	testza.AssertNoError(t, mgr.Connect(context.Background(), id))
 
-	actions := NewActions(NewClientCache(), func(ctx context.Context, c, ns string) (genericclioptions.RESTClientGetter, error) {
+	actions := NewActions(func(ctx context.Context, c, ns string) (genericclioptions.RESTClientGetter, error) {
 		cfg, loader, err := mgr.ResolvedClient(ctx, c, ns)
 		return NewRESTClientGetter(cfg, loader), err
-	}, slog.DiscardHandler, nil)
+	}, slog.DiscardHandler)
 	answered, done := make(chan error, 1), make(chan error, 1)
 	go func() {
 		answered <- mgr.Serve(context.Background(), cluster.Request{Context: id, Write: "rolling back a Helm release"}, func(ctx context.Context) error {

@@ -122,7 +122,7 @@ func TestProbe_F1_FirstStartWithTheDefinerFailing(t *testing.T) {
 			cID := idFrom(t, app.clusterMgr, "prod", c)
 			testza.AssertEqual(t, []string{"prod"}, app.config.HeldNames())
 
-			app.reconnectLast("prod", func(time.Duration) bool { return false })
+			app.connectAtStart("prod", nil, func(time.Duration) bool { return false })
 			_, err := app.clusterMgr.GetConnection(cID)
 			testza.AssertNotNil(t, err, "the startup reconnect does not reach c")
 			testza.AssertTrue(t, app.ReadOnly(cID))

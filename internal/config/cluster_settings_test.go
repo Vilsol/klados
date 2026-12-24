@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/MarvinJWendt/testza"
@@ -80,6 +81,20 @@ func TestUpdateClusterSettings(t *testing.T) {
 	testza.AssertEqual(t, &VolumeBrowserConfig{Image: "alpine"}, got.VolumeBrowser)
 	testza.AssertFalse(t, *got.CompactRows)
 	testza.AssertEqual(t, ResolvedLoading{MetadataFirst: true, FullSweep: FullSweepOnDemand}, cfg.LoadingSettings().For("prod"))
+}
+
+// Whoever tries again after a save that failed is told that it is saved only once it is.
+func TestUpdateClusterSettings_AgainAfterAFailedSave(t *testing.T) {
+	cfg, path := loadFile(t, []byte(`{"schemaVersion":1,"clusters":{"prod":{"insecureSkipTLSVerify":true}}}`))
+	patch := decodePatch(t, `{"insecureSkipTLSVerify":false,"readOnly":true}`)
+	full := errors.New("no space left on device")
+	cfg.writeBlocked = full
+	for range 2 {
+		testza.AssertErrorIs(t, cfg.UpdateClusterSettings("prod", patch), full)
+	}
+	cfg.writeBlocked = nil
+	testza.AssertNoError(t, cfg.UpdateClusterSettings("prod", patch))
+	sameJSON(t, json.RawMessage(`{"prod":{"insecureSkipTLSVerify":false,"readOnly":true}}`), members(t, fileBytes(t, path))["clusters"])
 }
 
 func TestUpdateClusterSettingsNewCluster(t *testing.T) {

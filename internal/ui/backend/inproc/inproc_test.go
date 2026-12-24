@@ -602,6 +602,30 @@ func TestSaveColumns_SurvivesARestart(t *testing.T) {
 	testza.AssertEqual(t, string(before), string(after), "config.json is not written")
 }
 
+// The columns that the user added in config.json come last, each once, with
+// their cells.
+func TestList_ColumnsOfTheUser(t *testing.T) {
+	m := uitest.New(t, two())
+	configured(t, func(cfg *config.Config) {
+		cfg.Realtime.UserColumns = map[string][]config.UserColumn{synthetic.GVRPods: {
+			{Name: "Name", Expr: "metadata.uid"},
+			{ID: "mine", Name: "In capitals", Expr: "metadata.name.upperAscii()", RenderType: "badge"},
+		}}
+	})
+	c := start(t, m)
+	c.onScreen("a")
+	l := c.OpenList(t.Context(), c.id("a"), synthetic.GVRPods, backend.Query{Sort: realtime.Sort{ColumnID: "mine"}}, func() {})
+	c.live(l, 30)
+	c.Until(t, "the columns", func() bool { return l.Descriptor() != nil })
+	columns := l.Descriptor().Columns
+	testza.AssertEqual(t, "In capitals", columns[len(columns)-1].Name)
+	testza.AssertEqual(t, 0, slices.IndexFunc(columns, func(c resource.Column) bool { return c.Name == "Name" }))
+	testza.AssertEqual(t, -1, slices.IndexFunc(columns[1:], func(c resource.Column) bool { return c.Name == "Name" }))
+	cell, ok := l.Window(realtime.WindowRequest{Limit: 1}).Records[0].Cell("mine")
+	testza.AssertTrue(t, ok)
+	testza.AssertEqual(t, "POD-0000000", cell.Str())
+}
+
 // ids are those of the two clusters.
 func ids(t *testing.T, m *uitest.Machine) (a, b cluster.ContextID) {
 	t.Helper()

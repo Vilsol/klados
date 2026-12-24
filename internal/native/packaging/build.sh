@@ -19,7 +19,7 @@ mkdir -p "$out"
 share=$work/root/usr/share doc=$work/root/usr/share/doc/klados-native
 modfile=$(cd internal/native && ./gogui.sh)
 go run ./build/notices -modfile "$modfile" klados-native
-(cd internal/native && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags '-s -w' -modfile "$modfile" -o "$work/root/usr/bin/klados-native" .)
+(cd internal/native && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w -X github.com/Vilsol/klados/internal/logging.release=$VERSION" -modfile "$modfile" -o "$work/root/usr/bin/klados-native" .)
 install -Dm644 "$here/klados-native.desktop" -t "$share/applications"
 desktop-file-validate "$share/applications/klados-native.desktop"
 install -Dm644 build/appicon.png "$share/icons/hicolor/512x512/apps/klados-native.png"

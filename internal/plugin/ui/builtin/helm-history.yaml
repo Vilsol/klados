@@ -42,7 +42,7 @@ blocks:
           dialog: rollback
           params: {revision: string(row.revision), status: row.status}
           disabledWhen: "!data.helm.canRollback"
-          disabledReason: The cluster does not let you patch Secrets here
+          disabledReason: The cluster does not let you write Secrets here
 dialogs:
   compare:
     title: "Revision ${params.newer} of ${metadata.name}, compared"
@@ -103,7 +103,7 @@ dialogs:
     blocks:
       - when: params.status == 'Failed'
         callout: {tone: warn, title: "Revision ${params.revision} failed when it was deployed"}
-      - text: "Makes revision ${data.plan.from + 1} of what revision ${params.revision} was. ${data.plan.same > 0 ? plural(data.plan.same, 'object') + ' of the chart stay as they are.' : ''}"
+      - text: "Makes revision ${data.plan.from + 1} of what revision ${params.revision} was. ${data.plan.same > 0 ? plural(data.plan.same, 'object') + ' of the chart ' + (data.plan.same == 1 ? 'is' : 'are') + ' the same in both, and applied again.' : ''}"
       - when: size(data.plan.changes) == 0
         text: Nothing in its manifest differs from the latest revision
       - when: size(data.plan.changes) > 0
@@ -123,7 +123,11 @@ dialogs:
           title: The changes
           collapsible: true
           blocks:
-            - diff: {left: let.now, right: let.then}
+            # What does not fit into the dialog would keep it from being submitted.
+            - when: size(let.now) + size(let.then) > 200000
+              text: The manifests are too large to be compared here
+            - when: size(let.now) + size(let.then) <= 200000
+              diff: {left: let.now, right: let.then}
               leftLabel: "Now: revision ${data.plan.from}"
               rightLabel: "Revision ${params.revision}"
       - when: size(data.plan.hooks) > 0
@@ -131,6 +135,11 @@ dialogs:
     form:
       inputs:
         - {id: wait, type: toggle, style: checkbox, label: "Wait until its workloads are ready, at most 5 minutes"}
+        - id: force
+          type: toggle
+          style: checkbox
+          when: data.plan.shares
+          label: "Overwrite what others changed in its objects, such as an edit by hand or an autoscaler. Without this, Helm stops at such a change"
         - {id: noHooks, type: toggle, style: checkbox, when: size(data.plan.hooks) > 0, label: Do not run its hooks}
     submit:
       id: rollback
@@ -139,3 +148,5 @@ dialogs:
       args: {revision: params.revision, from: data.plan.from}
       mutates: true
       intent: danger
+      disabledWhen: "sources.plan.state == 'pending' || sources.plan.failed"
+      disabledReason: "${sources.plan.failed ? sources.plan.problem : 'klados still looks at the release'}"

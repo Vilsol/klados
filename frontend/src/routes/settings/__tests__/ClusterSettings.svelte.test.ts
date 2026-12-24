@@ -38,6 +38,7 @@ vi.mock("$lib/stores/cluster.svelte.js", () => {
   const contexts = [
     {id: "kprod", name: "prod", displayName: "prod · a.yaml"},
     {id: "kprod2", name: "prod", displayName: "prod · b.yaml"},
+    {id: "klab", name: "lab", displayName: "lab", sourcePath: "/kube/lab.yaml", unverified: "kubeconfig"},
   ];
   const byId = (id: string) => contexts.find((c) => c.id === id);
   return {
@@ -276,6 +277,26 @@ describe("ClusterSettings", () => {
     // The failed change is not sent again with the next one.
     await fireEvent.click(screen.getByRole("radio", {name: "Auto"}));
     await vi.waitFor(() => expect(patches().at(-1)).toEqual({fullSweep: "auto"}));
+  });
+
+  it("skips TLS verification for this cluster alone, and says what that means", async () => {
+    await renderLoaded();
+    const box = screen.getByRole("checkbox", {name: "Skip TLS verification for this cluster"}) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    expect(screen.getByTestId("tls-verification").textContent).toContain("whoever is between klados and this cluster can read and change everything");
+    await fireEvent.click(box);
+    await vi.waitFor(() => expect(patches()).toEqual([{insecureSkipTLSVerify: true}]));
+    await fireEvent.click(box);
+    await vi.waitFor(() => expect(patches().at(-1)).toEqual({insecureSkipTLSVerify: false}));
+  });
+
+  it("says where it comes from when the kubeconfig skips it, and offers no switch", async () => {
+    render(ClusterSettings, {ctxName: "klab"});
+    const box = (await screen.findByRole("checkbox", {name: "Skip TLS verification for this cluster"})) as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    expect(box.disabled).toBe(true);
+    expect(screen.getByTestId("tls-verification").textContent).toContain("insecure-skip-tls-verify in /kube/lab.yaml");
+    expect(document.querySelector("[data-unverified]")?.textContent).toBe("unverified");
   });
 
   it("puts a name that failed to save back to the stored one", async () => {

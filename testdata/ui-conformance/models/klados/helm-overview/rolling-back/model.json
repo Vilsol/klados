@@ -12,7 +12,7 @@
           "t": "callout",
           "k": "1.0",
           "title": "Roll back web to revision 2…",
-          "body": "Helm is at work. This can take minutes, and goes on when you leave this page.",
+          "body": "Helm is at work. This can take minutes, and goes on when you leave this page. When you quit klados, it gives Helm 10 seconds to finish, and then stops it: a rollback is marked as failed.",
           "live": true,
           "tone": "info"
         }

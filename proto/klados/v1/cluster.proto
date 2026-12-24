@@ -28,6 +28,8 @@ service ClusterService {
   rpc DiscardParkedState(ParkedStateRequest) returns (EmptyResponse);
   // What ApplyParkedState (context set) or DiscardParkedState (none) would do.
   rpc PreviewParkedState(ParkedStateRequest) returns (JsonResponse);
+  // The user has read tlsNotice of ListKubeconfigIssues.
+  rpc DismissTLSNotice(EmptyRequest) returns (EmptyResponse);
 }
 
 message ParkedStateRequest {

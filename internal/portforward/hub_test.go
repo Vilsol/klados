@@ -21,6 +21,7 @@ import (
 type staticProvider struct{ conn *cluster.Connection }
 
 func (p staticProvider) GetConnection(string) (*cluster.Connection, error) { return p.conn, nil }
+func (p staticProvider) DisplayName(id string) string                      { return id }
 
 // A fresh start must reach a Hub subscriber of portforward:{ctx}:updated as a
 // JSON array holding the forward, the shape the frontend store applies.

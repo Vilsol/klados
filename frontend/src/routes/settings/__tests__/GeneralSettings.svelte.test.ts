@@ -28,10 +28,19 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/configservice.js", () =
   SetRealtimeLoading: (...args: unknown[]) => SetRealtimeLoading(...args),
 }));
 
+const ShowLogFile = vi.hoisted(() => vi.fn());
+
+vi.mock("$api/github.com/Vilsol/klados/internal/services/appservice.js", async (original) => ({
+  ...(await original<object>()),
+  GetCapabilities: vi.fn(() => new Promise(() => undefined)),
+  ShowLogFile,
+}));
+
 import {Code, ConnectError} from "@connectrpc/connect";
 import {notificationStore} from "$lib/stores/notification.svelte";
 import GeneralSettings from "../GeneralSettings.svelte";
 import {clusterStore, type KubeContext} from "$lib/stores/cluster.svelte";
+import {capabilitiesStore} from "$lib/stores/capabilities.svelte";
 
 describe("GeneralSettings list loading", () => {
   beforeEach(() => {
@@ -70,6 +79,29 @@ describe("GeneralSettings list loading", () => {
     await waitFor(() => expect((screen.getByRole("radio", {name: "Always"}) as HTMLInputElement).checked).toBe(true));
     expect((screen.getByRole("radio", {name: "Auto"}) as HTMLInputElement).checked).toBe(false);
     expect((screen.getByRole("checkbox", {name: "Metadata first"}) as HTMLInputElement).checked).toBe(true);
+  });
+});
+
+describe("GeneralSettings font size", () => {
+  const slider = () => screen.getByRole("slider") as HTMLInputElement;
+
+  afterEach(() => {
+    document.documentElement.style.removeProperty("font-size");
+  });
+
+  it("is what the page has while none is set", async () => {
+    config = {startupBehavior: "chooser"};
+    document.documentElement.style.setProperty("font-size", "18px");
+    render(GeneralSettings);
+    await waitFor(() => expect((screen.getByRole("radio", {name: "Show cluster chooser"}) as HTMLInputElement).checked).toBe(true));
+    expect(slider().value).toBe("18");
+    expect(screen.getByText("18px")).toBeTruthy();
+  });
+
+  it("is the one that is set", async () => {
+    config = {fontSize: 12};
+    render(GeneralSettings);
+    await waitFor(() => expect(slider().value).toBe("12"));
   });
 });
 
@@ -114,5 +146,51 @@ describe("GeneralSettings startup cluster", () => {
     config = {startupBehavior: "specific", startupCluster: "prod"};
     render(GeneralSettings);
     expect(await screen.findByText("Several clusters are called “prod”: pick one")).toBeTruthy();
+  });
+
+  it("says that port-forwards connect their clusters in any case, where there are any", async () => {
+    const note = /Clusters with a port-forward that you left running are connected too/;
+    const {unmount} = render(GeneralSettings);
+    await screen.findByText("Startup Behavior");
+    expect(screen.queryByText(note)).toBeNull();
+    unmount();
+    capabilitiesStore.portForwarding = true;
+    render(GeneralSettings);
+    expect(await screen.findByText(note)).toBeTruthy();
+    capabilitiesStore.portForwarding = false;
+  });
+});
+
+describe("GeneralSettings log file", () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    config = {};
+    Object.defineProperty(navigator, "clipboard", {value: {writeText}, configurable: true});
+  });
+
+  afterEach(() => {
+    capabilitiesStore.logFile = "";
+    vi.restoreAllMocks();
+  });
+
+  it("is not offered where klados writes none", () => {
+    render(GeneralSettings);
+    expect(screen.queryByText("Log File")).toBeNull();
+  });
+
+  it("has its path, to copy, and a button that opens its folder", async () => {
+    capabilitiesStore.logFile = "/home/me/.local/state/klados/klados.log";
+    const error = vi.spyOn(notificationStore, "error").mockImplementation(() => undefined as never);
+    render(GeneralSettings);
+    expect(screen.getByText("/home/me/.local/state/klados/klados.log")).toBeTruthy();
+
+    await fireEvent.click(screen.getByRole("button", {name: "Copy path"}));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("/home/me/.local/state/klados/klados.log"));
+
+    ShowLogFile.mockRejectedValue(new ConnectError("xdg-open: not found", Code.Unknown));
+    await fireEvent.click(screen.getByRole("button", {name: "Open folder"}));
+    await waitFor(() => expect(error).toHaveBeenCalledWith("Could not open the folder", "xdg-open: not found"));
   });
 });

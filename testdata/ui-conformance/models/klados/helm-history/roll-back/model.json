@@ -12,7 +12,7 @@
       {
         "t": "text",
         "k": "dialog:rollback.1",
-        "text": "Makes revision 5 of what revision 2 was. 7 objects of the chart stay as they are."
+        "text": "Makes revision 5 of what revision 2 was. 7 objects of the chart are the same in both, and applied again."
       },
       {
         "t": "table",
@@ -150,7 +150,7 @@
         "blocks": [
           {
             "t": "diff",
-            "k": "dialog:rollback.4.0",
+            "k": "dialog:rollback.4.1",
             "language": "yaml",
             "left": "# Source: web/templates/secret.yaml\napiVersion: v1\ndata:\n  password: •••••••• 9b1f04\nkind: Secret\nmetadata:\n  name: web\n---\n# Source: web/templates/config.yaml\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: web\ndata:\n  tier: front",
             "right": "# Source: web/templates/secret.yaml\napiVersion: v1\ndata:\n  password: •••••••• 77ac3e\nkind: Secret\nmetadata:\n  name: web\n---\n# Source: web/templates/config.yaml\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: web\ndata:\n  tier: back",

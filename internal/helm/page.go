@@ -1,6 +1,7 @@
 package helm
 
 import (
+	"cmp"
 	"context"
 	"reflect"
 	"slices"
@@ -30,9 +31,6 @@ func (b *Backend) Revisions(ctx context.Context, contextName, namespace, name st
 	secrets, _, err := b.secretLister.ListSecrets(ctx, contextName, namespace, "", selector)
 	if err != nil {
 		return nil, nil, err
-	}
-	if whole, err := ReassembleContinuation(secrets); err == nil {
-		secrets = whole
 	}
 	var revs []*release.Release
 	var damaged []Damaged
@@ -91,98 +89,99 @@ func ManifestText(manifest string, mask Mask) string {
 
 // ObjectOf is the object that a manifest begins with, false for none.
 func ObjectOf(manifest, namespace string) (OwnedRef, bool) {
-	refs := parseManifest(manifest, namespace)
-	if len(refs) == 0 {
+	docs := documents(manifest, namespace)
+	if len(docs) == 0 {
 		return OwnedRef{}, false
 	}
-	return refs[0], true
-}
-
-// document is one object of a manifest.
-type document struct {
-	OwnedRef
-	object map[string]any
-}
-
-func (d document) key() string { return d.Kind + "|" + d.Namespace + "|" + d.Name }
-
-func documents(rel *release.Release) []document {
-	var out []document
-	for _, text := range splitYAMLDocs(rel.Manifest) {
-		for _, ref := range parseManifest(text, rel.Namespace) {
-			d := document{OwnedRef: ref}
-			_ = yaml.Unmarshal([]byte(text), &d.object)
-			out = append(out, d)
-		}
-	}
-	return out
+	return docs[0].OwnedRef, true
 }
 
 // Change is what an action of Helm does to one object of a release: Create, Change,
-// Same, Delete or Keep.
+// Same for one that is in both revisions alike, Delete, Keep, or Missing for one that
+// is to go and is not there.
 type Change struct {
 	OwnedRef
 	What string
 }
 
 // RollbackChanges are what a rollback from one revision to another does, by their
-// manifests: Helm creates and changes what the target has, and deletes the rest, but
-// what its policy keeps.
-func RollbackChanges(from, to *release.Release) []Change {
+// manifests and what the cluster has of them: Helm creates and changes what the
+// target has, and deletes the rest, but what its policy keeps.
+func RollbackChanges(ctx context.Context, contextName string, from, to *release.Release, g Getter) []Change {
+	before := documents(from.Manifest, from.Namespace)
 	was := map[string]document{}
-	for _, d := range documents(from) {
+	for _, d := range before {
 		was[d.key()] = d
 	}
-	var out []Change
-	for _, d := range documents(to) {
-		old, both := was[d.key()]
-		delete(was, d.key())
-		switch {
-		case !both:
-			out = append(out, Change{d.OwnedRef, "Create"})
-		case reflect.DeepEqual(old.object, d.object):
-			out = append(out, Change{d.OwnedRef, "Same"})
-		default:
-			out = append(out, Change{d.OwnedRef, "Change"})
+	docs := documents(to.Manifest, to.Namespace)
+	stay := len(docs)
+	stays := map[string]bool{}
+	for _, d := range docs {
+		stays[d.key()] = true
+	}
+	for _, d := range before {
+		if !stays[d.key()] {
+			docs = append(docs, d)
 		}
 	}
-	for _, d := range documents(from) {
-		if _, left := was[d.key()]; left {
-			out = append(out, Change{d.OwnedRef, goes(d)})
+	refs := refsOf(docs)
+	lookUp(ctx, contextName, refs, g)
+	out := make([]Change, len(docs))
+	for i, ref := range refs {
+		old, both := was[docs[i].key()]
+		out[i] = Change{ref, "Change"}
+		switch {
+		case i < stay && ref.Live == nil && (ref.Err == nil || !both):
+			out[i].What = "Create"
+		case i < stay && both && reflect.DeepEqual(old.object, docs[i].object):
+			out[i].What = "Same"
+		case i < stay:
+		// Here Helm asks the object and not the manifest, and is strict about the word.
+		case ref.Live != nil && policyOf(ref.Live) == "keep", ref.Err != nil && docs[i].ResourcePolicy == "keep":
+			out[i].What = "Keep"
+		default:
+			out[i].What = goes(ref)
 		}
 	}
 	return out
 }
 
 // UninstallChanges are what an uninstall does.
-func UninstallChanges(rel *release.Release) []Change {
-	var out []Change
-	for _, d := range documents(rel) {
-		out = append(out, Change{d.OwnedRef, goes(d)})
+func UninstallChanges(ctx context.Context, contextName string, rel *release.Release, g Getter) []Change {
+	docs := documents(rel.Manifest, rel.Namespace)
+	refs := refsOf(docs)
+	lookUp(ctx, contextName, refs, g)
+	out := make([]Change, len(docs))
+	for i, ref := range refs {
+		out[i] = Change{ref, goes(ref)}
+		if docs[i].keep && out[i].What == "Delete" {
+			out[i].What = "Keep"
+		}
 	}
 	return out
 }
 
-func goes(d document) string {
-	if strings.EqualFold(strings.TrimSpace(d.ResourcePolicy), "keep") {
-		return "Keep"
+func goes(ref OwnedRef) string {
+	if ref.Live == nil && ref.Err == nil {
+		return "Missing"
 	}
 	return "Delete"
 }
 
-// HooksOf are the hooks of rel that run on one of the events, in Helm's order.
+// HooksOf are the hooks of rel that run on one of the events, in Helm's order: that of
+// the events, and for each by weight and name.
 func HooksOf(rel *release.Release, events ...release.HookEvent) []*release.Hook {
 	var out []*release.Hook
-	for _, h := range rel.Hooks {
-		if h != nil && slices.ContainsFunc(h.Events, func(e release.HookEvent) bool { return slices.Contains(events, e) }) {
-			out = append(out, h)
+	for _, event := range events {
+		first := len(out)
+		for _, h := range rel.Hooks {
+			if h != nil && slices.Contains(h.Events, event) && !slices.Contains(out, h) {
+				out = append(out, h)
+			}
 		}
+		slices.SortStableFunc(out[first:], func(a, b *release.Hook) int {
+			return cmp.Or(a.Weight-b.Weight, strings.Compare(a.Name, b.Name))
+		})
 	}
-	slices.SortStableFunc(out, func(a, b *release.Hook) int {
-		if a.Weight != b.Weight {
-			return a.Weight - b.Weight
-		}
-		return strings.Compare(a.Name, b.Name)
-	})
 	return out
 }

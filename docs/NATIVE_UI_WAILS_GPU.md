@@ -1,8 +1,8 @@
 # FluidUI (Wails v3.2.0) against go-gui
 
 Checked 24 December 2026. Compared: **FluidUI** in Wails v3.2.0 (tag of 23
-December 2026, announced on the 24th) and **go-gui** v0.101.0 as klados uses it,
-patched. The spike is `spikes/nativeui/wailsgpu`. The criteria are those of
+December 2026, announced on the 24th) and **go-gui** v0.101.0 as klados used it that
+day, patched (v0.102.0 since, see "What staying costs"). The spike is `spikes/nativeui/wailsgpu`. The criteria are those of
 [NATIVE_UI_SPIKE.md](NATIVE_UI_SPIKE.md) and of sections 5, 6 and 8.5 of
 [NATIVE_PORT_PLAN.md](NATIVE_PORT_PLAN.md).
 
@@ -50,7 +50,7 @@ that is what ruled out other toolkits. One command answers it (section "Measured
 | Text | go-glyph: shaping, bidi incomplete, own fonts by a patch, warns of missing glyphs by a patch | HarfBuzz port, clusters kept whole, own UI and code font by an option, system fonts as fallback. Seen: Chinese, Korean, Hebrew, Arabic, a joined emoji in colour, a flag. One mixed line came out in the wrong order: an Arabic word moved to the end | spike, code |
 | Measuring | The width of a string is all that klados' editor and terminal use | The same call is there | code, `Renderer.Measure` |
 | Code editor | klados' own core and widget | Text area with undo and line numbers; highlighting for Go, JSON, JS, TS, Python and shell, **not YAML**. klados' core would stay, the widget be new | doc, code |
-| Input methods | text-input-v3, IBus, fcitx 4 since 0.102.0; never tried by us | GTK's own on Linux; a canvas can take part through a public interface. Tried by them with real IBus and Microsoft Pinyin; Wayland and macOS "still need" it | their `host-capabilities.md`; our headless test |
+| Input methods | text-input-v3, IBus, fcitx (4 since 0.102.0); never tried by us | GTK's own on Linux; a canvas can take part through a public interface. Tried by them with real IBus and Microsoft Pinyin; Wayland and macOS "still need" it | their `host-capabilities.md`; our headless test |
 | Terminal, log view | klados' own on canvases, readable by a screen reader | A terminal of 5,400 lines without anything for screen readers; log lines through `VirtualList`. klados' own would be ported | code |
 | SVG | yes | yes | code |
 | Several windows | yes, one goroutine draws all | yes, one main thread and one GL context for all | code |
@@ -157,11 +157,14 @@ compile until `clipperhouse/displaywidth` was raised to v0.11.0 by hand.
 
 - Nine patches, 4,200 lines, no fork, nothing upstream. The fork is still the thing to do
   before a release.
-- **It is getting cheaper.** go-gui opened #1680 today, which rewrites its AT-SPI bridge
-  as our largest patch does (registration, protocol, roles, window). It does not have
-  `Text`, so our patch for text stays and has to be fitted to it. Version 0.102.0 (22
-  December) ended the pause that the plan recorded. Whether our patches apply to it was
-  not tried.
+- **It is getting cheaper.** go-gui merged #1680 on 24 December, which rewrites its
+  AT-SPI bridge as our largest patch does (registration, protocol, roles, window). It is
+  in no release yet, and it does not have `Text`, so our patch for text stays and has to
+  be fitted to it.
+- Version 0.102.0 (22 December) ended the pause that the plan recorded. klados moved to
+  it on the 24th: no change of its code was needed, seven of the nine patches apply as
+  they are and two were fitted. All nine are still needed. What
+  changed, and what #1680 will replace: [NATIVE_PORT_PLAN.md](NATIVE_PORT_PLAN.md), 5.2.1.
 - People: since 1 December 65 commits by Olaf Sabatschus, 30 by Mike Ward, 5 by a third.
   FluidUI has one maintainer and an AI account; go-gui is the smaller project, but not
   the one with fewer people in the code.
@@ -202,4 +205,4 @@ for that day.
 - The page of the announcement refuses automated readers (403). Its text was read from
   the repository at the tag, `docs/mpress/content/blog/wails-v3-2-released.md`.
 - "100+ components": the reference has 115 pages. Not counted as components.
-- go-gui 0.102.0 was read about, not built.
+- go-gui 0.102.0 on a real display: klados was built on it and tested without one.

@@ -56,8 +56,8 @@ spec:
 		t.Helper()
 		results, err := a.Resource.ApplyManifest(a.id, manifest)
 		must(t, err)
-		testza.AssertLen(t, results, 1)
-		return results[0].Action + results[0].Error
+		testza.AssertLen(t, results.Objects, 1)
+		return results.Objects[0].Action + results.Objects[0].Error
 	}
 	tool := "apiVersion: shop.example.com/v1beta1\nkind: Tool\nmetadata: {name: saw, namespace: " + ns + "}\nspec: {teeth: 3}\n"
 	testza.AssertEqual(t, "created", apply(tool))
@@ -91,14 +91,150 @@ func TestTryApply_NamesWhoManagesWhat(t *testing.T) {
 	obj := object(t, in(ns, web))
 	trial, err := a.Resource.TryApply(a.id, deployments, obj)
 	must(t, err)
-	testza.AssertEqual(t, []services.FieldConflict{{Field: "spec.replicas", Manager: "autoscaler"}}, trial.Conflicts)
+	testza.AssertEqual(t, []services.FieldConflict{{Field: "spec.replicas", Manager: "autoscaler", From: "5", To: "2"}}, trial.Conflicts)
 	testza.AssertEqual(t, int32(5), *a.deployment(ns).Spec.Replicas)
 
-	_, err = a.Resource.ApplyObject(a.id, deployments, obj, false)
+	_, err = a.Resource.ApplyObject(a.id, deployments, obj, "")
 	testza.AssertTrue(t, apierrors.IsConflict(err))
-	_, err = a.Resource.ApplyObject(a.id, deployments, obj, true)
+	_, err = a.Resource.ApplyObject(a.id, deployments, obj, trial.Ticket)
 	must(t, err)
 	testza.AssertEqual(t, int32(2), *a.deployment(ns).Spec.Replicas)
+}
+
+const dns = `
+apiVersion: v1
+kind: Service
+metadata: {name: dns, labels: {app.kubernetes.io/name: dns}}
+spec:
+  selector: {app: web}
+  ports:
+  - {name: tcp, port: 53, targetPort: 53}
+  - {name: udp, port: 53, protocol: UDP, targetPort: 53}
+`
+
+// asked applies manifest, which is to have a question for each object of a kind.
+func (a *app) asked(manifest string, answers ...services.ManifestAnswer) map[string]services.ApplyResult {
+	a.t.Helper()
+	r, err := a.Resource.ApplyManifest(a.id, manifest, answers...)
+	must(a.t, err)
+	out := map[string]services.ApplyResult{}
+	for _, o := range r.Objects {
+		testza.AssertEqual(a.t, "", o.Error, o.Kind)
+		out[o.Kind] = o
+	}
+	return out
+}
+
+func fieldsOf(o services.ApplyResult) (out []string) {
+	if o.OthersError != nil {
+		for _, c := range o.Conflicts {
+			out = append(out, c.Manager+" "+c.Field+" "+c.From+" "+c.To)
+		}
+	}
+	return out
+}
+
+// The fields of others are found in the object under the names that the API server
+// has for them: they are shown, taken over, or left out of what is applied.
+func TestApplyManifest_FieldsOfOthers(t *testing.T) {
+	for _, take := range []bool{false, true} {
+		a := connected(t, realapi.Admin)
+		ns := a.namespace()
+		text := in(ns, web) + "---" + in(ns, dns)
+		testza.AssertEqual(t, "created", a.asked(text)["Service"].Action)
+		theirs := metav1.PatchOptions{FieldManager: "deployer"}
+		_, err := a.kube.AppsV1().Deployments(ns).Patch(a.ctx, "web", types.StrategicMergePatchType, []byte(`{"spec":{"replicas":5,"template":{"spec":{"containers":[{"name":"c","image":"nginx:2"}]}}}}`), theirs)
+		must(t, err)
+		_, err = a.kube.CoreV1().Services(ns).Patch(a.ctx, "dns", types.JSONPatchType, []byte(`[{"op":"replace","path":"/spec/ports/1/targetPort","value":5353},{"op":"replace","path":"/metadata/labels/app.kubernetes.io~1name","value":"theirs"},{"op":"replace","path":"/spec/selector","value":{"app":"theirs"}}]`), theirs)
+		must(t, err)
+
+		changed := strings.Replace(text, "replicas: 2", "replicas: 2\n  minReadySeconds: 7", 1)
+		first := a.asked(changed)
+		testza.AssertEqual(t, []string{`deployer spec.replicas 5 2`, `deployer spec.template.spec.containers[name="c"].image "nginx:2" "nginx"`}, fieldsOf(first["Deployment"]))
+		testza.AssertEqual(t, []string{
+			`deployer metadata.labels.app.kubernetes.io/name "theirs" "dns"`,
+			`deployer spec.selector {"app":"theirs"} {"app":"web"}`,
+			`deployer spec.ports[port=53,protocol="UDP"].targetPort 5353 53`,
+		}, fieldsOf(first["Service"]))
+		testza.AssertEqual(t, int32(0), a.deployment(ns).Spec.MinReadySeconds)
+
+		// A controller that writes its status meanwhile is no reason to ask again.
+		_, err = a.kube.AppsV1().Deployments(ns).Patch(a.ctx, "web", types.MergePatchType, []byte(`{"status":{"observedGeneration":2}}`), metav1.PatchOptions{FieldManager: "controller"}, "status")
+		must(t, err)
+		var answers []services.ManifestAnswer
+		for _, o := range first {
+			answer := services.ManifestAnswer{Object: o.Object}
+			if take {
+				answer.Ticket = o.Ticket
+			} else {
+				for _, c := range o.Conflicts {
+					answer.Left = append(answer.Left, c.Field)
+				}
+			}
+			answers = append(answers, answer)
+		}
+		second := a.asked(changed, answers...)
+		testza.AssertEqual(t, []string(nil), append(fieldsOf(second["Deployment"]), fieldsOf(second["Service"])...))
+		testza.AssertEqual(t, "configured", second["Deployment"].Action)
+		d := a.deployment(ns)
+		s, err := a.kube.CoreV1().Services(ns).Get(a.ctx, "dns", getOptions)
+		must(t, err)
+		testza.AssertEqual(t, int32(7), d.Spec.MinReadySeconds)
+		is := []any{*d.Spec.Replicas, d.Spec.Template.Spec.Containers[0].Image, s.Labels["app.kubernetes.io/name"], s.Spec.Ports[1].TargetPort.IntValue(), s.Spec.Selector["app"]}
+		if take {
+			testza.AssertEqual(t, []any{int32(2), "nginx", "dns", 53, "web"}, is)
+			testza.AssertEqual(t, "unchanged", a.asked(changed)["Service"].Action)
+		} else {
+			testza.AssertEqual(t, []any{int32(5), "nginx:2", "theirs", 5353, "theirs"}, is)
+			testza.AssertLen(t, fieldsOf(a.asked(changed)["Service"]), 3, "they are still those of others")
+		}
+	}
+}
+
+// A Secret is asked about without its values, also when they are written as text,
+// which the API server moves to where they are kept after it looked for conflicts.
+func TestApplyManifest_SecretOfOthers(t *testing.T) {
+	a := connected(t, realapi.Admin)
+	ns := a.namespace()
+	a.put("core.v1.secrets", ns, "apiVersion: v1\nkind: Secret\nmetadata: {name: s}\ndata: {password: dGhlaXJz}\n")
+	for _, text := range []string{"data: {password: b3Vycw==}", "stringData: {password: ours}"} {
+		text = "apiVersion: v1\nkind: Secret\nmetadata: {name: s, namespace: " + ns + "}\n" + text + "\n"
+		o := a.asked(text)["Secret"]
+		testza.AssertEqual(t, []services.FieldConflict{{Field: "data.password", Manager: "realapi.test", Hidden: true}}, o.Conflicts)
+		testza.AssertNil(t, a.asked(text, services.ManifestAnswer{Left: []string{"data.password"}})["Secret"].OthersError)
+		is, err := a.kube.CoreV1().Secrets(ns).Get(a.ctx, "s", getOptions)
+		must(t, err)
+		testza.AssertEqual(t, "theirs", string(is.Data["password"]))
+	}
+}
+
+// Somebody else writes the object in another version, which has the field under
+// another name: the user is told that it differs, and asked again when it changed.
+func TestApplyManifest_FieldOfAnotherVersion(t *testing.T) {
+	a := connected(t, realapi.Admin)
+	ns := a.namespace()
+	theirs := func(cpu string) {
+		yes := true
+		_, err := a.dyn.Resource(parse(t, "autoscaling.v1.horizontalpodautoscalers")).Namespace(ns).Patch(a.ctx, "h", types.ApplyPatchType, []byte(`{"apiVersion":"autoscaling/v1","kind":"HorizontalPodAutoscaler","metadata":{"name":"h"},
+			"spec":{"maxReplicas":5,"scaleTargetRef":{"apiVersion":"apps/v1","kind":"Deployment","name":"web"},"targetCPUUtilizationPercentage":`+cpu+`}}`), metav1.PatchOptions{FieldManager: "ops", Force: &yes})
+		must(t, err)
+	}
+	theirs("50")
+	text := in(ns, `
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: {name: h}
+spec:
+  maxReplicas: 5
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: web}
+  metrics: [{type: Resource, resource: {name: cpu, target: {type: Utilization, averageUtilization: 80}}}]
+`)
+	first := a.asked(text)["HorizontalPodAutoscaler"]
+	testza.AssertEqual(t, []services.FieldConflict{{Field: "spec.targetCPUUtilizationPercentage", Manager: "ops", Hidden: true}}, first.Conflicts)
+	theirs("20")
+	second := a.asked(text, services.ManifestAnswer{Ticket: first.Ticket})["HorizontalPodAutoscaler"]
+	testza.AssertNotNil(t, second.OthersError, "it was asked about 50, and not about 20")
+	testza.AssertEqual(t, "configured", a.asked(text, services.ManifestAnswer{Ticket: second.Ticket})["HorizontalPodAutoscaler"].Action)
 }
 
 func (a *app) deployment(ns string) *appsv1.Deployment {
@@ -249,7 +385,7 @@ func TestLargeObjects(t *testing.T) {
 	apply := func(data string) string {
 		results, err := a.Resource.ApplyManifest(a.id, "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: big, namespace: "+ns+"}\ndata: {"+data+"}\n")
 		must(t, err)
-		return results[0].Error
+		return results.Objects[0].Error
 	}
 	testza.AssertEqual(t, "", apply("a: "+big))
 	a.eventually("the big one", func() bool { return rows(v)["big"] != nil })

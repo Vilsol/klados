@@ -12,6 +12,7 @@ import {
 import {ColumnSettings, GVRColumnPrefs, SortPrefs} from "$api/github.com/Vilsol/klados/internal/config/models.js";
 import {type AlignType, type ColumnDef, defaultAlign, descriptorRegistry, type RenderType} from "../registry/index";
 import {type RegisteredListColumn, slotRegistry} from "../plugins/slots.svelte.js";
+import {preferencesStore} from "../stores/preferences.svelte";
 import {COLUMN_ALIGN, viewColumnWidth} from "../plugins/ui/collections/column-width";
 import type {TemplateEntry} from "../plugins/template-entry";
 import type {TableColumn} from "../plugins/ui/model";
@@ -187,6 +188,13 @@ export class ViewColumns {
           template: column,
           entry,
         });
+      }
+    }
+    for (const c of preferencesStore.prefs.userColumns?.[this.#gvr] ?? []) {
+      const id = c.id || c.name;
+      const renderType = c.renderType || "text";
+      if (id && !pool.some((p) => p.id === id)) {
+        pool.push({id, name: c.name, renderType, align: c.align || defaultAlign(renderType), width: c.width, hidden: c.hidden});
       }
     }
     const byId = new Map(pool.map((c) => [c.id, c]));

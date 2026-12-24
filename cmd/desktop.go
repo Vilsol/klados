@@ -6,22 +6,26 @@ import (
 	"context"
 	"crypto/rand"
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net/url"
 	"os"
+	"os/signal"
 	"runtime"
 	"sync"
+	"syscall"
+	"time"
 
 	"github.com/Vilsol/slox"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
-	"github.com/Vilsol/klados/internal/config"
 	"github.com/Vilsol/klados/internal/desktop/portal"
 	"github.com/Vilsol/klados/internal/fakecluster"
 	"github.com/Vilsol/klados/internal/logging"
 	"github.com/Vilsol/klados/internal/server"
+	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/session"
 )
 
@@ -71,7 +75,7 @@ func (d *wailsDesktop) consumeSuppressed(panelID string) bool {
 }
 
 func (d *wailsDesktop) BrowseKubeconfigFile() (string, error) {
-	return d.openFile("Import Kubeconfig", portal.Filter{Name: "Kubeconfig files", Patterns: []string{"*.yaml"}})
+	return d.openFile("Import Kubeconfig", portal.Filter{Name: "All files", Patterns: []string{"*"}})
 }
 
 func (d *wailsDesktop) BrowsePluginFile() (string, error) {
@@ -92,6 +96,10 @@ func (d *wailsDesktop) BrowseManifestFile() (string, error) {
 
 func (d *wailsDesktop) OpenURL(url string) error {
 	return openURL(d.app, url)
+}
+
+func (d *wailsDesktop) ShowFile(path string) error {
+	return showFile(d.app, path)
 }
 
 func (d *wailsDesktop) OpenPanelWindow(panelID, title string) error {
@@ -140,7 +148,7 @@ func (d *wailsDesktop) ClosePanelWindow(panelID string) error {
 // desktopMain runs the unified server on loopback and wraps it in a Wails
 // window. The webview loads the same SPA over the same transport the hosted
 // deployment uses — Wails provides the native window, dialogs, and pop-outs.
-func desktopMain(assets embed.FS) error {
+func desktopMain(assets embed.FS) (err error) {
 	ctx := logging.Setup()
 	title := "Klados"
 	if fakeClusterSpec != "" {
@@ -151,21 +159,22 @@ func desktopMain(assets embed.FS) error {
 		defer stop()
 		title = "Klados - FAKE CLUSTER (synthetic objects)"
 	}
+	// After fakecluster.Start, which moves the state folder.
+	ctx, logFile := logging.ToFile(ctx, "klados")
+	defer func() { logFile.Close(err) }()
 
-	cfg, err := config.Load()
+	cfg, sess, release, err := services.LoadState(ctx)
 	if err != nil {
-		return fmt.Errorf("loading config: %w", err)
+		return err
 	}
-	sess, err := session.Load()
-	if err != nil {
-		return fmt.Errorf("loading session: %w", err)
-	}
+	defer release()
 
 	caps := server.Capabilities{
 		PortForwarding: true,
 		OSWindows:      true,
 		NativeDialogs:  true,
 		Mode:           "desktop",
+		LogFile:        logFile.Path(),
 	}
 	hub := server.NewHub(ctx)
 	deps, err := server.Bootstrap(ctx, hub, cfg, sess, caps)
@@ -188,6 +197,15 @@ func desktopMain(assets embed.FS) error {
 		Description: "Kubernetes Desktop IDE",
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
+		},
+		// A production build of Wails says these to nobody. After a fatal one, which a
+		// panic in a callback is too, it exits by itself.
+		WarningHandler: func(msg string) { slox.Warn(ctx, "window shell", "warning", msg) },
+		ErrorHandler: func(err error) {
+			slox.Error(ctx, "window shell", "error", err)
+			if _, fatal := errors.AsType[*application.FatalError](err); fatal {
+				logFile.Close(errors.New("the window shell failed"))
+			}
 		},
 	})
 
@@ -219,6 +237,7 @@ func desktopMain(assets embed.FS) error {
 		app.OnShutdown(func() {
 			_ = srv.Stop()
 			shutdown()
+			logFile.Close(nil)
 		})
 	}
 	desktop.serverURL = fmt.Sprintf("http://127.0.0.1:%d", srv.Port())
@@ -254,12 +273,41 @@ func desktopMain(assets embed.FS) error {
 	win.RegisterHook(events.Linux.WindowLoadFinished, func(*application.WindowEvent) { confirmRenderer() })
 
 	// Persist main-window geometry so the next launch restores it.
-	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+	saveGeometry := func() {
 		w, h := win.Size()
 		x, y := win.Position()
 		sess.Update(func(s *session.Session) { s.Window = session.WindowState{X: x, Y: y, Width: w, Height: h} })
 		_ = sess.Save()
-	})
+	}
+	win.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) { saveGeometry() })
 
+	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		quitOnSignal(ctx, func() {
+			saveGeometry() // Quit runs no WindowClosing hook
+			app.Quit()
+		}, func() { logFile.Close(errors.New("quitting took too long")) })
+	})
 	return app.Run()
+}
+
+// quitTimeout is how long klados may take to end after a signal. Helm alone may have
+// 15 s of it (services.HelmService.Shutdown).
+const quitTimeout = 25 * time.Second
+
+// quitOnSignal has klados end as if the user quit when the session ends or
+// something stops it, which would otherwise end the process at once: Wails has a
+// handler for that and does not start it. A second signal does end it at once, and
+// after quitTimeout it ends with gaveUp.
+func quitOnSignal(ctx context.Context, quit, gaveUp func()) {
+	received := make(chan os.Signal, 1)
+	signal.Notify(received, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		slox.Info(ctx, "quitting", "signal", (<-received).String())
+		signal.Stop(received)
+		time.AfterFunc(quitTimeout, func() {
+			gaveUp()
+			os.Exit(1)
+		})
+		quit()
+	}()
 }

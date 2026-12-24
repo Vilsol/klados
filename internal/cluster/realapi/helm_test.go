@@ -3,9 +3,8 @@
 package realapi_test
 
 import (
-	"slices"
-	"strings"
 	"testing"
+	"time"
 
 	"github.com/MarvinJWendt/testza"
 	"helm.sh/helm/v4/pkg/action"
@@ -61,20 +60,11 @@ func TestHelm(t *testing.T) {
 				return data
 			}
 			testza.AssertEqual(t, "blue", colour())
-			must(t, a.Helm.Rollback(a.ctx, a.id, ns, name, 1, services.HelmRollbackOpts{Timeout: 30}))
+			must(t, a.Helm.Rollback(a.ctx, a.id, ns, name, 1, helm.RollbackOpts{Timeout: time.Minute}))
 			testza.AssertEqual(t, "red", colour())
-			history, err := a.Helm.GetHistory(a.ctx, a.id, ns, name)
-			must(t, err)
-			testza.AssertLen(t, history, 3)
-			owned, err := a.Helm.GetOwnedResources(a.ctx, a.id, ns, name, false)
-			must(t, err)
-			slices.SortFunc(owned, func(a, b helm.OwnedRef) int { return strings.Compare(a.Kind, b.Kind) })
-			testza.AssertEqual(t, []helm.OwnedRef{
-				{APIVersion: "rbac.authorization.k8s.io/v1", Kind: "ClusterRole", GVR: "rbac.authorization.k8s.io.v1.clusterroles", Name: name, Exists: true},
-				{APIVersion: "v1", Kind: "ConfigMap", GVR: "core.v1.configmaps", Namespace: ns, Name: name, Exists: true},
-				{APIVersion: "networking.k8s.io/v1", Kind: "NetworkPolicy", GVR: "networking.k8s.io.v1.networkpolicies", Namespace: ns, Name: name, Exists: true},
-			}, owned)
-			must(t, a.Helm.Uninstall(a.ctx, a.id, ns, name, services.HelmUninstallOpts{Timeout: 30}))
+			a.tab(ns, name, "helm-history", nil).says("Rollback to 1")
+			a.tab(ns, name, "helm-resources", nil).says("Objects of the release (3)", "ClusterRole", "ConfigMap", "NetworkPolicy")
+			must(t, a.Helm.Uninstall(a.ctx, a.id, ns, name, helm.UninstallOpts{Timeout: time.Minute}))
 			_, err = a.kube.CoreV1().ConfigMaps(ns).Get(a.ctx, name, getOptions)
 			testza.AssertTrue(t, apierrors.IsNotFound(err))
 			a.eventually("no release", func() bool { return len(rows(v)) == 0 })
@@ -89,12 +79,13 @@ func TestHelmPermissions(t *testing.T) {
 	ns := a.namespace()
 	release(t, ns, "r")
 	may := func() services.HelmPermissions {
-		p, err := a.Helm.GetReleasePermissions(a.ctx, a.id, ns, "r")
-		must(t, err)
-		return p
+		return a.Helm.GetReleasePermissions(a.ctx, a.id, ns)
 	}
 	a.allow(ns, []string{"secrets", "configmaps"}, "get", "list")
-	a.eventually("the release to be readable", func() bool { _, err := a.Helm.GetHistory(a.ctx, a.id, ns, "r"); return err == nil })
+	a.eventually("the release to be readable", func() bool {
+		_, err := a.Resource.Engine().Get(a.ctx, a.id, helm.VirtualGVR, ns, "r")
+		return err == nil
+	})
 	testza.AssertEqual(t, services.HelmPermissions{}, may())
 	a.allow(ns, []string{"secrets"}, "create", "update")
 	a.eventually("the right to roll back", func() bool { return may().CanRollback })

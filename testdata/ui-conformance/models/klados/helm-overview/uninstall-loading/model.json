@@ -48,17 +48,12 @@
     "submit": {
       "t": "action",
       "k": "dialog:uninstall:submit:uninstall",
+      "state": "pending",
       "id": "uninstall",
       "label": "Uninstall",
       "kind": "command",
-      "intent": "danger",
       "mutates": true,
-      "target": {
-        "gvr": "helm.v1.releases",
-        "kind": "HelmRelease",
-        "namespace": "shop",
-        "name": "web"
-      }
+      "disabled": true
     },
     "submitLabel": "Uninstall",
     "cancelLabel": "Cancel",

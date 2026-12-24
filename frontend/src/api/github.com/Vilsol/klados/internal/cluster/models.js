@@ -453,6 +453,22 @@ export class KubeContext {
              */
             this["userSourcePath"] = "";
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * Klados connected it when it started, for its port-forwards alone, and nobody has opened it yet.
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["forForwards"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * Set when nobody checks the certificate of its API server: by whose word.
+             * @member
+             * @type {"kubeconfig" | "settings" | undefined}
+             */
+            this["unverified"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }

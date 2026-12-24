@@ -10,14 +10,14 @@
       "blocks": [
         {
           "t": "callout",
-          "k": "1.3",
+          "k": "1.4",
           "title": "Revision 4 failed",
           "body": "Revision 2 is the last that was deployed. Helm says: Upgrade \"web\" failed: context deadline exceeded",
           "tone": "error",
           "actions": [
             {
               "t": "action",
-              "k": "1.3:history",
+              "k": "1.4:history",
               "id": "history",
               "label": "Show the history",
               "kind": "navigate",

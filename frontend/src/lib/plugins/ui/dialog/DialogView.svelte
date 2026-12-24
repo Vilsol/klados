@@ -1,6 +1,7 @@
 <script lang="ts">
   import {Dialog as Modal} from "bits-ui";
   import {onMount, tick, untrack} from "svelte";
+  import {whyOff} from "../actions/state";
   import {getPanel} from "../blocks/context";
   import Blocks from "../blocks/Blocks.svelte";
   import Fields from "../inputs/Fields.svelte";
@@ -31,7 +32,7 @@
   const place = $derived(flow && step ? `Step ${view.index + 1} of ${view.steps.length}: ${step.title}` : undefined);
   const only = $derived(step && new Set(step.inputs?.map((i) => i.id)));
   const submit = $derived(shown.submit);
-  const reason = $derived(frame?.blocked ?? form.readOnly?.reason ?? (view.last ? submit?.disabledReason : undefined));
+  const reason = $derived(frame?.blocked ?? form.readOnly?.reason ?? (view.last && submit ? whyOff(submit) : undefined));
   const blocked = $derived(frame?.blocked !== undefined || form.readOnly !== undefined || (view.last && submit?.disabled === true));
   // Read-only stops the submit and not the way to it.
   const nextBlocked = $derived(frame?.blocked !== undefined);

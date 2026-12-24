@@ -266,6 +266,7 @@ func TestRunAction_QuestionSaysWhatHappens(t *testing.T) {
 		"false": "Runs the plugin's own code. While it runs, klados refuses every change that it tries.",
 	} {
 		d := newDoor(t, map[string]string{"bar": pageWith("- {label: Report, command: c, mutates: " + mutates + ", confirm: \"Sure?\"}")})
+		d.runs()
 		res := d.run(d.open("page", "bar", "0:report", nil))
 		testza.AssertEqual(t, ConfirmEffect{Kind: "command", Text: text, Command: "c"}, res.Confirmation.Effect)
 	}

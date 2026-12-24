@@ -3,6 +3,7 @@ package services
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/Vilsol/slox"
 	"helm.sh/helm/v4/pkg/release/common"
+	release "helm.sh/helm/v4/pkg/release/v1"
 	corev1 "k8s.io/api/core/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -24,14 +26,13 @@ import (
 	"github.com/Vilsol/klados/internal/resource"
 )
 
-// HelmService exposes Helm verbs and lazy detail-tab fetches over Wails RPC.
-// It owns the Helm backend, actions wrapper, and per-release SAR-gated calls.
+// HelmService does the actions of Helm for the page of a release
+// (pluginaction_helm.go), and has its list.
 type HelmService struct {
 	ctx     context.Context
 	cluster *cluster.Manager
 	backend *helm.Backend
 	actions *helm.Actions
-	clients *helm.ClientCache
 	descReg *resource.Registry
 	engine  *resource.ResourceEngine
 
@@ -40,6 +41,13 @@ type HelmService struct {
 
 	mu        sync.RWMutex
 	available map[string]bool // contextName -> probe result (helm secrets detected)
+
+	// ends is for the rollbacks and uninstalls in progress, begun under mu unless
+	// quitting; stop ends what they wait for.
+	ends     sync.WaitGroup
+	quitting bool
+	stop     context.Context
+	stopWait context.CancelCauseFunc
 }
 
 // NewHelmService constructs the service. Wiring of cluster manager / resource
@@ -47,11 +55,13 @@ type HelmService struct {
 // AppService + ResourceService (their own ServiceStartup is guaranteed to
 // have populated those references by the time ours runs).
 func NewHelmService(appSvc *AppService, resSvc *ResourceService) *HelmService {
-	return &HelmService{
+	s := &HelmService{
 		appService:  appSvc,
 		resourceSvc: resSvc,
 		available:   make(map[string]bool),
 	}
+	s.stop, s.stopWait = context.WithCancelCause(context.Background())
+	return s
 }
 
 func (s *HelmService) Startup(ctx context.Context) error {
@@ -68,11 +78,8 @@ func (s *HelmService) Startup(ctx context.Context) error {
 	}
 
 	lister := &clusterSecretAdapter{cluster: s.cluster}
-	s.clients = helm.NewClientCache()
-	// A reconnect can carry new credentials or another file's definitions.
-	s.cluster.OnDisconnect(s.clients.Evict)
-	s.backend = helm.NewBackend(s.clients, lister)
-	s.actions = helm.NewActions(s.clients, s.getterFor, slog.Default().Handler(), lister)
+	s.backend = helm.NewBackend(lister)
+	s.actions = helm.NewActions(s.getterFor, slog.Default().Handler())
 
 	s.descReg = s.resourceSvc.Registry()
 	s.engine = s.resourceSvc.Engine()
@@ -83,7 +90,59 @@ func (s *HelmService) Startup(ctx context.Context) error {
 	return nil
 }
 
-func (s *HelmService) Shutdown() error { return nil }
+const (
+	// helmEnds is how long klados waits at its end for a rollback or an uninstall, and
+	// helmStops how long after it told them to wait for nothing any more. With what
+	// else ends, this fits into the 30 s that Kubernetes gives a pod.
+	helmEnds  = 10 * time.Second
+	helmStops = 5 * time.Second
+)
+
+var errClosed = errors.New("klados was closed before Helm was done")
+
+// Shutdown lets Helm finish what it is in the middle of, and has it give up what it
+// still waits for then, so that the release says that it failed.
+func (s *HelmService) Shutdown() error {
+	s.mu.Lock()
+	s.quitting = true
+	s.mu.Unlock()
+	done := make(chan struct{})
+	go func() {
+		s.ends.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-time.After(100 * time.Millisecond):
+	}
+	slox.Info(s.ctx, "waiting for Helm to finish", "at_most", helmEnds+helmStops)
+	select {
+	case <-done:
+		return nil
+	case <-time.After(helmEnds):
+	}
+	s.stopWait(errClosed)
+	select {
+	case <-done:
+	case <-time.After(helmStops):
+		slox.Warn(s.ctx, "klados ends in the middle of an action of Helm: its release stays as it is, pending or uninstalling")
+	}
+	return nil
+}
+
+// toItsEnd runs an action that klados does not end in the middle of.
+func (s *HelmService) toItsEnd(action func() error) error {
+	s.mu.Lock()
+	if s.quitting {
+		s.mu.Unlock()
+		return errQuitting
+	}
+	s.ends.Add(1)
+	s.mu.Unlock()
+	defer s.ends.Done()
+	return action()
+}
 
 // Backend returns the Helm Backend. Exposed for wiring/tests.
 //
@@ -200,36 +259,13 @@ func (s *HelmService) HasReleases(contextName string) bool {
 	return s.available[contextName]
 }
 
-// ---- RPC option types -------------------------------------------------------
-
-type HelmRollbackOpts struct {
-	Wait         bool `json:"wait"`
-	Timeout      int  `json:"timeout"`
-	DisableHooks bool `json:"disableHooks"`
-}
-
-type HelmUninstallOpts struct {
-	Wait         bool `json:"wait"`
-	Timeout      int  `json:"timeout"`
-	DisableHooks bool `json:"disableHooks"`
-	KeepHistory  bool `json:"keepHistory"`
-}
-
-type HelmTestOpts struct {
-	Timeout int      `json:"timeout"`
-	Filters []string `json:"filters,omitempty"`
-	// Stop ends the wait for the tests, nil for never.
-	Stop context.Context `json:"-"`
-}
-
 type HelmPermissions struct {
-	CanRollback    bool `json:"canRollback"`
-	CanUninstall   bool `json:"canUninstall"`
-	CanTest        bool `json:"canTest"`
-	CanForceDelete bool `json:"canForceDelete"`
+	CanRollback  bool
+	CanUninstall bool
+	CanTest      bool
 }
 
-// ---- Verb RPCs --------------------------------------------------------------
+// ---- Actions ----------------------------------------------------------------
 
 // write runs fn, which changes the context's cluster, through
 // AppService.Serve.
@@ -246,94 +282,55 @@ func wholeAction(ctx context.Context) context.Context { return cluster.Writing(c
 // new revision, and then how that and the one before it ended.
 var rollbackVerbs = []string{"create", "update"}
 
-func (s *HelmService) Rollback(ctx context.Context, contextName, namespace, releaseName string, revision int, opts HelmRollbackOpts) error {
+func (s *HelmService) Rollback(ctx context.Context, contextName, namespace, releaseName string, revision int, opts helm.RollbackOpts) error {
 	return s.write(ctx, contextName, "rolling back a Helm release", func(ctx context.Context, id string) error {
 		for _, verb := range rollbackVerbs {
 			if err := s.requireAccess(ctx, id, namespace, verb, "", "secrets"); err != nil {
 				return err
 			}
 		}
-		return s.actions.Rollback(wholeAction(ctx), id, namespace, releaseName, revision, helm.RollbackOpts{
-			Wait:         opts.Wait,
-			Timeout:      time.Duration(opts.Timeout) * time.Second,
-			DisableHooks: opts.DisableHooks,
+		// Helm refuses the whole rollback when it may not delete old revisions.
+		opts.Prune, _ = s.cluster.CheckAccess(ctx, id, namespace, "delete", "", "secrets")
+		opts.Stop = s.stop
+		return s.toItsEnd(func() error {
+			return s.actions.Rollback(wholeAction(ctx), id, namespace, releaseName, revision, opts)
 		})
 	})
 }
 
-func (s *HelmService) Uninstall(ctx context.Context, contextName, namespace, releaseName string, opts HelmUninstallOpts) error {
+// uninstallVerb is what an uninstall does with the release's Secrets. Helm says
+// nothing when it cannot write there that the release is gone.
+func uninstallVerb(keepHistory bool) string {
+	if keepHistory {
+		return "update"
+	}
+	return "delete"
+}
+
+func (s *HelmService) Uninstall(ctx context.Context, contextName, namespace, releaseName string, opts helm.UninstallOpts) error {
 	return s.write(ctx, contextName, "uninstalling a Helm release", func(ctx context.Context, id string) error {
-		if err := s.requireAccess(ctx, id, namespace, "delete", "", "secrets"); err != nil {
+		if err := s.requireAccess(ctx, id, namespace, uninstallVerb(opts.KeepHistory), "", "secrets"); err != nil {
 			return err
 		}
-		return s.actions.Uninstall(wholeAction(ctx), id, namespace, releaseName, helm.UninstallOpts{
-			Wait:         opts.Wait,
-			Timeout:      time.Duration(opts.Timeout) * time.Second,
-			DisableHooks: opts.DisableHooks,
-			KeepHistory:  opts.KeepHistory,
-		})
+		opts.Stop = s.stop
+		return s.toItsEnd(func() error { return s.actions.Uninstall(wholeAction(ctx), id, namespace, releaseName, opts) })
 	})
 }
 
-func (s *HelmService) Test(ctx context.Context, contextName, namespace, releaseName string, opts HelmTestOpts) (helm.TestResult, error) {
+func (s *HelmService) Test(ctx context.Context, contextName, namespace, releaseName string, opts helm.TestOpts) (helm.TestResult, error) {
 	return Ask(ctx, s.appService, cluster.Request{Context: contextName, Write: "running Helm tests"}, func(ctx context.Context, id string) (helm.TestResult, error) {
 		if err := s.requireAccess(ctx, id, namespace, "create", "", "pods"); err != nil {
 			return helm.TestResult{}, err
 		}
-		return s.actions.Test(wholeAction(ctx), id, namespace, releaseName, helm.TestOpts{
-			Timeout: time.Duration(opts.Timeout) * time.Second,
-			Filters: opts.Filters,
-			Stop:    opts.Stop,
-		})
+		return s.actions.Test(wholeAction(ctx), id, namespace, releaseName, opts)
 	})
-}
-
-func (s *HelmService) ForceDeleteReleaseSecret(ctx context.Context, contextName, namespace, releaseName string, revision int) error {
-	return s.write(ctx, contextName, "deleting a Helm release secret", func(ctx context.Context, id string) error {
-		if err := s.requireAccess(ctx, id, namespace, "delete", "", "secrets"); err != nil {
-			return err
-		}
-		return s.actions.ForceDeleteReleaseSecret(ctx, id, namespace, releaseName, revision)
-	})
-}
-
-// ---- Lazy detail-tab fetches ------------------------------------------------
-
-func (s *HelmService) GetValues(ctx context.Context, contextName, namespace, releaseName string, computed bool, revision int) (string, error) {
-	return s.backend.GetValues(ctx, contextName, namespace, releaseName, computed, revision)
-}
-
-func (s *HelmService) GetManifest(ctx context.Context, contextName, namespace, releaseName string, revision int) (string, error) {
-	return s.backend.GetManifest(ctx, contextName, namespace, releaseName, revision)
-}
-
-func (s *HelmService) GetHistory(ctx context.Context, contextName, namespace, releaseName string) ([]helm.Revision, error) {
-	return s.backend.GetHistory(ctx, contextName, namespace, releaseName)
-}
-
-func (s *HelmService) GetNotes(ctx context.Context, contextName, namespace, releaseName string, revision int) (string, error) {
-	return s.backend.GetNotes(ctx, contextName, namespace, releaseName, revision)
-}
-
-func (s *HelmService) GetHooks(ctx context.Context, contextName, namespace, releaseName string, revision int) ([]helm.Hook, error) {
-	return s.backend.GetHooks(ctx, contextName, namespace, releaseName, revision)
-}
-
-func (s *HelmService) GetOwnedResources(ctx context.Context, contextName, namespace, releaseName string, scanAll bool) ([]helm.OwnedRef, error) {
-	getter := &engineResourceGetter{engine: s.engine, cluster: s.cluster, ctx: ctx}
-	return s.backend.GetOwnedResources(ctx, contextName, namespace, releaseName, scanAll, getter)
-}
-
-func (s *HelmService) DiffRevisions(ctx context.Context, contextName, namespace, releaseName string, from, to int) (helm.RevisionDiff, error) {
-	return s.backend.DiffRevisions(ctx, contextName, namespace, releaseName, from, to)
 }
 
 // GetReleasePermissions returns the per-verb RBAC allow flags for the
-// (context, namespace, release) triple. Errors from individual SAR calls
+// (context, namespace) pair. Errors from individual SAR calls
 // degrade gracefully: the specific verb is reported false but no error is
 // surfaced to the caller.
-func (s *HelmService) GetReleasePermissions(ctx context.Context, contextName, namespace, releaseName string) (HelmPermissions, error) {
-	_ = releaseName // reserved for future per-release granularity; currently unused
+func (s *HelmService) GetReleasePermissions(ctx context.Context, contextName, namespace string) HelmPermissions {
 	check := func(verb, group, res string) bool {
 		ok, err := s.cluster.CheckAccess(ctx, contextName, namespace, verb, group, res)
 		if err != nil {
@@ -343,11 +340,10 @@ func (s *HelmService) GetReleasePermissions(ctx context.Context, contextName, na
 		return ok
 	}
 	return HelmPermissions{
-		CanRollback:    !slices.ContainsFunc(rollbackVerbs, func(verb string) bool { return !check(verb, "", "secrets") }),
-		CanUninstall:   check("delete", "", "secrets"),
-		CanTest:        check("create", "", "pods"),
-		CanForceDelete: check("delete", "", "secrets"),
-	}, nil
+		CanRollback:  !slices.ContainsFunc(rollbackVerbs, func(verb string) bool { return !check(verb, "", "secrets") }),
+		CanUninstall: check("delete", "", "secrets"),
+		CanTest:      check("create", "", "pods"),
+	}
 }
 
 // CleanupTestPods deletes the test hook pods of the release's latest
@@ -364,13 +360,13 @@ func (s *HelmService) cleanupTestPods(ctx context.Context, contextName, namespac
 	if err != nil {
 		return err
 	}
-	hooks, err := s.backend.GetHooks(ctx, contextName, namespace, releaseName, 0)
-	if err != nil {
+	revs, _, err := s.backend.Revisions(ctx, contextName, namespace, releaseName, 0)
+	if err != nil || len(revs) == 0 {
 		return err
 	}
 	var firstErr error
-	for _, h := range hooks {
-		if h.Kind != "Pod" || !slices.ContainsFunc(h.Events, isTestHook) {
+	for _, h := range helm.HooksOf(revs[0], release.HookTest) {
+		if h.Kind != "Pod" {
 			continue
 		}
 		p, getErr := conn.Clientset.CoreV1().Pods(namespace).Get(ctx, h.Name, metav1.GetOptions{})
@@ -463,8 +459,7 @@ func splitCSV(s string) []string {
 
 // ---- Adapters between helm package and cluster.Manager ----------------------
 
-// clusterSecretAdapter satisfies helm's secretLister and secretDeleter
-// interfaces on top of cluster.Manager.
+// clusterSecretAdapter satisfies helm's secretLister on top of cluster.Manager.
 type clusterSecretAdapter struct {
 	cluster *cluster.Manager
 }
@@ -484,37 +479,33 @@ func (a *clusterSecretAdapter) ListSecrets(ctx context.Context, contextName, nam
 	return list.Items, list.ResourceVersion, nil
 }
 
-func (a *clusterSecretAdapter) DeleteSecret(ctx context.Context, contextName, namespace, name string) error {
-	conn, err := a.cluster.GetConnection(contextName)
-	if err != nil {
-		return err
-	}
-	return conn.Clientset.CoreV1().Secrets(namespace).Delete(ctx, name, metav1.DeleteOptions{})
-}
-
-// engineResourceGetter implements helm.resourceGetter on top of the resource
-// engine for live existence / label-fallback scans.
-type engineResourceGetter struct {
+// helmObjects reads the objects of a release (helm.Getter).
+type helmObjects struct {
 	engine  *resource.ResourceEngine
 	cluster *cluster.Manager
-	ctx     context.Context
 }
 
-func (g *engineResourceGetter) Exists(ctx context.Context, contextName, gvr, namespace, name string) (bool, error) {
-	if g.engine == nil {
-		return false, nil
+var errNotServed = errors.New("the cluster does not serve this kind")
+
+func (g helmObjects) Get(ctx context.Context, contextName, gvr, namespace, name string) (map[string]any, error) {
+	obj, err := g.engine.Get(ctx, contextName, gvr, namespace, name)
+	switch {
+	case k8serrors.IsNotFound(err) && g.serves(contextName, gvr):
+		return nil, nil
+	case k8serrors.IsNotFound(err):
+		return nil, errNotServed
 	}
-	_, err := g.engine.Get(ctx, contextName, gvr, namespace, name)
-	if err != nil {
-		if k8serrors.IsNotFound(err) {
-			return false, nil
-		}
-		return false, err
-	}
-	return true, nil
+	return obj, err
 }
 
-func (g *engineResourceGetter) ListByLabel(ctx context.Context, contextName, gvr, namespace, labelSelector string) ([]map[string]any, error) {
+func (g helmObjects) serves(contextName, gvr string) bool {
+	return slices.ContainsFunc(g.Kinds(contextName), func(k helm.Kind) bool { return k.GVR == gvr })
+}
+
+func (g helmObjects) ListByLabel(ctx context.Context, contextName, gvr, namespace, labelSelector string) ([]map[string]any, error) {
+	if !g.serves(contextName, gvr) {
+		return nil, nil
+	}
 	conn, err := g.cluster.GetConnection(contextName)
 	if err != nil {
 		return nil, err
@@ -534,21 +525,11 @@ func (g *engineResourceGetter) ListByLabel(ctx context.Context, contextName, gvr
 	return out, nil
 }
 
-func (g *engineResourceGetter) Kinds(contextName string) []helm.Kind {
-	if g.cluster == nil {
-		return nil
+func (g helmObjects) Kinds(contextName string) []helm.Kind {
+	resources := g.cluster.KnownResources(contextName)
+	if resources == nil {
+		resources, _ = g.cluster.DiscoverResources(contextName) // some of them, with an error
 	}
-	resources, err := g.cluster.DiscoverResources(contextName)
-	if err != nil && len(resources) == 0 {
-		return nil
-	}
-	if err != nil {
-		slox.Warn(g.ctx, "using partial discovery results", "context", contextName, "error", err)
-	}
-	return kindsOf(resources)
-}
-
-func kindsOf(resources []cluster.APIResource) []helm.Kind {
 	out := make([]helm.Kind, len(resources))
 	for i, r := range resources {
 		out[i] = helm.Kind{GVR: r.GVR, Kind: r.Kind, Namespaced: r.Namespaced}

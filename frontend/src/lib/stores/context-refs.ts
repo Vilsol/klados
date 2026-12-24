@@ -1,6 +1,8 @@
 // Contexts are addressed by id (docs/KUBECONFIG_IDENTITY.md); a name is only
 // for display, or arrives from an old URL, tab or setting.
 
+import {visibleName} from "$lib/utils/visible";
+
 export interface ListedContext {
   id: string;
   name: string;
@@ -50,6 +52,13 @@ export function contextLabel(ctx: ListedContext | undefined): string {
     return "Unlisted cluster";
   }
   return ctx.displayName || ctx.name;
+}
+
+/** The kubeconfig name of a context that the settings call something else, else "". */
+export function kubeconfigName(ctx: ListedContext): string {
+  const name = visibleName(ctx.name);
+  const label = contextLabel(ctx);
+  return label === name || label.startsWith(`${name} · `) ? "" : name;
 }
 
 const CONTEXT_PATH = /^\/(c|settings\/clusters)\/([^/?]+)(.*)$/;

@@ -44,13 +44,16 @@ COPY --from=frontend /src/frontend/dist frontend/dist
 COPY --from=frontend /src/frontend/third-party.json frontend/third-party.json
 RUN go run ./build/notices klados-server
 RUN CGO_ENABLED=0 go build -tags headless -trimpath -ldflags "-s -w" -o /klados .
+RUN mkdir /data
 
 # ---- Runtime ----
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
 COPY --from=backend /klados /klados
 COPY --from=backend /src/LICENSE /src/frontend/dist/third-party-notices.txt /licenses/
 # All persistent state (imported kubeconfigs, config, session, plugins,
-# schema cache) lives under /data — mount a PVC there.
+# schema cache) lives under /data — mount a PVC there. A new Docker volume takes
+# its owner from here.
+COPY --from=backend --chown=65532:65532 /data /data
 ENV XDG_CONFIG_HOME=/data/config \
     XDG_STATE_HOME=/data/state \
     XDG_DATA_HOME=/data/data \

@@ -17,6 +17,7 @@ type ResolvedPrefs struct {
 	TerminalWebGL        bool                       `json:"terminalWebGL"`
 	Metrics              *MetricsConfig             `json:"metrics,omitempty"`
 	ColumnPrefs          map[string]*GVRColumnPrefs `json:"columnPrefs,omitempty"`
+	UserColumns          map[string][]UserColumn    `json:"userColumns,omitempty"`
 	FavoriteNS           []string                   `json:"favoriteNamespaces,omitempty"`
 	Keybindings          map[string]string          `json:"keybindings,omitempty"`
 	SavedFilters         map[string][]SavedFilter   `json:"savedFilters,omitempty"`
@@ -36,6 +37,7 @@ func (c *Config) ResolveForCluster(ctxName string) ResolvedPrefs {
 		ReadOnly:      c.ReadOnly,
 		TerminalWebGL: c.TerminalWebGL,
 		ColumnPrefs:   copyColumnPrefs(c.ColumnPrefs),
+		UserColumns:   copyUserColumns(c.Realtime.UserColumns),
 		Keybindings:   copyStringMap(c.Keybindings),
 		SavedFilters:  copySavedFilters(c.SavedFilters),
 		VolumeBrowser: cloneVolumeBrowser(c.VolumeBrowser),
@@ -133,6 +135,7 @@ func (p *ClusterPrefs) Clone() *ClusterPrefs {
 	cp := *p
 	cp.ReadOnly = cloneBoolPtr(p.ReadOnly)
 	cp.CompactRows = cloneBoolPtr(p.CompactRows)
+	cp.InsecureSkipTLSVerify = cloneBoolPtr(p.InsecureSkipTLSVerify)
 	if p.AccentColor != nil {
 		s := *p.AccentColor
 		cp.AccentColor = &s

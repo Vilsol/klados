@@ -1,10 +1,11 @@
-import {describe, it, expect, beforeEach, vi} from "vitest";
-import {render, screen, waitFor} from "@testing-library/svelte";
+import {describe, it, expect, beforeEach, afterEach, vi} from "vitest";
+import {fireEvent, render, screen, waitFor} from "@testing-library/svelte";
 import Header from "$lib/components/Header.svelte";
 import {clusterStore, type KubeContext} from "$lib/stores/cluster.svelte";
 import {Events} from "@wailsio/runtime";
 import {Code, ConnectError} from "@connectrpc/connect";
 import {ListActive} from "$api/github.com/Vilsol/klados/internal/services/drainservice.js";
+import {capabilitiesStore} from "$lib/stores/capabilities.svelte";
 import {preferencesStore} from "$lib/stores/preferences.svelte";
 
 // Mock the bindings used transitively
@@ -60,6 +61,17 @@ describe("Header", () => {
     preferencesStore.loadError = null;
   });
 
+  it("says that another klados saves the settings, and why, for as long as that is so", async () => {
+    render(Header);
+    expect(screen.queryByRole("button", {name: "Settings are not saved: why"})).toBeNull();
+    capabilitiesStore.second = true;
+    const sign = await screen.findByRole("button", {name: "Settings are not saved: why"});
+    await fireEvent.click(sign);
+    expect(await screen.findByText(/If the other one ends first, this one takes over/)).toBeTruthy();
+    capabilitiesStore.second = false;
+    await waitFor(() => expect(screen.queryByRole("button", {name: "Settings are not saved: why"})).toBeNull());
+  });
+
   it("shows namespace combobox when connected with namespaces", () => {
     clusterStore.activeContext = "my-cluster";
     clusterStore.namespaces = {"my-cluster": ["default", "kube-system"]};
@@ -67,6 +79,50 @@ describe("Header", () => {
 
     render(Header);
     expect(screen.getByText("default")).toBeTruthy();
+  });
+
+  describe("with favorite namespaces", () => {
+    beforeEach(() => {
+      clusterStore.activeContext = "k1";
+      preferencesStore.forContext = "k1";
+      preferencesStore.prefs.favoriteNamespaces = ["shop", "gone", "apps"];
+    });
+    afterEach(() => {
+      preferencesStore.forContext = null;
+      preferencesStore.prefs.favoriteNamespaces = null;
+    });
+
+    const offered = async () => {
+      await fireEvent.click(screen.getByRole("combobox", {name: "All Namespaces"}));
+      return (await screen.findAllByRole("option")).map((o) => [o.textContent?.trim(), o.querySelector("[aria-label=Favorite]") !== null]);
+    };
+
+    it("offers them first, after the selected ones", async () => {
+      clusterStore.namespaces = {k1: ["apps", "default", "kube-system", "shop"]};
+      clusterStore.selectedNamespaces = {k1: ["kube-system"]};
+      render(Header);
+      expect(await offered()).toEqual([
+        ["kube-system", false],
+        ["shop", true],
+        ["apps", true],
+        ["default", false],
+      ]);
+    });
+
+    it("offers them where the namespaces are not known", async () => {
+      render(Header);
+      expect(await offered()).toEqual([
+        ["shop", true],
+        ["gone", true],
+        ["apps", true],
+      ]);
+    });
+
+    it("offers none of another cluster", () => {
+      preferencesStore.forContext = "k2";
+      render(Header);
+      expect(screen.queryByRole("combobox")).toBeNull();
+    });
   });
 
   it("clears the drains badge when the context is no longer loaded", async () => {

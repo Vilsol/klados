@@ -3,7 +3,6 @@ package helm
 import (
 	"context"
 	"strings"
-	"time"
 
 	"github.com/Vilsol/slox"
 	chart "helm.sh/helm/v4/pkg/chart/v2"
@@ -93,11 +92,14 @@ func (s *releaseSink) Upsert(obj *unstructured.Unstructured) {
 	if secret.Type != ReleaseSecretType || secret.UID == "" {
 		return
 	}
-	rel, err := DecodeRelease(&secret)
+	m, err := metaOf(&secret)
 	if err != nil {
 		slox.Warn(s.ctx, "helm source: release secret does not decode", "secret", secret.Name, "namespace", secret.Namespace, "error", err)
+	}
+	if m == nil {
 		return
 	}
+	rel := m.rel
 	if s.only != "" && rel.Name != s.only {
 		return
 	}
@@ -110,11 +112,8 @@ func (s *releaseSink) Upsert(obj *unstructured.Unstructured) {
 		revs = map[int]revisionMeta{}
 		s.releases[key.releaseKey] = revs
 	}
-	var deployedAt time.Time
-	if rel.Info != nil {
-		deployedAt = rel.Info.LastDeployed
-	}
-	revs[rel.Version] = revisionMeta{rel: prune(rel), rev: rel.Version, deployedAt: deployedAt, rvSecret: secret.ResourceVersion}
+	m.rel = prune(rel)
+	revs[m.rev] = *m
 	s.secrets[string(secret.UID)] = key
 	s.emit(key.releaseKey)
 }
@@ -145,14 +144,7 @@ func (s *releaseSink) emit(key releaseKey) {
 		s.out.Delete(syntheticUID(key.namespace, key.name), "")
 		return
 	}
-	var best revisionMeta
-	first := true
-	for _, m := range revs {
-		if first || m.rev > best.rev || (m.rev == best.rev && m.deployedAt.After(best.deployedAt)) {
-			best, first = m, false
-		}
-	}
-	s.out.Upsert(&unstructured.Unstructured{Object: buildVirtualObject(&best)})
+	s.out.Upsert(&unstructured.Unstructured{Object: buildVirtualObject(latestOf(revs))})
 }
 
 // prune keeps the fields buildVirtualObject reads.

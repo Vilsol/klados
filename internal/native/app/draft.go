@@ -14,6 +14,7 @@ import (
 	"github.com/Vilsol/klados/internal/desktop/portal"
 	"github.com/Vilsol/klados/internal/native/look"
 	text "github.com/Vilsol/klados/internal/native/widgets/editor"
+	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/ui/backend"
 	"github.com/Vilsol/klados/internal/ui/list"
 	"github.com/Vilsol/klados/internal/ui/manifest"
@@ -148,13 +149,7 @@ func (f *draft) size(w *gui.Window) (width, height float32) {
 }
 
 func (f *draft) show(w *gui.Window, focus string) {
-	c := look.Current()
-	width, _ := f.size(w)
-	w.Dialog(gui.DialogCfg{
-		DialogType: gui.DialogCustom, A11YCfg: gui.A11YCfg{A11YLabel: f.title()}, FocusID: focus, CustomView: f.view, EscapeDisabled: true,
-		Width: width, Padding: gui.PaddingNone, Color: c.Surface, ColorBorder: c.Border, SizeBorder: gui.BorderPx(1), Radius: gui.RadiusPx(8),
-	})
-	w.InvalidateLayout()
+	popup{name: f.title(), focus: focus, width: func(w *gui.Window) float32 { width, _ := f.size(w); return width }, view: f.view}.show(w)
 }
 
 // close ends it, with all that was written. What is on its way is the last that
@@ -531,7 +526,7 @@ func (f *draft) force(c *look.Colors, n int) gui.View {
 		label, rest = "Take over a field that another manages", "Without it its object is left out."
 	}
 	ink := c.Tones[list.Warn].Text
-	return f.strip(gui.Toggle(gui.ToggleCfg{ID: draftID + "force", Label: label, Selected: f.m.Force, TextStyleLabel: look.PlainStyle(ink, 13), Size: gui.SomeF(14), Radius: gui.RadiusPx(3), OnClick: func(ctx gui.EventCtx) {
+	return f.strip(gui.Checkbox(gui.CheckboxCfg{ID: draftID + "force", Label: label, Selected: f.m.Force, TextStyleLabel: look.PlainStyle(ink, 13), Size: gui.SomeF(14), Radius: gui.RadiusPx(3), OnClick: func(ctx gui.EventCtx) {
 		f.m.Force = !f.m.Force
 		ctx.Window.InvalidateLayout()
 		ctx.Consume()
@@ -642,7 +637,7 @@ func (f *draft) what(w *gui.Window, c *look.Colors, i *manifest.Item) gui.View {
 		return f.diff.View(w)
 	}
 	return gui.Column(gui.ContainerCfg{Sizing: gui.FillFill, Padding: gui.PaddingNone, Spacing: gui.NoSpacing, SizeBorder: gui.NoBorder, Content: []gui.View{
-		note(draftID+"others", "Managed by others: "+i.Others(), list.Warn, c), f.diff.View(w),
+		note(draftID+"others", "Managed by others: "+services.Others(i.Trial.Conflicts), list.Warn, c), f.diff.View(w),
 	}})
 }
 

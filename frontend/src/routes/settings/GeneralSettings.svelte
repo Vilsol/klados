@@ -9,15 +9,18 @@
     SetVolumeBrowser,
     SetRealtimeLoading,
   } from "$api/github.com/Vilsol/klados/internal/services/configservice.js";
+  import {ShowLogFile} from "$api/github.com/Vilsol/klados/internal/services/appservice.js";
   import type {VolumeBrowserConfig as VBConfig} from "$lib/stores/preferences.svelte";
   import {notificationStore} from "$lib/stores/notification.svelte";
   import {serverMessage} from "$lib/utils/errors";
   import VolumeBrowserSettings from "./VolumeBrowserSettings.svelte";
-  import {Combobox} from "@klados/ui";
+  import {Combobox, copyText} from "@klados/ui";
   import {clusterStore} from "$lib/stores/cluster.svelte";
+  import {capabilitiesStore} from "$lib/stores/capabilities.svelte";
 
   let theme = $state<string>("system");
-  let fontSize = $state<number>(14);
+  // While none is set, it is the browser's.
+  let fontSize = $state<number>(Math.round(Number.parseFloat(getComputedStyle(document.documentElement).fontSize)) || 16);
   let startupBehavior = $state<string>("last");
   let startupCluster = $state<string>("");
   let terminalWebGL = $state<boolean>(false);
@@ -35,7 +38,7 @@
       const config = await GetConfig();
       if (config) {
         theme = config.theme || "system";
-        fontSize = config.fontSize || 14;
+        fontSize = config.fontSize || fontSize;
         startupBehavior = config.startupBehavior || "last";
         startupCluster = config.startupCluster || "";
         terminalWebGL = config.terminalWebGL ?? false;
@@ -110,6 +113,15 @@
     terminalWebGL = enabled;
     SetTerminalWebGL(enabled);
   }
+
+  function showLogFile() {
+    ShowLogFile().catch((e: unknown) => notificationStore.error("Could not open the folder", serverMessage(e)));
+  }
+
+  async function copyLogPath() {
+    await copyText(capabilitiesStore.logFile);
+    notificationStore.push("Path copied", "success");
+  }
 </script>
 
 <div class="max-w-2xl space-y-8">
@@ -167,6 +179,9 @@
         </div>
       {/if}
     </div>
+    {#if capabilitiesStore.portForwarding}
+      <p class="text-sm text-muted mt-2">Clusters with a port-forward that you left running are connected too, and not opened.</p>
+    {/if}
   </div>
 
   <div>
@@ -180,7 +195,7 @@
       >
       <span class="text-sm text-fg">Use WebGL renderer for terminal</span>
     </label>
-    <p class="text-sm text-muted-foreground mt-1">May improve performance for terminal output. Requires restart.</p>
+    <p class="text-sm text-muted-foreground mt-1">May make output faster. Without WebGL2 the terminal is drawn as before.</p>
   </div>
 
   <div>
@@ -223,4 +238,19 @@
     <h2 class="text-base font-medium text-fg mb-4">Volume Browser</h2>
     <VolumeBrowserSettings bind:value={volumeBrowser} onchange={saveVolumeBrowser} />
   </div>
+
+  {#if capabilitiesStore.logFile}
+    <div>
+      <h2 class="text-base font-medium text-fg mb-4">Log File</h2>
+      <p class="font-mono text-xs text-fg break-all">{capabilitiesStore.logFile}</p>
+      <p class="text-sm text-muted-foreground mt-1">
+        What klados did and what failed, to attach to a bug report. klados leaves out credentials and the values of Secrets, but the log names your
+        clusters, their addresses, namespaces, objects and files, and has whatever plugins log. Read it before you share it.
+      </p>
+      <div class="flex gap-2 mt-3">
+        <button type="button" class="px-3 py-1.5 rounded text-sm border border-border text-fg hover:bg-surface-hover" onclick={showLogFile}>Open folder</button>
+        <button type="button" class="px-3 py-1.5 rounded text-sm border border-border text-fg hover:bg-surface-hover" onclick={copyLogPath}>Copy path</button>
+      </div>
+    </div>
+  {/if}
 </div>

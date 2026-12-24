@@ -106,6 +106,10 @@ func (h *ClusterHandler) DiscardParkedState(ctx context.Context, req *kladosv1.P
 	return emptyResponse(h.svc.DiscardParkedState(req.GetName()))
 }
 
+func (h *ClusterHandler) DismissTLSNotice(ctx context.Context, req *kladosv1.EmptyRequest) (*kladosv1.EmptyResponse, error) {
+	return emptyResponse(h.svc.DismissTLSNotice())
+}
+
 func (h *ClusterHandler) PreviewParkedState(ctx context.Context, req *kladosv1.ParkedStateRequest) (*kladosv1.JsonResponse, error) {
 	summary, err := h.svc.PreviewParkedState(req.GetName(), req.GetContext())
 	if err != nil {

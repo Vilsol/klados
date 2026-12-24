@@ -71,14 +71,25 @@ func (c *ClusterService) manager() *cluster.Manager {
 
 // ListContexts lists every context, in load order.
 func (c *ClusterService) ListContexts() []cluster.KubeContext {
-	return c.manager().ListContexts()
+	contexts := c.manager().ListContexts()
+	for i := range contexts {
+		_, contexts[i].ForForwards = c.appService.forForwards.Load(string(contexts[i].ID))
+	}
+	return contexts
 }
 
 func (c *ClusterService) Connect(contextName string) error {
 	if err := c.manager().Connect(c.ctx, contextName); err != nil {
 		return err
 	}
+	c.appService.forForwards.Delete(contextName)
+	c.connected(contextName)
+	return nil
+}
 
+// connected is what follows when a user has connected a context, or opened one
+// that was connected for its port-forwards alone.
+func (c *ClusterService) connected(contextName string) {
 	c.session.Update(func(s *session.Session) {
 		s.ConnectedClusters = appendUnique(s.ConnectedClusters, contextName)
 	})
@@ -94,8 +105,6 @@ func (c *ClusterService) Connect(contextName string) error {
 	if c.helmSvc != nil {
 		go c.helmSvc.OnClusterConnected(c.ctx, contextName)
 	}
-
-	return nil
 }
 
 func (c *ClusterService) Disconnect(contextName string) error {
@@ -109,6 +118,7 @@ func (c *ClusterService) Disconnect(contextName string) error {
 		}
 	}
 
+	c.appService.forForwards.Delete(contextName)
 	if err := c.manager().Disconnect(contextName); err != nil {
 		return err
 	}
@@ -126,6 +136,9 @@ func (c *ClusterService) Disconnect(contextName string) error {
 func (c *ClusterService) Activate(contextName string) error {
 	if err := c.manager().Activate(c.ctx, contextName); err != nil {
 		return err
+	}
+	if _, was := c.appService.forForwards.LoadAndDelete(contextName); was {
+		c.connected(contextName)
 	}
 	if ps := c.appService.PluginService(); ps != nil {
 		ps.EmitClusterEvent("cluster:activated", c.eventPayload(contextName, nil))
@@ -232,6 +245,9 @@ type KubeconfigIssues struct {
 	// Merged are parked entries merged with nobody choosing in this run, or merged
 	// or discarded as the user chose in an earlier one.
 	Merged []MergeSummary `json:"merged,omitempty"`
+	// TLSNotice says which clusters still skip TLS verification since that is a
+	// setting of each, until DismissTLSNotice.
+	TLSNotice string `json:"tlsNotice,omitempty"`
 }
 
 // ListKubeconfigIssues reports kubeconfig files and contexts that cannot be
@@ -241,7 +257,7 @@ type KubeconfigIssues struct {
 // which kubectl ignores, is listed only then.
 func (c *ClusterService) ListKubeconfigIssues() KubeconfigIssues {
 	mgr := c.manager()
-	out := KubeconfigIssues{KubeconfigIssues: mgr.Issues(), Parked: c.appService.parked(), Merged: c.appService.mergedByThemselves()}
+	out := KubeconfigIssues{KubeconfigIssues: mgr.Issues(), Parked: c.appService.parked(), Merged: c.appService.mergedByThemselves(), TLSNotice: c.appService.tlsNotice()}
 	held := map[string][]string{}
 	sources := map[string]cluster.FailedSource{}
 	for _, p := range out.Parked {
@@ -403,6 +419,9 @@ func (c *ClusterService) ImportKubeconfigContent(content string) ([]cluster.Kube
 		}); err != nil {
 			return nil, err
 		}
+		if c.appService.Second() {
+			removed = nil // the other klados lists them
+		}
 		for _, sp := range removed {
 			if err := os.Remove(sp); err != nil && !os.IsNotExist(err) {
 				slox.Warn(c.ctx, "import: removing superseded kubeconfig failed", "path", sp, "error", err)
@@ -551,6 +570,7 @@ func (c *ClusterService) forgetContexts(path string, ids []cluster.ContextID) {
 	}); err != nil {
 		slox.Warn(c.ctx, "forgetting settings of removed kubeconfig failed", "path", path, "error", err)
 	}
+	c.appService.FollowTLSVerify()
 	c.session.Update(func(s *session.Session) {
 		for _, id := range ids {
 			s.ConnectedClusters = removeString(s.ConnectedClusters, string(id))

@@ -10,7 +10,7 @@
       "blocks": [
         {
           "t": "callout",
-          "k": "1.4",
+          "k": "1.5",
           "title": "Helm is in the middle of an action: Pending Upgrade",
           "body": "It began 11 months ago. If nothing runs any more, Helm was interrupted, and refuses an upgrade until the release is rolled back to a revision that was deployed, such as 2.",
           "tone": "warn"

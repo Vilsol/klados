@@ -47,12 +47,20 @@ type AppService struct {
 	// servedBy has, for a servedBy, whether the cluster's own API server serves
 	// it (keepsDryRuns).
 	servedBy sync.Map
+	// forForwards has the ids of the contexts that Startup connects for their
+	// port-forwards alone, until a user opens, connects or disconnects them.
+	forForwards sync.Map
 	// parkMu serialises the changes of parked context state (parked.go).
 	parkMu deadlock.Mutex
 	// merged are the parked entries merged or discarded by themselves in this
 	// run, for the issues panel.
 	merged   []MergeSummary
 	mergedMu deadlock.Mutex
+	// tlsMu has the settings of TLS verification read and followed one at a time
+	// (FollowTLSVerify).
+	tlsMu deadlock.Mutex
+	// unfollow ends followState.
+	unfollow func()
 }
 
 func NewAppService(cfg *config.Config, sess *session.Session, ctx context.Context, emit func(string, any), on func(string, func([]byte)) func()) *AppService {
@@ -132,6 +140,9 @@ func (a *AppService) Startup(ctx context.Context) error {
 	}
 	a.volumeBrowserManager = volumebrowser.NewManager(a.ctx, a.clusterMgr, uuid.NewString(), filepath.Join(xdg.StateHome, "klados", "volume-browsers"))
 
+	// The config's lock is held while the event is emitted.
+	a.On("config:updated", func([]byte) { go a.clusterMgr.RefreshNames() })
+
 	extraPaths := func() []string {
 		var p []string
 		a.config.Read(func(c *config.Config) { p = append(p, c.KubeconfigPaths...) })
@@ -144,24 +155,64 @@ func (a *AppService) Startup(ctx context.Context) error {
 		slox.Warn(a.ctx, "kubeconfig file watching unavailable", "error", err)
 	}
 
-	var last string
-	var known bool
-	a.session.Read(func(s *session.Session) {
-		last = s.LastActiveContext
-		known = slices.Contains(s.ConnectedClusters, last)
-	})
-	if last != "" && known {
-		go a.reconnectLast(last, func(d time.Duration) bool {
-			select {
-			case <-a.ctx.Done():
-				return false
-			case <-time.After(d):
-				return true
-			}
-		})
+	if a.Second() {
+		following, cancel := context.WithCancel(a.ctx)
+		var done sync.WaitGroup
+		done.Go(func() { a.followState(following) })
+		a.unfollow = func() { cancel(); done.Wait() }
 	}
 
+	var opens string
+	a.session.Read(func(s *session.Session) {
+		if slices.Contains(s.ConnectedClusters, s.LastActiveContext) {
+			opens = s.LastActiveContext
+		}
+	})
+	a.connectClusters(opens)
+
 	return nil
+}
+
+// connectClusters connects the context that klados opens, if any, and those that
+// have a port-forward to run, when it starts and when it takes over from another
+// klados, which had their ports until then.
+func (a *AppService) connectClusters(opens string) {
+	forwards := a.forwardContexts(opens)
+	for _, id := range forwards {
+		a.forForwards.Store(id, true)
+	}
+	if len(forwards) > 0 {
+		a.Emit("app:forwards", forwards)
+	}
+	go a.connectAtStart(opens, forwards, func(d time.Duration) bool {
+		select {
+		case <-a.ctx.Done():
+			return false
+		case <-time.After(d):
+			return true
+		}
+	})
+}
+
+// forwardContexts lists the contexts that are not connected, but for the one klados
+// opens, with a saved port-forward that was left running, whatever the startup
+// behavior: that says what is on screen. A context that is not listed now is left
+// out, and a second klados has no such forwards.
+func (a *AppService) forwardContexts(opens string) []string {
+	if a.noPortForwarding || a.askedForwards || a.Second() {
+		return nil
+	}
+	var ids []string
+	contexts := a.clusterMgr.ListContexts()
+	a.config.Read(func(c *config.Config) {
+		for _, kc := range contexts {
+			id := string(kc.ID)
+			if id != opens && kc.Status == cluster.StatusDisconnected && slices.ContainsFunc(c.PortForwards[id], func(f config.SavedPortForward) bool { return f.Enabled }) {
+				ids = append(ids, id)
+			}
+		}
+	})
+	return ids
 }
 
 // beginAsConfigured has klados begin as the settings say, if that is not where
@@ -184,23 +235,42 @@ func (a *AppService) beginAsConfigured() {
 	})
 }
 
-// reconnectLast connects the context that was active when klados last ran,
-// by its id, which a kubeconfig reload between two attempts never makes
-// mean another context. wait sleeps between attempts and says whether to
-// go on.
-func (a *AppService) reconnectLast(id string, wait func(time.Duration) bool) {
-	backoff := 2 * time.Second
-	for attempt := 1; ; attempt++ {
-		err := a.clusterMgr.Connect(a.ctx, id)
-		if err == nil {
-			break
+// connectAtStart connects the context that klados opens, if any, and then those of
+// forwardContexts, by their ids, which a kubeconfig reload between two attempts
+// never makes mean another context. In this order their forwards get a local port
+// that several want. None waits for another: Connect does not wait for its
+// cluster, and one that fails is tried again on its own. wait sleeps between
+// attempts and says whether to go on.
+func (a *AppService) connectAtStart(opens string, forwards []string, wait func(time.Duration) bool) {
+	done := func(id string, attempt int) bool {
+		if _, still := a.forForwards.Load(id); id != opens && !still {
+			return true // the user has decided about it
 		}
-		slox.Warn(a.ctx, "startup reconnect failed", "context", id, "attempt", attempt, "error", err)
-		if attempt >= 5 || !wait(backoff) {
-			return
+		if err := a.clusterMgr.Connect(a.ctx, id); err != nil {
+			slox.Warn(a.ctx, "startup connect failed", "context", id, "attempt", attempt, "error", err)
+			return false
 		}
-		backoff *= 2
+		if id == opens {
+			a.openAtStart(id)
+		}
+		return true
 	}
+	var retries sync.WaitGroup
+	for _, id := range append([]string{opens}, forwards...) {
+		if id == "" || done(id, 1) {
+			continue
+		}
+		retries.Go(func() {
+			backoff := 2 * time.Second
+			for attempt := 2; attempt <= 5 && wait(backoff) && !done(id, attempt); attempt++ {
+				backoff *= 2
+			}
+		})
+	}
+	retries.Wait()
+}
+
+func (a *AppService) openAtStart(id string) {
 	if err := a.clusterMgr.Activate(a.ctx, id); err != nil {
 		slox.Warn(a.ctx, "failed to activate cluster on startup", "id", id, "error", err)
 	}
@@ -218,6 +288,9 @@ func (a *AppService) Shutdown() error {
 		if err := a.clusterMgr.DisconnectAll(); err != nil {
 			slox.Error(a.ctx, "error disconnecting clusters", "error", err)
 		}
+	}
+	if a.unfollow != nil {
+		a.unfollow()
 	}
 
 	return nil
@@ -271,10 +344,8 @@ func (a *AppService) GetSession() (*session.Snapshot, error) {
 	return snap, nil
 }
 
-func (a *AppService) SaveUIState(openTabs []session.TabState, activeTab int, sidebarCollapsed bool, terminalFontSize int, sidebarWidth int) {
+func (a *AppService) SaveUIState(sidebarCollapsed bool, terminalFontSize int, sidebarWidth int) {
 	a.session.Update(func(s *session.Session) {
-		s.OpenTabs = openTabs
-		s.ActiveTab = activeTab
 		s.SidebarCollapsed = sidebarCollapsed
 		s.TerminalFontSize = terminalFontSize
 		s.SidebarWidth = sidebarWidth
@@ -339,18 +410,28 @@ func (a *AppService) GetClusterHealth(ctx context.Context, connCtx string) (clus
 }
 
 // reconnectChangedContexts refreshes live connections whose kubeconfig entry
-// changed on disk (cert rotation, server change). Disconnect and Connect
+// changed on disk (cert rotation, server change), or whose TLS verification did. Disconnect and Connect
 // signal the realtime Sources, which relist on the new connection.
 func (a *AppService) reconnectChangedContexts(names []string) {
 	for _, name := range names {
-		if _, err := a.clusterMgr.GetConnection(name); err != nil {
+		conn, err := a.clusterMgr.GetConnection(name)
+		if err != nil {
 			continue // not connected — nothing to refresh
 		}
 		activated := a.clusterMgr.IsActivated(name)
-		slox.Info(a.ctx, "kubeconfig changed on disk, reconnecting", "context", name)
+		was, now := conn.Unverified != "", a.clusterMgr.Unverified(name) != ""
+		slox.Info(a.ctx, "reconnecting with what is configured now", "context", name)
 		if err := a.clusterMgr.Disconnect(name); err != nil {
 			slox.Warn(a.ctx, "reconnect: disconnect failed", "context", name, "error", err)
 			continue
+		}
+		// A shell has a connection of its own, which outlives new credentials.
+		if was != now {
+			state := "on"
+			if now {
+				state = "off"
+			}
+			a.execManager.EndContext(name, fmt.Sprintf("shell closed: TLS verification was turned %s for cluster %q", state, a.clusterMgr.DisplayName(name)))
 		}
 		if err := a.clusterMgr.Connect(a.ctx, name); err != nil {
 			slox.Warn(a.ctx, "reconnect: connect failed", "context", name, "error", err)

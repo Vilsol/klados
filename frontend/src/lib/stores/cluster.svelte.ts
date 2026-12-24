@@ -11,12 +11,14 @@ import {
   SwitchNamespace,
   GetActiveNamespace,
   ListKubeconfigIssues,
+  DismissTLSNotice,
 } from "$api/github.com/Vilsol/klados/internal/services/clusterservice.js";
 import {SetReadOnly, SetLastActiveContext} from "$api/github.com/Vilsol/klados/internal/services/appservice.js";
 import {GetConfig} from "$api/github.com/Vilsol/klados/internal/services/configservice.js";
 import {getLogger} from "$lib/logger";
 import {serverMessage} from "$lib/utils/errors";
 import {Order} from "$lib/utils/order";
+import {paths} from "$lib/paths";
 import {preferencesStore} from "./preferences.svelte";
 import {realtimeClient} from "$lib/realtime/index";
 import {LiveNamespaces} from "$lib/realtime/namespace-list.svelte";
@@ -77,6 +79,9 @@ export interface KubeconfigIssues {
   parked?: ParkedContext[];
   // Kept settings merged with nobody choosing, in this run.
   merged?: MergeSummary[];
+  // Which clusters still skip TLS verification since that is a setting of
+  // each, until it was read.
+  tlsNotice?: string;
 }
 
 export type ConnectionStatusType = "disconnected" | "connecting" | "connected" | "error";
@@ -84,11 +89,13 @@ export type ConnectionStatusType = "disconnected" | "connecting" | "connected" |
 // What is wrong with a connection (cluster.Problem). A connected cluster can
 // have one: it answers, but rejects the credentials, for one.
 export interface ConnectionProblem {
-  kind: "unreachable" | "credentials" | "unauthorized" | "forbidden" | "server" | "kubeconfig";
+  kind: "unreachable" | "certificate" | "credentials" | "unauthorized" | "forbidden" | "server" | "kubeconfig";
   message: string;
 }
 
 const CONNECTING_POLL_MS = 2000;
+// The longest that setTimeout takes: until something else ends it.
+const UNTIL_DISMISSED_MS = 2 ** 31 - 1;
 
 const statusToString: Record<number, ConnectionStatusType> = {
   [ConnectionStatus.StatusDisconnected]: "disconnected",
@@ -128,6 +135,7 @@ class ClusterStore {
   private kubeconfigsUnsub: (() => void) | null = null;
   private openUnsub: (() => void) | null = null;
   private noticeUnsub: (() => void) | null = null;
+  private forwardsUnsub: (() => void) | null = null;
   // Live watch on the active context's namespaces so the header dropdown
   // reflects namespaces added/removed out-of-band (kubectl, other tools).
   private liveNs: LiveNamespaces | null = null;
@@ -159,6 +167,9 @@ class ClusterStore {
   // The contexts that are being disconnected, which may take a while (their
   // helper pods go first). One that is connected again meanwhile is not left.
   private readonly leaving = new Map<string, Promise<void>>();
+  // What was said last of the credentials of a context that is connected for
+  // its port-forwards alone.
+  private readonly logins = new Map<string, {message: string; toast: string}>();
   private connectingTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** The listed context with this id. */
@@ -245,6 +256,7 @@ class ClusterStore {
     if (ctxName) {
       // A context picked (by a route) ends the hold after a removal.
       this.autoRestore = !this.popout;
+      this.opened(ctxName);
     }
     await this.activate();
     if (this.activeContext !== ctxName) {
@@ -259,6 +271,52 @@ class ClusterStore {
       await SetLastActiveContext(ctxName ?? "");
     } catch (e) {
       log.debug("SetLastActiveContext failed", {error: String(e)});
+    }
+  }
+
+  /** The context is not there for its port-forwards alone any more. */
+  private opened(id: string) {
+    const ctx = this.byId(id);
+    if (ctx?.forForwards) {
+      ctx.forForwards = false;
+      this.tellLogin(id);
+    }
+  }
+
+  private setProblem(id: string, problem: ConnectionProblem | null) {
+    this.connectionProblem[id] = problem;
+    this.tellLogin(id);
+  }
+
+  /**
+   * A cluster that klados connected by itself, for its port-forwards, may open a
+   * login in the browser: says which one and why, for as long as it is so.
+   */
+  private tellLogin(id: string) {
+    const problem = this.connectionProblem[id];
+    const asks = !this.popout && this.byId(id)?.forForwards && problem?.kind === "credentials";
+    const message = asks ? problem.message : "";
+    const told = this.logins.get(id);
+    if ((told?.message ?? "") === message) {
+      return;
+    }
+    if (told) {
+      notificationStore.dismiss(told.toast);
+      this.logins.delete(id);
+    }
+    if (message) {
+      const toast = notificationStore.push(
+        `${this.label(id)}: ${message}. Klados connects to it for the port-forwards that you left running; a login may be open in the browser.`,
+        "warning",
+        {
+          duration: UNTIL_DISMISSED_MS,
+          actions: [
+            {label: "Open", onClick: () => void push(paths.cluster(id))},
+            {label: "Disconnect", onClick: () => void this.disconnect(id)},
+          ],
+        },
+      );
+      this.logins.set(id, {message, toast});
     }
   }
 
@@ -312,6 +370,15 @@ class ClusterStore {
     }
   }
 
+  async dismissTLSNotice() {
+    try {
+      await DismissTLSNotice();
+    } catch (e) {
+      notificationStore.error("Klados will say this again: config.json was not written", serverMessage(e));
+    }
+    await this.loadKubeconfigIssues();
+  }
+
   /** Makes this window a pop-out: no context ever becomes the viewed one by itself. */
   enterPopout() {
     this.popout = true;
@@ -341,6 +408,17 @@ class ClusterStore {
         notificationStore.push(data.message, "info", {
           actions: [{label: "Kubeconfig problems", onClick: () => this.showIssues()}],
         });
+      });
+    }
+    if (!this.forwardsUnsub) {
+      // Klados is about to connect these for their port-forwards alone, as it
+      // took over from another one. At its start the list says so.
+      this.forwardsUnsub = Events.On("app:forwards", (wailsEvent: {data?: string[]}) => {
+        for (const ctx of this.contexts) {
+          if (wailsEvent.data?.includes(ctx.id)) {
+            ctx.forForwards = true;
+          }
+        }
       });
     }
     if (!this.kubeconfigsUnsub) {
@@ -395,14 +473,14 @@ class ClusterStore {
           const status = ((wailsEvent as {data?: unknown})?.data ?? wailsEvent) as string;
           this.told[id] = (this.told[id] ?? 0) + 1;
           this.applyStatus(id, (status as ConnectionStatusType) ?? "disconnected");
-          if (status === "connected" && !this.activeContext && this.autoRestore) {
+          if (status === "connected" && !this.activeContext && this.autoRestore && !this.byId(id)?.forForwards) {
             void this.restoreContext(id);
           }
         });
         this.statusUnsubs.push(unsub);
         const problemUnsub = Events.On(`status:${id}:problem`, (wailsEvent: unknown) => {
           this.told[id] = (this.told[id] ?? 0) + 1;
-          this.connectionProblem[id] = (wailsEvent as {data?: ConnectionProblem | null})?.data ?? null;
+          this.setProblem(id, (wailsEvent as {data?: ConnectionProblem | null})?.data ?? null);
         });
         this.statusUnsubs.push(problemUnsub);
         const metaUnsub = Events.On(`metadata:${id}:cluster`, () => {
@@ -428,6 +506,7 @@ class ClusterStore {
         if (!this.byId(id)) {
           delete this.connectionStatus[id];
           delete this.connectionProblem[id];
+          this.tellLogin(id);
         }
       }
       this.followConnecting();
@@ -450,7 +529,7 @@ class ClusterStore {
         await this.setActiveContext(null);
       }
 
-      const connected = this.contexts.find((c) => (statusToString[c.status] ?? "disconnected") === "connected");
+      const connected = this.contexts.find((c) => !c.forForwards && (statusToString[c.status] ?? "disconnected") === "connected");
       const active = this.activeContext;
       if (connected && !active && this.autoRestore) {
         await this.restoreContext(connected.id);
@@ -496,6 +575,7 @@ class ClusterStore {
       this.leaving.delete(ctxName);
       await left;
     }
+    this.opened(ctxName);
     if ((this.connectionStatus[ctxName] ?? "disconnected") === "disconnected") {
       this.connectionStatus[ctxName] = "connecting";
     }
@@ -529,7 +609,7 @@ class ClusterStore {
     if (this.told[ctx.id] !== told[ctx.id]) {
       return;
     }
-    this.connectionProblem[ctx.id] = contextProblem(ctx);
+    this.setProblem(ctx.id, contextProblem(ctx));
     const status = statusToString[ctx.status] ?? "disconnected";
     if (this.connectionStatus[ctx.id] !== status) {
       this.applyStatus(ctx.id, status);
@@ -576,13 +656,13 @@ class ClusterStore {
     }
     if (this.told[ctxName] === told) {
       this.connectionStatus[ctxName] = "disconnected";
-      this.connectionProblem[ctxName] = null;
+      this.setProblem(ctxName, null);
     }
     log.info("Cluster disconnected", {ctxName});
     delete this.namespaces[ctxName];
     delete this.selectedNamespaces[ctxName];
     if (this.activeContext === ctxName) {
-      const other = Object.entries(this.connectionStatus).find(([name, s]) => name !== ctxName && s === "connected");
+      const other = Object.entries(this.connectionStatus).find(([name, s]) => name !== ctxName && s === "connected" && !this.byId(name)?.forForwards);
       await this.setActiveContext(other ? other[0] : null);
     }
   }

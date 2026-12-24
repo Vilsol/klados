@@ -39,6 +39,7 @@ import {Code, ConnectError} from "@connectrpc/connect";
 import {stateExtensions} from "codemirror-json-schema";
 import {GetSchema} from "$api/github.com/Vilsol/klados/internal/services/schemaservice.js";
 import {EditorView} from "@codemirror/view";
+import "$lib/utils/leave-guard";
 import {CreateResource, GetTemplates, TryCreateResource} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
 import CreateResourceDialog from "$lib/components/CreateResourceDialog.svelte";
 import {clusterStore, type KubeContext} from "$lib/stores/cluster.svelte";
@@ -50,6 +51,9 @@ const listed = [
   {id: "twin-ctx", name: "prod", displayName: "prod · b.yaml"},
 ] as unknown as KubeContext[];
 clusterStore.contexts = listed;
+
+/** Whether the page would close without a question. */
+const closes = () => window.dispatchEvent(new Event("beforeunload", {cancelable: true}));
 
 describe("CreateResourceDialog", () => {
   beforeEach(() => {
@@ -148,7 +152,9 @@ describe("CreateResourceDialog", () => {
       expect([button("Create").disabled, button("Check").disabled]).toEqual([true, false]);
       expect(screen.getByText("Read-only: nothing is created")).toBeTruthy();
 
+      expect(closes()).toBe(true);
       EditorView.findFromDOM(el())?.dispatch({changes: {from: 0, insert: "kind: Mine"}});
+      expect(closes()).toBe(false);
       const taken = new KeyboardEvent("keydown", {key: "Escape", bubbles: true, cancelable: true});
       const complete = (e: Event) => e.preventDefault();
       const content = document.querySelector(".cm-content") as HTMLElement;
@@ -162,6 +168,7 @@ describe("CreateResourceDialog", () => {
       ask.mockReturnValue(true);
       await fireEvent.click(button("Cancel"));
       await waitFor(() => expect(screen.queryByRole("heading", {name: /^Create Resource/})).toBeNull());
+      expect(closes()).toBe(true);
     } finally {
       clusterStore.isReadOnly = false;
       ask.mockRestore();
@@ -207,6 +214,17 @@ describe("CreateResourceDialog", () => {
     } finally {
       slotRegistry.templates = [];
     }
+  });
+
+  it("adds no line to the text when Ctrl+Enter creates it", async () => {
+    render(CreateResourceDialog, {props: {open: true, ctxName: "test-ctx", gvr: "core.v1.pods"}});
+    await waitFor(() => expect(document.querySelector(".cm-content")).toBeTruthy());
+    const editor = EditorView.findFromDOM(document.querySelector(".cm-editor") as HTMLElement) as EditorView;
+    editor.dispatch({changes: {from: 0, to: editor.state.doc.length, insert: "kind: Mine"}});
+    const press = new KeyboardEvent("keydown", {key: "Enter", ctrlKey: true, bubbles: true, cancelable: true});
+    editor.contentDOM.dispatchEvent(press);
+    expect(press.defaultPrevented).toBe(true);
+    expect(editor.state.doc.toString()).toBe("kind: Mine");
   });
 
   it("names the cluster it creates in, and refuses once that cluster left the list", async () => {

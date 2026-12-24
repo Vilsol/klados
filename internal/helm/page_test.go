@@ -17,7 +17,7 @@ func TestRevisions(t *testing.T) {
 		makeReleaseSecret(t, "web", "shop", 2, "superseded", nil, ""), broken,
 		makeReleaseSecret(t, "web", "shop", 3, "deployed", nil, ""), makeReleaseSecret(t, "web-2", "shop", 1, "deployed", nil, ""),
 	})
-	b := NewBackend(nil, lister)
+	b := NewBackend(lister)
 
 	revs, damaged, err := b.Revisions(context.Background(), "c", "shop", "web", 0)
 	testza.AssertNoError(t, err)
@@ -60,11 +60,16 @@ func TestChanges(t *testing.T) {
 		}
 		return out
 	}
+	g := newFakeResourceGetter()
+	for _, key := range []string{"core.v1.services|shop|web", "core.v1.configmaps|shop|same", "core.v1.configmaps|shop|web"} {
+		g.exists[key] = true
+	}
+	g.unasked = map[string]bool{"kept": true}
 	testza.AssertEqual(t, []string{
 		"Same ConfigMap shop/same", "Change Service shop/web", "Create Service other/new",
-		"Delete ConfigMap shop/gone", "Keep ConfigMap shop/kept", "Delete ConfigMap shop/web",
-	}, say(RollbackChanges(from, to)))
-	testza.AssertEqual(t, []string{"Delete Service shop/web", "Delete ConfigMap shop/gone", "Keep ConfigMap shop/kept", "Delete ConfigMap shop/same", "Delete ConfigMap shop/web"}, say(UninstallChanges(from)))
+		"Missing ConfigMap shop/gone", "Keep ConfigMap shop/kept", "Delete ConfigMap shop/web",
+	}, say(RollbackChanges(t.Context(), "c", from, to, g)))
+	testza.AssertEqual(t, []string{"Delete Service shop/web", "Missing ConfigMap shop/gone", "Keep ConfigMap shop/kept", "Delete ConfigMap shop/same", "Delete ConfigMap shop/web"}, say(UninstallChanges(t.Context(), "c", from, g)))
 }
 
 func TestHooksOf(t *testing.T) {
@@ -77,4 +82,5 @@ func TestHooksOf(t *testing.T) {
 		names = append(names, h.Name)
 	}
 	testza.AssertEqual(t, []string{"z", "a", "b"}, names)
+	testza.AssertEqual(t, "c", HooksOf(rel, release.HookPreDelete, release.HookTest)[0].Name, "it runs before the others, whatever they weigh")
 }

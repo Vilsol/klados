@@ -22,7 +22,7 @@
   import {onShortcutAction} from "$lib/stores/shortcutActions";
   import {clusterStore} from "$lib/stores/cluster.svelte";
   import {serverMessage} from "$lib/utils/errors";
-  import {keepEscape, mayClose} from "$lib/utils/editor-dialog";
+  import {confirmKey, holdsPage, keepEscape, mayClose} from "$lib/utils/editor-dialog";
   import {getLogger} from "$lib/logger";
   import {renderer} from "$lib/plugins/panels/renderer.svelte";
   import PluginMark from "$lib/plugins/PluginMark.svelte";
@@ -122,6 +122,8 @@
     leads = true;
   }
 
+  const written = () => editorDirty || !!form?.state.unsaved;
+
   let currentSchema: Record<string, unknown> | null = null;
 
   function initEditor(doc: string, schema?: Record<string, unknown> | null) {
@@ -132,6 +134,7 @@
         doc,
         selection: {anchor: cursorPos},
         extensions: [
+          confirmKey,
           ...cmYamlExtensions({
             lang: schema ? [
               yamlLang(),
@@ -402,7 +405,7 @@
 
 <Dialog.Root
   bind:open={() => open, (to) => {
-    if (to || mayClose(editorDirty || !!form?.state.unsaved)) {
+    if (to || mayClose(written())) {
       open = to;
     }
   }}
@@ -540,7 +543,7 @@
         {/if}
         <div class="flex-1 min-w-0 min-h-0 flex flex-col">
           {#if following && draft?.error}<p role="status" class="px-4 py-2 text-xs text-muted break-words">No YAML yet: {draft.error}</p>{/if}
-          <div bind:this={container} use:keepEscape class="flex-1 min-h-0 overflow-hidden"></div>
+          <div bind:this={container} use:keepEscape use:holdsPage={written} class="flex-1 min-h-0 overflow-hidden"></div>
         </div>
       </div>
     </Dialog.Content>

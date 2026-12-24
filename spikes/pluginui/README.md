@@ -55,7 +55,7 @@ new dates.
 | `cmd/resolve`, `cmd/preview` | Dump every resolved view model as JSON (the web harness's input); preview one template against an object |
 | `live/` | The end-to-end wiring: a small CRD server in front of the synthetic cluster, klados booted with `server.Bootstrap`, the `cert-manager-ui` plugin loaded by the real loader with a Wasm guest (`live/guest`), a detail tab on the realtime object watch, actions through `PluginService.InvokeCommand` |
 | `web/` | Svelte 5 renderer (`src/render`) and harness. No workspace package and no lockfile change: `node_modules` is a symlink to `frontend/node_modules` |
-| `gogui/` | go-gui renderer (`render/`) and the native demo, on the native spike's patched go-gui v0.101.0 |
+| `gogui/` | go-gui renderer (`render/`) and the native demo, on the native spike's patched go-gui v0.102.0 |
 | `verify/` | Offscreen and Xvfb screenshot scripts |
 | `screenshots/` | `web-*` (headless Chromium), `gogui-offscreen-*` (go-gui CPU renderer, no display), `gogui-xvfb-*` (virtual display, driven with xdotool), `gogui-xvfb-live-*` |
 
