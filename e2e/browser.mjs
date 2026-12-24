@@ -2148,6 +2148,27 @@ async function bottomPanelChecks(browser) {
       assert(streams.length === 2 && !streams[1].isClosed(), `${streams.length} log streams, closed: ${streams.map((s) => s.isClosed())}`);
       await page.keyboard.press("Control+k");
       await page.getByLabel("Command palette search").waitFor({timeout: 5000});
+      await page.keyboard.press("Escape");
+    });
+
+    await check("a shell is drawn with WebGL when the settings say so", async () => {
+      const go = (path) => page.evaluate((p) => { location.hash = p; }, path);
+      const {items} = await (await fetch(`${server.api}/api/v1/pods`)).json();
+      const {namespace, name} = items[3].metadata;
+      const shell = async () => {
+        await go(`/c/${server.ctx}/${PODS}/${namespace}/${name}`);
+        await page.getByRole("button", {name: "Terminal", exact: true}).click({timeout: 20_000});
+        await page.getByRole("button", {name: "Connect", exact: true}).click({timeout: 20_000});
+        await page.locator(".xterm-screen").waitFor({timeout: 20_000});
+      };
+      const drawn = () => page.locator(".xterm-screen canvas").count();
+      await shell();
+      assert((await drawn()) === 0, "canvases without the setting");
+      await go("/settings/general");
+      await page.getByLabel("Use WebGL renderer for terminal").check({timeout: 20_000});
+      await shell();
+      await until("the canvases of the WebGL renderer", async () => (await drawn()) > 0, 20_000);
+      assert(errors.length === 0, `errors on the page: ${errors[0]}`);
     });
   } finally {
     await page.context().close();
@@ -3856,6 +3877,26 @@ async function identityChecks(browser) {
       await loaded.waitFor({timeout: 20_000});
       await page.locator("span", {hasText: /^ns-007\s*×$/}).waitFor({timeout: 10_000});
       assert(await page.getByLabel("Enable read-only mode for this cluster").isChecked(), "the first lost its read-only mode");
+    });
+
+    await check("a name given in the settings is shown at once, with the kubeconfig's beside it in the list", async () => {
+      const heading = (name) => page.getByRole("heading", {name: `Cluster: ${name}`, exact: true}).waitFor({timeout: 20_000});
+      const nameIt = async (name) => {
+        await go(`/settings/clusters/${a.id}`);
+        await page.locator('[data-settings-loaded="true"]').waitFor({timeout: 20_000});
+        await page.getByLabel("Display Name").fill(name);
+        await page.getByLabel("Display Name").blur();
+      };
+      await nameIt("Production");
+      await heading("Production");
+      await go("/clusters");
+      await until("both names in the list", async () => (await page.locator(`[data-context-id="${a.id}"]`).locator("xpath=..").innerText()).replace(/\s+/g, " ").trim() === `Production ${CTX}`);
+      assert((await page.locator(`[data-context-id="${b.id}"]`).innerText()) === b.displayName, "the twin is called something else too");
+      // What the settings call one is told from what another is called.
+      await nameIt(SECOND);
+      await heading(`${SECOND} · ${a.displayName}`);
+      await nameIt("");
+      await heading(a.displayName);
     });
 
     await check("an old name URL redirects to the id when one listed context has that name", async () => {

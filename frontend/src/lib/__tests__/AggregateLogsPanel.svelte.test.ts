@@ -44,9 +44,9 @@ describe("AggregateLogsPanel", () => {
     render(AggregateLogsPanel, {props: {obj: deployment, ctxName: "ctx", namespace: "default", name: "api"}});
     await waitFor(() => expect(sockets).toHaveLength(1));
     sockets[0].onmessage?.({data: JSON.stringify({type: "error", message: "sidecar has no log"})});
-    sockets[0].onmessage?.({data: new TextEncoder().encode("one\npanic: the end").buffer});
+    sockets[0].onmessage?.({data: new TextEncoder().encode("one\n\x1b[31mpanic: the end\x1b[0m").buffer});
     sockets[0].onmessage?.({data: JSON.stringify({type: "eof"})});
-    await screen.findByText(/panic: the end/);
+    expect((await screen.findByText(/panic: the end/)).textContent).not.toContain("[31m");
     expect(screen.getByText(/sidecar has no log/)).toBeTruthy();
     expect(screen.getAllByText(/stream ended/)).toHaveLength(1);
     vi.restoreAllMocks();

@@ -64,10 +64,12 @@
         overscan: 15,
       });
       if (sticky && scrollEl) {
-        programmaticScroll = true;
         requestAnimationFrame(() => {
-          if (scrollEl) {
+          if (sticky && scrollEl) {
+            const from = scrollEl.scrollTop;
             scrollEl.scrollTop = scrollEl.scrollHeight;
+            // Without a move there is no event, and the next one is the user's.
+            programmaticScroll = scrollEl.scrollTop !== from;
           }
         });
       }
