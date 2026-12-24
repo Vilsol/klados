@@ -247,7 +247,7 @@ func (p *logsPanel) frame() (f logsFrame, news bool) {
 		now.Loads = p.state.Loads
 	}
 	if err := p.view.OlderErr(); err != nil {
-		now.OlderError = err.Error()
+		now.OlderError = cluster.Cause(err)
 	}
 	if p.set {
 		now.Pods = p.view.Says()

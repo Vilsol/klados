@@ -7,6 +7,7 @@ import (
 
 	"k8s.io/apimachinery/pkg/runtime"
 
+	"github.com/Vilsol/klados/internal/cluster"
 	"github.com/Vilsol/klados/internal/services"
 	"github.com/Vilsol/klados/internal/ui/backend"
 )
@@ -71,7 +72,7 @@ func (d *Draft) ask(i *Item) {
 		i.halt()
 		if down(err) && d.Stage == Trying && !i.Again {
 			d.Back()
-			d.Trouble = "The cluster could not be asked: " + err.Error()
+			d.Trouble = "The cluster could not be asked: " + cluster.Cause(err)
 			d.opt.Changed()
 			return
 		}
