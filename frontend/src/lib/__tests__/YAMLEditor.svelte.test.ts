@@ -9,6 +9,7 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/resourceservice.js", ()
   UpdateResource: vi.fn().mockResolvedValue(null),
   GetResource: vi.fn().mockResolvedValue(null),
   GetResourceRaw: vi.fn().mockResolvedValue(null),
+  UpdateResourceRaw: vi.fn().mockResolvedValue(null),
 }));
 
 vi.mock("$api/github.com/Vilsol/klados/internal/services/schemaservice.js", () => ({
@@ -36,7 +37,7 @@ import ResourceDetail from "$lib/components/ResourceDetail.svelte";
 import LiveDetailHarness from "./stubs/LiveDetailHarness.svelte";
 import BottomPanel from "$lib/components/BottomPanel.svelte";
 import {bottomPanelStore} from "$lib/stores/bottom-panel.svelte";
-import {GetResourceRaw} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
+import {GetResourceRaw, UpdateResourceRaw} from "$api/github.com/Vilsol/klados/internal/services/resourceservice.js";
 
 function editorView(root: ParentNode = document): EditorView {
   const el = root.querySelector(".cm-editor") as HTMLElement;
@@ -264,6 +265,26 @@ describe("hosts guard unsaved YAML edits", () => {
     await fireEvent.click(screen.getByText("Events"));
 
     expect(confirmSpy).toHaveBeenCalledTimes(1);
+    expect(docText()).toContain("key: unsaved");
+  });
+
+  it("keeps what was typed when the object is deleted and made anew, and saves it to the new one", async () => {
+    const [old, anew] = [{...base, metadata: {...base.metadata, uid: "u1"}}, {...base, metadata: {...base.metadata, uid: "u2", resourceVersion: "9"}}];
+    vi.mocked(GetResourceRaw).mockResolvedValue(anew).mockResolvedValueOnce(old);
+    const props = (obj: object) => ({
+      component: ResourceDetail,
+      childProps: {obj, descriptor, ctxName: "ctx", gvr: "core.v1.configmaps", namespace: "default", name: "cm"},
+    });
+    const {rerender} = render(LiveDetailHarness, {props: props(old)});
+    await fireEvent.click(await screen.findByText("Edit"));
+    typeInto("key: old", "key: unsaved");
+    await rerender(props(anew));
+    expect(docText()).toContain("key: unsaved");
+
+    vi.mocked(UpdateResourceRaw).mockRejectedValueOnce(new ConnectError("uid", Code.Aborted));
+    await fireEvent.click(screen.getByText("Save"));
+    await fireEvent.click(await screen.findByText("Refresh"));
+    await waitFor(() => expect((parse(docText()) as typeof anew).metadata).toMatchObject({uid: "u2", resourceVersion: "9"}));
     expect(docText()).toContain("key: unsaved");
   });
 

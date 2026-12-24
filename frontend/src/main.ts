@@ -26,8 +26,17 @@ function send(msg: string) {
   });
 }
 
+// A console call never throws, whatever it is given (a DOM node, a store).
+function text(a: unknown): string {
+  try {
+    return typeof a === "object" && !(a instanceof Error) ? JSON.stringify(a) : String(a);
+  } catch {
+    return Object.prototype.toString.call(a);
+  }
+}
+
 function fmt(prefix: string, args: unknown[]) {
-  return prefix + args.map((a) => (typeof a === "object" ? JSON.stringify(a) : String(a))).join(" ");
+  return prefix + args.map(text).join(" ");
 }
 
 // biome-ignore lint/suspicious/noConsole: intentional console override

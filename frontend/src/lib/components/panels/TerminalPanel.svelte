@@ -45,7 +45,12 @@
   const STUCK_REASONS = new Set([
     "ImagePullBackOff",
     "ErrImagePull",
+    "InvalidImageName",
     "CreateContainerConfigError",
+    "CreateContainerError",
+    "RunContainerError",
+    "CrashLoopBackOff",
+    "Unschedulable",
   ]);
   const STUCK_TIMEOUT_MS = 60_000;
 
@@ -81,8 +86,12 @@
   const firstState = $derived<ContainerState>(containerStatuses[0]?.state ?? {});
   const firstReady = $derived<boolean>(!!containerStatuses[0]?.ready);
 
-  const waitingReason = $derived<string | undefined>(firstState?.waiting?.reason);
-  const waitingMessage = $derived<string | undefined>(firstState?.waiting?.message);
+  // Until a node has it, a pod has no containers to say what they wait for.
+  const unscheduled = $derived(
+    (obj.status?.conditions ?? []).find((c: KubernetesResource) => c.type === "PodScheduled" && c.status === "False"),
+  );
+  const waitingReason = $derived<string | undefined>(firstState?.waiting?.reason ?? unscheduled?.reason);
+  const waitingMessage = $derived<string | undefined>(firstState?.waiting?.message ?? unscheduled?.message ?? obj.status?.message);
   const containerStateLabel = $derived<string>(
     firstState?.waiting
       ? `Waiting (${firstState.waiting.reason ?? "unknown"})`
@@ -90,15 +99,13 @@
         ? "Running"
         : firstState?.terminated
           ? `Terminated (${firstState.terminated.reason ?? "unknown"})`
-          : "Unknown",
+          : (waitingReason ?? "Unknown"),
   );
 
   const isStuck = $derived<boolean>(
     tabKind === "terminal-pending" &&
-      phase === "Pending" &&
-      !!waitingReason &&
-      STUCK_REASONS.has(waitingReason) &&
-      nowTs - pendingStart > STUCK_TIMEOUT_MS,
+      (phase === "Failed" ||
+        (!!waitingReason && STUCK_REASONS.has(waitingReason) && nowTs - pendingStart > STUCK_TIMEOUT_MS)),
   );
 
   // Transition terminal-pending → terminal when the pod is actually ready.
@@ -139,6 +146,7 @@
   const containers = $derived<KubernetesResource[]>([
     ...(obj.spec?.containers ?? []).map((c: KubernetesResource) => ({name: c.name, init: false})),
     ...(obj.spec?.initContainers ?? []).map((c: KubernetesResource) => ({name: c.name, init: true})),
+    ...(obj.spec?.ephemeralContainers ?? []).map((c: KubernetesResource) => ({name: c.name, init: false, ephemeral: true})),
   ]);
 
   const shells = ["bash", "sh", "zsh"];
@@ -191,7 +199,7 @@
   const containerOptions = $derived(
     containers.map((c) => ({
       value: c.name,
-      label: c.init ? `${c.name} (init)` : c.name,
+      label: c.ephemeral ? `${c.name} (ephemeral)` : c.init ? `${c.name} (init)` : c.name,
     })),
   );
 
@@ -231,8 +239,8 @@
     }
     closeSession(id);
     sessions = sessions.filter((s) => s.id !== id);
-    if (activeIdx >= sessions.length) {
-      activeIdx = Math.max(0, sessions.length - 1);
+    if (idx < activeIdx || activeIdx >= sessions.length) {
+      activeIdx = Math.max(0, activeIdx - 1);
     }
   }
 
@@ -268,7 +276,7 @@
     {#if isStuck}
       <div class="flex flex-col gap-3 border border-destructive/50 bg-destructive/5 rounded p-3">
         <div class="text-sm font-medium text-destructive" data-testid="pending-error">
-          Pod {name} failed to start: {waitingReason}
+          Pod {name} failed to start: {waitingReason ?? obj.status?.reason ?? phase}
         </div>
         {#if waitingMessage}
           <pre class="text-xs text-muted whitespace-pre-wrap break-words">{waitingMessage}</pre>
@@ -391,6 +399,9 @@
       </div>
     </div>
 
+    {#if error}
+      <div role="alert" class="shrink-0 px-3 py-1.5 text-xs border-b border-border bg-surface text-destructive">{error}</div>
+    {/if}
     {#if clusterGone}
       <div role="status" class="shrink-0 px-3 py-1.5 text-xs border-b border-border bg-surface text-destructive" data-terminal-cluster-gone>
         {CONTEXT_GONE_MESSAGE}: input is not sent.

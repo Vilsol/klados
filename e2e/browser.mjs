@@ -2119,7 +2119,43 @@ async function drawerChecks(browser) {
 
 // klados' own panels that are templates (docs/BUILTIN_PANELS.md), with the
 // objects of the conformance suite: at once, live, and after a delete.
+/** The log of a pod in the bottom panel, while the pod changes and the panel is collapsed. */
+async function bottomPanelChecks(browser) {
+  const server = await startServer({spec: "pods=20,deployments=2,churn=0"});
+  const page = await newPage(browser, server);
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  try {
+    await check("View logs opens the log of a pod, which begins anew with its container only, and outlasts a collapsed panel", async () => {
+      await openPods(page);
+      await waitTotal(page, 20);
+      const streams = [];
+      page.on("websocket", (ws) => ws.url().includes("/ws/logs/") && streams.push(ws));
+      await (await until("the pod's row", () => rowByName(page, podName(3)))).click({button: "right"});
+      await page.getByRole("menuitem", {name: "View logs"}).click();
+      const lines = page.locator("[data-panel-tab] [role=log]");
+      await lines.waitFor({timeout: 10_000});
+      await until("lines of the log", async () => (await lines.locator(".log-row").count()) > 0, 10_000);
+      // An update of the fake pod restarts its container, whose log begins anew.
+      await source(server, "update", 3);
+      await until("the log of the restarted container", () => streams.length === 2, 10_000);
+      await page.getByRole("button", {name: "Collapse panel"}).click();
+      await until("the collapsed panel", async () => !(await lines.isVisible()));
+      await page.getByRole("button", {name: "Expand panel"}).click();
+      await until("lines again", async () => (await lines.locator(".log-row").count()) > 0, 10_000);
+      assert(errors.length === 0, `errors on the page: ${errors[0]}`);
+      assert(streams.length === 2 && !streams[1].isClosed(), `${streams.length} log streams, closed: ${streams.map((s) => s.isClosed())}`);
+      await page.keyboard.press("Control+k");
+      await page.getByLabel("Command palette search").waitFor({timeout: 5000});
+    });
+  } finally {
+    await page.context().close();
+    await server.stop();
+  }
+}
+
 async function panelChecks(browser) {
+  await bottomPanelChecks(browser);
   const server = await startServer({spec: "pods=6,nodes=2,churn=0,namespaces=1,configmaps=1,secrets=1,bare_kinds=1"});
   const page = await newPage(browser, server);
   const patch = async (path, body) => {
@@ -3027,6 +3063,39 @@ async function yamlChecks(browser) {
     });
 
     await configMapYamlChecks(page, server);
+
+    await check("unsaved YAML on the page of an object is asked for before the sidebar, the breadcrumb or Back leaves it", async () => {
+      const list = `http://${server.addr}/#/c/${server.ctx}/${CONFIGMAPS}`;
+      const cm = (await (await fetch(`${server.api}/api/v1/configmaps`)).json()).items[0].metadata;
+      const detail = `#/c/${server.ctx}/${CONFIGMAPS}/${cm.namespace}/${cm.name}`;
+      const hash = () => page.evaluate(() => location.hash);
+      await page.goto(list);
+      await page.evaluate((h) => { location.hash = h; }, detail);
+      const main = page.locator("#main-content");
+      await main.getByRole("button", {name: "YAML", exact: true}).click();
+      await main.getByRole("button", {name: "Edit", exact: true}).click();
+      await main.locator(".cm-line", {hasText: /^\s*version: /}).click();
+      await page.keyboard.press("End");
+      await page.keyboard.type("-typed");
+      let asked = 0;
+      const refuse = (d) => { asked++; void d.dismiss(); };
+      page.on("dialog", refuse);
+      const leaves = [
+        () => page.evaluate(() => history.back()),
+        () => page.locator("[data-breadcrumb-context]").click(),
+        () => page.locator("nav, aside").getByText("Pods", {exact: true}).first().click(),
+      ];
+      for (const [i, leave] of leaves.entries()) {
+        await leave();
+        await until(`question ${i + 1}`, () => asked === i + 1, 5000);
+        assert((await hash()) === detail, `at ${await hash()} after way ${i + 1}`);
+        assert((await main.locator(".cm-content").innerText()).includes("-typed"), `the edit is gone after way ${i + 1}`);
+      }
+      page.off("dialog", refuse);
+      page.once("dialog", (d) => d.accept());
+      await leaves[1]();
+      await until("the cluster's page", async () => (await hash()) === `#/c/${server.ctx}`, 5000);
+    });
   } finally {
     await page.context().close();
     await server.stop();

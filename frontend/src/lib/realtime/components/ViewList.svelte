@@ -707,7 +707,7 @@
         <button
           type="button"
           onclick={(e) => { e.stopPropagation(); requestDelete(row) }}
-          class="p-1 rounded opacity-0 group-hover:opacity-60 hover:!opacity-100 hover:text-destructive transition-all"
+          class="p-1 rounded opacity-0 focus-visible:opacity-100 group-hover:opacity-60 hover:!opacity-100 hover:text-destructive transition-all"
           title="Delete"
           aria-label="Delete {row.name}"
         >

@@ -74,6 +74,12 @@ describe("App session restore and save", () => {
     expect(api.SaveUIState).not.toHaveBeenCalled();
   });
 
+  it("saves nothing over a session that could not be read", async () => {
+    api.GetSession.mockRejectedValue(new Error("no answer"));
+    await mountAndChangeSession("");
+    expect(api.SaveUIState).not.toHaveBeenCalled();
+  });
+
   it("the main window restores and saves it", async () => {
     await mountAndChangeSession("");
     expect(api.GetSession).toHaveBeenCalled();

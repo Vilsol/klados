@@ -6,9 +6,11 @@
   import stripAnsi from 'strip-ansi'
   import { textRegion } from './textRegion'
 
-  let { lines, eofReached = false, eofHistory = false, historyLoading = false, historyError = '', droppedLines = 0, maxLines = 0, showTimestamps = false, onLoadHistory, fontSize = 13 }: {
+  let { lines, eofReached = false, lost = false, eofHistory = false, historyLoading = false, historyError = '', droppedLines = 0, maxLines = 0, showTimestamps = false, onLoadHistory, fontSize = 13 }: {
     lines: string[]
     eofReached?: boolean
+    /** The connection went away before the end of the log. */
+    lost?: boolean
     eofHistory?: boolean
     historyLoading?: boolean
     historyError?: string
@@ -64,7 +66,7 @@
           : `<span class="hl-s">${esc(text.slice(i, j))}</span>`
         i = j
       } else if (text.slice(i, i + 4) === 'true' || text.slice(i, i + 5) === 'false') {
-        const w = text[i + 4] === 'e' ? 4 : 5
+        const w = ch === 't' ? 4 : 5
         out += `<span class="hl-b">${text.slice(i, i + w)}</span>`; i += w
       } else if (text.slice(i, i + 4) === 'null') {
         out += `<span class="hl-n">null</span>`; i += 4
@@ -517,6 +519,8 @@
 
     {#if eofReached}
       <span class="text-xs text-muted italic">EOF</span>
+    {:else if lost}
+      <span class="text-xs text-destructive" role="status">Connection lost</span>
     {/if}
   </div>
 
@@ -547,6 +551,8 @@
         Loading more logs…
       {:else if historyError}
         <span class="text-destructive">Older lines could not be loaded: {historyError}</span>
+      {:else if lost}
+        <span class="italic">There may be earlier lines</span>
       {:else}
         <span class="italic">Scroll up to load more</span>
       {/if}
@@ -597,9 +603,9 @@
   <div class="flex items-center px-3 py-1 border-t border-border bg-surface shrink-0">
     <span class="text-xs text-muted">
       {#if filterMode && searchPattern}
-        {matchIndices.length.toLocaleString()} / {processedLines.length.toLocaleString()} lines{eofReached ? '' : ' (live)'}
+        {matchIndices.length.toLocaleString()} / {processedLines.length.toLocaleString()} lines{eofReached || lost ? '' : ' (live)'}
       {:else}
-        {processedLines.length.toLocaleString()} lines{eofReached ? '' : ' (live)'}
+        {processedLines.length.toLocaleString()} lines{eofReached || lost ? '' : ' (live)'}
       {/if}
     </span>
     {#if droppedLines > 0}

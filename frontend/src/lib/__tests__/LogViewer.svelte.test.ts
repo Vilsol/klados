@@ -9,6 +9,8 @@ class FakeWebSocket {
   sent: string[] = [];
   onmessage: ((e: {data: unknown}) => void) | null = null;
   onerror: (() => void) | null = null;
+  onopen: (() => void) | null = null;
+  onclose: (() => void) | null = null;
 
   constructor(public url: string) {
     FakeWebSocket.instances.push(this);
@@ -133,6 +135,46 @@ describe("LogViewer wire format", () => {
 
     await waitFor(() => expect(viewer.visibleText()).toBe('{"type":"eof"}\n{"type":"error","message":"db timeout"}'));
     expect(screen.queryByText("EOF")).toBeNull();
+  });
+
+  it("shows an empty log of a container that wrote nothing, not that it loads", async () => {
+    render(LogViewer, {props: {streamID: "s1", streamingConfig: {port: 1, token: "t"}}});
+    expect(screen.getByText("Loading…")).toBeTruthy();
+    FakeWebSocket.instances[0].onopen?.();
+    await screen.findByText(/^0 lines \(live\)$/);
+  });
+
+  it("says that the connection was lost, and no longer that it is live", async () => {
+    const onended = vi.fn();
+    render(LogViewer, {props: {streamID: "s1", streamingConfig: {port: 1, token: "t"}, onended}});
+    const ws = FakeWebSocket.instances[0];
+    ws.receive("one\n");
+    ws.onclose?.();
+    await screen.findByText("Connection lost");
+    expect(screen.getByText(/^2 lines$/)).toBeTruthy();
+    expect(onended).toHaveBeenCalledOnce();
+  });
+
+  it("a close after the end is no lost connection", async () => {
+    const onended = vi.fn();
+    render(LogViewer, {props: {streamID: "s1", streamingConfig: {port: 1, token: "t"}, onended}});
+    const ws = FakeWebSocket.instances[0];
+    ws.receive("one\n");
+    ws.control({type: "eof"});
+    ws.onclose?.();
+    await screen.findByText("EOF");
+    expect(screen.queryByText("Connection lost")).toBeNull();
+    expect(onended).toHaveBeenCalledOnce();
+  });
+
+  it("colours a JSON true and false whole", async () => {
+    const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(400);
+    const width = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(400);
+    render(LogViewer, {props: {streamID: "s1", streamingConfig: {port: 1, token: "t"}}});
+    FakeWebSocket.instances[0].receive('{"a":true,"b":false}\n');
+    await waitFor(() => expect([...document.querySelectorAll(".hl-b")].map((e) => e.textContent)).toEqual(["true", "false"]));
+    height.mockRestore();
+    width.mockRestore();
   });
 
   it("ends the stream on a text eof control frame", async () => {

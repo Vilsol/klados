@@ -36,7 +36,7 @@ export {ConnectionStatus};
 
 // PermissionSet mirrors internal/cluster/permissions.go — emitted via event, not a service return type.
 export interface PermissionSet {
-  rules: Array<{verbs: string[]; resources: string[]; apiGroups: string[]}>;
+  rules: Array<{verbs: string[]; resources: string[]; apiGroups: string[]}> | null;
   inferred: boolean;
 }
 
@@ -210,7 +210,7 @@ class ClusterStore {
     if (perms.inferred) {
       return true;
     }
-    return perms.rules.some((r) => r.verbs.some((v) => v === "*" || v === "delete" || v === "patch" || v === "update" || v === "create"));
+    return (perms.rules ?? []).some((r) => r.verbs.some((v) => v === "*" || v === "delete" || v === "patch" || v === "update" || v === "create"));
   }
 
   async setReadOnly(enabled: boolean) {

@@ -29,6 +29,17 @@ const builtinNodes = {
   actions: [],
 };
 
+it("loads the descriptors again when that failed", async () => {
+  vi.useFakeTimers();
+  mockGetPluginDescriptors.mockResolvedValue([]);
+  mockGetDescriptors.mockRejectedValueOnce(new Error("no answer")).mockResolvedValue([builtinNodes]);
+  await descriptorRegistry.load();
+  expect(descriptorRegistry.get("core.v1.nodes").kind).toBe("");
+  await vi.advanceTimersByTimeAsync(2500);
+  expect(descriptorRegistry.get("core.v1.nodes").kind).toBe("Node");
+  vi.useRealTimers();
+});
+
 describe("DescriptorRegistry — plugin column behaviour", () => {
   beforeEach(() => {
     mockGetDescriptors.mockResolvedValue([builtinNodes]);

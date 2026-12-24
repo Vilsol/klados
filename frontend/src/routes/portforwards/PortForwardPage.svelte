@@ -252,7 +252,7 @@
             <button
               type="button"
               onclick={action.onClick}
-              class="p-1 rounded opacity-0 group-hover:opacity-60 hover:!opacity-100 transition-all {action.destructive ? 'hover:text-destructive' : 'hover:text-fg'}"
+              class="p-1 rounded opacity-0 focus-visible:opacity-100 group-hover:opacity-60 hover:!opacity-100 transition-all {action.destructive ? 'hover:text-destructive' : 'hover:text-fg'}"
               title={action.label}
               aria-label={action.label}
             >

@@ -21,8 +21,10 @@ async function openMenu(header: HTMLElement) {
 afterEach(() => cleanup());
 
 describe("DataTable column controls", () => {
-  it("by default lets columns be dragged, pinned and hidden", async () => {
-    const header = mount();
+  const handlers = {onreorder: () => {}, onTogglePin: () => {}, onHideColumn: () => {}};
+
+  it("lets columns be dragged, pinned and hidden where that is taken", async () => {
+    const header = mount(handlers);
     expect(header.parentElement?.getAttribute("aria-describedby")).toBe("dnd-zone-active");
     expect(header.querySelector("[role=button]")?.className).toContain("cursor-grab");
     await openMenu(header);
@@ -32,8 +34,11 @@ describe("DataTable column controls", () => {
     expect(screen.getByText("Hide column")).toBeTruthy();
   });
 
-  it("with fixed columns keeps sort and auto-fit but offers no drag, pin or hide", async () => {
-    const header = mount({fixedColumns: true});
+  it.each([
+    ["with fixed columns", {...handlers, fixedColumns: true}],
+    ["where nobody takes them", {}],
+  ])("%s keeps sort and auto-fit but offers no drag, pin or hide", async (_, more) => {
+    const header = mount(more);
     expect(header.parentElement?.getAttribute("aria-describedby")).toBe("dnd-zone-drag-disabled");
     expect(header.querySelector("[role=button]")?.className).not.toContain("cursor-grab");
     await openMenu(header);

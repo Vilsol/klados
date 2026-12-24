@@ -116,4 +116,33 @@ describe("PortForwardDialog", () => {
 
     expect(mockStart).toHaveBeenCalledWith("k2", "default", "pod", "api-x", "", 0, 80);
   });
+
+  it("closes on Escape, which goes no further", async () => {
+    const onclose = renderQuick();
+    const e = new KeyboardEvent("keydown", {key: "Escape", bubbles: true, cancelable: true});
+    (await screen.findByRole("dialog", {name: "Forward Port"})).dispatchEvent(e);
+    await waitFor(() => expect(onclose).toHaveBeenCalledOnce());
+    expect(e.defaultPrevented).toBe(true);
+  });
+
+  it("does not forward to a random port for a custom one that is none", async () => {
+    mockList.mockResolvedValue([]);
+    renderQuick();
+    await fireEvent.click(screen.getByLabelText(/^Custom:/));
+    const port = screen.getByPlaceholderText("80");
+    await fireEvent.input(port, {target: {value: "http"}});
+    expect(screen.getByRole("alert").textContent).toContain("1 to 65535");
+    expect((screen.getByText("Start") as HTMLButtonElement).disabled).toBe(true);
+    await fireEvent.input(port, {target: {value: ""}});
+    await fireEvent.click(screen.getByText("Start"));
+    expect(mockStart).toHaveBeenCalledWith("ctx", "default", "pod", "api-x", "", 80, 80);
+  });
+
+  it("full mode says that a remote port is none, and does not just do nothing", async () => {
+    render(PortForwardDialog, {props: {onclose: vi.fn()}});
+    await fillFullMode();
+    await fireEvent.input(screen.getByLabelText("Remote port"), {target: {value: "70000"}});
+    expect(screen.getByRole("alert").textContent).toContain("1 to 65535");
+    expect((screen.getByText("Start") as HTMLButtonElement).disabled).toBe(true);
+  });
 });

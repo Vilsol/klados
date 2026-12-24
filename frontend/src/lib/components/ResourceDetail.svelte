@@ -320,7 +320,7 @@
       {:else if activePanel === panel}
         {@const PanelCmp = panelComponents.get(panel) as PanelComponent}
         {#if panel === 'yaml'}
-          {#key uid}
+          {#key `${ctxName}/${gvr}/${namespace}/${name}`}
             <PanelCmp {obj} {ctxName} {gvr} {namespace} {name} kind={descriptor.kind ?? ''} />
           {/key}
         {:else if panel === 'events'}

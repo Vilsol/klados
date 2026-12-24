@@ -85,6 +85,19 @@ describe("ShortcutStore", () => {
     expect(action).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    ["with Caps Lock", {key: "K", code: "KeyK"}],
+    ["on a Cyrillic layout", {key: "л", code: "KeyK"}],
+  ])("fires a Ctrl shortcut %s, and not the one with Shift", (_, key) => {
+    const [plain, shifted] = [vi.fn(), vi.fn()];
+    store.register({id: "a", keys: "Control+k", description: "", action: plain});
+    store.register({id: "b", keys: "Control+Shift+K", description: "", action: shifted});
+    store.dispatch(makeKeyEvent({...key, ctrlKey: true}));
+    expect([plain.mock.calls.length, shifted.mock.calls.length]).toEqual([1, 0]);
+    store.dispatch(makeKeyEvent({...key, ctrlKey: true, shiftKey: true}));
+    expect([plain.mock.calls.length, shifted.mock.calls.length]).toEqual([1, 1]);
+  });
+
   it("unregister removes shortcut", () => {
     const action = vi.fn();
     store.register({id: "test", keys: "Control+k", action, description: "Test"});

@@ -62,12 +62,21 @@ class BottomPanelStore {
     }
   }
 
+  // These two change the tab in place. With a new one every prop of its panel
+  // counts as changed: the panel that hands over its object would do so again,
+  // for ever, and a log would start anew.
   setKind(id: string, kind: PanelKind) {
-    this.tabs = this.tabs.map((t) => (t.id === id ? {...t, kind} : t));
+    const tab = this.tabs.find((t) => t.id === id);
+    if (tab) {
+      tab.kind = kind;
+    }
   }
 
   setObj(id: string, obj: Record<string, unknown>) {
-    this.tabs = this.tabs.map((t) => (t.id === id ? {...t, obj} : t));
+    const tab = this.tabs.find((t) => t.id === id);
+    if (tab) {
+      tab.obj = obj;
+    }
   }
 
   setActive(id: string) {
