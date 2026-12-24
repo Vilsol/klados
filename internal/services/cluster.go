@@ -71,14 +71,25 @@ func (c *ClusterService) manager() *cluster.Manager {
 
 // ListContexts lists every context, in load order.
 func (c *ClusterService) ListContexts() []cluster.KubeContext {
-	return c.manager().ListContexts()
+	contexts := c.manager().ListContexts()
+	for i := range contexts {
+		_, contexts[i].ForForwards = c.appService.forForwards.Load(string(contexts[i].ID))
+	}
+	return contexts
 }
 
 func (c *ClusterService) Connect(contextName string) error {
 	if err := c.manager().Connect(c.ctx, contextName); err != nil {
 		return err
 	}
+	c.appService.forForwards.Delete(contextName)
+	c.connected(contextName)
+	return nil
+}
 
+// connected is what follows when a user has connected a context, or opened one
+// that was connected for its port-forwards alone.
+func (c *ClusterService) connected(contextName string) {
 	c.session.Update(func(s *session.Session) {
 		s.ConnectedClusters = appendUnique(s.ConnectedClusters, contextName)
 	})
@@ -94,8 +105,6 @@ func (c *ClusterService) Connect(contextName string) error {
 	if c.helmSvc != nil {
 		go c.helmSvc.OnClusterConnected(c.ctx, contextName)
 	}
-
-	return nil
 }
 
 func (c *ClusterService) Disconnect(contextName string) error {
@@ -109,6 +118,7 @@ func (c *ClusterService) Disconnect(contextName string) error {
 		}
 	}
 
+	c.appService.forForwards.Delete(contextName)
 	if err := c.manager().Disconnect(contextName); err != nil {
 		return err
 	}
@@ -126,6 +136,9 @@ func (c *ClusterService) Disconnect(contextName string) error {
 func (c *ClusterService) Activate(contextName string) error {
 	if err := c.manager().Activate(c.ctx, contextName); err != nil {
 		return err
+	}
+	if _, was := c.appService.forForwards.LoadAndDelete(contextName); was {
+		c.connected(contextName)
 	}
 	if ps := c.appService.PluginService(); ps != nil {
 		ps.EmitClusterEvent("cluster:activated", c.eventPayload(contextName, nil))

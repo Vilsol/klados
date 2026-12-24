@@ -429,7 +429,7 @@ connection a load dropped is made again by the load that finds its context
 usable and defined by the same files as before, whatever its credentials are
 now, unless the user disconnected it or removed the file meanwhile
 (`Manager.interrupted`). The startup
-reconnect (`AppService.reconnectLast`) retries by the stored id; a name
+reconnect (`AppService.connectAtStart`) retries by the stored id; a name
 connects nothing.
 
 ### Config and session (task 3)
@@ -960,7 +960,7 @@ they call take ids. Changed for ids:
 - Hooks (`OnConnect`, `OnDisconnect`, `OnRecovery`, `OnInfoChange`) pass the
   id: the port-forward manager, the Helm client cache (`Evict`), and the
   realtime engine get ids. `ClusterService.Connect` hands the volume browser
-  and Helm the id it got, and `AppService.reconnectLast` the id;
+  and Helm the id it got, and `AppService.connectAtStart` the id;
   `forgetContexts` disconnects by id.
 - `GetClusterInfo` finds its context with `LookupContext`.
 - Plugin cluster events (`cluster:connected`, `cluster:disconnected`,

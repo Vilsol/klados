@@ -32,6 +32,7 @@ import {Code, ConnectError} from "@connectrpc/connect";
 import {notificationStore} from "$lib/stores/notification.svelte";
 import GeneralSettings from "../GeneralSettings.svelte";
 import {clusterStore, type KubeContext} from "$lib/stores/cluster.svelte";
+import {capabilitiesStore} from "$lib/stores/capabilities.svelte";
 
 describe("GeneralSettings list loading", () => {
   beforeEach(() => {
@@ -114,5 +115,17 @@ describe("GeneralSettings startup cluster", () => {
     config = {startupBehavior: "specific", startupCluster: "prod"};
     render(GeneralSettings);
     expect(await screen.findByText("Several clusters are called “prod”: pick one")).toBeTruthy();
+  });
+
+  it("says that port-forwards connect their clusters in any case, where there are any", async () => {
+    const note = /Clusters with a port-forward that you left running are connected too/;
+    const {unmount} = render(GeneralSettings);
+    await screen.findByText("Startup Behavior");
+    expect(screen.queryByText(note)).toBeNull();
+    unmount();
+    capabilitiesStore.portForwarding = true;
+    render(GeneralSettings);
+    expect(await screen.findByText(note)).toBeTruthy();
+    capabilitiesStore.portForwarding = false;
   });
 });

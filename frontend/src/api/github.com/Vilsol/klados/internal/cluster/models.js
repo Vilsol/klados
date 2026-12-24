@@ -453,6 +453,14 @@ export class KubeContext {
              */
             this["userSourcePath"] = "";
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * Klados connected it when it started, for its port-forwards alone, and nobody has opened it yet.
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["forForwards"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }

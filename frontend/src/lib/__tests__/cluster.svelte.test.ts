@@ -1,5 +1,6 @@
-import {describe, it, expect, vi, beforeEach} from "vitest";
+import {describe, it, expect, vi, beforeEach, afterEach} from "vitest";
 import {clusterStore, ConnectionStatus} from "$lib/stores/cluster.svelte";
+import {notificationStore} from "$lib/stores/notification.svelte";
 import {connectionLabel} from "$lib/utils/connection";
 
 // Mock the binding module
@@ -637,6 +638,75 @@ describe("clusterStore", () => {
     mockedDeactivate.mockClear();
     finish();
     await vi.waitFor(() => expect(mockedDeactivate).toHaveBeenCalledWith("k1"));
+  });
+
+  describe("a cluster that klados connected for its port-forwards alone", () => {
+    const listed = (id: string, status: ConnectionStatus, more = {}) => ({id, name: id, displayName: `${id} (label)`, status, ...more});
+    const forForwards = (status: ConnectionStatus, more = {}) => listed("k1", status, {forForwards: true, ...more});
+    const waits = {kind: "credentials", message: 'waiting for the credential plugin "sso"'};
+    const says = (id: string, topic: string, data: unknown) =>
+      (mockedEventsOn.mock.calls.find((c) => c[0] === `status:${id}:${topic}`)?.[1] as unknown as (e: unknown) => void)({data});
+
+    afterEach(() => {
+      for (const n of notificationStore.notifications) {
+        notificationStore.dismiss(n.id);
+      }
+    });
+
+    it("is not opened by itself", async () => {
+      mockedListContexts.mockResolvedValue([forForwards(ConnectionStatus.StatusConnected), listed("k2", ConnectionStatus.StatusConnecting)] as never);
+      await clusterStore.loadContexts();
+      says("k1", "connection", "connected");
+      expect(clusterStore.activeContext).toBeNull();
+      says("k2", "connection", "connected");
+      expect(clusterStore.activeContext).toBe("k2");
+
+      mockedDisconnect.mockResolvedValue(undefined as never);
+      await clusterStore.disconnect("k2");
+      expect(clusterStore.activeContext).toBeNull();
+    });
+
+    it("is one like the others once the user connects it", async () => {
+      mockedListContexts.mockResolvedValue([forForwards(ConnectionStatus.StatusError)] as never);
+      await clusterStore.loadContexts();
+      mockedConnect.mockResolvedValue(undefined as never);
+      mockedListContexts.mockResolvedValue([listed("k1", ConnectionStatus.StatusConnecting)] as never);
+      await clusterStore.connect("k1");
+      says("k1", "connection", "connected");
+      expect(clusterStore.activeContext).toBe("k1");
+    });
+
+    it("says that it waits for a login, and why, for as long as it does", async () => {
+      mockedListContexts.mockResolvedValue([
+        forForwards(ConnectionStatus.StatusConnecting, {problem: waits}),
+        listed("k2", ConnectionStatus.StatusConnecting, {problem: waits}),
+      ] as never);
+      await clusterStore.loadContexts();
+      says("k1", "problem", waits);
+      const messages = () => notificationStore.notifications.map((n) => n.message);
+      expect(messages()).toEqual([
+        'k1 (label): waiting for the credential plugin "sso". Klados connects to it for the port-forwards that you left running; a login may be open in the browser.',
+      ]);
+      says("k1", "problem", {kind: "credentials", message: "sso failed"});
+      expect(messages()).toHaveLength(1);
+      expect(messages()[0]).toContain("sso failed");
+      says("k1", "problem", null);
+      expect(messages()).toEqual([]);
+
+      says("k1", "problem", waits);
+      expect(messages()).toHaveLength(1);
+      await clusterStore.setActiveContext("k1");
+      expect(messages()).toEqual([]);
+      says("k1", "problem", waits);
+      expect(messages()).toEqual([]);
+    });
+
+    it("says nothing in a pop-out", async () => {
+      (clusterStore as unknown as {popout: boolean}).popout = true;
+      mockedListContexts.mockResolvedValue([forForwards(ConnectionStatus.StatusConnecting, {problem: waits})] as never);
+      await clusterStore.loadContexts();
+      expect(notificationStore.notifications).toEqual([]);
+    });
   });
 
   it("reconnect of the active context reopens the namespace view", async () => {

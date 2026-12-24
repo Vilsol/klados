@@ -103,7 +103,7 @@
 
   async function pullForConnectedContexts() {
     for (const ctx of clusterStore.contexts) {
-      if (ctx.status !== ConnectionStatus.StatusConnected) continue;
+      if (ctx.status !== ConnectionStatus.StatusConnected || ctx.forForwards) continue;
       try {
         const orphans = (await TriggerOrphanScan(ctx.id)) as OrphanPodDTO[];
         if (orphans && orphans.length > 0) {
