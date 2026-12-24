@@ -424,7 +424,7 @@ sb() { env -u KUBECONFIG -u DISPLAY -u WAYLAND_DISPLAY HOME="$sandbox" XDG_CONFI
   DBUS_SESSION_BUS_ADDRESS="unix:path=$sandbox/no-bus" "$@"; }
 sb go test -race -timeout 10m ./internal/ui/...
 cd internal/native
-sb go test -race -timeout 10m -modfile "$(./gogui.sh)" ./...
+sb go test -race -timeout 20m -modfile "$(./gogui.sh)" ./... # ./app alone takes ten on a busy machine
 # 100,000 pods, which would take the race detector minutes; as native:build
 # does it, without cgo, so little is compiled again.
 CGO_ENABLED=0 sb go test -timeout 5m -modfile "$(./gogui.sh)" -run '^TestChecks1To5$' ./app
