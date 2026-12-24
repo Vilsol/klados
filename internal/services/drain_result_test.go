@@ -104,8 +104,10 @@ func budget() error {
 func (b *drainBench) run(t *testing.T) DrainReport {
 	t.Helper()
 	testza.AssertNoError(t, b.svc.StartDrain("ctx", "node1"))
-	for b.svc.IsActive("ctx", "node1") {
-		time.Sleep(100 * time.Millisecond)
+	for late := time.Now().Add(time.Hour); b.svc.IsActive("ctx", "node1"); time.Sleep(100 * time.Millisecond) {
+		if time.Now().After(late) {
+			t.Fatal("the drain has not ended in an hour")
+		}
 	}
 	return b.report(t)
 }

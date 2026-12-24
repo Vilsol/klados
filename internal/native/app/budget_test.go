@@ -69,6 +69,9 @@ func TestBudget_List(t *testing.T) {
 			from := time.Now()
 			r.sh.OpenObject(id)
 			for r.page == nil || r.page.o.ID != id || r.held.page != nil || !settled(r.tab()) {
+				if time.Since(from) > patience {
+					t.Fatalf("waited in vain for the %s of %s", tab, id)
+				}
 				if !r.w.FrameFn() {
 					time.Sleep(50 * time.Microsecond)
 				}
