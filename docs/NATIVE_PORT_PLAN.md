@@ -2407,7 +2407,7 @@ state and warnings of the last hour, nodes, capacity, use over time, control pla
 | N7.1 | **Done**, but for plugin commands (N7.13). Command palette (contexts by display name, kinds, actions, plugin commands) | 2 |
 | N7.2 | **Done.** Shortcut registry with focus modes, help dialog, keybinding settings | 1 |
 | N7.3 | **Done.** Settings: general and appearance (theme, accent, font size, container colours) | 1 |
-| N7.4 | **Done**, but for the display name, which nothing uses. Settings: cluster (read-only, realtime loading, Prometheus, favourites, remove a kubeconfig) | N2.1 |
+| N7.4 | **Done**. Settings: cluster (read-only, realtime loading, Prometheus, favourites, remove a kubeconfig) | N2.1 |
 | N7.5 | **Done**, but for lists with klados' columns instead of a plugin's (N7.6). Settings: columns, filters, volume browser, cluster list | N2.4, N2.9 |
 | N7.6 | Plugin management page. **Done** (7.10.3) | 1 |
 | N7.7 | **Done** (7.10.2), also for plugins that have only a schema. Plugin settings through the `settings` slot | plugin UI T32 |
@@ -2570,11 +2570,8 @@ holds here alone. **Decision** on what that means for a client that never writes
 - The desktop app has it still and asks for itself. To reverse all this once this client
   owns `config.json`: drop the choices, and the same calls write the file.
 
-**Missing**, against the web app: the display name
-of a cluster, which the web app keeps and nothing uses; WebGL for the terminal, which
-there is none of here; traffic of a port-forward, which the web app does not have either.
-**Differs**: “At the start” is obeyed here, while the desktop app keeps
-`startupBehavior` and does not read it. The theme of an open dialog stays until it closes.
+**Missing**, against the web app: WebGL for the terminal, which there is none of here;
+traffic of a port-forward, which the web app does not have either. **Differs**: The theme of an open dialog stays until it closes.
 
 **Gate.** All 55 H checks green (they are: `NATIVE_PARITY.md`); every route, panel and dialog of section 2 has
 a native counterpart or a recorded reason not to.

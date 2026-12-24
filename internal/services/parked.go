@@ -48,6 +48,7 @@ func (a *AppService) wireContextState(extraPaths []string) {
 	a.migrateContextState()
 	a.splitSkipTLSVerify()
 	a.FollowTLSVerify()
+	a.clusterMgr.RefreshNames() // those that the settings had under names
 	a.clusterMgr.OnLoad(func() { a.settleContextState(false) })
 }
 

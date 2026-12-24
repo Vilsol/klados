@@ -324,7 +324,7 @@ func TestMigration_SkipTLSVerify(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer cancel()
 
-			type listed struct{ ID, Name, Unverified string }
+			type listed struct{ ID, Name, DisplayName, Unverified string }
 			run := func(spec string) (contexts map[string]listed, notice string, clusters kladosv1connect.ClusterServiceClient, stop func()) {
 				s := startSpec(t, bin, state, spec)
 				clusters = kladosv1connect.NewClusterServiceClient(s.client())
@@ -340,7 +340,7 @@ func TestMigration_SkipTLSVerify(t *testing.T) {
 			}
 			contexts, notice, clusters, stop := run("pods=20,churn=0,tls=true")
 			testza.AssertEqual(t, "settings", contexts[fakeContext].Unverified)
-			testza.AssertContains(t, notice, "does not check the certificate of "+fakeContext)
+			testza.AssertContains(t, notice, "does not check the certificate of "+contexts[fakeContext].DisplayName)
 			file := readJSON(t, cfgPath)
 			testza.AssertNil(t, file["insecureSkipTLSVerify"])
 			testza.AssertEqual(t, true, decode[map[string]map[string]any](t, file["clusters"])[contexts[fakeContext].ID]["insecureSkipTLSVerify"])

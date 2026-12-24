@@ -17,6 +17,7 @@ What klados has (`[x]`) and what is planned (`[ ]`), for the web UI: the desktop
 - [x] `MVP` Multi-cluster support — add/remove/switch clusters
 - [x] `MVP` Kubeconfig auto-detection (~/.kube/config, KUBECONFIG env)
 - [x] `MVP` Kubeconfig manual import (file picker, paste)
+- [x] `v2` Names of your own for clusters
 - [x] `MVP` Cluster connection status indicators (connected, degraded, unreachable)
 - [x] `v2` Cluster health overview (API server health, component statuses)
 - [x] `MVP` Cluster metadata display (version, platform, provider detection)

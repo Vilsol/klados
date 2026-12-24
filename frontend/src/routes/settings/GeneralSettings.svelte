@@ -191,7 +191,7 @@
       >
       <span class="text-sm text-fg">Use WebGL renderer for terminal</span>
     </label>
-    <p class="text-sm text-muted-foreground mt-1">May improve performance for terminal output. Requires restart.</p>
+    <p class="text-sm text-muted-foreground mt-1">May make output faster. Without WebGL2 the terminal is drawn as before.</p>
   </div>
 
   <div>

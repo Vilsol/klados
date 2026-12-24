@@ -33,7 +33,7 @@ func TestSession_ReadersRaceWriters(t *testing.T) {
 		wg.Go(func() {
 			for j := range 20 {
 				_ = svc.SwitchNamespace(fmt.Sprintf("ctx-%d-%d", i, j), "kube-system")
-				appSvc.SaveUIState([]session.TabState{{GVR: "core.v1.pods"}}, j, j%2 == 0, 12, 200)
+				appSvc.SaveUIState(j%2 == 0, 12, 200)
 				appSvc.SetLastActiveContext(fmt.Sprintf("ctx-%d", j))
 			}
 		})

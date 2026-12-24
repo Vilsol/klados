@@ -3,7 +3,6 @@
   import Sidebar from "./Sidebar.svelte";
   import ConnectionProblemBar from "./ConnectionProblemBar.svelte";
   import TLSNoticeBar from "./TLSNoticeBar.svelte";
-  import {TabBar} from "@klados/ui";
   import type {Snippet} from "svelte";
   import {slotRegistry} from "$lib/plugins/slots.svelte.js";
   import PluginWidgets from "$lib/plugins/PluginWidgets.svelte";
@@ -29,7 +28,6 @@
     <Sidebar />
     <div class="flex flex-col flex-1 overflow-hidden">
       <main id="main-content" class="flex flex-col flex-1 overflow-hidden min-h-[100px]" tabindex="-1">
-        <TabBar />
         <div class="flex-1 overflow-hidden">{@render children()}</div>
       </main>
       {#if bottomPanelStore.hasVisibleTabs && !bottomPanelStore.collapsed}

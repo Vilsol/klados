@@ -70,7 +70,7 @@ func TestSplitSkipTLSVerify(t *testing.T) {
 		},
 		{
 			name: "on, in a file from before context ids", cfg: `"insecureSkipTLSVerify":true,"clusters":{"a":{"displayName":"A"}}`, a: kubeconfig("a"), b: kubeconfig("b"),
-			skipped: []string{"a by settings", "b by settings"}, notice: []string{"does not check the certificate of a, b."},
+			skipped: []string{"a by settings", "b by settings"}, notice: []string{"does not check the certificate of A, b."},
 		},
 		{
 			name: "a context that comes later is checked", cfg: `"schemaVersion":1,"insecureSkipTLSVerify":true`, a: kubeconfig("a"), b: kubeconfig("b"),

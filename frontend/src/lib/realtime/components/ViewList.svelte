@@ -70,8 +70,6 @@
     sparklineData = {},
     sparklineColumns = [],
     onSparklineToggle,
-    restoreOffset = 0,
-    onoffset,
     scrollCap,
     bulkPost,
     exporter = exportView,
@@ -91,8 +89,6 @@
     sparklineData?: Record<string, MetricResult[]>;
     sparklineColumns?: string[];
     onSparklineToggle?: (columns: string[]) => void;
-    restoreOffset?: number;
-    onoffset?: (virtualOffset: number) => void;
     scrollCap?: number;
     bulkPost?: Post;
     exporter?: (queryJson: string, format: ExportFormat) => Promise<void>;
@@ -510,8 +506,6 @@
   emptyMessage={hasFilters ? "No resources match these filters" : "No resources found"}
   {prefixGridCols}
   {suffixGridCols}
-  {restoreOffset}
-  {onoffset}
   {scrollCap}
   selectedRow={(row) => row.uid === selectedUid}
   onrowclick={onselect ? (row) => onselect?.(row, () => fetchObject(row), rowPreview(row)) : undefined}
