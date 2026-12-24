@@ -44,8 +44,8 @@ func (c *Config) Second() bool {
 
 // Reread takes in what the other klados saved since the last time, and says whether
 // that was anything. A value that it changed holds; what was changed here holds
-// otherwise, or if it protects more (keepProtection). With own the other one has ended: the file is this klados' from now on,
-// and gets what was changed here.
+// otherwise, or if it protects more (keepProtection). With own the other one has
+// ended: the file is this klados' from now on, and gets what was changed here.
 func (c *Config) Reread(own bool) (bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
