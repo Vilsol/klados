@@ -194,7 +194,9 @@ func (d *dialog) width(w *gui.Window) float32 {
 
 func (d *dialog) show(w *gui.Window) {
 	d.up = true
-	popup{name: cmp.Or(d.p.DialogTitle(), d.name), focus: cmp.Or(d.focus, dialogClose), pad: dialogPad, plain: true, width: d.width, view: d.view}.show(w)
+	// Its title may come after it.
+	name := func() string { return cmp.Or(d.p.DialogTitle(), d.name) }
+	popup{name: name, focus: cmp.Or(d.focus, dialogClose), pad: dialogPad, plain: true, width: d.width, view: d.view}.show(w)
 }
 
 // down takes it off the screen. The keyboard goes back to where it was.

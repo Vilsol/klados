@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"os"
@@ -379,6 +380,24 @@ func TestAUserAtADialogOfATemplate(t *testing.T) {
 		u.misses("dialog", "…")
 		u.sees("group", "Events of Pod "+pod(0))
 	})
+}
+
+// A dialog that opens before its template came has the title for its name once it is
+// there, and the keyboard at its first field.
+func TestADialogThatComesLate(t *testing.T) {
+	u, _ := templated(t, true, dialogTab)
+	h := u.point("button", "Annotate")
+	u.w.EventFn(&gui.Event{Type: gui.EventMouseDown, MouseButton: gui.MouseLeft, MouseX: h.x, MouseY: h.y})
+	u.w.EventFn(&gui.Event{Type: gui.EventMouseUp, MouseButton: gui.MouseLeft, MouseX: h.x, MouseY: h.y})
+	d := u.client.dialog
+	d.end() // nothing of what it asked for comes
+	d.since = d.since.Add(-late)
+	u.sees("dialog", "Annotate")
+	u.sees("text", "Loading…")
+	d.ctx, d.end = context.WithCancel(u.client.ctx)
+	d.open()
+	u.sees("dialog", "Annotate "+pod(0))
+	u.isAt("textbox", "Text")
 }
 
 // The object goes while its dialog is open.
