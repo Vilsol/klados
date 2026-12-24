@@ -316,8 +316,9 @@ this running whenever klados runs". The manager reconciles toward it:
   (`Manager.DropGone`): those with the status `target-gone`, for which the
   cluster says once more, within two seconds, that it has no such pod, or that it
   ended. All of them go in one write of `config.json`, which replaces the file as
-  a whole, so that a crash or a kill leaves the old file or the new one. What
-  stays: a forward of a Service, a workload or a StatefulSet's pod; one whose pod
+  a whole, so that a crash or a kill leaves the old file or the new one; what was
+  not removed then is at the next quit. A signal (SIGTERM at a logout, SIGINT) is a
+  quit like any other. What stays: a forward of a Service, a workload or a StatefulSet's pod; one whose pod
   was replaced by one of the same name, or is just being deleted; one whose cluster
   does not answer, or for which something else than the API server answers 404; and
   one that the user stopped.
