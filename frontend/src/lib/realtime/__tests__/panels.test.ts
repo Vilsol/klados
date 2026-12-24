@@ -267,6 +267,25 @@ describe("PanelStore", () => {
     await s.waitFor("closePanel");
   });
 
+  it("has the forms sent again to a new panel of the same object, and never to that of another", async () => {
+    const {server, client} = setup();
+    const s = await server.session(0);
+    s.welcome(45, PANELS);
+    await tick();
+    const store = new PanelStore(client);
+    const again = vi.fn();
+    store.onReopened(again);
+    store.open(storeTarget);
+    expect(again).not.toHaveBeenCalled();
+    store.close();
+    store.open({...storeTarget});
+    expect(again).toHaveBeenCalledTimes(1);
+    store.open({...storeTarget, object: {...storeTarget.object, gvr: "core.v1.nodes", name: "worker-b"}});
+    store.open({...storeTarget, params: {n: 1}});
+    expect(again).toHaveBeenCalledTimes(1);
+    store.close();
+  });
+
   it("parses only models that name their version, slot and template", () => {
     const enc = (v: unknown) => new TextEncoder().encode(JSON.stringify(v));
     expect(() => parsePanelModel(enc({slot: "a", template: "b"}))).toThrow("model version");
