@@ -164,14 +164,17 @@ func (f *File) say(level slog.Level, msg string, args ...any) error {
 }
 
 // private is what klados does not log itself, but errors and libraries may quote:
-// credentials in an address (client-go, for a proxy-url it cannot parse; the token
-// of the window's own URL), a password that YAML took for an alias, an object that
-// lacks its kind, and the values that Helm merges
-// (pkg/chart/common/util/coalesce.go).
-var private = regexp.MustCompile(`(://)[^\s"\\]*(@)` +
-	`|(?i:([?&][^\s"\\=&]*(?:token|key|secret|password|auth)[^\s"\\=&]*=)[^\s"\\&]*)` +
+// credentials in an address (the token of the window's own URL, a signed address of
+// a registry), those of a proxy that net/http or client-go cannot parse, a password
+// that YAML took for an alias, an object that lacks its kind, the values that Helm
+// merges (pkg/chart/common/util/coalesce.go), and what the API server repeats of an
+// object that it refuses, such as the environment in the template of a Job, which
+// Helm logs when an upgrade fails.
+var private = regexp.MustCompile(`(://)(?:[^\s"\\]|\\+[^\s"\\])*(@)` +
+	`|(?i:([?&][^\s"\\=&]*(?:token|key|secret|password|auth|sig)[^\s"\\=&]*=)[^\s"\\&]*)` +
 	`|(unknown anchor ')[^']*(')` +
-	`|(Object '(?:Kind|apiVersion)' is missing in '|warning: (?:cannot overwrite table with non table|destination) for [^(]*\().*`)
+	`|(Object '(?:Kind|apiVersion)' is missing in '|warning: (?:cannot overwrite table with non table|destination) for [^(]*\(` +
+	`|invalid (?:'proxy-url'|proxy address) |Invalid value: [\w.*&\[\]]*\{|core\.\w+\{|valueUnstructured\{).*`)
 
 type scrubbed struct{ io.WriteCloser }
 
