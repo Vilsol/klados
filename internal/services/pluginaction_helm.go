@@ -92,7 +92,7 @@ func (f appFunctions) helmFailed(ctx context.Context, c plugin.DataCall) (any, e
 		return nil, &plugin.DataError{Message: "there is no Helm"}
 	}
 	failed, err := f.s.helm.failed(cluster.ReadsOnly(cluster.FailFast(ctx)), c.Context)
-	if err != nil {
+	if err != nil && !apierrors.IsForbidden(err) { // who may not read Secrets is told nothing here
 		return nil, &plugin.DataError{Message: plainLine(objectError(err, "the Secrets of Helm releases").Error(), 300)}
 	}
 	count, names := 0, []string{}

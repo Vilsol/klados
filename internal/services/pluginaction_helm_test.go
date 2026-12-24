@@ -254,6 +254,10 @@ func TestHelmFailed(t *testing.T) {
 	testza.AssertEqual(t, 0.0, d["count"])
 	h.release(4, common.StatusDeployed, helmSecond, nil)
 	testza.AssertEqual(t, []helmName{}, failed())
+	h.cluster.Forbid(synthetic.GVRSecrets, true)
+	d, err = h.data("helmFailed", nil)
+	testza.AssertNoError(t, err)
+	testza.AssertEqual(t, 0.0, d["count"])
 }
 
 func TestHelmTab_DamagedSecret(t *testing.T) {
