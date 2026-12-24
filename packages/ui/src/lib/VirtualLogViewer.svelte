@@ -1,13 +1,17 @@
 <script lang="ts">
   import { createVirtualizer } from '@tanstack/svelte-virtual'
   import type { SvelteVirtualizer } from '@tanstack/svelte-virtual'
-  import { untrack } from 'svelte'
+  import { tick, untrack } from 'svelte'
   import { AnsiUp } from 'ansi_up'
   import stripAnsi from 'strip-ansi'
+  import type { LogLine } from './logLines'
   import { textRegion } from './textRegion'
 
-  let { lines, eofReached = false, lost = false, eofHistory = false, historyLoading = false, historyError = '', droppedLines = 0, maxLines = 0, showTimestamps = false, onLoadHistory, fontSize = 13 }: {
-    lines: string[]
+  let { lines, prefix, eofReached = false, lost = false, eofHistory = false, historyLoading = false, historyError = '', droppedLines = 0, maxLines = 0, showTimestamps = false, onLoadHistory, fontSize = 13 }: {
+    /** A new array whenever they change. A line may come anywhere, and go at the start. */
+    lines: LogLine[]
+    /** What stands before a line, in which colour. */
+    prefix?: (line: LogLine) => { text: string; color?: string }[]
     eofReached?: boolean
     /** The connection went away before the end of the log. */
     lost?: boolean
@@ -20,8 +24,6 @@
     onLoadHistory?: () => void
     fontSize?: number
   } = $props()
-
-  const TS_RE = /^(\d{4}-\d{2}-\d{2}T[\d:.]+(?:Z|[+-]\d{2}:\d{2})) /
 
   function esc(s: string): string {
     return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
@@ -114,49 +116,47 @@
     return `<span class="hl-k">${esc(host)}</span> <span class="hl-p">${esc(ident)} ${esc(user)}</span> <span class="hl-p">${esc(ts)}</span> &quot;${reqHtml}&quot; <span class="${sc2}">${status}</span> <span class="hl-num">${esc(bytes)}</span>${esc(rest)}`
   }
 
+  // Each line begins without a colour: the one before may be another container's.
+  function ansiHTML(content: string): string {
+    const up = new AnsiUp()
+    up.use_classes = true
+    return up.ansi_to_html(content)
+  }
+
   function renderLine(content: string, plain: string): string {
-    if (content !== plain) return ansiUp.ansi_to_html(content)
+    if (content !== plain) return ansiHTML(content)
     const fmt = detectFormat(plain)
     if (fmt === 'json') return highlightJSON(plain)
     if (fmt === 'logfmt') return highlightLogfmt(plain)
     if (fmt === 'klog') return highlightKlog(plain)
     if (fmt === 'clf') return highlightCLF(plain)
-    return ansiUp.ansi_to_html(content)
+    return ansiHTML(content)
   }
 
-  interface ProcessedLine { html: string; plain: string; ts?: string }
-  let processedLines: ProcessedLine[] = $state([])
-  let ansiUp = new AnsiUp()
+  // Made for the lines that are looked at.
+  const plains = new WeakMap<LogLine, string>()
+  function plainOf(line: LogLine): string {
+    let plain = plains.get(line)
+    if (plain === undefined) plains.set(line, (plain = stripAnsi(line.text)))
+    return plain
+  }
+  const htmls = new WeakMap<LogLine, string>()
+  function htmlOf(line: LogLine): string {
+    let html = htmls.get(line)
+    if (html === undefined) {
+      html = line.note ? esc(line.text) : renderLine(line.text, plainOf(line))
+      htmls.set(line, html)
+    }
+    return html
+  }
+
+  const wholeText = (line: LogLine) => (prefix?.(line) ?? []).map((p) => p.text).join('') + plainOf(line)
 
   let sticky = $state(true)
-  let appliedDrop = 0
 
   function setSticky(val: boolean) {
     sticky = val
   }
-
-  $effect(() => {
-    if (droppedLines < appliedDrop) {
-      processedLines = []
-      appliedDrop = droppedLines
-    } else if (droppedLines > appliedDrop) {
-      processedLines.splice(0, droppedLines - appliedDrop)
-      appliedDrop = droppedLines
-    }
-    if (lines.length < processedLines.length) {
-      processedLines = []
-      ansiUp = new AnsiUp()
-      ansiUp.use_classes = true
-      setSticky(true)
-    }
-    while (processedLines.length < lines.length) {
-      const raw = lines[processedLines.length]
-      const m = TS_RE.exec(raw)
-      const content = m ? raw.slice(m[0].length) : raw
-      const plain = stripAnsi(content)
-      processedLines.push({ html: renderLine(content, plain), plain, ts: m?.[1] })
-    }
-  })
 
   let searchQuery = $state('')
   let debouncedQuery = $state('')
@@ -196,18 +196,21 @@
     try { new RegExp(debouncedQuery); return false } catch { return true }
   })())
 
-  const matchIndices = $derived(
-    searchPattern
-      ? processedLines.reduce<number[]>((acc, l, i) => {
-          if (searchPattern.test(l.plain)) acc.push(i)
-          return acc
-        }, [])
-      : []
-  )
-
-  const matchSet = $derived(new Set(matchIndices))
-  const visibleIndices = $derived(filterMode && searchPattern ? matchIndices : null)
-  const visibleCount = $derived(visibleIndices ? visibleIndices.length : processedLines.length)
+  // What the pattern was found in, so that a new line does not have all looked at again.
+  const hits = $derived.by(() => {
+    void searchPattern
+    void prefix
+    return new WeakMap<LogLine, boolean>()
+  })
+  function isHit(line: LogLine): boolean {
+    if (!searchPattern) return false
+    let hit = hits.get(line)
+    if (hit === undefined) hits.set(line, (hit = searchPattern.test(wholeText(line))))
+    return hit
+  }
+  const matches = $derived(searchPattern ? lines.filter(isHit) : [])
+  const filtered = $derived(filterMode && !!searchPattern)
+  const rows = $derived(filtered ? matches : lines)
 
   const rowHeight = $derived(Math.round(fontSize * 1.5))
 
@@ -235,12 +238,30 @@
     })
   }
 
-  // Keep virtualizer in sync with count + wrap mode + font size
+  // Keep virtualizer in sync with the rows + wrap mode + font size. What the user looks at
+  // stays in its place when rows come or go before it.
+  let shown: LogLine[] = []
   $effect(() => {
-    const count = visibleCount
+    const now = rows
     const _wrap = wrap
     const rh = rowHeight
-    untrack(() => updateVirtOptions(count, rh))
+    untrack(() => {
+      const top = sticky || !scrollEl ? undefined : virt?.getVirtualItemForOffset(scrollEl.scrollTop)?.index
+      const line = top === undefined ? undefined : shown[top]
+      const moved = line && now !== shown ? now.indexOf(line) - (top as number) : 0
+      const gone = line && now[(top as number) + moved] !== line
+      shown = now
+      updateVirtOptions(now.length, rh)
+      if (moved !== 0 && !gone && scrollEl) {
+        const to = scrollEl.scrollTop + moved * rh
+        // The room for the rows is there after the next update of the page.
+        void tick().then(() => {
+          if (!scrollEl) return
+          programmaticScroll = true
+          scrollEl.scrollTop = to
+        })
+      }
+    })
   })
 
   // Svelte action: triggers measureElement on each row (needed for variable-height wrap mode)
@@ -312,31 +333,9 @@
     }
   }
 
-  export function prependLines(batch: string[]) {
-    const batchUp = new AnsiUp()
-    batchUp.use_classes = true
-    const processed: ProcessedLine[] = batch.map(raw => {
-      const m = TS_RE.exec(raw)
-      const content = m ? raw.slice(m[0].length) : raw
-      const plain = stripAnsi(content)
-      return { html: renderLine(content, plain), plain, ts: m?.[1] }
-    })
-
-    const firstVisibleIndex = $virtualizerStore.getVirtualItems()[0]?.index ?? 0
-    wheelScrollCount = 0
-
-    processedLines = [...processed, ...processedLines]
-
-    // Synchronously update virtualizer count and restore scroll position before
-    // the browser paints — eliminates the flash from layout/paint at wrong offset
-    programmaticScroll = true
-    updateVirtOptions(processedLines.length, rowHeight)
-    virt?.scrollToIndex(firstVisibleIndex + batch.length, { align: 'start' })
-  }
-
-  export function scrollToLine(index: number, _align: 'start' | 'end' = 'start') {
+  function scrollToMatch() {
     setSticky(false)
-    virt?.scrollToIndex(index, { align: 'start' })
+    virt?.scrollToIndex(rows.indexOf(matches[matchCursor]), { align: 'start' })
   }
 
   export function scrollToTop() {
@@ -359,12 +358,7 @@
   // Auto-tail: batched via rAF
   let tailRaf: number | null = null
   $effect(() => {
-    const count = processedLines.length
-    if (!sticky || count === 0 || !scrollEl) return
-    if (filterMode && searchPattern) {
-      const lastIdx = count - 1
-      if (!searchPattern.test(processedLines[lastIdx]?.plain ?? '')) return
-    }
+    if (!sticky || rows.length === 0 || !scrollEl) return
     untrack(() => {
       if (tailRaf !== null) cancelAnimationFrame(tailRaf)
       tailRaf = requestAnimationFrame(() => {
@@ -406,21 +400,19 @@
   }
 
   $effect(() => {
-    if (matchCursor >= matchIndices.length) matchCursor = 0
+    if (matchCursor >= matches.length) matchCursor = 0
   })
 
   function findNext() {
-    if (!matchIndices.length) return
-    matchCursor = (matchCursor + 1) % matchIndices.length
-    setSticky(false)
-    scrollToLine(matchIndices[matchCursor], 'start')
+    if (!matches.length) return
+    matchCursor = (matchCursor + 1) % matches.length
+    scrollToMatch()
   }
 
   function findPrev() {
-    if (!matchIndices.length) return
-    matchCursor = (matchCursor - 1 + matchIndices.length) % matchIndices.length
-    setSticky(false)
-    scrollToLine(matchIndices[matchCursor], 'start')
+    if (!matches.length) return
+    matchCursor = (matchCursor - 1 + matches.length) % matches.length
+    scrollToMatch()
   }
 
   function onSearchKey(e: KeyboardEvent) {
@@ -450,24 +442,20 @@
     }
   }
 
+  const textOf = (line: LogLine) => (showTimestamps && line.time ? line.time + ' ' : '') + wholeText(line)
+
   function onCopy(e: ClipboardEvent) {
     const sel = window.getSelection()
     if (!sel || sel.isCollapsed || !e.clipboardData) return
-    const rows = Array.from(scrollEl?.querySelectorAll('[data-index]') ?? [])
-    const selected = rows.filter(r => sel.containsNode(r, true))
+    const selected = Array.from(scrollEl?.querySelectorAll('[data-index]') ?? []).filter(r => sel.containsNode(r, true))
     if (selected.length === 0) return
-    const text = selected.map(r => {
-      const idx = parseInt(r.getAttribute('data-index') ?? '0', 10)
-      const pl = processedLines[idx]
-      if (!pl) return ''
-      return (showTimestamps && pl.ts ? pl.ts + ' ' : '') + pl.plain
-    }).join('\n')
+    const text = selected.map((r) => rows[Number(r.getAttribute('data-index'))]).filter((l) => l).map(textOf).join('\n')
     e.clipboardData.setData('text/plain', text)
     e.preventDefault()
   }
 
   export function visibleText(): string {
-    return processedLines.map(l => (showTimestamps && l.ts ? l.ts + ' ' : '') + l.plain).join('\n')
+    return lines.map(textOf).join('\n')
   }
 </script>
 
@@ -500,7 +488,7 @@
     >.*</button>
     <button onclick={findPrev} class="text-xs text-muted hover:text-fg px-1.5 py-1" title="Previous match" aria-label="Previous match">↑</button>
     <span class="text-xs text-muted tabular-nums select-none min-w-[3rem] text-center" aria-live="polite">
-      {matchIndices.length === 0 ? '0 / 0' : `${matchCursor + 1} / ${matchIndices.length}`}
+      {matches.length === 0 ? '0 / 0' : `${matchCursor + 1} / ${matches.length}`}
     </span>
     <button onclick={findNext} class="text-xs text-muted hover:text-fg px-1.5 py-1" title="Next match" aria-label="Next match">↓</button>
 
@@ -562,31 +550,30 @@
 
     <div style:height="{$virtualizerStore.getTotalSize()}px" class="relative">
       {#each $virtualizerStore.getVirtualItems() as row (row.index)}
-        {@const lineIdx = visibleIndices ? visibleIndices[row.index] : row.index}
-        {@const line = processedLines[lineIdx]}
+        {@const line = rows[row.index]}
         {#if line}
           <div
-            data-index={lineIdx}
+            data-index={row.index}
             use:measureEl
-            use:markMatches={{ pattern: searchPattern, isCurrent: matchIndices[matchCursor] === lineIdx }}
+            use:markMatches={{ pattern: searchPattern, isCurrent: matches[matchCursor] === line }}
             style:position="absolute"
             style:top="0"
             style:left="0"
             style:min-width="100%"
             style:width="max-content"
             style:transform="translateY({row.start}px)"
-            class="log-row px-3 py-0 {highlight ? levelClass(line.plain) : ''} {!filterMode && matchSet.has(lineIdx) ? 'has-match' : ''}"
+            class="log-row px-3 py-0 {line.note ? 'italic text-muted' : highlight ? levelClass(plainOf(line)) : ''} {!filterMode && isHit(line) ? 'has-match' : ''}"
             style:line-height="{rowHeight}px"
             class:whitespace-pre={!wrap}
             class:whitespace-pre-wrap={wrap}
             class:break-all={wrap}
           >
-            {#if showTimestamps && line.ts}<span class="text-muted mr-2 select-none">{line.ts}</span>{/if}{@html line.html}
+            {#if showTimestamps && line.time}<span class="text-muted mr-2 select-none">{line.time}</span>{/if}{#each prefix?.(line) ?? [] as p}<span style:color={p.color}>{p.text}</span>{/each}{@html htmlOf(line)}
           </div>
         {/if}
       {/each}
     </div>
-    {#if !sticky && processedLines.length > 0}
+    {#if !sticky && lines.length > 0}
       <div class="sticky bottom-3 flex justify-end pr-4 pointer-events-none" style:height="0">
         <button
           type="button"
@@ -604,10 +591,10 @@
   <!-- Footer -->
   <div class="flex items-center px-3 py-1 border-t border-border bg-surface shrink-0">
     <span class="text-xs text-muted">
-      {#if filterMode && searchPattern}
-        {matchIndices.length.toLocaleString()} / {processedLines.length.toLocaleString()} lines{eofReached || lost ? '' : ' (live)'}
+      {#if filtered}
+        {matches.length.toLocaleString()} / {lines.length.toLocaleString()} lines{eofReached || lost ? '' : ' (live)'}
       {:else}
-        {processedLines.length.toLocaleString()} lines{eofReached || lost ? '' : ' (live)'}
+        {lines.length.toLocaleString()} lines{eofReached || lost ? '' : ' (live)'}
       {/if}
     </span>
     {#if droppedLines > 0}

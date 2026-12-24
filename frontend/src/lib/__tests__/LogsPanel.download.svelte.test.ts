@@ -1,19 +1,6 @@
 import {describe, it, expect, vi, beforeEach, afterEach} from "vitest";
 import {render, screen, waitFor, cleanup, fireEvent} from "@testing-library/svelte";
 
-vi.mock("$api/github.com/Vilsol/klados/internal/services/logservice.js", () => ({
-  StartLogStream: vi.fn().mockResolvedValue("stream-1"),
-  StopLogStream: vi.fn().mockResolvedValue(undefined),
-}));
-
-vi.mock("$api/github.com/Vilsol/klados/internal/logs/models.js", () => ({
-  LogOptions: class LogOptions {
-    constructor(opts: unknown) {
-      Object.assign(this, opts);
-    }
-  },
-}));
-
 vi.mock("$api/github.com/Vilsol/klados/internal/services/appservice.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   GetCapabilities: vi.fn(() => new Promise(() => {})),
@@ -22,25 +9,7 @@ vi.mock("$api/github.com/Vilsol/klados/internal/services/appservice.js", async (
 import LogsPanel from "$lib/components/panels/LogsPanel.svelte";
 import {capabilitiesStore} from "$lib/stores/capabilities.svelte";
 import {notificationStore} from "$lib/stores/notification.svelte";
-
-class FakeWebSocket {
-  static OPEN = 1;
-  static instances: FakeWebSocket[] = [];
-  readyState = 1;
-  binaryType = "blob";
-  onmessage: ((e: {data: unknown}) => void) | null = null;
-  onerror: (() => void) | null = null;
-
-  constructor(public url: string) {
-    FakeWebSocket.instances.push(this);
-  }
-
-  send() {}
-
-  close() {
-    this.readyState = 3;
-  }
-}
+import {LogsSocket, written} from "$lib/logs/__tests__/socket";
 
 const pod = {
   spec: {containers: [{name: "app"}]},
@@ -69,8 +38,8 @@ function lastRequest(): {url: URL; init: RequestInit} {
 
 describe("LogsPanel downloads", () => {
   beforeEach(() => {
-    FakeWebSocket.instances = [];
-    vi.stubGlobal("WebSocket", FakeWebSocket);
+    LogsSocket.all = [];
+    vi.stubGlobal("WebSocket", LogsSocket);
     vi.stubGlobal("fetch", fetchMock);
     fetchMock.mockReset();
     notificationStore.notifications = [];
@@ -151,9 +120,7 @@ describe("LogsPanel downloads", () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify({path: "/home/me/visible.log"}), {status: 200}));
     renderPanel();
 
-    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
-    const data = new TextEncoder().encode("2026-01-01T00:00:00Z first ✓\n2026-01-01T00:00:01Z second\n");
-    FakeWebSocket.instances[0].onmessage?.({data: data.buffer});
+    LogsSocket.last.say(written("app", "first ✓", "second"));
     await waitFor(() => expect(screen.getByText(/2 lines/)).toBeTruthy());
 
     await choose("Visible");

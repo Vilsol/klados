@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { VirtualLogViewer } from '@klados/ui'
+  import { parseLogLine, VirtualLogViewer } from '@klados/ui'
 
   let {
     lineCount = 20,
@@ -28,7 +28,7 @@
       if (i % 4 === 1) return `${prefix}INFO request completed method=GET path=/health status=200 duration=2ms${targetWord}${tail}`
       if (i % 4 === 2) return `${prefix}{"level":"info","msg":"processed event","id":"evt-${i}","ts":"${new Date().toISOString()}"${manyMatches ? ',"tag":"target"' : ''}}${tail}`
       return `${prefix}DEBUG cache hit key=user:${i} ttl=300s${targetWord}${tail}`
-    }),
+    }).map(parseLogLine),
   )
 </script>
 

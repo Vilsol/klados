@@ -1,40 +1,14 @@
-import {describe, it, expect, vi, beforeEach} from "vitest";
-import {render, screen, waitFor} from "@testing-library/svelte";
-
-const {mockStartLogStream, mockStopLogStream} = vi.hoisted(() => ({
-  mockStartLogStream: vi.fn().mockResolvedValue("stream-id-123"),
-  mockStopLogStream: vi.fn().mockResolvedValue(undefined),
-}));
-
-vi.mock("$api/github.com/Vilsol/klados/internal/services/logservice.js", () => ({
-  StartLogStream: mockStartLogStream,
-  StopLogStream: mockStopLogStream,
-}));
-
-vi.mock("$api/github.com/Vilsol/klados/internal/logs/models.js", () => ({
-  LogOptions: class LogOptions {
-    constructor(opts: unknown) {
-      Object.assign(this, opts);
-    }
-  },
-  Streamer: class Streamer {
-    static createFrom(source: unknown) {
-      return source;
-    }
-  },
-}));
-
-vi.mock("$lib/stores/streaming.svelte", () => ({
-  streamingStore: {config: {port: 9999, token: "test-token"}},
-}));
+import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+import {fireEvent, render, screen, waitFor} from "@testing-library/svelte";
+import {LogsSocket, written} from "$lib/logs/__tests__/socket";
 
 // Capture the props object Svelte hands the Combobox. `bind:value` installs a
 // real setter on it, so assigning through the capture simulates the user
 // picking an option without rendering the actual widget.
 const {comboboxProps} = vi.hoisted(() => ({comboboxProps: {current: null as Record<string, unknown> | null}}));
 
-vi.mock("@klados/ui", () => ({
-  LogViewer: vi.fn(),
+vi.mock("@klados/ui", async (original) => ({
+  ...(await original<Record<string, unknown>>()),
   Combobox: vi.fn((_anchor: unknown, props: Record<string, unknown>) => {
     comboboxProps.current = props;
   }),
@@ -44,9 +18,6 @@ import LogsPanel from "$lib/components/panels/LogsPanel.svelte";
 import LogsPanelHarness from "./LogsPanelHarness.svelte";
 import PodPanelGoneHarness from "./PodPanelGoneHarness.svelte";
 
-// A running pod: LogsPanel gates log streaming on container readiness
-// (state.running / terminated in status), so the fixture must report status
-// for the auto-start path to fire.
 const podObj = {
   spec: {
     containers: [{name: "app"}, {name: "sidecar"}],
@@ -80,131 +51,108 @@ const podWithEphemeral = {
   },
 };
 
+const props = {obj: podObj, ctxName: "ctx", namespace: "default", name: "mypod"};
+const settle = () => new Promise((r) => setTimeout(r, 10));
+
+beforeEach(() => {
+  vi.stubGlobal("WebSocket", LogsSocket);
+  LogsSocket.all = [];
+});
+afterEach(() => vi.unstubAllGlobals());
+
+/** What the panel asked for last, once it has asked so often. */
+async function asked(times: number): Promise<Record<string, unknown>> {
+  await waitFor(() => expect(LogsSocket.all).toHaveLength(times));
+  await waitFor(() => expect(LogsSocket.last.sent).toHaveLength(1));
+  return LogsSocket.last.sent[0];
+}
+
 describe("LogsPanel", () => {
-  beforeEach(() => {
-    mockStartLogStream.mockClear();
-    mockStopLogStream.mockClear();
-    mockStartLogStream.mockResolvedValue("stream-id-123");
-  });
-
-  it("renders container selector with all containers", async () => {
-    const {Combobox} = await import("@klados/ui");
-    render(LogsPanel, {
-      props: {obj: podObj, ctxName: "ctx", namespace: "default", name: "mypod"},
-    });
-    // Combobox receives container options including init containers
-    expect(Combobox).toHaveBeenCalled();
-  });
-
-  it("renders options: timestamps, previous", () => {
-    render(LogsPanel, {
-      props: {obj: podObj, ctxName: "ctx", namespace: "default", name: "mypod"},
-    });
+  it("offers all containers, timestamps and previous", () => {
+    render(LogsPanel, {props: {...props, obj: podWithEphemeral}});
+    const options = comboboxProps.current?.options as {value: string}[] | undefined;
+    expect(options?.map((o) => o.value)).toEqual(["", "app", "debugger"]);
     expect(screen.getByText("Timestamps")).toBeTruthy();
     expect(screen.getByText("Previous")).toBeTruthy();
   });
 
   it("starts no stream on a context no longer listed, and says so", async () => {
-    render(LogsPanel, {
-      props: {obj: podObj, ctxName: "ctx", namespace: "default", name: "mypod", clusterGone: true},
-    });
-    await new Promise((r) => setTimeout(r, 10));
-    expect(mockStartLogStream).not.toHaveBeenCalled();
+    render(LogsPanel, {props: {...props, clusterGone: true}});
+    await settle();
+    expect(LogsSocket.all).toHaveLength(0);
     expect(screen.getByText(/This cluster is no longer in your kubeconfig files/)).toBeTruthy();
   });
 
   it("stops the stream when the context leaves the list, and does not restart it", async () => {
     const {rerender} = render(PodPanelGoneHarness, {props: {panel: "logs", obj: podObj, clusterGone: false}});
-    await waitFor(() => expect(mockStartLogStream).toHaveBeenCalledOnce());
-    await new Promise((r) => setTimeout(r, 0));
-    expect(mockStopLogStream).not.toHaveBeenCalled();
+    await asked(1);
+    expect(LogsSocket.last.readyState).toBe(LogsSocket.OPEN);
     await rerender({panel: "logs", obj: podObj, clusterGone: true});
-    await waitFor(() => expect(mockStopLogStream).toHaveBeenCalledWith("stream-id-123"));
-    expect(mockStartLogStream).toHaveBeenCalledOnce();
+    await settle();
+    expect(LogsSocket.all.map((s) => s.readyState)).toEqual([3]);
   });
 
-  it("auto-starts log stream on mount", async () => {
-    render(LogsPanel, {
-      props: {obj: podObj, ctxName: "ctx", namespace: "default", name: "mypod"},
-    });
-    await waitFor(() => expect(mockStartLogStream).toHaveBeenCalledOnce());
-    expect(mockStartLogStream).toHaveBeenCalledWith("ctx", "default", "mypod", expect.any(Object));
+  it("begins with the pod's first container, or the one it is given", async () => {
+    render(LogsPanel, {props});
+    expect(await asked(1)).toMatchObject({context: "ctx", gvr: "core.v1.pods", namespace: "default", name: "mypod", container: "app", previous: false});
+    render(LogsPanel, {props: {...props, initialContainer: "sidecar"}});
+    expect(await asked(2)).toMatchObject({container: "sidecar"});
+    // Also a debug container: not the first one instead of it.
+    render(LogsPanel, {props: {...props, obj: podWithEphemeral, initialContainer: "debugger"}});
+    expect(await asked(3)).toMatchObject({container: "debugger"});
   });
 
-  it("shows Connecting when stream is starting", () => {
-    render(LogsPanel, {
-      props: {obj: podObj, ctxName: "ctx", namespace: "default", name: "mypod"},
-    });
-    // "Connecting…" is shown while the stream is starting
-    expect(screen.getByText("Connecting…")).toBeTruthy();
-  });
-
-  it("defaults to the pod's first container", async () => {
-    render(LogsPanel, {
-      props: {obj: podObj, ctxName: "ctx", namespace: "default", name: "mypod"},
-    });
-    await waitFor(() => expect(mockStartLogStream).toHaveBeenCalledOnce());
-    expect(mockStartLogStream.mock.calls[0][3]).toMatchObject({container: "app"});
-  });
-
-  it("honours initialContainer over the default", async () => {
-    render(LogsPanel, {
-      props: {obj: podObj, ctxName: "ctx", namespace: "default", name: "mypod", initialContainer: "sidecar"},
-    });
-    await waitFor(() => expect(mockStartLogStream).toHaveBeenCalledOnce());
-    expect(mockStartLogStream.mock.calls[0][3]).toMatchObject({container: "sidecar"});
-  });
-
-  it('streams every container when "All" is selected', async () => {
-    render(LogsPanel, {
-      props: {obj: podObj, ctxName: "ctx", namespace: "default", name: "mypod"},
-    });
-    await waitFor(() => expect(mockStartLogStream).toHaveBeenCalledOnce());
-    mockStartLogStream.mockClear();
-
-    // "All" is the empty container name — the backend fans out over the pod's
-    // containers. Previously this was snapped back to the first container, so
-    // the option did nothing.
+  it("asks anew for All, whose lines say which container they are of, and for Previous", async () => {
+    render(LogsPanel, {props});
+    await asked(1);
     comboboxProps.current!.value = "";
-
-    await waitFor(() => expect(mockStartLogStream).toHaveBeenCalled());
-    const lastCall = mockStartLogStream.mock.calls.at(-1);
-    expect(lastCall?.[3]).toMatchObject({container: ""});
+    expect(await asked(2)).toMatchObject({container: "", held: []});
+    expect(LogsSocket.all[0].readyState).toBe(3);
+    LogsSocket.last.say(written("app", "hello"));
+    await fireEvent.click(await screen.findByLabelText("Previous"));
+    expect(await asked(3)).toMatchObject({container: "", previous: true});
   });
 
-  // Clicking an ephemeral container's square passes it as initialContainer. It
-  // was absent from the container list, so resolveLogContainer silently fell
-  // back to containers[0] and streamed a different container's logs.
-  it("streams an ephemeral container rather than falling back to the first", async () => {
-    render(LogsPanel, {
-      props: {obj: podWithEphemeral, ctxName: "ctx", namespace: "default", name: "mypod", initialContainer: "debugger"},
-    });
-    await waitFor(() => expect(mockStartLogStream).toHaveBeenCalledOnce());
-    expect(mockStartLogStream.mock.calls[0][3]).toMatchObject({container: "debugger"});
+  it("says what is the matter, and has it tried again", async () => {
+    render(LogsPanel, {props});
+    await asked(1);
+    LogsSocket.last.say({state: {text: "You may not read the logs of this pod", tone: "bad", retry: true}});
+    expect((await screen.findByRole("status")).textContent).toContain("You may not read the logs");
+    await fireEvent.click(screen.getByRole("button", {name: "Retry"}));
+    expect(LogsSocket.last.sent.at(-1)).toEqual({type: "retry"});
+    LogsSocket.last.say(written("app", "hello"));
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+    expect(screen.getByText("1 lines (live)")).toBeTruthy();
   });
 
-  it("offers ephemeral containers in the selector", () => {
-    render(LogsPanel, {
-      props: {obj: podWithEphemeral, ctxName: "ctx", namespace: "default", name: "mypod"},
-    });
-    const options = comboboxProps.current?.options as {value: string}[] | undefined;
-    expect(options?.map((o) => o.value)).toContain("debugger");
+  it("keeps its lines while the cluster or klados is away", async () => {
+    render(LogsPanel, {props});
+    await asked(1);
+    LogsSocket.last.say(written("app", "one", "two"));
+    LogsSocket.last.say({state: {text: "The cluster does not answer. The log goes on when it is back", tone: "bad"}});
+    await screen.findByText(/The cluster does not answer/);
+    expect(screen.getByText("2 lines (live)")).toBeTruthy();
+    LogsSocket.last.drop();
+    expect(await screen.findByText("Connection lost")).toBeTruthy();
+    expect(screen.getByText("2 lines")).toBeTruthy();
   });
 
-  it("shows error when StartLogStream rejects", async () => {
-    mockStartLogStream.mockRejectedValueOnce(new Error("cluster offline"));
-    render(LogsPanel, {
-      props: {obj: podObj, ctxName: "ctx", namespace: "default", name: "mypod"},
-    });
-    // After rejection, "Connecting…" should disappear (starting = false)
-    await waitFor(() => expect(mockStartLogStream).toHaveBeenCalled());
-    // The error is not shown in the UI (silent failure), but starting resets
-    await waitFor(() => expect(screen.queryByText("Connecting…")).toBeNull());
+  it("reads the full history when that is wanted", async () => {
+    render(LogsPanel, {props});
+    await asked(1);
+    LogsSocket.last.say({...written("app", "two"), state: {older: true}});
+    await screen.findByText("Scroll up to load more");
+    await fireEvent.click(screen.getByText("Full history"));
+    expect(LogsSocket.last.sent.at(-1)).toEqual({type: "older", all: true});
+    expect(await screen.findByText("Loading more logs…")).toBeTruthy();
+    LogsSocket.last.say({puts: [{at: "start", lines: [{f: 1, x: "one"}]}], state: {loads: 1}});
+    expect(await screen.findByText("Beginning of log")).toBeTruthy();
+    expect(screen.getByText("2 lines (live)")).toBeTruthy();
   });
 });
 
 // The live detail and bottom panel hand LogsPanel a new object on every watch
-// event; only a change that makes the old stream wrong may restart it.
+// event. What became of the pod is for the server to go on after.
 describe("LogsPanel across object updates", () => {
   function version(rv: string, over: {uid?: string; containers?: string[]; restarts?: number} = {}) {
     const names = over.containers ?? ["app", "sidecar"];
@@ -222,66 +170,14 @@ describe("LogsPanel across object updates", () => {
     };
   }
 
-  beforeEach(() => {
-    mockStartLogStream.mockClear();
-    mockStopLogStream.mockClear();
-    mockStartLogStream.mockResolvedValue("stream-id-123");
-  });
-
-  async function mounted() {
-    const r = render(LogsPanelHarness, {props: {obj: version("1"), name: "mypod"}});
-    await waitFor(() => expect(mockStartLogStream).toHaveBeenCalledOnce());
-    return r;
-  }
-
-  it("keeps the stream for a new version of the same pod", async () => {
-    const {rerender} = await mounted();
-    await rerender({obj: version("2")});
-    await rerender({obj: version("3")});
-    await new Promise((r) => setTimeout(r, 20));
-    expect(mockStartLogStream).toHaveBeenCalledOnce();
-    expect(mockStopLogStream).not.toHaveBeenCalled();
-  });
-
-  it("restarts when the container list changes", async () => {
-    const {rerender} = await mounted();
-    await rerender({obj: version("2", {containers: ["app", "sidecar", "extra"]})});
-    await waitFor(() => expect(mockStartLogStream).toHaveBeenCalledTimes(2));
-    expect(mockStopLogStream).toHaveBeenCalledWith("stream-id-123");
-  });
-
-  it("restarts for a recreated pod with the same name", async () => {
-    const {rerender} = await mounted();
-    await rerender({obj: version("2", {uid: "uid-2"})});
-    await waitFor(() => expect(mockStartLogStream).toHaveBeenCalledTimes(2));
-  });
-
-  it("restarts when the container restarts", async () => {
-    const {rerender} = await mounted();
-    await rerender({obj: version("2", {restarts: 1})});
-    await waitFor(() => expect(mockStartLogStream).toHaveBeenCalledTimes(2));
-  });
-
-  it("restarts All, and only that, when a container starts that had no log yet", async () => {
-    const waiting = version("1");
-    waiting.status.containerStatuses[1].state = {waiting: {reason: "PodInitializing"}} as never;
-    const {rerender} = render(LogsPanelHarness, {props: {obj: waiting, name: "mypod"}});
-    await waitFor(() => expect(mockStartLogStream).toHaveBeenCalledOnce());
-    await rerender({obj: version("2")});
-    await new Promise((r) => setTimeout(r, 20));
-    expect(mockStartLogStream).toHaveBeenCalledOnce();
-
-    await rerender({obj: waiting});
-    comboboxProps.current!.value = "";
-    await waitFor(() => expect(mockStartLogStream).toHaveBeenCalledTimes(2));
-    await rerender({obj: version("3")});
-    await waitFor(() => expect(mockStartLogStream).toHaveBeenCalledTimes(3));
-  });
-
-  it("restarts for a different pod", async () => {
-    const {rerender} = await mounted();
-    await rerender({obj: version("2", {uid: "uid-9"}), name: "otherpod"});
-    await waitFor(() => expect(mockStartLogStream).toHaveBeenCalledTimes(2));
-    expect(mockStartLogStream.mock.calls[1][2]).toBe("otherpod");
+  it("keeps the stream for the same pod, whatever became of it, and restarts it for another", async () => {
+    const {rerender} = render(LogsPanelHarness, {props: {obj: version("1"), name: "mypod"}});
+    await asked(1);
+    await rerender({obj: version("2", {restarts: 1}), name: "mypod"});
+    await rerender({obj: version("3", {uid: "uid-2", containers: ["app", "other"]}), name: "mypod"});
+    await settle();
+    expect(LogsSocket.all).toHaveLength(1);
+    await rerender({obj: version("4"), name: "otherpod"});
+    expect(await asked(2)).toMatchObject({name: "otherpod", held: []});
   });
 });

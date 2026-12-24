@@ -233,7 +233,7 @@
               {clusterGone}
             />
           {:else if tab.kind === 'aggregate-logs'}
-            <AggregateLogsPanel obj={tab.obj} ctxName={tab.ctxName} namespace={tab.namespace} name={tab.name} {clusterGone} />
+            <AggregateLogsPanel ctxName={tab.ctxName} gvr={tab.gvr} namespace={tab.namespace} name={tab.name} {clusterGone} />
           {:else if tab.kind === 'yaml'}
             <LiveYamlEditor obj={tab.obj} ctxName={tab.ctxName} gvr={tab.gvr} namespace={tab.namespace} name={tab.name} kind={tab.resourceKind} {clusterGone} />
           {/if}

@@ -3,7 +3,6 @@ import {EditorView} from "@codemirror/view";
 import {tick} from "svelte";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {bottomPanelStore} from "$lib/stores/bottom-panel.svelte";
-import {clusterStore} from "$lib/stores/cluster.svelte";
 import type {Block, PanelModel} from "../../model";
 import type {PanelPlace} from "../../blocks/context";
 import {type ClusterFixture, FixtureCluster, installClusters} from "./cluster";
@@ -112,7 +111,7 @@ describe("events", () => {
 describe("logs", () => {
   it("stream as the block asks, and end with it", async () => {
     const {unmount} = show({t: "logs", pod: ref("web-1"), container: "proxy", tail: 50, previous: false, follow: false});
-    await waitFor(() => expect(cluster.opened).toEqual([{namespace: "shop", podName: "web-1", container: "proxy", follow: false, previous: false, timestamps: true, tailLines: 50}]));
+    await waitFor(() => expect(cluster.opened).toMatchObject([{context: "k1", gvr: PODS, namespace: "shop", name: "web-1", container: "proxy", once: true, previous: false, lines: 50}]));
     await waitFor(() => expect(cluster.sockets.size).toBe(1));
     unmount();
     await waitFor(() => expect(cluster.streams.size).toBe(0));
@@ -130,36 +129,27 @@ describe("logs", () => {
     expect(socket()).toBe(first);
     await update({t: "text", value: {t: "text", text: "b"}}, {t: "logs", pod: ref("web-2")});
     await waitFor(() => expect(cluster.opened).toHaveLength(2));
-    await waitFor(() => expect([...cluster.streams.values()].map((s) => s.podName)).toEqual(["web-2"]));
+    await waitFor(() => expect([...cluster.streams.values()].map((s) => s.name)).toEqual(["web-2"]));
     await waitFor(() => expect(cluster.sockets.size).toBe(1));
   });
 
-  it("come back by themselves after an outage, but only when they broke", async () => {
+  it("keep their stream over an outage, which is for the server to go on after", async () => {
     show({t: "logs", pod: ref("web-1")});
     await waitFor(() => expect(cluster.sockets.size).toBe(1));
     cluster.setState("down");
-    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("disconnected"));
+    await waitFor(() => expect(screen.getAllByRole("status").some((s) => s.textContent?.includes("disconnected"))).toBe(true));
     cluster.setState("live");
     await settle();
     expect(cluster.opened).toHaveLength(1);
-    socket()?.eof();
-    await waitFor(() => expect(cluster.opened).toHaveLength(2));
-    await waitFor(() => expect(cluster.streams.size).toBe(1));
-    await settle();
-    socket()?.eof();
-    await settle();
-    expect(cluster.opened).toHaveLength(2);
   });
 
-  it("say why they could not be opened, and open once the cluster is back", async () => {
+  it("say why there are none, and show them once the cluster is back", async () => {
     cluster.refuse = "the cluster cannot be reached";
     show({t: "logs", pod: ref("web-1")});
-    expect((await screen.findByRole("alert")).textContent).toContain("the cluster cannot be reached");
-    cluster.setState("down");
-    await settle();
-    cluster.refuse = "";
-    cluster.setState("live");
-    await waitFor(() => expect(cluster.streams.size).toBe(1));
+    expect(await screen.findByText(/The cluster does not answer/)).toBeTruthy();
+    socket()?.tell({puts: [{at: "end", lines: [{f: 1, x: "it is back"}]}], state: {}});
+    await waitFor(() => expect(screen.queryByText(/The cluster does not answer/)).toBeNull());
+    expect(screen.getByText("1 lines (live)")).toBeTruthy();
   });
 
   it("open in the bottom panel", async () => {
@@ -168,23 +158,13 @@ describe("logs", () => {
     expect(bottomPanelStore.tabs).toMatchObject([{kind: "logs", ctxName: "k1", namespace: "shop", name: "web-1", container: "app"}]);
   });
 
-  it("of the pods a selector names all end with the block, also one still being opened", async () => {
+  it("of the pods a selector names are one stream, which ends with the block", async () => {
     const labelled = ["web-1", "web-2"].map((n) => ({...pod(n), metadata: {...pod(n).metadata, labels: {app: "web"}}}));
     cluster.objects.set(PODS, [...labelled, pod("db-1")]);
-    const block = {t: "logs", selector: {namespace: "shop", labels: {app: "web"}}, tail: 20};
-    const {unmount} = show(block);
-    await waitFor(() => expect(cluster.sockets.size).toBe(2));
-    expect(cluster.opened.map((s) => [s.podName, s.tailLines])).toEqual([["web-1", 20], ["web-2", 20]]);
+    const {unmount} = show({t: "logs", selector: {namespace: "shop", labels: {app: "web"}}, tail: 20});
+    expect(await screen.findByText("2 pods")).toBeTruthy();
+    expect(cluster.opened).toMatchObject([{namespace: "shop", name: "", labels: {app: "web"}, container: "", lines: 20}]);
     unmount();
-    await waitFor(() => expect(cluster.streams.size + cluster.sockets.size).toBe(0));
-
-    clusterStore.connectionStatus.k1 = "error";
-    const again = show(block);
-    expect(screen.getByText(/the cluster cannot be reached/)).toBeTruthy();
-    clusterStore.connectionStatus.k1 = "connected";
-    await waitFor(() => expect(cluster.opened.length).toBeGreaterThan(2));
-    again.unmount();
-    await settle();
     expect(cluster.streams.size + cluster.sockets.size).toBe(0);
   });
 });

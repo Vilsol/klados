@@ -75,7 +75,7 @@ var httpProbes = []probe{
 	{http.MethodPost, "/bulk/delete", "{}"},
 }
 
-var wsPaths = []string{"/ws/logs/stream-1", "/ws/exec/session-1", "/websocket"}
+var wsPaths = []string{"/ws/podlogs", "/ws/logs/stream-1", "/ws/exec/session-1", "/websocket"}
 
 func doRequest(t *testing.T, srv *Server, p probe, header http.Header) *http.Response {
 	t.Helper()
